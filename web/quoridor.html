@@ -15,7 +15,9 @@
   --accent: #b9823c;
   --accent-ink: #231806;
   --p1: #0c8e82;
+  --p1-glow: rgba(12,142,130,.18);
   --p2: #c74433;
+  --p2-glow: rgba(199,68,51,.18);
   --danger: #c23b3b;
   --shadow: 0 1px 2px rgba(20,22,28,.05), 0 10px 28px -14px rgba(20,22,28,.35);
   color-scheme: light;
@@ -32,7 +34,9 @@
     --accent: #e3ac64;
     --accent-ink: #231806;
     --p1: #4fd1c5;
+    --p1-glow: rgba(79,209,197,.22);
     --p2: #f2836f;
+    --p2-glow: rgba(242,131,111,.22);
     --danger: #e36a6a;
     --shadow: 0 1px 2px rgba(0,0,0,.3), 0 14px 32px -16px rgba(0,0,0,.6);
     color-scheme: dark;
@@ -49,7 +53,9 @@
   --accent: #e3ac64;
   --accent-ink: #231806;
   --p1: #4fd1c5;
+  --p1-glow: rgba(79,209,197,.22);
   --p2: #f2836f;
+  --p2-glow: rgba(242,131,111,.22);
   --danger: #e36a6a;
   --shadow: 0 1px 2px rgba(0,0,0,.3), 0 14px 32px -16px rgba(0,0,0,.6);
   color-scheme: dark;
@@ -65,7 +71,7 @@ body {
   padding-block: 22px 40px;
 }
 
-.app { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.app { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
 
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand .marks { display: flex; }
@@ -77,10 +83,38 @@ h1 {
   font-size: 1.4rem; font-weight: 700; margin: 0; letter-spacing: -0.01em;
 }
 
-main { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+.toast { font-size: 0.85rem; font-weight: 600; color: var(--danger); min-height: 1.1em; text-align: center; }
+.toast.status { color: var(--fg); }
+
+.board-row { display: flex; align-items: center; justify-content: center; gap: 14px; flex-wrap: nowrap; width: 100%; }
+
+.player-badge {
+  flex: none; width: 64px; display: flex; flex-direction: column; align-items: center; gap: 8px;
+}
+.player-badge .turn-ring {
+  width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--grid);
+  background: transparent; transition: background .2s, border-color .2s, box-shadow .2s;
+}
+.player-badge.you .turn-ring { border-color: var(--p1); }
+.player-badge.ai .turn-ring { border-color: var(--p2); }
+.player-badge.you .turn-ring.active { background: var(--p1); box-shadow: 0 0 0 4px var(--p1-glow); }
+.player-badge.ai .turn-ring.active { background: var(--p2); box-shadow: 0 0 0 4px var(--p2-glow); }
+.player-badge .turn-ring.think { animation: pulse 1s infinite; }
+.player-badge .label { font-size: 0.72rem; color: var(--fg-dim); text-transform: uppercase; letter-spacing: .04em; }
+.player-badge .walls-num {
+  font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 1.6rem; font-weight: 700;
+  font-variant-numeric: tabular-nums; line-height: 1;
+}
+.player-badge.you .walls-num { color: var(--p1); }
+.player-badge.ai .walls-num { color: var(--p2); }
+.player-badge .walls-label { font-size: 0.65rem; color: var(--fg-dim); }
+
+main { display: flex; flex-direction: column; gap: 14px; align-items: center; }
 
 .board-wrap {
-  flex: 1 1 320px; min-width: 0; max-width: 500px;
+  flex: 1 1 160px; min-width: 0; max-width: 420px;
   display: flex; justify-content: center;
 }
 #board {
@@ -98,30 +132,9 @@ main { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
 .pawn-you { cursor: pointer; }
 .wall-hit { fill: transparent; cursor: pointer; }
 
-.panel { flex: 1 1 260px; min-width: 0; max-width: 320px; display: flex; flex-direction: column; gap: 12px; }
+.panel { width: 100%; max-width: 420px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
 
 .card { background: var(--surface); border-radius: 14px; padding: 14px 16px; box-shadow: var(--shadow); }
-
-.status-pill {
-  display: inline-flex; align-items: center; gap: 8px;
-  font-size: 0.88rem; font-weight: 600; padding: 6px 12px 6px 8px;
-  border-radius: 999px; background: var(--board);
-}
-.status-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
-.status-dot.you { background: var(--p1); }
-.status-dot.ai { background: var(--p2); }
-.status-dot.think { background: var(--p2); animation: pulse 1s infinite; }
-@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
-
-.walls-row { display: flex; gap: 10px; margin-top: 12px; }
-.walls-stat {
-  flex: 1; display: flex; flex-direction: column; gap: 2px;
-  padding: 8px 10px; border-radius: 10px; background: var(--board);
-}
-.walls-stat .label { font-size: 0.68rem; color: var(--fg-dim); text-transform: uppercase; letter-spacing: .05em; }
-.walls-stat .num { font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.walls-stat.you .num { color: var(--p1); }
-.walls-stat.ai .num { color: var(--p2); }
 
 .row-controls { display: flex; gap: 8px; align-items: center; }
 .seg { display: flex; border-radius: 9px; overflow: hidden; background: var(--board); flex: 1; }
@@ -146,19 +159,21 @@ button.primary {
 }
 button.primary:active { transform: translateY(1px); }
 
-.toast { font-size: 0.8rem; color: var(--danger); min-height: 1.1em; margin-top: 8px; }
-
 .log {
-  max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px;
-  font-size: 0.79rem; color: var(--fg-dim);
+  max-height: 130px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
+  font-size: 0.78rem; color: var(--fg-dim);
 }
-.log div span.who-you { color: var(--p1); font-weight: 600; }
-.log div span.who-ai { color: var(--p2); font-weight: 600; }
+.log-row { display: flex; align-items: center; gap: 7px; padding: 1px 0; }
+.log-row .dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+.log-row.who-you .dot { background: var(--p1); }
+.log-row.who-ai .dot { background: var(--p2); }
 .log-label { font-size: .68rem; color: var(--fg-dim); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 8px; }
 
-@media (max-width: 640px) {
-  main { flex-direction: column; align-items: stretch; }
-  .board-wrap, .panel { max-width: none; }
+@media (max-width: 480px) {
+  .player-badge { width: 44px; }
+  .player-badge .walls-num { font-size: 1.2rem; }
+  .player-badge .label, .player-badge .walls-label { font-size: 0.62rem; }
+  .board-row { gap: 6px; }
 }
 </style>
 
@@ -168,30 +183,30 @@ button.primary:active { transform: translateY(1px); }
     <h1>Quoridor AI</h1>
   </div>
 
+  <div class="toast" id="toast"></div>
+
   <main>
-    <div class="board-wrap">
-      <svg id="board" viewBox="0 0 492 492" role="img" aria-label="쿼리도 보드"></svg>
+    <div class="board-row">
+      <div class="player-badge you">
+        <span class="turn-ring" id="ringYou"></span>
+        <div class="label">당신</div>
+        <div class="walls-num" id="wallsYou">10</div>
+        <div class="walls-label">벽</div>
+      </div>
+
+      <div class="board-wrap">
+        <svg id="board" viewBox="0 0 492 492" role="img" aria-label="쿼리도 보드"></svg>
+      </div>
+
+      <div class="player-badge ai">
+        <span class="turn-ring" id="ringAi"></span>
+        <div class="label">AI</div>
+        <div class="walls-num" id="wallsAi">10</div>
+        <div class="walls-label">벽</div>
+      </div>
     </div>
 
     <div class="panel">
-      <div class="card">
-        <span class="status-pill">
-          <span class="status-dot you" id="statusDot"></span>
-          <span id="statusText">당신의 차례입니다</span>
-        </span>
-        <div class="walls-row">
-          <div class="walls-stat you">
-            <div class="label">당신</div>
-            <div class="num" id="wallsYou">10</div>
-          </div>
-          <div class="walls-stat ai">
-            <div class="label">AI</div>
-            <div class="num" id="wallsAi">10</div>
-          </div>
-        </div>
-        <div class="toast" id="toast"></div>
-      </div>
-
       <div class="card">
         <div class="row-controls">
           <div class="seg" id="difficultySeg">
@@ -457,8 +472,8 @@ button.primary:active { transform: translateY(1px); }
   // ---------- UI ----------
   const svg = document.getElementById('board');
   const layer = document.createElementNS('http://www.w3.org/2000/svg', 'g'); // everything render() redraws; <defs> lives outside it, untouched by layer.innerHTML=''
-  const statusText = document.getElementById('statusText');
-  const statusDot = document.getElementById('statusDot');
+  const ringYou = document.getElementById('ringYou');
+  const ringAi = document.getElementById('ringAi');
   const wallsYouEl = document.getElementById('wallsYou');
   const wallsAiEl = document.getElementById('wallsAi');
   const toastEl = document.getElementById('toast');
@@ -485,15 +500,16 @@ button.primary:active { transform: translateY(1px); }
     }
   }
 
-  function setToast(msg){ toastEl.textContent = msg || ''; }
+  function setToast(msg){ toastEl.className = 'toast'; toastEl.textContent = msg || ''; }
+  function setStatusMessage(msg){ toastEl.className = 'toast status'; toastEl.textContent = msg || ''; }
 
   function logMove(who, mv){
     const div = document.createElement('div');
-    const whoSpan = who==='you' ? '<span class="who-you">당신</span>' : '<span class="who-ai">AI</span>';
-    let what;
-    if(mv.type==='step') what = `(${mv.pos.r}, ${mv.pos.c})로 이동`;
-    else what = `벽 ${mv.o==='H'?'가로':'세로'} (${mv.r}, ${mv.c})`;
-    div.innerHTML = `${whoSpan}: ${what}`;
+    div.className = 'log-row ' + (who==='you' ? 'who-you' : 'who-ai');
+    const what = mv.type==='step'
+      ? `이동 ${mv.pos.r},${mv.pos.c}`
+      : `벽(${mv.o==='H'?'가로':'세로'}) ${mv.r},${mv.c}`;
+    div.innerHTML = `<span class="dot"></span>${what}`;
     logEl.appendChild(div);
     logEl.scrollTop = logEl.scrollHeight;
   }
@@ -553,6 +569,64 @@ button.primary:active { transform: translateY(1px); }
     hoverGhost.setAttribute('opacity', '0.5');
   }
   function hideHoverGhost(){ if(hoverGhost) hoverGhost.setAttribute('opacity','0'); }
+
+  // A plain tap (no real movement) toggles the destination dots, same as
+  // before; an actual drag shows a pawn-colored ghost following the pointer
+  // and, on release, drops onto whichever legal destination is nearest
+  // (within half a cell) — without doing a full render() mid-drag, which
+  // would tear down the very element the pointer capture is on.
+  function attachPawnDrag(hitEl, cx0, cy0){
+    let dragging = false, moved = false, ghost = null, tempDots = [];
+
+    function showTempDots(){
+      for(const d of legalPawnMoves(state, 0)){
+        const [cx,cy] = cellCenter(d.r,d.c);
+        const dot = svgEl('circle', {cx, cy, r:CS*0.14, class:'move-dot'});
+        layer.appendChild(dot);
+        tempDots.push(dot);
+      }
+    }
+    function clearTempDots(){ for(const d of tempDots) d.remove(); tempDots = []; }
+
+    hitEl.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      dragging = true; moved = false;
+      hitEl.setPointerCapture(e.pointerId);
+      if(!pawnSelected) showTempDots();
+      ghost = svgEl('circle', {r:CS*0.32, fill:'var(--p1)', opacity:0.7});
+      ghost.style.pointerEvents = 'none';
+      layer.appendChild(ghost);
+      const p = svgPoint(e);
+      ghost.setAttribute('cx', p.x); ghost.setAttribute('cy', p.y);
+    });
+    hitEl.addEventListener('pointermove', (e) => {
+      if(!dragging) return;
+      const p = svgPoint(e);
+      if(Math.hypot(p.x-cx0, p.y-cy0) > 4) moved = true;
+      if(ghost){ ghost.setAttribute('cx', p.x); ghost.setAttribute('cy', p.y); }
+    });
+    function endDrag(e){
+      if(!dragging) return;
+      dragging = false;
+      if(ghost){ ghost.remove(); ghost = null; }
+      if(!pawnSelected) clearTempDots();
+      if(moved){
+        const p = svgPoint(e);
+        let best = null, bestDist = Infinity;
+        for(const d of legalPawnMoves(state, 0)){
+          const [cx,cy] = cellCenter(d.r,d.c);
+          const dist = Math.hypot(p.x-cx, p.y-cy);
+          if(dist < CS*0.5 && dist < bestDist){ bestDist = dist; best = d; }
+        }
+        if(best){ makeMove({type:'step', pos:best}); }
+      } else {
+        pawnSelected = !pawnSelected;
+        render();
+      }
+    }
+    hitEl.addEventListener('pointerup', endDrag);
+    hitEl.addEventListener('pointercancel', endDrag);
+  }
 
   function render(){
     layer.innerHTML = '';
@@ -634,32 +708,36 @@ button.primary:active { transform: translateY(1px); }
     const [p0x,p0y] = cellCenter(state.pawns[0].r, state.pawns[0].c);
     const [p1x,p1y] = cellCenter(state.pawns[1].r, state.pawns[1].c);
     layer.appendChild(svgEl('circle', {cx:p1x, cy:p1y, r:CS*0.32, fill:'var(--p2)', filter:'url(#softShadow)'}));
-    const p0 = svgEl('circle', {cx:p0x, cy:p0y, r:CS*0.32, fill:'var(--p1)', filter:'url(#softShadow)'});
+    layer.appendChild(svgEl('circle', {cx:p0x, cy:p0y, r:CS*0.32, fill:'var(--p1)', filter:'url(#softShadow)'}));
     if(interactive){
-      p0.setAttribute('class', 'pawn-you');
-      p0.addEventListener('click', (e) => { e.stopPropagation(); pawnSelected = !pawnSelected; render(); });
+      // Bigger invisible hit target than the visual pawn, and tap vs. drag
+      // both work: a plain tap toggles the destination dots, a drag follows
+      // the pointer and drops onto whichever legal cell it lands nearest.
+      const p0hit = svgEl('circle', {cx:p0x, cy:p0y, r:CS*0.48, class:'pawn-you', fill:'transparent'});
+      layer.appendChild(p0hit);
+      attachPawnDrag(p0hit, p0x, p0y);
     }
-    layer.appendChild(p0);
 
     wallsYouEl.textContent = state.wallsLeft[0];
     wallsAiEl.textContent = state.wallsLeft[1];
   }
 
   function updateStatus(){
-    statusDot.className = 'status-dot';
+    ringYou.className = 'turn-ring';
+    ringAi.className = 'turn-ring';
     if(gameOver){
       const w = winner(state);
-      statusText.textContent = w===0 ? '당신이 이겼습니다!' : 'AI가 이겼습니다.';
-      statusDot.classList.add(w===0 ? 'you' : 'ai');
+      (w===0 ? ringYou : ringAi).classList.add('active');
+      setStatusMessage(w===0 ? '당신이 이겼습니다!' : 'AI가 이겼습니다.');
     } else if(aiThinking){
-      statusText.textContent = 'AI가 생각 중입니다…';
-      statusDot.classList.add('think');
+      ringAi.classList.add('active', 'think');
+      setStatusMessage('');
     } else if(state.turn===0){
-      statusText.textContent = '당신의 차례입니다';
-      statusDot.classList.add('you');
+      ringYou.classList.add('active');
+      setStatusMessage('');
     } else {
-      statusText.textContent = 'AI의 차례입니다';
-      statusDot.classList.add('ai');
+      ringAi.classList.add('active');
+      setStatusMessage('');
     }
   }
 
