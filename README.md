@@ -27,22 +27,29 @@ Goal: the strongest Quoridor agent feasible, via an AlphaZero-style pipeline
     and writes one JSON line per ply to `out_path` (default
     `data/selfplay.jsonl`): `{"state": <State>, "policy": [209 floats],
     "value": ±1/0}`, value from the mover's eventual-outcome perspective.
-- `python/`: training skeleton (not yet run — PyTorch isn't installed on this
-  machine, see chat). `model.py` defines the board encoding (7x9x9 planes) and
-  a small ResNet policy/value net; `train.py` trains on a `selfplay.jsonl`;
-  `export_onnx.py` exports a checkpoint to ONNX for Rust to load back.
+- `python/`: training pipeline, verified end-to-end on this machine (CPU-only
+  PyTorch). `model.py` defines the board encoding (7x9x9 planes) and a small
+  ResNet policy/value net; `train.py` trains on a `selfplay.jsonl`;
+  `export_onnx.py` exports a checkpoint to ONNX. A 60-game / 400-iteration
+  self-play run (2731 positions) trained for 3 epochs (loss 5.42 → 3.22) and
+  exported cleanly to `engine/model.onnx` (passes `onnx.checker`) — this was
+  only a smoke test of the pipeline, not a real training run.
+  - On Windows with a non-UTF-8 console (e.g. Korean locale), run
+    `export_onnx.py` with `$env:PYTHONUTF8=1` set — torch.onnx's dynamo
+    exporter prints a `✅` that crashes `cp949` stdout otherwise.
 
 ## Roadmap
 1. ~~Verify engine correctness~~ — basic self-play runs to completion with
    legal moves; still want targeted unit tests for jump/diagonal-jump edge
    cases and wall-blocking.
 2. ~~Self-play data export~~ — done (`qqq selfplay`).
-3. **Python training** — install `python/requirements.txt`, generate a larger
-   self-play dataset, run `train.py`. Untested until PyTorch is installed.
-4. **Export to ONNX**, load it back into Rust (`ort` crate) to replace random
-   rollouts with network-guided MCTS (PUCT).
+3. ~~Python training~~ — pipeline verified end-to-end (see above).
+4. ~~Export to ONNX~~ — done; **next:** load it back into Rust (`ort` crate)
+   to replace random rollouts with network-guided MCTS (PUCT) — this is the
+   actual strength jump, everything so far has been plumbing.
 5. **Iterate**: generate self-play with the new network, retrain, repeat.
-   Track strength with Elo via round-robin between checkpoints.
+   Track strength with Elo via round-robin between checkpoints. Scale up
+   self-play volume and MCTS iterations once the loop is proven.
 
 ## Build
 ```powershell
