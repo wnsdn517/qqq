@@ -82,8 +82,15 @@ fn play_nn(model_path: &str, iterations: u32) {
 
 /// Plays one game using `select` to pick each move, recording
 /// (board_state, visit_count_policy, mover) per ply for training data.
+///
+/// The actual next move is *sampled* from the visit-count distribution
+/// (weighted by visits), not the single greedy best move `select` returns:
+/// deterministic greedy self-play tends to fall into repetitive
+/// non-progressing cycles (observed in practice — every self-play game
+/// hitting the ply cap with every move oscillating between two squares).
 fn play_game(
-    mut select: impl FnMut(&State) -> (Move, Vec<(usize, u32)>),
+    mut select: impl FnMut(&State) -> (Move, Vec<(Move, u32)>),
+    rng: &mut impl rand::Rng,
 ) -> (Vec<(State, Vec<f32>, usize)>, Option<usize>) {
     let mut state = State::new();
     let mut records = Vec::new();
@@ -95,16 +102,31 @@ fn play_game(
         if records.len() >= MAX_PLIES {
             break None;
         }
-        let (mv, policy) = select(&state);
+        let (_, policy) = select(&state);
         let total: u32 = policy.iter().map(|(_, v)| v).sum();
         let mut policy_vec = vec![0.0f32; ACTION_SPACE];
         if total > 0 {
-            for (idx, visits) in policy {
-                policy_vec[idx] = visits as f32 / total as f32;
+            for (mv, visits) in &policy {
+                policy_vec[engine::action_index(mv)] = *visits as f32 / total as f32;
             }
         }
         let mover = state.turn;
         records.push((state.clone(), policy_vec, mover));
+
+        let mv = if total > 0 {
+            let mut pick = rng.gen_range(0..total);
+            let mut chosen = policy[0].0;
+            for (mv, visits) in &policy {
+                if pick < *visits {
+                    chosen = *mv;
+                    break;
+                }
+                pick -= *visits;
+            }
+            chosen
+        } else {
+            policy[0].0
+        };
         state.apply_move(mv);
     };
 
@@ -137,13 +159,14 @@ fn write_records(
 fn run_selfplay(
     num_games: u32,
     out_path: &str,
-    mut select: impl FnMut(&State) -> (Move, Vec<(usize, u32)>),
+    mut select: impl FnMut(&State) -> (Move, Vec<(Move, u32)>),
 ) {
     let file = File::create(out_path).expect("create output file");
     let mut writer = BufWriter::new(file);
+    let mut rng = rand::thread_rng();
 
     for game in 0..num_games {
-        let (records, winner) = play_game(&mut select);
+        let (records, winner) = play_game(&mut select, &mut rng);
         write_records(&mut writer, &records, winner);
         println!(
             "game {}/{}: {} plies, winner={:?}",

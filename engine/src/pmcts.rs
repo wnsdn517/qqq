@@ -36,13 +36,15 @@ impl<'a, E: Evaluator> PuctMcts<'a, E> {
         mv
     }
 
-    /// Runs PUCT from `root_state` and returns the chosen move plus the
-    /// root's visit-count distribution as `(action_index, visits)` pairs.
+    /// Runs PUCT from `root_state` and returns the greedy-best move plus the
+    /// root's visit-count distribution as `(Move, visits)` pairs. Self-play
+    /// should usually sample from this distribution rather than always
+    /// taking the returned `Move`, for exploration diversity.
     pub fn search_with_policy(
         root_state: &State,
         iterations: u32,
         evaluator: &'a E,
-    ) -> (Move, Vec<(usize, u32)>) {
+    ) -> (Move, Vec<(Move, u32)>) {
         let mut mcts = PuctMcts {
             nodes: vec![Self::leaf_node(root_state.clone())],
             evaluator,
@@ -53,12 +55,12 @@ impl<'a, E: Evaluator> PuctMcts<'a, E> {
         }
 
         let root = &mcts.nodes[0];
-        let policy: Vec<(usize, u32)> = root
+        let policy: Vec<(Move, u32)> = root
             .edges
             .iter()
             .map(|e| {
                 let visits = e.child.map(|c| mcts.nodes[c].visits).unwrap_or(0);
-                (action_index(&e.mv), visits)
+                (e.mv, visits)
             })
             .collect();
 

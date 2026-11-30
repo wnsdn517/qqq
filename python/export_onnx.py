@@ -25,6 +25,10 @@ def export(checkpoint_path: str, out_path: str):
         output_names=["policy_logits", "value"],
         dynamic_axes={"board": {0: "batch"}, "policy_logits": {0: "batch"}, "value": {0: "batch"}},
         opset_version=17,
+        dynamo=False,  # keeps weights inline in one .onnx file (model is tiny);
+        # the dynamo=True exporter writes a sibling <name>.onnx.data file
+        # referenced by that literal filename, which breaks if the .onnx
+        # file is later copied/renamed (hit this with scripts/iterate.ps1).
     )
     print(f"exported ONNX model to {out_path}")
 

@@ -1,0 +1,671 @@
+<title>Quoridor AI</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* layout: square board + side panel, row on desktop, stacked on phone */
+:root {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --board: #e9ebee;
+  --grid: #cfd3da;
+  --fg: #1a1d23;
+  --fg-dim: #6b7280;
+  --accent: #b9823c;
+  --p1: #0f9488;
+  --p1-fill: #0f948822;
+  --p2: #d1483a;
+  --p2-fill: #d1483a22;
+  --danger: #c23b3b;
+  --ok-bg: #0f94881a;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14161b;
+    --surface: #1d2026;
+    --board: #22262e;
+    --grid: #383d47;
+    --fg: #eceef2;
+    --fg-dim: #9aa0ac;
+    --accent: #e3ac64;
+    --p1: #4fd1c5;
+    --p1-fill: #4fd1c522;
+    --p2: #f2836f;
+    --p2-fill: #f2836f22;
+    --danger: #e36a6a;
+    --ok-bg: #4fd1c51a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14161b;
+  --surface: #1d2026;
+  --board: #22262e;
+  --grid: #383d47;
+  --fg: #eceef2;
+  --fg-dim: #9aa0ac;
+  --accent: #e3ac64;
+  --p1: #4fd1c5;
+  --p1-fill: #4fd1c522;
+  --p2: #f2836f;
+  --p2-fill: #f2836f22;
+  --danger: #e36a6a;
+  --ok-bg: #4fd1c51a;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: 'Inter', system-ui, sans-serif;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 40px;
+}
+h1, h2, .num { font-family: 'Space Grotesk', system-ui, sans-serif; }
+
+.app { max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+
+header { display: flex; flex-direction: column; gap: 4px; }
+h1 { font-size: 1.5rem; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+header p { margin: 0; color: var(--fg-dim); font-size: 0.9rem; }
+
+main {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.board-wrap {
+  flex: 1 1 320px;
+  min-width: 0;
+  max-width: 500px;
+  display: flex;
+  justify-content: center;
+}
+#board { width: 100%; max-width: 480px; height: auto; display: block; touch-action: manipulation; }
+
+.cell-hit { fill: transparent; cursor: default; }
+.cell-hit.movable { cursor: pointer; }
+.move-dot { fill: var(--accent); opacity: .85; transition: opacity .12s; pointer-events: none; }
+.cell-hit.movable:hover + .move-dot,
+.cell-hit.movable:focus + .move-dot { opacity: 1; }
+
+.wall-slot { fill: var(--accent); opacity: .3; transition: opacity .12s; pointer-events: none; }
+.wall-hit { fill: transparent; }
+.wall-hit.legal { cursor: pointer; }
+.wall-hit.legal:hover + .wall-slot { opacity: .65; }
+.wall-placed { fill: var(--accent); rx: 3; }
+
+.panel {
+  flex: 1 1 260px;
+  min-width: 0;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--grid);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.status-line { display: flex; align-items: center; gap: 10px; font-size: 0.95rem; font-weight: 500; }
+.status-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.status-dot.you { background: var(--p1); }
+.status-dot.ai { background: var(--p2); }
+.status-dot.think { background: var(--p2); animation: pulse 1s infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
+
+.walls-row { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; }
+.walls-stat { display: flex; flex-direction: column; gap: 2px; }
+.walls-stat .label { font-size: 0.72rem; color: var(--fg-dim); text-transform: uppercase; letter-spacing: .04em; }
+.walls-stat .num { font-size: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.walls-stat.you .num { color: var(--p1); }
+.walls-stat.ai .num { color: var(--p2); }
+
+.seg { display: flex; border: 1px solid var(--grid); border-radius: 8px; overflow: hidden; }
+.seg button {
+  flex: 1; border: none; background: var(--surface); color: var(--fg);
+  padding: 9px 0; font-size: 0.85rem; font-family: inherit; cursor: pointer;
+  border-right: 1px solid var(--grid);
+}
+.seg button:last-child { border-right: none; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #1a1208; font-weight: 600; }
+.seg button:disabled { opacity: .45; cursor: default; }
+
+label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.82rem; color: var(--fg-dim); }
+
+button.primary {
+  border: none; border-radius: 8px; padding: 10px 14px;
+  background: var(--accent); color: #1a1208; font-family: inherit;
+  font-size: 0.9rem; font-weight: 600; cursor: pointer;
+}
+button.primary:active { transform: translateY(1px); }
+
+.toast {
+  font-size: 0.82rem; color: var(--danger); min-height: 1.2em;
+}
+
+.log {
+  max-height: 160px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
+  font-size: 0.8rem; color: var(--fg-dim);
+}
+.log div span.who-you { color: var(--p1); font-weight: 600; }
+.log div span.who-ai { color: var(--p2); font-weight: 600; }
+
+.rules { font-size: 0.8rem; color: var(--fg-dim); line-height: 1.5; }
+
+@media (max-width: 640px) {
+  main { flex-direction: column; align-items: stretch; }
+  .board-wrap, .panel { max-width: none; }
+}
+</style>
+
+<div class="app">
+  <header>
+    <h1>Quoridor AI</h1>
+    <p>당신(청록)은 위에서 아래로, AI(코랄)는 아래에서 위로 — 먼저 반대편에 도착하면 승리.</p>
+  </header>
+
+  <main>
+    <div class="board-wrap">
+      <svg id="board" viewBox="0 0 492 492" role="img" aria-label="쿼리도 보드"></svg>
+    </div>
+
+    <div class="panel">
+      <div class="card">
+        <div class="status-line" id="statusLine">
+          <div class="status-dot you" id="statusDot"></div>
+          <span id="statusText">당신의 차례입니다</span>
+        </div>
+        <div class="walls-row">
+          <div class="walls-stat you">
+            <div class="label">당신 벽</div>
+            <div class="num" id="wallsYou">10</div>
+          </div>
+          <div class="walls-stat ai">
+            <div class="label">AI 벽</div>
+            <div class="num" id="wallsAi">10</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <label class="field" style="margin-bottom:10px">
+          행동
+          <div class="seg" id="modeSeg">
+            <button data-mode="move" aria-pressed="true">이동</button>
+            <button data-mode="wall">벽 설치</button>
+          </div>
+        </label>
+        <label class="field">
+          AI 난이도
+          <div class="seg" id="difficultySeg">
+            <button data-iter="150">쉬움</button>
+            <button data-iter="400" aria-pressed="true">보통</button>
+            <button data-iter="900">강함</button>
+          </div>
+        </label>
+        <div class="toast" id="toast"></div>
+      </div>
+
+      <button class="primary" id="newGameBtn">새 게임</button>
+
+      <div class="card">
+        <div class="label" style="font-size:.72rem;color:var(--fg-dim);text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px">기록</div>
+        <div class="log" id="log"></div>
+      </div>
+
+      <div class="rules">
+        매 턴 한 칸 이동(상대가 바로 옆이면 뛰어넘기 가능) 또는 벽 설치 중 하나를 선택합니다.
+        "벽 설치" 모드에서는 가로 막대와 세로 막대가 보드에 함께 표시됩니다 — 누르는 막대의 방향대로 그 벽이 설치됩니다.
+        벽은 상대의 길을 완전히 막을 수는 없습니다 — 그런 위치는 눌러도 설치되지 않습니다.
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const BOARD = 9, WALL = 8, CS = 52, OFF = 12;
+  const DIRS = [[0,1],[0,-1],[1,0],[-1,0]];
+
+  // ---------- rules engine (mirrors engine/src/lib.rs + mcts.rs) ----------
+  function newState() {
+    return {
+      pawns: [{r:0,c:4},{r:8,c:4}],
+      wallsLeft: [10,10],
+      hWall: Array.from({length:WALL},()=>Array(WALL).fill(false)),
+      vWall: Array.from({length:WALL},()=>Array(WALL).fill(false)),
+      turn: 0,
+    };
+  }
+  function cloneState(s) {
+    return {
+      pawns: [{...s.pawns[0]},{...s.pawns[1]}],
+      wallsLeft: s.wallsLeft.slice(),
+      hWall: s.hWall.map(r=>r.slice()),
+      vWall: s.vWall.map(r=>r.slice()),
+      turn: s.turn,
+    };
+  }
+  const goalRow = p => p===0 ? BOARD-1 : 0;
+  function winner(s){ for(let p=0;p<2;p++) if(s.pawns[p].r===goalRow(p)) return p; return null; }
+  const inBounds = (r,c) => r>=0 && r<BOARD && c>=0 && c<BOARD;
+  function blockedRight(s,r,c){
+    let b=false;
+    if(r>=0&&c>=0&&r<WALL&&c<WALL) b = b || s.vWall[r][c];
+    if(r-1>=0&&c>=0&&r-1<WALL&&c<WALL) b = b || s.vWall[r-1][c];
+    return b;
+  }
+  function blockedDown(s,r,c){
+    let b=false;
+    if(r>=0&&c>=0&&r<WALL&&c<WALL) b = b || s.hWall[r][c];
+    if(r>=0&&c-1>=0&&r<WALL&&c-1<WALL) b = b || s.hWall[r][c-1];
+    return b;
+  }
+  function edgeOpen(s,from,to){
+    if(!inBounds(to.r,to.c)) return false;
+    const dr=to.r-from.r, dc=to.c-from.c;
+    if(dr===0&&dc===1) return !blockedRight(s,from.r,from.c);
+    if(dr===0&&dc===-1) return !blockedRight(s,to.r,to.c);
+    if(dr===1&&dc===0) return !blockedDown(s,from.r,from.c);
+    if(dr===-1&&dc===0) return !blockedDown(s,to.r,to.c);
+    return false;
+  }
+  function legalPawnMoves(s,player){
+    const me=s.pawns[player], opp=s.pawns[1-player];
+    const moves=[];
+    for(const [dr,dc] of DIRS){
+      const step={r:me.r+dr,c:me.c+dc};
+      if(!edgeOpen(s,me,step)) continue;
+      if(step.r===opp.r && step.c===opp.c){
+        const jump={r:opp.r+dr,c:opp.c+dc};
+        if(edgeOpen(s,opp,jump)){ moves.push(jump); }
+        else {
+          for(const [pdr,pdc] of [[dc,dr],[-dc,-dr]]){
+            const diag={r:opp.r+pdr,c:opp.c+pdc};
+            if(edgeOpen(s,opp,diag)) moves.push(diag);
+          }
+        }
+      } else moves.push(step);
+    }
+    return moves;
+  }
+  function wallOverlaps(s,r,c,o){
+    if(r<0||c<0||r>=WALL||c>=WALL) return true;
+    if(o==='H'){
+      if(s.hWall[r][c]) return true;
+      if(c>0 && s.hWall[r][c-1]) return true;
+      if(c+1<WALL && s.hWall[r][c+1]) return true;
+      if(s.vWall[r][c]) return true;
+      return false;
+    }
+    if(s.vWall[r][c]) return true;
+    if(r>0 && s.vWall[r-1][c]) return true;
+    if(r+1<WALL && s.vWall[r+1][c]) return true;
+    if(s.hWall[r][c]) return true;
+    return false;
+  }
+  function setWall(s,r,c,o,val){ if(o==='H') s.hWall[r][c]=val; else s.vWall[r][c]=val; }
+  function hasPath(s,player){
+    const start=s.pawns[player], goal=goalRow(player);
+    const visited=Array.from({length:BOARD},()=>Array(BOARD).fill(false));
+    const q=[start]; visited[start.r][start.c]=true;
+    while(q.length){
+      const cur=q.shift();
+      if(cur.r===goal) return true;
+      for(const [dr,dc] of DIRS){
+        const next={r:cur.r+dr,c:cur.c+dc};
+        if(inBounds(next.r,next.c) && !visited[next.r][next.c] && edgeOpen(s,cur,next)){
+          visited[next.r][next.c]=true; q.push(next);
+        }
+      }
+    }
+    return false;
+  }
+  function legalWallMoves(s,player){
+    if(s.wallsLeft[player]<=0) return [];
+    const out=[];
+    for(let r=0;r<WALL;r++) for(let c=0;c<WALL;c++) for(const o of ['H','V']){
+      if(wallOverlaps(s,r,c,o)) continue;
+      const trial=cloneState(s);
+      setWall(trial,r,c,o,true);
+      if(hasPath(trial,0) && hasPath(trial,1)) out.push({r,c,o});
+    }
+    return out;
+  }
+  function legalMoves(s){
+    const player=s.turn;
+    const moves=legalPawnMoves(s,player).map(p=>({type:'step',pos:p}));
+    for(const w of legalWallMoves(s,player)) moves.push({type:'wall',r:w.r,c:w.c,o:w.o});
+    return moves;
+  }
+  function applyMove(s,mv){
+    if(mv.type==='step') s.pawns[s.turn]={r:mv.pos.r,c:mv.pos.c};
+    else { setWall(s,mv.r,mv.c,mv.o,true); s.wallsLeft[s.turn]--; }
+    s.turn = 1-s.turn;
+  }
+
+  // ---------- AI: MCTS with random rollouts (mirrors engine/src/mcts.rs) ----------
+  const ROLLOUT_CAP = 150, UCT_C = Math.SQRT2;
+
+  function sampleRolloutMove(s){
+    const player=s.turn;
+    const pawnMoves=legalPawnMoves(s,player);
+    if(s.wallsLeft[player]>0 && Math.random()<0.25){
+      for(let i=0;i<8;i++){
+        const r=Math.floor(Math.random()*WALL), c=Math.floor(Math.random()*WALL);
+        const o=Math.random()<0.5?'H':'V';
+        if(wallOverlaps(s,r,c,o)) continue;
+        const trial=cloneState(s);
+        setWall(trial,r,c,o,true);
+        if(hasPath(trial,0) && hasPath(trial,1)) return {type:'wall',r,c,o};
+      }
+    }
+    if(pawnMoves.length) return {type:'step', pos: pawnMoves[Math.floor(Math.random()*pawnMoves.length)]};
+    return null;
+  }
+
+  function mctsSearch(rootState, iterations){
+    const nodes=[{state:cloneState(rootState), parent:null, mv:null, children:[],
+      untried: legalMoves(rootState), visits:0, wins:0, playerToMove: rootState.turn}];
+
+    function uct(parentIdx, childIdx){
+      const parent=nodes[parentIdx], child=nodes[childIdx];
+      if(child.visits===0) return Infinity;
+      return child.wins/child.visits + UCT_C*Math.sqrt(Math.log(parent.visits)/child.visits);
+    }
+    function select(idx){
+      while(true){
+        const node=nodes[idx];
+        if(node.untried.length>0 || node.children.length===0) return idx;
+        let best=-1, bestScore=-Infinity;
+        for(const ci of node.children){ const sc=uct(idx,ci); if(sc>bestScore){bestScore=sc;best=ci;} }
+        idx=best;
+      }
+    }
+    function expand(idx){
+      if(winner(nodes[idx].state)!==null) return idx;
+      const node=nodes[idx];
+      if(node.untried.length===0) return idx;
+      const i=Math.floor(Math.random()*node.untried.length);
+      const mv=node.untried.splice(i,1)[0];
+      const nextState=cloneState(node.state);
+      applyMove(nextState, mv);
+      const childIdx=nodes.length;
+      nodes.push({state:nextState, parent:idx, mv, children:[],
+        untried: legalMoves(nextState), visits:0, wins:0, playerToMove: nextState.turn});
+      node.children.push(childIdx);
+      return childIdx;
+    }
+    function rollout(idx){
+      let state=cloneState(nodes[idx].state);
+      let steps=0;
+      while(true){
+        const w=winner(state);
+        if(w!==null) return w;
+        if(steps>=ROLLOUT_CAP) return null;
+        const mv=sampleRolloutMove(state);
+        if(!mv) return null;
+        applyMove(state,mv);
+        steps++;
+      }
+    }
+    function backprop(idx, winP){
+      let cur=idx;
+      while(cur!==null){
+        const node=nodes[cur];
+        node.visits++;
+        const mover=1-node.playerToMove;
+        if(winP===mover) node.wins+=1;
+        else if(winP===null) node.wins+=0.5;
+        cur=node.parent;
+      }
+    }
+
+    for(let i=0;i<iterations;i++){
+      const leaf=select(0);
+      const expanded=expand(leaf);
+      const result=rollout(expanded);
+      backprop(expanded, result);
+    }
+    const root=nodes[0];
+    let best=-1, bestVisits=-1;
+    for(const ci of root.children){ if(nodes[ci].visits>bestVisits){ bestVisits=nodes[ci].visits; best=ci; } }
+    return nodes[best].mv;
+  }
+
+  // ---------- UI ----------
+  const svg = document.getElementById('board');
+  const statusText = document.getElementById('statusText');
+  const statusDot = document.getElementById('statusDot');
+  const wallsYouEl = document.getElementById('wallsYou');
+  const wallsAiEl = document.getElementById('wallsAi');
+  const toastEl = document.getElementById('toast');
+  const logEl = document.getElementById('log');
+  const modeSeg = document.getElementById('modeSeg');
+  const difficultySeg = document.getElementById('difficultySeg');
+
+  let state = newState();
+  let mode = 'move';
+  let aiIterations = 400;
+  let aiThinking = false;
+  let gameOver = false;
+  let legalWallSet = new Set();
+
+  function wallKey(r,c,o){ return r+','+c+','+o; }
+
+  function refreshLegalWalls(){
+    legalWallSet = new Set();
+    if(state.turn===0 && !gameOver){
+      for(const w of legalWallMoves(state,0)) legalWallSet.add(wallKey(w.r,w.c,w.o));
+    }
+  }
+
+  function setToast(msg){ toastEl.textContent = msg || ''; }
+
+  function logMove(who, mv){
+    const div = document.createElement('div');
+    const whoSpan = who==='you' ? '<span class="who-you">당신</span>' : '<span class="who-ai">AI</span>';
+    let what;
+    if(mv.type==='step') what = `(${mv.pos.r}, ${mv.pos.c})로 이동`;
+    else what = `벽 설치 ${mv.o==='H'?'가로':'세로'} (${mv.r}, ${mv.c})`;
+    div.innerHTML = `${whoSpan}: ${what}`;
+    logEl.appendChild(div);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function cellCenter(r,c){ return [OFF + c*CS + CS/2, OFF + r*CS + CS/2]; }
+
+  function svgEl(tag, attrs){
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for(const k in attrs) el.setAttribute(k, attrs[k]);
+    return el;
+  }
+
+  function render(){
+    svg.innerHTML = '';
+    const boardSize = BOARD*CS;
+
+    svg.appendChild(svgEl('rect', {x:OFF, y:OFF, width:boardSize, height:boardSize, fill:'var(--board)', rx:4}));
+
+    // grid lines
+    for(let i=1;i<BOARD;i++){
+      svg.appendChild(svgEl('line', {x1:OFF+i*CS, y1:OFF, x2:OFF+i*CS, y2:OFF+boardSize, stroke:'var(--grid)', 'stroke-width':1}));
+      svg.appendChild(svgEl('line', {x1:OFF, y1:OFF+i*CS, x2:OFF+boardSize, y2:OFF+i*CS, stroke:'var(--grid)', 'stroke-width':1}));
+    }
+
+    // goal row tint
+    for(let c=0;c<BOARD;c++){
+      const [cx] = cellCenter(0,c);
+      svg.appendChild(svgEl('rect', {x:cx-CS/2, y:OFF, width:CS, height:6, fill:'var(--p2)', opacity:0.5}));
+      svg.appendChild(svgEl('rect', {x:cx-CS/2, y:OFF+boardSize-6, width:CS, height:6, fill:'var(--p1)', opacity:0.5}));
+    }
+
+    // placed walls
+    for(let r=0;r<WALL;r++) for(let c=0;c<WALL;c++){
+      if(state.hWall[r][c]){
+        svg.appendChild(svgEl('rect', {
+          x:OFF+c*CS+3, y:OFF+(r+1)*CS-5, width:2*CS-6, height:10, rx:3, class:'wall-placed'
+        }));
+      }
+      if(state.vWall[r][c]){
+        svg.appendChild(svgEl('rect', {
+          x:OFF+(c+1)*CS-5, y:OFF+r*CS+3, width:10, height:2*CS-6, rx:3, class:'wall-placed'
+        }));
+      }
+    }
+
+    // wall hit targets: in wall mode, both orientations are shown at once —
+    // touching a horizontal bar places a horizontal wall, touching a
+    // vertical bar places a vertical one. Insetting further from the shared
+    // corner than the "placed wall" bars keeps the two hit areas from
+    // overlapping at the intersection.
+    if(mode==='wall' && state.turn===0 && !gameOver && !aiThinking){
+      for(let r=0;r<WALL;r++) for(let c=0;c<WALL;c++){
+        for(const o of ['H','V']){
+          if(o==='H' && state.hWall[r][c]) continue;
+          if(o==='V' && state.vWall[r][c]) continue;
+          if(!legalWallSet.has(wallKey(r,c,o))) continue;
+          let hit, ghost;
+          if(o==='H'){
+            hit = svgEl('rect', {x:OFF+c*CS+10, y:OFF+(r+1)*CS-9, width:2*CS-20, height:18, rx:4, class:'wall-hit legal'});
+            ghost = svgEl('rect', {x:OFF+c*CS+10, y:OFF+(r+1)*CS-5, width:2*CS-20, height:10, rx:3, class:'wall-slot'});
+          } else {
+            hit = svgEl('rect', {x:OFF+(c+1)*CS-9, y:OFF+r*CS+10, width:18, height:2*CS-20, rx:4, class:'wall-hit legal'});
+            ghost = svgEl('rect', {x:OFF+(c+1)*CS-5, y:OFF+r*CS+10, width:10, height:2*CS-20, rx:3, class:'wall-slot'});
+          }
+          hit.addEventListener('click', () => placeWall(r,c,o));
+          svg.appendChild(hit);
+          svg.appendChild(ghost);
+        }
+      }
+    }
+
+    // legal pawn-move highlights (move mode, human's turn)
+    let legalDest = [];
+    if(mode==='move' && state.turn===0 && !gameOver && !aiThinking){
+      legalDest = legalPawnMoves(state, 0);
+    }
+    for(const d of legalDest){
+      const [cx,cy] = cellCenter(d.r,d.c);
+      const hit = svgEl('circle', {cx, cy, r:CS*0.42, class:'cell-hit movable'});
+      const dot = svgEl('circle', {cx, cy, r:CS*0.14, class:'move-dot'});
+      hit.addEventListener('click', () => makeMove({type:'step', pos:d}));
+      svg.appendChild(hit);
+      svg.appendChild(dot);
+    }
+
+    // pawns
+    const [p0x,p0y] = cellCenter(state.pawns[0].r, state.pawns[0].c);
+    const [p1x,p1y] = cellCenter(state.pawns[1].r, state.pawns[1].c);
+    svg.appendChild(svgEl('circle', {cx:p1x, cy:p1y, r:CS*0.32, fill:'var(--p2)'}));
+    svg.appendChild(svgEl('circle', {cx:p0x, cy:p0y, r:CS*0.32, fill:'var(--p1)'}));
+
+    wallsYouEl.textContent = state.wallsLeft[0];
+    wallsAiEl.textContent = state.wallsLeft[1];
+  }
+
+  function updateStatus(){
+    statusDot.className = 'status-dot';
+    if(gameOver){
+      const w = winner(state);
+      statusText.textContent = w===0 ? '당신이 이겼습니다!' : 'AI가 이겼습니다.';
+      statusDot.classList.add(w===0 ? 'you' : 'ai');
+    } else if(aiThinking){
+      statusText.textContent = 'AI가 생각 중입니다…';
+      statusDot.classList.add('think');
+    } else if(state.turn===0){
+      statusText.textContent = '당신의 차례입니다';
+      statusDot.classList.add('you');
+    } else {
+      statusText.textContent = 'AI의 차례입니다';
+      statusDot.classList.add('ai');
+    }
+  }
+
+  function checkWinner(){
+    const w = winner(state);
+    if(w!==null){ gameOver = true; }
+    return w;
+  }
+
+  function makeMove(mv){
+    if(gameOver || aiThinking) return;
+    applyMove(state, mv);
+    logMove('you', mv);
+    setToast('');
+    if(checkWinner()){ refreshAll(); return; }
+    refreshLegalWalls();
+    refreshAll();
+    scheduleAiTurn();
+  }
+
+  function placeWall(r,c,o){
+    if(gameOver || aiThinking || state.turn!==0) return;
+    if(!legalWallSet.has(wallKey(r,c,o))){
+      setToast('그 위치는 설치할 수 없습니다 (경로를 막거나 겹칩니다).');
+      return;
+    }
+    makeMove({type:'wall', r, c, o});
+  }
+
+  function scheduleAiTurn(){
+    if(gameOver || state.turn!==1) return;
+    aiThinking = true;
+    updateStatus();
+    setTimeout(() => {
+      const mv = mctsSearch(state, aiIterations);
+      applyMove(state, mv);
+      logMove('ai', mv);
+      aiThinking = false;
+      if(checkWinner()){ refreshAll(); return; }
+      refreshLegalWalls();
+      refreshAll();
+    }, 30);
+  }
+
+  function refreshAll(){ updateStatus(); render(); }
+
+  modeSeg.addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if(!btn) return;
+    mode = btn.dataset.mode;
+    for(const b of modeSeg.querySelectorAll('button')) b.setAttribute('aria-pressed', b===btn ? 'true' : 'false');
+    setToast('');
+    render();
+  });
+
+  difficultySeg.addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if(!btn) return;
+    aiIterations = parseInt(btn.dataset.iter, 10);
+    for(const b of difficultySeg.querySelectorAll('button')) b.setAttribute('aria-pressed', b===btn ? 'true' : 'false');
+  });
+
+  document.getElementById('newGameBtn').addEventListener('click', () => {
+    state = newState();
+    gameOver = false;
+    aiThinking = false;
+    logEl.innerHTML = '';
+    setToast('');
+    refreshLegalWalls();
+    refreshAll();
+  });
+
+  function start(){
+    refreshLegalWalls();
+    refreshAll();
+  }
+  window.claude?.hot?.ready ? window.claude.hot.ready(start) : start();
+})();
+</script>

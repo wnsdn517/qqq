@@ -45,14 +45,16 @@ impl Mcts {
         mv
     }
 
-    /// Runs MCTS from `root_state` and returns the chosen move plus the root's
-    /// visit-count distribution as `(action_index, visits)` pairs — the
+    /// Runs MCTS from `root_state` and returns the greedy-best move plus the
+    /// root's visit-count distribution as `(Move, visits)` pairs — the
     /// training target for a policy network (normalize by total visits).
+    /// Self-play should usually sample from this distribution rather than
+    /// always taking the returned `Move`, for exploration diversity.
     pub fn search_with_policy(
         root_state: &State,
         iterations: u32,
         rng: &mut impl Rng,
-    ) -> (Move, Vec<(usize, u32)>) {
+    ) -> (Move, Vec<(Move, u32)>) {
         let mut mcts = Mcts {
             nodes: vec![Self::new_node(root_state.clone(), None, None)],
         };
@@ -76,7 +78,7 @@ impl Mcts {
             .iter()
             .map(|&idx| {
                 let mv = mcts.nodes[idx].mv_from_parent.unwrap();
-                (crate::action_index(&mv), mcts.nodes[idx].visits)
+                (mv, mcts.nodes[idx].visits)
             })
             .collect();
 

@@ -67,11 +67,33 @@ Goal: the strongest Quoridor agent feasible, via an AlphaZero-style pipeline
    inside the `.onnx` proto, so each generation lives in its own
    `models/genN/` directory with a fixed `model.onnx` name rather than being
    renamed — renaming only the `.onnx` file breaks that reference.
-7. **Scale up**: the loop above is proven correct, not yet run at a scale
-   that produces real strength. Next is running many more generations with
-   larger self-play volume and MCTS iteration counts, and probably a replay
-   buffer across generations (currently each generation trains fresh on only
-   its own data) instead of training from scratch each time.
+7. **Scale up — in progress**. The loop above is proven correct but at toy
+   scale produces no real strength: even a model retrained on an 80-game
+   (8779-position) real-outcome dataset for 25 epochs still couldn't finish
+   a game within 200 plies against itself (PUCT, 300 sims/move) — barely any
+   net progress toward either goal row. Root cause: with this little
+   training, the value head outputs ~0 everywhere and the policy is close to
+   uniform over the ~125 legal moves (mostly wall placements), so PUCT has no
+   real signal to follow. The random-rollout `mcts` baseline (no network at
+   all) is currently *stronger* than the undertrained network, because an
+   actual random playout to a real terminal state is a more informative
+   signal than an untrained value estimate.
+   - `kaggle/`: offloads the training step (not self-play — that stays local,
+     it's CPU-bound Rust and doesn't benefit from a GPU) to a free Kaggle
+     GPU, which is much faster than this machine's CPU-only PyTorch. See
+     `kaggle/README.md`. `kaggle/build_notebook.py` generates
+     `kaggle/qqq_train.ipynb` (self-contained — model code inlined).
+   - Fixed `export_onnx.py` to pass `dynamo=False`, keeping the exported
+     ONNX as a single file instead of splitting weights into a sibling
+     `<name>.onnx.data` referenced by literal filename (that split was the
+     reason `scripts/iterate.ps1` needs per-generation directories at all —
+     now unnecessary going forward, though the script still handles it for
+     any old `.onnx.data` companions).
+   - Next: generate a much larger self-play dataset locally (hundreds of
+     games), train it properly on Kaggle's GPU (tens of epochs in minutes
+     instead of CPU-hours), and check again whether NN-guided self-play can
+     actually finish games before switching `scripts/iterate.ps1` over to
+     NN self-play generations.
 
 ## Build
 ```powershell
