@@ -2,7 +2,7 @@
 //! Replace the rollout policy with a trained value/policy network later
 //! (see python/ for training, export to ONNX, load via `ort` or `tch-rs`).
 
-use crate::{Move, State};
+use crate::{Move, Orientation, State, WALL};
 use rand::seq::SliceRandom;
 use rand::Rng;
 
@@ -41,6 +41,18 @@ impl Mcts {
     }
 
     pub fn search(root_state: &State, iterations: u32, rng: &mut impl Rng) -> Move {
+        let (mv, _) = Self::search_with_policy(root_state, iterations, rng);
+        mv
+    }
+
+    /// Runs MCTS from `root_state` and returns the chosen move plus the root's
+    /// visit-count distribution as `(action_index, visits)` pairs — the
+    /// training target for a policy network (normalize by total visits).
+    pub fn search_with_policy(
+        root_state: &State,
+        iterations: u32,
+        rng: &mut impl Rng,
+    ) -> (Move, Vec<(usize, u32)>) {
         let mut mcts = Mcts {
             nodes: vec![Self::new_node(root_state.clone(), None, None)],
         };
@@ -53,12 +65,22 @@ impl Mcts {
         }
 
         let root = &mcts.nodes[0];
-        let best = root
+        let best = *root
             .children
             .iter()
             .max_by_key(|&&idx| mcts.nodes[idx].visits)
             .expect("root must have children if any legal move exists");
-        mcts.nodes[*best].mv_from_parent.unwrap()
+
+        let policy = root
+            .children
+            .iter()
+            .map(|&idx| {
+                let mv = mcts.nodes[idx].mv_from_parent.unwrap();
+                (crate::action_index(&mv), mcts.nodes[idx].visits)
+            })
+            .collect();
+
+        (mcts.nodes[best].mv_from_parent.unwrap(), policy)
     }
 
     fn select(&self, mut idx: usize, rng: &mut impl Rng) -> usize {
@@ -119,14 +141,44 @@ impl Mcts {
             if steps >= ROLLOUT_MOVE_CAP {
                 return None; // draw-ish cutoff, treated as no winner
             }
-            let moves = state.legal_moves();
-            if moves.is_empty() {
-                return None;
-            }
-            let mv = *moves.choose(rng).unwrap();
+            let mv = match Self::sample_rollout_move(&state, rng) {
+                Some(mv) => mv,
+                None => return None,
+            };
             state.apply_move(mv);
             steps += 1;
         }
+    }
+
+    /// Cheap random-move sampler for rollouts only: avoids enumerating all 128
+    /// wall slots (each requiring two path BFS checks) on every single step,
+    /// which made rollouts the dominant cost of a search. Mostly samples a
+    /// pawn step (O(1)); occasionally tries a handful of random wall slots.
+    fn sample_rollout_move(state: &State, rng: &mut impl Rng) -> Option<Move> {
+        let player = state.turn;
+        let pawn_moves = state.legal_pawn_moves(player);
+
+        if state.walls_left[player] > 0 && rng.gen_bool(0.25) {
+            for _ in 0..8 {
+                let r = rng.gen_range(0..WALL as i8);
+                let c = rng.gen_range(0..WALL as i8);
+                let o = if rng.gen_bool(0.5) {
+                    Orientation::Horizontal
+                } else {
+                    Orientation::Vertical
+                };
+                if state.wall_overlaps(r, c, o) {
+                    continue;
+                }
+                let mut trial = state.clone();
+                trial.set_wall(r, c, o, true);
+                if trial.has_path(0) && trial.has_path(1) {
+                    return Some(Move::PlaceWall { r, c, o });
+                }
+            }
+        }
+
+        pawn_moves.choose(rng).map(|&p| Move::Step(p))
     }
 
     fn backpropagate(&mut self, idx: usize, winner: Option<usize>) {

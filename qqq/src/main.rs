@@ -1,4 +1,6 @@
-use engine::{mcts::Mcts, Move, Orientation, State, BOARD};
+use engine::{mcts::Mcts, Move, Orientation, State, ACTION_SPACE, BOARD};
+use std::fs::File;
+use std::io::{BufWriter, Write};
 
 fn render(state: &State) {
     for r in 0..BOARD as i8 {
@@ -23,31 +25,6 @@ fn render(state: &State) {
     println!();
 }
 
-fn main() {
-    let iterations: u32 = std::env::args()
-        .nth(1)
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(800);
-    let max_plies: usize = 200;
-
-    let mut state = State::new();
-    let mut rng = rand::thread_rng();
-
-    render(&state);
-
-    for ply in 0..max_plies {
-        if let Some(winner) = state.winner() {
-            println!("Player {winner} wins after {ply} plies.");
-            return;
-        }
-        let mv = Mcts::search(&state, iterations, &mut rng);
-        describe(&mv);
-        state.apply_move(mv);
-        render(&state);
-    }
-    println!("No winner within {max_plies} plies.");
-}
-
 fn describe(mv: &Move) {
     match mv {
         Move::Step(p) => println!("-> step to ({}, {})", p.r, p.c),
@@ -57,6 +34,105 @@ fn describe(mv: &Move) {
                 Orientation::Vertical => "V",
             };
             println!("-> wall {o} at ({r}, {c})");
+        }
+    }
+}
+
+const MAX_PLIES: usize = 200;
+
+fn play(iterations: u32) {
+    let mut state = State::new();
+    let mut rng = rand::thread_rng();
+    render(&state);
+
+    for ply in 0..MAX_PLIES {
+        if let Some(winner) = state.winner() {
+            println!("Player {winner} wins after {ply} plies.");
+            return;
+        }
+        let mv = Mcts::search(&state, iterations, &mut rng);
+        describe(&mv);
+        state.apply_move(mv);
+        render(&state);
+    }
+    println!("No winner within {MAX_PLIES} plies.");
+}
+
+/// One training record: the board state the mover faced, the MCTS visit
+/// distribution over the fixed action space (the policy target), and the
+/// eventual game outcome from that mover's perspective (the value target).
+fn selfplay(num_games: u32, iterations: u32, out_path: &str) {
+    let mut rng = rand::thread_rng();
+    let file = File::create(out_path).expect("create output file");
+    let mut writer = BufWriter::new(file);
+
+    for game in 0..num_games {
+        let mut state = State::new();
+        let mut records: Vec<(State, Vec<f32>, usize)> = Vec::new();
+
+        let winner = loop {
+            if let Some(w) = state.winner() {
+                break Some(w);
+            }
+            if records.len() >= MAX_PLIES {
+                break None;
+            }
+            let (mv, policy) = Mcts::search_with_policy(&state, iterations, &mut rng);
+            let total: u32 = policy.iter().map(|(_, v)| v).sum();
+            let mut policy_vec = vec![0.0f32; ACTION_SPACE];
+            if total > 0 {
+                for (idx, visits) in policy {
+                    policy_vec[idx] = visits as f32 / total as f32;
+                }
+            }
+            let mover = state.turn;
+            records.push((state.clone(), policy_vec, mover));
+            state.apply_move(mv);
+        };
+
+        for (snap, policy_vec, mover) in &records {
+            let value: f32 = match winner {
+                Some(w) if w == *mover => 1.0,
+                Some(_) => -1.0,
+                None => 0.0,
+            };
+            let record = serde_json::json!({
+                "state": snap,
+                "policy": policy_vec,
+                "value": value,
+            });
+            writeln!(writer, "{}", record).expect("write record");
+        }
+
+        println!(
+            "game {}/{}: {} plies, winner={:?}",
+            game + 1,
+            num_games,
+            records.len(),
+            winner
+        );
+    }
+    writer.flush().expect("flush output");
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("selfplay") => {
+            let num_games: u32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(10);
+            let iterations: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(400);
+            let out_path = args
+                .get(4)
+                .map(String::as_str)
+                .unwrap_or("data/selfplay.jsonl");
+            if let Some(parent) = std::path::Path::new(out_path).parent() {
+                std::fs::create_dir_all(parent).ok();
+            }
+            selfplay(num_games, iterations, out_path);
+        }
+        _ => {
+            let iterations: u32 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(800);
+            play(iterations);
         }
     }
 }

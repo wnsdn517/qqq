@@ -40,6 +40,25 @@ pub enum Move {
     PlaceWall { r: i8, c: i8, o: Orientation },
 }
 
+/// Fixed-size action space for policy targets: 81 pawn-destination cells +
+/// 64 horizontal wall slots + 64 vertical wall slots. Most entries are
+/// illegal in any given position; the policy vector is zero there.
+pub const ACTION_SPACE: usize = BOARD * BOARD + WALL * WALL * 2;
+
+pub fn action_index(mv: &Move) -> usize {
+    match *mv {
+        Move::Step(p) => (p.r as usize) * BOARD + p.c as usize,
+        Move::PlaceWall { r, c, o } => {
+            let base = BOARD * BOARD
+                + match o {
+                    Orientation::Horizontal => 0,
+                    Orientation::Vertical => WALL * WALL,
+                };
+            base + (r as usize) * WALL + c as usize
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct State {
     pub pawns: [Pos; 2],
