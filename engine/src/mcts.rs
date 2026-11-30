@@ -142,7 +142,32 @@ impl Mcts {
             .untried
             .iter()
             .position(|mv| matches!(mv, Move::Step(_)))
-            .unwrap_or_else(|| rng.gen_range(0..node.untried.len()));
+            .unwrap_or_else(|| {
+                // Walls vastly outnumber pawn steps, so with a fixed
+                // iteration budget most of them only ever get expanded
+                // once, in whatever order they land in. Spend that one
+                // shot where it counts: sample a handful of the untried
+                // walls and expand the one that actually lengthens the
+                // opponent's path the most, instead of a random one.
+                let opponent = 1 - node.player_to_move;
+                let base_path = node.state.path_length(opponent);
+                let sample_size = node.untried.len().min(10);
+                let mut best_idx = None;
+                let mut best_gain: i64 = i64::MIN;
+                for _ in 0..sample_size {
+                    let j = rng.gen_range(0..node.untried.len());
+                    if let Move::PlaceWall { r, c, o } = node.untried[j] {
+                        let mut trial = node.state.clone();
+                        trial.set_wall(r, c, o, true);
+                        let gain = trial.path_length(opponent) as i64 - base_path as i64;
+                        if gain > best_gain {
+                            best_gain = gain;
+                            best_idx = Some(j);
+                        }
+                    }
+                }
+                best_idx.unwrap_or_else(|| rng.gen_range(0..node.untried.len()))
+            });
         let mv = node.untried.swap_remove(i);
         let mut next_state = node.state.clone();
         next_state.apply_move(mv);
@@ -191,9 +216,20 @@ impl Mcts {
         }
 
         if state.walls_left[player] > 0 && rng.gen_bool(0.25) {
-            for _ in 0..8 {
-                let r = rng.gen_range(0..WALL as i8);
-                let c = rng.gen_range(0..WALL as i8);
+            // Sample wall candidates clustered around the opponent's pawn
+            // instead of uniformly over the whole board, and keep the one
+            // that actually lengthens their path the most: a wall far from
+            // the action is legal but useless, and used to win the race
+            // against a genuinely blocking one almost half the time under
+            // pure random sampling.
+            let opponent = 1 - player;
+            let opp = state.pawns[opponent];
+            let base_path = state.path_length(opponent);
+            let mut best: Option<Move> = None;
+            let mut best_gain: i64 = 0;
+            for _ in 0..10 {
+                let r = (opp.r as i8 + rng.gen_range(-3..=3)).clamp(0, WALL as i8 - 1);
+                let c = (opp.c as i8 + rng.gen_range(-3..=3)).clamp(0, WALL as i8 - 1);
                 let o = if rng.gen_bool(0.5) {
                     Orientation::Horizontal
                 } else {
@@ -204,9 +240,17 @@ impl Mcts {
                 }
                 let mut trial = state.clone();
                 trial.set_wall(r, c, o, true);
-                if trial.has_path(0) && trial.has_path(1) {
-                    return Some(Move::PlaceWall { r, c, o });
+                if !trial.has_path(0) || !trial.has_path(1) {
+                    continue;
                 }
+                let gain = trial.path_length(opponent) as i64 - base_path as i64;
+                if gain > best_gain {
+                    best_gain = gain;
+                    best = Some(Move::PlaceWall { r, c, o });
+                }
+            }
+            if let Some(mv) = best {
+                return Some(mv);
             }
         }
 

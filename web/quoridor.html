@@ -383,18 +383,31 @@ button.primary:active { transform: translateY(1px); }
   }
   function sampleRolloutMove(s){
     const player=s.turn;
+    const opponent=1-player;
     const pawnMoves=legalPawnMoves(s,player);
     const winningMove = pawnMoves.find(p => p.r === goalRow(player));
     if(winningMove) return {type:'step', pos: winningMove};
     if(s.wallsLeft[player]>0 && Math.random()<0.25){
-      for(let i=0;i<8;i++){
-        const r=Math.floor(Math.random()*WALL), c=Math.floor(Math.random()*WALL);
+      // Sample wall candidates clustered around the opponent's pawn instead
+      // of uniformly over the whole board, and keep the one that actually
+      // lengthens their path the most: a wall far from the action is legal
+      // but useless, and used to win the race against a genuinely blocking
+      // one almost half the time under pure random sampling.
+      const opp=s.pawns[opponent];
+      const basePath=pathLength(s,opponent);
+      let best=null, bestGain=0;
+      for(let i=0;i<10;i++){
+        const r=Math.max(0,Math.min(WALL-1, opp.r + Math.floor(Math.random()*7)-3));
+        const c=Math.max(0,Math.min(WALL-1, opp.c + Math.floor(Math.random()*7)-3));
         const o=Math.random()<0.5?'H':'V';
         if(wallOverlaps(s,r,c,o)) continue;
         const trial=cloneState(s);
         setWall(trial,r,c,o,true);
-        if(hasPath(trial,0) && hasPath(trial,1)) return {type:'wall',r,c,o};
+        if(!hasPath(trial,0) || !hasPath(trial,1)) continue;
+        const gain=pathLength(trial,opponent)-basePath;
+        if(gain>bestGain){ bestGain=gain; best={r,c,o}; }
       }
+      if(best) return {type:'wall', ...best};
     }
     if(pawnMoves.length) return {type:'step', pos: pawnMoves[Math.floor(Math.random()*pawnMoves.length)]};
     return null;
@@ -422,7 +435,26 @@ button.primary:active { transform: translateY(1px); }
       const node=nodes[idx];
       if(node.untried.length===0) return idx;
       let i = node.untried.findIndex(m => m.type==='step');
-      if(i===-1) i = Math.floor(Math.random()*node.untried.length);
+      if(i===-1){
+        // Walls vastly outnumber pawn steps, so with a fixed iteration
+        // budget most of them only ever get expanded once, in whatever
+        // order they land in. Spend that one shot where it counts: sample
+        // a handful of the untried walls and expand the one that actually
+        // lengthens the opponent's path the most, instead of a random one.
+        const opponent=1-node.state.turn;
+        const basePath=pathLength(node.state,opponent);
+        const sampleSize=Math.min(10, node.untried.length);
+        let bestIdx=-1, bestGain=-Infinity;
+        for(let k=0;k<sampleSize;k++){
+          const j=Math.floor(Math.random()*node.untried.length);
+          const mv=node.untried[j];
+          const trial=cloneState(node.state);
+          setWall(trial, mv.r, mv.c, mv.o, true);
+          const gain=pathLength(trial,opponent)-basePath;
+          if(gain>bestGain){ bestGain=gain; bestIdx=j; }
+        }
+        i = bestIdx>=0 ? bestIdx : Math.floor(Math.random()*node.untried.length);
+      }
       const mv=node.untried.splice(i,1)[0];
       const nextState=cloneState(node.state);
       applyMove(nextState, mv);
