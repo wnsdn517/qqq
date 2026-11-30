@@ -168,11 +168,29 @@ impl Mcts {
                 }
                 best_idx.unwrap_or_else(|| rng.gen_range(0..node.untried.len()))
             });
+        let mover = node.player_to_move;
+        let old_r = node.state.pawns[mover].r;
         let mv = node.untried.swap_remove(i);
         let mut next_state = node.state.clone();
         next_state.apply_move(mv);
         let child_idx = self.nodes.len();
-        self.nodes.push(Self::new_node(next_state, Some(idx), Some(mv)));
+        let mut child = Self::new_node(next_state, Some(idx), Some(mv));
+        // Seed a step that actually advances the mover toward their own
+        // goal with a small virtual prior (as if it already had one
+        // favorable rollout) instead of starting dead level with a
+        // sideways or backward step. With only a handful of pawn-step
+        // options and a lot of rollout noise, "walk toward the goal" and
+        // "shuffle sideways" otherwise looked about equally good for many
+        // iterations in a row, which is how the AI ended up stalled one
+        // row from its own goal instead of just finishing.
+        if let Move::Step(p) = mv {
+            let forward = if mover == 0 { p.r > old_r } else { p.r < old_r };
+            if forward {
+                child.visits = 1;
+                child.wins = 0.55;
+            }
+        }
+        self.nodes.push(child);
         self.nodes[idx].children.push(child_idx);
         child_idx
     }
@@ -222,11 +240,18 @@ impl Mcts {
             // the action is legal but useless, and used to win the race
             // against a genuinely blocking one almost half the time under
             // pure random sampling.
+            // A wall is only worth spending (it's a non-renewable resource,
+            // max 10) when it beats the baseline of just walking one step
+            // forward yourself (always worth exactly 1 unit of race value
+            // here) — else the AI happily keeps "blocking" an opponent who
+            // isn't even threatening, burns through all its walls on
+            // marginal +1 detours, and never actually finishes the race it
+            // was already winning.
             let opponent = 1 - player;
             let opp = state.pawns[opponent];
             let base_path = state.path_length(opponent);
             let mut best: Option<Move> = None;
-            let mut best_gain: i64 = 0;
+            let mut best_gain: i64 = 1;
             for _ in 0..10 {
                 let r = (opp.r as i8 + rng.gen_range(-3..=3)).clamp(0, WALL as i8 - 1);
                 let c = (opp.c as i8 + rng.gen_range(-3..=3)).clamp(0, WALL as i8 - 1);
@@ -254,6 +279,23 @@ impl Mcts {
             }
         }
 
+        // Prefer a step that actually advances toward the goal row over a
+        // sideways/backward one (e.g. a forced detour around the opponent).
+        // Without this, the fallback pawn move was uniform-random among all
+        // legal steps, so rollouts modeled a player wandering sideways just
+        // as often as making real progress — which made the tree search
+        // undervalue "just walk to the goal", so once a wall-heavy AI ran
+        // out of walls it kept shuffling instead of finishing a race it had
+        // already won on paper.
+        let my_r = state.pawns[player].r;
+        let advancing: Vec<_> = pawn_moves
+            .iter()
+            .copied()
+            .filter(|p| if player == 0 { p.r > my_r } else { p.r < my_r })
+            .collect();
+        if !advancing.is_empty() {
+            return advancing.choose(rng).map(|&p| Move::Step(p));
+        }
         pawn_moves.choose(rng).map(|&p| Move::Step(p))
     }
 

@@ -395,7 +395,13 @@ button.primary:active { transform: translateY(1px); }
       // one almost half the time under pure random sampling.
       const opp=s.pawns[opponent];
       const basePath=pathLength(s,opponent);
-      let best=null, bestGain=0;
+      // A wall is only worth spending (it's a non-renewable resource, max
+      // 10) when it beats the baseline of just walking one step forward
+      // yourself (always worth exactly 1 unit of race value here) — else
+      // the AI happily keeps "blocking" an opponent who isn't even
+      // threatening, burns through all its walls on marginal +1 detours,
+      // and never actually finishes the race it was already winning.
+      let best=null, bestGain=1;
       for(let i=0;i<10;i++){
         const r=Math.max(0,Math.min(WALL-1, opp.r + Math.floor(Math.random()*7)-3));
         const c=Math.max(0,Math.min(WALL-1, opp.c + Math.floor(Math.random()*7)-3));
@@ -409,7 +415,21 @@ button.primary:active { transform: translateY(1px); }
       }
       if(best) return {type:'wall', ...best};
     }
-    if(pawnMoves.length) return {type:'step', pos: pawnMoves[Math.floor(Math.random()*pawnMoves.length)]};
+    if(pawnMoves.length){
+      // Prefer a step that actually advances toward the goal row over a
+      // sideways/backward one (e.g. a forced detour around the opponent).
+      // Without this, the fallback pawn move was uniform-random among all
+      // legal steps, so rollouts modeled a player wandering sideways just
+      // as often as making real progress — which made the tree search
+      // undervalue "just walk to the goal", so once a wall-heavy AI ran
+      // out of walls it kept shuffling instead of finishing a race it had
+      // already won on paper.
+      const me=s.pawns[player];
+      const forward = player===0 ? (p=>p.r>me.r) : (p=>p.r<me.r);
+      const advancing = pawnMoves.filter(forward);
+      const pool = advancing.length ? advancing : pawnMoves;
+      return {type:'step', pos: pool[Math.floor(Math.random()*pool.length)]};
+    }
     return null;
   }
   function mctsSearch(rootState, iterations){
@@ -456,11 +476,22 @@ button.primary:active { transform: translateY(1px); }
         i = bestIdx>=0 ? bestIdx : Math.floor(Math.random()*node.untried.length);
       }
       const mv=node.untried.splice(i,1)[0];
+      const mover=node.playerToMove;
       const nextState=cloneState(node.state);
       applyMove(nextState, mv);
+      // Seed a step that actually advances the mover toward their own goal
+      // with a small virtual prior (as if it already had one favorable
+      // rollout) instead of starting dead level with a sideways or
+      // backward step. With only a handful of pawn-step options and a lot
+      // of rollout noise, "walk toward the goal" and "shuffle sideways"
+      // otherwise looked about equally good for many iterations in a row,
+      // which is how the AI ended up stalled one row from its own goal
+      // instead of just finishing.
+      const forward = mv.type==='step'
+        && (mover===0 ? mv.pos.r > node.state.pawns[0].r : mv.pos.r < node.state.pawns[1].r);
       const childIdx=nodes.length;
       nodes.push({state:nextState, parent:idx, mv, children:[],
-        untried: legalMoves(nextState), visits:0, wins:0, playerToMove: nextState.turn});
+        untried: legalMoves(nextState), visits: forward?1:0, wins: forward?0.55:0, playerToMove: nextState.turn});
       node.children.push(childIdx);
       return childIdx;
     }
