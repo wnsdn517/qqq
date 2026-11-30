@@ -5,53 +5,53 @@
 <style>
 /* layout: square board + side panel, row on desktop, stacked on phone */
 :root {
-  --bg: #f5f6f8;
+  --bg: #f3f4f7;
   --surface: #ffffff;
-  --board: #e9ebee;
-  --grid: #cfd3da;
-  --fg: #1a1d23;
-  --fg-dim: #6b7280;
+  --board: #e7e9ee;
+  --board-hi: #f0f1f5;
+  --grid: #cdd2da;
+  --fg: #181b20;
+  --fg-dim: #686f7a;
   --accent: #b9823c;
-  --p1: #0f9488;
-  --p1-fill: #0f948822;
-  --p2: #d1483a;
-  --p2-fill: #d1483a22;
+  --accent-ink: #231806;
+  --p1: #0c8e82;
+  --p2: #c74433;
   --danger: #c23b3b;
-  --ok-bg: #0f94881a;
+  --shadow: 0 1px 2px rgba(20,22,28,.05), 0 10px 28px -14px rgba(20,22,28,.35);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #14161b;
-    --surface: #1d2026;
-    --board: #22262e;
-    --grid: #383d47;
-    --fg: #eceef2;
-    --fg-dim: #9aa0ac;
+    --bg: #121317;
+    --surface: #1b1e24;
+    --board: #20242c;
+    --board-hi: #272b34;
+    --grid: #343a45;
+    --fg: #ecedf1;
+    --fg-dim: #8d94a0;
     --accent: #e3ac64;
+    --accent-ink: #231806;
     --p1: #4fd1c5;
-    --p1-fill: #4fd1c522;
     --p2: #f2836f;
-    --p2-fill: #f2836f22;
     --danger: #e36a6a;
-    --ok-bg: #4fd1c51a;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 14px 32px -16px rgba(0,0,0,.6);
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #14161b;
-  --surface: #1d2026;
-  --board: #22262e;
-  --grid: #383d47;
-  --fg: #eceef2;
-  --fg-dim: #9aa0ac;
+  --bg: #121317;
+  --surface: #1b1e24;
+  --board: #20242c;
+  --board-hi: #272b34;
+  --grid: #343a45;
+  --fg: #ecedf1;
+  --fg-dim: #8d94a0;
   --accent: #e3ac64;
+  --accent-ink: #231806;
   --p1: #4fd1c5;
-  --p1-fill: #4fd1c522;
   --p2: #f2836f;
-  --p2-fill: #f2836f22;
   --danger: #e36a6a;
-  --ok-bg: #4fd1c51a;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 14px 32px -16px rgba(0,0,0,.6);
   color-scheme: dark;
 }
 
@@ -62,108 +62,99 @@ body {
   font-family: 'Inter', system-ui, sans-serif;
   padding-left: max(16px, env(safe-area-inset-left, 0px));
   padding-right: max(16px, env(safe-area-inset-right, 0px));
-  padding-block: 20px 40px;
+  padding-block: 22px 40px;
 }
-h1, h2, .num { font-family: 'Space Grotesk', system-ui, sans-serif; }
 
-.app { max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+.app { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
 
-header { display: flex; flex-direction: column; gap: 4px; }
-h1 { font-size: 1.5rem; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
-header p { margin: 0; color: var(--fg-dim); font-size: 0.9rem; }
-
-main {
-  display: flex;
-  gap: 20px;
-  align-items: flex-start;
-  flex-wrap: wrap;
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand .marks { display: flex; }
+.brand .marks span { width: 15px; height: 15px; border-radius: 50%; margin-left: -5px; border: 2px solid var(--bg); }
+.brand .marks span:first-child { margin-left: 0; background: var(--p1); }
+.brand .marks span:last-child { background: var(--p2); }
+h1 {
+  font-family: 'Space Grotesk', system-ui, sans-serif;
+  font-size: 1.4rem; font-weight: 700; margin: 0; letter-spacing: -0.01em;
 }
+
+main { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
 
 .board-wrap {
-  flex: 1 1 320px;
-  min-width: 0;
-  max-width: 500px;
-  display: flex;
-  justify-content: center;
+  flex: 1 1 320px; min-width: 0; max-width: 500px;
+  display: flex; justify-content: center;
 }
-#board { width: 100%; max-width: 480px; height: auto; display: block; touch-action: manipulation; }
+#board {
+  width: 100%; max-width: 480px; height: auto; display: block;
+  touch-action: manipulation; transition: transform .35s ease;
+}
+#board.rotated { transform: rotate(180deg); }
 
-.cell-hit { fill: transparent; cursor: default; }
-.cell-hit.movable { cursor: pointer; }
-.move-dot { fill: var(--accent); opacity: .85; transition: opacity .12s; pointer-events: none; }
-.cell-hit.movable:hover + .move-dot,
-.cell-hit.movable:focus + .move-dot { opacity: 1; }
-
-.wall-slot { fill: var(--accent); opacity: 0; transition: opacity .12s; pointer-events: none; }
-.wall-hit { fill: transparent; }
-.wall-hit.legal { cursor: pointer; }
-.wall-hit.legal:hover + .wall-slot { opacity: .45; }
-.wall-slot-pending { opacity: .9 !important; }
-.wall-hint-dot { fill: var(--fg-dim); opacity: .4; pointer-events: none; }
-.wall-placed { fill: var(--accent); rx: 3; }
+.cell-hit { fill: transparent; }
+.move-dot { fill: var(--accent); opacity: .9; pointer-events: none; }
+.wall-ghost { fill: var(--accent); pointer-events: none; }
+.wall-ghost.pending { opacity: .9 !important; }
+.wall-hint-dot { fill: var(--fg-dim); opacity: .35; pointer-events: none; }
+.wall-placed { fill: var(--accent); }
 .pawn-you { cursor: pointer; }
+.wall-hit { fill: transparent; cursor: pointer; }
 
-.panel {
-  flex: 1 1 260px;
-  min-width: 0;
-  max-width: 340px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+.panel { flex: 1 1 260px; min-width: 0; max-width: 320px; display: flex; flex-direction: column; gap: 12px; }
+
+.card { background: var(--surface); border-radius: 14px; padding: 14px 16px; box-shadow: var(--shadow); }
+
+.status-pill {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: 0.88rem; font-weight: 600; padding: 6px 12px 6px 8px;
+  border-radius: 999px; background: var(--board);
 }
-
-.card {
-  background: var(--surface);
-  border: 1px solid var(--grid);
-  border-radius: 10px;
-  padding: 14px 16px;
-}
-
-.status-line { display: flex; align-items: center; gap: 10px; font-size: 0.95rem; font-weight: 500; }
-.status-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.status-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
 .status-dot.you { background: var(--p1); }
 .status-dot.ai { background: var(--p2); }
 .status-dot.think { background: var(--p2); animation: pulse 1s infinite; }
-@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
 
-.walls-row { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; }
-.walls-stat { display: flex; flex-direction: column; gap: 2px; }
-.walls-stat .label { font-size: 0.72rem; color: var(--fg-dim); text-transform: uppercase; letter-spacing: .04em; }
-.walls-stat .num { font-size: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.walls-row { display: flex; gap: 10px; margin-top: 12px; }
+.walls-stat {
+  flex: 1; display: flex; flex-direction: column; gap: 2px;
+  padding: 8px 10px; border-radius: 10px; background: var(--board);
+}
+.walls-stat .label { font-size: 0.68rem; color: var(--fg-dim); text-transform: uppercase; letter-spacing: .05em; }
+.walls-stat .num { font-family: 'Space Grotesk', system-ui, sans-serif; font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .walls-stat.you .num { color: var(--p1); }
 .walls-stat.ai .num { color: var(--p2); }
 
-.seg { display: flex; border: 1px solid var(--grid); border-radius: 8px; overflow: hidden; }
+.row-controls { display: flex; gap: 8px; align-items: center; }
+.seg { display: flex; border-radius: 9px; overflow: hidden; background: var(--board); flex: 1; }
 .seg button {
-  flex: 1; border: none; background: var(--surface); color: var(--fg);
-  padding: 9px 0; font-size: 0.85rem; font-family: inherit; cursor: pointer;
-  border-right: 1px solid var(--grid);
+  flex: 1; border: none; background: transparent; color: var(--fg);
+  padding: 8px 0; font-size: 0.82rem; font-family: inherit; cursor: pointer;
 }
-.seg button:last-child { border-right: none; }
-.seg button[aria-pressed="true"] { background: var(--accent); color: #1a1208; font-weight: 600; }
-.seg button:disabled { opacity: .45; cursor: default; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 
-label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.82rem; color: var(--fg-dim); }
+.icon-btn {
+  border: none; background: var(--board); color: var(--fg); cursor: pointer;
+  width: 38px; height: 38px; border-radius: 9px; flex: none;
+  display: flex; align-items: center; justify-content: center;
+}
+.icon-btn:active { transform: translateY(1px); }
+.icon-btn svg { width: 18px; height: 18px; }
 
 button.primary {
-  border: none; border-radius: 8px; padding: 10px 14px;
-  background: var(--accent); color: #1a1208; font-family: inherit;
+  border: none; border-radius: 10px; padding: 11px 14px;
+  background: var(--accent); color: var(--accent-ink); font-family: inherit;
   font-size: 0.9rem; font-weight: 600; cursor: pointer;
 }
 button.primary:active { transform: translateY(1px); }
 
-.toast {
-  font-size: 0.82rem; color: var(--danger); min-height: 1.2em;
-}
+.toast { font-size: 0.8rem; color: var(--danger); min-height: 1.1em; margin-top: 8px; }
 
 .log {
-  max-height: 160px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
-  font-size: 0.8rem; color: var(--fg-dim);
+  max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px;
+  font-size: 0.79rem; color: var(--fg-dim);
 }
 .log div span.who-you { color: var(--p1); font-weight: 600; }
 .log div span.who-ai { color: var(--p2); font-weight: 600; }
-
-.rules { font-size: 0.8rem; color: var(--fg-dim); line-height: 1.5; }
+.log-label { font-size: .68rem; color: var(--fg-dim); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 8px; }
 
 @media (max-width: 640px) {
   main { flex-direction: column; align-items: stretch; }
@@ -172,10 +163,10 @@ button.primary:active { transform: translateY(1px); }
 </style>
 
 <div class="app">
-  <header>
+  <div class="brand">
+    <span class="marks"><span></span><span></span></span>
     <h1>Quoridor AI</h1>
-    <p>당신(청록)은 위에서 아래로, AI(코랄)는 아래에서 위로 — 먼저 반대편에 도착하면 승리.</p>
-  </header>
+  </div>
 
   <main>
     <div class="board-wrap">
@@ -184,52 +175,43 @@ button.primary:active { transform: translateY(1px); }
 
     <div class="panel">
       <div class="card">
-        <div class="status-line" id="statusLine">
-          <div class="status-dot you" id="statusDot"></div>
+        <span class="status-pill">
+          <span class="status-dot you" id="statusDot"></span>
           <span id="statusText">당신의 차례입니다</span>
-        </div>
+        </span>
         <div class="walls-row">
           <div class="walls-stat you">
-            <div class="label">당신 벽</div>
+            <div class="label">당신</div>
             <div class="num" id="wallsYou">10</div>
           </div>
           <div class="walls-stat ai">
-            <div class="label">AI 벽</div>
+            <div class="label">AI</div>
             <div class="num" id="wallsAi">10</div>
           </div>
         </div>
+        <div class="toast" id="toast"></div>
       </div>
 
       <div class="card">
-        <label class="field" style="margin-bottom:10px">
-          행동
-          <div class="seg" id="modeSeg">
-            <button data-mode="move" aria-pressed="true">이동</button>
-            <button data-mode="wall">벽 설치</button>
-          </div>
-        </label>
-        <label class="field">
-          AI 난이도
+        <div class="row-controls">
           <div class="seg" id="difficultySeg">
             <button data-iter="150">쉬움</button>
             <button data-iter="400" aria-pressed="true">보통</button>
             <button data-iter="900">강함</button>
           </div>
-        </label>
-        <div class="toast" id="toast"></div>
+          <button class="icon-btn" id="rotateBtn" title="보드 회전" aria-label="보드 회전">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/>
+            </svg>
+          </button>
+        </div>
       </div>
 
       <button class="primary" id="newGameBtn">새 게임</button>
 
       <div class="card">
-        <div class="label" style="font-size:.72rem;color:var(--fg-dim);text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px">기록</div>
+        <div class="log-label">기록</div>
         <div class="log" id="log"></div>
-      </div>
-
-      <div class="rules">
-        매 턴 한 칸 이동(상대가 바로 옆이면 뛰어넘기 가능) 또는 벽 설치 중 하나를 선택합니다.
-        "벽 설치" 모드에서는 가로 막대와 세로 막대가 보드에 함께 표시됩니다 — 누르는 막대의 방향대로 그 벽이 설치됩니다.
-        벽은 상대의 길을 완전히 막을 수는 없습니다 — 그런 위치는 눌러도 설치되지 않습니다.
       </div>
     </div>
   </main>
@@ -240,6 +222,7 @@ button.primary:active { transform: translateY(1px); }
   "use strict";
   const BOARD = 9, WALL = 8, CS = 52, OFF = 12;
   const DIRS = [[0,1],[0,-1],[1,0],[-1,0]];
+  const supportsHover = matchMedia('(hover: hover) and (pointer: fine)').matches;
 
   // ---------- rules engine (mirrors engine/src/lib.rs + mcts.rs) ----------
   function newState() {
@@ -361,9 +344,6 @@ button.primary:active { transform: translateY(1px); }
   // ---------- AI: MCTS with random rollouts (mirrors engine/src/mcts.rs) ----------
   const ROLLOUT_CAP = 40, UCT_C = Math.SQRT2;
 
-  // Shortest-path distance to the goal row, ignoring the opponent (pure
-  // maze distance through open edges). Used to turn an inconclusive rollout
-  // into a real signal instead of throwing the progress away as a "draw".
   function pathLength(s,player){
     const start=s.pawns[player], goal=goalRow(player);
     const dist=Array.from({length:BOARD},()=>Array(BOARD).fill(-1));
@@ -380,25 +360,15 @@ button.primary:active { transform: translateY(1px); }
         }
       }
     }
-    return BOARD*BOARD; // unreachable shouldn't happen (wall legality guarantees a path)
+    return BOARD*BOARD;
   }
-
-  // Value from player 0's perspective: +1/-1 for an actual win/loss, else a
-  // continuous estimate from the race distances (negative = player 0 behind).
   function raceValue(s){
     const d0=pathLength(s,0), d1=pathLength(s,1);
     return Math.max(-1, Math.min(1, (d1-d0)/8));
   }
-
   function sampleRolloutMove(s){
     const player=s.turn;
     const pawnMoves=legalPawnMoves(s,player);
-    // Always take an immediate win in rollouts. Without this, a random
-    // simulated opponent "forgets" to step onto the goal row even when it's
-    // sitting right there, so a real threat barely looks dangerous in the
-    // resulting statistics -- the AI was observed leaving the human's
-    // winning move completely unblocked because rollouts routinely let that
-    // free win slip by chance.
     const winningMove = pawnMoves.find(p => p.r === goalRow(player));
     if(winningMove) return {type:'step', pos: winningMove};
     if(s.wallsLeft[player]>0 && Math.random()<0.25){
@@ -414,7 +384,6 @@ button.primary:active { transform: translateY(1px); }
     if(pawnMoves.length) return {type:'step', pos: pawnMoves[Math.floor(Math.random()*pawnMoves.length)]};
     return null;
   }
-
   function mctsSearch(rootState, iterations){
     const nodes=[{state:cloneState(rootState), parent:null, mv:null, children:[],
       untried: legalMoves(rootState), visits:0, wins:0, playerToMove: rootState.turn}];
@@ -437,10 +406,6 @@ button.primary:active { transform: translateY(1px); }
       if(winner(nodes[idx].state)!==null) return idx;
       const node=nodes[idx];
       if(node.untried.length===0) return idx;
-      // Try every pawn-step option before any of the 100+ wall options: with
-      // only a few hundred iterations total, a flat random pick spreads the
-      // budget so thin over all legal moves that "just advance" was barely
-      // ever sampled, and the AI effectively never moved its own pawn.
       let i = node.untried.findIndex(m => m.type==='step');
       if(i===-1) i = Math.floor(Math.random()*node.untried.length);
       const mv=node.untried.splice(i,1)[0];
@@ -472,7 +437,7 @@ button.primary:active { transform: translateY(1px); }
         node.visits++;
         const mover=1-node.playerToMove;
         const valueForMover = mover===0 ? player0Value : -player0Value;
-        node.wins += (valueForMover+1)/2; // rescale -1..1 to 0..1 so Q=wins/visits
+        node.wins += (valueForMover+1)/2;
         cur=node.parent;
       }
     }
@@ -491,23 +456,25 @@ button.primary:active { transform: translateY(1px); }
 
   // ---------- UI ----------
   const svg = document.getElementById('board');
+  const layer = document.createElementNS('http://www.w3.org/2000/svg', 'g'); // everything render() redraws; <defs> lives outside it, untouched by layer.innerHTML=''
   const statusText = document.getElementById('statusText');
   const statusDot = document.getElementById('statusDot');
   const wallsYouEl = document.getElementById('wallsYou');
   const wallsAiEl = document.getElementById('wallsAi');
   const toastEl = document.getElementById('toast');
   const logEl = document.getElementById('log');
-  const modeSeg = document.getElementById('modeSeg');
   const difficultySeg = document.getElementById('difficultySeg');
+  const rotateBtn = document.getElementById('rotateBtn');
 
   let state = newState();
-  let mode = 'move';
   let aiIterations = 400;
   let aiThinking = false;
   let gameOver = false;
   let legalWallSet = new Set();
-  let pawnSelected = false;   // move mode: pawn tapped, destinations now showing
-  let pendingWall = null;     // wall mode: {r,c,o} tapped once, awaiting confirm tap
+  let pawnSelected = false;
+  let pendingWall = null;     // touch: {r,c,o} tapped once, awaiting confirm tap
+  let hoverGhost = null;      // desktop: live preview bar, repositioned on pointermove
+  let hoverMemo = {};         // per-corner remembered orientation, for hysteresis near the shared center point
 
   function wallKey(r,c,o){ return r+','+c+','+o; }
 
@@ -525,7 +492,7 @@ button.primary:active { transform: translateY(1px); }
     const whoSpan = who==='you' ? '<span class="who-you">당신</span>' : '<span class="who-ai">AI</span>';
     let what;
     if(mv.type==='step') what = `(${mv.pos.r}, ${mv.pos.c})로 이동`;
-    else what = `벽 설치 ${mv.o==='H'?'가로':'세로'} (${mv.r}, ${mv.c})`;
+    else what = `벽 ${mv.o==='H'?'가로':'세로'} (${mv.r}, ${mv.c})`;
     div.innerHTML = `${whoSpan}: ${what}`;
     logEl.appendChild(div);
     logEl.scrollTop = logEl.scrollHeight;
@@ -539,106 +506,140 @@ button.primary:active { transform: translateY(1px); }
     return el;
   }
 
-  function render(){
-    svg.innerHTML = '';
-    const boardSize = BOARD*CS;
+  // Maps a pointer event to SVG user-space coordinates, correctly accounting
+  // for the board's current CSS transform (including the 180deg rotate),
+  // so hit/orientation math stays correct however the board is displayed.
+  function svgPoint(e){
+    const pt = svg.createSVGPoint();
+    pt.x = e.clientX; pt.y = e.clientY;
+    const ctm = svg.getScreenCTM();
+    if(!ctm) return {x:0,y:0};
+    const p = pt.matrixTransform(ctm.inverse());
+    return {x:p.x, y:p.y};
+  }
 
-    const boardBg = svgEl('rect', {x:OFF, y:OFF, width:boardSize, height:boardSize, fill:'var(--board)', rx:4});
+  // Decides H vs V from pointer position relative to the slot's corner
+  // point, instead of relying on which of two overlapping DOM elements
+  // happens to be on top (which always favored one orientation near the
+  // shared center pixel). A small hysteresis band keeps whichever
+  // orientation was already showing when the pointer is near the diagonal
+  // split, so hovering toward the middle doesn't suddenly flip it.
+  function decideOrientation(e, r, c){
+    const key = r+','+c;
+    const cx = OFF+(c+1)*CS, cy = OFF+(r+1)*CS;
+    const p = svgPoint(e);
+    const dx = p.x-cx, dy = p.y-cy;
+    const adx = Math.abs(dx), ady = Math.abs(dy);
+    let o = hoverMemo[key];
+    if(!o || Math.abs(adx-ady) >= 6) o = adx >= ady ? 'H' : 'V';
+    if(!legalWallSet.has(wallKey(r,c,o))){
+      const other = o==='H' ? 'V' : 'H';
+      if(legalWallSet.has(wallKey(r,c,other))) o = other;
+    }
+    hoverMemo[key] = o;
+    return o;
+  }
+
+  function ghostRectFor(r,c,o){
+    if(o==='H') return {x:OFF+c*CS+10, y:OFF+(r+1)*CS-5, width:2*CS-20, height:10};
+    return {x:OFF+(c+1)*CS-5, y:OFF+r*CS+10, width:10, height:2*CS-20};
+  }
+
+  function updateHoverGhost(e,r,c){
+    if(!hoverGhost) return;
+    const o = decideOrientation(e,r,c);
+    const rect = ghostRectFor(r,c,o);
+    for(const k in rect) hoverGhost.setAttribute(k, rect[k]);
+    hoverGhost.setAttribute('opacity', '0.5');
+  }
+  function hideHoverGhost(){ if(hoverGhost) hoverGhost.setAttribute('opacity','0'); }
+
+  function render(){
+    layer.innerHTML = '';
+    hoverGhost = null;
+    hoverMemo = {};
+    const boardSize = BOARD*CS;
+    const interactive = state.turn===0 && !gameOver && !aiThinking;
+
+    const boardBg = svgEl('rect', {x:OFF, y:OFF, width:boardSize, height:boardSize, fill:'var(--board)', rx:6});
     boardBg.addEventListener('click', () => {
       if(pendingWall || pawnSelected){ pendingWall = null; pawnSelected = false; render(); }
     });
-    svg.appendChild(boardBg);
+    layer.appendChild(boardBg);
 
-    // grid lines
     for(let i=1;i<BOARD;i++){
-      svg.appendChild(svgEl('line', {x1:OFF+i*CS, y1:OFF, x2:OFF+i*CS, y2:OFF+boardSize, stroke:'var(--grid)', 'stroke-width':1}));
-      svg.appendChild(svgEl('line', {x1:OFF, y1:OFF+i*CS, x2:OFF+boardSize, y2:OFF+i*CS, stroke:'var(--grid)', 'stroke-width':1}));
+      layer.appendChild(svgEl('line', {x1:OFF+i*CS, y1:OFF, x2:OFF+i*CS, y2:OFF+boardSize, stroke:'var(--grid)', 'stroke-width':1}));
+      layer.appendChild(svgEl('line', {x1:OFF, y1:OFF+i*CS, x2:OFF+boardSize, y2:OFF+i*CS, stroke:'var(--grid)', 'stroke-width':1}));
     }
 
-    // goal row tint
     for(let c=0;c<BOARD;c++){
       const [cx] = cellCenter(0,c);
-      svg.appendChild(svgEl('rect', {x:cx-CS/2, y:OFF, width:CS, height:6, fill:'var(--p2)', opacity:0.5}));
-      svg.appendChild(svgEl('rect', {x:cx-CS/2, y:OFF+boardSize-6, width:CS, height:6, fill:'var(--p1)', opacity:0.5}));
+      layer.appendChild(svgEl('rect', {x:cx-CS/2, y:OFF, width:CS, height:5, fill:'var(--p2)', opacity:0.55}));
+      layer.appendChild(svgEl('rect', {x:cx-CS/2, y:OFF+boardSize-5, width:CS, height:5, fill:'var(--p1)', opacity:0.55}));
     }
 
-    // placed walls
     for(let r=0;r<WALL;r++) for(let c=0;c<WALL;c++){
-      if(state.hWall[r][c]){
-        svg.appendChild(svgEl('rect', {
-          x:OFF+c*CS+3, y:OFF+(r+1)*CS-5, width:2*CS-6, height:10, rx:3, class:'wall-placed'
-        }));
-      }
-      if(state.vWall[r][c]){
-        svg.appendChild(svgEl('rect', {
-          x:OFF+(c+1)*CS-5, y:OFF+r*CS+3, width:10, height:2*CS-6, rx:3, class:'wall-placed'
-        }));
-      }
+      if(state.hWall[r][c]) layer.appendChild(svgEl('rect', {
+        x:OFF+c*CS+3, y:OFF+(r+1)*CS-5, width:2*CS-6, height:10, rx:3, class:'wall-placed', filter:'url(#softShadow)'
+      }));
+      if(state.vWall[r][c]) layer.appendChild(svgEl('rect', {
+        x:OFF+(c+1)*CS-5, y:OFF+r*CS+3, width:10, height:2*CS-6, rx:3, class:'wall-placed', filter:'url(#softShadow)'
+      }));
     }
 
-    // Wall mode is two taps: the first tap previews one wall (the exact bar
-    // you touched — horizontal or vertical, whichever hit area you hit);
-    // tapping that same bar again confirms it. Tapping a different legal
-    // spot just moves the preview there instead of placing anything, so a
-    // misplaced first tap is never destructive. At rest, only faint dots at
-    // each legal intersection hint where walls can go — not the full grid.
-    if(mode==='wall' && state.turn===0 && !gameOver && !aiThinking){
-      const dotted = new Set();
+    // Wall interaction, always live (no separate "mode"): one hit region per
+    // legal corner; which orientation it places is decided from where
+    // exactly you point/tap, not a pre-selected mode.
+    if(interactive){
       for(let r=0;r<WALL;r++) for(let c=0;c<WALL;c++){
-        for(const o of ['H','V']){
-          if(o==='H' && state.hWall[r][c]) continue;
-          if(o==='V' && state.vWall[r][c]) continue;
-          if(!legalWallSet.has(wallKey(r,c,o))) continue;
-          dotted.add(c+','+r);
-          dotted.add((c+1)+','+r);
-          dotted.add(c+','+(r+1));
-          dotted.add((c+1)+','+(r+1));
+        const hLegal = legalWallSet.has(wallKey(r,c,'H'));
+        const vLegal = legalWallSet.has(wallKey(r,c,'V'));
+        if(!hLegal && !vLegal) continue;
 
-          const isPending = pendingWall && pendingWall.r===r && pendingWall.c===c && pendingWall.o===o;
-          let hit, ghost;
-          if(o==='H'){
-            hit = svgEl('rect', {x:OFF+c*CS+10, y:OFF+(r+1)*CS-9, width:2*CS-20, height:18, rx:4, class:'wall-hit legal'});
-            ghost = svgEl('rect', {x:OFF+c*CS+10, y:OFF+(r+1)*CS-5, width:2*CS-20, height:10, rx:3, class:'wall-slot'});
-          } else {
-            hit = svgEl('rect', {x:OFF+(c+1)*CS-9, y:OFF+r*CS+10, width:18, height:2*CS-20, rx:4, class:'wall-hit legal'});
-            ghost = svgEl('rect', {x:OFF+(c+1)*CS-5, y:OFF+r*CS+10, width:10, height:2*CS-20, rx:3, class:'wall-slot'});
-          }
-          if(isPending) ghost.classList.add('wall-slot-pending');
-          hit.addEventListener('click', (e) => { e.stopPropagation(); onWallHit(r,c,o); });
-          svg.appendChild(hit);
-          svg.appendChild(ghost);
+        const cx = OFF+(c+1)*CS, cy = OFF+(r+1)*CS;
+        layer.appendChild(svgEl('circle', {cx, cy, r:2.5, class:'wall-hint-dot'}));
+
+        const hit = svgEl('rect', {x:cx-21, y:cy-21, width:42, height:42, class:'wall-hit'});
+        hit.addEventListener('pointerenter', (e) => { if(supportsHover) updateHoverGhost(e,r,c); });
+        hit.addEventListener('pointermove', (e) => { if(supportsHover) updateHoverGhost(e,r,c); });
+        hit.addEventListener('pointerleave', hideHoverGhost);
+        hit.addEventListener('click', (e) => {
+          e.stopPropagation();
+          onWallHit(decideOrientation(e,r,c), r, c);
+        });
+        layer.appendChild(hit);
+
+        if(pendingWall && pendingWall.r===r && pendingWall.c===c){
+          const rect = ghostRectFor(r,c,pendingWall.o);
+          layer.appendChild(svgEl('rect', {...rect, rx:3, class:'wall-ghost pending'}));
         }
       }
-      for(const key of dotted){
-        const [c,r] = key.split(',').map(Number);
-        svg.appendChild(svgEl('circle', {cx:OFF+c*CS, cy:OFF+r*CS, r:2.5, class:'wall-hint-dot'}));
+      if(supportsHover){
+        hoverGhost = svgEl('rect', {opacity:0, rx:3, class:'wall-ghost'});
+        layer.appendChild(hoverGhost);
       }
     }
 
-    // Move mode is two taps: tap your pawn to reveal where it can go, then
-    // tap a destination. Tapping the pawn again (or the board background)
-    // cancels without moving.
-    if(mode==='move' && state.turn===0 && !gameOver && !aiThinking && pawnSelected){
+    if(interactive && pawnSelected){
       for(const d of legalPawnMoves(state, 0)){
         const [cx,cy] = cellCenter(d.r,d.c);
-        const hit = svgEl('circle', {cx, cy, r:CS*0.42, class:'cell-hit movable'});
+        const hit = svgEl('circle', {cx, cy, r:CS*0.42, class:'cell-hit'});
         const dot = svgEl('circle', {cx, cy, r:CS*0.14, class:'move-dot'});
         hit.addEventListener('click', (e) => { e.stopPropagation(); makeMove({type:'step', pos:d}); });
-        svg.appendChild(hit);
-        svg.appendChild(dot);
+        layer.appendChild(hit);
+        layer.appendChild(dot);
       }
     }
 
-    // pawns
     const [p0x,p0y] = cellCenter(state.pawns[0].r, state.pawns[0].c);
     const [p1x,p1y] = cellCenter(state.pawns[1].r, state.pawns[1].c);
-    svg.appendChild(svgEl('circle', {cx:p1x, cy:p1y, r:CS*0.32, fill:'var(--p2)'}));
-    const p0 = svgEl('circle', {cx:p0x, cy:p0y, r:CS*0.32, fill:'var(--p1)'});
-    if(mode==='move' && state.turn===0 && !gameOver && !aiThinking){
+    layer.appendChild(svgEl('circle', {cx:p1x, cy:p1y, r:CS*0.32, fill:'var(--p2)', filter:'url(#softShadow)'}));
+    const p0 = svgEl('circle', {cx:p0x, cy:p0y, r:CS*0.32, fill:'var(--p1)', filter:'url(#softShadow)'});
+    if(interactive){
       p0.setAttribute('class', 'pawn-you');
       p0.addEventListener('click', (e) => { e.stopPropagation(); pawnSelected = !pawnSelected; render(); });
     }
-    svg.appendChild(p0);
+    layer.appendChild(p0);
 
     wallsYouEl.textContent = state.wallsLeft[0];
     wallsAiEl.textContent = state.wallsLeft[1];
@@ -670,6 +671,8 @@ button.primary:active { transform: translateY(1px); }
 
   function makeMove(mv){
     if(gameOver || aiThinking) return;
+    pawnSelected = false;
+    pendingWall = null;
     applyMove(state, mv);
     logMove('you', mv);
     setToast('');
@@ -688,9 +691,12 @@ button.primary:active { transform: translateY(1px); }
     makeMove({type:'wall', r, c, o});
   }
 
-  // First tap on a wall bar previews it; tapping that same bar again
-  // confirms. Tapping a different legal bar just moves the preview there.
-  function onWallHit(r,c,o){
+  // Desktop (hover available): the hovered bar already previewed itself, so
+  // a click places it immediately. Touch (no hover): first tap previews,
+  // tapping the same bar again confirms; tapping a different legal spot
+  // just moves the preview, never placing by accident.
+  function onWallHit(o, r, c){
+    if(supportsHover){ placeWall(r,c,o); return; }
     if(pendingWall && pendingWall.r===r && pendingWall.c===c && pendingWall.o===o){
       pendingWall = null;
       placeWall(r,c,o);
@@ -718,15 +724,6 @@ button.primary:active { transform: translateY(1px); }
 
   function refreshAll(){ updateStatus(); render(); }
 
-  modeSeg.addEventListener('click', (e) => {
-    const btn = e.target.closest('button');
-    if(!btn) return;
-    mode = btn.dataset.mode;
-    for(const b of modeSeg.querySelectorAll('button')) b.setAttribute('aria-pressed', b===btn ? 'true' : 'false');
-    setToast('');
-    render();
-  });
-
   difficultySeg.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
     if(!btn) return;
@@ -734,10 +731,14 @@ button.primary:active { transform: translateY(1px); }
     for(const b of difficultySeg.querySelectorAll('button')) b.setAttribute('aria-pressed', b===btn ? 'true' : 'false');
   });
 
+  rotateBtn.addEventListener('click', () => svg.classList.toggle('rotated'));
+
   document.getElementById('newGameBtn').addEventListener('click', () => {
     state = newState();
     gameOver = false;
     aiThinking = false;
+    pawnSelected = false;
+    pendingWall = null;
     logEl.innerHTML = '';
     setToast('');
     refreshLegalWalls();
@@ -745,6 +746,11 @@ button.primary:active { transform: translateY(1px); }
   });
 
   function start(){
+    const defs = svgEl('defs', {});
+    defs.innerHTML = '<filter id="softShadow" x="-50%" y="-50%" width="200%" height="200%">'
+      + '<feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-opacity="0.35"/></filter>';
+    svg.appendChild(defs);
+    svg.appendChild(layer);
     refreshLegalWalls();
     refreshAll();
   }
