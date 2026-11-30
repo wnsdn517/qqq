@@ -94,11 +94,14 @@ main {
 .cell-hit.movable:hover + .move-dot,
 .cell-hit.movable:focus + .move-dot { opacity: 1; }
 
-.wall-slot { fill: var(--accent); opacity: .3; transition: opacity .12s; pointer-events: none; }
+.wall-slot { fill: var(--accent); opacity: 0; transition: opacity .12s; pointer-events: none; }
 .wall-hit { fill: transparent; }
 .wall-hit.legal { cursor: pointer; }
-.wall-hit.legal:hover + .wall-slot { opacity: .65; }
+.wall-hit.legal:hover + .wall-slot { opacity: .45; }
+.wall-slot-pending { opacity: .9 !important; }
+.wall-hint-dot { fill: var(--fg-dim); opacity: .4; pointer-events: none; }
 .wall-placed { fill: var(--accent); rx: 3; }
+.pawn-you { cursor: pointer; }
 
 .panel {
   flex: 1 1 260px;
@@ -356,11 +359,48 @@ button.primary:active { transform: translateY(1px); }
   }
 
   // ---------- AI: MCTS with random rollouts (mirrors engine/src/mcts.rs) ----------
-  const ROLLOUT_CAP = 150, UCT_C = Math.SQRT2;
+  const ROLLOUT_CAP = 40, UCT_C = Math.SQRT2;
+
+  // Shortest-path distance to the goal row, ignoring the opponent (pure
+  // maze distance through open edges). Used to turn an inconclusive rollout
+  // into a real signal instead of throwing the progress away as a "draw".
+  function pathLength(s,player){
+    const start=s.pawns[player], goal=goalRow(player);
+    const dist=Array.from({length:BOARD},()=>Array(BOARD).fill(-1));
+    dist[start.r][start.c]=0;
+    const q=[start];
+    while(q.length){
+      const cur=q.shift();
+      if(cur.r===goal) return dist[cur.r][cur.c];
+      for(const [dr,dc] of DIRS){
+        const next={r:cur.r+dr,c:cur.c+dc};
+        if(inBounds(next.r,next.c) && dist[next.r][next.c]===-1 && edgeOpen(s,cur,next)){
+          dist[next.r][next.c]=dist[cur.r][cur.c]+1;
+          q.push(next);
+        }
+      }
+    }
+    return BOARD*BOARD; // unreachable shouldn't happen (wall legality guarantees a path)
+  }
+
+  // Value from player 0's perspective: +1/-1 for an actual win/loss, else a
+  // continuous estimate from the race distances (negative = player 0 behind).
+  function raceValue(s){
+    const d0=pathLength(s,0), d1=pathLength(s,1);
+    return Math.max(-1, Math.min(1, (d1-d0)/8));
+  }
 
   function sampleRolloutMove(s){
     const player=s.turn;
     const pawnMoves=legalPawnMoves(s,player);
+    // Always take an immediate win in rollouts. Without this, a random
+    // simulated opponent "forgets" to step onto the goal row even when it's
+    // sitting right there, so a real threat barely looks dangerous in the
+    // resulting statistics -- the AI was observed leaving the human's
+    // winning move completely unblocked because rollouts routinely let that
+    // free win slip by chance.
+    const winningMove = pawnMoves.find(p => p.r === goalRow(player));
+    if(winningMove) return {type:'step', pos: winningMove};
     if(s.wallsLeft[player]>0 && Math.random()<0.25){
       for(let i=0;i<8;i++){
         const r=Math.floor(Math.random()*WALL), c=Math.floor(Math.random()*WALL);
@@ -397,7 +437,12 @@ button.primary:active { transform: translateY(1px); }
       if(winner(nodes[idx].state)!==null) return idx;
       const node=nodes[idx];
       if(node.untried.length===0) return idx;
-      const i=Math.floor(Math.random()*node.untried.length);
+      // Try every pawn-step option before any of the 100+ wall options: with
+      // only a few hundred iterations total, a flat random pick spreads the
+      // budget so thin over all legal moves that "just advance" was barely
+      // ever sampled, and the AI effectively never moved its own pawn.
+      let i = node.untried.findIndex(m => m.type==='step');
+      if(i===-1) i = Math.floor(Math.random()*node.untried.length);
       const mv=node.untried.splice(i,1)[0];
       const nextState=cloneState(node.state);
       applyMove(nextState, mv);
@@ -412,22 +457,22 @@ button.primary:active { transform: translateY(1px); }
       let steps=0;
       while(true){
         const w=winner(state);
-        if(w!==null) return w;
-        if(steps>=ROLLOUT_CAP) return null;
+        if(w!==null) return w===0 ? 1 : -1;
+        if(steps>=ROLLOUT_CAP) return raceValue(state);
         const mv=sampleRolloutMove(state);
-        if(!mv) return null;
+        if(!mv) return raceValue(state);
         applyMove(state,mv);
         steps++;
       }
     }
-    function backprop(idx, winP){
+    function backprop(idx, player0Value){
       let cur=idx;
       while(cur!==null){
         const node=nodes[cur];
         node.visits++;
         const mover=1-node.playerToMove;
-        if(winP===mover) node.wins+=1;
-        else if(winP===null) node.wins+=0.5;
+        const valueForMover = mover===0 ? player0Value : -player0Value;
+        node.wins += (valueForMover+1)/2; // rescale -1..1 to 0..1 so Q=wins/visits
         cur=node.parent;
       }
     }
@@ -461,6 +506,8 @@ button.primary:active { transform: translateY(1px); }
   let aiThinking = false;
   let gameOver = false;
   let legalWallSet = new Set();
+  let pawnSelected = false;   // move mode: pawn tapped, destinations now showing
+  let pendingWall = null;     // wall mode: {r,c,o} tapped once, awaiting confirm tap
 
   function wallKey(r,c,o){ return r+','+c+','+o; }
 
@@ -496,7 +543,11 @@ button.primary:active { transform: translateY(1px); }
     svg.innerHTML = '';
     const boardSize = BOARD*CS;
 
-    svg.appendChild(svgEl('rect', {x:OFF, y:OFF, width:boardSize, height:boardSize, fill:'var(--board)', rx:4}));
+    const boardBg = svgEl('rect', {x:OFF, y:OFF, width:boardSize, height:boardSize, fill:'var(--board)', rx:4});
+    boardBg.addEventListener('click', () => {
+      if(pendingWall || pawnSelected){ pendingWall = null; pawnSelected = false; render(); }
+    });
+    svg.appendChild(boardBg);
 
     // grid lines
     for(let i=1;i<BOARD;i++){
@@ -525,17 +576,25 @@ button.primary:active { transform: translateY(1px); }
       }
     }
 
-    // wall hit targets: in wall mode, both orientations are shown at once —
-    // touching a horizontal bar places a horizontal wall, touching a
-    // vertical bar places a vertical one. Insetting further from the shared
-    // corner than the "placed wall" bars keeps the two hit areas from
-    // overlapping at the intersection.
+    // Wall mode is two taps: the first tap previews one wall (the exact bar
+    // you touched — horizontal or vertical, whichever hit area you hit);
+    // tapping that same bar again confirms it. Tapping a different legal
+    // spot just moves the preview there instead of placing anything, so a
+    // misplaced first tap is never destructive. At rest, only faint dots at
+    // each legal intersection hint where walls can go — not the full grid.
     if(mode==='wall' && state.turn===0 && !gameOver && !aiThinking){
+      const dotted = new Set();
       for(let r=0;r<WALL;r++) for(let c=0;c<WALL;c++){
         for(const o of ['H','V']){
           if(o==='H' && state.hWall[r][c]) continue;
           if(o==='V' && state.vWall[r][c]) continue;
           if(!legalWallSet.has(wallKey(r,c,o))) continue;
+          dotted.add(c+','+r);
+          dotted.add((c+1)+','+r);
+          dotted.add(c+','+(r+1));
+          dotted.add((c+1)+','+(r+1));
+
+          const isPending = pendingWall && pendingWall.r===r && pendingWall.c===c && pendingWall.o===o;
           let hit, ghost;
           if(o==='H'){
             hit = svgEl('rect', {x:OFF+c*CS+10, y:OFF+(r+1)*CS-9, width:2*CS-20, height:18, rx:4, class:'wall-hit legal'});
@@ -544,32 +603,42 @@ button.primary:active { transform: translateY(1px); }
             hit = svgEl('rect', {x:OFF+(c+1)*CS-9, y:OFF+r*CS+10, width:18, height:2*CS-20, rx:4, class:'wall-hit legal'});
             ghost = svgEl('rect', {x:OFF+(c+1)*CS-5, y:OFF+r*CS+10, width:10, height:2*CS-20, rx:3, class:'wall-slot'});
           }
-          hit.addEventListener('click', () => placeWall(r,c,o));
+          if(isPending) ghost.classList.add('wall-slot-pending');
+          hit.addEventListener('click', (e) => { e.stopPropagation(); onWallHit(r,c,o); });
           svg.appendChild(hit);
           svg.appendChild(ghost);
         }
       }
+      for(const key of dotted){
+        const [c,r] = key.split(',').map(Number);
+        svg.appendChild(svgEl('circle', {cx:OFF+c*CS, cy:OFF+r*CS, r:2.5, class:'wall-hint-dot'}));
+      }
     }
 
-    // legal pawn-move highlights (move mode, human's turn)
-    let legalDest = [];
-    if(mode==='move' && state.turn===0 && !gameOver && !aiThinking){
-      legalDest = legalPawnMoves(state, 0);
-    }
-    for(const d of legalDest){
-      const [cx,cy] = cellCenter(d.r,d.c);
-      const hit = svgEl('circle', {cx, cy, r:CS*0.42, class:'cell-hit movable'});
-      const dot = svgEl('circle', {cx, cy, r:CS*0.14, class:'move-dot'});
-      hit.addEventListener('click', () => makeMove({type:'step', pos:d}));
-      svg.appendChild(hit);
-      svg.appendChild(dot);
+    // Move mode is two taps: tap your pawn to reveal where it can go, then
+    // tap a destination. Tapping the pawn again (or the board background)
+    // cancels without moving.
+    if(mode==='move' && state.turn===0 && !gameOver && !aiThinking && pawnSelected){
+      for(const d of legalPawnMoves(state, 0)){
+        const [cx,cy] = cellCenter(d.r,d.c);
+        const hit = svgEl('circle', {cx, cy, r:CS*0.42, class:'cell-hit movable'});
+        const dot = svgEl('circle', {cx, cy, r:CS*0.14, class:'move-dot'});
+        hit.addEventListener('click', (e) => { e.stopPropagation(); makeMove({type:'step', pos:d}); });
+        svg.appendChild(hit);
+        svg.appendChild(dot);
+      }
     }
 
     // pawns
     const [p0x,p0y] = cellCenter(state.pawns[0].r, state.pawns[0].c);
     const [p1x,p1y] = cellCenter(state.pawns[1].r, state.pawns[1].c);
     svg.appendChild(svgEl('circle', {cx:p1x, cy:p1y, r:CS*0.32, fill:'var(--p2)'}));
-    svg.appendChild(svgEl('circle', {cx:p0x, cy:p0y, r:CS*0.32, fill:'var(--p1)'}));
+    const p0 = svgEl('circle', {cx:p0x, cy:p0y, r:CS*0.32, fill:'var(--p1)'});
+    if(mode==='move' && state.turn===0 && !gameOver && !aiThinking){
+      p0.setAttribute('class', 'pawn-you');
+      p0.addEventListener('click', (e) => { e.stopPropagation(); pawnSelected = !pawnSelected; render(); });
+    }
+    svg.appendChild(p0);
 
     wallsYouEl.textContent = state.wallsLeft[0];
     wallsAiEl.textContent = state.wallsLeft[1];
@@ -617,6 +686,19 @@ button.primary:active { transform: translateY(1px); }
       return;
     }
     makeMove({type:'wall', r, c, o});
+  }
+
+  // First tap on a wall bar previews it; tapping that same bar again
+  // confirms. Tapping a different legal bar just moves the preview there.
+  function onWallHit(r,c,o){
+    if(pendingWall && pendingWall.r===r && pendingWall.c===c && pendingWall.o===o){
+      pendingWall = null;
+      placeWall(r,c,o);
+    } else {
+      pendingWall = {r,c,o};
+      setToast('');
+      render();
+    }
   }
 
   function scheduleAiTurn(){

@@ -281,6 +281,36 @@ impl State {
         false
     }
 
+    /// Shortest-path distance to the goal row, ignoring the opponent (pure
+    /// maze distance through open edges). `has_path` is a cheap yes/no for
+    /// wall-legality checks; this is the same BFS but keeping the distance,
+    /// for scoring how good a position is instead of just whether it's legal.
+    pub fn path_length(&self, player: usize) -> usize {
+        let start = self.pawns[player];
+        let goal_row = Self::goal_row(player);
+        let mut dist = vec![vec![usize::MAX; BOARD]; BOARD];
+        let mut q = VecDeque::new();
+        dist[start.r as usize][start.c as usize] = 0;
+        q.push_back(start);
+        while let Some(cur) = q.pop_front() {
+            if cur.r == goal_row {
+                return dist[cur.r as usize][cur.c as usize];
+            }
+            for (dr, dc) in [(0, 1), (0, -1), (1, 0), (-1, 0)] {
+                let next = Pos::new(cur.r + dr, cur.c + dc);
+                if next.in_bounds()
+                    && dist[next.r as usize][next.c as usize] == usize::MAX
+                    && self.edge_open(cur, next)
+                {
+                    dist[next.r as usize][next.c as usize] =
+                        dist[cur.r as usize][cur.c as usize] + 1;
+                    q.push_back(next);
+                }
+            }
+        }
+        BOARD * BOARD // unreachable in practice: wall legality guarantees a path
+    }
+
     pub fn legal_wall_moves(&self, player: usize) -> Vec<(i8, i8, Orientation)> {
         if self.walls_left[player] == 0 {
             return Vec::new();

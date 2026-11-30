@@ -6,8 +6,18 @@ use crate::{Move, Orientation, State, WALL};
 use rand::seq::SliceRandom;
 use rand::Rng;
 
-const ROLLOUT_MOVE_CAP: usize = 300;
+const ROLLOUT_MOVE_CAP: usize = 40;
 const UCT_C: f64 = 1.41421356; // sqrt(2)
+
+/// Value from player 0's perspective: +1/-1 would be an actual win/loss
+/// (handled separately); this is the continuous fallback when a rollout
+/// doesn't reach a terminal state, scored from the race distances instead
+/// of thrown away as a flat "draw" — negative favors player 1.
+fn race_value(state: &State) -> f64 {
+    let d0 = state.path_length(0) as f64;
+    let d1 = state.path_length(1) as f64;
+    ((d1 - d0) / 8.0).clamp(-1.0, 1.0)
+}
 
 struct Node {
     state: State,
@@ -123,7 +133,16 @@ impl Mcts {
         if node.untried.is_empty() {
             return idx;
         }
-        let i = rng.gen_range(0..node.untried.len());
+        // Try every pawn-step option before any of the 100+ wall options:
+        // with only a few hundred iterations total, a flat random pick
+        // spreads the budget so thin over all legal moves that "just
+        // advance" was barely ever sampled, and the AI effectively never
+        // moved its own pawn even when nothing else mattered.
+        let i = node
+            .untried
+            .iter()
+            .position(|mv| matches!(mv, Move::Step(_)))
+            .unwrap_or_else(|| rng.gen_range(0..node.untried.len()));
         let mv = node.untried.swap_remove(i);
         let mut next_state = node.state.clone();
         next_state.apply_move(mv);
@@ -133,19 +152,22 @@ impl Mcts {
         child_idx
     }
 
-    fn rollout(&self, idx: usize, rng: &mut impl Rng) -> Option<usize> {
+    /// Runs a rollout and returns its value from player 0's perspective:
+    /// +1/-1 for an actual win/loss, else `race_value` scored from the race
+    /// distances instead of being thrown away as a flat "draw".
+    fn rollout(&self, idx: usize, rng: &mut impl Rng) -> f64 {
         let mut state = self.nodes[idx].state.clone();
         let mut steps = 0;
         loop {
             if let Some(w) = state.winner() {
-                return Some(w);
+                return if w == 0 { 1.0 } else { -1.0 };
             }
             if steps >= ROLLOUT_MOVE_CAP {
-                return None; // draw-ish cutoff, treated as no winner
+                return race_value(&state);
             }
             let mv = match Self::sample_rollout_move(&state, rng) {
                 Some(mv) => mv,
-                None => return None,
+                None => return race_value(&state),
             };
             state.apply_move(mv);
             steps += 1;
@@ -159,6 +181,14 @@ impl Mcts {
     fn sample_rollout_move(state: &State, rng: &mut impl Rng) -> Option<Move> {
         let player = state.turn;
         let pawn_moves = state.legal_pawn_moves(player);
+
+        // Always take an immediate win. Without this, a random simulated
+        // opponent "forgets" to step onto the goal row even when it's
+        // sitting right there, so a real threat barely looks dangerous in
+        // the resulting statistics.
+        if let Some(&winning) = pawn_moves.iter().find(|p| p.r == State::goal_row(player)) {
+            return Some(Move::Step(winning));
+        }
 
         if state.walls_left[player] > 0 && rng.gen_bool(0.25) {
             for _ in 0..8 {
@@ -183,7 +213,7 @@ impl Mcts {
         pawn_moves.choose(rng).map(|&p| Move::Step(p))
     }
 
-    fn backpropagate(&mut self, idx: usize, winner: Option<usize>) {
+    fn backpropagate(&mut self, idx: usize, player0_value: f64) {
         // node.player_to_move is whoever moves *next* from this node, so the
         // player who made the move that produced this node is the other one.
         let mut cur = Some(idx);
@@ -191,11 +221,8 @@ impl Mcts {
             let node = &mut self.nodes[i];
             node.visits += 1;
             let mover = 1 - node.player_to_move;
-            match winner {
-                Some(w) if w == mover => node.wins += 1.0,
-                Some(_) => {}
-                None => node.wins += 0.5,
-            }
+            let value_for_mover = if mover == 0 { player0_value } else { -player0_value };
+            node.wins += (value_for_mover + 1.0) / 2.0; // rescale -1..1 to 0..1 so Q=wins/visits
             cur = node.parent;
         }
     }
