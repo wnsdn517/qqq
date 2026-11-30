@@ -1,0 +1,753 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>구슬 뽑기</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='qszS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='qszw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3ClinearGradient id='qszo' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffc08a'/%3E%3Cstop offset='1' stop-color='%23ff9450'/%3E%3C/linearGradient%3E%3ClinearGradient id='qszb' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%2386b6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23qszS)'/%3E%3Ccircle cx='22' cy='41' r='9.5' fill='url(%23qszw)'/%3E%3Ccircle cx='42' cy='41' r='9.5' fill='url(%23qszo)'/%3E%3Cg%3E%3Ccircle cx='32' cy='23.5' r='9.5' fill='url(%23qszb)'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+/* page-specific only: generic chrome lives in ../common.css */
+.board-wrap { aspect-ratio: 3 / 4; border-radius: 14px; overflow: hidden; background: #10141c; }
+#board { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#board:active { cursor: grabbing; }
+body.setup .board-wrap { opacity: 1; filter: none; }
+.mrow { display: flex; flex-direction: column; gap: 6px; }
+.mhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mlbl { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; }
+.mcount { font-size: var(--fs-sm); color: var(--dim); font-variant-numeric: tabular-nums; }
+#names { width: 100%; box-sizing: border-box; min-height: 84px; resize: vertical; font: inherit; font-size: 15px; line-height: 1.45;
+  color: var(--ink); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md); padding: 8px 10px; }
+#names:focus { outline: 2px solid var(--p1); outline-offset: -1px; }
+.rankrow { display: flex; gap: 8px; align-items: center; }
+.rankrow .seg { flex: 1; }
+#rankN { width: 64px; font: inherit; font-size: 15px; text-align: center; color: var(--ink); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md); padding: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; min-height: 34px; }
+.chip-s { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px 0 10px; border-radius: 15px; border: 0;
+  background: var(--surface-2); color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  animation: chipIn .22s var(--ease-out) both; }
+.chip-s i { font-style: normal; color: var(--dim); font-size: 15px; line-height: 1; width: 18px; text-align: center; }
+.chip-s:hover i { color: var(--danger); }
+.chip-s b { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+@keyframes chipIn { from { opacity: 0; transform: translateY(4px); } }
+.adds { display: flex; flex-wrap: wrap; gap: 6px; }
+.adds button { height: 30px; padding: 0 10px; border-radius: 15px; border: 1px dashed var(--line); background: none; color: var(--dim); font: inherit; font-size: 13px; cursor: pointer; }
+.adds button:hover { color: var(--ink); border-color: var(--dim); }
+.mini { height: 30px; padding: 0 10px; border-radius: 8px; border: 0; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.mini:hover { background: var(--line); }
+.seedline { display: flex; gap: 6px; align-items: center; }
+.seedline code { flex: 1; font-size: 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.moves-list li .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+.moves-list li.win { color: var(--p2); font-weight: 700; }
+.credit { font-size: 12px; color: var(--dim); }
+.credit a { color: inherit; }
+.hp { transition: transform .45s cubic-bezier(.2,.8,.2,1); }
+@media (max-width: 480px){ /* touch targets >= 44px on phones (common.css is shared, so override here) */
+.hbtn, .tabs [role=tab], .seg button, .btn, .logo { min-height: 44px; min-width: 44px; }
+.logo { display: inline-flex; align-items: center; justify-content: center; }
+.tabs button, .tabs [role=tab] { height: auto; min-height: 44px; } header .tabs button, .mode-pick .tabs button, .tabs button { min-height: 44px !important; } .mini, #reseedBtn { min-height: 44px; } .adds button, .chip-s, .rollBtn, #rollBtn, .btn { height: auto; min-height: 44px; }
+}
+</style>
+</head>
+<body class="setup" style="--vt-icon: icon-marble; --vt-title: title-marble">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qszS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qszw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="qszo" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffc08a"/><stop offset="1" stop-color="#ff9450"/></linearGradient><linearGradient id="qszb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qszS)"/><circle cx="22" cy="41" r="9.5" fill="url(#qszw)"/><circle cx="42" cy="41" r="9.5" fill="url(#qszo)"/><g class="a1"><circle cx="32" cy="23.5" r="9.5" fill="url(#qszb)"/></g></svg></a>
+    <h1>구슬 뽑기</h1>
+  </header>
+
+  <div class="game">
+    <div class="board-wrap"><canvas id="board" role="img" aria-label="구슬 코스"></canvas></div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only">
+        <button class="btn grow" id="newBtn">새 설정</button>
+      </div>
+      <div class="mrow setup-only">
+        <div class="mhead"><span class="mlbl">참가자</span><span class="mcount" id="nameCount"></span></div>
+        <textarea id="names" spellcheck="false" placeholder="이름을 쉼표나 줄바꿈으로 나눠 적어요. 이름*3 은 구슬 3개"></textarea>
+      </div>
+      <div class="mrow setup-only">
+        <span class="mlbl">당첨</span>
+        <div class="rankrow">
+          <div class="seg" id="pickSeg"><button data-v="first">1등</button><button data-v="last">꼴등</button><button data-v="n">N등</button></div>
+          <input id="rankN" type="number" min="1" value="2" inputmode="numeric" aria-label="당첨 순위" hidden>
+        </div>
+      </div>
+      <div class="mrow setup-only">
+        <div class="mhead"><span class="mlbl">맵 구간 (위에서 아래로)</span><button class="mini" id="rollBtn">무작위 맵</button></div>
+        <div class="chips" id="seqChips"></div>
+        <div class="adds" id="addRow"></div>
+        <div class="seedline"><code id="seedText"></code><button class="mini" id="reseedBtn" title="구간은 그대로 두고 배치만 바꿔요">배치 바꾸기</button></div>
+      </div>
+      <button class="btn primary big setup-only" id="startBtn">굴리기</button>
+    </section>
+    <section class="panel moves" aria-label="도착 순서">
+      <div class="moves-head"><h3>도착 순서</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help" id="help"><summary>도움말</summary>
+      <template id="helpExtra"><p class="credit">구슬 뽑기 아이디어: <a href="https://github.com/lazygyu/roulette" target="_blank" rel="noopener">lazygyu/roulette</a> (MIT). 이 페이지의 물리와 맵 생성은 새로 만든 코드예요.</p></template>
+    </details>
+  </aside>
+</div>
+
+<script src="../i18n.js" data-dict="marble"></script>
+<script src="../fx.js"></script>
+<script src="../records.js"></script>
+<script src="../help.js"></script>
+<script>
+/*ENGINE*/
+// ---------- course: sections stacked top to bottom, built from a seed ----------
+const W = 20;                           // course width in world units (y grows downward)
+const SECTIONS = {
+  pegs:     { name: '핀',       c: '#9aa7bd' },
+  funnel:   { name: '깔때기',   c: '#ffb547' },
+  spinners: { name: '회전 막대', c: '#5b93ff' },
+  zigzag:   { name: '지그재그', c: '#4ade80' },
+  bumpers:  { name: '범퍼',     c: '#ff5d7a' },
+  windmill: { name: '풍차',     c: '#c084fc' },
+  lanes:    { name: '갈림길',   c: '#2bb3a6' },
+  sliders:  { name: '흔들판',   c: '#f59e0b' },
+  stairs:   { name: '계단',     c: '#e07a5f' },
+};
+const KEYS = Object.keys(SECTIONS);
+
+function rngOf(seed) {                  // mulberry32
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+function buildCourse(seq, seed) {
+  const R = rngOf(seed), rnd = (a, b) => a + R() * (b - a), pick = a => a[Math.floor(R() * a.length)];
+  const segs = [], pegs = [], kins = [], bands = [];
+  const seg = (ax, ay, bx, by, o = {}) => segs.push({ ax, ay, bx, by, t: o.t ?? 0.12, e: o.e ?? 0.35, kind: o.kind || 'wall' });
+  const peg = (x, y, r, o = {}) => pegs.push({ x, y, r, e: o.e ?? 0.45, bump: o.bump || 0 });
+  const rot = (cx, cy, L, w, o = {}) => kins.push({ k: 'rot', cx, cy, L, w, a0: o.a0 ?? R() * Math.PI, cross: !!o.cross, t: 0.15, e: 0.4 });
+  const slide = (cx, cy, half, ang, amp, f, ph) => kins.push({ k: 'slide', cx, cy, half, ang, amp, f, ph, t: 0.13, e: 0.35 });
+
+  const G = {
+    pegs(y0) {
+      const rows = 5 + Math.floor(R() * 4), sp = rnd(2.1, 2.8), dy = rnd(1.5, 1.9);
+      // columns stay >= 1.5 from each side wall: a closer peg leaves a gutter a marble can wedge in
+      for (let i = 0; i < rows; i++) {
+        const off = (i % 2) * sp / 2 + rnd(0, .15);
+        for (let x = 1.5 + off; x <= W - 1.5; x += sp) peg(x, y0 + 1.4 + i * dy, 0.2);
+      }
+      return rows * dy + 1.6;
+    },
+    funnel(y0) {
+      const g = rnd(2.6, 4), cx = rnd(6.5, 13.5), wl = cx - g / 2, wr = W - cx - g / 2;
+      const d = Math.max(rnd(4.5, 6.5), 0.55 * Math.max(wl, wr));
+      seg(0, y0 + 0.5, cx - g / 2, y0 + 0.5 + d);
+      seg(W, y0 + 0.5, cx + g / 2, y0 + 0.5 + d);
+      rot(cx, y0 + 0.5 + d - 1.7, Math.min(1.25, g / 2 - 0.1), (R() < .5 ? -1 : 1) * rnd(2.5, 3.5));
+      return d + 3;
+    },
+    spinners(y0) {
+      const rows = 2 + Math.floor(R() * 2);
+      for (let i = 0; i < rows; i++) {
+        const n = pick([2, 3, 3, 4]), sp = W / n, L = Math.min(sp / 2 - 0.55, 3.3);
+        const dir = R() < .5 ? -1 : 1;
+        for (let j = 0; j < n; j++) rot(sp * (j + .5) + (i % 2 ? rnd(-.3, .3) : 0), y0 + 2.4 + i * 4.2, L, dir * (j % 2 ? -1 : 1) * rnd(1.4, 3), { cross: R() < .25 && L < 2.6 });
+      }
+      return rows * 4.2 + 1.4;
+    },
+    zigzag(y0) {
+      const n = 3 + Math.floor(R() * 3), gapX = rnd(2.8, 3.6), drop = rnd(3.3, 4), dy = drop + rnd(1.1, 1.5);
+      const first = R() < .5;
+      for (let i = 0; i < n; i++) {
+        const y = y0 + 1 + i * dy, l = (i % 2 === 0) === first;
+        if (l) seg(0, y, W - gapX, y + drop); else seg(W, y, gapX, y + drop);
+      }
+      return n * dy + drop + 0.6;
+    },
+    bumpers(y0) {
+      const H = rnd(11, 14), n = 5 + Math.floor(R() * 4), placed = [];
+      for (let tries = 0; placed.length < n && tries < 400; tries++) {
+        const r = rnd(0.6, 1.3), x = rnd(r + 1.3, W - r - 1.3), y = y0 + rnd(r + 1, H - r - 1);
+        if (placed.every(p => Math.hypot(p.x - x, p.y - y) > p.r + r + 1.6)) placed.push({ x, y, r });
+      }
+      for (const p of placed) peg(p.x, p.y, p.r, { e: 0.6, bump: 5 });
+      return H;
+    },
+    windmill(y0) {
+      seg(0, y0 + 0.6, 3.2, y0 + 2.8); seg(W, y0 + 0.6, W - 3.2, y0 + 2.8);
+      if (R() < .5) { rot(W / 2, y0 + 7, 5.4, (R() < .5 ? -1 : 1) * rnd(0.9, 1.4), { cross: true }); return 13; }
+      const dir = R() < .5 ? -1 : 1;
+      rot(5.6, y0 + 6, 3.6, dir * rnd(1, 1.6), { cross: true });
+      rot(W - 5.6, y0 + 6, 3.6, -dir * rnd(1, 1.6), { cross: true });
+      return 11;
+    },
+    lanes(y0) {
+      const k = pick([3, 3, 4]), lw = W / k, len = rnd(9, 12), top = y0 + 1.5;
+      for (let i = 1; i < k; i++) seg(i * lw, top, i * lw, top + len, { t: 0.1 });
+      const kinds = ['pegs', 'ramps', 'spin', 'open'];
+      for (let i = 0; i < k; i++) {
+        const x0 = i * lw, kind = pick(kinds);
+        if (kind === 'pegs') for (let r = 0; r < 5; r++) { const off = (r % 2) * 0.9; for (let x = x0 + 1.3 + off; x <= x0 + lw - 1.3; x += 1.8) peg(x, top + 1.5 + r * 1.8, 0.18); }
+        else if (kind === 'ramps') for (let r = 0; r < 4; r++) { const y = top + 0.8 + r * 2.5; if (r % 2) seg(x0 + lw, y, x0 + 1.5, y + 1.3); else seg(x0, y, x0 + lw - 1.5, y + 1.3); }
+        else if (kind === 'spin') { rot(x0 + lw / 2, top + len * 0.35, lw / 2 - 0.55, rnd(2, 3.5) * (R() < .5 ? -1 : 1)); rot(x0 + lw / 2, top + len * 0.75, lw / 2 - 0.55, rnd(2, 3.5) * (R() < .5 ? -1 : 1)); }
+      }
+      return len + 3;
+    },
+    sliders(y0) {
+      const rows = 3 + Math.floor(R() * 2);
+      for (let i = 0; i < rows; i++) {
+        const y = y0 + 1.8 + i * 3.3, ang = (i % 2 ? 1 : -1) * rnd(0.18, 0.3), f = rnd(0.8, 1.5);
+        slide(5, y, 2, ang, 1.8, f, rnd(0, 6.28));
+        slide(15, y, 2, -ang, 1.8, f * rnd(0.8, 1.2), rnd(0, 6.28));
+      }
+      return rows * 3.3 + 1.6;
+    },
+    stairs(y0) {
+      // each step tilts the way the stairs run; a step's low end never sits near a wall (no pockets)
+      const n = 5 + Math.floor(R() * 3), w = rnd(4, 5.5), dy = 1.9, drop = 1.1, gap = 1.6;
+      let dir = R() < .5 ? 1 : -1, x = dir > 0 ? 0 : W - w;
+      for (let i = 0; i < n; i++) {
+        const y = y0 + 1 + i * dy;
+        if (dir > 0) seg(x, y, x + w, y + drop); else seg(x + w, y, x, y + drop);
+        const nx = x + dir * rnd(2.4, 3.4);
+        if (dir > 0 && nx + w > W - gap) { dir = -1; x = W - w; }
+        else if (dir < 0 && nx < gap) { dir = 1; x = 0; }
+        else x = nx;
+      }
+      return n * dy + 2;
+    },
+  };
+
+  // a section may be mirrored left-right: same kind, different layout, and no fixed left/right bias
+  const mirror = (s0, p0, k0) => {
+    for (const s of segs.slice(s0)) { s.ax = W - s.ax; s.bx = W - s.bx; }
+    for (const p of pegs.slice(p0)) p.x = W - p.x;
+    for (const k of kins.slice(k0)) {
+      if (k.k === 'rot') { k.cx = W - k.cx; k.a0 = Math.PI - k.a0; k.w = -k.w; }
+      else { k.cx = W - k.cx; k.ang = -k.ang; k.ph += Math.PI; }
+    }
+  };
+  let y = 1.5;
+  for (const key of seq) {
+    if (!G[key]) continue;
+    const s0 = segs.length, p0 = pegs.length, k0 = kins.length;
+    const h = G[key](y);
+    if (R() < .5) mirror(s0, p0, k0);
+    bands.push({ key, y0: y, y1: y + h });
+    y += h + 0.8;
+  }
+  const finish = y + 2;
+  seg(0, -30, 0, finish + 6, { t: 0.2 }); seg(W, -30, W, finish + 6, { t: 0.2 });
+  return { segs, pegs, kins, bands, finish, length: finish };
+}
+
+function randomSeq(n, R = Math.random) {
+  const s = [];
+  while (s.length < n) { const k = KEYS[Math.floor(R() * KEYS.length)]; if (k !== s[s.length - 1]) s.push(k); }
+  return s;
+}
+
+// ---------- physics: circles against thick segments, pegs and moving bars ----------
+function makeSim(course, entries, opt = {}) {
+  const N = entries.length, rad = N > 80 ? 0.24 : N > 40 ? 0.28 : 0.32;
+  const rand = opt.rand || Math.random, GRAV = 16, VMAX = 24, BAND = 2;
+  const { segs, pegs, kins, finish } = course;
+  // static broadphase: horizontal bands of BAND units
+  const nb = Math.ceil((finish + 40) / BAND), OFF = 32;
+  const bucket = Array.from({ length: nb }, () => ({ s: [], p: [], k: [] }));
+  const put = (lo, hi, key, v) => { for (let b = Math.max(0, Math.floor((lo + OFF) / BAND)); b <= Math.min(nb - 1, Math.floor((hi + OFF) / BAND)); b++) bucket[b][key].push(v); };
+  for (const s of segs) put(Math.min(s.ay, s.by) - s.t, Math.max(s.ay, s.by) + s.t, 's', s);
+  for (const p of pegs) put(p.y - p.r, p.y + p.r, 'p', p);
+  for (const k of kins) { const L = k.k === 'rot' ? k.L : k.half + k.amp; put(k.cy - L - k.t, k.cy + L + k.t, 'k', k); }
+
+  // start box above the course, order shuffled every run
+  const order = entries.map((e, i) => i);
+  for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  const cols = Math.max(1, Math.floor((W - 1.2) / (rad * 2.3)));
+  const ms = order.map((ei, n) => {
+    const c = n % cols, r = Math.floor(n / cols);
+    return { id: ei, x: 0.6 + rad + c * rad * 2.3 + rand() * 0.05, y: -0.4 - rad - r * rad * 2.3, vx: (rand() - .5) * 0.4, vy: 0, done: false, best: -99, stuckT: 0, shakes: 0 };
+  });
+  const sim = { t: 0, ms, rad, gate: true, finished: [], nudges: 0, course };
+
+  function kinSegs(k, t) {
+    if (k.k === 'rot') {
+      const a = k.a0 + k.w * t, out = [];
+      for (const aa of k.cross ? [a, a + Math.PI / 2] : [a]) { const c = Math.cos(aa) * k.L, s = Math.sin(aa) * k.L; out.push([k.cx - c, k.cy - s, k.cx + c, k.cy + s]); }
+      return out;
+    }
+    const dx = k.amp * Math.sin(k.f * t + k.ph), c = Math.cos(k.ang) * k.half, s = Math.sin(k.ang) * k.half;
+    return [[k.cx + dx - c, k.cy - s, k.cx + dx + c, k.cy + s]];
+  }
+  sim.kinSegs = kinSegs;
+  function kinVel(k, t, px, py) {
+    if (k.k === 'rot') return [-k.w * (py - k.cy), k.w * (px - k.cx)];
+    return [k.amp * k.f * Math.cos(k.f * t + k.ph), 0];
+  }
+  function hit(m, nx, ny, pen, e, wvx, wvy, bump) {
+    m.x += nx * pen; m.y += ny * pen;
+    let rvx = m.vx - wvx, rvy = m.vy - wvy;
+    const vn = rvx * nx + rvy * ny;
+    if (vn < 0) {
+      rvx -= (1 + e) * vn * nx; rvy -= (1 + e) * vn * ny;
+      const tx = rvx - (rvx * nx + rvy * ny) * nx, ty = rvy - (rvx * nx + rvy * ny) * ny;
+      rvx -= tx * 0.002; rvy -= ty * 0.002;
+      if (bump && vn < -1) { rvx += nx * bump; rvy += ny * bump; }
+    }
+    m.vx = rvx + wvx; m.vy = rvy + wvy;
+  }
+  function vsSeg(m, ax, ay, bx, by, th, e, wv, k, t) {
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    let u = l2 ? ((m.x - ax) * dx + (m.y - ay) * dy) / l2 : 0; u = u < 0 ? 0 : u > 1 ? 1 : u;
+    const qx = ax + u * dx, qy = ay + u * dy;
+    let nx = m.x - qx, ny = m.y - qy; const d = Math.hypot(nx, ny), lim = rad + th;
+    if (d >= lim) return;
+    if (d < 1e-6) { nx = -dy; ny = dx; const L = Math.hypot(nx, ny) || 1; nx /= L; ny /= L; } else { nx /= d; ny /= d; }
+    const [wvx, wvy] = wv ? kinVel(k, t, qx, qy) : [0, 0];
+    hit(m, nx, ny, lim - d, e, wvx, wvy, 0);
+  }
+
+  const SUB = 4, DT = 1 / 240;
+  const grid = new Map();
+  function step() {
+    const t = sim.t;
+    const live = ms.filter(m => !m.done);
+    for (const m of live) {
+      m.vy += GRAV * DT;
+      const sp = Math.hypot(m.vx, m.vy); if (sp > VMAX) { m.vx *= VMAX / sp; m.vy *= VMAX / sp; }
+      m.x += m.vx * DT; m.y += m.vy * DT;
+      if (sim.gate && m.y + rad > 0 && m.y < 0.6) hit(m, 0, -1, m.y + rad, 0.1, 0, 0, 0);
+      const b = bucket[Math.max(0, Math.min(nb - 1, Math.floor((m.y + OFF) / BAND)))];
+      for (const s of b.s) vsSeg(m, s.ax, s.ay, s.bx, s.by, s.t, s.e, false);
+      for (const p of b.p) {
+        let nx = m.x - p.x, ny = m.y - p.y; const d = Math.hypot(nx, ny), lim = rad + p.r;
+        if (d < lim && d > 1e-6) { nx /= d; ny /= d; hit(m, nx, ny, lim - d, p.e, 0, 0, p.bump); }
+      }
+      for (const k of b.k) for (const s of kinSegs(k, t)) vsSeg(m, s[0], s[1], s[2], s[3], k.t, k.e, true, k, t);
+      if (m.x < rad) { m.x = rad; if (m.vx < 0) m.vx *= -0.3; }
+      if (m.x > W - rad) { m.x = W - rad; if (m.vx > 0) m.vx *= -0.3; }
+    }
+    // marble against marble: uniform grid of one diameter
+    grid.clear();
+    const cs = rad * 2;
+    for (const m of live) { const key = Math.floor(m.x / cs) * 100003 + Math.floor((m.y + OFF) / cs); let a = grid.get(key); if (!a) grid.set(key, a = []); a.push(m); }
+    for (const m of live) {
+      const gx = Math.floor(m.x / cs), gy = Math.floor((m.y + OFF) / cs);
+      for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) {
+        const a = grid.get((gx + ox) * 100003 + gy + oy); if (!a) continue;
+        for (const o of a) {
+          if (o === m || o.id < m.id) continue;
+          let nx = o.x - m.x, ny = o.y - m.y; const d = Math.hypot(nx, ny);
+          if (d >= cs || d < 1e-6) continue;
+          nx /= d; ny /= d; const pen = (cs - d) / 2;
+          m.x -= nx * pen; m.y -= ny * pen; o.x += nx * pen; o.y += ny * pen;
+          const vn = (o.vx - m.vx) * nx + (o.vy - m.vy) * ny;
+          if (vn < 0) { const j = -(1 + 0.55) * vn / 2; m.vx -= j * nx; m.vy -= j * ny; o.vx += j * nx; o.vy += j * ny; }
+        }
+      }
+    }
+    sim.t += DT;
+    for (const m of live) {
+      if (m.y > finish) { m.done = true; m.at = sim.t; sim.finished.push(m); continue; }
+      // a marble that makes no progress for a while gets a shake
+      // (a few shakes in a row without progress: lift it out of the pocket)
+      if (m.y > m.best + 0.25) { m.best = m.y; m.stuckT = 0; m.shakes = 0; }
+      else if (!sim.gate && (m.stuckT += DT) > 3) {
+        if (++m.shakes > 2) { m.y -= 1.2; m.x = Math.max(rad, Math.min(W - rad, m.x + (rand() - .5) * 3)); m.shakes = 0; }
+        m.vx += (rand() - .5) * 8; m.vy -= 5 + rand() * 3; m.stuckT = 0; m.best = m.y; sim.nudges++;
+      }
+    }
+  }
+  sim.advance = sec => { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) step(); };
+  sim.open = () => { sim.gate = false; };
+  return sim;
+}
+/*END*/
+
+// ---------- page ----------
+const $ = id => document.getElementById(id);
+const store = { get: (k, d) => { try { return localStorage.getItem('qqq-marble-' + k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('qqq-marble-' + k, v); } catch {} } };
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+let seq, seed, pickMode = store.get('pick', 'first'), course, sim = null, entries = [], people = [], winner = null, running = false;
+// camera: cam.y is the top of the view in world units. focus is the smoothed follow target;
+// a drag (mouse or touch) on the board holds auto-follow for a short while
+let cam = { y: -6, focus: null, holdUntil: 0 }, lastT = 0, slow = 1, finishedShown = 0, previewT = 0, drag = null;
+
+function parseNames(text) {
+  const out = [];
+  for (let raw of text.split(/[,\n]/)) {
+    raw = raw.trim(); if (!raw) continue;
+    const m = raw.match(/^(.*?)\s*[*xX×]\s*(\d+)$/);
+    const name = (m ? m[1] : raw).trim().slice(0, 20), n = m ? Math.min(50, +m[2]) : 1;
+    if (!name) continue;
+    for (let i = 0; i < n && out.length < 200; i++) out.push(name);
+  }
+  return out;
+}
+function colorOf(i, n) { return `hsl(${Math.round((i * 137.508) % 360)} ${n > 24 ? 72 : 78}% ${i % 3 === 1 ? 64 : 58}%)`; }
+
+// map state lives in the address (#m=seed.keys) so a map can be shared; names never go there
+function encodeMap() { return seed.toString(36) + '.' + seq.map(k => KEYS.indexOf(k).toString(36)).join(''); }
+function decodeMap(s) {
+  const m = /^([0-9a-z]+)\.([0-9a-z]+)$/.exec(s || ''); if (!m) return null;
+  const q = [...m[2]].map(c => KEYS[parseInt(c, 36)]).filter(Boolean);
+  return q.length ? { seed: parseInt(m[1], 36) >>> 0, seq: q.slice(0, 20) } : null;
+}
+function newSeed() { return (Math.random() * 2 ** 31) >>> 0; }
+function loadMap() {
+  const h = decodeMap((location.hash.match(/m=([^&]+)/) || [])[1]) || decodeMap(store.get('map', ''));
+  if (h) { seq = h.seq; seed = h.seed; } else { seed = newSeed(); seq = randomSeq(7, rngOf(seed ^ 0x9e37)); }
+}
+function saveMap() {
+  const code = encodeMap();
+  store.set('map', code);
+  history.replaceState(null, '', '#m=' + code);
+  $('seedText').textContent = '#' + code;
+}
+function rebuild() { course = buildCourse(seq, seed); saveMap(); renderChips(); if (!running) previewSim(); }
+
+function renderChips() {
+  const box = $('seqChips'); box.textContent = '';
+  seq.forEach((k, i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip-s'; b.style.setProperty('--c', SECTIONS[k].c);
+    b.title = '빼기'; b.innerHTML = '<b></b><span></span><i aria-hidden="true">×</i>';
+    b.querySelector('span').textContent = SECTIONS[k].name;
+    b.onclick = () => { if (seq.length <= 1) return; seq.splice(i, 1); rebuild(); };
+    box.appendChild(b);
+  });
+}
+function renderAdds() {
+  const box = $('addRow'); box.textContent = '';
+  for (const k of KEYS) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = '+ ' + SECTIONS[k].name;
+    b.onclick = () => { if (seq.length >= 20) return; seq.push(k); rebuild(); previewT = 1e9; };
+    box.appendChild(b);
+  }
+}
+function syncPick() {
+  for (const b of $('pickSeg').children) b.setAttribute('aria-pressed', b.dataset.v === pickMode);
+  $('rankN').hidden = pickMode !== 'n';
+}
+function syncNames() {
+  const list = parseNames($('names').value), uniq = new Set(list).size;
+  $('nameCount').textContent = list.length ? (uniq === list.length ? `${list.length}명` : `${uniq}명 · 구슬 ${list.length}개`) : '';
+  $('startBtn').disabled = list.length < 2;
+}
+
+// the preview in setup: the course with marbles waiting in the start box
+function previewSim() {
+  const list = parseNames($('names').value);
+  people = [...new Set(list)];
+  entries = list.map(n => ({ name: n, color: colorOf(people.indexOf(n), people.length) }));
+  sim = makeSim(course, entries.length ? entries : [{ name: '', color: '#888' }]);
+  if (!entries.length) sim.ms.length = 0;
+}
+
+function targetRank() {
+  const n = entries.length;
+  if (pickMode === 'first') return 1;
+  if (pickMode === 'last') return n;
+  return Math.max(1, Math.min(n, Math.floor(+$('rankN').value) || 1));
+}
+
+function start() {
+  const list = parseNames($('names').value);
+  if (list.length < 2) return;
+  store.set('names', $('names').value); store.set('pick', pickMode);
+  running = true; winner = null; finishedShown = 0; slow = 1;
+  previewSim();
+  $('moveList').textContent = ''; $('moveCount').textContent = '';
+  document.body.classList.remove('setup');
+  cam.focus = null; cam.holdUntil = 0;   // the camera glides from the preview position, no snap
+  setStatus(`${entries.length}개 구슬 출발 준비`);
+  setTimeout(() => { if (running && sim) { sim.open(); setStatus('굴러가는 중'); } }, reduce ? 200 : 900);
+}
+function setStatus(text, btns = []) {
+  $('statusText').textContent = text;
+  const sb = $('statusBtns'); sb.textContent = '';
+  for (const [label, fn, primary] of btns) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; sb.appendChild(b); }
+}
+function toSetup() { running = false; winner = null; document.body.classList.add('setup'); setStatus(''); previewSim(); }
+
+function onFinish() {
+  const need = targetRank();
+  while (finishedShown < sim.finished.length) {
+    const m = sim.finished[finishedShown++], e = entries[m.id];
+    const li = document.createElement('li');
+    li.innerHTML = '<span class="sw"></span>'; li.querySelector('.sw').style.setProperty('--c', e.color);
+    li.append(`${finishedShown}등 · ${e.name}`);
+    if (finishedShown === need) li.classList.add('win');
+    $('moveList').appendChild(li);
+    $('moveCount').textContent = `${finishedShown}/${entries.length}`;
+    if (finishedShown === need && !winner) declare(e);
+  }
+  // 꼴등: once everyone else is in, the last marble on the course is decided
+  if (!winner && need === entries.length && sim.finished.length === entries.length - 1) {
+    const m = sim.ms.find(m => !m.done); if (m) declare(entries[m.id], true);
+  }
+}
+function declare(e, early) {
+  winner = e;
+  setStatus(`당첨: ${e.name}`, [['다시 굴리기', () => start(), true], ['설정', toSetup]]);
+  window.Fx?.celebrate?.();
+  if (window.Fx?.sound) Fx.sound.play('win');
+}
+
+// ---------- drawing ----------
+const cv = $('board'), ctx = cv.getContext('2d');
+let VW = W + 3.2, scale = 1, cw = 0, ch = 0;
+function fit() {
+  const r = cv.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1);
+  if (!r.width) return;
+  cw = r.width; ch = r.height;
+  cv.width = Math.round(cw * d); cv.height = Math.round(ch * d);
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  scale = cw / VW;
+}
+new ResizeObserver(fit).observe(cv);
+
+function focusY() {
+  const live = sim.ms.filter(m => !m.done);
+  if (!live.length) return course.finish;
+  live.sort((a, b) => b.y - a.y);
+  const need = targetRank(), k = need - sim.finished.length - 1;
+  return live[Math.max(0, Math.min(live.length - 1, k))].y;
+}
+
+// camera: the view stays inside the course, eases toward the goal with a speed cap,
+// and the followed point is smoothed so switching the deciding marble does not jerk the view
+function updateCamera(dt, viewH) {
+  const lo = -viewH * 0.35 - 2, hi = Math.max(lo, course.finish + 3 - viewH);
+  const held = drag || performance.now() < cam.holdUntil;
+  if (held) cam.focus = null;
+  else {
+    let want;
+    if (running) {
+      const goal = winner ? course.finish - viewH * 0.55 : focusY() - viewH * 0.42;
+      cam.focus = cam.focus == null ? goal : cam.focus + (goal - cam.focus) * Math.min(1, dt * 2);
+      want = cam.focus;
+    } else {
+      cam.focus = null;
+      previewT += dt;
+      const span = Math.max(1, course.finish - viewH + 8), p = (Math.sin(previewT * 0.12 - Math.PI / 2) + 1) / 2;
+      want = -6 + p * span;
+    }
+    const cap = (reduce ? 12 : 24) * dt;
+    cam.y += Math.max(-cap, Math.min(cap, (want - cam.y) * Math.min(1, dt * 4)));
+  }
+  cam.y = Math.max(lo, Math.min(hi, cam.y));
+}
+
+// drag anywhere on the board to look around (mouse or touch); auto-follow resumes after a pause
+cv.addEventListener('pointerdown', e => {
+  if (!sim) return;
+  drag = { id: e.pointerId, y: e.clientY, cam: cam.y, moved: false };
+  cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  if (Math.abs(e.clientY - drag.y) > 4) drag.moved = true;
+  cam.y = drag.cam - (e.clientY - drag.y) / scale;   // the course follows the finger
+});
+function dragEnd(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  if (drag.moved) cam.holdUntil = performance.now() + 2500;
+  drag = null;
+}
+cv.addEventListener('pointerup', dragEnd);
+cv.addEventListener('pointercancel', dragEnd);
+
+function draw(dt) {
+  if (!cw) fit();
+  const viewH = ch / scale;
+  updateCamera(dt, viewH);
+
+  ctx.fillStyle = '#10141c'; ctx.fillRect(0, 0, cw, ch);
+  ctx.save(); ctx.scale(scale, scale); ctx.translate(0.2, -cam.y);
+  const top = cam.y - 1, bot = cam.y + viewH + 1;
+  // section tints
+  for (const b of course.bands) { if (b.y1 < top || b.y0 > bot) continue; ctx.fillStyle = SECTIONS[b.key].c + '0d'; ctx.fillRect(0, b.y0 - 0.4, W, b.y1 - b.y0 + 0.8); }
+  // finish line
+  const fy = course.finish;
+  if (fy > top && fy < bot) { ctx.fillStyle = '#ffffff'; for (let x = 0; x < W; x += 0.5) { ctx.globalAlpha = ((x * 2) % 2) ? .9 : .25; ctx.fillRect(x, fy - 0.25, 0.5, 0.25); ctx.globalAlpha = ((x * 2) % 2) ? .25 : .9; ctx.fillRect(x, fy, 0.5, 0.25); } ctx.globalAlpha = 1; }
+  // start gate
+  if (sim.gate) { ctx.strokeStyle = '#ffb547'; ctx.lineWidth = 0.12; ctx.beginPath(); ctx.moveTo(0, 0.3); ctx.lineTo(W, 0.3); ctx.stroke(); }
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#c9d2e3';
+  for (const s of course.segs) { if (Math.max(s.ay, s.by) < top || Math.min(s.ay, s.by) > bot) continue; ctx.lineWidth = s.t * 2; ctx.beginPath(); ctx.moveTo(s.ax, s.ay); ctx.lineTo(s.bx, s.by); ctx.stroke(); }
+  for (const p of course.pegs) {
+    if (p.y < top || p.y > bot) continue;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7);
+    if (p.bump) { ctx.fillStyle = '#2a1b25'; ctx.fill(); ctx.lineWidth = 0.12; ctx.strokeStyle = '#ff5d7a'; ctx.stroke(); ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.45, 0, 7); ctx.fillStyle = '#ff5d7a55'; ctx.fill(); ctx.strokeStyle = '#c9d2e3'; }
+    else { ctx.fillStyle = '#c9d2e3'; ctx.fill(); }
+  }
+  for (const k of course.kins) {
+    const L = k.k === 'rot' ? k.L : k.half + k.amp; if (k.cy + L < top || k.cy - L > bot) continue;
+    ctx.strokeStyle = k.k === 'rot' ? '#5b93ff' : '#f59e0b'; ctx.lineWidth = k.t * 2;
+    for (const s of sim.kinSegs(k, sim.t)) { ctx.beginPath(); ctx.moveTo(s[0], s[1]); ctx.lineTo(s[2], s[3]); ctx.stroke(); }
+    if (k.k === 'rot') { ctx.fillStyle = '#10141c'; ctx.beginPath(); ctx.arc(k.cx, k.cy, 0.16, 0, 7); ctx.fill(); ctx.lineWidth = 0.07; ctx.stroke(); }
+  }
+  // marbles
+  const r = sim.rad, many = entries.length > 30, lead = new Set();
+  if (running && many) { const live = sim.ms.filter(m => !m.done).sort((a, b) => b.y - a.y); const k = Math.max(0, targetRank() - sim.finished.length - 1); for (let i = Math.max(0, k - 1); i <= k + 1 && i < live.length; i++) lead.add(live[i]); }
+  ctx.font = `600 ${Math.max(r * 1.35, 12 / scale)}px system-ui, sans-serif`; ctx.textBaseline = 'middle';
+  for (const m of sim.ms) {
+    if (m.done || m.y < top - 1 || m.y > bot + 1) continue;
+    const e = entries[m.id] || { color: '#888', name: '' };
+    ctx.fillStyle = e.color; ctx.beginPath(); ctx.arc(m.x, m.y, r, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.beginPath(); ctx.arc(m.x - r * 0.35, m.y - r * 0.35, r * 0.28, 0, 7); ctx.fill();
+    if (!many || lead.has(m)) { ctx.fillStyle = 'rgba(238,241,246,.92)'; ctx.fillText(e.name, m.x + r + 0.12, m.y); }
+  }
+  ctx.restore();
+
+  // course map on the right: whole course, marbles and the camera window
+  const mx = (W + 0.6) * scale, mw = 1.6 * scale, mh = ch - 16, my = 8, k = mh / (course.finish + 8);
+  ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fillRect(mx, my, mw, mh);
+  for (const b of course.bands) { ctx.fillStyle = SECTIONS[b.key].c + '55'; ctx.fillRect(mx, my + (b.y0 + 6) * k, mw, Math.max(1, (b.y1 - b.y0) * k)); }
+  ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 1; ctx.strokeRect(mx + .5, my + (cam.y + 6) * k, mw - 1, viewH * k);
+  for (const m of sim.ms) { if (m.done) continue; ctx.fillStyle = (entries[m.id] || {}).color || '#888'; ctx.fillRect(mx + (m.x / W) * (mw - 3) + 0.5, my + (m.y + 6) * k - 1, 2.5, 2.5); }
+}
+
+function frame(ts) {
+  const dt = lastT ? Math.min(0.05, (ts - lastT) / 1000) : 0; lastT = ts;
+  if (sim && course) {
+    if (running && !winner) {
+      // slow down for a close finish at the deciding rank
+      const live = sim.ms.filter(m => !m.done).sort((a, b) => b.y - a.y), k = Math.max(0, targetRank() - sim.finished.length - 1);
+      const a = live[k], b = live[k + 1] || live[k - 1];
+      const close = !reduce && a && b && course.finish - a.y < 5 && Math.abs(a.y - b.y) < 1.6;
+      slow += ((close ? 0.35 : 1) - slow) * Math.min(1, dt * 4);
+      sim.advance(dt * slow);
+      onFinish();
+    } else if (running) { sim.advance(dt); onFinish(); }
+    else sim.advance(dt);   // preview: bars keep turning
+    draw(dt);
+  }
+  requestAnimationFrame(frame);
+}
+
+  // ---------- how to play: animated walkthrough on a mini course (shared 도움말 panel) ----------
+  // frame fields: b = bands [y0, y1, colour, ghost], pg = pegs [x, y], gate = y of the start gate,
+  // m = marbles [x, y, colour index], ring = index of the marble that decides the win,
+  // fin = finish line and arrival slots, tap = [x, y] of a tap. Mini course in board units.
+  const howto = (() => {
+    const MC = ['#5b93ff', '#ffb547', '#ff5d7a', '#4ade80'];   // marble colours by person: blue, amber, red, green
+    const C_PEG = '#9aa7bd', C_FUN = '#ffb547', C_ZIG = '#4ade80', C_SPIN = '#5b93ff';
+    // mini course in board units: walls at x 20 and 180, finish line at y 166, arrival slots at y 190
+    // frame fields: b = bands [y0, y1, colour, ghost], pg = pegs [x, y], gate = y of the start gate,
+    // m = marbles [x, y, colour index] (marble i glides from the previous frame's spot i), ring = index of
+    // the marble that decides the win, fin = finish line and arrival slots, tap = [x, y] of a tap
+    const PEGS = [[40,62],[70,62],[100,62],[130,62],[160,62],[55,90],[85,90],[115,90],[145,90],[40,118],[70,118],[100,118],[130,118],[160,118]];
+    const PEG_A1 = [[40,20],[70,20],[100,20],[130,20],[160,20],[55,36],[85,36],[115,36],[145,36]];
+    const PEG_A2 = [[45,22],[80,18],[110,30],[150,22],[65,34],[100,24],[135,36]];
+    const PEG_C = [[40,100],[70,100],[100,100],[130,100],[160,100],[55,116],[85,116],[115,116],[145,116]];
+    const steps = [
+      {t:'참가자와 구슬', x:'참가자 이름마다 구슬이 하나씩 생겨요. 이름 뒤에 *3 을 붙이면 구슬이 3개가 돼요. 구슬이 2개 이상이어야 굴릴 수 있어요.',
+       f:[{c:'참가자마다 구슬 하나씩', m:[[50,24,0],[100,24,1],[150,24,2]]},
+          {c:'이름 뒤에 *3 이면 구슬 3개', m:[[60,24,0],[90,24,0],[120,24,0],[150,24,1]]},
+          {c:'굴리기를 누르면 구슬이 출발해요', m:[[60,60,0],[90,60,0],[120,60,0],[150,60,1]]}]},
+      {t:'당첨 순위', x:'1등, 꼴등, N등 중 하나를 골라요. 정한 순위에 먼저 들어온 구슬의 주인이 당첨이에요.',
+       f:[{c:'4명이 함께 굴러 내려가요', m:[[50,60,0],[90,40,1],[130,70,2],[160,50,3]], fin:1},
+          {c:'1등 선택: 가장 먼저 들어온 구슬이 당첨', m:[[40,190,0],[90,100,1],[130,110,2],[160,70,3]], fin:1, ring:0},
+          {c:'꼴등 선택: 맨 마지막 구슬이 당첨', m:[[40,190,0],[80,190,1],[120,190,2],[160,190,3]], fin:1, ring:3},
+          {c:'N등 선택: 정한 순위의 구슬이 당첨 (예: 2등)', m:[[40,190,0],[80,190,1],[120,190,2],[160,190,3]], fin:1, ring:1}]},
+      {t:'같은 사람 구슬', x:'*3 으로 구슬이 여럿인 사람은 그중 하나라도 정한 순위에 들어오면 당첨이에요.',
+       f:[{c:'같은 색 구슬은 같은 사람 구슬이에요', m:[[60,60,2],[100,40,0],[130,80,0],[150,60,0]], fin:1},
+          {c:'빨강 구슬이 1등으로 도착', m:[[40,190,2],[100,110,0],[130,120,0],[155,90,0]], fin:1, ring:0},
+          {c:'파랑 구슬이 2등으로 들어와 당첨!', m:[[40,190,2],[80,190,0],[125,130,0],[155,100,0]], fin:1, ring:1},
+          {c:'나머지 파랑 구슬은 당첨과 상관없어요', m:[[40,190,2],[80,190,0],[120,190,0],[160,190,0]], fin:1, ring:1}]},
+      {t:'굴러 내려가기', x:'출발 문이 열리면 구슬이 떨어져요. 핀, 회전 막대, 범퍼에 부딪히며 방향이 바뀌고, 구슬끼리도 부딪혀요.',
+       f:[{c:'구슬들이 출발 상자에 모여 있어요', gate:24, m:[[50,10,0],[80,10,1],[110,10,2],[140,10,3]]},
+          {c:'문이 열리면 구슬이 떨어지기 시작해요', pg:PEGS, m:[[50,40,0],[80,50,1],[110,40,2],[140,60,3]]},
+          {c:'핀에 부딪혀 좌우로 튕겨요', pg:PEGS, m:[[62,82,0],[92,96,1],[122,78,2],[148,110,3]]},
+          {c:'구슬끼리 부딪히면 서로 튕겨 나가요', pg:PEGS, m:[[74,120,0],[88,118,1],[120,104,2],[150,126,3]]}]},
+      {t:'구간 이어 붙이기', x:'맵은 구간을 위에서 아래로 이어 붙여요. 설정 화면에서 구간을 눌러 빼고 아래 버튼으로 더해요. 구간은 1개에서 20개 사이예요.',
+       f:[{c:'구간을 위에서 아래로 쌓아요', b:[[8,44,C_PEG],[48,84,C_FUN],[88,124,C_ZIG]], m:[]},
+          {c:'빼고 싶은 구간을 눌러요', b:[[8,44,C_PEG],[48,84,C_FUN,1],[88,124,C_ZIG]], tap:[100,66], m:[]},
+          {c:'빠진 자리는 아래 구간이 올라와요', b:[[8,44,C_PEG],[48,84,C_ZIG]], m:[]},
+          {c:'아래 버튼으로 구간을 더해요 (최대 20개)', b:[[8,44,C_PEG],[48,84,C_ZIG],[88,124,C_SPIN,1]], m:[]}]},
+      {t:'배치 바꾸기와 무작위 맵', x:'배치 바꾸기는 구간 순서는 그대로 두고 핀과 장애물 위치만 새로 정해요. 무작위 맵은 구간 순서까지 새로 뽑아요.',
+       f:[{c:'지금 맵: 핀, 깔때기, 지그재그', b:[[8,44,C_PEG],[48,84,C_FUN],[88,124,C_ZIG]], pg:PEG_A1, m:[]},
+          {c:'배치 바꾸기: 순서는 그대로, 핀 위치만 새로', b:[[8,44,C_PEG],[48,84,C_FUN],[88,124,C_ZIG]], pg:PEG_A2, m:[]},
+          {c:'무작위 맵: 구간 순서까지 새로 뽑아요', b:[[8,44,C_FUN],[48,84,C_ZIG],[88,124,C_PEG]], pg:PEG_C, m:[]},
+          {c:'만든 맵은 주소에 담겨 그대로 공유돼요', b:[[8,44,C_FUN],[48,84,C_ZIG],[88,124,C_PEG]], pg:PEG_C, m:[]}]},
+    ];
+
+    const stepOf = new Map(); steps.forEach((st, si) => st.f.forEach(f => stepOf.set(f, si)));
+    // one frame into the shared stage (GameHelp clears the svg first)
+    function drawFrame(svg, fr, prev, NS) {
+      const el = (tag, a, parent = svg) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+      // marbles glide from the previous frame's spots, only between frames of the same step
+      const from = prev && stepOf.get(prev) === stepOf.get(fr) ? prev.m : null;
+      el('rect', {x:20, y:4, width:160, height:196, rx:6, fill:'var(--surface)'});
+      for (const [y0, y1, c, g] of fr.b || []) el('rect', {x:20, y:y0, width:160, height:y1 - y0, rx:4, fill:c,
+        'fill-opacity': g ? .12 : .3, stroke:c, 'stroke-opacity': g ? .35 : .7, ...(g ? {'stroke-dasharray':'4 3'} : {})});
+      el('rect', {x:17, y:4, width:3, height:196, rx:1.5, fill:'var(--ink)', opacity:.5});
+      el('rect', {x:180, y:4, width:3, height:196, rx:1.5, fill:'var(--ink)', opacity:.5});
+      if (fr.fin) {
+        el('rect', {x:20, y:166, width:160, height:3, rx:1.5, fill:'var(--ink)', opacity:.7});
+        for (let i = 0; i < 4; i++) el('circle', {cx:40 + i * 40, cy:190, r:10, fill:'none', stroke:'var(--line)', 'stroke-width':2, 'stroke-dasharray':'3 3'});
+      }
+      if (fr.gate != null) el('rect', {x:20, y:fr.gate, width:160, height:3, fill:'#ffb547'});
+      for (const [x, y] of fr.pg || []) el('circle', {cx:x, cy:y, r:3.5, fill:'#c9d2e3'});
+      if (fr.tap) { const [x, y] = fr.tap; el('circle', {cx:x, cy:y, r:16, fill:'none', stroke:'var(--ink)', 'stroke-width':2.5, opacity:.7});
+        el('circle', {cx:x, cy:y, r:5, fill:'var(--ink)', opacity:.7}); }
+      const gs = fr.m.map(([x, y, ci], i) => {
+        const [px, py] = from && from[i] ? from[i] : [x, y];
+        const g = el('g', {class:'hp', style:`transform:translate(${px}px,${py}px)`});
+        el('circle', {r:8, fill:MC[ci]}, g);
+        el('circle', {cx:-2.6, cy:-2.6, r:2.2, fill:'#fff', 'fill-opacity':.55}, g);
+        if (fr.ring === i) el('circle', {r:12.5, fill:'none', stroke:'var(--ink)', 'stroke-width':2.2}, g);
+        return g;
+      });
+      if (from) {   // commit the start spots, then glide to this frame's spots
+        svg.getBoundingClientRect();
+        fr.m.forEach(([x, y], i) => { if (from[i]) gs[i].style.transform = `translate(${x}px,${y}px)`; });
+      }
+    }
+    return GameHelp.mount({
+      details: document.getElementById('help'),
+      title: '구슬 뽑기 · 게임 방법',
+      main: '참가자마다 구슬을 주고, 구슬이 코스를 굴러 내려가 정한 순위에 먼저 들어온 구슬의 주인이 당첨돼요.',
+      controls: [
+        {k:'참가자', v:': 이름을 쉼표나 줄바꿈으로 적어요. 이름 뒤에 *3 을 붙이면 구슬이 3개가 돼요.'},
+        {k:'당첨 순위', v:': 1등, 꼴등, N등 중 하나를 골라요.'},
+        {k:'맵 구간', v:': 구간을 누르면 빠지고, 아래 버튼으로 구간을 더해요.'},
+        {k:'배치 바꾸기 · 무작위 맵', v:': 배치 바꾸기는 핀 위치만, 무작위 맵은 구간 순서까지 새로 정해요.'},
+        {k:'굴리기', v:': 구슬을 출발시켜 당첨자를 가려요.'},
+      ],
+      extra: document.getElementById('helpExtra'),
+      steps,
+      view: '0 0 200 204',
+      draw: drawFrame,
+    });
+  })();
+  if (howto.firstVisit) howto.details.open = true;
+
+// ---------- wiring ----------
+$('names').value = store.get('names', '민수, 지아, 하준, 서연, 도윤, 하은');
+$('names').addEventListener('input', () => { syncNames(); previewSim(); });
+$('pickSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; pickMode = v; syncPick(); };
+$('rankN').addEventListener('change', () => { const n = Math.max(1, Math.floor(+$('rankN').value) || 1); $('rankN').value = n; });
+$('rollBtn').onclick = () => { seed = newSeed(); seq = randomSeq(Math.max(4, seq.length || 7)); rebuild(); previewT = 0; };
+$('reseedBtn').onclick = () => { seed = newSeed(); rebuild(); };
+$('startBtn').onclick = start;
+$('newBtn').onclick = toSetup;
+loadMap(); renderAdds(); syncPick(); syncNames(); rebuild();
+requestAnimationFrame(frame);
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>

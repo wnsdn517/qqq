@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>통계</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<style>
+.overview-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.overview-table th, .overview-table td { padding: 9px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.overview-table th { color: var(--dim); font-weight: 700; font-size: 12.5px; }
+.overview-table td.num { white-space: nowrap; }
+.overview-table small { display: block; color: var(--dim); font-size: 12px; }
+.overview-table tr:last-child td { border-bottom: 0; }
+.overview-wrap { overflow-x: auto; }
+.overview-note { color: var(--dim); font-size: 12.5px; margin: 0 0 var(--s-2); }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.kpi { background: rgba(255,255,255,.04); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.kpi b { display: block; font-size: 22px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.kpi span { color: var(--dim); font-size: 12px; }
+.spark { display: flex; align-items: flex-end; gap: 4px; height: 56px; margin-top: 14px; }
+.spark i { flex: 1; min-height: 3px; border-radius: 3px; background: var(--accent, #6aa9ff); opacity: .85; }
+.spark i.z { opacity: .22; }
+.spark-lab { display: flex; justify-content: space-between; color: var(--dim); font-size: 11.5px; margin-top: 4px; }
+.fav { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.fav li { display: grid; grid-template-columns: minmax(70px, 28%) 1fr auto; gap: 10px; align-items: center; font-size: 13.5px; }
+.fav .bar { height: 8px; border-radius: 4px; background: rgba(255,255,255,.08); overflow: hidden; display: flex; }
+.fav .bar i { display: block; height: 100%; }
+.fav .bar .w { background: #4cc38a; } .fav .bar .d { background: #8a93a6; } .fav .bar .l { background: #e5705d; }
+.fav em { font-style: normal; color: var(--dim); font-size: 12px; white-space: nowrap; }
+/* redesign: hero numbers, gradient bars, win-rate meters */
+.kpis { gap: 10px; }
+.kpi { position: relative; overflow: hidden; border-radius: 18px; padding: 14px 15px; background: radial-gradient(130% 150% at 0% 0%, color-mix(in srgb, var(--p1) 16%, var(--surface-2)), var(--surface-2) 65%); box-shadow: inset 0 0 0 1px var(--line); animation: stRise .5s var(--ease-out, ease-out) both; }
+.kpi:nth-child(2) { animation-delay: .05s; } .kpi:nth-child(3) { animation-delay: .1s; } .kpi:nth-child(4) { animation-delay: .15s; }
+.kpi:nth-child(even) { background: radial-gradient(130% 150% at 100% 0%, color-mix(in srgb, var(--p2) 13%, var(--surface-2)), var(--surface-2) 65%); }
+.kpi b { font-size: 28px; font-weight: 800; letter-spacing: -.03em; background: linear-gradient(120deg, var(--ink), color-mix(in srgb, var(--p1) 70%, var(--ink))); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.kpi span { display: block; margin-top: 2px; font-weight: 600; letter-spacing: .01em; }
+.spark { height: 84px; gap: 5px; margin-top: 18px; padding: 10px 10px 0; border-radius: 16px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
+.spark i { border-radius: 6px 6px 3px 3px; opacity: 1; background: linear-gradient(180deg, var(--p1), color-mix(in srgb, var(--p2) 70%, var(--p1))); transform-origin: bottom; animation: stGrow .6s var(--ease-out, ease-out) both; }
+.spark i:last-child { box-shadow: 0 0 12px color-mix(in srgb, var(--p1) 60%, transparent); }
+.spark i.z { opacity: .18; background: var(--dim); }
+.fav { gap: 12px; }
+.fav li { padding: 10px 12px; border-radius: 14px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
+.fav a { font-weight: 800; text-decoration: none; }
+.fav .bar { height: 10px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .08); }
+.fav .bar .w { background: linear-gradient(90deg, #22c55e, #4ade80); } .fav .bar .d { background: #8a93a6; } .fav .bar .l { background: linear-gradient(90deg, #f97316, #e5705d); }
+.overview-table th { text-transform: uppercase; letter-spacing: .06em; font-size: 11px; padding-bottom: 10px; }
+.overview-table tbody tr { transition: background .15s; }
+.overview-table tbody tr:hover { background: var(--surface-2); }
+.overview-table tbody th { font-weight: 800; color: var(--ink); font-size: 14px; }
+.overview-table .meter { display: block; height: 6px; margin-top: 6px; border-radius: 3px; background: color-mix(in srgb, var(--ok) 25%, var(--surface-2)); overflow: hidden; }
+.overview-table .meter i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #f59e0b, #ef4444); transition: width .7s var(--ease-out, ease-out); }
+.overview-table td.rate { font-weight: 800; font-size: 15px; min-width: 70px; }
+header h1 { background: linear-gradient(120deg, var(--ink), var(--p1)); -webkit-background-clip: text; background-clip: text; color: transparent; letter-spacing: -.02em; }
+@keyframes stRise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes stGrow { from { transform: scaleY(0); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .kpi, .spark i { animation: none; } }
+footer { color: var(--dim); font-size: 12.5px; text-align: center; padding: 8px 0 16px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <a href="../" title="홈 · 모든 게임" aria-label="홈으로"><img class="logo" src="../icon.svg" alt="" width="38" height="38"></a>
+    <h1>통계</h1>
+  </header>
+
+  <section class="panel" aria-labelledby="siteTitle" id="sitePanel" hidden>
+    <h3 id="siteTitle">사이트 현황</h3>
+    <div class="kpis" id="siteKpis"></div>
+  </section>
+
+  <section class="panel" aria-labelledby="sumTitle" id="sumPanel" hidden>
+    <h3 id="sumTitle">내 플레이</h3>
+    <div class="kpis" id="kpis"></div>
+    <div class="spark" id="spark" role="img" aria-label="최근 14일 플레이 수"></div>
+    <div class="spark-lab"><span>14일 전</span><span>오늘</span></div>
+  </section>
+
+  <section class="panel" aria-labelledby="favTitle" id="favPanel" hidden>
+    <h3 id="favTitle">많이 한 게임</h3>
+    <ul class="fav" id="fav"></ul>
+  </section>
+
+  <section class="panel" aria-labelledby="recentTitle">
+    <h3 id="recentTitle">최근 기록</h3>
+    <div id="recent"></div>
+  </section>
+
+  <section class="panel" aria-labelledby="overviewTitle">
+    <h3 id="overviewTitle">AI 승률</h3>
+    <p class="overview-note">이 기기에 저장된 AI 대전 기록입니다. 승·패·무는 사람 기준이며, AI 승률은 사람이 진 비율입니다(무승부 제외). AI 승률이 높은 순으로 정렬합니다.</p>
+    <div class="overview-wrap">
+      <table class="overview-table" id="overviewTable">
+        <thead><tr><th>게임</th><th>쉬움</th><th>보통</th><th>어려움</th><th>전체</th><th>AI 승률</th></tr></thead>
+        <tbody id="overviewBody"></tbody>
+      </table>
+    </div>
+    <p class="overview-note" id="overviewEmpty" hidden>아직 AI 대전 기록이 없어요. 게임을 끝내면 여기 쌓여요.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="globalTitle" id="globalPanel" hidden>
+    <h3 id="globalTitle">전체 플레이어 승률</h3>
+    <p class="overview-note">모든 기기에서 끝난 AI 대전 결과입니다. 승률은 사람 기준이며 무승부는 빼고 계산합니다.</p>
+    <div class="overview-wrap">
+      <table class="overview-table">
+        <thead><tr><th>게임</th><th>쉬움</th><th>보통</th><th>어려움</th><th>전체</th></tr></thead>
+        <tbody id="globalBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="missingTitle">
+    <h3 id="missingTitle">AI 대전 기록 없는 게임</h3>
+    <table class="overview-table" id="missingTable">
+      <thead><tr><th>게임</th><th>AI 대전</th></tr></thead>
+      <tbody id="missingBody"></tbody>
+    </table>
+  </section>
+
+  <footer>기록은 이 브라우저에 저장되고, 끝난 판의 결과와 공유한 기록은 IP 주소와 함께 서버에도 저장됩니다</footer>
+</div>
+<script src="../i18n.js" data-dict="stats-overview"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script>
+// display names for the games that record AI results (Stats.record call sites)
+const NAMES = {
+  abalone: '아발론', amazons: '아마존', backgammon: '백개먼', blocks: '블로커스', bluff: '블러프', connect6: '육목',
+  daifugo: '대부호', gomoku: '오목', hearts: '하트', hex: '헥스', holdem: '홀덤', mirrors: '레이저 체스',
+  onecard: '원카드', reversi: '리버시', seabattle: '배틀쉽', shards: '조각 영토', quarto: '퀴아토', rings: '오트리오', bloom: '스컬', letters: '러브 레터', swordcards: '오니타마', davinci: '다빈치 코드', tower: '산토리니', shobu: '쇼부', 
+  traits: '큐윅클', yut: '윷놀이',
+};
+const LEVELS = ['easy', 'normal', 'hard'];
+const pct = r => r == null ? '–' : Math.round(r * 100) + '%';
+const nameOf = id => NAMES[id] || id;
+const cell = (tag, text, cls) => { const el = document.createElement(tag); if (cls) el.className = cls; el.textContent = text; return el; };
+const rec = t => `${t.w}승 ${t.l}패 ${t.d}무`;
+
+const { rows, missing } = Stats.overview(Object.keys(NAMES));
+const body = document.getElementById('overviewBody');
+for (const r of rows) {
+  const tr = document.createElement('tr');
+  tr.append(cell('th', nameOf(r.game)));
+  tr.firstChild.scope = 'row';
+  for (const lv of LEVELS) {
+    const t = r.levels[lv];
+    const td = cell('td', t.w + t.l + t.d ? rec(t) : '–', 'num');
+    if (t.w + t.l) td.append(cell('small', 'AI 승률 ' + pct(t.l / (t.w + t.l))));
+    tr.append(td);
+  }
+  const td = cell('td', rec(r.total), 'num');
+  td.append(cell('small', `${r.games}판`));
+  tr.append(td);
+  { const rt = cell('td', pct(r.aiRate), 'rate num');
+    if (r.aiRate != null) { const m = cell('span', '', 'meter'), f = document.createElement('i'); f.style.width = Math.round(r.aiRate * 100) + '%'; m.append(f); rt.append(m); }
+    tr.append(rt); }
+  body.append(tr);
+}
+document.getElementById('overviewEmpty').hidden = rows.length > 0;
+document.getElementById('overviewTable').hidden = rows.length === 0;
+
+const missBody = document.getElementById('missingBody');
+for (const id of missing) {
+  const tr = document.createElement('tr');
+  tr.append(cell('th', nameOf(id)), cell('td', '기록 없음'));
+  tr.firstChild.scope = 'row';
+  missBody.append(tr);
+}
+if (!missing.length) missBody.append(Object.assign(document.createElement('tr'), { innerHTML: '<td colspan="2">모든 게임에 기록이 있어요</td>' }));
+RecordList.render(document.getElementById('recent'), Records.recent(8), {
+  names: window.RECNAMES = { rings: '오트리오', bloom: '스컬', letters: '러브 레터', swordcards: '오니타마', davinci: '다빈치 코드', tower: '산토리니', shobu: '쇼부', quoridor: '쿼리도', amazons: '아마존', hex: '헥스', connect6: '육목', reversi: '리버시', gomoku: '오목', loa: '라인스 오브 액션', tablut: '타블룻', breakthrough: '브레이크스루', ataxx: '아택스', boxes: '도트 앤 박스', mancala: '만칼라', morris: '모리스', checkers: '체커', konane: '코나네', domineering: '도미니어링', clobber: '클로버', fourrow: '커넥트 4', marble: '구슬 뽑기', liars: '라이어스 다이스', yacht: '요트 다이스', bluff: '블러프', hearts: '하트', daifugo: '대부호', onecard: '원카드', blackjack: '블랙잭', holdem: '홀덤', liar: '라이어 게임', yut: '윷놀이', seabattle: '배틀쉽', janggi: '장기', backgammon: '백개먼', shards: '조각 영토', mirrors: '레이저 체스', traits: '큐윅클', blocks: '블로커스', quarto: '퀴아토' },
+  href: r => '../' + r.game + '/#replay=' + r.id,
+  empty: '아직 저장된 기록이 없어요. 게임을 끝내면 여기 쌓여요.',
+});
+
+// games taken off the site: old results of theirs are not listed (there is no page to open)
+const GONE = new Set(['oldmaid', 'sevens', 'pig']);
+// numbers count up from zero when they appear
+function countUp(box) {
+  box.querySelectorAll('b').forEach(b => {
+    const m = /^([\d,]+)(.*)$/.exec(b.textContent); if (!m || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const to = +m[1].replace(/,/g, ''), t0 = performance.now();
+    const step = t => { const k = Math.min(1, (t - t0) / 700), v = Math.round(to * (1 - Math.pow(1 - k, 3))); b.textContent = v.toLocaleString() + m[2]; if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  });
+}
+
+// ---- site counters (shared server, after this visit is counted); hidden when it does not answer ----
+Cloud.visited.then(() => Cloud.site()).then(v => {
+  if (!v) return;
+  const n = k => (+v[k] || 0).toLocaleString(), box = document.getElementById('siteKpis');
+  // numbers only: the labels say what they count (a unit like 명 would be translated as "players")
+  for (const [k, t] of [['today_visitors', '오늘 접속자'], ['total_visitors', '누적 접속자'], ['today_visits', '오늘 방문'], ['total_visits', '총 방문'],
+    ['today_plays', '오늘 플레이'], ['total_plays', '누적 플레이'], ['total_shared', '공유된 기록']]) {
+    const k2 = cell('div', '', 'kpi'); k2.append(cell('b', n(k)), cell('span', t)); box.append(k2);
+  }
+  document.getElementById('sitePanel').hidden = false; countUp(box);
+});
+
+// ---- everyone's results vs the AI (shared server); hidden when it does not answer ----
+Cloud.stats().then(v => {
+  if (!v) return;
+  const rows = Object.entries(v).filter(([game]) => !GONE.has(game)).map(([game, lv]) => {
+    const t = { w: 0, l: 0, d: 0 };
+    for (const k of LEVELS) if (lv[k]) { t.w += lv[k].w; t.l += lv[k].l; t.d += lv[k].d; }
+    return { game, lv, t, n: t.w + t.l + t.d };
+  }).filter(r => r.n).sort((a, b) => b.n - a.n);
+  if (!rows.length) return;
+  const rate = t => t.w + t.l ? pct(t.w / (t.w + t.l)) : '–';
+  const gb = document.getElementById('globalBody');
+  for (const r of rows) {
+    const tr = document.createElement('tr');
+    tr.append(cell('th', window.RECNAMES[r.game] || nameOf(r.game)));
+    tr.firstChild.scope = 'row';
+    for (const k of [...LEVELS, null]) {
+      const t = k ? r.lv[k] : r.t, n = t ? t.w + t.l + t.d : 0;
+      const td = cell('td', n ? rate(t) : '–', 'num');
+      if (n) td.append(cell('small', `${n}판`));
+      tr.append(td);
+    }
+    gb.append(tr);
+  }
+  document.getElementById('globalPanel').hidden = false;
+});
+
+// ---- personal summary from the saved records (last 50 per game) ----
+(function () {
+  const all = Records.recent(100000).filter(r => r && r.result && !GONE.has(r.game));
+  if (!all.length) return;
+  const w = all.filter(r => r.result === 'win').length, l = all.filter(r => r.result === 'loss').length;
+  let streak = 0; const kind = all[0].result;
+  for (const r of all) { if (r.result === kind) streak++; else break; }
+  const dur = all.reduce((a, r) => a + (+r.durationSec || 0), 0);
+  const day = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
+  const today = day(Date.now()), days = new Array(14).fill(0);
+  for (const r of all) { const k = Math.round((today - day(r.date)) / 864e5); if (k >= 0 && k < 14) days[13 - k]++; }
+  const kp = [
+    [all.length + '판', '기록된 게임'],
+    [w + l ? Math.round(w / (w + l) * 100) + '%' : '–', '승률 (무 제외)'],
+    [streak + (kind === 'win' ? '연승' : kind === 'loss' ? '연패' : '연속 무'), '현재'],
+    [dur >= 3600 ? (dur / 3600).toFixed(1) + '시간' : Math.round(dur / 60) + '분', '플레이 시간'],
+  ];
+  const box = document.getElementById('kpis');
+  for (const [b, t] of kp) { const k = cell('div', '', 'kpi'); k.append(cell('b', b), cell('span', t)); box.append(k); }
+  const mx = Math.max(1, ...days), sp = document.getElementById('spark');
+  days.forEach(n => { const i = document.createElement('i'); if (!n) i.className = 'z'; i.style.height = Math.max(5, n / mx * 100) + '%'; i.title = n + '판'; sp.append(i); });
+  document.getElementById('sumPanel').hidden = false; countUp(box);
+  const by = {};
+  for (const r of all) { const t = by[r.game] || (by[r.game] = { w: 0, l: 0, d: 0, n: 0 }); t.n++; t[r.result === 'win' ? 'w' : r.result === 'loss' ? 'l' : 'd']++; }
+  const top = Object.entries(by).sort((a, b) => b[1].n - a[1].n).slice(0, 6), ul = document.getElementById('fav');
+  for (const [g, t] of top) {
+    const li = document.createElement('li'), bar = cell('div', '', 'bar');
+    for (const k of ['w', 'd', 'l']) { const i = document.createElement('i'); i.className = k; i.style.width = t[k] / t.n * 100 + '%'; bar.append(i); }
+    const a = document.createElement('a'); a.href = '../' + g + '/'; a.textContent = window.RECNAMES[g] || g; a.style.color = 'inherit';
+    li.append(a, bar, cell('em', `${t.w}승 ${t.l}패 ${t.d}무`)); ul.append(li);
+  }
+  document.getElementById('favPanel').hidden = false;
+})();
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>

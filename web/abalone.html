@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>아발론</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0d0f12">
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script>{ let t = 'dark'; try { t = localStorage.getItem('qqq-q-theme') || t; } catch {} if (t !== 'auto') document.documentElement.dataset.theme = t; }</script>
+<script src="../i18n.js" data-dict="abalone"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='q3zS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='q3zw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3ClinearGradient id='q3zb' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%2386b6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3ClinearGradient id='q3zk' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23535d70'/%3E%3Cstop offset='1' stop-color='%23434c5d'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23q3zS)'/%3E%3Ccircle cx='24' cy='19.5' r='6.8' fill='url(%23q3zw)'/%3E%3Ccircle cx='40' cy='19.5' r='6.8' fill='url(%23q3zw)'/%3E%3Cg%3E%3Ccircle cx='16' cy='32' r='6.8' fill='url(%23q3zb)'/%3E%3C/g%3E%3Cg%3E%3Ccircle cx='32' cy='32' r='6.8' fill='url(%23q3zb)'/%3E%3C/g%3E%3Cg%3E%3Ccircle cx='48' cy='32' r='6.8' fill='url(%23q3zb)'/%3E%3C/g%3E%3Ccircle cx='24' cy='44.5' r='6.8' fill='url(%23q3zk)'/%3E%3Ccircle cx='40' cy='44.5' r='6.8' fill='url(%23q3zk)'/%3E%3C/svg%3E">
+</head>
+<body class="setup pale" style="--vt-title: title-abalone">
+<script src="../odds.js"></script>
+<script src="../stage.js"></script>
+<script>Stage.page({ title: '아발론', label: '아발론 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q3zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q3zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q3zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="q3zk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q3zS)"/><circle cx="24" cy="19.5" r="6.8" fill="url(#q3zw)"/><circle cx="40" cy="19.5" r="6.8" fill="url(#q3zw)"/><g class="a1"><circle cx="16" cy="32" r="6.8" fill="url(#q3zb)"/></g><g class="a1"><circle cx="32" cy="32" r="6.8" fill="url(#q3zb)"/></g><g class="a1"><circle cx="48" cy="32" r="6.8" fill="url(#q3zb)"/></g><circle cx="24" cy="44.5" r="6.8" fill="url(#q3zk)"/><circle cx="40" cy="44.5" r="6.8" fill="url(#q3zk)"/></svg>' });</script>
+<script src="../ai-kit.js"></script>
+<script src="../stage-scene.js"></script>
+<script src="../abalone-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
+<script>
+// ---------- engine: hexagon of radius 4 (61 cells), axial coordinates (q, r) ----------
+// A move moves 1-3 own marbles that form a straight line: inline (along the line, may push) or sideways (to empty cells).
+// Inline push: own run of k marbles against an opposing run of m < k, with an empty cell or the board edge behind it.
+const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+const CELLS = [];
+for (let r = -4; r <= 4; r++) for (let q = Math.max(-4, -4 - r); q <= Math.min(4, 4 - r); q++) CELLS.push([q, r]);
+const IDX = new Map(CELLS.map(([q, r], i) => [q + ',' + r, i]));
+const NB = CELLS.map(([q, r]) => DIRS.map(([dq, dr]) => IDX.get((q + dq) + ',' + (r + dr)) ?? -1));
+const HD = CELLS.map(([q, r]) => Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)));
+const CELL_NAME = CELLS.map(([q, r]) => 'abcdefghi'[q + 4] + (r + 5));
+const WIN_OUT = 6, DRAW_PLIES = 250;
+function initState() {
+  const b = Array(61).fill(0);
+  for (const [q, r] of CELLS) {
+    if (r === -4 && q >= 0 && q <= 4) b[IDX.get(q + ',' + r)] = 1;
+    if (r === -3 && q >= -1 && q <= 4) b[IDX.get(q + ',' + r)] = 1;
+    if (r === -2 && q >= 0 && q <= 2) b[IDX.get(q + ',' + r)] = 1;
+    if (r === 4 && q >= -4 && q <= 0) b[IDX.get(q + ',' + r)] = 2;
+    if (r === 3 && q >= -4 && q <= 1) b[IDX.get(q + ',' + r)] = 2;
+    if (r === 2 && q >= -2 && q <= 0) b[IDX.get(q + ',' + r)] = 2;
+  }
+  return { b, t: 1, out: [0, 0, 0], w: null, plies: 0 };
+}
+function lineAxis(L) { for (let d = 0; d < 6; d++) if (NB[L[0]][d] === L[1]) return d % 3; return -1; }
+// one candidate: move the marbles L in direction d; returns the resulting board and captures, or null
+function tryMove(s, L, d) {
+  const own = s.t, opp = 3 - s.t, b = s.b;
+  const inline = L.length === 1 || d % 3 === lineAxis(L);
+  const nb = b.slice();
+  if (inline) {
+    const lead = L.find(x => !L.includes(NB[x][d]));
+    const f = NB[lead][d];
+    if (f < 0) return null;
+    let cap = 0;
+    const run = [];
+    if (b[f] === own) return null;
+    if (b[f] === opp) {
+      let x = f;
+      while (x >= 0 && b[x] === opp) { run.push(x); x = NB[x][d]; }
+      if (run.length >= L.length) return null;
+      if (x >= 0 && b[x] !== 0) return null;
+      cap = x < 0 ? 1 : 0;
+    }
+    for (const x of L) nb[x] = 0;
+    for (const x of run) nb[x] = 0;
+    for (const x of run) { const t = NB[x][d]; if (t >= 0) nb[t] = opp; }
+    for (const x of L) nb[NB[x][d]] = own;
+    return { b: nb, cap };
+  }
+  for (const x of L) { const t = NB[x][d]; if (t < 0 || b[t] !== 0) return null; }
+  for (const x of L) nb[x] = 0;
+  for (const x of L) nb[NB[x][d]] = own;
+  return { b: nb, cap: 0 };
+}
+function genMoves(s) {
+  const res = [], own = s.t;
+  for (let i = 0; i < 61; i++) {
+    if (s.b[i] !== own) continue;
+    const singles = [i];
+    for (let d = 0; d < 6; d++) { const m = tryMove(s, singles, d); if (m) res.push({ L: singles, d, ...m }); }
+    for (let a = 0; a < 3; a++) {
+      let L = [i], cur = i;
+      for (let k = 2; k <= 3; k++) {
+        const nx = NB[cur][a];
+        if (nx < 0 || s.b[nx] !== own) break;
+        L = L.concat(nx); cur = nx;
+        for (let d = 0; d < 6; d++) { const m = tryMove(s, L, d); if (m) res.push({ L, d, ...m }); }
+      }
+    }
+  }
+  return res;
+}
+function play(s, m) {
+  const out = s.out.slice(); out[s.t] += m.cap;
+  const plies = s.plies + 1;
+  let w = null;
+  if (out[s.t] >= WIN_OUT) w = s.t;
+  else if (plies >= DRAW_PLIES) w = 0;
+  return { b: m.b, t: 3 - s.t, out, w, plies };
+}
+/* BEGIN SIDES */
+// adapter.sides: replay a move list ({L, d}: the marbles (cell numbers) and the direction) from the start with this page's rules.
+// Returns the colour that made each move, or null if a move is illegal or a move follows the end of the game.
+const sameMove = (a, b) => a.d === b.d && a.L.length === b.L.length && [...a.L].sort((x, y) => x - y).join(',') === [...b.L].sort((x, y) => x - y).join(',');
+function replayColours(list) {
+  let s = initState();
+  const out = [];
+  for (const mv of list) {
+    if (s.w !== null || !mv || !Array.isArray(mv.L) || !Number.isInteger(mv.d)) return null;
+    const m = genMoves(s).find(x => sameMove(x, mv));
+    if (!m) return null;
+    out.push(s.t);
+    s = play(s, m);
+  }
+  return out;
+}
+/* END SIDES */
+// The search engine, run by ai-kit.js in a worker, so it may use nothing from this page: the rules it
+// needs are copied in. The position is kept in place (play / undo) with Zobrist keys.
+// A move is one number: start * 72 + (length - 1) * 18 + axis * 6 + direction (see moveCode below).
+function abaloneEngine(K) {
+  const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+  const CELLS = [];
+  for (let r = -4; r <= 4; r++) for (let q = Math.max(-4, -4 - r); q <= Math.min(4, 4 - r); q++) CELLS.push([q, r]);
+  const IDX = new Map(CELLS.map(([q, r], i) => [q + ',' + r, i]));
+  const NB = CELLS.map(([q, r]) => DIRS.map(([dq, dr]) => IDX.get((q + dq) + ',' + (r + dr)) ?? -1));
+  const HD = CELLS.map(([q, r]) => Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)));
+  const N = 61, WIN_OUT = 6, DRAW_PLIES = 250;
+  // Zobrist keys: 0..121 cell i holding side v at i * 2 + v - 1; 122..135 pushed-off marbles of side p at 122 + (p - 1) * 7 + n;
+  // 136..137 side to move
+  const [ZA, ZB] = K.zobrist(138);
+  const xorKey = (s, k) => { s.h1 ^= ZA[k]; s.h2 ^= ZB[k]; };
+  function setCell(s, i, v) {
+    const o = s.b[i];
+    if (o === v) return;
+    if (o) xorKey(s, i * 2 + o - 1);
+    if (v) xorKey(s, i * 2 + v - 1);
+    s.b[i] = v;
+  }
+  function setOut(s, p, n) {
+    xorKey(s, 122 + (p - 1) * 7 + s.out[p]);
+    s.out[p] = n;
+    xorKey(s, 122 + (p - 1) * 7 + n);
+  }
+  function flip(s) { s.t = 3 - s.t; s.h1 ^= ZA[136] ^ ZA[137]; s.h2 ^= ZB[136] ^ ZB[137]; }
+  function lineAxis(L) { for (let d = 0; d < 6; d++) if (NB[L[0]][d] === L[1]) return d % 3; return -1; }
+  // -1 if the marbles L cannot move in direction d, else how many marbles are pushed off the board (0 or 1)
+  function canMove(s, L, d) {
+    const own = s.t, opp = 3 - own, b = s.b;
+    if (L.length > 1 && d % 3 !== lineAxis(L)) {   // sideways: every target cell empty
+      for (const x of L) { const t = NB[x][d]; if (t < 0 || b[t] !== 0) return -1; }
+      return 0;
+    }
+    const lead = L.find(x => !L.includes(NB[x][d]));
+    const f = NB[lead][d];
+    if (f < 0 || b[f] === own) return -1;
+    if (b[f] !== opp) return 0;
+    let n = 0, x = f;
+    while (x >= 0 && b[x] === opp) { n++; x = NB[x][d]; }
+    if (n >= L.length || (x >= 0 && b[x] !== 0)) return -1;
+    return x < 0 ? 1 : 0;
+  }
+  // applies a legal move in place; returns the number of marbles pushed off
+  function doMove(s, L, d) {
+    const own = s.t, opp = 3 - own, b = s.b, run = [];
+    if (L.length === 1 || d % 3 === lineAxis(L)) {
+      const lead = L.find(x => !L.includes(NB[x][d]));
+      for (let x = NB[lead][d]; x >= 0 && b[x] === opp; x = NB[x][d]) run.push(x);
+    }
+    const pushedOff = run.length > 0 && NB[run[run.length - 1]][d] < 0;
+    for (const x of L) setCell(s, x, 0);
+    for (const x of run) setCell(s, x, 0);
+    for (const x of run) if (NB[x][d] >= 0) setCell(s, NB[x][d], opp);
+    for (const x of L) setCell(s, NB[x][d], own);
+    return pushedOff ? 1 : 0;
+  }
+  // all legal moves of the side to move, marble-pushing moves first
+  function genCodes(s) {
+    const caps = [], rest = [], own = s.t, b = s.b;
+    for (let i = 0; i < N; i++) {
+      if (b[i] !== own) continue;
+      for (let d = 0; d < 6; d++) { const c = canMove(s, [i], d); if (c >= 0) (c ? caps : rest).push(i * 72 + d); }
+      for (let a = 0; a < 3; a++) {
+        let L = [i], cur = i;
+        for (let k = 2; k <= 3; k++) {
+          const nx = NB[cur][a];
+          if (nx < 0 || b[nx] !== own) break;
+          L = L.concat(nx); cur = nx;
+          for (let d = 0; d < 6; d++) { const c = canMove(s, L, d); if (c >= 0) (c ? caps : rest).push(i * 72 + (k - 1) * 18 + a * 6 + d); }
+        }
+      }
+    }
+    return caps.concat(rest);
+  }
+  function decode(c) {
+    const i = (c / 72) | 0, r = c % 72, k = ((r / 18) | 0) + 1, a = ((r % 18) / 6) | 0, d = r % 6;
+    const L = [i];
+    for (let j = 1; j < k; j++) L.push(NB[L[j - 1]][a]);
+    return { L, d };
+  }
+  // from the side to move: marbles pushed off, then the centre, then the marbles next to each other
+  function score(s) {
+    const me = s.t, b = s.b;
+    let v = (s.out[me] - s.out[3 - me]) * 1000;
+    for (let i = 0; i < N; i++) {
+      const c = b[i];
+      if (!c) continue;
+      let adj = 0;
+      for (const t of NB[i]) if (t >= 0 && b[t] === c) adj++;
+      v += (c === me ? 1 : -1) * ((4 - HD[i]) * 10 + adj * 3);
+    }
+    return v;
+  }
+  const G = {
+    moves: s => genCodes(s),
+    play(s, c) {
+      const own = s.t, u = { b: s.b.slice(), out: s.out.slice(), h1: s.h1, h2: s.h2, plies: s.plies, t: s.t };
+      const { L, d } = decode(c);
+      const pushed = doMove(s, L, d);
+      if (pushed) setOut(s, own, s.out[own] + 1);
+      s.plies++;
+      flip(s);
+      return u;
+    },
+    undo(s, c, u) { s.b.set(u.b); s.out = u.out; s.h1 = u.h1; s.h2 = u.h2; s.plies = u.plies; s.t = u.t; },
+    over(s) {
+      if (s.out[3 - s.t] >= WIN_OUT) return -1;
+      if (s.out[s.t] >= WIN_OUT) return 1;
+      if (s.plies >= DRAW_PLIES) return 0;
+      return null;
+    },
+    eval: s => score(s),
+    hash: s => s.h1, lock: s => s.h2,
+  };
+  function look(st, opts) {
+    const s = { b: Int8Array.from(st.b), t: st.t, out: [0, st.out[1], st.out[2]], plies: st.plies, h1: 0, h2: 0 };
+    for (let i = 0; i < N; i++) if (s.b[i]) xorKey(s, i * 2 + s.b[i] - 1);
+    xorKey(s, 122 + s.out[1]); xorKey(s, 129 + s.out[2]);
+    xorKey(s, 136 + s.t - 1);
+    return K.search(s, G, opts);
+  }
+  return { look, choose: (st, opts) => look(st, opts).move };
+}
+// the levels: easy reads 2 plies with some noise, normal ~0.7 s, hard 2.5 s (LMR, thinking on the player's time)
+const LEVELS = { easy: { time: 300, maxDepth: 2, noise: 60 }, normal: { time: 700, maxDepth: 64 }, hard: { time: 2500, maxDepth: 64, lmr: true, ponder: true } };
+
+// ---------- app ----------
+const ai = AIKit.host(abaloneEngine), eye = AIKit.host(abaloneEngine), { at, way, PITCH } = AbaloneScene;
+// a move is written "a5-b5:0": the marbles of the line and the direction; the engine packs the same into one number
+function order(L) {      // the marbles of a straight line from its first one on, or null
+  if (L.length === 1) return L; if (!L.length || L.length > 3) return null;
+  for (const i of L) for (let a = 0; a < 3; a++) { const row = [i]; while (L.includes(NB[row[row.length - 1]][a])) row.push(NB[row[row.length - 1]][a]); if (row.length === L.length) return row; } return null;
+}
+const write = (L, d) => { const row = order(L); return row && row.map(i => CELL_NAME[i]).join('-') + ':' + d; }, NAMED = new Map(CELL_NAME.map((n, i) => [n, i]));
+function read(code) { const m = /^([a-i]\d(?:-[a-i]\d){0,2}):([0-5])$/.exec(code), L = m && m[1].split('-').map(n => NAMED.get(n) ?? -1); return L && !L.includes(-1) && order(L) ? { L, d: +m[2] } : null; }
+const unpack = c => { const r = c % 72, k = Math.floor(r/18) + 1, a = Math.floor(r % 18/6), L = [Math.floor(c/72)]; while (L.length < k) L.push(NB[L[L.length - 1]][a]); return write(L, r % 6); };
+
+// a position: the rules' own {b: 0 | 1 | 2 per cell, t, out: pushed off by each, w, plies} with the seats 0 and 1 beside it
+const seated = s => ({ ...s, turn: s.t - 1, over: s.w === null ? null : s.w === 0 ? 2 : s.w - 1 }), plain = s => ({ b: s.b, t: s.t, out: s.out, plies: s.plies }), inline = (L, d) => L.length === 1 || d % 3 === lineAxis(L), front = (L, d) => L.find(i => !L.includes(NB[i][d]));
+function shove(s, L, d) {      // the line L pushed towards d: with the marbles in its way, or null
+  if (!L.every(i => s.b[i] === s.t)) return null; const m = tryMove(s, L, d); if (!m) return null; const run = []; if (inline(L, d)) for (let i = NB[front(L, d)][d]; i >= 0 && s.b[i] === 3 - s.t; i = NB[i][d]) run.push(i); return { L, d, run, ...m };
+}
+function next(s, code) { const c = s.over === null && read(code), m = c && shove(s, c.L, c.d); return m ? seated(play(s, m)) : null; }
+// points of the search (1000 a marble) worth one log-odd, by the number of moves: from 90 games of the engine against itself, softened for people
+const scale = n => n < 20 ? 420 : n < 50 ? 420 + (n - 20)*28 : n < 90 ? 1260 - (n - 50)*10 : 860;
+// where a push ends: the free place its last marble comes to, or just beyond the rim
+function landing(m) { if (!inline(m.L, m.d)) { const f = m.L.map(i => at(NB[i][m.d])); return [f.reduce((a, p) => a + p[0], 0)/f.length, f.reduce((a, p) => a + p[1], 0)/f.length]; } const last = m.run.length ? m.run[m.run.length - 1] : front(m.L, m.d), n = NB[last][m.d], [x, y] = at(last), [u, v] = way(m.d); return n >= 0 ? at(n) : [x + u*PITCH*.8, y + v*PITCH*.8]; }
+const shown = i => 'abcdefghi'[CELLS[i][1] + 4] + (5 - CELLS[i][0]);      // as on the board: rows a to i from the bottom, slanting files 1 to 9
+
+Stage.mount({
+  id: 'abalone', title: '아발론', second: '회색', colors: [1, 2], store: 'abalone-', turns: true, calm: 650, settle: 1700, pace: 1050, knock: 'hit', reason: 'pushed-out',
+  foes: {
+    easy: { power: 1, color: '#7fb48a', sign: '<circle cx="12" cy="12" r="4"/>', good: '바로 밀어낼 수 있는 구슬은 놓치지 않아요', bad: '두 수 앞까지만 봐요. 처음 상대로 좋아요' },
+    normal: { power: 3, color: '#5b9bff', sign: '<circle cx="7.500" cy="12" r="4"/><circle cx="16.500" cy="12" r="4"/>', good: '가운데를 지키며 단단히 뭉쳐요', bad: '옆이 비면 약해요. 둘러싸면 해볼 만해요' },
+    hard: { power: 5, color: '#a78bfa', sign: '<circle cx="12" cy="7.500" r="3.800"/><circle cx="7.500" cy="15.500" r="3.800"/><circle cx="16.500" cy="15.500" r="3.800"/>', good: '내 차례에도 미리 읽고, 빈틈을 바로 밀어요', bad: '초반. 흩어지기 전에 가운데를 잡으세요' },
+  },
+
+  start: () => seated(initState()), next, any(s, chance) { const all = genMoves(s), m = all[chance ? Math.floor(Math.random()*all.length) : 0]; return write(m.L, m.d); }, key: s => s.t + s.b.join('') + s.out[1] + s.out[2],
+  text(code) { const { L, d } = read(code), f = L.map(i => NB[i][d]); if (inline(L, d)) return `${shown(L.find(i => !f.includes(i)))}→${NB[front(L, d)][d] < 0 ? '' : shown(NB[front(L, d)][d])}`; return `${shown(L[0])}-${shown(L[L.length - 1])}→${shown(f[0])}`; },
+  tally(s, seat) { const n = s.out[seat + 1]; return { n, of: WIN_OUT, title: `밀어낸 구슬 ${n}개`, state: n === WIN_OUT - 1 ? '하나만 더 밀면 끝나요' : '' }; }, score: (s, home) => s.out[home + 1] + ' : ' + s.out[2 - home],
+
+  ask: (s, level) => ai.ask('choose', plain(s), LEVELS[level]).then(c => c == null || c < 0 ? null : unpack(c)),
+  ponder(s, level) { if (LEVELS[level].ponder) ai.ponder('choose', plain(s), LEVELS[level], 120000); }, stop: () => ai.stopPonder(),
+  async judge(s, k) { const r = await eye.ask('look', plain(s), { time: k > 1 ? 220 : 80, maxDepth: 64 }); if (!r || r.move == null || r.move < 0) return null; const sure = Math.abs(r.score) > 9e6; return { x: (s.turn ? -1 : 1)*(sure ? Math.sign(r.score)*6 : r.score/scale(s.plies)), best: unpack(r.move), sure }; },
+
+  scene(s, prev, code, ui) {
+    const g = { b: s.b.map(v => v ? ui.color(v - 1) : -1), last: null, sel: ui.sel || [], push: ui.push || null, marks: ui.marks || [], hits: ui.hits || [] };
+    if (code) { const { L, d } = read(code); g.last = { L, d, run: shove(prev, L, d).run, c: ui.color(prev.turn) }; } if (ui.better) { const { L, d } = read(ui.better), m = shove(s, L, d); g.push = m; g.sel = L; g.hits = m.run; } return g;
+  },
+  flat(g) {
+    let o = '<path class="bed" d="M130 26h264l126 236-126 236H130L4 262z" stroke-linejoin="round"/>'; const p = i => { let [x, y] = at(i); const m = g.push; if (m && (m.L.includes(i) || m.run.includes(i))) { const [u, v] = way(m.d), k = m.L.includes(i) ? 11 : 4; x += u*k; y += v*k; } return [x + 262, y + 262]; }, C = (x, y, r, cls) => `<circle class="${cls}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}"/>`, was = new Set(g.last ? g.last.L.map(i => NB[i][g.last.d]) : []);
+    for (let i = 0; i < 61; i++) { const [x, y] = at(i); o += C(x + 262, y + 262, 24, was.has(i) ? `was c${g.last.c}` : 'cell'); } for (let i = 0; i < 61; i++) if (g.b[i] >= 0) { const [x, y] = p(i); o += C(x, y, 21, `pc c${g.b[i]}${g.win >= 0 && g.win !== null && g.b[i] !== g.win ? ' dim' : ''}`) + (g.sel.includes(i) || g.hits.includes(i) ? C(x, y, 23, 'pick') : ''); }
+    for (const m of g.marks) o += C(m.x + 262, m.y + 262, m.hot ? 9 : 6.5, `can c${g.turn}`); return o;
+  },
+  say(code, s) { const { L, d } = read(code), m = shove(s, L, d), [u, v] = way(d); if (!inline(L, d)) { const [x, y] = landing(m); return { at: [[x, y, 50]], ways: [[x - u*PITCH, y - v*PITCH, x, y]] }; } const [x, y] = at(L.find(i => !L.some(j => NB[j][d] === i))), n = L.length*PITCH; return { at: [[x + u*n, y + v*n, 50]], ways: [[x, y, x + u*n, y + v*n]] }; },
+  coords: CELLS.map(([q, r], i) => { const [x, y] = at(i), left = q === Math.min(4, 4 - r), low = r === Math.max(-4, -4 - q), T = (a, b, t) => `<text x="${(x + a + 262).toFixed(1)}" y="${(y + b + 266).toFixed(1)}">${t}</text>`; return (left ? T(-37, 0, 'abcdefghi'[r + 4]) : '') + (low ? T(18, 32, 5 - q) : ''); }).join(''),
+  picture(s, home, S) {
+    const k = S/520*(home ? -1 : 1), r = (S/520*20).toFixed(1), dot = (i, r) => { const [x, y] = at(i); return `M${(S/2 + x*k - r).toFixed(1)} ${(S/2 + y*k).toFixed(1)}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 -${2*r} 0`; }, d = ['', '']; let sq = '';
+    for (let i = 0; i < 61; i++) { sq += dot(i, +r + .6); if (s.b[i]) d[s.b[i] - 1 === home ? 0 : 1] += dot(i, r); } return { under: `<path class="sq" d="${sq}"/>`, over: `<g class="pcs"><path class="pc c0" d="${d[0]}"/><path class="pc c1" d="${d[1]}"/></g>` };
+  },
+  art: AbaloneScene, demo: ["g3-h2-i1:4","b9-c8-d7:1","i2:4","c7:1","g3-g2-g1:5","a8-b8:1","f4-g3-h2:4","c9-c8-c7:2","g4-h3:4","c8-d7-e6:1","f3-g2-h1:4","a9:1","f4-f3-f2:5","c6:1","f5-g4-h3:4","c8-c7:2","e2-f1:0","f8:2","d2-e1:5","b8-b7:2","e5-f4-g3:4","d8-e7-f6:4","e3-f2-g1:4","f7:2","d6-e5-f4:4","a9-b8:0","d3-e3-f3:0","b9:3","e6-f5-g4:4","a9-b9:2","d7-e6-f5:4","b6:1","d4-e3-f2:4","d9-e8:1","g3:4","c9:0","g2:5","b9:0","c7-d7:3","a7:2","b7-c7:0","a8:1","f4-f3:5","b7-c6-d5:1","e2:4","a6-b6:5","d6-e6:3","a7:5","f5:4","d9-e8-f7:1","c8-c7-c6:5","d8-e7-f6:4","c7-d7:3","a7:2","c8-c7:2","a6:1","b7-c6:4","b6:0","b7-c7:0","c6-d5-e4:1","a8:1","c9-d8-e7:1","b7-c7-d7:0","d5-e4-f3:1","c7-d7-e7:0","e4-f3-g2:1","e7-e6-e5:5","g7-g6:2","e8-e7-e6:5","b8:4","d7-d6:5","h1:0","e8-f7:4"], demoFrom: 14,
+
+  // drag a marble: it pushes the row before it that way. Or pick a line of up to three by taps, and tap a light (or drag the line, sideways too)
+  hand(api) {
+    let sel = [], held = null, aim = null; const s = () => api.state, dist = (p, x, y) => Math.hypot(p.x - x, p.y - y), cellAt = p => { let best = -1, near = PITCH*.6; for (let i = 0; i < 61; i++) { const [x, y] = at(i), q = dist(p, x, y); if (q < near) { near = q; best = i; } } return best; };
+    const row = (i, d) => { const L = [i]; while (L.length < 4 && s().b[NB[L[L.length - 1]][d]] === s().t) L.push(NB[L[L.length - 1]][d]); return L; }, pushes = () => sel.length ? [0, 1, 2, 3, 4, 5].map(d => shove(s(), sel, d)).filter(Boolean) : [], same = (a, b) => a === b || !!a && !!b && a.d === b.d && a.L.length === b.L.length && a.L.every((x, i) => x === b.L[i]);
+    const lit = p => { let best = null, near = 32; for (const m of pushes()) { const [x, y] = landing(m), q = Math.min(dist(p, x, y), ...m.run.map(i => dist(p, ...at(i)) + 6)); if (q < near) { near = q; best = m; } } return best; };
+    const grow = i => { const a = sel.length && sel.length < 3 ? order([...sel, i]) : null; if (a) return a; if (sel.length === 1) for (let d = 0; d < 6; d++) { const m = NB[sel[0]][d]; if (m >= 0 && NB[m][d] === i && s().b[m] === s().t) return order([sel[0], m, i]); } return [i]; };
+    const pull = p => { const x = p.x - held.x, y = p.y - held.y; if (Math.hypot(x, y) < 17) return null; let d = 0, far = -1; for (let k = 0; k < 6; k++) { const [u, v] = way(k), q = u*x + v*y; if (q > far) { far = q; d = k; } } held.moved = true; const L = row(held.i, d); return (sel.length > 1 ? shove(s(), sel, d) : null) || (L.length < 4 ? shove(s(), L, d) : null); };
+    const set = m => { if (same(m, aim)) return false; aim = m; if (m && held) api.sound('pick'); };
+    return {
+      down(p) { const i = cellAt(p); held = null; aim = null; if (s().b[i] === s().t) { held = { i, x: p.x, y: p.y, had: sel.includes(i), moved: false }; if (!held.had) sel = grow(i); api.sound('pick'); } else aim = lit(p); },
+      move(p, pressed) { return set(pressed && held ? pull(p) : lit(p)); },
+      up(p) {
+        const m = held ? pull(p) : lit(p), h = held; held = aim = null;
+        if (m) { const was = sel; sel = []; if (!api.play(write(m.L, m.d))) { sel = was; api.bad(); } } else if (h) { if (h.moved) { api.bad(); if (!h.had) sel = []; } else if (h.had) { const rest = sel.filter(i => i !== h.i); sel = rest.length && order(rest) || []; } } else sel = [];
+      },
+      leave() { aim = held = null; }, clear() { sel = []; aim = held = null; },
+      hint: n => n > 1 ? '' : sel.length && !held ? '빛나는 곳을 눌러도 밀려요' : '구슬을 밀고 싶은 쪽으로 끌어 보세요',
+      ui() { const mark = m => { const [x, y] = landing(m); return { x, y, hot: same(m, aim) }; }, all = held && aim ? [aim] : pushes(); return { sel: aim ? aim.L : sel, push: aim, marks: all.map(mark), hits: aim ? aim.run : all.flatMap(m => m.run) }; },
+    };
+  },
+  wire: code => read(code), unwire: m => m && Array.isArray(m.L) && m.L.every(i => Number.isInteger(i) && i >= 0 && i < 61) ? write(m.L, m.d) : null, sides: list => replayColours(list),
+});
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>

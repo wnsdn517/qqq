@@ -1,0 +1,1778 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>블로커스</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js" data-dict="blocks"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script src="../online.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='q1dzS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='q1dzb' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%2386b6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3ClinearGradient id='q1dzw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23q1dzS)'/%3E%3Cpath d='M14 27V50H35V41H23V27z' fill='url(%23q1dzb)' stroke='url(%23q1dzb)' stroke-width='4' stroke-linejoin='round'/%3E%3Cg%3E%3Cpath d='M29 14V23H41V37H50V14z' fill='url(%23q1dzw)' stroke='url(%23q1dzw)' stroke-width='4' stroke-linejoin='round'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+.game { position: relative; }
+/* tray-ui: turn caption (the colour dot = whose turn), score chips */
+.caps { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 2px; }   /* tray-ui */
+.caps::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--c); flex: none; display: none; }   /* tray-ui */
+.caps.turn::before { display: block; }   /* tray-ui */
+.caps b { font-size: var(--fs-lg); font-weight: 800; letter-spacing: -.01em; }   /* tray-ui */
+.caps span { font-size: var(--fs-sm); color: var(--dim); font-weight: 700; font-variant-numeric: tabular-nums; }   /* tray-ui */
+#board { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: crosshair; border-radius: 6px; }
+#board:focus-visible { outline: 2px solid var(--p1); outline-offset: 2px; }
+.board-wrap { overflow: hidden; border-radius: 12px; }
+.bk-scores { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 4px; }   /* header strip: players side by side, no boxes or shadows */
+.bk-sc { display: grid; gap: 1px; min-width: 0; padding: 4px 6px 6px; border-bottom: 3px solid transparent; color: var(--dim); font-size: var(--fs-sm); font-weight: 600; }   /* turn = solid underline in the player colour */
+.bk-sc.on { border-bottom-color: var(--c); }
+.bk-sc.out { opacity: .5; }
+.bk-sc-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.bk-sc-top i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; }
+.bk-sc-top b { color: var(--ink); font-size: 13px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-sc-pts { color: var(--ink); font-size: 16px; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bk-sc-left { font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* one line under the board: last move caption and three small buttons (기록, 영역, 상대 조각) */
+.bk-last { display: flex; align-items: center; gap: 6px; min-height: 32px; }
+.bk-last[hidden] { display: none; }
+.bk-lastcap { flex: 1 1 auto; min-width: 0; color: var(--dim); font-size: var(--fs-sm); font-weight: 700; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-mini { flex: none; min-height: 30px; padding: 0 10px; font-size: 12.5px; font-weight: 700; border-radius: 999px; }
+.bk-mini[hidden] { display: none; }
+.bk-mini[aria-pressed="true"] { background: var(--p1-soft); border-color: var(--p1); }
+/* move record under the board, like the quoridor 수 기록: one scrolling row, newest move kept in view */
+.bk-mstrip { min-width: 0; }
+.bk-mstrip[hidden] { display: none; }
+.bk-rec { overflow-x: auto; }
+.bk-rec table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.bk-rec th, .bk-rec td { padding: 4px 6px; text-align: center; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.bk-rec th { color: var(--dim); font-weight: 700; }
+.bk-rec td:first-child, .bk-rec th:first-child { color: var(--dim); width: 2.2em; }
+.bk-rec button { min-width: 44px; min-height: 30px; padding: 2px 6px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.bk-rec button:hover { background: var(--surface-2); }
+.bk-rec button.cur { background: var(--p1-soft); box-shadow: 0 0 0 1px var(--p1) inset; }
+.bk-rec .dim { color: var(--dim); font-size: 12.5px; padding: 6px 2px; }
+.bk-mstrip .moves-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: none; overflow: visible; scrollbar-width: thin; padding: 2px 0 4px; list-style: none; margin: 0; }
+.bk-mstrip .moves-list li { display: flex; align-items: center; gap: 4px; flex: none; min-height: 0; border: 0; }
+.bk-mstrip .moves-list li + li { border-top: 0; }
+.bk-mstrip .moves-list .mv { min-height: 28px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+/* opponent tap: a score chip opens that player's pieces; tapping anywhere else closes the panel */
+.bk-sc.tap { cursor: pointer; border-radius: 8px; }
+.bk-sc.tap:hover { background: var(--surface-2); }
+/* remaining pieces first in your tray; the ones already placed sit at the end, faded */
+.bk-tray .bk-grp-used { opacity: .5; }
+.bk-tray .bk-piece { scroll-snap-align: start; }
+.bk-tray .bk-grp-used .bk-glbl { display: none; }
+.bk-tray .bk-grp-used .bk-grid { flex-wrap: nowrap; }
+/* opponent pieces: compact panel over the top-right of the board, toggled by 상대 조각 */
+.bk-opp { position: absolute; top: 8px; right: 8px; z-index: 3; display: grid; gap: 4px; width: min(250px, calc(100% - 16px)); max-width: calc(100% - 16px); padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 85%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.bk-opp[hidden] { display: none; }
+.bk-opp-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.bk-opp-tabs[hidden] { display: none; }
+.bk-opp-tabs button { min-height: 26px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--dim); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.bk-opp-tabs button[aria-selected="true"] { color: var(--ink); border-color: var(--c); }
+.bk-opp-head { font-size: 11.5px; font-weight: 700; color: var(--dim); font-variant-numeric: tabular-nums; }
+.bk-opp .bk-grid { flex-wrap: wrap; gap: 3px; }
+.bk-opp .bk-pg.mini .bk-grp { grid-template-columns: 16px minmax(0, 1fr); gap: 3px; }
+.bk-opp .bk-pg.mini { display: flex; flex-wrap: wrap; gap: 6px 10px; }   /* sizes read from the shapes: one wrapping row of pieces */
+.bk-opp .bk-pg.mini .bk-grp { display: flex; gap: 3px; }
+.bk-opp .bk-pg.mini .bk-glbl { display: none; }
+.bk-opp .bk-pg.mini .bk-piece { width: auto; height: auto; padding: 1px; border-radius: 3px; }
+/* 기록: the full move list in a dialog, so the board never moves */
+.bk-dlg { width: min(460px, calc(100% - 24px)); max-height: 80dvh; padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); }
+.bk-dlg::backdrop { background: rgb(4 6 12 / .55); }
+.bk-dlg-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px 16px; }
+.bk-dlg-head h3 { margin: 0; font-size: var(--fs-md); }
+.bk-dlg-head .moves-count { margin-left: auto; color: var(--dim); font-size: var(--fs-sm); }
+.bk-dlg-body { padding: 0 16px 16px; overflow: auto; overscroll-behavior: contain; }
+.toast { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; max-width: calc(100% - 24px); padding: 6px 13px 6px 10px; border-radius: 999px; border: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 82%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: var(--ink); font-weight: 700; font-size: 13px; line-height: 1.2; white-space: nowrap; pointer-events: none; z-index: 5; box-shadow: 0 6px 18px -10px rgb(0 0 0 / .45); }
+.toast::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--p1)); flex: none; }
+.toast[hidden] { display: none; }
+.bk-ctrl { display: flex; gap: 10px; align-items: stretch; min-height: 148px; padding: 8px; box-sizing: border-box; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.bk-elim { display: grid; gap: 4px; padding: 8px 12px; border-radius: 10px; background: #fef3c7; color: #78350f; border: 1px solid #f59e0b; }
+.bk-elim[hidden] { display: none; }
+.bk-elim b { font-size: var(--fs-sm); font-weight: 800; }
+.bk-elim span { font-size: var(--fs-sm); font-weight: 600; }
+.bk-elim progress { width: 100%; height: 8px; accent-color: #b45309; }
+.bk-final { display: grid; gap: 8px; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.bk-final[hidden] { display: none; }
+.bk-final h3 { margin: 0; font-size: var(--fs-md); }
+.bk-fin-row { display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: center; }
+.bk-fin-row svg { display: block; width: 64px; height: 64px; border-radius: 6px; background: var(--surface-2); }
+.bk-fin-row p { margin: 0; font-size: var(--fs-sm); color: var(--dim); font-weight: 600; line-height: 1.4; }
+.bk-fin-row p b { color: var(--ink); font-weight: 800; }
+.bk-tools { display: flex; gap: 6px; }
+.bk-tools .btn { flex: 1 1 0; min-height: 40px; padding-inline: 4px; font-size: var(--fs-sm); }
+.bk-tools .btn[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--p1); }
+.bk-ctrl[hidden] { display: none !important; }
+.bk-hint { margin-left: auto; min-height: 32px; padding: 0 12px; font-size: var(--fs-sm); }   /* tray-ui: hint during play */
+.bk-hint[hidden] { display: none; }
+.bk-ctrl.idle .bk-prev, .bk-ctrl.idle .bk-btns { opacity: .45; }
+.bk-prev { flex: 0 0 96px; width: 96px; display: grid; place-items: center; border-radius: 10px; background: var(--surface-2); }
+.bk-prev svg { display: block; max-width: 88px; max-height: 88px; }
+.bk-prev:empty::after { content: "조각 선택"; font-size: var(--fs-sm); color: var(--dim); font-weight: 600; }
+.bk-selr { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; justify-content: space-between; }
+.bk-btns { display: flex; gap: 6px; }
+.bk-btns .btn { flex: 1 1 0; min-height: 44px; padding-inline: 4px; }
+.bk-reason { min-height: 18px; font-size: var(--fs-sm); font-weight: 700; color: var(--dim); line-height: 1.25; }
+.bk-reason.ok { color: #15803d; }
+.bk-reason.no { color: #dc2626; }
+#confirmBtn { min-height: 46px; font-weight: 800; }
+#confirmBtn:disabled { opacity: .45; }
+/* tray-ui: your tray (the mover's pieces) as one card: header, then pieces grouped by size (1 to 5 cells) */
+.bk-trayhead { display: flex; align-items: center; gap: 8px; font-size: var(--fs-md); font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }   /* tray-ui */
+.bk-trayhead::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--dim)); flex: none; }   /* tray-ui */
+/* tray-ui: the tray is one horizontal strip (no vertical scrolling), groups separated by a divider */
+.bk-tray { min-height: 0; overflow: visible; padding: 2px 2px 4px; }   /* tray-ui: every piece in view, wrapped in rows (no sideways strip to hunt through) */   /* tray-ui */
+.bk-tray .bk-pg { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; width: auto; }   /* tray-ui */
+.bk-tray .bk-grp { display: flex; align-items: center; gap: 5px; }   /* tray-ui */
+.bk-tray .bk-grp + .bk-grp { border-left: 1px solid var(--line); padding-left: 10px; }   /* tray-ui */
+.bk-tray .bk-glbl { display: none; }   /* tray-ui: sizes read from the shapes; the aria-label carries the size */
+.bk-grid { display: flex; flex-wrap: wrap; gap: 6px; }   /* tray-ui */
+.bk-tray .bk-grid { flex-wrap: wrap; gap: 6px; }   /* tray-ui */
+.bk-piece.used { opacity: .28; border-style: dashed; background: transparent; }   /* tray-ui */
+.bk-piece:disabled { cursor: default; }
+.bk-pg.mini { display: grid; gap: 3px; }   /* tray-ui */
+.bk-pg.mini .bk-grp { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; gap: 4px; }   /* tray-ui */
+.bk-pg.mini .bk-glbl { display: block; }   /* tray-ui */
+.bk-pg.mini .bk-glbl { font-size: 10px; padding: 2px 0; border-radius: 4px; }   /* tray-ui */
+.bk-pg.mini .bk-grid { gap: 3px; }   /* tray-ui */
+.bk-pg.mini .bk-piece { width: 20px; height: 20px; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 5px; background: var(--surface-2); }   /* tray-ui */
+.bk-pg.mini .bk-piece.used { background: transparent; opacity: .35; }   /* tray-ui */
+/* tray-ui: floating overlay covers the board. The piece sits on its cells; the control bar sits just above it
+   (or below when there is no room above), so neither hides the piece. Positions are set from placeFloat(). */
+.bk-float { position: absolute; inset: 0; z-index: 4; pointer-events: none; }   /* tray-ui */
+.bk-float[hidden] { display: none; }
+.bk-fl-piece { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); opacity: .9; }
+.bk-fl-piece.no { opacity: .55; }
+.bk-fbar { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--surface) 70%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border: 1px solid var(--line); pointer-events: auto; white-space: nowrap; }   /* tray-ui: small and translucent, covers little of the board */
+.bk-fbar[hidden] { display: none; }   /* tray-ui */
+.bk-fb { width: 30px; height: 30px; min-width: 30px; min-height: 30px; padding: 0; margin: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; color: var(--ink); cursor: pointer; flex: none; transition: background .12s, opacity .12s; }   /* tray-ui */
+.bk-fb svg { width: 15px; height: 15px; display: block; }   /* tray-ui */
+.bk-fb:hover:not(:disabled) { background: var(--surface-2); }   /* tray-ui */
+.bk-fb:focus-visible { outline: 2px solid var(--p1); outline-offset: 1px; }   /* tray-ui */
+.bk-fb:disabled { opacity: .35; cursor: not-allowed; }
+.bk-fb-sep { width: 1px; height: 18px; margin: 0 2px; background: var(--line); flex: none; }   /* tray-ui */
+.bk-fb-ok { width: 30px; border-radius: 999px; background: #16a34a; color: #fff; }   /* tray-ui: place, prominent */
+.bk-fb-ok:hover:not(:disabled) { background: #15803d; color: #fff; }   /* tray-ui */
+.bk-fb-ok:disabled { background: var(--surface-2); color: var(--dim); opacity: 1; }   /* tray-ui: illegal spot = flat grey */
+.bk-tray.off { opacity: .5; }
+.bk-piece { flex: 0 0 auto; display: grid; place-items: center; width: auto; min-width: 44px; height: 44px; padding: 0 8px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface); cursor: pointer; touch-action: manipulation; transition: background .12s, border-color .12s; }   /* tray-ui */
+.bk-piece svg { display: block; }
+.bk-piece:not(:disabled):hover { border-color: var(--line-strong); background: var(--surface-2); }   /* tray-ui */
+.bk-piece.on { border-color: var(--p1); background: var(--p1-soft); box-shadow: 0 0 0 2px var(--p1); }   /* tray-ui: selected piece */
+.bk-piece:focus-visible { outline: 2px solid var(--p1); outline-offset: 2px; }
+.bk-tray-wrap { display: grid; gap: 8px; padding: 10px 12px 12px; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow); }   /* tray-ui */
+.bk-tray-wrap[hidden] { display: none; }   /* tray-ui */
+.online-panel .ol-fseg button { white-space: nowrap; }   /* the room's first-player choice keeps its labels on one line */
+.bk-pos { margin: 0; font-size: var(--fs-sm); color: var(--dim); }
+/* tray-ui: play screen order on every size: turn and scores, the board, your tray strip, status, controls, opponents */
+.game > .caps { order: 1; }
+.game > .bk-scores { order: 2; }
+.game > .bk-elim { order: 6; }
+/* tray-ui: while a game is on, only what plays stays on screen (status, scores, board, tray). History, records,
+   how-to, the opponent grids and the control panel wait for the setup screen or the replay, so the page never scrolls to play */
+@media (max-width: 899px) { body:not(.setup) .rail > .panel.moves, body:not(.setup) .rail > .panel.records, body:not(.setup) .rail > .help { display: none; } }   /* phone: the record strip under the board shows the moves; desktop keeps the rail like the other games */
+@media (min-width: 900px) { .bk-mstrip { display: none; } body:not(.setup) .rail > .panel.moves { display: flex !important; } }   /* desktop: the rail keeps the 놓은 기록 list during play, like the other games */
+body:not(.setup) .game > .bk-ctrl { display: none; }   /* tray-ui */
+.game > .board-wrap { order: 4; }
+.game > .bk-last { order: 5; }
+.game > .bk-mstrip { order: 12; }   /* phone: record list at the bottom of the page, reached by scrolling */
+.game > .bk-tray-wrap { order: 7; }
+.game > .status { order: 9; }
+.game > .bk-ctrl { order: 10; }
+.game > .bk-final { order: 11; }
+.game > .toolbar { order: 8; }   /* tray-ui: 새 게임 / 모드 move below the play area, freeing the top for the board */
+/* tray-ui: board and tray must be on one screen while playing (no scrolling between picking and placing):
+   the board takes the height left by the header, the score strip and the tray */
+@media (max-width: 600px) {
+  .game { gap: 8px; }   /* tray-ui */
+  .bk-trayhead { display: none; }   /* tray-ui: the chips above already show pieces and squares left */
+  .bk-tray-wrap { padding: 6px 8px; gap: 0; }   /* tray-ui */
+  .board-wrap { width: min(100%, calc(100dvh - 300px)); align-self: center; }   /* tray-ui */
+}
+.help summary { font-weight: 700; }
+/* help walkthrough: help.js draws the frames; these style the board tiles and new pieces */
+.gh-stage svg { background: var(--surface-2); border-radius: var(--r-lg); }
+.gh-stage .hw-tile { fill: var(--line); }
+.gh-stage .hw-new { animation: hwPop .3s ease-out; transform-box: fill-box; transform-origin: center; }
+@keyframes hwPop { from { opacity: 0; transform: scale(.4); } }
+@media (prefers-reduced-motion: reduce) { .gh-stage .hw-new { animation: none; } }
+/* phone: tap targets at least 44px (common chrome buttons are smaller by default) */
+@media (max-width: 600px) {
+  .hbtn, .logo, .dlg-x, .tabs [role="tab"], .seg button { min-width: 44px; min-height: 44px; }
+}
+/* design: board frame, header line, score chips, status colours (dark-mode aware) */
+.board-wrap { border-radius: 6px; box-shadow: 0 0 0 1px var(--line); }   /* design: corner cells must not be cut by the frame */
+#board { border-radius: 6px; }   /* design: small radius so the corner blocks are not clipped */
+.caps { min-height: 30px; align-items: center; gap: 10px; }   /* design */
+.caps b { font-size: 16px; font-weight: 800; letter-spacing: -.01em; }   /* design */
+.caps span { font-size: var(--fs-sm); color: var(--dim); font-weight: 700; font-variant-numeric: tabular-nums; }   /* design */
+
+.bk-elim { background: light-dark(#fef3c7, #3b2a0d); color: light-dark(#78350f, #fde68a); border-color: light-dark(#f59e0b, #92650f); border-radius: 12px; }   /* design */
+.bk-elim progress { accent-color: light-dark(#b45309, #f59e0b); }   /* design */
+.bk-final { border-radius: 14px; }   /* design */
+/* === ANIMATIONS === */
+/* short and quiet: fades of 150ms or less, one 120ms scale-in when a piece lands (JS, draw()), a 2px shake on an
+   invalid tap. No loops, no bounce, no pulses. All of it is off under prefers-reduced-motion (block at the end). */
+.bk-piece { transition: background .12s, border-color .12s, opacity .12s; }
+@keyframes bkUsed { from { opacity: 1; } }
+@keyframes bkFade { from { opacity: 0; } }
+.bk-prev, .bk-btns { transition: opacity .12s; }
+/* invalid placement: a 2px shake of the board and the floating piece, a short red flash on the preview */
+.bk-prev.bk-nope { animation: bkNope .15s ease-out; }
+@keyframes bkShake { 0%, 100% { translate: 0 0; } 25% { translate: -2px 0; } 75% { translate: 2px 0; } }
+@keyframes bkNope { from { background: #fca5a5; } }
+/* toast and game end: fades only */
+.toast.bk-toast { animation: bkFade .12s ease-out; }
+.bk-final:not([hidden]) { position: relative; overflow: hidden; animation: bkFade .15s ease-out; }
+.bk-fin-row.win svg { box-shadow: 0 0 0 2px #f59e0b; }
+.bk-cf { position: absolute; top: -12px; left: var(--x); width: 7px; height: 11px; border-radius: 2px; background: var(--c); pointer-events: none; animation: bkFall var(--t, 1.2s) ease-in var(--d, 0s) both; }
+@keyframes bkFall { to { transform: translate(var(--dx), 220px) rotate(var(--rot)); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  #game *, #game *::before, #game *::after { animation: none !important; transition: none !important; }
+  .bk-cf { display: none; }
+}
+/* quoridor-style motion: board intro on a new game, a small thud when a piece lands, the turn's colour dot
+   breathes, and a +N tag floats up from a score when points come in. All cosmetic; off under reduced motion. */
+.bk-sc { position: relative; }
+/* turn marker: one soft ring when a player's turn starts (no endless loop, so the scores do not keep repainting) */
+@keyframes bkGain { 0% { opacity: 0; transform: translateY(6px) scale(.7); } 18% { opacity: 1; transform: translateY(0) scale(1.1); } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-16px); } }
+@media (prefers-reduced-motion: reduce) {
+  .board-wrap.bk-intro, .board-wrap.bk-thud, .bk-sc.on .bk-sc-top i, .bk-gain { animation: none !important; }
+}
+/* === END ANIMATIONS === */
+</style>
+</head>
+<body class="setup" style="--vt-icon: icon-blocks; --vt-title: title-blocks">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q1dzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q1dzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="q1dzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q1dzS)"/><path d="M14 27V50H35V41H23V27z" fill="url(#q1dzb)" stroke="url(#q1dzb)" stroke-width="4" stroke-linejoin="round"/><g class="a1"><path d="M29 14V23H41V37H50V14z" fill="url(#q1dzw)" stroke="url(#q1dzw)" stroke-width="4" stroke-linejoin="round"/></g></svg></a>
+    <h1>블로커스</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 여럿이 번갈아 두기">여럿이서</button>
+    </div>
+  </header>
+
+  <div class="game" id="game">
+    <div class="caps" id="caps"><b id="mainCap"></b><span id="mainHint"></span><button class="btn bk-hint" id="hintBtn" type="button" hidden title="선택한 조각(없으면 최고 조각)의 가장 높은 점수 자리를 미리 보여줘요">힌트</button></div>
+    <div class="bk-scores" id="scores"></div>
+    <div class="bk-ctrl" id="ctrl" hidden>
+      <div class="bk-prev" id="prev" aria-hidden="true"></div>
+      <div class="bk-selr">
+        <div class="bk-btns">
+          <button class="btn" id="rotBtn" title="회전 (R)">돌리기</button>
+          <button class="btn" id="flipBtn" title="뒤집기 (F)">뒤집기</button>
+          <button class="btn" id="cancelBtn">취소</button>
+        </div>
+        <div class="bk-tools">
+          <button class="btn" id="autoBtn" title="선택한 조각(없으면 최고 조각)의 가장 높은 점수 자리를 미리 보여줘요">자동 배치</button>
+          <button class="btn" id="suggBtn" aria-pressed="false" title="선택한 조각을 놓기 좋은 3곳을 표시해요">추천</button>
+          <button class="btn" id="pickBtn" title="지금 판에서 가장 좋은 조각을 골라 자리를 미리 보여줘요">조각 자동 선택</button>
+        </div>
+        <div class="bk-reason" id="reason" role="status"></div>
+        <button class="btn primary" id="confirmBtn" disabled>놓기</button>
+      </div>
+    </div>
+    <div class="bk-elim" id="elim" role="status" hidden>
+      <b id="elimText"></b>
+      <span id="elimRest"></span>
+      <progress id="elimProg" max="100" value="0" hidden></progress>
+      <span id="elimProgText"></span>
+    </div>
+    <div class="board-wrap" id="boardWrap">
+      <canvas id="board" tabindex="0" role="img" aria-label="블록 보드"></canvas>
+      <div class="toast" id="toast" role="status" hidden></div>
+      <section class="bk-opp" id="oppPanel" aria-label="상대 남은 조각" hidden>
+        <div class="bk-opp-tabs" id="oppTabs" role="tablist"></div>
+        <div id="oppBody"></div>
+      </section>
+      <div class="bk-float" id="float" hidden>
+        <div class="bk-fl-piece" id="flPiece"></div>
+        <div class="bk-fbar" id="fbar" role="group" aria-label="조각 조정">
+          <button class="bk-fb" id="fRot" type="button" title="돌리기 (R)" aria-label="돌리기"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg></button>
+          <button class="bk-fb" id="fFlip" type="button" title="뒤집기 (F)" aria-label="뒤집기"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18" stroke-dasharray="2 3"/><path d="M9 7 4 12l5 5"/><path d="M15 7l5 5-5 5"/></svg></button>
+          <button class="bk-fb bk-fb-ok" id="fOk" type="button" title="놓기 (Enter)" aria-label="놓기" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <div class="bk-last" id="lastRow" hidden>
+      <span class="bk-lastcap" id="lastCap" aria-live="polite"></span>
+      <button class="btn bk-mini" id="histBtn" type="button" aria-haspopup="dialog" hidden>기록</button>
+      <button class="btn bk-mini" id="terrBtn" type="button" aria-pressed="true" title="각 플레이어가 먼저 닿는 빈 칸을 옅게 칠해요">영역</button>
+      <button class="btn bk-mini" id="oppBtn" type="button" aria-pressed="false" title="상대의 남은 조각 보기" hidden>상대 조각</button>
+    </div>
+    <section class="bk-mstrip" id="moveStrip" aria-label="수 기록" hidden><div class="bk-rec" id="moveStripList"></div></section>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+    <section class="bk-final" id="finalBox" aria-label="최종 결과" hidden></section>
+    <div class="bk-tray-wrap play-only" id="trayWrap">
+      <div class="bk-trayhead" id="trayHead"></div>
+      <div class="bk-tray" id="tray" aria-label="남은 조각"></div>
+    </div>
+  </div>
+
+  <dialog class="bk-dlg" id="histDlg" aria-labelledby="histTitle">
+    <div class="bk-dlg-head"><h3 id="histTitle">놓은 기록</h3><span class="moves-count" id="histCount"></span><button class="btn" id="histClose" type="button">닫기</button></div>
+    <div class="bk-dlg-body"><ol class="moves-list" id="histList"></ol></div>
+  </dialog>
+  <aside class="rail">
+    <div id="onlineSlot"></div>   <!-- room panel (online.js) goes here -->
+    <section class="panel controls">
+      <div class="row play-only">
+        <button class="btn grow" id="undoBtn">무르기</button>
+        <button class="btn grow" id="newBtn">새 게임</button>
+      </div>
+      <div class="row setup-only" id="levelRow" style="flex-wrap:wrap"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
+      <div class="row setup-only" id="playerRow"><span class="lbl">인원</span>
+        <div class="seg" id="playerSeg"><button data-v="2">2명</button><button data-v="3">3명</button><button data-v="4">4명</button></div></div>
+      <div class="row setup-only" id="aiRow" style="flex-wrap:wrap"><span class="lbl">사람 / AI</span>
+        <div class="seg" id="aiSeg"></div></div>
+      <p class="bk-pos setup-only" id="setupNote">AI 대전은 나 1명과 AI 1~3명, 여럿이서는 한 기기에서 2~4명이 번갈아 둬요. 사람 대신 AI를 고를 수 있어요.</p>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
+    </section>
+    <section class="panel moves" aria-label="놓은 기록">
+      <div class="moves-head"><h3>놓은 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <div class="bk-rec" id="moveList"></div>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
+  </aside>
+</div>
+
+<script type="text/plain" id="bk-engine">
+/* BEGIN ENGINE */
+// Blocks engine: DOM-free (tools/test-blocks.mjs loads this block; the worker reuses it).
+// Board N x N: 14 for 2 players (Blokus Duo), 20 for 3-4. Cell index r*N+c. owner 0 = empty, p+1 = player p.
+// left[p*PER+id] = 1 while piece id of player p is unplaced. lastId[p] = id of p's latest piece (-1 = none).
+const BLOCKS = (() => {
+  // the 21 pieces of one colour: 1 monomino, 1 domino, 2 trominoes, 5 tetrominoes, 12 pentominoes (all free pentominoes)
+  const BASE = [
+    ['M1', [[0,0]]],
+    ['D2', [[0,0],[0,1]]],
+    ['I3', [[0,0],[0,1],[0,2]]],
+    ['V3', [[0,0],[1,0],[1,1]]],
+    ['I4', [[0,0],[0,1],[0,2],[0,3]]],
+    ['O4', [[0,0],[0,1],[1,0],[1,1]]],
+    ['T4', [[0,0],[0,1],[0,2],[1,1]]],
+    ['S4', [[0,0],[0,1],[1,1],[1,2]]],
+    ['L4', [[0,0],[1,0],[2,0],[2,1]]],
+    ['F5', [[0,1],[0,2],[1,0],[1,1],[2,1]]],
+    ['I5', [[0,0],[0,1],[0,2],[0,3],[0,4]]],
+    ['L5', [[0,0],[1,0],[2,0],[3,0],[3,1]]],
+    ['N5', [[0,0],[1,0],[1,1],[2,1],[3,1]]],
+    ['P5', [[0,0],[0,1],[1,0],[1,1],[2,0]]],
+    ['T5', [[0,0],[0,1],[0,2],[1,1],[2,1]]],
+    ['U5', [[0,0],[0,2],[1,0],[1,1],[1,2]]],
+    ['V5', [[0,0],[1,0],[2,0],[2,1],[2,2]]],
+    ['W5', [[0,0],[1,0],[1,1],[2,1],[2,2]]],
+    ['X5', [[0,1],[1,0],[1,1],[1,2],[2,1]]],
+    ['Y5', [[0,0],[1,0],[2,0],[3,0],[1,1]]],
+    ['Z5', [[0,0],[0,1],[1,1],[2,1],[2,2]]],
+  ];
+  const PER = BASE.length;                       // 21 pieces per player
+  const BONUS_ALL = 15, BONUS_MONO_LAST = 20;   // all pieces placed: 15, or 20 when the last one is the monomino
+  const norm = cs => { let mr = Infinity, mc = Infinity; for (const [r, c] of cs) { if (r < mr) mr = r; if (c < mc) mc = c; } return cs.map(([r, c]) => [r - mr, c - mc]).sort((a, b) => a[0] - b[0] || a[1] - b[1]); };
+  const xform = (cs, rot, flip) => { let o = cs; for (let i = 0; i < rot; i++) o = o.map(([r, c]) => [c, -r]); if (flip) o = o.map(([r, c]) => [r, -c]); return norm(o); };
+  const keyOf = cs => cs.map(p => p[0] + ',' + p[1]).join(';');
+  const PIECES = BASE.map(([name, cells]) => {
+    const keyIdx = new Map(), orients = [];
+    for (let rot = 0; rot < 4; rot++) for (let fl = 0; fl < 2; fl++) {
+      const cs = xform(cells, rot, fl), k = keyOf(cs);
+      if (!keyIdx.has(k)) { keyIdx.set(k, orients.length); orients.push(cs); }
+    }
+    return { name, size: cells.length, base: cells, orients, keyIdx };
+  });
+  const DIR4 = [[1, 0], [-1, 0], [0, 1], [0, -1]], DIAG = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+  const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  function mulberry32(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+  const boardN = np => (np === 2 ? 14 : 20);
+  const startCell = (np, p) => { const N = boardN(np); if (np === 2) return p === 0 ? 4 * N + 4 : 9 * N + 9; return [0, N - 1, N * N - 1, N * (N - 1)][p]; };
+  function newState(np) {
+    const N = boardN(np);
+    return { N, np, board: new Uint8Array(N * N), starts: Array.from({ length: np }, (_, p) => startCell(np, p)), left: new Uint8Array(np * PER).fill(1), lastId: new Int8Array(np).fill(-1), out: new Uint8Array(np), cur: 0, over: false, count: 0 };
+  }
+  const isFirst = (st, p) => { for (let i = 0; i < PER; i++) if (!st.left[p * PER + i]) return false; return true; };
+  const cellsOf = m => PIECES[m.id].orients[m.o].map(([dr, dc]) => [m.r + dr, m.c + dc]);
+  const orientFor = (id, rot, flip) => PIECES[id].keyIdx.get(keyOf(xform(PIECES[id].base, rot, flip)));
+
+  // legal placement of the cell list cs for player p (first = player has not placed yet)
+  function fits(st, p, cs, first) {
+    const N = st.N, b = st.board, me = p + 1, s = st.starts[p];
+    let cover = false, touch = false;
+    for (const [r, c] of cs) {
+      if (r < 0 || c < 0 || r >= N || c >= N) return false;
+      const k = r * N + c;
+      if (b[k]) return false;
+      if (k === s) cover = true;
+      for (const [dr, dc] of DIR4) { const nr = r + dr, nc = c + dc; if (nr >= 0 && nc >= 0 && nr < N && nc < N && b[nr * N + nc] === me) return false; }
+      if (!first) for (const [dr, dc] of DIAG) { const nr = r + dr, nc = c + dc; if (nr >= 0 && nc >= 0 && nr < N && nc < N && b[nr * N + nc] === me) touch = true; }
+    }
+    return first ? cover : touch;
+  }
+  // empty cells diagonal to my pieces and not edge-adjacent to them (the corner spots)
+  function spotsOf(board, N, me) {
+    const out = [];
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+      const k = r * N + c;
+      if (board[k]) continue;
+      let edge = false, diag = false;
+      for (const [dr, dc] of DIR4) { const nr = r + dr, nc = c + dc; if (nr >= 0 && nc >= 0 && nr < N && nc < N && board[nr * N + nc] === me) { edge = true; break; } }
+      if (edge) continue;
+      for (const [dr, dc] of DIAG) { const nr = r + dr, nc = c + dc; if (nr >= 0 && nc >= 0 && nr < N && nc < N && board[nr * N + nc] === me) { diag = true; break; } }
+      if (diag) out.push(k);
+    }
+    return out;
+  }
+  // corner spots for the player's next move (the start cell before the first piece)
+  function cornerSpots(st, p) {
+    if (isFirst(st, p)) return st.board[st.starts[p]] ? [] : [st.starts[p]];
+    return spotsOf(st.board, st.N, p + 1);
+  }
+  function movesFor(st, p) {
+    if (st.out[p]) return [];
+    const left = [];
+    for (let i = 0; i < PER; i++) if (st.left[p * PER + i]) left.push(i);
+    if (!left.length) return [];
+    const first = isFirst(st, p), N = st.N;
+    const anchors = first ? [st.starts[p]] : spotsOf(st.board, N, p + 1);
+    const seen = new Set(), out = [];
+    for (const id of left) {
+      const ors = PIECES[id].orients;
+      for (let o = 0; o < ors.length; o++) {
+        const cs0 = ors[o];
+        for (const q of anchors) {
+          const qr = (q / N) | 0, qc = q % N;
+          for (const [dr, dc] of cs0) {
+            const r = qr - dr, c = qc - dc;
+            const key = ((id * 8 + o) * 64 + (r + 16)) * 64 + (c + 16);
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const cs = cs0.map(([a, b]) => [r + a, c + b]);
+            if (fits(st, p, cs, first)) out.push({ p, id, o, r, c });
+          }
+        }
+      }
+    }
+    return out;
+  }
+  function applyMove(st, m) {
+    const N = st.N, me = m.p + 1;
+    for (const [r, c] of cellsOf(m)) st.board[r * N + c] = me;
+    st.left[m.p * PER + m.id] = 0;
+    st.lastId[m.p] = m.id;
+    return st;
+  }
+  // pass whoever cannot place (out for the rest of the game); over when every player is out
+  function settle(st) {
+    for (;;) {
+      if (st.out.every(v => v)) { st.over = true; return st; }
+      const p = st.cur;
+      if (!st.out[p] && movesFor(st, p).length === 0) st.out[p] = 1;
+      if (!st.out[p]) return st;
+      st.cur = (p + 1) % st.np;
+    }
+  }
+  function play(st, m) {
+    st.cur = m.p;
+    applyMove(st, m);
+    st.count++;
+    st.cur = (m.p + 1) % st.np;
+    return settle(st);
+  }
+  // score = squares placed (+1 each) + bonus when every piece is placed (15, or 20 if the last one was the monomino)
+  function scoreOf(st, p) {
+    let placed = 0, left = 0, leftCells = 0;
+    for (let i = 0; i < PER; i++) { if (st.left[p * PER + i]) { left++; leftCells += PIECES[i].size; } else placed += PIECES[i].size; }
+    const bonus = left === 0 ? (st.lastId[p] === 0 ? BONUS_MONO_LAST : BONUS_ALL) : 0;
+    return { placed, left, leftCells, bonus, total: placed + bonus };
+  }
+  function results(st) {
+    const scores = [];
+    for (let p = 0; p < st.np; p++) scores.push(scoreOf(st, p).total);
+    const best = Math.max(...scores), winners = [];
+    scores.forEach((v, i) => { if (v === best) winners.push(i); });
+    return { scores, winners };
+  }
+  const cloneState = st => ({ ...st, board: st.board.slice(), left: st.left.slice(), lastId: st.lastId.slice(), out: st.out.slice() });
+
+  // per-turn baseline (corner spot counts and early-game flag), shared by all candidate evaluations of one pick
+  function evalCtx(st) {
+    const N = st.N, base = [];
+    for (let q = 0; q < st.np; q++) base.push(st.out[q] ? 0 : spotsOf(st.board, N, q + 1).length);
+    let occ = 0;
+    for (let k = 0; k < st.board.length; k++) if (st.board[k]) occ++;
+    return { base, early: occ < N * N * 0.2 };
+  }
+  // position score for a candidate move, four terms:
+  //   sq   : squares placed (per cell)
+  //   mob  : own open corner spots after the move (mobility; capped at mobCap)
+  //   low  : penalty while own open spots are below minSpots (do not strand own pieces)
+  //   deny : opponent open corner spots this move removes, summed over opponents (denial)
+  //   early: before 20% of the board is filled, bonus per cell (big pieces first) and a small centre pull
+  // W is exported and can be tuned by tools/blocks-arena.mjs
+  const W = { sq: 6, mob: 1, mobCap: 12, low: 6, minSpots: 3, deny: 15, big: 1, mid: 0.15, hMat: 1, hTerr: 0.3, hSpot: 1, hLow: 2, hMono: 0.5 };
+  function evalMove(st, m, cx) {
+    cx = cx || evalCtx(st);
+    const N = st.N, p = m.p, me = p + 1, b = st.board.slice(), cs = cellsOf(m);
+    let sr = 0, sc = 0;
+    for (const [r, c] of cs) { b[r * N + c] = me; sr += r; sc += c; }
+    const n = cs.length;
+    const after = spotsOf(b, N, me).length;
+    let lost = 0;
+    for (let q = 0; q < st.np; q++) if (q !== p && !st.out[q]) lost += cx.base[q] - spotsOf(b, N, q + 1).length;
+    let v = W.sq * n + W.mob * Math.min(after, W.mobCap) - W.low * Math.max(0, W.minSpots - after) - W.deny * lost;
+    if (cx.early) {
+      v += W.big * n;
+      const mid = (N - 1) / 2;
+      v -= W.mid * (Math.abs(sr / n - mid) + Math.abs(sc / n - mid));
+    }
+    return v;
+  }
+  // level: easy = random among the biggest legal pieces; normal = greedy eval over a seeded sample of candidates;
+  // hard = eval + 2-ply on the top 20 vs the next opponent, within the time budget
+  function aiPick(st, p, level, seed, budgetMs) {
+    const ms = movesFor(st, p);
+    if (!ms.length) return null;
+    const rnd = mulberry32(seed);
+    if (level === 'easy') {
+      let mx = 0; for (const m of ms) mx = Math.max(mx, PIECES[m.id].size);
+      const pool = ms.filter(m => PIECES[m.id].size === mx);
+      return pool[(rnd() * pool.length) | 0];
+    }
+    const cand = ms;   // every legal move is evaluated (normal and hard)
+    const cx = evalCtx(st);
+    const sc = cand.map(m => ({ m, v: evalMove(st, m, cx) + rnd() * 0.01 }));
+    sc.sort((a, b) => b.v - a.v);
+    if (level !== 'hard') return sc[0].m;
+    return hardPick(st, p, sc, budgetMs);
+  }
+  // hard: 2-ply over the top HARD_K moves (by evalMove). For each, the next opponent's best reply among its top HARD_R
+  // (by evalMove) is found by minimising posEval from my side; alpha cut skips replies that cannot beat the best so far.
+  // Stops early when the time budget runs out (a candidate cut short by time is discarded).
+  const HARD_K = 30, HARD_R = 12;
+  function hardPick(st, p, sc, budgetMs) {
+    const t0 = now(), lim = budgetMs > 0 ? budgetMs : Infinity;
+    const myLeft = (() => { let n = 0; for (let i = 0; i < PER; i++) if (st.left[p * PER + i]) n++; return n; })();
+    let best = null;
+    for (const c of sc.slice(0, HARD_K)) {
+      if (now() - t0 > lim) break;
+      // monomino is kept for last (it is the only piece that wins the +5 bonus); a small cost for playing it early
+      const adj = c.m.id === 0 && myLeft > 1 ? -W.hMono : 0;
+      const s2 = cloneState(st);
+      applyMove(s2, c.m);
+      const q = nextActive(s2, p);
+      let worst = Infinity, timedOut = false;
+      if (q >= 0) {
+        const cx2 = evalCtx(s2);
+        const rep = movesFor(s2, q).map((x, i) => ({ x, i, v: evalMove(s2, x, cx2) }))
+          .sort((a, b) => b.v - a.v || a.i - b.i).slice(0, HARD_R);
+        for (const r of rep) {
+          if (best && worst + adj <= best.score) break;   // alpha cut: this candidate cannot beat the best
+          if (now() - t0 > lim) { timedOut = true; break; }
+          const s3 = cloneState(s2);
+          applyMove(s3, r.x);
+          const v = posEval(s3, p);
+          if (v < worst) worst = v;
+        }
+      }
+      if (timedOut) break;
+      if (worst === Infinity) worst = posEval(s2, p);
+      const score = worst + adj;
+      if (!best || score > best.score) best = { m: c.m, score };
+    }
+    return best ? best.m : sc[0].m;
+  }
+  // static position value from p's view: own score minus the average opponent score (incl. bonus), plus own Voronoi area
+  // minus the opponents' average, plus own open corner spots minus the opponents' average, with a penalty when spots run low.
+  function posEval(st, p) {
+    const np = st.np, opps = np - 1, area = voronoi(st);
+    let myScore = 0, myArea = 0, mySpots = 0, oScore = 0, oArea = 0, oSpots = 0;
+    for (let q = 0; q < np; q++) {
+      const sc = scoreOf(st, q).total;
+      const sp = st.out[q] ? 0 : Math.min(cornerSpots(st, q).length, W.mobCap);
+      if (q === p) { myScore = sc; myArea = area[q]; mySpots = sp; }
+      else { oScore += sc; oArea += area[q]; oSpots += sp; }
+    }
+    const ov = opps ? 1 / opps : 0;
+    let v = W.hMat * (myScore - oScore * ov) + W.hTerr * (myArea - oArea * ov) + W.hSpot * (mySpots - oSpots * ov);
+    if (!st.out[p] && mySpots < W.minSpots) v -= W.hLow * (W.minSpots - mySpots);
+    return v;
+  }
+  // Voronoi area per player: every empty cell belongs to the player who reaches it first (fewest steps) by expanding
+  // from that player's corner spots through empty cells not edge-adjacent to the player's own pieces. Equal distance
+  // (contested cell) counts for nobody. Enclosed regions only reachable by one player count fully for that player.
+  const INF_D = 32767;
+  function voronoi(st) {
+    const N = st.N, b = st.board, NN = N * N, np = st.np, dist = [];
+    for (let q = 0; q < np; q++) {
+      const d = new Int16Array(NN).fill(INF_D), me = q + 1, adj = new Uint8Array(NN), queue = [];
+      if (!st.out[q]) {
+        for (let k = 0; k < NN; k++) if (b[k] === me) {
+          const r = (k / N) | 0, c = k % N;
+          for (const [dr, dc] of DIR4) { const nr = r + dr, nc = c + dc; if (nr >= 0 && nc >= 0 && nr < N && nc < N) adj[nr * N + nc] = 1; }
+        }
+        for (const s of cornerSpots(st, q)) if (!b[s] && !adj[s] && d[s] === INF_D) { d[s] = 0; queue.push(s); }
+        for (let h = 0; h < queue.length; h++) {
+          const k = queue[h], r = (k / N) | 0, c = k % N, nd = d[k] + 1;
+          for (const [dr, dc] of DIR4) {
+            const nr = r + dr, nc = c + dc;
+            if (nr < 0 || nc < 0 || nr >= N || nc >= N) continue;
+            const nk = nr * N + nc;
+            if (!b[nk] && !adj[nk] && d[nk] === INF_D) { d[nk] = nd; queue.push(nk); }
+          }
+        }
+      }
+      dist.push(d);
+    }
+    const area = new Array(np).fill(0);
+    for (let k = 0; k < NN; k++) {
+      if (b[k]) continue;
+      let best = INF_D, owner = -1, tie = false;
+      for (let q = 0; q < np; q++) {
+        const v = dist[q][k];
+        if (v < best) { best = v; owner = q; tie = false; }
+        else if (v === best && v < INF_D) tie = true;
+      }
+      if (owner >= 0 && !tie) area[owner]++;
+    }
+    return area;
+  }
+  function nextActive(st, p) { for (let k = 1; k < st.np; k++) { const q = (p + k) % st.np; if (!st.out[q]) return q; } return -1; }
+  // 1-ply ranking with the same eval as the hard AI: all legal moves (optionally of one piece), best first
+  function rankMoves(st, p, id) {
+    const cx = evalCtx(st);
+    return movesFor(st, p).filter(m => id == null || m.id === id).map((m, i) => ({ m, i, v: evalMove(st, m, cx) }))
+      .sort((a, b) => b.v - a.v || a.i - b.i);
+  }
+  // auto place: highest-scoring legal move for piece id (or any piece when id is null); null when none
+  function autoPlace(st, p, id) { const r = rankMoves(st, p, id); return r.length ? r[0].m : null; }
+  // best piece for the position: { id, move } or null
+  function bestPiece(st, p) { const m = autoPlace(st, p, null); return m ? { id: m.id, move: m } : null; }
+  // up to k best cells for piece id, one marker per cell: the cell of each move nearest its centroid
+  function suggest(st, p, id, k = 3) {
+    const out = [], seen = new Set();
+    for (const { m } of rankMoves(st, p, id)) {
+      const cs = cellsOf(m), N = st.N;
+      let sr = 0, sc = 0; for (const [r, c] of cs) { sr += r; sc += c; }
+      sr /= cs.length; sc /= cs.length;
+      let best = cs[0], bd = Infinity;
+      for (const [r, c] of cs) { const d = (r - sr) ** 2 + (c - sc) ** 2; if (d < bd) { bd = d; best = [r, c]; } }
+      const cell = best[0] * N + best[1];
+      if (seen.has(cell)) continue;
+      seen.add(cell); out.push(cell);
+      if (out.length === k) break;
+    }
+    return out;
+  }
+  // snap a touch cell (tr, tc) to the nearest legal placement of piece id. Candidates: translations that put a cell
+  // within R cells of the touch (R = 2, then 3), scored by the distance from the touch to the piece's centre, with a
+  // small bonus per corner-spot cell covered. The orientation o is tried first; with anyOrient, every orientation
+  // is tried after that. Returns { p, id, o, r, c } (o may differ from the input) or null.
+  function snapMove(st, p, id, o, tr, tc, anyOrient = true) {
+    const N = st.N, first = isFirst(st, p);
+    const spots = first ? null : new Set(spotsOf(st.board, N, p + 1));
+    const search = (orients, R) => {
+      let best = null;
+      for (const oi of orients) {
+        const cs0 = PIECES[id].orients[oi];
+        let h = 0, w = 0;
+        for (const [a, b] of cs0) { if (a + 1 > h) h = a + 1; if (b + 1 > w) w = b + 1; }
+        for (let r = tr - R - (h - 1); r <= tr + R; r++) for (let c = tc - R - (w - 1); c <= tc + R; c++) {
+          let near = Infinity, sr = 0, sc = 0;
+          const cs = cs0.map(([a, b]) => {
+            const rr = r + a, cc = c + b;
+            const d = Math.max(Math.abs(rr - tr), Math.abs(cc - tc));
+            if (d < near) near = d;
+            sr += rr; sc += cc;
+            return [rr, cc];
+          });
+          if (near > R || !fits(st, p, cs, first)) continue;
+          const n = cs.length;
+          const dist = Math.hypot(sr / n - tr, sc / n - tc);
+          const cor = first ? 0 : Math.min(3, cs.reduce((k, [rr, cc]) => k + (spots.has(rr * N + cc) ? 1 : 0), 0));
+          const score = dist - 0.3 * cor;
+          if (!best || score < best.score) best = { score, m: { p, id, o: oi, r, c } };
+        }
+      }
+      return best;
+    };
+    let best = null;
+    for (const R of [2, 3]) { best = search([o], R); if (best) break; }
+    if (!best && anyOrient) {
+      const all = PIECES[id].orients.map((_, i) => i);
+      for (const R of [2, 3]) { best = search(all, R); if (best) break; }
+    }
+    return best ? best.m : null;
+  }
+  // elimination banner text for player p (labels: display name per player); others = players still in
+  function elimBanner(st, p, labels) {
+    const rest = [];
+    for (let q = 0; q < st.np; q++) if (q !== p && !st.out[q]) rest.push(labels[q] + ' ' + scoreOf(st, q).total + '점');
+    return { text: labels[p] + ' 둘 곳이 없어 탈락', rest: rest.length ? '남은 사람 · ' + rest.join(' · ') : '남은 사람이 없어요' };
+  }
+  // why a player stopped: all pieces placed, or no legal placement left
+  function stopReason(st, p) { return scoreOf(st, p).left === 0 ? '조각을 모두 놓음' : '둘 곳이 없어 탈락'; }
+  function replay(np, moves, upto) {
+    const st = newState(np);
+    settle(st);
+    const k = upto == null ? moves.length : Math.min(upto, moves.length);
+    for (let i = 0; i < k; i++) play(st, moves[i]);
+    return st;
+  }
+  return { W, BASE, PER, PIECES, BONUS_ALL, BONUS_MONO_LAST, boardN, startCell, newState, isFirst, fits, cornerSpots, spotsOf, movesFor, cellsOf, orientFor, xform, norm, applyMove, play, settle, scoreOf, results, evalMove, rankMoves, autoPlace, bestPiece, suggest, snapMove, elimBanner, stopReason, aiPick, cloneState, replay, mulberry32 };
+})();
+/* END ENGINE */
+</script>
+
+<script src="../help.js"></script>
+<script>
+// ---------- UI ----------
+const BK = new Function(document.getElementById('bk-engine').textContent + '\nreturn BLOCKS;')();
+const PER = BK.PER;
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const now = () => performance.now();
+const RM = matchMedia('(prefers-reduced-motion: reduce)');   // cosmetic motion only; game logic never waits on it
+const POP_MS = 120, GLOW_MS = 150;                             // placement scale-in (all cells together), opponent outline fade
+const PCOL = ['#0072B2', '#E69F00', '#009E73', '#CC79A7'];   /* design: Okabe-Ito palette, distinct for common colour-blindness types */
+const GREY = '#9aa3af';
+const CFG_KEY = 'blocks-cfg';
+let cfg = { mode: 'ai', level: 'normal', np: 2, aiSeats: [false, false, false, false] };
+try {
+  const s = JSON.parse(localStorage.getItem(CFG_KEY) || '{}');
+  if (s.mode === 'ai' || s.mode === 'local') cfg.mode = s.mode;
+  if (['easy', 'normal', 'hard'].includes(s.level)) cfg.level = s.level;
+  if ([2, 3, 4].includes(s.np)) cfg.np = s.np;
+  if (Array.isArray(s.aiSeats)) cfg.aiSeats = [0, 1, 2, 3].map(i => !!s.aiSeats[i]);
+} catch {}
+const saveCfg = () => { try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch {} };
+// pieces grouped by size (1 to 5 cells), ids in engine order
+const GROUPS = [1, 2, 3, 4, 5].map(size => ({ size, ids: BK.PIECES.map((p, i) => (p.size === size ? i : -1)).filter(i => i >= 0) }));
+
+let G = null;          // live game: { gen, mode, level, st, moves, t0, busy, ai, over }
+let RV = null;         // replay view: { rec, np, total, k, st, mode }
+let sel = null;        // selected piece: { id, rot, flip }
+let ghost = null;      // { cells, legal, reason, move }  (move is null when illegal)
+let hover = null;      // last touched / hovered cell {r, c}
+let pinned = false;    // a placement was chosen by tap or click: keep it until moved, confirmed or cancelled
+let last = null;       // last placed piece { cells, p }
+let pop = null;        // placement animation { cells, p, t }
+let glow = null;       // opponent's last piece glow { cells, p, t }, fades after GLOW_MS
+let ghostT = 0, nopeT = 0;   // ghost fade-in start, invalid-tap flash start
+let freshLeft = null;  // piece availability before the latest move: pieces it just used fade out in the tray
+let suggOn = false;    // 추천 mode: mark the 3 best cells for the selected piece
+let sugg = null;       // cell indexes of the suggestions (or null)
+let suggKey = '';      // cache key for sugg
+let terrOn = true;     // 영역: tint the empty cells each player reaches first
+let terrCache = null, terrKey = '';   // territory cache (per move and per out-state)
+let oppOn = false, oppTab = 1;        // 상대 조각 panel is open; the opponent shown in it
+let gen = 0, wk = null, pending = null, reqSeq = 0;
+const cv = $('board'), cx = cv.getContext('2d');
+let cssPx = 300, dpr = 1;
+
+const shownState = () => (RV ? RV.st : G ? G.st : null);
+const curMode = () => (RV ? RV.mode : G ? G.mode : cfg.mode);
+const isHuman = p => (G ? (G.mode === 'local' ? !G.aiSeats[p] : G.mode === 'online' ? p === G.mySeat : p === 0) : true);
+const labelOf = (p, mode) => (mode === 'ai' ? (p === 0 ? '나' : 'AI ' + p) : (p + 1) + 'P' + (mode === 'local' && G && G.aiSeats && G.aiSeats[p] ? ' AI' : ''));
+const trayP = () => (G && G.mode === 'local' ? G.st.cur : G && G.mode === 'online' ? G.mySeat : 0);
+
+function playSound(k) { try { window.Fx && Fx.sound.play(k); } catch {} }
+function toast(text, p) {
+  const t = $('toast'); t.textContent = text; t.hidden = false; kick(t, 'bk-toast', 150);
+  if (p != null) t.style.setProperty('--c', PCOL[p]); else t.style.removeProperty('--c');
+  clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 1600);
+}
+
+// ---------- canvas ----------
+function resize() {
+  const r = $('boardWrap').getBoundingClientRect();
+  cssPx = Math.max(10, Math.floor(r.width));
+  dpr = Math.min(window.devicePixelRatio || 1, 3);
+  cv.width = Math.round(cssPx * dpr);
+  cv.height = cv.width;
+  draw();
+  placeFloat();
+}
+new ResizeObserver(resize).observe($('boardWrap'));
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => draw());   /* design: redraw the board palette on OS scheme change */
+
+// placement: the whole piece scales in over POP_MS (no overshoot, no ripple)
+const popDur = () => POP_MS;
+// keep the frame loop alive for ms (cosmetic only; no game state waits on it)
+function anim(ms) { animEnd = Math.max(animEnd, now() + ms); if (!animRaf) animRaf = requestAnimationFrame(animTick); }
+function animTick() { animRaf = 0; draw(); if (now() < animEnd) animRaf = requestAnimationFrame(animTick); }
+let animEnd = 0, animRaf = 0;
+function fadeIn() { if (RM.matches) return; ghostT = now(); anim(120); }
+function nope() { if (RM.matches) return; nopeT = now(); anim(150); kick($('prev'), 'bk-nope', 150); }   // invalid spot: only the preview flashes, nothing moves
+// restart a one-shot CSS animation class on an element (kept on for ms, then removed)
+function kick(e, cls, ms) {
+  if (!e || RM.matches) return;
+  e.classList.remove(cls); void e.offsetWidth; e.classList.add(cls);
+  clearTimeout(e['_t' + cls]); e['_t' + cls] = setTimeout(() => e.classList.remove(cls), ms);
+}
+function countUp(e, to) {
+  const t0 = now();
+  const f = () => { const k = Math.min(1, (now() - t0) / 400); e.textContent = String(Math.round(to * (1 - Math.pow(1 - k, 3)))); if (k < 1) requestAnimationFrame(f); };
+  requestAnimationFrame(f);
+}
+function confetti(box) {
+  const cols = PCOL.concat(['#f59e0b', '#ffffff']);
+  for (let i = 0; i < 20; i++) {
+    const c = el('i', 'bk-cf');
+    c.style.cssText = `--x:${(Math.random() * 100).toFixed(1)}%;--dx:${Math.round(Math.random() * 160 - 80)}px;--rot:${Math.round(Math.random() * 720 - 360)}deg;--d:${(Math.random() * 0.15).toFixed(2)}s;--t:${(0.9 + Math.random() * 0.4).toFixed(2)}s;--c:${cols[i % cols.length]}`;
+    box.appendChild(c);
+  }
+}
+// board palette follows the page scheme (canvas cannot resolve light-dark(), so read it here)
+const BK_PAL = {
+  light: { board: '#dbe2ec', tile: '#e8edf4', dash: '#111827', ghostOk: '#00a37a', ghostNo: '#737d8e', cross: '#ffffff' },
+  dark:  { board: '#111722', tile: '#182030', dash: '#eef1f6', ghostOk: '#1fbf8f', ghostNo: '#5c6577', cross: '#eef1f6' },
+};
+const bkPal = () => { const t = document.documentElement.dataset.theme; return BK_PAL[(t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light']; };
+// rounded rect path (plain rect where roundRect is missing)
+function rrect(x, y, w, h, r) { cx.beginPath(); if (cx.roundRect) cx.roundRect(x, y, w, h, Math.max(0, Math.min(r, w / 2, h / 2))); else cx.rect(x, y, w, h); }
+// flat tile: one solid square with a small inset and slight rounding (no bevel, no shadow)
+function flatTile(x, y, w, h, r, fill) { rrect(x, y, w, h, r); cx.fillStyle = fill; cx.fill(); }
+function draw() {
+  const W = cv.width, P = bkPal();
+  cx.setTransform(1, 0, 0, 1, 0, 0);
+  cx.fillStyle = P.board;
+  cx.fillRect(0, 0, W, W);
+  const st = shownState() || BK.newState(cfg.np);
+  const N = st.N, cs = W / N;
+  const pn = pop && !RM.matches && now() - pop.t < popDur(pop) ? pop : null, popSet = new Set();
+  if (pn) for (const [r, c] of pn.cells) popSet.add(r * N + c);
+  const tIns = cs * 0.07, tR = cs * 0.18;   // tile inset (the gap between cells) and corner radius
+  // empty cells: one faint flat tile each
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    flatTile(c * cs + tIns, r * cs + tIns, cs - 2 * tIns, cs - 2 * tIns, tR, P.tile);
+  }
+  // 영역: lightly tint the empty cells each player reaches first (~15%); equidistant cells stay plain
+  const terr = terrOn ? territory() : null;
+  if (terr) {
+    cx.save(); cx.globalAlpha = 0.15;
+    for (let k = 0; k < N * N; k++) if (terr[k] >= 0) flatTile((k % N) * cs + tIns, ((k / N) | 0) * cs + tIns, cs - 2 * tIns, cs - 2 * tIns, tR, PCOL[terr[k]]);
+    cx.restore();
+  }
+  // placed cells: solid player colour; a just-placed piece scales in over POP_MS (ease-out, no overshoot)
+  const tt = pn ? Math.min(1, (now() - pn.t) / POP_MS) : 1;
+  const grow = cs * 0.3 * Math.pow(1 - tt, 3);
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    const k = r * N + c, v = st.board[k];
+    if (!v) continue;
+    const ins = tIns + (popSet.has(k) ? grow : 0);
+    flatTile(c * cs + ins, r * cs + ins, cs - 2 * ins, cs - 2 * ins, tR, PCOL[v - 1]);
+  }
+  // start cells not yet covered
+  for (let p = 0; p < st.np; p++) {
+    if (!BK.isFirst(st, p) || st.board[st.starts[p]]) continue;
+    const k = st.starts[p], x = (k % N) * cs, y = ((k / N) | 0) * cs;
+    // design: dashed rounded outline in the player colour marks the start corner
+    cx.strokeStyle = PCOL[p]; cx.lineWidth = 2.5 * dpr; cx.setLineDash([5 * dpr, 3 * dpr]);
+    rrect(x + tIns + 2 * dpr, y + tIns + 2 * dpr, cs - 2 * tIns - 4 * dpr, cs - 2 * tIns - 4 * dpr, tR); cx.stroke();
+    cx.setLineDash([]);
+  }
+  // corner spots of the player to move
+  if (G && !G.over && !RV && !G.busy && isHuman(G.st.cur)) {
+    const p = trayP();
+    for (const k of BK.cornerSpots(G.st, p)) {
+      // quiet dot: small and translucent in the player colour, so the board stays calm
+      const px = (k % N + 0.5) * cs, py = ((k / N | 0) + 0.5) * cs, rad = Math.max(cs * 0.09, 2.5 * dpr);
+      cx.save(); cx.globalAlpha = 0.5; cx.fillStyle = PCOL[p];
+      cx.beginPath(); cx.arc(px, py, rad, 0, Math.PI * 2); cx.fill();
+      cx.restore();
+    }
+  }
+  // design: 추천 spots are a dashed ring (not a player colour, so it stays readable on any piece colour)
+  if (sugg) for (const k of sugg) {
+    const px = (k % N + 0.5) * cs, py = ((k / N | 0) + 0.5) * cs, rad = Math.max(cs * 0.26, 6 * dpr);
+    cx.beginPath(); cx.arc(px, py, rad, 0, Math.PI * 2); cx.fillStyle = 'rgba(255,255,255,.55)'; cx.fill();
+    cx.strokeStyle = P.dash; cx.lineWidth = 2 * dpr; cx.setLineDash([3 * dpr, 2 * dpr]); cx.stroke(); cx.setLineDash([]);
+  }
+  // opponent's last piece: its outline fades out over GLOW_MS
+  const gl = glow && !RM.matches ? 1 - (now() - glow.t) / GLOW_MS : 0;
+  if (gl > 0) {
+    cx.save(); cx.globalAlpha = gl; cx.strokeStyle = P.dash; cx.lineWidth = 2 * dpr;
+    for (const [r, c] of glow.cells) { rrect(c * cs + tIns, r * cs + tIns, cs - 2 * tIns, cs - 2 * tIns, tR); cx.stroke(); }
+    cx.restore();
+  }
+  if (last) {
+    cx.strokeStyle = P.dash; cx.lineWidth = 2 * dpr;
+    for (const [r, c] of last.cells) { rrect(c * cs + 2.5 * dpr, r * cs + 2.5 * dpr, cs - 5 * dpr, cs - 5 * dpr, cs * 0.2); cx.stroke(); }
+  }
+  if (ghost && G && !RV) {
+    const ga = RM.matches ? 1 : Math.min(1, (now() - ghostT) / 120);            // preview fades in
+    const na = RM.matches ? 0 : Math.max(0, 1 - (now() - nopeT) / 150);         // invalid tap: red flash
+    const waiting = !myTurn() && !G.over;
+    const blink = RM.matches || !waiting ? 1 : 0.4 + 0.45 * (0.5 + 0.5 * Math.sin(now() / 160));
+    if (waiting) anim(40);
+    cx.globalAlpha = ga * blink;
+    for (const [r, c] of ghost.cells) {
+      if (r < 0 || c < 0 || r >= N || c >= N) continue;
+      const x = c * cs, y = r * cs;
+      // legal = teal tile; illegal = grey tile with a cross, so the state does not rely on colour alone
+      flatTile(x + tIns, y + tIns, cs - 2 * tIns, cs - 2 * tIns, tR, ghost.legal ? P.ghostOk : P.ghostNo);
+      if (na) { cx.fillStyle = `rgba(220,38,38,${(0.6 * na).toFixed(3)})`; cx.fillRect(x, y, cs, cs); }
+      if (!ghost.legal) {
+        cx.beginPath();
+        cx.moveTo(x + cs * .32, y + cs * .32); cx.lineTo(x + cs * .68, y + cs * .68);
+        cx.moveTo(x + cs * .68, y + cs * .32); cx.lineTo(x + cs * .32, y + cs * .68);
+        cx.strokeStyle = P.cross; cx.lineWidth = 2.2 * dpr; cx.lineCap = 'round'; cx.stroke();
+      }
+    }
+    cx.globalAlpha = 1;
+  }
+}
+// 영역: owner of each empty cell = the one player who reaches it first over empty cells (4-way BFS from that
+// player's corner spots). Equal distance from two players, or no reach, leaves the cell untinted (-1).
+function territory() {
+  if (!G || RV || G.over) return null;
+  const st = G.st, key = G.gen + ':' + G.moves.length + ':' + st.out.join('');
+  if (key === terrKey) return terrCache;
+  terrKey = key;
+  const N = st.N, n = N * N, owner = new Int8Array(n).fill(-1), bestD = new Int32Array(n).fill(1 << 30), tie = new Uint8Array(n);
+  for (let p = 0; p < st.np; p++) {
+    if (st.out[p]) continue;
+    const d = new Int32Array(n).fill(-1), q = [];
+    for (const k of BK.cornerSpots(st, p)) if (!st.board[k] && d[k] < 0) { d[k] = 0; q.push(k); }
+    for (let i = 0; i < q.length; i++) {
+      const k = q[i], r = (k / N) | 0, c = k % N, nb = [];
+      if (r > 0) nb.push(k - N);
+      if (r < N - 1) nb.push(k + N);
+      if (c > 0) nb.push(k - 1);
+      if (c < N - 1) nb.push(k + 1);
+      for (const nk of nb) if (!st.board[nk] && d[nk] < 0) { d[nk] = d[k] + 1; q.push(nk); }
+    }
+    for (let k = 0; k < n; k++) {
+      if (d[k] < 0) continue;
+      if (d[k] < bestD[k]) { bestD[k] = d[k]; owner[k] = p; tie[k] = 0; }
+      else if (d[k] === bestD[k]) tie[k] = 1;
+    }
+  }
+  for (let k = 0; k < n; k++) if (tie[k] || st.board[k]) owner[k] = -1;
+  terrCache = owner;
+  return owner;
+}
+function cellAt(e) {
+  const r = cv.getBoundingClientRect(), st = shownState() || BK.newState(cfg.np);
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  if (x < 0 || y < 0 || x >= r.width || y >= r.height) return null;
+  const cs = r.width / st.N;
+  return { r: Math.floor(y / cs), c: Math.floor(x / cs) };
+}
+// why a placement is illegal (mirrors BK.fits, first failing rule)
+function reasonOf(st, p, cells, first) {
+  const N = st.N, b = st.board, me = p + 1, s = st.starts[p];
+  let cover = false, touch = false, edge = false, over = false;
+  for (const [r, c] of cells) {
+    if (r < 0 || c < 0 || r >= N || c >= N) return '보드 밖으로 나가요';
+    const k = r * N + c;
+    if (b[k]) over = true;
+    if (k === s) cover = true;
+    for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nr = r + dr, nc = c + dc; if (nr >= 0 && nc >= 0 && nr < N && nc < N && b[nr * N + nc] === me) edge = true; }
+    for (const [dr, dc] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const nr = r + dr, nc = c + dc; if (nr >= 0 && nc >= 0 && nr < N && nc < N && b[nr * N + nc] === me) touch = true; }
+  }
+  if (over) return '다른 조각과 겹쳐요';
+  if (edge) return '내 조각과 변이 닿아요';
+  if (first && !cover) return '시작 칸을 덮어야 해요';
+  if (!first && !touch) return '내 조각과 모서리로 닿아야 해요';
+  return '놓을 수 없어요';
+}
+// piece cells with the bounding box centred on cell c (orientation o)
+function centredAt(id, o, c) {
+  const cs0 = BK.PIECES[id].orients[o];
+  let h = 0, w = 0;
+  for (const [a, b] of cs0) { if (a + 1 > h) h = a + 1; if (b + 1 > w) w = b + 1; }
+  const r = c.r - Math.floor(h / 2), cc = c.c - Math.floor(w / 2);
+  return { r, c: cc, cells: cs0.map(([a, b]) => [r + a, cc + b]) };
+}
+// set the ghost for the selected piece near cell c. snap: move to the nearest legal placement around c
+// (anyOrient: may change the orientation when the current one cannot reach c); otherwise centre it on c
+const myTurn = () => !!(G && !RV && !G.over && !G.busy && isHuman(G.st.cur));   // may place now
+function preview(c, snap, anyOrient) {
+  const p = trayP(), first = BK.isFirst(G.st, p), o = BK.orientFor(sel.id, sel.rot, sel.flip);
+  hover = c;
+  const appeared = !ghost;
+  const m = snap ? BK.snapMove(G.st, p, sel.id, o, c.r, c.c, anyOrient) : null;
+  if (m) {
+    setRotFlip(sel.id, m.o);
+    ghost = { cells: BK.cellsOf(m), legal: true, reason: '', move: m };
+  } else {
+    const f = centredAt(sel.id, o, c);
+    const legal = BK.fits(G.st, p, f.cells, first);
+    ghost = { cells: f.cells, legal, reason: legal ? '' : reasonOf(G.st, p, f.cells, first), move: legal ? { p, id: sel.id, o, r: f.r, c: f.c } : null };
+  }
+  if (appeared) fadeIn();
+  draw(); status(); renderCtrl();
+}
+function setRotFlip(id, o) {
+  for (let rot = 0; rot < 4; rot++) for (let fl = 0; fl < 2; fl++) if (BK.orientFor(id, rot, fl) === o) { sel.rot = rot; sel.flip = fl; return; }
+}
+cv.addEventListener('pointermove', e => {
+  if (!G || G.over || !sel || pinned || e.pointerType === 'touch') return;
+  const c = cellAt(e); if (c) preview(c, false, false);
+});
+cv.addEventListener('pointerleave', () => { if (!pinned && ghost) { ghost = null; draw(); status(); renderCtrl(); } });
+// touch / pen / mouse: a tap on a cell snaps the piece to the nearest legal placement there and shows it with the
+// floating controls; 놓기 places it. Touch and pen can also drag the snapped piece (lifted above the finger).
+const DRAG_LIFT = 40;
+let drag = null;
+function clampCell(x, y) {
+  const r = cv.getBoundingClientRect(), N = (shownState() || BK.newState(cfg.np)).N, cs = r.width / N;
+  return { r: Math.max(0, Math.min(N - 1, Math.floor((y - r.top) / cs))), c: Math.max(0, Math.min(N - 1, Math.floor((x - r.left) / cs))) };
+}
+cv.addEventListener('pointerdown', e => {
+  if (!G || G.over || !sel) return;
+  const c = cellAt(e); if (!c) return;
+  e.preventDefault();
+  // tapping the spot already previewed (same cell, or a cell of the legal piece) places it on release; a drag moves it
+  const onGhost = !!(pinned && ghost && ghost.legal && ((hover && hover.r === c.r && hover.c === c.c) || ghost.cells.some(([r, k]) => r === c.r && k === c.c)));
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, onGhost, touch: e.pointerType === 'touch' || e.pointerType === 'pen' };
+  try { cv.setPointerCapture(e.pointerId); } catch {}
+  if (onGhost) return;
+  pinned = true;
+  preview(c, true, true);
+  if (ghost && !ghost.legal) nope();
+});
+cv.addEventListener('pointermove', e => {
+  if (!drag || drag.id !== e.pointerId || !drag.touch || !G || !sel) return;
+  if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+  drag.moved = true;
+  preview(clampCell(e.clientX, e.clientY - DRAG_LIFT), true, false);
+});
+const endDrag = e => {
+  if (!drag || drag.id !== e.pointerId) return;
+  const d = drag; drag = null;
+  if (e.type === 'pointerup' && d.onGhost && !d.moved && sel && ghost && ghost.legal && myTurn()) doMove(ghost.move);
+};
+cv.addEventListener('pointerup', endDrag);
+cv.addEventListener('pointercancel', endDrag);
+addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (!G || G.over || !sel) return;
+  if (e.key === 'r' || e.key === 'R') { e.preventDefault(); rotateSel(); }
+  else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); flipSel(); }
+  else if (e.key === 'Escape') { e.preventDefault(); cancelSel(); }
+  else if (e.key === 'Enter' && ghost && ghost.legal && myTurn()) { e.preventDefault(); doMove(ghost.move); }
+});
+// 추천: the 3 best cells for the selected piece (cached per piece, turn and board)
+function updateSugg() {
+  const mine = !!(G && !RV && !G.over && !G.busy && isHuman(G.st.cur));
+  const want = mine && suggOn && sel;
+  const key = want ? [sel.id, G.st.cur, G.moves.length].join('|') : '';
+  if (key === suggKey) return;
+  suggKey = key;
+  sugg = want ? BK.suggest(G.st, G.st.cur, sel.id, 3) : null;
+  draw();
+}
+// floating overlay: the piece above the board, round rotate / flip / place buttons around it
+function placeFloat() {
+  const f = $('float');
+  const act = !!(G && !RV && !G.over && !G.busy && sel && isHuman(G.st.cur) && !(G.mode === 'ai' && G.st.out[0]));
+  f.hidden = !act;
+  if (!act) return;
+  const N = G.st.N, W = cssPx, cs = W / N;
+  let x = W / 2, y = cs / 2, half = cs / 2;    // nothing chosen yet: the piece floats at the top of the board
+  if (ghost) {
+    let mr = Infinity, Mr = -Infinity, mc = Infinity, Mc = -Infinity;
+    for (const [r, c] of ghost.cells) { if (r < mr) mr = r; if (r > Mr) Mr = r; if (c < mc) mc = c; if (c > Mc) Mc = c; }
+    x = (mc + Mc + 1) / 2 * cs; y = (mr + Mr + 1) / 2 * cs; half = (Mr - mr + 1) * cs / 2;
+  }
+  // control bar: centred above the piece, or below it when there is no room above; kept inside the board
+  const bar = $('fbar');
+  bar.hidden = !ghost;   // no preview yet: the bar would sit over board cells and take the taps, so only the piece shows
+  const bw = bar.offsetWidth || 260, bh = bar.offsetHeight || 52, gap = 8;
+  const bx = Math.max(bw / 2 + 4, Math.min(W - bw / 2 - 4, x));
+  let by = y - half - gap - bh / 2;
+  if (by - bh / 2 < 4) by = y + half + gap + bh / 2;
+  by = Math.max(bh / 2 + 4, Math.min(W - bh / 2 - 4, by));
+  bar.style.left = bx + 'px'; bar.style.top = by + 'px';
+  const o = BK.orientFor(sel.id, sel.rot, sel.flip), pc = $('flPiece');
+  pc.style.left = x + 'px'; pc.style.top = y + 'px';
+  pc.textContent = '';
+  pc.appendChild(shapeSvg(BK.PIECES[sel.id].orients[o], PCOL[G.st.cur], Math.max(8, Math.round(cs * 0.9))));
+  pc.classList.toggle('ok', !!(ghost && ghost.legal)); pc.classList.toggle('no', !(ghost && ghost.legal));
+  $('fOk').disabled = !(ghost && ghost.legal && myTurn());
+}
+function renderCtrl() {
+  const box = $('ctrl'), on = !!(G && !RV && !G.over && !(G.mode === 'ai' && G.st.out[0]));
+  box.hidden = !on;
+  if (!on) { sugg = null; suggKey = ''; placeFloat(); return; }
+  const mine = isHuman(G.st.cur) && !G.busy, act = mine && !!sel;
+  box.classList.toggle('idle', !act);
+  for (const id of ['rotBtn', 'flipBtn', 'cancelBtn', 'suggBtn']) $(id).disabled = !act;
+  $('undoBtn').disabled = !on || G.busy || G.ai || G.over || !G.moves.length || G.mode === 'online';   // online games use the room's own 무르기 request
+  $('autoBtn').disabled = !mine;
+  $('pickBtn').disabled = !mine;
+  $('suggBtn').setAttribute('aria-pressed', String(suggOn));
+  updateSugg();
+  $('confirmBtn').disabled = !(act && ghost && ghost.legal && myTurn());
+  const pv = $('prev'); pv.textContent = '';
+  if (act) {
+    const o = BK.orientFor(sel.id, sel.rot, sel.flip), cs = BK.PIECES[sel.id].orients[o];
+    pv.appendChild(shapeSvg(cs, PCOL[G.st.cur], 20));
+  }
+  const rs = $('reason');
+  rs.className = 'bk-reason' + (act && ghost ? (ghost.legal ? ' ok' : ' no') : '');
+  rs.textContent = !act ? (mine ? '아래에서 조각을 고르세요' : G && G.mode === 'online' ? '상대 차례' : 'AI 차례') : !ghost ? '보드의 칸을 눌러 놓을 자리를 정해요 (끌어서 옮겨도 돼요)' : !mine ? '차례가 오면 놓을 수 있어요' : ghost.legal ? '놓을 수 있어요 · 놓기를 누르세요' : ghost.reason;
+  placeFloat();
+}
+// rotate / flip keep the touched spot: the piece re-snaps around it (no orientation fallback)
+function rotateSel(d = 1) { if (!sel) return; sel.rot = (sel.rot + d + 4) % 4; if (hover && G && !RV) preview(hover, true, false); else renderAll(); }
+function flipSel() { if (!sel) return; sel.flip ^= 1; if (hover && G && !RV) preview(hover, true, false); else renderAll(); }
+function cancelSel() { sel = null; ghost = null; hover = null; pinned = false; drag = null; renderAll(); }
+$('rotBtn').onclick = () => rotateSel(1);
+$('flipBtn').onclick = flipSel;
+$('cancelBtn').onclick = cancelSel;
+$('confirmBtn').onclick = () => { if (sel && ghost && ghost.legal && myTurn()) doMove(ghost.move); };
+$('fRot').onclick = () => rotateSel(1);
+$('fFlip').onclick = flipSel;
+$('fOk').onclick = () => { if (sel && ghost && ghost.legal && myTurn()) doMove(ghost.move); };
+// show a move as the placed ghost (piece, orientation and position); the player still confirms with 놓기
+function showMove(m) {
+  sel = { id: m.id, rot: 0, flip: 0 };
+  setRotFlip(m.id, m.o);
+  const cells = BK.cellsOf(m);
+  let sr = 0, sc = 0; for (const [r, c] of cells) { sr += r; sc += c; }
+  hover = { r: Math.round(sr / cells.length), c: Math.round(sc / cells.length) };
+  pinned = true;
+  ghost = { cells, legal: true, reason: '', move: m };
+  fadeIn();
+  renderAll();
+}
+function autoPlaceUI(id) {
+  if (!G || RV || G.over || G.busy || !isHuman(G.st.cur)) return;
+  const m = BK.autoPlace(G.st, G.st.cur, id);
+  if (!m) { toast('놓을 자리가 없어요'); return; }
+  showMove(m);
+}
+$('autoBtn').onclick = () => autoPlaceUI(sel ? sel.id : null);
+$('pickBtn').onclick = () => autoPlaceUI(null);
+$('suggBtn').onclick = () => { suggOn = !suggOn; suggKey = ''; renderCtrl(); };
+$('hintBtn').onclick = () => autoPlaceUI(sel ? sel.id : null);
+$('histBtn').onclick = () => $('histDlg').showModal();
+$('histClose').onclick = () => $('histDlg').close();
+$('terrBtn').onclick = () => { terrOn = !terrOn; renderLast(); draw(); };
+$('oppBtn').onclick = () => { oppOn = !oppOn; renderOpp(); };
+// the opponent panel closes on any tap outside itself and outside the score chips (which toggle it)
+document.addEventListener('pointerdown', e => {
+  if (oppOn && !(e.target.closest && e.target.closest('#oppPanel, .bk-sc'))) { oppOn = false; renderOpp(); }
+}, true);
+
+// ---------- piece grids (remaining pieces) ----------
+function shapeSvg(id, color, unit) {
+  const cs = Array.isArray(id) ? id : BK.PIECES[id].base, h = Math.max(...cs.map(x => x[0])) + 1, w = Math.max(...cs.map(x => x[1])) + 1;
+  const u = unit || 12, svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${w * u} ${h * u}`);
+  svg.setAttribute('width', w * u); svg.setAttribute('height', h * u);
+  svg.setAttribute('aria-hidden', 'true');
+  for (const [r, c] of cs) {
+    const rc = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    rc.setAttribute('x', c * u + 1); rc.setAttribute('y', r * u + 1);
+    rc.setAttribute('width', u - 2); rc.setAttribute('height', u - 2); rc.setAttribute('rx', 2);
+    rc.setAttribute('fill', color);
+    svg.appendChild(rc);
+  }
+  return svg;
+}
+// every piece of player p, grouped by size; used pieces are greyed. interactive: tap selects (tray only)
+function pieceGrid(st, p, o) {
+  const wrap = el('div', 'bk-pg' + (o.mini ? ' mini' : ''));
+  const cur = sel && trayP() === p ? sel.id : -1;
+  // tray: pieces still to play come first (grouped by size); placed ones follow in one faded row at the end
+  const usedRow = el('div', 'bk-grp bk-grp-used'), usedGrid = el('div', 'bk-grid');
+  for (const g of GROUPS) {
+    const row = el('div', 'bk-grp');
+    row.appendChild(el('span', 'bk-glbl', g.size + '칸'));
+    const grid = el('div', 'bk-grid');
+    for (const i of g.ids) {
+      const used = !st.left[p * PER + i];
+      const b = el(o.interactive ? 'button' : 'span', 'bk-piece' + (used ? ' used' : '') + (i === cur ? ' on' : '') + (used && freshLeft && freshLeft[p * PER + i] ? ' bk-fresh' : ''));
+      b.setAttribute('aria-label', BK.PIECES[i].name + ' · ' + g.size + '칸' + (used ? ' · 놓음' : ''));
+      if (o.interactive) {
+        b.type = 'button';
+        b.disabled = used || !o.enabled;
+        b.setAttribute('aria-pressed', String(i === cur));
+        b.onclick = () => { sel = { id: i, rot: 0, flip: 0 }; ghost = null; hover = null; pinned = false; renderAll(); };
+      }
+      b.appendChild(shapeSvg(i, used ? GREY : PCOL[p], o.unit));
+      (used && o.interactive ? usedGrid : grid).appendChild(b);
+    }
+    if (!o.interactive || grid.childElementCount) { row.appendChild(grid); wrap.appendChild(row); }
+  }
+  if (usedGrid.childElementCount) { usedRow.appendChild(usedGrid); wrap.appendChild(usedRow); }
+  return wrap;
+}
+const leftText = (st, p) => { const s = BK.scoreOf(st, p); return '조각 ' + s.left + '개 · 남은 칸 ' + s.leftCells; };
+
+// ---------- tray and panels ----------
+function renderTray() {
+  const box = $('tray'); box.textContent = '';
+  if (!G || RV) { $('trayWrap').hidden = !!RV; return; }
+  const hide = (G.mode === 'ai' && G.st.out[0]) || (G.mode === 'local' && !isHuman(G.st.cur));   // human out: nothing to place
+  $('trayWrap').hidden = hide;
+  if (hide) return;
+  const p = trayP(), can = isHuman(G.st.cur) && !G.busy && !G.over;
+  $('trayHead').textContent = labelOf(p, G.mode) + ' · ' + leftText(G.st, p);
+  $('trayWrap').style.setProperty('--c', PCOL[p]);   // tray-ui
+  box.appendChild(pieceGrid(G.st, p, { interactive: true, enabled: !G.over, unit: 12 }));
+  box.classList.toggle('off', !can);
+}
+// 상대 조각: the opponents' remaining pieces in a compact panel (toggled). 3-4 players get a tab per opponent.
+function renderOpp() {
+  const panel = $('oppPanel'), st = shownState(), on = oppOn && !!G && !RV && !G.over && !!st;
+  $('oppBtn').setAttribute('aria-pressed', String(oppOn));
+  panel.hidden = !on;
+  if (!on) return;
+  const me = trayP(), mode = curMode(), others = [];
+  for (let p = 0; p < st.np; p++) if (p !== me) others.push(p);
+  if (!others.includes(oppTab)) oppTab = others[0];
+  const tabs = $('oppTabs');
+  tabs.textContent = '';
+  tabs.hidden = others.length < 2;
+  if (!tabs.hidden) for (const p of others) {
+    const b = el('button', null, labelOf(p, mode));
+    b.type = 'button';
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', String(p === oppTab));
+    b.style.setProperty('--c', PCOL[p]);
+    b.onclick = () => { oppTab = p; renderOpp(); };
+    tabs.appendChild(b);
+  }
+  const body = $('oppBody');
+  body.textContent = '';
+  body.append(el('div', 'bk-opp-head', labelOf(oppTab, mode) + ' · ' + leftText(st, oppTab)));
+  body.appendChild(pieceGrid(st, oppTab, { interactive: false, mini: true, unit: 7 }));
+}
+// one line under the board: the last move (상대 or 나, piece, size); 기록 opens the full list
+function renderLast() {
+  const playing = !!(G && !RV && !G.over), show = !!(G || RV);
+  $('lastRow').hidden = !show;
+  $('terrBtn').hidden = !playing;
+  $('moveStrip').hidden = !show;   // opponents open from their score chip now (renderScores), not a button
+  $('terrBtn').setAttribute('aria-pressed', String(terrOn));
+  const cap = $('lastCap');
+  if (!show) { cap.textContent = ''; return; }
+  let m = null;
+  if (RV) m = RV.k ? RV.rec.moves[RV.k - 1] : null;
+  else if (G && G.moves.length) m = G.moves[G.moves.length - 1];
+  if (!m) { cap.textContent = '아직 놓은 수가 없어요'; return; }
+  const mode = curMode(), who = mode === 'ai' ? (m.p === 0 ? '나' : '상대') : labelOf(m.p, mode);
+  cap.textContent = who + ': ' + BK.PIECES[m.id].name + ' · ' + BK.PIECES[m.id].size + '칸';
+}
+let scorePrev = null;   // totals last shown, to float a +N tag when a score goes up (live play only)
+function renderScores() {
+  const box = $('scores'); box.textContent = '';
+  const st = shownState() || BK.newState(cfg.np), mode = curMode();
+  const totals = [];
+  for (let p = 0; p < st.np; p++) {
+    const s = BK.scoreOf(st, p), out = !!st.out[p] && !st.over;
+    totals.push(s.total);
+    const item = el('span', 'bk-sc' + (G && !G.over && !RV && G.st.cur === p ? ' on' : '') + (st.out[p] ? ' out' : ''));
+    item.style.setProperty('--c', PCOL[p]);
+    const top = el('span', 'bk-sc-top');
+    top.append(el('i'), el('b', null, labelOf(p, mode)));
+    item.append(top, el('span', 'bk-sc-pts', s.total + '점'), el('span', 'bk-sc-left', out ? '놓을 곳 없음' : '남은 칸 ' + s.leftCells));
+    // tap an opponent's chip to see their remaining pieces; tap the chip again (or anywhere else) to close
+    if (G && !RV && p !== trayP()) {
+      item.classList.add('tap');
+      item.setAttribute('role', 'button'); item.tabIndex = 0;
+      item.title = labelOf(p, mode) + ' 남은 조각 보기';
+      item.onclick = () => { oppOn = !(oppOn && oppTab === p); oppTab = p; renderOpp(); };
+    }
+    box.appendChild(item);
+  }
+  scorePrev = RV ? null : totals;
+}
+function moveText(m, mode) { return labelOf(m.p, mode) + ' · ' + BK.PIECES[m.id].size + '칸'; }
+function renderMoves() {
+  const mode = curMode(), moves = RV ? RV.rec.moves : G ? G.moves : [], cur = RV ? RV.k : moves.length, show = RV ? showReplayAt : null;
+  $('moveCount').textContent = RV ? RV.k + ' / ' + RV.total + '수' : moves.length ? moves.length + '수' : '';
+  $('histCount').textContent = moves.length ? moves.length + '수' : '';
+  const fmt = m => ({ t: moveText(m, mode) });
+  const np = (shownState() || G || { st: { np: cfg.np } }).np || (G ? G.st.np : cfg.np);
+  renderRec($('moveList'), moves, np, mode, cur, show);
+  renderRec($('moveStripList'), moves, np, mode, cur, show);
+  MoveList.render($('histList'), moves, fmt, cur, show);   // keeps the replay bar's step list in sync
+}
+// 기록 table: a header row of players, then one row per round (1, 2, 3 ...). Each cell is that player's piece.
+function renderRec(box, moves, np, mode, cur, show) {
+  box.textContent = '';
+  if (!moves.length) { box.append(el('p', 'dim', '아직 놓은 수가 없어요')); return; }
+  const rows = [], counts = new Array(np).fill(0);
+  moves.forEach((m, i) => { const r = counts[m.p]++; (rows[r] = rows[r] || new Array(np).fill(null))[m.p] = { m, n: i + 1 }; });
+  const t = document.createElement('table');
+  const hr = t.createTHead().insertRow();
+  hr.append(el('th', null, '#'));
+  for (let p = 0; p < np; p++) hr.append(el('th', null, labelOf(p, mode)));
+  const tb = t.createTBody();
+  rows.forEach((row, r) => {
+    const tr = tb.insertRow();
+    tr.append(el('td', null, String(r + 1)));
+    for (let p = 0; p < np; p++) {
+      const c = tr.insertCell(), it = row[p];
+      if (!it) { c.textContent = '·'; continue; }
+      const b = el('button', it.n === cur ? 'cur' : null, BK.PIECES[it.m.id].name);
+      b.type = 'button';
+      b.title = BK.PIECES[it.m.id].size + '칸';
+      if (show) b.onclick = () => show(it.n);
+      c.append(b);
+    }
+  });
+  box.append(t);
+  box.scrollTop = box.scrollHeight;   // newest round in view
+}
+function status() {
+  const t = $('statusText'), btns = $('statusBtns'), caps = $('caps');
+  btns.textContent = '';
+  $('hintBtn').hidden = true;
+  caps.classList.remove('turn');
+  const addBtn = (label, fn, primary) => { const b = el('button', 'btn' + (primary ? ' primary' : ''), label); b.onclick = fn; btns.appendChild(b); };
+  if (RV) {
+    $('mainCap').textContent = '기록 다시 보기';
+    $('mainHint').textContent = '';
+    t.textContent = RV.k + ' / ' + RV.total + '수';
+    addBtn('되돌아가기', toSetup);
+    return;
+  }
+  if (!G) {
+    $('mainCap').textContent = '블로커스';
+    $('mainHint').textContent = '';
+    t.textContent = '';
+    return;
+  }
+  const p = G.st.cur;
+  caps.style.setProperty('--c', PCOL[p]);   // tray-ui: colour dot = whose turn
+  caps.classList.toggle('turn', !G.over);
+  $('mainCap').textContent = G.over ? '끝났어요' : labelOf(p, G.mode);
+  $('mainHint').textContent = G.moves.length ? G.moves.length + '수' : '';
+  if (G.over) {
+    const res = BK.results(G.st), w = res.winners;
+    if (w.length > 1) t.textContent = '무승부 · ' + res.scores[w[0]] + '점';
+    else if (G.mode === 'ai') t.textContent = w[0] === 0 ? '이겼어요! · ' + res.scores[0] + '점' : 'AI 승리 · ' + res.scores[w[0]] + '점';
+    else t.textContent = (w[0] + 1) + 'P 승리 · ' + res.scores[w[0]] + '점';
+    addBtn('다시 하기', beginGame, true);
+    addBtn('설정으로', toSetup);
+    return;
+  }
+  // 힌트: auto-place for the selected piece (or the best piece); the control bar stays hidden during play
+  $('hintBtn').hidden = !(isHuman(p) && !G.busy && !G.st.out[p]);
+  if (G.mode === 'online' && !isHuman(p)) { t.textContent = '상대 차례예요'; return; }   // the other player, not an AI
+  if (!isHuman(p) || G.busy && G.ai) { t.textContent = 'AI가 생각 중이에요'; return; }
+  if (G.busy) { t.textContent = ''; return; }
+  if (G.mode === 'local') $('mainCap').textContent = labelOf(p, G.mode) + ' 차례';
+  t.textContent = '';
+}
+// elimination banner: shown from the first elimination until the game ends
+function seatLabels() { return Array.from({ length: G.st.np }, (_, p) => labelOf(p, G.mode)); }
+function renderElim() {
+  const box = $('elim'), show = !!(G && !RV && !G.over && G.elim != null);
+  box.hidden = !show;
+  if (!show) return;
+  const b = BK.elimBanner(G.st, G.elim, seatLabels());
+  $('elimText').textContent = b.text;
+  $('elimRest').textContent = b.rest;
+  // the human is out: the AI seats play on to the end by themselves
+  const auto = G.mode === 'ai' && G.st.out[0] && !G.st.out.every(v => v);
+  let left = 0;
+  for (let q = 0; q < G.st.np; q++) if (!G.st.out[q]) left += BK.scoreOf(G.st, q).left;
+  const prog = $('elimProg'), pt = $('elimProgText');
+  prog.hidden = pt.hidden = !auto;
+  if (auto) {
+    if (G.playInit == null) G.playInit = Math.max(1, left);
+    prog.value = Math.round(100 * (1 - left / G.playInit));
+    pt.textContent = '나머지가 끝까지 자동으로 두는 중 · 남은 조각 ' + left + '개';
+  }
+}
+// final screen: every player's placed cells and why each one stopped
+function renderFinal() {
+  const box = $('finalBox');
+  box.hidden = !(G && !RV && G.over);
+  if (box.hidden) return;
+  box.textContent = '';
+  box.appendChild(el('h3', null, '최종 결과 · 모두의 칸'));
+  const N = G.st.N, first = !G.finalShown, win = BK.results(G.st).winners, fx = first && !RM.matches;
+  G.finalShown = true;   // celebration and count-up run once per game
+  for (let p = 0; p < G.st.np; p++) {
+    const s = BK.scoreOf(G.st, p);
+    const row = el('div', 'bk-fin-row');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', `0 0 ${N} ${N}`); svg.setAttribute('aria-hidden', 'true');
+    for (let k = 0; k < G.st.board.length; k++) {
+      if (G.st.board[k] !== p + 1) continue;
+      const rc = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      rc.setAttribute('x', k % N); rc.setAttribute('y', (k / N) | 0); rc.setAttribute('width', 1); rc.setAttribute('height', 1);
+      rc.setAttribute('fill', PCOL[p]);
+      svg.appendChild(rc);
+    }
+    const info = el('p');
+    const at = G.outAt[p] != null ? ' · ' + G.outAt[p] + '수째' : '';
+    const cnt = el('span', null, String(s.total));
+    if (fx) { cnt.textContent = '0'; countUp(cnt, s.total); }
+    info.append(el('b', null, labelOf(p, G.mode)), document.createTextNode(' · 점수 '), cnt, document.createTextNode(' · 놓은 칸 ' + s.placed + ' · ' + BK.stopReason(G.st, p) + at));
+    row.append(svg, info);
+    if (win.includes(p)) row.classList.add('win');
+    box.appendChild(row);
+  }
+  // winner celebration: a single clear winner who is the player (or any winner in 한 기기 mode)
+  if (fx && win.length === 1 && (G.mode === 'local' || win[0] === 0)) confetti(box);
+}
+function renderAll() {
+  renderScores();
+  renderOpp();
+  renderLast();
+  renderTray();
+  renderMoves();
+  renderCtrl();
+  renderElim();
+  renderFinal();
+  status();
+  draw();
+}
+
+// ---------- game flow ----------
+let onlineSeat = -1;   // online: my seat (0 or 1) when a room game is on, else -1
+// a move is legal only if it is the mover's turn, the piece is still theirs, and BK.fits accepts the cells
+function isLegal(st, m) {
+  if (!m || !st || !Number.isInteger(m.p) || m.p !== st.cur || st.out[m.p]) return false;
+  if (!Number.isInteger(m.id) || !BK.PIECES[m.id] || !st.left[m.p * BK.PER + m.id]) return false;
+  const cs = BK.cellsOf(m);
+  return !!cs && cs.length > 0 && BK.fits(st, m.p, cs, BK.isFirst(st, m.p));
+}
+// rebuild the game from a move list, keeping only the legal prefix (undo, sync). Returns how many moves were kept.
+function rebuildFrom(list) {
+  const st = BK.newState(G.st.np); BK.settle(st);
+  const kept = [];
+  for (const m of list) { if (!isLegal(st, m)) break; BK.play(st, m); kept.push(m); }
+  G.st = st; G.moves = kept; G.gen = ++gen; G.busy = false; G.ai = false; G.outAt = []; G.elim = null;
+  last = kept.length ? { cells: BK.cellsOf(kept[kept.length - 1]), p: kept[kept.length - 1].p } : null;
+  pop = null; glow = null; sel = null; ghost = null; hover = null; pinned = false; freshLeft = null; sugg = null; suggKey = '';
+  renderAll(); draw();
+  turnStart();
+  return kept.length;
+}
+function beginGame() {
+  document.body.classList.remove('setup');
+  G = { gen: ++gen, mode: onlineSeat >= 0 ? 'online' : cfg.mode, mySeat: Math.max(0, onlineSeat), level: cfg.level, aiSeats: cfg.mode === 'local' && onlineSeat < 0 ? cfg.aiSeats.slice(0, cfg.np).map(Boolean) : [], st: BK.newState(cfg.np), moves: [], t0: Date.now(), busy: false, ai: false, over: false, outAt: [], elim: null, playInit: null };
+  BK.settle(G.st);
+  RV = null; sel = null; ghost = null; hover = null; pinned = false; last = null; pop = null; sugg = null; suggKey = '';
+  scorePrev = null;
+  noteOuts(new Uint8Array(cfg.np));
+  turnStart();
+}
+function toSetup() {
+  gen++; G = null; RV = null; sel = null; ghost = null; hover = null; pinned = false; last = null; pop = null;
+  Setup.enter(() => { syncControls(); renderAll(); });
+}
+function startNew() { Setup.leave(beginGame); }
+function turnStart() {
+  sel = null; ghost = null; hover = null; pinned = false;
+  if (G.st.over) return endGame();
+  const p = G.st.cur;
+  if (isHuman(p)) { G.busy = false; G.ai = false; renderAll(); return; }
+  if (G.mode === 'online') { G.busy = false; G.ai = false; renderAll(); return; }   // a remote player moves when their move arrives
+  requestAI(p);
+  renderAll();
+}
+function doMove(m) {
+  const before = G.st.out.slice(), leftBefore = G.st.left.slice(), my = G.gen;
+  G.busy = true;
+  sel = null; ghost = null; hover = null; pinned = false;
+  G.moves.push(m);
+  BK.play(G.st, m);
+  if (G.mode === 'online' && m.p === G.mySeat && window.Online) Online.sent(encMove(m));
+  last = { cells: BK.cellsOf(m), p: m.p };
+  // animations are cosmetic: the state above is already final, these only drive draw()
+  if (!RM.matches) {
+    pop = { cells: last.cells, p: m.p, t: now() };
+    // the opponent's piece glows so the player sees what changed
+    glow = G.mode === 'ai' && m.p !== 0 ? { cells: last.cells, p: m.p, t: now() } : null;
+    anim(Math.max(popDur(pop) + 40, 270, glow ? GLOW_MS : 0));
+  }
+  freshLeft = leftBefore;
+  setTimeout(() => { freshLeft = null; }, 500);
+  playSound('move');
+  noteOuts(before);
+  renderAll();
+  setTimeout(() => {
+    if (!G || G.gen !== my) return;
+    G.busy = false;
+    if (G.st.over) return endGame();
+    turnStart();
+  }, 320);
+}
+// record who just became out (no legal placement): when, and the banner target
+function noteOuts(before) {
+  G.st.out.forEach((v, i) => { if (v && !before[i]) { G.outAt[i] = G.moves.length; G.elim = i; } });
+}
+// AI runs in a Blob Web Worker (same engine text); main-thread fallback when workers are unavailable
+function worker() {
+  if (wk !== null) return wk || null;
+  try {
+    const src = document.getElementById('bk-engine').textContent + '\nonmessage = e => { const d = e.data; let m = null; try { m = BLOCKS.aiPick(d.st, d.p, d.level, d.seed, d.budget); } catch (err) {} postMessage({ id: d.id, move: m }); };';
+    wk = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    wk.onmessage = e => { const f = pending; if (f && f.id === e.data.id) { pending = null; f.fn(e.data.move); } };
+    wk.onerror = () => { wk = false; const f = pending; if (f) { pending = null; f.fn(BK.aiPick(f.st, f.p, f.level, f.seed, 1200)); } };
+  } catch { wk = false; }
+  return wk || null;
+}
+function requestAI(p) {
+  G.busy = true; G.ai = true;
+  const my = G.gen, level = G.level, seed = G.moves.length * 7919 + p * 31 + 1, st = BK.cloneState(G.st);
+  const got = m => {
+    if (!G || G.gen !== my) return;
+    G.ai = false;
+    if (!m) { const b0 = G.st.out.slice(); G.st.out[p] = 1; BK.settle(G.st); noteOuts(b0); G.busy = false; return turnStart(); }
+    doMove(m);
+  };
+  setTimeout(() => {
+    if (!G || G.gen !== my) return;
+    const w = worker();
+    if (w) { const id = ++reqSeq; pending = { id, fn: got, st, p, level, seed }; w.postMessage({ id, st, p, level, seed, budget: 1200 }); }
+    else got(BK.aiPick(st, p, level, seed, 1200));
+  }, 380);
+}
+function endGame() {
+  G.over = true; G.busy = false; G.ai = false;
+  const res = BK.results(G.st);
+  const result = G.mode === 'ai' ? (res.winners.length > 1 ? 'draw' : res.winners[0] === 0 ? 'win' : 'loss') : (res.winners.length > 1 ? 'draw' : 'p' + (res.winners[0] + 1));
+  const rec = Records.save({
+    game: 'blocks', mode: G.mode, level: G.mode === 'ai' ? G.level : null, you: G.mode === 'ai' ? 0 : null,
+    result, reason: 'nomoves', moveCount: G.moves.length, moves: G.moves.slice(), setup: { np: G.st.np }, scores: res.scores,
+    durationSec: Math.round((Date.now() - G.t0) / 1000),
+  });
+  if (G.mode === 'ai') { Stats.record('blocks', G.level, result); $('levelStat').textContent = Stats.levelLine('blocks', G.level); }
+  if (rec) renderRecords();
+  renderAll();
+}
+
+// ---------- records and replay ----------
+function renderRecords() {
+  const recs = Records.list('blocks');
+  $('recCount').textContent = recs.length ? recs.length + '판' : '';
+  RecordList.render($('recList'), recs, {
+    href: r => `./#replay=${r.id}`,
+    onDelete: r => { Records.remove('blocks', r.id); renderRecords(); },
+    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
+  });
+}
+function openReplay(rec) {
+  if (!rec || !rec.setup || !Array.isArray(rec.moves)) return false;
+  document.body.classList.remove('setup');
+  G = null; sel = null; ghost = null; last = null; pop = null;
+  RV = { rec, np: rec.setup.np, total: rec.moves.length, k: rec.moves.length, mode: rec.mode };
+  showReplayAt(RV.total);
+  return true;
+}
+function showReplayAt(k) {
+  k = Math.max(0, Math.min(k, RV.total));
+  RV.k = k;
+  RV.st = BK.replay(RV.np, RV.rec.moves, k);
+  const m = k ? RV.rec.moves[k - 1] : null;
+  last = m ? { cells: BK.cellsOf(m), p: m.p } : null;
+  renderAll();
+}
+function openFromHash() {
+  const mt = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash);
+  if (!mt) return false;
+  const rec = Records.find('blocks', mt[1]);
+  if (rec && openReplay(rec)) return true;
+  toSetup();
+  return true;
+}
+addEventListener('hashchange', () => { if (!openFromHash() && RV) toSetup(); });
+
+// ---------- setup ----------
+function syncControls() {
+  $('tabAi').setAttribute('aria-selected', cfg.mode === 'ai'); $('tabLocal').setAttribute('aria-selected', cfg.mode === 'local');
+  if (cfg.aiSeats.slice(0, cfg.np).every(Boolean)) cfg.aiSeats[0] = false;   // at least one human seat
+  const aiLocal = cfg.mode === 'local';
+  $('aiRow').hidden = !aiLocal;
+  $('levelRow').hidden = cfg.mode !== 'ai' && !(aiLocal && cfg.aiSeats.slice(0, cfg.np).some(Boolean));
+  if (aiLocal) {
+    const box = $('aiSeg'); box.textContent = '';
+    for (let i = 0; i < cfg.np; i++) {
+      const b = document.createElement('button'); b.dataset.v = String(i);
+      b.textContent = (i + 1) + 'P · ' + (cfg.aiSeats[i] ? 'AI' : '사람');
+      b.setAttribute('aria-pressed', String(!!cfg.aiSeats[i])); box.append(b);
+    }
+  }
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === cfg.level);
+  $('levelStat').textContent = Stats.levelLine('blocks', cfg.level);
+  for (const b of $('playerSeg').children) b.setAttribute('aria-pressed', Number(b.dataset.v) === cfg.np);
+}
+function setMode(v) { cfg.mode = v; saveCfg(); syncControls(); renderAll(); }
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; cfg.level = v; saveCfg(); syncControls(); };
+$('playerSeg').onclick = e => { const v = Number(e.target.dataset?.v); if (!v) return; cfg.np = v; saveCfg(); syncControls(); renderAll(); };
+$('aiSeg').onclick = e => {
+  const b = e.target.closest?.('button'); if (!b) return;
+  const i = Number(b.dataset.v), next = cfg.aiSeats.slice(0, cfg.np);
+  next[i] = !next[i];
+  if (next.every(Boolean)) return;   // at least one human seat
+  cfg.aiSeats[i] = next[i]; saveCfg(); syncControls();
+};
+$('startBtn').onclick = startNew;
+// 무르기: take back my last piece, and the opponents' replies after it (AI game); one move in a local game.
+// The board is rebuilt by replaying the kept moves, so every state stays consistent.
+function undoTurn() {
+  if (!G || G.busy || G.ai || G.over || RV || G.mode === 'online' || !G.moves.length) return;
+  const moves = G.moves;
+  let k = moves.length - 1;
+  if (G.mode !== 'online') while (k >= 0 && !isHuman(moves[k].p)) k--;   // back to before my last human piece
+  if (k < 0) return toast('무를 내 수가 없어요');
+  rebuildFrom(moves.slice(0, k));
+}
+$('undoBtn').onclick = undoTurn;
+$('newBtn').onclick = () => {
+  if (G && !G.over && G.moves.length) Fx.ask({ title: '진행 중인 판을 버리고 새로 시작할까요?', cancel: '취소', ok: '새 게임', confirm: toSetup });
+  else toSetup();
+};
+
+// how-to walkthrough in the 게임 방법 panel: the shared help.js carousel (frames, tap to step)
+const howto = (() => {
+  const N = 14, S = 20, C = 18, O = 2;   // 2-player board: 14 x 14 cells, S = cell pitch
+  const cx = c => O + c*S + C/2, cy = r => O + r*S + C/2;
+  // a piece: owner p (0 blue, 1 orange), anchor r/c, shape rows where 'X' is a square (shapes from the engine's piece list)
+  const P = (p, r, c, s) => ({p, r, c, s});
+  // a ghost piece: ok true = legal, false = not allowed (checked against the engine rules), undefined = no mark
+  const G = (p, r, c, s, ok) => ({...P(p, r, c, s), ok});
+  const PC = ['#0072B2', '#E69F00'];   // Okabe-Ito, as in PCOL of the game
+  const cellsOf = q => { const out = []; q.s.forEach((row, i) => [...row].forEach((ch, j) => { if (ch === 'X') out.push([q.r + i, q.c + j]); })); return out; };
+  const STARTS = [[4, 4], [9, 9]];   // 2-player start squares
+  // each step: t title, x text, base = pieces always on the board, f = frames (c caption, add = pieces placed in that frame, g = ghost, ov = overlay)
+        const STEPS = [
+        {t:'목표', x:'두 사람이 번갈아 조각을 한 개씩 놓아요. 점수는 놓은 칸 수에 보너스를 더한 값이고, 점수가 가장 높은 사람이 이겨요. 2명은 14×14, 3~4명은 20×20 보드에서 해요.', base:[], f:[
+          {c:'점선 칸이 각자의 시작 칸이에요'},
+          {c:'파랑이 시작 칸에 첫 조각을 놓았어요', add:[P(0,4,4,['XXXX'])]},
+          {c:'주황도 같은 방식으로 번갈아 놓아요', add:[P(1,9,9,['XX','XX'])]}]},
+        {t:'한 턴', x:'차례마다 내 조각 하나를 골라 보드에 놓아요. 각자 같은 모양 21개를 한 번씩 가지고 있어요. 돌리기와 뒤집기로 방향을 바꿔 놓을 수 있어요.', base:[], f:[
+          {c:'차례마다 조각 하나를 골라요', g:P(0,4,4,['X.','X.','XX'])},
+          {c:'돌리기(R)·뒤집기(F)로 방향을 바꿔요', g:P(0,4,4,['XXX','X..'])},
+          {c:'이 조각을 놓으면 차례가 끝나요', add:[P(0,4,4,['XXX','X..'])]}]},
+        {t:'첫 조각', x:'첫 조각은 내 시작 칸(점선 칸)을 반드시 덮어야 해요.', base:[], f:[
+          {c:'시작 칸을 덮지 않으면 놓을 수 없어요', g:{...P(0,6,6,['XXX']), ok:false}},
+          {c:'시작 칸을 덮으면 놓을 수 있어요', g:{...P(0,4,4,['XXXX']), ok:true}},
+          {c:'첫 조각을 놓았어요', add:[P(0,4,4,['XXXX'])]}]},
+        {t:'이어 놓기', x:'그다음 조각은 내 조각과 꼭짓점(대각선)으로 한 점이라도 닿아야 해요. 변(상하좌우)으로 맞닿으면 안 돼요. 상대 조각과는 변으로 닿아도 괜찮아요.', base:[P(0,4,4,['XXXX']), P(1,9,9,['XX','XX'])], f:[
+          {c:'내 조각과 꼭짓점으로 닿으면 OK', g:{...P(0,5,8,['X','X','X']), ok:true}},
+          {c:'내 조각과 변이 맞닿으면 안 돼요', g:{...P(0,5,6,['XX']), ok:false}},
+          {c:'상대 조각과는 변으로 닿아도 괜찮아요', add:[P(0,5,8,['X','X','X']), P(1,8,8,['X'])]}]},
+        {t:'점수와 끝', x:'놓은 칸마다 1점이에요. 조각 21개를 모두 놓으면 보너스 +15점, 마지막 조각이 1칸이면 +20점이에요. 놓을 자리가 없는 사람은 탈락하고 다시 살아나지 않아요. 모두 더 못 놓으면 판이 끝나요.', base:[P(0,4,4,['XXXX']), P(0,5,8,['X','X','X']), P(1,9,9,['XX','XX']), P(1,8,8,['X'])], f:[
+          {c:'지금 파랑 7칸, 주황 5칸이에요'},
+          {c:'21개를 모두 놓으면 보너스 +15점', ov:'+15'},
+          {c:'마지막 조각이 1칸이면 보너스 +20점', ov:'+20'}]},
+      ];
+  // base belongs to the step, so each frame carries it (the shared module hands one frame to draw)
+  const steps = STEPS.map(s => ({ t: s.t, x: s.x, f: s.f.map(fr => ({ base: s.base, ...fr })) }));
+  function drawFrame(svg, fr, prev, ns) {
+    const el = (tag, a, parent = svg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) el('rect', {x: O+c*S, y: O+r*S, width: C, height: C, rx: 3, class: 'hw-tile'});
+    STARTS.forEach(([r, c]) => el('rect', {x: O+c*S-1, y: O+r*S-1, width: C+2, height: C+2, rx: 4, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 1.6, 'stroke-dasharray': '3 2', opacity: .6}));
+    const cell = (q, cls) => cellsOf(q).forEach(([r, c]) => el('rect', {x: O+c*S, y: O+r*S, width: C, height: C, rx: 3, fill: PC[q.p], class: cls || ''}));
+    fr.base.forEach(q => cell(q));
+    (fr.add || []).forEach(q => cell(q, 'hw-new'));
+    if (fr.g) {
+      cellsOf(fr.g).forEach(([r, c]) => el('rect', {x: O+c*S, y: O+r*S, width: C, height: C, rx: 3, fill: PC[fr.g.p], opacity: .4, stroke: 'var(--ink)', 'stroke-width': 1.2, 'stroke-dasharray': '3 2'}));
+      if (fr.g.ok !== undefined) {
+        const [r, c] = cellsOf(fr.g)[0], x = cx(c), y = cy(r);
+        el('circle', {cx: x, cy: y, r: 8, fill: fr.g.ok ? '#16a34a' : '#dc2626', stroke: '#fff', 'stroke-width': 1.5});
+        el('path', {d: fr.g.ok ? `M${x-4} ${y}l3 3 5-6` : `M${x-3.5} ${y-3.5}l7 7M${x+3.5} ${y-3.5}l-7 7`, stroke: '#fff', 'stroke-width': 2, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round'});
+      }
+    }
+    if (fr.ov) el('text', {x: 142, y: 152, 'text-anchor': 'middle', 'font-size': 34, 'font-weight': 900, fill: 'var(--ink)', stroke: 'var(--surface-2)', 'stroke-width': 6, 'paint-order': 'stroke'}).textContent = fr.ov;
+  }
+  return GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '블로커스 · 게임 방법',
+    main: '번갈아 조각을 놓아 칸 수와 보너스로 점수를 얻는 보드 게임이에요. 점수가 가장 높은 사람이 이겨요.',
+    controls: [
+      {k:'조각 고르기', v:': 내 조각 목록에서 조각을 고르고 보드를 누르면, 가장 가까운 놓을 수 있는 자리에 맞춰져요.'},
+      {k:'돌리기 · 뒤집기', v:': 떠 있는 조각 둘레의 ↻(돌리기), ⇋(뒤집기) 버튼이나 R, F 키를 써요.'},
+      {k:'놓기', v:': ✓ 버튼이나 Enter로 놓아요.'},
+      {k:'힌트 · 자동 배치', v:': 선택한 조각(없으면 최고 조각)의 가장 높은 점수 자리를 미리 보여줘요.'},
+      {k:'무르기 · 새 게임', v:': 아래 버튼으로 한 수 되돌리거나 새로 시작해요.'},
+    ],
+    steps,
+    view: '0 0 284 284',
+    draw: drawFrame,
+  });
+})();
+if (howto.firstVisit) howto.details.open = true;
+if (!RV) renderAll();
+</script>
+<script>
+// online: 2 seats. The host plays seat 0 first; each side replays the shared move list through the same rules,
+// so a move that breaks the rules is refused and cannot change the board on the other side.
+function beginOnline(seat) { onlineSeat = seat; if (window.Online?.seatCount) cfg.np = Online.seatCount; beginGame(); }
+function leaveOnline() { onlineSeat = -1; }
+// the wire form of a move: one integer (piece, orientation, anchor row and column)
+function encMove(m) { return ((m.id * 8 + m.o) * 64 + (m.r + 16)) * 64 + (m.c + 16); }
+// replay a move list with the rules: the colour that made each move, or null if a move is illegal
+function sidesOf(list) {
+  if (!Array.isArray(list)) return null;
+  const st = BK.newState(cfg.np); BK.settle(st); const out = [];
+  for (const n of list) {
+    const m = decMove(n, st.cur);
+    if (!m || !isLegal(st, m)) return null;
+    out.push(st.cur); BK.play(st, m);
+  }
+  return out;
+}
+function decMove(n, p) {
+  if (!Number.isInteger(n) || n < 0) return null;
+  const c = n % 64 - 16; n = Math.floor(n / 64);
+  const r = n % 64 - 16; n = Math.floor(n / 64);
+  const o = n % 8, id = Math.floor(n / 8);
+  if (!BK.PIECES[id] || o >= BK.PIECES[id].orients.length) return null;
+  return { p, id, o, r, c };
+}
+Online.mount({
+  id: 'blocks', colors: [0, 1, 2, 3], colorName: c => (c + 1) + 'P',
+  seats: () => cfg.np,
+  sides: list => sidesOf(list),
+  turn: () => (!G || G.over ? null : G.st.cur),
+  enter(c, lobby) { if (lobby) { leaveOnline(); toSetup(); return; } beginOnline(c); },
+  leave() { leaveOnline(); toSetup(); },
+  load(ms) {
+    if (!G || G.mode !== 'online') return;
+    const st = BK.newState(G.st.np); BK.settle(st); const list = [];
+    for (const n of ms) { const m = decMove(n, st.cur); if (!m || !isLegal(st, m)) break; BK.play(st, m); list.push(m); }
+    rebuildFrom(list);
+  },
+  play(n) {
+    if (!G || G.mode !== 'online' || G.over) return false;
+    const m = decMove(n, G.st.cur);
+    if (!m || !isLegal(G.st, m)) return false;
+    doMove(m); return true;
+  },
+  // a seat without a human (3-4 seat rooms): this page plays it, then the move goes to the room
+  aiPlay(p, done) {
+    if (!G || G.mode !== 'online' || G.over || G.st.cur !== p) return done(-1);
+    const my = G.gen, st = BK.cloneState(G.st), level = G.level, seed = G.moves.length * 7919 + p * 31 + 1;
+    const got = m => {
+      if (!G || G.gen !== my || !m || !isLegal(G.st, m)) return done(-1);
+      doMove(m); done(encMove(m));
+    };
+    const w = worker();
+    if (w) { const id = ++reqSeq; pending = { id, fn: got, st, p, level, seed }; w.postMessage({ id, st, p, level, seed, budget: 1200 }); }
+    else got(BK.aiPick(st, p, level, seed, 1200));
+  },
+  moves: () => (G ? G.moves.map(encMove) : []),
+  notice(t) { toast(t); },
+});
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>

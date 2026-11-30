@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>도트 앤 박스</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0d0f12">
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script>{ let t = 'dark'; try { t = localStorage.getItem('qqq-q-theme') || t; } catch {} if (t !== 'auto') document.documentElement.dataset.theme = t; }</script>
+<script src="../i18n.js" data-dict="boxes"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='qnzS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='qnzb' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%2386b6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3ClinearGradient id='qnzw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23qnzS)'/%3E%3Cg%3E%3Crect x='18' y='18' width='28' height='28' rx='1' fill='url(%23qnzb)'/%3E%3C/g%3E%3Cpath d='M18 46V18H46V46' fill='none' stroke='%23d3d9e3' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='18' cy='18' r='5' fill='url(%23qnzw)'/%3E%3Ccircle cx='46' cy='18' r='5' fill='url(%23qnzw)'/%3E%3Ccircle cx='18' cy='46' r='5' fill='url(%23qnzw)'/%3E%3Ccircle cx='46' cy='46' r='5' fill='url(%23qnzw)'/%3E%3C/svg%3E">
+<style>
+/* the flat board only: posts, walls and closed boxes */
+.flat .full { fill: color-mix(in srgb, var(--k) 62%, light-dark(#f6f7f9, #262a32)); } .flat .full.will { opacity: .4; }
+.flat .post { fill: light-dark(#7d8696, #8a92a1); } .flat .wall { fill: light-dark(#39404f, #dfe3ea); } .flat .wall.new { fill: color-mix(in srgb, var(--k) 80%, light-dark(#39404f, #dfe3ea)); } .flat .wall.ghost { fill: var(--k); opacity: .6; }
+</style>
+</head>
+<body class="setup pale" style="--vt-title: title-boxes">
+<script src="../odds.js"></script>
+<script src="../stage.js"></script>
+<script>Stage.page({ title: '도트 앤 박스', label: '도트 앤 박스 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qnzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qnzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="qnzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qnzS)"/><g class="a1"><rect x="18" y="18" width="28" height="28" rx="1" fill="url(#qnzb)"/></g><path d="M18 46V18H46V46" fill="none" stroke="#d3d9e3" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="18" cy="18" r="5" fill="url(#qnzw)"/><circle cx="46" cy="18" r="5" fill="url(#qnzw)"/><circle cx="18" cy="46" r="5" fill="url(#qnzw)"/><circle cx="46" cy="46" r="5" fill="url(#qnzw)"/></svg>' });</script>
+<script src="../stage-scene.js"></script>
+<script src="../boxes-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
+<script>
+// ---------- engine (also runs inside the worker) ----------
+// board: Int8Array(120). b[0..83] = line drawn by player (0 = undrawn, 1 / -1 = drawn by that player).
+// b[84..119] = box owner (0 = unclaimed, 1 / -1). Line index: 0..41 horizontal (row-major), 42..83 vertical.
+// ENGINE-BEGIN
+function ENGINE() {
+  const NL = 84, NB = 36, OWN = 84;
+  const H = (r, c) => r * 6 + c, V = (r, c) => 42 + r * 7 + c;
+  const BOXL = [], ADJ = [];
+  for (let i = 0; i < NL; i++) ADJ.push([]);
+  for (let r = 0; r < 6; r++) for (let c = 0; c < 6; c++) BOXL.push([H(r, c), H(r + 1, c), V(r, c), V(r, c + 1)]);
+  for (let bx = 0; bx < NB; bx++) for (const l of BOXL[bx]) ADJ[l].push(bx);
+  const ctx = { nodes: 0, deadline: 0, abort: false };
+  const memo = new Map();
+
+  function newBoard() { return new Int8Array(120); }
+  function sides(b, bx) { let n = 0; for (const l of BOXL[bx]) if (b[l]) n++; return n; }
+  // draws line l for player p; returns the boxes that line completed (claimed by p)
+  function make(b, l, p) {
+    b[l] = p; const got = [];
+    for (const bx of ADJ[l]) if (!b[OWN + bx] && sides(b, bx) === 4) { b[OWN + bx] = p; got.push(bx); }
+    return got;
+  }
+  function remaining(b) { let n = 0; for (let l = 0; l < NL; l++) if (!b[l]) n++; return n; }
+  function undrawn(b) { const a = []; for (let l = 0; l < NL; l++) if (!b[l]) a.push(l); return a; }
+  function score(b, p) { let d = 0; for (let bx = 0; bx < NB; bx++) { const o = b[OWN + bx]; if (o === p) d++; else if (o) d--; } return d; }
+  function isSafe(b, l) { for (const bx of ADJ[l]) if (sides(b, bx) >= 2) return false; return true; }
+  function isCapture(b, l) { for (const bx of ADJ[l]) if (sides(b, bx) === 3) return true; return false; }
+  function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
+  // how many boxes a safe line would turn into 2-sided boxes (fewer is better)
+  function heurVal(b, l) { let n = 0; for (const bx of ADJ[l]) if (sides(b, bx) === 1) n++; return n; }
+  function heurSafe(b, safe) {
+    let bestV = 1e9, cands = [];
+    for (const l of safe) { const v = heurVal(b, l); if (v < bestV) { bestV = v; cands = [l]; } else if (v === bestV) cands.push(l); }
+    return pick(cands);
+  }
+
+  // chains: connected unclaimed boxes joined by undrawn lines. ground = undrawn border lines,
+  // ends = boxes with one undrawn side (3 sides drawn: capturable), type chain | loop | complex
+  function comps(b) {
+    const seen = new Uint8Array(NB), out = [];
+    for (let s = 0; s < NB; s++) {
+      if (seen[s] || b[OWN + s]) continue;
+      const c = { boxes: [], ground: 0, ends: 0, maxDeg: 0, k: 0, type: '' };
+      const st = [s]; seen[s] = 1;
+      while (st.length) {
+        const x = st.pop(); c.boxes.push(x);
+        let deg = 0;
+        for (const l of BOXL[x]) {
+          if (b[l]) continue;
+          deg++;
+          if (ADJ[l].length === 1) { c.ground++; continue; }
+          const y = ADJ[l][0] === x ? ADJ[l][1] : ADJ[l][0];
+          if (!seen[y] && !b[OWN + y]) { seen[y] = 1; st.push(y); }
+        }
+        if (deg > c.maxDeg) c.maxDeg = deg;
+        if (deg === 1) c.ends++;
+      }
+      c.k = c.boxes.length;
+      c.type = c.maxDeg >= 3 ? 'complex' : c.ground ? 'chain' : 'loop';
+      out.push(c);
+    }
+    return out;
+  }
+  function unownedIn(b, c) { let n = 0; for (const x of c.boxes) if (!b[OWN + x]) n++; return n; }
+  function capLine(b, c) { for (const x of c.boxes) if (!b[OWN + x] && sides(b, x) === 3) return BOXL[x].find(l => !b[l]); return -1; }
+  // draws one capture in component c; returns boxes gained or -1
+  function captureOne(b, c, p) {
+    for (const x of c.boxes) if (!b[OWN + x] && sides(b, x) === 3) return make(b, BOXL[x].find(l => !b[l]), p).length;
+    return -1;
+  }
+  function takeComp(b, c, p) { let g = 0, n; while ((n = captureOne(b, c, p)) > 0) g += n; return g; }
+  function farLine(b, c) { for (const x of c.boxes) if (!b[OWN + x]) for (const l of BOXL[x]) if (!b[l] && ADJ[l].length === 1) return l; return -1; }
+  // double-dealing: take all but the last two boxes of an opened chain, then open its far end
+  function declineComp(b, c, p) {
+    let g = 0;
+    while (unownedIn(b, c) > 2) { const n = captureOne(b, c, p); if (n < 0) return -1; g += n; }
+    if (unownedIn(b, c) !== 2) return -1;
+    const far = farLine(b, c); if (far < 0) return -1;
+    make(b, far, p);
+    return g;
+  }
+
+  // mover must open a chain: long-chain / cycle control values (net for mover p)
+  function chainVal(items, p) {
+    if (!items.length) return 0;
+    items.sort((x, y) => x.k - y.k || (x.t < y.t ? -1 : x.t > y.t ? 1 : 0));
+    const key = p + '|' + items.map(i => i.t + i.k).join(',');
+    if (memo.has(key)) return memo.get(key);
+    const cand = items.length > 10 ? [items[0]] : items;
+    let best = -1e9; const done = new Set();
+    for (const it of cand) {
+      const id = it.t + it.k; if (done.has(id)) continue; done.add(id);
+      const rest = items.filter(x => x !== it);
+      const vo = chainVal(rest, -p);
+      let v;
+      if (it.t === 'loop') v = Math.min(-it.k - vo, 8 - it.k + chainVal(rest, p));
+      else if (it.k <= 2) v = -it.k - vo;
+      else v = Math.min(-it.k - vo, 4 - it.k + chainVal(rest, p));
+      if (v > best) best = v;
+    }
+    memo.set(key, best);
+    return best;
+  }
+
+  // opened chain c (capturable): values of taking all, or declining (double-dealing)
+  function opInfo(b, p, c) {
+    const b1 = b.slice(); const gT = takeComp(b1, c, p);
+    const vT = gT + node(b1, p, -1e9, 1e9);
+    let vD = -1e9;
+    if (c.type === 'chain' && c.ends === 1 && c.ground >= 1 && c.k >= 2) {
+      const b2 = b.slice(); const gD = declineComp(b2, c, p);
+      if (gD >= 0) vD = gD - node(b2, -p, -1e9, 1e9);
+    }
+    return { vT, vD };
+  }
+
+  // value (net boxes for mover p) of the rest of the game
+  function node(b, p, alpha, beta) {
+    if ((++ctx.nodes & 127) === 0 && Date.now() > ctx.deadline) ctx.abort = true;
+    if (ctx.abort) return 0;
+    if (remaining(b) === 0) return score(b, p);
+    const cs = comps(b);
+    const op = cs.find(c => c.ends > 0);
+    if (op) { const { vT, vD } = opInfo(b, p, op); return Math.max(vT, vD); }
+    const safe = [];
+    for (let l = 0; l < NL; l++) if (!b[l] && isSafe(b, l)) safe.push(l);
+    if (!safe.length) return chainVal(cs.map(c => ({ k: c.k, t: c.type })), p);
+    safe.sort((x, y) => heurVal(b, x) - heurVal(b, y));
+    let best = -1e9;
+    for (const l of safe) {
+      const b1 = b.slice(); make(b1, l, p);
+      const v = -node(b1, -p, -beta, -alpha);
+      if (v > best) best = v;
+      if (best > alpha) alpha = best;
+      if (alpha >= beta || ctx.abort) break;
+    }
+    return best;
+  }
+
+  function openSmallest(b, all) {
+    const cs = comps(b); let best = cs[0];
+    for (const c of cs) if (c.k < best.k) best = c;
+    const cand = all.filter(l => ADJ[l].some(bx => best.boxes.includes(bx)));
+    return pick(cand.length ? cand : all);
+  }
+
+  function hardAi(b, p, all) {
+    const cs = comps(b), op = cs.find(c => c.ends > 0);
+    if (op) {
+      const { vT, vD } = opInfo(b, p, op);
+      if (vD > vT && op.k === 2) return { move: farLine(b, op), score: vD };
+      return { move: capLine(b, op), score: Math.max(vT, vD) };
+    }
+    const safe = all.filter(l => isSafe(b, l));
+    if (!safe.length) {
+      // only unsafe lines: score each opening by the reply it allows
+      let best = -1, bv = -1e9;
+      for (const l of all) {
+        const b1 = b.slice(); make(b1, l, p);
+        const v = -node(b1, -p, -1e9, 1e9);
+        if (ctx.abort) break;
+        if (v > bv) { bv = v; best = l; }
+      }
+      if (best >= 0 && !ctx.abort) return { move: best, score: bv };
+      return { move: openSmallest(b, all) };
+    }
+    // many safe lines: search cannot finish, use the safe-line heuristic
+    if (safe.length > 12) return { move: heurSafe(b, safe) };
+    // few safe lines: alpha-beta over safe lines with captures / double-dealing / chain values
+    const order = safe.slice().sort((x, y) => heurVal(b, x) - heurVal(b, y));
+    let best = -1, bv = -1e9, alpha = -1e9;
+    for (const l of order) {
+      const b1 = b.slice(); make(b1, l, p);
+      const v = -node(b1, -p, -1e9, -alpha);
+      if (ctx.abort) break;
+      if (v > bv) { bv = v; best = l; }
+      if (v > alpha) alpha = v;
+    }
+    if (best < 0) return { move: heurSafe(b, safe) };
+    return ctx.abort ? { move: best, score: bv } : { move: best, score: bv, exact: true, depth: safe.length };
+  }
+
+  // ================= strong AI (보통 / 어려움) =================
+  // Internal state: drawn lines W, drawn-side count per box SD (4 = claimed), Zobrist hash of the drawn
+  // set. The value of a position (net boxes still to come for the side to move) depends only on the
+  // drawn lines, so transposition entries stay valid across moves and games.
+  const LA = new Int8Array(NL), LBx = new Int8Array(NL), BLf = new Int8Array(NB * 4);
+  for (let l = 0; l < NL; l++) { LA[l] = ADJ[l][0]; LBx[l] = ADJ[l].length > 1 ? ADJ[l][1] : -1; }
+  for (let bx = 0; bx < NB; bx++) for (let j = 0; j < 4; j++) BLf[bx * 4 + j] = BOXL[bx][j];
+  const W = new Uint8Array(NL), SD = new Int8Array(NB);
+  const ZA = new Int32Array(NL), ZB = new Int32Array(NL);
+  let zs = 0x2f6b9e35;
+  const zr = () => { zs ^= zs << 13; zs ^= zs >>> 17; zs ^= zs << 5; return zs | 0; };
+  for (let l = 0; l < NL; l++) { ZA[l] = zr(); ZB[l] = zr(); }
+  let rem = 0, h1 = 0, h2 = 0, nodes = 0, deadline = 0, aborted = false;
+  function load(b) {
+    rem = 0; h1 = 0; h2 = 0; SD.fill(0);
+    for (let l = 0; l < NL; l++) {
+      if (b[l]) { W[l] = 1; h1 ^= ZA[l]; h2 ^= ZB[l]; SD[LA[l]]++; if (LBx[l] >= 0) SD[LBx[l]]++; }
+      else { W[l] = 0; rem++; }
+    }
+  }
+  function draw(l) {
+    W[l] = 1; rem--; h1 ^= ZA[l]; h2 ^= ZB[l];
+    let g = 0; if (++SD[LA[l]] === 4) g++;
+    const q = LBx[l]; if (q >= 0 && ++SD[q] === 4) g++;
+    return g;
+  }
+  function undraw(l) { W[l] = 0; rem++; h1 ^= ZA[l]; h2 ^= ZB[l]; SD[LA[l]]--; const q = LBx[l]; if (q >= 0) SD[q]--; }
+  const oth = (l, bx) => (LA[l] === bx ? LBx[l] : LA[l]);
+  function openOf(bx, not) { for (let j = 0; j < 4; j++) { const l = BLf[bx * 4 + j]; if (!W[l] && l !== not) return l; } return -1; }
+  const isSafeL = l => SD[LA[l]] <= 1 && (LBx[l] < 0 || SD[LBx[l]] <= 1);
+
+  // Capturable boxes, canonical play: taking a box is always right unless it is the start of the last
+  // two boxes of a chain (or the last four of a loop / doubly opened chain), where the side may instead
+  // decline with a double-dealing move. Returns 0 none, 1 forced capture CI_L, 2 choice CI_L / decline CI_Y.
+  let CI_L = -1, CI_Y = -1;
+  function capInfo() {
+    let nCap = 0, dl = -1, dy = -1, d4 = false;
+    for (let bx = 0; bx < NB; bx++) {
+      if (SD[bx] !== 3) continue;
+      nCap++;
+      const l = openOf(bx, -1), x = oth(l, bx);
+      if (x < 0 || SD[x] !== 2) { CI_L = l; return 1; }
+      const y = openOf(x, l), z = oth(y, x);
+      if (z >= 0 && SD[z] === 3) { CI_L = l; return 1; }          // three left, both ends open: take all
+      if (z >= 0 && SD[z] === 2) {
+        const y2 = openOf(z, y), w = oth(y2, z);
+        if (w >= 0 && SD[w] === 3) { if (dl < 0 || !d4) { dl = l; dy = y; d4 = true; } continue; }   // last four
+        CI_L = l; return 1;                                         // a longer chain: keep taking
+      }
+      if (dl < 0) { dl = l; dy = y; }                               // last two of a chain
+    }
+    if (!nCap) return 0;
+    CI_L = dl; CI_Y = dy;
+    return d4 || nCap === 1 ? 2 : 1;
+  }
+
+  // Quiet-node moves (no capturable box): every safe line, plus representative lines of each chain
+  // arm (maximal run of 2-sided boxes): all lines of arms up to 3 boxes, both ends (and next-to-end
+  // lines) of longer arms, one line of a closed loop. maxArm limits which arms are offered.
+  const MV = new Int16Array(100 * 96), MS = new Int16Array(100 * 96), mark = new Int32Array(NB), armBuf = new Int16Array(96), dirBuf = new Int16Array(48);
+  let stamp = 1, nSafe = 0;
+  function walk(s, l, out, n) {
+    let cur = s, line = l;
+    for (;;) {
+      out[n++] = line;
+      const nx = oth(line, cur);
+      if (nx < 0 || SD[nx] !== 2) return n;
+      if (nx === s) return -n - 1;                 // closed loop
+      mark[nx] = stamp;
+      line = openOf(nx, line); cur = nx;
+    }
+  }
+  function genQuiet(off, maxArm) {
+    let n = 0; nSafe = 0;
+    for (let l = 0; l < NL; l++) if (!W[l] && isSafeL(l)) {
+      let sc = 0; if (SD[LA[l]] === 1) sc++; if (LBx[l] >= 0 && SD[LBx[l]] === 1) sc++;
+      MV[off + n] = l; MS[off + n] = sc; n++;
+    }
+    nSafe = n;
+    stamp++;
+    for (let s = 0; s < NB; s++) {
+      if (SD[s] !== 2 || mark[s] === stamp) continue;
+      mark[s] = stamp;
+      const l1 = openOf(s, -1), l2 = openOf(s, l1);
+      let n1 = walk(s, l1, dirBuf, 0);
+      if (n1 < 0) {                                  // loop of -n1-1 boxes: one line represents it
+        const k = -n1 - 1;
+        if (maxArm >= k) { MV[off + n] = l1; MS[off + n] = 100 + 2 * k + 1; n++; }
+        continue;
+      }
+      let m = 0;
+      for (let i = n1 - 1; i >= 0; i--) armBuf[m++] = dirBuf[i];
+      // dirBuf reused for the other direction
+      const n2 = walk(s, l2, dirBuf, 0);
+      for (let i = 0; i < n2; i++) armBuf[m++] = dirBuf[i];
+      const k = m - 1;                               // boxes in the arm
+      if (k > maxArm) continue;
+      for (let i = 0; i < m; i++) {
+        if (k >= 4 && i > 1 && i < m - 2) continue;
+        MV[off + n] = armBuf[i]; MS[off + n] = 100 + 2 * k; n++;
+      }
+    }
+    // order: safe lines making fewest 2-sided boxes, then smaller sacrifices
+    for (let i = 1; i < n; i++) {
+      const a = MV[off + i], s = MS[off + i]; let j = i;
+      while (j > 0 && MS[off + j - 1] > s) { MV[off + j] = MV[off + j - 1]; MS[off + j] = MS[off + j - 1]; j--; }
+      MV[off + j] = a; MS[off + j] = s;
+    }
+    return n;
+  }
+
+  // exact solver: net boxes to come for the side to move; alpha-beta with a persistent table
+  const TB = 21, TS = 1 << TB, TM = TS - 1;
+  const tK = new Int32Array(TS), tV = new Int8Array(TS), tF = new Int8Array(TS), tMv = new Int8Array(TS);
+  function solve(alpha, beta, ply) {
+    if (rem === 0) return 0;
+    if ((++nodes & 1023) === 0 && Date.now() > deadline) aborted = true;
+    if (aborted) return 0;
+    const ci = capInfo();
+    if (ci === 1) { const l = CI_L, g = draw(l); const v = g + solve(alpha - g, beta - g, ply + 1); undraw(l); return v; }
+    const ti = h1 & TM, key = h2;
+    let hint = -1;
+    if (tF[ti] && tK[ti] === key) {
+      const v = tV[ti], f = tF[ti];
+      if (f === 1 || (f === 2 && v >= beta) || (f === 3 && v <= alpha)) return v;
+      hint = tMv[ti] - 1;
+    }
+    const a0 = alpha; let best = -99, bm = -1;
+    if (ci === 2) {
+      const L = CI_L, Y = CI_Y;
+      const g = draw(L); let v = g + solve(alpha - g, beta - g, ply + 1); undraw(L);
+      best = v; bm = L; if (v > alpha) alpha = v;
+      if (alpha < beta && !aborted) { draw(Y); v = -solve(-beta, -alpha, ply + 1); undraw(Y); if (v > best) { best = v; bm = Y; } }
+    } else {
+      const off = ply * 96, n = genQuiet(off, 99);
+      if (hint >= 0) for (let i = 1; i < n; i++) if (MV[off + i] === hint) { MV[off + i] = MV[off]; MV[off] = hint; break; }
+      for (let i = 0; i < n; i++) {
+        const m = MV[off + i];
+        draw(m); const v = -solve(-beta, -alpha, ply + 1); undraw(m);
+        if (aborted) return 0;
+        if (v > best) { best = v; bm = m; if (v > alpha) { alpha = v; if (alpha >= beta) break; } }
+      }
+    }
+    if (aborted) return 0;
+    if (tF[ti] === 0 || tK[ti] !== key || tF[ti] !== 1) {
+      tK[ti] = key; tV[ti] = best; tF[ti] = best <= a0 ? 3 : best >= beta ? 2 : 1; tMv[ti] = bm + 1;
+    }
+    return best;
+  }
+  function exactRoot() {
+    const ci = capInfo();
+    if (ci === 2) {
+      const L = CI_L, Y = CI_Y;
+      const g = draw(L); const v1 = g + solve(-99, 99, 1); undraw(L);
+      draw(Y); const v2 = -solve(-99, 99, 1); undraw(Y);
+      if (aborted) return null;
+      return v2 > v1 ? { move: Y, score: v2 } : { move: L, score: v1 };
+    }
+    const n = genQuiet(0, 99), list = Array.from(MV.subarray(0, n));
+    let best = -99, bm = list[0];
+    for (const m of list) {
+      draw(m); const v = -solve(-99, -best, 1); undraw(m);
+      if (aborted) return null;
+      if (v > best) { best = v; bm = m; }
+    }
+    return { move: bm, score: best };
+  }
+
+  // win/draw probes with null windows around the margin that decides the game (need = boxes to come
+  // that win it); returns the first move proven to reach the best outcome, null when out of time
+  function wlRoot(lead) {
+    const ci = capInfo();
+    const list = ci === 2 ? [CI_L, CI_Y] : Array.from(MV.subarray(0, genQuiet(0, 99)));
+    for (const t of [1 - lead, -lead]) {          // win, then draw
+      for (const m of list) {
+        const g = draw(m);
+        const v = g ? g + solve(t - 1 - g, t - g, 1) : -solve(-t, -t + 1, 1);
+        undraw(m);
+        if (aborted) return null;
+        if (v >= t) return { move: m, score: t };
+      }
+    }
+    return { move: -1, score: -lead - 1 };       // every move loses
+  }
+
+  // fast estimate of a position without safe lines: chain/loop control values (complex parts as chains)
+  const cSeen = new Int32Array(NB), cStack = new Int8Array(NB); let cStamp = 1;
+  function approxLoony() {
+    cStamp++;
+    const items = [];
+    for (let s = 0; s < NB; s++) {
+      if (SD[s] === 4 || cSeen[s] === cStamp) continue;
+      let sp = 0, k = 0, ground = 0, maxDeg = 0; cStack[sp++] = s; cSeen[s] = cStamp;
+      while (sp) {
+        const x = cStack[--sp]; k++;
+        const deg = 4 - SD[x]; if (deg > maxDeg) maxDeg = deg;
+        for (let j = 0; j < 4; j++) {
+          const l = BLf[x * 4 + j]; if (W[l]) continue;
+          const y = oth(l, x);
+          if (y < 0) { ground++; continue; }
+          if (cSeen[y] !== cStamp) { cSeen[y] = cStamp; cStack[sp++] = y; }
+        }
+      }
+      // class: 0 = 1-2 chain, 1 = 3-chain, 2 = loop, 3 = longer chain (complex parts counted as chains)
+      const loop = maxDeg < 3 && !ground;
+      items.push(loop ? 2000 + k : k <= 2 ? k : k === 3 ? 1000 + k : 3000 + k);
+    }
+    // opener plays short chains, then 3-chains, loops and long chains, smallest first; the controller
+    // takes all or keeps control, whichever is better (control value from the last item backwards)
+    items.sort((x, y) => x - y);
+    let v = 0;
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = items[i], k = it % 1000;
+      if (it < 1000) v = -k - v;
+      else if (it >= 2000 && it < 3000) v = Math.min(-k - v, 8 - k + v);
+      else v = Math.min(-k - v, 4 - k + v);
+    }
+    return v;
+  }
+
+  // Monte Carlo tree search for the safe-line phase: playouts draw random safe lines until none are
+  // left, then score the chain structure with the control formula. Tree moves: safe lines, small
+  // sacrifices (1-2 box arms) and the take / double-deal choice when boxes are offered.
+  let rnd32 = 0x1234567;
+  const rand = n => { rnd32 ^= rnd32 << 13; rnd32 ^= rnd32 >>> 17; rnd32 ^= rnd32 << 5; return ((rnd32 >>> 0) % n); };
+  const safeTmp = new Int16Array(NL), pStack = new Int16Array(NL + 4);
+  let sp = 0;
+  function makeNode(side) {
+    const nd = { side, mv: null, N: null, Q: null, kids: null, n: 0, leaf: null };
+    if (rem === 0) { nd.leaf = 0; return nd; }
+    const ci = capInfo();
+    let list;
+    if (ci === 1) list = [CI_L];
+    else if (ci === 2) list = [CI_L, CI_Y];
+    else {
+      const n = genQuiet(99 * 96, 2);
+      if (!nSafe) { nd.leaf = approxLoony(); return nd; }
+      list = Array.from(MV.subarray(99 * 96, 99 * 96 + n));
+    }
+    nd.mv = list; nd.N = new Int32Array(list.length); nd.Q = new Float64Array(list.length); nd.kids = new Array(list.length);
+    return nd;
+  }
+  function playout(side) {
+    const s0 = sp; let diff = 0;
+    for (;;) {
+      if (rem === 0) break;
+      const ci = capInfo();
+      if (ci) { const g = draw(CI_L); pStack[sp++] = CI_L; diff += side * g; continue; }
+      let n = 0;
+      for (let l = 0; l < NL; l++) if (!W[l] && isSafeL(l)) safeTmp[n++] = l;
+      if (!n) break;
+      const l = safeTmp[rand(n)]; draw(l); pStack[sp++] = l; side = -side;
+    }
+    if (rem) diff += side * approxLoony();
+    while (sp > s0) undraw(pStack[--sp]);
+    return diff;
+  }
+  function mcts(p, base, tEnd) {
+    const root = makeNode(p);
+    if (root.leaf !== null || root.mv.length === 1) return { move: root.mv ? root.mv[0] : -1, iters: 0 };
+    const pathN = [], pathI = [];
+    let it = 0;
+    for (;; it++) {
+      if ((it & 63) === 0 && Date.now() > tEnd) break;
+      let node = root, side = p, diff = 0, margin; pathN.length = 0; pathI.length = 0; sp = 0;
+      for (;;) {
+        if (node.leaf !== null) { margin = base + diff + side * node.leaf; break; }
+        // UCT selection (unvisited first, in heuristic order)
+        let bi = -1, bv = -1e9;
+        const lnN = Math.log(node.n + 1);
+        for (let i = 0; i < node.mv.length; i++) {
+          const c = node.N[i];
+          if (c === 0) { bi = i; break; }
+          const v = node.Q[i] / c + 0.6 * Math.sqrt(lnN / c);
+          if (v > bv) { bv = v; bi = i; }
+        }
+        const m = node.mv[bi], g = draw(m); pStack[sp++] = m;
+        diff += side * g; const ns = g ? side : -side;
+        pathN.push(node); pathI.push(bi);
+        if (!node.kids[bi]) {
+          const ch = node.kids[bi] = makeNode(ns);
+          margin = base + diff + (ch.leaf !== null ? ns * ch.leaf : playout(ns));
+          break;
+        }
+        node = node.kids[bi]; side = ns;
+      }
+      while (sp > 0) undraw(pStack[--sp]);
+      let r = margin > 0 ? 1 : margin < 0 ? 0 : 0.5;
+      r = 0.85 * r + 0.15 * (margin + 36) / 72;
+      for (let k = 0; k < pathN.length; k++) { const nd = pathN[k], i = pathI[k]; nd.n++; nd.N[i]++; nd.Q[i] += nd.side === 1 ? r : 1 - r; }
+    }
+    let bi = 0;
+    for (let i = 1; i < root.mv.length; i++) if (root.N[i] > root.N[bi]) bi = i;
+    return { move: root.mv[bi], iters: it, winrate: root.Q[bi] / Math.max(1, root.N[bi]) };
+  }
+  // no safe line and no time to solve: open the smallest arm / loop
+  function fallbackOpen() {
+    const ci = capInfo();
+    if (ci) return CI_L;
+    const n = genQuiet(0, 99);
+    return n ? MV[0] : -1;
+  }
+  function strongSearch(b, p, opt) {
+    const t0 = Date.now();
+    load(b); nodes = 0; aborted = false;
+    const ci = capInfo();
+    if (ci === 1) return { move: CI_L };
+    genQuiet(0, 0);
+    const S = nSafe, ex = opt.exact === undefined ? 26 : opt.exact;
+    if (ci === 2 || S <= ex) {
+      deadline = t0 + (S === 0 && ci !== 2 ? opt.time : opt.time * (opt.exactShare || 0.8));
+      let r = opt.wl ? wlRoot(score(b, p)) : null;
+      if (r && r.move >= 0) return { move: r.move, score: r.score, exact: true, depth: S, nodes };
+      if (!aborted) r = exactRoot();
+      if (r) return { move: r.move, score: r.score, exact: true, depth: S, nodes };
+      aborted = false; load(b);
+      if (S === 0 && ci !== 2) return { move: fallbackOpen(), nodes };
+    }
+    const base = score(b, 1);
+    const r = mcts(p, base, t0 + opt.time);
+    return { move: r.move, iters: r.iters, winrate: r.winrate, nodes };
+  }
+
+  function search(arr, p, opt) {
+    const b = Int8Array.from(arr);
+    ctx.nodes = 0; ctx.abort = false; ctx.deadline = Date.now() + opt.time; memo.clear();
+    const all = undrawn(b);
+    if (!all.length) return { move: -1 };
+    if (all.length === 1) return { move: all[0], forced: true };
+    if (opt.kind !== 'easy') return strongSearch(b, p, opt);
+    const caps = all.filter(l => isCapture(b, l));
+    if (caps.length) return { move: caps[0] };           // take boxes (no double-dealing)
+    const safe = all.filter(l => isSafe(b, l));
+    // beginner: random, 30% chance of an unsafe line
+    const unsafe = all.filter(l => !isSafe(b, l));
+    if (unsafe.length && Math.random() < 0.3) return { move: pick(unsafe) };
+    return { move: pick(safe.length ? safe : all) };
+  }
+  return { newBoard, make, remaining, undrawn, score, comps, isSafe, search };
+}
+// ENGINE-END
+
+// ---------- the page ----------
+// a position: b = the engine's board, 1 for seat 0 (blue, draws first), -1 for seat 1; got: the boxes the last line closed, run: boxes taken in a row up to it
+const E = ENGINE();
+/* BEGIN SIDES */
+// adapter.sides: replay a line list from the start with the engine rules (fresh board, page state untouched).
+// Returns the colour that drew each line, or null if a line is illegal or a line follows the end of the game.
+function replayColours(list) {
+  const b = E.newBoard(), out = [];
+  let p = 1;   // blue (1) draws first
+  for (let i = 0; i < list.length; i++) {
+    const l = list[i];
+    if (!Number.isInteger(l) || l < 0 || l > 83 || b[l]) return null;
+    out.push(p);
+    if (!E.make(b, l, p).length) p = -p;   // no box completed: the turn passes
+    if (i < list.length - 1 && !E.remaining(b)) return null;   // all lines drawn: game over
+  }
+  return out;
+}
+/* END SIDES */
+
+const LEVELS = { easy: { kind: 'easy', time: 150 }, normal: { kind: 'normal', time: 1000 }, hard: { kind: 'hard', time: 3400, wl: 1 } };
+const ai = Stage.worker(ENGINE), eye = Stage.worker(ENGINE), sideOf = seat => seat ? -1 : 1, count = (s, seat) => { let n = 0; for (let k = 84; k < 120; k++) if (s.b[k] === sideOf(seat)) n++; return n; };
+const may = (s, l) => s.over === null && Number.isInteger(l) && l >= 0 && l < 84 && !s.b[l], dot = (r, c) => 'abcdefg'[c] + (r + 1);
+const start = first => ({ b: E.newBoard(), turn: first ? 1 : 0, over: null, last: -1, got: [], run: 0, reason: '' });
+function next(s, l) {
+  if (!may(s, l)) return null; const b = Int8Array.from(s.b), got = E.make(b, l, sideOf(s.turn)), end = !E.remaining(b), d = end ? E.score(b, 1) : 0;
+  return { b, turn: got.length ? s.turn : 1 - s.turn, over: !end ? null : d > 0 ? 0 : d < 0 ? 1 : 2, last: l, got, run: got.length ? s.run + got.length : 0, reason: end ? 'complete' : '' };
+}
+// how the position stands for the side to move: the lines a chain forces are drawn first, then the engine looks for `time` ms.
+// Read to the end it is sure (all 776 of 72 test games were right) and says how many lines are left and which one is best. Before that the engine
+// can hardly tell: over the same games its win rate said next to nothing for the first 40 lines and half of it (in log-odds) later on, and no line is called better than another
+const LOOK = [null, { kind: 'normal', time: 130, exact: 14 }, { kind: 'normal', time: 450, exact: 22 }];
+async function judge(s, k) {
+  if (s.over !== null) return { x: s.over === 2 ? 0 : s.over ? -6 : 6, sure: true };
+  const p = sideOf(s.turn), b = Int8Array.from(s.b), sure = d => ({ x: 6*Math.sign(p*d), best, sure: true, left: Math.sign(p*d)*E.remaining(s.b) || undefined }); let best;
+  for (;;) {
+    const r = await eye.ask(3000, 'search', b, p, LOOK[k]); if (!r || !(r.move >= 0)) return null; best ??= r.move;
+    if (r.exact) return sure(E.score(b, p) + r.score);
+    if (r.winrate !== undefined) { const w = Math.max(.02, Math.min(.98, (r.winrate - .075)/.85)); return { x: p*Math.max(-4, Math.min(4, (E.remaining(b) > 44 ? .2 : .5)*Math.log(w/(1 - w)))) }; }
+    if (!E.make(b, r.move, p).length) return null; if (!E.remaining(b)) return sure(E.score(b, p));
+  }
+}
+
+Stage.mount({
+  id: 'boxes', title: '도트 앤 박스', second: '회색', colors: [1, -1], store: 'box-', turns: false, place: true, steps: true, solved: true, calm: 650, settle: 1700, pace: 520, knock: 'put', reason: 'complete',
+  foes: {
+    easy: { power: 1, color: '#7fb48a', sign: '<path d="M6 6v12"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '세 변째를 자주 그어 상자를 내줘요' },
+    normal: { power: 3, color: '#5b9bff', sign: '<path d="M6 6v12h12"/>', good: '선이 얼마 안 남으면 끝까지 읽어요', bad: '초반은 짧게 생각해요. 길게 이어질 칸을 미리 세어 보세요' },
+    hard: { power: 4, color: '#a78bfa', sign: '<path d="M6 6h12v12H6z"/>', good: '더 일찍부터 끝까지 읽고, 일부러 두 상자를 내주기도 해요', bad: '선이 많이 남은 초반은 어림해서 그어요' },
+  },
+  start, next, any: s => { const l = E.undrawn(s.b); return l[Math.floor(Math.random()*l.length)]; }, key: s => s.turn + '/' + s.b.join(''),
+  text(l, s) { const q = BoxesScene.line(l), t = s && next(s, l); return dot(q.r, q.c) + '-' + (q.a ? dot(q.r, q.c + 1) : dot(q.r + 1, q.c)) + (t && t.got.length ? ' +' + t.got.length : ''); },
+  tally: (s, seat) => { const n = count(s, seat); return { n, title: `상자 ${n}개`, state: s.got.length && s.over === null && s.turn === seat ? '한 번 더' : '' }; },
+  why: () => '', score: (s, home) => `상자 ${count(s, home)} : ${count(s, 1 - home)}`,
+  // in older records of two players the other side may have begun, and nothing says so: then the winner comes out the wrong way round
+  from: r => r.mode === 'local' && (() => { let s = start(0); for (const l of r.moves || []) { const q = next(s, l); if (!q) break; s = q; } return s.over !== null && s.over !== 2 && s.over !== (r.result === 'p1' ? 0 : 1); })() ? 1 : 0,
+
+  ask(s, level) { const o = LEVELS[level], p = sideOf(s.turn); return ai.ask(o.time + 4000, 'search', s.b, p, o).then(r => (r && r.move >= 0 ? r : E.search(s.b, p, { ...o, time: 400 })).move); },
+  ponder() { }, stop() { }, judge,
+  scene(s, prev, l, ui) {
+    const c = [ui.color(0), ui.color(1)], side = v => v ? c[v > 0 ? 0 : 1] : -1, hot = ui.better ?? ui.hot ?? -1, will = hot >= 0 && !s.b[hot] ? next(s, hot)?.got || [] : [];
+    return { b: Array.from(s.b.subarray(0, 84), side), own: Array.from(s.b.subarray(84), side), last: ui.better != null ? -1 : s.last, hot, will, run: prev ? prev.run : 0 };
+  },
+  flat: BoxesScene.flat, picture: (s, home, S) => BoxesScene.picture(Array.from(s.b.subarray(84), v => v ? (v > 0 ? 0 : 1) ^ home : -1), S),
+  say: l => { const q = BoxesScene.line(l); return { at: [[q.x, q.y, q.a ? 76 : 18, q.a ? 18 : 76]] }; },
+  coords: Array.from({ length: 7 }, (_, i) => `<text class="tiny" x="${22 + i*80}" y="520">${'abcdefg'[i]}</text><text class="tiny" x="6.500" y="${25 + i*80}">${i + 1}</text>`).join(''),
+  art: BoxesScene, demo: [14,62,45,40,3,23,0,66,42,38,70,26,68,25,11,43,6,19,36,32,16,61,17,78,65,64,20,30,77,54,55,71,24,47,44,79,80,1,7,53,10,2,8,63,18,82,58,59,12,50,49,28,4,9,46,74,81,34,75,27,41,29,69,5,48,35,76,83,56,57,13,51,52,15,21,22,60,67,37,31,72,73,33,39], demoFrom: 16,
+  hand: api => BoxesScene.hand(api, may),
+  sides: list => replayColours(list),
+});
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>

@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>펜테</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0d0f12">
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script>{ let t = 'dark'; try { t = localStorage.getItem('qqq-q-theme') || t; } catch {} if (t !== 'auto') document.documentElement.dataset.theme = t; }</script>
+<script src="../i18n.js" data-dict="pente"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='q7zS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='q7zb' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%2386b6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3ClinearGradient id='q7zw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23q7zS)'/%3E%3Ccircle cx='14' cy='50' r='7.2' fill='url(%23q7zb)'/%3E%3Ccircle cx='26' cy='38' r='7.2' fill='url(%23q7zw)'/%3E%3Ccircle cx='38' cy='26' r='7.2' fill='url(%23q7zw)'/%3E%3Cg%3E%3Ccircle cx='50' cy='14' r='7.2' fill='url(%23q7zb)'/%3E%3C/g%3E%3C/svg%3E">
+</head>
+<body class="setup pale" style="--vt-title: title-pente">
+<script src="../odds.js"></script>
+<script src="../stage.js"></script>
+<script>Stage.page({ title: '펜테', label: '펜테 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q7zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q7zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="q7zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q7zS)"/><circle cx="14" cy="50" r="7.2" fill="url(#q7zb)"/><circle cx="26" cy="38" r="7.2" fill="url(#q7zw)"/><circle cx="38" cy="26" r="7.2" fill="url(#q7zw)"/><g class="a1"><circle cx="50" cy="14" r="7.2" fill="url(#q7zb)"/></g></svg>' });</script>
+<script src="../ai-kit.js"></script>
+<script src="../stage-scene.js"></script>
+<script src="../stones-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
+<script>
+// ---------- engine (also runs inside the worker) ----------
+function penteEngine(K) {
+  const N = 19, NN = N * N, DIRS = [[0, 1], [1, 0], [1, 1], [1, -1]];
+  const OPEN_V = [[1, 4], [15, 120], [300, 4000], [2e4, 1e5]];   // a run of 1..4 stones by its open ends (1, 2)
+  const PAIR = 1500, THREAT = 400;                                // a captured pair; a pair one stone away from capture
+  const [ZC1, ZC2] = K.zobrist(NN * 2), [ZT1, ZT2] = K.zobrist(1);
+  const CENTER = 9 * N + 9;
+  const NB = Array.from({ length: NN }, (_, i) => {
+    const r = (i / N) | 0, c = i % N, out = [];
+    for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
+      const rr = r + dr, cc = c + dc;
+      if (rr >= 0 && rr < N && cc >= 0 && cc < N) out.push(rr * N + cc);
+    }
+    return out;
+  });
+  const inb = (r, c) => r >= 0 && r < N && c >= 0 && c < N;
+  const ci = c => (c > 0 ? 0 : 1);
+  const lineVal = (n, open) => n >= 5 ? 1e6 : open === 0 ? 0 : OPEN_V[n - 1][open - 1];
+  // stones of colour -p that a stone of p at i takes (pairs x O O x), as the list of removed cells
+  function takes(b, i, p) {
+    const out = [], r = (i / N) | 0, c = i % N;
+    for (const [dr, dc] of DIRS) {
+      const r3 = r + 3 * dr, c3 = c + 3 * dc;
+      if (!inb(r3, c3)) continue;
+      const a = i + dr * N + dc, x = i + 2 * (dr * N + dc), e = i + 3 * (dr * N + dc);
+      if (b[a] === -p && b[x] === -p && b[e] === p) out.push(a, x);
+    }
+    return out;
+  }
+  // is there a run of p of five or more through i (i itself holds p)
+  function five(b, i, p) {
+    const r = (i / N) | 0, c = i % N;
+    for (const [dr, dc] of DIRS) {
+      let n = 1;
+      for (const sg of [1, -1]) {
+        let rr = r + sg * dr, cc = c + sg * dc;
+        while (inb(rr, cc) && b[rr * N + cc] === p) { n++; rr += sg * dr; cc += sg * dc; }
+      }
+      if (n >= 5) return true;
+    }
+    return false;
+  }
+  // value of the runs colour c would make through the empty cell i
+  function shapeAt(b, i, c) {
+    const r = (i / N) | 0, k = i % N;
+    let v = 0;
+    for (const [dr, dc] of DIRS) {
+      let n = 1, open = 0;
+      for (const sg of [1, -1]) {
+        let rr = r + sg * dr, cc = k + sg * dc;
+        while (inb(rr, cc) && b[rr * N + cc] === c) { n++; rr += sg * dr; cc += sg * dc; }
+        if (inb(rr, cc) && b[rr * N + cc] === 0) open++;
+      }
+      v += lineVal(n, open);
+    }
+    return v;
+  }
+  function bump(s, i, d) { for (const j of NB[i]) s.near[j] += d; }
+  const G = {
+    moves(s) {
+      if (s.w !== null) return [];
+      if (!s.n) return [CENTER];
+      const p = s.p, out = [], sc = [];
+      for (let i = 0; i < NN; i++) {
+        if (s.b[i] || !s.near[i]) continue;
+        out.push(i);
+        sc.push(shapeAt(s.b, i, p) + 0.9 * shapeAt(s.b, i, -p) + PAIR * takes(s.b, i, p).length / 2);
+      }
+      return out.map((_, k) => k).sort((a, b) => sc[b] - sc[a]).map(k => out[k]);
+    },
+    play(s, i) {
+      const p = s.p, b = s.b, k = ci(p), q = ci(-p), taken = takes(b, i, p);
+      b[i] = p; s.n++; s.h1 ^= ZC1[i * 2 + k]; s.h2 ^= ZC2[i * 2 + k]; bump(s, i, 1);
+      for (const x of taken) { b[x] = 0; s.n--; s.h1 ^= ZC1[x * 2 + q]; s.h2 ^= ZC2[x * 2 + q]; bump(s, x, -1); }
+      s.cap[k] += taken.length / 2;
+      const u = { t: taken, w: s.w };
+      if (five(b, i, p) || s.cap[k] >= 5) s.w = p;
+      else if (s.n === NN) s.w = 0;
+      s.h1 ^= ZT1[0]; s.h2 ^= ZT2[0]; s.p = -p;
+      return u;
+    },
+    undo(s, i, u) {
+      const p = -s.p, b = s.b, k = ci(p), q = ci(-p);
+      s.p = p; s.h1 ^= ZT1[0]; s.h2 ^= ZT2[0]; s.w = u.w;
+      s.cap[k] -= u.t.length / 2;
+      for (const x of u.t) { b[x] = -p; s.n++; s.h1 ^= ZC1[x * 2 + q]; s.h2 ^= ZC2[x * 2 + q]; bump(s, x, 1); }
+      b[i] = 0; s.n--; s.h1 ^= ZC1[i * 2 + k]; s.h2 ^= ZC2[i * 2 + k]; bump(s, i, -1);
+    },
+    over(s) { return s.w === null ? null : s.w === 0 ? 0 : s.w === s.p ? 1 : -1; },
+    // from the side to move: the lines of each colour (a run counted once, at its first stone), a pair
+    // open to one stone of the other colour, and the captured pairs
+    eval(s) {
+      const p = s.p, b = s.b;
+      let v = 0;
+      for (let i = 0; i < NN; i++) {
+        const c = b[i];
+        if (!c) continue;
+        const r = (i / N) | 0, k = i % N, sign = c === p ? 1 : -1;
+        for (const [dr, dc] of DIRS) {
+          const pr = r - dr, pc = k - dc;
+          const before = inb(pr, pc) ? b[pr * N + pc] : 2;
+          if (before === c) continue;
+          let n = 1, rr = r + dr, cc = k + dc;
+          while (inb(rr, cc) && b[rr * N + cc] === c) { n++; rr += dr; cc += dc; }
+          const after = inb(rr, cc) ? b[rr * N + cc] : 2;
+          v += sign * lineVal(n, (before === 0) + (after === 0));
+          if (n === 2 && ((before === -c && after === 0) || (before === 0 && after === -c))) v -= sign * THREAT;
+        }
+      }
+      return v + (s.cap[ci(p)] - s.cap[ci(-p)]) * PAIR;
+    },
+    hash: s => s.h1, lock: s => s.h2,
+  };
+  return {
+    // st: {b (361 cells, 1 / -1 / 0), caps: [pairs of 1, pairs of -1]}; p: the side to move.
+    // Ponder asks come as (state, opts) with the side in state.side.
+    choose(st, p, opts) {
+      if (p !== null && typeof p === 'object') { opts = p; p = st.side; }
+      const b = Int8Array.from(st.b);
+      const s = { b, p, w: null, n: 0, near: new Uint8Array(NN), cap: [st.caps[0] | 0, st.caps[1] | 0], h1: 0, h2: 0 };
+      for (let i = 0; i < NN; i++) if (b[i]) { s.n++; bump(s, i, 1); s.h1 ^= ZC1[i * 2 + ci(b[i])]; s.h2 ^= ZC2[i * 2 + ci(b[i])]; }
+      if (p < 0) { s.h1 ^= ZT1[0]; s.h2 ^= ZT2[0]; }
+      const r = K.search(s, G, opts); return opts.full ? { move: r.move, score: r.score } : r.move;
+    },
+  };
+}
+
+
+// ---------- the page ----------
+// a position: b[cell] = 1 for seat 0 (blue, moves first), -1 for seat 1; caps: pairs taken by each seat. Five in a row wins, and so do five pairs
+const N = 19, NN = 361, B = StonesScene.board(N), ai = AIKit.host(penteEngine), eye = AIKit.host(penteEngine), sideOf = seat => seat ? -1 : 1;
+const LEVELS = { easy: { time: 300, maxDepth: 2, noise: 3000 }, normal: { time: 700, maxDepth: 64 }, hard: { time: 2500, maxDepth: 64, lmr: true, ponder: true } };
+/* BEGIN RULES */
+const WAYS = [[0, 1], [1, 0], [1, 1], [1, -1]], inside = (r, c) => r >= 0 && r < 19 && c >= 0 && c < 19;
+// the stones a stone of p at k takes: pairs closed in from both ends (x O O x)
+function taken(b, k, p) {
+  const out = [], r = k/19 | 0, c = k % 19;
+  for (const [y, x] of WAYS) for (const d of [1, -1]) { const at = n => (r + n*d*y)*19 + c + n*d*x; if (inside(r + 3*d*y, c + 3*d*x) && b[at(1)] === -p && b[at(2)] === -p && b[at(3)] === p) out.push(at(1), at(2)); }
+  return out;
+}
+function rowOf(b, k, p) {
+  const r = k/19 | 0, c = k % 19;
+  for (const [y, x] of WAYS) { let a = 0, z = 0; while (inside(r - (a + 1)*y, c - (a + 1)*x) && b[k - (a + 1)*(y*19 + x)] === p) a++; while (inside(r + (z + 1)*y, c + (z + 1)*x) && b[k + (z + 1)*(y*19 + x)] === p) z++; if (a + z >= 4) return Array.from({ length: a + z + 1 }, (_, i) => k + (i - a)*(y*19 + x)); }
+  return null;
+}
+const start = first => ({ b: new Int8Array(361), caps: [0, 0], turn: first ? 1 : 0, over: null, last: -1, line: null, reason: '' }), may = (s, k) => s.over === null && Number.isInteger(k) && k >= 0 && k < 361 && !s.b[k];
+function next(s, k) {
+  if (!may(s, k)) return null; const b = Int8Array.from(s.b), p = s.turn ? -1 : 1, caps = s.caps.slice(), t = taken(b, k, p); b[k] = p; for (const q of t) b[q] = 0; caps[s.turn] += t.length/2;
+  const line = rowOf(b, k, p), reason = line ? 'five' : caps[s.turn] >= 5 ? 'captures' : b.includes(0) ? '' : 'full'; return { b, caps, turn: 1 - s.turn, over: !reason ? null : reason === 'full' ? 2 : s.turn, last: k, line, reason };
+}
+function sidesOf(list) { if (!Array.isArray(list)) return null; let s = start(0); const out = []; for (const k of list) { out.push(s.turn ? -1 : 1); s = next(s, k); if (!s) return null; } return out; }
+/* END RULES */
+const SCALE = 11000, look = [null, { time: 130, maxDepth: 6, full: true }, { time: 450, maxDepth: 12, full: true }];
+
+Stage.mount({
+  id: 'pente', title: '펜테', second: '회색', colors: [1, -1], store: 'pnt-', turns: false, place: true, calm: 700, settle: 1700, pace: 620, knock: 'put', reason: 'five',
+  foes: {
+    easy: { power: 1, color: '#7fb48a', sign: '<circle cx="12" cy="12" r="6.500"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '두 수 앞까지만 보고 가끔 엉뚱한 곳에 둬요' },
+    normal: { power: 3, color: '#5b9bff', sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '두 개씩 잡는 수를 놓치지 않아요', bad: '짧게 생각해요. 잇기와 잡기를 함께 노려 보세요' },
+    hard: { power: 4, color: '#a78bfa', sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '내 차례에도 생각해요. 잡으면서 줄을 끊어요', bad: '멀리 떨어진 돌들이 나중에 이어지는 건 늦게 알아채요' },
+  },
+  start, next, any: s => { const can = []; for (let k = 0; k < NN; k++) if (!s.b[k]) can.push(k); return can[Math.floor(Math.random()*can.length)]; }, key: s => s.turn + '/' + s.caps + '/' + s.b.join(''), text: (k, s) => B.name(k) + (s && taken(s.b, k, sideOf(s.turn)).length ? '×' : ''),
+  tally: (s, seat) => ({ n: s.caps[seat], of: 5, title: `잡은 쌍 ${s.caps[seat]} / 5` }),
+  why: s => s.reason === 'captures' ? '다섯 쌍을 잡았어요' : s.over === 2 ? '빈칸이 없어요' : '', score: (s, home) => `잡은 쌍 ${s.caps[home]} : ${s.caps[1 - home]}`,
+  from: r => r.mode === 'local' && (() => { let s = start(0); for (const k of r.moves || []) { const q = next(s, k); if (!q) break; s = q; } return s.over !== null && s.over !== 2 && s.over !== (r.result === 'p1' ? 0 : 1); })() ? 1 : 0,
+
+  ask: (s, level) => ai.ask('choose', { b: Array.from(s.b), caps: s.caps }, sideOf(s.turn), LEVELS[level]),
+  ponder(s, level) { const o = LEVELS[level]; if (o.ponder) ai.ponder('choose', { b: Array.from(s.b), caps: s.caps, side: sideOf(s.turn) }, o, 60000); },
+  stop() { ai.cancel(); ai.stopPonder(); },
+  async judge(s, k) {
+    if (s.over !== null) return { x: s.over === 2 ? 0 : s.over ? -6 : 6, sure: true }; if (!s.b.some(v => v)) return { x: .1, best: 180 };
+    const p = sideOf(s.turn), r = await eye.ask('choose', { b: Array.from(s.b), caps: s.caps }, p, look[k]); if (!r || r.move == null) return null;
+    return { x: p*(Math.abs(r.score) > 4e6 ? Math.sign(r.score)*5 : Math.max(-3.4, Math.min(3.4, r.score/SCALE))), best: r.move };
+  },
+  scene(s, prev, k, ui) {
+    const c = [ui.color(0), ui.color(1)], hot = ui.better ?? ui.hot ?? -1;
+    return { size: N, b: Array.from(s.b, v => v ? c[v > 0 ? 0 : 1] : -1), last: ui.better != null ? [] : s.last >= 0 ? [s.last] : [], hot, cross: ui.cross, will: hot >= 0 && !s.b[hot] ? taken(s.b, hot, sideOf(s.turn)) : [], line: s.line };
+  },
+  flat: B.flat, say: B.say, coords: B.coords, picture: (s, home, S) => B.picture(Array.from(s.b, v => v ? (v > 0 ? 0 : 1) ^ home : -1), S),
+  art: StonesScene, demo: [162,178,180,160,220,142,124,144,143,181,198,216,196,197,159,157,123,177,217,117,137,176,179,138,119,195,214,175,174,235,254,215,139,155], demoFrom: 0,
+  hand: api => B.hand(api, { can: may, look: s => ({ b: Array.from(s.b, v => v ? (v > 0 ? 0 : 1) ^ Stage.now.home : -1), turn: s.turn ^ Stage.now.home }) }),
+  sides: sidesOf,
+});
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>

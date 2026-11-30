@@ -1,0 +1,721 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>체스</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0d0f12">
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script>{ let t = 'dark'; try { t = localStorage.getItem('qqq-q-theme') || t; } catch {} if (t !== 'auto') document.documentElement.dataset.theme = t; }</script>
+<script src="../i18n.js" data-dict="chess"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='qazS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='qazw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23qazS)'/%3E%3Cg%3E%3Cpath d='M19 51h27c.4-13.5-.8-20.5-4.6-26.5-2.8-4.5-7.3-7.2-12.2-7.8L25.8 11.5l-2.6 6.6c-3.7 2.8-6.2 7-8.5 12.4-.9 2.2-1.7 4.2-1.2 5.6.8 2.2 3.6 3 5.8 2l4.4-2.5c1.7.3 3.4-.1 4.7-1.1.3 5.4-8.4 8.3-9.4 16.5z' fill='url(%23qazw)' stroke='url(%23qazw)' stroke-width='2' stroke-linejoin='round'/%3E%3Ccircle cx='25' cy='25.5' r='1.9' fill='%231b2029'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+/* the four pieces a pawn can become, beside its square */
+.promo { position: absolute; z-index: 7; display: flex; gap: 2px; padding: 4px; border-radius: 14px; background: light-dark(#fff, #262a32); box-shadow: 0 0 0 1px var(--line-strong), 0 10px 28px rgb(0 0 0 / .4); }
+.promo button { width: 48px; height: 48px; padding: 4px; border: 0; border-radius: 10px; background: none; cursor: pointer; }
+.promo button:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--k) 22%, transparent); outline: none; }
+.promo svg { display: block; width: 100%; height: 100%; fill: var(--k); }
+</style>
+</head>
+<body class="setup pale" style="--vt-title: title-chess">
+<script src="../odds.js"></script>
+<script src="../stage.js"></script>
+<script>Stage.page({ title: '체스', label: '체스 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qazS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qazw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qazS)"/><g class="a1"><path d="M19 51h27c.4-13.5-.8-20.5-4.6-26.5-2.8-4.5-7.3-7.2-12.2-7.8L25.8 11.5l-2.6 6.6c-3.7 2.8-6.2 7-8.5 12.4-.9 2.2-1.7 4.2-1.2 5.6.8 2.2 3.6 3 5.8 2l4.4-2.5c1.7.3 3.4-.1 4.7-1.1.3 5.4-8.4 8.3-9.4 16.5z" fill="url(#qazw)" stroke="url(#qazw)" stroke-width="2" stroke-linejoin="round"/><circle cx="25" cy="25.5" r="1.9" fill="#1b2029"/></g></svg>' });</script>
+<script src="../ai-kit.js"></script>
+<script src="../stage-scene.js"></script>
+<script src="../men-scene.js"></script>
+<script src="../chess-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
+<script>
+// ---------- AI engine (ai-kit.js runs it in a worker: it may not reference page globals) ----------
+// Board: 0x88, square = row * 16 + file, row 0 = rank 8. Pieces: 1 P, 2 N, 3 B, 4 R, 5 Q, 6 K; white positive, black negative.
+// Move: from | to << 7 | promotion piece type << 14. Position: { b (Int8Array 128), t (1 white, -1 black), c (castling bits:
+// 1 K, 2 Q, 4 k, 8 q), ep (square or -1), hm (50-move clock), kW, kB (king squares), h1, h2 (hash, lock), cnt (piece counts) }.
+// choose(state, color, opts) takes the page's position ({ b: 64 strings, c, ep, hm }) and the side to move ('w' | 'b').
+// perft / legal are for tests.
+function chessEngine(K) {
+  const PT_VAL = [0, 100, 320, 330, 500, 900, 0];   // material by piece type
+  const PHASE = [0, 0, 1, 1, 2, 4, 0];              // game phase weight by piece type (24 = all pieces on)
+  const MOB = [0, 0, 4, 4, 2, 1, 0];                // centipawns per reachable square (light mobility term)
+  const PASSED = [0, 10, 15, 25, 45, 75, 0];        // passed pawn bonus by ranks advanced from its start rank
+  const KN = [-33, -31, -18, -14, 14, 18, 31, 33];
+  const KG = [-17, -16, -15, -1, 1, 15, 16, 17];
+  const BD = [-17, -15, 15, 17];
+  const RD = [-16, -1, 1, 16];
+  const QD = BD.concat(RD);
+  // piece-square tables, row 0 = rank 8 as seen by white; black reads them mirrored
+  const PST_MG = [null,
+    [0, 0, 0, 0, 0, 0, 0, 0, 50, 50, 50, 50, 50, 50, 50, 50, 10, 10, 20, 30, 30, 20, 10, 10, 5, 5, 10, 25, 25, 10, 5, 5,
+      0, 0, 0, 20, 20, 0, 0, 0, 5, -5, -10, 0, 0, -10, -5, 5, 5, 10, 10, -20, -20, 10, 10, 5, 0, 0, 0, 0, 0, 0, 0, 0],
+    [-50, -40, -30, -30, -30, -30, -40, -50, -40, -20, 0, 0, 0, 0, -20, -40, -30, 0, 10, 15, 15, 10, 0, -30,
+      -30, 5, 15, 20, 20, 15, 5, -30, -30, 0, 15, 20, 20, 15, 0, -30, -30, 5, 10, 15, 15, 10, 5, -30, -40, -20, 0, 5, 5, 0, -20, -40, -50, -40, -30, -30, -30, -30, -40, -50],
+    [-20, -10, -10, -10, -10, -10, -10, -20, -10, 0, 0, 0, 0, 0, 0, -10, -10, 0, 5, 10, 10, 5, 0, -10,
+      -10, 5, 5, 10, 10, 5, 5, -10, -10, 0, 10, 10, 10, 10, 0, -10, -10, 10, 10, 10, 10, 10, 10, -10, -10, 5, 0, 0, 0, 0, 5, -10, -20, -10, -10, -10, -10, -10, -10, -20],
+    [0, 0, 0, 0, 0, 0, 0, 0, 5, 10, 10, 10, 10, 10, 10, 5, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5,
+      -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, -5, 0, 0, 0, 0, 0, 0, -5, 0, 0, 0, 5, 5, 0, 0, 0],
+    [-20, -10, -10, -5, -5, -10, -10, -20, -10, 0, 0, 0, 0, 0, 0, -10, -10, 0, 5, 5, 5, 5, 0, -10,
+      -5, 0, 5, 5, 5, 5, 0, -5, 0, 0, 5, 5, 5, 5, 0, -5, -10, 5, 5, 5, 5, 5, 0, -10, -10, 0, 5, 0, 0, 0, 0, -10, -20, -10, -10, -5, -5, -10, -10, -20],
+    [-30, -40, -40, -50, -50, -40, -40, -30, -30, -40, -40, -50, -50, -40, -40, -30, -30, -40, -40, -50, -50, -40, -40, -30,
+      -30, -40, -40, -50, -50, -40, -40, -30, -20, -30, -30, -40, -40, -30, -30, -20, -10, -20, -20, -20, -20, -20, -20, -10,
+      20, 20, 0, 0, 0, 0, 20, 20, 20, 30, 10, 0, 0, 10, 30, 20]];
+  const PST_EG = PST_MG.slice();
+  PST_EG[1] = [0, 0, 0, 0, 0, 0, 0, 0, 80, 80, 80, 80, 80, 80, 80, 80, 50, 50, 50, 50, 50, 50, 50, 50, 30, 30, 30, 30, 30, 30, 30, 30,
+    20, 20, 20, 20, 20, 20, 20, 20, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 0, 0, 0, 0, 0, 0, 0, 0];
+  PST_EG[6] = [-50, -40, -30, -20, -20, -30, -40, -50, -30, -20, -10, 0, 0, -10, -20, -30, -30, -10, 20, 30, 30, 20, -10, -30,
+    -30, -10, 30, 40, 40, 30, -10, -30, -30, -10, 30, 40, 40, 30, -10, -30, -30, -10, 20, 30, 30, 20, -10, -30,
+    -30, -30, 0, 0, 0, 0, -30, -30, -50, -30, -30, -30, -30, -30, -30, -50];
+  // castling right lost when a piece leaves or lands on these squares
+  const CM = new Int8Array(128).fill(15);
+  CM[112] = 13; CM[119] = 14; CM[116] = 12; CM[0] = 7; CM[7] = 11; CM[4] = 3;
+  const [ZP1, ZP2] = K.zobrist(12 * 128), [ZS1, ZS2] = K.zobrist(1), [ZC1, ZC2] = K.zobrist(16), [ZE1, ZE2] = K.zobrist(8);
+  // undo stack: play() pushes one entry, undo() pops it (the kit always undoes in last-in first-out order)
+  const SZ = 512;
+  const uCap = new Int8Array(SZ), uECap = new Int8Array(SZ), uCas = new Int8Array(SZ), uEp = new Int16Array(SZ);
+  const uHm = new Int16Array(SZ), uKW = new Int16Array(SZ), uKB = new Int16Array(SZ), uH1 = new Int32Array(SZ), uH2 = new Int32Array(SZ);
+  let sp = 0;
+  const PF = new Int8Array(16);   // pawns per file: white at 0..7, black at 8..15
+
+  function hashPiece(s, sq, p) {
+    const i = (p > 0 ? p - 1 : 5 - p) * 128 + sq;
+    s.h1 ^= ZP1[i]; s.h2 ^= ZP2[i];
+  }
+  // is square sq attacked by colour `by` (1 white, -1 black)?
+  function attacked(b, sq, by) {
+    const pd = by === 1 ? 16 : -16;   // a white pawn attacking sq stands one row below it, a black one above
+    for (const o of [pd - 1, pd + 1]) { const q = sq + o; if (!(q & 0x88) && b[q] === by) return true; }
+    for (const o of KN) { const q = sq + o; if (!(q & 0x88) && b[q] === 2 * by) return true; }
+    for (const o of KG) { const q = sq + o; if (!(q & 0x88) && b[q] === 6 * by) return true; }
+    for (const o of BD) {
+      let q = sq + o;
+      while (!(q & 0x88)) { const p = b[q]; if (p) { if (p === 3 * by || p === 5 * by) return true; break; } q += o; }
+    }
+    for (const o of RD) {
+      let q = sq + o;
+      while (!(q & 0x88)) { const p = b[q]; if (p) { if (p === 4 * by || p === 5 * by) return true; break; } q += o; }
+    }
+    return false;
+  }
+  function inCheck(s) { return attacked(s.b, s.t > 0 ? s.kW : s.kB, -s.t); }
+  // after play() the mover is the side not to move: its king must not be attacked by the side to move
+  function illegal(s) { return attacked(s.b, -s.t > 0 ? s.kW : s.kB, s.t); }
+
+  // make a move in place; returns the undo token (the stack slot)
+  function play(s, m) {
+    const from = m & 127, to = (m >> 7) & 127, pr = (m >> 14) & 7;
+    const b = s.b, p = b[from], cap = b[to], ty = p > 0 ? p : -p, w = p > 0;
+    const k = sp++;
+    uCap[k] = cap; uECap[k] = 0; uCas[k] = s.c; uEp[k] = s.ep; uHm[k] = s.hm; uKW[k] = s.kW; uKB[k] = s.kB; uH1[k] = s.h1; uH2[k] = s.h2;
+    s.h1 ^= ZC1[s.c]; s.h2 ^= ZC2[s.c];
+    if (s.ep >= 0) { s.h1 ^= ZE1[s.ep & 7]; s.h2 ^= ZE2[s.ep & 7]; }
+    if (ty === 1 && to === s.ep && !cap) {   // en passant: the pawn beside the moving pawn goes
+      const e = w ? to + 16 : to - 16, ec = b[e];
+      uECap[k] = ec; b[e] = 0; hashPiece(s, e, ec); s.cnt[ec + 6]--;
+    }
+    if (cap) { hashPiece(s, to, cap); s.cnt[cap + 6]--; }
+    hashPiece(s, from, p); b[from] = 0; s.cnt[p + 6]--;
+    const np = pr ? (w ? pr : -pr) : p;
+    b[to] = np; hashPiece(s, to, np); s.cnt[np + 6]++;
+    if (ty === 6 && (to - from === 2 || from - to === 2)) {   // castling: the rook follows
+      const rf = to > from ? to + 1 : to - 2, rt = (from + to) >> 1, rk = b[rf];
+      hashPiece(s, rf, rk); b[rf] = 0; b[rt] = rk; hashPiece(s, rt, rk);
+    }
+    s.c &= CM[from] & CM[to];
+    s.ep = ty === 1 && (to - from === 32 || from - to === 32) ? (from + to) >> 1 : -1;
+    s.hm = ty === 1 || cap ? 0 : s.hm + 1;
+    if (ty === 6) { if (w) s.kW = to; else s.kB = to; }
+    s.h1 ^= ZC1[s.c]; s.h2 ^= ZC2[s.c];
+    if (s.ep >= 0) { s.h1 ^= ZE1[s.ep & 7]; s.h2 ^= ZE2[s.ep & 7]; }
+    s.h1 ^= ZS1[0]; s.h2 ^= ZS2[0];
+    s.t = -s.t;
+    return k;
+  }
+  function undo(s, m, k) {
+    const from = m & 127, to = (m >> 7) & 127, pr = (m >> 14) & 7;
+    const b = s.b;
+    s.t = -s.t;
+    const w = s.t > 0, np = b[to], p = pr ? (w ? 1 : -1) : np, ty = p > 0 ? p : -p;
+    if (ty === 6 && (to - from === 2 || from - to === 2)) {
+      const rf = to > from ? to + 1 : to - 2, rt = (from + to) >> 1;
+      b[rf] = b[rt]; b[rt] = 0;
+    }
+    b[from] = p; b[to] = uCap[k];
+    if (uECap[k]) { b[w ? to + 16 : to - 16] = uECap[k]; s.cnt[uECap[k] + 6]++; }
+    if (uCap[k]) s.cnt[uCap[k] + 6]++;
+    s.cnt[np + 6]--; s.cnt[p + 6]++;
+    s.c = uCas[k]; s.ep = uEp[k]; s.hm = uHm[k]; s.kW = uKW[k]; s.kB = uKB[k]; s.h1 = uH1[k]; s.h2 = uH2[k];
+    sp = k;
+  }
+  function castles(s, sq, t, out) {
+    const b = s.b, base = t > 0 ? 112 : 0;
+    if (sq !== base + 4 || attacked(b, sq, -t)) return;
+    const ks = t > 0 ? 1 : 4, qs = t > 0 ? 2 : 8, rook = 4 * t;
+    if ((s.c & ks) && !b[base + 5] && !b[base + 6] && b[base + 7] === rook && !attacked(b, base + 5, -t) && !attacked(b, base + 6, -t))
+      out.push(sq | (base + 6) << 7);
+    if ((s.c & qs) && !b[base + 1] && !b[base + 2] && !b[base + 3] && b[base] === rook && !attacked(b, base + 3, -t) && !attacked(b, base + 2, -t))
+      out.push(sq | (base + 2) << 7);
+  }
+  // pseudo-legal moves into out; noisy: captures and promotions only
+  function gen(s, noisy, out) {
+    const b = s.b, t = s.t, dir = -16 * t, promoRow = t > 0 ? 0 : 7, startRow = t > 0 ? 6 : 1;
+    for (let sq = 0; sq < 128; sq++) {
+      if (sq & 0x88) { sq += 7; continue; }
+      const p = b[sq];
+      if (!p || (p > 0) !== (t > 0)) continue;
+      const ty = p > 0 ? p : -p;
+      if (ty === 1) {
+        const r1 = sq + dir, promo = (r1 >> 4) === promoRow;
+        if (!(r1 & 0x88) && !b[r1]) {
+          if (promo) for (const pt of [5, 4, 3, 2]) out.push(sq | r1 << 7 | pt << 14);
+          else if (!noisy) {
+            out.push(sq | r1 << 7);
+            if ((sq >> 4) === startRow && !b[r1 + dir]) out.push(sq | (r1 + dir) << 7);
+          }
+        }
+        for (const o of [dir - 1, dir + 1]) {
+          const q = sq + o;
+          if (q & 0x88) continue;
+          const v = b[q];
+          if (v ? (v > 0) !== (t > 0) : q === s.ep) {
+            if (promo) for (const pt of [5, 4, 3, 2]) out.push(sq | q << 7 | pt << 14);
+            else out.push(sq | q << 7);
+          }
+        }
+      } else if (ty === 2 || ty === 6) {
+        for (const o of (ty === 2 ? KN : KG)) {
+          const q = sq + o;
+          if (q & 0x88) continue;
+          const v = b[q];
+          if (v) { if ((v > 0) !== (t > 0)) out.push(sq | q << 7); }
+          else if (!noisy) out.push(sq | q << 7);
+        }
+        if (ty === 6 && !noisy) castles(s, sq, t, out);
+      } else {
+        const offs = ty === 3 ? BD : ty === 4 ? RD : QD;
+        for (const o of offs) {
+          let q = sq + o;
+          while (!(q & 0x88)) {
+            const v = b[q];
+            if (v) { if ((v > 0) !== (t > 0)) out.push(sq | q << 7); break; }
+            if (!noisy) out.push(sq | q << 7);
+            q += o;
+          }
+        }
+      }
+    }
+  }
+  // legal moves: captures (most valuable victim, least valuable attacker) and promotions first, then quiet moves
+  function build(s, noisy) {
+    const pl = [], caps = [], quiet = [], b = s.b;
+    gen(s, noisy, pl);
+    for (const m of pl) {
+      const from = m & 127, to = (m >> 7) & 127, pr = m >> 14;
+      const vic = b[to] ? Math.abs(b[to]) : (Math.abs(b[from]) === 1 && to === s.ep ? 1 : 0);
+      const k = play(s, m), ok = !illegal(s);
+      undo(s, m, k);
+      if (!ok) continue;
+      if (vic || pr) caps.push([PT_VAL[vic] * 16 - PT_VAL[Math.abs(b[from])] / 100 + (pr ? 2000 : 0), m]);
+      else quiet.push(m);
+    }
+    caps.sort((x, y) => y[0] - x[0]);
+    const out = caps.map(x => x[1]);
+    return noisy ? out : out.concat(quiet);
+  }
+  function hasLegal(s) {
+    const pl = [];
+    gen(s, false, pl);
+    for (const m of pl) { const k = play(s, m), ok = !illegal(s); undo(s, m, k); if (ok) return true; }
+    return false;
+  }
+  function insufficient(s) {
+    const c = s.cnt;
+    if (c[7] || c[5] || c[10] || c[2] || c[11] || c[1]) return false;   // a pawn, rook or queen is left
+    if (c[8] + c[4] + c[9] + c[3] <= 1) return true;                     // K v K, K + minor v K
+    if (c[8] + c[4] > 0) return false;                                   // two or more minors with a knight
+    let par = -1;                                                        // only bishops: all on one colour
+    for (let sq = 0; sq < 128; sq++) {
+      if (sq & 0x88) { sq += 7; continue; }
+      const p = s.b[sq];
+      if (p === 3 || p === -3) {
+        const q = ((sq >> 4) + (sq & 7)) & 1;
+        if (par < 0) par = q; else if (par !== q) return false;
+      }
+    }
+    return true;
+  }
+  function reach(b, sq, ty, w) {   // squares a piece could move to (not onto its own pieces)
+    let n = 0;
+    if (ty === 2) {
+      for (const o of KN) { const q = sq + o; if (!(q & 0x88) && (!b[q] || (b[q] > 0) !== w)) n++; }
+      return n;
+    }
+    for (const o of (ty === 3 ? BD : ty === 4 ? RD : QD)) {
+      let q = sq + o;
+      while (!(q & 0x88)) {
+        const v = b[q];
+        if (v && (v > 0) === w) break;
+        n++;
+        if (v) break;
+        q += o;
+      }
+    }
+    return n;
+  }
+  // static evaluation for the side to move: material, piece-square tables (tapered), bishop pair,
+  // pawn structure (doubled, isolated, passed), light mobility
+  function evaluate(s) {
+    const b = s.b;
+    let mg = 0, eg = 0, ph = 0, wb = 0, bb = 0;
+    PF.fill(0);
+    for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
+      const sq = r * 16 + f, p = b[sq];
+      if (!p) continue;
+      const w = p > 0, ty = w ? p : -p, sg = w ? 1 : -1, idx = (w ? r : 7 - r) * 8 + f;
+      mg += sg * (PT_VAL[ty] + PST_MG[ty][idx]);
+      eg += sg * (PT_VAL[ty] + PST_EG[ty][idx]);
+      ph += PHASE[ty];
+      if (ty === 1) PF[(w ? 0 : 8) + f]++;
+      else if (ty === 3) { if (w) wb++; else bb++; }
+      if (MOB[ty]) { const v = sg * reach(b, sq, ty, w) * MOB[ty]; mg += v; eg += v; }
+    }
+    if (wb >= 2) { mg += 30; eg += 50; }
+    if (bb >= 2) { mg -= 30; eg -= 50; }
+    for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
+      const sq = r * 16 + f, p = b[sq];
+      if (p !== 1 && p !== -1) continue;
+      const w = p > 0, sg = w ? 1 : -1, own = w ? 0 : 8;
+      let pen = 0;
+      if (PF[own + f] > 1) pen += 10;
+      const adj = (f > 0 ? PF[own + f - 1] : 0) + (f < 7 ? PF[own + f + 1] : 0);
+      if (!adj) pen += 15;
+      let passed = true;
+      for (let ff = Math.max(0, f - 1); ff <= Math.min(7, f + 1) && passed; ff++) {
+        for (let rr = w ? 0 : r + 1; rr < (w ? r : 8); rr++) if (b[rr * 16 + ff] === -p) { passed = false; break; }
+      }
+      const bonus = passed ? PASSED[Math.max(0, Math.min(6, w ? 6 - r : r - 1))] : 0;
+      mg += sg * (bonus - pen);
+      eg += sg * (2 * bonus - pen);
+    }
+    const phase = ph > 24 ? 24 : ph;
+    const v = ((mg * phase + eg * (24 - phase)) / 24) | 0;
+    return s.t > 0 ? v : -v;
+  }
+  function over(s) {
+    if (!hasLegal(s)) return inCheck(s) ? -1 : 0;
+    if (s.hm >= 100) return 0;
+    if (insufficient(s)) return 0;
+    return null;
+  }
+  // st: the page's position ({ b: 64 strings, c, ep, hm }); color: the side to move, 'w' | 'b' (tests may leave it out)
+  function fromState(st, color) {
+    const s = { b: new Int8Array(128), t: (color === undefined ? st.t : color) === 'b' ? -1 : 1, c: 0, ep: -1, hm: st.hm | 0, kW: 0, kB: 0, h1: 0, h2: 0, cnt: new Int8Array(13) };
+    const TYPES = 'pnbrqk';
+    for (let i = 0; i < 64; i++) {
+      const ch = st.b[i];
+      if (!ch) continue;
+      const w = ch === ch.toUpperCase(), ty = TYPES.indexOf(ch.toLowerCase()) + 1, sq = (i >> 3) * 16 + (i & 7), p = w ? ty : -ty;
+      s.b[sq] = p; s.cnt[p + 6]++;
+      if (ty === 6) { if (w) s.kW = sq; else s.kB = sq; }
+    }
+    for (const ch of st.c || '') s.c |= ch === 'K' ? 1 : ch === 'Q' ? 2 : ch === 'k' ? 4 : ch === 'q' ? 8 : 0;
+    if (st.ep >= 0) s.ep = (st.ep >> 3) * 16 + (st.ep & 7);
+    for (let sq = 0; sq < 128; sq++) if (!(sq & 0x88) && s.b[sq]) hashPiece(s, sq, s.b[sq]);
+    if (s.t < 0) { s.h1 ^= ZS1[0]; s.h2 ^= ZS2[0]; }
+    s.h1 ^= ZC1[s.c]; s.h2 ^= ZC2[s.c];
+    if (s.ep >= 0) { s.h1 ^= ZE1[s.ep & 7]; s.h2 ^= ZE2[s.ep & 7]; }
+    return s;
+  }
+  function count(s, d) {
+    if (d === 0) return 1;
+    const ms = build(s, false);
+    if (d === 1) return ms.length;
+    let n = 0;
+    for (const m of ms) { const k = play(s, m); n += count(s, d - 1); undo(s, m, k); }
+    return n;
+  }
+  const G = {
+    moves: s => build(s, false),
+    noisy: s => build(s, true),
+    play, undo,
+    eval: evaluate,
+    over,
+    hash: s => s.h1, lock: s => s.h2,
+  };
+  return {
+    choose(st, color, opts) { return K.search(fromState(st, color), G, opts).move; },
+    // the page's analysis panel: the search score for the side to move (centipawns) and the depth it reached
+    analyze(st, color, opts) { const r = K.search(fromState(st, color), G, Object.assign({ full: true }, opts)); return { score: r.score, depth: r.depth, move: r.move }; },
+    // for tests: legal moves of a position as integers, and the node count of a perft
+    legal(st, color) { return build(fromState(st, color), false); },
+    perft(st, depth, color) { return count(fromState(st, color), depth); },
+  };
+}
+
+// ---------- rules (pure functions, no DOM) ----------
+/* BEGIN ENGINE */
+// Board: 64 strings, index 0 = a8 ... 63 = h1 (row 0 is rank 8). White pieces are upper case, black lower case, '' = empty.
+// Move: { f, t, cap, pr, ep, cas }: from, to, captured piece ('' if none), promotion letter (lower case), en passant, castling side ('K' | 'Q' | '').
+const FILES = 'abcdefgh';
+const START_B = ('rnbqkbnr' + 'pppppppp' + '.'.repeat(32) + 'PPPPPPPP' + 'RNBQKBNR').split('').map(c => (c === '.' ? '' : c));
+const START_MAT = 39;   // material value of one full set: 8 pawns, 2 knights, 2 bishops, 2 rooks, 1 queen
+const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+const KN = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
+const KG = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+const RD = [[-1, 0], [1, 0], [0, -1], [0, 1]], BD = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+const sqName = i => FILES[i & 7] + (8 - (i >> 3));
+const isW = p => p < 'a';                       // only for a non-empty piece
+const colOf = p => (isW(p) ? 'w' : 'b');
+const oppOf = c => (c === 'w' ? 'b' : 'w');
+const mv = (f, t, cap = '', pr = '', ep = false, cas = '') => ({ f, t, cap, pr, ep, cas });
+const uci = m => sqName(m.f) + sqName(m.t) + (m.pr || '');
+
+function attacked(b, sq, by) {   // is square sq attacked by colour `by`?
+  const r = sq >> 3, c = sq & 7;
+  const at = (rr, cc) => (rr < 0 || rr > 7 || cc < 0 || cc > 7 ? '' : b[rr * 8 + cc]);
+  const mine = p => !!p && colOf(p) === by;
+  const pr = by === 'w' ? r + 1 : r - 1;      // a white pawn attacks upwards, so it sits one row below the target
+  for (const dc of [-1, 1]) { const p = at(pr, c + dc); if (mine(p) && p.toLowerCase() === 'p') return true; }
+  for (const [dr, dc] of KN) { const p = at(r + dr, c + dc); if (mine(p) && p.toLowerCase() === 'n') return true; }
+  for (const [dr, dc] of KG) { const p = at(r + dr, c + dc); if (mine(p) && p.toLowerCase() === 'k') return true; }
+  for (const [dirs, names] of [[RD, 'rq'], [BD, 'bq']]) for (const [dr, dc] of dirs) {
+    let rr = r + dr, cc = c + dc;
+    while (rr >= 0 && rr < 8 && cc >= 0 && cc < 8) {
+      const p = b[rr * 8 + cc];
+      if (p) { if (mine(p) && names.includes(p.toLowerCase())) return true; break; }
+      rr += dr; cc += dc;
+    }
+  }
+  return false;
+}
+const kingSq = (b, c) => b.indexOf(c === 'w' ? 'K' : 'k');
+const inCheck = (b, c) => { const k = kingSq(b, c); return k >= 0 && attacked(b, k, oppOf(c)); };
+
+// pseudo-legal moves (own king may still be left in check)
+function pseudo(st) {
+  const b = st.b, me = st.t, opp = oppOf(me), out = [];
+  const own = p => !!p && colOf(p) === me;
+  const foe = p => !!p && colOf(p) === opp;
+  for (let f = 0; f < 64; f++) {
+    const p = b[f]; if (!own(p)) continue;
+    const r = f >> 3, c = f & 7, pt = p.toLowerCase();
+    if (pt === 'p') {
+      const dir = me === 'w' ? -1 : 1, r1 = r + dir;
+      if (r1 < 0 || r1 > 7) continue;
+      const promo = r1 === (me === 'w' ? 0 : 7);
+      const add = (t, cap, ep) => { if (promo) for (const pr of 'qrbn') out.push(mv(f, t, cap, pr, ep)); else out.push(mv(f, t, cap, '', ep)); };
+      if (!b[r1 * 8 + c]) {
+        add(r1 * 8 + c, '', false);
+        if (r === (me === 'w' ? 6 : 1) && !b[(r + 2 * dir) * 8 + c]) out.push(mv(f, (r + 2 * dir) * 8 + c));
+      }
+      for (const dc of [-1, 1]) {
+        const c2 = c + dc; if (c2 < 0 || c2 > 7) continue;
+        const t = r1 * 8 + c2;
+        if (foe(b[t])) add(t, b[t], false);
+        else if (t === st.ep && b[r * 8 + c2] && b[r * 8 + c2].toLowerCase() === 'p') out.push(mv(f, t, b[r * 8 + c2], '', true));
+      }
+    } else if (pt === 'n' || pt === 'k') {
+      for (const [dr, dc] of (pt === 'n' ? KN : KG)) {
+        const rr = r + dr, cc = c + dc; if (rr < 0 || rr > 7 || cc < 0 || cc > 7) continue;
+        const t = rr * 8 + cc; if (!own(b[t])) out.push(mv(f, t, b[t]));
+      }
+      if (pt === 'k' && f === (me === 'w' ? 60 : 4) && !attacked(b, f, opp)) {
+        const R = me === 'w' ? 'R' : 'r', ks = me === 'w' ? 'K' : 'k', qs = me === 'w' ? 'Q' : 'q';
+        if (st.c.includes(ks) && b[f + 3] === R && !b[f + 1] && !b[f + 2] && !attacked(b, f + 1, opp) && !attacked(b, f + 2, opp))
+          out.push(mv(f, f + 2, '', '', false, 'K'));
+        if (st.c.includes(qs) && b[f - 4] === R && !b[f - 1] && !b[f - 2] && !b[f - 3] && !attacked(b, f - 1, opp) && !attacked(b, f - 2, opp))
+          out.push(mv(f, f - 2, '', '', false, 'Q'));
+      }
+    } else {
+      for (const [dr, dc] of (pt === 'b' ? BD : pt === 'r' ? RD : [...RD, ...BD])) {
+        let rr = r + dr, cc = c + dc;
+        while (rr >= 0 && rr < 8 && cc >= 0 && cc < 8) {
+          const t = rr * 8 + cc;
+          if (own(b[t])) break;
+          out.push(mv(f, t, b[t]));
+          if (b[t]) break;
+          rr += dr; cc += dc;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function applyMove(st, m) {
+  const b = st.b.slice(), me = st.t, p = b[m.f], pt = p.toLowerCase();
+  b[m.f] = '';
+  if (m.ep) b[(m.f >> 3) * 8 + (m.t & 7)] = '';
+  if (m.cas) {
+    const base = me === 'w' ? 56 : 0;
+    const rf = m.cas === 'K' ? base + 7 : base, rt = m.cas === 'K' ? base + 5 : base + 3;
+    b[rt] = b[rf]; b[rf] = '';
+  }
+  b[m.t] = m.pr ? (me === 'w' ? m.pr.toUpperCase() : m.pr) : p;
+  let c = st.c;
+  const rm = ch => { c = c.split(ch).join(''); };
+  if (pt === 'k') { rm(me === 'w' ? 'K' : 'k'); rm(me === 'w' ? 'Q' : 'q'); }
+  for (const sq of [m.f, m.t]) { if (sq === 63) rm('K'); else if (sq === 56) rm('Q'); else if (sq === 7) rm('k'); else if (sq === 0) rm('q'); }
+  const dbl = pt === 'p' && Math.abs(m.t - m.f) === 16;
+  return { b, t: oppOf(me), c, ep: dbl ? (m.f + m.t) >> 1 : -1, hm: (pt === 'p' || m.cap || m.ep) ? 0 : st.hm + 1 };
+}
+function legalMoves(st) { return pseudo(st).filter(m => !inCheck(applyMove(st, m).b, st.t)); }
+
+// position key for threefold repetition (en passant only counts when a capture is possible)
+function keyOf(st) {
+  const ep = st.ep >= 0 && pseudo(st).some(m => m.ep) ? st.ep : '-';
+  return st.b.map(p => p || '.').join('') + st.t + (st.c || '-') + ep;
+}
+function insufficient(b) {
+  let knights = 0, bishops = 0, parity = -1, same = true, other = 0;
+  for (let i = 0; i < 64; i++) {
+    const p = b[i]; if (!p) continue;
+    const pt = p.toLowerCase(); if (pt === 'k') continue;
+    if (pt === 'p' || pt === 'r' || pt === 'q') return false;
+    other++;
+    if (pt === 'n') knights++;
+    else { bishops++; const par = ((i >> 3) + (i & 7)) & 1; if (parity < 0) parity = par; else if (par !== parity) same = false; }
+  }
+  if (other <= 1) return true;                       // K v K, K+minor v K
+  return knights === 0 && same;                      // only bishops, all on one colour
+}
+// game end after a move: { res: 'w' | 'b' | 'd', why } or null
+function endOf(st, keys) {
+  if (!legalMoves(st).length) return inCheck(st.b, st.t) ? { res: oppOf(st.t), why: 'mate' } : { res: 'd', why: 'stale' };
+  if (st.hm >= 100) return { res: 'd', why: 'fifty' };
+  if (insufficient(st.b)) return { res: 'd', why: 'material' };
+  const k = keys[keys.length - 1];
+  if (keys.filter(x => x === k).length >= 3) return { res: 'd', why: 'repeat' };
+  return null;
+}
+function sanOf(st, m, L) {
+  if (m.cas) return m.cas === 'K' ? 'O-O' : 'O-O-O';
+  const p = st.b[m.f], pt = p.toUpperCase(), cap = m.cap || m.ep;
+  if (pt === 'P') {
+    let s = cap ? FILES[m.f & 7] + 'x' : '';
+    s += sqName(m.t);
+    if (m.pr) s += '=' + m.pr.toUpperCase();
+    return s;
+  }
+  let s = pt;
+  if (pt !== 'K') {
+    const others = L.filter(x => x.t === m.t && x.f !== m.f && st.b[x.f].toUpperCase() === pt);
+    if (others.length) {
+      const sf = others.some(x => (x.f & 7) === (m.f & 7)), sr = others.some(x => (x.f >> 3) === (m.f >> 3));
+      if (!sf) s += FILES[m.f & 7];
+      else if (!sr) s += 8 - (m.f >> 3);
+      else s += FILES[m.f & 7] + (8 - (m.f >> 3));
+    }
+  }
+  return s + (cap ? 'x' : '') + sqName(m.t);
+}
+function startG() {
+  const st = { b: START_B.slice(), t: 'w', c: 'KQkq', ep: -1, hm: 0 };
+  return { st, keys: [keyOf(st)], moves: [], sans: [], last: null, over: null };
+}
+// G = game snapshot: { st, keys (positions so far), moves (uci), sans, last (move), over }
+function stepG(G, m, L = legalMoves(G.st)) {
+  const san = sanOf(G.st, m, L), st = applyMove(G.st, m), keys = G.keys.concat([keyOf(st)]), over = endOf(st, keys);
+  const suffix = over && over.why === 'mate' ? '#' : inCheck(st.b, st.t) ? '+' : '';
+  return { st, keys, moves: G.moves.concat([uci(m)]), sans: G.sans.concat([san + suffix]), last: m, over };
+}
+// replays a uci move list; null if a move is illegal or comes after the game ended
+function replayList(list) {
+  let G = startG();
+  for (const u of list) {
+    if (G.over) return null;
+    const L = legalMoves(G.st), m = L.find(x => uci(x) === u);
+    if (!m) return null;
+    G = stepG(G, m, L);
+  }
+  return G;
+}
+// Online fair play: the colour that made each move of a list, or null if any move is illegal (uses only locals)
+function sidesOf(list) {
+  if (!Array.isArray(list)) return null;
+  let G = startG(); const out = [];
+  for (const u of list) {
+    if (typeof u !== 'string' || G.over) return null;
+    const L = legalMoves(G.st), m = L.find(x => uci(x) === u);
+    if (!m) return null;
+    out.push(G.st.t); G = stepG(G, m, L);
+  }
+  return out;
+}
+/* END ENGINE */
+
+// AI levels (ai-kit.js, in a worker). hard keeps reading the position while the player thinks (ponder).
+const LEVELS = {
+  easy: { time: 300, maxDepth: 2, noise: 120 },
+  normal: { time: 900, maxDepth: 64 },
+  hard: { time: 3000, maxDepth: 64, lmr: true, ponder: true },
+  // online: Stockfish 19 in the page (web/stockfish/), else chess-api.com / stockfish.online, else the normal engine
+  online: { time: 900, maxDepth: 64, online: true },
+};
+// chess-api.com (POST /v1, Stockfish 19 NNUE). The request carries only the position (FEN), no user data.
+const ONLINE = { url: 'https://chess-api.com/v1', depth: 18, maxThinkingTime: 100, timeoutMs: 20000,
+  url2: 'https://stockfish.online/api/s/v2.php', depth2: 12 };
+function toFen(st, fullmove) {
+  const rows = [];
+  for (let r = 0; r < 8; r++) {
+    let s = '', n = 0;
+    for (let f = 0; f < 8; f++) { const ch = st.b[r * 8 + f]; if (!ch) n++; else { if (n) s += n; n = 0; s += ch; } }
+    rows.push(n ? s + n : s);
+  }
+  const ep = st.ep >= 0 ? String.fromCharCode(97 + (st.ep & 7)) + (8 - (st.ep >> 3)) : '-';
+  return `${rows.join('/')} ${st.t} ${st.c || '-'} ${ep} ${st.hm || 0} ${fullmove}`;
+}
+// Stockfish 19 (lite, single thread, WebAssembly: web/stockfish/, GPL-3.0) runs inside this page, on the phone itself.
+// One worker for the page's life; asked one position at a time (a new question first stops the old one).
+const SF = { url: '../stockfish/stockfish-19-lite-single.js', ms: 1500, w: null, ready: null, busy: Promise.resolve() };
+function sfStart() {
+  if (SF.ready) return SF.ready;
+  SF.ready = new Promise((ok, no) => {
+    let w; try { w = new Worker(SF.url); } catch (e) { return no(e); }
+    SF.w = w;
+    const lines = [], waiters = [];
+    w.onmessage = e => { const s = String(e.data); for (const f of waiters.slice()) f(s); lines.push(s); };
+    w.onerror = () => { SF.ready = null; SF.w = null; no(new Error('stockfish worker')); };
+    SF.wait = (re, ms) => new Promise((res, rej) => {
+      const t = setTimeout(() => { waiters.splice(waiters.indexOf(f), 1); rej(new Error('timeout')); }, ms);
+      const f = s => { if (re.test(s)) { clearTimeout(t); waiters.splice(waiters.indexOf(f), 1); res(s); } };
+      waiters.push(f);
+    });
+    (async () => {
+      w.postMessage('uci'); await SF.wait(/^uciok/, 20000);
+      w.postMessage('setoption name Hash value 16');
+      w.postMessage('isready'); await SF.wait(/^readyok/, 20000);
+      ok(w);
+    })().catch(e => { SF.ready = null; try { w.terminate(); } catch {} SF.w = null; no(e); });
+  });
+  return SF.ready;
+}
+// the engine's best move as a legal move, or null when it is not available (no Worker, no wasm, error)
+async function localStockfish(st, fullmove) {
+  try {
+    const w = await sfStart();
+    const run = SF.busy.catch(() => {}).then(async () => {
+      w.postMessage('position fen ' + toFen(st, fullmove));
+      const done = SF.wait(/^bestmove /, SF.ms + 15000);
+      w.postMessage('go movetime ' + SF.ms);
+      return (await done).split(' ')[1];
+    });
+    SF.busy = run;
+    const u = await run;
+    return legalMoves(st).find(x => uci(x) === u) || null;
+  } catch { return null; }
+}
+// the online engines' move as a legal move of this position, or null (no network, error, timeout, illegal reply).
+// Two public Stockfish services are asked at once and the first usable answer wins: chess-api.com is often queued
+// for minutes, stockfish.online answers in about ten seconds.
+async function onlineMove(st, fullmove) {
+  const mine = await localStockfish(st, fullmove);
+  if (mine) return mine;
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), ONLINE.timeoutMs), fen = toFen(st, fullmove);
+  const legal = u => legalMoves(st).find(x => uci(x) === u) || null;
+  const viaChessApi = async () => {
+    const r = await fetch(ONLINE.url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fen, variants: 1, depth: ONLINE.depth, maxThinkingTime: ONLINE.maxThinkingTime }), signal: ctl.signal });
+    const j = r.ok ? await r.json() : null;
+    const m = j && typeof j.move === 'string' ? legal(j.move) : null;
+    if (!m) throw 0; return m;
+  };
+  const viaStockfishOnline = async () => {
+    const r = await fetch(ONLINE.url2 + '?depth=' + ONLINE.depth2 + '&fen=' + encodeURIComponent(fen), { signal: ctl.signal });
+    const j = r.ok ? await r.json() : null;
+    const m = j && j.success && typeof j.bestmove === 'string' ? legal(j.bestmove.split(' ')[1]) : null;
+    if (!m) throw 0; return m;
+  };
+  try { return await Promise.any([viaChessApi(), viaStockfishOnline()]); }
+  catch { return null; } finally { clearTimeout(tm); ctl.abort(); }
+}
+
+// ---------- the page ----------
+// a position: st = the rules' own state (b: 64 strings, t: the side to move), seat 0 (blue) plays the white side and moves first. A move is its uci string, 'e2e4', 'e7e8q'
+// The signs on the stones are the black set of chess-pieces/dgra-sheet.svg (CC0, see LICENSE.txt there), each piece joined into one path
+const SIGNS = [
+  'M50 12.6A18.6 18.6 0 0 0 31.4 31.2A18.6 18.6 0 0 0 39 46.2C35.5 47 33.3 48.2 33.3 49.4C33.3 50.9 36.4 52.4 41.4 53.1L40.2 56.5L30.7 81.2C29.2 81.9 27.7 82.6 25.8 83.2C20 85.2 19.4 88.1 18.6 89.3C18.1 90.1 17.3 93.9 17.3 94.8L82.7 94.8C82.7 93.9 81.9 90.1 81.4 89.3C80.6 88.1 80 85.2 74.2 83.2C72.4 82.6 70.8 81.9 69.3 81.2L59.8 56.5L58.6 53.1C63.6 52.4 66.7 50.9 66.7 49.4C66.7 48.2 64.5 47 61 46.2A18.6 18.6 0 0 0 68.6 31.2A18.6 18.6 0 0 0 50 12.6ZM37.9 76.7L62.1 76.7C63.6 76.7 64.9 77.9 64.9 79.6C64.9 81.2 63.6 82.4 62.1 82.4L37.9 82.4C36.4 82.4 35.1 81.2 35.1 79.6C35.1 77.9 36.4 76.7 37.9 76.7Z',
+  'M44.8 11.5C39.4 11.5 33.7 12.5 27.5 14.5C23.2 16.4 22.1 16.9 20 16.6C17.9 16.2 16.8 14.3 16.8 14.3C15.8 15 15.1 16.5 14.5 18.5C13.8 20.4 12.8 23.7 15.4 24.6C20.3 25.1 17.9 25.6 15.7 29.8C11.1 42.3 6 58.1 5.8 70.5C7.4 72.5 16.9 75.5 19 75.4C20.9 75 22.2 72.3 22.2 72.3C26.2 65.8 26.3 66.1 42.6 60C45.9 58.6 46.7 58.2 48 55.3C48.9 53.2 49.3 50.7 48.8 48.5C48.8 47 50.4 44.6 52.4 46.7C57.4 61 40 66.4 36.4 71.4C32.9 76.3 33.5 79.6 33 81.3C32.1 82.1 31.1 82.8 29.8 83.6C25.2 85.9 22.3 87.2 21.7 88.6C21.1 89.5 20.5 93.9 20.5 94.8L93.6 94.8C94 91.2 94.2 87.2 94.2 82.8C94.2 68.3 93.6 56.8 90.4 46.1C85.1 28 67.8 11.2 44.8 11.5ZM24.8 33C24.7 33 24.6 33 24.5 33C23.3 33.1 21.9 34 20.9 35.3C20.1 36.2 19.7 37.4 19.6 38.4C19.4 39.4 19.7 40.2 20.3 40.7C20.9 41.2 21.8 41.2 22.8 40.9C23.7 40.5 24.7 39.8 25.4 38.8C26.2 37.8 26.7 36.7 26.8 35.7C26.9 34.7 26.6 33.8 26 33.4C25.7 33.1 25.3 33 24.8 33ZM10.9 64.7C9.5 63.7 12 59.7 12 59.7C12 59.7 13.7 62 13.3 63.2C12.9 64.1 11.6 65.2 10.9 64.7ZM39.7 14.3L31.3 18.6C46 18.1 56.3 21.3 63.6 26.7C70.9 32.1 75.3 39.8 77.9 48.3C82.9 64.2 79.8 83.3 78.5 94.8L88.3 94.8C88.7 83.2 90.2 64 84.9 47C82.1 37.9 77.2 29.3 69 23.3C61.9 18 52.3 14.6 39.7 14.3ZM58.6 23.1C57.5 23.1 56.6 24 56.6 25.1C56.6 26.2 57.5 27.1 58.6 27.1L74.8 27.1C75.9 27.1 76.8 26.2 76.8 25.1C76.8 24 75.9 23.1 74.8 23.1ZM68.6 32.2C67.6 32.2 66.8 33 66.8 34C66.8 35 67.6 35.8 68.6 35.8L82.3 35.8C83.3 35.8 84.1 35 84.1 34C84.1 33 83.3 32.2 82.3 32.2ZM72.6 41.1C71.6 41.1 70.8 41.9 70.8 42.9C70.8 43.9 71.6 44.8 72.6 44.8L86.3 44.8C87.3 44.8 88.1 43.9 88.1 42.9C88.1 41.9 87.3 41.1 86.3 41.1ZM75 50C74 50 73.2 50.8 73.2 51.9C73.2 52.9 74 53.7 75 53.7L88.7 53.7C89.7 53.7 90.5 52.9 90.5 51.9C90.5 50.8 89.7 50 88.7 50ZM75.9 58.9C74.9 58.9 74.1 59.8 74.1 60.8C74.1 61.8 74.9 62.6 75.9 62.6L89.6 62.6C90.6 62.6 91.4 61.8 91.4 60.8C91.4 59.8 90.6 58.9 89.6 58.9ZM77 67.9C76 67.9 75.2 68.7 75.2 69.7C75.2 70.7 76 71.5 77 71.5L90.7 71.5C91.7 71.5 92.5 70.7 92.5 69.7C92.5 68.7 91.7 67.9 90.7 67.9Z',
+  'M50 5.3C44.8 5.3 40.5 8.9 40.5 13.3C40.5 15.6 41.7 17.9 43.7 19.4C42.5 21.9 38.5 25.9 38.5 25.9C38.5 25.9 32 31.9 29 35.1C22 42.2 18.4 52.5 20.4 58.1C22.4 63.9 27.1 69.6 32 73.9L25.8 79.7L20.9 81.1C19.5 82.9 19.2 84.1 16.5 85.5C11.5 87.7 8.3 87.5 7.6 88.8C7.1 89.7 6.3 93.8 6.3 94.7L93.7 94.7C93.7 93.8 92.9 89.7 92.4 88.8C91.7 87.5 88.5 87.7 83.5 85.5C80.8 84.1 80.4 82.9 79.1 81.1L74.2 79.7L67.8 73.7L67.6 73.5C71.2 70.1 75.4 66.5 77.6 62.8C83.4 53.3 79.3 42.5 64.6 28.1C60.2 23.7 56.7 19.9 56.3 19.4C58.4 17.8 59.5 15.6 59.5 13.3C59.5 8.9 55.3 5.3 50 5.3ZM54.8 13.3C54.8 15.6 52.6 17.4 50 17.4C48.7 17.4 47.5 16.9 46.6 16.2C45.8 15.4 45.2 14.4 45.2 13.3C45.2 12.3 45.8 11.2 46.6 10.5C47.5 9.7 48.7 9.3 50 9.3C52.6 9.3 54.8 11.1 54.8 13.3ZM50 62.3C43.1 62.3 36.9 63.5 32.2 65.6C30.9 66.2 30.4 67.5 31 68.6C31.7 69.7 33.2 70.1 34.5 69.5C38.3 67.9 43.8 66.7 50 66.7C56.2 66.7 61.7 67.9 65.5 69.5C66.8 70.1 68.3 69.7 69 68.6C69.6 67.5 69.1 66.2 67.9 65.6C63.1 63.5 56.9 62.3 50 62.3ZM34 80.2L66 80.2C68 80.2 69.6 81.6 69.6 83.3C69.6 85 68 86.4 66 86.4L34 86.4C32 86.4 30.4 85 30.4 83.3C30.4 81.6 32 80.2 34 80.2ZM48.3 33.5L51.7 33.5C52.4 33.5 53.1 34.1 53.1 34.8L53.1 54.8C53.1 55.5 52.4 56 51.7 56L48.3 56C47.6 56 47 55.5 47 54.8L47 34.8C47 34.1 47.6 33.5 48.3 33.5ZM63.1 43.3L63.1 46.3C63.1 46.9 62.4 47.5 61.6 47.5L38.5 47.5C37.6 47.5 37 46.9 37 46.3L37 43.3C37 42.6 37.6 42.1 38.5 42.1L61.6 42.1C62.4 42.1 63.1 42.6 63.1 43.3Z',
+  'M14.9 14.7L14.9 31.6L28 41.6L28 64.3L21.5 69.9L21.5 76.2C19.6 78.7 19.6 80.3 16.5 82.1C11.5 84.8 8.3 86.2 7.6 87.7C7 88.8 6.3 93.7 6.3 94.7L93.7 94.7C93.7 93.7 93 88.8 92.4 87.7C91.7 86.2 88.5 84.8 83.5 82.1C80.4 80.2 78.4 76 78.4 76L78.4 69.8L72 64.3L72 41.6L85.1 31.6L85.1 14.7L70.3 14.7L70.3 23.5L58.2 23.5L58.2 14.7L41.8 14.7L41.8 23.5L29.5 23.5L29.5 14.7ZM39.1 43.1L60.9 43.1C63 43.1 64.6 44.8 64.6 47C64.6 49.1 63 50.8 60.9 50.8L39.1 50.8C37 50.8 35.4 49.1 35.4 47C35.4 44.8 37 43.1 39.1 43.1ZM39.1 68.1L60.9 68.1C63 68.1 64.6 69.8 64.6 71.9C64.6 74 63 75.7 60.9 75.7L39.1 75.7C37 75.7 35.4 74 35.4 71.9C35.4 69.8 37 68.1 39.1 68.1Z',
+  'M50 5.2C47.9 5.2 45.9 6 44.4 7.5C42.9 9 42.1 11 42.1 13.1C42.1 16.8 44.7 20 48.2 20.8L47.4 25.6C44.4 42.2 42.1 55.5 41.9 55.7C41.8 55.7 40.4 52 34.1 33.6L30.9 24.6C34 23.4 36.1 20.5 36.1 17.1C36.1 15 35.3 13 33.8 11.5C32.3 10 30.3 9.2 28.2 9.2C26.1 9.2 24.1 10 22.6 11.5C21.1 13 20.2 15 20.2 17.1C20.3 21 23 24.2 26.8 24.9C26.6 27.9 26.3 34 25.8 40.8C25.5 49.2 25 56.4 25 57.1C24.8 58.3 21.8 52.6 13.2 34.3L12.9 33.6C15.4 32.2 16.9 29.6 16.9 26.7C16.9 22.3 13.4 18.8 9 18.8C4.6 18.8 1.1 22.3 1.1 26.7C1.1 31 4.5 34.5 8.9 34.6C9.2 37.5 9.6 40.8 10.1 44.7C11.1 53.6 12.2 61.5 12.2 61.8C12.3 62.4 13.9 64.5 15.8 66.8C19.3 71.1 20.4 72.7 22.5 78L23.7 81L22 85.5C20.6 89 20.2 90.2 20.6 90.6C21.3 91.1 22.1 91.5 22.8 91.8L23 91.8L24.1 92.4L24.2 92.4C26 93.1 29.7 94.1 32.5 94.5C33.7 94.6 42.3 94.8 51.6 94.8C67.2 94.6 68.6 94.6 71.4 93.8C72.9 93.4 74.9 92.7 75.8 92.4L76.1 92.2C77.7 91.6 78.2 91.5 79.1 90.9C79.3 90.8 79.4 90.8 79.6 90.4C80 90.1 79.4 88.7 78.2 85.5L76.3 81L77.7 77.8C78.4 76 79.3 73.9 79.6 73.2C79.8 72.5 81.7 69.9 83.8 67.3C85.9 64.8 87.7 62.2 87.8 61.7C87.8 61.1 88.9 53.4 89.9 44.5C90.4 40.7 90.8 37.4 91.3 34.6C95.5 34.5 98.9 31 98.9 26.7C98.9 22.3 95.4 18.8 91 18.8C86.6 18.8 83.1 22.3 83.1 26.7C83.1 29.6 84.7 32.2 87.2 33.6L87 34C85.2 37.8 81.9 44.8 79.4 49.6L75.2 58.3L74.3 43.1C73.9 35.5 73.4 28 73.3 24.9C77.1 24.2 79.8 20.9 79.8 17.1C79.8 15 78.9 13 77.4 11.5C75.9 10 73.9 9.2 71.8 9.2C69.7 9.2 67.7 10 66.2 11.5C64.7 13 63.9 15 63.9 17.1C63.9 20.5 66 23.4 69.1 24.6L65.9 33.6C59.3 52.7 58.2 55.7 58.1 55.5C58.1 55.5 55.6 42.6 52.1 22L51.9 20.8C55.4 20 57.9 16.8 57.9 13.1C57.9 8.8 54.4 5.2 50 5.2ZM91 22.2C88.5 22.2 86.5 24.2 86.5 26.7C86.5 29.2 88.5 31.2 91 31.2C92.2 31.2 93.3 30.7 94.2 29.9C95 29 95.5 27.9 95.5 26.7C95.5 24.2 93.5 22.2 91 22.2ZM9 22.2C6.5 22.2 4.5 24.2 4.5 26.7C4.5 27.9 5 29 5.8 29.9C6.7 30.7 7.8 31.2 9 31.2C11.5 31.2 13.5 29.2 13.5 26.7C13.5 24.2 11.5 22.2 9 22.2ZM71.8 12.6C70.6 12.6 69.5 13.1 68.6 14C67.8 14.8 67.3 16 67.3 17.1C67.3 18.3 67.8 19.5 68.6 20.3C69.5 21.2 70.6 21.6 71.8 21.6C73 21.6 74.2 21.2 75 20.3C75.8 19.5 76.3 18.3 76.3 17.1C76.3 16 75.8 14.8 75 14C74.2 13.1 73 12.6 71.8 12.6ZM28.2 12.6C27 12.6 25.8 13.1 25 14C24.2 14.8 23.7 16 23.7 17.1C23.7 18.3 24.2 19.5 25 20.3C25.8 21.2 27 21.6 28.2 21.6C29.4 21.6 30.5 21.2 31.4 20.3C32.2 19.5 32.7 18.3 32.7 17.1C32.7 16 32.2 14.8 31.4 14C30.5 13.1 29.4 12.6 28.2 12.6ZM50 8.6C48.8 8.6 47.7 9.1 46.8 10C46 10.8 45.5 11.9 45.5 13.1C45.5 15.6 47.5 17.6 50 17.6C52.5 17.6 54.5 15.6 54.5 13.1C54.5 10.7 52.5 8.6 50 8.6ZM50 65.8C41.2 65.8 33.2 67.5 27.2 70.5C25.9 71.2 25.4 72.8 26 74.1C26.3 74.7 26.9 75.2 27.6 75.5C28.2 75.7 29 75.6 29.6 75.3C34.6 72.8 41.9 71.1 50 71.1C58.1 71.1 65.4 72.8 70.4 75.3C71.7 76 73.3 75.4 74 74.1C74.6 72.8 74.1 71.2 72.8 70.5C66.8 67.5 58.8 65.8 50 65.8ZM50 77.9C41.2 77.9 33.2 79.7 27.2 82.7C25.9 83.4 25.4 85 26 86.3C26.3 86.9 26.9 87.4 27.6 87.6C28.2 87.8 29 87.8 29.6 87.5C34.6 85 41.9 83.3 50 83.3C58.1 83.3 65.4 85 70.4 87.5C71.7 88.1 73.3 87.6 74 86.3C74.6 85 74.1 83.4 72.8 82.7C66.8 79.7 58.8 77.9 50 77.9Z',
+  'M46.1 6.5L46.1 12.7L37.1 12.7L37.1 18.9L46.1 18.9L46.1 22.5L43.4 24.8C41.1 26.8 40.6 27.5 39.9 29.6C39.4 30.9 39.1 32.4 39 33.8C22.9 26.6 4 37 4.4 51.9L4.4 51.9C4.6 59 8.5 64.9 14.4 68.3C14.9 68.5 15.2 68.8 15.7 69L15.9 77.6C16.2 84.9 16.3 86.3 17 87C18.7 89.1 27.4 91.8 36.2 93C38.9 93.4 44.6 93.5 50 93.5C55.4 93.5 61.2 93.4 63.8 93C72.7 91.8 81.4 89.1 83.1 87C83.7 86.3 83.9 84.9 84.1 77.6L84.4 69L87 66.9C94.3 61.9 97.9 52.9 94.1 43.7C91.7 38.1 86.5 33.9 79.9 32.2C77.9 31.7 76 31.4 74.1 31.3C73.5 31.3 72.8 31.3 72.1 31.3C68 31.4 64.3 32.4 61 33.8C61 32.5 60.6 30.9 60.2 29.6C59.4 27.5 58.9 26.8 56.6 24.8L53.9 22.5L53.9 18.9L63 18.9L63 12.7L53.9 12.7L53.9 6.5ZM50 68C38 68 27.1 71.1 18.9 76.5C18.3 76.9 17.7 77.7 17.5 78.8C17.2 79.8 17.2 81 17.5 82C17.8 83 18.3 83.8 19 84.2C19.7 84.7 20.5 84.6 21.1 84.2C28.3 79.5 38.6 76.4 50 76.4C61.4 76.4 71.7 79.5 78.9 84.2C79.5 84.6 80.3 84.7 81 84.2C81.7 83.8 82.2 83 82.5 82C83.1 79.9 82.5 77.4 81.1 76.5C72.9 71.1 62 68 50 68ZM18.3 63.4L18.9 63.3L17.9 62.5L16.3 61L14.6 59L13 56.6L11.9 53.9L11.4 51.2L11.8 48.4L13.1 45.8L15 43.5L17.5 41.4L20.3 39.8L23.4 38.7L26.6 38.2L29.6 38.3L32.3 39.1L35.4 41.2L37.9 43.8L39.9 46.9L41.3 50.1L42.2 53.1L42.8 55.6L43.1 57.3L44.4 56.3L41.4 56.1L38 56.3L34.6 56.7L31.3 57.5L27.9 58.6L24.6 60L21.3 61.6ZM19.4 66.1L17.5 65.9L15.9 64.8L14.1 63L12.2 60.7L10.4 58L9.1 54.8L8.5 51.2L9 47.6L10.6 44.3L12.9 41.4L15.8 39L19.1 37.1L22.7 35.9L26.4 35.3L30 35.4L33.5 36.5L37.3 38.9L40.3 42L42.5 45.5L44 49L45.1 52.3L45.7 55L46 56.9L44.9 59.2L41.4 59.1L38.3 59.2L35.2 59.6L32.1 60.4L29 61.4L25.8 62.7L22.7 64.2ZM80.6 66.1L82.5 65.9L84 64.8L85.9 63L87.8 60.7L89.6 58L90.9 54.8L91.5 51.2L91 47.6L89.4 44.3L87.1 41.4L84.2 39L80.9 37.1L77.3 35.9L73.6 35.3L70 35.4L66.5 36.5L62.7 38.9L59.7 42L57.5 45.5L56 49L54.9 52.3L54.3 55L54 56.9L55.1 59.2L58.6 59.1L61.7 59.2L64.8 59.6L67.9 60.4L71 61.4L74.2 62.7L77.3 64.2ZM81.7 63.4L81.1 63.3L82.1 62.5L83.7 61L85.4 59L87 56.6L88.1 53.9L88.6 51.2L88.2 48.4L86.9 45.8L85 43.5L82.5 41.4L79.7 39.8L76.6 38.7L73.4 38.2L70.4 38.3L67.7 39.1L64.6 41.2L62.1 43.8L60.1 46.9L58.7 50.1L57.8 53.1L57.2 55.6L56.9 57.3L55.6 56.3L58.6 56.1L62 56.3L65.4 56.7L68.7 57.5L72.1 58.6L75.4 60L78.7 61.6Z',
+], KINDS = 'pnbrqk';
+const M = MenScene.make({ n: 8, tone: '(mod(id.x + id.y, 2.) < .5 ? .16 : -.30)', kinds: [{ r: .92, h: .9 }, { r: 1, h: 1.1 }, { r: 1, h: 1.1 }, { r: 1, h: 1.1 }, { r: 1.04, h: 1.35 }, { r: 1.04, h: 1.35 }], glyphs: SIGNS, face: 'view', size: .76, name: sqName, pace: 1000 });
+const givers = st => { const k = kingSq(st.b, st.t); return [...new Set(pseudo({ ...st, t: oppOf(st.t) }).filter(m => m.t === k).map(m => m.f))]; };      // who gives the check
+const seatOf = c => c === 'b' ? 1 : 0, moves = s => s.L ||= legalMoves(s.st), find = (s, u) => moves(s).find(m => uci(m) === u), pos = s => ({ b: s.st.b, c: s.st.c, ep: s.st.ep, hm: s.st.hm });
+const from1 = (st, keys, n, last, over) => { const check = inCheck(st.b, st.t); return { st, keys, n, last, turn: seatOf(st.t), over: !over ? null : over.res === 'd' ? 2 : seatOf(over.res), reason: over ? over.why : '', check, cry: check && !over ? '체크!' : '' }; };
+const start = () => { const g = startG(); return from1(g.st, g.keys, 0, null, null); };
+function next(s, code) {
+  const m = s.over === null && typeof code === 'string' && find(s, code); if (!m) return null; const st = applyMove(s.st, m), keys = [...s.keys, keyOf(st)], row = m.f & 56;
+  return from1(st, keys, s.n + 1, { path: [m.f, m.t], takes: m.ep ? [[row + (m.t & 7), 0]] : m.cap ? [[m.t, 0]] : [], jump: s.st.b[m.f].toLowerCase() === 'n', also: m.cas === 'K' ? [row + 7, row + 5] : m.cas ? [row, row + 3] : null }, endOf(st, keys));
+}
+const worth = (s, seat) => s.st.b.reduce((n, p) => n + (p && seatOf(colOf(p)) === seat ? VAL[p.toLowerCase()] : 0), 0);
+// the engine answers with an integer (0x88 squares, promotion piece type)
+const fromEngine = e => { const sq = k => FILES[k & 7] + (8 - (k >> 4)); return e == null ? null : sq(e & 127) + sq((e >> 7) & 127) + ['', '', 'n', 'b', 'r', 'q'][e >> 14]; };
+const ai = AIKit.host(chessEngine), eye = AIKit.host(chessEngine), look = [null, { time: 120, maxDepth: 8 }, { time: 420, maxDepth: 14 }], SCALE = 330; let down = false;
+
+// a pawn at the far side: the four pieces beside its square (at a slant over the men there, or under the near edge), nothing else covered. A tap anywhere else takes the move back
+const NAMES = { q: '퀸', r: '룩', b: '비숍', n: '나이트' }; let pick = null;
+function choose(list, k, done) {
+  pick?.(); const lean = StageScene.leans, z = Stage.now.home ? -1 : 1, f = M.at(k), P = StageScene.spot, [u, v] = lean ? P(...f) : [f[0]*z, f[1]*z], far = v < 0, x = 262 + u, y = 262 + (!lean ? v + (far ? 37 : -37) : far ? P(...f, 95)[1] : P(f[0], Math.sign(f[1])*262, -30)[1] + 8), box = document.createElement('div'), wrap = document.querySelector('.board-wrap'), home = Stage.now.game.mode === 'local' ? 0 : Stage.now.home, side = Stage.now.game.line.at.at(-1).turn ^ home;
+  box.className = 'promo c' + side; box.setAttribute('role', 'group'); box.setAttribute('aria-label', '승진할 말을 고르세요');
+  const end = code => { pick = null; box.remove(); removeEventListener('pointerdown', off, true); removeEventListener('keydown', key, true); done(code); }, off = e => { if (!box.contains(e.target)) end(null); }, key = e => { if (e.key === 'Escape') { e.stopPropagation(); end(null); } };
+  for (const p of 'qrbn') { const b = document.createElement('button'); b.type = 'button'; b.title = NAMES[p]; b.setAttribute('aria-label', NAMES[p]); b.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true"><path fill-rule="evenodd" d="${SIGNS[KINDS.indexOf(p)]}"/></svg>`; b.onclick = () => end(list.find(u => u.endsWith(p))); box.append(b); }
+  wrap.append(box); const W = box.offsetWidth/wrap.offsetWidth*524, H = box.offsetHeight/wrap.offsetHeight*524; box.style.left = Math.max(6, Math.min(518 - W, x - W/2))/5.24 + '%'; box.style.top = (far !== lean ? y : y - H)/5.24 + '%';
+  addEventListener('pointerdown', off, true); addEventListener('keydown', key, true); pick = () => end(null); box.firstChild.focus({ preventScroll: true });
+}
+const rules = {
+  from: s => [...new Set(moves(s).map(m => m.f))], choose,
+  to(s, path) { const m = new Map(); if (path.length === 1) for (const q of moves(s)) if (q.f === path[0]) { if (!q.pr) m.set(q.t, uci(q)); else if (m.has(q.t)) m.get(q.t).push(uci(q)); else m.set(q.t, [uci(q)]); } return m; },
+  why: (s, k) => s.check && s.st.b[k] && colOf(s.st.b[k]) === s.st.t && !moves(s).some(m => m.f === k) ? '체크를 먼저 막아야 해요' : '',
+};
+
+Stage.mount({
+  id: 'chess', title: '체스', second: '회색', colors: ['w', 'b'], store: 'chess-', turns: true, calm: 700, settle: 2300, pace: 800, knock: 'put', reason: 'mate', was: { online: 'max' },
+  foes: {
+    easy: { power: 1, color: '#7fb48a', sign: '<circle cx="12" cy="12" r="6.500"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '두 수 앞까지만 보고 가끔 손해 보는 수를 둬요' },
+    normal: { power: 3, color: '#5b9bff', sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '그냥 내준 기물은 거의 놓치지 않아요', bad: '1초쯤만 생각해요. 여러 수 이어지는 작전에 약해요' },
+    hard: { power: 4, color: '#a78bfa', sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '내 차례에도 생각해요. 이어지는 공격을 깊이 읽어요', bad: '기물 점수를 크게 봐요. 천천히 조여 오는 압박은 늦게 알아채요' },
+    max: { power: 5, color: '#f0b45b', sign: '<path d="M4.500 17.500 6 8l4 4 2-6 2 6 4-4 1.500 9.500z" fill="currentColor"/>', good: '세계 정상급 엔진 스톡피시 19예요. 실수가 거의 없어요', bad: '빈틈이 거의 없어요. 처음 부를 때는 잠깐 기다려야 해요' },
+  },
+  gate: level => level === 'max' ? Promise.race([sfStart(), new Promise(ok => setTimeout(ok, 15000))]).then(() => true, () => true) : null,      // it can always start: where the engine does not load, the ones on the net or the page's own answer
+  start, next, any(s, chance = Math.random()) { const l = moves(s); return uci(l[Math.floor(chance*l.length)]); }, key: s => s.keys[s.keys.length - 1] + '/' + s.st.hm + '/' + s.keys.filter(k => k === s.keys[s.keys.length - 1]).length,
+  text(code, s) { const m = s && find(s, code); if (!m) return code; const t = next(s, code); return sanOf(s.st, m, moves(s)) + (t.reason === 'mate' ? '#' : t.check ? '+' : ''); },
+  tally: (s, seat) => ({ n: worth(s, seat), title: `기물 점수 ${worth(s, seat)}점`, state: s.check && s.over === null && seat === s.turn ? '체크' : '' }),
+  why: s => ({ mate: '체크메이트', stale: '스테일메이트', fifty: '50수 규칙', material: '기물 부족', repeat: '같은 배치 3회 반복' })[s.reason] || '', score: (s, home) => `기물 점수 ${worth(s, home)} : ${worth(s, 1 - home)}`,
+
+  async ask(s, level) {
+    const lv = LEVELS[level === 'max' ? 'online' : level];
+    if (lv.online) { const m = await onlineMove(s.st, Math.floor(s.n/2) + 1); if (m) { down = false; return uci(m); } if (!down) { down = true; Stage.say('스톡피시가 응답하지 않아 보통 엔진으로 둬요'); } }
+    return ai.ask('choose', pos(s), s.st.t, lv.online ? LEVELS.normal : lv).then(fromEngine);
+  },
+  ponder(s, level) { const lv = LEVELS[level]; if (lv?.ponder) ai.ponder('choose', pos(s), s.st.t, lv, 120000); },
+  stop() { ai.cancel(); ai.stopPonder(); },
+  async judge(s, k) {
+    if (s.over !== null) return { x: s.over === 2 ? 0 : s.over ? -6 : 6, sure: true };
+    const r = await eye.ask('analyze', pos(s), s.st.t, look[k]); if (!r || r.move == null) return null;
+    return { x: (s.turn ? -1 : 1)*(Math.abs(r.score) > 4e6 ? Math.sign(r.score)*5 : Math.max(-3.8, Math.min(3.8, r.score/SCALE))), best: fromEngine(r.move) };
+  },
+  scene(s, prev, code, ui) {
+    const c = [ui.color(0), ui.color(1)], b = s.st.b.map(p => p ? c[seatOf(colOf(p))] + 2*KINDS.indexOf(p.toLowerCase()) : -1), to = ui.to || [];
+    return { b, last: ui.better ? null : s.last, sel: ui.sel ?? -1, held: ui.held ?? -1, drag: ui.drag, dots: to.filter(k => !s.st.b[k]), hits: to.filter(k => s.st.b[k]), hot: ui.hot ?? -1, warn: s.check ? kingSq(s.st.b, s.st.t) : -1, from: s.check ? givers(s.st) : [], mate: s.reason === 'mate' };
+  },
+  flat: M.flat, say(code) { const q = M.say([code.slice(0, 2), code.slice(2, 4)].map(q => FILES.indexOf(q[0]) + (8 - q[1])*8)), P = StageScene.spot; return !StageScene.leans ? q : { at: q.at.map(([x, y, w]) => [...P(x, y, 16), w]), ways: q.ways.map(([a, b, c, d]) => [...P(a, b, 6), ...P(c, d, 6)]) }; }, coords: M.coords,
+  picture: (s, home, S) => M.picture(s.st.b.map(p => p ? (seatOf(colOf(p)) ^ home) + 2*KINDS.indexOf(p.toLowerCase()) : -1), S, !!home),
+  art: ChessScene.art, above: M.art, demo: 'e2e4 e7e5 g1f3 d7d6 d2d4 c8g4 d4e5 g4f3 d1f3 d6e5 f1c4 g8f6 f3b3 d8e7 b1c3 c7c6 c1g5 b7b5 c3b5 c6b5 c4b5 b8d7 e1c1 a8d8 d1d7 d8d7 h1d1 e7e6 b5d7 f6d7 b3b8 d7b8 d1d8'.split(' '), demoFrom: 0,      // Morphy at the opera, 1858
+  hand(api) { const h = ChessScene.hand(M.hand(api, rules), () => rules.from(api.state)), clear = h.clear; return { ...h, clear() { pick?.(); clear(); } }; },
+  sides: sidesOf,
+});
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>

@@ -1,0 +1,881 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>장기</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0d0f12">
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="../janggi.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script>{ let t = 'dark'; try { t = localStorage.getItem('qqq-q-theme') || t; } catch {} if (t !== 'auto') document.documentElement.dataset.theme = t; }</script>
+<script src="../i18n.js" data-dict="janggi"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script src="../janggi-remote.js"></script>
+<script src="../janggi-glyphs.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='qbzS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='qbzw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23qbzS)'/%3E%3Cg%3E%3Cpath d='M39.65 13.52L50.48 24.35L50.48 39.65L39.65 50.48L24.35 50.48L13.52 39.65L13.52 24.35L24.35 13.52z' fill='url(%23qbzw)' stroke='url(%23qbzw)' stroke-width='3' stroke-linejoin='round'/%3E%3Cpath d='M23.5 23.5H40.5M24.5 32H39.5M22 41H42M32 23.5V41' fill='none' stroke='%234b8dff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/g%3E%3C/svg%3E">
+<script>
+// ENGINE-BEGIN
+// 장기 rules and AI. DOM-free: used by the page, by its Web Worker (ENGINE.toString()) and by tools/janggi-load.mjs.
+// Board: Int8Array(90), square s = row * 9 + col; row 0 = 한 (top), row 9 = 초 (bottom).
+// Piece: +type for 초, -type for 한. Types: 1 졸/병, 2 사, 3 상, 4 마, 5 포, 6 차, 7 궁.
+// Move: from * 90 + to. PASS = -1 (no legal move: the side passes).
+function ENGINE() {
+  'use strict';
+  const PAWN = 1, GUARD = 2, ELE = 3, HORSE = 4, CANNON = 5, CHA = 6, KING = 7;
+  const PASS = -1, LIMIT = 200, MATE = 100000, INF = 1e9;
+  const ARR = ['마상마상', '상마상마', '마상상마', '상마마상'];
+  const ARRS = [[HORSE, ELE, HORSE, ELE], [ELE, HORSE, ELE, HORSE], [HORSE, ELE, ELE, HORSE], [ELE, HORSE, HORSE, ELE]];
+  const LEVELS = {
+    easy: { time: 300, maxDepth: 2, noise: 120 },
+    normal: { time: 1000, maxDepth: 6, noise: 15 },
+    hard: { time: 3000, maxDepth: 30, noise: 0 },
+  };
+  const PVAL = [0, 2, 3, 3, 5, 7, 13, 0];                 // score points: 졸 2, 사 3, 상 3, 마 5, 포 7, 차 13
+  const CVAL = [0, 200, 300, 300, 500, 700, 1300, 0];      // search values (centipawns)
+
+  const on = (r, c) => r >= 0 && r < 10 && c >= 0 && c < 9;
+  const rowOf = s => (s / 9) | 0, colOf = s => s % 9;
+  const palOf = (r, c) => (c >= 3 && c <= 5) ? (r <= 2 ? -1 : r >= 7 ? 1 : 0) : 0;
+
+  // ---- static tables ----
+  const PL = [[[0, 3], [1, 4], [2, 5]], [[0, 5], [1, 4], [2, 3]], [[7, 3], [8, 4], [9, 5]], [[7, 5], [8, 4], [9, 3]]];
+  const DRAY = Array.from({ length: 90 }, () => []);   // palace diagonal rays from each palace point
+  const DN = Array.from({ length: 90 }, () => []);     // palace diagonal neighbours
+  for (const ln of PL) ln.forEach(([r, c], i) => {
+    const s = r * 9 + c;
+    for (const dir of [-1, 1]) {
+      const ray = [];
+      for (let j = i + dir; j >= 0 && j < 3; j += dir) ray.push(ln[j][0] * 9 + ln[j][1]);
+      if (ray.length) DRAY[s].push(ray);
+    }
+    for (const j of [i - 1, i + 1]) if (j >= 0 && j < 3) DN[s].push(ln[j][0] * 9 + ln[j][1]);
+  });
+  const ORAY = Array.from({ length: 90 }, () => []);
+  const KADJ = Array.from({ length: 90 }, () => []);   // king / guard steps (palace only)
+  const HM = Array.from({ length: 90 }, () => []), HA = Array.from({ length: 90 }, () => []);   // 마 moves; reverse list for attack tests
+  const EM = Array.from({ length: 90 }, () => []), EA = Array.from({ length: 90 }, () => []);   // 상 moves (two legs)
+  for (let s = 0; s < 90; s++) {
+    const r = rowOf(s), c = colOf(s);
+    for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      const ray = [];
+      for (let y = r + dr, x = c + dc; on(y, x); y += dr, x += dc) ray.push(y * 9 + x);
+      ORAY[s].push(ray);
+    }
+    const p0 = palOf(r, c);
+    if (p0) {
+      for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) if (on(r + dr, c + dc) && palOf(r + dr, c + dc) === p0) KADJ[s].push((r + dr) * 9 + c + dc);
+      for (const d of DN[s]) KADJ[s].push(d);
+    }
+    for (const [dr, dc] of [[-2, -1], [-2, 1], [2, -1], [2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2]]) {
+      const lr = Math.abs(dr) === 2 ? Math.sign(dr) : 0, lc = Math.abs(dc) === 2 ? Math.sign(dc) : 0;
+      if (!on(r + dr, c + dc) || !on(r + lr, c + lc)) continue;
+      const to = (r + dr) * 9 + c + dc, leg = (r + lr) * 9 + c + lc;
+      HM[s].push({ to, leg }); HA[to].push({ from: s, leg });
+    }
+    for (const [dr, dc] of [[-3, -2], [-3, 2], [3, -2], [3, 2], [-2, -3], [-2, 3], [2, -3], [2, 3]]) {
+      const legs = Math.abs(dr) === 3 ? [[Math.sign(dr), 0], [2 * Math.sign(dr), Math.sign(dc)]] : [[0, Math.sign(dc)], [Math.sign(dr), 2 * Math.sign(dc)]];
+      if (!on(r + dr, c + dc) || legs.some(([a, b]) => !on(r + a, c + b))) continue;
+      const to = (r + dr) * 9 + c + dc, l1 = (r + legs[0][0]) * 9 + c + legs[0][1], l2 = (r + legs[1][0]) * 9 + c + legs[1][1];
+      EM[s].push({ to, l1, l2 }); EA[to].push({ from: s, l1, l2 });
+    }
+  }
+  const RAYS = ORAY.map((rs, s) => rs.concat(DRAY[s]));   // chariot / cannon lines from each square
+
+  // ---- hashing (transposition table and repetition) ----
+  const ZT = new Int32Array(15 * 90 * 2);
+  { let x = 0x2545F491; for (let i = 0; i < ZT.length; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; ZT[i] = x; } }
+  function hashB(b, p) {
+    let h1 = p > 0 ? 0 : 0x5bd1e995, h2 = p > 0 ? 0 : 0x27d4eb2d;
+    for (let s = 0; s < 90; s++) {
+      const v = b[s];
+      if (v) { const k = ((v + 7) * 90 + s) * 2; h1 ^= ZT[k]; h2 ^= ZT[k + 1]; }
+    }
+    return (h1 >>> 0) * 2097152 + (h2 & 0x1fffff);
+  }
+
+  // ---- position helpers ----
+  function find(b, v) { for (let s = 0; s < 90; s++) if (b[s] === v) return s; return -1; }
+  function rayHit(b, ray, q) {           // a chariot (or a cannon behind one screen) of side q on this line?
+    const n = ray.length;
+    let i = 0;
+    while (i < n && b[ray[i]] === 0) i++;
+    if (i >= n) return false;
+    const f = b[ray[i]];
+    if (f === q * CHA) return true;
+    if (Math.abs(f) === CANNON) return false;
+    for (i++; i < n; i++) { const g = b[ray[i]]; if (g) return g === q * CANNON; }
+    return false;
+  }
+  // is square s attacked by side q?
+  function attacked(b, s, q) {
+    for (const ray of RAYS[s]) if (rayHit(b, ray, q)) return true;
+    for (const h of HA[s]) if (b[h.from] === q * HORSE && b[h.leg] === 0) return true;
+    for (const e of EA[s]) if (b[e.from] === q * ELE && b[e.l1] === 0 && b[e.l2] === 0) return true;
+    const r = rowOf(s), c = colOf(s);
+    if (r + q >= 0 && r + q <= 9 && b[s + q * 9] === q * PAWN) return true;
+    if (c > 0 && b[s - 1] === q * PAWN) return true;
+    if (c < 8 && b[s + 1] === q * PAWN) return true;
+    for (const d of DN[s]) if (rowOf(d) === r + q && b[d] === q * PAWN) return true;
+    for (const d of KADJ[s]) if (b[d] === q * KING || b[d] === q * GUARD) return true;
+    return false;
+  }
+  function facing(b) {                    // 빅장: the two kings face each other with nothing between
+    const a = find(b, KING), z = find(b, -KING);
+    if (a < 0 || z < 0 || a % 9 !== z % 9) return false;
+    for (let s = Math.min(a, z) + 9; s < Math.max(a, z); s += 9) if (b[s]) return false;
+    return true;
+  }
+  function inCheck(b, p) { const k = find(b, p * KING); return k >= 0 && attacked(b, k, -p); }
+  function apply(b, m) {
+    const nb = b.slice();
+    if (m === PASS) return nb;
+    const f = (m / 90) | 0, t = m - f * 90;
+    nb[t] = nb[f]; nb[f] = 0;
+    return nb;
+  }
+  // pseudo-legal moves of side p; caps: captures only (quiescence). Index loops and no closures: this is the hot path.
+  function pseudo(b, p, caps) {
+    const out = [], own = p > 0;
+    for (let s = 0; s < 90; s++) {
+      const v = b[s];
+      if (v === 0 || (v > 0) !== own) continue;
+      const t = v > 0 ? v : -v, base = s * 90;
+      if (t === KING || t === GUARD) {
+        const ks = KADJ[s];
+        for (let i = 0; i < ks.length; i++) addMove(out, b, own, caps, base, ks[i]);
+      } else if (t === CHA || t === CANNON) {
+        const rs = RAYS[s];
+        for (let k = 0; k < rs.length; k++) {
+          const ray = rs[k], n = ray.length;
+          if (t === CHA) {
+            for (let i = 0; i < n; i++) {
+              const d = ray[i], w = b[d];
+              if (w === 0) { if (!caps) out.push(base + d); continue; }
+              if ((w > 0) !== own) out.push(base + d);
+              break;
+            }
+          } else {   // cannon: one screen (not a cannon), then the first piece beyond it
+            let i = 0;
+            while (i < n && b[ray[i]] === 0) i++;
+            if (i >= n || Math.abs(b[ray[i]]) === CANNON) continue;
+            for (i++; i < n; i++) {
+              const d = ray[i], w = b[d];
+              if (w === 0) { if (!caps) out.push(base + d); continue; }
+              if (Math.abs(w) !== CANNON && (w > 0) !== own) out.push(base + d);
+              break;
+            }
+          }
+        }
+      } else if (t === HORSE) {
+        const hm = HM[s];
+        for (let i = 0; i < hm.length; i++) if (b[hm[i].leg] === 0) addMove(out, b, own, caps, base, hm[i].to);
+      } else if (t === ELE) {
+        const em = EM[s];
+        for (let i = 0; i < em.length; i++) if (b[em[i].l1] === 0 && b[em[i].l2] === 0) addMove(out, b, own, caps, base, em[i].to);
+      } else {   // 졸/병: forward, sideways, and forward diagonals inside a palace
+        const f = own ? -1 : 1, r = (s / 9) | 0, c = s % 9;
+        if (r + f >= 0 && r + f <= 9) addMove(out, b, own, caps, base, s + f * 9);
+        if (c > 0) addMove(out, b, own, caps, base, s - 1);
+        if (c < 8) addMove(out, b, own, caps, base, s + 1);
+        const dn = DN[s];
+        for (let i = 0; i < dn.length; i++) if (((dn[i] / 9) | 0) === r + f) addMove(out, b, own, caps, base, dn[i]);
+      }
+    }
+    return out;
+  }
+  function addMove(out, b, own, caps, base, d) {
+    const w = b[d];
+    if (w === 0) { if (!caps) out.push(base + d); }
+    else if ((w > 0) !== own) out.push(base + d);
+  }
+  // legal moves: each pseudo move is made on b, tested, and taken back (b is unchanged on return)
+  function legalMoves(b, p, bik, caps) {
+    const out = [], pm = pseudo(b, p, caps), king = p * KING;
+    for (const m of pm) {
+      const f = (m / 90) | 0, t = m - f * 90, piece = b[f], cap = b[t];
+      b[t] = piece; b[f] = 0;
+      const k = piece === king ? t : find(b, king);
+      const ok = !(k >= 0 && attacked(b, k, -p)) && !(bik === 'ban' && facing(b));
+      b[f] = piece; b[t] = cap;
+      if (ok) out.push(m);
+    }
+    return out;
+  }
+  const legal = (b, p, bik) => legalMoves(b, p, bik, false);
+
+  // ---- rules: setup, scoring, outcome ----
+  function newBoard(i, j) {
+    const b = new Int8Array(90);
+    const side = (sg, home, cannonRow, pawnRow, cols, pat) => {
+      b[home * 9 + 0] = sg * CHA; b[home * 9 + 8] = sg * CHA;
+      b[home * 9 + 3] = sg * GUARD; b[home * 9 + 5] = sg * GUARD; b[(home - sg) * 9 + 4] = sg * KING;   // king on the palace centre point
+      b[cannonRow * 9 + 1] = sg * CANNON; b[cannonRow * 9 + 7] = sg * CANNON;
+      for (const c of [0, 2, 4, 6, 8]) b[pawnRow * 9 + c] = sg * PAWN;
+      cols.forEach((c, k) => { b[home * 9 + c] = sg * pat[k]; });
+    };
+    side(1, 9, 7, 6, [1, 2, 6, 7], ARRS[i]);       // 초: own left to right = screen columns 0 -> 8
+    side(-1, 0, 2, 3, [7, 6, 2, 1], ARRS[j]);      // 한: own left to right = screen columns 8 -> 0
+    return b;
+  }
+  function score(b) {
+    let cho = 0, han = 1.5;                         // 덤 1.5 for 한
+    for (let s = 0; s < 90; s++) { const v = b[s]; if (v > 0) cho += PVAL[v]; else if (v < 0) han += PVAL[-v]; }
+    return { cho, han };
+  }
+  function key(b, p) {
+    let s = p > 0 ? 'a' : 'b';
+    for (let i = 0; i < 90; i++) s += String.fromCharCode(b[i] + 64);
+    return s;
+  }
+  const keyHash = k => { const b = new Int8Array(90); for (let i = 0; i < 90; i++) b[i] = k.charCodeAt(i + 1) - 64; return hashB(b, k[0] === 'a' ? 1 : -1); };
+  // o: { ply, passes, bik }. Returns { over, winner, reason } (+ cho, han on points) or { over: false, mustPass } (no move, not mated)
+  function outcome(b, p, o) {
+    const bik = o.bik === 'ban' ? 'ban' : 'draw';
+    if (bik === 'draw' && facing(b)) return { over: true, winner: 0, reason: 'bikjang' };
+    const L = legal(b, p, bik);
+    if (!L.length && inCheck(b, p)) return { over: true, winner: -p, reason: 'mate' };
+    const byPoints = reason => { const sc = score(b); const w = sc.cho > sc.han ? 1 : sc.han > sc.cho ? -1 : 0; return { over: true, winner: w, reason, cho: sc.cho, han: sc.han }; };
+    if ((o.passes || 0) >= 2) return byPoints('pass');
+    if (!L.length) return { over: false, mustPass: true };
+    if ((o.ply || 0) >= LIMIT) return byPoints('limit');
+    return { over: false };
+  }
+
+  // ---- search state: one mutable board, incremental Zobrist hash, typed-array TT ----
+  const MAXP = 64, QMAX = 6, TBITS = 20, TMASK = (1 << TBITS) - 1, S1 = 0x5bd1e995, S2 = 0x27d4eb2d;
+  const B = new Int8Array(90);
+  let H1 = 0, H2 = 0, KS0 = -1, KS1 = -1, PCNT = 0;
+  const MV = new Int32Array((MAXP + QMAX + 10) * 256), SC = new Int32Array((MAXP + QMAX + 10) * 256);
+  const TK = new Int32Array(1 << TBITS), TS = new Int32Array(1 << TBITS), TM = new Int32Array(1 << TBITS);
+  const TD = new Int8Array(1 << TBITS).fill(-1), TF = new Int8Array(1 << TBITS);
+  let deadline = Infinity, aborted = false, nodes = 0, rep = null, BIK = 'draw', ttBik = '';
+  let HIST = new Int32Array(8100);
+  const K1 = new Int32Array(MAXP + 2).fill(-1), K2 = new Int32Array(MAXP + 2).fill(-1);
+
+  // piece-square tables (from 초's view; 한 uses the 180-degree mirror 89 - s)
+  const PST = new Int16Array(8 * 90);
+  for (let t = 1; t <= 6; t++) for (let s = 0; s < 90; s++) {
+    const r = rowOf(s), c = colOf(s), adv = 9 - r, cen = 4 - Math.abs(c - 4), inPal = c >= 3 && c <= 5 && r <= 2;
+    let v = 0;
+    if (t === PAWN) { v = adv * 7 + cen * 3 + (inPal ? 25 : 0) + (adv >= 5 ? 10 : 0); }
+    else if (t === HORSE) { v = cen * 5 + Math.min(adv, 7) * 3 + (inPal ? 15 : 0) - ((c === 0 || c === 8) ? 12 : 0); }
+    else if (t === ELE) { v = cen * 3 + (adv >= 5 ? 6 : 0); }
+    else if (t === CANNON) { v = cen * 3 + Math.min(adv, 7) * 2 + (inPal ? 15 : 0); }
+    else if (t === CHA) { v = cen * 3 + Math.min(adv, 8) * 2 + (inPal ? 20 : 0); }
+    else if (t === GUARD) { v = 30; }
+    PST[t * 90 + s] = v;
+  }
+  function evalB(p) {
+    let sum = 0, n = 0, cn1 = 0, cn2 = 0;
+    for (let s = 0; s < 90; s++) {
+      const v = B[s];
+      if (!v) continue;
+      n++;
+      if (v > 0) { sum += CVAL[v] + PST[v * 90 + s]; if (v === CANNON) cn1++; }
+      else { sum -= CVAL[-v] + PST[-v * 90 + 89 - s]; if (v === -CANNON) cn2++; }
+    }
+    PCNT = n;
+    if (n < 18) { const adj = (18 - n) * 12; sum += (cn2 - cn1) * adj; }   // 포 needs screens
+    // king safety (palace only): bare guard cover and exposed palace squares next to the king
+    if (KS0 >= 0) { let g = 0; const ks = KADJ[KS0]; for (let i = 0; i < ks.length; i++) if (B[ks[i]] === GUARD) g++; if (g === 0) sum -= 25; }
+    if (KS1 >= 0) { let g = 0; const ks = KADJ[KS1]; for (let i = 0; i < ks.length; i++) if (B[ks[i]] === -GUARD) g++; if (g === 0) sum += 25; }
+    return (p > 0 ? sum : -sum) + 8;
+  }
+  function loadBoard(b, p) {
+    H1 = p > 0 ? 0 : S1; H2 = p > 0 ? 0 : S2; KS0 = KS1 = -1;
+    for (let s = 0; s < 90; s++) {
+      const v = b[s]; B[s] = v;
+      if (v) { const k = ((v + 7) * 90 + s) * 2; H1 ^= ZT[k]; H2 ^= ZT[k + 1]; if (v === KING) KS0 = s; else if (v === -KING) KS1 = s; }
+    }
+  }
+  const evaluate = (b, p) => { loadBoard(b, p); return evalB(p); };
+  function make(m) {
+    const f = (m / 90) | 0, t = m - f * 90, pc = B[f], cp = B[t];
+    let k = ((pc + 7) * 90 + f) * 2; H1 ^= ZT[k]; H2 ^= ZT[k + 1];
+    k = ((pc + 7) * 90 + t) * 2; H1 ^= ZT[k]; H2 ^= ZT[k + 1];
+    if (cp) { k = ((cp + 7) * 90 + t) * 2; H1 ^= ZT[k]; H2 ^= ZT[k + 1]; if (cp === KING) KS0 = -1; else if (cp === -KING) KS1 = -1; }
+    H1 ^= S1; H2 ^= S2;
+    B[t] = pc; B[f] = 0;
+    if (pc === KING) KS0 = t; else if (pc === -KING) KS1 = t;
+    return cp;
+  }
+  function unmake(m, cp, h1, h2, k0, k1) {
+    const f = (m / 90) | 0, t = m - f * 90;
+    B[f] = B[t]; B[t] = cp; H1 = h1; H2 = h2; KS0 = k0; KS1 = k1;
+  }
+  function facingB() {
+    const a = KS0, z = KS1;
+    if (a < 0 || z < 0 || a % 9 !== z % 9) return false;
+    const lo = a < z ? a : z, hi = a < z ? z : a;
+    for (let s = lo + 9; s < hi; s += 9) if (B[s]) return false;
+    return true;
+  }
+  // pseudo-legal generation on B into MV[off..]; returns the count
+  let gOwn = true, gCaps = false, gN = 0, gOff = 0;
+  function am(base, d) {
+    const w = B[d];
+    if (w === 0) { if (!gCaps) MV[gOff + gN++] = base + d; }
+    else if ((w > 0) !== gOwn) MV[gOff + gN++] = base + d;
+  }
+  function genP(p, caps, off) {
+    gOwn = p > 0; gCaps = caps; gN = 0; gOff = off;
+    const own = gOwn;
+    for (let s = 0; s < 90; s++) {
+      const v = B[s];
+      if (v === 0 || (v > 0) !== own) continue;
+      const t = v > 0 ? v : -v, base = s * 90;
+      if (t === KING || t === GUARD) {
+        const ks = KADJ[s];
+        for (let i = 0; i < ks.length; i++) am(base, ks[i]);
+      } else if (t === CHA || t === CANNON) {
+        const rs = RAYS[s];
+        for (let k = 0; k < rs.length; k++) {
+          const ray = rs[k], n = ray.length;
+          if (t === CHA) {
+            for (let i = 0; i < n; i++) {
+              const d = ray[i], w = B[d];
+              if (w === 0) { if (!caps) MV[off + gN++] = base + d; continue; }
+              if ((w > 0) !== own) MV[off + gN++] = base + d;
+              break;
+            }
+          } else {
+            let i = 0;
+            while (i < n && B[ray[i]] === 0) i++;
+            if (i >= n || Math.abs(B[ray[i]]) === CANNON) continue;
+            for (i++; i < n; i++) {
+              const d = ray[i], w = B[d];
+              if (w === 0) { if (!caps) MV[off + gN++] = base + d; continue; }
+              if (Math.abs(w) !== CANNON && (w > 0) !== own) MV[off + gN++] = base + d;
+              break;
+            }
+          }
+        }
+      } else if (t === HORSE) {
+        const hm = HM[s];
+        for (let i = 0; i < hm.length; i++) if (B[hm[i].leg] === 0) am(base, hm[i].to);
+      } else if (t === ELE) {
+        const em = EM[s];
+        for (let i = 0; i < em.length; i++) if (B[em[i].l1] === 0 && B[em[i].l2] === 0) am(base, em[i].to);
+      } else {
+        const f = own ? -1 : 1, r = (s / 9) | 0, c = s % 9;
+        if (r + f >= 0 && r + f <= 9) am(base, s + f * 9);
+        if (c > 0) am(base, s - 1);
+        if (c < 8) am(base, s + 1);
+        const dn = DN[s];
+        for (let i = 0; i < dn.length; i++) if (((dn[i] / 9) | 0) === r + f) am(base, dn[i]);
+      }
+    }
+    return gN;
+  }
+  function scoreMoves(off, n, ttm, ply) {
+    const k1 = K1[ply], k2 = K2[ply];
+    for (let i = 0; i < n; i++) {
+      const m = MV[off + i], to = m % 90, w = B[to];
+      let sc;
+      if (m === ttm) sc = 2000000000;
+      else if (w) { const a = B[(m / 90) | 0]; sc = 1000000000 + CVAL[w > 0 ? w : -w] * 16 - CVAL[a > 0 ? a : -a] / 10; }
+      else if (m === k1) sc = 500000000;
+      else if (m === k2) sc = 400000000;
+      else sc = HIST[m];
+      SC[off + i] = sc;
+    }
+  }
+  function pick(off, i, n) {
+    let bi = i, bs = SC[off + i];
+    for (let j = i + 1; j < n; j++) if (SC[off + j] > bs) { bs = SC[off + j]; bi = j; }
+    if (bi !== i) {
+      const m = MV[off + i], s = SC[off + i];
+      MV[off + i] = MV[off + bi]; SC[off + i] = SC[off + bi]; MV[off + bi] = m; SC[off + bi] = s;
+    }
+    return MV[off + i];
+  }
+  function quiesce(p, alpha, beta, ply, qd) {
+    if ((++nodes & 1023) === 0 && Date.now() > deadline) aborted = true;
+    if (aborted) return 0;
+    const ks0 = p > 0 ? KS0 : KS1, chk = ks0 >= 0 && attacked(B, ks0, -p);
+    const off = ply * 256;
+    let best, n, stand = 0;
+    if (chk) {
+      if (qd >= QMAX) return evalB(p);
+      best = -INF; n = genP(p, false, off);
+    } else {
+      stand = evalB(p);
+      if (stand >= beta) return stand;
+      if (stand > alpha) alpha = stand;
+      if (qd >= QMAX) return stand;
+      best = stand; n = genP(p, true, off);
+    }
+    scoreMoves(off, n, -1, ply);
+    let legalN = 0;
+    for (let i = 0; i < n; i++) {
+      const m = pick(off, i, n);
+      if (!chk) { const w = B[m % 90]; if (stand + CVAL[w > 0 ? w : -w] + 200 <= alpha) continue; }
+      const h1 = H1, h2 = H2, k0 = KS0, k1 = KS1;
+      const cp = make(m);
+      const ks = p > 0 ? KS0 : KS1;
+      if ((ks >= 0 && attacked(B, ks, -p)) || (BIK === 'ban' && facingB())) { unmake(m, cp, h1, h2, k0, k1); continue; }
+      legalN++;
+      const v = -quiesce(-p, -beta, -alpha, ply + 1, qd + 1);
+      unmake(m, cp, h1, h2, k0, k1);
+      if (aborted) return 0;
+      if (v > best) { best = v; if (v > alpha) { alpha = v; if (v >= beta) return v; } }
+    }
+    if (chk && legalN === 0) return -(MATE - ply);
+    return best;
+  }
+  function negamax(p, depth, alpha, beta, ply, nullOK) {
+    if ((++nodes & 1023) === 0 && Date.now() > deadline) aborted = true;
+    if (aborted) return 0;
+    if (ply > 0 && rep && rep.has((H1 >>> 0) * 2097152 + (H2 & 0x1fffff))) return 0;
+    if (ply >= MAXP) return evalB(p);
+    const ks0 = p > 0 ? KS0 : KS1, chk = ks0 >= 0 && attacked(B, ks0, -p);
+    if (chk && ply < MAXP - 8) depth++;
+    if (depth <= 0) return quiesce(p, alpha, beta, ply, 0);
+    const pv = beta - alpha > 1, idx = H2 & TMASK;
+    let ttm = -1;
+    if (TD[idx] >= 0 && TK[idx] === H1) {
+      ttm = TM[idx];
+      if (TD[idx] >= depth && ply > 0) {
+        let v = TS[idx];
+        if (v > MATE - 1000) v -= ply; else if (v < -(MATE - 1000)) v += ply;
+        const f = TF[idx];
+        if (f === 0 || (f === 1 && v >= beta) || (f === 2 && v <= alpha)) return v;
+      }
+    }
+    if (nullOK && !pv && !chk && depth >= 3 && beta < MATE - 1000 && beta > -MATE + 1000) {
+      const ev = evalB(p);
+      if (ev >= beta && PCNT >= 12) {
+        const h1 = H1, h2 = H2;
+        H1 ^= S1; H2 ^= S2;
+        const v = -negamax(-p, depth - 3, -beta, -beta + 1, ply + 1, false);
+        H1 = h1; H2 = h2;
+        if (aborted) return 0;
+        if (v >= beta) return beta;
+      }
+    }
+    const off = ply * 256, n = genP(p, false, off);
+    scoreMoves(off, n, ttm, ply);
+    const a0 = alpha;
+    let best = -INF, bm = -1, legalN = 0;
+    for (let i = 0; i < n; i++) {
+      const m = pick(off, i, n);
+      const h1 = H1, h2 = H2, k0 = KS0, k1 = KS1;
+      const cp = make(m);
+      const ks = p > 0 ? KS0 : KS1;
+      if ((ks >= 0 && attacked(B, ks, -p)) || (BIK === 'ban' && facingB())) { unmake(m, cp, h1, h2, k0, k1); continue; }
+      legalN++;
+      let v;
+      if (BIK === 'draw' && facingB()) v = 0;
+      else if (legalN === 1) v = -negamax(-p, depth - 1, -beta, -alpha, ply + 1, true);
+      else {
+        let r = 0;
+        if (cp === 0 && depth >= 3 && legalN > 3 && !chk && m !== K1[ply] && m !== K2[ply]) r = (legalN > 8 && depth >= 5) ? 2 : 1;
+        v = -negamax(-p, depth - 1 - r, -alpha - 1, -alpha, ply + 1, true);
+        if (v > alpha && r > 0) v = -negamax(-p, depth - 1, -alpha - 1, -alpha, ply + 1, true);
+        if (v > alpha && v < beta) v = -negamax(-p, depth - 1, -beta, -alpha, ply + 1, true);
+      }
+      unmake(m, cp, h1, h2, k0, k1);
+      if (aborted) return 0;
+      if (v > best) { best = v; bm = m; }
+      if (v > alpha) {
+        alpha = v;
+        if (alpha >= beta) {
+          if (cp === 0) {
+            HIST[m] += depth * depth;
+            if (K1[ply] !== m) { K2[ply] = K1[ply]; K1[ply] = m; }
+          }
+          break;
+        }
+      }
+    }
+    if (legalN === 0) {
+      if (chk) return -(MATE - ply);
+      const h1 = H1, h2 = H2;                       // no legal move: pass
+      H1 ^= S1; H2 ^= S2;
+      const v = -negamax(-p, depth - 1, -beta, -alpha, ply + 1, false);
+      H1 = h1; H2 = h2;
+      return v;
+    }
+    let sv = best;
+    if (sv > MATE - 1000) sv += ply; else if (sv < -(MATE - 1000)) sv -= ply;
+    TK[idx] = H1; TD[idx] = depth; TS[idx] = sv; TM[idx] = bm; TF[idx] = best <= a0 ? 2 : best >= beta ? 1 : 0;
+    return best;
+  }
+  // one root iteration over the (already legal) moves in ord; returns { move, score, sc }
+  function rootPass(p, d, ord, alpha, beta, noise) {
+    let best = -INF, bm = ord[0], a = alpha;
+    const sc = new Array(ord.length).fill(-INF);
+    for (let i = 0; i < ord.length; i++) {
+      const m = ord[i], h1 = H1, h2 = H2, k0 = KS0, k1 = KS1;
+      const cp = make(m);
+      let v;
+      if (BIK === 'draw' && facingB()) v = 0;
+      else if (noise > 0) { const lo = Math.max(alpha, best - 2 * noise - 1); v = -negamax(-p, d - 1, -beta, -lo, 1, true); }
+      else if (i === 0) v = -negamax(-p, d - 1, -beta, -a, 1, true);
+      else {
+        v = -negamax(-p, d - 1, -a - 1, -a, 1, true);
+        if (v > a && v < beta && !aborted) v = -negamax(-p, d - 1, -beta, -a, 1, true);
+      }
+      unmake(m, cp, h1, h2, k0, k1);
+      if (aborted) return null;
+      sc[i] = v;
+      if (v > best) { best = v; bm = m; }
+      if (noise === 0 && v > a) { a = v; if (a >= beta) break; }
+    }
+    return { move: bm, score: best, sc };
+  }
+  // best move for side p: iterative deepening, PVS with aspiration windows, TT, null move, LMR, quiescence; time in ms
+  function search(b, p, opt) {
+    const o = opt || {};
+    BIK = o.bik === 'ban' ? 'ban' : 'draw';
+    const L = legal(b, p, BIK);
+    if (!L.length) return { move: PASS, pass: true, score: inCheck(b, p) ? -MATE : 0, depth: 0, nodes: 0 };
+    loadBoard(b, p);
+    rep = o.rep && o.rep.length ? new Set(o.rep.map(keyHash)) : null;
+    HIST = new Int32Array(8100); K1.fill(-1); K2.fill(-1);
+    if (ttBik !== BIK) { TD.fill(-1); ttBik = BIK; }
+    nodes = 0; aborted = false;
+    const t0 = Date.now(), maxD = o.maxDepth || 4, budget = o.time || 1000, noise = o.noise || 0;
+    let ord = L, prev = null, res = { move: L[0], pass: false, score: 0, depth: 0, nodes: 0 };
+    try {
+      for (let d = 1; d <= maxD; d++) {
+        deadline = d === 1 ? Infinity : t0 + budget;
+        let alpha = -INF, beta = INF;
+        if (noise === 0 && d >= 4 && prev !== null) { alpha = prev - 50; beta = prev + 50; }
+        let r;
+        for (;;) {
+          r = rootPass(p, d, ord, alpha, beta, noise);
+          if (!r || aborted) break;
+          if (r.score <= alpha && alpha > -INF) { alpha = -INF; continue; }
+          if (r.score >= beta && beta < INF) { beta = INF; continue; }
+          break;
+        }
+        if (!r || aborted) break;
+        let mv = r.move, sc = r.score;
+        if (noise > 0) {
+          let pk = -INF;
+          for (let i = 0; i < ord.length; i++) { const n = r.sc[i] + (Math.random() - 0.5) * 2 * noise; if (n > pk) { pk = n; mv = ord[i]; sc = r.sc[i]; } }
+        }
+        const idxs = ord.map((m, i) => i).sort((x, y) => (ord[x] === r.move ? 1e9 : r.sc[y] === r.sc[x] ? x - y : 0) - (ord[y] === r.move ? 1e9 : 0) || r.sc[y] - r.sc[x] || x - y);
+        const order = idxs.map(i => ord[i]);
+        ord = order[0] === r.move ? order : [r.move].concat(order.filter(m => m !== r.move));
+        prev = r.score;
+        res = { move: mv, pass: false, score: sc, depth: d, nodes };
+        if (Math.abs(r.score) >= MATE - 500) break;
+        if (d > 1 && Date.now() - t0 > budget * 0.6) break;
+      }
+    } finally { rep = null; deadline = Infinity; }
+    res.nodes = nodes;
+    return res;
+  }
+
+  return {
+    PASS, LIMIT, MATE, ARR, LEVELS, PVAL,
+    newBoard, legal, apply, inCheck, facing, outcome, score, key, search, evaluate,
+    gen: (b, p) => legal(b, p, 'draw'),
+    count: (b, p) => { let n = 0; for (let s = 0; s < 90; s++) if (b[s] && (b[s] > 0) === (p > 0)) n++; return n; },
+  };
+}
+// ENGINE-END
+</script>
+</head>
+<body class="setup janggi" style="--vt-title: title-janggi">
+<script src="../odds.js"></script>
+<script src="../stage.js"></script>
+<script>
+Stage.page({ title: '장기', label: '장기 판', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qbzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qbzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qbzS)"/><g class="a1"><path d="M39.65 13.52L50.48 24.35L50.48 39.65L39.65 50.48L24.35 50.48L13.52 39.65L13.52 24.35L24.35 13.52z" fill="url(#qbzw)" stroke="url(#qbzw)" stroke-width="3" stroke-linejoin="round"/><path d="M23.5 23.5H40.5M24.5 32H39.5M22 41H42M32 23.5V41" fill="none" stroke="#4b8dff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g></svg>' });
+document.getElementById('colorRow').insertAdjacentHTML('afterend', '<button type="button" class="prep-more" id="extraRow">차림과 빅장</button>');
+document.querySelector('.rail').insertAdjacentHTML('beforeend', `<details class="panel help" id="help"><summary>도움말</summary>
+      <template id="helpExtra">
+        <p>초와 한이 번갈아 한 수씩 둬요. 장군은 상대 궁을 바로 공격하는 상태예요. 장군을 받으면 막거나, 공격하는 말을 잡거나, 궁을 옮겨 피해야 해요. 내 궁이 장군 상태로 남는 수는 둘 수 없어요.</p>
+        <p>외통: 장군을 받을 수 있는 수가 하나도 없으면 진 거예요.</p>
+        <p>빅장: 두 궁이 사이에 말 없이 한 줄에 마주 보면 빅장이에요. 설정에서 무승부로 하면 그 순간 무승부로 끝나고, 금지로 하면 빅장이 되는 수는 둘 수 없어요.</p>
+        <p>차림: 각자 왼쪽부터 마·상을 어떻게 놓을지 골라요. 마상마상, 상마상마, 마상상마, 상마마상 중 하나예요. 궁은 항상 궁성 가운데 칸(두 번째 줄 가운데)에서 시작하고, 사는 뒷줄 궁성 모서리에 놓여요.</p>
+        <p>패스와 끝: 둘 수 있는 수가 없고 장군도 아니면 차례를 넘겨요(패스). 둘 다 연달아 패스하면 판을 끝내요. 200수가 되면 점수로 이겨요.</p>
+        <p>점수: 판에 남은 말로 계산해요. 차 13, 포 7, 마 5, 상·사 3, 졸·병 2점이고, 궁은 점수가 없어요. 처음 말을 다 가진 편은 72점이고, 한은 덤 1.5점을 더해 73.5점이에요. 점수가 높은 쪽이 이기고, 같으면 무승부예요.</p>
+        <p>말을 누르면 갈 수 있는 자리가 점으로 보이고, 점을 누르면 옮겨요.</p>
+        <p><small>말 글씨: <a href="https://commons.wikimedia.org/wiki/File:Janggi.svg" target="_blank" rel="noopener">Yeo123, Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a></small></p>
+      </template>
+    </details>`);
+</script>
+<script src="../stage-scene.js"></script>
+<script src="../janggi-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
+<script src="../help.js"></script>
+<script>
+// ---------- 장기: what the game tells stage.js (rules and AI live in ENGINE above) ----------
+const E = ENGINE(), { at, PX, PY, W } = JanggiScene, ai = Stage.worker(ENGINE), eye = Stage.worker(ENGINE);
+const GLYPH = { cho: { 1: '卒', 2: '士', 3: '象', 4: '馬', 5: '包', 6: '車', 7: '楚' }, han: { 1: '兵', 2: '士', 3: '象', 4: '馬', 5: '包', 6: '車', 7: '漢' } };
+const rowOf = s => (s / 9) | 0, colOf = s => s % 9, from = m => (m / 90) | 0, to = m => m % 90, sideOf = v => v > 0 ? 'cho' : 'han';
+const keep = { get(k, d) { try { return localStorage.getItem('jg-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('jg-' + k, v); } catch {} } };
+const layIdx = v => (v >= 0 && v <= 3 ? v | 0 : 0);
+let lay = [layIdx(+keep.get('lay-cho', '0')), layIdx(+keep.get('lay-han', '0'))], bik = keep.get('bik', 'draw') === 'ban' ? 'ban' : 'draw';      // the 차림 of 초 and 한, and 빅장, of the next game
+
+// ---------- positions ----------
+// {b: the board, p: 1 초 | -1 한 to move, ply, passes, keys: every position so far, log: the moves as 최강 reads them, check: the 궁 in check | -1, lay, bik} and stage.js's turn / over
+const uciSq = s => String.fromCharCode(97 + colOf(s)) + (10 - rowOf(s)), uci = m => uciSq(from(m)) + uciSq(to(m));
+// a side with no legal move passes by itself, until somebody can move or the game is over
+function settle(s) {
+  for (;;) {
+    const oc = E.outcome(s.b, s.p, { ply: s.ply, passes: s.passes, bik: s.bik }); s.turn = s.p > 0 ? 0 : 1; s.over = null;
+    if (oc.over) { s.over = oc.winner > 0 ? 0 : oc.winner < 0 ? 1 : 2; s.reason = oc.reason; break; }
+    if (!oc.mustPass) break;
+    const k = uciSq(s.b.indexOf(s.p * 7)); s.log.push(k + k); s.ply++; s.passes++; s.p = -s.p; s.keys.push(E.key(s.b, s.p));
+  }
+  s.check = E.inCheck(s.b, s.p) ? s.b.indexOf(s.p * 7) : -1; return s;
+}
+const start = o => { const l = (o || { lay }).lay.slice(), b = E.newBoard(l[0], l[1]); return settle({ b, p: 1, ply: 0, passes: 0, keys: [E.key(b, 1)], log: [], lay: l, bik: (o || { bik }).bik }); };
+const legal = s => s.L ||= E.legal(s.b, s.p, s.bik);
+function next(s, m) {
+  if (s.over !== null || !Number.isInteger(m) || !legal(s).includes(m)) return null; const b = E.apply(s.b, m), p = -s.p;
+  const t = settle({ b, p, ply: s.ply + 1, passes: 0, keys: [...s.keys, E.key(b, p)], log: [...s.log, uci(m)], lay: s.lay, bik: s.bik }); t.cry = t.check >= 0 ? '장군!' : s.check >= 0 ? '멍군!' : ''; return t;
+}
+const pts = x => Number.isInteger(x) ? String(x) : x.toFixed(1), sqText = s => `${colOf(s) + 1}${(10 - rowOf(s)) % 10}`;
+
+/* BEGIN SIDES */
+// The first entry of an online list is the room's setup {setup: [초, 한], bik}, chosen by the host; every later one a move {from, to}. Passes are not in it.
+function validSetup(h) {
+  return !!h && typeof h === 'object' && Array.isArray(h.setup) && h.setup.length === 2
+    && h.setup.every(v => Number.isInteger(v) && v >= 0 && v <= 3) && (h.bik === 'draw' || h.bik === 'ban');
+}
+const unwire = w => w && typeof w === 'object' && [w.from, w.to].every(v => Number.isInteger(v) && v >= 0 && v < 90) ? w.from * 90 + w.to : null;
+// adapter.sides: who made each entry of the list (0 for the setup), or null where the setup or a move is not valid
+function replayColours(list) {
+  if (!Array.isArray(list)) return null; if (!list.length) return []; if (!validSetup(list[0])) return null;
+  let s = start({ lay: list[0].setup, bik: list[0].bik }); const out = [0];
+  for (const w of list.slice(1)) { const t = next(s, unwire(w)); if (!t) return null; out.push(s.p); s = t; }
+  return out;
+}
+/* END SIDES */
+
+// ---------- opponents ----------
+const search = (s, level) => ai.ask(E.LEVELS[level].time + 4000, 'search', s.b, s.p, { ...E.LEVELS[level], bik: s.bik, rep: s.keys }).then(r => r && r.move >= 0 ? r.move : null);
+// 최강: Fairy-Stockfish on its author's computer (janggi-remote.js). Off or busy: this move comes from 강함, and the game goes on
+function strongest(s) {
+  const L = legal(s);
+  return JanggiRemote.ask(`${s.lay[0]}${s.lay[1]}${s.bik === 'ban' ? 'b' : 'd'}`, s.log, L.map(uci)).then(u => { const m = L.find(x => uci(x) === u); if (m === undefined) throw new Error('offline'); return m; })
+    .catch(async e => { const m = await search(s, 'hard'); setTimeout(() => Stage.say(e.message === 'busy' ? '최강이 바빠서 이 수는 강함이 뒀어요' : '최강이 꺼져 있어 이 수는 강함이 뒀어요'), 50); return m; });
+}
+// points of the search (100 a point) worth one log-odd, from 64 games of the engine against itself, softened for people
+const scale = n => n < 60 ? 450 : n < 130 ? 450 - (n - 60)*2 : 300;
+
+// ---------- the flat pictures: the board without the scene, the help, the 차림 choices ----------
+function octPath(x, y, w) {      // a regular octagon w across its flats, flat sides up and down
+  const R = w / 2 / Math.cos(Math.PI / 8); let d = '';
+  for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + k * Math.PI / 4; d += (k ? 'L' : 'M') + (x + R * Math.cos(a)).toFixed(1) + ' ' + (y + R * Math.sin(a)).toFixed(1); }
+  return d + 'Z';
+}
+function pieceSvg(side, t, x, y, w, turned) {
+  const h = w * .09, d = window.JG_GLYPHS?.[side]?.[t], rot = turned ? ' rotate(180)' : '', size = w * (t <= 2 ? .70 : .66);
+  return `<g class="jg-piece ${side}"><path class="jg-shade" d="${octPath(x + w * .03, y + h * 1.7, w * 1.02)}"/><path class="jg-side" d="${octPath(x, y + h, w)}"/><path class="jg-top" d="${octPath(x, y, w)}"/>${w > 24 ? `<path class="jg-bevel" d="${octPath(x, y, w * .86)}"/>` : ''}`
+    + (d ? `<path class="jg-cut" d="${d}" transform="translate(${(x + w*.018).toFixed(2)} ${(y + w*.024).toFixed(2)})${rot} scale(${(size / 100).toFixed(4)})"/><path class="jg-ink" d="${d}" transform="translate(${x} ${y})${rot} scale(${(size / 100).toFixed(4)})"/>` : `<text class="jg-glyph" y="1" font-size="${size}" transform="translate(${x} ${y})${rot}">${GLYPH[side][t]}</text>`) + '</g>';
+}
+function drawPiece(parent, side, t, x, y, w, turned) { parent.insertAdjacentHTML('beforeend', pieceSvg(side, t, x, y, w, turned)); }
+const LINES = (() => { let d = ''; for (let r = 0; r < 10; r++) { const y = 262 + (r - 4.5)*PY; d += `M${262 - 4*PX} ${y}h${8*PX}`; } for (let c = 0; c < 9; c++) d += `M${262 + (c - 4)*PX} ${262 - 4.5*PY}v${9*PY}`; for (const y of [262 - 4.5*PY, 262 + 2.5*PY]) d += `M${262 - PX} ${y}l${2*PX} ${2*PY}M${262 + PX} ${y}l${-2*PX} ${2*PY}`; return d; })();
+const spot = s => at(s).map(v => v + 262);
+
+Stage.mount({
+  id: 'janggi', title: '장기', names: ['초', '한'], colors: [1, -1], store: 'jg-', turns: true, calm: 700, settle: 1700, pace: 1150, knock: 'put',
+  foes: {
+    easy: { power: 1, color: '#7fb48a', sign: '<path d="M12 7v10M8 11h8"/>', good: '바로 잡을 수 있는 말은 놓치지 않아요', bad: '두 수 앞까지만 봐요. 처음 상대로 좋아요' },
+    normal: { power: 2, color: '#5b9bff', sign: '<path d="M8.600 4h6.800L20 8.600v6.800L15.400 20H8.600L4 15.400V8.600z"/>', good: '공짜로 내주는 말이 거의 없어요', bad: '1초만 생각해요. 길게 노리면 걸려들어요' },
+    hard: { power: 3, color: '#a78bfa', sign: '<path d="M8.600 4h6.800L20 8.600v6.800L15.400 20H8.600L4 15.400V8.600z"/><path d="M12 8.500v7M8.500 12h7"/>', good: '3초 동안 깊게 읽고 먼저 덤벼요', bad: '멀리 돌아오는 공격은 늦게 알아차려요' },
+    max: { power: 5, color: '#e0a13c', sign: '<path d="M4.500 17.500 3.500 8l5 3.800L12 5l3.500 6.800 5-3.800-1 9.500z"/>', good: '사람이 이기기 아주 어려워요', bad: '늘 켜져 있지는 않아요' },
+  },
+  gate: level => level === 'max' ? (window.JanggiRemote ? JanggiRemote.ready() : Promise.resolve(false)) : null,
+
+  start, next, any(s, chance) { const L = legal(s); return L[chance ? Math.floor(Math.random()*L.length) : 0]; }, key: s => E.key(s.b, s.p) + s.bik,
+  from: r => ({ lay: Array.isArray(r.layout) ? r.layout.map(layIdx) : [0, 0], bik: r.bik === 'ban' ? 'ban' : 'draw' }), codes: r => (r.moves || []).filter(m => m >= 0), keep: s => ({ layout: s.lay.slice(), bik: s.bik }),
+  room: { head: s => ({ setup: s.lay.slice(), bik: s.bik }), read: h => validSetup(h) ? { lay: h.setup, bik: h.bik } : null },
+  // 말, from and to as two digits: 열 1-9 from the left, 행 1-9 and 0 from the side of 초; × for a capture
+  text(m, s) { const v = s.b[from(m)]; return `${GLYPH[sideOf(v)][Math.abs(v)]} ${sqText(from(m))}${s.b[to(m)] ? '×' : '→'}${sqText(to(m))}`; },
+  tally(s, seat) { const n = E.score(s.b)[seat ? 'han' : 'cho']; return { n, text: pts(n), title: `남은 말 ${pts(n)}점`, state: s.over === null && s.check >= 0 && s.turn === seat ? '장군이에요' : '' }; },
+  why: s => ({ mate: '외통', bikjang: '빅장', pass: '둘 다 둘 수 없음', limit: `${E.LIMIT}수 경과` })[s.reason], score(s, home) { if (s.reason !== 'pass' && s.reason !== 'limit') return ''; const c = E.score(s.b), p = [pts(c.cho), pts(c.han)]; return `${p[home]} : ${p[1 - home]}`; },
+
+  ask: (s, level) => level === 'max' && window.JanggiRemote ? strongest(s) : search(s, level === 'max' ? 'hard' : level), stop() {},
+  async judge(s, k) { const r = await eye.ask(6000, 'search', s.b, s.p, { time: k > 1 ? 260 : 90, maxDepth: 30, bik: s.bik, rep: s.keys }); if (!r) return null; const sure = Math.abs(r.score) > E.MATE - 500; return { x: s.p*(sure ? Math.sign(r.score)*6 : r.score/scale(s.ply)), best: r.move >= 0 ? r.move : null, sure }; },
+
+  scene(s, prev, m, ui) {
+    const g = { b: s.b, last: m == null ? null : { f: from(m), t: to(m) }, sel: ui.sel ?? -1, marks: ui.marks || [], hits: ui.hits || [], hot: ui.hot ?? -1, drag: ui.drag || null, check: s.check };
+    if (ui.better != null) { g.sel = from(ui.better); (s.b[to(ui.better)] ? g.hits : g.marks).push(to(ui.better)); } return g;
+  },
+  flat(g) {
+    let o = `<rect class="jg-bg" width="524" height="524" rx="12"/><path class="jg-ln" d="${LINES}"/><rect class="jg-frame" x="${262 - 4*PX}" y="${262 - 4.5*PY}" width="${8*PX}" height="${9*PY}"/>`; const oct = (s, w, cls) => { const [x, y] = spot(s); return `<path class="${cls}" d="${octPath(x, y, w)}"/>`; }, size = s => W[Math.abs(g.b[s])] || 34;
+    if (g.last) o += oct(g.last.f, 34, 'jg-last') + oct(g.last.t, size(g.last.t) + 7, 'jg-last'); if (g.check >= 0) o += oct(g.check, W[7] + 9, 'jg-cap'); if (g.sel >= 0) o += oct(g.sel, size(g.sel) + 8, 'jg-sel'); let late = '';
+    for (let s = 0; s < 90; s++) { const v = g.b[s]; if (!v) continue; const drag = g.drag?.s === s, [x, y] = drag ? [g.drag.x + 262, g.drag.y + 262] : spot(s), p = `<g data-p="${v},${x},${y}"${g.win >= 0 && g.win != null && (v > 0 ? 0 : 1) !== g.win ? ' opacity=".45"' : ''}>${pieceSvg(sideOf(v), Math.abs(v), x, y, W[Math.abs(v)], v < 0)}</g>`; if (drag) late = p; else o += p; }
+    for (const s of g.marks) { const [x, y] = spot(s); o += `<circle class="jg-tgt" cx="${x}" cy="${y}" r="${g.hot === s ? 10 : 7}"/>`; } for (const s of g.hits) o += oct(s, size(s) + 7, 'jg-cap'); return o + late;
+  },
+  say(m, s) { const [x1, y1] = at(from(m)), [x2, y2] = at(to(m)); return { at: [[x2, y2, 46]], ways: [[x1, y1, x2, y2]] }; },
+  picture(s, home, S) {
+    const k = S/560, f = home ? -1 : 1, d = ['', '']; for (let c = 0; c < 90; c++) if (s.b[c]) { const [x, y] = at(c); d[s.b[c] > 0 ? 0 : 1] += octPath(S/2 + f*x*k, S/2 + f*y*k, (W[Math.abs(s.b[c])] + 4)*k); }
+    return { under: `<rect class="jg-mini" x="${S*.03}" y="${S*.03}" width="${S*.94}" height="${S*.94}" rx="4"/><path class="jg-ln" transform="translate(${S/2} ${S/2}) scale(${k}) translate(-262 -262)" d="${LINES}"/>`, over: `<g class="pcs"><path class="pc c0" d="${d[0]}"/><path class="pc c1" d="${d[1]}"/></g>` };
+  },
+  art: JanggiScene, demo: [7898,201,6367,1734,7979,1930,5269,1182,4450,2830,7528,3649,6079,2220,5641,5458,7455,5281,6181,18,8081,1642,6457,3184,5540,782,6088,2302,5087,2640,4533,3093,4915,565,7317,2282,4278,2931,5276,2729,2439,1101,5069,2029,4369,282,2643,4660,2994,1903,5344,1174,2183,5660,6906,6359,2129,1093,6007,652,821,7208,992,1173,5333,791,5831,4705,183], demoStart: { lay: [0,3], bik: 'draw' }, demoFrom: 10,
+
+  // tap a piece and then a point, or drag the piece there
+  hand(api) {
+    let sel = -1, held = null, hot = -1, drag = null; const goes = () => sel < 0 ? [] : legal(api.state).filter(m => from(m) === sel).map(to);
+    const cellAt = p => { const c = Math.round(p.x/PX + 4), r = Math.round(p.y/PY + 4.5); return c < 0 || c > 8 || r < 0 || r > 9 ? -1 : r*9 + c; }, mine = c => c >= 0 && api.state.b[c]*api.state.p > 0, aim = p => { const c = cellAt(p); return goes().includes(c) ? c : -1; };
+    const go = t => { const f = sel, d = drag; sel = hot = -1; if (!api.play(f*90 + t)) { api.bad(); drag = null; } else drag = d && null; };
+    return {
+      down(p) { const c = cellAt(p); held = null; if (aim(p) >= 0) { hot = c; return; } if (!mine(c)) { sel = -1; return; } held = { c, x: p.x, y: p.y, had: sel === c, moved: false }; sel = c; api.sound('pick'); if (!goes().length) api.bad(); },
+      move(p, pressed) {
+        if (pressed && held) { if (!held.moved && Math.hypot(p.x - held.x, p.y - held.y) < 13) return false; held.moved = true; drag = { s: held.c, x: p.x, y: p.y - (p.touch ? 14 : 0) }; hot = aim(p); return; }
+        const h = aim(p); if (h === hot) return false; hot = h;
+      },
+      up(p) { const h = held, t = aim(p); held = null; if (t >= 0) return go(t); if (h?.moved) { drag = null; hot = -1; } else if (h?.had) sel = -1; else if (!h) hot = -1; },
+      leave() { held = drag = null; hot = -1; }, clear() { sel = hot = -1; held = drag = null; },
+      hint: n => n > 1 || api.state.check >= 0 ? '' : sel >= 0 ? '빛나는 점을 누르세요' : '옮길 말을 누르세요',
+      ui() { const t = goes(), b = api.state.b; return { sel, hot, drag, marks: t.filter(c => !b[c]), hits: t.filter(c => b[c]) }; },
+    };
+  },
+  wire: m => ({ from: from(m), to: to(m) }), unwire, sides: list => replayColours(list),
+});
+
+// ---------- 차림과 빅장: in a window of their own, most people never need them ----------
+{
+  // Each side's back rows as they will stand, seen by that player. Only the 마 and 상 of a wing can change places: a tap swaps them.
+  const btn = document.getElementById('extraRow'); let dlg = null; const G = 34, at = c => 17 + c*G, K = 20, B = 55;
+  const wings = i => [E.ARR[i].slice(0, 2), E.ARR[i].slice(2)], other = w => w === '마상' ? '상마' : '마상';
+  const sync = () => {
+    for (const b of dlg.body.querySelectorAll('button[data-g="bik"]')) b.setAttribute('aria-pressed', String(b.dataset.v === bik));
+    for (const el of dlg.body.querySelectorAll('.lay')) {
+      const g = +el.dataset.side, now = wings(lay[g]); el.querySelector('.lay-name').textContent = E.ARR[lay[g]];
+      for (const p of el.querySelectorAll('.lay-pc')) { const w = +p.dataset.w; p.style.transform = `translate(${at((w ? 6 : 1) + now[w].indexOf(p.dataset.t))}px, ${B}px)`; }
+    }
+  };
+  btn.onclick = () => {
+    if (!dlg) {
+      dlg = Fx.dialog('차림과 빅장', { cls: 'dlg-lay' });
+      const strip = side => {
+        let ln = `M0 ${K}H306M${at(0)} ${B}H${at(8)}`; for (let c = 0; c < 9; c++) ln += `M${at(c)} 0V${B}`; ln += `M${at(3)} ${B}L${at(4)} ${K}L${at(5)} ${B}M${at(4)} ${K}L${at(4) - K*G/(B - K)} 0M${at(4)} ${K}L${at(4) + K*G/(B - K)} 0`;
+        const fixed = [[0, 6, 31], [8, 6, 31], [3, 2, 26], [5, 2, 26]].map(([c, t, w]) => pieceSvg(side, t, at(c), B, w, false)).join('') + pieceSvg(side, 7, at(4), K + 1, 37, false);
+        const pads = [1, 6].map(c => `<rect class="lay-pad" x="${at(c) - 17}" y="5" width="${G + 34}" height="69" rx="11"/><path class="lay-swap" d="M${at(c) + 9} 18h16l-4-4M${at(c) + 25} 25h-16l4 4"/>`).join('');
+        const free = [0, 1].map(w => [['마', 4], ['상', 3]].map(([ch, t]) => `<g class="lay-pc" data-w="${w}" data-t="${ch}">${pieceSvg(side, t, 0, 0, 31, false)}</g>`).join('')).join('');
+        return `<svg viewBox="0 0 306 78" aria-hidden="true"><path class="jg-ln" d="${ln}"/><g class="lay-fixed">${fixed}</g>${pads}${free}</svg>`;
+      };
+      const row = (label, g, side) => `<div class="field lay" data-side="${g}"><div class="field-h"><span class="lbl">${label}</span><span class="lay-name" aria-live="polite"></span></div><div class="lay-board">${strip(side)}<button type="button" data-g="${g}" data-w="0" aria-label="왼쪽 마와 상 바꾸기"></button><button type="button" data-g="${g}" data-w="1" aria-label="오른쪽 마와 상 바꾸기"></button></div></div>`;
+      dlg.body.innerHTML = '<p class="lay-note lay-tip">밝은 칸을 누르면 마와 상이 자리를 바꿔요</p>' + row('초 차림', 0, 'cho') + row('한 차림', 1, 'han') + '<div class="field"><div class="field-h"><span class="lbl">빅장</span></div><div class="seg"><button type="button" data-g="bik" data-v="draw">무승부</button><button type="button" data-g="bik" data-v="ban">금지</button></div><p class="lay-note">빅장은 두 궁이 사이에 말 없이 마주 보는 거예요</p></div><p class="lay-note lay-room">온라인에서는 방을 만든 사람의 설정으로 둬요</p>';
+      dlg.body.onclick = e => {
+        const b = e.target.closest('button[data-g]'); if (!b) return;
+        if (b.dataset.g === 'bik') keep.set('bik', bik = b.dataset.v);
+        else { const g = +b.dataset.g, now = wings(lay[g]); now[+b.dataset.w] = other(now[+b.dataset.w]); lay[g] = E.ARR.indexOf(now.join('')); keep.set(g ? 'lay-han' : 'lay-cho', String(lay[g])); }
+        Fx.sound.play('pick'); Stage.redo(); sync();
+      };
+    }
+    sync(); dlg.open();
+  };
+}
+
+// how to play: animated walkthrough on a 9 x 10 mini board (same structure as quoridor.html), shown by the shared GameHelp module
+const howto = (() => {
+  const R = 10, C = 9, S = 26, O = 18;                  // rows, files, point spacing, margin
+  const X = c => O + c * S, Y = r => O + r * S;         // point (row r, file c) in the viewBox
+  const ns = 'http://www.w3.org/2000/svg';
+  let hsvg = null;                                      // the stage svg of the frame being drawn
+  const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+  // a piece is [id, row, col, glyph, side]: side 1 = 초 (bottom, row 9), -1 = 한 (top, row 0).
+  // Each frame lists the pieces that stand there; the same id glides between frames.
+  // Frame keys: c caption, p pieces, d move dots, cap capture rings, bl blocked marks, chk check ring, tap tapped point.
+  const steps = [
+    { t: '목표: 장군과 외통', x: '상대 궁을 직접 잡지 않아요. 장군을 받을 수 없게 만들면 이겨요(외통). 내 궁이 장군 상태로 남는 수는 둘 수 없어요.',
+      f: [
+        { c: '초가 차를 옮겨 한 궁을 장군해요', p: [['cK', 8, 4, '楚', 1], ['hK', 1, 4, '漢', -1], ['cC', 5, 4, '車', 1]] },
+        { c: '장군! 한 궁이 공격받고 있어요', p: [['cK', 8, 4, '楚', 1], ['hK', 1, 4, '漢', -1], ['cC', 5, 4, '車', 1]], chk: [1, 4] },
+        { c: '한은 궁을 옆 칸으로 옮겨 피해요', p: [['cK', 8, 4, '楚', 1], ['hK', 1, 3, '漢', -1], ['cC', 5, 4, '車', 1]] },
+      ] },
+    { t: '차: 끝까지 곧게', x: '막히기 전까지 가로·세로로 끝까지 가요. 처음 만난 적은 잡고, 내 말은 잡지 못해요.',
+      f: [
+        { c: '차는 빈 칸을 따라 가로·세로로 움직여요', p: [['cC', 7, 2, '車', 1], ['hP', 3, 2, '兵', -1], ['hQ', 7, 5, '兵', -1]], d: [[6, 2], [5, 2], [4, 2], [8, 2], [9, 2], [7, 0], [7, 1], [7, 3], [7, 4]] },
+        { c: '처음 만난 적 병은 잡을 수 있어요', p: [['cC', 7, 2, '車', 1], ['hP', 3, 2, '兵', -1], ['hQ', 7, 5, '兵', -1]], d: [[6, 2], [5, 2], [4, 2], [8, 2], [9, 2], [7, 0], [7, 1], [7, 3], [7, 4]], cap: [[3, 2], [7, 5]] },
+        { c: '차가 병을 잡고 그 자리에 섰어요', p: [['cC', 3, 2, '車', 1], ['hQ', 7, 5, '兵', -1]] },
+      ] },
+    { t: '마: 다리가 막히면 못 가요', x: '가로나 세로로 한 칸 간 뒤 대각선으로 한 칸 가요. 처음 간 칸이 막히면 그쪽 두 자리는 못 가요.',
+      f: [
+        { c: '마는 가로나 세로로 한 칸, 그다음 대각선으로 한 칸', p: [['cH', 5, 4, '馬', 1]], d: [[3, 3], [3, 5], [7, 3], [7, 5], [4, 2], [6, 2], [4, 6], [6, 6]] },
+        { c: '처음 가는 칸(다리)이 막혔어요', p: [['cH', 5, 4, '馬', 1], ['hB', 4, 4, '兵', -1]], d: [[7, 3], [7, 5], [4, 2], [6, 2], [4, 6], [6, 6]], bl: [[3, 3], [3, 5]] },
+        { c: '막히지 않은 칸을 탭해요', p: [['cH', 5, 4, '馬', 1], ['hB', 4, 4, '兵', -1]], d: [[7, 3], [7, 5], [4, 2], [6, 2], [4, 6], [6, 6]], bl: [[3, 3], [3, 5]], tap: [6, 6] },
+        { c: '이동 완료', p: [['cH', 6, 6, '馬', 1], ['hB', 4, 4, '兵', -1]] },
+      ] },
+    { t: '상: 대각선 두 칸, 다리가 둘', x: '가로나 세로로 한 칸 간 뒤 대각선으로 두 칸 가요. 가는 길의 칸 중 하나라도 막히면 그 자리로 못 가요.',
+      f: [
+        { c: '상은 가로나 세로로 한 칸, 그다음 대각선으로 두 칸', p: [['cE', 5, 4, '象', 1]], d: [[2, 2], [2, 6], [8, 2], [8, 6], [3, 1], [3, 7], [7, 1], [7, 7]] },
+        { c: '길 위 칸 중 하나가 막혔어요', p: [['cE', 5, 4, '象', 1], ['hB', 4, 4, '兵', -1]], d: [[8, 2], [8, 6], [3, 1], [3, 7], [7, 1], [7, 7]], bl: [[2, 2], [2, 6]] },
+        { c: '막히지 않은 자리를 탭해요', p: [['cE', 5, 4, '象', 1], ['hB', 4, 4, '兵', -1]], d: [[8, 2], [8, 6], [3, 1], [3, 7], [7, 1], [7, 7]], tap: [8, 6] },
+        { c: '이동 완료', p: [['cE', 8, 6, '象', 1], ['hB', 4, 4, '兵', -1]] },
+      ] },
+    { t: '포: 발판이 있어야 움직여요', x: '포는 말 하나를 발판 삼아 뛰어넘은 뒤, 빈 칸에 가거나 바로 다음 적을 잡아요. 발판이 없으면 못 움직여요. 포는 발판이 될 수도, 포를 잡을 수도 없어요.',
+      f: [
+        { c: '발판이 없으면 포는 움직일 수 없어요', p: [['cP', 4, 1, '包', 1]] },
+        { c: '포는 발판 너머의 적을 잡아요', p: [['cP', 4, 1, '包', 1], ['hS', 4, 3, '兵', -1], ['hR', 4, 6, '車', -1]], d: [[4, 4], [4, 5]], cap: [[4, 6]] },
+        { c: '발판 너머의 차를 탭해요', p: [['cP', 4, 1, '包', 1], ['hS', 4, 3, '兵', -1], ['hR', 4, 6, '車', -1]], cap: [[4, 6]], tap: [4, 6] },
+        { c: '차를 잡고 그 자리에 섰어요', p: [['cP', 4, 6, '包', 1], ['hS', 4, 3, '兵', -1]] },
+      ] },
+    { t: '궁·사: 궁성 안에서만', x: '궁과 사는 궁성 안에서 한 칸씩 움직여요. 궁성의 선을 따라가며, 대각선은 궁성 가운데 점을 지나는 선에서만 이어져요.',
+      f: [
+        { c: '궁은 궁성 안에서 선을 따라 한 칸씩', p: [['cK', 8, 4, '楚', 1]], d: [[7, 4], [9, 4], [8, 3], [8, 5], [7, 3], [7, 5], [9, 3], [9, 5]] },
+        { c: '가운데 점에서는 대각선으로도 한 칸', p: [['cK', 8, 4, '楚', 1]], d: [[7, 4], [9, 4], [8, 3], [8, 5], [7, 3], [7, 5], [9, 3], [9, 5]], tap: [7, 3] },
+        { c: '궁이 대각선 칸으로 옮겨 갔어요', p: [['cK', 7, 3, '楚', 1]] },
+        { c: '사도 같은 방식으로 궁성 안에서만', p: [['cK', 7, 3, '楚', 1], ['cG', 9, 3, '士', 1]], d: [[8, 3], [9, 4], [8, 4]] },
+      ] },
+    { t: '졸·병: 앞과 옆으로만', x: '졸·병은 앞이나 옆으로 한 칸 가요. 뒤로는 못 가요. 궁성 안에서는 대각선 앞으로도 한 칸 가요.',
+      f: [
+        { c: '졸은 앞이나 옆으로 한 칸', p: [['cJ', 8, 4, '卒', 1]], d: [[7, 4], [8, 3], [8, 5]] },
+        { c: '궁성 안에서는 대각선 앞으로도 한 칸', p: [['cJ', 8, 4, '卒', 1]], d: [[7, 4], [8, 3], [8, 5], [7, 3], [7, 5]], tap: [7, 3] },
+        { c: '뒤로는 갈 수 없어요', p: [['cJ', 7, 3, '卒', 1]], d: [[6, 3], [7, 2], [7, 4]], bl: [[8, 3]] },
+      ] },
+  ];
+  // one frame into the shared stage (GameHelp clears the svg first)
+  function draw(svg, fr, prev) {
+    hsvg = svg;
+    for (let r = 0; r < R; r++) el('line', { class: 'hw-ln', x1: X(0), y1: Y(r), x2: X(C - 1), y2: Y(r) });
+    for (let c = 0; c < C; c++) el('line', { class: 'hw-ln', x1: X(c), y1: Y(0), x2: X(c), y2: Y(R - 1) });
+    for (const [r1, c1, r2, c2] of [[0, 3, 2, 5], [0, 5, 2, 3], [7, 3, 9, 5], [7, 5, 9, 3]]) el('line', { class: 'hw-ln', x1: X(c1), y1: Y(r1), x2: X(c2), y2: Y(r2) });
+    for (const [r, c] of fr.d || []) el('circle', { class: 'hw-dot', cx: X(c), cy: Y(r), r: 4.5 });
+    for (const [r, c] of fr.bl || []) { const x = X(c), y = Y(r), k = 5; el('path', { class: 'hw-x', d: `M${x - k} ${y - k}L${x + k} ${y + k}M${x + k} ${y - k}L${x - k} ${y + k}` }); }
+    for (const [r, c] of fr.cap || []) el('circle', { class: 'hw-ring', cx: X(c), cy: Y(r), r: 12 });
+    if (fr.chk) { const [r, c] = fr.chk; el('circle', { class: 'hw-ring', cx: X(c), cy: Y(r), r: 13 }); }
+    if (fr.tap) { const [r, c] = fr.tap; el('circle', { class: 'hw-tap', cx: X(c), cy: Y(r), r: 14 }); }
+    // pieces glide from the previous frame's spots to this frame's spots
+    const was = new Map((prev ? prev.p : []).map(p => [p[0], p])), glide = [];
+    for (const [id, r, c, g, s] of fr.p) {
+      const p0 = was.get(id) || [id, r, c];
+      const grp = el('g', { class: 'hp', 'data-id': id, style: `transition:none;transform:translate(${X(p0[2])}px,${Y(p0[1])}px)` });
+      const t = { 楚: 7, 漢: 7, 車: 6, 包: 5, 馬: 4, 象: 3, 士: 2, 卒: 1, 兵: 1 }[g];
+      drawPiece(grp, s > 0 ? 'cho' : 'han', t, 0, 0, W[t] * S / 60, false);
+      glide.push([grp, r, c]);
+    }
+    svg.getBoundingClientRect();
+    for (const [grp, r, c] of glide) { grp.style.transition = ''; grp.style.transform = `translate(${X(c)}px,${Y(r)}px)`; }
+  }
+  return GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '장기 · 게임 방법',
+    main: '초와 한이 번갈아 한 수씩 둬요. 상대 궁을 장군해서 받을 수 없게 만들면 이겨요.',
+    controls: [
+      { k: '말 고르기', v: ': 내 말을 탭하면 갈 수 있는 자리가 점으로 표시돼요.' },
+      { k: '말 옮기기', v: ': 점을 탭하거나, 말을 끌어다 놓아요.' },
+      { k: '무르기 · 새 게임', v: ': 아래 버튼으로 한 수 되돌리거나 새 판을 시작해요.' },
+      { k: '차림과 빅장', v: ': 시작하기 전에 마·상 차림과 빅장 규칙을 고를 수 있어요.' },
+    ],
+    extra: document.getElementById('helpExtra'),
+    steps,
+    view: '0 0 244 270',
+    draw,
+  });
+})();
+// the 게임 방법 panel is opened on the first visit
+if (howto.firstVisit) howto.details.open = true;
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>

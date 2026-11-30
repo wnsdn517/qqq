@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>아마존</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0d0f12">
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script>{ let t = 'dark'; try { t = localStorage.getItem('qqq-q-theme') || t; } catch {} if (t !== 'auto') document.documentElement.dataset.theme = t; }</script>
+<script src="../i18n.js" data-dict="amazons"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='q1zS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='q1zw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3ClinearGradient id='q1zb' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%2386b6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23q1zS)'/%3E%3Cpath d='M29 36L36 29' fill='none' stroke='%23434c5d' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Crect x='35' y='12' width='17' height='17' rx='5' fill='url(%23q1zw)'/%3E%3Cg%3E%3Ccircle cx='22' cy='42' r='10' fill='url(%23q1zb)'/%3E%3C/g%3E%3C/svg%3E">
+</head>
+<body class="setup" style="--vt-title: title-amazons">
+<script src="../odds.js"></script>
+<script src="../stage.js"></script>
+<script>Stage.page({ title: '아마존', label: '아마존 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q1zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q1zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q1zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q1zS)"/><path d="M29 36L36 29" fill="none" stroke="#434c5d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><rect x="35" y="12" width="17" height="17" rx="5" fill="url(#q1zw)"/><g class="a1"><circle cx="22" cy="42" r="10" fill="url(#q1zb)"/></g></svg>' });</script>
+<script src="../ai-kit.js"></script>
+<script src="../stage-scene.js"></script>
+<script src="../amazons-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
+<script>
+// ---------- engine (also runs inside the worker) ----------
+// Board: Int8Array(100), square s = rank*10 + file (file 0..9 = a..j, rank 0..9 = row 1..10).
+// Values: 0 empty, 1 white amazon, -1 black amazon, 2 arrow.
+function ENGINE() {
+  const DIRS = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+  // RAY[s][k]: squares from s in direction k up to the board edge (s excluded)
+  const RAY = [];
+  for (let s = 0; s < 100; s++) RAY.push(DIRS.map(([df, dr]) => {
+    const out = []; let f = s % 10 + df, r = Math.floor(s / 10) + dr;
+    while (f >= 0 && f < 10 && r >= 0 && r < 10) { out.push(r * 10 + f); f += df; r += dr; }
+    return out;
+  }));
+  const UNSEEN = 127;
+  const DW = [new Int8Array(100), new Int8Array(100)], Q = new Int8Array(100);
+  const TOPN = 30;
+  let nodes = 0, deadline = 0, aborted = false;
+
+  function newBoard() {
+    const b = new Int8Array(100);
+    for (const s of [30, 3, 6, 39]) b[s] = 1;      // white: a4 d1 g1 j4
+    for (const s of [60, 93, 96, 69]) b[s] = -1;   // black: a7 d10 g10 j7
+    return b;
+  }
+  // squares reachable by one queen move from s (s is never on its own rays)
+  function reach(b, s) {
+    const out = [];
+    for (const ray of RAY[s]) for (const x of ray) { if (b[x] !== 0) break; out.push(x); }
+    return out;
+  }
+  // move code: from*10000 + to*100 + arrow (always > 0)
+  function gen(b, p) {
+    const out = [];
+    for (let s = 0; s < 100; s++) {
+      if (b[s] !== p) continue;
+      b[s] = 0;
+      for (const d of reach(b, s)) for (const a of reach(b, d)) out.push(s * 10000 + d * 100 + a);
+      b[s] = p;
+    }
+    return out;
+  }
+  // number of queen destinations for side p (every destination has at least one arrow square)
+  function mob(b, p) { let n = 0; for (let s = 0; s < 100; s++) if (b[s] === p) n += reach(b, s).length; return n; }
+  function hasMove(b, p) { for (let s = 0; s < 100; s++) if (b[s] === p && reach(b, s).length) return true; return false; }
+  function isLegal(b, p, m) {
+    const s = Math.floor(m / 10000), d = Math.floor(m / 100) % 100, a = m % 100;
+    if (!(s >= 0 && s < 100) || b[s] !== p || b[d] !== 0) return false;
+    b[s] = 0;
+    const ok = b[a] === 0 && reach(b, s).includes(d) && reach(b, d).includes(a);
+    b[s] = p;
+    return ok;
+  }
+  function applyM(b, m, p) {
+    const s = Math.floor(m / 10000), d = Math.floor(m / 100) % 100, a = m % 100;
+    b[s] = 0; b[d] = p; b[a] = 2;
+  }
+  function undoM(b, m, p) {
+    const s = Math.floor(m / 10000), d = Math.floor(m / 100) % 100, a = m % 100;
+    b[a] = 0; b[d] = 0; b[s] = p;
+  }
+
+  // multi-source BFS in queen moves over empty squares (other side's amazons and arrows block)
+  function bfs(b, p, dw) {
+    dw.fill(UNSEEN);
+    let h = 0, t = 0;
+    for (let s = 0; s < 100; s++) if (b[s] === p) { dw[s] = 0; Q[t++] = s; }
+    while (h < t) {
+      const s = Q[h++], nd = dw[s] + 1;
+      for (const ray of RAY[s]) for (const x of ray) {
+        if (b[x] !== 0) break;
+        if (dw[x] === UNSEEN) { dw[x] = nd; Q[t++] = x; }
+      }
+    }
+  }
+  // static evaluation from side p's point of view
+  function evaluate(b, p) {
+    const m1 = mob(b, p);
+    if (!m1) return -1e6;
+    const m2 = mob(b, -p);
+    const A = DW[0], B = DW[1];
+    bfs(b, p, A); bfs(b, -p, B);
+    let terr = 0, empty = 0;
+    for (let s = 0; s < 100; s++) {
+      if (b[s] !== 0) continue;
+      empty++;
+      const a = A[s], o = B[s];
+      if (a < o) terr += 1;
+      else if (o < a) terr -= 1;
+      else if (a !== UNSEEN) terr += 0.2;     // tie: side to move gets the square
+    }
+    return terr + (empty > 60 ? 0.1 * (m1 - m2) : 0);
+  }
+  function scoreAfter(b, m, p) { applyM(b, m, p); const v = -evaluate(b, -p); undoM(b, m, p); return v; }
+  function timeUp() { if ((++nodes & 63) === 0 && Date.now() > deadline) aborted = true; return aborted; }
+
+  // ---------- strong search (normal / hard) ----------
+  // Flat ray / king-step tables so the inner loops never allocate.
+  const RS = new Int16Array(800), RL = new Int8Array(800), RFL = [];
+  for (let s = 0; s < 100; s++) for (let k = 0; k < 8; k++) { RS[s * 8 + k] = RFL.length; RL[s * 8 + k] = RAY[s][k].length; for (const x of RAY[s][k]) RFL.push(x); }
+  const RF = Int8Array.from(RFL);
+  const KS = new Int16Array(101), KFL = [];
+  for (let s = 0; s < 100; s++) { KS[s] = KFL.length; for (let k = 0; k < 8; k++) if (RAY[s][k].length) KFL.push(RAY[s][k][0]); }
+  KS[100] = KFL.length;
+  const KF = Int8Array.from(KFL);
+  const QA = new Int8Array(100), QB = new Int8Array(100), KA = new Int8Array(100), KB = new Int8Array(100);
+  const P2 = new Float64Array(128); for (let d = 0; d < 128; d++) P2[d] = d >= UNSEEN ? 0 : Math.pow(2, -d);
+  const MT = new Float64Array(100); for (let m = 0; m < 100; m++) MT[m] = -8 / (m + 1);
+  const WIN = 1e6, HALF = 5e5, MAXPLY = 24, BUF = 2048;
+  const MV = [], SC = [], QM = new Int32Array(1024), QS = new Float64Array(1024), IX = new Int32Array(BUF), TMPM = new Int32Array(BUF), TMPS = new Float64Array(BUF);
+  for (let i = 0; i < MAXPLY; i++) { MV.push(new Int32Array(BUF)); SC.push(new Float64Array(BUF)); }
+  let W = null, evals = 0;
+  const WDEF = { tie: 0.2, c1: 0.4, c2: 0.4, t2: 0.3, m0: 0.3, m1: 0.7, ph: 40, qn: 10, wn: 12, rn: 30 };
+
+  function bfsQ(b, side, D) {
+    D.fill(UNSEEN); let h = 0, t = 0;
+    for (let s = 0; s < 100; s++) if (b[s] === side) { D[s] = 0; Q[t++] = s; }
+    while (h < t) {
+      const s = Q[h++], nd = D[s] + 1, base = s * 8;
+      for (let k = 0; k < 8; k++) {
+        const st = RS[base + k], e = st + RL[base + k];
+        for (let i = st; i < e; i++) { const x = RF[i]; if (b[x] !== 0) break; if (D[x] > nd) { D[x] = nd; Q[t++] = x; } }
+      }
+    }
+  }
+  function bfsK(b, side, D) {
+    D.fill(UNSEEN); let h = 0, t = 0;
+    for (let s = 0; s < 100; s++) if (b[s] === side) { D[s] = 0; Q[t++] = s; }
+    while (h < t) {
+      const s = Q[h++], nd = D[s] + 1, e = KS[s + 1];
+      for (let i = KS[s]; i < e; i++) { const x = KF[i]; if (b[x] === 0 && D[x] > nd) { D[x] = nd; Q[t++] = x; } }
+    }
+  }
+  // Evaluation from the view of p (p to move): queen- and king-distance territory and closeness
+  // (Lieberum-style t1/t2/c1/c2 blended by the game phase w) plus a per-amazon mobility penalty.
+  function eval2(b, p) {
+    if ((++evals & 31) === 0 && Date.now() > deadline) aborted = true;
+    let mobs = 0, anyP = false;
+    for (let s = 0; s < 100; s++) {
+      const v = b[s]; if (v !== 1 && v !== -1) continue;
+      let m = 0; const base = s * 8;
+      for (let k = 0; k < 8; k++) {
+        const st = RS[base + k], e = st + RL[base + k];
+        for (let i = st; i < e; i++) { if (b[RF[i]] !== 0) break; m++; }
+      }
+      if (v === p) { if (m) anyP = true; mobs += MT[m]; } else mobs -= MT[m];
+    }
+    if (!anyP) return -WIN;
+    bfsQ(b, p, QA); bfsQ(b, -p, QB); bfsK(b, p, KA); bfsK(b, -p, KB);
+    let t1 = 0, t2 = 0, c1 = 0, c2 = 0, w = 0;
+    const tie = W.tie;
+    for (let s = 0; s < 100; s++) {
+      if (b[s] !== 0) continue;
+      const a = QA[s], o = QB[s];
+      if (a === UNSEEN && o === UNSEEN) continue;
+      if (a < o) t1 += 1; else if (o < a) t1 -= 1; else t1 += tie;
+      if (a !== UNSEEN && o !== UNSEEN) w += P2[a > o ? a - o : o - a];
+      c1 += P2[a] - P2[o];
+      const ka = KA[s], ko = KB[s];
+      if (ka < ko) t2 += 1; else if (ko < ka) t2 -= 1; else t2 += tie;
+      const d = (ko - ka) / 6; c2 += d > 1 ? 1 : d < -1 ? -1 : d;
+    }
+    const ph = w >= W.ph ? 1 : w / W.ph;
+    return t1 + ph * (W.c1 * 2 * c1 + W.c2 * c2 + W.t2 * t2) + (W.m0 + ph * W.m1) * mobs;
+  }
+  // sort the first n entries of (M, S) by score, best first
+  function sortMS(M, S, n) {
+    for (let i = 0; i < n; i++) IX[i] = i;
+    const ix = IX.subarray(0, n).sort((x, y) => S[y] - S[x]);
+    for (let i = 0; i < n; i++) { TMPM[i] = M[ix[i]]; TMPS[i] = S[ix[i]]; }
+    for (let i = 0; i < n; i++) { M[i] = TMPM[i]; S[i] = TMPS[i]; }
+  }
+  // Selective move list for p at this ply: rank every queen step by the evaluation without the arrow,
+  // keep the best W.qn steps, then score every arrow of those. Fills MV[ply]/SC[ply] (scores from p's view),
+  // sorted best first; returns the count. Stops early once a score reaches beta (fail-soft).
+  function selGen(b, p, ply, beta, hint) {
+    let nq = 0;
+    for (let s = 0; s < 100; s++) {
+      if (b[s] !== p) continue;
+      b[s] = 0;
+      const base = s * 8;
+      for (let k = 0; k < 8; k++) {
+        const st = RS[base + k], e = st + RL[base + k];
+        for (let i = st; i < e; i++) {
+          const d = RF[i]; if (b[d] !== 0) break;
+          b[d] = p; QS[nq] = -eval2(b, -p); b[d] = 0; QM[nq++] = s * 100 + d;
+        }
+      }
+      b[s] = p;
+      if (aborted) return 0;
+    }
+    if (!nq) return 0;
+    if (hint > 0) { const hq = Math.floor(hint / 100); for (let i = 0; i < nq; i++) if (QM[i] === hq) QS[i] += 1e4; }
+    sortMS(QM, QS, nq);
+    const M = MV[ply], S = SC[ply], lim = Math.min(nq, W.qn);
+    let n = 0;
+    for (let j = 0; j < lim; j++) {
+      const s = Math.floor(QM[j] / 100), d = QM[j] % 100;
+      b[s] = 0; b[d] = p;
+      const base = d * 8;
+      let cut = false;
+      for (let k = 0; k < 8 && !cut; k++) {
+        const st = RS[base + k], e = st + RL[base + k];
+        for (let i = st; i < e; i++) {
+          const a = RF[i]; if (b[a] !== 0) break;
+          b[a] = 2; const v = -eval2(b, -p); b[a] = 0;
+          M[n] = s * 10000 + d * 100 + a; S[n++] = v;
+          if (v >= beta) { cut = true; break; }
+        }
+      }
+      b[d] = 0; b[s] = p;
+      if (aborted) return 0;
+      if (cut) break;
+    }
+    sortMS(M, S, n);
+    return n;
+  }
+  // killer per ply: best reply found at this ply (used as an ordering hint for its queen step)
+  const KILL = new Int32Array(MAXPLY);
+  function nm(b, p, depth, alpha, beta, ply) {
+    if (depth <= 0) return eval2(b, p);
+    if (depth === 1 || ply >= MAXPLY - 1) {
+      const n = selGen(b, p, ply, beta, KILL[ply]);
+      if (aborted) return 0;
+      return n ? SC[ply][0] : -WIN;
+    }
+    const n = selGen(b, p, ply, Infinity, KILL[ply]);
+    if (aborted) return 0;
+    if (!n) return -WIN;
+    const M = MV[ply], S = SC[ply];
+    if (S[0] >= HALF) return S[0];
+    const lim = Math.min(n, W.wn);
+    let best = -Infinity;
+    for (let i = 0; i < lim; i++) {
+      const m = M[i];
+      applyM(b, m, p);
+      let v;
+      if (i === 0) v = -nm(b, -p, depth - 1, -beta, -alpha, ply + 1);
+      else {
+        v = -nm(b, -p, depth - 1, -alpha - 1e-6, -alpha, ply + 1);
+        if (!aborted && v > alpha && v < beta) v = -nm(b, -p, depth - 1, -beta, -v, ply + 1);
+      }
+      undoM(b, m, p);
+      if (aborted) return 0;
+      if (v > HALF) v--; else if (v < -HALF) v++;
+      if (v > best) { best = v; if (v > alpha) { alpha = v; KILL[ply] = m; if (alpha >= beta) break; } }
+    }
+    return best;
+  }
+  function searchStrong(b, p, opt, ms) {
+    W = Object.assign({}, WDEF, opt.ev || {});
+    evals = 0; KILL.fill(0);
+    const n0 = ms.length, sc = new Float64Array(n0);
+    for (let i = 0; i < n0; i++) { applyM(b, ms[i], p); sc[i] = -eval2(b, -p); undoM(b, ms[i], p); }
+    let order = Array.from(ms.keys()).sort((x, y) => sc[y] - sc[x]).map(i => ms[i]);
+    let best = order[0], bestV = Math.max(...sc), done = 1;
+    if (bestV >= HALF) return { move: best, score: bestV, depth: 1, nodes: evals };
+    aborted = false;
+    const maxD = opt.maxDepth || MAXPLY - 2;
+    for (let d = 2; d <= maxD; d++) {
+      let cur = -1, curV = -Infinity, alpha = -Infinity;
+      const lim = Math.min(order.length, W.rn);
+      for (let i = 0; i < lim; i++) {
+        const m = order[i];
+        applyM(b, m, p);
+        let v;
+        if (i === 0) v = -nm(b, -p, d - 1, -Infinity, Infinity, 1);
+        else {
+          v = -nm(b, -p, d - 1, -alpha - 1e-6, -alpha, 1);
+          if (!aborted && v > alpha) v = -nm(b, -p, d - 1, -Infinity, -v, 1);
+        }
+        undoM(b, m, p);
+        if (aborted) break;
+        if (v > HALF) v--; else if (v < -HALF) v++;
+        if (v > curV) { curV = v; cur = m; if (v > alpha) alpha = v; }
+      }
+      if (cur !== -1 && (!aborted || cur !== order[0])) { best = cur; bestV = curV; }
+      if (aborted) break;
+      done = d;
+      order = [cur, ...order.filter(x => x !== cur)];
+      if (Math.abs(bestV) >= HALF) break;
+      if (Date.now() > deadline) break;
+    }
+    return { move: best, score: bestV, depth: done, nodes: evals };
+  }
+
+  function orderTop(b, p, ms) {
+    const sc = new Array(ms.length);
+    for (let i = 0; i < ms.length; i++) { if (timeUp()) return null; sc[i] = scoreAfter(b, ms[i], p); }
+    const idx = ms.map((_, i) => i).sort((x, y) => sc[y] - sc[x]);
+    return idx.slice(0, TOPN).map(i => ms[i]);
+  }
+  // fail-soft negamax; a node at depth 1 scans every move (the top-N cut cannot change its result)
+  function negamax(b, p, depth, alpha, beta) {
+    if (timeUp()) return 0;
+    if (depth <= 0) return evaluate(b, p);
+    const ms = gen(b, p);
+    if (!ms.length) return -1e6;
+    let best = -1e9;
+    if (depth === 1) {
+      for (const m of ms) {
+        if (timeUp()) return 0;
+        applyM(b, m, p); const v = -evaluate(b, -p); undoM(b, m, p);
+        if (v > best) { best = v; if (v > alpha) { alpha = v; if (alpha >= beta) break; } }
+      }
+      return best;
+    }
+    const cand = orderTop(b, p, ms);
+    if (!cand) return 0;
+    for (const m of cand) {
+      applyM(b, m, p); const v = -negamax(b, -p, depth - 1, -beta, -alpha); undoM(b, m, p);
+      if (aborted) return 0;
+      if (v > best) { best = v; if (v > alpha) { alpha = v; if (alpha >= beta) break; } }
+    }
+    return best;
+  }
+
+  // The same strong search compiled to WebAssembly (wasm/amazons-ai): identical moves and scores at a
+  // given depth, about 7x the evaluations per second, so it reads deeper in the same time.
+  let WX = null;
+  function useWasm(mod) {
+    try { const inst = new WebAssembly.Instance(mod, { env: { now: () => Date.now() } }); WX = inst.exports; WX.init(); } catch { WX = null; }
+    return !!WX;
+  }
+  function searchWasm(b, p, opt) {
+    const w = Object.assign({}, WDEF, opt.ev || {});
+    WX.set_weights(w.tie, w.c1, w.c2, w.t2, w.m0, w.m1, w.ph, w.qn, w.wn, w.rn);
+    new Int8Array(WX.memory.buffer, WX.board_ptr(), 100).set(b);
+    const score = WX.search(p, opt.maxDepth || MAXPLY - 2, deadline);
+    return { move: WX.result_move(), score, depth: WX.result_depth(), nodes: WX.result_nodes() };
+  }
+  function search(arr, p, opt) {
+    const b = Int8Array.from(arr);
+    const t0 = Date.now(); deadline = t0 + opt.time; nodes = 0; aborted = false;
+    const ms = gen(b, p);
+    if (!ms.length) return { move: -1 };
+    if (ms.length === 1) return { move: ms[0], depth: 0 };
+    if (!opt.noise && opt.maxDepth !== 1 && WX && !opt.noWasm) return searchWasm(b, p, opt);
+    if (!opt.noise && opt.maxDepth !== 1) return searchStrong(b, p, opt, ms);
+    const sc = ms.map(m => scoreAfter(b, m, p));
+    const idx = ms.map((_, i) => i).sort((x, y) => sc[y] - sc[x]);
+    if (opt.noise) {   // weak: one-ply evaluation plus noise
+      let bi = idx[0], bv = -1e9;
+      for (let i = 0; i < ms.length; i++) { const v = sc[i] + (Math.random() * 2 - 1) * opt.noise; if (v > bv) { bv = v; bi = i; } }
+      return { move: ms[bi], score: sc[bi], depth: 1 };
+    }
+    if (!opt.maxDepth || opt.maxDepth < 2) return { move: ms[idx[0]], score: sc[idx[0]], depth: 1 };
+    // iterative deepening, root and inner nodes limited to the top TOPN moves
+    let order = idx.map(i => ms[i]);
+    let best = order[0], bestV = sc[idx[0]], done = 1;
+    for (let d = 2; d <= opt.maxDepth; d++) {
+      let cur = -1, curV = -1e9, alpha = -1e9;
+      for (const m of order.slice(0, TOPN)) {
+        applyM(b, m, p); const v = -negamax(b, -p, d - 1, -1e9, -alpha); undoM(b, m, p);
+        if (aborted) break;
+        if (v > curV) { curV = v; cur = m; if (v > alpha) alpha = v; }
+      }
+      if (aborted) break;
+      best = cur; bestV = curV; done = d;
+      order = [cur, ...order.filter(x => x !== cur)];
+      if (Math.abs(bestV) >= 9e5) break;
+    }
+    return { move: best, score: bestV, depth: done, nodes };
+  }
+  return { newBoard, gen, reach, mob, hasMove, isLegal, apply: applyM, search, useWasm };
+}
+
+// ---------- app ----------
+const E = ENGINE();
+/* BEGIN SIDES */
+// adapter.sides: replay a move list from the start with the engine rules (fresh board, page state untouched).
+// Returns the colour that made each move, or null if a move is illegal or a move follows the end of the game.
+function replayColours(list) {
+  const b = E.newBoard(), out = [];
+  let p = 1;   // blue (1) moves first
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (!Number.isInteger(m) || !E.isLegal(b, p, m)) return null;
+    out.push(p); E.apply(b, m, p);
+    p = -p;
+    if (i < list.length - 1 && !E.hasMove(b, p)) return null;   // the side to move has no move: game over
+  }
+  return out;
+}
+/* END SIDES */
+const LEVELS = {
+  easy:   { time: 300,  noise: 3 },
+  normal: { time: 1100, ev: { rn: 20, wn: 10, qn: 8 } },
+  hard:   { time: 3800, ev: { qn: 14, wn: 16, rn: 40 } },
+};
+const wasm = AIKit.wasm('amazons-ai', 'AMAZONS_AI_WASM'), ai = Stage.worker(ENGINE, wasm), eye = Stage.worker(ENGINE, wasm);
+
+// a position: b[rank*10 + file] = 1 for seat 0 (blue, always first), -1 for seat 1, 2 a stone; own: whose arrow made it.
+// A move is from*10000 + to*100 + arrow; who cannot move has lost
+const P = seat => seat ? -1 : 1, split = m => [Math.floor(m/10000), Math.floor(m/100) % 100, m % 100], x = k => (k % 10 - 4.5)*50, y = k => (4.5 - Math.floor(k/10))*50, name = k => 'abcdefghij'[k % 10] + (Math.floor(k/10) + 1);
+function next(s, m) {
+  if (s.over !== null || !Number.isInteger(m) || !E.isLegal(s.b, P(s.turn), m)) return null;
+  const b = Int8Array.from(s.b), turn = 1 - s.turn; E.apply(b, m, P(s.turn)); return { b, own: { ...s.own, [m % 100]: s.turn }, turn, over: E.hasMove(b, P(turn)) ? null : s.turn };
+}
+// the squares each side gets to first, in queen moves: what the game is about
+function ground(s) {
+  if (s.ground) return s.ground;
+  const far = [1, -1].map(p => { const d = new Uint8Array(100).fill(99), q = []; s.b.forEach((v, k) => { if (v === p) { d[k] = 0; q.push(k); } }); for (const k of q) for (const t of E.reach(s.b, k)) if (d[t] === 99) { d[t] = d[k] + 1; q.push(t); } return d; });
+  const n = [0, 0]; s.b.forEach((v, k) => { if (!v && far[0][k] !== far[1][k]) n[far[0][k] < far[1][k] ? 0 : 1]++; }); return s.ground = n;
+}
+const without = (b, k) => { const c = Int8Array.from(b); c[k] = 0; return c; };
+// points of the search worth one log-odd, by how many moves were made: from 90 games of the engine against itself, softened for people
+const SCALE = [[0, 80], [9, 60], [19, 18], [29, 11], [39, 6.2], [49, 3.8], [60, 2.3], [92, 2.2]];
+const scale = n => { let i = 1; while (i < SCALE.length - 1 && n > SCALE[i][0]) i++; const [a, u] = SCALE[i - 1], [b, v] = SCALE[i]; return u + (v - u)*Math.max(0, Math.min(1, (n - a)/(b - a))); };
+
+Stage.mount({
+  id: 'amazons', title: '아마존', second: '주황', colors: [1, -1], store: 'amz-', turns: true, calm: 1150, settle: 1500, pace: 1250, knock: 'stone', reason: 'no-moves',
+  foes: {
+    easy: { power: 1, color: '#7fb48a', sign: '<path d="M6 12h12"/>', good: '한 수 앞의 넓은 자리를 봐요', bad: '가끔 엉뚱한 수를 둬요. 처음 상대로 좋아요' },
+    normal: { power: 3, color: '#5b9bff', sign: '<path d="M5 12h14M12 5v14"/>', good: '1초쯤 생각하고, 내 길을 막는 자리에 쏴요', bad: '초반. 가운데를 먼저 차지하면 해볼 만해요' },
+    hard: { power: 5, color: '#a78bfa', sign: '<path d="M5 12h14M12 5v14M7 7l10 10M17 7 7 17"/>', good: '4초 동안 깊이 읽고 넓은 땅을 가둬요', bad: '갇히기 전에 먼저 벽을 세우세요' },
+  },
+
+  start: () => ({ b: Int8Array.from(E.newBoard()), own: {}, turn: 0, over: null }), next, key: s => s.turn + s.b.map(v => v < 0 ? 3 : v).join(''),
+  any(s, chance) { const all = E.gen(Int8Array.from(s.b), P(s.turn)); return all[chance ? Math.floor(Math.random()*all.length) : 0]; },
+  text(m) { const [a, b, c] = split(m); return `${name(a)}-${name(b)}/${name(c)}`; },
+  tally(s, seat) { const n = ground(s)[seat]; return { n, text: n + '칸', title: `먼저 닿는 칸 ${n}칸` }; }, score: () => '갈 곳이 없어 끝났어요',
+
+  ask(s, level) { const o = LEVELS[level], b = Array.from(s.b), p = P(s.turn); return ai.ask(o.time + 4000, 'search', b, p, o).then(r => (r || E.search(b, p, { ...o, time: 400 })).move); },
+  stop() { },
+  async judge(s, k) {
+    if (!await wasm) return null; const p = P(s.turn), r = await eye.ask(5000, 'search', Array.from(s.b), p, { time: k > 1 ? 340 : 90, ev: LEVELS.normal.ev }); if (!r || !(r.move > 0)) return null; const only = r.score === undefined, sure = Math.abs(r.score) > 9e5;
+    if (only) { const t = next(s, r.move); if (!t) return null; if (t.over !== null) return { x: t.over === 2 ? 0 : t.over ? -6 : 6, best: r.move, sure: true }; const q = await this.judge(t, k); return q && { ...q, best: r.move }; }      // a forced move comes without a score: judge what it leads to
+    return { x: p*(sure ? Math.sign(r.score)*6 : r.score/scale(Object.keys(s.own).length)), best: r.move, sure };
+  },
+
+  scene(s, prev, m, ui) {
+    const c = ui.color(s.turn), own = {}; let b = Array.from(s.b, v => v === 2 ? 2 : v ? ui.color(v === 1 ? 0 : 1) : -1), last = null, sel = -1, dots = [], shot = false; for (const k in s.own) own[k] = ui.color(s.own[k]);
+    if (m != null) { const [from, to, arrow] = split(m); last = { from, to, arrow, c: ui.color(prev.turn) }; }
+    if (ui.better) { const [from, to, arrow] = split(ui.better); last = { from, to, arrow, c }; sel = from; dots = [arrow]; shot = true; }
+    else if (ui.to >= 0) { b[ui.sel] = -1; b[ui.to] = c; last = null; sel = ui.to; shot = true; dots = E.reach(without(s.b, ui.sel), ui.to); }
+    else if (ui.sel >= 0) { sel = ui.sel; dots = E.reach(s.b, sel); }
+    return { b, own, last, sel, dots, shot, hot: ui.hot ?? -1 };
+  },
+  flat(g) {
+    let o = '<rect class="bed" x="6" y="6" width="512" height="512" rx="16"/>'; const at = k => [x(k) + 262, y(k) + 262], C = (k, r, cls) => { const [a, b] = at(k); return `<circle class="${cls}" cx="${a}" cy="${b}" r="${r}"/>`; };
+    for (let k = 0; k < 100; k++) { const [a, b] = at(k), w = g.last && (k === g.last.to || k === g.last.from); o += `<rect class="${w ? `was c${g.last.c}` : 'cell' + ((k + Math.floor(k/10)) % 2 ? ' odd' : '')}" x="${a - 23.5}" y="${b - 23.5}" width="47" height="47" rx="5"/>`; }
+    for (let k = 0; k < 100; k++) { const v = g.b[k], [a, b] = at(k); if (v === 2) o += `<rect class="rock c${g.own[k] ?? 1}" x="${a - 18}" y="${b - 18}" width="36" height="36" rx="5"/>`; else if (v >= 0) o += C(k, 17, `pc c${v}${g.win >= 0 && g.win !== null && v !== g.win ? ' dim' : ''}`) + (k === g.sel ? C(k, 20.5, 'pick') : ''); }
+    for (const k of g.dots) if (k !== g.hot) o += g.shot ? `<rect class="can c${g.turn}" x="${at(k)[0] - 6}" y="${at(k)[1] - 6}" width="12" height="12" rx="2"/>` : C(k, 6, `can c${g.turn}`); if (g.hot >= 0) o += C(g.hot, 17, `pc ghost c${g.turn}`); return o;
+  },
+  say(m) { const [a, b, c] = split(m); return { at: [[x(b), y(b), 46]], ways: [[x(a), y(a), x(b), y(b)], [x(b), y(b), x(c), y(c), 1]] }; },
+  coords: Array.from({ length: 10 }, (_, i) => `<text x="${37 + i*50}" y="521">${'abcdefghij'[i]}</text><text x="6" y="${491 - i*50}">${i + 1}</text>`).join(''),
+  picture(s, home, S) {
+    const u = S/10.6, m = S/2, f = v => v.toFixed(1), turn = home ? -1 : 1, at = k => [m + turn*x(k)/50*u, m + turn*y(k)/50*u], box = (k, r) => { const [a, b] = at(k); return `M${f(a - r)} ${f(b - r)}h${f(2*r)}v${f(2*r)}h-${f(2*r)}z`; }, rock = ['', '']; let sq = '', men = '', big = [0, 0];
+    for (let k = 0; k < 100; k++) { const v = s.b[k]; if (v === 2) rock[s.own[k] === home ? 0 : 1] += box(k, u*.40); else sq += box(k, u*.44); if (v === 1 || v === -1) { const [a, b] = at(k); men += `<circle class="pc c${(v === 1 ? 0 : 1) === home ? 0 : 1}" cx="${f(a)}" cy="${f(b)}" r="${f(u*.33)}"/>`; } }
+    return { under: `<path class="sq" d="${sq}"/>`, over: `<g class="pcs"><path class="rock c0" d="${rock[0]}"/><path class="rock c1" d="${rock[1]}"/>${men}</g>` };
+  },
+  art: window.AmazonsScene, demo: [60440,939444,38356,945484,308595,601575,42468,546365,858786,153777,243336,635272,392839,694927,332226,379137,836361,523254,281838,917362,181434,969878,141505,324252,877687,494767,769490,474645,948382,461311,636463,134655,223151,462421,647496,424130,313242,415041,839270,738393,322322,506050,929171,242524,151614,839476,161516,948394,230123,253525,150617,355759,60929,837364,919283,989997,90809,574866,929192,484635,10212,464849,20415,998988,40313,899998,30104,485748,10003,998999,102,897989,10001,796979,1000,574746,102010,475747,203133,575857,80708], demoFrom: 6,
+
+  // an orb, where it goes, where its arrow goes: each a tap, or a drag from one to the other. The orb tapped again takes the step back
+  hand(api) {
+    let sel = -1, to = -1, hot = -1, from = -1; const none = { sel: -1, to: -1, hot: -1 }, under = p => { const f = Math.floor(p.x/50 + 5), r = Math.floor(5 - p.y/50); return f < 0 || r < 0 || f > 9 || r > 9 ? -1 : r*10 + f; };
+    const can = () => { const b = api.state.b; return to >= 0 ? E.reach(without(b, sel), to) : sel >= 0 ? E.reach(b, sel) : []; }, aim = p => { const k = under(p), was = hot; hot = can().includes(k) ? k : -1; return hot !== was; };
+    return {
+      down(p) { const k = under(p); from = -1; if (to < 0 && api.state.b[k] === P(api.state.turn)) { if (sel === k) from = k; else { sel = k; api.sound('pick'); } hot = -1; return; } if (to >= 0 && k === to) { from = k; return; } aim(p); },
+      move: p => sel < 0 ? false : aim(p),
+      up(p) {
+        const k = under(p); if (sel < 0) return; aim(p);
+        if (hot >= 0) { const m = sel*10000 + to*100 + hot; if (to < 0) { to = hot; hot = -1; } else { hot = -1; if (!api.play(m)) api.bad(); } }
+        else if (k === from) { if (to >= 0) { to = -1; api.sound('back'); } else sel = -1; }
+        else if (k !== sel && k !== to && p.touch) { api.bad(); if (to < 0) sel = -1; }
+        from = -1;
+      },
+      half: () => sel >= 0, leave() { hot = -1; }, clear() { sel = to = hot = -1; }, back() { if (to >= 0) to = -1; else if (sel >= 0) sel = -1; else return false; hot = -1; return true; },
+      hint: n => to >= 0 ? '화살을 쏠 곳을 고르세요' : n > 1 ? '' : sel >= 0 ? '갈 곳을 고르세요' : '말을 고르세요', ui: () => ({ ...none, sel, to, hot }),
+    };
+  },
+  sides: list => replayColours(list),
+});
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>

@@ -1,0 +1,1017 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>블러프</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js" data-dict="bluff"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='qvzS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='qvzk' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23535d70'/%3E%3Cstop offset='1' stop-color='%23434c5d'/%3E%3C/linearGradient%3E%3ClinearGradient id='qvzb' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%2386b6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23qvzS)'/%3E%3Cg transform='rotate(14 32 32)'%3E%3Crect x='20' y='12' width='26' height='38' rx='5' fill='url(%23qvzk)'/%3E%3C/g%3E%3Cg%3E%3Cg transform='rotate(-6 30 32)'%3E%3Crect x='17' y='13' width='26' height='38' rx='5' fill='url(%23qvzb)'/%3E%3Cpath d='M25.5 28c0-6.5 9.5-6.5 9.5-.5 0 4-4.8 4-4.8 7' fill='none' stroke='%23fff' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='30.2' cy='40.5' r='2.1' fill='%23fff'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome (avatars, speech bubbles) lives in ../common.css */
+#board { --felt: light-dark(#2f7354, #1f5a41); }
+.game > .board-wrap { margin-inline: auto; transition: max-width .2s var(--ease-out); }
+#table, #seatLayer, #fxLayer { position: absolute; inset: 0; pointer-events: none; container-type: inline-size; }
+#table.tense { animation: tense .14s linear infinite; }
+@keyframes tense { 25% { transform: translateX(-1.5px); } 75% { transform: translateX(1.5px); } }
+.c3 { position: relative; width: 100%; aspect-ratio: 70 / 100; perspective: 700px; }
+.c3in { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .5s var(--ease-out); }
+.c3.up .c3in { transform: rotateY(180deg); }
+.c3 svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.c3 .face { transform: rotateY(180deg); }
+
+/* pile, centred on the felt; the called rank sits just under it */
+.pc { position: absolute; left: 50%; top: 60%; width: 13%; transform: translate(-50%, -50%); }
+.pile-n {
+  position: absolute; left: 50%; top: 77%; transform: translate(-50%, -50%); padding: 3px 9px; border-radius: 999px;
+  background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.pile-n:empty { display: none; }
+.next {
+  position: absolute; left: 50%; top: 91%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center;
+  line-height: 1; color: #fff; text-shadow: 0 1px 6px rgb(0 0 0 / .45); pointer-events: none; white-space: nowrap;
+}
+.next .k { font-size: 12px; font-weight: 800; letter-spacing: .08em; opacity: .85; }
+.next b { font-size: clamp(26px, 11cqw, 52px); font-weight: 900; font-variant-numeric: tabular-nums; margin-top: 2px; }
+
+/* AI seats around the felt: avatar with card count, a fan of face-down cards, name, personality, mini stats */
+#seatLayer { z-index: 4; }
+#fxLayer { z-index: 30; overflow: hidden; }
+.seat {
+  --av: clamp(30px, 11cqw, 84px);
+  position: absolute; left: var(--x); top: var(--y); width: clamp(64px, 22cqw, 150px); transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center;
+}
+.seat .av { cursor: default; }
+.seat .av > svg { cursor: default; }
+.seat .av .cnt {
+  position: absolute; right: -8px; bottom: -6px; min-width: 24px; height: 22px; padding: 0 6px; border-radius: 11px;
+  background: var(--ink); color: var(--bg); border: 2px solid var(--bg); display: grid; place-items: center;
+  font-size: 12px; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1;
+}
+.seat .fan { display: flex; align-items: flex-end; justify-content: center; height: clamp(20px, 7.4cqw, 40px); }
+.seat .fan i {
+  flex: none; width: clamp(11px, 3.6cqw, 22px); aspect-ratio: 70 / 100; margin-left: -6px; border-radius: 2.5px;
+  border: 1px solid #8fa6cc; background: #24406d repeating-linear-gradient(45deg, #4c6fa6 0 1.4px, transparent 1.4px 4.2px);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .35); transform: rotate(var(--r, 0deg)); transform-origin: 50% 100%;
+}
+.seat .fan i:first-child { margin-left: 0; }
+.seat .tag {
+  display: flex; flex-direction: column; align-items: center; line-height: 1.2; max-width: 100%; padding: 2px 6px 3px; border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 90%, transparent); box-shadow: var(--shadow);
+}
+.seat .nm { font-size: clamp(11.5px, 3.6cqw, 16px); font-weight: 800; white-space: nowrap; }
+.seat .pers { font-size: clamp(10px, 3cqw, 13px); font-weight: 800; color: color-mix(in srgb, var(--c) 62%, var(--ink)); white-space: nowrap; }
+.seat .tally { display: flex; flex-direction: column; align-items: center; font-size: clamp(10px, 2.9cqw, 12px); line-height: 1.25; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.seat .pers, .seat .tally { display: none; }
+#tallyBot { display: flex; gap: 10px; font-size: 11.5px; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.seat .speech { bottom: calc(100% + 4px); }
+.seat.l .speech { left: 0; transform: translate(0, 6px) scale(.85); transform-origin: 0 100%; }
+.seat.l .speech.on { transform: none; }
+.seat.r .speech { left: auto; right: 0; transform: translate(0, 6px) scale(.85); transform-origin: 100% 100%; }
+.seat.r .speech.on { transform: none; }
+.seat .speech.flip { bottom: auto; top: calc(100% + 4px); transform-origin: 50% 0; }
+.seat.l .speech.flip { transform-origin: 0 0; }
+.seat.r .speech.flip { transform-origin: 100% 0; }
+.seat.active .av { animation: seatGlow 1.4s ease-in-out infinite; }
+.seat.won .av { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--ok); }
+@keyframes seatGlow {
+  0%, 100% { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--c); }
+  50% { box-shadow: 0 0 0 3px var(--bg), 0 0 0 10px color-mix(in srgb, var(--c) 16%, transparent); }
+}
+.bump { animation: bumpUp .5s var(--ease-out); }
+@keyframes bumpUp { 30% { transform: scale(1.35); } }
+.seat .cnt.bump, #cntBot.bump { animation: bumpUp .5s var(--ease-out); }
+
+/* the human seat: your turn glows, your bubble floats over your row */
+#barBot { --c: var(--p1); }
+#barBot .av { --av: 40px; }
+#barBot .speech { bottom: calc(100% + 8px); }
+#barBot.active { animation: turnGlow 1.6s ease-in-out infinite; border-radius: 14px; }
+#barBot.active .av { animation: seatGlow 1.4s ease-in-out infinite; }
+#barBot.won .av { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--ok); }
+#barBot .who { gap: 0; }
+
+/* the big moments: the shout stamp and the verdict, both over the pile */
+.stamp {
+  position: absolute; left: 50%; top: 58%; z-index: 30; pointer-events: none; white-space: nowrap; line-height: 1;
+  font-size: clamp(28px, 13cqw, 74px); font-weight: 900; color: var(--p2); opacity: 0; transform: translate(-50%, -50%) scale(2.2) rotate(-8deg);
+}
+.stamp { width: max-content; max-width: 80vw; }
+.stamp span {
+  display: inline-block; max-width: 100%; box-sizing: border-box; white-space: normal; word-break: keep-all; overflow-wrap: anywhere;
+  padding: .14em .32em .18em; border: .08em solid currentColor; border-radius: .2em;
+  background: color-mix(in srgb, var(--surface) 84%, transparent); box-shadow: 0 .1em .4em rgb(0 0 0 / .3);
+}
+.stamp.on { opacity: 1; transform: translate(-50%, -50%) rotate(-6deg); animation: stampIn .34s cubic-bezier(.2, 1.3, .4, 1); }
+@keyframes stampIn {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(2.2) rotate(-8deg); }
+  60% { opacity: 1; transform: translate(-50%, -50%) scale(.92) rotate(-6deg); }
+}
+.verdict {
+  position: absolute; left: 50%; top: 58%; z-index: 31; pointer-events: none; display: flex; align-items: center; gap: 8px;
+  padding: 8px 16px 8px 10px; border-radius: 16px; background: var(--surface); border: 2px solid currentColor; box-shadow: var(--shadow-lg);
+  font-size: clamp(15px, 6.4cqw, 26px); font-weight: 900; white-space: nowrap; opacity: 0; transform: translate(-50%, -50%) scale(.6);
+  transition: opacity .2s, transform .3s var(--ease-out);
+}
+.verdict.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+.verdict.ok { color: var(--ok); }
+.verdict.bad { color: var(--danger); }
+.verdict i { width: 1.7em; height: 1.7em; border-radius: 50%; background: currentColor; display: grid; place-items: center; flex: none; }
+.verdict i svg { width: 72%; height: 72%; display: block; }
+
+/* the status dock sits under the table (fx.js); the human's hand fans below it */
+#hand { position: relative; margin-top: 2px; isolation: isolate; }   /* the cards' z-index stays inside the hand, under open dialogs */
+#hand .hc {
+  position: absolute; display: block; padding: 0; border: 0; background: none; cursor: pointer;
+  transform: translateY(calc(var(--y) - var(--lift, 0px))) rotate(var(--r));
+  transform-origin: 50% 100%; transition: transform .26s var(--ease-out); -webkit-tap-highlight-color: transparent;
+}
+#hand .hc[aria-pressed="true"] { --lift: 16px; }
+.prelabel { align-self: center; font-size: 13px; font-weight: 700; color: var(--accent, #7bd); padding: 0 6px; }
+#hand.picking .hc:not(.want):not([aria-pressed="true"]) .c3 { filter: brightness(.72) saturate(.7); }
+#hand.picking .hc.want .c3 { box-shadow: 0 0 0 2px var(--p1), 0 6px 14px rgb(0 0 0 / .35); border-radius: 6px; }
+#hand .hc { width: var(--hcw); }
+#hand .hc:disabled { cursor: default; }
+#hand .hc:disabled .c3 { opacity: .82; }
+#hand .hc:focus-visible { outline: 2px solid var(--p1); outline-offset: 3px; border-radius: 8px; }
+#hand .hc:not(:disabled):active { transform: translateY(calc(var(--y) - var(--lift, 0px) + 1px)) rotate(var(--r)); }
+
+#moveList li { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: var(--fs-sm); }
+#moveList li + li { border-top: 1px solid var(--line); }
+#moveList .n { color: var(--dim); min-width: 2.2em; font-variant-numeric: tabular-nums; }
+#moveList .t { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+#moveList li.call .t { color: var(--p2); }
+body.setup #table, body.setup #seatLayer { display: none; }
+.help .note { margin: 10px 2px 0; font-size: 14px; line-height: 1.55; }
+#help .gh-stage svg { background: color-mix(in srgb, var(--surface) 70%, var(--bg)); border-radius: var(--r-lg); }
+#help .gh-stage .hk { transition: transform .45s cubic-bezier(.2,.8,.2,1), opacity .3s; }
+#help .gh-stage .hk.dim { opacity: .2; }
+</style>
+</head>
+<body class="setup fit" style="--vt-icon: icon-bluff; --vt-title: title-bluff">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qvzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qvzk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient><linearGradient id="qvzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qvzS)"/><g transform="rotate(14 32 32)"><rect x="20" y="12" width="26" height="38" rx="5" fill="url(#qvzk)"/></g><g class="a1"><g transform="rotate(-6 30 32)"><rect x="17" y="13" width="26" height="38" rx="5" fill="url(#qvzb)"/><path d="M25.5 28c0-6.5 9.5-6.5 9.5-.5 0 4-4.8 4-4.8 7" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="30.2" cy="40.5" r="2.1" fill="#fff"/></g></g></svg></a>
+    <h1>블러프</h1>
+  </header>
+
+  <div class="game">
+    <div class="board-wrap">
+      <svg id="board" viewBox="0 0 480 480" preserveAspectRatio="none" role="img" aria-label="블러프 테이블"><ellipse cx="240" cy="240" rx="238" ry="228" fill="#6b4a2b"/><ellipse cx="240" cy="240" rx="226" ry="216" fill="var(--felt)"/><ellipse cx="240" cy="240" rx="202" ry="193" fill="none" stroke="var(--felt-line)" stroke-width="2"/></svg>
+      <div id="table"><span class="pile-n" id="pileN"></span><div class="next" aria-live="polite"><span class="k">다음</span><b id="nextRank">A</b></div></div>
+      <div id="seatLayer"></div>
+      <div id="fxLayer"><div id="fxStamp" class="stamp" aria-hidden="true"><span>거짓말!</span></div>
+      <div id="fxVerdict" class="verdict" aria-hidden="true"></div></div>
+      <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+    </div>
+    <div class="seat-bar" id="barBot" style="--c: var(--p1)">
+      <div class="speech" aria-hidden="true"></div>
+      <div class="av" data-m="calm" id="avBot"></div>
+      <div class="who"><span class="name"><span id="nameBot">나</span></span><span class="tally" id="tallyBot"></span></div>
+      <div class="count" id="cntBot">0</div>
+    </div>
+    <div id="hand" aria-label="내 손패"></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only"><button class="btn grow" id="newBtn">새 게임</button></div>
+      <div class="row setup-only" id="countRow"><span class="lbl">인원</span>
+        <div class="seg" id="countSeg"><button data-v="3">3명</button><button data-v="4">4명</button><button data-v="5">5명</button></div></div>
+      <div class="row setup-only" id="levelRow" style="flex-wrap:wrap"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
+    </section>
+    <section class="panel moves" aria-label="진행 기록">
+      <div class="moves-head"><h3>진행 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
+  </aside>
+</div>
+<svg id="defs" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>
+
+<script src="../help.js"></script>
+<script>
+/* BEGIN ENGINE */
+// Rules and AI only: no DOM, no timers. rand() supplies randomness (tests pass a seeded one).
+// Cards are ids 0..51: rank = id % 13 (0 = A ... 12 = K), suit = floor(id / 13).
+function BluffGame(rand) {
+  const rk = id => id % 13;
+  const TH = { easy: 0.95, normal: 0.85, hard: 0.85 };   // lie chance above which an AI calls
+  const CATCH = { easy: 0.15, normal: 0.2, hard: 0.2 };  // chance an AI that is sure enough actually calls
+  const SLIP = { easy: 0.06, normal: 0.02, hard: 0 };   // occasional call with no reason
+  const TRUE = { easy: 1, normal: 0.6, hard: 0.6 };     // chance an AI that holds the rank plays it (else it bluffs)
+  // loc: revealed cards in a known hand (card id -> seat). Only the AIs' memory uses it (easy ignores it).
+  const S = { n: 0, level: 'normal', hands: [], pile: [], last: null, turnNo: 0, turn: 0, phase: 'idle', winner: -1, loc: new Map(), caught: [], gone: [] };
+  const sortHand = h => h.sort((a, b) => (rk(a) - rk(b)) || (Math.floor(a / 13) - Math.floor(b / 13)));
+  const choose = (n, k) => {
+    if (k < 0 || k > n) return 0;
+    let r = 1; for (let i = 1; i <= k; i++) r = r * (n - k + i) / i; return r;
+  };
+  // chance that a hand of h cards drawn from u unseen cards holds exactly j of the K wanted ones
+  function pExact(K, u, h, j) {
+    if (j < 0 || h > u || u <= 0) return 0;
+    return choose(K, j) * choose(u - K, h - j) / choose(u, h);
+  }
+  // how an AI claimant sizes a bluff with a hand of h cards (see aiChoose)
+  function bluffP(k, h) {
+    if (h >= 9) return k === 1 ? 0.6 : k === 2 ? 0.2 : k === 3 ? 0.2 : 0;
+    if (h >= 6) return k === 1 ? 0.75 : k === 2 ? 0.25 : 0;
+    return k === 1 ? 1 : 0;
+  }
+  function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+  function finish(p) { S.phase = 'over'; S.winner = p; }
+
+  // does AI seat q call the last declaration? Odds come from q's own hand, the pile size and (normal, hard)
+  // the revealed cards whose holder is known. The claimant's hand is drawn from the cards not yet located.
+  function wantsCall(q) {
+    const L = S.last, me = S.hands[q], claimant = L.by, k = L.ids.length;
+    const myR = me.reduce((a, id) => a + (rk(id) === L.rank), 0);
+    const goneR = S.gone.filter(id => rk(id) === L.rank).length;
+    if (k > 4 - myR - goneR) return true;                       // more copies than exist outside my hand: certainly a lie
+    const pileOld = S.pile.length - k;                  // face-down cards from earlier plays: never in a hand
+    const H = S.hands[claimant].length + k;             // the claimant's hand before this play
+    let K = 4 - myR - goneR, u = 52 - me.length - pileOld - S.gone.length, Hu = H, kc = 0;
+    if (S.level !== 'easy') {
+      let locC = 0, locO = 0, rO = 0;
+      for (const [id, seat] of S.loc) {
+        if (me.includes(id)) continue;
+        if (seat === claimant) { locC++; if (rk(id) === L.rank) kc++; }
+        else { locO++; if (rk(id) === L.rank) rO++; }
+      }
+      K = 4 - myR - goneR - kc - rO; u = 52 - me.length - pileOld - S.gone.length - locC - locO; Hu = H - locC;
+    }
+    u = Math.max(0, u); Hu = Math.max(0, Math.min(Hu, u)); K = Math.max(0, Math.min(K, u));
+    // the claimant holds kc of the rank for sure; j more must come from the unknown part of its hand
+    const j = k - kc, py = x => pExact(K, u, Hu, x);
+    let atLeastJ = 0; for (let i = Math.max(0, j); i <= Math.min(K, Hu); i++) atLeastJ += py(i);
+    let lie;
+    if (claimant === 0) lie = 1 - atLeastJ;             // the human's bluffing policy is unknown: plain odds
+    else {                                              // an AI holding the rank plays min(4, held) of it with TRUE; otherwise it bluffs
+      const pNone = kc === 0 ? py(0) : 0;               // claimant holds none of the rank
+      const bluff = (pNone + (1 - pNone) * (1 - TRUE[S.level])) * bluffP(k, S.hands[claimant].length + k);
+      let truthLik = (k < 4 ? py(j) : atLeastJ) * TRUE[S.level];   // truthful claim of k: holds exactly k (or 4+ when k is 4), and plays it
+      if (S.level === 'easy') { let gt = 0; for (let i = Math.max(0, j + 1); i <= Math.min(K, Hu); i++) gt += py(i); truthLik += 0.2 * gt; }   // easy sometimes plays fewer
+      lie = bluff + truthLik > 0 ? bluff / (bluff + truthLik) : 1;
+    }
+    if (S.level === 'hard') lie += 0.1 * Math.min(3, S.caught[claimant]);   // a repeat bluffer
+    let thr = TH[S.level];
+    if (S.hands[claimant].length <= 2) thr -= 0.15;     // about to go out
+    if (k >= 3) thr -= 0.1;                             // large claim
+    return (lie > thr && rand() < CATCH[S.level]) || rand() < SLIP[S.level];
+  }
+
+  function start(n, level) {
+    S.n = n; S.level = level;
+    S.hands = Array.from({ length: n }, () => []);
+    shuffle([...Array(52).keys()]).forEach((id, i) => S.hands[i % n].push(id));
+    S.hands.forEach(sortHand);
+    Object.assign(S, { pile: [], last: null, turnNo: 0, turn: 0, phase: 'play', winner: -1, loc: new Map(), caught: Array(n).fill(0), gone: [], decide: null });
+  }
+  // AI choice for seat p (does not change state). Holding the rank: play it truthfully with TRUE[level],
+  // otherwise bluff with the least useful off-rank cards. Without the rank: always bluff.
+  function aiChoose(p) {
+    const H = S.hands[p], R = S.turnNo % 13;
+    const have = H.filter(id => rk(id) === R), rest = H.filter(id => rk(id) !== R);
+    if (have.length && (!rest.length || rand() < TRUE[S.level])) {
+      let k = Math.min(4, have.length);
+      if (S.level === 'easy' && k > 1 && rand() < 0.4) k = 1 + Math.floor(rand() * k);
+      return have.slice(0, k);
+    }
+    const cnt = id => H.reduce((a, x) => a + (rk(x) === rk(id)), 0);
+    const order = rest.map(id => [cnt(id) + rand() * 0.5, id]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+    let k = 1;
+    if (H.length >= 6 && rand() < 0.25) k = 2;
+    if (H.length >= 9 && rand() < 0.2) k = 3;
+    return order.slice(0, Math.min(k, rest.length));
+  }
+  // seat p plays ids face down, claiming the current rank. Returns the AI seat that calls it (or -1)
+  function declare(p, ids) {
+    const H = S.hands[p];
+    if (S.phase !== 'play' || S.turn !== p || !ids.length || ids.length > 4 || new Set(ids).size !== ids.length || !ids.every(id => H.includes(id)))
+      throw new Error('illegal declaration');
+    for (const id of ids) { H.splice(H.indexOf(id), 1); S.loc.delete(id); }
+    S.pile.push(...ids);
+    S.last = { by: p, ids: ids.slice(), rank: S.turnNo % 13, n: ids.length };
+    S.turnNo++;
+    S.phase = 'window';
+    for (let i = 1; i < S.n; i++) { const q = (p + i) % S.n; if (S.decide ? S.decide(q) : q !== 0 && wantsCall(q)) return q; }
+    return -1;
+  }
+  // seat c calls the last declaration. Truthful: c takes the pile. Lie: the liar takes it.
+  // The turn always goes to the seat after the one that declared.
+  function resolve(c) {
+    const L = S.last, p = L.by;
+    if (S.phase !== 'window' || c === p) throw new Error('nothing to call');
+    const truthful = L.ids.every(id => rk(id) === L.rank);
+    const taker = truthful ? c : p;
+    if (!truthful) S.caught[p]++;
+    const res = { caller: c, liar: p, truthful, taker, ids: L.ids.slice(), rank: L.rank, taken: S.pile.length };
+    S.hands[taker].push(...S.pile); S.pile = [];
+    // four of a kind in the taker's hand is laid out of the game: the pile can not grow forever
+    res.sets = [];
+    for (let r = 0; r < 13; r++) {
+      const q = S.hands[taker].filter(id => rk(id) === r);
+      if (q.length === 4) { S.hands[taker] = S.hands[taker].filter(id => rk(id) !== r); S.gone.push(...q); q.forEach(id => S.loc.delete(id)); res.sets.push(r); }
+    }
+    sortHand(S.hands[taker]);
+    L.ids.forEach(id => S.loc.set(id, taker));          // the revealed cards now sit in the taker's hand
+    S.last = null;
+    const out = S.hands.findIndex(h => !h.length);      // any empty hand ends the round
+    if (out >= 0) finish(out);
+    else { S.turn = (p + 1) % S.n; S.phase = 'play'; }   // order never changes: the seat after the claimant plays next
+    return res;
+  }
+  // nobody called: the round ends if any seat is out of cards, else the next seat plays
+  function endWindow() {
+    if (S.phase !== 'window') return;
+    const p = S.last.by, out = S.hands.findIndex(h => !h.length);
+    if (out >= 0) { finish(out); return; }
+    S.turn = (p + 1) % S.n; S.phase = 'play';
+  }
+  const canCall = () => S.phase === 'window' && !!S.last && S.last.by !== 0;
+  return { state: S, start, declare, aiChoose, wantsCall, resolve, endWindow, canCall };
+}
+/* END ENGINE */
+
+
+// ---------- app ----------
+const RN = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+const SUITS = ['♠', '♥', '♦', '♣'];
+const SUIT_NAME = ['spades', 'hearts', 'diamonds', 'clubs'];
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+// the AI players: a face, a colour and a personality (cosmetic: it only changes what they say)
+const AI = [
+  { name: '민수', per: 'cautious', c: '#5b93ff', face: 'cat' },
+  { name: '지은', per: 'bold', c: '#e0a24a', face: 'fox' },
+  { name: '현우', per: 'joker', c: '#2bb3a6', face: 'bear' },
+  { name: '서연', per: 'cautious', c: '#c084fc', face: 'rabbit' },
+];
+const PERS = { cautious: '신중', bold: '대담', joker: '장난꾸러기' };
+// one line per event: call, the caller was right (catch) or wrong (wrong), the liar was caught, taking the pile, one card left, winning
+const LINES = {
+  cautious: { call: '확실해요, 거짓말!', catch: '역시 수상했어요.', caught: '들켰네요…', wrong: '제가 잘못 봤나 봐요.', take: '어휴, 또 떠안네요.', one: '한 장 남았어요, 조심조심.', win: '조용히 이겼어요.' },
+  bold: { call: '거짓말!!', catch: '거짓말 탐지기 나왔어요!', caught: '칫, 걸렸네!', wrong: '흠, 다음엔 맞혀요!', take: '좋아, 전부 줘!', one: '한 장! 끝내 볼까?', win: '내가 이겼지!' },
+  joker: { call: '에이, 거짓말이지?', catch: '걸렸지롱!', caught: '들켰다, 헤헤.', wrong: '헤헤, 틀렸다~', take: '꿀꺽, 맛있는 바닥이네!', one: '한 장 남았다~ 두근두근', win: '역시 나야~ 히히' },
+};
+const CW = ['', '한 장', '두 장', '세 장', '네 장'];
+const PIPS = {
+  2: [[35, 26], [35, 74]],
+  3: [[35, 26], [35, 50], [35, 74]],
+  4: [[24, 26], [46, 26], [24, 74], [46, 74]],
+  5: [[24, 26], [46, 26], [35, 50], [24, 74], [46, 74]],
+  6: [[24, 26], [46, 26], [24, 50], [46, 50], [24, 74], [46, 74]],
+  7: [[24, 26], [46, 26], [35, 38], [24, 50], [46, 50], [24, 74], [46, 74]],
+  8: [[24, 26], [46, 26], [35, 38], [24, 50], [46, 50], [35, 62], [24, 74], [46, 74]],
+  9: [[24, 26], [46, 26], [24, 38], [46, 38], [35, 50], [24, 62], [46, 62], [24, 74], [46, 74]],
+  10: [[24, 26], [46, 26], [35, 32], [24, 38], [46, 38], [24, 62], [46, 62], [35, 68], [24, 74], [46, 74]],
+};
+// AI seats around the felt, in % of the table: centre x and top y (2 to 4 opponents)
+const SEAT_POS = { 2: [[28, 9], [72, 9]], 3: [[17, 9], [50, 9], [83, 9]], 4: [[12, 9], [37, 9], [63, 9], [88, 9]] };   // all opponents in one row along the top; pile and next rank own the middle
+const PILE = { x: 50, y: 58 };      // the pile's centre
+const HUMAN_AT = [50, 104];         // your cards fly in from below the table
+const ICON_OK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 12.5l3.5 3.5 7.5-8" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_NO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>';
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return localStorage.getItem('bluff-' + k) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('bluff-' + k, v); } catch {} },
+};
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+const reduceMotion = () => reduce.matches;
+
+let nPlayers = +store.get('players', '4'); if (![3, 4, 5].includes(nPlayers)) nPlayers = 4;
+let level = store.get('level', 'normal'); if (!LEVEL_NAME[level]) level = 'normal';
+const B = BluffGame(Math.random);
+let started = false, asking = false, lock = false, seq = 0, gameStart = 0;
+let moves = [], sel = new Set(), seatEls = [], pileEls = [], tally = [], lastPlay = null;
+
+// every timer goes through step(): a transition bumps seq, which cancels whatever was scheduled before it
+function step(ms, fn) { const s = seq; setTimeout(() => { if (s === seq) fn(); }, ms); }
+function bump() { seq++; }
+
+const nameOf = p => p === 0 ? '나' : AI[p - 1].name;
+const playText = (p, rank, n) => `${nameOf(p)} · ${RN[rank]} ${n}장`;
+const callText = (c, taker) => `${nameOf(c)} · 거짓말! → ${nameOf(taker)} 가져감`;
+// cards may be pre-selected while an AI is on the move (play or call window); only an explicit tap plays
+const canPick = () => started && !lock && !asking && (B.state.phase === 'play' || B.state.phase === 'window');
+let selHint = '';
+// a pre-selection stays only while all its cards are still in my hand and it is 1-4 cards
+const selValid = () => sel.size >= 1 && sel.size <= 4 && [...sel].every(id => B.state.hands[0].includes(id));
+const canHumanAct = () => started && !lock && !asking && B.state.phase === 'play' && B.state.turn === 0;
+const lineOf = (p, k) => LINES[AI[p - 1].per][k];
+const tallyText = p => { const t = tally[p] || { c: 0, s: 0 }; return `<span>들킨 ${t.c}</span><span>성공 ${t.s}</span>`; };
+const barOf = p => p === 0 ? $('barBot') : seatEls[p];
+
+// ---------- cards (SVG symbols, built once) ----------
+function faceSymbol(id) {
+  const r = id % 13, s = Math.floor(id / 13), col = s === 1 || s === 2 ? '#c8283f' : '#1d2029', name = RN[r];
+  const corner = `<text x="6" y="17" font-size="13" font-weight="700" fill="${col}">${name}</text><text x="7" y="30" font-size="12" fill="${col}">${SUITS[s]}</text>`;
+  let g = corner + `<g transform="rotate(180 35 50)">${corner}</g>`;
+  if (r === 0) g += `<text x="35" y="62" font-size="40" text-anchor="middle" fill="${col}">${SUITS[s]}</text>`;
+  else if (r >= 10) g += `<rect x="19" y="25" width="32" height="50" rx="3" fill="none" stroke="${col}" stroke-width="1.2"/><text x="35" y="42" font-size="12" text-anchor="middle" fill="${col}">${SUITS[s]}</text><text x="35" y="60" font-size="24" font-weight="700" text-anchor="middle" fill="${col}">${name}</text>`;
+  else for (const [x, y] of PIPS[r + 1]) g += `<text x="${x}" y="${y}" font-size="12" text-anchor="middle" dominant-baseline="central" fill="${col}">${SUITS[s]}</text>`;
+  return `<symbol id="f${id}" viewBox="0 0 70 100"><rect x="0.5" y="0.5" width="69" height="99" rx="7" fill="#fbfaf6" stroke="#b9bfca"/>${g}</symbol>`;
+}
+function buildDefs() {
+  let d = `<defs><pattern id="cbp" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M0 0L7 7M-1 6L6 -1M1 8L8 1" stroke="#4c6fa6" stroke-width="1.6"/></pattern>`;
+  d += `<symbol id="cb" viewBox="0 0 70 100"><rect x="0.5" y="0.5" width="69" height="99" rx="7" fill="#24406d" stroke="#b9bfca"/><rect x="6" y="6" width="58" height="88" rx="4" fill="url(#cbp)" stroke="#8fa6cc"/></symbol>`;
+  for (let id = 0; id < 52; id++) d += faceSymbol(id);
+  $('defs').innerHTML = d + '</defs>';
+}
+const cardHTML = (id, up) => `<div class="c3${up ? ' up' : ''}"><div class="c3in"><svg class="face" viewBox="0 0 70 100" aria-hidden="true"><use href="#f${id}"/></svg><svg class="back" viewBox="0 0 70 100" aria-hidden="true"><use href="#cb"/></svg></div></div>`;
+
+// simple original faces: an animal head in the seat colour; the mouth follows the mood (data-m on .av)
+function avatarSVG(face) {
+  const ears = {
+    cat: '<path class="fur" d="M12 30 18 6l13 13zM52 30 46 6 33 19z"/><path class="ear-in" d="M18 24 20 13l6 7zM46 24 44 13 38 20z"/>',
+    fox: '<path class="fur" d="M9 36 13 3l19 15zM55 36 51 3 32 18z"/><path class="ear-in" d="M13 13l2-7 6 6z"/><path class="ear-in" d="M51 13l-2-7-6 6z"/>',
+    bear: '<circle class="fur" cx="14" cy="17" r="8.5"/><circle class="fur" cx="50" cy="17" r="8.5"/>',
+    rabbit: '<ellipse class="fur" cx="24" cy="11" rx="5.5" ry="14"/><ellipse class="fur" cx="40" cy="11" rx="5.5" ry="14"/><ellipse class="ear-in" cx="24" cy="11" rx="2.6" ry="9"/><ellipse class="ear-in" cx="40" cy="11" rx="2.6" ry="9"/>',
+    human: '',
+  };
+  return `<svg viewBox="0 0 64 64" aria-hidden="true">${ears[face] || ''}<circle class="fur" cx="32" cy="36" r="23"/>`
+    + '<circle class="ey" cx="24" cy="33" r="3"/><circle class="ey" cx="40" cy="33" r="3"/>'
+    + '<path class="mo m-calm" d="M26 45q6 3 12 0"/><path class="mo m-happy" d="M23 42q9 10 18 0"/>'
+    + '<ellipse class="mo m-call dark" cx="32" cy="46" rx="5" ry="6.5"/><path class="mo m-sad" d="M25 49q7-8 14 0"/></svg>';
+}
+
+// seat position in % of the table (p = 0 is you); the cards leave from the seat's avatar
+function seatPos(p) {
+  if (p === 0) return HUMAN_AT;
+  const [x, y] = SEAT_POS[B.state.n - 1][p - 1];
+  return [x, y + 6];
+}
+// a played card lands on the pile with a small deterministic offset and tilt
+function addPileCard(id) {
+  const i = pileEls.length;
+  const ox = ((i * 37) % 7 - 3) * 0.5, oy = ((i * 19) % 7 - 3) * 0.5, r = ((i * 23) % 13 - 6) * 1.2;
+  const el = document.createElement('div');
+  el.className = 'pc';
+  el.style.left = (PILE.x + ox) + '%';
+  el.style.top = (PILE.y + oy) + '%';
+  el.style.transform = `translate(-50%, -50%) rotate(${r}deg)`;
+  el.innerHTML = cardHTML(id, false);
+  $('table').appendChild(el);
+  const e = { id, el, ox, oy, r };
+  pileEls.push(e);
+  return e;
+}
+// slide a played card from the declaring seat to its place on the pile
+function flyIn(e, p, delay) {
+  if (reduceMotion()) return;
+  const bw = $('table'), W = bw.clientWidth, H = bw.clientHeight;
+  const [sx, sy] = seatPos(p);
+  const dx = (sx - (PILE.x + e.ox)) / 100 * W, dy = (sy - (PILE.y + e.oy)) / 100 * H;
+  e.el.animate([
+    { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(${e.r}deg)`, opacity: .9 },
+    { transform: `translate(-50%, -50%) rotate(${e.r}deg)`, opacity: 1 },
+  ], { duration: 460, delay, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'backwards' });
+}
+// the whole pile slides to the seat that picked it up, then goes
+function transferPile(taker) {
+  const bw = $('table'), W = bw.clientWidth, H = bw.clientHeight;
+  const [sx, sy] = seatPos(taker);
+  pileEls.forEach((e, i) => {
+    if (reduceMotion()) { e.el.remove(); return; }
+    const dx = (sx - (PILE.x + e.ox)) / 100 * W, dy = (sy - (PILE.y + e.oy)) / 100 * H;
+    const a = e.el.animate([
+      { transform: `translate(-50%, -50%) rotate(${e.r}deg)`, opacity: 1 },
+      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(0deg) scale(.6)`, opacity: 0 },
+    ], { duration: 480, delay: Math.min(i, 20) * 12, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'forwards' });
+    a.onfinish = () => e.el.remove();
+  });
+  pileEls = [];
+  renderPile();
+}
+function clearTable() {
+  pileEls.forEach(e => e.el.remove()); pileEls = [];
+  stampOff(); verdictOff();
+  $('table').classList.remove('tense');
+  renderPile();
+}
+
+// ---------- seats, bubbles, moods ----------
+function buildSeats() {
+  const layer = $('seatLayer');
+  layer.textContent = '';
+  seatEls = [];
+  const n = B.state.n, pos = SEAT_POS[n - 1];
+  for (let p = 1; p < n; p++) {
+    const a = AI[p - 1], [x, y] = pos[p - 1];
+    const el = document.createElement('div');
+    el.className = 'seat ' + (x < 40 ? 'l' : x > 60 ? 'r' : 't');
+    el.style.setProperty('--x', x + '%');
+    el.style.setProperty('--y', y + '%');
+    el.style.setProperty('--c', a.c);
+    el.innerHTML = '<div class="speech" aria-hidden="true"></div><div class="av" data-m="calm"></div><div class="fan"></div>'
+      + '<div class="tag"><b class="nm"></b><span class="pers"></span><span class="tally"></span></div>';
+    el.querySelector('.nm').textContent = a.name;
+    el.querySelector('.pers').textContent = PERS[a.per];
+    el.querySelector('.av').innerHTML = avatarSVG(a.face) + '<b class="cnt">0</b>';
+    layer.appendChild(el);
+    seatEls[p] = el;
+  }
+}
+// a line in a seat's bubble; ms = 0 keeps it until the next line (the thinking dots)
+function say(p, text, ms = 1900, think = false) {
+  const root = barOf(p), el = root && root.querySelector('.speech');
+  if (!el) return;
+  clearTimeout(el._t);
+  el.textContent = text;
+  el.classList.toggle('think', think);
+  el.classList.add('on');
+  fitBubble(el);
+  if (ms) el._t = setTimeout(() => el.classList.remove('on'), ms);
+}
+// a seat's bubble rises above the seat; when that would leave the board (top seats), it hangs below instead
+function fitBubble(el) {
+  const seat = el.parentElement, wrap = seat && seat.closest('.board-wrap');
+  el.classList.remove('flip');
+  if (!wrap) return;
+  const top = seat.getBoundingClientRect().top - 4 - el.offsetHeight;
+  if (top < wrap.getBoundingClientRect().top + 2) el.classList.add('flip');
+}
+function setMood(p, m, ms = 1400) {
+  const av = barOf(p)?.querySelector('.av');
+  if (!av) return;
+  clearTimeout(av._t);
+  av.dataset.m = m;
+  if (ms) av._t = setTimeout(() => { av.dataset.m = 'calm'; }, ms);
+}
+function clearBubbles() {
+  document.querySelectorAll('.speech').forEach(el => { clearTimeout(el._t); el.classList.remove('on', 'think'); });
+  document.querySelectorAll('.av').forEach(av => { clearTimeout(av._t); av.dataset.m = 'calm'; });
+}
+// the count bumps up whenever cards come to a hand (a pile lands on it)
+function setCount(root, n) {
+  const c = root.querySelector('.cnt, #cntBot, .count');
+  if (!c) return;
+  const prev = c.dataset.n === undefined ? null : +c.dataset.n;
+  c.dataset.n = n;
+  c.textContent = n;
+  if (prev !== null && n > prev) { c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump'); }
+}
+// a fan of face-down cards, at most five shown (the number is on the avatar)
+const fanHTML = n => {
+  const m = Math.min(n, 5);
+  return Array.from({ length: m }, (_, k) => `<i style="--r:${((k - (m - 1) / 2) * 6).toFixed(1)}deg"></i>`).join('');
+};
+
+// ---------- the stamp and the verdict over the pile ----------
+function stampOn() { const s = $('fxStamp'); s.classList.remove('on'); void s.offsetWidth; s.classList.add('on'); }
+function stampOff() { $('fxStamp').classList.remove('on'); }
+function verdictOn(truthful) {
+  const v = $('fxVerdict');
+  v.className = 'verdict on ' + (truthful ? 'ok' : 'bad');
+  v.innerHTML = `<i>${truthful ? ICON_OK : ICON_NO}</i><span>${truthful ? '진짜였어!' : '들켰다!'}</span>`;
+}
+function verdictOff() { $('fxVerdict').classList.remove('on'); }
+
+// ---------- rendering ----------
+function renderSeats() {
+  const S = B.state;
+  for (let p = 1; p < S.n; p++) {
+    const el = seatEls[p], active = S.phase === 'play' && S.turn === p;
+    el.classList.toggle('active', active);
+    el.classList.toggle('won', S.phase === 'over' && S.winner === p);
+    setCount(el, S.hands[p].length);
+    el.querySelector('.fan').innerHTML = fanHTML(S.hands[p].length);
+    el.querySelector('.tally').innerHTML = tallyText(p);
+  }
+}
+function renderBot() {
+  const S = B.state, active = S.phase === 'play' && S.turn === 0, bar = $('barBot');
+  bar.classList.toggle('active', active);
+  bar.classList.toggle('won', S.phase === 'over' && S.winner === 0);
+  setCount(bar, S.hands[0].length);
+  $('tallyBot').innerHTML = tallyText(0);
+}
+function renderPile() {
+  const n = pileEls.length;
+  $('pileN').textContent = n ? `${n}장` : '';
+}
+function renderNext() { $('nextRank').textContent = RN[B.state.turnNo % 13]; }
+// the hand fans along the bottom; cards are buttons, selected ones lift.
+// A big hand (it grows by whole piles) wraps into rows so every card keeps
+// its corner index readable (>= ~22px showing), instead of one 9px-per-card
+// fan; cards of the rank to play now stand out so they are easy to find.
+function renderHand() {
+  const box = $('hand'), S = B.state, H = S.hands[0], n = H.length;
+  box.textContent = '';
+  const W = box.clientWidth || 340;
+  const cw = Math.max(44, Math.min(74, Math.floor(W / 4.7)));
+  const ch = Math.round(cw * 1.43);
+  const minStep = Math.max(22, Math.round(cw * 0.36));
+  const perRow = Math.max(1, Math.floor((W - cw - 4) / minStep) + 1);
+  const rows = Math.max(1, Math.ceil(n / perRow));
+  const per = Math.ceil(n / rows);
+  const rowStep = Math.round(ch * 0.42);                 // each row shows its top (rank + suit) above the next
+  box.style.setProperty('--hcw', cw + 'px');
+  box.style.height = (ch + (rows - 1) * rowStep + 22) + 'px';
+  const on = canHumanAct();
+  const want = on && S.phase === 'play' && S.turn === 0 ? S.turnNo % 13 : -1;
+  box.classList.toggle('picking', want >= 0);
+  H.forEach((id, i) => {
+    const row = Math.floor(i / per), k = i - row * per;
+    const m = Math.min(per, n - row * per);
+    const step = m > 1 ? Math.min(cw * 0.55, (W - cw - 4) / (m - 1)) : 0;
+    const x0 = (W - (step * (m - 1) + cw)) / 2, mid = (m - 1) / 2;
+    const d = m > 1 ? (k - mid) / Math.max(mid, 1) : 0;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'hc' + (id % 13 === want ? ' want' : '');
+    b.dataset.id = id;
+    b.disabled = !canPick();
+    b.setAttribute('aria-pressed', String(sel.has(id)));
+    b.setAttribute('aria-label', `${RN[id % 13]} ${SUIT_NAME[Math.floor(id / 13)]}`);
+    b.style.left = (x0 + k * step) + 'px';
+    b.style.bottom = ((rows - 1 - row) * rowStep) + 'px';
+    b.style.setProperty('--y', (rows > 1 ? d * d * 4 : d * d * 9).toFixed(1) + 'px');
+    b.style.setProperty('--r', (rows > 1 ? d * 2 : d * 4).toFixed(1) + 'deg');
+    b.style.zIndex = row * 100 + k;
+    b.innerHTML = cardHTML(id, true);
+    b.onclick = () => toggleSel(id);
+    box.appendChild(b);
+  });
+  fitTable();
+}
+// The table shrinks so the whole hand stays on screen with it (a big hand
+// used to push its lower rows off the bottom on phones and laptops alike).
+function fitTable() {
+  const bw = document.querySelector('.board-wrap'), app = document.querySelector('.game');
+  if (!bw || !app || document.body.classList.contains('setup')) { if (bw) bw.style.maxWidth = ''; return; }
+  const others = app.getBoundingClientRect().height - bw.getBoundingClientRect().height;
+  const top = app.getBoundingClientRect().top + scrollY;
+  const room = innerHeight - top - others - 12;
+  bw.style.maxWidth = Math.max(200, Math.min(app.clientWidth, room)) + 'px';
+}
+function renderStatus() {
+  if (!started || asking || lock) return;
+  const S = B.state, t = $('statusText'), b = $('statusBtns');
+  b.textContent = '';
+  if (S.phase === 'over') {
+    t.textContent = S.winner === 0 ? '이겼어요!' : `${nameOf(S.winner)} 승리`;
+    addBtn('다시 하기', newGame, true);
+    return;
+  }
+  if (S.phase === 'window') {
+    if (S.last.by === 0) { t.textContent = ''; return; }   // my own play: the bubble says it, no toast
+    t.textContent = playText(S.last.by, S.last.rank, S.last.n);
+    if (B.canCall()) addBtn('거짓말!', () => { if (B.canCall() && !lock) doResolve(0); }, true);
+    addPre();
+    return;
+  }
+  if (S.turn === 0) {
+    if (sel.size && !selValid()) { sel.clear(); selHint = '미리 선택이 맞지 않아 해제했어요'; renderHand(); }
+    t.textContent = `내 차례 · 낼 숫자 ${RN[S.turnNo % 13]}` + (selHint ? ` · ${selHint}` : '');
+    selHint = '';
+    const k = sel.size;
+    addBtn(k ? `${k}장 내기` : '내기', doHumanPlay, true).disabled = !k;
+    return;
+  }
+  t.textContent = `${nameOf(S.turn)} 차례`;
+  addPre();
+  addBtn('내 차례에 내기', doHumanPlay, true).disabled = true;
+}
+function addPre() {
+  if (!sel.size || B.state.turn === 0 && B.state.phase === 'play') return;
+  const l = document.createElement('span');
+  l.className = 'prelabel';
+  l.textContent = `미리 선택 ${sel.size}장`;
+  $('statusBtns').appendChild(l);
+}
+function renderAll() {
+  if (!started) return;
+  renderSeats(); renderBot(); renderNext(); renderHand(); renderStatus();
+}
+function showMsg(text) { $('statusText').textContent = text; $('statusBtns').textContent = ''; }
+function addBtn(label, fn, primary) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn' + (primary ? ' primary' : '');
+  b.textContent = label;
+  b.onclick = fn;
+  $('statusBtns').appendChild(b);
+  return b;
+}
+function addLog(text, cls) {
+  moves.push(text);
+  const li = document.createElement('li');
+  if (cls) li.className = cls;
+  const n = document.createElement('span'); n.className = 'n'; n.textContent = moves.length;
+  const t = document.createElement('span'); t.className = 't'; t.textContent = text;
+  li.append(n, t);
+  const list = $('moveList');
+  list.append(li);
+  list.scrollTop = list.scrollHeight;
+  $('moveCount').textContent = `${moves.length}수`;
+}
+function renderRecords() {
+  const recs = Records.list('bluff');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, { empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.' });
+}
+
+// ---------- flow ----------
+function toggleSel(id) {
+  if (!canPick()) return;
+  if (sel.has(id)) sel.delete(id);
+  else if (sel.size < 4) sel.add(id);
+  else return;
+  const b = $('hand').querySelector(`[data-id="${id}"]`);
+  if (b) b.setAttribute('aria-pressed', String(sel.has(id)));
+  renderStatus();
+}
+function newGame() {
+  bump();
+  asking = false; lock = false; sel.clear(); lastPlay = null;
+  B.start(nPlayers, level);
+  started = true; gameStart = Date.now();
+  moves = [];
+  tally = Array.from({ length: nPlayers }, () => ({ c: 0, s: 0 }));
+  delete $('cntBot').dataset.n;
+  $('moveList').textContent = '';
+  $('moveCount').textContent = '';
+  clearTable();
+  clearBubbles();
+  buildSeats();
+  document.body.classList.remove('setup');
+  renderAll();
+  scheduleTurn();
+}
+function toSetup() {
+  bump();
+  started = false; asking = false; lock = false; sel.clear();
+  clearTable();
+  clearBubbles();
+  Setup.enter(() => {
+    $('statusText').textContent = ''; $('statusBtns').textContent = '';
+    $('seatLayer').textContent = '';
+    $('hand').textContent = '';
+    $('moveList').textContent = ''; $('moveCount').textContent = '';
+    renderSetup();
+  });
+}
+function renderSetup() {
+  for (const b of $('countSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === nPlayers));
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+  $('levelStat').textContent = Stats.levelLine('bluff', level);
+}
+// the to-play seat: the human waits for input, an AI thinks (dots in its bubble) and then plays
+function scheduleTurn() {
+  renderAll();
+  if (B.state.phase !== 'play' || B.state.turn === 0) return;
+  const p = B.state.turn;
+  say(p, '…', 0, true);
+  step(850 + Math.random() * 500, () => {
+    if (B.state.phase === 'play' && B.state.turn === p) doPlay(p, B.aiChoose(p));
+  });
+}
+function doHumanPlay() {
+  if (!canHumanAct() || !selValid()) return;
+  doPlay(0, [...sel]);
+}
+function doPlay(p, ids) {
+  bump();
+  if (p === 0) sel.clear();
+  const rank = B.state.turnNo % 13;
+  const lie = !ids.every(id => id % 13 === rank);
+  const caller = B.declare(p, ids);
+  lastPlay = { p, lie };
+  ids.forEach((id, k) => flyIn(addPileCard(id), p, k * 70));
+  renderPile();
+  addLog(playText(p, rank, ids.length));
+  say(p, `${RN[rank]} ${CW[ids.length]}!`);
+  if (p !== 0 && B.state.hands[p].length === 1) step(1000, () => say(p, lineOf(p, 'one'), 2200));
+  renderAll();
+  if (caller >= 0) step(520, () => doResolve(caller));          // an AI calls at once
+  else if (p === 0) step(420, doEnd);                            // AIs have passed on the human's cards
+  else step(2500, doEnd);                                        // window: the human may call
+}
+// nobody called: a lie got away, then the next seat plays
+function doEnd() {
+  bump();
+  if (lastPlay && lastPlay.lie) tally[lastPlay.p].s++;
+  lastPlay = null;
+  B.endWindow();
+  if (B.state.phase === 'over') { finish(); return; }
+  scheduleTurn();
+}
+// a call: the shout and the stamp, a short hold, the claimed cards flip one by one,
+// the verdict, then the pile slides to whoever took it
+function doResolve(c) {
+  bump();
+  lock = true;
+  const r = B.resolve(c);
+  lastPlay = null;
+  if (!r.truthful) tally[r.liar].c++;
+  if (c === 0 && navigator.vibrate) navigator.vibrate(15);
+  const n = r.ids.length, hold = reduceMotion() ? 0 : 650;
+  $('statusText').textContent = ''; $('statusBtns').textContent = '';
+  stampOn();
+  setMood(c, 'call', 1300);
+  say(c, c === 0 ? '거짓말!' : lineOf(c, 'call'), 1400);
+  addLog(callText(c, r.taker), 'call');
+  $('table').classList.add('tense');
+  step(hold, () => {
+    $('table').classList.remove('tense');
+    pileEls.slice(-n).forEach((e, i) => step(i * 170, () => e.el.querySelector('.c3').classList.add('up')));
+    step((n - 1) * 170 + 420, () => {
+      stampOff();
+      verdictOn(r.truthful);
+      if (c > 0) say(c, lineOf(c, r.truthful ? 'wrong' : 'catch'), 1800);
+      setMood(c, r.truthful ? 'sad' : 'happy', 1600);
+      if (!r.truthful) {
+        setMood(r.liar, 'sad', 1600);
+        if (r.liar > 0) say(r.liar, lineOf(r.liar, 'caught'), 1800);
+      }
+      step(800, () => {
+        verdictOff();
+        transferPile(r.taker);
+        if (r.taker > 0) { say(r.taker, lineOf(r.taker, 'take'), 1800); setMood(r.taker, 'sad', 1000); }
+        step(560, () => {
+          lock = false;
+          renderAll();
+          if (B.state.phase === 'over') { finish(); return; }
+          scheduleTurn();
+        });
+      });
+    });
+  });
+}
+function finish() {
+  lock = false; asking = false;
+  const w = B.state.winner, human = w === 0;
+  if (!human) say(w, lineOf(w, 'win'), 2600);
+  setMood(w, 'happy', 2600);
+  Records.save({
+    game: 'bluff', mode: 'ai', level, you: 1, result: human ? 'win' : 'loss',
+    moveCount: moves.length, moves: moves.slice(), durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  { Stats.record('bluff', level, human ? 'win' : 'loss'); $('levelStat').textContent = Stats.levelLine('bluff', level); }
+  renderAll();
+  renderRecords();
+}
+// 새 게임 mid-game asks first (the dialog is fx.js's, driven by the status text)
+function askNew() {
+  if (!started || B.state.phase === 'over') { toSetup(); return; }
+  if (lock) return;
+  asking = true;
+  $('statusText').textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+  $('statusBtns').textContent = '';
+  addBtn('취소', () => { asking = false; renderAll(); });
+  addBtn('새 게임', () => { asking = false; newGame(); }, true);
+}
+
+$('newBtn').onclick = askNew;
+$('startBtn').onclick = () => Setup.leave(newGame);
+$('countSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v) return; nPlayers = v; store.set('players', v); renderSetup(); };
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); renderSetup(); };
+addEventListener('resize', () => { if (started) renderHand(); });
+
+// how to play: the shared help panel (help.js) with a tap-to-advance walkthrough on a mini table, using the rules as the game plays them
+const howto = (() => {
+  const ns = 'http://www.w3.org/2000/svg';
+  let hsvg = null;   // the walkthrough svg, set by drawFrame
+  const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+  const CARDW = 30, CARDH = 42, HAND_Y = 146, LIFT = 10;
+  const SLOT5 = [55, 91, 127, 163, 199], SLOT3 = [91, 127, 163];   // hand slots for 5 and 3 cards
+  const PILE = [127, 66], SEAT1 = [30, 48], ME = [222, 100];        // pile centre; where 민수 or I take the pile
+  const RANK = { a: 'K', b: 'Q', c: '7', d: 'Q', e: '3' };          // the hand used in the walkthrough
+  // hand(keys, lift, ring): cards in order; lift = selected (raised); ring = the rank to play now
+  const hand = (keys, lift = '', ring = '') => {
+    const xs = keys.length === 5 ? SLOT5 : SLOT3;
+    return [...keys].map((k, i) => ({ k, x: xs[i], y: HAND_Y - (lift.includes(k) ? LIFT : 0), r: RANK[k], w: ring.includes(k) }));
+  };
+  const back = (k, x = PILE[0], y = PILE[1]) => ({ k, x, y, back: 1 });
+  const face = (k, r, red, [x, y] = PILE) => ({ k, x, y, r, red: red ? 1 : 0 });
+  const quad = dim => [0, 1, 2, 3].map(i => ({ ...back('q' + i, 20 + i * 10, 48), dim: dim ? 1 : 0 }));
+  const steps = [
+    { t: '이번 차례의 숫자', x: '차례마다 "낼 숫자"가 정해져요. A, 2 … K 순서로 오르고 K 다음은 A예요. 그 숫자 카드를 내는 게 기본이지만, 없어도 다른 카드를 뒷면으로 낼 수 있어요.',
+      f: [
+        { c: '위의 "낼 숫자"가 이번 차례의 숫자예요. 지금은 Q', b: 'Q', cards: hand('abcde') },
+        { c: '그 숫자 카드에 파란 테두리가 생겨요', b: 'Q', cards: hand('abcde', '', 'bd') },
+        { c: '한 차례가 끝나면 다음 숫자로: Q 다음은 K', b: 'K', cards: hand('abcde', '', 'a') },
+        { c: 'K 다음은 A예요. A부터 K까지 계속 돌아요', b: 'A', cards: hand('abcde') },
+      ] },
+    { t: '카드 고르기', x: '내 차례에 손패의 카드를 탭해 1~4장을 골라요. 고른 카드는 위로 올라가요. 다시 탭하면 선택이 풀려요. 숫자가 달라도 고를 수 있어요.',
+      f: [
+        { c: '손패의 카드를 탭하면 골라요. 지금은 Q 한 장을 탭', b: 'Q', cards: hand('abcde', '', 'bd'), tap: 'b' },
+        { c: '고른 카드가 위로 올라가 선택돼요', b: 'Q', cards: hand('abcde', 'b', 'bd'), btn: '1장 내기' },
+        { c: '같은 숫자를 한 장 더 탭해 두 장 고를 수 있어요 (최대 4장)', b: 'Q', cards: hand('abcde', 'bd', 'bd'), btn: '2장 내기', tap: 'd' },
+        { c: '다시 탭하면 선택이 풀려요', b: 'Q', cards: hand('abcde', 'b', 'bd'), btn: '1장 내기', tap: 'd' },
+      ] },
+    { t: '뒷면으로 내기', x: '"2장 내기"를 누르면 고른 카드가 뒷면으로 바닥에 놓여요. 다른 사람은 실제 숫자를 볼 수 없어요. 그다음 사람 차례로 넘어가요.',
+      f: [
+        { c: '고른 카드로 "2장 내기"를 눌러요', b: 'Q', cards: hand('abcde', 'bd', 'bd'), btn: '2장 내기', tap: 'btn' },
+        { c: '고른 카드가 뒷면으로 바닥에 놓여요. 다음 숫자는 K', b: 'K', cards: [...hand('ace'), back('b'), back('d')] },
+        { c: '이제 민수 차례예요', b: 'K', cards: [...hand('ace'), back('b'), back('d')], turn: 1 },
+      ] },
+    { t: '거짓말!이라고 외치기', x: '다른 사람이 낸 뒤 잠깐 "거짓말!" 버튼이 떠요. 버튼이 떠 있는 동안 누르면 낸 카드를 모두 뒤집어요.',
+      f: [
+        { c: '민수가 Q 세 장을 뒷면으로 냈어요', b: 'K', cards: [back('p1'), back('p2'), back('p3')], turn: 1 },
+        { c: '잠깐 뜨는 "거짓말!" 버튼을 탭', b: 'K', cards: [back('p1'), back('p2'), back('p3')], btn: '거짓말!', danger: 1, tap: 'btn' },
+        { c: '낸 카드를 모두 뒤집어요. K가 섞여 있어요', b: 'K', cards: [face('p1', 'Q'), face('p2', 'K', 1), face('p3', 'Q')] },
+        { c: '거짓이었으니 낸 민수가 바닥을 가져가요', cards: [face('p1', 'Q', 0, SEAT1), face('p2', 'K', 1, SEAT1), face('p3', 'Q', 0, SEAT1)] },
+      ] },
+    { t: '맞혔을 때와 틀렸을 때', x: '뒤집은 카드가 모두 주장한 숫자면 "진짜였어!"로 외친 사람이 바닥을 가져가요. 하나라도 다르면 "들켰다!"로 낸 사람이 바닥을 가져가요.',
+      f: [
+        { c: '민수가 Q 두 장을 뒷면으로 냈어요. "거짓말!"을 외쳐요', b: 'K', cards: [back('p1'), back('p2')], btn: '거짓말!', danger: 1, tap: 'btn' },
+        { c: '뒤집은 카드가 모두 Q예요', b: 'K', cards: [face('p1', 'Q'), face('p2', 'Q')] },
+        { c: '"진짜였어!" 외친 사람이 바닥을 가져가요', b: 'K', cards: [face('p1', 'Q'), face('p2', 'Q')], v: ['진짜였어!', 'ok'] },
+        { c: '외친 나에게 바닥이 옮겨가요', cards: [face('p1', 'Q', 0, ME), face('p2', 'Q', 0, ME)] },
+        { c: '이번엔 Q와 K가 섞였어요. 외치면 "들켰다!"', b: 'K', cards: [face('p3', 'Q'), face('p4', 'K', 1)], v: ['들켰다!', 'bad'] },
+        { c: '거짓이었으니 낸 민수가 바닥을 가져가요', cards: [face('p3', 'Q', 0, SEAT1), face('p4', 'K', 1, SEAT1)] },
+      ] },
+    { t: '차례와 끝나는 조건', x: '바닥을 가져가도 차례 순서는 그대로예요. 낸 사람 다음 자리가 이어서 내요. 바닥을 가져간 사람의 손에 같은 숫자 4장이 모이면 치워져요. 누구든 손패가 0장이 되면 판이 끝나요.',
+      f: [
+        { c: '민수가 바닥을 가져가 손에 Q가 네 장 모였어요', cards: quad(false) },
+        { c: '같은 숫자 4장은 손에서 치워져 게임에서 빠져요', cards: quad(true) },
+        { c: '차례는 그대로예요. 낸 민수 다음 자리인 지은이 내요', cards: [], turn: 2 },
+        { c: '누구든 손패가 0장이 되면 판이 끝나요', cards: [] },
+      ] },
+  ];
+  const avatar = (cx, cy, name, on) => {
+    el('circle', { cx, cy, r: 20, fill: 'var(--surface)', stroke: on ? 'var(--ink)' : 'var(--line)', 'stroke-width': on ? 2.5 : 1.5 });
+    el('text', { x: cx, y: cy + 4, 'font-size': 10, 'font-weight': 800, 'text-anchor': 'middle', fill: 'var(--ink)' }).textContent = name;
+  };
+  // draw one frame; when prev (a Map of card key -> spot) is given, cards that stay glide from their old spot
+  function drawFrame(svg, fr, prev) {
+    hsvg = svg;
+    avatar(40, 24, '민수', fr.turn === 1);
+    avatar(222, 24, '지은', fr.turn === 2);
+    avatar(256, 170, '나', false);
+    if (fr.b) {
+      el('rect', { x: 92, y: 6, width: 100, height: 28, rx: 14, fill: 'var(--surface)', stroke: 'var(--line)', 'stroke-width': 1.5 });
+      el('text', { x: 112, y: 25, 'font-size': 11, 'font-weight': 700, 'text-anchor': 'middle', fill: 'var(--dim)' }).textContent = '낼 숫자';
+      el('text', { x: 160, y: 26, 'font-size': 15, 'font-weight': 900, 'text-anchor': 'middle', fill: 'var(--ink)' }).textContent = fr.b;
+    }
+    const made = new Map();
+    for (const c of fr.cards) {
+      const g = el('g', { class: 'hk' + (c.dim ? ' dim' : '') });
+      g.style.transform = `translate(${c.x}px,${c.y}px)`;
+      if (c.back) el('rect', { width: CARDW, height: CARDH, rx: 4, fill: '#24406d', stroke: '#8fa6cc' }, g);
+      else {
+        el('rect', { width: CARDW, height: CARDH, rx: 4, fill: '#fbfaf6', stroke: c.w ? 'var(--p1)' : '#b9bfca', 'stroke-width': c.w ? 2.5 : 1 }, g);
+        el('text', { x: CARDW / 2, y: CARDH / 2 + 5, 'font-size': 15, 'font-weight': 800, 'text-anchor': 'middle', fill: c.red ? '#c8283f' : '#1d2029' }, g).textContent = c.r;
+      }
+      made.set(c.k, { g, x: c.x, y: c.y });
+    }
+    if (prev && prev.s === fr.s) {
+      const pm = spots(prev);
+      for (const [k, o] of made) if (pm.has(k)) { const p = pm.get(k); o.g.style.transition = 'none'; o.g.style.transform = `translate(${p.x}px,${p.y}px)`; }
+      svg.getBoundingClientRect();
+      for (const [k, o] of made) if (pm.has(k)) { o.g.style.transition = ''; o.g.style.transform = `translate(${o.x}px,${o.y}px)`; }
+    }
+    if (fr.btn) {
+      el('rect', { x: 86, y: 194, width: 112, height: 24, rx: 12, fill: fr.danger ? 'var(--danger)' : 'var(--ink)' });
+      el('text', { x: 142, y: 210, 'font-size': 12, 'font-weight': 800, 'text-anchor': 'middle', fill: fr.danger ? '#fff' : 'var(--bg)' }).textContent = fr.btn;
+    }
+    if (fr.tap) {
+      const t = fr.tap === 'btn' ? { x: 142, y: 206 } : (() => { const q = fr.cards.find(c => c.k === fr.tap); return { x: q.x + CARDW / 2, y: q.y + CARDH / 2 }; })();
+      el('circle', { cx: t.x, cy: t.y, r: 16, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5, opacity: .7 });
+      el('circle', { cx: t.x, cy: t.y, r: 5, fill: 'var(--ink)', opacity: .7 });
+    }
+    if (fr.v) el('text', { x: 142, y: 146, 'font-size': 15, 'font-weight': 900, 'text-anchor': 'middle', fill: fr.v[1] === 'ok' ? 'var(--ok)' : 'var(--danger)' }).textContent = fr.v[0];
+  }
+  const spots = fr => new Map(fr.cards.map(c => [c.k, { x: c.x, y: c.y }]));
+  steps.forEach((st, si) => st.f.forEach(f => { f.s = si; }));   // a glide runs only inside one step
+  return GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '블러프 · 게임 방법',
+    main: '52장을 인원수대로 나눠 가져요. 나 포함 3~5명이 겨루고 나머지 자리는 AI예요. 먼저 손패를 모두 내려놓는 사람이 이겨요.',
+    controls: [
+      { k: '카드 고르기', v: ': 내 차례에 손패의 카드를 탭해 1~4장을 골라요. 다시 탭하면 선택이 풀려요.' },
+      { k: '내기', v: ': 고른 카드를 "N장 내기" 버튼으로 뒷면으로 내요.' },
+      { k: '거짓말!', v: ': 다른 사람이 낸 뒤 잠깐 뜨는 "거짓말!" 버튼을 누르면 낸 카드를 모두 뒤집어요.' },
+      { k: '새 게임', v: ': 3~5명과 난이도를 고른 뒤 시작을 눌러요.' },
+    ],
+    steps,
+    view: '0 0 284 224',
+    draw: drawFrame,
+  });
+})();
+
+$('avBot').innerHTML = avatarSVG('human');
+buildDefs();
+renderSetup();
+renderRecords();
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>

@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>쇼부</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#07090d">
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script>{ let t = 'dark'; try { t = localStorage.getItem('qqq-q-theme') || t; } catch {} if (t !== 'auto') document.documentElement.dataset.theme = t; }</script>
+<script src="../i18n.js" data-dict="shobu"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='q1shS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='q1shw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3ClinearGradient id='q1shb' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%2386b6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23q1shS)'/%3E%3Cpath d='M8 40h30a3 3 0 0 1 3 3v21H8z' fill='%23535d70'/%3E%3Cpath d='M8 40h30a3 3 0 0 1 3 3v2H8z' fill='%236b768a'/%3E%3Cellipse cx='25' cy='31.500' rx='12' ry='8.500' fill='url(%23q1shb)'/%3E%3Cg%3E%3Cellipse cx='48' cy='34' rx='10.500' ry='7.500' transform='rotate(38 48 34)' fill='url(%23q1shw)'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+.flat .bd0, .st-pic .bd0 { fill: light-dark(#8b93a1, #20242b); } .flat .bd1, .st-pic .bd1 { fill: light-dark(#e6e9ee, #4a515d); } .flat .bd.off { opacity: .5; }
+.flat .grid { fill: none; stroke: light-dark(rgb(40 46 56 / .28), rgb(8 10 13 / .55)); stroke-width: 1.4; } .flat .rope { stroke: light-dark(#9aa1ae, #5b6370); stroke-width: 3; stroke-dasharray: 7 4; } .flat .hit { fill: color-mix(in srgb, var(--k) 34%, transparent); }
+.flat .arm { stroke: var(--k); stroke-width: 5; stroke-linecap: round; fill: none; opacity: .75; } .flat .arm.on { opacity: 1; stroke-width: 7; }
+</style>
+</head>
+<body class="setup shobu" style="--vt-icon: icon-shobu; --vt-title: title-shobu">
+<script src="../odds.js"></script>
+<script src="../stage.js"></script>
+<script>Stage.page({ title: '쇼부', label: '쇼부 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q2shS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q2shw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q2shb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q2shS)"/><path d="M8 40h30a3 3 0 0 1 3 3v21H8z" fill="#535d70"/><path d="M8 40h30a3 3 0 0 1 3 3v2H8z" fill="#6b768a"/><ellipse cx="25" cy="31.500" rx="12" ry="8.500" fill="url(#q2shb)"/><g class="a1"><ellipse cx="48" cy="34" rx="10.500" ry="7.500" transform="rotate(38 48 34)" fill="url(#q2shw)"/></g></svg>' });
+document.querySelector('.rail').insertAdjacentHTML('beforeend', '<details class="panel help" id="help"><summary>도움말</summary></details>');</script>
+<script type="text/plain" id="sh-engine">
+/* BEGIN ENGINE */
+// The rules of Shobu, plain: no DOM, used by the page and by tools/test-shobu.mjs. The opponent is the engine of wasm/shobu-ai.
+// b[64]: four boards of 4 x 4, cell = board*16 + row*4 + column, row 0 at the far side; 0 empty, 1 a stone of side 0 (near, first), 2 one of side 1.
+// Board = 2*half + colour: half 0 far (home of side 1), half 1 near (home of side 0); colour 0 dark, 1 light.
+// A turn {way, qb, qc, pb, pc}: a quiet step (stone qc of board qb, on the mover's own half) and the same step on a board of the other colour (stone pc of
+// board pb), which may push one stone of the other side, over the edge too. way = direction*2 + distance - 1. As a number: way | qb<<4 | qc<<6 | pb<<10 | pc<<12
+const SHOBU = (() => {
+  const DIR = [[-1, 0], [-1, 1], [0, 1], [1, 1], [1, 0], [1, -1], [0, -1], [-1, -1]];
+  const step = (c, d, n) => { const r = (c >> 2) + DIR[d][0]*n, k = (c & 3) + DIR[d][1]*n; return r < 0 || k < 0 || r > 3 || k > 3 ? -1 : r*4 + k; };
+  const pack = m => m.way | m.qb << 4 | m.qc << 6 | m.pb << 10 | m.pc << 12, open = n => ({ way: n & 15, qb: n >> 4 & 3, qc: n >> 6 & 15, pb: n >> 10 & 3, pc: n >> 12 & 15 });
+  const start = () => { const b = new Uint8Array(64); for (let k = 0; k < 4; k++) for (let c = 0; c < 4; c++) { b[k*16 + c] = 2; b[k*16 + 12 + c] = 1; } return b; };
+  // may the stone on c make this quiet step?
+  function quiet(b, k, c, way) { const d = way >> 1, n = (way & 1) + 1; for (let i = 1; i <= n; i++) { const t = step(c, d, i); if (t < 0 || b[k*16 + t]) return false; } return true; }
+  // what the pushing step would do: null when it is not allowed, else {to, hit: the cell of the stone it meets or -1, end: where that one goes, -1 over the edge}
+  function push(b, k, c, way) {
+    const me = b[k*16 + c], d = way >> 1, n = (way & 1) + 1; let hit = -1;
+    for (let i = 1; i <= n; i++) { const t = step(c, d, i); if (t < 0) return null; const v = b[k*16 + t]; if (v === me) return null; if (v) { if (hit >= 0) return null; hit = t; } }
+    const to = step(c, d, n); if (hit < 0) return { to, hit, end: -1 }; const end = step(c, d, n + 1); return end >= 0 && b[k*16 + end] ? null : { to, hit, end };
+  }
+  const homes = side => side ? [0, 1] : [2, 3], others = qb => [1 - (qb & 1), 3 - (qb & 1)];      // the boards of the other colour
+  function turns(b, side) {
+    const out = [], v = side + 1;
+    for (const qb of homes(side)) for (let qc = 0; qc < 16; qc++) { if (b[qb*16 + qc] !== v) continue; for (let way = 0; way < 16; way++) { if (!quiet(b, qb, qc, way)) continue; for (const pb of others(qb)) for (let pc = 0; pc < 16; pc++) if (b[pb*16 + pc] === v && push(b, pb, pc, way)) out.push({ way, qb, qc, pb, pc }); } }
+    return out;
+  }
+  function legal(b, side, m) { return homes(side).includes(m.qb) && others(m.qb).includes(m.pb) && b[m.qb*16 + m.qc] === side + 1 && b[m.pb*16 + m.pc] === side + 1 && quiet(b, m.qb, m.qc, m.way) && !!push(b, m.pb, m.pc, m.way); }
+  function calm(b, m) { const c = Uint8Array.from(b), v = c[m.qb*16 + m.qc]; c[m.qb*16 + m.qc] = 0; c[m.qb*16 + step(m.qc, m.way >> 1, (m.way & 1) + 1)] = v; return c; }      // the quiet half alone
+  function play(b, m) { const p = push(b, m.pb, m.pc, m.way), c = calm(b, m), o = m.pb*16, v = c[o + m.pc]; if (p.hit >= 0) { const w = c[o + p.hit]; c[o + p.hit] = 0; if (p.end >= 0) c[o + p.end] = w; } c[o + m.pc] = 0; c[o + p.to] = v; return c; }
+  const count = (b, k, side) => { let n = 0; for (let c = 0; c < 16; c++) if (b[k*16 + c] === side + 1) n++; return n; }, lost = (b, side) => [0, 1, 2, 3].some(k => !count(b, k, side));
+  return { DIR, step, pack, open, start, quiet, push, homes, others, turns, legal, calm, play, count, lost };
+})();
+/* END ENGINE */
+</script>
+<script src="../help.js"></script>
+<script src="../ai-kit.js"></script>
+<script src="../stage-scene.js"></script>
+<script src="../shobu-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
+<script>
+// in the workers the engine of wasm/shobu-ai joins the rules: deep(b, side, past, o) with o {ms} or {nodes, depth, spread} (any turn within `spread` points of the best, by chance)
+const DEEP = `;let W = null; const put = (b, side) => { const m = new Uint8Array(W.memory.buffer, W.board(), 65); m.set(b); m[64] = side; };
+  const deep = (b, side, past, o) => { if (!W) return null; W.fresh(); for (const [q, s] of past) { put(q, s); W.seen(); } put(b, side); const score = o.spread ? W.loose(o.nodes || 0, o.depth || 60, o.spread, Math.floor(Math.random()*4e9)) : W.search(o.ms || 0, o.nodes || 0, o.depth || 60); return { mv: W.result_move(), score, depth: W.result_depth(), nodes: W.result_nodes() }; };
+  // without WebAssembly: the turn that takes most and gives least, two turns deep
+  const plain = (b, side) => { const S = SHOBU, worth = (q, s) => [0, 1, 2, 3].reduce((n, k) => n + [-99, 0, 10, 16, 20][S.count(q, k, s)], 0); let best = -1e9, mv = 0; for (const m of S.turns(b, side)) { const c = S.play(b, m); if (S.lost(c, 1 - side)) return { mv: S.pack(m) }; let low = 1e9; for (const n of S.turns(c, 1 - side)) low = Math.min(low, worth(S.play(c, n), side) - worth(c, 1 - side)); low += Math.random(); if (low > best) { best = low; mv = S.pack(m); } } return { mv }; };
+  return { ...SHOBU, deep, plain, useWasm(m) { try { W = new WebAssembly.Instance(m, { env: { now: () => Date.now() } }).exports; W.init(20); } catch { W = null; } return !!W; } };`;
+const ENG = '() => {' + document.getElementById('sh-engine').textContent + DEEP + '}', S = new Function('return (' + ENG + ')()')(), { X, Y, P } = ShobuScene;
+
+/* BEGIN SIDES */
+// a position: {b, turn, over: null | 0 | 1 | 2, reason, prev}; a turn is the number of S.pack. The same position for the third time is a draw
+const keyOf = s => s.turn + '' + s.b.join('');
+function next(s, n) {
+  if (s.over !== null || !Number.isInteger(n) || n < 0 || n > 65535) return null; const m = S.open(n); if (!S.legal(s.b, s.turn, m)) return null;
+  const b = S.play(s.b, m), t = { b, turn: 1 - s.turn, over: null, reason: '', prev: s }; if (S.lost(b, t.turn)) return Object.assign(t, { over: s.turn, reason: 'board' }); if (!S.turns(b, t.turn).length) return Object.assign(t, { over: s.turn, reason: 'stuck' });
+  let same = 1; const k = keyOf(t); for (let q = s; q; q = q.prev) if (q.turn === t.turn && keyOf(q) === k) same++; if (same >= 3) Object.assign(t, { over: 2, reason: 'repeat' }); return t;
+}
+const begin = () => ({ b: S.start(), turn: 0, over: null, reason: '', prev: null });
+// who made each turn of an online list, or null when one of them cannot be
+function onlineSides(list) { const out = []; let s = begin(); for (const m of list) { const t = next(s, m); if (!t) return null; out.push(s.turn); s = t; } return out; }
+/* END SIDES */
+const LEVELS = { easy: { depth: 1, spread: 70 }, normal: { nodes: 4000, depth: 3, spread: 22 }, hard: { ms: 4000 } };
+const wasm = AIKit.wasm('shobu-ai', 'SHOBU_AI_WASM'), ai = Stage.worker(ENG, wasm), eye = Stage.worker(ENG, wasm), past = s => { const l = []; for (let q = s.prev; q; q = q.prev) l.push([q.b, q.turn]); return l; }, dest = (k, c, way) => k*16 + S.step(c, way >> 1, (way & 1) + 1);
+// the two steps of a turn as cells: q quiet, p pushing; hit: the stone it meets, end: where that one goes (-1: over the edge, or nobody was hit)
+function steps(b, m) { const h = S.push(b, m.pb, m.pc, m.way); return { q: [m.qb*16 + m.qc, dest(m.qb, m.qc, m.way)], p: [m.pb*16 + m.pc, m.pb*16 + h.to], hit: h.hit < 0 ? -1 : m.pb*16 + h.hit, end: h.hit < 0 || h.end < 0 ? -1 : m.pb*16 + h.end }; }
+const cellName = k => 'abcd'[k & 3] + (4 - (k >> 2 & 3)), boardName = k => (k & 1 ? '□' : '■'), weakest = (b, side) => Math.min(...[0, 1, 2, 3].map(k => S.count(b, k, side)));
+// the stones that could make the same step on a board of the other colour
+const arms = (b, side, qb, way) => S.others(qb).flatMap(k => [...Array(16).keys()].filter(c => b[k*16 + c] === side + 1).map(c => [c, S.push(b, k, c, way)]).filter(x => x[1]).map(([c, h]) => ({ pb: k, pc: c, from: k*16 + c, to: k*16 + h.to, hit: h.hit < 0 ? -1 : k*16 + h.hit, end: h.hit < 0 || h.end < 0 ? -1 : k*16 + h.end })));
+
+Stage.mount({
+  id: 'shobu', title: '쇼부', second: '주황', colors: [0, 1], store: 'shobu-', turns: true, long: true, calm: 1300, settle: 2700, pace: 2300, knock: 'clash',
+  foes: {
+    easy: { power: 1, color: '#7fb48a', sign: '<ellipse cx="12" cy="12.500" rx="6.500" ry="4.500"/>', good: '떨어뜨릴 수 있는 돌은 놓치지 않아요', bad: '한 수 앞만 봐요. 처음 상대로 좋아요' },
+    normal: { power: 3, color: '#5b9bff', sign: '<ellipse cx="9" cy="14" rx="5.500" ry="3.800"/><path d="M15 8h5M17.500 5.500 20 8l-2.500 2.500"/>', good: '몇 수 앞을 보고 가장자리로 몰아요', bad: '두 판을 동시에 노리면 흔들려요' },
+    hard: { power: 5, color: '#a78bfa', sign: '<ellipse cx="12" cy="8" rx="5" ry="3.400"/><path d="M5 20v-5h14v5"/>', good: '4초 동안 깊이 읽고, 내 차례에도 계속 생각해요', bad: '빈틈이 거의 없어요' },
+  },
+
+  start: begin, next, key: keyOf,
+  any(s, chance) { const l = S.turns(s.b, s.turn); return S.pack(l[chance ? Math.floor(Math.random()*l.length) : 0]); },
+  // the board and the quiet step, then the stone that follows (' on the far half; + it pushes, × over the edge)
+  text(n, s) { const m = S.open(n), t = steps(s.b, m); return `${boardName(m.qb)}${cellName(t.q[0])}-${cellName(t.q[1])} ${cellName(t.p[0])}${m.pb >> 1 === m.qb >> 1 ? '' : "'"}${t.hit < 0 ? '' : t.end < 0 ? '×' : '+'}`; },
+  tally(s, seat) { const n = weakest(s.b, seat); return { n, of: 4, text: n + '개', title: `가장 적은 판에 남은 돌 ${n}개` }; },
+  why: s => s.reason === 'board' ? '한 판에서 돌이 모두 떨어졌어요' : s.reason === 'stuck' ? '둘 수 있는 수가 없었어요' : '같은 모양이 세 번 나왔어요', score: () => '',
+
+  async ask(s, level) {
+    await wasm; let o = LEVELS[level], n = 0; for (let q = s.prev; q; q = q.prev) n++; if (level === 'hard' && n < 6) o = { nodes: 120000, depth: 7, spread: 9 };      // the first turns are never twice the same
+    const r = await ai.ask((o.ms || 3000) + 5000, 'deep', s.b, s.turn, past(s), o); if (r && r.mv && S.legal(s.b, s.turn, S.open(r.mv))) return r.mv; const p = await ai.ask(8000, 'plain', s.b, s.turn); return p ? p.mv : null;
+  },
+  stop() { ai.stop(); }, ponder(s, level) { if (level === 'hard' && ai.wasm) ai.ponder(40000, 40, 'deep', s.b, s.turn, past(s), { ms: 250 }); },      // it goes on reading while the player thinks
+  async judge(s, k) {
+    if (!await wasm) return { x: 0, best: null }; const r = await eye.ask(5000, 'deep', s.b, s.turn, past(s), { ms: k > 1 ? 320 : 60 }); if (!r) return null;
+    const side = s.turn ? -1 : 1, sure = Math.abs(r.score) > 29000; return { x: side*(sure ? Math.sign(r.score)*6 : r.score/100), best: r.mv, sure };
+  },
+
+  scene(s, prev, m, ui) {
+    const c = [ui.color(0), ui.color(1)], t = m == null ? null : steps(prev.b, S.open(m)), o = { b: Array.from(s.b), c, last: t && { ...t, c: ui.color(prev.turn), side: prev.turn }, sel: ui.sel ?? -1, calm: -1, dots: [], arms: [], hot: ui.hot ?? -1, lit: [1, 1, 1, 1] };
+    if (ui.better) { const g = steps(s.b, S.open(ui.better)); o.last = { ...g, c: ui.color(s.turn), side: s.turn }; return o; }
+    if (!ui.can) return o; const near = S.homes(s.turn);
+    if (ui.to >= 0) { const qb = ui.sel >> 4; o.b[ui.sel] = 0; o.b[ui.to] = s.turn + 1; o.calm = ui.to; o.last = null; o.lit = [0, 1, 2, 3].map(k => S.others(qb).includes(k) ? 1 : .42); o.arms = ui.arms.map(a => [a.from, a.to, a.hit, a.end]); }
+    else { o.lit = [0, 1, 2, 3].map(k => near.includes(k) ? 1 : .62); if (ui.sel >= 0) o.dots = ui.dots; }
+    return o;
+  },
+  flat(g) {
+    let o = ''; const at = k => [X(k) + 262, Y(k) + 262], C = (k, r, cls) => `<circle class="${cls}" cx="${at(k)[0]}" cy="${at(k)[1]}" r="${r}"/>`;
+    for (let k = 0; k < 4; k++) { const x = (k & 1 ? 130 : -130) + 262, y = (k >> 1 ? 136 : -136) + 262; let d = ''; for (let i = 1; i < 4; i++) d += `M${x - 116} ${y - 116 + i*58}h232M${x - 116 + i*58} ${y - 116}v232`; o += `<rect class="bd bd${k & 1}${g.lit[k] < .6 ? ' off' : ''}" x="${x - 122}" y="${y - 122}" width="244" height="244" rx="8"/><path class="grid" d="${d}"/>`; }
+    o += '<path class="rope" d="M10 262h504"/>'; if (g.last) for (const k of [g.last.q[1], g.last.p[1]]) o += `<rect class="hit c${g.last.c}" x="${at(k)[0] - 27}" y="${at(k)[1] - 27}" width="54" height="54" rx="6"/>`; for (const k of g.dots) o += C(k, 8, `can c${g.turn}`);
+    g.b.forEach((v, k) => { if (v) o += C(k, 21, `pc c${g.c[v - 1]}${g.win >= 0 && g.win !== null && g.c[v - 1] !== g.win ? ' dim' : ''}`) + (k === g.sel || k === g.calm ? C(k, 25, 'pick') : ''); });
+    for (const [a, b, h] of g.arms) { const [x1, y1] = at(a), [x2, y2] = at(b), d = Math.hypot(x2 - x1, y2 - y1), u = (x2 - x1)/d, v = (y2 - y1)/d; o += `<path class="arm c${g.turn}${g.hot === a || g.hot === b || g.hot === h ? ' on' : ''}" d="M${x1 + u*24} ${y1 + v*24}L${x2} ${y2}M${x2 - u*11 - v*9} ${y2 - v*11 + u*9}L${x2} ${y2}L${x2 - u*11 + v*9} ${y2 - v*11 - u*9}"/>`; }
+    return o;
+  },
+  say(n, s) { const t = steps(s.b, S.open(n)), turned = document.getElementById('board').classList.contains('rotated') ? -1 : 1, Q = k => StageScene.on ? StageScene.spot(X(k), Y(k), 9).map(v => v*turned) : [X(k), Y(k)]; return { at: [[...Q(t.p[1]), 46]], ways: [[...Q(t.q[0]), ...Q(t.q[1])], [...Q(t.p[0]), ...Q(t.p[1])]] }; },
+  picture(s, home, S0) {
+    const u = S0/540, f = v => v.toFixed(1), k0 = home ? -1 : 1, pc = ['', '']; let bd = ['', ''], r = 20*u; for (let k = 0; k < 4; k++) bd[k & 1] += `M${f(S0/2 + k0*(k & 1 ? 130 : -130)*u - 120*u)} ${f(S0/2 + k0*(k >> 1 ? 136 : -136)*u - 120*u)}h${f(240*u)}v${f(240*u)}h-${f(240*u)}z`;
+    s.b.forEach((v, k) => { if (v) pc[v - 1 === home ? 0 : 1] += `M${f(S0/2 + k0*X(k)*u - r)} ${f(S0/2 + k0*Y(k)*u)}a${f(r)} ${f(r)} 0 1 0 ${f(2*r)} 0a${f(r)} ${f(r)} 0 1 0 -${f(2*r)} 0`; });
+    return { under: `<path class="bd0" d="${bd[0]}"/><path class="bd1" d="${bd[1]}"/>`, over: `<g class="pcs"><path class="pc c0" d="${pc[0]}"/><path class="pc c1" d="${pc[1]}"/></g>` };
+  },
+  art: ShobuScene, demo: [61358,3142,39921,11398,57123,23557,6780,10394,54067,15499,29232,40334,49971,22869,63470,14813,28516,7240,25082,30810,44974,43229,2425,33109,42530,51477,57313,6167,23916,3401,52517,47775,30189,6230,58302,36676,45758,40578,37238,26058,58046,41564,24954,49426,33333,45080,41654], demoFrom: 6,
+
+  // a stone at home, where it goes, then the stone that makes the same step on a board of the other colour: each a tap, or a drag from one to the other
+  hand(api) {
+    let sel = -1, to = -1, way = -1, hot = -1, from = -1, list = [], ends = []; const s = () => api.state, cellOf = p => { if (p.cell !== undefined) return p.cell; const x = p.x - (p.x < 0 ? -130 : 130), y = p.y - (p.y < 0 ? -136 : 136), c = Math.floor(x/P + 2), r = Math.floor(y/P + 2); return c < 0 || r < 0 || c > 3 || r > 3 ? -1 : (p.y < 0 ? 0 : 32) + (p.x < 0 ? 0 : 16) + r*4 + c; };
+    const ways = k => [...Array(16).keys()].filter(w => S.quiet(s().b, k >> 4, k & 15, w) && arms(s().b, s().turn, k >> 4, w).length).map(w => [w, dest(k >> 4, k & 15, w)]), armAt = k => list.find(a => a.from === k) || list.find(a => a.hit === k) || list.find(a => a.to === k);
+    const aim = p => { const k = cellOf(p), was = hot; hot = k < 0 ? -1 : to >= 0 ? (armAt(k) ? armAt(k).from : -1) : ends.some(e => e[1] === k) ? k : -1; return hot !== was; }, mine = k => k >= 0 && s().b[k] === s().turn + 1 && S.homes(s().turn).includes(k >> 4), drop = () => { sel = to = way = hot = -1; list = []; ends = []; };
+    return {
+      down(p) { const k = cellOf(p); from = -1; if (to >= 0) { if (k === to) from = k; else aim(p); return; } if (mine(k)) { hot = -1; if (sel === k) { from = k; return; } const e = ways(k); if (!e.length) return api.bad(); sel = k; ends = e; api.sound('pick'); return; } aim(p); },
+      move: p => sel < 0 ? false : aim(p),
+      up(p) {
+        const k = cellOf(p); if (sel < 0) { if (k >= 0 && s().b[k] === s().turn + 1) api.bad(); return; } aim(p);
+        if (hot >= 0 && to >= 0) { const a = list.find(q => q.from === hot), m = S.pack({ way, qb: sel >> 4, qc: sel & 15, pb: a.pb, pc: a.pc }); hot = -1; if (!api.play(m)) api.bad(); }
+        else if (hot >= 0) { to = hot; hot = -1; way = ends.find(e => e[1] === to)[0]; list = arms(s().b, s().turn, sel >> 4, way); }
+        else if (k === from && k >= 0) { if (to >= 0) { to = way = -1; list = []; api.sound('back'); } else drop(); }
+        else if (k >= 0 && k !== sel && k !== to && p.touch) { api.bad(); if (to < 0) drop(); } from = -1;
+      },
+      half: () => sel >= 0, leave() { hot = -1; }, clear: drop, back() { if (to >= 0) { to = way = hot = -1; list = []; } else if (sel >= 0) drop(); else return false; return true; },
+      hint: n => to >= 0 ? '따라 움직일 돌을 고르세요' : sel >= 0 ? '갈 칸을 고르세요' : n > 7 ? '' : '내 쪽 두 판에서 돌을 고르세요', ui: () => ({ sel, to, hot, arms: list, dots: ends.map(e => e[1]) }),
+    };
+  },
+  sides: list => onlineSides(list),
+});
+
+// ---------- how to play: a walkthrough on four small boards (help.js) ----------
+(() => {
+  const at = k => [142 + (k & 16 ? 70 : -70) + ((k & 3) - 1.5)*30, 142 + (k & 32 ? 70 : -70) + ((k >> 2 & 3) - 1.5)*30], A = [...S.start()].map((v, k) => [k, v]).filter(x => x[1]), set = (o = {}) => { const m = new Map(A); for (const [k, v] of Object.entries(o)) v ? m.set(+k, v) : m.delete(+k); return m; };
+  // stones by cell (1 mine, 2 the other's); d: places to go, w: arrows, tap: a finger, glow: boards that count, no: not allowed, win
+  const push0 = { 44: 0, 40: 1, 20: 2, 16: 0, 28: 0, 24: 1 }, push1 = { 44: 0, 36: 1, 20: 1, 16: 2, 28: 0 }, edge0 = { 45: 0, 41: 1, 29: 0, 21: 1, 17: 2 }, edge1 = { 45: 0, 37: 1, 29: 0, 21: 0, 17: 1 }, last = { 16: 0, 17: 0, 18: 0, 19: 2, 31: 0, 23: 1 };
+  const steps1 = [
+    { t: '목표', x: '네 판 중 어느 한 판에서라도 상대 돌을 모두 밀어내면 바로 이겨요.', f: [{ c: '네 판에 돌이 네 개씩 있어요', p: set() }, { c: '한 판에 상대 돌이 하나 남았어요', p: set(last), glow: [1] }, { c: '마지막 돌을 밀어내면 이겨요', p: set({ ...last, 19: 1, 23: 0 }), glow: [1], win: 1 }] },
+    { t: '조용한 수', x: '먼저 내 쪽 두 판 중 한 곳에서 돌 하나를 옮겨요. 여덟 방향으로 한 칸이나 두 칸, 빈 칸으로만 갈 수 있어요.', f: [{ c: '줄 아래 두 판이 내 쪽이에요', p: set(), glow: [2, 3] }, { c: '돌 하나를 골라요', p: set(), glow: [2], tap: 45 }, { c: '빈 칸으로만 갈 수 있어요', p: set(), glow: [2], d: [41, 37, 40, 42, 39] }, { c: '두 칸 앞으로 옮겼어요', p: set({ 45: 0, 37: 1 }), glow: [2], w: [[45, 37]] }] },
+    { t: '미는 수', x: '이어서 색이 다른 판에서 내 돌 하나를 같은 방향, 같은 거리로 움직여요. 이때는 상대 돌을 밀 수 있어요.', f: [{ c: '색이 다른 판은 두 곳이에요', p: set({ 44: 0, 36: 1 }), glow: [1, 3], w: [[44, 36]] }, { c: '똑같이 두 칸 앞으로 움직여요', p: set({ ...push0, 40: 0, 36: 1 }), glow: [1], w: [[24, 16]] }, { c: '길에 있던 상대 돌을 밀어내요', p: set({ 44: 0, 36: 1, 20: 0, 28: 0, 24: 0, 16: 1 }), glow: [1] }] },
+    { t: '떨어뜨리기', x: '판 밖으로 밀린 돌은 사라져요. 한 번에 상대 돌 하나만 밀 수 있고, 뒤가 막혀 있으면 밀 수 없어요. 내 돌은 밀 수 없어요.', f: [{ c: '가장자리의 돌을 노려요', p: set(edge0), glow: [1], w: [[21, 17]] }, { c: '밀린 돌이 판 밖으로 떨어져요', p: set({ 45: 0, 41: 1, 29: 0, 21: 0, 17: 1 }), glow: [1] }, { c: '바로 앞의 돌은 나와 똑같이 두 칸 밀려요', p: set({ 45: 0, 37: 1, 29: 0, 25: 1, 21: 2, 17: 0 }), glow: [1], w: [[25, 17]] }, { c: '뒤가 한 칸뿐이면 떨어져요', p: set({ 45: 0, 37: 1, 29: 0, 25: 0, 21: 0, 17: 1 }), glow: [1] }, { c: '두 개가 겹쳐 있으면 못 밀어요', p: set({ 45: 0, 41: 1, 29: 0, 25: 1, 21: 2 }), glow: [1], no: 21 }] },
+    { t: '짝이 있어야', x: '똑같이 따라 움직일 돌이 없으면 처음 수도 둘 수 없어요. 둘 수 있는 수가 하나도 없으면 져요.', f: [{ c: '갈 수 있는 칸만 표시돼요', p: set(), glow: [2], d: [41, 37, 40, 42, 39], tap: 45 }, { c: '같은 모양이 세 번 나오면 비겨요', p: set() }] },
+  ];
+  for (const s of steps1) for (const f of s.f) f.p = [...f.p];
+  function draw(svg, fr, prev, NS) {
+    const el = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); svg.append(e); return e; }; el('rect', { x: 0, y: 0, width: 284, height: 284, rx: 14, fill: 'var(--surface)' });
+    for (let k = 0; k < 4; k++) { const x = 142 + (k & 1 ? 70 : -70), y = 142 + (k >> 1 ? 70 : -70), on = !fr.glow || fr.glow.includes(k); el('rect', { x: x - 63, y: y - 63, width: 126, height: 126, rx: 6, fill: k & 1 ? 'light-dark(#e2e6ec, #4d5561)' : 'light-dark(#97a0ae, #232830)', opacity: on ? 1 : .4 }); for (let i = 1; i < 4; i++) for (const d of [`M${x - 60} ${y - 60 + i*30}h120`, `M${x - 60 + i*30} ${y - 60}v120`]) el('path', { d, stroke: 'light-dark(rgb(30 36 46 / .25), rgb(5 7 10 / .5))', 'stroke-width': 1, opacity: on ? 1 : .4 }); }
+    el('path', { d: 'M10 142h264', stroke: 'var(--dim)', 'stroke-width': 2, 'stroke-dasharray': '6 4' }); for (const [k, v] of fr.p) { const [x, y] = at(k), on = !fr.glow || fr.glow.includes(k >> 4); el('circle', { cx: x, cy: y, r: 11, fill: v === 1 ? 'var(--p1)' : 'var(--p2)', opacity: on ? 1 : .45 }); }
+    for (const k of fr.d || []) { const [x, y] = at(k); el('circle', { cx: x, cy: y, r: 5, fill: 'var(--p1)', opacity: .75 }); } for (const [a, b] of fr.w || []) { const [x1, y1] = at(a), [x2, y2] = at(b), d = Math.hypot(x2 - x1, y2 - y1), u = (x2 - x1)/d, v = (y2 - y1)/d; el('path', { d: `M${x1} ${y1}L${x2} ${y2}M${x2 - u*8 - v*7} ${y2 - v*8 + u*7}L${x2} ${y2}L${x2 - u*8 + v*7} ${y2 - v*8 - u*7}`, stroke: 'var(--ink)', 'stroke-width': 3, 'stroke-linecap': 'round', fill: 'none' }); }
+    if (fr.tap !== undefined) { const [x, y] = at(fr.tap); el('circle', { cx: x, cy: y, r: 15, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5 }); } if (fr.no !== undefined) { const [x, y] = at(fr.no); el('path', { d: `M${x - 8} ${y - 8}L${x + 8} ${y + 8}M${x + 8} ${y - 8}L${x - 8} ${y + 8}`, stroke: 'var(--ink)', 'stroke-width': 3.5, 'stroke-linecap': 'round' }); } if (fr.win) el('text', { x: 142, y: 150, 'text-anchor': 'middle', 'font-size': 24, 'font-weight': 900, fill: 'var(--ink)' }).textContent = '승리!';
+  }
+  GameHelp.mount({ details: document.getElementById('help'), title: '쇼부 · 게임 방법', main: '한 번에 두 돌을 똑같이 움직여, 한 판에서 상대 돌을 모두 떨어뜨리면 이겨요.', controls: [{ k: '순서', v: ': 내 쪽 돌, 갈 칸, 따라 움직일 돌 순서로 눌러요. 돌을 갈 칸까지 끌어도 돼요.' }, { k: '무르기', v: ': 한 단계씩 되돌려요.' }], steps: steps1, view: '0 0 284 284', draw });
+})();
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>

@@ -1,0 +1,1395 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>조각 영토</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js" data-dict="shards"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='q14zS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='q14zw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3ClinearGradient id='q14zb' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%2386b6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23q14zS)'/%3E%3Cpath d='M14 27V50H50V27H40V39H24V27z' fill='url(%23q14zw)' stroke='url(%23q14zw)' stroke-width='4' stroke-linejoin='round'/%3E%3Cg%3E%3Cpath d='M28 14H36V32H28z' fill='url(%23q14zb)' stroke='url(%23q14zb)' stroke-width='4' stroke-linejoin='round'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+.game { position: relative; }
+#board { touch-action: none; cursor: pointer; }
+#board:focus-visible { outline: 2px solid var(--p1); outline-offset: 3px; border-radius: 12px; }
+
+/* board (original art: tiles on a sand-grey grid) */
+.sea { fill: light-dark(#dfe6ef, #121823); }
+.cell { fill: light-dark(#f8fafc, #1b2331); }
+.cell.alt { fill: light-dark(#eef2f7, #181f2c); }
+.tile.p0 { fill: var(--p1); } .tile.p1 { fill: var(--p2); }
+.rock { fill: light-dark(#7b8496, #4a5263); }
+.tint.p0 { fill: var(--p1-soft); } .tint.p1 { fill: var(--p2-soft); }
+.zone.p0 { fill: color-mix(in srgb, var(--p1) 18%, transparent); }
+.zone.p1 { fill: color-mix(in srgb, var(--p2) 18%, transparent); }
+.lab { font: 700 9.5px/1 system-ui, sans-serif; fill: var(--dim); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.lastm { fill: none; stroke: var(--ink); stroke-width: 2.2; pointer-events: none; }
+.startm { fill: none; stroke-width: 2; stroke-dasharray: 4 3; }
+.startm.p0 { stroke: var(--p1); } .startm.p1 { stroke: var(--p2); }
+.gh.ok { fill: color-mix(in srgb, var(--ok) 42%, transparent); stroke: var(--ok); stroke-width: 2; }
+.gh.bad { fill: color-mix(in srgb, var(--danger) 36%, transparent); stroke: var(--danger); stroke-width: 2; }
+.ghost { pointer-events: none; }
+
+/* motion: a placed piece scales in once (120ms); invalid tries shake 2px; nothing loops */
+@keyframes place { from { transform: scale(.85); } }
+.tile.pop { animation: place .12s ease-out; transform-box: fill-box; transform-origin: center; }
+@keyframes nope { 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
+.board-wrap.nope { animation: nope .15s linear; }
+@keyframes fade { from { opacity: 0; } }
+
+/* header strip: both players side by side, flat; the side to move gets a solid underline */
+.players { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.players .seat-bar {
+  position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 46px; box-sizing: border-box;
+  padding: 6px 10px 7px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: none;
+}
+.players .seat-bar.active { border-color: var(--c); }
+.players .seat-bar::after {
+  content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 3px; border-radius: 2px;
+  background: var(--c); opacity: 0; transition: opacity .12s;
+}
+.players .seat-bar.active::after { opacity: 1; }
+.pl-dot { width: 11px; height: 11px; border-radius: 50%; background: var(--c); flex: none; }
+.pl-tx { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
+.pl-name { font-size: var(--fs-md); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-stat { font-size: var(--fs-sm); color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pl-stat b { color: var(--ink); font-weight: 800; }
+.players .seat-bar.won .pl-stat b { color: var(--ok); }
+
+/* caption under the board: last move (or the touch hint / reason) on the left, small toggles on the right */
+.bar2 { display: flex; align-items: center; gap: 6px; min-height: 36px; }
+.cap { flex: 1; min-width: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 2px; }
+.cap.ok { color: var(--ok); } .cap.no { color: var(--danger); }
+.bar2 .btn { min-height: 36px; padding: 0 9px; font-size: var(--fs-sm); border-radius: 10px; }
+.bar2 .btn[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+
+/* opponent's remaining pieces (toggle; closed again on your turn) */
+.opp { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.opp[hidden] { display: none; }
+.opp-head { font-size: var(--fs-sm); font-weight: 700; color: var(--dim); }
+.opp-pcs { display: flex; flex-wrap: wrap; gap: 4px; }
+.opp-pc { display: grid; place-items: center; min-width: 34px; height: 30px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; background: var(--surface-2); }
+.opp-pc svg { display: block; }
+.opp-pc .pcell { fill: var(--dim); }
+.opp.p0 .pcell { fill: var(--p1); } .opp.p1 .pcell { fill: var(--p2); }
+
+/* piece tray: your own pieces only */
+#trayBox { padding: 8px; box-shadow: none; }
+#trayBox[hidden] { display: none !important; }
+.pieces { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.pc { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); cursor: pointer; }
+.pc svg { width: 28px; height: 28px; display: block; }
+.pc .pcell { fill: var(--dim); }
+.pc[aria-pressed="true"] { border-color: var(--p1); background: var(--p1-soft); }
+.pc[aria-pressed="true"] .pcell { fill: var(--p1); }
+.pc.gone { opacity: .22; }
+.pc:disabled { cursor: default; }
+.pc:not(:disabled):hover { background: var(--surface-2); }
+.pc[aria-pressed="true"]:not(:disabled):hover { background: var(--p1-soft); }
+
+/* touch overlay on the board: 36px buttons, about 70% opaque with blur, clamped inside the board (moves to the top near the bottom edge) */
+.ov {
+  position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 2; box-sizing: border-box;
+  max-width: calc(100% - 16px); display: flex; gap: 4px; padding: 3px; border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 55%, transparent);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  animation: fade .12s ease-out;
+}
+.gizmo { position: absolute; z-index: 3; display: flex; gap: 6px; transform: translate(-50%, -100%); margin-top: -6px; pointer-events: none; animation: fade .12s ease-out; }
+.gizmo.below { transform: translate(-50%, 0); margin-top: 6px; }
+.gizmo[hidden] { display: none; }
+.gizmo button { pointer-events: auto; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; padding: 0; cursor: pointer; color: var(--ink);
+  border: 1.5px solid color-mix(in srgb, var(--line-strong) 70%, transparent); background: color-mix(in srgb, var(--surface) 82%, transparent);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.gizmo button:active { transform: scale(.92); }
+.ov[hidden] { display: none; }
+.ov .btn { min-height: 36px; height: 36px; padding: 0 9px; font-size: var(--fs-sm); border-radius: 9px; background: transparent; }
+.ov .btn:hover { background: var(--surface-2); }
+.ov .btn.primary { background: var(--ink); color: var(--bg); }
+.ov .btn.primary:disabled { background: var(--surface-2); color: var(--dim); }
+.ov, .ov.top { position: static; transform: none; max-width: none; width: 100%; justify-content: stretch; padding: 0; border: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; animation: none; }
+.ov .btn { flex: 1; min-height: 44px; height: 44px; border: 1.5px solid var(--line-strong); }
+
+/* move history (기록) opens in a dialog so the list never pushes the layout */
+#hist { width: min(360px, calc(100vw - 24px)); max-height: min(70vh, 540px); margin: auto; padding: 0; box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); color: var(--ink); }
+#hist::backdrop { background: rgb(0 0 0 / .35); }
+.hist-in { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 14px; }
+.hist-in .moves-head { margin: 0; }
+.hist-in .moves-list { max-height: 52vh; }
+.hist-in .btn { min-height: 36px; padding: 0 12px; font-size: var(--fs-sm); }
+
+/* walkthrough in the shared GameHelp panel (help.js) */
+#help .neu { fill: var(--dim); opacity: .22; }
+#help .hx { fill: none; stroke: var(--danger); stroke-width: 3.5; stroke-linecap: round; }
+#help .hpass { font: 800 17px/1 system-ui, sans-serif; fill: var(--dim); text-anchor: middle; dominant-baseline: central; }
+#help .hnew { transform-box: fill-box; transform-origin: center; animation: place .2s ease-out; }
+.help-note { margin: 10px 0 0; font-size: 13px; color: var(--dim); line-height: 1.45; }
+
+@media (max-width: 560px) {
+  body { padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
+}
+/* shared common.css entrances and slides are replaced here: no rises, no slides, fades only (<=150ms) */
+body { animation: none; }
+body:not(.setup) .board-wrap { animation: none; }
+body:not(.setup) .board-wrap.nope { animation: nope .15s linear; }
+body:not(.setup) .players .seat-bar, body:not(.setup) .status, body:not(.setup) .rail > .panel { animation: none; }
+body:not(.setup) .status.dock:not(.quiet) { animation: fade .12s ease-out both; }
+body:not(.setup) .status.dock.quiet { display: none; }   /* the caption carries play info; the dock only appears for results and replays */
+.fx-toast, .fx-toast.on { transition: opacity .12s ease-out; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) {
+  .tile.pop, .board-wrap.nope, .ov, .status.dock, #help .hnew { animation: none; }
+  .players .seat-bar::after, .fx-toast { transition: none; }
+}
+</style>
+</head>
+<body class="setup" data-first="1P|2P" style="--vt-icon: icon-shards; --vt-title: title-shards">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q14zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q14zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q14zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q14zS)"/><path d="M14 27V50H50V27H40V39H24V27z" fill="url(#q14zw)" stroke="url(#q14zw)" stroke-width="4" stroke-linejoin="round"/><g class="a1"><path d="M28 14H36V32H28z" fill="url(#q14zb)" stroke="url(#q14zb)" stroke-width="4" stroke-linejoin="round"/></g></svg></a>
+    <h1>조각 영토</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
+    </div>
+  </header>
+
+  <div class="game" id="game">
+    <div class="players play-only" id="players">
+      <div class="seat-bar" id="plA"><i class="pl-dot"></i><div class="pl-tx"><span class="pl-name" id="nameA">나</span><span class="pl-stat"><b id="cntA">0</b> 점수 · 조각 <b id="leftA">12</b></span></div></div>
+      <div class="seat-bar" id="plB"><i class="pl-dot"></i><div class="pl-tx"><span class="pl-name" id="nameB">AI</span><span class="pl-stat"><b id="cntB">0</b> 점수 · 조각 <b id="leftB">12</b></span></div></div>
+    </div>
+    <div class="board-wrap" id="boardWrap"><svg id="board" viewBox="0 0 400 400" role="img" aria-label="조각 영토 판" tabindex="0"></svg>
+      <div class="gizmo" id="gizmo" hidden>
+        <button type="button" id="gRot" aria-label="돌리기" title="돌리기 (R)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3v5h-5"/></svg></button>
+        <button type="button" id="gFlip" aria-label="뒤집기" title="뒤집기 (F)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M8 7 3 12l5 5z"/><path d="M16 7l5 5-5 5z"/></svg></button>
+      </div>
+    </div>
+    <div class="bar2 play-only">
+      <span class="cap" id="cap" role="status"></span>
+      <button class="btn" id="oppBtn" aria-pressed="false">상대 조각</button>
+      <button class="btn" id="zoneBtn" aria-pressed="true" title="차지할 가능성이 높은 칸을 옅게 칠해요">영역</button>
+      <button class="btn" id="histBtn" aria-haspopup="dialog">기록</button>
+    </div>
+    <div class="ov" id="ov" hidden>
+      <button class="btn" id="cancelBtn" title="선택 취소 (Esc)">취소</button>
+      <button class="btn primary" id="confirmBtn" disabled>놓기</button>
+    </div>
+    <div class="opp" id="oppPanel" hidden><div class="opp-head" id="oppHead"></div><div class="opp-pcs" id="oppPieces"></div></div>
+    <div class="panel tray" id="trayBox" hidden>
+      <div class="pieces" id="pieces"></div>
+    </div>
+    <dialog id="hist" aria-label="수 기록"><div class="hist-in">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span><button class="btn" id="histClose">닫기</button></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </div></dialog>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+    <div class="cover" id="cover" hidden>
+      <div class="cover-card">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="r14zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="r14zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="r14zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#r14zS)"/><path d="M14 27V50H50V27H40V39H24V27z" fill="url(#r14zw)" stroke="url(#r14zw)" stroke-width="4" stroke-linejoin="round"/><g class="a1"><path d="M28 14H36V32H28z" fill="url(#r14zb)" stroke="url(#r14zb)" stroke-width="4" stroke-linejoin="round"/></g></svg>
+        <h2 id="coverT"></h2><p id="coverP"></p>
+        <button class="btn primary big" id="coverBtn"></button>
+      </div>
+    </div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only">
+        <button class="btn" id="undoBtn" title="내 마지막 수를 되돌려요 (Z)" disabled>무르기</button>
+        <button class="btn grow" id="newBtn">새 게임</button>
+      </div>
+      <div class="row setup-only" id="levelRow" style="flex-wrap:wrap"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
+      <div class="row setup-only" id="terrainRow"><span class="lbl">지형</span>
+        <div class="seg" id="terrainSeg"><button data-v="std">기본</button><button data-v="rand">랜덤 바위</button></div></div>
+      <p class="setup-note setup-only" id="setupNote" hidden></p>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
+    </section>
+    <div id="onlineSlot"></div>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help" id="help"><summary>도움말</summary>
+      <template id="helpExtra">
+      <p class="help-note">무르기(Z): 내 마지막 수와 그 뒤 AI의 수를 되돌려요. 남은 빈칸으로 결과가 정해지면 판이 일찍 끝나요.</p>
+      </template>
+    </details>
+  </aside>
+</div>
+
+<script>
+// ---------- engine + AI (DOM-free; tools/test-shards.mjs loads this block) ----------
+// Board: N x N, index = r * N + c. owner[i]: -1 empty, 0 = P1, 1 = P2.
+// A move is { p, pi, o, r, c }: o = orientation index in ORIENTS[pi], (r, c) = top-left of the piece's
+// bounding box. A pass is { p, pass: true } and is recorded only when the side to move has no legal placement.
+// opt (tools only): { rocks: false } plays without rock cells, { early: false } without the early result
+/* BEGIN ENGINE */
+function ENGINE(opt = {}) {
+  const N = 12, NN = N * N;
+  const START = [3 * N + 3, 8 * N + 8];                  // P1 must cover (3,3) first, P2 must cover (8,8) first
+  // rock cells (new rule): fixed, point-symmetric, never covered by a piece and never counted for anyone. owner = 2
+  const ROCKS = Array.isArray(opt.rocks) ? opt.rocks.map(([r, c]) => r * N + c) : opt.rocks === false ? [] : [[1, 6], [10, 5], [4, 9], [7, 2], [5, 4], [6, 7]].map(([r, c]) => r * N + c);
+  const EARLY = opt.early !== false;
+  const DEFS = [                                          // one set per player: 9 shapes + 3 duplicates = 12 pieces
+    { name: '점', cells: [[0, 0]] },
+    { name: '두 칸', cells: [[0, 0], [0, 1]] },
+    { name: '일자 3', cells: [[0, 0], [0, 1], [0, 2]] },
+    { name: '꺾음 3', cells: [[0, 0], [1, 0], [1, 1]] },
+    { name: '일자 4', cells: [[0, 0], [0, 1], [0, 2], [0, 3]] },
+    { name: '네모', cells: [[0, 0], [0, 1], [1, 0], [1, 1]] },
+    { name: '티', cells: [[0, 0], [0, 1], [0, 2], [1, 1]] },
+    { name: '지그재그', cells: [[0, 0], [0, 1], [1, 1], [1, 2]] },
+    { name: '엘', cells: [[0, 0], [1, 0], [2, 0], [2, 1]] },
+    { name: '네모 2', cells: [[0, 0], [0, 1], [1, 0], [1, 1]] },
+    { name: '꺾음 3 2', cells: [[0, 0], [1, 0], [1, 1]] },
+    { name: '일자 3 2', cells: [[0, 0], [0, 1], [0, 2]] },
+  ];
+  const norm = cells => {
+    const mr = Math.min(...cells.map(c => c[0])), mc = Math.min(...cells.map(c => c[1]));
+    return cells.map(([r, c]) => [r - mr, c - mc]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  };
+  // rot: quarter turns; mir: mirror first (across the vertical axis)
+  const xf = (cells, rot, mir) => {
+    let out = cells.map(([r, c]) => [r, mir ? -c : c]);
+    for (let k = 0; k < rot; k++) out = out.map(([r, c]) => [c, -r]);
+    return norm(out);
+  };
+  const ORIENTS = DEFS.map(d => {
+    const seen = new Map();
+    for (let mir = 0; mir < 2; mir++) for (let rot = 0; rot < 4; rot++) {
+      const x = xf(d.cells, rot, mir), k = JSON.stringify(x);
+      if (!seen.has(k)) seen.set(k, x);
+    }
+    return [...seen.values()];
+  });
+  const ORI_IDX = ORIENTS.map(os => new Map(os.map((x, i) => [JSON.stringify(x), i])));
+  const orientIndex = (pi, rot, mir) => ORI_IDX[pi].get(JSON.stringify(xf(DEFS[pi].cells, rot, mir)));
+  const DIMS = ORIENTS.map(os => os.map(cs => ({ h: Math.max(...cs.map(c => c[0])) + 1, w: Math.max(...cs.map(c => c[1])) + 1 })));
+  // the piece is centred on the chosen cell (pointer or keyboard cursor)
+  const anchorFor = (pi, o, r, c) => { const d = DIMS[pi][o]; return { r: r - ((d.h / 2) | 0), c: c - ((d.w / 2) | 0) }; };
+  const NBR = Array.from({ length: NN }, (_, i) => {
+    const y = (i / N) | 0, x = i % N, a = [];
+    if (y > 0) a.push(i - N); if (y < N - 1) a.push(i + N); if (x > 0) a.push(i - 1); if (x < N - 1) a.push(i + 1);
+    return a;
+  });
+
+  const newGame = () => {
+    const owner = new Int8Array(NN).fill(-1);
+    for (const i of ROCKS) owner[i] = 2;
+    return { owner, used: [new Uint8Array(12), new Uint8Array(12)],
+      placed: [0, 0], left: [12, 12], turn: 0, passes: 0, over: false, end: null, moves: [], score: null };
+  };
+  const clone = st => ({ ...st, owner: st.owner.slice(), used: st.used.map(u => u.slice()), placed: st.placed.slice(), left: st.left.slice(), moves: st.moves.slice() });
+
+  // may side p put piece pi (orientation o) with its box at (r, c)?
+  function fits(st, p, pi, o, r, c) {
+    if (st.used[p][pi]) return false;
+    let touch = false, start = false;
+    for (const [dr, dc] of ORIENTS[pi][o]) {
+      const y = r + dr, x = c + dc;
+      if (y < 0 || x < 0 || y >= N || x >= N) return false;
+      const i = y * N + x;
+      if (st.owner[i] !== -1) return false;
+      if (i === START[p]) start = true;
+      for (const j of NBR[i]) if (st.owner[j] === p) touch = true;
+    }
+    return st.placed[p] === 0 ? start : touch;
+  }
+  // all legal placements for p (first: stop at the first one found)
+  function moves(st, p, first) {
+    const out = [];
+    for (let pi = 0; pi < 12; pi++) {
+      if (st.used[p][pi]) continue;
+      for (let o = 0; o < ORIENTS[pi].length; o++) {
+        const d = DIMS[pi][o];
+        for (let r = 0; r + d.h <= N; r++) for (let c = 0; c + d.w <= N; c++) {
+          if (fits(st, p, pi, o, r, c)) { out.push({ p, pi, o, r, c }); if (first) return out; }
+        }
+      }
+    }
+    return out;
+  }
+  // territory: empty regions (4-connected) that touch pieces of exactly one player belong to that player
+  function analyze(owner) {
+    const s = [0, 0], tint = new Int8Array(NN).fill(-1), seen = new Uint8Array(NN), comps = [];
+    for (let i = 0; i < NN; i++) if (owner[i] === 0 || owner[i] === 1) s[owner[i]]++;
+    for (let i = 0; i < NN; i++) {
+      if (owner[i] !== -1 || seen[i]) continue;
+      const region = [i]; seen[i] = 1; let a = false, b = false;
+      for (let k = 0; k < region.length; k++) for (const j of NBR[region[k]]) {
+        if (owner[j] === -1) { if (!seen[j]) { seen[j] = 1; region.push(j); } }
+        else if (owner[j] === 0) a = true; else if (owner[j] === 1) b = true;   // rocks (2) are walls
+      }
+      const t = a !== b ? (a ? 0 : 1) : -1;               // -1: neutral (touches both sides or nobody)
+      if (t >= 0) { s[t] += region.length; for (const k of region) tint[k] = t; }
+      comps.push({ n: region.length, t });
+    }
+    return { s, tint, comps };
+  }
+  // early result (sound worst case for side w, left[p] = pieces p can still place):
+  //  - a piece lies inside one empty component, so the opponent can flip at most left[o] of w's territory components
+  //    (each cell swings the margin by 2), and at most left[o] + left[w] neutral components (1 per cell);
+  //  - w's own pieces never turn w's territory against w, and the opponent's territory can only gain for w.
+  // Returns the decided winner (0 | 1) or -1 while the result can still change.
+  function decidedBy(owner, left) {
+    const { s, comps } = analyze(owner);
+    for (let w = 0; w < 2; w++) {
+      const mine = comps.filter(c => c.t === w).map(c => c.n).sort((a, b) => b - a);
+      const neu = comps.filter(c => c.t === -1).map(c => c.n).sort((a, b) => b - a);
+      const lossT = 2 * mine.slice(0, left[1 - w]).reduce((a, b) => a + b, 0);
+      const lossN = neu.slice(0, left[1 - w] + left[w]).reduce((a, b) => a + b, 0);
+      if (s[w] - s[1 - w] - lossT - lossN > 0) return w;
+    }
+    return -1;
+  }
+  const score = st => analyze(st.owner).s;
+  // empty cells next to p's pieces (a cheap mobility proxy)
+  function frontier(owner, p) {
+    let n = 0;
+    for (let i = 0; i < NN; i++) if (owner[i] === -1) { for (const j of NBR[i]) if (owner[j] === p) { n++; break; } }
+    return n;
+  }
+  // apply a placement or a pass for the side to move; returns false when it is not legal
+  function apply(st, e) {
+    if (st.over) return false;
+    if (e.pass) {
+      if (e.p !== st.turn) return false;
+      st.moves.push({ p: e.p, pass: true }); st.passes++;
+    } else {
+      if (e.p !== st.turn || !fits(st, e.p, e.pi, e.o, e.r, e.c)) return false;
+      for (const [dr, dc] of ORIENTS[e.pi][e.o]) st.owner[(e.r + dr) * N + e.c + dc] = e.p;
+      st.used[e.p][e.pi] = 1; st.placed[e.p]++; st.left[e.p]--; st.passes = 0;
+      st.moves.push({ p: e.p, pi: e.pi, o: e.o, r: e.r, c: e.c });
+    }
+    st.turn ^= 1;
+    if (st.passes >= 2) { st.over = true; st.end = 'pass'; }
+    else if (st.left[0] === 0 && st.left[1] === 0) { st.over = true; st.end = 'used'; }
+    else if (EARLY && decidedBy(st.owner, st.left) >= 0) { st.over = true; st.end = 'decided'; }
+    if (st.over) st.score = score(st);
+    return true;
+  }
+  // forced passes: while the side to move has no legal placement it passes; returns how many passes were recorded
+  function advance(st) {
+    let n = 0;
+    while (!st.over && !moves(st, st.turn, true).length) { apply(st, { p: st.turn, pass: true }); n++; }
+    return n;
+  }
+  // ---------- AI ----------
+  // Territory: BFS (4-connected, through empty cells) from each side's frontier; a side with no pieces starts from its
+  // start cell. An empty cell is "mine" when I reach it strictly first. Cells the opponent can not reach at all weigh 1.5.
+  const INF = 1000;
+  const DIST = [new Int16Array(NN), new Int16Array(NN)], QUEUE = new Int16Array(NN);
+  function territory(owner) {
+    const cov = [0, 0], w = [0, 0], c = [0, 0], zone = new Int8Array(NN).fill(-1);
+    for (let i = 0; i < NN; i++) if (owner[i] === 0 || owner[i] === 1) cov[owner[i]]++;
+    for (let p = 0; p < 2; p++) {
+      const d = DIST[p]; d.fill(INF);
+      let qh = 0, qt = 0;
+      for (let i = 0; i < NN; i++) {
+        if (owner[i] !== -1) continue;
+        for (const j of NBR[i]) if (owner[j] === p) { d[i] = 0; QUEUE[qt++] = i; break; }
+      }
+      if (!cov[p] && owner[START[p]] === -1) { d[START[p]] = 0; QUEUE[qt++] = START[p]; }
+      while (qh < qt) {
+        const i = QUEUE[qh++], nd = d[i] + 1;
+        for (const j of NBR[i]) if (owner[j] === -1 && d[j] === INF) { d[j] = nd; QUEUE[qt++] = j; }
+      }
+    }
+    for (let i = 0; i < NN; i++) {
+      if (owner[i] !== -1) continue;
+      const a = DIST[0][i], b = DIST[1][i];
+      if (a === b) continue;                               // tie, or nobody reaches it
+      const z = a < b ? 0 : 1, oppD = z === 0 ? b : a;
+      zone[i] = z; c[z]++; w[z] += oppD >= INF ? 1.5 : 1;
+    }
+    return { cov, w, c, zone };
+  }
+  // static value for side p: covered cells, weighted Voronoi territory, placement room, kept big pieces while space is open
+  function evalFor(st, p) {
+    const t = territory(st.owner), q = 1 - p;
+    const open = (NN - ROCKS.length - t.cov[0] - t.cov[1]) / NN;
+    let bp = 0, bq = 0;
+    for (let pi = 0; pi < 12; pi++) {
+      const n = DEFS[pi].cells.length;
+      if (n < 3) continue;
+      if (!st.used[p][pi]) bp += n;
+      if (!st.used[q][pi]) bq += n;
+    }
+    return (t.cov[p] - t.cov[q]) + 0.8 * (t.w[p] - t.w[q]) + 0.3 * (frontier(st.owner, p) - frontier(st.owner, q)) + 0.15 * open * (bp - bq);
+  }
+  // finished game, from p's side: a win or loss outranks any score margin
+  function termValue(st, p) {
+    const sc = st.score || analyze(st.owner).s, d = sc[p] - sc[1 - p];
+    return (d > 0 ? 1000 : d < 0 ? -1000 : 0) + d;
+  }
+  // live estimate shown in the UI: covered cells + unweighted Voronoi cells (the rules' final score is `score`)
+  function estimate(owner) { const t = territory(owner); return [t.cov[0] + t.c[0], t.cov[1] + t.c[1]]; }
+  // ---------- fast search core (rows of 12-bit masks, make/unmake, PVS + TT) ----------
+  // Identical shapes (pieces 9,10,11 copy 5,3,2) are one "kind"; the search never distinguishes the copies.
+  const KIND_OF = [0, 1, 2, 3, 4, 5, 6, 7, 8, 5, 3, 2], COPY = { 2: 11, 3: 10, 5: 9 };
+  const M12 = 0xFFF, POP = new Uint8Array(4096);
+  for (let i = 1; i < 4096; i++) POP[i] = POP[i >> 1] + (i & 1);
+  const PARAMS = { A: 0.75, TIE: 0.25, INV: 0.05, WQ: 1.6, WT: 1.2, WC: 0.5, WS: -0.4, WSZ: 0.6, W1: 24, W2: 14, W3: 10, W4: 8, LMR: 1 };
+  // placement tables: one entry per (kind, orientation, row, col)
+  const PK = [], PRW = [], PHT = [], PSZ = [], PORI = [], PCOL = [], PMASK = [], KS = [], KE = [], GROUPS = [];
+  for (let k = 0; k < 9; k++) {
+    KS.push(PK.length);
+    ORIENTS[k].forEach((cs, o) => {
+      const h = DIMS[k][o].h, w = DIMS[k][o].w, rm = new Array(4).fill(0);
+      for (const [dr, dc] of cs) rm[dr] |= 1 << dc;
+      GROUPS.push({ k, o, h, w, base: PK.length, per: N - w + 1 });
+      for (let r = 0; r + h <= N; r++) for (let c = 0; c + w <= N; c++) {
+        PK.push(k); PRW.push(r); PHT.push(h); PSZ.push(cs.length); PORI.push(o); PCOL.push(c);
+        for (let j = 0; j < 4; j++) PMASK.push(rm[j] << c);
+      }
+    });
+    KE.push(PK.length);
+  }
+  const NP = PK.length, PM = Int32Array.from(PMASK);
+  let rs = 0x9E3779B9 | 0;
+  const rnd32 = () => { rs ^= rs << 13; rs ^= rs >>> 17; rs ^= rs << 5; return rs | 0; };
+  const CK1 = [new Int32Array(NN), new Int32Array(NN)], CK2 = [new Int32Array(NN), new Int32Array(NN)];
+  for (let p = 0; p < 2; p++) for (let i = 0; i < NN; i++) { CK1[p][i] = rnd32(); CK2[p][i] = rnd32(); }
+  const PH1 = [new Int32Array(NP), new Int32Array(NP)], PH2 = [new Int32Array(NP), new Int32Array(NP)];
+  for (let pl = 0; pl < NP; pl++) for (let p = 0; p < 2; p++) {
+    let a = 0, b = 0;
+    for (let j = 0; j < PHT[pl]; j++) for (let c = 0; c < N; c++) if (PM[pl * 4 + j] >> c & 1) { const i = (PRW[pl] + j) * N + c; a ^= CK1[p][i]; b ^= CK2[p][i]; }
+    PH1[p][pl] = a; PH2[p][pl] = b;
+  }
+  const IK1 = [new Int32Array(27), new Int32Array(27)], IK2 = [new Int32Array(27), new Int32Array(27)];
+  for (let p = 0; p < 2; p++) for (let i = 0; i < 27; i++) { IK1[p][i] = rnd32(); IK2[p][i] = rnd32(); }
+  const TK1 = rnd32(), TK2 = rnd32();
+  // state
+  const OWN = [new Int32Array(14), new Int32Array(14)], ALL = new Int32Array(14);
+  const CNT = [new Int8Array(9), new Int8Array(9)], PLACED = [0, 0], LEFT = [0, 0], REM = [0, 0];
+  let H1 = 0, H2 = 0;
+  const SR = [(START[0] / N) | 0, (START[1] / N) | 0], SC = [START[0] % N, START[1] % N];
+  // Voronoi + secure regions on rows
+  const EM = new Int32Array(14), VA = [new Int32Array(14), new Int32Array(14)], VB = [new Int32Array(14), new Int32Array(14)];
+  const T0 = new Int32Array(14), T1 = new Int32Array(14), ZQ = new Int32Array(14), ZT = new Int32Array(14), ZC = new Int32Array(14), ZS = new Int32Array(14);
+  let ev = { cov0: 0, cov1: 0, sec0: 0, sec1: 0, con0: 0, con1: 0, tie: 0 };
+  function voronoi() {
+    for (let i = 1; i <= N; i++) EM[i] = ~ALL[i] & M12;
+    let a0 = VA[0], a1 = VA[1], b0 = VB[0], b1 = VB[1];
+    for (let p = 0; p < 2; p++) {
+      const V = p ? a1 : a0, o = OWN[p];
+      if (PLACED[p]) for (let i = 1; i <= N; i++) V[i] = ((o[i] << 1) | (o[i] >> 1) | o[i - 1] | o[i + 1]) & EM[i];
+      else { V.fill(0); V[SR[p] + 1] = (1 << SC[p]) & EM[SR[p] + 1]; }
+    }
+    for (let i = 1; i <= N; i++) { T0[i] = a0[i] & ~a1[i]; T1[i] = a1[i] & ~a0[i]; }
+    for (;;) {
+      let any = 0;
+      for (let i = 1; i <= N; i++) {
+        const x = a0[i], y = a1[i], e = EM[i];
+        const nx = (x | (x << 1) | (x >> 1) | a0[i - 1] | a0[i + 1]) & e, ny = (y | (y << 1) | (y >> 1) | a1[i - 1] | a1[i + 1]) & e;
+        b0[i] = nx; b1[i] = ny; any |= (nx ^ x) | (ny ^ y);
+      }
+      if (!any) break;
+      for (let i = 1; i <= N; i++) { T0[i] |= (b0[i] & ~a0[i]) & ~b1[i]; T1[i] |= (b1[i] & ~a1[i]) & ~b0[i]; }
+      let t = a0; a0 = b0; b0 = t; t = a1; a1 = b1; b1 = t;
+    }
+    let c0 = 0, c1 = 0, s0 = 0, s1 = 0, k0 = 0, k1 = 0, ti = 0;
+    for (let i = 1; i <= N; i++) {
+      const x = a0[i], y = a1[i];
+      c0 += POP[OWN[0][i]]; c1 += POP[OWN[1][i]];
+      s0 += POP[x & ~y]; s1 += POP[y & ~x];
+      k0 += POP[T0[i] & y]; k1 += POP[T1[i] & x]; ti += POP[x & y & ~T0[i] & ~T1[i]];
+    }
+    ev.cov0 = c0; ev.cov1 = c1; ev.sec0 = s0; ev.sec1 = s1; ev.con0 = k0; ev.con1 = k1; ev.tie = ti;
+    ev.a0 = a0; ev.a1 = a1;
+  }
+  // exact final difference for p (secure regions + covered; contested regions count for nobody)
+  function termValue2(p) {
+    voronoi();
+    const d = ev.cov0 + ev.sec0 - ev.cov1 - ev.sec1, v = p === 0 ? d : -d;
+    return (v > 0 ? 1000 : v < 0 ? -1000 : 0) + v;
+  }
+  function evalPos(p, mover) {
+    voronoi();
+    const P = PARAMS;
+    let d = ev.cov0 + ev.sec0 - ev.cov1 - ev.sec1 + P.A * (ev.con0 - ev.con1) + P.INV * (REM[0] - REM[1]);
+    if (mover === 0) d += P.TIE * ev.tie * 0.5; else d -= P.TIE * ev.tie * 0.5;
+    return p === 0 ? d : -d;
+  }
+  // transposition table
+  const TTB = 20, TTN = 1 << TTB;
+  const TTK = new Int32Array(TTN), TTV = new Float32Array(TTN), TTM = new Int16Array(TTN), TTD = new Int8Array(TTN), TTF = new Int8Array(TTN);
+  const MV = Array.from({ length: 48 }, () => new Int16Array(1400)), MSC = Array.from({ length: 48 }, () => new Float32Array(1400));
+  const FR = new Int32Array(14), HIST = [new Float32Array(NP), new Float32Array(NP)];
+  let nodes = 0, deadline = 0, maxPly = 0;
+  function genMoves(p, ply) {
+    const own = OWN[p], mv = MV[ply];
+    let lo = 99, hi = -1;
+    if (!PLACED[p]) {
+      FR.fill(0); FR[SR[p] + 1] = (1 << SC[p]) & ~ALL[SR[p] + 1] & M12;
+    } else for (let i = 1; i <= N; i++) FR[i] = ((own[i] << 1) | (own[i] >> 1) | own[i - 1] | own[i + 1]) & ~ALL[i] & M12;
+    for (let i = 1; i <= N; i++) if (FR[i]) { if (i < lo) lo = i; hi = i; }
+    if (hi < 0) return 0;
+    const cnt = CNT[p]; let n = 0;
+    for (let g = 0; g < GROUPS.length; g++) {
+      const G = GROUPS[g];
+      if (!cnt[G.k]) continue;
+      const h = G.h, r1 = Math.min(N - h, hi - 1), per = G.per;
+      for (let r = Math.max(0, lo - h); r <= r1; r++) {
+        const row = r + 1;
+        for (let c = 0, pl = G.base + r * per; c < per; c++, pl++) {
+          const b = pl << 2;
+          let hit = 0, ok = true;
+          for (let j = 0; j < h; j++) { const m = PM[b + j]; if (m & ALL[row + j]) { ok = false; break; } hit |= m & FR[row + j]; }
+          if (ok && hit) mv[n++] = pl;
+        }
+      }
+    }
+    return n;
+  }
+  function make(p, pl) {
+    const k = PK[pl], row = PRW[pl] + 1, h = PHT[pl], o = OWN[p];
+    for (let j = 0; j < h; j++) { const m = PM[pl * 4 + j]; o[row + j] ^= m; ALL[row + j] ^= m; }
+    H1 ^= PH1[p][pl] ^ IK1[p][k * 3 + CNT[p][k]] ^ TK1; H2 ^= PH2[p][pl] ^ IK2[p][k * 3 + CNT[p][k]] ^ TK2;
+    CNT[p][k]--; PLACED[p]++; LEFT[p]--; REM[p] -= PSZ[pl];
+  }
+  function unmake(p, pl) {
+    const k = PK[pl], row = PRW[pl] + 1, h = PHT[pl], o = OWN[p];
+    for (let j = 0; j < h; j++) { const m = PM[pl * 4 + j]; o[row + j] ^= m; ALL[row + j] ^= m; }
+    CNT[p][k]++; PLACED[p]--; LEFT[p]++; REM[p] += PSZ[pl];
+    H1 ^= PH1[p][pl] ^ IK1[p][k * 3 + CNT[p][k]] ^ TK1; H2 ^= PH2[p][pl] ^ IK2[p][k * 3 + CNT[p][k]] ^ TK2;
+  }
+  // order moves by a zone score (cells in the opponent's / tied area score most, wasted cells in own secure area negative)
+  function scoreMoves(p, ply, n, ttm) {
+    voronoi();
+    const P = PARAMS, a0 = ev.a0, a1 = ev.a1, mine = p === 0 ? a0 : a1, theirs = p === 0 ? a1 : a0, Tm = p === 0 ? T0 : T1, Tq = p === 0 ? T1 : T0;
+    for (let i = 1; i <= N; i++) { ZQ[i] = Tq[i]; ZT[i] = a0[i] & a1[i] & ~T0[i] & ~T1[i]; ZC[i] = Tm[i] & theirs[i]; ZS[i] = Tm[i] & ~theirs[i]; }
+    const mv = MV[ply], sc = MSC[ply], hist = HIST[p];
+    for (let x = 0; x < n; x++) {
+      const pl = mv[x], row = PRW[pl] + 1, h = PHT[pl], b = pl << 2;
+      let s = P.WSZ * PSZ[pl];
+      for (let j = 0; j < h; j++) { const m = PM[b + j], r = row + j; s += P.WQ * POP[m & ZQ[r]] + P.WT * POP[m & ZT[r]] + P.WC * POP[m & ZC[r]] + P.WS * POP[m & ZS[r]]; }
+      sc[x] = pl === ttm ? 1e6 : s + hist[pl] * 0.01;
+    }
+  }
+  const TIMEOUT = {};
+  function ab(p, depth, alpha, beta, ply, lastPass) {
+    if ((++nodes & 511) === 0 && Date.now() > deadline) throw TIMEOUT;
+    if (!LEFT[0] && !LEFT[1]) return termValue2(p);
+    if (depth <= 0) return evalPos(p, p);
+    const a0 = alpha, idx = (H1 >>> (32 - TTB)) | 0, hit = TTK[idx] === H2 && TTD[idx] >= 0;
+    let ttm = -1;
+    if (hit) {
+      ttm = TTM[idx];
+      if (TTD[idx] >= depth) {
+        const v = TTV[idx], f = TTF[idx];
+        if (f === 0) return v; if (f === 1 && v >= beta) return v; if (f === 2 && v <= alpha) return v;
+      }
+    }
+    const n = genMoves(p, ply);
+    if (!n) {
+      if (lastPass) return termValue2(p);
+      H1 ^= TK1; H2 ^= TK2;
+      const v = -ab(1 - p, depth - 1, -beta, -alpha, ply + 1, true);
+      H1 ^= TK1; H2 ^= TK2;
+      return v;
+    }
+    scoreMoves(p, ply, n, ttm);
+    const mv = MV[ply], sc = MSC[ply], P = PARAMS;
+    const W = Math.min(n, ply === 0 ? P.W1 : depth >= 4 ? P.W2 : depth === 3 ? P.W3 : P.W4);
+    let best = -Infinity, bm = -1;
+    for (let x = 0; x < W; x++) {
+      let bi = x;
+      for (let y = x + 1; y < n; y++) if (sc[y] > sc[bi]) bi = y;
+      let t = mv[x]; mv[x] = mv[bi]; mv[bi] = t; const ts = sc[x]; sc[x] = sc[bi]; sc[bi] = ts;
+      const pl = mv[x];
+      make(p, pl);
+      let v;
+      try {
+        if (x === 0) v = -ab(1 - p, depth - 1, -beta, -alpha, ply + 1, false);
+        else {
+          const red = (x >= 6 && depth >= 3) ? P.LMR : 0;
+          v = -ab(1 - p, depth - 1 - red, -alpha - 0.001, -alpha, ply + 1, false);
+          if (v > alpha && v < beta || (red && v > alpha)) v = -ab(1 - p, depth - 1, -beta, -alpha, ply + 1, false);
+        }
+      } finally { unmake(p, pl); }
+      if (v > best) { best = v; bm = pl; }
+      if (v > alpha) alpha = v;
+      if (alpha >= beta) { HIST[p][pl] += depth * depth; break; }
+    }
+    TTK[idx] = H2; TTV[idx] = best; TTM[idx] = bm; TTD[idx] = depth;
+    TTF[idx] = best <= a0 ? 2 : best >= beta ? 1 : 0;
+    return best;
+  }
+  function load(st) {
+    ALL.fill(0); OWN[0].fill(0); OWN[1].fill(0); H1 = 0; H2 = 0;
+    for (let i = 0; i < NN; i++) if (st.owner[i] >= 0) { const r = ((i / N) | 0) + 1, b = 1 << (i % N); if (st.owner[i] < 2) OWN[st.owner[i]][r] |= b; ALL[r] |= b; }
+    for (let p = 0; p < 2; p++) {
+      CNT[p].fill(0); REM[p] = 0; LEFT[p] = st.left[p]; PLACED[p] = st.placed[p];
+      for (let pi = 0; pi < 12; pi++) if (!st.used[p][pi]) { CNT[p][KIND_OF[pi]]++; REM[p] += DEFS[pi].cells.length; }
+      for (let r = 1; r <= N; r++) for (let c = 0; c < N; c++) if (OWN[p][r] >> c & 1) { H1 ^= CK1[p][(r - 1) * N + c]; H2 ^= CK2[p][(r - 1) * N + c]; }
+      for (let k = 0; k < 9; k++) { const cc = CNT[p][k]; H1 ^= IK1[p][k * 3 + cc]; H2 ^= IK2[p][k * 3 + cc]; }
+    }
+    if (st.turn) { H1 ^= TK1; H2 ^= TK2; }
+  }
+  function toMove(st, p, pl) {
+    const k = PK[pl], rep = k, pi = st.used[p][rep] ? COPY[k] : rep;
+    return { p, pi, o: PORI[pl], r: PRW[pl], c: PCOL[pl] };
+  }
+  function search(st, level, budget, params) {
+    const p = st.turn, t0 = Date.now(); deadline = t0 + budget;
+    Object.assign(PARAMS, DEFAULT_PARAMS, params || {});
+    load(st); nodes = 0;
+    TTD.fill(-1); for (const h of HIST) h.fill(0);
+    const n = genMoves(p, 0);
+    if (!n) return null;
+    scoreMoves(p, 0, n, -1);
+    let order = Array.from({ length: n }, (_, i) => i).sort((a, b) => MSC[0][b] - MSC[0][a]).map(i => MV[0][i]);
+    if (n === 1) return toMove(st, p, order[0]);
+    const maxD = Math.min(level === 'hard' ? 40 : 40, LEFT[0] + LEFT[1] + 2);
+    let best = order[0];
+    const rootW = Math.min(n, PARAMS.W1);
+    order = order.slice(0, rootW);
+    stats.depth = 0;
+    for (let depth = 1; depth <= maxD; depth++) {
+      if (depth > 1) deadline = t0 + budget; else deadline = Infinity;
+      let alpha = -Infinity, iterBest = -1, ok = true;
+      try {
+        for (let x = 0; x < order.length; x++) {
+          const pl = order[x];
+          make(p, pl);
+          let v;
+          try {
+            if (x === 0) v = -ab(1 - p, depth - 1, -Infinity, Infinity, 1, false);
+            else {
+              v = -ab(1 - p, depth - 1, -alpha - 0.001, -alpha, 1, false);
+              if (v > alpha) v = -ab(1 - p, depth - 1, -Infinity, -alpha, 1, false);
+            }
+          } finally { unmake(p, pl); }
+          if (x === 0 || v > alpha) { alpha = v; iterBest = pl; }
+        }
+      } catch (e) { if (e !== TIMEOUT) throw e; ok = false; }
+      if (!ok) break;
+      best = iterBest; stats.depth = depth; stats.val = alpha;
+      order = [iterBest, ...order.filter(m => m !== iterBest)];
+      if (Date.now() - t0 > budget * 0.6) break;
+    }
+    stats.nodes = nodes; stats.ms = Date.now() - t0;
+    return toMove(st, p, best);
+  }
+  const stats = { depth: 0, nodes: 0, ms: 0, val: 0 };
+  const DEFAULT_PARAMS = { ...PARAMS };
+  const BUDGET = { easy: 50, normal: 900, hard: 3500 };      // worker time budgets (ms)
+  const valueAfter = (s, p) => (s.over ? termValue(s, p) : evalFor(s, p));
+  // easy: one-ply static value, random among the top 6
+  // normal / hard: iterative-deepening PVS within the budget (ms); `normal` searches a little narrower
+  function aiPick(st, level, o) {
+    o = o || {};
+    const p = st.turn, rnd = o.rnd || Math.random;
+    if (level === 'easy') {
+      const all = moves(st, p, false);
+      if (!all.length) return null;
+      const ranked = all.map(m => { const s = clone(st); apply(s, m); advance(s); return { m, v: valueAfter(s, p) }; })
+        .sort((a, b) => b.v - a.v);
+      const pool = ranked.slice(0, 6);
+      return pool[Math.floor(rnd() * pool.length)].m;
+    }
+    return search(st, level, o.budget ?? BUDGET[level] ?? BUDGET.normal, o.params);
+  }
+  // online fair play (adapter.sides): replay the whole list on a fresh board, as loadOnline does. Returns the colour
+  // (p) of each move, or null when a move is illegal, a pass is listed, a field is not an integer, or a move follows
+  // the end. Works only on its own board: the caller's state is never read or written.
+  function sides(list) {
+    try {
+      const s = newGame(), out = [];
+      for (const m of list) {
+        if (!m || m.pass || ![m.p, m.pi, m.o, m.r, m.c].every(Number.isInteger)) return null;
+        if (!apply(s, { p: m.p, pi: m.pi, o: m.o, r: m.r, c: m.c })) return null;
+        out.push(m.p); advance(s);
+      }
+      return out;
+    } catch { return null; }
+  }
+  return { N, START, ROCKS, DEFS, ORIENTS, DIMS, xf, orientIndex, anchorFor, newGame, clone, fits, moves, apply, advance, analyze, decidedBy, score, frontier, territory, estimate, aiPick, sides, BUDGET, stats };
+}
+/* END ENGINE */
+</script>
+<script src="../help.js"></script>
+<script>
+// ---------- app ----------
+let E = ENGINE();
+const N = E.N;
+let rocksList = null;          // random terrain of this game ([[r, c], ...]) or null for the standard map
+const $ = id => document.getElementById(id);
+const store = { get(k, d) { try { return localStorage.getItem('sh-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('sh-' + k, v); } catch {} } };
+const NS = 'http://www.w3.org/2000/svg', VB = 400, M = 12, CS = (VB - 2 * M) / N;
+const DRAG_LIFT = 40;           // touch drag: ghost sits this many px above the finger (CSS px)
+const LET = 'ABCDEFGHIJKL';
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+
+let mode = store.get('mode', 'ai') === 'local' ? 'local' : 'ai';
+let level = store.get('level', 'hard'); if (!LEVEL_NAME[level]) level = 'hard';
+let terrain = store.get('terrain', 'std') === 'rand' ? 'rand' : 'std';
+// random point-symmetric rocks, never next to the two start cells
+function genRocks() {
+  const near = (r, c) => E.START.some(i => Math.abs(((i / N) | 0) - r) <= 2 && Math.abs((i % N) - c) <= 2);
+  const out = [], have = new Set(), pairs = 3 + Math.floor(Math.random() * 3);
+  for (let k = 0, g = 0; k < pairs && g < 200; g++) {
+    const r = Math.floor(Math.random() * N), c = Math.floor(Math.random() * N), r2 = N - 1 - r, c2 = N - 1 - c;
+    if (have.has(r * N + c) || have.has(r2 * N + c2) || near(r, c) || near(r2, c2) || (r === r2 && c === c2)) continue;
+    have.add(r * N + c); have.add(r2 * N + c2); out.push([r, c], [r2, c2]); k++;
+  }
+  return out;
+}
+function useTerrain(list) { rocksList = list; E = list ? ENGINE({ rocks: list }) : ENGINE(); }
+
+let phase = 'setup';            // setup | play | over
+let st = null, gen = 0, gameStart = 0;
+let cover = null, note = '', notice = '', asking = false, aiBusy = false, view = null;
+let ui = { sel: -1, rot: 0, mir: 0, hover: null, tap: null };
+let oppOpen = false, animMoves = -1, zoneOn = store.get('zone', '1') === '1';
+
+let onlineSide = 0;             // online: the side this tab plays (online.js colors [0, 1])
+const mineSide = () => mode === 'online' ? onlineSide : 0;
+const nameOf = p => mode === 'ai' ? (p === 0 ? '나' : 'AI') : mode === 'online' ? (p === onlineSide ? '나' : '상대') : (p === 0 ? '1P' : '2P');
+const coord = (r, c) => LET[c] + (r + 1);
+const cur = () => view ? view.st : (st || E.newGame());
+const seatOwner = () => mode === 'local' ? (st ? st.turn : 0) : mineSide();
+const canHuman = () => phase === 'play' && !!st && !st.over && !cover && !view && !aiBusy && (mode === 'local' || st.turn === mineSide()) && (mode !== 'online' || !!window.Online?.connected);
+const focusBoard = () => { try { $('board').focus({ preventScroll: true }); } catch {} };
+const sfx = k => { try { Fx.sound.play(k); } catch {} };
+
+// ---------- drawing ----------
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+const board = $('board');
+board._main = el('g', {}, board);
+board._ghost = el('g', { class: 'ghost' }, board);
+function drawBoard(s) {
+  const g = board._main; g.textContent = '';
+  const an = E.analyze(s.owner), last = s.moves.length ? s.moves[s.moves.length - 1] : null;
+  const zone = zoneOn ? E.territory(s.owner).zone : null;      // the AI's Voronoi zones: who reaches each empty cell first
+  // only a new placement on the live board scales in; redraws and history views do not replay it
+  const fresh = !view && s.moves.length !== animMoves;
+  if (!view) animMoves = s.moves.length;
+  const lit = new Set();
+  if (last && !last.pass) for (const [dr, dc] of E.ORIENTS[last.pi][last.o]) lit.add((last.r + dr) * N + last.c + dc);
+  el('rect', { x: 0, y: 0, width: VB, height: VB, rx: 14, class: 'sea' }, g);
+  for (let k = 0; k < N; k++) {
+    el('text', { x: M + k * CS + CS / 2, y: M / 2, class: 'lab' }, g).textContent = LET[k];
+    el('text', { x: M / 2, y: M + k * CS + CS / 2, class: 'lab' }, g).textContent = String(k + 1);
+  }
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    const i = r * N + c, x = M + c * CS + 1, y = M + r * CS + 1, w = CS - 2;
+    el('rect', { x, y, width: w, height: w, rx: 5, class: 'cell' + ((r + c) % 2 ? ' alt' : '') }, g);
+    const o = s.owner[i];
+    if (o === 0 || o === 1) el('rect', { x: x + 1.5, y: y + 1.5, width: w - 3, height: w - 3, rx: 5, class: 'tile p' + o + (fresh && lit.has(i) ? ' pop' : '') }, g);
+    else if (o === 2) el('rect', { x: x + 3, y: y + 3, width: w - 6, height: w - 6, rx: 6, class: 'rock' }, g);
+    else if (an.tint[i] >= 0) el('rect', { x, y, width: w, height: w, rx: 5, class: 'tint p' + an.tint[i] }, g);
+    else if (zone && zone[i] >= 0) el('rect', { x, y, width: w, height: w, rx: 5, class: 'zone p' + zone[i] }, g);
+  }
+  for (let p = 0; p < 2; p++) {
+    const i = E.START[p];
+    if (s.placed[p] === 0 && s.owner[i] < 0) el('circle', { cx: M + (i % N) * CS + CS / 2, cy: M + ((i / N) | 0) * CS + CS / 2, r: CS * 0.3, class: 'startm p' + p }, g);
+  }
+  if (last && !last.pass) for (const [dr, dc] of E.ORIENTS[last.pi][last.o]) {
+    el('rect', { x: M + (last.c + dc) * CS + 3, y: M + (last.r + dr) * CS + 3, width: CS - 6, height: CS - 6, rx: 4, class: 'lastm' }, g);
+  }
+}
+// ghost: the selected piece at the cursor, green when it can be placed, red when not
+function placeGizmo(cells) {
+  const gz = $('gizmo');
+  if (!cells) { gz.hidden = true; return; }
+  const rs = cells.map(x => x[0]), cs = cells.map(x => x[1]);
+  const r0 = Math.min(...rs), r1 = Math.max(...rs), c0 = Math.min(...cs), c1 = Math.max(...cs);
+  const below = r0 < 2;
+  gz.hidden = false; gz.classList.toggle('below', below);
+  gz.style.left = ((M + (c0 + c1 + 1) / 2 * CS) / VB * 100) + '%';
+  gz.style.top = ((M + (below ? r1 + 1 : r0) * CS) / VB * 100) + '%';
+}
+function renderGhost() {
+  const g = board._ghost; g.textContent = '';
+  if (!canHuman() || ui.sel < 0 || !ui.hover) { placeGizmo(null); return; }
+  const p = st.turn, pi = ui.sel, o = E.orientIndex(pi, ui.rot, ui.mir);
+  const ok = E.fits(st, p, pi, o, ui.hover.r, ui.hover.c);
+  placeGizmo(E.ORIENTS[pi][o].map(([dr, dc]) => [ui.hover.r + dr, ui.hover.c + dc]));
+  for (const [dr, dc] of E.ORIENTS[pi][o]) {
+    const y = ui.hover.r + dr, x = ui.hover.c + dc;
+    if (y < 0 || x < 0 || y >= N || x >= N) continue;
+    el('rect', { x: M + x * CS + 3, y: M + y * CS + 3, width: CS - 6, height: CS - 6, rx: 5, class: 'gh ' + (ok ? 'ok' : 'bad') }, g);
+  }
+}
+function pieceSvg(cells, unit) {
+  const h = Math.max(...cells.map(c => c[0])) + 1, w = Math.max(...cells.map(c => c[1])) + 1;
+  const s = el('svg', { viewBox: `0 0 ${w * unit} ${h * unit}`, width: w * unit, height: h * unit, role: 'img', 'aria-hidden': 'true' });
+  for (const [r, c] of cells) el('rect', { x: c * unit + 1, y: r * unit + 1, width: unit - 2, height: unit - 2, rx: 2.5, class: 'pcell' }, s);
+  return s;
+}
+function drawTray() {
+  const box = $('pieces'); box.textContent = '';
+  const p = seatOwner(), used = st ? st.used[p] : null, live = canHuman();
+  E.DEFS.forEach((d, pi) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'pc' + (used && used[pi] ? ' gone' : '');
+    b.dataset.pi = pi; b.title = d.name; b.setAttribute('aria-label', d.name + ' ' + E.ORIENTS[pi][0].length + '칸');
+    b.setAttribute('aria-pressed', String(ui.sel === pi));
+    b.disabled = !live || !!(used && used[pi]);
+    b.append(pieceSvg(ui.sel === pi ? E.xf(d.cells, ui.rot, ui.mir) : d.cells, 11));
+    box.append(b);
+  });
+}
+// why a placement is illegal (mirrors E.fits, first failing rule)
+function reasonOf(p, pi, o, r, c) {
+  const cells = E.ORIENTS[pi][o].map(([dr, dc]) => [r + dr, c + dc]);
+  if (cells.some(([y, x]) => y < 0 || x < 0 || y >= N || x >= N)) return '보드 밖으로 나가요';
+  if (cells.some(([y, x]) => st.owner[y * N + x] === 2)) return '바위 칸은 덮을 수 없어요';
+  if (cells.some(([y, x]) => st.owner[y * N + x] !== -1)) return '다른 조각과 겹쳐요';
+  if (st.placed[p] === 0 && !cells.some(([y, x]) => y * N + x === E.START[p])) return '시작 칸(점선)을 덮어야 해요';
+  return '내 조각과 변이 맞닿아야 해요';
+}
+function who(m) { return mode === 'local' ? nameOf(m.p) : m.p === mineSide() ? '나' : '상대'; }
+function shake() { const b = $('boardWrap'); b.classList.remove('nope'); void b.offsetWidth; b.classList.add('nope'); }
+// touch overlay (small, clamped to the board) + caption: the only place the touch flow reports legality
+function renderCtrl() {
+  const live = phase === 'play' && !!st && !view && !st.over;
+  const mine = canHuman(), act = mine && ui.sel >= 0;
+  const o = act ? E.orientIndex(ui.sel, ui.rot, ui.mir) : -1;
+  const legal = act && !!ui.hover && E.fits(st, st.turn, ui.sel, o, ui.hover.r, ui.hover.c);
+  $('ov').hidden = !act;
+  $('ov').classList.toggle('top', act && !!ui.hover && ui.hover.r >= N - 4);
+  $('confirmBtn').disabled = !legal;
+  let t = '', cls = '';
+  if (act && !ui.hover) t = '칸을 눌러 놓을 자리를 정해요';
+  else if (legal) { t = '놓을 수 있어요 · 다시 누르면 놓아요'; cls = 'ok'; }
+  else if (act) { t = reasonOf(st.turn, ui.sel, o, ui.hover.r, ui.hover.c); cls = 'no'; }
+  else if (live && aiBusy) t = 'AI가 조각을 고르는 중';
+  else {
+    const ms = cur().moves;
+    if (ms.length) { const m = ms[ms.length - 1]; t = `${who(m)}: ${moveText(m)}`; }
+    else if (live && mine) t = '조각을 고른 뒤 칸을 눌러요';
+    else if (live) t = mode === 'ai' ? 'AI 차례' : `${nameOf(st.turn)} 차례`;
+  }
+  const cap = $('cap'); cap.textContent = t; cap.className = 'cap' + (cls ? ' ' + cls : '');
+}
+function drawSeats(s) {
+  const an = E.analyze(s.owner).s, live = phase === 'play' && !!st && !view && !st.over, me = mineSide();
+  // online.js reads .won to know the game is over (no resign after it)
+  const fin = !view && s.over && s.score, w = fin ? (s.score[0] === s.score[1] ? -1 : s.score[0] > s.score[1] ? 0 : 1) : -1;
+  [['A', me], ['B', 1 - me]].forEach(([k, p]) => {
+    const box = $('pl' + k);
+    box.style.setProperty('--c', p === 0 ? 'var(--p1)' : 'var(--p2)');
+    box.classList.toggle('active', live && s.turn === p);
+    box.classList.toggle('won', w === p);
+    $('name' + k).textContent = nameOf(p);
+    $('cnt' + k).textContent = an[p];
+    $('left' + k).textContent = s.left[p];
+  });
+}
+// opponent's remaining pieces: the side not to place; closed again when it is your turn to place
+function drawOpp() {
+  const live = phase === 'play' && !!st && !view && !st.over, mineTurn = live && mode !== 'local' && canHuman();
+  if (mineTurn) oppOpen = false;
+  const show = live && oppOpen, p = 1 - seatOwner(), box = $('oppPanel');
+  box.hidden = !show;
+  $('oppBtn').setAttribute('aria-pressed', String(show));
+  $('oppBtn').disabled = !live || mineTurn;
+  if (!show) return;
+  box.className = 'opp p' + p;
+  $('oppHead').textContent = `${nameOf(p)} 남은 조각 ${st.left[p]}`;
+  const pcs = $('oppPieces'); pcs.textContent = '';
+  E.DEFS.forEach((d, pi) => {
+    if (st.used[p][pi]) return;
+    const w = document.createElement('span'); w.className = 'opp-pc'; w.title = d.name;
+    w.append(pieceSvg(d.cells, 6)); pcs.append(w);
+  });
+}
+function moveText(m) { return m.pass ? '패스' : `${E.DEFS[m.pi].name} · ${E.ORIENTS[m.pi][m.o].length}칸`; }
+function renderMoves() {
+  const list = view ? view.moves : (st ? st.moves : []);
+  const cur = view ? view.n : list.length;
+  $('moveCount').textContent = list.length ? `${list.length}수` : '';
+  // a tap jumps to that position only in a finished game or a history view; the dialog then closes
+  MoveList.render($('moveList'), list, m => ({ t: moveText(m), side: m.p ? 'w' : 'b' }), cur,
+    n => { if (phase === 'over' || view) { $('hist').close(); showAt(n); } });
+}
+function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
+function updateStatus() {
+  const box = $('status'), t = $('statusText'), b = $('statusBtns');
+  b.textContent = ''; box.classList.toggle('ask', !!asking); box.classList.remove('result');
+  if (view) {
+    t.textContent = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.moves.length}`;
+    addBtn(b, view.replay ? '되돌아가기' : '최신으로', exitView, true);
+    return;
+  }
+  if (asking) {
+    t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+    addBtn(b, '취소', () => { asking = false; render(); });
+    addBtn(b, '새 게임', () => { const f = asking; asking = false; typeof f === 'function' ? f() : toSetup(); }, true);
+    return;
+  }
+  if (phase === 'over' && st) {
+    box.classList.add('result');
+    const [a, c] = st.score, w = a > c ? 0 : c > a ? 1 : -1;
+    const early = st.end === 'decided' ? ' · 남은 칸으로 뒤집을 수 없어 일찍 끝났어요' : '';
+    if (mode === 'ai') t.textContent = (w === 0 ? `이겼어요! 점수 ${a} : ${c}` : w === 1 ? `AI 승리 · 점수 ${a} : ${c}` : `비겼어요 · 점수 ${a} : ${c}`) + early;
+    else if (mode === 'online') t.textContent = (w < 0 ? `무승부 · 점수 ${a} : ${c}` : `${w === onlineSide ? '이겼어요' : '졌어요'} · 점수 ${a} : ${c}`) + early + (notice ? ' · ' + notice : '');
+    else t.textContent = (w < 0 ? `무승부 · 점수 ${a} : ${c}` : `${nameOf(w)} 승리 · 점수 ${a} : ${c}`) + early;
+    if (mode === 'online') addBtn(b, '새 게임', () => Online.requestRematch(), true);
+    else addBtn(b, '다시 하기', () => Setup.leave(beginGame), true);
+    return;
+  }
+  if (note) { t.textContent = note; return; }
+  if (mode === 'online') { t.textContent = !window.Online?.connected ? (window.Online?.status || '방을 만들거나 코드로 참가하세요') : notice; return; }
+  // selection guidance lives in the caption under the board (renderCtrl); the status row stays for notices
+  if (phase === 'play' && st && !cover) t.textContent = '';
+  else t.textContent = '';
+}
+function render() {
+  const s = cur();
+  $('undoBtn').disabled = !canUndo();
+  drawBoard(s);
+  renderGhost();
+  drawTray();
+  drawSeats(s);
+  drawOpp();
+  updateStatus();
+  renderMoves();
+  $('trayBox').hidden = !(phase === 'play' && !!st && !view);
+  $('cover').hidden = !cover;
+  if (cover) { $('coverT').textContent = cover.title; $('coverP').textContent = cover.text; $('coverBtn').textContent = cover.btn; }
+  $('zoneBtn').setAttribute('aria-pressed', String(zoneOn));
+  renderCtrl();
+}
+function say(t) { note = t; updateStatus(); const my = gen; setTimeout(() => { if (my === gen && note === t) { note = ''; updateStatus(); } }, 1600); }
+function showCover(o) { cover = o; render(); }
+$('coverBtn').onclick = () => { cover = null; render(); if (phase === 'play') focusBoard(); };
+
+// ---------- play ----------
+function beginGame() {
+  document.body.classList.remove('setup');
+  useTerrain(mode !== 'online' && terrain === 'rand' ? genRocks() : null);
+  gen++; st = E.newGame(); if (mode === 'local' && window.Fx?.firstPick()) st.turn = 1; phase = 'play'; cover = null; note = ''; asking = false; aiBusy = false; view = null;
+  ui = { sel: -1, rot: 0, mir: 0, hover: null };
+  gameStart = Date.now(); oppOpen = false; animMoves = -1;
+  render();
+}
+function afterChange(forced) {
+  const passNote = forced.length ? `${nameOf(forced[0].p)} 둘 곳이 없어 패스` : '';
+  if (st.over) return finish();
+  if (mode === 'online') { render(); if (passNote) say(passNote); return; }
+  if (mode === 'ai' && st.turn === 1) { if (passNote) note = passNote; return aiTurnSoon(); }
+  if (mode === 'local') return showCover({ title: `${nameOf(st.turn)} 차례`, text: (passNote ? passNote + '. ' : '') + '기기를 받았으면 눌러요.', btn: `${nameOf(st.turn)} 준비됐어요` });
+  render();
+  if (passNote) say(passNote);
+}
+function placeAt(r, c) {
+  if (!canHuman() || ui.sel < 0) return false;
+  const p = st.turn, pi = ui.sel, o = E.orientIndex(pi, ui.rot, ui.mir);
+  if (!E.fits(st, p, pi, o, r, c)) { say('여기엔 놓을 수 없어요'); renderGhost(); shake(); return false; }
+  const mv = { p, pi, o, r, c };
+  E.apply(st, mv);
+  if (mode === 'online') Online.sent(mv);      // the move is in the list now; online.js sends it
+  ui.sel = -1; ui.rot = 0; ui.mir = 0; ui.hover = null;
+  renderCtrl();
+  sfx('move');
+  const b1 = st.moves.length;
+  E.advance(st);
+  afterChange(st.moves.slice(b1).filter(m => m.pass));
+  return true;
+}
+// AI search runs in a Web Worker built from the engine source (main-thread fallback when workers fail)
+const AI_MS = { easy: 50, normal: 900, hard: 3500 };
+let aiWorker = null, aiSeq = 0, aiWaiting = null;
+function ensureAiWorker() {
+  if (aiWorker !== null) return aiWorker;
+  try {
+    const src = 'const R=(' + ENGINE.toString() + '),EE={};onmessage=e=>{const d=e.data;let mv=null;try{const k=JSON.stringify(d.rocks||0);const E=EE[k]||(EE[k]=R(d.rocks?{rocks:d.rocks}:{}));mv=E.aiPick(d.st,d.level,{budget:d.budget})}catch(x){}postMessage({id:d.id,mv});};';
+    aiWorker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    aiWorker.onmessage = e => { const f = aiWaiting; if (f && f.id === e.data.id) { aiWaiting = null; f.fn(e.data.mv); } };
+    aiWorker.onerror = () => { aiWorker = false; const f = aiWaiting; if (f) { aiWaiting = null; f.fn(null); } };
+  } catch { aiWorker = false; }
+  return aiWorker;
+}
+function requestAiMove(s, lv, fn) {
+  const w = ensureAiWorker(), budget = AI_MS[lv];
+  if (!w) return fn(E.aiPick(s, lv, { budget }));
+  const id = ++aiSeq;
+  aiWaiting = { id, fn: mv => fn(mv || E.aiPick(s, lv, { budget })) };
+  w.postMessage({ id, st: s, level: lv, budget, rocks: rocksList });
+}
+function aiTurnSoon() {
+  aiBusy = true; render();
+  const my = gen;
+  setTimeout(() => {
+    if (my !== gen || !st || st.over || st.turn !== 1) { aiBusy = false; return; }
+    requestAiMove(st, level, mv => {
+      aiBusy = false;
+      if (my !== gen || !st || st.over || st.turn !== 1 || !mv) { render(); return; }
+      E.apply(st, mv);
+      const b1 = st.moves.length;
+      E.advance(st);
+      sfx('move');
+      afterChange(st.moves.slice(b1).filter(m => m.pass));
+    });
+  }, 380);
+}
+function finish() {
+  phase = 'over'; aiBusy = false; ui.hover = null;
+  const [a, c] = st.score, w = a > c ? 0 : c > a ? 1 : -1;
+  if (mode === 'ai') sfx(w === 0 ? 'win' : w === 1 ? 'loss' : 'draw');
+  else if (mode === 'online') sfx(w < 0 ? 'draw' : w === onlineSide ? 'win' : 'loss');
+  else sfx(w < 0 ? 'draw' : 'win');
+  if (mode === 'ai' && w === 0) { try { Fx.celebrate(); } catch {} }
+  saveRecord(); render();
+}
+function rematch() { Setup.leave(beginGame); }
+
+// ---------- undo (local and AI; online undo is online.js's 무르기 request) ----------
+// index of the move to take back to: my last placement (AI mode: my side is 0; local: the last placement of either side)
+function lastMine() {
+  const ms = st.moves, mine = mode === 'ai' ? 0 : -1;
+  for (let i = ms.length - 1; i >= 0; i--) if (!ms[i].pass && (mine < 0 || ms[i].p === mine)) return i;
+  return -1;
+}
+function canUndo() {
+  if (mode === 'online' || phase !== 'play' || !st || st.over || view || cover || asking || aiBusy) return false;
+  return lastMine() >= 0;
+}
+// rebuild the position from the move list before my last placement (forced passes recorded in the list replay too)
+function undo() {
+  if (!canUndo()) return;
+  const k = lastMine(), s = E.newGame();
+  for (let i = 0; i < k; i++) E.apply(s, st.moves[i]);
+  gen++; aiBusy = false; st = s; ui = { sel: -1, rot: 0, mir: 0, hover: null };
+  afterChange([]);
+  say('한 수를 되돌렸어요');
+}
+
+// ---------- online (online.js host-authority flow; the adapter at the end is the only glue) ----------
+// the list online.js syncs: real placements only; forced passes are recomputed by both sides
+function playedMoves() { return st ? st.moves.filter(m => !m.pass).map(m => ({ p: m.p, pi: m.pi, o: m.o, r: m.r, c: m.c })) : []; }
+function loadOnline(ms) {
+  gen++; aiBusy = false; view = null; cover = null; asking = false; note = ''; ui = { sel: -1, rot: 0, mir: 0, hover: null };
+  const s = E.newGame();
+  for (const m of ms) { if (s.over || !E.apply(s, { p: m.p, pi: m.pi, o: m.o, r: m.r, c: m.c })) break; E.advance(s); }
+  st = s; phase = st.over ? 'over' : 'play';
+  document.body.classList.remove('setup');
+  render();
+}
+// the other side's placement: same checks as a local move
+function playRemote(m) {
+  if (!st || st.over || phase !== 'play') return false;
+  view = null;
+  if (!E.apply(st, { p: m.p, pi: m.pi, o: m.o, r: m.r, c: m.c })) return false;
+  const b1 = st.moves.length;
+  E.advance(st);
+  sfx('move');
+  afterChange(st.moves.slice(b1).filter(x => x.pass));
+  return true;
+}
+
+// ---------- records and history view ----------
+function saveRecord() {
+  const [a, c] = st.score, w = a > c ? 0 : c > a ? 1 : -1, local = mode === 'local', me = mineSide();
+  const rec = Records.save({
+    game: 'shards', mode, level: mode === 'ai' ? level : null, you: local ? null : me,
+    result: local ? (w === 0 ? 'p1' : w === 1 ? 'p2' : 'draw') : (w < 0 ? 'draw' : w === me ? 'win' : 'loss'),
+    reason: st.end || 'pass',
+    moveCount: st.moves.length, moves: st.moves.map(m => ({ ...m })), score: [a, c], rocks: rocksList,
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  if (mode === 'ai') { Stats.record('shards', level, w === 0 ? 'win' : w === 1 ? 'loss' : 'draw'); $('levelStat').textContent = Stats.levelLine('shards', level); }
+  if (rec) renderRecords();
+}
+function renderRecords() {
+  const recs = Records.list('shards');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    href: r => `./#replay=${r.id}`,
+    onDelete: r => { Records.remove('shards', r.id); renderRecords(); },
+    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
+  });
+}
+function stateAt(moves, n) {
+  const s = E.newGame();
+  for (let i = 0; i < n && i < moves.length; i++) E.apply(s, moves[i]);
+  return s;
+}
+function showAt(n) {
+  if (!view) {
+    if (phase !== 'over' || !st) return;
+    view = { moves: st.moves.slice(), n: st.moves.length, replay: false };
+  }
+  n = Math.max(0, Math.min(n, view.moves.length));
+  if (!view.replay && n === view.moves.length) return exitView();
+  view.n = n; view.st = stateAt(view.moves, n); render();
+}
+function openReplay(rec) {
+  useTerrain(Array.isArray(rec.rocks) && rec.rocks.length ? rec.rocks : null);
+  document.body.classList.remove('setup');
+  gen++; st = null; aiBusy = false; cover = null; asking = false;
+  view = { moves: rec.moves, n: rec.moves.length, replay: true };
+  view.st = stateAt(view.moves, view.n);
+  phase = 'over'; render();
+}
+function exitView() {
+  if (!view) return;
+  const was = view; view = null;
+  if (was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+  if (was.replay && !st) return toSetup();
+  render();
+}
+function openFromHash() {
+  const mt = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash);
+  if (!mt) return false;
+  const rec = Records.find('shards', mt[1]);
+  if (rec && Array.isArray(rec.moves)) { mode = rec.mode === 'local' ? 'local' : 'ai'; syncControls(); openReplay(rec); return true; }
+  setSetupNote('저장된 기록을 찾을 수 없어요');
+  return true;
+}
+
+// ---------- setup ----------
+function setSetupNote(t) { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
+function toSetup() {
+  gen++; phase = 'setup'; st = null; view = null; cover = null; note = ''; notice = ''; asking = false; aiBusy = false; ui = { sel: -1, rot: 0, mir: 0, hover: null };
+  setSetupNote('');
+  Setup.enter(() => { syncControls(); render(); });
+}
+function startNew() { setSetupNote(''); Setup.leave(beginGame); }
+function askNew(then) {
+  exitView();
+  const go = then || toSetup;
+  if (phase === 'play' && st && !st.over && st.moves.length) { asking = go; render(); } else go();
+}
+function syncControls() {
+  $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
+  if (mode === 'online') { $('tabAi').setAttribute('aria-selected', false); $('tabLocal').setAttribute('aria-selected', false); }
+  $('levelRow').hidden = mode !== 'ai';
+  $('terrainRow').hidden = mode === 'online';
+  for (const b of $('terrainSeg').children) b.setAttribute('aria-pressed', b.dataset.v === terrain);
+  $('startBtn').hidden = mode === 'online';   // online: the lobby is the setup
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
+  $('levelStat').textContent = Stats.levelLine('shards', level);
+}
+function setMode(v) { if (v === mode) return; askNew(() => { mode = v; store.set('mode', v); syncControls(); toSetup(); }); }
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); };
+$('terrainSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; terrain = v; store.set('terrain', v); syncControls(); };
+$('startBtn').onclick = startNew;
+$('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
+$('undoBtn').onclick = () => undo();
+$('oppBtn').onclick = () => { oppOpen = !oppOpen; render(); };
+$('zoneBtn').onclick = () => { zoneOn = !zoneOn; store.set('zone', zoneOn ? '1' : '0'); render(); };
+$('histBtn').onclick = () => { renderMoves(); $('hist').showModal(); };
+$('histClose').onclick = () => $('hist').close();
+$('hist').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+
+// ---------- input ----------
+function cellAt(ev) {
+  const rc = board.getBoundingClientRect();
+  const x = (ev.clientX - rc.left) / rc.width * VB, y = (ev.clientY - rc.top) / rc.height * VB;
+  const c = Math.floor((x - M) / CS), r = Math.floor((y - M) / CS);
+  return { r, c, in: r >= 0 && c >= 0 && r < N && c < N };
+}
+function cursorAnchor(r, c) { return E.anchorFor(ui.sel, E.orientIndex(ui.sel, ui.rot, ui.mir), r, c); }
+function setHover(h, tap = null) { ui.hover = h; ui.tap = tap; renderGhost(); renderCtrl(); }
+// nearest board cell to a screen point, clamped to the board
+function cellNear(x, y) {
+  const rc = board.getBoundingClientRect();
+  const c = Math.floor(((x - rc.left) / rc.width * VB - M) / CS), r = Math.floor(((y - rc.top) / rc.height * VB - M) / CS);
+  return { r: Math.max(0, Math.min(N - 1, r)), c: Math.max(0, Math.min(N - 1, c)) };
+}
+// touch: a tap on a cell previews the piece there; tapping that same cell again, or any cell the legal preview covers,
+// places it. A drag slides the preview DRAG_LIFT px above the finger and places nothing.
+let touchDrag = null;
+const ghostHas = (h, r, c) => E.ORIENTS[ui.sel][E.orientIndex(ui.sel, ui.rot, ui.mir)].some(([dr, dc]) => h.r + dr === r && h.c + dc === c);
+const legalHere = () => canHuman() && ui.sel >= 0 && !!ui.hover && E.fits(st, st.turn, ui.sel, E.orientIndex(ui.sel, ui.rot, ui.mir), ui.hover.r, ui.hover.c);
+function tapBoard(ev) {
+  const p = cellAt(ev), h = ui.hover;
+  if (!p.in) return;
+  const same = !!h && !!ui.tap && ui.tap.r === p.r && ui.tap.c === p.c;
+  if (h && (same || ghostHas(h, p.r, p.c)) && legalHere()) return placeAt(h.r, h.c);
+  if (same) return shake();
+  setHover(cursorAnchor(p.r, p.c), { r: p.r, c: p.c });
+}
+board.addEventListener('pointerdown', ev => {
+  if (ev.pointerType !== 'touch' || !canHuman() || ui.sel < 0 || touchDrag) return;
+  touchDrag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, moved: false };
+  try { board.setPointerCapture(ev.pointerId); } catch {}
+});
+board.addEventListener('pointermove', ev => {
+  if (touchDrag && ev.pointerId === touchDrag.id) {
+    if (!touchDrag.moved && Math.hypot(ev.clientX - touchDrag.x, ev.clientY - touchDrag.y) < 6) return;
+    touchDrag.moved = true;
+    if (!canHuman() || ui.sel < 0) return;
+    const c = cellNear(ev.clientX, ev.clientY - DRAG_LIFT);
+    const a = cursorAnchor(c.r, c.c);
+    if (!ui.hover || ui.hover.r !== a.r || ui.hover.c !== a.c) setHover(a);
+    return;
+  }
+  if (ev.pointerType === 'touch' || !canHuman() || ui.sel < 0) return;
+  const p = cellAt(ev);
+  if (!p.in) { if (ui.hover) setHover(null); return; }
+  const a = cursorAnchor(p.r, p.c);
+  if (!ui.hover || ui.hover.r !== a.r || ui.hover.c !== a.c) setHover(a);
+});
+const endTouch = ev => {
+  if (!touchDrag || ev.pointerId !== touchDrag.id) return;
+  const d = touchDrag; touchDrag = null;
+  if (ev.type === 'pointerup' && !d.moved && canHuman() && ui.sel >= 0) tapBoard(ev);
+};
+board.addEventListener('pointerup', endTouch);
+board.addEventListener('pointercancel', endTouch);
+board.addEventListener('pointerleave', ev => { if (ev.pointerType !== 'touch' && ui.hover) setHover(null); });
+// mouse: hover previews, click places
+board.addEventListener('pointerup', ev => {
+  if (ev.pointerType === 'touch' || !canHuman() || ui.sel < 0) return;
+  const p = cellAt(ev);
+  if (!p.in) return;
+  const a = cursorAnchor(p.r, p.c);
+  ui.hover = a; placeAt(a.r, a.c);
+});
+$('confirmBtn').onclick = () => { if (canHuman() && ui.sel >= 0 && ui.hover) placeAt(ui.hover.r, ui.hover.c); };
+$('cancelBtn').onclick = () => { ui.sel = -1; ui.rot = 0; ui.mir = 0; ui.hover = null; touchDrag = null; render(); };
+$('gRot').onclick = () => rotateKey();
+$('gFlip').onclick = () => mirrorKey();
+$('pieces').addEventListener('click', e => {
+  const b = e.target.closest('button[data-pi]');
+  if (!b || b.disabled || !canHuman()) return;
+  const pi = +b.dataset.pi;
+  ui.sel = pi; ui.hover = null;
+  render();
+});
+function rotateKey() { if (ui.sel < 0) return; ui.rot = (ui.rot + 1) % 4; render(); }
+function mirrorKey() { if (ui.sel < 0) return; ui.mir ^= 1; render(); }
+addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (view || phase === 'over') {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    const N2 = (view ? view.moves : (st ? st.moves : [])).length, cu = view ? view.n : N2;
+    const n = e.key === 'ArrowLeft' ? cu - 1 : e.key === 'ArrowRight' ? cu + 1 : e.key === 'Home' ? 0 : N2;
+    if (n < 0 || n > N2 || n === cu || (!view && n === N2)) return;
+    e.preventDefault(); showAt(n); return;
+  }
+  if (phase !== 'play' || !st) return;
+  if ((e.key === 'z' || e.key === 'Z') && canUndo()) { e.preventDefault(); undo(); return; }
+  if (e.key === 'Escape' && ui.sel >= 0) { e.preventDefault(); $('cancelBtn').click(); return; }
+  if (e.key === 'r' || e.key === 'R') { e.preventDefault(); rotateKey(); return; }
+  if (e.key === 'f' || e.key === 'F') { e.preventDefault(); mirrorKey(); return; }
+  if (e.target.id === 'board' && canHuman() && ui.sel >= 0) {
+    const D = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[e.key];
+    if (D) {
+      e.preventDefault();
+      const base = ui.hover || { r: (N / 2) | 0, c: (N / 2) | 0 };
+      setHover({ r: Math.max(-2, Math.min(N + 1, base.r + D[0])), c: Math.max(-2, Math.min(N + 1, base.c + D[1])) });
+    } else if ((e.key === 'Enter' || e.key === ' ') && ui.hover) { e.preventDefault(); placeAt(ui.hover.r, ui.hover.c); }
+  }
+});
+addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
+
+syncControls();
+renderRecords();
+render();
+openFromHash();
+
+// ---------- how to play: walkthrough on a 5x5 mini board, run by the shared GameHelp panel ----------
+const howto = (() => {
+  const ns = 'http://www.w3.org/2000/svg';
+  let hsvg = null;                                                                  // the walkthrough stage, set per frame
+  const N = 5, C = 40, G = 6, O = 10, S = C + G;
+  const el = (tag, a) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); hsvg.appendChild(e); return e; };
+  const X = c => O + c * S, Y = r => O + r * S;
+  // frame fields: t = [r, c, p] pieces (p 0 = 1P, 1 = 2P); g = [r, c, ok] placement preview (1 green, 0 red);
+  // tint = [r, c, p] territory; neu = [r, c] contested cells; rk = [r, c] rocks; st = [r, c] start cell; x = [r, c] cross; pass = 1 or 2
+  const B = [[3, 1, 0], [3, 2, 0]];
+  const P = [[1, 0, 0], [1, 1, 0], [1, 2, 0], [2, 2, 0], [3, 2, 0], [2, 3, 1], [2, 4, 1]];
+  const R = [[4, 0], [4, 1]];
+  const steps = [
+    {t: '첫 조각은 시작 칸부터', x: '첫 조각은 내 시작 칸(점선)을 반드시 덮어요.', f: [
+      {c: '점선이 내 시작 칸이에요', st: [3, 1]},
+      {c: '조각으로 시작 칸을 덮어요', st: [3, 1], t: B},
+      {c: '시작 칸을 비키면 안 돼요 (✕)', st: [3, 1], g: [[1, 2, 0], [1, 3, 0]], x: [1, 2]}]},
+    {t: '다음 조각은 내 조각 옆에', x: '새 조각은 내 조각과 변이 맞닿아야 놓을 수 있어요. 상대 조각에는 닿아도 돼요.', f: [
+      {c: '내 조각과 변이 맞닿는 자리', t: B, g: [[2, 2, 1], [2, 3, 1]]},
+      {c: '변이 맞닿으면 놓을 수 있어요', t: [...B, [2, 2, 0], [2, 3, 0]]},
+      {c: '꼭짓점만 닿으면 안 돼요 (✕)', t: B, g: [[2, 0, 0]], x: [2, 0]},
+      {c: '상대 조각에 닿는 건 괜찮아요', t: [...B, [2, 2, 0], [2, 3, 0], [1, 2, 1], [1, 3, 1]]}]},
+    {t: 'R로 돌리고 F로 뒤집기', x: 'R로 돌리고 F로 뒤집어요. 초록은 놓을 수 있고 빨강은 안 돼요.', f: [
+      {c: 'L 모양 조각을 골랐어요', t: [[1, 1, 0], [2, 1, 0], [2, 2, 0]]},
+      {c: 'R: 90도 돌려요', t: [[1, 1, 0], [1, 2, 0], [2, 1, 0]]},
+      {c: 'F: 좌우로 뒤집어요', t: [[1, 1, 0], [1, 2, 0], [2, 2, 0]]},
+      {c: '초록 자리에는 놓을 수 있어요', t: B, g: [[1, 1, 1], [1, 2, 1], [2, 2, 1]]}]},
+    {t: '빈칸은 영토가 돼요', x: '한쪽 조각에만 닿은 빈칸은 그 쪽 영토예요. 점수에 더해져요. 양쪽에 닿은 빈칸은 아무의 것도 아니에요.', f: [
+      {c: '빈칸이 어느 조각에 닿았는지 봐요', t: P, rk: R},
+      {c: '한쪽 조각에만 닿은 빈칸은 그 쪽 영토예요', t: P, rk: R, tint: [[2, 0, 0], [2, 1, 0], [3, 0, 0], [3, 1, 0]]},
+      {c: '양쪽에 닿은 빈칸은 아무의 것도 아니에요', t: P, rk: R, tint: [[2, 0, 0], [2, 1, 0], [3, 0, 0], [3, 1, 0]],
+        neu: [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4], [1, 3], [1, 4], [3, 3], [3, 4], [4, 2], [4, 3], [4, 4]]},
+      {c: '영토와 덮은 칸이 점수예요', t: P, rk: R, tint: [[2, 0, 0], [2, 1, 0], [3, 0, 0], [3, 1, 0]]}]},
+    {t: '바위 칸은 덮을 수 없어요', x: '바위 칸(회색 6개)은 아무도 덮을 수 없고 점수에도 들어가지 않아요.', f: [
+      {c: '회색 칸은 바위예요', rk: [[1, 1], [3, 3]]},
+      {c: '바위 칸은 덮을 수 없어요 (✕)', rk: [[1, 1], [3, 3]], g: [[1, 1, 0], [1, 2, 0]], x: [1, 1]},
+      {c: '바위 칸은 점수에 들어가지 않아요', rk: [[1, 1], [3, 3]]}]},
+    {t: '패스와 끝', x: '둘 곳이 없으면 자동으로 넘어가요. 둘이 연속으로 못 두거나 조각을 모두 쓰면 끝나요.', f: [
+      {c: '둘 곳이 없으면 자동으로 패스해요', pass: 1},
+      {c: '둘이 연속으로 패스하면 끝나요', pass: 2},
+      {c: '양쪽 모두 조각 12개를 다 쓰면 끝나요', t: [[0, 0, 0], [0, 1, 0], [1, 0, 0], [4, 4, 1], [4, 3, 1], [3, 4, 1]]}]},
+  ];
+  const cell = (r, c, cls) => el('rect', {x: X(c), y: Y(r), width: C, height: C, rx: 6, class: cls});
+  // one frame into the shared stage (GameHelp clears the svg first); pieces that were not on the previous frame get a short "placed" pop
+  function drawFrame(svg, fr, pv) {
+    hsvg = svg;
+    const prev = pv ? new Set((pv.t || []).map(([r, c, p]) => `${r},${c},${p}`)) : null;
+    el('rect', {x: 0, y: 0, width: 234, height: 234, rx: 12, class: 'sea'});
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) cell(r, c, 'cell');
+    for (const [r, c] of fr.neu || []) cell(r, c, 'neu');
+    for (const [r, c, p] of fr.tint || []) cell(r, c, `tint p${p}`);
+    for (const [r, c] of fr.rk || []) cell(r, c, 'rock');
+    if (fr.st) el('circle', {cx: X(fr.st[1]) + C / 2, cy: Y(fr.st[0]) + C / 2, r: C / 2 - 4, class: 'startm p0'});
+    for (const [r, c, p] of fr.t || []) cell(r, c, `tile p${p}` + (prev && !prev.has(`${r},${c},${p}`) ? ' hnew' : ''));
+    for (const [r, c, ok] of fr.g || []) cell(r, c, `gh ${ok ? 'ok' : 'bad'}`);
+    if (fr.x) { const cx = X(fr.x[1]) + C / 2, cy = Y(fr.x[0]) + C / 2;
+      el('path', {d: `M${cx - 9} ${cy - 9}L${cx + 9} ${cy + 9}M${cx + 9} ${cy - 9}L${cx - 9} ${cy + 9}`, class: 'hx'}); }
+    if (fr.pass) for (const y of fr.pass === 2 ? [100, 136] : [117]) el('text', {x: 117, y, class: 'hpass'}).textContent = 'PASS';
+  }
+  return GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '조각 영토 · 게임 방법',
+    main: '내 조각을 변이 맞닿게 놓아 더 넓은 영토를 차지하면 이겨요. 상대와 번갈아 조각을 놓아요.',
+    controls: [
+      {k: '조각 놓기', v: ': 조각을 고른 뒤 칸을 눌러 미리보기를 확인하고, 놓기 버튼을 누르면 놓여요.'},
+      {k: '돌리기 · 뒤집기', v: ': R로 돌리고 F로 뒤집어요.'},
+      {k: '취소', v: ': 취소 버튼 또는 Esc로 고른 조각을 내려놓아요.'},
+      {k: '영역 · 상대 조각', v: ': 영역 버튼은 차지할 가능성이 높은 칸을 옅게 칠하고, 상대 조각 버튼은 상대의 남은 조각을 보여줘요.'},
+    ],
+    extra: document.getElementById('helpExtra'),
+    steps,
+    view: '0 0 234 234',
+    draw: drawFrame,
+  });
+})();
+if (howto.firstVisit) howto.details.open = true;
+</script>
+<script src="../online.js"></script>
+<script>
+Online.mount({
+  turn: () => (st && !st.over ? st.turn : null),
+  id: 'shards', colors: [0, 1], colorName: c => (c === 0 ? '1P' : '2P'),
+  // lobby = no room joined yet: the lobby is the setup card; otherwise a fresh game, then load() replays the list
+  enter(c, lobby) { mode = 'online'; onlineSide = c; syncControls(); if (lobby) toSetup(); else beginGame(); },
+  load: ms => loadOnline(ms),
+  play: m => playRemote(m),
+  moves: () => playedMoves(),
+  sides: ms => E.sides(ms),
+  notice(t) { notice = t; render(); },
+});
+// keep the status line in step with the connection (not while a history view is open: its buttons must stay clickable)
+setInterval(() => { if (mode === 'online' && !view) updateStatus(); }, 1000);
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>

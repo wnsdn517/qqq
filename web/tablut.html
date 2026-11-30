@@ -1,0 +1,703 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>타블룻</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0d0f12">
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script>{ let t = 'dark'; try { t = localStorage.getItem('qqq-q-theme') || t; } catch {} if (t !== 'auto') document.documentElement.dataset.theme = t; }</script>
+<script src="../i18n.js" data-dict="tablut"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='qkzS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='qkzb' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%2386b6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3ClinearGradient id='qkzw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23qkzS)'/%3E%3Crect x='26' y='8' width='12' height='12' rx='3.5' fill='url(%23qkzb)'/%3E%3Crect x='26' y='44' width='12' height='12' rx='3.5' fill='url(%23qkzb)'/%3E%3Crect x='8' y='26' width='12' height='12' rx='3.5' fill='url(%23qkzb)'/%3E%3Crect x='44' y='26' width='12' height='12' rx='3.5' fill='url(%23qkzb)'/%3E%3Cg%3E%3Crect x='23' y='23' width='18' height='18' rx='5' fill='url(%23qkzw)'/%3E%3C/g%3E%3C/svg%3E">
+</head>
+<body class="setup pale" style="--vt-title: title-tablut">
+<script src="../odds.js"></script>
+<script src="../stage.js"></script>
+<script>Stage.page({ title: '타블룻', label: '타블룻 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qkzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qkzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="qkzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qkzS)"/><rect x="26" y="8" width="12" height="12" rx="3.5" fill="url(#qkzb)"/><rect x="26" y="44" width="12" height="12" rx="3.5" fill="url(#qkzb)"/><rect x="8" y="26" width="12" height="12" rx="3.5" fill="url(#qkzb)"/><rect x="44" y="26" width="12" height="12" rx="3.5" fill="url(#qkzb)"/><g class="a1"><rect x="23" y="23" width="18" height="18" rx="5" fill="url(#qkzw)"/></g></svg>' });</script>
+<script src="../stage-scene.js"></script>
+<script src="../men-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
+<script>
+// ---------- engine (also runs inside the worker) ----------
+// board: Int8Array(81), index = row*9+col. 0 empty, 1 attacker, 2 defender, 3 king. side: 1 attacker, 2 defender.
+// ENGINE-BEGIN
+function ENGINE() {
+  const ATT = 1, DEF = 2, KING = 3, THRONE = 40, MATE = 100000, INF = 1e9;
+  const DR = [-1, 1, 0, 0], DC = [0, 0, -1, 1];
+  const ADJ = new Int8Array(81 * 4).fill(-1);   // ADJ[s*4+i] = neighbour of s in direction i, or -1
+  const RAY = [], EDGE = new Uint8Array(81);
+  for (let s = 0; s < 81; s++) {
+    const r = (s / 9) | 0, c = s % 9;
+    EDGE[s] = (r === 0 || r === 8 || c === 0 || c === 8) ? 1 : 0;
+    RAY.push(DR.map((dr, i) => {
+      const out = []; let rr = r + dr, cc = c + DC[i];
+      while (rr >= 0 && rr < 9 && cc >= 0 && cc < 9) { out.push(rr * 9 + cc); rr += dr; cc += DC[i]; }
+      return out;
+    }));
+    for (let i = 0; i < 4; i++) { const rr = r + DR[i], cc = c + DC[i]; if (rr >= 0 && rr < 9 && cc >= 0 && cc < 9) ADJ[s * 4 + i] = rr * 9 + cc; }
+  }
+  let seed = 20260704;
+  const rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return seed | 0; };
+  const Z1 = new Int32Array(81 * 4), Z2 = new Int32Array(81 * 4);
+  for (let i = 0; i < 81 * 4; i++) { Z1[i] = rnd(); Z2[i] = rnd(); }
+  const SIDE1 = rnd(), SIDE2 = rnd();
+
+  function newBoard() {
+    const b = new Int8Array(81);
+    for (const s of [3, 4, 5, 13, 75, 76, 77, 67, 27, 36, 45, 37, 35, 44, 53, 43]) b[s] = ATT;
+    for (const s of [22, 31, 49, 58, 38, 39, 41, 42, 8, 10, 14, 20, 24, 26, 32, 50]) b[s] = DEF;
+    b[THRONE] = KING;
+    return b;
+  }
+  // all legal [from, to] for side
+  function legal(b, side) {
+    const out = [];
+    for (let s = 0; s < 81; s++) {
+      const v = b[s];
+      if (side === ATT ? v !== ATT : (v !== DEF && v !== KING)) continue;
+      const king = v === KING;
+      for (const ray of RAY[s]) for (const t of ray) {
+        if (b[t] !== 0) break;
+        if (t === THRONE && !king) continue;   // only the king may stop on the throne
+        out.push([s, t]);
+      }
+    }
+    return out;
+  }
+  // applies a move in place, returns captured squares
+  function applyMove(b, mv, side) {
+    const f = mv[0], t = mv[1];
+    b[t] = b[f]; b[f] = 0;
+    const caps = [];
+    for (let i = 0; i < 4; i++) {
+      const n = ADJ[t * 4 + i]; if (n < 0) continue;
+      const nv = b[n];
+      if (side === ATT ? nv !== DEF : nv !== ATT) continue;   // enemy soldier (king is not captured this way)
+      const far = ADJ[n * 4 + i]; if (far < 0) continue;
+      const fv = b[far];
+      const friendly = side === ATT ? fv === ATT : (fv === DEF || fv === KING);
+      if (friendly || (far === THRONE && fv === 0)) { b[n] = 0; caps.push(n); }
+    }
+    return caps;
+  }
+  function kingCaptured(b) {
+    const k = b.indexOf(KING); if (k < 0) return false;
+    for (let i = 0; i < 4; i++) {
+      const n = ADJ[k * 4 + i]; if (n < 0) return false;
+      if (!(b[n] === ATT || (n === THRONE && b[n] === 0))) return false;
+    }
+    return true;
+  }
+  function kingOnEdge(b) { const k = b.indexOf(KING); return k >= 0 && EDGE[k] === 1; }
+  // result of the move just made by side: side wins or 0
+  // t = the square the mover landed on: the king is only taken by the move
+  // that closes the ring (he may step between attackers safely)
+  function winnerAfter(b, side, t) {
+    if (side === ATT) { const k = b.indexOf(KING); return k >= 0 && t !== undefined && isAdj(t, k) && kingCaptured(b) ? ATT : 0; }
+    return kingOnEdge(b) ? DEF : 0;
+  }
+  function count(b, side) {
+    let n = 0;
+    for (let s = 0; s < 81; s++) { const v = b[s]; if (side === ATT ? v === ATT : (v === DEF || v === KING)) n++; }
+    return n;
+  }
+  function isAdj(a, k) { for (let i = 0; i < 4; i++) if (ADJ[k * 4 + i] === a) return true; return false; }
+  // king rook-distance to nearest edge (static board) and number of open lines to an edge
+  function kingRun(b, k) {
+    const dist = new Int8Array(81).fill(-1);
+    const q = [k]; dist[k] = 0; let best = INF;
+    for (let h = 0; h < q.length; h++) {
+      const u = q[h];
+      for (const ray of RAY[u]) for (const t of ray) {
+        if (b[t] !== 0) break;
+        if (dist[t] >= 0) continue;
+        dist[t] = dist[u] + 1; q.push(t);
+        if (EDGE[t] && dist[t] < best) best = dist[t];
+      }
+    }
+    let lines = 0;
+    for (const ray of RAY[k]) {
+      let open = ray.length > 0;
+      for (const t of ray) if (b[t] !== 0) { open = false; break; }
+      if (open) lines++;
+    }
+    return { d: best, lines };
+  }
+  // static evaluation from the attackers' view
+  function evaluate(b) {
+    let nA = 0, nD = 0, k = -1, bonus = 0;
+    for (let s = 0; s < 81; s++) {
+      const v = b[s];
+      if (v === ATT) { nA++; if (s === 10 || s === 16 || s === 64 || s === 70) bonus += 8; }   // squares diagonal to corners
+      else if (v === DEF) nD++;
+      else if (v === KING) k = s;
+    }
+    let sc = 10 * (nA - 2 * nD) + bonus;
+    if (k < 0) return sc;
+    let adj = 0;
+    for (let i = 0; i < 4; i++) { const n = ADJ[k * 4 + i]; if (n >= 0 && b[n] === ATT) adj++; }
+    sc += 15 * adj;
+    const kr = kingRun(b, k);
+    if (kr.lines >= 2) sc -= 3000;          // two open lines: defenders escape next move
+    else if (kr.lines === 1) sc -= 900;     // one open line: attackers must block now
+    else if (kr.d < INF) sc -= 60 * kr.d;
+    return sc;
+  }
+  function hash(b, side) {
+    let h1 = side === DEF ? SIDE1 : 0, h2 = side === DEF ? SIDE2 : 0;
+    for (let s = 0; s < 81; s++) { const v = b[s]; if (v) { const i = s * 4 + v; h1 ^= Z1[i]; h2 ^= Z2[i]; } }
+    return [h1, h2];
+  }
+
+  let nodes = 0, deadline = 0, aborted = false;
+  const TT = new Map();   // h1 -> { h2, d, v, f (0 exact, 1 lower, 2 upper), m }
+
+  function negamax(b, side, depth, alpha, beta, ply) {
+    if ((++nodes & 255) === 0 && Date.now() > deadline) aborted = true;
+    if (aborted) return 0;
+    const mvs = legal(b, side);
+    if (!mvs.length) return -(MATE - ply);          // no legal move: side to move loses
+    if (depth <= 0) { const e = evaluate(b); return side === ATT ? e : -e; }
+    const a0 = alpha, b0 = beta;
+    const hh = hash(b, side), h1 = hh[0], h2 = hh[1];
+    const ent = TT.get(h1);
+    let ttMove = null;
+    if (ent && ent.h2 === h2) {
+      ttMove = ent.m;
+      if (ent.d >= depth) {
+        if (ent.f === 0) return ent.v;
+        if (ent.f === 1 && ent.v > alpha) alpha = ent.v;
+        else if (ent.f === 2 && ent.v < beta) beta = ent.v;
+        if (alpha >= beta) return ent.v;
+      }
+    }
+    const kp = b.indexOf(KING);
+    const kids = [];
+    for (const mv of mvs) {
+      const nb = b.slice();
+      const caps = applyMove(nb, mv, side);
+      if (winnerAfter(nb, side, mv[1]) === side) return MATE - ply - 1;   // immediate win
+      let pri = caps.length * 100;
+      if (ttMove && mv[0] === ttMove[0] && mv[1] === ttMove[1]) pri += 100000;
+      if (side === DEF && b[mv[0]] === KING) pri += 150;
+      if (side === ATT && kp >= 0 && isAdj(mv[1], kp)) pri += 60;
+      kids.push({ pri, mv, nb });
+    }
+    kids.sort((x, y) => y.pri - x.pri);
+    let best = -INF, bestMv = null;
+    for (const k of kids) {
+      const v = -negamax(k.nb, 3 - side, depth - 1, -beta, -alpha, ply + 1);
+      if (aborted) return 0;
+      if (v > best) { best = v; bestMv = k.mv; if (v > alpha) { alpha = v; if (alpha >= beta) break; } }
+    }
+    const f = best <= a0 ? 2 : best >= b0 ? 1 : 0;
+    TT.set(h1, { h2, d: depth, v: best, f, m: bestMv });
+    return best;
+  }
+
+  // previous search, kept for the weak level (one-ply look with noise)
+  function searchOld(arr, side, opt) {
+    const b = Int8Array.from(arr);
+    nodes = 0; aborted = false;
+    const t0 = Date.now(); deadline = t0 + opt.time;
+    if (TT.size > 400000) TT.clear();
+    const mvs = legal(b, side);
+    if (!mvs.length) return { move: null, depth: 0 };
+    let order = mvs.map(mv => { const nb = b.slice(); applyMove(nb, mv, side); return { mv, nb }; });
+    const win = order.find(k => winnerAfter(k.nb, side, k.mv[1]) === side);
+    if (win) return { move: win.mv, depth: 1, score: MATE, win: true };
+    if (order.length === 1) return { move: order[0].mv, depth: 0, forced: true };
+    if (opt.noise) {   // weak level: one-ply look with random noise
+      let best = order[0].mv, bestV = -INF;
+      for (const k of order) {
+        const v = -negamax(k.nb, 3 - side, opt.maxDepth - 1, -INF, INF, 1) + (Math.random() * 2 - 1) * opt.noise;
+        if (v > bestV) { bestV = v; best = k.mv; }
+      }
+      return { move: best, depth: opt.maxDepth, nodes };
+    }
+    let best = order[0].mv, bestV = 0, depthDone = 0;
+    for (let d = 1; d <= opt.maxDepth; d++) {
+      let alpha = -INF, cur = null, curV = -INF;
+      const res = [];
+      for (const k of order) {
+        const v = -negamax(k.nb, 3 - side, d - 1, -INF, -alpha, 1);
+        if (aborted) break;
+        res.push({ v, k });
+        if (v > curV) { curV = v; cur = k; }
+        if (v > alpha) alpha = v;
+      }
+      if (aborted) break;
+      best = cur.mv; bestV = curV; depthDone = d;
+      order = res.sort((x, y) => y.v - x.v).map(x => x.k);
+      if (Math.abs(bestV) >= MATE - 500 || Date.now() - t0 > opt.time * 0.5) break;
+    }
+    return { move: best, score: bestV, depth: depthDone, nodes };
+  }
+  // position key (board + side to move) for the repetition rule and opt.history
+  const keyOf = (h1, h2) => (h1 & 0x7fffffff) * 2097152 + (h2 & 0x1fffff);
+  function key(b, side) { const h = hash(b, side); return keyOf(h[0], h[1]); }
+
+  // ================= fast search core (make/unmake on one board) =================
+  const B = new Int8Array(81);
+  let H1 = 0, H2 = 0, KP = -1, NA = 0, ND = 0;
+  const CAPS = new Int8Array(4096), CAPV = new Int8Array(4096); let capTop = 0;
+  // RAYF[(s*4+i)*9 + k]: k-th square from s in direction i (-1 past the edge)
+  const RAYF = new Int8Array(81 * 4 * 9).fill(-1);
+  for (let s = 0; s < 81; s++) for (let i = 0; i < 4; i++) RAY[s][i].forEach((t, k) => { RAYF[(s * 4 + i) * 9 + k] = t; });
+  const CORNERDIAG = new Uint8Array(81); for (const s of [10, 16, 64, 70]) CORNERDIAG[s] = 1;
+  const RINGD = new Int8Array(81);   // distance from the edge 0..4
+  for (let s = 0; s < 81; s++) { const r = (s / 9) | 0, c = s % 9; RINGD[s] = Math.min(r, c, 8 - r, 8 - c); }
+  function setup(arr, side) {
+    NA = 0; ND = 0; KP = -1;
+    for (let s = 0; s < 81; s++) { const v = B[s] = arr[s]; if (v === ATT) NA++; else if (v === DEF) ND++; else if (v === KING) KP = s; }
+    const h = hash(B, side); H1 = h[0]; H2 = h[1];
+  }
+  function gen(side, out, o) {
+    for (let s = 0; s < 81; s++) {
+      const v = B[s];
+      if (side === ATT ? v !== ATT : (v !== DEF && v !== KING)) continue;
+      const king = v === KING;
+      for (let i = 0; i < 4; i++) {
+        const base = (s * 4 + i) * 9;
+        for (let k = 0; k < 9; k++) {
+          const t = RAYF[base + k];
+          if (t < 0 || B[t] !== 0) break;
+          if (t === THRONE && !king) continue;
+          out[o++] = s << 7 | t;
+        }
+      }
+    }
+    return o;
+  }
+  // does moving side's piece to t capture something? (cheap test for ordering)
+  function capCount(t, side) {
+    let n = 0;
+    for (let i = 0; i < 4; i++) {
+      const nn = ADJ[t * 4 + i]; if (nn < 0) continue;
+      const nv = B[nn];
+      if (side === ATT ? nv !== DEF : nv !== ATT) continue;
+      const far = ADJ[nn * 4 + i]; if (far < 0) continue;
+      const fv = B[far];
+      if ((side === ATT ? fv === ATT : (fv === DEF || fv === KING)) || (far === THRONE && fv === 0)) n++;
+    }
+    return n;
+  }
+  // returns number of captures (pushed on CAPS)
+  function doMove(m, side) {
+    const f = m >> 7, t = m & 127, v = B[f];
+    B[t] = v; B[f] = 0;
+    H1 ^= Z1[f * 4 + v] ^ Z1[t * 4 + v] ^ SIDE1; H2 ^= Z2[f * 4 + v] ^ Z2[t * 4 + v] ^ SIDE2;
+    if (v === KING) KP = t;
+    let nc = 0;
+    for (let i = 0; i < 4; i++) {
+      const n = ADJ[t * 4 + i]; if (n < 0) continue;
+      const nv = B[n];
+      if (side === ATT ? nv !== DEF : nv !== ATT) continue;
+      const far = ADJ[n * 4 + i]; if (far < 0) continue;
+      const fv = B[far];
+      if ((side === ATT ? fv === ATT : (fv === DEF || fv === KING)) || (far === THRONE && fv === 0)) {
+        B[n] = 0; H1 ^= Z1[n * 4 + nv]; H2 ^= Z2[n * 4 + nv];
+        CAPS[capTop] = n; CAPV[capTop++] = nv; nc++;
+        if (nv === ATT) NA--; else ND--;
+      }
+    }
+    return nc;
+  }
+  function undoMove(m, side, nc) {
+    const f = m >> 7, t = m & 127, v = B[t];
+    for (let j = 0; j < nc; j++) {
+      const n = CAPS[--capTop], nv = CAPV[capTop];
+      B[n] = nv; H1 ^= Z1[n * 4 + nv]; H2 ^= Z2[n * 4 + nv];
+      if (nv === ATT) NA++; else ND++;
+    }
+    B[f] = v; B[t] = 0;
+    H1 ^= Z1[f * 4 + v] ^ Z1[t * 4 + v] ^ SIDE1; H2 ^= Z2[f * 4 + v] ^ Z2[t * 4 + v] ^ SIDE2;
+    if (v === KING) KP = f;
+  }
+  // mover wins with this move? (same as winnerAfter)
+  function wins(side, t) {
+    if (side === DEF) return EDGE[KP] === 1;
+    if (!isAdj(t, KP)) return false;
+    for (let i = 0; i < 4; i++) {
+      const n = ADJ[KP * 4 + i]; if (n < 0) return false;
+      if (!(B[n] === ATT || (n === THRONE && B[n] === 0))) return false;
+    }
+    return true;
+  }
+  // open straight lines from q to the edge (q itself treated as empty)
+  function openLines(q) {
+    let n = 0;
+    for (let i = 0; i < 4; i++) {
+      const base = (q * 4 + i) * 9;
+      if (RAYF[base] < 0) continue;
+      let open = true;
+      for (let k = 0; k < 9; k++) { const t = RAYF[base + k]; if (t < 0) break; if (B[t] !== 0) { open = false; break; } }
+      if (open) n++;
+    }
+    return n;
+  }
+  // DIRTO[k*81+t]: direction from k to t along a row/column, or -1
+  const DIRTO = new Int8Array(81 * 81).fill(-1);
+  for (let k = 0; k < 81; k++) for (let i = 0; i < 4; i++) for (const t of RAY[k][i]) DIRTO[k * 81 + t] = i;
+  function openDirs(q) {
+    let m = 0;
+    for (let i = 0; i < 4; i++) {
+      const base = (q * 4 + i) * 9;
+      if (RAYF[base] < 0) continue;
+      let open = true;
+      for (let k = 0; k < 9; k++) { const t = RAYF[base + k]; if (t < 0) break; if (B[t] !== 0) { open = false; break; } }
+      if (open) m |= 1 << i;
+    }
+    return m;
+  }
+  let NOPRUNE = false;
+  let W = [40, 90, 8, 18, 4000, 400, 1500, 25, 6, 10, 4, 80, 30, 20, 12, 300, 6];
+  const BQ = new Int8Array(96), BD = new Int8Array(81), BM = new Int32Array(81); let bfsMark = 0;
+  // static evaluation from the side to move's view
+  function evalSide(side) {
+    let sc = W[0] * NA - W[1] * ND;
+    const k = KP;
+    // attackers next to the king, hostile sides
+    let adj = 0;
+    for (let i = 0; i < 4; i++) { const n = ADJ[k * 4 + i]; if (n >= 0 && (B[n] === ATT || (n === THRONE && B[n] === 0))) adj++; }
+    sc += W[3] * adj * adj;
+    // king lines: squares the king reaches now, and lines open from them
+    const l0 = openLines(k);
+    let kmob = 0, forks = 0, esc1 = 0;
+    for (let i = 0; i < 4; i++) {
+      const base = (k * 4 + i) * 9;
+      for (let j = 0; j < 9; j++) {
+        const t = RAYF[base + j];
+        if (t < 0 || B[t] !== 0) break;
+        kmob++;
+        if (EDGE[t]) continue;
+        const ol = openLines(t);
+        if (ol >= 2) forks++;
+        if (ol >= 1) esc1++;
+      }
+    }
+    if (side === DEF) {
+      if (l0 >= 1) sc -= W[4] * 2;          // king walks out now
+      else if (forks) sc -= W[4];           // king steps to a square with two exits
+      else sc -= W[5] * (esc1 > 0 ? 1 : 0);
+    } else {
+      if (l0 >= 2) sc -= W[4];              // two exits: cannot block both
+      else if (l0 === 1) sc -= W[6] / 4 + (forks ? W[6] / 2 : 0);
+      else if (forks >= 2) sc -= W[6] / 2;
+      else if (forks === 1) sc -= W[5];
+    }
+    sc -= W[7] * esc1 + W[8] * kmob;
+    // king distance (in moves) to the edge over the current board, and edge squares within 2 / 3 moves
+    const mark = ++bfsMark; let qh = 0, qt = 0; BQ[qt++] = k; BD[k] = 0; BM[k] = mark;
+    let dmin = 9, n2 = 0, n3 = 0, nall = 0;
+    while (qh < qt) {
+      const u = BQ[qh++], du = BD[u];
+      if (du >= 3) break;
+      for (let i = 0; i < 4; i++) {
+        const base = (u * 4 + i) * 9;
+        for (let j = 0; j < 9; j++) {
+          const t = RAYF[base + j];
+          if (t < 0 || B[t] !== 0) break;
+          if (BM[t] === mark) continue;
+          BM[t] = mark; BD[t] = du + 1; BQ[qt++] = t;
+          if (EDGE[t]) { if (du + 1 < dmin) dmin = du + 1; if (du + 1 <= 2) n2++; n3++; }
+        }
+      }
+    }
+    // attacker cordon: edge squares the king could reach if the defenders stepped aside
+    {
+      const mk2 = ++bfsMark; let h = 0, tl = 0; BQ[tl++] = k; BM[k] = mk2;
+      while (h < tl) {
+        const u = BQ[h++];
+        for (let i = 0; i < 4; i++) {
+          const t = ADJ[u * 4 + i];
+          if (t < 0 || BM[t] === mk2 || B[t] === ATT) continue;
+          BM[t] = mk2; BQ[tl++] = t; if (EDGE[t]) nall++;
+        }
+      }
+    }
+    sc += W[11] * (dmin > 4 ? 4 : dmin) - W[12] * n2 - W[13] * n3 - W[14] * nall + (nall ? 0 : W[15]);
+    // diagonal chains of attackers block straight moves
+    let chain = 0;
+    for (let s = 0; s < 81; s++) if (B[s] === ATT) {
+      const r = (s / 9) | 0, c = s % 9;
+      if (r < 8 && c < 8 && B[s + 10] === ATT) chain++;
+      if (r < 8 && c > 0 && B[s + 8] === ATT) chain++;
+    }
+    sc += W[16] * chain;
+    // attackers guarding the squares diagonal to the corners, and spread over the board edges
+    let guard = 0;
+    for (let s = 0; s < 81; s++) if (B[s] === ATT) { if (CORNERDIAG[s]) guard++; }
+    sc += W[9] * guard;
+    // king near the centre is harder to escape and harder to capture; distance from the edge
+    sc += W[10] * RINGD[k];
+    return side === ATT ? sc : -sc;
+  }
+
+  // transposition table
+  const TB = 20, TS = 1 << TB, TM = TS - 1;
+  const TK = new Int32Array(TS), TV = new Int32Array(TS), TMV = new Int16Array(TS), TD = new Int8Array(TS), TF = new Int8Array(TS);
+  const MAXP = 64, STR = 320;
+  const MV = new Int32Array(MAXP * STR), SCR = new Int32Array(MAXP * STR);
+  const KIL = new Int32Array(MAXP * 2), HIS = new Int32Array(2 * 81 * 128);
+  const PATH1 = new Int32Array(MAXP + 2), PATH2 = new Int32Array(MAXP + 2);
+  let fnodes = 0, fdead = 0, fab = false, repHits = 0, histSet = null, startN = 0;
+  function isRep(ply) {
+    for (let i = ply - 2; i >= 0; i -= 2) if (PATH1[i] === H1 && PATH2[i] === H2) return true;
+    return histSet !== null && histSet.has(keyOf(H1, H2));
+  }
+  function pvs(side, depth, alpha, beta, ply) {
+    if ((++fnodes & 1023) === 0 && Date.now() > fdead) fab = true;
+    if (fab) return 0;
+    PATH1[ply] = H1; PATH2[ply] = H2;
+    if (ply > 0 && isRep(ply)) { repHits++; return 0; }
+    // the king sees the edge: defenders to move win at once; attackers must block (or take the king)
+    let lineMask = 0;
+    if (ply > 0 && !NOPRUNE) {
+      const ol = openLines(KP);
+      if (ol) {
+        if (side === DEF) return MATE - ply - 1;
+        lineMask = ol >= 2 ? 16 : openDirs(KP);   // one stone cannot block two lines
+      }
+    }
+    const base = ply * STR;
+    const n = gen(side, MV, base) - base;
+    if (!n) return -(MATE - ply);          // no legal move: side to move loses
+    if (ply >= MAXP - 1) return evalSide(side);
+    if (alpha < -MATE + ply) alpha = -MATE + ply;
+    if (beta > MATE - ply - 1) beta = MATE - ply - 1;
+    if (alpha >= beta) return alpha;
+    const idx = H1 & TM;
+    let ttMove = 0;
+    if (TK[idx] === H2) {
+      ttMove = TMV[idx];
+      if (TD[idx] >= depth && depth > 0) {
+        let v = TV[idx];
+        if (v > MATE - 1000) v -= ply; else if (v < -MATE + 1000) v += ply;
+        const f = TF[idx];
+        if (f === 0 || (f === 1 && v >= beta) || (f === 2 && v <= alpha)) return v;
+      }
+    }
+    if (depth <= 0) return evalSide(side);
+    const pv = beta - alpha > 1;
+    const hb = side === ATT ? 0 : 81 * 128, k0 = KIL[ply * 2], k1 = KIL[ply * 2 + 1];
+    for (let i = 0; i < n; i++) {
+      const m = MV[base + i], f = m >> 7, t = m & 127;
+      let sc = HIS[hb + f * 128 + t];
+      if (m === ttMove) sc = 1 << 30;
+      else {
+        const c = capCount(t, side);
+        if (c) sc += (1 << 24) * c;
+        else if (m === k0) sc += 1 << 23;
+        else if (m === k1) sc += 1 << 22;
+        if (side === DEF ? B[f] === KING : isAdj(t, KP)) sc += 1 << 21;
+      }
+      SCR[base + i] = sc;
+    }
+    const a0 = alpha, rep0 = repHits;
+    let best = -INF, bestM = 0;
+    for (let i = 0; i < n; i++) {
+      let bi = i, bs = SCR[base + i];
+      for (let j = i + 1; j < n; j++) if (SCR[base + j] > bs) { bs = SCR[base + j]; bi = j; }
+      const m = MV[base + bi]; MV[base + bi] = MV[base + i]; MV[base + i] = m;
+      SCR[base + bi] = SCR[base + i];
+      const t = m & 127, kingMove = B[m >> 7] === KING;
+      const nc = doMove(m, side);
+      let v;
+      if (wins(side, t)) v = MATE - ply - 1;
+      else if (startN + ply + 1 >= 200) v = 0;
+      else if (lineMask && (lineMask === 16 || DIRTO[KP * 81 + t] < 0 || !((lineMask >> DIRTO[KP * 81 + t]) & 1))) v = -(MATE - ply - 2);   // the king walks out next move
+      else if (i === 0) v = -pvs(3 - side, depth - 1, -beta, -alpha, ply + 1);
+      else {
+        let r = 0;
+        if (depth >= 3 && i >= 4 && !nc && !kingMove && bs < (1 << 21)) r = i >= 12 ? 2 : 1;
+        v = -pvs(3 - side, depth - 1 - r, -alpha - 1, -alpha, ply + 1);
+        if (v > alpha && r) v = -pvs(3 - side, depth - 1, -alpha - 1, -alpha, ply + 1);
+        if (v > alpha && v < beta) v = -pvs(3 - side, depth - 1, -beta, -alpha, ply + 1);
+      }
+      undoMove(m, side, nc);
+      if (fab) return 0;
+      if (v > best) {
+        best = v; bestM = m;
+        if (v > alpha) {
+          alpha = v;
+          if (alpha >= beta) {
+            if (!nc) {
+              if (KIL[ply * 2] !== m) { KIL[ply * 2 + 1] = KIL[ply * 2]; KIL[ply * 2] = m; }
+              const hi = hb + (m >> 7) * 128 + t;
+              HIS[hi] += depth * depth;
+              if (HIS[hi] > 1 << 20) for (let j = 0; j < HIS.length; j++) HIS[j] >>= 1;
+            }
+            break;
+          }
+        }
+      }
+    }
+    if (repHits === rep0) {
+      let sv = best; if (sv > MATE - 1000) sv += ply; else if (sv < -MATE + 1000) sv -= ply;
+      TK[idx] = H2; TV[idx] = sv; TMV[idx] = bestM; TD[idx] = depth;
+      TF[idx] = best <= a0 ? 2 : best >= beta ? 1 : 0;
+    } else if (TK[idx] !== H2 || TD[idx] < 0) { TK[idx] = H2; TMV[idx] = bestM; TD[idx] = -1; TF[idx] = 3; }
+    return best;
+  }
+
+  // returns { move: [from, to] | null, depth, score }
+  function search(arr, side, opt) {
+    const b = Int8Array.from(arr);
+    if (opt.noise) return searchOld(arr, side, opt);
+    if (opt.w) W = opt.w;
+    NOPRUNE = !!opt.noPrune;
+    const t0 = Date.now(); fdead = t0 + opt.time; fnodes = 0; fab = false;
+    setup(b, side);
+    histSet = opt.history && opt.history.length ? new Set(opt.history) : null;
+    startN = opt.history && opt.history.length ? opt.history.length - 1 : 0;
+    repHits = 0; capTop = 0;
+    KIL.fill(0); for (let j = 0; j < HIS.length; j++) HIS[j] >>= 2;
+    const n = gen(side, MV, 0);
+    if (!n) return { move: null, depth: 0 };
+    const root = [];
+    for (let i = 0; i < n; i++) root.push(MV[i]);
+    for (const m of root) {
+      const nc = doMove(m, side); const w = wins(side, m & 127); undoMove(m, side, nc);
+      if (w) return { move: [m >> 7, m & 127], depth: 1, score: MATE, win: true };
+    }
+    if (root.length === 1) return { move: [root[0] >> 7, root[0] & 127], depth: 0, forced: true };
+    // first guess: captures, king moves, moves next to the king
+    const pre = new Map();
+    for (const m of root) pre.set(m, capCount(m & 127, side) * 100 + (B[m >> 7] === KING ? 50 : 0) + (isAdj(m & 127, KP) ? 20 : 0));
+    root.sort((x, y) => pre.get(y) - pre.get(x));
+    const maxD = Math.min(opt.maxDepth || 40, MAXP - 4);
+    let best = root[0], bestV = 0, depthDone = 0;
+    const scores = new Map();
+    PATH1[0] = H1; PATH2[0] = H2;
+    for (let d = 1; d <= maxD; d++) {
+      let alpha = -INF, beta = INF;
+      if (d >= 3 && Math.abs(bestV) < MATE - 1000) { alpha = bestV - 80; beta = bestV + 80; }
+      let curBest = 0, curV = -INF;
+      for (;;) {
+        let a = alpha; curBest = 0; curV = -INF;
+        for (let i = 0; i < root.length; i++) {
+          const m = root[i];
+          const nc = doMove(m, side);
+          let v;
+          if (startN + 1 >= 200) v = 0;
+          else if (i === 0) v = -pvs(3 - side, d - 1, -beta, -a, 1);
+          else {
+            v = -pvs(3 - side, d - 1, -a - 1, -a, 1);
+            if (v > a && v < beta) v = -pvs(3 - side, d - 1, -beta, -a, 1);
+          }
+          undoMove(m, side, nc);
+          if (fab) break;
+          scores.set(m, v);
+          if (v > curV) { curV = v; curBest = m; }
+          if (v > a) a = v;
+          if (a >= beta) break;
+        }
+        if (fab) break;
+        if (curV <= alpha) { alpha = -INF; continue; }
+        if (curV >= beta) { beta = INF; continue; }
+        break;
+      }
+      if (fab) { if (curBest && curV > bestV && curBest !== best) best = curBest; break; }
+      best = curBest; bestV = curV; depthDone = d;
+      root.sort((x, y) => (y === best) - (x === best) || (scores.get(y) ?? -2 * INF) - (scores.get(x) ?? -2 * INF));
+      if (Math.abs(bestV) >= MATE - 500 || Date.now() - t0 > opt.time * 0.45) break;
+    }
+    return { move: [best >> 7, best & 127], score: bestV, depth: depthDone, nodes: fnodes };
+  }
+  return { ATT, DEF, newBoard, legal, applyMove, winnerAfter, count, search, key };
+}
+// ENGINE-END
+
+// ---------- app ----------
+const E = ENGINE();
+/* BEGIN SIDES */
+// adapter.sides: replay a move list from the start with the engine rules (fresh board, page state untouched).
+// Returns the colour that made each move, or null if a move is illegal or a move follows the end of the game.
+function replayColours(list) {
+  const b = E.newBoard(), out = [], keys = [E.key(b, E.ATT)];
+  let side = E.ATT;   // attackers (1) move first
+  for (let i = 0; i < list.length; i++) {
+    const mv = list[i];
+    if (!Array.isArray(mv) || !E.legal(b, side).some(m => m[0] === mv[0] && m[1] === mv[1])) return null;
+    out.push(side); E.applyMove(b, mv, side);
+    if (i === list.length - 1) break;
+    const next = 3 - side;
+    // game over after this move: king captured or escaped, position 3 times, 200 moves, or the side to move has no move
+    const key = E.key(b, next);
+    keys.push(key);
+    if (E.winnerAfter(b, side, mv[1]) || keys.filter(k => k === key).length >= 3 || i + 1 >= 200 || !E.legal(b, next).length) return null;
+    side = next;
+  }
+  return out;
+}
+/* END SIDES */
+const LEVELS = {
+  easy:   { time: 300,  maxDepth: 1, noise: 60 },
+  normal: { time: 1000, maxDepth: 40 },
+  hard:   { time: 3000, maxDepth: 40 },
+};
+
+// ---------- the page ----------
+// a position: b[square] = 1 an attacker (seat 0, moves first), 2 a defender, 3 the king (seat 1). The king wins on any edge square, the attackers by closing him in. A move is 'from-to'
+const CROWN = 'M14 34L33 49L50 21L67 49L86 34L79 69H21ZM22 75H78V83H22Z', edge = k => k < 9 || k > 71 || k % 9 === 0 || k % 9 === 8, sideOf = seat => seat + 1, seatOf = v => v === 1 ? 0 : 1;
+const M = MenScene.make({ n: 9, tone: '(min(min(id.x, id.y), min(8. - id.x, 8. - id.y)) < .5 ? .16 : -.24)', plain: k => !edge(k), kinds: [{ r: 1, h: 1 }, { r: 1.08, h: 1.9 }], glyphs: [null, CROWN], face: 'view', press: true, size: .62, pace: 900,
+  // the throne: a square and its diagonals, cut into the middle tile
+  deco: 'if (id.x == 4. && id.y == 4.) { float s = box2(l, vec2(TH*.70), 3.), k = max(smoothstep(1.7, .5, abs(s)), smoothstep(1.4, .3, min(abs(l.x - l.y), abs(l.x + l.y))*.707)*step(s, 0.)); col *= 1. - .55*k; }',
+  mark: (k, x, y, p) => k === 40 ? `<g transform="translate(${x} ${y})" fill="none" stroke="var(--ink)" stroke-opacity=".28" stroke-width="2"><rect x="${-p*.32}" y="${-p*.32}" width="${p*.64}" height="${p*.64}" rx="3"/><path d="M${-p*.31} ${-p*.31}L${p*.31} ${p*.31}M${p*.31} ${-p*.31}L${-p*.31} ${p*.31}"/></g>` : '' });
+const parse = c => { const m = typeof c === 'string' && /^(\d+)-(\d+)$/.exec(c); return m ? [+m[1], +m[2]] : null; }, ways = s => s.gen ||= E.legal(s.b, sideOf(s.turn));
+const start = () => { const b = E.newBoard(); return { b, turn: 0, over: null, n: 0, keys: [E.key(b, 1)], last: null, reason: '' }; };
+// the king stands in the open: a straight way to the edge
+const open = b => { const k = b.indexOf(3); return [-9, 9, -1, 1].some(d => { for (let q = k; ; q += d) { if (q !== k && b[q]) return false; if (edge(q) && (d === -9 ? q < 9 : d === 9 ? q > 71 : d === -1 ? q % 9 === 0 : q % 9 === 8)) return true; } }); };
+function next(s, code) {
+  const mv = s.over === null && parse(code); if (!mv || !ways(s).some(m => m[0] === mv[0] && m[1] === mv[1])) return null;
+  const b = Int8Array.from(s.b), side = sideOf(s.turn), takes = E.applyMove(b, mv, side).map(k => [k, 0]), key = E.key(b, 3 - side), keys = [...s.keys, key], n = s.n + 1, w = E.winnerAfter(b, side, mv[1]);
+  const reason = w ? w === 1 ? 'king-captured' : 'king-escaped' : keys.filter(k => k === key).length >= 3 ? 'repetition' : n >= 200 ? 'move-limit' : !E.legal(b, 3 - side).length ? 'no-moves' : '';
+  return { b, turn: 1 - s.turn, over: !reason ? null : reason === 'repetition' || reason === 'move-limit' ? 2 : s.turn, n, keys, last: { path: mv, takes }, reason, cry: !reason && side === 2 && open(b) ? '왕 앞이 가장자리까지 열렸어요' : '' };
+}
+const men = (s, seat) => E.count(s.b, sideOf(seat)), brain = Stage.worker(ENGINE), eye = Stage.worker(ENGINE), look = [null, { time: 130, maxDepth: 40 }, { time: 450, maxDepth: 40 }], SCALE = 900;
+
+Stage.mount({
+  id: 'tablut', title: '타블룻', names: ['공격', '수비'], colors: [1, 2], store: 'tbl-', turns: false, calm: 750, settle: 1500, pace: 760, knock: 'put', reason: 'king-captured',
+  foes: {
+    easy: { power: 1, color: '#7fb48a', sign: '<circle cx="12" cy="12" r="6.500"/>', good: '한 수에 끝나는 길은 놓치지 않아요', bad: '내가 다음에 둘 수는 보지 않아요. 처음 상대로 좋아요' },
+    normal: { power: 3, color: '#5b9bff', sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '왕이 빠져나갈 길을 몇 수 앞까지 살펴요', bad: '1초만 생각해요. 천천히 조이는 계획은 늦게 알아채요' },
+    hard: { power: 4, color: '#a78bfa', sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '세 배 오래 생각해서 더 깊이 읽어요', bad: '판이 복잡할수록 얕게 읽어요. 길을 여러 갈래로 만들어 보세요' },
+  },
+  start, next, any(s, chance = Math.random()) { const l = ways(s); return l[Math.floor(chance*l.length)].join('-'); }, key: s => s.turn + '/' + (s.n > 180 ? s.n : '') + '/' + s.keys.filter(k => k === s.keys[s.keys.length - 1]).length + '/' + s.b.join(''),
+  text(code, s) { const mv = parse(code), b = Int8Array.from(s.b), caps = E.applyMove(b, mv, sideOf(s.turn)); return mv.map(M.name).join('-') + (caps.length ? '×' + (caps.length > 1 ? caps.length : '') : ''); },
+  tally: (s, seat) => ({ n: men(s, seat), title: `남은 말 ${men(s, seat)}개` }),
+  why: s => ({ 'king-captured': '왕을 둘러쌌어요', 'king-escaped': '왕이 빠져나갔어요', repetition: '같은 모양이 세 번 나왔어요', 'move-limit': '200수가 되어 비겼어요', 'no-moves': '움직일 말이 없어요' })[s.reason] || '', score: s => `공격 ${men(s, 0)} : 수비 ${men(s, 1)}`,
+  codes: r => (r.moves || []).map(m => Array.isArray(m) ? m.join('-') : m), wire: parse, unwire: m => Array.isArray(m) ? m.join('-') : m,
+
+  ask(s, level) { const o = LEVELS[level]; return brain.ask(o.time + 4000, 'search', Array.from(s.b), sideOf(s.turn), { ...o, history: s.keys }).then(r => r && r.move ? r.move.join('-') : null); },
+  stop() { brain.stop(); },
+  async judge(s, k) {      // where only one move is possible, what comes after it counts
+    let t = s, best = null; while (t.over === null && ways(t).length === 1) { const c = ways(t)[0].join('-'); best ??= c; t = next(t, c); }
+    if (t.over !== null) return { x: t.over === 2 ? 0 : t.over ? -6 : 6, best, sure: t === s };
+    const p = t.turn ? -1 : 1, r = await eye.ask(look[k].time + 4000, 'search', Array.from(t.b), sideOf(t.turn), { ...look[k], history: t.keys }); if (!r || !r.move) return null;
+    return { x: p*(Math.abs(r.score) > 9e4 ? Math.sign(r.score)*5 : Math.max(-3.4, Math.min(3.4, r.score/SCALE))), best: best ?? r.move.join('-') };
+  },
+  scene(s, prev, code, ui) {
+    const c = [ui.color(0), ui.color(1)];
+    return { b: Array.from(s.b, v => v ? c[seatOf(v)] + (v === 3 ? 2 : 0) : -1), last: ui.better ? null : s.last, sel: ui.sel ?? -1, held: -1, drag: ui.drag, dots: ui.to || [], hot: ui.hot ?? -1, warn: s.reason === 'king-captured' ? s.b.indexOf(3) : -1 };
+  },
+  flat: M.flat, say: code => M.say(parse(code)), coords: M.coords, picture: (s, home, S) => M.picture(Array.from(s.b, v => v ? seatOf(v) + (v === 3 ? 2 : 0) : -1), S),
+  art: M.art, demo: ['53-80','24-15','77-78','50-77','44-53','39-12','75-21','40-39','67-66','38-29','76-74','39-57','45-54','77-75','37-64','75-76','74-75','29-74','64-66','58-67','43-61','20-65','61-58','57-75'], demoFrom: 0,
+  hand: api => M.hand(api, { from: s => [...new Set(ways(s).map(m => m[0]))], to: (s, path) => new Map(ways(s).filter(m => m[0] === path[0]).map(m => [m[1], m.join('-')])) }),
+  sides: list => replayColours(list),
+});
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>

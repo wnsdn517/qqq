@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>헥스</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0d0f12">
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script>{ let t = 'dark'; try { t = localStorage.getItem('qqq-q-theme') || t; } catch {} if (t !== 'auto') document.documentElement.dataset.theme = t; }</script>
+<script src="../i18n.js" data-dict="hex"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='q9zS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='q9zw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3ClinearGradient id='q9zk' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23535d70'/%3E%3Cstop offset='1' stop-color='%23434c5d'/%3E%3C/linearGradient%3E%3ClinearGradient id='q9zb' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%2386b6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23q9zS)'/%3E%3Cpath d='M21.6 30.5L30.69 35.75L30.69 46.25L21.6 51.5L12.51 46.25L12.51 35.75z' fill='url(%23q9zw)' stroke='url(%23q9zw)' stroke-width='3' stroke-linejoin='round'/%3E%3Cpath d='M42.4 30.5L51.49 35.75L51.49 46.25L42.4 51.5L33.31 46.25L33.31 35.75z' fill='url(%23q9zk)' stroke='url(%23q9zk)' stroke-width='3' stroke-linejoin='round'/%3E%3Cg%3E%3Cpath d='M32 12.5L41.09 17.75L41.09 28.25L32 33.5L22.91 28.25L22.91 17.75z' fill='url(%23q9zb)' stroke='url(%23q9zb)' stroke-width='3' stroke-linejoin='round'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+/* only here: the six-sided cells of the flat board, the sides to join, the button of the swap */
+.flat .bed, .st-pic .sq { stroke: light-dark(#dfe3ea, #171a20); stroke-width: 70; stroke-linejoin: round; } .st-pic .sq { stroke: light-dark(#f6f7f9, #262a32); }
+.goal { fill: none; stroke: var(--k); stroke-width: 4; stroke-linecap: round; } .st-pic .goal { stroke-width: 7; } .flat path.aim { stroke-width: 2.5; } .flat .to { fill: none; stroke: var(--k); stroke-width: 2.5; opacity: .7; } .flat .row { stroke-linejoin: round; }
+.flat .over { animation: hex-over .46s cubic-bezier(.4,0,.2,1) backwards; } @keyframes hex-over { from { transform: translate(var(--dx), var(--dy)); } }
+#swapBtn { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 9h13.500M15 5.500 18.500 9M19 15H5.500M9 18.500 5.500 15'/%3E%3C/svg%3E"); }
+@media (max-width: 899px) { #swapBtn { order: 1; } }
+</style>
+</head>
+<body class="setup pale" style="--vt-title: title-hex">
+<script src="../odds.js"></script>
+<script src="../stage.js"></script>
+<script>Stage.page({ title: '헥스', label: '헥스 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q9zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q9zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q9zk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient><linearGradient id="q9zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q9zS)"/><path d="M21.6 30.5L30.69 35.75L30.69 46.25L21.6 51.5L12.51 46.25L12.51 35.75z" fill="url(#q9zw)" stroke="url(#q9zw)" stroke-width="3" stroke-linejoin="round"/><path d="M42.4 30.5L51.49 35.75L51.49 46.25L42.4 51.5L33.31 46.25L33.31 35.75z" fill="url(#q9zk)" stroke="url(#q9zk)" stroke-width="3" stroke-linejoin="round"/><g class="a1"><path d="M32 12.5L41.09 17.75L41.09 28.25L32 33.5L22.91 28.25L22.91 17.75z" fill="url(#q9zb)" stroke="url(#q9zb)" stroke-width="3" stroke-linejoin="round"/></g></svg>' });</script>
+<script src="../ai-kit.js"></script>
+<script src="../stage-scene.js"></script>
+<script src="../hex-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
+<script>
+// ---------- engine (also runs inside the worker) ----------
+function ENGINE() {
+  const N = 11, NN = 121, K = 1000, EXPL = 0.5;
+  const DIRS = [[-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0]];
+  const NB = [];
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    const L = [];
+    for (const [dr, dc] of DIRS) { const nr = r + dr, nc = c + dc; if (nr >= 0 && nr < N && nc >= 0 && nc < N) L.push(nr * N + nc); }
+    NB.push(Int16Array.from(L));
+  }
+  const TOP = [], LEFT = [];
+  for (let i = 0; i < N; i++) { TOP.push(i); LEFT.push(i * N); }
+  const Q = new Int16Array(NN), PAR = new Int16Array(NN), SEEN = new Uint8Array(NN), DD = new Int16Array(NN);
+  const DQ = new Int16Array(2048); let DH = 0, DS = 0;
+  const AMW = new Float32Array(2 * NN), AMN = new Float32Array(2 * NN);
+  const PB = new Int8Array(NN), SB = new Int8Array(NN), EL = new Int16Array(NN);
+  const PATH = new Array(NN + 2);
+
+  // red (1) joins the top row to the bottom row; blue (-1) joins the left column to the right column
+  function link(b, p) {
+    SEEN.fill(0);
+    const src = p === 1 ? TOP : LEFT;
+    let h = 0, t = 0;
+    for (let i = 0; i < N; i++) { const s = src[i]; if (b[s] === p) { SEEN[s] = 1; PAR[s] = -1; Q[t++] = s; } }
+    while (h < t) {
+      const u = Q[h++];
+      if (p === 1 ? u >= 110 : u % N === N - 1) return u;
+      const nb = NB[u];
+      for (let i = 0; i < nb.length; i++) { const v = nb[i]; if (!SEEN[v] && b[v] === p) { SEEN[v] = 1; PAR[v] = u; Q[t++] = v; } }
+    }
+    return -1;
+  }
+  function chainOf(b, p) {
+    const e = link(b, p); if (e < 0) return null;
+    const out = []; for (let u = e; u >= 0; u = PAR[u]) out.push(u);
+    return out;
+  }
+  function pushBack(v) { DQ[(DH + DS) & 2047] = v; DS++; }
+  function pushFront(v) { DH = (DH - 1) & 2047; DQ[DH] = v; DS++; }
+  // remaining distance: own cells cost 0, empty 1, opponent blocked (0-1 BFS)
+  function dist(b, p) {
+    DD.fill(99); DH = 0; DS = 0;
+    const src = p === 1 ? TOP : LEFT;
+    for (let i = 0; i < N; i++) {
+      const s = src[i]; if (b[s] === -p) continue;
+      const w = b[s] === p ? 0 : 1;
+      if (w < DD[s]) { DD[s] = w; if (w === 0) pushFront(s); else pushBack(s); }
+    }
+    while (DS > 0) {
+      const u = DQ[DH]; DH = (DH + 1) & 2047; DS--;
+      const du = DD[u], nb = NB[u];
+      for (let i = 0; i < nb.length; i++) {
+        const v = nb[i]; if (b[v] === -p) continue;
+        const w = b[v] === p ? 0 : 1;
+        if (du + w < DD[v]) { DD[v] = du + w; if (w === 0) pushFront(v); else pushBack(v); }
+      }
+    }
+    let best = 99;
+    for (let i = 0; i < N; i++) { const t = p === 1 ? 110 + i : i * N + N - 1; if (DD[t] < best) best = DD[t]; }
+    return best;
+  }
+  // hex distance from the centre cell (5,5)
+  function cdist(s) { const a = ((s / N) | 0) - 5, b = (s % N) - 5; return (Math.abs(a) + Math.abs(b) + Math.abs(a + b)) / 2; }
+  // first red move on an empty board: second line from an edge (never central)
+  function opening() {
+    const cand = [];
+    for (let r = 1; r <= 9; r++) for (let c = 1; c <= 9; c++) if (r === 1 || r === 9 || c === 1 || c === 9) cand.push(r * N + c);
+    return cand[(Math.random() * cand.length) | 0];
+  }
+  // a move that connects p immediately, or -1
+  function tactical(b, p) {
+    for (let s = 0; s < NN; s++) if (b[s] === 0) { b[s] = p; const w = link(b, p) >= 0; b[s] = 0; if (w) return s; }
+    return -1;
+  }
+  function expand(node) {
+    const kids = [], tm = node.tm;
+    for (let s = 0; s < NN; s++) if (PB[s] === 0) kids.push({ m: s, who: tm, tm: -tm, n: 0, w: 0, kids: null });
+    node.kids = kids;
+  }
+  // UCT mixed with RAVE/AMAF: value = (1-beta)*UCT + beta*AMAF, beta = sqrt(K/(3n+K))
+  function select(node) {
+    const pi = node.tm === 1 ? 0 : NN, lnN = Math.log(node.n + 1);
+    let best = null, bv = -Infinity;
+    for (const k of node.kids) {
+      const ai = pi + k.m, an = AMN[ai];
+      const av = an > 0 ? AMW[ai] / an : 0.5;
+      let v;
+      if (k.n === 0) v = av;
+      else {
+        const beta = Math.sqrt(K / (3 * k.n + K));
+        v = (1 - beta) * (k.w / k.n + EXPL * Math.sqrt(lnN / k.n)) + beta * av;
+      }
+      if (v > bv) { bv = v; best = k; }
+    }
+    return best;
+  }
+  function search(arr, p, opt) {
+    const b = Int8Array.from(arr), t0 = Date.now();
+    let filled = 0; for (let s = 0; s < NN; s++) if (b[s] !== 0) filled++;
+    if (filled === 0) return { move: opening(), note: '첫 수', sims: 0 };
+    let m = tactical(b, p);
+    if (m >= 0) return { move: m, note: '한 수로 연결', sims: 0 };
+    m = tactical(b, -p);
+    if (m >= 0) return { move: m, note: '상대 연결 차단', sims: 0 };
+    AMW.fill(0); AMN.fill(0);
+    const root = { m: -1, who: 0, tm: p, n: 0, w: 0, kids: null };
+    const deadline = t0 + opt.time;
+    let sims = 0;
+    do {
+      sims++;
+      PB.set(b);
+      let node = root, depth = 0;
+      PATH[depth++] = root;
+      for (;;) {
+        if (node.kids === null) {
+          if (node.n === 0 && node !== root) break;
+          expand(node);
+        }
+        if (node.kids.length === 0) break;
+        const kid = select(node);
+        PB[kid.m] = kid.who;
+        PATH[depth++] = kid;
+        node = kid;
+      }
+      // random playout: fill every empty cell alternately, then one BFS decides (a full Hex board has exactly one winner)
+      SB.set(PB);
+      let ne = 0;
+      for (let s = 0; s < NN; s++) if (SB[s] === 0) EL[ne++] = s;
+      for (let i = ne - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0, t = EL[i]; EL[i] = EL[j]; EL[j] = t; }
+      const col = node.tm;
+      let c = col;
+      for (let i = 0; i < ne; i++) { SB[EL[i]] = c; c = -c; }
+      const w = link(SB, 1) >= 0 ? 1 : -1;
+      for (let i = 0; i < depth; i++) {
+        const nd = PATH[i]; nd.n++; if (nd.who === w) nd.w++;
+        if (i > 0) { const ai = (nd.who === 1 ? 0 : NN) + nd.m; AMN[ai]++; if (nd.who === w) AMW[ai]++; }
+      }
+      c = col;
+      for (let i = 0; i < ne; i++) { const ai = (c === 1 ? 0 : NN) + EL[i]; AMN[ai]++; if (c === w) AMW[ai]++; c = -c; }
+    } while (Date.now() < deadline);
+    const kids = root.kids || [];
+    if (!kids.length) return { move: b.indexOf(0), note: '', sims };
+    let pick;
+    if (opt.pick) {
+      const top = kids.slice().sort((x, y) => y.n - x.n).slice(0, Math.min(opt.pick, kids.length));
+      pick = top[(Math.random() * top.length) | 0];
+    } else {
+      pick = kids[0];
+      for (const k of kids) if (k.n > pick.n) pick = k;
+    }
+    return { move: pick.m, winRate: pick.n ? pick.w / pick.n : 0.5, sims, ms: Date.now() - t0 };
+  }
+  return { cdist, chainOf, dist, search };
+}
+
+// online fair play (adapter.sides): replays a full move list from the start with the rules of place()/swap().
+// Returns the colour that made each move, or null if a move is illegal. Uses only local variables: page state is not touched.
+// The swap is always allowed after red's first stone (online play forces swapRule = true).
+function replaySides(list) {
+  const b = new Int8Array(121); let t = 1, swapOpen = false, over = false; const out = [];
+  for (const m of list) {
+    if (over || !Number.isInteger(m) || m < -1 || m > 120) return null;
+    if (m === -1) {
+      if (!swapOpen) return null;
+      const s = b.indexOf(1), r = (s / 11) | 0, c = s % 11, to = c * 11 + r;
+      out.push(t); b[s] = 0; b[to] = -1; swapOpen = false; t = 1;
+      continue;
+    }
+    if (b[m] !== 0) return null;
+    out.push(t); b[m] = t;
+    if (E.chainOf(b, t)) over = true;
+    swapOpen = out.length === 1;
+    t = -t;
+  }
+  return out;
+}
+
+// ---------- app ----------
+const E = ENGINE();
+const LEVELS = { easy: { time: 300, pick: 5 }, normal: { time: 1000 }, hard: { time: 2500 } };
+const LEVEL_NAME = Object.keys(LEVELS);      // tools/hex-arena.mjs reads the levels up to this line
+// a position: b[cell] = 1 for seat 0 (moves first, joins top and bottom), -1 for seat 1 (joins left and right). open: only the first stone
+// lies there, so it may be taken over (code -1). A position always allows that move, saved and online games need it; rule says whether it is offered
+const { mirror, name } = HexScene, ai = AIKit.host(ENGINE), eye = AIKit.host(ENGINE), sideOf = seat => seat ? -1 : 1;
+let swapRule = true; try { swapRule = localStorage.getItem('hex-swap') !== '0'; } catch { }
+const start = first => ({ b: new Int8Array(121), turn: first ? 1 : 0, over: null, last: -1, line: null, swap: null, n: 0, open: false, rule: swapRule });
+const may = (s, k) => s.over === null && (k === -1 ? s.open : Number.isInteger(k) && k >= 0 && k < 121 && !s.b[k]), offered = s => s.open && (s.rule || Stage.now?.game?.mode === 'online');
+function next(s, k) {
+  if (!may(s, k)) return null; const b = Int8Array.from(s.b), p = sideOf(s.turn), q = { ...s, b, turn: 1 - s.turn, n: s.n + 1, open: false, swap: null };
+  if (k === -1) { const from = s.last, to = mirror(from); b[from] = 0; b[to] = p; return { ...q, last: to, swap: { from, to } }; }
+  b[k] = p; const line = E.chainOf(b, p); return { ...q, last: k, open: s.n === 0 && s.turn === 0, line: line && line.reverse(), over: line ? s.turn : null };
+}
+Stage.field('스왑 규칙', [['1', '허용'], ['0', '없음']], () => swapRule ? '1' : '0', v => { swapRule = v === '1'; try { localStorage.setItem('hex-swap', v); } catch { } },
+  () => swapRule ? '나중에 두는 쪽이 첫 돌을 자기 돌로 바꿀 수 있어요' : '먼저 두는 쪽이 꽤 유리해요');
+
+// what the search thinks of a position, as log-odds of seat 0. It answers a forced move without a number, so that one is played and the next position asked.
+// Before the end its favourite wins only a little more often than not: enough for a bar, not for calling a move a mistake (vague)
+const look = [null, { time: 130 }, { time: 450 }];
+async function worth(b, p, o) {
+  b = Int8Array.from(b); let best = null;
+  for (let i = 0; i < 14; i++) {
+    const r = await eye.ask('search', Array.from(b), p, o); if (!r) return null; best ??= r.move;
+    if (r.winRate !== undefined) { const w = Math.max(.02, Math.min(.98, r.winRate)); return { x: p*Math.log(w/(1 - w)), best }; }
+    b[r.move] = p; if (E.chainOf(b, p)) return { x: p*6, best }; p = -p;
+  }
+  return { x: 0, best };
+}
+let take = null;      // the swap, played like any other move
+const colours = (s, c) => Array.from(s.b, v => v ? c[v > 0 ? 0 : 1] : -1);
+
+Stage.mount({
+  id: 'hex', title: '헥스', second: '회색', colors: [1, -1], store: 'hex-', turns: false, place: true, calm: 700, settle: 2100, pace: 620, knock: 'put', reason: 'connect', vague: true,
+  foes: {
+    easy: { power: 1, color: '#7fb48a', sign: '<path d="M12 5l6.100 3.500v7L12 19l-6.100-3.500v-7z"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '괜찮은 자리 몇 곳 중에 아무 데나 골라서 자주 새요' },
+    normal: { power: 3, color: '#5b9bff', sign: '<path d="M12 5l6.100 3.500v7L12 19l-6.100-3.500v-7z"/><path d="M12 5l6.100 3.500v7L12 19z" fill="currentColor"/>', good: '한 수로 이어지는 자리는 놓치지 않아요', bad: '짧게 생각해요. 멀리서 미리 놓아 둔 돌에 약해요' },
+    hard: { power: 4, color: '#a78bfa', sign: '<path d="M12 5l6.100 3.500v7L12 19l-6.100-3.500v-7z" fill="currentColor"/>', good: '한 수마다 끝까지 수없이 둬 보고 골라요', bad: '변을 따라 길게 쫓고 쫓기는 싸움은 늦게 알아채요' },
+  },
+  start, next, any(s) { const can = []; s.b.forEach((v, k) => { if (!v) can.push(k); }); return can[Math.floor(Math.random()*can.length)]; }, key: s => s.turn + (s.open ? '*' : '/') + s.b.join(''), text: k => k === -1 ? '스왑' : name(k),
+  tally(s, seat) {
+    if (s.over !== null) return { n: seat === s.over ? 0 : 99, text: seat === s.over ? '이음' : '끊김', title: seat === s.over ? '이음' : '끊김' };
+    const n = E.dist(s.b, sideOf(seat)); return { n, text: n + '칸', title: `이으려면 적어도 ${n}칸`, state: s.turn === seat && offered(s) ? '첫 돌을 바꿔 가져올 수 있어요' : '' };
+  },
+  // older records of two players: the second colour may have begun, and nothing says so but who joined their sides
+  from(r) { const run = first => (r.moves || []).reduce((s, k) => s && next(s, k), start(first)), s = r.mode === 'local' && run(0); return r.mode === 'local' && (!s || s.over !== (r.result === 'p1' ? 0 : 1)) && run(1) ? 1 : 0; },
+
+  ask: async (s, level) => offered(s) && E.cdist(s.last) <= 2 ? -1 : (await ai.ask('search', Array.from(s.b), sideOf(s.turn), LEVELS[level]))?.move,
+  stop() { ai.cancel(); },
+  async judge(s, k) {
+    if (s.over !== null) return { x: s.over ? -6 : 6, sure: true }; if (!s.n) return { x: 0 };
+    const r = await worth(s.b, sideOf(s.turn), look[k]); if (!r || !offered(s)) return r;
+    return r.x > 0 ? { x: -r.x, best: -1 } : r;      // the stone is worth as much to whoever takes it over
+  },
+  scene(s, prev, k, ui) {
+    const c = [ui.color(0), ui.color(1)], hot = ui.hot ?? -1;
+    return { b: colours(s, c), goal: c, last: s.last, hot, cross: ui.cross, to: ui.can && offered(s) ? mirror(s.last) : -1, swap: s.swap && { ...s.swap, a: c[0], b: c[1] }, line: s.line };
+  },
+  flat: HexScene.flat, coords: HexScene.coords, picture: (s, home, S) => HexScene.picture(colours(s, [home, 1 - home]), S, [home, 1 - home]),
+  say(k, s) { const to = k === -1 ? mirror(s.last) : k, a = HexScene.at(to), b = HexScene.at(s.last < 0 ? to : s.last); return { at: [[...a, HexScene.PITCH]], ways: k === -1 && to !== s.last ? [[...b, ...a]] : [], word: k === -1 ? '스왑' : '' }; },
+  art: HexScene, demo: [14,72,41,81,80,91,90,101,100,38,70,58,60,110,111,19,48,49,59,37,50,28,20,10,9,30,31,40,51], demoFrom: 5,
+  hand(api) { take = () => api.play(-1); return HexScene.hand(api, { can: (s, k) => k >= 0 && may(s, k), look(s) { const h = Stage.now.home, c = [h, 1 - h]; return { b: colours(s, c), turn: c[s.turn], goal: c }; } }); },
+  keys: [{ id: 'swapBtn', label: () => '스왑', show: offered, on: s => s.open, run() { take(); } }],
+  sides: list => replaySides(list),
+});
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>

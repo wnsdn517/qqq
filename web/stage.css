@@ -1,0 +1,75 @@
+/* The pages made by stage.js (reversi, amazons, abalone): what they add to common.css and quoridor.css */
+#board, #board * { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; outline: none; user-select: none; -webkit-user-select: none; }
+#moveList { overflow-x: hidden; container-type: inline-size; }
+@container (max-width: 380px) { .moves-list.long .mv { padding: 0 8px; } .moves-list.long .mv:has(.nag) .tm { display: none; } }      /* a long move with a mark leaves no room for its time */
+#board { transition: opacity .28s ease, transform .45s cubic-bezier(.2,.8,.2,1); touch-action: none; }
+#board.rotated { transform: rotate(180deg); }
+#board { overflow: visible; }      /* the numbers beside a board seen at a slant */
+.board-wrap { position: relative; }
+.board-wrap.over #board { filter: saturate(.55); transition: filter .5s; }
+.coord text { font-size: 11px; font-weight: 700; fill: var(--ink); opacity: .38; text-anchor: middle; pointer-events: none; transform-box: fill-box; transform-origin: center; }
+#board.rotated .coord text { transform: rotate(180deg); } body.setup .coord { display: none; } .coord .tiny { font-size: 9px; }
+
+/* the second colour is pale stone where the pieces are round: blue against stone, never red */
+body.pale { --p2: var(--stone); --p2-soft: light-dark(rgb(58 64 75 / .11), rgb(230 233 239 / .14)); }
+
+/* two players: each side can go to the AI */
+.seat-ai { flex: none; height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.seat-ai:hover { border-color: var(--dim); background: var(--surface); }
+.count.walls .pips i.on { background: var(--c); }
+
+/* the line under the board */
+.status.plain { padding: 6px 14px; min-height: 0; font-size: 13px; border-radius: 14px; border-color: transparent; background: var(--surface); box-shadow: 0 2px 10px rgb(0 0 0 / .18); cursor: pointer; }
+.status.gone, .status.dock.quiet, .state:empty { display: none; }
+/* a pass, told in the two bars: the stone of the side that is skipped turns into an arrow over a stone (the motion is passRun of stage.js) */
+.seat-bar .state.told { font-size: 14px; font-weight: 700; color: var(--ink); }
+.seat-bar.rest .chip .cd { transform: scale(0); }
+.seat-bar.rest .chip::before { content: ''; position: absolute; inset: -5px; background: var(--c); -webkit-mask: var(--skip) center/contain no-repeat; mask: var(--skip) center/contain no-repeat;
+  --skip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3.500 13.500a8.500 8.500 0 0 1 16-3.200M20.500 4.500v6.200h-6.200' fill='none' stroke='%23000' stroke-width='2.500' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='12' cy='17' r='3.400'/%3E%3C/svg%3E"); }
+@media (prefers-reduced-motion: reduce) { .seat-bar.rest .chip .cd { transition: none; } }
+body.recording .toolbar { display: none; }
+body:not(.recording) .toolbar { animation: menuUp .28s var(--ease-out) both; }
+@keyframes menuUp { from { opacity: 0; transform: translateY(14px); } }
+body.recording #barBot { order: 1; } body.recording #status { order: 2; }
+body.scene .status.dock.result { background: none; }      /* the board leans back above it, so nothing shines through */
+@media (min-width: 900px) { body:not(.scene) .status.dock.result { padding: 6px 4px 8px; } body:not(.scene) .status.dock.result #statusText b { font-size: 30px; } }      /* the flat board does not lean back: the result keeps off its last row */
+.vw-pick .btn { flex: 1; min-width: 0; padding-inline: 8px; }
+/* the player of past positions: the move has the line to itself, what is said about it the next one */
+.vw-now { flex-wrap: wrap; row-gap: 0; } .vw-now b { white-space: nowrap; font-size: 20px; }
+.vw-mark { order: 9; flex: 0 0 100%; min-height: 18px; line-height: 18px; }
+@media (min-width: 900px) {
+  body.viewing:not(.setup) .rail { gap: 18px; padding-top: 76px; }
+  body:not(.setup) .rail > .viewer { padding: 10px 16px 14px; }
+  .rail:has(> .eval:not([hidden])) .vw-range { display: none; }      /* the curve above is pressed and dragged the same way */
+  .vw-keys { margin-top: 4px; } .vw-keys button { width: 42px; height: 42px; } .vw-keys .play, .vw-keys .play:hover:not(:disabled) { width: 46px; height: 46px; }
+  .rail > .viewer > .vw-acts { margin-top: 8px; } .rail > .viewer > .vw-acts .btn { min-height: 40px; }
+}
+
+/* the review names the two moves on the board (.say of quoridor.css) */
+.says { pointer-events: none; } .says .c0 { --m: var(--p1); } .says .c1 { --m: var(--p2); } .says .shot { stroke-dasharray: 1 11; stroke-width: 5; } .says .end { fill: color-mix(in srgb, var(--m) 45%, transparent); stroke-width: 3; }
+
+/* the flat board, when the scene is off or cannot run */
+.flat .bed { fill: light-dark(#dfe3ea, #171a20); } .flat .cell { fill: light-dark(#f6f7f9, #262a32); } .flat .cell.odd { fill: light-dark(#eceef3, #21252c); }
+.flat .was { fill: color-mix(in srgb, var(--k) 30%, light-dark(#f6f7f9, #262a32)); } .flat .can { fill: var(--k); opacity: .5; }
+.c0 { --k: var(--p1); } .c1 { --k: var(--p2); } .flat .pc { fill: var(--k); } .flat .pc.dim { opacity: .35; } .flat .pc.ghost { opacity: .45; }
+.flat .rim { fill: none; stroke: color-mix(in srgb, var(--k) 72%, light-dark(#fff, #000)); stroke-width: 2.4; } .flat .pick { fill: none; stroke: var(--ink); stroke-width: 3; }
+.flat .aim { stroke: var(--ink); stroke-width: 3; stroke-linecap: round; opacity: .55; fill: none; }
+
+/* boards of lines and holes (gomoku, connect6, pente, go, fourrow) */
+:is(.flat, .st-pic) .ln { fill: none; stroke: light-dark(#a9b0bd, #0f1216); } .flat .ln { stroke-width: 1.3; } .st-pic .ln { stroke-width: .5; } .flat .star { fill: light-dark(#8d95a4, #0f1216); }
+.flat .last { fill: none; stroke: light-dark(#fff, #10141b); stroke-width: 2; } .flat .last.c0 { stroke: #fff; } .flat .own { fill: var(--k); } .flat .ban { fill: none; stroke: var(--dim); stroke-width: 1.8; } .flat .row { fill: none; stroke: var(--ink); stroke-width: 4; stroke-linecap: round; opacity: .8; }
+.flat path.aim { stroke: var(--k); stroke-width: 2; opacity: .8; } .flat .hole, .st-pic .hole { fill: light-dark(#c3c9d4, #14171c); }
+#passBtn { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 6.500 12.500 12 5 17.500zM17.500 6.500v11'/%3E%3C/svg%3E"); } @media (max-width: 899px) { #passBtn { order: 1; } }
+.glass { position: absolute; z-index: 6; width: 116px; height: 116px; margin: -58px 0 0 -58px; border-radius: 50%; overflow: hidden; pointer-events: none; background: light-dark(#f6f7f9, #262a32); box-shadow: 0 0 0 2px var(--line-strong), 0 10px 28px rgb(0 0 0 / .4); } .glass svg { display: block; width: 100%; height: 100%; }
+@media (max-width: 899px) { .field.extra { display: flex; align-items: center; gap: 14px; } .field.extra[hidden] { display: none; } .field.extra .field-h { margin: 0; } .field.extra .seg { flex: 1; } .field.extra:has(.field-told) { flex-wrap: wrap; row-gap: 6px; } .field-told { flex: 1 0 100%; } }
+.field-told { margin: 8px 2px 0; font-size: 13px; line-height: 1.45; color: var(--dim); word-break: keep-all; } @media (max-width: 899px) { .field-told { margin: 0 2px; } }
+.toolbar .tb[hidden] { display: none; }
+
+/* the records: the last position of each game, and in the lobby of numbers how everyone does */
+.st-pic .sq.odd { fill: light-dark(#e2e6ec, #1c2027); } .gl { fill: var(--gl, #f4f8ff); } .gl.c1 { --gl: light-dark(#fff, #14181f); }
+.st-pic .sq { fill: light-dark(#f6f7f9, #262a32); } .st-pic .pc { fill: var(--k); } :is(.flat, .st-pic) .rock { fill: color-mix(in srgb, var(--k, var(--stone)) 40%, light-dark(#5a6270, #aeb4c0)); }
+.st-pic .pcs { opacity: 0; transform: translateY(3px); } .in .st-pic .pcs, .rb-none .pcs { opacity: 1; transform: none; transition: opacity .45s var(--d, 0ms), transform .6s cubic-bezier(.2,.8,.2,1) var(--d, 0ms); }
+.st-all { margin: 6px 0 0; font-size: 14px; color: var(--dim); }
+@media (prefers-reduced-motion: reduce) { body:not(.recording) .toolbar { animation: none; } .st-pic .pcs { opacity: 1; transform: none; transition: none; } }
+/* a long name takes a second line upwards, not down behind the settings */
+@media (max-width: 899px) and (min-height: 521px) { body.setup .app > header > h1 { top: calc(var(--hero) - 10px); translate: 0 -100%; } }

@@ -1,0 +1,582 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>라인스 오브 액션</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0d0f12">
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script>{ let t = 'dark'; try { t = localStorage.getItem('qqq-q-theme') || t; } catch {} if (t !== 'auto') document.documentElement.dataset.theme = t; }</script>
+<script src="../i18n.js" data-dict="loa"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='qjzS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='qjzb' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%2386b6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23qjzS)'/%3E%3Cpath d='M14 46L50 18' fill='none' stroke='%23434c5d' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='14' cy='46' r='7.5' fill='url(%23qjzb)'/%3E%3Ccircle cx='32' cy='32' r='7.5' fill='url(%23qjzb)'/%3E%3Cg%3E%3Ccircle cx='50' cy='18' r='7.5' fill='url(%23qjzb)'/%3E%3C/g%3E%3C/svg%3E">
+</head>
+<body class="setup pale" style="--vt-title: title-loa">
+<script src="../odds.js"></script>
+<script src="../stage.js"></script>
+<script>Stage.page({ title: '라인스 오브 액션', label: '라인스 오브 액션 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qjzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qjzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qjzS)"/><path d="M14 46L50 18" fill="none" stroke="#434c5d" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="14" cy="46" r="7.5" fill="url(#qjzb)"/><circle cx="32" cy="32" r="7.5" fill="url(#qjzb)"/><g class="a1"><circle cx="50" cy="18" r="7.5" fill="url(#qjzb)"/></g></svg>' });</script>
+<script src="../stage-scene.js"></script>
+<script src="../men-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
+<script>
+// ---------- engine (also runs inside the worker) ----------
+// ENGINE-BEGIN
+function ENGINE() {
+  const DR = [-1, -1, -1, 0, 0, 1, 1, 1], DC = [-1, 0, 1, -1, 1, -1, 0, 1];
+  const WIN = 1000000;
+  // RAYS[s*8+d]: squares from s in direction d, up to the edge (opposite direction of d is 7-d)
+  const RAYS = [];
+  for (let s = 0; s < 64; s++) for (let d = 0; d < 8; d++) {
+    const arr = []; let r = s >> 3, c = s & 7;
+    r += DR[d]; c += DC[d];
+    while (r >= 0 && r < 8 && c >= 0 && c < 8) { arr.push(r * 8 + c); r += DR[d]; c += DC[d]; }
+    RAYS[s * 8 + d] = arr;
+  }
+  // MIN[n]: smallest possible sum of distances to the centre for n pieces (concentration baseline)
+  const MIN = new Float64Array(65);
+  {
+    const cs = []; for (let s = 0; s < 64; s++) cs.push(Math.hypot((s >> 3) - 3.5, (s & 7) - 3.5));
+    cs.sort((a, b) => a - b); let acc = 0; for (let n = 1; n <= 64; n++) { acc += cs[n - 1]; MIN[n] = acc; }
+  }
+  // Zobrist keys (deterministic)
+  let a0 = 0x2545F491;
+  const rg = () => { a0 |= 0; a0 = a0 + 0x6D2B79F5 | 0; let t = Math.imul(a0 ^ a0 >>> 15, 1 | a0); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return (t ^ t >>> 14) | 0; };
+  const Z1 = new Int32Array(128), Z2 = new Int32Array(128);
+  for (let i = 0; i < 128; i++) { Z1[i] = rg(); Z2[i] = rg(); }
+  const ZS1 = rg(), ZS2 = rg();   // side to move = white (-1)
+
+  function newBoard() {
+    const b = new Int8Array(64);
+    for (let c = 1; c <= 6; c++) { b[c] = 1; b[56 + c] = 1; }
+    for (let r = 1; r <= 6; r++) { b[r * 8] = -1; b[r * 8 + 7] = -1; }
+    return b;
+  }
+  // legal targets of the piece on s for colour p (a move is legal iff exactly n = pieces on the whole line steps away)
+  function targets(b, s, p) {
+    const out = [];
+    if (b[s] !== p) return out;
+    for (let d = 0; d < 8; d++) {
+      const ray = RAYS[s * 8 + d], op = RAYS[s * 8 + (7 - d)];
+      let n = 1;
+      for (let k = 0; k < ray.length; k++) if (b[ray[k]]) n++;
+      for (let k = 0; k < op.length; k++) if (b[op[k]]) n++;
+      if (n > ray.length) continue;
+      const t = ray[n - 1];
+      if (b[t] === p) continue;
+      let ok = true;
+      for (let k = 0; k < n - 1; k++) if (b[ray[k]] === -p) { ok = false; break; }
+      if (ok) out.push(t);
+    }
+    return out;
+  }
+  function moves(b, p, order) {
+    const out = [];
+    let cr = 0, cc = 0, n = 0;
+    for (let s = 0; s < 64; s++) if (b[s] === p) { cr += s >> 3; cc += s & 7; n++; }
+    for (let s = 0; s < 64; s++) if (b[s] === p) for (const t of targets(b, s, p)) out.push(s * 64 + t);
+    if (order && out.length > 1) {
+      const cR = cr / n, cC = cc / n;
+      const key = m => { const t = m & 63; return (b[t] === -p ? 0 : 1000) + Math.hypot((t >> 3) - cR, (t & 7) - cC) * 10; };
+      const k = out.map(m => [key(m), m]); k.sort((x, y) => x[0] - y[0]); return k.map(x => x[1]);
+    }
+    return out;
+  }
+  function countMoves(b, p) { let n = 0; for (let s = 0; s < 64; s++) if (b[s] === p) n += targets(b, s, p).length; return n; }
+  // number of separate 8-neighbour groups of colour p
+  function groupCount(b, p) {
+    const seen = new Uint8Array(64); let n = 0;
+    const stack = new Int8Array(64);
+    for (let s = 0; s < 64; s++) {
+      if (b[s] !== p || seen[s]) continue;
+      n++; let sp = 0; stack[sp++] = s; seen[s] = 1;
+      while (sp) {
+        const q = stack[--sp], qr = q >> 3, qc = q & 7;
+        for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+          const r = qr + dr, c = qc + dc;
+          if (r < 0 || r > 7 || c < 0 || c > 7) continue;
+          const x = r * 8 + c;
+          if (!seen[x] && b[x] === p) { seen[x] = 1; stack[sp++] = x; }
+        }
+      }
+    }
+    return n;
+  }
+  function mk(b, m) { const nb = b.slice(); const f = m >> 6, t = m & 63; nb[t] = nb[f]; nb[f] = 0; return nb; }
+  // simple evaluation (used by the weak level only)
+  function evaluate(b, p) {
+    const val = q => {
+      let n = 0, sr = 0, sc = 0;
+      for (let s = 0; s < 64; s++) if (b[s] === q) { n++; sr += s >> 3; sc += s & 7; }
+      if (!n) return -WIN;
+      const cr = sr / n, cc = sc / n; let spread = 0, cen = 0;
+      for (let s = 0; s < 64; s++) if (b[s] === q) {
+        const r = s >> 3, c = s & 7;
+        spread += Math.hypot(r - cr, c - cc);
+        cen += (3.5 - Math.abs(r - 3.5)) + (3.5 - Math.abs(c - 3.5));
+      }
+      const g = groupCount(b, q);
+      return -12 * (spread - MIN[n]) - 60 * (g - 1) + cen;
+    };
+    return val(p) - val(-p) + 3 * (countMoves(b, p) - countMoves(b, -p));
+  }
+  // position key (board + side to move) used for the repetition rule and opt.history
+  function zob(b, p) {
+    let h1 = p === 1 ? 0 : ZS1, h2 = p === 1 ? 0 : ZS2;
+    for (let s = 0; s < 64; s++) { const v = b[s]; if (v) { const i = s * 2 + (v === 1 ? 0 : 1); h1 ^= Z1[i]; h2 ^= Z2[i]; } }
+    return [h1, h2];
+  }
+  const keyOf = (h1, h2) => (h1 & 0x7fffffff) * 2097152 + (h2 & 0x1fffff);
+  function key(b, p) { const h = zob(b, p); return keyOf(h[0], h[1]); }
+
+  // ================= fast search core (make/unmake on one board) =================
+  // directions 0..7; line type of direction d: 0 row, 1 column, 2 diagonal (r-c), 3 anti-diagonal (r+c)
+  const SR = [0, 0, 1, -1, 1, -1, 1, -1], SC = [1, -1, 0, 0, 1, -1, -1, 1], LTY = [0, 0, 1, 1, 2, 2, 3, 3];
+  const LINE = new Uint8Array(256);           // LINE[s*4+lt] -> counter index
+  const TGT = new Int8Array(64 * 8 * 9).fill(-1);   // TGT[(s*8+d)*9+n]: square n steps away or -1
+  const NB = new Int8Array(64 * 9).fill(-1);  // neighbours, -1 terminated
+  const PST = new Int32Array(64), RING = new Int8Array(64);
+  for (let s = 0; s < 64; s++) {
+    const r = s >> 3, c = s & 7;
+    LINE[s * 4] = r; LINE[s * 4 + 1] = 8 + c; LINE[s * 4 + 2] = 16 + r - c + 7; LINE[s * 4 + 3] = 31 + r + c;
+    for (let d = 0; d < 8; d++) for (let n = 1; n <= 8; n++) {
+      const rr = r + SR[d] * n, cc = c + SC[d] * n;
+      if (rr >= 0 && rr < 8 && cc >= 0 && cc < 8) TGT[(s * 8 + d) * 9 + n] = rr * 8 + cc;
+    }
+    let k = 0;
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      if (!dr && !dc) continue;
+      const rr = r + dr, cc = c + dc;
+      if (rr >= 0 && rr < 8 && cc >= 0 && cc < 8) NB[s * 9 + k++] = rr * 8 + cc;
+    }
+    RING[s] = Math.max(Math.abs(r - 3.5), Math.abs(c - 3.5)) - 0.5;   // 0 centre .. 3 edge
+    PST[s] = [12, 8, 3, -6][RING[s]] + ((r === 0 || r === 7) && (c === 0 || c === 7) ? -6 : 0);
+  }
+  // MINC[n]: least possible sum of Chebyshev distances of n pieces around one square
+  const MINC = new Int32Array(13);
+  { let acc = 0; const ds = [0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2]; for (let n = 1; n <= 12; n++) { acc += ds[n - 1]; MINC[n] = acc; } }
+
+  const B = new Int8Array(64), CNT = new Int8Array(46), NPC = new Int32Array(3);   // NPC[1] black, NPC[2] white
+  let H1 = 0, H2 = 0;
+  const pidx = p => p === 1 ? 1 : 2;
+  function setup(arr, p) {
+    CNT.fill(0); NPC.fill(0);
+    for (let s = 0; s < 64; s++) {
+      B[s] = arr[s];
+      if (B[s]) { for (let lt = 0; lt < 4; lt++) CNT[LINE[s * 4 + lt]]++; NPC[pidx(B[s])]++; }
+    }
+    const h = zob(B, p); H1 = h[0]; H2 = h[1];
+  }
+  function gen(p, out, o) {
+    for (let s = 0; s < 64; s++) {
+      if (B[s] !== p) continue;
+      const s4 = s * 4, s8 = s * 8;
+      for (let d = 0; d < 8; d++) {
+        const n = CNT[LINE[s4 + LTY[d]]], base = (s8 + d) * 9;
+        const t = TGT[base + n];
+        if (t < 0 || B[t] === p) continue;
+        let ok = true;
+        for (let k = 1; k < n; k++) if (B[TGT[base + k]] === -p) { ok = false; break; }
+        if (ok) out[o++] = s << 6 | t;
+      }
+    }
+    return o;
+  }
+  // count moves; captures count extra, moves onto the edge less
+  function mobility(p) {
+    let m = 0;
+    for (let s = 0; s < 64; s++) {
+      if (B[s] !== p) continue;
+      const s4 = s * 4, s8 = s * 8;
+      for (let d = 0; d < 8; d++) {
+        const n = CNT[LINE[s4 + LTY[d]]], base = (s8 + d) * 9;
+        const t = TGT[base + n];
+        if (t < 0 || B[t] === p) continue;
+        let ok = true;
+        for (let k = 1; k < n; k++) if (B[TGT[base + k]] === -p) { ok = false; break; }
+        if (ok) m += (B[t] ? 2 : 1) * (RING[t] === 3 ? 1 : 2);
+      }
+    }
+    return m;
+  }
+  function doMove(m, p) {
+    const f = m >> 6, t = m & 63, cap = B[t];
+    B[f] = 0;
+    for (let lt = 0; lt < 4; lt++) CNT[LINE[f * 4 + lt]]--;
+    const zf = f * 2 + (p === 1 ? 0 : 1), zt = t * 2 + (p === 1 ? 0 : 1);
+    H1 ^= Z1[zf] ^ Z1[zt] ^ ZS1; H2 ^= Z2[zf] ^ Z2[zt] ^ ZS2;
+    if (cap) { NPC[pidx(cap)]--; const zc = t * 2 + (cap === 1 ? 0 : 1); H1 ^= Z1[zc]; H2 ^= Z2[zc]; }
+    else for (let lt = 0; lt < 4; lt++) CNT[LINE[t * 4 + lt]]++;
+    B[t] = p;
+    return cap;
+  }
+  function undoMove(m, p, cap) {
+    const f = m >> 6, t = m & 63;
+    B[t] = cap; B[f] = p;
+    for (let lt = 0; lt < 4; lt++) CNT[LINE[f * 4 + lt]]++;
+    const zf = f * 2 + (p === 1 ? 0 : 1), zt = t * 2 + (p === 1 ? 0 : 1);
+    H1 ^= Z1[zf] ^ Z1[zt] ^ ZS1; H2 ^= Z2[zf] ^ Z2[zt] ^ ZS2;
+    if (cap) { NPC[pidx(cap)]++; const zc = t * 2 + (cap === 1 ? 0 : 1); H1 ^= Z1[zc]; H2 ^= Z2[zc]; }
+    else for (let lt = 0; lt < 4; lt++) CNT[LINE[t * 4 + lt]]--;
+  }
+  const STK = new Int8Array(64), SEEN = new Int32Array(64); let seenMark = 0;
+  function conn(p) {
+    const n = NPC[pidx(p)]; if (n <= 1) return true;
+    let s0 = 0; while (B[s0] !== p) s0++;
+    const mark = ++seenMark; let sp = 0, cnt = 1; STK[sp++] = s0; SEEN[s0] = mark;
+    while (sp) {
+      const q = STK[--sp] * 9;
+      for (let k = 0; k < 8; k++) {
+        const x = NB[q + k]; if (x < 0) break;
+        if (B[x] === p && SEEN[x] !== mark) { SEEN[x] = mark; cnt++; STK[sp++] = x; }
+      }
+    }
+    return cnt === n;
+  }
+  function groups(p) {
+    const mark = ++seenMark; let g = 0;
+    for (let s = 0; s < 64; s++) {
+      if (B[s] !== p || SEEN[s] === mark) continue;
+      g++; let sp = 0; STK[sp++] = s; SEEN[s] = mark;
+      while (sp) {
+        const q = STK[--sp] * 9;
+        for (let k = 0; k < 8; k++) {
+          const x = NB[q + k]; if (x < 0) break;
+          if (B[x] === p && SEEN[x] !== mark) { SEEN[x] = mark; STK[sp++] = x; }
+        }
+      }
+    }
+    return g;
+  }
+  // QE[top<<8|bottom]: q1 - q3 - 2*qd over the 2x2 windows between two row masks (borders included)
+  const QE = new Int8Array(65536);
+  for (let tp = 0; tp < 256; tp++) for (let bt = 0; bt < 256; bt++) {
+    let v = 0;
+    for (let c = -1; c < 8; c++) {
+      const a = c >= 0 ? (tp >> c) & 1 : 0, bb = c < 7 ? (tp >> (c + 1)) & 1 : 0;
+      const cl = c >= 0 ? (bt >> c) & 1 : 0, dd = c < 7 ? (bt >> (c + 1)) & 1 : 0;
+      const k = a + bb + cl + dd;
+      if (k === 1) v++; else if (k === 3) v--; else if (k === 2 && a === dd) v -= 2;
+    }
+    QE[tp << 8 | bt] = v;
+  }
+  const ROWM = new Int32Array(10), PL = new Int8Array(16);
+  // per-side static value
+  function sideVal(p) {
+    let n = 0, sr = 0, sc = 0, pst = 0;
+    ROWM.fill(0);
+    for (let s = 0; s < 64; s++) if (B[s] === p) { PL[n++] = s; sr += s >> 3; sc += s & 7; pst += PST[s]; ROWM[(s >> 3) + 1] |= 1 << (s & 7); }
+    if (!n) return 0;
+    const cr = Math.round(sr / n), cc = Math.round(sc / n);
+    let sum = 0;
+    for (let i = 0; i < n; i++) { const s = PL[i], dr = (s >> 3) - cr, dc = (s & 7) - cc; sum += Math.max(dr < 0 ? -dr : dr, dc < 0 ? -dc : dc); }
+    const extra = sum - MINC[n];
+    let e4 = 0;
+    for (let r = 0; r < 9; r++) e4 += QE[ROWM[r] << 8 | ROWM[r + 1]];
+    const euler = e4 / 4;
+    const g = groups(p);
+    const comC = Math.max(Math.abs(sr / n - 3.5), Math.abs(sc / n - 3.5));
+    return -W_CONC * extra / Math.sqrt(n) * 4 - W_GRP * (g - 1) - W_EUL * (euler - 1) + W_PST * pst / n - W_COM * comC + W_MOB * mobility(p);
+  }
+  let W_CONC = 30, W_GRP = 25, W_EUL = 12, W_PST = 3, W_COM = 8, W_MOB = 6, W_TEMPO = 15;
+  function evalSide(p) { return sideVal(p) - sideVal(-p) + W_TEMPO; }
+
+  // transposition table
+  const TB = 20, TS = 1 << TB, TM = TS - 1;
+  const TK = new Int32Array(TS), TV = new Int32Array(TS), TMV = new Int16Array(TS), TD = new Int8Array(TS), TF = new Int8Array(TS);
+  const MAXP = 64;
+  const MV = new Int32Array(MAXP * 128), SCR = new Int32Array(MAXP * 128);
+  const KIL = new Int32Array(MAXP * 2), HIST = new Int32Array(2 * 4096);
+  const PATH1 = new Int32Array(MAXP + 2), PATH2 = new Int32Array(MAXP + 2);
+  let nodes = 0, deadline = 0, aborted = false, repHits = 0;
+  let histSet = null;
+
+  function isRep(ply) {
+    for (let i = ply - 2; i >= 0; i--) if (PATH1[i] === H1 && PATH2[i] === H2) return true;
+    return histSet !== null && histSet.has(keyOf(H1, H2));
+  }
+  function pvs(p, depth, alpha, beta, ply, allowNull) {
+    if ((++nodes & 1023) === 0 && Date.now() > deadline) aborted = true;
+    if (aborted) return 0;
+    PATH1[ply] = H1; PATH2[ply] = H2;
+    if (ply > 0 && isRep(ply)) { repHits++; return 0; }
+    if (ply >= MAXP - 1) return evalSide(p);
+    // mate distance pruning
+    if (alpha < -WIN + ply) alpha = -WIN + ply;
+    if (beta > WIN - ply - 1) beta = WIN - ply - 1;
+    if (alpha >= beta) return alpha;
+    const idx = H1 & TM;
+    let ttMove = 0;
+    if (TK[idx] === H2) {
+      ttMove = TMV[idx];
+      if (TD[idx] >= depth) {
+        let v = TV[idx];
+        if (v > WIN - 1000) v -= ply; else if (v < -WIN + 1000) v += ply;
+        const f = TF[idx];
+        if (f === 0 || (f === 1 && v >= beta) || (f === 2 && v <= alpha)) return v;
+      }
+    }
+    if (depth <= 0) return evalSide(p);
+    const pv = beta - alpha > 1;
+    const base = ply * 128;
+    let n = gen(p, MV, base) - base;
+    if (!n) {
+      if (gen(-p, MV, base) === base) return 0;
+      H1 ^= ZS1; H2 ^= ZS2;
+      const v = -pvs(-p, depth - 1, -beta, -alpha, ply + 1, false);
+      H1 ^= ZS1; H2 ^= ZS2;
+      return v;
+    }
+    const rep0 = repHits;
+    // null move
+    if (allowNull && !pv && depth >= 3 && Math.abs(beta) < WIN - 1000) {
+      const se = evalSide(p);
+      if (se >= beta) {
+        H1 ^= ZS1; H2 ^= ZS2;
+        const v = -pvs(-p, depth - 3, -beta, -beta + 1, ply + 1, false);
+        H1 ^= ZS1; H2 ^= ZS2;
+        if (aborted) return 0;
+        if (v >= beta && v < WIN - 1000) return v;
+      }
+    }
+    // order: tt move, captures, killers, history
+    const hb = p === 1 ? 0 : 4096, k0 = KIL[ply * 2], k1 = KIL[ply * 2 + 1];
+    for (let i = 0; i < n; i++) {
+      const m = MV[base + i];
+      let sc = HIST[hb + m];
+      if (m === ttMove) sc = 1 << 30;
+      else if (B[m & 63]) sc += 1 << 24;
+      else if (m === k0) sc += 1 << 23;
+      else if (m === k1) sc += 1 << 22;
+      SCR[base + i] = sc;
+    }
+    const a0 = alpha;
+    let best = -WIN - 1, bestM = 0;
+    for (let i = 0; i < n; i++) {
+      // selection sort step
+      let bi = i, bs = SCR[base + i];
+      for (let j = i + 1; j < n; j++) if (SCR[base + j] > bs) { bs = SCR[base + j]; bi = j; }
+      const m = MV[base + bi]; MV[base + bi] = MV[base + i]; MV[base + i] = m;
+      SCR[base + bi] = SCR[base + i];
+      const cap = doMove(m, p);
+      let v;
+      if (conn(p)) v = WIN - ply - 1;
+      else if (cap && conn(-p)) v = -(WIN - ply - 1);
+      else {
+        if (i === 0) v = -pvs(-p, depth - 1, -beta, -alpha, ply + 1, true);
+        else {
+          let r = 0;
+          if (depth >= 3 && i >= 3 && !cap && m !== k0 && m !== k1) r = i >= 8 ? 2 : 1;
+          v = -pvs(-p, depth - 1 - r, -alpha - 1, -alpha, ply + 1, true);
+          if (v > alpha && r) v = -pvs(-p, depth - 1, -alpha - 1, -alpha, ply + 1, true);
+          if (v > alpha && v < beta) v = -pvs(-p, depth - 1, -beta, -alpha, ply + 1, true);
+        }
+      }
+      undoMove(m, p, cap);
+      if (aborted) return 0;
+      if (v > best) {
+        best = v; bestM = m;
+        if (v > alpha) {
+          alpha = v;
+          if (alpha >= beta) {
+            if (!cap) {
+              if (KIL[ply * 2] !== m) { KIL[ply * 2 + 1] = KIL[ply * 2]; KIL[ply * 2] = m; }
+              HIST[hb + m] += depth * depth;
+              if (HIST[hb + m] > 1 << 20) for (let j = 0; j < 8192; j++) HIST[j] >>= 1;
+            }
+            break;
+          }
+        }
+      }
+    }
+    // results that depended on a repetition are path dependent: keep only the move
+    if (repHits === rep0) {
+      let sv = best; if (sv > WIN - 1000) sv += ply; else if (sv < -WIN + 1000) sv -= ply;
+      TK[idx] = H2; TV[idx] = sv; TMV[idx] = bestM; TD[idx] = depth;
+      TF[idx] = best <= a0 ? 2 : best >= beta ? 1 : 0;
+    } else if (TK[idx] !== H2 || TD[idx] < 0) { TK[idx] = H2; TMV[idx] = bestM; TD[idx] = -1; TF[idx] = 3; }
+    return best;
+  }
+  const pair = m => [m >> 6, m & 63];
+
+  function search(arr, p, opt) {
+    const b = Int8Array.from(arr); nodes = 0; aborted = false;
+    const t0 = Date.now(); deadline = t0 + (opt.time || 0);
+    let ms = moves(b, p, true);
+    if (!ms.length) return { move: null };
+    if (ms.length === 1) return { move: pair(ms[0]), forced: true, depth: 0 };
+    if (opt.noise) {   // weak level: one-ply look plus random noise
+      let best = ms[0], bv = -Infinity;
+      for (const m of ms) {
+        const nb = mk(b, m);
+        const v = (groupCount(nb, p) === 1 ? WIN : -evaluate(nb, -p)) + (Math.random() * 2 - 1) * opt.noise;
+        if (v > bv) { bv = v; best = m; }
+      }
+      return { move: pair(best), depth: 1, nodes };
+    }
+    if (opt.w) { W_CONC = opt.w[0]; W_GRP = opt.w[1]; W_EUL = opt.w[2]; W_PST = opt.w[3]; W_COM = opt.w[4]; W_MOB = opt.w[5]; W_TEMPO = opt.w[6]; }
+    setup(b, p);
+    histSet = null;
+    if (opt.history && opt.history.length) histSet = new Set(opt.history);
+    repHits = 0;
+    KIL.fill(0); for (let j = 0; j < 8192; j++) HIST[j] >>= 2;
+    // root moves (fast generator), immediate wins first
+    const root = []; const n = gen(p, MV, 0);
+    for (let i = 0; i < n; i++) root.push(MV[i]);
+    for (const m of root) {
+      const cap = doMove(m, p); const w = conn(p); undoMove(m, p, cap);
+      if (w) return { move: pair(m), score: WIN, depth: 1, nodes: 0, win: true };
+    }
+    // keep the simple order as the first guess
+    const pos = new Map(); ms.forEach((m, i) => pos.set(m, i));
+    root.sort((x, y) => pos.get(x) - pos.get(y));
+    const maxD = Math.min(opt.maxDepth || 40, MAXP - 4);
+    let best = root[0], bestV = 0, depthDone = 0;
+    const scores = new Map();
+    PATH1[0] = H1; PATH2[0] = H2;
+    for (let d = 1; d <= maxD; d++) {
+      let alpha = -WIN - 1, beta = WIN + 1;
+      if (d >= 4 && Math.abs(bestV) < WIN - 1000) { alpha = bestV - 60; beta = bestV + 60; }
+      let curBest = 0, curV = -WIN - 1;
+      for (;;) {
+        let a = alpha; curBest = 0; curV = -WIN - 1;
+        for (let i = 0; i < root.length; i++) {
+          const m = root[i];
+          const cap = doMove(m, p);
+          let v;
+          if (cap && conn(-p)) v = -(WIN - 1);
+          else if (i === 0) v = -pvs(-p, d - 1, -beta, -a, 1, true);
+          else {
+            v = -pvs(-p, d - 1, -a - 1, -a, 1, true);
+            if (v > a && v < beta) v = -pvs(-p, d - 1, -beta, -a, 1, true);
+          }
+          undoMove(m, p, cap);
+          if (aborted) break;
+          scores.set(m, v);
+          if (v > curV) { curV = v; curBest = m; }
+          if (v > a) a = v;
+          if (a >= beta) break;
+        }
+        if (aborted) break;
+        if (curV <= alpha) { alpha = -WIN - 1; continue; }
+        if (curV >= beta) { beta = WIN + 1; continue; }
+        break;
+      }
+      if (aborted) {
+        // a move that already proved better than the old best in this iteration is safe to play
+        if (curBest && curV > bestV && curBest !== best) best = curBest;
+        break;
+      }
+      best = curBest; bestV = curV; depthDone = d;
+      root.sort((x, y) => (y === best) - (x === best) || (scores.get(y) ?? -WIN * 2) - (scores.get(x) ?? -WIN * 2));
+      if (Math.abs(bestV) >= WIN - 1000 || Date.now() - t0 > (opt.time || 0) * 0.45) break;
+    }
+    return { move: pair(best), score: bestV, depth: depthDone, nodes };
+  }
+  return {
+    newBoard, targets, groups: groupCount, isConn: (b, p) => groupCount(b, p) === 1,
+    moves: (b, p) => moves(b, p, true).map(pair),
+    make: (b, mv, p) => mk(b, mv[0] * 64 + mv[1]),
+    evaluate, search, key
+  };
+}
+// ENGINE-END
+
+// online fair play (adapter.sides): replays a full move list from the start with the page's rules
+// (targets, win by connection, threefold repetition, passes as in play()/advance()).
+// Returns the colour that made each move, or null if a move is illegal or follows the end of the game.
+// Uses only local variables: page state is not touched.
+function replaySides(list) {
+  let b = E.newBoard(), t = 1, over = false;
+  const out = [], keys = [E.key(b, t)];
+  // the side to move passes when it has no move (passes are not in the list); both stuck = game over
+  const settle = () => {
+    if (E.moves(b, t).length) return;
+    if (!E.moves(b, -t).length) over = true; else t = -t;
+  };
+  settle();
+  for (const mv of list) {
+    if (over || !Array.isArray(mv) || mv.length !== 2 || !Number.isInteger(mv[0]) || !Number.isInteger(mv[1])) return null;
+    const [f, to] = mv;
+    if (b[f] !== t || !E.targets(b, f, t).includes(to)) return null;
+    const p = t;
+    out.push(p); b = E.make(b, [f, to], p);
+    const k = E.key(b, -p); keys.push(k);
+    if (E.isConn(b, p) || E.isConn(b, -p)) over = true;
+    else if (keys.filter(x => x === k).length >= 3) over = true;
+    else { t = -p; settle(); }
+  }
+  return out;
+}
+
+const E = ENGINE();
+const LEVELS = {
+  easy:   { time: 0,    maxDepth: 1, noise: 120 },
+  normal: { time: 1000, maxDepth: 40 },
+  hard:   { time: 3000, maxDepth: 40 },
+};
+const brain = Stage.worker(ENGINE), eye = Stage.worker(ENGINE), look = [null, { time: 130, maxDepth: 40 }, { time: 420, maxDepth: 40 }], SCALE = 350;
+
+// ---------- the page ----------
+// a position: b[square] = 1 for seat 0 (blue, moves first, starts above and below), -1 for seat 1 (left and right). A move is 'from-to';
+// a side without a move is passed over, which is not in the list
+const sideOf = seat => seat ? -1 : 1, seatOf = p => p > 0 ? 0 : 1;
+const M = MenScene.make({ n: 8, tone: '(mod(id.x + id.y, 2.) < .5 ? .05 : -.09)', chain: true, name: s => 'abcdefgh'[s & 7] + ((s >> 3) + 1), pace: 950 });
+const parse = c => { const m = typeof c === 'string' && /^(\d+)-(\d+)$/.exec(c); return m ? [+m[1], +m[2]] : null; }, ways = s => s.gen ||= E.moves(s.b, sideOf(s.turn)), code = m => m[0] + '-' + m[1];
+const start = first => { const b = E.newBoard(), turn = first ? 1 : 0; return { b, turn, over: null, keys: [E.key(b, sideOf(turn))], last: null, reason: '' }; };
+function next(s, c) {
+  const m = s.over === null && parse(c), p = sideOf(s.turn); if (!m || s.b[m[0]] !== p || !E.targets(s.b, m[0], p).includes(m[1])) return null;
+  const b = E.make(s.b, m, p), k = E.key(b, -p), keys = [...s.keys, k]; let turn = 1 - s.turn, over = null, reason = '';
+  // a capture can leave the other side in one piece: that side wins, unless the mover is connected too
+  if (E.isConn(b, p)) { over = s.turn; reason = 'connected'; } else if (E.isConn(b, -p)) { over = turn; reason = 'connected'; }
+  else if (keys.filter(x => x === k).length >= 3) { over = 2; reason = 'repeat'; }
+  else if (!E.moves(b, -p).length) { if (E.moves(b, p).length) turn = s.turn; else { over = 2; reason = 'no-moves'; } }
+  return { b, turn, over, keys, last: { path: m, takes: s.b[m[1]] ? [[m[1], 0]] : [] }, reason };
+}
+const men = (s, seat) => s.b.reduce((n, v) => n + (v === sideOf(seat)), 0), bits = (s, seat) => E.groups(s.b, sideOf(seat));
+const rules = {
+  from: s => [...new Set(ways(s).map(m => m[0]))], to: (s, path) => path.length > 1 ? new Map() : new Map(E.targets(s.b, path[0], sideOf(s.turn)).map(t => [t, path[0] + '-' + t])),
+  why: (s, k) => s.b[k] === sideOf(s.turn) ? '이 말은 갈 곳이 없어요' : '',
+};
+
+Stage.mount({
+  id: 'loa', title: '라인스 오브 액션', second: '회색', colors: [1, -1], store: 'loa-', turns: false, calm: 750, settle: 1400, pace: 780, knock: 'put', reason: 'connected', vague: true,
+  foes: {
+    easy: { power: 1, color: '#7fb48a', sign: '<circle cx="12" cy="12" r="6.500"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '바로 다음 수만 보고, 가끔 엉뚱한 곳에 둬요' },
+    normal: { power: 3, color: '#5b9bff', sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '한 수에 이을 수 있으면 놓치지 않아요', bad: '1초만 생각해요. 여러 수 뒤를 노려 보세요' },
+    hard: { power: 5, color: '#a78bfa', sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '더 깊이 읽어요. 모으면서 상대 길을 막아요', bad: '몇 초만 생각해요. 먼저 가운데로 모아 보세요' },
+  },
+  start, next, any(s, chance = Math.random()) { const l = ways(s); return code(l[Math.floor(chance*l.length)]); }, key: s => s.turn + '/' + s.keys.filter(k => k === s.keys[s.keys.length - 1]).length + '/' + s.b.join(''),
+  text(c, s) { const [f, t] = parse(c); return M.name(f) + (s && s.b[t] ? '×' : '-') + M.name(t); },
+  tally(s, seat) { const n = bits(s, seat); return { n, text: `${n}덩어리`, title: `이어진 덩어리 ${n}개 · 하나로 모으면 이겨요` }; },
+  why: s => ({ connected: '말이 모두 이어졌어요', repeat: '같은 모양이 세 번 나왔어요', 'no-moves': '움직일 말이 없어요' })[s.reason] || '', score: (s, home) => `말 ${men(s, home)} : ${men(s, 1 - home)}`,
+  codes: r => (r.moves || []).map(m => Array.isArray(m) ? code(m) : m), wire: parse, unwire: m => Array.isArray(m) ? code(m) : m,
+
+  ask(s, level) { const o = LEVELS[level]; return brain.ask(o.time + 4000, 'search', Array.from(s.b), sideOf(s.turn), { ...o, history: s.keys }).then(r => r && r.move ? code(r.move) : null); },
+  stop() { brain.stop(); },
+  async judge(s, k) {      // where only one move is possible, what comes after it counts
+    let t = s, best = null; while (t.over === null && ways(t).length === 1) { const c = code(ways(t)[0]); best ??= c; t = next(t, c); }
+    if (t.over !== null) return { x: t.over === 2 ? 0 : t.over ? -6 : 6, best, sure: t === s };
+    const p = sideOf(t.turn), r = await eye.ask(look[k].time + 4000, 'search', Array.from(t.b), p, { ...look[k], history: t.keys }); if (!r || !r.move) return null;
+    return { x: p*(Math.abs(r.score) > 900000 ? Math.sign(r.score)*5 : Math.max(-3.4, Math.min(3.4, (r.score || 0)/SCALE))), best: best ?? code(r.move) };
+  },
+  scene(s, prev, c, ui) {
+    const col = [ui.color(0), ui.color(1)], to = ui.to || [];
+    return { b: Array.from(s.b, v => v ? col[seatOf(v)] : -1), last: ui.better ? null : s.last, sel: ui.sel ?? -1, held: -1, drag: ui.drag, dots: to.filter(k => !s.b[k]), hits: to.filter(k => s.b[k]), hot: ui.hot ?? -1, warn: -1 };
+  },
+  flat: M.flat, say: c => M.say(parse(c)), coords: M.coords, picture: (s, home, S) => M.picture(Array.from(s.b, v => v ? seatOf(v) ^ home : -1), S),
+  art: M.art, demo: ['59-45','23-37','45-31','16-17','58-44','55-28','60-28','15-29','44-20','24-28','1-28','32-35','62-46','40-26','5-19','39-21','57-41','29-36','4-11','8-24','61-37','21-37','3-35','24-28','31-28','26-28','46-30','37-29','30-21','47-45','2-4','48-49','6-14','45-27','4-18','49-50','41-25','29-25','19-26'], demoFrom: 0,
+  hand: api => M.hand(api, rules), sides: list => replaySides(list),
+});
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>

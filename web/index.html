@@ -1,0 +1,682 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>보드게임</title>
+<meta name="description" content="쿼리도 · 아마존 · 헥스 · 육목 · 리버시 · 오목 외 — 실력으로 하는 보드게임. AI 대전, 둘이서, 온라인.">
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="./common.css">
+<script src="./i18n.js" data-dict="index"></script>
+<script src="./records.js"></script>
+<script src="./lobby.js"></script>
+<script src="./ol-pop.js"></script>
+<script src="./fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='S' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='B' x1='0' y1='0' x2='.3' y2='1'%3E%3Cstop stop-color='%2386b6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3ClinearGradient id='W' x1='0' y1='0' x2='.3' y2='1'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23S)'/%3E%3Crect x='11' y='11' width='19.5' height='19.5' rx='5.5' fill='%234b5567'/%3E%3Crect x='33.5' y='33.5' width='19.5' height='19.5' rx='5.5' fill='%234b5567'/%3E%3Crect x='33.5' y='11' width='19.5' height='19.5' rx='5.5' fill='url(%23W)'/%3E%3Ccircle cx='20.75' cy='43.25' r='9.75' fill='url(%23B)'/%3E%3C/svg%3E">
+<script>
+  // Old invite links pointed at the site root (…/qqq/?room=CODE) — send them to the game.
+  if (new URLSearchParams(location.search).get('room')) location.replace('quoridor/' + location.search + location.hash);
+</script>
+<style>
+/* The home page: how much is being played, one game to start with, and the games as a shelf of icons.
+   Tokens, base and dialogs come from ./common.css; the greys are those of the Quoridor page. */
+:root {
+  --bg: light-dark(#eceef2, #0d0f12); --surface: light-dark(#fcfcfd, #16191e); --surface-2: light-dark(#e2e5ec, #22262d); --line: light-dark(#d8dce4, #2e333c);
+  --ink: light-dark(#14171d, #f1f3f6); --dim: light-dark(#555c69, #a0a7b3); --p1: light-dark(#2360e6, #6ba0ff); --go: light-dark(#2360e6, #2f6bff);
+}
+html { color-scheme: dark light; background: var(--bg); scroll-behavior: smooth; }
+body { padding: max(16px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) 60px max(18px, env(safe-area-inset-left)); -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+input, textarea { -webkit-user-select: text; user-select: text; }
+a, button { -webkit-tap-highlight-color: transparent; } ::selection { background: color-mix(in srgb, var(--p1) 40%, transparent); }
+:is(a, button):focus-visible { outline: 2px solid var(--p1); outline-offset: 3px; }
+main { max-width: 1040px; margin: 0 auto; }
+h1 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
+.topbar { display: flex; align-items: center; gap: 12px; margin: 0 0 18px; }
+.home-logo { flex: none; width: 40px; height: 40px; border-radius: 11px; }
+.brand { flex: 1; min-width: 0; } .lead { margin: 2px 0 0; font-size: 13px; color: var(--dim); } .brand :is(h1, .lead) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-actions { display: flex; gap: 8px; }
+.ibtn { display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border: 1px solid var(--line); border-radius: 13px; background: none; color: inherit; cursor: pointer; text-decoration: none; }
+.ibtn:active { transform: scale(.94); }
+
+/* what everyone has played */
+.pulse { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 18px; align-items: center; margin: 0 0 22px; color: inherit; text-decoration: none; border-radius: 16px; }
+.pulse[hidden] { display: none; }
+.pl-n { grid-row: span 3; display: grid; gap: 2px; } .pl-n small, .pl-all { font-size: 13.5px; font-weight: 600; color: var(--dim); } .pl-n b { font-size: 50px; font-weight: 800; line-height: 1; letter-spacing: -.05em; } .pl-all { text-align: right; }
+.pl-top { display: flex; flex-wrap: wrap; gap: 4px 11px; height: 1.5em; line-height: 1.5; overflow: hidden; font-size: 13.5px; font-weight: 600; white-space: nowrap; } .pl-top b { flex: none; display: flex; align-items: center; gap: 6px; font-weight: 600; } .pl-top b::before { content: ""; width: 8px; height: 8px; border-radius: 3px; background: var(--c); }
+.pl-bar { display: flex; gap: 3px; height: 12px; margin: 7px 0 9px; } .pl-bar i { flex: var(--n) 1 0; min-width: 4px; border-radius: 3px; background: var(--c); transform-origin: left; animation: plGrow .7s cubic-bezier(.2,.8,.2,1) calc(var(--k)*50ms) both; } .pl-bar i:first-child { border-radius: 6px 3px 3px 6px; } .pl-bar i:last-child { border-radius: 3px 6px 6px 3px; }
+@keyframes plGrow { from { transform: scaleX(0); opacity: 0; } }
+
+/* one game to start with: the last one played, or the day's */
+.feature { position: relative; display: flex; align-items: center; gap: 18px; min-height: 148px; margin: 0 0 22px; padding: 20px; border-radius: 24px; overflow: hidden; color: #fff; text-decoration: none; background: linear-gradient(115deg, #1b1f27 30%, color-mix(in srgb, var(--gc) 42%, #14171d)); }
+.feature[hidden] { display: none; }
+.f-body { flex: 1 0 auto; max-width: calc(100% - 90px); } .f-kicker { font-size: 13.5px; font-weight: 600; color: rgb(255 255 255 / .74); } .feature h2 { margin: 3px 0 14px; font-size: 27px; font-weight: 800; letter-spacing: -.035em; line-height: 1.15; } .feature p, .feature .meta { display: none; }
+.f-go { display: inline-flex; align-items: center; max-width: 100%; line-height: 1.2; gap: 7px; min-height: 44px; padding: 0 20px 0 16px; border-radius: 14px; background: #fff; color: #14171d; font-size: 15px; } .f-go b { font-weight: 750; }
+.f-art { flex: 0 1 auto; width: 108px; min-width: 72px; } .f-art svg { display: block; width: 100%; height: auto; border-radius: 26px; box-shadow: 0 18px 34px -14px rgb(0 0 0 / .7); transition: transform .4s cubic-bezier(.2,.8,.2,1); }
+
+/* finding a game */
+.toolbar { display: block; margin: 0 0 20px; }
+.search { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 7px 0 15px; border-radius: 15px; background: var(--surface-2); color: var(--dim); } .search:focus-within { box-shadow: 0 0 0 2px var(--p1); }
+.search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; } .search input::placeholder { color: var(--dim); opacity: 1; } .search input::-webkit-search-cancel-button { appearance: none; }
+.dice { flex: none; display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 11px; background: none; color: var(--ink); cursor: pointer; } .dice:active { transform: scale(.9) rotate(20deg); }
+.chips { display: flex; gap: 6px; margin: 12px -18px 0; padding: 2px 18px; overflow-x: auto; scrollbar-width: none; } .chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; display: inline-block; width: auto; height: auto; min-height: 38px; padding: 0 15px; border: 0; border-radius: 12px; background: none; box-shadow: none; color: var(--dim); font: inherit; font-size: 14.5px; font-weight: 650; white-space: nowrap; cursor: pointer; } .chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); } .chip-sep { flex: none; width: 1px; margin: 10px 4px; background: var(--line); }
+
+/* the shelf */
+.grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 30px 32px; }
+.card { position: relative; display: block; min-width: 0; color: inherit; text-decoration: none; text-align: center; border-radius: 22px; touch-action: manipulation; -webkit-touch-callout: none; }
+.card[hidden] { display: none; }
+.card > svg { display: block; width: 100%; height: auto; aspect-ratio: 1; border-radius: 27%; transition: transform .3s cubic-bezier(.2,.8,.2,1); }
+.card h2 { margin: 10px 0 0; font-size: 15px; font-weight: 700; line-height: 1.25; letter-spacing: -.02em; word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; } .card p, .card .tags { display: none; }
+.card[aria-busy] > svg { opacity: .6; } a.card.holding > svg { transform: scale(.92); transition-duration: .5s; }
+.empty-note { padding: 40px 0; text-align: center; font-size: 15px; color: var(--dim); }
+/* games still being worked on: playable, but folded away */
+.later { margin-top: 38px; border-top: 1px solid var(--line); } .later[hidden] { display: none; }
+.later summary { display: flex; align-items: center; gap: 10px; min-height: 62px; font-size: 16px; font-weight: 700; cursor: pointer; list-style: none; } .later summary::-webkit-details-marker { display: none; } .later summary span { color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
+.later summary::after { content: ''; width: 9px; height: 9px; margin: -4px 4px 0 auto; border: solid var(--dim); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s; } .later[open] summary::after { transform: rotate(225deg); margin-top: 4px; }
+.later .grid { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 20px 16px; padding: 6px 0 20px; } .later .card h2 { margin-top: 7px; font-size: 13.5px; font-weight: 600; letter-spacing: -.05em; } .later .card > svg { opacity: .82; }
+.next-up { margin: 0; padding: 0 0 20px; font-size: 14px; line-height: 1.5; color: var(--dim); }
+footer { margin: 26px 0 60px; font-size: 13px; text-align: center; color: var(--dim); }
+@media (hover: hover) and (pointer: fine) { a.card:hover > svg { transform: translateY(-5px) scale(1.03); } .feature:hover .f-art svg { transform: rotate(-3deg) scale(1.05); } .chip:hover:not([aria-pressed="true"]), .ibtn:hover, .dice:hover { background: var(--surface-2); } .pulse:hover .pl-all { color: var(--ink); } }
+@media (min-width: 760px) {
+  .pulse { gap: 0 40px; } .pl-n b { font-size: 66px; } .pl-bar { height: 16px; } .pl-top, .pl-all, .pl-n small { font-size: 14.5px; }
+  .feature { min-height: 196px; padding: 30px 40px; } .feature h2 { font-size: 40px; } .f-art { width: 150px; } .f-art svg { border-radius: 36px; }
+  .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; } .search { flex: 0 0 300px; } .chips { flex: 1; margin: 0; padding: 0; } .hw-pad { flex-basis: 100%; }
+}
+@media (max-width: 759px) { .lead { display: none; } .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 16px; } .later .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 12px; } .card h2 { font-size: 14.5px; } .later .card h2 { font-size: 12.5px; } }
+@media (prefers-reduced-motion: reduce) { .pl-bar i, .card > svg, .f-art svg, .sheet[open] { animation: none !important; transition: none !important; } a.card:hover > svg, .feature:hover .f-art svg { transform: none; } }
+
+/* writing a name by hand */
+.hw-pad { margin: 8px 0 0; padding: 10px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); }
+.hw-pad canvas { width: 100%; height: 170px; display: block; border-radius: 12px; background: var(--surface-2); touch-action: none; cursor: crosshair; }
+.hw-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; color: var(--dim); font-size: 13px; }
+.hw-clear { border: 0; background: transparent; color: var(--p1); font: inherit; font-weight: 700; cursor: pointer; padding: 4px 6px; }
+.hw-cands { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.hw-cands button { min-width: 44px; min-height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font: inherit; font-size: 18px; font-weight: 700; cursor: pointer; }
+.hw-cands button:hover { border-color: var(--p1); }
+
+/* press and hold: what a game is */
+.meta { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: rgb(127 127 127 / .16); color: inherit; white-space: nowrap; }
+.pill svg { width: 12px; height: 12px; border-radius: 0; background: none; padding: 0; height: 12px; filter: none; }
+.pill.on { background: color-mix(in srgb, #22c55e 22%, transparent); color: #4ade80; }
+.pill.ai { background: color-mix(in srgb, var(--p1) 20%, transparent); }
+.pill.wip { background: color-mix(in srgb, var(--ink) 12%, transparent); color: var(--dim); }
+.sheet { margin: auto; padding: 0; width: min(460px, 100vw - 24px); max-height: min(86svh, 720px); border: 1px solid var(--line); border-radius: 28px; background: var(--surface); color: inherit; overflow: hidden; box-shadow: 0 40px 90px -20px rgb(0 0 0 / .7); }
+.sheet::backdrop { background: rgb(5 7 12 / .6); }
+.sheet[open] { animation: sheetIn .32s var(--ease-out); }
+@keyframes sheetIn { from { opacity: 0; transform: translateY(40px) scale(.96); } }
+.sh-art { display: grid; place-items: center; padding: 30px 0 22px; background: radial-gradient(90% 120% at 50% 0%, color-mix(in srgb, var(--gc) 55%, transparent), transparent 80%), linear-gradient(color-mix(in srgb, var(--gc) 16%, var(--surface)), var(--surface)); }
+.sheet-art svg { width: 132px; height: 132px; border-radius: 30px; display: block; box-shadow: 0 24px 40px -18px rgb(0 0 0 / .6); }
+.sheet-art svg [class] { transform-box: fill-box; transform-origin: center; }
+.sh-body { padding: 4px 22px 22px; display: flex; flex-direction: column; gap: 12px; overflow: auto; max-height: calc(min(86svh, 720px) - 200px); }
+.sh-body h2 { margin: 0; font-size: 26px; font-weight: 900; letter-spacing: -.035em; }
+.meta.big .pill { font-size: 13px; padding: 5px 11px; }
+.sh-body p { margin: 0; font-size: 15px; line-height: 1.55; color: var(--dim); }
+.sh-facts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sh-facts li { padding: 10px 12px; border-radius: 14px; background: var(--surface-2); font-size: 12.5px; color: var(--dim); font-weight: 600; }
+.sh-facts b { display: block; font-size: 15px; color: var(--text, inherit); margin-top: 2px; }
+.sh-actions { display: flex; gap: 10px; margin-top: 4px; }
+.sh-actions .cta { flex: 1; justify-content: center; }
+.cta { display: inline-flex; align-items: center; gap: 8px; padding: 14px 20px; border: 0; border-radius: 16px; cursor: pointer; text-decoration: none; font: inherit; font-weight: 800; font-size: 16px; color: #fff; background: var(--go); }
+.cta.ghost { background: var(--surface-2); color: inherit; flex: 0 0 auto; }
+.pill.on { background: color-mix(in srgb, #22c55e 16%, transparent); }
+@media (max-width: 640px) { .sheet { margin-bottom: 0; width: 100vw; border-radius: 28px 28px 0 0; } }
+
+/* card icons: one short CSS-only motion per game, played once per hover/focus.
+   Off under prefers-reduced-motion. Classes are scoped to each game's icon-<id>. */
+.card svg [class] { transform-box: fill-box; transform-origin: center; }
+@media (prefers-reduced-motion: no-preference) {
+  .card svg [pathLength] { stroke-dasharray: 1; }
+  @keyframes ic-in { from { translate: var(--dx, 0px) var(--dy, 0px); opacity: 0; } to { translate: 0px 0px; opacity: 1; } }
+  @keyframes ic-drop { 0% { translate: 0px -18px; opacity: 0; } 55% { translate: 0px 2px; opacity: 1; } 78% { translate: 0px -1px; } 100% { translate: 0px 0px; } }
+  @keyframes ic-pop { 0% { scale: .3; opacity: 0; } 65% { scale: 1.12; opacity: 1; } 100% { scale: 1; opacity: 1; } }
+  @keyframes ic-flip { 0%, 100% { scale: 1 1; } 50% { scale: 0 1; } }
+  @keyframes ic-roll { from { rotate: 0deg; } to { rotate: 360deg; } }
+  @keyframes ic-shake { 0%, 100% { rotate: 0deg; } 25% { rotate: -9deg; } 75% { rotate: 9deg; } }
+  @keyframes ic-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes ic-hop { 0%, 100% { translate: 0px 0px; } 40% { translate: 0px -10px; } }
+  @keyframes ic-quarter { to { rotate: 90deg; } }
+  a.card:is(:hover, :focus-visible) svg .a1 { animation: ic-hop .7s ease-in-out both; }
+  a.card:is(:hover, :focus-visible) svg .a2 { animation: ic-hop .7s ease-in-out .1s both; }
+  a.card:is(:hover, :focus-visible) svg .a3 { animation: ic-hop .7s ease-in-out .2s both; }
+  a.card:is(:hover, :focus-visible) svg .a4 { animation: ic-hop .7s ease-in-out .3s both; }
+  a.card:is(:hover, :focus-visible) svg .a1[pathLength] { animation: ic-draw .7s ease-out both; }
+  .icon-clobber .cb { --dx: -10px; --dy: 10px; }
+  a.card:is(:hover, :focus-visible) .icon-clobber .cb { animation: ic-in .7s ease-out both; }
+  a.card:is(:hover, :focus-visible) .icon-clobber .cw { animation: ic-pop .4s ease-out .35s both; }
+}
+
+</style>
+</head>
+<body>
+<div class="nav-progress" aria-hidden="true"></div>
+<main>
+  <header class="topbar">
+    <img class="home-logo" src="icon.svg" alt="" width="40" height="40">
+    <div class="brand"><h1>보드게임</h1><p class="lead" id="lead">여럿이 웃고, 둘이 겨루는 보드게임</p></div>
+    <nav class="top-actions"><a class="ibtn" href="stats-overview.html" title="통계" aria-label="통계"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></a><button type="button" class="ibtn lang-btn" id="langBtn" data-no-i18n title="Language" aria-label="Language"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></svg></button></nav>
+  </header>
+  <a class="pulse" id="pulse" href="stats-overview.html" hidden>
+    <span class="pl-n"><small>오늘 모두가 둔 판</small><b id="plToday"></b></span>
+    <span class="pl-all" id="plTotal"></span>
+    <span class="pl-bar" id="plBar" aria-hidden="true"></span>
+    <span class="pl-top" id="plTop"></span>
+  </a>
+  <a class="feature" id="feature" href="#" hidden>
+    <span class="f-body"><span class="f-kicker"></span><h2></h2><span class="f-go"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><b></b></span></span>
+    <span class="f-art" aria-hidden="true"></span>
+  </a>
+  <div class="toolbar">
+    <label class="search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" placeholder="게임 검색" aria-label="게임 검색" autocomplete="off" enterkeyhint="search"><button type="button" class="dice hw-btn" id="hwBtn" title="손글씨로 검색" aria-label="손글씨로 검색" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button><button type="button" class="dice" id="playRandom" title="아무거나 한 판" aria-label="무작위 게임 시작"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1" fill="currentColor"/></svg></button></label>
+    <div class="chips" id="chips" role="group" aria-label="분류"></div>
+    <div class="hw-pad" id="hwPad" hidden><canvas id="hwCanvas" aria-label="손글씨 입력 칸"></canvas><div class="hw-bar"><span id="hwNote">글자를 한 자씩 또는 자음·모음만 써도 돼요</span><button type="button" class="hw-clear" id="hwClear">지우기</button></div><div class="hw-cands" id="hwCands"></div></div>
+  </div>
+  <section class="games" id="games">
+    <div class="grid">
+    <a class="card" href="quoridor/" style="--gc: #7aa7ff; --vt-icon: icon-quoridor; --vt-title: title-quoridor" data-ko="쿼리도">
+      <svg class="icon-quoridor" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q0zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q0zo" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffc08a"/><stop offset="1" stop-color="#ff9450"/></linearGradient><linearGradient id="q0zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q0zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q0zS)"/><g class="a2"><circle cx="43" cy="17.5" r="8" fill="url(#q0zo)"/></g><rect x="11" y="29" width="42" height="7" rx="3.5" fill="url(#q0zw)"/><g class="a1"><circle cx="21" cy="47.5" r="8" fill="url(#q0zb)"/></g></svg>
+      <div><h2>쿼리도</h2><p>벽을 세워 상대의 길을 막고 먼저 반대편에 도착하세요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="amazons/" style="--gc: #7aa7ff; --vt-icon: icon-amazons; --vt-title: title-amazons" data-ko="아마존">
+      <svg class="icon-amazons" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q1zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q1zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q1zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q1zS)"/><path d="M29 36L36 29" fill="none" stroke="#434c5d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><rect x="35" y="12" width="17" height="17" rx="5" fill="url(#q1zw)"/><g class="a1"><circle cx="22" cy="42" r="10" fill="url(#q1zb)"/></g></svg>
+      <div><h2>아마존</h2><p>퀸처럼 움직이고 화살로 칸을 막아 상대를 가두세요. 첫 수만 2,176가지.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="hex/" style="--gc: #7aa7ff; --vt-icon: icon-hex; --vt-title: title-hex" data-ko="헥스">
+      <svg class="icon-hex" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q9zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q9zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q9zk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient><linearGradient id="q9zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q9zS)"/><path d="M21.6 30.5L30.69 35.75L30.69 46.25L21.6 51.5L12.51 46.25L12.51 35.75z" fill="url(#q9zw)" stroke="url(#q9zw)" stroke-width="3" stroke-linejoin="round"/><path d="M42.4 30.5L51.49 35.75L51.49 46.25L42.4 51.5L33.31 46.25L33.31 35.75z" fill="url(#q9zk)" stroke="url(#q9zk)" stroke-width="3" stroke-linejoin="round"/><g class="a1"><path d="M32 12.5L41.09 17.75L41.09 28.25L32 33.5L22.91 28.25L22.91 17.75z" fill="url(#q9zb)" stroke="url(#q9zb)" stroke-width="3" stroke-linejoin="round"/></g></svg>
+      <div><h2>헥스</h2><p>내 두 변을 먼저 이으면 승리. 무승부가 없고, 스왑 규칙으로 선공 이점도 없어요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="chess/" style="--gc: #7aa7ff" data-ko="체스">
+      <svg class="icon-chess" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qazS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qazw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qazS)"/><g class="a1"><path d="M19 51h27c.4-13.5-.8-20.5-4.6-26.5-2.8-4.5-7.3-7.2-12.2-7.8L25.8 11.5l-2.6 6.6c-3.7 2.8-6.2 7-8.5 12.4-.9 2.2-1.7 4.2-1.2 5.6.8 2.2 3.6 3 5.8 2l4.4-2.5c1.7.3 3.4-.1 4.7-1.1.3 5.4-8.4 8.3-9.4 16.5z" fill="url(#qazw)" stroke="url(#qazw)" stroke-width="2" stroke-linejoin="round"/><circle cx="25" cy="25.5" r="1.9" fill="#1b2029"/></g></svg>
+      <div><h2>체스</h2><p>두 사람이 한 기기나 온라인으로 두는 체스. 캐슬링·앙파상·승진 지원.</p>
+        <div class="tags"><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="go/" style="--gc: #7aa7ff" data-ko="바둑">
+      <svg class="icon-go" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q4zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q4zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="q4zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q4zS)"/><path d="M22 12V52M42 12V52M12 22H52M12 42H52" fill="none" stroke="#0d1015" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="22" cy="42" r="9" fill="url(#q4zb)"/><circle cx="42" cy="42" r="9" fill="url(#q4zw)"/><g class="a1"><circle cx="42" cy="22" r="9" fill="url(#q4zb)"/></g></svg>
+      <div><h2>바둑</h2><p>9줄과 19줄 바둑. 따내기와 패, 덤 6.5집 계가까지 AI나 친구와 둬요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="abalone/" style="--gc: #7aa7ff" data-ko="아발론">
+      <svg class="icon-abalone" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q3zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q3zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q3zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="q3zk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q3zS)"/><circle cx="24" cy="19.5" r="6.8" fill="url(#q3zw)"/><circle cx="40" cy="19.5" r="6.8" fill="url(#q3zw)"/><g class="a1"><circle cx="16" cy="32" r="6.8" fill="url(#q3zb)"/></g><g class="a1"><circle cx="32" cy="32" r="6.8" fill="url(#q3zb)"/></g><g class="a1"><circle cx="48" cy="32" r="6.8" fill="url(#q3zb)"/></g><circle cx="24" cy="44.5" r="6.8" fill="url(#q3zk)"/><circle cx="40" cy="44.5" r="6.8" fill="url(#q3zk)"/></svg>
+      <div><h2>아발론</h2><p>육각 판에서 상대 구슬을 밀어 여섯 개를 밖으로 떨어뜨리세요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="pentago/" style="--gc: #7aa7ff" data-ko="펜타고">
+      <svg class="icon-pentago" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qfzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qfzk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient><linearGradient id="qfzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qfzS)"/><rect x="11" y="11" width="19.5" height="19.5" rx="5" fill="url(#qfzk)"/><rect x="11" y="33.5" width="19.5" height="19.5" rx="5" fill="url(#qfzk)"/><rect x="33.5" y="33.5" width="19.5" height="19.5" rx="5" fill="url(#qfzk)"/><g class="a1"><g transform="rotate(18 44.3 19.7)"><rect x="34.5" y="10" width="19.5" height="19.5" rx="5" fill="url(#qfzb)"/></g></g></svg>
+      <div><h2>펜타고</h2><p>구슬을 놓은 뒤 사분면 하나를 돌려 다섯 줄을 먼저 완성하세요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span></div></div>
+    </a>
+    <a class="card" href="halma/" style="--gc: #7aa7ff" data-ko="할마">
+      <svg class="icon-halma" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qdzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qdzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="qdzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qdzS)"/><g class="a2"><circle cx="42" cy="22" r="7" fill="url(#qdzb)"/><path d="M31 48C32 40 38 38 39 28H45C46 38 52 40 53 48z" fill="url(#qdzb)" stroke="url(#qdzb)" stroke-width="2.5" stroke-linejoin="round"/></g><g class="a1"><circle cx="24" cy="26" r="7" fill="url(#qdzw)"/><path d="M13 52C14 44 20 42 21 32H27C28 42 34 44 35 52z" fill="url(#qdzw)" stroke="url(#qdzw)" stroke-width="2.5" stroke-linejoin="round"/></g></svg>
+      <div><h2>할마</h2><p>말을 한 칸 옮기거나 다른 말을 넘어 건너뛰며 상대 진영으로 모두 옮기세요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="baghchal/" style="--gc: #ff9450" data-ko="호랑이와 염소">
+      <svg class="icon-baghchal" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qezS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qezo" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffc08a"/><stop offset="1" stop-color="#ff9450"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qezS)"/><g class="a1"><circle cx="17" cy="19" r="6.5" fill="url(#qezo)"/><circle cx="47" cy="19" r="6.5" fill="url(#qezo)"/><circle cx="32" cy="33" r="20" fill="url(#qezo)"/><path d="M32 15.5V23M24.5 17.5V22M39.5 17.5V22" fill="none" stroke="#1b2029" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="32" r="2.6" fill="#1b2029"/><circle cx="39.5" cy="32" r="2.6" fill="#1b2029"/><path d="M28.5 40h7L32 43.5z" fill="#1b2029" stroke="#1b2029" stroke-width="2" stroke-linejoin="round"/></g></svg>
+      <div><h2>호랑이와 염소</h2><p>네 마리 호랑이가 염소를 잡고, 염소는 호랑이를 가둬 이기세요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="pente/" style="--gc: #7aa7ff" data-ko="펜테">
+      <svg class="icon-pente" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q7zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q7zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="q7zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q7zS)"/><circle cx="14" cy="50" r="7.2" fill="url(#q7zb)"/><circle cx="26" cy="38" r="7.2" fill="url(#q7zw)"/><circle cx="38" cy="26" r="7.2" fill="url(#q7zw)"/><g class="a1"><circle cx="50" cy="14" r="7.2" fill="url(#q7zb)"/></g></svg>
+      <div><h2>펜테</h2><p>다섯 개를 잇거나 상대 돌 열 개를 빼앗으면 이겨요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="mastermind/" style="--gc: #7aa7ff" data-ko="마스터마인드">
+      <svg class="icon-mastermind" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qgzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qgzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="qgzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="qgzk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qgzS)"/><circle cx="12.5" cy="32" r="6" fill="url(#qgzb)"/><circle cx="25.5" cy="32" r="6" fill="url(#qgzw)"/><circle cx="38.5" cy="32" r="6" fill="url(#qgzb)"/><g class="a1"><circle cx="51.5" cy="32" r="4.8" fill="none" stroke="url(#qgzk)" stroke-width="2.4"/></g></svg>
+      <div><h2>마스터마인드</h2><p>숨은 네 칸 코드를 추측해 맞히세요. 색 맞힘과 위치 맞힘 힌트를 보고 좁혀 가요.</p>
+        <div class="tags"><span>AI</span></div></div>
+    </a>
+    <a class="card" href="ginrummy/" style="--gc: #7aa7ff" data-ko="진 러미">
+      <svg class="icon-ginrummy" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qhzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qhzk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient><linearGradient id="qhzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="qhzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qhzS)"/><g transform="rotate(-26 32 54)"><rect x="22" y="13" width="20" height="32" rx="4" fill="url(#qhzk)"/></g><g class="a1"><rect x="22" y="11" width="20" height="32" rx="4" fill="url(#qhzb)"/></g><g transform="rotate(26 32 54)"><rect x="22" y="13" width="20" height="32" rx="4" fill="url(#qhzw)"/></g></svg>
+      <div><h2>진 러미</h2><p>패를 맞춰 줄이고 노크하세요. 100점에 먼저 닿으면 이겨요.</p>
+        <div class="tags"><span>AI</span></div></div>
+    </a>
+    <a class="card" href="connect6/" style="--gc: #7aa7ff; --vt-icon: icon-connect6; --vt-title: title-connect6" data-ko="육목">
+      <svg class="icon-connect6" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q6zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q6zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="q6zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q6zS)"/><g class="a1"><circle cx="23" cy="14.5" r="7.2" fill="url(#q6zb)"/><circle cx="41" cy="14.5" r="7.2" fill="url(#q6zb)"/></g><circle cx="23" cy="32" r="7.2" fill="url(#q6zw)"/><circle cx="41" cy="32" r="7.2" fill="url(#q6zw)"/><circle cx="23" cy="49.5" r="7.2" fill="url(#q6zb)"/><circle cx="41" cy="49.5" r="7.2" fill="url(#q6zb)"/></svg>
+      <div><h2>육목</h2><p>첫 수만 한 개, 이후 매 턴 두 개씩. 여섯 개를 먼저 이으세요. 공정한 오목.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="reversi/" style="--gc: #7aa7ff; --vt-icon: icon-reversi; --vt-title: title-reversi" data-ko="리버시">
+      <svg class="icon-reversi" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q2zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q2zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q2zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q2zS)"/><circle cx="39" cy="25" r="13.5" fill="url(#q2zw)"/><g class="a1"><circle cx="25" cy="39" r="13.5" fill="url(#q2zb)"/></g></svg>
+      <div><h2>리버시</h2><p>상대 돌을 사이에 끼워 뒤집으세요. 모서리를 잡는 쪽이 유리해요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="gomoku/" style="--gc: #7aa7ff; --vt-icon: icon-gomoku; --vt-title: title-gomoku" data-ko="오목">
+      <svg class="icon-gomoku" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q5zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q5zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q5zS)"/><circle cx="13" cy="51" r="5.6" fill="url(#q5zb)"/><circle cx="22.5" cy="41.5" r="5.6" fill="url(#q5zb)"/><circle cx="32" cy="32" r="5.6" fill="url(#q5zb)"/><circle cx="41.5" cy="22.5" r="5.6" fill="url(#q5zb)"/><g class="a1"><circle cx="51" cy="13" r="5.6" fill="url(#q5zb)"/></g></svg>
+      <div><h2>오목</h2><p>다섯 개를 먼저 이으세요. 흑 금수(3-3, 4-4, 장목) 선택 가능.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="loa/" style="--gc: #7aa7ff; --vt-icon: icon-loa; --vt-title: title-loa" data-ko="라인스 오브 액션">
+      <svg class="icon-loa" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qjzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qjzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qjzS)"/><path d="M14 46L50 18" fill="none" stroke="#434c5d" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="14" cy="46" r="7.5" fill="url(#qjzb)"/><circle cx="32" cy="32" r="7.5" fill="url(#qjzb)"/><g class="a1"><circle cx="50" cy="18" r="7.5" fill="url(#qjzb)"/></g></svg>
+      <div><h2>라인스 오브 액션</h2><p>줄에 놓인 돌 수만큼 움직여 내 돌을 모두 한 덩어리로 모으세요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="tablut/" style="--gc: #7aa7ff; --vt-icon: icon-tablut; --vt-title: title-tablut" data-ko="타블룻">
+      <svg class="icon-tablut" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qkzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qkzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="qkzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qkzS)"/><rect x="26" y="8" width="12" height="12" rx="3.5" fill="url(#qkzb)"/><rect x="26" y="44" width="12" height="12" rx="3.5" fill="url(#qkzb)"/><rect x="8" y="26" width="12" height="12" rx="3.5" fill="url(#qkzb)"/><rect x="44" y="26" width="12" height="12" rx="3.5" fill="url(#qkzb)"/><g class="a1"><rect x="23" y="23" width="18" height="18" rx="5" fill="url(#qkzw)"/></g></svg>
+      <div><h2>타블룻</h2><p>바이킹 보드게임. 수비는 왕을 가장자리로 탈출시키고, 공격은 왕을 포위하세요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="breakthrough/" style="--gc: #7aa7ff; --vt-icon: icon-breakthrough; --vt-title: title-breakthrough" data-ko="브레이크스루">
+      <svg class="icon-breakthrough" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qlzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qlzS)"/><path d="M16 47L32 33L48 47" fill="none" stroke="#d3d9e3" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><g class="a1"><path d="M16 30L32 16L48 30" fill="none" stroke="#4b8dff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+      <div><h2>브레이크스루</h2><p>폰 16개로 한 칸씩 전진. 상대 마지막 줄에 먼저 닿으면 승리.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="ataxx/" style="--gc: #7aa7ff; --vt-icon: icon-ataxx; --vt-title: title-ataxx" data-ko="아택스">
+      <svg class="icon-ataxx" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qmzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qmzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="qmzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qmzS)"/><rect x="12" y="12" width="19" height="19" rx="5" fill="url(#qmzb)"/><rect x="12" y="33" width="19" height="19" rx="5" fill="url(#qmzb)"/><rect x="33" y="33" width="19" height="19" rx="5" fill="url(#qmzw)"/><g class="a1"><rect x="33" y="12" width="19" height="19" rx="5" fill="url(#qmzb)"/></g></svg>
+      <div><h2>아택스</h2><p>복제하거나 점프해 이웃한 상대 말을 내 색으로 감염시키세요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="boxes/" style="--gc: #7aa7ff; --vt-icon: icon-boxes; --vt-title: title-boxes" data-ko="도트 앤 박스">
+      <svg class="icon-boxes" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qnzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qnzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="qnzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qnzS)"/><g class="a1"><rect x="18" y="18" width="28" height="28" rx="1" fill="url(#qnzb)"/></g><path d="M18 46V18H46V46" fill="none" stroke="#d3d9e3" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="18" cy="18" r="5" fill="url(#qnzw)"/><circle cx="46" cy="18" r="5" fill="url(#qnzw)"/><circle cx="18" cy="46" r="5" fill="url(#qnzw)"/><circle cx="46" cy="46" r="5" fill="url(#qnzw)"/></svg>
+      <div><h2>도트 앤 박스</h2><p>선을 그어 상자를 완성하면 한 번 더. 체인 싸움이 핵심이에요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="mancala/" style="--gc: #7aa7ff; --vt-icon: icon-mancala; --vt-title: title-mancala" data-ko="만칼라">
+      <svg class="icon-mancala" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qozS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qozw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="qozb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qozS)"/><rect x="8" y="21" width="48" height="22" rx="11" fill="url(#qozw)"/><circle cx="19" cy="32" r="5.6" fill="#a9b1bf"/><circle cx="32" cy="32" r="5.6" fill="#a9b1bf"/><circle cx="45" cy="32" r="5.6" fill="#a9b1bf"/><g class="a1"><circle cx="32" cy="32" r="3.8" fill="url(#qozb)"/></g></svg>
+      <div><h2>만칼라</h2><p>씨앗을 뿌려 내 창고에 더 많이 모으세요. 마지막 씨앗이 창고면 한 번 더.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="morris/" style="--gc: #7aa7ff; --vt-icon: icon-morris; --vt-title: title-morris" data-ko="모리스">
+      <svg class="icon-morris" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qpzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qpzk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient><linearGradient id="qpzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qpzS)"/><rect x="14" y="14" width="36" height="36" rx="2" fill="none" stroke="url(#qpzk)" stroke-width="3.5"/><rect x="25" y="25" width="14" height="14" rx="1.5" fill="none" stroke="url(#qpzk)" stroke-width="3.5"/><circle cx="14" cy="14" r="6" fill="url(#qpzb)"/><circle cx="32" cy="14" r="6" fill="url(#qpzb)"/><g class="a1"><circle cx="50" cy="14" r="6" fill="url(#qpzb)"/></g></svg>
+      <div><h2>모리스</h2><p>말 9개를 놓고 움직여 세 개를 한 줄로(밀) 만들면 상대 말을 하나 없애요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="checkers/" style="--gc: #7aa7ff; --vt-icon: icon-checkers; --vt-title: title-checkers" data-ko="체커">
+      <svg class="icon-checkers" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qczS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qczk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient><linearGradient id="qczw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="qczb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qczS)"/><rect x="10" y="10" width="21" height="21" rx="4" fill="url(#qczk)"/><rect x="33" y="33" width="21" height="21" rx="4" fill="url(#qczk)"/><rect x="33" y="10" width="21" height="21" rx="4" fill="url(#qczw)"/><rect x="10" y="33" width="21" height="21" rx="4" fill="url(#qczw)"/><g class="a1"><circle cx="43.5" cy="43.5" r="7.3" fill="url(#qczb)"/></g></svg>
+      <div><h2>체커</h2><p>대각선으로 뛰어넘어 잡으세요. 잡을 수 있으면 반드시 잡아야 해요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="konane/" style="--gc: #7aa7ff; --vt-icon: icon-konane; --vt-title: title-konane" data-ko="코나네">
+      <svg class="icon-konane" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qqzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qqzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="qqzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qqzS)"/><path d="M14 31C16 11 48 11 50 31" fill="none" stroke="#434c5d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="14" cy="43" r="7" fill="#0d1015"/><circle cx="32" cy="43" r="7" fill="url(#qqzw)"/><g class="a1"><circle cx="50" cy="43" r="7" fill="url(#qqzb)"/></g></svg>
+      <div><h2>코나네</h2><p>하와이 전통 게임. 상대 돌을 뛰어넘어 잡고, 먼저 못 움직이는 쪽이 져요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="quarto/" style="--gc: #7aa7ff; --vt-icon: icon-quarto; --vt-title: title-quarto" data-ko="퀴아토">
+      <svg class="icon-quarto" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qrzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qrzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="qrzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qrzS)"/><circle cx="22" cy="22" r="9" fill="url(#qrzw)"/><rect x="33.5" y="13" width="18" height="18" rx="3" fill="url(#qrzb)"/><rect x="15" y="35.5" width="14" height="14" rx="2" fill="none" stroke="url(#qrzw)" stroke-width="4"/><g class="a1"><circle cx="42.5" cy="42.5" r="7" fill="none" stroke="url(#qrzb)" stroke-width="4"/></g></svg>
+      <div><h2>퀴아토</h2><p>네 가지 속성(크기, 색, 속이 빈칸/막힘, 모양)이 같은 네 조각을 한 줄(가로·세로·대각선)으로 모으면 승리.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span></div></div>
+    </a>
+    <a class="card" href="fourrow/" style="--gc: #7aa7ff; --vt-icon: icon-fourrow; --vt-title: title-fourrow" data-ko="커넥트 4">
+      <svg class="icon-fourrow" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q8zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q8zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="q8zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q8zS)"/><circle cx="15" cy="15" r="6.8" fill="#0d1015"/><circle cx="32" cy="15" r="6.8" fill="#0d1015"/><g class="a1"><circle cx="49" cy="15" r="6.8" fill="url(#q8zb)"/></g><circle cx="15" cy="32" r="6.8" fill="#0d1015"/><circle cx="32" cy="32" r="6.8" fill="url(#q8zb)"/><circle cx="49" cy="32" r="6.8" fill="#0d1015"/><circle cx="15" cy="49" r="6.8" fill="url(#q8zb)"/><circle cx="32" cy="49" r="6.8" fill="url(#q8zw)"/><circle cx="49" cy="49" r="6.8" fill="#0d1015"/></svg>
+      <div><h2>커넥트 4</h2><p>돌을 열에 떨어뜨려 가로·세로·대각선으로 네 개를 먼저 이으세요. 상대 줄을 미리 막는 수싸움이 핵심이에요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="marble/" style="--gc: #7aa7ff; --vt-icon: icon-marble; --vt-title: title-marble" data-ko="구슬 뽑기">
+      <svg class="icon-marble" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qszS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qszw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="qszo" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffc08a"/><stop offset="1" stop-color="#ff9450"/></linearGradient><linearGradient id="qszb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qszS)"/><circle cx="22" cy="41" r="9.5" fill="url(#qszw)"/><circle cx="42" cy="41" r="9.5" fill="url(#qszo)"/><g class="a1"><circle cx="32" cy="23.5" r="9.5" fill="url(#qszb)"/></g></svg>
+      <div><h2>구슬 뽑기</h2><p>이름마다 구슬 하나. 코스를 굴러 정한 순위로 들어온 구슬이 당첨이에요. 맵은 구간을 골라 직접 만들어요.</p>
+        <div class="tags"><span>뽑기</span><span>여럿이</span></div></div>
+    </a>
+    <a class="card" href="liars/" style="--gc: #7aa7ff; --vt-icon: icon-liars; --vt-title: title-liars" data-ko="라이어스 다이스">
+      <svg class="icon-liars" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qtzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qtzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="qtzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qtzS)"/><g class="a2"><path d="M28 13h18l4 31H24z" fill="url(#qtzw)" stroke="url(#qtzw)" stroke-width="3" stroke-linejoin="round"/><rect x="20" y="43" width="34" height="7" rx="3.5" fill="url(#qtzw)"/></g><g class="a1"><rect x="9" y="33" width="20" height="20" rx="5.5" fill="url(#qtzb)"/><circle cx="19" cy="43" r="3" fill="#fff"/></g></svg>
+      <div><h2>라이어스 다이스</h2><p>각자 주사위를 컵에 숨기고, 식탁 위에 특정 눈이 몇 개 있을지 베팅해요. 거짓말 같으면 라이어!</p>
+        <div class="tags"><span>AI</span></div></div>
+    </a>
+    <a class="card" href="yacht/" style="--gc: #7aa7ff; --vt-icon: icon-yacht; --vt-title: title-yacht" data-ko="요트 다이스">
+      <svg class="icon-yacht" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="quzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="quzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#quzS)"/><g class="a1"><g transform="rotate(-10 32 32)"><rect x="14" y="14" width="36" height="36" rx="9" fill="url(#quzw)"/><circle cx="23" cy="23" r="3.5" fill="#4b8dff"/><circle cx="41" cy="23" r="3.5" fill="#4b8dff"/><circle cx="32" cy="32" r="3.5" fill="#4b8dff"/><circle cx="23" cy="41" r="3.5" fill="#4b8dff"/><circle cx="41" cy="41" r="3.5" fill="#4b8dff"/></g></g></svg>
+      <div><h2>요트 다이스</h2><p>주사위 다섯 개를 세 번까지 굴려 열두 칸을 채워요. 점수가 높은 쪽이 이겨요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span></div></div>
+    </a>
+    <a class="card" href="bluff/" style="--gc: #7aa7ff; --vt-icon: icon-bluff; --vt-title: title-bluff" data-ko="블러프">
+      <svg class="icon-bluff" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qvzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qvzk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient><linearGradient id="qvzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qvzS)"/><g transform="rotate(14 32 32)"><rect x="20" y="12" width="26" height="38" rx="5" fill="url(#qvzk)"/></g><g class="a1"><g transform="rotate(-6 30 32)"><rect x="17" y="13" width="26" height="38" rx="5" fill="url(#qvzb)"/><path d="M25.5 28c0-6.5 9.5-6.5 9.5-.5 0 4-4.8 4-4.8 7" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="30.2" cy="40.5" r="2.1" fill="#fff"/></g></g></svg>
+      <div><h2>블러프</h2><p>손패를 뒷면으로 내며 숫자를 속이세요. 거짓말을 간파하면 "거짓말!"을 외치고, 먼저 손패를 비우는 사람이 이겨요.</p>
+        <div class="tags"><span>AI</span></div></div>
+    </a>
+    <a class="card" href="hearts/" style="--gc: #ff9450; --vt-icon: icon-hearts; --vt-title: title-hearts" data-ko="하트">
+      <svg class="icon-hearts" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qizS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qizo" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffc08a"/><stop offset="1" stop-color="#ff9450"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qizS)"/><g class="a1"><path d="M32 50.05C3.5 31.05 13.95 10.15 32 25.35C50.05 10.15 60.5 31.05 32 50.05z" fill="url(#qizo)" stroke="url(#qizo)" stroke-width="2" stroke-linejoin="round"/></g></svg>
+      <div><h2>하트</h2><p>하트와 스페이드 퀸을 피해 가는 트릭 게임. 세 AI와 함께 점수가 가장 낮은 사람이 이겨요.</p>
+        <div class="tags"><span>AI</span><span>4명</span></div></div>
+    </a>
+    <a class="card" href="daifugo/" style="--gc: #ff9450; --vt-icon: icon-daifugo; --vt-title: title-daifugo" data-ko="대부호">
+      <svg class="icon-daifugo" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qwzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qwzo" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffc08a"/><stop offset="1" stop-color="#ff9450"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qwzS)"/><g class="a1"><path d="M14 44L11 22l11.5 8.5L32 16l9.5 14.5L53 22l-3 22z" fill="url(#qwzo)" stroke="url(#qwzo)" stroke-width="4" stroke-linejoin="round"/></g></svg>
+      <div><h2>대부호</h2><p>같은 수의 카드를 점점 크게 내며 먼저 손패를 비우세요. 넉 장이면 혁명으로 강약이 뒤집혀요.</p>
+        <div class="tags"><span>AI</span><span>3~5명</span></div></div>
+    </a>
+    <a class="card" href="onecard/" style="--gc: #7aa7ff; --vt-icon: icon-onecard; --vt-title: title-onecard" data-ko="원카드">
+      <svg class="icon-onecard" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qxzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qxzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="qxzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qxzS)"/><g transform="rotate(-14 30 32)"><rect x="17" y="13" width="26" height="38" rx="5" fill="url(#qxzb)"/></g><g class="a1"><rect x="23" y="13" width="26" height="38" rx="5" fill="url(#qxzw)"/><path d="M31.5 26.5L37 22.5v19.5" fill="none" stroke="#4b8dff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+      <div><h2>원카드</h2><p>무늬나 숫자를 맞춰 내고, 공격 카드로 상대에게 카드를 먹이세요. 한 장 남으면 "원카드!"</p>
+        <div class="tags"><span>AI</span><span>2~5명</span></div></div>
+    </a>
+    <a class="card" href="blackjack/" style="--gc: #7aa7ff; --vt-icon: icon-blackjack; --vt-title: title-blackjack" data-ko="블랙잭">
+      <svg class="icon-blackjack" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qyzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qyzk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient><linearGradient id="qyzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qyzS)"/><g transform="rotate(-14 30 32)"><rect x="17" y="13" width="26" height="38" rx="5" fill="url(#qyzk)"/></g><g class="a1"><rect x="23" y="13" width="26" height="38" rx="5" fill="url(#qyzw)"/><path d="M36 23C39.15 27.95 45 31.1 44.55 35.15C43.92 39.65 38.7 39.2 37.08 36.05L38.88 41H33.12L34.92 36.05C33.3 39.2 28.08 39.65 27.45 35.15C27 31.1 32.85 27.95 36 23z" fill="#1b2029"/></g></svg>
+      <div><h2>블랙잭</h2><p>21을 넘지 않게 딜러보다 높은 점수를 만드세요. 더블·스플릿·보험까지.</p>
+        <div class="tags"><span>AI</span><span>혼자서</span></div></div>
+    </a>
+    <a class="card" href="holdem/" style="--gc: #7aa7ff; --vt-icon: icon-holdem; --vt-title: title-holdem" data-ko="홀덤">
+      <svg class="icon-holdem" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qzzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qzzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="qzzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qzzS)"/><g class="a1"><circle cx="32" cy="32" r="20" fill="url(#qzzb)"/><circle cx="32" cy="32" r="16.5" fill="none" stroke="#fff" stroke-width="7" stroke-dasharray="8.64 8.64"/><circle cx="32" cy="32" r="9" fill="url(#qzzw)"/></g></svg>
+      <div><h2>홀덤</h2><p>두 장의 손패와 다섯 장의 공용 카드로 최고의 족보를 만드세요. AI들과 칩을 걸고 겨뤄요.</p>
+        <div class="tags"><span>AI</span><span>2~6명</span></div></div>
+    </a>
+    <a class="card" href="liar/" style="--gc: #7aa7ff; --vt-icon: icon-liar; --vt-title: title-liar" data-ko="라이어 게임">
+      <svg class="icon-liar" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q10zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q10zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q10zo" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffc08a"/><stop offset="1" stop-color="#ff9450"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q10zS)"/><g class="a1"><path d="M16 15h32a5 5 0 0 1 5 5v18a5 5 0 0 1-5 5H32l-10 8v-8h-6a5 5 0 0 1-5-5V20a5 5 0 0 1 5-5z" fill="url(#q10zw)" stroke="url(#q10zw)" stroke-width="1" stroke-linejoin="round"/><circle cx="21.5" cy="29" r="3.4" fill="#a9b1bf"/><circle cx="32" cy="29" r="3.4" fill="#a9b1bf"/><circle cx="42.5" cy="29" r="3.4" fill="url(#q10zo)"/></g></svg>
+      <div><h2>라이어 게임</h2><p>한 사람만 제시어를 몰라요. 설명을 듣고 라이어를 찾아내거나, 라이어라면 단어를 맞히세요.</p>
+        <div class="tags"><span>여럿이</span></div></div>
+    </a>
+    <a class="card" href="yut/" style="--gc: #7aa7ff; --vt-icon: icon-yut; --vt-title: title-yut" data-ko="윷놀이">
+      <svg class="icon-yut" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q11zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q11zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q11zk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q11zS)"/><g transform="rotate(8 32 32)"><g class="a1"><rect x="12" y="12" width="8" height="40" rx="4" fill="url(#q11zw)"/></g><g class="a2"><rect x="22.7" y="12" width="8" height="40" rx="4" fill="url(#q11zw)"/></g><g class="a3"><rect x="33.4" y="12" width="8" height="40" rx="4" fill="url(#q11zw)"/></g><g class="a4"><rect x="44.1" y="12" width="8" height="40" rx="4" fill="url(#q11zk)"/></g><path d="M14 30l4 4m0-4l-4 4" fill="none" stroke="#4b8dff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+      <div><h2>윷놀이</h2><p>윷을 던져 말 네 개를 먼저 모두 내보내세요. 지름길, 업기, 잡기까지.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span></div></div>
+    </a>
+    <a class="card" href="seabattle/" style="--gc: #7aa7ff; --vt-icon: icon-seabattle; --vt-title: title-seabattle" data-ko="배틀쉽">
+      <svg class="icon-seabattle" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q12zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q12zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q12zS)"/><g class="a1"><path d="M13 34h38l-5 9H18z" fill="url(#q12zw)" stroke="url(#q12zw)" stroke-width="3" stroke-linejoin="round"/><rect x="25" y="21" width="14" height="11" rx="2.5" fill="url(#q12zw)"/></g><path d="M11 50q5.25-4 10.5 0t10.5 0 10.5 0 10.5 0" fill="none" stroke="#4b8dff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div><h2>배틀쉽</h2><p>숨겨진 함대의 위치를 추리해 포격하세요. 상대 배를 먼저 모두 가라앉히면 이겨요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span></div></div>
+    </a>
+    <a class="card" href="janggi/" style="--gc: #7aa7ff; --vt-icon: icon-janggi; --vt-title: title-janggi" data-ko="장기">
+      <svg class="icon-janggi" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qbzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qbzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qbzS)"/><g class="a1"><path d="M39.65 13.52L50.48 24.35L50.48 39.65L39.65 50.48L24.35 50.48L13.52 39.65L13.52 24.35L24.35 13.52z" fill="url(#qbzw)" stroke="url(#qbzw)" stroke-width="3" stroke-linejoin="round"/><path d="M23.5 23.5H40.5M24.5 32H39.5M22 41H42M32 23.5V41" fill="none" stroke="#4b8dff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+      <div><h2>장기</h2><p>궁을 외통으로 몰면 이기는 한국 장기. 차·포·마·상의 전통 움직임 그대로, 차림도 골라요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span><span>온라인</span></div></div>
+    </a>
+    <a class="card" href="backgammon/" style="--gc: #7aa7ff; --vt-icon: icon-backgammon; --vt-title: title-backgammon" data-ko="백개먼">
+      <svg class="icon-backgammon" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q13zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q13zk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient><linearGradient id="q13zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q13zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q13zS)"/><path d="M11 50L18 16L25 50z" fill="url(#q13zk)" stroke="url(#q13zk)" stroke-width="2" stroke-linejoin="round"/><path d="M39 50L46 16L53 50z" fill="url(#q13zk)" stroke="url(#q13zk)" stroke-width="2" stroke-linejoin="round"/><path d="M25 50L32 16L39 50z" fill="url(#q13zw)" stroke="url(#q13zw)" stroke-width="2" stroke-linejoin="round"/><g class="a1"><circle cx="46" cy="44" r="7.5" fill="url(#q13zb)"/></g></svg>
+      <div><h2>백개먼</h2><p>주사위로 말 열다섯 개를 집까지 옮겨 먼저 빼내세요. 더블 큐브와 매치 게임까지.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span></div></div>
+    </a>
+    <a class="card" href="shards/" style="--gc: #7aa7ff; --vt-icon: icon-shards; --vt-title: title-shards" data-ko="조각 영토">
+      <svg class="icon-shards" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q14zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q14zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q14zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q14zS)"/><path d="M14 27V50H50V27H40V39H24V27z" fill="url(#q14zw)" stroke="url(#q14zw)" stroke-width="4" stroke-linejoin="round"/><g class="a1"><path d="M28 14H36V32H28z" fill="url(#q14zb)" stroke="url(#q14zb)" stroke-width="4" stroke-linejoin="round"/></g></svg>
+      <div><h2>조각 영토</h2><p>모양 조각을 돌리고 뒤집어 붙여 땅을 넓히세요. 상대 길을 막아 둘러싼 땅이 점수가 돼요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span></div></div>
+    </a>
+    <a class="card" href="rings/" style="--gc: #7aa7ff; --vt-icon: icon-rings; --vt-title: title-rings" data-ko="오트리오">
+      <svg class="icon-rings" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q15zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q15zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q15zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q15zS)"/><circle cx="32" cy="32" r="18.5" fill="none" stroke="url(#q15zw)" stroke-width="5"/><g class="a1"><circle cx="32" cy="32" r="9.8" fill="none" stroke="url(#q15zb)" stroke-width="4.6"/></g><circle cx="32" cy="32" r="3.2" fill="url(#q15zw)"/></svg>
+      <div><h2>오트리오</h2><p>3겹 원을 놓아 한 칸에 세 개, 같은 크기 한 줄, 크기 순서 한 줄을 만들어요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span></div></div>
+    </a>
+    <a class="card" href="bloom/" style="--gc: #7aa7ff; --vt-icon: icon-bloom; --vt-title: title-bloom" data-ko="스컬">
+      <svg class="icon-bloom" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q16zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q16zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q16zS)"/><g class="a1"><path d="M32 13c-11.5 0-18.5 7.3-18.5 16.5 0 6 2.8 10 7.5 12.5v8h22v-8c4.7-2.5 7.5-6.5 7.5-12.5C50.5 20.3 43.5 13 32 13z" fill="url(#q16zw)" stroke="url(#q16zw)" stroke-width="1.5" stroke-linejoin="round"/><circle cx="24.5" cy="31" r="4.8" fill="#1b2029"/><circle cx="39.5" cy="31" r="4.8" fill="#1b2029"/><path d="M28 45v5M36 45v5" fill="none" stroke="#1b2029" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+      <div><h2>스컬</h2><p>꽃과 해골을 숨기고 몇 장을 뒤집을지 걸어요. 해골을 피해 두 번 성공하면 이겨요.</p>
+        <div class="tags"><span>AI</span></div></div>
+    </a>
+    <a class="card" href="letters/" style="--gc: #ff9450; --vt-icon: icon-letters; --vt-title: title-letters" data-ko="러브 레터">
+      <svg class="icon-letters" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q17zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q17zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q17zo" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffc08a"/><stop offset="1" stop-color="#ff9450"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q17zS)"/><rect x="10" y="17" width="44" height="31" rx="5" fill="url(#q17zw)"/><path d="M14 21.5L32 35L50 21.5" fill="none" stroke="#a9b1bf" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><g class="a1"><path d="M32 42.58C19.25 34.08 23.93 24.73 32 31.52C40.08 24.73 44.75 34.08 32 42.58z" fill="url(#q17zo)" stroke="url(#q17zo)" stroke-width="1" stroke-linejoin="round"/></g></svg>
+      <div><h2>러브 레터</h2><p>카드 한 장을 들고 한 장을 뽑아 효과를 써요. 마지막까지 남거나 가장 높은 카드가 이겨요.</p>
+        <div class="tags"><span>AI</span></div></div>
+    </a>
+    <a class="card" href="swordcards/" style="--gc: #7aa7ff; --vt-icon: icon-swordcards; --vt-title: title-swordcards" data-ko="오니타마">
+      <svg class="icon-swordcards" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q18zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q18zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q18zk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient><linearGradient id="q18zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q18zS)"/><g class="a2"><g transform="rotate(42 32 32)"><path d="M29.7 13L32 9l2.3 4V41h-4.6z" fill="url(#q18zw)" stroke="url(#q18zw)" stroke-width="1.5" stroke-linejoin="round"/><rect x="24" y="41" width="16" height="4" rx="2" fill="url(#q18zw)"/><rect x="30" y="45" width="4" height="9" rx="2" fill="url(#q18zk)"/></g></g><g class="a1"><g transform="rotate(-42 32 32)"><path d="M29.7 13L32 9l2.3 4V41h-4.6z" fill="url(#q18zb)" stroke="url(#q18zb)" stroke-width="1.5" stroke-linejoin="round"/><rect x="24" y="41" width="16" height="4" rx="2" fill="url(#q18zb)"/><rect x="30" y="45" width="4" height="9" rx="2" fill="url(#q18zk)"/></g></g></svg>
+      <div><h2>오니타마</h2><p>카드 두 장의 움직임으로 말을 옮겨요. 상대 왕을 잡거나 사원에 서면 이겨요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span></div></div>
+    </a>
+    <a class="card" href="davinci/" style="--gc: #7aa7ff; --vt-icon: icon-davinci; --vt-title: title-davinci" data-ko="다빈치 코드">
+      <svg class="icon-davinci" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q19zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q19zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q19zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q19zS)"/><rect x="10" y="14" width="21" height="36" rx="5" fill="url(#q19zw)"/><text x="20.5" y="39.5" text-anchor="middle" font-family="Pretendard,Arial,sans-serif" font-weight="800" font-size="22" fill="#1b2029">3</text><g class="a1"><rect x="33" y="14" width="21" height="36" rx="5" fill="url(#q19zb)"/><text x="43.5" y="39.5" text-anchor="middle" font-family="Pretendard,Arial,sans-serif" font-weight="800" font-size="22" fill="#fff">7</text></g></svg>
+      <div><h2>다빈치 코드</h2><p>숨겨진 숫자 타일을 추리해 맞혀요. 상대 타일을 모두 드러내면 이겨요.</p>
+        <div class="tags"><span>AI</span></div></div>
+    </a>
+    <a class="card" href="tower/" style="--gc: #7aa7ff; --vt-icon: icon-tower; --vt-title: title-tower" data-ko="산토리니">
+      <svg class="icon-tower" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q1azS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q1azw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q1azb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q1azS)"/><rect x="12" y="41" width="40" height="10" rx="3" fill="url(#q1azw)"/><rect x="18" y="29" width="28" height="10" rx="3" fill="url(#q1azw)"/><g class="a1"><path d="M22.5 27a9.5 11.5 0 0 1 19 0z" fill="url(#q1azb)" stroke="url(#q1azb)" stroke-width="1.5" stroke-linejoin="round"/></g></svg>
+      <div><h2>산토리니</h2><p>말을 옮기고 탑을 쌓아 올라가요. 3층에 먼저 오르면 이겨요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span></div></div>
+    </a>
+    <a class="card" href="shobu/" style="--gc: #7aa7ff; --vt-icon: icon-shobu; --vt-title: title-shobu" data-ko="쇼부">
+      <svg class="icon-shobu" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q3shS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q3shw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q3shb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q3shS)"/><path d="M8 40h30a3 3 0 0 1 3 3v21H8z" fill="#535d70"/><path d="M8 40h30a3 3 0 0 1 3 3v2H8z" fill="#6b768a"/><ellipse cx="25" cy="31.500" rx="12" ry="8.500" fill="url(#q3shb)"/><g class="a1"><ellipse cx="48" cy="34" rx="10.500" ry="7.500" transform="rotate(38 48 34)" fill="url(#q3shw)"/></g></svg>
+      <div><h2>쇼부</h2><p>두 돌을 똑같이 움직여 상대 돌을 절벽으로 밀어요. 한 판에서 모두 떨어뜨리면 이겨요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span></div></div>
+    </a>
+    <a class="card" href="mirrors/" style="--gc: #7aa7ff; --vt-icon: icon-mirrors; --vt-title: title-mirrors" data-ko="레이저 체스">
+      <svg class="icon-mirrors" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q1bzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q1bzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q1bzS)"/><path d="M12 46H42V14" fill="none" stroke="#4b8dff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" class="a1" pathLength="1"/><g transform="rotate(-45 42 46)"><rect x="29" y="43" width="26" height="6" rx="3" fill="url(#q1bzw)"/></g></svg>
+      <div><h2>레이저 체스</h2><p>말을 한 칸 옮기고 거울을 돌려 빛을 꺾어요. 빛으로 상대 왕관을 맞히면 이겨요.</p>
+        <div class="tags"><span>AI</span><span>둘이서</span></div></div>
+    </a>
+    <a class="card" href="traits/" style="--gc: #7aa7ff; --vt-icon: icon-traits; --vt-title: title-traits" data-ko="큐윅클">
+      <svg class="icon-traits" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q1czS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q1czk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient><linearGradient id="q1czw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q1czb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q1czS)"/><g transform="rotate(0 0 0)"><rect x="10" y="10" width="25" height="25" rx="6" fill="url(#q1czk)"/></g><path d="M22.5 15.5L24.5 20.25L29.63 20.68L25.73 24.05L26.91 29.07L22.5 26.4L18.09 29.07L19.27 24.05L15.37 20.68L20.5 20.25z" fill="url(#q1czw)" stroke="url(#q1czw)" stroke-width="1.5" stroke-linejoin="round"/><g class="a1"><rect x="29" y="29" width="25" height="25" rx="6" fill="url(#q1czw)"/><path d="M41.5 34.5L43.5 39.25L48.63 39.68L44.73 43.05L45.91 48.07L41.5 45.4L37.09 48.07L38.27 43.05L34.37 39.68L39.5 39.25z" fill="url(#q1czb)" stroke="url(#q1czb)" stroke-width="1.5" stroke-linejoin="round"/></g></svg>
+      <div><h2>큐윅클</h2><p>모양·색·개수·무늬 중 딱 하나 또는 셋만 다르게 타일을 이어 붙여요. 2×2를 완성하면 큰 점수!</p>
+        <div class="tags"><span>AI</span><span>둘이서</span></div></div>
+    </a>
+    <a class="card" href="blocks/" style="--gc: #7aa7ff; --vt-icon: icon-blocks; --vt-title: title-blocks" data-ko="블로커스">
+      <svg class="icon-blocks" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q1dzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q1dzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="q1dzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q1dzS)"/><path d="M14 27V50H35V41H23V27z" fill="url(#q1dzb)" stroke="url(#q1dzb)" stroke-width="4" stroke-linejoin="round"/><g class="a1"><path d="M29 14V23H41V37H50V14z" fill="url(#q1dzw)" stroke="url(#q1dzw)" stroke-width="4" stroke-linejoin="round"/></g></svg>
+      <div><h2>블로커스</h2><p>블록 조각을 내 조각과 모서리로만 닿게 이어 붙여요. 변끼리는 닿으면 안 돼요. 가장 많이 놓는 사람이 이겨요.</p>
+        <div class="tags"><span>AI</span><span>2~4명</span></div></div>
+    </a>
+    </div>
+  </section>
+  <dialog class="sheet" id="sheet" aria-label="게임 정보">
+    <div class="sh-art"><div class="sheet-art" id="shArt"></div></div>
+    <div class="sh-body">
+      <h2 id="shName"></h2>
+      <div class="meta big" id="shMeta"></div>
+      <p id="shDesc"></p>
+      <ul class="sh-facts" id="shFacts"></ul>
+      <div class="sh-actions"><a class="cta" id="shPlay" href="#"><b>플레이</b></a><button type="button" class="cta ghost" id="shClose">닫기</button></div>
+    </div>
+  </dialog>
+  <details class="later" id="later"><summary>다듬고 있는 게임 <span id="laterCount"></span></summary><div class="grid" id="plannedGames"></div></details>
+  <footer>설치 필요 없음 · 홈 화면에 추가하면 앱처럼 실행</footer>
+<script>
+for (const c of document.querySelectorAll('.grid a.card')) { const p = c.querySelector('p'); if (p) c.title = p.textContent.trim(); }
+window.GENRES = [
+  ['move', '말 이동', ['chess','abalone','halma','baghchal','quoridor','amazons','breakthrough','checkers','janggi','konane','tablut','morris','tower','shobu','swordcards','mirrors']],
+  ['line', '연결 · 배치', ['pente','pentago','go','gomoku','connect6','fourrow','hex','loa','quarto','rings','traits','boxes']],
+  ['area', '점령 · 영역', ['reversi','ataxx','blocks','shards','mancala']],
+  ['card', '카드', ['ginrummy','hearts','daifugo','onecard','blackjack','holdem','letters']],
+  ['dice', '주사위 · 말판', ['yacht','backgammon','yut','marble']],
+  ['bluff', '블러프 · 추리', ['mastermind','liars','bluff','bloom','liar','davinci','seabattle']],
+];
+// navigation feedback: the top bar runs from a card click until the game page paints (or the timeout clears it)
+{
+  let timer;
+  const clear = () => { clearTimeout(timer); document.body.classList.remove('nav-busy'); document.querySelectorAll('a.card[aria-busy]').forEach(c => c.removeAttribute('aria-busy')); };
+  document.querySelectorAll('.grid a.card').forEach(c => c.addEventListener('click', e => {
+    if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;   // new-tab clicks keep this page
+    clear(); c.setAttribute('aria-busy', 'true'); document.body.classList.add('nav-busy');
+    timer = setTimeout(clear, 15000);   // safety net if the navigation never happens
+  }));
+  addEventListener('pageshow', clear);   // back/forward from the bfcache
+}
+I18n.picker(document.getElementById("langBtn"));
+// ===== the shelf: which games are finished, the one on top, filters, search, press-and-hold game sheet =====
+{
+  // finished games in the order of the shelf; the rest are still being worked on and sit folded away below it
+  const DONE = ['quoridor', 'reversi', 'amazons', 'abalone', 'janggi', 'tower', 'shobu', 'chess', 'go', 'gomoku', 'connect6', 'hex', 'checkers', 'fourrow', 'ataxx', 'breakthrough', 'tablut', 'loa', 'pente', 'mancala', 'boxes'];
+  const isWip = id => !DONE.includes(id);
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const cards = [...document.querySelectorAll('#games a.card')];
+  const idOf = c => c.getAttribute('href').replace(/\/$/, '');
+  const nameOf = c => c.querySelector('h2').textContent.trim();
+  const ONLINE = new Set(['amazons','chess','go','ataxx','boxes','breakthrough','checkers','connect6','fourrow','gomoku','hex','konane','loa','mancala','mirrors','morris','pente','quarto','quoridor','reversi','rings','shards','swordcards','tablut','tower','shobu']);
+  const PARTY = new Set(['marble','liars','bluff','yacht','hearts','daifugo','onecard','blackjack','holdem','liar']);
+  const I = {
+    user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>',
+    globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>',
+    bot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 14h.01M15 14h.01"/></svg>',
+  };
+  const info = c => {
+    const id = idOf(c), tags = [...c.querySelectorAll('.tags span')].map(x => x.textContent.trim());
+    const num = tags.find(t => /\d/.test(t)), duel = tags.includes('둘이서');
+    const players = num ? num.replace('명', '').replace('~', '–') + '인' : duel ? '1–2인' : PARTY.has(id) ? '여럿' : '1인';
+    return { id, genre: (GENRES.find(g => g[2].includes(id)) || [])[0], genreName: (GENRES.find(g => g[2].includes(id)) || [])[1] || '', ai: tags.includes('AI'), duel, party: PARTY.has(id), online: ONLINE.has(id), players };
+  };
+  const pill = (cls, icon, text) => `<span class="pill ${cls}">${icon}${text}</span>`;
+  const metaHtml = (m, long) => pill('', I.user, m.players) + (m.online ? pill('on', I.globe, '온라인') : '') + (long && m.ai ? pill('ai', I.bot, 'AI 대전') : '');
+  const shelf = document.querySelector('#games .grid'), later = document.getElementById('later'), plannedGrid = document.getElementById('plannedGames');
+  for (const c of cards) { c._m = info(c); if (isWip(c._m.id)) plannedGrid.append(c); }
+  shelf.append(...DONE.map(id => cards.find(c => c._m.id === id)).filter(Boolean));
+  document.getElementById('laterCount').textContent = plannedGrid.children.length;
+  // on top: the game opened last, or for a newcomer one finished game a day
+  {
+    let last = []; try { last = JSON.parse(localStorage.getItem('qqq-last-games') || '[]'); } catch {}
+    const done = cards.filter(c => !isWip(c._m.id)), again = cards.find(c => c._m.id === last[0]), c = again || done[Math.floor(Date.now() / 864e5) % done.length], f = document.getElementById('feature');
+    if (c) {
+      f.hidden = false; f.href = c.getAttribute('href'); f.style.setProperty('--gc', c.style.getPropertyValue('--gc') || '#5b93ff');
+      const ic = c.querySelector('svg').cloneNode(true); ic.removeAttribute('class'); f.querySelector('.f-art').append(ic);
+      f.querySelector('.f-kicker').textContent = again ? '지난번에 한 게임' : '오늘의 추천'; f.querySelector('h2').textContent = nameOf(c); f.querySelector('.f-go b').textContent = again ? '한 판 더' : '바로 플레이';
+    }
+  }
+  // what everyone has played: today's games, all games so far, and which games they were (games against the AI)
+  Cloud.visited.then(() => Promise.all([Cloud.site(), Cloud.stats()])).then(([v, s]) => {
+    if (!v || !+v.total_plays) return;
+    const box = document.getElementById('pulse'), n = document.getElementById('plToday'), to = +v.today_plays || 0, by = [];
+    for (const c of cards) { const g = s && s[c._m.id]; if (!g) continue; const k = Object.values(g).reduce((a, x) => a + x.w + x.l + x.d, 0); if (k) by.push([c, k]); }
+    by.sort((a, b) => b[1] - a[1]);
+    document.getElementById('plTotal').textContent = `지금까지 ${(+v.total_plays).toLocaleString()}판`;
+    const hue = ['var(--p1)', 'light-dark(#d97a2b, #ffad70)', 'light-dark(#1f9a86, #67d3bf)', 'light-dark(#7a5cf0, #b7a2ff)', 'light-dark(#a3aab6, #6f7887)'], col = i => hue[Math.min(i, hue.length - 1)];
+    document.getElementById('plTop').innerHTML = by.slice(0, 3).map((x, i) => `<b style="--c:${col(i)}">${nameOf(x[0])}</b>`).join('');
+    document.getElementById('plBar').innerHTML = by.slice(0, 8).map(([c, k], i) => `<i style="--n:${k};--k:${i};--c:${col(i)}"></i>`).join('');
+    box.setAttribute('aria-label', `오늘 모두가 둔 판 ${to.toLocaleString()}, 지금까지 ${(+v.total_plays).toLocaleString()}판`); box.hidden = false;
+    const t0 = performance.now(), run = t => { const k = reduce ? 1 : Math.min(1, (t - t0) / 700); n.textContent = Math.round(to * (1 - (1 - k) ** 3)).toLocaleString(); if (k < 1) requestAnimationFrame(run); }; run(t0);
+  });
+  document.getElementById('playRandom').onclick = () => { const c = cards[Math.floor(Math.random() * cards.length)]; location.href = c.getAttribute('href'); };
+  // filters + search
+  let cat = 'all', q = '', onlineOnly = false;
+  const chips = document.getElementById('chips');
+  chips.innerHTML = [['all', '전체'], ...GENRES.filter(g => g[2].some(id => !isWip(id))).map(g => [g[0], g[1]])].map(([k, t]) => `<button type="button" class="chip" data-k="${k}" aria-pressed="${k === 'all'}">${t}</button>`).join('')
+    + '<i class="chip-sep" aria-hidden="true"></i><button type="button" class="chip tog" data-t="online" aria-pressed="false">온라인</button>';
+  // Hangul search by jamo: '오' finds 오목, 'ㅇ' or 'ㅇㅁ' (초성) finds 오목, and a half-typed syllable also matches
+  const CHO = ['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
+  const JUNG = ['ㅏ','ㅐ','ㅑ','ㅒ','ㅓ','ㅔ','ㅕ','ㅖ','ㅗ','ㅘ','ㅙ','ㅚ','ㅛ','ㅜ','ㅝ','ㅞ','ㅟ','ㅠ','ㅡ','ㅢ','ㅣ'];
+  const JONG = ['','ㄱ','ㄲ','ㄳ','ㄴ','ㄵ','ㄶ','ㄷ','ㄹ','ㄺ','ㄻ','ㄼ','ㄽ','ㄾ','ㄿ','ㅀ','ㅁ','ㅂ','ㅄ','ㅅ','ㅆ','ㅇ','ㅈ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
+  const syl = ch => { const k = ch.charCodeAt(0) - 0xAC00; return k >= 0 && k < 11172 ? k : -1; };
+  const jamo = s => { let o = ''; for (const ch of s.normalize('NFC').toLowerCase()) { const k = syl(ch); o += k >= 0 ? CHO[(k / 588) | 0] + JUNG[((k % 588) / 28) | 0] + JONG[k % 28] : ch; } return o; };
+  const cho = s => { let o = ''; for (const ch of s.toLowerCase()) { const k = syl(ch); o += k >= 0 ? CHO[(k / 588) | 0] : ch; } return o; };
+  // approximate substring match on jamo: the query may contain a typo (one wrong jamo per ~5)
+  const fuzzyIn = (hay, needle) => {
+    const m = needle.length, budget = m >= 5 ? Math.floor(m / 5) : 0;
+    if (!m || !hay.length) return false;
+    let prev = new Array(hay.length + 1).fill(0), cur;
+    for (let i = 1; i <= m; i++) {
+      cur = [i];
+      for (let j = 1; j <= hay.length; j++)
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (needle[i - 1] === hay[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return Math.min(...prev) <= budget;
+  };
+  const matchQ = (text, n) => {
+    const t = text.toLowerCase();
+    if (!n || t.includes(n)) return true;
+    if (/^[ㄱ-ㅎ]+$/.test(n)) return cho(t).includes(n) || fuzzyIn(cho(t), n);
+    const jt = jamo(t), jn = jamo(n);
+    return jt.includes(jn) || fuzzyIn(jt, jn);
+  };
+  const apply = () => {
+    const n = q.trim().toLowerCase();
+    for (const c of cards) {
+      const m = c._m;
+      c.hidden = !((cat === 'all' || m.genre === cat) && (!onlineOnly || m.online) && (!n || matchQ(nameOf(c), n) || (c.dataset.ko && matchQ(c.dataset.ko, n)) || c.title.toLowerCase().includes(n) || m.genreName.includes(n)));
+    }
+    const some = g => [...g.children].some(x => !x.hidden), any = some(shelf) || some(plannedGrid);
+    later.hidden = !some(plannedGrid); if (n) later.open = some(plannedGrid); else if (!later.dataset.user) later.open = false;
+    let e = document.getElementById('emptyNote'); if (!any) { if (!e) { e = document.createElement('p'); e.id = 'emptyNote'; e.className = 'empty-note'; e.textContent = '찾는 게임이 없어요'; document.getElementById('games').append(e); } } else e?.remove();
+  };
+  chips.onclick = e => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    if (b.dataset.t) { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); onlineOnly = on; }
+    else { cat = b.dataset.k; chips.querySelectorAll('.chip[data-k]').forEach(x => x.setAttribute('aria-pressed', x === b)); }
+    apply();
+  };
+  document.getElementById('q').oninput = e => { q = e.target.value; apply(); };
+  later.querySelector('summary').addEventListener('click', () => { later.dataset.user = later.open ? '' : '1'; });
+  // 손글씨: write a syllable or a jamo on the pad; the recognizer's candidates become search text (tap one)
+  const hwBtn = document.getElementById('hwBtn'), hwPad = document.getElementById('hwPad'), hwCv = document.getElementById('hwCanvas');
+  const hwCtx = hwCv.getContext('2d'), hwCands = document.getElementById('hwCands'), hwNote = document.getElementById('hwNote');
+  let hwStrokes = [], hwCur = null, hwT0 = 0, hwTimer = null, hwSeq = 0, hwLive = 0;
+  const hwSize = () => {
+    const r = hwCv.getBoundingClientRect(), d = devicePixelRatio || 1;
+    hwCv.width = Math.round(r.width * d); hwCv.height = Math.round(r.height * d);
+    hwCtx.setTransform(d, 0, 0, d, 0, 0); hwCtx.lineWidth = 6; hwCtx.lineCap = 'round'; hwCtx.lineJoin = 'round';
+    hwCtx.strokeStyle = getComputedStyle(hwCv).color; hwRedraw();
+  };
+  const hwRedraw = () => {
+    hwCtx.clearRect(0, 0, hwCv.clientWidth, hwCv.clientHeight);
+    for (const s of hwStrokes) { hwCtx.beginPath(); s.x.forEach((x, i) => i ? hwCtx.lineTo(x, s.y[i]) : hwCtx.moveTo(x, s.y[i])); hwCtx.stroke(); }
+  };
+  const hwPoint = e => { const r = hwCv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  hwCv.addEventListener('pointerdown', e => {
+    e.preventDefault(); hwCv.setPointerCapture(e.pointerId); clearTimeout(hwTimer);
+    const [x, y] = hwPoint(e); hwCur = { x: [x], y: [y], t: [0] }; hwStrokes.push(hwCur);
+    if (!hwT0) hwT0 = performance.now(); hwCur.t[0] = Math.round(performance.now() - hwT0);
+    hwCtx.beginPath(); hwCtx.moveTo(x, y); hwCtx.lineTo(x + .1, y + .1); hwCtx.stroke();
+  });
+  hwCv.addEventListener('pointermove', e => {
+    if (!hwCur) return;
+    const [x, y] = hwPoint(e), px = hwCur.x.at(-1), py = hwCur.y.at(-1);
+    hwCur.x.push(x); hwCur.y.push(y); hwCur.t.push(Math.round(performance.now() - hwT0));
+    hwCtx.beginPath(); hwCtx.moveTo(px, py); hwCtx.lineTo(x, y); hwCtx.stroke();
+    const now = performance.now();
+    if (now - hwLive > 900 && hwCur.x.length > 4) { hwLive = now; hwRecognize(); }   // live: results follow the writing
+  });
+  const hwEnd = () => { if (!hwCur) return; hwCur = null; clearTimeout(hwTimer); hwTimer = setTimeout(hwRecognize, 250); };
+  hwCv.addEventListener('pointerup', hwEnd); hwCv.addEventListener('pointercancel', hwEnd);
+  const hwShow = list => {
+    hwCands.innerHTML = '';
+    for (const w of list.slice(0, 8)) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = w;
+      b.onclick = () => { const inp = document.getElementById('q'); inp.value = w; q = w; apply(); hwPad.hidden = true; hwBtn.setAttribute('aria-expanded', 'false'); };
+      hwCands.append(b);
+    }
+  };
+  // the recognizer gets only the strokes of this pad (no names, no account data)
+  async function hwRecognize() {
+    if (!hwStrokes.length) return;
+    hwNote.textContent = '인식하는 중…';
+    const seq = ++hwSeq;
+    const body = { app_version: 0.4, api_level: '537.36', device: 'web', input_type: 0, options: 'enable_pre_space',
+      requests: [{ writing_guide: { writing_area_width: Math.round(hwCv.clientWidth), writing_area_height: Math.round(hwCv.clientHeight) },
+        ink: hwStrokes.map(s => [s.x.map(Math.round), s.y.map(Math.round), s.t]), pre_context: '', max_num_results: 10, max_completions: 0, language: 'ko' }] };
+    try {
+      const res = await fetch('https://inputtools.google.com/request?itc=ko-t-i0-handwrit&app=demopage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const d = await res.json();
+      if (seq !== hwSeq) return;                       // a newer stroke has come in: its result wins
+      const list = d[0] === 'SUCCESS' ? (d[1][0][1] || []) : [];
+      hwShow(list);
+      // the best reading searches right away; the other readings stay as tap-to-switch alternatives
+      if (list.length) { const inp = document.getElementById('q'); inp.value = list[0]; q = list[0]; apply(); }
+      hwNote.textContent = list.length ? '바로 검색했어요. 다른 글자로 읽혔다면 후보를 누르세요' : '알아보지 못했어요. 다시 써 보세요';
+    } catch {
+      hwCands.innerHTML = ''; hwNote.textContent = '인식할 수 없어요(연결 확인). 직접 입력해도 돼요';
+    }
+  }
+  hwBtn.onclick = () => {
+    hwPad.hidden = !hwPad.hidden; hwBtn.setAttribute('aria-expanded', String(!hwPad.hidden));
+    if (!hwPad.hidden) { hwSize(); hwNote.textContent = '글자를 한 자씩 또는 자음·모음만 써도 돼요'; }
+  };
+  document.getElementById('hwClear').onclick = () => { hwStrokes = []; hwT0 = 0; hwCands.innerHTML = ''; hwRedraw(); hwNote.textContent = '글자를 한 자씩 또는 자음·모음만 써도 돼요'; };
+  // sheet: replay a card's icon motion inside the dialog (copies the hover-only rules under .sheet-art.play)
+  const sheet = document.getElementById('sheet'), art = document.getElementById('shArt');
+  const addPlayRules = () => {
+    const out = [], walk = rules => { for (const r of rules) { if (r.cssRules && !r.selectorText) walk(r.cssRules); else if (r.selectorText && r.selectorText.startsWith('a.card:is(:hover, :focus-visible) ')) out.push(r.cssText.replace('a.card:is(:hover, :focus-visible) ', '.sheet-art.play ')); } };
+    for (const ss of document.styleSheets) { try { walk(ss.cssRules); } catch {} }
+    const st = document.createElement('style'); st.textContent = '@media (prefers-reduced-motion: no-preference) {' + out.join('\n') + '}'; document.head.append(st);
+  };
+  addPlayRules();
+  let loop = 0;
+  const openSheet = c => {
+    const m = c._m, color = c.style.getPropertyValue('--gc') || '#5b93ff';
+    sheet.style.setProperty('--gc', color);
+    art.innerHTML = ''; const ic = c.querySelector('svg').cloneNode(true); ic.removeAttribute('style'); art.append(ic);
+    document.getElementById('shName').textContent = nameOf(c);
+    document.getElementById('shMeta').innerHTML = metaHtml(m, true) + (isWip(m.id) ? pill('wip', '', '다듬는 중') : '');
+    document.getElementById('shDesc').textContent = c.querySelector('p').textContent.trim();
+    document.getElementById('shFacts').hidden = true;   // the pills above already say players / online / AI
+    document.getElementById('shPlay').href = c.getAttribute('href');
+    sheet.showModal();
+    clearInterval(loop); art.classList.remove('play');
+    if (!reduce) { const tick = () => { art.classList.remove('play'); void art.offsetWidth; art.classList.add('play'); }; setTimeout(tick, 250); loop = setInterval(tick, 2600); }
+  };
+  sheet.addEventListener('close', () => { clearInterval(loop); art.classList.remove('play'); });
+  sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); });
+  document.getElementById('shClose').onclick = () => sheet.close();
+  // press and hold (touch/mouse, 450 ms) or the "i" key / right click opens the sheet; a normal tap still opens the game
+  let timer = 0, held = false, sx = 0, sy = 0;
+  const cancel = c => { clearTimeout(timer); c?.classList.remove('holding'); };
+  document.querySelector('main').addEventListener('pointerdown', e => {
+    const c = e.target.closest('a.card'); if (!c || e.button) return;
+    held = false; sx = e.clientX; sy = e.clientY; c.classList.add('holding');
+    timer = setTimeout(() => { held = true; c.classList.remove('holding'); navigator.vibrate?.(12); openSheet(c); }, 450);
+  });
+  for (const t of ['pointerup', 'pointercancel', 'pointerleave']) document.querySelector('main').addEventListener(t, e => cancel(e.target.closest?.('a.card')), true);
+  document.querySelector('main').addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 10) { clearTimeout(timer); document.querySelectorAll('.card.holding').forEach(x => x.classList.remove('holding')); } });
+  document.querySelector('main').addEventListener('click', e => { if (held) { e.preventDefault(); e.stopImmediatePropagation(); held = false; } }, true);
+  document.querySelector('main').addEventListener('contextmenu', e => { const c = e.target.closest('a.card'); if (c) { e.preventDefault(); clearTimeout(timer); c.classList.remove('holding'); held = false; openSheet(c); } });
+}
+// live presence + public rooms (best effort; works without a backend)
+
+OlPop.mount();
+</script>
+</main>
+<script src="./inapp.js"></script>
+</body>
+</html>

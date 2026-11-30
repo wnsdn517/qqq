@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>호랑이와 염소</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="stylesheet" href="../common.css">
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='qezS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='qezo' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffc08a'/%3E%3Cstop offset='1' stop-color='%23ff9450'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23qezS)'/%3E%3Cg%3E%3Ccircle cx='17' cy='19' r='6.5' fill='url(%23qezo)'/%3E%3Ccircle cx='47' cy='19' r='6.5' fill='url(%23qezo)'/%3E%3Ccircle cx='32' cy='33' r='20' fill='url(%23qezo)'/%3E%3Cpath d='M32 15.5V23M24.5 17.5V22M39.5 17.5V22' fill='none' stroke='%231b2029' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='24.5' cy='32' r='2.6' fill='%231b2029'/%3E%3Ccircle cx='39.5' cy='32' r='2.6' fill='%231b2029'/%3E%3Cpath d='M28.5 40h7L32 43.5z' fill='%231b2029' stroke='%231b2029' stroke-width='2' stroke-linejoin='round'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+#board [data-k] { cursor: pointer; }
+.score { display: flex; gap: 14px; justify-content: space-around; align-items: center; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; }
+.score small { display: block; font-weight: 600; color: var(--dim); font-size: 12px; }
+.score b { font-size: 22px; }
+@media (max-width: 600px) {
+  .tabs { min-height: 48px; }
+  .tabs button, .seg button, .btn { min-height: 46px; }
+}
+</style>
+</head>
+<body data-first="염소|호랑이">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qezS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qezo" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffc08a"/><stop offset="1" stop-color="#ff9450"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qezS)"/><g class="a1"><circle cx="17" cy="19" r="6.5" fill="url(#qezo)"/><circle cx="47" cy="19" r="6.5" fill="url(#qezo)"/><circle cx="32" cy="33" r="20" fill="url(#qezo)"/><path d="M32 15.5V23M24.5 17.5V22M39.5 17.5V22" fill="none" stroke="#1b2029" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="32" r="2.6" fill="#1b2029"/><circle cx="39.5" cy="32" r="2.6" fill="#1b2029"/><path d="M28.5 40h7L32 43.5z" fill="#1b2029" stroke="#1b2029" stroke-width="2" stroke-linejoin="round"/></g></svg></a>
+    <h1>호랑이와 염소</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
+    </div>
+  </header>
+
+  <div class="game">
+    <div class="board-wrap"><svg id="board" viewBox="0 0 348 348" role="img" aria-label="호랑이와 염소 보드"></svg></div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+  </div>
+
+  <aside class="rail">
+      <section class="panel controls">
+        <div class="row"><button class="btn grow" id="undoBtn">무르기</button><button class="btn grow" id="newBtn">새 게임</button></div>
+        <div class="row" id="levelRow"><span class="lbl">난이도</span>
+          <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        </div>
+      </section>
+      <div id="onlineSlot"></div>
+      <section class="panel">
+        <div class="score">
+          <div><small>남은 염소</small><b id="hand">20</b></div>
+          <div><small>잡힌 염소</small><b id="caps">0</b> / 5</div>
+        </div>
+      </section>
+      <section class="panel moves" aria-label="수 기록">
+        <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+        <ol class="moves-list" id="moveList"></ol>
+      </section>
+      <section class="panel records" aria-label="이 게임의 기록">
+        <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+        <div id="recList"></div>
+      </section>
+      <details class="panel help" id="help"><summary>도움말</summary></details>
+  </aside>
+</div>
+
+<script src="../i18n.js" data-dict="baghchal"></script>
+<script src="../fx.js"></script>
+<script src="../records.js"></script>
+<script src="../help.js"></script>
+<script src="../ai-kit.js"></script>
+<script>
+// ---------- engine: 5x5 board, four tigers, twenty goats; diagonals only through points with (row + col) even ----------
+// cell index = row * 5 + col. Goats (player 1) place one per turn until none are left in hand, then step.
+// Tigers (player 2) step, or jump over an adjacent goat onto the empty cell beyond it (capturing it).
+// Five captures win for the tigers. A side that cannot move loses. 200 plies is a draw.
+const inb = (r, c) => (r < 0 || r > 4 || c < 0 || c > 4 ? -1 : r * 5 + c);
+const ADJ = [];
+for (let i = 0; i < 25; i++) {
+  const r = (i / 5) | 0, c = i % 5, even = (r + c) % 2 === 0;
+  const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]].concat(even ? [[-1, -1], [-1, 1], [1, -1], [1, 1]] : []);
+  ADJ[i] = dirs.map(([dr, dc]) => ({ dr, dc, to: inb(r + dr, c + dc) })).filter(x => x.to >= 0);
+}
+const beyond = (j, dr, dc) => inb((j / 5 | 0) + dr, (j % 5) + dc);
+const INIT_TIGERS = [0, 4, 20, 24];
+function initState() {
+  const b = Array(25).fill(0);
+  for (const i of INIT_TIGERS) b[i] = 2;
+  return { b, t: 1, hand: 20, caps: 0, w: null, plies: 0 };
+}
+function genMoves(s) {
+  const out = [];
+  if (s.t === 1) {
+    if (s.hand > 0) { for (let i = 0; i < 25; i++) if (!s.b[i]) out.push({ type: 'place', to: i }); }
+    else for (let i = 0; i < 25; i++) if (s.b[i] === 1) for (const { to } of ADJ[i]) if (!s.b[to]) out.push({ type: 'move', from: i, to });
+    return out;
+  }
+  for (let i = 0; i < 25; i++) {
+    if (s.b[i] !== 2) continue;
+    for (const { to, dr, dc } of ADJ[i]) {
+      if (!s.b[to]) out.push({ type: 'move', from: i, to });
+      else if (s.b[to] === 1) { const k = beyond(to, dr, dc); if (k >= 0 && !s.b[k]) out.push({ type: 'jump', from: i, to: k, cap: to }); }
+    }
+  }
+  return out;
+}
+function play(s, m) {
+  const b = s.b.slice(); let hand = s.hand, caps = s.caps;
+  if (m.type === 'place') { b[m.to] = 1; hand--; }
+  else { b[m.from] = 0; b[m.to] = s.t; if (m.type === 'jump') { b[m.cap] = 0; caps++; } }
+  let w = null;
+  if (caps >= 5) w = 2;
+  const plies = s.plies + 1;
+  if (w === null && plies >= 200) w = 0;
+  const ns = { b, t: 3 - s.t, hand, caps, w, plies };
+  if (w === null && !genMoves(ns).length) ns.w = s.t;   // the side to move is stuck and loses
+  return ns;
+}
+/* BEGIN SIDES */
+// adapter.sides: replay a move list ({type, from, to}; from is absent for a placement) from the start with this page's rules.
+// Returns the colour that made each move, or null if a move is illegal or a move follows the end of the game.
+function replayColours(list) {
+  let s = initState();
+  const out = [];
+  for (const mv of list) {
+    if (s.w !== null || !mv || typeof mv !== 'object' || !Number.isInteger(mv.to)) return null;
+    const m = genMoves(s).find(x => x.type === mv.type && x.to === mv.to && x.from === mv.from);
+    if (!m) return null;
+    out.push(s.t);
+    s = play(s, m);
+  }
+  return out;
+}
+/* END SIDES */
+// The search engine, run by ai-kit.js in a worker, so it may use nothing from this page: the rules it
+// needs are copied in. The position is kept in place (play / undo) with Zobrist keys.
+// A move is one number: a placement is 625 + cell; a step or a jump is from * 25 + to (see moveCode below).
+function baghchalEngine(K) {
+  const N = 25, WIN_CAPS = 5, DRAW_PLIES = 200;
+  const inb = (r, c) => (r < 0 || r > 4 || c < 0 || c > 4 ? -1 : r * 5 + c);
+  const ADJ = [];
+  for (let i = 0; i < N; i++) {
+    const r = (i / 5) | 0, c = i % 5, even = (r + c) % 2 === 0;
+    const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]].concat(even ? [[-1, -1], [-1, 1], [1, -1], [1, 1]] : []);
+    ADJ[i] = dirs.map(([dr, dc]) => ({ dr, dc, to: inb(r + dr, c + dc) })).filter(x => x.to >= 0);
+  }
+  // Zobrist keys: 0..49 cell i holding side v at i * 2 + v - 1; 50..70 goats in hand; 71..76 goats captured; 77..78 side to move
+  const [ZA, ZB] = K.zobrist(79);
+  const xorKey = (s, k) => { s.h1 ^= ZA[k]; s.h2 ^= ZB[k]; };
+  function setCell(s, i, v) {
+    const o = s.b[i];
+    if (o === v) return;
+    if (o) xorKey(s, i * 2 + o - 1);
+    if (v) xorKey(s, i * 2 + v - 1);
+    s.b[i] = v;
+  }
+  function setHand(s, n) { xorKey(s, 50 + s.hand); s.hand = n; xorKey(s, 50 + n); }
+  function setCaps(s, n) { xorKey(s, 71 + s.caps); s.caps = n; xorKey(s, 71 + n); }
+  function flip(s) { s.t = 3 - s.t; s.h1 ^= ZA[77] ^ ZA[78]; s.h2 ^= ZB[77] ^ ZB[78]; }
+  // the moves of side (1 goats, 2 tigers) as numbers; jumps first
+  function gen(s, side) {
+    const out = [], jumps = [], b = s.b;
+    if (side === 1 && s.hand > 0) { for (let i = 0; i < N; i++) if (!b[i]) out.push(625 + i); return out; }
+    for (let i = 0; i < N; i++) {
+      if (b[i] !== side) continue;
+      for (const { to, dr, dc } of ADJ[i]) {
+        if (!b[to]) out.push(i * 25 + to);
+        else if (side === 2 && b[to] === 1) {
+          const k = inb(((to / 5) | 0) + dr, (to % 5) + dc);
+          if (k >= 0 && !b[k]) jumps.push(i * 25 + k);
+        }
+      }
+    }
+    return jumps.concat(out);
+  }
+  const isJump = c => { const f = (c / 25) | 0, t = c % 25; return Math.max(Math.abs(((f / 5) | 0) - ((t / 5) | 0)), Math.abs(f % 5 - t % 5)) === 2; };
+  function score(s) {   // from the side to move: goats captured, tiger moves, and tiger jumps (threats) on top
+    const tg = gen(s, 2);
+    let jumps = 0;
+    for (const c of tg) if (c < 625 && isJump(c)) jumps++;
+    const v = s.caps * 100 + tg.length * 3 + jumps * 4;
+    return s.t === 2 ? v : -v;
+  }
+  const G = {
+    moves: s => gen(s, s.t),
+    play(s, c) {
+      const own = s.t, u = { b: s.b.slice(), hand: s.hand, caps: s.caps, plies: s.plies, h1: s.h1, h2: s.h2, t: s.t };
+      if (c >= 625) { setCell(s, c - 625, 1); setHand(s, s.hand - 1); }
+      else {
+        const f = (c / 25) | 0, to = c % 25, fr = (f / 5) | 0, fc = f % 5, tr = (to / 5) | 0, tc = to % 5;
+        setCell(s, f, 0); setCell(s, to, own);
+        if (Math.max(Math.abs(fr - tr), Math.abs(fc - tc)) === 2) { setCell(s, ((fr + tr) / 2) * 5 + (fc + tc) / 2, 0); setCaps(s, s.caps + 1); }
+      }
+      s.plies++;
+      flip(s);
+      return u;
+    },
+    undo(s, c, u) { s.b.set(u.b); s.hand = u.hand; s.caps = u.caps; s.plies = u.plies; s.h1 = u.h1; s.h2 = u.h2; s.t = u.t; },
+    over(s) {
+      if (s.caps >= WIN_CAPS) return s.t === 2 ? 1 : -1;
+      if (s.plies >= DRAW_PLIES) return 0;
+      return gen(s, s.t).length ? null : -1;   // the side to move is stuck and loses
+    },
+    eval: s => score(s),
+    hash: s => s.h1, lock: s => s.h2,
+  };
+  return {
+    choose(st, opts) {
+      const s = { b: Int8Array.from(st.b), t: st.t, hand: st.hand, caps: st.caps, plies: st.plies, h1: 0, h2: 0 };
+      for (let i = 0; i < N; i++) if (s.b[i]) xorKey(s, i * 2 + s.b[i] - 1);
+      xorKey(s, 50 + s.hand); xorKey(s, 71 + s.caps); xorKey(s, 77 + s.t - 1);
+      return K.search(s, G, opts).move;
+    },
+  };
+}
+// the levels: easy reads 2 plies with some noise, normal ~0.7 s, hard 2.5 s (LMR, thinking on the player's time)
+const LEVELS = { easy: { time: 300, maxDepth: 2, noise: 60 }, normal: { time: 700, maxDepth: 64 }, hard: { time: 2500, maxDepth: 64, lmr: true, ponder: true } };
+const AI = AIKit.host(baghchalEngine);
+// the number the engine uses for one of this page's moves
+const moveCode = m => m.type === 'place' ? 625 + m.to : m.from * 25 + m.to;
+
+// ---------- app ----------
+const $ = id => document.getElementById(id);
+const svg = $('board'), NS = 'http://www.w3.org/2000/svg';
+const CS = 72, OFF = 30;
+const cx = i => OFF + (i % 5) * CS, cy = i => OFF + ((i / 5) | 0) * CS;
+const store = { get(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+let mode = store.get('baghchal-mode', 'ai'), level = store.get('baghchal-level', 'normal');
+let S, hist = [], moves = [], sel = -1, thinking = false, aiToken = 0, gameStart = Date.now();
+let me = 1, notice = '', loading = false;   // online: me = goats (1) or tigers (2); loading: an online sync replays moves (no record saved)
+const over = () => S.w !== null;
+const canHuman = () => !over() && !thinking && (mode === 'local' || S.t === me) && (mode !== 'online' || !!window.Online?.connected);
+const cname = i => 'abcde'[i % 5] + (5 - ((i / 5) | 0));
+function el(tag, a, parent) { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); (parent || svg).appendChild(e); return e; }
+function sideName(p) {
+  if (mode === 'online') return p === me ? '나' : '상대';
+  return mode === 'ai' ? (p === 1 ? '나' : 'AI') : (p === 1 ? '염소' : '호랑이');
+}
+// the plain form of a move, as sent to the other side and kept in the move list (no capture data)
+const wire = m => m.type === 'place' ? { type: 'place', to: m.to } : { type: m.type, from: m.from, to: m.to };
+
+function newGame() {
+  aiToken++; AI.cancel();
+  S = initState(); if (mode === 'local' && window.Fx?.firstPick()) S.t = 2; hist = []; moves = []; sel = -1; thinking = false; notice = ''; gameStart = Date.now();
+  refresh(); maybeAi();
+}
+function label(m) { return m.type === 'place' ? '+' + cname(m.to) : cname(m.from) + (m.type === 'jump' ? 'x' : '-') + cname(m.to); }
+// the only way a move enters the game (the page's own input and the other side's moves both come here); m is a legal move from genMoves
+function commit(m) {
+  hist.push({ S, n: moves.length });
+  moves.push(wire(m));
+  S = play(S, m); sel = -1; notice = '';
+  if (over() && !loading) saveRecord();
+  refresh(); maybeAi();
+}
+// a wire move from the other side (or a replayed list): applied only if it is legal in this position
+function playMove(mv) {
+  if (over() || !mv) return false;
+  const m = genMoves(S).find(x => x.type === mv.type && x.to === mv.to && x.from === mv.from);
+  if (!m) return false;
+  commit(m);
+  return true;
+}
+function maybeAi() {
+  if (mode !== 'ai' || over() || S.t !== 2) return;
+  thinking = true; refresh();
+  const token = aiToken, s = S, t0 = Date.now();
+  AI.ask('choose', s, LEVELS[level]).then(code => {
+    // a short pause even for an instant answer, so the move is seen as the AI's
+    setTimeout(() => {
+      if (token !== aiToken || s !== S) return;
+      thinking = false;
+      const ms = genMoves(S), m = ms.find(x => moveCode(x) === code) || ms[0];
+      if (m) commit(m); else refresh();
+      // hard: keep reading the player's position while they think
+      if (LEVELS[level].ponder && mode === 'ai' && !over() && S.t === 1) AI.ponder('choose', S, LEVELS[level], 120000);
+    }, Math.max(0, 350 - (Date.now() - t0)));
+  });
+}
+function undo() {
+  if (mode === 'online' || thinking || over() || !hist.length) return;   // online: a take-back is asked through the room (online.js)
+  aiToken++; AI.cancel();
+  let h = hist.pop(); S = h.S; moves.length = h.n;
+  if (mode === 'ai' && S.t === 2 && hist.length) { h = hist.pop(); S = h.S; moves.length = h.n; }
+  sel = -1; refresh();
+}
+function tap(i) {
+  if (!canHuman()) return;
+  if (S.t === 1 && S.hand > 0) { if (!S.b[i]) send({ type: 'place', to: i }); return; }
+  if (S.b[i] === S.t) { sel = sel === i ? -1 : i; refresh(); return; }
+  if (sel < 0) return;
+  const m = genMoves(S).find(x => x.from === sel && x.to === i);
+  if (m) send(m);
+}
+// the page's own move: the plain value is built before the move is played (play() clears sel)
+function send(m) {
+  const mv = wire(m);
+  commit(m);
+  if (mode === 'online') Online.sent(mv);
+}
+function draw() {
+  svg.textContent = '';
+  for (let i = 0; i < 25; i++) {
+    for (const { to } of ADJ[i]) if (to > i) el('line', { x1: cx(i), y1: cy(i), x2: cx(to), y2: cy(to), stroke: '#8a7450', 'stroke-width': 2, 'pointer-events': 'none' });
+  }
+  for (let i = 0; i < 25; i++) el('circle', { cx: cx(i), cy: cy(i), r: 6, fill: '#8a7450', 'pointer-events': 'none' });
+  const reach = canHuman() && sel >= 0 ? genMoves(S).filter(m => m.from === sel) : [];
+  for (const m of reach) el('circle', { cx: cx(m.to), cy: cy(m.to), r: 11, fill: '#2f6fe0', 'fill-opacity': 0.5, 'pointer-events': 'none' });
+  if (canHuman() && S.t === 1 && S.hand > 0) for (let i = 0; i < 25; i++) if (!S.b[i]) el('circle', { cx: cx(i), cy: cy(i), r: 6, fill: '#2f6fe0', 'fill-opacity': 0.5, 'pointer-events': 'none' });
+  for (let i = 0; i < 25; i++) el('circle', { cx: cx(i), cy: cy(i), r: 27, fill: 'transparent', 'data-k': i });
+  S.b.forEach((v, i) => {
+    if (v === 1) el('circle', { cx: cx(i), cy: cy(i), r: 17, fill: '#f4f1ea', stroke: i === sel ? '#ffd23f' : '#6b6b6b', 'stroke-width': i === sel ? 4 : 1.5, 'pointer-events': 'none' });
+    else if (v === 2) el('circle', { cx: cx(i), cy: cy(i), r: 22, fill: '#e07b2f', stroke: i === sel ? '#ffd23f' : '#7a3e10', 'stroke-width': i === sel ? 4 : 1.5, 'pointer-events': 'none' });
+  });
+}
+function renderStatus() {
+  let text;
+  const online = mode === 'online';
+  if (over()) text = `${sideName(S.w)} 승리` + (online && notice ? ' · ' + notice : '');
+  else if (thinking) text = 'AI 생각 중…';
+  else if (online && !window.Online?.connected) text = window.Online?.status || '방을 만들거나 코드로 참가하세요';
+  else if (online && notice) text = notice;
+  else if (online) text = S.t === me ? '내 차례' : '상대 차례';
+  else text = `${sideName(S.t)} 차례`;
+  $('statusText').textContent = text;
+  $('hand').textContent = S.hand;
+  $('caps').textContent = S.caps;
+  // online: after the game, 새 게임 asks for a rematch (online.js settles it with the other side)
+  const btns = $('statusBtns');
+  btns.textContent = '';
+  if (online && over()) {
+    const b = document.createElement('button');
+    b.className = 'btn primary'; b.textContent = '새 게임'; b.onclick = () => Online.requestRematch();
+    btns.appendChild(b);
+  }
+}
+function renderControls() {
+  $('undoBtn').disabled = mode === 'online' || over() || thinking || !hist.length;
+  $('tabAi').setAttribute('aria-selected', String(mode === 'ai'));
+  $('tabLocal').setAttribute('aria-selected', String(mode === 'local'));
+  for (const b of $('levelSeg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+}
+function renderMoves() {
+  $('moveCount').textContent = `${moves.length}수`;
+  MoveList.render($('moveList'), moves.map(label), null, moves.length, null);
+}
+function renderRecords() {
+  const recs = Records.list('baghchal');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    onDelete: r => { Records.remove('baghchal', r.id); renderRecords(); },
+    empty: '아직 저장된 기록이 없어요',
+  });
+}
+function saveRecord() {
+  const local = mode === 'local', w = S.w;
+  const result = w === 0 ? 'draw' : local ? (w === 1 ? 'p1' : 'p2') : (w === me ? 'win' : 'loss');
+  Records.save({
+    game: 'baghchal', mode, level: mode === 'ai' ? level : null, you: local ? null : me, result,
+    reason: w === 0 ? 'draw' : (w === 2 ? 'captures' : 'trapped'), moveCount: moves.length, moves: moves.map(label),
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  renderRecords();
+}
+function refresh() { draw(); renderStatus(); renderMoves(); renderControls(); }
+function setMode(m) { if (m === mode) return; mode = m; me = 1; store.set('baghchal-mode', m); newGame(); }
+svg.addEventListener('click', e => {
+  const t = e.target.closest && e.target.closest('[data-k]');
+  if (t) tap(+t.dataset.k);
+});
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('undoBtn').onclick = undo;
+$('newBtn').onclick = newGame;
+for (const b of $('levelSeg').querySelectorAll('button')) b.onclick = () => { if (b.dataset.v === level) return; level = b.dataset.v; store.set('baghchal-level', level); newGame(); };
+newGame();
+renderRecords();
+</script>
+<script src="../online.js"></script>
+<script>
+Online.mount({
+  id: 'baghchal', colors: [1, 2], colorName: c => c === 1 ? '염소' : '호랑이',
+  turn: () => (over() ? null : S.t),
+  sides: list => replayColours(list),
+  enter(c) { mode = 'online'; me = c; newGame(); },
+  // the whole game is replayed from the start (no record while replaying: loading)
+  load(ms) { loading = true; try { newGame(); for (const mv of ms) if (!playMove(mv)) break; } finally { loading = false; } },
+  play: mv => playMove(mv),
+  moves: () => moves.map(m => ({ ...m })),
+  notice(t) { notice = t; refresh(); },
+});
+// keep the status line in step with the connection
+setInterval(() => { if (mode === 'online') renderStatus(); }, 1000);
+</script>
+<script>
+// help: the rules as text; the walkthrough shows the starting position (tigers in the corners)
+GameHelp.mount({
+  details: document.getElementById('help'),
+  title: '호랑이와 염소 · 게임 방법',
+  main: '5×5 판의 네 귀퉁이에 호랑이 네 마리가 있어요. 염소는 스무 마리를 한 마리씩 빈 칸에 놓고, 다 놓은 뒤에는 한 칸씩 움직여요. 호랑이는 인접한 빈 칸으로 움직이거나, 옆의 염소를 뛰어넘어 그 뒤 빈 칸으로 가서 염소를 잡아요. 호랑이가 염소를 다섯 마리 잡으면 호랑이가 이겨요. 움직일 수 없게 가두면 염소가 이겨요. 200수가 넘으면 무승부예요.',
+  controls: [
+    { k: '염소 놓기', v: ': 빈 칸을 누르면 염소를 놓아요.' },
+    { k: '호랑이 움직이기', v: ': 호랑이를 누르면 갈 수 있는 칸이 표시돼요. 그 칸을 누르면 움직여요.' },
+  ],
+  steps: [{ t: '시작 배치', x: '호랑이 네 마리가 네 귀퉁이에 있어요. 대각선은 점이 있는 교차점끼리만 이어져요.', f: [{ c: '시작 배치' }] }],
+  view: '0 0 348 348',
+  draw(svg, frame, prev, NS) {
+    const mk = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); svg.appendChild(e); };
+    for (let i = 0; i < 25; i++) for (const { to } of ADJ[i]) if (to > i) mk('line', { x1: cx(i), y1: cy(i), x2: cx(to), y2: cy(to), stroke: '#8a7450', 'stroke-width': 2 });
+    for (let i = 0; i < 25; i++) mk('circle', { cx: cx(i), cy: cy(i), r: 6, fill: '#8a7450' });
+    for (const i of INIT_TIGERS) mk('circle', { cx: cx(i), cy: cy(i), r: 22, fill: '#e07b2f', stroke: '#7a3e10', 'stroke-width': 1.5 });
+  },
+});
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>

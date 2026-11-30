@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>산토리니</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0f16">
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script>{ let t = 'dark'; try { t = localStorage.getItem('qqq-q-theme') || t; } catch {} if (t !== 'auto') document.documentElement.dataset.theme = t; }</script>
+<script src="../i18n.js" data-dict="tower"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='q1azS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='q1azw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3ClinearGradient id='q1azb' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%2386b6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23q1azS)'/%3E%3Crect x='12' y='41' width='40' height='10' rx='3' fill='url(%23q1azw)'/%3E%3Crect x='18' y='29' width='28' height='10' rx='3' fill='url(%23q1azw)'/%3E%3Cg%3E%3Cpath d='M22.5 27a9.5 11.5 0 0 1 19 0z' fill='url(%23q1azb)' stroke='url(%23q1azb)' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+body.tower.setup .ginfo p { color: color-mix(in srgb, var(--ink) 78%, transparent); }
+/* the flat board and the little pictures of the records: storeys by shade, a dome in blue */
+.flat, .st-pic { --s1: light-dark(#d3d9e3, #4b5361); --s2: light-dark(#bcc4d1, #79828f); --s3: light-dark(#a3adbd, #b4bbc7); --dome: light-dark(#2f6f9f, #2f6da0); }
+.flat .lv1 { fill: var(--s1); } .flat .lv2 { fill: var(--s2); } .flat .lv3 { fill: var(--s3); } .flat .dome { fill: var(--dome); } .flat .up { fill: none; stroke: var(--k); stroke-width: 2.5; stroke-dasharray: 5 5; opacity: .8; }
+.st-pic .isle { fill: light-dark(#e8ebf0, #232831); } .st-pic .ln { stroke: light-dark(#c9cfd9, #343b47); } .st-pic .tp { fill: light-dark(#fbfcfd, #dfe4ec); } .st-pic .lf { fill: light-dark(#cfd6e0, #98a1b0); } .st-pic .rt { fill: light-dark(#b2bbc9, #667080); } .st-pic .dome { fill: var(--dome); }
+</style>
+</head>
+<body class="setup tower" style="--vt-icon: icon-tower; --vt-title: title-tower">
+<script src="../odds.js"></script>
+<script src="../stage.js"></script>
+<script>Stage.page({ title: '산토리니', label: '산토리니 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q1azS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q1azw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q1azb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q1azS)"/><rect x="12" y="41" width="40" height="10" rx="3" fill="url(#q1azw)"/><rect x="18" y="29" width="28" height="10" rx="3" fill="url(#q1azw)"/><g class="a1"><path d="M22.5 27a9.5 11.5 0 0 1 19 0z" fill="url(#q1azb)" stroke="url(#q1azb)" stroke-width="1.5" stroke-linejoin="round"/></g></svg>' });
+document.querySelector('.rail').insertAdjacentHTML('beforeend', '<details class="panel help" id="help"><summary>도움말</summary></details>');</script>
+<script type="text/plain" id="tw-engine">
+/* BEGIN ENGINE */
+// Tower Climb rules and AI. Pure JS, no DOM: run by the page, by the AI worker and by tools/test-tower.mjs.
+// Board 5x5, cell c = r*5 + col. Workers 0,1 belong to player 0 (blue circle); workers 2,3 to player 1 (orange diamond).
+// State: h = level 0..3 per cell, d = dome flag per cell, w = worker cell per worker (-1 = not placed),
+// turn = side to move, phase 'place' (4 placements, player 0 first, two each) then 'play', over/winner/reason.
+// A turn: one of your workers moves to a neighbour (8 directions, free, no dome, climb at most one level),
+// then builds on a free neighbour of that worker (level +1, or a dome on level 3). Moving from level 2 onto
+// level 3 wins at once (no build). A side with no legal turn loses.
+const TOWER = (() => {
+  const N = 5, NC = 25, WIN = 1000000;
+  const NB = [];
+  for (let c = 0; c < NC; c++) {
+    const r = (c / N) | 0, k = c % N, a = [];
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      if (!dr && !dc) continue;
+      const rr = r + dr, cc = k + dc;
+      if (rr >= 0 && cc >= 0 && rr < N && cc < N) a.push(rr * N + cc);
+    }
+    NB.push(a);
+  }
+  const CDIST = Array.from({ length: NC }, (_, c) => Math.max(Math.abs(((c / N) | 0) - 2), Math.abs((c % N) - 2)));
+  const cheb = (a, b) => Math.max(Math.abs(((a / N) | 0) - ((b / N) | 0)), Math.abs((a % N) - (b % N)));
+  const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+  function newState() {
+    return { h: new Uint8Array(NC), d: new Uint8Array(NC), w: new Int8Array([-1, -1, -1, -1]), turn: 0, phase: 'place', placed: 0, over: false, winner: -1, reason: '' };
+  }
+  function clone(s) {
+    return { h: s.h.slice(), d: s.d.slice(), w: s.w.slice(), turn: s.turn, phase: s.phase, placed: s.placed, over: s.over, winner: s.winner, reason: s.reason };
+  }
+  function occupied(s, c) { return s.w[0] === c || s.w[1] === c || s.w[2] === c || s.w[3] === c; }
+
+  // placement: the empty cells, or the placement of cell c (null when illegal)
+  function places(s) {
+    const out = [];
+    if (s.phase !== 'place') return out;
+    for (let c = 0; c < NC; c++) if (!occupied(s, c)) out.push(c);
+    return out;
+  }
+  function place(s, c) {
+    if (s.phase !== 'place' || !Number.isInteger(c) || c < 0 || c >= NC || occupied(s, c)) return null;
+    const n = clone(s);
+    n.w[n.placed] = c;
+    n.placed++;
+    if (n.placed === 4) { n.phase = 'play'; n.turn = 0; } else n.turn = n.placed < 2 ? 0 : 1;
+    return n;
+  }
+
+  // destinations of worker wi: [{ to, win }]
+  function dests(s, wi) {
+    const from = s.w[wi], out = [];
+    if (from < 0 || s.over || s.phase !== 'play') return out;
+    for (const to of NB[from]) {
+      if (s.d[to] || occupied(s, to) || s.h[to] - s.h[from] > 1) continue;
+      out.push({ to, win: s.h[to] === 3 && s.h[from] === 2 });
+    }
+    return out;
+  }
+  // builds after worker wi has moved to `to`: free neighbours of `to` (its old cell counts as free), no domes
+  function builds(s, wi, to) {
+    const out = [];
+    for (const c of NB[to]) {
+      if (s.d[c]) continue;
+      let busy = false;
+      for (let j = 0; j < 4; j++) if (j !== wi && s.w[j] === c) { busy = true; break; }
+      if (!busy) out.push(c);
+    }
+    return out;
+  }
+  // the move alone (the UI shows it before the build)
+  function moveOnly(s, wi, to) { const n = clone(s); n.w[wi] = to; return n; }
+  // every legal turn of the side to move
+  function turns(s) {
+    const out = [];
+    if (s.phase !== 'play' || s.over) return out;
+    for (let wi = 2 * s.turn; wi < 2 * s.turn + 2; wi++) {
+      const from = s.w[wi];
+      for (const { to, win } of dests(s, wi)) {
+        if (win) { out.push({ wi, from, to, build: -1, win: true }); continue; }
+        for (const b of builds(s, wi, to)) out.push({ wi, from, to, build: b, win: false });
+      }
+    }
+    return out;
+  }
+  // a turn from turns(): returns the next state (a win ends the game at once, no build)
+  function apply(s, mv) {
+    const n = clone(s), mover = s.turn;
+    n.w[mv.wi] = mv.to;
+    if (mv.win) { n.over = true; n.winner = mover; n.reason = 'win'; return n; }
+    if (n.h[mv.build] < 3) n.h[mv.build]++; else n.d[mv.build] = 1;
+    n.turn = 1 - mover;
+    return n;
+  }
+  // the side to move with no legal turn loses (call after apply)
+  function settle(s) {
+    if (s.over || s.phase !== 'play') return s;
+    if (!turns(s).length) { s.over = true; s.winner = 1 - s.turn; s.reason = 'stuck'; }
+    return s;
+  }
+  // can player p win on the next move (a worker on level 2 next to a free level-3 cell)?
+  function hasWin(s, p) {
+    for (let wi = 2 * p; wi < 2 * p + 2; wi++) {
+      const f = s.w[wi];
+      if (f < 0 || s.h[f] !== 2) continue;
+      for (const to of NB[f]) if (!s.d[to] && s.h[to] === 3 && !occupied(s, to)) return true;
+    }
+    return false;
+  }
+  function touchesFreeTop(s, c) {
+    for (const nb of NB[c]) if (s.h[nb] === 3 && !s.d[nb] && !occupied(s, nb)) return true;
+    return false;
+  }
+
+  // does player p have any destination (a legal turn exists exactly when this is true, since the old cell is always buildable)
+  function hasDest(s, p) {
+    for (let wi = 2 * p; wi < 2 * p + 2; wi++) {
+      const f = s.w[wi];
+      if (f < 0) continue;
+      for (const to of NB[f]) if (!s.d[to] && s.h[to] - s.h[f] <= 1 && !occupied(s, to)) return true;
+    }
+    return false;
+  }
+  // static evaluation from the side to move: heights, mobility, centre, level-2 cells next to a free level 3
+  const TMARK = [new Uint32Array(NC), new Uint32Array(NC)];
+  let stamp = 0;
+  function evaluate(s) {
+    const me = s.turn, op = 1 - me;
+    if (hasWin(s, me)) return WIN / 2;
+    let v = 0;
+    const mob = [0, 0], thr = [0, 0];
+    const st = ++stamp;
+    for (let wi = 0; wi < 4; wi++) {
+      const f = s.w[wi];
+      if (f < 0) continue;
+      const p = wi >> 1, sg = p === me ? 1 : -1;
+      v += sg * (10 * s.h[f] + 6 * (2 - CDIST[f]));
+      for (const to of NB[f]) {
+        if (s.d[to] || occupied(s, to) || s.h[to] - s.h[f] > 1) continue;
+        mob[p]++;
+        if (s.h[to] === 2 && TMARK[p][to] !== st && touchesFreeTop(s, to)) { TMARK[p][to] = st; thr[p]++; }
+      }
+    }
+    v += 3 * (mob[me] - mob[op]) + 8 * (thr[me] - thr[op]);
+    if (hasWin(s, op)) v -= 300;
+    return v;
+  }
+
+  // Zobrist keys (two 32-bit hashes, packed into one number for the transposition table)
+  let seed = 2463534242;
+  const rnd32 = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return seed >>> 0; };
+  const mkZ = n => Uint32Array.from({ length: n }, () => rnd32());
+  const ZH = [mkZ(NC * 4), mkZ(NC * 4)], ZD = [mkZ(NC), mkZ(NC)], ZW = [mkZ(4 * NC), mkZ(4 * NC)], ZT = [rnd32(), rnd32()];
+  function keyOf(s) {
+    let a = s.turn ? ZT[0] : 0, b = s.turn ? ZT[1] : 0;
+    for (let c = 0; c < NC; c++) {
+      const i = c * 4 + s.h[c];
+      a ^= ZH[0][i]; b ^= ZH[1][i];
+      if (s.d[c]) { a ^= ZD[0][c]; b ^= ZD[1][c]; }
+    }
+    for (let wi = 0; wi < 4; wi++) if (s.w[wi] >= 0) { a ^= ZW[0][wi * NC + s.w[wi]]; b ^= ZW[1][wi * NC + s.w[wi]]; }
+    return (a >>> 0) * 2097152 + ((b >>> 0) & 0x1fffff);
+  }
+
+  // move order: the tt move, wins, then climbs and high or central cells
+  function order(s, moves, best) {
+    const sc = moves.map(m => {
+      if (best && m.wi === best.wi && m.to === best.to && m.build === best.build) return 1e9;
+      if (m.win) return 1e8;
+      return 10 * s.h[m.to] + (s.h[m.to] > s.h[m.from] ? 6 : 0) + 3 * (2 - CDIST[m.to]) + (m.build >= 0 ? 2 * s.h[m.build] + 1 : 0);
+    });
+    return sc.map((_, i) => i).sort((a, b) => sc[b] - sc[a]).map(i => moves[i]);
+  }
+  // negamax over whole turns; values are from the side to move; ply makes faster wins score higher
+  function nm(s, depth, alpha, beta, ply, ctx) {
+    if ((++ctx.nodes & 255) === 0 && ctx.deadline && now() > ctx.deadline) ctx.abort = true;
+    if (ctx.abort) return 0;
+    if (s.over) return -WIN + ply;
+    if (hasWin(s, s.turn)) return WIN - ply;
+    if (depth <= 0) return hasDest(s, s.turn) ? evaluate(s) : -WIN + ply;
+    const moves = turns(s);
+    if (!moves.length) return -WIN + ply;
+    let ttMove = null, key = 0;
+    if (ctx.tt) {
+      key = keyOf(s);
+      const e = ctx.tt.get(key);
+      if (e) {
+        ttMove = e.m;
+        if (e.d >= depth) {
+          let v = e.v;
+          if (v > WIN / 2) v -= ply; else if (v < -WIN / 2) v += ply;
+          if (e.f === 0 || (e.f === 1 && v >= beta) || (e.f === 2 && v <= alpha)) return v;
+        }
+      }
+    }
+    let best = -Infinity, bestM = null, a = alpha, flag = 2;
+    for (const m of order(s, moves, ttMove)) {
+      const v = -nm(apply(s, m), depth - 1, -beta, -a, ply + 1, ctx);
+      if (ctx.abort) return 0;
+      if (v > best) { best = v; bestM = m; }
+      if (v > a) { a = v; flag = 0; if (a >= beta) { flag = 1; break; } }
+    }
+    if (ctx.tt) {
+      if (ctx.tt.size > 400000) ctx.tt.clear();
+      let sv = best;
+      if (sv > WIN / 2) sv += ply; else if (sv < -WIN / 2) sv -= ply;
+      ctx.tt.set(key, { d: depth, v: sv, f: flag, m: bestM });
+    }
+    return best;
+  }
+  function root(s, depth, ctx, best) {
+    const moves = turns(s);
+    let alpha = -Infinity, bestV = -Infinity, bestM = null;
+    for (const m of order(s, moves, best)) {
+      const v = -nm(apply(s, m), depth - 1, -Infinity, -alpha, 1, ctx);
+      if (ctx.abort) return null;
+      if (v > bestV) { bestV = v; bestM = m; }
+      if (v > alpha) alpha = v;
+    }
+    return { mv: bestM, score: bestV, depth };
+  }
+  // opt.kind: 'easy' (random, takes a win, avoids a loss in one), 'ab' (fixed depth opt.depth),
+  // 'id' (iterative deepening with a transposition table, time budget opt.time ms, depth cap opt.maxDepth)
+  function search(st, opt = {}) {
+    const t0 = now(), kind = opt.kind || 'id', rng = opt.rng || Math.random;
+    const list = turns(st);
+    if (!list.length) return { mv: null, score: -WIN, depth: 0, nodes: 0, ms: 0 };
+    if (kind === 'easy') {
+      const wins = list.filter(m => m.win);
+      const safe = list.filter(m => !m.win && !hasWin(apply(st, m), 1 - st.turn));
+      const pool = wins.length ? wins : safe.length ? safe : list;
+      return { mv: pool[Math.floor(rng() * pool.length)], score: 0, depth: 1, nodes: 0, ms: Math.round(now() - t0) };
+    }
+    const ctx = { nodes: 0, abort: false, deadline: kind === 'id' ? t0 + (opt.time || 1000) : 0, tt: kind === 'id' ? new Map() : null };
+    let r = null;
+    if (kind === 'ab') r = root(st, opt.depth || 3, ctx, null);
+    else {
+      for (let d = 1; d <= (opt.maxDepth || 12); d++) {
+        const x = root(st, d, ctx, r && r.mv);
+        if (!x) break;
+        r = x;
+        if (Math.abs(x.score) > WIN / 2) break;
+      }
+    }
+    if (!r) r = { mv: list[0], score: 0, depth: 0 };
+    return { ...r, nodes: ctx.nodes, ms: Math.round(now() - t0) };
+  }
+  // placement choice: easy random; normal centre plus spread (with a little noise); hard centre plus spread
+  function placeAI(s, opt = {}) {
+    const free = places(s), rng = opt.rng || Math.random;
+    if (!free.length) return -1;
+    if (opt.kind === 'easy') return free[Math.floor(rng() * free.length)];
+    const mine = [], theirs = [];
+    for (let wi = 0; wi < 4; wi++) { if (s.w[wi] < 0) continue; (wi >> 1) === s.turn ? mine.push(s.w[wi]) : theirs.push(s.w[wi]); }
+    let best = -Infinity, pick = free[0];
+    for (const c of free) {
+      let sc = (2 - CDIST[c]) * 3;
+      for (const o of mine) sc += Math.min(3, cheb(c, o));
+      for (const o of theirs) if (cheb(c, o) <= 1) sc -= 2;
+      if (opt.kind === 'normal') sc += rng() * 1.5;
+      if (sc > best) { best = sc; pick = c; }
+    }
+    return pick;
+  }
+
+  return { N, NC, WIN, NB, CDIST, cheb, newState, clone, places, place, dests, builds, moveOnly, turns, apply, settle, hasWin, evaluate, keyOf, search, placeAI };
+})();
+/* END ENGINE */
+</script>
+<script src="../help.js"></script>
+<script src="../ai-kit.js"></script>
+<script src="../stage-scene.js"></script>
+<script src="../tower-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
+<script>
+// the engine of wasm/tower-ai joins the rules in the workers as deep(state, o) with o {ms} or {nodes, depth, spread} (any turn within `spread` points of the best, by chance); scores: 100 a log-odd
+const DEEP = `;let W = null; const deep = (s, o) => {
+  if (!W) return null; const b = new Uint8Array(W.memory.buffer, W.board(), 30); for (let c = 0; c < 25; c++) b[c] = s.h[c] + s.d[c]; for (let i = 0; i < 4; i++) b[25 + i] = s.w[i]; b[29] = s.turn;
+  const score = o.spread ? W.loose(o.nodes || 0, o.depth || 60, o.spread, Math.floor(Math.random()*4e9)) : W.search(o.ms || 0, o.nodes || 0, o.depth || 60), m = W.result_move(), from = m & 31, to = m >> 5 & 31, build = m >> 10; return { mv: { wi: s.w[2*s.turn] === from ? 2*s.turn : 2*s.turn + 1, from, to, build: build === 31 ? -1 : build, win: build === 31 }, score, depth: W.result_depth(), nodes: W.result_nodes() }; };
+  return { ...TOWER, deep, useWasm(m) { try { W = new WebAssembly.Instance(m, { env: { now: () => Date.now() } }).exports; W.init(20); } catch { W = null; } return !!W; } };`;
+const ENG = '() => {' + document.getElementById('tw-engine').textContent + DEEP + '}', TOWER = new Function('return (' + ENG + ')()')();
+// ---------- online: a move as it travels is {p: cell} or {w: worker, t: to, b: build} (b = -1 for the step that wins) ----------
+// BEGIN ONLINE SIDES
+// Wire moves (JSON): placement {p: cell}; turn {w: worker, t: to, b: build} (b = -1 for the winning step up).
+// wireMove: the engine move that wire move m is in state s, or null if it is illegal there (the side to move only).
+function wireMove(s, m) {
+  if (!m || typeof m !== 'object' || s.over) return null;
+  if (s.phase === 'place') return Number.isInteger(m.p) && TOWER.place(s, m.p) ? { p: m.p } : null;
+  if (!Number.isInteger(m.w) || !Number.isInteger(m.t) || !Number.isInteger(m.b)) return null;
+  return TOWER.turns(s).find(x => x.wi === m.w && x.to === m.t && x.build === m.b) || null;
+}
+// adapter.sides: replay the list from the start on a scratch state (the page's state is untouched);
+// the side that made each move, or null if any move is illegal for the side to move
+function onlineSides(list) {
+  let s = TOWER.newState(); const out = [];
+  for (const m of list) {
+    const mv = wireMove(s, m);
+    if (!mv) return null;
+    out.push(s.turn);
+    s = mv.p !== undefined ? TOWER.place(s, mv.p) : TOWER.settle(TOWER.apply(s, mv));
+  }
+  return out;
+}
+// END ONLINE SIDES
+
+// a position: {t: the engine's state, turn, over, reason}. A move is a string, as the records keep it: 'P12' puts a worker on cell 12,
+// '0:12>7>8' takes worker 0 from 12 to 7 and builds on 8 (-1: it stands on the third storey and has won)
+const { X, Y, headOf } = TowerScene, wrap = t => ({ t, turn: t.turn, over: t.over ? t.winner : null, reason: t.reason }), cellName = c => 'ABCDE'[c % 5] + (5 - Math.floor(c/5)), code = m => m.p !== undefined ? 'P' + m.p : `${m.wi}:${m.from}>${m.to}>${m.build}`;
+function parse(m) { const a = typeof m === 'string' && (/^P(\d+)$/.exec(m) || /^([0-3]):(\d+)>(\d+)>(-?\d+)$/.exec(m)); return !a ? null : a.length === 2 ? { p: +a[1] } : { wi: +a[1], from: +a[2], to: +a[3], build: +a[4] }; }
+function next(s, m) {
+  const a = parse(m); if (!a || s.over !== null) return null; if (a.p !== undefined) { const n = TOWER.place(s.t, a.p); return n && wrap(n); }
+  const mv = TOWER.turns(s.t).find(x => x.wi === a.wi && x.from === a.from && x.to === a.to && x.build === a.build); return mv ? wrap(TOWER.settle(TOWER.apply(s.t, mv))) : null;
+}
+const all = s => s.t.phase === 'place' ? TOWER.places(s.t).map(p => 'P' + p) : TOWER.turns(s.t).map(code), built = t => t.h.reduce((a, b) => a + b, 0) + t.d.reduce((a, b) => a + b, 0), tall = (t, c) => c < 0 ? 0 : t.h[c] + t.d[c];
+// where to put the workers (wasm/tower-ai/src/bin/book.rs): [a, b, [[c, d, score for the first player], ...]] for every first pair up to turning the board, the best first
+const BOOK = [[7,12,[[6,13,7],[11,13,9],[10,13,10],[2,17,14]]],[2,12,[[7,11,2],[7,17,2],[6,7,4],[6,13,4]]],[6,13,[[11,12,0],[10,12,0],[5,12,0],[12,16,1]]],[7,11,[[6,13,0],[12,18,1],[6,12,2],[12,19,2]]],[6,12,[[7,11,-1],[7,22,6],[7,16,7],[7,17,8]]],[7,17,[[10,12,-2],[11,13,-1],[5,12,5],[6,12,6]]],[1,12,[[6,7,-4],[7,13,0],[7,17,1],[2,7,4]]],[0,12,[[1,6,-5],[6,7,-3],[7,17,-2],[2,6,0]]],[2,17,[[7,12,-6],[7,11,-5],[1,12,-1],[7,16,0]]],[2,7,[[6,13,-7],[10,12,-4],[5,12,-3],[6,12,-2]]],[1,11,[[6,13,-9],[7,21,-4],[7,22,-4],[6,8,-1]]],[1,13,[[7,12,-9],[7,10,-7],[12,18,-1],[5,7,0]]],[6,7,[[11,12,-9],[12,22,-4],[12,14,0],[10,12,0]]],[6,8,[[11,13,-11],[7,17,-10],[12,17,-9],[12,16,-7]]],[0,6,[[7,11,-12],[7,16,-12],[7,17,-11],[7,18,-11]]],[2,16,[[12,17,-12],[7,17,-12],[7,12,-11],[8,12,-11]]],[6,18,[[7,12,-12],[8,12,-10],[7,11,-9],[7,17,-6]]],[2,11,[[7,17,-13],[12,18,-9],[7,22,-7],[12,22,-2]]],[1,6,[[7,16,-15],[7,11,-14],[7,17,-11],[7,18,-10]]],[1,7,[[11,13,-15],[6,12,-10],[6,13,-8],[12,17,-7]]],[0,13,[[6,12,-17],[11,12,-15],[11,16,-15],[7,10,-14]]],[1,10,[[7,12,-17],[7,13,-15],[7,16,-12],[6,7,-12]]],[1,16,[[7,12,-17],[12,13,-16],[11,13,-15],[6,13,-14]]],[2,10,[[7,21,-17],[7,11,-12],[6,12,-11],[6,7,-11]]],[1,5,[[7,18,-18],[7,16,-13],[6,13,-10],[6,12,-10]]],[2,6,[[7,11,-18],[11,12,-11],[7,18,-11],[12,22,-10]]],[0,7,[[10,12,-19],[11,12,-15],[6,12,-15],[6,11,-15]]],[1,2,[[6,7,-20],[7,9,-18],[7,16,-17],[7,8,-17]]],[1,14,[[7,13,-20],[7,12,-18],[7,10,-16],[6,12,-15]]],[1,17,[[7,12,-20],[7,11,-11],[2,12,-9],[7,13,-5]]],[0,8,[[7,12,-21],[11,17,-16],[6,10,-15],[7,11,-14]]],[1,18,[[7,12,-23],[12,13,-18],[7,13,-16],[12,17,-13]]],[2,22,[[7,17,-23],[11,12,-12],[7,12,-10],[6,12,-9]]],[1,8,[[7,12,-24],[7,11,-21],[11,13,-15],[7,13,-15]]],[0,2,[[6,11,-27],[6,7,-24],[6,10,-21],[11,18,-13]]],[1,22,[[7,17,-28],[7,13,-21],[6,7,-19],[2,12,-18]]],[1,23,[[7,8,-28],[7,13,-28],[7,17,-26],[7,12,-24]]],[1,3,[[7,12,-29],[7,17,-29],[7,10,-27],[12,17,-24]]],[1,21,[[7,17,-29],[7,12,-28],[6,17,-21],[6,7,-21]]],[1,19,[[7,13,-31],[7,11,-26],[7,12,-21],[2,13,-19]]],[0,3,[[7,12,-32],[6,15,-31],[7,11,-29],[6,7,-23]]],[1,9,[[7,13,-32],[12,14,-16],[13,17,-14],[6,13,-13]]],[0,1,[[6,7,-38],[6,22,-21],[6,10,-20],[6,11,-18]]],[0,18,[[6,12,-38],[6,13,-28],[7,17,-20],[7,12,-17]]],[0,14,[[6,12,-42],[6,17,-41],[6,7,-36],[8,11,-36]]],[0,9,[[6,12,-46],[6,11,-43],[7,10,-42],[6,20,-31]]],[0,4,[[6,10,-47],[11,12,-44],[6,8,-42],[12,17,-40]]],[0,19,[[6,13,-56],[6,12,-51],[7,11,-48],[11,13,-44]]],[0,24,[[6,18,-79],[6,13,-63],[6,12,-54],[7,17,-51]]]];
+const turnCell = (k, c) => { let r = Math.floor(c/5), q = c % 5; if (k & 1) r = 4 - r; if (k & 2) q = 4 - q; if (k & 4) [r, q] = [q, r]; return r*5 + q; }, back = Array.from({ length: 8 }, (_, k) => [...Array(8).keys()].find(j => [0, 1, 7, 13].every(c => turnCell(j, turnCell(k, c)) === c)));
+const bookRow = (a, b) => { for (let k = 0; k < 8; k++) { const x = turnCell(k, a), y = turnCell(k, b), row = BOOK.find(r => r[0] === Math.min(x, y) && r[1] === Math.max(x, y)); if (row) return { row, home: c => turnCell(back[k], c), there: c => turnCell(k, c) }; } return null; }, one = l => l[Math.floor(Math.random()*l.length)];
+function placeBest(t) {
+  if (!BOOK.length) return TOWER.placeAI(t, { kind: 'hard' }); const w = t.w;
+  if (t.placed === 0) { const r = one(BOOK.filter(r => r[2][0][2] >= BOOK[0][2][0][2] - 8)); return turnCell(Math.floor(Math.random()*8), one([r[0], r[1]])); }
+  if (t.placed === 1) { let best = [-1e9, -1]; for (let c = 0; c < 25; c++) if (c !== w[0]) { const v = bookRow(w[0], c).row[2][0][2] + Math.random()*5; if (v > best[0]) best = [v, c]; } return best[1]; }
+  const { row, home, there } = bookRow(w[0], w[1]), l = row[2]; if (t.placed === 2) return home(one(one(l.filter(x => x[2] <= l[0][2] + 6)).slice(0, 2)));
+  const p = there(w[2]), m = l.find(x => x[0] === p || x[1] === p); return m ? home(m[0] === p ? m[1] : m[0]) : TOWER.placeAI(t, { kind: 'hard' });
+}
+// how far each level reads; plain: what the rules' own search does where there is no WebAssembly
+const LEVELS = { easy: { depth: 1, spread: 110, plain: { kind: 'easy' } }, normal: { nodes: 1500, depth: 2, spread: 30, plain: { kind: 'ab', depth: 3 } }, hard: { ms: 4000, plain: { kind: 'id', time: 2500, maxDepth: 12 } } };
+const wasm = AIKit.wasm('tower-ai', 'TOWER_AI_WASM'), ai = Stage.worker(ENG, wasm), eye = Stage.worker(ENG, wasm);
+
+Stage.mount({
+  id: 'tower', title: '산토리니', second: '주황', colors: [0, 1], store: 'tower-', turns: false, steps: true, long: true, calm: 900, settle: 1900, pace: 1500, knock: 'block',
+  foes: {
+    easy: { power: 1, color: '#7fb48a', sign: '<path d="M7 18h10"/>', good: '바로 이기는 수와 바로 지는 수는 알아봐요', bad: '한 수 앞만 보고 가끔 엉뚱하게 둬요. 처음 상대로 좋아요' },
+    normal: { power: 3, color: '#5b9bff', sign: '<path d="M7 18h10M8.500 13h7"/>', good: '높은 자리의 값을 알고 몇 수 앞을 봐요', bad: '두 갈래로 오를 길을 만들면 막지 못해요' },
+    hard: { power: 5, color: '#a78bfa', sign: '<path d="M7 18h10M8.500 13h7M9 8.500a3 3 0 0 1 6 0"/>', good: '스스로 둔 36만 판에서 배웠고, 4초 동안 깊이 읽어요', bad: '빈틈이 거의 없어요. 내 차례에도 계속 생각해요' },
+  },
+
+  start: () => wrap(TOWER.newState()), next, key: s => s.turn + '' + s.t.placed + s.t.h.join('') + s.t.d.join('') + s.t.w.join(),
+  any(s, chance) { const l = all(s); return l[chance ? Math.floor(Math.random()*l.length) : 0]; },
+  text(m) { const a = parse(m); return a.p !== undefined ? cellName(a.p) : `${cellName(a.from)}-${cellName(a.to)}` + (a.build < 0 ? '#' : `+${cellName(a.build)}`); },
+  tally(s, seat) { const n = Math.max(0, ...[0, 1].map(i => s.t.w[2*seat + i]).map(c => c < 0 ? 0 : s.t.h[c])); return { n, of: 3, text: n + '층', title: `가장 높은 일꾼 ${n}층` }; },
+  why: s => s.reason === 'stuck' ? '두 일꾼이 모두 막혔어요' : '3층에 먼저 올랐어요', score: () => '',
+
+  ask(s, level) {
+    const o = LEVELS[level]; if (s.t.phase === 'place') return Promise.resolve('P' + (level === 'hard' ? placeBest(s.t) : TOWER.placeAI(s.t, { kind: level })));
+    return wasm.then(() => ai.ask((o.ms || 3000) + 5000, 'deep', s.t, o)).then(r => r && r.mv ? r : ai.ask(8000, 'search', s.t, o.plain)).then(r => code(((r && r.mv) ? r : TOWER.search(s.t, { kind: 'ab', depth: 2 })).mv));
+  },
+  stop() { ai.stop(); }, ponder(s, level) { if (level === 'hard' && ai.wasm && s.t.phase === 'play') ai.ponder(40000, 40, 'deep', s.t, { ms: 250 }); },      // it goes on reading while the player thinks
+  // points worth one log-odd: from 90 games of the engine against itself; a threat counts hundreds, so it is cut off
+  async judge(s, k) {
+    if (s.t.phase === 'place') return { x: 0, best: null }; if (await wasm) { const r = await eye.ask(5000, 'deep', s.t, { ms: k > 1 ? 260 : 50 }); if (r && r.mv) { const side = s.turn ? -1 : 1, sure = Math.abs(r.score) > 29000; return { x: side*(sure ? Math.sign(r.score)*6 : r.score/100), best: code(r.mv), sure }; } }
+    const r = await eye.ask(5000, 'search', s.t, { kind: 'id', time: k > 1 ? 320 : 80, maxDepth: 10 }); if (!r || !r.mv) return null;
+    const sure = Math.abs(r.score) >= TOWER.WIN/2, side = s.turn ? -1 : 1; return { x: side*(sure ? Math.sign(r.score)*6 : Math.max(-120, Math.min(120, r.score))/(built(s.t) < 20 ? 100 : 55)), best: code(r.mv), sure };
+  },
+
+  scene(s, prev, m, ui) {
+    const t = s.t, a = m == null ? null : parse(m), c = [0, 0, 1, 1].map(ui.color), w = Array.from(t.w); let last = !a ? null : a.p !== undefined ? { from: -1, to: a.p, build: -1 } : { from: a.from, to: a.to, build: a.build }, sel = -1, dots = [], shot = false; if (last) last.c = ui.color(prev.turn);
+    if (ui.better) { const b = parse(ui.better); if (b.p === undefined) { last = { from: b.from, to: b.to, build: b.build, c: ui.color(s.turn) }; sel = b.wi; dots = b.build < 0 ? [b.to] : [b.build]; shot = b.build >= 0; } }
+    else if (t.phase === 'place') { if (ui.can) dots = []; }
+    else if (ui.to >= 0) { w[ui.sel] = ui.to; sel = ui.sel; last = null; shot = true; dots = TOWER.builds(TOWER.moveOnly(t, ui.sel, ui.to), ui.sel, ui.to); }
+    else if (ui.sel >= 0) { sel = ui.sel; dots = TOWER.dests(t, sel).map(d => d.to); }
+    return { h: Array.from(t.h), d: Array.from(t.d), w, c, last, sel, dots, shot, hot: ui.hot ?? -1 };
+  },
+  flat(g) {
+    let o = '<rect class="bed" x="6" y="6" width="512" height="512" rx="16"/>'; const R = (k, r, cls, q = 6) => `<rect class="${cls}" x="${X(k) + 262 - r}" y="${Y(k) + 262 - r}" width="${2*r}" height="${2*r}" rx="${q}"/>`, C = (k, r, cls) => `<circle class="${cls}" cx="${X(k) + 262}" cy="${Y(k) + 262}" r="${r}"/>`;
+    for (let k = 0; k < 25; k++) { const L = g.last, on = L && (k === L.to || k === L.from || k === L.build); o += R(k, 47, on ? `was c${L.c}` : 'cell' + (k % 2 ? ' odd' : ''), 9); for (let l = 0; l < g.h[k]; l++) o += R(k, [40, 32, 24][l], 'lv' + (l + 1)); if (g.d[k]) o += C(k, 20, 'dome'); }
+    for (const k of g.dots) if (k !== g.hot) o += g.shot ? R(k, 15, `up c${g.turn}`, 4) : C(k, 9, `can c${g.turn}`);
+    g.w.forEach((k, i) => { if (k >= 0) o += C(k, 19, `pc c${g.c[i]}${g.win >= 0 && g.win !== null && g.c[i] !== g.win ? ' dim' : ''}`) + (i === g.sel ? C(k, 23.5, 'pick') : ''); }); if (g.hot >= 0) o += g.shot ? R(g.hot, 20, `rock c${g.turn}`) : C(g.hot, 19, `pc ghost c${g.turn}`); return o;
+  },
+  say(m, s) {
+    const a = parse(m), P = (c, z = 0) => StageScene.on ? StageScene.spot(X(c), Y(c), headOf(tall(s.t, c)) + z) : [X(c), Y(c)]; if (a.p !== undefined) return { at: [[...P(a.p), 60]] };
+    const u = P(a.from, 14), v = P(a.to, 14); if (a.build < 0) return { at: [[...v, 60]], ways: [[...u, ...v]] }; const b = P(a.build); return { at: [[...v, 60]], ways: [[...u, ...v], [...v, ...b, 1]] };
+  },
+  picture(s, home, S) {      // the island seen from a corner
+    const t = s.t, A = S*.092, B = S*.050, Z = S*.0026, f = v => v.toFixed(1), at = (x, y, z) => `${f(S/2 + (x - y)*A)} ${f(S*.56 + (x + y)*B - z*Z)}`, HALF = [.40, .325, .25], FOOT = [0, 27, 51], HEAD = [27, 51, 73]; let ln = '', o = '', lit = [S/2, S/2];
+    for (let i = 1; i < 5; i++) ln += `M${at(i - 2.5, -2.5, 0)}L${at(i - 2.5, 2.5, 0)}M${at(-2.5, i - 2.5, 0)}L${at(2.5, i - 2.5, 0)}`;
+    for (const c of [...Array(25).keys()].sort((p, q) => p % 5 + Math.floor(p/5) - q % 5 - Math.floor(q/5))) {
+      const x = c % 5 - 2, y = Math.floor(c/5) - 2, n = t.h[c]; let tp = '', lf = '', rt = '';
+      for (let l = 0; l < n; l++) { const r = HALF[l], a = FOOT[l], b = HEAD[l]; tp += `M${at(x - r, y - r, b)}L${at(x + r, y - r, b)}L${at(x + r, y + r, b)}L${at(x - r, y + r, b)}z`; lf += `M${at(x - r, y + r, b)}L${at(x + r, y + r, b)}L${at(x + r, y + r, a)}L${at(x - r, y + r, a)}z`; rt += `M${at(x + r, y - r, b)}L${at(x + r, y + r, b)}L${at(x + r, y + r, a)}L${at(x + r, y - r, a)}z`; }
+      if (n) o += `<path class="tp" d="${tp}"/><path class="lf" d="${lf}"/><path class="rt" d="${rt}"/>`; const [px, py] = at(x, y, headOf(n)).split(' ').map(Number);
+      if (t.d[c]) o += `<path class="dome" d="M${f(px - A*.24*1.35)} ${f(py)}a${f(A*.324)} ${f(A*.42)} 0 0 1 ${f(A*.648)} 0a${f(A*.324)} ${f(A*.17)} 0 0 1 -${f(A*.648)} 0z"/>`;
+      const i = Array.from(t.w).indexOf(c); if (i >= 0) { o += `<circle class="pc c${(i >> 1) === home ? 0 : 1}" cx="${f(px)}" cy="${f(py - A*.34)}" r="${f(A*.33)}"/>`; if (t.over && (i >> 1) === t.winner) lit = [px, py]; }
+    }
+    return { under: `<path class="isle" d="M${at(-2.6, -2.6, 0)}L${at(2.6, -2.6, 0)}L${at(2.6, 2.6, 0)}L${at(-2.6, 2.6, 0)}z"/><path class="ln" d="${ln}"/>`, over: `<g class="pcs">${o}</g>`, at: () => lit };
+  },
+  art: TowerScene, demo: ["P16","P18","P13","P12","0:16>11>5","2:13>7>1","0:11>16>10","2:7>1>5","0:16>11>5","2:1>7>2","0:11>6>2","2:7>13>9","0:6>10>15","2:13>9>3","0:10>15>10","3:12>16>10","1:18>19>24","3:16>12>6","0:15>11>5","2:9>3>9","0:11>6>10","2:3>2>3","1:19>13>7","2:2>3>9","1:13>14>9","2:3>2>1","0:6>1>6","3:12>8>3","0:1>7>3","2:2>6>12","1:14>18>12","3:8>13>12","1:18>17>12","3:13>14>18","1:17>18>17","3:14>8>2","0:7>1>2","3:8>13>19","1:18>17>18","3:13>14>18","1:17>13>19","3:14>8>14","1:13>17>18","3:8>14>8","1:17>23>19","3:14>13>17","1:23>24>23","3:13>8>14","1:24>23>19","3:8>14>8","1:23>17>13","3:14>8>7","0:1>7>11","2:6>11>15","1:17>16>15","2:11>6>0","1:16>11>16","2:6>1>0","1:11>6>11","3:8>14>13","0:7>13>17","2:1>7>1","0:13>17>-1"], demoFrom: 22,
+
+  // a worker, where it goes, where it builds: each a tap, or a drag from one to the other. The worker tapped again takes the step back
+  hand(api) {
+    let sel = -1, to = -1, hot = -1, from = -1; const under = p => p.cell ?? (Math.abs(p.x) > 250 || Math.abs(p.y) > 250 ? -1 : Math.floor(p.y/100 + 2.5)*5 + Math.floor(p.x/100 + 2.5)), T = () => api.state.t, putting = () => T().phase === 'place';
+    const can = () => putting() ? TOWER.places(T()) : to >= 0 ? TOWER.builds(TOWER.moveOnly(T(), sel, to), sel, to) : sel >= 0 ? TOWER.dests(T(), sel).map(d => d.to) : [], aim = p => { const k = under(p), was = hot; hot = can().includes(k) ? k : -1; return hot !== was; }, mine = k => { const t = T(), i = [2*t.turn, 2*t.turn + 1].find(i => t.w[i] === k); return i ?? -1; };
+    return {
+      down(p) {
+        const k = under(p); from = -1; if (putting()) return aim(p); if (to >= 0) { if (k === to) from = k; else aim(p); return; }
+        const i = k < 0 ? -1 : mine(k); if (i >= 0) { hot = -1; if (sel === i) from = k; else if (!TOWER.dests(T(), i).length) api.bad(); else { sel = i; api.sound('pick'); } return; } aim(p);
+      },
+      move: p => !putting() && sel < 0 ? false : aim(p),
+      up(p) {
+        const k = under(p); if (!putting() && sel < 0) return; aim(p);
+        if (putting()) { if (hot >= 0) { const c = hot; hot = -1; if (!api.play('P' + c)) api.bad(); } else if (k >= 0) api.bad(); return; }
+        const t = T(), at = t.w[sel];
+        if (hot >= 0) {
+          const c = hot; hot = -1; if (to >= 0) { if (!api.play(`${sel}:${at}>${to}>${c}`)) api.bad(); }
+          else if (t.h[c] === 3 && t.h[at] === 2) { if (!api.play(`${sel}:${at}>${c}>-1`)) api.bad(); } else to = c;
+        } else if (k === from && k >= 0) { if (to >= 0) { to = -1; api.sound('back'); } else sel = -1; }
+        else if (k >= 0 && k !== to && k !== at && p.touch) { api.bad(); if (to < 0) sel = -1; }
+        from = -1;
+      },
+      half: () => sel >= 0, leave() { hot = -1; }, clear() { sel = to = hot = -1; }, back() { if (to >= 0) to = -1; else if (sel >= 0) sel = -1; else return false; hot = -1; return true; },
+      hint: n => putting() ? '일꾼을 놓을 칸을 고르세요' : to >= 0 ? '블록을 올릴 칸을 고르세요' : n > 9 ? '' : sel >= 0 ? '갈 칸을 고르세요' : '움직일 일꾼을 고르세요', ui: () => ({ sel, to, hot }),
+    };
+  },
+  sides: list => onlineSides(list), wire: m => { const a = parse(m); return a.p !== undefined ? { p: a.p } : { w: a.wi, t: a.to, b: a.build }; },
+  unwire: m => typeof m === 'string' ? m : m && m.p !== undefined ? 'P' + m.p : m ? `${m.w}:${Stage.now.game.line.at.at(-1).t.w[m.w]}>${m.t}>${m.b}` : '',
+});
+
+// ---------- how to play: a walkthrough on a small board (help.js) ----------
+(() => {
+  const N = 5, C = 44, G = 8, O = 22, S = C + G;
+  const cx = c => O + c*S + C/2, cy = r => O + r*S + C/2;
+  // level colours as in the board CSS (1 to 3); '.' empty, 'D' dome
+  const LVL = ['var(--surface-2)', 'light-dark(#d9dee7, #59616f)', 'light-dark(#c3cad6, #7d8695)', 'light-dark(#aab3c2, #a9b1bf)'], DOME = 'light-dark(#2f6f9f, #2f6da0)';
+  const E = ['.....', '.....', '.....', '.....', '.....'];
+  const D8_32 = [[2,1],[2,2],[2,3],[3,1],[3,3],[4,1],[4,2],[4,3]];   // neighbours of (3,2)
+  const B8_23 = [[1,2],[1,3],[1,4],[2,2],[2,4],[3,2],[3,3],[3,4]];   // neighbours of (2,3)
+  const B8_22 = [[1,1],[1,2],[1,3],[2,1],[2,3],[3,1],[3,2],[3,3]];   // neighbours of (2,2)
+  // Each step: title, text, board rows g (5 strings), default worker spots p ([blue, blue, orange, orange] as [r,c]),
+  // and frames f. A frame has a caption c and optionally g, p, d (dashed = can move there), b (dotted = can build here),
+  // tap [r,c], no [r,c] (not allowed), win (win text). Frames inherit g and p from the step when they omit them.
+  const steps = [
+    {t:'목표', x:'일꾼을 2층에서 3층으로 올리면 바로 이겨요.',
+     g:['.....','..3..','.2...','.....','.....'], p:[[2,1],[4,4],[0,0],[0,4]],
+     f:[{c:'파랑 일꾼이 2층 칸에 있어요'},
+        {c:'바로 옆 3층 칸으로 올라가요', d:[[1,2]], tap:[1,2]},
+        {c:'3층에 올라서 바로 이겨요', p:[[1,2],[4,4],[0,0],[0,4]], win:1}]},
+    {t:'한 턴', x:'내 일꾼 하나를 골라 이웃 칸(상하좌우와 대각선)으로 움직인 뒤, 그 일꾼 둘레 칸 하나에 블록을 올려요.',
+     g:E, p:[[3,2],[4,0],[0,1],[0,4]],
+     f:[{c:'이웃 칸 중 빈 칸으로 움직일 수 있어요', d:D8_32},
+        {c:'대각선 칸을 눌러 이동해요', d:D8_32, tap:[2,3]},
+        {c:'이동한 뒤 둘레 칸에 블록을 올려요', p:[[2,3],[4,0],[0,1],[0,4]], b:B8_23},
+        {c:'떠난 칸에도 블록을 올릴 수 있어요', p:[[2,3],[4,0],[0,1],[0,4]], b:B8_23, tap:[3,2]},
+        {c:'블록을 올리면 턴이 끝나고 상대 차례예요', g:['.....','.....','.....','..1..','.....'], p:[[2,3],[4,0],[0,1],[0,4]]}]},
+    {t:'오르기', x:'한 번에 한 층까지만 올라갈 수 있어요. 내려가는 것은 얼마든지 돼요.',
+     g:['.....','.....','.21..','.....','.....'], p:[[3,1],[4,4],[0,0],[0,4]],
+     f:[{c:'2층은 두 층 차이라 올라갈 수 없어요', no:[2,1]},
+        {c:'1층은 한 층 차이라 올라갈 수 있어요', d:[[2,2]], tap:[2,2]},
+        {c:'1층에서 바닥으로 내려갈 수 있어요', p:[[2,2],[4,4],[0,0],[0,4]], d:[[3,2]], tap:[3,2]},
+        {c:'내려가는 것은 얼마든지 돼요', p:[[3,2],[4,4],[0,0],[0,4]]}]},
+    {t:'블록', x:'빈 칸에 블록을 한 층씩 올려요. 3층 칸에 또 올리면 돔(지붕)이 덮여요. 돔이 있는 칸은 들어갈 수도, 올릴 수도 없어요.',
+     g:['.....','..2..','.....','.....','.....'], p:[[2,1],[4,4],[0,0],[0,4]],
+     f:[{c:'2층 칸에 블록을 올려요', b:[[1,2]], tap:[1,2]},
+        {c:'3층이 돼요', g:['.....','..3..','.....','.....','.....'], b:[[1,2]], tap:[1,2]},
+        {c:'3층 칸에 또 올리면 돔이 덮여요', g:['.....','..D..','.....','.....','.....']},
+        {c:'돔 칸에는 들어갈 수 없어요', g:['.....','..D..','.....','.....','.....'], no:[1,2]}]},
+    {t:'배치', x:'먼저 두는 쪽이 일꾼 2개를, 그다음 쪽이 2개를 빈 칸에 놓아요.',
+     g:E, p:[],
+     f:[{c:'먼저 두는 파랑이 첫 일꾼을 놓아요', tap:[4,1]},
+        {c:'파랑이 두 번째 일꾼을 놓아요', p:[[4,1]], tap:[4,3]},
+        {c:'이제 주황 차례예요', p:[[4,1],[4,3]]},
+        {c:'주황이 첫 일꾼을 놓아요', p:[[4,1],[4,3],[0,1]], tap:[0,1]},
+        {c:'배치가 끝나면 파랑부터 움직여요', p:[[4,1],[4,3],[0,1],[0,3]]}]},
+    {t:'지는 경우', x:'두 일꾼 모두 움직이고 블록을 올릴 수 없으면 져요.',
+     g:['.....','.....','.....','222..','..2..'], p:[[4,0],[4,1],[0,0],[0,4]],
+     f:[{c:'파랑 일꾼은 둘 다 움직일 칸이 없어요'},
+        {c:'움직일 칸이 없으면 그 쪽이 져요', win:1}]},
+    {t:'조작', x:'일꾼, 갈 칸, 블록을 올릴 칸 순서로 눌러요. 무르기를 누르면 한 단계씩 되돌아가요.',
+     g:E, p:[[3,2],[4,0],[0,1],[0,4]],
+     f:[{c:'움직일 일꾼을 누르면 갈 칸이 표시돼요', tap:[3,2]},
+        {c:'갈 칸을 누르면 이동이 정해져요', d:D8_32, tap:[2,2]},
+        {c:'블록 칸을 누르면 턴이 확정돼요', p:[[2,2],[4,0],[0,1],[0,4]], b:B8_22, tap:[1,2]}]},
+  ];
+
+  // frames inherit the step's board and workers; a frame after the first one glides its workers in from the previous frame
+  for (const s of steps) s.f.forEach((fr, j) => { fr.g = fr.g || s.g; fr.p = fr.p || s.p; fr.glide = j > 0; });
+  function drawFrame(svg, fr, prev, NS) {
+    const el = (tag, a, parent = svg) => { const e = document.createElementNS(NS, tag); for(const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+    const g = fr.g, P = fr.p;
+    el('rect', {x:0, y:0, width:284, height:284, rx:14, fill:'var(--surface)'});
+    for(let r=0;r<N;r++) for(let c=0;c<N;c++) el('rect', {x:O+c*S, y:O+r*S, width:C, height:C, rx:8, fill:'var(--surface-2)'});
+    for(let r=0;r<N;r++) for(let c=0;c<N;c++){
+      const v = g[r][c];
+      if(v === '.') continue;
+      if(v === 'D'){ el('rect', {x:O+c*S+6, y:O+r*S+6, width:C-12, height:C-12, rx:9, fill:LVL[3]}); el('circle', {cx:cx(c), cy:cy(r), r:13, fill:DOME}); continue; }
+      el('rect', {x:O+c*S+6, y:O+r*S+6, width:C-12, height:C-12, rx:8, fill:LVL[+v]});
+      el('text', {x:O+c*S+12, y:O+r*S+18, 'font-size':11, 'font-weight':800, fill:'light-dark(#10141b, #f4f6fa)'}).textContent = v;
+    }
+    for(const [r,c] of fr.b||[]) el('rect', {x:O+c*S+3, y:O+r*S+3, width:C-6, height:C-6, rx:7, fill:'none', stroke:'var(--ink)', 'stroke-width':2, 'stroke-dasharray':'1 3', 'stroke-linecap':'round', opacity:.8});
+    for(const [r,c] of fr.d||[]) el('rect', {x:O+c*S+3, y:O+r*S+3, width:C-6, height:C-6, rx:7, fill:'none', stroke:'var(--p1)', 'stroke-width':2.5, 'stroke-dasharray':'5 3'});
+    // workers: first two blue (circle), last two orange (diamond); a worker glides from its spot in the previous frame
+    const from = prev && fr.glide ? prev.p : null, moving = [];
+    P.forEach(([r,c], i) => {
+      const s0 = from && from[i];
+      const gg = el('g', {style:`transform:translate(${cx(s0 ? s0[1] : c)}px,${cy(s0 ? s0[0] : r)}px)`});
+      if(s0){ gg.style.transition = 'none'; moving.push([gg, r, c]); }
+      if(i < 2) el('circle', {r:14, fill:'var(--p1)'}, gg);
+      else el('circle', {r:14, fill:'var(--p2)'}, gg);
+    });
+    if(moving.length){ svg.getBoundingClientRect(); for(const [gg,r,c] of moving){ gg.style.transition = 'transform .45s cubic-bezier(.2,.8,.2,1)'; gg.style.transform = `translate(${cx(c)}px,${cy(r)}px)`; } }
+    if(fr.tap){ const [r,c] = fr.tap, x = cx(c), y = cy(r);
+      el('circle', {cx:x, cy:y, r:16, fill:'none', stroke:'var(--ink)', 'stroke-width':2.5, opacity:.7});
+      el('circle', {cx:x, cy:y, r:5, fill:'var(--ink)', opacity:.7}); }
+    if(fr.no){ const [r,c] = fr.no, x = cx(c), y = cy(r);
+      el('circle', {cx:x, cy:y, r:18, fill:'var(--surface)', stroke:'var(--danger)', 'stroke-width':3});
+      el('path', {d:`M${x-7} ${y-7}L${x+7} ${y+7}M${x+7} ${y-7}L${x-7} ${y+7}`, stroke:'var(--danger)', 'stroke-width':3.5, 'stroke-linecap':'round'}); }
+    if(fr.win){ el('text', {x:142, y:270, 'text-anchor':'middle', 'font-size':22, 'font-weight':900, fill:'var(--ink)'}).textContent = '승리!'; }
+  }
+  return GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '산토리니 · 게임 방법',
+    main: '일꾼을 움직이고 블록을 올려, 먼저 3층에 올라서면 이겨요.',
+    controls: [
+      {k:'순서', v:': 일꾼, 갈 칸, 블록을 올릴 칸 순서로 눌러요. 일꾼을 갈 칸까지 끌어도 돼요.'},
+      {k:'무르기', v:': 한 단계씩 되돌려요.'},
+    ],
+    steps,
+    view: '0 0 284 284',
+    draw: drawFrame,
+  });
+})();
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>

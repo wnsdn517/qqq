@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>만칼라</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0d0f12">
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script>{ let t = 'dark'; try { t = localStorage.getItem('qqq-q-theme') || t; } catch {} if (t !== 'auto') document.documentElement.dataset.theme = t; }</script>
+<script src="../i18n.js" data-dict="mancala"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='qozS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='qozw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3ClinearGradient id='qozb' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%2386b6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23qozS)'/%3E%3Crect x='8' y='21' width='48' height='22' rx='11' fill='url(%23qozw)'/%3E%3Ccircle cx='19' cy='32' r='5.6' fill='%23a9b1bf'/%3E%3Ccircle cx='32' cy='32' r='5.6' fill='%23a9b1bf'/%3E%3Ccircle cx='45' cy='32' r='5.6' fill='%23a9b1bf'/%3E%3Cg%3E%3Ccircle cx='32' cy='32' r='3.8' fill='url(%23qozb)'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+/* the flat board (the lit table off) */
+.flat .n { font-size: 26px; font-weight: 700; text-anchor: middle; dominant-baseline: central; fill: var(--k); } .flat .n.big { font-size: 30px; } .flat .n.none { opacity: .35; }
+.flat .seed { fill: light-dark(#7f8896, #8b94a3); } .flat .seed.c0, .flat .seed.c1 { fill: var(--k); } .flat .seed.dim { opacity: .4; } .flat .rim.soft { opacity: .45; }
+</style>
+</head>
+<body class="setup pale" style="--vt-title: title-mancala">
+<script src="../odds.js"></script>
+<script src="../stage.js"></script>
+<script>Stage.page({ title: '만칼라', label: '만칼라 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qozS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qozw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="qozb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qozS)"/><rect x="8" y="21" width="48" height="22" rx="11" fill="url(#qozw)"/><circle cx="19" cy="32" r="5.6" fill="#a9b1bf"/><circle cx="32" cy="32" r="5.6" fill="#a9b1bf"/><circle cx="45" cy="32" r="5.6" fill="#a9b1bf"/><g class="a1"><circle cx="32" cy="32" r="3.8" fill="url(#qozb)"/></g></svg>' });</script>
+<script src="../ai-kit.js"></script>
+<script src="../stage-scene.js"></script>
+<script src="../mancala-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
+<script>
+// ---------- engine (also runs inside the worker) ----------
+function ENGINE() {
+  const P1 = [0, 1, 2, 3, 4, 5], PN = [7, 8, 9, 10, 11, 12];
+  const pitsOf = p => (p === 1 ? P1 : PN);
+  const stOf = p => (p === 1 ? 6 : 13);
+  const ownerOf = s => (s <= 5 ? 1 : (s >= 7 && s <= 12) ? -1 : 0);
+  // deterministic Zobrist keys for the transposition table
+  let rs = 0x2545f491;
+  const rnd = () => { rs ^= rs << 13; rs ^= rs >>> 17; rs ^= rs << 5; return rs | 0; };
+  const Z1 = new Int32Array(14 * 49), Z2 = new Int32Array(14 * 49);
+  for (let i = 0; i < 14 * 49; i++) { Z1[i] = rnd(); Z2[i] = rnd(); }
+  const ZS1 = rnd(), ZS2 = rnd();
+  const TT = new Map();
+  let nodes = 0, deadline = 0, aborted = false;
+
+  function newBoard() { const b = new Int8Array(14); for (const q of P1) b[q] = 4; for (const q of PN) b[q] = 4; return b; }
+  function legal(b, s, p) { return ownerOf(s) === p && b[s] > 0; }
+  function moves(b, p) { const m = []; for (const q of pitsOf(p)) if (b[q] > 0) m.push(q); return m; }
+  function pitSum(b, p) { let n = 0; for (const q of pitsOf(p)) n += b[q]; return n; }
+  // mutates b; returns what happened (steps = drop positions in order)
+  function sow(b, s, p) {
+    let n = b[s], pos = s; b[s] = 0;
+    const own = stOf(p), other = stOf(-p), steps = [];
+    while (n-- > 0) { pos = (pos + 1) % 14; if (pos === other) pos = (pos + 1) % 14; b[pos]++; steps.push(pos); }
+    let extra = pos === own, cap = null;
+    if (!extra && ownerOf(pos) === p && b[pos] === 1 && b[12 - pos] > 0) {
+      const opp = 12 - pos, gain = b[opp] + 1;
+      b[own] += gain; cap = { pit: pos, opp, gain }; b[pos] = 0; b[opp] = 0;
+    }
+    let over = false, sweep = null;
+    if (!pitSum(b, 1) || !pitSum(b, -1)) {
+      over = true; extra = false; sweep = [];
+      for (const side of [1, -1]) for (const q of pitsOf(side)) if (b[q]) {
+        const st = stOf(side), n2 = b[q];
+        b[st] += n2; b[q] = 0; sweep.push({ pit: q, n: n2, st });
+      }
+    }
+    return { steps, extra, cap, over, sweep };
+  }
+  function evaluate(b, p) { return (b[stOf(p)] - b[stOf(-p)]) + 0.25 * (pitSum(b, p) - pitSum(b, -p)); }
+  function hashOf(b, p) {
+    let h1 = 0, h2 = 0;
+    for (let i = 0; i < 14; i++) { const v = b[i]; if (v) { h1 ^= Z1[i * 49 + v]; h2 ^= Z2[i * 49 + v]; } }
+    if (p === -1) { h1 ^= ZS1; h2 ^= ZS2; }
+    return (h1 >>> 11) * 4294967296 + (h2 >>> 0);
+  }
+  // children of a node, ordered: hint, then extra-turn / game-ending moves, then captures, then the rest
+  function orderKids(b, p, ms, hint) {
+    const kids = [];
+    for (const s of ms) {
+      const nb = b.slice(), info = sow(nb, s, p);
+      const k = s === hint ? -1 : (info.over || info.extra) ? 0 : info.cap ? 1 : 2;
+      kids.push({ s, nb, info, k });
+    }
+    return kids.sort((x, y) => x.k - y.k);
+  }
+  // value from p's point of view. depth = plies still to search below this node
+  function negamax(b, p, depth, alpha, beta) {
+    if ((++nodes & 1023) === 0 && Date.now() > deadline) { aborted = true; return 0; }
+    const ms = moves(b, p);
+    if (!ms.length) return (b[stOf(p)] - b[stOf(-p)]) * 100;
+    if (depth <= 0) return evaluate(b, p);
+    const key = hashOf(b, p);
+    const ent = TT.get(key); let hint = -1;
+    if (ent) {
+      if (ent.d >= depth && (ent.f === 0 || (ent.f === 1 && ent.v >= beta) || (ent.f === 2 && ent.v <= alpha))) return ent.v;
+      hint = ent.m;
+    }
+    const kids = orderKids(b, p, ms, hint);
+    const a0 = alpha; let best = -Infinity, bestM = -1;
+    for (const k of kids) {
+      const v = k.info.over ? (k.nb[stOf(p)] - k.nb[stOf(-p)]) * 100
+        : k.info.extra ? negamax(k.nb, p, depth - 1, alpha, beta)
+        : -negamax(k.nb, -p, depth - 1, -beta, -alpha);
+      if (aborted) return 0;
+      if (v > best) { best = v; bestM = k.s; if (v > alpha) { alpha = v; if (alpha >= beta) break; } }
+    }
+    if (TT.size > 400000) TT.clear();
+    TT.set(key, { d: depth, v: best, f: best <= a0 ? 2 : best >= beta ? 1 : 0, m: bestM });
+    return best;
+  }
+  // value of playing pit s (uses one ply of depth); extra turn keeps the same side to move
+  function childValue(b, p, s, depth, alpha, beta) {
+    const nb = b.slice(), info = sow(nb, s, p);
+    if (info.over) return (nb[stOf(p)] - nb[stOf(-p)]) * 100;
+    if (info.extra) return negamax(nb, p, depth - 1, alpha, beta);
+    return -negamax(nb, -p, depth - 1, -beta, -alpha);
+  }
+  function search(arr, p, opt) {
+    const b = Int8Array.from(arr); nodes = 0; aborted = false;
+    const t0 = Date.now(); deadline = t0 + opt.time;
+    const ms = moves(b, p);
+    if (!ms.length) return { move: -1 };
+    if (ms.length === 1) return { move: ms[0], forced: true, depth: 0, nodes: 0 };
+    if (TT.size > 300000) TT.clear();
+    if (opt.noise) {   // weak level: fixed shallow look plus noise
+      let best = ms[0], bestV = -Infinity;
+      for (const s of ms) {
+        const v = childValue(b, p, s, opt.maxDepth, -Infinity, Infinity) + (Math.random() * 2 - 1) * opt.noise;
+        if (v > bestV) { bestV = v; best = s; }
+      }
+      return { move: best, depth: opt.maxDepth, nodes };
+    }
+    let order = orderKids(b, p, ms, -1).map(k => k.s);
+    let best = order[0], bestV = -Infinity, done = 0;
+    for (let d = 1; d <= opt.maxDepth; d++) {   // iterative deepening; aborted iterations are discarded
+      let alpha = -Infinity, cur = -1, curV = -Infinity;
+      for (const s of order) {
+        const v = childValue(b, p, s, d, alpha, Infinity);
+        if (aborted) break;
+        if (v > curV) { curV = v; cur = s; }
+        if (v > alpha) alpha = v;
+      }
+      if (aborted) break;
+      best = cur; bestV = curV; done = d;
+      order = [cur, ...order.filter(x => x !== cur)];
+    }
+    return { move: best, score: bestV, depth: done, nodes };
+  }
+  return { ST: stOf, newBoard, moves, legal, sow, search };
+}
+
+// online fair play (adapter.sides): replays a full move list from the start with E.legal/E.sow (the page's own rules).
+// Returns the colour that made each move, or null if a move is illegal or follows the end of the game.
+// Uses only local variables: page state is not touched.
+function replaySides(list) {
+  const b = E.newBoard(); let p = 1, over = false; const out = [];
+  for (const s of list) {
+    if (over || !Number.isInteger(s) || !E.legal(b, s, p)) return null;
+    out.push(p);
+    const info = E.sow(b, s, p);
+    over = info.over;
+    if (!info.extra) p = -p;
+  }
+  return out;
+}
+
+// ---------- app ----------
+const E = ENGINE();
+const LEVELS = {
+  easy:   { time: 300,  maxDepth: 2, noise: 2 },
+  normal: { time: 500,  maxDepth: 8 },
+  hard:   { time: 2500, maxDepth: 40 },
+};
+const ai = Stage.worker(ENGINE), eye = Stage.worker(ENGINE), Board = window.MancalaScene;      // ai plays, eye judges
+
+// a position: b[14], pits 0..5 and store 6 of seat 0 (always first), pits 7..12 and store 13 of seat 1; a move is the pit.
+// again: this side moves once more, its last seed having fallen into its own store
+const P = seat => seat ? -1 : 1, legal = s => s.over === null ? s.can ||= E.moves(s.b, P(s.turn)) : [], isStore = k => k % 7 === 6, own = k => k < 7 ? 0 : 1;
+const start = () => ({ b: E.newBoard(), turn: 0, over: null, again: false });
+function next(s, q) {
+  if (s.over !== null || !Number.isInteger(q) || !E.legal(s.b, q, P(s.turn))) return null;
+  const b = Int8Array.from(s.b), i = E.sow(b, q, P(s.turn)), d = b[6] - b[13];
+  return { b, turn: i.extra ? s.turn : 1 - s.turn, over: !i.over ? null : d > 0 ? 0 : d < 0 ? 1 : 2, again: i.extra, ...(i.over ? { reason: 'empty-side' } : null) };
+}
+const sown = (s, q) => ({ s: q, from: s.b, ...E.sow(Int8Array.from(s.b), q, P(s.turn)) });      // what the move does: steps, cap, sweep
+// points of the search (one is a seed) worth one log-odd, by how many seeds are in the stores: from 240 games of the engine against itself
+const SCALE = [[3, .11], [11, .13], [19, .17], [27, .28], [36, .38], [45, .9]];
+const scale = n => { let i = 1; while (i < SCALE.length - 1 && n > SCALE[i][0]) i++; const [a, x] = SCALE[i - 1], [b, y] = SCALE[i]; return x + (y - x)*Math.max(0, Math.min(1, (n - a)/(b - a))); };
+const LOOK = [null, { time: 90, maxDepth: 12 }, { time: 380, maxDepth: 40 }], rest = ms => new Promise(ok => setTimeout(ok, ms));
+let turnOf = 0;
+
+Stage.mount({
+  id: 'mancala', title: '만칼라', second: '회색', colors: [1, -1], store: 'kal-', turns: true, steps: true, pace: 2100, knock: 'roll', reason: 'empty-side',
+  // read when they are needed: a move lasts as long as its seeds are on their way (at the end of a game the table's clock runs slower for a while)
+  get calm() { return 520 + Board.left(); }, get settle() { const t = Board.left(); return t ? 1100 + t : 700; },
+  foes: {
+    easy: { power: 1, color: '#7fb48a', sign: '<circle cx="12" cy="12" r="6.500"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '두 수 앞까지만 보고 가끔 엉뚱한 구멍을 골라요' },
+    normal: { power: 3, color: '#5b9bff', sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '여덟 수 앞을 봐요. 한 번 더 두는 수와 잡는 수를 잘 찾아요', bad: '멀리 내다보고 알을 모아 두는 데는 약해요' },
+    hard: { power: 5, color: '#a78bfa', sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '깊이 읽어요. 알이 줄어들면 끝까지 계산해요', bad: '초반에는 끝까지 읽지 못해요' },
+  },
+
+  start, next, any: (s, chance) => legal(s)[chance ? Math.floor(Math.random()*legal(s).length) : 0], key: s => s.turn + s.b.join(), text(q, s) { const i = s && sown(s, q); return 'ABCDEF'[q < 6 ? q : 12 - q] + (i?.cap ? '×' : i?.extra ? '+' : ''); },
+  tally(s, seat) { const n = s.b[seat ? 13 : 6]; return { n, title: `창고에 ${n}알`, state: s.again && s.turn === seat ? '한 번 더 두세요' : '' }; },
+  why: s => s.over === null ? '' : '한쪽 구멍이 모두 비어 끝났어요',
+  score: (s, home) => s.b[home ? 13 : 6] + ' : ' + s.b[home ? 6 : 13],
+
+  // the answer waits until the last seed of the move before has landed
+  ask(s, level) {
+    const o = LEVELS[level], p = P(s.turn), my = ++turnOf, wait = Board.left() + (s.again ? 420 : 0);
+    if (s.again && wait > 420) setTimeout(() => { if (my === turnOf) StageScene.hush(0); }, 640);      // the lamp stays up while the seeds travel
+    return Promise.all([ai.ask(o.time + 4000, 'search', Array.from(s.b), p, o), rest(wait)]).then(([r]) => (r || E.search(s.b, p, { ...o, time: 400 })).move);
+  },
+  stop() { turnOf++; ai.stop(); },
+  async judge(s0, k) {
+    let s = s0, only = null; while (s.over === null && legal(s).length === 1) { const q = legal(s)[0]; only ??= q; s = next(s, q); }      // the search gives a forced move no score: judge what it leads to
+    if (s.over !== null) return { x: s.over === 2 ? 0 : s.over ? -5 : 5, best: only, sure: true };
+    const p = P(s.turn), r = await eye.ask(4000, 'search', Array.from(s.b), p, LOOK[k]); if (!r || !(r.move >= 0)) return null;
+    const sure = Math.abs(r.score) >= 100; return { x: p*(sure ? Math.sign(r.score)*(3 + Math.min(3, Math.abs(r.score)/400)) : r.score*scale(s.b[6] + s.b[13])), best: only ?? r.move, sure };      // from 100 on the end of the game is in sight
+  },
+
+  scene(s, prev, q, ui) {
+    const hot = ui.better ?? ui.hot ?? -1, w = hot >= 0 ? E.sow(Int8Array.from(s.b), hot, P(s.turn)) : null;
+    return { b: s.b, swap: ui.color(0) === 1, sown: prev && q != null ? sown(prev, q) : null, by: prev ? ui.color(prev.turn) : 0, can: ui.can ? legal(s) : [], hot, ways: w ? w.steps : [], end: w ? w.steps[w.steps.length - 1] : -1 };
+  },
+  flat(g) {
+    const f = v => +(v + 262).toFixed(1), { W, PL, SL } = Board, w = g.sown, last = w ? w.steps[w.steps.length - 1] : -1; const hue = k => own(k) ^ (g.swap ? 1 : 0); let o = '<rect class="bed" x="2" y="2" width="520" height="520" rx="20"/>', seeds = '';
+    for (let k = 0; k < 14; k++) {
+      const [x, y] = Board.pit(k), L = isStore(k) ? SL : PL, [lx, ly] = Board.label(k), box = (r, cls) => `<rect class="${cls}" x="${f(x - r)}" y="${f(y - L - r)}" width="${2*r}" height="${2*(L + r)}" rx="${r}"/>`, lost = g.win != null && g.win >= 0 && hue(k) !== g.win;
+      o += box(W, 'hole'); if (g.hot === k || k === g.end) o += box(W + 2, `rim c${g.turn}`); else if (g.hot < 0 && k === last) o += box(W + 2, `rim c${g.by}`); else if (g.can.includes(k)) o += box(W + 2, `rim soft c${hue(k)}`);
+      o += `<text class="n c${hue(k)}${isStore(k) ? ' big' : g.b[k] ? '' : ' none'}" x="${f(lx)}" y="${f(ly)}"${g.flip ? ` transform="rotate(180 ${f(lx)} ${f(ly)})"` : ''}>${g.b[k]}</text>`;
+      for (let i = 0; i < g.b[k]; i++) { const [a, b] = Board.slot(k, i); seeds += `<circle class="pc seed${isStore(k) ? ' c' + hue(k) : ''}${lost ? ' dim' : ''}" data-p="0,${f(a)},${f(b)}" cx="${f(a)}" cy="${f(b)}" r="${g.hot === k ? 10.8 : 9.6}"/>`; }
+    }
+    return o + seeds;
+  },
+  say(q) { const [x, y] = Board.pit(q); return { at: [[x, y, 56, 2*(Board.PL + Board.W)]] }; },
+  coords: Array.from({ length: 6 }, (_, k) => `<text x="${Board.pit(k)[0] + 262}" y="266">${'ABCDEF'[k]}</text>`).join(''),
+  picture(s, home, S) {
+    const u = S/524, f = v => ((home ? -v : v)*u + S/2).toFixed(1), d = ['', '', '']; let holes = '';
+    for (let k = 0; k < 14; k++) {
+      const [x, y] = Board.pit(k), L = isStore(k) ? Board.SL : Board.PL, r = (Board.W*u).toFixed(1), h = (2*L*u).toFixed(1); holes += `M${(+f(x) - r).toFixed(1)} ${(+f(y) - h/2).toFixed(1)}a${r} ${r} 0 0 1 ${2*r} 0v${h}a${r} ${r} 0 0 1 -${2*r} 0z`;
+      for (let i = 0; i < s.b[k]; i++) { const [a, b] = Board.slot(k, i); d[!isStore(k) ? 2 : own(k) === home ? 0 : 1] += `M${(+f(a) - 2.2).toFixed(1)} ${f(b)}a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0 -4.4 0`; }
+    }
+    return { under: `<path class="hole" d="${holes}"/>`, over: `<g class="pcs"><path class="pc c0" d="${d[0]}"/><path class="pc c1" d="${d[1]}"/><path class="rock" d="${d[2]}"/></g>` };
+  },
+  art: Board, demo: [5,7,2,1,9,2,10,0,3,8,1,10,0,7,5,8,2,9,12,5,4,5,1,10,2,11,12,7,3], demoFrom: 2,
+
+  // press: the seeds of the pit rise and the hollows they would reach light up; let go: they are sown. Sliding off takes it back
+  hand(api) {
+    let hot = -1; const under = p => { const c = Math.floor(p.x/Board.PX + 3); return c < 0 || c > 5 || Math.abs(p.y) > 262 ? -1 : p.y > 0 ? c : 12 - c; }, aim = p => { const q = under(p), was = hot; hot = legal(api.state).includes(q) ? q : -1; return was !== hot; };
+    return { down(p) { if (aim(p) && hot >= 0) api.sound('pick'); }, move: aim, up(p) { const q = under(p); aim(p); if (hot >= 0) { const k = hot; if (api.play(k)) hot = -1; } else if (q >= 0 && p.touch) api.bad(); if (p.touch) hot = -1; }, leave() { hot = -1; }, clear() { hot = -1; }, ui: () => ({ hot }) };
+  },
+
+  sides: list => replaySides(list),
+});
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>

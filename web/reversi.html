@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>리버시</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0d0f12">
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script>{ let t = 'dark'; try { t = localStorage.getItem('qqq-q-theme') || t; } catch {} if (t !== 'auto') document.documentElement.dataset.theme = t; }</script>
+<script src="../i18n.js" data-dict="reversi"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='q2zS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='q2zw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3ClinearGradient id='q2zb' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%2386b6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23q2zS)'/%3E%3Ccircle cx='39' cy='25' r='13.5' fill='url(%23q2zw)'/%3E%3Cg%3E%3Ccircle cx='25' cy='39' r='13.5' fill='url(%23q2zb)'/%3E%3C/g%3E%3C/svg%3E">
+</head>
+<body class="setup pale" style="--vt-title: title-reversi">
+<script src="../odds.js"></script>
+<script src="../stage.js"></script>
+<script>Stage.page({ title: '리버시', label: '리버시 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q2zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q2zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q2zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q2zS)"/><circle cx="39" cy="25" r="13.5" fill="url(#q2zw)"/><g class="a1"><circle cx="25" cy="39" r="13.5" fill="url(#q2zb)"/></g></svg>' });</script>
+<script src="../ai-kit.js"></script>
+<script src="../stage-scene.js"></script>
+<script src="../reversi-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
+<script>
+// ---------- engine (also runs inside the worker) ----------
+function ENGINE() {
+  const D = [-11, -10, -9, -1, 1, 9, 10, 11];
+  const SQ = []; for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) SQ.push((r + 1) * 10 + c + 1);
+  const W0 = [100,-20,10,5,5,10,-20,100, -20,-50,-2,-2,-2,-2,-50,-20, 10,-2,-1,-1,-1,-1,-2,10, 5,-2,-1,-1,-1,-1,-2,5,
+              5,-2,-1,-1,-1,-1,-2,5, 10,-2,-1,-1,-1,-1,-2,10, -20,-50,-2,-2,-2,-2,-50,-20, 100,-20,10,5,5,10,-20,100];
+  const W = new Int16Array(100); SQ.forEach((s, i) => W[s] = W0[i]);
+  // X and C squares only hurt while their corner is empty
+  const CORNER = new Int8Array(100);
+  [[11, [12, 21, 22]], [18, [17, 28, 27]], [81, [71, 82, 72]], [88, [78, 87, 77]]].forEach(([c, xs]) => xs.forEach(x => CORNER[x] = c));
+  const ORDER = SQ.slice().sort((a, b) => W[b] - W[a]);
+  const stk = new Int16Array(8192); let sp = 0;
+  // Zobrist hashing (two 32-bit halves) + a fixed-size transposition table
+  let seed = 0x9e3779b9; const rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return seed >>> 0; };
+  const ZB1 = new Uint32Array(100), ZB2 = new Uint32Array(100), ZF1 = new Uint32Array(100), ZF2 = new Uint32Array(100), ZW1 = new Uint32Array(100), ZW2 = new Uint32Array(100);
+  for (const s of SQ) { ZB1[s] = rnd(); ZB2[s] = rnd(); ZW1[s] = rnd(); ZW2[s] = rnd(); ZF1[s] = ZB1[s] ^ ZW1[s]; ZF2[s] = ZB2[s] ^ ZW2[s]; }
+  const SIDE1 = rnd(), SIDE2 = rnd();
+  let h1 = 0, h2 = 0;
+  const TT_BITS = 19, TT_MASK = (1 << TT_BITS) - 1;
+  const ttKey = new Uint32Array(1 << TT_BITS), ttVal = new Float32Array(1 << TT_BITS), ttDepth = new Int8Array(1 << TT_BITS),
+        ttFlag = new Uint8Array(1 << TT_BITS), ttMove = new Uint8Array(1 << TT_BITS);
+  function hashOf(b) { h1 = 0; h2 = 0; for (const s of SQ) { if (b[s] === 1) { h1 ^= ZB1[s]; h2 ^= ZB2[s]; } else if (b[s] === -1) { h1 ^= ZW1[s]; h2 ^= ZW2[s]; } } }
+
+  function newBoard() { const b = new Int8Array(100).fill(3); for (const s of SQ) b[s] = 0; b[44] = b[55] = -1; b[45] = b[54] = 1; return b; }
+  function run(b, s, p, d) { let x = s + d, n = 0; while (b[x] === -p) { x += d; n++; } return n && b[x] === p ? n : 0; }
+  function legal(b, s, p) { if (b[s] !== 0) return false; for (let i = 0; i < 8; i++) if (run(b, s, p, D[i])) return true; return false; }
+  // Bitboards (two 32-bit halves per colour), kept in step with the mailbox by
+  // make/unmake, so move generation and mobility are a few dozen word ops.
+  const BIT = new Int8Array(100).fill(-1); SQ.forEach((s, i) => BIT[s] = i);
+  let BH = 0, BL = 0, WH = 0, WL = 0, mh = 0, ml = 0;
+  function toggle(p, s) { const i = BIT[s]; if (p === 1) { if (i < 32) BL ^= 1 << i; else BH ^= 1 << (i - 32); } else { if (i < 32) WL ^= 1 << i; else WH ^= 1 << (i - 32); } }
+  function loadBits(b) { BH = BL = WH = WL = 0; for (const s of SQ) if (b[s] === 1 || b[s] === -1) toggle(b[s], s); }
+  // one direction of dumb7fill; k > 0 shifts toward higher bits
+  function dirMoves(ph, pl, oh, ol, eh, el, k, mask) {
+    const moh = oh & mask, mol = ol & mask; let th, tl, xh, xl;
+    if (k > 0) {
+      th = ((ph << k) | (pl >>> (32 - k))) & moh; tl = (pl << k) & mol;
+      for (let r = 0; r < 5; r++) { xh = ((th << k) | (tl >>> (32 - k))) & moh; xl = (tl << k) & mol; th |= xh; tl |= xl; }
+      mh |= ((th << k) | (tl >>> (32 - k))) & eh; ml |= (tl << k) & el;
+    } else {
+      k = -k;
+      tl = ((pl >>> k) | (ph << (32 - k))) & mol; th = (ph >>> k) & moh;
+      for (let r = 0; r < 5; r++) { xl = ((tl >>> k) | (th << (32 - k))) & mol; xh = (th >>> k) & moh; th |= xh; tl |= xl; }
+      ml |= ((tl >>> k) | (th << (32 - k))) & el; mh |= (th >>> k) & eh;
+    }
+  }
+  const IN = 0x7e7e7e7e | 0, ALL = -1;
+  function moveBits(p) {
+    const ph = p === 1 ? BH : WH, pl = p === 1 ? BL : WL, oh = p === 1 ? WH : BH, ol = p === 1 ? WL : BL;
+    const eh = ~(ph | oh), el = ~(pl | ol); mh = 0; ml = 0;
+    dirMoves(ph, pl, oh, ol, eh, el, 1, IN); dirMoves(ph, pl, oh, ol, eh, el, -1, IN);
+    dirMoves(ph, pl, oh, ol, eh, el, 8, ALL); dirMoves(ph, pl, oh, ol, eh, el, -8, ALL);
+    dirMoves(ph, pl, oh, ol, eh, el, 9, IN); dirMoves(ph, pl, oh, ol, eh, el, -9, IN);
+    dirMoves(ph, pl, oh, ol, eh, el, 7, IN); dirMoves(ph, pl, oh, ol, eh, el, -7, IN);
+  }
+  function pop(x) { x -= (x >>> 1) & 0x55555555; x = (x & 0x33333333) + ((x >>> 2) & 0x33333333); return (((x + (x >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24; }
+  function moves(b, p) {
+    moveBits(p); const m = [];
+    if (mh | ml) for (const s of ORDER) { const i = BIT[s]; if (i < 32 ? (ml >>> i) & 1 : (mh >>> (i - 32)) & 1) m.push(s); }
+    return m;
+  }
+  function mob(b, p) { moveBits(p); return pop(ml) + pop(mh); }
+  function count(b, p) { let n = 0; for (const s of SQ) if (b[s] === p) n++; return n; }
+  function flipsOf(b, s, p) { const f = []; if (b[s] !== 0) return f; for (const d of D) { const n = run(b, s, p, d); for (let i = 1; i <= n; i++) f.push(s + d * i); } return f; }
+  function make(b, s, p) {
+    const st = sp;
+    for (let i = 0; i < 8; i++) { const d = D[i], n = run(b, s, p, d); let x = s + d; for (let k = 0; k < n; k++) { b[x] = p; toggle(1, x); toggle(-1, x); h1 ^= ZF1[x]; h2 ^= ZF2[x]; stk[sp++] = x; x += d; } }
+    b[s] = p; toggle(p, s); if (p === 1) { h1 ^= ZB1[s]; h2 ^= ZB2[s]; } else { h1 ^= ZW1[s]; h2 ^= ZW2[s]; }
+    return sp - st;
+  }
+  function unmake(b, s, p, n) {
+    for (let i = 0; i < n; i++) { const x = stk[--sp]; b[x] = -p; toggle(1, x); toggle(-1, x); h1 ^= ZF1[x]; h2 ^= ZF2[x]; }
+    b[s] = 0; toggle(p, s); if (p === 1) { h1 ^= ZB1[s]; h2 ^= ZB2[s]; } else { h1 ^= ZW1[s]; h2 ^= ZW2[s]; }
+  }
+
+  // stable discs: a corner and the edge runs of its colour reached from it without a gap can never be flipped
+  const CST = [[11, 1, 10], [18, -1, 10], [81, 1, -10], [88, -1, -10]], seenS = new Uint8Array(100);
+  function stableDiff(b, p) {   // stable discs of p minus stable discs of -p
+    seenS.fill(0); let d = 0;
+    for (const [c, a, z] of CST) {
+      const v = b[c]; if (v !== 1 && v !== -1) continue;
+      const sg = v === p ? 1 : -1;
+      if (!seenS[c]) { seenS[c] = 1; d += sg; }
+      for (const dir of [a, z]) { let x = c + dir; while (b[x] === v && !seenS[x]) { seenS[x] = 1; d += sg; x += dir; } }
+    }
+    return d;
+  }
+  function evaluate(b, p) {
+    let pos = 0, mine = 0, theirs = 0, empties = 0, front = 0;
+    for (const s of SQ) {
+      const v = b[s]; if (v === 0) { empties++; continue; }
+      let w = W[s]; const c = CORNER[s]; if (c && b[c] !== 0) w = 4;
+      let f = 0; for (let i = 0; i < 8; i++) if (b[s + D[i]] === 0) { f = 1; break; }
+      if (v === p) { pos += w; mine++; front -= f; } else { pos -= w; theirs++; front += f; }
+    }
+    const m1 = mob(b, p), m2 = mob(b, -p);
+    const mb = 100 * (m1 - m2) / (m1 + m2 + 2);
+    const st = 6 * stableDiff(b, p);
+    if (empties <= 14) return pos + st + mb * .6 + (mine - theirs) * 3 + front * 2;
+    return pos + st + mb * 1.3 + front * 3.5;
+  }
+  function final(b, p) { const d = count(b, p) - count(b, -p); return d > 0 ? 10000 + d : d < 0 ? -10000 + d : 0; }
+
+  let nodes = 0, deadline = 0, aborted = false;
+  function negamax(b, p, depth, alpha, beta, passed) {
+    if ((++nodes & 1023) === 0 && Date.now() > deadline) { aborted = true; return 0; }
+    if (depth <= 0) return evaluate(b, p);
+    const k1 = p === 1 ? h1 : h1 ^ SIDE1, k2 = p === 1 ? h2 : h2 ^ SIDE2, ti = k1 & TT_MASK;
+    let ttBest = 0;
+    if (ttKey[ti] === k2) {
+      ttBest = ttMove[ti];
+      if (ttDepth[ti] >= depth) {
+        const v = ttVal[ti], f = ttFlag[ti];
+        if (f === 0 || (f === 1 && v >= beta) || (f === 2 && v <= alpha)) return v;
+      }
+    }
+    const ms = moves(b, p);
+    if (!ms.length) return passed ? final(b, p) : -negamax(b, -p, depth - 1, -beta, -alpha, true);
+    if (ttBest) { const at = ms.indexOf(ttBest); if (at > 0) { ms[at] = ms[0]; ms[0] = ttBest; } }
+    const a0 = alpha; let best = -1e9, bestMove = ms[0], first = true;
+    for (const s of ms) {
+      const n = make(b, s, p);
+      let v;
+      if (first) v = -negamax(b, -p, depth - 1, -beta, -alpha, false);
+      else {   // principal variation search: prove the rest are worse with a null window
+        v = -negamax(b, -p, depth - 1, -alpha - 1, -alpha, false);
+        if (v > alpha && v < beta && !aborted) v = -negamax(b, -p, depth - 1, -beta, -alpha, false);
+      }
+      unmake(b, s, p, n); first = false;
+      if (aborted) return 0;
+      if (v > best) { best = v; bestMove = s; if (v > alpha) { alpha = v; if (alpha >= beta) break; } }
+    }
+    ttKey[ti] = k2; ttVal[ti] = best; ttDepth[ti] = depth; ttMove[ti] = bestMove;
+    ttFlag[ti] = best >= beta ? 1 : best <= a0 ? 2 : 0;
+    return best;
+  }
+  // exact disc-difference solve for the endgame
+  function solve(b, p, alpha, beta, passed, empties) {
+    if ((++nodes & 4095) === 0 && Date.now() > deadline) { aborted = true; return 0; }
+    let ms = moves(b, p);
+    if (!ms.length) { if (passed || !empties) return count(b, p) - count(b, -p); return -solve(b, -p, -beta, -alpha, true, empties); }
+    if (empties > 6 && ms.length > 1) {   // fastest-first: leave the opponent the fewest replies
+      const sc = ms.map(s => { const n = make(b, s, p); const m = mob(b, -p); unmake(b, s, p, n); return m * 128 - W[s]; });
+      ms = ms.map((s, i) => [sc[i], s]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+    }
+    let best = -65;
+    for (const s of ms) {
+      const n = make(b, s, p); const v = -solve(b, -p, -beta, -alpha, false, empties - 1); unmake(b, s, p, n);
+      if (aborted) return 0;
+      if (v > best) { best = v; if (v > alpha) { alpha = v; if (alpha >= beta) break; } }
+    }
+    return best;
+  }
+
+  // The Rust search compiled to WebAssembly (wasm/reversi-ai): pattern evaluation learned from self-play,
+  // transposition table, exact endgame solver. The JS search below stays as the fallback.
+  let WX = null;
+  function useWasm(mod) {
+    try { const inst = new WebAssembly.Instance(mod, { env: { now: () => Date.now() } }); WX = inst.exports.init(21) ? inst.exports : null; } catch { WX = null; }
+    return !!WX;
+  }
+  function searchWasm(arr, p, opt) {
+    let bl = 0n, wh = 0n, empties = 0;
+    for (const s of SQ) {
+      const bit = 1n << BigInt(((s / 10 | 0) - 1) * 8 + (s % 10 - 1));
+      if (arr[s] === 1) bl |= bit; else if (arr[s] === -1) wh |= bit; else empties++;
+    }
+    const lo = x => Number(x & 0xffffffffn) >>> 0, hi = x => Number((x >> 32n) & 0xffffffffn) >>> 0;
+    const solving = empties <= (opt.wwld || 0);
+    const mv = WX.search(lo(bl), hi(bl), lo(wh), hi(wh), p === 1 ? 1 : 0, solving ? (opt.wexactTime || opt.wtime) : opt.wtime, opt.wdepth || 60, opt.wexact || 0, opt.wwld || 0, opt.wnoise || 0, opt.wvariety || 0, opt.wmpc ?? 1.4, opt.rule || 0, opt.passed ? 1 : 0);
+    if (mv < 0) return { move: -1 };
+    const kind = WX.res_kind();
+    return { move: mv === 64 ? 99 : ((mv >> 3) + 1) * 10 + (mv & 7) + 1, score: WX.res_score(), depth: WX.res_depth(), exact: kind === 1, wld: kind === 2, nodes: WX.res_nodes() };
+  }
+  function search(arr, p, opt) {
+    if (WX && !opt.noWasm) return searchWasm(arr, p, opt);
+    const b = Int8Array.from(arr); nodes = 0; aborted = false; sp = 0; hashOf(b); loadBits(b);
+    const t0 = Date.now(); deadline = t0 + opt.time;
+    let ms = moves(b, p);
+    if (!ms.length) return { move: -1 };
+    if (ms.length === 1) return { move: ms[0], depth: 0, forced: true };
+    let empties = 0; for (const s of SQ) if (!b[s]) empties++;
+    if (opt.exact && empties <= opt.exact) {
+      deadline = t0 + opt.exactTime;
+      let best = ms[0], bestV = -65, alpha = -65;
+      for (const s of ms) {
+        const n = make(b, s, p); const v = -solve(b, -p, -65, -alpha, false, empties - 1); unmake(b, s, p, n);
+        if (aborted) break;
+        if (v > bestV) { bestV = v; best = s; alpha = v; }
+      }
+      if (!aborted) return { move: best, score: bestV, exact: true, depth: empties, nodes };
+      aborted = false; sp = 0; deadline = Date.now() + opt.time;
+    }
+    if (opt.noise) {   // weak level: shallow look, noisy pick
+      let best = ms[0], bestV = -1e9;
+      for (const s of ms) {
+        const n = make(b, s, p); const v = -negamax(b, -p, opt.maxDepth - 1, -1e9, 1e9, false) + (Math.random() * 2 - 1) * opt.noise; unmake(b, s, p, n);
+        if (v > bestV) { bestV = v; best = s; }
+      }
+      return { move: best, depth: opt.maxDepth, nodes };
+    }
+    let best = ms[0], bestV = 0, depthDone = 0;
+    for (let d = 1; d <= Math.min(opt.maxDepth, empties); d++) {
+      let alpha = -1e9, cur = -1, curV = -1e9;
+      for (const s of ms) {
+        const n = make(b, s, p); const v = -negamax(b, -p, d - 1, -1e9, -alpha, false); unmake(b, s, p, n);
+        if (aborted) break;
+        if (v > curV) { curV = v; cur = s; if (v > alpha) alpha = v; }
+      }
+      if (aborted) { if (cur === best && curV > bestV) bestV = curV; break; }
+      best = cur; bestV = curV; depthDone = d;
+      ms = [best, ...ms.filter(x => x !== best)];
+      if (Math.abs(bestV) >= 9000) break;   // forced end found; otherwise keep deepening until the clock aborts the search
+    }
+    return { move: best, score: bestV, depth: depthDone, nodes };
+  }
+  return { SQ, newBoard, moves: (b, p) => { loadBits(b); return moves(b, p); }, legal, count, flipsOf, make: (b, s, p) => { const n = make(b, s, p); sp -= n; }, search, useWasm };
+}
+
+// ---------- app ----------
+const E = ENGINE();
+const LEVELS = {   // time / maxDepth / exact / exactTime / noise drive the JS fallback, the w* fields the WebAssembly search
+  easy:   { time: 300,  maxDepth: 2, noise: 35, wtime: 300, wdepth: 2, wnoise: 200 },
+  normal: { time: 700,  maxDepth: 5, wtime: 900, wdepth: 8, wexact: 14, wwld: 16, wexactTime: 2500, wvariety: 64, free: { wexact: 12, wwld: 12 } },
+  // ponder: the worker goes on searching through the human's turn, for as long as that lasts (pexact / pwld: how deep the endgame solver may reach there)
+  // so the transposition table is warm when the AI's own search starts
+  hard:   { time: 2500, maxDepth: 30, exact: 14, exactTime: 9000, wtime: 8000, wexact: 20, wwld: 22, wexactTime: 14000, wvariety: 24, ponder: true, pexact: 22, pwld: 24, free: { wexact: 16, wwld: 18, pexact: 18, pwld: 20 } },
+};
+// The search with its evaluation: what a position is worth depends on the pass rule, so a rule may have learned one of its own.
+// Each is fetched when its rule is first played: ai plays, eye judges
+const OWN = ['free'], brains = {};
+const brain = rule => brains[rule = OWN.includes(rule) ? rule : 'must'] ||= (() => { const wasm = rule === 'must' ? AIKit.wasm('reversi-ai', 'REVERSI_AI_WASM') : AIKit.wasm('reversi-ai-' + rule, 'REVERSI_AI_' + rule.toUpperCase() + '_WASM'); return { wasm, ai: Stage.worker(ENGINE, wasm), eye: Stage.worker(ENGINE, wasm) }; })();
+
+// a position: b[square 11..88] = 1 for seat 0 (blue, always first), -1 for seat 1; a move is the square, or PASS where passes are free.
+// rule, what a side without a move does: must: it is skipped, and nobody else passes. free: a side may also pass with moves at hand
+// (gave: who just did), and two passes in a row (passed: one so far) end the game. none: it has lost, unless the board is full.
+// A skip is not in the list of moves; a pass by choice is
+const PASS = 99, RULES = { free: 1, must: 0, none: 2 }, ruleOf = o => o && Object.hasOwn(RULES, o.rule) ? o.rule : 'must';
+let rule = 'must'; try { rule = ruleOf({ rule: localStorage.getItem('oth-rule') }); } catch { }
+const start = o => ({ b: Int8Array.from(E.newBoard()), turn: 0, over: null, rule: o ? ruleOf(o) : rule, passed: false, gave: -1 });
+const P = seat => seat ? -1 : 1, legal = s => s.over === null ? s.can ||= E.moves(s.b, P(s.turn)) : [], cell = q => (Math.floor(q/10) - 1)*8 + q % 10 - 1, square = k => (k >> 3)*10 + 11 + (k & 7);
+function next(s, q) {
+  if (s.over !== null || !Number.isInteger(q)) return null;
+  const by = s.turn, turn = 1 - by, can = (b, seat) => E.moves(b, P(seat)).length > 0, at = (b, turn, passed, gave = -1) => ({ b, turn, over: null, rule: s.rule, passed, gave });
+  const end = b => { const d = E.count(b, 1) - E.count(b, -1), over = d > 0 ? 0 : d < 0 ? 1 : 2; return { ...at(b, turn, false), over, reason: over === 2 ? 'draw' : 'no-moves' }; };
+  if (q === PASS) return s.rule !== 'free' ? null : s.passed || !can(s.b, turn) ? end(s.b) : at(s.b, turn, true, by);
+  if (!legal(s).includes(q)) return null;
+  const b = Int8Array.from(s.b); E.make(b, q, P(by));
+  if (can(b, turn)) return at(b, turn, false);
+  if (s.rule === 'none' && E.count(b, 0)) return { ...at(b, turn, false), over: by, reason: 'stuck' };
+  return can(b, by) ? at(b, by, true) : end(b);
+}
+// An online list begins with the room's rule, {rule}, chosen by the host; every later entry is a move.
+// Who made each entry (0 for the rule), or null where one is not valid
+const roomRule = h => h && typeof h === 'object' && Object.hasOwn(RULES, h.rule) ? { rule: h.rule } : null;
+function sidesOf(list) {
+  if (!Array.isArray(list)) return null; if (!list.length) return []; const h = roomRule(list[0]); if (!h) return null;
+  let s = start(h); const out = [0]; for (const q of list.slice(1)) { const t = next(s, q); if (!t) return null; out.push(P(s.turn)); s = t; }
+  return out;
+}
+const how = s => ({ rule: RULES[s.rule], passed: s.passed });      // what the search must know besides the board
+const colours = (s, color) => E.SQ.map(q => s.b[q] ? color(s.b[q] === 1 ? 0 : 1) : -1), flips = (s, q) => E.flipsOf(s.b, q, P(s.turn)).map(cell);
+// points of the search worth one log-odd, by how many squares are filled: from 200 games of the engine against itself, softened for people
+const SCALE = [[4, 780], [15, 750], [24, 640], [32, 540], [39, 430], [45, 310], [54, 220], [64, 200]];
+const scale = n => { let i = 1; while (i < SCALE.length - 1 && n > SCALE[i][0]) i++; const [a, x] = SCALE[i - 1], [b, y] = SCALE[i]; return x + (y - x)*Math.max(0, Math.min(1, (n - a)/(b - a))); };
+const LOOK = [null, { wtime: 90, wdepth: 6, wexact: 10, wwld: 12, wexactTime: 300, free: { wexact: 9, wwld: 10 } }, { wtime: 320, wdepth: 10, wexact: 14, wwld: 16, wexactTime: 1200, free: { wexact: 11, wwld: 12 } }];
+
+Stage.field('패스', [['free', '허용'], ['must', '강제'], ['none', '없음']], () => rule, v => { rule = v; try { localStorage.setItem('oth-rule', v); } catch { } },
+  () => ({ free: '아마추어룰 · 둘 곳이 있어도 패스할 수 있고, 둘 다 패스하면 끝나요', must: '현대룰 · 둘 곳이 없을 때만 차례가 넘어가요', none: '고전룰 · 둘 곳이 없으면 바로 져요' })[rule]);
+let pass = () => {};
+Stage.mount({
+  id: 'reversi', title: '리버시', second: '회색', colors: [1, -1], store: 'oth-', turns: false, calm: 850, settle: 1400, pace: 950, knock: 'put', reason: 'no-moves',
+  why: s => s.reason === 'stuck' ? '둘 곳이 없어져 끝났어요' : '', from: r => ({ rule: ruleOf(r) }), keep: s => ({ rule: s.rule }), room: { head: s => ({ rule: s.rule }), read: roomRule }, demoStart: { rule: 'must' },
+  foes: {
+    easy: { power: 1, color: '#7fb48a', sign: '<circle cx="12" cy="12" r="6.500"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '두 수 앞까지만 봐요. 모서리를 노리면 이겨요' },
+    normal: { power: 3, color: '#5b9bff', sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '여덟 수 앞을 보고, 끝내기를 잘해요', bad: '중반. 멀리 보고 모서리를 잡으면 해볼 만해요' },
+    hard: { power: 5, color: '#a78bfa', sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '초반부터 깊이 읽고, 마지막 스무 칸은 실수 없이 둬요', bad: '생각이 오래 걸려요' },
+  },
+
+  start, next, any: (s, chance) => legal(s)[chance ? Math.floor(Math.random()*legal(s).length) : 0], key: s => s.turn + s.rule + (s.passed ? 'p' : '') + E.SQ.map(q => s.b[q] + 1).join(''), text: q => q === PASS ? '패스' : 'abcdefgh'[q % 10 - 1] + Math.floor(q/10),
+  tally(s, seat) { const n = E.count(s.b, P(seat)); return { n, title: `돌 ${n}개`, state: s.gave === seat ? '패스했어요' : s.gave === 1 - seat ? '패스하면 끝나요' : s.rule === 'none' && s.turn === seat && E.count(s.b, 0) === 60 ? '둘 곳이 없으면 바로 져요' : '' }; },
+  keys: [{ id: 'passBtn', show: s => s.rule === 'free', label: s => s.passed ? '끝내기' : '패스', on: s => s.over === null, run() { pass(); } }],
+  score: (s, home) => E.count(s.b, P(home)) + ' : ' + E.count(s.b, -P(home)),
+
+  ask(s, level) {
+    const { ai } = brain(s.rule), can = legal(s), free = s.rule === 'free', o = { ...LEVELS[level], ...(free ? LEVELS[level].free : null), ...how(s) }, p = P(s.turn); if (can.length === 1 && !free) return Promise.resolve(can[0]);
+    return ai.ask(Math.max(o.time, o.wtime) + Math.max(o.exactTime || 0, o.wexactTime || 0) + 4000, 'search', Array.from(s.b), p, o).then(r => (r || E.search(s.b, p, { ...o, time: 400, exact: 0 })).move);
+  },
+  // while the player thinks the hard AI goes on reading their position, so its own search starts warm
+  ponder(s, level) { const o = { ...LEVELS[level], ...(s.rule === 'free' ? LEVELS[level].free : null) }; const { ai } = brain(s.rule); if (!o.ponder || !ai.wasm) return; while (s.rule !== 'free' && s.over === null && legal(s).length === 1) s = next(s, legal(s)[0]); if (s.over === null) ai.ponder(Infinity, 60, 'search', Array.from(s.b), P(s.turn), { wtime: 1000, wexactTime: 1000, wexact: o.pexact, wwld: o.pwld, ...how(s) }); },
+  stop: () => { for (const b of Object.values(brains)) b.ai.stop(); },
+  async judge(s0, k) {
+    const { wasm, eye } = brain(s0.rule); if (!await wasm) return null;
+    let s = s0, only = null; while (s.over === null && s.rule !== 'free' && legal(s).length === 1) { const q = legal(s)[0]; only ??= q; s = next(s, q); }      // the search gives a forced move no score (0 would read as an even game): judge what it leads to
+    if (s.over !== null) return { x: s.over === 2 ? 0 : s.over ? -5 : 5, best: only, sure: true };
+    const p = P(s.turn), r = await eye.ask(6000, 'search', Array.from(s.b), p, { ...LOOK[k], ...(s.rule === 'free' ? LOOK[k].free : null), ...how(s) }); if (!r || !(r.move > 0)) return null;
+    const sure = r.exact || r.wld, x = sure ? Math.sign(r.score)*(r.exact ? 3 + Math.min(3, Math.abs(r.score)/8) : 4) : r.score/scale(64 - E.count(s.b, 0)); return { x: p*x, best: only ?? r.move, sure };
+  },
+
+  scene(s, prev, q, ui) {
+    const at = q => q && q !== PASS ? q : 0, show = at(ui.better) || ui.hot || 0; return { b: colours(s, ui.color), last: at(q) ? cell(q) : -1, dots: ui.better ? [at(ui.played)].filter(Boolean).map(cell) : ui.can ? legal(s).map(cell) : [], hot: show ? cell(show) : -1, will: show ? flips(s, show) : [] };
+  },
+  flat(g) {
+    const at = k => [((k & 7) - 3.5)*62 + 262, ((k >> 3) - 3.5)*62 + 262], C = (k, r, cls) => { const [x, y] = at(k); return `<circle class="${cls}" cx="${x}" cy="${y}" r="${r}"/>`; }; let o = '<rect class="bed" x="8" y="8" width="508" height="508" rx="16"/>';
+    for (let k = 0; k < 64; k++) { const [x, y] = at(k), last = k === g.last; o += `<rect class="${last ? `was c${g.b[k]}` : 'cell'}" x="${x - 29}" y="${y - 29}" width="58" height="58" rx="6"/>`; if (g.b[k] >= 0) o += C(k, 23.5, `pc c${g.b[k]}${g.win >= 0 && g.win !== null && g.b[k] !== g.win ? ' dim' : ''}`) + C(k, 22.5, `rim c${g.b[k]}`); if (g.will.includes(k)) o += C(k, 26, `rim c${g.turn}`); }
+    for (const k of g.dots) if (k !== g.hot) o += C(k, 7, `can c${g.turn}`); if (g.hot >= 0) o += C(g.hot, 23.5, `pc ghost c${g.turn}`); return o;
+  },
+  say: q => q === PASS ? { at: [[0, 236, 24]], word: '패스' } : ({ at: [[(q % 10 - 4.5)*62, (Math.floor(q/10) - 4.5)*62, 60]] }),
+  coords: Array.from({ length: 8 }, (_, i) => `<text x="${45 + i*62}" y="521">${'abcdefgh'[i]}</text><text x="5" y="${49 + i*62}">${i + 1}</text>`).join(''),
+  picture(s, home, S) {
+    const u = S/8.6, m = (S - 8*u)/2, d = [['', ''], ['', '']]; let sq = '';
+    for (let k = 0; k < 64; k++) { const x = m + (k & 7)*u, y = m + (k >> 3)*u, v = s.b[square(k)]; sq += `M${(x + .7).toFixed(1)} ${(y + .7).toFixed(1)}h${(u - 1.4).toFixed(1)}v${(u - 1.4).toFixed(1)}h-${(u - 1.4).toFixed(1)}z`; if (v) { const r = +(u*.36).toFixed(1); d[(v === 1 ? 0 : 1) === home ? 0 : 1][0] += `M${(x + u/2 - r).toFixed(1)} ${(y + u/2).toFixed(1)}a${r.toFixed(1)} ${r.toFixed(1)} 0 1 0 ${(2*r).toFixed(1)} 0a${r.toFixed(1)} ${r.toFixed(1)} 0 1 0 -${(2*r).toFixed(1)} 0`; } }
+    return { under: `<path class="sq" d="${sq}"/>`, over: `<g class="pcs"><path class="pc c0" d="${d[0][0]}"/><path class="pc c1" d="${d[1][0]}"/></g>` };
+  },
+  art: window.ReversiScene, demo: [34,35,46,33,56,47,36,37,43,57,24,13,25,14,58,63,48,65,23,52,42,53,74,66,64,75,26,16,32,62,73,85,86,76,67,84,83,21,31,41,87,22,11,12,15,72,27,68,17,38,81,18,82,71,51,61,78,88,77,28], demoFrom: 8,
+
+  // press: the stone is shown where it would go and the ones it turns lean over; let go: it drops. Sliding off takes it back
+  hand(api) {
+    pass = () => { if (api.play(PASS)) api.sound('pick'); };
+    let hot = 0; const under = p => { const c = Math.floor(p.x/62 + 4), r = Math.floor(p.y/62 + 4); return c < 0 || r < 0 || c > 7 || r > 7 ? 0 : square(r*8 + c); }, aim = p => { const q = under(p), was = hot; hot = legal(api.state).includes(q) ? q : 0; return was !== hot; };
+    return { down(p) { if (aim(p) && hot) api.sound('pick'); }, move: aim, up(p) { const q = under(p); aim(p); if (hot) { const k = hot; if (api.play(k)) hot = 0; } else if (q && !api.state.b[q] && p.touch) api.bad(); if (p.touch) hot = 0; }, leave() { hot = 0; }, clear() { hot = 0; }, ui: () => ({ hot }) };
+  },
+
+  sides: sidesOf,
+  // lobby = the tab was opened and no room is joined yet: stage.js shows the lobby until a connection is there
+});
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>
