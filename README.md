@@ -44,12 +44,20 @@ Goal: the strongest Quoridor agent feasible, via an AlphaZero-style pipeline
    cases and wall-blocking.
 2. ~~Self-play data export~~ — done (`qqq selfplay`).
 3. ~~Python training~~ — pipeline verified end-to-end (see above).
-4. ~~Export to ONNX~~ — done; **next:** load it back into Rust (`ort` crate)
-   to replace random rollouts with network-guided MCTS (PUCT) — this is the
-   actual strength jump, everything so far has been plumbing.
-5. **Iterate**: generate self-play with the new network, retrain, repeat.
-   Track strength with Elo via round-robin between checkpoints. Scale up
-   self-play volume and MCTS iterations once the loop is proven.
+4. ~~Export to ONNX~~ — done.
+5. ~~Load it back into Rust~~ — done. `engine/src/pmcts.rs` is a PUCT search
+   (AlphaZero-style: Q + c_puct·P·sqrt(N_parent)/(1+N_child)) guided by
+   `engine/src/nn.rs`'s `OnnxEvaluator` (wraps an `ort` session). `qqq play-nn
+   <model_path> [iterations]` plays a game with it. Smoke-tested against the
+   barely-trained model from step 3 — ran 200 plies with no crashes, but
+   played weakly (oscillated without making progress), which is expected from
+   a model trained on one 60-game dataset for 3 epochs, not a pipeline bug.
+6. **The actual strength loop**: generate a much larger self-play dataset
+   using `play-nn`-style PUCT self-play (not yet wired as a `selfplay`
+   variant — currently `qqq selfplay` still uses the random-rollout `mcts`),
+   retrain on it, export, repeat. Track strength with Elo via round-robin
+   between checkpoints. This iteration is where real strength comes from;
+   everything before this point was plumbing.
 
 ## Build
 ```powershell

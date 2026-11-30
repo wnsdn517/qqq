@@ -8,10 +8,49 @@ use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
 pub mod mcts;
+pub mod nn;
+pub mod pmcts;
 
 pub const BOARD: usize = 9;
 pub const WALL: usize = 8;
 pub const WALLS_PER_PLAYER: u8 = 10;
+
+/// Board encoding channels, must match `python/model.py::encode_state` exactly:
+/// 0/1 pawn one-hot, 2/3 wall grids, 4 turn, 5/6 walls-left-normalized.
+pub const IN_CHANNELS: usize = 7;
+
+/// Flat CHW `f32` tensor (len `IN_CHANNELS * BOARD * BOARD`), same layout
+/// numpy's C-order gives for a `(7, 9, 9)` array.
+pub fn encode_state(state: &State) -> Vec<f32> {
+    let mut x = vec![0f32; IN_CHANNELS * BOARD * BOARD];
+    let at = |ch: usize, r: usize, c: usize| ch * BOARD * BOARD + r * BOARD + c;
+
+    x[at(0, state.pawns[0].r as usize, state.pawns[0].c as usize)] = 1.0;
+    x[at(1, state.pawns[1].r as usize, state.pawns[1].c as usize)] = 1.0;
+
+    for r in 0..WALL {
+        for c in 0..WALL {
+            if state.h_wall[r][c] {
+                x[at(2, r, c)] = 1.0;
+            }
+            if state.v_wall[r][c] {
+                x[at(3, r, c)] = 1.0;
+            }
+        }
+    }
+
+    let turn_val = state.turn as f32;
+    let wl0 = state.walls_left[0] as f32 / WALLS_PER_PLAYER as f32;
+    let wl1 = state.walls_left[1] as f32 / WALLS_PER_PLAYER as f32;
+    for r in 0..BOARD {
+        for c in 0..BOARD {
+            x[at(4, r, c)] = turn_val;
+            x[at(5, r, c)] = wl0;
+            x[at(6, r, c)] = wl1;
+        }
+    }
+    x
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pos {

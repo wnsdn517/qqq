@@ -1,4 +1,4 @@
-use engine::{mcts::Mcts, Move, Orientation, State, ACTION_SPACE, BOARD};
+use engine::{mcts::Mcts, nn::OnnxEvaluator, pmcts::PuctMcts, Move, Orientation, State, ACTION_SPACE, BOARD};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 
@@ -51,6 +51,26 @@ fn play(iterations: u32) {
             return;
         }
         let mv = Mcts::search(&state, iterations, &mut rng);
+        describe(&mv);
+        state.apply_move(mv);
+        render(&state);
+    }
+    println!("No winner within {MAX_PLIES} plies.");
+}
+
+/// Plays one self-play game with PUCT search guided by an ONNX model,
+/// to sanity-check the Rust<->ONNX plumbing end to end.
+fn play_nn(model_path: &str, iterations: u32) {
+    let evaluator = OnnxEvaluator::new(model_path).expect("failed to load ONNX model");
+    let mut state = State::new();
+    render(&state);
+
+    for ply in 0..MAX_PLIES {
+        if let Some(winner) = state.winner() {
+            println!("Player {winner} wins after {ply} plies.");
+            return;
+        }
+        let mv = PuctMcts::search(&state, iterations, &evaluator);
         describe(&mv);
         state.apply_move(mv);
         render(&state);
@@ -129,6 +149,14 @@ fn main() {
                 std::fs::create_dir_all(parent).ok();
             }
             selfplay(num_games, iterations, out_path);
+        }
+        Some("play-nn") => {
+            let model_path = args
+                .get(2)
+                .map(String::as_str)
+                .unwrap_or("engine/model.onnx");
+            let iterations: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(400);
+            play_nn(model_path, iterations);
         }
         _ => {
             let iterations: u32 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(800);
