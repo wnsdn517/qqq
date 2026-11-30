@@ -52,17 +52,37 @@ Goal: the strongest Quoridor agent feasible, via an AlphaZero-style pipeline
    barely-trained model from step 3 — ran 200 plies with no crashes, but
    played weakly (oscillated without making progress), which is expected from
    a model trained on one 60-game dataset for 3 epochs, not a pipeline bug.
-6. **The actual strength loop**: generate a much larger self-play dataset
-   using `play-nn`-style PUCT self-play (not yet wired as a `selfplay`
-   variant — currently `qqq selfplay` still uses the random-rollout `mcts`),
-   retrain on it, export, repeat. Track strength with Elo via round-robin
-   between checkpoints. This iteration is where real strength comes from;
-   everything before this point was plumbing.
+6. ~~The actual strength loop~~ — `qqq selfplay-nn` generates data with
+   PUCT+network self-play instead of random rollouts; `qqq arena` plays two
+   ONNX models against each other (alternating colors) to decide whether a
+   freshly retrained candidate should replace the current champion; both are
+   wired together in `scripts/iterate.ps1`, which runs generations of
+   self-play → train → export → arena → promote-or-reject, keeping
+   `models/genN/model.onnx` per generation and copying the final champion
+   back to `engine/model.onnx`. This is where real strength actually comes
+   from — run it with large `-Games`/`-Iterations`/`-Generations` and enough
+   wall-clock time (CPU-only on this machine; a GPU or many more iterations
+   would help a lot). Known gotcha: torch.onnx's exporter writes weights to a
+   sibling `<name>.onnx.data` file referenced *by that literal filename*
+   inside the `.onnx` proto, so each generation lives in its own
+   `models/genN/` directory with a fixed `model.onnx` name rather than being
+   renamed — renaming only the `.onnx` file breaks that reference.
+7. **Scale up**: the loop above is proven correct, not yet run at a scale
+   that produces real strength. Next is running many more generations with
+   larger self-play volume and MCTS iteration counts, and probably a replay
+   buffer across generations (currently each generation trains fresh on only
+   its own data) instead of training from scratch each time.
 
 ## Build
 ```powershell
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"  # until the shell is restarted
 cargo build --release
-.\target\release\qqq.exe 800                                    # play one game
-.\target\release\qqq.exe selfplay 20 400 data\selfplay.jsonl     # generate training data
+.\target\release\qqq.exe 800                                       # play one game (random-rollout MCTS)
+.\target\release\qqq.exe selfplay 20 400 data\selfplay.jsonl       # generate training data (random rollouts)
+.\target\release\qqq.exe play-nn engine\model.onnx 400             # play one game with the NN-guided PUCT search
+.\target\release\qqq.exe selfplay-nn engine\model.onnx 20 400 data\gen.jsonl   # self-play data with the NN
+.\target\release\qqq.exe arena models\genA\model.onnx models\genB\model.onnx 20 400  # compare two checkpoints
+
+# full self-play -> train -> export -> evaluate -> promote loop:
+powershell -File scripts\iterate.ps1 -Generations 5 -Games 100 -Iterations 400 -ArenaGames 30
 ```

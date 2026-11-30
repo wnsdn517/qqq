@@ -2,9 +2,20 @@
 //! inference for a single `State`, for use as the `Evaluator` in `pmcts`.
 
 use crate::{encode_state, State, ACTION_SPACE, BOARD, IN_CHANNELS};
+use ort::environment::Environment;
 use ort::session::{builder::GraphOptimizationLevel, Session};
 use ort::value::Tensor;
 use std::cell::RefCell;
+use std::sync::OnceLock;
+
+// `ort` allows only one `Environment` per process, but arena/iterate load
+// several models (champion + candidate), so this is a process-wide singleton
+// rather than something each `OnnxEvaluator` creates for itself.
+static ENVIRONMENT: OnceLock<Environment> = OnceLock::new();
+
+fn environment() -> &'static Environment {
+    ENVIRONMENT.get_or_init(|| ort::init().build().expect("failed to init ort environment"))
+}
 
 pub struct OnnxEvaluator {
     // `Session::run` needs `&mut self`, but `pmcts::Evaluator::evaluate` takes
@@ -15,8 +26,7 @@ pub struct OnnxEvaluator {
 
 impl OnnxEvaluator {
     pub fn new(model_path: &str) -> ort::Result<Self> {
-        let environment = ort::init().build()?;
-        let session = Session::builder(&environment)?
+        let session = Session::builder(environment())?
             .with_optimization_level(GraphOptimizationLevel::Level3)?
             .commit_from_file(model_path)?;
         Ok(Self {

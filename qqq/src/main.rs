@@ -1,6 +1,10 @@
-use engine::{mcts::Mcts, nn::OnnxEvaluator, pmcts::PuctMcts, Move, Orientation, State, ACTION_SPACE, BOARD};
+use engine::{
+    mcts::Mcts, nn::OnnxEvaluator, pmcts::PuctMcts, Move, Orientation, State, ACTION_SPACE, BOARD,
+};
 use std::fs::File;
 use std::io::{BufWriter, Write};
+
+const MAX_PLIES: usize = 200;
 
 fn render(state: &State) {
     for r in 0..BOARD as i8 {
@@ -38,8 +42,6 @@ fn describe(mv: &Move) {
     }
 }
 
-const MAX_PLIES: usize = 200;
-
 fn play(iterations: u32) {
     let mut state = State::new();
     let mut rng = rand::thread_rng();
@@ -58,8 +60,8 @@ fn play(iterations: u32) {
     println!("No winner within {MAX_PLIES} plies.");
 }
 
-/// Plays one self-play game with PUCT search guided by an ONNX model,
-/// to sanity-check the Rust<->ONNX plumbing end to end.
+/// Plays one self-play game with PUCT search guided by an ONNX model, to
+/// sanity-check the Rust<->ONNX plumbing end to end.
 fn play_nn(model_path: &str, iterations: u32) {
     let evaluator = OnnxEvaluator::new(model_path).expect("failed to load ONNX model");
     let mut state = State::new();
@@ -78,52 +80,71 @@ fn play_nn(model_path: &str, iterations: u32) {
     println!("No winner within {MAX_PLIES} plies.");
 }
 
-/// One training record: the board state the mover faced, the MCTS visit
-/// distribution over the fixed action space (the policy target), and the
-/// eventual game outcome from that mover's perspective (the value target).
-fn selfplay(num_games: u32, iterations: u32, out_path: &str) {
-    let mut rng = rand::thread_rng();
+/// Plays one game using `select` to pick each move, recording
+/// (board_state, visit_count_policy, mover) per ply for training data.
+fn play_game(
+    mut select: impl FnMut(&State) -> (Move, Vec<(usize, u32)>),
+) -> (Vec<(State, Vec<f32>, usize)>, Option<usize>) {
+    let mut state = State::new();
+    let mut records = Vec::new();
+
+    let winner = loop {
+        if let Some(w) = state.winner() {
+            break Some(w);
+        }
+        if records.len() >= MAX_PLIES {
+            break None;
+        }
+        let (mv, policy) = select(&state);
+        let total: u32 = policy.iter().map(|(_, v)| v).sum();
+        let mut policy_vec = vec![0.0f32; ACTION_SPACE];
+        if total > 0 {
+            for (idx, visits) in policy {
+                policy_vec[idx] = visits as f32 / total as f32;
+            }
+        }
+        let mover = state.turn;
+        records.push((state.clone(), policy_vec, mover));
+        state.apply_move(mv);
+    };
+
+    (records, winner)
+}
+
+/// Writes one training record per ply: the board state the mover faced, the
+/// visit-count policy target, and the eventual outcome from that mover's
+/// perspective.
+fn write_records(
+    writer: &mut impl Write,
+    records: &[(State, Vec<f32>, usize)],
+    winner: Option<usize>,
+) {
+    for (snap, policy_vec, mover) in records {
+        let value: f32 = match winner {
+            Some(w) if w == *mover => 1.0,
+            Some(_) => -1.0,
+            None => 0.0,
+        };
+        let record = serde_json::json!({
+            "state": snap,
+            "policy": policy_vec,
+            "value": value,
+        });
+        writeln!(writer, "{}", record).expect("write record");
+    }
+}
+
+fn run_selfplay(
+    num_games: u32,
+    out_path: &str,
+    mut select: impl FnMut(&State) -> (Move, Vec<(usize, u32)>),
+) {
     let file = File::create(out_path).expect("create output file");
     let mut writer = BufWriter::new(file);
 
     for game in 0..num_games {
-        let mut state = State::new();
-        let mut records: Vec<(State, Vec<f32>, usize)> = Vec::new();
-
-        let winner = loop {
-            if let Some(w) = state.winner() {
-                break Some(w);
-            }
-            if records.len() >= MAX_PLIES {
-                break None;
-            }
-            let (mv, policy) = Mcts::search_with_policy(&state, iterations, &mut rng);
-            let total: u32 = policy.iter().map(|(_, v)| v).sum();
-            let mut policy_vec = vec![0.0f32; ACTION_SPACE];
-            if total > 0 {
-                for (idx, visits) in policy {
-                    policy_vec[idx] = visits as f32 / total as f32;
-                }
-            }
-            let mover = state.turn;
-            records.push((state.clone(), policy_vec, mover));
-            state.apply_move(mv);
-        };
-
-        for (snap, policy_vec, mover) in &records {
-            let value: f32 = match winner {
-                Some(w) if w == *mover => 1.0,
-                Some(_) => -1.0,
-                None => 0.0,
-            };
-            let record = serde_json::json!({
-                "state": snap,
-                "policy": policy_vec,
-                "value": value,
-            });
-            writeln!(writer, "{}", record).expect("write record");
-        }
-
+        let (records, winner) = play_game(&mut select);
+        write_records(&mut writer, &records, winner);
         println!(
             "game {}/{}: {} plies, winner={:?}",
             game + 1,
@@ -133,6 +154,77 @@ fn selfplay(num_games: u32, iterations: u32, out_path: &str) {
         );
     }
     writer.flush().expect("flush output");
+}
+
+fn selfplay(num_games: u32, iterations: u32, out_path: &str) {
+    let mut rng = rand::thread_rng();
+    run_selfplay(num_games, out_path, |state| {
+        Mcts::search_with_policy(state, iterations, &mut rng)
+    });
+}
+
+fn selfplay_nn(model_path: &str, num_games: u32, iterations: u32, out_path: &str) {
+    let evaluator = OnnxEvaluator::new(model_path).expect("failed to load ONNX model");
+    run_selfplay(num_games, out_path, |state| {
+        PuctMcts::search_with_policy(state, iterations, &evaluator)
+    });
+}
+
+/// Plays `model_a` vs `model_b`, alternating who moves first, and reports
+/// win counts — used to decide whether a freshly retrained checkpoint
+/// ("challenger") is actually stronger than the current best ("champion")
+/// before promoting it.
+fn arena(model_a: &str, model_b: &str, num_games: u32, iterations: u32) {
+    let eval_a = OnnxEvaluator::new(model_a).expect("failed to load model A");
+    let eval_b = OnnxEvaluator::new(model_b).expect("failed to load model B");
+    let mut wins_a = 0u32;
+    let mut wins_b = 0u32;
+    let mut draws = 0u32;
+
+    for game in 0..num_games {
+        let a_is_player0 = game % 2 == 0;
+        let mut state = State::new();
+        let mut winner = None;
+
+        for _ in 0..MAX_PLIES {
+            if let Some(w) = state.winner() {
+                winner = Some(w);
+                break;
+            }
+            let a_moves_now = (state.turn == 0) == a_is_player0;
+            let mv = if a_moves_now {
+                PuctMcts::search(&state, iterations, &eval_a)
+            } else {
+                PuctMcts::search(&state, iterations, &eval_b)
+            };
+            state.apply_move(mv);
+        }
+
+        match winner {
+            Some(w) if (w == 0) == a_is_player0 => wins_a += 1,
+            Some(_) => wins_b += 1,
+            None => draws += 1,
+        }
+        println!(
+            "game {}/{}: winner={winner:?} a_is_player0={a_is_player0}",
+            game + 1,
+            num_games
+        );
+    }
+
+    println!("A={model_a} wins={wins_a}  B={model_b} wins={wins_b}  draws={draws}");
+    let decided = (wins_a + wins_b) as f64;
+    if decided > 0.0 {
+        println!("A win rate (excl. draws): {:.1}%", 100.0 * wins_a as f64 / decided);
+    }
+    // Machine-readable line for orchestration scripts.
+    println!("ARENA_RESULT wins_a={wins_a} wins_b={wins_b} draws={draws}");
+}
+
+fn ensure_parent_dir(path: &str) {
+    if let Some(parent) = std::path::Path::new(path).parent() {
+        std::fs::create_dir_all(parent).ok();
+    }
 }
 
 fn main() {
@@ -145,18 +237,31 @@ fn main() {
                 .get(4)
                 .map(String::as_str)
                 .unwrap_or("data/selfplay.jsonl");
-            if let Some(parent) = std::path::Path::new(out_path).parent() {
-                std::fs::create_dir_all(parent).ok();
-            }
+            ensure_parent_dir(out_path);
             selfplay(num_games, iterations, out_path);
         }
-        Some("play-nn") => {
-            let model_path = args
-                .get(2)
+        Some("selfplay-nn") => {
+            let model_path = args.get(2).map(String::as_str).unwrap_or("engine/model.onnx");
+            let num_games: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(10);
+            let iterations: u32 = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(400);
+            let out_path = args
+                .get(5)
                 .map(String::as_str)
-                .unwrap_or("engine/model.onnx");
+                .unwrap_or("data/selfplay.jsonl");
+            ensure_parent_dir(out_path);
+            selfplay_nn(model_path, num_games, iterations, out_path);
+        }
+        Some("play-nn") => {
+            let model_path = args.get(2).map(String::as_str).unwrap_or("engine/model.onnx");
             let iterations: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(400);
             play_nn(model_path, iterations);
+        }
+        Some("arena") => {
+            let model_a = args.get(2).expect("usage: arena <model_a> <model_b> [num_games] [iterations]");
+            let model_b = args.get(3).expect("usage: arena <model_a> <model_b> [num_games] [iterations]");
+            let num_games: u32 = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(20);
+            let iterations: u32 = args.get(5).and_then(|s| s.parse().ok()).unwrap_or(400);
+            arena(model_a, model_b, num_games, iterations);
         }
         _ => {
             let iterations: u32 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(800);
