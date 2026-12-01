@@ -195,7 +195,7 @@ button.primary:active { transform: translateY(1px); }
       </div>
 
       <div class="board-wrap">
-        <svg id="board" viewBox="0 0 492 492" role="img" aria-label="쿼리도 보드"></svg>
+        <svg id="board" viewBox="0 0 524 524" role="img" aria-label="쿼리도 보드"></svg>
       </div>
 
       <div class="player-badge ai">
@@ -235,7 +235,8 @@ button.primary:active { transform: translateY(1px); }
 <script>
 (() => {
   "use strict";
-  const BOARD = 9, WALL = 8, CS = 52, OFF = 12;
+  const BOARD = 9, WALL = 8, CELL = 48, GAP = 8, OFF = 14;
+  const STEP = CELL + GAP; // one cell plus the groove to its right/below
   const DIRS = [[0,1],[0,-1],[1,0],[-1,0]];
   const supportsHover = matchMedia('(hover: hover) and (pointer: fine)').matches;
 
@@ -602,7 +603,7 @@ button.primary:active { transform: translateY(1px); }
   let gameOver = false;
   let legalWallSet = new Set();
   let pawnSelected = false;
-  let pendingWall = null;     // touch: {r,c,o} tapped once, awaiting confirm tap
+  let pendingWall = null;     // touch: {r,c} corner tapped, showing its orientation buttons
   let hoverGhost = null;      // desktop: live preview bar, repositioned on pointermove
   let hoverMemo = {};         // per-corner remembered orientation, for hysteresis near the shared center point
 
@@ -629,7 +630,12 @@ button.primary:active { transform: translateY(1px); }
     logEl.scrollTop = logEl.scrollHeight;
   }
 
-  function cellCenter(r,c){ return [OFF + c*CS + CS/2, OFF + r*CS + CS/2]; }
+  function cellX(c){ return OFF + c*STEP; }
+  function cellY(r){ return OFF + r*STEP; }
+  function cellCenter(r,c){ return [cellX(c) + CELL/2, cellY(r) + CELL/2]; }
+  // The little square where a horizontal and a vertical groove cross — the
+  // spot the player taps to pick where a wall goes.
+  function cornerCenter(r,c){ return [cellX(c) + CELL + GAP/2, cellY(r) + CELL + GAP/2]; }
 
   function svgEl(tag, attrs){
     const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -657,7 +663,7 @@ button.primary:active { transform: translateY(1px); }
   // split, so hovering toward the middle doesn't suddenly flip it.
   function decideOrientation(e, r, c){
     const key = r+','+c;
-    const cx = OFF+(c+1)*CS, cy = OFF+(r+1)*CS;
+    const [cx,cy] = cornerCenter(r,c);
     const p = svgPoint(e);
     const dx = p.x-cx, dy = p.y-cy;
     const adx = Math.abs(dx), ady = Math.abs(dy);
@@ -671,9 +677,13 @@ button.primary:active { transform: translateY(1px); }
     return o;
   }
 
+  // The groove a wall actually sits in: the gap strip between two rows (or
+  // columns), spanning the two cells the wall covers plus the gap between
+  // them, so a placed wall exactly fills its slot instead of floating over
+  // open cells.
   function ghostRectFor(r,c,o){
-    if(o==='H') return {x:OFF+c*CS+10, y:OFF+(r+1)*CS-5, width:2*CS-20, height:10};
-    return {x:OFF+(c+1)*CS-5, y:OFF+r*CS+10, width:10, height:2*CS-20};
+    if(o==='H') return {x:cellX(c), y:cellY(r)+CELL, width:2*CELL+GAP, height:GAP};
+    return {x:cellX(c)+CELL, y:cellY(r), width:GAP, height:2*CELL+GAP};
   }
 
   function updateHoverGhost(e,r,c){
@@ -696,7 +706,7 @@ button.primary:active { transform: translateY(1px); }
     function showTempDots(){
       for(const d of legalPawnMoves(state, 0)){
         const [cx,cy] = cellCenter(d.r,d.c);
-        const dot = svgEl('circle', {cx, cy, r:CS*0.14, class:'move-dot'});
+        const dot = svgEl('circle', {cx, cy, r:CELL*0.15, class:'move-dot'});
         layer.appendChild(dot);
         tempDots.push(dot);
       }
@@ -708,7 +718,7 @@ button.primary:active { transform: translateY(1px); }
       dragging = true; moved = false;
       hitEl.setPointerCapture(e.pointerId);
       if(!pawnSelected) showTempDots();
-      ghost = svgEl('circle', {r:CS*0.32, fill:'var(--p1)', opacity:0.7});
+      ghost = svgEl('circle', {r:CELL*0.36, fill:'var(--p1)', opacity:0.7});
       ghost.style.pointerEvents = 'none';
       layer.appendChild(ghost);
       const p = svgPoint(e);
@@ -731,7 +741,7 @@ button.primary:active { transform: translateY(1px); }
         for(const d of legalPawnMoves(state, 0)){
           const [cx,cy] = cellCenter(d.r,d.c);
           const dist = Math.hypot(p.x-cx, p.y-cy);
-          if(dist < CS*0.5 && dist < bestDist){ bestDist = dist; best = d; }
+          if(dist < STEP*0.5 && dist < bestDist){ bestDist = dist; best = d; }
         }
         if(best){ makeMove({type:'step', pos:best}); }
       } else {
@@ -743,64 +753,75 @@ button.primary:active { transform: translateY(1px); }
     hitEl.addEventListener('pointercancel', endDrag);
   }
 
+  const HIT = 44; // square touch/click target centered on each wall corner
+
   function render(){
     layer.innerHTML = '';
     hoverGhost = null;
     hoverMemo = {};
-    const boardSize = BOARD*CS;
+    const boardSize = BOARD*CELL + (BOARD-1)*GAP;
     const interactive = state.turn===0 && !gameOver && !aiThinking;
 
-    const boardBg = svgEl('rect', {x:OFF, y:OFF, width:boardSize, height:boardSize, fill:'var(--board)', rx:6});
+    // The board background is the "groove" color; each cell is a lighter
+    // tile drawn on top with a visible gap between tiles, so the slots a
+    // wall drops into are plainly visible instead of implied by a thin line.
+    const boardBg = svgEl('rect', {x:OFF, y:OFF, width:boardSize, height:boardSize, fill:'var(--board)', rx:8});
     boardBg.addEventListener('click', () => {
       if(pendingWall || pawnSelected){ pendingWall = null; pawnSelected = false; render(); }
     });
     layer.appendChild(boardBg);
 
-    for(let i=1;i<BOARD;i++){
-      layer.appendChild(svgEl('line', {x1:OFF+i*CS, y1:OFF, x2:OFF+i*CS, y2:OFF+boardSize, stroke:'var(--grid)', 'stroke-width':1}));
-      layer.appendChild(svgEl('line', {x1:OFF, y1:OFF+i*CS, x2:OFF+boardSize, y2:OFF+i*CS, stroke:'var(--grid)', 'stroke-width':1}));
+    for(let r=0;r<BOARD;r++) for(let c=0;c<BOARD;c++){
+      layer.appendChild(svgEl('rect', {x:cellX(c), y:cellY(r), width:CELL, height:CELL, rx:5, fill:'var(--board-hi)'}));
     }
 
     for(let c=0;c<BOARD;c++){
       const [cx] = cellCenter(0,c);
-      layer.appendChild(svgEl('rect', {x:cx-CS/2, y:OFF, width:CS, height:5, fill:'var(--p2)', opacity:0.55}));
-      layer.appendChild(svgEl('rect', {x:cx-CS/2, y:OFF+boardSize-5, width:CS, height:5, fill:'var(--p1)', opacity:0.55}));
+      layer.appendChild(svgEl('rect', {x:cx-CELL/2, y:OFF, width:CELL, height:5, fill:'var(--p2)', opacity:0.55}));
+      layer.appendChild(svgEl('rect', {x:cx-CELL/2, y:OFF+boardSize-5, width:CELL, height:5, fill:'var(--p1)', opacity:0.55}));
     }
 
     for(let r=0;r<WALL;r++) for(let c=0;c<WALL;c++){
-      if(state.hWall[r][c]) layer.appendChild(svgEl('rect', {
-        x:OFF+c*CS+3, y:OFF+(r+1)*CS-5, width:2*CS-6, height:10, rx:3, class:'wall-placed', filter:'url(#softShadow)'
-      }));
-      if(state.vWall[r][c]) layer.appendChild(svgEl('rect', {
-        x:OFF+(c+1)*CS-5, y:OFF+r*CS+3, width:10, height:2*CS-6, rx:3, class:'wall-placed', filter:'url(#softShadow)'
-      }));
+      if(state.hWall[r][c]) layer.appendChild(svgEl('rect', {...ghostRectFor(r,c,'H'), rx:3, class:'wall-placed', filter:'url(#softShadow)'}));
+      if(state.vWall[r][c]) layer.appendChild(svgEl('rect', {...ghostRectFor(r,c,'V'), rx:3, class:'wall-placed', filter:'url(#softShadow)'}));
     }
 
-    // Wall interaction, always live (no separate "mode"): one hit region per
-    // legal corner; which orientation it places is decided from where
-    // exactly you point/tap, not a pre-selected mode.
+    // Wall interaction, always live (no separate "mode"). Desktop (hover
+    // available): one hit region per legal corner, previewed live and
+    // placed on click, orientation decided from exactly where the pointer
+    // is. Touch (no hover, so no live preview): tapping a corner shows its
+    // legal orientation(s) as big, separately tappable groove-shaped
+    // buttons — tapping one confirms that wall — instead of asking for a
+    // second tap on the same tiny corner spot, which a finger rarely lands
+    // on twice in a row.
     if(interactive){
       for(let r=0;r<WALL;r++) for(let c=0;c<WALL;c++){
         const hLegal = legalWallSet.has(wallKey(r,c,'H'));
         const vLegal = legalWallSet.has(wallKey(r,c,'V'));
         if(!hLegal && !vLegal) continue;
 
-        const cx = OFF+(c+1)*CS, cy = OFF+(r+1)*CS;
-        layer.appendChild(svgEl('circle', {cx, cy, r:2.5, class:'wall-hint-dot'}));
+        const [cx,cy] = cornerCenter(r,c);
+        layer.appendChild(svgEl('circle', {cx, cy, r:3, class:'wall-hint-dot'}));
 
-        const hit = svgEl('rect', {x:cx-21, y:cy-21, width:42, height:42, class:'wall-hit'});
-        hit.addEventListener('pointerenter', (e) => { if(supportsHover) updateHoverGhost(e,r,c); });
-        hit.addEventListener('pointermove', (e) => { if(supportsHover) updateHoverGhost(e,r,c); });
-        hit.addEventListener('pointerleave', hideHoverGhost);
-        hit.addEventListener('click', (e) => {
-          e.stopPropagation();
-          onWallHit(decideOrientation(e,r,c), r, c);
-        });
-        layer.appendChild(hit);
-
-        if(pendingWall && pendingWall.r===r && pendingWall.c===c){
-          const rect = ghostRectFor(r,c,pendingWall.o);
-          layer.appendChild(svgEl('rect', {...rect, rx:3, class:'wall-ghost pending'}));
+        const isPendingHere = pendingWall && pendingWall.r===r && pendingWall.c===c;
+        if(!supportsHover && isPendingHere){
+          for(const o of ['H','V']){
+            if(!legalWallSet.has(wallKey(r,c,o))) continue;
+            const btn = svgEl('rect', {...ghostRectFor(r,c,o), rx:3, class:'wall-ghost pending'});
+            btn.addEventListener('click', (e) => { e.stopPropagation(); pendingWall=null; placeWall(r,c,o); });
+            layer.appendChild(btn);
+          }
+        } else {
+          const hit = svgEl('rect', {x:cx-HIT/2, y:cy-HIT/2, width:HIT, height:HIT, class:'wall-hit'});
+          if(supportsHover){
+            hit.addEventListener('pointerenter', (e) => updateHoverGhost(e,r,c));
+            hit.addEventListener('pointermove', (e) => updateHoverGhost(e,r,c));
+            hit.addEventListener('pointerleave', hideHoverGhost);
+            hit.addEventListener('click', (e) => { e.stopPropagation(); placeWall(r,c,decideOrientation(e,r,c)); });
+          } else {
+            hit.addEventListener('click', (e) => { e.stopPropagation(); pendingWall = {r,c}; setToast(''); render(); });
+          }
+          layer.appendChild(hit);
         }
       }
       if(supportsHover){
@@ -812,8 +833,8 @@ button.primary:active { transform: translateY(1px); }
     if(interactive && pawnSelected){
       for(const d of legalPawnMoves(state, 0)){
         const [cx,cy] = cellCenter(d.r,d.c);
-        const hit = svgEl('circle', {cx, cy, r:CS*0.42, class:'cell-hit'});
-        const dot = svgEl('circle', {cx, cy, r:CS*0.14, class:'move-dot'});
+        const hit = svgEl('circle', {cx, cy, r:CELL*0.46, class:'cell-hit'});
+        const dot = svgEl('circle', {cx, cy, r:CELL*0.16, class:'move-dot'});
         hit.addEventListener('click', (e) => { e.stopPropagation(); makeMove({type:'step', pos:d}); });
         layer.appendChild(hit);
         layer.appendChild(dot);
@@ -822,13 +843,13 @@ button.primary:active { transform: translateY(1px); }
 
     const [p0x,p0y] = cellCenter(state.pawns[0].r, state.pawns[0].c);
     const [p1x,p1y] = cellCenter(state.pawns[1].r, state.pawns[1].c);
-    layer.appendChild(svgEl('circle', {cx:p1x, cy:p1y, r:CS*0.32, fill:'var(--p2)', filter:'url(#softShadow)'}));
-    layer.appendChild(svgEl('circle', {cx:p0x, cy:p0y, r:CS*0.32, fill:'var(--p1)', filter:'url(#softShadow)'}));
+    layer.appendChild(svgEl('circle', {cx:p1x, cy:p1y, r:CELL*0.36, fill:'var(--p2)', filter:'url(#softShadow)'}));
+    layer.appendChild(svgEl('circle', {cx:p0x, cy:p0y, r:CELL*0.36, fill:'var(--p1)', filter:'url(#softShadow)'}));
     if(interactive){
       // Bigger invisible hit target than the visual pawn, and tap vs. drag
       // both work: a plain tap toggles the destination dots, a drag follows
       // the pointer and drops onto whichever legal cell it lands nearest.
-      const p0hit = svgEl('circle', {cx:p0x, cy:p0y, r:CS*0.48, class:'pawn-you', fill:'transparent'});
+      const p0hit = svgEl('circle', {cx:p0x, cy:p0y, r:CELL*0.55, class:'pawn-you', fill:'transparent'});
       layer.appendChild(p0hit);
       attachPawnDrag(p0hit, p0x, p0y);
     }
@@ -882,22 +903,6 @@ button.primary:active { transform: translateY(1px); }
       return;
     }
     makeMove({type:'wall', r, c, o});
-  }
-
-  // Desktop (hover available): the hovered bar already previewed itself, so
-  // a click places it immediately. Touch (no hover): first tap previews,
-  // tapping the same bar again confirms; tapping a different legal spot
-  // just moves the preview, never placing by accident.
-  function onWallHit(o, r, c){
-    if(supportsHover){ placeWall(r,c,o); return; }
-    if(pendingWall && pendingWall.r===r && pendingWall.c===c && pendingWall.o===o){
-      pendingWall = null;
-      placeWall(r,c,o);
-    } else {
-      pendingWall = {r,c,o};
-      setToast('');
-      render();
-    }
   }
 
   function scheduleAiTurn(){
