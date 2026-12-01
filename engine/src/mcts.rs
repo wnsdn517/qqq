@@ -2,7 +2,7 @@
 //! Replace the rollout policy with a trained value/policy network later
 //! (see python/ for training, export to ONNX, load via `ort` or `tch-rs`).
 
-use crate::{Move, Orientation, State, WALL};
+use crate::{Move, Orientation, Pos, State, WALL};
 use rand::seq::SliceRandom;
 use rand::Rng;
 
@@ -35,9 +35,55 @@ pub struct Mcts {
 }
 
 impl Mcts {
+    /// Among legal pawn steps, keep only the ones that actually reach the
+    /// shortest remaining path to the goal (ties included, so lateral
+    /// maneuvering around the opponent is still possible) — never a step
+    /// that knowingly backtracks. Without this, a retreating step and a
+    /// genuine advance looked about equally good for many iterations in a
+    /// row (the eventual race outcome barely differs either way over a
+    /// full rollout), so the AI could wander for turns within sight of its
+    /// own goal instead of just walking in.
+    fn best_pawn_steps(state: &State, player: usize) -> Vec<Pos> {
+        let moves = state.legal_pawn_moves(player);
+        let mut best_len = usize::MAX;
+        let mut best = Vec::new();
+        for &m in &moves {
+            let mut trial = state.clone();
+            trial.pawns[player] = m;
+            let len = trial.path_length(player);
+            if len < best_len {
+                best_len = len;
+                best = vec![m];
+            } else if len == best_len {
+                best.push(m);
+            }
+        }
+        best
+    }
+
     fn new_node(state: State, parent: Option<usize>, mv_from_parent: Option<Move>) -> Node {
-        let untried = state.legal_moves();
         let player_to_move = state.turn;
+        // Don't even offer walls as branches to explore when the player to
+        // move is already even with or ahead of the opponent in the race:
+        // blocking never gets you to your own goal, only walking there
+        // does, so a wall is never worth it here. With ~100+ wall slots
+        // competing against a handful of pawn steps for a few hundred
+        // iterations of search budget, including them anyway diluted the
+        // budget so much that the search couldn't reliably tell a real
+        // advance apart from a pointless detour.
+        let opponent = 1 - player_to_move;
+        let mut untried: Vec<Move> = Self::best_pawn_steps(&state, player_to_move)
+            .into_iter()
+            .map(Move::Step)
+            .collect();
+        if state.path_length(player_to_move) > state.path_length(opponent) {
+            untried.extend(
+                state
+                    .legal_wall_moves(player_to_move)
+                    .into_iter()
+                    .map(|(r, c, o)| Move::PlaceWall { r, c, o }),
+            );
+        }
         Node {
             state,
             parent,
@@ -203,7 +249,17 @@ impl Mcts {
         let mut steps = 0;
         loop {
             if let Some(w) = state.winner() {
-                return if w == 0 { 1.0 } else { -1.0 };
+                // A win in 2 more plies and a win in 20 more plies both
+                // used to come back as a flat 1.0: nothing in the value
+                // ever preferred actually finishing over shuffling forever
+                // as long as the opponent wasn't catching up, which is
+                // exactly how the AI got stuck oscillating one row from
+                // its own goal. Discount the win/loss slightly by how long
+                // the rollout took, small enough that a win still always
+                // beats a race_value estimate, but enough to break ties in
+                // favor of the faster finish.
+                let urgency = 0.1 * (1.0 - steps as f64 / ROLLOUT_MOVE_CAP as f64);
+                return if w == 0 { 1.0 - urgency } else { -1.0 + urgency };
             }
             if steps >= ROLLOUT_MOVE_CAP {
                 return race_value(&state);
@@ -233,7 +289,15 @@ impl Mcts {
             return Some(Move::Step(winning));
         }
 
-        if state.walls_left[player] > 0 && rng.gen_bool(0.25) {
+        let opponent = 1 - player;
+        let my_path = state.path_length(player);
+        let opp_path_for_gate = state.path_length(opponent);
+        // Walls only pay for themselves when you're not already winning the
+        // race outright: if your own path to the goal is already as short
+        // as or shorter than theirs, spending a turn blocking instead of
+        // walking gives up ground for nothing, since blocking alone never
+        // gets you to your own goal — only walking there does.
+        if state.walls_left[player] > 0 && my_path > opp_path_for_gate && rng.gen_bool(0.25) {
             // Sample wall candidates clustered around the opponent's pawn
             // instead of uniformly over the whole board, and keep the one
             // that actually lengthens their path the most: a wall far from
@@ -247,9 +311,8 @@ impl Mcts {
             // isn't even threatening, burns through all its walls on
             // marginal +1 detours, and never actually finishes the race it
             // was already winning.
-            let opponent = 1 - player;
             let opp = state.pawns[opponent];
-            let base_path = state.path_length(opponent);
+            let base_path = opp_path_for_gate;
             let mut best: Option<Move> = None;
             let mut best_gain: i64 = 1;
             for _ in 0..10 {

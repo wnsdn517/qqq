@@ -387,14 +387,21 @@ button.primary:active { transform: translateY(1px); }
     const pawnMoves=legalPawnMoves(s,player);
     const winningMove = pawnMoves.find(p => p.r === goalRow(player));
     if(winningMove) return {type:'step', pos: winningMove};
-    if(s.wallsLeft[player]>0 && Math.random()<0.25){
+    const myPath=pathLength(s,player);
+    const oppPathForGate=pathLength(s,opponent);
+    // Walls only pay for themselves when you're not already winning the
+    // race outright: if your own path to the goal is already as short as
+    // or shorter than theirs, spending a turn blocking instead of walking
+    // gives up ground for nothing, since blocking alone never gets you to
+    // your own goal — only walking there does.
+    if(s.wallsLeft[player]>0 && myPath>oppPathForGate && Math.random()<0.25){
       // Sample wall candidates clustered around the opponent's pawn instead
       // of uniformly over the whole board, and keep the one that actually
       // lengthens their path the most: a wall far from the action is legal
       // but useless, and used to win the race against a genuinely blocking
       // one almost half the time under pure random sampling.
       const opp=s.pawns[opponent];
-      const basePath=pathLength(s,opponent);
+      const basePath=oppPathForGate;
       // A wall is only worth spending (it's a non-renewable resource, max
       // 10) when it beats the baseline of just walking one step forward
       // yourself (always worth exactly 1 unit of race value here) — else
@@ -433,8 +440,42 @@ button.primary:active { transform: translateY(1px); }
     return null;
   }
   function mctsSearch(rootState, iterations){
+    // Don't even offer walls as branches to explore when the player to move
+    // is already even with or ahead of the opponent in the race: blocking
+    // never gets you to your own goal, only walking there does, so a wall
+    // is never worth it here. With 100+ wall slots competing against a
+    // handful of pawn steps for a few hundred iterations of search budget,
+    // including them anyway diluted the budget so much that the search
+    // couldn't reliably tell a real advance apart from a pointless detour.
+    // Among legal pawn steps, keep only the ones that actually reach the
+    // shortest remaining path to the goal (ties included, so lateral
+    // maneuvering around the opponent is still possible) — never a step
+    // that knowingly backtracks. Without this, a retreating step and a
+    // genuine advance looked about equally good for many iterations in a
+    // row (the eventual race outcome barely differs either way over a full
+    // rollout), so the AI could wander for turns within sight of its own
+    // goal instead of just walking in.
+    function bestPawnSteps(s, player){
+      const moves = legalPawnMoves(s, player);
+      let bestLen=Infinity, best=[];
+      for(const m of moves){
+        const trial=cloneState(s);
+        trial.pawns[player]={r:m.r,c:m.c};
+        const len=pathLength(trial, player);
+        if(len<bestLen){ bestLen=len; best=[m]; }
+        else if(len===bestLen) best.push(m);
+      }
+      return best;
+    }
+    function untriedFor(s){
+      const player=s.turn, opponent=1-player;
+      const stepMoves=bestPawnSteps(s,player).map(p=>({type:'step', pos:p}));
+      if(pathLength(s,player) <= pathLength(s,opponent)) return stepMoves;
+      const wallMoves=legalWallMoves(s,player).map(w=>({type:'wall', r:w.r, c:w.c, o:w.o}));
+      return [...stepMoves, ...wallMoves];
+    }
     const nodes=[{state:cloneState(rootState), parent:null, mv:null, children:[],
-      untried: legalMoves(rootState), visits:0, wins:0, playerToMove: rootState.turn}];
+      untried: untriedFor(rootState), visits:0, wins:0, playerToMove: rootState.turn}];
 
     function uct(parentIdx, childIdx){
       const parent=nodes[parentIdx], child=nodes[childIdx];
@@ -491,7 +532,7 @@ button.primary:active { transform: translateY(1px); }
         && (mover===0 ? mv.pos.r > node.state.pawns[0].r : mv.pos.r < node.state.pawns[1].r);
       const childIdx=nodes.length;
       nodes.push({state:nextState, parent:idx, mv, children:[],
-        untried: legalMoves(nextState), visits: forward?1:0, wins: forward?0.55:0, playerToMove: nextState.turn});
+        untried: untriedFor(nextState), visits: forward?1:0, wins: forward?0.55:0, playerToMove: nextState.turn});
       node.children.push(childIdx);
       return childIdx;
     }
@@ -500,7 +541,18 @@ button.primary:active { transform: translateY(1px); }
       let steps=0;
       while(true){
         const w=winner(state);
-        if(w!==null) return w===0 ? 1 : -1;
+        if(w!==null){
+          // A win in 2 more plies and a win in 20 more plies both used to
+          // come back as a flat 1, so nothing in the value ever preferred
+          // actually finishing over shuffling forever as long as the
+          // opponent wasn't catching up — exactly how the AI got stuck
+          // oscillating one row from its own goal. Discount slightly by
+          // how long the rollout took: small enough that a win still
+          // always beats a raceValue estimate, enough to break ties in
+          // favor of the faster finish.
+          const urgency = 0.1*(1-steps/ROLLOUT_CAP);
+          return w===0 ? 1-urgency : -1+urgency;
+        }
         if(steps>=ROLLOUT_CAP) return raceValue(state);
         const mv=sampleRolloutMove(state);
         if(!mv) return raceValue(state);
