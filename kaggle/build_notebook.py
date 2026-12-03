@@ -46,7 +46,7 @@ code(
     """import glob
 import torch
 
-DATA_GLOB = "/kaggle/input/qqq-selfplay/*.jsonl"  # <-- adjust to your uploaded dataset's path
+DATA_GLOB = "/kaggle/input/**/*.jsonl"  # any attached dataset, whatever Kaggle's mount layout
 EPOCHS = 60
 BATCH_SIZE = 512
 LR = 1e-3
@@ -54,7 +54,7 @@ LR = 1e-3
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 print("device:", device, "-", torch.cuda.get_device_name(0) if torch.cuda.is_available() else "no GPU found")
 
-data_files = sorted(glob.glob(DATA_GLOB))
+data_files = sorted(glob.glob(DATA_GLOB, recursive=True))
 print("data files:", data_files)
 assert data_files, f"no files matched {DATA_GLOB} -- check your dataset is attached"
 """
