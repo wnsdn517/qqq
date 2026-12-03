@@ -47,7 +47,7 @@ code(
 import torch
 
 DATA_GLOB = "/kaggle/input/**/*.jsonl"  # any attached dataset, whatever Kaggle's mount layout
-EPOCHS = 60
+EPOCHS = 20  # ~218k records: fewer passes than the small bootstrap set needed
 BATCH_SIZE = 512
 LR = 1e-3
 
