@@ -1,3 +1,6 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quoridor AI</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -171,6 +174,29 @@ button.primary:active { transform: translateY(1px); }
 .log-row.who-ai .dot { background: var(--p2); }
 .log-label { font-size: .68rem; color: var(--fg-dim); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 8px; }
 
+#onlineCard { display: flex; flex-direction: column; gap: 10px; }
+#onlineCard .log-label { margin-bottom: 0; display: flex; justify-content: space-between; }
+#lobbyView { display: flex; flex-direction: column; gap: 10px; }
+#lobbyView[hidden], #gameView[hidden], #aiControls[hidden] { display: none; }
+.lobby-count { text-transform: none; letter-spacing: 0; }
+.online-note { font-size: .8rem; color: var(--fg-dim); }
+.online-note:empty { display: none; }
+.txt {
+  flex: 1; min-width: 0; border: 1px solid var(--grid); background: var(--bg); color: var(--fg);
+  border-radius: 9px; padding: 8px 10px; font: inherit; font-size: .85rem;
+}
+button.small {
+  border: none; background: var(--board); color: var(--fg); border-radius: 9px;
+  padding: 8px 12px; font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; flex: none;
+}
+button.small.accent { background: var(--accent); color: var(--accent-ink); }
+.room-list { display: flex; flex-direction: column; gap: 6px; }
+.room-row { display: flex; align-items: center; gap: 8px; font-size: .85rem; }
+.room-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room-empty { font-size: .8rem; color: var(--fg-dim); }
+code { font-family: ui-monospace, monospace; background: var(--board); padding: 2px 6px; border-radius: 6px; }
+.room-info { flex: 1; font-size: .85rem; }
+
 @media (max-width: 480px) {
   .player-badge { width: 44px; }
   .player-badge .walls-num { font-size: 1.2rem; }
@@ -191,7 +217,7 @@ button.primary:active { transform: translateY(1px); }
     <div class="board-row">
       <div class="player-badge you">
         <span class="turn-ring" id="ringYou"></span>
-        <div class="label">당신</div>
+        <div class="label" id="labelYou">당신</div>
         <div class="walls-num" id="wallsYou">10</div>
         <div class="walls-label">벽</div>
       </div>
@@ -202,19 +228,19 @@ button.primary:active { transform: translateY(1px); }
 
       <div class="player-badge ai">
         <span class="turn-ring" id="ringAi"></span>
-        <div class="label">AI</div>
+        <div class="label" id="labelOpp">AI</div>
         <div class="walls-num" id="wallsAi">10</div>
         <div class="walls-label">벽</div>
       </div>
     </div>
 
     <div class="panel">
-      <div class="card">
+      <div class="card" id="aiControls">
         <div class="row-controls">
           <div class="seg" id="difficultySeg">
-            <button data-iter="150">쉬움</button>
-            <button data-iter="400" aria-pressed="true">보통</button>
-            <button data-iter="900">강함</button>
+            <button data-level="easy">쉬움</button>
+            <button data-level="normal" aria-pressed="true">보통</button>
+            <button data-level="hard">강함</button>
           </div>
           <button class="icon-btn" id="rotateBtn" title="보드 회전" aria-label="보드 회전">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -225,6 +251,26 @@ button.primary:active { transform: translateY(1px); }
       </div>
 
       <button class="primary" id="newGameBtn">새 게임</button>
+
+      <div class="card" id="onlineCard">
+        <div class="log-label">온라인 1:1 <span id="lobbyCount" class="lobby-count"></span></div>
+        <div class="online-note" id="onlineNote">온라인 연결 확인 중…</div>
+        <div id="lobbyView" hidden>
+          <div class="row-controls">
+            <input id="nickInput" class="txt" placeholder="닉네임" maxlength="16" autocomplete="off">
+            <button class="small accent" id="hostBtn">방 만들기</button>
+          </div>
+          <div class="row-controls">
+            <input id="codeInput" class="txt" placeholder="방 코드" maxlength="12" autocomplete="off" autocapitalize="off">
+            <button class="small" id="joinCodeBtn">코드로 참가</button>
+          </div>
+          <div class="room-list" id="roomList"></div>
+        </div>
+        <div id="gameView" class="row-controls" hidden>
+          <div class="room-info">방 코드 <code id="roomCodeEl"></code></div>
+          <button class="small" id="leaveBtn">나가기</button>
+        </div>
+      </div>
 
       <div class="card">
         <div class="log-label">기록</div>
@@ -359,232 +405,187 @@ button.primary:active { transform: translateY(1px); }
     s.turn = 1-s.turn;
   }
 
-  // ---------- AI: MCTS with random rollouts (mirrors engine/src/mcts.rs) ----------
-  const ROLLOUT_CAP = 40, UCT_C = Math.SQRT2;
+  // ---------- AI: iterative-deepening alpha-beta over the shortest-path race ----------
+  // Board on flat typed arrays for speed: cell i = r*9+c, wall slot k = r*8+c.
+  // Distance fields are BFS'd outward from each player's goal row, so one BFS
+  // gives both "path exists" and "path length" for that player.
+  const NCELL = 81, INF = 999, WIN = 100000;
+  const DSTEP = [9,-9,1,-1]; // down, up, right, left
+  const bfsQ = new Int16Array(NCELL);
 
-  function pathLength(s,player){
-    const start=s.pawns[player], goal=goalRow(player);
-    const dist=Array.from({length:BOARD},()=>Array(BOARD).fill(-1));
-    dist[start.r][start.c]=0;
-    const q=[start];
-    while(q.length){
-      const cur=q.shift();
-      if(cur.r===goal) return dist[cur.r][cur.c];
-      for(const [dr,dc] of DIRS){
-        const next={r:cur.r+dr,c:cur.c+dc};
-        if(inBounds(next.r,next.c) && dist[next.r][next.c]===-1 && edgeOpen(s,cur,next)){
-          dist[next.r][next.c]=dist[cur.r][cur.c]+1;
-          q.push(next);
+  function toFast(s){
+    const h=new Uint8Array(64), v=new Uint8Array(64);
+    for(let r=0;r<WALL;r++) for(let c=0;c<WALL;c++){ h[r*8+c]=s.hWall[r][c]?1:0; v[r*8+c]=s.vWall[r][c]?1:0; }
+    return {h, v, p:[s.pawns[0].r*9+s.pawns[0].c, s.pawns[1].r*9+s.pawns[1].c], w:s.wallsLeft.slice(), turn:s.turn};
+  }
+  function canDownF(h,r,c){ return r<8 && !(c<8 && h[r*8+c]) && !(c>0 && h[r*8+c-1]); }
+  function canRightF(v,r,c){ return c<8 && !(r<8 && v[r*8+c]) && !(r>0 && v[(r-1)*8+c]); }
+  function openDir(g,i,d){
+    const r=(i/9)|0, c=i%9;
+    if(d===0) return canDownF(g.h,r,c);
+    if(d===1) return r>0 && canDownF(g.h,r-1,c);
+    if(d===2) return canRightF(g.v,r,c);
+    return c>0 && canRightF(g.v,r,c-1);
+  }
+  function distField(g, player, out){
+    out.fill(INF);
+    let head=0, tail=0;
+    const gr = player===0 ? 8 : 0;
+    for(let c=0;c<9;c++){ const i=gr*9+c; out[i]=0; bfsQ[tail++]=i; }
+    while(head<tail){
+      const i=bfsQ[head++], d=out[i]+1;
+      for(let k=0;k<4;k++){
+        if(!openDir(g,i,k)) continue;
+        const j=i+DSTEP[k];
+        if(out[j]>d){ out[j]=d; bfsQ[tail++]=j; }
+      }
+    }
+    return out;
+  }
+  function pawnMovesFast(g, pl){
+    const me=g.p[pl], op=g.p[1-pl], out=[];
+    for(let k=0;k<4;k++){
+      if(!openDir(g,me,k)) continue;
+      const j=me+DSTEP[k];
+      if(j!==op){ out.push(j); continue; }
+      if(openDir(g,op,k)){ out.push(op+DSTEP[k]); continue; }
+      for(const sd of (k<2 ? [2,3] : [0,1])) if(openDir(g,op,sd)) out.push(op+DSTEP[sd]);
+    }
+    return out;
+  }
+  function wallFreeF(g,r,c,o){
+    if(r<0||c<0||r>=8||c>=8) return false;
+    const i=r*8+c;
+    if(o===0) return !g.h[i] && !(c>0&&g.h[i-1]) && !(c<7&&g.h[i+1]) && !g.v[i];
+    return !g.v[i] && !(r>0&&g.v[i-8]) && !(r<7&&g.v[i+8]) && !g.h[i];
+  }
+  const atGoal = (g,pl) => (((g.p[pl]/9)|0) === (pl===0 ? 8 : 0));
+
+  // Returns a UI move ({type:'step',pos} / {type:'wall',r,c,o}) for s.turn.
+  function aiChooseMove(s, timeMs, maxDepth){
+    const g=toFast(s);
+    const deadline=performance.now()+timeMs;
+    const scratch=[new Int16Array(NCELL), new Int16Array(NCELL)];
+    const fieldBufs=[];
+    let nodes=0, aborted=false, canAbort=false, rootBest=null;
+    const fieldsAt = ply => { while(fieldBufs.length<=ply) fieldBufs.push([new Int16Array(NCELL), new Int16Array(NCELL)]); return fieldBufs[ply]; };
+
+    function evaluate(f, pl){
+      const op=1-pl;
+      const dMe=f[pl][g.p[pl]], dOp=f[op][g.p[op]];
+      // Pure race once a side is out of walls: whoever is to move wins ties.
+      if(g.w[op]===0 && dMe<=dOp) return WIN/2 - dMe;
+      if(g.w[pl]===0 && dOp<dMe) return -WIN/2 + dOp;
+      return 10*(dOp-dMe) + 4*(g.w[pl]-g.w[op]) + 5;
+    }
+
+    // Walls for `pl` that sit on some shortest path of the opponent and
+    // actually lengthen it; scored by net swing (their gain minus ours).
+    function wallCandidates(f, pl, limit){
+      if(g.w[pl]<=0) return [];
+      const op=1-pl, fo=f[op], seen=new Set(), cand=[];
+      const add=(r,c,o)=>{ if(r<0||c<0||r>7||c>7) return; const key=o*64+r*8+c; if(!seen.has(key)){ seen.add(key); cand.push(key); } };
+      const vis=new Uint8Array(NCELL), stack=[g.p[op]];
+      vis[g.p[op]]=1;
+      while(stack.length){
+        const i=stack.pop();
+        if(fo[i]===0) continue;
+        const r=(i/9)|0, c=i%9;
+        for(let k=0;k<4;k++){
+          if(!openDir(g,i,k)) continue;
+          const j=i+DSTEP[k];
+          if(fo[j]!==fo[i]-1) continue;
+          if(k===0){ add(r,c,0); add(r,c-1,0); }
+          else if(k===1){ add(r-1,c,0); add(r-1,c-1,0); }
+          else if(k===2){ add(r,c,1); add(r-1,c,1); }
+          else { add(r,c-1,1); add(r-1,c-1,1); }
+          if(!vis[j]){ vis[j]=1; stack.push(j); }
         }
       }
-    }
-    return BOARD*BOARD;
-  }
-  function raceValue(s){
-    const d0=pathLength(s,0), d1=pathLength(s,1);
-    return Math.max(-1, Math.min(1, (d1-d0)/8));
-  }
-  function sampleRolloutMove(s){
-    const player=s.turn;
-    const opponent=1-player;
-    const pawnMoves=legalPawnMoves(s,player);
-    const winningMove = pawnMoves.find(p => p.r === goalRow(player));
-    if(winningMove) return {type:'step', pos: winningMove};
-    const myPath=pathLength(s,player);
-    const oppPathForGate=pathLength(s,opponent);
-    // Walls only pay for themselves when you're not already winning the
-    // race outright: if your own path to the goal is already as short as
-    // or shorter than theirs, spending a turn blocking instead of walking
-    // gives up ground for nothing, since blocking alone never gets you to
-    // your own goal — only walking there does.
-    if(s.wallsLeft[player]>0 && myPath>oppPathForGate && Math.random()<0.25){
-      // Sample wall candidates clustered around the opponent's pawn instead
-      // of uniformly over the whole board, and keep the one that actually
-      // lengthens their path the most: a wall far from the action is legal
-      // but useless, and used to win the race against a genuinely blocking
-      // one almost half the time under pure random sampling.
-      const opp=s.pawns[opponent];
-      const basePath=oppPathForGate;
-      // A wall is only worth spending (it's a non-renewable resource, max
-      // 10) when it beats the baseline of just walking one step forward
-      // yourself (always worth exactly 1 unit of race value here) — else
-      // the AI happily keeps "blocking" an opponent who isn't even
-      // threatening, burns through all its walls on marginal +1 detours,
-      // and never actually finishes the race it was already winning.
-      let best=null, bestGain=1;
-      for(let i=0;i<10;i++){
-        const r=Math.max(0,Math.min(WALL-1, opp.r + Math.floor(Math.random()*7)-3));
-        const c=Math.max(0,Math.min(WALL-1, opp.c + Math.floor(Math.random()*7)-3));
-        const o=Math.random()<0.5?'H':'V';
-        if(wallOverlaps(s,r,c,o)) continue;
-        const trial=cloneState(s);
-        setWall(trial,r,c,o,true);
-        if(!hasPath(trial,0) || !hasPath(trial,1)) continue;
-        const gain=pathLength(trial,opponent)-basePath;
-        if(gain>bestGain){ bestGain=gain; best={r,c,o}; }
+      const dOp0=fo[g.p[op]], dMe0=f[pl][g.p[pl]];
+      const scored=[];
+      for(const key of cand){
+        const o=key>>6, idx=key&63, r=idx>>3, c=idx&7;
+        if(!wallFreeF(g,r,c,o)) continue;
+        const arr=o?g.v:g.h;
+        arr[idx]=1;
+        const nOp=distField(g,op,scratch[0])[g.p[op]];
+        const nMe=nOp<INF ? distField(g,pl,scratch[1])[g.p[pl]] : INF;
+        arr[idx]=0;
+        if(nOp>=INF || nMe>=INF) continue;
+        const gainOp=nOp-dOp0;
+        if(gainOp<1) continue;
+        scored.push([10*(gainOp-(nMe-dMe0)) + gainOp, key]);
       }
-      if(best) return {type:'wall', ...best};
+      scored.sort((a,b)=>b[0]-a[0]);
+      return scored.slice(0,limit).map(x=>x[1]);
     }
-    if(pawnMoves.length){
-      // Prefer a step that actually advances toward the goal row over a
-      // sideways/backward one (e.g. a forced detour around the opponent).
-      // Without this, the fallback pawn move was uniform-random among all
-      // legal steps, so rollouts modeled a player wandering sideways just
-      // as often as making real progress — which made the tree search
-      // undervalue "just walk to the goal", so once a wall-heavy AI ran
-      // out of walls it kept shuffling instead of finishing a race it had
-      // already won on paper.
-      const me=s.pawns[player];
-      const forward = player===0 ? (p=>p.r>me.r) : (p=>p.r<me.r);
-      const advancing = pawnMoves.filter(forward);
-      const pool = advancing.length ? advancing : pawnMoves;
-      return {type:'step', pos: pool[Math.floor(Math.random()*pool.length)]};
+
+    // Moves: {t:0,to} pawn, {t:1,key} wall. Best pawn step first, then walls
+    // (best swing first), then the remaining pawn steps.
+    function genMoves(f, pl, wallLimit){
+      const steps=pawnMovesFast(g,pl).sort((a,b)=>f[pl][a]-f[pl][b]).map(to=>({t:0,to}));
+      const walls=wallCandidates(f,pl,wallLimit).map(key=>({t:1,key}));
+      return steps.length ? [steps[0], ...walls, ...steps.slice(1)] : walls;
     }
-    return null;
-  }
-  function mctsSearch(rootState, iterations){
-    // Don't even offer walls as branches to explore when the player to move
-    // is already even with or ahead of the opponent in the race: blocking
-    // never gets you to your own goal, only walking there does, so a wall
-    // is never worth it here. With 100+ wall slots competing against a
-    // handful of pawn steps for a few hundred iterations of search budget,
-    // including them anyway diluted the budget so much that the search
-    // couldn't reliably tell a real advance apart from a pointless detour.
-    // Among legal pawn steps, keep only the ones that actually reach the
-    // shortest remaining path to the goal (ties included, so lateral
-    // maneuvering around the opponent is still possible) — never a step
-    // that knowingly backtracks. Without this, a retreating step and a
-    // genuine advance looked about equally good for many iterations in a
-    // row (the eventual race outcome barely differs either way over a full
-    // rollout), so the AI could wander for turns within sight of its own
-    // goal instead of just walking in.
-    function bestPawnSteps(s, player){
-      const moves = legalPawnMoves(s, player);
-      let bestLen=Infinity, best=[];
+    function doMove(m){
+      const pl=g.turn;
+      if(m.t===0){ m.from=g.p[pl]; g.p[pl]=m.to; }
+      else { (m.key>>6 ? g.v : g.h)[m.key&63]=1; g.w[pl]--; }
+      g.turn=1-pl;
+    }
+    function undoMove(m){
+      const pl=1-g.turn;
+      if(m.t===0) g.p[pl]=m.from;
+      else { (m.key>>6 ? g.v : g.h)[m.key&63]=0; g.w[pl]++; }
+      g.turn=pl;
+    }
+    const sameMove=(a,b)=> a && b && a.t===b.t && (a.t===0 ? a.to===b.to : a.key===b.key);
+
+    function negamax(depth, alpha, beta, ply, prevBest){
+      nodes++;
+      if(canAbort && (nodes&127)===0 && performance.now()>deadline){ aborted=true; return 0; }
+      const pl=g.turn, op=1-pl;
+      if(atGoal(g,op)) return -WIN + ply;
+      const f=fieldsAt(ply);
+      distField(g,0,f[0]); distField(g,1,f[1]);
+      if(depth===0) return evaluate(f,pl);
+      let moves=genMoves(f, pl, ply===0 ? 40 : 12);
+      if(ply===0 && prevBest){
+        const i=moves.findIndex(m=>sameMove(m,prevBest));
+        if(i>0) moves=[moves[i], ...moves.slice(0,i), ...moves.slice(i+1)];
+      }
+      let best=-Infinity;
       for(const m of moves){
-        const trial=cloneState(s);
-        trial.pawns[player]={r:m.r,c:m.c};
-        const len=pathLength(trial, player);
-        if(len<bestLen){ bestLen=len; best=[m]; }
-        else if(len===bestLen) best.push(m);
+        doMove(m);
+        const sc=-negamax(depth-1,-beta,-alpha,ply+1,null);
+        undoMove(m);
+        if(aborted) return 0;
+        if(sc>best){ best=sc; if(ply===0) rootBest=m; }
+        if(sc>alpha) alpha=sc;
+        if(alpha>=beta) break;
       }
       return best;
     }
-    function untriedFor(s){
-      const player=s.turn, opponent=1-player;
-      const stepMoves=bestPawnSteps(s,player).map(p=>({type:'step', pos:p}));
-      if(pathLength(s,player) <= pathLength(s,opponent)) return stepMoves;
-      const wallMoves=legalWallMoves(s,player).map(w=>({type:'wall', r:w.r, c:w.c, o:w.o}));
-      return [...stepMoves, ...wallMoves];
-    }
-    const nodes=[{state:cloneState(rootState), parent:null, mv:null, children:[],
-      untried: untriedFor(rootState), visits:0, wins:0, playerToMove: rootState.turn}];
 
-    function uct(parentIdx, childIdx){
-      const parent=nodes[parentIdx], child=nodes[childIdx];
-      if(child.visits===0) return Infinity;
-      return child.wins/child.visits + UCT_C*Math.sqrt(Math.log(parent.visits)/child.visits);
+    // Instant win beats any search.
+    const pl0=g.turn;
+    for(const to of pawnMovesFast(g,pl0)){
+      if(((to/9)|0) === (pl0===0 ? 8 : 0)) return {type:'step', pos:{r:(to/9)|0, c:to%9}};
     }
-    function select(idx){
-      while(true){
-        const node=nodes[idx];
-        if(node.untried.length>0 || node.children.length===0) return idx;
-        let best=-1, bestScore=-Infinity;
-        for(const ci of node.children){ const sc=uct(idx,ci); if(sc>bestScore){bestScore=sc;best=ci;} }
-        idx=best;
-      }
+    let chosen=null;
+    for(let d=1; d<=maxDepth; d++){
+      canAbort = d>1;
+      aborted=false; rootBest=null;
+      const sc=negamax(d,-Infinity,Infinity,0,chosen);
+      if(aborted) break;
+      chosen=rootBest;
+      if(Math.abs(sc)>=WIN/2 || performance.now()>deadline) break;
     }
-    function expand(idx){
-      if(winner(nodes[idx].state)!==null) return idx;
-      const node=nodes[idx];
-      if(node.untried.length===0) return idx;
-      let i = node.untried.findIndex(m => m.type==='step');
-      if(i===-1){
-        // Walls vastly outnumber pawn steps, so with a fixed iteration
-        // budget most of them only ever get expanded once, in whatever
-        // order they land in. Spend that one shot where it counts: sample
-        // a handful of the untried walls and expand the one that actually
-        // lengthens the opponent's path the most, instead of a random one.
-        const opponent=1-node.state.turn;
-        const basePath=pathLength(node.state,opponent);
-        const sampleSize=Math.min(10, node.untried.length);
-        let bestIdx=-1, bestGain=-Infinity;
-        for(let k=0;k<sampleSize;k++){
-          const j=Math.floor(Math.random()*node.untried.length);
-          const mv=node.untried[j];
-          const trial=cloneState(node.state);
-          setWall(trial, mv.r, mv.c, mv.o, true);
-          const gain=pathLength(trial,opponent)-basePath;
-          if(gain>bestGain){ bestGain=gain; bestIdx=j; }
-        }
-        i = bestIdx>=0 ? bestIdx : Math.floor(Math.random()*node.untried.length);
-      }
-      const mv=node.untried.splice(i,1)[0];
-      const mover=node.playerToMove;
-      const nextState=cloneState(node.state);
-      applyMove(nextState, mv);
-      // Seed a step that actually advances the mover toward their own goal
-      // with a small virtual prior (as if it already had one favorable
-      // rollout) instead of starting dead level with a sideways or
-      // backward step. With only a handful of pawn-step options and a lot
-      // of rollout noise, "walk toward the goal" and "shuffle sideways"
-      // otherwise looked about equally good for many iterations in a row,
-      // which is how the AI ended up stalled one row from its own goal
-      // instead of just finishing.
-      const forward = mv.type==='step'
-        && (mover===0 ? mv.pos.r > node.state.pawns[0].r : mv.pos.r < node.state.pawns[1].r);
-      const childIdx=nodes.length;
-      nodes.push({state:nextState, parent:idx, mv, children:[],
-        untried: untriedFor(nextState), visits: forward?1:0, wins: forward?0.55:0, playerToMove: nextState.turn});
-      node.children.push(childIdx);
-      return childIdx;
-    }
-    function rollout(idx){
-      let state=cloneState(nodes[idx].state);
-      let steps=0;
-      while(true){
-        const w=winner(state);
-        if(w!==null){
-          // A win in 2 more plies and a win in 20 more plies both used to
-          // come back as a flat 1, so nothing in the value ever preferred
-          // actually finishing over shuffling forever as long as the
-          // opponent wasn't catching up — exactly how the AI got stuck
-          // oscillating one row from its own goal. Discount slightly by
-          // how long the rollout took: small enough that a win still
-          // always beats a raceValue estimate, enough to break ties in
-          // favor of the faster finish.
-          const urgency = 0.1*(1-steps/ROLLOUT_CAP);
-          return w===0 ? 1-urgency : -1+urgency;
-        }
-        if(steps>=ROLLOUT_CAP) return raceValue(state);
-        const mv=sampleRolloutMove(state);
-        if(!mv) return raceValue(state);
-        applyMove(state,mv);
-        steps++;
-      }
-    }
-    function backprop(idx, player0Value){
-      let cur=idx;
-      while(cur!==null){
-        const node=nodes[cur];
-        node.visits++;
-        const mover=1-node.playerToMove;
-        const valueForMover = mover===0 ? player0Value : -player0Value;
-        node.wins += (valueForMover+1)/2;
-        cur=node.parent;
-      }
-    }
-
-    for(let i=0;i<iterations;i++){
-      const leaf=select(0);
-      const expanded=expand(leaf);
-      const result=rollout(expanded);
-      backprop(expanded, result);
-    }
-    const root=nodes[0];
-    let best=-1, bestVisits=-1;
-    for(const ci of root.children){ if(nodes[ci].visits>bestVisits){ bestVisits=nodes[ci].visits; best=ci; } }
-    return nodes[best].mv;
+    if(!chosen) return null;
+    if(chosen.t===0) return {type:'step', pos:{r:(chosen.to/9)|0, c:chosen.to%9}};
+    const idx=chosen.key&63;
+    return {type:'wall', r:idx>>3, c:idx&7, o:(chosen.key>>6)?'V':'H'};
   }
 
   // ---------- UI ----------
@@ -598,10 +599,15 @@ button.primary:active { transform: translateY(1px); }
   const logEl = document.getElementById('log');
   const difficultySeg = document.getElementById('difficultySeg');
   const rotateBtn = document.getElementById('rotateBtn');
+  const labelYouEl = document.getElementById('labelYou');
+  const labelOppEl = document.getElementById('labelOpp');
 
+  const AI_LEVELS = { easy:{time:150, depth:1}, normal:{time:900, depth:3}, hard:{time:2000, depth:7} };
   let state = newState();
-  let aiIterations = 400;
+  let aiLevel = AI_LEVELS.normal;
   let aiThinking = false;
+  let mode = 'ai';            // 'ai' | 'online'
+  let mySeat = 0;             // which pawn this screen controls (-1: spectating)
   let gameOver = false;
   let legalWallSet = new Set();
   let pawnSelected = false;
@@ -610,20 +616,25 @@ button.primary:active { transform: translateY(1px); }
   let hoverMemo = {};         // per-corner remembered orientation, for hysteresis near the shared center point
 
   function wallKey(r,c,o){ return r+','+c+','+o; }
+  function isMyTurn(){
+    if(gameOver || aiThinking || mySeat===null || mySeat<0 || state.turn!==mySeat) return false;
+    return mode==='ai' || online.oppPresent;
+  }
+  const seatColor = seat => seat===(mySeat===1 ? 1 : 0) ? 'var(--p1)' : 'var(--p2)';
 
   function refreshLegalWalls(){
     legalWallSet = new Set();
-    if(state.turn===0 && !gameOver){
-      for(const w of legalWallMoves(state,0)) legalWallSet.add(wallKey(w.r,w.c,w.o));
+    if(isMyTurn()){
+      for(const w of legalWallMoves(state,mySeat)) legalWallSet.add(wallKey(w.r,w.c,w.o));
     }
   }
 
   function setToast(msg){ toastEl.className = 'toast'; toastEl.textContent = msg || ''; }
   function setStatusMessage(msg){ toastEl.className = 'toast status'; toastEl.textContent = msg || ''; }
 
-  function logMove(who, mv){
+  function logMove(seat, mv){
     const div = document.createElement('div');
-    div.className = 'log-row ' + (who==='you' ? 'who-you' : 'who-ai');
+    div.className = 'log-row ' + (seatColor(seat)==='var(--p1)' ? 'who-you' : 'who-ai');
     const what = mv.type==='step'
       ? `이동 ${mv.pos.r},${mv.pos.c}`
       : `벽(${mv.o==='H'?'가로':'세로'}) ${mv.r},${mv.c}`;
@@ -706,7 +717,7 @@ button.primary:active { transform: translateY(1px); }
     let dragging = false, moved = false, ghost = null, tempDots = [];
 
     function showTempDots(){
-      for(const d of legalPawnMoves(state, 0)){
+      for(const d of legalPawnMoves(state, mySeat)){
         const [cx,cy] = cellCenter(d.r,d.c);
         const dot = svgEl('circle', {cx, cy, r:CELL*0.15, class:'move-dot'});
         layer.appendChild(dot);
@@ -740,7 +751,7 @@ button.primary:active { transform: translateY(1px); }
       if(moved){
         const p = svgPoint(e);
         let best = null, bestDist = Infinity;
-        for(const d of legalPawnMoves(state, 0)){
+        for(const d of legalPawnMoves(state, mySeat)){
           const [cx,cy] = cellCenter(d.r,d.c);
           const dist = Math.hypot(p.x-cx, p.y-cy);
           if(dist < STEP*0.5 && dist < bestDist){ bestDist = dist; best = d; }
@@ -762,7 +773,7 @@ button.primary:active { transform: translateY(1px); }
     hoverGhost = null;
     hoverMemo = {};
     const boardSize = BOARD*CELL + (BOARD-1)*GAP;
-    const interactive = state.turn===0 && !gameOver && !aiThinking;
+    const interactive = isMyTurn();
 
     // The board background is the "groove" color; each cell is a lighter
     // tile drawn on top with a visible gap between tiles, so the slots a
@@ -779,8 +790,8 @@ button.primary:active { transform: translateY(1px); }
 
     for(let c=0;c<BOARD;c++){
       const [cx] = cellCenter(0,c);
-      layer.appendChild(svgEl('rect', {x:cx-CELL/2, y:OFF, width:CELL, height:5, fill:'var(--p2)', opacity:0.55}));
-      layer.appendChild(svgEl('rect', {x:cx-CELL/2, y:OFF+boardSize-5, width:CELL, height:5, fill:'var(--p1)', opacity:0.55}));
+      layer.appendChild(svgEl('rect', {x:cx-CELL/2, y:OFF, width:CELL, height:5, fill:seatColor(1), opacity:0.55}));
+      layer.appendChild(svgEl('rect', {x:cx-CELL/2, y:OFF+boardSize-5, width:CELL, height:5, fill:seatColor(0), opacity:0.55}));
     }
 
     for(let r=0;r<WALL;r++) for(let c=0;c<WALL;c++){
@@ -833,7 +844,7 @@ button.primary:active { transform: translateY(1px); }
     }
 
     if(interactive && pawnSelected){
-      for(const d of legalPawnMoves(state, 0)){
+      for(const d of legalPawnMoves(state, mySeat)){
         const [cx,cy] = cellCenter(d.r,d.c);
         const hit = svgEl('circle', {cx, cy, r:CELL*0.46, class:'cell-hit'});
         const dot = svgEl('circle', {cx, cy, r:CELL*0.16, class:'move-dot'});
@@ -843,11 +854,12 @@ button.primary:active { transform: translateY(1px); }
       }
     }
 
-    const [p0x,p0y] = cellCenter(state.pawns[0].r, state.pawns[0].c);
-    const [p1x,p1y] = cellCenter(state.pawns[1].r, state.pawns[1].c);
-    layer.appendChild(svgEl('circle', {cx:p1x, cy:p1y, r:CELL*0.36, fill:'var(--p2)', filter:'url(#softShadow)'}));
-    layer.appendChild(svgEl('circle', {cx:p0x, cy:p0y, r:CELL*0.36, fill:'var(--p1)', filter:'url(#softShadow)'}));
+    for(const seat of [0,1]){
+      const [px,py] = cellCenter(state.pawns[seat].r, state.pawns[seat].c);
+      layer.appendChild(svgEl('circle', {cx:px, cy:py, r:CELL*0.36, fill:seatColor(seat), filter:'url(#softShadow)'}));
+    }
     if(interactive){
+      const [p0x,p0y] = cellCenter(state.pawns[mySeat].r, state.pawns[mySeat].c);
       // Bigger invisible hit target than the visual pawn, and tap vs. drag
       // both work: a plain tap toggles the destination dots, a drag follows
       // the pointer and drops onto whichever legal cell it lands nearest.
@@ -856,27 +868,31 @@ button.primary:active { transform: translateY(1px); }
       attachPawnDrag(p0hit, p0x, p0y);
     }
 
-    wallsYouEl.textContent = state.wallsLeft[0];
-    wallsAiEl.textContent = state.wallsLeft[1];
+    const meSeat = mySeat===1 ? 1 : 0;
+    wallsYouEl.textContent = state.wallsLeft[meSeat];
+    wallsAiEl.textContent = state.wallsLeft[1-meSeat];
   }
 
   function updateStatus(){
     ringYou.className = 'turn-ring';
     ringAi.className = 'turn-ring';
+    const meSeat = mySeat===1 ? 1 : 0;
+    const oppName = mode==='ai' ? 'AI' : (online.oppNick || '상대');
+    labelYouEl.textContent = mySeat===-1 ? (online.nicks[0] || 'P1') : '당신';
+    labelOppEl.textContent = mySeat===-1 ? (online.nicks[1] || 'P2') : oppName;
     if(gameOver){
       const w = winner(state);
-      (w===0 ? ringYou : ringAi).classList.add('active');
-      setStatusMessage(w===0 ? '당신이 이겼습니다!' : 'AI가 이겼습니다.');
-    } else if(aiThinking){
-      ringAi.classList.add('active', 'think');
-      setStatusMessage('');
-    } else if(state.turn===0){
-      ringYou.classList.add('active');
-      setStatusMessage('');
-    } else {
-      ringAi.classList.add('active');
-      setStatusMessage('');
+      (w===meSeat ? ringYou : ringAi).classList.add('active');
+      if(mySeat===-1) setStatusMessage(`${w===0 ? labelYouEl.textContent : labelOppEl.textContent} 승리`);
+      else setStatusMessage(w===mySeat ? '당신이 이겼습니다!' : `${oppName}이(가) 이겼습니다.`);
+      return;
     }
+    const ring = state.turn===meSeat ? ringYou : ringAi;
+    ring.classList.add('active');
+    if(aiThinking) ring.classList.add('think');
+    if(mode==='online' && mySeat>=0 && !online.oppPresent) setStatusMessage('상대를 기다리는 중…');
+    else if(mode==='online' && mySeat>=0) setStatusMessage(state.turn===mySeat ? '당신 차례' : `${oppName} 차례`);
+    else setStatusMessage('');
   }
 
   function checkWinner(){
@@ -886,20 +902,21 @@ button.primary:active { transform: translateY(1px); }
   }
 
   function makeMove(mv){
-    if(gameOver || aiThinking) return;
+    if(!isMyTurn()) return;
     pawnSelected = false;
     pendingWall = null;
     applyMove(state, mv);
-    logMove('you', mv);
+    logMove(mySeat, mv);
     setToast('');
-    if(checkWinner()){ refreshAll(); return; }
+    if(mode==='online') online.pushMove(encodeMove(mv));
+    checkWinner();
     refreshLegalWalls();
     refreshAll();
-    scheduleAiTurn();
+    if(mode==='ai') scheduleAiTurn();
   }
 
   function placeWall(r,c,o){
-    if(gameOver || aiThinking || state.turn!==0) return;
+    if(!isMyTurn()) return;
     if(!legalWallSet.has(wallKey(r,c,o))){
       setToast('그 위치는 설치할 수 없습니다 (경로를 막거나 겹칩니다).');
       return;
@@ -908,14 +925,18 @@ button.primary:active { transform: translateY(1px); }
   }
 
   function scheduleAiTurn(){
-    if(gameOver || state.turn!==1) return;
+    if(mode!=='ai' || gameOver || state.turn!==1) return;
     aiThinking = true;
     updateStatus();
+    render();
+    const gameAtStart = state;
     setTimeout(() => {
-      const mv = mctsSearch(state, aiIterations);
-      applyMove(state, mv);
-      logMove('ai', mv);
+      if(mode!=='ai' || state!==gameAtStart) return;
+      const mv = aiChooseMove(state, aiLevel.time, aiLevel.depth);
       aiThinking = false;
+      if(!mv){ refreshAll(); return; }
+      applyMove(state, mv);
+      logMove(1, mv);
       if(checkWinner()){ refreshAll(); return; }
       refreshLegalWalls();
       refreshAll();
@@ -927,13 +948,13 @@ button.primary:active { transform: translateY(1px); }
   difficultySeg.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
     if(!btn) return;
-    aiIterations = parseInt(btn.dataset.iter, 10);
+    aiLevel = AI_LEVELS[btn.dataset.level] || AI_LEVELS.normal;
     for(const b of difficultySeg.querySelectorAll('button')) b.setAttribute('aria-pressed', b===btn ? 'true' : 'false');
   });
 
   rotateBtn.addEventListener('click', () => svg.classList.toggle('rotated'));
 
-  document.getElementById('newGameBtn').addEventListener('click', () => {
+  function resetBoard(){
     state = newState();
     gameOver = false;
     aiThinking = false;
@@ -943,7 +964,236 @@ button.primary:active { transform: translateY(1px); }
     setToast('');
     refreshLegalWalls();
     refreshAll();
+  }
+
+  document.getElementById('newGameBtn').addEventListener('click', () => {
+    if(mode==='online') online.rematch();
+    else resetBoard();
   });
+
+  // ---------- online 1v1 (artifact `room` capability) ----------
+  // Lobby = the artifact's shared room: each viewer's presence says
+  // {nick, host, open}. A game = a named room "q-<code>": each player's
+  // presence carries {nick, seat, gid, moves}. Moves are only ever appended
+  // by the side to move, so the longer of the two lists (validated by
+  // replaying it through the rules) is the game. Presence is handed to
+  // late joiners and re-asserted on reconnect, so no extra sync is needed.
+  function encodeMove(mv){
+    return mv.type==='step' ? `s${mv.pos.r}${mv.pos.c}` : `w${mv.r}${mv.c}${mv.o}`;
+  }
+  function decodeMove(code){
+    if(typeof code!=='string') return null;
+    let m = /^s([0-8])([0-8])$/.exec(code);
+    if(m) return {type:'step', pos:{r:+m[1], c:+m[2]}};
+    m = /^w([0-7])([0-7])([HV])$/.exec(code);
+    if(m) return {type:'wall', r:+m[1], c:+m[2], o:m[3]};
+    return null;
+  }
+  function isLegal(s, mv){
+    if(winner(s)!==null) return false;
+    if(mv.type==='step') return legalPawnMoves(s, s.turn).some(p => p.r===mv.pos.r && p.c===mv.pos.c);
+    if(s.wallsLeft[s.turn]<=0 || wallOverlaps(s,mv.r,mv.c,mv.o)) return false;
+    const t = cloneState(s); setWall(t,mv.r,mv.c,mv.o,true);
+    return hasPath(t,0) && hasPath(t,1);
+  }
+
+  const onlineCard = document.getElementById('onlineCard');
+  const lobbyView = document.getElementById('lobbyView');
+  const gameView = document.getElementById('gameView');
+  const roomListEl = document.getElementById('roomList');
+  const lobbyCountEl = document.getElementById('lobbyCount');
+  const nickInput = document.getElementById('nickInput');
+  const codeInput = document.getElementById('codeInput');
+  const roomCodeEl = document.getElementById('roomCodeEl');
+  const onlineNoteEl = document.getElementById('onlineNote');
+  const aiControls = document.getElementById('aiControls');
+  const ROOM_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const MAX_MOVES = 400;
+
+  const online = {
+    lobby: null, room: null, code: null, gid: 0, moves: [],
+    oppPresent: false, oppNick: '', nicks: ['', ''], seatTimer: null, unsub: [],
+
+    nick(){
+      const n = nickInput.value.trim().slice(0,16);
+      return n || '플레이어';
+    },
+
+    async init(){
+      try { nickInput.value = localStorage.getItem('qqq-nick') || ''; } catch {}
+      nickInput.addEventListener('change', () => {
+        try { localStorage.setItem('qqq-nick', nickInput.value.trim()); } catch {}
+        this.lobby?.presence({nick: this.nick()}).catch(()=>{});
+        this.room?.presence({nick: this.nick()}).catch(()=>{});
+      });
+      let lobby = null;
+      try { lobby = window.claude?.use ? await window.claude.use('room') : null; } catch { lobby = null; }
+      if(!lobby){ onlineNoteEl.textContent = '온라인 대전은 공유된 Claude 아티팩트 페이지에서만 쓸 수 있습니다.'; return; }
+      this.lobby = lobby;
+      onlineNoteEl.textContent = '';
+      lobbyView.hidden = false;
+      lobby.presence({nick: this.nick(), host: null, open: null}).catch(()=>{});
+      lobby.onPeers(ch => this.renderLobby(ch.peers), () => {
+        lobbyView.hidden = true;
+        onlineNoteEl.textContent = '온라인 연결을 사용할 수 없습니다.';
+      });
+      document.getElementById('hostBtn').addEventListener('click', () => {
+        let code = '';
+        for(let i=0;i<5;i++) code += ROOM_ALPHABET[Math.floor(Math.random()*ROOM_ALPHABET.length)];
+        this.enter(code, true);
+      });
+      document.getElementById('joinCodeBtn').addEventListener('click', () => {
+        const code = codeInput.value.trim().toLowerCase();
+        if(!/^[a-z0-9]{3,12}$/.test(code)){ setToast('방 코드를 확인하세요.'); return; }
+        this.enter(code, false);
+      });
+      document.getElementById('leaveBtn').addEventListener('click', () => this.leave());
+    },
+
+    renderLobby(peers){
+      lobbyCountEl.textContent = `접속 ${peers.length}명`;
+      roomListEl.textContent = '';
+      const open = peers.filter(p => !p.sameTab && p.presence && p.presence.open===true
+        && typeof p.presence.host==='string' && /^[a-z0-9]{3,12}$/.test(p.presence.host));
+      if(!open.length){
+        const empty = document.createElement('div');
+        empty.className = 'room-empty';
+        empty.textContent = '열린 방이 없습니다. 방을 만들고 친구에게 코드를 알려주세요.';
+        roomListEl.appendChild(empty);
+        return;
+      }
+      for(const p of open){
+        const row = document.createElement('div');
+        row.className = 'room-row';
+        const name = document.createElement('span');
+        name.textContent = `${String(p.presence.nick || '플레이어').slice(0,16)} 님의 방`;
+        const code = document.createElement('code');
+        code.textContent = p.presence.host;
+        const btn = document.createElement('button');
+        btn.className = 'small'; btn.textContent = '참가';
+        btn.addEventListener('click', () => this.enter(p.presence.host, false));
+        row.append(name, code, btn);
+        roomListEl.appendChild(row);
+      }
+    },
+
+    async enter(code, asHost){
+      if(this.room) await this.leave(true);
+      let room;
+      try { room = await this.lobby.join('q-' + code); }
+      catch(e){ setToast('방에 들어가지 못했습니다. 잠시 후 다시 시도하세요.'); return; }
+      this.room = room; this.code = code; this.gid = 0; this.moves = [];
+      this.oppPresent = false; this.oppNick = ''; this.nicks = ['', ''];
+      mode = 'online';
+      mySeat = asHost ? 0 : null;
+      roomCodeEl.textContent = code;
+      lobbyView.hidden = true; gameView.hidden = false; aiControls.hidden = true;
+      resetBoard();
+      if(asHost){
+        this.takeSeat(0);
+        this.lobby.presence({host: code, open: true}).catch(()=>{});
+      } else {
+        // Wait briefly for the host's presence to arrive; if nobody is in
+        // the room, this player becomes the host (seat 0).
+        this.seatTimer = setTimeout(() => { if(mySeat===null) this.takeSeat(0); }, 2500);
+      }
+      this.unsub.push(room.onPeers(ch => this.sync(ch.peers), () => {
+        setToast('연결이 끊겼습니다.');
+        this.leave();
+      }));
+    },
+
+    takeSeat(seat){
+      clearTimeout(this.seatTimer);
+      mySeat = seat;
+      svg.classList.toggle('rotated', seat===1);
+      this.publish();
+      refreshLegalWalls(); refreshAll();
+    },
+
+    publish(){
+      if(!this.room) return;
+      this.room.presence({nick: this.nick(), seat: mySeat===null ? -1 : mySeat, gid: this.gid, moves: this.moves.slice()}).catch(()=>{});
+    },
+
+    sync(peers){
+      if(!this.room) return;
+      const others = peers.filter(p => !p.sameTab && p.presence && Number.isInteger(p.presence.seat));
+      const players = others.filter(p => p.presence.seat===0 || p.presence.seat===1);
+      if(mySeat===null){
+        const taken = new Set(players.map(p => p.presence.seat));
+        if(taken.has(0) && !taken.has(1)) this.takeSeat(1);
+        else if(taken.has(0) && taken.has(1)) this.takeSeat(-1);
+        else if(taken.has(1) && !taken.has(0)) this.takeSeat(0);
+        else return; // nobody here yet; timer decides
+      }
+      this.nicks = ['', ''];
+      for(const p of players) this.nicks[p.presence.seat] = String(p.presence.nick || '').slice(0,16);
+      if(mySeat>=0) this.nicks[mySeat] = this.nick();
+      const opp = mySeat>=0 ? players.find(p => p.presence.seat===1-mySeat) : null;
+      this.oppPresent = !!opp;
+      this.oppNick = opp ? (this.nicks[1-mySeat] || '상대') : '';
+
+      // A higher game id means someone asked for a rematch.
+      let maxGid = this.gid;
+      for(const p of players) if(Number.isInteger(p.presence.gid) && p.presence.gid>maxGid) maxGid = p.presence.gid;
+      if(maxGid>this.gid){ this.gid = maxGid; this.moves = []; resetBoard(); this.publish(); }
+
+      // Adopt the longest valid continuation of our move list.
+      for(const p of players){
+        const list = p.presence.moves;
+        if(p.presence.gid!==this.gid || !Array.isArray(list) || list.length<=this.moves.length || list.length>MAX_MOVES) continue;
+        if(!this.moves.every((m,i) => list[i]===m)) continue;
+        const extra = list.slice(this.moves.length);
+        const t = cloneState(state);
+        let ok = true;
+        const applied = [];
+        for(const code of extra){
+          const mv = decodeMove(code);
+          if(!mv || (mySeat>=0 && t.turn===mySeat) || !isLegal(t, mv)){ ok = false; break; }
+          applied.push([t.turn, mv]);
+          applyMove(t, mv);
+        }
+        if(!ok) continue;
+        for(const [seat, mv] of applied){ applyMove(state, mv); logMove(seat, mv); }
+        this.moves = list.slice();
+        checkWinner();
+        if(mySeat>=0) this.publish();
+      }
+
+      if(mySeat===0) this.lobby.presence({open: !this.oppPresent && this.moves.length===0}).catch(()=>{});
+      refreshLegalWalls();
+      refreshAll();
+    },
+
+    pushMove(code){
+      this.moves.push(code);
+      this.publish();
+    },
+
+    rematch(){
+      if(mySeat<0) return;
+      this.gid += 1; this.moves = [];
+      resetBoard();
+      this.publish();
+    },
+
+    async leave(silent){
+      clearTimeout(this.seatTimer);
+      for(const u of this.unsub) u();
+      this.unsub = [];
+      const room = this.room;
+      this.room = null; this.code = null;
+      if(room) await room.leave().catch(()=>{});
+      this.lobby?.presence({host: null, open: null}).catch(()=>{});
+      if(silent) return;
+      mode = 'ai'; mySeat = 0;
+      this.oppPresent = false; this.oppNick = '';
+      svg.classList.remove('rotated');
+      lobbyView.hidden = false; gameView.hidden = true; aiControls.hidden = false;
+      resetBoard();
+    },
+  };
 
   function start(){
     const defs = svgEl('defs', {});
@@ -953,6 +1203,7 @@ button.primary:active { transform: translateY(1px); }
     svg.appendChild(layer);
     refreshLegalWalls();
     refreshAll();
+    online.init();
   }
   window.claude?.hot?.ready ? window.claude.hot.ready(start) : start();
 })();
