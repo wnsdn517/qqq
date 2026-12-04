@@ -44,6 +44,10 @@
   let st = 'idle', statusText = '', hint = '', refused = false, failed = false, attempts = 0;
   let lastSeen = 0, lastRecon = 0, misses = 0, wantRematch = false, theyRematch = false, share = false;
   let beatTimer = 0, retryTimer = 0, dialTimer = 0, probeTimer = 0, dialAt = 0;
+  let isPublic = true, lobbyLoaded = null;
+  // Who moves first (holds colors[0]) in the first game of the room. Colours
+  // swap on every rematch, so this alternates by itself after that.
+  let firstPref = 'host', firstSide = 0;
 
   function loadPeer() {
     if (window.Peer) return Promise.resolve();
@@ -52,7 +56,26 @@
   const rnd = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
   const newCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
   const hostId = c => PREFIX + A.id + '-' + c;
-  const myColor = () => A.colors[(host ? 0 : 1) ^ (gid & 1)];
+  // firstSide 0 = the host holds colors[0] in game 1, 1 = the guest does.
+  const myColor = () => A.colors[((host ? 0 : 1) ^ firstSide ^ (gid & 1)) & 1];
+  const resolveFirst = () => {
+    firstSide = firstPref === 'guest' ? 1 : firstPref === 'random' ? (Math.random() < 0.5 ? 0 : 1) : 0;
+  };
+  const firstLabel = () => !host ? (firstSide ? '나' : '상대') : (firstSide ? '상대' : '나');
+  // The public directory is optional: load it after the game page is interactive,
+  // and keep online play working even when the broker or CDN is unreachable.
+  function loadLobby() {
+    if (window.Lobby) return Promise.resolve(window.Lobby);
+    if (lobbyLoaded) return lobbyLoaded;
+    lobbyLoaded = new Promise(ok => {
+      const s = document.createElement('script');
+      s.src = new URL('../lobby.js', location.href).href;
+      s.onload = () => ok(window.Lobby || null);
+      s.onerror = () => ok(null);
+      document.head.appendChild(s);
+    });
+    return lobbyLoaded;
+  }
   // per-tab id so a reloaded guest can take its own old seat back
   function token() { try { let k = sessionStorage.getItem(TOK); if (!k) sessionStorage.setItem(TOK, k = rnd()); return k; } catch { return rnd(); } }
   function sameStart(a, b) { const n = Math.min(a.length, b.length); for (let i = 0; i < n; i++) if (JSON.stringify(a[i]) !== JSON.stringify(b[i])) return false; return true; }
@@ -75,32 +98,82 @@
     panel.className = 'online-panel panel'; panel.hidden = true;
     panel.innerHTML = `
       <div id="olIdle">
-        <button class="btn primary" id="olCreate">방 만들기</button>
-        <div class="ol-join">
-          <input id="olCode" maxlength="4" placeholder="방 코드 4자리" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="방 코드">
-          <button class="btn" id="olJoin">참가</button>
+        <div class="ol-create">
+          <button class="btn primary grow" id="olCreate"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>방 만들기</button>
+          <label class="ol-pub" title="공개 방으로 목록에 표시">
+            <input type="checkbox" id="olPublic" checked>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.8 12h16.4M12 3.5c2.4 2.4 3.6 5.3 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.3-3.6-8.5S9.6 5.9 12 3.5Z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+            <span>공개</span>
+          </label>
         </div>
+        <div class="ol-join">
+          <input id="olCode" maxlength="4" placeholder="방 코드" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="방 코드">
+          <button class="btn" id="olJoin" aria-label="참가" title="참가"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>참가</span></button>
+        </div>
+        <div class="ol-first" id="olFirst">
+          <span class="ol-fl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4M6 4h11l-2.4 4.5L17 13H6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>선공</span>
+          <div class="ol-fseg" role="group" aria-label="선공 선택">
+            <button type="button" data-f="host" aria-pressed="true">나</button>
+            <button type="button" data-f="guest" aria-pressed="false">상대</button>
+            <button type="button" data-f="random" aria-pressed="false">랜덤</button>
+          </div>
+        </div>
+        <div class="ol-rooms" id="olRooms"></div>
       </div>
       <div id="olRoom" hidden>
         <div class="ol-code" id="olCodeShow" aria-label="방 코드"></div>
-        <div class="row"><button class="btn grow" id="olCopy">링크 복사</button><button class="btn" id="olLeave">나가기</button></div>
+        <div class="ol-first" id="olFirstRoom">
+          <span class="ol-fl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4M6 4h11l-2.4 4.5L17 13H6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>선공</span>
+          <div class="ol-fseg" role="group" aria-label="선공 선택">
+            <button type="button" data-f="host" aria-pressed="true">나</button>
+            <button type="button" data-f="guest" aria-pressed="false">상대</button>
+            <button type="button" data-f="random" aria-pressed="false">랜덤</button>
+          </div>
+        </div>
+        <div class="ol-first-now" id="olFirstNow" hidden></div>
+        <div class="ol-room-actions">
+          <span class="ol-vis" id="olVis"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.8 12h16.4M12 3.5c2.4 2.4 3.6 5.3 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.3-3.6-8.5S9.6 5.9 12 3.5Z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>공개</span></span>
+          <button class="btn grow" id="olCopy">링크 복사</button>
+          <button class="btn icon" id="olLeave" aria-label="나가기" title="나가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+        </div>
       </div>
       <div class="ol-state" id="olState"><i class="ol-dot" id="olDot" hidden></i><span id="olMsg" role="status"></span></div>`;
     const sty = document.createElement('style');
-    sty.textContent = `.online-panel{display:flex;flex-direction:column;gap:10px;padding:10px;border-radius:12px;background:var(--surface);border:1px solid var(--line)}
+    sty.textContent = `.online-panel{display:flex;flex-direction:column;gap:10px;padding:10px;border-radius:14px;background:var(--surface);border:1px solid var(--line)}
       .online-panel [hidden]{display:none !important}
       .online-panel #olIdle,.online-panel #olRoom{display:flex;flex-direction:column;gap:8px}
-      .online-panel #olCreate{width:100%}
+      .online-panel .ol-create{display:flex;gap:8px;align-items:stretch}
+      .online-panel #olCreate{gap:7px;min-width:0}
+      .online-panel #olCreate svg,.online-panel .ol-join .btn svg,.online-panel .ol-pub svg,.online-panel .ol-vis svg,.online-panel #olLeave svg{width:17px;height:17px;flex:none}
+      .online-panel .ol-pub{display:flex;align-items:center;gap:5px;flex:none;min-height:44px;padding:0 11px;border-radius:11px;border:1px solid var(--line);
+        background:var(--surface-2);color:var(--dim);font-size:12.5px;font-weight:700;cursor:pointer;user-select:none}
+      .online-panel .ol-pub input{position:absolute;opacity:0;pointer-events:none}
+      .online-panel .ol-pub:has(input:checked){color:var(--p1);border-color:color-mix(in srgb,var(--p1) 40%,var(--line));background:var(--p1-soft)}
       .online-panel .ol-join{display:flex;gap:8px;align-items:stretch}
       .online-panel .ol-join input{flex:1;min-width:0;min-height:44px;border-radius:11px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);
-        font:inherit;font-weight:800;font-size:18px;letter-spacing:.3em;text-align:center;text-transform:uppercase;padding:0 8px}
-      .online-panel .ol-join .btn{min-width:72px}
-      .online-panel .ol-code{font-weight:800;font-size:32px;line-height:1.2;letter-spacing:.3em;text-align:center;padding:4px 0 2px;font-variant-numeric:tabular-nums}
-      .online-panel .ol-state{display:flex;align-items:center;justify-content:center;gap:8px;min-height:20px;font-size:13.5px;font-weight:600;color:var(--dim);text-align:center}
+        font:inherit;font-weight:800;font-size:17px;letter-spacing:.24em;text-align:center;text-transform:uppercase;padding:0 8px}
+      .online-panel .ol-join .btn{min-width:76px;gap:5px;padding:0 12px}
+      .online-panel .ol-join .btn svg{width:16px;height:16px}
+      .online-panel .ol-first{display:flex;align-items:center;gap:8px}
+      .online-panel .ol-first[hidden]{display:none!important}
+      .online-panel .ol-fl{display:inline-flex;align-items:center;gap:4px;flex:none;color:var(--dim);font-size:12px;font-weight:700}
+      .online-panel .ol-fl svg{width:15px;height:15px}
+      .online-panel .ol-fseg{display:flex;flex:1;background:var(--surface-2);border-radius:10px;padding:2px;gap:2px}
+      .online-panel .ol-fseg button{flex:1;min-height:34px;border:0;border-radius:8px;background:transparent;color:var(--dim);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
+      .online-panel .ol-fseg button[aria-pressed="true"]{background:var(--surface);color:var(--p1);box-shadow:var(--shadow)}
+      .online-panel .ol-first-now{display:flex;align-items:center;justify-content:center;gap:6px;min-height:32px;border-radius:9px;background:var(--p1-soft);color:var(--p1);font-size:12.5px;font-weight:800}
+      .online-panel .ol-first-now[hidden]{display:none!important}
+      .online-panel .ol-rooms:empty{display:none}
+      .online-panel .ol-code{font-weight:800;font-size:34px;line-height:1.15;letter-spacing:.28em;text-align:center;padding:2px 0 0;font-variant-numeric:tabular-nums;text-indent:.28em}
+      .online-panel .ol-room-actions{display:flex;gap:8px;align-items:center}
+      .online-panel .ol-vis{display:inline-flex;align-items:center;gap:5px;color:var(--p1);font-size:12px;font-weight:700;flex:none}
+      .online-panel .ol-vis[hidden]{display:none!important}
+      .online-panel .ol-state{display:flex;align-items:center;justify-content:center;gap:8px;min-height:20px;font-size:12.5px;font-weight:600;color:var(--dim);text-align:center}
       .online-panel .ol-state.bad{color:var(--p2)}
-      .ol-dot{width:9px;height:9px;border-radius:50%;background:var(--dim);flex:none}
+      .online-panel .btn.icon{width:44px;padding:0}
+      .ol-dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
       .ol-dot.waiting{background:var(--p1)}
-      .ol-dot.connected{background:var(--felt)}
+      .ol-dot.connected{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 18%,transparent)}
       .ol-dot.connecting,.ol-dot.reconnecting{background:light-dark(#d97706,#f5a524);animation:olPulse 1.2s ease-in-out infinite alternate}
       .ol-dot.full,.ol-dot.failed{background:var(--p2)}
       @keyframes olPulse{from{opacity:.3}to{opacity:1}}`;
@@ -111,8 +184,34 @@
     $('olJoin').onclick = join;
     $('olCode').oninput = e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); };
     $('olCode').onkeydown = e => { if (e.key === 'Enter') join(); };
+    // Pasting an invite link (…?room=ABCD) joins that room at once.
+    $('olCode').onpaste = e => {
+      const t = (e.clipboardData?.getData('text') || '').trim();
+      const m = t.match(/[?&#]room=([A-Z0-9]{4})/i) || t.match(/^([A-Z0-9]{4})$/i);
+      if (!m) return;
+      e.preventDefault();
+      $('olCode').value = m[1].toUpperCase();
+      join();
+    };
+    for (const row of [$('olFirst'), $('olFirstRoom')]) {
+      if (!row) continue;
+      row.onclick = e => {
+        const b = e.target.closest('button[data-f]');
+        if (!b) return;
+        firstPref = b.dataset.f;
+        try { localStorage.setItem('qqq-online-first', firstPref); } catch { }
+        if (host && code && !conn?.open) {   // still choosing: apply now
+          resolveFirst();
+          if (!A.moves().length) A.enter(myColor());
+        }
+        render();
+      };
+    }
     $('olCopy').onclick = copy;
     $('olLeave').onclick = () => leave('');
+    $('olPublic').onchange = () => { try { localStorage.setItem('qqq-online-public', $('olPublic').checked ? '1' : '0'); } catch { } };
+    try { const p = localStorage.getItem('qqq-online-public'); if (p === '0') $('olPublic').checked = false; } catch { }
+    try { const f = localStorage.getItem('qqq-online-first'); if (f === 'guest' || f === 'random' || f === 'host') firstPref = f; } catch { }
   }
   function join() {
     const c = $('olCode').value;
@@ -141,6 +240,20 @@
     $('olDot').hidden = !inRoom; $('olDot').className = 'ol-dot ' + st;
     $('olState').className = 'ol-state' + (st === 'failed' || st === 'full' ? ' bad' : '');
     $('olMsg').textContent = statusText;
+    const vis = $('olVis');
+    if (vis) { vis.hidden = !inRoom || !host; vis.classList.toggle('private', !isPublic); vis.querySelector('span').textContent = isPublic ? '공개' : '비공개'; }
+    for (const row of [$('olFirst'), $('olFirstRoom')]) {
+      if (!row) continue;
+      for (const b of row.querySelectorAll('button[data-f]')) b.setAttribute('aria-pressed', String(b.dataset.f === firstPref));
+    }
+    const fr = $('olFirstRoom');
+    if (fr) fr.hidden = !inRoom || !host || !!conn?.open;
+    const fn = $('olFirstNow');
+    if (fn) {
+      const show = inRoom && !!conn?.open;
+      fn.hidden = !show;
+      if (show) fn.textContent = '선공 ' + firstLabel();
+    }
   }
   // recompute the connection state from the link/peer objects and show it
   function refresh() {
@@ -151,23 +264,36 @@
     else if (host && peer?.open) st = 'waiting';
     else st = attempts ? 'reconnecting' : 'connecting';
     statusText = hint || TXT[st];
+    // A public room is listed only while it can actually accept a guest.
+    if (host && window.Lobby) window.Lobby.setRoomBusy(!(!failed && !refused && peer?.open && !conn?.open));
     render();
   }
   function open() {
     closed = false; tab.setAttribute('aria-selected', 'true');
+    document.body.classList.add('online-mode');
     for (const b of document.querySelectorAll('.tabs button')) if (b !== tab) b.setAttribute('aria-selected', 'false');
-    panel.hidden = false; gid = 0;
+    panel.hidden = false; gid = 0; cheat = -1; restored = false;
     A.enter(A.colors[0], true);
+    loadLobby().then(L => {
+      if (!L || closed) return;
+      L.mount($('olRooms'), {
+        game: A.id, compact: true, limit: 5, empty: '공개 방이 없어요',
+        onJoin: c => start(false, c),
+      });
+    });
     render();
   }
   function stop() {
     teardown(); closed = true; statusText = ''; st = 'idle';
+    document.body.classList.remove('online-mode');
+    // Keep the lobby presence alive: the person is still on the game page.
     panel.hidden = true; tab.setAttribute('aria-selected', 'false');
     if (location.search.includes('room=')) history.replaceState(null, '', location.pathname);
   }
   // 나가기: drop the room and show the lobby again (the panel stays open)
   function leave(msg) {
     teardown(); st = 'idle'; statusText = msg || '';
+    A.enter(A.colors[0], true);   // back to the online setup card, not a dead board
     if (location.search.includes('room=')) history.replaceState(null, '', location.pathname);
     render();
   }
@@ -179,7 +305,8 @@
     epoch++;
     clearInterval(beatTimer); clearTimeout(retryTimer); clearTimeout(dialTimer); clearTimeout(probeTimer);
     const c = conn, p = peer;
-    conn = null; peer = null; code = ''; host = false; gid = 0;
+    if (window.Lobby) window.Lobby.leaveRoom();
+    conn = null; peer = null; code = ''; host = false; gid = 0; cheat = -1; restored = false;
     refused = failed = false; attempts = 0; misses = 0; hint = ''; wantRematch = theyRematch = false;
     try { c?.close(); } catch {}
     try { p?.destroy(); } catch {}
@@ -187,11 +314,21 @@
   async function start(asHost, c) {
     teardown();
     host = asHost; code = c;
+    document.body.classList.add('online-mode');
+    if (asHost) resolveFirst(); else firstSide = 0;
+    isPublic = asHost ? $('olPublic')?.checked !== false : true;
     st = 'connecting'; statusText = TXT.connecting; render();
     const e = epoch;
     try { await loadPeer(); } catch { if (e === epoch) fail('인터넷 연결을 확인하세요'); return; }
     if (e !== epoch) return;
     A.enter(myColor());
+    if (asHost) {
+      loadLobby().then(L => {
+        if (!L || e !== epoch) return;
+        L.setRoom({ code, game: A.id, public: isPublic });
+        L.setRoomBusy(!(peer?.open && !conn?.open));
+      });
+    }
     build();
     clearInterval(beatTimer); beatTimer = setInterval(beat, BEAT_MS);
   }
@@ -246,7 +383,7 @@
       if (conn !== c) return;
       clearTimeout(dialTimer); attempts = 0; misses = 0; hint = ''; lastSeen = Date.now();
       refresh();
-      tx({ t: 'sync', gid, moves: A.moves() });
+      tx({ t: 'sync', gid, moves: A.moves(), first: firstSide });
     });
     c.on('data', d => { if (conn !== c) return; lastSeen = Date.now(); if (d && typeof d === 'object') onData(d); });
     c.on('close', () => { if (conn === c) { conn = null; onLost(); } });
@@ -308,34 +445,84 @@
     if (d.t === 'move') return onMove(d);
     if (d.t === 'rematch') { theyRematch = true; if (wantRematch) rematch(); else A.notice?.('상대가 새 게임을 원해요 · 새 게임을 누르면 시작'); }
   }
+  // ---------- fair play ----------
+  // Every list or move from the other side is replayed with this page's own engine before it is used (adapter.sides),
+  // so a modified client cannot play illegal moves, move out of turn, take back its own moves or make moves for us.
+  // Results are always computed locally from the replayed board, never taken from the other side.
+  const MAX_MOVES = 3000;
+  let restored = false;   // the first sync after (re)loading the page may hand back our own earlier moves
+  function foul(why) {
+    if (cheat === gid) return;
+    cheat = gid;
+    A.notice?.(`상대가 규칙에 맞지 않는 ${why === '수' ? '수를' : '기록을'} 보냈어요 · 이 판은 무효예요`);
+    refresh();
+  }
+  let cheat = -1;   // gid of a game voided by a foul: its further moves are ignored
+  // 'ok', or why the list is refused. base = our own trusted moves of this game.
+  function check(list, base, allowMine) {
+    if (!Array.isArray(list) || list.length > MAX_MOVES) return '기록';
+    if (!A.sides) return 'ok';   // page without the check: trust as before
+    let s; try { s = A.sides(list); } catch { s = null; }
+    if (!Array.isArray(s) || s.length !== list.length) return '수';
+    const me = myColor();
+    for (let i = 0; i < list.length; i++) {
+      if (i < base.length) { if (JSON.stringify(base[i]) !== JSON.stringify(list[i])) return '기록'; }   // played moves never change
+      else if (s[i] === me && !allowMine) return '수';   // only we make our moves
+    }
+    return 'ok';
+  }
   function onSync(d) {
     const mine = A.moves(), theirs = Array.isArray(d.moves) ? d.moves : [];
-    if (d.gid > gid) { gid = d.gid; A.enter(myColor()); A.load(theirs); }
-    else if (d.gid === gid) {
-      if (theirs.length > mine.length && sameStart(mine, theirs)) A.load(theirs);
-      else if (!sameStart(mine, theirs)) {
-        if (host) tx({ t: 'sync', gid, moves: mine, force: true });   // host's board is the reference
-        else A.load(theirs);
-      }
+    if (!host && (d.first === 0 || d.first === 1) && d.first !== firstSide) {
+      firstSide = d.first;
+      // The host's choice changes which colour we play: re-enter the fresh board.
+      if (gid === 0 && !mine.length) A.enter(myColor());
+      render();
     }
-    if (d.force) A.load(theirs);
-    if (d.q) tx({ t: 'sync', gid, moves: A.moves() });
+    const fresh = !restored && !mine.length;
+    if (d.gid > gid) {
+      gid = d.gid; A.enter(myColor());   // gid first: our colour depends on it
+      const r = check(theirs, [], fresh);
+      if (r !== 'ok') { foul(r); return; }
+      A.load(theirs); restored = true;
+    } else if (d.gid === gid && cheat !== gid) {
+      if (sameStart(mine, theirs)) {
+        if (theirs.length > mine.length) {
+          const r = check(theirs, mine, fresh);
+          if (r !== 'ok') return foul(r);
+          A.load(theirs);
+        }
+        restored = true;
+      } else if (fresh) {
+        const r = check(theirs, [], true);
+        if (r !== 'ok') return foul(r);
+        A.load(theirs); restored = true;
+      } else if (!d.force) tx({ t: 'sync', gid, moves: mine, first: firstSide, force: true });   // our played moves are the reference; theirs must match
+      else foul('기록');   // they insist on a history that rewrites moves already played
+    }
+    if (d.q) tx({ t: 'sync', gid, moves: A.moves(), first: firstSide });
   }
   function onMove(d) {
-    if (d.gid !== gid) return;
+    if (d.gid !== gid || cheat === gid) return;
     const ms = A.moves();
-    if (d.n === ms.length && A.play(d.m)) return;
+    if (d.n === ms.length) {
+      const r = check(ms.concat([d.m]), ms, false);
+      if (r !== 'ok') return foul(r);
+      if (A.play(d.m)) return;
+    }
     tx({ t: 'sync', gid, moves: ms, q: 1 });    // missing or diverged: ask for / send the full list
   }
   function rematch() {
     gid++; wantRematch = theyRematch = false;
     A.enter(myColor());
-    tx({ t: 'sync', gid, moves: [] });
+    tx({ t: 'sync', gid, moves: [], first: firstSide });
   }
 
   window.Online = {
     mount(adapter) {
       A = adapter; ui(); render();
+      // Count this tab as online even when it is playing the AI, without delaying the board.
+      setTimeout(() => loadLobby().then(L => { if (L) L.auto(A.id); }), 700);
       document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
       addEventListener('online', () => { attempts = 0; failed = false; wake(); });
       addEventListener('offline', () => dropLink());

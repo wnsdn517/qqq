@@ -108,3 +108,15 @@ cargo build --release
 # full self-play -> train -> export -> evaluate -> promote loop:
 powershell -File scripts\iterate.ps1 -Generations 5 -Games 100 -Iterations 400 -ArenaGames 30
 ```
+
+## Web games (local preview)
+The static site in `web/` is published to GitHub Pages with clean URLs
+(`web/<game>.html` becomes `/<game>/`). A plain static server rooted at `web/`
+therefore 404s on `/<game>/`, so use the included zero-dependency server:
+
+```powershell
+.\serve.cmd            # http://localhost:8000/
+node tools\serve.mjs --port 8799
+```
+
+Both `/<game>/` and `/<game>.html` work, including `?room=CODE` invite links.

@@ -1,0 +1,383 @@
+// Public lobby: who is online, and which public rooms are waiting.
+//
+// The site is static (GitHub Pages), so there is no server to keep a directory.
+// This module uses a public MQTT-over-WebSocket broker as a small, keyless
+// presence/directory bus. It is best effort: if the broker is unreachable,
+// online play still works with the room-code / invite-link flow.
+//
+//   Lobby.mount(el, { game, limit, compact, onJoin, empty })  render a lobby box
+//   Lobby.auto(game)                                         publish presence only
+//   Lobby.setRoom({ code, game, public })                    list a host room
+//   Lobby.setRoomBusy(true|false)                            hide/show it while a guest is in
+//   Lobby.setRoomPublic(true|false)                          change the public toggle
+//   Lobby.leaveRoom()                                        remove the room from the list
+//   Lobby.stop()                                             disconnect and clear presence
+//
+// Presence and rooms are retained MQTT messages. Each message carries a
+// timestamp, so stale entries (a closed tab, a crashed browser) disappear from
+// the UI even if the broker never received a clean disconnect.
+(function () {
+  'use strict';
+
+  const BROKER = 'wss://broker.emqx.io:8084/mqtt';
+  const MQTT_URL = 'https://cdn.jsdelivr.net/npm/mqtt@5.10.4/dist/mqtt.min.js';
+  // One namespace per site, so a local test or a fork does not mix with production.
+  const NS = 'qqq/lobby/v2/' + (location.host || 'local') + '/';
+  const T_PRESENCE = NS + 'presence/';
+  const T_ROOM = NS + 'room/';
+  const T_HELLO = NS + 'hello';
+  const TTL_PRESENCE = 80000, TTL_ROOM = 130000, BEAT_MS = 20000, PRUNE_MS = 10000;
+  const NICK_KEY = 'qqq-lobby-nick', SID_KEY = 'qqq-lobby-sid', ROOM_KEY = 'qqq-lobby-room';
+
+  const GAME_NAMES = {
+    quoridor: '쿼리도', amazons: '아마존', hex: '헥스', connect6: '육목',
+    reversi: '리버시', gomoku: '오목', loa: '연결', tablut: '왕의 탈출',
+    breakthrough: '돌파', ataxx: '감염', boxes: '상자 잇기', mancala: '만칼라',
+    morris: '모리스', checkers: '체커', konane: '코나네', domineering: '도미노 막기',
+  };
+  const GAME_COLORS = {
+    quoridor: '#f6c453', amazons: '#ff5d7a', hex: '#5b93ff', connect6: '#d9a85b',
+    reversi: '#2f9e6b', gomoku: '#d9a85b', loa: '#ff5d7a', tablut: '#5b93ff',
+    breakthrough: '#8b9bb4', ataxx: '#c084fc', boxes: '#5b93ff', mancala: '#e9c46a',
+    morris: '#c9a06a', checkers: '#d7b98e', konane: '#e07a5f', domineering: '#e11d48',
+  };
+  const ADJ = ['빠른', '차분한', '용감한', '영리한', '조용한', '반짝이는', '느긋한', '단단한'];
+  const NOUN = ['말', '돌', '벽', '별', '숲', '강', '새', '달'];
+  const SVG = {
+    globe: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.8 12h16.4M12 3.5c2.4 2.4 3.6 5.3 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.3-3.6-8.5S9.6 5.9 12 3.5Z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
+    pencil: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 16-.8 3.8L8 19l10-10-3-3L5 16Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m14 7 3 3" stroke="currentColor" stroke-width="1.8"/></svg>',
+    arrow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  };
+
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const clean = (s, max) => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max || 12);
+  const rnd = () => Math.random().toString(36).slice(2, 8);
+  const parse = raw => { try { const v = JSON.parse(raw); return v && typeof v === 'object' ? v : null; } catch { return null; } };
+  const colorFor = s => {
+    let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+    return `hsl(${h % 360} 58% 52%)`;
+  };
+  const first = s => Array.from(clean(s, 2) || '?')[0] || '?';
+  const isGame = g => Object.prototype.hasOwnProperty.call(GAME_NAMES, g);
+
+  let sid = '';
+  try { sid = sessionStorage.getItem(SID_KEY) || ''; } catch { }
+  if (!sid) { sid = rnd() + Date.now().toString(36).slice(-4); try { sessionStorage.setItem(SID_KEY, sid); } catch { } }
+
+  let nick = '';
+  try { nick = localStorage.getItem(NICK_KEY) || ''; } catch { }
+  if (!nick) nick = ADJ[Math.floor(Math.random() * ADJ.length)] + NOUN[Math.floor(Math.random() * NOUN.length)] + String(10 + Math.floor(Math.random() * 90));
+
+  let client = null, mqttLoading = null, started = false, connected = false, failed = false;
+  let mounted = null, contextGame = '', room = null;
+  let beatTimer = 0, pruneTimer = 0, reconnectTimer = 0, renderTimer = 0, helloAt = 0;
+  let lastHelloReply = 0;
+  const people = new Map();   // id -> { n, g, r, t }
+  const rooms = new Map();    // code -> { c, g, n, t }
+
+  function saveNick(v) {
+    nick = clean(v, 12) || nick;
+    try { localStorage.setItem(NICK_KEY, nick); } catch { }
+    publishPresence(); publishRoom();
+  }
+  function loadMqtt() {
+    if (window.mqtt) return Promise.resolve();
+    if (mqttLoading) return mqttLoading;
+    mqttLoading = new Promise((ok, bad) => {
+      const s = document.createElement('script');
+      s.src = MQTT_URL; s.onload = ok; s.onerror = () => bad(new Error('mqtt'));
+      document.head.appendChild(s);
+    });
+    return mqttLoading;
+  }
+  function publishPresence() {
+    if (!client || !client.connected) return;
+    const msg = { v: 2, n: nick, g: contextGame || '', r: room ? room.code : '', t: Date.now() };
+    try { client.publish(T_PRESENCE + sid, JSON.stringify(msg), { qos: 0, retain: true }); } catch { }
+  }
+  function clearTopic(topic) {
+    if (!client || !client.connected) return;
+    try { client.publish(topic, '', { qos: 0, retain: true }); } catch { }
+  }
+  // A reloaded tab still remembers the room it listed. Clear that retained
+  // entry once, unless we are still hosting the same room (a reconnect).
+  function clearStaleRoom() {
+    let old = '';
+    try { old = sessionStorage.getItem(ROOM_KEY) || ''; } catch { }
+    if (!old || (room && room.code === old)) return;
+    clearTopic(T_ROOM + old);
+    try { sessionStorage.removeItem(ROOM_KEY); } catch { }
+  }
+  function publishRoom() {
+    if (!client || !client.connected || !room || !room.public || room.busy) return;
+    const msg = { v: 2, g: room.game, n: nick, t: Date.now() };
+    try { client.publish(T_ROOM + room.code, JSON.stringify(msg), { qos: 0, retain: true }); } catch { }
+  }
+  // A newly opened tab asks everyone to announce themselves once. Retained
+  // messages are not guaranteed on a public broker, and waiting for the next
+  // heartbeat would leave the lobby empty for up to 20 s.
+  function sayHello() {
+    if (!client || !client.connected) return;
+    const now = Date.now();
+    if (now - helloAt < 5000) return;
+    helloAt = now;
+    try { client.publish(T_HELLO, JSON.stringify({ v: 2, id: sid, t: now }), { qos: 0, retain: false }); } catch { }
+  }
+  function scheduleReconnect() {
+    clearTimeout(reconnectTimer);
+    if (!started) return;
+    reconnectTimer = setTimeout(connect, 4500);
+  }
+  function connect() {
+    if (!started || !window.mqtt || (client && (client.connected || client.reconnecting))) return;
+    clearTimeout(reconnectTimer);
+    const c = window.mqtt.connect(BROKER, {
+      // The presence topic key (sid) is shared by copied tabs (sessionStorage is
+      // cloned), so the broker id needs its own suffix or two pages would kick
+      // each other off the broker in a loop.
+      clientId: 'qqq-' + sid + '-' + rnd(),
+      clean: true,
+      connectTimeout: 8000,
+      reconnectPeriod: 0,
+      keepalive: 30,
+      will: { topic: T_PRESENCE + sid, payload: '', qos: 0, retain: true },
+    });
+    client = c;
+    c.on('connect', () => {
+      if (client !== c) return;
+      connected = true; failed = false;
+      c.subscribe([T_PRESENCE + '+', T_ROOM + '+', T_HELLO], { qos: 0 }, () => {
+        if (client !== c) return;
+        clearStaleRoom();
+        publishPresence(); publishRoom(); sayHello();
+      });
+      clearInterval(beatTimer); beatTimer = setInterval(() => { publishPresence(); publishRoom(); }, BEAT_MS);
+      clearInterval(pruneTimer); pruneTimer = setInterval(() => { prune(); scheduleRender(); }, PRUNE_MS);
+      renderAll();
+    });
+    c.on('message', (topic, payload) => onMessage(topic, payload));
+    c.on('close', () => {
+      if (client !== c) return;
+      connected = false; renderAll(); scheduleReconnect();
+    });
+    c.on('error', () => {
+      if (client !== c) return;
+      if (!connected) failed = true;
+      connected = false; renderAll();
+      try { c.end(true); } catch { }
+      scheduleReconnect();
+    });
+  }
+  async function ensure() {
+    if (started) return;
+    started = true;
+    try { await loadMqtt(); if (started) connect(); }
+    catch { failed = true; renderAll(); }
+  }
+  function onMessage(topic, payload) {
+    const raw = payload && payload.toString ? payload.toString() : '';
+    if (topic === T_HELLO) {
+      const d = parse(raw);
+      if (!d || d.id === sid) return;
+      const now = Date.now();
+      if (now - lastHelloReply < 1500) return;   // several tabs opening at once: one reply is enough
+      lastHelloReply = now;
+      publishPresence(); publishRoom();
+      return;
+    }
+    if (topic.startsWith(T_PRESENCE)) {
+      const id = topic.slice(T_PRESENCE.length);
+      if (!id) return;
+      if (!raw) { if (people.delete(id)) scheduleRender(); return; }
+      if (id === sid) return;
+      const d = parse(raw);
+      if (!d || d.v !== 2) return;
+      const g = isGame(d.g) ? d.g : '';
+      people.set(id, { n: clean(d.n, 12), g, r: clean(d.r, 4), t: Number(d.t) || Date.now() });
+      scheduleRender();
+      return;
+    }
+    if (topic.startsWith(T_ROOM)) {
+      const code = topic.slice(T_ROOM.length).toUpperCase();
+      if (!/^[A-Z0-9]{4}$/.test(code)) return;
+      if (!raw) { if (rooms.delete(code)) scheduleRender(); return; }
+      if (room && code === room.code) return;
+      const d = parse(raw);
+      if (!d || d.v !== 2 || !isGame(d.g)) return;
+      rooms.set(code, { c: code, g: d.g, n: clean(d.n, 12), t: Number(d.t) || Date.now() });
+      scheduleRender();
+    }
+  }
+  function prune(now) {
+    now = now || Date.now();
+    for (const [id, p] of people) if (now - p.t > TTL_PRESENCE) people.delete(id);
+    for (const [code, r] of rooms) if (now - r.t > TTL_ROOM) rooms.delete(code);
+  }
+  function scheduleRender() {
+    if (!mounted || renderTimer) return;
+    renderTimer = setTimeout(() => { renderTimer = 0; renderAll(); }, 60);
+  }
+
+  function skeleton(el, opts) {
+    el.classList.add('lobby');
+    if (opts.compact) el.classList.add('lobby-compact');
+    el.innerHTML = `
+      <div class="lobby-head">
+        <span class="lobby-live" title="접속 상태"><i class="live-dot"></i><b data-lobby-count>0</b><span>명 온라인</span></span>
+        ${opts.compact ? '' : '<div class="lobby-people" data-lobby-people></div>'}
+        ${opts.compact ? '' : `<label class="lobby-nick" title="닉네임 변경">${SVG.pencil}<input data-lobby-nick maxlength="12" spellcheck="false" autocomplete="off" aria-label="닉네임" value="${esc(nick)}"></label>`}
+      </div>
+      <div class="lobby-rooms" data-lobby-rooms aria-live="polite"></div>`;
+    const input = el.querySelector('[data-lobby-nick]');
+    if (input) {
+      input.addEventListener('change', () => { saveNick(input.value); input.value = nick; });
+      input.addEventListener('blur', () => { if (!input.value.trim()) input.value = nick; });
+    }
+  }
+  function renderAll() {
+    if (!mounted) return;
+    const { el, opts } = mounted;
+    prune();
+    const now = Date.now();
+    const live = el.querySelector('[data-lobby-count]');
+    if (live) {
+      const next = connected ? String(people.size + 1) : '—';
+      if (live.textContent !== next) {
+        live.textContent = next;
+        live.classList.remove('bump'); void live.offsetWidth; live.classList.add('bump');
+      }
+    }
+    el.classList.toggle('off', !connected);
+    if (failed && !connected) el.classList.add('bad');
+    else el.classList.remove('bad');
+
+    if (!opts.compact) {
+      const box = el.querySelector('[data-lobby-people]');
+      if (box) {
+        const all = [{ n: nick }, ...people.values()].filter(p => p && p.n);
+        // Rebuild only when the people themselves change, so the pop-in
+        // animation plays for arrivals instead of on every heartbeat.
+        const key = all.length + '\u0001' + all.slice(0, 5).map(p => p.n).join('\u0001');
+        if (box.dataset.sig !== key) {
+          box.dataset.sig = key;
+          box.innerHTML = all.slice(0, 5).map(p => `<i class="lobby-avatar" style="--c:${colorFor(p.n)}" title="${esc(p.n)}">${esc(first(p.n))}</i>`).join('') +
+            (all.length > 5 ? `<i class="lobby-avatar more">+${all.length - 5}</i>` : '');
+        }
+      }
+    }
+
+    const list = el.querySelector('[data-lobby-rooms]');
+    if (!list) return;
+    const open = [...rooms.values()]
+      .filter(r => now - r.t < TTL_ROOM && (!opts.game || r.g === opts.game))
+      .sort((a, b) => b.t - a.t)
+      .slice(0, opts.limit || 6);
+    const key = (connected ? '1' : '0') + (failed ? '1' : '0') + '\u0001' + open.map(r => r.c + r.g + r.n).join('\u0001');
+    if (list.dataset.sig === key) return;
+    list.dataset.sig = key;
+    if (!open.length) {
+      const msg = !connected
+        ? (failed ? '로비 연결 안 됨' : '로비 연결 중…')
+        : (opts.empty || '공개 방이 없어요');
+      list.innerHTML = `<div class="lobby-empty">${SVG.globe}<span>${esc(msg)}</span></div>`;
+      return;
+    }
+    list.innerHTML = open.map(r => {
+      const name = GAME_NAMES[r.g] || r.g;
+      const inner = `<span class="room-game" style="--gc:${GAME_COLORS[r.g] || 'var(--p1)'}">${esc(first(name))}</span>
+        <span class="room-main"><b>${esc(name)}</b><small>${esc(r.n || '익명')}</small></span>
+        <span class="room-code">${r.c}</span>${SVG.arrow}`;
+      if (opts.onJoin) return `<button type="button" class="lobby-room" data-code="${r.c}">${inner}</button>`;
+      const href = opts.href ? opts.href(r) : './' + r.g + '/?room=' + r.c;
+      return `<a class="lobby-room" href="${esc(href)}">${inner}</a>`;
+    }).join('');
+    if (opts.onJoin) list.querySelectorAll('[data-code]').forEach(b => {
+      b.addEventListener('click', () => opts.onJoin(b.dataset.code));
+    });
+  }
+
+  const Lobby = {
+    mount(el, options) {
+      if (!el) return;
+      const opts = Object.assign({ game: '', limit: 6, compact: false }, options);
+      if (mounted && mounted.el !== el) mounted.el.classList.remove('lobby', 'lobby-compact', 'off', 'bad');
+      mounted = { el, opts };
+      contextGame = opts.game || '';
+      skeleton(el, opts);
+      ensure();
+      renderAll();
+    },
+    auto(game) {
+      if (mounted) return;
+      contextGame = isGame(game) ? game : '';
+      ensure();
+    },
+    setRoom(info) {
+      if (!info || !/^[A-Z0-9]{4}$/i.test(info.code || '')) return;
+      const code = info.code.toUpperCase();
+      if (room && room.code !== code) clearTopic(T_ROOM + room.code);
+      room = { code, game: isGame(info.game) ? info.game : contextGame, public: info.public !== false, busy: !!info.busy };
+      try { sessionStorage.setItem(ROOM_KEY, code); } catch { }
+      if (room.game) contextGame = room.game;
+      publishPresence(); publishRoom(); scheduleRender();
+    },
+    setRoomBusy(busy) {
+      if (!room) return;
+      busy = !!busy;
+      if (room.busy === busy) return;
+      room.busy = busy;
+      if (busy) clearTopic(T_ROOM + room.code); else publishRoom();
+      scheduleRender();
+    },
+    setRoomPublic(pub) {
+      if (!room) return;
+      pub = !!pub;
+      if (room.public === pub) return;
+      room.public = pub;
+      if (pub) publishRoom(); else clearTopic(T_ROOM + room.code);
+      scheduleRender();
+    },
+    leaveRoom() {
+      if (!room) return;
+      clearTopic(T_ROOM + room.code);
+      room = null; publishPresence(); scheduleRender();
+    },
+    setGame(game) {
+      contextGame = isGame(game) ? game : '';
+      publishPresence();
+    },
+    stop() {
+      started = false; connected = false; failed = false;
+      clearInterval(beatTimer); clearInterval(pruneTimer);
+      clearTimeout(reconnectTimer); clearTimeout(renderTimer);
+      if (client) {
+        if (room) clearTopic(T_ROOM + room.code);
+        clearTopic(T_PRESENCE + sid);
+        try { client.end(true); } catch { }
+      }
+      client = null; mounted = null; room = null; contextGame = '';
+      people.clear(); rooms.clear();
+    },
+    get online() { return connected; },
+    get nickname() { return nick; },
+    names: GAME_NAMES,
+  };
+
+  // Best effort cleanup on navigation/close. A will message covers a crash too.
+  addEventListener('pagehide', () => {
+    if (!client) return;
+    if (room) clearTopic(T_ROOM + room.code);
+    clearTopic(T_PRESENCE + sid);
+    started = false;
+    try { client.end(true); } catch { }
+  });
+  addEventListener('pageshow', e => { if (e.persisted) { started = false; ensure(); } });
+  addEventListener('visibilitychange', () => {
+    if (document.hidden || !started) return;
+    if (!client || !client.connected) { scheduleReconnect(); return; }
+    publishPresence(); publishRoom();
+  });
+  addEventListener('online', () => { if (started && (!client || !client.connected)) scheduleReconnect(); });
+
+  window.Lobby = Lobby;
+})();

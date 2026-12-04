@@ -8,6 +8,7 @@
 <meta name="theme-color" content="#0b0d12">
 <link rel="stylesheet" href="../common.css">
 <script src="../records.js"></script>
+<script src="../fx.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%231c2130'/%3E%3Cg fill='%2333405a'%3E%3Crect x='7' y='7' width='14' height='14' rx='3.5'/%3E%3Crect x='25' y='7' width='14' height='14' rx='3.5'/%3E%3Crect x='43' y='7' width='14' height='14' rx='3.5'/%3E%3Crect x='7' y='25' width='14' height='14' rx='3.5'/%3E%3Crect x='25' y='25' width='14' height='14' rx='3.5'/%3E%3Crect x='43' y='25' width='14' height='14' rx='3.5'/%3E%3Crect x='7' y='43' width='14' height='14' rx='3.5'/%3E%3Crect x='25' y='43' width='14' height='14' rx='3.5'/%3E%3Crect x='43' y='43' width='14' height='14' rx='3.5'/%3E%3C/g%3E%3Ccircle cx='32' cy='14' r='5.2' fill='%23ff5d7a'/%3E%3Ccircle cx='32' cy='50' r='5.2' fill='%235b93ff'/%3E%3Crect x='24' y='39.5' width='34' height='5' rx='2.5' fill='%23f6c453'/%3E%3C/svg%3E">
@@ -386,7 +387,7 @@
       const g=toFast(s);
       const deadline=Date.now()+timeMs;
       const scratch=[new Int16Array(NCELL), new Int16Array(NCELL)];
-      const fieldBufs=[], killers=[];
+      const fieldBufs=[], killers=[], hist=new Int32Array(2*228);
       const TT=new Map();
       let nodes=0, aborted=false, canAbort=false, rootBest=null;
       const fieldsAt = ply => { while(fieldBufs.length<=ply) fieldBufs.push([new Int16Array(NCELL), new Int16Array(NCELL)]); return fieldBufs[ply]; };
@@ -501,7 +502,11 @@
         return out.slice(0,n);
       }
 
+      // pawn distances after each scored wall (op, me), valid while wallDistTag[key]===wallTag
+      const wallDist=new Int16Array(256), wallDistTag=new Int32Array(128);
+      let wallTag=0;
       function wallCandidates(f, pl, limit){
+        wallTag++;
         if(g.w[pl]<=0) return [];
         const op=1-pl, fo=f[op];
         const cand=blockingWalls(f, op, 99);
@@ -522,6 +527,7 @@
           const gainOp=nOp-dOp0;
           if(gainOp<1) continue;
           scored.push([10*(gainOp-(nMe-dMe0)) + gainOp, key]);
+          wallDist[key]=nOp; wallDist[128+key]=nMe; wallDistTag[key]=wallTag;
         }
         scored.sort((a,b)=>b[0]-a[0]);
         const out=scored.slice(0,limit).map(x=>x[1]);
@@ -551,8 +557,17 @@
       }
 
       // Move code: pawn step = destination cell (0..80), wall = 100+key.
-      function genMoves(f, pl, wallLimit, first, ply){
-        const steps=pawnMovesFast(g,pl).sort((a,b)=>f[pl][a]-f[pl][b]);
+      // a wall key that `pl` may place here (free slot, both paths still open)
+      function wallLegal(key, pl){
+        const o=key>>6, idx=key&63;
+        if(g.w[pl]<=0 || !wallFreeF(g,idx>>3,idx&7,o)) return false;
+        const arr=o?g.v:g.h;
+        arr[idx]=1;
+        const ok=distTo(g,0,scratch[0])<INF && distTo(g,1,scratch[1])<INF;
+        arr[idx]=0;
+        return ok;
+      }
+      function genMoves(f, pl, wallLimit, first, ply, steps){
         const walls=wallCandidates(f,pl,wallLimit).map(k=>100+k);
         let moves = steps.length ? [steps[0], ...walls, ...steps.slice(1)] : walls;
         const front=[];
@@ -561,8 +576,10 @@
           if(m==null || front.includes(m)) continue;
           if(moves.includes(m)) front.push(m);
         }
-        if(front.length) moves=[...front, ...moves.filter(m=>!front.includes(m))];
-        return moves;
+        // the rest: walls by history score (stable, so the static order breaks ties)
+        let rest = front.length ? moves.filter(m=>!front.includes(m)) : moves;
+        if(ply>0){ const hb=pl*228; rest = rest.map((m,i)=>[m, m>=100 ? hist[hb+m] : 0, i]).sort((a,b)=>(b[1]-a[1])||(a[2]-b[2])).map(x=>x[0]); }
+        return front.length ? [...front, ...rest] : rest;
       }
       function doMove(m){
         const pl=g.turn;
@@ -625,19 +642,55 @@
         // Out-of-walls race positions are already exact in evaluate().
         const ev=evaluate(f,pl);
         if(Math.abs(ev)>=WIN/2-200 && ply>0) return ev;
-        const moves=genMoves(f, pl, ply===0 ? 40 : 14, ply===0 ? (rootBest ?? ttMove) : ttMove, ply);
+        // Staged move generation: the hash move, the killers and the best pawn
+        // step go first, and the (costly) wall candidates are only scored if
+        // none of those already refutes the position.
+        const steps=pawnMovesFast(g,pl).sort((a,b)=>f[pl][a]-f[pl][b]);
+        const pre=[], kl=killers[ply]||[];
+        for(const m of [ply===0 ? (rootBest ?? ttMove) : ttMove, kl[0], kl[1], steps[0]]){
+          if(m==null || pre.includes(m)) continue;
+          if(m<100 ? steps.includes(m) : wallLegal(m-100, pl)) pre.push(m);
+        }
         const alpha0=alpha;
         let best=-Infinity, bestMove=null;
         seen.set(key,(seen.get(key)||0)+1);
-        for(const m of moves){
+        let first=true, stage=0, moves=pre;
+        for(let mi=0;;mi++){
+          if(mi>=moves.length){
+            if(stage) break;
+            stage=1; mi=-1;
+            moves=genMoves(f, pl, ply===0 ? 40 : 14, null, ply, steps).filter(m=>!pre.includes(m));
+            continue;
+          }
+          const m=moves[mi];
+          let sc;
+          // frontier wall: its two path lengths are known from the candidate
+          // scoring, so evaluate it in place instead of two more BFS
+          if(depth===1 && m>=100 && stage && !opts.attack && wallDistTag[m-100]===wallTag){
+            nodes++;
+            const from=doMove(m), dOpN=wallDist[m-100], dMeN=wallDist[128+m-100];
+            sc=-evaluate(null, op, pl===0 ? dMeN : dOpN, pl===0 ? dOpN : dMeN);
+            undoMove(m, from);
+            first=false;
+            if(sc>best){ best=sc; bestMove=m; if(ply===0) rootBest=m; }
+            if(sc>alpha) alpha=sc;
+            if(alpha>=beta){ const kl2=killers[ply]||(killers[ply]=[]); if(kl2[0]!==m){ kl2[1]=kl2[0]; kl2[0]=m; } hist[pl*228+m]+=1; break; }
+            continue;
+          }
           const from=doMove(m);
-          const sc=-negamax(depth-1,-beta,-alpha,ply+1);
+          // principal variation search: prove the rest worse with a null window
+          if(first) sc=-negamax(depth-1,-beta,-alpha,ply+1);
+          else {
+            sc=-negamax(depth-1,-alpha-1,-alpha,ply+1);
+            if(!aborted && sc>alpha && sc<beta) sc=-negamax(depth-1,-beta,-alpha,ply+1);
+          }
+          first=false;
           undoMove(m, from);
           if(aborted){ break; }
           if(sc>best){ best=sc; bestMove=m; if(ply===0) rootBest=m; }
           if(sc>alpha) alpha=sc;
           if(alpha>=beta){
-            if(m>=100){ const kl=killers[ply]||(killers[ply]=[]); if(kl[0]!==m){ kl[1]=kl[0]; kl[0]=m; } }
+            if(m>=100){ const kl=killers[ply]||(killers[ply]=[]); if(kl[0]!==m){ kl[1]=kl[0]; kl[0]=m; } hist[pl*228+m]+=depth*depth; }
             break;
           }
         }
@@ -792,7 +845,7 @@
   // 2/4 and 1/4), and 4/6 vs the previous hard.
   const WALLS_IN_HAND = [0,25,48,68,85,99,110,118,124,128,130];
   const AI_LEVELS = { easy:{time:250, depth:2}, normal:{time:600, depth:6, opts:{wallTable:WALLS_IN_HAND}},
-    hard:{time:4000, depth:30, opts:{even:true, wallTable:WALLS_IN_HAND}} };
+    hard:{time:6000, depth:30, opts:{even:true, wallTable:WALLS_IN_HAND}} };
   const LEVEL_NAME = {easy:'쉬움', normal:'보통', hard:'강함'};
   // Elo against the AI. Level ratings come from engine-vs-engine matches;
   // your rating starts at 1000 and moves like chess Elo. Undo / hint / changing

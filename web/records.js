@@ -7,6 +7,15 @@
   const KEY = 'bg-records-v1', MAX = 50;
   const LEVEL = { easy: '쉬움', normal: '보통', hard: '어려움' };
   const MODE = { ai: 'AI 대전', local: '둘이서', online: '온라인' };
+  const SKEY = 'bg-stats-v1';
+  const readStats = () => { const v = JSON.parse(localStorage.getItem(SKEY) || '{}'); return v && typeof v === 'object' ? v : {}; };
+  const tally = (acc, r) => {
+    if (!r || r.mode !== 'ai' || !LEVEL[r.level]) return acc;
+    const k = r.result === 'win' ? 'w' : r.result === 'loss' ? 'l' : 'd';
+    const t = acc[r.level] || (acc[r.level] = { w: 0, l: 0, d: 0 });
+    t[k]++;
+    return acc;
+  };
 
   const Records = {
     KEY, MAX, LEVEL, MODE,
@@ -24,8 +33,10 @@
           id: 'r_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
           date: new Date().toISOString(),
         }, rec);
+        this.stats(r.game);   // seed the totals from older records before this one is added
         db[r.game] = [r, ...this.list(r.game)].slice(0, MAX);
         localStorage.setItem(KEY, JSON.stringify(db));
+        try { const s = readStats(); s[r.game] = tally(s[r.game] || {}, r); localStorage.setItem(SKEY, JSON.stringify(s)); } catch {}
         return r;
       } catch { return null; }   // quota or private mode: fail quietly, the game keeps working
     },
@@ -36,6 +47,15 @@
         localStorage.setItem(KEY, JSON.stringify(db));
         return true;
       } catch { return false; }
+    },
+    // results vs the AI per level, kept apart from the 50-record list so deleting a record does not change them:
+    // { easy: { w, l, d }, normal: ..., hard: ... } (w/l = the player's wins/losses)
+    stats(game) {
+      try {
+        const s = readStats();
+        if (!s[game]) { s[game] = this.list(game).reduce(tally, {}); localStorage.setItem(SKEY, JSON.stringify(s)); }
+        return s[game];
+      } catch { return {}; }
     },
     // newest records across all games (home page)
     recent(limit) {
@@ -97,6 +117,23 @@
     render(container, recs, opts) {
       opts = opts || {};
       container.textContent = '';
+      if (!opts.names) {   // a game page: AI 대전 totals per level, with the AI's win rate
+        const game = recs[0]?.game || (location.pathname.match(/([a-z0-9]+)(?:\.html|\/)?$/i) || [])[1];
+        const st = game ? Records.stats(game) : {};
+        const lv = Object.keys(LEVEL).filter(k => st[k] && st[k].w + st[k].l + st[k].d);
+        if (lv.length) {
+          const box = el('div', 'rec-stats');
+          for (const k of lv) {
+            const { w, l, d } = st[k], n = w + l + d;
+            const row = el('div', 'rec-stat');
+            row.append(el('span', 'rec-stat-lv', LEVEL[k]), el('span', 'rec-stat-wld', `${w}승 ${l}패 ${d}무`),
+              el('span', 'rec-stat-ai', `AI 승률 ${Math.round(l / n * 100)}%`));
+            const bar = el('span', 'rec-stat-bar'); bar.style.setProperty('--ai', (l / n * 100) + '%'); bar.style.setProperty('--dr', (d / n * 100) + '%');
+            row.append(bar); box.append(row);
+          }
+          container.append(box);
+        }
+      }
       if (!recs.length) { container.append(el('p', 'rec-empty', opts.empty || '아직 저장된 기록이 없어요')); return; }
       const ul = el('ul', 'rec-list');
       for (const r of recs) {
