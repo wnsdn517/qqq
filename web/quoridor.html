@@ -89,7 +89,18 @@ h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacin
 .score.decided .decided-tag { opacity: 1; }
 .seat-sub { font-size: 11.5px; font-weight: 700; color: var(--dim); padding: 1px 6px; border-radius: 6px; background: var(--surface-2); margin: 0 4px; vertical-align: 1px; }
 .pct { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--c); }
-.pawn-chip { width: 18px; height: 18px; border-radius: 50%; flex: none; }
+/* The seat circle carries the steps left to the goal, and turns into
+   three bouncing dots while that side is thinking. */
+.pawn-chip { position: relative; width: 28px; height: 28px; border-radius: 50%; flex: none; display: grid; place-items: center; color: #fff; }
+.chip-n { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; transition: opacity .2s, transform .25s cubic-bezier(.2,.8,.2,1); }
+.think-dots { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 2.5px; opacity: 0; transition: opacity .2s; }
+.think-dots i { width: 4.5px; height: 4.5px; border-radius: 50%; background: #fff; }
+.seat-bar.thinking .chip-n { opacity: 0; transform: scale(.5); }
+.seat-bar.thinking .think-dots { opacity: 1; }
+.seat-bar.thinking .think-dots i { animation: dotWave 1s ease-in-out infinite; }
+.seat-bar.thinking .think-dots i:nth-child(2) { animation-delay: .14s; }
+.seat-bar.thinking .think-dots i:nth-child(3) { animation-delay: .28s; }
+@keyframes dotWave { 0%, 60%, 100% { transform: translateY(1.5px); opacity: .55; } 30% { transform: translateY(-3.5px); opacity: 1; } }
 .seat-bar.you .pawn-chip { background: var(--p1); }
 .seat-bar.opp .pawn-chip { background: var(--p2); }
 .seat-who { display: flex; flex-direction: column; line-height: 1.3; flex: 1; }
@@ -101,13 +112,8 @@ h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacin
 .seat-name .seat-sub { flex: none; margin: 0; }
 .seat-state .pct { margin-right: 6px; } .seat-bar.opp .seat-state .pct { margin: 0 0 0 6px; }
 .seat-state { font-size: 12.5px; color: var(--dim); white-space: nowrap; height: 1.3em; overflow: hidden; text-overflow: ellipsis; display: block; }
-.seat-state #stateYou:not(:empty)::before { content: ' · '; } .seat-state #stateOpp:not(:empty) + #distOpp::before { content: ' · '; }
+.seat-state #stateYou:not(:empty)::before { content: '· '; } .seat-state #stateOpp:not(:empty)::after { content: ' ·'; }
 .seat-state #stateYou:empty, .seat-state #stateOpp:empty { display: none; }
-/* Thinking: three dots that pulse in place: a fixed width, so nothing
-   next to them shifts (the growing "..." used to push the line around and
-   into the wall sticks on phones). */
-#stateOpp.think::after, #stateYou.think::after { content: '•••'; display: inline-block; width: 1.6em; margin-left: 3px; letter-spacing: 1px; text-align: left; animation: thinkPulse 1.1s ease-in-out infinite; }
-@keyframes thinkPulse { 0%,100% { opacity: .25; } 50% { opacity: 1; } }
 .sticks { display: flex; gap: 3px; align-items: center; flex: none; }
 .sticks i { width: 4px; height: 18px; border-radius: 2px; background: var(--wall); }
 .sticks i.used { background: var(--line); }
@@ -262,7 +268,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
 @keyframes hintBlink { from { opacity: .35; } to { opacity: .9; } }
 .wall-bad { fill: var(--danger); pointer-events: none; animation: bad .5s ease-out both; transform-box: fill-box; transform-origin: center; }
 @keyframes bad { 0% { opacity: .9; transform: translateX(0); } 20% { transform: translateX(-3px); } 40% { transform: translateX(3px); } 60% { transform: translateX(-2px); opacity: .8; } 100% { opacity: 0; transform: none; } }
-#stateYou.warn { color: var(--danger); font-weight: 600; }
+#stateYou.warn, #stateOpp.warn { color: var(--danger); font-weight: 600; }
 
 /* action bar: questions that need an answer (wall confirm, undo / rematch requests) */
 /* desktop: over the board's bottom edge; phones: just under the board, never over the pieces */
@@ -305,7 +311,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
 }
 @media (max-width: 480px) {
   .seat-bar { padding: 9px 10px; gap: 8px; }
-  .pawn-chip { width: 14px; height: 14px; }
+  .pawn-chip { width: 24px; height: 24px; } .chip-n { font-size: 12px; }
   .seat-name { font-size: 14px; } .seat-state { font-size: 12px; }
 }
 @container score (max-width: 560px) {
@@ -314,8 +320,6 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   .sticks i { width: 4px; height: 10px; }
   .sticks b { display: none; }
   .seat-state .turn { display: none; }   /* the sliding turn marker says it */
-  .seat-state .think { font-size: 0; }   /* just the dots */
-  .seat-state .think::after { font-size: 12px; margin: 0; }
   .seat-name { font-size: 14px; } .seat-state { font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
@@ -335,13 +339,13 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   <main class="table">
     <div class="score" id="score">
       <div class="seat-bar you" id="barYou">
-        <span class="pawn-chip"></span>
-        <div class="seat-who"><span class="seat-name"><span class="nm" id="labelYou">당신</span><span class="seat-sub" id="subYou" hidden></span></span><span class="seat-state"><b class="pct" id="evYou">50%</b><span id="distYou"></span><span id="stateYou"></span></span></div>
+        <span class="pawn-chip"><b class="chip-n" id="distYou"></b><i class="think-dots" aria-hidden="true"><i></i><i></i><i></i></i></span>
+        <div class="seat-who"><span class="seat-name"><span class="nm" id="labelYou">당신</span><span class="seat-sub" id="subYou" hidden></span></span><span class="seat-state"><b class="pct" id="evYou">50%</b><span id="stateYou"></span></span></div>
         <div class="sticks" id="wallsYou"></div>
       </div>
       <div class="seat-bar opp" id="barOpp">
-        <span class="pawn-chip"></span>
-        <div class="seat-who"><span class="seat-name"><span class="seat-sub" id="subOpp" hidden></span><span class="nm" id="labelOpp">AI</span></span><span class="seat-state"><span id="stateOpp"></span><span id="distOpp"></span><b class="pct" id="evOpp">50%</b></span></div>
+        <span class="pawn-chip"><b class="chip-n" id="distOpp"></b><i class="think-dots" aria-hidden="true"><i></i><i></i><i></i></i></span>
+        <div class="seat-who"><span class="seat-name"><span class="seat-sub" id="subOpp" hidden></span><span class="nm" id="labelOpp">AI</span></span><span class="seat-state"><span id="stateOpp"></span><b class="pct" id="evOpp">50%</b></span></div>
         <div class="sticks" id="wallsAi"></div>
       </div>
       <div class="win-split" aria-hidden="true"></div>
@@ -1652,19 +1656,20 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     let you = '', opp = '', youCls = '', oppCls = '';
     if(gameOver){
       if(w===meSeat) you = '승리'; else opp = '승리';
-    } else if(state.turn===meSeat){
-      you = mySeat===-1 ? '차례' : '내 차례'; youCls = 'turn';
-    } else if(aiThinking){
-      opp = '생각 중'; oppCls = 'think';
-    } else {
-      opp = mode==='online' && mySeat>=0 && !online.oppPresent ? (online.moves.length ? '연결 끊김' : '입장 대기') : '차례';
-      if(opp==='차례') oppCls = 'turn';
+    } else if(state.turn!==meSeat && mode==='online' && mySeat>=0 && !online.oppPresent){
+      // whose turn it is and who's thinking live in the glider and the circles;
+      // the line only says what they can't
+      opp = online.moves.length ? '연결 끊김' : '입장 대기'; oppCls = 'warn';
     }
     if(youNote && youNote.until > Date.now()){ you = youNote.text; youCls = 'warn'; }
     setLine(stateYouEl, you, youCls); setLine(stateOppEl, opp, oppCls);
     const dMe = shortestDist(state, meSeat), dOp = shortestDist(state, 1-meSeat);
-    distYouEl.textContent = gameOver ? '' : `${dMe}칸`;
-    distOppEl.textContent = gameOver ? '' : `${dOp}칸`;
+    setLine(distYouEl, gameOver ? '' : String(dMe), 'chip-n'); setLine(distOppEl, gameOver ? '' : String(dOp), 'chip-n');
+    distYouEl.parentElement.title = `목표까지 ${dMe}칸`; distOppEl.parentElement.title = `목표까지 ${dOp}칸`;
+    // Whoever is to move "thinks" in their circle: the AI while it searches,
+    // a connected online opponent while it's their move.
+    const oppThinks = !gameOver && state.turn!==meSeat && (mode==='ai' ? aiThinking : mode==='online' && mySeat>=0 && online.oppPresent);
+    barOpp.classList.toggle('thinking', oppThinks);
     if(gameOver){ winP0 = w===0 ? 1 : 0; }
     renderEval();
     const newBtn = document.getElementById('newGameBtn');
