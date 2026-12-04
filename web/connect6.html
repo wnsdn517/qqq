@@ -6,74 +6,13 @@
 <title>육목</title>
 <link rel="manifest" href="../manifest.webmanifest">
 <meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../records.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23d9a85b'/%3E%3Cpath d='M16 8v48M32 8v48M48 8v48M8 16h48M8 32h48M8 48h48' stroke='%239c7234' stroke-width='1.5'/%3E%3Ccircle cx='10' cy='54' r='4.2' fill='%2315171c'/%3E%3Ccircle cx='18.8' cy='45.2' r='4.2' fill='%2315171c'/%3E%3Ccircle cx='27.6' cy='36.4' r='4.2' fill='%2315171c'/%3E%3Ccircle cx='36.4' cy='27.6' r='4.2' fill='%2315171c'/%3E%3Ccircle cx='45.2' cy='18.8' r='4.2' fill='%2315171c'/%3E%3Ccircle cx='54' cy='10' r='4.2' fill='%2315171c'/%3E%3Ccircle cx='36' cy='50' r='4.2' fill='%23f3f4f6'/%3E%3Ccircle cx='50' cy='36' r='4.2' fill='%23f3f4f6'/%3E%3C/svg%3E">
 <style>
-:root {
-  color-scheme: light dark;
-  --bg: light-dark(#f3f4f7, #0b0d12);
-  --surface: light-dark(#ffffff, #151922);
-  --surface-2: light-dark(#f0f2f6, #1c212c);
-  --line: light-dark(#e3e6ec, #252b38);
-  --ink: light-dark(#0f1218, #eef1f6);
-  --dim: light-dark(#6a7280, #8c95a6);
-  --p1: light-dark(#2563eb, #5b93ff);
-  --p2: light-dark(#e11d48, #ff5d7a);
-  --wood: light-dark(#dcb06a, #b98a46);
-  --wood-line: rgba(60,40,10,.55);
-  --disc-b: #15171c;
-  --disc-w: #f3f4f6;
-  --shadow: light-dark(0 1px 2px rgba(16,24,40,.06), 0 1px 2px rgba(0,0,0,.4));
-  --board-max: min(560px, max(300px, calc(100svh - 300px)));
-}
-:root[data-theme=light] { color-scheme: light; }
-:root[data-theme=dark] { color-scheme: dark; }
-* { box-sizing: border-box; min-width: 0; }
-html, body { margin: 0; -webkit-tap-highlight-color: transparent; }
-#board, #board * { -webkit-tap-highlight-color: transparent; outline: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
-body {
-  background: var(--bg); color: var(--ink);
-  font: 15px/1.5 system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
-  min-height: 100vh; overflow-x: clip; -webkit-font-smoothing: antialiased;
-  padding: 20px max(14px, env(safe-area-inset-right)) 36px max(14px, env(safe-area-inset-left));
-}
-button { font: inherit; color: inherit; }
-button:focus-visible, a:focus-visible { outline: 2px solid var(--p1); outline-offset: 2px; }
-.app { max-width: var(--board-max); margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
-header { display: flex; align-items: center; gap: 10px; }
-.logo { width: 38px; height: 38px; border-radius: 10px; display: block; flex: none; box-shadow: var(--shadow); transition: transform .15s; }
-.logo:hover { transform: translateY(-1px); }
-.logo svg { width: 100%; height: 100%; display: block; border-radius: inherit; }
-h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacing: -0.01em; flex: 1; }
-.tabs { display: flex; background: var(--surface-2); border-radius: 12px; padding: 4px; gap: 2px; }
-.tabs button { border: 0; background: transparent; padding: 0 14px; border-radius: 9px; cursor: pointer;
-  font-weight: 500; font-size: 14px; min-height: 38px; color: var(--dim); white-space: nowrap; }
-.tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); font-weight: 700; box-shadow: var(--shadow); }
-
-/* players: opponent above the board, you below; the count box is the "clock" */
-.seat-bar { display: flex; align-items: center; gap: 10px; padding: 0 2px; min-height: 44px; }
-.seat-bar.blk { --c: var(--disc-b); } .seat-bar.wht { --c: var(--disc-w); }
-.chip { --chip: 20px; position: relative; width: var(--chip); height: var(--chip); flex: none; }
-.chip .cd { position: absolute; inset: 0; transition: transform .5s cubic-bezier(.45,1.55,.5,1); }
-.chip .cd > i { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(127 127 127 / .45); }
-.seat-bar.thinking .chip .cd { transform: translateX(calc(var(--chip) * -.36)) scale(.3); }
-.seat-bar.thinking .chip .cd:nth-child(2) { transform: scale(.3); transition-delay: .05s; }
-.seat-bar.thinking .chip .cd:nth-child(3) { transform: translateX(calc(var(--chip) * .36)) scale(.3); transition-delay: .1s; }
-.seat-bar.thinking .chip .cd > i { animation: dotWave 1s ease-in-out .45s infinite; }
-.seat-bar.thinking .chip .cd:nth-child(2) > i { animation-delay: .59s; }
-.seat-bar.thinking .chip .cd:nth-child(3) > i { animation-delay: .73s; }
-@keyframes dotWave { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-110%); } }
-.who { display: flex; flex-direction: column; line-height: 1.3; flex: 1; }
-.name { font-weight: 700; font-size: 15px; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
-.sub { font-size: 11.5px; font-weight: 700; color: var(--dim); padding: 1px 6px; border-radius: 6px; background: var(--surface-2); }
-.state { font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 1.3em; }
-.count { flex: none; min-width: 56px; height: 40px; padding: 0 12px; border-radius: 10px; background: var(--surface-2); color: var(--dim);
-  display: grid; place-items: center; font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; transition: background .3s, color .3s; }
-.seat-bar.active .count { background: var(--ink); color: var(--bg); }
-.seat-bar.won .count { background: var(--p1); color: #fff; }
-
-.board-wrap { position: relative; width: 100%; aspect-ratio: 1; }
-#board { width: 100%; height: 100%; display: block; touch-action: manipulation; user-select: none; -webkit-user-select: none; cursor: pointer; }
+/* board-specific only: generic chrome lives in ../common.css */
 .disc { transform-box: fill-box; transform-origin: center; }
 .disc.b { fill: var(--disc-b); }
 .disc.w { fill: var(--disc-w); stroke: rgb(0 0 0 / .3); stroke-width: .8; }
@@ -86,32 +25,9 @@ h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacin
 .ghost.b { fill: rgb(21 23 28 / .45); } .ghost.w { fill: rgb(243 244 246 / .6); }
 .last { fill: var(--p2); pointer-events: none; }
 .winline { stroke: var(--p2); stroke-width: 4; stroke-linecap: round; opacity: .85; pointer-events: none; }
-
-.status { min-height: 44px; display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 6px 12px;
-  border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-weight: 600; }
-.status span { flex: 1; }
-.status.ask { border-color: var(--p2); }
-.controls { display: flex; flex-direction: column; gap: 10px; }
-.row { display: flex; gap: 8px; align-items: center; }
-.btn { border: 1px solid var(--line); border-radius: 11px; padding: 0 16px; min-height: 44px; cursor: pointer; font-weight: 700; font-size: 14px;
-  background: var(--surface); flex: none; transition: background .15s; }
-.btn:hover { background: var(--surface-2); }
-.btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-.btn:disabled { opacity: .45; cursor: default; }
-.btn.grow { flex: 1; }
-.status .btn { min-height: 34px; padding: 0 12px; }
-.seg { display: flex; flex: 1; background: var(--surface-2); border-radius: 11px; padding: 3px; gap: 2px; }
-.seg button { flex: 1; border: 0; background: transparent; border-radius: 8px; min-height: 36px; cursor: pointer; color: var(--dim); font-weight: 600; font-size: 13.5px; }
-.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-weight: 700; }
-.lbl { font-size: 12.5px; color: var(--dim); font-weight: 600; width: 44px; flex: none; }
-details { font-size: 13.5px; color: var(--dim); }
-details summary { cursor: pointer; font-weight: 600; }
-details p { margin: 6px 0 0; }
-@media (max-width: 420px) { .tabs button { padding: 0 11px; } h1 { font-size: 17px; } }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
-<body>
+<body style="--vt-icon: icon-connect6; --vt-title: title-connect6">
 <div class="app">
   <header>
     <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#d9a85b"/><path d="M16 8v48M32 8v48M48 8v48M8 16h48M8 32h48M8 48h48" stroke="#9c7234" stroke-width="1.5"/><circle cx="10" cy="54" r="4.2" fill="#15171c"/><circle cx="18.8" cy="45.2" r="4.2" fill="#15171c"/><circle cx="27.6" cy="36.4" r="4.2" fill="#15171c"/><circle cx="36.4" cy="27.6" r="4.2" fill="#15171c"/><circle cx="45.2" cy="18.8" r="4.2" fill="#15171c"/><circle cx="54" cy="10" r="4.2" fill="#15171c"/><circle cx="36" cy="50" r="4.2" fill="#f3f4f6"/><circle cx="50" cy="36" r="4.2" fill="#f3f4f6"/></svg></a>
@@ -122,36 +38,48 @@ details p { margin: 6px 0 0; }
     </div>
   </header>
 
-  <div class="seat-bar" id="barTop">
-    <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-    <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
-    <div class="count" id="cntTop">0</div>
-  </div>
-  <div class="board-wrap"><svg id="board" viewBox="0 0 400 400" role="img" aria-label="육목 보드"></svg></div>
-  <div class="seat-bar" id="barBot">
-    <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-    <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
-    <div class="count" id="cntBot">0</div>
-  </div>
-
-  <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
-
-  <div class="controls">
-    <div class="row">
-      <button class="btn grow" id="undoBtn">무르기</button>
-      <button class="btn grow" id="newBtn">새 게임</button>
+  <div class="game">
+    <div class="seat-bar" id="barTop">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
+      <div class="count" id="cntTop">0</div>
     </div>
-    <div class="row" id="levelRow"><span class="lbl">난이도</span>
-      <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
-    <div class="row" id="colorRow"><span class="lbl">내 돌</span>
-      <div class="seg" id="colorSeg"><button data-v="1">흑 (먼저)</button><button data-v="-1">백 (나중)</button></div></div>
-    <details><summary>게임 방법</summary>
+    <div class="board-wrap"><svg id="board" viewBox="0 0 400 400" role="img" aria-label="육목 보드"></svg></div>
+    <div class="seat-bar" id="barBot">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot">0</div>
+    </div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row">
+        <button class="btn grow" id="undoBtn">무르기</button>
+        <button class="btn grow" id="newBtn">새 게임</button>
+      </div>
+      <div class="row" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="row" id="colorRow"><span class="lbl">내 돌</span>
+        <div class="seg" id="colorSeg"><button data-v="1">흑 (먼저)</button><button data-v="-1">백 (나중)</button></div></div>
+    </section>
+    <div id="onlineSlot"></div>
+    <section class="panel moves" aria-label="수 기록">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
       <p>바둑판 교차점에 돌을 둡니다. 가로·세로·대각선 중 한 줄로 여섯 개 이상을 먼저 이으면 이깁니다.</p>
       <p>흑은 첫 수에 한 개만 두고, 그 뒤로는 흑과 백이 번갈아 한 턴에 두 개씩 둡니다. 한 턴의 두 번째 돌을 두면 상대 차례예요. 첫 번째 돌로 6목이 완성되면 바로 끝납니다.</p>
       <p>칸을 한 번 누르면 반투명 미리보기 돌이 나오고, 같은 칸을 다시 누르거나 '착수'를 누르면 둡니다. 판이 가득 차면 무승부예요.</p>
       <p>무르기는 한 턴(두 수) 전으로 돌립니다. 첫 번째 돌만 둔 상태에서는 그 돌만 되돌려요.</p>
     </details>
-  </div>
+  </aside>
 </div>
 
 <script>
@@ -171,14 +99,59 @@ function ENGINE() {
   const NW = WIN.length;
   const PW = Array.from({ length: NN }, () => []);
   WIN.forEach((w, i) => w.forEach(s => PW[s].push(i)));
+  // flat copies for the search
+  const WS = new Int16Array(NW * 6); WIN.forEach((w, i) => w.forEach((s, k) => { WS[i * 6 + k] = s; }));
+  const PWO = new Int32Array(NN + 1); for (let s = 0; s < NN; s++) PWO[s + 1] = PWO[s] + PW[s].length;
+  const PWL = new Int16Array(PWO[NN]); for (let s = 0; s < NN; s++) PW[s].forEach((w, k) => { PWL[PWO[s] + k] = w; });
+  // points within distance 2 (candidate neighbourhood)
+  const NHO = new Int32Array(NN + 1), NHT = [];
+  for (let s = 0; s < NN; s++) {
+    const r = (s / N) | 0, c = s % N;
+    for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
+      const rr = r + dr, cc = c + dc;
+      if ((dr || dc) && rr >= 0 && rr < N && cc >= 0 && cc < N) NHT.push(rr * N + cc);
+    }
+    NHO[s + 1] = NHT.length;
+  }
+  const NHL = Int16Array.from(NHT);
   // per-window stone counts (index 0 = black cnt, 1 = white cnt), kept in step with the search board
   const cntB = new Int8Array(NW), cntW = new Int8Array(NW);
   const arr = p => (p === 1 ? cntB : cntW);
   let board = new Int8Array(NN), deadline = 0;
+  // search state: live-window value sums per colour and the neighbourhood stone count
+  let WV = [0, 1, 7, 34, 160, 170, 0], OF = 0.9, DW = 0.85;
+  const NBR = new Int16Array(NN);
+  let sumB = 0, sumW = 0;
+  // Zobrist keys (two independent 32-bit hashes) for the transposition table
+  const ZK = new Int32Array(NN * 2), ZC = new Int32Array(NN * 2);
+  let seed = 0x2545F491;
+  const rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return seed | 0; };
+  for (let i = 0; i < NN * 2; i++) { ZK[i] = rnd(); ZC[i] = rnd(); }
+  let h1 = 0, h2 = 0;
 
-  function load(b) { cntB.fill(0); cntW.fill(0); for (let s = 0; s < NN; s++) if (b[s]) { const a = arr(b[s]); for (const i of PW[s]) a[i]++; } }
-  function put(s, p) { board[s] = p; const a = arr(p); for (const i of PW[s]) a[i]++; }
-  function take(s) { const a = arr(board[s]); for (const i of PW[s]) a[i]--; board[s] = 0; }
+  function contrib(i) {
+    const b = cntB[i], w = cntW[i];
+    if (b && !w) sumB += WV[b]; else if (w && !b) sumW += WV[w];
+  }
+  function uncontrib(i) {
+    const b = cntB[i], w = cntW[i];
+    if (b && !w) sumB -= WV[b]; else if (w && !b) sumW -= WV[w];
+  }
+  function load(b) {
+    board = new Int8Array(NN); cntB.fill(0); cntW.fill(0); NBR.fill(0); sumB = sumW = 0; h1 = h2 = 0;
+    for (let s = 0; s < NN; s++) if (b[s]) put(s, b[s]);
+  }
+  function put(s, p) {
+    board[s] = p; const a = arr(p), z = s * 2 + (p === 1 ? 0 : 1); h1 ^= ZK[z]; h2 ^= ZC[z];
+    for (let k = PWO[s], e = PWO[s + 1]; k < e; k++) { const i = PWL[k]; uncontrib(i); a[i]++; contrib(i); }
+    for (let k = NHO[s], e = NHO[s + 1]; k < e; k++) NBR[NHL[k]]++;
+  }
+  function take(s) {
+    const a = arr(board[s]), z = s * 2 + (board[s] === 1 ? 0 : 1); h1 ^= ZK[z]; h2 ^= ZC[z];
+    for (let k = PWO[s], e = PWO[s + 1]; k < e; k++) { const i = PWL[k]; uncontrib(i); a[i]--; contrib(i); }
+    board[s] = 0;
+    for (let k = NHO[s], e = NHO[s + 1]; k < e; k++) NBR[NHL[k]]--;
+  }
 
   function newBoard() { return new Int8Array(NN); }
   function empties(b) { let n = 0; for (let s = 0; s < NN; s++) if (!b[s]) n++; return n; }
@@ -196,10 +169,9 @@ function ENGINE() {
     return null;
   }
 
-  // score of point s for the owner of `mine` (windows without opponent stones)
+  // ---- 쉬움 (unchanged greedy player) ----
   function side(mine, opp, s) { let v = 0; for (const i of PW[s]) if (opp[i] === 0) v += VAL[mine[i] + 1] - VAL[mine[i]]; return v; }
   function single(p, s) { return side(arr(p), arr(-p), s) + 0.8 * side(arr(-p), arr(p), s); }
-  // empty points within distance 2 of any stone (centre on an empty board)
   function cands() {
     const seen = new Uint8Array(NN), out = [];
     let any = false;
@@ -216,71 +188,6 @@ function ENGINE() {
     return out;
   }
   function ranked(p, list) { return list.map(s => [single(p, s), s]).sort((x, y) => y[0] - x[0]); }
-  function bestOf(p) { const rk = ranked(p, cands()); return rk.length ? rk[0][1] : -1; }
-  // board evaluation for p: live-for-p windows minus 1.1 x live-for-opponent windows
-  function evalFor(p) {
-    const m = arr(p), o = arr(-p); let v = 0;
-    for (let i = 0; i < NW; i++) { const a = m[i], b = o[i]; if (b === 0) v += VAL[a]; else if (a === 0) v -= 1.1 * VAL[b]; }
-    return v;
-  }
-  // windows live for q (no p stones) holding >= 4 q stones
-  function threatsOf(q) {
-    const m = arr(q), o = arr(-q), out = [];
-    for (let i = 0; i < NW; i++) if (m[i] >= 4 && o[i] === 0) out.push(i);
-    return out;
-  }
-  function emptiesIn(w) { return WIN[w].filter(s => !board[s]); }
-
-  // 1. WIN: a live window whose empties fit in this turn
-  function winMoves(p, need) {
-    const m = arr(p), o = arr(-p);
-    let best = null;
-    for (let i = 0; i < NW; i++) if (o[i] === 0 && m[i] >= 6 - need && m[i] < 6) {
-      const e = emptiesIn(i);
-      if (!best || e.length < best.length) best = e;
-    }
-    return best;
-  }
-  // 2. DEFEND: 1 or 2 points that lie in every threat window
-  function killAll(p, T, need) {
-    const L = [...new Set(T.flatMap(w => emptiesIn(w)))];
-    const covers = (s, w) => WIN[w].includes(s);
-    let bs = -1, bv = -Infinity;
-    for (const s of L) if (T.every(w => covers(s, w))) { const v = single(p, s); if (v > bv) { bv = v; bs = s; } }
-    if (bs >= 0) return [bs];
-    if (need >= 2) {
-      let bp = null; bv = -Infinity;
-      for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
-        const a = L[i], b = L[j];
-        if (T.every(w => covers(a, w) || covers(b, w))) { const v = single(p, a) + single(p, b); if (v > bv) { bv = v; bp = [a, b]; } }
-      }
-      if (bp) return bp;
-    }
-    return null;
-  }
-  // no full block possible: greedily cover the most threat windows
-  function partial(p, T, need) {
-    let rem = T.slice(); const out = [];
-    for (let k = 0; k < need && rem.length; k++) {
-      const L = [...new Set(rem.flatMap(w => emptiesIn(w)))];
-      let bs = -1, bc = -1, bv = -Infinity;
-      for (const s of L) {
-        const c = rem.reduce((n, w) => n + (WIN[w].includes(s) ? 1 : 0), 0), v = single(p, s);
-        if (c > bc || (c === bc && v > bv)) { bc = c; bv = v; bs = s; }
-      }
-      if (bs < 0) break;
-      out.push(bs); rem = rem.filter(w => !WIN[w].includes(bs));
-    }
-    return out;
-  }
-  function defend(p, T, need) {
-    const k = killAll(p, T, need);
-    if (!k) return partial(p, T, need);
-    if (k.length >= need) return k;
-    put(k[0], p); const s2 = bestOf(p); take(k[0]);
-    return s2 >= 0 ? [k[0], s2] : k;
-  }
-  // 쉬움: greedy best point, noisy, random pick among the top 6
   function greedy(p, need) {
     const out = [];
     for (let k = 0; k < need; k++) {
@@ -292,47 +199,288 @@ function ENGINE() {
     for (let i = out.length - 1; i >= 0; i--) take(out[i]);
     return out;
   }
-  // opponent q's greedy reply pair; returns q's board evaluation after it
-  function oppReply(q) {
-    const r1 = ranked(q, cands());
-    if (!r1.length) return evalFor(q);
-    const a = r1[0][1]; put(a, q);
-    const r2 = ranked(q, cands());
-    const b = r2.length ? r2[0][1] : -1;
-    if (b >= 0) put(b, q);
-    const v = evalFor(q);
-    if (b >= 0) take(b);
-    take(a);
+
+  // ---- threat-space alpha-beta (보통 / 어려움) ----
+  const WINV = 10000000;
+  let nodes = 0, aborted = false;
+  function timeUp() {
+    if (aborted) return true;
+    if ((++nodes & 63) === 0 && Date.now() > deadline) aborted = true;
+    return aborted;
+  }
+  // a live window for p that p fills this turn (`need` stones), as its empty points, or null
+  function winNow(p, need) {
+    const m = arr(p), o = arr(-p);
+    for (let i = 0; i < NW; i++) if (!o[i] && m[i] >= 6 - need) {
+      const out = []; for (let k = 0; k < 6; k++) { const s = WS[i * 6 + k]; if (!board[s]) out.push(s); }
+      return out;
+    }
+    return null;
+  }
+  // threat windows of q (live, >= 4 stones): how many stones the opponent needs to stop them all (0..3, 3 = cannot)
+  const TW = new Int32Array(NW), TL = new Int16Array(NN), TMARK = new Uint8Array(NN);
+  let ntw = 0, ntl = 0;
+  function collectThreats(q) {
+    const m = arr(q), o = arr(-q); ntw = 0;
+    for (let i = 0; i < NW; i++) if (m[i] >= 4 && !o[i]) TW[ntw++] = i;
+    gatherEmpties();
+  }
+  // threats created by stones at a, b only (q had no threat windows before)
+  function collectThreatsAt(q, a, b) {
+    const m = arr(q), o = arr(-q); ntw = 0;
+    for (let k = PWO[a], e = PWO[a + 1]; k < e; k++) { const i = PWL[k]; if (m[i] >= 4 && !o[i]) TW[ntw++] = i; }
+    if (b >= 0) for (let k = PWO[b], e = PWO[b + 1]; k < e; k++) {
+      const i = PWL[k]; if (m[i] >= 4 && !o[i]) { let dup = false; for (let j = 0; j < ntw; j++) if (TW[j] === i) { dup = true; break; } if (!dup) TW[ntw++] = i; }
+    }
+    gatherEmpties();
+  }
+  function gatherEmpties() {
+    ntl = 0;
+    for (let j = 0; j < ntw; j++) for (let k = 0; k < 6; k++) { const s = WS[TW[j] * 6 + k]; if (!board[s] && !TMARK[s]) { TMARK[s] = 1; TL[ntl++] = s; } }
+    for (let j = 0; j < ntl; j++) TMARK[TL[j]] = 0;
+  }
+  function inWin(s, i) { const o = i * 6; for (let k = 0; k < 6; k++) if (WS[o + k] === s) return true; return false; }
+  function coversAll(s, t) { for (let j = 0; j < ntw; j++) if (!inWin(s, TW[j]) && (t < 0 || !inWin(t, TW[j]))) return false; return true; }
+  function coverCount() {
+    if (!ntw) return 0;
+    for (let j = 0; j < ntl; j++) if (coversAll(TL[j], -1)) return 1;
+    for (let j = 0; j < ntl; j++) for (let k = j + 1; k < ntl; k++) if (coversAll(TL[j], TL[k])) return 2;
+    return 3;
+  }
+  // after collectThreats: single blocking points and blocking pairs
+  function coverSingles() { const out = []; for (let j = 0; j < ntl; j++) if (coversAll(TL[j], -1)) out.push(TL[j]); return out; }
+  function coverPairs() {
+    const out = [];
+    for (let j = 0; j < ntl; j++) for (let k = j + 1; k < ntl; k++) if (coversAll(TL[j], TL[k])) out.push(TL[j], TL[k]);
+    return out;
+  }
+  function hasFour(q) { const m = arr(q), o = arr(-q); for (let i = 0; i < NW; i++) if (m[i] >= 4 && !o[i]) return true; return false; }
+  // move-ordering value of point s for p: own window growth + opponent windows broken
+  function pointVal(p, s) {
+    const m = arr(p), o = arr(-p); let v = 0;
+    for (let k = PWO[s], e = PWO[s + 1]; k < e; k++) {
+      const i = PWL[k], a = m[i], b = o[i];
+      if (!b) v += WV[a + 1] - WV[a]; else if (!a) v += DW * WV[b];
+    }
     return v;
   }
-  // 3. pair choice over the top K candidates (+ one-turn look-ahead)
-  function choosePair(p, need, opt) {
-    const rk = ranked(p, cands());
-    if (!rk.length) return { moves: [], why: '' };
-    if (need === 1) return { moves: [rk[0][1]], why: '' };
-    const top = rk.slice(0, opt.K).map(x => x[1]);
-    const pairs = [];
-    outer: for (let i = 0; i < top.length; i++) for (let j = i + 1; j < top.length; j++) {
-      if (pairs.length && Date.now() > deadline) break outer;
-      const a = top[i], b = top[j];
-      put(a, p); put(b, p); const v = evalFor(p); take(b); take(a);
-      pairs.push({ v, a, b });
+  function evalFor(p) { return p === 1 ? sumB - OF * sumW : sumW - OF * sumB; }
+  const CL = new Int16Array(NN), CV = new Float64Array(NN);
+  // the k best candidate points for p (empty, near stones), excluding x
+  function topPoints(p, k, x) {
+    let n = 0;
+    for (let s = 0; s < NN; s++) if (!board[s] && NBR[s] && s !== x) { CL[n] = s; CV[n] = pointVal(p, s); n++; }
+    if (!n) { for (let s = 0; s < NN; s++) if (!board[s] && s !== x) return [s]; return []; }
+    const out = [];
+    for (let t = 0; t < k && t < n; t++) {
+      let bi = t; for (let j = t + 1; j < n; j++) if (CV[j] > CV[bi]) bi = j;
+      const ts = CL[t], tv = CV[t]; CL[t] = CL[bi]; CV[t] = CV[bi]; CL[bi] = ts; CV[bi] = tv;
+      out.push(CL[t]);
     }
-    if (!pairs.length) { const a = top[0]; put(a, p); const b = bestOf(p); take(a); return { moves: b >= 0 ? [a, b] : [a], why: '' }; }
-    pairs.sort((x, y) => y.v - x.v);
-    let best = pairs[0], why = '';
-    if (opt.look) {
-      why = 'look';
-      let bestSc = -Infinity;
-      for (const pr of pairs.slice(0, opt.look)) {
-        put(pr.a, p); put(pr.b, p);
-        const sc = evalFor(p) - oppReply(-p);
-        take(pr.b); take(pr.a);
-        if (sc > bestSc) { bestSc = sc; best = pr; }
-        if (Date.now() > deadline) break;
+    return out;
+  }
+  // points sharing a window with s (same line, distance <= 5)
+  const LNO = new Int32Array(NN + 1), LNT = [];
+  for (let s = 0; s < NN; s++) {
+    const r = (s / N) | 0, c = s % N;
+    for (const [dr, dc] of DIRS) for (let k = -5; k <= 5; k++) {
+      const rr = r + dr * k, cc = c + dc * k;
+      if (k && rr >= 0 && rr < N && cc >= 0 && cc < N) LNT.push(rr * N + cc);
+    }
+    LNO[s + 1] = LNT.length;
+  }
+  const LNL = Int16Array.from(LNT), BV = new Float64Array(NN), AV = new Float64Array(NN), AM = new Uint8Array(NN), GL = new Int16Array(NN);
+  // ordered list of pairs [a0,b0,a1,b1,...] for p: firsts (or the top k1 points), seconds re-ranked after the first
+  function genPairs(p, firsts, k2, m, k1) {
+    let n = 0;
+    for (let s = 0; s < NN; s++) if (!board[s] && NBR[s]) { GL[n++] = s; BV[s] = pointVal(p, s); }
+    if (!n) { for (let s = 0; s < NN; s++) if (!board[s]) GL[n++] = s; for (let j = 0; j < n; j++) BV[GL[j]] = 0; }
+    if (!firsts) {
+      firsts = [];
+      for (let t = 0; t < k1 && t < n; t++) {
+        let bi = t; for (let j = t + 1; j < n; j++) if (BV[GL[j]] > BV[GL[bi]]) bi = j;
+        const x = GL[t]; GL[t] = GL[bi]; GL[bi] = x; firsts.push(GL[t]);
       }
     }
-    return { moves: [best.a, best.b], why };
+    const seen = new Set(), list = [], pick = [], pv = [];
+    for (const a of firsts) {
+      put(a, p);
+      for (let k = LNO[a], e = LNO[a + 1]; k < e; k++) { const t = LNL[k]; if (!board[t]) { AM[t] = 1; AV[t] = pointVal(p, t); } }
+      // top k2 seconds
+      pick.length = 0; pv.length = 0;
+      for (let j = 0; j < n; j++) {
+        const t = GL[j]; if (t === a) continue;
+        const v = AM[t] ? AV[t] : BV[t];
+        if (pick.length < k2) { pick.push(t); pv.push(v); }
+        else { let mi = 0; for (let q = 1; q < k2; q++) if (pv[q] < pv[mi]) mi = q; if (v > pv[mi]) { pick[mi] = t; pv[mi] = v; } }
+      }
+      for (let k = LNO[a], e = LNO[a + 1]; k < e; k++) AM[LNL[k]] = 0;
+      for (const b of pick) {
+        const key = a < b ? a * NN + b : b * NN + a;
+        if (seen.has(key)) continue; seen.add(key);
+        put(b, p); list.push([evalFor(p), a, b]); take(b);
+      }
+      take(a);
+    }
+    list.sort((x, y) => y[0] - x[0]);
+    const out = []; for (let i = 0; i < list.length && i < m; i++) out.push(list[i][1], list[i][2]);
+    return out;
+  }
+  // pairs for p that create at least two threats (opponent must spend both stones); returns [a,b,threats,...]
+  // (p has no threat window now). Cheap bound first: windows with 3 stones through a or b, plus 2-stone windows holding both.
+  const FA = new Int16Array(NN), FM = new Uint8Array(NN), T3 = new Int8Array(NN), SH = new Int8Array(NN), DONE = new Uint8Array(NN), TCH = new Int16Array(NN * 4);
+  const A3 = new Int16Array(NN), BM = new Uint8Array(NN);
+  // cover count of the threats p would have after stones at a and b (p has no threat window now), without moving
+  function pairThreats(p, a, b) {
+    const m = arr(p), o = arr(-p); ntw = 0;
+    for (let k = PWO[a], e = PWO[a + 1]; k < e; k++) { const i = PWL[k]; if (!o[i] && m[i] + 1 + (inWin(b, i) ? 1 : 0) >= 4) TW[ntw++] = i; }
+    for (let k = PWO[b], e = PWO[b + 1]; k < e; k++) { const i = PWL[k]; if (!o[i] && m[i] >= 3 && !inWin(a, i)) TW[ntw++] = i; }
+    if (ntw < 2) return ntw;
+    board[a] = p; board[b] = p;
+    gatherEmpties();
+    const c = coverCount();
+    board[a] = 0; board[b] = 0;
+    return c;
+  }
+  function forcingPairs(p, minC) {
+    const m = arr(p), o = arr(-p);
+    let na = 0, n3 = 0;
+    for (let i = 0; i < NW; i++) if (!o[i] && m[i] >= 2) {
+      const three = m[i] >= 3;
+      for (let k = 0; k < 6; k++) { const s = WS[i * 6 + k]; if (!board[s]) { if (!FM[s]) { FM[s] = 1; FA[na++] = s; } if (three) { if (!T3[s]) A3[n3++] = s; T3[s]++; } } }
+    }
+    const out = [];
+    for (let x = 0; x < na; x++) {
+      const a = FA[x];
+      let nt = 0;
+      for (let k = PWO[a], e = PWO[a + 1]; k < e; k++) {
+        const i = PWL[k]; if (o[i] || m[i] !== 2) continue;
+        for (let q = 0; q < 6; q++) { const s = WS[i * 6 + q]; if (!board[s] && s !== a) { if (!SH[s]) TCH[nt++] = s; SH[s]++; } }
+      }
+      if (T3[a] || nt) {
+        // partners: points with a 3-window, and points sharing a 2-window with a
+        let nb = 0;
+        for (let j = 0; j < n3; j++) { const b = A3[j]; if (!BM[b]) { BM[b] = 1; TCH[NN + nb++] = b; } }
+        for (let j = 0; j < nt; j++) { const b = TCH[j]; if (!BM[b]) { BM[b] = 1; TCH[NN + nb++] = b; } }
+        for (let j = 0; j < nb; j++) {
+          const b = TCH[NN + j]; BM[b] = 0;
+          if (b === a || DONE[b] || T3[a] + T3[b] + SH[b] < minC) continue;
+          const c = pairThreats(p, a, b);
+          if (c >= minC) out.push(a, b, c);
+        }
+      }
+      for (let j = 0; j < nt; j++) SH[TCH[j]] = 0;
+      DONE[a] = 1;
+    }
+    for (let j = 0; j < na; j++) { const s = FA[j]; FM[s] = 0; T3[s] = 0; DONE[s] = 0; }
+    return out;
+  }
+  // victory by continuous forcing: p to move, neither side has a threat window. Returns the first pair or null.
+  function vcf(p, d) {
+    if (d <= 0 || timeUp()) return null;
+    const vi = (h1 ^ (p === 1 ? 0 : SIDE)) & (VSZ - 1);
+    if (VK[vi] === h2 && VR[vi]) {
+      if (VR[vi] === 2 && VD[vi] <= d) return [VA[vi], VB[vi]];
+      if (VR[vi] === 1 && VD[vi] >= d) return null;
+    }
+    const r = vcfRun(p, d);
+    if (!aborted) { VK[vi] = h2; VD[vi] = d; VR[vi] = r ? 2 : 1; if (r) { VA[vi] = r[0]; VB[vi] = r[1]; } }
+    return r;
+  }
+  function vcfRun(p, d) {
+    const F = forcingPairs(p, d <= 1 ? 3 : 2);
+    for (let i = 0; i < F.length; i += 3) if (F[i + 2] >= 3) return [F[i], F[i + 1]];
+    if (d <= 1) return null;
+    for (let i = 0; i < F.length; i += 3) {
+      const a = F[i], b = F[i + 1];
+      put(a, p); put(b, p);
+      collectThreatsAt(p, a, b);
+      const D = coverPairs();
+      let ok = D.length > 0;
+      for (let j = 0; ok && j < D.length; j += 2) {
+        put(D[j], -p); put(D[j + 1], -p);
+        if (hasFour(-p) || !vcf(p, d - 1)) ok = false;
+        take(D[j + 1]); take(D[j]);
+      }
+      take(b); take(a);
+      if (aborted) return null;
+      if (ok) return [a, b];
+    }
+    return null;
+  }
+  const TSZ = 1 << 20, VSZ = 1 << 18, SIDE = 0x5bd1e995 | 0;
+  let TK = null, TV, TD, TF, TA, TB, VK, VD, VR, VA, VB;
+  function allocTT() {
+    TK = new Int32Array(TSZ); TV = new Float32Array(TSZ); TD = new Int8Array(TSZ); TF = new Uint8Array(TSZ); TA = new Int16Array(TSZ); TB = new Int16Array(TSZ);
+    VK = new Int32Array(VSZ); VD = new Int8Array(VSZ); VR = new Uint8Array(VSZ); VA = new Int16Array(VSZ); VB = new Int16Array(VSZ);
+  }
+  let K1 = 10, K2 = 8, KM = 16, QV = 1, QV1 = 3, MAXPLY = 14, QK2 = 2, QKM = 3;
+  // negamax over whole turns (2 stones); p to move, value for p
+  function negamax(p, depth, alpha, beta, ply) {
+    if (timeUp()) return 0;
+    if (winNow(p, 2)) return WINV - ply;
+    collectThreats(-p);
+    const tc = coverCount();
+    if (tc >= 3) return -(WINV - ply - 1);
+    const ti = (h1 ^ (p === 1 ? 0 : SIDE)) & (TSZ - 1), hk2 = h2;
+    const ttHit = TK[ti] === hk2;
+    if (ttHit && TD[ti] >= depth && depth > 0) {
+      const v = TV[ti], f = TF[ti];
+      if (f === 0) return v;
+      if (f === 1 && v >= beta) return v;
+      if (f === 2 && v <= alpha) return v;
+    }
+    let moves;
+    if (tc === 0) {
+      // right after the root move, look deeper for the opponent's forcing win
+      if (ply === 1 && QV1 && vcf(p, QV1)) return WINV - ply - 2;
+      if (depth <= 0 || ply >= MAXPLY) {
+        if (ply !== 1 && QV && vcf(p, QV)) return WINV - ply - 2;
+        return evalFor(p);
+      }
+      moves = genPairs(p, null, K2, KM, K1);
+    } else if (tc === 2) {
+      const P = coverPairs(); const L = [];
+      for (let i = 0; i < P.length; i += 2) { put(P[i], p); put(P[i + 1], p); L.push([evalFor(p), P[i], P[i + 1]]); take(P[i + 1]); take(P[i]); }
+      L.sort((x, y) => y[0] - x[0]); moves = []; for (const x of L) moves.push(x[1], x[2]);
+    } else {
+      if (ply >= MAXPLY + 4) return evalFor(p) - 500;
+      moves = genPairs(p, coverSingles(), depth <= 0 ? QK2 : K2, depth <= 0 ? QKM : KM);
+    }
+    if (!moves.length) return evalFor(p);
+    if (ttHit && TA[ti] !== TB[ti] && !board[TA[ti]] && !board[TB[ti]]) {
+      const x = TA[ti], y = TB[ti];
+      for (let i = 0; i < moves.length; i += 2) if ((moves[i] === x && moves[i + 1] === y) || (moves[i] === y && moves[i + 1] === x)) {
+        moves[i] = moves[0]; moves[i + 1] = moves[1]; moves[0] = x; moves[1] = y; break;
+      }
+    }
+    const nd = depth - (tc === 0 ? 2 : tc === 1 ? 1 : 0), alpha0 = alpha;
+    let best = -Infinity, ba = moves[0], bb = moves[1];
+    for (let i = 0; i < moves.length; i += 2) {
+      const a = moves[i], b = moves[i + 1];
+      put(a, p); put(b, p);
+      const v = -negamax(-p, nd, -beta, -alpha, ply + 1);
+      take(b); take(a);
+      if (aborted) return 0;
+      if (v > best) { best = v; ba = a; bb = b; }
+      if (v > alpha) alpha = v;
+      if (alpha >= beta) break;
+    }
+    TK[ti] = hk2; TV[ti] = best; TD[ti] = depth; TF[ti] = best <= alpha0 ? 2 : best >= beta ? 1 : 0; TA[ti] = ba; TB[ti] = bb;
+    return best;
+  }
+  // DEFEND fallback when the opponent has more threats than we can stop: cover as many windows as possible
+  function partial(p, need) {
+    const out = [];
+    for (let k = 0; k < need; k++) {
+      collectThreats(-p); if (!ntw) break;
+      let bs = -1, bc = -1;
+      for (let j = 0; j < ntl; j++) { let c = 0; for (let t = 0; t < ntw; t++) if (inWin(TL[j], TW[t])) c++; if (c > bc) { bc = c; bs = TL[j]; } }
+      if (bs < 0) break;
+      put(bs, p); out.push(bs);
+    }
+    for (let i = out.length - 1; i >= 0; i--) take(out[i]);
+    return out;
   }
   // guarantee legal, distinct, empty points (last resort fill)
   function sanitize(list, need) {
@@ -341,22 +489,58 @@ function ENGINE() {
     for (let s = 0; s < NN && out.length < need; s++) if (!board[s] && !out.includes(s)) out.push(s);
     return out;
   }
-  function search(src, p, opt) {
-    board = Int8Array.from(src); load(board);
-    const t0 = Date.now(); deadline = t0 + (opt.time || 2500);
-    const need = opt.need || 2;
-    let moves, why = '';
-    if (opt.greedy) moves = greedy(p, need);
-    else {
-      const wm = winMoves(p, need);
-      if (wm) { moves = wm; why = 'win'; }
-      else {
-        const T = threatsOf(-p);
-        if (T.length) { moves = defend(p, T, need); why = 'defend'; }
-        else { const r = choosePair(p, need, opt); moves = r.moves; why = r.why; }
-      }
+  function think(p, need, opt) {
+    const wm = winNow(p, need);
+    if (wm) return { moves: wm, why: 'win' };
+    collectThreats(-p);
+    const tc = coverCount();
+    if (need === 1) {
+      let n = 0; for (let s = 0; s < NN; s++) if (board[s]) n++;
+      if (!n) return { moves: [CENTER], why: '' };
+      if (tc) return { moves: coverSingles().slice(0, 1).concat(partial(p, 1)).slice(0, 1), why: 'defend' };
+      return { moves: topPoints(p, 1, -1), why: '' };
     }
-    return { moves: sanitize(moves, need), why, ms: Date.now() - t0 };
+    if (tc >= 3) return { moves: partial(p, 2), why: 'defend' };
+    K1 = opt.k1 || 10; K2 = opt.k2 || 8; KM = opt.km || 16; QV = opt.qv ?? 1; QV1 = opt.qv1 ?? 3; QK2 = opt.qk2 || 2; QKM = opt.qkm || 3; MAXPLY = 12;
+    let root;
+    if (tc === 0) {
+      const v = vcf(p, opt.vcf || 3);
+      if (v) return { moves: v, why: 'look' };
+      root = genPairs(p, null, K2 + 2, KM + 8, K1 + 2);
+    } else if (tc === 2) root = coverPairs();
+    else root = genPairs(p, coverSingles(), K2 + 2, KM + 8);
+    if (root.length <= 2) return { moves: root, why: tc ? 'defend' : '' };
+    let bestA = root[0], bestB = root[1], depthDone = 0, score = 0;
+    const order = []; for (let i = 0; i < root.length; i += 2) order.push([root[i], root[i + 1], 0]);
+    for (let d = 1; d <= (opt.depth || 3); d++) {
+      let alpha = -Infinity, ba = -1, bb = -1;
+      for (const mv of order) {
+        put(mv[0], p); put(mv[1], p);
+        const v = -negamax(-p, 2 * d - (tc === 0 ? 2 : tc === 1 ? 1 : 0), -Infinity, -alpha, 1);
+        take(mv[1]); take(mv[0]);
+        if (aborted) break;
+        mv[2] = v;
+        if (v > alpha) { alpha = v; ba = mv[0]; bb = mv[1]; }
+      }
+      if (ba >= 0) { bestA = ba; bestB = bb; score = alpha; }
+      if (aborted) break;
+      depthDone = d;
+      order.sort((x, y) => y[2] - x[2]);
+      if (alpha >= WINV - 100 || alpha <= -(WINV - 100)) break;
+    }
+    return { moves: [bestA, bestB], why: tc ? 'defend' : 'look', depth: depthDone, score };
+  }
+  function search(src, p, opt) {
+    if (opt.wv) WV = opt.wv; if (opt.of) OF = opt.of; if (opt.dw) DW = opt.dw;
+    load(src);
+    const t0 = Date.now(); deadline = t0 + (opt.time || 2500);
+    nodes = 0; aborted = false;
+    const need = opt.need || 2;
+    let r;
+    if (opt.greedy) r = { moves: greedy(p, need), why: '' };
+    else if (!TK) { allocTT(); r = think(p, need, opt); }
+    else r = think(p, need, opt);
+    return { moves: sanitize(r.moves, need), why: r.why, depth: r.depth || 0, score: r.score, nodes, ms: Date.now() - t0 };
   }
   return { newBoard, empties, count, win, search };
 }
@@ -365,8 +549,8 @@ function ENGINE() {
 const E = ENGINE();
 const LEVELS = {
   easy:   { time: 300,  greedy: true },
-  normal: { time: 2500, K: 12 },
-  hard:   { time: 2500, K: 16, look: 6 },
+  normal: { time: 1000 },
+  hard:   { time: 3500 },
 };
 const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
 const N = 19, NN = 361, S = 20, M = 20;
@@ -379,6 +563,10 @@ let humanColor = +store.get('color', '1') === -1 ? -1 : 1;
 let board, turn, need, placed, hist, over, winner, winLine, lastTurn, ghost, aiInfo, asking = false, notice = '';
 let moves = [];   // every stone from the start (online sync replays these)
 let savedColor = humanColor;
+let started = false, gameStart = 0;   // gameStart: for the saved duration
+let view = null;      // history view: { moves, n, replay } while a past position is shown (move list tap, arrow keys, saved record)
+let liveSnap = null;  // the live game, parked while a history view is open
+let loading = false;  // true while an online sync replays stones: a re-sync must not save the game again
 
 // AI worker: built from the engine source so the page never blocks
 let worker = null, reqId = 0, aiTimer = 0, kickTimer = 0, seqTimer = 0, thinking = false;
@@ -397,7 +585,7 @@ worker = makeWorker();
 function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); clearTimeout(kickTimer); clearTimeout(seqTimer); kickTimer = seqTimer = 0; }
 function requestAi() {
   kickTimer = 0;
-  if (over || mode !== 'ai' || turn === humanColor) return;
+  if (over || mode !== 'ai' || turn === humanColor || view) return;   // a history view must not get AI stones
   const id = ++reqId, p = turn, arr = Array.from(board), opt = { ...LEVELS[level], need };
   thinking = true; updateBars();
   const started = Date.now();
@@ -428,7 +616,7 @@ function applyAi(r) {
 // the AI's two stones are played one after another so the human sees both
 function playAi(moves, i) {
   seqTimer = 0;
-  if (over || turn === humanColor) return;
+  if (over || view || turn === humanColor) return;
   let s = moves[i];
   if (s == null || s < 0 || board[s] !== 0) s = firstEmpty();
   if (s < 0) return;
@@ -440,6 +628,7 @@ function firstEmpty() { for (let s = 0; s < NN; s++) if (!board[s]) return s; re
 
 // ---------- rules flow ----------
 function newGame() {
+  view = null; liveSnap = null; started = true; gameStart = Date.now();
   moves = []; notice = '';
   cancelAi();
   board = E.newBoard(); turn = 1; need = 1; placed = []; hist = []; over = false; winner = null; winLine = null;
@@ -448,7 +637,7 @@ function newGame() {
 }
 // a stone is placed by the side to move; the turn ends after `need` stones
 function place(s) {
-  if (over || board[s] !== 0) return false;
+  if (over || view || board[s] !== 0) return false;
   if (!placed.length) hist.push({ board: board.slice(), turn, need, lastTurn, nMoves: moves.length });   // turn-start snapshot for 무르기
   const p = turn;
   board[s] = p; placed.push(s); ghost = null; moves.push(s); notice = '';
@@ -456,6 +645,7 @@ function place(s) {
   if (w || !E.empties(board)) {
     winner = w ? p : 0; winLine = w || null; over = true;
     lastTurn = { p, stones: placed.slice() }; placed = [];
+    if (!loading) saveRecord();
     render({ s }); return true;
   }
   if (placed.length >= need) {
@@ -471,6 +661,7 @@ function advance(fresh, anim) {
 }
 // 무르기: undo the whole turn (or the single placed stone of the current turn)
 function undo() {
+  if (view) { if (view.replay) return; exitView(); }
   if (!hist.length) return;
   cancelAi(); asking = false; ghost = null;
   if (mode === 'ai') {
@@ -485,7 +676,95 @@ function undo() {
   render();
 }
 const colorName = c => c === 1 ? '흑' : '백';
-const isHumanTurn = () => !over && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
+const isHumanTurn = () => !over && !view && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
+
+// ---------- play records ----------
+function saveRecord() {
+  const local = mode === 'local';
+  const result = winner === 0 ? 'draw' : local ? (winner === 1 ? 'p1' : 'p2') : (winner === humanColor ? 'win' : 'loss');
+  const rec = Records.save({
+    game: 'connect6', mode, level: mode === 'ai' ? level : null, you: local ? null : humanColor,
+    result, reason: winner === 0 ? 'full' : 'six', moveCount: moves.length, moves: moves.slice(),
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  if (rec) renderRecords();
+}
+function renderRecords() {
+  const recs = Records.list('connect6');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    href: r => `./#replay=${r.id}`,
+    onDelete: r => { if (confirm('이 기록을 삭제할까요?')) { Records.remove('connect6', r.id); renderRecords(); } },
+    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
+  });
+}
+
+// ---------- turns and history view: move list taps, arrow keys, saved records ----------
+// Stone i (0-based) belongs to turn 1 + ceil(i / 2): turn 1 is black's single stone, then two stones per turn.
+// Positions are rebuilt from the stone list, so no board state is stored per move.
+const turnOf = i => 1 + Math.ceil(i / 2);
+const colorOf = i => turnOf(i) % 2 === 1 ? 1 : -1;
+const ptName = s => String.fromCharCode(97 + (s % N)) + (((s / N) | 0) + 1);
+function turnsOf(list) {   // array of turns, each an array of stones
+  const out = [];
+  for (let i = 0; i < list.length; i++) { const t = turnOf(i) - 1; if (!out[t]) out[t] = []; out[t].push(list[i]); }
+  return out;
+}
+function stateAfter(list, n) {
+  const b = E.newBoard();
+  for (let i = 0; i < n; i++) b[list[i]] = colorOf(i);
+  if (!n) return { board: b, lastTurn: null, winLine: null };
+  const i = n - 1, t = turnOf(i), start = t === 1 ? 0 : 2 * t - 3;
+  return { board: b, lastTurn: { p: colorOf(i), stones: list.slice(start, n) }, winLine: E.win(b, list[i], colorOf(i)) };
+}
+function snap() {
+  return started ? { board: board.slice(), turn, need, placed: placed.slice(), hist: hist.slice(), over, winner, winLine, lastTurn, ghost, aiInfo, asking, notice, moves: moves.slice() } : null;
+}
+// show the position after n stones of the viewed list; n = last stone while live shows the live game
+function showAt(n) {
+  if (!view) {
+    if (n >= moves.length) return;
+    liveSnap = snap();
+    view = { moves: moves.slice(), replay: null, n: moves.length };
+  }
+  n = Math.max(0, Math.min(n, view.moves.length));
+  if (!view.replay && n === view.moves.length) return exitView();
+  view.n = n;
+  const st = stateAfter(view.moves, n);
+  board = st.board; lastTurn = st.lastTurn; winLine = st.winLine; placed = []; ghost = null;
+  render();
+}
+// move list rows are turns: tapping a turn shows the position after its last stone
+function showTurn(k) { const total = (view ? view.moves : moves).length; showAt(Math.min(2 * k - 1, total)); }
+function openReplay(rec) {
+  if (!view) liveSnap = snap();
+  view = { replay: rec, moves: rec.moves.slice(), n: rec.moves.length };
+  notice = '';
+  showAt(view.n);
+}
+// leave a history view: a parked live game comes back as it was; a replay with no live game starts a new one
+function exitView() {
+  if (!view) return;
+  const was = view, s = liveSnap;
+  view = null; liveSnap = null;
+  if (was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+  if (!s) return newGame();
+  ({ board, turn, need, placed, hist, over, winner, winLine, lastTurn, ghost, aiInfo, asking, notice } = s);
+  moves = s.moves;
+  render();
+  if (mode === 'ai' && !over && turn !== humanColor) requestAi();
+}
+// #replay=<id> opens a saved record read-only; returns false when the hash is not a replay link
+function openFromHash() {
+  const m = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash);
+  if (!m) return false;
+  const rec = Records.find('connect6', m[1]);
+  if (rec && Array.isArray(rec.moves)) { openReplay(rec); return true; }
+  if (!started) newGame();
+  notice = '저장된 기록을 찾을 수 없어요';
+  render();
+  return true;
+}
 
 // ---------- rendering ----------
 const NS = 'http://www.w3.org/2000/svg';
@@ -513,34 +792,48 @@ function render(anim) {
   if (lastTurn) for (const s of lastTurn.stones) { const [x, y] = xy(s); el('circle', { cx: x, cy: y, r: 2.6, class: 'last' }); }
   if (ghost != null && board[ghost] === 0 && isHumanTurn() && !asking) { const [x, y] = xy(ghost); el('circle', { cx: x, cy: y, r: 9, class: 'ghost ' + (turn === 1 ? 'b' : 'w') }); }
   if (winLine) { const [x1, y1] = xy(winLine.a), [x2, y2] = xy(winLine.b); el('line', { x1, y1, x2, y2, class: 'winline' }); }
-  updateBars(); updateStatus();
+  updateBars(); updateStatus(); renderMoves();
+  $('undoBtn').disabled = mode === 'online' || !!(view && view.replay);
+}
+function renderMoves() {
+  const list = view ? view.moves : moves, cur = view ? view.n : moves.length;
+  $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}수`;
+  // one row per turn: "3. 흑 j10 k11" (turn numbers are the row numbers; odd turns are black)
+  const current = cur ? turnOf(cur - 1) : 0;
+  MoveList.render($('moveList'), turnsOf(list), (st, i) => ({ t: `${i % 2 === 0 ? '흑' : '백'} ${st.map(ptName).join(' ')}` }), current, showTurn);
 }
 function seatColors() { const bot = mode === 'local' ? 1 : humanColor; return { bot, top: -bot }; }
 function updateBars() {
   const { bot, top } = seatColors();
   const nb = E.count(board, 1), nw = E.count(board, -1);
+  const fin = over && !view;   // while reviewing, the bars show the reviewed position, not the result
   for (const [key, c] of [['Top', top], ['Bot', bot]]) {
     const bar = $('bar' + key);
-    bar.className = 'seat-bar ' + (c === 1 ? 'blk' : 'wht') + (!over && turn === c ? ' active' : '') + (over && winner === c ? ' won' : '')
-      + (thinking && turn === c && mode === 'ai' && c !== humanColor ? ' thinking' : '');
+    bar.className = 'seat-bar ' + (c === 1 ? 'blk' : 'wht') + (!over && !view && turn === c ? ' active' : '') + (fin && winner === c ? ' won' : '')
+      + (thinking && turn === c && mode === 'ai' && c !== humanColor && !view ? ' thinking' : '');
     $('cnt' + key).textContent = c === 1 ? nb : nw;
     const isAi = mode === 'ai' && c !== humanColor;
     $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : mode === 'online' && c !== humanColor ? '상대' : '나';
     const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : colorName(c);
     let st = '';
-    if (over) st = winner === c ? '승리' : winner === 0 ? '무승부' : '';
-    else if (turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
-    if (isAi && aiInfo && !over) st = st ? st + ' · ' + aiInfo : aiInfo;
+    if (fin) st = winner === c ? '승리' : winner === 0 ? '무승부' : '';
+    else if (!view && turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
+    if (isAi && aiInfo && !fin && !view) st = st ? st + ' · ' + aiInfo : aiInfo;
     $('state' + key).textContent = st;
   }
 }
 function updateStatus() {
   const box = $('status'), t = $('statusText'), b = $('statusBtns');
   b.textContent = ''; box.classList.toggle('ask', !!asking);
+  if (view) {
+    t.textContent = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.moves.length}`;
+    addBtn(b, view.replay ? '되돌아가기' : '최신으로', exitView, true);
+    return;
+  }
   if (asking) {
     t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
     addBtn(b, '취소', () => { asking = false; render(); });
-    addBtn(b, '새 게임', () => newGame(), true);
+    addBtn(b, '새 게임', () => { const f = asking; asking = false; typeof f === 'function' ? f() : newGame(); }, true);
     return;
   }
   if (over) {
@@ -576,7 +869,10 @@ svg.addEventListener('click', e => {
 });
 $('undoBtn').onclick = undo;
 $('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
-function askNew() { if (hist.length && !over) { asking = true; render(); } else newGame(); }
+function askNew(then) {
+  exitView();
+  if (hist.length && !over) { asking = then || true; render(); } else (then || newGame)();
+}
 $('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
 function syncControls() {
   $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
@@ -586,31 +882,42 @@ function syncControls() {
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
   for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanColor);
 }
-function setMode(m) { if (m === mode) return; const fromOnline = mode === 'online'; if (fromOnline) { humanColor = savedColor; hist = []; } mode = m; store.set('mode', m); syncControls(); newGame(); }
+function setMode(m) { if (m === mode) return; const fromOnline = mode === 'online'; if (fromOnline) { humanColor = savedColor; hist = []; } askNew(() => { mode = m; store.set('mode', m); syncControls(); newGame(); }); }
 $('tabAi').onclick = () => setMode('ai');
 $('tabLocal').onclick = () => setMode('local');
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); updateBars(); };
 $('colorSeg').onclick = e => {
   const v = +e.target.dataset?.v; if (!v || v === humanColor) return;
-  humanColor = v; store.set('color', v); syncControls(); newGame();
+  askNew(() => { humanColor = v; store.set('color', v); syncControls(); newGame(); });
 };
+// arrow keys step through the stones (Home / End jump); ignored while typing in a field
+addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  const total = (view ? view.moves : moves).length, cur = view ? view.n : total;
+  const n = e.key === 'ArrowLeft' ? cur - 1 : e.key === 'ArrowRight' ? cur + 1 : e.key === 'Home' ? 0 : total;
+  if (n < 0 || n > total || n === cur || (!view && n === total)) return;
+  e.preventDefault(); showAt(n);
+});
+addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
 
 if (mode === 'online') mode = 'ai';
 syncControls();
-newGame();
+renderRecords();
+if (!openFromHash()) newGame();
 </script>
 <script src="../online.js"></script>
 <script>
 Online.mount({
   id: 'connect6', colors: [1, -1], colorName,
   enter(c) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); newGame(); },
-  load(ms) { newGame(); for (const m of ms) place(m); },
-  play: m => place(m),
+  load(ms) { exitView(); loading = true; try { newGame(); for (const m of ms) place(m); } finally { loading = false; } },
+  play: m => { exitView(); return place(m); },
   moves: () => moves.slice(),
   notice(t) { notice = t; render(); },
 });
-// keep the status line in step with the connection
-setInterval(() => { if (mode === 'online') updateStatus(); }, 1000);
+// keep the status line in step with the connection (not while a history view is open: its buttons must stay clickable)
+setInterval(() => { if (mode === 'online' && !view) updateStatus(); }, 1000);
 </script>
 </body>
 </html>
