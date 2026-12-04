@@ -66,7 +66,7 @@
 .hw { transition: opacity .3s; }
 </style>
 </head>
-<body style="--vt-icon: icon-quoridor; --vt-title: title-quoridor">
+<body class="setup" style="--vt-icon: icon-quoridor; --vt-title: title-quoridor">
 <div class="app">
   <header>
     <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#1c2130"/><g fill="#33405a"><rect x="7" y="7" width="14" height="14" rx="3.5"/><rect x="25" y="7" width="14" height="14" rx="3.5"/><rect x="43" y="7" width="14" height="14" rx="3.5"/><rect x="7" y="25" width="14" height="14" rx="3.5"/><rect x="25" y="25" width="14" height="14" rx="3.5"/><rect x="43" y="25" width="14" height="14" rx="3.5"/><rect x="7" y="43" width="14" height="14" rx="3.5"/><rect x="25" y="43" width="14" height="14" rx="3.5"/><rect x="43" y="43" width="14" height="14" rx="3.5"/></g><circle cx="32" cy="14" r="5.2" fill="#ff5d7a"/><circle cx="32" cy="50" r="5.2" fill="#5b93ff"/><rect x="24" y="39.5" width="34" height="5" rx="2.5" fill="#f6c453"/></svg></a>
@@ -94,15 +94,17 @@
 
   <aside class="rail">
     <section class="panel controls">
-      <div class="row">
+      <div class="row play-only">
         <button class="btn grow" id="undoBtn">무르기</button>
         <button class="btn grow" id="newBtn">새 게임</button>
       </div>
-      <div class="row" id="levelRow"><span class="lbl">난이도</span>
+      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
         <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">강함</button></div></div>
-      <div class="row" id="colorRow"><span class="lbl">선공</span>
+      <div class="row setup-only" id="colorRow"><span class="lbl">선공</span>
         <div class="seg" id="colorSeg"><button data-v="0">내가 먼저</button><button data-v="1">AI가 먼저</button></div></div>
-      <div class="row">
+      <p class="setup-note setup-only" id="setupNote" hidden></p>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
+      <div class="row play-only">
         <button class="btn grow" id="hintBtn" title="AI가 추천하는 수를 보드에 표시">힌트</button>
         <button class="btn grow" id="rotateBtn" title="보드 돌리기">보드 돌리기</button>
       </div>
@@ -1388,7 +1390,7 @@
   // The one entry point for a move: taps, the AI's reply, a move from the
   // network and a stored record all come through here. Takes a move code.
   function play(code){
-    if(view || gameOver) return false;
+    if(view || gameOver || isSetup()) return false;
     const mv = decodeMove(code);
     if(!mv || !isLegal(state, mv)) return false;
     const seat = state.turn, from = {...state.pawns[seat]};
@@ -1432,7 +1434,7 @@
     if(rec) renderRecords();
   }
   // A fresh board for the current mode: no pending AI reply, no history view.
-  function resetBoard(){
+  function resetBoard(quiet){
     view = null; liveState = null;
     aiTok++; aiThinking = false;
     state = newState(); gameOver = false; pendingWall = null; posHistory = []; lastMove = null;
@@ -1440,7 +1442,7 @@
     setToast(''); notice = '';
     winP0 = 0.5; ratedDone = false; lastEloChange = null; rated = true;
     gameStart = Date.now();
-    refreshLegalWalls(); refreshAll();
+    if(!quiet){ refreshLegalWalls(); refreshAll(); }
   }
   // Replays a move list onto a fresh board (undo, online sync): no AI, no record.
   function rebuild(list){
@@ -1463,7 +1465,15 @@
       if(mv) play(encodeMove(mv)); else refreshAll();
     });
   }
-  function restartOffline(){ if(mode === 'local') resetBoard(); else startAiGame(); }
+  // settings card (body.setup): no game runs (no AI move, no timer) until 시작
+  function isSetup(){ return document.body.classList.contains('setup'); }
+  function setSetupNote(t){ const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
+  function toSetup(){
+    aiTok++; aiThinking = false; setSetupNote('');
+    resetBoard(true);                                   // state now; the board is drawn inside the transition
+    Setup.enter(() => { syncControls(); refreshLegalWalls(); refreshAll(); });
+  }
+  function startNew(){ setSetupNote(''); Setup.leave(mode === 'local' ? startLocalGame : startAiGame); }
   function startAiGame(){
     mode = 'ai';
     mySeat = aiFirst ? 1 : 0;
@@ -1481,13 +1491,13 @@
   // New game: a game in progress is never thrown away by one tap.
   function askNew(then){
     exitView();
-    const go = then || restartOffline;
+    const go = then || toSetup;
     if(moveList.length && !gameOver){ asking = go; refreshAll(); }
     else go();
   }
   function setMode(m){
     if(m === mode) return;
-    askNew(() => { if(m === 'local') startLocalGame(); else startAiGame(); });
+    askNew(() => { mode = m; toSetup(); });
   }
   function syncControls(){
     $('tabAi').setAttribute('aria-selected', mode === 'ai');
@@ -1495,6 +1505,7 @@
     if(mode === 'online'){ $('tabAi').setAttribute('aria-selected', 'false'); $('tabLocal').setAttribute('aria-selected', 'false'); }
     levelRow.hidden = colorRow.hidden = mode !== 'ai';
     hintBtn.hidden = mode !== 'ai';
+    $('startBtn').hidden = mode === 'online';   // online: the lobby is the setup
     undoBtn.disabled = mode === 'online';
     for(const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === aiLevelKey);
     for(const b of $('colorSeg').children) b.setAttribute('aria-pressed', (+b.dataset.v === 1) === aiFirst);
@@ -1517,7 +1528,8 @@
     refreshLegalWalls(); refreshAll();
   }
   function openReplay(rec){
-    if(!view) liveState = {state, lastMove};
+    if(!view) liveState = isSetup() ? null : {state, lastMove};
+    document.body.classList.remove('setup');            // a saved record skips the settings card
     view = {codes: rec.moves.slice(), replay: rec, n: rec.moves.length};
     showAt(view.n);
   }
@@ -1527,7 +1539,8 @@
     const was = view;
     view = null;
     if(was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
-    if(liveState){ state = liveState.state; lastMove = liveState.lastMove; }
+    if(!liveState) return toSetup();                    // no game was parked: back to the settings card
+    state = liveState.state; lastMove = liveState.lastMove;
     liveState = null;
     aiTok++; aiThinking = false;
     refreshLegalWalls(); refreshAll();
@@ -1539,8 +1552,8 @@
     if(!m) return false;
     const rec = Records.find('quoridor', m[1]);
     if(rec && Array.isArray(rec.moves)){ openReplay(rec); return true; }
-    notice = '저장된 기록을 찾을 수 없어요';
-    refreshAll();
+    if(isSetup()) setSetupNote('저장된 기록을 찾을 수 없어요');
+    else { notice = '저장된 기록을 찾을 수 없어요'; refreshAll(); }
     return true;
   }
 
@@ -1570,13 +1583,10 @@
   };
   $('colorSeg').onclick = e => {
     const v = e.target.dataset?.v; if(v === undefined) return;
-    const first = v === '1';
-    if(first === aiFirst) return;
-    aiFirst = first;
-    if(moveList.length && !gameOver){ syncControls(); setToast(aiFirst ? '다음 판부터 AI가 먼저 둬요' : '다음 판부터 내가 먼저 둬요'); return; }
-    startAiGame();
-    setToast(aiFirst ? 'AI가 먼저 둡니다' : '내가 먼저 둡니다');
+    aiFirst = v === '1';                                // read when 시작 starts the game
+    syncControls();
   };
+  $('startBtn').onclick = startNew;
   hintBtn.onclick = () => {
     if(mode !== 'ai' || !isMyTurn()) return;
     rated = false;
@@ -1690,13 +1700,18 @@
   function start(){
     svg.appendChild(layer);
     applyRotation();
-    resetBoard();
+    resetBoard();                                       // the page opens on the settings card (body.setup)
     syncControls();
     renderRecords();
     // online play: the shared module draws its own tab and panel (rail slot)
     Online.mount({
       id: 'quoridor', colors: [0, 1], colorName,
-      enter(c){ mode = 'online'; mySeat = c; applyRotation(); resetBoard(); syncControls(); },
+      enter(c, lobby){
+        mode = 'online'; mySeat = c; applyRotation();
+        if(lobby) return toSetup();
+        resetBoard(true);
+        Setup.leave(() => { syncControls(); refreshLegalWalls(); refreshAll(); });
+      },
       load(ms){ rebuild(ms); analyze(); },
       play: m => { exitView(); return play(m); },
       moves: () => codes(),
