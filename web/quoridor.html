@@ -49,7 +49,7 @@ body {
 button { font: inherit; color: inherit; }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--p1); outline-offset: 2px; }
 
-:root { --board-max: min(680px, max(300px, calc(100dvh - var(--board-chrome, 236px)))); }
+:root { --board-max: min(680px, max(300px, calc(100dvh - var(--board-chrome, 206px)))); }
 .app { max-width: 1120px; margin: 0 auto; display: grid; gap: 20px 28px;
   grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
 header { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; align-items: center; gap: 12px 10px; }
@@ -65,12 +65,22 @@ h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacin
 
 /* ---------- board column ---------- */
 .table { display: flex; flex-direction: column; gap: 12px; align-items: center; }
-.score { container: score / inline-size; width: 100%; max-width: var(--board-max); display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; }
-.seat-bar { display: flex; align-items: center; gap: 10px;
-  padding: 10px 14px; border-radius: var(--radius); background: var(--surface);
-  box-shadow: var(--shadow); border: 1px solid var(--line); transition: border-color .2s, background .2s; }
-.seat-bar.you.active { border-color: var(--p1); background: linear-gradient(var(--p1-soft), var(--p1-soft)), var(--surface); }
-.seat-bar.opp.active { border-color: var(--p2); background: linear-gradient(var(--p2-soft), var(--p2-soft)), var(--surface); }
+/* One scoreboard card: the win chance is the split between the two halves
+   (your colour fills from the left, the opponent's from the right). */
+@property --win { syntax: '<percentage>'; inherits: true; initial-value: 50%; }
+.score { --win: 50%; container: score / inline-size; position: relative; width: 100%; max-width: var(--board-max);
+  display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); overflow: hidden;
+  border-radius: var(--radius); border: 1px solid var(--line); box-shadow: var(--shadow);
+  background: linear-gradient(90deg, var(--p1-soft) 0 var(--win), var(--p2-soft) var(--win) 100%), var(--surface);
+  transition: --win .7s cubic-bezier(.2,.8,.2,1); }
+.win-split { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; pointer-events: none;
+  background: linear-gradient(90deg, var(--p1) 0 var(--win), var(--p2) var(--win) 100%); }
+.seat-bar { position: relative; display: flex; align-items: center; gap: 10px; padding: 10px 14px 13px; }
+.seat-bar::after { content: ''; position: absolute; inset: 6px; border-radius: 12px; opacity: 0; transition: opacity .25s;
+  box-shadow: inset 0 0 0 2px var(--c); pointer-events: none; }
+.seat-bar.you { --c: var(--p1); } .seat-bar.opp { --c: var(--p2); }
+.seat-bar.active::after { opacity: .9; }
+.pct { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--c); }
 .pawn-chip { width: 18px; height: 18px; border-radius: 50%; flex: none; }
 .seat-bar.you .pawn-chip { background: var(--p1); }
 .seat-bar.opp .pawn-chip { background: var(--p2); }
@@ -207,6 +217,20 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
 .log .mv i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .log .mv.s0 i { background: var(--p1); } .log .mv.s1 i { background: var(--p2); }
 .log-empty { color: var(--dim); font-size: 13px; grid-column: 1 / -1; }
+.nag { font-weight: 800; font-size: 12.5px; margin-left: 1px; animation: fadeIn .3s ease; }
+.nag.n-bb { color: #14b8a6; } .nag.n-b { color: #22c55e; } .nag.n-bq { color: #60a5fa; }
+.nag.n-qb { color: #eab308; } .nag.n-q { color: #f97316; } .nag.n-qq { color: var(--danger); }
+.nag-legend { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 10px; font-size: 11.5px; color: var(--dim); }
+.nag-legend .nag { margin: 0 3px 0 0; }
+.panel.compact { padding: 8px; }
+.seg.mini { padding: 2px; } .seg.mini button { min-height: 34px; font-size: 13px; }
+.panel.compact .icon-btn { width: 38px; min-height: 38px; border-radius: 10px; }
+.icon-btn[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.hint-mark { fill: #f5b400; pointer-events: none; animation: hintBlink 1.1s ease-in-out infinite alternate; }
+@keyframes hintBlink { from { opacity: .35; } to { opacity: .9; } }
+.wall-bad { fill: var(--danger); pointer-events: none; animation: bad .5s ease-out both; transform-box: fill-box; transform-origin: center; }
+@keyframes bad { 0% { opacity: .9; transform: translateX(0); } 20% { transform: translateX(-3px); } 40% { transform: translateX(3px); } 60% { transform: translateX(-2px); opacity: .8; } 100% { opacity: 0; transform: none; } }
+#stateYou.warn { color: var(--danger); font-weight: 600; }
 
 /* action bar: questions that need an answer (wall confirm, undo / rematch requests) */
 /* desktop: over the board's bottom edge; phones: just under the board, never over the pieces */
@@ -239,7 +263,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
 
 @media (max-width: 900px) {
   .actbar { bottom: auto; top: calc(100% + 8px); }
-  .rail .game-actions { order: -1; margin-top: 60px; }
+  .rail .game-actions { order: -1; }
   .app { grid-template-columns: minmax(0,1fr); }
   .rail { position: static; }
 }
@@ -268,22 +292,18 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   </header>
 
   <main class="table">
-    <div class="score">
+    <div class="score" id="score">
       <div class="seat-bar you" id="barYou">
         <span class="pawn-chip"></span>
-        <div class="seat-who"><span class="seat-name" id="labelYou">당신</span><span class="seat-state"><span id="distYou"></span><span id="stateYou"></span></span></div>
+        <div class="seat-who"><span class="seat-name"><span id="labelYou">당신</span> <b class="pct" id="evYou">50%</b></span><span class="seat-state"><span id="distYou"></span><span id="stateYou"></span></span></div>
         <div class="sticks" id="wallsYou"></div>
       </div>
       <div class="seat-bar opp" id="barOpp">
         <span class="pawn-chip"></span>
-        <div class="seat-who"><span class="seat-name" id="labelOpp">AI</span><span class="seat-state"><span id="distOpp"></span><span id="stateOpp"></span></span></div>
+        <div class="seat-who"><span class="seat-name"><b class="pct" id="evOpp">50%</b> <span id="labelOpp">AI</span></span><span class="seat-state"><span id="distOpp"></span><span id="stateOpp"></span></span></div>
         <div class="sticks" id="wallsAi"></div>
       </div>
-    </div>
-    <div class="evalbar" aria-live="polite">
-      <span class="ev-you" id="evYou">50%</span>
-      <div class="ev-track"><div class="ev-fill" id="evFill"></div><span class="ev-mid"></span></div>
-      <span class="ev-opp" id="evOpp">50%</span>
+      <div class="win-split" aria-hidden="true"></div>
     </div>
     <div class="board-wrap">
       <div class="toast" id="toast" role="status"></div>
@@ -310,19 +330,23 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   </main>
 
   <aside class="rail">
-    <section class="panel" id="aiControls">
-      <h3>AI 난이도</h3>
+    <section class="panel compact" id="aiControls">
       <div class="row">
-        <div class="seg" id="difficultySeg" style="flex:1">
+        <div class="seg mini" id="difficultySeg" style="flex:1" role="group" aria-label="AI 난이도">
           <button data-level="easy">쉬움</button>
           <button data-level="normal" aria-pressed="true">보통</button>
           <button data-level="hard">강함</button>
         </div>
+        <button class="btn icon-btn" id="hintBtn" title="힌트: AI가 추천하는 수" aria-label="힌트">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg>
+        </button>
+        <button class="btn icon-btn" id="sideBtn" title="AI가 먼저 두기" aria-label="AI가 먼저 두기" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3"/></svg>
+        </button>
         <button class="btn icon-btn" id="rotateBtn" title="보드 회전" aria-label="보드 회전">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>
         </button>
       </div>
-      <p class="hint">칸 가운데를 누르면 이동, 칸 사이 홈을 누르면 벽이에요. 터치에서는 미리보기가 뜨면 설치를 누르거나 한 번 더 탭하세요.</p>
     </section>
 
     <section class="panel" id="onlineCard" hidden>
@@ -366,8 +390,9 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     </div>
 
     <section class="panel">
-      <h3>기보</h3>
+      <h3>기보 <span>수 평가는 AI 분석 기준</span></h3>
       <div class="log" id="log"></div>
+      <div class="nag-legend"><span><b class="nag n-bb">!!</b>묘수</span><span><b class="nag n-b">!</b>좋은 수</span><span><b class="nag n-bq">!?</b>흥미로운 수</span><span><b class="nag n-qb">?!</b>의문수</span><span><b class="nag n-q">?</b>실수</span><span><b class="nag n-qq">??</b>대실수</span></div>
     </section>
   </aside>
 </div>
@@ -914,7 +939,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   const stateOppEl = document.getElementById('stateOpp');
   const overlayEl = document.getElementById('overlay');
   const inviteEl = document.getElementById('invite');
-  const evFill = document.getElementById('evFill'), evYou = document.getElementById('evYou'), evOpp = document.getElementById('evOpp');
+  const scoreEl = document.getElementById('score'), evYou = document.getElementById('evYou'), evOpp = document.getElementById('evOpp');
   const distYouEl = document.getElementById('distYou'), distOppEl = document.getElementById('distOpp');
   const undoBtn = document.getElementById('undoBtn');
   const wallsYouEl = document.getElementById('wallsYou');
@@ -944,6 +969,13 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   let winP0 = 0.5;            // live win chance for seat 0
   let toastTimer = null;
   let resigned = null;        // seat that resigned this game (online)
+  let evals = [];             // evals[i] = {p0, best}: analysis of the position before move i
+  let logItems = [];          // log <span> of move i, for its annotation
+  let hintMove = null;        // {mv, at}: suggested move shown on the board
+  let badWall = null;         // {r,c,o,key}: rejected wall tap, flashed red
+  let youNote = null;         // {text, until}: short message on your seat line
+  let aiFirst = false;        // AI mode: the AI takes the first move (seat 0)
+  const aiSeat = () => 1 - mySeat;
   function resultWinner(){ const w = winner(state); return w!==null ? w : resigned!==null ? 1-resigned : null; }
 
   function wallKey(r,c,o){ return r+','+c+','+o; }
@@ -985,19 +1017,49 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     const meSeat = mySeat===1 ? 1 : 0;
     const pMe = meSeat===0 ? winP0 : 1-winP0;
     const pct = Math.round(pMe*100);
-    evFill.style.width = pct + '%';
+    scoreEl.style.setProperty('--win', pct + '%');
     evYou.textContent = pct + '%';
     evOpp.textContent = (100-pct) + '%';
   }
   // Ask the engine how the current position stands (shown as the win bar).
   function analyze(){
-    if(gameOver) return;
+    if(gameOver){ noteFinal(); return; }
     const at = posHistory.length;
-    requestAiMove(cloneState(state), {time: 350, depth: 30}, posHistory.slice()).then(({info}) => {
+    requestAiMove(cloneState(state), {time: 350, depth: 30}, posHistory.slice()).then(({mv, info}) => {
       if(at!==posHistory.length || !info) return;
       winP0 = winChance(info.score, state.turn);
+      noteEval(at, winP0, mv);
       renderEval();
     });
+  }
+
+  // ---- move annotations (chess-style !! ! !? ?! ? ??) ----
+  // Each move is judged by how the mover's win chance moved across it:
+  // the analysis before the move (which assumes best play) vs after it.
+  const sameMove = (a, b) => a && b && a.type===b.type && (a.type==='step'
+    ? a.pos.r===b.pos.r && a.pos.c===b.pos.c : a.r===b.r && a.c===b.c && a.o===b.o);
+  function noteEval(at, p0, best){ evals[at] = {p0, best}; annotate(at-1); annotate(at); }
+  function noteFinal(){ const w = resultWinner(); if(w!==null && resigned===null) noteEval(moveList.length, w===0 ? 1 : 0, null); }
+  function annotate(i){
+    if(i<0 || i>=moveList.length || !logItems[i] || logItems[i].dataset.nag!==undefined) return;
+    const a = evals[i], b = evals[i+1];
+    if(!a || !b) return;
+    const [seat, mv] = moveList[i];
+    const mine = x => seat===0 ? x : 1-x;
+    const before = mine(a.p0), after = mine(b.p0), d = after - before;
+    const best = sameMove(a.best, mv);
+    let nag = '';
+    if(d <= -0.25) nag = '??';
+    else if(d <= -0.12) nag = '?';
+    else if(d <= -0.06) nag = '?!';
+    else if(best && d >= 0.2) nag = '!!';
+    else if(best && d >= 0.08) nag = '!';
+    else if(!best && mv.type==='wall' && d > -0.02 && before > 0.2 && before < 0.8) nag = '!?';
+    logItems[i].dataset.nag = nag;
+    if(!nag) return;
+    const cls = {'!!':'n-bb', '!':'n-b', '!?':'n-bq', '?!':'n-qb', '?':'n-q', '??':'n-qq'}[nag];
+    const b2 = document.createElement('b'); b2.className = 'nag ' + cls; b2.textContent = nag;
+    logItems[i].appendChild(b2);
   }
 
   const COLS = 'abcdefghi';
@@ -1016,6 +1078,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     d.appendChild(document.createElement('i'));
     d.append(moveText(mv));
     logEl.appendChild(d);
+    logItems[moveList.length-1] = d;
     logCount++;
     logEl.scrollTop = logEl.scrollHeight;
   }
@@ -1071,6 +1134,54 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   const WALL_BAND = 11;   // half-width of the tappable band along a groove
   const CELL_CORE = 13;   // a cell tap must be at least this far from every groove
   const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+  // How good a wall is for the player placing it: the opponent's detour
+  // minus your own (used only to pick the orientation of an ambiguous tap).
+  function wallGain(w){
+    const t = cloneState(state); setWall(t, w.r, w.c, w.o, true);
+    const me = mySeat, op = 1-mySeat;
+    return (shortestDist(t, op) - shortestDist(state, op)) - (shortestDist(t, me) - shortestDist(state, me));
+  }
+  function pickAtCrossing(r, c){
+    const ok = w => legalWallSet.has(wallKey(w.r, w.c, w.o));
+    const H = {r, c, o:'H'}, V = {r, c, o:'V'};
+    const w = !ok(V) ? H : !ok(H) ? V : (wallGain(V) > wallGain(H) ? V : H);
+    return {kind:'wall', ...w, legal: ok(w), guessed: ok(H) && ok(V)};
+  }
+  // Touch is imprecise, so it gets its own rules:
+  //  - a highlighted move tile is a move anywhere on the tile (not only its centre);
+  //  - any other tile only means "a wall next to it": its outer band picks the
+  //    nearest groove, its centre is ignored;
+  //  - near a groove crossing, a clearly closer groove wins, otherwise the
+  //    orientation that is legal (and, if both are, the stronger one) is chosen.
+  function classifyTouch(p){
+    const size = BOARD*CELL + (BOARD-1)*GAP;
+    const bx = p.x-OFF, by = p.y-OFF;
+    if(bx < -8 || by < -8 || bx > size+8 || by > size+8) return null;
+    const near = v => { const k = clamp(Math.round((v + GAP/2)/STEP), 1, WALL); return {k, d: Math.abs(v - (k*STEP - GAP/2))}; };
+    const gx = near(bx), gy = near(by);
+    const col = clamp(Math.floor((bx + GAP/2)/STEP), 0, BOARD-1), row = clamp(Math.floor((by + GAP/2)/STEP), 0, BOARD-1);
+    const moveTile = legalPawnMoves(state, mySeat).some(d => d.r===row && d.c===col);
+    if(moveTile && gx.d > GAP/2 && gy.d > GAP/2) return {kind:'cell', r:row, c:col};
+    const B = 16, nH = gy.d <= B, nV = gx.d <= B;
+    if(!nH && !nV) return null;
+    if(nH && nV){
+      if(gy.d < gx.d*0.45) return slotAt('H', gy.k-1, bx);
+      if(gx.d < gy.d*0.45) return slotAt('V', gx.k-1, by);
+      return pickAtCrossing(gy.k-1, gx.k-1);
+    }
+    return nH ? slotAt('H', gy.k-1, bx) : slotAt('V', gx.k-1, by);
+  }
+  // The wall in groove `line` that covers the tapped spot: of the two slots
+  // overlapping it, the one centred closer to the tap (legal one preferred).
+  function slotAt(o, line, along){
+    const ok = w => legalWallSet.has(wallKey(w.r, w.c, w.o));
+    const centre = i => i*STEP + CELL + GAP/2;                // slot i is centred on groove crossing i
+    let i0 = clamp(Math.round((along - CELL - GAP/2)/STEP), 0, WALL-1);
+    const alt = clamp(along < centre(i0) ? i0-1 : i0+1, 0, WALL-1);
+    const pick = i => o==='H' ? {r:line, c:i, o} : {r:i, c:line, o};
+    const w = ok(pick(i0)) || !ok(pick(alt)) ? pick(i0) : pick(alt);
+    return {kind:'wall', ...w, legal: ok(w)};
+  }
   function classify(p){
     const size = BOARD*CELL + (BOARD-1)*GAP;
     const bx = p.x-OFF, by = p.y-OFF;
@@ -1092,6 +1203,8 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     };
     if(gy.d <= WALL_BAND && gx.d > WALL_BAND) return slot('H', gy.k-1, bx, col);
     if(gx.d <= WALL_BAND && gy.d > WALL_BAND) return slot('V', gx.k-1, by, row);
+    // right on a groove crossing: the legal / stronger orientation
+    if(gy.d <= GAP/2 + 2 && gx.d <= GAP/2 + 2) return pickAtCrossing(gy.k-1, gx.k-1);
     return null;
   }
   const inRect = (p, R, pad) => p.x >= R.x-pad && p.x <= R.x+R.width+pad && p.y >= R.y-pad && p.y <= R.y+R.height+pad;
@@ -1113,18 +1226,19 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   svg.addEventListener('click', (e) => {
     if(!isMyTurn()) return;
     const p = svgPoint(e), touch = lastPointerType !== 'mouse';
-    // touch: a second tap on (or right next to) the previewed wall confirms it
-    if(pendingWall && inRect(p, ghostRectFor(pendingWall.r, pendingWall.c, pendingWall.o), 12)){
+    const t = touch ? classifyTouch(p) : classify(p);
+    // touch: a second tap on the previewed wall confirms it — but a tap that
+    // lands on a move tile is a move, even right next to the preview.
+    if(pendingWall && (sameWall(t, pendingWall) || (inRect(p, ghostRectFor(pendingWall.r, pendingWall.c, pendingWall.o), 5) && !(t && t.kind==='cell')))){
       const w = pendingWall; pendingWall = null; placeWall(w.r, w.c, w.o); return;
     }
-    const t = classify(p);
     const hadPending = !!pendingWall;
     pendingWall = null;
     if(t && t.kind==='cell'){
       if(legalPawnMoves(state, mySeat).some(d => d.r===t.r && d.c===t.c)) return makeMove({type:'step', pos:{r:t.r, c:t.c}});
     } else if(t && t.kind==='wall'){
-      if(!t.legal){ setToast('여기는 벽을 놓을 수 없어요'); if(hadPending) render(); return; }
-      if(state.wallsLeft[mySeat] <= 0){ setToast('남은 벽이 없어요'); return; }
+      if(state.wallsLeft[mySeat] <= 0) return rejectWall(null, '남은 벽이 없어요');
+      if(!t.legal) return rejectWall(t, '여긴 벽을 놓을 수 없어요');
       if(!touch) return placeWall(t.r, t.c, t.o);
       pendingWall = {r:t.r, c:t.c, o:t.o};
       setToast('');
@@ -1200,7 +1314,15 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
         if(left <= 0) dot.style.animation = 'none'; else dot.style.animationDelay = `${i*40 - dotAge}ms`;
         layer.appendChild(dot);
       });
-      if(pendingWall) layer.appendChild(svgEl('rect', {...ghostRectFor(pendingWall.r, pendingWall.c, pendingWall.o), rx:3, class:'wall-ghost pending'}));
+      // Looping animations take their phase from the clock, so a redraw continues them instead of restarting.
+      if(pendingWall){ const g = svgEl('rect', {...ghostRectFor(pendingWall.r, pendingWall.c, pendingWall.o), rx:3, class:'wall-ghost pending'}); g.style.animationDelay = `-${Math.round(performance.now() % 2000)}ms`; layer.appendChild(g); }
+      if(hintMove && hintMove.at===moveList.length){
+        const m = hintMove.mv, el = m.type==='step'
+          ? svgEl('circle', {cx: cellCenter(m.pos.r, m.pos.c)[0], cy: cellCenter(m.pos.r, m.pos.c)[1], r: CELL*0.3, class:'hint-mark', 'fill-opacity': .55})
+          : svgEl('rect', {...ghostRectFor(m.r, m.c, m.o), rx:3, class:'hint-mark'});
+        el.style.animationDelay = `-${Math.round(performance.now() % 2200)}ms`;
+        layer.appendChild(el);
+      }
       if(supportsHover){
         hoverGhost = svgEl('rect', {opacity:0, rx:3, class:'wall-ghost'});
         layer.appendChild(hoverGhost);
@@ -1231,11 +1353,16 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     });
     if(w!==null){
       const [px,py] = cellCenter(state.pawns[w].r, state.pawns[w].c);
+      const phase = performance.now() % 1400;
       for(const delay of [0, 700]){
         const ring = svgEl('circle', {cx:px, cy:py, r:CELL*0.36, class:'win-ring', stroke:seatColor(w)});
-        ring.style.animationDelay = delay + 'ms';
+        ring.style.animationDelay = Math.round(delay - phase) + 'ms';
         layer.appendChild(ring);
       }
+    }
+    if(badWall){
+      const age = animAge('bad', badWall.key);
+      if(age < 500) layer.appendChild(animate(svgEl('rect', {...ghostRectFor(badWall.r, badWall.c, badWall.o), rx:3, class:''}), 'wall-bad', age, 500));
     }
     updateActBar();
   }
@@ -1277,11 +1404,16 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   }
 
   function renderSticks(el, n){
-    el.textContent = '';
-    for(let i=0;i<10;i++){ const t = document.createElement('i'); if(i>=n) t.className = 'used'; el.appendChild(t); }
-    const b = document.createElement('b'); b.textContent = n; el.appendChild(b);
+    if(el.dataset.n===String(n)) return;
+    if(!el.children.length){ for(let i=0;i<10;i++) el.appendChild(document.createElement('i')); el.appendChild(document.createElement('b')); }
+    [...el.querySelectorAll('i')].forEach((t, i) => t.classList.toggle('used', i>=n));
+    el.querySelector('b').textContent = n;
+    el.dataset.n = n;
     el.setAttribute('aria-label', `남은 벽 ${n}개`);
   }
+  // Only touch the DOM when something changed, so CSS animations on these
+  // lines (the "thinking" dots) keep running instead of restarting.
+  function setLine(el, text, cls){ if(el.textContent!==text) el.textContent = text; if(el.className!==cls) el.className = cls; }
 
   function updateStatus(){
     const meSeat = mySeat===1 ? 1 : 0;
@@ -1294,17 +1426,18 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     const w = resultWinner();
     barYou.classList.toggle('active', !gameOver && state.turn===meSeat);
     barOpp.classList.toggle('active', !gameOver && state.turn!==meSeat);
-    stateYouEl.className = ''; stateOppEl.className = '';
-    stateYouEl.textContent = ''; stateOppEl.textContent = '';
+    let you = '', opp = '', youCls = '', oppCls = '';
     if(gameOver){
-      (w===meSeat ? stateYouEl : stateOppEl).textContent = '승리';
+      if(w===meSeat) you = '승리'; else opp = '승리';
     } else if(state.turn===meSeat){
-      stateYouEl.textContent = mySeat===-1 ? '차례' : '내 차례';
+      you = mySeat===-1 ? '차례' : '내 차례';
     } else if(aiThinking){
-      stateOppEl.textContent = '생각 중'; stateOppEl.classList.add('think');
+      opp = '생각 중'; oppCls = 'think';
     } else {
-      stateOppEl.textContent = mode==='online' && mySeat>=0 && !online.oppPresent ? (online.moves.length ? '연결 끊김' : '입장 대기') : '차례';
+      opp = mode==='online' && mySeat>=0 && !online.oppPresent ? (online.moves.length ? '연결 끊김' : '입장 대기') : '차례';
     }
+    if(youNote && youNote.until > Date.now()){ you = youNote.text; youCls = 'warn'; }
+    setLine(stateYouEl, you, youCls); setLine(stateOppEl, opp, oppCls);
     const dMe = shortestDist(state, meSeat), dOp = shortestDist(state, 1-meSeat);
     distYouEl.textContent = gameOver ? '' : `${dMe}칸`;
     distOppEl.textContent = gameOver ? '' : `${dOp}칸`;
@@ -1326,9 +1459,15 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     wrap.classList.toggle('over', gameOver);
 
     overlayEl.hidden = !gameOver;
-    const waiting = mode==='online' && mySeat>=0 && !online.oppPresent && !gameOver && !!online.code;
+    const joining = mode==='online' && (online.joining || mySeat===null) && !!online.code;
+    const waiting = joining || (mode==='online' && mySeat>=0 && !online.oppPresent && !gameOver && !!online.code);
     inviteEl.hidden = !waiting;
-    if(waiting){
+    document.getElementById('inviteCopy').hidden = joining;
+    if(joining){
+      document.getElementById('inviteCode').textContent = online.code;
+      document.getElementById('inviteWait').textContent = '방에 들어가는 중…';
+      document.getElementById('inviteSub').textContent = '연결되면 바로 시작돼요. 보통 몇 초 걸려요.';
+    } else if(waiting){
       const back = online.moves.length > 0;
       document.getElementById('inviteCode').textContent = online.code;
       document.getElementById('inviteWait').textContent = back ? '상대가 돌아오길 기다리는 중' : '상대를 기다리는 중';
@@ -1357,7 +1496,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
 
   function checkWinner(){
     const w = resultWinner();
-    if(w!==null){ gameOver = true; }
+    if(w!==null){ gameOver = true; noteFinal(); }
     return w;
   }
 
@@ -1365,6 +1504,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     if(!isMyTurn()) return;
     pawnSelected = false;
     pendingWall = null;
+    hintMove = null;
     commit(mySeat, mv);
     setToast('');
     if(mode==='online') online.pushMove(encodeMove(mv));
@@ -1377,23 +1517,20 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
 
   function placeWall(r,c,o){
     if(!isMyTurn()) return;
-    if(!legalWallSet.has(wallKey(r,c,o))){
-      setToast('그 위치는 설치할 수 없습니다 (경로를 막거나 겹칩니다).');
-      return;
-    }
+    if(!legalWallSet.has(wallKey(r,c,o))) return rejectWall({r,c,o}, '여긴 벽을 놓을 수 없어요');
     makeMove({type:'wall', r, c, o});
   }
 
   function scheduleAiTurn(){
-    if(mode!=='ai' || gameOver || state.turn!==1) return;
+    if(mode!=='ai' || gameOver || state.turn!==aiSeat()) return;
     aiThinking = true;
     refreshAll();
     const gameAtStart = state, histLen = posHistory.length;
     requestAiMove(cloneState(state), aiLevel, posHistory.slice()).then(({mv, info}) => {
       if(mode!=='ai' || state!==gameAtStart || posHistory.length!==histLen) return;
       aiThinking = false;
-      if(info) winP0 = winChance(info.score, 1);
-      if(mv) commit(1, mv);
+      if(info){ winP0 = winChance(info.score, aiSeat()); noteEval(histLen, winP0, mv); }
+      if(mv) commit(aiSeat(), mv);
       checkWinner();
       refreshLegalWalls();
       refreshAll();
@@ -1402,7 +1539,31 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   }
 
   function refreshAll(){ updateStatus(); render(); }
+  function rejectWall(w, text){
+    badWall = w ? {...w, key: performance.now()} : null;
+    youNote = {text, until: Date.now() + 2200};
+    if(navigator.vibrate && lastPointerType!=='mouse') try { navigator.vibrate([12, 40, 12]); } catch {}
+    refreshAll();
+    setTimeout(() => { if(youNote && youNote.until <= Date.now()){ youNote = null; updateStatus(); } }, 2300);
+  }
 
+  document.getElementById('sideBtn').addEventListener('click', (e) => {
+    if(mode!=='ai') return;
+    aiFirst = !aiFirst;
+    e.currentTarget.setAttribute('aria-pressed', aiFirst ? 'true' : 'false');
+    mySeat = aiFirst ? 1 : 0;
+    applyRotation();
+    resetBoard();
+    setToast(aiFirst ? 'AI가 먼저 둡니다' : '내가 먼저 둡니다');
+    scheduleAiTurn();
+  });
+  document.getElementById('hintBtn').addEventListener('click', () => {
+    if(mode!=='ai' || !isMyTurn()) return;
+    const at = moveList.length, show = mv => { if(mv && moveList.length===at){ hintMove = {mv, at}; render(); } };
+    if(evals[at] && evals[at].best) return show(evals[at].best);
+    setToast('추천 수를 찾는 중…');
+    requestAiMove(cloneState(state), {time: 1200, depth: 30}, posHistory.slice()).then(({mv}) => { setToast(''); show(mv); });
+  });
   difficultySeg.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
     if(!btn) return;
@@ -1428,6 +1589,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     logCount = 0;
     moveList = [];
     winP0 = 0.5;
+    evals = []; logItems = []; hintMove = null; badWall = null; youNote = null;
     logEl.innerHTML = '<span class="log-empty">아직 둔 수가 없습니다.</span>';
     setToast('');
     refreshLegalWalls();
@@ -1435,7 +1597,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   }
 
   function newGame(){
-    if(mode!=='online') return resetBoard();
+    if(mode!=='online'){ resetBoard(); scheduleAiTurn(); return; }
     if(mySeat<0) return;
     if(gameOver) return online.requestRematch();
     if(online.moves.length){ online.confirmResign = true; refreshAll(); }
@@ -1454,7 +1616,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     checkWinner();
     refreshLegalWalls();
     refreshAll();
-    analyze();
+    if(state.turn===aiSeat()) scheduleAiTurn(); else analyze();
   });
   document.getElementById('overlayBtn').addEventListener('click', newGame);
 
@@ -1465,7 +1627,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     document.getElementById('aiControls').hidden = name!=='ai';
     document.getElementById('onlineCard').hidden = name!=='online';
   }
-  tabAi.addEventListener('click', () => { if(online.room) online.leave(); showTab('ai'); });
+  tabAi.addEventListener('click', () => { if(online.room || online.joining) online.leave(); showTab('ai'); });
   tabOnline.addEventListener('click', () => showTab('online'));
 
   // ---------- online 1v1 (artifact `room` capability, or PeerJS below) ----------
@@ -1772,10 +1934,18 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     },
 
     async enter(code, asHost, resume){
+      if(this.joining) return;
       if(this.room) await this.leave(true);
+      // Show the game view right away with an "entering" card; joining a
+      // P2P room can take a few seconds.
+      this.joining = true; this.code = code; mode = 'online'; mySeat = null;
+      roomCodeEl.textContent = code;
+      lobbyView.hidden = true; gameView.hidden = false;
+      resetBoard();
       let room;
       try { room = await this.lobby.join('q-' + code); }
-      catch(e){ setToast('방에 들어가지 못했습니다. 잠시 후 다시 시도하세요.'); return; }
+      catch(e){ if(!this.joining) return; this.joining = false; this.code = null; this.leave(); setToast('방에 들어가지 못했어요. 잠시 후 다시 시도하세요.'); return; }
+      if(!this.joining){ room.leave().catch(()=>{}); return; }   // left while joining
       this.room = room; this.code = code;
       this.oppPresent = false; this.oppNick = ''; this.oppP = null; this.nicks = ['', '']; this.everSawOpp = false;
       mode = 'online';
@@ -1791,7 +1961,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
       } else {
         // Wait briefly for the others' presence; if nobody is in the room,
         // this player takes their old seat (resume) or becomes the host.
-        this.seatTimer = setTimeout(() => { if(mySeat===null) this.takeSeat(this.wantSeat ?? 0); }, 2500);
+        this.seatTimer = setTimeout(() => { if(mySeat===null) this.takeSeat(this.wantSeat ?? 0); }, 2000);
       }
       this.unsub.push(room.onPeers(ch => this.sync(ch.peers), () => this.lost()));
     },
@@ -1811,6 +1981,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
 
     takeSeat(seat){
       clearTimeout(this.seatTimer);
+      this.joining = false;
       mySeat = seat;
       applyRotation();
       this.publish();
@@ -1986,6 +2157,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
 
     async leave(silent){
       clearTimeout(this.seatTimer);
+      this.joining = false;
       for(const u of this.unsub) u();
       this.unsub = [];
       const room = this.room;
@@ -1994,11 +2166,12 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
       this.lobby?.presence({host: null, open: null, pub: null}).catch(()=>{});
       if(silent) return;
       if(location.search.includes('room=')) history.replaceState(null, '', location.pathname);
-      mode = 'ai'; mySeat = 0;
+      mode = 'ai'; mySeat = aiFirst ? 1 : 0;
       this.oppPresent = false; this.oppNick = ''; this.oppP = null; this.confirmResign = false;
       applyRotation();
       lobbyView.hidden = false; gameView.hidden = true;
       resetBoard();
+      scheduleAiTurn();
       this.renderResume();
     },
   };
