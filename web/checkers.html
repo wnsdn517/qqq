@@ -29,7 +29,7 @@
 @keyframes fadeIn { from { opacity: 0; } }
 </style>
 </head>
-<body style="--vt-icon: icon-checkers; --vt-title: title-checkers">
+<body class="setup" style="--vt-icon: icon-checkers; --vt-title: title-checkers">
 <div class="app">
   <header>
     <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><clipPath id="ck"><rect width="64" height="64" rx="15"/></clipPath></defs><g clip-path="url(#ck)"><rect width="64" height="64" fill="#ecdcb9"/><path fill="#7b4f2c" d="M16 0h16v16H16zM48 0h16v16H48zM0 16h16v16H0zM32 16h16v16H32zM16 32h16v16H16zM48 32h16v16H48zM0 48h16v16H0zM32 48h16v16H32z"/><circle cx="24" cy="8" r="6.5" fill="#15171c"/><circle cx="40" cy="56" r="6.5" fill="#f3f4f6" stroke="#9aa0ab" stroke-width="1.5"/></g></svg></a>
@@ -57,14 +57,16 @@
 
   <aside class="rail">
     <section class="panel controls">
-      <div class="row">
+      <div class="row play-only">
         <button class="btn grow" id="undoBtn">무르기</button>
         <button class="btn grow" id="newBtn">새 게임</button>
       </div>
-      <div class="row" id="levelRow"><span class="lbl">난이도</span>
+      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
         <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
-      <div class="row" id="colorRow"><span class="lbl">내 돌</span>
+      <div class="row setup-only" id="colorRow"><span class="lbl">내 돌</span>
         <div class="seg" id="colorSeg"><button data-v="1">흑 (먼저)</button><button data-v="-1">백 (나중)</button></div></div>
+      <p class="setup-note setup-only" id="setupNote" hidden></p>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
     <div id="onlineSlot"></div>
     <section class="panel moves" aria-label="수 기록">
@@ -297,7 +299,7 @@ worker = makeWorker();
 
 function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
 function requestAi() {
-  if (mode !== 'ai' || over || turn === humanColor || view) return;   // a timer left over from AI mode must not move online or during a history view
+  if (!started || mode !== 'ai' || over || turn === humanColor || view) return;   // no AI move in the setup card; a timer left over from AI mode must not move online or during a history view
   const id = ++reqId, opt = { ...LEVELS[level], rep: keys.slice(), np: noProg }, p = turn, arr = Array.from(board);
   thinking = true; updateBars();
   const t0 = Date.now();
@@ -324,16 +326,27 @@ function applyAi(r) {
 }
 
 // ---------- rules flow ----------
+function resetGame() {
+  moves = []; notice = '';
+  board = E.newBoard(); turn = 1; hist = []; over = false; result = null; lastMove = null; noProg = 0;
+  keys = [E.key(board, turn)]; sel = []; aiInfo = ''; asking = false;
+}
 function newGame() {
   view = null; liveSnap = null; started = true; gameStart = Date.now();
-  moves = []; notice = '';
-  cancelAi(); board = E.newBoard(); turn = 1; hist = []; over = false; result = null; lastMove = null; noProg = 0;
-  keys = [E.key(board, turn)]; sel = []; aiInfo = ''; asking = false;
+  cancelAi(); resetGame(); document.body.classList.remove('setup');
   render(); advance(true);
 }
+// settings card: no game runs (no AI move, no timer) until 시작
+function toSetup() {
+  cancelAi(); view = null; liveSnap = null; started = false; notice = ''; setSetupNote('');
+  resetGame();
+  Setup.enter(render);   // the board is redrawn inside the transition, so the old screen is captured first
+}
+function startNew() { setSetupNote(''); Setup.leave(newGame); }
+function setSetupNote(t) { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
 // a whole turn is one array of squares; play() is the only way a turn enters the game
 function play(path) {
-  if (over || view || !Array.isArray(path)) return false;
+  if (!started || over || view || !Array.isArray(path)) return false;
   const x = E.applyMove(board, turn, path); if (!x) return false;
   hist.push({ board: board.slice(), turn, lastMove, noProg, nk: keys.length });
   moves.push(path.slice()); notice = ''; sel = [];
@@ -361,7 +374,7 @@ function undo() {
   render();
 }
 const colorName = c => c === 1 ? '흑' : '백';
-const isHumanTurn = () => !over && !view && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
+const isHumanTurn = () => started && !over && !view && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
 
 // ---------- play records ----------
 function saveRecord() {
@@ -423,6 +436,7 @@ function showAt(n) {
   render();
 }
 function openReplay(rec) {
+  document.body.classList.remove('setup');   // a saved record skips the settings card
   if (!view) liveSnap = snap();
   view = { replay: rec, moves: rec.moves.slice(), n: rec.moves.length };
   notice = '';
@@ -434,7 +448,7 @@ function exitView() {
   const was = view, s = liveSnap;
   view = null; liveSnap = null;
   if (was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
-  if (!s) return newGame();
+  if (!s) return toSetup();
   ({ board, turn, hist, over, result, lastMove, noProg, keys, sel, aiInfo, asking, notice } = s);
   moves = s.moves;
   render();
@@ -446,9 +460,8 @@ function openFromHash() {
   if (!m) return false;
   const rec = Records.find('checkers', m[1]);
   if (rec && Array.isArray(rec.moves)) { openReplay(rec); return true; }
-  if (!started) newGame();
-  notice = '저장된 기록을 찾을 수 없어요';
-  render();
+  const msg = '저장된 기록을 찾을 수 없어요';
+  if (started) { notice = msg; render(); } else setSetupNote(msg);
   return true;
 }
 
@@ -580,26 +593,31 @@ svg.addEventListener('click', e => {
 });
 $('undoBtn').onclick = undo;
 $('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
+// 새 게임 (or a mode change) while a game is in progress asks first; then the action runs (default: back to the settings card)
 function askNew(then) {
   exitView();
-  if (hist.length && !over) { asking = then || true; render(); } else (then || newGame)();
+  const go = then || toSetup;
+  if (hist.length && !over) { asking = go; render(); } else go();
 }
 $('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
+$('startBtn').onclick = startNew;
 function syncControls() {
   $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
   $('levelRow').hidden = $('colorRow').hidden = mode !== 'ai';
+  $('startBtn').hidden = mode === 'online';   // online: the lobby is the setup
   $('undoBtn').disabled = mode === 'online';
   if (mode === 'online') { $('tabAi').setAttribute('aria-selected', false); $('tabLocal').setAttribute('aria-selected', false); }
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
   for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanColor);
 }
-function setMode(m) { if (m === mode) return; const fromOnline = mode === 'online'; if (fromOnline) { humanColor = savedColor; hist = []; } askNew(() => { mode = m; store.set('mode', m); syncControls(); newGame(); }); }
+// a mode change only picks which settings show: the game starts with 시작
+function setMode(m) { if (m === mode) return; const fromOnline = mode === 'online'; if (fromOnline) { humanColor = savedColor; hist = []; } askNew(() => { mode = m; store.set('mode', m); syncControls(); toSetup(); }); }
 $('tabAi').onclick = () => setMode('ai');
 $('tabLocal').onclick = () => setMode('local');
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); updateBars(); };
 $('colorSeg').onclick = e => {
   const v = +e.target.dataset?.v; if (!v || v === humanColor) return;
-  askNew(() => { humanColor = v; store.set('color', v); syncControls(); newGame(); });
+  humanColor = v; store.set('color', v); syncControls();
 };
 // arrow keys step through the move list (Home / End jump); ignored while typing in a field
 addEventListener('keydown', e => {
@@ -615,13 +633,14 @@ addEventListener('hashchange', () => { if (!openFromHash() && view && view.repla
 if (mode === 'online') mode = 'ai';
 syncControls();
 renderRecords();
-if (!openFromHash()) newGame();
+resetGame();   // the page opens on the settings card; a replay link skips it inside openFromHash
+openFromHash();
 </script>
 <script src="../online.js"></script>
 <script>
 Online.mount({
   id: 'checkers', colors: [1, -1], colorName,
-  enter(c) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); newGame(); },
+  enter(c, lobby) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); if (lobby) toSetup(); else newGame(); },
   load(ms) { exitView(); loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
   play: m => { exitView(); return play(m); },
   moves: () => moves.slice(),

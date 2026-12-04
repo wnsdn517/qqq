@@ -28,7 +28,7 @@
 .chk input { width: 20px; height: 20px; margin: 0; accent-color: var(--p1); cursor: pointer; }
 </style>
 </head>
-<body style="--vt-icon: icon-gomoku; --vt-title: title-gomoku">
+<body class="setup" style="--vt-icon: icon-gomoku; --vt-title: title-gomoku">
 <div class="app">
   <header>
     <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#d9a85b"/><path d="M14 8v48M26 8v48M38 8v48M50 8v48M8 14h48M8 26h48M8 38h48M8 50h48" stroke="#9c7234" stroke-width="1.5"/><circle cx="14" cy="50" r="5.5" fill="#15171c"/><circle cx="26" cy="38" r="5.5" fill="#15171c"/><circle cx="38" cy="26" r="5.5" fill="#15171c"/><circle cx="50" cy="14" r="5.5" fill="#15171c"/><circle cx="26" cy="26" r="5.5" fill="#f7f4ec"/><circle cx="38" cy="38" r="5.5" fill="#f7f4ec"/></svg></a>
@@ -56,15 +56,17 @@
 
   <aside class="rail">
     <section class="panel controls">
-      <div class="row">
+      <div class="row play-only">
         <button class="btn grow" id="undoBtn">무르기</button>
         <button class="btn grow" id="newBtn">새 게임</button>
       </div>
-      <div class="row" id="levelRow"><span class="lbl">난이도</span>
+      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
         <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
-      <div class="row" id="colorRow"><span class="lbl">내 돌</span>
+      <div class="row setup-only" id="colorRow"><span class="lbl">내 돌</span>
         <div class="seg" id="colorSeg"><button data-v="1">흑 (먼저)</button><button data-v="-1">백 (나중)</button></div></div>
-      <div class="row"><label class="chk"><input type="checkbox" id="restrictChk"> 흑 금수 (3-3, 4-4, 장목)</label></div>
+      <div class="row setup-only"><label class="chk"><input type="checkbox" id="restrictChk"> 흑 금수 (3-3, 4-4, 장목)</label></div>
+      <p class="setup-note setup-only" id="setupNote" hidden></p>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
     <div id="onlineSlot"></div>
     <section class="panel moves" aria-label="수 기록">
@@ -421,7 +423,7 @@ worker = makeWorker();
 
 function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
 function requestAi() {
-  if (over || mode !== 'ai' || turn === humanColor || view) return;   // no AI move during a history view
+  if (!started || over || mode !== 'ai' || turn === humanColor || view) return;   // no AI move during the setup card or a history view
   const id = ++reqId, opt = { ...LEVELS[level], restrict }, p = turn, arr = Array.from(board);
   thinking = true; updateBars();
   const t0 = Date.now();
@@ -452,16 +454,26 @@ function applyAi(r) {
 }
 
 // ---------- rules flow ----------
+function resetGame() {
+  moves = []; board = E.newBoard(); turn = 1; hist = []; over = false; winner = null; winLine = null;
+  lastMove = -1; ghost = -1; aiInfo = ''; asking = false; notice = '';
+}
 function newGame() {
   view = null; liveSnap = null; started = true; gameStart = Date.now();
-  moves = []; notice = '';
-  cancelAi(); board = E.newBoard(); turn = 1; hist = []; over = false; winner = null; winLine = null;
-  lastMove = -1; ghost = -1; aiInfo = ''; asking = false;
+  cancelAi(); resetGame(); document.body.classList.remove('setup');
   render();
   if (mode === 'ai' && turn !== humanColor) setTimeout(requestAi, 350);
 }
+// settings card: no game runs (no AI move, no timer) until 시작
+function toSetup() {
+  cancelAi(); view = null; liveSnap = null; started = false; notice = ''; setSetupNote('');
+  resetGame();
+  Setup.enter(render);   // the board is redrawn inside the transition, so the old screen is captured first
+}
+function startNew() { setSetupNote(''); Setup.leave(newGame); }
+function setSetupNote(t) { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
 function play(i) {
-  if (over || asking || view) return false;
+  if (!started || over || asking || view) return false;
   if (!E.legal(board, i, turn, restrict)) return false;
   hist.push({ board: board.slice(), turn, lastMove }); moves.push(i); notice = '';
   const p = turn;
@@ -490,7 +502,7 @@ function undo() {
   if (mode === 'ai' && turn !== humanColor) setTimeout(requestAi, 350);
 }
 const colorName = c => c === 1 ? '흑' : '백';
-const isHumanTurn = () => !over && !view && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
+const isHumanTurn = () => started && !over && !view && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
 
 // ---------- play records ----------
 function saveRecord() {
@@ -544,6 +556,7 @@ function showAt(n) {
   render();
 }
 function openReplay(rec) {
+  document.body.classList.remove('setup');   // a saved record skips the settings card
   if (!view) liveSnap = snap();
   view = { replay: rec, moves: rec.moves.slice(), n: rec.moves.length };
   notice = '';
@@ -555,7 +568,7 @@ function exitView() {
   const was = view, s = liveSnap;
   view = null; liveSnap = null;
   if (was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
-  if (!s) return newGame();
+  if (!s) return toSetup();
   ({ board, turn, hist, over, winner, winLine, lastMove, ghost, aiInfo, asking, notice } = s);
   moves = s.moves;
   render();
@@ -567,9 +580,8 @@ function openFromHash() {
   if (!m) return false;
   const rec = Records.find('gomoku', m[1]);
   if (rec && Array.isArray(rec.moves)) { openReplay(rec); return true; }
-  if (!started) newGame();
-  notice = '저장된 기록을 찾을 수 없어요';
-  render();
+  const msg = '저장된 기록을 찾을 수 없어요';
+  if (started) { notice = msg; render(); } else setSetupNote(msg);
   return true;
 }
 
@@ -647,7 +659,7 @@ function updateStatus() {
   if (asking) {
     t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
     addBtn(b, '취소', () => { asking = false; render(); if (mode === 'ai' && !over && turn !== humanColor) requestAi(); });
-    addBtn(b, '새 게임', () => newGame(), true);
+    addBtn(b, '새 게임', () => { const f = asking; asking = false; f(); }, true);
     return;
   }
   if (over) {
@@ -685,11 +697,18 @@ svg.addEventListener('click', e => {
 });
 $('undoBtn').onclick = undo;
 $('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
-function askNew() { exitView(); if (hist.length && !over) { asking = true; render(); } else newGame(); }
+// 새 게임 (or a mode change) while a game is in progress asks first; then the action runs (default: back to the settings card)
+function askNew(then) {
+  exitView();
+  const go = then || toSetup;
+  if (hist.length && !over) { asking = go; render(); } else go();
+}
 $('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
+$('startBtn').onclick = startNew;
 function syncControls() {
   $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
   $('levelRow').hidden = $('colorRow').hidden = mode !== 'ai';
+  $('startBtn').hidden = mode === 'online';   // online: the lobby is the setup
   $('undoBtn').disabled = mode === 'online';
   if (mode === 'online') { $('tabAi').setAttribute('aria-selected', false); $('tabLocal').setAttribute('aria-selected', false); }
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
@@ -697,13 +716,14 @@ function syncControls() {
   $('restrictChk').checked = restrict;
   $('restrictChk').disabled = mode === 'online';
 }
-function setMode(m) { if (m === mode) return; const fromOnline = mode === 'online'; if (fromOnline) { humanColor = savedColor; restrict = savedRestrict; hist = []; } mode = m; store.set('mode', m); syncControls(); newGame(); }
+// a mode change only picks which settings show: the game starts with 시작
+function setMode(m) { if (m === mode) return; const fromOnline = mode === 'online'; if (fromOnline) { humanColor = savedColor; restrict = savedRestrict; hist = []; } askNew(() => { mode = m; store.set('mode', m); syncControls(); toSetup(); }); }
 $('tabAi').onclick = () => setMode('ai');
 $('tabLocal').onclick = () => setMode('local');
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); updateBars(); };
 $('colorSeg').onclick = e => {
   const v = +e.target.dataset?.v; if (!v || v === humanColor) return;
-  humanColor = v; store.set('color', v); syncControls(); newGame();
+  humanColor = v; store.set('color', v); syncControls();
 };
 $('restrictChk').onchange = e => {
   restrict = e.target.checked; store.set('restrict', restrict ? '1' : '0');
@@ -725,13 +745,14 @@ addEventListener('hashchange', () => { if (!openFromHash() && view && view.repla
 if (mode === 'online') mode = 'ai';
 syncControls();
 renderRecords();
-if (!openFromHash()) newGame();
+resetGame();   // the page opens on the settings card; a replay link skips it inside openFromHash
+openFromHash();
 </script>
 <script src="../online.js"></script>
 <script>
 Online.mount({
   id: 'gomoku', colors: [1, -1], colorName,
-  enter(c) { if (mode !== 'online') { savedColor = humanColor; savedRestrict = restrict; } mode = 'online'; humanColor = c; restrict = true; syncControls(); newGame(); },
+  enter(c, lobby) { if (mode !== 'online') { savedColor = humanColor; savedRestrict = restrict; } mode = 'online'; humanColor = c; restrict = true; syncControls(); if (lobby) toSetup(); else newGame(); },
   load(ms) { exitView(); loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
   play: m => { exitView(); return play(m); },
   moves: () => moves.slice(),
