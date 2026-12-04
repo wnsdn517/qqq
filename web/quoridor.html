@@ -80,11 +80,14 @@ h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacin
   background: linear-gradient(90deg, var(--p1) 0 var(--win), var(--p2) var(--win) 100%); }
 .seat-bar { position: relative; display: flex; align-items: center; gap: 10px; padding: 10px 14px 13px; }
 .seat-bar.you { --c: var(--p1); } .seat-bar.opp { --c: var(--p2); }
-/* one marker that glides to whoever is to move (not two outlines blinking) */
-.turn-glider { position: absolute; top: 6px; bottom: 10px; left: 6px; width: calc(50% - 12px); border-radius: 12px; pointer-events: none;
-  box-shadow: inset 0 0 0 2px var(--gc, var(--p1)), 0 0 18px -6px var(--gc, var(--p1));
-  transition: transform .5s cubic-bezier(.3,1.3,.5,1), box-shadow .4s, opacity .3s; }
-.score[data-turn="opp"] .turn-glider { transform: translateX(calc(100% + 12px)); --gc: var(--p2); }
+/* whoever is to move sits on a raised tile that glides between the halves:
+   no coloured outline, just a soft lift tinted by that side's colour */
+.seat-bar { z-index: 1; }
+.turn-glider { position: absolute; z-index: 0; top: 5px; bottom: 9px; left: 5px; width: calc(50% - 10px); border-radius: 12px; pointer-events: none;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .06), 0 6px 16px -8px color-mix(in srgb, var(--gc, var(--p1)) 70%, transparent);
+  transition: transform .5s cubic-bezier(.3,1.2,.5,1), box-shadow .4s, opacity .3s; }
+.score[data-turn="opp"] .turn-glider { transform: translateX(calc(100% + 10px)); --gc: var(--p2); }
 .score[data-turn="none"] .turn-glider { opacity: 0; }
 .score.decided .win-split { height: 5px; }
 .decided-tag { position: absolute; left: var(--win); bottom: 7px; transform: translateX(-50%); font-size: 10.5px; font-weight: 800;
@@ -96,9 +99,10 @@ h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacin
    shrink and split apart into three bouncing dots, and merge back into one
    circle when the move comes. */
 .pawn-chip { --chip: 20px; position: relative; width: var(--chip); height: var(--chip); border-radius: 50%; flex: none; }
-.pawn-chip .cd { position: absolute; inset: 0; border-radius: 50%; background: var(--c);
-  transition: transform .5s cubic-bezier(.45,1.55,.5,1); }
-.pawn-chip .cd > i { display: block; width: 100%; height: 100%; border-radius: 50%; background: inherit; }
+/* only the inner disc is painted: it's the one that bounces, so nothing
+   stays behind when the dots jump */
+.pawn-chip .cd { position: absolute; inset: 0; transition: transform .5s cubic-bezier(.45,1.55,.5,1); }
+.pawn-chip .cd > i { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--c); }
 .seat-bar.thinking .pawn-chip .cd { transform: translateX(calc(var(--chip) * -.36)) scale(.3); }
 .seat-bar.thinking .pawn-chip .cd:nth-child(2) { transform: scale(.3); transition-delay: .05s; }
 .seat-bar.thinking .pawn-chip .cd:nth-child(3) { transform: translateX(calc(var(--chip) * .36)) scale(.3); transition-delay: .1s; }
@@ -294,10 +298,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
 .resume > div { flex: 1; display: flex; flex-direction: column; line-height: 1.35; font-size: 14px; }
 .resume > div span { font-size: 12.5px; color: var(--dim); }
 .resume .icon-btn { width: 36px; min-height: 36px; background: transparent; border-color: transparent; color: var(--dim); }
-/* focus: your turn glows around the board; a finished game dims it */
-.board-wrap::after { content: ''; position: absolute; inset: 0; border-radius: 3.6%; pointer-events: none; opacity: 0;
-  box-shadow: 0 0 0 2px var(--p1), 0 0 34px -6px var(--p1); transition: opacity .35s; }
-.board-wrap.myturn::after { opacity: .7; }
+/* a finished game dims the board (the turn shows on the scoreboard and the pawn's halo, not as a frame around the board) */
 .board-wrap.over #board { filter: saturate(.55); transition: filter .5s; }
 #overlay { background: radial-gradient(closest-side, color-mix(in srgb, var(--bg) 55%, transparent), transparent); animation: fadeIn .35s ease; }
 @keyframes fadeIn { from { opacity: 0; } }
