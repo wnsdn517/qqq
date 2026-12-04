@@ -6,27 +6,61 @@
 //     colors:    [first, second]               // the two side values used by the game
 //     colorName: c => '흑'                      // label for a side
 //     enter(myColor)  // switch the page into online mode with me playing myColor and start a fresh game
-//     leave()         // back to the normal (AI) mode
+//     leave()         // optional: back to the normal (AI) mode
 //     load(moves)     // reset to the start and replay these moves without animation
 //     play(move)      // apply one move (returns true if legal)
 //     moves()         // the moves played so far
+//     notice(text)    // optional: show a short notice
 //   }
 // and calls Online.sent(move) right after the local player's move was played.
 // The host plays the first colour in the first game; colours swap every rematch.
+//
+// Wire protocol (JSON, short keys, only sent when needed):
+//   {t:'sync', gid, moves, [q], [force]}  full move list: on every (re)connect, on mismatch, or when q asks for an answer
+//   {t:'move', gid, n, m}                 one move; n = its index in the move list
+//   {t:'rematch'}                         this side wants a new game
+//   {t:'p', [q]}                          heartbeat (q = please answer)
+//   {t:'full'}                            host refused a second guest
+// A move that cannot be sent stays in the page's move list and goes out with the full sync on reconnect.
 (function () {
   const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
   const PREFIX = 'qqq-g1-';
+  const TOK = 'qqq-ol-k';
+  const ICE = [
+    { urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' }, { urls: 'stun:stun3.l.google.com:19302' },
+    { urls: 'stun:stun4.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' },
+    // PeerJS's default relay, kept as a fallback for networks where direct UDP fails
+    { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+  ];
+  const OPTS = { config: { iceServers: ICE } };
+  // DEAD_MS is long on purpose: Chrome throttles a hidden tab's timers to ~1/min, so the other side's pings can arrive that slowly.
+  // Real network loss is detected by ICE (data channel closes) regardless of timers.
+  const BEAT_MS = 15000, DEAD_MS = 90000, DIAL_MS = 8000, BUSY_MS = 20000, PROBE_MS = 8000;
+  const MAX_TRIES = 60, MISS_MS = 1000, MISS_MAX = 300;   // generic failures: backoff up to 3 s; "host not there yet": fixed 1 s
+  const TXT = { connecting: '연결 중…', waiting: '상대 기다리는 중', connected: '연결됨', reconnecting: '재연결 중…', full: '이미 두 명이 들어간 방이에요', failed: '연결하지 못했어요' };
   const $ = id => document.getElementById(id);
-  let A = null, peer = null, conn = null, code = '', host = false, gid = 0, closed = true;
-  let wantRematch = false, theyRematch = false, lastSeen = 0, beat = 0, retryTimer = 0, statusText = '';
+  let A = null, peer = null, conn = null, code = '', host = false, gid = 0, closed = true, epoch = 0;
+  let st = 'idle', statusText = '', hint = '', refused = false, failed = false, attempts = 0;
+  let lastSeen = 0, lastRecon = 0, misses = 0, wantRematch = false, theyRematch = false, share = false;
+  let beatTimer = 0, retryTimer = 0, dialTimer = 0, probeTimer = 0, dialAt = 0;
 
   function loadPeer() {
     if (window.Peer) return Promise.resolve();
     return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = PEERJS_URL; s.onload = ok; s.onerror = () => bad(new Error('peerjs')); document.head.appendChild(s); });
   }
+  const rnd = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
   const newCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
   const hostId = c => PREFIX + A.id + '-' + c;
   const myColor = () => A.colors[(host ? 0 : 1) ^ (gid & 1)];
+  // per-tab id so a reloaded guest can take its own old seat back
+  function token() { try { let k = sessionStorage.getItem(TOK); if (!k) sessionStorage.setItem(TOK, k = rnd()); return k; } catch { return rnd(); } }
+  function sameStart(a, b) { const n = Math.min(a.length, b.length); for (let i = 0; i < n; i++) if (JSON.stringify(a[i]) !== JSON.stringify(b[i])) return false; return true; }
+  // send on the current link; a failed send drops the link (the move is resent by sync on reconnect)
+  function tx(o) {
+    if (!conn?.open) return false;
+    try { conn.send(o); return true; } catch { dropLink(); return false; }
+  }
 
   // ---------- UI ----------
   let panel, tab;
@@ -38,140 +72,284 @@
     for (const b of tabs.querySelectorAll('button')) if (b !== tab) b.addEventListener('click', () => { if (!closed) stop(); }, true);
     tab.onclick = () => { if (closed) open(); };
     panel = document.createElement('div');
-    panel.className = 'online-panel'; panel.hidden = true;
+    panel.className = 'online-panel panel'; panel.hidden = true;
     panel.innerHTML = `
-      <div class="row" id="olIdle"><button class="btn grow primary" id="olCreate">방 만들기</button>
-        <input id="olCode" maxlength="4" placeholder="코드" autocomplete="off" spellcheck="false" aria-label="방 코드">
-        <button class="btn" id="olJoin">참가</button></div>
-      <div class="row" id="olRoom" hidden><span class="ol-code" id="olCodeShow"></span><span class="ol-msg" id="olMsg"></span>
-        <button class="btn" id="olCopy">링크 복사</button></div>`;
-    const st = document.createElement('style');
-    st.textContent = `.online-panel{display:flex;flex-direction:column;gap:8px}
-      .online-panel input{flex:none;width:84px;min-height:44px;border-radius:11px;border:1px solid var(--line);background:var(--surface);color:var(--ink);
-        font:inherit;font-weight:800;letter-spacing:.18em;text-align:center;text-transform:uppercase}
-      .ol-code{font-weight:800;letter-spacing:.18em;font-size:18px;padding:6px 10px;border-radius:9px;background:var(--surface-2)}
-      .ol-msg{flex:1;font-size:13px;color:var(--dim);font-weight:600}`;
-    document.head.appendChild(st);
-    document.querySelector('.controls').prepend(panel);
+      <div id="olIdle">
+        <button class="btn primary" id="olCreate">방 만들기</button>
+        <div class="ol-join">
+          <input id="olCode" maxlength="4" placeholder="방 코드 4자리" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="방 코드">
+          <button class="btn" id="olJoin">참가</button>
+        </div>
+      </div>
+      <div id="olRoom" hidden>
+        <div class="ol-code" id="olCodeShow" aria-label="방 코드"></div>
+        <div class="row"><button class="btn grow" id="olCopy">링크 복사</button><button class="btn" id="olLeave">나가기</button></div>
+      </div>
+      <div class="ol-state" id="olState"><i class="ol-dot" id="olDot" hidden></i><span id="olMsg" role="status"></span></div>`;
+    const sty = document.createElement('style');
+    sty.textContent = `.online-panel{display:flex;flex-direction:column;gap:10px;padding:10px;border-radius:12px;background:var(--surface);border:1px solid var(--line)}
+      .online-panel [hidden]{display:none !important}
+      .online-panel #olIdle,.online-panel #olRoom{display:flex;flex-direction:column;gap:8px}
+      .online-panel #olCreate{width:100%}
+      .online-panel .ol-join{display:flex;gap:8px;align-items:stretch}
+      .online-panel .ol-join input{flex:1;min-width:0;min-height:44px;border-radius:11px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);
+        font:inherit;font-weight:800;font-size:18px;letter-spacing:.3em;text-align:center;text-transform:uppercase;padding:0 8px}
+      .online-panel .ol-join .btn{min-width:72px}
+      .online-panel .ol-code{font-weight:800;font-size:32px;line-height:1.2;letter-spacing:.3em;text-align:center;padding:4px 0 2px;font-variant-numeric:tabular-nums}
+      .online-panel .ol-state{display:flex;align-items:center;justify-content:center;gap:8px;min-height:20px;font-size:13.5px;font-weight:600;color:var(--dim);text-align:center}
+      .online-panel .ol-state.bad{color:var(--p2)}
+      .ol-dot{width:9px;height:9px;border-radius:50%;background:var(--dim);flex:none}
+      .ol-dot.waiting{background:var(--p1)}
+      .ol-dot.connected{background:var(--felt)}
+      .ol-dot.connecting,.ol-dot.reconnecting{background:light-dark(#d97706,#f5a524);animation:olPulse 1.2s ease-in-out infinite alternate}
+      .ol-dot.full,.ol-dot.failed{background:var(--p2)}
+      @keyframes olPulse{from{opacity:.3}to{opacity:1}}`;
+    document.head.appendChild(sty);
+    const slot = $('onlineSlot');
+    if (slot) slot.appendChild(panel); else document.querySelector('.controls').prepend(panel);
     $('olCreate').onclick = () => start(true, newCode());
-    $('olJoin').onclick = () => { const c = $('olCode').value.trim().toUpperCase(); if (/^[A-Z0-9]{4}$/.test(c)) start(false, c); else $('olCode').focus(); };
-    $('olCode').onkeydown = e => { if (e.key === 'Enter') $('olJoin').click(); };
-    $('olCopy').onclick = async () => {
-      const url = location.origin + location.pathname + '?room=' + code;
-      try { if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: document.title, url }); else { await navigator.clipboard.writeText(url); $('olCopy').textContent = '복사됨'; setTimeout(() => $('olCopy').textContent = '링크 복사', 1500); } } catch {}
-    };
+    $('olJoin').onclick = join;
+    $('olCode').oninput = e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); };
+    $('olCode').onkeydown = e => { if (e.key === 'Enter') join(); };
+    $('olCopy').onclick = copy;
+    $('olLeave').onclick = () => leave('');
   }
-  function show(msg) { statusText = msg; if ($('olMsg')) $('olMsg').textContent = msg; }
+  function join() {
+    const c = $('olCode').value;
+    if (/^[A-Z0-9]{4}$/.test(c)) start(false, c);
+    else { statusText = '방 코드 4자리를 입력하세요'; render(); $('olCode').focus(); }
+  }
+  async function copy() {
+    const b = $('olCopy'), url = location.origin + location.pathname + '?room=' + code;
+    const label = () => { b.textContent = share ? '공유' : '링크 복사'; };
+    try {
+      if (share) { await navigator.share({ title: document.title, url }); return; }
+      await navigator.clipboard.writeText(url);
+      b.textContent = '복사됨'; setTimeout(label, 1500);
+    } catch (e) {
+      if (e?.name === 'AbortError') return;
+      b.textContent = '복사 안 됨'; setTimeout(label, 1500);
+    }
+  }
+  function render() {
+    if (!panel) return;
+    const inRoom = !!code;
+    share = !!navigator.share && matchMedia('(pointer: coarse)').matches;
+    $('olIdle').hidden = inRoom; $('olRoom').hidden = !inRoom;
+    $('olCodeShow').textContent = code;
+    $('olCopy').textContent = share ? '공유' : '링크 복사';
+    $('olDot').hidden = !inRoom; $('olDot').className = 'ol-dot ' + st;
+    $('olState').className = 'ol-state' + (st === 'failed' || st === 'full' ? ' bad' : '');
+    $('olMsg').textContent = statusText;
+  }
+  // recompute the connection state from the link/peer objects and show it
+  function refresh() {
+    if (!code) return;
+    if (refused) st = 'full';
+    else if (failed) st = 'failed';
+    else if (conn?.open) st = 'connected';
+    else if (host && peer?.open) st = 'waiting';
+    else st = attempts ? 'reconnecting' : 'connecting';
+    statusText = hint || TXT[st];
+    render();
+  }
   function open() {
     closed = false; tab.setAttribute('aria-selected', 'true');
     for (const b of document.querySelectorAll('.tabs button')) if (b !== tab) b.setAttribute('aria-selected', 'false');
-    panel.hidden = false; $('olIdle').hidden = false; $('olRoom').hidden = true;
-    gid = 0; A.enter(A.colors[0], true);
+    panel.hidden = false; gid = 0;
+    A.enter(A.colors[0], true);
+    render();
   }
   function stop() {
-    closed = true; clearInterval(beat); clearTimeout(retryTimer);
-    try { conn?.close(); } catch {} try { peer?.destroy(); } catch {}
-    peer = conn = null; code = ''; panel.hidden = true; tab.setAttribute('aria-selected', 'false');
+    teardown(); closed = true; statusText = ''; st = 'idle';
+    panel.hidden = true; tab.setAttribute('aria-selected', 'false');
     if (location.search.includes('room=')) history.replaceState(null, '', location.pathname);
   }
+  // 나가기: drop the room and show the lobby again (the panel stays open)
+  function leave(msg) {
+    teardown(); st = 'idle'; statusText = msg || '';
+    if (location.search.includes('room=')) history.replaceState(null, '', location.pathname);
+    render();
+  }
+  function fail(msg) { failed = true; statusText = msg; st = 'failed'; render(); }
 
   // ---------- connection ----------
+  // Drops every timer, link and peer of the current room; stale callbacks see conn/peer changed and ignore themselves.
+  function teardown() {
+    epoch++;
+    clearInterval(beatTimer); clearTimeout(retryTimer); clearTimeout(dialTimer); clearTimeout(probeTimer);
+    const c = conn, p = peer;
+    conn = null; peer = null; code = ''; host = false; gid = 0;
+    refused = failed = false; attempts = 0; misses = 0; hint = ''; wantRematch = theyRematch = false;
+    try { c?.close(); } catch {}
+    try { p?.destroy(); } catch {}
+  }
   async function start(asHost, c) {
-    host = asHost; code = c; gid = 0; wantRematch = theyRematch = false;
-    $('olIdle').hidden = true; $('olRoom').hidden = false; $('olCodeShow').textContent = c;
-    show('연결 준비 중…');
-    try { await loadPeer(); } catch { show('인터넷 연결을 확인하세요'); return; }
-    if (closed) return;
+    teardown();
+    host = asHost; code = c;
+    st = 'connecting'; statusText = TXT.connecting; render();
+    const e = epoch;
+    try { await loadPeer(); } catch { if (e === epoch) fail('인터넷 연결을 확인하세요'); return; }
+    if (e !== epoch) return;
     A.enter(myColor());
-    host ? listen() : dial();
-    clearInterval(beat);
-    beat = setInterval(() => {
-      if (closed) return;
-      if (conn?.open) { conn.send({ t: 'ping' }); if (Date.now() - lastSeen > 8000) { try { conn.close(); } catch {} lost(); } }
-    }, 2000);
+    build();
+    clearInterval(beatTimer); beatTimer = setInterval(beat, BEAT_MS);
   }
-  function listen() {
-    const p = new Peer(hostId(code)); peer = p;
-    p.on('open', () => show('상대를 기다리는 중 · 코드나 링크를 보내세요'));
-    p.on('connection', c => {
-      if (conn?.open) { c.on('open', () => { c.send({ t: 'full' }); setTimeout(() => c.close(), 300); }); return; }
-      wire(c);
-    });
-    p.on('disconnected', () => { if (!closed) p.reconnect(); });
-    p.on('error', e => {
-      if (e.type === 'unavailable-id') { show('이미 쓰는 코드예요 · 새로 만들어 주세요'); $('olIdle').hidden = false; }
-      else if (!conn?.open) show('연결 오류 · 다시 시도해 주세요');
-    });
+  function build() {
+    if (typeof window.Peer !== 'function') return;   // a wake-up can arrive while PeerJS is still loading; start() builds once it is in
+    const p = new window.Peer(host ? hostId(code) : undefined, OPTS);
+    peer = p;
+    p.on('open', () => { if (p !== peer) return; hint = ''; if (!host) link(); refresh(); });
+    p.on('connection', c => { if (p !== peer) { try { c.close(); } catch {} return; } accept(c); });
+    p.on('disconnected', () => { if (p === peer) { refresh(); retryIn(); } });
+    p.on('error', e => { if (p === peer) onPeerError(e); });
   }
-  function dial() {
-    const p = peer && !peer.destroyed ? peer : (peer = new Peer());
-    const go = () => { const c = p.connect(hostId(code), { reliable: true, serialization: 'json' }); wire(c); };
-    if (p.open) go(); else p.once('open', go);
-    p.on('error', e => {
-      if (closed) return;
-      if (e.type === 'peer-unavailable') { show('방을 찾을 수 없어요 · 다시 시도 중'); clearTimeout(retryTimer); retryTimer = setTimeout(() => { if (!conn?.open && !closed) go(); }, 3000); }
-    });
+  function onPeerError(e) {
+    switch (e.type) {
+      case 'unavailable-id':    // our room code is still registered somewhere: host retries a few times
+        if (host && attempts < 5) { hint = '이미 쓰는 코드예요 · 다시 시도 중'; retryIn(); }
+        else leave('이미 쓰는 코드예요 · 다른 코드로 만들어 주세요');
+        return;
+      case 'peer-unavailable':  // no host registered under this code (yet): guest keeps trying
+        if (conn && !conn.open) { const c = conn; conn = null; try { c.close(); } catch {} }
+        hint = '방을 찾을 수 없어요 · 다시 시도 중';
+        missRetry(); return;
+      case 'invalid-id': case 'invalid-key': case 'disabled-key': case 'ssl-unavailable': case 'browser-incompatible': case 'webrtc':
+        failed = true; hint = '이 기기에서는 온라인 연결을 쓸 수 없어요'; refresh(); return;
+      default:                  // network, server-error, socket-error, socket-closed, ...
+        retryIn();
+    }
+  }
+  // Host only: a guest connection. A busy room refuses newcomers, except a reloaded guest (same token) or a seat that went silent.
+  function accept(c) {
+    const old = conn;
+    const same = old && old.metadata?.k && old.metadata.k === c.metadata?.k;
+    const busy = old?.open && !same && Date.now() - lastSeen < BUSY_MS;
+    if (busy) { c.on('open', () => { try { c.send({ t: 'full' }); } catch {} setTimeout(() => { try { c.close(); } catch {} }, 300); }); return; }
+    if (old) { conn = null; try { old.close(); } catch {} }
+    conn = c; wire(c);
+  }
+  // Guest only: dial the host (one attempt at a time; the dial timer covers a hung attempt).
+  function link() {
+    if (host || closed || !code || refused || failed || !peer?.open) return;
+    if (conn) {
+      if (conn.open || Date.now() - dialAt < DIAL_MS) return;
+      const stale = conn; conn = null; try { stale.close(); } catch {}   // a dial that never resolved: start over
+    }
+    const c = peer.connect(hostId(code), { reliable: true, serialization: 'json', metadata: { k: token() } });
+    conn = c; dialAt = Date.now(); wire(c);
+    clearTimeout(dialTimer);
+    dialTimer = setTimeout(() => { if (conn === c && !c.open) { conn = null; try { c.close(); } catch {} onLost(); } }, DIAL_MS);
   }
   function wire(c) {
     c.on('open', () => {
-      conn = c; lastSeen = Date.now();
-      show('상대 연결됨');
-      c.send({ t: 'sync', gid, moves: A.moves() });
+      if (conn !== c) return;
+      clearTimeout(dialTimer); attempts = 0; misses = 0; hint = ''; lastSeen = Date.now();
+      refresh();
+      tx({ t: 'sync', gid, moves: A.moves() });
     });
-    c.on('data', d => { lastSeen = Date.now(); if (d && typeof d === 'object') onData(d); });
-    c.on('close', () => { if (conn === c) lost(); });
-    c.on('error', () => { if (conn === c) lost(); });
+    c.on('data', d => { if (conn !== c) return; lastSeen = Date.now(); if (d && typeof d === 'object') onData(d); });
+    c.on('close', () => { if (conn === c) { conn = null; onLost(); } });
+    c.on('error', () => { if (conn === c) { conn = null; try { c.close(); } catch {} onLost(); } });
   }
-  function lost() {
-    conn = null; if (closed) return;
-    show(host ? '상대 연결 끊김 · 다시 들어오길 기다리는 중' : '연결 끊김 · 다시 연결 중');
-    if (!host) { clearTimeout(retryTimer); retryTimer = setTimeout(() => { if (!closed && !conn) dial(); }, 1500); }
+  function dropLink() { const c = conn; if (!c) return; conn = null; try { c.close(); } catch {} onLost(); }
+  function onLost() {
+    if (!code) return;
+    if (!host && !refused) retryIn(); else refresh();
   }
-  function sameStart(a, b) { const n = Math.min(a.length, b.length); for (let i = 0; i < n; i++) if (JSON.stringify(a[i]) !== JSON.stringify(b[i])) return false; return true; }
+  // schedule the next resume with backoff (1 s, 2 s, then 3 s); gives up after MAX_TRIES
+  function retryIn() {
+    clearTimeout(retryTimer);
+    if (attempts >= MAX_TRIES) { failed = true; refresh(); return; }
+    retryTimer = setTimeout(resume, Math.min(3000, 1000 * 2 ** attempts++));
+    refresh();
+  }
+  // the host has not registered its code yet: retry on a short fixed delay, not the backoff
+  function missRetry() {
+    clearTimeout(retryTimer);
+    if (++misses > MISS_MAX) { failed = true; refresh(); return; }
+    retryTimer = setTimeout(resume, MISS_MS);
+    refresh();
+  }
+  // bring peer and link back to a usable state; idempotent
+  function resume() {
+    if (closed || !code) return;
+    if (!peer || peer.destroyed) { build(); refresh(); return; }
+    if (peer.disconnected) {
+      if (Date.now() - lastRecon > 3000) { lastRecon = Date.now(); try { peer.reconnect(); } catch {} }
+      retryIn(); return;
+    }
+    if (peer.open) link();
+    refresh();
+  }
+  // A hidden tab's timers and message handling run late, so silence while hidden says nothing about the link.
+  function beat() {
+    if (!conn?.open) return;
+    tx({ t: 'p' });
+    if (!document.hidden && Date.now() - lastSeen > DEAD_MS) dropLink();
+  }
+  // back in the foreground / network back: probe a link that may have died while suspended
+  function wake() {
+    if (closed || !code) return;
+    if (conn?.open) {
+      const t = Date.now();
+      tx({ t: 'p', q: 1 });
+      clearTimeout(probeTimer);
+      probeTimer = setTimeout(() => { if (!document.hidden && conn?.open && lastSeen < t) dropLink(); }, PROBE_MS);
+    } else { attempts = 0; misses = 0; failed = false; }
+    resume();
+  }
+
+  // ---------- game messages ----------
   function onData(d) {
-    if (d.t === 'full') { show('이미 두 명이 들어간 방이에요'); return; }
-    if (d.t === 'sync') {
-      const mine = A.moves(), theirs = Array.isArray(d.moves) ? d.moves : [];
-      if (d.gid > gid || (d.gid === gid && theirs.length > mine.length && sameStart(mine, theirs))) {
-        if (d.gid !== gid) { gid = d.gid; A.enter(myColor()); }
-        A.load(theirs);
-      } else if (d.gid === gid && !sameStart(mine, theirs)) {
-        if (host) conn.send({ t: 'sync', gid, moves: mine, force: true });    // host's board is the reference
+    if (d.t === 'p') { if (d.q) tx({ t: 'p' }); return; }
+    if (d.t === 'full') { refused = true; refresh(); return; }
+    if (d.t === 'sync') return onSync(d);
+    if (d.t === 'move') return onMove(d);
+    if (d.t === 'rematch') { theyRematch = true; if (wantRematch) rematch(); else A.notice?.('상대가 새 게임을 원해요 · 새 게임을 누르면 시작'); }
+  }
+  function onSync(d) {
+    const mine = A.moves(), theirs = Array.isArray(d.moves) ? d.moves : [];
+    if (d.gid > gid) { gid = d.gid; A.enter(myColor()); A.load(theirs); }
+    else if (d.gid === gid) {
+      if (theirs.length > mine.length && sameStart(mine, theirs)) A.load(theirs);
+      else if (!sameStart(mine, theirs)) {
+        if (host) tx({ t: 'sync', gid, moves: mine, force: true });   // host's board is the reference
         else A.load(theirs);
       }
-      if (d.force) A.load(theirs);
-      show('상대 연결됨');
-      return;
     }
-    if (d.t === 'move') {
-      const ms = A.moves();
-      if (d.gid !== gid) return;
-      if (d.n === ms.length) { if (!A.play(d.m)) conn?.send({ t: 'sync', gid, moves: ms }); }
-      else if (d.n > ms.length) conn?.send({ t: 'sync', gid, moves: ms });
-      return;
-    }
-    if (d.t === 'rematch') { theyRematch = true; if (wantRematch) rematch(); else A.notice?.('상대가 새 게임을 원해요 · 새 게임을 누르면 시작'); return; }
+    if (d.force) A.load(theirs);
+    if (d.q) tx({ t: 'sync', gid, moves: A.moves() });
+  }
+  function onMove(d) {
+    if (d.gid !== gid) return;
+    const ms = A.moves();
+    if (d.n === ms.length && A.play(d.m)) return;
+    tx({ t: 'sync', gid, moves: ms, q: 1 });    // missing or diverged: ask for / send the full list
   }
   function rematch() {
     gid++; wantRematch = theyRematch = false;
     A.enter(myColor());
-    conn?.send({ t: 'sync', gid, moves: [] });
+    tx({ t: 'sync', gid, moves: [] });
   }
 
   window.Online = {
     mount(adapter) {
-      A = adapter; ui();
+      A = adapter; ui(); render();
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+      addEventListener('online', () => { attempts = 0; failed = false; wake(); });
+      addEventListener('offline', () => dropLink());
       const r = new URLSearchParams(location.search).get('room');
       if (r && /^[A-Z0-9]{4}$/i.test(r)) { open(); start(false, r.toUpperCase()); }
     },
     get active() { return !closed; },
     get connected() { return !!conn?.open; },
     get status() { return statusText; },
-    sent(m) { const n = A.moves().length - 1; conn?.open && conn.send({ t: 'move', gid, n, m }); },
+    sent(m) { tx({ t: 'move', gid, n: A.moves().length - 1, m }); },   // not connected: kept in the move list, sent by sync on reconnect
     // the page's 새 게임 button in online mode
     requestRematch() {
       if (!conn?.open) { A.enter(myColor()); return; }
-      wantRematch = true; conn.send({ t: 'rematch' });
+      wantRematch = true; tx({ t: 'rematch' });
       if (theyRematch) rematch(); else A.notice?.('새 게임 요청을 보냈어요 · 상대가 수락하면 시작');
     },
   };

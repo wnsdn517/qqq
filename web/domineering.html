@@ -1,0 +1,707 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>도미노 막기</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../records.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%231f4e6b'/%3E%3Crect x='10' y='12' width='18' height='40' rx='9' fill='%23f4f5f7'/%3E%3Cpath d='M10 32h18' stroke='%231f4e6b' stroke-width='2'/%3E%3Crect x='30' y='38' width='24' height='14' rx='7' fill='%23e11d48'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+:root { --felt: light-dark(#2f6a8a, #1f4a62); }
+.seat-bar.blk { --c: var(--p1); } .seat-bar.wht { --c: var(--p2); }   /* seat chips show the two domino colours */
+.dom { transform-box: fill-box; transform-origin: center; }
+.dom.v { fill: var(--p1); } .dom.h { fill: var(--p2); }
+.dom .div { stroke: rgba(255,255,255,.4); stroke-width: 2; fill: none; stroke-linecap: round; pointer-events: none; }
+.dom.put { animation: put .28s cubic-bezier(.3,1.5,.5,1) both; }
+@keyframes put { from { transform: scale(.4); opacity: 0; } }
+.dom.ghost { opacity: .4; }
+.dom.pend { opacity: .8; }
+.dom.pend rect { stroke: var(--ink); stroke-width: 3; }
+.hintdot { animation: fadeIn .3s both; opacity: .6; }
+@keyframes fadeIn { from { opacity: 0; } }
+.last { fill: var(--bg); pointer-events: none; }
+</style>
+</head>
+<body style="--vt-icon: icon-domineering; --vt-title: title-domineering">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#1f4e6b"/><rect x="10" y="12" width="18" height="40" rx="9" fill="#f4f5f7"/><path d="M10 32h18" stroke="#1f4e6b" stroke-width="2"/><rect x="30" y="38" width="24" height="14" rx="7" fill="#e11d48"/></svg></a>
+    <h1>도미노 막기</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
+    </div>
+  </header>
+
+  <div class="game">
+    <div class="seat-bar" id="barTop">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
+      <div class="count" id="cntTop">0</div>
+    </div>
+    <div class="board-wrap"><svg id="board" viewBox="0 0 480 480" role="img" aria-label="도미노 막기 보드"></svg></div>
+    <div class="seat-bar" id="barBot">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot">0</div>
+    </div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row">
+        <button class="btn grow" id="undoBtn">무르기</button>
+        <button class="btn grow" id="newBtn">새 게임</button>
+      </div>
+      <div class="row" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="row" id="colorRow"><span class="lbl">내 방향</span>
+        <div class="seg" id="colorSeg"><button data-v="1">세로 (먼저)</button><button data-v="-1">가로 (나중)</button></div></div>
+    </section>
+    <div id="onlineSlot"></div>
+    <section class="panel moves" aria-label="수 기록">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
+      <p>세로(먼저)는 세로로, 가로(나중)는 가로로만 도미노 한 장을 빈 두 칸에 놓아요. 두 칸이 모두 비어 있어야 해요.</p>
+      <p>둘 곳이 없는 쪽이 지고, 무승부는 없어요. 오른쪽 숫자는 그 쪽이 아직 놓을 수 있는 자리 수예요.</p>
+      <p>칸을 누르면 그 칸이 도미노의 위(세로) 또는 왼쪽(가로) 칸이 돼요. 마우스는 칸을 누르면 바로 놓이고, 터치는 한 번 누르면 미리보기, 같은 칸을 한 번 더 누르면 놓여요.</p>
+    </details>
+  </aside>
+</div>
+
+<script>
+// ---------- engine (also runs inside the worker) ----------
+function ENGINE() {
+  const MATE = 10000, INF = 1e9;
+  // Placement ids: 0..55 vertical (player 1: cells a and a+8), 56..111 horizontal (player -1: cells a and a+1).
+  // PLO/PHI = the two cells as a 64-bit mask (lo/hi 32 bits). NLO/NHI = the cells beside the domino across its
+  // own axis: the opponent can only block the placement by covering one of them, so when all of them are filled
+  // the placement is "safe" (can never be blocked).
+  const PA = new Int8Array(112), PB = new Int8Array(112), PLO = new Int32Array(112), PHI = new Int32Array(112),
+        NLO = new Int32Array(112), NHI = new Int32Array(112);
+  const bitLo = s => (s < 32 ? 1 << s : 0), bitHi = s => (s >= 32 ? 1 << (s - 32) : 0);
+  function addP(id, a, b, nb) {
+    PA[id] = a; PB[id] = b; PLO[id] = bitLo(a) | bitLo(b); PHI[id] = bitHi(a) | bitHi(b);
+    let lo = 0, hi = 0; for (const x of nb) { lo |= bitLo(x); hi |= bitHi(x); }
+    NLO[id] = lo; NHI[id] = hi;
+  }
+  function nbOf(a, b, vert) {
+    const out = [];
+    for (const s of [a, b]) {
+      const r = s >> 3, c = s & 7;
+      if (vert) { if (c > 0) out.push(s - 1); if (c < 7) out.push(s + 1); }
+      else { if (r > 0) out.push(s - 8); if (r < 7) out.push(s + 8); }
+    }
+    return out;
+  }
+  let pid = 0;
+  for (let a = 0; a < 56; a++) addP(pid++, a, a + 8, nbOf(a, a + 8, true));
+  for (let a = 0; a < 64; a++) if ((a & 7) !== 7) addP(pid++, a, a + 1, nbOf(a, a + 1, false));
+
+  // Zobrist hashing (two 32-bit halves) and transposition tables
+  let seed = 0x2545f491;
+  const rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return seed | 0; };
+  const ZV1 = new Int32Array(64), ZV2 = new Int32Array(64), ZH1 = new Int32Array(64), ZH2 = new Int32Array(64);
+  for (let s = 0; s < 64; s++) { ZV1[s] = rnd(); ZV2[s] = rnd(); ZH1[s] = rnd(); ZH2[s] = rnd(); }
+  const TT_BITS = 20, TT_MASK = (1 << TT_BITS) - 1;
+  const tK1 = new Int32Array(1 << TT_BITS), tK2 = new Int32Array(1 << TT_BITS), tVal = new Int16Array(1 << TT_BITS),
+        tDep = new Int8Array(1 << TT_BITS), tFlag = new Uint8Array(1 << TT_BITS), tMove = new Int16Array(1 << TT_BITS);
+  const wK1 = new Int32Array(1 << TT_BITS), wK2 = new Int32Array(1 << TT_BITS), wV = new Uint8Array(1 << TT_BITS);  // exact win/loss table
+
+  // search state: occupancy bits and hash, changed only by flip() (its own inverse)
+  let occLo = 0, occHi = 0, h1 = 0, h2 = 0;
+  const MV = new Int16Array(56 * 64), KY = new Int16Array(56 * 64);   // move stack, one slot of 56 per ply
+  function flip(i, p) {
+    occLo ^= PLO[i]; occHi ^= PHI[i];
+    const a = PA[i], c = PB[i];
+    if (p === 1) { h1 ^= ZV1[a] ^ ZV1[c]; h2 ^= ZV2[a] ^ ZV2[c]; } else { h1 ^= ZH1[a] ^ ZH1[c]; h2 ^= ZH2[a] ^ ZH2[c]; }
+  }
+  function load(arr) {
+    occLo = 0; occHi = 0; h1 = 0; h2 = 0;
+    for (let s = 0; s < 64; s++) {
+      const v = arr[s]; if (!v) continue;
+      if (s < 32) occLo |= 1 << s; else occHi |= 1 << (s - 32);
+      if (v === 1) { h1 ^= ZV1[s]; h2 ^= ZV2[s]; } else { h1 ^= ZH1[s]; h2 ^= ZH2[s]; }
+    }
+  }
+  function gen(p, ply) {   // legal placement ids for p into the slot of this ply
+    const base = p === 1 ? 0 : 56, o = ply * 56; let n = 0;
+    for (let i = base; i < base + 56; i++) if (!((occLo & PLO[i]) | (occHi & PHI[i]))) MV[o + n++] = i;
+    return n;
+  }
+  function count(p) {
+    const base = p === 1 ? 0 : 56; let n = 0;
+    for (let i = base; i < base + 56; i++) if (!((occLo & PLO[i]) | (occHi & PHI[i]))) n++;
+    return n;
+  }
+  // Bit-parallel evaluation (same numbers as counting placements one by one):
+  // a vertical placement a is free when cells a and a+8 are empty; it is safe when the
+  // cells beside a and a+8 are all filled or off the board. Horizontal is the same with rows.
+  const C0 = [0, 0], C7 = [0, 0], R0 = [0, 0], R7 = [0, 0];
+  for (let s = 0; s < 64; s++) {
+    const t = s < 32 ? 0 : 1, bit = s < 32 ? 1 << s : 1 << (s - 32);
+    if ((s & 7) === 0) C0[t] |= bit; if ((s & 7) === 7) C7[t] |= bit;
+    if (s < 8) R0[t] |= bit; if (s >= 56) R7[t] |= bit;
+  }
+  const pc = x => { x = x - ((x >>> 1) & 0x55555555); x = (x & 0x33333333) + ((x >>> 2) & 0x33333333); return (((x + (x >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24; };
+  function evaluate(p) {
+    const oL = occLo, oH = occHi, eL = ~oL, eH = ~oH;
+    // free placements
+    const vL = eL & ((eL >>> 8) | (eH << 24)), vH = eH & (eH >>> 8);
+    const hL = eL & ((eL >>> 1) | (eH << 31)) & ~C7[0], hH = eH & (eH >>> 1) & ~C7[1];
+    // cells whose left / right neighbour is blocked (filled or off-board)
+    const lbL = C0[0] | (oL << 1), lbH = C0[1] | ((oH << 1) | (oL >>> 31));
+    const rbL = C7[0] | ((oL >>> 1) | (oH << 31)), rbH = C7[1] | (oH >>> 1);
+    const ubL = R0[0] | (oL << 8), ubH = R0[1] | ((oH << 8) | (oL >>> 24));
+    const dbL = R7[0] | ((oL >>> 8) | (oH << 24)), dbH = R7[1] | (oH >>> 8);
+    // shift the blocked masks by one step so that bit a looks at cell a+8 (vertical) or a+1 (horizontal)
+    const vsL = vL & lbL & rbL & ((lbL >>> 8) | (lbH << 24)) & ((rbL >>> 8) | (rbH << 24));
+    const vsH = vH & lbH & rbH & (lbH >>> 8) & (rbH >>> 8);
+    const hsL = hL & ubL & dbL & ((ubL >>> 1) | (ubH << 31)) & ((dbL >>> 1) | (dbH << 31));
+    const hsH = hH & ubH & dbH & (ubH >>> 1) & (dbH >>> 1);
+    const cv = pc(vL) + pc(vH), ch = pc(hL) + pc(hH), sv = pc(vsL) + pc(vsH), sh = pc(hsL) + pc(hsH);
+    return p === 1 ? 10 * ((sv - sh) + (cv - ch)) : 10 * ((sh - sv) + (ch - cv));
+  }
+  // orders MV[o..o+n) by KY ascending (insertion sort, n <= 56)
+  function orderSlot(o, n) {
+    for (let i = 1; i < n; i++) {
+      const k = KY[o + i], id = MV[o + i]; let j = i - 1;
+      while (j >= 0 && KY[o + j] > k) { KY[o + j + 1] = KY[o + j]; MV[o + j + 1] = MV[o + j]; j--; }
+      KY[o + j + 1] = k; MV[o + j + 1] = id;
+    }
+  }
+  // key = opponent replies after the move (fewest first)
+  function keysByReplies(p, o, n) {
+    for (let i = 0; i < n; i++) { const id = MV[o + i]; flip(id, p); KY[o + i] = count(-p); flip(id, p); }
+  }
+
+  let nodes = 0, deadline = 0, aborted = false;
+  function negamax(p, depth, alpha, beta, ply) {
+    if ((++nodes & 1023) === 0 && Date.now() > deadline) { aborted = true; return 0; }
+    const n = gen(p, ply);
+    if (!n) return -MATE + ply;                  // no place left: side to move loses
+    if (depth <= 0) return evaluate(p);
+    const o = ply * 56;
+    const ti = h1 & TT_MASK; let tm = -1;
+    if (tDep[ti] && tK1[ti] === h1 && tK2[ti] === h2) {
+      tm = tMove[ti];
+      if (tDep[ti] >= depth) {
+        const v = tVal[ti], f = tFlag[ti];
+        if (f === 0 || (f === 1 && v >= beta) || (f === 2 && v <= alpha)) return v;
+      }
+    }
+    if (tm >= 0) for (let i = 0; i < n; i++) if (MV[o + i] === tm) { MV[o + i] = MV[o]; MV[o] = tm; break; }
+    const a0 = alpha; let best = -INF, bestId = -1;
+    for (let i = 0; i < n; i++) {
+      const id = MV[o + i];
+      flip(id, p);
+      let v;
+      if (i === 0) v = -negamax(-p, depth - 1, -beta, -alpha, ply + 1);
+      else {   // principal variation search: a null window first
+        v = -negamax(-p, depth - 1, -alpha - 1, -alpha, ply + 1);
+        if (v > alpha && v < beta && !aborted) v = -negamax(-p, depth - 1, -beta, -alpha, ply + 1);
+      }
+      flip(id, p);
+      if (aborted) return 0;
+      if (v > best) { best = v; bestId = id; if (v > alpha) { alpha = v; if (alpha >= beta) break; } }
+    }
+    tK1[ti] = h1; tK2[ti] = h2; tVal[ti] = best; tDep[ti] = depth; tMove[ti] = bestId;
+    tFlag[ti] = best >= beta ? 1 : best <= a0 ? 2 : 0;
+    return best;
+  }
+  // exact endgame: true if the side to move can force a win (this game has no draws)
+  function solveWL(p, ply) {
+    if ((++nodes & 1023) === 0 && Date.now() > deadline) { aborted = true; return false; }
+    const n = gen(p, ply);
+    if (!n) return false;
+    const ti = h1 & TT_MASK;
+    if (wV[ti] && wK1[ti] === h1 && wK2[ti] === h2) return wV[ti] === 1;
+    const o = ply * 56;
+    if (n > 1) { keysByReplies(p, o, n); orderSlot(o, n); }
+    let win = false;
+    for (let i = 0; i < n; i++) {
+      const id = MV[o + i];
+      flip(id, p); const lost = !solveWL(-p, ply + 1); flip(id, p);
+      if (aborted) return false;
+      if (lost) { win = true; break; }
+    }
+    wK1[ti] = h1; wK2[ti] = h2; wV[ti] = win ? 1 : 2;
+    return win;
+  }
+  function orderIds(p, ids) {
+    const keys = ids.map(id => { flip(id, p); const c = count(-p); flip(id, p); return c; });
+    return ids.map((_, i) => i).sort((x, y) => keys[x] - keys[y]).map(i => ids[i]);
+  }
+
+  function search(arr, p, opt) {
+    load(arr); nodes = 0; aborted = false;
+    let empties = 0; for (let s = 0; s < 64; s++) if (!arr[s]) empties++;
+    const t0 = Date.now(); deadline = t0 + opt.time;
+    const n0 = gen(p, 0);
+    if (!n0) return { move: null };
+    const root = Array.from(MV.subarray(0, n0));
+    const pairOf = id => [PA[id], PB[id]];
+    if (n0 === 1) return { move: pairOf(root[0]), depth: 0, forced: true };
+    if (opt.exact && empties <= opt.exact) {
+      deadline = t0 + opt.exactTime;
+      const order = orderIds(p, root);
+      let win = -1;
+      for (const id of order) {
+        flip(id, p); const lost = !solveWL(-p, 1); flip(id, p);
+        if (aborted) break;
+        if (lost) { win = id; break; }
+      }
+      if (!aborted) { const pick = win >= 0 ? win : order[0]; return { move: pairOf(pick), exact: true, win: win >= 0, depth: empties, nodes }; }
+      aborted = false;   // time is up: fall back to the normal search with the rest of the budget
+    }
+    deadline = t0 + opt.time;
+    if (opt.noise) {   // weak level: shallow look plus random noise
+      let best = root[0], bestV = -INF;
+      for (const id of root) {
+        flip(id, p); const v = -negamax(-p, opt.maxDepth - 1, -INF, INF, 1); flip(id, p);
+        const s = v + (Math.random() * 2 - 1) * opt.noise;
+        if (s > bestV) { bestV = s; best = id; }
+      }
+      return { move: pairOf(best), depth: opt.maxDepth, nodes };
+    }
+    // iterative deepening; a half-finished depth is thrown away
+    let best = root[0], bestV = 0, done = 0, order = root;
+    const maxD = Math.min(opt.maxDepth, empties);
+    for (let d = 1; d <= maxD; d++) {
+      let alpha = -INF, cur = -1, curV = -INF;
+      for (const id of order) {
+        flip(id, p); const v = -negamax(-p, d - 1, -INF, -alpha, 1); flip(id, p);
+        if (aborted) break;
+        if (v > curV) { curV = v; cur = id; if (v > alpha) alpha = v; }
+      }
+      if (aborted || cur < 0) break;
+      best = cur; bestV = curV; done = d;
+      order = [cur, ...order.filter(x => x !== cur)];
+      if (Math.abs(bestV) >= MATE - 500) break;   // forced result found
+    }
+    return { move: pairOf(best), score: bestV, depth: done, nodes };
+  }
+  return {
+    newBoard: () => new Int8Array(64),
+    legal(bd, p, x, y) {
+      if (x < 0 || y > 63 || x >= y) return false;
+      if (p === 1 ? y !== x + 8 : (y !== x + 1 || (x & 7) === 7)) return false;
+      return !bd[x] && !bd[y];
+    },
+    moves(bd, p) {
+      const base = p === 1 ? 0 : 56, out = [];
+      for (let i = base; i < base + 56; i++) { const x = PA[i], y = PB[i]; if (!bd[x] && !bd[y]) out.push([x, y]); }
+      return out;
+    },
+    count(bd, p) {
+      const base = p === 1 ? 0 : 56; let n = 0;
+      for (let i = base; i < base + 56; i++) { if (!bd[PA[i]] && !bd[PB[i]]) n++; }
+      return n;
+    },
+    place: (bd, x, y, p) => { bd[x] = p; bd[y] = p; },
+    search,
+  };
+}
+
+
+// ---------- app ----------
+const E = ENGINE();
+const LEVELS = {
+  easy:   { time: 300,  maxDepth: 2, noise: 25 },
+  normal: { time: 800,  maxDepth: 8, exact: 14, exactTime: 300 },
+  hard:   { time: 2500, maxDepth: 30, exact: 30, exactTime: 1500 },
+};
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const $ = id => document.getElementById(id);
+const store = { get(k, d) { try { return localStorage.getItem('dom-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('dom-' + k, v); } catch {} } };
+const sideName = c => c === 1 ? '세로' : '가로';
+
+let mode = store.get('mode', 'ai');
+let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
+let humanColor = +store.get('color', '1') === -1 ? -1 : 1;
+let board, turn, hist, over, lastMove, aiInfo, asking = false, notice = '', hint = '';
+let moves = [];   // every placement [a, b] from the start (online sync replays these)
+let savedColor = humanColor;
+let started = false, gameStart = 0;   // gameStart: for the saved duration
+let view = null;      // history view: { moves, n, replay } while a past position is shown (move list tap, arrow keys, saved record)
+let liveSnap = null;  // the live game, parked while a history view is open
+let loading = false;  // true while an online sync replays moves: a re-sync must not save the game again
+let pending = null;   // touch: first tap previews this placement [a, b]
+let hover = null;     // mouse: placement under the pointer
+let ptr = 'mouse';    // last pointer type on the board
+let hintTimer = 0;
+
+// AI worker: built from the engine source so the page never blocks
+let worker = null, reqId = 0, aiTimer = 0, thinking = false;
+function makeWorker() {
+  try {
+    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;const r=E.search(d.board,d.p,d.opt);r.id=d.id;postMessage(r);};';
+    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    w.onmessage = e => onAiReply(e.data);
+    w.onerror = () => { worker = null; };
+    return w;
+  } catch { return null; }
+}
+worker = makeWorker();
+
+function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
+function requestAi() {
+  if (mode !== 'ai' || over || turn === humanColor || view) return;   // a timer left over from AI mode must not move online or during a history view
+  const id = ++reqId, opt = LEVELS[level], p = turn, arr = Array.from(board);
+  thinking = true; updateBars();
+  const t0 = Date.now();
+  const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, 550 - (Date.now() - t0))); };
+  onAiReply = deliver;
+  if (worker) {
+    worker.postMessage({ id, board: arr, p, opt });
+    // a stuck or killed worker must not freeze the game: replace it and answer locally
+    aiTimer = setTimeout(() => {
+      if (id !== reqId) return;
+      try { worker.terminate(); } catch {}
+      worker = makeWorker();
+      const r = E.search(arr, p, { ...opt, time: 400, exact: 0 }); r.id = id; deliver(r);
+    }, opt.time + (opt.exactTime || 0) + 4000);
+  } else {
+    setTimeout(() => { const r = E.search(arr, p, opt); r.id = id; deliver(r); }, 30);
+  }
+}
+let onAiReply = () => {};
+function applyAi(r) {
+  clearTimeout(aiTimer); thinking = false;
+  aiInfo = r.exact ? (r.win ? '끝까지 읽음 · AI 승리 확정' : '끝까지 읽음 · 막을 수 없음')
+         : r.depth ? `${r.depth}수 앞까지 읽음` : '';
+  if (r.move) play(r.move);
+}
+
+// ---------- rules flow ----------
+function newGame() {
+  view = null; liveSnap = null; started = true; gameStart = Date.now();
+  moves = []; notice = ''; hint = ''; pending = null; hover = null;
+  cancelAi(); board = E.newBoard(); turn = 1; hist = []; over = false; lastMove = null; aiInfo = ''; asking = false;
+  render(); advance(true);
+}
+function play(m) {
+  if (over || view || !Array.isArray(m) || m.length !== 2) return false;
+  const a = m[0], b = m[1];
+  if (!E.legal(board, turn, a, b)) return false;
+  hist.push({ board: board.slice(), turn, lastMove }); moves.push([a, b]); notice = ''; hint = ''; pending = null; hover = null;
+  const p = turn; E.place(board, a, b, p); lastMove = [a, b]; turn = -p;
+  advance(false, { a, b });
+  return true;
+}
+function advance(fresh, anim) {
+  if (!E.count(board, turn)) { over = true; if (!loading) saveRecord(); render(anim); return; }   // no place left: side to move loses
+  render(anim);
+  if (mode === 'ai' && turn !== humanColor && !over) setTimeout(requestAi, fresh ? 350 : 0);
+}
+function undo() {
+  if (view) { if (view.replay) return; exitView(); }
+  if (!hist.length) return;
+  cancelAi(); asking = false; pending = null; hover = null;
+  let h = hist.pop();
+  if (mode === 'ai') while (h.turn !== humanColor && hist.length) h = hist.pop();
+  if (mode === 'ai' && h.turn !== humanColor) { newGame(); return; }
+  moves.length = hist.length;
+  board = h.board; turn = h.turn; lastMove = h.lastMove; over = false; aiInfo = '';
+  render();
+}
+const isHumanTurn = () => !over && !view && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
+
+// ---------- play records ----------
+function saveRecord() {
+  const w = -turn;   // the side to move has no place left and loses
+  const local = mode === 'local';
+  const result = local ? (w === 1 ? 'p1' : 'p2') : (w === humanColor ? 'win' : 'loss');
+  const rec = Records.save({
+    game: 'domineering', mode, level: mode === 'ai' ? level : null, you: local ? null : humanColor,
+    result, reason: 'no-moves', moveCount: moves.length, moves: moves.slice(),
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  if (rec) renderRecords();
+}
+function renderRecords() {
+  const recs = Records.list('domineering');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    href: r => `./#replay=${r.id}`,
+    onDelete: r => { if (confirm('이 기록을 삭제할까요?')) { Records.remove('domineering', r.id); renderRecords(); } },
+    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
+  });
+}
+
+// ---------- history view: move list taps, arrow keys, saved records ----------
+// Positions are rebuilt from the placement list with the engine, so no board state is stored per move.
+function stateAfter(list, n) {
+  const b = E.newBoard(); let t = 1, last = null;
+  for (let i = 0; i < n; i++) { E.place(b, list[i][0], list[i][1], t); last = list[i]; t = -t; }
+  return { board: b, turn: t, last };
+}
+const sqName = s => 'abcdefgh'[s & 7] + ((s >> 3) + 1);
+function moveEntries(list) {   // { t: 'c3-c4', side: 'b' | 'w' }: 세로 (b) on the odd turns, 가로 (w) on the even ones; no passes here
+  return list.map(([a, b], i) => ({ t: sqName(a) + '-' + sqName(b), side: i % 2 === 0 ? 'b' : 'w' }));
+}
+// the placements drawn on the board: the live list, or the first n of the viewed list
+function placed() { return view ? view.moves.slice(0, view.n) : moves; }
+function snap() {
+  return started ? { board: board.slice(), turn, hist: hist.slice(), over, lastMove, aiInfo, asking, notice, moves: moves.slice() } : null;
+}
+// show the position after n placements of the viewed list; n = last placement while live shows the live game
+function showAt(n) {
+  if (!view) {
+    if (n >= moves.length) return;
+    liveSnap = snap();
+    view = { moves: moves.slice(), replay: null, n: moves.length };
+  }
+  n = Math.max(0, Math.min(n, view.moves.length));
+  if (!view.replay && n === view.moves.length) return exitView();
+  view.n = n;
+  const st = stateAfter(view.moves, n);
+  board = st.board; turn = st.turn; lastMove = st.last;
+  pending = null; hover = null;
+  render();
+}
+function openReplay(rec) {
+  if (!view) liveSnap = snap();
+  view = { replay: rec, moves: rec.moves.slice(), n: rec.moves.length };
+  notice = '';
+  showAt(view.n);
+}
+// leave a history view: a parked live game comes back as it was; a replay with no live game starts a new one
+function exitView() {
+  if (!view) return;
+  const was = view, s = liveSnap;
+  view = null; liveSnap = null;
+  if (was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+  if (!s) return newGame();
+  ({ board, turn, hist, over, lastMove, aiInfo, asking, notice } = s);
+  moves = s.moves;
+  pending = null; hover = null;
+  render();
+  if (mode === 'ai' && !over && turn !== humanColor) requestAi();
+}
+// #replay=<id> opens a saved record read-only; returns false when the hash is not a replay link
+function openFromHash() {
+  const m = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash);
+  if (!m) return false;
+  const rec = Records.find('domineering', m[1]);
+  if (rec && Array.isArray(rec.moves)) { openReplay(rec); return true; }
+  if (!started) newGame();
+  notice = '저장된 기록을 찾을 수 없어요';
+  render();
+  return true;
+}
+
+// ---------- rendering ----------
+const NS = 'http://www.w3.org/2000/svg', S = 60, PAD = 7;
+const svg = $('board');
+let gGhost = null;
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
+const cellXY = s => [(s & 7) * S, (s >> 3) * S];   // top-left corner of a cell
+// one domino as a group: the rect covers both cells, a thin line marks the middle
+function drawDomino(a, b, owner, extra, parent) {
+  const g = el('g', { class: 'dom ' + (owner === 1 ? 'v' : 'h') + (extra ? ' ' + extra : '') }, parent);
+  const [x0, y0] = cellXY(a), vert = b - a === 8;
+  if (vert) {
+    el('rect', { x: x0 + PAD, y: y0 + PAD, width: S - 2 * PAD, height: 2 * S - 2 * PAD, rx: 14 }, g);
+    el('path', { class: 'div', d: `M${x0 + PAD + 10} ${y0 + S}H${x0 + S - PAD - 10}` }, g);
+  } else {
+    el('rect', { x: x0 + PAD, y: y0 + PAD, width: 2 * S - 2 * PAD, height: S - 2 * PAD, rx: 14 }, g);
+    el('path', { class: 'div', d: `M${x0 + S} ${y0 + PAD + 10}V${y0 + S - PAD - 10}` }, g);
+  }
+  return g;
+}
+function drawBoard(anim) {
+  svg.textContent = '';
+  el('rect', { x: 0, y: 0, width: 480, height: 480, rx: 14, fill: 'var(--felt)' });
+  let d = ''; for (let i = 1; i < 8; i++) d += `M${i * S} 0V480M0 ${i * S}H480`;
+  el('path', { d, stroke: 'var(--felt-line)', 'stroke-width': 1.5 });
+  for (const [x, y] of [[2, 2], [2, 6], [6, 2], [6, 6]]) el('circle', { cx: x * S, cy: y * S, r: 4, fill: 'var(--felt-line)' });
+  placed().forEach(([a, b], i) => drawDomino(a, b, i % 2 === 0 ? 1 : -1, anim && anim.a === a && anim.b === b ? 'put' : ''));
+  if (lastMove) {
+    const [a, b] = lastMove;
+    el('circle', { cx: (((a & 7) + (b & 7)) * S) / 2 + S / 2, cy: (((a >> 3) + (b >> 3)) * S) / 2 + S / 2, r: 5, class: 'last' });
+  }
+  if (isHumanTurn() && !asking) {
+    const dot = turn === 1 ? 'var(--p1)' : 'var(--p2)';
+    for (const [a, b] of E.moves(board, turn)) {
+      const cx = (((a & 7) + (b & 7)) * S) / 2 + S / 2, cy = (((a >> 3) + (b >> 3)) * S) / 2 + S / 2;
+      el('circle', { cx, cy, r: 6, fill: dot, class: 'hintdot', style: `animation-delay:${anim ? 380 : 0}ms` });
+    }
+  }
+  gGhost = el('g', {});
+}
+function drawGhost() {
+  if (!gGhost) return;
+  gGhost.textContent = '';
+  if (!isHumanTurn() || asking) return;
+  const pl = pending || hover;
+  if (!pl || !E.legal(board, turn, pl[0], pl[1])) return;
+  drawDomino(pl[0], pl[1], turn, pending ? 'ghost pend' : 'ghost', gGhost);
+}
+function render(anim) {
+  drawBoard(anim);
+  updateBars(); updateStatus(); drawGhost(); renderMoves();
+  $('undoBtn').disabled = mode === 'online' || !!(view && view.replay);
+}
+function renderMoves() {
+  const list = view ? view.moves : moves, cur = view ? view.n : moves.length;
+  $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}수`;
+  MoveList.render($('moveList'), moveEntries(list), e => e, cur, showAt);
+}
+function seatColors() { const bot = mode === 'local' ? 1 : humanColor; return { bot, top: -bot }; }
+function updateBars() {
+  const { bot, top } = seatColors();
+  const fin = over && !view;   // while reviewing, the bars show the reviewed position, not the result
+  const winner = fin ? -turn : null;   // the side to move has no place left and loses
+  for (const [key, c] of [['Top', top], ['Bot', bot]]) {
+    const bar = $('bar' + key);
+    bar.className = 'seat-bar ' + (c === 1 ? 'blk' : 'wht') + (!fin && turn === c ? ' active' : '') + (fin && winner === c ? ' won' : '')
+      + (thinking && turn === c && mode === 'ai' && c !== humanColor && !view ? ' thinking' : '');
+    $('cnt' + key).textContent = E.count(board, c);
+    const isAi = mode === 'ai' && c !== humanColor;
+    $('name' + key).textContent = mode === 'local' ? sideName(c) : isAi ? 'AI' : mode === 'online' && c !== humanColor ? '상대' : '나';
+    const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : sideName(c);
+    let st = '';
+    if (fin) st = winner === c ? '승리' : '둘 곳 없음';
+    else if (!view && turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
+    if (isAi && aiInfo && !fin && !view) st = st ? st + ' · ' + aiInfo : aiInfo;
+    $('state' + key).textContent = st;
+  }
+}
+function updateStatus() {
+  const box = $('status'), t = $('statusText'), b = $('statusBtns');
+  b.textContent = ''; box.classList.toggle('ask', !!asking);
+  if (view) {
+    t.textContent = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.moves.length}`;
+    addBtn(b, view.replay ? '되돌아가기' : '최신으로', exitView, true);
+    return;
+  }
+  if (asking) {
+    t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+    addBtn(b, '취소', () => { asking = false; render(); });
+    addBtn(b, '새 게임', () => { const f = asking; asking = false; typeof f === 'function' ? f() : newGame(); }, true);
+    return;
+  }
+  if (over) {
+    const w = -turn;
+    t.textContent = mode === 'ai'
+      ? (w === humanColor ? '이겼어요! ' : 'AI 승리 · ') + `${sideName(turn)} 둘 곳 없음`
+      : `${sideName(w)} 승리 · ${sideName(turn)} 둘 곳 없음`;
+    if (mode === 'online' && notice) t.textContent += ' · ' + notice;  // rematch asks stay visible after the game
+    addBtn(b, mode === 'online' ? '새 게임' : '다시 하기', () => mode === 'online' ? Online.requestRematch() : newGame(), true);
+    return;
+  }
+  if (mode === 'online' && !window.Online?.connected) { t.textContent = window.Online?.status || '방을 만들거나 코드로 참가하세요'; return; }
+  if (notice) { t.textContent = notice; return; }
+  if (hint) { t.textContent = hint; return; }
+  if (pending && isHumanTurn()) { t.textContent = '같은 칸을 한 번 더 누르면 놓아요'; return; }
+  const whose = mode === 'online' ? (turn === humanColor ? '내 차례' : '상대 차례') : mode === 'ai' ? (turn === humanColor ? '내 차례' : 'AI 차례') : `${sideName(turn)} 차례`;
+  t.textContent = whose;
+}
+function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
+function flash(msg) {
+  hint = msg; updateStatus();
+  clearTimeout(hintTimer); hintTimer = setTimeout(() => { hint = ''; updateStatus(); }, 1500);
+}
+
+// ---------- input ----------
+// the placement for a tapped/hovered cell: the cell is the top (세로) or left (가로) half
+function placementFor(s, p) {
+  if (s == null) return null;
+  const r = s >> 3, c = s & 7;
+  let a, b;
+  if (p === 1) { if (r > 6) return null; a = s; b = s + 8; } else { if (c > 6) return null; a = s; b = s + 1; }
+  return E.legal(board, p, a, b) ? [a, b] : null;
+}
+function cellAt(e) {
+  const r = svg.getBoundingClientRect();
+  const c = Math.floor((e.clientX - r.left) / r.width * 8), rr = Math.floor((e.clientY - r.top) / r.height * 8);
+  if (c < 0 || c > 7 || rr < 0 || rr > 7) return null;
+  return rr * 8 + c;
+}
+const samePl = (x, y) => !!x && !!y && x[0] === y[0] && x[1] === y[1];
+svg.addEventListener('pointerdown', e => { ptr = e.pointerType || 'mouse'; });
+svg.addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse' || !isHumanTurn() || asking) return;
+  const h = placementFor(cellAt(e), turn);
+  if (!samePl(h, hover)) { hover = h; drawGhost(); }
+});
+svg.addEventListener('pointerleave', () => { if (hover) { hover = null; drawGhost(); } });
+svg.addEventListener('click', e => {
+  if (!isHumanTurn() || asking) return;
+  const s = cellAt(e);
+  if (s == null) return;
+  const pl = placementFor(s, turn);
+  if (!pl) { pending = null; flash('그 칸에는 둘 수 없어요'); drawGhost(); return; }
+  if (ptr === 'mouse') { if (play(pl) && mode === 'online') Online.sent(pl); return; }
+  // touch / pen: the first tap previews, the second tap on the same placement confirms
+  if (samePl(pending, pl)) { pending = null; if (play(pl) && mode === 'online') Online.sent(pl); return; }
+  pending = pl; updateStatus(); drawGhost();
+});
+$('undoBtn').onclick = undo;
+$('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
+function askNew(then) {
+  exitView();
+  if (hist.length && !over) { asking = then || true; render(); } else (then || newGame)();
+}
+$('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
+function syncControls() {
+  $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
+  $('levelRow').hidden = $('colorRow').hidden = mode !== 'ai';
+  $('undoBtn').disabled = mode === 'online';
+  if (mode === 'online') { $('tabAi').setAttribute('aria-selected', false); $('tabLocal').setAttribute('aria-selected', false); }
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
+  for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanColor);
+}
+function setMode(m) { if (m === mode) return; const fromOnline = mode === 'online'; if (fromOnline) { humanColor = savedColor; hist = []; } askNew(() => { mode = m; store.set('mode', m); syncControls(); newGame(); }); }
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); updateBars(); };
+$('colorSeg').onclick = e => {
+  const v = +e.target.dataset?.v; if (!v || v === humanColor) return;
+  askNew(() => { humanColor = v; store.set('color', v); syncControls(); newGame(); });
+};
+// arrow keys step through the move list (Home / End jump); ignored while typing in a field
+addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  const N = (view ? view.moves : moves).length, cur = view ? view.n : N;
+  const n = e.key === 'ArrowLeft' ? cur - 1 : e.key === 'ArrowRight' ? cur + 1 : e.key === 'Home' ? 0 : N;
+  if (n < 0 || n > N || n === cur || (!view && n === N)) return;
+  e.preventDefault(); showAt(n);
+});
+addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
+
+if (mode === 'online') mode = 'ai';
+syncControls();
+renderRecords();
+if (!openFromHash()) newGame();
+</script>
+<script src="../online.js"></script>
+<script>
+Online.mount({
+  id: 'domineering', colors: [1, -1], colorName: sideName,
+  enter(c) { exitView(); if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); newGame(); },
+  load(ms) { exitView(); loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
+  play: m => { exitView(); return play(m); },
+  moves: () => moves.slice(),
+  notice(t) { notice = t; render(); },
+});
+// keep the status line in step with the connection (not while a history view is open: its buttons must stay clickable)
+setInterval(() => { if (mode === 'online' && !view) updateStatus(); }, 1000);
+</script>
+</body>
+</html>

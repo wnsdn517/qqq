@@ -6,74 +6,13 @@
 <title>연결</title>
 <link rel="manifest" href="../manifest.webmanifest">
 <meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../records.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%232a2f3a'/%3E%3Crect x='8' y='8' width='48' height='48' fill='%233a3f4b'/%3E%3Cpath d='M20 8h12v12H20zM8 20h12v12H8zM32 32h12v12H32zM44 44h12v12H44z' fill='%232c313b'/%3E%3Ccircle cx='26' cy='14' r='4.5' fill='%2312151c'/%3E%3Ccircle cx='38' cy='14' r='4.5' fill='%2312151c'/%3E%3Ccircle cx='26' cy='50' r='4.5' fill='%2312151c'/%3E%3Ccircle cx='38' cy='50' r='4.5' fill='%2312151c'/%3E%3Ccircle cx='14' cy='26' r='4.5' fill='%23f3f4f6'/%3E%3Ccircle cx='14' cy='38' r='4.5' fill='%23f3f4f6'/%3E%3Ccircle cx='50' cy='26' r='4.5' fill='%23f3f4f6'/%3E%3Ccircle cx='50' cy='38' r='4.5' fill='%23f3f4f6'/%3E%3Cpath d='M18 32h26' stroke='%23ff5d7a' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M46 32l-8-5v10z' fill='%23ff5d7a'/%3E%3C/svg%3E">
 <style>
-:root {
-  color-scheme: light dark;
-  --bg: light-dark(#f3f4f7, #0b0d12);
-  --surface: light-dark(#ffffff, #151922);
-  --surface-2: light-dark(#f0f2f6, #1c212c);
-  --line: light-dark(#e3e6ec, #252b38);
-  --ink: light-dark(#0f1218, #eef1f6);
-  --dim: light-dark(#6a7280, #8c95a6);
-  --p1: light-dark(#2563eb, #5b93ff);
-  --p2: light-dark(#e11d48, #ff5d7a);
-  --felt: light-dark(#2f8a58, #1f6a44);
-  --felt-line: light-dark(rgba(0,0,0,.22), rgba(0,0,0,.38));
-  --disc-b: #15171c;
-  --disc-w: #f3f4f6;
-  --shadow: light-dark(0 1px 2px rgba(16,24,40,.06), 0 1px 2px rgba(0,0,0,.4));
-  --board-max: min(560px, max(300px, calc(100svh - 300px)));
-}
-:root[data-theme=light] { color-scheme: light; }
-:root[data-theme=dark] { color-scheme: dark; }
-* { box-sizing: border-box; min-width: 0; }
-html, body { margin: 0; -webkit-tap-highlight-color: transparent; }
-#board, #board * { -webkit-tap-highlight-color: transparent; outline: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
-body {
-  background: var(--bg); color: var(--ink);
-  font: 15px/1.5 system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
-  min-height: 100vh; overflow-x: clip; -webkit-font-smoothing: antialiased;
-  padding: 20px max(14px, env(safe-area-inset-right)) 36px max(14px, env(safe-area-inset-left));
-}
-button { font: inherit; color: inherit; }
-button:focus-visible, a:focus-visible { outline: 2px solid var(--p1); outline-offset: 2px; }
-.app { max-width: var(--board-max); margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
-header { display: flex; align-items: center; gap: 10px; }
-.logo { width: 38px; height: 38px; border-radius: 10px; display: block; flex: none; box-shadow: var(--shadow); transition: transform .15s; }
-.logo:hover { transform: translateY(-1px); }
-.logo svg { width: 100%; height: 100%; display: block; border-radius: inherit; }
-h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacing: -0.01em; flex: 1; }
-.tabs { display: flex; background: var(--surface-2); border-radius: 12px; padding: 4px; gap: 2px; }
-.tabs button { border: 0; background: transparent; padding: 0 14px; border-radius: 9px; cursor: pointer;
-  font-weight: 500; font-size: 14px; min-height: 38px; color: var(--dim); white-space: nowrap; }
-.tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); font-weight: 700; box-shadow: var(--shadow); }
-
-/* players: opponent above the board, you below; the count box is the "clock" */
-.seat-bar { display: flex; align-items: center; gap: 10px; padding: 0 2px; min-height: 44px; }
-.seat-bar.blk { --c: var(--disc-b); } .seat-bar.wht { --c: var(--disc-w); }
-.chip { --chip: 20px; position: relative; width: var(--chip); height: var(--chip); flex: none; }
-.chip .cd { position: absolute; inset: 0; transition: transform .5s cubic-bezier(.45,1.55,.5,1); }
-.chip .cd > i { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(127 127 127 / .45); }
-.seat-bar.thinking .chip .cd { transform: translateX(calc(var(--chip) * -.36)) scale(.3); }
-.seat-bar.thinking .chip .cd:nth-child(2) { transform: scale(.3); transition-delay: .05s; }
-.seat-bar.thinking .chip .cd:nth-child(3) { transform: translateX(calc(var(--chip) * .36)) scale(.3); transition-delay: .1s; }
-.seat-bar.thinking .chip .cd > i { animation: dotWave 1s ease-in-out .45s infinite; }
-.seat-bar.thinking .chip .cd:nth-child(2) > i { animation-delay: .59s; }
-.seat-bar.thinking .chip .cd:nth-child(3) > i { animation-delay: .73s; }
-@keyframes dotWave { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-110%); } }
-.who { display: flex; flex-direction: column; line-height: 1.3; flex: 1; }
-.name { font-weight: 700; font-size: 15px; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
-.sub { font-size: 11.5px; font-weight: 700; color: var(--dim); padding: 1px 6px; border-radius: 6px; background: var(--surface-2); }
-.state { font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 1.3em; }
-.count { flex: none; min-width: 56px; height: 40px; padding: 0 12px; border-radius: 10px; background: var(--surface-2); color: var(--dim);
-  display: grid; place-items: center; font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; transition: background .3s, color .3s; }
-.seat-bar.active .count { background: var(--ink); color: var(--bg); }
-.seat-bar.won .count { background: var(--p1); color: #fff; }
-
-.board-wrap { position: relative; width: 100%; aspect-ratio: 1; }
-#board { width: 100%; height: 100%; display: block; touch-action: manipulation; user-select: none; -webkit-user-select: none; cursor: pointer; }
+/* board-specific only: generic chrome lives in ../common.css */
 .disc { transform-box: fill-box; transform-origin: center; }
 .disc.b { fill: var(--disc-b); } .disc.w { fill: var(--disc-w); }
 .disc.put { animation: put .28s cubic-bezier(.3,1.5,.5,1) both; }
@@ -89,32 +28,9 @@ h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacin
 .lastline { stroke: var(--p2); stroke-width: 2; stroke-linecap: round; }
 .winring { fill: none; stroke: var(--p1); stroke-width: 3.5; }
 @keyframes fadeIn { from { opacity: 0; } }
-
-.status { min-height: 44px; display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 6px 12px;
-  border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-weight: 600; }
-.status span { flex: 1; }
-.status.ask { border-color: var(--p2); }
-.controls { display: flex; flex-direction: column; gap: 10px; }
-.row { display: flex; gap: 8px; align-items: center; }
-.btn { border: 1px solid var(--line); border-radius: 11px; padding: 0 16px; min-height: 44px; cursor: pointer; font-weight: 700; font-size: 14px;
-  background: var(--surface); flex: none; transition: background .15s; }
-.btn:hover { background: var(--surface-2); }
-.btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-.btn:disabled { opacity: .45; cursor: default; }
-.btn.grow { flex: 1; }
-.status .btn { min-height: 34px; padding: 0 12px; }
-.seg { display: flex; flex: 1; background: var(--surface-2); border-radius: 11px; padding: 3px; gap: 2px; }
-.seg button { flex: 1; border: 0; background: transparent; border-radius: 8px; min-height: 36px; cursor: pointer; color: var(--dim); font-weight: 600; font-size: 13.5px; }
-.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-weight: 700; }
-.lbl { font-size: 12.5px; color: var(--dim); font-weight: 600; width: 44px; flex: none; }
-details { font-size: 13.5px; color: var(--dim); }
-details summary { cursor: pointer; font-weight: 600; }
-details p { margin: 6px 0 0; }
-@media (max-width: 420px) { .tabs button { padding: 0 11px; } h1 { font-size: 17px; } }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
-<body>
+<body style="--vt-icon: icon-loa; --vt-title: title-loa">
 <div class="app">
   <header>
     <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#2a2f3a"/><rect x="8" y="8" width="48" height="48" fill="#3a3f4b"/><path d="M20 8h12v12H20zM8 20h12v12H8zM32 32h12v12H32zM44 44h12v12H44z" fill="#2c313b"/><circle cx="26" cy="14" r="4.5" fill="#12151c"/><circle cx="38" cy="14" r="4.5" fill="#12151c"/><circle cx="26" cy="50" r="4.5" fill="#12151c"/><circle cx="38" cy="50" r="4.5" fill="#12151c"/><circle cx="14" cy="26" r="4.5" fill="#f3f4f6"/><circle cx="14" cy="38" r="4.5" fill="#f3f4f6"/><circle cx="50" cy="26" r="4.5" fill="#f3f4f6"/><circle cx="50" cy="38" r="4.5" fill="#f3f4f6"/><path d="M18 32h26" stroke="#ff5d7a" stroke-width="3" stroke-linecap="round"/><path d="M46 32l-8-5v10z" fill="#ff5d7a"/></svg></a>
@@ -125,35 +41,47 @@ details p { margin: 6px 0 0; }
     </div>
   </header>
 
-  <div class="seat-bar" id="barTop">
-    <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-    <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
-    <div class="count" id="cntTop">2</div>
-  </div>
-  <div class="board-wrap"><svg id="board" viewBox="0 0 480 480" role="img" aria-label="연결 보드"></svg></div>
-  <div class="seat-bar" id="barBot">
-    <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-    <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
-    <div class="count" id="cntBot">2</div>
-  </div>
-
-  <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
-
-  <div class="controls">
-    <div class="row">
-      <button class="btn grow" id="undoBtn">무르기</button>
-      <button class="btn grow" id="newBtn">새 게임</button>
+  <div class="game">
+    <div class="seat-bar" id="barTop">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
+      <div class="count" id="cntTop">2</div>
     </div>
-    <div class="row" id="levelRow"><span class="lbl">난이도</span>
-      <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
-    <div class="row" id="colorRow"><span class="lbl">내 돌</span>
-      <div class="seg" id="colorSeg"><button data-v="1">흑 (먼저)</button><button data-v="-1">백 (나중)</button></div></div>
-    <details><summary>게임 방법</summary>
+    <div class="board-wrap"><svg id="board" viewBox="0 0 480 480" role="img" aria-label="연결 보드"></svg></div>
+    <div class="seat-bar" id="barBot">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot">2</div>
+    </div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row">
+        <button class="btn grow" id="undoBtn">무르기</button>
+        <button class="btn grow" id="newBtn">새 게임</button>
+      </div>
+      <div class="row" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="row" id="colorRow"><span class="lbl">내 돌</span>
+        <div class="seg" id="colorSeg"><button data-v="1">흑 (먼저)</button><button data-v="-1">백 (나중)</button></div></div>
+    </section>
+    <div id="onlineSlot"></div>
+    <section class="panel moves" aria-label="수 기록">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
       <p>돌은 가로·세로·대각선 한 줄에서, 그 줄 전체에 있는 돌 개수(양쪽 색 모두, 자기 돌 포함)만큼 정확히 움직여요.</p>
       <p>자기 돌은 뛰어넘을 수 있지만 상대 돌은 뛰어넘을 수 없어요. 빈칸이나 상대 돌 자리에 도착할 수 있고(상대 돌은 잡힘), 자기 돌 자리에는 못 가요.</p>
       <p>내 돌을 모두 한 덩어리로 이으면(가로·세로·대각선 모두 연결) 이겨요. 한 수로 양쪽이 동시에 이어지면 그 수를 둔 쪽이 이겨요. 둘 곳이 없으면 패스.</p>
     </details>
-  </div>
+  </aside>
 </div>
 
 <script>
@@ -180,17 +108,13 @@ function ENGINE() {
   const rg = () => { a0 |= 0; a0 = a0 + 0x6D2B79F5 | 0; let t = Math.imul(a0 ^ a0 >>> 15, 1 | a0); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return (t ^ t >>> 14) | 0; };
   const Z1 = new Int32Array(128), Z2 = new Int32Array(128);
   for (let i = 0; i < 128; i++) { Z1[i] = rg(); Z2[i] = rg(); }
+  const ZS1 = rg(), ZS2 = rg();   // side to move = white (-1)
 
   function newBoard() {
     const b = new Int8Array(64);
     for (let c = 1; c <= 6; c++) { b[c] = 1; b[56 + c] = 1; }
     for (let r = 1; r <= 6; r++) { b[r * 8] = -1; b[r * 8 + 7] = -1; }
     return b;
-  }
-  function hashKey(b, p) {
-    let h1 = 0, h2 = 0;
-    for (let s = 0; s < 64; s++) { const v = b[s]; if (v) { const i = s * 2 + (v === 1 ? 0 : 1); h1 ^= Z1[i]; h2 ^= Z2[i]; } }
-    return (h1 & 0x7fffffff) * 2097152 + ((h2 & 0xfffff) << 1 | (p === 1 ? 1 : 0));
   }
   // legal targets of the piece on s for colour p (a move is legal iff exactly n = pieces on the whole line steps away)
   function targets(b, s, p) {
@@ -243,6 +167,7 @@ function ENGINE() {
     return n;
   }
   function mk(b, m) { const nb = b.slice(); const f = m >> 6, t = m & 63; nb[t] = nb[f]; nb[f] = 0; return nb; }
+  // simple evaluation (used by the weak level only)
   function evaluate(b, p) {
     const val = q => {
       let n = 0, sr = 0, sc = 0;
@@ -259,39 +184,281 @@ function ENGINE() {
     };
     return val(p) - val(-p) + 3 * (countMoves(b, p) - countMoves(b, -p));
   }
+  // position key (board + side to move) used for the repetition rule and opt.history
+  function zob(b, p) {
+    let h1 = p === 1 ? 0 : ZS1, h2 = p === 1 ? 0 : ZS2;
+    for (let s = 0; s < 64; s++) { const v = b[s]; if (v) { const i = s * 2 + (v === 1 ? 0 : 1); h1 ^= Z1[i]; h2 ^= Z2[i]; } }
+    return [h1, h2];
+  }
+  const keyOf = (h1, h2) => (h1 & 0x7fffffff) * 2097152 + (h2 & 0x1fffff);
+  function key(b, p) { const h = zob(b, p); return keyOf(h[0], h[1]); }
 
-  let nodes = 0, deadline = 0, aborted = false;
-  const TT = new Map();
-  function nega(b, p, depth, alpha, beta, ply) {
-    if ((++nodes & 255) === 0 && Date.now() > deadline) aborted = true;
-    if (aborted) return 0;
-    if (depth <= 0) return evaluate(b, p);
-    const key = hashKey(b, p);
-    const te = TT.get(key); let ttMove = -1;
-    if (te) {
-      ttMove = te.m;
-      if (te.d >= depth) {
-        if (te.f === 0) return te.v;
-        if (te.f === 1 && te.v >= beta) return te.v;
-        if (te.f === 2 && te.v <= alpha) return te.v;
+  // ================= fast search core (make/unmake on one board) =================
+  // directions 0..7; line type of direction d: 0 row, 1 column, 2 diagonal (r-c), 3 anti-diagonal (r+c)
+  const SR = [0, 0, 1, -1, 1, -1, 1, -1], SC = [1, -1, 0, 0, 1, -1, -1, 1], LTY = [0, 0, 1, 1, 2, 2, 3, 3];
+  const LINE = new Uint8Array(256);           // LINE[s*4+lt] -> counter index
+  const TGT = new Int8Array(64 * 8 * 9).fill(-1);   // TGT[(s*8+d)*9+n]: square n steps away or -1
+  const NB = new Int8Array(64 * 9).fill(-1);  // neighbours, -1 terminated
+  const PST = new Int32Array(64), RING = new Int8Array(64);
+  for (let s = 0; s < 64; s++) {
+    const r = s >> 3, c = s & 7;
+    LINE[s * 4] = r; LINE[s * 4 + 1] = 8 + c; LINE[s * 4 + 2] = 16 + r - c + 7; LINE[s * 4 + 3] = 31 + r + c;
+    for (let d = 0; d < 8; d++) for (let n = 1; n <= 8; n++) {
+      const rr = r + SR[d] * n, cc = c + SC[d] * n;
+      if (rr >= 0 && rr < 8 && cc >= 0 && cc < 8) TGT[(s * 8 + d) * 9 + n] = rr * 8 + cc;
+    }
+    let k = 0;
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      if (!dr && !dc) continue;
+      const rr = r + dr, cc = c + dc;
+      if (rr >= 0 && rr < 8 && cc >= 0 && cc < 8) NB[s * 9 + k++] = rr * 8 + cc;
+    }
+    RING[s] = Math.max(Math.abs(r - 3.5), Math.abs(c - 3.5)) - 0.5;   // 0 centre .. 3 edge
+    PST[s] = [12, 8, 3, -6][RING[s]] + ((r === 0 || r === 7) && (c === 0 || c === 7) ? -6 : 0);
+  }
+  // MINC[n]: least possible sum of Chebyshev distances of n pieces around one square
+  const MINC = new Int32Array(13);
+  { let acc = 0; const ds = [0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2]; for (let n = 1; n <= 12; n++) { acc += ds[n - 1]; MINC[n] = acc; } }
+
+  const B = new Int8Array(64), CNT = new Int8Array(46), NPC = new Int32Array(3);   // NPC[1] black, NPC[2] white
+  let H1 = 0, H2 = 0;
+  const pidx = p => p === 1 ? 1 : 2;
+  function setup(arr, p) {
+    CNT.fill(0); NPC.fill(0);
+    for (let s = 0; s < 64; s++) {
+      B[s] = arr[s];
+      if (B[s]) { for (let lt = 0; lt < 4; lt++) CNT[LINE[s * 4 + lt]]++; NPC[pidx(B[s])]++; }
+    }
+    const h = zob(B, p); H1 = h[0]; H2 = h[1];
+  }
+  function gen(p, out, o) {
+    for (let s = 0; s < 64; s++) {
+      if (B[s] !== p) continue;
+      const s4 = s * 4, s8 = s * 8;
+      for (let d = 0; d < 8; d++) {
+        const n = CNT[LINE[s4 + LTY[d]]], base = (s8 + d) * 9;
+        const t = TGT[base + n];
+        if (t < 0 || B[t] === p) continue;
+        let ok = true;
+        for (let k = 1; k < n; k++) if (B[TGT[base + k]] === -p) { ok = false; break; }
+        if (ok) out[o++] = s << 6 | t;
       }
     }
-    const ms = moves(b, p, true);
-    if (ttMove >= 0) { const i = ms.indexOf(ttMove); if (i > 0) { ms.splice(i, 1); ms.unshift(ttMove); } }
-    if (!ms.length) {
-      if (countMoves(b, -p) === 0) return 0;   // nobody can move: draw
-      return -nega(b, -p, depth - 1, -beta, -alpha, ply + 1);   // pass
+    return o;
+  }
+  // count moves; captures count extra, moves onto the edge less
+  function mobility(p) {
+    let m = 0;
+    for (let s = 0; s < 64; s++) {
+      if (B[s] !== p) continue;
+      const s4 = s * 4, s8 = s * 8;
+      for (let d = 0; d < 8; d++) {
+        const n = CNT[LINE[s4 + LTY[d]]], base = (s8 + d) * 9;
+        const t = TGT[base + n];
+        if (t < 0 || B[t] === p) continue;
+        let ok = true;
+        for (let k = 1; k < n; k++) if (B[TGT[base + k]] === -p) { ok = false; break; }
+        if (ok) m += (B[t] ? 2 : 1) * (RING[t] === 3 ? 1 : 2);
+      }
+    }
+    return m;
+  }
+  function doMove(m, p) {
+    const f = m >> 6, t = m & 63, cap = B[t];
+    B[f] = 0;
+    for (let lt = 0; lt < 4; lt++) CNT[LINE[f * 4 + lt]]--;
+    const zf = f * 2 + (p === 1 ? 0 : 1), zt = t * 2 + (p === 1 ? 0 : 1);
+    H1 ^= Z1[zf] ^ Z1[zt] ^ ZS1; H2 ^= Z2[zf] ^ Z2[zt] ^ ZS2;
+    if (cap) { NPC[pidx(cap)]--; const zc = t * 2 + (cap === 1 ? 0 : 1); H1 ^= Z1[zc]; H2 ^= Z2[zc]; }
+    else for (let lt = 0; lt < 4; lt++) CNT[LINE[t * 4 + lt]]++;
+    B[t] = p;
+    return cap;
+  }
+  function undoMove(m, p, cap) {
+    const f = m >> 6, t = m & 63;
+    B[t] = cap; B[f] = p;
+    for (let lt = 0; lt < 4; lt++) CNT[LINE[f * 4 + lt]]++;
+    const zf = f * 2 + (p === 1 ? 0 : 1), zt = t * 2 + (p === 1 ? 0 : 1);
+    H1 ^= Z1[zf] ^ Z1[zt] ^ ZS1; H2 ^= Z2[zf] ^ Z2[zt] ^ ZS2;
+    if (cap) { NPC[pidx(cap)]++; const zc = t * 2 + (cap === 1 ? 0 : 1); H1 ^= Z1[zc]; H2 ^= Z2[zc]; }
+    else for (let lt = 0; lt < 4; lt++) CNT[LINE[t * 4 + lt]]--;
+  }
+  const STK = new Int8Array(64), SEEN = new Int32Array(64); let seenMark = 0;
+  function conn(p) {
+    const n = NPC[pidx(p)]; if (n <= 1) return true;
+    let s0 = 0; while (B[s0] !== p) s0++;
+    const mark = ++seenMark; let sp = 0, cnt = 1; STK[sp++] = s0; SEEN[s0] = mark;
+    while (sp) {
+      const q = STK[--sp] * 9;
+      for (let k = 0; k < 8; k++) {
+        const x = NB[q + k]; if (x < 0) break;
+        if (B[x] === p && SEEN[x] !== mark) { SEEN[x] = mark; cnt++; STK[sp++] = x; }
+      }
+    }
+    return cnt === n;
+  }
+  function groups(p) {
+    const mark = ++seenMark; let g = 0;
+    for (let s = 0; s < 64; s++) {
+      if (B[s] !== p || SEEN[s] === mark) continue;
+      g++; let sp = 0; STK[sp++] = s; SEEN[s] = mark;
+      while (sp) {
+        const q = STK[--sp] * 9;
+        for (let k = 0; k < 8; k++) {
+          const x = NB[q + k]; if (x < 0) break;
+          if (B[x] === p && SEEN[x] !== mark) { SEEN[x] = mark; STK[sp++] = x; }
+        }
+      }
+    }
+    return g;
+  }
+  // QE[top<<8|bottom]: q1 - q3 - 2*qd over the 2x2 windows between two row masks (borders included)
+  const QE = new Int8Array(65536);
+  for (let tp = 0; tp < 256; tp++) for (let bt = 0; bt < 256; bt++) {
+    let v = 0;
+    for (let c = -1; c < 8; c++) {
+      const a = c >= 0 ? (tp >> c) & 1 : 0, bb = c < 7 ? (tp >> (c + 1)) & 1 : 0;
+      const cl = c >= 0 ? (bt >> c) & 1 : 0, dd = c < 7 ? (bt >> (c + 1)) & 1 : 0;
+      const k = a + bb + cl + dd;
+      if (k === 1) v++; else if (k === 3) v--; else if (k === 2 && a === dd) v -= 2;
+    }
+    QE[tp << 8 | bt] = v;
+  }
+  const ROWM = new Int32Array(10), PL = new Int8Array(16);
+  // per-side static value
+  function sideVal(p) {
+    let n = 0, sr = 0, sc = 0, pst = 0;
+    ROWM.fill(0);
+    for (let s = 0; s < 64; s++) if (B[s] === p) { PL[n++] = s; sr += s >> 3; sc += s & 7; pst += PST[s]; ROWM[(s >> 3) + 1] |= 1 << (s & 7); }
+    if (!n) return 0;
+    const cr = Math.round(sr / n), cc = Math.round(sc / n);
+    let sum = 0;
+    for (let i = 0; i < n; i++) { const s = PL[i], dr = (s >> 3) - cr, dc = (s & 7) - cc; sum += Math.max(dr < 0 ? -dr : dr, dc < 0 ? -dc : dc); }
+    const extra = sum - MINC[n];
+    let e4 = 0;
+    for (let r = 0; r < 9; r++) e4 += QE[ROWM[r] << 8 | ROWM[r + 1]];
+    const euler = e4 / 4;
+    const g = groups(p);
+    const comC = Math.max(Math.abs(sr / n - 3.5), Math.abs(sc / n - 3.5));
+    return -W_CONC * extra / Math.sqrt(n) * 4 - W_GRP * (g - 1) - W_EUL * (euler - 1) + W_PST * pst / n - W_COM * comC + W_MOB * mobility(p);
+  }
+  let W_CONC = 30, W_GRP = 25, W_EUL = 12, W_PST = 3, W_COM = 8, W_MOB = 2, W_TEMPO = 15;
+  function evalSide(p) { return sideVal(p) - sideVal(-p) + W_TEMPO; }
+
+  // transposition table
+  const TB = 20, TS = 1 << TB, TM = TS - 1;
+  const TK = new Int32Array(TS), TV = new Int32Array(TS), TMV = new Int16Array(TS), TD = new Int8Array(TS), TF = new Int8Array(TS);
+  const MAXP = 64;
+  const MV = new Int32Array(MAXP * 128), SCR = new Int32Array(MAXP * 128);
+  const KIL = new Int32Array(MAXP * 2), HIST = new Int32Array(2 * 4096);
+  const PATH1 = new Int32Array(MAXP + 2), PATH2 = new Int32Array(MAXP + 2);
+  let nodes = 0, deadline = 0, aborted = false, repHits = 0;
+  let histSet = null;
+
+  function isRep(ply) {
+    for (let i = ply - 2; i >= 0; i--) if (PATH1[i] === H1 && PATH2[i] === H2) return true;
+    return histSet !== null && histSet.has(keyOf(H1, H2));
+  }
+  function pvs(p, depth, alpha, beta, ply, allowNull) {
+    if ((++nodes & 1023) === 0 && Date.now() > deadline) aborted = true;
+    if (aborted) return 0;
+    PATH1[ply] = H1; PATH2[ply] = H2;
+    if (ply > 0 && isRep(ply)) { repHits++; return 0; }
+    if (ply >= MAXP - 1) return evalSide(p);
+    // mate distance pruning
+    if (alpha < -WIN + ply) alpha = -WIN + ply;
+    if (beta > WIN - ply - 1) beta = WIN - ply - 1;
+    if (alpha >= beta) return alpha;
+    const idx = H1 & TM;
+    let ttMove = 0;
+    if (TK[idx] === H2) {
+      ttMove = TMV[idx];
+      if (TD[idx] >= depth) {
+        let v = TV[idx];
+        if (v > WIN - 1000) v -= ply; else if (v < -WIN + 1000) v += ply;
+        const f = TF[idx];
+        if (f === 0 || (f === 1 && v >= beta) || (f === 2 && v <= alpha)) return v;
+      }
+    }
+    if (depth <= 0) return evalSide(p);
+    const pv = beta - alpha > 1;
+    const base = ply * 128;
+    let n = gen(p, MV, base) - base;
+    if (!n) {
+      if (gen(-p, MV, base) === base) return 0;
+      H1 ^= ZS1; H2 ^= ZS2;
+      const v = -pvs(-p, depth - 1, -beta, -alpha, ply + 1, false);
+      H1 ^= ZS1; H2 ^= ZS2;
+      return v;
+    }
+    const rep0 = repHits;
+    // null move
+    if (allowNull && !pv && depth >= 3 && Math.abs(beta) < WIN - 1000) {
+      const se = evalSide(p);
+      if (se >= beta) {
+        H1 ^= ZS1; H2 ^= ZS2;
+        const v = -pvs(-p, depth - 3, -beta, -beta + 1, ply + 1, false);
+        H1 ^= ZS1; H2 ^= ZS2;
+        if (aborted) return 0;
+        if (v >= beta && v < WIN - 1000) return v;
+      }
+    }
+    // order: tt move, captures, killers, history
+    const hb = p === 1 ? 0 : 4096, k0 = KIL[ply * 2], k1 = KIL[ply * 2 + 1];
+    for (let i = 0; i < n; i++) {
+      const m = MV[base + i];
+      let sc = HIST[hb + m];
+      if (m === ttMove) sc = 1 << 30;
+      else if (B[m & 63]) sc += 1 << 24;
+      else if (m === k0) sc += 1 << 23;
+      else if (m === k1) sc += 1 << 22;
+      SCR[base + i] = sc;
     }
     const a0 = alpha;
-    let best = -Infinity, bestM = -1;
-    for (const m of ms) {
-      const nb = mk(b, m);
-      const v = groupCount(nb, p) === 1 ? WIN - ply : -nega(nb, -p, depth - 1, -beta, -alpha, ply + 1);
+    let best = -WIN - 1, bestM = 0;
+    for (let i = 0; i < n; i++) {
+      // selection sort step
+      let bi = i, bs = SCR[base + i];
+      for (let j = i + 1; j < n; j++) if (SCR[base + j] > bs) { bs = SCR[base + j]; bi = j; }
+      const m = MV[base + bi]; MV[base + bi] = MV[base + i]; MV[base + i] = m;
+      SCR[base + bi] = SCR[base + i];
+      const cap = doMove(m, p);
+      let v;
+      if (conn(p)) v = WIN - ply - 1;
+      else if (cap && conn(-p)) v = -(WIN - ply - 1);
+      else {
+        if (i === 0) v = -pvs(-p, depth - 1, -beta, -alpha, ply + 1, true);
+        else {
+          let r = 0;
+          if (depth >= 3 && i >= 3 && !cap && m !== k0 && m !== k1) r = i >= 8 ? 2 : 1;
+          v = -pvs(-p, depth - 1 - r, -alpha - 1, -alpha, ply + 1, true);
+          if (v > alpha && r) v = -pvs(-p, depth - 1, -alpha - 1, -alpha, ply + 1, true);
+          if (v > alpha && v < beta) v = -pvs(-p, depth - 1, -beta, -alpha, ply + 1, true);
+        }
+      }
+      undoMove(m, p, cap);
       if (aborted) return 0;
-      if (v > best) { best = v; bestM = m; if (v > alpha) { alpha = v; if (alpha >= beta) break; } }
+      if (v > best) {
+        best = v; bestM = m;
+        if (v > alpha) {
+          alpha = v;
+          if (alpha >= beta) {
+            if (!cap) {
+              if (KIL[ply * 2] !== m) { KIL[ply * 2 + 1] = KIL[ply * 2]; KIL[ply * 2] = m; }
+              HIST[hb + m] += depth * depth;
+              if (HIST[hb + m] > 1 << 20) for (let j = 0; j < 8192; j++) HIST[j] >>= 1;
+            }
+            break;
+          }
+        }
+      }
     }
-    if (TT.size > 300000) TT.clear();
-    TT.set(key, { d: depth, v: best, f: best <= a0 ? 2 : best >= beta ? 1 : 0, m: bestM });
+    // results that depended on a repetition are path dependent: keep only the move
+    if (repHits === rep0) {
+      let sv = best; if (sv > WIN - 1000) sv += ply; else if (sv < -WIN + 1000) sv -= ply;
+      TK[idx] = H2; TV[idx] = sv; TMV[idx] = bestM; TD[idx] = depth;
+      TF[idx] = best <= a0 ? 2 : best >= beta ? 1 : 0;
+    } else if (TK[idx] !== H2 || TD[idx] < 0) { TK[idx] = H2; TMV[idx] = bestM; TD[idx] = -1; TF[idx] = 3; }
     return best;
   }
   const pair = m => [m >> 6, m & 63];
@@ -311,20 +478,62 @@ function ENGINE() {
       }
       return { move: pair(best), depth: 1, nodes };
     }
-    let best = ms[0], bestV = -Infinity, depthDone = 0;
-    for (let d = 1; d <= (opt.maxDepth || 30); d++) {
-      let alpha = -Infinity, cur = -1, curV = -Infinity;
-      for (const m of ms) {
-        const nb = mk(b, m);
-        const v = groupCount(nb, p) === 1 ? WIN : -nega(nb, -p, d - 1, -Infinity, -alpha, 1);
+    if (opt.w) { W_CONC = opt.w[0]; W_GRP = opt.w[1]; W_EUL = opt.w[2]; W_PST = opt.w[3]; W_COM = opt.w[4]; W_MOB = opt.w[5]; W_TEMPO = opt.w[6]; }
+    setup(b, p);
+    histSet = null;
+    if (opt.history && opt.history.length) histSet = new Set(opt.history);
+    repHits = 0;
+    KIL.fill(0); for (let j = 0; j < 8192; j++) HIST[j] >>= 2;
+    // root moves (fast generator), immediate wins first
+    const root = []; const n = gen(p, MV, 0);
+    for (let i = 0; i < n; i++) root.push(MV[i]);
+    for (const m of root) {
+      const cap = doMove(m, p); const w = conn(p); undoMove(m, p, cap);
+      if (w) return { move: pair(m), score: WIN, depth: 1, nodes: 0, win: true };
+    }
+    // keep the simple order as the first guess
+    const pos = new Map(); ms.forEach((m, i) => pos.set(m, i));
+    root.sort((x, y) => pos.get(x) - pos.get(y));
+    const maxD = Math.min(opt.maxDepth || 40, MAXP - 4);
+    let best = root[0], bestV = 0, depthDone = 0;
+    const scores = new Map();
+    PATH1[0] = H1; PATH2[0] = H2;
+    for (let d = 1; d <= maxD; d++) {
+      let alpha = -WIN - 1, beta = WIN + 1;
+      if (d >= 4 && Math.abs(bestV) < WIN - 1000) { alpha = bestV - 60; beta = bestV + 60; }
+      let curBest = 0, curV = -WIN - 1;
+      for (;;) {
+        let a = alpha; curBest = 0; curV = -WIN - 1;
+        for (let i = 0; i < root.length; i++) {
+          const m = root[i];
+          const cap = doMove(m, p);
+          let v;
+          if (cap && conn(-p)) v = -(WIN - 1);
+          else if (i === 0) v = -pvs(-p, d - 1, -beta, -a, 1, true);
+          else {
+            v = -pvs(-p, d - 1, -a - 1, -a, 1, true);
+            if (v > a && v < beta) v = -pvs(-p, d - 1, -beta, -a, 1, true);
+          }
+          undoMove(m, p, cap);
+          if (aborted) break;
+          scores.set(m, v);
+          if (v > curV) { curV = v; curBest = m; }
+          if (v > a) a = v;
+          if (a >= beta) break;
+        }
         if (aborted) break;
-        if (v > curV) { curV = v; cur = m; }
-        if (v > alpha) alpha = v;
+        if (curV <= alpha) { alpha = -WIN - 1; continue; }
+        if (curV >= beta) { beta = WIN + 1; continue; }
+        break;
       }
-      if (aborted) break;
-      best = cur; bestV = curV; depthDone = d;
-      ms = [best, ...ms.filter(x => x !== best)];
-      if (bestV >= WIN - 1000 || Date.now() - t0 > (opt.time || 0) * 0.9) break;
+      if (aborted) {
+        // a move that already proved better than the old best in this iteration is safe to play
+        if (curBest && curV > bestV && curBest !== best) best = curBest;
+        break;
+      }
+      best = curBest; bestV = curV; depthDone = d;
+      root.sort((x, y) => (y === best) - (x === best) || (scores.get(y) ?? -WIN * 2) - (scores.get(x) ?? -WIN * 2));
+      if (Math.abs(bestV) >= WIN - 1000 || Date.now() - t0 > (opt.time || 0) * 0.45) break;
     }
     return { move: pair(best), score: bestV, depth: depthDone, nodes };
   }
@@ -332,7 +541,7 @@ function ENGINE() {
     newBoard, targets, groups: groupCount, isConn: (b, p) => groupCount(b, p) === 1,
     moves: (b, p) => moves(b, p, true).map(pair),
     make: (b, mv, p) => mk(b, mv[0] * 64 + mv[1]),
-    evaluate, search
+    evaluate, search, key
   };
 }
 
@@ -340,8 +549,8 @@ function ENGINE() {
 const E = ENGINE();
 const LEVELS = {
   easy:   { time: 0,    maxDepth: 1, noise: 120 },
-  normal: { time: 800,  maxDepth: 12 },
-  hard:   { time: 2500, maxDepth: 30 },
+  normal: { time: 1000, maxDepth: 40 },
+  hard:   { time: 3000, maxDepth: 40 },
 };
 const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
 const $ = id => document.getElementById(id);
@@ -350,8 +559,13 @@ const store = { get(k, d) { try { return localStorage.getItem('loa-' + k) ?? d; 
 let mode = store.get('mode', 'ai');
 let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
 let humanColor = +store.get('color', '1') === -1 ? -1 : 1;
-let board, turn, hist, moves, over, winner, lastMove, passNote, aiInfo, asking = false, sel = -1, notice = '';
+let board, turn, hist = [], moves = [], over, winner, lastMove, passNote, aiInfo, asking = false, sel = -1, notice = '';
+let repKeys = [], repDraw = false;   // position keys since the start (3rd time = draw); rebuilt whenever the board is rebuilt
 let savedColor = humanColor;
+let gameStart = 0;    // for the saved duration
+let view = null;      // history view: { moves, n, replay } while a past position is shown (move list tap, arrow keys, saved record)
+let liveSnap = null;  // the live game, parked while a history view is open
+let loading = false;  // true while an online sync replays moves: a re-sync must not save the game again
 
 // AI worker: built from the engine source so the page never blocks
 let worker = null, reqId = 0, aiTimer = 0, thinking = false;
@@ -368,7 +582,8 @@ worker = makeWorker();
 
 function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
 function requestAi() {
-  const id = ++reqId, opt = LEVELS[level], p = turn, arr = Array.from(board);
+  if (mode !== 'ai' || over || turn === humanColor || view) return;   // a timer left over from AI mode must not move online or during a history view
+  const id = ++reqId, opt = { ...LEVELS[level], history: repKeys.slice() }, p = turn, arr = Array.from(board);
   thinking = true; updateBars();
   const started = Date.now();
   const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, 550 - (Date.now() - started))); };
@@ -395,29 +610,35 @@ function applyAi(r) {
 
 // ---------- rules flow ----------
 function newGame() {
-  moves = []; notice = '';
+  view = null; liveSnap = null;
+  moves = []; notice = ''; gameStart = Date.now();
   cancelAi(); board = E.newBoard(); turn = 1; hist = []; over = false; winner = null;
+  repKeys = [E.key(board, turn)]; repDraw = false;
   lastMove = null; passNote = ''; aiInfo = ''; asking = false; sel = -1;
   render(); advance(true);
 }
 function play(mv) {
-  if (over || !Array.isArray(mv)) return false;
+  if (over || view || !Array.isArray(mv)) return false;
   const [f, t] = mv;
   if (board[f] !== turn || !E.targets(board, f, turn).includes(t)) return false;
   hist.push({ board: board.slice(), turn, lastMove, nmoves: moves.length });
   const p = turn;
   moves.push([f, t]); notice = ''; board = E.make(board, [f, t], p); lastMove = [f, t]; passNote = ''; sel = -1;
-  if (E.isConn(board, p)) { over = true; winner = p; render({ f, t, p }); return true; }
+  const k = E.key(board, -p); repKeys.push(k);
+  if (E.isConn(board, p)) { finish(p, 'connected', { f, t, p }); return true; }
   // a capture can leave the opponent connected (e.g. one piece left): they win unless the mover is connected too
-  if (E.isConn(board, -p)) { over = true; winner = -p; render({ f, t, p }); return true; }
+  if (E.isConn(board, -p)) { finish(-p, 'connected', { f, t, p }); return true; }
+  if (repKeys.filter(x => x === k).length >= 3) { repDraw = true; finish(0, 'repeat', { f, t, p }); return true; }
   turn = -p;
   render({ f, t, p });
   advance();
   return true;
 }
+// the game ended: remember the result once (not during an online re-sync), then draw the final position
+function finish(w, reason, anim) { over = true; winner = w; if (!loading) saveRecord(reason); render(anim); }
 function advance(fresh) {
   if (!E.moves(board, turn).length) {
-    if (!E.moves(board, -turn).length) { over = true; winner = 0; render(); return; }
+    if (!E.moves(board, -turn).length) { finish(0, 'no-moves'); return; }
     passNote = `${colorName(turn)} 둘 곳 없음 · 패스`;
     turn = -turn;
   }
@@ -425,17 +646,110 @@ function advance(fresh) {
   if (mode === 'ai' && turn !== humanColor && !over) setTimeout(requestAi, fresh ? 350 : 0);
 }
 function undo() {
+  if (view) { if (view.replay) return; exitView(); }
   if (!hist.length) return;
   cancelAi(); asking = false;
   let h = hist.pop();
   if (mode === 'ai') while (h.turn !== humanColor && hist.length) h = hist.pop();
   if (mode === 'ai' && h.turn !== humanColor) { newGame(); return; }
   board = h.board; turn = h.turn; lastMove = h.lastMove; moves.length = h.nmoves;
+  repKeys.length = h.nmoves + 1; repDraw = false;
   over = false; winner = null; passNote = ''; aiInfo = ''; sel = -1;
   render();
 }
 const colorName = c => c === 1 ? '흑' : '백';
-const isHumanTurn = () => !over && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
+const isHumanTurn = () => !over && !view && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
+
+// ---------- play records ----------
+function saveRecord(reason) {
+  const local = mode === 'local';
+  const w = winner;
+  const result = w === 0 ? 'draw' : local ? (w === 1 ? 'p1' : 'p2') : (w === humanColor ? 'win' : 'loss');
+  const rec = Records.save({
+    game: 'loa', mode, level: mode === 'ai' ? level : null, you: local ? null : humanColor,
+    result, reason, moveCount: moves.length, moves: moves.slice(),
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  if (rec) renderRecords();
+}
+function renderRecords() {
+  const recs = Records.list('loa');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    href: r => `./#replay=${r.id}`,
+    onDelete: r => { if (confirm('이 기록을 삭제할까요?')) { Records.remove('loa', r.id); renderRecords(); } },
+    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
+  });
+}
+
+// ---------- history view: move list taps, arrow keys, saved records ----------
+// Positions are rebuilt from the move list with the engine, the same way play() builds them (board, side to move, repetition keys).
+function stateAfter(list, n) {
+  let b = E.newBoard(), t = 1, last = null; const keys = [E.key(b, t)];
+  for (let i = 0; i < n; i++) {
+    const mv = list[i], p = t;
+    b = E.make(b, mv, p); last = mv; keys.push(E.key(b, -p)); t = -p;
+    if (!E.moves(b, t).length && E.moves(b, -t).length) t = -t;   // the side to move passed
+  }
+  return { board: b, turn: t, last, keys };
+}
+const sqName = s => 'abcdefgh'[s & 7] + ((s >> 3) + 1);
+function moveEntries(list) {   // { t: 'b1-d1' | 'b1×d3', side: 'b' | 'w' } per move; the mover is the colour on the from-square
+  let b = E.newBoard(); const out = [];
+  for (const mv of list) {
+    const p = b[mv[0]], cap = b[mv[1]] !== 0;
+    out.push({ t: sqName(mv[0]) + (cap ? '×' : '-') + sqName(mv[1]), side: p === 1 ? 'b' : 'w' });
+    b = E.make(b, mv, p);
+  }
+  return out;
+}
+function snap() {
+  return board ? { board: board.slice(), turn, hist: hist.slice(), over, winner, lastMove, passNote, aiInfo, asking, notice, moves: moves.slice(), repKeys: repKeys.slice(), repDraw } : null;
+}
+// show the position after n moves of the viewed list; n = last move while live shows the live game
+function showAt(n) {
+  if (!view) {
+    if (n >= moves.length) return;
+    liveSnap = snap();
+    view = { moves: moves.slice(), replay: null, n: moves.length };
+  }
+  n = Math.max(0, Math.min(n, view.moves.length));
+  if (!view.replay && n === view.moves.length) return exitView();
+  view.n = n;
+  const st = stateAfter(view.moves, n);
+  board = st.board; turn = st.turn; lastMove = st.last; repKeys = st.keys;
+  over = false; winner = null; repDraw = false;   // a past position is never shown as finished
+  render();
+}
+function openReplay(rec) {
+  if (!view) liveSnap = snap();
+  view = { replay: rec, moves: rec.moves.slice(), n: rec.moves.length };
+  notice = '';
+  showAt(view.n);
+}
+// leave a history view: a parked live game comes back as it was; a replay with no live game starts a new one
+function exitView() {
+  if (!view) return;
+  const was = view, s = liveSnap;
+  view = null; liveSnap = null; sel = -1;
+  if (was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+  if (!s) return newGame();
+  ({ board, turn, hist, over, winner, lastMove, passNote, aiInfo, asking, notice, repKeys, repDraw } = s);
+  moves = s.moves;
+  render();
+  if (mode === 'ai' && !over && turn !== humanColor) requestAi();
+}
+// #replay=<id> opens a saved record read-only; returns false when the hash is not a replay link
+function openFromHash() {
+  const m = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash);
+  if (!m) return false;
+  const rec = Records.find('loa', m[1]);
+  if (rec && Array.isArray(rec.moves)) { openReplay(rec); return true; }
+  if (!board) newGame();
+  notice = '저장된 기록을 찾을 수 없어요';
+  render();
+  return true;
+}
 
 // ---------- rendering ----------
 const NS = 'http://www.w3.org/2000/svg', S = 60;
@@ -477,7 +791,13 @@ function render(anim) {
       }
     }
   }
-  updateBars(); updateStatus();
+  updateBars(); updateStatus(); renderMoves();
+  $('undoBtn').disabled = mode === 'online' || !!(view && view.replay);
+}
+function renderMoves() {
+  const list = view ? view.moves : moves, cur = view ? view.n : moves.length;
+  $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}수`;
+  MoveList.render($('moveList'), moveEntries(list), e => e, cur, showAt);
 }
 function seatColors() { const bot = mode === 'local' ? 1 : humanColor; return { bot, top: -bot }; }
 function updateBars() {
@@ -486,21 +806,26 @@ function updateBars() {
   for (const [key, c] of [['Top', top], ['Bot', bot]]) {
     const bar = $('bar' + key);
     bar.className = 'seat-bar ' + (c === 1 ? 'blk' : 'wht') + (!over && turn === c ? ' active' : '') + (over && winner === c ? ' won' : '')
-      + (thinking && turn === c && mode === 'ai' && c !== humanColor ? ' thinking' : '');
+      + (thinking && turn === c && mode === 'ai' && c !== humanColor && !view ? ' thinking' : '');
     $('cnt' + key).textContent = c === 1 ? gb : gw;
     const isAi = mode === 'ai' && c !== humanColor;
     $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : mode === 'online' && c !== humanColor ? '상대' : '나';
     const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : colorName(c);
     let st = '';
     if (over) st = winner === c ? '승리' : winner === 0 ? '무승부' : '';
-    else if (turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
-    if (isAi && aiInfo && !over) st = st ? st + ' · ' + aiInfo : aiInfo;
+    else if (!view && turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
+    if (isAi && aiInfo && !over && !view) st = st ? st + ' · ' + aiInfo : aiInfo;
     $('state' + key).textContent = st;
   }
 }
 function updateStatus() {
   const box = $('status'), t = $('statusText'), b = $('statusBtns');
   b.textContent = ''; box.classList.toggle('ask', !!asking);
+  if (view) {
+    t.textContent = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.moves.length}`;
+    addBtn(b, view.replay ? '되돌아가기' : '최신으로', exitView, true);
+    return;
+  }
   if (asking) {
     t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
     addBtn(b, '취소', () => { asking = false; render(); });
@@ -508,7 +833,7 @@ function updateStatus() {
     return;
   }
   if (over) {
-    if (winner === 0) { t.textContent = '무승부 · 둘 다 둘 곳이 없어요'; }
+    if (winner === 0) { t.textContent = repDraw ? '무승부 · 같은 수순 3번 반복' : '무승부 · 둘 다 둘 곳이 없어요'; }
     else {
       const who = mode === 'ai' ? (winner === humanColor ? '이겼어요!' : 'AI 승리') : `${colorName(winner)} 승리`;
       t.textContent = `${who} · ${colorName(winner)} 한 덩어리로 연결`;
@@ -540,7 +865,10 @@ svg.addEventListener('click', e => {
 });
 $('undoBtn').onclick = undo;
 $('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
-function askNew(then) { if (hist.length && !over) { asking = then || true; render(); } else (then || newGame)(); }
+function askNew(then) {
+  exitView();
+  if (hist.length && !over) { asking = then || true; render(); } else (then || newGame)();
+}
 $('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
 function syncControls() {
   $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
@@ -558,23 +886,34 @@ $('colorSeg').onclick = e => {
   const v = +e.target.dataset?.v; if (!v || v === humanColor) return;
   askNew(() => { humanColor = v; store.set('color', v); syncControls(); newGame(); });
 };
+// arrow keys step through the move list (Home / End jump); ignored while typing in a field
+addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  const N = (view ? view.moves : moves).length, cur = view ? view.n : N;
+  const n = e.key === 'ArrowLeft' ? cur - 1 : e.key === 'ArrowRight' ? cur + 1 : e.key === 'Home' ? 0 : N;
+  if (n < 0 || n > N || n === cur || (!view && n === N)) return;
+  e.preventDefault(); showAt(n);
+});
+addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
 
 if (mode === 'online') mode = 'ai';
 syncControls();
-newGame();
+renderRecords();
+if (!openFromHash()) newGame();
 </script>
 <script src="../online.js"></script>
 <script>
 Online.mount({
   id: 'loa', colors: [1, -1], colorName,
   enter(c) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); newGame(); },
-  load(ms) { newGame(); for (const m of ms) play(m); },
-  play: m => play(m),
+  load(ms) { exitView(); loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
+  play: m => { exitView(); return play(m); },
   moves: () => moves.slice(),
   notice(t) { notice = t; render(); },
 });
-// keep the status line in step with the connection
-setInterval(() => { if (mode === 'online') updateStatus(); }, 1000);
+// keep the status line in step with the connection (not while a history view is open: its buttons must stay clickable)
+setInterval(() => { if (mode === 'online' && !view) updateStatus(); }, 1000);
 </script>
 </body>
 </html>

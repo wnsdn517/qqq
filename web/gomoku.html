@@ -6,76 +6,13 @@
 <title>오목</title>
 <link rel="manifest" href="../manifest.webmanifest">
 <meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../records.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23d9a85b'/%3E%3Cpath d='M14 8v48M26 8v48M38 8v48M50 8v48M8 14h48M8 26h48M8 38h48M8 50h48' stroke='%239c7234' stroke-width='1.5'/%3E%3Ccircle cx='14' cy='50' r='5.5' fill='%2315171c'/%3E%3Ccircle cx='26' cy='38' r='5.5' fill='%2315171c'/%3E%3Ccircle cx='38' cy='26' r='5.5' fill='%2315171c'/%3E%3Ccircle cx='50' cy='14' r='5.5' fill='%2315171c'/%3E%3Ccircle cx='26' cy='26' r='5.5' fill='%23f7f4ec'/%3E%3Ccircle cx='38' cy='38' r='5.5' fill='%23f7f4ec'/%3E%3C/svg%3E">
 <style>
-:root {
-  color-scheme: light dark;
-  --bg: light-dark(#f3f4f7, #0b0d12);
-  --surface: light-dark(#ffffff, #151922);
-  --surface-2: light-dark(#f0f2f6, #1c212c);
-  --line: light-dark(#e3e6ec, #252b38);
-  --ink: light-dark(#0f1218, #eef1f6);
-  --dim: light-dark(#6a7280, #8c95a6);
-  --p1: light-dark(#2563eb, #5b93ff);
-  --p2: light-dark(#e11d48, #ff5d7a);
-  --felt: light-dark(#2f8a58, #1f6a44);
-  --felt-line: light-dark(rgba(0,0,0,.22), rgba(0,0,0,.38));
-  --wood: light-dark(#dcb06a, #b98a46);
-  --wood-line: rgba(60,40,10,.55);
-  --disc-b: #15171c;
-  --disc-w: #f3f4f6;
-  --shadow: light-dark(0 1px 2px rgba(16,24,40,.06), 0 1px 2px rgba(0,0,0,.4));
-  --board-max: min(560px, max(300px, calc(100svh - 300px)));
-}
-:root[data-theme=light] { color-scheme: light; }
-:root[data-theme=dark] { color-scheme: dark; }
-* { box-sizing: border-box; min-width: 0; }
-html, body { margin: 0; -webkit-tap-highlight-color: transparent; }
-#board, #board * { -webkit-tap-highlight-color: transparent; outline: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
-body {
-  background: var(--bg); color: var(--ink);
-  font: 15px/1.5 system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
-  min-height: 100vh; overflow-x: clip; -webkit-font-smoothing: antialiased;
-  padding: 20px max(14px, env(safe-area-inset-right)) 36px max(14px, env(safe-area-inset-left));
-}
-button { font: inherit; color: inherit; }
-button:focus-visible, a:focus-visible { outline: 2px solid var(--p1); outline-offset: 2px; }
-.app { max-width: var(--board-max); margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
-header { display: flex; align-items: center; gap: 10px; }
-.logo { width: 38px; height: 38px; border-radius: 10px; display: block; flex: none; box-shadow: var(--shadow); transition: transform .15s; }
-.logo:hover { transform: translateY(-1px); }
-.logo svg { width: 100%; height: 100%; display: block; border-radius: inherit; }
-h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacing: -0.01em; flex: 1; }
-.tabs { display: flex; background: var(--surface-2); border-radius: 12px; padding: 4px; gap: 2px; }
-.tabs button { border: 0; background: transparent; padding: 0 14px; border-radius: 9px; cursor: pointer;
-  font-weight: 500; font-size: 14px; min-height: 38px; color: var(--dim); white-space: nowrap; }
-.tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); font-weight: 700; box-shadow: var(--shadow); }
-
-/* players: opponent above the board, you below; the count box is the "clock" */
-.seat-bar { display: flex; align-items: center; gap: 10px; padding: 0 2px; min-height: 44px; }
-.seat-bar.blk { --c: var(--disc-b); } .seat-bar.wht { --c: var(--disc-w); }
-.chip { --chip: 20px; position: relative; width: var(--chip); height: var(--chip); flex: none; }
-.chip .cd { position: absolute; inset: 0; transition: transform .5s cubic-bezier(.45,1.55,.5,1); }
-.chip .cd > i { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(127 127 127 / .45); }
-.seat-bar.thinking .chip .cd { transform: translateX(calc(var(--chip) * -.36)) scale(.3); }
-.seat-bar.thinking .chip .cd:nth-child(2) { transform: scale(.3); transition-delay: .05s; }
-.seat-bar.thinking .chip .cd:nth-child(3) { transform: translateX(calc(var(--chip) * .36)) scale(.3); transition-delay: .1s; }
-.seat-bar.thinking .chip .cd > i { animation: dotWave 1s ease-in-out .45s infinite; }
-.seat-bar.thinking .chip .cd:nth-child(2) > i { animation-delay: .59s; }
-.seat-bar.thinking .chip .cd:nth-child(3) > i { animation-delay: .73s; }
-@keyframes dotWave { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-110%); } }
-.who { display: flex; flex-direction: column; line-height: 1.3; flex: 1; }
-.name { font-weight: 700; font-size: 15px; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
-.sub { font-size: 11.5px; font-weight: 700; color: var(--dim); padding: 1px 6px; border-radius: 6px; background: var(--surface-2); }
-.state { font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 1.3em; }
-.count { flex: none; min-width: 56px; height: 40px; padding: 0 12px; border-radius: 10px; background: var(--surface-2); color: var(--dim);
-  display: grid; place-items: center; font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; transition: background .3s, color .3s; }
-.seat-bar.active .count { background: var(--ink); color: var(--bg); }
-.seat-bar.won .count { background: var(--p1); color: #fff; }
-
-.board-wrap { position: relative; width: 100%; aspect-ratio: 1; }
-#board { width: 100%; height: 100%; display: block; touch-action: manipulation; user-select: none; -webkit-user-select: none; cursor: pointer; }
+/* board-specific only: generic chrome lives in ../common.css */
 .disc { transform-box: fill-box; transform-origin: center; }
 .disc.b { fill: var(--disc-b); } .disc.w { fill: var(--disc-w); }
 .disc.put { animation: put .28s cubic-bezier(.3,1.5,.5,1) both; }
@@ -86,34 +23,12 @@ h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacin
 .last { fill: var(--p2); pointer-events: none; }
 .forbid { fill: none; stroke: var(--p2); stroke-width: 2.6; stroke-linecap: round; pointer-events: none; }
 .winline { stroke: var(--p2); stroke-width: 5; stroke-linecap: round; opacity: .9; pointer-events: none; }
-
-.status { min-height: 44px; display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 6px 12px;
-  border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-weight: 600; }
-.status span { flex: 1; }
-.status.ask { border-color: var(--p2); }
-.controls { display: flex; flex-direction: column; gap: 10px; }
-.row { display: flex; gap: 8px; align-items: center; }
-.btn { border: 1px solid var(--line); border-radius: 11px; padding: 0 16px; min-height: 44px; cursor: pointer; font-weight: 700; font-size: 14px;
-  background: var(--surface); flex: none; transition: background .15s; }
-.btn:hover { background: var(--surface-2); }
-.btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-.btn:disabled { opacity: .45; cursor: default; }
-.btn.grow { flex: 1; }
-.status .btn { min-height: 34px; padding: 0 12px; }
-.seg { display: flex; flex: 1; background: var(--surface-2); border-radius: 11px; padding: 3px; gap: 2px; }
-.seg button { flex: 1; border: 0; background: transparent; border-radius: 8px; min-height: 36px; cursor: pointer; color: var(--dim); font-weight: 600; font-size: 13.5px; }
-.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-weight: 700; }
-.lbl { font-size: 12.5px; color: var(--dim); font-weight: 600; width: 44px; flex: none; }
-.chk { display: flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; font-weight: 600; font-size: 14px; }
+/* 흑 금수 toggle: game-specific control in the rail */
+.chk { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; font-weight: 600; font-size: 14px; }
 .chk input { width: 20px; height: 20px; margin: 0; accent-color: var(--p1); cursor: pointer; }
-details { font-size: 13.5px; color: var(--dim); }
-details summary { cursor: pointer; font-weight: 600; }
-details p { margin: 6px 0 0; }
-@media (max-width: 420px) { .tabs button { padding: 0 11px; } h1 { font-size: 17px; } }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
-<body>
+<body style="--vt-icon: icon-gomoku; --vt-title: title-gomoku">
 <div class="app">
   <header>
     <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#d9a85b"/><path d="M14 8v48M26 8v48M38 8v48M50 8v48M8 14h48M8 26h48M8 38h48M8 50h48" stroke="#9c7234" stroke-width="1.5"/><circle cx="14" cy="50" r="5.5" fill="#15171c"/><circle cx="26" cy="38" r="5.5" fill="#15171c"/><circle cx="38" cy="26" r="5.5" fill="#15171c"/><circle cx="50" cy="14" r="5.5" fill="#15171c"/><circle cx="26" cy="26" r="5.5" fill="#f7f4ec"/><circle cx="38" cy="38" r="5.5" fill="#f7f4ec"/></svg></a>
@@ -124,36 +39,48 @@ details p { margin: 6px 0 0; }
     </div>
   </header>
 
-  <div class="seat-bar" id="barTop">
-    <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-    <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
-    <div class="count" id="cntTop">0</div>
-  </div>
-  <div class="board-wrap"><svg id="board" viewBox="0 0 480 480" role="img" aria-label="오목 보드"></svg></div>
-  <div class="seat-bar" id="barBot">
-    <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-    <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
-    <div class="count" id="cntBot">0</div>
-  </div>
-
-  <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
-
-  <div class="controls">
-    <div class="row">
-      <button class="btn grow" id="undoBtn">무르기</button>
-      <button class="btn grow" id="newBtn">새 게임</button>
+  <div class="game">
+    <div class="seat-bar" id="barTop">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
+      <div class="count" id="cntTop">0</div>
     </div>
-    <div class="row" id="levelRow"><span class="lbl">난이도</span>
-      <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
-    <div class="row" id="colorRow"><span class="lbl">내 돌</span>
-      <div class="seg" id="colorSeg"><button data-v="1">흑 (먼저)</button><button data-v="-1">백 (나중)</button></div></div>
-    <div class="row"><label class="chk"><input type="checkbox" id="restrictChk"> 흑 금수 (3-3, 4-4, 장목)</label></div>
-    <details><summary>게임 방법</summary>
+    <div class="board-wrap"><svg id="board" viewBox="0 0 480 480" role="img" aria-label="오목 보드"></svg></div>
+    <div class="seat-bar" id="barBot">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot">0</div>
+    </div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row">
+        <button class="btn grow" id="undoBtn">무르기</button>
+        <button class="btn grow" id="newBtn">새 게임</button>
+      </div>
+      <div class="row" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="row" id="colorRow"><span class="lbl">내 돌</span>
+        <div class="seg" id="colorSeg"><button data-v="1">흑 (먼저)</button><button data-v="-1">백 (나중)</button></div></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="restrictChk"> 흑 금수 (3-3, 4-4, 장목)</label></div>
+    </section>
+    <div id="onlineSlot"></div>
+    <section class="panel moves" aria-label="수 기록">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
       <p>가로·세로·대각선 중 한 줄에 돌을 정확히 다섯 개 먼저 이으면 이깁니다. 교차점에 한 수씩 번갈아 두고, 흑이 먼저 둡니다.</p>
       <p>흑 금수가 켜져 있으면 흑은 3-3(열린 삼 두 개), 4-4(사 두 개), 장목(여섯 개 이상)을 둘 수 없어요. 빨간 ✕ 표시 자리가 금수입니다. 정확히 다섯이 되는 수는 금수여도 이겨요. 백에는 금수가 없고, 백이 여섯 이상으로 이어도 이깁니다.</p>
       <p>둘 자리를 한 번 누르면 반투명 미리보기 돌이 놓이고, 같은 자리를 다시 누르거나 '착수' 버튼을 누르면 둬요. 바둑판이 다 차면 무승부.</p>
     </details>
-  </div>
+  </aside>
 </div>
 
 <script>
@@ -463,6 +390,7 @@ const LEVELS = {
 };
 const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
 const N = 15, NN = 225, P = 16, S = 32, R = 13.5;
+const COLS = 'abcdefghijklmno';
 const $ = id => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem('gmk-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('gmk-' + k, v); } catch {} } };
 
@@ -470,9 +398,13 @@ let mode = store.get('mode', 'ai');
 let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
 let humanColor = +store.get('color', '1') === -1 ? -1 : 1;
 let restrict = store.get('restrict', '1') !== '0';
-let board, turn, hist, over, winner, winLine, lastMove, ghost, aiInfo, asking = false, notice = '';
+let board = E.newBoard(), turn = 1, hist = [], over = false, winner = null, winLine = null, lastMove = -1, ghost = -1, aiInfo = '', asking = false, notice = '';
 let moves = [];   // every move from the start (online sync replays these)
 let savedColor = humanColor, savedRestrict = restrict;
+let started = false, gameStart = 0;   // gameStart: for the saved duration
+let view = null;      // history view: { moves, n, replay } while a past position is shown (move list tap, arrow keys, saved record)
+let liveSnap = null;  // the live game, parked while a history view is open
+let loading = false;  // true while an online sync replays moves: a re-sync must not save the game again
 
 // AI worker: built from the engine source so the page never blocks
 let worker = null, reqId = 0, aiTimer = 0, thinking = false;
@@ -489,11 +421,11 @@ worker = makeWorker();
 
 function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
 function requestAi() {
-  if (over || mode !== 'ai' || turn === humanColor) return;
+  if (over || mode !== 'ai' || turn === humanColor || view) return;   // no AI move during a history view
   const id = ++reqId, opt = { ...LEVELS[level], restrict }, p = turn, arr = Array.from(board);
   thinking = true; updateBars();
-  const started = Date.now();
-  const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, 550 - (Date.now() - started))); };
+  const t0 = Date.now();
+  const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, 550 - (Date.now() - t0))); };
   onAiReply = deliver;
   if (worker) {
     worker.postMessage({ id, board: arr, p, opt });
@@ -513,11 +445,15 @@ function fallbackMove() { for (let i = 0; i < NN; i++) if (E.legal(board, i, tur
 function applyAi(r) {
   clearTimeout(aiTimer); thinking = false;
   aiInfo = r.depth ? `${r.depth}수 앞까지 읽음` : '';
+  // a reply that arrives while a history view or the new-game prompt is open is dropped:
+  // exitView() and the prompt's 취소 both ask the AI again
+  if (view || asking) { render(); return; }
   if (!(r.move >= 0 && play(r.move))) { const m = fallbackMove(); if (m >= 0) play(m); else render(); }
 }
 
 // ---------- rules flow ----------
 function newGame() {
+  view = null; liveSnap = null; started = true; gameStart = Date.now();
   moves = []; notice = '';
   cancelAi(); board = E.newBoard(); turn = 1; hist = []; over = false; winner = null; winLine = null;
   lastMove = -1; ghost = -1; aiInfo = ''; asking = false;
@@ -525,7 +461,7 @@ function newGame() {
   if (mode === 'ai' && turn !== humanColor) setTimeout(requestAi, 350);
 }
 function play(i) {
-  if (over || asking) return false;
+  if (over || asking || view) return false;
   if (!E.legal(board, i, turn, restrict)) return false;
   hist.push({ board: board.slice(), turn, lastMove }); moves.push(i); notice = '';
   const p = turn;
@@ -536,11 +472,13 @@ function play(i) {
     turn = -p;
     if (!E.anyLegal(board, turn, restrict)) { over = true; winner = 0; }
   }
+  if (over && !loading) saveRecord();
   render({ i });
   if (!over && mode === 'ai' && turn !== humanColor) setTimeout(requestAi, 0);
   return true;
 }
 function undo() {
+  if (view) { if (view.replay) return; exitView(); }
   if (!hist.length) return;
   cancelAi(); asking = false; ghost = -1;
   let h = hist.pop();
@@ -552,7 +490,88 @@ function undo() {
   if (mode === 'ai' && turn !== humanColor) setTimeout(requestAi, 350);
 }
 const colorName = c => c === 1 ? '흑' : '백';
-const isHumanTurn = () => !over && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
+const isHumanTurn = () => !over && !view && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
+
+// ---------- play records ----------
+function saveRecord() {
+  const local = mode === 'local';
+  const result = winner === 0 ? 'draw' : local ? (winner === 1 ? 'p1' : 'p2') : (winner === humanColor ? 'win' : 'loss');
+  const rec = Records.save({
+    game: 'gomoku', mode, level: mode === 'ai' ? level : null, you: local ? null : humanColor,
+    result, reason: winner ? 'five' : board.includes(0) ? 'no-moves' : 'full',
+    moveCount: moves.length, moves: moves.slice(),
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  if (rec) renderRecords();
+}
+function renderRecords() {
+  const recs = Records.list('gomoku');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    href: r => `./#replay=${r.id}`,
+    onDelete: r => { if (confirm('이 기록을 삭제할까요?')) { Records.remove('gomoku', r.id); renderRecords(); } },
+    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
+  });
+}
+
+// ---------- history view: move list taps, arrow keys, saved records ----------
+// Positions are rebuilt from the move list (stones only, no state stored per move).
+function stateAfter(list, n) {
+  const b = E.newBoard(); let t = 1, last = -1;
+  for (let i = 0; i < n; i++) { b[list[i]] = t; last = list[i]; t = -t; }
+  return { board: b, turn: t, last };
+}
+const sqName = i => COLS[i % N] + (N - ((i / N) | 0));   // a1 = bottom-left, h8 = centre
+function moveEntries(list) {   // { t: 'h8', side: 'b' | 'w' } per move; gomoku has no passes, so colour alternates
+  return list.map((s, i) => ({ t: sqName(s), side: i % 2 ? 'w' : 'b' }));
+}
+function snap() {
+  return started ? { board: board.slice(), turn, hist: hist.slice(), over, winner, winLine, lastMove, ghost, aiInfo, asking, notice, moves: moves.slice() } : null;
+}
+// show the position after n moves of the viewed list; n = last move while live shows the live game
+function showAt(n) {
+  if (!view) {
+    if (n >= moves.length) return;
+    liveSnap = snap();
+    view = { moves: moves.slice(), replay: null, n: moves.length };
+  }
+  n = Math.max(0, Math.min(n, view.moves.length));
+  if (!view.replay && n === view.moves.length) return exitView();
+  view.n = n;
+  const st = stateAfter(view.moves, n);
+  board = st.board; turn = st.turn; lastMove = st.last;
+  ghost = -1; over = false; winner = null; winLine = null;
+  render();
+}
+function openReplay(rec) {
+  if (!view) liveSnap = snap();
+  view = { replay: rec, moves: rec.moves.slice(), n: rec.moves.length };
+  notice = '';
+  showAt(view.n);
+}
+// leave a history view: a parked live game comes back as it was; a replay with no live game starts a new one
+function exitView() {
+  if (!view) return;
+  const was = view, s = liveSnap;
+  view = null; liveSnap = null;
+  if (was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+  if (!s) return newGame();
+  ({ board, turn, hist, over, winner, winLine, lastMove, ghost, aiInfo, asking, notice } = s);
+  moves = s.moves;
+  render();
+  if (mode === 'ai' && !over && turn !== humanColor) requestAi();
+}
+// #replay=<id> opens a saved record read-only; returns false when the hash is not a replay link
+function openFromHash() {
+  const m = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash);
+  if (!m) return false;
+  const rec = Records.find('gomoku', m[1]);
+  if (rec && Array.isArray(rec.moves)) { openReplay(rec); return true; }
+  if (!started) newGame();
+  notice = '저장된 기록을 찾을 수 없어요';
+  render();
+  return true;
+}
 
 // ---------- rendering ----------
 const NS = 'http://www.w3.org/2000/svg';
@@ -577,8 +596,8 @@ function render(anim) {
     el('circle', { cx: x, cy: y, r: R, class: 'disc ' + (v === 1 ? 'b' : 'w') + (anim && anim.i === i ? ' put' : '') });
   }
   if (lastMove >= 0) { const [x, y] = xy(lastMove); el('circle', { cx: x, cy: y, r: 4, class: 'last' }); }
-  if (ghost >= 0 && !over && !asking) { const [x, y] = xy(ghost); el('circle', { cx: x, cy: y, r: R, class: 'ghost ' + (turn === 1 ? 'b' : 'w') }); }
-  if (over && winLine) {
+  if (ghost >= 0 && !over && !asking && !view) { const [x, y] = xy(ghost); el('circle', { cx: x, cy: y, r: R, class: 'ghost ' + (turn === 1 ? 'b' : 'w') }); }
+  if (over && !view && winLine) {
     const a = xy(winLine[0]), z = xy(winLine[winLine.length - 1]);
     el('line', { x1: a[0], y1: a[1], x2: z[0], y2: z[1], class: 'winline' });
   }
@@ -589,33 +608,45 @@ function render(anim) {
       el('path', { d: `M${x - d} ${y - d}L${x + d} ${y + d}M${x + d} ${y - d}L${x - d} ${y + d}`, class: 'forbid' });
     }
   }
-  updateBars(); updateStatus();
+  updateBars(); updateStatus(); renderMoves();
+  $('undoBtn').disabled = mode === 'online' || !!(view && view.replay);
+}
+function renderMoves() {
+  const list = view ? view.moves : moves, cur = view ? view.n : moves.length;
+  $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}수`;
+  MoveList.render($('moveList'), moveEntries(list), e => e, cur, showAt);
 }
 function seatColors() { const bot = mode === 'local' ? 1 : humanColor; return { bot, top: -bot }; }
 function updateBars() {
   const { bot, top } = seatColors();
   const nb = E.count(board, 1), nw = E.count(board, -1);
+  const fin = over && !view;   // while reviewing, the bars show the reviewed position, not the result
   for (const [key, c] of [['Top', top], ['Bot', bot]]) {
     const bar = $('bar' + key);
-    bar.className = 'seat-bar ' + (c === 1 ? 'blk' : 'wht') + (!over && turn === c ? ' active' : '') + (over && winner === c ? ' won' : '')
-      + (thinking && turn === c && mode === 'ai' && c !== humanColor ? ' thinking' : '');
+    bar.className = 'seat-bar ' + (c === 1 ? 'blk' : 'wht') + (!fin && turn === c ? ' active' : '') + (fin && winner === c ? ' won' : '')
+      + (thinking && turn === c && mode === 'ai' && c !== humanColor && !view ? ' thinking' : '');
     $('cnt' + key).textContent = c === 1 ? nb : nw;
     const isAi = mode === 'ai' && c !== humanColor;
     $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : mode === 'online' && c !== humanColor ? '상대' : '나';
     const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : colorName(c);
     let st = '';
-    if (over) st = winner === c ? '승리' : winner === 0 ? '무승부' : '';
-    else if (turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
-    if (isAi && aiInfo && !over) st = st ? st + ' · ' + aiInfo : aiInfo;
+    if (fin) st = winner === c ? '승리' : winner === 0 ? '무승부' : '';
+    else if (!view && turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
+    if (isAi && aiInfo && !fin && !view) st = st ? st + ' · ' + aiInfo : aiInfo;
     $('state' + key).textContent = st;
   }
 }
 function updateStatus() {
   const box = $('status'), t = $('statusText'), b = $('statusBtns');
   b.textContent = ''; box.classList.toggle('ask', !!asking);
+  if (view) {
+    t.textContent = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.moves.length}`;
+    addBtn(b, view.replay ? '되돌아가기' : '최신으로', exitView, true);
+    return;
+  }
   if (asking) {
     t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
-    addBtn(b, '취소', () => { asking = false; render(); });
+    addBtn(b, '취소', () => { asking = false; render(); if (mode === 'ai' && !over && turn !== humanColor) requestAi(); });
     addBtn(b, '새 게임', () => newGame(), true);
     return;
   }
@@ -654,7 +685,7 @@ svg.addEventListener('click', e => {
 });
 $('undoBtn').onclick = undo;
 $('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
-function askNew() { if (hist.length && !over) { asking = true; render(); } else newGame(); }
+function askNew() { exitView(); if (hist.length && !over) { asking = true; render(); } else newGame(); }
 $('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
 function syncControls() {
   $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
@@ -680,23 +711,34 @@ $('restrictChk').onchange = e => {
   if (mode === 'ai' && thinking) { cancelAi(); requestAi(); }   // the AI's pending move may now be illegal
   syncControls(); render();
 };
+// arrow keys step through the move list (Home / End jump); ignored while typing in a field
+addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  const total = (view ? view.moves : moves).length, cur = view ? view.n : total;
+  const n = e.key === 'ArrowLeft' ? cur - 1 : e.key === 'ArrowRight' ? cur + 1 : e.key === 'Home' ? 0 : total;
+  if (n < 0 || n > total || n === cur || (!view && n === total)) return;
+  e.preventDefault(); showAt(n);
+});
+addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
 
 if (mode === 'online') mode = 'ai';
 syncControls();
-newGame();
+renderRecords();
+if (!openFromHash()) newGame();
 </script>
 <script src="../online.js"></script>
 <script>
 Online.mount({
   id: 'gomoku', colors: [1, -1], colorName,
   enter(c) { if (mode !== 'online') { savedColor = humanColor; savedRestrict = restrict; } mode = 'online'; humanColor = c; restrict = true; syncControls(); newGame(); },
-  load(ms) { newGame(); for (const m of ms) play(m); },
-  play: m => play(m),
+  load(ms) { exitView(); loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
+  play: m => { exitView(); return play(m); },
   moves: () => moves.slice(),
   notice(t) { notice = t; render(); },
 });
-// keep the status line in step with the connection
-setInterval(() => { if (mode === 'online') updateStatus(); }, 1000);
+// keep the status line in step with the connection (not while a history view is open: its buttons must stay clickable)
+setInterval(() => { if (mode === 'online' && !view) updateStatus(); }, 1000);
 </script>
 </body>
 </html>

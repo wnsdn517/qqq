@@ -6,74 +6,14 @@
 <title>만칼라</title>
 <link rel="manifest" href="../manifest.webmanifest">
 <meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../records.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%236e5634'/%3E%3Crect x='5' y='12' width='9' height='40' rx='4.5' fill='%234f3c22'/%3E%3Crect x='50' y='12' width='9' height='40' rx='4.5' fill='%234f3c22'/%3E%3Ccircle cx='22' cy='22' r='6.5' fill='%234f3c22'/%3E%3Ccircle cx='32' cy='22' r='6.5' fill='%234f3c22'/%3E%3Ccircle cx='42' cy='22' r='6.5' fill='%234f3c22'/%3E%3Ccircle cx='22' cy='42' r='6.5' fill='%234f3c22'/%3E%3Ccircle cx='32' cy='42' r='6.5' fill='%234f3c22'/%3E%3Ccircle cx='42' cy='42' r='6.5' fill='%234f3c22'/%3E%3Ccircle cx='22' cy='22' r='2.3' fill='%23e9c46a'/%3E%3Ccircle cx='42' cy='42' r='2.3' fill='%23e76f51'/%3E%3Ccircle cx='32' cy='22' r='2.3' fill='%232a9d8f'/%3E%3C/svg%3E">
 <style>
-:root {
-  color-scheme: light dark;
-  --bg: light-dark(#f3f4f7, #0b0d12);
-  --surface: light-dark(#ffffff, #151922);
-  --surface-2: light-dark(#f0f2f6, #1c212c);
-  --line: light-dark(#e3e6ec, #252b38);
-  --ink: light-dark(#0f1218, #eef1f6);
-  --dim: light-dark(#6a7280, #8c95a6);
-  --p1: light-dark(#2563eb, #5b93ff);
-  --p2: light-dark(#e11d48, #ff5d7a);
-  --felt: light-dark(#2f8a58, #1f6a44);
-  --felt-line: light-dark(rgba(0,0,0,.22), rgba(0,0,0,.38));
-  --disc-b: #15171c;
-  --disc-w: #f3f4f6;
-  --shadow: light-dark(0 1px 2px rgba(16,24,40,.06), 0 1px 2px rgba(0,0,0,.4));
-  --board-max: min(560px, max(300px, calc(100svh - 300px)));
-}
-:root[data-theme=light] { color-scheme: light; }
-:root[data-theme=dark] { color-scheme: dark; }
-* { box-sizing: border-box; min-width: 0; }
-html, body { margin: 0; -webkit-tap-highlight-color: transparent; }
-#board, #board * { -webkit-tap-highlight-color: transparent; outline: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
-body {
-  background: var(--bg); color: var(--ink);
-  font: 15px/1.5 system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
-  min-height: 100vh; overflow-x: clip; -webkit-font-smoothing: antialiased;
-  padding: 20px max(14px, env(safe-area-inset-right)) 36px max(14px, env(safe-area-inset-left));
-}
-button { font: inherit; color: inherit; }
-button:focus-visible, a:focus-visible { outline: 2px solid var(--p1); outline-offset: 2px; }
-.app { max-width: var(--board-max); margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
-header { display: flex; align-items: center; gap: 10px; }
-.logo { width: 38px; height: 38px; border-radius: 10px; display: block; flex: none; box-shadow: var(--shadow); transition: transform .15s; }
-.logo:hover { transform: translateY(-1px); }
-.logo svg { width: 100%; height: 100%; display: block; border-radius: inherit; }
-h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacing: -0.01em; flex: 1; }
-.tabs { display: flex; background: var(--surface-2); border-radius: 12px; padding: 4px; gap: 2px; }
-.tabs button { border: 0; background: transparent; padding: 0 14px; border-radius: 9px; cursor: pointer;
-  font-weight: 500; font-size: 14px; min-height: 38px; color: var(--dim); white-space: nowrap; }
-.tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); font-weight: 700; box-shadow: var(--shadow); }
-
-/* players: opponent above the board, you below; the count box is the "clock" */
-.seat-bar { display: flex; align-items: center; gap: 10px; padding: 0 2px; min-height: 44px; }
-.seat-bar.south { --c: var(--p1); } .seat-bar.north { --c: var(--p2); }
-.chip { --chip: 20px; position: relative; width: var(--chip); height: var(--chip); flex: none; }
-.chip .cd { position: absolute; inset: 0; transition: transform .5s cubic-bezier(.45,1.55,.5,1); }
-.chip .cd > i { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(127 127 127 / .45); }
-.seat-bar.thinking .chip .cd { transform: translateX(calc(var(--chip) * -.36)) scale(.3); }
-.seat-bar.thinking .chip .cd:nth-child(2) { transform: scale(.3); transition-delay: .05s; }
-.seat-bar.thinking .chip .cd:nth-child(3) { transform: translateX(calc(var(--chip) * .36)) scale(.3); transition-delay: .1s; }
-.seat-bar.thinking .chip .cd > i { animation: dotWave 1s ease-in-out .45s infinite; }
-.seat-bar.thinking .chip .cd:nth-child(2) > i { animation-delay: .59s; }
-.seat-bar.thinking .chip .cd:nth-child(3) > i { animation-delay: .73s; }
-@keyframes dotWave { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-110%); } }
-.who { display: flex; flex-direction: column; line-height: 1.3; flex: 1; }
-.name { font-weight: 700; font-size: 15px; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
-.sub { font-size: 11.5px; font-weight: 700; color: var(--dim); padding: 1px 6px; border-radius: 6px; background: var(--surface-2); }
-.state { font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 1.3em; }
-.count { flex: none; min-width: 56px; height: 40px; padding: 0 12px; border-radius: 10px; background: var(--surface-2); color: var(--dim);
-  display: grid; place-items: center; font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; transition: background .3s, color .3s; }
-.seat-bar.active .count { background: var(--ink); color: var(--bg); }
-.seat-bar.won .count { background: var(--p1); color: #fff; }
-
-.board-wrap { position: relative; width: 100%; aspect-ratio: 800 / 300; }
-#board { width: 100%; height: 100%; display: block; touch-action: manipulation; user-select: none; -webkit-user-select: none; cursor: pointer; }
+/* board-specific only: generic chrome lives in ../common.css */
+.board-wrap { aspect-ratio: 800 / 300; }
 .tray { fill: light-dark(#c9a46a, #6e5634); stroke: light-dark(#a8844f, #4f3c22); stroke-width: 4; }
 .groove { fill: none; stroke: rgba(0,0,0,.18); stroke-width: 2; }
 .store { fill: #4f3c22; stroke: rgba(0,0,0,.4); stroke-width: 3; }
@@ -90,32 +30,9 @@ h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacin
 .num { fill: #fff; stroke: #2b2014; stroke-width: 6px; paint-order: stroke; font-size: 30px; font-weight: 800; text-anchor: middle; font-variant-numeric: tabular-nums; }
 .num.big { font-size: 38px; }
 .num.zero { fill: rgba(255,255,255,.45); }
-
-.status { min-height: 44px; display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 6px 12px;
-  border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-weight: 600; }
-.status span { flex: 1; }
-.status.ask { border-color: var(--p2); }
-.controls { display: flex; flex-direction: column; gap: 10px; }
-.row { display: flex; gap: 8px; align-items: center; }
-.btn { border: 1px solid var(--line); border-radius: 11px; padding: 0 16px; min-height: 44px; cursor: pointer; font-weight: 700; font-size: 14px;
-  background: var(--surface); flex: none; transition: background .15s; }
-.btn:hover { background: var(--surface-2); }
-.btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-.btn:disabled { opacity: .45; cursor: default; }
-.btn.grow { flex: 1; }
-.status .btn { min-height: 34px; padding: 0 12px; }
-.seg { display: flex; flex: 1; background: var(--surface-2); border-radius: 11px; padding: 3px; gap: 2px; }
-.seg button { flex: 1; border: 0; background: transparent; border-radius: 8px; min-height: 36px; cursor: pointer; color: var(--dim); font-weight: 600; font-size: 13.5px; }
-.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-weight: 700; }
-.lbl { font-size: 12.5px; color: var(--dim); font-weight: 600; width: 44px; flex: none; }
-details { font-size: 13.5px; color: var(--dim); }
-details summary { cursor: pointer; font-weight: 600; }
-details p { margin: 6px 0 0; }
-@media (max-width: 420px) { .tabs button { padding: 0 11px; } h1 { font-size: 17px; } }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
-<body>
+<body style="--vt-icon: icon-mancala; --vt-title: title-mancala">
 <div class="app">
   <header>
     <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#6e5634"/><rect x="5" y="12" width="9" height="40" rx="4.5" fill="#4f3c22"/><rect x="50" y="12" width="9" height="40" rx="4.5" fill="#4f3c22"/><circle cx="22" cy="22" r="6.5" fill="#4f3c22"/><circle cx="32" cy="22" r="6.5" fill="#4f3c22"/><circle cx="42" cy="22" r="6.5" fill="#4f3c22"/><circle cx="22" cy="42" r="6.5" fill="#4f3c22"/><circle cx="32" cy="42" r="6.5" fill="#4f3c22"/><circle cx="42" cy="42" r="6.5" fill="#4f3c22"/><circle cx="22" cy="22" r="2.3" fill="#e9c46a"/><circle cx="42" cy="42" r="2.3" fill="#e76f51"/><circle cx="32" cy="22" r="2.3" fill="#2a9d8f"/></svg></a>
@@ -126,35 +43,47 @@ details p { margin: 6px 0 0; }
     </div>
   </header>
 
-  <div class="seat-bar" id="barTop">
-    <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-    <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
-    <div class="count" id="cntTop">0</div>
-  </div>
-  <div class="board-wrap"><svg id="board" viewBox="0 0 800 300" role="img" aria-label="만칼라 보드"></svg></div>
-  <div class="seat-bar" id="barBot">
-    <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-    <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
-    <div class="count" id="cntBot">0</div>
-  </div>
-
-  <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
-
-  <div class="controls">
-    <div class="row">
-      <button class="btn grow" id="undoBtn">무르기</button>
-      <button class="btn grow" id="newBtn">새 게임</button>
+  <div class="game">
+    <div class="seat-bar" id="barTop">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
+      <div class="count" id="cntTop">0</div>
     </div>
-    <div class="row" id="levelRow"><span class="lbl">난이도</span>
-      <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
-    <div class="row" id="colorRow"><span class="lbl">순서</span>
-      <div class="seg" id="colorSeg"><button data-v="1">선 (먼저)</button><button data-v="-1">후 (나중)</button></div></div>
-    <details><summary>게임 방법</summary>
+    <div class="board-wrap"><svg id="board" viewBox="0 0 800 300" role="img" aria-label="만칼라 보드"></svg></div>
+    <div class="seat-bar" id="barBot">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot">0</div>
+    </div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row">
+        <button class="btn grow" id="undoBtn">무르기</button>
+        <button class="btn grow" id="newBtn">새 게임</button>
+      </div>
+      <div class="row" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="row" id="colorRow"><span class="lbl">순서</span>
+        <div class="seg" id="colorSeg"><button data-v="1">선 (먼저)</button><button data-v="-1">후 (나중)</button></div></div>
+    </section>
+    <div id="onlineSlot"></div>
+    <section class="panel moves" aria-label="수 기록">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
       <p>각자 자기 쪽 여섯 구멍과 오른쪽 창고(저장소)가 있어요. 구멍 하나를 골라 그 안의 돌을 모두 집어 반시계 방향으로 한 개씩 뿌립니다. 상대 창고는 건너뛰어요.</p>
       <p>마지막 돌이 내 창고에 떨어지면 한 번 더 둡니다. 마지막 돌이 내 쪽의 빈 구멍에 떨어지고 맞은편 구멍에 돌이 있으면, 두 구멍의 돌을 모두 내 창고로 가져갑니다.</p>
       <p>한쪽 구멍이 모두 비면 판이 끝나고, 남은 돌은 상대가 자기 창고로 가져갑니다. 창고의 돌이 많은 쪽이 이겨요 (24 : 24는 무승부).</p>
     </details>
-  </div>
+  </aside>
 </div>
 
 <script>
@@ -298,8 +227,12 @@ const sideShort = c => (c === 1 ? '선' : '후');
 let mode = store.get('mode', 'ai');
 let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
 let humanColor = +store.get('color', '1') === -1 ? -1 : 1;
-let board, view, turn, hist, moves, over, lastMove, extraNote, aiInfo, asking = false, notice = '';
+let board, shown;     // board: the live position; shown: what is drawn (differs from board only during the sowing animation)
+let turn, hist = [], moves = [], over = false, lastMove = -1, extraNote = false, aiInfo = '', asking = false, notice = '';
 let savedColor = humanColor;
+let started = false, gameStart = 0;   // gameStart: for the saved duration
+let view = null;      // history view: { moves, n, replay } while a past position is shown (move list tap, arrow keys, saved record)
+let liveSnap = null;  // the live game, parked while a history view is open
 let animating = false, animGen = 0, animTimer = 0, hl = -1, capNow = null, instant = false;   // instant: load() replays without animation
 
 // AI worker: built from the engine source so the page never blocks
@@ -317,7 +250,7 @@ worker = makeWorker();
 
 function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
 function requestAi() {
-  if (mode !== 'ai' || over || animating || turn === humanColor) return;
+  if (mode !== 'ai' || over || animating || turn === humanColor || view) return;   // a history view must not get an AI move
   const id = ++reqId, opt = LEVELS[level], p = turn, arr = Array.from(board);
   thinking = true; updateBars();
   const started = Date.now();
@@ -345,19 +278,21 @@ function applyAi(r) {
 
 // ---------- rules flow ----------
 function newGame() {
+  view = null; liveSnap = null; started = true; gameStart = Date.now();
   cancelAi(); stopAnim();
-  board = E.newBoard(); view = board; turn = 1; hist = []; moves = []; over = false; lastMove = -1;
+  board = E.newBoard(); shown = board; turn = 1; hist = []; moves = []; over = false; lastMove = -1;
   extraNote = false; aiInfo = ''; asking = false; notice = '';
   render(); advance(true);
 }
-// the ONLY way a move enters the game (human, AI, later online)
+// the ONLY way a move enters the game (human, AI, online)
 function play(s) {
-  if (over || animating || !E.legal(board, s, turn)) return false;
+  if (over || animating || view || !E.legal(board, s, turn)) return false;
   const p = turn, pre = board.slice();
   hist.push({ board: pre, turn: p, lastMove, n: moves.length, extra: extraNote });
   moves.push(s);
   const info = E.sow(board, s, p);
   lastMove = s; extraNote = info.extra; over = info.over; turn = info.extra ? p : -p; notice = '';
+  if (over && !instant) saveRecord();   // a normal finish is saved once; an online load replays without saving
   animate(pre, s, p, info);
   return true;
 }
@@ -366,16 +301,17 @@ function advance(fresh) {
   if (mode === 'ai' && turn !== humanColor && !over) setTimeout(requestAi, fresh ? 350 : 0);
 }
 function undo() {
+  if (view) { if (view.replay) return; exitView(); }
   if (!hist.length) return;
   cancelAi(); stopAnim(); asking = false;
   let h = hist.pop();
   if (mode === 'ai') while (h.turn !== humanColor && hist.length) h = hist.pop();
   if (mode === 'ai' && h.turn !== humanColor) { newGame(); return; }
-  board = h.board; view = board; turn = h.turn; lastMove = h.lastMove; moves.length = h.n;
+  board = h.board; shown = board; turn = h.turn; lastMove = h.lastMove; moves.length = h.n;
   extraNote = h.extra; over = false; aiInfo = '';
   render();
 }
-const isHumanTurn = () => !over && !animating && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
+const isHumanTurn = () => !over && !animating && !view && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
 
 // ---------- animation: seed-by-seed sowing, then capture / sweep flashes ----------
 function animate(pre, s, p, info) {
@@ -403,7 +339,7 @@ function playFrames(frames, done) {
     if (gen !== animGen) return;
     if (i >= frames.length) { animating = false; done(); return; }
     const f = frames[i++];
-    view = f.a; hl = f.h; capNow = f.cap || null;
+    shown = f.a; hl = f.h; capNow = f.cap || null;
     render();
     animTimer = setTimeout(step, f.ms);
   };
@@ -411,10 +347,104 @@ function playFrames(frames, done) {
 }
 function stopAnim() {
   animGen++; clearTimeout(animTimer); animating = false;
-  if (board) view = board;
+  if (board) shown = board;
   hl = -1; capNow = null;
 }
-function finishMove() { view = board; hl = -1; capNow = null; advance(); }
+function finishMove() { shown = board; hl = -1; capNow = null; advance(); }
+
+// ---------- play records ----------
+function saveRecord() {
+  const a = board[6], c = board[13], w = a > c ? 1 : c > a ? -1 : 0;
+  const local = mode === 'local';
+  const result = w === 0 ? 'draw' : local ? (w === 1 ? 'p1' : 'p2') : (w === humanColor ? 'win' : 'loss');
+  const rec = Records.save({
+    game: 'mancala', mode, level: mode === 'ai' ? level : null, you: local ? null : humanColor,
+    result, reason: 'empty-side', moveCount: moves.length, moves: moves.slice(),
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  if (rec) renderRecords();
+}
+function renderRecords() {
+  const recs = Records.list('mancala');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    href: r => `./#replay=${r.id}`,
+    onDelete: r => { if (confirm('이 기록을 삭제할까요?')) { Records.remove('mancala', r.id); renderRecords(); } },
+    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
+  });
+}
+
+// ---------- history view: move list taps, arrow keys, saved records ----------
+// Game positions are rebuilt from the move list with the engine (no animation), so no board state is stored per move.
+function stateAfter(list, n) {
+  const b = E.newBoard(); let p = 1, last = -1, extra = false;
+  for (let i = 0; i < n; i++) {
+    const info = E.sow(b, list[i], p);
+    last = list[i]; extra = info.extra;
+    if (!info.extra) p = -p;
+    if (info.over) break;
+  }
+  return { board: b, turn: p, last, extra };
+}
+// pit letters follow the screen columns: A-F = South left to right; North's top row reads the same way
+const pitName = s => 'ABCDEF'[s <= 5 ? s : 12 - s];
+function moveEntries(list) {   // { t: 'C', side: 'b' | 'w' } per move; b = 선, w = 후
+  const b = E.newBoard(); let p = 1; const out = [];
+  for (const s of list) {
+    const info = E.sow(b, s, p);
+    out.push({ t: pitName(s) + (info.cap ? '×' : '') + (info.extra ? ' (한 번 더)' : ''), side: p === 1 ? 'b' : 'w' });
+    if (!info.extra) p = -p;
+  }
+  return out;
+}
+function snap() {
+  return started ? { board: board.slice(), turn, hist: hist.slice(), over, lastMove, extraNote, aiInfo, asking, notice, moves: moves.slice() } : null;
+}
+// show the position after n moves of the viewed list; n = last move while live shows the live game
+function showAt(n) {
+  if (animating) return;   // the sowing animation finishes first
+  if (!view) {
+    if (n >= moves.length) return;
+    liveSnap = snap();
+    view = { moves: moves.slice(), replay: null, n: moves.length };
+  }
+  n = Math.max(0, Math.min(n, view.moves.length));
+  if (!view.replay && n === view.moves.length) return exitView();
+  view.n = n;
+  const st = stateAfter(view.moves, n);
+  board = st.board; shown = board; turn = st.turn; lastMove = st.last; extraNote = st.extra;
+  render();
+}
+function openReplay(rec) {
+  stopAnim();   // a running animation is cut short: the board is already final
+  if (!view) liveSnap = snap();
+  view = { replay: rec, moves: rec.moves.slice(), n: rec.moves.length };
+  notice = '';
+  showAt(view.n);
+}
+// leave a history view: a parked live game comes back as it was; a replay with no live game starts a new one
+function exitView() {
+  if (!view) return;
+  const was = view, s = liveSnap;
+  view = null; liveSnap = null;
+  if (was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+  if (!s) return newGame();
+  ({ board, turn, hist, over, lastMove, extraNote, aiInfo, asking, notice } = s);
+  moves = s.moves; shown = board; hl = -1; capNow = null;
+  render();
+  if (mode === 'ai' && !over && turn !== humanColor) requestAi();
+}
+// #replay=<id> opens a saved record read-only; returns false when the hash is not a replay link
+function openFromHash() {
+  const m = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash);
+  if (!m) return false;
+  const rec = Records.find('mancala', m[1]);
+  if (rec && Array.isArray(rec.moves)) { openReplay(rec); return true; }
+  if (!started) newGame();
+  notice = '저장된 기록을 찾을 수 없어요';
+  render();
+  return true;
+}
 
 // ---------- rendering ----------
 const NS = 'http://www.w3.org/2000/svg';
@@ -449,8 +479,8 @@ function render() {
   for (const s of [6, 13]) {
     const [cx, cy] = pitXY(s);
     el('rect', { x: cx - 30, y: 50, width: 60, height: 200, rx: 30, class: 'store' + (hl === s ? ' hl' : '') });
-    stones(s, view[s], cx, cy, 22, 72, 30);
-    label(cx, cy, view[s], true);
+    stones(s, shown[s], cx, cy, 22, 72, 30);
+    label(cx, cy, shown[s], true);
   }
   for (const s of [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12]) {
     const [cx, cy] = pitXY(s);
@@ -458,35 +488,46 @@ function render() {
     const flash = capNow && (capNow[0] === s || capNow[1] === s);
     if (legal) el('circle', { cx, cy, r: 48, class: 'glow ' + side });
     el('circle', { cx, cy, r: 40, class: 'pit' + (legal ? ' legal ' + side : '') + (hl === s ? ' hl' : '') + (flash ? ' cap' : '') });
-    stones(s, view[s], cx, cy, 27, 27, 30);
-    label(cx, cy, view[s], false);
+    stones(s, shown[s], cx, cy, 27, 27, 30);
+    label(cx, cy, shown[s], false);
   }
-  if (lastMove > 0 && !animating) { const [cx, cy] = pitXY(lastMove); el('circle', { cx: cx - 28, cy: cy - 28, r: 5, class: 'last' }); }
-  updateBars(); updateStatus();
+  if (lastMove >= 0 && !animating) { const [cx, cy] = pitXY(lastMove); el('circle', { cx: cx - 28, cy: cy - 28, r: 5, class: 'last' }); }
+  updateBars(); updateStatus(); renderMoves();
+  $('undoBtn').disabled = mode === 'online' || !!(view && view.replay);
+}
+function renderMoves() {
+  const list = view ? view.moves : moves, cur = view ? view.n : moves.length;
+  $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}수`;
+  MoveList.render($('moveList'), moveEntries(list), e => e, cur, showAt);
 }
 function seatColors() { const bot = mode === 'local' ? 1 : humanColor; return { bot, top: -bot }; }
 function updateBars() {
   const { bot, top } = seatColors();
-  const nS = view[6], nN = view[13];
-  const winner = over ? (board[6] > board[13] ? 1 : board[13] > board[6] ? -1 : 0) : null;
+  const fin = over && !view;   // while reviewing, the bars show the reviewed position, not the result
+  const winner = fin ? (board[6] > board[13] ? 1 : board[13] > board[6] ? -1 : 0) : null;
   for (const [key, c] of [['Top', top], ['Bot', bot]]) {
     const bar = $('bar' + key), isAi = mode === 'ai' && c !== humanColor;
-    bar.className = 'seat-bar ' + (c === 1 ? 'south' : 'north') + (!over && turn === c ? ' active' : '') + (over && winner === c ? ' won' : '')
-      + (thinking && turn === c && isAi ? ' thinking' : '');
-    $('cnt' + key).textContent = c === 1 ? nS : nN;
+    bar.className = 'seat-bar ' + (c === 1 ? 'blk' : 'wht') + (!fin && turn === c ? ' active' : '') + (fin && winner === c ? ' won' : '')
+      + (thinking && turn === c && isAi && !view ? ' thinking' : '');
+    $('cnt' + key).textContent = c === 1 ? shown[6] : shown[13];
     $('name' + key).textContent = mode === 'local' ? sideName(c) : isAi ? 'AI' : mode === 'online' && c !== humanColor ? '상대' : '나';
     const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : sideShort(c);
     let st = '';
-    if (over) st = winner === c ? '승리' : winner === 0 ? '무승부' : '';
-    else if (turn === c && extraNote) st = '한 번 더!';
-    else if (turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
-    if (isAi && aiInfo && !over) st = st ? st + ' · ' + aiInfo : aiInfo;
+    if (fin) st = winner === c ? '승리' : winner === 0 ? '무승부' : '';
+    else if (!view && turn === c && extraNote) st = '한 번 더!';
+    else if (!view && turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
+    if (isAi && aiInfo && !fin && !view) st = st ? st + ' · ' + aiInfo : aiInfo;
     $('state' + key).textContent = st;
   }
 }
 function updateStatus() {
   const box = $('status'), t = $('statusText'), b = $('statusBtns');
   b.textContent = ''; box.classList.toggle('ask', !!asking);
+  if (view) {
+    t.textContent = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.moves.length}`;
+    addBtn(b, view.replay ? '되돌아가기' : '최신으로', exitView, true);
+    return;
+  }
   if (asking) {
     t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
     addBtn(b, '취소', () => { asking = false; render(); });
@@ -526,7 +567,10 @@ svg.addEventListener('click', e => {
 });
 $('undoBtn').onclick = undo;
 $('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
-function askNew(then) { if (hist.length && !over) { asking = then || true; render(); } else (then || newGame)(); }
+function askNew(then) {
+  exitView();
+  if (hist.length && !over) { asking = then || true; render(); } else (then || newGame)();
+}
 $('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
 function syncControls() {
   $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
@@ -544,10 +588,21 @@ $('colorSeg').onclick = e => {
   const v = +e.target.dataset?.v; if (!v || v === humanColor) return;
   askNew(() => { humanColor = v; store.set('color', v); syncControls(); newGame(); });
 };
+// arrow keys step through the move list (Home / End jump); ignored while typing in a field
+addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  const N = (view ? view.moves : moves).length, cur = view ? view.n : N;
+  const n = e.key === 'ArrowLeft' ? cur - 1 : e.key === 'ArrowRight' ? cur + 1 : e.key === 'Home' ? 0 : N;
+  if (n < 0 || n > N || n === cur || (!view && n === N)) return;
+  e.preventDefault(); showAt(n);
+});
+addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
 
 if (mode === 'online') mode = 'ai';
 syncControls();
-newGame();
+renderRecords();
+if (!openFromHash()) newGame();
 </script>
 <script src="../online.js"></script>
 <script>
@@ -555,14 +610,14 @@ Online.mount({
   id: 'mancala', colors: [1, -1], colorName: sideName,   // South (1) moves first
   enter(c) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); newGame(); },
   // replay instantly: no sowing animation, no AI timers, every move applied in order
-  load(ms) { stopAnim(); newGame(); instant = true; try { for (const m of ms) play(m); } finally { instant = false; } render(); },
+  load(ms) { exitView(); stopAnim(); newGame(); instant = true; try { for (const m of ms) play(m); } finally { instant = false; } render(); },
   // an incoming move during our own sowing animation: skip the animation (board is already final), then apply
-  play: m => { if (animating) { stopAnim(); render(); } return play(m); },
+  play: m => { exitView(); if (animating) { stopAnim(); render(); } return play(m); },
   moves: () => moves.slice(),
   notice(t) { notice = t; render(); },
 });
-// keep the status line in step with the connection
-setInterval(() => { if (mode === 'online') updateStatus(); }, 1000);
+// keep the status line in step with the connection (not while a history view is open: its buttons must stay clickable)
+setInterval(() => { if (mode === 'online' && !view) updateStatus(); }, 1000);
 </script>
 </body>
 </html>

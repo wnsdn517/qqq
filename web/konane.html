@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>코나네</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../records.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%236b3a1e'/%3E%3Ccircle cx='20' cy='20' r='8.5' fill='%2312151c'/%3E%3Ccircle cx='44' cy='20' r='8.5' fill='%23f4f5f7'/%3E%3Ccircle cx='20' cy='44' r='8.5' fill='%23f4f5f7'/%3E%3Ccircle cx='44' cy='44' r='7' fill='none' stroke='%23f4f5f7' stroke-width='2' stroke-dasharray='3 3'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+#board { --felt: light-dark(#b98a55, #7a5530); --felt-line: rgba(60,35,10,.35); }
+.disc { transform-box: fill-box; transform-origin: center; }
+.disc.b { fill: var(--disc-b); } .disc.w { fill: var(--disc-w); }
+.shade { fill: #000; fill-opacity: .22; }
+.hintdot { animation: fadeIn .3s both; }
+@keyframes fadeIn { from { opacity: 0; } }
+.tdot { fill: var(--p1); }
+.tgt { fill: none; stroke: var(--p1); stroke-width: 3.5; }
+.selring { fill: none; stroke: var(--p2); stroke-width: 3.5; }
+.movable { fill: none; stroke: var(--p1); stroke-width: 2; stroke-dasharray: 4 4; opacity: .85; }
+.last { fill: var(--p2); pointer-events: none; }
+</style>
+</head>
+<body style="--vt-icon: icon-konane; --vt-title: title-konane">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#6b3a1e"/><circle cx="20" cy="20" r="8.5" fill="#12151c"/><circle cx="44" cy="20" r="8.5" fill="#f4f5f7"/><circle cx="20" cy="44" r="8.5" fill="#f4f5f7"/><circle cx="44" cy="44" r="7" fill="none" stroke="#f4f5f7" stroke-width="2" stroke-dasharray="3 3"/></svg></a>
+    <h1>코나네</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
+    </div>
+  </header>
+
+  <div class="game">
+    <div class="seat-bar" id="barTop">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
+      <div class="count" id="cntTop">0</div>
+    </div>
+    <div class="board-wrap"><svg id="board" viewBox="0 0 480 480" role="img" aria-label="코나네 보드"></svg></div>
+    <div class="seat-bar" id="barBot">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot">0</div>
+    </div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row">
+        <button class="btn grow" id="undoBtn">무르기</button>
+        <button class="btn grow" id="newBtn">새 게임</button>
+      </div>
+      <div class="row" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="row" id="colorRow"><span class="lbl">내 돌</span>
+        <div class="seg" id="colorSeg"><button data-v="1">흑 (먼저)</button><button data-v="-1">백 (나중)</button></div></div>
+    </section>
+    <div id="onlineSlot"></div>
+    <section class="panel moves" aria-label="수 기록">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
+      <p>처음엔 바둑판처럼 흑백 돌이 가득 차 있어요. 흑이 먼저 모서리(a1, h8)나 가운데(d4, e5)의 흑돌 하나를 빼고, 백이 그 빈칸에 붙은(가로·세로) 백돌 하나를 뺍니다.</p>
+      <p>그다음부터는 돌이 상대 돌 바로 옆을 가로·세로로 뛰어넘어 그 너머 빈칸에 내려앉고, 뛰어넘은 상대 돌은 빼냅니다. 대각선이나 방향 전환은 안 돼요.</p>
+      <p>같은 방향으로 한 번 더 뛰어넘을 수 있으면 이어서 뛸 수 있고, 어디서 멈출지는 자유예요. 돌을 누르면 갈 수 있는 칸이 표시되고, 그 칸을 누르면 둬요.</p>
+      <p>둘 수 없게 되는 쪽이 집니다. 무승부는 없어요. 숫자 상자는 그 쪽이 지금 둘 수 있는 수의 개수입니다.</p>
+    </details>
+  </aside>
+</div>
+
+<script>
+// ---------- engine (also runs inside the worker) ----------
+// Squares: (row+1)*10 + col+1, row 0 = rank 8 (top), col 0 = file a. Board value: 1 black, -1 white, 0 empty, 3 border.
+// Move code: from*100 + to (to = 0 means an opening removal of one stone at from).
+function ENGINE() {
+  const SQ = []; for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) SQ.push((r + 1) * 10 + c + 1);
+  const D = [1, -1, 10, -10];
+  const WIN = 100000, INF = 1e9;
+  const OPEN = [81, 18, 54, 45];   // a1, h8 (black corners), d4, e5 (black centre)
+  // Zobrist hashing (two 32-bit halves) and a fixed-size transposition table
+  let seed = 0x2545f491;
+  const rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return seed >>> 0; };
+  const ZB1 = new Uint32Array(100), ZB2 = new Uint32Array(100), ZW1 = new Uint32Array(100), ZW2 = new Uint32Array(100);
+  for (const s of SQ) { ZB1[s] = rnd(); ZB2[s] = rnd(); ZW1[s] = rnd(); ZW2[s] = rnd(); }
+  const SIDE1 = rnd(), SIDE2 = rnd();
+  let h1 = 0, h2 = 0;
+  function hsq(s, v) { if (v === 1) { h1 ^= ZB1[s]; h2 ^= ZB2[s]; } else if (v === -1) { h1 ^= ZW1[s]; h2 ^= ZW2[s]; } }
+  function put(b, s, v) { hsq(s, b[s]); b[s] = v; hsq(s, v); }
+  function hashOf(b) { h1 = 0; h2 = 0; for (const s of SQ) hsq(s, b[s]); }
+  const TT_BITS = 19, TT_MASK = (1 << TT_BITS) - 1;
+  const ttKey = new Uint32Array(1 << TT_BITS), ttVal = new Int32Array(1 << TT_BITS), ttDepth = new Int8Array(1 << TT_BITS),
+        ttFlag = new Uint8Array(1 << TT_BITS), ttMove = new Uint16Array(1 << TT_BITS);
+  const cap = new Int8Array(256); let csp = 0;   // captured squares, stacked by make/unmake
+  let nodes = 0, deadline = 0, aborted = false;
+
+  function newBoard() {
+    const b = new Int8Array(100).fill(3);
+    for (const s of SQ) { const r = Math.floor(s / 10) - 1, c = s % 10 - 1, rank = 8 - r; b[s] = (c + rank - 1) % 2 === 0 ? 1 : -1; }
+    return b;
+  }
+  function empties(b) { let n = 0; for (const s of SQ) if (b[s] === 0) n++; return n; }
+  // landing squares for the stone of colour p on s (every length of a straight run of jumps)
+  function targets(b, s, p) {
+    const out = [];
+    for (let i = 0; i < 4; i++) { const d = D[i]; let x = s; while (b[x + d] === -p && b[x + 2 * d] === 0) { x += 2 * d; out.push(x); } }
+    return out;
+  }
+  // legal move codes for side p (empties 0: black opening, 1: white opening, else jumps)
+  function moves(b, p) {
+    const e = empties(b), out = [];
+    if (e === 0) { if (p === 1) for (const s of OPEN) out.push(s * 100); return out; }
+    if (e === 1) {
+      if (p !== -1) return out;
+      let h = 0; for (const s of SQ) if (b[s] === 0) { h = s; break; }
+      for (const d of D) if (b[h + d] === -1) out.push((h + d) * 100);
+      return out;
+    }
+    for (const s of SQ) if (b[s] === p) for (const t of targets(b, s, p)) out.push(s * 100 + t);
+    return out;
+  }
+  function make(b, c, p) {
+    const from = Math.floor(c / 100), to = c % 100;
+    put(b, from, 0);
+    if (!to) return 0;
+    const d = (to - from) % 10 === 0 ? (to > from ? 10 : -10) : (to > from ? 1 : -1);
+    let x = from, n = 0;
+    while (x !== to) { x += d; cap[csp++] = x; put(b, x, 0); x += d; n++; }
+    put(b, to, p);
+    return n;
+  }
+  function unmake(b, c, p, n) {
+    const from = Math.floor(c / 100), to = c % 100;
+    if (to) { put(b, to, 0); for (let i = 0; i < n; i++) put(b, cap[--csp], -p); }
+    put(b, from, p);
+  }
+  // mobility difference (moves and movable stones) from p's point of view
+  function evaluate(b, p) {
+    let mp = 0, mo = 0, sp = 0, so = 0;
+    for (const s of SQ) {
+      const v = b[s]; if (!v) continue;
+      let k = 0;
+      for (let i = 0; i < 4; i++) { const d = D[i]; let x = s; while (b[x + d] === -v && b[x + 2 * d] === 0) { x += 2 * d; k++; } }
+      if (v === p) { mp += k; if (k) sp++; } else { mo += k; if (k) so++; }
+    }
+    return 10 * (mp - mo) + 4 * (sp - so);
+  }
+  function negamax(b, p, depth, alpha, beta, ply) {
+    if ((++nodes & 1023) === 0 && Date.now() > deadline) { aborted = true; return 0; }
+    let ms = moves(b, p);
+    if (!ms.length) return -WIN + ply;          // cannot move: loses (no passing in Konane)
+    if (depth <= 0) return evaluate(b, p);
+    const a0 = alpha;
+    const k1 = (p === 1 ? h1 : h1 ^ SIDE1) & TT_MASK, k2 = (p === 1 ? h2 : h2 ^ SIDE2) >>> 0;
+    let tt = 0;
+    if (ttKey[k1] === k2) {
+      tt = ttMove[k1];
+      if (ttDepth[k1] >= depth) {
+        const v = ttVal[k1], f = ttFlag[k1];
+        if (f === 0 || (f === 1 && v >= beta) || (f === 2 && v <= alpha)) return v;
+      }
+    }
+    if (depth >= 3 && ms.length > 1) {   // fewest opponent replies first
+      const sc = ms.map(c => { const n = make(b, c, p); const o = moves(b, -p).length; unmake(b, c, p, n); return o; });
+      ms = ms.map((c, i) => [sc[i], c]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+    }
+    if (tt) { const at = ms.indexOf(tt); if (at > 0) { ms.splice(at, 1); ms.unshift(tt); } }
+    let best = -INF, bestMove = ms[0];
+    for (const c of ms) {
+      const n = make(b, c, p);
+      const v = -negamax(b, -p, depth - 1, -beta, -alpha, ply + 1);
+      unmake(b, c, p, n);
+      if (aborted) return 0;
+      if (v > best) { best = v; bestMove = c; if (v > alpha) { alpha = v; if (alpha >= beta) break; } }
+    }
+    ttKey[k1] = k2; ttVal[k1] = best; ttDepth[k1] = depth; ttMove[k1] = bestMove;
+    ttFlag[k1] = best >= beta ? 1 : best <= a0 ? 2 : 0;
+    return best;
+  }
+  const toArr = c => { const f = Math.floor(c / 100), t = c % 100; return t ? [f, t] : [f]; };
+
+  // opt: { time, maxDepth, noise?, exact?, exactTime? }  exact = max stones on board for a full (win/loss) solve
+  function search(arr, p, opt) {
+    const b = Int8Array.from(arr); nodes = 0; aborted = false; csp = 0; hashOf(b);
+    const ms0 = moves(b, p);
+    if (!ms0.length) return { move: null };
+    if (ms0.length === 1) return { move: toArr(ms0[0]), depth: 0, forced: true };
+    const t0 = Date.now();
+    const pieces = 64 - empties(b);
+    if (opt.exact && pieces <= opt.exact) {
+      deadline = t0 + opt.exactTime;
+      let best = ms0[0], bestV = -INF, alpha = -INF, ok = true;
+      for (const c of ms0) {
+        const n = make(b, c, p); const v = -negamax(b, -p, 99, -INF, -alpha, 1); unmake(b, c, p, n);
+        if (aborted) { ok = false; break; }
+        if (v > bestV) { bestV = v; best = c; if (v > alpha) alpha = v; }
+      }
+      if (ok) return { move: toArr(best), score: bestV, exact: true, nodes };
+      aborted = false; csp = 0;
+    }
+    deadline = Date.now() + opt.time;
+    let best = ms0[0], bestV = 0, depthDone = 0, ms = ms0.slice();
+    for (let d = 1; d <= opt.maxDepth; d++) {
+      let alpha = -INF, cur = -1, curV = 0, curSc = -INF;
+      for (const c of ms) {
+        const n = make(b, c, p);
+        const v = -negamax(b, -p, d - 1, -INF, opt.noise ? INF : -alpha, 1);
+        unmake(b, c, p, n);
+        if (aborted) break;
+        const sc = v + (opt.noise ? (Math.random() * 2 - 1) * opt.noise : 0);
+        if (sc > curSc) { curSc = sc; curV = v; cur = c; }
+        if (!opt.noise && v > alpha) alpha = v;
+      }
+      if (aborted) break;
+      best = cur; bestV = curV; depthDone = d;
+      ms = [cur, ...ms.filter(c => c !== cur)];
+      if (Math.abs(bestV) >= WIN - 1000) break;
+    }
+    return { move: toArr(best), score: bestV, depth: depthDone, nodes };
+  }
+  return {
+    SQ, newBoard, empties, targets, toArr, search,
+    moves: (b, p) => moves(b, p),
+    make: (b, c, p) => { const n = make(b, c, p); csp -= n; },   // applies a move for the game (no undo stack kept)
+  };
+}
+
+// ---------- app ----------
+const E = ENGINE();
+const LEVELS = {
+  easy:   { time: 300,  maxDepth: 2, noise: 40 },
+  normal: { time: 700,  maxDepth: 8, exact: 12, exactTime: 400 },
+  hard:   { time: 1600, maxDepth: 40, exact: 20, exactTime: 900 },
+};
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const $ = id => document.getElementById(id);
+const store = { get(k, d) { try { return localStorage.getItem('kon-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('kon-' + k, v); } catch {} } };
+
+let mode = store.get('mode', 'ai');
+let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
+let humanColor = +store.get('color', '1') === -1 ? -1 : 1;
+let board, turn, hist, over, winner, lastMove, aiInfo, asking = false, notice = '', sel = 0;
+let moves = [];   // every move from the start, as plain arrays: [sq] (opening removal) or [from, to]
+let savedColor = humanColor;
+let started = false, gameStart = 0;   // gameStart: for the saved duration
+let view = null;      // history view: { moves, n, replay } while a past position is shown (move list tap, arrow keys, saved record)
+let liveSnap = null;  // the live game, parked while a history view is open
+let loading = false;  // true while an online sync replays moves: a re-sync must not save the game again
+
+// AI worker: built from the engine source so the page never blocks
+let worker = null, reqId = 0, aiTimer = 0, thinking = false;
+function makeWorker() {
+  try {
+    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;const r=E.search(d.board,d.p,d.opt);r.id=d.id;postMessage(r);};';
+    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    w.onmessage = e => onAiReply(e.data);
+    w.onerror = () => { worker = null; };
+    return w;
+  } catch { return null; }
+}
+worker = makeWorker();
+
+function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
+function requestAi() {
+  if (mode !== 'ai' || over || turn === humanColor || view) return;   // a timer left over from AI mode must not move online or during a history view
+  const id = ++reqId, opt = LEVELS[level], p = turn, arr = Array.from(board);
+  thinking = true; updateBars();
+  const started = Date.now();
+  const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, 550 - (Date.now() - started))); };
+  onAiReply = deliver;
+  if (worker) {
+    worker.postMessage({ id, board: arr, p, opt });
+    // a stuck or killed worker must not freeze the game: replace it and answer locally
+    aiTimer = setTimeout(() => {
+      if (id !== reqId) return;
+      try { worker.terminate(); } catch {}
+      worker = makeWorker();
+      const r = E.search(arr, p, { ...opt, time: 400, exact: 0 }); r.id = id; deliver(r);
+    }, opt.time + (opt.exactTime || 0) + 4000);
+  } else {
+    setTimeout(() => { const r = E.search(arr, p, opt); r.id = id; deliver(r); }, 30);
+  }
+}
+let onAiReply = () => {};
+function applyAi(r) {
+  clearTimeout(aiTimer); thinking = false;
+  aiInfo = r.exact ? (r.score > 0 ? '끝까지 읽음 · 승리' : '끝까지 읽음 · 패배')
+         : r.depth ? `${r.depth}수 앞까지 읽음` : '';
+  if (!Array.isArray(r.move)) return;
+  if (!play(r.move)) { const l = E.moves(board, turn); if (l.length) play(E.toArr(l[0])); }   // never stall on a bad reply
+}
+
+// ---------- rules flow ----------
+function newGame() {
+  view = null; liveSnap = null; started = true; gameStart = Date.now();
+  moves = []; notice = '';
+  cancelAi(); board = E.newBoard(); turn = 1; hist = []; over = false; winner = 0; lastMove = 0; aiInfo = ''; asking = false; sel = 0;
+  render(); advance(true);
+}
+const codeOf = m => m.length === 1 ? m[0] * 100 : m[0] * 100 + m[1];
+// the ONLY way a move enters the game (taps, AI replies and online messages all come here)
+function play(m) {
+  if (over || view || !Array.isArray(m) || m.length < 1 || m.length > 2 || !m.every(Number.isInteger)) return false;
+  const code = codeOf(m);
+  if (!E.moves(board, turn).includes(code)) return false;
+  hist.push({ board: board.slice(), turn, lastMove });
+  moves.push(m.slice()); notice = ''; sel = 0;
+  const p = turn; E.make(board, code, p); lastMove = m[m.length - 1]; turn = -p;
+  advance(false);
+  return true;
+}
+function advance(fresh) {
+  if (!E.moves(board, turn).length) { over = true; winner = -turn; if (!loading) saveRecord(); }   // side to move cannot move: it loses
+  render();
+  if (mode === 'ai' && turn !== humanColor && !over) setTimeout(requestAi, fresh ? 350 : 0);
+}
+function undo() {
+  if (view) { if (view.replay) return; exitView(); }
+  if (!hist.length) return;
+  cancelAi(); asking = false; sel = 0;
+  let h = hist.pop();
+  if (mode === 'ai') while (h.turn !== humanColor && hist.length) h = hist.pop();
+  if (mode === 'ai' && h.turn !== humanColor) { newGame(); return; }
+  moves.length = hist.length;
+  board = h.board; turn = h.turn; lastMove = h.lastMove; over = false; winner = 0; aiInfo = '';
+  render();
+}
+const colorName = c => c === 1 ? '흑' : '백';
+const isHumanTurn = () => !over && !view && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
+
+// ---------- play records ----------
+function saveRecord() {
+  const local = mode === 'local';
+  const result = local ? (winner === 1 ? 'p1' : 'p2') : (winner === humanColor ? 'win' : 'loss');
+  const rec = Records.save({
+    game: 'konane', mode, level: mode === 'ai' ? level : null, you: local ? null : humanColor,
+    result, reason: 'no-moves', moveCount: moves.length, moves: moves.slice(),
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  if (rec) renderRecords();
+}
+function renderRecords() {
+  const recs = Records.list('konane');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    href: r => `./#replay=${r.id}`,
+    onDelete: r => { if (confirm('이 기록을 삭제할까요?')) { Records.remove('konane', r.id); renderRecords(); } },
+    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
+  });
+}
+
+// ---------- history view: move list taps, arrow keys, saved records ----------
+// Positions are rebuilt from the move list with the engine, so no board state is stored per move.
+function stateAfter(list, n) {
+  const b = E.newBoard(); let t = 1, last = 0;
+  for (let i = 0; i < n; i++) { E.make(b, codeOf(list[i]), t); last = list[i][list[i].length - 1]; t = -t; }
+  return { board: b, turn: t, last };
+}
+const sqName = s => 'abcdefgh'[(s % 10) - 1] + (9 - Math.floor(s / 10));
+// one row per turn: black moves first and the turns strictly alternate, so move i is black's when i is even
+const fmtMove = (m, i) => ({ t: m.length === 1 ? sqName(m[0]) + ' 제거' : sqName(m[0]) + '-' + sqName(m[1]), side: i % 2 === 0 ? 'b' : 'w' });
+function snap() {
+  return started ? { board: board.slice(), turn, hist: hist.slice(), over, winner, lastMove, aiInfo, asking, notice, sel, moves: moves.slice() } : null;
+}
+// show the position after n moves of the viewed list; n = last move while live shows the live game
+function showAt(n) {
+  if (!view) {
+    if (n >= moves.length) return;
+    liveSnap = snap();
+    view = { moves: moves.slice(), replay: null, n: moves.length };
+  }
+  n = Math.max(0, Math.min(n, view.moves.length));
+  if (!view.replay && n === view.moves.length) return exitView();
+  view.n = n;
+  const st = stateAfter(view.moves, n);
+  board = st.board; turn = st.turn; lastMove = st.last;
+  render();
+}
+function openReplay(rec) {
+  if (!view) liveSnap = snap();
+  view = { replay: rec, moves: rec.moves.slice(), n: rec.moves.length };
+  notice = '';
+  showAt(view.n);
+}
+// leave a history view: a parked live game comes back as it was; a replay with no live game starts a new one
+function exitView() {
+  if (!view) return;
+  const was = view, s = liveSnap;
+  view = null; liveSnap = null;
+  if (was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+  if (!s) return newGame();
+  ({ board, turn, hist, over, winner, lastMove, aiInfo, asking, notice, sel } = s);
+  moves = s.moves;
+  render();
+  if (mode === 'ai' && !over && turn !== humanColor) requestAi();
+}
+// #replay=<id> opens a saved record read-only; returns false when the hash is not a replay link
+function openFromHash() {
+  const m = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash);
+  if (!m) return false;
+  const rec = Records.find('konane', m[1]);
+  if (rec && Array.isArray(rec.moves)) { openReplay(rec); return true; }
+  if (!started) newGame();
+  notice = '저장된 기록을 찾을 수 없어요';
+  render();
+  return true;
+}
+
+// ---------- rendering ----------
+const NS = 'http://www.w3.org/2000/svg', S = 60;
+const svg = $('board');
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
+const xy = s => [((s % 10) - 1) * S + S / 2, (Math.floor(s / 10) - 1) * S + S / 2];
+
+function drawBoard() {
+  svg.textContent = '';
+  el('rect', { x: 0, y: 0, width: 480, height: 480, rx: 14, fill: 'var(--felt)' });
+  let d = ''; for (let i = 1; i < 8; i++) d += `M${i * S} 0V480M0 ${i * S}H480`;
+  el('path', { d, stroke: 'var(--felt-line)', 'stroke-width': 1.5 });
+}
+function render() {
+  drawBoard();
+  for (const s of E.SQ) {
+    const v = board[s]; if (!v) continue;
+    const [x, y] = xy(s);
+    el('circle', { cx: x, cy: y + 2.5, r: 24, class: 'shade' });
+    el('circle', { cx: x, cy: y, r: 24, class: 'disc ' + (v === 1 ? 'b' : 'w') });
+  }
+  if (lastMove) { const [x, y] = xy(lastMove); el('circle', { cx: x, cy: y, r: 4.5, class: 'last' }); }
+  if (isHumanTurn() && !asking && !over) {
+    if (E.empties(board) <= 1) {
+      for (const c of E.moves(board, turn)) { const [x, y] = xy(Math.floor(c / 100)); el('circle', { cx: x, cy: y, r: 26, class: 'tgt' }); }
+    } else if (sel && board[sel] === turn) {
+      const [x, y] = xy(sel); el('circle', { cx: x, cy: y, r: 28, class: 'selring' });
+      for (const t of E.targets(board, sel, turn)) { const [tx, ty] = xy(t); el('circle', { cx: tx, cy: ty, r: 9, class: 'tdot hintdot' }); }
+    } else {
+      for (const s of E.SQ) if (board[s] === turn && E.targets(board, s, turn).length) { const [x, y] = xy(s); el('circle', { cx: x, cy: y, r: 28, class: 'movable' }); }
+    }
+  }
+  updateBars(); updateStatus(); renderMoves();
+  $('undoBtn').disabled = mode === 'online' || !!(view && view.replay);
+}
+function renderMoves() {
+  const list = view ? view.moves : moves, cur = view ? view.n : moves.length;
+  $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}수`;
+  MoveList.render($('moveList'), list, fmtMove, cur, showAt);
+}
+function seatColors() { const bot = mode === 'local' ? 1 : humanColor; return { bot, top: -bot }; }
+function updateBars() {
+  const { bot, top } = seatColors();
+  const fin = over && !view;   // while reviewing, the bars show the reviewed position, not the result
+  for (const [key, c] of [['Top', top], ['Bot', bot]]) {
+    const bar = $('bar' + key);
+    bar.className = 'seat-bar ' + (c === 1 ? 'blk' : 'wht') + (!fin && !view && turn === c ? ' active' : '') + (fin && winner === c ? ' won' : '')
+      + (thinking && turn === c && mode === 'ai' && c !== humanColor && !view ? ' thinking' : '');
+    $('cnt' + key).textContent = E.moves(board, c).length;   // legal moves this side has
+    const isAi = mode === 'ai' && c !== humanColor;
+    $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : mode === 'online' && c !== humanColor ? '상대' : '나';
+    const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : colorName(c);
+    let st = '';
+    if (fin) st = winner === c ? '승리' : '';
+    else if (!view && turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
+    if (isAi && aiInfo && !fin && !view) st = st ? st + ' · ' + aiInfo : aiInfo;
+    $('state' + key).textContent = st;
+  }
+}
+function whoseText() {
+  if (mode === 'local') return `${colorName(turn)} 차례`;
+  if (mode === 'online') return turn === humanColor ? '내 차례' : '상대 차례';
+  return turn === humanColor ? '내 차례' : 'AI 차례';
+}
+function updateStatus() {
+  const box = $('status'), t = $('statusText'), b = $('statusBtns');
+  b.textContent = ''; box.classList.toggle('ask', !!asking);
+  if (view) {
+    t.textContent = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.moves.length}`;
+    addBtn(b, view.replay ? '되돌아가기' : '최신으로', exitView, true);
+    return;
+  }
+  if (asking) {
+    t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+    addBtn(b, '취소', () => { asking = false; render(); });
+    addBtn(b, '새 게임', () => { const f = asking; asking = false; typeof f === 'function' ? f() : newGame(); }, true);
+    return;
+  }
+  if (over) {
+    const who = mode === 'local' ? `${colorName(winner)} 승리` : winner === humanColor ? '이겼어요!' : mode === 'online' ? '상대 승리' : 'AI 승리';
+    t.textContent = `${who} · ${colorName(-winner)} 둘 곳 없음`;
+    if (mode === 'online' && notice) t.textContent += ' · ' + notice;  // rematch asks stay visible after the game
+    addBtn(b, mode === 'online' ? '새 게임' : '다시 하기', () => mode === 'online' ? Online.requestRematch() : newGame(), true);
+    return;
+  }
+  if (mode === 'online' && !window.Online?.connected) { t.textContent = window.Online?.status || '방을 만들거나 코드로 참가하세요'; return; }
+  if (notice) { t.textContent = notice; return; }
+  const e = E.empties(board), human = isHumanTurn();
+  const hint = !human ? '' : e === 0 ? ' · 흑돌 하나 빼기' : e === 1 ? ' · 백돌 하나 빼기' : sel ? ' · 도착 칸 누르기' : ' · 돌 누르기';
+  t.textContent = whoseText() + hint;
+}
+function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
+
+// ---------- input ----------
+// opening: one tap removes a stone; later: tap a stone to select it, tap a landing square to jump
+svg.addEventListener('click', e => {
+  if (!isHumanTurn() || asking) return;
+  const r = svg.getBoundingClientRect();
+  const c = Math.floor((e.clientX - r.left) / r.width * 8), rr = Math.floor((e.clientY - r.top) / r.height * 8);
+  if (c < 0 || c > 7 || rr < 0 || rr > 7) return;
+  const s = (rr + 1) * 10 + c + 1;
+  if (E.empties(board) <= 1) { const m = [s]; if (play(m) && mode === 'online') Online.sent(m); return; }
+  if (sel && board[sel] === turn && E.targets(board, sel, turn).includes(s)) { const m = [sel, s]; if (play(m) && mode === 'online') Online.sent(m); return; }
+  sel = (sel !== s && board[s] === turn && E.targets(board, s, turn).length) ? s : 0;
+  render();
+});
+$('undoBtn').onclick = undo;
+$('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
+function askNew(then) {
+  exitView();
+  if (hist.length && !over) { asking = then || true; render(); } else (then || newGame)();
+}
+$('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
+function syncControls() {
+  $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
+  $('levelRow').hidden = $('colorRow').hidden = mode !== 'ai';
+  $('undoBtn').disabled = mode === 'online';
+  if (mode === 'online') { $('tabAi').setAttribute('aria-selected', false); $('tabLocal').setAttribute('aria-selected', false); }
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
+  for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanColor);
+}
+function setMode(m) { if (m === mode) return; const fromOnline = mode === 'online'; if (fromOnline) { humanColor = savedColor; hist = []; } askNew(() => { mode = m; store.set('mode', m); syncControls(); newGame(); }); }
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); updateBars(); };
+$('colorSeg').onclick = e => {
+  const v = +e.target.dataset?.v; if (!v || v === humanColor) return;
+  askNew(() => { humanColor = v; store.set('color', v); syncControls(); newGame(); });
+};
+// arrow keys step through the move list (Home / End jump); ignored while typing in a field
+addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  const N = (view ? view.moves : moves).length, cur = view ? view.n : N;
+  const n = e.key === 'ArrowLeft' ? cur - 1 : e.key === 'ArrowRight' ? cur + 1 : e.key === 'Home' ? 0 : N;
+  if (n < 0 || n > N || n === cur || (!view && n === N)) return;
+  e.preventDefault(); showAt(n);
+});
+addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
+
+if (mode === 'online') mode = 'ai';
+syncControls();
+renderRecords();
+if (!openFromHash()) newGame();
+</script>
+<script src="../online.js"></script>
+<script>
+Online.mount({
+  id: 'konane', colors: [1, -1], colorName,
+  enter(c) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); newGame(); },
+  load(ms) { loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
+  play: m => { exitView(); return play(m); },
+  moves: () => moves.slice(),
+  notice(t) { notice = t; render(); },
+});
+// keep the status line in step with the connection (not while a history view is open: its buttons must stay clickable)
+setInterval(() => { if (mode === 'online' && !view) updateStatus(); }, 1000);
+</script>
+</body>
+</html>
