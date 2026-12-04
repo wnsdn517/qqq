@@ -42,7 +42,7 @@
 @media (min-width: 900px) { .app { --board-max: min(740px, calc(100vw - 380px)); } }
 </style>
 </head>
-<body style="--vt-icon: icon-mancala; --vt-title: title-mancala">
+<body class="setup" style="--vt-icon: icon-mancala; --vt-title: title-mancala">
 <div class="app">
   <header>
     <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#6e5634"/><rect x="5" y="12" width="9" height="40" rx="4.5" fill="#4f3c22"/><rect x="50" y="12" width="9" height="40" rx="4.5" fill="#4f3c22"/><circle cx="22" cy="22" r="6.5" fill="#4f3c22"/><circle cx="32" cy="22" r="6.5" fill="#4f3c22"/><circle cx="42" cy="22" r="6.5" fill="#4f3c22"/><circle cx="22" cy="42" r="6.5" fill="#4f3c22"/><circle cx="32" cy="42" r="6.5" fill="#4f3c22"/><circle cx="42" cy="42" r="6.5" fill="#4f3c22"/><circle cx="22" cy="22" r="2.3" fill="#e9c46a"/><circle cx="42" cy="42" r="2.3" fill="#e76f51"/><circle cx="32" cy="22" r="2.3" fill="#2a9d8f"/></svg></a>
@@ -70,14 +70,16 @@
 
   <aside class="rail">
     <section class="panel controls">
-      <div class="row">
+      <div class="row play-only">
         <button class="btn grow" id="undoBtn">무르기</button>
         <button class="btn grow" id="newBtn">새 게임</button>
       </div>
-      <div class="row" id="levelRow"><span class="lbl">난이도</span>
+      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
         <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
-      <div class="row" id="colorRow"><span class="lbl">순서</span>
+      <div class="row setup-only" id="colorRow"><span class="lbl">순서</span>
         <div class="seg" id="colorSeg"><button data-v="1">선 (먼저)</button><button data-v="-1">후 (나중)</button></div></div>
+      <p class="setup-note setup-only" id="setupNote" hidden></p>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
     <div id="onlineSlot"></div>
     <section class="panel moves" aria-label="수 기록">
@@ -260,11 +262,11 @@ worker = makeWorker();
 
 function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
 function requestAi() {
-  if (mode !== 'ai' || over || animating || turn === humanColor || view) return;   // a history view must not get an AI move
+  if (!started || mode !== 'ai' || over || animating || turn === humanColor || view) return;   // setup, or a history view, must not get an AI move
   const id = ++reqId, opt = LEVELS[level], p = turn, arr = Array.from(board);
   thinking = true; updateBars();
-  const started = Date.now();
-  const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, 550 - (Date.now() - started))); };
+  const t0 = Date.now();
+  const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, 550 - (Date.now() - t0))); };
   onAiReply = deliver;
   if (worker) {
     worker.postMessage({ id, board: arr, p, opt });
@@ -287,16 +289,28 @@ function applyAi(r) {
 }
 
 // ---------- rules flow ----------
-function newGame() {
-  view = null; liveSnap = null; started = true; gameStart = Date.now();
-  cancelAi(); stopAnim();
+// fresh state with no timers and no moves; started is left alone
+function resetGame() {
   board = E.newBoard(); shown = board; turn = 1; hist = []; moves = []; over = false; lastMove = -1;
   extraNote = false; aiInfo = ''; asking = false; notice = '';
+}
+function newGame() {
+  view = null; liveSnap = null; started = true; gameStart = Date.now();
+  cancelAi(); stopAnim(); document.body.classList.remove('setup');
+  resetGame();
   render(); advance(true);
 }
+// settings card: no game runs (no AI move, no timer) until 시작
+function toSetup() {
+  cancelAi(); stopAnim(); view = null; liveSnap = null; started = false; notice = ''; setSetupNote('');
+  resetGame();
+  Setup.enter(render);   // the board is redrawn inside the transition, so the old screen is captured first
+}
+function startNew() { setSetupNote(''); Setup.leave(newGame); }
+function setSetupNote(t) { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
 // the ONLY way a move enters the game (human, AI, online)
 function play(s) {
-  if (over || animating || view || !E.legal(board, s, turn)) return false;
+  if (!started || over || animating || view || !E.legal(board, s, turn)) return false;
   const p = turn, pre = board.slice();
   hist.push({ board: pre, turn: p, lastMove, n: moves.length, extra: extraNote });
   moves.push(s);
@@ -321,7 +335,7 @@ function undo() {
   extraNote = h.extra; over = false; aiInfo = '';
   render();
 }
-const isHumanTurn = () => !over && !animating && !view && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
+const isHumanTurn = () => started && !over && !animating && !view && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
 
 // ---------- animation: a hand lifts the seeds and carries them pit to pit (one drop per pit); captures and the sweep fly into the store ----------
 // The board is redrawn at each drop; the hand and flying seeds live in the persistent fxLayer, so redraws do not cut them off.
@@ -543,6 +557,7 @@ function showAt(n) {
   render();
 }
 function openReplay(rec) {
+  document.body.classList.remove('setup');   // a saved record skips the settings card
   stopAnim();   // a running animation is cut short: the board is already final
   if (!view) liveSnap = snap();
   view = { replay: rec, moves: rec.moves.slice(), n: rec.moves.length };
@@ -555,7 +570,7 @@ function exitView() {
   const was = view, s = liveSnap;
   view = null; liveSnap = null;
   if (was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
-  if (!s) return newGame();
+  if (!s) return toSetup();
   ({ board, turn, hist, over, lastMove, extraNote, aiInfo, asking, notice } = s);
   moves = s.moves; shown = board; hl = -1; capNow = null;
   render();
@@ -567,9 +582,8 @@ function openFromHash() {
   if (!m) return false;
   const rec = Records.find('mancala', m[1]);
   if (rec && Array.isArray(rec.moves)) { openReplay(rec); return true; }
-  if (!started) newGame();
-  notice = '저장된 기록을 찾을 수 없어요';
-  render();
+  const msg = '저장된 기록을 찾을 수 없어요';
+  if (started) { notice = msg; render(); } else setSetupNote(msg);   // no game: stay on the settings card
   return true;
 }
 
@@ -696,26 +710,32 @@ svg.addEventListener('click', e => {
 });
 $('undoBtn').onclick = undo;
 $('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
+// 새 게임 (or a mode change) while a game is in progress asks first; then the action runs (default: back to the settings card)
 function askNew(then) {
   exitView();
-  if (hist.length && !over) { asking = then || true; render(); } else (then || newGame)();
+  const go = then || toSetup;
+  if (hist.length && !over) { asking = go; render(); } else go();
 }
 $('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
+$('startBtn').onclick = startNew;
 function syncControls() {
   $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
   $('levelRow').hidden = $('colorRow').hidden = mode !== 'ai';
+  $('startBtn').hidden = mode === 'online';   // online: the lobby is the setup
   $('undoBtn').disabled = mode === 'online';
   if (mode === 'online') { $('tabAi').setAttribute('aria-selected', false); $('tabLocal').setAttribute('aria-selected', false); }
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
   for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanColor);
 }
-function setMode(m) { if (m === mode) return; const fromOnline = mode === 'online'; if (fromOnline) { humanColor = savedColor; hist = []; } askNew(() => { mode = m; store.set('mode', m); syncControls(); newGame(); }); }
+// a mode change only picks which settings show: the game starts with 시작
+function setMode(m) { if (m === mode) return; const fromOnline = mode === 'online'; if (fromOnline) { humanColor = savedColor; hist = []; } askNew(() => { mode = m; store.set('mode', m); syncControls(); toSetup(); }); }
 $('tabAi').onclick = () => setMode('ai');
 $('tabLocal').onclick = () => setMode('local');
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); updateBars(); };
+// settings are changed only in the setup state (the rows are hidden during play), so no restart here
 $('colorSeg').onclick = e => {
   const v = +e.target.dataset?.v; if (!v || v === humanColor) return;
-  askNew(() => { humanColor = v; store.set('color', v); syncControls(); newGame(); });
+  humanColor = v; store.set('color', v); syncControls();
 };
 // arrow keys step through the move list (Home / End jump); ignored while typing in a field
 addEventListener('keydown', e => {
@@ -731,13 +751,15 @@ addEventListener('hashchange', () => { if (!openFromHash() && view && view.repla
 if (mode === 'online') mode = 'ai';
 syncControls();
 renderRecords();
-if (!openFromHash()) newGame();
+resetGame();   // the page opens on the settings card; a replay link skips it inside openFromHash
+openFromHash();
 </script>
 <script src="../online.js"></script>
 <script>
 Online.mount({
   id: 'mancala', colors: [1, -1], colorName: sideName,   // South (1) moves first
-  enter(c) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); newGame(); },
+  // lobby = the tab was opened and no room is joined yet: the lobby is the setup, the board waits for a connection
+  enter(c, lobby) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); if (lobby) toSetup(); else newGame(); },
   // replay instantly: no sowing animation, no AI timers, every move applied in order
   load(ms) { exitView(); stopAnim(); newGame(); instant = true; try { for (const m of ms) play(m); } finally { instant = false; } render(); },
   // an incoming move during our own sowing animation: skip the animation (board is already final), then apply
