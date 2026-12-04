@@ -6,74 +6,14 @@
 <title>상자 잇기</title>
 <link rel="manifest" href="../manifest.webmanifest">
 <meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../records.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%231c2130'/%3E%3Crect x='32' y='16' width='16' height='16' fill='%235b93ff' fill-opacity='.35'/%3E%3Cpath d='M16 16H32M32 16H48M32 16V32M48 16V32M32 32H48' stroke='%235b93ff' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M16 16V32M16 32H32M48 32V48' stroke='%23ff5d7a' stroke-width='3' stroke-linecap='round'/%3E%3Cg fill='%23f4f5f7'%3E%3Ccircle cx='16' cy='16' r='3.5'/%3E%3Ccircle cx='32' cy='16' r='3.5'/%3E%3Ccircle cx='48' cy='16' r='3.5'/%3E%3Ccircle cx='16' cy='32' r='3.5'/%3E%3Ccircle cx='32' cy='32' r='3.5'/%3E%3Ccircle cx='48' cy='32' r='3.5'/%3E%3Ccircle cx='16' cy='48' r='3.5'/%3E%3Ccircle cx='32' cy='48' r='3.5'/%3E%3Ccircle cx='48' cy='48' r='3.5'/%3E%3C/g%3E%3C/svg%3E">
 <style>
-:root {
-  color-scheme: light dark;
-  --bg: light-dark(#f3f4f7, #0b0d12);
-  --surface: light-dark(#ffffff, #151922);
-  --surface-2: light-dark(#f0f2f6, #1c212c);
-  --line: light-dark(#e3e6ec, #252b38);
-  --ink: light-dark(#0f1218, #eef1f6);
-  --dim: light-dark(#6a7280, #8c95a6);
-  --p1: light-dark(#2563eb, #5b93ff);
-  --p2: light-dark(#e11d48, #ff5d7a);
-  --felt: light-dark(#2f8a58, #1f6a44);
-  --felt-line: light-dark(rgba(0,0,0,.22), rgba(0,0,0,.38));
-  --disc-b: #15171c;
-  --disc-w: #f3f4f6;
-  --shadow: light-dark(0 1px 2px rgba(16,24,40,.06), 0 1px 2px rgba(0,0,0,.4));
-  --board-max: min(560px, max(300px, calc(100svh - 300px)));
-}
-:root[data-theme=light] { color-scheme: light; }
-:root[data-theme=dark] { color-scheme: dark; }
-* { box-sizing: border-box; min-width: 0; }
-html, body { margin: 0; -webkit-tap-highlight-color: transparent; }
-#board, #board * { -webkit-tap-highlight-color: transparent; outline: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
-body {
-  background: var(--bg); color: var(--ink);
-  font: 15px/1.5 system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
-  min-height: 100vh; overflow-x: clip; -webkit-font-smoothing: antialiased;
-  padding: 20px max(14px, env(safe-area-inset-right)) 36px max(14px, env(safe-area-inset-left));
-}
-button { font: inherit; color: inherit; }
-button:focus-visible, a:focus-visible { outline: 2px solid var(--p1); outline-offset: 2px; }
-.app { max-width: var(--board-max); margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
-header { display: flex; align-items: center; gap: 10px; }
-.logo { width: 38px; height: 38px; border-radius: 10px; display: block; flex: none; box-shadow: var(--shadow); transition: transform .15s; }
-.logo:hover { transform: translateY(-1px); }
-.logo svg { width: 100%; height: 100%; display: block; border-radius: inherit; }
-h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacing: -0.01em; flex: 1; }
-.tabs { display: flex; background: var(--surface-2); border-radius: 12px; padding: 4px; gap: 2px; }
-.tabs button { border: 0; background: transparent; padding: 0 14px; border-radius: 9px; cursor: pointer;
-  font-weight: 500; font-size: 14px; min-height: 38px; color: var(--dim); white-space: nowrap; }
-.tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); font-weight: 700; box-shadow: var(--shadow); }
-
-/* players: opponent above the board, you below; the count box is the "clock" */
-.seat-bar { display: flex; align-items: center; gap: 10px; padding: 0 2px; min-height: 44px; }
+/* board-specific only: generic chrome lives in ../common.css */
 .seat-bar.blue { --c: var(--p1); } .seat-bar.red { --c: var(--p2); }
-.chip { --chip: 20px; position: relative; width: var(--chip); height: var(--chip); flex: none; }
-.chip .cd { position: absolute; inset: 0; transition: transform .5s cubic-bezier(.45,1.55,.5,1); }
-.chip .cd > i { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(127 127 127 / .45); }
-.seat-bar.thinking .chip .cd { transform: translateX(calc(var(--chip) * -.36)) scale(.3); }
-.seat-bar.thinking .chip .cd:nth-child(2) { transform: scale(.3); transition-delay: .05s; }
-.seat-bar.thinking .chip .cd:nth-child(3) { transform: translateX(calc(var(--chip) * .36)) scale(.3); transition-delay: .1s; }
-.seat-bar.thinking .chip .cd > i { animation: dotWave 1s ease-in-out .45s infinite; }
-.seat-bar.thinking .chip .cd:nth-child(2) > i { animation-delay: .59s; }
-.seat-bar.thinking .chip .cd:nth-child(3) > i { animation-delay: .73s; }
-@keyframes dotWave { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-110%); } }
-.who { display: flex; flex-direction: column; line-height: 1.3; flex: 1; }
-.name { font-weight: 700; font-size: 15px; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
-.sub { font-size: 11.5px; font-weight: 700; color: var(--dim); padding: 1px 6px; border-radius: 6px; background: var(--surface-2); }
-.state { font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 1.3em; }
-.count { flex: none; min-width: 56px; height: 40px; padding: 0 12px; border-radius: 10px; background: var(--surface-2); color: var(--dim);
-  display: grid; place-items: center; font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; transition: background .3s, color .3s; }
-.seat-bar.active .count { background: var(--ink); color: var(--bg); }
-.seat-bar.won .count { background: var(--p1); color: #fff; }
-
-.board-wrap { position: relative; width: 100%; aspect-ratio: 1; }
-#board { width: 100%; height: 100%; display: block; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .bg { fill: var(--surface-2); }
 .dot { fill: var(--ink); }
 .ln { stroke-width: 9; stroke-linecap: round; }
@@ -89,32 +29,11 @@ h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacin
 .hit { fill: #000; fill-opacity: 0; cursor: pointer; }
 .prev { stroke-width: 9; stroke-linecap: round; opacity: 0; pointer-events: none; transition: opacity .12s; }
 .hg:hover .prev { opacity: .5; }
-
-.status { min-height: 44px; display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 6px 12px;
-  border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-weight: 600; }
-.status span { flex: 1; }
-.status.ask { border-color: var(--p2); }
-.controls { display: flex; flex-direction: column; gap: 10px; }
-.row { display: flex; gap: 8px; align-items: center; }
-.btn { border: 1px solid var(--line); border-radius: 11px; padding: 0 16px; min-height: 44px; cursor: pointer; font-weight: 700; font-size: 14px;
-  background: var(--surface); flex: none; transition: background .15s; }
-.btn:hover { background: var(--surface-2); }
-.btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-.btn:disabled { opacity: .45; cursor: default; }
-.btn.grow { flex: 1; }
-.status .btn { min-height: 34px; padding: 0 12px; }
-.seg { display: flex; flex: 1; background: var(--surface-2); border-radius: 11px; padding: 3px; gap: 2px; }
-.seg button { flex: 1; border: 0; background: transparent; border-radius: 8px; min-height: 36px; cursor: pointer; color: var(--dim); font-weight: 600; font-size: 13.5px; }
-.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-weight: 700; }
-.lbl { font-size: 12.5px; color: var(--dim); font-weight: 600; width: 44px; flex: none; }
-details { font-size: 13.5px; color: var(--dim); }
-details summary { cursor: pointer; font-weight: 600; }
-details p { margin: 6px 0 0; }
-@media (max-width: 420px) { .tabs button { padding: 0 11px; } h1 { font-size: 17px; } }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+/* one line per row: the entry takes the turn columns (no side columns in this game) */
+.moves-list .mv { grid-column: 2 / span 2; }
 </style>
 </head>
-<body>
+<body style="--vt-icon: icon-boxes; --vt-title: title-boxes">
 <div class="app">
   <header>
     <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#1c2130"/><rect x="32" y="16" width="16" height="16" fill="#5b93ff" fill-opacity=".35"/><path d="M16 16H32M32 16H48M32 16V32M48 16V32M32 32H48" stroke="#5b93ff" stroke-width="3" stroke-linecap="round"/><path d="M16 16V32M16 32H32M48 32V48" stroke="#ff5d7a" stroke-width="3" stroke-linecap="round"/><g fill="#f4f5f7"><circle cx="16" cy="16" r="3.5"/><circle cx="32" cy="16" r="3.5"/><circle cx="48" cy="16" r="3.5"/><circle cx="16" cy="32" r="3.5"/><circle cx="32" cy="32" r="3.5"/><circle cx="48" cy="32" r="3.5"/><circle cx="16" cy="48" r="3.5"/><circle cx="32" cy="48" r="3.5"/><circle cx="48" cy="48" r="3.5"/></g></svg></a>
@@ -125,35 +44,47 @@ details p { margin: 6px 0 0; }
     </div>
   </header>
 
-  <div class="seat-bar" id="barTop">
-    <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-    <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
-    <div class="count" id="cntTop">0</div>
-  </div>
-  <div class="board-wrap"><svg id="board" viewBox="0 0 388 388" role="img" aria-label="상자 잇기 보드"></svg></div>
-  <div class="seat-bar" id="barBot">
-    <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-    <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
-    <div class="count" id="cntBot">0</div>
-  </div>
-
-  <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
-
-  <div class="controls">
-    <div class="row">
-      <button class="btn grow" id="undoBtn">무르기</button>
-      <button class="btn grow" id="newBtn">새 게임</button>
+  <div class="game">
+    <div class="seat-bar" id="barTop">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
+      <div class="count" id="cntTop">0</div>
     </div>
-    <div class="row" id="levelRow"><span class="lbl">난이도</span>
-      <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
-    <div class="row" id="colorRow"><span class="lbl">내 색</span>
-      <div class="seg" id="colorSeg"><button data-v="1">파랑 (먼저)</button><button data-v="-1">빨강 (나중)</button></div></div>
-    <details><summary>게임 방법</summary>
+    <div class="board-wrap"><svg id="board" viewBox="0 0 388 388" role="img" aria-label="상자 잇기 보드"></svg></div>
+    <div class="seat-bar" id="barBot">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot">0</div>
+    </div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row">
+        <button class="btn grow" id="undoBtn">무르기</button>
+        <button class="btn grow" id="newBtn">새 게임</button>
+      </div>
+      <div class="row" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="row" id="colorRow"><span class="lbl">내 색</span>
+        <div class="seg" id="colorSeg"><button data-v="1">파랑 (먼저)</button><button data-v="-1">빨강 (나중)</button></div></div>
+    </section>
+    <div id="onlineSlot"></div>
+    <section class="panel moves" aria-label="수 기록">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
       <p>점 7×7 사이의 선을 번갈아 한 줄씩 그어요. 상자는 6×6개, 선은 84개입니다.</p>
       <p>그은 선이 상자 한 개 또는 두 개의 네 변을 모두 채우면 그 상자를 가져가고 한 번 더 둬요.</p>
       <p>완성하지 못하면 차례가 넘어가요. 세 변이 그어진 상자를 두면 상대가 가져갑니다. 모든 선이 그어지면 끝, 상자가 많은 쪽이 이겨요.</p>
     </details>
-  </div>
+  </aside>
 </div>
 
 <script>
@@ -338,23 +269,324 @@ function ENGINE() {
     return ctx.abort ? { move: best, score: bv } : { move: best, score: bv, exact: true, depth: safe.length };
   }
 
+  // ================= strong AI (보통 / 어려움) =================
+  // Internal state: drawn lines W, drawn-side count per box SD (4 = claimed), Zobrist hash of the drawn
+  // set. The value of a position (net boxes still to come for the side to move) depends only on the
+  // drawn lines, so transposition entries stay valid across moves and games.
+  const LA = new Int8Array(NL), LBx = new Int8Array(NL), BLf = new Int8Array(NB * 4);
+  for (let l = 0; l < NL; l++) { LA[l] = ADJ[l][0]; LBx[l] = ADJ[l].length > 1 ? ADJ[l][1] : -1; }
+  for (let bx = 0; bx < NB; bx++) for (let j = 0; j < 4; j++) BLf[bx * 4 + j] = BOXL[bx][j];
+  const W = new Uint8Array(NL), SD = new Int8Array(NB);
+  const ZA = new Int32Array(NL), ZB = new Int32Array(NL);
+  let zs = 0x2f6b9e35;
+  const zr = () => { zs ^= zs << 13; zs ^= zs >>> 17; zs ^= zs << 5; return zs | 0; };
+  for (let l = 0; l < NL; l++) { ZA[l] = zr(); ZB[l] = zr(); }
+  let rem = 0, h1 = 0, h2 = 0, nodes = 0, deadline = 0, aborted = false;
+  function load(b) {
+    rem = 0; h1 = 0; h2 = 0; SD.fill(0);
+    for (let l = 0; l < NL; l++) {
+      if (b[l]) { W[l] = 1; h1 ^= ZA[l]; h2 ^= ZB[l]; SD[LA[l]]++; if (LBx[l] >= 0) SD[LBx[l]]++; }
+      else { W[l] = 0; rem++; }
+    }
+  }
+  function draw(l) {
+    W[l] = 1; rem--; h1 ^= ZA[l]; h2 ^= ZB[l];
+    let g = 0; if (++SD[LA[l]] === 4) g++;
+    const q = LBx[l]; if (q >= 0 && ++SD[q] === 4) g++;
+    return g;
+  }
+  function undraw(l) { W[l] = 0; rem++; h1 ^= ZA[l]; h2 ^= ZB[l]; SD[LA[l]]--; const q = LBx[l]; if (q >= 0) SD[q]--; }
+  const oth = (l, bx) => (LA[l] === bx ? LBx[l] : LA[l]);
+  function openOf(bx, not) { for (let j = 0; j < 4; j++) { const l = BLf[bx * 4 + j]; if (!W[l] && l !== not) return l; } return -1; }
+  const isSafeL = l => SD[LA[l]] <= 1 && (LBx[l] < 0 || SD[LBx[l]] <= 1);
+
+  // Capturable boxes, canonical play: taking a box is always right unless it is the start of the last
+  // two boxes of a chain (or the last four of a loop / doubly opened chain), where the side may instead
+  // decline with a double-dealing move. Returns 0 none, 1 forced capture CI_L, 2 choice CI_L / decline CI_Y.
+  let CI_L = -1, CI_Y = -1;
+  function capInfo() {
+    let nCap = 0, dl = -1, dy = -1, d4 = false;
+    for (let bx = 0; bx < NB; bx++) {
+      if (SD[bx] !== 3) continue;
+      nCap++;
+      const l = openOf(bx, -1), x = oth(l, bx);
+      if (x < 0 || SD[x] !== 2) { CI_L = l; return 1; }
+      const y = openOf(x, l), z = oth(y, x);
+      if (z >= 0 && SD[z] === 3) { CI_L = l; return 1; }          // three left, both ends open: take all
+      if (z >= 0 && SD[z] === 2) {
+        const y2 = openOf(z, y), w = oth(y2, z);
+        if (w >= 0 && SD[w] === 3) { if (dl < 0 || !d4) { dl = l; dy = y; d4 = true; } continue; }   // last four
+        CI_L = l; return 1;                                         // a longer chain: keep taking
+      }
+      if (dl < 0) { dl = l; dy = y; }                               // last two of a chain
+    }
+    if (!nCap) return 0;
+    CI_L = dl; CI_Y = dy;
+    return d4 || nCap === 1 ? 2 : 1;
+  }
+
+  // Quiet-node moves (no capturable box): every safe line, plus representative lines of each chain
+  // arm (maximal run of 2-sided boxes): all lines of arms up to 3 boxes, both ends (and next-to-end
+  // lines) of longer arms, one line of a closed loop. maxArm limits which arms are offered.
+  const MV = new Int16Array(100 * 96), MS = new Int16Array(100 * 96), mark = new Int32Array(NB), armBuf = new Int16Array(96), dirBuf = new Int16Array(48);
+  let stamp = 1, nSafe = 0;
+  function walk(s, l, out, n) {
+    let cur = s, line = l;
+    for (;;) {
+      out[n++] = line;
+      const nx = oth(line, cur);
+      if (nx < 0 || SD[nx] !== 2) return n;
+      if (nx === s) return -n - 1;                 // closed loop
+      mark[nx] = stamp;
+      line = openOf(nx, line); cur = nx;
+    }
+  }
+  function genQuiet(off, maxArm) {
+    let n = 0; nSafe = 0;
+    for (let l = 0; l < NL; l++) if (!W[l] && isSafeL(l)) {
+      let sc = 0; if (SD[LA[l]] === 1) sc++; if (LBx[l] >= 0 && SD[LBx[l]] === 1) sc++;
+      MV[off + n] = l; MS[off + n] = sc; n++;
+    }
+    nSafe = n;
+    stamp++;
+    for (let s = 0; s < NB; s++) {
+      if (SD[s] !== 2 || mark[s] === stamp) continue;
+      mark[s] = stamp;
+      const l1 = openOf(s, -1), l2 = openOf(s, l1);
+      let n1 = walk(s, l1, dirBuf, 0);
+      if (n1 < 0) {                                  // loop of -n1-1 boxes: one line represents it
+        const k = -n1 - 1;
+        if (maxArm >= k) { MV[off + n] = l1; MS[off + n] = 100 + 2 * k + 1; n++; }
+        continue;
+      }
+      let m = 0;
+      for (let i = n1 - 1; i >= 0; i--) armBuf[m++] = dirBuf[i];
+      // dirBuf reused for the other direction
+      const n2 = walk(s, l2, dirBuf, 0);
+      for (let i = 0; i < n2; i++) armBuf[m++] = dirBuf[i];
+      const k = m - 1;                               // boxes in the arm
+      if (k > maxArm) continue;
+      for (let i = 0; i < m; i++) {
+        if (k >= 4 && i > 1 && i < m - 2) continue;
+        MV[off + n] = armBuf[i]; MS[off + n] = 100 + 2 * k; n++;
+      }
+    }
+    // order: safe lines making fewest 2-sided boxes, then smaller sacrifices
+    for (let i = 1; i < n; i++) {
+      const a = MV[off + i], s = MS[off + i]; let j = i;
+      while (j > 0 && MS[off + j - 1] > s) { MV[off + j] = MV[off + j - 1]; MS[off + j] = MS[off + j - 1]; j--; }
+      MV[off + j] = a; MS[off + j] = s;
+    }
+    return n;
+  }
+
+  // exact solver: net boxes to come for the side to move; alpha-beta with a persistent table
+  const TB = 21, TS = 1 << TB, TM = TS - 1;
+  const tK = new Int32Array(TS), tV = new Int8Array(TS), tF = new Int8Array(TS), tMv = new Int8Array(TS);
+  function solve(alpha, beta, ply) {
+    if (rem === 0) return 0;
+    if ((++nodes & 1023) === 0 && Date.now() > deadline) aborted = true;
+    if (aborted) return 0;
+    const ci = capInfo();
+    if (ci === 1) { const l = CI_L, g = draw(l); const v = g + solve(alpha - g, beta - g, ply + 1); undraw(l); return v; }
+    const ti = h1 & TM, key = h2;
+    let hint = -1;
+    if (tF[ti] && tK[ti] === key) {
+      const v = tV[ti], f = tF[ti];
+      if (f === 1 || (f === 2 && v >= beta) || (f === 3 && v <= alpha)) return v;
+      hint = tMv[ti] - 1;
+    }
+    const a0 = alpha; let best = -99, bm = -1;
+    if (ci === 2) {
+      const L = CI_L, Y = CI_Y;
+      const g = draw(L); let v = g + solve(alpha - g, beta - g, ply + 1); undraw(L);
+      best = v; bm = L; if (v > alpha) alpha = v;
+      if (alpha < beta && !aborted) { draw(Y); v = -solve(-beta, -alpha, ply + 1); undraw(Y); if (v > best) { best = v; bm = Y; } }
+    } else {
+      const off = ply * 96, n = genQuiet(off, 99);
+      if (hint >= 0) for (let i = 1; i < n; i++) if (MV[off + i] === hint) { MV[off + i] = MV[off]; MV[off] = hint; break; }
+      for (let i = 0; i < n; i++) {
+        const m = MV[off + i];
+        draw(m); const v = -solve(-beta, -alpha, ply + 1); undraw(m);
+        if (aborted) return 0;
+        if (v > best) { best = v; bm = m; if (v > alpha) { alpha = v; if (alpha >= beta) break; } }
+      }
+    }
+    if (aborted) return 0;
+    if (tF[ti] === 0 || tK[ti] !== key || tF[ti] !== 1) {
+      tK[ti] = key; tV[ti] = best; tF[ti] = best <= a0 ? 3 : best >= beta ? 2 : 1; tMv[ti] = bm + 1;
+    }
+    return best;
+  }
+  function exactRoot() {
+    const ci = capInfo();
+    if (ci === 2) {
+      const L = CI_L, Y = CI_Y;
+      const g = draw(L); const v1 = g + solve(-99, 99, 1); undraw(L);
+      draw(Y); const v2 = -solve(-99, 99, 1); undraw(Y);
+      if (aborted) return null;
+      return v2 > v1 ? { move: Y, score: v2 } : { move: L, score: v1 };
+    }
+    const n = genQuiet(0, 99), list = Array.from(MV.subarray(0, n));
+    let best = -99, bm = list[0];
+    for (const m of list) {
+      draw(m); const v = -solve(-99, -best, 1); undraw(m);
+      if (aborted) return null;
+      if (v > best) { best = v; bm = m; }
+    }
+    return { move: bm, score: best };
+  }
+
+  // fast estimate of a position without safe lines: chain/loop control values (complex parts as chains)
+  const cSeen = new Int32Array(NB), cStack = new Int8Array(NB); let cStamp = 1;
+  function approxLoony() {
+    cStamp++;
+    const items = [];
+    for (let s = 0; s < NB; s++) {
+      if (SD[s] === 4 || cSeen[s] === cStamp) continue;
+      let sp = 0, k = 0, ground = 0, maxDeg = 0; cStack[sp++] = s; cSeen[s] = cStamp;
+      while (sp) {
+        const x = cStack[--sp]; k++;
+        const deg = 4 - SD[x]; if (deg > maxDeg) maxDeg = deg;
+        for (let j = 0; j < 4; j++) {
+          const l = BLf[x * 4 + j]; if (W[l]) continue;
+          const y = oth(l, x);
+          if (y < 0) { ground++; continue; }
+          if (cSeen[y] !== cStamp) { cSeen[y] = cStamp; cStack[sp++] = y; }
+        }
+      }
+      // class: 0 = 1-2 chain, 1 = 3-chain, 2 = loop, 3 = longer chain (complex parts counted as chains)
+      const loop = maxDeg < 3 && !ground;
+      items.push(loop ? 2000 + k : k <= 2 ? k : k === 3 ? 1000 + k : 3000 + k);
+    }
+    // opener plays short chains, then 3-chains, loops and long chains, smallest first; the controller
+    // takes all or keeps control, whichever is better (control value from the last item backwards)
+    items.sort((x, y) => x - y);
+    let v = 0;
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = items[i], k = it % 1000;
+      if (it < 1000) v = -k - v;
+      else if (it >= 2000 && it < 3000) v = Math.min(-k - v, 8 - k + v);
+      else v = Math.min(-k - v, 4 - k + v);
+    }
+    return v;
+  }
+
+  // Monte Carlo tree search for the safe-line phase: playouts draw random safe lines until none are
+  // left, then score the chain structure with the control formula. Tree moves: safe lines, small
+  // sacrifices (1-2 box arms) and the take / double-deal choice when boxes are offered.
+  let rnd32 = 0x1234567;
+  const rand = n => { rnd32 ^= rnd32 << 13; rnd32 ^= rnd32 >>> 17; rnd32 ^= rnd32 << 5; return ((rnd32 >>> 0) % n); };
+  const safeTmp = new Int16Array(NL), pStack = new Int16Array(NL + 4);
+  let sp = 0;
+  function makeNode(side) {
+    const nd = { side, mv: null, N: null, Q: null, kids: null, n: 0, leaf: null };
+    if (rem === 0) { nd.leaf = 0; return nd; }
+    const ci = capInfo();
+    let list;
+    if (ci === 1) list = [CI_L];
+    else if (ci === 2) list = [CI_L, CI_Y];
+    else {
+      const n = genQuiet(99 * 96, 2);
+      if (!nSafe) { nd.leaf = approxLoony(); return nd; }
+      list = Array.from(MV.subarray(99 * 96, 99 * 96 + n));
+    }
+    nd.mv = list; nd.N = new Int32Array(list.length); nd.Q = new Float64Array(list.length); nd.kids = new Array(list.length);
+    return nd;
+  }
+  function playout(side) {
+    const s0 = sp; let diff = 0;
+    for (;;) {
+      if (rem === 0) break;
+      const ci = capInfo();
+      if (ci) { const g = draw(CI_L); pStack[sp++] = CI_L; diff += side * g; continue; }
+      let n = 0;
+      for (let l = 0; l < NL; l++) if (!W[l] && isSafeL(l)) safeTmp[n++] = l;
+      if (!n) break;
+      const l = safeTmp[rand(n)]; draw(l); pStack[sp++] = l; side = -side;
+    }
+    if (rem) diff += side * approxLoony();
+    while (sp > s0) undraw(pStack[--sp]);
+    return diff;
+  }
+  function mcts(p, base, tEnd) {
+    const root = makeNode(p);
+    if (root.leaf !== null || root.mv.length === 1) return { move: root.mv ? root.mv[0] : -1, iters: 0 };
+    const pathN = [], pathI = [];
+    let it = 0;
+    for (;; it++) {
+      if ((it & 63) === 0 && Date.now() > tEnd) break;
+      let node = root, side = p, diff = 0, margin; pathN.length = 0; pathI.length = 0; sp = 0;
+      for (;;) {
+        if (node.leaf !== null) { margin = base + diff + side * node.leaf; break; }
+        // UCT selection (unvisited first, in heuristic order)
+        let bi = -1, bv = -1e9;
+        const lnN = Math.log(node.n + 1);
+        for (let i = 0; i < node.mv.length; i++) {
+          const c = node.N[i];
+          if (c === 0) { bi = i; break; }
+          const v = node.Q[i] / c + 0.6 * Math.sqrt(lnN / c);
+          if (v > bv) { bv = v; bi = i; }
+        }
+        const m = node.mv[bi], g = draw(m); pStack[sp++] = m;
+        diff += side * g; const ns = g ? side : -side;
+        pathN.push(node); pathI.push(bi);
+        if (!node.kids[bi]) {
+          const ch = node.kids[bi] = makeNode(ns);
+          margin = base + diff + (ch.leaf !== null ? ns * ch.leaf : playout(ns));
+          break;
+        }
+        node = node.kids[bi]; side = ns;
+      }
+      while (sp > 0) undraw(pStack[--sp]);
+      let r = margin > 0 ? 1 : margin < 0 ? 0 : 0.5;
+      r = 0.85 * r + 0.15 * (margin + 36) / 72;
+      for (let k = 0; k < pathN.length; k++) { const nd = pathN[k], i = pathI[k]; nd.n++; nd.N[i]++; nd.Q[i] += nd.side === 1 ? r : 1 - r; }
+    }
+    let bi = 0;
+    for (let i = 1; i < root.mv.length; i++) if (root.N[i] > root.N[bi]) bi = i;
+    return { move: root.mv[bi], iters: it, winrate: root.Q[bi] / Math.max(1, root.N[bi]) };
+  }
+  // no safe line and no time to solve: open the smallest arm / loop
+  function fallbackOpen() {
+    const ci = capInfo();
+    if (ci) return CI_L;
+    const n = genQuiet(0, 99);
+    return n ? MV[0] : -1;
+  }
+  function strongSearch(b, p, opt) {
+    const t0 = Date.now();
+    load(b); nodes = 0; aborted = false;
+    const ci = capInfo();
+    if (ci === 1) return { move: CI_L };
+    genQuiet(0, 0);
+    const S = nSafe, ex = opt.exact === undefined ? 26 : opt.exact;
+    if (ci === 2 || S <= ex) {
+      deadline = t0 + (S === 0 && ci !== 2 ? opt.time : opt.time * (opt.exactShare || 0.8));
+      const r = exactRoot();
+      if (r) return { move: r.move, score: r.score, exact: true, depth: S, nodes };
+      aborted = false; load(b);
+      if (S === 0 && ci !== 2) return { move: fallbackOpen(), nodes };
+    }
+    const base = score(b, 1);
+    const r = mcts(p, base, t0 + opt.time);
+    return { move: r.move, iters: r.iters, winrate: r.winrate, nodes };
+  }
+
   function search(arr, p, opt) {
     const b = Int8Array.from(arr);
     ctx.nodes = 0; ctx.abort = false; ctx.deadline = Date.now() + opt.time; memo.clear();
     const all = undrawn(b);
     if (!all.length) return { move: -1 };
     if (all.length === 1) return { move: all[0], forced: true };
-    if (opt.kind === 'hard') return hardAi(b, p, all);
+    if (opt.kind !== 'easy') return strongSearch(b, p, opt);
     const caps = all.filter(l => isCapture(b, l));
-    if (caps.length) return { move: caps[0] };           // rule 1: take boxes (no double-dealing)
+    if (caps.length) return { move: caps[0] };           // take boxes (no double-dealing)
     const safe = all.filter(l => isSafe(b, l));
-    if (opt.kind === 'easy') {                            // beginner: random, 30% chance of an unsafe line
-      const unsafe = all.filter(l => !isSafe(b, l));
-      if (unsafe.length && Math.random() < 0.3) return { move: pick(unsafe) };
-      return { move: pick(safe.length ? safe : all) };
-    }
-    if (safe.length) return { move: heurSafe(b, safe) }; // rule 2
-    return { move: openSmallest(b, all) };                // rule 3: smallest chain / cycle
+    // beginner: random, 30% chance of an unsafe line
+    const unsafe = all.filter(l => !isSafe(b, l));
+    if (unsafe.length && Math.random() < 0.3) return { move: pick(unsafe) };
+    return { move: pick(safe.length ? safe : all) };
   }
   return { newBoard, make, remaining, undrawn, score, comps, isSafe, search };
 }
@@ -363,8 +595,8 @@ function ENGINE() {
 const E = ENGINE();
 const LEVELS = {
   easy:   { kind: 'easy',   time: 150 },
-  normal: { kind: 'normal', time: 150 },
-  hard:   { kind: 'hard',   time: 2500 },
+  normal: { kind: 'normal', time: 1000 },
+  hard:   { kind: 'hard',   time: 3400 },
 };
 const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
 const $ = id => document.getElementById(id);
@@ -375,6 +607,9 @@ let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
 let humanColor = +store.get('color', '1') === -1 ? -1 : 1;
 let board, turn, hist, moves, over, lastMove, lastCap, passNote, aiInfo, asking = false, notice = '';
 let savedColor = humanColor;
+let started = false, gameStart = 0;   // gameStart: for the saved duration
+let view = null;      // history view: { moves, n, replay } while a past position is shown (move list tap, arrow keys, saved record)
+let liveSnap = null;  // the live game, parked while a history view is open
 
 // AI worker: built from the engine source so the page never blocks
 let worker = null, reqId = 0, aiTimer = 0, thinking = false;
@@ -391,7 +626,7 @@ worker = makeWorker();
 
 function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
 function requestAi(gap = 550) {
-  if (over || mode !== 'ai' || turn === humanColor) return;
+  if (over || view || mode !== 'ai' || turn === humanColor) return;   // a history view never gets an AI move
   const id = ++reqId, opt = LEVELS[level], p = turn, arr = Array.from(board);
   thinking = true; updateBars();
   const started = Date.now();
@@ -419,14 +654,25 @@ function applyAi(r) {
 }
 
 // ---------- rules flow ----------
-function newGame() {
-  cancelAi(); board = E.newBoard(); turn = 1; hist = []; moves = []; over = false; lastMove = -1; lastCap = false;
+// rebuilds a position from a list of lines at once: no animation, no AI, no record (online re-sync, new game)
+function setPosition(list) {
+  board = E.newBoard(); turn = 1; hist = []; moves = []; over = false; lastMove = -1; lastCap = false;
   passNote = ''; aiInfo = ''; asking = false; notice = '';
-  render(); advance(true);
+  for (const l of list) {
+    if (!Number.isInteger(l) || l < 0 || l > 83 || board[l]) break;
+    const got = E.make(board, l, turn);
+    moves.push(l); lastMove = l; lastCap = got.length > 0;
+    if (!got.length) turn = -turn;
+  }
+  over = !E.remaining(board);
 }
-// the only way a line enters the game (human clicks, AI replies, later online messages)
+function newGame() {
+  view = null; liveSnap = null; started = true; gameStart = Date.now();
+  cancelAi(); setPosition([]); render(); advance(true);
+}
+// the only way a line enters a live game (human clicks, AI replies, later online messages)
 function play(l) {
-  if (over || !Number.isInteger(l) || l < 0 || l > 83 || board[l]) return false;
+  if (over || view || !Number.isInteger(l) || l < 0 || l > 83 || board[l]) return false;
   hist.push({ board: board.slice(), turn, lastMove, lastCap, n: moves.length });
   const p = turn;
   const got = E.make(board, l, p);
@@ -438,13 +684,14 @@ function play(l) {
   return true;
 }
 function advance(fresh) {
-  if (!E.remaining(board)) { over = true; render(); return; }
+  if (!E.remaining(board)) { over = true; saveRecord(); render(); return; }
   render();
   if (mode === 'ai' && turn !== humanColor && !over) {
     setTimeout(() => requestAi(lastCap ? 250 : 550), fresh ? 350 : lastCap ? 250 : 0);
   }
 }
 function undo() {
+  if (view) { if (view.replay) return; exitView(); }
   if (!hist.length) return;
   cancelAi(); asking = false;
   let h = hist.pop();
@@ -455,8 +702,102 @@ function undo() {
   render();
 }
 const colorName = c => c === 1 ? '파랑' : '빨강';
-const isHumanTurn = () => !over && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
+const isHumanTurn = () => !over && !view && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
 const cnt = p => { let n = 0; for (let bx = 0; bx < 36; bx++) if (board[84 + bx] === p) n++; return n; };
+
+// ---------- play records ----------
+function saveRecord() {
+  const nb = cnt(1), nr = cnt(-1);
+  const w = nb > nr ? 1 : nr > nb ? -1 : 0;
+  const local = mode === 'local';
+  const result = w === 0 ? 'draw' : local ? (w === 1 ? 'p1' : 'p2') : (w === humanColor ? 'win' : 'loss');
+  const rec = Records.save({
+    game: 'boxes', mode, level: mode === 'ai' ? level : null, you: local ? null : humanColor,
+    result, reason: 'complete', moveCount: moves.length, moves: moves.slice(),
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  if (rec) renderRecords();
+}
+function renderRecords() {
+  const recs = Records.list('boxes');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    href: r => `./#replay=${r.id}`,
+    onDelete: r => { if (confirm('이 기록을 삭제할까요?')) { Records.remove('boxes', r.id); renderRecords(); } },
+    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
+  });
+}
+
+// ---------- history view: move list taps, arrow keys, saved records ----------
+// Positions are rebuilt from the move list with the engine, so no board state is stored per move.
+function stateAfter(list, n) {
+  const b = E.newBoard(); let t = 1, last = -1, cap = false;
+  for (let i = 0; i < n; i++) {
+    const got = E.make(b, list[i], t); last = list[i]; cap = got.length > 0;
+    if (!got.length) t = -t;
+  }
+  return { board: b, turn: t, last, lastCap: cap };
+}
+const COL = 'abcdefg';
+function lineName(l) {   // start dot + direction: 'a1 가로' (to the right), 'a1 세로' (down); dots a-g, rows 1-7
+  if (l < 42) { const r = l / 6 | 0, c = l % 6; return `${COL[c]}${r + 1} 가로`; }
+  const k = l - 42, r = k / 7 | 0, c = k % 7; return `${COL[c]}${r + 1} 세로`;
+}
+function moveEntries(list) {   // one row per line: '파랑 a1 가로 (+2)' when the line completed boxes
+  const b = E.newBoard(); let t = 1; const out = [];
+  for (const l of list) {
+    const p = t, got = E.make(b, l, p);
+    if (!got.length) t = -t;
+    out.push({ t: `${colorName(p)} ${lineName(l)}${got.length ? ` (+${got.length})` : ''}` });
+  }
+  return out;
+}
+function snap() {
+  return started ? { board: board.slice(), turn, hist: hist.slice(), over, lastMove, lastCap, passNote, aiInfo, asking, notice, moves: moves.slice() } : null;
+}
+// show the position after n lines of the viewed list; n = last line while live shows the live game
+function showAt(n) {
+  if (!view) {
+    if (n >= moves.length) return;
+    cancelAi(); liveSnap = snap();
+    view = { moves: moves.slice(), replay: null, n: moves.length };
+  }
+  n = Math.max(0, Math.min(n, view.moves.length));
+  if (!view.replay && n === view.moves.length) return exitView();
+  view.n = n;
+  const st = stateAfter(view.moves, n);
+  board = st.board; turn = st.turn; lastMove = st.last; lastCap = st.lastCap;
+  render();
+}
+function openReplay(rec) {
+  if (!view) { cancelAi(); liveSnap = snap(); }
+  view = { replay: rec, moves: rec.moves.slice(), n: rec.moves.length };
+  notice = '';
+  showAt(view.n);
+}
+// leave a history view: a parked live game comes back as it was; a replay with no live game starts a new one
+function exitView() {
+  if (!view) return;
+  const was = view, s = liveSnap;
+  view = null; liveSnap = null;
+  if (was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+  if (!s) return newGame();
+  ({ board, turn, hist, over, lastMove, lastCap, passNote, aiInfo, asking, notice } = s);
+  moves = s.moves;
+  render();
+  if (mode === 'ai' && !over && turn !== humanColor) requestAi();
+}
+// #replay=<id> opens a saved record read-only; returns false when the hash is not a replay link
+function openFromHash() {
+  const m = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash);
+  if (!m) return false;
+  const rec = Records.find('boxes', m[1]);
+  if (rec && Array.isArray(rec.moves)) { openReplay(rec); return true; }
+  if (!started) newGame();
+  notice = '저장된 기록을 찾을 수 없어요';
+  render();
+  return true;
+}
 
 // ---------- rendering ----------
 const NS = 'http://www.w3.org/2000/svg', M = 32, G = 54;   // margin, grid spacing (viewBox 388)
@@ -498,31 +839,43 @@ function render(anim) {
       el('rect', { ...hitRect(l), class: 'hit' }, g);
     }
   }
-  updateBars(); updateStatus();
+  updateBars(); updateStatus(); renderMoves();
+  $('undoBtn').disabled = mode === 'online' || !!(view && view.replay);
+}
+function renderMoves() {
+  const list = view ? view.moves : moves, cur = view ? view.n : moves.length;
+  $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}수`;
+  MoveList.render($('moveList'), moveEntries(list), e => e, cur, showAt);
 }
 function seatColors() { const bot = mode === 'local' ? 1 : humanColor; return { bot, top: -bot }; }
 function updateBars() {
   const { bot, top } = seatColors();
   const nb = cnt(1), nr = cnt(-1);
-  const winner = over ? (nb > nr ? 1 : nr > nb ? -1 : 0) : null;
+  const fin = over && !view;   // while reviewing, the bars show the reviewed position, not the result
+  const winner = fin ? (nb > nr ? 1 : nr > nb ? -1 : 0) : null;
   for (const [key, c] of [['Top', top], ['Bot', bot]]) {
     const bar = $('bar' + key);
-    bar.className = 'seat-bar ' + (c === 1 ? 'blue' : 'red') + (!over && turn === c ? ' active' : '') + (over && winner === c ? ' won' : '')
-      + (thinking && turn === c && mode === 'ai' && c !== humanColor ? ' thinking' : '');
+    bar.className = 'seat-bar ' + (c === 1 ? 'blue' : 'red') + (!fin && turn === c ? ' active' : '') + (fin && winner === c ? ' won' : '')
+      + (thinking && turn === c && mode === 'ai' && c !== humanColor && !view ? ' thinking' : '');
     $('cnt' + key).textContent = c === 1 ? nb : nr;
     const isAi = mode === 'ai' && c !== humanColor;
     $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : mode === 'online' && c !== humanColor ? '상대' : '나';
     const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : colorName(c);
     let st = '';
-    if (over) st = winner === c ? '승리' : winner === 0 ? '무승부' : '';
-    else if (turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
-    if (isAi && aiInfo && !over) st = st ? st + ' · ' + aiInfo : aiInfo;
+    if (fin) st = winner === c ? '승리' : winner === 0 ? '무승부' : '';
+    else if (!view && turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
+    if (isAi && aiInfo && !fin && !view) st = st ? st + ' · ' + aiInfo : aiInfo;
     $('state' + key).textContent = st;
   }
 }
-function updateStatus(text, btns) {
+function updateStatus() {
   const box = $('status'), t = $('statusText'), b = $('statusBtns');
   b.textContent = ''; box.classList.toggle('ask', !!asking);
+  if (view) {
+    t.textContent = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.moves.length}`;
+    addBtn(b, view.replay ? '되돌아가기' : '최신으로', exitView, true);
+    return;
+  }
   if (asking) {
     t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
     addBtn(b, '취소', () => { asking = false; render(); });
@@ -555,7 +908,10 @@ svg.addEventListener('click', e => {
 });
 $('undoBtn').onclick = undo;
 $('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
-function askNew(then) { if (hist.length && !over) { asking = then || true; render(); } else (then || newGame)(); }
+function askNew(then) {
+  exitView();
+  if (hist.length && !over) { asking = then || true; render(); } else (then || newGame)();
+}
 $('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
 function syncControls() {
   $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
@@ -573,23 +929,34 @@ $('colorSeg').onclick = e => {
   const v = +e.target.dataset?.v; if (!v || v === humanColor) return;
   askNew(() => { humanColor = v; store.set('color', v); syncControls(); newGame(); });
 };
+// arrow keys step through the move list (Home / End jump); ignored while typing in a field
+addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  const N = (view ? view.moves : moves).length, cur = view ? view.n : N;
+  const n = e.key === 'ArrowLeft' ? cur - 1 : e.key === 'ArrowRight' ? cur + 1 : e.key === 'Home' ? 0 : N;
+  if (n < 0 || n > N || n === cur || (!view && n === N)) return;
+  e.preventDefault(); showAt(n);
+});
+addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
 
 if (mode === 'online') mode = 'ai';
 syncControls();
-newGame();
+renderRecords();
+if (!openFromHash()) newGame();
 </script>
 <script src="../online.js"></script>
 <script>
 Online.mount({
   id: 'boxes', colors: [1, -1], colorName,   // blue (1) moves first
   enter(c) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); newGame(); },
-  load(ms) { newGame(); for (const m of ms) play(m); },   // advance() schedules AI timers only in ai mode
-  play: m => play(m),
+  load(ms) { exitView(); cancelAi(); started = true; gameStart = Date.now(); setPosition(ms); render(); },   // re-sync: rebuilt at once, no AI, no record
+  play: m => { exitView(); return play(m); },
   moves: () => moves.slice(),
   notice(t) { notice = t; render(); },
 });
-// keep the status line in step with the connection
-setInterval(() => { if (mode === 'online') updateStatus(); }, 1000);
+// keep the status line in step with the connection (not while a history view is open: its buttons must stay clickable)
+setInterval(() => { if (mode === 'online' && !view) updateStatus(); }, 1000);
 </script>
 </body>
 </html>
