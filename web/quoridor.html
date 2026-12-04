@@ -598,27 +598,62 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     }
     const canDownF = (h,r,c) => r<8 && !(c<8 && h[r*8+c]) && !(c>0 && h[r*8+c-1]);
     const canRightF = (v,r,c) => c<8 && !(r<8 && v[r*8+c]) && !(r>0 && v[(r-1)*8+c]);
+    // Precomputed edge table (the search spends most of its time in BFS):
+    // for cell i and direction k (down, up, right, left), NB = neighbour or -1,
+    // WA/WB = the two wall slots (in h for k<2, v for k>=2) that can block it, or -1.
+    const NB = new Int16Array(NCELL*4).fill(-1), WA = new Int16Array(NCELL*4).fill(-1), WB = new Int16Array(NCELL*4).fill(-1);
+    for(let i=0;i<NCELL;i++){
+      const r=(i/9)|0, c=i%9, b=i*4;
+      if(r<8){ NB[b]=i+9;   if(c<8) WA[b]=r*8+c;       if(c>0) WB[b]=r*8+c-1; }
+      if(r>0){ NB[b+1]=i-9; if(c<8) WA[b+1]=(r-1)*8+c; if(c>0) WB[b+1]=(r-1)*8+c-1; }
+      if(c<8){ NB[b+2]=i+1; if(r<8) WA[b+2]=r*8+c;     if(r>0) WB[b+2]=(r-1)*8+c; }
+      if(c>0){ NB[b+3]=i-1; if(r<8) WA[b+3]=r*8+c-1;   if(r>0) WB[b+3]=(r-1)*8+c-1; }
+    }
     function openDir(g,i,d){
-      const r=(i/9)|0, c=i%9;
-      if(d===0) return canDownF(g.h,r,c);
-      if(d===1) return r>0 && canDownF(g.h,r-1,c);
-      if(d===2) return canRightF(g.v,r,c);
-      return c>0 && canRightF(g.v,r,c-1);
+      const b=i*4+d;
+      if(NB[b]<0) return false;
+      const arr = d<2 ? g.h : g.v, a=WA[b], w=WB[b];
+      return !((a>=0 && arr[a]) || (w>=0 && arr[w]));
     }
     function distField(g, player, out){
       out.fill(INF);
+      const h=g.h, v=g.v;
       let head=0, tail=0;
-      const gr = player===0 ? 8 : 0;
-      for(let c=0;c<9;c++){ const i=gr*9+c; out[i]=0; bfsQ[tail++]=i; }
+      const g0 = player===0 ? 72 : 0;
+      for(let c=0;c<9;c++){ out[g0+c]=0; bfsQ[tail++]=g0+c; }
       while(head<tail){
-        const i=bfsQ[head++], d=out[i]+1;
+        const i=bfsQ[head++], d=out[i]+1, b=i*4;
         for(let k=0;k<4;k++){
-          if(!openDir(g,i,k)) continue;
-          const j=i+DSTEP[k];
-          if(out[j]>d){ out[j]=d; bfsQ[tail++]=j; }
+          const j=NB[b+k];
+          if(j<0 || out[j]<=d) continue;
+          const arr = k<2 ? h : v, a=WA[b+k], w=WB[b+k];
+          if((a>=0 && arr[a]) || (w>=0 && arr[w])) continue;
+          out[j]=d; bfsQ[tail++]=j;
         }
       }
       return out;
+    }
+    // Distance from `player`'s pawn to its goal only: the same BFS, stopped
+    // as soon as the pawn's cell is reached (BFS order makes that final).
+    function distTo(g, player, out){
+      const target=g.p[player], g0 = player===0 ? 72 : 0;
+      if(target>=g0 && target<g0+9) return 0;
+      out.fill(INF);
+      const h=g.h, v=g.v;
+      let head=0, tail=0;
+      for(let c=0;c<9;c++){ out[g0+c]=0; bfsQ[tail++]=g0+c; }
+      while(head<tail){
+        const i=bfsQ[head++], d=out[i]+1, b=i*4;
+        for(let k=0;k<4;k++){
+          const j=NB[b+k];
+          if(j<0 || out[j]<=d) continue;
+          const arr = k<2 ? h : v, a=WA[b+k], w=WB[b+k];
+          if((a>=0 && arr[a]) || (w>=0 && arr[w])) continue;
+          if(j===target) return d;
+          out[j]=d; bfsQ[tail++]=j;
+        }
+      }
+      return INF;
     }
     function pawnMovesFast(g, pl){
       const me=g.p[pl], op=g.p[1-pl], out=[];
@@ -664,9 +699,11 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
       const REP_PEN = opts.repPen ?? 15;
       const WALL_VALUE = opts.wallTable || [0,9,17,24,30,35,39,42,44,46,48];
 
-      function evaluate(f, pl){
+      // f: both distance fields, or null with the two pawn distances given
+      // (leaves only need those, unless the attack term is on).
+      function evaluate(f, pl, d0, d1){
         const op=1-pl;
-        const dMe=f[pl][g.p[pl]], dOp=f[op][g.p[op]];
+        const dMe = f ? f[pl][g.p[pl]] : (pl===0 ? d0 : d1), dOp = f ? f[op][g.p[op]] : (pl===0 ? d1 : d0);
         // Pure race once a side is out of walls: whoever is to move wins ties.
         if(g.w[op]===0 && dMe<=dOp) return WIN/2 - dMe;
         if(g.w[pl]===0 && dOp<dMe) return -WIN/2 + dOp;
@@ -700,7 +737,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
             if(!wallFreeF(g,idx>>3,idx&7,o)) continue;
             const arr=o?g.v:g.h;
             arr[idx]=1;
-            const nd=distField(g,victim,atkBufs[2])[g.p[victim]];
+            const nd=distTo(g,victim,atkBufs[2]);
             arr[idx]=0;
             if(nd<INF && nd-d0>best){ best=nd-d0; bestKey=key; }
           }
@@ -753,7 +790,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
           if(!wallFreeF(g,idx>>3,idx&7,o)) continue;
           const arr=o?g.v:g.h;
           arr[idx]=1;
-          const nd=distField(g,pl,scratch[0])[g.p[pl]];
+          const nd=distTo(g,pl,scratch[0]);
           arr[idx]=0;
           if(nd<INF && nd>d0) out.push([nd-d0, key]);
         }
@@ -766,14 +803,17 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
         const op=1-pl, fo=f[op];
         const cand=blockingWalls(f, op, 99);
         const dOp0=fo[g.p[op]], dMe0=f[pl][g.p[pl]];
+        // A wall that cuts none of my shortest paths leaves my distance as is:
+        // skip that BFS (exact, not an approximation).
+        const mine=new Set(blockingWalls(f, pl, 99));
         const scored=[];
         for(const key of cand){
           const o=key>>6, idx=key&63, r=idx>>3, c=idx&7;
           if(!wallFreeF(g,r,c,o)) continue;
           const arr=o?g.v:g.h;
           arr[idx]=1;
-          const nOp=distField(g,op,scratch[0])[g.p[op]];
-          const nMe=nOp<INF ? distField(g,pl,scratch[1])[g.p[pl]] : INF;
+          const nOp=distTo(g,op,scratch[0]);
+          const nMe=nOp>=INF ? INF : mine.has(key) ? distTo(g,pl,scratch[1]) : dMe0;
           arr[idx]=0;
           if(nOp>=INF || nMe>=INF) continue;
           const gainOp=nOp-dOp0;
@@ -796,8 +836,8 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
               if(out.includes(key) || !wallFreeF(g,r,c,o)) continue;
               const arr=o?g.v:g.h, idx=r*8+c;
               arr[idx]=1;
-              const nMe=distField(g,pl,scratch[1])[g.p[pl]];
-              const nOp=nMe<INF ? distField(g,op,scratch[0])[g.p[op]] : INF;
+              const nMe=distTo(g,pl,scratch[1]);
+              const nOp=nMe<INF ? distTo(g,op,scratch[0]) : INF;
               arr[idx]=0;
               if(nMe!==dMe0 || nOp>=INF) continue;
               out.push(key);
@@ -853,6 +893,10 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
         g.turn=pl;
       }
 
+      function leafEval(pl, ply){
+        if(opts.attack){ const f=fieldsAt(ply); distField(g,0,f[0]); distField(g,1,f[1]); return evaluate(f,pl); }
+        return evaluate(null, pl, distTo(g,0,scratch[0]), distTo(g,1,scratch[1]));
+      }
       function negamax(depth, alpha, beta, ply){
         nodes++;
         if(canAbort && (nodes&63)===0 && Date.now()>deadline){ aborted=true; return 0; }
@@ -860,8 +904,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
         if(atGoal(g,op)) return -WIN + ply;
         const key=ttKey();
         if(ply>0 && seen.has(key)){
-          const f=fieldsAt(ply); distField(g,0,f[0]); distField(g,1,f[1]);
-          return evaluate(f,pl) + REP_PEN*seen.get(key);
+          return leafEval(pl, ply) + REP_PEN*seen.get(key);
         }
         const te=TT.get(key);
         let ttMove=null;
@@ -873,9 +916,9 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
             if(te.f===2 && te.s<=alpha) return te.s;
           }
         }
+        if(depth===0) return leafEval(pl, ply);
         const f=fieldsAt(ply);
         distField(g,0,f[0]); distField(g,1,f[1]);
-        if(depth===0) return evaluate(f,pl);
         // Out-of-walls race positions are already exact in evaluate().
         const ev=evaluate(f,pl);
         if(Math.abs(ev)>=WIN/2-200 && ply>0) return ev;
@@ -991,7 +1034,8 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   const labelYouEl = document.getElementById('labelYou');
   const labelOppEl = document.getElementById('labelOpp');
 
-  const AI_LEVELS = { easy:{time:250, depth:2}, normal:{time:1200, depth:6}, hard:{time:3500, depth:30} };
+  // The search got ~2x faster, so "normal" keeps its old strength with half the time.
+  const AI_LEVELS = { easy:{time:250, depth:2}, normal:{time:600, depth:6}, hard:{time:4000, depth:30} };
   let state = newState();
   let aiLevel = AI_LEVELS.normal;
   let aiThinking = false;
