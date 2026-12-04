@@ -118,7 +118,26 @@
     },
   };
 
+  // Setup state: body.setup shows the settings card before a game starts (see common.css, body.setup rules).
+  // enter/leave toggle the class inside a view transition when the browser has one (never under reduced motion);
+  // done runs once the class has changed, or at once when it already matched.
+  const Setup = {
+    on() { return document.body.classList.contains('setup'); },
+    set(on, done) {
+      const apply = () => { document.body.classList.toggle('setup', on); if (done) done(); };
+      if (on === Setup.on()) { if (done) done(); return; }
+      if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const vt = document.startViewTransition(apply);
+        // a transition superseded by a newer one rejects with "Transition was skipped": the newer one still applies the state
+        for (const p of [vt.ready, vt.finished, vt.updateCallbackDone]) if (p) p.catch(() => {});
+      } else apply();
+    },
+    enter(done) { Setup.set(true, done); },
+    leave(done) { Setup.set(false, done); },
+  };
+
   window.Records = Records;
   window.MoveList = MoveList;
   window.RecordList = RecordList;
+  window.Setup = Setup;
 })();
