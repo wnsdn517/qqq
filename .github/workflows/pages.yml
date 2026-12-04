@@ -1,4 +1,4 @@
-# Publishes web/*.html to GitHub Pages (quoridor.html also as index.html; other games at /qqq/<name>.html).
+# Publishes web/index.html as the home and every other web/<name>.html at /qqq/<name>/ (clean URLs).
 name: pages
 on:
   push:
@@ -20,7 +20,16 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - run: mkdir _site && cp web/*.html _site/ && cp web/quoridor.html _site/index.html && touch _site/.nojekyll
+      - name: Build clean URLs (web/<name>.html -> /<name>/, old /<name>.html redirects there)
+        run: |
+          mkdir _site
+          for f in web/*.html; do
+            n=$(basename "$f" .html)
+            if [ "$n" = index ]; then cp "$f" _site/index.html; continue; fi
+            mkdir -p "_site/$n" && cp "$f" "_site/$n/index.html"
+            printf '<!doctype html><meta charset="utf-8"><link rel="canonical" href="%s/"><script>location.replace("%s/"+location.search+location.hash)</script><meta http-equiv="refresh" content="0;url=%s/">\n' "$n" "$n" "$n" > "_site/$n.html"
+          done
+          touch _site/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
