@@ -229,6 +229,33 @@ function ENGINE() {
     }
     return false;
   }
+  // with b[i] = p placed: how many empty points on this line make an exact five through i
+  function fivePts(b, i, p, dr, dc) {
+    const r0 = (i / N) | 0, c0 = i % N; let n = 0;
+    for (let k = -4; k <= 4; k++) {
+      const r = r0 + k * dr, c = c0 + k * dc;
+      if (!k || !ok(r, c) || b[r * N + c]) continue;
+      const e = r * N + c; b[e] = p;
+      const L = scan(b, e, p, dr, dc);
+      if (L.n === 5 && -k >= L.lo && -k <= L.hi) n++;
+      b[e] = 0;
+    }
+    return n;
+  }
+  // open three through i: one more stone on this line gives an open four (two exact-five points),
+  // which also covers split shapes (X_XXX_X) and rules out fours whose other end would be an overline
+  function openThree(b, i, p, dr, dc) {
+    const r0 = (i / N) | 0, c0 = i % N;
+    for (let k = -4; k <= 4; k++) {
+      const r = r0 + k * dr, c = c0 + k * dc;
+      if (!k || !ok(r, c) || b[r * N + c]) continue;
+      const e = r * N + c; b[e] = p;
+      const two = fivePts(b, i, p, dr, dc) >= 2;
+      b[e] = 0;
+      if (two) return true;
+    }
+    return false;
+  }
   // legal for p at empty i. Black with restriction: no 3-3, no 4-4, no overline; an exact five always wins.
   function legal(b, i, p) {
     if (i < 0 || i >= NN || b[i] !== 0) return false;
@@ -240,7 +267,7 @@ function ENGINE() {
       for (const [dr, dc] of DIRS) {
         if (scan(b, i, 1, dr, dc).n > 5) { over = true; break; }
         if (reach(b, i, 1, dr, dc, 5, false)) fours++;
-        else if (reach(b, i, 1, dr, dc, 4, true)) threes++;
+        else if (openThree(b, i, 1, dr, dc)) threes++;
       }
       res = !over && fours < 2 && threes < 2;
     }
