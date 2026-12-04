@@ -107,46 +107,69 @@
   };
 
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  const fmtDate = d => { const t = new Date(d); return isNaN(t) ? '' : t.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }); };
+  const pad = n => String(n).padStart(2, '0');
+  const fmtTime = d => { const t = new Date(d); return isNaN(t) ? '' : pad(t.getHours()) + ':' + pad(t.getMinutes()); };
+  const fmtDur = sec => sec < 60 ? sec + '초' : sec < 3600 ? Math.round(sec / 60) + '분' : Math.floor(sec / 3600) + '시간 ' + Math.round(sec % 3600 / 60) + '분';
+  const dayLabel = d => {
+    const t = new Date(d); if (isNaN(t)) return '';
+    const a = new Date(); a.setHours(0, 0, 0, 0);
+    const b = new Date(t); b.setHours(0, 0, 0, 0);
+    const diff = Math.round((a - b) / 864e5);
+    if (diff === 0) return '오늘';
+    if (diff === 1) return '어제';
+    return (t.getFullYear() === a.getFullYear() ? '' : t.getFullYear() + '년 ') + (t.getMonth() + 1) + '월 ' + t.getDate() + '일';
+  };
   const modeText = r => (MODE[r.mode] || r.mode || '') + (r.mode === 'ai' && LEVEL[r.level] ? ' · ' + LEVEL[r.level] : '');
-  const resText = r => ({ win: '승', loss: '패', draw: '무', p1: '1P 승', p2: '2P 승' })[r.result] || '';
-  const resClass = r => (r.result === 'win' || r.result === 'loss' ? r.result : 'draw');
+  const resText = r => ({ win: '승리', loss: '패배', draw: '무승부', p1: '선공 승', p2: '후공 승' })[r.result] || '';
+  const resClass = r => (['win', 'loss', 'p1', 'p2'].includes(r.result) ? r.result : 'draw');
 
   // Records rows. opts: { names: {game: title} (show game name), href(rec) -> link (다시 보기), onDelete(rec), empty: text }
   const RecordList = {
     render(container, recs, opts) {
       opts = opts || {};
       container.textContent = '';
-      if (!opts.names) {   // a game page: AI 대전 totals per level, with the AI's win rate
+      if (!opts.names) {   // a game page: my AI 대전 results per level
         const game = recs[0]?.game || (location.pathname.match(/([a-z0-9]+)(?:\.html|\/)?$/i) || [])[1];
         const st = game ? Records.stats(game) : {};
         const lv = Object.keys(LEVEL).filter(k => st[k] && st[k].w + st[k].l + st[k].d);
         if (lv.length) {
           const box = el('div', 'rec-stats');
           for (const k of lv) {
-            const { w, l, d } = st[k], n = w + l + d;
-            const row = el('div', 'rec-stat');
-            row.append(el('span', 'rec-stat-lv', LEVEL[k]), el('span', 'rec-stat-wld', `${w}승 ${l}패 ${d}무`),
-              el('span', 'rec-stat-ai', `AI 승률 ${Math.round(l / n * 100)}%`));
-            const bar = el('span', 'rec-stat-bar'); bar.style.setProperty('--ai', (l / n * 100) + '%'); bar.style.setProperty('--dr', (d / n * 100) + '%');
-            row.append(bar); box.append(row);
+            const { w, l, d } = st[k], n = w + l + d, pct = Math.round(w / n * 100);
+            const card = el('div', 'rec-stat');
+            const ring = el('span', 'rec-ring'); ring.style.setProperty('--p', pct);
+            ring.append(el('b', null, pct + '%'));
+            const txt = el('span', 'rec-stat-txt');
+            txt.append(el('b', null, 'AI ' + LEVEL[k]), el('small', null, `${w}승 ${l}패` + (d ? ` ${d}무` : '')));
+            card.append(ring, txt); box.append(card);
           }
           container.append(box);
         }
       }
       if (!recs.length) { container.append(el('p', 'rec-empty', opts.empty || '아직 저장된 기록이 없어요')); return; }
       const ul = el('ul', 'rec-list');
+      let day = '';
       for (const r of recs) {
+        const dl = dayLabel(r.date);
+        if (dl !== day) { day = dl; ul.append(el('li', 'rec-day', dl)); }
         const li = el('li', 'rec');
-        const main = el('div', 'rec-main');
-        main.append(el('b', null, (opts.names ? (opts.names[r.game] || r.game) + ' · ' : '') + modeText(r)),
-          el('small', null, fmtDate(r.date) + ' · ' + (r.moveCount ?? (r.moves || []).length) + '수'));
-        li.append(el('span', 'rec-res ' + resClass(r), resText(r)), main);
-        if (opts.href || opts.onDelete) {
-          const act = el('div', 'rec-act');
-          if (opts.href) { const a = el('a', 'btn', '다시 보기'); a.href = opts.href(r); act.append(a); }
-          if (opts.onDelete) { const d = el('button', 'btn', '삭제'); d.type = 'button'; d.onclick = () => opts.onDelete(r); act.append(d); }
-          li.append(act);
+        const row = el(opts.href ? 'a' : 'div', 'rec-row');
+        if (opts.href) { row.href = opts.href(r); row.title = '다시 보기'; }
+        const main = el('span', 'rec-main');
+        const n = r.moveCount ?? (r.moves || []).length;
+        const meta = [fmtTime(r.date), n + '수'];
+        if (r.durationSec > 0) meta.push(fmtDur(r.durationSec));
+        main.append(el('b', null, (opts.names ? (opts.names[r.game] || r.game) + ' · ' : '') + modeText(r)), el('small', null, meta.join(' · ')));
+        row.append(el('span', 'rec-res ' + resClass(r), resText(r)), main);
+        if (opts.href) { const go = el('span', 'rec-go'); go.setAttribute('aria-hidden', 'true'); row.append(go); }
+        li.append(row);
+        if (opts.onDelete) {
+          const d = el('button', 'rec-del'); d.type = 'button'; d.setAttribute('aria-label', '기록 삭제'); d.title = '삭제';
+          d.onclick = () => {
+            if (window.Fx?.ask) window.Fx.ask({ title: '이 기록을 삭제할까요?', body: '삭제한 기록은 되돌릴 수 없어요.', cancel: '취소', ok: '삭제', confirm: () => opts.onDelete(r) });
+            else if (confirm('이 기록을 삭제할까요?')) opts.onDelete(r);
+          };
+          li.append(d);
         }
         ul.append(li);
       }

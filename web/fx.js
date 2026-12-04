@@ -251,11 +251,27 @@
           const end = cur.onclose; cur.onclose = () => { end?.(); if (cur && /새로 시작할까요\?$/.test(st.textContent.trim())) btns[0].click(); cur = null; };
         } else if (!q && cur) { const c = cur; cur = null; c.onclose = () => setTimeout(() => c.el.remove(), 0); c.close(); }
       };
-      // the plain "누구 차례" line says nothing the turn glow and seat bars don't: hide it;
-      // results, notices and questions (anything else, or with buttons) still show
+      // The status line only shows when it offers something to press (a
+      // result, a wall to confirm, a record being viewed). The turn line is
+      // left to the turn glow and seat bars, the room state to the online
+      // card; any other one-off message pops up as a short toast.
+      const TURN = /^\S+ 차례( · .*)?$/;
+      let said = '', toastEl = null, toastT = 0;
+      const toast = text => {
+        if (!toastEl) {
+          toastEl = document.createElement('div');
+          toastEl.className = 'fx-toast'; toastEl.setAttribute('role', 'status');
+          (game.querySelector('.board-wrap') || game).appendChild(toastEl);
+        }
+        toastEl.textContent = text;
+        toastEl.classList.remove('on'); void toastEl.offsetWidth; toastEl.classList.add('on');
+        clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 2600);
+      };
       const quiet = () => {
-        const t = st.textContent.trim();
-        st.parentElement.classList.toggle('quiet', !sb.querySelector('button') && (!t || /^\S+ 차례( · .*)?$/.test(t)));
+        const t = st.textContent.trim(), btn = !!sb.querySelector('button');
+        st.parentElement.classList.toggle('quiet', !btn);
+        if (!btn && t && t !== said && !TURN.test(t) && t !== (window.Online?.status || '') && !document.body.classList.contains('setup')) toast(t);
+        said = btn ? '' : t;
       };
       new MutationObserver(() => { sync(); quiet(); }).observe(st, { childList: true, characterData: true, subtree: true });
       new MutationObserver(quiet).observe(sb, { childList: true });

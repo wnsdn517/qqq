@@ -43,12 +43,12 @@
 @keyframes wallIn { 0% { transform: scale(.3); opacity: 0; } 60% { transform: scale(1.08); opacity: 1; } 100% { transform: none; opacity: 1; } }
 .wall-flash { animation: wallFlash .9s ease-out both; }
 @keyframes wallFlash { from { opacity: 1; stroke-width: 5; } to { opacity: .8; stroke-width: 2; } }
-.move-dot { fill: var(--p1); opacity: .85; pointer-events: none; animation: dotIn .25s cubic-bezier(.2,.9,.3,1.4) both; transform-box: fill-box; transform-origin: center; }
+.move-dot { opacity: .85; pointer-events: none; animation: dotIn .25s cubic-bezier(.2,.9,.3,1.4) both; transform-box: fill-box; transform-origin: center; }
 @keyframes dotIn { from { transform: scale(0); opacity: 0; } }
 .trail { animation: trailIn .4s ease both; }
 @keyframes trailIn { from { opacity: 0; } }
 .wall-ghost { fill: var(--wall); pointer-events: none; }
-.wall-ghost.pending { fill: var(--p1); opacity: .9; animation: pend 1s ease-in-out infinite alternate; }
+.wall-ghost.pending { fill: var(--seat, var(--p1)); opacity: .9; animation: pend 1s ease-in-out infinite alternate; }
 .wall-ghost.pending.illegal { fill: var(--danger); }
 @keyframes pend { from { opacity: .45; } to { opacity: .95; } }
 .land { fill: none; stroke-width: 2.5; animation: land .55s ease-out both; transform-box: fill-box; transform-origin: center; pointer-events: none; }
@@ -1271,14 +1271,14 @@
       const dotAge = animAge('dots', moveList.length);
       legalPawnMoves(state, mySeat).forEach((d, i) => {
         const [cx,cy] = cellCenter(d.r,d.c);
-        const dot = svgEl('circle', {cx, cy, r:CELL*0.16, class:'move-dot'});
+        const dot = svgEl('circle', {cx, cy, r:CELL*0.16, class:'move-dot', fill:seatColor(mySeat)});
         const left = 250 + i*40 - dotAge;           // staggered pop-in
         if(left <= 0) dot.style.animation = 'none'; else dot.style.animationDelay = `${i*40 - dotAge}ms`;
         layer.appendChild(dot);
       });
       // Looping animations take their phase from the clock, so a redraw continues them instead of restarting.
       pendingGhostEl = null;
-      if(pendingWall){ const g = svgEl('rect', {...ghostRectFor(pendingWall.r, pendingWall.c, pendingWall.o), rx:3, class:'wall-ghost pending' + (pendingWall.bad ? ' illegal' : '')}); g.style.animationDelay = `-${Math.round(performance.now() % 2000)}ms`; layer.appendChild(g); pendingGhostEl = g; }
+      if(pendingWall){ const g = svgEl('rect', {...ghostRectFor(pendingWall.r, pendingWall.c, pendingWall.o), rx:3, class:'wall-ghost pending' + (pendingWall.bad ? ' illegal' : '')}); g.style.setProperty('--seat', seatColor(mySeat)); g.style.animationDelay = `-${Math.round(performance.now() % 2000)}ms`; layer.appendChild(g); pendingGhostEl = g; }
       // while a wall is previewed the board takes the finger (drag to move it) instead of scrolling
       svg.style.touchAction = pendingWall ? 'none' : '';
       if(hintMove && hintMove.at===moveList.length){
@@ -1446,7 +1446,7 @@
     $('recCount').textContent = recs.length ? `${recs.length}판` : '';
     RecordList.render($('recList'), recs, {
       href: r => `#replay=${r.id}`,
-      onDelete: r => { if(confirm('이 기록을 삭제할까요?')){ Records.remove('quoridor', r.id); renderRecords(); } },
+      onDelete: r => { Records.remove('quoridor', r.id); renderRecords(); },
       empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
     });
   }
