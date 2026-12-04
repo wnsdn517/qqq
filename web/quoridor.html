@@ -1654,15 +1654,25 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     setTimeout(() => { if(youNote && youNote.until <= Date.now()){ youNote = null; updateStatus(); } }, 2300);
   }
 
+  // Who opens is a setting for the next game: a game in progress is never
+  // thrown away by it (it takes effect right away only on an empty or finished board).
+  function startAiGame(){
+    mySeat = aiFirst ? 1 : 0;
+    applyRotation();
+    resetBoard();
+    scheduleAiTurn();
+  }
   document.getElementById('sideBtn').addEventListener('click', (e) => {
     if(mode!=='ai') return;
     aiFirst = !aiFirst;
     e.currentTarget.setAttribute('aria-pressed', aiFirst ? 'true' : 'false');
-    mySeat = aiFirst ? 1 : 0;
-    applyRotation();
-    resetBoard();
+    e.currentTarget.title = aiFirst ? 'AI가 먼저 두기 (켜짐)' : 'AI가 먼저 두기';
+    if(moveList.length && !gameOver){
+      setToast(aiFirst ? '다음 판부터 AI가 먼저 둬요' : '다음 판부터 내가 먼저 둬요');
+      return;
+    }
+    startAiGame();
     setToast(aiFirst ? 'AI가 먼저 둡니다' : '내가 먼저 둡니다');
-    scheduleAiTurn();
   });
   document.getElementById('hintBtn').addEventListener('click', () => {
     if(mode!=='ai' || !isMyTurn()) return;
@@ -1709,7 +1719,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   }
 
   function newGame(){
-    if(mode!=='online'){ resetBoard(); scheduleAiTurn(); return; }
+    if(mode!=='online'){ startAiGame(); return; }
     if(mySeat<0) return;
     if(gameOver) return online.requestRematch();
     if(online.moves.length){ online.confirmResign = true; refreshAll(); }
