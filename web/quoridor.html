@@ -76,10 +76,18 @@ h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacin
 .win-split { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; pointer-events: none;
   background: linear-gradient(90deg, var(--p1) 0 var(--win), var(--p2) var(--win) 100%); }
 .seat-bar { position: relative; display: flex; align-items: center; gap: 10px; padding: 10px 14px 13px; }
-.seat-bar::after { content: ''; position: absolute; inset: 6px; border-radius: 12px; opacity: 0; transition: opacity .25s;
-  box-shadow: inset 0 0 0 2px var(--c); pointer-events: none; }
 .seat-bar.you { --c: var(--p1); } .seat-bar.opp { --c: var(--p2); }
-.seat-bar.active::after { opacity: .9; }
+/* one marker that glides to whoever is to move (not two outlines blinking) */
+.turn-glider { position: absolute; top: 6px; bottom: 10px; left: 6px; width: calc(50% - 12px); border-radius: 12px; pointer-events: none;
+  box-shadow: inset 0 0 0 2px var(--gc, var(--p1)), 0 0 18px -6px var(--gc, var(--p1));
+  transition: transform .5s cubic-bezier(.3,1.3,.5,1), box-shadow .4s, opacity .3s; }
+.score[data-turn="opp"] .turn-glider { transform: translateX(calc(100% + 12px)); --gc: var(--p2); }
+.score[data-turn="none"] .turn-glider { opacity: 0; }
+.score.decided .win-split { height: 5px; }
+.decided-tag { position: absolute; left: var(--win); bottom: 7px; transform: translateX(-50%); font-size: 10.5px; font-weight: 800;
+  padding: 1px 7px; border-radius: 999px; background: var(--ink); color: var(--bg); opacity: 0; transition: opacity .3s, left .7s cubic-bezier(.2,.8,.2,1); pointer-events: none; white-space: nowrap; }
+.score.decided .decided-tag { opacity: 1; }
+.seat-sub { font-size: 11.5px; font-weight: 700; color: var(--dim); padding: 1px 6px; border-radius: 6px; background: var(--surface-2); margin: 0 4px; vertical-align: 1px; }
 .pct { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--c); }
 .pawn-chip { width: 18px; height: 18px; border-radius: 50%; flex: none; }
 .seat-bar.you .pawn-chip { background: var(--p1); }
@@ -115,10 +123,12 @@ h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacin
 
 .overlay { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .overlay[hidden] { display: none; }
-.overlay .card { pointer-events: all; text-align: center; padding: 24px 32px; min-width: 260px;
+.overlay .card { pointer-events: all; will-change: transform; text-align: center; padding: 24px 32px; min-width: 260px;
   background: var(--surface); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow-lg); animation: pop .25s ease; }
 .overlay h2 { font-weight: 900; font-size: 34px; margin: 0 0 4px; line-height: 1.1; letter-spacing: -0.02em; }
 .overlay p { margin: 0 0 18px; color: var(--dim); font-size: 14px; }
+.overlay .elo-line { margin-top: -10px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.elo-line .up { color: #22c55e; } .elo-line .down { color: var(--danger); }
 .help-btn { min-height: 40px; padding: 0 14px; font-weight: 600; font-size: 13.5px; background: var(--surface); }
 dialog.howto { border: 0; padding: 0; border-radius: 22px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-lg);
   width: min(440px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; }
@@ -136,14 +146,25 @@ dialog.howto::backdrop { background: rgba(10,12,18,.5); backdrop-filter: blur(2p
 .hp { transition: transform .45s cubic-bezier(.2,.8,.2,1); }
 .hw { transition: opacity .3s; } .hx { transition: opacity .25s; }
 /* board animations */
-.pawn-g { transition: transform .34s cubic-bezier(.2,.8,.2,1); pointer-events: none; }
+.pawn-g { transition: transform .42s cubic-bezier(.25,.9,.3,1.05); pointer-events: none; }
+.hop { animation: hop .42s cubic-bezier(.3,.7,.4,1); transform-box: fill-box; transform-origin: center; }
+@keyframes hop { 0% { transform: scale(1); } 40% { transform: scale(1.22); } 75% { transform: scale(.95); } 100% { transform: scale(1); } }
+.halo { fill: none; stroke-width: 2; opacity: 0; transition: opacity .4s; pointer-events: none; }
+.pawn-g.turn .halo { opacity: 1; animation: halo 1.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes halo { 0%,100% { transform: scale(1); stroke-opacity: .65; } 50% { transform: scale(1.18); stroke-opacity: .2; } }
+.turn-banner { position: absolute; left: 50%; bottom: 10%; transform: translate(-50%, 0); z-index: 2; pointer-events: none;
+  padding: 7px 16px; border-radius: 999px; background: var(--p1); color: #fff; font-weight: 800; font-size: 14px; letter-spacing: .02em;
+  box-shadow: 0 8px 24px -8px var(--p1); opacity: 0; }
+.turn-banner.show { animation: banner 1.5s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes banner { 0% { opacity: 0; transform: translate(-50%, 14px) scale(.9); } 18% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  75% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -8px); } }
 .pawn-g .body { transition: fill .3s; }
 .pawn-win { animation: pawnWin 1s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
 @keyframes pawnWin { 0%,100% { transform: scale(1); } 50% { transform: scale(1.18); } }
 .win-ring { fill: none; stroke-width: 3; animation: ring 1.4s ease-out infinite; transform-box: fill-box; transform-origin: center; }
 @keyframes ring { from { transform: scale(.6); opacity: .9; } to { transform: scale(2.2); opacity: 0; } }
 .wall-new { animation: wallIn .38s cubic-bezier(.2,.9,.3,1.25) both; transform-box: fill-box; transform-origin: center; }
-@keyframes wallIn { from { transform: scale(.25, .25); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes wallIn { 0% { transform: scale(.3); opacity: 0; } 60% { transform: scale(1.08); opacity: 1; } 100% { transform: none; opacity: 1; } }
 .wall-flash { animation: wallFlash .9s ease-out both; }
 @keyframes wallFlash { from { opacity: 1; stroke-width: 5; } to { opacity: .8; stroke-width: 2; } }
 .move-dot { animation: dotIn .25s cubic-bezier(.2,.9,.3,1.4) both; transform-box: fill-box; transform-origin: center; }
@@ -161,7 +182,7 @@ dialog.howto[open] { animation: fadeUp .28s cubic-bezier(.2,.8,.2,1); }
 .invite-wait { font-size: 13px; color: var(--dim); font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
 .invite-wait::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--p1); animation: chipPulse 1.2s ease-in-out infinite; }
 .invite-code { font: 800 40px/1 ui-monospace, 'SF Mono', Menlo, monospace; letter-spacing: .14em; padding: 6px 0 4px; user-select: all; }
-@keyframes pop { from { transform: translateY(6px) scale(.97); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes pop { 0% { transform: translateY(12px) scale(.9); opacity: 0 } 70% { transform: translateY(-2px) scale(1.02); opacity: 1 } 100% { transform: none; opacity: 1 } }
 
 /* board pieces */
 .move-dot { fill: var(--dot); opacity: .85; pointer-events: none; }
@@ -196,13 +217,17 @@ dialog.howto[open] { animation: fadeUp .28s cubic-bezier(.2,.8,.2,1); }
 .txt::placeholder { color: var(--dim); }
 .room-list { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
 .room-row { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border-radius: 11px; background: var(--surface-2); }
-.room-row span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.room-row > span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .room-row .btn { min-height: 36px; }
-.pub-toggle { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 10px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.pub-toggle { display: flex; align-items: center; gap: 6px; padding: 0 12px; min-height: 44px; border-radius: 11px; background: var(--surface-2);
+  font-size: 14px; font-weight: 600; cursor: pointer; flex: none; }
 .pub-toggle input { width: 18px; height: 18px; accent-color: var(--p1); margin: 0; }
-.pub-toggle span { flex-basis: 100%; font-size: 12.5px; font-weight: 400; color: var(--dim); }
-.code-join { margin-top: 12px; font-size: 14px; }
-.code-join summary { cursor: pointer; color: var(--dim); font-weight: 600; padding: 6px 0; }
+.code-join .txt { font-size: 15px; }
+.lobby-head { display: flex; justify-content: space-between; align-items: baseline; margin-top: 14px; font-size: 13px; }
+.lobby-head span { color: var(--dim); font-size: 12.5px; }
+.room-row { animation: fadeUp .25s cubic-bezier(.2,.8,.2,1); }
+.room-row .tag { font-size: 11.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--p1-soft); color: var(--p1); flex: none; }
+.room-row .tag.busy { background: var(--surface); color: var(--dim); }
 .room-empty { font-size: 13px; color: var(--dim); padding: 4px 2px; }
 code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(--surface-2); padding: 2px 8px; border-radius: 6px; letter-spacing: .06em; font-weight: 700; }
 .room-info { flex: 1; font-size: 14px; }
@@ -257,8 +282,8 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
 @keyframes fadeIn { from { opacity: 0; } }
 .land { fill: none; stroke-width: 2.5; animation: land .55s ease-out both; transform-box: fill-box; transform-origin: center; pointer-events: none; }
 @keyframes land { from { transform: scale(.55); opacity: .75; } to { transform: scale(1.35); opacity: 0; } }
-.sticks i { transition: background .35s, transform .35s; }
-.sticks i.used { transform: scaleY(.55); }
+.sticks i { transition: background .4s, transform .45s cubic-bezier(.3,1.4,.5,1), opacity .4s; }
+.sticks i.used { transform: scaleY(.5); opacity: .55; }
 #board { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 
 @media (max-width: 900px) {
@@ -276,7 +301,13 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   .pawn-chip { width: 14px; height: 14px; }
   .seat-name { font-size: 14px; } .seat-state { font-size: 12px; }
 }
-@container score (max-width: 560px) { .sticks i { display: none; } .sticks b { margin: 0 !important; } .sticks b::before { content: "벽 "; font-weight: 500; color: var(--dim); font-size: 12px; } }
+@container score (max-width: 560px) {
+  .sticks { display: grid; grid-template-columns: repeat(5, 4px) auto; grid-auto-rows: 9px; gap: 3px; align-items: center; }
+  .sticks i { width: 4px; height: 9px; }
+  .sticks b { grid-column: 6; grid-row: 1 / span 2; margin-left: 5px !important; font-size: 14px; }
+  .seat-bar.opp .sticks { grid-template-columns: auto repeat(5, 4px); }
+  .seat-bar.opp .sticks b { grid-column: 1; margin: 0 5px 0 0 !important; }
+}
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 
@@ -295,19 +326,22 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     <div class="score" id="score">
       <div class="seat-bar you" id="barYou">
         <span class="pawn-chip"></span>
-        <div class="seat-who"><span class="seat-name"><span id="labelYou">당신</span> <b class="pct" id="evYou">50%</b></span><span class="seat-state"><span id="distYou"></span><span id="stateYou"></span></span></div>
+        <div class="seat-who"><span class="seat-name"><span id="labelYou">당신</span><span class="seat-sub" id="subYou" hidden></span> <b class="pct" id="evYou">50%</b></span><span class="seat-state"><span id="distYou"></span><span id="stateYou"></span></span></div>
         <div class="sticks" id="wallsYou"></div>
       </div>
       <div class="seat-bar opp" id="barOpp">
         <span class="pawn-chip"></span>
-        <div class="seat-who"><span class="seat-name"><b class="pct" id="evOpp">50%</b> <span id="labelOpp">AI</span></span><span class="seat-state"><span id="distOpp"></span><span id="stateOpp"></span></span></div>
+        <div class="seat-who"><span class="seat-name"><b class="pct" id="evOpp">50%</b> <span class="seat-sub" id="subOpp" hidden></span><span id="labelOpp">AI</span></span><span class="seat-state"><span id="distOpp"></span><span id="stateOpp"></span></span></div>
         <div class="sticks" id="wallsAi"></div>
       </div>
       <div class="win-split" aria-hidden="true"></div>
+      <div class="turn-glider" aria-hidden="true"></div>
+      <div class="decided-tag" id="decidedTag">승부 확정</div>
     </div>
     <div class="board-wrap">
       <div class="toast" id="toast" role="status"></div>
       <svg id="board" viewBox="0 0 524 524" role="img" aria-label="쿼리도 보드"></svg>
+      <div class="turn-banner" id="turnBanner" aria-hidden="true">내 차례</div>
       <div class="actbar" id="actBar" hidden role="alertdialog" aria-live="assertive">
         <span id="actText"></span><div class="act-btns" id="actBtns"></div>
       </div>
@@ -323,6 +357,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
         <div class="card">
           <h2 id="overlayTitle"></h2>
           <p id="overlaySub"></p>
+          <p class="elo-line" id="overlayElo" hidden></p>
           <button class="btn primary" id="overlayBtn">다시 하기</button>
         </div>
       </div>
@@ -362,17 +397,15 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
           <input id="nickInput" class="txt" placeholder="닉네임" maxlength="16" autocomplete="off">
         </div>
         <div class="row">
-          <button class="btn primary wide" id="hostBtn">방 만들기</button>
+          <button class="btn primary" id="hostBtn" style="flex:1">방 만들기</button>
+          <label class="pub-toggle"><input type="checkbox" id="pubToggle" checked> 공개</label>
         </div>
-        <label class="pub-toggle"><input type="checkbox" id="pubToggle" checked> 공개 방 <span>로비 목록에 보여요. 끄면 초대 링크·코드로만 들어와요.</span></label>
+        <form class="row code-join" id="codeForm">
+          <input id="codeInput" class="txt" placeholder="방 코드 또는 초대 링크" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+          <button class="btn" id="joinCodeBtn" type="submit">참가</button>
+        </form>
+        <div class="lobby-head"><b>공개 방</b><span id="roomCount"></span></div>
         <div class="room-list" id="roomList"></div>
-        <details class="code-join">
-          <summary>코드로 참가</summary>
-          <div class="row">
-            <input id="codeInput" class="txt" placeholder="방 코드" maxlength="12" autocomplete="off" autocapitalize="off">
-            <button class="btn" id="joinCodeBtn">참가</button>
-          </div>
-        </details>
       </div>
       <div id="gameView" hidden>
         <div class="row">
@@ -912,8 +945,10 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   // Win chance for seat 0 from a search score taken from `turn`'s view.
   function winChance(score, turn){
     const s0 = turn===0 ? score : -score;
-    if(s0 >= 40000) return 0.99;
-    if(s0 <= -40000) return 0.01;
+    // >= 40000: a won race (opponent out of walls and behind) or a found
+    // forced win: certain, so show it as certain.
+    if(s0 >= 40000) return 1;
+    if(s0 <= -40000) return 0;
     return Math.min(0.97, Math.max(0.03, 1/(1+Math.exp(-s0/22))));
   }
   function requestAiMove(s, level, history){
@@ -976,6 +1011,27 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   let youNote = null;         // {text, until}: short message on your seat line
   let aiFirst = false;        // AI mode: the AI takes the first move (seat 0)
   const aiSeat = () => 1 - mySeat;
+  let aiLevelKey = 'normal';
+  const LEVEL_NAME = {easy:'쉬움', normal:'보통', hard:'강함'};
+  // Elo against the AI. Level ratings come from engine-vs-engine matches
+  // (see the commit that set them); your rating starts at 1000 and moves
+  // like chess Elo. Undo / hint / changing level mid-game make a game unrated.
+  const AI_ELO = {easy: 900, normal: 1300, hard: 1500};
+  let rated = true, ratedDone = false, lastEloChange = null;
+  function loadElo(){ try { const e = JSON.parse(localStorage.getItem('qqq-elo') || 'null'); if(e && Number.isFinite(e.r)) return e; } catch {} return {r: 1000, n: 0}; }
+  function saveElo(e){ try { localStorage.setItem('qqq-elo', JSON.stringify(e)); } catch {} }
+  function applyRating(){
+    if(mode!=='ai' || ratedDone || moveList.length < 4) return;
+    ratedDone = true;
+    if(!rated){ lastEloChange = {unrated: true}; return; }
+    const e = loadElo(), opp = AI_ELO[aiLevelKey];
+    const score = resultWinner()===mySeat ? 1 : 0;
+    const exp = 1 / (1 + Math.pow(10, (opp - e.r) / 400));
+    const K = e.n < 5 ? 48 : 24;
+    const delta = Math.round(K * (score - exp));
+    lastEloChange = {from: e.r, to: e.r + delta, delta};
+    saveElo({r: e.r + delta, n: e.n + 1});
+  }
   function resultWinner(){ const w = winner(state); return w!==null ? w : resigned!==null ? 1-resigned : null; }
 
   function wallKey(r,c,o){ return r+','+c+','+o; }
@@ -1013,13 +1069,26 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     }
     return null;
   }
+  // The percentages count to their new value instead of jumping.
+  let shownPct = 50, pctAnim = 0, bannerAt = -1;
+  function tweenPct(to){
+    cancelAnimationFrame(pctAnim);
+    const from = shownPct, t0 = performance.now();
+    const step = now => {
+      const k = Math.min(1, (now - t0) / 650), e = 1 - Math.pow(1 - k, 3);
+      shownPct = Math.round(from + (to - from) * e);
+      evYou.textContent = shownPct + '%'; evOpp.textContent = (100 - shownPct) + '%';
+      if(k < 1) pctAnim = requestAnimationFrame(step);
+    };
+    pctAnim = requestAnimationFrame(step);
+  }
   function renderEval(){
     const meSeat = mySeat===1 ? 1 : 0;
     const pMe = meSeat===0 ? winP0 : 1-winP0;
     const pct = Math.round(pMe*100);
     scoreEl.style.setProperty('--win', pct + '%');
-    evYou.textContent = pct + '%';
-    evOpp.textContent = (100-pct) + '%';
+    scoreEl.classList.toggle('decided', (pct===100 || pct===0) && !gameOver);
+    tweenPct(pct);
   }
   // Ask the engine how the current position stands (shown as the win bar).
   function analyze(){
@@ -1336,6 +1405,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
       for(const seat of [0,1]){
         const g = svgEl('g', {class:'pawn-g'});
         const inner = svgEl('g', {});
+        inner.appendChild(svgEl('circle', {r:CELL*0.44, class:'halo'}));
         inner.appendChild(svgEl('circle', {r:CELL*0.33, class:'body', filter:'url(#softShadow)'}));
         inner.appendChild(svgEl('circle', {r:CELL*0.17, fill:'none', stroke:'#fff', 'stroke-opacity':0.45, 'stroke-width':2.5}));
         g.appendChild(inner);
@@ -1349,7 +1419,16 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
       if(!g.dataset.placed){ g.style.transition = 'none'; g.style.transform = `translate(${px}px, ${py}px)`; g.getBoundingClientRect(); g.style.transition = ''; g.dataset.placed = '1'; }
       else g.style.transform = `translate(${px}px, ${py}px)`;
       g.querySelector('.body').setAttribute('fill', seatColor(seat));
+      g.querySelector('.halo').setAttribute('stroke', seatColor(seat));
       g.firstChild.classList.toggle('pawn-win', w===seat);
+      g.classList.toggle('turn', interactive && seat===mySeat);
+      // a little hop each time this pawn moves
+      const hopKey = lastMove && lastMove.seat===seat && lastMove.mv.type==='step' ? moveList.length : null;
+      if(hopKey!==null && g.dataset.hop!==String(hopKey)){
+        g.dataset.hop = hopKey;
+        const body = g.querySelector('.body');
+        body.classList.remove('hop'); void body.getBoundingClientRect(); body.classList.add('hop');
+      }
     });
     if(w!==null){
       const [px,py] = cellCenter(state.pawns[w].r, state.pawns[w].c);
@@ -1421,11 +1500,27 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     const youName = mySeat===-1 ? (online.nicks[0] || 'P1') : (mode==='online' ? online.nick() : '당신');
     labelYouEl.textContent = youName;
     labelOppEl.textContent = mySeat===-1 ? (online.nicks[1] || 'P2') : oppName;
+    const subYou = document.getElementById('subYou'), subOpp = document.getElementById('subOpp');
+    if(mode==='ai'){
+      const e = loadElo();
+      subYou.hidden = false; subYou.textContent = e.n < 5 ? `${e.r}?` : String(e.r);
+      subYou.title = (e.n < 5 ? `레이팅 (배치 ${e.n}/5판)` : '레이팅') + (rated ? '' : ' · 이번 판은 반영되지 않아요 (무르기/힌트/난이도 변경)');
+      subOpp.hidden = false; subOpp.textContent = LEVEL_NAME[aiLevelKey];
+      subOpp.title = `AI 레이팅 ${AI_ELO[aiLevelKey]}`;
+    } else { subYou.hidden = true; subOpp.hidden = true; }
     renderSticks(wallsYouEl, state.wallsLeft[meSeat]);
     renderSticks(wallsAiEl, state.wallsLeft[1-meSeat]);
     const w = resultWinner();
     barYou.classList.toggle('active', !gameOver && state.turn===meSeat);
     barOpp.classList.toggle('active', !gameOver && state.turn!==meSeat);
+    const turnKey = gameOver ? 'none' : state.turn===meSeat ? 'you' : 'opp';
+    if(scoreEl.dataset.turn!==turnKey) scoreEl.dataset.turn = turnKey;
+    // "your turn" banner once per turn, when the opponent has just moved
+    if(isMyTurn() && moveList.length && bannerAt!==moveList.length){
+      bannerAt = moveList.length;
+      const b = document.getElementById('turnBanner');
+      b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+    }
     let you = '', opp = '', youCls = '', oppCls = '';
     if(gameOver){
       if(w===meSeat) you = '승리'; else opp = '승리';
@@ -1487,6 +1582,12 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
           ? (w===mySeat ? `${oppName}이(가) 기권했습니다.` : '기권으로 이 판을 내줬습니다.')
           : w===mySeat ? `${moves}수 만에 건너편에 닿았습니다.` : `${oppName}이(가) 먼저 도착했습니다.`;
       }
+      const eloEl = document.getElementById('overlayElo');
+      eloEl.hidden = !(mode==='ai' && lastEloChange);
+      if(mode==='ai' && lastEloChange){
+        if(lastEloChange.unrated) eloEl.textContent = '무르기·힌트를 써서 레이팅에 반영되지 않았어요';
+        else eloEl.innerHTML = `레이팅 ${lastEloChange.from} → ${lastEloChange.to} <span class="${lastEloChange.delta>=0?'up':'down'}">(${lastEloChange.delta>=0?'+':''}${lastEloChange.delta})</span>`;
+      }
       const ob = document.getElementById('overlayBtn');
       ob.hidden = mySeat===-1;
       ob.textContent = mode==='online' ? (online.rematchWant ? '상대 수락 대기' : '재대결 신청') : '다시 하기';
@@ -1496,7 +1597,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
 
   function checkWinner(){
     const w = resultWinner();
-    if(w!==null){ gameOver = true; noteFinal(); }
+    if(w!==null){ gameOver = true; noteFinal(); applyRating(); }
     return w;
   }
 
@@ -1559,6 +1660,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   });
   document.getElementById('hintBtn').addEventListener('click', () => {
     if(mode!=='ai' || !isMyTurn()) return;
+    rated = false;
     const at = moveList.length, show = mv => { if(mv && moveList.length===at){ hintMove = {mv, at}; render(); } };
     if(evals[at] && evals[at].best) return show(evals[at].best);
     setToast('추천 수를 찾는 중…');
@@ -1568,6 +1670,9 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     const btn = e.target.closest('button');
     if(!btn) return;
     aiLevel = AI_LEVELS[btn.dataset.level] || AI_LEVELS.normal;
+    if(btn.dataset.level!==aiLevelKey && moveList.length) rated = false;
+    aiLevelKey = AI_LEVELS[btn.dataset.level] ? btn.dataset.level : 'normal';
+    refreshAll();
     for(const b of difficultySeg.querySelectorAll('button')) b.setAttribute('aria-pressed', b===btn ? 'true' : 'false');
   });
 
@@ -1590,6 +1695,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     moveList = [];
     winP0 = 0.5;
     evals = []; logItems = []; hintMove = null; badWall = null; youNote = null;
+    rated = true; ratedDone = false; lastEloChange = null;
     logEl.innerHTML = '<span class="log-empty">아직 둔 수가 없습니다.</span>';
     setToast('');
     refreshLegalWalls();
@@ -1608,6 +1714,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   undoBtn.addEventListener('click', () => {
     if(mode==='online') return online.requestUndo();
     if(mode!=='ai' || !moveList.length) return;
+    rated = false;
     const keep = moveList.slice();
     if(keep.length && keep[keep.length-1][0]!==mySeat) keep.pop();
     if(keep.length && keep[keep.length-1][0]===mySeat) keep.pop();
@@ -1851,9 +1958,15 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
         for(let i=0;i<5;i++) code += ROOM_ALPHABET[Math.floor(Math.random()*ROOM_ALPHABET.length)];
         this.enter(code, true);
       });
-      document.getElementById('joinCodeBtn').addEventListener('click', () => {
-        const code = codeInput.value.trim().toLowerCase();
-        if(!/^[a-z0-9]{3,12}$/.test(code)){ setToast('방 코드를 확인하세요.'); return; }
+      document.getElementById('codeForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        // accepts a bare code or a pasted invite link (…?room=code)
+        let code = codeInput.value.trim();
+        const m = /[?&]room=([a-z0-9]{3,12})/i.exec(code);
+        if(m) code = m[1];
+        code = code.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if(!/^[a-z0-9]{3,12}$/.test(code)){ setToast('방 코드를 확인하세요.'); codeInput.focus(); return; }
+        codeInput.value = '';
         this.enter(code, false);
       });
       document.getElementById('leaveBtn').addEventListener('click', () => {
@@ -1903,12 +2016,15 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     renderLobby(peers){
       lobbyCountEl.textContent = `접속 ${peers.length}명`;
       roomListEl.textContent = '';
-      const open = peers.filter(p => !p.sameTab && p.presence && p.presence.open===true && p.presence.pub!==false
-        && typeof p.presence.host==='string' && /^[a-z0-9]{3,12}$/.test(p.presence.host));
+      // Public rooms: waiting ones first (join), games in progress after (watch).
+      const open = peers.filter(p => !p.sameTab && p.presence && p.presence.pub===true
+        && typeof p.presence.host==='string' && /^[a-z0-9]{3,12}$/.test(p.presence.host))
+        .sort((a, b) => (b.presence.open===true) - (a.presence.open===true));
+      document.getElementById('roomCount').textContent = open.length ? `${open.length}개` : '';
       if(!open.length){
         const empty = document.createElement('div');
         empty.className = 'room-empty';
-        empty.textContent = '열린 공개 방이 없어요. 방을 만들면 코드가 자동으로 생겨요.';
+        empty.textContent = '지금 열린 공개 방이 없어요. 방을 만들거나 친구의 코드로 들어가세요.';
         roomListEl.appendChild(empty);
         return;
       }
@@ -1919,10 +2035,13 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
         name.textContent = `${String(p.presence.nick || '플레이어').slice(0,16)} 님의 방`;
         const code = document.createElement('code');
         code.textContent = p.presence.host;
+        const waiting = p.presence.open===true;
+        const tag = document.createElement('span');
+        tag.className = 'tag' + (waiting ? '' : ' busy'); tag.textContent = waiting ? '대기 중' : '대국 중';
         const btn = document.createElement('button');
-        btn.className = 'btn'; btn.textContent = '참가';
+        btn.className = 'btn' + (waiting ? ' primary' : ''); btn.textContent = waiting ? '참가' : '관전';
         btn.addEventListener('click', () => this.enter(p.presence.host, false));
-        row.append(name, code, btn);
+        row.append(name, tag, code, btn);
         roomListEl.appendChild(row);
       }
     },
