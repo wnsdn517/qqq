@@ -75,10 +75,23 @@
   const people = new Map();   // id -> { n, g, r, t }
   const rooms = new Map();    // code -> { c, g, n, t }
 
+  // a nickname someone online already uses (case and spaces ignored)
+  const nickKey = s => String(s || '').replace(/\s+/g, '').toLowerCase();
+  function nickTaken(v) {
+    const k = nickKey(v);
+    for (const p of people.values()) if (p && nickKey(p.n) === k) return true;
+    return false;
+  }
+  // returns '' when saved, or the reason it was refused
   function saveNick(v) {
-    nick = clean(v, 12) || nick;
+    const next = clean(v, 12);
+    if (!next) return '닉네임을 입력하세요';
+    if (nickKey(next) === nickKey(nick)) { nick = next; }
+    else if (nickTaken(next)) return '이미 접속 중인 사람이 쓰는 닉네임이에요';
+    else nick = next;
     try { localStorage.setItem(NICK_KEY, nick); } catch { }
     publishPresence(); publishRoom();
+    return '';
   }
   function loadMqtt() {
     if (window.mqtt) return Promise.resolve();
@@ -230,7 +243,14 @@
       <div class="lobby-rooms" data-lobby-rooms aria-live="polite"></div>`;
     const input = el.querySelector('[data-lobby-nick]');
     if (input) {
-      input.addEventListener('change', () => { saveNick(input.value); input.value = nick; });
+      const label = input.closest('.lobby-nick');
+      input.addEventListener('change', () => {
+        const err = saveNick(input.value);
+        label.classList.toggle('bad', !!err);
+        label.title = err || '닉네임 변경';
+        if (err) { label.dataset.err = err; setTimeout(() => { label.classList.remove('bad'); delete label.dataset.err; label.title = '닉네임 변경'; }, 2600); }
+        input.value = nick;
+      });
       input.addEventListener('blur', () => { if (!input.value.trim()) input.value = nick; });
     }
   }

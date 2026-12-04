@@ -49,105 +49,221 @@
     }, { passive: true });
   }
 
-  // ---------- in-game mode switch (shared by every game page) ----------
-  // A small icon button is added to the play control row; it opens a bottom
-  // sheet with the page's own mode tabs, so each game keeps its logic and
-  // still gets the same, reachable switch during play.
-  const DESC = { tabAi: 'AI와 대전', tabLocal: '한 기기로 번갈아', tabOnline: '방 코드로 친구와' };
-  function mountMode() {
-    if (!document.getElementById('board') || !document.querySelector('.tabs')) return;
-    const row = [...document.querySelectorAll('.rail .panel.controls .row.play-only')].pop();
-    const btn = document.createElement('button');
-    btn.type = 'button'; btn.className = 'btn icon fx-mode-btn';
-    btn.title = '모드 바꾸기'; btn.setAttribute('aria-label', '모드 바꾸기');
-    btn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M4 12h16M4 17h7M17 5v4M9 15v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
-    if (row) row.appendChild(btn); else { btn.classList.add('fx-mode-float'); document.body.appendChild(btn); }
-
-    const sheet = document.createElement('div');
-    sheet.className = 'fx-sheet'; sheet.id = 'fxSheet'; sheet.hidden = true;
-    sheet.innerHTML = `
-      <div class="fx-sheet-bg" data-close></div>
-      <div class="fx-sheet-card" role="dialog" aria-modal="true" aria-labelledby="fxSheetTitle">
-        <div class="fx-sheet-grab" aria-hidden="true"></div>
-        <h2 id="fxSheetTitle">모드 바꾸기</h2>
-        <div class="fx-sheet-tabs"></div>
-        <div class="fx-sheet-actions">
-          <button type="button" class="btn primary grow" data-new>새 게임</button>
-          <button type="button" class="btn grow" data-close>닫기</button>
-        </div>
+  // ---------- one dialog for everything (rules, records, mode, confirmations) ----------
+  // Centered card on wide screens, bottom sheet on phones. Content nodes are
+  // moved in (not copied), so the page's own code keeps updating them.
+  const ICON = {
+    help: '<path d="M9.2 9.3a2.9 2.9 0 1 1 4.3 2.5c-.9.5-1.5 1.1-1.5 2.1v.4M12 17.6h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+    records: '<path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.6 12a8.4 8.4 0 1 0 2.5-6M3.5 4.5v4h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    mode: '<path d="M4 7h11M4 17h7M18 4l3 3-3 3M14 14l3 3-3 3M21 7h-3M21 17h-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
+    close: '<path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  };
+  const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
+  let openCount = 0;
+  function makeDialog(title, opts) {
+    opts = opts || {};
+    const d = document.createElement('div');
+    d.className = 'dlg' + (opts.cls ? ' ' + opts.cls : ''); d.hidden = true;
+    d.innerHTML = `<div class="dlg-bg"></div>
+      <div class="dlg-card" role="${opts.alert ? 'alertdialog' : 'dialog'}" aria-modal="true">
+        <div class="dlg-head"><h2></h2><button type="button" class="dlg-x" aria-label="닫기">${svg('close')}</button></div>
+        <div class="dlg-body"></div>
+        <div class="dlg-foot" hidden></div>
       </div>`;
-    document.body.appendChild(sheet);
-
-    const list = sheet.querySelector('.fx-sheet-tabs');
-    const open = () => {
-      list.innerHTML = '';
-      for (const t of document.querySelectorAll('.tabs button')) {
-        const id = t.id || '';
-        const card = document.createElement('button');
-        card.type = 'button'; card.className = 'fx-mode-card';
-        card.setAttribute('aria-pressed', String(t.getAttribute('aria-selected') === 'true'));
-        card.innerHTML = `<span class="fx-mode-ic" style="--ico:${getComputedStyle(t).getPropertyValue('--ico')}"></span>` +
-          `<span class="fx-mode-txt"><b>${t.textContent.trim()}</b><i>${DESC[id] || ''}</i></span>`;
-        card.addEventListener('click', () => { close(); t.click(); });
-        list.appendChild(card);
-      }
-      const nb = document.getElementById('newBtn');
-      sheet.querySelector('[data-new]').hidden = !nb;
-      sheet.hidden = false;
-      requestAnimationFrame(() => sheet.classList.add('on'));
-      document.body.classList.add('fx-sheet-open');
+    d.querySelector('h2').textContent = title;
+    document.body.appendChild(d);
+    const api = {
+      el: d, body: d.querySelector('.dlg-body'), foot: d.querySelector('.dlg-foot'),
+      isOpen: () => !d.hidden && d.classList.contains('on'),
+      open() {
+        if (!d.hidden) return;
+        d.hidden = false; openCount++;
+        document.body.classList.add('dlg-open');
+        requestAnimationFrame(() => d.classList.add('on'));
+        setTimeout(() => (d.querySelector('.dlg-foot .btn.primary') || d.querySelector('.dlg-x')).focus({ preventScroll: true }), 40);
+        api.onopen?.();
+      },
+      close() {
+        if (d.hidden) return;
+        d.classList.remove('on');
+        d.hidden = true; openCount = Math.max(0, openCount - 1);
+        if (!openCount) document.body.classList.remove('dlg-open');
+        api.onclose?.();
+      },
+      actions(list) {
+        api.foot.textContent = '';
+        api.foot.hidden = !list.length;
+        for (const a of list) {
+          const b = document.createElement('button');
+          b.type = 'button'; b.className = 'btn' + (a.primary ? ' primary' : '');
+          b.textContent = a.label;
+          b.addEventListener('click', () => { a.run?.(); if (a.keep !== true) api.close(); });
+          api.foot.appendChild(b);
+        }
+      },
     };
-    const close = () => {
-      sheet.classList.remove('on');
-      document.body.classList.remove('fx-sheet-open');
-      setTimeout(() => { if (!sheet.classList.contains('on')) sheet.hidden = true; }, 220);
-    };
-    btn.addEventListener('click', open);
-    for (const c of sheet.querySelectorAll('[data-close]')) c.addEventListener('click', close);
-    sheet.querySelector('[data-new]').addEventListener('click', () => {
-      close();
-      document.getElementById('newBtn')?.click();
-    });
-    addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) close(); });
+    d.querySelector('.dlg-bg').addEventListener('click', () => api.close());
+    d.querySelector('.dlg-x').addEventListener('click', () => api.close());
+    return api;
   }
-  // Not mounted: the header tabs already switch modes and stay visible during play.
-  void mountMode;
+  addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    const open = [...document.querySelectorAll('.dlg:not([hidden])')].pop();
+    if (open) { e.preventDefault(); open.querySelector('.dlg-x').click(); }
+  });
+  function ask(o) {
+    const d = makeDialog(o.title, { alert: true, cls: 'dlg-small' });
+    if (o.body) { const p = document.createElement('p'); p.className = 'dlg-text'; p.textContent = o.body; d.body.appendChild(p); }
+    d.onclose = () => setTimeout(() => d.el.remove(), 0);
+    d.actions([{ label: o.cancel || '취소', run: o.onCancel }, { label: o.ok || '확인', primary: true, run: o.confirm }]);
+    d.open();
+    return d;
+  }
+
+  // ---------- game page shell ----------
+  // Every game page has the same skeleton (header .tabs, .game with seat bars,
+  // board and status, .rail with controls / moves / records / help). This
+  // rearranges it once at load:
+  //   header:  title on the left, 게임 방법 and 기록 on the right (popups)
+  //   setup:   the mode picker sits on top of the settings card
+  //   playing: one toolbar under the board (무르기, 새 게임, 힌트, 돌리기, 모드)
+  const MODE_DESC = { tabAi: 'AI와 대전', tabLocal: '한 기기로 번갈아 두기', tabOnline: '방을 만들거나 코드로 참가' };
+  function shell() {
+    const app = document.querySelector('.app'), header = app?.querySelector(':scope > header');
+    const game = app?.querySelector(':scope > .game'), rail = app?.querySelector(':scope > .rail');
+    if (!header || !game || !rail || !document.getElementById('board')) return;
+    document.body.classList.add('shell');
+    const tabs = header.querySelector('.tabs');
+
+    // header buttons
+    const acts = document.createElement('div');
+    acts.className = 'hdr-acts';
+    const hbtn = (k, label) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'hbtn'; b.title = label; b.setAttribute('aria-label', label);
+      b.innerHTML = svg(k) + `<span>${label}</span>`;
+      acts.appendChild(b);
+      return b;
+    };
+
+    // rules: the page's <details class="help"> moves into a dialog; its open
+    // state follows the dialog (quoridor's step-by-step guide listens to it)
+    const help = rail.querySelector('details.help');
+    if (help) {
+      const dh = makeDialog('게임 방법', { cls: 'dlg-help' });
+      dh.body.appendChild(help);
+      dh.onopen = () => { if (!help.open) help.open = true; };
+      dh.onclose = () => { if (help.open) help.open = false; };
+      help.addEventListener('toggle', () => { if (help.open) dh.open(); else dh.close(); });
+      if (help.open) dh.open();
+      hbtn('help', '게임 방법').addEventListener('click', () => dh.open());
+    }
+    // records: the page keeps rendering into #recList
+    const recs = rail.querySelector('.panel.records');
+    if (recs) {
+      const dr = makeDialog('기록', { cls: 'dlg-records' });
+      dr.body.appendChild(recs);
+      hbtn('records', '기록').addEventListener('click', () => dr.open());
+    }
+    header.appendChild(acts);
+
+    // mode: in setup a segmented picker on top of the settings card; while
+    // playing the toolbar's 모드 button opens the same choice in a dialog
+    let dm = null;
+    if (tabs) {
+      const pick = document.createElement('section');
+      pick.className = 'panel mode-pick';
+      pick.appendChild(tabs);
+      rail.prepend(pick);
+      dm = makeDialog('모드 바꾸기', { cls: 'dlg-small' });
+      dm.onopen = () => {
+        dm.body.textContent = '';
+        const list = document.createElement('div'); list.className = 'mode-list';
+        for (const t of tabs.querySelectorAll('button')) {
+          const c = document.createElement('button');
+          c.type = 'button'; c.className = 'mode-card';
+          c.setAttribute('aria-pressed', String(t.getAttribute('aria-selected') === 'true'));
+          c.innerHTML = `<span class="mode-ic" style="--ico:${getComputedStyle(t).getPropertyValue('--ico')}"></span><span class="mode-txt"><b></b><i></i></span>`;
+          c.querySelector('b').textContent = t.textContent.trim();
+          c.querySelector('i').textContent = MODE_DESC[t.id] || '';
+          c.addEventListener('click', () => { dm.close(); if (t.getAttribute('aria-selected') !== 'true') t.click(); });
+          list.appendChild(c);
+        }
+        dm.body.appendChild(list);
+      };
+    }
+
+    // toolbar under the board
+    const bar = document.createElement('div');
+    bar.className = 'toolbar';
+    for (const id of ['undoBtn', 'newBtn', 'hintBtn', 'rotateBtn']) {
+      const b = document.getElementById(id);
+      if (!b) continue;
+      b.classList.remove('grow'); b.classList.add('tb');
+      if (id === 'rotateBtn') b.textContent = '돌리기';
+      bar.appendChild(b);
+    }
+    if (dm) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'btn tb tb-mode'; b.textContent = '모드';
+      b.addEventListener('click', () => dm.open());
+      bar.appendChild(b);
+    }
+    game.appendChild(bar);
+    for (const r of rail.querySelectorAll('.panel.controls .row.play-only')) if (!r.children.length) r.remove();
+
+    // "진행 중인 판을 버리고 새로 시작할까요?" is asked in the status line by
+    // every game: show it as the same dialog, wired to the page's own buttons
+    const st = document.getElementById('statusText'), sb = document.getElementById('statusBtns');
+    if (st && sb) {
+      let cur = null;
+      const sync = () => {
+        const q = /새로 시작할까요\?$/.test(st.textContent.trim());
+        st.parentElement.classList.toggle('mirrored', q);
+        if (q && !cur) {
+          const btns = [...sb.querySelectorAll('button')];
+          if (btns.length < 2) return;
+          cur = ask({
+            title: '새 게임을 시작할까요?', body: '진행 중인 판은 사라져요.',
+            cancel: btns[0].textContent, ok: btns[btns.length - 1].textContent,
+            onCancel: () => btns[0].click(), confirm: () => btns[btns.length - 1].click(),
+          });
+          const end = cur.onclose; cur.onclose = () => { end?.(); if (cur && /새로 시작할까요\?$/.test(st.textContent.trim())) btns[0].click(); cur = null; };
+        } else if (!q && cur) { const c = cur; cur = null; c.onclose = () => setTimeout(() => c.el.remove(), 0); c.close(); }
+      };
+      new MutationObserver(sync).observe(st, { childList: true, characterData: true, subtree: true });
+    }
+
+    // turn glow: a soft wash of the side to move's color on that player's side
+    const bars = [...game.querySelectorAll('.seat-bar')];
+    if (bars.length === 2) {
+      const glow = document.createElement('div');
+      glow.className = 'turn-glow'; glow.setAttribute('aria-hidden', 'true');
+      glow.innerHTML = '<i class="tg-top"></i><i class="tg-bot"></i>';
+      document.body.prepend(glow);
+      const [top, bot] = bars, [gt, gb] = glow.children;
+      const upd = () => {
+        const set = (g, b) => {
+          const on = b.classList.contains('active') && !document.body.classList.contains('setup');
+          if (on) g.style.setProperty('--tc', getComputedStyle(b).getPropertyValue('--c').trim() || 'var(--p1)');
+          g.classList.toggle('on', on);
+        };
+        set(gt, top); set(gb, bot);
+      };
+      const mo = new MutationObserver(upd);
+      for (const b of bars) mo.observe(b, { attributes: true, attributeFilter: ['class'] });
+      mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+      upd();
+    }
+  }
+  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', shell, { once: true });
+  else shell();
 
   // ---------- mode switch gate ----------
   // Entering or leaving an online room throws away the current board before
   // the page's own mode handler runs. Ask first (the games already ask for
   // AI <-> local themselves, so those are left alone).
   let fxBypass = false;
-  function openAsk(o) {
-    const sheet = document.createElement('div');
-    sheet.className = 'fx-sheet';
-    sheet.innerHTML = `
-      <div class="fx-sheet-bg" data-cancel></div>
-      <div class="fx-sheet-card fx-ask" role="alertdialog" aria-modal="true" aria-labelledby="fxAskTitle">
-        <div class="fx-sheet-grab" aria-hidden="true"></div>
-        <h2 id="fxAskTitle"></h2>
-        <p class="fx-ask-body"></p>
-        <div class="fx-sheet-actions">
-          <button type="button" class="btn grow" data-cancel>그대로 두기</button>
-          <button type="button" class="btn primary grow" data-ok>바꾸기</button>
-        </div>
-      </div>`;
-    sheet.querySelector('h2').textContent = o.title;
-    sheet.querySelector('.fx-ask-body').textContent = o.body;
-    sheet.querySelector('[data-ok]').textContent = o.ok || '바꾸기';
-    document.body.appendChild(sheet);
-    document.body.classList.add('fx-sheet-open');
-    requestAnimationFrame(() => sheet.classList.add('on'));
-    const close = () => {
-      sheet.classList.remove('on');
-      document.body.classList.remove('fx-sheet-open');
-      setTimeout(() => sheet.remove(), 220);
-    };
-    for (const c of sheet.querySelectorAll('[data-cancel]')) c.addEventListener('click', close);
-    sheet.querySelector('[data-ok]').addEventListener('click', () => { close(); o.confirm?.(); });
-    addEventListener('keydown', e => { if (e.key === 'Escape') close(); }, { once: true });
-    setTimeout(() => sheet.querySelector('[data-ok]').focus(), 60);
-  }
   document.addEventListener('click', e => {
     const next = e.target instanceof Element && e.target.closest('.tabs button');
     if (!next || fxBypass) return;
@@ -157,10 +273,10 @@
     if (curOnline === nextOnline) return;               // AI <-> local: the page's own askNew handles it
     if (window.Setup?.on() || !document.querySelector('.moves-list li')) return;   // nothing is running
     e.preventDefault(); e.stopPropagation();
-    openAsk({
+    ask({
       title: curOnline ? '온라인 방에서 나갈까요?' : '온라인으로 바꿀까요?',
       body: curOnline ? '지금 두던 판과 방에서 나가요.' : '지금 두던 판은 사라지고 새 방을 준비해요.',
-      ok: curOnline ? '나가기' : '온라인',
+      cancel: '그대로 두기', ok: curOnline ? '나가기' : '온라인',
       confirm() {
         fxBypass = true;
         next.click();
@@ -274,5 +390,5 @@
   if (!hookRecords()) addEventListener('load', hookRecords, { once: true });
   addEventListener('pagehide', stop);
 
-  window.Fx = { celebrate };
+  window.Fx = { celebrate, ask, dialog: makeDialog };
 })();

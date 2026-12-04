@@ -20,6 +20,12 @@
 #board.rotated { transform: rotate(180deg); }
 .board-wrap.over #board { filter: saturate(.55); transition: filter .5s; }
 .seat-bar.you { --c: var(--p1); } .seat-bar.opp { --c: var(--p2); }
+.count.walls { display: flex; align-items: center; gap: 8px; }
+.count.walls .pips { display: flex; gap: 3px; }
+.count.walls .pips i { width: 5px; height: 18px; border-radius: 2px; background: var(--line); transition: background .3s; }
+.count.walls .pips i.on { background: var(--c); }
+.count.walls b { min-width: 1.3em; text-align: right; font-size: 16px; }
+@media (max-width: 380px) { .count.walls .pips i { width: 4px; height: 15px; } }
 
 /* pawns and walls */
 .pawn-g { transition: transform .42s cubic-bezier(.25,.9,.3,1.05); pointer-events: none; }
@@ -63,6 +69,11 @@
 .howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
 .howto-dots i.on { width: 20px; background: var(--ink); }
 .howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
+/* in the rules popup: the step-by-step guide is the manual; the small demos would repeat it */
+.dlg .help .demos { display: none; }
+.dlg .howto svg { width: min(100%, 300px, 42vh); margin: 0 auto; }
+.dlg .howto-top { text-align: center; }
+.dlg .howto > div:not([class]) { text-align: center; }
 .hp { transition: transform .45s cubic-bezier(.2,.8,.2,1); }
 .hw { transition: opacity .3s; }
 .demos{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin:8px 0 12px}
@@ -98,13 +109,13 @@
     <div class="seat-bar opp" id="barTop">
       <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
       <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
-      <div class="count" id="cntTop">벽 10</div>
+      <div class="count" id="cntTop"></div>
     </div>
     <div class="board-wrap"><svg id="board" viewBox="0 0 524 524" role="img" aria-label="쿼리도 보드"></svg></div>
     <div class="seat-bar you" id="barBot">
       <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
       <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
-      <div class="count" id="cntBot">벽 10</div>
+      <div class="count" id="cntBot"></div>
     </div>
     <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
   </div>
@@ -1355,7 +1366,12 @@
         sub.title = you ? (e.n < 5 ? `레이팅 (배치 ${e.n}/5판)` : '레이팅') : `AI 레이팅 ${AI_ELO[aiLevelKey]}`;
       }
       const n = state.wallsLeft[c], cnt = $('cnt' + key);
-      setLine(cnt, `벽 ${n}`); cnt.title = `남은 벽 ${n}개`;
+      // walls left as pips (one per wall) with the number beside them
+      if(cnt.dataset.n !== String(n)){
+        cnt.dataset.n = String(n); cnt.classList.add('walls');
+        cnt.innerHTML = '<span class="pips">' + Array.from({length: 10}, (_, i) => i < n ? '<i class="on"></i>' : '<i></i>').join('') + '</span><b>' + n + '</b>';
+      }
+      cnt.title = `남은 벽 ${n}개`; cnt.setAttribute('aria-label', `남은 벽 ${n}개`);
       setLine($('state' + key), gameOver ? '' : `목표까지 ${shortestDist(state, c)}칸`);
     }
   }

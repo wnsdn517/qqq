@@ -138,11 +138,10 @@
       const ul = el('ul', 'rec-list');
       for (const r of recs) {
         const li = el('li', 'rec');
-        const info = el('div', 'rec-info');
-        if (opts.names) info.append(el('span', 'rec-game', opts.names[r.game] || r.game));
-        info.append(el('span', 'rec-date', fmtDate(r.date)), el('span', 'rec-mode', modeText(r)));
-        info.append(el('span', 'rec-res ' + resClass(r), resText(r)), el('span', 'rec-n', (r.moveCount ?? (r.moves || []).length) + '수'));
-        li.append(info);
+        const main = el('div', 'rec-main');
+        main.append(el('b', null, (opts.names ? (opts.names[r.game] || r.game) + ' · ' : '') + modeText(r)),
+          el('small', null, fmtDate(r.date) + ' · ' + (r.moveCount ?? (r.moves || []).length) + '수'));
+        li.append(el('span', 'rec-res ' + resClass(r), resText(r)), main);
         if (opts.href || opts.onDelete) {
           const act = el('div', 'rec-act');
           if (opts.href) { const a = el('a', 'btn', '다시 보기'); a.href = opts.href(r); act.append(a); }
