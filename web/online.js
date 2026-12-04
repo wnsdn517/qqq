@@ -21,6 +21,10 @@
 //   {t:'rematch'}                         this side wants a new game
 //   {t:'p', [q]}                          heartbeat (q = please answer)
 //   {t:'full'}                            host refused a second guest
+//   {t:'undo', gid, n}                    please take the game back to its first n moves
+//   {t:'undo-r', gid, n, ok}              answer to an undo request
+//   {t:'resign', gid}                     this side resigns the current game
+//   {t:'bye'}                             this side left the room on purpose (not a reload)
 // A move that cannot be sent stays in the page's move list and goes out with the full sync on reconnect.
 (function () {
   const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
@@ -39,6 +43,7 @@
   const BEAT_MS = 15000, DEAD_MS = 90000, DIAL_MS = 8000, BUSY_MS = 20000, PROBE_MS = 8000;
   const MAX_TRIES = 60, MISS_MS = 1000, MISS_MAX = 300;   // generic failures: backoff up to 3 s; "host not there yet": fixed 1 s
   const TXT = { connecting: '연결 중…', waiting: '상대 기다리는 중', connected: '연결됨', reconnecting: '재연결 중…', full: '이미 두 명이 들어간 방이에요', failed: '연결하지 못했어요' };
+  const TXT_DROP = '상대 연결이 끊겼어요 · 다시 연결하는 중';
   const $ = id => document.getElementById(id);
   let A = null, peer = null, conn = null, code = '', host = false, gid = 0, closed = true, epoch = 0;
   let st = 'idle', statusText = '', hint = '', refused = false, failed = false, attempts = 0;
@@ -48,6 +53,29 @@
   // Who moves first (holds colors[0]) in the first game of the room. Colours
   // swap on every rematch, so this alternates by itself after that.
   let firstPref = 'host', firstSide = 0;
+  // The room is held for the first guest that joins (their tab token): a dropped
+  // or reloading guest gets the seat back, nobody else can take it.
+  let pairTok = '', wasPaired = false;
+  // who made each move of the current game ('m' = me, 't' = them); used to pick the undo point
+  let who = [];
+  let undoAsk = -1, undoDlg = null, resignedGid = -1, resignedBy = '';
+  // Room session of this tab: a reload rejoins the same room as the same side.
+  const SKEY = 'qqq-ol-room', SESSION_MS = 3 * 3600e3;
+  function saveSession() {
+    if (!code || closed || !A) return;
+    try {
+      sessionStorage.setItem(SKEY, JSON.stringify({ g: A.id, code, host, gid, first: firstSide, pair: pairTok, paired: wasPaired,
+        pub: isPublic, moves: A.moves(), who, res: resignedGid === gid ? resignedBy : '', t: Date.now() }));
+    } catch { }
+  }
+  function clearSession() { try { sessionStorage.removeItem(SKEY); } catch { } }
+  function loadSession() {
+    try {
+      const v = JSON.parse(sessionStorage.getItem(SKEY) || 'null');
+      if (v && v.g === A.id && /^[A-Z0-9]{4}$/.test(v.code) && Date.now() - v.t < SESSION_MS) return v;
+    } catch { }
+    return null;
+  }
 
   function loadPeer() {
     if (window.Peer) return Promise.resolve();
@@ -61,7 +89,8 @@
   const resolveFirst = () => {
     firstSide = firstPref === 'guest' ? 1 : firstPref === 'random' ? (Math.random() < 0.5 ? 0 : 1) : 0;
   };
-  const firstLabel = () => !host ? (firstSide ? '나' : '상대') : (firstSide ? '상대' : '나');
+  // who moves first in the current game (colours swap every rematch)
+  const firstLabel = () => { const hostFirst = ((firstSide ^ (gid & 1)) & 1) === 0; return hostFirst === host ? '나' : '상대'; };
   // The public directory is optional: load it after the game page is interactive,
   // and keep online play working even when the broker or CDN is unreachable.
   function loadLobby() {
@@ -208,7 +237,7 @@
       };
     }
     $('olCopy').onclick = copy;
-    $('olLeave').onclick = () => leave('');
+    $('olLeave').onclick = () => { tx({ t: 'bye' }); leave(''); };
     $('olPublic').onchange = () => { try { localStorage.setItem('qqq-online-public', $('olPublic').checked ? '1' : '0'); } catch { } };
     try { const p = localStorage.getItem('qqq-online-public'); if (p === '0') $('olPublic').checked = false; } catch { }
     try { const f = localStorage.getItem('qqq-online-first'); if (f === 'guest' || f === 'random' || f === 'host') firstPref = f; } catch { }
@@ -263,17 +292,19 @@
     else if (conn?.open) st = 'connected';
     else if (host && peer?.open) st = 'waiting';
     else st = attempts ? 'reconnecting' : 'connecting';
-    statusText = hint || TXT[st];
-    // A public room is listed only while it can actually accept a guest.
-    if (host && window.Lobby) window.Lobby.setRoomBusy(!(!failed && !refused && peer?.open && !conn?.open));
+    statusText = hint || (wasPaired && st !== 'connected' && st !== 'failed' && st !== 'full' ? TXT_DROP : TXT[st]);
+    // A public room is listed only while it can accept a guest: never again once someone took the seat.
+    if (host && window.Lobby) window.Lobby.setRoomBusy(!!pairTok || !(!failed && !refused && peer?.open && !conn?.open));
     render();
   }
-  function open() {
+  // quick: going straight into a room (reload or invite link); skip the lobby
+  // setup, whose view transition would land after the game was restored
+  function open(quick) {
     closed = false; tab.setAttribute('aria-selected', 'true');
     document.body.classList.add('online-mode');
     for (const b of document.querySelectorAll('.tabs button')) if (b !== tab) b.setAttribute('aria-selected', 'false');
     panel.hidden = false; gid = 0; cheat = -1; restored = false;
-    A.enter(A.colors[0], true);
+    if (!quick) A.enter(A.colors[0], true);
     loadLobby().then(L => {
       if (!L || closed) return;
       L.mount($('olRooms'), {
@@ -284,6 +315,8 @@
     render();
   }
   function stop() {
+    if (code) tx({ t: 'bye' });
+    clearSession();
     teardown(); closed = true; statusText = ''; st = 'idle';
     document.body.classList.remove('online-mode');
     // Keep the lobby presence alive: the person is still on the game page.
@@ -292,6 +325,7 @@
   }
   // 나가기: drop the room and show the lobby again (the panel stays open)
   function leave(msg) {
+    clearSession();
     teardown(); st = 'idle'; statusText = msg || '';
     A.enter(A.colors[0], true);   // back to the online setup card, not a dead board
     if (location.search.includes('room=')) history.replaceState(null, '', location.pathname);
@@ -308,20 +342,29 @@
     if (window.Lobby) window.Lobby.leaveRoom();
     conn = null; peer = null; code = ''; host = false; gid = 0; cheat = -1; restored = false;
     refused = failed = false; attempts = 0; misses = 0; hint = ''; wantRematch = theyRematch = false;
+    pairTok = ''; wasPaired = false; who = []; undoAsk = -1; resignedGid = -1; resignedBy = '';
+    if (undoDlg) { try { undoDlg.close(); } catch { } undoDlg = null; }
+    document.body.classList.remove('ol-over');
     try { c?.close(); } catch {}
     try { p?.destroy(); } catch {}
   }
-  async function start(asHost, c) {
+  // ses: a saved session of this tab (reload): same side, same game, same moves
+  async function start(asHost, c, ses) {
     teardown();
     host = asHost; code = c;
     document.body.classList.add('online-mode');
-    if (asHost) resolveFirst(); else firstSide = 0;
-    isPublic = asHost ? $('olPublic')?.checked !== false : true;
-    st = 'connecting'; statusText = TXT.connecting; render();
+    if (ses) { firstSide = ses.first ? 1 : 0; gid = ses.gid | 0; pairTok = ses.pair || ''; wasPaired = !!ses.paired; isPublic = ses.pub !== false; }
+    else { if (asHost) resolveFirst(); else firstSide = 0; isPublic = asHost ? $('olPublic')?.checked !== false : true; }
+    st = 'connecting'; statusText = wasPaired ? '다시 연결하는 중…' : TXT.connecting; render();
     const e = epoch;
     try { await loadPeer(); } catch { if (e === epoch) fail('인터넷 연결을 확인하세요'); return; }
     if (e !== epoch) return;
     A.enter(myColor());
+    if (ses && Array.isArray(ses.moves) && ses.moves.length) {
+      try { A.load(ses.moves); who = Array.isArray(ses.who) ? ses.who.slice(0, ses.moves.length) : []; restored = true; } catch { }
+    }
+    if (ses && ses.res) markResigned(ses.res);
+    saveSession();
     if (asHost) {
       loadLobby().then(L => {
         if (!L || e !== epoch) return;
@@ -344,12 +387,13 @@
   function onPeerError(e) {
     switch (e.type) {
       case 'unavailable-id':    // our room code is still registered somewhere: host retries a few times
-        if (host && attempts < 5) { hint = '이미 쓰는 코드예요 · 다시 시도 중'; retryIn(); }
+        if (host && (wasPaired || restored || gid > 0) && attempts < 30) { hint = '방을 다시 여는 중…'; retryIn(); }
+        else if (host && attempts < 5) { hint = '이미 쓰는 코드예요 · 다시 시도 중'; retryIn(); }
         else leave('이미 쓰는 코드예요 · 다른 코드로 만들어 주세요');
         return;
       case 'peer-unavailable':  // no host registered under this code (yet): guest keeps trying
         if (conn && !conn.open) { const c = conn; conn = null; try { c.close(); } catch {} }
-        hint = '방을 찾을 수 없어요 · 다시 시도 중';
+        hint = wasPaired ? TXT_DROP : '방을 찾을 수 없어요 · 다시 시도 중';
         missRetry(); return;
       case 'invalid-id': case 'invalid-key': case 'disabled-key': case 'ssl-unavailable': case 'browser-incompatible': case 'webrtc':
         failed = true; hint = '이 기기에서는 온라인 연결을 쓸 수 없어요'; refresh(); return;
@@ -361,7 +405,8 @@
   function accept(c) {
     const old = conn;
     const same = old && old.metadata?.k && old.metadata.k === c.metadata?.k;
-    const busy = old?.open && !same && Date.now() - lastSeen < BUSY_MS;
+    const other = !!pairTok && c.metadata?.k !== pairTok;
+    const busy = other || (old?.open && !same && Date.now() - lastSeen < BUSY_MS);
     if (busy) { c.on('open', () => { try { c.send({ t: 'full' }); } catch {} setTimeout(() => { try { c.close(); } catch {} }, 300); }); return; }
     if (old) { conn = null; try { old.close(); } catch {} }
     conn = c; wire(c);
@@ -382,6 +427,8 @@
     c.on('open', () => {
       if (conn !== c) return;
       clearTimeout(dialTimer); attempts = 0; misses = 0; hint = ''; lastSeen = Date.now();
+      if (host && !pairTok && c.metadata?.k) pairTok = c.metadata.k;
+      wasPaired = true; saveSession();
       refresh();
       tx({ t: 'sync', gid, moves: A.moves(), first: firstSide });
     });
@@ -444,6 +491,101 @@
     if (d.t === 'sync') return onSync(d);
     if (d.t === 'move') return onMove(d);
     if (d.t === 'rematch') { theyRematch = true; if (wantRematch) rematch(); else A.notice?.('상대가 새 게임을 원해요 · 새 게임을 누르면 시작'); }
+    if (d.t === 'undo') return onUndo(d);
+    if (d.t === 'undo-r') return onUndoReply(d);
+    if (d.t === 'resign') { if (d.gid === gid && !isOver()) { markResigned('t'); A.notice?.('상대가 기권했어요 · 승리'); saveSession(); } return; }
+    if (d.t === 'bye') { leave('상대가 방을 나갔어요'); return; }
+  }
+
+  // ---------- undo (both sides agree) and resign ----------
+  const isOver = () => resignedGid === gid || !!document.querySelector('.seat-bar.won');
+  function markResigned(by) { resignedGid = gid; resignedBy = by; document.body.classList.add('ol-over'); syncButtons(); }
+  // take back my last move (and their reply, if any): the game goes back to before my last move
+  function undoPoint() {
+    const ms = A.moves();
+    let s = null; try { s = A.sides ? A.sides(ms) : null; } catch { s = null; }
+    const me = myColor();
+    for (let i = ms.length - 1; i >= 0; i--) {
+      if (Array.isArray(s) ? s[i] === me : who[i] === 'm') return i;
+    }
+    return -1;
+  }
+  function applyUndo(n) {
+    const ms = A.moves();
+    if (n < 0 || n >= ms.length) return false;
+    A.load(ms.slice(0, n)); who = who.slice(0, n); restored = true;
+    saveSession(); syncButtons();
+    return true;
+  }
+  function requestUndo() {
+    if (!conn?.open || isOver()) return;
+    const n = undoPoint();
+    if (n < 0) { A.notice?.('물릴 내 수가 없어요'); return; }
+    undoAsk = n;
+    tx({ t: 'undo', gid, n });
+    A.notice?.('무르기를 요청했어요 · 상대의 답을 기다리는 중');
+    syncButtons();
+  }
+  function onUndo(d) {
+    if (d.gid !== gid || !Number.isInteger(d.n) || d.n < 0 || d.n >= A.moves().length || isOver()) { tx({ t: 'undo-r', gid: d.gid, n: d.n, ok: false }); return; }
+    const back = A.moves().length - d.n;
+    const answer = ok => {
+      undoDlg = null;
+      if (ok && d.gid === gid && d.n < A.moves().length) { applyUndo(d.n); A.notice?.('무르기를 받아줬어요'); }
+      tx({ t: 'undo-r', gid: d.gid, n: d.n, ok: !!ok });
+    };
+    if (window.Fx?.ask) {
+      undoDlg = window.Fx.ask({ title: '상대가 무르기를 요청했어요', body: `수락하면 마지막 ${back}수가 취소돼요.`, cancel: '거절', ok: '수락',
+        confirm: () => answer(true), onCancel: () => answer(false) });
+      const end = undoDlg.onclose; undoDlg.onclose = () => { end?.(); if (undoDlg) answer(false); };
+    } else answer(confirm('상대가 무르기를 요청했어요. 수락할까요?'));
+  }
+  function onUndoReply(d) {
+    if (d.gid !== gid || d.n !== undoAsk) return;
+    undoAsk = -1;
+    if (d.ok) { applyUndo(d.n); A.notice?.('상대가 무르기를 받아줬어요'); }
+    else A.notice?.('상대가 무르기를 거절했어요');
+    syncButtons();
+  }
+  function resign() {
+    if (isOver()) return;
+    markResigned('m');
+    tx({ t: 'resign', gid });
+    A.notice?.('기권했어요 · 패배');
+    saveSession();
+  }
+  // online: 무르기 asks the other side, 새 게임 becomes 기권 while a game is running
+  function syncButtons() {
+    const ub = $('undoBtn'), nb = $('newBtn');
+    const on = !closed && !!code;
+    if (nb) {
+      const res = on && !!conn?.open && A.moves().length > 0 && !isOver();
+      const label = res ? '기권' : '새 게임';
+      if (nb.textContent !== label) nb.textContent = label;
+      nb.classList.toggle('ol-resign', res);
+    }
+    if (ub && on) {
+      const can = !!conn?.open && !isOver() && undoAsk < 0 && undoPoint() >= 0;
+      if (ub.disabled === can) ub.disabled = !can;
+    }
+  }
+  function hookButtons() {
+    const ub = $('undoBtn'), nb = $('newBtn');
+    // document capture phase: runs before the page's own listeners on the buttons
+    document.addEventListener('click', e => {
+      if (closed || !code || !(e.target instanceof Element)) return;
+      if (ub && e.target.closest('#undoBtn')) { e.stopImmediatePropagation(); e.preventDefault(); requestUndo(); return; }
+      if (nb && e.target.closest('#newBtn') && nb.classList.contains('ol-resign')) {
+        e.stopImmediatePropagation(); e.preventDefault();
+        if (window.Fx?.ask) window.Fx.ask({ title: '기권할까요?', body: '이 판은 상대의 승리로 끝나요.', cancel: '계속 두기', ok: '기권', confirm: resign });
+        else if (confirm('기권할까요?')) resign();
+      }
+    }, true);
+    if (ub) {
+      // the page disables 무르기 in online mode on every render: keep our state
+      new MutationObserver(() => { if (!closed && code) syncButtons(); }).observe(ub, { attributes: true, attributeFilter: ['disabled'] });
+    }
+    setInterval(() => { if (!closed && code) syncButtons(); }, 500);
   }
   // ---------- fair play ----------
   // Every list or move from the other side is replayed with this page's own engine before it is used (adapter.sides),
@@ -481,7 +623,9 @@
     }
     const fresh = !restored && !mine.length;
     if (d.gid > gid) {
-      gid = d.gid; A.enter(myColor());   // gid first: our colour depends on it
+      gid = d.gid; who = []; undoAsk = -1; document.body.classList.remove('ol-over');
+      A.enter(myColor());   // gid first: our colour depends on it
+      render();
       const r = check(theirs, [], fresh);
       if (r !== 'ok') { foul(r); return; }
       A.load(theirs); restored = true;
@@ -501,6 +645,7 @@
       else foul('기록');   // they insist on a history that rewrites moves already played
     }
     if (d.q) tx({ t: 'sync', gid, moves: A.moves(), first: firstSide });
+    saveSession(); syncButtons();
   }
   function onMove(d) {
     if (d.gid !== gid || cheat === gid) return;
@@ -508,31 +653,37 @@
     if (d.n === ms.length) {
       const r = check(ms.concat([d.m]), ms, false);
       if (r !== 'ok') return foul(r);
-      if (A.play(d.m)) return;
+      if (A.play(d.m)) { who[ms.length] = 't'; saveSession(); syncButtons(); return; }
     }
     tx({ t: 'sync', gid, moves: ms, q: 1 });    // missing or diverged: ask for / send the full list
   }
   function rematch() {
-    gid++; wantRematch = theyRematch = false;
+    gid++; wantRematch = theyRematch = false; who = []; undoAsk = -1;
+    document.body.classList.remove('ol-over');
     A.enter(myColor());
+    saveSession();
     tx({ t: 'sync', gid, moves: [], first: firstSide });
+    render();
   }
 
   window.Online = {
     mount(adapter) {
-      A = adapter; ui(); render();
+      A = adapter; ui(); render(); hookButtons();
       // Count this tab as online even when it is playing the AI, without delaying the board.
       setTimeout(() => loadLobby().then(L => { if (L) L.auto(A.id); }), 700);
       document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
       addEventListener('online', () => { attempts = 0; failed = false; wake(); });
       addEventListener('offline', () => dropLink());
-      const r = new URLSearchParams(location.search).get('room');
-      if (r && /^[A-Z0-9]{4}$/i.test(r)) { open(); start(false, r.toUpperCase()); }
+      const ses = loadSession(), r = new URLSearchParams(location.search).get('room');
+      if (ses) { open(true); start(!!ses.host, ses.code, ses); }
+      else if (r && /^[A-Z0-9]{4}$/i.test(r)) { open(true); start(false, r.toUpperCase()); }
+      // keep the session fresh (it expires after a few hours without use)
+      setInterval(saveSession, 30000);
     },
     get active() { return !closed; },
     get connected() { return !!conn?.open; },
     get status() { return statusText; },
-    sent(m) { tx({ t: 'move', gid, n: A.moves().length - 1, m }); },   // not connected: kept in the move list, sent by sync on reconnect
+    sent(m) { const n = A.moves().length - 1; who[n] = 'm'; tx({ t: 'move', gid, n, m }); saveSession(); syncButtons(); },   // not connected: kept in the move list, sent by sync on reconnect
     // the page's 새 게임 button in online mode
     requestRematch() {
       if (!conn?.open) { A.enter(myColor()); return; }

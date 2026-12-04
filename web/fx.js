@@ -231,7 +231,15 @@
           const end = cur.onclose; cur.onclose = () => { end?.(); if (cur && /새로 시작할까요\?$/.test(st.textContent.trim())) btns[0].click(); cur = null; };
         } else if (!q && cur) { const c = cur; cur = null; c.onclose = () => setTimeout(() => c.el.remove(), 0); c.close(); }
       };
-      new MutationObserver(sync).observe(st, { childList: true, characterData: true, subtree: true });
+      // the plain "누구 차례" line says nothing the turn glow and seat bars don't: hide it;
+      // results, notices and questions (anything else, or with buttons) still show
+      const quiet = () => {
+        const t = st.textContent.trim();
+        st.parentElement.classList.toggle('quiet', !sb.querySelector('button') && (!t || /^\S+ 차례( · .*)?$/.test(t)));
+      };
+      new MutationObserver(() => { sync(); quiet(); }).observe(st, { childList: true, characterData: true, subtree: true });
+      new MutationObserver(quiet).observe(sb, { childList: true });
+      quiet();
     }
 
     // turn glow: a soft wash of the side to move's color on that player's side
@@ -248,7 +256,13 @@
           if (on) g.style.setProperty('--tc', getComputedStyle(b).getPropertyValue('--c').trim() || 'var(--p1)');
           g.classList.toggle('on', on);
         };
+        const was = gt.classList.contains('on') ? 't' : gb.classList.contains('on') ? 'b' : '';
         set(gt, top); set(gb, bot);
+        const now = gt.classList.contains('on') ? 't' : gb.classList.contains('on') ? 'b' : '';
+        if (now && now !== was) {
+          const g = now === 't' ? gt : gb;
+          g.classList.remove('flash'); void g.offsetWidth; g.classList.add('flash');
+        }
       };
       const mo = new MutationObserver(upd);
       for (const b of bars) mo.observe(b, { attributes: true, attributeFilter: ['class'] });

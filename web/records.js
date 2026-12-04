@@ -157,15 +157,26 @@
   // Setup state: body.setup shows the settings card before a game starts (see common.css, body.setup rules).
   // enter/leave toggle the class inside a view transition when the browser has one (never under reduced motion);
   // done runs once the class has changed, or at once when it already matched.
+  // on() answers with the state last asked for while a change is pending, not the class on <body>: the class
+  // only changes inside the view transition, and a second call made before that
+  // (an online room restored right at load) must not be compared with a stale class.
+  // A transition that never runs its callback (page still busy with the navigation
+  // transition, hidden tab) is applied by the fallback timer instead.
+  let target = null;
   const Setup = {
-    on() { return document.body.classList.contains('setup'); },
+    on() { return target ?? document.body.classList.contains('setup'); },
     set(on, done) {
-      const apply = () => { document.body.classList.toggle('setup', on); if (done) done(); };
       if (on === Setup.on()) { if (done) done(); return; }
-      if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        const vt = document.startViewTransition(apply);
-        // a transition superseded by a newer one rejects with "Transition was skipped": the newer one still applies the state
-        for (const p of [vt.ready, vt.finished, vt.updateCallbackDone]) if (p) p.catch(() => {});
+      target = on;
+      let ran = false;
+      const apply = () => { if (ran) return; ran = true; if (target !== null) document.body.classList.toggle('setup', target); target = null; if (done) done(); };
+      if (document.startViewTransition && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        try {
+          const vt = document.startViewTransition(apply);
+          // a transition superseded by a newer one rejects with "Transition was skipped": the newer one still applies the state
+          for (const p of [vt.ready, vt.finished, vt.updateCallbackDone]) if (p) p.catch(() => {});
+        } catch { apply(); }
+        setTimeout(apply, 700);
       } else apply();
     },
     enter(done) { Setup.set(true, done); },
