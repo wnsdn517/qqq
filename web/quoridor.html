@@ -952,18 +952,26 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
       for(const to of pawnMovesFast(g,pl0)){
         if(((to/9)|0) === (pl0===0 ? 8 : 0)){ scope.lastSearch = {depth:1, nodes:1, score:WIN}; return {type:'step', pos:{r:(to/9)|0, c:to%9}}; }
       }
-      let chosen=null, reached=0, score=0;
+      let chosen=null, reached=0, score=0, prev=null, evenPick=null;
       for(let d=1; d<=maxDepth; d++){
         canAbort = d>1;
         aborted=false;
         rootBest=chosen;
         const sc=negamax(d,-Infinity,Infinity,0);
         if(aborted) break;
+        if(reached) prev=score;
         chosen=rootBest; reached=d; score=sc;
+        if(d%2===0) evenPick=chosen;
         if(Math.abs(sc)>=WIN-1000 || Date.now()>deadline) break;
       }
+      if(opts.even && reached%2===1 && reached>1 && Math.abs(score)<WIN-1000 && evenPick!=null) chosen=evenPick;
       // score: from the side to move's view; WIN/2-ish = decided race.
-      scope.lastSearch = {depth: reached, nodes, score: chosen==null ? -WIN : score};
+      // Odd depths flatter the side to move (it gets the last move), even
+      // depths the other side: a single depth's score swings by 20-30 per
+      // ply, which made every move look like a blunder. Report the mean of
+      // the last two depths (the move choice is unchanged).
+      const shown = prev!==null && Math.abs(score)<WIN/2-200 && Math.abs(prev)<WIN/2-200 ? (score+prev)/2 : score;
+      scope.lastSearch = {depth: reached, nodes, score: chosen==null ? -WIN : shown, raw: score};
       if(chosen==null) return null;
       if(chosen<100) return {type:'step', pos:{r:(chosen/9)|0, c:chosen%9}};
       const key=chosen-100, idx=key&63;
@@ -974,8 +982,8 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     scope.positionKey = positionKey;
     if(typeof WorkerGlobalScope!=='undefined' && scope instanceof WorkerGlobalScope){
       scope.onmessage = e => {
-        const {id, s, time, depth, history} = e.data;
-        const mv = aiChooseMove(s, time, depth, history);
+        const {id, s, time, depth, history, opts} = e.data;
+        const mv = aiChooseMove(s, time, depth, history, opts);
         scope.postMessage({id, mv, info: scope.lastSearch});
       };
     }
@@ -1003,12 +1011,12 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     return new Promise(resolve => {
       let done = false;
       const finish = (mv, info) => { if(!done){ done = true; resolve({mv, info}); } };
-      const local = () => setTimeout(() => { const mv = AI.aiChooseMove(s, level.time, level.depth, history); finish(mv, AI.lastSearch); }, 20);
+      const local = () => setTimeout(() => { const mv = AI.aiChooseMove(s, level.time, level.depth, history, level.opts); finish(mv, AI.lastSearch); }, 20);
       if(!aiWorker){ local(); return; }
       const id = ++aiReqId, w = aiWorker;
       const onMsg = e => { if(e.data && e.data.id===id){ w.removeEventListener('message', onMsg); finish(e.data.mv, e.data.info); } };
       w.addEventListener('message', onMsg);
-      w.postMessage({id, s, time: level.time, depth: level.depth, history});
+      w.postMessage({id, s, time: level.time, depth: level.depth, history, opts: level.opts});
       setTimeout(() => { if(!done){ w.removeEventListener('message', onMsg); aiWorker = null; local(); } }, level.time + 5000);
     });
   }
@@ -1035,7 +1043,10 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   const labelOppEl = document.getElementById('labelOpp');
 
   // The search got ~2x faster, so "normal" keeps its old strength with half the time.
-  const AI_LEVELS = { easy:{time:250, depth:2}, normal:{time:600, depth:6}, hard:{time:4000, depth:30} };
+  // hard: a move from an odd final depth (the time ran out mid-way) is over-
+  // optimistic for the mover; playing the last even depth's move instead
+  // took hard from 4/12 to 15/24 against normal.
+  const AI_LEVELS = { easy:{time:250, depth:2}, normal:{time:600, depth:6}, hard:{time:4000, depth:30, opts:{even:true}} };
   let state = newState();
   let aiLevel = AI_LEVELS.normal;
   let aiThinking = false;
@@ -1065,7 +1076,8 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   // Elo against the AI. Level ratings come from engine-vs-engine matches
   // (see the commit that set them); your rating starts at 1000 and moves
   // like chess Elo. Undo / hint / changing level mid-game make a game unrated.
-  const AI_ELO = {easy: 900, normal: 1300, hard: 1500};
+  // Measured: easy 1/12 vs normal, hard 15/24 vs normal.
+  const AI_ELO = {easy: 900, normal: 1300, hard: 1400};
   let rated = true, ratedDone = false, lastEloChange = null;
   function loadElo(){ try { const e = JSON.parse(localStorage.getItem('qqq-elo') || 'null'); if(e && Number.isFinite(e.r)) return e; } catch {} return {r: 1000, n: 0}; }
   function saveElo(e){ try { localStorage.setItem('qqq-elo', JSON.stringify(e)); } catch {} }
@@ -1145,7 +1157,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     const at = posHistory.length;
     requestAiMove(cloneState(state), {time: 350, depth: 30}, posHistory.slice()).then(({mv, info}) => {
       if(at!==posHistory.length || !info) return;
-      winP0 = winChance(info.score, state.turn);
+      winP0 = keepProof(at, winChance(info.score, state.turn));
       noteEval(at, winP0, mv);
       renderEval();
     });
@@ -1156,6 +1168,16 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   // the analysis before the move (which assumes best play) vs after it.
   const sameMove = (a, b) => a && b && a.type===b.type && (a.type==='step'
     ? a.pos.r===b.pos.r && a.pos.c===b.pos.c : a.r===b.r && a.c===b.c && a.o===b.o);
+  // A forced win, once found, survives any reply by the losing side (and
+  // the winner's own proven move); a later, shorter search that just can't
+  // see that far must not drag the bar back to 50-70% and turn every move
+  // of both players into "??".
+  function keepProof(at, p0){
+    const prev = evals[at-1], last = moveList[at-1];
+    if(!prev || !last || (prev.p0!==0 && prev.p0!==1) || p0===0 || p0===1) return p0;
+    const winner = prev.p0===1 ? 0 : 1;
+    return last[0]!==winner || sameMove(prev.best, last[1]) ? prev.p0 : p0;
+  }
   function noteEval(at, p0, best){ evals[at] = {p0, best}; annotate(at-1); annotate(at); }
   function noteFinal(){ const w = resultWinner(); if(w!==null && resigned===null) noteEval(moveList.length, w===0 ? 1 : 0, null); }
   function annotate(i){
@@ -1680,7 +1702,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     requestAiMove(cloneState(state), aiLevel, posHistory.slice()).then(({mv, info}) => {
       if(mode!=='ai' || state!==gameAtStart || posHistory.length!==histLen) return;
       aiThinking = false;
-      if(info){ winP0 = winChance(info.score, aiSeat()); noteEval(histLen, winP0, mv); }
+      if(info){ winP0 = keepProof(histLen, winChance(info.score, aiSeat())); noteEval(histLen, winP0, mv); }
       if(mv) commit(aiSeat(), mv);
       checkWinner();
       refreshLegalWalls();
