@@ -231,8 +231,10 @@ function ENGINE() {
   }
   function kingOnEdge(b) { const k = b.indexOf(KING); return k >= 0 && EDGE[k] === 1; }
   // result of the move just made by side: side wins or 0
-  function winnerAfter(b, side) {
-    if (side === ATT) return kingCaptured(b) ? ATT : 0;
+  // t = the square the mover landed on: the king is only taken by the move
+  // that closes the ring (he may step between attackers safely)
+  function winnerAfter(b, side, t) {
+    if (side === ATT) { const k = b.indexOf(KING); return k >= 0 && t !== undefined && isAdj(t, k) && kingCaptured(b) ? ATT : 0; }
     return kingOnEdge(b) ? DEF : 0;
   }
   function count(b, side) {
@@ -315,7 +317,7 @@ function ENGINE() {
     for (const mv of mvs) {
       const nb = b.slice();
       const caps = applyMove(nb, mv, side);
-      if (winnerAfter(nb, side) === side) return MATE - ply - 1;   // immediate win
+      if (winnerAfter(nb, side, mv[1]) === side) return MATE - ply - 1;   // immediate win
       let pri = caps.length * 100;
       if (ttMove && mv[0] === ttMove[0] && mv[1] === ttMove[1]) pri += 100000;
       if (side === DEF && b[mv[0]] === KING) pri += 150;
@@ -343,7 +345,7 @@ function ENGINE() {
     const mvs = legal(b, side);
     if (!mvs.length) return { move: null, depth: 0 };
     let order = mvs.map(mv => { const nb = b.slice(); applyMove(nb, mv, side); return { mv, nb }; });
-    const win = order.find(k => winnerAfter(k.nb, side) === side);
+    const win = order.find(k => winnerAfter(k.nb, side, k.mv[1]) === side);
     if (win) return { move: win.mv, depth: 1, score: MATE, win: true };
     if (order.length === 1) return { move: order[0].mv, depth: 0, forced: true };
     if (opt.noise) {   // weak level: one-ply look with random noise
@@ -449,7 +451,7 @@ function play(mv) {
   const caps = E.applyMove(board, [f, t], side);
   moves.push([f, t]); notice = ''; lastMove = [f, t]; sel = -1;
   turn = 3 - side;
-  const w = E.winnerAfter(board, side);
+  const w = E.winnerAfter(board, side, t);
   if (w) { over = true; winner = w; why = w === ATT ? '왕을 포위함' : '왕이 탈출함'; }
   else if (moves.length >= 200) { over = true; winner = 0; why = '200수 도달'; }
   else if (!E.legal(board, turn).length) { over = true; winner = side; why = `${colorName(turn)} 둘 수 없음`; }
