@@ -149,7 +149,8 @@ details p { margin: 6px 0 0; }
     <details><summary>게임 방법</summary>
       <p>내 말을 누르면 갈 수 있는 칸이 표시돼요. 채운 점 ● 은 복제(한 칸 거리, 원래 말은 그대로 남고 새 말이 생김), 빈 고리 ○ 는 점프(두 칸 거리, 말이 그 칸으로 옮겨감)예요. 표시된 칸을 누르면 이동합니다.</p>
       <p>이동한 칸의 주변 8칸에 있는 상대 말은 모두 내 색으로 바뀝니다.</p>
-      <p>둘 곳이 없으면 자동으로 패스. 판이 가득 차거나, 한쪽 말이 모두 사라지거나, 둘 다 둘 수 없으면 끝나고 말이 많은 쪽이 이깁니다.</p>
+      <p>둘 곳이 없는 쪽이 생기면 게임이 끝나고, 남은 빈칸은 모두 상대 것이 됩니다. 판이 가득 차거나, 한쪽 말이 모두 사라지거나, 둘 다 둘 수 없으면 끝나고 말이 많은 쪽이 이깁니다.</p>
+      <p>같은 자리(말 배치와 차례)가 3번 나오면 무승부입니다.</p>
     </details>
   </div>
 </div>
@@ -249,12 +250,233 @@ function ENGINE() {
     return best;
   }
 
+  // ---------- strong search (normal / hard) ----------
+  // Typed neighbour tables, incremental Zobrist hash and piece counts, make/unmake without allocation.
+  const N1S = new Int16Array(50), N2S = new Int16Array(50), N1L = [], N2L = [];
+  for (let s = 0; s < 49; s++) { N1S[s] = N1L.length; N2S[s] = N2L.length; for (const t of NB1[s]) N1L.push(t); for (const t of NB2[s]) N2L.push(t); }
+  N1S[49] = N1L.length; N2S[49] = N2L.length;
+  const N1F = Int8Array.from(N1L), N2F = Int8Array.from(N2L);
+  let seed = 0x2545F491;
+  const rnd32 = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return seed | 0; };
+  const ZH = new Int32Array(98), ZL = new Int32Array(98);   // index s*2 + (p === 1 ? 0 : 1)
+  for (let i = 0; i < 98; i++) { ZH[i] = rnd32(); ZL[i] = rnd32(); }
+  const SIDEH = rnd32(), SIDEL = rnd32();
+  const TBITS = 20, TSIZE = 1 << TBITS, TMASK = TSIZE - 1;
+  const TK = new Int32Array(TSIZE), TL = new Int32Array(TSIZE), TV = new Int32Array(TSIZE), TM = new Int16Array(TSIZE), TD = new Int8Array(TSIZE), TF = new Int8Array(TSIZE);
+  const WINV = 100000, MAXP = 64;
+  const MB = [], MS = [];
+  for (let i = 0; i < MAXP; i++) { MB.push(new Int16Array(256)); MS.push(new Int32Array(256)); }
+  const HIST = new Int32Array(2 * 49 * 49), KIL = new Int16Array(MAXP);
+  const PH = new Int32Array(MAXP + 2), PL = new Int32Array(MAXP + 2), PT = new Int8Array(MAXP + 2);  // search line: position keys and piece totals
+  const SEEN = new Int32Array(49); let seenGen = 0;
+  let zh = 0, zl = 0, cP = 0, cM = 0, repHits = 0, repN = 0, rootTotal = 0, SW = null;
+  const REPH = new Int32Array(512), REPL = new Int32Array(512);
+  const SWDEF = { safe: 20, gain: 70, front: 0 };
+
+  function zx(s, p) { const i = s * 2 + (p === 1 ? 0 : 1); zh ^= ZH[i]; zl ^= ZL[i]; }
+  function mk(b, f, t, p) {
+    if (DIST[f * 49 + t] === 2) { b[f] = 0; zx(f, p); } else { if (p === 1) cP++; else cM++; }
+    b[t] = p; zx(t, p);
+    let n = 0; const e = N1S[t + 1];
+    for (let i = N1S[t]; i < e; i++) { const x = N1F[i]; if (b[x] === -p) { b[x] = p; zx(x, -p); zx(x, p); stk[sp++] = x; n++; } }
+    if (p === 1) { cP += n; cM -= n; } else { cM += n; cP -= n; }
+    return n;
+  }
+  function umk(b, f, t, p, n) {
+    for (let i = 0; i < n; i++) { const x = stk[--sp]; b[x] = -p; zx(x, p); zx(x, -p); }
+    if (p === 1) { cP -= n; cM += n; } else { cM -= n; cP += n; }
+    b[t] = 0; zx(t, p);
+    if (DIST[f * 49 + t] === 2) { b[f] = p; zx(f, p); } else { if (p === 1) cP--; else cM--; }
+  }
+  // moves for p into MB[ply] (code f*64+t, one clone per destination); returns count
+  function gen2(b, p, ply) {
+    const M = MB[ply]; let n = 0; seenGen++;
+    for (let f = 0; f < 49; f++) {
+      if (b[f] !== p) continue;
+      let e = N1S[f + 1];
+      for (let i = N1S[f]; i < e; i++) { const t = N1F[i]; if (b[t] === 0 && SEEN[t] !== seenGen) { SEEN[t] = seenGen; M[n++] = f * 64 + t; } }
+      e = N2S[f + 1];
+      for (let i = N2S[f]; i < e; i++) { const t = N2F[i]; if (b[t] === 0) M[n++] = f * 64 + t; }
+    }
+    return n;
+  }
+  function canMove(b, p) {
+    for (let f = 0; f < 49; f++) {
+      if (b[f] !== p) continue;
+      let e = N1S[f + 1]; for (let i = N1S[f]; i < e; i++) if (b[N1F[i]] === 0) return true;
+      e = N2S[f + 1]; for (let i = N2S[f]; i < e; i++) if (b[N2F[i]] === 0) return true;
+    }
+    return false;
+  }
+  function finalV(p, ply) { const d = p === 1 ? cP - cM : cM - cP; return d > 0 ? WINV - ply + d : d < 0 ? -WINV + ply + d : 0; }
+  // static evaluation for p to move (integers, 100 = one piece): material, pieces that can never be
+  // flipped again (no empty neighbour), and the best immediate gain the side to move has (its tempo)
+  function eval3(b, p) {
+    let safeP = 0, safeO = 0, gainP = 0, gainO = 0;
+    for (let s = 0; s < 49; s++) {
+      const v = b[s], e1 = N1S[s + 1];
+      if (v !== 0) {
+        let open = false;
+        for (let i = N1S[s]; i < e1; i++) if (b[N1F[i]] === 0) { open = true; break; }
+        if (!open) { if (v === p) safeP++; else safeO++; }
+        continue;
+      }
+      let a = 0, o = 0;
+      for (let i = N1S[s]; i < e1; i++) { const x = b[N1F[i]]; if (x === p) a++; else if (x === -p) o++; }
+      // gain for p landing here, in half pieces: o flips, plus the new piece for a clone, minus a little for a jump's hole
+      if (SW.front && a > 0) {   // the opponent's best landing (it moves after our reply): our pieces it would flip
+        let g = 2 * a + (o > 0 ? 2 : -1), ok = o > 0;
+        if (!ok) { const e2 = N2S[s + 1]; for (let i = N2S[s]; i < e2; i++) if (b[N2F[i]] === -p) { ok = true; break; } }
+        if (ok && g > gainO) gainO = g;
+      }
+      if (o === 0) continue;
+      let g = 2 * o + 2;
+      if (a === 0) {
+        g = 2 * o - 1; let jp = false; const e2 = N2S[s + 1];
+        for (let i = N2S[s]; i < e2; i++) if (b[N2F[i]] === p) { jp = true; break; }
+        if (!jp) continue;
+      }
+      if (g > gainP) gainP = g;
+    }
+    const mat = p === 1 ? cP - cM : cM - cP;
+    return 100 * mat + SW.safe * (safeP - safeO) + ((SW.gain * gainP) >> 1) - ((SW.front * gainO) >> 1);
+  }
+  function isRep(ply, kh, kl) {
+    // the piece total never falls (a clone adds one, jumps, flips and passes keep it), so only positions
+    // with the same total can repeat: walk the line back while the total is unchanged
+    const tot = cP + cM;
+    for (let i = ply - 1; i >= 0 && PT[i] === tot; i--) if (PH[i] === kh && PL[i] === kl) return true;
+    if (tot !== rootTotal) return false;
+    for (let i = 0; i < repN; i++) if (REPH[i] === kh && REPL[i] === kl) return true;
+    return false;
+  }
+  function nm3(b, p, depth, alpha, beta, ply, passed) {
+    if ((++nodes & 1023) === 0 && Date.now() > deadline) aborted = true;
+    if (aborted) return 0;
+    if (cP === 0 || cM === 0 || cP + cM === 49) return finalV(p, ply);
+    const kh = p === 1 ? zh : zh ^ SIDEH, kl = p === 1 ? zl : zl ^ SIDEL;
+    if (ply > 0 && isRep(ply, kh, kl)) { repHits++; return 0; }
+    PH[ply] = kh; PL[ply] = kl; PT[ply] = cP + cM;
+    if (depth <= 0 || ply >= MAXP - 2) return eval3(b, p);
+    const ti = kl & TMASK, a0 = alpha;
+    let ttMove = -1;
+    if (TK[ti] === kh && TL[ti] === kl) {
+      ttMove = TM[ti];
+      if (TD[ti] >= depth) {
+        const v = TV[ti], fl = TF[ti];
+        if (fl === 0) return v;
+        if (fl === 1 && v >= beta) return v;
+        if (fl === 2 && v <= alpha) return v;
+      }
+    }
+    const n = gen2(b, p, ply);
+    if (!n) {   // page rule: a side with no move ends the game and the empty squares go to the other side
+      if (!canMove(b, -p)) return finalV(p, ply);
+      const e = 49 - cP - cM, mat = (p === 1 ? cP - cM : cM - cP) - e;
+      return mat > 0 ? WINV - ply + mat : mat < 0 ? -WINV + ply + mat : 0;
+    }
+    const M = MB[ply], S = MS[ply], hb = p === 1 ? 0 : 2401, kil = KIL[ply];
+    for (let i = 0; i < n; i++) {
+      const m = M[i], f = m >> 6, t = m & 63;
+      let fl = 0; const e = N1S[t + 1];
+      for (let j = N1S[t]; j < e; j++) if (b[N1F[j]] === -p) fl++;
+      let sc;
+      if (m === ttMove) sc = 1 << 29;
+      else {
+        if (DIST[f * 49 + t] === 1) sc = (fl * 2 + 2) << 16;
+        else { let own = 0; const e1 = N1S[f + 1]; for (let j = N1S[f]; j < e1; j++) if (b[N1F[j]] === p) own++; sc = (fl * 2 - (own > 2 ? own - 2 : 0) + 8) << 15; }
+        if (m === kil) sc += 1 << 20;
+        sc += HIST[hb + f * 49 + t] > 32767 ? 32767 : HIST[hb + f * 49 + t];
+      }
+      S[i] = sc;
+    }
+    const rep0 = repHits;
+    let best = -Infinity, bestM = M[0];
+    for (let i = 0; i < n; i++) {
+      let bi = i; for (let j = i + 1; j < n; j++) if (S[j] > S[bi]) bi = j;
+      const m = M[bi]; M[bi] = M[i]; M[i] = m; const ts = S[bi]; S[bi] = S[i]; S[i] = ts;
+      const f = m >> 6, t = m & 63;
+      const fn = mk(b, f, t, p);
+      let v;
+      if (i === 0) v = -nm3(b, -p, depth - 1, -beta, -alpha, ply + 1, false);
+      else {
+        v = -nm3(b, -p, depth - 1, -alpha - 1, -alpha, ply + 1, false);
+        if (!aborted && v > alpha && v < beta) v = -nm3(b, -p, depth - 1, -beta, -alpha, ply + 1, false);
+      }
+      umk(b, f, t, p, fn);
+      if (aborted) return 0;
+      if (v > best) {
+        best = v; bestM = m;
+        if (v > alpha) {
+          alpha = v;
+          if (alpha >= beta) { KIL[ply] = m; HIST[hb + f * 49 + t] += depth * depth; break; }
+        }
+      }
+    }
+    if (repHits === rep0) {
+      TK[ti] = kh; TL[ti] = kl; TV[ti] = best; TM[ti] = bestM; TD[ti] = depth;
+      TF[ti] = best <= a0 ? 2 : best >= beta ? 1 : 0;
+    }
+    return best;
+  }
+  function parseKey(k) {   // page key: 49 chars x/o/. then side x/o
+    zh = 0; zl = 0; let tot = 0;
+    for (let s = 0; s < 49; s++) { const c = k[s]; if (c === 'x') { zx(s, 1); tot++; } else if (c === 'o') { zx(s, -1); tot++; } }
+    if (k[49] === 'o') { zh ^= SIDEH; zl ^= SIDEL; }
+    return tot;
+  }
+  function searchStrong(b, p, opt, ms) {
+    SW = Object.assign({}, SWDEF, opt.ev || {});
+    // game history (positions with the same piece total as now are the only ones that can recur)
+    repN = 0; repHits = 0;
+    let tot0 = 0; for (let s = 0; s < 49; s++) if (b[s]) tot0++;
+    if (opt.history) for (const k of opt.history) {
+      if (typeof k !== 'string' || k.length < 50) continue;
+      if (parseKey(k) !== tot0 || repN >= 512) continue;
+      REPH[repN] = zh; REPL[repN] = zl; repN++;
+    }
+    zh = 0; zl = 0; cP = 0; cM = 0; rootTotal = tot0;
+    for (let s = 0; s < 49; s++) { if (b[s] === 1) { zx(s, 1); cP++; } else if (b[s] === -1) { zx(s, -1); cM++; } }
+    HIST.fill(0); KIL.fill(-1); TK.fill(0); TL.fill(0);
+    const rh = p === 1 ? zh : zh ^ SIDEH, rl = p === 1 ? zl : zl ^ SIDEL;
+    PH[0] = rh; PL[0] = rl; PT[0] = tot0;
+    const n = ms.length, codes = ms.map(([f, t]) => f * 64 + t);
+    const pre = codes.map(m => { const f = m >> 6, t = m & 63; let fl = 0; for (const x of NB1[t]) if (b[x] === -p) fl++; return DIST[f * 49 + t] === 1 ? fl * 2 + 2 : fl * 2; });
+    let order = codes.map((m, i) => i).sort((x, y) => pre[y] - pre[x]).map(i => codes[i]);
+    let best = order[0], bestV = 0, done = 0;
+    const maxD = Math.min(opt.maxDepth || 60, 60);
+    for (let d = 1; d <= maxD; d++) {
+      let alpha = -Infinity, cur = -1, curV = -Infinity;
+      for (let i = 0; i < n; i++) {
+        const m = order[i], f = m >> 6, t = m & 63;
+        const fn = mk(b, f, t, p);
+        let v;
+        if (i === 0) v = -nm3(b, -p, d - 1, -Infinity, Infinity, 1, false);
+        else {
+          v = -nm3(b, -p, d - 1, -alpha - 1, -alpha, 1, false);
+          if (!aborted && v > alpha) v = -nm3(b, -p, d - 1, -Infinity, -alpha, 1, false);
+        }
+        umk(b, f, t, p, fn);
+        if (aborted) break;
+        if (v > curV) { curV = v; cur = m; if (v > alpha) alpha = v; }
+      }
+      if (cur !== -1 && (!aborted || cur !== order[0])) { best = cur; bestV = curV; }
+      if (aborted) break;
+      done = d;
+      order = [cur, ...order.filter(x => x !== cur)];
+      if (Math.abs(bestV) >= WINV - 1000) break;
+      if (Date.now() > deadline) break;
+    }
+    return { move: [best >> 6, best & 63], score: bestV, depth: done, nodes };
+  }
+
   function search(arr, p, opt) {
     const b = Int8Array.from(arr); nodes = 0; aborted = false; sp = 0;
     const t0 = Date.now(); deadline = t0 + opt.time;
     const ms = gen(b, p);
     if (!ms.length) return { move: null, depth: 0 };
     if (ms.length === 1) return { move: ms[0], depth: 0, forced: true };
+    if (!opt.noise) return searchStrong(b, p, opt, ms);
     order(b, ms, p);
     if (opt.noise) {   // weak level: shallow look plus random noise
       let best = ms[0], bestV = -1e9;
@@ -292,8 +514,8 @@ function ENGINE() {
 const E = ENGINE();
 const LEVELS = {
   easy:   { time: 1000, maxDepth: 1, noise: 2 },
-  normal: { time: 800,  maxDepth: 8 },
-  hard:   { time: 2500, maxDepth: 30 },
+  normal: { time: 1100 },
+  hard:   { time: 3800 },
 };
 const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
 const $ = id => document.getElementById(id);
@@ -304,6 +526,8 @@ let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
 let humanColor = +store.get('color', '1') === -1 ? -1 : 1;
 let board, turn, hist, moves, over, lastMove, passNote, aiInfo, asking = false, selFrom = -1, notice = '';
 let savedColor = humanColor;
+let posKeys = [], repDraw = false;   // position keys (board + side to move) since the start; 3rd repeat = draw
+const posKey = () => Array.from(board, v => v === 1 ? 'x' : v === -1 ? 'o' : '.').join('') + (turn === 1 ? 'x' : 'o');
 
 // AI worker: built from the engine source so the page never blocks
 let worker = null, reqId = 0, aiTimer = 0, thinking = false;
@@ -321,7 +545,7 @@ worker = makeWorker();
 function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
 function requestAi() {
   if (mode !== 'ai' || over || turn === humanColor) return;   // a stale timer must never move for us online
-  const id = ++reqId, opt = LEVELS[level], p = turn, arr = Array.from(board);
+  const id = ++reqId, opt = { ...LEVELS[level], history: posKeys.slice() }, p = turn, arr = Array.from(board);
   thinking = true; updateBars();
   const started = Date.now();
   const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, 550 - (Date.now() - started))); };
@@ -333,7 +557,7 @@ function requestAi() {
       if (id !== reqId) return;
       try { worker.terminate(); } catch {}
       worker = makeWorker();
-      const r = E.search(arr, p, { time: 400, maxDepth: 2 }); r.id = id; deliver(r);
+      const r = E.search(arr, p, { time: 400, maxDepth: 2, history: opt.history }); r.id = id; deliver(r);
     }, opt.time + 4000);
   } else {
     setTimeout(() => { const r = E.search(arr, p, opt); r.id = id; deliver(r); }, 30);
@@ -348,14 +572,14 @@ function applyAi(r) {
 
 // ---------- rules flow ----------
 function newGame() {
-  cancelAi(); board = E.newBoard(); turn = 1; hist = []; moves = []; over = false; lastMove = -1; passNote = ''; aiInfo = ''; asking = false; selFrom = -1; notice = '';
+  cancelAi(); board = E.newBoard(); turn = 1; hist = []; moves = []; posKeys = []; repDraw = false; over = false; lastMove = -1; passNote = ''; aiInfo = ''; asking = false; selFrom = -1; notice = '';
   render(); advance(true);
 }
 function play(mv) {   // the only way a move enters the game: mv = [from, to]
   if (over || !Array.isArray(mv)) return false;
   const f = mv[0], t = mv[1], p = turn;
   if (!E.kind(board, f, t, p)) return false;
-  hist.push({ board: board.slice(), turn: p, lastMove, n: moves.length });
+  hist.push({ board: board.slice(), turn: p, lastMove, n: moves.length, k: posKeys.length });
   const flips = E.apply(board, f, t, p);
   moves.push([f, t]); lastMove = t; turn = -p; passNote = ''; selFrom = -1; notice = '';
   advance(false, { t, flips });
@@ -363,11 +587,14 @@ function play(mv) {   // the only way a move enters the game: mv = [from, to]
 }
 function advance(fresh, anim) {
   if (E.isOver(board) || moves.length >= 300) { over = true; render(anim); return; }   // 300 moves: jumping back and forth can't go on forever
-  if (!E.gen(board, turn).length) {
+  if (!E.gen(board, turn).length) {   // the side to move is stuck: the game ends, empty squares go to the other side
     if (!E.gen(board, -turn).length) { over = true; render(anim); return; }
-    passNote = `${colorName(turn)} 둘 곳 없음 · 패스`;
-    turn = -turn;
+    for (let s = 0; s < 49; s++) if (!board[s]) board[s] = -turn;
+    passNote = `${colorName(turn)} 둘 곳 없음 · 빈칸 모두 ${colorName(-turn)}`;
+    over = true; render(anim); return;
   }
+  const key = posKey(); posKeys.push(key);
+  if (posKeys.filter(k => k === key).length >= 3) { over = true; repDraw = true; render(anim); return; }   // same position 3 times = draw
   render(anim);
   if (mode === 'ai' && turn !== humanColor && !over) setTimeout(requestAi, fresh ? 350 : 0);
 }
@@ -377,7 +604,7 @@ function undo() {
   let h = hist.pop();
   if (mode === 'ai') while (h.turn !== humanColor && hist.length) h = hist.pop();
   if (mode === 'ai' && h.turn !== humanColor) { newGame(); return; }
-  board = h.board; turn = h.turn; lastMove = h.lastMove; moves.length = h.n; over = false; passNote = ''; aiInfo = '';
+  board = h.board; turn = h.turn; lastMove = h.lastMove; moves.length = h.n; posKeys.length = h.k; repDraw = false; over = false; passNote = ''; aiInfo = '';
   render();
 }
 const colorName = c => c === 1 ? '빨강' : '파랑';
@@ -422,7 +649,7 @@ function seatColors() { const bot = mode === 'local' ? 1 : humanColor; return { 
 function updateBars() {
   const { bot, top } = seatColors();
   const nr = E.count(board, 1), nb = E.count(board, -1);
-  const winner = over ? (nr > nb ? 1 : nb > nr ? -1 : 0) : null;
+  const winner = over ? (repDraw ? 0 : nr > nb ? 1 : nb > nr ? -1 : 0) : null;
   for (const [key, c] of [['Top', top], ['Bot', bot]]) {
     const bar = $('bar' + key);
     bar.className = 'seat-bar ' + (c === 1 ? 'red' : 'blue') + (!over && turn === c ? ' active' : '') + (over && winner === c ? ' won' : '')
@@ -449,10 +676,11 @@ function updateStatus() {
   }
   if (over) {
     const nr = E.count(board, 1), nb = E.count(board, -1);
-    const w = nr > nb ? 1 : nb > nr ? -1 : 0;
-    t.textContent = w === 0 ? `무승부 · 빨강 ${nr} : 파랑 ${nb}` : mode === 'ai'
+    const w = repDraw ? 0 : nr > nb ? 1 : nb > nr ? -1 : 0;
+    t.textContent = repDraw ? `무승부 · 같은 수순 3번 반복 · 빨강 ${nr} : 파랑 ${nb}` : w === 0 ? `무승부 · 빨강 ${nr} : 파랑 ${nb}` : mode === 'ai'
       ? (w === humanColor ? '이겼어요! ' : 'AI 승리 · ') + `빨강 ${nr} : 파랑 ${nb}`
       : `${colorName(w)} 승리 · 빨강 ${nr} : 파랑 ${nb}`;
+    if (passNote) t.textContent += ' · ' + passNote;   // why the game ended early (a side had no move)
     if (mode === 'online' && notice) t.textContent += ' · ' + notice;  // rematch asks stay visible after the game
     addBtn(b, mode === 'online' ? '새 게임' : '다시 하기', () => mode === 'online' ? Online.requestRematch() : newGame(), true);
     return;
