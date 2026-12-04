@@ -1099,9 +1099,13 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   // hard: a move from an odd final depth (the time ran out mid-way) is over-
   // optimistic for the mover; playing the last even depth's move instead
   // took hard from 4/12 to 15/24 against normal.
-  const AI_LEVELS = { easy:{time:250, depth:2}, normal:{time:600, depth:6}, hard:{time:4000, depth:30, opts:{even:true,
-    // walls in hand are worth more: spending them early lost to players who wall first (10/12 vs the old table)
-    wallTable:[0,14,26,36,44,51,57,62,66,69,71]}} };
+  // Walls in hand are worth a lot: an AI that spends them early to lengthen the
+  // other path gets fenced in later by a player who kept theirs. This table won
+  // 8/8 vs wall-rush and wall-hoarding bots on normal and hard (the old ones lost
+  // 2/4 and 1/4), and 4/6 vs the previous hard.
+  const WALLS_IN_HAND = [0,25,48,68,85,99,110,118,124,128,130];
+  const AI_LEVELS = { easy:{time:250, depth:2}, normal:{time:600, depth:6, opts:{wallTable:WALLS_IN_HAND}},
+    hard:{time:4000, depth:30, opts:{even:true, wallTable:WALLS_IN_HAND}} };
   let state = newState();
   let aiLevel = AI_LEVELS.normal;
   let aiThinking = false;
