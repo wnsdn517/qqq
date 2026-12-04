@@ -42,7 +42,7 @@
   // Real network loss is detected by ICE (data channel closes) regardless of timers.
   const BEAT_MS = 15000, DEAD_MS = 90000, DIAL_MS = 8000, BUSY_MS = 20000, PROBE_MS = 8000;
   const MAX_TRIES = 60, MISS_MS = 1000, MISS_MAX = 300;   // generic failures: backoff up to 3 s; "host not there yet": fixed 1 s
-  const TXT = { connecting: '연결 중…', waiting: '상대 기다리는 중', connected: '연결됨', reconnecting: '재연결 중…', full: '이미 두 명이 들어간 방이에요', failed: '연결하지 못했어요' };
+  const TXT = { connecting: '연결 중…', waiting: '상대를 기다리는 중 · 들어오면 바로 시작해요', connected: '연결됨', reconnecting: '재연결 중…', full: '이미 두 명이 들어간 방이에요', failed: '연결하지 못했어요' };
   const TXT_DROP = '상대 연결이 끊겼어요 · 다시 연결하는 중';
   const $ = id => document.getElementById(id);
   let A = null, peer = null, conn = null, code = '', host = false, gid = 0, closed = true, epoch = 0;
@@ -205,7 +205,12 @@
       .ol-dot.connected{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 18%,transparent)}
       .ol-dot.connecting,.ol-dot.reconnecting{background:light-dark(#d97706,#f5a524);animation:olPulse 1.2s ease-in-out infinite alternate}
       .ol-dot.full,.ol-dot.failed{background:var(--p2)}
-      @keyframes olPulse{from{opacity:.3}to{opacity:1}}`;
+      @keyframes olPulse{from{opacity:.3}to{opacity:1}}
+      .online-panel .ol-code{position:relative;border-radius:14px}
+      .online-panel.is-waiting .ol-code{animation:olWait 2.4s ease-in-out infinite}
+      .online-panel.is-waiting .ol-dot.waiting{animation:olPulse 1s ease-in-out infinite alternate}
+      @keyframes olWait{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--p1) 0%,transparent);color:var(--ink)}50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--p1) 14%,transparent);color:var(--p1)}}
+      @media (prefers-reduced-motion: reduce){.online-panel.is-waiting .ol-code{animation:none}}`;
     document.head.appendChild(sty);
     const slot = $('onlineSlot');
     if (slot) slot.appendChild(panel); else document.querySelector('.controls').prepend(panel);
@@ -231,7 +236,7 @@
         try { localStorage.setItem('qqq-online-first', firstPref); } catch { }
         if (host && code && !conn?.open) {   // still choosing: apply now
           resolveFirst();
-          if (!A.moves().length) A.enter(myColor());
+          if (!A.moves().length) A.enter(myColor(), true);
         }
         render();
       };
@@ -267,6 +272,7 @@
     $('olCodeShow').textContent = code;
     $('olCopy').textContent = share ? '공유' : '링크 복사';
     $('olDot').hidden = !inRoom; $('olDot').className = 'ol-dot ' + st;
+    panel.classList.toggle('is-waiting', inRoom && st === 'waiting');
     $('olState').className = 'ol-state' + (st === 'failed' || st === 'full' ? ' bad' : '');
     $('olMsg').textContent = statusText;
     const vis = $('olVis');
@@ -359,7 +365,8 @@
     const e = epoch;
     try { await loadPeer(); } catch { if (e === epoch) fail('인터넷 연결을 확인하세요'); return; }
     if (e !== epoch) return;
-    A.enter(myColor());
+    // a new room waits on the setup card until the other player is in
+    A.enter(myColor(), !wasPaired && !(ses && Array.isArray(ses.moves) && ses.moves.length));
     if (ses && Array.isArray(ses.moves) && ses.moves.length) {
       try { A.load(ses.moves); who = Array.isArray(ses.who) ? ses.who.slice(0, ses.moves.length) : []; restored = true; } catch { }
     }
@@ -429,6 +436,7 @@
       clearTimeout(dialTimer); attempts = 0; misses = 0; hint = ''; lastSeen = Date.now();
       if (host && !pairTok && c.metadata?.k) pairTok = c.metadata.k;
       wasPaired = true; saveSession();
+      if (document.body.classList.contains('setup')) A.enter(myColor());   // the other player is in: to the board
       refresh();
       tx({ t: 'sync', gid, moves: A.moves(), first: firstSide });
     });

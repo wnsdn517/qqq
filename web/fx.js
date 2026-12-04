@@ -183,7 +183,8 @@
           const c = document.createElement('button');
           c.type = 'button'; c.className = 'mode-card';
           c.setAttribute('aria-pressed', String(t.getAttribute('aria-selected') === 'true'));
-          c.innerHTML = `<span class="mode-ic" style="--ico:${getComputedStyle(t).getPropertyValue('--ico')}"></span><span class="mode-txt"><b></b><i></i></span>`;
+          c.innerHTML = '<span class="mode-ic"></span><span class="mode-txt"><b></b><i></i></span>';
+          c.querySelector('.mode-ic').style.setProperty('--ico', getComputedStyle(t).getPropertyValue('--ico'));
           c.querySelector('b').textContent = t.textContent.trim();
           c.querySelector('i').textContent = MODE_DESC[t.id] || '';
           c.addEventListener('click', () => { dm.close(); if (t.getAttribute('aria-selected') !== 'true') t.click(); });
@@ -210,6 +211,25 @@
       bar.appendChild(b);
     }
     game.appendChild(bar);
+
+    // a settings card with nothing to set (two players on one device) has
+    // no reason to wait for 시작: start right away
+    const start = document.getElementById('startBtn');
+    if (start) {
+      let pend = 0;
+      const autoStart = () => {
+        clearTimeout(pend);
+        pend = setTimeout(() => {
+          if (!document.body.classList.contains('setup') || start.hidden || !start.offsetParent) return;
+          const opts = [...rail.querySelectorAll('.panel.controls button, .panel.controls input, .panel.controls select')]
+            .filter(el => el !== start && el.offsetParent);
+          if (!opts.length) start.click();
+        }, 60);
+      };
+      new MutationObserver(autoStart).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+      if (tabs) new MutationObserver(autoStart).observe(tabs, { attributes: true, subtree: true, attributeFilter: ['aria-selected'] });
+      autoStart();
+    }
     for (const r of rail.querySelectorAll('.panel.controls .row.play-only')) if (!r.children.length) r.remove();
 
     // "진행 중인 판을 버리고 새로 시작할까요?" is asked in the status line by
