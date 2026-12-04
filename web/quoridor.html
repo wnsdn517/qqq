@@ -1951,7 +1951,9 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
       document.head.appendChild(s);
     });
   }
-  function p2pRoom(name){
+  // lazy: hand back the room at once and connect in the background (the
+  // lobby: its list can fill in later, rooms can be created meanwhile).
+  function p2pRoom(name, lazy){
     const hubId = P2P_PREFIX + name.replace(/[^a-z0-9-]/gi, '');
     const myId = Math.random().toString(36).slice(2, 10);
     let me = {}, peer = null, hubConn = null, isHub = false, closed = false, fails = 0;
@@ -1962,7 +1964,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     const roster = () => isHub
       ? [{id: myId, presence: me}, ...[...members.values()].filter(m => m.presence).map(m => ({id: m.id, presence: m.presence}))]
       : list;
-    const emit = () => { const peers = roster().map(x => ({sameTab: x.id===myId, presence: x.presence})); for(const f of listeners) f({peers}); };
+    const emit = () => { const peers = roster().map(x => ({sameTab: x.id===myId, presence: x.presence})), ready = isHub || !!hubConn; for(const f of listeners) f({peers, ready}); };
     const broadcast = () => { const all = roster(); for(const m of members.values()) if(m.conn.open) m.conn.send({t:'peers', list: all}); emit(); };
     const fail = e => { if(closed) return; for(const f of errListeners) f(e); };
 
@@ -2002,7 +2004,9 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
       return new Promise((resolve, reject) => {
         const p = new Peer();
         let settled = false;
-        const timer = setTimeout(() => { if(!settled){ settled = true; p.destroy(); connect().then(resolve, reject); } }, 9000);
+        // The id is taken but its holder doesn't answer (e.g. a phone that froze
+        // the hub tab): try again a few times, then give up instead of looping.
+        const timer = setTimeout(() => { if(!settled){ settled = true; p.destroy(); if(++fails > 3) reject(new Error('hub unreachable')); else connect().then(resolve, reject); } }, 9000);
         p.on('open', () => {
           peer = p; isHub = false;
           const c = p.connect(hubId, {reliable: true, serialization: 'json'});
@@ -2053,6 +2057,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
       join: n => p2pRoom(n),
       leave(){ closed = true; clearInterval(beat); listeners.clear(); errListeners.clear(); try { peer?.destroy(); } catch {} return Promise.resolve(); },
     };
+    if(lazy){ connect().catch(() => retry()); return Promise.resolve(room); }
     return connect().then(() => room);
   }
 
@@ -2091,7 +2096,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
       try { lobby = window.claude?.use ? await window.claude.use('room') : null; } catch { lobby = null; }
       if(!lobby && !window.claude){
         // Hosted on its own (e.g. GitHub Pages): peer-to-peer rooms anyone with the link can join.
-        try { await loadPeerJs(); lobby = await p2pRoom('lobby'); this.p2p = true; } catch { lobby = null; }
+        try { await loadPeerJs(); lobby = await p2pRoom('lobby', true); this.p2p = true; } catch { lobby = null; }
       }
       if(!lobby){ onlineNoteEl.textContent = '온라인 연결을 사용할 수 없습니다.'; return; }
       const copyInvite = async () => {
@@ -2114,10 +2119,12 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
       onlineNoteEl.textContent = '';
       lobbyView.hidden = false;
       lobby.presence({nick: this.nick(), host: null, open: null}).catch(()=>{});
-      lobby.onPeers(ch => this.renderLobby(ch.peers), () => {
-        lobbyView.hidden = true;
-        onlineNoteEl.textContent = '온라인 연결을 사용할 수 없습니다.';
-      });
+      // The public list is optional: while it connects (or if it can't),
+      // creating a room and joining by code/link still work.
+      const lobbyNote = text => { lobbyCountEl.textContent = ''; document.getElementById('roomCount').textContent = '';
+        roomListEl.textContent = ''; const d = document.createElement('div'); d.className = 'room-empty'; d.textContent = text; roomListEl.appendChild(d); };
+      lobby.onPeers(ch => ch.ready === false ? lobbyNote('공개 방 목록을 불러오는 중…') : this.renderLobby(ch.peers),
+        () => lobbyNote('공개 방 목록을 불러오지 못했어요. 방 만들기와 코드 입장은 그대로 쓸 수 있어요.'));
       document.getElementById('hostBtn').addEventListener('click', () => {
         let code = '';
         for(let i=0;i<5;i++) code += ROOM_ALPHABET[Math.floor(Math.random()*ROOM_ALPHABET.length)];
