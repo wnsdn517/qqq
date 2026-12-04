@@ -156,7 +156,7 @@ dialog.howto[open] { animation: fadeUp .28s cubic-bezier(.2,.8,.2,1); }
 /* board pieces */
 .move-dot { fill: var(--dot); opacity: .85; pointer-events: none; }
 .wall-ghost { fill: var(--wall); pointer-events: none; }
-.wall-ghost.pending { opacity: .9; animation: pend 1s ease-in-out infinite alternate; }
+.wall-ghost.pending { fill: var(--p1); opacity: .9; animation: pend 1s ease-in-out infinite alternate; }
 @keyframes pend { from { opacity: .45; } to { opacity: .95; } }
 
 /* ---------- control rail ---------- */
@@ -208,7 +208,38 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
 .log .mv.s0 i { background: var(--p1); } .log .mv.s1 i { background: var(--p2); }
 .log-empty { color: var(--dim); font-size: 13px; grid-column: 1 / -1; }
 
+/* action bar: questions that need an answer (wall confirm, undo / rematch requests) */
+/* desktop: over the board's bottom edge; phones: just under the board, never over the pieces */
+.actbar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 5; width: max-content; max-width: 100%;
+  display: flex; align-items: center; gap: 10px; justify-content: center; white-space: nowrap;
+  padding: 6px 6px 6px 16px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-lg);
+  font-size: 14px; font-weight: 600; animation: barIn .26s cubic-bezier(.2,.8,.2,1); }
+.actbar[hidden] { display: none; }
+.act-btns { display: flex; gap: 6px; }
+.act-btns .btn { min-height: 44px; padding: 0 14px; }
+@keyframes barIn { from { opacity: 0; transform: translate(-50%, 10px); } }
+.resume { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 14px; margin-bottom: 12px; border-radius: 14px;
+  background: var(--p1-soft); border: 1px solid var(--p1); animation: fadeUp .28s cubic-bezier(.2,.8,.2,1); }
+.resume[hidden] { display: none; }
+.resume > div { flex: 1; display: flex; flex-direction: column; line-height: 1.35; font-size: 14px; }
+.resume > div span { font-size: 12.5px; color: var(--dim); }
+.resume .icon-btn { width: 36px; min-height: 36px; background: transparent; border-color: transparent; color: var(--dim); }
+/* focus: your turn glows around the board; a finished game dims it */
+.board-wrap::after { content: ''; position: absolute; inset: 0; border-radius: 3.6%; pointer-events: none; opacity: 0;
+  box-shadow: 0 0 0 2px var(--p1), 0 0 34px -6px var(--p1); transition: opacity .35s; }
+.board-wrap.myturn::after { opacity: .7; }
+.board-wrap.over #board { filter: saturate(.55); transition: filter .5s; }
+#overlay { background: radial-gradient(closest-side, color-mix(in srgb, var(--bg) 55%, transparent), transparent); animation: fadeIn .35s ease; }
+@keyframes fadeIn { from { opacity: 0; } }
+.land { fill: none; stroke-width: 2.5; animation: land .55s ease-out both; transform-box: fill-box; transform-origin: center; pointer-events: none; }
+@keyframes land { from { transform: scale(.55); opacity: .75; } to { transform: scale(1.35); opacity: 0; } }
+.sticks i { transition: background .35s, transform .35s; }
+.sticks i.used { transform: scaleY(.55); }
+#board { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+
 @media (max-width: 900px) {
+  .actbar { bottom: auto; top: calc(100% + 8px); }
+  .rail .game-actions { order: -1; margin-top: 60px; }
   .app { grid-template-columns: minmax(0,1fr); }
   .rail { position: static; }
 }
@@ -257,12 +288,15 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     <div class="board-wrap">
       <div class="toast" id="toast" role="status"></div>
       <svg id="board" viewBox="0 0 524 524" role="img" aria-label="쿼리도 보드"></svg>
+      <div class="actbar" id="actBar" hidden role="alertdialog" aria-live="assertive">
+        <span id="actText"></span><div class="act-btns" id="actBtns"></div>
+      </div>
       <div class="overlay" id="invite" hidden>
         <div class="card invite-card">
-          <span class="invite-wait">상대를 기다리는 중</span>
+          <span class="invite-wait" id="inviteWait">상대를 기다리는 중</span>
           <div class="invite-code" id="inviteCode"></div>
           <button class="btn primary wide" id="inviteCopy">초대 링크 복사</button>
-          <p>친구가 링크를 열거나 로비에서 이 방을 누르면 바로 시작돼요.</p>
+          <p id="inviteSub">친구가 링크를 열거나 로비에서 이 방을 누르면 바로 시작돼요.</p>
         </div>
       </div>
       <div class="overlay" id="overlay" hidden>
@@ -288,13 +322,18 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>
         </button>
       </div>
-      <p class="hint">칸 가운데를 누르면 이동, 칸 사이 홈을 누르면 벽입니다. 모바일은 한 번 더 눌러야 설치돼요.</p>
+      <p class="hint">칸 가운데를 누르면 이동, 칸 사이 홈을 누르면 벽이에요. 터치에서는 미리보기가 뜨면 설치를 누르거나 한 번 더 탭하세요.</p>
     </section>
 
     <section class="panel" id="onlineCard" hidden>
       <h3>친구와 온라인 <span id="lobbyCount"></span></h3>
       <div class="online-note" id="onlineNote">온라인 연결 확인 중…</div>
       <div id="lobbyView" hidden>
+        <div class="resume" id="resumeCard" hidden>
+          <div><b>진행 중인 게임</b><span id="resumeInfo"></span></div>
+          <button class="btn icon-btn" id="resumeDrop" aria-label="이어하기 지우기" title="지우기">✕</button>
+          <button class="btn primary" id="resumeBtn">이어하기</button>
+        </div>
         <div class="row">
           <input id="nickInput" class="txt" placeholder="닉네임" maxlength="16" autocomplete="off">
         </div>
@@ -321,7 +360,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
       </div>
     </section>
 
-    <div class="row">
+    <div class="row game-actions">
       <button class="btn" id="undoBtn" style="flex:1">무르기</button>
       <button class="btn primary" id="newGameBtn" style="flex:2">새 게임</button>
     </div>
@@ -551,12 +590,15 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
       let nodes=0, aborted=false, canAbort=false, rootBest=null;
       const fieldsAt = ply => { while(fieldBufs.length<=ply) fieldBufs.push([new Int16Array(NCELL), new Int16Array(NCELL)]); return fieldBufs[ply]; };
       const ttKey = () => (g.k1 & 0x1fffff) * 4294967296 + (g.k2>>>0);
-      // Positions already seen (game so far + current search line): going
-      // back to one is scored as a loss of tempo for whoever did it, so the
-      // search stops shuffling between equivalent positions.
+      // Positions already seen (game so far + current search line). Going
+      // back to one is scored as that position's own evaluation minus a
+      // small fee per earlier visit, charged to whoever went back: a retreat
+      // that is really better still gets played, but shuffling between
+      // equal positions costs more each time, so the AI never loops.
+      // (A flat -300 here made it dump walls rather than step back.)
       const seen=new Map();
       if(opts.rep){ for(const k of (history||[])) seen.set(k,(seen.get(k)||0)+1); }
-      const REP_SCORE = 300;
+      const REP_PEN = opts.repPen ?? 15;
       const WALL_VALUE = opts.wallTable || [0,9,17,24,30,35,39,42,44,46,48];
 
       function evaluate(f, pl){
@@ -754,7 +796,10 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
         const pl=g.turn, op=1-pl;
         if(atGoal(g,op)) return -WIN + ply;
         const key=ttKey();
-        if(ply>0 && seen.has(key)) return REP_SCORE;
+        if(ply>0 && seen.has(key)){
+          const f=fieldsAt(ply); distField(g,0,f[0]); distField(g,1,f[1]);
+          return evaluate(f,pl) + REP_PEN*seen.get(key);
+        }
         const te=TT.get(key);
         let ttMove=null;
         if(te){
@@ -898,6 +943,8 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   let moveList = [];          // [seat, mv] in order, for undo
   let winP0 = 0.5;            // live win chance for seat 0
   let toastTimer = null;
+  let resigned = null;        // seat that resigned this game (online)
+  function resultWinner(){ const w = winner(state); return w!==null ? w : resigned!==null ? 1-resigned : null; }
 
   function wallKey(r,c,o){ return r+','+c+','+o; }
   function isMyTurn(){
@@ -979,6 +1026,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     applyMove(state, mv);
     lastMove = {seat, mv, from};
     logMove(seat, mv);
+    if(lastPointerType!=='mouse' && navigator.vibrate) try { navigator.vibrate(seat===mySeat ? 8 : 18); } catch {}
   }
 
 
@@ -1079,7 +1127,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
       if(state.wallsLeft[mySeat] <= 0){ setToast('남은 벽이 없어요'); return; }
       if(!touch) return placeWall(t.r, t.c, t.o);
       pendingWall = {r:t.r, c:t.c, o:t.o};
-      setToast('한 번 더 탭하면 설치');
+      setToast('');
       return render();
     }
     if(hadPending){ setToast(''); render(); }
@@ -1126,6 +1174,8 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
       layer.appendChild(animate(svgEl('circle', {cx:fx, cy:fy, r:CELL*0.12, fill:seatColor(lastMove.seat), opacity:0.3}), 'trail', animAge('trail', moveList.length), 400));
       const [tx,ty] = cellCenter(lastMove.mv.pos.r, lastMove.mv.pos.c);
       layer.appendChild(svgEl('rect', {x:tx-CELL/2, y:ty-CELL/2, width:CELL, height:CELL, rx:8, fill:seatColor(lastMove.seat), opacity:0.12}));
+      const la = animAge('land', moveList.length);
+      if(la < 550){ const ring = svgEl('circle', {cx:tx, cy:ty, r:CELL*0.36, class:'land', stroke:seatColor(lastMove.seat)}); ring.style.animationDelay = `${300 - la}ms`; layer.appendChild(ring); }
     }
 
     for(let r=0;r<WALL;r++) for(let c=0;c<WALL;c++){
@@ -1187,6 +1237,43 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
         layer.appendChild(ring);
       }
     }
+    updateActBar();
+  }
+
+  // One bar over the bottom of the board for anything that needs an answer.
+  const actBar = document.getElementById('actBar'), actText = document.getElementById('actText'), actBtns = document.getElementById('actBtns');
+  let askKey = null;
+  function ask(key, text, buttons){
+    if(askKey===key) return;
+    askKey = key;
+    actText.textContent = text;
+    actBtns.textContent = '';
+    for(const [label, fn, primary] of buttons){
+      const b = document.createElement('button');
+      b.className = 'btn' + (primary ? ' primary' : '');
+      b.textContent = label;
+      b.addEventListener('click', fn);
+      actBtns.appendChild(b);
+    }
+    actBar.hidden = false;
+  }
+  function hideAsk(){ askKey = null; actBar.hidden = true; }
+  function updateActBar(){
+    const o = mode==='online' && online.room ? online.pendingAsk() : null;
+    if(o) return ask(o.key, o.text, o.buttons);
+    if(pendingWall && isMyTurn()){
+      const w = pendingWall;
+      return ask('wall:' + wallKey(w.r, w.c, w.o), '이 벽을 놓을까요?', [
+        ['방향', () => {
+          const o2 = w.o==='H' ? 'V' : 'H';
+          if(legalWallSet.has(wallKey(w.r, w.c, o2))){ pendingWall = {r:w.r, c:w.c, o:o2}; render(); }
+          else setToast('그 방향으로는 놓을 수 없어요');
+        }],
+        ['취소', () => { pendingWall = null; render(); }],
+        ['설치', () => { pendingWall = null; placeWall(w.r, w.c, w.o); }, true],
+      ]);
+    }
+    hideAsk();
   }
 
   function renderSticks(el, n){
@@ -1204,7 +1291,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     labelOppEl.textContent = mySeat===-1 ? (online.nicks[1] || 'P2') : oppName;
     renderSticks(wallsYouEl, state.wallsLeft[meSeat]);
     renderSticks(wallsAiEl, state.wallsLeft[1-meSeat]);
-    const w = winner(state);
+    const w = resultWinner();
     barYou.classList.toggle('active', !gameOver && state.turn===meSeat);
     barOpp.classList.toggle('active', !gameOver && state.turn!==meSeat);
     stateYouEl.className = ''; stateOppEl.className = '';
@@ -1216,36 +1303,60 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     } else if(aiThinking){
       stateOppEl.textContent = '생각 중'; stateOppEl.classList.add('think');
     } else {
-      stateOppEl.textContent = mode==='online' && mySeat>=0 && !online.oppPresent ? '입장 대기' : '차례';
+      stateOppEl.textContent = mode==='online' && mySeat>=0 && !online.oppPresent ? (online.moves.length ? '연결 끊김' : '입장 대기') : '차례';
     }
     const dMe = shortestDist(state, meSeat), dOp = shortestDist(state, 1-meSeat);
     distYouEl.textContent = gameOver ? '' : `${dMe}칸`;
     distOppEl.textContent = gameOver ? '' : `${dOp}칸`;
     if(gameOver){ winP0 = w===0 ? 1 : 0; }
     renderEval();
-    undoBtn.disabled = mode!=='ai' || moveList.length===0;
+    const newBtn = document.getElementById('newGameBtn');
+    if(mode==='online'){
+      undoBtn.textContent = online.undoReq ? '요청 중' : '무르기 신청';
+      undoBtn.disabled = !online.canUndo();
+      newBtn.textContent = gameOver ? (online.rematchWant ? '상대 수락 대기' : '재대결 신청') : '기권';
+      newBtn.disabled = mySeat<0 || (gameOver ? online.rematchWant || !online.oppPresent : !online.moves.length);
+    } else {
+      undoBtn.textContent = '무르기'; undoBtn.disabled = moveList.length===0;
+      newBtn.textContent = '새 게임'; newBtn.disabled = false;
+    }
+    document.title = mode==='online' && isMyTurn() ? '내 차례 · 쿼리도' : '쿼리도';
+    const wrap = svg.parentElement;
+    wrap.classList.toggle('myturn', isMyTurn());
+    wrap.classList.toggle('over', gameOver);
 
     overlayEl.hidden = !gameOver;
-    const waiting = mode==='online' && mySeat===0 && !online.oppPresent && !gameOver && !!online.code;
+    const waiting = mode==='online' && mySeat>=0 && !online.oppPresent && !gameOver && !!online.code;
     inviteEl.hidden = !waiting;
-    if(waiting) document.getElementById('inviteCode').textContent = online.code;
+    if(waiting){
+      const back = online.moves.length > 0;
+      document.getElementById('inviteCode').textContent = online.code;
+      document.getElementById('inviteWait').textContent = back ? '상대가 돌아오길 기다리는 중' : '상대를 기다리는 중';
+      document.getElementById('inviteSub').textContent = back
+        ? '연결이 끊겼어요. 상대가 같은 링크나 이어하기로 들어오면 그대로 이어서 둬요.'
+        : '친구가 링크를 열거나 로비에서 이 방을 누르면 바로 시작돼요.';
+    }
     if(gameOver){
       const moves = Math.ceil(logCount/2);
       if(mySeat===-1){
         document.getElementById('overlayTitle').textContent = `${w===0 ? labelYouEl.textContent : labelOppEl.textContent} 승리`;
         document.getElementById('overlaySub').textContent = `${moves}수 만에 끝났습니다.`;
       } else {
-        document.getElementById('overlayTitle').textContent = w===mySeat ? '승리!' : '패배';
-        document.getElementById('overlaySub').textContent = w===mySeat
-          ? `${moves}수 만에 건너편에 닿았습니다.` : `${oppName}이(가) 먼저 도착했습니다.`;
+        const byResign = resigned!==null;
+        document.getElementById('overlayTitle').textContent = w===mySeat ? (byResign ? '기권승' : '승리!') : (byResign ? '기권패' : '패배');
+        document.getElementById('overlaySub').textContent = byResign
+          ? (w===mySeat ? `${oppName}이(가) 기권했습니다.` : '기권으로 이 판을 내줬습니다.')
+          : w===mySeat ? `${moves}수 만에 건너편에 닿았습니다.` : `${oppName}이(가) 먼저 도착했습니다.`;
       }
-      document.getElementById('overlayBtn').hidden = mySeat===-1;
-      document.getElementById('overlayBtn').textContent = mode==='online' ? '재대결' : '다시 하기';
+      const ob = document.getElementById('overlayBtn');
+      ob.hidden = mySeat===-1;
+      ob.textContent = mode==='online' ? (online.rematchWant ? '상대 수락 대기' : '재대결 신청') : '다시 하기';
+      ob.disabled = mode==='online' && (online.rematchWant || !online.oppPresent);
     }
   }
 
   function checkWinner(){
-    const w = winner(state);
+    const w = resultWinner();
     if(w!==null){ gameOver = true; }
     return w;
   }
@@ -1308,6 +1419,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   function resetBoard(){
     state = newState();
     gameOver = false;
+    resigned = null;
     aiThinking = false;
     pawnSelected = false;
     pendingWall = null;
@@ -1323,13 +1435,16 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   }
 
   function newGame(){
-    if(mode==='online') online.rematch();
-    else resetBoard();
+    if(mode!=='online') return resetBoard();
+    if(mySeat<0) return;
+    if(gameOver) return online.requestRematch();
+    if(online.moves.length){ online.confirmResign = true; refreshAll(); }
   }
   document.getElementById('newGameBtn').addEventListener('click', newGame);
   // Undo back to your previous turn (AI mode only): replay all but the
   // trailing AI reply and your move.
   undoBtn.addEventListener('click', () => {
+    if(mode==='online') return online.requestUndo();
     if(mode!=='ai' || !moveList.length) return;
     const keep = moveList.slice();
     if(keep.length && keep[keep.length-1][0]!==mySeat) keep.pop();
@@ -1413,6 +1528,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     let me = {}, peer = null, hubConn = null, isHub = false, closed = false, fails = 0;
     const members = new Map();          // hub only: conn.peer -> {id, presence, conn}
     let list = [];                      // client only: last roster from the hub
+    let lastHub = 0, beat = null;
     const listeners = new Set(), errListeners = new Set();
     const roster = () => isHub
       ? [{id: myId, presence: me}, ...[...members.values()].filter(m => m.presence).map(m => ({id: m.id, presence: m.presence}))]
@@ -1436,7 +1552,9 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
           p.on('connection', c => {
             c.on('data', d => {
               if(!d || typeof d!=='object') return;
-              if(d.t==='hello' || d.t==='p'){ members.set(c.peer, {id: String(d.id), presence: d.presence || {}, conn: c}); broadcast(); }
+              const m = members.get(c.peer);
+              if(m) m.seen = Date.now();
+              if(d.t==='hello' || d.t==='p'){ members.set(c.peer, {id: String(d.id), presence: d.presence || {}, conn: c, seen: Date.now()}); broadcast(); }
             });
             const drop = () => { if(members.delete(c.peer)) broadcast(); };
             c.on('close', drop); c.on('error', drop);
@@ -1460,11 +1578,11 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
           peer = p; isHub = false;
           const c = p.connect(hubId, {reliable: true, serialization: 'json'});
           c.on('open', () => {
-            hubConn = c; fails = 0;
+            hubConn = c; fails = 0; lastHub = Date.now();
             c.send({t:'hello', id: myId, presence: me});
             if(!settled){ settled = true; clearTimeout(timer); resolve(); }
           });
-          c.on('data', d => { if(d && d.t==='peers' && Array.isArray(d.list)){ list = d.list; emit(); } });
+          c.on('data', d => { lastHub = Date.now(); if(d && d.t==='peers' && Array.isArray(d.list)){ list = d.list; emit(); } });
           c.on('close', () => { if(hubConn===c) retry(); });
         });
         p.on('error', e => {
@@ -1475,6 +1593,22 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
         });
       });
     }
+    // Heartbeat: a closed tab often never fires 'close' on WebRTC channels,
+    // so members (and the hub) that go quiet for 7s count as gone.
+    beat = setInterval(() => {
+      if(closed) return clearInterval(beat);
+      const now = Date.now();
+      if(isHub){
+        let dropped = false;
+        for(const [k, m] of members) if(now - (m.seen || now) > 7000){ members.delete(k); try { m.conn.close(); } catch {} dropped = true; }
+        if(dropped) broadcast();
+        for(const m of members.values()) if(m.conn.open) m.conn.send({t:'ping'});
+      } else if(hubConn){
+        if(now - lastHub > 8000) retry();
+        else if(hubConn.open) hubConn.send({t:'ping'});
+      }
+    }, 2000);
+    addEventListener('pagehide', () => { try { peer?.destroy(); } catch {} });
     const room = {
       presence(patch){
         Object.assign(me, patch);
@@ -1488,14 +1622,24 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
         return () => { listeners.delete(cb); if(onErr) errListeners.delete(onErr); };
       },
       join: n => p2pRoom(n),
-      leave(){ closed = true; listeners.clear(); errListeners.clear(); try { peer?.destroy(); } catch {} return Promise.resolve(); },
+      leave(){ closed = true; clearInterval(beat); listeners.clear(); errListeners.clear(); try { peer?.destroy(); } catch {} return Promise.resolve(); },
     };
     return connect().then(() => room);
   }
 
+  // Presence in a game room: {nick, seat, gid, ver, moves, resign, rematch, undoReq, undoNo}.
+  //   gid      game number; a higher one (both asked for a rematch) resets the board
+  //   ver      bumps when an undo is accepted; a higher ver replaces the move list
+  //   resign   = gid when that player resigned this game
+  //   rematch  = gid when that player wants another game after this one
+  //   undoReq  {id, n}: wants to take back their last move while the game has n moves
+  //   undoNo   id of an undo request that player declined
+  const RESUME_KEY = 'qqq-resume';
   const online = {
-    lobby: null, room: null, code: null, gid: 0, moves: [],
-    oppPresent: false, oppNick: '', nicks: ['', ''], seatTimer: null, unsub: [],
+    lobby: null, room: null, code: null, gid: 0, ver: 0, moves: [],
+    oppPresent: false, oppNick: '', oppP: null, nicks: ['', ''], seatTimer: null, unsub: [],
+    wantSeat: null, myResign: false, rematchWant: false, undoReq: null, undoNo: null, answered: null,
+    confirmResign: false, retries: 0, everSawOpp: false,
 
     nick(){
       const n = nickInput.value.trim().slice(0,16);
@@ -1507,7 +1651,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
       nickInput.addEventListener('change', () => {
         try { localStorage.setItem('qqq-nick', nickInput.value.trim()); } catch {}
         this.lobby?.presence({nick: this.nick()}).catch(()=>{});
-        this.room?.presence({nick: this.nick()}).catch(()=>{});
+        this.publish();
       });
       let lobby = null;
       try { lobby = window.claude?.use ? await window.claude.use('room') : null; } catch { lobby = null; }
@@ -1550,9 +1694,48 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
         if(!/^[a-z0-9]{3,12}$/.test(code)){ setToast('방 코드를 확인하세요.'); return; }
         this.enter(code, false);
       });
-      document.getElementById('leaveBtn').addEventListener('click', () => this.leave());
+      document.getElementById('leaveBtn').addEventListener('click', () => {
+        const inGame = this.moves.length && !gameOver && mySeat>=0;
+        this.leave();
+        if(inGame) setToast('로비의 이어하기로 언제든 돌아올 수 있어요');
+      });
+      document.getElementById('resumeBtn').addEventListener('click', () => {
+        const s = this.loadSave();
+        if(s){ showTab('online'); this.enter(s.code, false, s); }
+        else this.renderResume();
+      });
+      document.getElementById('resumeDrop').addEventListener('click', () => { this.dropSave(); this.renderResume(); });
+      this.renderResume();
       const invited = new URLSearchParams(location.search).get('room');
-      if(invited && /^[a-z0-9]{3,12}$/.test(invited)){ showTab('online'); this.enter(invited, false); }
+      if(invited && /^[a-z0-9]{3,12}$/.test(invited)){
+        const s = this.loadSave();
+        showTab('online');
+        this.enter(invited, false, s && s.code===invited ? s : null);
+      }
+    },
+
+    // ---- resume after a disconnect / reload ----
+    loadSave(){
+      try {
+        const s = JSON.parse(localStorage.getItem(RESUME_KEY) || 'null');
+        if(!s || typeof s.code!=='string' || !/^[a-z0-9]{3,12}$/.test(s.code) || !Array.isArray(s.moves)) return null;
+        if(!(s.seat===0 || s.seat===1) || Date.now() - (s.t||0) > 24*3600e3) return null;
+        return s;
+      } catch { return null; }
+    },
+    dropSave(){ try { localStorage.removeItem(RESUME_KEY); } catch {} },
+    save(){
+      if(mySeat===null || mySeat<0 || !this.code) return;
+      try {
+        if(this.moves.length && !gameOver)
+          localStorage.setItem(RESUME_KEY, JSON.stringify({code: this.code, seat: mySeat, gid: this.gid, ver: this.ver, moves: this.moves, opp: this.oppNick, t: Date.now()}));
+        else this.dropSave();
+      } catch {}
+    },
+    renderResume(){
+      const s = this.loadSave(), card = document.getElementById('resumeCard');
+      card.hidden = !s || (!!this.room && this.code===s.code);
+      if(s) document.getElementById('resumeInfo').textContent = `${s.opp ? s.opp + ' 님과 · ' : ''}방 ${s.code} · ${s.moves.length}수째`;
     },
 
     renderLobby(peers){
@@ -1582,30 +1765,48 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
       }
     },
 
-    async enter(code, asHost){
+    resetGame(gid){
+      this.gid = gid; this.ver = 0; this.moves = [];
+      this.myResign = false; this.rematchWant = false; this.undoReq = null; this.undoNo = null; this.answered = null; this.confirmResign = false;
+      resetBoard();
+    },
+
+    async enter(code, asHost, resume){
       if(this.room) await this.leave(true);
       let room;
       try { room = await this.lobby.join('q-' + code); }
       catch(e){ setToast('방에 들어가지 못했습니다. 잠시 후 다시 시도하세요.'); return; }
-      this.room = room; this.code = code; this.gid = 0; this.moves = [];
-      this.oppPresent = false; this.oppNick = ''; this.nicks = ['', ''];
+      this.room = room; this.code = code;
+      this.oppPresent = false; this.oppNick = ''; this.oppP = null; this.nicks = ['', '']; this.everSawOpp = false;
       mode = 'online';
       mySeat = asHost ? 0 : null;
       roomCodeEl.textContent = code;
       lobbyView.hidden = true; gameView.hidden = false;
-      resetBoard();
+      this.resetGame(resume ? (resume.gid|0) : 0);
+      this.wantSeat = resume ? resume.seat : null;
+      if(resume){ this.ver = resume.ver|0; this.moves = resume.moves.slice(0, MAX_MOVES); this.replay(); }
       if(asHost){
         this.takeSeat(0);
         this.lobby.presence({host: code, open: true, pub: document.getElementById('pubToggle').checked}).catch(()=>{});
       } else {
-        // Wait briefly for the host's presence to arrive; if nobody is in
-        // the room, this player becomes the host (seat 0).
-        this.seatTimer = setTimeout(() => { if(mySeat===null) this.takeSeat(0); }, 2500);
+        // Wait briefly for the others' presence; if nobody is in the room,
+        // this player takes their old seat (resume) or becomes the host.
+        this.seatTimer = setTimeout(() => { if(mySeat===null) this.takeSeat(this.wantSeat ?? 0); }, 2500);
       }
-      this.unsub.push(room.onPeers(ch => this.sync(ch.peers), () => {
-        setToast('연결이 끊겼습니다.');
+      this.unsub.push(room.onPeers(ch => this.sync(ch.peers), () => this.lost()));
+    },
+
+    // Our own connection dropped: keep the game and quietly rejoin.
+    async lost(){
+      const code = this.code, snap = mySeat>=0 ? {code, seat: mySeat, gid: this.gid, ver: this.ver, moves: this.moves.slice()} : null;
+      await this.leave(true);
+      if(code && this.retries++ < 3){
+        setToast('연결이 끊겨 다시 연결하는 중…');
+        setTimeout(() => { if(!this.room && mode==='online') this.enter(code, false, snap); }, 1500);
+      } else {
         this.leave();
-      }));
+        setToast('연결이 끊겼어요. 로비의 이어하기로 돌아올 수 있어요.');
+      }
     },
 
     takeSeat(seat){
@@ -1618,7 +1819,79 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
 
     publish(){
       if(!this.room) return;
-      this.room.presence({nick: this.nick(), seat: mySeat===null ? -1 : mySeat, gid: this.gid, moves: this.moves.slice()}).catch(()=>{});
+      this.room.presence({
+        nick: this.nick(), seat: mySeat===null ? -1 : mySeat, gid: this.gid, ver: this.ver, moves: this.moves.slice(),
+        resign: this.myResign ? this.gid : null, rematch: this.rematchWant ? this.gid : null,
+        undoReq: this.undoReq, undoNo: this.undoNo,
+      }).catch(()=>{});
+      this.save();
+    },
+
+    // Rebuild the board from this.moves (after an undo or a resume).
+    replay(){
+      const keep = resigned;
+      resetBoard();
+      const good = [];
+      for(const code of this.moves){
+        const mv = decodeMove(code);
+        if(!mv || !isLegal(state, mv)) break;
+        commit(state.turn, mv); good.push(code);
+      }
+      this.moves = good;
+      resigned = keep;
+      checkWinner();
+      setTimeout(analyze, 0);
+    },
+
+    // Undo goes back to the requester's previous turn: the largest length
+    // below n at which it is their move (moves alternate from seat 0).
+    undoTarget(seat, n){ let L = n - 1; while(L >= 0 && L % 2 !== seat) L--; return L; },
+    canUndo(){
+      return mySeat>=0 && this.oppPresent && !gameOver && !this.undoReq && this.undoTarget(mySeat, this.moves.length) >= 0;
+    },
+    requestUndo(){
+      if(!this.canUndo()) return;
+      this.undoReq = {id: Math.random().toString(36).slice(2, 10), n: this.moves.length};
+      this.publish(); refreshAll();
+    },
+    answerUndo(req, yes){
+      this.answered = req.id;
+      if(yes){
+        const L = this.undoTarget(1 - mySeat, this.moves.length);
+        if(L >= 0){ this.moves = this.moves.slice(0, L); this.ver += 1; this.replay(); setToast('무르기를 받아줬어요'); }
+      } else this.undoNo = req.id;
+      this.publish(); refreshLegalWalls(); refreshAll();
+    },
+    resign(){
+      this.confirmResign = false;
+      if(gameOver || mySeat<0) return refreshAll();
+      this.myResign = true; resigned = mySeat;
+      checkWinner();
+      this.publish(); refreshLegalWalls(); refreshAll();
+    },
+    requestRematch(){
+      if(!gameOver || mySeat<0 || this.rematchWant) return;
+      this.rematchWant = true;
+      if(this.oppP && this.oppP.rematch===this.gid){ this.resetGame(this.gid + 1); }
+      this.publish(); refreshAll();
+    },
+
+    // What the action bar should ask right now (null: nothing).
+    pendingAsk(){
+      if(mySeat===null || mySeat<0) return null;
+      const opp = this.oppP, name = this.oppNick || '상대';
+      if(this.confirmResign && !gameOver) return {key: 'resign', text: '기권하면 이 판은 패배로 끝나요.', buttons: [
+        ['계속 두기', () => { this.confirmResign = false; refreshAll(); }],
+        ['기권', () => this.resign(), true]]};
+      const req = opp && opp.gid===this.gid && opp.undoReq;
+      if(req && !gameOver && req.n===this.moves.length && req.id!==this.answered) return {key: 'undo:' + req.id, text: `${name} 님이 무르기를 요청했어요`, buttons: [
+        ['거절', () => this.answerUndo(req, false)],
+        ['수락', () => this.answerUndo(req, true), true]]};
+      if(gameOver && opp && opp.rematch===this.gid && !this.rematchWant) return {key: 'rm:' + this.gid, text: `${name} 님이 재대결을 원해요`, buttons: [
+        ['수락', () => this.requestRematch(), true]]};
+      if(this.undoReq) return {key: 'myundo:' + this.undoReq.id, text: '무르기 요청 중…', buttons: [
+        ['취소', () => { this.undoReq = null; this.publish(); refreshAll(); }]]};
+      return null;
     },
 
     sync(peers){
@@ -1627,7 +1900,8 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
       const players = others.filter(p => p.presence.seat===0 || p.presence.seat===1);
       if(mySeat===null){
         const taken = new Set(players.map(p => p.presence.seat));
-        if(taken.has(0) && !taken.has(1)) this.takeSeat(1);
+        if(this.wantSeat!==null && !taken.has(this.wantSeat)) this.takeSeat(this.wantSeat);
+        else if(taken.has(0) && !taken.has(1)) this.takeSeat(1);
         else if(taken.has(0) && taken.has(1)) this.takeSeat(-1);
         else if(taken.has(1) && !taken.has(0)) this.takeSeat(0);
         else return; // nobody here yet; timer decides
@@ -1636,18 +1910,35 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
       for(const p of players) this.nicks[p.presence.seat] = String(p.presence.nick || '').slice(0,16);
       if(mySeat>=0) this.nicks[mySeat] = this.nick();
       const opp = mySeat>=0 ? players.find(p => p.presence.seat===1-mySeat) : null;
+      const was = this.oppPresent;
       this.oppPresent = !!opp;
-      this.oppNick = opp ? (this.nicks[1-mySeat] || '상대') : '';
+      this.oppP = opp ? opp.presence : null;
+      this.oppNick = opp ? (this.nicks[1-mySeat] || '상대') : this.oppNick;
+      if(this.oppPresent) this.retries = 0;
+      if(was && !this.oppPresent && this.moves.length && !gameOver) setToast('상대 연결이 끊겼어요. 돌아오면 이어서 둬요.');
+      if(!was && this.oppPresent && this.everSawOpp && this.moves.length && !gameOver) setToast('상대가 돌아왔어요');
+      if(!was && this.oppPresent && !this.everSawOpp && this.moves.length && !gameOver) setToast('이어서 둡니다');
+      this.everSawOpp = this.everSawOpp || this.oppPresent;
 
-      // A higher game id means someone asked for a rematch.
+      // A higher game id means both asked for a rematch.
       let maxGid = this.gid;
       for(const p of players) if(Number.isInteger(p.presence.gid) && p.presence.gid>maxGid) maxGid = p.presence.gid;
-      if(maxGid>this.gid){ this.gid = maxGid; this.moves = []; resetBoard(); this.publish(); }
+      let changed = false;
+      if(maxGid>this.gid){ this.resetGame(maxGid); changed = true; }
 
-      // Adopt the longest valid continuation of our move list.
+      // An accepted undo (higher version) replaces the move list.
       for(const p of players){
-        const list = p.presence.moves;
-        if(p.presence.gid!==this.gid || !Array.isArray(list) || list.length<=this.moves.length || list.length>MAX_MOVES) continue;
+        const pr = p.presence;
+        if(pr.gid!==this.gid || !Number.isInteger(pr.ver) || pr.ver<=this.ver || !Array.isArray(pr.moves) || pr.moves.length>MAX_MOVES) continue;
+        this.ver = pr.ver; this.moves = pr.moves.slice();
+        if(this.undoReq){ this.undoReq = null; setToast('상대가 무르기를 받아줬어요'); }
+        this.replay(); changed = true;
+      }
+
+      // Otherwise adopt the longest valid continuation of our move list.
+      for(const p of players){
+        const pr = p.presence, list = pr.moves;
+        if(pr.gid!==this.gid || (pr.ver|0)!==this.ver || !Array.isArray(list) || list.length<=this.moves.length || list.length>MAX_MOVES) continue;
         if(!this.moves.every((m,i) => list[i]===m)) continue;
         const extra = list.slice(this.moves.length);
         const t = cloneState(state);
@@ -1664,10 +1955,24 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
         for(const [seat, mv] of applied) commit(seat, mv);
         if(applied.length) setTimeout(analyze, 0);
         this.moves = list.slice();
-        checkWinner();
-        if(mySeat>=0) this.publish();
+        changed = true;
       }
 
+      // Resignations.
+      for(const p of players){
+        if(p.presence.gid===this.gid && p.presence.resign===this.gid && resigned===null){ resigned = p.presence.seat; changed = true; }
+      }
+      checkWinner();
+
+      // My undo request: answered with "no", or overtaken by a new move.
+      if(this.undoReq){
+        if(this.undoReq.n!==this.moves.length || gameOver){ this.undoReq = null; changed = true; }
+        else if(opp && opp.presence.gid===this.gid && opp.presence.undoNo===this.undoReq.id){ this.undoReq = null; changed = true; setToast('상대가 무르기를 거절했어요'); }
+      }
+      // Both want a rematch: start the next game (both sides land on gid+1).
+      if(gameOver && this.rematchWant && opp && opp.presence.rematch===this.gid){ this.resetGame(this.gid + 1); changed = true; }
+
+      if(changed && mySeat>=0) this.publish(); else this.save();
       if(mySeat===0) this.lobby.presence({open: !this.oppPresent && this.moves.length===0}).catch(()=>{});
       refreshLegalWalls();
       refreshAll();
@@ -1675,13 +1980,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
 
     pushMove(code){
       this.moves.push(code);
-      this.publish();
-    },
-
-    rematch(){
-      if(mySeat<0) return;
-      this.gid += 1; this.moves = [];
-      resetBoard();
+      this.undoReq = null;
       this.publish();
     },
 
@@ -1696,10 +1995,11 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
       if(silent) return;
       if(location.search.includes('room=')) history.replaceState(null, '', location.pathname);
       mode = 'ai'; mySeat = 0;
-      this.oppPresent = false; this.oppNick = '';
+      this.oppPresent = false; this.oppNick = ''; this.oppP = null; this.confirmResign = false;
       applyRotation();
       lobbyView.hidden = false; gameView.hidden = true;
       resetBoard();
+      this.renderResume();
     },
   };
 

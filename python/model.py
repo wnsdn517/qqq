@@ -57,10 +57,10 @@ class ResidualBlock(nn.Module):
 
 
 class QuoridorNet(nn.Module):
-    def __init__(self, channels: int = 64, num_blocks: int = 6):
+    def __init__(self, channels: int = 64, num_blocks: int = 6, in_channels: int = IN_CHANNELS):
         super().__init__()
         self.stem = nn.Sequential(
-            nn.Conv2d(IN_CHANNELS, channels, 3, padding=1),
+            nn.Conv2d(in_channels, channels, 3, padding=1),
             nn.BatchNorm2d(channels),
             nn.ReLU(),
         )
