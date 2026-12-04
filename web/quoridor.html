@@ -68,31 +68,12 @@ h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacin
 
 /* ---------- board column ---------- */
 .table { display: flex; flex-direction: column; gap: 12px; align-items: center; }
-/* One scoreboard card: the win chance is the split between the two halves
-   (your colour fills from the left, the opponent's from the right). */
-@property --win { syntax: '<percentage>'; inherits: true; initial-value: 50%; }
-.score { --win: 50%; container: score / inline-size; position: relative; width: 100%; max-width: var(--board-max);
-  display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); overflow: hidden;
-  border-radius: var(--radius); border: 1px solid var(--line); box-shadow: var(--shadow);
-  background: linear-gradient(90deg, var(--p1-soft) 0 var(--win), var(--p2-soft) var(--win) 100%), var(--surface);
-  transition: --win .7s cubic-bezier(.2,.8,.2,1); }
-.win-split { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; pointer-events: none;
-  background: linear-gradient(90deg, var(--p1) 0 var(--win), var(--p2) var(--win) 100%); }
-.seat-bar { position: relative; display: flex; align-items: center; gap: 10px; padding: 10px 14px 13px; }
+/* Players sit on either side of the board, like chess apps: the opponent
+   above, you below, nothing boxed. The walls box on the right plays the part
+   of a chess clock: the side to move has it filled in its own colour. */
+.score { container: score / inline-size; width: 100%; max-width: var(--board-max); display: flex; flex-direction: column; gap: 8px; }
+.seat-bar { position: relative; display: flex; align-items: center; gap: 10px; padding: 0 2px; min-height: 44px; }
 .seat-bar.you { --c: var(--p1); } .seat-bar.opp { --c: var(--p2); }
-/* whoever is to move sits on a raised tile that glides between the halves:
-   no coloured outline, just a soft lift tinted by that side's colour */
-.seat-bar { z-index: 1; }
-.turn-glider { position: absolute; z-index: 0; top: 5px; bottom: 9px; left: 5px; width: calc(50% - 10px); border-radius: 12px; pointer-events: none;
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
-  box-shadow: 0 1px 2px rgb(0 0 0 / .06), 0 6px 16px -8px color-mix(in srgb, var(--gc, var(--p1)) 70%, transparent);
-  transition: transform .5s cubic-bezier(.3,1.2,.5,1), box-shadow .4s, opacity .3s; }
-.score[data-turn="opp"] .turn-glider { transform: translateX(calc(100% + 10px)); --gc: var(--p2); }
-.score[data-turn="none"] .turn-glider { opacity: 0; }
-.score.decided .win-split { height: 5px; }
-.decided-tag { position: absolute; left: var(--win); bottom: 7px; transform: translateX(-50%); font-size: 10.5px; font-weight: 800;
-  padding: 1px 7px; border-radius: 999px; background: var(--ink); color: var(--bg); opacity: 0; transition: opacity .3s, left .7s cubic-bezier(.2,.8,.2,1); pointer-events: none; white-space: nowrap; }
-.score.decided .decided-tag { opacity: 1; }
 .seat-sub { font-size: 11.5px; font-weight: 700; color: var(--dim); padding: 1px 6px; border-radius: 6px; background: var(--surface-2); margin: 0 4px; vertical-align: 1px; }
 .pct { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--c); }
 /* The seat circle is three stacked discs: while that side thinks they
@@ -113,20 +94,21 @@ h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacin
 @keyframes dotWave { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-110%); } }
 .seat-state .dist { margin: 0 2px; }
 .seat-who { display: flex; flex-direction: column; line-height: 1.3; flex: 1; }
-.seat-bar.opp { flex-direction: row-reverse; } .seat-bar.opp .seat-who { align-items: flex-end; text-align: right; }
-.seat-bar.opp .sticks b { margin: 0 8px 0 0; text-align: left; } .seat-bar.opp .sticks { flex-direction: row-reverse; }
 .seat-name { font-weight: 700; font-size: 15px; white-space: nowrap; display: flex; align-items: center; gap: 5px; min-width: 0; }
-.seat-bar.opp .seat-name { justify-content: flex-end; }
 .seat-name .nm { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .seat-name .seat-sub { flex: none; margin: 0; }
-.seat-state .pct { margin-right: 6px; } .seat-bar.opp .seat-state .pct { margin: 0 0 0 6px; }
+.seat-state .pct { margin-right: 6px; }
 .seat-state { font-size: 12.5px; color: var(--dim); white-space: nowrap; height: 1.3em; overflow: hidden; text-overflow: ellipsis; display: block; }
-.seat-state #stateYou:not(:empty)::before { content: '· '; } .seat-state #stateOpp:not(:empty)::after { content: ' ·'; }
+.seat-state #stateYou:not(:empty)::before, .seat-state #stateOpp:not(:empty)::before { content: '· '; }
 .seat-state #stateYou:empty, .seat-state #stateOpp:empty { display: none; }
-.sticks { display: flex; gap: 3px; align-items: center; flex: none; }
-.sticks i { width: 4px; height: 18px; border-radius: 2px; background: var(--wall); }
+.sticks { flex: none; display: grid; grid-template-columns: repeat(5, 4px) auto; grid-template-rows: 10px 10px; gap: 3px;
+  align-items: center; height: 40px; padding: 0 12px; align-content: center; border-radius: 10px; background: var(--surface-2); color: var(--dim);
+  transition: background .3s, color .3s, box-shadow .3s; }
+.sticks i { width: 4px; height: 10px; border-radius: 2px; background: var(--wall); }
 .sticks i.used { background: var(--line); }
-.sticks b { font-size: 15px; font-weight: 700; margin-left: 8px; min-width: 1.4em; text-align: right; font-variant-numeric: tabular-nums; }
+.sticks b { grid-column: 6; grid-row: 1 / 3; margin-left: 7px; min-width: 1.2em; text-align: right; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.seat-bar.active .sticks { background: var(--c); color: #fff; box-shadow: 0 6px 16px -8px var(--c); }
+.seat-bar.active .sticks i { background: #fff; } .seat-bar.active .sticks i.used { background: rgb(255 255 255 / .35); }
 
 .board-wrap { position: relative; width: 100%; max-width: var(--board-max); }
 #board { width: 100%; height: auto; display: block; touch-action: manipulation; transition: transform .45s cubic-bezier(.2,.8,.2,1); }
@@ -193,8 +175,7 @@ dialog.howto::backdrop { background: rgba(10,12,18,.5); backdrop-filter: blur(2p
    runs on the compositor instead of repainting the bar every frame) */
 .pawn-chip { isolation: isolate; }
 .pawn-chip::after { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 50%; background: var(--c); opacity: 0; }
-.seat-bar.active .pawn-chip::after { animation: chipRing 1.6s ease-out infinite; }
-.seat-bar.active.thinking .pawn-chip::after { animation: none; }
+
 @keyframes chipRing { 0% { transform: scale(1); opacity: .35; } 100% { transform: scale(1.9); opacity: 0; } }
 @keyframes chipPulse { 0%,100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 0 5px var(--line); } }
 dialog.howto[open] { animation: fadeUp .28s cubic-bezier(.2,.8,.2,1); }
@@ -305,7 +286,7 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
 .land { fill: none; stroke-width: 2.5; animation: land .55s ease-out both; transform-box: fill-box; transform-origin: center; pointer-events: none; }
 @keyframes land { from { transform: scale(.55); opacity: .75; } to { transform: scale(1.35); opacity: 0; } }
 .sticks i { transition: background .4s, transform .45s cubic-bezier(.3,1.4,.5,1), opacity .4s; }
-.sticks i.used { transform: scaleY(.5); opacity: .55; }
+.sticks i.used { transform: scaleY(.6); }
 #board { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 
 @media (max-width: 900px) {
@@ -323,16 +304,11 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   .tabs button { flex: 1; }
 }
 @media (max-width: 480px) {
-  .seat-bar { padding: 9px 10px; gap: 8px; }
+  .seat-bar { gap: 8px; }
   .pawn-chip { --chip: 18px; }
   .seat-name { font-size: 14px; } .seat-state { font-size: 12px; }
 }
 @container score (max-width: 560px) {
-  .seat-bar { gap: 8px; padding: 9px 10px 12px; }
-  .sticks { display: grid; grid-template-columns: repeat(5, 4px); grid-auto-rows: 10px; gap: 3px; }
-  .sticks i { width: 4px; height: 10px; }
-  .sticks b { display: none; }
-  .seat-state .turn { display: none; }   /* the sliding turn marker says it */
   .seat-name { font-size: 14px; } .seat-state { font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
@@ -352,41 +328,38 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
 
   <main class="table">
     <div class="score" id="score">
+      <div class="seat-bar opp" id="barOpp">
+        <span class="pawn-chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+        <div class="seat-who"><span class="seat-name"><span class="nm" id="labelOpp">AI</span><span class="seat-sub" id="subOpp" hidden></span></span><span class="seat-state"><b class="pct" id="evOpp">50%</b><span class="dist" id="distOpp"></span><span id="stateOpp"></span></span></div>
+        <div class="sticks" id="wallsAi"></div>
+      </div>
+      <div class="board-wrap">
+        <div class="toast" id="toast" role="status"></div>
+        <svg id="board" viewBox="0 0 524 524" role="img" aria-label="쿼리도 보드"></svg>
+        <div class="actbar" id="actBar" hidden role="alertdialog" aria-live="assertive">
+          <span id="actText"></span><div class="act-btns" id="actBtns"></div>
+        </div>
+        <div class="overlay" id="invite" hidden>
+          <div class="card invite-card">
+            <span class="invite-wait" id="inviteWait">상대를 기다리는 중</span>
+            <div class="invite-code" id="inviteCode"></div>
+            <button class="btn primary wide" id="inviteCopy">초대 링크 복사</button>
+            <p id="inviteSub">친구가 링크를 열거나 로비에서 이 방을 누르면 바로 시작돼요.</p>
+          </div>
+        </div>
+        <div class="overlay" id="overlay" hidden>
+          <div class="card">
+            <h2 id="overlayTitle"></h2>
+            <p id="overlaySub"></p>
+            <p class="elo-line" id="overlayElo" hidden></p>
+            <button class="btn primary" id="overlayBtn">다시 하기</button>
+          </div>
+        </div>
+      </div>
       <div class="seat-bar you" id="barYou">
         <span class="pawn-chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
         <div class="seat-who"><span class="seat-name"><span class="nm" id="labelYou">당신</span><span class="seat-sub" id="subYou" hidden></span></span><span class="seat-state"><b class="pct" id="evYou">50%</b><span class="dist" id="distYou"></span><span id="stateYou"></span></span></div>
         <div class="sticks" id="wallsYou"></div>
-      </div>
-      <div class="seat-bar opp" id="barOpp">
-        <span class="pawn-chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-        <div class="seat-who"><span class="seat-name"><span class="seat-sub" id="subOpp" hidden></span><span class="nm" id="labelOpp">AI</span></span><span class="seat-state"><span id="stateOpp"></span><span class="dist" id="distOpp"></span><b class="pct" id="evOpp">50%</b></span></div>
-        <div class="sticks" id="wallsAi"></div>
-      </div>
-      <div class="win-split" aria-hidden="true"></div>
-      <div class="turn-glider" aria-hidden="true"></div>
-      <div class="decided-tag" id="decidedTag">승부 확정</div>
-    </div>
-    <div class="board-wrap">
-      <div class="toast" id="toast" role="status"></div>
-      <svg id="board" viewBox="0 0 524 524" role="img" aria-label="쿼리도 보드"></svg>
-      <div class="actbar" id="actBar" hidden role="alertdialog" aria-live="assertive">
-        <span id="actText"></span><div class="act-btns" id="actBtns"></div>
-      </div>
-      <div class="overlay" id="invite" hidden>
-        <div class="card invite-card">
-          <span class="invite-wait" id="inviteWait">상대를 기다리는 중</span>
-          <div class="invite-code" id="inviteCode"></div>
-          <button class="btn primary wide" id="inviteCopy">초대 링크 복사</button>
-          <p id="inviteSub">친구가 링크를 열거나 로비에서 이 방을 누르면 바로 시작돼요.</p>
-        </div>
-      </div>
-      <div class="overlay" id="overlay" hidden>
-        <div class="card">
-          <h2 id="overlayTitle"></h2>
-          <p id="overlaySub"></p>
-          <p class="elo-line" id="overlayElo" hidden></p>
-          <button class="btn primary" id="overlayBtn">다시 하기</button>
-        </div>
       </div>
     </div>
   </main>
