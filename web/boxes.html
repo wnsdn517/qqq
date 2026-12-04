@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>상자 잇기</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%231c2130'/%3E%3Crect x='32' y='16' width='16' height='16' fill='%235b93ff' fill-opacity='.35'/%3E%3Cpath d='M16 16H32M32 16H48M32 16V32M48 16V32M32 32H48' stroke='%235b93ff' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M16 16V32M16 32H32M48 32V48' stroke='%23ff5d7a' stroke-width='3' stroke-linecap='round'/%3E%3Cg fill='%23f4f5f7'%3E%3Ccircle cx='16' cy='16' r='3.5'/%3E%3Ccircle cx='32' cy='16' r='3.5'/%3E%3Ccircle cx='48' cy='16' r='3.5'/%3E%3Ccircle cx='16' cy='32' r='3.5'/%3E%3Ccircle cx='32' cy='32' r='3.5'/%3E%3Ccircle cx='48' cy='32' r='3.5'/%3E%3Ccircle cx='16' cy='48' r='3.5'/%3E%3Ccircle cx='32' cy='48' r='3.5'/%3E%3Ccircle cx='48' cy='48' r='3.5'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3f4f7, #0b0d12);
+  --surface: light-dark(#ffffff, #151922);
+  --surface-2: light-dark(#f0f2f6, #1c212c);
+  --line: light-dark(#e3e6ec, #252b38);
+  --ink: light-dark(#0f1218, #eef1f6);
+  --dim: light-dark(#6a7280, #8c95a6);
+  --p1: light-dark(#2563eb, #5b93ff);
+  --p2: light-dark(#e11d48, #ff5d7a);
+  --felt: light-dark(#2f8a58, #1f6a44);
+  --felt-line: light-dark(rgba(0,0,0,.22), rgba(0,0,0,.38));
+  --disc-b: #15171c;
+  --disc-w: #f3f4f6;
+  --shadow: light-dark(0 1px 2px rgba(16,24,40,.06), 0 1px 2px rgba(0,0,0,.4));
+  --board-max: min(560px, max(300px, calc(100svh - 300px)));
+}
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--ink);
+  font: 15px/1.5 system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
+  min-height: 100vh; overflow-x: clip; -webkit-font-smoothing: antialiased;
+  padding: 20px max(14px, env(safe-area-inset-right)) 36px max(14px, env(safe-area-inset-left));
+}
+button { font: inherit; color: inherit; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--p1); outline-offset: 2px; }
+.app { max-width: var(--board-max); margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+header { display: flex; align-items: center; gap: 10px; }
+.logo { width: 38px; height: 38px; border-radius: 10px; display: block; flex: none; box-shadow: var(--shadow); transition: transform .15s; }
+.logo:hover { transform: translateY(-1px); }
+.logo svg { width: 100%; height: 100%; display: block; border-radius: inherit; }
+h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacing: -0.01em; flex: 1; }
+.tabs { display: flex; background: var(--surface-2); border-radius: 12px; padding: 4px; gap: 2px; }
+.tabs button { border: 0; background: transparent; padding: 0 14px; border-radius: 9px; cursor: pointer;
+  font-weight: 500; font-size: 14px; min-height: 38px; color: var(--dim); white-space: nowrap; }
+.tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); font-weight: 700; box-shadow: var(--shadow); }
+
+/* players: opponent above the board, you below; the count box is the "clock" */
+.seat-bar { display: flex; align-items: center; gap: 10px; padding: 0 2px; min-height: 44px; }
+.seat-bar.blue { --c: var(--p1); } .seat-bar.red { --c: var(--p2); }
+.chip { --chip: 20px; position: relative; width: var(--chip); height: var(--chip); flex: none; }
+.chip .cd { position: absolute; inset: 0; transition: transform .5s cubic-bezier(.45,1.55,.5,1); }
+.chip .cd > i { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(127 127 127 / .45); }
+.seat-bar.thinking .chip .cd { transform: translateX(calc(var(--chip) * -.36)) scale(.3); }
+.seat-bar.thinking .chip .cd:nth-child(2) { transform: scale(.3); transition-delay: .05s; }
+.seat-bar.thinking .chip .cd:nth-child(3) { transform: translateX(calc(var(--chip) * .36)) scale(.3); transition-delay: .1s; }
+.seat-bar.thinking .chip .cd > i { animation: dotWave 1s ease-in-out .45s infinite; }
+.seat-bar.thinking .chip .cd:nth-child(2) > i { animation-delay: .59s; }
+.seat-bar.thinking .chip .cd:nth-child(3) > i { animation-delay: .73s; }
+@keyframes dotWave { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-110%); } }
+.who { display: flex; flex-direction: column; line-height: 1.3; flex: 1; }
+.name { font-weight: 700; font-size: 15px; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+.sub { font-size: 11.5px; font-weight: 700; color: var(--dim); padding: 1px 6px; border-radius: 6px; background: var(--surface-2); }
+.state { font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 1.3em; }
+.count { flex: none; min-width: 56px; height: 40px; padding: 0 12px; border-radius: 10px; background: var(--surface-2); color: var(--dim);
+  display: grid; place-items: center; font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; transition: background .3s, color .3s; }
+.seat-bar.active .count { background: var(--ink); color: var(--bg); }
+.seat-bar.won .count { background: var(--p1); color: #fff; }
+
+.board-wrap { position: relative; width: 100%; aspect-ratio: 1; }
+#board { width: 100%; height: 100%; display: block; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.bg { fill: var(--surface-2); }
+.dot { fill: var(--ink); }
+.ln { stroke-width: 9; stroke-linecap: round; }
+.ln.b { stroke: var(--p1); } .ln.r { stroke: var(--p2); }
+.ln.last { animation: pulse .9s ease-out; }
+@keyframes pulse { 0% { stroke-width: 16; opacity: .35; } 100% { stroke-width: 9; opacity: 1; } }
+.bx { fill-opacity: .28; }
+.bx.b { fill: var(--p1); } .bx.r { fill: var(--p2); }
+.bx.new { animation: fadeIn .35s both; }
+@keyframes fadeIn { from { opacity: 0; } }
+.bxt { font: 800 15px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
+.bxt.b { fill: var(--p1); } .bxt.r { fill: var(--p2); }
+.hit { fill: #000; fill-opacity: 0; cursor: pointer; }
+.prev { stroke-width: 9; stroke-linecap: round; opacity: 0; pointer-events: none; transition: opacity .12s; }
+.hg:hover .prev { opacity: .5; }
+
+.status { min-height: 44px; display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 6px 12px;
+  border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-weight: 600; }
+.status span { flex: 1; }
+.status.ask { border-color: var(--p2); }
+.controls { display: flex; flex-direction: column; gap: 10px; }
+.row { display: flex; gap: 8px; align-items: center; }
+.btn { border: 1px solid var(--line); border-radius: 11px; padding: 0 16px; min-height: 44px; cursor: pointer; font-weight: 700; font-size: 14px;
+  background: var(--surface); flex: none; transition: background .15s; }
+.btn:hover { background: var(--surface-2); }
+.btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.grow { flex: 1; }
+.status .btn { min-height: 34px; padding: 0 12px; }
+.seg { display: flex; flex: 1; background: var(--surface-2); border-radius: 11px; padding: 3px; gap: 2px; }
+.seg button { flex: 1; border: 0; background: transparent; border-radius: 8px; min-height: 36px; cursor: pointer; color: var(--dim); font-weight: 600; font-size: 13.5px; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-weight: 700; }
+.lbl { font-size: 12.5px; color: var(--dim); font-weight: 600; width: 44px; flex: none; }
+details { font-size: 13.5px; color: var(--dim); }
+details summary { cursor: pointer; font-weight: 600; }
+details p { margin: 6px 0 0; }
+@media (max-width: 420px) { .tabs button { padding: 0 11px; } h1 { font-size: 17px; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#1c2130"/><rect x="32" y="16" width="16" height="16" fill="#5b93ff" fill-opacity=".35"/><path d="M16 16H32M32 16H48M32 16V32M48 16V32M32 32H48" stroke="#5b93ff" stroke-width="3" stroke-linecap="round"/><path d="M16 16V32M16 32H32M48 32V48" stroke="#ff5d7a" stroke-width="3" stroke-linecap="round"/><g fill="#f4f5f7"><circle cx="16" cy="16" r="3.5"/><circle cx="32" cy="16" r="3.5"/><circle cx="48" cy="16" r="3.5"/><circle cx="16" cy="32" r="3.5"/><circle cx="32" cy="32" r="3.5"/><circle cx="48" cy="32" r="3.5"/><circle cx="16" cy="48" r="3.5"/><circle cx="32" cy="48" r="3.5"/><circle cx="48" cy="48" r="3.5"/></g></svg></a>
+    <h1>상자 잇기</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
+    </div>
+  </header>
+
+  <div class="seat-bar" id="barTop">
+    <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+    <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
+    <div class="count" id="cntTop">0</div>
+  </div>
+  <div class="board-wrap"><svg id="board" viewBox="0 0 388 388" role="img" aria-label="상자 잇기 보드"></svg></div>
+  <div class="seat-bar" id="barBot">
+    <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+    <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
+    <div class="count" id="cntBot">0</div>
+  </div>
+
+  <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+
+  <div class="controls">
+    <div class="row">
+      <button class="btn grow" id="undoBtn">무르기</button>
+      <button class="btn grow" id="newBtn">새 게임</button>
+    </div>
+    <div class="row" id="levelRow"><span class="lbl">난이도</span>
+      <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+    <div class="row" id="colorRow"><span class="lbl">내 색</span>
+      <div class="seg" id="colorSeg"><button data-v="1">파랑 (먼저)</button><button data-v="-1">빨강 (나중)</button></div></div>
+    <details><summary>게임 방법</summary>
+      <p>점 7×7 사이의 선을 번갈아 한 줄씩 그어요. 상자는 6×6개, 선은 84개입니다.</p>
+      <p>그은 선이 상자 한 개 또는 두 개의 네 변을 모두 채우면 그 상자를 가져가고 한 번 더 둬요.</p>
+      <p>완성하지 못하면 차례가 넘어가요. 세 변이 그어진 상자를 두면 상대가 가져갑니다. 모든 선이 그어지면 끝, 상자가 많은 쪽이 이겨요.</p>
+    </details>
+  </div>
+</div>
+
+<script>
+// ---------- engine (also runs inside the worker) ----------
+// board: Int8Array(120). b[0..83] = line drawn by player (0 = undrawn, 1 / -1 = drawn by that player).
+// b[84..119] = box owner (0 = unclaimed, 1 / -1). Line index: 0..41 horizontal (row-major), 42..83 vertical.
+function ENGINE() {
+  const NL = 84, NB = 36, OWN = 84;
+  const H = (r, c) => r * 6 + c, V = (r, c) => 42 + r * 7 + c;
+  const BOXL = [], ADJ = [];
+  for (let i = 0; i < NL; i++) ADJ.push([]);
+  for (let r = 0; r < 6; r++) for (let c = 0; c < 6; c++) BOXL.push([H(r, c), H(r + 1, c), V(r, c), V(r, c + 1)]);
+  for (let bx = 0; bx < NB; bx++) for (const l of BOXL[bx]) ADJ[l].push(bx);
+  const ctx = { nodes: 0, deadline: 0, abort: false };
+  const memo = new Map();
+
+  function newBoard() { return new Int8Array(120); }
+  function sides(b, bx) { let n = 0; for (const l of BOXL[bx]) if (b[l]) n++; return n; }
+  // draws line l for player p; returns the boxes that line completed (claimed by p)
+  function make(b, l, p) {
+    b[l] = p; const got = [];
+    for (const bx of ADJ[l]) if (!b[OWN + bx] && sides(b, bx) === 4) { b[OWN + bx] = p; got.push(bx); }
+    return got;
+  }
+  function remaining(b) { let n = 0; for (let l = 0; l < NL; l++) if (!b[l]) n++; return n; }
+  function undrawn(b) { const a = []; for (let l = 0; l < NL; l++) if (!b[l]) a.push(l); return a; }
+  function score(b, p) { let d = 0; for (let bx = 0; bx < NB; bx++) { const o = b[OWN + bx]; if (o === p) d++; else if (o) d--; } return d; }
+  function isSafe(b, l) { for (const bx of ADJ[l]) if (sides(b, bx) >= 2) return false; return true; }
+  function isCapture(b, l) { for (const bx of ADJ[l]) if (sides(b, bx) === 3) return true; return false; }
+  function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
+  // how many boxes a safe line would turn into 2-sided boxes (fewer is better)
+  function heurVal(b, l) { let n = 0; for (const bx of ADJ[l]) if (sides(b, bx) === 1) n++; return n; }
+  function heurSafe(b, safe) {
+    let bestV = 1e9, cands = [];
+    for (const l of safe) { const v = heurVal(b, l); if (v < bestV) { bestV = v; cands = [l]; } else if (v === bestV) cands.push(l); }
+    return pick(cands);
+  }
+
+  // chains: connected unclaimed boxes joined by undrawn lines. ground = undrawn border lines,
+  // ends = boxes with one undrawn side (3 sides drawn: capturable), type chain | loop | complex
+  function comps(b) {
+    const seen = new Uint8Array(NB), out = [];
+    for (let s = 0; s < NB; s++) {
+      if (seen[s] || b[OWN + s]) continue;
+      const c = { boxes: [], ground: 0, ends: 0, maxDeg: 0, k: 0, type: '' };
+      const st = [s]; seen[s] = 1;
+      while (st.length) {
+        const x = st.pop(); c.boxes.push(x);
+        let deg = 0;
+        for (const l of BOXL[x]) {
+          if (b[l]) continue;
+          deg++;
+          if (ADJ[l].length === 1) { c.ground++; continue; }
+          const y = ADJ[l][0] === x ? ADJ[l][1] : ADJ[l][0];
+          if (!seen[y] && !b[OWN + y]) { seen[y] = 1; st.push(y); }
+        }
+        if (deg > c.maxDeg) c.maxDeg = deg;
+        if (deg === 1) c.ends++;
+      }
+      c.k = c.boxes.length;
+      c.type = c.maxDeg >= 3 ? 'complex' : c.ground ? 'chain' : 'loop';
+      out.push(c);
+    }
+    return out;
+  }
+  function unownedIn(b, c) { let n = 0; for (const x of c.boxes) if (!b[OWN + x]) n++; return n; }
+  function capLine(b, c) { for (const x of c.boxes) if (!b[OWN + x] && sides(b, x) === 3) return BOXL[x].find(l => !b[l]); return -1; }
+  // draws one capture in component c; returns boxes gained or -1
+  function captureOne(b, c, p) {
+    for (const x of c.boxes) if (!b[OWN + x] && sides(b, x) === 3) return make(b, BOXL[x].find(l => !b[l]), p).length;
+    return -1;
+  }
+  function takeComp(b, c, p) { let g = 0, n; while ((n = captureOne(b, c, p)) > 0) g += n; return g; }
+  function farLine(b, c) { for (const x of c.boxes) if (!b[OWN + x]) for (const l of BOXL[x]) if (!b[l] && ADJ[l].length === 1) return l; return -1; }
+  // double-dealing: take all but the last two boxes of an opened chain, then open its far end
+  function declineComp(b, c, p) {
+    let g = 0;
+    while (unownedIn(b, c) > 2) { const n = captureOne(b, c, p); if (n < 0) return -1; g += n; }
+    if (unownedIn(b, c) !== 2) return -1;
+    const far = farLine(b, c); if (far < 0) return -1;
+    make(b, far, p);
+    return g;
+  }
+
+  // mover must open a chain: long-chain / cycle control values (net for mover p)
+  function chainVal(items, p) {
+    if (!items.length) return 0;
+    items.sort((x, y) => x.k - y.k || (x.t < y.t ? -1 : x.t > y.t ? 1 : 0));
+    const key = p + '|' + items.map(i => i.t + i.k).join(',');
+    if (memo.has(key)) return memo.get(key);
+    const cand = items.length > 10 ? [items[0]] : items;
+    let best = -1e9; const done = new Set();
+    for (const it of cand) {
+      const id = it.t + it.k; if (done.has(id)) continue; done.add(id);
+      const rest = items.filter(x => x !== it);
+      const vo = chainVal(rest, -p);
+      let v;
+      if (it.t === 'loop') v = Math.min(-it.k - vo, 8 - it.k + chainVal(rest, p));
+      else if (it.k <= 2) v = -it.k - vo;
+      else v = Math.min(-it.k - vo, 4 - it.k + chainVal(rest, p));
+      if (v > best) best = v;
+    }
+    memo.set(key, best);
+    return best;
+  }
+
+  // opened chain c (capturable): values of taking all, or declining (double-dealing)
+  function opInfo(b, p, c) {
+    const b1 = b.slice(); const gT = takeComp(b1, c, p);
+    const vT = gT + node(b1, p, -1e9, 1e9);
+    let vD = -1e9;
+    if (c.type === 'chain' && c.ends === 1 && c.ground >= 1 && c.k >= 2) {
+      const b2 = b.slice(); const gD = declineComp(b2, c, p);
+      if (gD >= 0) vD = gD - node(b2, -p, -1e9, 1e9);
+    }
+    return { vT, vD };
+  }
+
+  // value (net boxes for mover p) of the rest of the game
+  function node(b, p, alpha, beta) {
+    if ((++ctx.nodes & 127) === 0 && Date.now() > ctx.deadline) ctx.abort = true;
+    if (ctx.abort) return 0;
+    if (remaining(b) === 0) return score(b, p);
+    const cs = comps(b);
+    const op = cs.find(c => c.ends > 0);
+    if (op) { const { vT, vD } = opInfo(b, p, op); return Math.max(vT, vD); }
+    const safe = [];
+    for (let l = 0; l < NL; l++) if (!b[l] && isSafe(b, l)) safe.push(l);
+    if (!safe.length) return chainVal(cs.map(c => ({ k: c.k, t: c.type })), p);
+    safe.sort((x, y) => heurVal(b, x) - heurVal(b, y));
+    let best = -1e9;
+    for (const l of safe) {
+      const b1 = b.slice(); make(b1, l, p);
+      const v = -node(b1, -p, -beta, -alpha);
+      if (v > best) best = v;
+      if (best > alpha) alpha = best;
+      if (alpha >= beta || ctx.abort) break;
+    }
+    return best;
+  }
+
+  function openSmallest(b, all) {
+    const cs = comps(b); let best = cs[0];
+    for (const c of cs) if (c.k < best.k) best = c;
+    const cand = all.filter(l => ADJ[l].some(bx => best.boxes.includes(bx)));
+    return pick(cand.length ? cand : all);
+  }
+
+  function hardAi(b, p, all) {
+    const cs = comps(b), op = cs.find(c => c.ends > 0);
+    if (op) {
+      const { vT, vD } = opInfo(b, p, op);
+      if (vD > vT && op.k === 2) return { move: farLine(b, op), score: vD };
+      return { move: capLine(b, op), score: Math.max(vT, vD) };
+    }
+    const safe = all.filter(l => isSafe(b, l));
+    if (!safe.length) {
+      // only unsafe lines: score each opening by the reply it allows
+      let best = -1, bv = -1e9;
+      for (const l of all) {
+        const b1 = b.slice(); make(b1, l, p);
+        const v = -node(b1, -p, -1e9, 1e9);
+        if (ctx.abort) break;
+        if (v > bv) { bv = v; best = l; }
+      }
+      if (best >= 0 && !ctx.abort) return { move: best, score: bv };
+      return { move: openSmallest(b, all) };
+    }
+    // many safe lines: search cannot finish, use the safe-line heuristic
+    if (safe.length > 12) return { move: heurSafe(b, safe) };
+    // few safe lines: alpha-beta over safe lines with captures / double-dealing / chain values
+    const order = safe.slice().sort((x, y) => heurVal(b, x) - heurVal(b, y));
+    let best = -1, bv = -1e9, alpha = -1e9;
+    for (const l of order) {
+      const b1 = b.slice(); make(b1, l, p);
+      const v = -node(b1, -p, -1e9, -alpha);
+      if (ctx.abort) break;
+      if (v > bv) { bv = v; best = l; }
+      if (v > alpha) alpha = v;
+    }
+    if (best < 0) return { move: heurSafe(b, safe) };
+    return ctx.abort ? { move: best, score: bv } : { move: best, score: bv, exact: true, depth: safe.length };
+  }
+
+  function search(arr, p, opt) {
+    const b = Int8Array.from(arr);
+    ctx.nodes = 0; ctx.abort = false; ctx.deadline = Date.now() + opt.time; memo.clear();
+    const all = undrawn(b);
+    if (!all.length) return { move: -1 };
+    if (all.length === 1) return { move: all[0], forced: true };
+    if (opt.kind === 'hard') return hardAi(b, p, all);
+    const caps = all.filter(l => isCapture(b, l));
+    if (caps.length) return { move: caps[0] };           // rule 1: take boxes (no double-dealing)
+    const safe = all.filter(l => isSafe(b, l));
+    if (opt.kind === 'easy') {                            // beginner: random, 30% chance of an unsafe line
+      const unsafe = all.filter(l => !isSafe(b, l));
+      if (unsafe.length && Math.random() < 0.3) return { move: pick(unsafe) };
+      return { move: pick(safe.length ? safe : all) };
+    }
+    if (safe.length) return { move: heurSafe(b, safe) }; // rule 2
+    return { move: openSmallest(b, all) };                // rule 3: smallest chain / cycle
+  }
+  return { newBoard, make, remaining, undrawn, score, comps, isSafe, search };
+}
+
+// ---------- app ----------
+const E = ENGINE();
+const LEVELS = {
+  easy:   { kind: 'easy',   time: 150 },
+  normal: { kind: 'normal', time: 150 },
+  hard:   { kind: 'hard',   time: 2500 },
+};
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const $ = id => document.getElementById(id);
+const store = { get(k, d) { try { return localStorage.getItem('box-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('box-' + k, v); } catch {} } };
+
+let mode = store.get('mode', 'ai');
+let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
+let humanColor = +store.get('color', '1') === -1 ? -1 : 1;
+let board, turn, hist, moves, over, lastMove, lastCap, passNote, aiInfo, asking = false;
+
+// AI worker: built from the engine source so the page never blocks
+let worker = null, reqId = 0, aiTimer = 0, thinking = false;
+function makeWorker() {
+  try {
+    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;const r=E.search(d.board,d.p,d.opt);r.id=d.id;postMessage(r);};';
+    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    w.onmessage = e => onAiReply(e.data);
+    w.onerror = () => { worker = null; };
+    return w;
+  } catch { return null; }
+}
+worker = makeWorker();
+
+function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
+function requestAi(gap = 550) {
+  if (over || mode !== 'ai' || turn === humanColor) return;
+  const id = ++reqId, opt = LEVELS[level], p = turn, arr = Array.from(board);
+  thinking = true; updateBars();
+  const started = Date.now();
+  const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, gap - (Date.now() - started))); };
+  onAiReply = deliver;
+  if (worker) {
+    worker.postMessage({ id, board: arr, p, opt });
+    // a stuck or killed worker must not freeze the game: replace it and answer locally
+    aiTimer = setTimeout(() => {
+      if (id !== reqId) return;
+      try { worker.terminate(); } catch {}
+      worker = makeWorker();
+      const r = E.search(arr, p, { ...opt, time: 400 }); r.id = id; deliver(r);
+    }, opt.time + 4000);
+  } else {
+    setTimeout(() => { const r = E.search(arr, p, opt); r.id = id; deliver(r); }, 30);
+  }
+}
+let onAiReply = () => {};
+function firstFree() { for (let l = 0; l < 84; l++) if (!board[l]) return l; return -1; }
+function applyAi(r) {
+  clearTimeout(aiTimer); thinking = false;
+  aiInfo = r.exact ? `끝까지 읽음 · 예상 ${r.score > 0 ? '+' : ''}${r.score}` : '';
+  if (!(r.move >= 0 && play(r.move))) play(firstFree());
+}
+
+// ---------- rules flow ----------
+function newGame() {
+  cancelAi(); board = E.newBoard(); turn = 1; hist = []; moves = []; over = false; lastMove = -1; lastCap = false;
+  passNote = ''; aiInfo = ''; asking = false;
+  render(); advance(true);
+}
+// the only way a line enters the game (human clicks, AI replies, later online messages)
+function play(l) {
+  if (over || !Number.isInteger(l) || l < 0 || l > 83 || board[l]) return false;
+  hist.push({ board: board.slice(), turn, lastMove, lastCap, n: moves.length });
+  const p = turn;
+  const got = E.make(board, l, p);
+  moves.push(l); lastMove = l; lastCap = got.length > 0; passNote = '';
+  if (got.length) { turn = p; passNote = `${colorName(p)} 상자 ${got.length}개 획득 · 한 번 더`; }
+  else turn = -p;
+  render({ l, got });
+  advance();
+  return true;
+}
+function advance(fresh) {
+  if (!E.remaining(board)) { over = true; render(); return; }
+  render();
+  if (mode === 'ai' && turn !== humanColor && !over) {
+    setTimeout(() => requestAi(lastCap ? 250 : 550), fresh ? 350 : lastCap ? 250 : 0);
+  }
+}
+function undo() {
+  if (!hist.length) return;
+  cancelAi(); asking = false;
+  let h = hist.pop();
+  if (mode === 'ai') while (h.turn !== humanColor && hist.length) h = hist.pop();
+  if (mode === 'ai' && h.turn !== humanColor) { newGame(); return; }
+  board = h.board; turn = h.turn; lastMove = h.lastMove; lastCap = h.lastCap; moves.length = h.n;
+  over = false; passNote = ''; aiInfo = '';
+  render();
+}
+const colorName = c => c === 1 ? '파랑' : '빨강';
+const isHumanTurn = () => !over && (mode === 'local' || turn === humanColor);
+const cnt = p => { let n = 0; for (let bx = 0; bx < 36; bx++) if (board[84 + bx] === p) n++; return n; };
+
+// ---------- rendering ----------
+const NS = 'http://www.w3.org/2000/svg', M = 32, G = 54;   // margin, grid spacing (viewBox 388)
+const svg = $('board');
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
+function lineXY(l) {
+  if (l < 42) { const r = l / 6 | 0, c = l % 6; return [M + c * G, M + r * G, M + (c + 1) * G, M + r * G]; }
+  const k = l - 42, r = k / 7 | 0, c = k % 7; return [M + c * G, M + r * G, M + c * G, M + (r + 1) * G];
+}
+// wide invisible hit area (about 32px tall on a phone)
+function hitRect(l) {
+  if (l < 42) { const r = l / 6 | 0, c = l % 6; return { x: M + c * G + 10, y: M + r * G - 18, width: G - 20, height: 36 }; }
+  const k = l - 42, r = k / 7 | 0, c = k % 7; return { x: M + c * G - 18, y: M + r * G + 10, width: 36, height: G - 20 };
+}
+
+function render(anim) {
+  svg.textContent = '';
+  el('rect', { x: 0, y: 0, width: 388, height: 388, rx: 14, class: 'bg' });
+  for (let bx = 0; bx < 36; bx++) {
+    const o = board[84 + bx]; if (!o) continue;
+    const r = bx / 6 | 0, c = bx % 6, x = M + c * G, y = M + r * G, cls = o === 1 ? 'b' : 'r';
+    const isNew = anim && anim.got.includes(bx);
+    el('rect', { x, y, width: G, height: G, class: `bx ${cls}${isNew ? ' new' : ''}` });
+    el('text', { x: x + G / 2, y: y + G / 2, class: `bxt ${cls}` }).textContent = o === 1 ? '파' : '빨';
+  }
+  for (let l = 0; l < 84; l++) {
+    const v = board[l]; if (!v) continue;
+    const [x1, y1, x2, y2] = lineXY(l);
+    el('line', { x1, y1, x2, y2, class: `ln ${v === 1 ? 'b' : 'r'}${anim && anim.l === l ? ' last' : ''}` });
+  }
+  for (let r = 0; r <= 6; r++) for (let c = 0; c <= 6; c++) el('circle', { cx: M + c * G, cy: M + r * G, r: 5, class: 'dot' });
+  if (isHumanTurn() && !asking) {
+    const pv = turn === 1 ? 'var(--p1)' : 'var(--p2)';
+    for (let l = 0; l < 84; l++) {
+      if (board[l]) continue;
+      const g = el('g', { class: 'hg', 'data-l': l });
+      const [x1, y1, x2, y2] = lineXY(l);
+      el('line', { x1, y1, x2, y2, class: 'prev', style: `stroke:${pv}` }, g);
+      el('rect', { ...hitRect(l), class: 'hit' }, g);
+    }
+  }
+  updateBars(); updateStatus();
+}
+function seatColors() { const bot = mode === 'local' ? 1 : humanColor; return { bot, top: -bot }; }
+function updateBars() {
+  const { bot, top } = seatColors();
+  const nb = cnt(1), nr = cnt(-1);
+  const winner = over ? (nb > nr ? 1 : nr > nb ? -1 : 0) : null;
+  for (const [key, c] of [['Top', top], ['Bot', bot]]) {
+    const bar = $('bar' + key);
+    bar.className = 'seat-bar ' + (c === 1 ? 'blue' : 'red') + (!over && turn === c ? ' active' : '') + (over && winner === c ? ' won' : '')
+      + (thinking && turn === c && mode === 'ai' && c !== humanColor ? ' thinking' : '');
+    $('cnt' + key).textContent = c === 1 ? nb : nr;
+    const isAi = mode === 'ai' && c !== humanColor;
+    $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : '나';
+    const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : colorName(c);
+    let st = '';
+    if (over) st = winner === c ? '승리' : winner === 0 ? '무승부' : '';
+    else if (turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
+    if (isAi && aiInfo && !over) st = st ? st + ' · ' + aiInfo : aiInfo;
+    $('state' + key).textContent = st;
+  }
+}
+function updateStatus(text, btns) {
+  const box = $('status'), t = $('statusText'), b = $('statusBtns');
+  b.textContent = ''; box.classList.toggle('ask', !!asking);
+  if (asking) {
+    t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+    addBtn(b, '취소', () => { asking = false; render(); });
+    addBtn(b, '새 게임', () => { const f = asking; asking = false; typeof f === 'function' ? f() : newGame(); }, true);
+    return;
+  }
+  if (over) {
+    const nb = cnt(1), nr = cnt(-1);
+    const w = nb > nr ? 1 : nr > nb ? -1 : 0;
+    t.textContent = w === 0 ? `무승부 · 파랑 ${nb} : 빨강 ${nr}` : mode === 'ai'
+      ? (w === humanColor ? '이겼어요! ' : 'AI 승리 · ') + `파랑 ${nb} : 빨강 ${nr}`
+      : `${colorName(w)} 승리 · 파랑 ${nb} : 빨강 ${nr}`;
+    addBtn(b, '다시 하기', () => newGame(), true);
+    return;
+  }
+  const whose = mode === 'ai' ? (turn === humanColor ? '내 차례' : 'AI 차례') : `${colorName(turn)} 차례`;
+  t.textContent = passNote ? `${passNote} → ${whose}` : whose;
+}
+function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
+
+// ---------- input ----------
+svg.addEventListener('click', e => {
+  const g = e.target.closest ? e.target.closest('.hg') : null;
+  if (!g || !isHumanTurn() || asking) return;
+  play(+g.dataset.l);
+});
+$('undoBtn').onclick = undo;
+function askNew(then) { if (hist.length && !over) { asking = then || true; render(); } else (then || newGame)(); }
+$('newBtn').onclick = () => askNew();
+function syncControls() {
+  $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
+  $('levelRow').hidden = $('colorRow').hidden = mode !== 'ai';
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
+  for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanColor);
+}
+function setMode(m) { if (m === mode) return; askNew(() => { mode = m; store.set('mode', m); syncControls(); newGame(); }); }
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); updateBars(); };
+$('colorSeg').onclick = e => {
+  const v = +e.target.dataset?.v; if (!v || v === humanColor) return;
+  askNew(() => { humanColor = v; store.set('color', v); syncControls(); newGame(); });
+};
+
+syncControls();
+newGame();
+</script>
+</body>
+</html>

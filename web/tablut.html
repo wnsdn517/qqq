@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>왕의 탈출</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%232a2f3a'/%3E%3Cpath d='M8 17.6H56M8 27.2H56M8 36.8H56M8 46.4H56M17.6 8V56M27.2 8V56M36.8 8V56M46.4 8V56' stroke='%233c4454' stroke-width='1'/%3E%3Crect x='8' y='8' width='48' height='9.6' fill='%235b93ff' fill-opacity='.45'/%3E%3Ccircle cx='22.4' cy='22.4' r='4.4' fill='%2315171c'/%3E%3Ccircle cx='41.6' cy='22.4' r='4.4' fill='%2315171c'/%3E%3Ccircle cx='22.4' cy='41.6' r='4.4' fill='%2315171c'/%3E%3Ccircle cx='41.6' cy='41.6' r='4.4' fill='%2315171c'/%3E%3Ccircle cx='32' cy='32' r='5.2' fill='%23f4f5f7'/%3E%3Cpath d='M28.6 34.2L27.8 29.8L30 31.5L32 28.4L34 31.5L36.2 29.8L35.4 34.2Z' fill='%232a2f3a'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3f4f7, #0b0d12);
+  --surface: light-dark(#ffffff, #151922);
+  --surface-2: light-dark(#f0f2f6, #1c212c);
+  --line: light-dark(#e3e6ec, #252b38);
+  --ink: light-dark(#0f1218, #eef1f6);
+  --dim: light-dark(#6a7280, #8c95a6);
+  --p1: light-dark(#2563eb, #5b93ff);
+  --p2: light-dark(#e11d48, #ff5d7a);
+  --felt: light-dark(#2f8a58, #1f6a44);
+  --felt-line: light-dark(rgba(0,0,0,.22), rgba(0,0,0,.38));
+  --disc-b: #15171c;
+  --disc-w: #f3f4f6;
+  --shadow: light-dark(0 1px 2px rgba(16,24,40,.06), 0 1px 2px rgba(0,0,0,.4));
+  --board-max: min(560px, max(300px, calc(100svh - 300px)));
+}
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--ink);
+  font: 15px/1.5 system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
+  min-height: 100vh; overflow-x: clip; -webkit-font-smoothing: antialiased;
+  padding: 20px max(14px, env(safe-area-inset-right)) 36px max(14px, env(safe-area-inset-left));
+}
+button { font: inherit; color: inherit; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--p1); outline-offset: 2px; }
+.app { max-width: var(--board-max); margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+header { display: flex; align-items: center; gap: 10px; }
+.logo { width: 38px; height: 38px; border-radius: 10px; display: block; flex: none; box-shadow: var(--shadow); transition: transform .15s; }
+.logo:hover { transform: translateY(-1px); }
+.logo svg { width: 100%; height: 100%; display: block; border-radius: inherit; }
+h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacing: -0.01em; flex: 1; }
+.tabs { display: flex; background: var(--surface-2); border-radius: 12px; padding: 4px; gap: 2px; }
+.tabs button { border: 0; background: transparent; padding: 0 14px; border-radius: 9px; cursor: pointer;
+  font-weight: 500; font-size: 14px; min-height: 38px; color: var(--dim); white-space: nowrap; }
+.tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); font-weight: 700; box-shadow: var(--shadow); }
+
+/* players: opponent above the board, you below; the count box is the "clock" */
+.seat-bar { display: flex; align-items: center; gap: 10px; padding: 0 2px; min-height: 44px; }
+.seat-bar.blk { --c: var(--disc-b); } .seat-bar.wht { --c: var(--disc-w); }
+.chip { --chip: 20px; position: relative; width: var(--chip); height: var(--chip); flex: none; }
+.chip .cd { position: absolute; inset: 0; transition: transform .5s cubic-bezier(.45,1.55,.5,1); }
+.chip .cd > i { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(127 127 127 / .45); }
+.seat-bar.thinking .chip .cd { transform: translateX(calc(var(--chip) * -.36)) scale(.3); }
+.seat-bar.thinking .chip .cd:nth-child(2) { transform: scale(.3); transition-delay: .05s; }
+.seat-bar.thinking .chip .cd:nth-child(3) { transform: translateX(calc(var(--chip) * .36)) scale(.3); transition-delay: .1s; }
+.seat-bar.thinking .chip .cd > i { animation: dotWave 1s ease-in-out .45s infinite; }
+.seat-bar.thinking .chip .cd:nth-child(2) > i { animation-delay: .59s; }
+.seat-bar.thinking .chip .cd:nth-child(3) > i { animation-delay: .73s; }
+@keyframes dotWave { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-110%); } }
+.who { display: flex; flex-direction: column; line-height: 1.3; flex: 1; }
+.name { font-weight: 700; font-size: 15px; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+.sub { font-size: 11.5px; font-weight: 700; color: var(--dim); padding: 1px 6px; border-radius: 6px; background: var(--surface-2); }
+.state { font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 1.3em; }
+.count { flex: none; min-width: 56px; height: 40px; padding: 0 12px; border-radius: 10px; background: var(--surface-2); color: var(--dim);
+  display: grid; place-items: center; font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; transition: background .3s, color .3s; }
+.seat-bar.active .count { background: var(--ink); color: var(--bg); }
+.seat-bar.won .count { background: var(--p1); color: #fff; }
+
+.board-wrap { position: relative; width: 100%; aspect-ratio: 1; }
+#board { width: 100%; height: 100%; display: block; touch-action: manipulation; user-select: none; -webkit-user-select: none; cursor: pointer; }
+.sq { fill: light-dark(#e8dcc4, #3a3f4b); }
+.sq.throne { fill: light-dark(#c9ab76, #262a33); }
+.tint { fill: var(--p1); fill-opacity: .16; pointer-events: none; }
+.gl { fill: none; stroke: light-dark(rgba(60,40,10,.35), rgba(255,255,255,.12)); stroke-width: 1.2; pointer-events: none; }
+.emb { fill: none; stroke: light-dark(#8a6d3d, #8c95a6); stroke-width: 1.6; pointer-events: none; }
+.pc { transform-box: fill-box; transform-origin: center; }
+.pc .att { fill: var(--disc-b); stroke: rgb(127 127 127 / .5); stroke-width: 1; }
+.pc .def { fill: var(--disc-w); stroke: rgb(127 127 127 / .5); stroke-width: 1; }
+.pc .shade { fill: #000; fill-opacity: .22; }
+.pc .crown { fill: #c9a24a; stroke: #2a2f3a; stroke-width: 1.2; stroke-linejoin: round; }
+.pc.put { animation: put .28s cubic-bezier(.3,1.5,.5,1) both; }
+@keyframes put { from { transform: scale(.4); opacity: 0; } }
+.pc.ghost { animation: ghost .5s ease-in both; pointer-events: none; }
+@keyframes ghost { from { opacity: 1; } to { opacity: 0; transform: scale(.3); } }
+.last { fill: none; stroke: var(--p2); stroke-width: 3.5; pointer-events: none; }
+.sel { fill: none; stroke: var(--p1); stroke-width: 4; pointer-events: none; }
+.dot { fill: var(--p1); fill-opacity: .7; pointer-events: none; animation: fadeIn .3s both; }
+@keyframes fadeIn { from { opacity: 0; } }
+
+.status { min-height: 44px; display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 6px 12px;
+  border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-weight: 600; }
+.status span { flex: 1; }
+.status.ask { border-color: var(--p2); }
+.controls { display: flex; flex-direction: column; gap: 10px; }
+.row { display: flex; gap: 8px; align-items: center; }
+.btn { border: 1px solid var(--line); border-radius: 11px; padding: 0 16px; min-height: 44px; cursor: pointer; font-weight: 700; font-size: 14px;
+  background: var(--surface); flex: none; transition: background .15s; }
+.btn:hover { background: var(--surface-2); }
+.btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.grow { flex: 1; }
+.status .btn { min-height: 34px; padding: 0 12px; }
+.seg { display: flex; flex: 1; background: var(--surface-2); border-radius: 11px; padding: 3px; gap: 2px; }
+.seg button { flex: 1; border: 0; background: transparent; border-radius: 8px; min-height: 36px; cursor: pointer; color: var(--dim); font-weight: 600; font-size: 13.5px; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-weight: 700; }
+.lbl { font-size: 12.5px; color: var(--dim); font-weight: 600; width: 44px; flex: none; }
+details { font-size: 13.5px; color: var(--dim); }
+details summary { cursor: pointer; font-weight: 600; }
+details p { margin: 6px 0 0; }
+@media (max-width: 420px) { .tabs button { padding: 0 11px; } h1 { font-size: 17px; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#2a2f3a"/><path d="M8 17.6H56M8 27.2H56M8 36.8H56M8 46.4H56M17.6 8V56M27.2 8V56M36.8 8V56M46.4 8V56" stroke="#3c4454" stroke-width="1"/><rect x="8" y="8" width="48" height="9.6" fill="#5b93ff" fill-opacity=".45"/><circle cx="22.4" cy="22.4" r="4.4" fill="#15171c"/><circle cx="41.6" cy="22.4" r="4.4" fill="#15171c"/><circle cx="22.4" cy="41.6" r="4.4" fill="#15171c"/><circle cx="41.6" cy="41.6" r="4.4" fill="#15171c"/><circle cx="32" cy="32" r="5.2" fill="#f4f5f7"/><path d="M28.6 34.2L27.8 29.8L30 31.5L32 28.4L34 31.5L36.2 29.8L35.4 34.2Z" fill="#2a2f3a"/></svg></a>
+    <h1>왕의 탈출</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
+    </div>
+  </header>
+
+  <div class="seat-bar" id="barTop">
+    <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+    <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
+    <div class="count" id="cntTop">0</div>
+  </div>
+  <div class="board-wrap"><svg id="board" viewBox="0 0 540 540" role="img" aria-label="왕의 탈출 보드"></svg></div>
+  <div class="seat-bar" id="barBot">
+    <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+    <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
+    <div class="count" id="cntBot">0</div>
+  </div>
+
+  <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+
+  <div class="controls">
+    <div class="row">
+      <button class="btn grow" id="undoBtn">무르기</button>
+      <button class="btn grow" id="newBtn">새 게임</button>
+    </div>
+    <div class="row" id="levelRow"><span class="lbl">난이도</span>
+      <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+    <div class="row" id="colorRow"><span class="lbl">내 편</span>
+      <div class="seg" id="colorSeg"><button data-v="1">공격 (먼저)</button><button data-v="2">수비 (나중)</button></div></div>
+    <details><summary>게임 방법</summary>
+      <p>수비는 가운데 왕을 가장자리 칸 어디로든 빼내면 이기고, 공격은 왕을 사방으로 둘러싸 잡으면 이겨요. 왕좌 옆에 있는 왕은 왕좌 쪽 세 면만 막아도 잡힙니다.</p>
+      <p>모든 말은 장기의 차처럼 빈 칸을 가로·세로로 여러 칸 움직일 수 있어요(대각선 불가). 왕좌는 왕만 설 수 있고, 빈 왕좌는 지나갈 수 있어요.</p>
+      <p>상대 말을 내 말 사이에 끼우면 잡혀요. 빈 왕좌도 적으로 취급합니다. 왕도 말을 잡는 데 참여할 수 있어요. 둘 곳이 없으면 집니다. 200수가 지나면 무승부.</p>
+    </details>
+  </div>
+</div>
+
+<script>
+// ---------- engine (also runs inside the worker) ----------
+// board: Int8Array(81), index = row*9+col. 0 empty, 1 attacker, 2 defender, 3 king. side: 1 attacker, 2 defender.
+function ENGINE() {
+  const ATT = 1, DEF = 2, KING = 3, THRONE = 40, MATE = 100000, INF = 1e9;
+  const DR = [-1, 1, 0, 0], DC = [0, 0, -1, 1];
+  const ADJ = new Int8Array(81 * 4).fill(-1);   // ADJ[s*4+i] = neighbour of s in direction i, or -1
+  const RAY = [], EDGE = new Uint8Array(81);
+  for (let s = 0; s < 81; s++) {
+    const r = (s / 9) | 0, c = s % 9;
+    EDGE[s] = (r === 0 || r === 8 || c === 0 || c === 8) ? 1 : 0;
+    RAY.push(DR.map((dr, i) => {
+      const out = []; let rr = r + dr, cc = c + DC[i];
+      while (rr >= 0 && rr < 9 && cc >= 0 && cc < 9) { out.push(rr * 9 + cc); rr += dr; cc += DC[i]; }
+      return out;
+    }));
+    for (let i = 0; i < 4; i++) { const rr = r + DR[i], cc = c + DC[i]; if (rr >= 0 && rr < 9 && cc >= 0 && cc < 9) ADJ[s * 4 + i] = rr * 9 + cc; }
+  }
+  let seed = 20260704;
+  const rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return seed | 0; };
+  const Z1 = new Int32Array(81 * 4), Z2 = new Int32Array(81 * 4);
+  for (let i = 0; i < 81 * 4; i++) { Z1[i] = rnd(); Z2[i] = rnd(); }
+  const SIDE1 = rnd(), SIDE2 = rnd();
+
+  function newBoard() {
+    const b = new Int8Array(81);
+    for (const s of [3, 4, 5, 13, 75, 76, 77, 67, 27, 36, 45, 37, 35, 44, 53, 43]) b[s] = ATT;
+    for (const s of [22, 31, 49, 58, 38, 39, 41, 42]) b[s] = DEF;
+    b[THRONE] = KING;
+    return b;
+  }
+  // all legal [from, to] for side
+  function legal(b, side) {
+    const out = [];
+    for (let s = 0; s < 81; s++) {
+      const v = b[s];
+      if (side === ATT ? v !== ATT : (v !== DEF && v !== KING)) continue;
+      const king = v === KING;
+      for (const ray of RAY[s]) for (const t of ray) {
+        if (b[t] !== 0) break;
+        if (t === THRONE && !king) continue;   // only the king may stop on the throne
+        out.push([s, t]);
+      }
+    }
+    return out;
+  }
+  // applies a move in place, returns captured squares
+  function applyMove(b, mv, side) {
+    const f = mv[0], t = mv[1];
+    b[t] = b[f]; b[f] = 0;
+    const caps = [];
+    for (let i = 0; i < 4; i++) {
+      const n = ADJ[t * 4 + i]; if (n < 0) continue;
+      const nv = b[n];
+      if (side === ATT ? nv !== DEF : nv !== ATT) continue;   // enemy soldier (king is not captured this way)
+      const far = ADJ[n * 4 + i]; if (far < 0) continue;
+      const fv = b[far];
+      const friendly = side === ATT ? fv === ATT : (fv === DEF || fv === KING);
+      if (friendly || (far === THRONE && fv === 0)) { b[n] = 0; caps.push(n); }
+    }
+    return caps;
+  }
+  function kingCaptured(b) {
+    const k = b.indexOf(KING); if (k < 0) return false;
+    for (let i = 0; i < 4; i++) {
+      const n = ADJ[k * 4 + i]; if (n < 0) return false;
+      if (!(b[n] === ATT || (n === THRONE && b[n] === 0))) return false;
+    }
+    return true;
+  }
+  function kingOnEdge(b) { const k = b.indexOf(KING); return k >= 0 && EDGE[k] === 1; }
+  // result of the move just made by side: side wins or 0
+  function winnerAfter(b, side) {
+    if (side === ATT) return kingCaptured(b) ? ATT : 0;
+    return kingOnEdge(b) ? DEF : 0;
+  }
+  function count(b, side) {
+    let n = 0;
+    for (let s = 0; s < 81; s++) { const v = b[s]; if (side === ATT ? v === ATT : (v === DEF || v === KING)) n++; }
+    return n;
+  }
+  function isAdj(a, k) { for (let i = 0; i < 4; i++) if (ADJ[k * 4 + i] === a) return true; return false; }
+  // king rook-distance to nearest edge (static board) and number of open lines to an edge
+  function kingRun(b, k) {
+    const dist = new Int8Array(81).fill(-1);
+    const q = [k]; dist[k] = 0; let best = INF;
+    for (let h = 0; h < q.length; h++) {
+      const u = q[h];
+      for (const ray of RAY[u]) for (const t of ray) {
+        if (b[t] !== 0) break;
+        if (dist[t] >= 0) continue;
+        dist[t] = dist[u] + 1; q.push(t);
+        if (EDGE[t] && dist[t] < best) best = dist[t];
+      }
+    }
+    let lines = 0;
+    for (const ray of RAY[k]) {
+      let open = ray.length > 0;
+      for (const t of ray) if (b[t] !== 0) { open = false; break; }
+      if (open) lines++;
+    }
+    return { d: best, lines };
+  }
+  // static evaluation from the attackers' view
+  function evaluate(b) {
+    let nA = 0, nD = 0, k = -1, bonus = 0;
+    for (let s = 0; s < 81; s++) {
+      const v = b[s];
+      if (v === ATT) { nA++; if (s === 10 || s === 16 || s === 64 || s === 70) bonus += 8; }   // squares diagonal to corners
+      else if (v === DEF) nD++;
+      else if (v === KING) k = s;
+    }
+    let sc = 10 * (nA - 2 * nD) + bonus;
+    if (k < 0) return sc;
+    let adj = 0;
+    for (let i = 0; i < 4; i++) { const n = ADJ[k * 4 + i]; if (n >= 0 && b[n] === ATT) adj++; }
+    sc += 15 * adj;
+    const kr = kingRun(b, k);
+    if (kr.lines >= 2) sc -= 3000;          // two open lines: defenders escape next move
+    else if (kr.lines === 1) sc -= 900;     // one open line: attackers must block now
+    else if (kr.d < INF) sc -= 60 * kr.d;
+    return sc;
+  }
+  function hash(b, side) {
+    let h1 = side === DEF ? SIDE1 : 0, h2 = side === DEF ? SIDE2 : 0;
+    for (let s = 0; s < 81; s++) { const v = b[s]; if (v) { const i = s * 4 + v; h1 ^= Z1[i]; h2 ^= Z2[i]; } }
+    return [h1, h2];
+  }
+
+  let nodes = 0, deadline = 0, aborted = false;
+  const TT = new Map();   // h1 -> { h2, d, v, f (0 exact, 1 lower, 2 upper), m }
+
+  function negamax(b, side, depth, alpha, beta, ply) {
+    if ((++nodes & 255) === 0 && Date.now() > deadline) aborted = true;
+    if (aborted) return 0;
+    const mvs = legal(b, side);
+    if (!mvs.length) return -(MATE - ply);          // no legal move: side to move loses
+    if (depth <= 0) { const e = evaluate(b); return side === ATT ? e : -e; }
+    const a0 = alpha, b0 = beta;
+    const hh = hash(b, side), h1 = hh[0], h2 = hh[1];
+    const ent = TT.get(h1);
+    let ttMove = null;
+    if (ent && ent.h2 === h2) {
+      ttMove = ent.m;
+      if (ent.d >= depth) {
+        if (ent.f === 0) return ent.v;
+        if (ent.f === 1 && ent.v > alpha) alpha = ent.v;
+        else if (ent.f === 2 && ent.v < beta) beta = ent.v;
+        if (alpha >= beta) return ent.v;
+      }
+    }
+    const kp = b.indexOf(KING);
+    const kids = [];
+    for (const mv of mvs) {
+      const nb = b.slice();
+      const caps = applyMove(nb, mv, side);
+      if (winnerAfter(nb, side) === side) return MATE - ply - 1;   // immediate win
+      let pri = caps.length * 100;
+      if (ttMove && mv[0] === ttMove[0] && mv[1] === ttMove[1]) pri += 100000;
+      if (side === DEF && b[mv[0]] === KING) pri += 150;
+      if (side === ATT && kp >= 0 && isAdj(mv[1], kp)) pri += 60;
+      kids.push({ pri, mv, nb });
+    }
+    kids.sort((x, y) => y.pri - x.pri);
+    let best = -INF, bestMv = null;
+    for (const k of kids) {
+      const v = -negamax(k.nb, 3 - side, depth - 1, -beta, -alpha, ply + 1);
+      if (aborted) return 0;
+      if (v > best) { best = v; bestMv = k.mv; if (v > alpha) { alpha = v; if (alpha >= beta) break; } }
+    }
+    const f = best <= a0 ? 2 : best >= b0 ? 1 : 0;
+    TT.set(h1, { h2, d: depth, v: best, f, m: bestMv });
+    return best;
+  }
+
+  // returns { move: [from, to] | null, depth, score }
+  function search(arr, side, opt) {
+    const b = Int8Array.from(arr);
+    nodes = 0; aborted = false;
+    const t0 = Date.now(); deadline = t0 + opt.time;
+    if (TT.size > 400000) TT.clear();
+    const mvs = legal(b, side);
+    if (!mvs.length) return { move: null, depth: 0 };
+    let order = mvs.map(mv => { const nb = b.slice(); applyMove(nb, mv, side); return { mv, nb }; });
+    const win = order.find(k => winnerAfter(k.nb, side) === side);
+    if (win) return { move: win.mv, depth: 1, score: MATE, win: true };
+    if (order.length === 1) return { move: order[0].mv, depth: 0, forced: true };
+    if (opt.noise) {   // weak level: one-ply look with random noise
+      let best = order[0].mv, bestV = -INF;
+      for (const k of order) {
+        const v = -negamax(k.nb, 3 - side, opt.maxDepth - 1, -INF, INF, 1) + (Math.random() * 2 - 1) * opt.noise;
+        if (v > bestV) { bestV = v; best = k.mv; }
+      }
+      return { move: best, depth: opt.maxDepth, nodes };
+    }
+    let best = order[0].mv, bestV = 0, depthDone = 0;
+    for (let d = 1; d <= opt.maxDepth; d++) {
+      let alpha = -INF, cur = null, curV = -INF;
+      const res = [];
+      for (const k of order) {
+        const v = -negamax(k.nb, 3 - side, d - 1, -INF, -alpha, 1);
+        if (aborted) break;
+        res.push({ v, k });
+        if (v > curV) { curV = v; cur = k; }
+        if (v > alpha) alpha = v;
+      }
+      if (aborted) break;
+      best = cur.mv; bestV = curV; depthDone = d;
+      order = res.sort((x, y) => y.v - x.v).map(x => x.k);
+      if (Math.abs(bestV) >= MATE - 500 || Date.now() - t0 > opt.time * 0.5) break;
+    }
+    return { move: best, score: bestV, depth: depthDone, nodes };
+  }
+  return { ATT, DEF, newBoard, legal, applyMove, winnerAfter, count, search };
+}
+
+// ---------- app ----------
+const E = ENGINE();
+const ATT = 1, DEF = 2, KING = 3, THRONE = 40;
+const LEVELS = {
+  easy:   { time: 300,  maxDepth: 1, noise: 60 },
+  normal: { time: 800,  maxDepth: 12 },
+  hard:   { time: 2500, maxDepth: 30 },
+};
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const $ = id => document.getElementById(id);
+const store = { get(k, d) { try { return localStorage.getItem('tbl-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('tbl-' + k, v); } catch {} } };
+
+let mode = store.get('mode', 'ai');
+let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
+let humanColor = +store.get('color', '1') === DEF ? DEF : ATT;
+let board, turn, hist, moves, over, winner, why, lastMove, sel, aiInfo, asking = false;
+
+// AI worker: built from the engine source so the page never blocks
+let worker = null, reqId = 0, aiTimer = 0, thinking = false;
+function makeWorker() {
+  try {
+    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;const r=E.search(d.board,d.p,d.opt);r.id=d.id;postMessage(r);};';
+    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    w.onmessage = e => onAiReply(e.data);
+    w.onerror = () => { worker = null; };
+    return w;
+  } catch { return null; }
+}
+worker = makeWorker();
+
+function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
+function requestAi() {
+  const id = ++reqId, opt = LEVELS[level], p = turn, arr = Array.from(board);
+  thinking = true; updateBars();
+  const started = Date.now();
+  const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, 550 - (Date.now() - started))); };
+  onAiReply = deliver;
+  if (worker) {
+    worker.postMessage({ id, board: arr, p, opt });
+    // a stuck or killed worker must not freeze the game: replace it and answer locally
+    aiTimer = setTimeout(() => {
+      if (id !== reqId) return;
+      try { worker.terminate(); } catch {}
+      worker = makeWorker();
+      const r = E.search(arr, p, { ...opt, time: 400 }); r.id = id; deliver(r);
+    }, opt.time + 4000);
+  } else {
+    setTimeout(() => { const r = E.search(arr, p, opt); r.id = id; deliver(r); }, 30);
+  }
+}
+let onAiReply = () => {};
+function applyAi(r) {
+  clearTimeout(aiTimer); thinking = false;
+  aiInfo = r.win ? '한 수에 끝냄' : r.depth ? `${r.depth}수 앞까지 읽음` : '';
+  if (r.move) play(r.move);
+}
+
+// ---------- rules flow ----------
+function newGame() {
+  cancelAi(); board = E.newBoard(); turn = ATT; hist = []; moves = [];
+  over = false; winner = null; why = ''; lastMove = null; sel = -1; aiInfo = ''; asking = false;
+  render(); advance(true);
+}
+// mv = [from, to]; the only way a move enters the game
+function play(mv) {
+  if (over || !mv) return false;
+  const f = mv[0], t = mv[1], side = turn;
+  if (!E.legal(board, side).some(m => m[0] === f && m[1] === t)) return false;
+  const before = board.slice();
+  hist.push({ board: before, turn: side, last: lastMove, n: moves.length });
+  const caps = E.applyMove(board, [f, t], side);
+  moves.push([f, t]); lastMove = [f, t]; sel = -1;
+  turn = 3 - side;
+  const w = E.winnerAfter(board, side);
+  if (w) { over = true; winner = w; why = w === ATT ? '왕을 포위함' : '왕이 탈출함'; }
+  else if (moves.length >= 200) { over = true; winner = 0; why = '200수 도달'; }
+  else if (!E.legal(board, turn).length) { over = true; winner = side; why = `${colorName(turn)} 둘 수 없음`; }
+  render({ from: f, to: t, caps: caps.map(s => [s, before[s]]) });
+  advance();
+  return true;
+}
+function advance(fresh) {
+  if (mode === 'ai' && !over && turn !== humanColor) setTimeout(requestAi, fresh ? 350 : 0);
+}
+function undo() {
+  if (!hist.length) return;
+  cancelAi(); asking = false;
+  let h = hist.pop();
+  if (mode === 'ai') while (h.turn !== humanColor && hist.length) h = hist.pop();
+  if (mode === 'ai' && h.turn !== humanColor) { newGame(); return; }
+  board = h.board; turn = h.turn; lastMove = h.last; moves.length = h.n;
+  over = false; winner = null; why = ''; aiInfo = ''; sel = -1;
+  render();
+}
+const colorName = c => c === ATT ? '공격' : '수비';
+const sideOf = v => v === ATT ? ATT : (v === DEF || v === KING) ? DEF : 0;
+const isHumanTurn = () => !over && (mode === 'local' || turn === humanColor);
+const legalDests = s => E.legal(board, turn).filter(m => m[0] === s).map(m => m[1]);
+
+// ---------- rendering ----------
+const NS = 'http://www.w3.org/2000/svg', S = 60;
+const svg = $('board');
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
+const xy = s => [(s % 9) * S + S / 2, ((s / 9) | 0) * S + S / 2];
+const cellXY = s => [(s % 9) * S, ((s / 9) | 0) * S];
+function drawPiece(s, v, cls) {
+  const [x, y] = xy(s);
+  const g = el('g', { class: 'pc ' + (cls || '') });
+  el('circle', { cx: x, cy: y + 2.5, r: 21, class: 'shade' }, g);
+  el('circle', { cx: x, cy: y, r: 21, class: v === ATT ? 'att' : 'def' }, g);
+  if (v === KING) el('path', { d: `M${x - 8} ${y + 4}L${x - 9} ${y - 5}L${x - 4} ${y - 0.5}L${x} ${y - 7}L${x + 4} ${y - 0.5}L${x + 9} ${y - 5}L${x + 8} ${y + 4}Z`, class: 'crown' }, g);
+  return g;
+}
+function render(anim) {
+  svg.textContent = '';
+  const showSel = isHumanTurn() && !asking && sel >= 0;
+  const dests = showSel ? legalDests(sel) : [];
+  for (let s = 0; s < 81; s++) {
+    const [x, y] = cellXY(s);
+    el('rect', { x, y, width: S, height: S, class: s === THRONE ? 'sq throne' : 'sq' });
+  }
+  for (let s = 0; s < 81; s++) {
+    const r = (s / 9) | 0, c = s % 9;
+    if (r === 0 || r === 8 || c === 0 || c === 8) { const [x, y] = cellXY(s); el('rect', { x, y, width: S, height: S, class: 'tint' }); }
+  }
+  let gd = ''; for (let i = 1; i < 9; i++) gd += `M${i * S} 0V540M0 ${i * S}H540`;
+  el('path', { d: gd, class: 'gl' });
+  const [tx, ty] = xy(THRONE);
+  el('path', { d: `M${tx} ${ty - 14}L${tx + 14} ${ty}L${tx} ${ty + 14}L${tx - 14} ${ty}Z`, class: 'emb' });
+  if (lastMove) for (const s of lastMove) { const [x, y] = cellXY(s); el('rect', { x: x + 3, y: y + 3, width: S - 6, height: S - 6, rx: 6, class: 'last' }); }
+  if (showSel) { const [x, y] = cellXY(sel); el('rect', { x: x + 3, y: y + 3, width: S - 6, height: S - 6, rx: 6, class: 'sel' }); }
+  for (let s = 0; s < 81; s++) {
+    const v = board[s]; if (!v) continue;
+    drawPiece(s, v, anim && s === anim.to ? 'put' : '');
+  }
+  if (anim) for (const [s, v] of anim.caps) drawPiece(s, v, 'ghost');
+  for (const d of dests) { const [x, y] = xy(d); el('circle', { cx: x, cy: y, r: 8, class: 'dot', style: `animation-delay:${anim ? 380 : 0}ms` }); }
+  updateBars(); updateStatus();
+}
+function seatColors() { const bot = mode === 'ai' ? humanColor : ATT; return { bot, top: 3 - bot }; }
+function updateBars() {
+  const { bot, top } = seatColors();
+  const nA = E.count(board, ATT), nD = E.count(board, DEF);
+  for (const [key, c] of [['Top', top], ['Bot', bot]]) {
+    const bar = $('bar' + key);
+    bar.className = 'seat-bar ' + (c === ATT ? 'blk' : 'wht') + (!over && turn === c ? ' active' : '') + (over && winner === c ? ' won' : '')
+      + (thinking && turn === c && mode === 'ai' && c !== humanColor ? ' thinking' : '');
+    $('cnt' + key).textContent = c === ATT ? nA : nD;
+    const isAi = mode === 'ai' && c !== humanColor;
+    $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : '나';
+    const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : colorName(c);
+    let st = '';
+    if (over) st = winner === 0 ? '무승부' : winner === c ? '승리' : '';
+    else if (turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
+    if (isAi && aiInfo && !over) st = st ? st + ' · ' + aiInfo : aiInfo;
+    $('state' + key).textContent = st;
+  }
+}
+function updateStatus() {
+  const box = $('status'), t = $('statusText'), b = $('statusBtns');
+  b.textContent = ''; box.classList.toggle('ask', !!asking);
+  if (asking) {
+    t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+    addBtn(b, '취소', () => { asking = false; render(); });
+    addBtn(b, '새 게임', () => { const f = asking; asking = false; typeof f === 'function' ? f() : newGame(); }, true);
+    return;
+  }
+  if (over) {
+    const head = winner === 0 ? '무승부 · '
+      : mode === 'ai' ? (winner === humanColor ? '이겼어요! ' : 'AI 승리 · ')
+      : `${colorName(winner)} 승리 · `;
+    t.textContent = head + why;
+    addBtn(b, '다시 하기', () => newGame(), true);
+    return;
+  }
+  const whose = mode === 'ai' ? (turn === humanColor ? '내 차례' : 'AI 차례') : `${colorName(turn)} 차례`;
+  t.textContent = sel >= 0 && isHumanTurn() ? `${whose} · 옮길 칸을 누르세요` : whose;
+}
+function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
+
+// ---------- input: tap own piece to select, tap a dot to move ----------
+svg.addEventListener('click', e => {
+  if (!isHumanTurn() || asking) return;
+  const r = svg.getBoundingClientRect();
+  const c = Math.floor((e.clientX - r.left) / r.width * 9), rr = Math.floor((e.clientY - r.top) / r.height * 9);
+  if (c < 0 || c > 8 || rr < 0 || rr > 8) return;
+  const s = rr * 9 + c;
+  if (sel >= 0 && legalDests(sel).includes(s)) { play([sel, s]); return; }
+  if (sideOf(board[s]) === turn) sel = sel === s ? -1 : s;
+  else sel = -1;
+  render();
+});
+$('undoBtn').onclick = undo;
+function askNew(then) { if (hist.length && !over) { asking = then || true; render(); } else (then || newGame)(); }
+$('newBtn').onclick = () => askNew();
+function syncControls() {
+  $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
+  $('levelRow').hidden = $('colorRow').hidden = mode !== 'ai';
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
+  for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanColor);
+}
+function setMode(m) { if (m === mode) return; askNew(() => { mode = m; store.set('mode', m); syncControls(); newGame(); }); }
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); updateBars(); };
+$('colorSeg').onclick = e => {
+  const v = +e.target.dataset?.v; if (!v || v === humanColor) return;
+  askNew(() => { humanColor = v; store.set('color', v); syncControls(); newGame(); });
+};
+
+syncControls();
+newGame();
+</script>
+</body>
+</html>

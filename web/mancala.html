@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>만칼라</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%236e5634'/%3E%3Crect x='5' y='12' width='9' height='40' rx='4.5' fill='%234f3c22'/%3E%3Crect x='50' y='12' width='9' height='40' rx='4.5' fill='%234f3c22'/%3E%3Ccircle cx='22' cy='22' r='6.5' fill='%234f3c22'/%3E%3Ccircle cx='32' cy='22' r='6.5' fill='%234f3c22'/%3E%3Ccircle cx='42' cy='22' r='6.5' fill='%234f3c22'/%3E%3Ccircle cx='22' cy='42' r='6.5' fill='%234f3c22'/%3E%3Ccircle cx='32' cy='42' r='6.5' fill='%234f3c22'/%3E%3Ccircle cx='42' cy='42' r='6.5' fill='%234f3c22'/%3E%3Ccircle cx='22' cy='22' r='2.3' fill='%23e9c46a'/%3E%3Ccircle cx='42' cy='42' r='2.3' fill='%23e76f51'/%3E%3Ccircle cx='32' cy='22' r='2.3' fill='%232a9d8f'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3f4f7, #0b0d12);
+  --surface: light-dark(#ffffff, #151922);
+  --surface-2: light-dark(#f0f2f6, #1c212c);
+  --line: light-dark(#e3e6ec, #252b38);
+  --ink: light-dark(#0f1218, #eef1f6);
+  --dim: light-dark(#6a7280, #8c95a6);
+  --p1: light-dark(#2563eb, #5b93ff);
+  --p2: light-dark(#e11d48, #ff5d7a);
+  --felt: light-dark(#2f8a58, #1f6a44);
+  --felt-line: light-dark(rgba(0,0,0,.22), rgba(0,0,0,.38));
+  --disc-b: #15171c;
+  --disc-w: #f3f4f6;
+  --shadow: light-dark(0 1px 2px rgba(16,24,40,.06), 0 1px 2px rgba(0,0,0,.4));
+  --board-max: min(560px, max(300px, calc(100svh - 300px)));
+}
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--ink);
+  font: 15px/1.5 system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
+  min-height: 100vh; overflow-x: clip; -webkit-font-smoothing: antialiased;
+  padding: 20px max(14px, env(safe-area-inset-right)) 36px max(14px, env(safe-area-inset-left));
+}
+button { font: inherit; color: inherit; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--p1); outline-offset: 2px; }
+.app { max-width: var(--board-max); margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+header { display: flex; align-items: center; gap: 10px; }
+.logo { width: 38px; height: 38px; border-radius: 10px; display: block; flex: none; box-shadow: var(--shadow); transition: transform .15s; }
+.logo:hover { transform: translateY(-1px); }
+.logo svg { width: 100%; height: 100%; display: block; border-radius: inherit; }
+h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacing: -0.01em; flex: 1; }
+.tabs { display: flex; background: var(--surface-2); border-radius: 12px; padding: 4px; gap: 2px; }
+.tabs button { border: 0; background: transparent; padding: 0 14px; border-radius: 9px; cursor: pointer;
+  font-weight: 500; font-size: 14px; min-height: 38px; color: var(--dim); white-space: nowrap; }
+.tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); font-weight: 700; box-shadow: var(--shadow); }
+
+/* players: opponent above the board, you below; the count box is the "clock" */
+.seat-bar { display: flex; align-items: center; gap: 10px; padding: 0 2px; min-height: 44px; }
+.seat-bar.south { --c: var(--p1); } .seat-bar.north { --c: var(--p2); }
+.chip { --chip: 20px; position: relative; width: var(--chip); height: var(--chip); flex: none; }
+.chip .cd { position: absolute; inset: 0; transition: transform .5s cubic-bezier(.45,1.55,.5,1); }
+.chip .cd > i { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(127 127 127 / .45); }
+.seat-bar.thinking .chip .cd { transform: translateX(calc(var(--chip) * -.36)) scale(.3); }
+.seat-bar.thinking .chip .cd:nth-child(2) { transform: scale(.3); transition-delay: .05s; }
+.seat-bar.thinking .chip .cd:nth-child(3) { transform: translateX(calc(var(--chip) * .36)) scale(.3); transition-delay: .1s; }
+.seat-bar.thinking .chip .cd > i { animation: dotWave 1s ease-in-out .45s infinite; }
+.seat-bar.thinking .chip .cd:nth-child(2) > i { animation-delay: .59s; }
+.seat-bar.thinking .chip .cd:nth-child(3) > i { animation-delay: .73s; }
+@keyframes dotWave { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-110%); } }
+.who { display: flex; flex-direction: column; line-height: 1.3; flex: 1; }
+.name { font-weight: 700; font-size: 15px; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+.sub { font-size: 11.5px; font-weight: 700; color: var(--dim); padding: 1px 6px; border-radius: 6px; background: var(--surface-2); }
+.state { font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 1.3em; }
+.count { flex: none; min-width: 56px; height: 40px; padding: 0 12px; border-radius: 10px; background: var(--surface-2); color: var(--dim);
+  display: grid; place-items: center; font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; transition: background .3s, color .3s; }
+.seat-bar.active .count { background: var(--ink); color: var(--bg); }
+.seat-bar.won .count { background: var(--p1); color: #fff; }
+
+.board-wrap { position: relative; width: 100%; aspect-ratio: 800 / 300; }
+#board { width: 100%; height: 100%; display: block; touch-action: manipulation; user-select: none; -webkit-user-select: none; cursor: pointer; }
+.tray { fill: light-dark(#c9a46a, #6e5634); stroke: light-dark(#a8844f, #4f3c22); stroke-width: 4; }
+.groove { fill: none; stroke: rgba(0,0,0,.18); stroke-width: 2; }
+.store { fill: #4f3c22; stroke: rgba(0,0,0,.4); stroke-width: 3; }
+.pit { fill: #4f3c22; stroke: rgba(0,0,0,.45); stroke-width: 3; }
+.glow { opacity: .25; }
+.glow.s { fill: var(--p1); } .glow.n { fill: var(--p2); }
+.pit.legal.s { stroke: var(--p1); stroke-width: 4; }
+.pit.legal.n { stroke: var(--p2); stroke-width: 4; }
+.pit.hl, .store.hl { stroke: #ffd166; stroke-width: 4; }
+.pit.cap { stroke: #ffd166; stroke-width: 5; animation: capFlash .45s ease-in-out 3; }
+@keyframes capFlash { 50% { stroke-width: 9; } }
+.stone { stroke: rgba(0,0,0,.35); stroke-width: 1.2; }
+.last { fill: #ffd166; stroke: #2b2014; stroke-width: 1.5; }
+.num { fill: #fff; stroke: #2b2014; stroke-width: 6px; paint-order: stroke; font-size: 30px; font-weight: 800; text-anchor: middle; font-variant-numeric: tabular-nums; }
+.num.big { font-size: 38px; }
+.num.zero { fill: rgba(255,255,255,.45); }
+
+.status { min-height: 44px; display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 6px 12px;
+  border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-weight: 600; }
+.status span { flex: 1; }
+.status.ask { border-color: var(--p2); }
+.controls { display: flex; flex-direction: column; gap: 10px; }
+.row { display: flex; gap: 8px; align-items: center; }
+.btn { border: 1px solid var(--line); border-radius: 11px; padding: 0 16px; min-height: 44px; cursor: pointer; font-weight: 700; font-size: 14px;
+  background: var(--surface); flex: none; transition: background .15s; }
+.btn:hover { background: var(--surface-2); }
+.btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.grow { flex: 1; }
+.status .btn { min-height: 34px; padding: 0 12px; }
+.seg { display: flex; flex: 1; background: var(--surface-2); border-radius: 11px; padding: 3px; gap: 2px; }
+.seg button { flex: 1; border: 0; background: transparent; border-radius: 8px; min-height: 36px; cursor: pointer; color: var(--dim); font-weight: 600; font-size: 13.5px; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-weight: 700; }
+.lbl { font-size: 12.5px; color: var(--dim); font-weight: 600; width: 44px; flex: none; }
+details { font-size: 13.5px; color: var(--dim); }
+details summary { cursor: pointer; font-weight: 600; }
+details p { margin: 6px 0 0; }
+@media (max-width: 420px) { .tabs button { padding: 0 11px; } h1 { font-size: 17px; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#6e5634"/><rect x="5" y="12" width="9" height="40" rx="4.5" fill="#4f3c22"/><rect x="50" y="12" width="9" height="40" rx="4.5" fill="#4f3c22"/><circle cx="22" cy="22" r="6.5" fill="#4f3c22"/><circle cx="32" cy="22" r="6.5" fill="#4f3c22"/><circle cx="42" cy="22" r="6.5" fill="#4f3c22"/><circle cx="22" cy="42" r="6.5" fill="#4f3c22"/><circle cx="32" cy="42" r="6.5" fill="#4f3c22"/><circle cx="42" cy="42" r="6.5" fill="#4f3c22"/><circle cx="22" cy="22" r="2.3" fill="#e9c46a"/><circle cx="42" cy="42" r="2.3" fill="#e76f51"/><circle cx="32" cy="22" r="2.3" fill="#2a9d8f"/></svg></a>
+    <h1>만칼라</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
+    </div>
+  </header>
+
+  <div class="seat-bar" id="barTop">
+    <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+    <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
+    <div class="count" id="cntTop">0</div>
+  </div>
+  <div class="board-wrap"><svg id="board" viewBox="0 0 800 300" role="img" aria-label="만칼라 보드"></svg></div>
+  <div class="seat-bar" id="barBot">
+    <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+    <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
+    <div class="count" id="cntBot">0</div>
+  </div>
+
+  <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+
+  <div class="controls">
+    <div class="row">
+      <button class="btn grow" id="undoBtn">무르기</button>
+      <button class="btn grow" id="newBtn">새 게임</button>
+    </div>
+    <div class="row" id="levelRow"><span class="lbl">난이도</span>
+      <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+    <div class="row" id="colorRow"><span class="lbl">순서</span>
+      <div class="seg" id="colorSeg"><button data-v="1">선 (먼저)</button><button data-v="-1">후 (나중)</button></div></div>
+    <details><summary>게임 방법</summary>
+      <p>각자 자기 쪽 여섯 구멍과 오른쪽 창고(저장소)가 있어요. 구멍 하나를 골라 그 안의 돌을 모두 집어 반시계 방향으로 한 개씩 뿌립니다. 상대 창고는 건너뛰어요.</p>
+      <p>마지막 돌이 내 창고에 떨어지면 한 번 더 둡니다. 마지막 돌이 내 쪽의 빈 구멍에 떨어지고 맞은편 구멍에 돌이 있으면, 두 구멍의 돌을 모두 내 창고로 가져갑니다.</p>
+      <p>한쪽 구멍이 모두 비면 판이 끝나고, 남은 돌은 상대가 자기 창고로 가져갑니다. 창고의 돌이 많은 쪽이 이겨요 (24 : 24는 무승부).</p>
+    </details>
+  </div>
+</div>
+
+<script>
+// ---------- engine (also runs inside the worker) ----------
+// board: Int8Array(14). pits 0..5 = South (선) left->right, 6 = South store,
+// 7..12 = North pits (7 above pit 5, 12 above pit 0), 13 = North store. Sowing is counter-clockwise.
+function ENGINE() {
+  const P1 = [0, 1, 2, 3, 4, 5], PN = [7, 8, 9, 10, 11, 12];
+  const pitsOf = p => (p === 1 ? P1 : PN);
+  const stOf = p => (p === 1 ? 6 : 13);
+  const ownerOf = s => (s <= 5 ? 1 : (s >= 7 && s <= 12) ? -1 : 0);
+  // deterministic Zobrist keys for the transposition table
+  let rs = 0x2545f491;
+  const rnd = () => { rs ^= rs << 13; rs ^= rs >>> 17; rs ^= rs << 5; return rs | 0; };
+  const Z1 = new Int32Array(14 * 49), Z2 = new Int32Array(14 * 49);
+  for (let i = 0; i < 14 * 49; i++) { Z1[i] = rnd(); Z2[i] = rnd(); }
+  const ZS1 = rnd(), ZS2 = rnd();
+  const TT = new Map();
+  let nodes = 0, deadline = 0, aborted = false;
+
+  function newBoard() { const b = new Int8Array(14); for (const q of P1) b[q] = 4; for (const q of PN) b[q] = 4; return b; }
+  function legal(b, s, p) { return ownerOf(s) === p && b[s] > 0; }
+  function moves(b, p) { const m = []; for (const q of pitsOf(p)) if (b[q] > 0) m.push(q); return m; }
+  function pitSum(b, p) { let n = 0; for (const q of pitsOf(p)) n += b[q]; return n; }
+  // mutates b; returns what happened (steps = drop positions in order)
+  function sow(b, s, p) {
+    let n = b[s], pos = s; b[s] = 0;
+    const own = stOf(p), other = stOf(-p), steps = [];
+    while (n-- > 0) { pos = (pos + 1) % 14; if (pos === other) pos = (pos + 1) % 14; b[pos]++; steps.push(pos); }
+    let extra = pos === own, cap = null;
+    if (!extra && ownerOf(pos) === p && b[pos] === 1 && b[12 - pos] > 0) {
+      const opp = 12 - pos, gain = b[opp] + 1;
+      b[own] += gain; cap = { pit: pos, opp, gain }; b[pos] = 0; b[opp] = 0;
+    }
+    let over = false, sweep = null;
+    if (!pitSum(b, 1) || !pitSum(b, -1)) {
+      over = true; extra = false; sweep = [];
+      for (const side of [1, -1]) for (const q of pitsOf(side)) if (b[q]) {
+        const st = stOf(side), n2 = b[q];
+        b[st] += n2; b[q] = 0; sweep.push({ pit: q, n: n2, st });
+      }
+    }
+    return { steps, extra, cap, over, sweep };
+  }
+  function evaluate(b, p) { return (b[stOf(p)] - b[stOf(-p)]) + 0.25 * (pitSum(b, p) - pitSum(b, -p)); }
+  function hashOf(b, p) {
+    let h1 = 0, h2 = 0;
+    for (let i = 0; i < 14; i++) { const v = b[i]; if (v) { h1 ^= Z1[i * 49 + v]; h2 ^= Z2[i * 49 + v]; } }
+    if (p === -1) { h1 ^= ZS1; h2 ^= ZS2; }
+    return (h1 >>> 11) * 4294967296 + (h2 >>> 0);
+  }
+  // children of a node, ordered: hint, then extra-turn / game-ending moves, then captures, then the rest
+  function orderKids(b, p, ms, hint) {
+    const kids = [];
+    for (const s of ms) {
+      const nb = b.slice(), info = sow(nb, s, p);
+      const k = s === hint ? -1 : (info.over || info.extra) ? 0 : info.cap ? 1 : 2;
+      kids.push({ s, nb, info, k });
+    }
+    return kids.sort((x, y) => x.k - y.k);
+  }
+  // value from p's point of view. depth = plies still to search below this node
+  function negamax(b, p, depth, alpha, beta) {
+    if ((++nodes & 1023) === 0 && Date.now() > deadline) { aborted = true; return 0; }
+    const ms = moves(b, p);
+    if (!ms.length) return (b[stOf(p)] - b[stOf(-p)]) * 100;
+    if (depth <= 0) return evaluate(b, p);
+    const key = hashOf(b, p);
+    const ent = TT.get(key); let hint = -1;
+    if (ent) {
+      if (ent.d >= depth && (ent.f === 0 || (ent.f === 1 && ent.v >= beta) || (ent.f === 2 && ent.v <= alpha))) return ent.v;
+      hint = ent.m;
+    }
+    const kids = orderKids(b, p, ms, hint);
+    const a0 = alpha; let best = -Infinity, bestM = -1;
+    for (const k of kids) {
+      const v = k.info.over ? (k.nb[stOf(p)] - k.nb[stOf(-p)]) * 100
+        : k.info.extra ? negamax(k.nb, p, depth - 1, alpha, beta)
+        : -negamax(k.nb, -p, depth - 1, -beta, -alpha);
+      if (aborted) return 0;
+      if (v > best) { best = v; bestM = k.s; if (v > alpha) { alpha = v; if (alpha >= beta) break; } }
+    }
+    if (TT.size > 400000) TT.clear();
+    TT.set(key, { d: depth, v: best, f: best <= a0 ? 2 : best >= beta ? 1 : 0, m: bestM });
+    return best;
+  }
+  // value of playing pit s (uses one ply of depth); extra turn keeps the same side to move
+  function childValue(b, p, s, depth, alpha, beta) {
+    const nb = b.slice(), info = sow(nb, s, p);
+    if (info.over) return (nb[stOf(p)] - nb[stOf(-p)]) * 100;
+    if (info.extra) return negamax(nb, p, depth - 1, alpha, beta);
+    return -negamax(nb, -p, depth - 1, -beta, -alpha);
+  }
+  function search(arr, p, opt) {
+    const b = Int8Array.from(arr); nodes = 0; aborted = false;
+    const t0 = Date.now(); deadline = t0 + opt.time;
+    const ms = moves(b, p);
+    if (!ms.length) return { move: -1 };
+    if (ms.length === 1) return { move: ms[0], forced: true, depth: 0, nodes: 0 };
+    if (TT.size > 300000) TT.clear();
+    if (opt.noise) {   // weak level: fixed shallow look plus noise
+      let best = ms[0], bestV = -Infinity;
+      for (const s of ms) {
+        const v = childValue(b, p, s, opt.maxDepth, -Infinity, Infinity) + (Math.random() * 2 - 1) * opt.noise;
+        if (v > bestV) { bestV = v; best = s; }
+      }
+      return { move: best, depth: opt.maxDepth, nodes };
+    }
+    let order = orderKids(b, p, ms, -1).map(k => k.s);
+    let best = order[0], bestV = -Infinity, done = 0;
+    for (let d = 1; d <= opt.maxDepth; d++) {   // iterative deepening; aborted iterations are discarded
+      let alpha = -Infinity, cur = -1, curV = -Infinity;
+      for (const s of order) {
+        const v = childValue(b, p, s, d, alpha, Infinity);
+        if (aborted) break;
+        if (v > curV) { curV = v; cur = s; }
+        if (v > alpha) alpha = v;
+      }
+      if (aborted) break;
+      best = cur; bestV = curV; done = d;
+      order = [cur, ...order.filter(x => x !== cur)];
+    }
+    return { move: best, score: bestV, depth: done, nodes };
+  }
+  return { ST: stOf, newBoard, moves, legal, sow, search };
+}
+
+// ---------- app ----------
+const E = ENGINE();
+const LEVELS = {
+  easy:   { time: 300,  maxDepth: 2, noise: 2 },
+  normal: { time: 500,  maxDepth: 8 },
+  hard:   { time: 2500, maxDepth: 40 },
+};
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const $ = id => document.getElementById(id);
+const store = { get(k, d) { try { return localStorage.getItem('kal-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('kal-' + k, v); } catch {} } };
+const sideName = c => (c === 1 ? '선 (먼저)' : '후 (나중)');
+const sideShort = c => (c === 1 ? '선' : '후');
+
+let mode = store.get('mode', 'ai');
+let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
+let humanColor = +store.get('color', '1') === -1 ? -1 : 1;
+let board, view, turn, hist, moves, over, lastMove, extraNote, aiInfo, asking = false;
+let animating = false, animGen = 0, animTimer = 0, hl = -1, capNow = null;
+
+// AI worker: built from the engine source so the page never blocks
+let worker = null, reqId = 0, aiTimer = 0, thinking = false;
+function makeWorker() {
+  try {
+    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;const r=E.search(d.board,d.p,d.opt);r.id=d.id;postMessage(r);};';
+    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    w.onmessage = e => onAiReply(e.data);
+    w.onerror = () => { worker = null; };
+    return w;
+  } catch { return null; }
+}
+worker = makeWorker();
+
+function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
+function requestAi() {
+  if (mode !== 'ai' || over || animating || turn === humanColor) return;
+  const id = ++reqId, opt = LEVELS[level], p = turn, arr = Array.from(board);
+  thinking = true; updateBars();
+  const started = Date.now();
+  const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, 550 - (Date.now() - started))); };
+  onAiReply = deliver;
+  if (worker) {
+    worker.postMessage({ id, board: arr, p, opt });
+    // a stuck or killed worker must not freeze the game: replace it and answer locally
+    aiTimer = setTimeout(() => {
+      if (id !== reqId) return;
+      try { worker.terminate(); } catch {}
+      worker = makeWorker();
+      const r = E.search(arr, p, { ...opt, time: 400 }); r.id = id; deliver(r);
+    }, opt.time + 4000);
+  } else {
+    setTimeout(() => { const r = E.search(arr, p, opt); r.id = id; deliver(r); }, 30);
+  }
+}
+let onAiReply = () => {};
+function applyAi(r) {
+  clearTimeout(aiTimer); thinking = false;
+  aiInfo = r.forced ? '' : r.depth ? `${r.depth}수 앞까지 읽음` : '';
+  if (r.move >= 0 && !play(r.move)) render();
+}
+
+// ---------- rules flow ----------
+function newGame() {
+  cancelAi(); stopAnim();
+  board = E.newBoard(); view = board; turn = 1; hist = []; moves = []; over = false; lastMove = -1;
+  extraNote = false; aiInfo = ''; asking = false;
+  render(); advance(true);
+}
+// the ONLY way a move enters the game (human, AI, later online)
+function play(s) {
+  if (over || animating || !E.legal(board, s, turn)) return false;
+  const p = turn, pre = board.slice();
+  hist.push({ board: pre, turn: p, lastMove, n: moves.length, extra: extraNote });
+  moves.push(s);
+  const info = E.sow(board, s, p);
+  lastMove = s; extraNote = info.extra; over = info.over; turn = info.extra ? p : -p;
+  animate(pre, s, p, info);
+  return true;
+}
+function advance(fresh) {
+  render();
+  if (mode === 'ai' && turn !== humanColor && !over) setTimeout(requestAi, fresh ? 350 : 0);
+}
+function undo() {
+  if (!hist.length) return;
+  cancelAi(); stopAnim(); asking = false;
+  let h = hist.pop();
+  if (mode === 'ai') while (h.turn !== humanColor && hist.length) h = hist.pop();
+  if (mode === 'ai' && h.turn !== humanColor) { newGame(); return; }
+  board = h.board; view = board; turn = h.turn; lastMove = h.lastMove; moves.length = h.n;
+  extraNote = h.extra; over = false; aiInfo = '';
+  render();
+}
+const isHumanTurn = () => !over && !animating && (mode === 'local' || turn === humanColor);
+
+// ---------- animation: seed-by-seed sowing, then capture / sweep flashes ----------
+function animate(pre, s, p, info) {
+  const frames = [], a = pre.slice();
+  a[s] = 0;
+  frames.push({ a: a.slice(), h: s, ms: 150 });
+  const n = info.steps.length, step = n <= 6 ? 110 : Math.max(55, 110 - (n - 6) * 8);
+  for (const q of info.steps) { a[q]++; frames.push({ a: a.slice(), h: q, ms: step }); }
+  if (info.cap) {
+    a[info.cap.pit] = 0; a[info.cap.opp] = 0; a[E.ST(p)] += info.cap.gain;
+    frames.push({ a: a.slice(), h: info.cap.pit, cap: [info.cap.pit, info.cap.opp], ms: 520 });
+  }
+  if (info.sweep) for (const w of info.sweep) {
+    a[w.pit] = 0; a[w.st] += w.n;
+    frames.push({ a: a.slice(), h: w.st, ms: 160 });
+  }
+  frames.push({ a: board.slice(), h: -1, ms: 0 });   // exact final state
+  playFrames(frames, finishMove);
+}
+function playFrames(frames, done) {
+  stopAnim(); animating = true;
+  const gen = ++animGen; let i = 0;
+  const step = () => {
+    if (gen !== animGen) return;
+    if (i >= frames.length) { animating = false; done(); return; }
+    const f = frames[i++];
+    view = f.a; hl = f.h; capNow = f.cap || null;
+    render();
+    animTimer = setTimeout(step, f.ms);
+  };
+  step();
+}
+function stopAnim() {
+  animGen++; clearTimeout(animTimer); animating = false;
+  if (board) view = board;
+  hl = -1; capNow = null;
+}
+function finishMove() { view = board; hl = -1; capNow = null; advance(); }
+
+// ---------- rendering ----------
+const NS = 'http://www.w3.org/2000/svg';
+const svg = $('board');
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
+const PX = i => 150 + 102 * i;   // column centre of South pit i (North pit 12-i sits above it)
+function pitXY(s) {
+  if (s <= 5) return [PX(s), 200];
+  if (s === 6) return [754, 150];
+  if (s === 13) return [46, 150];
+  return [PX(12 - s), 100];
+}
+const STONE_COLORS = ['#e9c46a', '#e76f51', '#2a9d8f', '#f4f1de', '#8e7dbe'];
+const rnd01 = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
+function stones(id, count, cx, cy, sx, sy, max) {
+  const n = Math.min(count, max);
+  for (let k = 0; k < n; k++) {
+    const ang = rnd01(id + 1, k + 1) * Math.PI * 2, rr = Math.sqrt(rnd01(k + 5, id + 3));
+    el('circle', { cx: (cx + Math.cos(ang) * rr * sx).toFixed(1), cy: (cy + Math.sin(ang) * rr * sy).toFixed(1), r: 6.5, class: 'stone',
+      fill: STONE_COLORS[Math.floor(rnd01(k + 9, id + 7) * STONE_COLORS.length)] });
+  }
+}
+function label(cx, cy, v, big) {
+  const t = el('text', { x: cx, y: cy, dy: '.35em', class: 'num' + (big ? ' big' : '') + (v === 0 ? ' zero' : '') });
+  t.textContent = String(v);
+}
+function render() {
+  svg.textContent = '';
+  el('rect', { x: 4, y: 8, width: 792, height: 284, rx: 60, class: 'tray' });
+  el('rect', { x: 16, y: 18, width: 768, height: 264, rx: 50, class: 'groove' });
+  const canMove = isHumanTurn() && !asking, side = turn === 1 ? 's' : 'n';
+  for (const s of [6, 13]) {
+    const [cx, cy] = pitXY(s);
+    el('rect', { x: cx - 30, y: 50, width: 60, height: 200, rx: 30, class: 'store' + (hl === s ? ' hl' : '') });
+    stones(s, view[s], cx, cy, 22, 72, 30);
+    label(cx, cy, view[s], true);
+  }
+  for (const s of [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12]) {
+    const [cx, cy] = pitXY(s);
+    const legal = canMove && E.legal(board, s, turn);
+    const flash = capNow && (capNow[0] === s || capNow[1] === s);
+    if (legal) el('circle', { cx, cy, r: 48, class: 'glow ' + side });
+    el('circle', { cx, cy, r: 40, class: 'pit' + (legal ? ' legal ' + side : '') + (hl === s ? ' hl' : '') + (flash ? ' cap' : '') });
+    stones(s, view[s], cx, cy, 27, 27, 30);
+    label(cx, cy, view[s], false);
+  }
+  if (lastMove > 0 && !animating) { const [cx, cy] = pitXY(lastMove); el('circle', { cx: cx - 28, cy: cy - 28, r: 5, class: 'last' }); }
+  updateBars(); updateStatus();
+}
+function seatColors() { const bot = mode === 'local' ? 1 : humanColor; return { bot, top: -bot }; }
+function updateBars() {
+  const { bot, top } = seatColors();
+  const nS = view[6], nN = view[13];
+  const winner = over ? (board[6] > board[13] ? 1 : board[13] > board[6] ? -1 : 0) : null;
+  for (const [key, c] of [['Top', top], ['Bot', bot]]) {
+    const bar = $('bar' + key), isAi = mode === 'ai' && c !== humanColor;
+    bar.className = 'seat-bar ' + (c === 1 ? 'south' : 'north') + (!over && turn === c ? ' active' : '') + (over && winner === c ? ' won' : '')
+      + (thinking && turn === c && isAi ? ' thinking' : '');
+    $('cnt' + key).textContent = c === 1 ? nS : nN;
+    $('name' + key).textContent = mode === 'local' ? sideName(c) : isAi ? 'AI' : '나';
+    const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : sideShort(c);
+    let st = '';
+    if (over) st = winner === c ? '승리' : winner === 0 ? '무승부' : '';
+    else if (turn === c && extraNote) st = '한 번 더!';
+    else if (turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
+    if (isAi && aiInfo && !over) st = st ? st + ' · ' + aiInfo : aiInfo;
+    $('state' + key).textContent = st;
+  }
+}
+function updateStatus() {
+  const box = $('status'), t = $('statusText'), b = $('statusBtns');
+  b.textContent = ''; box.classList.toggle('ask', !!asking);
+  if (asking) {
+    t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+    addBtn(b, '취소', () => { asking = false; render(); });
+    addBtn(b, '새 게임', () => { const f = asking; asking = false; typeof f === 'function' ? f() : newGame(); }, true);
+    return;
+  }
+  if (over && !animating) {
+    const a = board[6], c = board[13], w = a > c ? 1 : c > a ? -1 : 0;
+    t.textContent = w === 0 ? `무승부 · ${a} : ${c}` : mode === 'ai'
+      ? (w === humanColor ? '이겼어요! ' : 'AI 승리 · ') + `선 ${a} : 후 ${c}`
+      : `${sideShort(w)} 승리 · 선 ${a} : 후 ${c}`;
+    addBtn(b, '다시 하기', () => newGame(), true);
+    return;
+  }
+  const whose = mode === 'ai' ? (turn === humanColor ? '내 차례' : 'AI 차례') : `${sideShort(turn)} 차례`;
+  t.textContent = whose + (extraNote && !over ? ' · 한 번 더!' : '');
+}
+function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
+
+// ---------- input ----------
+// map a viewBox point to a pit on the side to move (stores and the other side are not clickable)
+function pitAt(x, y) {
+  const i = Math.round((x - PX(0)) / 102);
+  if (i < 0 || i > 5 || Math.abs(x - PX(i)) > 51) return -1;
+  const side = y > 150 ? 1 : -1;
+  if (side !== turn) return -1;
+  return side === 1 ? i : 12 - i;
+}
+svg.addEventListener('click', e => {
+  if (!isHumanTurn() || asking) return;
+  const r = svg.getBoundingClientRect();
+  const s = pitAt((e.clientX - r.left) / r.width * 800, (e.clientY - r.top) / r.height * 300);
+  if (s >= 0) play(s);
+});
+$('undoBtn').onclick = undo;
+function askNew(then) { if (hist.length && !over) { asking = then || true; render(); } else (then || newGame)(); }
+$('newBtn').onclick = () => askNew();
+function syncControls() {
+  $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
+  $('levelRow').hidden = $('colorRow').hidden = mode !== 'ai';
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
+  for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanColor);
+}
+function setMode(m) { if (m === mode) return; askNew(() => { mode = m; store.set('mode', m); syncControls(); newGame(); }); }
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); updateBars(); };
+$('colorSeg').onclick = e => {
+  const v = +e.target.dataset?.v; if (!v || v === humanColor) return;
+  askNew(() => { humanColor = v; store.set('color', v); syncControls(); newGame(); });
+};
+
+syncControls();
+newGame();
+</script>
+</body>
+</html>

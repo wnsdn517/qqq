@@ -1,0 +1,648 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>오목</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23d9a85b'/%3E%3Cpath d='M14 8v48M26 8v48M38 8v48M50 8v48M8 14h48M8 26h48M8 38h48M8 50h48' stroke='%239c7234' stroke-width='1.5'/%3E%3Ccircle cx='14' cy='50' r='5.5' fill='%2315171c'/%3E%3Ccircle cx='26' cy='38' r='5.5' fill='%2315171c'/%3E%3Ccircle cx='38' cy='26' r='5.5' fill='%2315171c'/%3E%3Ccircle cx='50' cy='14' r='5.5' fill='%2315171c'/%3E%3Ccircle cx='26' cy='26' r='5.5' fill='%23f7f4ec'/%3E%3Ccircle cx='38' cy='38' r='5.5' fill='%23f7f4ec'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3f4f7, #0b0d12);
+  --surface: light-dark(#ffffff, #151922);
+  --surface-2: light-dark(#f0f2f6, #1c212c);
+  --line: light-dark(#e3e6ec, #252b38);
+  --ink: light-dark(#0f1218, #eef1f6);
+  --dim: light-dark(#6a7280, #8c95a6);
+  --p1: light-dark(#2563eb, #5b93ff);
+  --p2: light-dark(#e11d48, #ff5d7a);
+  --felt: light-dark(#2f8a58, #1f6a44);
+  --felt-line: light-dark(rgba(0,0,0,.22), rgba(0,0,0,.38));
+  --wood: light-dark(#dcb06a, #b98a46);
+  --wood-line: rgba(60,40,10,.55);
+  --disc-b: #15171c;
+  --disc-w: #f3f4f6;
+  --shadow: light-dark(0 1px 2px rgba(16,24,40,.06), 0 1px 2px rgba(0,0,0,.4));
+  --board-max: min(560px, max(300px, calc(100svh - 300px)));
+}
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--ink);
+  font: 15px/1.5 system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
+  min-height: 100vh; overflow-x: clip; -webkit-font-smoothing: antialiased;
+  padding: 20px max(14px, env(safe-area-inset-right)) 36px max(14px, env(safe-area-inset-left));
+}
+button { font: inherit; color: inherit; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--p1); outline-offset: 2px; }
+.app { max-width: var(--board-max); margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+header { display: flex; align-items: center; gap: 10px; }
+.logo { width: 38px; height: 38px; border-radius: 10px; display: block; flex: none; box-shadow: var(--shadow); transition: transform .15s; }
+.logo:hover { transform: translateY(-1px); }
+.logo svg { width: 100%; height: 100%; display: block; border-radius: inherit; }
+h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacing: -0.01em; flex: 1; }
+.tabs { display: flex; background: var(--surface-2); border-radius: 12px; padding: 4px; gap: 2px; }
+.tabs button { border: 0; background: transparent; padding: 0 14px; border-radius: 9px; cursor: pointer;
+  font-weight: 500; font-size: 14px; min-height: 38px; color: var(--dim); white-space: nowrap; }
+.tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); font-weight: 700; box-shadow: var(--shadow); }
+
+/* players: opponent above the board, you below; the count box is the "clock" */
+.seat-bar { display: flex; align-items: center; gap: 10px; padding: 0 2px; min-height: 44px; }
+.seat-bar.blk { --c: var(--disc-b); } .seat-bar.wht { --c: var(--disc-w); }
+.chip { --chip: 20px; position: relative; width: var(--chip); height: var(--chip); flex: none; }
+.chip .cd { position: absolute; inset: 0; transition: transform .5s cubic-bezier(.45,1.55,.5,1); }
+.chip .cd > i { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(127 127 127 / .45); }
+.seat-bar.thinking .chip .cd { transform: translateX(calc(var(--chip) * -.36)) scale(.3); }
+.seat-bar.thinking .chip .cd:nth-child(2) { transform: scale(.3); transition-delay: .05s; }
+.seat-bar.thinking .chip .cd:nth-child(3) { transform: translateX(calc(var(--chip) * .36)) scale(.3); transition-delay: .1s; }
+.seat-bar.thinking .chip .cd > i { animation: dotWave 1s ease-in-out .45s infinite; }
+.seat-bar.thinking .chip .cd:nth-child(2) > i { animation-delay: .59s; }
+.seat-bar.thinking .chip .cd:nth-child(3) > i { animation-delay: .73s; }
+@keyframes dotWave { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-110%); } }
+.who { display: flex; flex-direction: column; line-height: 1.3; flex: 1; }
+.name { font-weight: 700; font-size: 15px; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+.sub { font-size: 11.5px; font-weight: 700; color: var(--dim); padding: 1px 6px; border-radius: 6px; background: var(--surface-2); }
+.state { font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 1.3em; }
+.count { flex: none; min-width: 56px; height: 40px; padding: 0 12px; border-radius: 10px; background: var(--surface-2); color: var(--dim);
+  display: grid; place-items: center; font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; transition: background .3s, color .3s; }
+.seat-bar.active .count { background: var(--ink); color: var(--bg); }
+.seat-bar.won .count { background: var(--p1); color: #fff; }
+
+.board-wrap { position: relative; width: 100%; aspect-ratio: 1; }
+#board { width: 100%; height: 100%; display: block; touch-action: manipulation; user-select: none; -webkit-user-select: none; cursor: pointer; }
+.disc { transform-box: fill-box; transform-origin: center; }
+.disc.b { fill: var(--disc-b); } .disc.w { fill: var(--disc-w); }
+.disc.put { animation: put .28s cubic-bezier(.3,1.5,.5,1) both; }
+@keyframes put { from { transform: scale(.4); opacity: 0; } }
+.shade { fill: #000; fill-opacity: .22; }
+.ghost { opacity: .45; pointer-events: none; }
+.ghost.b { fill: var(--disc-b); } .ghost.w { fill: var(--disc-w); }
+.last { fill: var(--p2); pointer-events: none; }
+.forbid { fill: none; stroke: var(--p2); stroke-width: 2.6; stroke-linecap: round; pointer-events: none; }
+.winline { stroke: var(--p2); stroke-width: 5; stroke-linecap: round; opacity: .9; pointer-events: none; }
+
+.status { min-height: 44px; display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 6px 12px;
+  border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-weight: 600; }
+.status span { flex: 1; }
+.status.ask { border-color: var(--p2); }
+.controls { display: flex; flex-direction: column; gap: 10px; }
+.row { display: flex; gap: 8px; align-items: center; }
+.btn { border: 1px solid var(--line); border-radius: 11px; padding: 0 16px; min-height: 44px; cursor: pointer; font-weight: 700; font-size: 14px;
+  background: var(--surface); flex: none; transition: background .15s; }
+.btn:hover { background: var(--surface-2); }
+.btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.grow { flex: 1; }
+.status .btn { min-height: 34px; padding: 0 12px; }
+.seg { display: flex; flex: 1; background: var(--surface-2); border-radius: 11px; padding: 3px; gap: 2px; }
+.seg button { flex: 1; border: 0; background: transparent; border-radius: 8px; min-height: 36px; cursor: pointer; color: var(--dim); font-weight: 600; font-size: 13.5px; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-weight: 700; }
+.lbl { font-size: 12.5px; color: var(--dim); font-weight: 600; width: 44px; flex: none; }
+.chk { display: flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; font-weight: 600; font-size: 14px; }
+.chk input { width: 20px; height: 20px; margin: 0; accent-color: var(--p1); cursor: pointer; }
+details { font-size: 13.5px; color: var(--dim); }
+details summary { cursor: pointer; font-weight: 600; }
+details p { margin: 6px 0 0; }
+@media (max-width: 420px) { .tabs button { padding: 0 11px; } h1 { font-size: 17px; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#d9a85b"/><path d="M14 8v48M26 8v48M38 8v48M50 8v48M8 14h48M8 26h48M8 38h48M8 50h48" stroke="#9c7234" stroke-width="1.5"/><circle cx="14" cy="50" r="5.5" fill="#15171c"/><circle cx="26" cy="38" r="5.5" fill="#15171c"/><circle cx="38" cy="26" r="5.5" fill="#15171c"/><circle cx="50" cy="14" r="5.5" fill="#15171c"/><circle cx="26" cy="26" r="5.5" fill="#f7f4ec"/><circle cx="38" cy="38" r="5.5" fill="#f7f4ec"/></svg></a>
+    <h1>오목</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
+    </div>
+  </header>
+
+  <div class="seat-bar" id="barTop">
+    <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+    <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
+    <div class="count" id="cntTop">0</div>
+  </div>
+  <div class="board-wrap"><svg id="board" viewBox="0 0 480 480" role="img" aria-label="오목 보드"></svg></div>
+  <div class="seat-bar" id="barBot">
+    <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+    <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
+    <div class="count" id="cntBot">0</div>
+  </div>
+
+  <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+
+  <div class="controls">
+    <div class="row">
+      <button class="btn grow" id="undoBtn">무르기</button>
+      <button class="btn grow" id="newBtn">새 게임</button>
+    </div>
+    <div class="row" id="levelRow"><span class="lbl">난이도</span>
+      <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+    <div class="row" id="colorRow"><span class="lbl">내 돌</span>
+      <div class="seg" id="colorSeg"><button data-v="1">흑 (먼저)</button><button data-v="-1">백 (나중)</button></div></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="restrictChk"> 흑 금수 (3-3, 4-4, 장목)</label></div>
+    <details><summary>게임 방법</summary>
+      <p>가로·세로·대각선 중 한 줄에 돌을 정확히 다섯 개 먼저 이으면 이깁니다. 교차점에 한 수씩 번갈아 두고, 흑이 먼저 둡니다.</p>
+      <p>흑 금수가 켜져 있으면 흑은 3-3(열린 삼 두 개), 4-4(사 두 개), 장목(여섯 개 이상)을 둘 수 없어요. 빨간 ✕ 표시 자리가 금수입니다. 정확히 다섯이 되는 수는 금수여도 이겨요. 백에는 금수가 없고, 백이 여섯 이상으로 이어도 이깁니다.</p>
+      <p>둘 자리를 한 번 누르면 반투명 미리보기 돌이 놓이고, 같은 자리를 다시 누르거나 '착수' 버튼을 누르면 둬요. 바둑판이 다 차면 무승부.</p>
+    </details>
+  </div>
+</div>
+
+<script>
+// ---------- engine (also runs inside the worker) ----------
+function ENGINE() {
+  const N = 15, NN = 225, CEN = 112;
+  const DIRS = [[0, 1], [1, 0], [1, 1], [1, -1]];
+  const WIN = 1e9;
+  const ok = (r, c) => r >= 0 && r < N && c >= 0 && c < N;
+  const SCORE = (n, oLo, oHi) => {
+    if (n >= 5) return 1e7;
+    const o = (oLo ? 1 : 0) + (oHi ? 1 : 0);
+    if (n === 4) return o === 2 ? 1e6 : o === 1 ? 1e5 : 0;
+    if (n === 3) return o === 2 ? 1e4 : o === 1 ? 1e3 : 0;
+    if (n === 2) return o === 2 ? 500 : o === 1 ? 50 : 0;
+    return 0;
+  };
+  let restrict = true, nodes = 0, deadline = 0, aborted = false;
+  // every run of 5 points on the board; a window with no enemy stone is "live"
+  // and worth more the more own stones it holds (this sees split shapes like X_XX too)
+  const WINS = [], PW = Array.from({ length: NN }, () => []);
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) for (const [dr, dc] of DIRS) {
+    const er = r + 4 * dr, ec = c + 4 * dc; if (!ok(er, ec)) continue;
+    const w = []; for (let k = 0; k < 5; k++) w.push((r + k * dr) * N + c + k * dc);
+    const id = WINS.length; WINS.push(w); for (const x of w) PW[x].push(id);
+  }
+  const WV = [0, 1, 14, 180, 3000, 1e7];
+  function wcount(b, w, p) { let n = 0; for (let k = 0; k < 5; k++) { const v = b[w[k]]; if (v === p) n++; else if (v === -p) return -1; } return n; }
+
+  // consecutive stones of colour p through i (b[i] must be p), along one direction pair
+  function scan(b, i, p, dr, dc) {
+    const r0 = (i / N) | 0, c0 = i % N;
+    let lo = 0, hi = 0, r = r0 - dr, c = c0 - dc;
+    while (ok(r, c) && b[r * N + c] === p) { lo--; r -= dr; c -= dc; }
+    const oLo = ok(r, c) && b[r * N + c] === 0;
+    r = r0 + dr; c = c0 + dc;
+    while (ok(r, c) && b[r * N + c] === p) { hi++; r += dr; c += dc; }
+    const oHi = ok(r, c) && b[r * N + c] === 0;
+    return { n: hi - lo + 1, lo, hi, oLo, oHi };
+  }
+  // stone of colour p just placed at i (b[i] === p): is it a win?
+  function wins(b, i, p) {
+    let exact = false, over = false;
+    for (const [dr, dc] of DIRS) { const n = scan(b, i, p, dr, dc).n; if (n === 5) exact = true; else if (n > 5) over = true; }
+    return exact || (over && !(p === 1 && restrict));
+  }
+  function winLine(b, i, p) {
+    const r0 = (i / N) | 0, c0 = i % N;
+    for (const [dr, dc] of DIRS) {
+      const L = scan(b, i, p, dr, dc);
+      if (L.n === 5 || (L.n > 5 && !(p === 1 && restrict))) {
+        const out = []; for (let k = L.lo; k <= L.hi; k++) out.push((r0 + k * dr) * N + c0 + k * dc);
+        return out;
+      }
+    }
+    return null;
+  }
+  // with b[i] = p placed, can some empty e on this line within 4 steps make a run of `want` through i?
+  // open = the run must also have both ends empty (open four)
+  function reach(b, i, p, dr, dc, want, open) {
+    const r0 = (i / N) | 0, c0 = i % N;
+    for (let k = -4; k <= 4; k++) {
+      if (k === 0) continue;
+      const r = r0 + k * dr, c = c0 + k * dc;
+      if (!ok(r, c)) continue;
+      const e = r * N + c;
+      if (b[e]) continue;
+      b[e] = p;
+      const L = scan(b, e, p, dr, dc);
+      const good = -k >= L.lo && -k <= L.hi && L.n === want && (!open || (L.oLo && L.oHi));
+      b[e] = 0;
+      if (good) return true;
+    }
+    return false;
+  }
+  // legal for p at empty i. Black with restriction: no 3-3, no 4-4, no overline; an exact five always wins.
+  function legal(b, i, p) {
+    if (i < 0 || i >= NN || b[i] !== 0) return false;
+    if (!(p === 1 && restrict)) return true;
+    b[i] = 1;
+    let res = true;
+    if (!wins(b, i, 1)) {
+      let fours = 0, threes = 0, over = false;
+      for (const [dr, dc] of DIRS) {
+        if (scan(b, i, 1, dr, dc).n > 5) { over = true; break; }
+        if (reach(b, i, 1, dr, dc, 5, false)) fours++;
+        else if (reach(b, i, 1, dr, dc, 4, true)) threes++;
+      }
+      res = !over && fours < 2 && threes < 2;
+    }
+    b[i] = 0;
+    return res;
+  }
+  // candidate points: empty within distance 2 of any stone (centre on an empty board)
+  function cands(b) {
+    const mark = new Uint8Array(NN); let any = false;
+    for (let i = 0; i < NN; i++) {
+      if (!b[i]) continue;
+      any = true;
+      const r = (i / N) | 0, c = i % N;
+      for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
+        const rr = r + dr, cc = c + dc;
+        if (ok(rr, cc) && !b[rr * N + cc]) mark[rr * N + cc] = 1;
+      }
+    }
+    if (!any) return [CEN];
+    const out = []; for (let i = 0; i < NN; i++) if (mark[i]) out.push(i);
+    return out;
+  }
+  // pattern score of the lines through empty i if p were placed there
+  function pat(b, i, p) {
+    let s = 0, fours = 0, threes = 0;
+    for (const id of PW[i]) { const n = wcount(b, WINS[id], p); if (n < 0) continue; s += WV[n + 1] - WV[n]; if (n === 3) fours++; else if (n === 2) threes++; }
+    // two separate threats at once (4-3, 3-3) are worth more than their sum
+    if (fours >= 2 || (fours && threes >= 3)) s += 20000; else if (threes >= 5) s += 2500;
+    return s;
+  }
+  const mscore = (b, i, p) => pat(b, i, p) + 0.9 * pat(b, i, -p);
+  // static evaluation: every run of colour p counted once
+  function evalFor(b, p) {
+    let s = 0;
+    for (const w of WINS) {
+      let a = 0, o = 0;
+      for (let k = 0; k < 5; k++) { const v = b[w[k]]; if (v === p) a++; else if (v) o++; }
+      if (!o) s += WV[a] * 1.15; else if (!a) s -= WV[o] * 1.3;   // side to move gets the tempo bonus
+    }
+    return s;
+  }
+  // VCF: can p win by playing fours only (each one forces a single block)?
+  function fourPts(b, p, C) {
+    const out = [];
+    for (const i of C) {
+      if (b[i]) continue;
+      for (const id of PW[i]) if (wcount(b, WINS[id], p) === 3) { out.push(i); break; }
+    }
+    return out;
+  }
+  function vcf(b, p, depth, C) {
+    if (depth <= 0 || aborted) return -1;
+    if ((++nodes & 255) === 0 && Date.now() > deadline) { aborted = true; return -1; }
+    for (const i of fourPts(b, p, C)) {
+      if (!legal(b, i, p)) continue;
+      b[i] = p;
+      if (wins(b, i, p)) { b[i] = 0; return i; }
+      const blocks = winPts(b, p, C);
+      let ok2 = -1;
+      if (blocks.length >= 2) ok2 = i;                               // double threat: cannot block both
+      else if (blocks.length === 1) {
+        const j = blocks[0];
+        b[j] = -p;
+        // the block must not make five for the defender
+        if (!wins(b, j, -p) && vcf(b, p, depth - 1, C) >= 0) ok2 = i;
+        b[j] = 0;
+      }
+      b[i] = 0;
+      if (ok2 >= 0) return ok2;
+    }
+    return -1;
+  }
+  // empty points where p wins by one stone (all are legal for p)
+  function winPts(b, p, C) {
+    const out = [];
+    for (const i of C) { if (b[i]) continue; b[i] = p; if (wins(b, i, p)) out.push(i); b[i] = 0; }
+    return out;
+  }
+  // empty i where p would make an open four
+  function openFourAt(b, i, p) {
+    b[i] = p; let f = false;
+    for (const [dr, dc] of DIRS) { const L = scan(b, i, p, dr, dc); if (L.n === 4 && L.oLo && L.oHi) { f = true; break; } }
+    b[i] = 0; return f;
+  }
+  function best(b, list, p) {
+    let bi = list[0], bv = -Infinity;
+    for (const i of list) { const v = mscore(b, i, p); if (v > bv) { bv = v; bi = i; } }
+    return bi;
+  }
+  function ordered(b, p, C) {
+    return C.filter(i => legal(b, i, p)).map(i => [mscore(b, i, p), i]).sort((x, y) => y[0] - x[0]);
+  }
+  function negamax(b, p, depth, alpha, beta, ply) {
+    if ((++nodes & 31) === 0 && Date.now() > deadline) { aborted = true; return 0; }
+    if (depth <= 0) return evalFor(b, p);
+    const opp = -p, C = cands(b);
+    if (winPts(b, p, C).length) return WIN - ply;
+    const th = winPts(b, opp, C);
+    let list;
+    if (th.length) {   // must block the opponent's five
+      list = th.filter(i => legal(b, i, p)).map(i => [mscore(b, i, p), i]);
+      if (!list.length) return -(WIN - ply - 1);
+    } else list = ordered(b, p, C).slice(0, 8);
+    if (!list.length) return 0;
+    let bestV = -Infinity;
+    for (const [, i] of list) {
+      b[i] = p;
+      const v = -negamax(b, opp, depth - 1, -beta, -alpha, ply + 1);
+      b[i] = 0;
+      if (aborted) return 0;
+      if (v > bestV) { bestV = v; if (v > alpha) { alpha = v; if (alpha >= beta) break; } }
+    }
+    return bestV;
+  }
+  function search(arr, p, opt) {
+    const b = Int8Array.from(arr);
+    restrict = !!opt.restrict; nodes = 0; aborted = false;
+    const t0 = Date.now(); deadline = t0 + opt.time;
+    const opp = -p, C = cands(b);
+    const all = C.filter(i => legal(b, i, p));
+    if (!all.length) return { move: -1 };
+    // 1. make five
+    const mine = winPts(b, p, C);
+    if (mine.length) return { move: mine[0], depth: 0, why: 'five' };
+    // 2. block opponent's five
+    const th = winPts(b, opp, C);
+    if (th.length) {
+      const bl = th.filter(i => legal(b, i, p));
+      if (bl.length) return { move: best(b, bl, p), depth: 0, why: 'block5' };
+    }
+    // 3. make open four
+    const ofr = all.filter(i => openFourAt(b, i, p));
+    if (ofr.length) return { move: best(b, ofr, p), depth: 0, why: 'open4' };
+    // 3b. a forced win by continuous fours
+    if (opt.vcf) {
+      const v = vcf(b, p, opt.vcf, C);
+      if (v >= 0) return { move: v, depth: 0, why: 'vcf' };
+      aborted = false;
+    }
+    // 4. block opponent's open-four point
+    const oo = C.filter(j => legal(b, j, opp) && openFourAt(b, j, opp));
+    const bl4 = oo.filter(j => legal(b, j, p));
+    if (bl4.length) return { move: best(b, bl4, p), depth: 0, why: 'block4' };
+    // weak level: no search, noisy pick among the top 8
+    if (opt.noise) {
+      const top = all.map(i => [mscore(b, i, p), i]).sort((x, y) => y[0] - x[0]).slice(0, 8);
+      let bi = top[0][1], bv = -Infinity;
+      for (const [s, i] of top) { const v = s * (0.3 + 0.7 * Math.random()); if (v > bv) { bv = v; bi = i; } }
+      return { move: bi, depth: 0 };
+    }
+    // alpha-beta over the top 10 root candidates, iterative deepening
+    let root = all.map(i => [mscore(b, i, p), i]).sort((x, y) => y[0] - x[0]).slice(0, 10).map(x => x[1]);
+    let bestMove = root[0], bestV = 0, depthDone = 0;
+    for (let d = 1; d <= opt.maxDepth; d++) {
+      let alpha = -Infinity, cur = -1, curV = -Infinity;
+      for (const i of root) {
+        b[i] = p;
+        let v;
+        if (d === 1 && opt.vcf) {   // a move that lets the opponent force a win by fours is out
+          const sv = deadline; deadline = Math.min(deadline, Date.now() + 120);
+          const w = vcf(b, opp, 10, cands(b)); aborted = false; deadline = sv;
+          v = w >= 0 ? -(WIN / 2) - 1 : -negamax(b, opp, d - 1, -Infinity, -alpha, 1);
+        } else v = -negamax(b, opp, d - 1, -Infinity, -alpha, 1);
+        b[i] = 0;
+        if (aborted) break;
+        if (v > curV) { curV = v; cur = i; if (v > alpha) alpha = v; }
+      }
+      if (aborted) break;
+      bestMove = cur; bestV = curV; depthDone = d;
+      root = [cur, ...root.filter(x => x !== cur)];
+      if (Math.abs(bestV) > WIN / 2) break;
+    }
+    return { move: bestMove, score: bestV, depth: depthDone, nodes };
+  }
+  return {
+    newBoard: () => new Int8Array(NN),
+    wins: (b, i, p, rs) => { restrict = !!rs; return wins(b, i, p); },
+    winLine: (b, i, p, rs) => { restrict = !!rs; return winLine(b, i, p); },
+    legal: (b, i, p, rs) => { restrict = !!rs; return legal(b, i, p); },
+    moves: (b, p, rs) => { restrict = !!rs; return cands(b).filter(i => legal(b, i, p)); },
+    anyLegal: (b, p, rs) => { restrict = !!rs; for (let i = 0; i < NN; i++) if (!b[i] && legal(b, i, p)) return true; return false; },
+    count: (b, p) => { let n = 0; for (let i = 0; i < NN; i++) if (b[i] === p) n++; return n; },
+    search: (arr, p, opt) => search(arr, p, opt),
+  };
+}
+
+// ---------- app ----------
+const E = ENGINE();
+const LEVELS = {
+  easy:   { time: 300,  noise: 1 },
+  normal: { time: 900,  maxDepth: 4 },
+  hard:   { time: 2500, maxDepth: 8, vcf: 14 },
+};
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const N = 15, NN = 225, P = 16, S = 32, R = 13.5;
+const $ = id => document.getElementById(id);
+const store = { get(k, d) { try { return localStorage.getItem('gmk-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('gmk-' + k, v); } catch {} } };
+
+let mode = store.get('mode', 'ai');
+let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
+let humanColor = +store.get('color', '1') === -1 ? -1 : 1;
+let restrict = store.get('restrict', '1') !== '0';
+let board, turn, hist, over, winner, winLine, lastMove, ghost, aiInfo, asking = false;
+
+// AI worker: built from the engine source so the page never blocks
+let worker = null, reqId = 0, aiTimer = 0, thinking = false;
+function makeWorker() {
+  try {
+    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;const r=E.search(d.board,d.p,d.opt);r.id=d.id;postMessage(r);};';
+    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    w.onmessage = e => onAiReply(e.data);
+    w.onerror = () => { worker = null; };
+    return w;
+  } catch { return null; }
+}
+worker = makeWorker();
+
+function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
+function requestAi() {
+  if (over || mode !== 'ai' || turn === humanColor) return;
+  const id = ++reqId, opt = { ...LEVELS[level], restrict }, p = turn, arr = Array.from(board);
+  thinking = true; updateBars();
+  const started = Date.now();
+  const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, 550 - (Date.now() - started))); };
+  onAiReply = deliver;
+  if (worker) {
+    worker.postMessage({ id, board: arr, p, opt });
+    // a stuck or killed worker must not freeze the game: replace it and answer locally
+    aiTimer = setTimeout(() => {
+      if (id !== reqId) return;
+      try { worker.terminate(); } catch {}
+      worker = makeWorker();
+      const r = E.search(arr, p, { ...opt, time: 400 }); r.id = id; deliver(r);
+    }, opt.time + 4000);
+  } else {
+    setTimeout(() => { const r = E.search(arr, p, opt); r.id = id; deliver(r); }, 30);
+  }
+}
+let onAiReply = () => {};
+function fallbackMove() { for (let i = 0; i < NN; i++) if (E.legal(board, i, turn, restrict)) return i; return -1; }
+function applyAi(r) {
+  clearTimeout(aiTimer); thinking = false;
+  aiInfo = r.depth ? `${r.depth}수 앞까지 읽음` : '';
+  if (!(r.move >= 0 && play(r.move))) { const m = fallbackMove(); if (m >= 0) play(m); else render(); }
+}
+
+// ---------- rules flow ----------
+function newGame() {
+  cancelAi(); board = E.newBoard(); turn = 1; hist = []; over = false; winner = null; winLine = null;
+  lastMove = -1; ghost = -1; aiInfo = ''; asking = false;
+  render();
+  if (mode === 'ai' && turn !== humanColor) setTimeout(requestAi, 350);
+}
+function play(i) {
+  if (over || asking) return false;
+  if (!E.legal(board, i, turn, restrict)) return false;
+  hist.push({ board: board.slice(), turn, lastMove });
+  const p = turn;
+  board[i] = p; lastMove = i; ghost = -1;
+  if (E.wins(board, i, p, restrict)) { over = true; winner = p; winLine = E.winLine(board, i, p, restrict); }
+  else if (!board.includes(0)) { over = true; winner = 0; }
+  else {
+    turn = -p;
+    if (!E.anyLegal(board, turn, restrict)) { over = true; winner = 0; }
+  }
+  render({ i });
+  if (!over && mode === 'ai' && turn !== humanColor) setTimeout(requestAi, 0);
+  return true;
+}
+function undo() {
+  if (!hist.length) return;
+  cancelAi(); asking = false; ghost = -1;
+  let h = hist.pop();
+  if (mode === 'ai') while (h.turn !== humanColor && hist.length) h = hist.pop();
+  if (mode === 'ai' && h.turn !== humanColor) { newGame(); return; }
+  board = h.board; turn = h.turn; lastMove = h.lastMove; over = false; winner = null; winLine = null; aiInfo = '';
+  render();
+  if (mode === 'ai' && turn !== humanColor) setTimeout(requestAi, 350);
+}
+const colorName = c => c === 1 ? '흑' : '백';
+const isHumanTurn = () => !over && (mode === 'local' || turn === humanColor);
+
+// ---------- rendering ----------
+const NS = 'http://www.w3.org/2000/svg';
+const svg = $('board');
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
+const xy = i => [P + (i % N) * S, P + ((i / N) | 0) * S];
+
+function drawBoard() {
+  svg.textContent = '';
+  el('rect', { x: 0, y: 0, width: 480, height: 480, rx: 14, fill: 'var(--wood)' });
+  const end = P + (N - 1) * S;
+  let d = ''; for (let k = 0; k < N; k++) { const v = P + k * S; d += `M${v} ${P}V${end}M${P} ${v}H${end}`; }
+  el('path', { d, stroke: 'var(--wood-line)', 'stroke-width': 1.2, fill: 'none' });
+  for (const [c, r] of [[3, 3], [3, 11], [11, 3], [11, 11], [7, 7]]) el('circle', { cx: P + c * S, cy: P + r * S, r: 3.5, fill: 'var(--wood-line)' });
+}
+function render(anim) {
+  drawBoard();
+  for (let i = 0; i < NN; i++) {
+    const v = board[i]; if (!v) continue;
+    const [x, y] = xy(i);
+    el('circle', { cx: x, cy: y + 1.5, r: R, class: 'shade' });
+    el('circle', { cx: x, cy: y, r: R, class: 'disc ' + (v === 1 ? 'b' : 'w') + (anim && anim.i === i ? ' put' : '') });
+  }
+  if (lastMove >= 0) { const [x, y] = xy(lastMove); el('circle', { cx: x, cy: y, r: 4, class: 'last' }); }
+  if (ghost >= 0 && !over && !asking) { const [x, y] = xy(ghost); el('circle', { cx: x, cy: y, r: R, class: 'ghost ' + (turn === 1 ? 'b' : 'w') }); }
+  if (over && winLine) {
+    const a = xy(winLine[0]), z = xy(winLine[winLine.length - 1]);
+    el('line', { x1: a[0], y1: a[1], x2: z[0], y2: z[1], class: 'winline' });
+  }
+  if (isHumanTurn() && !asking && restrict && turn === 1) {
+    for (let i = 0; i < NN; i++) {
+      if (board[i] || E.legal(board, i, 1, restrict)) continue;
+      const [x, y] = xy(i), d = 6;
+      el('path', { d: `M${x - d} ${y - d}L${x + d} ${y + d}M${x + d} ${y - d}L${x - d} ${y + d}`, class: 'forbid' });
+    }
+  }
+  updateBars(); updateStatus();
+}
+function seatColors() { const bot = mode === 'local' ? 1 : humanColor; return { bot, top: -bot }; }
+function updateBars() {
+  const { bot, top } = seatColors();
+  const nb = E.count(board, 1), nw = E.count(board, -1);
+  for (const [key, c] of [['Top', top], ['Bot', bot]]) {
+    const bar = $('bar' + key);
+    bar.className = 'seat-bar ' + (c === 1 ? 'blk' : 'wht') + (!over && turn === c ? ' active' : '') + (over && winner === c ? ' won' : '')
+      + (thinking && turn === c && mode === 'ai' && c !== humanColor ? ' thinking' : '');
+    $('cnt' + key).textContent = c === 1 ? nb : nw;
+    const isAi = mode === 'ai' && c !== humanColor;
+    $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : '나';
+    const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : colorName(c);
+    let st = '';
+    if (over) st = winner === c ? '승리' : winner === 0 ? '무승부' : '';
+    else if (turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
+    if (isAi && aiInfo && !over) st = st ? st + ' · ' + aiInfo : aiInfo;
+    $('state' + key).textContent = st;
+  }
+}
+function updateStatus() {
+  const box = $('status'), t = $('statusText'), b = $('statusBtns');
+  b.textContent = ''; box.classList.toggle('ask', !!asking);
+  if (asking) {
+    t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+    addBtn(b, '취소', () => { asking = false; render(); });
+    addBtn(b, '새 게임', () => newGame(), true);
+    return;
+  }
+  if (over) {
+    t.textContent = winner === 0 ? '무승부 · 바둑판이 가득 찼어요'
+      : mode === 'ai' ? (winner === humanColor ? '이겼어요! 오목 완성' : 'AI 승리 · 오목 완성')
+      : `${colorName(winner)} 승리 · 오목 완성`;
+    addBtn(b, '다시 하기', () => newGame(), true);
+    return;
+  }
+  const whose = mode === 'ai' ? (turn === humanColor ? '내 차례' : 'AI 차례') : `${colorName(turn)} 차례`;
+  if (ghost >= 0) {
+    t.textContent = whose + ' · 같은 자리를 다시 누르면 착수';
+    const g = ghost; addBtn(b, '착수', () => play(g), true);
+  } else {
+    t.textContent = whose + (isHumanTurn() && turn === 1 && restrict ? ' · ✕ 자리는 금수' : '');
+  }
+}
+function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
+
+// ---------- input: first tap = ghost stone, same point again = place ----------
+svg.addEventListener('click', e => {
+  if (!isHumanTurn() || asking) return;
+  const r = svg.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width * 480, y = (e.clientY - r.top) / r.height * 480;
+  const c = Math.round((x - P) / S), rr = Math.round((y - P) / S);
+  if (c < 0 || c >= N || rr < 0 || rr >= N) return;
+  const i = rr * N + c;
+  if (ghost === i) { play(i); return; }
+  if (board[i] || !E.legal(board, i, turn, restrict)) return;   // occupied or forbidden: nothing happens
+  ghost = i; render();
+});
+$('undoBtn').onclick = undo;
+function askNew() { if (hist.length && !over) { asking = true; render(); } else newGame(); }
+$('newBtn').onclick = askNew;
+function syncControls() {
+  $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
+  $('levelRow').hidden = $('colorRow').hidden = mode !== 'ai';
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
+  for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanColor);
+  $('restrictChk').checked = restrict;
+}
+function setMode(m) { if (m === mode) return; mode = m; store.set('mode', m); syncControls(); newGame(); }
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); updateBars(); };
+$('colorSeg').onclick = e => {
+  const v = +e.target.dataset?.v; if (!v || v === humanColor) return;
+  humanColor = v; store.set('color', v); syncControls(); newGame();
+};
+$('restrictChk').onchange = e => {
+  restrict = e.target.checked; store.set('restrict', restrict ? '1' : '0');
+  if (ghost >= 0 && !E.legal(board, ghost, turn, restrict)) ghost = -1;
+  if (mode === 'ai' && thinking) { cancelAi(); requestAi(); }   // the AI's pending move may now be illegal
+  syncControls(); render();
+};
+
+syncControls();
+newGame();
+</script>
+</body>
+</html>

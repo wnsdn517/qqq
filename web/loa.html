@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>연결</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%232a2f3a'/%3E%3Crect x='8' y='8' width='48' height='48' fill='%233a3f4b'/%3E%3Cpath d='M20 8h12v12H20zM8 20h12v12H8zM32 32h12v12H32zM44 44h12v12H44z' fill='%232c313b'/%3E%3Ccircle cx='26' cy='14' r='4.5' fill='%2312151c'/%3E%3Ccircle cx='38' cy='14' r='4.5' fill='%2312151c'/%3E%3Ccircle cx='26' cy='50' r='4.5' fill='%2312151c'/%3E%3Ccircle cx='38' cy='50' r='4.5' fill='%2312151c'/%3E%3Ccircle cx='14' cy='26' r='4.5' fill='%23f3f4f6'/%3E%3Ccircle cx='14' cy='38' r='4.5' fill='%23f3f4f6'/%3E%3Ccircle cx='50' cy='26' r='4.5' fill='%23f3f4f6'/%3E%3Ccircle cx='50' cy='38' r='4.5' fill='%23f3f4f6'/%3E%3Cpath d='M18 32h26' stroke='%23ff5d7a' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M46 32l-8-5v10z' fill='%23ff5d7a'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3f4f7, #0b0d12);
+  --surface: light-dark(#ffffff, #151922);
+  --surface-2: light-dark(#f0f2f6, #1c212c);
+  --line: light-dark(#e3e6ec, #252b38);
+  --ink: light-dark(#0f1218, #eef1f6);
+  --dim: light-dark(#6a7280, #8c95a6);
+  --p1: light-dark(#2563eb, #5b93ff);
+  --p2: light-dark(#e11d48, #ff5d7a);
+  --felt: light-dark(#2f8a58, #1f6a44);
+  --felt-line: light-dark(rgba(0,0,0,.22), rgba(0,0,0,.38));
+  --disc-b: #15171c;
+  --disc-w: #f3f4f6;
+  --shadow: light-dark(0 1px 2px rgba(16,24,40,.06), 0 1px 2px rgba(0,0,0,.4));
+  --board-max: min(560px, max(300px, calc(100svh - 300px)));
+}
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--ink);
+  font: 15px/1.5 system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
+  min-height: 100vh; overflow-x: clip; -webkit-font-smoothing: antialiased;
+  padding: 20px max(14px, env(safe-area-inset-right)) 36px max(14px, env(safe-area-inset-left));
+}
+button { font: inherit; color: inherit; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--p1); outline-offset: 2px; }
+.app { max-width: var(--board-max); margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+header { display: flex; align-items: center; gap: 10px; }
+.logo { width: 38px; height: 38px; border-radius: 10px; display: block; flex: none; box-shadow: var(--shadow); transition: transform .15s; }
+.logo:hover { transform: translateY(-1px); }
+.logo svg { width: 100%; height: 100%; display: block; border-radius: inherit; }
+h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacing: -0.01em; flex: 1; }
+.tabs { display: flex; background: var(--surface-2); border-radius: 12px; padding: 4px; gap: 2px; }
+.tabs button { border: 0; background: transparent; padding: 0 14px; border-radius: 9px; cursor: pointer;
+  font-weight: 500; font-size: 14px; min-height: 38px; color: var(--dim); white-space: nowrap; }
+.tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); font-weight: 700; box-shadow: var(--shadow); }
+
+/* players: opponent above the board, you below; the count box is the "clock" */
+.seat-bar { display: flex; align-items: center; gap: 10px; padding: 0 2px; min-height: 44px; }
+.seat-bar.blk { --c: var(--disc-b); } .seat-bar.wht { --c: var(--disc-w); }
+.chip { --chip: 20px; position: relative; width: var(--chip); height: var(--chip); flex: none; }
+.chip .cd { position: absolute; inset: 0; transition: transform .5s cubic-bezier(.45,1.55,.5,1); }
+.chip .cd > i { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(127 127 127 / .45); }
+.seat-bar.thinking .chip .cd { transform: translateX(calc(var(--chip) * -.36)) scale(.3); }
+.seat-bar.thinking .chip .cd:nth-child(2) { transform: scale(.3); transition-delay: .05s; }
+.seat-bar.thinking .chip .cd:nth-child(3) { transform: translateX(calc(var(--chip) * .36)) scale(.3); transition-delay: .1s; }
+.seat-bar.thinking .chip .cd > i { animation: dotWave 1s ease-in-out .45s infinite; }
+.seat-bar.thinking .chip .cd:nth-child(2) > i { animation-delay: .59s; }
+.seat-bar.thinking .chip .cd:nth-child(3) > i { animation-delay: .73s; }
+@keyframes dotWave { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-110%); } }
+.who { display: flex; flex-direction: column; line-height: 1.3; flex: 1; }
+.name { font-weight: 700; font-size: 15px; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+.sub { font-size: 11.5px; font-weight: 700; color: var(--dim); padding: 1px 6px; border-radius: 6px; background: var(--surface-2); }
+.state { font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 1.3em; }
+.count { flex: none; min-width: 56px; height: 40px; padding: 0 12px; border-radius: 10px; background: var(--surface-2); color: var(--dim);
+  display: grid; place-items: center; font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; transition: background .3s, color .3s; }
+.seat-bar.active .count { background: var(--ink); color: var(--bg); }
+.seat-bar.won .count { background: var(--p1); color: #fff; }
+
+.board-wrap { position: relative; width: 100%; aspect-ratio: 1; }
+#board { width: 100%; height: 100%; display: block; touch-action: manipulation; user-select: none; -webkit-user-select: none; cursor: pointer; }
+.disc { transform-box: fill-box; transform-origin: center; }
+.disc.b { fill: var(--disc-b); } .disc.w { fill: var(--disc-w); }
+.disc.put { animation: put .28s cubic-bezier(.3,1.5,.5,1) both; }
+@keyframes put { from { transform: scale(.4); opacity: 0; } }
+.sq-a { fill: light-dark(#e8dcc4, #3a3f4b); }
+.sq-b { fill: light-dark(#cbb894, #2c313b); }
+.frame { fill: none; stroke: var(--felt-line); stroke-width: 2; }
+.shade { fill: #000; fill-opacity: .22; }
+.dot { fill: var(--p1); opacity: .85; animation: fadeIn .3s both; }
+.capring { fill: none; stroke: var(--p2); stroke-width: 4; animation: fadeIn .3s both; }
+.sel { fill: none; stroke: var(--p1); stroke-width: 4; }
+.lastsq { fill: none; stroke: var(--p2); stroke-width: 3; }
+.lastline { stroke: var(--p2); stroke-width: 2; stroke-linecap: round; }
+.winring { fill: none; stroke: var(--p1); stroke-width: 3.5; }
+@keyframes fadeIn { from { opacity: 0; } }
+
+.status { min-height: 44px; display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 6px 12px;
+  border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-weight: 600; }
+.status span { flex: 1; }
+.status.ask { border-color: var(--p2); }
+.controls { display: flex; flex-direction: column; gap: 10px; }
+.row { display: flex; gap: 8px; align-items: center; }
+.btn { border: 1px solid var(--line); border-radius: 11px; padding: 0 16px; min-height: 44px; cursor: pointer; font-weight: 700; font-size: 14px;
+  background: var(--surface); flex: none; transition: background .15s; }
+.btn:hover { background: var(--surface-2); }
+.btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.grow { flex: 1; }
+.status .btn { min-height: 34px; padding: 0 12px; }
+.seg { display: flex; flex: 1; background: var(--surface-2); border-radius: 11px; padding: 3px; gap: 2px; }
+.seg button { flex: 1; border: 0; background: transparent; border-radius: 8px; min-height: 36px; cursor: pointer; color: var(--dim); font-weight: 600; font-size: 13.5px; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-weight: 700; }
+.lbl { font-size: 12.5px; color: var(--dim); font-weight: 600; width: 44px; flex: none; }
+details { font-size: 13.5px; color: var(--dim); }
+details summary { cursor: pointer; font-weight: 600; }
+details p { margin: 6px 0 0; }
+@media (max-width: 420px) { .tabs button { padding: 0 11px; } h1 { font-size: 17px; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#2a2f3a"/><rect x="8" y="8" width="48" height="48" fill="#3a3f4b"/><path d="M20 8h12v12H20zM8 20h12v12H8zM32 32h12v12H32zM44 44h12v12H44z" fill="#2c313b"/><circle cx="26" cy="14" r="4.5" fill="#12151c"/><circle cx="38" cy="14" r="4.5" fill="#12151c"/><circle cx="26" cy="50" r="4.5" fill="#12151c"/><circle cx="38" cy="50" r="4.5" fill="#12151c"/><circle cx="14" cy="26" r="4.5" fill="#f3f4f6"/><circle cx="14" cy="38" r="4.5" fill="#f3f4f6"/><circle cx="50" cy="26" r="4.5" fill="#f3f4f6"/><circle cx="50" cy="38" r="4.5" fill="#f3f4f6"/><path d="M18 32h26" stroke="#ff5d7a" stroke-width="3" stroke-linecap="round"/><path d="M46 32l-8-5v10z" fill="#ff5d7a"/></svg></a>
+    <h1>연결</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
+    </div>
+  </header>
+
+  <div class="seat-bar" id="barTop">
+    <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+    <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
+    <div class="count" id="cntTop">2</div>
+  </div>
+  <div class="board-wrap"><svg id="board" viewBox="0 0 480 480" role="img" aria-label="연결 보드"></svg></div>
+  <div class="seat-bar" id="barBot">
+    <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+    <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
+    <div class="count" id="cntBot">2</div>
+  </div>
+
+  <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+
+  <div class="controls">
+    <div class="row">
+      <button class="btn grow" id="undoBtn">무르기</button>
+      <button class="btn grow" id="newBtn">새 게임</button>
+    </div>
+    <div class="row" id="levelRow"><span class="lbl">난이도</span>
+      <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+    <div class="row" id="colorRow"><span class="lbl">내 돌</span>
+      <div class="seg" id="colorSeg"><button data-v="1">흑 (먼저)</button><button data-v="-1">백 (나중)</button></div></div>
+    <details><summary>게임 방법</summary>
+      <p>돌은 가로·세로·대각선 한 줄에서, 그 줄 전체에 있는 돌 개수(양쪽 색 모두, 자기 돌 포함)만큼 정확히 움직여요.</p>
+      <p>자기 돌은 뛰어넘을 수 있지만 상대 돌은 뛰어넘을 수 없어요. 빈칸이나 상대 돌 자리에 도착할 수 있고(상대 돌은 잡힘), 자기 돌 자리에는 못 가요.</p>
+      <p>내 돌을 모두 한 덩어리로 이으면(가로·세로·대각선 모두 연결) 이겨요. 한 수로 양쪽이 동시에 이어지면 그 수를 둔 쪽이 이겨요. 둘 곳이 없으면 패스.</p>
+    </details>
+  </div>
+</div>
+
+<script>
+// ---------- engine (also runs inside the worker) ----------
+function ENGINE() {
+  const DR = [-1, -1, -1, 0, 0, 1, 1, 1], DC = [-1, 0, 1, -1, 1, -1, 0, 1];
+  const WIN = 1000000;
+  // RAYS[s*8+d]: squares from s in direction d, up to the edge (opposite direction of d is 7-d)
+  const RAYS = [];
+  for (let s = 0; s < 64; s++) for (let d = 0; d < 8; d++) {
+    const arr = []; let r = s >> 3, c = s & 7;
+    r += DR[d]; c += DC[d];
+    while (r >= 0 && r < 8 && c >= 0 && c < 8) { arr.push(r * 8 + c); r += DR[d]; c += DC[d]; }
+    RAYS[s * 8 + d] = arr;
+  }
+  // MIN[n]: smallest possible sum of distances to the centre for n pieces (concentration baseline)
+  const MIN = new Float64Array(65);
+  {
+    const cs = []; for (let s = 0; s < 64; s++) cs.push(Math.hypot((s >> 3) - 3.5, (s & 7) - 3.5));
+    cs.sort((a, b) => a - b); let acc = 0; for (let n = 1; n <= 64; n++) { acc += cs[n - 1]; MIN[n] = acc; }
+  }
+  // Zobrist keys (deterministic)
+  let a0 = 0x2545F491;
+  const rg = () => { a0 |= 0; a0 = a0 + 0x6D2B79F5 | 0; let t = Math.imul(a0 ^ a0 >>> 15, 1 | a0); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return (t ^ t >>> 14) | 0; };
+  const Z1 = new Int32Array(128), Z2 = new Int32Array(128);
+  for (let i = 0; i < 128; i++) { Z1[i] = rg(); Z2[i] = rg(); }
+
+  function newBoard() {
+    const b = new Int8Array(64);
+    for (let c = 1; c <= 6; c++) { b[c] = 1; b[56 + c] = 1; }
+    for (let r = 1; r <= 6; r++) { b[r * 8] = -1; b[r * 8 + 7] = -1; }
+    return b;
+  }
+  function hashKey(b, p) {
+    let h1 = 0, h2 = 0;
+    for (let s = 0; s < 64; s++) { const v = b[s]; if (v) { const i = s * 2 + (v === 1 ? 0 : 1); h1 ^= Z1[i]; h2 ^= Z2[i]; } }
+    return (h1 & 0x7fffffff) * 2097152 + ((h2 & 0xfffff) << 1 | (p === 1 ? 1 : 0));
+  }
+  // legal targets of the piece on s for colour p (a move is legal iff exactly n = pieces on the whole line steps away)
+  function targets(b, s, p) {
+    const out = [];
+    if (b[s] !== p) return out;
+    for (let d = 0; d < 8; d++) {
+      const ray = RAYS[s * 8 + d], op = RAYS[s * 8 + (7 - d)];
+      let n = 1;
+      for (let k = 0; k < ray.length; k++) if (b[ray[k]]) n++;
+      for (let k = 0; k < op.length; k++) if (b[op[k]]) n++;
+      if (n > ray.length) continue;
+      const t = ray[n - 1];
+      if (b[t] === p) continue;
+      let ok = true;
+      for (let k = 0; k < n - 1; k++) if (b[ray[k]] === -p) { ok = false; break; }
+      if (ok) out.push(t);
+    }
+    return out;
+  }
+  function moves(b, p, order) {
+    const out = [];
+    let cr = 0, cc = 0, n = 0;
+    for (let s = 0; s < 64; s++) if (b[s] === p) { cr += s >> 3; cc += s & 7; n++; }
+    for (let s = 0; s < 64; s++) if (b[s] === p) for (const t of targets(b, s, p)) out.push(s * 64 + t);
+    if (order && out.length > 1) {
+      const cR = cr / n, cC = cc / n;
+      const key = m => { const t = m & 63; return (b[t] === -p ? 0 : 1000) + Math.hypot((t >> 3) - cR, (t & 7) - cC) * 10; };
+      const k = out.map(m => [key(m), m]); k.sort((x, y) => x[0] - y[0]); return k.map(x => x[1]);
+    }
+    return out;
+  }
+  function countMoves(b, p) { let n = 0; for (let s = 0; s < 64; s++) if (b[s] === p) n += targets(b, s, p).length; return n; }
+  // number of separate 8-neighbour groups of colour p
+  function groupCount(b, p) {
+    const seen = new Uint8Array(64); let n = 0;
+    const stack = new Int8Array(64);
+    for (let s = 0; s < 64; s++) {
+      if (b[s] !== p || seen[s]) continue;
+      n++; let sp = 0; stack[sp++] = s; seen[s] = 1;
+      while (sp) {
+        const q = stack[--sp], qr = q >> 3, qc = q & 7;
+        for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+          const r = qr + dr, c = qc + dc;
+          if (r < 0 || r > 7 || c < 0 || c > 7) continue;
+          const x = r * 8 + c;
+          if (!seen[x] && b[x] === p) { seen[x] = 1; stack[sp++] = x; }
+        }
+      }
+    }
+    return n;
+  }
+  function mk(b, m) { const nb = b.slice(); const f = m >> 6, t = m & 63; nb[t] = nb[f]; nb[f] = 0; return nb; }
+  function evaluate(b, p) {
+    const val = q => {
+      let n = 0, sr = 0, sc = 0;
+      for (let s = 0; s < 64; s++) if (b[s] === q) { n++; sr += s >> 3; sc += s & 7; }
+      if (!n) return -WIN;
+      const cr = sr / n, cc = sc / n; let spread = 0, cen = 0;
+      for (let s = 0; s < 64; s++) if (b[s] === q) {
+        const r = s >> 3, c = s & 7;
+        spread += Math.hypot(r - cr, c - cc);
+        cen += (3.5 - Math.abs(r - 3.5)) + (3.5 - Math.abs(c - 3.5));
+      }
+      const g = groupCount(b, q);
+      return -12 * (spread - MIN[n]) - 60 * (g - 1) + cen;
+    };
+    return val(p) - val(-p) + 3 * (countMoves(b, p) - countMoves(b, -p));
+  }
+
+  let nodes = 0, deadline = 0, aborted = false;
+  const TT = new Map();
+  function nega(b, p, depth, alpha, beta, ply) {
+    if ((++nodes & 255) === 0 && Date.now() > deadline) aborted = true;
+    if (aborted) return 0;
+    if (depth <= 0) return evaluate(b, p);
+    const key = hashKey(b, p);
+    const te = TT.get(key); let ttMove = -1;
+    if (te) {
+      ttMove = te.m;
+      if (te.d >= depth) {
+        if (te.f === 0) return te.v;
+        if (te.f === 1 && te.v >= beta) return te.v;
+        if (te.f === 2 && te.v <= alpha) return te.v;
+      }
+    }
+    const ms = moves(b, p, true);
+    if (ttMove >= 0) { const i = ms.indexOf(ttMove); if (i > 0) { ms.splice(i, 1); ms.unshift(ttMove); } }
+    if (!ms.length) {
+      if (countMoves(b, -p) === 0) return 0;   // nobody can move: draw
+      return -nega(b, -p, depth - 1, -beta, -alpha, ply + 1);   // pass
+    }
+    const a0 = alpha;
+    let best = -Infinity, bestM = -1;
+    for (const m of ms) {
+      const nb = mk(b, m);
+      const v = groupCount(nb, p) === 1 ? WIN - ply : -nega(nb, -p, depth - 1, -beta, -alpha, ply + 1);
+      if (aborted) return 0;
+      if (v > best) { best = v; bestM = m; if (v > alpha) { alpha = v; if (alpha >= beta) break; } }
+    }
+    if (TT.size > 300000) TT.clear();
+    TT.set(key, { d: depth, v: best, f: best <= a0 ? 2 : best >= beta ? 1 : 0, m: bestM });
+    return best;
+  }
+  const pair = m => [m >> 6, m & 63];
+
+  function search(arr, p, opt) {
+    const b = Int8Array.from(arr); nodes = 0; aborted = false;
+    const t0 = Date.now(); deadline = t0 + (opt.time || 0);
+    let ms = moves(b, p, true);
+    if (!ms.length) return { move: null };
+    if (ms.length === 1) return { move: pair(ms[0]), forced: true, depth: 0 };
+    if (opt.noise) {   // weak level: one-ply look plus random noise
+      let best = ms[0], bv = -Infinity;
+      for (const m of ms) {
+        const nb = mk(b, m);
+        const v = (groupCount(nb, p) === 1 ? WIN : -evaluate(nb, -p)) + (Math.random() * 2 - 1) * opt.noise;
+        if (v > bv) { bv = v; best = m; }
+      }
+      return { move: pair(best), depth: 1, nodes };
+    }
+    let best = ms[0], bestV = -Infinity, depthDone = 0;
+    for (let d = 1; d <= (opt.maxDepth || 30); d++) {
+      let alpha = -Infinity, cur = -1, curV = -Infinity;
+      for (const m of ms) {
+        const nb = mk(b, m);
+        const v = groupCount(nb, p) === 1 ? WIN : -nega(nb, -p, d - 1, -Infinity, -alpha, 1);
+        if (aborted) break;
+        if (v > curV) { curV = v; cur = m; }
+        if (v > alpha) alpha = v;
+      }
+      if (aborted) break;
+      best = cur; bestV = curV; depthDone = d;
+      ms = [best, ...ms.filter(x => x !== best)];
+      if (bestV >= WIN - 1000 || Date.now() - t0 > (opt.time || 0) * 0.9) break;
+    }
+    return { move: pair(best), score: bestV, depth: depthDone, nodes };
+  }
+  return {
+    newBoard, targets, groups: groupCount, isConn: (b, p) => groupCount(b, p) === 1,
+    moves: (b, p) => moves(b, p, true).map(pair),
+    make: (b, mv, p) => mk(b, mv[0] * 64 + mv[1]),
+    evaluate, search
+  };
+}
+
+// ---------- app ----------
+const E = ENGINE();
+const LEVELS = {
+  easy:   { time: 0,    maxDepth: 1, noise: 120 },
+  normal: { time: 800,  maxDepth: 12 },
+  hard:   { time: 2500, maxDepth: 30 },
+};
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const $ = id => document.getElementById(id);
+const store = { get(k, d) { try { return localStorage.getItem('loa-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('loa-' + k, v); } catch {} } };
+
+let mode = store.get('mode', 'ai');
+let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
+let humanColor = +store.get('color', '1') === -1 ? -1 : 1;
+let board, turn, hist, moves, over, winner, lastMove, passNote, aiInfo, asking = false, sel = -1;
+
+// AI worker: built from the engine source so the page never blocks
+let worker = null, reqId = 0, aiTimer = 0, thinking = false;
+function makeWorker() {
+  try {
+    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;const r=E.search(d.board,d.p,d.opt);r.id=d.id;postMessage(r);};';
+    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    w.onmessage = e => onAiReply(e.data);
+    w.onerror = () => { worker = null; };
+    return w;
+  } catch { return null; }
+}
+worker = makeWorker();
+
+function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
+function requestAi() {
+  const id = ++reqId, opt = LEVELS[level], p = turn, arr = Array.from(board);
+  thinking = true; updateBars();
+  const started = Date.now();
+  const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, 550 - (Date.now() - started))); };
+  onAiReply = deliver;
+  if (worker) {
+    worker.postMessage({ id, board: arr, p, opt });
+    // a stuck or killed worker must not freeze the game: replace it and answer locally
+    aiTimer = setTimeout(() => {
+      if (id !== reqId) return;
+      try { worker.terminate(); } catch {}
+      worker = makeWorker();
+      const r = E.search(arr, p, { ...opt, time: 400, maxDepth: 4 }); r.id = id; deliver(r);
+    }, opt.time + 4000);
+  } else {
+    setTimeout(() => { const r = E.search(arr, p, opt); r.id = id; deliver(r); }, 30);
+  }
+}
+let onAiReply = () => {};
+function applyAi(r) {
+  clearTimeout(aiTimer); thinking = false;
+  aiInfo = r.depth ? `${r.depth}수 앞까지 읽음` : '';
+  if (r.move) play(r.move);
+}
+
+// ---------- rules flow ----------
+function newGame() {
+  cancelAi(); board = E.newBoard(); turn = 1; hist = []; moves = []; over = false; winner = null;
+  lastMove = null; passNote = ''; aiInfo = ''; asking = false; sel = -1;
+  render(); advance(true);
+}
+function play(mv) {
+  if (over || !Array.isArray(mv)) return false;
+  const [f, t] = mv;
+  if (board[f] !== turn || !E.targets(board, f, turn).includes(t)) return false;
+  hist.push({ board: board.slice(), turn, lastMove, nmoves: moves.length });
+  const p = turn;
+  moves.push([f, t]); board = E.make(board, [f, t], p); lastMove = [f, t]; passNote = ''; sel = -1;
+  if (E.isConn(board, p)) { over = true; winner = p; render({ f, t, p }); return true; }
+  turn = -p;
+  render({ f, t, p });
+  advance();
+  return true;
+}
+function advance(fresh) {
+  if (!E.moves(board, turn).length) {
+    if (!E.moves(board, -turn).length) { over = true; winner = 0; render(); return; }
+    passNote = `${colorName(turn)} 둘 곳 없음 · 패스`;
+    turn = -turn;
+  }
+  render();
+  if (mode === 'ai' && turn !== humanColor && !over) setTimeout(requestAi, fresh ? 350 : 0);
+}
+function undo() {
+  if (!hist.length) return;
+  cancelAi(); asking = false;
+  let h = hist.pop();
+  if (mode === 'ai') while (h.turn !== humanColor && hist.length) h = hist.pop();
+  if (mode === 'ai' && h.turn !== humanColor) { newGame(); return; }
+  board = h.board; turn = h.turn; lastMove = h.lastMove; moves.length = h.nmoves;
+  over = false; winner = null; passNote = ''; aiInfo = ''; sel = -1;
+  render();
+}
+const colorName = c => c === 1 ? '흑' : '백';
+const isHumanTurn = () => !over && (mode === 'local' || turn === humanColor);
+
+// ---------- rendering ----------
+const NS = 'http://www.w3.org/2000/svg', S = 60;
+const svg = $('board');
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
+const xy = s => [(s & 7) * S + S / 2, (s >> 3) * S + S / 2];
+
+function drawBoard() {
+  svg.textContent = '';
+  for (let s = 0; s < 64; s++) {
+    const x = (s & 7) * S, y = (s >> 3) * S;
+    el('rect', { x, y, width: S, height: S, class: (((s >> 3) + (s & 7)) & 1) ? 'sq-b' : 'sq-a' });
+  }
+  el('rect', { x: 1, y: 1, width: 478, height: 478, rx: 6, class: 'frame' });
+}
+function render(anim) {
+  drawBoard();
+  if (lastMove) {
+    for (const s of lastMove) { const [x, y] = xy(s); el('rect', { x: x - S / 2 + 3, y: y - S / 2 + 3, width: S - 6, height: S - 6, rx: 6, class: 'lastsq' }); }
+    const [x1, y1] = xy(lastMove[0]), [x2, y2] = xy(lastMove[1]);
+    el('line', { x1, y1, x2, y2, class: 'lastline' });
+  }
+  for (let s = 0; s < 64; s++) {
+    const v = board[s]; if (!v) continue;
+    const [x, y] = xy(s);
+    el('circle', { cx: x, cy: y + 2.5, r: 24, class: 'shade' });
+    el('circle', { cx: x, cy: y, r: 24, class: 'disc ' + (v === 1 ? 'b' : 'w') + (anim && anim.t === s ? ' put' : '') });
+  }
+  if (over && winner) {
+    for (let s = 0; s < 64; s++) if (board[s] === winner) { const [x, y] = xy(s); el('circle', { cx: x, cy: y, r: 29, class: 'winring' }); }
+  }
+  if (isHumanTurn() && !asking) {
+    if (sel >= 0) { const [x, y] = xy(sel); el('rect', { x: x - S / 2 + 2, y: y - S / 2 + 2, width: S - 4, height: S - 4, rx: 6, class: 'sel' }); }
+    if (sel >= 0) {
+      for (const t of E.targets(board, sel, turn)) {
+        const [x, y] = xy(t);
+        if (board[t]) el('circle', { cx: x, cy: y, r: 25, class: 'capring' });
+        else el('circle', { cx: x, cy: y, r: 8, class: 'dot' });
+      }
+    }
+  }
+  updateBars(); updateStatus();
+}
+function seatColors() { const bot = mode === 'local' ? 1 : humanColor; return { bot, top: -bot }; }
+function updateBars() {
+  const { bot, top } = seatColors();
+  const gb = E.groups(board, 1), gw = E.groups(board, -1);
+  for (const [key, c] of [['Top', top], ['Bot', bot]]) {
+    const bar = $('bar' + key);
+    bar.className = 'seat-bar ' + (c === 1 ? 'blk' : 'wht') + (!over && turn === c ? ' active' : '') + (over && winner === c ? ' won' : '')
+      + (thinking && turn === c && mode === 'ai' && c !== humanColor ? ' thinking' : '');
+    $('cnt' + key).textContent = c === 1 ? gb : gw;
+    const isAi = mode === 'ai' && c !== humanColor;
+    $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : '나';
+    const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : colorName(c);
+    let st = '';
+    if (over) st = winner === c ? '승리' : winner === 0 ? '무승부' : '';
+    else if (turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
+    if (isAi && aiInfo && !over) st = st ? st + ' · ' + aiInfo : aiInfo;
+    $('state' + key).textContent = st;
+  }
+}
+function updateStatus() {
+  const box = $('status'), t = $('statusText'), b = $('statusBtns');
+  b.textContent = ''; box.classList.toggle('ask', !!asking);
+  if (asking) {
+    t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+    addBtn(b, '취소', () => { asking = false; render(); });
+    addBtn(b, '새 게임', () => { const f = asking; asking = false; typeof f === 'function' ? f() : newGame(); }, true);
+    return;
+  }
+  if (over) {
+    if (winner === 0) { t.textContent = '무승부 · 둘 다 둘 곳이 없어요'; }
+    else {
+      const who = mode === 'ai' ? (winner === humanColor ? '이겼어요!' : 'AI 승리') : `${colorName(winner)} 승리`;
+      t.textContent = `${who} · ${colorName(winner)} 한 덩어리로 연결`;
+    }
+    addBtn(b, '다시 하기', () => newGame(), true);
+    return;
+  }
+  const whose = mode === 'ai' ? (turn === humanColor ? '내 차례' : 'AI 차례') : `${colorName(turn)} 차례`;
+  let text = passNote ? `${passNote} → ${whose}` : whose;
+  if (isHumanTurn() && sel < 0) text += ' · 돌을 눌러 고르세요';
+  t.textContent = text;
+}
+function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
+
+// ---------- input: tap own piece to select, tap a target to move ----------
+svg.addEventListener('click', e => {
+  if (!isHumanTurn() || asking) return;
+  const r = svg.getBoundingClientRect();
+  const c = Math.floor((e.clientX - r.left) / r.width * 8), rr = Math.floor((e.clientY - r.top) / r.height * 8);
+  if (c < 0 || c > 7 || rr < 0 || rr > 7) return;
+  const s = rr * 8 + c;
+  if (sel >= 0 && E.targets(board, sel, turn).includes(s)) { play([sel, s]); return; }
+  if (board[s] === turn) sel = (s === sel) ? -1 : s;
+  else sel = -1;
+  render();
+});
+$('undoBtn').onclick = undo;
+function askNew(then) { if (hist.length && !over) { asking = then || true; render(); } else (then || newGame)(); }
+$('newBtn').onclick = () => askNew();
+function syncControls() {
+  $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
+  $('levelRow').hidden = $('colorRow').hidden = mode !== 'ai';
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
+  for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanColor);
+}
+function setMode(m) { if (m === mode) return; askNew(() => { mode = m; store.set('mode', m); syncControls(); newGame(); }); }
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); updateBars(); };
+$('colorSeg').onclick = e => {
+  const v = +e.target.dataset?.v; if (!v || v === humanColor) return;
+  askNew(() => { humanColor = v; store.set('color', v); syncControls(); newGame(); });
+};
+
+syncControls();
+newGame();
+</script>
+</body>
+</html>
