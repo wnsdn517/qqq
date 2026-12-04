@@ -323,7 +323,9 @@ let mode = store.get('mode', 'ai');
 let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
 let humanColor = +store.get('color', '1') === -1 ? -1 : 1;
 let swapRule = store.get('swap', '1') !== '0';
-let board, turn, hist, over, winner, winChain, lastMove, swapOpen, ghost, aiInfo;
+let board, turn, hist, over, winner, winChain, lastMove, swapOpen, ghost, aiInfo, notice = '';
+let moves = [];   // every move from the start; -1 is the swap (online sync replays these)
+let savedColor = humanColor, savedSwap = swapRule;
 let asking = false, thinking = false, lastPtr = 'mouse';
 
 // AI worker: built from the engine source so the page never blocks
@@ -376,6 +378,7 @@ function applyAi(r) {
 
 // ---------- rules flow ----------
 function newGame() {
+  moves = []; notice = '';
   cancelAi();
   board = new Int8Array(121); turn = 1; hist = []; over = false; winner = 0; winChain = null;
   lastMove = -1; swapOpen = false; ghost = -1; aiInfo = ''; asking = false;
@@ -383,7 +386,8 @@ function newGame() {
 }
 function place(s) {
   if (over || !(s >= 0) || board[s] !== 0) return false;
-  hist.push({ board: board.slice(), turn, lastMove, swapOpen });
+  hist.push({ board: board.slice(), turn, lastMove, swapOpen, nMoves: moves.length });
+  moves.push(s); notice = '';
   const p = turn;
   board[s] = p; lastMove = s; turn = -p; ghost = -1;
   swapOpen = swapRule && hist.length === 1;   // red's first stone: blue may swap
@@ -396,7 +400,8 @@ function place(s) {
 // swap: the first red stone is mirrored across the long diagonal (r,c)->(c,r) and becomes blue; then red moves
 function swap() {
   if (over || !swapOpen) return false;
-  hist.push({ board: board.slice(), turn, lastMove, swapOpen });
+  hist.push({ board: board.slice(), turn, lastMove, swapOpen, nMoves: moves.length });
+  moves.push(-1); notice = '';
   const s = board.indexOf(1), r = (s / 11) | 0, c = s % 11, t = c * 11 + r;
   board[s] = 0; board[t] = -1;
   lastMove = t; swapOpen = false; ghost = -1; turn = 1;
@@ -404,6 +409,8 @@ function swap() {
   advance();
   return true;
 }
+// one move: a cell index, or -1 for the swap (goes through the same path online)
+function play(m) { return m === -1 ? swap() : place(m); }
 function advance(fresh) {
   if (mode === 'ai' && !over && turn !== humanColor) setTimeout(requestAi, fresh ? 350 : 0);
 }
@@ -413,12 +420,13 @@ function undo() {
   let h = hist.pop();
   if (mode === 'ai') while (h.turn !== humanColor && hist.length) h = hist.pop();
   if (mode === 'ai' && h.turn !== humanColor) { newGame(); return; }
+  moves.length = h.nMoves;
   board = h.board; turn = h.turn; lastMove = h.lastMove; swapOpen = h.swapOpen;
   over = false; winner = 0; winChain = null; aiInfo = '';
   render();
 }
 const colorName = c => c === 1 ? '빨강' : '파랑';
-const isHumanTurn = () => !over && (mode === 'local' || turn === humanColor);
+const isHumanTurn = () => !over && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
 
 // ---------- rendering ----------
 const NS = 'http://www.w3.org/2000/svg', svg = $('board');
@@ -466,7 +474,7 @@ function updateBars() {
       + (thinking && turn === c && isAi ? ' thinking' : '');
     const d = E.dist(board, c);
     $('cnt' + key).textContent = d >= 99 ? '–' : d;
-    $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : '나';
+    $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : mode === 'online' && c !== humanColor ? '상대' : '나';
     const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : colorName(c);
     let st = '';
     if (over) st = winner === c ? '연결 완성' : '';
@@ -489,11 +497,12 @@ function updateStatus() {
     addBtn(b, '다시 하기', () => newGame(), true);
     return;
   }
-  if (!isHumanTurn()) { t.textContent = mode === 'ai' ? (thinking ? 'AI가 생각 중' : 'AI 차례') : `${colorName(turn)} 차례`; return; }
-  t.textContent = swapOpen ? '빨강이 첫 수를 뒀어요. 스왑하거나 돌을 두세요'
-    : ghost >= 0 ? '한 번 더 누르거나 "착수"를 누르세요' : mode === 'ai' ? '내 차례' : `${colorName(turn)} 차례`;
-  if (swapOpen) addBtn(b, '스왑', () => swap(), true);
-  if (ghost >= 0) addBtn(b, '착수', () => place(ghost), true);
+  if (mode === 'online' && !window.Online?.connected) { t.textContent = window.Online?.status || '방을 만들거나 코드로 참가하세요'; return; }
+  if (!isHumanTurn()) { t.textContent = notice || (mode === 'ai' ? (thinking ? 'AI가 생각 중' : 'AI 차례') : mode === 'online' ? '상대 차례' : `${colorName(turn)} 차례`); return; }
+  t.textContent = notice || (swapOpen ? '빨강이 첫 수를 뒀어요. 스왑하거나 돌을 두세요'
+    : ghost >= 0 ? '한 번 더 누르거나 "착수"를 누르세요' : mode === 'ai' || mode === 'online' ? '내 차례' : `${colorName(turn)} 차례`);
+  if (swapOpen) addBtn(b, '스왑', () => { if (play(-1) && mode === 'online') Online.sent(-1); }, true);
+  if (ghost >= 0) addBtn(b, '착수', () => { const g = ghost; if (play(g) && mode === 'online') Online.sent(g); }, true);
 }
 function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
 
@@ -511,20 +520,24 @@ svg.addEventListener('click', e => {
   const s = cellAt(e);
   if (s < 0 || board[s] !== 0) return;
   // mouse: place at once. touch (small cells): first tap shows a ghost, second tap on it places
-  if (lastPtr === 'mouse' || s === ghost) place(s);
+  if (lastPtr === 'mouse' || s === ghost) { if (play(s) && mode === 'online') Online.sent(s); }
   else { ghost = s; render(); }
 });
 $('undoBtn').onclick = undo;
+$('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
 function askNew() { if (hist.length && !over) { asking = true; render(); } else newGame(); }
-$('newBtn').onclick = askNew;
+$('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
 function syncControls() {
   $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
   $('levelRow').hidden = $('colorRow').hidden = mode !== 'ai';
+  $('undoBtn').disabled = mode === 'online';
+  if (mode === 'online') { $('tabAi').setAttribute('aria-selected', false); $('tabLocal').setAttribute('aria-selected', false); }
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
   for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanColor);
   $('swapChk').checked = swapRule;
+  $('swapChk').disabled = mode === 'online';
 }
-function setMode(m) { if (m === mode) return; mode = m; store.set('mode', m); syncControls(); newGame(); }
+function setMode(m) { if (m === mode) return; const fromOnline = mode === 'online'; if (fromOnline) { humanColor = savedColor; swapRule = savedSwap; hist = []; } mode = m; store.set('mode', m); syncControls(); newGame(); }
 $('tabAi').onclick = () => setMode('ai');
 $('tabLocal').onclick = () => setMode('local');
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); updateBars(); };
@@ -538,8 +551,22 @@ $('swapChk').onchange = e => {
   else syncControls();
 };
 
+if (mode === 'online') mode = 'ai';
 syncControls();
 newGame();
+</script>
+<script src="../online.js"></script>
+<script>
+Online.mount({
+  id: 'hex', colors: [1, -1], colorName,
+  enter(c) { if (mode !== 'online') { savedColor = humanColor; savedSwap = swapRule; } mode = 'online'; humanColor = c; swapRule = true; syncControls(); newGame(); },
+  load(ms) { newGame(); for (const m of ms) play(m); },
+  play: m => play(m),
+  moves: () => moves.slice(),
+  notice(t) { notice = t; render(); },
+});
+// keep the status line in step with the connection
+setInterval(() => { if (mode === 'online') updateStatus(); }, 1000);
 </script>
 </body>
 </html>

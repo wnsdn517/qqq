@@ -375,7 +375,9 @@ const store = { get(k, d) { try { return localStorage.getItem('c6-' + k) ?? d; }
 let mode = store.get('mode', 'ai');
 let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
 let humanColor = +store.get('color', '1') === -1 ? -1 : 1;
-let board, turn, need, placed, hist, over, winner, winLine, lastTurn, ghost, aiInfo, asking = false;
+let board, turn, need, placed, hist, over, winner, winLine, lastTurn, ghost, aiInfo, asking = false, notice = '';
+let moves = [];   // every stone from the start (online sync replays these)
+let savedColor = humanColor;
 
 // AI worker: built from the engine source so the page never blocks
 let worker = null, reqId = 0, aiTimer = 0, kickTimer = 0, seqTimer = 0, thinking = false;
@@ -437,6 +439,7 @@ function firstEmpty() { for (let s = 0; s < NN; s++) if (!board[s]) return s; re
 
 // ---------- rules flow ----------
 function newGame() {
+  moves = []; notice = '';
   cancelAi();
   board = E.newBoard(); turn = 1; need = 1; placed = []; hist = []; over = false; winner = null; winLine = null;
   lastTurn = null; ghost = null; aiInfo = ''; asking = false;
@@ -445,9 +448,9 @@ function newGame() {
 // a stone is placed by the side to move; the turn ends after `need` stones
 function place(s) {
   if (over || board[s] !== 0) return false;
-  if (!placed.length) hist.push({ board: board.slice(), turn, need, lastTurn });   // turn-start snapshot for 무르기
+  if (!placed.length) hist.push({ board: board.slice(), turn, need, lastTurn, nMoves: moves.length });   // turn-start snapshot for 무르기
   const p = turn;
-  board[s] = p; placed.push(s); ghost = null;
+  board[s] = p; placed.push(s); ghost = null; moves.push(s); notice = '';
   const w = E.win(board, s, p);
   if (w || !E.empties(board)) {
     winner = w ? p : 0; winLine = w || null; over = true;
@@ -475,12 +478,13 @@ function undo() {
     if (!hist.length) { newGame(); return; }
   }
   const h = hist.pop();
+  moves.length = h.nMoves;
   board = h.board; turn = h.turn; need = h.need; lastTurn = h.lastTurn;
   placed = []; over = false; winner = null; winLine = null; aiInfo = '';
   render();
 }
 const colorName = c => c === 1 ? '흑' : '백';
-const isHumanTurn = () => !over && (mode === 'local' || turn === humanColor);
+const isHumanTurn = () => !over && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
 
 // ---------- rendering ----------
 const NS = 'http://www.w3.org/2000/svg';
@@ -520,7 +524,7 @@ function updateBars() {
       + (thinking && turn === c && mode === 'ai' && c !== humanColor ? ' thinking' : '');
     $('cnt' + key).textContent = c === 1 ? nb : nw;
     const isAi = mode === 'ai' && c !== humanColor;
-    $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : '나';
+    $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : mode === 'online' && c !== humanColor ? '상대' : '나';
     const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : colorName(c);
     let st = '';
     if (over) st = winner === c ? '승리' : winner === 0 ? '무승부' : '';
@@ -545,13 +549,14 @@ function updateStatus() {
     addBtn(b, '다시 하기', () => newGame(), true);
     return;
   }
-  const whose = mode === 'ai' ? (turn === humanColor ? '내 차례' : 'AI 차례') : `${colorName(turn)} 차례`;
+  if (mode === 'online' && !window.Online?.connected) { t.textContent = window.Online?.status || '방을 만들거나 코드로 참가하세요'; return; }
+  const whose = mode === 'online' ? (turn === humanColor ? '내 차례' : '상대 차례') : mode === 'ai' ? (turn === humanColor ? '내 차례' : 'AI 차례') : `${colorName(turn)} 차례`;
   const k = placed.length + 1;
-  t.textContent = `${whose} · ${k}번째 돌` + (need === 2 ? ' (1번째 돌 / 2번째 돌)' : ' (첫 수는 한 개)');
+  t.textContent = notice || `${whose} · ${k}번째 돌` + (need === 2 ? ' (1번째 돌 / 2번째 돌)' : ' (첫 수는 한 개)');
   if (ghost != null && isHumanTurn()) {
-    t.textContent += ' · 착수 또는 같은 칸 다시 탭';
+    if (!notice) t.textContent += ' · 착수 또는 같은 칸 다시 탭';
     const g = ghost;
-    addBtn(b, '착수', () => { if (ghost === g && g != null) place(g); }, true);
+    addBtn(b, '착수', () => { if (ghost === g && g != null && place(g) && mode === 'online') Online.sent(g); }, true);
   }
 }
 function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
@@ -564,19 +569,22 @@ svg.addEventListener('click', e => {
   if (c < 0 || c >= N || rr < 0 || rr >= N) return;
   const s = rr * N + c;
   if (board[s] !== 0) return;
-  if (ghost === s) { place(s); return; }
+  if (ghost === s) { if (place(s) && mode === 'online') Online.sent(s); return; }
   ghost = s; render();
 });
 $('undoBtn').onclick = undo;
+$('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
 function askNew() { if (hist.length && !over) { asking = true; render(); } else newGame(); }
-$('newBtn').onclick = askNew;
+$('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
 function syncControls() {
   $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
   $('levelRow').hidden = $('colorRow').hidden = mode !== 'ai';
+  $('undoBtn').disabled = mode === 'online';
+  if (mode === 'online') { $('tabAi').setAttribute('aria-selected', false); $('tabLocal').setAttribute('aria-selected', false); }
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
   for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanColor);
 }
-function setMode(m) { if (m === mode) return; mode = m; store.set('mode', m); syncControls(); newGame(); }
+function setMode(m) { if (m === mode) return; const fromOnline = mode === 'online'; if (fromOnline) { humanColor = savedColor; hist = []; } mode = m; store.set('mode', m); syncControls(); newGame(); }
 $('tabAi').onclick = () => setMode('ai');
 $('tabLocal').onclick = () => setMode('local');
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); updateBars(); };
@@ -585,8 +593,22 @@ $('colorSeg').onclick = e => {
   humanColor = v; store.set('color', v); syncControls(); newGame();
 };
 
+if (mode === 'online') mode = 'ai';
 syncControls();
 newGame();
+</script>
+<script src="../online.js"></script>
+<script>
+Online.mount({
+  id: 'connect6', colors: [1, -1], colorName,
+  enter(c) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); newGame(); },
+  load(ms) { newGame(); for (const m of ms) place(m); },
+  play: m => place(m),
+  moves: () => moves.slice(),
+  notice(t) { notice = t; render(); },
+});
+// keep the status line in step with the connection
+setInterval(() => { if (mode === 'online') updateStatus(); }, 1000);
 </script>
 </body>
 </html>

@@ -372,7 +372,8 @@ const store = { get(k, d) { try { return localStorage.getItem('box-' + k) ?? d; 
 let mode = store.get('mode', 'ai');
 let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
 let humanColor = +store.get('color', '1') === -1 ? -1 : 1;
-let board, turn, hist, moves, over, lastMove, lastCap, passNote, aiInfo, asking = false;
+let board, turn, hist, moves, over, lastMove, lastCap, passNote, aiInfo, asking = false, notice = '';
+let savedColor = humanColor;
 
 // AI worker: built from the engine source so the page never blocks
 let worker = null, reqId = 0, aiTimer = 0, thinking = false;
@@ -419,7 +420,7 @@ function applyAi(r) {
 // ---------- rules flow ----------
 function newGame() {
   cancelAi(); board = E.newBoard(); turn = 1; hist = []; moves = []; over = false; lastMove = -1; lastCap = false;
-  passNote = ''; aiInfo = ''; asking = false;
+  passNote = ''; aiInfo = ''; asking = false; notice = '';
   render(); advance(true);
 }
 // the only way a line enters the game (human clicks, AI replies, later online messages)
@@ -428,7 +429,7 @@ function play(l) {
   hist.push({ board: board.slice(), turn, lastMove, lastCap, n: moves.length });
   const p = turn;
   const got = E.make(board, l, p);
-  moves.push(l); lastMove = l; lastCap = got.length > 0; passNote = '';
+  moves.push(l); lastMove = l; lastCap = got.length > 0; passNote = ''; notice = '';
   if (got.length) { turn = p; passNote = `${colorName(p)} 상자 ${got.length}개 획득 · 한 번 더`; }
   else turn = -p;
   render({ l, got });
@@ -453,7 +454,7 @@ function undo() {
   render();
 }
 const colorName = c => c === 1 ? '파랑' : '빨강';
-const isHumanTurn = () => !over && (mode === 'local' || turn === humanColor);
+const isHumanTurn = () => !over && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
 const cnt = p => { let n = 0; for (let bx = 0; bx < 36; bx++) if (board[84 + bx] === p) n++; return n; };
 
 // ---------- rendering ----------
@@ -509,7 +510,7 @@ function updateBars() {
       + (thinking && turn === c && mode === 'ai' && c !== humanColor ? ' thinking' : '');
     $('cnt' + key).textContent = c === 1 ? nb : nr;
     const isAi = mode === 'ai' && c !== humanColor;
-    $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : '나';
+    $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : mode === 'online' && c !== humanColor ? '상대' : '나';
     const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : colorName(c);
     let st = '';
     if (over) st = winner === c ? '승리' : winner === 0 ? '무승부' : '';
@@ -536,7 +537,9 @@ function updateStatus(text, btns) {
     addBtn(b, '다시 하기', () => newGame(), true);
     return;
   }
-  const whose = mode === 'ai' ? (turn === humanColor ? '내 차례' : 'AI 차례') : `${colorName(turn)} 차례`;
+  if (mode === 'online' && !window.Online?.connected) { t.textContent = window.Online?.status || '방을 만들거나 코드로 참가하세요'; return; }
+  if (notice) { t.textContent = notice; return; }
+  const whose = mode === 'online' ? (turn === humanColor ? '내 차례' : '상대 차례') : mode === 'ai' ? (turn === humanColor ? '내 차례' : 'AI 차례') : `${colorName(turn)} 차례`;
   t.textContent = passNote ? `${passNote} → ${whose}` : whose;
 }
 function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
@@ -545,18 +548,22 @@ function addBtn(parent, label, fn, primary) { const b = document.createElement('
 svg.addEventListener('click', e => {
   const g = e.target.closest ? e.target.closest('.hg') : null;
   if (!g || !isHumanTurn() || asking) return;
-  play(+g.dataset.l);
+  const l = +g.dataset.l;
+  if (play(l) && mode === 'online') Online.sent(l);
 });
 $('undoBtn').onclick = undo;
+$('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
 function askNew(then) { if (hist.length && !over) { asking = then || true; render(); } else (then || newGame)(); }
-$('newBtn').onclick = () => askNew();
+$('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
 function syncControls() {
   $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
   $('levelRow').hidden = $('colorRow').hidden = mode !== 'ai';
+  $('undoBtn').disabled = mode === 'online';
+  if (mode === 'online') { $('tabAi').setAttribute('aria-selected', false); $('tabLocal').setAttribute('aria-selected', false); }
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
   for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanColor);
 }
-function setMode(m) { if (m === mode) return; askNew(() => { mode = m; store.set('mode', m); syncControls(); newGame(); }); }
+function setMode(m) { if (m === mode) return; const fromOnline = mode === 'online'; if (fromOnline) { humanColor = savedColor; hist = []; } askNew(() => { mode = m; store.set('mode', m); syncControls(); newGame(); }); }
 $('tabAi').onclick = () => setMode('ai');
 $('tabLocal').onclick = () => setMode('local');
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); updateBars(); };
@@ -565,8 +572,22 @@ $('colorSeg').onclick = e => {
   askNew(() => { humanColor = v; store.set('color', v); syncControls(); newGame(); });
 };
 
+if (mode === 'online') mode = 'ai';
 syncControls();
 newGame();
+</script>
+<script src="../online.js"></script>
+<script>
+Online.mount({
+  id: 'boxes', colors: [1, -1], colorName,   // blue (1) moves first
+  enter(c) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); newGame(); },
+  load(ms) { newGame(); for (const m of ms) play(m); },   // advance() schedules AI timers only in ai mode
+  play: m => play(m),
+  moves: () => moves.slice(),
+  notice(t) { notice = t; render(); },
+});
+// keep the status line in step with the connection
+setInterval(() => { if (mode === 'online') updateStatus(); }, 1000);
 </script>
 </body>
 </html>

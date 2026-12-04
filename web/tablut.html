@@ -389,7 +389,8 @@ const store = { get(k, d) { try { return localStorage.getItem('tbl-' + k) ?? d; 
 let mode = store.get('mode', 'ai');
 let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
 let humanColor = +store.get('color', '1') === DEF ? DEF : ATT;
-let board, turn, hist, moves, over, winner, why, lastMove, sel, aiInfo, asking = false;
+let board, turn, hist, moves, over, winner, why, lastMove, sel, aiInfo, asking = false, notice = '';
+let savedColor = humanColor;
 
 // AI worker: built from the engine source so the page never blocks
 let worker = null, reqId = 0, aiTimer = 0, thinking = false;
@@ -433,7 +434,7 @@ function applyAi(r) {
 
 // ---------- rules flow ----------
 function newGame() {
-  cancelAi(); board = E.newBoard(); turn = ATT; hist = []; moves = [];
+  cancelAi(); board = E.newBoard(); turn = ATT; hist = []; moves = []; notice = '';
   over = false; winner = null; why = ''; lastMove = null; sel = -1; aiInfo = ''; asking = false;
   render(); advance(true);
 }
@@ -445,7 +446,7 @@ function play(mv) {
   const before = board.slice();
   hist.push({ board: before, turn: side, last: lastMove, n: moves.length });
   const caps = E.applyMove(board, [f, t], side);
-  moves.push([f, t]); lastMove = [f, t]; sel = -1;
+  moves.push([f, t]); notice = ''; lastMove = [f, t]; sel = -1;
   turn = 3 - side;
   const w = E.winnerAfter(board, side);
   if (w) { over = true; winner = w; why = w === ATT ? '왕을 포위함' : '왕이 탈출함'; }
@@ -470,7 +471,7 @@ function undo() {
 }
 const colorName = c => c === ATT ? '공격' : '수비';
 const sideOf = v => v === ATT ? ATT : (v === DEF || v === KING) ? DEF : 0;
-const isHumanTurn = () => !over && (mode === 'local' || turn === humanColor);
+const isHumanTurn = () => !over && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
 const legalDests = s => E.legal(board, turn).filter(m => m[0] === s).map(m => m[1]);
 
 // ---------- rendering ----------
@@ -513,7 +514,7 @@ function render(anim) {
   for (const d of dests) { const [x, y] = xy(d); el('circle', { cx: x, cy: y, r: 8, class: 'dot', style: `animation-delay:${anim ? 380 : 0}ms` }); }
   updateBars(); updateStatus();
 }
-function seatColors() { const bot = mode === 'ai' ? humanColor : ATT; return { bot, top: 3 - bot }; }
+function seatColors() { const bot = mode === 'ai' || mode === 'online' ? humanColor : ATT; return { bot, top: 3 - bot }; }
 function updateBars() {
   const { bot, top } = seatColors();
   const nA = E.count(board, ATT), nD = E.count(board, DEF);
@@ -523,7 +524,7 @@ function updateBars() {
       + (thinking && turn === c && mode === 'ai' && c !== humanColor ? ' thinking' : '');
     $('cnt' + key).textContent = c === ATT ? nA : nD;
     const isAi = mode === 'ai' && c !== humanColor;
-    $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : '나';
+    $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : mode === 'online' && c !== humanColor ? '상대' : '나';
     const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : colorName(c);
     let st = '';
     if (over) st = winner === 0 ? '무승부' : winner === c ? '승리' : '';
@@ -549,7 +550,9 @@ function updateStatus() {
     addBtn(b, '다시 하기', () => newGame(), true);
     return;
   }
-  const whose = mode === 'ai' ? (turn === humanColor ? '내 차례' : 'AI 차례') : `${colorName(turn)} 차례`;
+  if (mode === 'online' && !window.Online?.connected) { t.textContent = window.Online?.status || '방을 만들거나 코드로 참가하세요'; return; }
+  if (notice) { t.textContent = notice; return; }
+  const whose = mode === 'online' ? (turn === humanColor ? '내 차례' : '상대 차례') : mode === 'ai' ? (turn === humanColor ? '내 차례' : 'AI 차례') : `${colorName(turn)} 차례`;
   t.textContent = sel >= 0 && isHumanTurn() ? `${whose} · 옮길 칸을 누르세요` : whose;
 }
 function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
@@ -561,21 +564,24 @@ svg.addEventListener('click', e => {
   const c = Math.floor((e.clientX - r.left) / r.width * 9), rr = Math.floor((e.clientY - r.top) / r.height * 9);
   if (c < 0 || c > 8 || rr < 0 || rr > 8) return;
   const s = rr * 9 + c;
-  if (sel >= 0 && legalDests(sel).includes(s)) { play([sel, s]); return; }
+  if (sel >= 0 && legalDests(sel).includes(s)) { const m = [sel, s]; if (play(m) && mode === 'online') Online.sent(m); return; }
   if (sideOf(board[s]) === turn) sel = sel === s ? -1 : s;
   else sel = -1;
   render();
 });
 $('undoBtn').onclick = undo;
+$('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
 function askNew(then) { if (hist.length && !over) { asking = then || true; render(); } else (then || newGame)(); }
-$('newBtn').onclick = () => askNew();
+$('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
 function syncControls() {
   $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
   $('levelRow').hidden = $('colorRow').hidden = mode !== 'ai';
+  $('undoBtn').disabled = mode === 'online';
+  if (mode === 'online') { $('tabAi').setAttribute('aria-selected', false); $('tabLocal').setAttribute('aria-selected', false); }
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
   for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanColor);
 }
-function setMode(m) { if (m === mode) return; askNew(() => { mode = m; store.set('mode', m); syncControls(); newGame(); }); }
+function setMode(m) { if (m === mode) return; const fromOnline = mode === 'online'; if (fromOnline) { humanColor = savedColor; hist = []; } askNew(() => { mode = m; store.set('mode', m); syncControls(); newGame(); }); }
 $('tabAi').onclick = () => setMode('ai');
 $('tabLocal').onclick = () => setMode('local');
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); updateBars(); };
@@ -584,8 +590,22 @@ $('colorSeg').onclick = e => {
   askNew(() => { humanColor = v; store.set('color', v); syncControls(); newGame(); });
 };
 
+if (mode === 'online') mode = 'ai';
 syncControls();
 newGame();
+</script>
+<script src="../online.js"></script>
+<script>
+Online.mount({
+  id: 'tablut', colors: [ATT, DEF], colorName,
+  enter(c) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); newGame(); },
+  load(ms) { newGame(); for (const m of ms) play(m); },
+  play: m => play(m),
+  moves: () => moves.slice(),
+  notice(t) { notice = t; render(); },
+});
+// keep the status line in step with the connection
+setInterval(() => { if (mode === 'online') updateStatus(); }, 1000);
 </script>
 </body>
 </html>
