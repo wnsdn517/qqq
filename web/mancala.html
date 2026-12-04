@@ -30,6 +30,16 @@
 .num { fill: #fff; stroke: #2b2014; stroke-width: 6px; paint-order: stroke; font-size: 30px; font-weight: 800; text-anchor: middle; font-variant-numeric: tabular-nums; }
 .num.big { font-size: 38px; }
 .num.zero { fill: rgba(255,255,255,.45); }
+/* sowing animation: pit/store groups bounce, a hand carries the seeds, flights and rings sit above the board */
+.pg { transform-box: fill-box; transform-origin: center; }
+.fx { pointer-events: none; }
+.ring { fill: none; stroke: #ffd166; stroke-width: 4; transform-box: fill-box; transform-origin: center; }
+.hin { transform-box: fill-box; transform-origin: center; }
+.hglow { fill: #ffd166; opacity: .45; }
+.hbody { fill: #fff4cc; stroke: #2b2014; stroke-width: 2.5; }
+.hnum { fill: #2b2014; font-size: 20px; font-weight: 800; text-anchor: middle; font-variant-numeric: tabular-nums; }
+/* desktop: the board column takes most of the free width (the 800:300 board is wide, not square) */
+@media (min-width: 900px) { .app { --board-max: min(740px, calc(100vw - 380px)); } }
 </style>
 </head>
 <body style="--vt-icon: icon-mancala; --vt-title: title-mancala">
@@ -233,7 +243,7 @@ let savedColor = humanColor;
 let started = false, gameStart = 0;   // gameStart: for the saved duration
 let view = null;      // history view: { moves, n, replay } while a past position is shown (move list tap, arrow keys, saved record)
 let liveSnap = null;  // the live game, parked while a history view is open
-let animating = false, animGen = 0, animTimer = 0, hl = -1, capNow = null, instant = false;   // instant: load() replays without animation
+let animating = false, animGen = 0, animTimers = [], hl = -1, capNow = null, instant = false;   // instant: load() replays without animation
 
 // AI worker: built from the engine source so the page never blocks
 let worker = null, reqId = 0, aiTimer = 0, thinking = false;
@@ -313,9 +323,135 @@ function undo() {
 }
 const isHumanTurn = () => !over && !animating && !view && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
 
-// ---------- animation: seed-by-seed sowing, then capture / sweep flashes ----------
+// ---------- animation: a hand lifts the seeds and carries them pit to pit (one drop per pit); captures and the sweep fly into the store ----------
+// The board is redrawn at each drop; the hand and flying seeds live in the persistent fxLayer, so redraws do not cut them off.
+const SOW_TOTAL = 2400;   // ms: upper bound for a whole move; the per-drop time shrinks to fit
+const PICK_MS = 130, SOW_MIN = 30, SOW_MAX = 150, CAP_FLY = 340, SWEEP_FLY = 280;
+let handEl = null, handAnim = null;
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const tr = (x, y) => `translate(${x}px, ${y}px)`;
+const capStagger = k => (k > 1 ? Math.min(22, 180 / (k - 1)) : 0);
+const sweepStagger = w => (w > 1 ? Math.min(60, 360 / (w - 1)) : 0);
+const capMs = gain => { const k = Math.min(gain, 14); return CAP_FLY + capStagger(k) * (k - 1) + 60; };
+const sweepMs = w => (w ? (w - 1) * sweepStagger(w) + SWEEP_FLY : 0);
+// the hand hovers just outside the target pit's rim, toward the middle row; stores: near the top
+function handPos(s) {
+  if (s === 6) return [754, 100];
+  if (s === 13) return [46, 100];
+  return s <= 5 ? [PX(s), 142] : [PX(12 - s), 158];
+}
+function ensureHand() {
+  if (handEl) return handEl;
+  handEl = el('g', { class: 'hand' }, fxLayer);
+  const inn = el('g', { class: 'hin' }, handEl);
+  el('circle', { r: 27, class: 'hglow' }, inn);
+  el('circle', { r: 18, class: 'hbody' }, inn);
+  el('text', { x: 0, y: 0, dy: '.35em', class: 'hnum' }, inn);
+  return handEl;
+}
+function setHandNum(n) { handEl.querySelector('text').textContent = String(n); }
+function placeHand(s, n) {
+  ensureHand(); if (handAnim) { handAnim.cancel(); handAnim = null; }
+  const [x, y] = handPos(s); handEl.style.transform = tr(x, y); setHandNum(n);
+}
+function flyHand(from, to, n, ms) {
+  ensureHand(); if (handAnim) handAnim.cancel();
+  const [x1, y1] = handPos(from), [x2, y2] = handPos(to);
+  setHandNum(n); handEl.style.transform = tr(x2, y2);
+  handAnim = handEl.animate([{ transform: tr(x1, y1) }, { transform: tr(x2, y2) }], { duration: ms, easing: 'cubic-bezier(.45,0,.25,1)' });
+}
+function hideHand() {
+  if (!handEl) return;
+  const g = handEl; handEl = null; if (handAnim) { handAnim.cancel(); handAnim = null; }
+  g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards' }).onfinish = () => g.remove();
+}
+function popPit(q, peak, ms) {   // bounce the pit (or store) that just changed
+  const g = svg.querySelector(`g[data-pit="${q}"]`);
+  if (g) g.animate([{ transform: 'scale(1)' }, { transform: `scale(${peak})`, offset: .4 }, { transform: 'scale(1)' }], { duration: ms, easing: 'ease-out' });
+}
+function ring(q, store) {
+  const [cx, cy] = pitXY(q);
+  const r = store ? el('rect', { x: cx - 34, y: 46, width: 68, height: 208, rx: 34, class: 'ring' }, fxLayer)
+    : el('circle', { cx, cy, r: 40, class: 'ring' }, fxLayer);
+  r.animate([{ transform: 'scale(1)', opacity: .95 }, { transform: 'scale(1.22)', opacity: 0 }], { duration: 380, easing: 'ease-out' }).onfinish = () => r.remove();
+}
+const jitter = (pit, i) => { const [x, y] = pitXY(pit); return [x + (rnd01(i + 1, pit + 3) - 0.5) * 50, y + (rnd01(i + 4, pit + 9) - 0.5) * 50]; };
+// seeds leave their pit and arc into the store; each dot removes itself on landing
+function flyDots(from, to, count, ms, stagger) {
+  const [tx, ty] = to;
+  for (let i = 0; i < count; i++) {
+    const [x0, y0] = from(i), mx = (x0 + tx) / 2, my = Math.min(y0, ty) - 70;
+    const c = el('circle', { r: 6.5, class: 'stone', fill: STONE_COLORS[i % STONE_COLORS.length] }, fxLayer);
+    c.animate([{ transform: tr(x0, y0) }, { transform: tr(mx, my), offset: .45 }, { transform: tr(tx, ty) }],
+      { duration: ms, delay: i * stagger, easing: 'ease-in-out', fill: 'both' }).onfinish = () => c.remove();
+  }
+}
+function clearFx() {
+  while (fxLayer.firstChild) fxLayer.removeChild(fxLayer.firstChild);
+  handEl = null; handAnim = null;
+}
+// timed events (t in ms from now); a stale generation does nothing
+function schedule(ev) {
+  stopAnim(); animating = true;
+  const gen = animGen;
+  for (const e of ev) {
+    const run = () => { if (gen === animGen) e.fn(); };
+    if (e.t <= 0) run(); else animTimers.push(setTimeout(run, e.t));
+  }
+}
 function animate(pre, s, p, info) {
   if (instant) return;   // board is already final (sow mutates it); nothing to animate
+  if (reduceMotion()) return animateSimple(pre, s, p, info);
+  const a = pre.slice(), own = E.ST(p), n = info.steps.length;   // a: what is drawn; starts with pit s lifted
+  a[s] = 0;
+  const fixed = PICK_MS + (info.cap ? capMs(info.cap.gain) : 0) + (info.sweep ? sweepMs(info.sweep.length) : 0);
+  const d = Math.max(SOW_MIN, Math.min(SOW_MAX, (SOW_TOTAL - fixed) / n)), T = d * 0.6, D = d - T;
+  const ev = [];
+  const at = (t, fn) => ev.push({ t, fn });
+  at(0, () => {   // pickup: the pit empties and the hand lifts its seeds
+    shown = a.slice(); hl = -1; render();
+    placeHand(s, n);
+    handEl.querySelector('.hin').animate([{ transform: 'scale(.3)' }, { transform: 'scale(1)' }], { duration: PICK_MS + 60, easing: 'ease-out' });
+    popPit(s, 0.86, PICK_MS + 60);
+  });
+  let t = PICK_MS, from = s;
+  info.steps.forEach((q, k) => {   // one drop per pit: the hand travels, then the seed lands and the count changes
+    const f0 = from, left = n - k, store = q === 6 || q === 13, t0 = t, tDrop = t0 + T;
+    at(t0, () => flyHand(f0, q, left, T));
+    at(tDrop, () => {
+      a[q]++; shown = a.slice(); hl = store ? q : -1; render();
+      if (left > 1) placeHand(q, left - 1); else hideHand();
+      popPit(q, store ? 1.18 : 1.1, d); ring(q, store);
+    });
+    t = tDrop + D; from = q;
+  });
+  if (info.cap) {   // captured seeds fly from both pits into the store
+    const { pit, opp, gain } = info.cap, k = Math.min(gain, 14), sg = capStagger(k);
+    const arrive = t + CAP_FLY + sg * (k - 1);
+    at(t, () => {
+      a[pit] = 0; a[opp] = 0; shown = a.slice(); capNow = [pit, opp]; render();
+      flyDots(i => jitter(i < 1 ? pit : opp, i), pitXY(own), k, CAP_FLY, sg);
+    });
+    at(arrive, () => { a[own] += gain; shown = a.slice(); capNow = null; render(); popPit(own, 1.18, 260); ring(own, true); });
+    t = arrive + 60;
+  }
+  if (info.sweep) {   // the remaining seeds of each side go to its store, overlapping
+    const W = info.sweep, sg = sweepStagger(W.length);
+    W.forEach((w, i) => {
+      const t0 = t + i * sg;
+      at(t0, () => {
+        a[w.pit] = 0; shown = a.slice(); render();
+        flyDots(j => jitter(w.pit, j), pitXY(w.st), Math.min(w.n, 6), SWEEP_FLY, 0);
+      });
+      at(t0 + SWEEP_FLY, () => { a[w.st] += w.n; shown = a.slice(); render(); popPit(w.st, 1.12, 220); });
+    });
+    t += sweepMs(W.length);
+  }
+  at(t + 40, () => { clearFx(); animating = false; finishMove(); });   // exact final state
+  schedule(ev);
+}
+// reduced motion: the simple stepping (one frame per seed, no motion effects)
+function animateSimple(pre, s, p, info) {
   const frames = [], a = pre.slice();
   a[s] = 0;
   frames.push({ a: a.slice(), h: s, ms: 150 });
@@ -330,25 +466,16 @@ function animate(pre, s, p, info) {
     frames.push({ a: a.slice(), h: w.st, ms: 160 });
   }
   frames.push({ a: board.slice(), h: -1, ms: 0 });   // exact final state
-  playFrames(frames, finishMove);
-}
-function playFrames(frames, done) {
-  stopAnim(); animating = true;
-  const gen = ++animGen; let i = 0;
-  const step = () => {
-    if (gen !== animGen) return;
-    if (i >= frames.length) { animating = false; done(); return; }
-    const f = frames[i++];
-    shown = f.a; hl = f.h; capNow = f.cap || null;
-    render();
-    animTimer = setTimeout(step, f.ms);
-  };
-  step();
+  const ev = []; let t = 0;
+  for (const f of frames) { ev.push({ t, fn: () => { shown = f.a; hl = f.h; capNow = f.cap || null; render(); } }); t += f.ms; }
+  ev.push({ t, fn: () => { animating = false; clearFx(); finishMove(); } });
+  schedule(ev);
 }
 function stopAnim() {
-  animGen++; clearTimeout(animTimer); animating = false;
+  animGen++; for (const t of animTimers) clearTimeout(t); animTimers = [];
+  animating = false;
   if (board) shown = board;
-  hl = -1; capNow = null;
+  hl = -1; capNow = null; clearFx();
 }
 function finishMove() { shown = board; hl = -1; capNow = null; advance(); }
 
@@ -449,7 +576,9 @@ function openFromHash() {
 // ---------- rendering ----------
 const NS = 'http://www.w3.org/2000/svg';
 const svg = $('board');
-function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
+const fxLayer = document.createElementNS(NS, 'g');   // sowing hand, flying seeds and rings: kept across redraws, always on top
+fxLayer.setAttribute('class', 'fx'); svg.appendChild(fxLayer);
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); else svg.insertBefore(e, fxLayer); return e; }
 const PX = i => 150 + 102 * i;   // column centre of South pit i (North pit 12-i sits above it)
 function pitXY(s) {
   if (s <= 5) return [PX(s), 200];
@@ -459,37 +588,37 @@ function pitXY(s) {
 }
 const STONE_COLORS = ['#e9c46a', '#e76f51', '#2a9d8f', '#f4f1de', '#8e7dbe'];
 const rnd01 = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
-function stones(id, count, cx, cy, sx, sy, max) {
+function stones(id, count, cx, cy, sx, sy, max, parent) {
   const n = Math.min(count, max);
   for (let k = 0; k < n; k++) {
     const ang = rnd01(id + 1, k + 1) * Math.PI * 2, rr = Math.sqrt(rnd01(k + 5, id + 3));
     el('circle', { cx: (cx + Math.cos(ang) * rr * sx).toFixed(1), cy: (cy + Math.sin(ang) * rr * sy).toFixed(1), r: 6.5, class: 'stone',
-      fill: STONE_COLORS[Math.floor(rnd01(k + 9, id + 7) * STONE_COLORS.length)] });
+      fill: STONE_COLORS[Math.floor(rnd01(k + 9, id + 7) * STONE_COLORS.length)] }, parent);
   }
 }
-function label(cx, cy, v, big) {
-  const t = el('text', { x: cx, y: cy, dy: '.35em', class: 'num' + (big ? ' big' : '') + (v === 0 ? ' zero' : '') });
+function label(cx, cy, v, big, parent) {
+  const t = el('text', { x: cx, y: cy, dy: '.35em', class: 'num' + (big ? ' big' : '') + (v === 0 ? ' zero' : '') }, parent);
   t.textContent = String(v);
 }
 function render() {
-  svg.textContent = '';
+  for (const c of [...svg.children]) if (c !== fxLayer) c.remove();
   el('rect', { x: 4, y: 8, width: 792, height: 284, rx: 60, class: 'tray' });
   el('rect', { x: 16, y: 18, width: 768, height: 264, rx: 50, class: 'groove' });
   const canMove = isHumanTurn() && !asking, side = turn === 1 ? 's' : 'n';
   for (const s of [6, 13]) {
-    const [cx, cy] = pitXY(s);
-    el('rect', { x: cx - 30, y: 50, width: 60, height: 200, rx: 30, class: 'store' + (hl === s ? ' hl' : '') });
-    stones(s, shown[s], cx, cy, 22, 72, 30);
-    label(cx, cy, shown[s], true);
+    const [cx, cy] = pitXY(s), g = el('g', { class: 'pg', 'data-pit': s });
+    el('rect', { x: cx - 30, y: 50, width: 60, height: 200, rx: 30, class: 'store' + (hl === s ? ' hl' : '') }, g);
+    stones(s, shown[s], cx, cy, 22, 72, 30, g);
+    label(cx, cy, shown[s], true, g);
   }
   for (const s of [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12]) {
-    const [cx, cy] = pitXY(s);
+    const [cx, cy] = pitXY(s), g = el('g', { class: 'pg', 'data-pit': s });
     const legal = canMove && E.legal(board, s, turn);
     const flash = capNow && (capNow[0] === s || capNow[1] === s);
-    if (legal) el('circle', { cx, cy, r: 48, class: 'glow ' + side });
-    el('circle', { cx, cy, r: 40, class: 'pit' + (legal ? ' legal ' + side : '') + (hl === s ? ' hl' : '') + (flash ? ' cap' : '') });
-    stones(s, shown[s], cx, cy, 27, 27, 30);
-    label(cx, cy, shown[s], false);
+    if (legal) el('circle', { cx, cy, r: 48, class: 'glow ' + side }, g);
+    el('circle', { cx, cy, r: 40, class: 'pit' + (legal ? ' legal ' + side : '') + (hl === s ? ' hl' : '') + (flash ? ' cap' : '') }, g);
+    stones(s, shown[s], cx, cy, 27, 27, 30, g);
+    label(cx, cy, shown[s], false, g);
   }
   if (lastMove >= 0 && !animating) { const [cx, cy] = pitXY(lastMove); el('circle', { cx: cx - 28, cy: cy - 28, r: 5, class: 'last' }); }
   updateBars(); updateStatus(); renderMoves();
