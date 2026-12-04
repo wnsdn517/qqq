@@ -95,9 +95,13 @@ h1 { font-weight: 800; font-size: 19px; line-height: 1; margin: 0; letter-spacin
 .seat-who { display: flex; flex-direction: column; line-height: 1.3; flex: 1; }
 .seat-bar.opp { flex-direction: row-reverse; } .seat-bar.opp .seat-who { align-items: flex-end; text-align: right; }
 .seat-bar.opp .sticks b { margin: 0 8px 0 0; text-align: left; } .seat-bar.opp .sticks { flex-direction: row-reverse; }
-.seat-name { font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seat-name { font-weight: 700; font-size: 15px; white-space: nowrap; display: flex; align-items: center; gap: 5px; min-width: 0; }
+.seat-bar.opp .seat-name { justify-content: flex-end; }
+.seat-name .nm { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.seat-name .seat-sub { flex: none; margin: 0; }
+.seat-state .pct { margin-right: 6px; } .seat-bar.opp .seat-state .pct { margin: 0 0 0 6px; }
 .seat-state { font-size: 12.5px; color: var(--dim); white-space: nowrap; height: 1.3em; overflow: hidden; text-overflow: ellipsis; display: block; }
-.seat-state #stateYou:not(:empty)::before, .seat-state #stateOpp:not(:empty)::before { content: ' · '; }
+.seat-state #stateYou:not(:empty)::before { content: ' · '; } .seat-state #stateOpp:not(:empty) + #distOpp::before { content: ' · '; }
 .seat-state #stateYou:empty, .seat-state #stateOpp:empty { display: none; }
 #stateOpp.think::after, #stateYou.think::after { content: ''; animation: dots 1.2s steps(4) infinite; }
 @keyframes dots { 0%{content:''} 25%{content:'.'} 50%{content:'..'} 75%{content:'...'} }
@@ -302,11 +306,12 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
   .seat-name { font-size: 14px; } .seat-state { font-size: 12px; }
 }
 @container score (max-width: 560px) {
-  .sticks { display: grid; grid-template-columns: repeat(5, 4px) auto; grid-auto-rows: 9px; gap: 3px; align-items: center; }
-  .sticks i { width: 4px; height: 9px; }
-  .sticks b { grid-column: 6; grid-row: 1 / span 2; margin-left: 5px !important; font-size: 14px; }
-  .seat-bar.opp .sticks { grid-template-columns: auto repeat(5, 4px); }
-  .seat-bar.opp .sticks b { grid-column: 1; margin: 0 5px 0 0 !important; }
+  .seat-bar { gap: 8px; padding: 9px 10px 12px; }
+  .sticks { display: grid; grid-template-columns: repeat(5, 4px); grid-auto-rows: 10px; gap: 3px; }
+  .sticks i { width: 4px; height: 10px; }
+  .sticks b { display: none; }
+  .seat-state .turn { display: none; }   /* the sliding turn marker says it */
+  .seat-name { font-size: 14px; } .seat-state { font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
@@ -326,12 +331,12 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     <div class="score" id="score">
       <div class="seat-bar you" id="barYou">
         <span class="pawn-chip"></span>
-        <div class="seat-who"><span class="seat-name"><span id="labelYou">당신</span><span class="seat-sub" id="subYou" hidden></span> <b class="pct" id="evYou">50%</b></span><span class="seat-state"><span id="distYou"></span><span id="stateYou"></span></span></div>
+        <div class="seat-who"><span class="seat-name"><span class="nm" id="labelYou">당신</span><span class="seat-sub" id="subYou" hidden></span></span><span class="seat-state"><b class="pct" id="evYou">50%</b><span id="distYou"></span><span id="stateYou"></span></span></div>
         <div class="sticks" id="wallsYou"></div>
       </div>
       <div class="seat-bar opp" id="barOpp">
         <span class="pawn-chip"></span>
-        <div class="seat-who"><span class="seat-name"><b class="pct" id="evOpp">50%</b> <span class="seat-sub" id="subOpp" hidden></span><span id="labelOpp">AI</span></span><span class="seat-state"><span id="distOpp"></span><span id="stateOpp"></span></span></div>
+        <div class="seat-who"><span class="seat-name"><span class="seat-sub" id="subOpp" hidden></span><span class="nm" id="labelOpp">AI</span></span><span class="seat-state"><span id="stateOpp"></span><span id="distOpp"></span><b class="pct" id="evOpp">50%</b></span></div>
         <div class="sticks" id="wallsAi"></div>
       </div>
       <div class="win-split" aria-hidden="true"></div>
@@ -1525,11 +1530,12 @@ code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; background: var(-
     if(gameOver){
       if(w===meSeat) you = '승리'; else opp = '승리';
     } else if(state.turn===meSeat){
-      you = mySeat===-1 ? '차례' : '내 차례';
+      you = mySeat===-1 ? '차례' : '내 차례'; youCls = 'turn';
     } else if(aiThinking){
       opp = '생각 중'; oppCls = 'think';
     } else {
       opp = mode==='online' && mySeat>=0 && !online.oppPresent ? (online.moves.length ? '연결 끊김' : '입장 대기') : '차례';
+      if(opp==='차례') oppCls = 'turn';
     }
     if(youNote && youNote.until > Date.now()){ you = youNote.text; youCls = 'warn'; }
     setLine(stateYouEl, you, youCls); setLine(stateOppEl, opp, oppCls);
