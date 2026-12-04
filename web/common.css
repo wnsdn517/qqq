@@ -133,7 +133,7 @@ h1 {
   flex: none; min-width: 56px; height: 40px; padding: 0 12px; border-radius: 10px; background: var(--surface-2); color: var(--dim);
   display: grid; place-items: center; font-size: var(--fs-num); font-weight: 800; font-variant-numeric: tabular-nums; transition: background .3s, color .3s;
 }
-.seat-bar.active .count { background: var(--ink); color: var(--bg); animation: turnGlow 2.4s ease-in-out infinite; }
+.seat-bar.active .count { background: var(--ink); color: var(--bg); }
 @keyframes turnGlow {
   0%, 100% { box-shadow: 0 0 0 0 transparent; }
   50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--p1) 16%, transparent); }
@@ -163,6 +163,7 @@ h1 {
 .btn:hover { background: var(--surface-2); }
 .btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .btn.grow { flex: 1; }
+.controls .btn { white-space: nowrap; padding: 0 10px; }
 .btn:disabled { opacity: .45; cursor: default; }
 
 /* ---------- segmented controls (aria-pressed) ---------- */
@@ -248,10 +249,12 @@ details p { margin: 6px 0 0; }
 /* ---------- setup state (body.setup): settings card first, the game appears after 시작 ---------- */
 body:not(.setup) .setup-only { display: none !important; }
 body.setup .play-only { display: none !important; }
-body.setup .game, body.setup .panel.moves { display: none; }
-body.setup .app { display: flex; flex-direction: column; max-width: 480px; align-items: stretch; }
-body.setup .app > header { width: 100%; }
-body.setup .rail { width: 100%; max-width: 480px; margin: 0 auto; }
+body.setup .panel.moves, body.setup .game > .status, body.setup .game > .seat-bar { display: none; }
+body.setup .board-wrap { opacity: .5; pointer-events: none; filter: saturate(.7); }
+@media (max-width: 899px) {
+  body.setup .app > header { order: -2; }
+  body.setup .rail { order: -1; }
+}
 .btn.big { min-height: 52px; font-size: var(--fs-lg); border-radius: var(--r-lg); }
 .setup-note { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--p2); text-align: center; }
 
@@ -359,85 +362,19 @@ body.setup .btn.big { box-shadow: 0 8px 22px -14px color-mix(in srgb, var(--ink)
 .moves-list .mv:active { transform: scale(.98); }
 .status { transition: border-color .2s, background .2s; }
 
-/* ---------- ambient background: slow aurora + drifting dust behind every page ---------- */
-body::before, body::after { content: ""; position: fixed; pointer-events: none; }
-body::before {
-  inset: -22vmax; z-index: -2;
-  background:
-    radial-gradient(36vmax 36vmax at 18% 14%, color-mix(in srgb, var(--p1) 34%, transparent), transparent 62%),
-    radial-gradient(32vmax 32vmax at 82% 24%, color-mix(in srgb, var(--p2) 26%, transparent), transparent 64%),
-    radial-gradient(38vmax 38vmax at 52% 92%, color-mix(in srgb, var(--ok) 20%, transparent), transparent 66%);
-  filter: blur(44px) saturate(1.15); opacity: .55;
-  animation: aurora 30s ease-in-out infinite alternate; will-change: transform;
-}
-body::after {
-  inset: 0; z-index: -1; opacity: .28;
-  background-image: radial-gradient(color-mix(in srgb, var(--dim) 26%, transparent) 1px, transparent 1.4px);
-  background-size: 26px 26px;
-  -webkit-mask-image: radial-gradient(ellipse 100% 70% at 50% -10%, #000 25%, transparent 78%);
-  mask-image: radial-gradient(ellipse 100% 70% at 50% -10%, #000 25%, transparent 78%);
-  animation: dust 70s linear infinite;
-}
-@keyframes aurora {
-  0% { transform: translate3d(-2%, -1%, 0) scale(1) rotate(0deg); }
-  50% { transform: translate3d(2%, 2%, 0) scale(1.08) rotate(3deg); }
-  100% { transform: translate3d(-1%, 3%, 0) scale(1.03) rotate(-3deg); }
-}
-@keyframes dust { to { background-position: 104px 156px; } }
-
-/* ---------- flashy shared controls: shine, ripple, gradient tabs ---------- */
+/* ---------- press ripple (fx.js) ---------- */
 .btn, .tabs button, .seg button, .lobby-room { position: relative; overflow: hidden; }
-.btn.primary::after {
-  content: ""; position: absolute; top: -45%; bottom: -45%; left: -60%; width: 44%;
-  background: linear-gradient(100deg, transparent, rgb(255 255 255 / .42), transparent);
-  transform: skewX(-18deg); animation: shine 4.4s ease-in-out infinite; pointer-events: none;
-}
-@keyframes shine { 0%, 56% { left: -60%; } 92%, 100% { left: 132%; } }
 .fx-ripple {
   position: absolute; border-radius: 50%; pointer-events: none; transform: scale(0);
   background: radial-gradient(circle, color-mix(in srgb, currentColor 30%, transparent), transparent 62%);
   animation: fxRipple .55s ease-out forwards;
 }
 @keyframes fxRipple { to { transform: scale(1); opacity: 0; } }
-.tabs button { transition: color .18s, background .18s, transform .12s, box-shadow .18s; }
-.tabs button[aria-selected="true"] { animation: tabSelect .3s var(--ease-out); }
-.tabs button[aria-selected="true"]::after {
-  content: ""; position: absolute; left: 22%; right: 22%; bottom: 3px; height: 2px; border-radius: 2px;
-  background: linear-gradient(90deg, var(--p1), var(--p2)); animation: tabLine .32s var(--ease-out) both;
-}
-@keyframes tabSelect { from { transform: scale(.94); } }
-@keyframes tabLine { from { transform: scaleX(.15); opacity: 0; } }
-
-/* ---------- setup card: animated rainbow rim + breathing start button ---------- */
-body.setup .panel.controls {
-  position: relative; overflow: hidden;
-  box-shadow: var(--shadow), 0 24px 60px -30px color-mix(in srgb, var(--p1) 55%, transparent);
-}
-body.setup .panel.controls::before {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none;
-  background: conic-gradient(from 0deg, var(--p1), var(--p2), var(--ok), var(--p1));
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor; mask-composite: exclude;
-  animation: hueSpin 9s linear infinite;
-}
-@keyframes hueSpin { to { filter: hue-rotate(360deg); } }
-body.setup #startBtn {
-  background: linear-gradient(110deg, var(--ink) 0%, color-mix(in srgb, var(--p1) 62%, var(--ink)) 52%, var(--ink) 100%);
-  background-size: 220% 100%; border-color: transparent;
-  animation: startGlow 3.4s ease-in-out infinite;
-}
-@keyframes startGlow {
-  0%, 100% { background-position: 0% 50%; box-shadow: 0 10px 26px -16px color-mix(in srgb, var(--p1) 70%, transparent); }
-  50% { background-position: 100% 50%; box-shadow: 0 14px 36px -14px color-mix(in srgb, var(--p2) 72%, transparent); }
-}
-#startBtn::before { transition: transform .25s var(--ease-out); }
-#startBtn:hover::before { transform: translateX(2px) scale(1.12); }
-
 /* ---------- starting a game: the board lands, the bars rise ---------- */
-body:not(.setup) .board-wrap { animation: boardPop .55s cubic-bezier(.2,1.05,.35,1) both; }
+body:not(.setup) .board-wrap { animation: boardPop .25s var(--ease-out) both; }
 body:not(.setup) .seat-bar { animation: riseIn .4s var(--ease-out) both; }
 body:not(.setup) .status { animation: riseIn .42s var(--ease-out) .08s both; }
-@keyframes boardPop { from { opacity: 0; transform: scale(.93) rotate(-1.2deg); } }
+@keyframes boardPop { from { opacity: 0; transform: scale(.98); } }
 @keyframes riseIn { from { opacity: 0; transform: translateY(10px); } }
 
 /* ---------- live lobby: pinging dot, popping avatars, sliding rooms ---------- */
@@ -465,7 +402,6 @@ body:not(.setup) .status { animation: riseIn .42s var(--ease-out) .08s both; }
 .lobby-room:nth-child(4) { animation-delay: .15s; }
 .lobby-room:nth-child(5) { animation-delay: .2s; }
 @keyframes roomIn { from { opacity: 0; transform: translateX(-9px); } }
-.lobby-room:hover { transform: translateX(3px); }
 .room-game { transition: transform .2s var(--ease-out); }
 .lobby-room:hover .room-game { transform: rotate(-7deg) scale(1.1); }
 .lobby-empty svg { animation: floaty 3.2s ease-in-out infinite; }
@@ -546,25 +482,8 @@ body.fx-sheet-open { overflow: hidden; }
   h1 { font-size: 18px; }
 }
 @media (max-width: 899px) {
-  body:not(.setup) .rail > .panel.controls {
-    position: fixed; left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right));
-    bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 40;
-    padding: 8px; gap: 8px; border-radius: 18px;
-    background: color-mix(in srgb, var(--surface) 86%, transparent);
-    -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2);
-    border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
-    box-shadow: 0 18px 40px -18px rgb(0 0 0 / .6), inset 0 0 0 1px color-mix(in srgb, var(--p1) 10%, transparent);
-    animation: barDock .4s var(--ease-out) both;
-  }
-  body:not(.setup) .rail > .panel.controls .btn { min-height: 46px; border-radius: 12px; }
-  body:not(.setup) .rail > .panel.controls .row { gap: 6px; }
-  body:not(.setup) .rail > .panel.controls .btn.icon { width: 40px; }
-  body:has(.rail):not(.setup) { padding-bottom: calc(132px + env(safe-area-inset-bottom)); }
-  body::before { filter: blur(38px) saturate(1.1); opacity: .45; animation-duration: 36s; }
-  body::after { opacity: .2; }
   .app, .game, .rail { gap: 10px; }
 }
-@keyframes barDock { from { opacity: 0; transform: translateY(18px); } }
 
 /* ---------- view transitions: the game icon and title morph from the home card ---------- */
 ::view-transition-group(*) { animation-duration: .35s; animation-timing-function: var(--ease-out); }

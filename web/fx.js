@@ -110,8 +110,8 @@
     });
     addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) close(); });
   }
-  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', mountMode, { once: true });
-  else mountMode();
+  // Not mounted: the header tabs already switch modes and stay visible during play.
+  void mountMode;
 
   // ---------- mode switch gate ----------
   // Entering or leaving an online room throws away the current board before
