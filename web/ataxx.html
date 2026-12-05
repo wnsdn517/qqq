@@ -20,6 +20,11 @@
 .pc { transform-box: fill-box; transform-origin: center; }
 .pc.red { fill: var(--p2); } .pc.blue { fill: var(--p1); }
 .pc.put { animation: put .28s cubic-bezier(.3,1.5,.5,1) both; }
+.pc.fill { animation: fillIn .38s cubic-bezier(.3,1.6,.5,1) both; }
+.shade.fill { animation: fadeIn .3s ease both; }
+body.filling .status.float { visibility: hidden; }
+@keyframes fillIn { 0% { transform: scale(0); opacity: 0; } 70% { opacity: 1; } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .pc.fill, .shade.fill { animation: none; } }
 @keyframes put { from { transform: scale(.4); opacity: 0; } }
 .pc.toR { animation: toR .42s ease-in-out both; } .pc.toB { animation: toB .42s ease-in-out both; }
 @keyframes toR { 0% { transform: scaleX(1); fill: var(--p1); } 50% { transform: scaleX(0); fill: var(--p1); } 51% { fill: var(--p2); } 100% { transform: scaleX(1); fill: var(--p2); } }
@@ -352,11 +357,22 @@ function ENGINE() {
       let bi = i; for (let j = i + 1; j < n; j++) if (S[j] > S[bi]) bi = j;
       const m = M[bi]; M[bi] = M[i]; M[i] = m; const ts = S[bi]; S[bi] = S[i]; S[i] = ts;
       const f = m >> 6, t = m & 63;
+      let red = 0;
+      if (i > 0 && (SW.jp || SW.lmr)) {
+        const jump = DIST[f * 49 + t] === 2;
+        let fl = 0; const e = N1S[t + 1];
+        for (let j = N1S[t]; j < e; j++) if (b[N1F[j]] === -p) fl++;
+        // a jump that takes nothing right before the horizon is (almost) never the best move
+        if (SW.jp && jump && fl === 0 && depth <= SW.jp) continue;
+        // late moves that take little are searched one ply shallower first
+        if (SW.lmr && depth >= 3 && i >= SW.lmr && (jump || fl === 0)) red = 1;
+      }
       const fn = mk(b, f, t, p);
       let v;
       if (i === 0) v = -nm3(b, -p, depth - 1, -beta, -alpha, ply + 1, false);
       else {
-        v = -nm3(b, -p, depth - 1, -alpha - 1, -alpha, ply + 1, false);
+        v = -nm3(b, -p, depth - 1 - red, -alpha - 1, -alpha, ply + 1, false);
+        if (!aborted && red && v > alpha) v = -nm3(b, -p, depth - 1, -alpha - 1, -alpha, ply + 1, false);
         if (!aborted && v > alpha && v < beta) v = -nm3(b, -p, depth - 1, -beta, -alpha, ply + 1, false);
       }
       umk(b, f, t, p, fn);
@@ -470,8 +486,10 @@ function ENGINE() {
 const E = ENGINE();
 const LEVELS = {
   easy:   { time: 1000, maxDepth: 1, noise: 2 },
-  normal: { time: 1100 },
-  hard:   { time: 3800 },
+  // quiet jumps skipped at the last ply and late quiet moves searched one ply shallower:
+  // one ply deeper in the same time, 20/32 against the version without
+  normal: { time: 1100, ev: { jp: 1, lmr: 4 } },
+  hard:   { time: 3800, ev: { jp: 1, lmr: 4 } },
 };
 const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
 const $ = id => document.getElementById(id);
@@ -564,7 +582,20 @@ function advance(fresh, anim) {
   else if (moves.length >= 300) end = 'cap';   // 300 moves: jumping back and forth can't go on forever
   else if (!E.gen(board, turn).length) {   // the side to move is stuck: the game ends, empty squares go to the other side
     if (E.gen(board, -turn).length) {
-      for (let s = 0; s < 49; s++) if (!board[s]) board[s] = -turn;
+      // the empty squares go to the other side: spread them out ring by ring from its pieces (see render)
+      const owner = -turn, fill = [];
+      for (let s = 0; s < 49; s++) if (!board[s]) {
+        let d = 9; for (let x = 0; x < 49; x++) if (board[x] === owner) d = Math.min(d, cheb(s, x));
+        fill.push([s, d]);
+      }
+      for (const [s] of fill) board[s] = owner;
+      if (!loading) {
+        anim = Object.assign({ flips: [] }, anim, { fill });
+        // the result card waits until the last wave has landed
+        const last = (anim.t !== undefined ? 650 : 150) + Math.max(0, ...fill.map(x => x[1] - 1)) * 170 + 500;
+        document.body.classList.add('filling');
+        clearTimeout(advance.fillT); advance.fillT = setTimeout(() => document.body.classList.remove('filling'), last);
+      }
       passNote = `${colorName(turn)} 둘 곳 없음 · 빈칸 모두 ${colorName(-turn)}`;
     }
     end = 'stuck';
@@ -692,12 +723,20 @@ function drawBoard() {
 function render(anim) {
   drawBoard();
   const flipSet = new Set(anim ? anim.flips : []);
+  const fillAt = new Map(anim && anim.fill ? anim.fill : []);
+  const fillStart = anim && anim.t !== undefined ? 650 : 150;
   for (let s = 0; s < 49; s++) {
     const v = board[s]; if (!v) continue;
     const [x, y] = xy(s);
-    el('circle', { cx: x, cy: y + 2.5, r: 22, class: 'shade' });
+    const sh = el('circle', { cx: x, cy: y + 2.5, r: 22, class: 'shade' });
     const c = el('circle', { cx: x, cy: y, r: 22, class: 'pc ' + (v === 1 ? 'red' : 'blue') });
-    if (anim && s === anim.t) c.classList.add('put');
+    if (fillAt.has(s)) {   // stuck side: the board fills up in waves, with a little jitter inside a wave
+      c.classList.add('fill');
+      sh.classList.add('fill');
+      const dl = fillStart + (fillAt.get(s) - 1) * 170 + (s * 37 % 7) * 18;
+      c.style.animationDelay = sh.style.animationDelay = dl + 'ms';
+    }
+    else if (anim && s === anim.t) c.classList.add('put');
     else if (flipSet.has(s)) {
       c.classList.add(v === 1 ? 'toR' : 'toB');
       c.style.animationDelay = (60 + cheb(anim.t, s) * 70) + 'ms';
