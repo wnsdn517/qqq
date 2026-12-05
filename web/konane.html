@@ -211,6 +211,26 @@ function ENGINE() {
     ttFlag[k1] = best >= beta ? 1 : best <= a0 ? 2 : 0;
     return best;
   }
+  // exact win/loss solver: own table of proven results (1 win, 2 loss for the side to move)
+  const W_BITS = 20, W_MASK = (1 << W_BITS) - 1, wK = new Uint32Array(1 << W_BITS), wV = new Uint8Array(1 << W_BITS);
+  function solveWL(b, p) {
+    if ((++nodes & 1023) === 0 && Date.now() > deadline) { aborted = true; return false; }
+    const k1 = (p === 1 ? h1 : h1 ^ SIDE1) & W_MASK, k2 = (p === 1 ? h2 : h2 ^ SIDE2) >>> 0;
+    if (wK[k1] === k2 && wV[k1]) return wV[k1] === 1;
+    let ms = moves(b, p), win = false;
+    if (ms.length > 1) {   // fewest opponent replies first; a move leaving none wins at once
+      const sc = new Array(ms.length);
+      for (let i = 0; i < ms.length; i++) { const n = make(b, ms[i], p); sc[i] = moves(b, -p).length; unmake(b, ms[i], p, n); if (!sc[i]) { win = true; break; } }
+      if (!win) ms = ms.map((c, i) => [sc[i], c]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+    }
+    if (!win) for (const c of ms) {
+      const n = make(b, c, p); const w = !solveWL(b, -p); unmake(b, c, p, n);
+      if (aborted) return false;
+      if (w) { win = true; break; }
+    }
+    wK[k1] = k2; wV[k1] = win ? 1 : 2;
+    return win;
+  }
   const toArr = c => { const f = Math.floor(c / 100), t = c % 100; return t ? [f, t] : [f]; };
 
   // opt: { time, maxDepth, noise?, exact?, exactTime? }  exact = max stones on board for a full (win/loss) solve
@@ -220,9 +240,20 @@ function ENGINE() {
     if (!ms0.length) return { move: null };
     if (ms0.length === 1) return { move: toArr(ms0[0]), depth: 0, forced: true };
     const t0 = Date.now();
-    const pieces = 64 - empties(b);
+    const pieces = 64 - empties(b); let lost = false;
     if (opt.exact && pieces <= opt.exact) {
       deadline = t0 + opt.exactTime;
+      if (opt.wl) {   // win/loss only: play a proven win; a proven loss falls back to the search (longest resistance)
+        const ord = ms0.map(c => { const n = make(b, c, p); const o = moves(b, -p).length; unmake(b, c, p, n); return [o, c]; }).sort((x, y) => x[0] - y[0]);
+        let win = 0, ok = true;
+        for (const [, c] of ord) {
+          const n = make(b, c, p); const w = !solveWL(b, -p); unmake(b, c, p, n);
+          if (aborted) { ok = false; break; }
+          if (w) { win = c; break; }
+        }
+        if (win) return { move: toArr(win), score: WIN - 1, exact: true, nodes };
+        if (ok) lost = true;
+      } else {
       let best = ms0[0], bestV = -INF, alpha = -INF, ok = true;
       for (const c of ms0) {
         const n = make(b, c, p); const v = -negamax(b, -p, 99, -INF, -alpha, 1); unmake(b, c, p, n);
@@ -230,6 +261,7 @@ function ENGINE() {
         if (v > bestV) { bestV = v; best = c; if (v > alpha) alpha = v; }
       }
       if (ok) return { move: toArr(best), score: bestV, exact: true, nodes };
+      }
       aborted = false; csp = 0;
     }
     deadline = Date.now() + opt.time;
@@ -250,7 +282,7 @@ function ENGINE() {
       ms = [cur, ...ms.filter(c => c !== cur)];
       if (Math.abs(bestV) >= WIN - 1000) break;
     }
-    return { move: toArr(best), score: bestV, depth: depthDone, nodes };
+    return lost ? { move: toArr(best), score: -WIN + 1, exact: true, nodes } : { move: toArr(best), score: bestV, depth: depthDone, nodes };
   }
   return {
     SQ, newBoard, empties, targets, toArr, search,
@@ -264,7 +296,7 @@ const E = ENGINE();
 const LEVELS = {
   easy:   { time: 300,  maxDepth: 2, noise: 40 },
   normal: { time: 700,  maxDepth: 8, exact: 12, exactTime: 400 },
-  hard:   { time: 1600, maxDepth: 40, exact: 20, exactTime: 900 },
+  hard:   { time: 1600, maxDepth: 40, exact: 30, exactTime: 1200, wl: 1 },
 };
 const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
 const $ = id => document.getElementById(id);
