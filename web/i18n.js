@@ -94,13 +94,17 @@
   // the dictionary sits next to this script; pages are one level down (../en.json) or at the root (./en.json)
   const src = document.currentScript && document.currentScript.src;
   const url = new URL(lang + '.json', src || location.href);
+  // a page may add its own dictionary beside the shared one: <script src="../i18n.js" data-dict="bluff"> loads bluff.<lang>.json
+  const dict = document.currentScript && document.currentScript.dataset.dict;
+  const extra = dict ? new URL(dict + '.' + lang + '.json', src || location.href) : null;
   // hide Korean flashes until the dictionary arrives (at most 1.5 s)
   const hide = document.createElement('style');
   hide.textContent = 'body{visibility:hidden}';
   document.head.appendChild(hide);
   const reveal = () => hide.remove();
   setTimeout(reveal, 1500);
-  api.ready = fetch(url).then(r => r.json()).then(load).catch(() => {}).then(() => {
+  const get = u => fetch(u).then(r => r.json()).then(load).catch(() => {});
+  api.ready = get(url).then(() => (extra ? get(extra) : null)).then(() => {
     const go = () => { run(); reveal(); };
     if (document.body) go(); else addEventListener('DOMContentLoaded', go, { once: true });
   });
