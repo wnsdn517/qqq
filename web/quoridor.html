@@ -30,7 +30,7 @@
 /* pawns and walls */
 .pawn-g { transition: transform .42s cubic-bezier(.25,.9,.3,1.05); pointer-events: none; }
 .hop { animation: hop .42s cubic-bezier(.3,.7,.4,1); transform-box: fill-box; transform-origin: center; }
-@keyframes hop { 0% { transform: scale(1); } 40% { transform: scale(1.22); } 75% { transform: scale(.95); } 100% { transform: scale(1); } }
+@keyframes hop { 0% { transform: scale(1); } 40% { transform: scale(1.3); } 72% { transform: scale(.9, .94); } 88% { transform: scale(1.04); } 100% { transform: scale(1); } }
 .halo { fill: none; stroke-width: 2; opacity: 0; transition: opacity .4s; pointer-events: none; }
 .pawn-g.turn .halo { opacity: 1; animation: halo 1.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
 @keyframes halo { 0%,100% { transform: scale(1); stroke-opacity: .65; } 50% { transform: scale(1.18); stroke-opacity: .2; } }
@@ -39,8 +39,25 @@
 @keyframes pawnWin { 0%,100% { transform: scale(1); } 50% { transform: scale(1.18); } }
 .win-ring { fill: none; stroke-width: 3; animation: ring 1.4s ease-out infinite; transform-box: fill-box; transform-origin: center; }
 @keyframes ring { from { transform: scale(.6); opacity: .9; } to { transform: scale(2.2); opacity: 0; } }
-.wall-new { animation: wallIn .38s cubic-bezier(.2,.9,.3,1.25) both; transform-box: fill-box; transform-origin: center; }
-@keyframes wallIn { 0% { transform: scale(.3); opacity: 0; } 60% { transform: scale(1.08); opacity: 1; } 100% { transform: none; opacity: 1; } }
+.wall-new { animation: wallIn .42s cubic-bezier(.3,.6,.3,1) both; transform-box: fill-box; transform-origin: center; }
+@keyframes wallIn { 0% { transform: scale(1.45); opacity: 0; } 55% { transform: scale(.97); opacity: 1; } 72% { transform: scale(1.03, .9); } 100% { transform: none; opacity: 1; } }
+.wall-shadow-new { animation: wallShadow .42s ease-out both; transform-box: fill-box; transform-origin: center; }
+@keyframes wallShadow { 0% { transform: scale(1.8); opacity: 0; } 55% { transform: scale(1); opacity: 1; } }
+.dust { pointer-events: none; animation: dust .6s cubic-bezier(.2,.7,.3,1) both; transform-box: fill-box; transform-origin: center; }
+@keyframes dust { 0% { opacity: .9; transform: translate(0,0) scale(1); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.3); } }
+.board-wrap.thud { animation: thud .32s ease-out; }
+@keyframes thud { 0% { transform: none; } 30% { transform: translateY(2px) scale(.996); } 60% { transform: translateY(-1px); } 100% { transform: none; } }
+.goal-edge { transition: opacity .4s; }
+.goal-edge.hot { animation: goalHot 1.2s ease-in-out infinite; }
+@keyframes goalHot { 0%,100% { opacity: .55; } 50% { opacity: 1; filter: drop-shadow(0 0 6px currentColor); } }
+.confetti { pointer-events: none; animation: confetti 1.5s cubic-bezier(.15,.7,.35,1) both; transform-box: fill-box; transform-origin: center; }
+@keyframes confetti { 0% { opacity: 1; transform: translate(0,0) rotate(0) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(.6); } }
+.gain { font: 800 22px system-ui, sans-serif; pointer-events: none; paint-order: stroke; stroke: #0b1220; stroke-width: 4px; stroke-opacity: .55; animation: gain 1.3s ease-out both; }
+@keyframes gain { 0% { opacity: 0; transform: translateY(6px) scale(.7); } 18% { opacity: 1; transform: translateY(0) scale(1.1); } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-16px); } }
+.pawn-g .shadow { transform-box: fill-box; transform-origin: center; }
+.pawn-g .shadow.hop-sh { animation: hopShadow .42s cubic-bezier(.3,.7,.4,1); }
+@keyframes hopShadow { 40% { transform: scale(.7); opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .dust, .confetti, .gain { display: none; } .board-wrap.thud, .goal-edge.hot { animation: none; } }
 .wall-flash { animation: wallFlash .9s ease-out both; }
 @keyframes wallFlash { from { opacity: 1; stroke-width: 5; } to { opacity: .8; stroke-width: 2; } }
 .move-dot { opacity: .85; pointer-events: none; animation: dotIn .25s cubic-bezier(.2,.9,.3,1.4) both; transform-box: fill-box; transform-origin: center; }
@@ -1220,6 +1237,39 @@
     return el;
   }
   let pawnLayer = null;
+  // a few specks flying out from (x,y): landing dust, wall impact
+  function puff(x, y, n, dist, color, delay){
+    for(let i=0;i<n;i++){
+      const a = (i + 0.5)/n*Math.PI*2 + (x+y)%1, d = dist*(0.7 + (i%3)*0.18);
+      const p = svgEl('circle', {cx:x, cy:y, r:2.2 + (i%2), class:'dust', fill:color, 'fill-opacity':0.8});
+      p.style.setProperty('--dx', `${Math.cos(a)*d}px`); p.style.setProperty('--dy', `${Math.sin(a)*d}px`);
+      p.style.animationDelay = `${Math.round(delay)}ms`;
+      layer.appendChild(p);
+    }
+  }
+  // the board gives a little under a wall that slams down
+  let thudKey = -1;
+  function thud(){
+    if(thudKey === moveList.length) return;
+    thudKey = moveList.length;
+    const bw = svg.parentElement;
+    bw.classList.remove('thud'); void bw.offsetWidth; bw.classList.add('thud');
+    setTimeout(() => bw.classList.remove('thud'), 340);
+  }
+  // "+N" over the pawn a wall just slowed down
+  function wallGainLabel(r, c, o, seat, age){
+    if(age >= 1300) return;
+    const victim = 1 - seat, arr = o==='H' ? state.hWall : state.vWall;
+    const now = shortestDist(state, victim);
+    const was = arr[r][c]; arr[r][c] = false; const before = shortestDist(state, victim); arr[r][c] = was;
+    if(now==null || before==null || now <= before) return;
+    const [px,py] = cellCenter(state.pawns[victim].r, state.pawns[victim].c);
+    const g = svgEl('g', {transform: svg.classList.contains('rotated') ? `rotate(180 ${px} ${py - CELL*0.62})` : ''});
+    const t = svgEl('text', {x:px, y:py - CELL*0.62, 'text-anchor':'middle', 'dominant-baseline':'middle', class:'gain', fill:seatColor(seat)});
+    t.textContent = `+${now - before}`;
+    t.style.animationDelay = `-${Math.round(age)}ms`;
+    g.appendChild(t); layer.appendChild(g);
+  }
 
   function render(){
     layer.innerHTML = '';
@@ -1232,8 +1282,15 @@
     // wall drops into are plainly visible instead of implied by a thin line.
     layer.appendChild(svgEl('rect', {x:OFF-10, y:OFF-10, width:boardSize+20, height:boardSize+20, rx:18, fill:'var(--groove)'}));
     // goal edges: each player's colour marks the side they must reach
-    layer.appendChild(svgEl('rect', {x:OFF+4, y:OFF-7, width:boardSize-8, height:3, rx:1.5, fill:seatColor(1)}));
-    layer.appendChild(svgEl('rect', {x:OFF+4, y:OFF+boardSize+4, width:boardSize-8, height:3, rx:1.5, fill:seatColor(0)}));
+    // goal edges: each one pulses once its player is 3 steps or fewer from it
+    const w0 = winner(state);
+    const hot = seat => w0===null && (shortestDist(state, seat) ?? 99) <= 3;
+    for(const [seat, y] of [[1, OFF-7], [0, OFF+boardSize+4]]){
+      const e = svgEl('rect', {x:OFF+4, y, width:boardSize-8, height:3, rx:1.5, fill:seatColor(seat), class:'goal-edge' + (hot(seat) ? ' hot' : '')});
+      e.style.color = seatColor(seat);
+      e.style.animationDelay = `-${Math.round(performance.now() % 1200)}ms`;
+      layer.appendChild(e);
+    }
     layer.appendChild(svgEl('rect', {x:OFF, y:OFF, width:boardSize, height:boardSize, fill:'var(--groove)', rx:10}));
 
     for(let r=0;r<BOARD;r++) for(let c=0;c<BOARD;c++){
@@ -1248,6 +1305,7 @@
       layer.appendChild(svgEl('rect', {x:tx-CELL/2, y:ty-CELL/2, width:CELL, height:CELL, rx:8, fill:seatColor(lastMove.seat), opacity:0.12}));
       const la = animAge('land', moveList.length);
       if(la < 550){ const ring = svgEl('circle', {cx:tx, cy:ty, r:CELL*0.36, class:'land', stroke:seatColor(lastMove.seat)}); ring.style.animationDelay = `${300 - la}ms`; layer.appendChild(ring); }
+      if(la < 900) puff(tx, ty, 6, CELL*0.5, seatColor(lastMove.seat), 300 - la);
     }
 
     for(let r=0;r<WALL;r++) for(let c=0;c<WALL;c++){
@@ -1261,9 +1319,15 @@
         // A plain offset shape as the shadow: SVG blur filters made phones
         // repaint every wall each frame while anything on the board animated.
         layer.appendChild(animate(svgEl('rect', {x:rect.x-0.5, y:rect.y+1, width:rect.width+1, height:rect.height+1, rx:4,
-          fill:'#0b1220', 'fill-opacity':0.2}), 'wall-new', age, 380));
+          fill:'#0b1220', 'fill-opacity':0.2}), 'wall-shadow-new', age, 420));
+        if(isLast && age < 900){
+          const horiz = o==='H', cx = rect.x + rect.width/2, cy = rect.y + rect.height/2, len = horiz ? rect.width : rect.height;
+          for(const k of [-1, 1]) puff(horiz ? cx + k*len*0.45 : cx, horiz ? cy : cy + k*len*0.45, 4, CELL*0.35, 'var(--wall)', 230 - age);
+          if(age < 60) thud();
+          wallGainLabel(r, c, o, lastMove.seat, age);
+        }
         layer.appendChild(animate(svgEl('rect', {x:rect.x-0.5, y:rect.y-0.5, width:rect.width+1, height:rect.height+1, rx:4,
-          fill:'var(--wall)'}), 'wall-new', age, 380));
+          fill:'var(--wall)'}), 'wall-new', age, 420));
       }
     }
 
@@ -1302,7 +1366,7 @@
         const g = svgEl('g', {class:'pawn-g'});
         const inner = svgEl('g', {});
         inner.appendChild(svgEl('circle', {r:CELL*0.44, class:'halo'}));
-        inner.appendChild(svgEl('circle', {cy:1.5, r:CELL*0.33+0.5, fill:'#0b1220', 'fill-opacity':0.22}));
+        inner.appendChild(svgEl('circle', {cy:1.5, r:CELL*0.33+0.5, fill:'#0b1220', 'fill-opacity':0.22, class:'shadow'}));
         inner.appendChild(svgEl('circle', {r:CELL*0.33, class:'body'}));
         inner.appendChild(svgEl('circle', {r:CELL*0.17, fill:'none', stroke:'#fff', 'stroke-opacity':0.45, 'stroke-width':2.5}));
         g.appendChild(inner);
@@ -1324,11 +1388,24 @@
       if(hopKey!==null && g.dataset.hop!==String(hopKey)){
         g.dataset.hop = hopKey;
         const body = g.querySelector('.body');
-        body.classList.remove('hop'); void body.getBoundingClientRect(); body.classList.add('hop');
+        const sh = g.querySelector('.shadow');
+        body.classList.remove('hop'); sh.classList.remove('hop-sh'); void body.getBoundingClientRect(); body.classList.add('hop'); sh.classList.add('hop-sh');
       }
     });
     if(w!==null){
       const [px,py] = cellCenter(state.pawns[w].r, state.pawns[w].c);
+      const ca = animAge('confetti', moveList.length);
+      if(ca < 1600){
+        const cols = [seatColor(w), '#f6c453', '#ffffff', seatColor(w)];
+        for(let i=0;i<28;i++){
+          const a = i/28*Math.PI*2 + (i%3)*0.4, d = CELL*(1.6 + (i*37%10)/4);
+          const pc = svgEl('rect', {x:px-3, y:py-5, width:6, height:10, rx:1.5, class:'confetti', fill:cols[i%4]});
+          pc.style.setProperty('--dx', `${Math.cos(a)*d}px`); pc.style.setProperty('--dy', `${Math.sin(a)*d}px`);
+          pc.style.setProperty('--rot', `${(i*97%360) + 180}deg`);
+          pc.style.animationDelay = `${(i%5)*25 - ca}ms`;
+          layer.appendChild(pc);
+        }
+      }
       const phase = performance.now() % 1400;
       for(const delay of [0, 700]){
         const ring = svgEl('circle', {cx:px, cy:py, r:CELL*0.36, class:'win-ring', stroke:seatColor(w)});
@@ -1426,6 +1503,10 @@
         text += supportsHover ? ' · 점 찍힌 칸으로 이동, 칸 사이 홈을 클릭하면 벽' : ' · 점 찍힌 칸으로 이동, 칸 사이 홈을 탭하면 벽';
     }
     box.classList.toggle('ask', !!asking || !!pw);
+    // the card floats over the board: keep it off the half where a wall is being placed, centre it for the result
+    const rot = svg.classList.contains('rotated');
+    box.classList.toggle('top', !!pw && (rot ? pw.r <= 3 : pw.r >= 4));
+    box.classList.toggle('result', gameOver && !view && !asking && !pw);
     t.textContent = text;
     const key = btns.map(x => x[0]).join('|');
     if(key !== statusKey){ statusKey = key; b.textContent = ''; for(const [label, fn, primary] of btns) addBtn(b, label, fn, primary); }

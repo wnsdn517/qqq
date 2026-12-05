@@ -236,6 +236,9 @@
     // every game: show it as the same dialog, wired to the page's own buttons
     const st = document.getElementById('statusText'), sb = document.getElementById('statusBtns');
     if (st && sb) {
+      // the status floats over the board as a card instead of sitting under it
+      const bw = game.querySelector('.board-wrap');
+      if (bw) { bw.appendChild(st.parentElement); st.parentElement.classList.add('float'); }
       let cur = null;
       const sync = () => {
         const q = /새로 시작할까요\?$/.test(st.textContent.trim());
