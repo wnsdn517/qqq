@@ -204,6 +204,14 @@
   }
 
   function shell() {
+    // remember which games were opened lately (the home page lists them first)
+    try {
+      const id = location.pathname.split('/').filter(Boolean).pop()?.replace(/\.html$/, '');
+      if (id && document.getElementById('board')) {
+        const a = JSON.parse(localStorage.getItem('qqq-last-games') || '[]').filter(x => x !== id);
+        a.unshift(id); localStorage.setItem('qqq-last-games', JSON.stringify(a.slice(0, 8)));
+      }
+    } catch {}
     hookMoves(); hookWake(); hookAssemble(); hookIcons();
     const app = document.querySelector('.app'), header = app?.querySelector(':scope > header');
     const game = app?.querySelector(':scope > .game'), rail = app?.querySelector(':scope > .rail');

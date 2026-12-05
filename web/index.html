@@ -30,6 +30,7 @@ h1 { font-size: clamp(27px, 5vw, 38px); font-weight: 800; letter-spacing: -0.035
 .lobby-home { margin: 0 0 22px; padding: 6px 12px; border-radius: 14px; }
 .lobby-home .lobby-empty { display: none; }   /* nothing open: the box is just the online line */
 .home-section-head { display: flex; align-items: baseline; gap: 8px; margin: 0 0 10px; }
+.grid + .home-section-head { margin-top: 22px; }
 .home-section-head h2 { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: -0.01em; }
 .home-section-head span { color: var(--dim); font-size: 11.5px; font-weight: 700; }
 .grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); animation: rise .4s var(--ease-out) both; }
@@ -115,7 +116,7 @@ a.card.tilting {
     <img class="home-logo" src="icon.svg" alt="" width="52" height="52">
     <div>
       <h1>보드게임</h1>
-      <p class="lead" id="lead">실력으로 겨루는 보드게임</p>
+      <p class="lead" id="lead">여럿이 웃고, 둘이 겨루는 보드게임</p>
     </div>
   </header>
   <section class="panel lobby-home" id="lobbyHome" aria-label="온라인 사용자와 공개 방"></section>
@@ -243,9 +244,35 @@ RecordList.render(document.getElementById('recent'), Records.recent(8), {
 });
 // game count and a tooltip with each game's one-line description
 {
-  const cards = document.querySelectorAll('.grid a.card');
+  const cards = [...document.querySelectorAll('.grid a.card')];
   document.getElementById('gameCount').textContent = cards.length;
   for (const c of cards) { const p = c.querySelector('p'); if (p) c.title = p.textContent.trim(); }
+  // groups by who plays: party games for a group first, then two-player strategy;
+  // games opened lately sit on top as a short row (copies without view-transition names)
+  const grid = document.querySelector('#games .grid'), head = grid.previousElementSibling;
+  const idOf = c => c.getAttribute('href').replace(/\/$/, '');
+  const PARTY = ['marble', 'liars', 'bluff', 'yacht'];
+  const block = (title, list, extra) => {
+    const h = head.cloneNode(true); h.removeAttribute('id');
+    h.querySelector('h2').textContent = title; h.querySelector('span').removeAttribute('id'); h.querySelector('span').textContent = extra ?? list.length;
+    const g = document.createElement('div'); g.className = 'grid';
+    g.append(...list);
+    return [h, g];
+  };
+  let recent = [];
+  try { recent = JSON.parse(localStorage.getItem('qqq-last-games') || '[]'); } catch {}
+  const byId = Object.fromEntries(cards.map(c => [idOf(c), c]));
+  const last = recent.filter(id => byId[id]).slice(0, 4).map(id => {
+    const c = byId[id].cloneNode(true);
+    c.style.removeProperty('--vt-icon'); c.style.removeProperty('--vt-title');
+    return c;
+  });
+  const party = PARTY.filter(id => byId[id]).map(id => byId[id]);
+  const duel = cards.filter(c => !PARTY.includes(idOf(c)));
+  const out = [];
+  if (last.length) out.push(...block('최근에 한 게임', last, ''));
+  out.push(...block('여럿이', party), ...block('둘이 겨루기', duel));
+  head.replaceWith(...out); grid.remove();
 }
 // live presence + public rooms (best effort; works without a backend)
 Lobby.mount(document.getElementById('lobbyHome'), { limit: 5, empty: '공개 방을 열면 여기에 보여요' });
