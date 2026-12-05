@@ -65,7 +65,8 @@
   --board-max: min(600px, max(300px, calc(100svh - var(--board-chrome))));
 
   /* motion */
-  --ease-out: cubic-bezier(.2,.8,.2,1);
+  --ease-out: cubic-bezier(.23,1,.32,1);
+  --ease-io: cubic-bezier(.77,0,.175,1);
 }
 :root[data-theme=light] { color-scheme: light; }
 :root[data-theme=dark] { color-scheme: dark; }
@@ -116,7 +117,7 @@ h1 {
 .seat-bar { display: flex; align-items: center; gap: 10px; padding: 0 2px; min-height: 44px; }
 .seat-bar.blk { --c: var(--disc-b); } .seat-bar.wht { --c: var(--disc-w); }
 .chip { --chip: 20px; position: relative; width: var(--chip); height: var(--chip); flex: none; }
-.chip .cd { position: absolute; inset: 0; transition: transform .5s cubic-bezier(.45,1.55,.5,1); }
+.chip .cd { position: absolute; inset: 0; transition: transform .5s cubic-bezier(.23,1,.32,1); }
 .chip .cd > i { display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(127 127 127 / .45); }
 .seat-bar.thinking .chip .cd { transform: translateX(calc(var(--chip) * -.36)) scale(.3); }
 .seat-bar.thinking .chip .cd:nth-child(2) { transform: scale(.3); transition-delay: .05s; }
@@ -337,21 +338,13 @@ body.setup .btn.big { box-shadow: 0 8px 22px -14px color-mix(in srgb, var(--ink)
 @keyframes setupIn { from { opacity: 0; transform: translateY(8px) scale(.99); } }
 
 /* ---------- micro-interaction polish ---------- */
-.btn, .tabs button, .seg button, .lobby-room { transition: background .14s, color .14s, border-color .14s, box-shadow .14s, transform .1s; }
-.btn:active, .tabs button:active, .seg button:active { transform: scale(.975); }
+.btn, .tabs button, .seg button, .lobby-room { transition: background .14s, color .14s, border-color .14s, box-shadow .14s, transform .16s var(--ease-out); }
+.btn:active, .tabs button:active, .seg button:active { transform: scale(.97); }
 .btn.primary:hover { filter: brightness(1.08); }
 .panel { transition: border-color .16s, box-shadow .16s; }
 .moves-list .mv:active { transform: scale(.98); }
 .status { transition: border-color .2s, background .2s; }
 
-/* ---------- press ripple (fx.js) ---------- */
-.btn, .tabs button, .seg button, .lobby-room { position: relative; overflow: hidden; }
-.fx-ripple {
-  position: absolute; border-radius: 50%; pointer-events: none; transform: scale(0);
-  background: radial-gradient(circle, color-mix(in srgb, currentColor 30%, transparent), transparent 62%);
-  animation: fxRipple .55s ease-out forwards;
-}
-@keyframes fxRipple { to { transform: scale(1); opacity: 0; } }
 /* ---------- starting a game: the board lands, the bars rise ---------- */
 body:not(.setup) .board-wrap { animation: boardPop .25s var(--ease-out) both; }
 body:not(.setup) .seat-bar { animation: riseIn .4s var(--ease-out) both; }
@@ -370,14 +363,14 @@ body:not(.setup) .status { animation: riseIn .42s var(--ease-out) .08s both; }
 .lobby.off .live-dot::after, .lobby.bad .live-dot::after { animation: none; opacity: 0; }
 .lobby-live b { display: inline-block; }
 .lobby-live b.bump { animation: countBump .5s var(--ease-out); }
-@keyframes countBump { 35% { transform: scale(1.35); color: var(--p1); } }
+@keyframes countBump { 35% { transform: translateY(-2px); color: var(--p1); } }
 .lobby-avatar { animation: avatarIn .4s var(--ease-out) backwards; }
 .lobby-avatar:nth-child(2) { animation-delay: .04s; }
 .lobby-avatar:nth-child(3) { animation-delay: .08s; }
 .lobby-avatar:nth-child(4) { animation-delay: .12s; }
 .lobby-avatar:nth-child(5) { animation-delay: .16s; }
 .lobby-avatar:nth-child(6) { animation-delay: .2s; }
-@keyframes avatarIn { from { opacity: 0; transform: translateY(7px) scale(.45); } }
+@keyframes avatarIn { from { opacity: 0; transform: translateY(4px) scale(.94); } }
 .lobby-room { animation: roomIn .34s var(--ease-out) backwards; }
 .lobby-room:nth-child(2) { animation-delay: .05s; }
 .lobby-room:nth-child(3) { animation-delay: .1s; }
@@ -385,32 +378,12 @@ body:not(.setup) .status { animation: riseIn .42s var(--ease-out) .08s both; }
 .lobby-room:nth-child(5) { animation-delay: .2s; }
 @keyframes roomIn { from { opacity: 0; transform: translateX(-9px); } }
 .room-game { transition: transform .2s var(--ease-out); }
-.lobby-room:hover .room-game { transform: rotate(-7deg) scale(1.1); }
-.lobby-empty svg { animation: floaty 3.2s ease-in-out infinite; }
-@keyframes floaty { 50% { transform: translateY(-3px); } }
+@media (hover: hover) and (pointer: fine) { .lobby-room:hover .room-game { transform: translateX(2px); } }
 
 /* ---------- celebration (win confetti canvas is created by fx.js) ---------- */
 .fx-confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9999; }
-.fx-flash {
-  position: fixed; inset: 0; pointer-events: none; z-index: 9998;
-  background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--ok) 26%, transparent), transparent 62%);
-  animation: fxFlash 1.25s ease-out both;
-}
-@keyframes fxFlash { 0% { opacity: 0; } 18% { opacity: 1; } 100% { opacity: 0; } }
-.fx-ring {
-  position: fixed; left: 50%; top: 46%; width: 34vmin; height: 34vmin; margin: -17vmin 0 0 -17vmin;
-  border: 2px solid color-mix(in srgb, var(--ok) 70%, transparent); border-radius: 50%;
-  pointer-events: none; z-index: 9997; animation: fxRing .95s cubic-bezier(.2,.8,.2,1) both;
-}
-@keyframes fxRing { 0% { transform: scale(.25); opacity: .9; } 100% { transform: scale(2.6); opacity: 0; } }
-body.fx-win .board-wrap { animation: winGlow 2s ease-out both; }
-@keyframes winGlow {
-  0% { filter: none; }
-  30% { filter: drop-shadow(0 0 22px color-mix(in srgb, var(--ok) 55%, transparent)); }
-  100% { filter: none; }
-}
-.seat-bar.won .count { animation: wonPulse 1.6s var(--ease-out) 2; }
-@keyframes wonPulse { 40% { transform: scale(1.14); } }
+.seat-bar.won .count { animation: wonPulse .6s var(--ease-out); }
+@keyframes wonPulse { 40% { transform: translateY(-2px); } }
 
 /* ---------- phones: app-like header, thumb-reachable game controls ---------- */
 @media (max-width: 560px) {
@@ -546,20 +519,6 @@ body.dlg-open { overflow: hidden; }
 
 /* turn glow: the mover's color washes over their half of the screen and keeps
    moving slowly; every handover starts with a brighter swell */
-.turn-glow { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
-.turn-glow i { position: absolute; left: -10%; right: -10%; height: 62vh; opacity: 0; transition: opacity .7s ease; }
-.turn-glow .tg-top { top: 0; transform-origin: 50% 0;
-  background: radial-gradient(70% 100% at 50% 0%, color-mix(in srgb, var(--tc, var(--p1)) 46%, transparent), color-mix(in srgb, var(--tc, var(--p1)) 16%, transparent) 50%, transparent 82%); }
-.turn-glow .tg-bot { bottom: 0; transform-origin: 50% 100%;
-  background: radial-gradient(70% 100% at 50% 100%, color-mix(in srgb, var(--tc, var(--p1)) 46%, transparent), color-mix(in srgb, var(--tc, var(--p1)) 16%, transparent) 50%, transparent 82%); }
-.turn-glow i.on { opacity: .85; animation: tgWave 5.5s ease-in-out infinite alternate; }
-.turn-glow i.on.flash { animation: tgSwell 1.1s cubic-bezier(.2,.8,.2,1), tgWave 5.5s ease-in-out 1.1s infinite alternate; }
-@keyframes tgWave {
-  0% { transform: translateX(-6%) scale(1, 1); opacity: .7; }
-  50% { transform: translateX(2%) scale(1.06, 1.1); opacity: .95; }
-  100% { transform: translateX(6%) scale(1, 1.02); opacity: .75; }
-}
-@keyframes tgSwell { 0% { opacity: 0; transform: scale(.85, .6); } 45% { opacity: 1; transform: scale(1.08, 1.25); } 100% { opacity: .85; transform: none; } }
 /* the plain turn line is hidden (see fx.js); results and questions still show */
 .status.quiet { display: none; }
 /* the status card floats over the board (fx.js moves it into .board-wrap) */
@@ -579,11 +538,11 @@ body:not(.setup) .status.float { animation: statusIn .36s var(--ease-out) both; 
   top: 50%; bottom: auto; flex-direction: column; gap: 14px; padding: 22px 26px 18px; border-radius: 24px;
   text-align: center; font-size: 19px; transform: translate(-50%, -50%);
 }
-body:not(.setup) .status.float.result { animation: resultIn .6s cubic-bezier(.2,.9,.3,1.2) .35s both; }
+body:not(.setup) .status.float.result { animation: resultIn .42s cubic-bezier(.23,1,.32,1) .3s both; }
 .status.float.result #statusText { flex: none; }
 .status.float.result .btn { min-height: 44px; padding: 0 22px; }
 @keyframes statusIn { from { opacity: 0; transform: translate(-50%, 10px) scale(.96); } }
-@keyframes resultIn { from { opacity: 0; transform: translate(-50%, -50%) scale(.8); } }
+@keyframes resultIn { from { opacity: 0; transform: translate(-50%, -50%) translateY(8px) scale(.96); } }
 @media (prefers-reduced-motion: reduce) { body:not(.setup) .status.float, body:not(.setup) .status.float.result { animation: none; } }
 .fx-toast {
   position: absolute; left: 50%; top: 12px; z-index: 20; max-width: calc(100% - 24px);
@@ -595,7 +554,6 @@ body:not(.setup) .status.float.result { animation: resultIn .6s cubic-bezier(.2,
 .fx-toast.on { opacity: 1; transform: translate(-50%, 0); }
 /* online: after a resignation the board takes no more moves */
 body.ol-over #board { pointer-events: none; }
-body.ol-over .turn-glow { display: none; }
 #newBtn.ol-resign { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 21.5V4'/%3E%3Cpath d='M5 4.5c4-2.5 6.5 2 10.5 0 1.5-.7 3-.7 3.5-.5v9c-.5-.2-2-.2-3.5.5-4 2-6.5-2.5-10.5 0'/%3E%3C/svg%3E"); color: var(--danger); }
 
 /* nickname refused (already used by someone online) */
@@ -639,15 +597,10 @@ a.rec-row:hover .rec-go { opacity: 1; background: var(--ink); }
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
 .rec-del:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
 
-@media (prefers-reduced-motion: reduce) { .turn-glow i.on { animation: none; } }
-
-/* ---------- board details: a soft light that follows the pointer, a tiny settle on each move ---------- */
-.board-wrap::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 2;
-  background: radial-gradient(420px circle at var(--lx, 50%) var(--ly, 30%), rgba(255,255,255,.07), transparent 62%);
-  mix-blend-mode: soft-light; opacity: 0; transition: opacity .5s ease;
+/* the side to move: a short bar at the seat's edge that grows in (no screen-wide glow) */
+body.shell .seat-bar { position: relative; }
+body.shell .seat-bar::before {
+  content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 2px;
+  background: var(--c, var(--p1)); transform: scaleY(0); transition: transform .28s var(--ease-out);
 }
-body.shell:not(.setup) .board-wrap.lit::after { opacity: 1; }
-#board.fx-tap { animation: boardTap .24s cubic-bezier(.3,.7,.4,1); }
-@keyframes boardTap { 40% { scale: .996; } }
-@media (prefers-reduced-motion: reduce) { .board-wrap::after { display: none; } #board.fx-tap { animation: none; } }
+body.shell .seat-bar.active::before { transform: scaleY(1); }

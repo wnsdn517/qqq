@@ -10,45 +10,6 @@
   const fine = matchMedia('(hover: hover) and (pointer: fine)');
   const still = () => reduce.matches;
 
-  // ---------- tap ripple ----------
-  addEventListener('pointerdown', e => {
-    if (still() || !(e.target instanceof Element)) return;
-    const el = e.target.closest('.btn, .tabs button, .seg button, .lobby-room, .card');
-    if (!el || el.disabled) return;
-    const r = el.getBoundingClientRect();
-    const d = Math.max(r.width, r.height) * 1.9;
-    const s = document.createElement('span');
-    s.className = 'fx-ripple';
-    s.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d / 2}px;top:${e.clientY - r.top - d / 2}px`;
-    el.appendChild(s);
-    s.addEventListener('animationend', () => s.remove(), { once: true });
-    setTimeout(() => s.remove(), 900);
-  }, { passive: true });
-
-  // ---------- home cards: pointer spotlight + subtle 3D tilt ----------
-  if (fine.matches) {
-    addEventListener('pointermove', e => {
-      if (still() || !(e.target instanceof Element)) return;
-      const card = e.target.closest('.card');
-      if (!card) return;
-      const r = card.getBoundingClientRect();
-      const px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
-      card.style.setProperty('--mx', (px * 100).toFixed(1) + '%');
-      card.style.setProperty('--my', (py * 100).toFixed(1) + '%');
-      card.style.setProperty('--rx', ((0.5 - py) * 7).toFixed(2) + 'deg');
-      card.style.setProperty('--ry', ((px - 0.5) * 9).toFixed(2) + 'deg');
-      card.classList.add('tilting');
-    }, { passive: true });
-    addEventListener('pointerout', e => {
-      if (!(e.target instanceof Element)) return;
-      const card = e.target.closest('.card');
-      if (!card || card.contains(e.relatedTarget)) return;
-      card.classList.remove('tilting');
-      card.style.removeProperty('--rx');
-      card.style.removeProperty('--ry');
-    }, { passive: true });
-  }
-
   // ---------- one dialog for everything (rules, records, mode, confirmations) ----------
   // Centered card on wide screens, bottom sheet on phones. Content nodes are
   // moved in (not copied), so the page's own code keeps updating them.
@@ -182,8 +143,6 @@
       const m = list.children.length;
       if (m === n + 1 && !document.body.classList.contains('setup')) {
         Sound.play('move');
-        const b = document.getElementById('board');
-        if (b && !still()) { b.classList.remove('fx-tap'); void b.getBoundingClientRect(); b.classList.add('fx-tap'); }
       }
       n = m;
     }).observe(list, { childList: true });
@@ -205,22 +164,8 @@
     new MutationObserver(syncWake).observe(document.querySelector('.moves-list'), { childList: true });
   }
 
-  // pointer light over the board (mouse only)
-  function hookLight() {
-    const bw = document.querySelector('.board-wrap');
-    if (!bw || !fine.matches) return;
-    bw.addEventListener('pointermove', e => {
-      if (still()) return;
-      const r = bw.getBoundingClientRect();
-      bw.style.setProperty('--lx', ((e.clientX - r.left) / r.width * 100).toFixed(1) + '%');
-      bw.style.setProperty('--ly', ((e.clientY - r.top) / r.height * 100).toFixed(1) + '%');
-      bw.classList.add('lit');
-    }, { passive: true });
-    bw.addEventListener('pointerleave', () => bw.classList.remove('lit'), { passive: true });
-  }
-
   function shell() {
-    hookMoves(); hookWake(); hookLight();
+    hookMoves(); hookWake();
     const app = document.querySelector('.app'), header = app?.querySelector(':scope > header');
     const game = app?.querySelector(':scope > .game'), rail = app?.querySelector(':scope > .rail');
     if (!header || !game || !rail || !document.getElementById('board')) return;
@@ -377,33 +322,6 @@
       quiet();
     }
 
-    // turn glow: a soft wash of the side to move's color on that player's side
-    const bars = [...game.querySelectorAll('.seat-bar')];
-    if (bars.length === 2) {
-      const glow = document.createElement('div');
-      glow.className = 'turn-glow'; glow.setAttribute('aria-hidden', 'true');
-      glow.innerHTML = '<i class="tg-top"></i><i class="tg-bot"></i>';
-      document.body.prepend(glow);
-      const [top, bot] = bars, [gt, gb] = glow.children;
-      const upd = () => {
-        const set = (g, b) => {
-          const on = b.classList.contains('active') && !document.body.classList.contains('setup');
-          if (on) g.style.setProperty('--tc', getComputedStyle(b).getPropertyValue('--c').trim() || 'var(--p1)');
-          g.classList.toggle('on', on);
-        };
-        const was = gt.classList.contains('on') ? 't' : gb.classList.contains('on') ? 'b' : '';
-        set(gt, top); set(gb, bot);
-        const now = gt.classList.contains('on') ? 't' : gb.classList.contains('on') ? 'b' : '';
-        if (now && now !== was) {
-          const g = now === 't' ? gt : gb;
-          g.classList.remove('flash'); void g.offsetWidth; g.classList.add('flash');
-        }
-      };
-      const mo = new MutationObserver(upd);
-      for (const b of bars) mo.observe(b, { attributes: true, attributeFilter: ['class'] });
-      mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
-      upd();
-    }
   }
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', shell, { once: true });
   else shell();
@@ -441,7 +359,6 @@
   }, true);
 
   // ---------- confetti ----------
-  const COLORS = ['#5b93ff', '#ff5d7a', '#4ade80', '#f6c453', '#c084fc', '#ffffff'];
   let canvas = null, ctx = null, parts = [], raf = 0, last = 0;
 
   function fit() {
@@ -450,18 +367,18 @@
     canvas.height = Math.round(innerHeight * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
-  function spawn(x, y, n, spread, angle, power) {
+  // paper that drifts down: low terminal speed, side-to-side flutter, a flat card turning in 3D
+  // (width follows the cosine of its spin), so it reads as paper rather than sparks
+  function spawn(n) {
+    const w = innerWidth, css = getComputedStyle(document.documentElement);
+    const pal = [css.getPropertyValue('--p1').trim() || '#5b93ff', css.getPropertyValue('--p2').trim() || '#ff5d7a', '#efe6d2', '#d9b26a'];
     for (let i = 0; i < n; i++) {
-      const a = angle + (Math.random() - 0.5) * spread;
-      const v = power * (0.55 + Math.random() * 0.75);
       parts.push({
-        x, y,
-        vx: Math.cos(a) * v, vy: Math.sin(a) * v,
-        w: 4 + Math.random() * 6, h: 3 + Math.random() * 5,
-        rot: Math.random() * Math.PI * 2, vr: (Math.random() - 0.5) * 12,
-        color: COLORS[(Math.random() * COLORS.length) | 0],
-        life: 1.15 + Math.random() * 1.15,
-        max: 2.3, round: Math.random() < 0.22,
+        x: Math.random() * w, y: -20 - Math.random() * innerHeight * 0.55,
+        vy: 70 + Math.random() * 60, sway: 18 + Math.random() * 26, ph: Math.random() * 6.28, fq: 1.6 + Math.random() * 1.6,
+        w: 6 + Math.random() * 5, h: 9 + Math.random() * 6,
+        spin: Math.random() * 6.28, vs: (Math.random() < 0.5 ? -1 : 1) * (3 + Math.random() * 5), tilt: (Math.random() - 0.5) * 1.2,
+        color: pal[(Math.random() * pal.length) | 0], t: 0,
       });
     }
   }
@@ -470,22 +387,17 @@
     if (!parts.length) { stop(); return; }
     const dt = last ? Math.min(0.05, (t - last) / 1000) : 1 / 60;
     last = t;
-    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    const H = innerHeight;
+    ctx.clearRect(0, 0, innerWidth, H);
     for (let i = parts.length - 1; i >= 0; i--) {
       const p = parts[i];
-      p.life -= dt;
-      if (p.life <= 0 || p.y > innerHeight + 60) { parts.splice(i, 1); continue; }
-      p.vy += 1500 * dt;
-      p.vx *= 0.995;
-      p.x += p.vx * dt; p.y += p.vy * dt;
-      p.rot += p.vr * dt;
-      ctx.globalAlpha = Math.min(1, p.life / 0.45);
+      p.t += dt; p.y += p.vy * dt; p.spin += p.vs * dt;
+      if (p.y > H + 30) { parts.splice(i, 1); continue; }
+      const x = p.x + Math.sin(p.ph + p.t * p.fq) * p.sway, c = Math.cos(p.spin);
+      ctx.globalAlpha = Math.min(1, p.t * 3, (H + 30 - p.y) / 160) * (0.75 + 0.25 * Math.abs(c));
       ctx.fillStyle = p.color;
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.rot);
-      if (p.round) { ctx.beginPath(); ctx.arc(0, 0, p.w / 2, 0, Math.PI * 2); ctx.fill(); }
-      else ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      ctx.save(); ctx.translate(x, p.y); ctx.rotate(p.tilt + Math.sin(p.ph + p.t * p.fq) * 0.5); ctx.scale(c, 1);
+      ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
       ctx.restore();
     }
     ctx.globalAlpha = 1;
@@ -507,20 +419,9 @@
       if (!ctx) { stop(); return; }
     }
     fit();
-    const w = innerWidth, h = innerHeight;
-    spawn(w * 0.5, h * 0.6, 80, Math.PI * 1.05, -Math.PI / 2, 620);       // centre burst
-    spawn(-10, h * 0.78, 38, 0.55, -Math.PI / 3.1, 680);                  // left cannon
-    spawn(w + 10, h * 0.78, 38, 0.55, -Math.PI + Math.PI / 3.1, 680);     // right cannon
+    spawn(innerWidth < 600 ? 42 : 70);
     last = 0;
     if (!raf) raf = requestAnimationFrame(tick);
-    document.body.classList.add('fx-win');
-    setTimeout(() => document.body.classList.remove('fx-win'), 2200);
-    for (const cls of ['fx-flash', 'fx-ring']) {
-      const e = document.createElement('i');
-      e.className = cls;
-      document.body.appendChild(e);
-      setTimeout(() => e.remove(), 1400);
-    }
   }
 
   // A won game is recorded through Records.save: celebrate once the board shows the result.
