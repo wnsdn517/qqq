@@ -94,13 +94,16 @@
   // the dictionary sits next to this script; pages are one level down (../en.json) or at the root (./en.json)
   const src = document.currentScript && document.currentScript.src;
   const url = new URL(lang + '.json', src || location.href);
+  // a page may bring its own strings: <script src="../i18n.js" data-extra="yacht.en.json"> (merged after the shared file)
+  const extra = document.currentScript && document.currentScript.getAttribute('data-extra');
+  const read = u => fetch(u).then(r => r.json()).catch(() => ({}));
   // hide Korean flashes until the dictionary arrives (at most 1.5 s)
   const hide = document.createElement('style');
   hide.textContent = 'body{visibility:hidden}';
   document.head.appendChild(hide);
   const reveal = () => hide.remove();
   setTimeout(reveal, 1500);
-  api.ready = fetch(url).then(r => r.json()).then(load).catch(() => {}).then(() => {
+  api.ready = Promise.all([read(url), extra ? read(new URL(extra, src || location.href)) : {}]).then(([a, b]) => load(Object.assign({}, a, b))).catch(() => {}).then(() => {
     const go = () => { run(); reveal(); };
     if (document.body) go(); else addEventListener('DOMContentLoaded', go, { once: true });
   });
