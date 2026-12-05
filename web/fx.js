@@ -241,11 +241,6 @@
       dr.body.appendChild(recs);
       hbtn('records', '기록').addEventListener('click', () => dr.open());
     }
-    const lb = document.createElement('button');
-    lb.type = 'button'; lb.className = 'hbtn lang-btn'; lb.textContent = (window.I18n?.lang || 'ko') === 'ko' ? 'EN' : '한';
-    lb.title = (window.I18n?.lang || 'ko') === 'ko' ? 'English' : '한국어'; lb.setAttribute('aria-label', lb.title); lb.dataset.noI18n = '';
-    lb.addEventListener('click', () => window.I18n?.set(window.I18n.lang === 'ko' ? 'en' : 'ko'));
-    acts.appendChild(lb);
     const sb0 = hbtn(Sound.on ? 'snd' : 'mute', '소리');
     const paint = () => { sb0.querySelector('svg').outerHTML = svg(Sound.on ? 'snd' : 'mute'); sb0.setAttribute('aria-pressed', String(Sound.on)); sb0.title = Sound.on ? '소리 끄기' : '소리 켜기'; };
     sb0.addEventListener('click', () => { Sound.set(!Sound.on); paint(); if (Sound.on) Sound.play('move'); });
