@@ -57,6 +57,8 @@
     records: '<path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.6 12a8.4 8.4 0 1 0 2.5-6M3.5 4.5v4h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
     mode: '<path d="M4 7h11M4 17h7M18 4l3 3-3 3M14 14l3 3-3 3M21 7h-3M21 17h-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
     close: '<path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    snd: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    mute: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   };
   const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
   let openCount = 0;
@@ -128,7 +130,97 @@
   //   setup:   the mode picker sits on top of the settings card
   //   playing: one toolbar under the board (무르기, 새 게임, 힌트, 돌리기, 모드)
   const MODE_DESC = { tabAi: 'AI와 대전', tabLocal: '한 기기로 번갈아 두기', tabOnline: '방을 만들거나 코드로 참가' };
+  // ---------- sound + haptics ----------
+  // Tiny synthesized cues (no audio files): a soft wooden tap per move, a short
+  // chord for the result. Off switch in the header, remembered per device.
+  const Sound = (() => {
+    let ac = null, on = true;
+    try { on = localStorage.getItem('qqq-sound') !== '0'; } catch {}
+    const ctx = () => {
+      if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ac = new A(); }
+      if (ac.state === 'suspended') ac.resume();
+      return ac;
+    };
+    addEventListener('pointerdown', () => { if (on) ctx(); }, { passive: true, once: true });
+    function tone(a, t, f, dur, vol, type = 'sine', f2 = 0) {
+      const o = a.createOscillator(), g = a.createGain();
+      o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+    }
+    function play(kind) {
+      if (!on || document.hidden) return;
+      const a = ctx(); if (!a) return;
+      const t = a.currentTime + 0.005;
+      if (kind === 'move') {
+        const f = 520 + Math.random() * 90;
+        tone(a, t, f, 0.09, 0.16, 'triangle', f * 0.55);
+        tone(a, t, f * 2.7, 0.035, 0.05, 'sine');
+        if (navigator.vibrate && matchMedia('(pointer: coarse)').matches) navigator.vibrate(8);
+      } else if (kind === 'win') {
+        [523, 659, 784, 1047].forEach((f, i) => tone(a, t + i * 0.09, f, 0.32, 0.12, 'triangle'));
+        if (navigator.vibrate) navigator.vibrate([20, 40, 20]);
+      } else if (kind === 'loss') {
+        [392, 330, 262].forEach((f, i) => tone(a, t + i * 0.13, f, 0.36, 0.1, 'sine'));
+      } else if (kind === 'draw') {
+        [440, 440].forEach((f, i) => tone(a, t + i * 0.14, f, 0.22, 0.09, 'sine'));
+      }
+    }
+    return {
+      get on() { return on; },
+      set(v) { on = v; try { localStorage.setItem('qqq-sound', v ? '1' : '0'); } catch {} },
+      play,
+    };
+  })();
+
+  // a new row in the move list = a move was played (re-renders keep the count, undo lowers it)
+  function hookMoves() {
+    const list = document.querySelector('.moves-list');
+    if (!list) return;
+    let n = list.children.length;
+    new MutationObserver(() => {
+      const m = list.children.length;
+      if (m === n + 1 && !document.body.classList.contains('setup')) {
+        Sound.play('move');
+        const b = document.getElementById('board');
+        if (b && !still()) { b.classList.remove('fx-tap'); void b.getBoundingClientRect(); b.classList.add('fx-tap'); }
+      }
+      n = m;
+    }).observe(list, { childList: true });
+  }
+
+  // keep the phone screen awake while a game is on (the AI may think, the opponent may be online)
+  let wake = null;
+  async function syncWake() {
+    const want = !document.hidden && !document.body.classList.contains('setup') && !!document.querySelector('.moves-list li');
+    try {
+      if (want && !wake && navigator.wakeLock) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); }
+      else if (!want && wake) { const w = wake; wake = null; await w.release(); }
+    } catch { wake = null; }
+  }
+  function hookWake() {
+    if (!navigator.wakeLock || !document.querySelector('.moves-list')) return;
+    document.addEventListener('visibilitychange', syncWake);
+    new MutationObserver(syncWake).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(syncWake).observe(document.querySelector('.moves-list'), { childList: true });
+  }
+
+  // pointer light over the board (mouse only)
+  function hookLight() {
+    const bw = document.querySelector('.board-wrap');
+    if (!bw || !fine.matches) return;
+    bw.addEventListener('pointermove', e => {
+      if (still()) return;
+      const r = bw.getBoundingClientRect();
+      bw.style.setProperty('--lx', ((e.clientX - r.left) / r.width * 100).toFixed(1) + '%');
+      bw.style.setProperty('--ly', ((e.clientY - r.top) / r.height * 100).toFixed(1) + '%');
+      bw.classList.add('lit');
+    }, { passive: true });
+    bw.addEventListener('pointerleave', () => bw.classList.remove('lit'), { passive: true });
+  }
+
   function shell() {
+    hookMoves(); hookWake(); hookLight();
     const app = document.querySelector('.app'), header = app?.querySelector(':scope > header');
     const game = app?.querySelector(':scope > .game'), rail = app?.querySelector(':scope > .rail');
     if (!header || !game || !rail || !document.getElementById('board')) return;
@@ -165,6 +257,10 @@
       dr.body.appendChild(recs);
       hbtn('records', '기록').addEventListener('click', () => dr.open());
     }
+    const sb0 = hbtn(Sound.on ? 'snd' : 'mute', '소리');
+    const paint = () => { sb0.querySelector('svg').outerHTML = svg(Sound.on ? 'snd' : 'mute'); sb0.setAttribute('aria-pressed', String(Sound.on)); sb0.title = Sound.on ? '소리 끄기' : '소리 켜기'; };
+    sb0.addEventListener('click', () => { Sound.set(!Sound.on); paint(); if (Sound.on) Sound.play('move'); });
+    paint();
     header.appendChild(acts);
 
     // mode: in setup a segmented picker on top of the settings card; while
@@ -435,6 +531,7 @@
     R.save = function (rec) {
       const out = save.apply(this, arguments);
       if (out && /^(win|p1|p2)$/.test(String(out.result))) setTimeout(celebrate, 150);
+      if (out) setTimeout(() => Sound.play(/^(win|p1|p2)$/.test(String(out.result)) ? 'win' : out.result === 'loss' ? 'loss' : 'draw'), 120);
       return out;
     };
     R.save.__fx = true;
@@ -443,5 +540,5 @@
   if (!hookRecords()) addEventListener('load', hookRecords, { once: true });
   addEventListener('pagehide', stop);
 
-  window.Fx = { celebrate, ask, dialog: makeDialog };
+  window.Fx = { celebrate, ask, dialog: makeDialog, sound: Sound };
 })();

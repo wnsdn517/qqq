@@ -1,7 +1,7 @@
 // Offline support: every page is cached the first time it loads and served
 // from the cache when the network is gone. Online, the network always wins
 // (so new versions show up right away); a slow network falls back after 4 s.
-const CACHE = 'qqq-v22';
+const CACHE = 'qqq-v23';
 const PAGES = ['./', ...'quoridor reversi gomoku amazons hex connect6 ataxx boxes loa mancala tablut breakthrough morris checkers konane domineering'.split(' ').map(g => './' + g + '/'), './manifest.webmanifest', './icon.svg', './online.js', './lobby.js', './fx.js', './common.css', './records.js'];
 
 self.addEventListener('install', e => {
