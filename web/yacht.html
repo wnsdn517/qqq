@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>요트 다이스</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js"></script>
+<script src="../records.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%233d2f6b'/%3E%3Crect x='12' y='12' width='40' height='40' rx='9' fill='%23f4f5f7'/%3E%3Ccircle cx='22' cy='22' r='4.5' fill='%2312151c'/%3E%3Ccircle cx='42' cy='22' r='4.5' fill='%2312151c'/%3E%3Ccircle cx='32' cy='32' r='4.5' fill='%2312151c'/%3E%3Ccircle cx='22' cy='42' r='4.5' fill='%2312151c'/%3E%3Ccircle cx='42' cy='42' r='4.5' fill='%2312151c'/%3E%3C/svg%3E">
+<style>
+/* yacht-specific only: generic chrome lives in ../common.css */
+/* the dice tray keeps its own height; the status card sits under it instead of covering the roll tray */
+.board-wrap { aspect-ratio: auto; }
+#board { height: auto; }
+.board-wrap .status.float { position: static; left: auto; bottom: auto; transform: none; width: auto; max-width: none; margin-top: 12px; justify-content: space-between; }
+.tray { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
+.tlabel { fill: var(--dim); font-size: 13px; font-weight: 700; font-family: var(--font); }
+.die { cursor: pointer; transition: transform .42s cubic-bezier(.23,1,.32,1); }
+.die .face { transform-box: fill-box; transform-origin: center; }
+.die .body { fill: #f4f5f7; stroke: #c3c9d4; stroke-width: 1.5; }
+.die .pip { fill: #12151c; }
+.die.blank .body { fill: var(--surface); stroke: var(--dim); stroke-width: 1.5; stroke-dasharray: 5 5; }
+.die.held .body { stroke: var(--p1); stroke-width: 4; }
+@media (prefers-reduced-motion: reduce) { .die { transition: none; } }
+
+.moves-list .mv { pointer-events: none; }
+.sheet { display: flex; flex-direction: column; }
+.sheet-head, .sheet-row, .sheet-sum { display: grid; grid-template-columns: minmax(0, 1fr) 64px 64px; align-items: center; gap: 6px; }
+.sheet-head { min-height: 30px; font-size: var(--fs-xs); font-weight: 700; color: var(--dim); }
+.sheet-head span { text-align: center; }
+.sheet-head span:first-child { text-align: left; }
+.sheet-cap { font-size: var(--fs-xs); font-weight: 700; color: var(--dim); padding: 12px 0 2px; letter-spacing: .02em; }
+.sheet-row { min-height: 44px; border-top: 1px solid var(--line); }
+.sheet-row .cn { font-size: 14px; font-weight: 600; color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-sum { min-height: 36px; border-top: 1px solid var(--line); }
+.sheet-sum .cn { font-size: 13px; color: var(--dim); font-weight: 600; }
+.sheet-sum.total .cn { color: var(--ink); font-weight: 800; font-size: 15px; }
+.cell { min-height: 40px; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; border-radius: var(--r-sm); }
+.sheet-sum .cell { font-size: 14px; color: var(--dim); }
+.sheet-sum.total .cell { font-size: 17px; color: var(--ink); }
+button.cell { font: inherit; font-size: 15px; background: var(--p1-soft); color: var(--p1); border: 0; padding: 0; cursor: pointer; transition: background .2s cubic-bezier(.23,1,.32,1); }
+button.cell:hover { background: color-mix(in srgb, var(--p1) 24%, transparent); }
+button.cell:active { background: color-mix(in srgb, var(--p1) 34%, transparent); }
+body.setup .sheet-panel { display: none; }
+</style>
+</head>
+<body class="setup" style="--vt-icon: icon-yacht; --vt-title: title-yacht">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#3d2f6b"/><rect x="12" y="12" width="40" height="40" rx="9" fill="#f4f5f7"/><circle cx="22" cy="22" r="4.5" fill="#12151c"/><circle cx="42" cy="22" r="4.5" fill="#12151c"/><circle cx="32" cy="32" r="4.5" fill="#12151c"/><circle cx="22" cy="42" r="4.5" fill="#12151c"/><circle cx="42" cy="42" r="4.5" fill="#12151c"/></svg></a>
+    <h1>요트 다이스</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 하기">둘이서</button>
+    </div>
+  </header>
+
+  <div class="game">
+    <div class="seat-bar" id="barTop">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
+      <div class="count" id="cntTop">0</div>
+    </div>
+    <div class="board-wrap"><svg id="board" viewBox="0 0 500 300" role="img" aria-label="주사위"></svg></div>
+    <div class="seat-bar" id="barBot">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot">0</div>
+    </div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only">
+        <button class="btn grow" id="undoBtn">무르기</button>
+        <button class="btn grow" id="newBtn">새 게임</button>
+      </div>
+      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
+    </section>
+    <section class="panel sheet-panel" aria-label="점수판">
+      <div class="panel-head"><h3>점수판</h3></div>
+      <div class="sheet" id="sheet"></div>
+    </section>
+    <section class="panel moves" aria-label="수 기록">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
+      <p>주사위 다섯 개를 한 턴에 최대 세 번 굴려요. 굴리기 사이에 주사위를 눌러 보관하면 그 주사위는 그대로 두고 나머지만 다시 굴려요.</p>
+      <p>턴이 끝나면 점수판에서 아직 비어 있는 칸 하나를 골라 점수를 적어요. 칸의 숫자는 지금 주사위로 얻을 점수 미리보기예요.</p>
+      <p>상단(에이스부터 식스)은 같은 눈의 합이에요. 상단 합계가 63점 이상이면 보너스 35점을 더해요.</p>
+      <p>하단: 초이스는 전체 합, 포 오브 어 카인드는 같은 눈 4개 이상일 때 전체 합, 풀하우스는 3개와 2개일 때 전체 합이에요. 스몰 스트레이트는 연속 4개면 15점, 라지 스트레이트는 연속 5개면 30점, 요트는 같은 눈 5개면 50점이에요.</p>
+      <p>각자 12칸을 모두 채우면 끝나요. 총점이 높은 쪽이 이겨요.</p>
+    </details>
+  </aside>
+</div>
+
+<script>
+// ==== ENGINE START (pure logic, no DOM; a test script extracts this block)
+const YACHT = (() => {
+  // expected score per category for the hold/category heuristics (upper: 3 dice of that face)
+  const PAR = [3, 6, 9, 12, 15, 18, 22, 12, 16, 10, 12, 10];
+  const FACT = [1, 1, 2, 6, 24, 120];
+  const SMALL = [[1, 2, 3, 4], [2, 3, 4, 5], [3, 4, 5, 6]];
+  const LARGE = [[1, 2, 3, 4, 5], [2, 3, 4, 5, 6]];
+  const sumOf = d => d.reduce((a, b) => a + b, 0);
+  const countsOf = d => { const n = [0, 0, 0, 0, 0, 0, 0]; for (const v of d) n[v]++; return n; };
+  // categories: 0-5 upper (faces 1-6), 6 choice, 7 four of a kind, 8 full house, 9 small straight, 10 large straight, 11 yacht
+  function score(d, c) {
+    const n = countsOf(d), mx = Math.max(...n);
+    if (c < 6) return n[c + 1] * (c + 1);
+    if (c === 6) return sumOf(d);
+    if (c === 7) return mx >= 4 ? sumOf(d) : 0;
+    if (c === 8) return mx === 3 && n.includes(2) ? sumOf(d) : 0;
+    if (c === 9) return SMALL.some(r => r.every(f => n[f] > 0)) ? 15 : 0;
+    if (c === 10) return LARGE.some(r => r.every(f => n[f] > 0)) ? 30 : 0;
+    return mx === 5 ? 50 : 0;
+  }
+  const bonusGain = (c, s, up) => (c < 6 && up < 63 && up + s >= 63 ? 35 : 0);
+  const upperSum = cards => { let s = 0; for (let c = 0; c < 6; c++) s += cards[c] || 0; return s; };
+  const total = cards => { let t = 0; for (let c = 0; c < 12; c++) t += cards[c] || 0; return t + (upperSum(cards) >= 63 ? 35 : 0); };
+  const openOf = cards => cards.map(v => v === null);
+
+  // hold masks (true = keep) that aim at category c
+  function groupMask(d, n) {
+    let f = 0;
+    for (let x = 1; x <= 6; x++) if (n[x] > 0 && n[x] >= (f ? n[f] : 0)) f = x;
+    if (!f || n[f] < 2) return d.map(() => false);
+    return d.map(v => v === f);
+  }
+  function holdPattern(d, c) {
+    const n = countsOf(d);
+    if (c < 6) return d.map(v => v === c + 1);
+    if (c === 6) return d.map(v => v >= 5);
+    if (c === 7 || c === 11) return groupMask(d, n);
+    if (c === 8) return score(d, 8) > 0 ? d.map(() => true) : groupMask(d, n);
+    const sets = c === 9 ? SMALL : LARGE;
+    let best = null, bm = 1;
+    for (const r of sets) { const m = r.filter(f => n[f] > 0).length; if (m > bm) { bm = m; best = r; } }
+    if (!best) return d.map(() => false);
+    const used = {};
+    return d.map(v => { if (best.includes(v) && !used[v]) { used[v] = 1; return true; } return false; });
+  }
+
+  // exact expectation tables: outcomes of k unheld dice as face-count multisets
+  const enc = c => c[0] + 6 * c[1] + 36 * c[2] + 216 * c[3] + 1296 * c[4] + 7776 * c[5];
+  const dec = code => { const c = []; for (let f = 0; f < 6; f++) { c.push(code % 6); code = Math.floor(code / 6); } return c; };
+  const expand = c => { const d = []; for (let f = 0; f < 6; f++) for (let k = 0; k < c[f]; k++) d.push(f + 1); return d; };
+  const OUT = [];
+  for (let k = 0; k <= 5; k++) {
+    const list = [], cur = [0, 0, 0, 0, 0, 0];
+    const gen = (f, left) => {
+      if (f === 5) { cur[5] = left; let w = FACT[k]; for (const x of cur) w /= FACT[x]; list.push({ code: enc(cur), p: w / 6 ** k }); return; }
+      for (let x = 0; x <= left; x++) { cur[f] = x; gen(f + 1, left - x); }
+    };
+    gen(0, k); OUT.push(list);
+  }
+  // sub-multisets of a dice multiset: every way to hold some of them (h = held counts, k = dice to reroll)
+  function subs(cnt) {
+    const out = [], h = [0, 0, 0, 0, 0, 0];
+    const rec = (f, held) => {
+      if (f === 6) { out.push({ code: enc(h), k: 5 - held, h: h.slice() }); return; }
+      for (let x = 0; x <= cnt[f]; x++) { h[f] = x; rec(f + 1, held + x); }
+    };
+    rec(0, 0); return out;
+  }
+  // expected value with r rerolls left; the value of a finished roll is its best open category (hard heuristics)
+  function makeEV(st) {
+    const memo = new Map(), memo0 = new Map();
+    const cat0 = code => {
+      let v = memo0.get(code);
+      if (v === undefined) {
+        const d = expand(dec(code)); v = -Infinity;
+        for (let c = 0; c < 12; c++) if (st.open[c]) { const s = score(d, c); v = Math.max(v, s - PAR[c] + bonusGain(c, s, st.up)); }
+        if (v === -Infinity) v = 0;
+        memo0.set(code, v);
+      }
+      return v;
+    };
+    const holdVal = (s, r) => {
+      if (s.k === 0) return cat0(s.code);   // every die held: no reroll left to make
+      let e = 0;
+      for (const o of OUT[s.k]) e += o.p * V(s.code + o.code, r - 1);
+      return e;
+    };
+    const V = (code, r) => {
+      if (r === 0) return cat0(code);
+      const key = code * 4 + r;
+      let v = memo.get(key);
+      if (v !== undefined) return v;
+      v = -Infinity;
+      for (const s of subs(dec(code))) v = Math.max(v, holdVal(s, r));
+      memo.set(key, v);
+      return v;
+    };
+    return { holdVal, subs };
+  }
+  function holdHard(d, rollsLeft, st) {
+    const ev = makeEV(st), cnt6 = countsOf(d).slice(1);
+    let best = null, bv = -Infinity;
+    for (const s of ev.subs(cnt6)) { const v = ev.holdVal(s, rollsLeft); if (v > bv) { bv = v; best = s; } }
+    const need = best.h.slice();
+    return d.map(v => { if (need[v - 1] > 0) { need[v - 1]--; return true; } return false; });
+  }
+  // level: 'easy' greedy on the immediate score, 'normal' simple patterns, 'hard' expected value
+  function aiHold(level, d, rollsLeft, st) {
+    if (level === 'hard') return holdHard(d, rollsLeft, st);
+    if (level === 'easy') {
+      let best = -1, bs = 0;
+      for (let c = 0; c < 12; c++) if (st.open[c]) { const s = score(d, c); if (s > bs) { bs = s; best = c; } }
+      return best < 0 ? d.map(() => false) : holdPattern(d, best);
+    }
+    let best = -1, bv = 0;
+    for (let c = 0; c < 12; c++) if (st.open[c]) { const s = score(d, c); const v = s + bonusGain(c, s, st.up); if (v > bv) { bv = v; best = c; } }
+    if (best >= 0) return holdPattern(d, best);
+    const n = countsOf(d);
+    let face = 0, bf = 0;
+    for (let x = 1; x <= 6; x++) if (st.open[x - 1] && n[x] >= 2 && n[x] * x > bf) { bf = n[x] * x; face = x; }
+    if (face) return d.map(v => v === face);
+    if (st.open[6]) return d.map(v => v >= 5);
+    return d.map(() => false);
+  }
+  // category to score now (-1 when none is open)
+  function aiCat(level, d, st) {
+    let best = -1, bv = -Infinity;
+    for (let c = 0; c < 12; c++) {
+      if (!st.open[c]) continue;
+      const s = score(d, c);
+      const v = level === 'hard' ? s - PAR[c] + bonusGain(c, s, st.up) : level === 'normal' ? s + bonusGain(c, s, st.up) : s;
+      if (v > bv) { bv = v; best = c; }
+    }
+    if (level !== 'hard' && bv <= 0) {   // nothing scores: give up the category that is worth least
+      for (let c = 0; c < 12; c++) if (st.open[c] && (best < 0 || PAR[c] < PAR[best])) best = c;
+    }
+    return best;
+  }
+  const rollInto = (d, idx, rnd) => { for (const i of idx) d[i] = 1 + Math.floor(rnd() * 6); return d; };
+  return { score, bonusGain, upperSum, total, openOf, holdPattern, aiHold, aiCat, rollInto, makeEV, subs, countsOf, PAR };
+})();
+// ==== ENGINE END
+
+// ---------- app ----------
+const $ = id => document.getElementById(id);
+const store = { get(k, d) { try { return localStorage.getItem('yacht-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('yacht-' + k, v); } catch {} } };
+const CAT_NAMES = ['에이스', '듀스', '트리', '포', '파이브', '식스', '초이스', '포 오브 어 카인드', '풀하우스', '스몰 스트레이트', '라지 스트레이트', '요트'];
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const ROUNDS = 12, TURNS = 24;
+
+let mode = store.get('mode', 'ai');
+if (mode !== 'ai' && mode !== 'local') mode = 'ai';
+let level = store.get('level', 'normal');
+if (!LEVEL_NAME[level]) level = 'normal';
+
+let G = null;           // game: { cards: [p0[12], p1[12]], turn, dice[5], held[5], rollsLeft, rolled, log[{p,c,s}] }
+let hist = [];          // snapshots taken before each scored turn (undo)
+let started = false, asking = false, aiBusy = false, aiTok = 0, gameStart = 0;
+const isOver = () => G.log.length >= TURNS;
+const freshGame = () => ({ cards: [Array(12).fill(null), Array(12).fill(null)], turn: 0, dice: [0, 0, 0, 0, 0], held: [false, false, false, false, false], rollsLeft: 3, rolled: false, log: [] });
+const stFor = p => ({ open: YACHT.openOf(G.cards[p]), up: YACHT.upperSum(G.cards[p]) });
+const unheld = () => [0, 1, 2, 3, 4].filter(i => !G.held[i]);
+const humanTurn = () => started && !isOver() && !aiBusy && (mode === 'local' || G.turn === 0);
+const canRoll = () => humanTurn() && !asking && G.rollsLeft > 0 && (!G.rolled || unheld().length > 0);
+const canHold = () => humanTurn() && !asking && G.rolled && G.rollsLeft > 0;
+const canScore = () => humanTurn() && !asking && G.rolled;
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---------- dice (SVG) ----------
+const NS = 'http://www.w3.org/2000/svg';
+const svg = $('board');
+const HOLD_Y = 34, ROLL_Y = 180, dieX = i => 30 + 92 * i;
+const PIP = { a: 22, b: 40, c: 58 };
+const PIPS = { 1: 'bb', 2: 'aa cc', 3: 'aa bb cc', 4: 'aa ca ac cc', 5: 'aa ca bb ac cc', 6: 'aa ca ab cb ac cc' };
+const dieEls = [];
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function drawDice() {
+  svg.textContent = '';
+  el('rect', { class: 'tray', x: 8, y: 6, width: 484, height: 124, rx: 18 }, svg);
+  el('text', { class: 'tlabel', x: 22, y: 24 }, svg).textContent = '보관';
+  el('rect', { class: 'tray', x: 8, y: 150, width: 484, height: 144, rx: 18 }, svg);
+  el('text', { class: 'tlabel', x: 22, y: 168 }, svg).textContent = '굴리기';
+  for (let i = 0; i < 5; i++) {
+    const g = el('g', { class: 'die', 'data-i': i }, svg);
+    const face = el('g', { class: 'face' }, g);
+    el('rect', { class: 'body', width: 80, height: 80, rx: 14 }, face);
+    el('g', { class: 'pips' }, face);
+    dieEls.push(g);
+  }
+}
+function paintPips(g, v) {
+  const box = g.querySelector('.pips');
+  box.textContent = '';
+  for (const t of (PIPS[v] || '').split(' ')) if (t) el('circle', { class: 'pip', cx: PIP[t[0]], cy: PIP[t[1]], r: 7 }, box);
+}
+function animateDice(idx) {
+  if (reducedMotion()) return;
+  for (const i of idx) {
+    const a = (Math.random() < 0.5 ? -1 : 1) * (10 + Math.random() * 14);
+    dieEls[i].querySelector('.face').animate([{ transform: `rotate(${a}deg)` }, { transform: 'rotate(0deg)' }], { duration: 420, easing: 'cubic-bezier(.23,1,.32,1)' });
+  }
+}
+function updateDice(rolled = []) {
+  for (let i = 0; i < 5; i++) {
+    const g = dieEls[i], v = G.dice[i], held = !!G.held[i];
+    g.style.transform = `translate(${dieX(i)}px, ${held ? HOLD_Y : ROLL_Y}px)`;
+    g.classList.toggle('held', held);
+    g.classList.toggle('blank', !v);
+    if (g.dataset.v !== String(v)) { g.dataset.v = String(v); paintPips(g, v); }
+  }
+  animateDice(rolled);
+}
+function rollDice(idx) {
+  YACHT.rollInto(G.dice, idx, Math.random);
+  G.rollsLeft--;
+  G.rolled = true;
+  updateDice(idx);
+}
+function rollHuman() {
+  if (!canRoll()) return;
+  rollDice(G.rolled ? unheld() : [0, 1, 2, 3, 4]);
+  render();
+}
+svg.addEventListener('click', e => {
+  const g = e.target.closest && e.target.closest('.die');
+  if (!g || !canHold()) return;
+  const i = +g.dataset.i;
+  G.held[i] = !G.held[i];
+  updateDice();
+  updateStatus();
+});
+
+// ---------- rules flow ----------
+function newGame() {
+  aiTok++; aiBusy = false; asking = false; hist = [];
+  G = freshGame(); started = true; gameStart = Date.now();
+  document.body.classList.remove('setup');
+  render();
+}
+// settings card: no game runs (no AI roll, no timer) until 시작
+function toSetup() {
+  aiTok++; aiBusy = false; asking = false; started = false; hist = [];
+  G = freshGame();
+  Setup.enter(render);
+}
+function startNew() { Setup.leave(newGame); }
+function askNew(then) {
+  const go = then || toSetup;
+  if (started && G.log.length && !isOver()) { asking = go; render(); } else go();
+}
+// the only place a turn is scored (human or AI)
+function commit(c) {
+  hist.push(JSON.parse(JSON.stringify(G)));
+  const p = G.turn, s = YACHT.score(G.dice, c);
+  G.cards[p][c] = s;
+  G.log.push({ p, c, s });
+  G.turn = 1 - p; G.dice = [0, 0, 0, 0, 0]; G.held = [false, false, false, false, false];
+  G.rollsLeft = 3; G.rolled = false;
+  if (isOver()) { aiBusy = false; saveRecord(); render(); return; }
+  if (mode === 'ai' && G.turn === 1) { startAi(); return; }
+  aiBusy = false;
+  render();
+}
+function doScore(c) {
+  if (!canScore() || G.cards[G.turn][c] !== null) return;
+  commit(c);
+}
+function undo() {
+  if (!hist.length || aiBusy || asking || isOver()) return;
+  let s = hist.pop();
+  if (mode === 'ai') { while (s.turn !== 0 && hist.length) s = hist.pop(); if (s.turn !== 0) return; }
+  G = s;
+  render();
+}
+
+// ---------- AI turn: roll by roll with short pauses ----------
+function startAi() {
+  const tk = ++aiTok;
+  aiBusy = true;
+  render();
+  const later = (ms, fn) => setTimeout(() => { if (tk === aiTok) fn(); }, ms);
+  const finish = () => { const c = YACHT.aiCat(level, G.dice, stFor(1)); if (c >= 0) commit(c); };
+  const decide = () => {
+    if (G.rollsLeft === 0) return later(600, finish);
+    G.held = YACHT.aiHold(level, G.dice, G.rollsLeft, stFor(1));
+    render();
+    if (G.held.every(Boolean)) return later(600, finish);
+    later(650, () => { rollDice(unheld()); later(700, decide); });
+  };
+  later(450, () => { rollDice([0, 1, 2, 3, 4]); later(700, decide); });
+}
+
+// ---------- play records ----------
+function saveRecord() {
+  const a = YACHT.total(G.cards[0]), b = YACHT.total(G.cards[1]);
+  const local = mode === 'local';
+  const result = a > b ? (local ? 'p1' : 'win') : a < b ? (local ? 'p2' : 'loss') : 'draw';
+  const rec = Records.save({
+    game: 'yacht', mode, level: local ? null : level, you: local ? null : 0,
+    result, reason: 'rounds', moveCount: ROUNDS, moves: G.log.map(e => [e.p, e.c, e.s]), scores: [a, b],
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  if (rec) renderRecords();
+}
+function renderRecords() {
+  const recs = Records.list('yacht');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    onDelete: r => { Records.remove('yacht', r.id); renderRecords(); },
+    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
+  });
+}
+
+// ---------- rendering ----------
+const who = p => (mode === 'ai' ? (p === 0 ? '나' : 'AI') : (p === 0 ? '1P' : '2P'));
+function whoseText() {
+  if (mode === 'local') return `${G.turn === 0 ? '1P' : '2P'} 차례`;
+  return G.turn === 0 ? '내 차례' : 'AI 차례';
+}
+function render() {
+  updateDice();
+  updateBars();
+  updateStatus();
+  renderSheet();
+  renderMoves();
+  $('undoBtn').disabled = !hist.length || aiBusy || asking || isOver();
+}
+function updateBars() {
+  const ai = mode === 'ai';
+  for (const [key, p, name] of [['Top', 1, ai ? 'AI' : '2P'], ['Bot', 0, ai ? '나' : '1P']]) {
+    const won = isOver() && YACHT.total(G.cards[p]) > YACHT.total(G.cards[1 - p]);
+    const active = started && !isOver() && G.turn === p;
+    const thinking = active && aiBusy && ai && p === 1;
+    const bar = $('bar' + key);
+    bar.className = 'seat-bar ' + (p === 0 ? 'blk' : 'wht') + (active ? ' active' : '') + (won ? ' won' : '') + (thinking ? ' thinking' : '');
+    $('name' + key).textContent = name;
+    const sub = $('sub' + key);
+    sub.hidden = !(ai && p === 1);
+    sub.textContent = LEVEL_NAME[level] || '';
+    let st = '';
+    if (isOver()) st = won ? '승리' : '';
+    else if (thinking) st = '생각 중';
+    else if (active) st = '둘 차례';
+    $('state' + key).textContent = st;
+    $('cnt' + key).textContent = String(YACHT.total(G.cards[p]));
+  }
+}
+function updateStatus() {
+  const box = $('status'), t = $('statusText'), b = $('statusBtns');
+  b.textContent = ''; box.classList.toggle('ask', !!asking);
+  if (!started) { t.textContent = ''; return; }
+  if (asking) {
+    t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+    addBtn(b, '취소', () => { asking = false; render(); });
+    addBtn(b, '새 게임', () => { const f = asking; asking = false; typeof f === 'function' ? f() : newGame(); }, true);
+    return;
+  }
+  if (isOver()) {
+    const a = YACHT.total(G.cards[0]), c = YACHT.total(G.cards[1]);
+    const res = a === c ? '무승부' : mode === 'local' ? (a > c ? '1P 승리' : '2P 승리') : a > c ? '이겼어요!' : 'AI 승리';
+    t.textContent = `${res} · ${a} : ${c}`;
+    addBtn(b, '다시 하기', newGame, true);
+    return;
+  }
+  if (aiBusy) { t.textContent = whoseText() + ' · 생각 중'; return; }
+  let hint;
+  if (!G.rolled) hint = '굴리기를 눌러 시작';
+  else if (G.rollsLeft > 0 && unheld().length > 0) hint = `굴리기 ${G.rollsLeft}번 남음 · 주사위를 눌러 보관`;
+  else hint = '칸을 골라 점수 기록';
+  t.textContent = `${whoseText()} · ${hint}`;
+  if (canRoll()) addBtn(b, '굴리기', rollHuman, true);
+}
+function addBtn(parent, label, fn, primary) {
+  const btn = document.createElement('button');
+  btn.className = 'btn' + (primary ? ' primary' : '');
+  btn.textContent = label;
+  btn.onclick = fn;
+  parent.appendChild(btn);
+}
+function renderSheet() {
+  const sheet = $('sheet');
+  sheet.textContent = '';
+  const cap = t => { const d = document.createElement('div'); d.className = 'sheet-cap'; d.textContent = t; return d; };
+  const cell = (text, cls) => { const s = document.createElement('span'); s.className = 'cell' + (cls ? ' ' + cls : ''); s.textContent = text; return s; };
+  const head = document.createElement('div');
+  head.className = 'sheet-head';
+  const h0 = document.createElement('span'), h1 = document.createElement('span'), h2 = document.createElement('span');
+  h1.textContent = mode === 'ai' ? '나' : '1P';
+  h2.textContent = mode === 'ai' ? 'AI' : '2P';
+  head.append(h0, h1, h2);
+  sheet.append(head);
+  const live = started && !isOver(), act = G.turn, ready = canScore();
+  for (let c = 0; c < 12; c++) {
+    if (c === 0) sheet.append(cap('상단'));
+    if (c === 6) sheet.append(cap('하단'));
+    const row = document.createElement('div');
+    row.className = 'sheet-row';
+    const name = document.createElement('span');
+    name.className = 'cn';
+    name.textContent = CAT_NAMES[c];
+    row.append(name);
+    for (const p of [0, 1]) {
+      const v = G.cards[p][c];
+      if (v !== null) { row.append(cell(String(v))); continue; }
+      if (live && p === act && ready) {
+        const s = YACHT.score(G.dice, c);
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'cell';
+        b.dataset.c = String(c);
+        b.textContent = String(s);
+        b.setAttribute('aria-label', `${CAT_NAMES[c]} ${s}`);
+        row.append(b);
+      } else row.append(cell('', 'dim'));
+    }
+    sheet.append(row);
+  }
+  const sumRow = (label, vals, cls) => {
+    const row = document.createElement('div');
+    row.className = 'sheet-sum' + (cls ? ' ' + cls : '');
+    const n = document.createElement('span'); n.className = 'cn'; n.textContent = label;
+    row.append(n, cell(vals[0]), cell(vals[1]));
+    return row;
+  };
+  const up = [0, 1].map(p => YACHT.upperSum(G.cards[p]));
+  sheet.append(sumRow('상단 합계', up.map(String)));
+  sheet.append(sumRow('보너스', up.map(u => (u >= 63 ? '+35' : '—'))));
+  sheet.append(sumRow('총점', [0, 1].map(p => String(YACHT.total(G.cards[p]))), 'total'));
+}
+function renderMoves() {
+  const n = G.log.length;
+  $('moveCount').textContent = started ? `${Math.min(ROUNDS, Math.floor(n / 2) + (isOver() ? 0 : 1))} / ${ROUNDS} 라운드` : '';
+  MoveList.render($('moveList'), G.log, e => ({ t: `${who(e.p)} · ${CAT_NAMES[e.c]} ${e.s}`, side: e.p === 0 ? 'b' : 'w' }), n, null);
+}
+function syncControls() {
+  $('tabAi').setAttribute('aria-selected', mode === 'ai');
+  $('tabLocal').setAttribute('aria-selected', mode === 'local');
+  $('levelRow').hidden = mode !== 'ai';
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
+}
+function setMode(m) {
+  if (m === mode) return;
+  askNew(() => { mode = m; store.set('mode', m); syncControls(); toSetup(); });
+}
+
+// ---------- input ----------
+$('sheet').addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('button.cell');
+  if (b) doScore(+b.dataset.c);
+});
+$('undoBtn').onclick = undo;
+$('newBtn').onclick = () => askNew();
+$('startBtn').onclick = startNew;
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); updateBars(); };
+
+drawDice();
+G = freshGame();
+syncControls();
+renderRecords();
+render();
+</script>
+</body>
+</html>

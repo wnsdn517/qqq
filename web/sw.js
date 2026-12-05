@@ -2,7 +2,7 @@
 // from the cache when the network is gone. Online, the network always wins
 // (so new versions show up right away); a slow network falls back after 4 s.
 const CACHE = 'qqq-v28';
-const PAGES = ['./', ...'quoridor reversi gomoku amazons hex connect6 ataxx boxes loa mancala tablut breakthrough morris checkers konane domineering clobber fourrow marble liars'.split(' ').map(g => './' + g + '/'), './manifest.webmanifest', './icon.svg', './online.js', './lobby.js', './fx.js', './common.css', './records.js', './i18n.js', './en.json'];
+const PAGES = ['./', ...'quoridor reversi gomoku amazons hex connect6 ataxx boxes loa mancala tablut breakthrough morris checkers konane domineering clobber fourrow marble liars yacht'.split(' ').map(g => './' + g + '/'), './manifest.webmanifest', './icon.svg', './online.js', './lobby.js', './fx.js', './common.css', './records.js', './i18n.js', './en.json'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(PAGES.map(u => c.add(u).catch(() => {})))));

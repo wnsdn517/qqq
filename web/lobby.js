@@ -33,13 +33,13 @@
     quoridor: '쿼리도', amazons: '아마존', hex: '헥스', connect6: '육목',
     reversi: '리버시', gomoku: '오목', loa: '연결', tablut: '왕의 탈출',
     breakthrough: '돌파', ataxx: '감염', boxes: '상자 잇기', mancala: '만칼라',
-    morris: '모리스', checkers: '체커', konane: '코나네', domineering: '도미노 막기', clobber: '클로버', fourrow: '사목', liars: '라이어 다이스',
+    morris: '모리스', checkers: '체커', konane: '코나네', domineering: '도미노 막기', clobber: '클로버', fourrow: '사목', liars: '라이어 다이스', yacht: '요트 다이스',
   };
   const GAME_COLORS = {
     quoridor: '#f6c453', amazons: '#ff5d7a', hex: '#5b93ff', connect6: '#d9a85b',
     reversi: '#2f9e6b', gomoku: '#d9a85b', loa: '#ff5d7a', tablut: '#5b93ff',
     breakthrough: '#8b9bb4', ataxx: '#c084fc', boxes: '#5b93ff', mancala: '#e9c46a',
-    morris: '#c9a06a', checkers: '#d7b98e', konane: '#e07a5f', domineering: '#e11d48', clobber: '#8fa86b', fourrow: '#2bb3a6', liars: '#b08cf0',
+    morris: '#c9a06a', checkers: '#d7b98e', konane: '#e07a5f', domineering: '#e11d48', clobber: '#8fa86b', fourrow: '#2bb3a6', liars: '#b08cf0', yacht: '#9b7bd4',
   };
   const ADJ = ['빠른', '차분한', '용감한', '영리한', '조용한', '반짝이는', '느긋한', '단단한'];
   const NOUN = ['말', '돌', '벽', '별', '숲', '강', '새', '달'];
