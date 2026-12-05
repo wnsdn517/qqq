@@ -164,8 +164,47 @@
     new MutationObserver(syncWake).observe(document.querySelector('.moves-list'), { childList: true });
   }
 
+  // the board assembles: when a game starts its pieces settle onto the board one after another,
+  // top-left to bottom-right (only pieces: small shapes, not the grid or the board itself)
+  function assemble() {
+    const b = document.getElementById('board');
+    if (!b || still() || !b.animate) return;
+    const box = b.getBoundingClientRect(); if (!box.width) return;
+    const items = [];
+    for (const el of b.children) {
+      const r = el.getBoundingClientRect(), f = r.width / box.width;
+      if (f < 0.035 || f > 0.2 || r.height / box.height > 0.2) continue;
+      items.push([el, (r.top - box.top) / box.height + 0.35 * (r.left - box.left) / box.width]);
+    }
+    if (!items.length || items.length > 220) return;
+    const span = Math.min(420, 120 + items.length * 6);
+    for (const [el, k] of items) el.animate(
+      [{ opacity: 0, transform: 'translateY(-7px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 300, delay: 60 + k / 1.35 * span, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'backwards' });
+  }
+  function hookAssemble() {
+    let wasSetup = document.body.classList.contains('setup');
+    new MutationObserver(() => {
+      const now = document.body.classList.contains('setup');
+      if (wasSetup && !now) setTimeout(() => requestAnimationFrame(assemble), 30);   // after the game's first render
+      wasSetup = now;
+    }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  }
+  // home cards: on hover the icon's pieces lift one after another, like a hand passing over them
+  function hookIcons() {
+    if (!fine.matches) return;
+    document.addEventListener('pointerover', e => {
+      const card = e.target instanceof Element && e.target.closest('a.card');
+      if (!card || card.contains(e.relatedTarget) || still()) return;
+      const pcs = [...card.querySelectorAll('svg circle, svg rect:not(:first-child)')].filter(x => x.getBoundingClientRect().width < 20);
+      pcs.forEach((el, i) => el.animate(
+        [{ transform: 'none' }, { transform: 'translateY(-1.6px)' }, { transform: 'none' }],
+        { duration: 340, delay: i * 35, easing: 'cubic-bezier(.77,0,.175,1)' }));
+    });
+  }
+
   function shell() {
-    hookMoves(); hookWake();
+    hookMoves(); hookWake(); hookAssemble(); hookIcons();
     const app = document.querySelector('.app'), header = app?.querySelector(':scope > header');
     const game = app?.querySelector(':scope > .game'), rail = app?.querySelector(':scope > .rail');
     if (!header || !game || !rail || !document.getElementById('board')) return;
@@ -202,6 +241,11 @@
       dr.body.appendChild(recs);
       hbtn('records', '기록').addEventListener('click', () => dr.open());
     }
+    const lb = document.createElement('button');
+    lb.type = 'button'; lb.className = 'hbtn lang-btn'; lb.textContent = (window.I18n?.lang || 'ko') === 'ko' ? 'EN' : '한';
+    lb.title = (window.I18n?.lang || 'ko') === 'ko' ? 'English' : '한국어'; lb.setAttribute('aria-label', lb.title); lb.dataset.noI18n = '';
+    lb.addEventListener('click', () => window.I18n?.set(window.I18n.lang === 'ko' ? 'en' : 'ko'));
+    acts.appendChild(lb);
     const sb0 = hbtn(Sound.on ? 'snd' : 'mute', '소리');
     const paint = () => { sb0.querySelector('svg').outerHTML = svg(Sound.on ? 'snd' : 'mute'); sb0.setAttribute('aria-pressed', String(Sound.on)); sb0.title = Sound.on ? '소리 끄기' : '소리 켜기'; };
     sb0.addEventListener('click', () => { Sound.set(!Sound.on); paint(); if (Sound.on) Sound.play('move'); });
@@ -276,13 +320,15 @@
     // "진행 중인 판을 버리고 새로 시작할까요?" is asked in the status line by
     // every game: show it as the same dialog, wired to the page's own buttons
     const st = document.getElementById('statusText'), sb = document.getElementById('statusBtns');
+    // the page may be translated in place (i18n.js): accept the question in either language
+    const isNewQ = t => /새로 시작할까요\?$/.test(t) || (!!window.I18n && I18n.lang !== 'ko' && t === I18n.t('진행 중인 판을 버리고 새로 시작할까요?'));
     if (st && sb) {
       // the status floats over the board as a card instead of sitting under it
       const bw = game.querySelector('.board-wrap');
       if (bw) { bw.appendChild(st.parentElement); st.parentElement.classList.add('float'); }
       let cur = null;
       const sync = () => {
-        const q = /새로 시작할까요\?$/.test(st.textContent.trim());
+        const q = isNewQ(st.textContent.trim());
         st.parentElement.classList.toggle('mirrored', q);
         if (q && !cur) {
           const btns = [...sb.querySelectorAll('button')];
@@ -292,14 +338,14 @@
             cancel: btns[0].textContent, ok: btns[btns.length - 1].textContent,
             onCancel: () => btns[0].click(), confirm: () => btns[btns.length - 1].click(),
           });
-          const end = cur.onclose; cur.onclose = () => { end?.(); if (cur && /새로 시작할까요\?$/.test(st.textContent.trim())) btns[0].click(); cur = null; };
+          const end = cur.onclose; cur.onclose = () => { end?.(); if (cur && isNewQ(st.textContent.trim())) btns[0].click(); cur = null; };
         } else if (!q && cur) { const c = cur; cur = null; c.onclose = () => setTimeout(() => c.el.remove(), 0); c.close(); }
       };
       // The status line only shows when it offers something to press (a
       // result, a wall to confirm, a record being viewed). The turn line is
       // left to the turn glow and seat bars, the room state to the online
       // card; any other one-off message pops up as a short toast.
-      const TURN = /^\S+ 차례( · .*)?$/;
+      const TURN = /^\S+ 차례( · .*)?$|^(\S+ to move|Your turn|To move)( · .*)?$/;
       let said = '', toastEl = null, toastT = 0;
       const toast = text => {
         if (!toastEl) {
@@ -323,8 +369,18 @@
     }
 
   }
-  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', shell, { once: true });
-  else shell();
+  function homeLang() {
+    if (document.body.classList.contains('shell') || document.querySelector('.lang-btn')) return;
+    const h = document.querySelector('header'); if (!h || !window.I18n) return;
+    const lb = document.createElement('button');
+    lb.type = 'button'; lb.className = 'hbtn lang-btn home-lang'; lb.dataset.noI18n = '';
+    lb.textContent = I18n.lang === 'ko' ? 'EN' : '한'; lb.title = I18n.lang === 'ko' ? 'English' : '한국어'; lb.setAttribute('aria-label', lb.title);
+    lb.addEventListener('click', () => I18n.set(I18n.lang === 'ko' ? 'en' : 'ko'));
+    h.appendChild(lb);
+  }
+  const boot = () => { shell(); homeLang(); };
+  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', boot, { once: true });
+  else boot();
 
   // ---------- mode switch gate ----------
   // Entering or leaving an online room throws away the current board before

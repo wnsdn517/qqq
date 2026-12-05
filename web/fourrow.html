@@ -7,6 +7,7 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <meta name="theme-color" content="#0b0d12">
 <link rel="stylesheet" href="../common.css">
+<script src="../i18n.js"></script>
 <script src="../records.js"></script>
 <script src="../fx.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
@@ -18,23 +19,29 @@
 .seat-bar.blk { --c: var(--d1); } .seat-bar.wht { --c: var(--d2); }
 .disc { transform-box: fill-box; transform-origin: center; }
 .disc.p1 { fill: var(--d1); } .disc.p2 { fill: var(--d2); }
-.disc.drop { animation: drop .6s linear both; }
+.disc .ring { fill: none; stroke: rgba(0,0,0,.16); stroke-width: 2; }
+.disc.drop { animation: drop .5s linear both; }
 @keyframes drop {
   0%   { transform: translateY(var(--fall)); animation-timing-function: cubic-bezier(.55, 0, 1, .45); }
-  72%  { transform: translateY(0); animation-timing-function: cubic-bezier(0, .55, .45, 1); }
-  86%  { transform: translateY(-3px); animation-timing-function: ease-in; }
+  78%  { transform: translateY(0); animation-timing-function: cubic-bezier(0, .55, .45, 1); }
+  90%  { transform: translateY(-3px); animation-timing-function: cubic-bezier(.55, 0, 1, .45); }
   100% { transform: translateY(0); }
 }
-.disc.won { stroke: #fff; stroke-width: 4; }
-.disc.faded { opacity: .45; }
-.ghost { opacity: .4; pointer-events: none; }
-.hole { fill: var(--hole); }
-.last { fill: #fff; pointer-events: none; }
+.disc.faded { opacity: .38; transition: opacity .5s ease .5s; }
+.ghost { opacity: .45; pointer-events: none; }
+.slot { fill: var(--hole); }
+.frame { fill: var(--felt); filter: drop-shadow(0 2px 0 rgba(255,255,255,.06)); pointer-events: none; }
+.lip { fill: none; stroke: rgba(0,0,0,.28); stroke-width: 3; pointer-events: none; }
+.winring { fill: none; stroke: #fff; stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; animation: ring .42s cubic-bezier(.23,1,.32,1) both; pointer-events: none; transform: rotate(-90deg); transform-box: fill-box; transform-origin: center; }
+@keyframes ring { to { stroke-dashoffset: 0; } }
+.last { fill: rgba(255,255,255,.85); pointer-events: none; }
+/* the status card sits in the empty drop lane above the frame, never over the discs */
+.board-wrap .status.float { top: 1.5%; bottom: auto; }
 .demos{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin:0 0 14px}
 .demo{margin:0}
 .demo svg{width:100%;height:auto;display:block;border-radius:8px}
 .demo figcaption{font-size:13px;color:var(--dim);margin-top:6px;line-height:1.4}
-@media (prefers-reduced-motion: reduce){ .disc.drop { animation: none; } }
+@media (prefers-reduced-motion: reduce){ .disc.drop { animation: none; } .winring { animation: none; stroke-dashoffset: 0; } }
 </style>
 </head>
 <body class="setup" style="--vt-icon: icon-fourrow; --vt-title: title-fourrow">
@@ -72,7 +79,7 @@
       <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
         <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
       <div class="row setup-only" id="colorRow"><span class="lbl">내 돌</span>
-        <div class="seg" id="colorSeg"><button data-v="1">황 (먼저)</button><button data-v="-1">청 (나중)</button></div></div>
+        <div class="seg" id="colorSeg"><button data-v="1">노랑 (먼저)</button><button data-v="-1">청록 (나중)</button></div></div>
       <p class="setup-note setup-only" id="setupNote" hidden></p>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
@@ -260,7 +267,7 @@ const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
 const R = 6, C = 7;
 const $ = id => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem('four-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('four-' + k, v); } catch {} } };
-const colorName = c => c === 1 ? '황' : '청';
+const colorName = c => c === 1 ? '노랑' : '청록';
 const newBoard = () => new Int8Array(C * R);
 // the lowest empty row of column c, or -1 when the column is full
 const dropRow = (b, c) => { for (let r = 0; r < R; r++) if (!b[c * R + r]) return r; return -1; };
@@ -473,21 +480,36 @@ const cy = r => TOP + (R - 1 - r) * S + S / 2;   // row 0 is the bottom row
 
 function drawBoard(landed) {
   svg.textContent = '';
-  el('rect', { x: 0, y: TOP, width: 490, height: 420, rx: 16, fill: 'var(--felt)' });
   const win = findWin(board), won = new Set((win ? win.cells : []).map(([c, r]) => c * R + r));
+  // back: the dark slot behind the frame
+  el('rect', { x: 8, y: TOP + 6, width: 474, height: 408, rx: 12, class: 'slot' });
+  // discs sit in the slot, behind the frame (a drop falls behind the frame and shows through the holes)
   for (let c = 0; c < C; c++) for (let r = 0; r < R; r++) {
     const i = c * R + r, v = board[i];
-    el('circle', { cx: cx(c), cy: cy(r), r: 30, class: 'hole' });
     if (!v) continue;
     const cls = ['disc', v === 1 ? 'p1' : 'p2'];
-    if (landed && landed[0] === c && landed[1] === r) cls.push('drop');
-    if (won.has(i)) cls.push('won'); else if (win) cls.push('faded');
-    const d = el('circle', { cx: cx(c), cy: cy(r), r: 30, class: cls.join(' ') });
-    if (landed && landed[0] === c && landed[1] === r) d.setAttribute('style', `--fall:${TOP / 2 - cy(r)}px`);
+    const isDrop = landed && landed[0] === c && landed[1] === r;
+    if (isDrop) cls.push('drop');
+    if (win && !won.has(i)) cls.push('faded');
+    const g = el('g', { class: cls.join(' ') });
+    el('circle', { cx: cx(c), cy: cy(r), r: 29 }, g);
+    el('circle', { cx: cx(c), cy: cy(r), r: 20, class: 'ring' }, g);
+    if (isDrop) g.setAttribute('style', `--fall:${TOP / 2 - cy(r)}px`);
   }
-  if (lastMove && !won.size) el('circle', { cx: cx(lastMove[0]), cy: cy(lastMove[1]), r: 5, class: 'last' });
+  // front: the frame with round holes punched out, a lip on every hole
+  let d = `M0 ${TOP}h490v420h-490Z`;
+  for (let c = 0; c < C; c++) for (let r = 0; r < R; r++) d += `M${cx(c) - 30} ${cy(r)}a30 30 0 1 0 60 0a30 30 0 1 0-60 0Z`;
+  el('path', { d, 'fill-rule': 'evenodd', class: 'frame' });
+  for (let c = 0; c < C; c++) for (let r = 0; r < R; r++) el('circle', { cx: cx(c), cy: cy(r), r: 30, class: 'lip' });
+  if (win) win.cells.forEach(([c, r], k) => {
+    const w = el('circle', { cx: cx(c), cy: cy(r), r: 22, class: 'winring', pathLength: 100 });
+    w.style.animationDelay = (0.62 + k * 0.09) + 's';
+  });
+  if (lastMove && !won.size) el('circle', { cx: cx(lastMove[0]), cy: cy(lastMove[1]), r: 4, class: 'last' });
   if (isHumanTurn() && !asking && hoverCol >= 0 && dropRow(board, hoverCol) >= 0) {
-    el('circle', { cx: cx(hoverCol), cy: TOP / 2, r: 30, class: 'disc ghost ' + (turn === 1 ? 'p1' : 'p2') });
+    const g = el('g', { class: 'disc ghost ' + (turn === 1 ? 'p1' : 'p2') });
+    el('circle', { cx: cx(hoverCol), cy: TOP / 2, r: 29 }, g);
+    el('circle', { cx: cx(hoverCol), cy: TOP / 2, r: 20, class: 'ring' }, g);
   }
 }
 function render(landed) {
