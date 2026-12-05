@@ -410,13 +410,23 @@
     function positionKey(s){ const g=toFast(s); return (g.k1 & 0x1fffff) * 4294967296 + (g.k2>>>0); }
 
     // history: positionKey() of every earlier position in this game.
+    // Transposition table kept between searches of one game (opts.keepTT):
+    // what the AI read while the player was thinking (ponder) is still there
+    // when it is asked for its move. Cleared when the settings change.
+    const TT_CAP = 500000;
+    let TTkeep = new Map(), TTkeepKey = '';
     function aiChooseMove(s, timeMs, maxDepth, history, opts){
       opts = Object.assign({rep:true, attack:false, attackWalls:2, defend:true}, opts||{});
       const g=toFast(s);
       const deadline=Date.now()+timeMs;
       const scratch=[new Int16Array(NCELL), new Int16Array(NCELL)];
       const fieldBufs=[], killers=[], hist=new Int32Array(2*228);
-      const TT=new Map();
+      let TT;
+      if(opts.keepTT){
+        const k = JSON.stringify(Object.assign({}, opts, {keepTT:0}));
+        if(k !== TTkeepKey || TTkeep.size > TT_CAP){ TTkeep = new Map(); TTkeepKey = k; }
+        TT = TTkeep;
+      } else TT = new Map();
       let nodes=0, aborted=false, canAbort=false, rootBest=null;
       const fieldsAt = ply => { while(fieldBufs.length<=ply) fieldBufs.push([new Int16Array(NCELL), new Int16Array(NCELL)]); return fieldBufs[ply]; };
       const ttKey = () => (g.k1 & 0x1fffff) * 4294967296 + (g.k2>>>0);
@@ -765,8 +775,27 @@
     scope.aiChooseMove = aiChooseMove;
     scope.positionKey = positionKey;
     if(typeof WorkerGlobalScope!=='undefined' && scope instanceof WorkerGlobalScope){
+      // Pondering: {ponder:{s, history, opts, time}} searches the player's
+      // position in short slices (so requests still get through) until the
+      // time is up, the table is full or {ponder:null} / an AI move request
+      // (opts.keepTT) ends it. Other requests (analysis, hints) run in between.
+      let ponder = null;
+      const ponderSlice = () => {
+        const p = ponder;
+        if(!p) return;
+        if(Date.now() > p.until || TTkeep.size > TT_CAP*0.9){ ponder = null; return; }
+        aiChooseMove(p.s, 400, 30, p.history, Object.assign({}, p.opts, {keepTT:true}));
+        setTimeout(ponderSlice, 0);
+      };
       scope.onmessage = e => {
-        const {id, s, time, depth, history, opts} = e.data;
+        const d = e.data;
+        if('ponder' in d){
+          ponder = d.ponder ? Object.assign({until: Date.now() + d.ponder.time}, d.ponder) : null;
+          if(ponder) setTimeout(ponderSlice, 0);
+          return;
+        }
+        const {id, s, time, depth, history, opts} = d;
+        if(opts && opts.keepTT) ponder = null;
         const mv = aiChooseMove(s, time, depth, history, opts);
         scope.postMessage({id, mv, info: scope.lastSearch});
       };
@@ -873,7 +902,9 @@
   // 2/4 and 1/4), and 4/6 vs the previous hard.
   const WALLS_IN_HAND = [0,25,48,68,85,99,110,118,124,128,130];
   const AI_LEVELS = { easy:{time:250, depth:2}, normal:{time:600, depth:6, opts:{wallTable:WALLS_IN_HAND}},
-    hard:{time:6000, depth:30, opts:{even:true, wallTable:WALLS_IN_HAND}} };
+    // hard thinks on the player's time too (keepTT + ponder): 1.5 s with pondering beat 3 s without
+    // 22/32, so 3.5 s here plays at least as well as the old 6 s with about half the wait
+    hard:{time:3500, depth:30, opts:{even:true, keepTT:true, wallTable:WALLS_IN_HAND}} };
   const LEVEL_NAME = {easy:'쉬움', normal:'보통', hard:'강함'};
   // Elo against the AI. Level ratings come from engine-vs-engine matches;
   // your rating starts at 1000 and moves like chess Elo. Undo / hint / changing
@@ -999,7 +1030,9 @@
     const before = mine(a.p0), after = mine(b.p0), d = after - before;
     const best = sameMove(a.best, mv);
     let nag = '';
-    if(d <= -0.25) nag = '??';
+    // the engine's own choice is never marked as a mistake (search noise between two depths is not a blunder)
+    if(best && d < 0) nag = '';
+    else if(d <= -0.25) nag = '??';
     else if(d <= -0.12) nag = '?';
     else if(d <= -0.06) nag = '?!';
     else if(best && d >= 0.2) nag = '!!';
@@ -1012,7 +1045,8 @@
   function analyze(){
     if(gameOver){ noteFinal(); return; }
     const at = posHistory.length;
-    requestAiMove(cloneState(state), {time: 350, depth: 30}, posHistory.slice(), () => at!==posHistory.length).then(({mv, info}) => {
+    // same evaluation as the AI levels, so a mark agrees with how the AI itself plays
+    requestAiMove(cloneState(state), {time: 450, depth: 30, opts: {wallTable: WALLS_IN_HAND}}, posHistory.slice(), () => at!==posHistory.length).then(({mv, info}) => {
       if(at!==posHistory.length || !info) return;
       winP0 = keepProof(at, winChance(info.score, state.turn));
       noteEval(at, winP0, mv);
@@ -1606,7 +1640,7 @@
   // A fresh board for the current mode: no pending AI reply, no history view.
   function resetBoard(quiet){
     view = null; liveState = null;
-    aiTok++; aiThinking = false;
+    aiTok++; aiThinking = false; stopPonder();
     state = newState(); gameOver = false; pendingWall = null; posHistory = []; lastMove = null;
     moveList = []; nags = []; evals = []; hintMove = null; badWall = null; asking = null;
     setToast(''); notice = '';
@@ -1622,6 +1656,9 @@
     finally { loading = false; }
     refreshLegalWalls(); refreshAll();
   }
+  function stopPonder(){ if(aiWorker) aiWorker.postMessage({ponder: null}); }
+  // a hidden tab does not burn the battery thinking ahead
+  document.addEventListener('visibilitychange', () => { if(document.hidden) stopPonder(); });
   function scheduleAiTurn(){
     if(mode !== 'ai' || gameOver || view || state.turn !== aiSeat()) return;
     aiThinking = true;
@@ -1633,13 +1670,16 @@
       aiThinking = false;
       if(info){ winP0 = keepProof(histLen, winChance(info.score, aiSeat())); noteEval(histLen, winP0, mv); }
       if(mv) play(encodeMove(mv)); else refreshAll();
+      // think on the player's time: the next answer starts from what was read meanwhile
+      if(aiLevel.opts?.keepTT && !gameOver && state.turn === mySeat && aiWorker)
+        aiWorker.postMessage({ponder: {s: cloneState(state), history: posHistory.slice(), opts: aiLevel.opts, time: 20000}});
     });
   }
   // settings card (body.setup): no game runs (no AI move, no timer) until 시작
   function isSetup(){ return document.body.classList.contains('setup'); }
   function setSetupNote(t){ const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
   function toSetup(){
-    aiTok++; aiThinking = false; setSetupNote('');
+    aiTok++; aiThinking = false; stopPonder(); setSetupNote('');
     resetBoard(true);                                   // state now; the board is drawn inside the transition
     Setup.enter(() => { syncControls(); refreshLegalWalls(); refreshAll(); });
   }
@@ -1694,7 +1734,7 @@
     view.n = n;
     const at = stateAfter(view.codes, n);
     state = at.state; lastMove = at.last;
-    aiTok++; aiThinking = false; hintMove = null; pendingWall = null;
+    aiTok++; aiThinking = false; stopPonder(); hintMove = null; pendingWall = null;
     refreshLegalWalls(); refreshAll();
   }
   function openReplay(rec){
@@ -1712,7 +1752,7 @@
     if(!liveState) return toSetup();                    // no game was parked: back to the settings card
     state = liveState.state; lastMove = liveState.lastMove;
     liveState = null;
-    aiTok++; aiThinking = false;
+    aiTok++; aiThinking = false; stopPonder();
     refreshLegalWalls(); refreshAll();
     if(mode === 'ai' && !gameOver && state.turn === aiSeat()) scheduleAiTurn();
   }
