@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>구슬 뽑기</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js"></script>
+<script src="../records.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%231d2433'/%3E%3Ccircle cx='22' cy='18' r='7' fill='%23ffb547'/%3E%3Ccircle cx='40' cy='30' r='7' fill='%235b93ff'/%3E%3Ccircle cx='26' cy='46' r='7' fill='%23ff5d7a'/%3E%3C/svg%3E">
+<style>
+/* page-specific only: generic chrome lives in ../common.css */
+.board-wrap { aspect-ratio: 3 / 4; border-radius: 14px; overflow: hidden; background: #10141c; }
+#board { display: block; width: 100%; height: 100%; touch-action: pan-y; }
+body.setup .board-wrap { opacity: 1; filter: none; }
+.mrow { display: flex; flex-direction: column; gap: 6px; }
+.mhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mlbl { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; }
+.mcount { font-size: var(--fs-sm); color: var(--dim); font-variant-numeric: tabular-nums; }
+#names { width: 100%; box-sizing: border-box; min-height: 84px; resize: vertical; font: inherit; font-size: 15px; line-height: 1.45;
+  color: var(--ink); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md); padding: 8px 10px; }
+#names:focus { outline: 2px solid var(--p1); outline-offset: -1px; }
+.rankrow { display: flex; gap: 8px; align-items: center; }
+.rankrow .seg { flex: 1; }
+#rankN { width: 64px; font: inherit; font-size: 15px; text-align: center; color: var(--ink); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md); padding: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; min-height: 34px; }
+.chip-s { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px 0 10px; border-radius: 15px; border: 0;
+  background: var(--surface-2); color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  animation: chipIn .22s var(--ease-out) both; }
+.chip-s i { font-style: normal; color: var(--dim); font-size: 15px; line-height: 1; width: 18px; text-align: center; }
+.chip-s:hover i { color: var(--danger); }
+.chip-s b { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+@keyframes chipIn { from { opacity: 0; transform: translateY(4px); } }
+.adds { display: flex; flex-wrap: wrap; gap: 6px; }
+.adds button { height: 30px; padding: 0 10px; border-radius: 15px; border: 1px dashed var(--line); background: none; color: var(--dim); font: inherit; font-size: 13px; cursor: pointer; }
+.adds button:hover { color: var(--ink); border-color: var(--dim); }
+.mini { height: 30px; padding: 0 10px; border-radius: 8px; border: 0; background: var(--surface-2); color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.mini:hover { background: var(--line); }
+.seedline { display: flex; gap: 6px; align-items: center; }
+.seedline code { flex: 1; font-size: 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.moves-list li .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+.moves-list li.win { color: var(--p2); font-weight: 700; }
+.credit { font-size: 12px; color: var(--dim); }
+.credit a { color: inherit; }
+</style>
+</head>
+<body class="setup" style="--vt-icon: icon-marble; --vt-title: title-marble">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#1d2433"/><circle cx="22" cy="18" r="7" fill="#ffb547"/><circle cx="40" cy="30" r="7" fill="#5b93ff"/><circle cx="26" cy="46" r="7" fill="#ff5d7a"/></svg></a>
+    <h1>구슬 뽑기</h1>
+  </header>
+
+  <div class="game">
+    <div class="board-wrap"><canvas id="board" role="img" aria-label="구슬 코스"></canvas></div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only">
+        <button class="btn grow" id="newBtn">새 설정</button>
+      </div>
+      <div class="mrow setup-only">
+        <div class="mhead"><span class="mlbl">참가자</span><span class="mcount" id="nameCount"></span></div>
+        <textarea id="names" spellcheck="false" placeholder="이름을 쉼표나 줄바꿈으로 나눠 적어요. 이름*3 은 구슬 3개"></textarea>
+      </div>
+      <div class="mrow setup-only">
+        <span class="mlbl">당첨</span>
+        <div class="rankrow">
+          <div class="seg" id="pickSeg"><button data-v="first">1등</button><button data-v="last">꼴등</button><button data-v="n">N등</button></div>
+          <input id="rankN" type="number" min="1" value="2" inputmode="numeric" aria-label="당첨 순위" hidden>
+        </div>
+      </div>
+      <div class="mrow setup-only">
+        <div class="mhead"><span class="mlbl">맵 구간 (위에서 아래로)</span><button class="mini" id="rollBtn">무작위 맵</button></div>
+        <div class="chips" id="seqChips"></div>
+        <div class="adds" id="addRow"></div>
+        <div class="seedline"><code id="seedText"></code><button class="mini" id="reseedBtn" title="구간은 그대로 두고 배치만 바꿔요">배치 바꾸기</button></div>
+      </div>
+      <button class="btn primary big setup-only" id="startBtn">굴리기</button>
+    </section>
+    <section class="panel moves" aria-label="도착 순서">
+      <div class="moves-head"><h3>도착 순서</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
+      <p>참가자 이름을 적고 굴리기를 누르면 사람마다 구슬 하나가 코스 위에서 떨어져요. 정한 순위로 결승선에 들어온 구슬이 당첨이에요.</p>
+      <p>이름 뒤에 <b>*3</b>을 붙이면 그 사람 구슬이 3개가 돼요. 그중 하나라도 정한 순위에 들어오면 당첨이에요.</p>
+      <p>맵은 구간을 이어 붙여 만들어요. 구간을 눌러 빼고, 아래 버튼으로 원하는 구간을 더하세요. 배치 바꾸기는 같은 구간 순서로 핀과 장애물 위치만 새로 정해요. 만든 맵은 주소에 담겨 그대로 공유돼요.</p>
+      <p class="credit">구슬 뽑기 아이디어: <a href="https://github.com/lazygyu/roulette" target="_blank" rel="noopener">lazygyu/roulette</a> (MIT). 이 페이지의 물리와 맵 생성은 새로 만든 코드예요.</p>
+    </details>
+  </aside>
+</div>
+
+<script>
+/*ENGINE*/
+// ---------- course: sections stacked top to bottom, built from a seed ----------
+const W = 20;                           // course width in world units (y grows downward)
+const SECTIONS = {
+  pegs:     { name: '핀',       c: '#9aa7bd' },
+  funnel:   { name: '깔때기',   c: '#ffb547' },
+  spinners: { name: '회전 막대', c: '#5b93ff' },
+  zigzag:   { name: '지그재그', c: '#4ade80' },
+  bumpers:  { name: '범퍼',     c: '#ff5d7a' },
+  windmill: { name: '풍차',     c: '#c084fc' },
+  lanes:    { name: '갈림길',   c: '#2bb3a6' },
+  sliders:  { name: '흔들판',   c: '#f59e0b' },
+  stairs:   { name: '계단',     c: '#e07a5f' },
+};
+const KEYS = Object.keys(SECTIONS);
+
+function rngOf(seed) {                  // mulberry32
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+function buildCourse(seq, seed) {
+  const R = rngOf(seed), rnd = (a, b) => a + R() * (b - a), pick = a => a[Math.floor(R() * a.length)];
+  const segs = [], pegs = [], kins = [], bands = [];
+  const seg = (ax, ay, bx, by, o = {}) => segs.push({ ax, ay, bx, by, t: o.t ?? 0.12, e: o.e ?? 0.35, kind: o.kind || 'wall' });
+  const peg = (x, y, r, o = {}) => pegs.push({ x, y, r, e: o.e ?? 0.45, bump: o.bump || 0 });
+  const rot = (cx, cy, L, w, o = {}) => kins.push({ k: 'rot', cx, cy, L, w, a0: o.a0 ?? R() * Math.PI, cross: !!o.cross, t: 0.15, e: 0.4 });
+  const slide = (cx, cy, half, ang, amp, f, ph) => kins.push({ k: 'slide', cx, cy, half, ang, amp, f, ph, t: 0.13, e: 0.35 });
+
+  const G = {
+    pegs(y0) {
+      const rows = 5 + Math.floor(R() * 4), sp = rnd(2.1, 2.8), dy = rnd(1.5, 1.9);
+      for (let i = 0; i < rows; i++) {
+        const off = (i % 2) * sp / 2 + rnd(-.15, .15);
+        for (let x = 1.0 + off; x < W - 0.7; x += sp) peg(x, y0 + 1.4 + i * dy, 0.2);
+      }
+      return rows * dy + 1.6;
+    },
+    funnel(y0) {
+      const g = rnd(2.6, 4), cx = rnd(6.5, 13.5), wl = cx - g / 2, wr = W - cx - g / 2;
+      const d = Math.max(rnd(4.5, 6.5), 0.55 * Math.max(wl, wr));
+      seg(0, y0 + 0.5, cx - g / 2, y0 + 0.5 + d);
+      seg(W, y0 + 0.5, cx + g / 2, y0 + 0.5 + d);
+      rot(cx, y0 + 0.5 + d - 1.7, Math.min(1.25, g / 2 - 0.1), (R() < .5 ? -1 : 1) * rnd(2.5, 3.5));
+      return d + 3;
+    },
+    spinners(y0) {
+      const rows = 2 + Math.floor(R() * 2);
+      for (let i = 0; i < rows; i++) {
+        const n = pick([2, 3, 3, 4]), sp = W / n, L = Math.min(sp / 2 - 0.55, 3.3);
+        const dir = R() < .5 ? -1 : 1;
+        for (let j = 0; j < n; j++) rot(sp * (j + .5) + (i % 2 ? rnd(-.3, .3) : 0), y0 + 2.4 + i * 4.2, L, dir * (j % 2 ? -1 : 1) * rnd(1.4, 3), { cross: R() < .25 && L < 2.6 });
+      }
+      return rows * 4.2 + 1.4;
+    },
+    zigzag(y0) {
+      const n = 3 + Math.floor(R() * 3), gapX = rnd(2.8, 3.6), drop = rnd(3.3, 4), dy = drop + rnd(1.1, 1.5);
+      const first = R() < .5;
+      for (let i = 0; i < n; i++) {
+        const y = y0 + 1 + i * dy, l = (i % 2 === 0) === first;
+        if (l) seg(0, y, W - gapX, y + drop); else seg(W, y, gapX, y + drop);
+      }
+      return n * dy + drop + 0.6;
+    },
+    bumpers(y0) {
+      const H = rnd(11, 14), n = 5 + Math.floor(R() * 4), placed = [];
+      for (let tries = 0; placed.length < n && tries < 400; tries++) {
+        const r = rnd(0.6, 1.3), x = rnd(r + 1.3, W - r - 1.3), y = y0 + rnd(r + 1, H - r - 1);
+        if (placed.every(p => Math.hypot(p.x - x, p.y - y) > p.r + r + 1.6)) placed.push({ x, y, r });
+      }
+      for (const p of placed) peg(p.x, p.y, p.r, { e: 0.6, bump: 5 });
+      return H;
+    },
+    windmill(y0) {
+      seg(0, y0 + 0.6, 3.2, y0 + 2.8); seg(W, y0 + 0.6, W - 3.2, y0 + 2.8);
+      if (R() < .5) { rot(W / 2, y0 + 7, 5.4, (R() < .5 ? -1 : 1) * rnd(0.9, 1.4), { cross: true }); return 13; }
+      const dir = R() < .5 ? -1 : 1;
+      rot(5.6, y0 + 6, 3.6, dir * rnd(1, 1.6), { cross: true });
+      rot(W - 5.6, y0 + 6, 3.6, -dir * rnd(1, 1.6), { cross: true });
+      return 11;
+    },
+    lanes(y0) {
+      const k = pick([3, 3, 4]), lw = W / k, len = rnd(9, 12), top = y0 + 1.5;
+      for (let i = 1; i < k; i++) seg(i * lw, top, i * lw, top + len, { t: 0.1 });
+      const kinds = ['pegs', 'ramps', 'spin', 'open'];
+      for (let i = 0; i < k; i++) {
+        const x0 = i * lw, kind = pick(kinds);
+        if (kind === 'pegs') for (let r = 0; r < 5; r++) { const off = (r % 2) * 0.9; for (let x = x0 + 0.9 + off; x < x0 + lw - 0.6; x += 1.8) peg(x, top + 1.5 + r * 1.8, 0.18); }
+        else if (kind === 'ramps') for (let r = 0; r < 4; r++) { const y = top + 0.8 + r * 2.5; if (r % 2) seg(x0 + lw, y, x0 + 1.5, y + 1.3); else seg(x0, y, x0 + lw - 1.5, y + 1.3); }
+        else if (kind === 'spin') { rot(x0 + lw / 2, top + len * 0.35, lw / 2 - 0.55, rnd(2, 3.5) * (R() < .5 ? -1 : 1)); rot(x0 + lw / 2, top + len * 0.75, lw / 2 - 0.55, rnd(2, 3.5) * (R() < .5 ? -1 : 1)); }
+      }
+      return len + 3;
+    },
+    sliders(y0) {
+      const rows = 3 + Math.floor(R() * 2);
+      for (let i = 0; i < rows; i++) {
+        const y = y0 + 1.8 + i * 3.3, ang = (i % 2 ? 1 : -1) * rnd(0.18, 0.3), f = rnd(0.8, 1.5);
+        slide(5, y, 2, ang, 1.8, f, rnd(0, 6.28));
+        slide(15, y, 2, -ang, 1.8, f * rnd(0.8, 1.2), rnd(0, 6.28));
+        if (R() < .6) peg(10, y + 1.2, 0.22);
+      }
+      return rows * 3.3 + 1.6;
+    },
+    stairs(y0) {
+      // each step tilts the way the stairs run; a step's low end never sits near a wall (no pockets)
+      const n = 5 + Math.floor(R() * 3), w = rnd(4, 5.5), dy = 1.9, drop = 1.1, gap = 1.6;
+      let dir = R() < .5 ? 1 : -1, x = dir > 0 ? 0 : W - w;
+      for (let i = 0; i < n; i++) {
+        const y = y0 + 1 + i * dy;
+        if (dir > 0) seg(x, y, x + w, y + drop); else seg(x + w, y, x, y + drop);
+        const nx = x + dir * rnd(2.4, 3.4);
+        if (dir > 0 && nx + w > W - gap) { dir = -1; x = W - w; }
+        else if (dir < 0 && nx < gap) { dir = 1; x = 0; }
+        else x = nx;
+      }
+      return n * dy + 2;
+    },
+  };
+
+  let y = 1.5;
+  for (const key of seq) {
+    if (!G[key]) continue;
+    const h = G[key](y);
+    bands.push({ key, y0: y, y1: y + h });
+    y += h + 0.8;
+  }
+  const finish = y + 2;
+  seg(0, -30, 0, finish + 6, { t: 0.2 }); seg(W, -30, W, finish + 6, { t: 0.2 });
+  return { segs, pegs, kins, bands, finish, length: finish };
+}
+
+function randomSeq(n, R = Math.random) {
+  const s = [];
+  while (s.length < n) { const k = KEYS[Math.floor(R() * KEYS.length)]; if (k !== s[s.length - 1]) s.push(k); }
+  return s;
+}
+
+// ---------- physics: circles against thick segments, pegs and moving bars ----------
+function makeSim(course, entries, opt = {}) {
+  const N = entries.length, rad = N > 80 ? 0.24 : N > 40 ? 0.28 : 0.32;
+  const rand = opt.rand || Math.random, GRAV = 16, VMAX = 24, BAND = 2;
+  const { segs, pegs, kins, finish } = course;
+  // static broadphase: horizontal bands of BAND units
+  const nb = Math.ceil((finish + 40) / BAND), OFF = 32;
+  const bucket = Array.from({ length: nb }, () => ({ s: [], p: [], k: [] }));
+  const put = (lo, hi, key, v) => { for (let b = Math.max(0, Math.floor((lo + OFF) / BAND)); b <= Math.min(nb - 1, Math.floor((hi + OFF) / BAND)); b++) bucket[b][key].push(v); };
+  for (const s of segs) put(Math.min(s.ay, s.by) - s.t, Math.max(s.ay, s.by) + s.t, 's', s);
+  for (const p of pegs) put(p.y - p.r, p.y + p.r, 'p', p);
+  for (const k of kins) { const L = k.k === 'rot' ? k.L : k.half + k.amp; put(k.cy - L - k.t, k.cy + L + k.t, 'k', k); }
+
+  // start box above the course, order shuffled every run
+  const order = entries.map((e, i) => i);
+  for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  const cols = Math.max(1, Math.floor((W - 1.2) / (rad * 2.3)));
+  const ms = order.map((ei, n) => {
+    const c = n % cols, r = Math.floor(n / cols);
+    return { id: ei, x: 0.6 + rad + c * rad * 2.3 + rand() * 0.05, y: -0.4 - rad - r * rad * 2.3, vx: (rand() - .5) * 0.4, vy: 0, done: false, best: -99, stuckT: 0, shakes: 0 };
+  });
+  const sim = { t: 0, ms, rad, gate: true, finished: [], nudges: 0, course };
+
+  function kinSegs(k, t) {
+    if (k.k === 'rot') {
+      const a = k.a0 + k.w * t, out = [];
+      for (const aa of k.cross ? [a, a + Math.PI / 2] : [a]) { const c = Math.cos(aa) * k.L, s = Math.sin(aa) * k.L; out.push([k.cx - c, k.cy - s, k.cx + c, k.cy + s]); }
+      return out;
+    }
+    const dx = k.amp * Math.sin(k.f * t + k.ph), c = Math.cos(k.ang) * k.half, s = Math.sin(k.ang) * k.half;
+    return [[k.cx + dx - c, k.cy - s, k.cx + dx + c, k.cy + s]];
+  }
+  sim.kinSegs = kinSegs;
+  function kinVel(k, t, px, py) {
+    if (k.k === 'rot') return [-k.w * (py - k.cy), k.w * (px - k.cx)];
+    return [k.amp * k.f * Math.cos(k.f * t + k.ph), 0];
+  }
+  function hit(m, nx, ny, pen, e, wvx, wvy, bump) {
+    m.x += nx * pen; m.y += ny * pen;
+    let rvx = m.vx - wvx, rvy = m.vy - wvy;
+    const vn = rvx * nx + rvy * ny;
+    if (vn < 0) {
+      rvx -= (1 + e) * vn * nx; rvy -= (1 + e) * vn * ny;
+      const tx = rvx - (rvx * nx + rvy * ny) * nx, ty = rvy - (rvx * nx + rvy * ny) * ny;
+      rvx -= tx * 0.002; rvy -= ty * 0.002;
+      if (bump && vn < -1) { rvx += nx * bump; rvy += ny * bump; }
+    }
+    m.vx = rvx + wvx; m.vy = rvy + wvy;
+  }
+  function vsSeg(m, ax, ay, bx, by, th, e, wv, k, t) {
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    let u = l2 ? ((m.x - ax) * dx + (m.y - ay) * dy) / l2 : 0; u = u < 0 ? 0 : u > 1 ? 1 : u;
+    const qx = ax + u * dx, qy = ay + u * dy;
+    let nx = m.x - qx, ny = m.y - qy; const d = Math.hypot(nx, ny), lim = rad + th;
+    if (d >= lim) return;
+    if (d < 1e-6) { nx = -dy; ny = dx; const L = Math.hypot(nx, ny) || 1; nx /= L; ny /= L; } else { nx /= d; ny /= d; }
+    const [wvx, wvy] = wv ? kinVel(k, t, qx, qy) : [0, 0];
+    hit(m, nx, ny, lim - d, e, wvx, wvy, 0);
+  }
+
+  const SUB = 4, DT = 1 / 240;
+  const grid = new Map();
+  function step() {
+    const t = sim.t;
+    const live = ms.filter(m => !m.done);
+    for (const m of live) {
+      m.vy += GRAV * DT;
+      const sp = Math.hypot(m.vx, m.vy); if (sp > VMAX) { m.vx *= VMAX / sp; m.vy *= VMAX / sp; }
+      m.x += m.vx * DT; m.y += m.vy * DT;
+      if (sim.gate && m.y + rad > 0 && m.y < 0.6) hit(m, 0, -1, m.y + rad, 0.1, 0, 0, 0);
+      const b = bucket[Math.max(0, Math.min(nb - 1, Math.floor((m.y + OFF) / BAND)))];
+      for (const s of b.s) vsSeg(m, s.ax, s.ay, s.bx, s.by, s.t, s.e, false);
+      for (const p of b.p) {
+        let nx = m.x - p.x, ny = m.y - p.y; const d = Math.hypot(nx, ny), lim = rad + p.r;
+        if (d < lim && d > 1e-6) { nx /= d; ny /= d; hit(m, nx, ny, lim - d, p.e, 0, 0, p.bump); }
+      }
+      for (const k of b.k) for (const s of kinSegs(k, t)) vsSeg(m, s[0], s[1], s[2], s[3], k.t, k.e, true, k, t);
+      if (m.x < rad) { m.x = rad; if (m.vx < 0) m.vx *= -0.3; }
+      if (m.x > W - rad) { m.x = W - rad; if (m.vx > 0) m.vx *= -0.3; }
+    }
+    // marble against marble: uniform grid of one diameter
+    grid.clear();
+    const cs = rad * 2;
+    for (const m of live) { const key = Math.floor(m.x / cs) * 100003 + Math.floor((m.y + OFF) / cs); let a = grid.get(key); if (!a) grid.set(key, a = []); a.push(m); }
+    for (const m of live) {
+      const gx = Math.floor(m.x / cs), gy = Math.floor((m.y + OFF) / cs);
+      for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) {
+        const a = grid.get((gx + ox) * 100003 + gy + oy); if (!a) continue;
+        for (const o of a) {
+          if (o === m || o.id < m.id) continue;
+          let nx = o.x - m.x, ny = o.y - m.y; const d = Math.hypot(nx, ny);
+          if (d >= cs || d < 1e-6) continue;
+          nx /= d; ny /= d; const pen = (cs - d) / 2;
+          m.x -= nx * pen; m.y -= ny * pen; o.x += nx * pen; o.y += ny * pen;
+          const vn = (o.vx - m.vx) * nx + (o.vy - m.vy) * ny;
+          if (vn < 0) { const j = -(1 + 0.55) * vn / 2; m.vx -= j * nx; m.vy -= j * ny; o.vx += j * nx; o.vy += j * ny; }
+        }
+      }
+    }
+    sim.t += DT;
+    for (const m of live) {
+      if (m.y > finish) { m.done = true; m.at = sim.t; sim.finished.push(m); continue; }
+      // a marble that makes no progress for a while gets a shake
+      // (a few shakes in a row without progress: lift it out of the pocket)
+      if (m.y > m.best + 0.25) { m.best = m.y; m.stuckT = 0; m.shakes = 0; }
+      else if (!sim.gate && (m.stuckT += DT) > 3) {
+        if (++m.shakes > 2) { m.y -= 1.2; m.x = Math.max(rad, Math.min(W - rad, m.x + (rand() - .5) * 3)); m.shakes = 0; }
+        m.vx += (rand() - .5) * 8; m.vy -= 5 + rand() * 3; m.stuckT = 0; m.best = m.y; sim.nudges++;
+      }
+    }
+  }
+  sim.advance = sec => { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) step(); };
+  sim.open = () => { sim.gate = false; };
+  return sim;
+}
+/*END*/
+
+// ---------- page ----------
+const $ = id => document.getElementById(id);
+const store = { get: (k, d) => { try { return localStorage.getItem('qqq-marble-' + k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('qqq-marble-' + k, v); } catch {} } };
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+let seq, seed, pickMode = store.get('pick', 'first'), course, sim = null, entries = [], people = [], winner = null, running = false;
+let cam = { y: -6 }, lastT = 0, slow = 1, finishedShown = 0, previewT = 0;
+
+function parseNames(text) {
+  const out = [];
+  for (let raw of text.split(/[,\n]/)) {
+    raw = raw.trim(); if (!raw) continue;
+    const m = raw.match(/^(.*?)\s*[*xX×]\s*(\d+)$/);
+    const name = (m ? m[1] : raw).trim().slice(0, 20), n = m ? Math.min(50, +m[2]) : 1;
+    if (!name) continue;
+    for (let i = 0; i < n && out.length < 200; i++) out.push(name);
+  }
+  return out;
+}
+function colorOf(i, n) { return `hsl(${Math.round((i * 137.508) % 360)} ${n > 24 ? 72 : 78}% ${i % 3 === 1 ? 64 : 58}%)`; }
+
+// map state lives in the address (#m=seed.keys) so a map can be shared; names never go there
+function encodeMap() { return seed.toString(36) + '.' + seq.map(k => KEYS.indexOf(k).toString(36)).join(''); }
+function decodeMap(s) {
+  const m = /^([0-9a-z]+)\.([0-9a-z]+)$/.exec(s || ''); if (!m) return null;
+  const q = [...m[2]].map(c => KEYS[parseInt(c, 36)]).filter(Boolean);
+  return q.length ? { seed: parseInt(m[1], 36) >>> 0, seq: q.slice(0, 20) } : null;
+}
+function newSeed() { return (Math.random() * 2 ** 31) >>> 0; }
+function loadMap() {
+  const h = decodeMap((location.hash.match(/m=([^&]+)/) || [])[1]) || decodeMap(store.get('map', ''));
+  if (h) { seq = h.seq; seed = h.seed; } else { seed = newSeed(); seq = randomSeq(7, rngOf(seed ^ 0x9e37)); }
+}
+function saveMap() {
+  const code = encodeMap();
+  store.set('map', code);
+  history.replaceState(null, '', '#m=' + code);
+  $('seedText').textContent = '#' + code;
+}
+function rebuild() { course = buildCourse(seq, seed); saveMap(); renderChips(); if (!running) previewSim(); }
+
+function renderChips() {
+  const box = $('seqChips'); box.textContent = '';
+  seq.forEach((k, i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip-s'; b.style.setProperty('--c', SECTIONS[k].c);
+    b.title = '빼기'; b.innerHTML = '<b></b><span></span><i aria-hidden="true">×</i>';
+    b.querySelector('span').textContent = SECTIONS[k].name;
+    b.onclick = () => { if (seq.length <= 1) return; seq.splice(i, 1); rebuild(); };
+    box.appendChild(b);
+  });
+}
+function renderAdds() {
+  const box = $('addRow'); box.textContent = '';
+  for (const k of KEYS) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = '+ ' + SECTIONS[k].name;
+    b.onclick = () => { if (seq.length >= 20) return; seq.push(k); rebuild(); previewT = 1e9; };
+    box.appendChild(b);
+  }
+}
+function syncPick() {
+  for (const b of $('pickSeg').children) b.setAttribute('aria-pressed', b.dataset.v === pickMode);
+  $('rankN').hidden = pickMode !== 'n';
+}
+function syncNames() {
+  const list = parseNames($('names').value), uniq = new Set(list).size;
+  $('nameCount').textContent = list.length ? (uniq === list.length ? `${list.length}명` : `${uniq}명 · 구슬 ${list.length}개`) : '';
+  $('startBtn').disabled = list.length < 2;
+}
+
+// the preview in setup: the course with marbles waiting in the start box
+function previewSim() {
+  const list = parseNames($('names').value);
+  people = [...new Set(list)];
+  entries = list.map(n => ({ name: n, color: colorOf(people.indexOf(n), people.length) }));
+  sim = makeSim(course, entries.length ? entries : [{ name: '', color: '#888' }]);
+  if (!entries.length) sim.ms.length = 0;
+}
+
+function targetRank() {
+  const n = entries.length;
+  if (pickMode === 'first') return 1;
+  if (pickMode === 'last') return n;
+  return Math.max(1, Math.min(n, Math.floor(+$('rankN').value) || 1));
+}
+
+function start() {
+  const list = parseNames($('names').value);
+  if (list.length < 2) return;
+  store.set('names', $('names').value); store.set('pick', pickMode);
+  running = true; winner = null; finishedShown = 0; slow = 1;
+  previewSim();
+  $('moveList').textContent = ''; $('moveCount').textContent = '';
+  document.body.classList.remove('setup');
+  cam.y = -course.finish * 0 - 6;
+  setStatus(`${entries.length}개 구슬 출발 준비`);
+  setTimeout(() => { if (running && sim) { sim.open(); setStatus('굴러가는 중'); } }, reduce ? 200 : 900);
+}
+function setStatus(text, btns = []) {
+  $('statusText').textContent = text;
+  const sb = $('statusBtns'); sb.textContent = '';
+  for (const [label, fn, primary] of btns) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; sb.appendChild(b); }
+}
+function toSetup() { running = false; winner = null; document.body.classList.add('setup'); setStatus(''); previewSim(); }
+
+function onFinish() {
+  const need = targetRank();
+  while (finishedShown < sim.finished.length) {
+    const m = sim.finished[finishedShown++], e = entries[m.id];
+    const li = document.createElement('li');
+    li.innerHTML = '<span class="sw"></span>'; li.querySelector('.sw').style.setProperty('--c', e.color);
+    li.append(`${finishedShown}등 · ${e.name}`);
+    if (finishedShown === need) li.classList.add('win');
+    $('moveList').appendChild(li);
+    $('moveCount').textContent = `${finishedShown}/${entries.length}`;
+    if (finishedShown === need && !winner) declare(e);
+  }
+  // 꼴등: once everyone else is in, the last marble on the course is decided
+  if (!winner && need === entries.length && sim.finished.length === entries.length - 1) {
+    const m = sim.ms.find(m => !m.done); if (m) declare(entries[m.id], true);
+  }
+}
+function declare(e, early) {
+  winner = e;
+  setStatus(`당첨: ${e.name}`, [['다시 굴리기', () => start(), true], ['설정', toSetup]]);
+  window.Fx?.celebrate?.();
+  if (window.Fx?.sound) Fx.sound.play('win');
+}
+
+// ---------- drawing ----------
+const cv = $('board'), ctx = cv.getContext('2d');
+let VW = W + 3.2, scale = 1, cw = 0, ch = 0;
+function fit() {
+  const r = cv.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1);
+  if (!r.width) return;
+  cw = r.width; ch = r.height;
+  cv.width = Math.round(cw * d); cv.height = Math.round(ch * d);
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  scale = cw / VW;
+}
+new ResizeObserver(fit).observe(cv);
+
+function focusY() {
+  const live = sim.ms.filter(m => !m.done);
+  if (!live.length) return course.finish;
+  live.sort((a, b) => b.y - a.y);
+  const need = targetRank(), k = need - sim.finished.length - 1;
+  return live[Math.max(0, Math.min(live.length - 1, k))].y;
+}
+
+function draw(dt) {
+  if (!cw) fit();
+  const viewH = ch / scale;
+  let ty;
+  if (running) ty = winner ? course.finish - viewH * 0.55 : focusY() - viewH * 0.42;
+  else { previewT += dt; const span = Math.max(1, course.finish - viewH + 8), p = (Math.sin(previewT * 0.12 - Math.PI / 2) + 1) / 2; ty = -6 + p * span; }
+  ty = Math.max(-viewH * 0.35 - 2, Math.min(course.finish + 3 - viewH, ty));
+  cam.y += (ty - cam.y) * (running ? Math.min(1, dt * 5) : 1);
+
+  ctx.fillStyle = '#10141c'; ctx.fillRect(0, 0, cw, ch);
+  ctx.save(); ctx.scale(scale, scale); ctx.translate(0.2, -cam.y);
+  const top = cam.y - 1, bot = cam.y + viewH + 1;
+  // section tints
+  for (const b of course.bands) { if (b.y1 < top || b.y0 > bot) continue; ctx.fillStyle = SECTIONS[b.key].c + '0d'; ctx.fillRect(0, b.y0 - 0.4, W, b.y1 - b.y0 + 0.8); }
+  // finish line
+  const fy = course.finish;
+  if (fy > top && fy < bot) { ctx.fillStyle = '#ffffff'; for (let x = 0; x < W; x += 0.5) { ctx.globalAlpha = ((x * 2) % 2) ? .9 : .25; ctx.fillRect(x, fy - 0.25, 0.5, 0.25); ctx.globalAlpha = ((x * 2) % 2) ? .25 : .9; ctx.fillRect(x, fy, 0.5, 0.25); } ctx.globalAlpha = 1; }
+  // start gate
+  if (sim.gate) { ctx.strokeStyle = '#ffb547'; ctx.lineWidth = 0.12; ctx.beginPath(); ctx.moveTo(0, 0.3); ctx.lineTo(W, 0.3); ctx.stroke(); }
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#c9d2e3';
+  for (const s of course.segs) { if (Math.max(s.ay, s.by) < top || Math.min(s.ay, s.by) > bot) continue; ctx.lineWidth = s.t * 2; ctx.beginPath(); ctx.moveTo(s.ax, s.ay); ctx.lineTo(s.bx, s.by); ctx.stroke(); }
+  for (const p of course.pegs) {
+    if (p.y < top || p.y > bot) continue;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7);
+    if (p.bump) { ctx.fillStyle = '#2a1b25'; ctx.fill(); ctx.lineWidth = 0.12; ctx.strokeStyle = '#ff5d7a'; ctx.stroke(); ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.45, 0, 7); ctx.fillStyle = '#ff5d7a55'; ctx.fill(); ctx.strokeStyle = '#c9d2e3'; }
+    else { ctx.fillStyle = '#c9d2e3'; ctx.fill(); }
+  }
+  for (const k of course.kins) {
+    const L = k.k === 'rot' ? k.L : k.half + k.amp; if (k.cy + L < top || k.cy - L > bot) continue;
+    ctx.strokeStyle = k.k === 'rot' ? '#5b93ff' : '#f59e0b'; ctx.lineWidth = k.t * 2;
+    for (const s of sim.kinSegs(k, sim.t)) { ctx.beginPath(); ctx.moveTo(s[0], s[1]); ctx.lineTo(s[2], s[3]); ctx.stroke(); }
+    if (k.k === 'rot') { ctx.fillStyle = '#10141c'; ctx.beginPath(); ctx.arc(k.cx, k.cy, 0.16, 0, 7); ctx.fill(); ctx.lineWidth = 0.07; ctx.stroke(); }
+  }
+  // marbles
+  const r = sim.rad, many = entries.length > 30, lead = new Set();
+  if (running && many) { const live = sim.ms.filter(m => !m.done).sort((a, b) => b.y - a.y); const k = Math.max(0, targetRank() - sim.finished.length - 1); for (let i = Math.max(0, k - 1); i <= k + 1 && i < live.length; i++) lead.add(live[i]); }
+  ctx.font = `600 ${Math.max(r * 1.35, 12 / scale)}px system-ui, sans-serif`; ctx.textBaseline = 'middle';
+  for (const m of sim.ms) {
+    if (m.done || m.y < top - 1 || m.y > bot + 1) continue;
+    const e = entries[m.id] || { color: '#888', name: '' };
+    ctx.fillStyle = e.color; ctx.beginPath(); ctx.arc(m.x, m.y, r, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.beginPath(); ctx.arc(m.x - r * 0.35, m.y - r * 0.35, r * 0.28, 0, 7); ctx.fill();
+    if (!many || lead.has(m)) { ctx.fillStyle = 'rgba(238,241,246,.92)'; ctx.fillText(e.name, m.x + r + 0.12, m.y); }
+  }
+  ctx.restore();
+
+  // course map on the right: whole course, marbles and the camera window
+  const mx = (W + 0.6) * scale, mw = 1.6 * scale, mh = ch - 16, my = 8, k = mh / (course.finish + 8);
+  ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fillRect(mx, my, mw, mh);
+  for (const b of course.bands) { ctx.fillStyle = SECTIONS[b.key].c + '55'; ctx.fillRect(mx, my + (b.y0 + 6) * k, mw, Math.max(1, (b.y1 - b.y0) * k)); }
+  ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 1; ctx.strokeRect(mx + .5, my + (cam.y + 6) * k, mw - 1, viewH * k);
+  for (const m of sim.ms) { if (m.done) continue; ctx.fillStyle = (entries[m.id] || {}).color || '#888'; ctx.fillRect(mx + (m.x / W) * (mw - 3) + 0.5, my + (m.y + 6) * k - 1, 2.5, 2.5); }
+}
+
+function frame(ts) {
+  const dt = lastT ? Math.min(0.05, (ts - lastT) / 1000) : 0; lastT = ts;
+  if (sim && course) {
+    if (running && !winner) {
+      // slow down for a close finish at the deciding rank
+      const live = sim.ms.filter(m => !m.done).sort((a, b) => b.y - a.y), k = Math.max(0, targetRank() - sim.finished.length - 1);
+      const a = live[k], b = live[k + 1] || live[k - 1];
+      const close = !reduce && a && b && course.finish - a.y < 5 && Math.abs(a.y - b.y) < 1.6;
+      slow += ((close ? 0.35 : 1) - slow) * Math.min(1, dt * 4);
+      sim.advance(dt * slow);
+      onFinish();
+    } else if (running) { sim.advance(dt); onFinish(); }
+    else sim.advance(dt);   // preview: bars keep turning
+    draw(dt);
+  }
+  requestAnimationFrame(frame);
+}
+
+// ---------- wiring ----------
+$('names').value = store.get('names', '민수, 지아, 하준, 서연, 도윤, 하은');
+$('names').addEventListener('input', () => { syncNames(); previewSim(); });
+$('pickSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; pickMode = v; syncPick(); };
+$('rankN').addEventListener('change', () => { const n = Math.max(1, Math.floor(+$('rankN').value) || 1); $('rankN').value = n; });
+$('rollBtn').onclick = () => { seed = newSeed(); seq = randomSeq(Math.max(4, seq.length || 7)); rebuild(); previewT = 0; };
+$('reseedBtn').onclick = () => { seed = newSeed(); rebuild(); };
+$('startBtn').onclick = start;
+$('newBtn').onclick = toSetup;
+loadMap(); renderAdds(); syncPick(); syncNames(); rebuild();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
