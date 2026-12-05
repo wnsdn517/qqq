@@ -464,6 +464,23 @@ function ENGINE() {
     return { move: bm, score: best };
   }
 
+  // win/draw probes with null windows around the margin that decides the game (need = boxes to come
+  // that win it); returns the first move proven to reach the best outcome, null when out of time
+  function wlRoot(lead) {
+    const ci = capInfo();
+    const list = ci === 2 ? [CI_L, CI_Y] : Array.from(MV.subarray(0, genQuiet(0, 99)));
+    for (const t of [1 - lead, -lead]) {          // win, then draw
+      for (const m of list) {
+        const g = draw(m);
+        const v = g ? g + solve(t - 1 - g, t - g, 1) : -solve(-t, -t + 1, 1);
+        undraw(m);
+        if (aborted) return null;
+        if (v >= t) return { move: m, score: t };
+      }
+    }
+    return { move: -1, score: -lead - 1 };       // every move loses
+  }
+
   // fast estimate of a position without safe lines: chain/loop control values (complex parts as chains)
   const cSeen = new Int32Array(NB), cStack = new Int8Array(NB); let cStamp = 1;
   function approxLoony() {
@@ -590,7 +607,9 @@ function ENGINE() {
     const S = nSafe, ex = opt.exact === undefined ? 26 : opt.exact;
     if (ci === 2 || S <= ex) {
       deadline = t0 + (S === 0 && ci !== 2 ? opt.time : opt.time * (opt.exactShare || 0.8));
-      const r = exactRoot();
+      let r = opt.wl ? wlRoot(score(b, p)) : null;
+      if (r && r.move >= 0) return { move: r.move, score: r.score, exact: true, depth: S, nodes };
+      if (!aborted) r = exactRoot();
       if (r) return { move: r.move, score: r.score, exact: true, depth: S, nodes };
       aborted = false; load(b);
       if (S === 0 && ci !== 2) return { move: fallbackOpen(), nodes };
@@ -623,7 +642,7 @@ const E = ENGINE();
 const LEVELS = {
   easy:   { kind: 'easy',   time: 150 },
   normal: { kind: 'normal', time: 1000 },
-  hard:   { kind: 'hard',   time: 3400 },
+  hard:   { kind: 'hard',   time: 3400, wl: 1 },
 };
 const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
 const $ = id => document.getElementById(id);
