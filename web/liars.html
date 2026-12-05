@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>라이어 다이스</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js"></script>
+<script src="../records.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%233b2a5c'/%3E%3Cpath d='M8 18h24l-3.5 30a3 3 0 0 1-3 2.6H14.5a3 3 0 0 1-3-2.6z' fill='%23e7e2f3'/%3E%3Crect x='36' y='34' width='20' height='20' rx='4' fill='%23f2b84b'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+#board { --felt: light-dark(#2e5a4c, #1f3d35); --felt-line: rgba(255,255,255,.14); }
+#board .felt { fill: var(--felt); }
+#board .ring { fill: none; stroke: var(--felt-line); stroke-width: 2; stroke-dasharray: 2 7; }
+#board .tn { fill: none; stroke-width: 2.5; opacity: 0; }
+#board .tn.on { opacity: 1; }
+#board .cup { fill: #1b212c; stroke-width: 3; }
+#board .cnt { font: 800 20px var(--font); fill: #eef1f6; text-anchor: middle; }
+#board .nm { font: 700 13px var(--font); fill: var(--ink); text-anchor: middle; }
+#board .big { font: 800 34px var(--font); fill: #f4f5f7; text-anchor: middle; }
+#board .sub { font: 700 13px var(--font); fill: #cfd6e2; text-anchor: middle; }
+#board .out .cnt { fill: #8c95a6; }
+#board .tiny { font: 700 10px var(--font); fill: #8c95a6; text-anchor: middle; }
+#board .die-body { fill: #f4f5f7; stroke: rgba(0,0,0,.28); stroke-width: 1; }
+#board .pip { fill: #12151c; }
+#board .die.hit .die-body { stroke: var(--p1); stroke-width: 3; }
+#board .die.miss { opacity: .35; }
+#board .dv { transform-box: fill-box; transform-origin: center; }
+#board .cupg { transform-box: view-box; }
+
+.bid-panel { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); }
+.bid-panel.off { opacity: .5; pointer-events: none; }
+.bid-panel .row { gap: 8px; }
+.bid-panel .lbl { width: 40px; }
+.stepper { display: flex; align-items: center; gap: 6px; flex: 1; }
+.step { width: 52px; height: 44px; flex: none; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font: 700 22px var(--font); cursor: pointer; }
+.step:disabled { opacity: .4; cursor: default; }
+.qv { flex: 1; text-align: center; font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.faces { flex: 1; display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
+.face { min-height: 46px; padding: 0; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface-2); cursor: pointer; display: grid; place-items: center; }
+.face svg { width: 28px; height: 28px; display: block; }
+.face[aria-pressed="true"] { border-color: var(--p1); background: var(--p1-soft); }
+.face:disabled { cursor: default; }
+.bid-acts { gap: 8px; }
+.bid-acts .btn { flex: 1; }
+.bid-acts .btn:disabled { opacity: .4; }
+body.setup .bid-panel { display: none; }
+.rule-note { margin: 0; font-size: var(--fs-sm); color: var(--dim); line-height: 1.45; }
+.moves-list li.lg-row { grid-template-columns: 2.6em 1fr; }
+.moves-list .lg-t { padding: 8px 10px; font-weight: 600; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.moves-list li.lg-res .lg-t { color: var(--dim); font-weight: 500; }
+</style>
+</head>
+<body class="setup" style="--vt-icon: icon-liars; --vt-title: title-liars">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#3b2a5c"/><path d="M8 18h24l-3.5 30a3 3 0 0 1-3 2.6H14.5a3 3 0 0 1-3-2.6z" fill="#e7e2f3"/><rect x="36" y="34" width="20" height="20" rx="4" fill="#f2b84b"/><circle cx="41" cy="39" r="2.2" fill="#3b2a5c"/><circle cx="51" cy="39" r="2.2" fill="#3b2a5c"/><circle cx="46" cy="44" r="2.2" fill="#3b2a5c"/><circle cx="41" cy="49" r="2.2" fill="#3b2a5c"/><circle cx="51" cy="49" r="2.2" fill="#3b2a5c"/></svg></a>
+    <h1>라이어 다이스</h1>
+  </header>
+
+  <div class="game">
+    <div class="board-wrap"><svg id="board" viewBox="0 0 480 480" role="img" aria-label="라이어 다이스 테이블"></svg></div>
+    <div class="seat-bar" id="barBot">
+      <div class="who"><span class="name"><span id="nameBot">나</span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot">5</div>
+    </div>
+    <div class="bid-panel off" id="bidPanel">
+      <div class="row">
+        <span class="lbl">수량</span>
+        <div class="stepper"><button type="button" class="step" id="qDown" aria-label="수량 줄이기">−</button><output class="qv" id="qVal">1</output><button type="button" class="step" id="qUp" aria-label="수량 늘리기">+</button></div>
+      </div>
+      <div class="row">
+        <span class="lbl">눈</span>
+        <div class="faces" id="faces" role="group" aria-label="눈 고르기"></div>
+      </div>
+      <div class="row bid-acts">
+        <button type="button" class="btn primary big" id="bidBtn">베팅</button>
+        <button type="button" class="btn big" id="liarBtn">라이어!</button>
+      </div>
+    </div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row setup-only" id="countRow"><span class="lbl">인원</span>
+        <div class="seg" id="countSeg"><button type="button" data-v="2">2명</button><button type="button" data-v="3">3명</button><button type="button" data-v="4">4명</button><button type="button" data-v="5">5명</button><button type="button" data-v="6">6명</button></div></div>
+      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button type="button" data-v="easy">쉬움</button><button type="button" data-v="normal">보통</button><button type="button" data-v="hard">어려움</button></div></div>
+      <div class="row setup-only" id="wildRow"><span class="lbl">와일드</span>
+        <div class="seg" id="wildSeg"><button type="button" data-v="1">켬</button><button type="button" data-v="0">끔</button></div></div>
+      <p class="rule-note setup-only">켜면 1은 어떤 눈으로도 셉니다. 1에 베팅하면 1만 셉니다.</p>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
+      <div class="row play-only"><button class="btn grow" id="newBtn">새 게임</button></div>
+    </section>
+    <section class="panel moves" aria-label="수 기록">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
+      <p>처음에 각자 주사위 5개를 컵 안에 숨기고 시작해요. 라운드마다 모두 몰래 주사위를 굴리고, 식탁 위 전체 주사위 중 특정 눈이 몇 개 있을지 베팅합니다.</p>
+      <p>차례가 오면 베팅을 올리거나(수량을 늘리거나, 같은 수량에서 더 큰 눈), 앞 사람의 베팅을 '라이어!'로 의심할 수 있어요. 베팅은 직전 베팅보다 높아야 해요.</p>
+      <p>라이어!를 외치면 모든 컵을 들어 주사위를 공개하고, 베팅한 눈이 실제로 베팅 수량 이상 있는지 셉니다. 베팅이 맞으면 외친 사람이, 틀리면 베팅한 사람이 주사위 하나를 잃어요.</p>
+      <p>1은 와일드: 켜 두면 1은 어떤 눈으로도 셉니다. 단 1에 베팅했다면 1만 셉니다. 라운드에서 진 사람이 다음 라운드를 먼저 시작해요.</p>
+      <p>주사위를 모두 잃으면 탈락하고, 마지막까지 남은 사람이 이겨요.</p>
+    </details>
+  </aside>
+</div>
+
+<script>
+// ---------- rules and AI (pure: no DOM, also tested in Node) ----------
+/* LOGIC-START */
+function LOGIC() {
+  const GLYPH = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
+  const key = (q, f) => q * 7 + f;                              // a bigger key is a stronger bid
+  const countFace = (dice, f, wild) => { let n = 0; for (const d of dice) if (d === f || (wild && f !== 1 && d === 1)) n++; return n; };
+  const isRaise = (cur, q, f) => !cur || key(q, f) > key(cur.q, cur.f);
+  const legal = (cur, q, f, total) => Number.isInteger(q) && Number.isInteger(f) && q >= 1 && q <= total && f >= 1 && f <= 6 && isRaise(cur, q, f);
+  // every legal bid above cur, cheapest first
+  function raises(cur, total) {
+    const out = [];
+    for (let q = 1; q <= total; q++) for (let f = 1; f <= 6; f++) if (isRaise(cur, q, f)) out.push({ q, f });
+    return out;
+  }
+  function binom(n, k) { let r = 1; for (let i = 1; i <= k; i++) r = r * (n - k + i) / i; return r; }
+  // P(X >= k) for X ~ Binomial(n, p)
+  function tail(n, p, k) {
+    if (k <= 0) return 1;
+    if (k > n) return 0;
+    let s = 0;
+    for (let i = k; i <= n; i++) s += binom(n, i) * p ** i * (1 - p) ** (n - i);
+    return s;
+  }
+  // chance that a bid is true: own dice are known, the other dice are unknown (1s wild: 1/3 per die, else 1/6)
+  function probTrue(bid, own, total, wild, extra = 0) {
+    const k = countFace(own, bid.f, wild), unknown = total - own.length;
+    const p = Math.min(0.9, (wild && bid.f !== 1 ? 1 / 3 : 1 / 6) + extra);
+    return tail(unknown, p, bid.q - k);
+  }
+  const AI = {
+    easy:   { call: 0.30, accept: 0.42, bluff: 0.25, noise: 0.12, pool: 3 },
+    normal: { call: 0.34, accept: 0.46, bluff: 0.08, noise: 0,    pool: 1 },
+    hard:   { call: 0.36, accept: 0.50, bluff: 0.03, noise: 0,    pool: 1 },
+  };
+  // o: { level, cur (bid or null), own (my dice), total (all dice), wild, rnd (0..1), extra (per-face bonus, hard only) }
+  // answers { liar: true } or a legal { q, f }
+  function aiChoose({ level, cur, own, total, wild, rnd, extra }) {
+    const P = AI[level] || AI.normal;
+    const ex = f => (extra && extra[f]) || 0;
+    const jit = () => (rnd() - 0.5) * 2 * P.noise;
+    if (!cur) {   // opening: the face with the most expected dice, quantity = expected count
+      const U = total - own.length, opts = [];
+      for (let f = 1; f <= 6; f++) {
+        const p = (wild && f !== 1 ? 1 / 3 : 1 / 6) + ex(f);
+        opts.push({ f, score: countFace(own, f, wild) + U * p });
+      }
+      opts.sort((a, b) => b.score - a.score);
+      const pick = P.noise ? opts[Math.floor(rnd() * Math.min(2, opts.length))] : opts[0];
+      return { q: Math.min(total, Math.max(1, Math.floor(pick.score))), f: pick.f };
+    }
+    const all = raises(cur, total);
+    const liarP = probTrue(cur, own, total, wild, ex(cur.f));
+    if (liarP < P.call + jit()) return { liar: true };
+    const ok = [];
+    for (const b of all) {
+      if (probTrue(b, own, total, wild, ex(b.f)) >= P.accept + jit()) { ok.push(b); if (ok.length >= P.pool) break; }
+    }
+    if (all.length && rnd() < P.bluff) { const b = all[Math.floor(rnd() * Math.min(3, all.length))]; return { q: b.q, f: b.f }; }
+    if (ok.length) { const b = ok[Math.floor(rnd() * ok.length)]; return { q: b.q, f: b.f }; }
+    if (!all.length || liarP < 0.5) return { liar: true };
+    return { q: all[0].q, f: all[0].f };
+  }
+  // challenge: count the bid face over every hand; the loser loses one die
+  function settle(players, bidder, challenger, bid, wild) {
+    const all = [];
+    for (const p of players) for (const d of p.hand) all.push(d);
+    const count = countFace(all, bid.f, wild), holds = count >= bid.q;
+    const loser = holds ? challenger : bidder;
+    players[loser].dice -= 1;
+    return { count, holds, loser, out: players[loser].dice === 0 };
+  }
+  function nextAlive(players, i) {
+    const n = players.length;
+    for (let k = 1; k <= n; k++) { const j = (i + k) % n; if (players[j].dice > 0) return j; }
+    return -1;
+  }
+  // the loser starts the next round (or the next player still in, when the loser is out)
+  function starterAfter(players, loser) { return players[loser].dice > 0 ? loser : nextAlive(players, loser); }
+  function roll(n, rnd) { const h = []; for (let i = 0; i < n; i++) h.push(1 + Math.floor(rnd() * 6)); return h; }
+  return { GLYPH, key, countFace, isRaise, legal, raises, probTrue, aiChoose, settle, nextAlive, starterAfter, roll, AI };
+}
+/* LOGIC-END */
+
+// ---------- app ----------
+const L = LOGIC();
+const GLYPH = L.GLYPH;
+const PIPS = { 1: [[1, 1]], 2: [[0, 0], [2, 2]], 3: [[0, 0], [1, 1], [2, 2]], 4: [[0, 0], [2, 0], [0, 2], [2, 2]], 5: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]], 6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]] };
+const NAMES = ['민수', '지아', '준호', '서연', '도윤'];
+const COL = { me: '#f2b84b', ai: ['#2bb3a6', '#e07a5f', '#8fa86b', '#c084fc', '#5b93ff'] };
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const EASE = 'cubic-bezier(.23,1,.32,1)';
+const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $ = id => document.getElementById(id);
+const store = { get(k, d) { try { return localStorage.getItem('liar-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('liar-' + k, v); } catch {} } };
+
+let level = store.get('level', 'normal'); if (!LEVEL_NAME[level]) level = 'normal';
+let count = Math.min(6, Math.max(2, +store.get('count', '4') || 4));
+let wild = store.get('wild', '1') !== '0';
+let S = null;             // the live game (null on the settings card)
+let gameStart = 0;
+let gen = 0, timer = 0;   // gen invalidates AI timers from an earlier game
+let asking = null;        // function to run when a running game is discarded
+let pick = { q: 1, f: 1 }, pickKey = '';
+let lastLift = [];        // cup lift state per seat, to animate only changes
+let logRendered = 0;
+
+const svg = $('board');
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  (parent || svg).appendChild(e);
+  return e;
+}
+const dieSvg = f => `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="5" fill="#f4f5f7"/>${PIPS[f].map(([gx, gy]) => `<circle cx="${(1 + 22 * (0.25 + gx * 0.25)).toFixed(2)}" cy="${(1 + 22 * (0.25 + gy * 0.25)).toFixed(2)}" r="2.1" fill="#12151c"/>`).join('')}</svg>`;
+
+function makePlayers(n) {
+  const ps = [];
+  for (let i = 0; i < n; i++) {
+    ps.push(i === 0
+      ? { name: '나', ai: false, dice: 5, hand: [], bids: 0, lost: 0, color: COL.me }
+      : { name: NAMES[i - 1], ai: true, level, dice: 5, hand: [], bids: 0, lost: 0, color: COL.ai[i - 1] });
+  }
+  return ps;
+}
+const total = T => T.players.reduce((a, p) => a + p.dice, 0);
+const humanTurn = () => !!S && !S.over && S.phase === 'bid' && S.turn === 0 && !asking;
+// the table shown on the settings card: a preview of the seats
+function tableState() {
+  return S || { preview: true, players: makePlayers(count), round: 0, turn: -1, cur: null, bidsRound: [], phase: 'bid', over: false, winner: -1, rev: null };
+}
+
+// ---------- drawing ----------
+// a die: the outer group is placed, the inner one animates; returns the inner group
+function dieG(x, y, s, v, cls) {
+  const outer = el('g', { transform: `translate(${x} ${y})`, class: 'die' + (cls ? ' ' + cls : '') });
+  const inner = el('g', { class: 'dv' }, outer);
+  el('rect', { x: 0, y: 0, width: s, height: s, rx: s * 0.22, class: 'die-body' }, inner);
+  for (const [gx, gy] of PIPS[v]) el('circle', { cx: s * (0.25 + gx * 0.25), cy: s * (0.25 + gy * 0.25), r: s * 0.09, class: 'pip' }, inner);
+  return inner;
+}
+// a row of dice in front of a seat; side seats stack them vertically so they stay clear of the centre text
+function diceRow(cx, cy, hand, f, reveal, roll, seat, vertical) {
+  const s = 26, gap = 30, span = (hand.length - 1) * gap + s;
+  hand.forEach((v, k) => {
+    const hit = reveal && f && (v === f || (wild && f !== 1 && v === 1));
+    const cls = reveal && f ? (hit ? 'hit' : 'miss') : '';
+    const x = vertical ? cx - s / 2 : cx - span / 2 + k * gap;
+    const y = vertical ? cy - span / 2 + k * gap : cy - s / 2;
+    const inner = dieG(x, y, s, v, cls);
+    if (reduce()) return;
+    if (roll && seat === 0) {   // my dice tumble under the cup and settle
+      inner.animate([{ transform: `rotate(${-200 - k * 40}deg) translateY(-12px)`, opacity: 0.4 }, { transform: 'none', opacity: 1 }],
+        { duration: 560 + k * 70, delay: k * 45, easing: EASE });
+    } else if (reveal) {        // revealed dice settle onto the table
+      inner.animate([{ transform: 'translateY(-14px) rotate(-90deg)', opacity: 0 }, { transform: 'none', opacity: 1 }],
+        { duration: 420, delay: 120 + k * 60, easing: EASE, fill: 'backwards' });
+    }
+  });
+}
+function drawTable(T, opt) {
+  svg.textContent = '';
+  const n = T.players.length, C = 240, R = 150, still = reduce();
+  el('circle', { cx: C, cy: C, r: 232, class: 'felt' });
+  el('circle', { cx: C, cy: C, r: 214, class: 'ring' });
+  const reveal = T.phase === 'reveal';
+  if (T.cur) {
+    el('text', { x: C, y: 226, class: 'big' }).textContent = `${T.cur.q} × ${GLYPH[T.cur.f]}`;
+    el('text', { x: C, y: 254, class: 'sub' }).textContent = reveal ? `${T.rev.count}개 있음` : `${T.players[T.cur.by].name} 베팅`;
+  } else if (!T.preview && T.phase === 'bid') {
+    el('text', { x: C, y: 240, class: 'sub' }).textContent = '첫 베팅';
+  }
+  T.players.forEach((p, i) => {
+    const a = Math.PI / 2 + 2 * Math.PI * i / n, ux = Math.cos(a), uy = Math.sin(a);
+    const x = C + R * ux, y = C + R * uy;
+    const out = !T.preview && p.dice <= 0;
+    const turnOn = !reveal && !T.over && T.turn === i;
+    el('circle', { cx: x, cy: y, r: 36, class: 'tn' + (turnOn ? ' on' : ''), stroke: p.color });
+    // cups lift outward when the dice are revealed, and drop back at the next round
+    const lift = reveal ? 1 : 0, was = lastLift[i] ? 1 : 0;
+    lastLift[i] = lift;
+    const cg = el('g', { class: 'cupg' + (out ? ' out' : '') });
+    cg.style.transform = `translate(${ux * 24 * lift}px, ${uy * 24 * lift}px)`;
+    if (was !== lift && !still) {
+      cg.animate([{ transform: `translate(${ux * 24 * was}px, ${uy * 24 * was}px)` }, { transform: `translate(${ux * 24 * lift}px, ${uy * 24 * lift}px)` }],
+        { duration: lift ? 460 : 320, easing: EASE });
+    }
+    el('circle', { cx: x, cy: y, r: 30, class: 'cup', stroke: p.color }, cg);
+    el('text', { x, y: y + 7, class: 'cnt' }, cg).textContent = String(p.dice);
+    el('text', { x: x + ux * 46, y: y + uy * 46 + 5, class: 'nm' }, cg).textContent = p.name;
+    if (out) el('text', { x, y: y + 21, class: 'tiny' }, cg).textContent = '탈락';
+    if (!T.preview && p.hand.length && (i === 0 || reveal)) {
+      diceRow(x + (C - x) * 74 / R, y + (C - y) * 74 / R, p.hand, reveal && T.rev ? T.rev.bid.f : 0, reveal, !!opt.roll, i, Math.abs(ux) > 0.5);
+    }
+  });
+}
+function renderBar(T) {
+  $('barBot').className = 'seat-bar' + (!T.preview && !T.over && T.phase === 'bid' && T.turn === 0 ? ' active' : '') + (T.over && T.winner === 0 ? ' won' : '');
+  $('cntBot').textContent = T.players[0].dice;
+  let st = '';
+  if (!T.preview && !T.over && T.phase === 'bid') st = T.turn === 0 ? '내 차례' : `${T.players[T.turn].name} 차례`;
+  $('stateBot').textContent = st;
+}
+function renderBids(T) {
+  const human = !T.preview && !T.over && T.phase === 'bid' && T.turn === 0 && !asking;
+  const tot = total(T);
+  const k = T.round + ':' + T.bidsRound.length;
+  if (k !== pickKey) { pickKey = k; pick = L.raises(T.cur, tot)[0] || { q: 1, f: 1 }; }   // a new turn starts at the cheapest raise
+  pick.q = Math.min(Math.max(pick.q, 1), Math.max(tot, 1));
+  $('qVal').textContent = pick.q;
+  $('bidPanel').classList.toggle('off', !human);
+  for (const b of $('faces').children) { b.setAttribute('aria-pressed', String(+b.dataset.f === pick.f)); b.disabled = !human; }
+  $('qDown').disabled = !human || pick.q <= 1;
+  $('qUp').disabled = !human || pick.q >= tot;
+  $('bidBtn').disabled = !human || !L.legal(T.cur, pick.q, pick.f, tot);
+  $('liarBtn').disabled = !human || !T.cur;
+}
+function addBtn(parent, label, fn, primary) {
+  const b = document.createElement('button');
+  b.className = 'btn' + (primary ? ' primary' : '');
+  b.textContent = label; b.onclick = fn; parent.appendChild(b);
+}
+function renderStatus(T) {
+  const box = $('status'), t = $('statusText'), b = $('statusBtns');
+  b.textContent = ''; box.classList.toggle('ask', !!asking);
+  if (asking) {
+    t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+    addBtn(b, '취소', () => { asking = null; render(); scheduleAi(); });
+    addBtn(b, '새 게임', () => { const f = asking; asking = null; f(); }, true);
+    return;
+  }
+  if (!S) { t.textContent = ''; return; }
+  if (S.over) { t.textContent = S.winner === 0 ? '이겼어요!' : `${S.players[S.winner].name} 승리`; addBtn(b, '다시 하기', newGame, true); return; }
+  if (S.phase === 'reveal') { t.textContent = S.revealText; addBtn(b, '다음 라운드', nextRound, true); return; }
+  t.textContent = '';
+}
+// one row per action: the round number, then the action
+function renderLog() {
+  const ol = $('moveList');
+  if (!S) { ol.textContent = ''; logRendered = 0; $('moveCount').textContent = ''; return; }
+  if (logRendered > S.log.length) { ol.textContent = ''; logRendered = 0; }
+  while (logRendered < S.log.length) {
+    const e = S.log[logRendered++];
+    const li = document.createElement('li');
+    li.className = 'lg-row' + (e.cls ? ' ' + e.cls : '');
+    const n = document.createElement('span'); n.className = 'n'; n.textContent = e.r;
+    const t = document.createElement('span'); t.className = 'lg-t'; t.textContent = e.text;
+    li.append(n, t); ol.append(li);
+  }
+  ol.scrollTop = ol.scrollHeight;
+  $('moveCount').textContent = `${S.round}라운드`;
+}
+function render(opt = {}) {
+  const T = tableState();
+  drawTable(T, opt);
+  renderBar(T);
+  renderBids(T);
+  renderStatus(T);
+  renderLog();
+}
+function renderRecords() {
+  const recs = Records.list('liars');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    onDelete: r => { Records.remove('liars', r.id); renderRecords(); },
+    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
+  });
+}
+
+// ---------- game flow ----------
+function newGame() {
+  gen++; clearTimeout(timer); asking = null;
+  S = { players: makePlayers(count), round: 0, turn: 0, cur: null, bidsRound: [], phase: 'bid', log: [], over: false, winner: -1, revealText: '', rev: null };
+  gameStart = Date.now(); lastLift = []; logRendered = 0; pickKey = '';
+  $('moveList').textContent = '';
+  document.body.classList.remove('setup');
+  startRound(0);
+}
+function startNew() { Setup.leave(newGame); }
+// settings card: nothing runs until 시작
+function toSetup() {
+  gen++; clearTimeout(timer); S = null; asking = null; lastLift = []; pickKey = '';
+  Setup.enter(render);
+}
+function askNew() {
+  if (!S || S.over) return toSetup();
+  asking = toSetup; render();
+}
+function startRound(starter) {
+  const T = S;
+  T.round++;
+  for (const p of T.players) p.hand = p.dice > 0 ? L.roll(p.dice, Math.random) : [];
+  T.cur = null; T.bidsRound = []; T.phase = 'bid'; T.turn = starter; T.revealText = ''; T.rev = null;
+  render({ roll: true });
+  scheduleAi();
+}
+function doBid(q, f) {
+  const T = S, i = T.turn;
+  if (!T || T.over || T.phase !== 'bid' || asking || !L.legal(T.cur, q, f, total(T))) return false;
+  T.cur = { q, f, by: i };
+  T.bidsRound.push({ by: i, q, f });
+  T.players[i].bids++;
+  T.log.push({ r: T.round, text: `${T.players[i].name} · ${q} × ${GLYPH[f]}` });
+  T.turn = L.nextAlive(T.players, i);
+  render(); scheduleAi();
+  return true;
+}
+function doLiar() {
+  const T = S, i = T.turn, bid = T.cur;
+  if (!T || T.over || T.phase !== 'bid' || asking || !bid) return false;
+  const res = L.settle(T.players, bid.by, i, bid, wild);
+  if (!res.holds) T.players[bid.by].lost++;
+  const loser = T.players[res.loser].name;
+  T.revealText = `${res.holds ? '베팅 성립' : '베팅 거짓'} · ${loser} 주사위 -1`;
+  T.log.push({ r: T.round, text: `${T.players[i].name} · 라이어!` });
+  T.log.push({ r: T.round, text: `${bid.q} × ${GLYPH[bid.f]} · ${res.count}개 있음`, cls: 'lg-res' });
+  T.log.push({ r: T.round, text: T.revealText, cls: 'lg-res' });
+  if (res.out) T.log.push({ r: T.round, text: `${loser} · 탈락`, cls: 'lg-res' });
+  T.phase = 'reveal'; T.turn = -1;
+  T.rev = { bid, count: res.count, loser: res.loser, holds: res.holds };
+  const alive = T.players.map((p, k) => (p.dice > 0 ? k : -1)).filter(k => k >= 0);
+  if (alive.length === 1) { T.over = true; T.winner = alive[0]; finish(); }
+  render({ reveal: true });
+  return true;
+}
+function nextRound() {
+  if (!S || S.over || S.phase !== 'reveal') return;
+  startRound(L.starterAfter(S.players, S.rev.loser));
+}
+function finish() {
+  Records.save({
+    game: 'liars', mode: 'ai', level, you: 1, result: S.winner === 0 ? 'win' : 'loss',
+    moveCount: S.log.length, moves: S.log.map(e => e.text),
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  renderRecords();
+}
+// what a player knows about the others: hard AIs weigh opponents' bids this round (less if they often bluffed)
+function evidence(T, i) {
+  const ex = [0, 0, 0, 0, 0, 0, 0];
+  if (T.players[i].level !== 'hard') return ex;
+  for (const b of T.bidsRound) {
+    if (b.by === i) continue;
+    const o = T.players[b.by], bluff = (o.lost + 1) / (o.bids + 3);
+    ex[b.f] += 0.05 * (1 - bluff);
+  }
+  return ex.map(v => Math.min(0.2, v));
+}
+function scheduleAi() {
+  clearTimeout(timer);
+  const T = S;
+  if (!T || T.over || T.phase !== 'bid' || asking) return;
+  if (!T.players[T.turn].ai) return;
+  const g = gen;
+  timer = setTimeout(() => { if (g === gen) aiTurn(); }, 900 + Math.random() * 700);
+}
+function aiTurn() {
+  const T = S;
+  if (!T || T.over || T.phase !== 'bid' || asking) return;
+  const i = T.turn, p = T.players[i];
+  const c = L.aiChoose({ level: p.level, cur: T.cur, own: p.hand, total: total(T), wild, rnd: Math.random, extra: evidence(T, i) });
+  if (c.liar) doLiar();
+  else if (!doBid(c.q, c.f) && T.cur) doLiar();   // a bid is always legal by construction; this is a guard
+}
+
+// ---------- input ----------
+$('faces').innerHTML = [1, 2, 3, 4, 5, 6].map(f => `<button type="button" class="face" data-f="${f}" aria-label="${f}">${dieSvg(f)}</button>`).join('');
+$('faces').onclick = e => {
+  const b = e.target.closest && e.target.closest('button[data-f]');
+  if (!b || !humanTurn()) return;
+  pick.f = +b.dataset.f; renderBids(S);
+};
+$('qUp').onclick = () => { if (!humanTurn()) return; pick.q = Math.min(total(S), pick.q + 1); renderBids(S); };
+$('qDown').onclick = () => { if (!humanTurn()) return; pick.q = Math.max(1, pick.q - 1); renderBids(S); };
+$('bidBtn').onclick = () => { if (humanTurn()) doBid(pick.q, pick.f); };
+$('liarBtn').onclick = () => { if (humanTurn()) doLiar(); };
+$('startBtn').onclick = startNew;
+$('newBtn').onclick = askNew;
+function syncSetup() {
+  for (const b of $('countSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === count));
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+  for (const b of $('wildSeg').children) b.setAttribute('aria-pressed', String((b.dataset.v === '1') === wild));
+}
+$('countSeg').onclick = e => { const v = +(e.target.dataset && e.target.dataset.v); if (!v) return; count = v; store.set('count', v); syncSetup(); render(); };
+$('levelSeg').onclick = e => { const v = e.target.dataset && e.target.dataset.v; if (!v) return; level = v; store.set('level', v); syncSetup(); };
+$('wildSeg').onclick = e => { const v = e.target.dataset && e.target.dataset.v; if (v === undefined) return; wild = v === '1'; store.set('wild', v); syncSetup(); };
+
+syncSetup();
+renderRecords();
+render();
+</script>
+</body>
+</html>
