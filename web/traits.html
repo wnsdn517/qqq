@@ -77,7 +77,12 @@ body.setup .hand-box, body.setup .actions, body.over .hand-box, body.over .actio
 .steps { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 0 0 4px; padding: 0; }
 .steps li { display: grid; gap: 6px; margin: 0; align-content: start; }
 .steps svg { width: 100%; height: auto; display: block; border-radius: 8px; background: var(--surface-2); }
-.steps span { font-size: 13px; color: var(--dim); line-height: 1.45; }
+.steps span { font-size: 13px; color: var(--dim); line-height: 1.5; display: grid; gap: 3px; }
+.steps b { font-size: 14px; color: var(--ink); }
+/* phone: tap targets at least 44px (common chrome buttons are smaller by default) */
+@media (max-width: 600px) {
+  .hbtn, .logo, .dlg-x, .tabs [role="tab"], .seg button, .btn, .zoomctl .btn { min-width: 44px; min-height: 44px; }
+}
 .steps .ok { fill: none; stroke: var(--ok); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
 .steps .no { fill: none; stroke: var(--danger); stroke-width: 7; stroke-linecap: round; }
 .steps .pts { font: 800 26px/1 system-ui, sans-serif; fill: var(--p1); text-anchor: middle; }
@@ -392,7 +397,7 @@ function TraitsEngine(rnd) {
     let best = cand[0], bv = -Infinity;
     for (const c of cand.slice(0, 400)) {
       if (deadline && Date.now() > deadline && best) break;
-      const v = c.pts - threat(G.board, c.cells, opp);
+      const v = c.pts - 0.2 * threat(G.board, c.cells, opp);
       if (v > bv) { bv = v; best = c; }
     }
     return { k: 'p', cells: best.cells };
@@ -954,19 +959,21 @@ function buildHelp() {
     ? `<path class="ok" d="M${x} ${y + 12} l12 12 l26 -28"/>`
     : `<path class="no" d="M${x} ${y} l20 20 M${x + 20} ${y} l-20 20"/>`;
   const steps = [
-    { label: '한 줄로 이어 놓기', svg: `<path class="arrow" d="M8 124 H292"/>${tile(T(0, 0, 0, 0), 8, 10)}${tile(T(0, 0, 1, 0), 102, 10)}${tile(T(0, 1, 1, 0), 196, 10)}`, w: 300, h: 130, text: '같은 가로줄이나 세로줄에 1~3장을 빈칸 없이 이어 놓아요. 놓는 칸마다 이웃과 조건이 맞아야 해요.' },
-    { label: '한 가지만 다르면 가까운 이웃', svg: `${tile(T(0, 0, 0, 0), 8, 14, 100)}${tile(T(0, 0, 0, 1), 112, 14, 100)}${mark(true, 232, 34)}<text class="pts" x="190" y="150">+3</text>`, w: 300, h: 170, text: '두 타일이 한 속성만 다르면 붙일 수 있어요. 놓은 타일은 이웃마다 +1, 가까운 이웃이면 +2 더해요.' },
-    { label: '세 가지가 다르면 OK', svg: `${tile(T(0, 0, 0, 0), 8, 14, 100)}${tile(T(1, 1, 0, 1), 112, 14, 100)}${mark(true, 232, 34)}<text class="pts" x="190" y="150">+1</text>`, w: 300, h: 170, text: '세 속성이 다르면 붙일 수 있어요. 이 경우는 가까운 이웃이 아니라서 +1만 받아요.' },
-    { label: '두 가지만 다르면 안 돼요', svg: `${tile(T(0, 0, 0, 0), 8, 14, 100)}${tile(T(1, 1, 0, 0), 112, 14, 100)}${mark(false, 232, 34)}`, w: 300, h: 130, text: '두 속성이 다르면 붙일 수 없어요. 0, 2, 4가지 다름은 모두 안 돼요.' },
-    { label: '네 가지 모두 다르면 안 돼요', svg: `${tile(T(0, 0, 0, 0), 8, 14, 100)}${tile(T(1, 1, 1, 1), 112, 14, 100)}${mark(false, 232, 34)}`, w: 300, h: 130, text: '네 속성이 모두 다르면 붙일 수 없어요.' },
-    { label: '2x2 완성 +5', svg: `${tile(T(0, 0, 0, 0), 20, 14, 90)}${tile(T(0, 0, 0, 1), 118, 14, 90)}${tile(T(0, 0, 1, 0), 20, 112, 90)}${tile(T(0, 0, 1, 1), 118, 112, 90)}<rect class="new" x="116" y="110" width="94" height="94" rx="10"/><text class="pts" x="150" y="232">+5</text>`, w: 240, h: 240, text: '새로 놓은 타일이 2x2 칸을 모두 채우면 보너스 +5점이에요.' },
-    { label: '교환 또는 패스', svg: `<rect class="frame" x="8" y="20" width="84" height="90" rx="10"/><rect class="frame" x="208" y="20" width="84" height="90" rx="10"/><path class="arrow" d="M104 50 H196 M104 80 H196"/>${tile(T(2, 2, 2, 2), 16, 30, 68)}`, w: 300, h: 130, text: '놓을 곳이 없으면 가방과 1~5장을 바꿀 수 있어요. 두 사람이 두 번씩 연속 패스하면 판이 끝나요.' },
-    { label: '손을 먼저 비우면 +6', svg: `${tile(T(1, 0, 0, 2), 8, 14, 70)}${tile(T(1, 1, 1, 2), 84, 14, 70)}${tile(T(2, 0, 2, 0), 160, 14, 70)}<text class="pts" x="150" y="128">+6</text>`, w: 240, h: 140, text: '가방이 비었을 때 먼저 손을 다 놓은 사람은 보너스 +6점을 받고 판이 끝나요.' },
+    { label: '목표', svg: `${tile(T(0, 0, 0, 0), 8, 14, 84)}${tile(T(0, 0, 1, 0), 108, 14, 84)}${tile(T(0, 1, 1, 0), 208, 14, 84)}`, w: 300, h: 110, text: '타일을 이어 놓아 점수를 더 많이 얻으면 이겨요. 점수가 같으면 비겨요.' },
+    { label: '한 턴', svg: `<path class="arrow" d="M8 124 H292"/>${tile(T(0, 0, 0, 0), 8, 10)}${tile(T(0, 0, 1, 0), 102, 10)}${tile(T(0, 1, 1, 0), 196, 10)}`, w: 300, h: 130, text: '패에서 타일을 1~3장 골라 한 줄(가로 또는 세로)로 빈칸 없이 이어 놓아요. 모든 타일은 이미 놓인 타일과 닿아야 해요.' },
+    { label: '타일 81종', svg: `${tile(T(0, 0, 0, 0), 8, 14, 90)}${tile(T(1, 2, 1, 0), 106, 14, 90)}${tile(T(2, 1, 2, 1), 204, 14, 90)}`, w: 300, h: 120, text: '타일은 모양·색·개수·채움 4가지 속성을 가져요. 속성마다 3가지 값이 있어 모두 81종이에요. 손에는 5장을 들어요.' },
+    { label: '한 가지만 다르면 OK', svg: `${tile(T(0, 0, 0, 0), 8, 14, 100)}${tile(T(0, 0, 0, 1), 112, 14, 100)}${mark(true, 232, 34)}<text class="pts" x="190" y="150">+3</text>`, w: 300, h: 170, text: '이웃한 두 타일이 한 속성만 다르면 OK예요. 놓은 타일은 이웃마다 +1, 한 속성만 다른 이웃이면 +2 더 받아요.' },
+    { label: '세 가지가 다르면 OK', svg: `${tile(T(0, 0, 0, 0), 8, 14, 100)}${tile(T(1, 1, 0, 1), 112, 14, 100)}${mark(true, 232, 34)}<text class="pts" x="190" y="150">+1</text>`, w: 300, h: 170, text: '세 속성이 다르면 OK예요. 한 속성만 다른 이웃이 아니라서 +1만 받아요.' },
+    { label: '두 가지만 다르면 NO', svg: `${tile(T(0, 0, 0, 0), 8, 14, 100)}${tile(T(1, 1, 0, 0), 112, 14, 100)}${mark(false, 232, 34)}`, w: 300, h: 130, text: '두 속성만 다르면 붙일 수 없어요.' },
+    { label: '네 가지 모두 다르면 NO', svg: `${tile(T(0, 0, 0, 0), 8, 14, 100)}${tile(T(1, 1, 1, 1), 112, 14, 100)}${mark(false, 232, 34)}`, w: 300, h: 130, text: '네 속성이 모두 다르면 붙일 수 없어요. 이웃이 될 수 있는 경우는 한 속성 또는 세 속성이 다를 때뿐이에요.' },
+    { label: '2x2 완성 +5', svg: `${tile(T(0, 0, 0, 0), 20, 14, 90)}${tile(T(0, 0, 0, 1), 118, 14, 90)}${tile(T(0, 0, 1, 0), 20, 112, 90)}${tile(T(0, 0, 1, 1), 118, 112, 90)}<rect class="new" x="116" y="110" width="94" height="94" rx="10"/><text class="pts" x="150" y="232">+5</text>`, w: 240, h: 240, text: '새로 놓은 타일로 2x2 칸을 모두 채우면 보너스 +5점이에요.' },
+    { label: '놓을 곳이 없으면 교환 또는 패스', svg: `<rect class="frame" x="8" y="20" width="84" height="90" rx="10"/><rect class="frame" x="208" y="20" width="84" height="90" rx="10"/><path class="arrow" d="M104 50 H196 M104 80 H196"/>${tile(T(2, 2, 2, 2), 16, 30, 68)}`, w: 300, h: 130, text: '가방과 1~5장을 바꾸거나(교환) 패스할 수 있어요. 패스와 교환이 4번 연속 나오면 판이 끝나요.' },
+    { label: '끝: 손을 먼저 비우면 +6', svg: `${tile(T(1, 0, 0, 2), 8, 14, 70)}${tile(T(1, 1, 1, 2), 84, 14, 70)}${tile(T(2, 0, 2, 0), 160, 14, 70)}<text class="pts" x="150" y="128">+6</text>`, w: 240, h: 140, text: '가방이 비었을 때 손의 타일을 먼저 모두 놓은 사람은 보너스 +6점을 받고 판이 끝나요. 점수가 높은 사람이 이겨요.' },
   ];
   const ol = $('steps');
   for (const s of steps) {
     const li = document.createElement('li');
-    li.innerHTML = `<svg viewBox="0 0 ${s.w} ${s.h}" role="img" aria-label="${s.label}">${s.svg}</svg><span>${s.text}</span>`;
+    li.innerHTML = `<svg viewBox="0 0 ${s.w} ${s.h}" role="img" aria-label="${s.label}">${s.svg}</svg><span><b>${s.label}</b>${s.text}</span>`;
     ol.append(li);
   }
 }
