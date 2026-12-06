@@ -1,0 +1,1011 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>대부호</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js" data-dict="daifugo"></script>
+<script src="../records.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%236b4a0f'/%3E%3Cpath d='M12 45L10 21L22 32L32 16L42 32L54 21L52 45Z' fill='%23f2c14e'/%3E%3Crect x='12' y='47' width='40' height='6' rx='2' fill='%23f2c14e'/%3E%3Ccircle cx='10' cy='20' r='3.5' fill='%23fff3c9'/%3E%3Ccircle cx='32' cy='14' r='3.5' fill='%23fff3c9'/%3E%3Ccircle cx='54' cy='20' r='3.5' fill='%23fff3c9'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+#board { --felt: light-dark(#2f7354, #1f5a41); }
+#table { position: absolute; inset: 0; pointer-events: none; }
+.pg { position: absolute; left: 50%; top: 46%; }
+.pg .pcd { position: absolute; top: 0; display: block; }
+.pg .pcd svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 2px 3px rgb(0 0 0 / .35)); }
+.pg .pl { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: 3px; font-size: 11px; font-weight: 700; color: #fff; background: rgb(0 0 0 / .45); padding: 1px 8px; border-radius: 9px; white-space: nowrap; }
+#tags { position: absolute; left: 50%; top: 9%; transform: translateX(-50%); display: flex; gap: 6px; z-index: 5; pointer-events: none; }
+#tags span { font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 10px; background: rgb(0 0 0 / .5); color: #fff; }
+#tags span.rev { background: #b4233a; }
+#tags span.lock { background: #2b6cb0; }
+#flash { position: absolute; left: 50%; top: 28%; transform: translate(-50%, -50%); z-index: 8; pointer-events: none; font-size: 26px; font-weight: 800; color: #fff; text-shadow: 0 2px 10px rgb(0 0 0 / .7); opacity: 0; white-space: nowrap; }
+#flash.on { animation: dfFlash 1.1s var(--ease-out) both; }
+@keyframes dfFlash { 0% { opacity: 0; transform: translate(-50%, -30%) scale(.8); } 20% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -60%) scale(1); } }
+#result { position: absolute; inset: 6% 5%; z-index: 30; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 22px; overflow: auto;
+  background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--line); box-shadow: 0 18px 44px rgb(0 0 0 / .4); }
+#result[hidden] { display: none; }
+#result h3 { margin: 0; text-align: center; font-size: var(--fs-lg); }
+#result .sub { text-align: center; color: var(--dim); font-size: var(--fs-sm); margin-top: -6px; }
+#result table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+#result td, #result th { padding: 6px 4px; text-align: left; border-bottom: 1px solid var(--line); }
+#result th { color: var(--dim); font-weight: 600; }
+#result td.num, #result th.num { text-align: right; font-variant-numeric: tabular-nums; }
+#result tr.me td { font-weight: 800; color: var(--ink); }
+#result .btns { display: flex; gap: 8px; justify-content: center; margin-top: auto; flex-wrap: wrap; }
+
+.seats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px 10px; }
+.seats .seat-bar { min-width: 0; }
+body.setup .seats, body.setup #hand { display: none; }
+.seat-bar .sub { margin-left: 6px; color: var(--dim); font-weight: 600; font-size: var(--fs-sm); }
+.seat-bar.out { opacity: .6; }
+
+#hand { position: relative; margin-top: 2px; }
+#hand .hc {
+  position: absolute; bottom: 0; display: block; padding: 0; border: 0; background: none; cursor: pointer;
+  transform: translateY(calc(var(--y) - var(--lift, 0px))) rotate(var(--r));
+  transform-origin: 50% 100%; transition: transform .26s var(--ease-out); -webkit-tap-highlight-color: transparent;
+  width: var(--hcw);
+}
+#hand .hc svg { display: block; width: 100%; aspect-ratio: 70 / 100; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .3)); }
+#hand .hc[aria-pressed="true"] { --lift: 20px; }
+#hand .hc[aria-pressed="true"] svg { filter: drop-shadow(0 0 3px var(--p1)); }
+#hand .hc:disabled { cursor: default; }
+#hand .hc.nope svg { opacity: .55; }
+#hand .hc:focus-visible { outline: 2px solid var(--p1); outline-offset: 3px; border-radius: 8px; }
+
+.optgrid { display: flex; flex-wrap: wrap; gap: 6px; }
+.optgrid button { flex: 1 0 auto; min-height: 36px; padding: 0 12px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface-2); color: var(--dim); font-weight: 600; cursor: pointer; }
+.optgrid button[aria-pressed="true"] { background: var(--surface); color: var(--ink); border-color: var(--ink); font-weight: 700; box-shadow: var(--shadow); }
+#countRow, #roundRow, #optRow { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 7h16M4 12h16M4 17h10' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E"); }
+#optRow { align-items: flex-start; }
+#moveList li { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: var(--fs-sm); }
+#moveList li + li { border-top: 1px solid var(--line); }
+#moveList .n { color: var(--dim); min-width: 2.2em; font-variant-numeric: tabular-nums; }
+#moveList .t { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+#moveList li.ev .t { color: var(--p2); }
+.seat-bar .state { min-height: 1.3em; }
+.hw-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 8px; }
+.hw { margin: 0; min-width: 0; }
+.hw svg { display: block; width: 100%; height: auto; font-size: 11px; }
+.hw svg text { fill: var(--ink); }
+.hw svg .d { fill: var(--dim); }
+.hw svg .w { fill: #fff; }
+.hw svg .ln { stroke: var(--dim); stroke-width: 2; fill: none; }
+.hw svg .ah { fill: var(--dim); }
+.hw svg .pill { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.2; }
+.hw svg .seat { fill: var(--surface-2); stroke: var(--line); stroke-width: 2; }
+.hw svg .btnp { fill: var(--p1); }
+.hw svg .bar { fill: var(--p1); opacity: .85; }
+.hw figcaption { margin-top: 4px; color: var(--dim); font-size: var(--fs-sm); line-height: 1.5; text-align: center; }
+</style>
+</head>
+<body class="setup" style="--vt-icon: icon-daifugo; --vt-title: title-daifugo">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#6b4a0f"/><path d="M12 45L10 21L22 32L32 16L42 32L54 21L52 45Z" fill="#f2c14e"/><rect x="12" y="47" width="40" height="6" rx="2" fill="#f2c14e"/><circle cx="10" cy="20" r="3.5" fill="#fff3c9"/><circle cx="32" cy="14" r="3.5" fill="#fff3c9"/><circle cx="54" cy="20" r="3.5" fill="#fff3c9"/></svg></a>
+    <h1>대부호</h1>
+  </header>
+
+  <div class="game">
+    <div class="seats" id="seats"></div>
+    <div class="board-wrap">
+      <svg id="board" viewBox="0 0 480 480" role="img" aria-label="대부호 테이블"><ellipse cx="240" cy="240" rx="232" ry="222" fill="var(--felt)"/><ellipse cx="240" cy="240" rx="196" ry="188" fill="none" stroke="var(--felt-line)" stroke-width="2"/></svg>
+      <div id="table"></div>
+      <div id="tags"></div>
+      <div id="flash" aria-live="polite"></div>
+      <div id="result" hidden></div>
+      <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+    </div>
+    <div class="seat-bar" id="barBot" style="--c: var(--ink)">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot"></span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot">0</div>
+    </div>
+    <div id="hand" aria-label="내 손패"></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only"><button class="btn grow" id="newBtn">새 게임</button></div>
+      <div class="row setup-only" id="countRow"><span class="lbl">인원</span>
+        <div class="seg" id="countSeg"><button data-v="3">3명</button><button data-v="4">4명</button><button data-v="5">5명</button></div></div>
+      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="row setup-only" id="roundRow"><span class="lbl">판 수</span>
+        <div class="seg" id="roundSeg"><button data-v="1">1판</button><button data-v="3">3판</button><button data-v="5">5판</button></div></div>
+      <div class="row setup-only" id="optRow"><span class="lbl">규칙</span>
+        <div class="optgrid" id="optGrid"><button data-k="jokers">조커</button><button data-k="seq">계단</button><button data-k="rev">혁명</button><button data-k="cut8">8끊기</button><button data-k="lock">묶기</button><button data-k="miyako">도락</button></div></div>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
+    </section>
+    <section class="panel moves" aria-label="진행 기록">
+      <div class="moves-head"><h3>진행 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
+      <div class="hw-grid">
+        <figure class="hw"><svg viewBox="0 0 240 130" role="img" aria-label="카드 강약">
+          <text x="14" y="34">3</text><text x="31.5" y="34">4</text><text x="49" y="34">5</text><text x="66.5" y="34">6</text><text x="84" y="34">7</text><text x="101.5" y="34">8</text><text x="119" y="34">9</text><text x="136.5" y="34">10</text><text x="154" y="34">J</text><text x="171.5" y="34">Q</text><text x="189" y="34">K</text><text x="206.5" y="34">A</text><text x="224" y="34">2</text>
+          <line class="ln" x1="10" y1="50" x2="226" y2="50"/><path class="ah" d="M220 45L230 50L220 55Z"/>
+          <text class="d" x="10" y="68" font-size="10">약함</text><text class="d" x="230" y="68" font-size="10" text-anchor="end">강함</text>
+          <use href="#f52" x="10" y="80" width="26" height="37"/><text x="44" y="102" font-size="10">조커는 최강</text>
+        </svg><figcaption>카드 강약: 3이 가장 약하고 2가 가장 강해요. 조커는 최강이며 다른 카드 대신 쓸 수 있어요.</figcaption></figure>
+
+        <figure class="hw"><svg viewBox="0 0 240 130" role="img" aria-label="같은 숫자 묶음">
+          <use href="#f4" x="15" y="20" width="30" height="43"/>
+          <use href="#f4" x="69" y="20" width="30" height="43"/><use href="#f17" x="77" y="20" width="30" height="43"/>
+          <use href="#f4" x="123" y="20" width="30" height="43"/><use href="#f17" x="131" y="20" width="30" height="43"/><use href="#f30" x="139" y="20" width="30" height="43"/>
+          <use href="#f4" x="177" y="20" width="30" height="43"/><use href="#f17" x="185" y="20" width="30" height="43"/><use href="#f30" x="193" y="20" width="30" height="43"/><use href="#f43" x="201" y="20" width="30" height="43"/>
+          <text x="30" y="88" text-anchor="middle">한 장</text><text x="88" y="88" text-anchor="middle">쌍</text><text x="146" y="88" text-anchor="middle">세 장</text><text x="204" y="88" text-anchor="middle">네 장</text>
+        </svg><figcaption>같은 숫자끼리 1~4장을 한 번에 내요.</figcaption></figure>
+
+        <figure class="hw"><svg viewBox="0 0 240 130" role="img" aria-label="계단">
+          <use href="#f39" x="12" y="14" width="30" height="43"/><use href="#f40" x="48" y="14" width="30" height="43"/><use href="#f41" x="84" y="14" width="30" height="43"/><use href="#f42" x="120" y="14" width="30" height="43"/>
+          <text x="158" y="32" font-size="10">같은 무늬</text><text x="158" y="48" font-size="10">이어진 숫자</text><text x="158" y="64" font-size="10">3장 이상</text>
+          <use href="#f39" x="12" y="80" width="30" height="43"/><use href="#f40" x="48" y="80" width="30" height="43"/><use href="#f52" x="84" y="80" width="30" height="43"/><use href="#f42" x="120" y="80" width="30" height="43"/>
+          <text x="158" y="98" font-size="10">조커가 빈칸을</text><text x="158" y="114" font-size="10">대신해요</text>
+        </svg><figcaption>같은 무늬로 숫자가 이어진 3장 이상이 계단이에요. 조커는 빈칸을 채울 수 있어요.</figcaption></figure>
+
+        <figure class="hw"><svg viewBox="0 0 240 130" role="img" aria-label="이기기">
+          <use href="#f6" x="18" y="26" width="30" height="43"/><use href="#f19" x="30" y="26" width="30" height="43"/>
+          <use href="#f10" x="152" y="26" width="30" height="43"/><use href="#f23" x="164" y="26" width="30" height="43"/>
+          <line class="ln" x1="80" y1="48" x2="136" y2="48"/><path class="ah" d="M130 43L140 48L130 53Z"/>
+          <text x="108" y="40" text-anchor="middle" font-size="10">더 강하게</text>
+          <text class="d" x="40" y="92" text-anchor="middle">9 쌍</text><text class="d" x="176" y="92" text-anchor="middle">K 쌍</text>
+          <text x="120" y="116" text-anchor="middle" font-size="10">같은 장수, 같은 모양</text>
+        </svg><figcaption>다음 사람은 같은 모양과 같은 장수로 더 강한 카드를 내거나 패스해요.</figcaption></figure>
+
+        <figure class="hw"><svg viewBox="0 0 240 130" role="img" aria-label="패스와 바닥 정리">
+          <rect class="pill" x="10" y="14" width="66" height="24" rx="12"/><text x="43" y="30" text-anchor="middle">패스</text>
+          <rect class="pill" x="87" y="14" width="66" height="24" rx="12"/><text x="120" y="30" text-anchor="middle">패스</text>
+          <rect class="pill" x="164" y="14" width="66" height="24" rx="12"/><text x="197" y="30" text-anchor="middle">패스</text>
+          <line class="ln" x1="120" y1="46" x2="120" y2="72"/><path class="ah" d="M115 68L120 78L125 68Z"/>
+          <text x="120" y="92" text-anchor="middle">바닥 정리</text>
+          <text class="d" x="120" y="112" text-anchor="middle" font-size="10">마지막 낸 사람이 다시 선</text>
+        </svg><figcaption>모두 패스하면 바닥이 치워지고, 마지막으로 낸 사람이 다시 선이에요.</figcaption></figure>
+
+        <figure class="hw"><svg viewBox="0 0 240 130" role="img" aria-label="혁명">
+          <use href="#f4" x="10" y="14" width="26" height="37"/><use href="#f17" x="38" y="14" width="26" height="37"/><use href="#f30" x="66" y="14" width="26" height="37"/><use href="#f43" x="94" y="14" width="26" height="37"/>
+          <line class="ln" x1="126" y1="32" x2="150" y2="32"/><path class="ah" d="M146 27L156 32L146 37Z"/>
+          <text x="190" y="28" text-anchor="middle" font-weight="700" font-size="13">혁명</text>
+          <text x="190" y="44" text-anchor="middle" font-size="10">강약 뒤집기</text>
+          <text x="14" y="82" font-size="10">2</text><text x="31.5" y="82" font-size="10">A</text><text x="49" y="82" font-size="10">K</text><text x="66.5" y="82" font-size="10">Q</text><text x="84" y="82" font-size="10">J</text><text x="101.5" y="82" font-size="10">10</text><text x="119" y="82" font-size="10">9</text><text x="136.5" y="82" font-size="10">8</text><text x="154" y="82" font-size="10">7</text><text x="171.5" y="82" font-size="10">6</text><text x="189" y="82" font-size="10">5</text><text x="206.5" y="82" font-size="10">4</text><text x="224" y="82" font-size="10">3</text>
+          <line class="ln" x1="226" y1="98" x2="14" y2="98"/><path class="ah" d="M20 93L10 98L20 103Z"/>
+          <text class="d" x="10" y="118" font-size="10">강함</text><text class="d" x="230" y="118" font-size="10" text-anchor="end">약함</text>
+        </svg><figcaption>같은 숫자 4장(또는 5장 이상의 계단)을 내면 혁명! 강약이 뒤집혀요. 다시 혁명이 나올 때까지 유지돼요.</figcaption></figure>
+
+        <figure class="hw"><svg viewBox="0 0 240 130" role="img" aria-label="8끊기">
+          <use href="#f5" x="14" y="36" width="30" height="43"/>
+          <line class="ln" x1="52" y1="58" x2="108" y2="58"/><path class="ah" d="M102 53L112 58L102 63Z"/>
+          <use href="#f9" x="118" y="36" width="30" height="43" opacity=".35"/><use href="#f22" x="126" y="36" width="30" height="43" opacity=".35"/><use href="#f35" x="134" y="36" width="30" height="43" opacity=".35"/>
+          <text x="190" y="54" text-anchor="middle" font-weight="700" font-size="13">8끊기</text>
+          <text class="d" x="190" y="70" text-anchor="middle" font-size="10">바닥 정리</text>
+          <text class="d" x="190" y="104" text-anchor="middle" font-size="10">낸 사람이 다시 선</text>
+        </svg><figcaption>8이 든 패를 내면 바닥이 바로 치워지고, 낸 사람이 다시 선이에요.</figcaption></figure>
+
+        <figure class="hw"><svg viewBox="0 0 240 130" role="img" aria-label="묶기">
+          <use href="#f1" x="14" y="12" width="26" height="37"/><use href="#f14" x="34" y="12" width="26" height="37"/>
+          <text class="d" x="72" y="34" text-anchor="middle" font-size="10">→</text>
+          <use href="#f2" x="90" y="12" width="26" height="37"/><use href="#f15" x="110" y="12" width="26" height="37"/>
+          <text x="120" y="66" text-anchor="middle" font-size="10">같은 무늬 두 번</text>
+          <rect class="pill" x="14" y="80" width="110" height="26" rx="13"/><text x="69" y="97" text-anchor="middle">묶기 ♠♥</text>
+          <use href="#f29" x="134" y="80" width="26" height="37" opacity=".4"/>
+          <text class="d" x="166" y="100" font-size="10">다른 무늬 불가</text>
+        </svg><figcaption>같은 무늬 묶음이 두 번 연달아 나오면, 바닥이 치워질 때까지 그 무늬만 낼 수 있어요.</figcaption></figure>
+
+        <figure class="hw"><svg viewBox="0 0 240 130" role="img" aria-label="카드 고르기와 내기">
+          <use href="#f4" x="14" y="12" width="30" height="43" stroke="var(--p1)" stroke-width="2"/>
+          <use href="#f19" x="44" y="26" width="30" height="43"/>
+          <use href="#f51" x="74" y="26" width="30" height="43" opacity=".35"/>
+          <rect class="btnp" x="130" y="20" width="96" height="28" rx="14"/><text class="w" x="178" y="38" text-anchor="middle" font-weight="700">2장 내기</text>
+          <rect class="pill" x="130" y="60" width="96" height="26" rx="13"/><text x="178" y="77" text-anchor="middle">패스</text>
+          <text class="d" x="14" y="98" font-size="10">고른 카드는 올라가고</text>
+          <text class="d" x="14" y="112" font-size="10">낼 수 없는 카드는 흐려요</text>
+        </svg><figcaption>카드를 눌러 고른 뒤 내기를 누르세요. 낼 카드가 없으면 자동으로 패스해요.</figcaption></figure>
+
+        <figure class="hw"><svg viewBox="0 0 240 130" role="img" aria-label="교환">
+          <circle class="seat" cx="44" cy="52" r="20"/><circle class="seat" cx="196" cy="52" r="20"/>
+          <line class="ln" x1="72" y1="36" x2="168" y2="36"/><path class="ah" d="M164 31L174 36L164 41Z"/>
+          <text x="120" y="28" text-anchor="middle" font-size="10">가장 강한 2장</text>
+          <line class="ln" x1="168" y1="68" x2="72" y2="68"/><path class="ah" d="M76 63L66 68L76 73Z"/>
+          <text x="120" y="84" text-anchor="middle" font-size="10">원하는 2장</text>
+          <text x="44" y="96" text-anchor="middle">대빈민</text><text x="196" y="96" text-anchor="middle">대부호</text>
+          <text class="d" x="120" y="116" text-anchor="middle" font-size="10">부호 ↔ 빈민 1장씩</text>
+        </svg><figcaption>대빈민은 가장 강한 2장을 대부호에게 주고, 대부호는 2장을 돌려줘요. 부호와 빈민은 1장씩 바꿔요.</figcaption></figure>
+
+        <figure class="hw"><svg viewBox="0 0 240 130" role="img" aria-label="점수">
+          <rect class="bar" x="20" y="36" width="36" height="64"/><rect class="bar" x="80" y="52" width="36" height="48"/><rect class="bar" x="140" y="68" width="36" height="32"/><rect class="bar" x="200" y="84" width="36" height="16"/>
+          <text x="38" y="32" text-anchor="middle">4</text><text x="98" y="48" text-anchor="middle">3</text><text x="158" y="64" text-anchor="middle">2</text><text x="218" y="80" text-anchor="middle">1</text>
+          <text x="38" y="116" text-anchor="middle" font-size="10">대부호</text><text x="98" y="116" text-anchor="middle" font-size="10">부호</text><text x="158" y="116" text-anchor="middle" font-size="10">빈민</text><text x="218" y="116" text-anchor="middle" font-size="10">대빈민</text>
+        </svg><figcaption>순위마다 점수를 얻고(4명 기준 4·3·2·1점), 모든 판의 합계가 가장 높은 사람이 이겨요.</figcaption></figure>
+      </div>
+    </details>
+  </aside>
+</div>
+<svg id="defs" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>
+
+<script>
+/* BEGIN ENGINE */
+// Rules and AI only: no DOM, no timers. rand() supplies randomness (tests pass a seeded one).
+// Cards: ids 0..51, strength index s = id % 13 (0 = 3 ... 5 = 8 ... 11 = A, 12 = 2), suit = floor(id / 13) (0 spade, 1 heart, 2 diamond, 3 club). 52 = joker.
+function DaifugoGame(rand) {
+  const JOKER = 52, C8 = 5;
+  const isJ = id => id === JOKER;
+  const sr = id => id % 13, su = id => Math.floor(id / 13);
+  const DEFAULTS = { n: 4, jokers: true, seq: true, rev: true, cut8: true, lock: true, miyako: false, rounds: 3, level: 'normal' };
+  const TITLES = { 3: ['대부호', '평민', '대빈민'], 4: ['대부호', '부호', '빈민', '대빈민'], 5: ['대부호', '부호', '평민', '빈민', '대빈민'] };
+  const S = {
+    opts: { ...DEFAULTS }, n: 4, hands: [], top: null, lock: null, rev: false, turn: 0, lastBy: -1, passes: 0, passSet: new Set(), trickNo: 0,
+    finished: [], phase: 'idle', roundNo: 0, scores: [], order: null, prevOrder: null, titles: [], result: null, exch: [], pendingBack: -1, miyakoFall: -1,
+  };
+  const sortKey = id => isJ(id) ? 99 : sr(id) * 4 + su(id);
+  const sortHand = h => h.sort((a, b) => sortKey(a) - sortKey(b));
+  function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+  // ----- plays -----
+  // play = { ids, type: 'group' | 'seq', n, rank (group), lo, hi (seq), suits (sorted naturals' suits; [suit] for a seq), jokers, joker1 }
+  const mkGroup = ids => {
+    const nat = ids.filter(i => !isJ(i));
+    return { ids, type: 'group', n: ids.length, rank: nat.length ? sr(nat[0]) : 13, lo: 0, hi: 0, suits: nat.map(su).sort(), jokers: ids.length - nat.length, joker1: !nat.length };
+  };
+  const mkSeq = (ids, lo, hi, suit) => ({ ids, type: 'seq', n: ids.length, rank: 0, lo, hi, suits: [suit], jokers: ids.filter(isJ).length, joker1: false });
+  const keyOf = (pl, rev) => pl.joker1 ? 100 : pl.type === 'seq' ? (rev ? 12 - pl.hi : pl.lo) : (rev ? 12 - pl.rank : pl.rank);
+  const isRev = pl => S.opts.rev && ((pl.type === 'group' && pl.n >= 4) || (pl.type === 'seq' && pl.n >= 5));
+  const is8 = pl => S.opts.cut8 && !pl.joker1 && (pl.type === 'group' ? pl.rank === C8 : pl.lo <= C8 && pl.hi >= C8);
+  // every way a set of cards can be read as a play (a joker in a sequence can take several places)
+  function interpret(ids) {
+    const nat = ids.filter(i => !isJ(i)), J = ids.length - nat.length, n = ids.length, out = [];
+    if (!n || new Set(ids).size !== n || J > 1) return out;
+    if (!nat.length) return [mkGroup(ids.slice())];
+    const rs = nat.map(sr);
+    if (new Set(rs).size === 1 && n <= 4) out.push(mkGroup([...nat].sort((a, b) => a - b).concat(ids.filter(isJ))));
+    if (n >= 3 && S.opts.seq && new Set(nat.map(su)).size === 1 && new Set(rs).size === nat.length) {
+      const mn = Math.min(...rs), mx = Math.max(...rs), suit = su(nat[0]);
+      for (let s = Math.max(0, mx - n + 1); s <= Math.min(mn, 13 - n); s++) {
+        const seq = [];
+        for (let r = s; r < s + n; r++) seq.push(nat.find(i => sr(i) === r) ?? JOKER);
+        out.push(mkSeq(seq, s, s + n - 1, suit));
+      }
+    }
+    return out;
+  }
+  function matchLock(pl) {
+    if (pl.joker1) return true;
+    const pool = S.lock.slice();
+    for (const s of pl.suits) { const i = pool.indexOf(s); if (i < 0) return false; pool.splice(i, 1); }
+    return true;
+  }
+  function legal(pl) {
+    const t = S.top;
+    if (!t) return true;
+    if (pl.type !== t.type || pl.n !== t.n) return false;
+    if (keyOf(pl, S.rev) <= keyOf(t, S.rev)) return false;
+    return !(S.lock && !matchLock(pl));
+  }
+  function nextLock(pl) {
+    const t = S.top;
+    if (!S.opts.lock || !t) return null;
+    if (S.lock) return S.lock;
+    if (pl.joker1 || t.joker1 || pl.type !== t.type || pl.n !== t.n) return null;
+    if (pl.type === 'group' && (pl.jokers || t.jokers)) return null;
+    return pl.suits.length === t.suits.length && pl.suits.every((s, i) => s === t.suits[i]) ? pl.suits.slice() : null;
+  }
+  function combos(a, k) {
+    const out = [];
+    (function rec(st, cur) { if (cur.length === k) { out.push(cur.slice()); return; } for (let i = st; i < a.length; i++) { cur.push(a[i]); rec(i + 1, cur); cur.pop(); } })(0, []);
+    return out;
+  }
+  // every play a hand can form (legal or not)
+  function candidates(H) {
+    const out = [], hasJ = H.includes(JOKER), by = Array.from({ length: 13 }, () => []);
+    for (const i of H) if (!isJ(i)) by[sr(i)].push(i);
+    if (hasJ) out.push(mkGroup([JOKER]));
+    for (let r = 0; r < 13; r++) {
+      const c = by[r];
+      for (let k = 1; k <= Math.min(4, c.length); k++) for (const cb of combos(c, k)) {
+        out.push(mkGroup(cb));
+        if (hasJ && k <= 3) out.push(mkGroup([...cb, JOKER]));
+      }
+    }
+    if (S.opts.seq) for (let suit = 0; suit < 4; suit++) {
+      const have = Array.from({ length: 13 }, (_, r) => H.includes(suit * 13 + r));
+      for (let s = 0; s < 13; s++) {
+        let miss = 0;
+        for (let e = s; e < 13; e++) {
+          if (!have[e]) miss++;
+          if (miss > (hasJ ? 1 : 0)) break;
+          const n = e - s + 1;
+          if (n < 3 || miss === n) continue;
+          const ids = [];
+          for (let r = s; r <= e; r++) ids.push(have[r] ? suit * 13 + r : JOKER);
+          out.push(mkSeq(ids, s, e, suit));
+        }
+      }
+    }
+    return out;
+  }
+  const legalPlays = p => candidates(S.hands[p]).filter(legal);
+  const playableIds = p => { const s = new Set(); for (const pl of legalPlays(p)) for (const i of pl.ids) s.add(i); return s; };
+  // the play a set of cards makes right now (the weakest reading when a joker is ambiguous), or null
+  function classify(ids) {
+    const ok = interpret(ids).filter(legal);
+    if (!ok.length) return null;
+    return ok.reduce((a, b) => keyOf(b, S.rev) < keyOf(a, S.rev) ? b : a);
+  }
+
+  // ----- seats and flow -----
+  const active = () => { const a = []; for (let p = 0; p < S.n; p++) if (!S.finished.includes(p)) a.push(p); return a; };
+  const nextActive = p => { for (let i = 1; i <= S.n; i++) { const q = (p + i) % S.n; if (!S.finished.includes(q)) return q; } return -1; };
+  function clearTrick() { S.top = null; S.lock = null; S.passes = 0; S.passSet = new Set(); S.trickNo++; }
+  function newMatch(o) {
+    S.opts = { ...DEFAULTS, ...o }; S.n = S.opts.n;
+    S.scores = Array(S.n).fill(0); S.roundNo = 0; S.order = null; S.prevOrder = null; S.titles = Array(S.n).fill('');
+    startRound();
+  }
+  function nextRound() { if (S.phase === 'roundOver') startRound(); }
+  const titleFor = idx => TITLES[S.n][idx];
+  function startRound() {
+    const n = S.n;
+    S.roundNo++;
+    const deck = [...Array(52).keys()]; if (S.opts.jokers) deck.push(JOKER);
+    S.hands = Array.from({ length: n }, () => []);
+    shuffle(deck).forEach((id, i) => S.hands[i % n].push(id));
+    S.hands.forEach(sortHand);
+    Object.assign(S, { top: null, lock: null, rev: false, passes: 0, passSet: new Set(), finished: [], lastBy: -1, exch: [], pendingBack: -1, result: null, miyakoFall: -1, trickNo: 0 });
+    S.titles = Array(n).fill('');
+    if (S.order) S.order.forEach((p, i) => { S.titles[p] = titleFor(i); });
+    let leader;
+    if (!S.order) leader = S.hands.findIndex(h => h.includes(26));   // the holder of the diamond 3
+    else {
+      leader = S.order[n - 1];
+      const pairs = [[S.order[n - 1], S.order[0], 2]];
+      if (n >= 4) pairs.push([S.order[n - 2], S.order[1], 1]);
+      for (const [from, to, k] of pairs) {
+        const best = S.hands[from].slice().sort((a, b) => cardPower(b) - cardPower(a)).slice(0, k);
+        moveCards(from, to, best);
+        S.exch.push({ from, to, k, gave: best, back: null });
+      }
+      S.exch.forEach((x, i) => {
+        if (x.to === 0) S.pendingBack = i;
+        else giveBackTo(i, aiBack(x.to, x.k));
+      });
+    }
+    S.turn = leader;
+    S.phase = S.pendingBack >= 0 ? 'exchange' : 'play';
+  }
+  const cardPower = id => isJ(id) ? 99 : sr(id) * 4 + (3 - su(id)) * 0.1;
+  function moveCards(from, to, ids) {
+    for (const id of ids) S.hands[from].splice(S.hands[from].indexOf(id), 1);
+    S.hands[to].push(...ids); sortHand(S.hands[to]);
+  }
+  function giveBackTo(i, ids) { const x = S.exch[i]; moveCards(x.to, x.from, ids); x.back = ids.slice(); }
+  // the AI gives back the k cards that help its hand least (low, and not part of a group)
+  function aiBack(p, k) {
+    const H = S.hands[p], cnt = id => H.filter(x => !isJ(x) && sr(x) === sr(id)).length;
+    return H.filter(id => !isJ(id)).map(id => [sr(id) + (cnt(id) - 1) * 3 + rand() * 0.2, id]).sort((a, b) => a[0] - b[0]).slice(0, k).map(x => x[1]);
+  }
+  // the human (seat 0) returns cards after receiving the best ones
+  function giveBack(ids) {
+    const i = S.pendingBack;
+    if (S.phase !== 'exchange' || i < 0) throw new Error('no exchange pending');
+    const x = S.exch[i];
+    if (ids.length !== x.k || new Set(ids).size !== ids.length || !ids.every(id => S.hands[x.to].includes(id))) throw new Error('illegal give back');
+    giveBackTo(i, ids);
+    S.pendingBack = -1; S.phase = 'play';
+  }
+
+  // seat p plays pl; returns { cut, rev, cleared, out (finish index or -1), over }
+  function play(p, pl) {
+    if (S.phase !== 'play' || S.turn !== p) throw new Error('not your turn');
+    const H = S.hands[p];
+    if (!pl.ids.every(id => H.includes(id)) || !legal(pl)) throw new Error('illegal play');
+    const lk = nextLock(pl);
+    for (const id of pl.ids) H.splice(H.indexOf(id), 1);
+    const res = { cut: false, rev: false, cleared: false, out: -1, over: false, lock: false };
+    res.lock = !!lk && !S.lock;
+    S.lock = lk; S.top = pl; S.lastBy = p; S.passes = 0; S.passSet.delete(p);
+    if (isRev(pl)) { S.rev = !S.rev; res.rev = true; }
+    if (!H.length) { S.finished.push(p); res.out = S.finished.length - 1; }
+    if (active().length <= 1) { endRound(); res.over = true; return res; }
+    if (is8(pl)) { res.cut = true; clearTrick(); S.turn = S.finished.includes(p) ? nextActive(p) : p; }
+    else S.turn = nextActive(p);
+    return res;
+  }
+  function pass(p) {
+    if (S.phase !== 'play' || S.turn !== p || !S.top) throw new Error('cannot pass');
+    S.passes++; S.passSet.add(p);
+    const others = active().filter(q => q !== S.lastBy).length;
+    if (S.passes >= others) {
+      clearTrick();
+      S.turn = S.finished.includes(S.lastBy) ? nextActive(S.lastBy) : S.lastBy;
+      return { cleared: true };
+    }
+    S.turn = nextActive(p);
+    return { cleared: false };
+  }
+  function endRound() {
+    const rest = active(); if (rest.length) S.finished.push(rest[0]);
+    let order = S.finished.slice();
+    const top = S.order ? S.order[0] : -1;
+    if (S.opts.miyako && top >= 0 && order[0] !== top) { order = order.filter(q => q !== top); order.push(top); S.miyakoFall = top; }
+    S.prevOrder = S.order; S.order = order;
+    const pts = Array(S.n).fill(0);
+    order.forEach((q, i) => { pts[q] = S.n - i; S.scores[q] += pts[q]; });
+    S.result = { order: order.slice(), pts, miyako: S.miyakoFall };
+    S.phase = S.roundNo >= S.opts.rounds ? 'matchOver' : 'roundOver';
+  }
+
+  // ----- AI -----
+  const quality = (R, rev) => {
+    if (!R.length) return 0;
+    let s = 0; for (const i of R) s += isJ(i) ? 14 : (rev ? 12 - sr(i) : sr(i));
+    return s / R.length;
+  };
+  // seat p's decision: a play, or null to pass
+  function aiAction(p) {
+    const H = S.hands[p], L = candidates(H).filter(legal);
+    if (!L.length) return null;
+    const fin = L.find(pl => pl.ids.length === H.length);
+    if (fin) return fin;
+    const lvl = S.opts.level, others = active().filter(q => q !== p), minOpp = Math.min(...others.map(q => S.hands[q].length));
+    if (lvl === 'easy') {
+      if (S.top && rand() < 0.2) return null;
+      if (rand() < 0.2) return L[Math.floor(rand() * L.length)];
+    }
+    const cnt = Array(13).fill(0); for (const i of H) if (!isJ(i)) cnt[sr(i)]++;
+    const score = pl => {
+      const R = H.filter(i => !pl.ids.includes(i));
+      let c = pl.joker1 ? 14 : keyOf(pl, S.rev);
+      c -= 1.6 * pl.n;
+      if (pl.jokers && !pl.joker1) c += 4;
+      if (pl.joker1 && R.length > 3 && minOpp > 2) c += 8;
+      if (pl.type === 'group') {
+        const used = {}; for (const i of pl.ids) if (!isJ(i)) used[sr(i)] = (used[sr(i)] || 0) + 1;
+        for (const r in used) { const extra = cnt[r] - used[r]; if (extra > 0) c += 1.5 * extra; }
+      }
+      if (isRev(pl)) {
+        const d = quality(R, !S.rev) - quality(R, S.rev);
+        c += d > 1 ? -8 : d > 0 ? 0 : 12;
+      }
+      if (is8(pl)) c += S.top && keyOf(S.top, S.rev) >= 9 ? -6 : 1.5;
+      if (lvl === 'hard' && !S.top && minOpp <= 1 && pl.n === 1) c = -keyOf(pl, S.rev);   // a rival on one card: lead the strongest single
+      if (lvl === 'hard' && !S.top && minOpp <= 2 && pl.n > 1) c -= 4;
+      return c;
+    };
+    let best = L[0], bs = Infinity;
+    for (const pl of L) { const s = score(pl) + rand() * 0.3; if (s < bs) { bs = s; best = pl; } }
+    if (S.top) {
+      const threatened = minOpp <= 2, key = best.joker1 ? 14 : keyOf(best, S.rev);
+      if (!threatened && H.length > 4 && !is8(best) && rand() < (lvl === 'hard' ? 0.9 : 0.7) && (key >= 10 || best.jokers)) return null;
+      if (!threatened && H.length > 3 && bs > 9 && rand() < 0.6) return null;
+    }
+    return best;
+  }
+  return { state: S, titles: TITLES, start: newMatch, nextRound, giveBack, play, pass, classify, interpret, legalPlays, playableIds, candidates, aiAction, keyOf, isRev, is8, active, JOKER };
+}
+/* END ENGINE */
+
+// ---------- app ----------
+const RN = ['3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A', '2'];
+const SUITS = ['♠', '♥', '♦', '♣'];
+const SUIT_NAME = ['spades', 'hearts', 'diamonds', 'clubs'];
+const AI_NAMES = ['민수', '지은', '현우', '서연'];
+const AI_COLORS = ['#5b93ff', '#d9a85b', '#2bb3a6', '#c084fc'];
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const SEAT_POS = { 2: [[22, 30], [78, 30]], 3: [[14, 44], [50, 16], [86, 44]], 4: [[16, 42], [34, 16], [66, 16], [84, 42]] };
+const PIPS = {
+  2: [[35, 26], [35, 74]],
+  3: [[35, 26], [35, 50], [35, 74]],
+  4: [[24, 26], [46, 26], [24, 74], [46, 74]],
+  5: [[24, 26], [46, 26], [35, 50], [24, 74], [46, 74]],
+  6: [[24, 26], [46, 26], [24, 50], [46, 50], [24, 74], [46, 74]],
+  7: [[24, 26], [46, 26], [35, 38], [24, 50], [46, 50], [24, 74], [46, 74]],
+  8: [[24, 26], [46, 26], [35, 38], [24, 50], [46, 50], [35, 62], [24, 74], [46, 74]],
+  9: [[24, 26], [46, 26], [24, 38], [46, 38], [35, 50], [24, 62], [46, 62], [24, 74], [46, 74]],
+  10: [[24, 26], [46, 26], [35, 32], [24, 38], [46, 38], [24, 62], [46, 62], [35, 68], [24, 74], [46, 74]],
+};
+const OPT_KEYS = ['jokers', 'seq', 'rev', 'cut8', 'lock', 'miyako'];
+const OPT_DEF = { jokers: true, seq: true, rev: true, cut8: true, lock: true, miyako: false };
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return localStorage.getItem('daifugo-' + k) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('daifugo-' + k, v); } catch {} },
+};
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+const reduceMotion = () => reduce.matches;
+
+let nPlayers = +store.get('players', '4'); if (![3, 4, 5].includes(nPlayers)) nPlayers = 4;
+let level = store.get('level', 'normal'); if (!LEVEL_NAME[level]) level = 'normal';
+let rounds = +store.get('rounds', '3'); if (![1, 3, 5].includes(rounds)) rounds = 3;
+const opts = {};
+for (const k of OPT_KEYS) { const v = store.get('opt-' + k, ''); opts[k] = v === '' ? OPT_DEF[k] : v === '1'; }
+const B = DaifugoGame(Math.random);
+let started = false, asking = false, lock = false, hold = false, seq = 0, gameStart = 0;
+let moves = [], sel = new Set(), seatEls = [], uiPile = [], saved = false;
+
+function step(ms, fn) { const s = seq; setTimeout(() => { if (s === seq) fn(); }, ms); }
+function bump() { seq++; }
+
+const nameOf = p => p === 0 ? '나' : AI_NAMES[p - 1];
+const cardTxt = id => id === 52 ? '★' : SUITS[Math.floor(id / 13)] + RN[id % 13];
+const cardsTxt = ids => ids.map(cardTxt).join(' ');
+const canHumanAct = () => started && !lock && !hold && !asking && ((B.state.phase === 'play' && B.state.turn === 0) || B.state.phase === 'exchange');
+
+// ---------- cards (SVG symbols, built once) ----------
+function faceSymbol(id) {
+  const r = id % 13, s = Math.floor(id / 13), col = s === 1 || s === 2 ? '#c8283f' : '#1d2029', name = RN[r];
+  const corner = `<text x="6" y="17" font-size="${name === '10' ? 11 : 13}" font-weight="700" fill="${col}">${name}</text><text x="7" y="30" font-size="12" fill="${col}">${SUITS[s]}</text>`;
+  let g = corner + `<g transform="rotate(180 35 50)">${corner}</g>`;
+  if (r === 11) g += `<text x="35" y="62" font-size="40" text-anchor="middle" fill="${col}">${SUITS[s]}</text>`;
+  else if (r >= 8 && r <= 10) g += `<rect x="19" y="25" width="32" height="50" rx="3" fill="none" stroke="${col}" stroke-width="1.2"/><text x="35" y="42" font-size="12" text-anchor="middle" fill="${col}">${SUITS[s]}</text><text x="35" y="60" font-size="24" font-weight="700" text-anchor="middle" fill="${col}">${name}</text>`;
+  else if (r === 12) g += `<text x="35" y="62" font-size="34" font-weight="700" text-anchor="middle" fill="${col}">2</text><text x="35" y="78" font-size="14" text-anchor="middle" fill="${col}">${SUITS[s]}</text>`;
+  else for (const [x, y] of PIPS[r + 3]) g += `<text x="${x}" y="${y}" font-size="12" text-anchor="middle" dominant-baseline="central" fill="${col}">${SUITS[s]}</text>`;
+  return `<symbol id="f${id}" viewBox="0 0 70 100"><rect x="0.5" y="0.5" width="69" height="99" rx="7" fill="#fbfaf6" stroke="#b9bfca"/>${g}</symbol>`;
+}
+function jokerSymbol() {
+  return `<symbol id="f52" viewBox="0 0 70 100"><rect x="0.5" y="0.5" width="69" height="99" rx="7" fill="#fbfaf6" stroke="#b9bfca"/>
+    <path d="M35 24L40 40L57 40L43 50L48 67L35 57L22 67L27 50L13 40L30 40Z" fill="#f2c14e" stroke="#8a5a12" stroke-width="1.2"/>
+    <text x="35" y="86" font-size="11" font-weight="800" text-anchor="middle" fill="#7a3fb0" letter-spacing="1">JOKER</text>
+    <text x="6" y="17" font-size="11" font-weight="800" fill="#7a3fb0">★</text><g transform="rotate(180 35 50)"><text x="6" y="17" font-size="11" font-weight="800" fill="#7a3fb0">★</text></g></symbol>`;
+}
+function buildDefs() {
+  let d = '<defs>';
+  for (let id = 0; id < 52; id++) d += faceSymbol(id);
+  $('defs').innerHTML = d + jokerSymbol() + '</defs>';
+}
+const cardSvg = id => `<svg viewBox="0 0 70 100" aria-hidden="true"><use href="#f${id}"/></svg>`;
+
+function seatPos(p) {
+  if (p === 0) return [50, 70];
+  return SEAT_POS[B.state.n - 1][p - 1];
+}
+
+// ---------- pile (the UI keeps its own copy so a cleared trick stays visible for a moment) ----------
+function renderPile(animateLast) {
+  const box = $('table'), W = box.clientWidth || 340;
+  box.textContent = '';
+  const shown = uiPile.slice(-3);
+  shown.forEach((e, idx) => {
+    const age = shown.length - 1 - idx, n = e.pl.ids.length;
+    const cw = Math.min(W * 0.15, (W * 0.74) / (1 + (n - 1) * 0.5)) * (1 - age * 0.08);
+    const stepx = n > 1 ? Math.min(cw * 0.5, (W * 0.74 - cw) / (n - 1)) : 0;
+    const w = cw + stepx * (n - 1), h = cw * 1.43;
+    const g = document.createElement('div');
+    g.className = 'pg';
+    g.style.width = w + 'px'; g.style.height = h + 'px';
+    const dx = -age * W * 0.15, dy = -age * W * 0.05;
+    const tr = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+    g.style.transform = tr;
+    g.style.opacity = age ? String(0.75 - age * 0.18) : '1';
+    g.style.zIndex = idx;
+    e.pl.ids.forEach((id, k) => {
+      const c = document.createElement('div');
+      c.className = 'pcd'; c.style.left = (k * stepx) + 'px'; c.style.width = cw + 'px'; c.style.height = h + 'px';
+      c.innerHTML = cardSvg(id);
+      g.appendChild(c);
+    });
+    if (!age) { const l = document.createElement('div'); l.className = 'pl'; l.textContent = nameOf(e.by); g.appendChild(l); }
+    box.appendChild(g);
+    if (!age && animateLast && !reduceMotion()) {
+      const [sx, sy] = seatPos(e.by), dx2 = (sx - 50) / 100 * W, dy2 = (sy - 46) / 100 * (box.clientHeight || W);
+      g.animate([{ transform: `translate(calc(-50% + ${dx2}px), calc(-50% + ${dy2}px)) scale(.7)`, opacity: .6 }, { transform: tr, opacity: 1 }],
+        { duration: 420, easing: 'cubic-bezier(.23,1,.32,1)' });
+    }
+  });
+}
+function renderTags() {
+  const S = B.state, box = $('tags');
+  box.textContent = '';
+  if (!started) return;
+  if (S.rev) { const s = document.createElement('span'); s.className = 'rev'; s.textContent = '혁명 중'; box.appendChild(s); }
+  if (S.lock && S.top) { const s = document.createElement('span'); s.className = 'lock'; s.textContent = '묶기 ' + S.lock.map(x => SUITS[x]).join(''); box.appendChild(s); }
+}
+function flash(text) {
+  const el = $('flash');
+  el.textContent = text;
+  el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+}
+
+// ---------- rendering ----------
+function buildSeats() {
+  const box = $('seats');
+  box.textContent = '';
+  seatEls = [];
+  for (let p = 1; p < B.state.n; p++) {
+    const el = document.createElement('div');
+    el.className = 'seat-bar';
+    el.style.setProperty('--c', AI_COLORS[p - 1]);
+    el.innerHTML = '<span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span><div class="who"><span class="name"><span class="nm"></span><span class="sub"></span></span><span class="state"></span></div><div class="count">0</div>';
+    el.querySelector('.nm').textContent = AI_NAMES[p - 1];
+    box.appendChild(el);
+    seatEls[p] = el;
+  }
+}
+function seatState(p) {
+  const S = B.state;
+  if (S.finished.includes(p)) return S.finished.indexOf(p) + 1 + '위';
+  if (S.phase === 'play' && S.turn === p) return p === 0 ? '내 차례' : '생각 중';
+  if (S.phase === 'exchange' && p === 0) return '카드 교환';
+  if (S.passSet.has(p)) return '패스';
+  return '';
+}
+function renderSeats() {
+  const S = B.state;
+  for (let p = 1; p < S.n; p++) {
+    const el = seatEls[p], act = S.phase === 'play' && S.turn === p && !lock && !hold;
+    el.classList.toggle('active', act);
+    el.classList.toggle('thinking', act);
+    el.classList.toggle('out', S.finished.includes(p));
+    el.classList.toggle('won', S.finished[0] === p);
+    el.querySelector('.count').textContent = S.hands[p].length;
+    el.querySelector('.sub').textContent = LEVEL_NAME[level];
+    el.querySelector('.state').textContent = [S.titles[p], seatState(p)].filter(Boolean).join(' · ');
+  }
+}
+function renderBot() {
+  const S = B.state, bar = $('barBot'), act = (S.phase === 'play' || S.phase === 'exchange') && S.turn === 0 && !S.finished.includes(0);
+  bar.classList.toggle('active', act);
+  bar.classList.toggle('out', S.finished.includes(0));
+  bar.classList.toggle('won', S.finished[0] === 0);
+  $('cntBot').textContent = S.hands[0].length;
+  $('stateBot').textContent = [S.titles[0], seatState(0)].filter(Boolean).join(' · ');
+}
+function renderHand() {
+  const box = $('hand'), H = B.state.hands[0], n = H.length;
+  box.textContent = '';
+  const W = box.clientWidth || 340;
+  let cw = Math.max(40, Math.min(74, Math.floor(W / 4.7)));
+  if (n > 11) cw = Math.min(cw, 62);
+  box.style.setProperty('--hcw', cw + 'px');
+  box.style.height = Math.round(cw * 1.43 + 24) + 'px';
+  const stepx = n > 1 ? Math.min(cw * 0.58, (W - cw - 4) / (n - 1)) : 0;
+  const x0 = (W - (stepx * (n - 1) + cw)) / 2, mid = (n - 1) / 2;
+  const on = canHumanAct(), S = B.state;
+  const ok = on && S.phase === 'play' && S.top ? B.playableIds(0) : null;
+  H.forEach((id, i) => {
+    const d = n > 1 ? (i - mid) / Math.max(mid, 1) : 0;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'hc' + (ok && !ok.has(id) ? ' nope' : '');
+    b.dataset.id = id;
+    b.disabled = !on;
+    b.setAttribute('aria-pressed', String(sel.has(id)));
+    b.setAttribute('aria-label', id === 52 ? 'Joker' : `${RN[id % 13]} ${SUIT_NAME[Math.floor(id / 13)]}`);
+    b.style.left = (x0 + i * stepx) + 'px';
+    b.style.setProperty('--y', (d * d * 9).toFixed(1) + 'px');
+    b.style.setProperty('--r', (d * 4).toFixed(1) + 'deg');
+    b.style.zIndex = i;
+    b.innerHTML = cardSvg(id);
+    b.onclick = () => toggleSel(id);
+    box.appendChild(b);
+  });
+}
+function renderStatus() {
+  if (!started || asking || lock) return;
+  const S = B.state, t = $('statusText'), b = $('statusBtns');
+  b.textContent = '';
+  if (hold) return;
+  if (S.phase === 'roundOver' || S.phase === 'matchOver') { t.textContent = ''; return; }
+  if (S.phase === 'exchange') {
+    const x = S.exch[S.pendingBack];
+    t.textContent = `교환 · 카드 ${x.k}개 돌려주기`;
+    addBtn('카드 주기', doHumanBack, true).disabled = sel.size !== x.k;
+    return;
+  }
+  if (S.turn === 0) {
+    const pl = sel.size ? B.classify([...sel]) : null;
+    t.textContent = '내 차례';
+    addBtn(sel.size ? `${sel.size}장 내기` : '내기', doHumanPlay, true).disabled = !pl;
+    if (S.top) addBtn('패스', doHumanPass);
+    return;
+  }
+  t.textContent = `${nameOf(S.turn)} 차례`;
+}
+function renderAll() {
+  if (!started) return;
+  renderSeats(); renderBot(); renderHand(); renderStatus(); renderTags();
+}
+function addBtn(label, fn, primary) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn' + (primary ? ' primary' : '');
+  b.textContent = label;
+  b.onclick = fn;
+  $('statusBtns').appendChild(b);
+  return b;
+}
+function addLog(text, cls) {
+  moves.push(text);
+  const li = document.createElement('li');
+  if (cls) li.className = cls;
+  const n = document.createElement('span'); n.className = 'n'; n.textContent = moves.length;
+  const t = document.createElement('span'); t.className = 't'; t.textContent = text;
+  li.append(n, t);
+  const list = $('moveList');
+  list.append(li);
+  list.scrollTop = list.scrollHeight;
+  $('moveCount').textContent = `${moves.length}수`;
+}
+function renderRecords() {
+  const recs = Records.list('daifugo');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, { empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.' });
+}
+
+// ---------- flow ----------
+function toggleSel(id) {
+  if (!canHumanAct()) return;
+  const S = B.state;
+  if (sel.has(id)) sel.delete(id);
+  else if (S.phase === 'exchange' ? sel.size < S.exch[S.pendingBack].k : sel.size < 13) sel.add(id);
+  else return;
+  const b = $('hand').querySelector(`[data-id="${id}"]`);
+  if (b) b.setAttribute('aria-pressed', String(sel.has(id)));
+  renderStatus();
+}
+function newGame() {
+  bump();
+  asking = false; lock = false; hold = false; sel.clear(); saved = false;
+  B.start({ n: nPlayers, level, rounds, ...opts });
+  started = true; gameStart = Date.now();
+  moves = []; uiPile = [];
+  $('moveList').textContent = ''; $('moveCount').textContent = '';
+  $('result').hidden = true;
+  buildSeats();
+  document.body.classList.remove('setup');
+  beginRound();
+}
+// a round starts: log the exchange, then play (or let the human pick the cards to give back)
+function beginRound() {
+  const S = B.state;
+  uiPile = []; sel.clear(); lock = false;
+  $('result').hidden = true;
+  renderPile();
+  addLog(`${S.roundNo}/${S.opts.rounds}판 시작`, 'ev');
+  for (const x of S.exch) addLog(`${nameOf(x.from)} → ${nameOf(x.to)} · ${cardsTxt(x.gave)}`, 'ev');
+  if (S.phase === 'exchange') { renderAll(); return; }
+  afterExchange();
+}
+function logBacks() {
+  for (const x of B.state.exch) if (x.back && !x.logged) { x.logged = true; addLog(`${nameOf(x.to)} → ${nameOf(x.from)} · ${cardsTxt(x.back)}`, 'ev'); }
+}
+function afterExchange() {
+  const S = B.state;
+  logBacks();
+  const mine = S.exch.find(x => x.from === 0 || x.to === 0);
+  if (mine) {
+    // show what changed hands before the first play
+    hold = true; renderAll();
+    $('statusText').textContent = mine.to === 0 ? `받은 카드 · ${nameOf(mine.from)} · ${cardsTxt(mine.gave)}` : `받은 카드 · ${nameOf(mine.to)} · ${cardsTxt(mine.back)}`;
+    $('statusBtns').textContent = '';
+    addBtn('시작', () => { hold = false; renderAll(); scheduleTurn(); }, true);
+    return;
+  }
+  scheduleTurn();
+}
+function doHumanBack() {
+  const S = B.state;
+  if (!canHumanAct() || S.phase !== 'exchange') return;
+  const x = S.exch[S.pendingBack];
+  if (sel.size !== x.k) return;
+  B.giveBack([...sel]);
+  sel.clear();
+  afterExchange();
+}
+function toSetup() {
+  bump();
+  started = false; asking = false; lock = false; hold = false; sel.clear();
+  $('result').hidden = true;
+  $('table').textContent = ''; $('tags').textContent = '';
+  Setup.enter(() => {
+    $('statusText').textContent = ''; $('statusBtns').textContent = '';
+    $('seats').textContent = '';
+    $('hand').textContent = '';
+    $('moveList').textContent = ''; $('moveCount').textContent = '';
+    renderSetup();
+  });
+}
+function renderSetup() {
+  for (const b of $('countSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === nPlayers));
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+  for (const b of $('roundSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === rounds));
+  for (const b of $('optGrid').children) b.setAttribute('aria-pressed', String(!!opts[b.dataset.k]));
+}
+function scheduleTurn() {
+  renderAll();
+  const S = B.state;
+  if (S.phase !== 'play' || lock || hold) return;
+  if (S.turn === 0) {
+    // nothing to play: pass by itself
+    if (S.top && !B.legalPlays(0).length) { step(1000, () => { if (S.turn === 0 && S.phase === 'play') doPass(0); }); }
+    return;
+  }
+  step(750 + Math.random() * 550, () => {
+    const p = S.turn;
+    if (S.phase !== 'play' || p === 0) return;
+    const pl = B.aiAction(p);
+    if (pl) doPlay(p, pl); else doPass(p);
+  });
+}
+function doHumanPlay() {
+  if (!canHumanAct() || B.state.phase !== 'play' || !sel.size) return;
+  const pl = B.classify([...sel]);
+  if (pl) doPlay(0, pl);
+}
+function doHumanPass() {
+  if (!canHumanAct() || B.state.phase !== 'play' || !B.state.top) return;
+  doPass(0);
+}
+function doPlay(p, pl) {
+  bump();
+  sel.clear();
+  const res = B.play(p, pl);
+  uiPile.push({ by: p, pl });
+  const tags = [];
+  if (res.rev) tags.push('혁명!');
+  if (res.cut) tags.push('8끊기');
+  if (res.lock) tags.push('묶기');
+  addLog([nameOf(p), cardsTxt(pl.ids), ...tags].join(' · '), res.rev || res.cut ? 'ev' : '');
+  if (res.out >= 0) addLog(`${nameOf(p)} · ${res.out + 1}위`, 'ev');
+  renderPile(true);
+  if (res.rev) flash(B.state.rev ? '혁명!' : '혁명 해제!');
+  else if (res.cut) flash('8끊기!');
+  else if (res.out >= 0) flash(`${nameOf(p)} · ${res.out + 1}위`);
+  afterAction(res);
+}
+function doPass(p) {
+  bump();
+  const res = B.pass(p);
+  addLog(`${nameOf(p)} · 패스`);
+  afterAction(res);
+}
+function afterAction(res) {
+  const S = B.state;
+  renderAll();
+  if (S.phase === 'roundOver' || S.phase === 'matchOver') { step(1100, showResult); return; }
+  if (res.cut || res.cleared) {
+    lock = true; renderAll();
+    step(res.cut ? 1000 : 750, () => { lock = false; uiPile = []; renderPile(); scheduleTurn(); });
+  } else scheduleTurn();
+}
+
+// ---------- round / match result ----------
+function showResult() {
+  const S = B.state, R = S.result, over = S.phase === 'matchOver', box = $('result');
+  lock = false;
+  for (let i = 0; i < R.order.length; i++) addLog(`${nameOf(R.order[i])} · ${B.titles[S.n][i]} · +${R.pts[R.order[i]]}`, 'ev');
+  box.textContent = '';
+  const h = document.createElement('h3');
+  h.textContent = over ? '최종 결과' : `${S.roundNo}판 결과`;
+  box.appendChild(h);
+  if (R.miyako >= 0) { const m = document.createElement('div'); m.className = 'sub'; m.textContent = `도락! · ${nameOf(R.miyako)} · 대빈민으로 떨어져요`; box.appendChild(m); }
+  const tb = document.createElement('table');
+  const head = document.createElement('tr');
+  for (const [txt, cls] of [['순위', ''], ['이름', ''], ['점수', 'num'], ['합계', 'num']]) { const th = document.createElement('th'); th.textContent = txt; if (cls) th.className = cls; head.appendChild(th); }
+  tb.appendChild(head);
+  const rows = over ? [...Array(S.n).keys()].sort((a, b) => (S.scores[b] - S.scores[a]) || (R.order.indexOf(a) - R.order.indexOf(b))) : R.order;
+  rows.forEach((p, i) => {
+    const tr = document.createElement('tr');
+    if (p === 0) tr.className = 'me';
+    const cells = [over ? `${i + 1}위` : B.titles[S.n][i], nameOf(p), '+' + R.pts[p], S.scores[p]];
+    cells.forEach((c, k) => { const td = document.createElement('td'); td.textContent = c; if (k >= 2) td.className = 'num'; tr.appendChild(td); });
+    tb.appendChild(tr);
+  });
+  box.appendChild(tb);
+  const btns = document.createElement('div'); btns.className = 'btns';
+  const mk = (label, fn, primary) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; btns.appendChild(b); };
+  if (over) {
+    mk('설정', toSetup);
+    mk('다시 하기', newGame, true);
+    finishMatch(rows);
+  } else mk('다음 판', nextRound, true);
+  box.appendChild(btns);
+  box.hidden = false;
+  $('statusText').textContent = ''; $('statusBtns').textContent = '';
+  renderAll();
+}
+function nextRound() {
+  bump();
+  B.nextRound();
+  beginRound();
+}
+function finishMatch(rows) {
+  if (saved) return;
+  saved = true;
+  const place = rows.indexOf(0) + 1;
+  Records.save({
+    game: 'daifugo', mode: 'ai', level, you: 1, result: place === 1 ? 'win' : 'loss', place, players: B.state.n, rounds: B.state.opts.rounds,
+    moveCount: moves.length, moves: moves.slice(), durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  renderRecords();
+}
+function askNew() {
+  if (!started || B.state.phase === 'matchOver') { toSetup(); return; }
+  asking = true;
+  $('statusText').textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+  $('statusBtns').textContent = '';
+  addBtn('취소', () => { asking = false; renderAll(); });
+  addBtn('새 게임', () => { asking = false; newGame(); }, true);
+}
+
+$('newBtn').onclick = askNew;
+$('startBtn').onclick = () => Setup.leave(newGame);
+$('countSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v) return; nPlayers = v; store.set('players', v); renderSetup(); };
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); renderSetup(); };
+$('roundSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v) return; rounds = v; store.set('rounds', v); renderSetup(); };
+$('optGrid').onclick = e => { const k = e.target.dataset?.k; if (!k) return; opts[k] = !opts[k]; store.set('opt-' + k, opts[k] ? '1' : '0'); renderSetup(); };
+addEventListener('resize', () => { if (started) { renderHand(); renderPile(); } });
+
+// ---------- English: the page's own dictionary (daifugo.en.json), applied after i18n.js ----------
+(function () {
+  if (!window.I18n || I18n.lang !== 'en') return;
+  const HANGUL = /[가-힣]/;
+  const script = document.querySelector('script[data-dict]');
+  const url = new URL((script.dataset.dict || 'daifugo') + '.en.json', script.src);
+  const exact = new Map(), tpls = [];
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const t = s => {
+    if (!s || !HANGUL.test(s)) return s;
+    const lead = s.match(/^\s*/)[0], trail = s.match(/\s*$/)[0], core = s.trim();
+    let r = exact.get(core);
+    if (r === undefined) for (const p of tpls) {
+      const m = core.match(p.re);
+      if (m) { const v = {}; p.order.forEach((n, i) => { v[n] = t(m[i + 1]); }); r = p.v.replace(/\{(\d+)\}/g, (_, n) => v[n] ?? ''); break; }
+    }
+    if (r === undefined && core.includes(' → ')) { const src = core.split(' → '), parts = src.map(t); if (parts.some((x, i) => x !== src[i])) r = parts.join(' → '); }
+    if (r === undefined && core.includes(' · ')) {
+      const src = core.split(' · '), parts = src.map(t);
+      if (parts.some((x, i) => x !== src[i])) r = parts.join(' · ');
+    }
+    return r === undefined ? s : lead + r + trail;
+  };
+  const SKIP = el => el && el.closest('script, style, [data-no-i18n]');
+  const ATTRS = ['title', 'aria-label'];
+  function node(n) {
+    if (n.nodeType === 3) { if (HANGUL.test(n.data) && !SKIP(n.parentElement)) { const v = t(n.data); if (v !== n.data) n.data = v; } return; }
+    if (n.nodeType !== 1 || SKIP(n)) return;
+    const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    let c = n;
+    do {
+      if (c.nodeType === 3) { if (HANGUL.test(c.data) && !SKIP(c.parentElement)) { const v = t(c.data); if (v !== c.data) c.data = v; } }
+      else for (const a of ATTRS) { const v = c.getAttribute(a); if (v && HANGUL.test(v)) { const x = t(v); if (x !== v) c.setAttribute(a, x); } }
+    } while ((c = w.nextNode()));
+  }
+  fetch(url).then(r => r.json()).then(dict => {
+    for (const [k, v] of Object.entries(dict)) {
+      if (/\{\d+\}/.test(k)) {
+        const order = [], lit = k.replace(/\{\d+\}/g, '');
+        if (!HANGUL.test(lit)) continue;
+        const src = esc(k).replace(/\\{(\d+)\\}/g, (m, n, i, str) => { order.push(+n); return /[가-힣]/.test(str[i + m.length] || '') || /[가-힣]/.test(str[i - 1] || '') ? '([^\\s가-힣]+?)' : '(.+?)'; });
+        tpls.push({ re: new RegExp('^' + src + '$'), order, v, len: lit.length });
+      } else exact.set(k, v);
+    }
+    tpls.sort((a, b) => b.len - a.len);
+    node(document.body);
+    if (HANGUL.test(document.title)) document.title = t(document.title);
+    new MutationObserver(ms => {
+      for (const m of ms) {
+        if (m.type === 'characterData') node(m.target);
+        else if (m.type === 'attributes') node(m.target);
+        else for (const a of m.addedNodes) node(a);
+      }
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+  }).catch(() => {});
+})();
+
+buildDefs();
+renderSetup();
+renderRecords();
+</script>
+</body>
+</html>
