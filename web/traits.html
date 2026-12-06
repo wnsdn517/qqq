@@ -36,9 +36,10 @@
 .dot { fill: var(--ok); opacity: .92; stroke: light-dark(#ffffff, #0b0d12); stroke-width: 3; }
 .zoomctl { position: absolute; right: 8px; top: 8px; z-index: 2; }
 .zoomctl .btn { min-height: 34px; padding: 0 10px; font-size: var(--fs-sm); background: var(--surface); }
+.dock { display: flex; flex-direction: column; gap: 12px; }
 .hand-box { display: flex; flex-direction: column; gap: 6px; }
-.hand { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
-.tbtn, .slot { aspect-ratio: 1; border-radius: var(--r-md); border: 2px solid var(--line); background: var(--surface); padding: 3px; min-height: 44px; min-width: 0; }
+.hand { display: grid; grid-template-columns: repeat(5, minmax(44px, 1fr)); gap: 8px; }
+.tbtn, .slot { aspect-ratio: 1; border-radius: var(--r-md); border: 2px solid var(--line); background: var(--surface); padding: 3px; min-height: 44px; min-width: 44px; }
 .tbtn { cursor: pointer; touch-action: none; transition: transform .14s var(--ease-out), border-color .14s; }
 .tbtn:hover { transform: translateY(-2px); }
 .tbtn svg { width: 100%; height: 100%; display: block; }
@@ -57,6 +58,14 @@ body.setup .hand-box, body.setup .actions, body.over .hand-box, body.over .actio
 .score-list li small { grid-column: 1; color: var(--dim); font-size: var(--fs-sm); }
 .score-list .pts { grid-row: 1 / span 2; grid-column: 2; font-weight: 800; font-size: var(--fs-lg); font-variant-numeric: tabular-nums; color: var(--p1); }
 .score-total { margin: 0; font-weight: 800; font-size: var(--fs-md); }
+/* score toast: after each placement, non-blocking; tap opens the score sheet */
+.score-toast { pointer-events: none; }
+.score-toast.on { pointer-events: auto; cursor: pointer; }
+.score-toast b { font-weight: 800; }
+@media (max-width: 899px) {
+  /* phones: the hand and its buttons stay docked at the bottom of the game column */
+  .dock { position: sticky; bottom: 0; z-index: 6; background: var(--bg); padding: 4px 0 calc(4px + env(safe-area-inset-bottom)); }
+}
 .ghost { position: fixed; left: 0; top: 0; width: 60px; height: 60px; pointer-events: none; z-index: 60; border-radius: 12px; opacity: .92; transform: translate(-50%, -50%); filter: drop-shadow(0 6px 10px rgb(0 0 0 / .3)); }
 .ghost svg { width: 100%; height: 100%; display: block; }
 
@@ -83,7 +92,7 @@ body.setup .hand-box, body.setup .actions, body.over .hand-box, body.over .actio
 </head>
 <body class="setup" style="--vt-icon: icon-traits; --vt-title: title-traits">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
-  <pattern id="hatch0" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="12" fill="#D55E00"/></pattern>
+  <pattern id="hatch0" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="12" fill="#e0245e"/></pattern>
   <pattern id="hatch1" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="12" fill="#0072B2"/></pattern>
   <pattern id="hatch2" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="12" fill="#E9B100"/></pattern>
 </defs></svg>
@@ -113,15 +122,18 @@ body.setup .hand-box, body.setup .actions, body.over .hand-box, body.over .actio
       <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
       <div class="count" id="cntBot">0</div>
     </div>
-    <div class="hand-box" id="handBox">
-      <div class="hand" id="hand" role="group" aria-label="내 타일"></div>
-      <p class="hand-hint" id="handHint"></p>
+    <div class="dock">
+      <div class="hand-box" id="handBox">
+        <div class="hand" id="hand" role="group" aria-label="내 타일"></div>
+        <p class="hand-hint" id="handHint"></p>
+      </div>
+      <div class="actions" id="actions">
+        <button class="btn primary" id="confirmBtn" type="button">확정</button>
+        <button class="btn" id="swapBtn" type="button" aria-pressed="false">교환</button>
+        <button class="btn" id="passBtn" type="button">패스</button>
+      </div>
     </div>
-    <div class="actions" id="actions">
-      <button class="btn primary" id="confirmBtn" type="button">확정</button>
-      <button class="btn" id="swapBtn" type="button" aria-pressed="false">교환</button>
-      <button class="btn" id="passBtn" type="button">패스</button>
-    </div>
+    <button class="fx-toast score-toast" id="scoreToast" type="button" aria-live="polite"></button>
     <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
     <div class="cover" id="cover" hidden>
       <div class="cover-card">
@@ -399,7 +411,7 @@ const NS = 'http://www.w3.org/2000/svg';
 const KEY = (r, c) => r + ',' + c;
 const SHAPE_N = ['원', '삼각형', '사각형'], COLOR_N = ['빨강', '파랑', '노랑'], COUNT_N = ['1개', '2개', '3개'], FILL_N = ['채움', '빗금', '비움'];
 // colour-blind-safe hues (Okabe-Ito) + a different outline dash per colour, so colour never depends on hue alone
-const COL = ['#D55E00', '#0072B2', '#E9B100'], DASH = ['', '9 5', '2 4'];
+const COL = ['#e0245e', '#0072B2', '#E9B100'], DASH = ['', '9 5', '2 4'];
 const SYM_SIZE = [54, 38, 30], SYM_X = [[50], [30, 70], [20, 50, 80]];
 
 let mode = store.get('mode', 'ai') === 'local' ? 'local' : 'ai';
@@ -407,7 +419,7 @@ let level = store.get('level', 'normal'); if (!LEVEL_NAME[level]) level = 'norma
 let phase = 'setup';                 // setup | play | over
 let G = null, pend = [], selTile = -1, swapMode = false, swapSel = [];
 let busy = false, cover = null, view = null, gen = 0, note = '', lastCells = [], gameStart = 0;
-let V = { x: 0, y: 0, w: 400, auto: true }, LB = null, scoreAfter = null;
+let V = { x: 0, y: 0, w: 400, auto: true }, LB = null, lastScore = null, toastT = 0;
 const hd = { cur: null };
 
 const who = p => mode === 'ai' ? (p === 0 ? '나' : 'AI') : (p === 0 ? '1P' : '2P');
@@ -641,10 +653,22 @@ function commit(act) {
   pend = []; selTile = -1; swapMode = false; swapSel = [];
   lastCells = act.k === 'p' ? act.cells.map(([r, c]) => KEY(r, c)) : [];
   render();
-  if (act.k === 'p') { Fx.sound.play('move'); showScore(res, p); }
+  if (act.k === 'p') { Fx.sound.play('move'); showScore(res, p); afterMove(res); }
   else { say(`${who(p)} · ${act.k === 'x' ? '패스' : '교환 · ' + act.tiles.length + '장'}`); afterMove(); }
 }
+// non-blocking: a short banner; the score sheet opens only when tapped
 function showScore(res, p) {
+  lastScore = { res, p };
+  const t = $('scoreToast');
+  t.innerHTML = '';
+  t.append(el('b', null, `${who(p)} +${res.ev.pts + res.bonus}`), document.createTextNode(' · 자세히'));
+  t.classList.add('on');
+  clearTimeout(toastT);
+  toastT = setTimeout(hideToast, 2500);
+}
+function hideToast() { clearTimeout(toastT); $('scoreToast').classList.remove('on'); }
+$('scoreToast').onclick = () => { if (lastScore) { hideToast(); scoreSheet(lastScore.res, lastScore.p); } };
+function scoreSheet(res, p) {
   const d = scoreDlg;
   d.el.querySelector('h2').textContent = `${who(p)} · +${res.ev.pts + res.bonus}`;
   d.body.textContent = '';
@@ -658,7 +682,6 @@ function showScore(res, p) {
   if (res.bonus) { const li = document.createElement('li'); li.append(el('b', null, '패 비우기 보너스'), el('span', 'pts', '+' + res.bonus)); ul.append(li); }
   d.body.append(ul);
   d.body.append(el('p', 'score-total', `합계 +${res.ev.pts + res.bonus}`));
-  scoreAfter = () => afterMove(res);
   d.open();
 }
 function afterMove(res) {
@@ -694,16 +717,15 @@ function rematch() { beginGame(); }
 // ---------- setup and game start ----------
 const scoreDlg = Fx.dialog('점수', { cls: 'dlg-small' });
 scoreDlg.actions([{ label: '계속', primary: true }]);
-scoreDlg.onclose = () => { const f = scoreAfter; scoreAfter = null; if (f) setTimeout(f, 0); };
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 function toSetup() {
-  gen++; phase = 'setup'; G = null; view = null; cover = null; busy = false; note = ''; pend = []; selTile = -1; swapMode = false; swapSel = [];
+  gen++; phase = 'setup'; G = null; view = null; cover = null; busy = false; note = ''; pend = []; selTile = -1; swapMode = false; swapSel = []; hideToast(); lastScore = null;
   Setup.enter(() => { syncControls(); render(); });
 }
 function startNew() { Setup.leave(beginGame); }
 function beginGame() {
   document.body.classList.remove('setup');
-  gen++; view = null; cover = null; busy = false; note = ''; pend = []; selTile = -1; swapMode = false; swapSel = [];
+  gen++; view = null; cover = null; busy = false; note = ''; pend = []; selTile = -1; swapMode = false; swapSel = []; hideToast(); lastScore = null;
   G = E.newGame(E.deal()); phase = 'play'; gameStart = Date.now(); lastCells = [];
   V.auto = true;
   if (mode === 'local') { handoffStart(); }
