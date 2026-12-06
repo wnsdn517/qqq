@@ -31,6 +31,7 @@
 .cell { fill: light-dark(#f8fafc, #1b2331); }
 .cell.alt { fill: light-dark(#eef2f7, #181f2c); }
 .tile.p0 { fill: var(--p1); } .tile.p1 { fill: var(--p2); }
+.rock { fill: light-dark(#7b8496, #4a5263); }
 .tint.p0 { fill: var(--p1-soft); } .tint.p1 { fill: var(--p2-soft); }
 .lab { font: 700 9.5px/1 system-ui, sans-serif; fill: var(--dim); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 .lastm { fill: none; stroke: var(--ink); stroke-width: 2.2; pointer-events: none; }
@@ -68,6 +69,8 @@
 .steps .gl { stroke: var(--line); stroke-width: 1; }
 .steps .tile.p0 { fill: var(--p1); } .steps .tile.p1 { fill: var(--p2); }
 .steps .tint.p0 { fill: var(--p1-soft); } .steps .tint.p1 { fill: var(--p2-soft); }
+.steps .rock { fill: #7b8496; }
+.help-note { margin: 10px 0 0; font-size: 13px; color: var(--dim); line-height: 1.45; }
 .steps .gh.ok { fill: color-mix(in srgb, var(--ok) 42%, transparent); stroke: var(--ok); }
 .steps .gh.bad { fill: color-mix(in srgb, var(--danger) 36%, transparent); stroke: var(--danger); }
 .steps .gh { stroke-width: 2; }
@@ -150,6 +153,7 @@
   <aside class="rail">
     <section class="panel controls">
       <div class="row play-only">
+        <button class="btn" id="undoBtn" title="내 마지막 수를 되돌려요 (Z)" disabled>무르기</button>
         <button class="btn grow" id="newBtn">새 게임</button>
       </div>
       <div class="row setup-only" id="levelRow" style="flex-wrap:wrap"><span class="lbl">난이도</span>
@@ -158,6 +162,7 @@
       <p class="setup-note setup-only" id="setupNote" hidden></p>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
+    <div id="onlineSlot"></div>
     <section class="panel moves" aria-label="수 기록">
       <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
       <ol class="moves-list" id="moveList"></ol>
@@ -172,8 +177,10 @@
         <li><svg viewBox="0 0 120 120" role="img" aria-label="이후 조각은 내 조각과 변을 맞대요"><rect class="sea" width="120" height="120" rx="8"/><rect class="cell" x="1" y="1" width="28" height="28" rx="4"/><rect class="cell alt" x="31" y="1" width="28" height="28" rx="4"/><rect class="cell alt" x="1" y="31" width="28" height="28" rx="4"/><rect class="cell" x="31" y="31" width="28" height="28" rx="4"/><rect class="cell" x="61" y="1" width="28" height="28" rx="4"/><rect class="cell alt" x="61" y="31" width="28" height="28" rx="4"/><rect class="cell" x="91" y="1" width="28" height="28" rx="4"/><rect class="cell alt" x="91" y="31" width="28" height="28" rx="4"/><rect class="cell" x="1" y="61" width="28" height="28" rx="4"/><rect class="cell alt" x="31" y="61" width="28" height="28" rx="4"/><rect class="cell" x="61" y="61" width="28" height="28" rx="4"/><rect class="cell alt" x="91" y="61" width="28" height="28" rx="4"/><rect class="tile p0" x="32.5" y="32.5" width="25" height="25" rx="4"/><rect class="tile p0" x="62.5" y="32.5" width="25" height="25" rx="4"/><rect class="tile p0" x="62.5" y="62.5" width="25" height="25" rx="4"/><rect class="tile p0" x="92.5" y="62.5" width="25" height="25" rx="4"/></svg><span>새 조각은 내 조각과 변이 맞닿아야 놓을 수 있어요. 상대 조각에는 닿아도 돼요.</span></li>
         <li><svg viewBox="0 0 120 120" role="img" aria-label="돌리기와 뒤집기, 초록과 빨강"><rect class="sea" width="120" height="120" rx="8"/><rect class="cell" x="1" y="1" width="28" height="28" rx="4"/><rect class="cell alt" x="31" y="1" width="28" height="28" rx="4"/><rect class="cell alt" x="1" y="31" width="28" height="28" rx="4"/><rect class="cell" x="31" y="31" width="28" height="28" rx="4"/><rect class="cell" x="61" y="1" width="28" height="28" rx="4"/><rect class="cell alt" x="61" y="31" width="28" height="28" rx="4"/><rect class="cell" x="91" y="1" width="28" height="28" rx="4"/><rect class="cell alt" x="91" y="31" width="28" height="28" rx="4"/><rect class="cell" x="1" y="61" width="28" height="28" rx="4"/><rect class="cell alt" x="31" y="61" width="28" height="28" rx="4"/><rect class="cell" x="61" y="61" width="28" height="28" rx="4"/><rect class="cell alt" x="91" y="61" width="28" height="28" rx="4"/><rect class="gh ok" x="3" y="63" width="24" height="24" rx="4"/><rect class="gh ok" x="33" y="63" width="24" height="24" rx="4"/><rect class="gh bad" x="93" y="3" width="24" height="24" rx="4"/><rect class="gh bad" x="93" y="33" width="24" height="24" rx="4"/></svg><span>R로 돌리고 F로 뒤집어요. 초록은 놓을 수 있고 빨강은 안 돼요.</span></li>
         <li><svg viewBox="0 0 120 120" role="img" aria-label="둘러싸인 빈칸은 그 편의 영토"><rect class="sea" width="120" height="120" rx="8"/><rect class="tile p1" x="1.5" y="1.5" width="37" height="37" rx="4"/><rect class="tile p1" x="41.5" y="1.5" width="37" height="37" rx="4"/><rect class="tile p1" x="81.5" y="1.5" width="37" height="37" rx="4"/><rect class="tile p1" x="1.5" y="41.5" width="37" height="37" rx="4"/><rect class="tile p1" x="81.5" y="41.5" width="37" height="37" rx="4"/><rect class="tile p1" x="1.5" y="81.5" width="37" height="37" rx="4"/><rect class="tile p1" x="41.5" y="81.5" width="37" height="37" rx="4"/><rect class="tile p1" x="81.5" y="81.5" width="37" height="37" rx="4"/><rect class="tint p0" x="41.5" y="41.5" width="37" height="37" rx="4"/></svg><span>상대 조각에 둘러싸인 빈칸은 그 칸에 닿은 쪽의 영토예요. 점수에 더해져요.</span></li>
+        <li><svg viewBox="0 0 120 120" role="img" aria-label="바위 칸은 덮을 수 없어요"><rect class="sea" width="120" height="120" rx="8"/><rect class="cell" x="1" y="1" width="28" height="28" rx="4"/><rect class="cell alt" x="31" y="1" width="28" height="28" rx="4"/><rect class="cell alt" x="61" y="1" width="28" height="28" rx="4"/><rect class="cell" x="91" y="1" width="28" height="28" rx="4"/><rect class="cell alt" x="1" y="31" width="28" height="28" rx="4"/><rect class="rock" x="31" y="31" width="28" height="28" rx="5"/><rect class="cell" x="61" y="31" width="28" height="28" rx="4"/><rect class="cell alt" x="91" y="31" width="28" height="28" rx="4"/><rect class="cell" x="1" y="61" width="28" height="28" rx="4"/><rect class="cell alt" x="31" y="61" width="28" height="28" rx="4"/><rect class="cell" x="61" y="61" width="28" height="28" rx="4"/><rect class="rock" x="91" y="61" width="28" height="28" rx="5"/><rect class="cell alt" x="1" y="91" width="28" height="28" rx="4"/><rect class="cell" x="31" y="91" width="28" height="28" rx="4"/><rect class="cell alt" x="61" y="91" width="28" height="28" rx="4"/><rect class="cell" x="91" y="91" width="28" height="28" rx="4"/></svg><span>바위 칸(회색 6개)은 아무도 덮을 수 없고 점수에도 들어가지 않아요.</span></li>
         <li><svg viewBox="0 0 120 120" role="img" aria-label="둘 곳이 없으면 패스"><rect class="sea" width="120" height="120" rx="8"/><rect class="cell" x="1" y="1" width="118" height="118" rx="8"/><path class="sn" d="M30 40 H90 M76 28 L90 40 L76 52"/><path class="sn" d="M90 80 H30 M44 68 L30 80 L44 92"/><text class="cap" x="60" y="60">PASS</text></svg><span>둘 곳이 없으면 자동으로 넘어가요. 둘이 연속으로 못 두거나 조각을 모두 쓰면 끝나요.</span></li>
       </ol>
+      <p class="help-note">무르기(Z): 내 마지막 수와 그 뒤 AI의 수를 되돌려요. 남은 빈칸으로 결과가 정해지면 판이 일찍 끝나요.</p>
     </details>
   </aside>
 </div>
@@ -183,9 +190,13 @@
 // Board: N x N, index = r * N + c. owner[i]: -1 empty, 0 = P1, 1 = P2.
 // A move is { p, pi, o, r, c }: o = orientation index in ORIENTS[pi], (r, c) = top-left of the piece's
 // bounding box. A pass is { p, pass: true } and is recorded only when the side to move has no legal placement.
-function ENGINE() {
+// opt (tools only): { rocks: false } plays without rock cells, { early: false } without the early result
+function ENGINE(opt = {}) {
   const N = 12, NN = N * N;
   const START = [3 * N + 3, 8 * N + 8];                  // P1 must cover (3,3) first, P2 must cover (8,8) first
+  // rock cells (new rule): fixed, point-symmetric, never covered by a piece and never counted for anyone. owner = 2
+  const ROCKS = opt.rocks === false ? [] : [[1, 6], [10, 5], [4, 9], [7, 2], [5, 4], [6, 7]].map(([r, c]) => r * N + c);
+  const EARLY = opt.early !== false;
   const DEFS = [                                          // one set per player: 9 shapes + 3 duplicates = 12 pieces
     { name: '점', cells: [[0, 0]] },
     { name: '두 칸', cells: [[0, 0], [0, 1]] },
@@ -229,10 +240,12 @@ function ENGINE() {
     return a;
   });
 
-  const newGame = () => ({
-    owner: new Int8Array(NN).fill(-1), used: [new Uint8Array(12), new Uint8Array(12)],
-    placed: [0, 0], left: [12, 12], turn: 0, passes: 0, over: false, moves: [], score: null,
-  });
+  const newGame = () => {
+    const owner = new Int8Array(NN).fill(-1);
+    for (const i of ROCKS) owner[i] = 2;
+    return { owner, used: [new Uint8Array(12), new Uint8Array(12)],
+      placed: [0, 0], left: [12, 12], turn: 0, passes: 0, over: false, end: null, moves: [], score: null };
+  };
   const clone = st => ({ ...st, owner: st.owner.slice(), used: st.used.map(u => u.slice()), placed: st.placed.slice(), left: st.left.slice(), moves: st.moves.slice() });
 
   // may side p put piece pi (orientation o) with its box at (r, c)?
@@ -265,18 +278,36 @@ function ENGINE() {
   }
   // territory: empty regions (4-connected) that touch pieces of exactly one player belong to that player
   function analyze(owner) {
-    const s = [0, 0], tint = new Int8Array(NN).fill(-1), seen = new Uint8Array(NN);
-    for (let i = 0; i < NN; i++) if (owner[i] >= 0) s[owner[i]]++;
+    const s = [0, 0], tint = new Int8Array(NN).fill(-1), seen = new Uint8Array(NN), comps = [];
+    for (let i = 0; i < NN; i++) if (owner[i] === 0 || owner[i] === 1) s[owner[i]]++;
     for (let i = 0; i < NN; i++) {
       if (owner[i] !== -1 || seen[i]) continue;
       const region = [i]; seen[i] = 1; let a = false, b = false;
       for (let k = 0; k < region.length; k++) for (const j of NBR[region[k]]) {
         if (owner[j] === -1) { if (!seen[j]) { seen[j] = 1; region.push(j); } }
-        else if (owner[j] === 0) a = true; else b = true;
+        else if (owner[j] === 0) a = true; else if (owner[j] === 1) b = true;   // rocks (2) are walls
       }
-      if (a !== b) { const w = a ? 0 : 1; s[w] += region.length; for (const k of region) tint[k] = w; }
+      const t = a !== b ? (a ? 0 : 1) : -1;               // -1: neutral (touches both sides or nobody)
+      if (t >= 0) { s[t] += region.length; for (const k of region) tint[k] = t; }
+      comps.push({ n: region.length, t });
     }
-    return { s, tint };
+    return { s, tint, comps };
+  }
+  // early result (sound worst case for side w, left[p] = pieces p can still place):
+  //  - a piece lies inside one empty component, so the opponent can flip at most left[o] of w's territory components
+  //    (each cell swings the margin by 2), and at most left[o] + left[w] neutral components (1 per cell);
+  //  - w's own pieces never turn w's territory against w, and the opponent's territory can only gain for w.
+  // Returns the decided winner (0 | 1) or -1 while the result can still change.
+  function decidedBy(owner, left) {
+    const { s, comps } = analyze(owner);
+    for (let w = 0; w < 2; w++) {
+      const mine = comps.filter(c => c.t === w).map(c => c.n).sort((a, b) => b - a);
+      const neu = comps.filter(c => c.t === -1).map(c => c.n).sort((a, b) => b - a);
+      const lossT = 2 * mine.slice(0, left[1 - w]).reduce((a, b) => a + b, 0);
+      const lossN = neu.slice(0, left[1 - w] + left[w]).reduce((a, b) => a + b, 0);
+      if (s[w] - s[1 - w] - lossT - lossN > 0) return w;
+    }
+    return -1;
   }
   const score = st => analyze(st.owner).s;
   // empty cells next to p's pieces (a cheap mobility proxy)
@@ -298,7 +329,10 @@ function ENGINE() {
       st.moves.push({ p: e.p, pi: e.pi, o: e.o, r: e.r, c: e.c });
     }
     st.turn ^= 1;
-    if (st.passes >= 2 || (st.left[0] === 0 && st.left[1] === 0)) { st.over = true; st.score = score(st); }
+    if (st.passes >= 2) { st.over = true; st.end = 'pass'; }
+    else if (st.left[0] === 0 && st.left[1] === 0) { st.over = true; st.end = 'used'; }
+    else if (EARLY && decidedBy(st.owner, st.left) >= 0) { st.over = true; st.end = 'decided'; }
+    if (st.over) st.score = score(st);
     return true;
   }
   // forced passes: while the side to move has no legal placement it passes; returns how many passes were recorded
@@ -314,7 +348,7 @@ function ENGINE() {
   const DIST = [new Int16Array(NN), new Int16Array(NN)], QUEUE = new Int16Array(NN);
   function territory(owner) {
     const cov = [0, 0], w = [0, 0], c = [0, 0], zone = new Int8Array(NN).fill(-1);
-    for (let i = 0; i < NN; i++) if (owner[i] >= 0) cov[owner[i]]++;
+    for (let i = 0; i < NN; i++) if (owner[i] === 0 || owner[i] === 1) cov[owner[i]]++;
     for (let p = 0; p < 2; p++) {
       const d = DIST[p]; d.fill(INF);
       let qh = 0, qt = 0;
@@ -340,7 +374,7 @@ function ENGINE() {
   // static value for side p: covered cells, weighted Voronoi territory, placement room, kept big pieces while space is open
   function evalFor(st, p) {
     const t = territory(st.owner), q = 1 - p;
-    const open = (NN - t.cov[0] - t.cov[1]) / NN;
+    const open = (NN - ROCKS.length - t.cov[0] - t.cov[1]) / NN;
     let bp = 0, bq = 0;
     for (let pi = 0; pi < 12; pi++) {
       const n = DEFS[pi].cells.length;
@@ -551,7 +585,7 @@ function ENGINE() {
   }
   function load(st) {
     ALL.fill(0); OWN[0].fill(0); OWN[1].fill(0); H1 = 0; H2 = 0;
-    for (let i = 0; i < NN; i++) if (st.owner[i] >= 0) { const r = ((i / N) | 0) + 1, b = 1 << (i % N); OWN[st.owner[i]][r] |= b; ALL[r] |= b; }
+    for (let i = 0; i < NN; i++) if (st.owner[i] >= 0) { const r = ((i / N) | 0) + 1, b = 1 << (i % N); if (st.owner[i] < 2) OWN[st.owner[i]][r] |= b; ALL[r] |= b; }
     for (let p = 0; p < 2; p++) {
       CNT[p].fill(0); REM[p] = 0; LEFT[p] = st.left[p]; PLACED[p] = st.placed[p];
       for (let pi = 0; pi < 12; pi++) if (!st.used[p][pi]) { CNT[p][KIND_OF[pi]]++; REM[p] += DEFS[pi].cells.length; }
@@ -624,7 +658,7 @@ function ENGINE() {
     }
     return search(st, level, o.budget ?? BUDGET[level] ?? BUDGET.normal, o.params);
   }
-  return { N, START, DEFS, ORIENTS, DIMS, xf, orientIndex, anchorFor, newGame, clone, fits, moves, apply, advance, analyze, score, frontier, territory, estimate, aiPick, BUDGET, stats };
+  return { N, START, ROCKS, DEFS, ORIENTS, DIMS, xf, orientIndex, anchorFor, newGame, clone, fits, moves, apply, advance, analyze, decidedBy, score, frontier, territory, estimate, aiPick, BUDGET, stats };
 }
 </script>
 <script>
@@ -643,14 +677,16 @@ let level = store.get('level', 'normal'); if (!LEVEL_NAME[level]) level = 'norma
 
 let phase = 'setup';            // setup | play | over
 let st = null, gen = 0, gameStart = 0;
-let cover = null, note = '', asking = false, aiBusy = false, view = null;
+let cover = null, note = '', notice = '', asking = false, aiBusy = false, view = null;
 let ui = { sel: -1, rot: 0, mir: 0, hover: null };
 
-const nameOf = p => mode === 'ai' ? (p === 0 ? '나' : 'AI') : (p === 0 ? '1P' : '2P');
+let onlineSide = 0;             // online: the side this tab plays (online.js colors [0, 1])
+const mineSide = () => mode === 'online' ? onlineSide : 0;
+const nameOf = p => mode === 'ai' ? (p === 0 ? '나' : 'AI') : mode === 'online' ? (p === onlineSide ? '나' : '상대') : (p === 0 ? '1P' : '2P');
 const coord = (r, c) => LET[c] + (r + 1);
 const cur = () => view ? view.st : (st || E.newGame());
-const seatOwner = () => mode === 'ai' ? 0 : (st ? st.turn : 0);
-const canHuman = () => phase === 'play' && !!st && !st.over && !cover && !view && !aiBusy && (mode === 'local' || st.turn === 0);
+const seatOwner = () => mode === 'local' ? (st ? st.turn : 0) : mineSide();
+const canHuman = () => phase === 'play' && !!st && !st.over && !cover && !view && !aiBusy && (mode === 'local' || st.turn === mineSide()) && (mode !== 'online' || !!window.Online?.connected);
 const focusBoard = () => { try { $('board').focus({ preventScroll: true }); } catch {} };
 const sfx = k => { try { Fx.sound.play(k); } catch {} };
 
@@ -671,7 +707,8 @@ function drawBoard(s) {
     const i = r * N + c, x = M + c * CS + 1, y = M + r * CS + 1, w = CS - 2;
     el('rect', { x, y, width: w, height: w, rx: 5, class: 'cell' + ((r + c) % 2 ? ' alt' : '') }, g);
     const o = s.owner[i];
-    if (o >= 0) el('rect', { x: x + 1.5, y: y + 1.5, width: w - 3, height: w - 3, rx: 5, class: 'tile p' + o }, g);
+    if (o === 0 || o === 1) el('rect', { x: x + 1.5, y: y + 1.5, width: w - 3, height: w - 3, rx: 5, class: 'tile p' + o }, g);
+    else if (o === 2) el('rect', { x: x + 3, y: y + 3, width: w - 6, height: w - 6, rx: 6, class: 'rock' }, g);
     else if (an.tint[i] >= 0) el('rect', { x, y, width: w, height: w, rx: 5, class: 'tint p' + an.tint[i] }, g);
   }
   for (let p = 0; p < 2; p++) {
@@ -719,6 +756,7 @@ function drawTray() {
 function reasonOf(p, pi, o, r, c) {
   const cells = E.ORIENTS[pi][o].map(([dr, dc]) => [r + dr, c + dc]);
   if (cells.some(([y, x]) => y < 0 || x < 0 || y >= N || x >= N)) return '보드 밖으로 나가요';
+  if (cells.some(([y, x]) => st.owner[y * N + x] === 2)) return '바위 칸은 덮을 수 없어요';
   if (cells.some(([y, x]) => st.owner[y * N + x] !== -1)) return '다른 조각과 겹쳐요';
   if (st.placed[p] === 0 && !cells.some(([y, x]) => y * N + x === E.START[p])) return '시작 칸(점선)을 덮어야 해요';
   return '내 조각과 변이 맞닿아야 해요';
@@ -752,12 +790,17 @@ function drawSeats(s) {
   $('stateTop').textContent = `남은 조각 ${s.left[1]}`; $('stateBot').textContent = `남은 조각 ${s.left[0]}`;
   $('barTop').classList.toggle('active', live && s.turn === 1);
   $('barBot').classList.toggle('active', live && s.turn === 0);
+  // online.js reads .won to know the game is over (no resign after it)
+  const fin = !view && s.over && s.score, w = fin ? (s.score[0] === s.score[1] ? -1 : s.score[0] > s.score[1] ? 0 : 1) : -1;
+  $('barTop').classList.toggle('won', w === 1);
+  $('barBot').classList.toggle('won', w === 0);
   $('barTop').classList.toggle('thinking', live && aiBusy);
 }
 function capText(s) {
   if (view) return view.replay ? '기록 다시 보기' : '수 되돌아보기';
   if (phase === 'setup' || !st) return '';
   if (st.over) return '결과';
+  if (mode === 'online') return st.turn === onlineSide ? '내 차례' : '상대 차례';
   return mode === 'ai' ? (st.turn === 0 ? '내 차례' : 'AI 차례') : `${nameOf(st.turn)} 차례`;
 }
 function hintText(s) {
@@ -790,18 +833,23 @@ function updateStatus() {
   if (phase === 'over' && st) {
     box.classList.add('result');
     const [a, c] = st.score, w = a > c ? 0 : c > a ? 1 : -1;
-    if (mode === 'ai') t.textContent = w === 0 ? `이겼어요! 점수 ${a} : ${c}` : w === 1 ? `AI 승리 · 점수 ${a} : ${c}` : `비겼어요 · 점수 ${a} : ${c}`;
-    else t.textContent = w < 0 ? `무승부 · 점수 ${a} : ${c}` : `${nameOf(w)} 승리 · 점수 ${a} : ${c}`;
-    addBtn(b, '다시 하기', () => Setup.leave(beginGame), true);
+    const early = st.end === 'decided' ? ' · 남은 칸으로 뒤집을 수 없어 일찍 끝났어요' : '';
+    if (mode === 'ai') t.textContent = (w === 0 ? `이겼어요! 점수 ${a} : ${c}` : w === 1 ? `AI 승리 · 점수 ${a} : ${c}` : `비겼어요 · 점수 ${a} : ${c}`) + early;
+    else if (mode === 'online') t.textContent = (w < 0 ? `무승부 · 점수 ${a} : ${c}` : `${w === onlineSide ? '이겼어요' : '졌어요'} · 점수 ${a} : ${c}`) + early + (notice ? ' · ' + notice : '');
+    else t.textContent = (w < 0 ? `무승부 · 점수 ${a} : ${c}` : `${nameOf(w)} 승리 · 점수 ${a} : ${c}`) + early;
+    if (mode === 'online') addBtn(b, '새 게임', () => Online.requestRematch(), true);
+    else addBtn(b, '다시 하기', () => Setup.leave(beginGame), true);
     return;
   }
   if (note) { t.textContent = note; return; }
+  if (mode === 'online') { t.textContent = !window.Online?.connected ? (window.Online?.status || '방을 만들거나 코드로 참가하세요') : notice; return; }
   // selection guidance lives in the preview pane (.sh-ctrl); the status row would float over the board
   if (phase === 'play' && st && !cover) t.textContent = aiBusy ? 'AI가 조각을 고르는 중' : '';
   else t.textContent = '';
 }
 function render() {
   const s = cur();
+  $('undoBtn').disabled = !canUndo();
   drawBoard(s);
   renderGhost();
   drawTray();
@@ -831,6 +879,7 @@ function beginGame() {
 function afterChange(forced) {
   const passNote = forced.length ? `${nameOf(forced[0].p)} 둘 곳이 없어 패스` : '';
   if (st.over) return finish();
+  if (mode === 'online') { render(); if (passNote) say(passNote); return; }
   if (mode === 'ai' && st.turn === 1) { if (passNote) note = passNote; return aiTurnSoon(); }
   if (mode === 'local') return showCover({ title: `${nameOf(st.turn)} 차례`, text: (passNote ? passNote + '. ' : '') + '기기를 받았으면 눌러요.', btn: `${nameOf(st.turn)} 준비됐어요` });
   render();
@@ -840,7 +889,9 @@ function placeAt(r, c) {
   if (!canHuman() || ui.sel < 0) return false;
   const p = st.turn, pi = ui.sel, o = E.orientIndex(pi, ui.rot, ui.mir);
   if (!E.fits(st, p, pi, o, r, c)) { say('여기엔 놓을 수 없어요'); renderGhost(); return false; }
-  E.apply(st, { p, pi, o, r, c });
+  const mv = { p, pi, o, r, c };
+  E.apply(st, mv);
+  if (mode === 'online') Online.sent(mv);      // the move is in the list now; online.js sends it
   ui.sel = -1; ui.rot = 0; ui.mir = 0; ui.hover = null;
   renderCtrl();
   sfx('move');
@@ -889,19 +940,64 @@ function finish() {
   phase = 'over'; aiBusy = false; ui.hover = null;
   const [a, c] = st.score, w = a > c ? 0 : c > a ? 1 : -1;
   if (mode === 'ai') sfx(w === 0 ? 'win' : w === 1 ? 'loss' : 'draw');
+  else if (mode === 'online') sfx(w < 0 ? 'draw' : w === onlineSide ? 'win' : 'loss');
   else sfx(w < 0 ? 'draw' : 'win');
   if (mode === 'ai' && w === 0) { try { Fx.celebrate(); } catch {} }
   saveRecord(); render();
 }
 function rematch() { Setup.leave(beginGame); }
 
+// ---------- undo (local and AI; online undo is online.js's 무르기 request) ----------
+// index of the move to take back to: my last placement (AI mode: my side is 0; local: the last placement of either side)
+function lastMine() {
+  const ms = st.moves, mine = mode === 'ai' ? 0 : -1;
+  for (let i = ms.length - 1; i >= 0; i--) if (!ms[i].pass && (mine < 0 || ms[i].p === mine)) return i;
+  return -1;
+}
+function canUndo() {
+  if (mode === 'online' || phase !== 'play' || !st || st.over || view || cover || asking || aiBusy) return false;
+  return lastMine() >= 0;
+}
+// rebuild the position from the move list before my last placement (forced passes recorded in the list replay too)
+function undo() {
+  if (!canUndo()) return;
+  const k = lastMine(), s = E.newGame();
+  for (let i = 0; i < k; i++) E.apply(s, st.moves[i]);
+  gen++; aiBusy = false; st = s; ui = { sel: -1, rot: 0, mir: 0, hover: null };
+  afterChange([]);
+  say('한 수를 되돌렸어요');
+}
+
+// ---------- online (online.js host-authority flow; the adapter at the end is the only glue) ----------
+// the list online.js syncs: real placements only; forced passes are recomputed by both sides
+function playedMoves() { return st ? st.moves.filter(m => !m.pass).map(m => ({ p: m.p, pi: m.pi, o: m.o, r: m.r, c: m.c })) : []; }
+function loadOnline(ms) {
+  gen++; aiBusy = false; view = null; cover = null; asking = false; note = ''; ui = { sel: -1, rot: 0, mir: 0, hover: null };
+  const s = E.newGame();
+  for (const m of ms) { if (s.over || !E.apply(s, { p: m.p, pi: m.pi, o: m.o, r: m.r, c: m.c })) break; E.advance(s); }
+  st = s; phase = st.over ? 'over' : 'play';
+  document.body.classList.remove('setup');
+  render();
+}
+// the other side's placement: same checks as a local move
+function playRemote(m) {
+  if (!st || st.over || phase !== 'play') return false;
+  view = null;
+  if (!E.apply(st, { p: m.p, pi: m.pi, o: m.o, r: m.r, c: m.c })) return false;
+  const b1 = st.moves.length;
+  E.advance(st);
+  sfx('move');
+  afterChange(st.moves.slice(b1).filter(x => x.pass));
+  return true;
+}
+
 // ---------- records and history view ----------
 function saveRecord() {
-  const [a, c] = st.score, w = a > c ? 0 : c > a ? 1 : -1, local = mode === 'local';
+  const [a, c] = st.score, w = a > c ? 0 : c > a ? 1 : -1, local = mode === 'local', me = mineSide();
   const rec = Records.save({
-    game: 'shards', mode, level: mode === 'ai' ? level : null, you: local ? null : 0,
-    result: local ? (w === 0 ? 'p1' : w === 1 ? 'p2' : 'draw') : (w === 0 ? 'win' : w === 1 ? 'loss' : 'draw'),
-    reason: st.left[0] === 0 && st.left[1] === 0 ? 'used' : 'pass',
+    game: 'shards', mode, level: mode === 'ai' ? level : null, you: local ? null : me,
+    result: local ? (w === 0 ? 'p1' : w === 1 ? 'p2' : 'draw') : (w < 0 ? 'draw' : w === me ? 'win' : 'loss'),
+    reason: st.end || 'pass',
     moveCount: st.moves.length, moves: st.moves.map(m => ({ ...m })), score: [a, c],
     durationSec: Math.round((Date.now() - gameStart) / 1000),
   });
@@ -957,7 +1053,7 @@ function openFromHash() {
 // ---------- setup ----------
 function setSetupNote(t) { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
 function toSetup() {
-  gen++; phase = 'setup'; st = null; view = null; cover = null; note = ''; asking = false; aiBusy = false; ui = { sel: -1, rot: 0, mir: 0, hover: null };
+  gen++; phase = 'setup'; st = null; view = null; cover = null; note = ''; notice = ''; asking = false; aiBusy = false; ui = { sel: -1, rot: 0, mir: 0, hover: null };
   setSetupNote('');
   Setup.enter(() => { syncControls(); render(); });
 }
@@ -969,7 +1065,9 @@ function askNew(then) {
 }
 function syncControls() {
   $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
+  if (mode === 'online') { $('tabAi').setAttribute('aria-selected', false); $('tabLocal').setAttribute('aria-selected', false); }
   $('levelRow').hidden = mode !== 'ai';
+  $('startBtn').hidden = mode === 'online';   // online: the lobby is the setup
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
   $('levelStat').textContent = Stats.levelLine('shards', level);
 }
@@ -978,7 +1076,8 @@ $('tabAi').onclick = () => setMode('ai');
 $('tabLocal').onclick = () => setMode('local');
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); };
 $('startBtn').onclick = startNew;
-$('newBtn').onclick = () => askNew();
+$('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
+$('undoBtn').onclick = () => undo();
 
 // ---------- input ----------
 function cellAt(ev) {
@@ -1056,6 +1155,7 @@ addEventListener('keydown', e => {
     e.preventDefault(); showAt(n); return;
   }
   if (phase !== 'play' || !st) return;
+  if ((e.key === 'z' || e.key === 'Z') && canUndo()) { e.preventDefault(); undo(); return; }
   if (e.key === 'Escape' && ui.sel >= 0) { e.preventDefault(); $('cancelBtn').click(); return; }
   if (e.key === 'r' || e.key === 'R') { e.preventDefault(); rotateKey(); return; }
   if (e.key === 'f' || e.key === 'F') { e.preventDefault(); mirrorKey(); return; }
@@ -1074,6 +1174,22 @@ syncControls();
 renderRecords();
 render();
 openFromHash();
+</script>
+<script src="../online.js"></script>
+<script>
+Online.mount({
+  turn: () => (st && !st.over ? st.turn : null),
+  id: 'shards', colors: [0, 1], colorName: c => (c === 0 ? '1P' : '2P'),
+  // lobby = no room joined yet: the lobby is the setup card; otherwise a fresh game, then load() replays the list
+  enter(c, lobby) { mode = 'online'; onlineSide = c; syncControls(); if (lobby) toSetup(); else beginGame(); },
+  load: ms => loadOnline(ms),
+  play: m => playRemote(m),
+  moves: () => playedMoves(),
+  sides: ms => ms.map(m => m.p),
+  notice(t) { notice = t; render(); },
+});
+// keep the status line in step with the connection (not while a history view is open: its buttons must stay clickable)
+setInterval(() => { if (mode === 'online' && !view) updateStatus(); }, 1000);
 </script>
 </body>
 </html>

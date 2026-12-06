@@ -8,19 +8,21 @@ import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const load = file => {
+const load = (file, opt = {}) => {
   const html = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
   const m = /<script>\n(\/\/ ---------- engine \+ AI[\s\S]*?)\n<\/script>/.exec(html);
   if (!m) throw new Error('engine block not found in ' + file);
-  return new Function(`${m[1]}\nreturn ENGINE();`)();
+  return new Function(`${m[1]}\nreturn ENGINE(${JSON.stringify(opt)});`)();
 };
+// --rules main: both sides play the rules of the old engine (no rock cells, no early result), so only the AI differs
+const RULES = process.argv.includes('--rules') && process.argv[process.argv.indexOf('--rules') + 1] === 'main' ? { rocks: false, early: false } : {};
 const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 ? process.argv[i + 1] : def; };
 
 if (isMainThread) {
   const oldFile = process.argv[2];
   if (!oldFile || oldFile.startsWith('--')) { console.error('usage: shards-vs-old.mjs <old.html> [options]'); process.exit(1); }
   const games = Number(arg('games', 30)), jobs = Math.min(Number(arg('jobs', 6)), games);
-  const opts = { oldFile: path.resolve(oldFile), nl: arg('nl', 'hard'), ol: arg('ol', 'hard'), ms: arg('ms'), oms: arg('oms'), np: arg('np'), op: arg('op') };
+  const opts = { rules: RULES, oldFile: path.resolve(oldFile), nl: arg('nl', 'hard'), ol: arg('ol', 'hard'), ms: arg('ms'), oms: arg('oms'), np: arg('np'), op: arg('op') };
   const res = []; let done = 0; const t0 = Date.now();
   await Promise.all(Array.from({ length: jobs }, (_, j) => new Promise((ok, bad) => {
     const ids = []; for (let g = j; g < games; g += jobs) ids.push(g);
@@ -33,8 +35,8 @@ if (isMainThread) {
   console.log(`NEW ${opts.nl} vs OLD ${opts.ol}: ${games} games, W ${w} D ${d} L ${l} -> ${((w + d / 2) / games * 100).toFixed(1)}% (strict wins ${(w / games * 100).toFixed(1)}%), avg margin ${(diff / games).toFixed(1)}`);
   console.log(`NEW avg depth ${(dsum / games).toFixed(1)}, avg ${(asum / games).toFixed(0)} ms/move, worst ${worst} ms, ${((Date.now() - t0) / 1000).toFixed(0)} s, jobs ${jobs}`);
 } else {
-  const { oldFile, nl, ol, ms, oms, np, op, ids } = workerData;
-  const NEW = load(path.join(root, 'web', 'shards.html')), OLD = load(oldFile);
+  const { oldFile, nl, ol, ms, oms, np, op, ids, rules } = workerData;
+  const NEW = load(path.join(root, 'web', 'shards.html'), rules), OLD = load(oldFile, rules);
   const npar = np ? JSON.parse(np) : undefined, opar = op ? JSON.parse(op) : undefined;
   for (const g of ids) {
     const newFirst = g % 2 === 0, who = newFirst ? ['new', 'old'] : ['old', 'new'];
