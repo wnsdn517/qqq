@@ -14,21 +14,113 @@
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%237b2d3f'/%3E%3Crect x='12' y='12' width='26' height='36' rx='4' fill='%232c4a7a' transform='rotate(-14 25 30)'/%3E%3Crect x='26' y='16' width='26' height='36' rx='4' fill='%23f4f5f7' transform='rotate(8 39 34)'/%3E%3Cpath d='M39 45C33 41 33 35 37 35C38 35 39 36 39 37C39 36 40 35 41 35C45 35 45 41 39 45Z' fill='%23c8283f'/%3E%3C/svg%3E">
 <style>
-/* board-specific only: generic chrome lives in ../common.css */
+/* board-specific only: generic chrome (avatars, speech bubbles) lives in ../common.css */
 #board { --felt: light-dark(#2f7354, #1f5a41); }
 .game > .board-wrap { margin-inline: auto; transition: max-width .2s var(--ease-out); }
-#table { position: absolute; inset: 0; pointer-events: none; }
-.pc { position: absolute; left: 50%; top: 46%; width: 13%; transform: translate(-50%, -50%); }
+#table, #seatLayer, #fxLayer { position: absolute; inset: 0; pointer-events: none; container-type: inline-size; }
+#table.tense { animation: tense .14s linear infinite; }
+@keyframes tense { 25% { transform: translateX(-1.5px); } 75% { transform: translateX(1.5px); } }
 .c3 { position: relative; width: 100%; aspect-ratio: 70 / 100; perspective: 700px; }
 .c3in { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .5s var(--ease-out); }
 .c3.up .c3in { transform: rotateY(180deg); }
 .c3 svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
 .c3 .face { transform: rotateY(180deg); }
 
-.seats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px 10px; }
-.seats .seat-bar { min-width: 0; }
-body.setup .seats, body.setup #hand { display: none; }
+/* pile, centred on the felt; the called rank sits just under it */
+.pc { position: absolute; left: 50%; top: 58%; width: 13%; transform: translate(-50%, -50%); }
+.pile-n {
+  position: absolute; left: 68%; top: 58%; transform: translateY(-50%); padding: 3px 9px; border-radius: 999px;
+  background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.pile-n:empty { display: none; }
+.next {
+  position: absolute; left: 50%; top: 84%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center;
+  line-height: 1; color: #fff; text-shadow: 0 1px 6px rgb(0 0 0 / .45); pointer-events: none; white-space: nowrap;
+}
+.next .k { font-size: 12px; font-weight: 800; letter-spacing: .08em; opacity: .85; }
+.next b { font-size: clamp(26px, 11cqw, 52px); font-weight: 900; font-variant-numeric: tabular-nums; margin-top: 2px; }
 
+/* AI seats around the felt: avatar with card count, a fan of face-down cards, name, personality, mini stats */
+#seatLayer { z-index: 4; }
+#fxLayer { z-index: 30; }
+.seat {
+  --av: clamp(30px, 11cqw, 84px);
+  position: absolute; left: var(--x); top: var(--y); width: clamp(64px, 22cqw, 150px); transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center;
+}
+.seat .av { cursor: default; }
+.seat .av > svg { cursor: default; }
+.seat .av .cnt {
+  position: absolute; right: -8px; bottom: -6px; min-width: 24px; height: 22px; padding: 0 6px; border-radius: 11px;
+  background: var(--ink); color: var(--bg); border: 2px solid var(--bg); display: grid; place-items: center;
+  font-size: 12px; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1;
+}
+.seat .fan { display: flex; align-items: flex-end; justify-content: center; height: clamp(20px, 7.4cqw, 40px); }
+.seat .fan i {
+  flex: none; width: clamp(11px, 3.6cqw, 22px); aspect-ratio: 70 / 100; margin-left: -6px; border-radius: 2.5px;
+  border: 1px solid #8fa6cc; background: #24406d repeating-linear-gradient(45deg, #4c6fa6 0 1.4px, transparent 1.4px 4.2px);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .35); transform: rotate(var(--r, 0deg)); transform-origin: 50% 100%;
+}
+.seat .fan i:first-child { margin-left: 0; }
+.seat .tag {
+  display: flex; flex-direction: column; align-items: center; line-height: 1.2; max-width: 100%; padding: 2px 6px 3px; border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 90%, transparent); box-shadow: var(--shadow);
+}
+.seat .nm { font-size: clamp(11.5px, 3.6cqw, 16px); font-weight: 800; white-space: nowrap; }
+.seat .pers { font-size: clamp(10px, 3cqw, 13px); font-weight: 800; color: color-mix(in srgb, var(--c) 62%, var(--ink)); white-space: nowrap; }
+.seat .tally { display: flex; flex-direction: column; align-items: center; font-size: clamp(10px, 2.9cqw, 12px); line-height: 1.25; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#tallyBot { display: flex; gap: 10px; font-size: 11.5px; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.seat .speech { bottom: calc(100% + 4px); }
+.seat.l .speech { left: 0; transform: translate(0, 6px) scale(.85); transform-origin: 0 100%; }
+.seat.l .speech.on { transform: none; }
+.seat.r .speech { left: auto; right: 0; transform: translate(0, 6px) scale(.85); transform-origin: 100% 100%; }
+.seat.r .speech.on { transform: none; }
+.seat.active .av { animation: seatGlow 1.4s ease-in-out infinite; }
+.seat.won .av { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--ok); }
+@keyframes seatGlow {
+  0%, 100% { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--c); }
+  50% { box-shadow: 0 0 0 3px var(--bg), 0 0 0 10px color-mix(in srgb, var(--c) 16%, transparent); }
+}
+.bump { animation: bumpUp .5s var(--ease-out); }
+@keyframes bumpUp { 30% { transform: scale(1.35); } }
+.seat .cnt.bump, #cntBot.bump { animation: bumpUp .5s var(--ease-out); }
+
+/* the human seat: your turn glows, your bubble floats over your row */
+#barBot { --c: var(--p1); }
+#barBot .av { --av: 40px; }
+#barBot .speech { bottom: calc(100% + 8px); }
+#barBot.active { animation: turnGlow 1.6s ease-in-out infinite; border-radius: 14px; }
+#barBot.active .av { animation: seatGlow 1.4s ease-in-out infinite; }
+#barBot.won .av { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--ok); }
+#barBot .who { gap: 0; }
+
+/* the big moments: the shout stamp and the verdict, both over the pile */
+.stamp {
+  position: absolute; left: 50%; top: 58%; z-index: 30; pointer-events: none; white-space: nowrap; line-height: 1;
+  font-size: clamp(28px, 13cqw, 74px); font-weight: 900; color: var(--p2); opacity: 0; transform: translate(-50%, -50%) scale(2.2) rotate(-8deg);
+}
+.stamp span {
+  display: inline-block; padding: .14em .32em .18em; border: .08em solid currentColor; border-radius: .2em;
+  background: color-mix(in srgb, var(--surface) 84%, transparent); box-shadow: 0 .1em .4em rgb(0 0 0 / .3);
+}
+.stamp.on { opacity: 1; transform: translate(-50%, -50%) rotate(-6deg); animation: stampIn .34s cubic-bezier(.2, 1.3, .4, 1); }
+@keyframes stampIn {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(2.2) rotate(-8deg); }
+  60% { opacity: 1; transform: translate(-50%, -50%) scale(.92) rotate(-6deg); }
+}
+.verdict {
+  position: absolute; left: 50%; top: 58%; z-index: 31; pointer-events: none; display: flex; align-items: center; gap: 8px;
+  padding: 8px 16px 8px 10px; border-radius: 16px; background: var(--surface); border: 2px solid currentColor; box-shadow: var(--shadow-lg);
+  font-size: clamp(15px, 6.4cqw, 26px); font-weight: 900; white-space: nowrap; opacity: 0; transform: translate(-50%, -50%) scale(.6);
+  transition: opacity .2s, transform .3s var(--ease-out);
+}
+.verdict.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+.verdict.ok { color: var(--ok); }
+.verdict.bad { color: var(--danger); }
+.verdict i { width: 1.7em; height: 1.7em; border-radius: 50%; background: currentColor; display: grid; place-items: center; flex: none; }
+.verdict i svg { width: 72%; height: 72%; display: block; }
+
+/* the status dock sits under the table (fx.js); the human's hand fans below it */
 #hand { position: relative; margin-top: 2px; }
 #hand .hc {
   position: absolute; display: block; padding: 0; border: 0; background: none; cursor: pointer;
@@ -49,7 +141,7 @@ body.setup .seats, body.setup #hand { display: none; }
 #moveList .n { color: var(--dim); min-width: 2.2em; font-variant-numeric: tabular-nums; }
 #moveList .t { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 #moveList li.call .t { color: var(--p2); }
-.seat-bar .state { min-height: 1.3em; }
+body.setup #table, body.setup #seatLayer { display: none; }
 </style>
 </head>
 <body class="setup" style="--vt-icon: icon-bluff; --vt-title: title-bluff">
@@ -60,15 +152,18 @@ body.setup .seats, body.setup #hand { display: none; }
   </header>
 
   <div class="game">
-    <div class="seats" id="seats"></div>
     <div class="board-wrap">
-      <svg id="board" viewBox="0 0 480 480" role="img" aria-label="거짓말 카드 테이블"><ellipse cx="240" cy="240" rx="232" ry="222" fill="var(--felt)"/><ellipse cx="240" cy="240" rx="196" ry="188" fill="none" stroke="var(--felt-line)" stroke-width="2"/></svg>
-      <div id="table"></div>
+      <svg id="board" viewBox="0 0 480 480" role="img" aria-label="거짓말 카드 테이블"><ellipse cx="240" cy="240" rx="238" ry="228" fill="#6b4a2b"/><ellipse cx="240" cy="240" rx="226" ry="216" fill="var(--felt)"/><ellipse cx="240" cy="240" rx="202" ry="193" fill="none" stroke="var(--felt-line)" stroke-width="2"/></svg>
+      <div id="table"><span class="pile-n" id="pileN"></span><div class="next" aria-live="polite"><span class="k">다음</span><b id="nextRank">A</b></div></div>
+      <div id="seatLayer"></div>
+      <div id="fxLayer"><div id="fxStamp" class="stamp" aria-hidden="true"><span>거짓말!</span></div>
+      <div id="fxVerdict" class="verdict" aria-hidden="true"></div></div>
       <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
     </div>
-    <div class="seat-bar" id="barBot" style="--c: var(--ink)">
-      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-      <div class="who"><span class="name"><span id="nameBot">나</span></span><span class="state" id="stateBot"></span></div>
+    <div class="seat-bar" id="barBot" style="--c: var(--p1)">
+      <div class="speech" aria-hidden="true"></div>
+      <div class="av" data-m="calm" id="avBot"></div>
+      <div class="who"><span class="name"><span id="nameBot">나</span></span><span class="tally" id="tallyBot"></span></div>
       <div class="count" id="cntBot">0</div>
     </div>
     <div id="hand" aria-label="내 손패"></div>
@@ -233,15 +328,27 @@ function BluffGame(rand) {
 }
 /* END ENGINE */
 
+
 // ---------- app ----------
 const RN = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 const SUITS = ['♠', '♥', '♦', '♣'];
 const SUIT_NAME = ['spades', 'hearts', 'diamonds', 'clubs'];
-const AI_NAMES = ['민수', '지은', '현우', '서연'];
-const AI_COLORS = ['#5b93ff', '#d9a85b', '#2bb3a6', '#c084fc'];
 const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
-// table seats of the AIs as % of the board (the human sits at 50 / 70)
-const SEAT_POS = { 2: [[22, 30], [78, 30]], 3: [[14, 44], [50, 16], [86, 44]], 4: [[16, 42], [34, 16], [66, 16], [84, 42]] };
+// the AI players: a face, a colour and a personality (cosmetic: it only changes what they say)
+const AI = [
+  { name: '민수', per: 'cautious', c: '#5b93ff', face: 'cat' },
+  { name: '지은', per: 'bold', c: '#e0a24a', face: 'fox' },
+  { name: '현우', per: 'joker', c: '#2bb3a6', face: 'bear' },
+  { name: '서연', per: 'cautious', c: '#c084fc', face: 'rabbit' },
+];
+const PERS = { cautious: '신중', bold: '대담', joker: '장난꾸러기' };
+// one line per event: call, the caller was right (catch) or wrong (wrong), the liar was caught, taking the pile, one card left, winning
+const LINES = {
+  cautious: { call: '확실해요, 거짓말!', catch: '역시 수상했어요.', caught: '들켰네요…', wrong: '제가 잘못 봤나 봐요.', take: '어휴, 또 떠안네요.', one: '한 장 남았어요, 조심조심.', win: '조용히 이겼어요.' },
+  bold: { call: '거짓말!!', catch: '거짓말 탐지기 나왔어요!', caught: '칫, 걸렸네!', wrong: '흠, 다음엔 맞혀요!', take: '좋아, 전부 줘!', one: '한 장! 끝내 볼까?', win: '내가 이겼지!' },
+  joker: { call: '에이, 거짓말이지?', catch: '걸렸지롱!', caught: '들켰다, 헤헤.', wrong: '헤헤, 틀렸다~', take: '꿀꺽, 맛있는 바닥이네!', one: '한 장 남았다~ 두근두근', win: '역시 나야~ 히히' },
+};
+const CW = ['', '한 장', '두 장', '세 장', '네 장'];
 const PIPS = {
   2: [[35, 26], [35, 74]],
   3: [[35, 26], [35, 50], [35, 74]],
@@ -253,6 +360,12 @@ const PIPS = {
   9: [[24, 26], [46, 26], [24, 38], [46, 38], [35, 50], [24, 62], [46, 62], [24, 74], [46, 74]],
   10: [[24, 26], [46, 26], [35, 32], [24, 38], [46, 38], [24, 62], [46, 62], [35, 68], [24, 74], [46, 74]],
 };
+// AI seats around the felt, in % of the table: centre x and top y (2 to 4 opponents)
+const SEAT_POS = { 2: [[16, 30], [84, 30]], 3: [[12, 44], [50, 7], [88, 44]], 4: [[11, 44], [30, 7], [70, 7], [89, 44]] };
+const PILE = { x: 50, y: 58 };      // the pile's centre
+const HUMAN_AT = [50, 104];         // your cards fly in from below the table
+const ICON_OK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 12.5l3.5 3.5 7.5-8" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_NO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>';
 const $ = id => document.getElementById(id);
 const store = {
   get(k, d) { try { return localStorage.getItem('bluff-' + k) ?? d; } catch { return d; } },
@@ -265,16 +378,19 @@ let nPlayers = +store.get('players', '4'); if (![3, 4, 5].includes(nPlayers)) nP
 let level = store.get('level', 'normal'); if (!LEVEL_NAME[level]) level = 'normal';
 const B = BluffGame(Math.random);
 let started = false, asking = false, lock = false, seq = 0, gameStart = 0;
-let moves = [], sel = new Set(), seatEls = [], pileEls = [];
+let moves = [], sel = new Set(), seatEls = [], pileEls = [], tally = [], lastPlay = null;
 
 // every timer goes through step(): a transition bumps seq, which cancels whatever was scheduled before it
 function step(ms, fn) { const s = seq; setTimeout(() => { if (s === seq) fn(); }, ms); }
 function bump() { seq++; }
 
-const nameOf = p => p === 0 ? '나' : AI_NAMES[p - 1];
+const nameOf = p => p === 0 ? '나' : AI[p - 1].name;
 const playText = (p, rank, n) => `${nameOf(p)} · ${RN[rank]} ${n}장`;
 const callText = (c, taker) => `${nameOf(c)} · 거짓말! → ${nameOf(taker)} 가져감`;
 const canHumanAct = () => started && !lock && !asking && B.state.phase === 'play' && B.state.turn === 0;
+const lineOf = (p, k) => LINES[AI[p - 1].per][k];
+const tallyText = p => { const t = tally[p] || { c: 0, s: 0 }; return `<span>들킨 ${t.c}</span><span>성공 ${t.s}</span>`; };
+const barOf = p => p === 0 ? $('barBot') : seatEls[p];
 
 // ---------- cards (SVG symbols, built once) ----------
 function faceSymbol(id) {
@@ -294,10 +410,26 @@ function buildDefs() {
 }
 const cardHTML = (id, up) => `<div class="c3${up ? ' up' : ''}"><div class="c3in"><svg class="face" viewBox="0 0 70 100" aria-hidden="true"><use href="#f${id}"/></svg><svg class="back" viewBox="0 0 70 100" aria-hidden="true"><use href="#cb"/></svg></div></div>`;
 
-// seat position in % of the board (p = 0 is the human, at the bottom)
+// simple original faces: an animal head in the seat colour; the mouth follows the mood (data-m on .av)
+function avatarSVG(face) {
+  const ears = {
+    cat: '<path class="fur" d="M12 30 18 6l13 13zM52 30 46 6 33 19z"/><path class="ear-in" d="M18 24 20 13l6 7zM46 24 44 13 38 20z"/>',
+    fox: '<path class="fur" d="M9 36 13 3l19 15zM55 36 51 3 32 18z"/><path class="ear-in" d="M13 13l2-7 6 6z"/><path class="ear-in" d="M51 13l-2-7-6 6z"/>',
+    bear: '<circle class="fur" cx="14" cy="17" r="8.5"/><circle class="fur" cx="50" cy="17" r="8.5"/>',
+    rabbit: '<ellipse class="fur" cx="24" cy="11" rx="5.5" ry="14"/><ellipse class="fur" cx="40" cy="11" rx="5.5" ry="14"/><ellipse class="ear-in" cx="24" cy="11" rx="2.6" ry="9"/><ellipse class="ear-in" cx="40" cy="11" rx="2.6" ry="9"/>',
+    human: '',
+  };
+  return `<svg viewBox="0 0 64 64" aria-hidden="true">${ears[face] || ''}<circle class="fur" cx="32" cy="36" r="23"/>`
+    + '<circle class="ey" cx="24" cy="33" r="3"/><circle class="ey" cx="40" cy="33" r="3"/>'
+    + '<path class="mo m-calm" d="M26 45q6 3 12 0"/><path class="mo m-happy" d="M23 42q9 10 18 0"/>'
+    + '<ellipse class="mo m-call dark" cx="32" cy="46" rx="5" ry="6.5"/><path class="mo m-sad" d="M25 49q7-8 14 0"/></svg>';
+}
+
+// seat position in % of the table (p = 0 is you); the cards leave from the seat's avatar
 function seatPos(p) {
-  if (p === 0) return [50, 70];
-  return SEAT_POS[B.state.n - 1][p - 1];
+  if (p === 0) return HUMAN_AT;
+  const [x, y] = SEAT_POS[B.state.n - 1][p - 1];
+  return [x, y + 6];
 }
 // a played card lands on the pile with a small deterministic offset and tilt
 function addPileCard(id) {
@@ -305,8 +437,8 @@ function addPileCard(id) {
   const ox = ((i * 37) % 7 - 3) * 0.5, oy = ((i * 19) % 7 - 3) * 0.5, r = ((i * 23) % 13 - 6) * 1.2;
   const el = document.createElement('div');
   el.className = 'pc';
-  el.style.left = (50 + ox) + '%';
-  el.style.top = (46 + oy) + '%';
+  el.style.left = (PILE.x + ox) + '%';
+  el.style.top = (PILE.y + oy) + '%';
   el.style.transform = `translate(-50%, -50%) rotate(${r}deg)`;
   el.innerHTML = cardHTML(id, false);
   $('table').appendChild(el);
@@ -319,7 +451,7 @@ function flyIn(e, p, delay) {
   if (reduceMotion()) return;
   const bw = $('table'), W = bw.clientWidth, H = bw.clientHeight;
   const [sx, sy] = seatPos(p);
-  const dx = (sx - (50 + e.ox)) / 100 * W, dy = (sy - (46 + e.oy)) / 100 * H;
+  const dx = (sx - (PILE.x + e.ox)) / 100 * W, dy = (sy - (PILE.y + e.oy)) / 100 * H;
   e.el.animate([
     { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(${e.r}deg)`, opacity: .9 },
     { transform: `translate(-50%, -50%) rotate(${e.r}deg)`, opacity: 1 },
@@ -331,7 +463,7 @@ function transferPile(taker) {
   const [sx, sy] = seatPos(taker);
   pileEls.forEach((e, i) => {
     if (reduceMotion()) { e.el.remove(); return; }
-    const dx = (sx - (50 + e.ox)) / 100 * W, dy = (sy - (46 + e.oy)) / 100 * H;
+    const dx = (sx - (PILE.x + e.ox)) / 100 * W, dy = (sy - (PILE.y + e.oy)) / 100 * H;
     const a = e.el.animate([
       { transform: `translate(-50%, -50%) rotate(${e.r}deg)`, opacity: 1 },
       { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(0deg) scale(.6)`, opacity: 0 },
@@ -339,43 +471,107 @@ function transferPile(taker) {
     a.onfinish = () => e.el.remove();
   });
   pileEls = [];
+  renderPile();
 }
-function clearTable() { pileEls.forEach(e => e.el.remove()); pileEls = []; }
+function clearTable() {
+  pileEls.forEach(e => e.el.remove()); pileEls = [];
+  stampOff(); verdictOff();
+  $('table').classList.remove('tense');
+  renderPile();
+}
 
-// ---------- rendering ----------
+// ---------- seats, bubbles, moods ----------
 function buildSeats() {
-  const box = $('seats');
-  box.textContent = '';
+  const layer = $('seatLayer');
+  layer.textContent = '';
   seatEls = [];
-  for (let p = 1; p < B.state.n; p++) {
+  const n = B.state.n, pos = SEAT_POS[n - 1];
+  for (let p = 1; p < n; p++) {
+    const a = AI[p - 1], [x, y] = pos[p - 1];
     const el = document.createElement('div');
-    el.className = 'seat-bar';
-    el.style.setProperty('--c', AI_COLORS[p - 1]);
-    el.innerHTML = '<span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span><div class="who"><span class="name"><span class="nm"></span><span class="sub"></span></span><span class="state"></span></div><div class="count">0</div>';
-    el.querySelector('.nm').textContent = AI_NAMES[p - 1];
-    el.querySelector('.sub').textContent = LEVEL_NAME[level];
-    box.appendChild(el);
+    el.className = 'seat ' + (x < 40 ? 'l' : x > 60 ? 'r' : 't');
+    el.style.setProperty('--x', x + '%');
+    el.style.setProperty('--y', y + '%');
+    el.style.setProperty('--c', a.c);
+    el.innerHTML = '<div class="speech" aria-hidden="true"></div><div class="av" data-m="calm"></div><div class="fan"></div>'
+      + '<div class="tag"><b class="nm"></b><span class="pers"></span><span class="tally"></span></div>';
+    el.querySelector('.nm').textContent = a.name;
+    el.querySelector('.pers').textContent = PERS[a.per];
+    el.querySelector('.av').innerHTML = avatarSVG(a.face) + '<b class="cnt">0</b>';
+    layer.appendChild(el);
     seatEls[p] = el;
   }
 }
+// a line in a seat's bubble; ms = 0 keeps it until the next line (the thinking dots)
+function say(p, text, ms = 1900, think = false) {
+  const root = barOf(p), el = root && root.querySelector('.speech');
+  if (!el) return;
+  clearTimeout(el._t);
+  el.textContent = text;
+  el.classList.toggle('think', think);
+  el.classList.add('on');
+  if (ms) el._t = setTimeout(() => el.classList.remove('on'), ms);
+}
+function setMood(p, m, ms = 1400) {
+  const av = barOf(p)?.querySelector('.av');
+  if (!av) return;
+  clearTimeout(av._t);
+  av.dataset.m = m;
+  if (ms) av._t = setTimeout(() => { av.dataset.m = 'calm'; }, ms);
+}
+function clearBubbles() {
+  document.querySelectorAll('.speech').forEach(el => { clearTimeout(el._t); el.classList.remove('on', 'think'); });
+  document.querySelectorAll('.av').forEach(av => { clearTimeout(av._t); av.dataset.m = 'calm'; });
+}
+// the count bumps up whenever cards come to a hand (a pile lands on it)
+function setCount(root, n) {
+  const c = root.querySelector('.cnt, #cntBot, .count');
+  if (!c) return;
+  const prev = c.dataset.n === undefined ? null : +c.dataset.n;
+  c.dataset.n = n;
+  c.textContent = n;
+  if (prev !== null && n > prev) { c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump'); }
+}
+// a fan of face-down cards, at most five shown (the number is on the avatar)
+const fanHTML = n => {
+  const m = Math.min(n, 5);
+  return Array.from({ length: m }, (_, k) => `<i style="--r:${((k - (m - 1) / 2) * 6).toFixed(1)}deg"></i>`).join('');
+};
+
+// ---------- the stamp and the verdict over the pile ----------
+function stampOn() { const s = $('fxStamp'); s.classList.remove('on'); void s.offsetWidth; s.classList.add('on'); }
+function stampOff() { $('fxStamp').classList.remove('on'); }
+function verdictOn(truthful) {
+  const v = $('fxVerdict');
+  v.className = 'verdict on ' + (truthful ? 'ok' : 'bad');
+  v.innerHTML = `<i>${truthful ? ICON_OK : ICON_NO}</i><span>${truthful ? '진짜였어!' : '들켰다!'}</span>`;
+}
+function verdictOff() { $('fxVerdict').classList.remove('on'); }
+
+// ---------- rendering ----------
 function renderSeats() {
   const S = B.state;
   for (let p = 1; p < S.n; p++) {
     const el = seatEls[p], active = S.phase === 'play' && S.turn === p;
     el.classList.toggle('active', active);
-    el.classList.toggle('thinking', active && !lock);
     el.classList.toggle('won', S.phase === 'over' && S.winner === p);
-    el.querySelector('.count').textContent = S.hands[p].length;
-    el.querySelector('.state').textContent = active ? '생각 중' : '';
+    setCount(el, S.hands[p].length);
+    el.querySelector('.fan').innerHTML = fanHTML(S.hands[p].length);
+    el.querySelector('.tally').innerHTML = tallyText(p);
   }
 }
 function renderBot() {
   const S = B.state, active = S.phase === 'play' && S.turn === 0, bar = $('barBot');
   bar.classList.toggle('active', active);
   bar.classList.toggle('won', S.phase === 'over' && S.winner === 0);
-  $('cntBot').textContent = S.hands[0].length;
-  $('stateBot').textContent = active ? '둘 차례' : '';
+  setCount(bar, S.hands[0].length);
+  $('tallyBot').innerHTML = tallyText(0);
 }
+function renderPile() {
+  const n = pileEls.length;
+  $('pileN').textContent = n ? `${n}장` : '';
+}
+function renderNext() { $('nextRank').textContent = RN[B.state.turnNo % 13]; }
 // the hand fans along the bottom; cards are buttons, selected ones lift.
 // A big hand (it grows by whole piles) wraps into rows so every card keeps
 // its corner index readable (>= ~22px showing), instead of one 9px-per-card
@@ -440,7 +636,7 @@ function renderStatus() {
     return;
   }
   if (S.phase === 'window') {
-    if (S.last.by === 0) { t.textContent = ''; return; }   // my own play: the log says it, no toast
+    if (S.last.by === 0) { t.textContent = ''; return; }   // my own play: the bubble says it, no toast
     t.textContent = playText(S.last.by, S.last.rank, S.last.n);
     if (B.canCall()) addBtn('거짓말!', () => { if (B.canCall() && !lock) doResolve(0); }, true);
     return;
@@ -455,7 +651,7 @@ function renderStatus() {
 }
 function renderAll() {
   if (!started) return;
-  renderSeats(); renderBot(); renderHand(); renderStatus();
+  renderSeats(); renderBot(); renderNext(); renderHand(); renderStatus();
 }
 function showMsg(text) { $('statusText').textContent = text; $('statusBtns').textContent = ''; }
 function addBtn(label, fn, primary) {
@@ -497,13 +693,16 @@ function toggleSel(id) {
 }
 function newGame() {
   bump();
-  asking = false; lock = false; sel.clear();
+  asking = false; lock = false; sel.clear(); lastPlay = null;
   B.start(nPlayers, level);
   started = true; gameStart = Date.now();
   moves = [];
+  tally = Array.from({ length: nPlayers }, () => ({ c: 0, s: 0 }));
+  delete $('cntBot').dataset.n;
   $('moveList').textContent = '';
   $('moveCount').textContent = '';
   clearTable();
+  clearBubbles();
   buildSeats();
   document.body.classList.remove('setup');
   renderAll();
@@ -513,9 +712,10 @@ function toSetup() {
   bump();
   started = false; asking = false; lock = false; sel.clear();
   clearTable();
+  clearBubbles();
   Setup.enter(() => {
     $('statusText').textContent = ''; $('statusBtns').textContent = '';
-    $('seats').textContent = '';
+    $('seatLayer').textContent = '';
     $('hand').textContent = '';
     $('moveList').textContent = ''; $('moveCount').textContent = '';
     renderSetup();
@@ -525,13 +725,14 @@ function renderSetup() {
   for (const b of $('countSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === nPlayers));
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
 }
-// the to-play seat: the human waits for input, an AI plays after a short think
+// the to-play seat: the human waits for input, an AI thinks (dots in its bubble) and then plays
 function scheduleTurn() {
   renderAll();
   if (B.state.phase !== 'play' || B.state.turn === 0) return;
+  const p = B.state.turn;
+  say(p, '…', 0, true);
   step(850 + Math.random() * 500, () => {
-    const p = B.state.turn;
-    if (B.state.phase === 'play' && p !== 0) doPlay(p, B.aiChoose(p));
+    if (B.state.phase === 'play' && B.state.turn === p) doPlay(p, B.aiChoose(p));
   });
 }
 function doHumanPlay() {
@@ -541,42 +742,76 @@ function doHumanPlay() {
 function doPlay(p, ids) {
   bump();
   sel.clear();
+  const rank = B.state.turnNo % 13;
+  const lie = !ids.every(id => id % 13 === rank);
   const caller = B.declare(p, ids);
-  const rank = B.state.last.rank;
+  lastPlay = { p, lie };
   ids.forEach((id, k) => flyIn(addPileCard(id), p, k * 70));
+  renderPile();
   addLog(playText(p, rank, ids.length));
+  say(p, `${RN[rank]} ${CW[ids.length]}!`);
+  if (p !== 0 && B.state.hands[p].length === 1) step(1000, () => say(p, lineOf(p, 'one'), 2200));
   renderAll();
   if (caller >= 0) step(520, () => doResolve(caller));          // an AI calls at once
   else if (p === 0) step(420, doEnd);                            // AIs have passed on the human's cards
   else step(2500, doEnd);                                        // window: the human may call
 }
+// nobody called: a lie got away, then the next seat plays
 function doEnd() {
   bump();
+  if (lastPlay && lastPlay.lie) tally[lastPlay.p].s++;
+  lastPlay = null;
   B.endWindow();
   if (B.state.phase === 'over') { finish(); return; }
   scheduleTurn();
 }
-// a call: reveal the declared cards, the taker gets the pile, then the taker's turn (or the end)
+// a call: the shout and the stamp, a short hold, the claimed cards flip one by one,
+// the verdict, then the pile slides to whoever took it
 function doResolve(c) {
   bump();
   lock = true;
   const r = B.resolve(c);
-  pileEls.slice(-r.ids.length).forEach(e => e.el.querySelector('.c3').classList.add('up'));
+  lastPlay = null;
+  if (!r.truthful) tally[r.liar].c++;
+  if (c === 0 && navigator.vibrate) navigator.vibrate(15);
+  const n = r.ids.length, hold = reduceMotion() ? 0 : 650;
+  $('statusText').textContent = ''; $('statusBtns').textContent = '';
+  stampOn();
+  setMood(c, 'call', 1300);
+  say(c, c === 0 ? '거짓말!' : lineOf(c, 'call'), 1400);
   addLog(callText(c, r.taker), 'call');
-  showMsg(r.truthful ? '진실이었어요' : '거짓이었어요');
-  step(1100, () => {
-    transferPile(r.taker);
-    step(560, () => {
-      lock = false;
-      renderAll();
-      if (B.state.phase === 'over') { finish(); return; }
-      scheduleTurn();
+  $('table').classList.add('tense');
+  step(hold, () => {
+    $('table').classList.remove('tense');
+    pileEls.slice(-n).forEach((e, i) => step(i * 170, () => e.el.querySelector('.c3').classList.add('up')));
+    step((n - 1) * 170 + 420, () => {
+      stampOff();
+      verdictOn(r.truthful);
+      if (c > 0) say(c, lineOf(c, r.truthful ? 'wrong' : 'catch'), 1800);
+      setMood(c, r.truthful ? 'sad' : 'happy', 1600);
+      if (!r.truthful) {
+        setMood(r.liar, 'sad', 1600);
+        if (r.liar > 0) say(r.liar, lineOf(r.liar, 'caught'), 1800);
+      }
+      step(800, () => {
+        verdictOff();
+        transferPile(r.taker);
+        if (r.taker > 0) { say(r.taker, lineOf(r.taker, 'take'), 1800); setMood(r.taker, 'sad', 1000); }
+        step(560, () => {
+          lock = false;
+          renderAll();
+          if (B.state.phase === 'over') { finish(); return; }
+          scheduleTurn();
+        });
+      });
     });
   });
 }
 function finish() {
   lock = false; asking = false;
-  const human = B.state.winner === 0;
+  const w = B.state.winner, human = w === 0;
+  if (!human) say(w, lineOf(w, 'win'), 2600);
+  setMood(w, 'happy', 2600);
   Records.save({
     game: 'bluff', mode: 'ai', level, you: 1, result: human ? 'win' : 'loss',
     moveCount: moves.length, moves: moves.slice(), durationSec: Math.round((Date.now() - gameStart) / 1000),
@@ -601,6 +836,7 @@ $('countSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v) return; n
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); renderSetup(); };
 addEventListener('resize', () => { if (started) renderHand(); });
 
+$('avBot').innerHTML = avatarSVG('human');
 buildDefs();
 renderSetup();
 renderRecords();
