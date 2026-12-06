@@ -66,6 +66,12 @@
 #choRow > .lbl, #hanRow > .lbl { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='8' fill='none' stroke='%23000' stroke-width='2.2'/%3E%3Ccircle cx='12' cy='12' r='3' fill='%23000'/%3E%3C/svg%3E"); }
 #hanRow > .lbl { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='8' fill='none' stroke='%23000' stroke-width='2.2' stroke-dasharray='3 2.5'/%3E%3C/svg%3E"); }
 #bikRow > .lbl { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 12h16M12 4v16' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E"); }
+/* 차림 picker: each option is a mini back rank (same glyphs and columns as the board) */
+.seg.lay-seg { display: grid; grid-template-columns: 1fr 1fr; }
+.lay-seg button.lay-opt { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 44px; padding: 4px 4px 5px; font-size: 13px; }
+.lm { display: block; width: 100%; height: auto; }
+.lm-pt { fill: var(--jg-ink); opacity: .45; }
+.lm-g { font: 700 11px/1 Batang, 'Noto Serif KR', 'SimSun', serif; fill: var(--jg-cream); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 .help p { margin: 0 0 8px; font-size: 14px; line-height: 1.6; }
 .help code { font-size: 13px; }
 </style>
@@ -671,8 +677,8 @@ function ENGINE() {
         <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
       <div class="row setup-only" id="sideRow"><span class="lbl">내 편</span>
         <div class="seg" id="sideSeg"><button data-v="1">초 (먼저)</button><button data-v="-1">한 (나중)</button></div></div>
-      <div class="row setup-only" id="choRow"><span class="lbl" title="초 차림">초 차림</span><div class="seg" id="choSeg" title="왼쪽부터 놓을 말"></div></div>
-      <div class="row setup-only" id="hanRow"><span class="lbl" title="한 차림">한 차림</span><div class="seg" id="hanSeg" title="왼쪽부터 놓을 말"></div></div>
+      <div class="row setup-only" id="choRow"><span class="lbl" title="초 차림">초 차림</span><div class="seg lay-seg" id="choSeg" title="왼쪽부터 놓을 말"></div></div>
+      <div class="row setup-only" id="hanRow"><span class="lbl" title="한 차림">한 차림</span><div class="seg lay-seg" id="hanSeg" title="왼쪽부터 놓을 말"></div></div>
       <div class="row setup-only" id="bikRow"><span class="lbl" title="빅장">빅장</span>
         <div class="seg" id="bikSeg"><button data-v="draw">무승부</button><button data-v="ban">금지</button></div></div>
       <p class="setup-note setup-only" id="setupNote" hidden></p>
@@ -1073,11 +1079,29 @@ function syncControls() {
   for (const b of $('hanSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === lay[1]);
   for (const b of $('bikSeg').children) b.setAttribute('aria-pressed', b.dataset.v === bik);
 }
+// mini back rank for one 차림: 초 on the bottom row (screen columns 1,2,6,7), 한 on the top row (7,6,2,1), as newBoard places them
+function layoutPreview(name, sg) {
+  const s = document.createElementNS(NS, 'svg');
+  s.setAttribute('viewBox', '0 0 144 36'); s.setAttribute('class', 'lm'); s.setAttribute('aria-hidden', 'true');
+  const X = c => 8 + c * 16, y = 18, side = sg > 0 ? 'cho' : 'han';
+  el('line', { x1: X(0), y1: y, x2: X(8), y2: y, class: 'jg-ln' }, s);
+  for (let c = 0; c < 9; c++) el('circle', { cx: X(c), cy: y, r: 1.6, class: 'lm-pt' }, s);
+  const cols = sg > 0 ? [1, 2, 6, 7] : [7, 6, 2, 1];
+  [...name].forEach((ch, k) => {
+    const type = ch === '마' ? 4 : 3;                  // 마 HORSE, 상 ELE (same types as ARRS)
+    const g = el('g', { class: 'jg-piece ' + side }, s);
+    el('circle', { cx: X(cols[k]), cy: y, r: 7.5, class: 'jg-disc ' + side }, g);
+    el('text', { x: X(cols[k]), y: y + 1, class: 'lm-g' }, g).textContent = GLYPH[side][type];
+  });
+  return s;
+}
 function buildLayoutSegs() {
-  for (const [id, idx, key] of [['choSeg', 0, 'lay-cho'], ['hanSeg', 1, 'lay-han']]) {
+  for (const [id, idx, key, sg] of [['choSeg', 0, 'lay-cho', 1], ['hanSeg', 1, 'lay-han', -1]]) {
     const box = $(id); box.textContent = '';
     E.ARR.forEach((name, i) => {
-      const b = document.createElement('button'); b.dataset.v = String(i); b.textContent = name;
+      const b = document.createElement('button'); b.dataset.v = String(i); b.className = 'lay-opt';
+      b.append(layoutPreview(name, sg));
+      const t = document.createElement('span'); t.textContent = name; b.append(t);
       b.onclick = () => { lay[idx] = i; store.set(key, String(i)); syncControls(); if (!started) { resetGame(lay); render(); } };
       box.append(b);
     });
