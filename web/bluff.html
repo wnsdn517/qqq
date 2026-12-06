@@ -7,7 +7,9 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <meta name="theme-color" content="#0b0d12">
 <link rel="stylesheet" href="../common.css">
-<script src="../i18n.js"></script>
+<script>/* i18n.js reads only the shared en.json: merge this game's bluff.en.json into that response */
+(() => { const f = window.fetch.bind(window), d = 'bluff.en.json'; window.fetch = (u, o) => String(u).endsWith('/en.json') ? Promise.all([f(u, o).then(r => r.json()), f(new URL(d, new URL('../i18n.js', document.baseURI))).then(r => r.json())]).then(([a, b]) => new Response(JSON.stringify({ ...a, ...b }))) : f(u, o); })();</script>
+<script src="../i18n.js" data-dict="bluff"></script>
 <script src="../records.js"></script>
 <script src="../fx.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
@@ -126,7 +128,7 @@
 .verdict i svg { width: 72%; height: 72%; display: block; }
 
 /* the status dock sits under the table (fx.js); the human's hand fans below it */
-#hand { position: relative; margin-top: 2px; }
+#hand { position: relative; margin-top: 2px; isolation: isolate; }   /* the cards' z-index stays inside the hand, under open dialogs */
 #hand .hc {
   position: absolute; display: block; padding: 0; border: 0; background: none; cursor: pointer;
   transform: translateY(calc(var(--y) - var(--lift, 0px))) rotate(var(--r));
@@ -148,6 +150,13 @@
 #moveList .t { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 #moveList li.call .t { color: var(--p2); }
 body.setup #table, body.setup #seatLayer { display: none; }
+.help .note { margin: 10px 2px 0; font-size: 14px; line-height: 1.55; }
+.help .how { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 10px; }
+.help .how li { display: grid; grid-template-columns: 128px 1fr; gap: 10px; align-items: center; }
+.help .how svg { width: 100%; height: auto; display: block; border-radius: 8px; background: color-mix(in srgb, var(--surface) 70%, var(--bg)); }
+.help .how b { font-size: var(--fs-sm); }
+.help .how p { margin: 2px 0 0; font-size: var(--fs-sm); line-height: 1.5; }
+@media (max-width: 480px) { .help .how li { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body class="setup" style="--vt-icon: icon-bluff; --vt-title: title-bluff">
@@ -193,12 +202,15 @@ body.setup #table, body.setup #seatLayer { display: none; }
       <div id="recList"></div>
     </section>
     <details class="panel help"><summary>게임 방법</summary>
-      <p>52장을 인원수대로 나눠 가져요. 나 포함 3~5명이 겨루고, 나머지 자리는 AI예요.</p>
-      <p>차례마다 낼 숫자가 정해져요. A, 2, 3 … K 순서로 올라가고 K 다음은 다시 A예요. 그 숫자 카드를 1~4장 뒷면으로 내면서 모두 그 숫자라고 말해요.</p>
-      <p>거짓말이어도 돼요. 다음 사람이 낼 때까지 다른 사람은 누구든 "거짓말!"을 외칠 수 있어요. AI가 낸 뒤에는 잠깐 "거짓말!" 버튼이 떠 있어요.</p>
-      <p>외치면 낸 카드를 모두 뒤집어요. 하나라도 숫자가 다르면 낸 사람이, 모두 맞으면 외친 사람이 바닥의 카드를 모두 가져가요. 가져간 사람이 다음 차례예요.</p>
-      <p>먼저 손패를 모두 내는 사람이 이겨요. 마지막 장을 낸 뒤 외침을 받아 거짓말이 드러나면 이기지 못하고 바닥을 가져가요.</p>
-      <p>내 손패는 아래에 펼쳐져요. 카드를 눌러 1~4장 고르고 내기를 누르세요.</p>
+      <div class="note">52장을 인원수대로 나눠 가져요. 나 포함 3~5명이 겨루고 나머지 자리는 AI예요. 먼저 손패를 모두 내려놓는 사람이 이겨요.</div>
+      <ol class="how">
+      <li><svg viewBox="0 0 160 96" aria-hidden="true"><rect x="14" y="44" width="26" height="38" rx="4" fill="#24406d" stroke="#8fa6cc" transform="rotate(-8 27 63)"/><rect x="30" y="40" width="26" height="38" rx="4" fill="#24406d" stroke="#8fa6cc" transform="rotate(4 43 59)"/><rect x="46" y="44" width="26" height="38" rx="4" fill="#24406d" stroke="#8fa6cc" transform="rotate(10 59 63)"/><rect x="78" y="10" width="74" height="30" rx="15" fill="var(--surface)" stroke="var(--ink)" stroke-width="1.5"/><text x="115" y="30" font-size="13" font-weight="800" text-anchor="middle" fill="var(--ink)">Q 두 장!</text><path d="M96 42 L92 52" stroke="var(--ink)" stroke-width="1.5"/></svg><div><b>주장하기</b><p>차례마다 바닥에 "다음" 숫자가 떠요. A, 2 … K 순서로 오르고 K 다음은 A예요. 그 숫자 카드를 1~4장 뒷면으로 내고 "Q 두 장!"처럼 숫자와 장수를 말해요. 실제 숫자와 달라도 돼요.</p></div></li>
+      <li><svg viewBox="0 0 160 96" aria-hidden="true"><rect x="18" y="46" width="26" height="38" rx="4" fill="#24406d" stroke="#8fa6cc" transform="rotate(-6 31 65)"/><rect x="40" y="44" width="26" height="38" rx="4" fill="#24406d" stroke="#8fa6cc" transform="rotate(6 53 63)"/><text x="112" y="50" font-size="19" font-weight="900" text-anchor="middle" fill="var(--danger)" transform="rotate(-8 112 50)">거짓말!</text><text x="112" y="72" font-size="11" text-anchor="middle" fill="var(--dim)">다음 사람 전까지</text></svg><div><b>거짓말!이라고 외치기</b><p>다음 사람이 내기 전까지 다른 사람은 누구나 "거짓말!"을 외칠 수 있어요. AI가 낸 뒤에는 잠깐 버튼이 떠요. 외치면 낸 카드를 모두 뒤집어요.</p></div></li>
+      <li><svg viewBox="0 0 160 96" aria-hidden="true"><rect x="8" y="6" width="26" height="38" rx="4" fill="#fbfaf6" stroke="#b9bfca"/><text x="21" y="30" font-size="15" font-weight="800" text-anchor="middle" fill="#1d2029">Q</text><rect x="38" y="6" width="26" height="38" rx="4" fill="#fbfaf6" stroke="#b9bfca"/><text x="51" y="30" font-size="15" font-weight="800" text-anchor="middle" fill="#1d2029">Q</text><text x="74" y="20" font-size="10" font-weight="800" fill="var(--ok)">진짜</text><text x="74" y="33" font-size="10" fill="var(--dim)">외친 사람 가져감</text><rect x="8" y="54" width="26" height="38" rx="4" fill="#fbfaf6" stroke="#b9bfca"/><text x="21" y="78" font-size="15" font-weight="800" text-anchor="middle" fill="#1d2029">Q</text><rect x="38" y="54" width="26" height="38" rx="4" fill="#fbfaf6" stroke="#b9bfca"/><text x="51" y="78" font-size="15" font-weight="800" text-anchor="middle" fill="#c8283f">K</text><text x="74" y="68" font-size="10" font-weight="800" fill="var(--danger)">거짓</text><text x="74" y="81" font-size="10" fill="var(--dim)">낸 사람 가져감</text></svg><div><b>맞혔을 때와 틀렸을 때</b><p>뒤집은 카드가 모두 주장한 숫자면 "진짜였어!"로 외친 사람이 바닥을 가져가요. 하나라도 다르면 "들켰다!"로 낸 사람이 바닥을 가져가요.</p></div></li>
+      <li><svg viewBox="0 0 160 96" aria-hidden="true"><circle cx="26" cy="48" r="13" fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"/><text x="26" y="52" font-size="11" font-weight="800" text-anchor="middle" fill="var(--ink)">나</text><circle cx="80" cy="20" r="13" fill="var(--surface)" stroke="var(--p2)" stroke-width="2.5"/><text x="80" y="24" font-size="11" font-weight="800" text-anchor="middle" fill="var(--ink)">지은</text><circle cx="134" cy="48" r="13" fill="var(--surface)" stroke="var(--p1)" stroke-width="2.5"/><text x="134" y="52" font-size="11" font-weight="800" text-anchor="middle" fill="var(--ink)">현우</text><rect x="60" y="62" width="40" height="18" rx="9" fill="var(--ink)"/><text x="80" y="75" font-size="10" font-weight="800" text-anchor="middle" fill="var(--bg)">바닥</text><path d="M72 36 L76 44" stroke="var(--p2)" stroke-width="1.5" fill="none" stroke-dasharray="2 2"/><path d="M92 26 Q110 30 120 36" stroke="var(--p1)" stroke-width="1.8" fill="none" marker-end="url(#arr)"/><text x="80" y="92" font-size="10" text-anchor="middle" fill="var(--dim)">가져간 사람 다음 자리가 차례</text><defs><marker id="arr" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L6 3L0 6z" fill="var(--p1)"/></marker></defs></svg><div><b>바닥 가져가기와 차례</b><p>바닥을 가져간 사람이 다음 차례가 되지 않아요. 그 사람 다음 자리가 차례를 이어받아요.</p></div></li>
+      <li><svg viewBox="0 0 160 96" aria-hidden="true"><rect x="14" y="30" width="26" height="38" rx="4" fill="#fbfaf6" stroke="#b9bfca" transform="rotate(0 27 49)"/><text x="27" y="54" font-size="15" font-weight="800" text-anchor="middle" fill="#1d2029">7</text><g transform="translate(0 -10)"><rect x="44" y="30" width="26" height="38" rx="4" fill="#fbfaf6" stroke="#b9bfca" transform="rotate(-4 57 49)"/><text x="57" y="54" font-size="15" font-weight="800" text-anchor="middle" fill="#c8283f">K</text><rect x="74" y="30" width="26" height="38" rx="4" fill="#fbfaf6" stroke="#b9bfca" transform="rotate(4 87 49)"/><text x="87" y="54" font-size="15" font-weight="800" text-anchor="middle" fill="#1d2029">3</text></g><rect x="8" y="18" width="30" height="50" rx="5" fill="none" stroke="var(--p1)" stroke-width="2" stroke-dasharray="3 2"/><text x="122" y="52" font-size="11" font-weight="800" text-anchor="middle" fill="var(--p1)">미리 선택</text><text x="122" y="68" font-size="11" text-anchor="middle" fill="var(--dim)">내 차례에 내기</text></svg><div><b>미리 선택</b><p>다른 사람이 낼 때 내 카드를 1~4장 미리 골라 둘 수 있어요. 내 차례가 와야 "내기"를 눌러 실제로 내요.</p></div></li>
+      </ol>
+      <div class="note"><b>끝나는 조건.</b> 누구든 손패가 0장이 되면 판이 끝나요. 마지막 장을 낸 사람은 외침 기회가 지난 뒤 끝나요. 그 장이 거짓이었으면 바닥을 가져가고 판은 계속돼요.</div>
     </details>
   </aside>
 </div>
@@ -210,9 +222,10 @@ body.setup #table, body.setup #seatLayer { display: none; }
 // Cards are ids 0..51: rank = id % 13 (0 = A ... 12 = K), suit = floor(id / 13).
 function BluffGame(rand) {
   const rk = id => id % 13;
-  const TH = { easy: 0.95, normal: 0.85, hard: 0.75 };   // lie chance above which an AI calls
-  const CATCH = { easy: 0.4, normal: 0.5, hard: 0.7 };  // chance an AI that is sure enough actually calls
+  const TH = { easy: 0.95, normal: 0.85, hard: 0.85 };   // lie chance above which an AI calls
+  const CATCH = { easy: 0.4, normal: 0.5, hard: 0.5 };  // chance an AI that is sure enough actually calls
   const SLIP = { easy: 0.06, normal: 0.02, hard: 0 };   // occasional call with no reason
+  const TRUE = { easy: 1, normal: 0.6, hard: 0.6 };     // chance an AI that holds the rank plays it (else it bluffs)
   // loc: revealed cards in a known hand (card id -> seat). Only the AIs' memory uses it (easy ignores it).
   const S = { n: 0, level: 'normal', hands: [], pile: [], last: null, turnNo: 0, turn: 0, phase: 'idle', winner: -1, loc: new Map(), caught: [] };
   const sortHand = h => h.sort((a, b) => (rk(a) - rk(b)) || (Math.floor(a / 13) - Math.floor(b / 13)));
@@ -258,9 +271,10 @@ function BluffGame(rand) {
     let atLeastJ = 0; for (let i = Math.max(0, j); i <= Math.min(K, Hu); i++) atLeastJ += py(i);
     let lie;
     if (claimant === 0) lie = 1 - atLeastJ;             // the human's bluffing policy is unknown: plain odds
-    else {                                              // an AI holds the rank -> plays exactly min(4, held); holds none -> bluffs
-      const bluff = kc === 0 ? py(0) * bluffP(k, S.hands[claimant].length + k) : 0;
-      let truthLik = k < 4 ? py(j) : atLeastJ;          // truthful claim of k: holds exactly k (or 4+ when k is 4)
+    else {                                              // an AI holding the rank plays min(4, held) of it with TRUE; otherwise it bluffs
+      const pNone = kc === 0 ? py(0) : 0;               // claimant holds none of the rank
+      const bluff = (pNone + (1 - pNone) * (1 - TRUE[S.level])) * bluffP(k, S.hands[claimant].length + k);
+      let truthLik = (k < 4 ? py(j) : atLeastJ) * TRUE[S.level];   // truthful claim of k: holds exactly k (or 4+ when k is 4), and plays it
       if (S.level === 'easy') { let gt = 0; for (let i = Math.max(0, j + 1); i <= Math.min(K, Hu); i++) gt += py(i); truthLik += 0.2 * gt; }   // easy sometimes plays fewer
       lie = bluff + truthLik > 0 ? bluff / (bluff + truthLik) : 1;
     }
@@ -276,23 +290,24 @@ function BluffGame(rand) {
     S.hands = Array.from({ length: n }, () => []);
     shuffle([...Array(52).keys()]).forEach((id, i) => S.hands[i % n].push(id));
     S.hands.forEach(sortHand);
-    Object.assign(S, { pile: [], last: null, turnNo: 0, turn: 0, phase: 'play', winner: -1, loc: new Map(), caught: Array(n).fill(0) });
+    Object.assign(S, { pile: [], last: null, turnNo: 0, turn: 0, phase: 'play', winner: -1, loc: new Map(), caught: Array(n).fill(0), decide: null });
   }
-  // AI choice for seat p (does not change state): truthful when it holds the rank, else the least useful cards
+  // AI choice for seat p (does not change state). Holding the rank: play it truthfully with TRUE[level],
+  // otherwise bluff with the least useful off-rank cards. Without the rank: always bluff.
   function aiChoose(p) {
     const H = S.hands[p], R = S.turnNo % 13;
-    const have = H.filter(id => rk(id) === R);
-    if (have.length) {
+    const have = H.filter(id => rk(id) === R), rest = H.filter(id => rk(id) !== R);
+    if (have.length && (!rest.length || rand() < TRUE[S.level])) {
       let k = Math.min(4, have.length);
       if (S.level === 'easy' && k > 1 && rand() < 0.4) k = 1 + Math.floor(rand() * k);
       return have.slice(0, k);
     }
     const cnt = id => H.reduce((a, x) => a + (rk(x) === rk(id)), 0);
-    const order = H.map(id => [cnt(id) + rand() * 0.5, id]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+    const order = rest.map(id => [cnt(id) + rand() * 0.5, id]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
     let k = 1;
     if (H.length >= 6 && rand() < 0.25) k = 2;
     if (H.length >= 9 && rand() < 0.2) k = 3;
-    return order.slice(0, Math.min(k, H.length));
+    return order.slice(0, Math.min(k, rest.length));
   }
   // seat p plays ids face down, claiming the current rank. Returns the AI seat that calls it (or -1)
   function declare(p, ids) {
@@ -304,10 +319,11 @@ function BluffGame(rand) {
     S.last = { by: p, ids: ids.slice(), rank: S.turnNo % 13, n: ids.length };
     S.turnNo++;
     S.phase = 'window';
-    for (let i = 1; i < S.n; i++) { const q = (p + i) % S.n; if (q !== 0 && wantsCall(q)) return q; }
+    for (let i = 1; i < S.n; i++) { const q = (p + i) % S.n; if (S.decide ? S.decide(q) : q !== 0 && wantsCall(q)) return q; }
     return -1;
   }
   // seat c calls the last declaration. Truthful: c takes the pile. Lie: the liar takes it.
+  // The taker does not lead: the turn passes to the seat after the taker.
   function resolve(c) {
     const L = S.last, p = L.by;
     if (S.phase !== 'window' || c === p) throw new Error('nothing to call');
@@ -318,19 +334,20 @@ function BluffGame(rand) {
     S.hands[taker].push(...S.pile); sortHand(S.hands[taker]); S.pile = [];
     L.ids.forEach(id => S.loc.set(id, taker));          // the revealed cards now sit in the taker's hand
     S.last = null;
-    if (truthful && !S.hands[p].length) finish(p);      // survived a call on the last card
-    else { S.turn = taker; S.phase = 'play'; }
+    const out = S.hands.findIndex(h => !h.length);      // any empty hand ends the round
+    if (out >= 0) finish(out);
+    else { S.turn = (taker + 1) % S.n; S.phase = 'play'; }
     return res;
   }
-  // nobody called: the declaring seat wins if it is out of cards, else the next seat plays
+  // nobody called: the round ends if any seat is out of cards, else the next seat plays
   function endWindow() {
     if (S.phase !== 'window') return;
-    const p = S.last.by;
-    if (!S.hands[p].length) { finish(p); return; }
+    const p = S.last.by, out = S.hands.findIndex(h => !h.length);
+    if (out >= 0) { finish(out); return; }
     S.turn = (p + 1) % S.n; S.phase = 'play';
   }
   const canCall = () => S.phase === 'window' && !!S.last && S.last.by !== 0;
-  return { state: S, start, declare, aiChoose, resolve, endWindow, canCall };
+  return { state: S, start, declare, aiChoose, wantsCall, resolve, endWindow, canCall };
 }
 /* END ENGINE */
 
