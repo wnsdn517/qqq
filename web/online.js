@@ -11,6 +11,7 @@
 //     play(move)      // apply one move (returns true if legal)
 //     moves()         // the moves played so far
 //     notice(text)    // optional: show a short notice
+//     turn()          // colour to move, or null when the game is over (drives the host's turn clock)
 //   }
 // and calls Online.sent(move) right after the local player's move was played.
 // The host plays the first colour in the first game; colours swap every rematch.
@@ -26,6 +27,9 @@
 //   {t:'resign', gid}                     this side resigns the current game
 //   {t:'bye'}                             this side left the room on purpose (not a reload)
 //   {t:'chat', m}                         room chat line m = {id, n, x, t} (display only, never game state)
+//   {t:'clock', gid, who, left}           host: side to move ('h' | 'g', 0 = none) and ms left on its turn clock
+//   {t:'timeout', gid, who}               host: the side to move ran out of time and forfeited the game
+//   {t:'kick'}                            host: this guest timed out 3 times in this room session and is removed from the room
 // A move that cannot be sent stays in the page's move list and goes out with the full sync on reconnect.
 (function () {
   const SELF_SRC = (document.currentScript && document.currentScript.src) || location.href;
@@ -148,7 +152,11 @@
     tab = document.createElement('button');
     tab.setAttribute('role', 'tab'); tab.id = 'tabOnline'; tab.setAttribute('aria-selected', 'false'); tab.textContent = '온라인';
     tabs.appendChild(tab);
-    for (const b of tabs.querySelectorAll('button')) if (b !== tab) b.addEventListener('click', () => { if (!closed) stop(); }, true);
+    // during a running online game the other tabs cannot leave the room: only 기권 ends it
+    for (const b of tabs.querySelectorAll('button')) if (b !== tab) b.addEventListener('click', e => {
+      if (inGame()) { e.stopImmediatePropagation(); e.preventDefault(); A.notice?.(NO_LEAVE); return; }
+      if (!closed) stop();
+    }, true);
     tab.onclick = () => { if (closed) open(); };
     panel = document.createElement('div');
     panel.className = 'online-panel panel'; panel.hidden = true;
@@ -228,6 +236,11 @@
       .online-panel .ol-state{display:flex;align-items:center;justify-content:center;gap:8px;min-height:20px;font-size:12.5px;font-weight:600;color:var(--dim);text-align:center}
       .online-panel .ol-state.bad{color:var(--p2)}
       .online-panel .btn.icon{width:44px;padding:0}
+      .ol-clock{position:absolute;left:0;right:0;bottom:0;height:4px;border-radius:0 0 inherit inherit;background:color-mix(in srgb,var(--line) 70%,transparent);overflow:hidden;pointer-events:none;z-index:1}
+      .ol-clock>i{display:block;height:100%;width:100%;background:var(--p1);transition:width .2s linear}
+      .ol-clock.low>i{background:var(--p2)}
+      .ol-clock>b{position:absolute;right:8px;bottom:6px;font-size:11px;font-weight:800;color:var(--dim);font-variant-numeric:tabular-nums}
+      .ol-clock.low>b{color:var(--p2)}
       .ol-dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
       .ol-dot.waiting{background:var(--p1)}
       .ol-dot.connected{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 18%,transparent)}
@@ -270,7 +283,7 @@
       };
     }
     $('olCopy').onclick = copy;
-    $('olLeave').onclick = () => { tx({ t: 'bye' }); leave(''); };
+    $('olLeave').onclick = () => { if (inGame()) return; tx({ t: 'bye' }); leave(''); };
     $('olPublic').onchange = () => { try { localStorage.setItem('qqq-online-public', $('olPublic').checked ? '1' : '0'); } catch { } };
     try { const p = localStorage.getItem('qqq-online-public'); if (p === '0') $('olPublic').checked = false; } catch { }
     try { const f = localStorage.getItem('qqq-online-first'); if (f === 'guest' || f === 'random' || f === 'host') firstPref = f; } catch { }
@@ -311,6 +324,8 @@
     }
     const fr = $('olFirstRoom');
     if (fr) fr.hidden = !inRoom || !host || !!conn?.open;
+    const lv = $('olLeave');
+    if (lv) lv.hidden = inGame();
     const fn = $('olFirstNow');
     if (fn) {
       const show = inRoom && !!conn?.open;
@@ -353,6 +368,7 @@
     clearSession();
     teardown(); closed = true; statusText = ''; st = 'idle';
     document.body.classList.remove('online-mode');
+    clearClock();
     // Keep the lobby presence alive: the person is still on the game page.
     panel.hidden = true; tab.setAttribute('aria-selected', 'false');
     if (location.search.includes('room=')) history.replaceState(null, '', location.pathname);
@@ -378,6 +394,7 @@
     conn = null; peer = null; code = ''; host = false; gid = 0; cheat = -1; restored = false;
     refused = failed = false; attempts = 0; misses = 0; hint = ''; wantRematch = theyRematch = false;
     pairTok = ''; wasPaired = false; who = []; undoAsk = -1; resignedGid = -1; resignedBy = '';
+    clearClock();
     if (undoDlg) { try { undoDlg.close(); } catch { } undoDlg = null; }
     document.body.classList.remove('ol-over');
     try { c?.close(); } catch {}
@@ -468,6 +485,7 @@
       if (document.body.classList.contains('setup')) A.enter(myColor());   // the other player is in: to the board
       refresh();
       tx({ t: 'sync', gid, moves: A.moves(), first: firstSide });
+      if (host) { clkKey = ''; timerTick(); }   // the host tells the new guest whose clock is running
     });
     c.on('data', d => { if (conn !== c) return; lastSeen = Date.now(); if (d && typeof d === 'object') onData(d); });
     c.on('close', () => { if (conn === c) { conn = null; onLost(); } });
@@ -533,6 +551,9 @@
     if (d.t === 'undo-r') return onUndoReply(d);
     if (d.t === 'resign') { if (d.gid === gid && !isOver()) { markResigned('t'); A.notice?.('상대가 기권했어요 · 승리'); saveSession(); } return; }
     if (d.t === 'bye') { leave('상대가 방을 나갔어요'); return; }
+    if (d.t === 'clock') return onClock(d);
+    if (d.t === 'timeout') return onTimeout(d);
+    if (d.t === 'kick') { if (!host) leave(KICK_MSG); return; }
   }
 
   // ---------- undo (both sides agree) and resign ----------
@@ -597,7 +618,7 @@
     const ub = $('undoBtn'), nb = $('newBtn');
     const on = !closed && !!code;
     if (nb) {
-      const res = on && !!conn?.open && A.moves().length > 0 && !isOver();
+      const res = inGame();
       const label = res ? '기권' : '새 게임';
       if (nb.textContent !== label) nb.textContent = label;
       nb.classList.toggle('ol-resign', res);
@@ -606,6 +627,8 @@
       const can = !!conn?.open && !isOver() && undoAsk < 0 && undoPoint() >= 0;
       if (ub.disabled === can) ub.disabled = !can;
     }
+    const lv = $('olLeave');
+    if (lv) lv.hidden = inGame();
   }
   function hookButtons() {
     const ub = $('undoBtn'), nb = $('newBtn');
@@ -691,7 +714,7 @@
     if (d.n === ms.length) {
       const r = check(ms.concat([d.m]), ms, false);
       if (r !== 'ok') return foul(r);
-      if (A.play(d.m)) { who[ms.length] = 't'; saveSession(); syncButtons(); return; }
+      if (A.play(d.m)) { who[ms.length] = 't'; saveSession(); syncButtons(); timerTick(); return; }
     }
     tx({ t: 'sync', gid, moves: ms, q: 1 });    // missing or diverged: ask for / send the full list
   }
@@ -702,6 +725,93 @@
     saveSession();
     tx({ t: 'sync', gid, moves: [], first: firstSide });
     render();
+  }
+
+  // ---------- turn clock ----------
+  // The host decides. When a turn starts it gets TURN_MS; when that runs out the side to move forfeits
+  // (no game has an automatic move, so there is no auto-play). A guest that times out TMO_MAX times in one
+  // room session is removed from the room. Clients only show the countdown from the host's {t:'clock'} messages.
+  // Needs adapter.turn(); without it the clock is not shown and nothing is enforced.
+  const TURN_MS = 45000, TMO_MAX = 3;   // counted per room session: a forfeit ends its game, so one game can hold only one
+  const NO_LEAVE = '게임 중에는 방을 나갈 수 없어요 · 기권으로 끝내 주세요';
+  const KICK_MSG = '시간 초과가 3번 쌓여 방에서 나갔어요';
+  let clk = null, clkKey = '', view = null, tmo = { h: 0, g: 0 }, clockBar = null;
+  // a room game is running: connected, not over, and past the setup card
+  const inGame = () => !!code && !closed && !!conn?.open && !isOver() && !document.body.classList.contains('setup');
+  // 'h' or 'g': the side to move (host or guest); null when over or unknown
+  function turnWho() {
+    if (!A.turn || !conn?.open || isOver()) return null;
+    let t; try { t = A.turn(); } catch { return null; }
+    if (t === null || t === undefined) return null;
+    return (t === myColor()) === host ? 'h' : 'g';
+  }
+  // the loser's side as markResigned names it on this page ('m' = me)
+  const loserBy = who => (who === (host ? 'h' : 'g') ? 'm' : 't');
+  function clearClock() { clk = null; clkKey = ''; view = null; tmo = { h: 0, g: 0 }; }
+  function timerTick() {
+    if (!host || closed || !code) return;
+    if (!conn?.open) { clearClock(); return; }
+    const who = turnWho();
+    const key = who ? gid + ':' + A.moves().length + ':' + who : '';
+    if (key !== clkKey) {
+      clkKey = key;
+      clk = who ? { gid, who, end: Date.now() + TURN_MS } : null;
+      view = clk ? { gid, who, end: clk.end } : null;
+      tx({ t: 'clock', gid, who: who || 0, left: who ? TURN_MS : 0 });
+    }
+    if (clk && Date.now() >= clk.end) timeout(clk.who);
+  }
+  // host: the side to move ran out of time
+  function timeout(who) {
+    clk = null; clkKey = ''; view = null;
+    tmo[who]++;
+    markResigned(loserBy(who));
+    tx({ t: 'timeout', gid, who });
+    A.notice?.(who === 'h' ? '시간 초과 · 패배' : '상대가 시간 초과로 졌어요 · 승리');
+    if (who === 'g' && tmo.g >= TMO_MAX) return kick();
+    saveSession(); syncButtons();
+  }
+  // host: remove the guest and reopen the room; the next guest starts a fresh game
+  function kick() {
+    const c = conn;
+    tx({ t: 'kick' });
+    conn = null; pairTok = ''; wasPaired = false;
+    setTimeout(() => { try { c?.close(); } catch { } }, 300);
+    gid++; wantRematch = theyRematch = false; who = []; undoAsk = -1; resignedGid = -1; resignedBy = '';
+    document.body.classList.remove('ol-over');
+    A.enter(myColor(), true);
+    clearClock();
+    A.notice?.('시간 초과가 3번 쌓여 상대를 방에서 내보냈어요');
+    refresh(); saveSession(); syncButtons();
+  }
+  // guest: host's clock (who = 0 clears it)
+  function onClock(d) {
+    if (host || d.gid !== gid) return;
+    view = d.who ? { gid, who: d.who, end: Date.now() + (d.left | 0) } : null;
+  }
+  // guest: the host reports a timeout forfeit
+  function onTimeout(d) {
+    if (host || d.gid !== gid || isOver()) return;
+    markResigned(loserBy(d.who));
+    A.notice?.(d.who === 'g' ? '시간 초과로 졌어요 · 패배' : '상대가 시간 초과로 졌어요 · 승리');
+    saveSession(); syncButtons();
+  }
+  // draws the countdown bar inside the seat bar of the side to move (games mark it with .seat-bar.active)
+  function paintClock() {
+    const v = view && view.gid === gid && inGame() ? view : null;
+    const seat = v ? document.querySelector('.seat-bar.active') : null;
+    if (!seat) { clockBar?.remove(); clockBar = null; return; }
+    if (clockBar && clockBar.parentNode !== seat) { clockBar.remove(); clockBar = null; }   // the game redrew its seat bar
+    if (!clockBar) {
+      clockBar = document.createElement('div'); clockBar.className = 'ol-clock';
+      clockBar.innerHTML = '<i></i><b></b>';
+      if (getComputedStyle(seat).position === 'static') seat.style.position = 'relative';
+      seat.appendChild(clockBar);
+    }
+    const left = Math.max(0, v.end - Date.now());
+    clockBar.firstChild.style.width = (left / TURN_MS * 100).toFixed(1) + '%';
+    clockBar.lastChild.textContent = Math.ceil(left / 1000) + '초';
+    clockBar.classList.toggle('low', left < 10000);
   }
 
   window.Online = {
@@ -718,11 +828,13 @@
       else if (r && /^[A-Z0-9]{4}$/i.test(r)) { open(true); start(false, r.toUpperCase()); }
       // keep the session fresh (it expires after a few hours without use)
       setInterval(saveSession, 30000);
+      setInterval(timerTick, 1000);
+      setInterval(paintClock, 200);
     },
     get active() { return !closed; },
     get connected() { return !!conn?.open; },
     get status() { return statusText; },
-    sent(m) { const n = A.moves().length - 1; who[n] = 'm'; tx({ t: 'move', gid, n, m }); saveSession(); syncButtons(); },   // not connected: kept in the move list, sent by sync on reconnect
+    sent(m) { const n = A.moves().length - 1; who[n] = 'm'; tx({ t: 'move', gid, n, m }); saveSession(); syncButtons(); timerTick(); },   // not connected: kept in the move list, sent by sync on reconnect
     // the page's 새 게임 button in online mode
     requestRematch() {
       if (!conn?.open) { A.enter(myColor()); return; }
