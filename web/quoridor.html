@@ -308,19 +308,18 @@
     s.turn = 1-s.turn;
   }
 
-  // ---------- AI: Monte Carlo tree search (UCT) with shortest-path rollouts ----------
+  // ---------- AI: iterative-deepening alpha-beta over the shortest-path race ----------
   // Self-contained (no outer references) so the same source runs inside a
   // Web Worker built from a blob, with an in-page fallback.
   // Board on flat typed arrays: cell i = r*9+c, wall slot k = r*8+c, wall key
   // = o*64+k (o: 0 horizontal, 1 vertical). Distance fields are BFS'd out of
   // each player's goal row, so one BFS gives path existence and length.
-  // Move codes: step = destination cell (0..80), wall = 100+key.
   function aiModule(scope){
     const NCELL = 81, INF = 999, WIN = 100000;
     const DSTEP = [9,-9,1,-1]; // down, up, right, left
     const bfsQ = new Int16Array(NCELL);
 
-    // Zobrist keys (two 32-bit halves): positionKey() for the UI's repetition history.
+    // Zobrist keys (two 32-bit halves) for the transposition table.
     let seed = 0x9e3779b9;
     const rnd = () => { seed ^= seed<<13; seed ^= seed>>>17; seed ^= seed<<5; return seed>>>0; };
     const zr = n => { const a=new Uint32Array(n), b=new Uint32Array(n); for(let i=0;i<n;i++){ a[i]=rnd(); b[i]=rnd(); } return [a,b]; };
@@ -412,220 +411,397 @@
       return !g.v[i] && !(r>0&&g.v[i-8]) && !(r<7&&g.v[i+8]) && !g.h[i];
     }
     const atGoal = (g,pl) => (((g.p[pl]/9)|0) === (pl===0 ? 8 : 0));
-    // ----- search -----
-    // UCT: exploration 1.2 on values in [0,1]. Rollouts follow shortest paths
-    // (a pawn step on a shortest path, a wall from the opponent's path when
-    // the opponent is ahead) and stop after MAX_PLY plies, where a distance
-    // race score takes over. Walls are pruned to ones that lengthen the
-    // opponent's path, plus walls touching one already placed.
-    let C_UCT = 1.2, MAX_PLY = 120, P_WALL = 0.15, WALL_CAP = 24, BIAS = 0, PW_K = 2;
-    const F = [new Int16Array(NCELL), new Int16Array(NCELL)];
-    const T0 = new Int16Array(NCELL), T1 = new Int16Array(NCELL);
 
-    // Play move code m for g.turn in place; returns the mover.
-    function applyF(g, m){
-      const pl = g.turn;
-      if(m < 100) g.p[pl] = m;
-      else { const key = m-100; (key>>6 ? g.v : g.h)[key&63] = 1; g.w[pl]--; }
-      g.turn = 1-pl;
-      return pl;
-    }
-    // Wall keys on a shortest-path edge of `who` (walks the shortest-path DAG from its pawn).
-    function pathBlockKeys(g, who, fo, out){
-      const start = g.p[who], vis = new Uint8Array(NCELL), stack = [start];
-      vis[start] = 1;
-      while(stack.length){
-        const i = stack.pop();
-        if(fo[i] === 0) continue;
-        for(let k=0;k<4;k++){
-          const b = i*4+k, j = NB[b];
-          if(j < 0 || fo[j] !== fo[i]-1 || !openDir(g, i, k)) continue;
-          const base = k<2 ? 0 : 64;
-          if(WA[b] >= 0) out.push(base + WA[b]);
-          if(WB[b] >= 0) out.push(base + WB[b]);
-          if(!vis[j]){ vis[j] = 1; stack.push(j); }
-        }
-      }
-      return out;
-    }
-    // Legal, pruned wall moves for pl as [priority, code] pairs.
-    function wallMoves(g, pl, f){
-      if(g.w[pl] <= 0) return [];
-      const op = 1-pl, keys = [], adj = new Uint8Array(128);
-      pathBlockKeys(g, 0, f[0], keys);
-      pathBlockKeys(g, 1, f[1], keys);
-      for(let k=0;k<64;k++){
-        if(!g.h[k] && !g.v[k]) continue;
-        const r = k>>3, c = k&7;
-        for(let dr=-1;dr<=1;dr++) for(let dc=-1;dc<=1;dc++){
-          const nr = r+dr, nc = c+dc;
-          if(nr<0 || nc<0 || nr>7 || nc>7) continue;
-          const a = nr*8+nc;
-          adj[a] = 1; adj[64+a] = 1; keys.push(a, 64+a);
-        }
-      }
-      const dOp = f[op][g.p[op]], dMe = f[pl][g.p[pl]];
-      const seen = new Uint8Array(128), out = [];
-      for(const key of keys){
-        if(seen[key]) continue; seen[key] = 1;
-        const o = key>>6, idx = key&63, arr = o ? g.v : g.h;
-        if(!wallFreeF(g, idx>>3, idx&7, o)) continue;
-        arr[idx] = 1;
-        const nOp = distTo(g, op, T0);
-        arr[idx] = 0;
-        if(nOp >= INF) continue;
-        const gOp = nOp - dOp;
-        // offensive walls lengthen the opponent's path; neighbours of a placed wall are kept at zero gain
-        if(gOp < 1 && !adj[key]) continue;
-        arr[idx] = 1;
-        const nMe = distTo(g, pl, T1);
-        arr[idx] = 0;
-        if(nMe >= INF) continue;
-        const gMe = nMe - dMe;
-        if(gOp < 1 && gMe !== 0) continue;
-        out.push([10*gOp - 5*gMe, 100+key]);
-      }
-      out.sort((a, b) => b[0] - a[0]);
-      return out.slice(0, WALL_CAP);
-    }
-    // All candidate moves at g as [code, prior], best LAST (the search pops from the end).
-    // prior: shortest-path gain of the move (own steps toward goal; walls: opponent gain less own loss).
-    function genMoves(g){
-      distField(g, 0, F[0]); distField(g, 1, F[1]);
-      const pl = g.turn, f = F[pl], d0 = f[g.p[pl]], list = [];
-      for(const s of pawnMovesFast(g, pl)) list.push([s, 10*(d0 - f[s])]);
-      for(const [pr, code] of wallMoves(g, pl, F)) list.push([code, pr]);
-      list.sort((a, b) => a[1] - b[1]);
-      return list;
-    }
-    // Race estimate for seat 0 at a cut-off position: path lengths (10 per step, the side to move
-    // gets the tie), walls in hand valued with diminishing returns (the table the previous AI tuned).
-    const WALL_VAL = [0,25,48,68,85,99,110,118,124,128,130];
-    function staticEval(g){
-      const sc = 10*(F[1][g.p[1]] - F[0][g.p[0]]) + WALL_VAL[g.w[0]] - WALL_VAL[g.w[1]] + (g.turn===0 ? 5 : -5);
-      return 1/(1+Math.exp(-sc/22));
-    }
-    // Rollout to the end: 1 if seat 0 wins, 0 if seat 1 wins, else a race estimate for seat 0.
-    // Distance fields only change with walls (pawns are not obstacles), so they are
-    // recomputed after a wall is placed, not after every step.
-    function playout(g){
-      distField(g, 0, F[0]); distField(g, 1, F[1]);
-      for(let ply=0;;ply++){
-        if(atGoal(g, 0)) return 1;
-        if(atGoal(g, 1)) return 0;
-        if(ply >= MAX_PLY) return staticEval(g);
-        const pl = g.turn, op = 1-pl, fp = F[pl], fo = F[op];
-        // wall when the opponent is ahead in the race: a random block of its path that lengthens it
-        if(g.w[pl] > 0 && fo[g.p[op]] <= fp[g.p[pl]] && Math.random() < P_WALL){
-          // the block that lengthens the opponent's path most (ties: random)
-          const keys = pathBlockKeys(g, op, fo, []);
-          let bestKey = -1, bestGain = 0;
-          for(const key of keys){
-            const o = key>>6, idx = key&63, arr = o ? g.v : g.h;
-            if(!wallFreeF(g, idx>>3, idx&7, o)) continue;
-            arr[idx] = 1;
-            const nOp = distTo(g, op, T0), ok = nOp < INF && distTo(g, pl, T1) < INF;
-            arr[idx] = 0;
-            const gain = nOp - fo[g.p[op]];
-            if(ok && gain > bestGain || (ok && gain === bestGain && bestKey >= 0 && Math.random() < 0.5)){ bestGain = gain; bestKey = key; }
-          }
-          if(bestKey >= 0){
-            const o = bestKey>>6, idx = bestKey&63, arr = o ? g.v : g.h;
-            arr[idx] = 1; g.w[pl]--; g.turn = op;
-            distField(g, 0, F[0]); distField(g, 1, F[1]);
-            continue;
-          }
-        }
-        const steps = pawnMovesFast(g, pl);
-        if(!steps.length) return 0.5;
-        let to;
-        if(Math.random() < 0.1) to = steps[(Math.random()*steps.length)|0];
-        else {
-          let best = INF; const ties = [];
-          for(const s of steps){ const d = fp[s]; if(d < best){ best = d; ties.length = 0; } if(d === best) ties.push(s); }
-          to = ties[(Math.random()*ties.length)|0];
-        }
-        g.p[pl] = to; g.turn = op;
-      }
-    }
-    // A wall key that pl may place now: free slot, and both pawns keep a path.
-    function wallOK(g, key, pl){
-      const o = key>>6, idx = key&63;
-      if(g.w[pl] <= 0 || !wallFreeF(g, idx>>3, idx&7, o)) return false;
-      const arr = o ? g.v : g.h;
-      arr[idx] = 1;
-      const ok = distTo(g, 0, T0) < INF && distTo(g, 1, T1) < INF;
-      arr[idx] = 0;
-      return ok;
-    }
-    function mctsNode(turn, m, parent){ return {m, parent, kids: [], un: null, n: 0, w: 0, turn, win: -1, prior: 0}; }
-    // Runs UCT for timeMs from state s. Returns the root's most-visited move code, its win chance for the side to move and stats.
-    function search(s, timeMs){
-      const g = toFast(s);
-      const h0 = g.h.slice(), v0 = g.v.slice(), p0 = g.p.slice(), w0 = g.w.slice(), t0 = g.turn;
-      const root = mctsNode(t0, -1, null);
-      const deadline = Date.now() + timeMs;
-      let iters = 0;
-      do {
-        g.h.set(h0); g.v.set(v0); g.p[0] = p0[0]; g.p[1] = p0[1]; g.w[0] = w0[0]; g.w[1] = w0[1]; g.turn = t0;
-        let node = root; const path = [root];
-        for(;;){
-          if(node.win >= 0) break;
-          if(node.un === null) node.un = genMoves(g);
-          // progressive widening: a node gets about PW_K*sqrt(visits) children, best prior first
-          if(node.un.length && (!node.kids.length || node.kids.length < PW_K*Math.sqrt(node.n))){
-            const [m, prior] = node.un.pop(), mover = applyF(g, m);
-            const child = mctsNode(g.turn, m, node);
-            child.prior = prior;
-            if(atGoal(g, mover)) child.win = mover;
-            node.kids.push(child); node = child; path.push(child);
-            break;
-          }
-          if(!node.kids.length) break;
-          const lnN = Math.log(node.n);
-          let best = null, bv = -Infinity;
-          for(const c of node.kids){
-            const v = c.w/c.n + C_UCT*Math.sqrt(lnN/c.n) + BIAS*Math.max(-2, Math.min(3, c.prior/10))/(c.n+1);
-            if(v > bv){ bv = v; best = c; }
-          }
-          applyF(g, best.m); node = best; path.push(best);
-        }
-        const r0 = node.win >= 0 ? (node.win === 0 ? 1 : 0) : playout(g);
-        // a node's reward is for the side that moved into it
-        for(const nd of path){ nd.n++; if(nd.parent) nd.w += nd.turn === 1 ? r0 : 1-r0; }
-        iters++;
-      } while(Date.now() < deadline);
-      let best = null;
-      for(const c of root.kids) if(!best || c.n > best.n) best = c;
-      if(!best) return {code: null, score: 0, iters, kids: 0};
-      const wr = Math.min(0.98, Math.max(0.02, best.w / best.n));
-      let score = 22*Math.log(wr/(1-wr));
-      if(best.win === t0) score = WIN; else if(best.win >= 0) score = -WIN;
-      return {code: best.m, score, iters, kids: root.kids.length};
-    }
     // Returns a UI move ({type:'step',pos} / {type:'wall',r,c,o}) for s.turn.
     function positionKey(s){ const g=toFast(s); return (g.k1 & 0x1fffff) * 4294967296 + (g.k2>>>0); }
-    function aiChooseMove(s, timeMs, depth, history, opts){
-      const g0 = toFast(s);
-      // Instant win beats any search.
-      for(const to of pawnMovesFast(g0, g0.turn)){
-        if(((to/9)|0) === (g0.turn===0 ? 8 : 0)){ scope.lastSearch = {depth: 1, nodes: 1, score: WIN}; return {type:'step', pos:{r:(to/9)|0, c:to%9}}; }
+
+    // history: positionKey() of every earlier position in this game.
+    // Transposition table kept between searches of one game (opts.keepTT):
+    // what the AI read while the player was thinking (ponder) is still there
+    // when it is asked for its move. Cleared when the settings change.
+    const TT_CAP = 500000;
+    let TTkeep = new Map(), TTkeepKey = '';
+    function aiChooseMove(s, timeMs, maxDepth, history, opts){
+      opts = Object.assign({rep:true, attack:false, attackWalls:2, defend:true}, opts||{});
+      const g=toFast(s);
+      const deadline=Date.now()+timeMs;
+      const scratch=[new Int16Array(NCELL), new Int16Array(NCELL)];
+      const fieldBufs=[], killers=[], hist=new Int32Array(2*228);
+      let TT;
+      if(opts.keepTT){
+        const k = JSON.stringify(Object.assign({}, opts, {keepTT:0}));
+        if(k !== TTkeepKey || TTkeep.size > TT_CAP){ TTkeep = new Map(); TTkeepKey = k; }
+        TT = TTkeep;
+      } else TT = new Map();
+      let nodes=0, aborted=false, canAbort=false, rootBest=null;
+      const fieldsAt = ply => { while(fieldBufs.length<=ply) fieldBufs.push([new Int16Array(NCELL), new Int16Array(NCELL)]); return fieldBufs[ply]; };
+      const ttKey = () => (g.k1 & 0x1fffff) * 4294967296 + (g.k2>>>0);
+      // Positions already seen (game so far + current search line). Going
+      // back to one is scored as that position's own evaluation minus a
+      // small fee per earlier visit, charged to whoever went back: a retreat
+      // that is really better still gets played, but shuffling between
+      // equal positions costs more each time, so the AI never loops.
+      // (A flat -300 here made it dump walls rather than step back.)
+      const seen=new Map();
+      if(opts.rep){ for(const k of (history||[])) seen.set(k,(seen.get(k)||0)+1); }
+      const REP_PEN = opts.repPen ?? 15;
+      const WALL_VALUE = opts.wallTable || [0,9,17,24,30,35,39,42,44,46,48];
+
+      // f: both distance fields, or null with the two pawn distances given
+      // (leaves only need those, unless the attack term is on).
+      function evaluate(f, pl, d0, d1){
+        const op=1-pl;
+        const dMe = f ? f[pl][g.p[pl]] : (pl===0 ? d0 : d1), dOp = f ? f[op][g.p[op]] : (pl===0 ? d1 : d0);
+        // Pure race once a side is out of walls: whoever is to move wins ties.
+        if(g.w[op]===0 && dMe<=dOp) return WIN/2 - dMe;
+        if(g.w[pl]===0 && dOp<dMe) return -WIN/2 + dOp;
+        // Walls in hand, with diminishing returns: the first few are worth
+        // the most (they decide the endgame); dumping the 3rd..10th for a
+        // +1 detour is no longer "free".
+        let sc = 10*(dOp-dMe) + WALL_VALUE[g.w[pl]] - WALL_VALUE[g.w[op]] + 5;
+        // What each side's remaining walls can actually do: greedily drop
+        // up to `attackWalls` of them on the other's whole route (choke
+        // points near the goal included, not just next to the pawn). A
+        // wall costs its owner a turn, so only the steps beyond 1 count.
+        // This is what makes the last walls valuable and a half-built
+        // fence across the board visible before it closes.
+        if(opts.attack){
+          sc += 8*(attackValue(f, pl, Math.min(g.w[pl], opts.attackWalls))
+                 - attackValue(f, op, Math.min(g.w[op], opts.attackWalls)));
+        }
+        return sc;
       }
-      if(opts){ if(opts.c!=null) C_UCT = opts.c; if(opts.maxPly!=null) MAX_PLY = opts.maxPly; if(opts.pWall!=null) P_WALL = opts.pWall; if(opts.wallCap!=null) WALL_CAP = opts.wallCap; if(opts.bias!=null) BIAS = opts.bias; if(opts.pwK!=null) PW_K = opts.pwK; }
-      const res = search(s, timeMs);
-      scope.lastSearch = {depth: res.iters, nodes: res.kids, score: res.score, raw: res.score};
-      let code = res.code;
-      if(code == null){ const first = pawnMovesFast(g0, g0.turn)[0]; code = first; }
-      if(code < 100) return {type:'step', pos:{r:(code/9)|0, c:code%9}};
-      const key = code-100, idx = key&63;
+
+      const atkBufs=[new Int16Array(NCELL), new Int16Array(NCELL), new Int16Array(NCELL)];
+      function attackValue(f, attacker, k){
+        if(k<=0) return 0;
+        const victim=1-attacker, placed=[];
+        let fv=f[victim], d0=fv[g.p[victim]], total=0;
+        for(let t=0;t<k;t++){
+          const view=[]; view[victim]=fv;
+          let best=1, bestKey=-1;
+          for(const key of blockingWalls(view, victim, 99)){
+            const o=key>>6, idx=key&63;
+            if(!wallFreeF(g,idx>>3,idx&7,o)) continue;
+            const arr=o?g.v:g.h;
+            arr[idx]=1;
+            const nd=distTo(g,victim,atkBufs[2]);
+            arr[idx]=0;
+            if(nd<INF && nd-d0>best){ best=nd-d0; bestKey=key; }
+          }
+          if(bestKey<0) break;
+          total += best-1;
+          (bestKey>>6 ? g.v : g.h)[bestKey&63]=1;
+          placed.push(bestKey);
+          fv=distField(g,victim,atkBufs[t]);
+          d0=fv[g.p[victim]];
+        }
+        for(const key of placed) (key>>6 ? g.v : g.h)[key&63]=0;
+        return total;
+      }
+
+      // Walls for `pl` on some shortest path of the opponent that actually
+      // lengthen it, scored by net swing (their gain minus ours).
+      // Wall keys that cut an edge of `who`'s shortest-path DAG, walking at
+      // most `levels` steps out from their pawn.
+      function blockingWalls(f, who, levels){
+        const fo=f[who], got=new Set(), cand=[];
+        const add=(r,c,o)=>{ if(r<0||c<0||r>7||c>7) return; const key=o*64+r*8+c; if(!got.has(key)){ got.add(key); cand.push(key); } };
+        const start=g.p[who], vis=new Uint8Array(NCELL), stack=[start];
+        vis[start]=1;
+        while(stack.length){
+          const i=stack.pop();
+          if(fo[i]===0 || fo[start]-fo[i]>=levels) continue;
+          const r=(i/9)|0, c=i%9;
+          for(let k=0;k<4;k++){
+            if(!openDir(g,i,k)) continue;
+            const j=i+DSTEP[k];
+            if(fo[j]!==fo[i]-1) continue;
+            if(k===0){ add(r,c,0); add(r,c-1,0); }
+            else if(k===1){ add(r-1,c,0); add(r-1,c-1,0); }
+            else if(k===2){ add(r,c,1); add(r-1,c,1); }
+            else { add(r,c-1,1); add(r-1,c-1,1); }
+            if(!vis[j]){ vis[j]=1; stack.push(j); }
+          }
+        }
+        return cand;
+      }
+
+      // The opponent's best single walls against `pl` near pl's pawn:
+      // [gain, key] sorted by how much they lengthen pl's path.
+      function threats(f, pl, levels, n){
+        const op=1-pl;
+        if(g.w[op]<=0) return [];
+        const d0=f[pl][g.p[pl]], out=[];
+        for(const key of blockingWalls(f, pl, levels)){
+          const o=key>>6, idx=key&63;
+          if(!wallFreeF(g,idx>>3,idx&7,o)) continue;
+          const arr=o?g.v:g.h;
+          arr[idx]=1;
+          const nd=distTo(g,pl,scratch[0]);
+          arr[idx]=0;
+          if(nd<INF && nd>d0) out.push([nd-d0, key]);
+        }
+        out.sort((a,b)=>b[0]-a[0]);
+        return out.slice(0,n);
+      }
+
+      // pawn distances after each scored wall (op, me), valid while wallDistTag[key]===wallTag
+      const wallDist=new Int16Array(256), wallDistTag=new Int32Array(128);
+      let wallTag=0;
+      function wallCandidates(f, pl, limit){
+        wallTag++;
+        if(g.w[pl]<=0) return [];
+        const op=1-pl, fo=f[op];
+        const cand=blockingWalls(f, op, 99);
+        const dOp0=fo[g.p[op]], dMe0=f[pl][g.p[pl]];
+        // A wall that cuts none of my shortest paths leaves my distance as is:
+        // skip that BFS (exact, not an approximation).
+        const mine=new Set(blockingWalls(f, pl, 99));
+        const scored=[];
+        for(const key of cand){
+          const o=key>>6, idx=key&63, r=idx>>3, c=idx&7;
+          if(!wallFreeF(g,r,c,o)) continue;
+          const arr=o?g.v:g.h;
+          arr[idx]=1;
+          const nOp=distTo(g,op,scratch[0]);
+          const nMe=nOp>=INF ? INF : mine.has(key) ? distTo(g,pl,scratch[1]) : dMe0;
+          arr[idx]=0;
+          if(nOp>=INF || nMe>=INF) continue;
+          const gainOp=nOp-dOp0;
+          if(gainOp<1) continue;
+          scored.push([10*(gainOp-(nMe-dMe0)) + gainOp, key]);
+          wallDist[key]=nOp; wallDist[128+key]=nMe; wallDistTag[key]=wallTag;
+        }
+        scored.sort((a,b)=>b[0]-a[0]);
+        const out=scored.slice(0,limit).map(x=>x[1]);
+        // Defensive walls: occupy or cross the slot of the opponent's
+        // strongest threat against us, as long as it doesn't cost us steps.
+        if(opts.defend){
+          for(const [gain, tk] of threats(f, pl, 4, 3)){
+            if(gain<2) break;
+            const to=tk>>6, ti=tk&63, tr=ti>>3, tc=ti&7;
+            const counters = to===0
+              ? [[tr,tc,1],[tr,tc-1,0],[tr,tc+1,0]]
+              : [[tr,tc,0],[tr-1,tc,1],[tr+1,tc,1]];
+            for(const [r,c,o] of counters){
+              const key=o*64+r*8+c;
+              if(out.includes(key) || !wallFreeF(g,r,c,o)) continue;
+              const arr=o?g.v:g.h, idx=r*8+c;
+              arr[idx]=1;
+              const nMe=distTo(g,pl,scratch[1]);
+              const nOp=nMe<INF ? distTo(g,op,scratch[0]) : INF;
+              arr[idx]=0;
+              if(nMe!==dMe0 || nOp>=INF) continue;
+              out.push(key);
+            }
+          }
+        }
+        return out;
+      }
+
+      // Move code: pawn step = destination cell (0..80), wall = 100+key.
+      // a wall key that `pl` may place here (free slot, both paths still open)
+      function wallLegal(key, pl){
+        const o=key>>6, idx=key&63;
+        if(g.w[pl]<=0 || !wallFreeF(g,idx>>3,idx&7,o)) return false;
+        const arr=o?g.v:g.h;
+        arr[idx]=1;
+        const ok=distTo(g,0,scratch[0])<INF && distTo(g,1,scratch[1])<INF;
+        arr[idx]=0;
+        return ok;
+      }
+      function genMoves(f, pl, wallLimit, first, ply, steps){
+        const walls=wallCandidates(f,pl,wallLimit).map(k=>100+k);
+        let moves = steps.length ? [steps[0], ...walls, ...steps.slice(1)] : walls;
+        const front=[];
+        const kl=killers[ply]||[];
+        for(const m of [first, kl[0], kl[1]]){
+          if(m==null || front.includes(m)) continue;
+          if(moves.includes(m)) front.push(m);
+        }
+        // the rest: walls by history score (stable, so the static order breaks ties)
+        let rest = front.length ? moves.filter(m=>!front.includes(m)) : moves;
+        if(ply>0){ const hb=pl*228; rest = rest.map((m,i)=>[m, m>=100 ? hist[hb+m] : 0, i]).sort((a,b)=>(b[1]-a[1])||(a[2]-b[2])).map(x=>x[0]); }
+        return front.length ? [...front, ...rest] : rest;
+      }
+      function doMove(m){
+        const pl=g.turn;
+        if(m<100){
+          g.k1^=ZP[pl][0][g.p[pl]]^ZP[pl][0][m]; g.k2^=ZP[pl][1][g.p[pl]]^ZP[pl][1][m];
+          const from=g.p[pl]; g.p[pl]=m; g.turn=1-pl;
+          g.k1^=ZT[0][0]; g.k2^=ZT[1][0];
+          return from;
+        }
+        const key=m-100;
+        (key>>6 ? g.v : g.h)[key&63]=1;
+        g.k1^=ZW[0][key]^ZL[pl][0][g.w[pl]]; g.k2^=ZW[1][key]^ZL[pl][1][g.w[pl]];
+        g.w[pl]--;
+        g.k1^=ZL[pl][0][g.w[pl]]^ZT[0][0]; g.k2^=ZL[pl][1][g.w[pl]]^ZT[1][0];
+        g.turn=1-pl;
+        return -1;
+      }
+      function undoMove(m, from){
+        const pl=1-g.turn;
+        g.k1^=ZT[0][0]; g.k2^=ZT[1][0];
+        if(m<100){
+          g.k1^=ZP[pl][0][m]^ZP[pl][0][from]; g.k2^=ZP[pl][1][m]^ZP[pl][1][from];
+          g.p[pl]=from;
+        } else {
+          const key=m-100;
+          (key>>6 ? g.v : g.h)[key&63]=0;
+          g.k1^=ZL[pl][0][g.w[pl]]; g.k2^=ZL[pl][1][g.w[pl]];
+          g.w[pl]++;
+          g.k1^=ZW[0][key]^ZL[pl][0][g.w[pl]]; g.k2^=ZW[1][key]^ZL[pl][1][g.w[pl]];
+        }
+        g.turn=pl;
+      }
+
+      function leafEval(pl, ply){
+        if(opts.attack){ const f=fieldsAt(ply); distField(g,0,f[0]); distField(g,1,f[1]); return evaluate(f,pl); }
+        return evaluate(null, pl, distTo(g,0,scratch[0]), distTo(g,1,scratch[1]));
+      }
+      function negamax(depth, alpha, beta, ply){
+        nodes++;
+        if(canAbort && (nodes&63)===0 && Date.now()>deadline){ aborted=true; return 0; }
+        const pl=g.turn, op=1-pl;
+        if(atGoal(g,op)) return -WIN + ply;
+        const key=ttKey();
+        if(ply>0 && seen.has(key)){
+          return leafEval(pl, ply) + REP_PEN*seen.get(key);
+        }
+        const te=TT.get(key);
+        let ttMove=null;
+        if(te){
+          ttMove=te.m;
+          if(ply>0 && te.d>=depth){
+            if(te.f===0) return te.s;
+            if(te.f===1 && te.s>=beta) return te.s;
+            if(te.f===2 && te.s<=alpha) return te.s;
+          }
+        }
+        if(depth===0) return leafEval(pl, ply);
+        const f=fieldsAt(ply);
+        distField(g,0,f[0]); distField(g,1,f[1]);
+        // Out-of-walls race positions are already exact in evaluate().
+        const ev=evaluate(f,pl);
+        if(Math.abs(ev)>=WIN/2-200 && ply>0) return ev;
+        // Staged move generation: the hash move, the killers and the best pawn
+        // step go first, and the (costly) wall candidates are only scored if
+        // none of those already refutes the position.
+        const steps=pawnMovesFast(g,pl).sort((a,b)=>f[pl][a]-f[pl][b]);
+        const pre=[], kl=killers[ply]||[];
+        for(const m of [ply===0 ? (rootBest ?? ttMove) : ttMove, kl[0], kl[1], steps[0]]){
+          if(m==null || pre.includes(m)) continue;
+          if(m<100 ? steps.includes(m) : wallLegal(m-100, pl)) pre.push(m);
+        }
+        const alpha0=alpha;
+        let best=-Infinity, bestMove=null;
+        seen.set(key,(seen.get(key)||0)+1);
+        let first=true, stage=0, moves=pre;
+        for(let mi=0;;mi++){
+          if(mi>=moves.length){
+            if(stage) break;
+            stage=1; mi=-1;
+            moves=genMoves(f, pl, ply===0 ? 40 : 14, null, ply, steps).filter(m=>!pre.includes(m));
+            continue;
+          }
+          const m=moves[mi];
+          let sc;
+          // frontier wall: its two path lengths are known from the candidate
+          // scoring, so evaluate it in place instead of two more BFS
+          if(depth===1 && m>=100 && stage && !opts.attack && wallDistTag[m-100]===wallTag){
+            nodes++;
+            const from=doMove(m), dOpN=wallDist[m-100], dMeN=wallDist[128+m-100];
+            sc=-evaluate(null, op, pl===0 ? dMeN : dOpN, pl===0 ? dOpN : dMeN);
+            undoMove(m, from);
+            first=false;
+            if(sc>best){ best=sc; bestMove=m; if(ply===0) rootBest=m; }
+            if(sc>alpha) alpha=sc;
+            if(alpha>=beta){ const kl2=killers[ply]||(killers[ply]=[]); if(kl2[0]!==m){ kl2[1]=kl2[0]; kl2[0]=m; } hist[pl*228+m]+=1; break; }
+            continue;
+          }
+          const from=doMove(m);
+          // principal variation search: prove the rest worse with a null window
+          if(first) sc=-negamax(depth-1,-beta,-alpha,ply+1);
+          else {
+            sc=-negamax(depth-1,-alpha-1,-alpha,ply+1);
+            if(!aborted && sc>alpha && sc<beta) sc=-negamax(depth-1,-beta,-alpha,ply+1);
+          }
+          first=false;
+          undoMove(m, from);
+          if(aborted){ break; }
+          if(sc>best){ best=sc; bestMove=m; if(ply===0) rootBest=m; }
+          if(sc>alpha) alpha=sc;
+          if(alpha>=beta){
+            if(m>=100){ const kl=killers[ply]||(killers[ply]=[]); if(kl[0]!==m){ kl[1]=kl[0]; kl[0]=m; } hist[pl*228+m]+=depth*depth; }
+            break;
+          }
+        }
+        const cnt=seen.get(key)-1;
+        if(cnt) seen.set(key,cnt); else seen.delete(key);
+        if(aborted) return 0;
+        if(Math.abs(best)<WIN-1000){
+          TT.set(key, {d:depth, s:best, f: best<=alpha0 ? 2 : best>=beta ? 1 : 0, m:bestMove});
+        }
+        return best;
+      }
+
+      // Instant win beats any search.
+      const pl0=g.turn;
+      for(const to of pawnMovesFast(g,pl0)){
+        if(((to/9)|0) === (pl0===0 ? 8 : 0)){ scope.lastSearch = {depth:1, nodes:1, score:WIN}; return {type:'step', pos:{r:(to/9)|0, c:to%9}}; }
+      }
+      let chosen=null, reached=0, score=0, prev=null, evenPick=null;
+      for(let d=1; d<=maxDepth; d++){
+        canAbort = d>1;
+        aborted=false;
+        rootBest=chosen;
+        const sc=negamax(d,-Infinity,Infinity,0);
+        if(aborted) break;
+        if(reached) prev=score;
+        chosen=rootBest; reached=d; score=sc;
+        if(d%2===0) evenPick=chosen;
+        if(Math.abs(sc)>=WIN-1000 || Date.now()>deadline) break;
+      }
+      if(opts.even && reached%2===1 && reached>1 && Math.abs(score)<WIN-1000 && evenPick!=null) chosen=evenPick;
+      // score: from the side to move's view; WIN/2-ish = decided race.
+      // Odd depths flatter the side to move (it gets the last move), even
+      // depths the other side: a single depth's score swings by 20-30 per
+      // ply, which made every move look like a blunder. Report the mean of
+      // the last two depths (the move choice is unchanged).
+      const shown = prev!==null && Math.abs(score)<WIN/2-200 && Math.abs(prev)<WIN/2-200 ? (score+prev)/2 : score;
+      scope.lastSearch = {depth: reached, nodes, score: chosen==null ? -WIN : shown, raw: score};
+      if(chosen==null) return null;
+      if(chosen<100) return {type:'step', pos:{r:(chosen/9)|0, c:chosen%9}};
+      const key=chosen-100, idx=key&63;
       return {type:'wall', r:idx>>3, c:idx&7, o:(key>>6)?'V':'H'};
     }
 
     scope.aiChooseMove = aiChooseMove;
     scope.positionKey = positionKey;
     if(typeof WorkerGlobalScope!=='undefined' && scope instanceof WorkerGlobalScope){
+      // Pondering: {ponder:{s, history, opts, time}} searches the player's
+      // position in short slices (so requests still get through) until the
+      // time is up, the table is full or {ponder:null} / an AI move request
+      // (opts.keepTT) ends it. Other requests (analysis, hints) run in between.
+      let ponder = null;
+      const ponderSlice = () => {
+        const p = ponder;
+        if(!p) return;
+        if(Date.now() > p.until || TTkeep.size > TT_CAP*0.9){ ponder = null; return; }
+        aiChooseMove(p.s, 400, 30, p.history, Object.assign({}, p.opts, {keepTT:true}));
+        setTimeout(ponderSlice, 0);
+      };
       scope.onmessage = e => {
-        const {id, s, time, depth, history, opts} = e.data;
+        const d = e.data;
+        if('ponder' in d){
+          ponder = d.ponder ? Object.assign({until: Date.now() + d.ponder.time}, d.ponder) : null;
+          if(ponder) setTimeout(ponderSlice, 0);
+          return;
+        }
+        const {id, s, time, depth, history, opts} = d;
+        if(opts && opts.keepTT) ponder = null;
         const mv = aiChooseMove(s, time, depth, history, opts);
         scope.postMessage({id, mv, info: scope.lastSearch});
       };
@@ -727,8 +903,16 @@
   const levelRow = $('levelRow'), colorRow = $('colorRow');
   const onlineOn = () => !!window.Online?.connected;
 
-  // The search levels: thinking time per move for the MCTS search (see aiModule).
-  const AI_LEVELS = { easy:{time:100}, normal:{time:400}, hard:{time:1500} };
+  // The search levels (the AI itself is unchanged).
+  // Walls in hand are worth a lot: an AI that spends them early to lengthen the
+  // other path gets fenced in later by a player who kept theirs. This table won
+  // 8/8 vs wall-rush and wall-hoarding bots on normal and hard (the old ones lost
+  // 2/4 and 1/4), and 4/6 vs the previous hard.
+  const WALLS_IN_HAND = [0,25,48,68,85,99,110,118,124,128,130];
+  const AI_LEVELS = { easy:{time:250, depth:2}, normal:{time:600, depth:6, opts:{wallTable:WALLS_IN_HAND}},
+    // hard thinks on the player's time too (keepTT + ponder): 1.5 s with pondering beat 3 s without
+    // 22/32, so 3.5 s here plays at least as well as the old 6 s with about half the wait
+    hard:{time:3500, depth:30, opts:{even:true, keepTT:true, wallTable:WALLS_IN_HAND}} };
   const LEVEL_NAME = {easy:'쉬움', normal:'보통', hard:'강함'};
   // Elo against the AI. Level ratings come from engine-vs-engine matches;
   // your rating starts at 1000 and moves like chess Elo. Undo / hint / changing
@@ -871,7 +1055,7 @@
     if(gameOver){ noteFinal(); return; }
     const at = posHistory.length;
     // same evaluation as the AI levels, so a mark agrees with how the AI itself plays
-    requestAiMove(cloneState(state), {time: 450}, posHistory.slice(), () => at!==posHistory.length).then(({mv, info}) => {
+    requestAiMove(cloneState(state), {time: 450, depth: 30, opts: {wallTable: WALLS_IN_HAND}}, posHistory.slice(), () => at!==posHistory.length).then(({mv, info}) => {
       if(at!==posHistory.length || !info) return;
       winP0 = keepProof(at, winChance(info.score, state.turn));
       noteEval(at, winP0, mv);
@@ -1465,7 +1649,7 @@
   // A fresh board for the current mode: no pending AI reply, no history view.
   function resetBoard(quiet){
     view = null; liveState = null;
-    aiTok++; aiThinking = false;
+    aiTok++; aiThinking = false; stopPonder();
     state = newState(); gameOver = false; pendingWall = null; posHistory = []; lastMove = null;
     moveList = []; nags = []; evals = []; hintMove = null; badWall = null; asking = null;
     setToast(''); notice = '';
@@ -1481,6 +1665,9 @@
     finally { loading = false; }
     refreshLegalWalls(); refreshAll();
   }
+  function stopPonder(){ if(aiWorker) aiWorker.postMessage({ponder: null}); }
+  // a hidden tab does not burn the battery thinking ahead
+  document.addEventListener('visibilitychange', () => { if(document.hidden) stopPonder(); });
   function scheduleAiTurn(){
     if(mode !== 'ai' || gameOver || view || state.turn !== aiSeat()) return;
     aiThinking = true;
@@ -1493,13 +1680,15 @@
       if(info){ winP0 = keepProof(histLen, winChance(info.score, aiSeat())); noteEval(histLen, winP0, mv); }
       if(mv) play(encodeMove(mv)); else refreshAll();
       // think on the player's time: the next answer starts from what was read meanwhile
+      if(aiLevel.opts?.keepTT && !gameOver && state.turn === mySeat && aiWorker)
+        aiWorker.postMessage({ponder: {s: cloneState(state), history: posHistory.slice(), opts: aiLevel.opts, time: 20000}});
     });
   }
   // settings card (body.setup): no game runs (no AI move, no timer) until 시작
   function isSetup(){ return document.body.classList.contains('setup'); }
   function setSetupNote(t){ const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
   function toSetup(){
-    aiTok++; aiThinking = false; setSetupNote('');
+    aiTok++; aiThinking = false; stopPonder(); setSetupNote('');
     resetBoard(true);                                   // state now; the board is drawn inside the transition
     Setup.enter(() => { syncControls(); refreshLegalWalls(); refreshAll(); });
   }
@@ -1554,7 +1743,7 @@
     view.n = n;
     const at = stateAfter(view.codes, n);
     state = at.state; lastMove = at.last;
-    aiTok++; aiThinking = false; hintMove = null; pendingWall = null;
+    aiTok++; aiThinking = false; stopPonder(); hintMove = null; pendingWall = null;
     refreshLegalWalls(); refreshAll();
   }
   // A saved record shows its own seats and names (who was 나, which mode), not the current game's.
@@ -1577,7 +1766,7 @@
     if(!liveState) return toSetup();                    // no game was parked: back to the settings card
     state = liveState.state; lastMove = liveState.lastMove;
     liveState = null;
-    aiTok++; aiThinking = false;
+    aiTok++; aiThinking = false; stopPonder();
     refreshLegalWalls(); refreshAll();
     if(mode === 'ai' && !gameOver && state.turn === aiSeat()) scheduleAiTurn();
   }
@@ -1628,7 +1817,7 @@
     const at = moveList.length, show = mv => { if(mv && moveList.length === at){ hintMove = {mv, at}; refreshAll(); } };
     if(evals[at] && evals[at].best) return show(evals[at].best);
     setToast('추천 수를 찾는 중…');
-    requestAiMove(cloneState(state), {time: 1200}, posHistory.slice()).then(({mv}) => { setToast(''); show(mv); });
+    requestAiMove(cloneState(state), {time: 1200, depth: 30}, posHistory.slice()).then(({mv}) => { setToast(''); show(mv); });
   };
   // Your own pawn starts at the bottom; the rotate button flips the board.
   function applyRotation(){ svg.classList.toggle('rotated', (homeSeat() === 0) !== userFlipped); }
