@@ -7,6 +7,8 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <meta name="theme-color" content="#0b0d12">
 <link rel="stylesheet" href="../common.css">
+<script>/* i18n.js reads only the shared en.json: merge this game's quoridor.en.json into that response */
+(() => { const f = window.fetch.bind(window), d = 'quoridor.en.json'; window.fetch = (u, o) => String(u).endsWith('/en.json') ? Promise.all([f(u, o).then(r => r.json()), f(new URL(d, new URL('../i18n.js', document.baseURI))).then(r => r.json())]).then(([a, b]) => new Response(JSON.stringify({ ...a, ...b }))) : f(u, o); })();</script>
 <script src="../i18n.js"></script>
 <script src="../records.js"></script>
 <script src="../fx.js"></script>
@@ -110,6 +112,9 @@
 .demo .qw{fill:var(--wall)}
 .demo .qd{fill:var(--p1);opacity:.85}
 .demo .qo{fill:none;stroke:var(--ink);stroke-width:2.5;opacity:.7}
+/* an empty status card (nothing to press) takes no room under the board, and an empty seat line none either */
+.status.dock.quiet { display: none; }
+.state:empty { display: none; }
 </style>
 </head>
 <body class="setup" style="--vt-icon: icon-quoridor; --vt-title: title-quoridor">
@@ -181,10 +186,10 @@
 <script>
 (() => {
   "use strict";
+  // <engine>
   const BOARD = 9, WALL = 8, CELL = 48, GAP = 8, OFF = 14;
   const STEP = CELL + GAP; // one cell plus the groove to its right/below
   const DIRS = [[0,1],[0,-1],[1,0],[-1,0]];
-  const supportsHover = matchMedia('(hover: hover) and (pointer: fine)').matches;
 
   // ---------- rules engine (mirrors engine/src/lib.rs + mcts.rs) ----------
   function newState() {
@@ -804,6 +809,8 @@
   }
 
   const AI = {}; aiModule(AI);
+  // </engine>
+  const supportsHover = matchMedia('(hover: hover) and (pointer: fine)').matches;
   // The search always runs in a worker. It used to fall back to the page's
   // own thread for good once a reply was late, which is what froze the page:
   // a phone that froze the tab in the background (worker included) woke up
@@ -936,6 +943,7 @@
   let asking = null;          // null, or the action to run once the game in progress is dropped
   let view = null;            // history view while a past position is shown: {codes, n, replay}
   let liveState = null;       // the live {state, lastMove} parked while a view is open
+  let liveCtx = null;         // the live {mode, mySeat} while a saved record is shown (its own seats and names)
   let loading = false;        // true while moves are replayed (undo, online sync): no AI, no saved record
   let gameStart = 0;
   let rated = true, ratedDone = false, lastEloChange = null;
@@ -1738,8 +1746,12 @@
     aiTok++; aiThinking = false; stopPonder(); hintMove = null; pendingWall = null;
     refreshLegalWalls(); refreshAll();
   }
+  // A saved record shows its own seats and names (who was 나, which mode), not the current game's.
   function openReplay(rec){
-    if(!view) liveState = isSetup() ? null : {state, lastMove};
+    if(!view){ liveState = isSetup() ? null : {state, lastMove}; liveCtx = {mode, mySeat}; }
+    if(['ai', 'local', 'online'].includes(rec.mode)) mode = rec.mode;
+    if(rec.you === 0 || rec.you === 1) mySeat = rec.you;
+    applyRotation();
     document.body.classList.remove('setup');            // a saved record skips the settings card
     view = {codes: rec.moves.slice(), replay: rec, n: rec.moves.length};
     showAt(view.n);
@@ -1750,6 +1762,7 @@
     const was = view;
     view = null;
     if(was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+    if(liveCtx){ mode = liveCtx.mode; mySeat = liveCtx.mySeat; liveCtx = null; applyRotation(); }
     if(!liveState) return toSetup();                    // no game was parked: back to the settings card
     state = liveState.state; lastMove = liveState.lastMove;
     liveState = null;
