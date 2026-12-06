@@ -22,7 +22,7 @@
 .caps { display: flex; align-items: baseline; gap: 8px; min-height: 22px; padding: 0 4px; flex-wrap: wrap; }
 .caps b { font-size: var(--fs-md); font-weight: 800; }
 .caps span { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; }
-#board { touch-action: manipulation; cursor: pointer; }
+#board { touch-action: none; cursor: pointer; }
 #board:focus-visible { outline: 2px solid var(--p1); outline-offset: 3px; border-radius: 12px; }
 
 /* board (original art: tiles on a sand-grey grid) */
@@ -74,8 +74,26 @@
 .steps .sn { stroke: var(--dim); stroke-width: 1.8; fill: none; stroke-linecap: round; }
 .steps .pulse { animation: dpulse 1.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
 
-#rotBtn[hidden], #toolRow[hidden], #trayBox[hidden] { display: none !important; }
+#trayBox[hidden] { display: none !important; }
 #rotBtn::before, #flipBtn::before { content: none; }
+
+/* touch placement: preview pane above the board (piece, rotate/flip/cancel, reason line, 놓기) */
+.sh-ctrl { display: flex; gap: 10px; align-items: stretch; height: 132px; padding: 8px; box-sizing: border-box; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.sh-ctrl.idle .sh-prev, .sh-ctrl.idle .sh-btns { opacity: .45; }
+.sh-prev { flex: 0 0 104px; width: 104px; display: grid; place-items: center; border-radius: 10px; background: var(--surface-2); overflow: hidden; }
+.sh-prev svg { display: block; max-width: 92px; max-height: 92px; }
+.sh-prev.p0 .pcell { fill: var(--p1); } .sh-prev.p1 .pcell { fill: var(--p2); }
+.sh-prev:empty::after { content: "조각 선택"; font-size: var(--fs-sm); color: var(--dim); font-weight: 600; }
+.sh-selr { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; justify-content: space-between; }
+.sh-btns { display: flex; gap: 6px; }
+.sh-btns .btn { flex: 1 1 0; min-height: 40px; padding-inline: 4px; }
+.sh-reason { min-height: 18px; font-size: var(--fs-sm); font-weight: 700; color: var(--dim); line-height: 1.25; }
+.sh-reason.ok { color: var(--ok); } .sh-reason.no { color: var(--danger); }
+#confirmBtn { min-height: 46px; font-weight: 800; }
+#confirmBtn:disabled { opacity: .45; }
+@media (max-width: 560px) {
+  body { padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
+}
 </style>
 </head>
 <body class="setup" style="--vt-icon: icon-shards; --vt-title: title-shards">
@@ -96,6 +114,18 @@
       <div class="count" id="cntTop">0</div>
     </div>
     <div class="caps"><b id="mainCap"></b><span id="mainHint"></span></div>
+    <div class="sh-ctrl" id="ctrl" hidden>
+      <div class="sh-prev" id="prev" aria-hidden="true"></div>
+      <div class="sh-selr">
+        <div class="sh-btns">
+          <button class="btn" id="rotBtn" title="돌리기 (R)">돌리기</button>
+          <button class="btn" id="flipBtn" title="뒤집기 (F)">뒤집기</button>
+          <button class="btn" id="cancelBtn" title="선택 취소 (Esc)">취소</button>
+        </div>
+        <div class="sh-reason" id="reason" role="status"></div>
+        <button class="btn primary" id="confirmBtn" disabled>놓기</button>
+      </div>
+    </div>
     <div class="board-wrap" id="boardWrap"><svg id="board" viewBox="0 0 400 400" role="img" aria-label="조각 영토 판" tabindex="0"></svg></div>
     <div class="seat-bar s0" id="barBot">
       <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
@@ -104,10 +134,6 @@
     </div>
     <div class="panel tray" id="trayBox" hidden>
       <div class="pieces" id="pieces"></div>
-      <div class="tool" id="toolRow">
-        <button class="btn" id="rotBtn" title="돌리기 (R)">돌리기 R</button>
-        <button class="btn" id="flipBtn" title="뒤집기 (F)">뒤집기 F</button>
-      </div>
       <p class="pieceinfo" id="pieceInfo"></p>
     </div>
     <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
@@ -605,7 +631,8 @@ const E = ENGINE();
 const N = E.N;
 const $ = id => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem('sh-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('sh-' + k, v); } catch {} } };
-const NS = 'http://www.w3.org/2000/svg', VB = 400, M = 16, CS = (VB - 2 * M) / N;
+const NS = 'http://www.w3.org/2000/svg', VB = 400, M = 12, CS = (VB - 2 * M) / N;
+const DRAG_LIFT = 40;           // touch drag: ghost sits this many px above the finger (CSS px)
 const LET = 'ABCDEFGHIJKL';
 const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
 
@@ -667,7 +694,7 @@ function renderGhost() {
 }
 function pieceSvg(cells, unit) {
   const h = Math.max(...cells.map(c => c[0])) + 1, w = Math.max(...cells.map(c => c[1])) + 1;
-  const s = el('svg', { viewBox: `0 0 ${w * unit} ${h * unit}`, role: 'img', 'aria-hidden': 'true' });
+  const s = el('svg', { viewBox: `0 0 ${w * unit} ${h * unit}`, width: w * unit, height: h * unit, role: 'img', 'aria-hidden': 'true' });
   for (const [r, c] of cells) el('rect', { x: c * unit + 1, y: r * unit + 1, width: unit - 2, height: unit - 2, rx: 2.5, class: 'pcell' }, s);
   return s;
 }
@@ -685,6 +712,36 @@ function drawTray() {
   });
   const sel = ui.sel >= 0 ? E.DEFS[ui.sel] : null;
   $('pieceInfo').textContent = sel ? `${sel.name} · ${E.ORIENTS[ui.sel][0].length}칸 · ${ui.rot * 90}°${ui.mir ? ' · 뒤집음' : ''}` : (canHuman() ? '조각을 고른 뒤 칸을 눌러요' : '');
+}
+// why a placement is illegal (mirrors E.fits, first failing rule)
+function reasonOf(p, pi, o, r, c) {
+  const cells = E.ORIENTS[pi][o].map(([dr, dc]) => [r + dr, c + dc]);
+  if (cells.some(([y, x]) => y < 0 || x < 0 || y >= N || x >= N)) return '보드 밖으로 나가요';
+  if (cells.some(([y, x]) => st.owner[y * N + x] !== -1)) return '다른 조각과 겹쳐요';
+  if (st.placed[p] === 0 && !cells.some(([y, x]) => y * N + x === E.START[p])) return '시작 칸(점선)을 덮어야 해요';
+  return '내 조각과 변이 맞닿아야 해요';
+}
+// preview pane + reason line + 놓기 state; the only place the touch flow reports legality
+function renderCtrl() {
+  const box = $('ctrl'), live = phase === 'play' && !!st && !view && !st.over;
+  box.hidden = !live;
+  if (!live) return;
+  const mine = canHuman(), act = mine && ui.sel >= 0;
+  box.classList.toggle('idle', !act);
+  for (const id of ['rotBtn', 'flipBtn', 'cancelBtn']) $(id).disabled = !act;
+  const p = st.turn, o = act ? E.orientIndex(ui.sel, ui.rot, ui.mir) : -1;
+  const legal = act && !!ui.hover && E.fits(st, p, ui.sel, o, ui.hover.r, ui.hover.c);
+  $('confirmBtn').disabled = !legal;
+  const pv = $('prev'); pv.textContent = ''; pv.className = 'sh-prev p' + p;
+  if (act) pv.append(pieceSvg(E.ORIENTS[ui.sel][o], 18));
+  const rs = $('reason');
+  let t = '', cls = 'sh-reason';
+  if (!mine) t = mode === 'ai' ? 'AI 차례' : `${nameOf(p)} 차례`;
+  else if (ui.sel < 0) t = '아래에서 조각을 고르세요';
+  else if (!ui.hover) t = '보드의 칸을 눌러 놓을 자리를 정해요 (끌어서 옮겨도 돼요)';
+  else if (legal) { t = '놓을 수 있어요 · 놓기를 누르세요'; cls += ' ok'; }
+  else { t = reasonOf(p, ui.sel, o, ui.hover.r, ui.hover.c); cls += ' no'; }
+  rs.className = cls; rs.textContent = t;
 }
 function drawSeats(s) {
   const an = E.analyze(s.owner).s, live = phase === 'play' && !!st && !view && !st.over;
@@ -737,11 +794,9 @@ function updateStatus() {
     return;
   }
   if (note) { t.textContent = note; return; }
-  if (phase === 'play' && st && !cover) {
-    t.textContent = mode === 'ai'
-      ? (aiBusy ? 'AI가 조각을 고르는 중' : (ui.sel < 0 ? '조각을 고른 뒤 칸을 눌러요' : '칸에 올려 보고 눌러요'))
-      : `${nameOf(st.turn)} 차례 · 조각을 고른 뒤 칸을 눌러요`;
-  } else t.textContent = '';
+  // selection guidance lives in the preview pane (.sh-ctrl); the status row would float over the board
+  if (phase === 'play' && st && !cover) t.textContent = aiBusy ? 'AI가 조각을 고르는 중' : '';
+  else t.textContent = '';
 }
 function render() {
   const s = cur();
@@ -757,8 +812,7 @@ function render() {
   $('trayBox').hidden = !live;
   $('cover').hidden = !cover;
   if (cover) { $('coverT').textContent = cover.title; $('coverP').textContent = cover.text; $('coverBtn').textContent = cover.btn; }
-  $('rotBtn').disabled = !canHuman() || ui.sel < 0;
-  $('flipBtn').disabled = !canHuman() || ui.sel < 0;
+  renderCtrl();
 }
 function say(t) { note = t; updateStatus(); const my = gen; setTimeout(() => { if (my === gen && note === t) { note = ''; updateStatus(); } }, 1600); }
 function showCover(o) { cover = o; render(); }
@@ -786,6 +840,7 @@ function placeAt(r, c) {
   if (!E.fits(st, p, pi, o, r, c)) { say('여기엔 놓을 수 없어요'); renderGhost(); return false; }
   E.apply(st, { p, pi, o, r, c });
   ui.sel = -1; ui.rot = 0; ui.mir = 0; ui.hover = null;
+  renderCtrl();
   sfx('move');
   const b1 = st.moves.length;
   E.advance(st);
@@ -929,27 +984,53 @@ function cellAt(ev) {
   return { r, c, in: r >= 0 && c >= 0 && r < N && c < N };
 }
 function cursorAnchor(r, c) { return E.anchorFor(ui.sel, E.orientIndex(ui.sel, ui.rot, ui.mir), r, c); }
-function setHover(h) { ui.hover = h; renderGhost(); }
+function setHover(h) { ui.hover = h; renderGhost(); renderCtrl(); }
+// nearest board cell to a screen point, clamped to the board
+function cellNear(x, y) {
+  const rc = board.getBoundingClientRect();
+  const c = Math.floor(((x - rc.left) / rc.width * VB - M) / CS), r = Math.floor(((y - rc.top) / rc.height * VB - M) / CS);
+  return { r: Math.max(0, Math.min(N - 1, r)), c: Math.max(0, Math.min(N - 1, c)) };
+}
+// touch: a tap moves the ghost to that cell, a drag slides it DRAG_LIFT px above the finger.
+// Touch never places a piece; only 놓기 (or Enter) does.
+let touchDrag = null;
+board.addEventListener('pointerdown', ev => {
+  if (ev.pointerType !== 'touch' || !canHuman() || ui.sel < 0 || touchDrag) return;
+  const p = cellAt(ev);
+  touchDrag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, moved: false };
+  try { board.setPointerCapture(ev.pointerId); } catch {}
+  if (p.in) setHover(cursorAnchor(p.r, p.c));
+});
 board.addEventListener('pointermove', ev => {
+  if (touchDrag && ev.pointerId === touchDrag.id) {
+    if (!touchDrag.moved && Math.hypot(ev.clientX - touchDrag.x, ev.clientY - touchDrag.y) < 6) return;
+    touchDrag.moved = true;
+    if (!canHuman() || ui.sel < 0) return;
+    const c = cellNear(ev.clientX, ev.clientY - DRAG_LIFT);
+    const a = cursorAnchor(c.r, c.c);
+    if (!ui.hover || ui.hover.r !== a.r || ui.hover.c !== a.c) setHover(a);
+    return;
+  }
   if (ev.pointerType === 'touch' || !canHuman() || ui.sel < 0) return;
   const p = cellAt(ev);
   if (!p.in) { if (ui.hover) setHover(null); return; }
   const a = cursorAnchor(p.r, p.c);
   if (!ui.hover || ui.hover.r !== a.r || ui.hover.c !== a.c) setHover(a);
 });
+const endTouch = ev => { if (touchDrag && ev.pointerId === touchDrag.id) touchDrag = null; };
+board.addEventListener('pointerup', endTouch);
+board.addEventListener('pointercancel', endTouch);
 board.addEventListener('pointerleave', ev => { if (ev.pointerType !== 'touch' && ui.hover) setHover(null); });
+// mouse: hover previews, click places
 board.addEventListener('pointerup', ev => {
-  if (!canHuman() || ui.sel < 0) return;
+  if (ev.pointerType === 'touch' || !canHuman() || ui.sel < 0) return;
   const p = cellAt(ev);
   if (!p.in) return;
   const a = cursorAnchor(p.r, p.c);
-  if (ev.pointerType === 'touch') {
-    // tap once to preview, tap the same cell again to place
-    if (ui.hover && ui.hover.r === a.r && ui.hover.c === a.c) { placeAt(a.r, a.c); return; }
-    setHover(a); return;
-  }
   ui.hover = a; placeAt(a.r, a.c);
 });
+$('confirmBtn').onclick = () => { if (canHuman() && ui.sel >= 0 && ui.hover) placeAt(ui.hover.r, ui.hover.c); };
+$('cancelBtn').onclick = () => { ui.sel = -1; ui.rot = 0; ui.mir = 0; ui.hover = null; touchDrag = null; render(); };
 $('rotBtn').onclick = () => rotateKey();
 $('flipBtn').onclick = () => mirrorKey();
 $('pieces').addEventListener('click', e => {
@@ -959,8 +1040,8 @@ $('pieces').addEventListener('click', e => {
   ui.sel = pi; ui.hover = null;
   render();
 });
-function rotateKey() { if (ui.sel < 0) return; ui.rot = (ui.rot + 1) % 4; drawTray(); renderGhost(); }
-function mirrorKey() { if (ui.sel < 0) return; ui.mir ^= 1; drawTray(); renderGhost(); }
+function rotateKey() { if (ui.sel < 0) return; ui.rot = (ui.rot + 1) % 4; render(); }
+function mirrorKey() { if (ui.sel < 0) return; ui.mir ^= 1; render(); }
 addEventListener('keydown', e => {
   if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
   if (view || phase === 'over') {
@@ -971,6 +1052,7 @@ addEventListener('keydown', e => {
     e.preventDefault(); showAt(n); return;
   }
   if (phase !== 'play' || !st) return;
+  if (e.key === 'Escape' && ui.sel >= 0) { e.preventDefault(); $('cancelBtn').click(); return; }
   if (e.key === 'r' || e.key === 'R') { e.preventDefault(); rotateKey(); return; }
   if (e.key === 'f' || e.key === 'F') { e.preventDefault(); mirrorKey(); return; }
   if (e.target.id === 'board' && canHuman() && ui.sel >= 0) {
