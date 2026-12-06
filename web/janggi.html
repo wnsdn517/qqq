@@ -78,13 +78,13 @@
 function ENGINE() {
   'use strict';
   const PAWN = 1, GUARD = 2, ELE = 3, HORSE = 4, CANNON = 5, CHA = 6, KING = 7;
-  const PASS = -1, LIMIT = 200, MATE = 100000, INF = 1e9, QMAX = 6;
+  const PASS = -1, LIMIT = 200, MATE = 100000, INF = 1e9;
   const ARR = ['마상마상', '상마상마', '마상상마', '상마마상'];
   const ARRS = [[HORSE, ELE, HORSE, ELE], [ELE, HORSE, ELE, HORSE], [HORSE, ELE, ELE, HORSE], [ELE, HORSE, HORSE, ELE]];
   const LEVELS = {
-    easy: { time: 300, maxDepth: 1, noise: 160 },
-    normal: { time: 900, maxDepth: 3, noise: 30 },
-    hard: { time: 2500, maxDepth: 9, noise: 0 },
+    easy: { time: 300, maxDepth: 2, noise: 120 },
+    normal: { time: 1000, maxDepth: 6, noise: 15 },
+    hard: { time: 3000, maxDepth: 30, noise: 0 },
   };
   const PVAL = [0, 2, 3, 3, 5, 7, 13, 0];                 // score points: 졸 2, 사 3, 상 3, 마 5, 포 7, 차 13
   const CVAL = [0, 200, 300, 300, 500, 700, 1300, 0];      // search values (centipawns)
@@ -297,139 +297,331 @@ function ENGINE() {
     return { over: false };
   }
 
-  // ---- evaluation ----
-  function evaluate(b, p) {
-    let s0 = 0, kp = -1, kq = -1;
-    for (let s = 0; s < 90; s++) {
-      const v = b[s];
-      if (!v) continue;
-      const own = (v > 0) === (p > 0) ? 1 : -1, t = v > 0 ? v : -v;
-      s0 += own * CVAL[t];
-      if (t === GUARD) s0 += own * 30;
-      if (t === KING) { if (own > 0) kp = s; else kq = s; }
-    }
-    const mob = pseudo(b, p, false).length - pseudo(b, -p, false).length;
-    let safe = 0;                                   // palace safety: squares next to each king under attack
-    if (kp >= 0) for (const d of KADJ[kp]) if (attacked(b, d, -p)) safe -= 25;
-    if (kq >= 0) for (const d of KADJ[kq]) if (attacked(b, d, p)) safe += 25;
-    return s0 + 3 * mob + safe;
-  }
+  // ---- search state: one mutable board, incremental Zobrist hash, typed-array TT ----
+  const MAXP = 64, QMAX = 6, TBITS = 20, TMASK = (1 << TBITS) - 1, S1 = 0x5bd1e995, S2 = 0x27d4eb2d;
+  const B = new Int8Array(90);
+  let H1 = 0, H2 = 0, KS0 = -1, KS1 = -1, PCNT = 0;
+  const MV = new Int32Array((MAXP + QMAX + 10) * 256), SC = new Int32Array((MAXP + QMAX + 10) * 256);
+  const TK = new Int32Array(1 << TBITS), TS = new Int32Array(1 << TBITS), TM = new Int32Array(1 << TBITS);
+  const TD = new Int8Array(1 << TBITS).fill(-1), TF = new Int8Array(1 << TBITS);
+  let deadline = Infinity, aborted = false, nodes = 0, rep = null, BIK = 'draw', ttBik = '';
+  let HIST = new Int32Array(8100);
+  const K1 = new Int32Array(MAXP + 2).fill(-1), K2 = new Int32Array(MAXP + 2).fill(-1);
 
-  // ---- search ----
-  let deadline = Infinity, aborted = false, nodes = 0, rep = null, BIK = 'draw', HIST = new Int32Array(8100), KILL = [];
-  const TT = new Map();
-  const isCap = (b, m) => b[m % 90] !== 0;
-  function order(b, moves, ttm, ply) {
-    const sc = moves.map(m => {
-      if (m === ttm) return 2e9;
-      const to = m % 90;
-      if (b[to]) return 1e9 + CVAL[b[to] > 0 ? b[to] : -b[to]] * 10 - CVAL[Math.abs(b[(m / 90) | 0])] / 100;
-      const k = KILL[ply];
-      if (k && (k[0] === m || k[1] === m)) return 5e8;
-      return HIST[m];
-    });
-    return moves.map((m, i) => i).sort((x, y) => sc[y] - sc[x]).map(i => moves[i]);
+  // piece-square tables (from 초's view; 한 uses the 180-degree mirror 89 - s)
+  const PST = new Int16Array(8 * 90);
+  for (let t = 1; t <= 6; t++) for (let s = 0; s < 90; s++) {
+    const r = rowOf(s), c = colOf(s), adv = 9 - r, cen = 4 - Math.abs(c - 4), inPal = c >= 3 && c <= 5 && r <= 2;
+    let v = 0;
+    if (t === PAWN) { v = adv * 7 + cen * 3 + (inPal ? 25 : 0) + (adv >= 5 ? 10 : 0); }
+    else if (t === HORSE) { v = cen * 5 + Math.min(adv, 7) * 3 + (inPal ? 15 : 0) - ((c === 0 || c === 8) ? 12 : 0); }
+    else if (t === ELE) { v = cen * 3 + (adv >= 5 ? 6 : 0); }
+    else if (t === CANNON) { v = cen * 3 + Math.min(adv, 7) * 2 + (inPal ? 15 : 0); }
+    else if (t === CHA) { v = cen * 3 + Math.min(adv, 8) * 2 + (inPal ? 20 : 0); }
+    else if (t === GUARD) { v = 30; }
+    PST[t * 90 + s] = v;
   }
-  function quiesce(b, p, alpha, beta, ply) {
-    const chk = inCheck(b, p);
-    let moves, best;
+  function evalB(p) {
+    let sum = 0, n = 0, cn1 = 0, cn2 = 0;
+    for (let s = 0; s < 90; s++) {
+      const v = B[s];
+      if (!v) continue;
+      n++;
+      if (v > 0) { sum += CVAL[v] + PST[v * 90 + s]; if (v === CANNON) cn1++; }
+      else { sum -= CVAL[-v] + PST[-v * 90 + 89 - s]; if (v === -CANNON) cn2++; }
+    }
+    PCNT = n;
+    if (n < 18) { const adj = (18 - n) * 12; sum += (cn2 - cn1) * adj; }   // 포 needs screens
+    // king safety (palace only): bare guard cover and exposed palace squares next to the king
+    if (KS0 >= 0) { let g = 0; const ks = KADJ[KS0]; for (let i = 0; i < ks.length; i++) if (B[ks[i]] === GUARD) g++; if (g === 0) sum -= 25; }
+    if (KS1 >= 0) { let g = 0; const ks = KADJ[KS1]; for (let i = 0; i < ks.length; i++) if (B[ks[i]] === -GUARD) g++; if (g === 0) sum += 25; }
+    return (p > 0 ? sum : -sum) + 8;
+  }
+  function loadBoard(b, p) {
+    H1 = p > 0 ? 0 : S1; H2 = p > 0 ? 0 : S2; KS0 = KS1 = -1;
+    for (let s = 0; s < 90; s++) {
+      const v = b[s]; B[s] = v;
+      if (v) { const k = ((v + 7) * 90 + s) * 2; H1 ^= ZT[k]; H2 ^= ZT[k + 1]; if (v === KING) KS0 = s; else if (v === -KING) KS1 = s; }
+    }
+  }
+  const evaluate = (b, p) => { loadBoard(b, p); return evalB(p); };
+  function make(m) {
+    const f = (m / 90) | 0, t = m - f * 90, pc = B[f], cp = B[t];
+    let k = ((pc + 7) * 90 + f) * 2; H1 ^= ZT[k]; H2 ^= ZT[k + 1];
+    k = ((pc + 7) * 90 + t) * 2; H1 ^= ZT[k]; H2 ^= ZT[k + 1];
+    if (cp) { k = ((cp + 7) * 90 + t) * 2; H1 ^= ZT[k]; H2 ^= ZT[k + 1]; if (cp === KING) KS0 = -1; else if (cp === -KING) KS1 = -1; }
+    H1 ^= S1; H2 ^= S2;
+    B[t] = pc; B[f] = 0;
+    if (pc === KING) KS0 = t; else if (pc === -KING) KS1 = t;
+    return cp;
+  }
+  function unmake(m, cp, h1, h2, k0, k1) {
+    const f = (m / 90) | 0, t = m - f * 90;
+    B[f] = B[t]; B[t] = cp; H1 = h1; H2 = h2; KS0 = k0; KS1 = k1;
+  }
+  function facingB() {
+    const a = KS0, z = KS1;
+    if (a < 0 || z < 0 || a % 9 !== z % 9) return false;
+    const lo = a < z ? a : z, hi = a < z ? z : a;
+    for (let s = lo + 9; s < hi; s += 9) if (B[s]) return false;
+    return true;
+  }
+  // pseudo-legal generation on B into MV[off..]; returns the count
+  let gOwn = true, gCaps = false, gN = 0, gOff = 0;
+  function am(base, d) {
+    const w = B[d];
+    if (w === 0) { if (!gCaps) MV[gOff + gN++] = base + d; }
+    else if ((w > 0) !== gOwn) MV[gOff + gN++] = base + d;
+  }
+  function genP(p, caps, off) {
+    gOwn = p > 0; gCaps = caps; gN = 0; gOff = off;
+    const own = gOwn;
+    for (let s = 0; s < 90; s++) {
+      const v = B[s];
+      if (v === 0 || (v > 0) !== own) continue;
+      const t = v > 0 ? v : -v, base = s * 90;
+      if (t === KING || t === GUARD) {
+        const ks = KADJ[s];
+        for (let i = 0; i < ks.length; i++) am(base, ks[i]);
+      } else if (t === CHA || t === CANNON) {
+        const rs = RAYS[s];
+        for (let k = 0; k < rs.length; k++) {
+          const ray = rs[k], n = ray.length;
+          if (t === CHA) {
+            for (let i = 0; i < n; i++) {
+              const d = ray[i], w = B[d];
+              if (w === 0) { if (!caps) MV[off + gN++] = base + d; continue; }
+              if ((w > 0) !== own) MV[off + gN++] = base + d;
+              break;
+            }
+          } else {
+            let i = 0;
+            while (i < n && B[ray[i]] === 0) i++;
+            if (i >= n || Math.abs(B[ray[i]]) === CANNON) continue;
+            for (i++; i < n; i++) {
+              const d = ray[i], w = B[d];
+              if (w === 0) { if (!caps) MV[off + gN++] = base + d; continue; }
+              if (Math.abs(w) !== CANNON && (w > 0) !== own) MV[off + gN++] = base + d;
+              break;
+            }
+          }
+        }
+      } else if (t === HORSE) {
+        const hm = HM[s];
+        for (let i = 0; i < hm.length; i++) if (B[hm[i].leg] === 0) am(base, hm[i].to);
+      } else if (t === ELE) {
+        const em = EM[s];
+        for (let i = 0; i < em.length; i++) if (B[em[i].l1] === 0 && B[em[i].l2] === 0) am(base, em[i].to);
+      } else {
+        const f = own ? -1 : 1, r = (s / 9) | 0, c = s % 9;
+        if (r + f >= 0 && r + f <= 9) am(base, s + f * 9);
+        if (c > 0) am(base, s - 1);
+        if (c < 8) am(base, s + 1);
+        const dn = DN[s];
+        for (let i = 0; i < dn.length; i++) if (((dn[i] / 9) | 0) === r + f) am(base, dn[i]);
+      }
+    }
+    return gN;
+  }
+  function scoreMoves(off, n, ttm, ply) {
+    const k1 = K1[ply], k2 = K2[ply];
+    for (let i = 0; i < n; i++) {
+      const m = MV[off + i], to = m % 90, w = B[to];
+      let sc;
+      if (m === ttm) sc = 2000000000;
+      else if (w) { const a = B[(m / 90) | 0]; sc = 1000000000 + CVAL[w > 0 ? w : -w] * 16 - CVAL[a > 0 ? a : -a] / 10; }
+      else if (m === k1) sc = 500000000;
+      else if (m === k2) sc = 400000000;
+      else sc = HIST[m];
+      SC[off + i] = sc;
+    }
+  }
+  function pick(off, i, n) {
+    let bi = i, bs = SC[off + i];
+    for (let j = i + 1; j < n; j++) if (SC[off + j] > bs) { bs = SC[off + j]; bi = j; }
+    if (bi !== i) {
+      const m = MV[off + i], s = SC[off + i];
+      MV[off + i] = MV[off + bi]; SC[off + i] = SC[off + bi]; MV[off + bi] = m; SC[off + bi] = s;
+    }
+    return MV[off + i];
+  }
+  function quiesce(p, alpha, beta, ply, qd) {
+    if ((++nodes & 1023) === 0 && Date.now() > deadline) aborted = true;
+    if (aborted) return 0;
+    const ks0 = p > 0 ? KS0 : KS1, chk = ks0 >= 0 && attacked(B, ks0, -p);
+    const off = ply * 256;
+    let best, n, stand = 0;
     if (chk) {
-      moves = legal(b, p, BIK);
-      if (!moves.length) return -(MATE - ply);
-      if (ply >= QMAX) return evaluate(b, p);
-      best = -INF;
+      if (qd >= QMAX) return evalB(p);
+      best = -INF; n = genP(p, false, off);
     } else {
-      const stand = evaluate(b, p);
+      stand = evalB(p);
       if (stand >= beta) return stand;
       if (stand > alpha) alpha = stand;
-      if (ply >= QMAX) return stand;
-      moves = legalMoves(b, p, 'draw', true);
-      best = stand;
+      if (qd >= QMAX) return stand;
+      best = stand; n = genP(p, true, off);
     }
-    for (const m of order(b, moves, -1, ply)) {
-      const v = -quiesce(apply(b, m), -p, -beta, -alpha, ply + 1);
+    scoreMoves(off, n, -1, ply);
+    let legalN = 0;
+    for (let i = 0; i < n; i++) {
+      const m = pick(off, i, n);
+      if (!chk) { const w = B[m % 90]; if (stand + CVAL[w > 0 ? w : -w] + 200 <= alpha) continue; }
+      const h1 = H1, h2 = H2, k0 = KS0, k1 = KS1;
+      const cp = make(m);
+      const ks = p > 0 ? KS0 : KS1;
+      if ((ks >= 0 && attacked(B, ks, -p)) || (BIK === 'ban' && facingB())) { unmake(m, cp, h1, h2, k0, k1); continue; }
+      legalN++;
+      const v = -quiesce(-p, -beta, -alpha, ply + 1, qd + 1);
+      unmake(m, cp, h1, h2, k0, k1);
       if (aborted) return 0;
       if (v > best) { best = v; if (v > alpha) { alpha = v; if (v >= beta) return v; } }
     }
+    if (chk && legalN === 0) return -(MATE - ply);
     return best;
   }
-  function negamax(b, p, depth, alpha, beta, ply) {
+  function negamax(p, depth, alpha, beta, ply, nullOK) {
     if ((++nodes & 1023) === 0 && Date.now() > deadline) aborted = true;
     if (aborted) return 0;
-    const hk = hashB(b, p);
-    if (ply > 0 && rep && rep.has(hk)) return 0;          // a position already seen in this game: a draw
-    if (depth <= 0) return quiesce(b, p, alpha, beta, ply);
-    const tt = TT.get(hk);
-    const ttm = tt ? tt.m : -1;
-    if (tt && tt.d >= depth && ply > 0) {
-      if (tt.f === 0 || (tt.f === 1 && tt.v >= beta) || (tt.f === 2 && tt.v <= alpha)) return tt.v;
+    if (ply > 0 && rep && rep.has((H1 >>> 0) * 2097152 + (H2 & 0x1fffff))) return 0;
+    if (ply >= MAXP) return evalB(p);
+    const ks0 = p > 0 ? KS0 : KS1, chk = ks0 >= 0 && attacked(B, ks0, -p);
+    if (chk && ply < MAXP - 8) depth++;
+    if (depth <= 0) return quiesce(p, alpha, beta, ply, 0);
+    const pv = beta - alpha > 1, idx = H2 & TMASK;
+    let ttm = -1;
+    if (TD[idx] >= 0 && TK[idx] === H1) {
+      ttm = TM[idx];
+      if (TD[idx] >= depth && ply > 0) {
+        let v = TS[idx];
+        if (v > MATE - 1000) v -= ply; else if (v < -(MATE - 1000)) v += ply;
+        const f = TF[idx];
+        if (f === 0 || (f === 1 && v >= beta) || (f === 2 && v <= alpha)) return v;
+      }
     }
-    const moves = legal(b, p, BIK);
-    if (!moves.length) {
-      if (inCheck(b, p)) return -(MATE - ply);
-      return -negamax(b, -p, depth - 1, -beta, -alpha, ply + 1);   // no legal move: pass
+    if (nullOK && !pv && !chk && depth >= 3 && beta < MATE - 1000 && beta > -MATE + 1000) {
+      const ev = evalB(p);
+      if (ev >= beta && PCNT >= 12) {
+        const h1 = H1, h2 = H2;
+        H1 ^= S1; H2 ^= S2;
+        const v = -negamax(-p, depth - 3, -beta, -beta + 1, ply + 1, false);
+        H1 = h1; H2 = h2;
+        if (aborted) return 0;
+        if (v >= beta) return beta;
+      }
     }
+    const off = ply * 256, n = genP(p, false, off);
+    scoreMoves(off, n, ttm, ply);
     const a0 = alpha;
-    let best = -INF, bm = moves[0];
-    for (const m of order(b, moves, ttm, ply)) {
-      const nb = apply(b, m);
-      const v = (BIK === 'draw' && facing(nb)) ? 0 : -negamax(nb, -p, depth - 1, -beta, -alpha, ply + 1);
+    let best = -INF, bm = -1, legalN = 0;
+    for (let i = 0; i < n; i++) {
+      const m = pick(off, i, n);
+      const h1 = H1, h2 = H2, k0 = KS0, k1 = KS1;
+      const cp = make(m);
+      const ks = p > 0 ? KS0 : KS1;
+      if ((ks >= 0 && attacked(B, ks, -p)) || (BIK === 'ban' && facingB())) { unmake(m, cp, h1, h2, k0, k1); continue; }
+      legalN++;
+      let v;
+      if (BIK === 'draw' && facingB()) v = 0;
+      else if (legalN === 1) v = -negamax(-p, depth - 1, -beta, -alpha, ply + 1, true);
+      else {
+        let r = 0;
+        if (cp === 0 && depth >= 3 && legalN > 3 && !chk && m !== K1[ply] && m !== K2[ply]) r = (legalN > 8 && depth >= 5) ? 2 : 1;
+        v = -negamax(-p, depth - 1 - r, -alpha - 1, -alpha, ply + 1, true);
+        if (v > alpha && r > 0) v = -negamax(-p, depth - 1, -alpha - 1, -alpha, ply + 1, true);
+        if (v > alpha && v < beta) v = -negamax(-p, depth - 1, -beta, -alpha, ply + 1, true);
+      }
+      unmake(m, cp, h1, h2, k0, k1);
       if (aborted) return 0;
       if (v > best) { best = v; bm = m; }
       if (v > alpha) {
         alpha = v;
         if (alpha >= beta) {
-          if (!isCap(b, m)) {
+          if (cp === 0) {
             HIST[m] += depth * depth;
-            const k = KILL[ply] || (KILL[ply] = [-1, -1]);
-            if (k[0] !== m) { k[1] = k[0]; k[0] = m; }
+            if (K1[ply] !== m) { K2[ply] = K1[ply]; K1[ply] = m; }
           }
           break;
         }
       }
     }
-    TT.set(hk, { d: depth, v: best, f: best <= a0 ? 2 : best >= beta ? 1 : 0, m: bm });
+    if (legalN === 0) {
+      if (chk) return -(MATE - ply);
+      const h1 = H1, h2 = H2;                       // no legal move: pass
+      H1 ^= S1; H2 ^= S2;
+      const v = -negamax(-p, depth - 1, -beta, -alpha, ply + 1, false);
+      H1 = h1; H2 = h2;
+      return v;
+    }
+    let sv = best;
+    if (sv > MATE - 1000) sv += ply; else if (sv < -(MATE - 1000)) sv -= ply;
+    TK[idx] = H1; TD[idx] = depth; TS[idx] = sv; TM[idx] = bm; TF[idx] = best <= a0 ? 2 : best >= beta ? 1 : 0;
     return best;
   }
-  function rootPass(b, p, d, ord, full, noise) {
-    let alpha = -INF, best = -INF, bm = ord[0];
-    const list = [];
-    for (const m of ord) {
-      const nb = apply(b, m);
-      const v = (BIK === 'draw' && facing(nb)) ? 0 : -negamax(nb, -p, d - 1, -INF, full ? INF : -alpha, 1);
+  // one root iteration over the (already legal) moves in ord; returns { move, score, sc }
+  function rootPass(p, d, ord, alpha, beta, noise) {
+    let best = -INF, bm = ord[0], a = alpha;
+    const sc = new Array(ord.length).fill(-INF);
+    for (let i = 0; i < ord.length; i++) {
+      const m = ord[i], h1 = H1, h2 = H2, k0 = KS0, k1 = KS1;
+      const cp = make(m);
+      let v;
+      if (BIK === 'draw' && facingB()) v = 0;
+      else if (noise > 0) { const lo = Math.max(alpha, best - 2 * noise - 1); v = -negamax(-p, d - 1, -beta, -lo, 1, true); }
+      else if (i === 0) v = -negamax(-p, d - 1, -beta, -a, 1, true);
+      else {
+        v = -negamax(-p, d - 1, -a - 1, -a, 1, true);
+        if (v > a && v < beta && !aborted) v = -negamax(-p, d - 1, -beta, -a, 1, true);
+      }
+      unmake(m, cp, h1, h2, k0, k1);
       if (aborted) return null;
-      list.push([m, v]);
+      sc[i] = v;
       if (v > best) { best = v; bm = m; }
-      if (v > alpha) alpha = v;
+      if (noise === 0 && v > a) { a = v; if (a >= beta) break; }
     }
-    if (noise > 0) {
-      let pick = -INF;
-      for (const [m, v] of list) { const n = v + (Math.random() - 0.5) * 2 * noise; if (n > pick) { pick = n; bm = m; best = v; } }
-    }
-    return { move: bm, score: best };
+    return { move: bm, score: best, sc };
   }
-  // best move for side p: iterative deepening with alpha-beta, quiescence, move ordering; time in ms
+  // best move for side p: iterative deepening, PVS with aspiration windows, TT, null move, LMR, quiescence; time in ms
   function search(b, p, opt) {
     const o = opt || {};
     BIK = o.bik === 'ban' ? 'ban' : 'draw';
     const L = legal(b, p, BIK);
     if (!L.length) return { move: PASS, pass: true, score: inCheck(b, p) ? -MATE : 0, depth: 0, nodes: 0 };
+    loadBoard(b, p);
     rep = o.rep && o.rep.length ? new Set(o.rep.map(keyHash)) : null;
-    HIST = new Int32Array(8100); KILL = [];
-    if (TT.size > 400000) TT.clear();
+    HIST = new Int32Array(8100); K1.fill(-1); K2.fill(-1);
+    if (ttBik !== BIK) { TD.fill(-1); ttBik = BIK; }
     nodes = 0; aborted = false;
     const t0 = Date.now(), maxD = o.maxDepth || 4, budget = o.time || 1000, noise = o.noise || 0;
-    let ord = L, res = { move: L[0], pass: false, score: 0, depth: 0, nodes: 0 };
+    let ord = L, prev = null, res = { move: L[0], pass: false, score: 0, depth: 0, nodes: 0 };
     try {
       for (let d = 1; d <= maxD; d++) {
         deadline = d === 1 ? Infinity : t0 + budget;
-        const r = rootPass(b, p, d, ord, noise > 0 || d === 1, noise);
+        let alpha = -INF, beta = INF;
+        if (noise === 0 && d >= 4 && prev !== null) { alpha = prev - 50; beta = prev + 50; }
+        let r;
+        for (;;) {
+          r = rootPass(p, d, ord, alpha, beta, noise);
+          if (!r || aborted) break;
+          if (r.score <= alpha && alpha > -INF) { alpha = -INF; continue; }
+          if (r.score >= beta && beta < INF) { beta = INF; continue; }
+          break;
+        }
         if (!r || aborted) break;
-        ord = [r.move].concat(ord.filter(m => m !== r.move));
-        res = { move: r.move, pass: false, score: r.score, depth: d, nodes };
-        if (Date.now() >= deadline || Math.abs(r.score) >= MATE - 500) break;
+        let mv = r.move, sc = r.score;
+        if (noise > 0) {
+          let pk = -INF;
+          for (let i = 0; i < ord.length; i++) { const n = r.sc[i] + (Math.random() - 0.5) * 2 * noise; if (n > pk) { pk = n; mv = ord[i]; sc = r.sc[i]; } }
+        }
+        const idxs = ord.map((m, i) => i).sort((x, y) => (ord[x] === r.move ? 1e9 : r.sc[y] === r.sc[x] ? x - y : 0) - (ord[y] === r.move ? 1e9 : 0) || r.sc[y] - r.sc[x] || x - y);
+        const order = idxs.map(i => ord[i]);
+        ord = order[0] === r.move ? order : [r.move].concat(order.filter(m => m !== r.move));
+        prev = r.score;
+        res = { move: mv, pass: false, score: sc, depth: d, nodes };
+        if (Math.abs(r.score) >= MATE - 500) break;
+        if (d > 1 && Date.now() - t0 > budget * 0.6) break;
       }
     } finally { rep = null; deadline = Infinity; }
+    res.nodes = nodes;
     return res;
   }
 
