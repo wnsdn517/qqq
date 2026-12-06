@@ -1,0 +1,911 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>원카드</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js" data-dict="onecard"></script>
+<script src="../records.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23c2410c'/%3E%3Crect x='11' y='13' width='27' height='38' rx='4' fill='%23f2c14e' transform='rotate(-16 24 32)'/%3E%3Crect x='24' y='12' width='28' height='40' rx='4' fill='%23fbfaf6'/%3E%3Cpath d='M33 24L38 21V43' fill='none' stroke='%23c2410c' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+#board { --felt: light-dark(#8a4a2a, #5e3320); }
+#table { position: absolute; inset: 0; pointer-events: none; }
+.pc { position: absolute; top: 46%; width: 13%; transform: translate(-50%, -50%); }
+.c3 { position: relative; width: 100%; aspect-ratio: 70 / 100; }
+.c3 svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.pc.deck { left: 40%; }
+.pc.deck .c3 + .c3 { position: absolute; inset: 0; transform: translate(2px, -2px); }
+.deckcnt { position: absolute; left: 40%; top: 65%; transform: translateX(-50%); font-size: var(--fs-sm); font-weight: 700; color: #fff; text-shadow: 0 1px 3px rgb(0 0 0 / .6); }
+.badge { position: absolute; transform: translate(-50%, -50%); min-width: 34px; height: 34px; padding: 0 9px; border-radius: 17px; display: none; align-items: center; justify-content: center; font-weight: 800; font-size: 16px; box-shadow: 0 2px 8px rgb(0 0 0 / .4); background: #fbfaf6; }
+.badge.on { display: inline-flex; }
+#suitB { left: 62%; top: 26%; width: 34px; padding: 0; font-size: 22px; line-height: 1; }
+#atkB { left: 46%; top: 26%; background: #d12a45; color: #fff; }
+#dirB { left: 50%; top: 72%; width: 30px; height: 30px; min-width: 30px; font-size: 18px; background: rgb(255 255 255 / .85); color: #3a2a1f; }
+#table .pc.tilt { transition: none; }
+
+.seats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px 10px; }
+.seats .seat-bar { min-width: 0; }
+body.setup .seats, body.setup #hand { display: none; }
+.seat-bar.out { opacity: .5; }
+.seat-bar .uno { color: var(--p2); font-weight: 800; }
+
+#hand { position: relative; margin-top: 2px; }
+#hand .hc {
+  position: absolute; bottom: 0; display: block; padding: 0; border: 0; background: none; cursor: pointer;
+  transform: translateY(calc(var(--y) - var(--lift, 0px))) rotate(var(--r));
+  transform-origin: 50% 100%; transition: transform .26s var(--ease-out); -webkit-tap-highlight-color: transparent;
+  width: var(--hcw);
+}
+#hand .hc.ok { --lift: 12px; }
+#hand .hc:disabled { cursor: default; }
+#hand .hc.no .c3 { opacity: .55; filter: saturate(.55); }
+#hand .hc:focus-visible { outline: 2px solid var(--p1); outline-offset: 3px; border-radius: 8px; }
+#hand .hc.ok:active { transform: translateY(calc(var(--y) - var(--lift, 0px) + 2px)) rotate(var(--r)); }
+
+#moveList li { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: var(--fs-sm); }
+#moveList li + li { border-top: 1px solid var(--line); }
+#moveList .n { color: var(--dim); min-width: 2.2em; font-variant-numeric: tabular-nums; }
+#moveList .t { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+#moveList li.atk .t { color: var(--p2); }
+.seat-bar .state { min-height: 1.3em; }
+.seg.wrap { flex-wrap: wrap; }
+.seg.wrap button { flex: 1 1 30%; }
+.suit-btn { font-size: 20px; min-width: 44px; }
+.suit-btn.red { color: #d12a45; }
+.help p { margin: 6px 0; }
+.ocg { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 8px 0; }
+.ocg figure { margin: 0; }
+.ocg svg { width: 100%; height: auto; display: block; border-radius: 8px; background: light-dark(#eef0f4, #1b1f29); }
+.ocg figcaption { font-size: var(--fs-sm); font-weight: 600; margin-top: 4px; }
+</style>
+</head>
+<body class="setup" style="--vt-icon: icon-onecard; --vt-title: title-onecard">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#c2410c"/><rect x="11" y="13" width="27" height="38" rx="4" fill="#f2c14e" transform="rotate(-16 24 32)"/><rect x="24" y="12" width="28" height="40" rx="4" fill="#fbfaf6"/><path d="M33 24L38 21V43" fill="none" stroke="#c2410c" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+    <h1>원카드</h1>
+  </header>
+
+  <div class="game">
+    <div class="seats" id="seats"></div>
+    <div class="board-wrap">
+      <svg id="board" viewBox="0 0 480 480" role="img" aria-label="원카드 테이블"><ellipse cx="240" cy="240" rx="232" ry="222" fill="var(--felt)"/><ellipse cx="240" cy="240" rx="196" ry="188" fill="none" stroke="var(--felt-line)" stroke-width="2"/></svg>
+      <div id="table">
+        <div class="pc deck" id="deckEl"></div>
+        <div class="deckcnt" id="deckCnt"></div>
+        <div class="badge" id="suitB"></div>
+        <div class="badge" id="atkB"></div>
+        <div class="badge" id="dirB"></div>
+      </div>
+      <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+    </div>
+    <div class="seat-bar" id="barBot" style="--c: var(--ink)">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">나</span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot">0</div>
+    </div>
+    <div id="hand" aria-label="내 손패"></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only"><button class="btn grow" id="newBtn">새 게임</button></div>
+      <div class="row setup-only" id="countRow"><span class="lbl">인원</span>
+        <div class="seg" id="countSeg"><button data-v="2">2명</button><button data-v="3">3명</button><button data-v="4">4명</button><button data-v="5">5명</button></div></div>
+      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="row setup-only" id="limitRow"><span class="lbl">손패 한도</span>
+        <div class="seg" id="limitSeg"><button data-v="15">15장</button><button data-v="20">20장</button><button data-v="0">제한 없음</button></div></div>
+      <div class="row setup-only" id="ruleRow"><span class="lbl">특수 카드</span>
+        <div class="seg wrap" id="ruleSeg">
+          <button data-k="atk">공격 A·2</button><button data-k="joker">조커</button><button data-k="seven">7 무늬 바꾸기</button>
+          <button data-k="jack">J 건너뛰기</button><button data-k="queen">Q 방향 반대</button><button data-k="king">K 한 번 더</button>
+        </div></div>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
+    </section>
+    <section class="panel moves" aria-label="진행 기록">
+      <div class="moves-head"><h3>진행 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
+      <p>나 포함 2~5명이 겨뤄요. 52장에 조커 2장을 더해 써요. 손패를 먼저 비우면 이겨요.</p>
+      <div class="ocg">
+        <figure>
+          <svg viewBox="0 0 200 92" aria-hidden="true">
+            <g transform="translate(14 8)"><rect width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="4" y="12" font-size="10" font-weight="700" fill="#c8283f">7</text><text x="17" y="31" font-size="16" text-anchor="middle" fill="#c8283f">♥</text></g>
+            <text x="31" y="72" font-size="10" text-anchor="middle" fill="#8a93a3">바닥</text>
+            <path d="M56 32h16" stroke="#8a93a3" stroke-width="2"/><path d="M72 32l-5-4v8z" fill="#8a93a3"/>
+            <g transform="translate(86 8)"><rect width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="4" y="12" font-size="10" font-weight="700" fill="#c8283f">3</text><text x="17" y="31" font-size="16" text-anchor="middle" fill="#c8283f">♥</text><circle cx="34" cy="0" r="6" fill="#2bb3a6"/><text x="34" y="3" font-size="8" font-weight="800" text-anchor="middle" fill="#fff">✓</text></g>
+            <g transform="translate(124 8)"><rect width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="4" y="12" font-size="10" font-weight="700" fill="#1d2029">7</text><text x="17" y="31" font-size="16" text-anchor="middle" fill="#1d2029">♠</text><circle cx="34" cy="0" r="6" fill="#2bb3a6"/><text x="34" y="3" font-size="8" font-weight="800" text-anchor="middle" fill="#fff">✓</text></g>
+            <g transform="translate(162 8)" opacity=".45"><rect width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="4" y="12" font-size="10" font-weight="700" fill="#1d2029">9</text><text x="17" y="31" font-size="16" text-anchor="middle" fill="#1d2029">♣</text></g>
+            <text x="103" y="70" font-size="10" text-anchor="middle" fill="#8a93a3">무늬</text>
+            <text x="141" y="70" font-size="10" text-anchor="middle" fill="#8a93a3">숫자</text>
+            <text x="179" y="70" font-size="12" font-weight="800" text-anchor="middle" fill="#c8283f">✗</text>
+          </svg>
+          <figcaption>무늬나 숫자가 같으면 낼 수 있어요</figcaption>
+        </figure>
+        <figure>
+          <svg viewBox="0 0 200 92" aria-hidden="true">
+            <g transform="translate(8 8)"><rect width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="4" y="12" font-size="10" font-weight="700" fill="#1d2029">A</text><text x="17" y="31" font-size="16" text-anchor="middle" fill="#1d2029">♠</text></g>
+            <g transform="translate(54 8)"><rect width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="4" y="12" font-size="10" font-weight="700" fill="#c8283f">A</text><text x="17" y="31" font-size="16" text-anchor="middle" fill="#c8283f">♥</text></g>
+            <g transform="translate(100 8)"><rect width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="4" y="12" font-size="10" font-weight="700" fill="#c8283f">2</text><text x="17" y="31" font-size="16" text-anchor="middle" fill="#c8283f">♦</text></g>
+            <g transform="translate(146 8)"><rect width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="17" y="31" font-size="18" text-anchor="middle" fill="#e8a317">★</text></g>
+            <text x="25" y="72" font-size="11" font-weight="800" text-anchor="middle" fill="#d12a45">+5</text>
+            <text x="71" y="72" font-size="11" font-weight="800" text-anchor="middle" fill="#d12a45">+3</text>
+            <text x="117" y="72" font-size="11" font-weight="800" text-anchor="middle" fill="#d12a45">+2</text>
+            <text x="163" y="72" font-size="11" font-weight="800" text-anchor="middle" fill="#d12a45">+7</text>
+          </svg>
+          <figcaption>공격! 다음 사람이 받아요</figcaption>
+        </figure>
+        <figure>
+          <svg viewBox="0 0 200 92" aria-hidden="true">
+            <g transform="translate(14 8)"><rect width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="4" y="12" font-size="10" font-weight="700" fill="#c8283f">2</text><text x="17" y="31" font-size="16" text-anchor="middle" fill="#c8283f">♦</text></g>
+            <text x="31" y="72" font-size="10" text-anchor="middle" fill="#8a93a3">+2</text>
+            <path d="M56 32h14" stroke="#8a93a3" stroke-width="2"/><path d="M70 32l-5-4v8z" fill="#8a93a3"/>
+            <g transform="translate(78 8)"><rect width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="4" y="12" font-size="10" font-weight="700" fill="#c8283f">A</text><text x="17" y="31" font-size="16" text-anchor="middle" fill="#c8283f">♥</text></g>
+            <text x="95" y="72" font-size="10" text-anchor="middle" fill="#8a93a3">막기</text>
+            <path d="M120 32h14" stroke="#8a93a3" stroke-width="2"/><path d="M134 32l-5-4v8z" fill="#8a93a3"/>
+            <rect x="142" y="20" width="46" height="26" rx="13" fill="#d12a45"/><text x="165" y="37" font-size="12" font-weight="800" text-anchor="middle" fill="#fff">+5</text>
+          </svg>
+          <figcaption>막으면 장수가 쌓여요</figcaption>
+        </figure>
+        <figure>
+          <svg viewBox="0 0 200 92" aria-hidden="true">
+            <g transform="translate(8 8)"><rect width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="4" y="12" font-size="10" font-weight="700" fill="#1d2029">7</text><text x="17" y="31" font-size="16" text-anchor="middle" fill="#1d2029">♣</text></g>
+            <g transform="translate(54 8)"><rect width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="4" y="12" font-size="10" font-weight="700" fill="#1d2029">J</text><text x="17" y="31" font-size="16" text-anchor="middle" fill="#1d2029">♠</text></g>
+            <g transform="translate(100 8)"><rect width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="4" y="12" font-size="10" font-weight="700" fill="#c8283f">Q</text><text x="17" y="31" font-size="16" text-anchor="middle" fill="#c8283f">♥</text></g>
+            <g transform="translate(146 8)"><rect width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="4" y="12" font-size="10" font-weight="700" fill="#c8283f">K</text><text x="17" y="31" font-size="16" text-anchor="middle" fill="#c8283f">♦</text></g>
+            <text x="25" y="72" font-size="9" text-anchor="middle" fill="#8a93a3">무늬</text>
+            <text x="71" y="72" font-size="9" text-anchor="middle" fill="#8a93a3">건너뛰기</text>
+            <text x="117" y="72" font-size="9" text-anchor="middle" fill="#8a93a3">반대</text>
+            <text x="163" y="72" font-size="9" text-anchor="middle" fill="#8a93a3">한 번 더</text>
+          </svg>
+          <figcaption>특수 카드</figcaption>
+        </figure>
+        <figure>
+          <svg viewBox="0 0 200 92" aria-hidden="true">
+            <g transform="translate(20 10)"><rect width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="4" y="12" font-size="10" font-weight="700" fill="#c8283f">5</text><text x="17" y="31" font-size="16" text-anchor="middle" fill="#c8283f">♦</text></g>
+            <rect x="72" y="14" width="112" height="30" rx="15" fill="#d12a45"/><text x="128" y="34" font-size="13" font-weight="800" text-anchor="middle" fill="#fff">원카드!</text>
+            <rect x="72" y="54" width="112" height="28" rx="14" fill="none" stroke="#e8a317" stroke-width="2"/><text x="128" y="72" font-size="13" font-weight="800" text-anchor="middle" fill="#e8a317">잡기!</text>
+          </svg>
+          <figcaption>한 장 남으면 원카드!</figcaption>
+        </figure>
+        <figure>
+          <svg viewBox="0 0 200 92" aria-hidden="true">
+            <rect x="14" y="20" width="52" height="28" rx="14" fill="#2bb3a6"/><text x="40" y="39" font-size="12" font-weight="800" text-anchor="middle" fill="#fff">1등</text>
+            <rect x="74" y="20" width="52" height="28" rx="14" fill="#5b93ff"/><text x="100" y="39" font-size="12" font-weight="800" text-anchor="middle" fill="#fff">2등</text>
+            <rect x="134" y="20" width="52" height="28" rx="14" fill="#8a93a3"/><text x="160" y="39" font-size="12" font-weight="800" text-anchor="middle" fill="#fff">탈락</text>
+            <text x="100" y="72" font-size="10" text-anchor="middle" fill="#8a93a3">손패 한도에 닿으면 탈락</text>
+          </svg>
+          <figcaption>먼저 비우면 등수가 매겨져요</figcaption>
+        </figure>
+      </div>
+      <p>내 차례에 낼 수 있는 카드는 살짝 올라와 있어요. 누르면 내고, 낼 수 없으면 "뽑기"를 누르세요.</p>
+    </details>
+  </aside>
+</div>
+<svg id="defs" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>
+
+<script>
+/* BEGIN ENGINE */
+// Rules and AI only: no DOM, no timers. rand() supplies randomness (tests pass a seeded one).
+// Cards are ids 0..53: rank = id % 13 (0 = A ... 12 = K), suit = floor(id / 13) (0 spade, 1 heart, 2 diamond, 3 club),
+// 52 = black joker, 53 = colour joker.
+function OneCardGame(rand) {
+  const JOKER = id => id >= 52;
+  const rk = id => id % 13, st = id => Math.floor(id / 13);
+  const CALL = { easy: 0.75, normal: 0.93, hard: 1 };    // chance an AI says 원카드 right after its play
+  const CATCH = { easy: 0.3, normal: 0.7, hard: 0.95 };  // chance an AI catches someone who did not
+  const DEFAULT_OPTS = { atk: true, joker: true, seven: true, jack: true, queen: true, king: true, limit: 20 };
+  const S = {
+    n: 0, level: 'normal', opts: { ...DEFAULT_OPTS }, hands: [], deck: [], disc: [], top: -1, suit: -1, rank: -1,
+    pending: 0, power: 0, dir: 1, turn: 0, phase: 'idle', active: [], fin: [], elim: [], ranks: [], uno: -1, stall: 0, turnCount: 0,
+  };
+  const sortKey = id => JOKER(id) ? 100 + id : st(id) * 13 + rk(id);
+  const sortHand = h => h.sort((a, b) => sortKey(a) - sortKey(b));
+  function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+  // attack strength of a card (0 = not an attack): A 3, spade A 5, 2 2, black joker 5, colour joker 7
+  function power(id) {
+    if (JOKER(id)) return id === 52 ? 5 : 7;
+    if (!S.opts.atk) return 0;
+    if (rk(id) === 1) return 2;
+    if (rk(id) === 0) return st(id) === 0 ? 5 : 3;
+    return 0;
+  }
+  const isRank = (id, r) => !JOKER(id) && rk(id) === r;
+  const activeCount = () => S.active.filter(Boolean).length;
+  // the seat k steps from p in the current direction, skipping seats that are out
+  function stepFrom(p, k) {
+    if (k === 0 && S.active[p]) return p;
+    let cur = p;
+    for (let i = 0; i < Math.max(k, 1); i++) { do { cur = (cur + S.dir + S.n) % S.n; } while (!S.active[cur]); }
+    return cur;
+  }
+  function legal(p, id) {
+    if (S.phase !== 'play' || S.turn !== p || !S.hands[p].includes(id)) return false;
+    if (S.pending > 0) return power(id) > 0 && power(id) >= S.power;
+    if (JOKER(id) || S.suit < 0) return true;
+    return st(id) === S.suit || rk(id) === S.rank;
+  }
+  const legalCards = p => S.hands[p].filter(id => legal(p, id));
+
+  function refill() {
+    if (S.deck.length || !S.disc.length) return;
+    S.deck = shuffle(S.disc); S.disc = [];
+  }
+  function give(p, n, ev) {
+    let got = 0;
+    for (let i = 0; i < n; i++) { refill(); if (!S.deck.length) break; S.hands[p].push(S.deck.pop()); got++; }
+    sortHand(S.hands[p]);
+    ev.push({ k: 'draw', p, n: got });
+    if (S.opts.limit && S.hands[p].length >= S.opts.limit) {
+      ev.push({ k: 'elim', p, n: S.hands[p].length });
+      S.disc.push(...S.hands[p]); S.hands[p] = [];
+      S.active[p] = false; S.elim.push(p);
+      if (S.uno === p) S.uno = -1;
+    }
+    return got;
+  }
+  function finishGame() {
+    if (S.phase === 'over') return;
+    const left = S.active.map((a, i) => a ? i : -1).filter(i => i >= 0).sort((a, b) => S.hands[a].length - S.hands[b].length);
+    S.ranks = [...S.fin, ...left, ...S.elim.slice().reverse()];
+    S.phase = 'over';
+  }
+  function checkEnd() {
+    if (activeCount() <= 1 || S.turnCount > 3000 || S.stall >= Math.max(1, activeCount())) finishGame();
+  }
+
+  function start(n, opts, level) {
+    const o = { ...DEFAULT_OPTS, ...(opts || {}) };
+    Object.assign(S, {
+      n, level: level || 'normal', opts: o, hands: Array.from({ length: n }, () => []), disc: [], top: -1, suit: -1, rank: -1,
+      pending: 0, power: 0, dir: 1, turn: 0, phase: 'play', active: Array(n).fill(true), fin: [], elim: [], ranks: [], uno: -1, stall: 0, turnCount: 0,
+    });
+    S.deck = shuffle([...Array(o.joker ? 54 : 52).keys()]);
+    const per = n === 2 ? 7 : n === 3 ? 6 : 5;
+    for (let r = 0; r < per; r++) for (let p = 0; p < n; p++) S.hands[p].push(S.deck.pop());
+    S.hands.forEach(sortHand);
+    // the first up-card is a plain one (no special effect): put back whatever is drawn on the way
+    const plain = id => !JOKER(id) && [2, 3, 4, 5, 7, 8, 9].includes(rk(id));
+    const skipped = [];
+    while (S.deck.length && !plain(S.deck[S.deck.length - 1])) skipped.push(S.deck.pop());
+    S.top = S.deck.pop(); S.suit = st(S.top); S.rank = rk(S.top);
+    S.deck.push(...skipped); shuffle(S.deck);
+  }
+
+  // seat p plays card id (and the new suit for a 7). Returns the events it caused.
+  function play(p, id, suit) {
+    if (!legal(p, id)) throw new Error('illegal play');
+    const ev = [], H = S.hands[p];
+    S.uno = -1; S.stall = 0; S.turnCount++;
+    H.splice(H.indexOf(id), 1);
+    if (S.top >= 0) S.disc.push(S.top);
+    S.top = id;
+    const ev1 = { k: 'play', p, id, power: 0, total: 0, suit: -1, fx: '' };
+    ev.push(ev1);
+    if (JOKER(id)) { S.suit = -1; S.rank = -1; } else { S.suit = st(id); S.rank = rk(id); }
+    const pw = power(id);
+    if (pw) { S.pending += pw; S.power = pw; ev1.power = pw; ev1.total = S.pending; }
+    let steps = 1;
+    if (isRank(id, 6) && S.opts.seven) {
+      const s = Number.isInteger(suit) && suit >= 0 && suit < 4 ? suit : st(id);
+      S.suit = s; ev1.suit = s; ev1.fx = 'seven';
+    } else if (isRank(id, 10) && S.opts.jack) { steps = 2; ev1.fx = 'jack'; }
+    else if (isRank(id, 11) && S.opts.queen) {
+      ev1.fx = 'queen';
+      if (activeCount() <= 2) steps = 0; else S.dir = -S.dir;
+    } else if (isRank(id, 12) && S.opts.king) { steps = 0; ev1.fx = 'king'; }
+    if (!H.length) {
+      S.fin.push(p); S.active[p] = false;
+      ev.push({ k: 'out', p, place: S.fin.length });
+      if (steps === 0) steps = 1;
+    } else if (H.length === 1) S.uno = p;
+    S.power = S.pending ? S.power : 0;
+    checkEnd();
+    if (S.phase !== 'over') S.turn = stepFrom(p, steps);
+    return ev;
+  }
+  // seat p draws: the whole stacked attack, or one card when nothing can be played
+  function draw(p) {
+    if (S.phase !== 'play' || S.turn !== p) throw new Error('not your turn');
+    if (S.pending === 0 && legalCards(p).length) throw new Error('you can play');
+    const ev = [], n = S.pending || 1, wasAtk = S.pending > 0;
+    S.uno = -1; S.turnCount++;
+    S.pending = 0; S.power = 0;
+    const got = give(p, n, ev);
+    ev[0].atk = wasAtk;
+    if (got === 0) S.stall++; else S.stall = 0;
+    checkEnd();
+    if (S.phase !== 'over') S.turn = stepFrom(p, 1);
+    return ev;
+  }
+  // p (holding one card) says 원카드
+  function callUno(p) {
+    if (S.uno !== p) return false;
+    S.uno = -1; return true;
+  }
+  // q catches the seat that has one card and did not say it: that seat draws a penalty card
+  function catchUno(q) {
+    const p = S.uno;
+    if (S.phase !== 'play' || p < 0 || p === q || !S.active[q]) return [];
+    S.uno = -1;
+    const ev = [{ k: 'catch', by: q, p }];
+    give(p, 1, ev);
+    checkEnd();
+    return ev;
+  }
+
+  // ----- AI -----
+  function bestSuit(p, without) {
+    const c = [0, 0, 0, 0];
+    for (const id of S.hands[p]) if (id !== without && !JOKER(id)) c[st(id)]++;
+    const top = Math.max(...c);
+    if (top === 0) return Math.floor(rand() * 4);
+    const best = c.map((v, i) => v === top ? i : -1).filter(i => i >= 0);
+    return best[Math.floor(rand() * best.length)];
+  }
+  // what seat p would play now: { id, suit } or null (draw)
+  function aiChoose(p) {
+    const H = S.hands[p], L = legalCards(p), lv = S.level;
+    if (!L.length) return null;
+    const pick = id => ({ id, suit: isRank(id, 6) && S.opts.seven ? (lv === 'easy' && rand() < 0.4 ? Math.floor(rand() * 4) : bestSuit(p, id)) : null });
+    if (S.pending > 0) {                                  // defend with the weakest card that holds
+      if (lv === 'easy' && rand() < 0.2) return pick(L[Math.floor(rand() * L.length)]);
+      return pick(L.slice().sort((a, b) => power(a) - power(b) || rand() - 0.5)[0]);
+    }
+    if (H.length === 1) return pick(L[0]);
+    const nextN = S.hands[stepFrom(p, 1)].length;
+    const atk = L.filter(id => power(id) > 0), plain = L.filter(id => !power(id));
+    const danger = nextN <= (lv === 'hard' ? 3 : lv === 'normal' ? 2 : 1);
+    let pool;
+    if (lv === 'easy') pool = rand() < 0.5 || !plain.length ? L : plain;
+    else if (danger && atk.length) pool = atk;
+    else if (H.length <= 2 && atk.length) pool = L;       // about to go out: use anything
+    else pool = plain.length ? plain : atk;
+    let best = -1, bs = -1e9;
+    for (const id of pool) {
+      const same = H.filter(x => x !== id && !JOKER(x));
+      let s = JOKER(id) ? 0 : same.filter(x => st(x) === st(id)).length + 0.6 * same.filter(x => rk(x) === rk(id)).length;
+      if (lv !== 'easy') {
+        if (isRank(id, 6) && S.opts.seven) s += H.length <= 3 ? 0.5 : -1.5;
+        if (isRank(id, 12) && S.opts.king) s += 1.5;
+        if (isRank(id, 10) && S.opts.jack) s += danger ? 2.5 : 0.4;
+        if (isRank(id, 11) && S.opts.queen) s += 0.3;
+        if (JOKER(id)) s += danger ? 1 : -1;
+        if (power(id) && danger) s += power(id) * 0.4;
+      }
+      s += rand() * 0.6;
+      if (s > bs) { bs = s; best = id; }
+    }
+    return pick(best);
+  }
+  // one whole AI turn for seat p: catches, then plays or draws, then maybe says 원카드. Returns the events.
+  function aiStep(p) {
+    const ev = [];
+    if (S.phase !== 'play' || S.turn !== p) return ev;
+    if (S.uno >= 0 && S.uno !== p) {
+      for (let i = 0; i < S.n; i++) {
+        const q = (p + i) % S.n;
+        if (q !== 0 && q !== S.uno && S.active[q] && rand() < CATCH[S.level]) { ev.push(...catchUno(q)); break; }
+      }
+    }
+    if (S.phase !== 'play') return ev;
+    const c = aiChoose(p);
+    if (c) ev.push(...play(p, c.id, c.suit));
+    else ev.push(...draw(p));
+    if (S.uno === p && rand() < CALL[S.level]) { callUno(p); ev.push({ k: 'call', p }); }
+    return ev;
+  }
+  return { state: S, start, legal, legalCards, play, draw, callUno, catchUno, aiChoose, aiStep, power, stepFrom };
+}
+/* END ENGINE */
+
+// ---------- app ----------
+const RN = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+const SUITS = ['♠', '♥', '♦', '♣'];
+const SUIT_NAME = ['spades', 'hearts', 'diamonds', 'clubs'];
+const AI_NAMES = ['민수', '지은', '현우', '서연'];
+const AI_COLORS = ['#5b93ff', '#d9a85b', '#2bb3a6', '#c084fc'];
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+// table seats of the AIs as % of the board (the human sits at 50 / 70)
+const SEAT_POS = { 1: [[50, 16]], 2: [[22, 30], [78, 30]], 3: [[14, 44], [50, 16], [86, 44]], 4: [[16, 42], [34, 16], [66, 16], [84, 42]] };
+const RULE_KEYS = ['atk', 'joker', 'seven', 'jack', 'queen', 'king'];
+const PIPS = {
+  2: [[35, 26], [35, 74]],
+  3: [[35, 26], [35, 50], [35, 74]],
+  4: [[24, 26], [46, 26], [24, 74], [46, 74]],
+  5: [[24, 26], [46, 26], [35, 50], [24, 74], [46, 74]],
+  6: [[24, 26], [46, 26], [24, 50], [46, 50], [24, 74], [46, 74]],
+  7: [[24, 26], [46, 26], [35, 38], [24, 50], [46, 50], [24, 74], [46, 74]],
+  8: [[24, 26], [46, 26], [35, 38], [24, 50], [46, 50], [35, 62], [24, 74], [46, 74]],
+  9: [[24, 26], [46, 26], [24, 38], [46, 38], [35, 50], [24, 62], [46, 62], [24, 74], [46, 74]],
+  10: [[24, 26], [46, 26], [35, 32], [24, 38], [46, 38], [24, 62], [46, 62], [35, 68], [24, 74], [46, 74]],
+};
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return localStorage.getItem('onecard-' + k) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('onecard-' + k, v); } catch {} },
+};
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+const reduceMotion = () => reduce.matches;
+
+let nPlayers = +store.get('players', '4'); if (![2, 3, 4, 5].includes(nPlayers)) nPlayers = 4;
+let level = store.get('level', 'normal'); if (!LEVEL_NAME[level]) level = 'normal';
+let limit = +store.get('limit', '20'); if (![0, 15, 20].includes(limit)) limit = 20;
+let rules = {};
+try { rules = JSON.parse(store.get('rules', '{}')) || {}; } catch { rules = {}; }
+for (const k of RULE_KEYS) rules[k] = rules[k] !== false;
+const B = OneCardGame(Math.random);
+let started = false, asking = false, picking = -1, seq = 0, gameStart = 0, note = '', saved = false;
+let moves = [], seatEls = [], pileEls = [];
+
+// every timer goes through step(): a transition bumps seq, which cancels whatever was scheduled before it
+function step(ms, fn) { const s = seq; setTimeout(() => { if (s === seq) fn(); }, ms); }
+function bump() { seq++; }
+
+const nameOf = p => p === 0 ? '나' : AI_NAMES[p - 1];
+const cardName = id => id === 52 ? '흑백 조커' : id === 53 ? '컬러 조커' : SUITS[Math.floor(id / 13)] + RN[id % 13];
+const redSuit = s => s === 1 || s === 2;
+const canHumanAct = () => started && !asking && picking < 0 && B.state.phase === 'play' && B.state.turn === 0;
+
+// ---------- cards (SVG symbols, built once) ----------
+function faceSymbol(id) {
+  if (id >= 52) {
+    const black = id === 52;
+    const star = '<path d="M35 24l5.4 11 12.1 1.7-8.8 8.5 2.1 12L35 51.4 24.2 57.2l2.1-12-8.8-8.5 12.1-1.7z" ';
+    const body = black
+      ? `${star}fill="#1d2029" stroke="#1d2029" stroke-linejoin="round"/>`
+      : `${star}fill="#e8a317" stroke="#c8283f" stroke-width="2.4" stroke-linejoin="round"/><circle cx="35" cy="42" r="5.5" fill="#2b8ae8"/>`;
+    const col = black ? '#1d2029' : '#c8283f';
+    const tx = `<text x="6" y="14" font-size="8.5" font-weight="800" fill="${col}" letter-spacing=".5">JOKER</text><g transform="rotate(180 35 50)"><text x="6" y="14" font-size="8.5" font-weight="800" fill="${col}" letter-spacing=".5">JOKER</text></g>`;
+    const bar = black ? '' : '<path d="M8 80h54" stroke="#2b8ae8" stroke-width="3"/><path d="M8 86h54" stroke="#e8a317" stroke-width="3"/>';
+    return `<symbol id="f${id}" viewBox="0 0 70 100"><rect x="0.5" y="0.5" width="69" height="99" rx="7" fill="#fbfaf6" stroke="#b9bfca"/>${tx}${body}${bar}</symbol>`;
+  }
+  const r = id % 13, s = Math.floor(id / 13), col = redSuit(s) ? '#c8283f' : '#1d2029', name = RN[r];
+  const corner = `<text x="6" y="17" font-size="13" font-weight="700" fill="${col}">${name}</text><text x="7" y="30" font-size="12" fill="${col}">${SUITS[s]}</text>`;
+  let g = corner + `<g transform="rotate(180 35 50)">${corner}</g>`;
+  if (r === 0) g += `<text x="35" y="62" font-size="40" text-anchor="middle" fill="${col}">${SUITS[s]}</text>`;
+  else if (r >= 10) g += `<rect x="19" y="25" width="32" height="50" rx="3" fill="none" stroke="${col}" stroke-width="1.2"/><text x="35" y="42" font-size="12" text-anchor="middle" fill="${col}">${SUITS[s]}</text><text x="35" y="60" font-size="24" font-weight="700" text-anchor="middle" fill="${col}">${name}</text>`;
+  else for (const [x, y] of PIPS[r + 1]) g += `<text x="${x}" y="${y}" font-size="12" text-anchor="middle" dominant-baseline="central" fill="${col}">${SUITS[s]}</text>`;
+  return `<symbol id="f${id}" viewBox="0 0 70 100"><rect x="0.5" y="0.5" width="69" height="99" rx="7" fill="#fbfaf6" stroke="#b9bfca"/>${g}</symbol>`;
+}
+function buildDefs() {
+  let d = `<defs><pattern id="cbp" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M0 4L4 0L8 4L4 8Z" fill="none" stroke="#e8a56b" stroke-width="1.3"/></pattern>`;
+  d += `<symbol id="cb" viewBox="0 0 70 100"><rect x="0.5" y="0.5" width="69" height="99" rx="7" fill="#8f2d12" stroke="#b9bfca"/><rect x="6" y="6" width="58" height="88" rx="4" fill="url(#cbp)" stroke="#e8a56b"/><circle cx="35" cy="50" r="12" fill="#8f2d12" stroke="#e8a56b" stroke-width="1.5"/><path d="M32 45l4-2.5V57" fill="none" stroke="#f6e2c8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>`;
+  for (let id = 0; id < 54; id++) d += faceSymbol(id);
+  $('defs').innerHTML = d + '</defs>';
+}
+const cardHTML = (id, up) => `<div class="c3"><svg viewBox="0 0 70 100" aria-hidden="true"><use href="#${up ? 'f' + id : 'cb'}"/></svg></div>`;
+
+// seat position in % of the board (p = 0 is the human, at the bottom)
+function seatPos(p) {
+  if (p === 0) return [50, 70];
+  return SEAT_POS[B.state.n - 1][p - 1];
+}
+const DISC_X = 58;
+// the discard pile: a few cards with a small deterministic tilt
+function addPileCard(id, p) {
+  const i = moves.length;
+  const ox = ((i * 37) % 7 - 3) * 0.5, oy = ((i * 19) % 7 - 3) * 0.5, r = ((i * 23) % 13 - 6) * 1.6;
+  const el = document.createElement('div');
+  el.className = 'pc tilt';
+  el.style.left = (DISC_X + ox) + '%';
+  el.style.top = (46 + oy) + '%';
+  el.style.transform = `translate(-50%, -50%) rotate(${r}deg)`;
+  el.innerHTML = cardHTML(id, true);
+  $('table').appendChild(el);
+  const e = { id, el, ox, oy, r };
+  pileEls.push(e);
+  while (pileEls.length > 5) pileEls.shift().el.remove();
+  if (!reduceMotion() && p !== undefined) {
+    const bw = $('table'), W = bw.clientWidth, H = bw.clientHeight;
+    const [sx, sy] = seatPos(p);
+    const dx = (sx - (DISC_X + ox)) / 100 * W, dy = (sy - (46 + oy)) / 100 * H;
+    el.animate([
+      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(0deg) scale(.8)`, opacity: .9 },
+      { transform: `translate(-50%, -50%) rotate(${r}deg)`, opacity: 1 },
+    ], { duration: 420, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'backwards' });
+  }
+  return e;
+}
+// cards slide from the draw pile to the seat that took them
+function flyDraw(p, n) {
+  if (reduceMotion() || !n) return;
+  const bw = $('table'), W = bw.clientWidth, H = bw.clientHeight, [sx, sy] = seatPos(p);
+  for (let k = 0; k < Math.min(n, 5); k++) {
+    const el = document.createElement('div');
+    el.className = 'pc';
+    el.style.left = '40%';
+    el.innerHTML = cardHTML(0, false);
+    $('table').appendChild(el);
+    const dx = (sx - 40) / 100 * W, dy = (sy - 46) / 100 * H;
+    const a = el.animate([
+      { transform: 'translate(-50%, -50%) scale(1)', opacity: 1 },
+      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.6)`, opacity: 0.2 },
+    ], { duration: 420, delay: k * 90, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'both' });
+    a.onfinish = () => el.remove();
+  }
+}
+function clearTable() { pileEls.forEach(e => e.el.remove()); pileEls = []; }
+
+// ---------- rendering ----------
+function buildSeats() {
+  const box = $('seats');
+  box.textContent = '';
+  seatEls = [];
+  for (let p = 1; p < B.state.n; p++) {
+    const el = document.createElement('div');
+    el.className = 'seat-bar';
+    el.style.setProperty('--c', AI_COLORS[p - 1]);
+    el.innerHTML = '<span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span><div class="who"><span class="name"><span class="nm"></span><span class="sub"></span></span><span class="state"></span></div><div class="count">0</div>';
+    el.querySelector('.nm').textContent = AI_NAMES[p - 1];
+    el.querySelector('.sub').textContent = LEVEL_NAME[level];
+    box.appendChild(el);
+    seatEls[p] = el;
+  }
+}
+function stateText(p) {
+  const S = B.state;
+  if (S.fin.includes(p)) return `${S.fin.indexOf(p) + 1}등 완료`;
+  if (S.elim.includes(p)) return '탈락';
+  if (S.uno === p) return '원카드?';
+  if (S.phase === 'play' && S.turn === p) return p === 0 ? '내 차례' : '생각 중';
+  if (S.hands[p].length === 1) return '한 장 남음';
+  return '';
+}
+function renderSeats() {
+  const S = B.state;
+  for (let p = 1; p < S.n; p++) {
+    const el = seatEls[p], active = S.phase === 'play' && S.turn === p;
+    el.classList.toggle('active', active);
+    el.classList.toggle('thinking', active);
+    el.classList.toggle('out', !S.active[p]);
+    el.classList.toggle('won', S.phase === 'over' && S.ranks[0] === p);
+    el.querySelector('.count').textContent = S.hands[p].length;
+    el.querySelector('.state').textContent = stateText(p);
+  }
+}
+function renderBot() {
+  const S = B.state, active = S.phase === 'play' && S.turn === 0, bar = $('barBot');
+  bar.classList.toggle('active', active);
+  bar.classList.toggle('out', !S.active[0]);
+  bar.classList.toggle('won', S.phase === 'over' && S.ranks[0] === 0);
+  $('cntBot').textContent = S.hands[0].length;
+  $('stateBot').textContent = stateText(0);
+}
+function renderTable() {
+  const S = B.state;
+  $('deckEl').innerHTML = cardHTML(0, false);
+  $('deckCnt').textContent = `${S.deck.length}장`;
+  const sb = $('suitB'), ab = $('atkB'), db = $('dirB');
+  const s = S.suit;
+  sb.classList.toggle('on', s >= 0);
+  if (s >= 0) { sb.textContent = SUITS[s]; sb.style.color = redSuit(s) ? '#d12a45' : '#1d2029'; sb.setAttribute('aria-label', SUIT_NAME[s]); }
+  ab.classList.toggle('on', S.pending > 0);
+  ab.textContent = `+${S.pending}`;
+  db.classList.toggle('on', S.n > 2);
+  db.textContent = S.dir === 1 ? '↻' : '↺';
+}
+// the hand fans along the bottom; playable cards sit a little higher on my turn
+function renderHand() {
+  const box = $('hand'), H = B.state.hands[0], n = H.length;
+  box.textContent = '';
+  const W = box.clientWidth || 340;
+  const cw = Math.max(44, Math.min(74, Math.floor(W / 4.7)));
+  box.style.setProperty('--hcw', cw + 'px');
+  box.style.height = Math.round(cw * 1.43 + 22) + 'px';
+  const stp = n > 1 ? Math.min(cw * 0.55, (W - cw - 4) / (n - 1)) : 0;
+  const x0 = (W - (stp * (n - 1) + cw)) / 2, mid = (n - 1) / 2;
+  const on = canHumanAct();
+  H.forEach((id, i) => {
+    const d = n > 1 ? (i - mid) / Math.max(mid, 1) : 0, ok = on && B.legal(0, id);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'hc' + (ok ? ' ok' : on ? ' no' : '');
+    b.dataset.id = id;
+    b.disabled = !ok;
+    b.setAttribute('aria-label', id >= 52 ? (id === 52 ? 'black joker' : 'colour joker') : `${RN[id % 13]} ${SUIT_NAME[Math.floor(id / 13)]}`);
+    b.style.left = (x0 + i * stp) + 'px';
+    b.style.setProperty('--y', (d * d * 9).toFixed(1) + 'px');
+    b.style.setProperty('--r', (d * 4).toFixed(1) + 'deg');
+    b.style.zIndex = i;
+    b.innerHTML = cardHTML(id, true);
+    b.onclick = () => humanPlay(id);
+    box.appendChild(b);
+  });
+}
+function addBtn(label, fn, primary, cls) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn' + (primary ? ' primary' : '') + (cls ? ' ' + cls : '');
+  b.textContent = label;
+  b.onclick = fn;
+  $('statusBtns').appendChild(b);
+  return b;
+}
+function renderStatus() {
+  if (!started || asking) return;
+  const S = B.state, t = $('statusText'), bt = $('statusBtns');
+  bt.textContent = '';
+  const lead = note ? note + ' · ' : '';
+  if (S.phase === 'over') {
+    const r = S.ranks.indexOf(0) + 1;
+    t.textContent = r === 1 ? '이겼어요!' : `${r}등`;
+    addBtn('다시 하기', newGame, true);
+    return;
+  }
+  if (picking >= 0) {
+    t.textContent = '바꿀 무늬를 고르세요';
+    SUITS.forEach((s, i) => addBtn(s, () => finishPick(i), true, 'suit-btn' + (redSuit(i) ? ' red' : '')));
+    addBtn('취소', () => { picking = -1; renderAll(); });
+    return;
+  }
+  if (S.uno === 0) addBtn('원카드!', humanCall, true);
+  else if (S.uno > 0 && S.active[0]) addBtn('잡기!', humanCatch, true);
+  if (!S.active[0]) {
+    t.textContent = lead + (S.fin.includes(0) ? `${S.fin.indexOf(0) + 1}등 · 나머지 순위 진행 중` : '탈락 · 나머지 순위 진행 중');
+    addBtn('결과 보기', skipRest);
+    return;
+  }
+  if (S.turn === 0) {
+    t.textContent = lead + (S.pending ? `내 차례 · 공격 ${S.pending}장! 막거나 받아요` : '내 차례');
+    const must = S.pending > 0, can = B.legalCards(0).length > 0;
+    const b = addBtn(must ? `${S.pending}장 받기` : '뽑기', humanDraw, !must && !can);
+    b.disabled = !must && can;
+    return;
+  }
+  t.textContent = lead + `${nameOf(S.turn)} 차례`;
+}
+function renderAll() {
+  if (!started) return;
+  renderSeats(); renderBot(); renderTable(); renderHand(); renderStatus();
+}
+function showNote(text) {
+  note = text; renderStatus();
+  const s = seq; setTimeout(() => { if (s === seq && note === text) { note = ''; renderStatus(); } }, 2200);
+}
+function addLog(text, cls) {
+  moves.push(text);
+  const li = document.createElement('li');
+  if (cls) li.className = cls;
+  const n = document.createElement('span'); n.className = 'n'; n.textContent = moves.length;
+  const t = document.createElement('span'); t.className = 't'; t.textContent = text;
+  li.append(n, t);
+  const list = $('moveList');
+  list.append(li);
+  list.scrollTop = list.scrollHeight;
+  $('moveCount').textContent = `${moves.length}수`;
+}
+function renderRecords() {
+  const recs = Records.list('onecard');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, { empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.' });
+}
+
+// ---------- events -> log, animation, notes ----------
+function applyEvents(ev) {
+  for (const e of ev) {
+    if (e.k === 'play') {
+      const parts = [nameOf(e.p), cardName(e.id)];
+      if (e.power) { parts.push(`공격 +${e.power}`); if (e.total > e.power) parts.push(`누적 ${e.total}`); }
+      if (e.fx === 'seven') parts.push(`무늬 ${SUITS[e.suit]}`);
+      if (e.fx === 'jack') parts.push('건너뛰기');
+      if (e.fx === 'queen') parts.push(B.state.n > 2 ? '방향 반대' : '한 번 더');
+      if (e.fx === 'king') parts.push('한 번 더');
+      addLog(parts.join(' · '), e.power ? 'atk' : '');
+      addPileCard(e.id, e.p);
+      if (e.power) showNote(`공격 ${e.total}장!`);
+      else if (e.fx === 'seven') showNote(`무늬 ${SUITS[e.suit]}`);
+      else if (e.fx === 'jack') showNote('건너뛰기');
+      else if (e.fx === 'queen') showNote(B.state.n > 2 ? '방향 반대' : '한 번 더');
+      else if (e.fx === 'king') showNote('한 번 더');
+    } else if (e.k === 'draw') {
+      addLog(`${nameOf(e.p)} · 뽑기 ${e.n}장`, e.atk ? 'atk' : '');
+      flyDraw(e.p, e.n);
+    } else if (e.k === 'out') addLog(`${nameOf(e.p)} · ${e.place}등 완료`);
+    else if (e.k === 'elim') addLog(`${nameOf(e.p)} · 탈락 · 손패 ${e.n}장`, 'atk');
+    else if (e.k === 'call') { addLog(`${nameOf(e.p)} · 원카드!`); showNote(`${nameOf(e.p)} · 원카드!`); }
+    else if (e.k === 'catch') { addLog(`${nameOf(e.by)} · 잡기! · ${nameOf(e.p)} 벌칙 1장`, 'atk'); showNote('원카드 놓침! 벌칙 1장'); }
+  }
+}
+
+// ---------- flow ----------
+function newGame() {
+  bump();
+  asking = false; picking = -1; note = ''; saved = false;
+  B.start(nPlayers, { ...rules, limit }, level);
+  started = true; gameStart = Date.now();
+  moves = [];
+  $('moveList').textContent = '';
+  $('moveCount').textContent = '';
+  clearTable();
+  addPileCard(B.state.top);
+  moves = [];
+  buildSeats();
+  document.body.classList.remove('setup');
+  renderAll();
+  scheduleTurn();
+}
+function toSetup() {
+  bump();
+  started = false; asking = false; picking = -1;
+  clearTable();
+  Setup.enter(() => {
+    $('statusText').textContent = ''; $('statusBtns').textContent = '';
+    $('seats').textContent = '';
+    $('hand').textContent = '';
+    $('moveList').textContent = ''; $('moveCount').textContent = '';
+    renderSetup();
+  });
+}
+function renderSetup() {
+  for (const b of $('countSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === nPlayers));
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+  for (const b of $('limitSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === limit));
+  for (const b of $('ruleSeg').children) b.setAttribute('aria-pressed', String(rules[b.dataset.k]));
+}
+// the seat to move: the human waits for input, an AI plays after a short think
+function scheduleTurn() {
+  renderAll();
+  const S = B.state;
+  if (S.phase === 'over') { finish(); return; }
+  if (S.turn === 0 && S.active[0]) return;
+  let ms = S.active[0] ? 850 + Math.random() * 500 : 220;
+  if (S.active[0] && S.uno === 0) ms += 1500;            // time to say 원카드
+  else if (S.active[0] && S.uno > 0) ms += 700;          // time to catch an AI
+  step(ms, aiTurn);
+}
+function aiTurn() {
+  const S = B.state, p = S.turn;
+  if (S.phase !== 'play' || p === 0 && S.active[0]) return;
+  applyEvents(B.aiStep(p));
+  scheduleTurn();
+}
+function humanPlay(id) {
+  if (!canHumanAct() || !B.legal(0, id)) return;
+  if (id % 13 === 6 && id < 52 && rules.seven) { picking = id; renderAll(); return; }
+  doPlay(id, null);
+}
+function finishPick(suit) {
+  const id = picking; picking = -1;
+  if (id >= 0 && canHumanAct()) doPlay(id, suit);
+}
+function doPlay(id, suit) {
+  bump();
+  applyEvents(B.play(0, id, suit));
+  scheduleTurn();
+}
+function humanDraw() {
+  if (!canHumanAct()) return;
+  const S = B.state;
+  if (!S.pending && B.legalCards(0).length) return;
+  bump();
+  applyEvents(B.draw(0));
+  scheduleTurn();
+}
+function humanCall() {
+  if (B.callUno(0)) { applyEvents([{ k: 'call', p: 0 }]); renderAll(); }
+}
+function humanCatch() {
+  if (!started || B.state.phase !== 'play') return;
+  const ev = B.catchUno(0);
+  if (ev.length) { applyEvents(ev); renderAll(); if (B.state.phase === 'over') { bump(); finish(); } }
+}
+// the human is out: play the rest at once
+function skipRest() {
+  bump();
+  let guard = 0;
+  while (B.state.phase === 'play' && guard++ < 5000) applyEvents(B.aiStep(B.state.turn));
+  renderAll();
+  finish();
+}
+function finish() {
+  if (saved) { renderAll(); return; }
+  saved = true;
+  const place = B.state.ranks.indexOf(0) + 1;
+  Records.save({
+    game: 'onecard', mode: 'ai', level, you: 1, result: place === 1 ? 'win' : 'loss', reason: `${place}등`,
+    moveCount: moves.length, moves: moves.slice(), durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  renderAll();
+  renderRecords();
+}
+// 새 게임 mid-game asks first (the dialog is fx.js's, driven by the status text)
+function askNew() {
+  if (!started || B.state.phase === 'over') { toSetup(); return; }
+  asking = true;
+  $('statusText').textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+  $('statusBtns').textContent = '';
+  addBtn('취소', () => { asking = false; renderAll(); });
+  addBtn('새 게임', () => { asking = false; newGame(); }, true);
+}
+
+$('newBtn').onclick = askNew;
+$('startBtn').onclick = () => Setup.leave(newGame);
+$('countSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v) return; nPlayers = v; store.set('players', v); renderSetup(); };
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); renderSetup(); };
+$('limitSeg').onclick = e => { const v = e.target.dataset?.v; if (v === undefined) return; limit = +v; store.set('limit', v); renderSetup(); };
+$('ruleSeg').onclick = e => { const k = e.target.dataset?.k; if (!k) return; rules[k] = !rules[k]; store.set('rules', JSON.stringify(rules)); renderSetup(); };
+addEventListener('resize', () => { if (started) renderHand(); });
+
+buildDefs();
+renderSetup();
+renderRecords();
+</script>
+<script>
+// English for this page's own strings (web/onecard.en.json). i18n.js only reads ../en.json, so this small pass
+// does the page's strings and falls back to I18n.t for shared ones. Korean text in <script> is never touched.
+(() => {
+  if (!window.I18n || I18n.lang !== 'en') return;
+  const HG = /[가-힣]/, exact = new Map(), tpls = [], ATTRS = ['title', 'aria-label'];
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const tr = core => {
+    if (exact.has(core)) return exact.get(core);
+    for (const p of tpls) {
+      const m = core.match(p.re); if (!m) continue;
+      const vals = {}; p.order.forEach((n, i) => { vals[n] = t(m[i + 1]); });
+      return p.v.replace(/\{(\d+)\}/g, (_, n) => vals[n] ?? '');
+    }
+  };
+  function t(s) {
+    if (!s || !HG.test(s)) return s;
+    const lead = s.match(/^\s*/)[0], trail = s.match(/\s*$/)[0], core = s.trim();
+    let r = tr(core);
+    if (r === undefined && core.includes(' · ')) {
+      const src = core.split(' · '), parts = src.map(t);
+      if (parts.some((x, i) => x !== src[i])) r = parts.join(' · ');
+    }
+    if (r === undefined) { const v = I18n.t(core); if (v !== core) r = v; }
+    return r === undefined ? s : lead + r + trail;
+  }
+  function fix(n) {
+    if (n.nodeType === 3) {
+      if (HG.test(n.data) && !n.parentElement?.closest('script, style')) { const v = t(n.data); if (v !== n.data) n.data = v; }
+    } else if (n.nodeType === 1) {
+      for (const a of ATTRS) { const v = n.getAttribute(a); if (v && HG.test(v)) { const w = t(v); if (w !== v) n.setAttribute(a, w); } }
+    }
+  }
+  function all(root) {
+    fix(root);
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    for (let c; (c = w.nextNode());) fix(c);
+  }
+  function run() {
+    all(document.body);
+    if (HG.test(document.title)) document.title = t(document.title);
+    new MutationObserver(ms => {
+      for (const m of ms) {
+        if (m.type === 'childList') for (const a of m.addedNodes) all(a);
+        else fix(m.target);
+      }
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+  }
+  const glued = (s, i) => /[가-힣]/.test(s[i] || '');
+  fetch(new URL('../onecard.en.json', location.href)).then(r => r.json()).then(d => {
+    for (const [k, v] of Object.entries(d)) {
+      if (!/\{\d+\}/.test(k)) { exact.set(k, v); continue; }
+      if (!HG.test(k.replace(/\{\d+\}/g, ''))) continue;
+      const order = [];
+      const src = esc(k).replace(/\\\{(\d+)\\\}/g, (m, n, i, str) => {
+        order.push(+n);
+        return glued(str, i + m.length) || glued(str, i - 1) ? '([^\\s\\uac00-\\ud7a3]+?)' : '(.+?)';
+      });
+      tpls.push({ re: new RegExp('^' + src + '$'), order, v });
+    }
+  }).catch(() => {}).then(() => { if (document.body) run(); else addEventListener('DOMContentLoaded', run, { once: true }); });
+})();
+</script>
+</body>
+</html>
