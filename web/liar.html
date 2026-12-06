@@ -1,0 +1,636 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>라이어 게임</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js"></script>
+<script src="../records.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%2314595a'/%3E%3Ccircle cx='20' cy='28' r='7' fill='%23f1ead8'/%3E%3Cpath d='M9 50C9 40 14 37 20 37S31 40 31 50Z' fill='%23f1ead8'/%3E%3Ccircle cx='44' cy='28' r='7' fill='%23f1ead8'/%3E%3Cpath d='M33 50C33 40 38 37 44 37S55 40 55 50Z' fill='%23f1ead8'/%3E%3Crect x='24' y='8' width='16' height='14' rx='6' fill='%23f2a93b'/%3E%3Cpath d='M30 22L32 26L34 22Z' fill='%23f2a93b'/%3E%3C/svg%3E">
+<style>
+/* party-game specific only: generic chrome lives in ../common.css */
+.app, .app > * { min-width: 0; }
+.app { max-width: 640px; display: flex; flex-direction: column; gap: 12px; }
+@media (min-width: 900px) { .app { display: flex; max-width: 640px; } .app > header { grid-column: auto; } }
+.hdr-acts + .lang-btn { margin-left: 0; }
+header .tabs { flex: none; }
+#stage { display: flex; flex-direction: column; gap: 14px; min-height: 340px; }
+.sec { display: flex; flex-direction: column; gap: 10px; }
+.sec h2 { margin: 0; font-size: var(--fs-lg); font-weight: 800; letter-spacing: -.01em; }
+.sec h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; }
+.dim { color: var(--dim); font-size: var(--fs-sm); margin: 0; }
+.center { text-align: center; }
+.grow { flex: 1; }
+.btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.btns .btn { flex: 1 1 140px; }
+.who-big { font-size: 30px; font-weight: 800; letter-spacing: -.02em; overflow-wrap: anywhere; line-height: 1.2; }
+.chip-cat { display: inline-flex; align-items: center; gap: 6px; align-self: center; padding: 4px 12px; border-radius: 99px; background: var(--surface-2); font-weight: 700; font-size: var(--fs-md); }
+.chip-cat b { color: var(--dim); font-weight: 600; font-size: var(--fs-sm); }
+
+/* setup */
+.names { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.names label { display: flex; align-items: center; gap: 8px; background: var(--surface-2); border-radius: var(--r-md); padding: 0 10px; min-height: 44px; }
+.names label i { font-style: normal; font-weight: 800; color: var(--dim); font-size: var(--fs-sm); width: 1.4em; text-align: center; flex: none; }
+.names input { border: 0; background: transparent; font: inherit; font-weight: 600; color: var(--ink); width: 100%; min-height: 40px; outline: none; }
+.names label:focus-within { box-shadow: 0 0 0 2px var(--p1); }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field > .lbl { width: auto; }
+.seg.wrap { flex-wrap: wrap; }
+.seg.wrap button { flex: 1 1 52px; }
+select.sel { width: 100%; min-height: 44px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; padding: 0 12px; }
+.switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: var(--r-md); background: var(--surface-2); cursor: pointer; }
+.switch b { font-weight: 700; display: block; }
+.switch small { color: var(--dim); font-size: var(--fs-sm); display: block; line-height: 1.35; }
+.switch input { appearance: none; width: 46px; height: 28px; border-radius: 99px; background: color-mix(in srgb, var(--dim) 45%, transparent); position: relative; flex: none; cursor: pointer; transition: background .18s; }
+.switch input::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .18s var(--ease-out); box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+.switch input:checked { background: var(--p1); }
+.switch input:checked::after { transform: translateX(18px); }
+.switch input:focus-visible { outline: 2px solid var(--p1); outline-offset: 2px; }
+
+/* cover + card */
+.cover { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 300px; padding: 20px 14px; border-radius: var(--r-xl); border: 2px dashed var(--line); background: var(--surface-2); text-align: center; }
+.cover .pass { font-weight: 700; color: var(--dim); }
+.cover svg { width: 64px; height: 64px; }
+.card-wrap { perspective: 900px; align-self: center; width: min(300px, 88%); }
+.rcard { aspect-ratio: 3 / 4; border-radius: 20px; padding: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center;
+  background: linear-gradient(160deg, #1c6f70, #14595a); color: #f6f2e4; box-shadow: var(--shadow-lg); border: 3px solid #f6f2e4; animation: flipIn .45s var(--ease-out); }
+.rcard.liar { background: linear-gradient(160deg, #c2402f, #8e2a22); }
+.rcard small { opacity: .8; font-weight: 600; letter-spacing: .02em; }
+.rcard .word { font-size: 34px; font-weight: 800; line-height: 1.15; overflow-wrap: anywhere; letter-spacing: -.02em; }
+.rcard .note { font-size: var(--fs-sm); opacity: .88; font-weight: 600; max-width: 18em; }
+@keyframes flipIn { from { transform: rotateY(90deg); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .rcard { animation: none; } }
+
+/* players list + timer */
+.plist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.plist li { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 12px; border-radius: var(--r-md); background: var(--surface-2); border: 2px solid transparent; }
+.plist li.now { border-color: var(--p1); background: var(--p1-soft); }
+.plist li.done { opacity: .7; }
+.plist .no { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); font-weight: 800; font-size: var(--fs-sm); flex: none; }
+.plist .nm { font-weight: 700; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plist .tx { flex: 1; color: var(--dim); font-size: var(--fs-md); overflow-wrap: anywhere; }
+.plist .pt { font-weight: 800; font-variant-numeric: tabular-nums; }
+.timer { align-self: center; min-width: 96px; height: 56px; padding: 0 18px; border-radius: 16px; background: var(--surface-2); display: grid; place-items: center; font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; transition: background .2s, color .2s; }
+.timer.warn { background: var(--p2-soft); color: var(--p2); }
+.timer.off { display: none; }
+
+/* choices */
+.pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+.pick button { min-height: 52px; border-radius: var(--r-md); border: 2px solid var(--line); background: var(--surface); font-weight: 700; cursor: pointer; padding: 6px 10px; overflow-wrap: anywhere; }
+.pick button[aria-pressed="true"] { border-color: var(--p1); background: var(--p1-soft); color: var(--p1); }
+.pick button:disabled { opacity: .4; cursor: default; }
+.words { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; max-height: 260px; overflow: auto; overscroll-behavior: contain; padding: 2px; }
+.words button { min-height: 44px; font-size: var(--fs-md); }
+.inp { width: 100%; min-height: 48px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; padding: 0 14px; }
+.inp:focus-visible { outline: 2px solid var(--p1); outline-offset: 1px; }
+.counter { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.counter button { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 22px; font-weight: 800; cursor: pointer; }
+.counter output { min-width: 2em; text-align: center; font-weight: 800; font-size: 20px; font-variant-numeric: tabular-nums; }
+
+/* result */
+.verdict { word-break: keep-all; padding: 14px; border-radius: var(--r-lg); text-align: center; font-weight: 800; font-size: var(--fs-lg); }
+.verdict.good { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+.verdict.bad { background: var(--p2-soft); color: var(--p2); }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; }
+.facts dt { color: var(--dim); font-weight: 600; font-size: var(--fs-md); }
+.facts dd { margin: 0; font-weight: 800; overflow-wrap: anywhere; }
+.bar { height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; flex: 1; min-width: 40px; }
+.bar i { display: block; height: 100%; background: var(--p2); }
+.delta { color: var(--ok); font-weight: 800; font-variant-numeric: tabular-nums; min-width: 2.4em; text-align: right; }
+.rank1 .no { background: #f2a93b; color: #1b1b1b; }
+.status-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--fs-sm); color: var(--dim); font-weight: 700; }
+.status-bar b { color: var(--ink); }
+
+/* how to play: illustrated steps */
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; counter-reset: s; }
+.steps li { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); color: var(--ink); }
+.steps svg { width: 64px; height: 64px; flex: none; }
+.steps b { display: block; font-weight: 800; margin-bottom: 2px; font-size: var(--fs-base); }
+.steps b::before { counter-increment: s; content: counter(s); display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--ink); color: var(--bg); font-size: 12px; margin-right: 7px; vertical-align: 1px; }
+.steps span { color: var(--dim); font-size: var(--fs-md); line-height: 1.4; display: block; }
+.pts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.pts div { flex: 1 1 120px; background: var(--surface-2); border-radius: var(--r-md); padding: 8px 10px; font-size: var(--fs-sm); color: var(--dim); font-weight: 600; }
+.pts b { display: block; font-size: var(--fs-lg); color: var(--ink); font-weight: 800; }
+.rec-line { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); }
+.rec-line:first-child { border-top: 0; }
+.rec-line b { font-weight: 800; }
+.rec-line small { color: var(--dim); }
+</style>
+</head>
+<body style="--vt-icon: icon-liar; --vt-title: title-liar">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#14595a"/><circle cx="20" cy="28" r="7" fill="#f1ead8"/><path d="M9 50C9 40 14 37 20 37S31 40 31 50Z" fill="#f1ead8"/><circle cx="44" cy="28" r="7" fill="#f1ead8"/><path d="M33 50C33 40 38 37 44 37S55 40 55 50Z" fill="#f1ead8"/><rect x="24" y="8" width="16" height="14" rx="6" fill="#f2a93b"/><path d="M30 22L32 26L34 22Z" fill="#f2a93b"/></svg></a>
+    <h1>라이어 게임</h1>
+    <div class="tabs" role="tablist"><button role="tab" id="tabLocal" aria-selected="true" title="한 기기로 돌려가며 하기">한 기기</button></div>
+    <div class="hdr-acts" id="hdrActs"></div>
+  </header>
+  <main class="panel" id="stage" aria-live="polite"></main>
+</div>
+
+<script>
+/* BEGIN ENGINE */
+// Rules only: no DOM, no timers. rand() supplies randomness (tests pass a seeded one).
+// Words are Korean; the optional en(ko) lookup (liar.en.json in the page) gives English for guesses. The engine keeps the public state in S; what only the dealer may know
+// (the word, who the liar is) lives in `secret` and enters S through the moves tally / verdict.
+const LIAR_CATS = [
+  { id: 'food', ko: '음식', w: ['김치찌개', '비빔밥', '불고기', '떡볶이', '김밥', '라면', '냉면', '삼겹살', '치킨', '피자', '햄버거', '스파게티', '초밥', '짜장면', '짬뽕', '탕수육', '만두', '순두부찌개', '갈비탕', '삼계탕', '칼국수', '잡채', '오므라이스', '돈가스', '샌드위치', '샐러드', '스테이크', '카레', '우동', '부대찌개', '곱창', '닭갈비', '쌀국수'] },
+  { id: 'animal', ko: '동물', w: ['사자', '호랑이', '코끼리', '기린', '원숭이', '펭귄', '토끼', '강아지', '고양이', '거북이', '돌고래', '고래', '상어', '악어', '곰', '늑대', '여우', '다람쥐', '하마', '코뿔소', '판다', '캥거루', '오리', '독수리', '부엉이', '뱀', '개구리', '문어', '낙타', '얼룩말', '사슴', '박쥐', '앵무새'] },
+  { id: 'place', ko: '장소', w: ['학교', '병원', '도서관', '공원', '놀이공원', '영화관', '경찰서', '소방서', '은행', '시장', '공항', '기차역', '해변', '산', '동물원', '수영장', '편의점', '백화점', '노래방', 'PC방', '카페', '미용실', '목욕탕', '교회', '사찰', '박물관', '미술관', '약국', '주유소', '세탁소', '헬스장', '캠핑장', '스키장', '놀이터', '호텔'] },
+  { id: 'job', ko: '직업', w: ['의사', '간호사', '경찰관', '소방관', '선생님', '요리사', '가수', '배우', '화가', '작가', '변호사', '판사', '군인', '조종사', '우주비행사', '농부', '어부', '기자', '프로그래머', '디자이너', '미용사', '택시 기사', '약사', '수의사', '과학자', '건축가', '마술사', '사진작가', '개그맨', '운동선수', '은행원', '청소부', '유튜버', '목수'] },
+  { id: 'genre', ko: '영화 장르', w: ['코미디', '공포', '로맨스', '액션', 'SF', '판타지', '스릴러', '다큐멘터리', '애니메이션', '뮤지컬', '전쟁', '범죄', '미스터리', '사극', '서부극', '재난', '가족', '드라마', '모험', '느와르', '좀비물', '슈퍼히어로', '첩보', '스포츠 영화', '법정물', '로드무비', '무협', '블록버스터', '독립영화', '하이틴', '고전 영화', '괴수 영화', '서스펜스'] },
+  { id: 'sport', ko: '스포츠', w: ['축구', '야구', '농구', '배구', '테니스', '탁구', '배드민턴', '골프', '수영', '마라톤', '태권도', '유도', '복싱', '씨름', '양궁', '스키', '스노보드', '스케이트', '컬링', '럭비', '핸드볼', '체조', '역도', '펜싱', '사격', '승마', '서핑', '볼링', '당구', '클라이밍', '요가', '하키', '다이빙', '사이클', '조정'] },
+  { id: 'thing', ko: '물건', w: ['우산', '안경', '시계', '가방', '지갑', '열쇠', '칫솔', '거울', '가위', '연필', '공책', '냉장고', '텔레비전', '선풍기', '청소기', '이불', '베개', '의자', '책상', '컵', '숟가락', '젓가락', '냄비', '프라이팬', '리모컨', '충전기', '이어폰', '마우스', '카메라', '풍선', '양초', '달력', '손전등', '망치', '빗'] },
+  { id: 'country', ko: '나라', w: ['한국', '일본', '중국', '미국', '영국', '프랑스', '독일', '이탈리아', '스페인', '러시아', '캐나다', '브라질', '호주', '인도', '태국', '베트남', '이집트', '멕시코', '터키', '그리스', '스위스', '네덜란드', '스웨덴', '아르헨티나', '필리핀', '인도네시아', '몽골', '뉴질랜드', '포르투갈', '남아프리카공화국', '사우디아라비아', '페루', '노르웨이'] },
+  { id: 'fruit', ko: '과일', w: ['사과', '바나나', '포도', '딸기', '수박', '참외', '귤', '오렌지', '복숭아', '배', '감', '자두', '체리', '키위', '망고', '파인애플', '레몬', '블루베리', '멜론', '석류', '아보카도', '코코넛', '대추', '무화과', '살구', '라임', '자몽', '파파야', '리치', '용과', '두리안', '유자', '매실'] },
+  { id: 'vehicle', ko: '탈것', w: ['자전거', '오토바이', '자동차', '버스', '지하철', '기차', 'KTX', '비행기', '헬리콥터', '선박', '요트', '잠수함', '열기구', '로켓', '택시', '트럭', '구급차', '소방차', '경찰차', '트랙터', '킥보드', '스케이트보드', '케이블카', '모노레일', '유람선', '카누', '인력거', '마차', '썰매', '롤러코스터', '포클레인', '낙하산', '우주선', '탱크'] },
+  { id: 'instrument', ko: '악기', w: ['피아노', '기타', '바이올린', '첼로', '드럼', '플루트', '클라리넷', '트럼펫', '색소폰', '하모니카', '오르간', '하프', '실로폰', '탬버린', '리코더', '우쿨렐레', '가야금', '거문고', '해금', '장구', '꽹과리', '대금', '피리', '트롬본', '튜바', '오보에', '비올라', '콘트라베이스', '심벌즈', '아코디언', '마림바', '캐스터네츠', '트라이앵글'] },
+  { id: 'veggie', ko: '채소', w: ['당근', '감자', '고구마', '양파', '마늘', '대파', '배추', '양배추', '무', '오이', '호박', '가지', '토마토', '시금치', '상추', '깻잎', '브로콜리', '콩나물', '고추', '피망', '옥수수', '버섯', '파프리카', '쑥갓', '미나리', '도라지', '연근', '우엉', '샐러리', '아스파라거스', '콜리플라워', '부추', '비트'] },
+  { id: 'snack', ko: '간식', w: ['아이스크림', '초콜릿', '과자', '사탕', '젤리', '껌', '팝콘', '도넛', '케이크', '쿠키', '마카롱', '붕어빵', '호떡', '핫도그', '감자튀김', '와플', '팥빙수', '떡', '뻥튀기', '약과', '츄러스', '크루아상', '푸딩', '요거트', '컵라면', '삼각김밥', '어묵', '군고구마', '닭강정', '타코야키', '호두과자', '마시멜로', '쥐포'] },
+  { id: 'cloth', ko: '옷', w: ['티셔츠', '청바지', '치마', '원피스', '코트', '패딩', '후드티', '양말', '운동화', '슬리퍼', '장갑', '목도리', '모자', '넥타이', '정장', '한복', '수영복', '잠옷', '교복', '우비', '비니', '반바지', '레깅스', '스웨터', '조끼', '앞치마', '벨트', '부츠', '샌들', '하이힐', '선글라스', '마스크', '귀마개', '점퍼'] },
+];
+const LIAR_PTS = { escape: 3, guess: 2, catch: 1 };   // liar not caught / caught but guessed the word / each other player when the liar is caught and misses
+
+function LiarGame(rand, en = s => s) {
+  const S = {};
+  let secret = null;   // { cat, wi, fi, liar } known to the dealer only
+  const norm = s => String(s == null ? '' : s).toLowerCase().replace(/[\s·.,!?'"’\-_/()]/g, '');
+  function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+  function reset() {
+    Object.assign(S, { phase: 'none', n: 0, names: [], cfg: { rounds: 3, fool: false, cat: -1 }, round: 0, scores: [], bag: [], lastLiar: -1,
+      cat: -1, order: [], hi: 0, hints: [], counts: [], accused: -1, caught: false, liar: -1, wi: -1, fi: -1, guess: '', ok: false, delta: [], outcome: '', log: [] });
+    secret = null;
+  }
+  reset();
+
+  // the liar of each round is drawn from a shuffled bag: everybody is the liar once before anybody is twice
+  function drawLiar() {
+    if (!S.bag.length) {
+      S.bag = shuffle([...Array(S.n).keys()]);
+      if (S.n > 1 && S.bag[S.bag.length - 1] === S.lastLiar) { const j = Math.floor(rand() * (S.bag.length - 1)); [S.bag[S.bag.length - 1], S.bag[j]] = [S.bag[j], S.bag[S.bag.length - 1]]; }
+    }
+    return S.bag.pop();
+  }
+  const cardFor = (sec, seat) => seat === sec.liar
+    ? (sec.fi >= 0 ? { role: 'fool', cat: sec.cat, wi: sec.fi } : { role: 'liar', cat: sec.cat })
+    : { role: 'word', cat: sec.cat, wi: sec.wi };
+
+  // dealer side: pick category, word, liar and who starts. Returns the public move plus every seat's private card.
+  function deal() {
+    const cat = S.cfg.cat >= 0 && S.cfg.cat < LIAR_CATS.length ? S.cfg.cat : Math.floor(rand() * LIAR_CATS.length);
+    const len = LIAR_CATS[cat].w.length;
+    const wi = Math.floor(rand() * len);
+    let fi = -1;
+    if (S.cfg.fool) { fi = Math.floor(rand() * (len - 1)); if (fi >= wi) fi++; }
+    const liar = drawLiar();
+    secret = { cat, wi, fi, liar };
+    const start = Math.floor(rand() * S.n);
+    return { move: { k: 'round', cat, start }, cards: Array.from({ length: S.n }, (_, s) => cardFor(secret, s)), secret };
+  }
+  const setSecret = s => { secret = s; };
+  const getSecret = () => secret;
+  const wordOf = (cat, wi) => LIAR_CATS[cat].w[wi];
+  function checkGuess(text, cat, wi) {
+    const g = norm(text); if (!g) return false;
+    const w = LIAR_CATS[cat].w[wi];
+    return g === norm(w) || g === norm(en(w));
+  }
+  // counts[i] = votes against seat i. The most voted seat is accused; a tie accuses nobody.
+  function accusedOf(counts) {
+    let best = -1, top = 0, tie = false;
+    counts.forEach((c, i) => { if (c > top) { top = c; best = i; tie = false; } else if (c === top && c > 0) tie = true; });
+    return tie ? -1 : best;
+  }
+  const countVotes = (votes, n) => { const c = Array(n).fill(0); for (const v of votes) if (v >= 0 && v < n) c[v]++; return c; };
+  function tallyMove(counts) {
+    if (!secret) throw new Error('no secret');
+    const accused = accusedOf(counts), caught = accused === secret.liar;
+    const m = { k: 'tally', counts: counts.slice(), liar: secret.liar };
+    if (!caught) { m.wi = secret.wi; m.fi = secret.fi; }
+    return m;
+  }
+  function verdictMove(text) {
+    if (!secret) throw new Error('no secret');
+    return { k: 'verdict', guess: String(text || '').slice(0, 40), ok: checkGuess(text, secret.cat, secret.wi), wi: secret.wi, fi: secret.fi };
+  }
+  function award(delta, outcome) { S.delta = delta; S.outcome = outcome; delta.forEach((d, i) => { S.scores[i] += d; }); }
+
+  // the reducer every client runs. Returns false for a move that is illegal now.
+  function apply(m) {
+    if (!m || typeof m !== 'object') return false;
+    switch (m.k) {
+      case 'match': {
+        const n = m.n | 0; if (n < 3 || n > 10) return false;
+        reset();
+        S.n = n; S.names = Array.from({ length: n }, (_, i) => String((m.names || [])[i] || '').slice(0, 12) || '#' + (i + 1));
+        const c = m.cfg || {};
+        S.cfg = { rounds: [1, 3, 5, 8].includes(c.rounds) ? c.rounds : 3, fool: !!c.fool, cat: Number.isInteger(c.cat) && c.cat >= 0 && c.cat < LIAR_CATS.length ? c.cat : -1 };
+        S.scores = Array(n).fill(0); S.phase = 'idle';
+        break;
+      }
+      case 'round': {
+        if (S.phase !== 'idle' || !(m.cat >= 0 && m.cat < LIAR_CATS.length) || !(m.start >= 0 && m.start < S.n)) return false;
+        S.round++; S.cat = m.cat; S.order = Array.from({ length: S.n }, (_, i) => (m.start + i) % S.n);
+        Object.assign(S, { hi: 0, hints: [], counts: Array(S.n).fill(0), accused: -1, caught: false, liar: -1, wi: -1, fi: -1, guess: '', ok: false, delta: Array(S.n).fill(0), outcome: '' });
+        S.phase = 'reveal';
+        break;
+      }
+      case 'go': if (S.phase !== 'reveal') return false; S.phase = 'hints'; break;
+      case 'hint': {
+        if (S.phase !== 'hints' || S.order[S.hi] !== m.s) return false;
+        S.hints.push({ s: m.s, t: String(m.t || '').slice(0, 60) });
+        if (++S.hi >= S.order.length) S.phase = 'discuss';
+        break;
+      }
+      case 'tovote': if (S.phase !== 'discuss') return false; S.phase = 'vote'; break;
+      case 'tally': {
+        if (S.phase !== 'vote' || !Array.isArray(m.counts) || m.counts.length !== S.n || !(m.liar >= 0 && m.liar < S.n)) return false;
+        S.counts = m.counts.map(c => c | 0); S.liar = m.liar;
+        S.accused = accusedOf(S.counts); S.caught = S.accused === S.liar;
+        if (S.caught) { S.phase = 'guess'; break; }
+        if (!(m.wi >= 0)) return false;
+        S.wi = m.wi; S.fi = m.fi >= 0 ? m.fi : -1;
+        award(Array.from({ length: S.n }, (_, i) => i === S.liar ? LIAR_PTS.escape : 0), 'escape');
+        S.phase = 'result';
+        break;
+      }
+      case 'verdict': {
+        if (S.phase !== 'guess' || !(m.wi >= 0)) return false;
+        S.wi = m.wi; S.fi = m.fi >= 0 ? m.fi : -1; S.guess = m.guess || ''; S.ok = !!m.ok;
+        award(Array.from({ length: S.n }, (_, i) => S.ok ? (i === S.liar ? LIAR_PTS.guess : 0) : (i === S.liar ? 0 : LIAR_PTS.catch)), S.ok ? 'guess' : 'caught');
+        S.phase = 'result';
+        break;
+      }
+      case 'next': {
+        if (S.phase !== 'result') return false;
+        S.phase = S.round >= S.cfg.rounds ? 'over' : 'idle';
+        S.lastLiar = S.liar;
+        break;
+      }
+      default: return false;
+    }
+    S.log.push(m);
+    return true;
+  }
+  const winners = () => { const m = Math.max(...S.scores); return S.scores.map((s, i) => s === m ? i : -1).filter(i => i >= 0); };
+  return { state: S, reset, deal, apply, tallyMove, verdictMove, checkGuess, accusedOf, countVotes, cardFor, setSecret, getSecret, wordOf, winners, shuffle };
+}
+if (typeof module !== 'undefined') module.exports = { LiarGame, LIAR_CATS, LIAR_PTS };
+/* END ENGINE */
+
+// ---------- app ----------
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return localStorage.getItem('liar-' + k) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('liar-' + k, v); } catch {} },
+};
+const EN = window.I18n && I18n.lang === 'en';
+const tr = s => (window.I18n ? I18n.t(s) : s);
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const catName = c => tr(LIAR_CATS[c].ko);
+const wordName = (c, wi) => tr(LIAR_CATS[c].w[wi]);
+const defName = i => tr('플레이어') + ' ' + (i + 1);
+
+// tiny DOM builder: h('div.cls', {attr}, child, ...). Strings become text nodes (names are never parsed as HTML).
+function h(sel, attrs, ...kids) {
+  const [tag, ...cls] = sel.split('.');
+  const el = document.createElement(tag || 'div');
+  if (cls.length) el.className = cls.join(' ');
+  if (attrs) for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'on') for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);
+    else if (k === 'html') el.innerHTML = v;
+    else if (k in el && k !== 'list') el[k] = v; else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(c));
+  return el;
+}
+const nameEl = n => h('span', { 'data-no-i18n': '' }, n);
+const btn = (label, fn, cls) => h('button.btn' + (cls ? '.' + cls : ''), { type: 'button', on: { click: fn } }, label);
+
+const G = LiarGame(Math.random, s => tr(s));
+const S = G.state;
+let cfg = { n: +store.get('n', '4'), names: [], rounds: +store.get('rounds', '3'), fool: store.get('fool', '0') === '1', cat: +store.get('cat', '-1'), hintT: +store.get('hintT', '20'), discT: +store.get('discT', '90') };
+try { cfg.names = JSON.parse(store.get('names', '[]')); } catch { cfg.names = []; }
+if (!(cfg.n >= 3 && cfg.n <= 10)) cfg.n = 4;
+if (![1, 3, 5, 8].includes(cfg.rounds)) cfg.rounds = 3;
+if (!(cfg.cat >= -1 && cfg.cat < LIAR_CATS.length)) cfg.cat = -1;
+if (![0, 10, 20, 30, 60].includes(cfg.hintT)) cfg.hintT = 20;
+if (![0, 60, 90, 120, 180].includes(cfg.discT)) cfg.discT = 90;
+const saveCfg = () => { store.set('n', cfg.n); store.set('rounds', cfg.rounds); store.set('fool', cfg.fool ? '1' : '0'); store.set('cat', cfg.cat); store.set('hintT', cfg.hintT); store.set('discT', cfg.discT); store.set('names', JSON.stringify(cfg.names)); };
+const nm = s => S.names[s];
+
+let seq = 0;                // a transition bumps seq; stale timers check it
+let ui = { v: 'setup' };     // current local sub-view state
+let timerIv = 0, matchStart = 0;
+const cancelTimer = () => { clearInterval(timerIv); timerIv = 0; };
+function bump() { seq++; cancelTimer(); }
+
+// ---------- countdown ----------
+function timerEl(sec, onEnd) {
+  const el = h('div.timer' + (sec ? '' : '.off'), { role: 'timer' });
+  if (!sec) return el;
+  let left = sec;
+  const paint = () => { el.textContent = String(Math.floor(left / 60)) + ':' + String(left % 60).padStart(2, '0'); el.classList.toggle('warn', left <= 5); };
+  paint();
+  const my = seq;
+  cancelTimer();
+  timerIv = setInterval(() => {
+    if (my !== seq) { clearInterval(timerIv); return; }
+    left--; paint();
+    if (left <= 0) { cancelTimer(); try { Fx.sound.play('move'); } catch {} navigator.vibrate?.(60); onEnd(); }
+  }, 1000);
+  return el;
+}
+
+// ---------- shared pieces ----------
+const stage = () => $('stage');
+function put(...nodes) { stage().replaceChildren(...nodes); window.scrollTo?.({ top: 0 }); }
+function head(titleText, subtitle) {
+  return [h('h2', null, titleText), subtitle ? h('p.dim', null, subtitle) : null];
+}
+function statusBar() {
+  return h('div.status-bar', null, h('span', null, tr('라운드') + ' ', h('b', null, `${S.round}/${S.cfg.rounds}`)), h('span', null, catChip()));
+}
+function catChip() { return h('span.chip-cat', null, h('b', null, tr('주제')), catName(S.cat)); }
+function board(extra) {
+  const order = [...S.names.keys()].sort((a, b) => S.scores[b] - S.scores[a]);
+  return h('ul.plist', null, order.map((s, r) => h('li' + (S.scores[s] === S.scores[order[0]] && S.scores[s] > 0 ? '.rank1' : ''), null,
+    h('span.no', null, r + 1), h('span.nm', null, nameEl(nm(s))), extra ? extra(s) : h('span.tx'), h('span.pt', null, tr('{0}점').replace('{0}', S.scores[s])))));
+}
+function coverView(name, who, label, onTap, icon) {
+  return h('div.cover', null,
+    h('p.pass', null, tr('다음 사람에게 넘기세요')),
+    h('div.who-big', null, nameEl(name)),
+    h('div', { html: icon || '<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="18" y="6" width="28" height="52" rx="6" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="32" cy="50" r="2.5" fill="currentColor"/><path d="M26 22h12M26 30h8" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>' }),
+    btn(label, onTap, 'primary.big'),
+    who ? h('p.dim', null, who) : null);
+}
+
+// ---------- setup ----------
+function viewSetup() {
+  bump(); ui = { v: 'setup' };
+  while (cfg.names.length < 10) cfg.names.push('');
+  const inputs = h('div.names');
+  const paintNames = () => {
+    inputs.replaceChildren(...Array.from({ length: cfg.n }, (_, i) => h('label', null, h('i', null, i + 1),
+      h('input', { type: 'text', maxLength: 12, value: cfg.names[i] || '', placeholder: defName(i), 'aria-label': tr('이름') + ' ' + (i + 1), autocomplete: 'off', on: { input: e => { cfg.names[i] = e.target.value; saveCfg(); } } }))));
+  };
+  const seg = (items, get, set, cls) => {
+    const el = h('div.seg' + (cls ? '.' + cls : ''));
+    const paint = () => el.replaceChildren(...items.map(([v, label]) => h('button', { type: 'button', 'aria-pressed': String(get() === v), on: { click: () => { set(v); saveCfg(); paint(); if (el.dataset.names) paintNames(); } } }, label)));
+    paint(); return el;
+  };
+  const cntSeg = seg([3, 4, 5, 6, 7, 8, 9, 10].map(v => [v, String(v)]), () => cfg.n, v => { cfg.n = v; }, 'wrap'); cntSeg.dataset.names = '1';
+  paintNames();
+  const catSel = h('select.sel', { 'aria-label': tr('주제'), on: { change: e => { cfg.cat = +e.target.value; saveCfg(); } } },
+    h('option', { value: -1 }, tr('랜덤')), LIAR_CATS.map((c, i) => h('option', { value: i }, catName(i))));
+  catSel.value = String(cfg.cat);
+  const foolBox = h('input', { type: 'checkbox', checked: cfg.fool, on: { change: e => { cfg.fool = e.target.checked; saveCfg(); } } });
+  const roundsSeg = seg([[1, '1'], [3, '3'], [5, '5'], [8, '8']], () => cfg.rounds, v => { cfg.rounds = v; });
+  const hintSeg = seg([[0, tr('끔')], [10, tr('{0}초').replace('{0}', 10)], [20, tr('{0}초').replace('{0}', 20)], [30, tr('{0}초').replace('{0}', 30)], [60, tr('{0}초').replace('{0}', 60)]], () => cfg.hintT, v => { cfg.hintT = v; });
+  const discSeg = seg([[0, tr('끔')], [60, tr('{0}분').replace('{0}', 1)], [90, tr('{0}분').replace('{0}', 1.5)], [120, tr('{0}분').replace('{0}', 2)], [180, tr('{0}분').replace('{0}', 3)]], () => cfg.discT, v => { cfg.discT = v; });
+  const startRow = btn(tr('시작'), startLocal, 'primary.big');
+  const field = (label, control) => h('div.field', null, h('span.lbl', null, label), control);
+  put(
+    h('div.sec', null, ...head(tr('라이어를 찾아라'), tr('모두가 같은 단어를 알고 있지만, 라이어만 몰라요. 힌트로 라이어를 가려내세요.')),
+      field(tr('인원'), cntSeg), field(tr('이름'), inputs), field(tr('주제'), catSel),
+      h('label.switch', null, h('span', null, h('b', null, tr('바보 모드')), h('small', null, tr('라이어에게도 같은 주제의 다른 단어를 줘요. 본인이 라이어인 줄 몰라요.'))), foolBox),
+      field(tr('라운드'), roundsSeg), field(tr('힌트 시간'), hintSeg), field(tr('토론 시간'), discSeg),
+      startRow));
+}
+function startLocal() {
+  const names = Array.from({ length: cfg.n }, (_, i) => (cfg.names[i] || '').trim() || defName(i));
+  const seen = new Set();
+  const uniq = names.map(n => { let x = n, k = 2; while (seen.has(x)) x = n + ' ' + k++; seen.add(x); return x; });
+  saveCfg(); matchStart = Date.now();
+  G.apply({ k: 'match', n: cfg.n, names: uniq, cfg: { rounds: cfg.rounds, fool: cfg.fool, cat: cfg.cat } });
+  wakeLock();
+  dealLocal();
+}
+let lock = null;
+async function wakeLock() { try { if (navigator.wakeLock && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch { lock = null; } }
+
+// ---------- local round ----------
+let cards = [];   // every seat's private card (local mode only)
+function dealLocal() {
+  bump();
+  const d = G.deal();
+  cards = d.cards;
+  G.apply(d.move);
+  ui = { v: 'reveal', i: 0, shown: false };
+  render();
+}
+function render() {
+  bump();
+  switch (S.phase) {
+    case 'reveal': return viewReveal();
+    case 'hints': return viewHints();
+    case 'discuss': return viewDiscuss();
+    case 'vote': return viewVote();
+    case 'guess': return viewGuess();
+    case 'result': return viewResult();
+    case 'over': return viewOver();
+    default: return viewSetup();
+  }
+}
+function cardNode(card) {
+  const liar = card.role === 'liar';
+  return h('div.card-wrap', null, h('div.rcard' + (liar ? '.liar' : ''), null,
+    h('small', null, tr('주제') + ' · ' + catName(card.cat)),
+    liar ? [h('div.word', null, tr('당신은 라이어!')), h('div.note', null, tr('단어를 몰라요. 들키지 않게 다른 사람의 힌트를 듣고 눈치껏 말하세요.'))]
+      : [h('div.word', null, wordName(card.cat, card.wi)), h('div.note', null, tr('이 단어를 직접 말하지 말고 힌트만 주세요.'))]));
+}
+function viewReveal() {
+  const i = ui.i, name = nm(i);
+  if (!ui.shown) {
+    put(statusBar(), coverView(name, i === 0 ? tr('{0} 님만 화면을 보세요').replace('{0}', name) : null, tr('내 카드 보기'), () => { ui.shown = true; viewReveal(); }));
+    return;
+  }
+  const last = i === S.n - 1;
+  put(statusBar(), h('div.sec', null, h('p.dim.center', { 'data-no-i18n': '' }, tr('{0} 님의 카드').replace('{0}', name)), cardNode(cards[i]),
+    btn(last ? tr('확인했어요 · 힌트 시작') : tr('확인했어요 · 가리기'), () => {
+      if (last) { G.apply({ k: 'go' }); render(); } else { ui = { v: 'reveal', i: i + 1, shown: false }; viewReveal(); }
+    }, 'primary.big')));
+}
+
+function playerList(extra) {
+  return h('ul.plist', null, S.order.map((s, k) => {
+    const hint = S.hints.find(x => x.s === s);
+    const cls = (S.phase === 'hints' && S.order[S.hi] === s ? '.now' : '') + (hint ? '.done' : '');
+    return h('li' + cls, null, h('span.no', null, k + 1), h('span.nm', null, nameEl(nm(s))), h('span.tx', { 'data-no-i18n': '' }, hint ? (hint.t || '✓') : ''), extra ? extra(s) : null);
+  }));
+}
+function viewHints() {
+  const s = S.order[S.hi], name = nm(s);
+  const next = () => { G.apply({ k: 'hint', s, t: '' }); render(); };
+  put(statusBar(), h('div.sec', null,
+    h('p.dim.center', null, tr('한 줄 힌트를 소리 내어 말하세요. 단어를 직접 말하면 안 돼요.')),
+    h('div.who-big.center', null, nameEl(name)),
+    timerEl(cfg.hintT, next),
+    playerList(),
+    btn(S.hi === S.n - 1 ? tr('힌트 끝 · 토론으로') : tr('말했어요 · 다음 사람'), next, 'primary.big')));
+}
+function viewDiscuss() {
+  const go = () => { G.apply({ k: 'tovote' }); render(); };
+  put(statusBar(), h('div.sec', null, ...head(tr('토론 시간'), tr('힌트가 어색했던 사람이 누구인지 이야기해 보세요.')),
+    timerEl(cfg.discT, go), playerList(), btn(tr('투표하기'), go, 'primary.big')));
+}
+
+// vote: secret ballots passed around, or one person tallies a show of hands
+function viewVote() {
+  // ui is reset on entry to the vote phase only; the views below re-render inside it
+  if (ui.v !== 'vote') ui = { v: 'vote', how: '', votes: [], i: 0, shown: false, pick: -1, counts: Array(S.n).fill(0) };
+  const u = ui;
+  if (!u.how) {
+    put(statusBar(), h('div.sec', null, ...head(tr('투표'), tr('라이어라고 생각하는 사람을 지목하세요. 가장 많이 지목된 사람이 라이어로 몰려요. 동점이면 라이어가 빠져나가요.')),
+      btn(tr('비밀 투표 · 폰 돌리기'), () => { u.how = 'pass'; viewVote(); }, 'primary.big'),
+      btn(tr('한 명이 집계 · 손가락 투표'), () => { u.how = 'tally'; viewVote(); }, 'big')));
+    return;
+  }
+  if (u.how === 'tally') {
+    const total = u.counts.reduce((a, b) => a + b, 0);
+    const done = btn(tr('집계 끝 · 결과 보기'), () => finishVote(u.counts), 'primary.big');
+    done.disabled = total < 1;
+    put(statusBar(), h('div.sec', null, ...head(tr('집계'), tr('모두 동시에 손가락으로 지목하고, 받은 표를 입력하세요.')),
+      h('ul.plist', null, [...S.names.keys()].map(s => h('li', null, h('span.nm', null, nameEl(nm(s))),
+        h('div.counter', null, h('button', { type: 'button', 'aria-label': '-', on: { click: () => { if (u.counts[s] > 0) { u.counts[s]--; viewVote(); } } } }, '−'),
+          h('output', null, u.counts[s]), h('button', { type: 'button', 'aria-label': '+', on: { click: () => { u.counts[s]++; viewVote(); } } }, '+'))))),
+      done));
+    return;
+  }
+  const i = u.i, name = nm(i);
+  if (!u.shown) { put(statusBar(), coverView(name, null, tr('투표하기'), () => { u.shown = true; u.pick = -1; viewVote(); })); return; }
+  const last = i === S.n - 1;
+  const ok = btn(last ? tr('투표 끝 · 결과 보기') : tr('투표 · 가리기'), () => {
+    u.votes[i] = u.pick;
+    if (last) finishVote(G.countVotes(u.votes, S.n)); else { u.i++; u.shown = false; viewVote(); }
+  }, 'primary.big');
+  ok.disabled = u.pick < 0;
+  put(statusBar(), h('div.sec', null, h('p.dim.center', { 'data-no-i18n': '' }, tr('{0} 님, 라이어를 지목하세요').replace('{0}', name)),
+    h('div.pick', null, [...S.names.keys()].filter(s => s !== i).map(s => h('button', { type: 'button', 'data-no-i18n': '', 'aria-pressed': String(u.pick === s), on: { click: () => { u.pick = s; viewVote(); } } }, nm(s)))), ok));
+}
+function finishVote(counts) {
+  const m = G.tallyMove(counts);
+  ui = { v: 'x', counts: counts.slice() };
+  G.apply(m);
+  render();
+}
+
+// the caught liar gets one guess: pick from the category's words or type it
+function guessPicker(onSubmit) {
+  let pick = '';
+  const words = h('div.pick.words', null);
+  const inp = h('input.inp', { type: 'text', maxLength: 30, placeholder: tr('직접 입력'), 'aria-label': tr('단어 직접 입력'), autocomplete: 'off', on: { input: () => { pick = ''; paint(); sub.disabled = !inp.value.trim(); } } });
+  const sub = btn(tr('이 단어로 확정'), () => onSubmit(pick || inp.value.trim()), 'primary.big');
+  sub.disabled = true;
+  const list = [...LIAR_CATS[S.cat].w.keys()].sort((a, b) => wordName(S.cat, a).localeCompare(wordName(S.cat, b), EN ? 'en' : 'ko'));
+  function paint() { words.replaceChildren(...list.map(wi => { const label = wordName(S.cat, wi); return h('button', { type: 'button', 'data-no-i18n': '', 'aria-pressed': String(pick === label), on: { click: () => { pick = label; inp.value = ''; paint(); sub.disabled = false; } } }, label); })); }
+  paint();
+  return h('div.sec', null, words, inp, sub);
+}
+function viewGuess() {
+  const liar = S.liar;
+  if (!ui.guessShown) {
+    put(statusBar(), h('div.verdict.good', null, tr('라이어를 찾았어요!')),
+      coverView(nm(liar), tr('라이어는 {0} 님이에요. 폰을 넘겨 주세요.').replace('{0}', nm(liar)), tr('단어 맞히기'), () => { ui.guessShown = true; viewGuess(); }));
+    return;
+  }
+  put(statusBar(), h('div.sec', null, ...head(tr('마지막 기회'), tr('{0} 님, 단어를 맞히면 역전해요. 목록에서 고르거나 직접 입력하세요.').replace('{0}', nm(liar))),
+    guessPicker(text => { const m = G.verdictMove(text); ui = { v: 'x' }; G.apply(m); render(); })));
+}
+
+function resultBody() {
+  const sec = S.wi >= 0;
+  const liarWord = S.fi >= 0 ? wordName(S.cat, S.fi) : null;
+  const head = S.outcome === 'escape'
+    ? h('div.verdict.bad', null, S.accused < 0 ? tr('동점! 아무도 지목되지 않았어요 · 라이어 승리') : tr('엉뚱한 사람이 지목됐어요 · 라이어 승리'))
+    : S.outcome === 'guess' ? h('div.verdict.bad', null, tr('라이어가 단어를 맞혔어요 · 라이어 승리'))
+      : h('div.verdict.good', null, tr('라이어가 단어를 못 맞혔어요 · 시민 승리'));
+  const maxc = Math.max(1, ...S.counts);
+  return [head,
+    h('dl.facts', null, h('dt', null, tr('라이어')), h('dd', null, nameEl(nm(S.liar))), h('dt', null, tr('단어')), h('dd', null, sec ? wordName(S.cat, S.wi) : '?'),
+      liarWord ? [h('dt', null, tr('라이어의 단어')), h('dd', null, liarWord)] : null,
+      S.guess ? [h('dt', null, tr('라이어의 추측')), h('dd', null, nameEl(S.guess))] : null),
+    h('h3', null, tr('받은 표')),
+    h('ul.plist', null, [...S.names.keys()].map(s => h('li', null, h('span.nm', null, nameEl(nm(s) + (s === S.liar ? ' ' + tr('(라이어)') : ''))), h('span.bar', null, h('i', { style: `width:${S.counts[s] / maxc * 100}%` })), h('b', null, S.counts[s])))),
+    h('h3', null, tr('점수')),
+    board(s => h('span.delta', null, S.delta[s] ? '+' + S.delta[s] : ''))];
+}
+function viewResult() {
+  const last = S.round >= S.cfg.rounds;
+  put(statusBar(), h('div.sec', null, ...resultBody(), btn(last ? tr('최종 결과') : tr('다음 라운드'), () => { G.apply({ k: 'next' }); if (S.phase === 'over') render(); else dealLocal(); }, 'primary.big')));
+}
+function saveRecord() {
+  const w = G.winners().map(i => nm(i));
+  Records.save({ game: 'liar', mode: 'local', result: '', moveCount: S.round, moves: [`${S.n}p · ${S.round}R`, ...S.names.map((n, i) => `${n} ${S.scores[i]}`)],
+    winners: w, players: S.names.slice(), scores: S.scores.slice(), durationSec: Math.round((Date.now() - matchStart) / 1000) });
+  renderRecords();
+}
+function viewOver() {
+  if (!ui.saved) { saveRecord(); ui.saved = true; try { Fx.celebrate(); } catch {} }
+  const w = G.winners();
+  put(h('div.sec', null, h('h2.center', null, tr('최종 결과')),
+    h('div.verdict.good', null, w.map((i, k) => [k ? ', ' : '', nameEl(nm(i))]), ' ' + tr('우승!')),
+    board(),
+    btn(tr('같은 멤버로 다시'), () => { const names = S.names.slice(), c = { ...S.cfg }; G.apply({ k: 'match', n: S.n, names, cfg: c }); matchStart = Date.now(); ui = { v: 'x' }; ui.saved = false; dealLocal(); }, 'primary.big'),
+    btn(tr('설정으로'), () => { G.reset(); viewSetup(); })));
+}
+
+// ---------- records + help ----------
+function renderRecords() {
+  const box = $('recBox'); if (!box) return;
+  const recs = Records.list('liar');
+  box.replaceChildren(...(recs.length ? recs.map(r => {
+    const d = new Date(r.date), t = isNaN(d) ? '' : `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    return h('div.rec-line', null, h('b', null, h('span', { 'data-no-i18n': '' }, (r.winners || []).join(', ')), ' ' + tr('우승')),
+      h('small', null, h('span', { 'data-no-i18n': '' }, t), ' · ' + tr('{0}명').replace('{0}', (r.players || []).length) + ' · ' + tr('{0}라운드 진행').replace('{0}', r.moveCount || 0)));
+  }) : [h('p.rec-empty', null, tr('이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.'))]));
+}
+const IC = {
+  card: '<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="14" y="8" width="36" height="48" rx="6" fill="#14595a"/><rect x="14" y="8" width="36" height="48" rx="6" fill="none" stroke="#f1ead8" stroke-width="2"/><text x="32" y="40" font-size="24" font-weight="800" text-anchor="middle" fill="#f1ead8">A</text><circle cx="50" cy="48" r="10" fill="#c2402f"/><text x="50" y="53" font-size="14" font-weight="800" text-anchor="middle" fill="#fff">?</text></svg>',
+  hint: '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M8 12h34a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4H26l-8 8v-8H8a4 4 0 0 1-4-4V16a4 4 0 0 1 4-4Z" fill="#2563eb"/><path d="M20 24h18M20 30h10" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M52 30h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-3v6l-6-6h-5a2 2 0 0 1-2-2v-3" fill="none" stroke="#f2a93b" stroke-width="3" stroke-linejoin="round"/></svg>',
+  vote: '<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="14" cy="24" r="6" fill="#8c95a6"/><circle cx="32" cy="24" r="6" fill="#f2a93b"/><circle cx="50" cy="24" r="6" fill="#8c95a6"/><path d="M14 56v-8a8 8 0 0 1 8-8M50 56v-8a8 8 0 0 0-8-8M24 56V44a8 8 0 0 1 16 0v12" fill="none" stroke="#8c95a6" stroke-width="3" stroke-linecap="round"/><path d="M14 40V32M50 40V32M32 14V8l-3 3M32 8l3 3" stroke="#e11d48" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  guess: '<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="14" width="52" height="36" rx="8" fill="#c2402f"/><text x="32" y="42" font-size="26" font-weight="800" text-anchor="middle" fill="#fff">???</text><path d="M44 8l4 6M54 12l-5 5" stroke="#f2a93b" stroke-width="3" stroke-linecap="round"/></svg>',
+  score: '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M18 8h28v14a14 14 0 0 1-28 0Z" fill="#f2a93b"/><path d="M18 12h-8v6a8 8 0 0 0 8 8M46 12h8v6a8 8 0 0 1-8 8" fill="none" stroke="#f2a93b" stroke-width="3"/><path d="M32 36v10M22 56h20M25 46h14v10H25Z" fill="none" stroke="#f2a93b" stroke-width="3" stroke-linejoin="round"/></svg>',
+};
+function helpBody() {
+  const step = (ic, t, d) => h('li', null, h('div', { html: ic }), h('div', null, h('b', null, t), h('span', null, d)));
+  return h('div', null,
+    h('ol.steps', null,
+      step(IC.card, tr('카드를 몰래 확인'), tr('모두 같은 단어를 받아요. 단 한 명, 라이어만 단어를 몰라요. 바보 모드에서는 라이어도 비슷한 다른 단어를 받아요.')),
+      step(IC.hint, tr('돌아가며 한 줄 힌트'), tr('단어를 직접 말하지 말고 힌트만 말해요. 라이어는 들키지 않게 눈치껏 섞여요.')),
+      step(IC.vote, tr('토론하고 투표'), tr('수상한 사람을 이야기하고 동시에 지목해요. 가장 많이 지목된 사람이 라이어로 몰려요.')),
+      step(IC.guess, tr('라이어의 마지막 기회'), tr('라이어를 찾았다면 라이어는 단어를 한 번 맞혀 볼 수 있어요. 맞히면 역전!')),
+      step(IC.score, tr('점수 계산'), tr('정해진 라운드가 끝나면 점수가 가장 높은 사람이 이겨요.'))),
+    h('div.pts', null, h('div', null, h('b', null, '+3'), tr('라이어가 안 들켰을 때 (라이어)')), h('div', null, h('b', null, '+2'), tr('들켰지만 단어를 맞혔을 때 (라이어)')), h('div', null, h('b', null, '+1'), tr('라이어를 잡고 단어를 못 맞히게 했을 때 (나머지 모두)'))));
+}
+function mountChrome() {
+  const acts = $('hdrActs');
+  if (!acts) return;
+  const mk = (label, svgPath) => { const b = h('button.hbtn', { type: 'button', title: label, 'aria-label': label, html: `<svg viewBox="0 0 24 24" aria-hidden="true">${svgPath}</svg>` }); b.append(h('span', null, label)); acts.append(b); return b; };
+  const dh = Fx.dialog('게임 방법', { cls: 'dlg-help' });
+  dh.body.append(helpBody());
+  mk('게임 방법','<path d="M9.2 9.3a2.9 2.9 0 1 1 4.3 2.5c-.9.5-1.5 1.1-1.5 2.1v.4M12 17.6h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/>').onclick = () => dh.open();
+  const dr = Fx.dialog('기록', { cls: 'dlg-records' });
+  dr.body.append(h('div', { id: 'recBox' }));
+  mk('기록', '<path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.6 12a8.4 8.4 0 1 0 2.5-6M3.5 4.5v4h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>').onclick = () => dr.open();
+  renderRecords();
+}
+
+// ---------- boot ----------
+function boot() {
+  mountChrome();
+  viewSetup();
+}
+// build the UI after i18n.js has loaded en.json, so tr() and the JS-built strings see the dictionary
+(async () => { try { await (window.I18n && I18n.ready); } catch {} boot(); })();
+</script>
+</body>
+</html>
