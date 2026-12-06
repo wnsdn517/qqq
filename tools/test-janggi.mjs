@@ -102,6 +102,19 @@ t('start position piece counts for every 차림', () => {
     const sc = E.score(b); assert.equal(sc.cho, 72); assert.equal(sc.han, 73.5);
   }
 });
+t('king starts inside its palace on the centre file (col 4) for every 차림 of both sides', () => {
+  const inPalace = (s, side) => palaceOf((s / 9) | 0, s % 9) === side;
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+    const b = E.newBoard(i, j);
+    const kc = sq(9, 4), hk = sq(0, 4);
+    assert.equal(b[kc], KING, `초 king on (9,4) for ${E.ARR[i]}/${E.ARR[j]}`);
+    assert.equal(b[hk], -KING, `한 king on (0,4) for ${E.ARR[i]}/${E.ARR[j]}`);
+    assert.ok(inPalace(kc, 1) && inPalace(hk, -1), 'both kings inside their own palace');
+    // 사 on the two palace corners flanking the king on the home rank
+    assert.equal(b[sq(9, 3)], GUARD); assert.equal(b[sq(9, 5)], GUARD);
+    assert.equal(b[sq(0, 3)], -GUARD); assert.equal(b[sq(0, 5)], -GUARD);
+  }
+});
 t('차림 layouts: 마상마상 / 상마상마 / 마상상마 / 상마마상 (own left to right)', () => {
   const row = (b, r, cols) => cols.map(c => Math.abs(b[sq(r, c)]));
   const names = [[HORSE, ELE, HORSE, ELE], [ELE, HORSE, ELE, HORSE], [HORSE, ELE, ELE, HORSE], [ELE, HORSE, HORSE, ELE]];
