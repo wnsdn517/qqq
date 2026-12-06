@@ -279,51 +279,127 @@ function ENGINE() {
     while (!st.over && !moves(st, st.turn, true).length) { apply(st, { p: st.turn, pass: true }); n++; }
     return n;
   }
-  const frontierDiff = (s, p) => frontier(s.owner, p) - frontier(s.owner, 1 - p);
-  const valueFor = (s, p) => { const sc = analyze(s.owner).s; return sc[p] - sc[1 - p] + 0.15 * frontierDiff(s, p); };
-  // easy: a random placement of the biggest piece that can still be placed
-  // normal: greedy one-ply on score difference + mobility (frontier) difference
-  // hard: two-ply search (my move, every reply) with the greedy order first, capped by budget ms
-  function aiPick(st, level, o) {
-    o = o || {};
-    const p = st.turn, rnd = o.rnd || Math.random;
-    const all = moves(st, p, false);
-    if (!all.length) return null;
-    if (level === 'easy') {
-      let big = 0;
-      for (const m of all) big = Math.max(big, ORIENTS[m.pi][m.o].length);
-      const pool = all.filter(m => ORIENTS[m.pi][m.o].length === big);
-      return pool[Math.floor(rnd() * pool.length)];
-    }
-    for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
-    const ranked = all.map(m => { const s = clone(st); apply(s, m); advance(s); return { m, v: valueFor(s, p) }; })
-      .sort((a, b) => b.v - a.v);
-    if (level !== 'hard') return ranked[0].m;
-    const budget = o.budget ?? 800, t0 = Date.now();
-    let best = ranked[0].m, bestV = -Infinity;
-    for (const { m } of ranked) {
-      const s1 = clone(st); apply(s1, m); advance(s1);
-      let v;
-      if (s1.over || s1.turn === p) v = valueFor(s1, p);
-      else {
-        const replies = moves(s1, 1 - p, false);
-        if (!replies.length) v = valueFor(s1, p);
-        else {
-          v = Infinity; let late = false;
-          for (const r of replies) {
-            if (Date.now() - t0 > budget) { late = true; break; }
-            const s2 = clone(s1); apply(s2, r); advance(s2);
-            v = Math.min(v, valueFor(s2, p));
-          }
-          if (late) break;
-        }
+  // ---------- AI ----------
+  // Territory: BFS (4-connected, through empty cells) from each side's frontier; a side with no pieces starts from its
+  // start cell. An empty cell is "mine" when I reach it strictly first. Cells the opponent can not reach at all weigh 1.5.
+  const INF = 1000;
+  const DIST = [new Int16Array(NN), new Int16Array(NN)], QUEUE = new Int16Array(NN);
+  function territory(owner) {
+    const cov = [0, 0], w = [0, 0], c = [0, 0], zone = new Int8Array(NN).fill(-1);
+    for (let i = 0; i < NN; i++) if (owner[i] >= 0) cov[owner[i]]++;
+    for (let p = 0; p < 2; p++) {
+      const d = DIST[p]; d.fill(INF);
+      let qh = 0, qt = 0;
+      for (let i = 0; i < NN; i++) {
+        if (owner[i] !== -1) continue;
+        for (const j of NBR[i]) if (owner[j] === p) { d[i] = 0; QUEUE[qt++] = i; break; }
       }
-      if (v > bestV) { bestV = v; best = m; }
-      if (Date.now() - t0 > budget) break;
+      if (!cov[p] && owner[START[p]] === -1) { d[START[p]] = 0; QUEUE[qt++] = START[p]; }
+      while (qh < qt) {
+        const i = QUEUE[qh++], nd = d[i] + 1;
+        for (const j of NBR[i]) if (owner[j] === -1 && d[j] === INF) { d[j] = nd; QUEUE[qt++] = j; }
+      }
+    }
+    for (let i = 0; i < NN; i++) {
+      if (owner[i] !== -1) continue;
+      const a = DIST[0][i], b = DIST[1][i];
+      if (a === b) continue;                               // tie, or nobody reaches it
+      const z = a < b ? 0 : 1, oppD = z === 0 ? b : a;
+      zone[i] = z; c[z]++; w[z] += oppD >= INF ? 1.5 : 1;
+    }
+    return { cov, w, c, zone };
+  }
+  // static value for side p: covered cells, weighted Voronoi territory, placement room, kept big pieces while space is open
+  function evalFor(st, p) {
+    const t = territory(st.owner), q = 1 - p;
+    const open = (NN - t.cov[0] - t.cov[1]) / NN;
+    let bp = 0, bq = 0;
+    for (let pi = 0; pi < 12; pi++) {
+      const n = DEFS[pi].cells.length;
+      if (n < 3) continue;
+      if (!st.used[p][pi]) bp += n;
+      if (!st.used[q][pi]) bq += n;
+    }
+    return (t.cov[p] - t.cov[q]) + 0.8 * (t.w[p] - t.w[q]) + 0.3 * (frontier(st.owner, p) - frontier(st.owner, q)) + 0.15 * open * (bp - bq);
+  }
+  // finished game, from p's side: a win or loss outranks any score margin
+  function termValue(st, p) {
+    const sc = st.score || analyze(st.owner).s, d = sc[p] - sc[1 - p];
+    return (d > 0 ? 1000 : d < 0 ? -1000 : 0) + d;
+  }
+  // live estimate shown in the UI: covered cells + unweighted Voronoi cells (the rules' final score is `score`)
+  function estimate(owner) { const t = territory(owner); return [t.cov[0] + t.c[0], t.cov[1] + t.c[1]]; }
+  // candidate moves for p, best first, cut to `width`: a cheap static score from the territory zones
+  // (cells inside the opponent's area count most, then big pieces)
+  function candidates(st, p, width) {
+    const all = moves(st, p, false);
+    if (!all.length) return all;
+    const zone = territory(st.owner).zone, q = 1 - p;
+    const sc = all.map(m => {
+      const cs = ORIENTS[m.pi][m.o];
+      let s = cs.length * 0.6;
+      for (const [dr, dc] of cs) { const z = zone[(m.r + dr) * N + m.c + dc]; s += z === q ? 1.5 : z === p ? 0.4 : 0.2; }
+      return s;
+    });
+    return all.map((_, i) => i).sort((a, b) => sc[b] - sc[a] || a - b).slice(0, width).map(i => all[i]);
+  }
+  const valueAfter = (s, p) => (s.over ? termValue(s, p) : evalFor(s, p));
+  const BUDGET = { easy: 50, normal: 400, hard: 1500 };      // worker time budgets (ms)
+  const MAX_DEPTH = { normal: 2, hard: 4 };                  // plies; the budget usually stops hard earlier
+  const WIDTH = 24, TIMEOUT = {};
+  // negamax alpha-beta; the value is from the side to move at st
+  function negamax(st, depth, alpha, beta, ctx) {
+    if (st.over) return termValue(st, st.turn);
+    if (depth === 0) return evalFor(st, st.turn);
+    if (Date.now() > ctx.deadline) throw TIMEOUT;
+    let best = -Infinity;
+    for (const m of candidates(st, st.turn, WIDTH)) {
+      const s2 = clone(st); apply(s2, m); advance(s2);
+      const v = -negamax(s2, depth - 1, -beta, -alpha, ctx);
+      if (v > best) best = v;
+      if (best > alpha) alpha = best;
+      if (alpha >= beta) break;
+    }
+    return best === -Infinity ? evalFor(st, st.turn) : best;
+  }
+  // iterative deepening at the root; a depth that runs out of time is discarded and the last full depth is used
+  function search(st, level, budget) {
+    const p = st.turn, t0 = Date.now(), maxDepth = MAX_DEPTH[level] || 2;
+    let order = candidates(st, p, WIDTH);
+    if (!order.length) return null;
+    let best = order[0];
+    for (let depth = 1; depth <= maxDepth; depth++) {
+      const ctx = { deadline: depth === 1 ? Infinity : t0 + budget };
+      let alpha = -Infinity, iterBest = null, iterV = -Infinity;
+      try {
+        for (const m of order) {
+          const s1 = clone(st); apply(s1, m); advance(s1);
+          const v = -negamax(s1, depth - 1, -Infinity, -alpha, ctx);
+          if (v > iterV) { iterV = v; iterBest = m; }
+          if (v > alpha) alpha = v;
+        }
+      } catch (e) { if (e !== TIMEOUT) throw e; break; }
+      best = iterBest;
+      order = [iterBest, ...order.filter(m => m !== iterBest)];
     }
     return best;
   }
-  return { N, START, DEFS, ORIENTS, DIMS, xf, orientIndex, anchorFor, newGame, clone, fits, moves, apply, advance, analyze, score, frontier, aiPick };
+  // easy: one-ply static value, random among the top 6
+  // normal / hard: iterative-deepening alpha-beta within the budget (ms)
+  function aiPick(st, level, o) {
+    o = o || {};
+    const p = st.turn, rnd = o.rnd || Math.random;
+    if (level === 'easy') {
+      const all = moves(st, p, false);
+      if (!all.length) return null;
+      const ranked = all.map(m => { const s = clone(st); apply(s, m); advance(s); return { m, v: valueAfter(s, p) }; })
+        .sort((a, b) => b.v - a.v);
+      const pool = ranked.slice(0, 6);
+      return pool[Math.floor(rnd() * pool.length)].m;
+    }
+    return search(st, level, o.budget ?? BUDGET[level] ?? BUDGET.normal);
+  }
+  return { N, START, DEFS, ORIENTS, DIMS, xf, orientIndex, anchorFor, newGame, clone, fits, moves, apply, advance, analyze, score, frontier, territory, estimate, aiPick, BUDGET };
 }
 </script>
 <script>
@@ -430,7 +506,7 @@ function capText(s) {
 }
 function hintText(s) {
   if (phase === 'setup' && !view) return '';
-  const an = E.analyze(s.owner).s;
+  const an = E.estimate(s.owner);
   return `${nameOf(0)} ${an[0]} : ${nameOf(1)} ${an[1]} · 추정 점수`;
 }
 function moveText(m) { return m.pass ? '패스' : `${E.DEFS[m.pi].name} · ${E.ORIENTS[m.pi][m.o].length}칸`; }
@@ -519,19 +595,40 @@ function placeAt(r, c) {
   afterChange(st.moves.slice(b1).filter(m => m.pass));
   return true;
 }
+// AI search runs in a Web Worker built from the engine source (main-thread fallback when workers fail)
+const AI_MS = { easy: 50, normal: 400, hard: 1500 };
+let aiWorker = null, aiSeq = 0, aiWaiting = null;
+function ensureAiWorker() {
+  if (aiWorker !== null) return aiWorker;
+  try {
+    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;let mv=null;try{mv=E.aiPick(d.st,d.level,{budget:d.budget})}catch(x){}postMessage({id:d.id,mv});};';
+    aiWorker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    aiWorker.onmessage = e => { const f = aiWaiting; if (f && f.id === e.data.id) { aiWaiting = null; f.fn(e.data.mv); } };
+    aiWorker.onerror = () => { aiWorker = false; const f = aiWaiting; if (f) { aiWaiting = null; f.fn(null); } };
+  } catch { aiWorker = false; }
+  return aiWorker;
+}
+function requestAiMove(s, lv, fn) {
+  const w = ensureAiWorker(), budget = AI_MS[lv];
+  if (!w) return fn(E.aiPick(s, lv, { budget }));
+  const id = ++aiSeq;
+  aiWaiting = { id, fn: mv => fn(mv || E.aiPick(s, lv, { budget })) };
+  w.postMessage({ id, st: s, level: lv, budget });
+}
 function aiTurnSoon() {
   aiBusy = true; render();
   const my = gen;
   setTimeout(() => {
     if (my !== gen || !st || st.over || st.turn !== 1) { aiBusy = false; return; }
-    const mv = E.aiPick(st, level);
-    aiBusy = false;
-    if (!mv) return;
-    E.apply(st, mv);
-    const b1 = st.moves.length;
-    E.advance(st);
-    sfx('move');
-    afterChange(st.moves.slice(b1).filter(m => m.pass));
+    requestAiMove(st, level, mv => {
+      aiBusy = false;
+      if (my !== gen || !st || st.over || st.turn !== 1 || !mv) { render(); return; }
+      E.apply(st, mv);
+      const b1 = st.moves.length;
+      E.advance(st);
+      sfx('move');
+      afterChange(st.moves.slice(b1).filter(m => m.pass));
+    });
   }, 380);
 }
 function finish() {

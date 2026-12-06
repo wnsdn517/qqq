@@ -126,7 +126,7 @@ ok('pass and end rules: two consecutive passes end the game', () => {
 ok('live play through forced passes gives the same result as replaying the record', () => {
   const rnd = (() => { let a = 12345; return () => (a = (a * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff; })();
   const st = E.newGame();
-  while (!st.over) { const mv = E.aiPick(st, 'normal', { rnd }); assert.ok(mv, 'a move exists while not over'); assert.ok(E.apply(st, mv)); E.advance(st); }
+  while (!st.over) { const mv = E.aiPick(st, 'normal', { rnd, budget: 30 }); assert.ok(mv, 'a move exists while not over'); assert.ok(E.apply(st, mv)); E.advance(st); }
   const re = E.newGame();
   for (const e of st.moves) assert.ok(E.apply(re, e));
   assert.deepEqual(Array.from(re.owner), Array.from(st.owner));
