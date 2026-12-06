@@ -1,0 +1,945 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>장기</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js"></script>
+<script src="../records.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23c98f3a'/%3E%3Cpath d='M8 10h48M8 22h48M8 34h48M8 46h48M8 58h48M8 10v48M56 10v48M32 10v48' stroke='%235b3a14' stroke-width='2.2' fill='none'/%3E%3Ccircle cx='22' cy='40' r='9' fill='%232e7d4f' stroke='%23fbf1d9' stroke-width='2.5'/%3E%3Ccircle cx='42' cy='24' r='9' fill='%23b3261e' stroke='%23fbf1d9' stroke-width='2.5'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css. The board is 9 x 10 points, so it is limited by height too. */
+:root {
+  --board-max: min(560px, max(300px, calc((100svh - 250px) * .9)));
+  --jg-board: light-dark(#e9c98f, #7d5b31);
+  --jg-ink: light-dark(#4d3115, #ead2a2);
+  --jg-cho: light-dark(#2e7d4f, #3fa16a);
+  --jg-han: light-dark(#b3261e, #dc4b41);
+  --jg-cream: #fbf1d9;
+  --hl: light-dark(rgba(234,179,8,.5), rgba(234,179,8,.42));
+  --sel: light-dark(rgba(37,99,235,.35), rgba(91,147,255,.4));
+  --tgt: light-dark(rgba(16,185,129,.85), rgba(52,211,153,.9));
+}
+.board-wrap { aspect-ratio: 9 / 10; }
+#board { display: block; width: 100%; height: 100%; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.jg-bg { fill: var(--jg-board); }
+.jg-ln { stroke: var(--jg-ink); stroke-width: 2; stroke-linecap: round; }
+.jg-river { font: 700 34px/1 Batang, 'Noto Serif KR', serif; fill: var(--jg-ink); opacity: .6; text-anchor: middle; dominant-baseline: central; }
+.jg-shade { fill: #000; opacity: .28; }
+.jg-disc { stroke: var(--jg-cream); stroke-width: 2.5; }
+.jg-disc.cho { fill: var(--jg-cho); }
+.jg-disc.han { fill: var(--jg-han); }
+.jg-inner { fill: none; stroke: var(--jg-cream); stroke-opacity: .5; stroke-width: 1.5; }
+.jg-glyph { font: 700 25px/1 Batang, 'Noto Serif KR', 'SimSun', 'MS Mincho', serif; fill: var(--jg-cream); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.jg-last { fill: var(--hl); }
+.jg-sel { fill: var(--sel); }
+.jg-tgt { fill: var(--tgt); }
+.jg-cap { fill: none; stroke: var(--p2); stroke-width: 4; }
+.jg-chk { fill: none; stroke: var(--p2); stroke-width: 5; animation: jgChk 1.1s ease-in-out infinite; }
+@keyframes jgChk { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .jg-chk { animation: none; } }
+.seat-bar.cho { --c: var(--jg-cho); }
+.seat-bar.han { --c: var(--jg-han); }
+.demos { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin: 0 0 12px; }
+.demo { margin: 0; }
+.demo svg { width: 100%; height: auto; display: block; }
+.demo figcaption { font-size: 12.5px; color: var(--dim); margin-top: 6px; line-height: 1.45; }
+.demo .dbg { fill: var(--jg-board); }
+.demo .dl { stroke: var(--jg-ink); stroke-width: 1; opacity: .6; }
+.demo .dd { fill: var(--tgt); }
+.demo .dc { fill: none; stroke: var(--p2); stroke-width: 2.5; }
+.demo .dx { stroke: var(--p2); stroke-width: 2.5; stroke-linecap: round; fill: none; }
+.demo .ds { fill: #9aa1ad; stroke: #fff; stroke-width: 1.5; }
+.demo .dp { fill: var(--jg-cho); stroke: var(--jg-cream); stroke-width: 1.5; }
+.demo .dr { fill: var(--jg-han); stroke: var(--jg-cream); stroke-width: 1.5; }
+.demo .dn { fill: var(--p1); }
+.demo .dt { fill: #fff; font: 700 10px/1 system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
+.demo .dg { fill: var(--jg-cream); font: 700 11px/1 Batang, 'Noto Serif KR', serif; text-anchor: middle; dominant-baseline: central; }
+#choRow > .lbl, #hanRow > .lbl { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='8' fill='none' stroke='%23000' stroke-width='2.2'/%3E%3Ccircle cx='12' cy='12' r='3' fill='%23000'/%3E%3C/svg%3E"); }
+#hanRow > .lbl { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='8' fill='none' stroke='%23000' stroke-width='2.2' stroke-dasharray='3 2.5'/%3E%3C/svg%3E"); }
+#bikRow > .lbl { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 12h16M12 4v16' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E"); }
+.help p { margin: 0 0 8px; font-size: 14px; line-height: 1.6; }
+.help code { font-size: 13px; }
+</style>
+<script>
+// ENGINE-BEGIN
+// 장기 rules and AI. DOM-free: used by the page, by its Web Worker (ENGINE.toString()) and by tools/janggi-load.mjs.
+// Board: Int8Array(90), square s = row * 9 + col; row 0 = 한 (top), row 9 = 초 (bottom).
+// Piece: +type for 초, -type for 한. Types: 1 졸/병, 2 사, 3 상, 4 마, 5 포, 6 차, 7 궁.
+// Move: from * 90 + to. PASS = -1 (no legal move: the side passes).
+function ENGINE() {
+  'use strict';
+  const PAWN = 1, GUARD = 2, ELE = 3, HORSE = 4, CANNON = 5, CHA = 6, KING = 7;
+  const PASS = -1, LIMIT = 200, MATE = 100000, INF = 1e9, QMAX = 6;
+  const ARR = ['마상마상', '상마상마', '마상상마', '상마마상'];
+  const ARRS = [[HORSE, ELE, HORSE, ELE], [ELE, HORSE, ELE, HORSE], [HORSE, ELE, ELE, HORSE], [ELE, HORSE, HORSE, ELE]];
+  const LEVELS = {
+    easy: { time: 300, maxDepth: 1, noise: 160 },
+    normal: { time: 900, maxDepth: 3, noise: 30 },
+    hard: { time: 2500, maxDepth: 9, noise: 0 },
+  };
+  const PVAL = [0, 2, 3, 3, 5, 7, 13, 0];                 // score points: 졸 2, 사 3, 상 3, 마 5, 포 7, 차 13
+  const CVAL = [0, 200, 300, 300, 500, 700, 1300, 0];      // search values (centipawns)
+
+  const on = (r, c) => r >= 0 && r < 10 && c >= 0 && c < 9;
+  const rowOf = s => (s / 9) | 0, colOf = s => s % 9;
+  const palOf = (r, c) => (c >= 3 && c <= 5) ? (r <= 2 ? -1 : r >= 7 ? 1 : 0) : 0;
+
+  // ---- static tables ----
+  const PL = [[[0, 3], [1, 4], [2, 5]], [[0, 5], [1, 4], [2, 3]], [[7, 3], [8, 4], [9, 5]], [[7, 5], [8, 4], [9, 3]]];
+  const DRAY = Array.from({ length: 90 }, () => []);   // palace diagonal rays from each palace point
+  const DN = Array.from({ length: 90 }, () => []);     // palace diagonal neighbours
+  for (const ln of PL) ln.forEach(([r, c], i) => {
+    const s = r * 9 + c;
+    for (const dir of [-1, 1]) {
+      const ray = [];
+      for (let j = i + dir; j >= 0 && j < 3; j += dir) ray.push(ln[j][0] * 9 + ln[j][1]);
+      if (ray.length) DRAY[s].push(ray);
+    }
+    for (const j of [i - 1, i + 1]) if (j >= 0 && j < 3) DN[s].push(ln[j][0] * 9 + ln[j][1]);
+  });
+  const ORAY = Array.from({ length: 90 }, () => []);
+  const KADJ = Array.from({ length: 90 }, () => []);   // king / guard steps (palace only)
+  const HM = Array.from({ length: 90 }, () => []), HA = Array.from({ length: 90 }, () => []);   // 마 moves; reverse list for attack tests
+  const EM = Array.from({ length: 90 }, () => []), EA = Array.from({ length: 90 }, () => []);   // 상 moves (two legs)
+  for (let s = 0; s < 90; s++) {
+    const r = rowOf(s), c = colOf(s);
+    for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      const ray = [];
+      for (let y = r + dr, x = c + dc; on(y, x); y += dr, x += dc) ray.push(y * 9 + x);
+      ORAY[s].push(ray);
+    }
+    const p0 = palOf(r, c);
+    if (p0) {
+      for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) if (on(r + dr, c + dc) && palOf(r + dr, c + dc) === p0) KADJ[s].push((r + dr) * 9 + c + dc);
+      for (const d of DN[s]) KADJ[s].push(d);
+    }
+    for (const [dr, dc] of [[-2, -1], [-2, 1], [2, -1], [2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2]]) {
+      const lr = Math.abs(dr) === 2 ? Math.sign(dr) : 0, lc = Math.abs(dc) === 2 ? Math.sign(dc) : 0;
+      if (!on(r + dr, c + dc) || !on(r + lr, c + lc)) continue;
+      const to = (r + dr) * 9 + c + dc, leg = (r + lr) * 9 + c + lc;
+      HM[s].push({ to, leg }); HA[to].push({ from: s, leg });
+    }
+    for (const [dr, dc] of [[-3, -2], [-3, 2], [3, -2], [3, 2], [-2, -3], [-2, 3], [2, -3], [2, 3]]) {
+      const legs = Math.abs(dr) === 3 ? [[Math.sign(dr), 0], [2 * Math.sign(dr), Math.sign(dc)]] : [[0, Math.sign(dc)], [Math.sign(dr), 2 * Math.sign(dc)]];
+      if (!on(r + dr, c + dc) || legs.some(([a, b]) => !on(r + a, c + b))) continue;
+      const to = (r + dr) * 9 + c + dc, l1 = (r + legs[0][0]) * 9 + c + legs[0][1], l2 = (r + legs[1][0]) * 9 + c + legs[1][1];
+      EM[s].push({ to, l1, l2 }); EA[to].push({ from: s, l1, l2 });
+    }
+  }
+  const RAYS = ORAY.map((rs, s) => rs.concat(DRAY[s]));   // chariot / cannon lines from each square
+
+  // ---- hashing (transposition table and repetition) ----
+  const ZT = new Int32Array(15 * 90 * 2);
+  { let x = 0x2545F491; for (let i = 0; i < ZT.length; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; ZT[i] = x; } }
+  function hashB(b, p) {
+    let h1 = p > 0 ? 0 : 0x5bd1e995, h2 = p > 0 ? 0 : 0x27d4eb2d;
+    for (let s = 0; s < 90; s++) {
+      const v = b[s];
+      if (v) { const k = ((v + 7) * 90 + s) * 2; h1 ^= ZT[k]; h2 ^= ZT[k + 1]; }
+    }
+    return (h1 >>> 0) * 2097152 + (h2 & 0x1fffff);
+  }
+
+  // ---- position helpers ----
+  function find(b, v) { for (let s = 0; s < 90; s++) if (b[s] === v) return s; return -1; }
+  function rayHit(b, ray, q) {           // a chariot (or a cannon behind one screen) of side q on this line?
+    const n = ray.length;
+    let i = 0;
+    while (i < n && b[ray[i]] === 0) i++;
+    if (i >= n) return false;
+    const f = b[ray[i]];
+    if (f === q * CHA) return true;
+    if (Math.abs(f) === CANNON) return false;
+    for (i++; i < n; i++) { const g = b[ray[i]]; if (g) return g === q * CANNON; }
+    return false;
+  }
+  // is square s attacked by side q?
+  function attacked(b, s, q) {
+    for (const ray of RAYS[s]) if (rayHit(b, ray, q)) return true;
+    for (const h of HA[s]) if (b[h.from] === q * HORSE && b[h.leg] === 0) return true;
+    for (const e of EA[s]) if (b[e.from] === q * ELE && b[e.l1] === 0 && b[e.l2] === 0) return true;
+    const r = rowOf(s), c = colOf(s);
+    if (r + q >= 0 && r + q <= 9 && b[s + q * 9] === q * PAWN) return true;
+    if (c > 0 && b[s - 1] === q * PAWN) return true;
+    if (c < 8 && b[s + 1] === q * PAWN) return true;
+    for (const d of DN[s]) if (rowOf(d) === r + q && b[d] === q * PAWN) return true;
+    for (const d of KADJ[s]) if (b[d] === q * KING || b[d] === q * GUARD) return true;
+    return false;
+  }
+  function facing(b) {                    // 빅장: the two kings face each other with nothing between
+    const a = find(b, KING), z = find(b, -KING);
+    if (a < 0 || z < 0 || a % 9 !== z % 9) return false;
+    for (let s = Math.min(a, z) + 9; s < Math.max(a, z); s += 9) if (b[s]) return false;
+    return true;
+  }
+  function inCheck(b, p) { const k = find(b, p * KING); return k >= 0 && attacked(b, k, -p); }
+  function apply(b, m) {
+    const nb = b.slice();
+    if (m === PASS) return nb;
+    const f = (m / 90) | 0, t = m - f * 90;
+    nb[t] = nb[f]; nb[f] = 0;
+    return nb;
+  }
+  // pseudo-legal moves of side p; caps: captures only (quiescence). Index loops and no closures: this is the hot path.
+  function pseudo(b, p, caps) {
+    const out = [], own = p > 0;
+    for (let s = 0; s < 90; s++) {
+      const v = b[s];
+      if (v === 0 || (v > 0) !== own) continue;
+      const t = v > 0 ? v : -v, base = s * 90;
+      if (t === KING || t === GUARD) {
+        const ks = KADJ[s];
+        for (let i = 0; i < ks.length; i++) addMove(out, b, own, caps, base, ks[i]);
+      } else if (t === CHA || t === CANNON) {
+        const rs = RAYS[s];
+        for (let k = 0; k < rs.length; k++) {
+          const ray = rs[k], n = ray.length;
+          if (t === CHA) {
+            for (let i = 0; i < n; i++) {
+              const d = ray[i], w = b[d];
+              if (w === 0) { if (!caps) out.push(base + d); continue; }
+              if ((w > 0) !== own) out.push(base + d);
+              break;
+            }
+          } else {   // cannon: one screen (not a cannon), then the first piece beyond it
+            let i = 0;
+            while (i < n && b[ray[i]] === 0) i++;
+            if (i >= n || Math.abs(b[ray[i]]) === CANNON) continue;
+            for (i++; i < n; i++) {
+              const d = ray[i], w = b[d];
+              if (w === 0) { if (!caps) out.push(base + d); continue; }
+              if (Math.abs(w) !== CANNON && (w > 0) !== own) out.push(base + d);
+              break;
+            }
+          }
+        }
+      } else if (t === HORSE) {
+        const hm = HM[s];
+        for (let i = 0; i < hm.length; i++) if (b[hm[i].leg] === 0) addMove(out, b, own, caps, base, hm[i].to);
+      } else if (t === ELE) {
+        const em = EM[s];
+        for (let i = 0; i < em.length; i++) if (b[em[i].l1] === 0 && b[em[i].l2] === 0) addMove(out, b, own, caps, base, em[i].to);
+      } else {   // 졸/병: forward, sideways, and forward diagonals inside a palace
+        const f = own ? -1 : 1, r = (s / 9) | 0, c = s % 9;
+        if (r + f >= 0 && r + f <= 9) addMove(out, b, own, caps, base, s + f * 9);
+        if (c > 0) addMove(out, b, own, caps, base, s - 1);
+        if (c < 8) addMove(out, b, own, caps, base, s + 1);
+        const dn = DN[s];
+        for (let i = 0; i < dn.length; i++) if (((dn[i] / 9) | 0) === r + f) addMove(out, b, own, caps, base, dn[i]);
+      }
+    }
+    return out;
+  }
+  function addMove(out, b, own, caps, base, d) {
+    const w = b[d];
+    if (w === 0) { if (!caps) out.push(base + d); }
+    else if ((w > 0) !== own) out.push(base + d);
+  }
+  // legal moves: each pseudo move is made on b, tested, and taken back (b is unchanged on return)
+  function legalMoves(b, p, bik, caps) {
+    const out = [], pm = pseudo(b, p, caps), king = p * KING;
+    for (const m of pm) {
+      const f = (m / 90) | 0, t = m - f * 90, piece = b[f], cap = b[t];
+      b[t] = piece; b[f] = 0;
+      const k = piece === king ? t : find(b, king);
+      const ok = !(k >= 0 && attacked(b, k, -p)) && !(bik === 'ban' && facing(b));
+      b[f] = piece; b[t] = cap;
+      if (ok) out.push(m);
+    }
+    return out;
+  }
+  const legal = (b, p, bik) => legalMoves(b, p, bik, false);
+
+  // ---- rules: setup, scoring, outcome ----
+  function newBoard(i, j) {
+    const b = new Int8Array(90);
+    const side = (sg, home, cannonRow, pawnRow, cols, pat) => {
+      b[home * 9 + 0] = sg * CHA; b[home * 9 + 8] = sg * CHA;
+      b[home * 9 + 3] = sg * GUARD; b[home * 9 + 5] = sg * GUARD; b[home * 9 + 4] = sg * KING;
+      b[cannonRow * 9 + 1] = sg * CANNON; b[cannonRow * 9 + 7] = sg * CANNON;
+      for (const c of [0, 2, 4, 6, 8]) b[pawnRow * 9 + c] = sg * PAWN;
+      cols.forEach((c, k) => { b[home * 9 + c] = sg * pat[k]; });
+    };
+    side(1, 9, 7, 6, [1, 2, 6, 7], ARRS[i]);       // 초: own left to right = screen columns 0 -> 8
+    side(-1, 0, 2, 3, [7, 6, 2, 1], ARRS[j]);      // 한: own left to right = screen columns 8 -> 0
+    return b;
+  }
+  function score(b) {
+    let cho = 0, han = 1.5;                         // 덤 1.5 for 한
+    for (let s = 0; s < 90; s++) { const v = b[s]; if (v > 0) cho += PVAL[v]; else if (v < 0) han += PVAL[-v]; }
+    return { cho, han };
+  }
+  function key(b, p) {
+    let s = p > 0 ? 'a' : 'b';
+    for (let i = 0; i < 90; i++) s += String.fromCharCode(b[i] + 64);
+    return s;
+  }
+  const keyHash = k => { const b = new Int8Array(90); for (let i = 0; i < 90; i++) b[i] = k.charCodeAt(i + 1) - 64; return hashB(b, k[0] === 'a' ? 1 : -1); };
+  // o: { ply, passes, bik }. Returns { over, winner, reason } (+ cho, han on points) or { over: false, mustPass } (no move, not mated)
+  function outcome(b, p, o) {
+    const bik = o.bik === 'ban' ? 'ban' : 'draw';
+    if (bik === 'draw' && facing(b)) return { over: true, winner: 0, reason: 'bikjang' };
+    const L = legal(b, p, bik);
+    if (!L.length && inCheck(b, p)) return { over: true, winner: -p, reason: 'mate' };
+    const byPoints = reason => { const sc = score(b); const w = sc.cho > sc.han ? 1 : sc.han > sc.cho ? -1 : 0; return { over: true, winner: w, reason, cho: sc.cho, han: sc.han }; };
+    if ((o.passes || 0) >= 2) return byPoints('pass');
+    if (!L.length) return { over: false, mustPass: true };
+    if ((o.ply || 0) >= LIMIT) return byPoints('limit');
+    return { over: false };
+  }
+
+  // ---- evaluation ----
+  function evaluate(b, p) {
+    let s0 = 0, kp = -1, kq = -1;
+    for (let s = 0; s < 90; s++) {
+      const v = b[s];
+      if (!v) continue;
+      const own = (v > 0) === (p > 0) ? 1 : -1, t = v > 0 ? v : -v;
+      s0 += own * CVAL[t];
+      if (t === GUARD) s0 += own * 30;
+      if (t === KING) { if (own > 0) kp = s; else kq = s; }
+    }
+    const mob = pseudo(b, p, false).length - pseudo(b, -p, false).length;
+    let safe = 0;                                   // palace safety: squares next to each king under attack
+    if (kp >= 0) for (const d of KADJ[kp]) if (attacked(b, d, -p)) safe -= 25;
+    if (kq >= 0) for (const d of KADJ[kq]) if (attacked(b, d, p)) safe += 25;
+    return s0 + 3 * mob + safe;
+  }
+
+  // ---- search ----
+  let deadline = Infinity, aborted = false, nodes = 0, rep = null, BIK = 'draw', HIST = new Int32Array(8100), KILL = [];
+  const TT = new Map();
+  const isCap = (b, m) => b[m % 90] !== 0;
+  function order(b, moves, ttm, ply) {
+    const sc = moves.map(m => {
+      if (m === ttm) return 2e9;
+      const to = m % 90;
+      if (b[to]) return 1e9 + CVAL[b[to] > 0 ? b[to] : -b[to]] * 10 - CVAL[Math.abs(b[(m / 90) | 0])] / 100;
+      const k = KILL[ply];
+      if (k && (k[0] === m || k[1] === m)) return 5e8;
+      return HIST[m];
+    });
+    return moves.map((m, i) => i).sort((x, y) => sc[y] - sc[x]).map(i => moves[i]);
+  }
+  function quiesce(b, p, alpha, beta, ply) {
+    const chk = inCheck(b, p);
+    let moves, best;
+    if (chk) {
+      moves = legal(b, p, BIK);
+      if (!moves.length) return -(MATE - ply);
+      if (ply >= QMAX) return evaluate(b, p);
+      best = -INF;
+    } else {
+      const stand = evaluate(b, p);
+      if (stand >= beta) return stand;
+      if (stand > alpha) alpha = stand;
+      if (ply >= QMAX) return stand;
+      moves = legalMoves(b, p, 'draw', true);
+      best = stand;
+    }
+    for (const m of order(b, moves, -1, ply)) {
+      const v = -quiesce(apply(b, m), -p, -beta, -alpha, ply + 1);
+      if (aborted) return 0;
+      if (v > best) { best = v; if (v > alpha) { alpha = v; if (v >= beta) return v; } }
+    }
+    return best;
+  }
+  function negamax(b, p, depth, alpha, beta, ply) {
+    if ((++nodes & 1023) === 0 && Date.now() > deadline) aborted = true;
+    if (aborted) return 0;
+    const hk = hashB(b, p);
+    if (ply > 0 && rep && rep.has(hk)) return 0;          // a position already seen in this game: a draw
+    if (depth <= 0) return quiesce(b, p, alpha, beta, ply);
+    const tt = TT.get(hk);
+    const ttm = tt ? tt.m : -1;
+    if (tt && tt.d >= depth && ply > 0) {
+      if (tt.f === 0 || (tt.f === 1 && tt.v >= beta) || (tt.f === 2 && tt.v <= alpha)) return tt.v;
+    }
+    const moves = legal(b, p, BIK);
+    if (!moves.length) {
+      if (inCheck(b, p)) return -(MATE - ply);
+      return -negamax(b, -p, depth - 1, -beta, -alpha, ply + 1);   // no legal move: pass
+    }
+    const a0 = alpha;
+    let best = -INF, bm = moves[0];
+    for (const m of order(b, moves, ttm, ply)) {
+      const nb = apply(b, m);
+      const v = (BIK === 'draw' && facing(nb)) ? 0 : -negamax(nb, -p, depth - 1, -beta, -alpha, ply + 1);
+      if (aborted) return 0;
+      if (v > best) { best = v; bm = m; }
+      if (v > alpha) {
+        alpha = v;
+        if (alpha >= beta) {
+          if (!isCap(b, m)) {
+            HIST[m] += depth * depth;
+            const k = KILL[ply] || (KILL[ply] = [-1, -1]);
+            if (k[0] !== m) { k[1] = k[0]; k[0] = m; }
+          }
+          break;
+        }
+      }
+    }
+    TT.set(hk, { d: depth, v: best, f: best <= a0 ? 2 : best >= beta ? 1 : 0, m: bm });
+    return best;
+  }
+  function rootPass(b, p, d, ord, full, noise) {
+    let alpha = -INF, best = -INF, bm = ord[0];
+    const list = [];
+    for (const m of ord) {
+      const nb = apply(b, m);
+      const v = (BIK === 'draw' && facing(nb)) ? 0 : -negamax(nb, -p, d - 1, -INF, full ? INF : -alpha, 1);
+      if (aborted) return null;
+      list.push([m, v]);
+      if (v > best) { best = v; bm = m; }
+      if (v > alpha) alpha = v;
+    }
+    if (noise > 0) {
+      let pick = -INF;
+      for (const [m, v] of list) { const n = v + (Math.random() - 0.5) * 2 * noise; if (n > pick) { pick = n; bm = m; best = v; } }
+    }
+    return { move: bm, score: best };
+  }
+  // best move for side p: iterative deepening with alpha-beta, quiescence, move ordering; time in ms
+  function search(b, p, opt) {
+    const o = opt || {};
+    BIK = o.bik === 'ban' ? 'ban' : 'draw';
+    const L = legal(b, p, BIK);
+    if (!L.length) return { move: PASS, pass: true, score: inCheck(b, p) ? -MATE : 0, depth: 0, nodes: 0 };
+    rep = o.rep && o.rep.length ? new Set(o.rep.map(keyHash)) : null;
+    HIST = new Int32Array(8100); KILL = [];
+    if (TT.size > 400000) TT.clear();
+    nodes = 0; aborted = false;
+    const t0 = Date.now(), maxD = o.maxDepth || 4, budget = o.time || 1000, noise = o.noise || 0;
+    let ord = L, res = { move: L[0], pass: false, score: 0, depth: 0, nodes: 0 };
+    try {
+      for (let d = 1; d <= maxD; d++) {
+        deadline = d === 1 ? Infinity : t0 + budget;
+        const r = rootPass(b, p, d, ord, noise > 0 || d === 1, noise);
+        if (!r || aborted) break;
+        ord = [r.move].concat(ord.filter(m => m !== r.move));
+        res = { move: r.move, pass: false, score: r.score, depth: d, nodes };
+        if (Date.now() >= deadline || Math.abs(r.score) >= MATE - 500) break;
+      }
+    } finally { rep = null; deadline = Infinity; }
+    return res;
+  }
+
+  return {
+    PASS, LIMIT, MATE, ARR, LEVELS, PVAL,
+    newBoard, legal, apply, inCheck, facing, outcome, score, key, search, evaluate,
+    gen: (b, p) => legal(b, p, 'draw'),
+    count: (b, p) => { let n = 0; for (let s = 0; s < 90; s++) if (b[s] && (b[s] > 0) === (p > 0)) n++; return n; },
+  };
+}
+// ENGINE-END
+</script>
+</head>
+<body class="setup" style="--vt-icon: icon-janggi; --vt-title: title-janggi">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><clipPath id="jk"><rect width="64" height="64" rx="15"/></clipPath></defs><g clip-path="url(#jk)"><rect width="64" height="64" fill="#c98f3a"/><path d="M8 10h48M8 22h48M8 34h48M8 46h48M8 58h48M8 10v48M56 10v48M32 10v48" stroke="#5b3a14" stroke-width="2.2" fill="none"/><circle cx="22" cy="40" r="9" fill="#2e7d4f" stroke="#fbf1d9" stroke-width="2.5"/><circle cx="42" cy="24" r="9" fill="#b3261e" stroke="#fbf1d9" stroke-width="2.5"/></g></svg></a>
+    <h1>장기</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
+    </div>
+  </header>
+
+  <div class="game">
+    <div class="seat-bar" id="barTop">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
+      <div class="count" id="cntTop">72</div>
+    </div>
+    <div class="board-wrap"><svg id="board" viewBox="0 0 540 600" role="img" aria-label="장기 판"></svg></div>
+    <div class="seat-bar" id="barBot">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot">72</div>
+    </div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only">
+        <button class="btn grow" id="undoBtn">무르기</button>
+        <button class="btn grow" id="newBtn">새 게임</button>
+      </div>
+      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="row setup-only" id="sideRow"><span class="lbl">내 편</span>
+        <div class="seg" id="sideSeg"><button data-v="1">초 (먼저)</button><button data-v="-1">한 (나중)</button></div></div>
+      <div class="row setup-only" id="choRow"><span class="lbl" title="초 차림">초 차림</span><div class="seg" id="choSeg" title="왼쪽부터 놓을 말"></div></div>
+      <div class="row setup-only" id="hanRow"><span class="lbl" title="한 차림">한 차림</span><div class="seg" id="hanSeg" title="왼쪽부터 놓을 말"></div></div>
+      <div class="row setup-only" id="bikRow"><span class="lbl" title="빅장">빅장</span>
+        <div class="seg" id="bikSeg"><button data-v="draw">무승부</button><button data-v="ban">금지</button></div></div>
+      <p class="setup-note setup-only" id="setupNote" hidden></p>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
+    </section>
+    <section class="panel moves" aria-label="수 기록">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
+      <div class="demos" id="demos"></div>
+      <p>초와 한이 번갈아 한 수씩 둬요. 상대 궁이 장군을 피할 수 없으면 이겨요(외통). 장군을 받으면 막거나, 잡거나, 궁을 피해야 해요. 내 궁이 장군 상태로 남는 수는 둘 수 없어요.</p>
+      <p>차림: 각자 왼쪽부터 마·상을 어떻게 놓을지 골라요. 마상마상, 상마상마, 마상상마, 상마마상 중 하나예요.</p>
+      <p>빅장: 두 궁이 사이에 말 없이 한 줄에 마주 보면 빅장이에요. 설정에서 무승부로 하거나 둘 수 없게 할 수 있어요.</p>
+      <p>둘 수 있는 수가 없으면 차례를 넘겨요(패스). 둘 다 연달아 둘 수 없으면 판을 끝내요. 200수가 되면 점수로 판정해요: 차 13, 포 7, 마 5, 상·사 3, 졸·병 2점이고, 한은 덤 1.5점을 더해요.</p>
+      <p>말을 누르면 갈 수 있는 자리가 점으로 보이고, 점을 누르면 옮겨요.</p>
+    </details>
+  </aside>
+</div>
+<script>
+// ---------- 장기: page controller (rules and AI live in ENGINE above) ----------
+const $ = id => document.getElementById(id);
+const E = ENGINE();
+const store = { get(k, d) { try { return localStorage.getItem('jg-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('jg-' + k, v); } catch {} } };
+const NS = 'http://www.w3.org/2000/svg';
+const GLYPH = {
+  cho: { 1: '卒', 2: '士', 3: '象', 4: '馬', 5: '包', 6: '車', 7: '楚' },
+  han: { 1: '兵', 2: '士', 3: '象', 4: '馬', 5: '包', 6: '車', 7: '漢' },
+};
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const rowOf = s => (s / 9) | 0, colOf = s => s % 9;
+const sideName = c => c === 1 ? '초' : '한';
+const sqText = s => `${colOf(s) + 1},${10 - rowOf(s)}`;
+const fmtPts = x => Number.isInteger(x) ? String(x) : x.toFixed(1);
+const pick = (v, ok, d) => ok.includes(v) ? v : d;
+
+// settings (kept per device)
+let mode = pick(store.get('mode', 'ai'), ['ai', 'local'], 'ai');
+let level = pick(store.get('level', 'normal'), Object.keys(LEVEL_NAME), 'normal');
+let humanSide = store.get('side', '1') === '-1' ? -1 : 1;
+let bik = pick(store.get('bik', 'draw'), ['draw', 'ban'], 'draw');
+const layIdx = v => (v >= 0 && v <= 3 ? v : 0);
+let lay = [layIdx(+store.get('lay-cho', '0')), layIdx(+store.get('lay-han', '0'))];
+
+// game state
+let started = false, board = E.newBoard(0, 0), turn = 1, moves = [], hist = [], over = false, result = null;
+let notice = '', sel = -1, targets = [], lastMove = null, passes = 0, keys = [], view = null, liveSnap = null;
+let asking = false, thinking = false, reqId = 0, aiTimer = 0, aiInfo = '', gameStart = 0;
+let gameLay = lay.slice(), gameBik = bik;
+let worker = null, onAiReply = () => {};
+
+// ---------- AI worker (the engine source runs in the worker; falls back to the main thread) ----------
+function makeWorker() {
+  try {
+    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;const r=E.search(Int8Array.from(d.board),d.p,d.opt);r.id=d.id;postMessage(r);};';
+    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    w.onmessage = e => onAiReply(e.data);
+    w.onerror = () => { worker = null; };
+    return w;
+  } catch { return null; }
+}
+worker = makeWorker();
+function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
+function requestAi() {
+  if (!started || mode !== 'ai' || over || turn === humanSide || view) return;
+  const id = ++reqId, p = turn, arr = Array.from(board), opt = { ...E.LEVELS[level], bik: gameBik, rep: keys.slice() };
+  thinking = true; updateBars(); updateStatus();
+  const t0 = Date.now();
+  const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, 550 - (Date.now() - t0))); };
+  onAiReply = deliver;
+  if (worker) {
+    worker.postMessage({ id, board: arr, p, opt });
+    // a stuck or killed worker must not freeze the game: replace it and answer locally with a short search
+    aiTimer = setTimeout(() => {
+      if (id !== reqId) return;
+      try { worker.terminate(); } catch {}
+      worker = makeWorker();
+      const r = E.search(Int8Array.from(arr), p, { ...opt, time: 400, maxDepth: 3, noise: 0 }); r.id = id; deliver(r);
+    }, opt.time + 4000);
+  } else {
+    setTimeout(() => { const r = E.search(Int8Array.from(arr), p, opt); r.id = id; deliver(r); }, 30);
+  }
+}
+function applyAi(r) {
+  clearTimeout(aiTimer); thinking = false;
+  aiInfo = r.depth ? `${r.depth}수 앞까지 읽음` : '';
+  if (view || !started || over || turn === humanSide || !Number.isInteger(r.move) || r.move < 0) { render(); return; }
+  play(r.move);
+}
+
+// ---------- rules flow ----------
+function resetGame(l) {
+  board = E.newBoard(l[0], l[1]); turn = 1; moves = []; hist = []; over = false; result = null; notice = '';
+  sel = -1; targets = []; lastMove = null; passes = 0; keys = [E.key(board, 1)]; aiInfo = ''; asking = false;
+}
+function newGame() {
+  view = null; liveSnap = null; started = true; gameStart = Date.now();
+  gameLay = lay.slice(); gameBik = bik;
+  cancelAi(); resetGame(gameLay); document.body.classList.remove('setup');
+  render(); advance(true);
+}
+// settings card: no game runs (no AI move, no timer) until 시작
+function toSetup() {
+  cancelAi(); view = null; liveSnap = null; started = false; notice = ''; setSetupNote('');
+  resetGame(lay);
+  Setup.enter(render);
+}
+function startNew() { setSetupNote(''); Setup.leave(newGame); }
+function setSetupNote(t) { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
+function pushHist() { hist.push({ board: board.slice(), turn, passes, nk: keys.length, nm: moves.length, last: lastMove }); }
+function play(m) {
+  if (!started || over || view || !Number.isInteger(m)) return false;
+  pushHist();
+  moves.push(m); lastMove = m; board = E.apply(board, m); turn = -turn; passes = 0;
+  keys.push(E.key(board, turn)); sel = -1; targets = []; notice = '';
+  settle();
+  return true;
+}
+// after every move: end the game, or let a side with no legal move pass (repeatedly, until the game ends)
+function settle() {
+  for (;;) {
+    const oc = E.outcome(board, turn, { ply: moves.length, passes, bik: gameBik });
+    if (oc.over) { over = true; result = oc; break; }
+    if (!oc.mustPass) break;
+      pushHist();
+    moves.push(E.PASS); passes++; turn = -turn; keys.push(E.key(board, turn));
+    notice = '둘 수 있는 수가 없어 패스';
+  }
+  if (over) saveRecord();
+  advance(false);
+}
+function advance(fresh) {
+  render();
+  if (mode === 'ai' && turn !== humanSide && !over) setTimeout(requestAi, fresh ? 350 : 0);
+}
+function undo() {
+  if (view) { if (view.replay) return; exitView(); }
+  if (!hist.length) return;
+  cancelAi(); asking = false; sel = -1; targets = [];
+  let h = hist.pop();
+  if (mode === 'ai') while (h.turn !== humanSide && hist.length) h = hist.pop();
+  if (mode === 'ai' && h.turn !== humanSide) { newGame(); return; }
+  moves.length = h.nm; keys.length = h.nk;
+  board = h.board; turn = h.turn; passes = h.passes; lastMove = h.last; over = false; result = null; aiInfo = '';
+  render();
+}
+const isHumanTurn = () => started && !over && !view && !thinking && (mode === 'local' || turn === humanSide);
+
+// ---------- play records ----------
+function saveRecord() {
+  const w = result ? result.winner : 0;
+  const local = mode === 'local';
+  const res = w === 0 ? 'draw' : local ? (w === 1 ? 'p1' : 'p2') : (w === humanSide ? 'win' : 'loss');
+  const rec = Records.save({
+    game: 'janggi', mode, level: mode === 'ai' ? level : null, you: local ? null : humanSide,
+    result: res, reason: result ? result.reason : '', moveCount: moves.length, moves: moves.slice(),
+    layout: gameLay.slice(), bik: gameBik, durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  if (rec) renderRecords();
+}
+function renderRecords() {
+  const recs = Records.list('janggi');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    href: r => `./#replay=${r.id}`,
+    onDelete: r => { Records.remove('janggi', r.id); renderRecords(); },
+    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
+  });
+}
+
+// ---------- history view: move list taps, arrow keys, saved records ----------
+// positions are rebuilt from the move list with the engine (a pass is an entry with no board change)
+function stateAfter(list, n, l) {
+  let b = E.newBoard(l[0], l[1]), t = 1, last = null;
+  for (let i = 0; i < n; i++) {
+    const m = list[i];
+    if (m !== E.PASS) { b = E.apply(b, m); last = m; }
+    t = -t;
+  }
+  return { board: b, turn: t, last };
+}
+// 수 notation: 말 이름 + from 열,행 → to 열,행 (열 1-9 from the left, 행 1-10 from 초's side); × for a capture
+function moveEntries(list, l) {
+  let b = E.newBoard(l[0], l[1]);
+  return list.map((m, i) => {
+    let t = '패스';
+    if (m !== E.PASS) {
+      const f = (m / 90) | 0, to = m % 90, v = b[f], cap = b[to];
+      t = `${GLYPH[v > 0 ? 'cho' : 'han'][Math.abs(v)]} ${sqText(f)}${cap ? '×' : '→'}${sqText(to)}`;
+      b = E.apply(b, m);
+    }
+    return { t, side: i % 2 === 0 ? 'b' : 'w' };   // 초 (b) moves first; the side alternates on every entry, passes included
+  });
+}
+function snap() {
+  return started ? { board: board.slice(), turn, hist: hist.slice(), over, result, lastMove, passes, keys: keys.slice(), aiInfo, asking, notice, moves: moves.slice(), gameLay: gameLay.slice(), gameBik } : null;
+}
+// show the position after n entries of the viewed list; n = last entry while live shows the live game
+function showAt(n) {
+  if (!view) {
+    if (n >= moves.length) return;
+    liveSnap = snap(); cancelAi();
+    view = { moves: moves.slice(), replay: null, n: moves.length, layout: gameLay.slice() };
+  }
+  n = Math.max(0, Math.min(n, view.moves.length));
+  if (!view.replay && n === view.moves.length) return exitView();
+  view.n = n;
+  const st = stateAfter(view.moves, n, view.layout);
+  board = st.board; turn = st.turn; lastMove = st.last; sel = -1; targets = [];
+  render();
+}
+function openReplay(rec) {
+  document.body.classList.remove('setup');   // a saved record skips the settings card
+  if (!view) liveSnap = snap();
+  cancelAi();
+  view = { replay: rec, moves: rec.moves.slice(), n: rec.moves.length, layout: Array.isArray(rec.layout) ? rec.layout.map(layIdx) : [0, 0] };
+  notice = '';
+  showAt(view.n);
+}
+// leave a history view: a parked live game comes back as it was; a replay with no live game starts the settings card
+function exitView() {
+  if (!view) return;
+  const was = view, s = liveSnap;
+  view = null; liveSnap = null;
+  if (was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+  if (!s) return toSetup();
+  ({ board, turn, hist, over, result, lastMove, passes, keys, aiInfo, asking, notice, moves, gameLay, gameBik } = s);
+  sel = -1; targets = [];
+  render();
+  if (mode === 'ai' && !over && turn !== humanSide) requestAi();
+}
+// #replay=<id> opens a saved record read-only; returns false when the hash is not a replay link
+function openFromHash() {
+  const m = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash);
+  if (!m) return false;
+  const rec = Records.find('janggi', m[1]);
+  if (rec && Array.isArray(rec.moves)) { openReplay(rec); return true; }
+  const msg = '저장된 기록을 찾을 수 없어요';
+  if (started) { notice = msg; render(); } else setSetupNote(msg);
+  return true;
+}
+
+// ---------- rendering ----------
+const svg = $('board');
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
+// the human's side is at the bottom; a 한 player sees the board turned round
+const bottomSide = () => mode === 'local' ? 1 : humanSide;
+const flipped = () => bottomSide() === -1;
+function drawBoard() {
+  svg.textContent = '';
+  const fl = flipped();
+  const P = (r, c) => fl ? [30 + 60 * (8 - c), 30 + 60 * (9 - r)] : [30 + 60 * c, 30 + 60 * r];
+  const sq = s => P(rowOf(s), colOf(s));
+  el('rect', { x: 0, y: 0, width: 540, height: 600, rx: 16, class: 'jg-bg' });
+  for (let r = 0; r < 10; r++) { const [x1, y] = P(r, 0), [x2] = P(r, 8); el('line', { x1, y1: y, x2, y2: y, class: 'jg-ln' }); }
+  for (let c = 0; c < 9; c++) {
+    if (c === 0 || c === 8) { const [x, y1] = P(0, c), [, y2] = P(9, c); el('line', { x1: x, y1, x2: x, y2, class: 'jg-ln' }); }
+    else for (const [ra, rb] of [[0, 4], [5, 9]]) { const [x, y1] = P(ra, c), [, y2] = P(rb, c); el('line', { x1: x, y1, x2: x, y2, class: 'jg-ln' }); }
+  }
+  for (const [a, b] of [[[0, 3], [2, 5]], [[0, 5], [2, 3]], [[7, 3], [9, 5]], [[7, 5], [9, 3]]]) {
+    const [x1, y1] = P(a[0], a[1]), [x2, y2] = P(b[0], b[1]);
+    el('line', { x1, y1, x2, y2, class: 'jg-ln' });
+  }
+  el('text', { x: 150, y: 300, class: 'jg-river' }).textContent = '楚河';
+  el('text', { x: 390, y: 300, class: 'jg-river' }).textContent = '漢界';
+  if (lastMove != null && lastMove !== E.PASS) for (const s of [(lastMove / 90) | 0, lastMove % 90]) { const [x, y] = sq(s); el('rect', { x: x - 27, y: y - 27, width: 54, height: 54, rx: 10, class: 'jg-last' }); }
+  if (sel >= 0) { const [x, y] = sq(sel); el('circle', { cx: x, cy: y, r: 27, class: 'jg-sel' }); }
+  for (const p of [1, -1]) if (E.inCheck(board, p)) {
+    for (let s = 0; s < 90; s++) if (board[s] === p * 7) { const [x, y] = sq(s); el('circle', { cx: x, cy: y, r: 31, class: 'jg-chk' }); }
+  }
+  for (const m of targets) {
+    const t = m % 90, [x, y] = sq(t);
+    if (board[t]) el('circle', { cx: x, cy: y, r: 27, class: 'jg-cap' });
+    else el('circle', { cx: x, cy: y, r: 9, class: 'jg-tgt' });
+  }
+  for (let s = 0; s < 90; s++) {
+    const v = board[s]; if (!v) continue;
+    const [x, y] = sq(s), side = v > 0 ? 'cho' : 'han';
+    el('circle', { cx: x, cy: y + 3, r: 25, class: 'jg-shade' });
+    const g = el('g', { class: 'jg-piece ' + side });
+    el('circle', { cx: x, cy: y, r: 25, class: 'jg-disc ' + side }, g);
+    el('circle', { cx: x, cy: y, r: 20, class: 'jg-inner' }, g);
+    el('text', { x, y: y + 1, class: 'jg-glyph' }, g).textContent = GLYPH[side][Math.abs(v)];
+  }
+}
+function render() {
+  drawBoard();
+  updateBars(); updateStatus(); renderMoves();
+  $('undoBtn').disabled = !!(view && view.replay);
+}
+function renderMoves() {
+  const list = view ? view.moves : moves, cur = view ? view.n : moves.length, l = view ? view.layout : gameLay;
+  $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}수`;
+  MoveList.render($('moveList'), moveEntries(list, l), e => e, cur, showAt);
+}
+function updateBars() {
+  const bot = bottomSide(), top = -bot;
+  const sc = E.score(board);
+  const fin = over && !view;
+  const w = fin && result ? result.winner : null;
+  for (const [key, c] of [['Top', top], ['Bot', bot]]) {
+    const bar = $('bar' + key);
+    bar.className = 'seat-bar ' + (c === 1 ? 'cho' : 'han') + (!fin && !view && turn === c ? ' active' : '') + (fin && w === c ? ' won' : '')
+      + (thinking && turn === c && mode === 'ai' && c !== humanSide && !view ? ' thinking' : '');
+    $('cnt' + key).textContent = fmtPts(c === 1 ? sc.cho : sc.han);
+    const isAi = mode === 'ai' && c !== humanSide;
+    $('name' + key).textContent = mode === 'local' ? sideName(c) : isAi ? 'AI' : '나';
+    const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : sideName(c);
+    let st = '';
+    if (fin) st = w === c ? '승리' : w === 0 ? '무승부' : '';
+    else if (!view && turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
+    if (isAi && aiInfo && !fin && !view) st = st ? st + ' · ' + aiInfo : aiInfo;
+    $('state' + key).textContent = st;
+  }
+}
+function updateStatus() {
+  const box = $('status'), t = $('statusText'), b = $('statusBtns');
+  b.textContent = ''; box.classList.toggle('ask', !!asking);
+  if (view) {
+    t.textContent = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.moves.length}`;
+    addBtn(b, view.replay ? '되돌아가기' : '최신으로', exitView, true);
+    return;
+  }
+  if (asking) {
+    t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+    addBtn(b, '취소', () => { asking = false; render(); });
+    addBtn(b, '새 게임', () => { const f = asking; asking = false; typeof f === 'function' ? f() : newGame(); }, true);
+    return;
+  }
+  if (over) {
+    const sc = E.score(board), w = result ? result.winner : 0, why = result ? result.reason : '';
+    const pts = ` · 초 ${fmtPts(sc.cho)} : 한 ${fmtPts(sc.han)}`;
+    const reason = { mate: ' · 외통', bikjang: ' · 빅장', pass: ' · 둘 다 둘 수 없음', limit: ` · ${E.LIMIT}수 경과` }[why] || '';
+    if (w === 0) t.textContent = `무승부${reason}${pts}`;
+    else if (mode === 'ai') t.textContent = (w === humanSide ? '이겼어요!' : 'AI 승리') + reason + pts;
+    else t.textContent = `${sideName(w)} 승리${reason}${pts}`;
+    addBtn(b, '다시 하기', () => newGame(), true);
+    return;
+  }
+  const whose = mode === 'ai' ? (turn === humanSide ? '내 차례' : 'AI 차례') : `${sideName(turn)} 차례`;
+  let msg = (E.inCheck(board, turn) ? '장군! · ' : '') + whose;
+  if (sel >= 0) msg = '목적지를 누르세요';
+  if (notice) msg += ' · ' + notice;
+  t.textContent = msg;
+}
+function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
+
+// ---------- input: tap a piece (its targets show as dots), then tap a target ----------
+function select(s) {
+  const L = E.legal(board, turn, gameBik).filter(m => (m / 90 | 0) === s);
+  if (!L.length) { sel = -1; targets = []; notice = '이 말은 움직일 수 없어요'; return; }
+  sel = s; targets = L; notice = '';
+}
+function tap(s) {
+  if (!isHumanTurn()) return;
+  const mine = board[s] !== 0 && (board[s] > 0) === (turn > 0);
+  if (sel >= 0) {
+    const m = targets.find(x => x % 90 === s);
+    if (m !== undefined) { play(m); return; }
+    if (mine && s !== sel) select(s);
+    else { sel = -1; targets = []; }
+  } else if (mine) select(s);
+  render();
+}
+svg.addEventListener('click', e => {
+  if (!isHumanTurn() || asking) return;
+  const r = svg.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width * 540, y = (e.clientY - r.top) / r.height * 600;
+  let c = Math.round((x - 30) / 60), vr = Math.round((y - 30) / 60);
+  if (c < 0 || c > 8 || vr < 0 || vr > 9) return;
+  if (Math.abs(x - (30 + 60 * c)) > 28 || Math.abs(y - (30 + 60 * vr)) > 28) return;   // between points: no move
+  let rr = vr;
+  if (flipped()) { rr = 9 - vr; c = 8 - c; }
+  tap(rr * 9 + c);
+});
+$('undoBtn').onclick = undo;
+// 새 게임 (or a mode change) while a game is in progress asks first; then the action runs (default: back to the settings card)
+function askNew(then) {
+  exitView();
+  const go = then || toSetup;
+  if (hist.length && !over) { asking = go; render(); } else go();
+}
+$('newBtn').onclick = () => askNew();
+$('startBtn').onclick = startNew;
+// settings
+function syncControls() {
+  $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
+  $('levelRow').hidden = $('sideRow').hidden = mode !== 'ai';
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
+  for (const b of $('sideSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanSide);
+  for (const b of $('choSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === lay[0]);
+  for (const b of $('hanSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === lay[1]);
+  for (const b of $('bikSeg').children) b.setAttribute('aria-pressed', b.dataset.v === bik);
+}
+function buildLayoutSegs() {
+  for (const [id, idx, key] of [['choSeg', 0, 'lay-cho'], ['hanSeg', 1, 'lay-han']]) {
+    const box = $(id); box.textContent = '';
+    E.ARR.forEach((name, i) => {
+      const b = document.createElement('button'); b.dataset.v = String(i); b.textContent = name;
+      b.onclick = () => { lay[idx] = i; store.set(key, String(i)); syncControls(); if (!started) { resetGame(lay); render(); } };
+      box.append(b);
+    });
+  }
+}
+// a mode change only picks which settings show: the game starts with 시작
+function setMode(m) { if (m === mode) return; askNew(() => { mode = m; store.set('mode', m); syncControls(); toSetup(); }); }
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); if (started) updateBars(); };
+$('sideSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v || v === humanSide) return; humanSide = v; store.set('side', String(v)); syncControls(); if (!started) { resetGame(lay); render(); } };
+$('bikSeg').onclick = e => { const v = e.target.dataset?.v; if (!v || v === bik) return; bik = v; store.set('bik', v); syncControls(); };
+// arrow keys step through the move list (Home / End jump); ignored while typing in a field
+addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  const N = (view ? view.moves : moves).length, cur = view ? view.n : N;
+  const n = e.key === 'ArrowLeft' ? cur - 1 : e.key === 'ArrowRight' ? cur + 1 : e.key === 'Home' ? 0 : N;
+  if (n < 0 || n > N || n === cur || (!view && n === N)) return;
+  e.preventDefault(); showAt(n);
+});
+addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
+
+// help: one small board per piece, numbered steps where a move takes two or three lines
+const DEMOS = [
+  { cap: '궁: 궁성 안에서 한 칸씩. 궁성의 선과 대각선을 따라 움직여요.', n: 3, palace: true, piece: [0, 0, '楚'], dots: [[0, 1], [1, 0], [1, 1]] },
+  { cap: '사: 궁과 같아요. 궁성 가운데에서는 여덟 방향 모두 한 칸.', n: 3, palace: true, piece: [1, 1, '士'], dots: [[0, 0], [0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2, 1], [2, 2]] },
+  { cap: '차: 막히기 전까지 가로·세로 끝까지 가요. 처음 만난 적은 잡아요.', n: 5, piece: [2, 2, '車'], dots: [[0, 2], [1, 2], [3, 2], [2, 0], [2, 1], [2, 3], [2, 4]], foes: [[4, 2, '兵']], caps: [[4, 2]] },
+  { cap: '포: 말 하나를 뛰어넘어 빈 칸에 가거나 바로 다음 적을 잡아요. 포는 뛰어넘지도 잡히지도 않아요.', n: 5, piece: [2, 0, '包'], screens: [[2, 1]], dots: [[2, 2], [2, 3]], foes: [[2, 4, '兵']], caps: [[2, 4]] },
+  { cap: '마: 한 칸 곧게 간 뒤 대각선으로 한 칸. 첫 칸이 막히면 그 길은 막혀요.', n: 5, piece: [2, 2, '馬'], screens: [[1, 2]], blocked: [[0, 1], [0, 3]], steps: [[3, 2, '1'], [4, 1, '2']], dots: [[4, 3], [1, 0], [3, 0], [1, 4], [3, 4]] },
+  { cap: '상: 한 칸 곧게 간 뒤 대각선으로 두 칸. 두 칸 중 하나라도 막히면 못 가요.', n: 7, piece: [3, 3, '象'], screens: [[2, 3]], blocked: [[0, 1], [0, 5]], steps: [[4, 3, '1'], [5, 2, '2'], [6, 1, '3']], dots: [[6, 5], [1, 0], [5, 0], [1, 6], [5, 6]] },
+  { cap: '졸·병: 앞이나 옆으로 한 칸. 적의 궁성 안에서는 대각선 앞으로도. 뒤로는 못 가요.', n: 3, palace: true, piece: [2, 0, '卒'], dots: [[1, 0], [2, 1], [1, 1]] },
+];
+function demoSvg(d) {
+  const m = 12, g = 24, N = d.n, W = m * 2 + g * (N - 1);
+  const X = c => m + g * c, Y = r => m + g * r;
+  let s = `<svg viewBox="0 0 ${W} ${W}" role="img" aria-label="${d.cap}"><rect class="dbg" x="0" y="0" width="${W}" height="${W}" rx="8"/>`;
+  for (let i = 0; i < N; i++) s += `<line class="dl" x1="${m}" y1="${Y(i)}" x2="${W - m}" y2="${Y(i)}"/><line class="dl" x1="${X(i)}" y1="${m}" x2="${X(i)}" y2="${W - m}"/>`;
+  if (d.palace) s += `<line class="dl" x1="${X(0)}" y1="${Y(0)}" x2="${X(2)}" y2="${Y(2)}"/><line class="dl" x1="${X(2)}" y1="${Y(0)}" x2="${X(0)}" y2="${Y(2)}"/>`;
+  for (const [r, c] of d.dots || []) s += `<circle class="dd" cx="${X(c)}" cy="${Y(r)}" r="5"/>`;
+  for (const [r, c] of d.blocked || []) { const x = X(c), y = Y(r), k = 6; s += `<path class="dx" d="M${x - k} ${y - k}L${x + k} ${y + k}M${x + k} ${y - k}L${x - k} ${y + k}"/>`; }
+  for (const [r, c] of d.screens || []) s += `<circle class="ds" cx="${X(c)}" cy="${Y(r)}" r="8.5"/>`;
+  for (const [r, c] of d.caps || []) s += `<circle class="dc" cx="${X(c)}" cy="${Y(r)}" r="12.5"/>`;
+  for (const [r, c, gl] of d.foes || []) s += `<circle class="dr" cx="${X(c)}" cy="${Y(r)}" r="9"/><text class="dg" x="${X(c)}" y="${Y(r)}">${gl}</text>`;
+  for (const [r, c, l] of d.steps || []) s += `<circle class="dn" cx="${X(c)}" cy="${Y(r)}" r="7"/><text class="dt" x="${X(c)}" y="${Y(r)}">${l}</text>`;
+  const [pr, pc, pg] = d.piece;
+  s += `<circle class="dp" cx="${X(pc)}" cy="${Y(pr)}" r="9"/><text class="dg" x="${X(pc)}" y="${Y(pr)}">${pg}</text></svg>`;
+  return s;
+}
+$('demos').innerHTML = DEMOS.map(d => `<figure class="demo">${demoSvg(d)}<figcaption>${d.cap}</figcaption></figure>`).join('');
+
+// ---------- start ----------
+buildLayoutSegs();
+syncControls();
+renderRecords();
+resetGame(lay);   // the page opens on the settings card; a replay link skips it inside openFromHash
+openFromHash();
+if (document.body.classList.contains('setup')) render();   // show the starting position behind the settings card
+</script>
+</body>
+</html>
