@@ -32,9 +32,20 @@
 .bk-sc.out { opacity: .5; }
 .toast { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: rgba(15,18,24,.82); color: #fff; font-weight: 800; font-size: var(--fs-sm); white-space: nowrap; pointer-events: none; z-index: 5; }
 .toast[hidden] { display: none; }
-.bk-ctrl { display: flex; gap: 8px; flex-wrap: wrap; }
+.bk-ctrl { display: flex; gap: 10px; align-items: stretch; height: 148px; padding: 8px; box-sizing: border-box; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
 .bk-ctrl[hidden] { display: none !important; }
-.bk-ctrl .btn { min-height: 40px; }
+.bk-ctrl.idle .bk-prev, .bk-ctrl.idle .bk-btns { opacity: .45; }
+.bk-prev { flex: 0 0 96px; width: 96px; display: grid; place-items: center; border-radius: 10px; background: var(--surface-2); }
+.bk-prev svg { display: block; max-width: 88px; max-height: 88px; }
+.bk-prev:empty::after { content: "조각 선택"; font-size: var(--fs-sm); color: var(--dim); font-weight: 600; }
+.bk-selr { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; justify-content: space-between; }
+.bk-btns { display: flex; gap: 6px; }
+.bk-btns .btn { flex: 1 1 0; min-height: 44px; padding-inline: 4px; }
+.bk-reason { min-height: 18px; font-size: var(--fs-sm); font-weight: 700; color: var(--dim); line-height: 1.25; }
+.bk-reason.ok { color: #15803d; }
+.bk-reason.no { color: #dc2626; }
+#confirmBtn { min-height: 46px; font-weight: 800; }
+#confirmBtn:disabled { opacity: .45; }
 .bk-tray { display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden; padding: 6px 2px 8px; -webkit-overflow-scrolling: touch; scrollbar-width: thin; min-height: 64px; }
 .bk-tray.off { opacity: .5; }
 .bk-piece { flex: 0 0 auto; display: grid; place-items: center; min-width: 58px; min-height: 58px; padding: 6px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; touch-action: manipulation; }
@@ -63,18 +74,24 @@
   <div class="game" id="game">
     <div class="caps"><b id="mainCap"></b><span id="mainHint"></span></div>
     <div class="bk-scores" id="scores"></div>
+    <div class="bk-ctrl" id="ctrl" hidden>
+      <div class="bk-prev" id="prev" aria-hidden="true"></div>
+      <div class="bk-selr">
+        <div class="bk-btns">
+          <button class="btn" id="rotBtn" title="회전 (R)">돌리기</button>
+          <button class="btn" id="flipBtn" title="뒤집기 (F)">뒤집기</button>
+          <button class="btn" id="cancelBtn">취소</button>
+        </div>
+        <div class="bk-reason" id="reason" role="status"></div>
+        <button class="btn primary" id="confirmBtn" disabled>놓기</button>
+      </div>
+    </div>
     <div class="board-wrap" id="boardWrap">
       <canvas id="board" tabindex="0" role="img" aria-label="블록 보드"></canvas>
       <div class="toast" id="toast" role="status" hidden></div>
     </div>
     <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
     <div class="bk-tray-wrap play-only" id="trayWrap">
-      <div class="bk-ctrl" id="ctrl" hidden>
-        <button class="btn" id="rotBtn" title="회전 (R)">돌리기 R</button>
-        <button class="btn" id="flipBtn" title="뒤집기 (F)">뒤집기 F</button>
-        <button class="btn primary" id="confirmBtn">확정</button>
-        <button class="btn" id="cancelBtn">취소</button>
-      </div>
       <div class="bk-tray" id="tray" role="listbox" aria-label="남은 조각"></div>
     </div>
   </div>
@@ -430,10 +447,10 @@ function draw() {
   if (G && !G.over && !RV && !G.busy && isHuman(G.st.cur)) {
     const p = trayP();
     for (const k of BK.cornerSpots(G.st, p)) {
+      const px = (k % N + 0.5) * cs, py = ((k / N | 0) + 0.5) * cs, rad = Math.max(cs * 0.2, 4 * dpr);
       cx.fillStyle = PCOL[p];
-      cx.globalAlpha = 0.7;
-      cx.beginPath(); cx.arc((k % N + 0.5) * cs, ((k / N | 0) + 0.5) * cs, cs * 0.13, 0, Math.PI * 2); cx.fill();
-      cx.globalAlpha = 1;
+      cx.beginPath(); cx.arc(px, py, rad, 0, Math.PI * 2); cx.fill();
+      cx.strokeStyle = '#fff'; cx.lineWidth = 1.5 * dpr; cx.stroke();
     }
   }
   if (last) {
@@ -445,6 +462,8 @@ function draw() {
       if (r < 0 || c < 0 || r >= N || c >= N) continue;
       cx.fillStyle = ghost.legal ? 'rgba(22,163,74,.55)' : 'rgba(220,38,38,.55)';
       cx.fillRect(c * cs, r * cs, cs, cs);
+      cx.strokeStyle = ghost.legal ? '#15803d' : '#b91c1c'; cx.lineWidth = 2 * dpr;
+      cx.strokeRect(c * cs + dpr, r * cs + dpr, cs - 2 * dpr, cs - 2 * dpr);
     }
   }
 }
@@ -455,30 +474,70 @@ function cellAt(e) {
   const cs = r.width / st.N;
   return { r: Math.floor(y / cs), c: Math.floor(x / cs) };
 }
+// why a placement is illegal (mirrors BK.fits, first failing rule)
+function reasonOf(st, p, cells, first) {
+  const N = st.N, b = st.board, me = p + 1, s = st.starts[p];
+  let cover = false, touch = false, edge = false, over = false;
+  for (const [r, c] of cells) {
+    if (r < 0 || c < 0 || r >= N || c >= N) return '보드 밖으로 나가요';
+    const k = r * N + c;
+    if (b[k]) over = true;
+    if (k === s) cover = true;
+    for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nr = r + dr, nc = c + dc; if (nr >= 0 && nc >= 0 && nr < N && nc < N && b[nr * N + nc] === me) edge = true; }
+    for (const [dr, dc] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const nr = r + dr, nc = c + dc; if (nr >= 0 && nc >= 0 && nr < N && nc < N && b[nr * N + nc] === me) touch = true; }
+  }
+  if (over) return '다른 조각과 겹쳐요';
+  if (edge) return '내 조각과 변이 닿아요';
+  if (first && !cover) return '시작 칸을 덮어야 해요';
+  if (!first && !touch) return '내 조각과 모서리로 닿아야 해요';
+  return '놓을 수 없어요';
+}
 function setGhost(c) {
   const p = G.st.cur, o = BK.orientFor(sel.id, sel.rot, sel.flip);
   const cs0 = BK.PIECES[sel.id].orients[o];
   const h = Math.max(...cs0.map(x => x[0])) + 1, w = Math.max(...cs0.map(x => x[1])) + 1;
   const r = c.r - Math.floor(h / 2), cc = c.c - Math.floor(w / 2);
   const cells = cs0.map(([a, b]) => [r + a, cc + b]);
-  const legal = BK.fits(G.st, p, cells, BK.isFirst(G.st, p));
-  ghost = { cells, legal, move: { p, id: sel.id, o, r, c: cc } };
+  const first = BK.isFirst(G.st, p), legal = BK.fits(G.st, p, cells, first);
+  ghost = { cells, legal, reason: legal ? '' : reasonOf(G.st, p, cells, first), move: { p, id: sel.id, o, r, c: cc } };
   hover = c;
-  draw(); status();
+  draw(); status(); renderCtrl();
 }
 cv.addEventListener('pointermove', e => {
   if (!G || G.busy || G.over || !sel || pinned || e.pointerType === 'touch' || !isHuman(G.st.cur)) return;
   const c = cellAt(e); if (c) setGhost(c);
 });
 cv.addEventListener('pointerleave', () => { if (!pinned && ghost) { ghost = null; draw(); status(); } });
+// touch / pen: tap a cell to move the ghost there (needs 놓기 to place); drag to slide the ghost, snapped
+// to the cell DRAG_LIFT px above the finger so the thumb does not cover it
+const DRAG_LIFT = 40;
+let drag = null;
+const cellAtXY = (x, y) => cellAt({ clientX: x, clientY: y });
+function clampCell(x, y) {
+  const r = cv.getBoundingClientRect(), N = (shownState() || BK.newState(cfg.np)).N, cs = r.width / N;
+  return { r: Math.max(0, Math.min(N - 1, Math.floor((y - r.top) / cs))), c: Math.max(0, Math.min(N - 1, Math.floor((x - r.left) / cs))) };
+}
 cv.addEventListener('pointerdown', e => {
   if (!G || G.busy || G.over || !sel || !isHuman(G.st.cur)) return;
   const c = cellAt(e); if (!c) return;
   e.preventDefault();
-  if (e.pointerType === 'touch') { setGhost(c); pinned = true; status(); return; }
+  if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+    pinned = true; drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+    try { cv.setPointerCapture(e.pointerId); } catch {}
+    setGhost(c); renderCtrl(); return;
+  }
   setGhost(c);
   if (ghost.legal) doMove(ghost.move);
 });
+cv.addEventListener('pointermove', e => {
+  if (!drag || drag.id !== e.pointerId || !G || !sel) return;
+  if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+  drag.moved = true;
+  setGhost(clampCell(e.clientX, e.clientY - DRAG_LIFT)); renderCtrl();
+});
+const endDrag = e => { if (drag && drag.id === e.pointerId) drag = null; };
+cv.addEventListener('pointerup', endDrag);
+cv.addEventListener('pointercancel', endDrag);
 addEventListener('keydown', e => {
   if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
   if (!G || G.over || !sel || !isHuman(G.st.cur)) return;
@@ -487,18 +546,35 @@ addEventListener('keydown', e => {
   else if (e.key === 'Escape') { e.preventDefault(); cancelSel(); }
   else if (e.key === 'Enter' && ghost && ghost.legal) { e.preventDefault(); doMove(ghost.move); }
 });
+function renderCtrl() {
+  const box = $('ctrl'), on = !!(G && !RV && !G.over);
+  box.hidden = !on;
+  if (!on) return;
+  const mine = isHuman(G.st.cur) && !G.busy, act = mine && !!sel;
+  box.classList.toggle('idle', !act);
+  for (const id of ['rotBtn', 'flipBtn', 'cancelBtn']) $(id).disabled = !act;
+  $('confirmBtn').disabled = !(act && ghost && ghost.legal);
+  const pv = $('prev'); pv.textContent = '';
+  if (act) {
+    const o = BK.orientFor(sel.id, sel.rot, sel.flip), cs = BK.PIECES[sel.id].orients[o];
+    pv.appendChild(shapeSvg(cs, PCOL[G.st.cur], 20));
+  }
+  const rs = $('reason');
+  rs.className = 'bk-reason' + (act && ghost ? (ghost.legal ? ' ok' : ' no') : '');
+  rs.textContent = !act ? (mine ? '아래에서 조각을 고르세요' : 'AI 차례') : !ghost ? '보드의 칸을 눌러 놓을 자리를 정해요 (끌어서 옮겨도 돼요)' : ghost.legal ? '놓을 수 있어요 · 놓기를 누르세요' : ghost.reason;
+}
 function rotateSel() { if (!sel) return; sel.rot = (sel.rot + 1) % 4; if (hover) setGhost(hover); else renderAll(); }
 function flipSel() { if (!sel) return; sel.flip ^= 1; if (hover) setGhost(hover); else renderAll(); }
-function cancelSel() { sel = null; ghost = null; hover = null; pinned = false; renderAll(); }
+function cancelSel() { sel = null; ghost = null; hover = null; pinned = false; drag = null; renderAll(); }
 $('rotBtn').onclick = rotateSel;
 $('flipBtn').onclick = flipSel;
 $('cancelBtn').onclick = cancelSel;
 $('confirmBtn').onclick = () => { if (G && sel && ghost && ghost.legal) doMove(ghost.move); };
 
 // ---------- tray and panels ----------
-function shapeSvg(id, color) {
-  const cs = BK.PIECES[id].base, h = Math.max(...cs.map(x => x[0])) + 1, w = Math.max(...cs.map(x => x[1])) + 1;
-  const u = 12, svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+function shapeSvg(id, color, unit) {
+  const cs = Array.isArray(id) ? id : BK.PIECES[id].base, h = Math.max(...cs.map(x => x[0])) + 1, w = Math.max(...cs.map(x => x[1])) + 1;
+  const u = unit || 12, svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', `0 0 ${w * u} ${h * u}`);
   svg.setAttribute('width', w * u); svg.setAttribute('height', h * u);
   svg.setAttribute('aria-hidden', 'true');
@@ -584,16 +660,13 @@ function status() {
   if (!isHuman(p) || G.busy && G.ai) { t.textContent = 'AI가 생각 중이에요'; return; }
   if (G.busy) { t.textContent = ''; return; }
   if (G.mode === 'local') $('mainCap').textContent = labelOf(p, G.mode) + ' 차례';
-  if (!sel) t.textContent = '조각을 고르세요';
-  else if (!ghost) t.textContent = '칸을 눌러 놓을 자리를 보세요';
-  else if (ghost.legal) t.textContent = pinned ? '확정을 눌러 놓아요' : '여기 놓을 수 있어요';
-  else t.textContent = '이 자리엔 놓을 수 없어요';
+  t.textContent = ''; // selection guidance lives in the preview pane above the board (no toast over the cells)
 }
 function renderAll() {
   renderScores();
   renderTray();
   renderMoves();
-  $('ctrl').hidden = !(G && !RV && !G.over && sel && isHuman(G.st.cur));
+  renderCtrl();
   status();
   draw();
 }
