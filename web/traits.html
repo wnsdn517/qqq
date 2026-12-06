@@ -1,0 +1,960 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>속성 사슬</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script>/* i18n.js reads only the shared en.json: merge this game's traits.en.json into that response */
+(() => { const f = window.fetch.bind(window), d = 'traits.en.json'; window.fetch = (u, o) => String(u).endsWith('/en.json') ? Promise.all([f(u, o).then(r => r.json()), f(new URL(d, new URL('../i18n.js', document.baseURI))).then(r => r.json())]).then(([a, b]) => new Response(JSON.stringify({ ...a, ...b }))) : f(u, o); })();</script>
+<script src="../i18n.js" data-dict="traits"></script>
+<script src="../records.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%233b5b2a'/%3E%3Ccircle cx='17' cy='44' r='9' fill='%23D55E00'/%3E%3Cpolygon points='32,14 42,34 22,34' fill='%230072B2'/%3E%3Crect x='42' y='36' width='16' height='16' rx='3' fill='%23E9B100'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+.seat-bar.s0 { --c: var(--p1); } .seat-bar.s1 { --c: var(--p2); }
+.game { position: relative; }
+.caps { display: flex; align-items: baseline; gap: 8px; min-height: 22px; padding: 0 4px; }
+.caps b { font-size: var(--fs-md); font-weight: 800; }
+.caps span { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; }
+.board-wrap { touch-action: none; overflow: hidden; }
+.board-wrap.swapin { animation: swapIn .38s var(--ease-out) both; }
+@keyframes swapIn { from { opacity: 0; transform: perspective(700px) rotateX(9deg) scale(.97); } }
+#board { touch-action: none; cursor: grab; }
+#board:active { cursor: grabbing; }
+#board:focus-visible { outline: 2px solid var(--p1); outline-offset: 3px; border-radius: 12px; }
+#board * { pointer-events: none; }
+.cellbg { fill: light-dark(#e4e8ef, #121720); stroke: light-dark(#d3d9e3, #1d2431); stroke-width: 2; }
+.tile .tbg { fill: light-dark(#ffffff, #1d2330); stroke: light-dark(#c9d0db, #3c4558); stroke-width: 2.5; }
+.tile.pend .tbg { stroke: var(--p1); stroke-width: 6; }
+.tile.last .tbg { stroke: var(--p2); stroke-width: 6; }
+.dot { fill: var(--ok); opacity: .92; stroke: light-dark(#ffffff, #0b0d12); stroke-width: 3; }
+.zoomctl { position: absolute; right: 8px; top: 8px; z-index: 2; }
+.zoomctl .btn { min-height: 34px; padding: 0 10px; font-size: var(--fs-sm); background: var(--surface); }
+.hand-box { display: flex; flex-direction: column; gap: 6px; }
+.hand { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.tbtn, .slot { aspect-ratio: 1; border-radius: var(--r-md); border: 2px solid var(--line); background: var(--surface); padding: 3px; min-height: 44px; min-width: 0; }
+.tbtn { cursor: pointer; touch-action: none; transition: transform .14s var(--ease-out), border-color .14s; }
+.tbtn:hover { transform: translateY(-2px); }
+.tbtn svg { width: 100%; height: 100%; display: block; }
+.tbtn[aria-pressed="true"] { border-color: var(--p1); background: var(--p1-soft); transform: translateY(-4px); }
+.tbtn.swap-sel { border-color: var(--p2); background: var(--p2-soft); }
+.slot { border-style: dashed; background: none; opacity: .5; }
+.hand-hint { margin: 0; font-size: var(--fs-sm); color: var(--dim); min-height: 1.4em; }
+.actions { display: flex; gap: 8px; }
+.actions .btn { flex: 1; min-height: 44px; }
+.actions .btn[aria-pressed="true"] { background: var(--p2-soft); border-color: var(--p2); }
+body.setup .hand-box, body.setup .actions, body.over .hand-box, body.over .actions, body.viewing .hand-box, body.viewing .actions { display: none; }
+.moves-list .mv { grid-column: 2 / span 2; }
+.score-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+.score-list li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: baseline; padding: 8px 10px; border-radius: var(--r-sm); background: var(--surface-2); }
+.score-list li b { font-size: var(--fs-md); }
+.score-list li small { grid-column: 1; color: var(--dim); font-size: var(--fs-sm); }
+.score-list .pts { grid-row: 1 / span 2; grid-column: 2; font-weight: 800; font-size: var(--fs-lg); font-variant-numeric: tabular-nums; color: var(--p1); }
+.score-total { margin: 0; font-weight: 800; font-size: var(--fs-md); }
+.ghost { position: fixed; left: 0; top: 0; width: 60px; height: 60px; pointer-events: none; z-index: 60; border-radius: 12px; opacity: .92; transform: translate(-50%, -50%); filter: drop-shadow(0 6px 10px rgb(0 0 0 / .3)); }
+.ghost svg { width: 100%; height: 100%; display: block; }
+
+/* setup card icons */
+#levelRow > .lbl { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 20V13M12 20V8M19 20V4' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E"); }
+#newBtn { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 2.8-6.5L3 8'/%3E%3Cpath d='M3 3v5h5'/%3E%3C/svg%3E"); }
+
+/* game steps (illustrated) */
+.steps { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 0 0 4px; padding: 0; }
+.steps li { display: grid; gap: 6px; margin: 0; align-content: start; }
+.steps svg { width: 100%; height: auto; display: block; border-radius: 8px; background: var(--surface-2); }
+.steps span { font-size: 13px; color: var(--dim); line-height: 1.45; }
+.steps .ok { fill: none; stroke: var(--ok); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+.steps .no { fill: none; stroke: var(--danger); stroke-width: 7; stroke-linecap: round; }
+.steps .pts { font: 800 26px/1 system-ui, sans-serif; fill: var(--p1); text-anchor: middle; }
+.steps .arrow { fill: none; stroke: var(--p1); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 2 7; }
+.steps .frame { fill: var(--surface); stroke: var(--line); stroke-width: 2; }
+.steps .new { stroke: var(--p1); stroke-width: 5; fill: none; }
+@media (prefers-reduced-motion: reduce) { .board-wrap.swapin { animation: none; } }
+@media (max-width: 899px) {
+  .board-wrap { aspect-ratio: auto; height: clamp(260px, calc(100svh - 330px), 560px); width: 100%; }
+}
+</style>
+</head>
+<body class="setup" style="--vt-icon: icon-traits; --vt-title: title-traits">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+  <pattern id="hatch0" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="12" fill="#D55E00"/></pattern>
+  <pattern id="hatch1" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="12" fill="#0072B2"/></pattern>
+  <pattern id="hatch2" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="12" fill="#E9B100"/></pattern>
+</defs></svg>
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#3b5b2a"/><circle cx="17" cy="44" r="9" fill="#D55E00"/><polygon points="32,14 42,34 22,34" fill="#0072B2"/><rect x="42" y="36" width="16" height="16" rx="3" fill="#E9B100"/></svg></a>
+    <h1>속성 사슬</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
+    </div>
+  </header>
+
+  <div class="game" id="game">
+    <div class="seat-bar" id="barTop">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
+      <div class="count" id="cntTop">0</div>
+    </div>
+    <div class="caps"><b id="mainCap"></b><span id="mainHint"></span></div>
+    <div class="board-wrap" id="boardWrap">
+      <svg id="board" viewBox="0 0 400 400" role="img" aria-label="속성 사슬 판" tabindex="0"></svg>
+      <div class="zoomctl"><button class="btn" id="fitBtn" type="button">맞춤</button></div>
+    </div>
+    <div class="seat-bar" id="barBot">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot">0</div>
+    </div>
+    <div class="hand-box" id="handBox">
+      <div class="hand" id="hand" role="group" aria-label="내 타일"></div>
+      <p class="hand-hint" id="handHint"></p>
+    </div>
+    <div class="actions" id="actions">
+      <button class="btn primary" id="confirmBtn" type="button">확정</button>
+      <button class="btn" id="swapBtn" type="button" aria-pressed="false">교환</button>
+      <button class="btn" id="passBtn" type="button">패스</button>
+    </div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+    <div class="cover" id="cover" hidden>
+      <div class="cover-card">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#3b5b2a"/><circle cx="17" cy="44" r="9" fill="#D55E00"/><polygon points="32,14 42,34 22,34" fill="#0072B2"/><rect x="42" y="36" width="16" height="16" rx="3" fill="#E9B100"/></svg>
+        <h2 id="coverT"></h2><p id="coverP"></p>
+        <button class="btn primary big" id="coverBtn" type="button"></button>
+      </div>
+    </div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only">
+        <button class="btn grow" id="undoBtn" type="button">되돌리기</button>
+        <button class="btn grow" id="newBtn" type="button">새 게임</button>
+      </div>
+      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button type="button" data-v="easy">쉬움</button><button type="button" data-v="normal">보통</button><button type="button" data-v="hard">어려움</button></div></div>
+      <p class="setup-note setup-only">한 판에 타일 81장을 나눠 가져요. 손에 5장씩 들고 시작해요.</p>
+      <button class="btn primary big setup-only" id="startBtn" type="button">시작</button>
+    </section>
+    <section class="panel moves" aria-label="놓은 순서">
+      <div class="moves-head"><h3>기록 순서</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
+      <ol class="steps" id="steps"></ol>
+    </details>
+  </aside>
+</div>
+
+<script>
+/* BEGIN ENGINE */
+// Trait Chain engine (DOM-free). tools/test-traits.mjs loads the block between the markers.
+// Tile id t = shape*27 + colour*9 + count*3 + fill (81 unique tiles, 4 traits x 3 values).
+// Board: Map 'r,c' -> [r, c, tile]. Actions: {k:'p', cells:[[r,c,t]...]} place, {k:'s', tiles:[t...]} swap, {k:'x'} pass.
+function TraitsEngine(rnd) {
+  rnd = rnd || Math.random;
+  const TR = [];
+  for (let t = 0; t < 81; t++) TR.push([Math.floor(t / 27), Math.floor(t / 9) % 3, Math.floor(t / 3) % 3, t % 3]);
+  // integer cell keys (a board of at most 81 tiles never reaches the +-128 window)
+  const K = (r, c) => (r + 128) * 256 + (c + 128);
+  const NB = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+  const CORNERS = [[0, 0], [0, -1], [-1, 0], [-1, -1]];
+  const HAND = 5, MAX_PLACE = 3, SWAP_MAX = 5, BONUS_2X2 = 5, BONUS_EMPTY = 6, PASS_END = 4;
+
+  const attrs = t => TR[t].slice();
+  const diff = (a, b) => { const x = TR[a], y = TR[b]; let d = 0; for (let k = 0; k < 4; k++) if (x[k] !== y[k]) d++; return d; };
+  const frontier = B => {
+    const f = new Map();
+    for (const [, [r, c]] of B) for (const [dr, dc] of NB) {
+      const y = r + dr, x = c + dc, k = K(y, x);
+      if (!B.has(k) && !f.has(k)) f.set(k, [y, x]);
+    }
+    return f;
+  };
+
+  // Checks a set of new tiles against board B (B is not changed).
+  // Returns null when illegal, else { line (sorted cells), items (per placed tile), blocks (new 2x2 count), pts }.
+  // A placed tile scores +1 per orthogonal neighbour and +2 more when the pair differs in exactly one trait;
+  // each new 2x2 block (full after the placement, containing a new tile) adds 5.
+  function evaluate(B, cells) {
+    if (!cells.length || cells.length > MAX_PLACE) return null;
+    let line = cells.map(x => x.slice());
+    if (line.length > 1) {
+      const row = line.every(p => p[0] === line[0][0]), col = line.every(p => p[1] === line[0][1]);
+      if (!row && !col) return null;
+      line.sort((a, b) => row ? a[1] - b[1] : a[0] - b[0]);
+      for (let i = 1; i < line.length; i++) if (row ? line[i][1] !== line[i - 1][1] + 1 : line[i][0] !== line[i - 1][0] + 1) return null;
+    }
+    for (const [r, c] of line) {
+      if (B.has(K(r, c)) || !NB.some(([dr, dc]) => B.has(K(r + dr, c + dc)))) return null;
+    }
+    for (const [r, c, t] of line) B.set(K(r, c), [r, c, t]);
+    try {
+      const items = [];
+      for (const [r, c, t] of line) {
+        let nb = 0, near = 0, pts = 0;
+        for (const [dr, dc] of NB) {
+          const e = B.get(K(r + dr, c + dc)); if (!e) continue;
+          const d = diff(t, e[2]);
+          if (d !== 1 && d !== 3) return null;
+          nb++; pts++;
+          if (d === 1) { near++; pts += 2; }
+        }
+        items.push({ r, c, t, nb, near, pts });
+      }
+      const blocks = [];
+      for (const [r, c] of line) for (const [dr, dc] of CORNERS) {
+        const y = r + dr, x = c + dc;
+        if (blocks.some(b => b[0] === y && b[1] === x)) continue;
+        if (B.has(K(y, x)) && B.has(K(y, x + 1)) && B.has(K(y + 1, x)) && B.has(K(y + 1, x + 1))) blocks.push([y, x]);
+      }
+      const pts = items.reduce((s, i) => s + i.pts, 0) + BONUS_2X2 * blocks.length;
+      return { line, items, blocks: blocks.length, pts };
+    } finally {
+      for (const [r, c] of line) B.delete(K(r, c));
+    }
+  }
+
+  function deal() {
+    const all = [...Array(81).keys()];
+    for (let i = 80; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
+    const c0 = all.shift();
+    const h0 = all.splice(0, HAND), h1 = all.splice(0, HAND);
+    return { c0, bag: all, hands: [h0, h1], first: rnd() < 0.5 ? 0 : 1 };
+  }
+  function newGame(init) {
+    return {
+      board: new Map([[K(0, 0), [0, 0, init.c0]]]),
+      bag: init.bag.slice(), hands: init.hands.map(h => h.slice()),
+      scores: [0, 0], turn: init.first, passes: 0, over: false, winner: -1, acts: [],
+      init: { c0: init.c0, bag: init.bag.slice(), hands: init.hands.map(h => h.slice()), first: init.first },
+    };
+  }
+  const refill = (G, hand) => { while (hand.length < HAND && G.bag.length) hand.push(G.bag.shift()); };
+  function finish(G) {
+    G.over = true;
+    G.winner = G.scores[0] > G.scores[1] ? 0 : G.scores[1] > G.scores[0] ? 1 : -1;
+  }
+  function play(G, cells) {
+    if (G.over || !cells || !cells.length || cells.length > MAX_PLACE) return null;
+    const hand = G.hands[G.turn], p = G.turn, seen = new Set();
+    for (const [, , t] of cells) { if (!hand.includes(t) || seen.has(t)) return null; seen.add(t); }
+    const ev = evaluate(G.board, cells);
+    if (!ev) return null;
+    for (const [r, c, t] of ev.line) G.board.set(K(r, c), [r, c, t]);
+    for (const t of seen) hand.splice(hand.indexOf(t), 1);
+    refill(G, hand);
+    G.scores[p] += ev.pts; G.passes = 0;
+    let bonus = 0;
+    if (!G.bag.length && !hand.length) { bonus = BONUS_EMPTY; G.scores[p] += bonus; finish(G); }
+    else G.turn = 1 - p;
+    const act = { k: 'p', p, cells: ev.line.map(([r, c, t]) => [r, c, t]), pts: ev.pts };
+    G.acts.push(act);
+    return { act, p, ev, bonus, over: G.over };
+  }
+  // swap 1-5 hand tiles with the front of the bag; returned tiles go to the back (deterministic, replayable)
+  function swap(G, tiles) {
+    if (G.over || !tiles || !tiles.length || tiles.length > SWAP_MAX || G.bag.length < tiles.length) return null;
+    const hand = G.hands[G.turn], p = G.turn;
+    if (new Set(tiles).size !== tiles.length || tiles.some(t => !hand.includes(t))) return null;
+    for (const t of tiles) hand.splice(hand.indexOf(t), 1);
+    hand.push(...G.bag.splice(0, tiles.length));
+    G.bag.push(...tiles);
+    const act = { k: 's', p, tiles: tiles.slice() };
+    G.acts.push(act);
+    return endPassing(G, p, act);
+  }
+  function pass(G) {
+    if (G.over) return null;
+    const p = G.turn, act = { k: 'x', p };
+    G.acts.push(act);
+    return endPassing(G, p, act);
+  }
+  function endPassing(G, p, act) {
+    G.passes++;
+    if (G.passes >= PASS_END) finish(G); else G.turn = 1 - p;
+    return { act, p, ev: null, bonus: 0, over: G.over };
+  }
+  function apply(G, a) {
+    if (!a) return null;
+    if (a.k === 'p') return play(G, a.cells);
+    if (a.k === 's') return swap(G, a.tiles);
+    if (a.k === 'x') return pass(G);
+    return null;
+  }
+  // every empty cell where tile t may go next to the turn's pending cells (pending: [[r,c,t]...])
+  function legalCells(B, pending, t) {
+    if (pending.length >= MAX_PLACE) return [];
+    const out = [];
+    for (const [r, c] of frontier(B).values()) if (evaluate(B, [...pending, [r, c, t]])) out.push([r, c]);
+    return out;
+  }
+  // every legal turn of up to maxK tiles: [{ cells, pts }]. deadline: Date.now() value after which the search stops
+  function turns(B, hand, maxK, deadline) {
+    const F = frontier(B), list = [...F.values()], out = [];
+    // a tile is only usable at a cell if it already fits the board from before the turn (necessary for any line)
+    const fits = new Map();
+    for (const [r, c] of list) {
+      if (deadline && Date.now() > deadline) break;
+      const ts = [];
+      for (const t of hand) {
+        const ev = evaluate(B, [[r, c, t]]);
+        if (ev) { ts.push(t); out.push({ cells: [[r, c, t]], pts: ev.pts }); }
+      }
+      if (ts.length) fits.set(K(r, c), ts);
+    }
+    if (maxK < 2) return out;
+    const cap = Math.min(maxK, MAX_PLACE);
+    // depth-first growth of one line from its first cell, in direction (dr,dc); every cell must be in fits
+    const grow = (cells, used, dr, dc) => {
+      if (cells.length >= 2) { const ev = evaluate(B, cells); if (ev) out.push({ cells: ev.line, pts: ev.pts }); }
+      if (cells.length >= cap) return;
+      const [r0, c0] = cells[0], m = cells.length;
+      const ts = fits.get(K(r0 + dr * m, c0 + dc * m));
+      if (!ts) return;
+      const prev = cells[m - 1][2];
+      for (const t of ts) {
+        if (used.has(t)) continue;
+        const d = diff(prev, t);   // the line's previous tile is the only new neighbour checked here (board ones are in fits)
+        if (d !== 1 && d !== 3) continue;
+        used.add(t); cells.push([r0 + dr * m, c0 + dc * m, t]);
+        grow(cells, used, dr, dc);
+        cells.pop(); used.delete(t);
+      }
+    };
+    for (const [r, c] of list) {
+      if (deadline && Date.now() > deadline) break;
+      const ts = fits.get(K(r, c));
+      if (!ts) continue;
+      for (const [dr, dc] of [[0, 1], [1, 0]]) for (const t of ts) grow([[r, c, t]], new Set([t]), dr, dc);
+    }
+    return out;
+  }
+  // points the opponent could take next turn: 2x2 blocks this move leaves three-filled with a gap one of their tiles fits
+  function threat(B, cells, opp) {
+    for (const [r, c, t] of cells) B.set(K(r, c), [r, c, t]);
+    try {
+      const seen = new Set(); let pen = 0;
+      for (const [r, c] of cells) for (const [dr, dc] of CORNERS) {
+        const y = r + dr, x = c + dc, k = K(y, x);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        const corners = [[y, x], [y, x + 1], [y + 1, x], [y + 1, x + 1]];
+        const gap = corners.filter(([a, b]) => !B.has(K(a, b)));
+        if (gap.length !== 1) continue;
+        const [ey, ex] = gap[0];
+        if (opp.some(t => evaluate(B, [[ey, ex, t]]))) pen += BONUS_2X2;
+      }
+      return pen;
+    } finally {
+      for (const [r, c] of cells) B.delete(K(r, c));
+    }
+  }
+  // level: easy = random single tile; normal = best turn (up to 3 tiles); hard = best turn minus threat()
+  // returns an action ({k:'p'} | {k:'s'} | {k:'x'}) for the side to move
+  function choose(G, level, deadline) {
+    const p = G.turn, hand = G.hands[p], opp = G.hands[1 - p];
+    const cand = turns(G.board, hand, level === 'easy' ? 1 : MAX_PLACE, deadline);
+    if (!cand.length) {
+      if (!G.bag.length) return { k: 'x' };
+      return { k: 's', tiles: hand.slice(0, Math.min(SWAP_MAX, G.bag.length, hand.length)) };
+    }
+    const pick = arr => arr[Math.floor(rnd() * arr.length)];
+    if (level === 'easy') return { k: 'p', cells: pick(cand).cells };
+    if (level === 'normal') {
+      const best = Math.max(...cand.map(c => c.pts));
+      return { k: 'p', cells: pick(cand.filter(c => c.pts === best)).cells };
+    }
+    cand.sort((a, b) => b.pts - a.pts);
+    let best = cand[0], bv = -Infinity;
+    for (const c of cand.slice(0, 400)) {
+      if (deadline && Date.now() > deadline && best) break;
+      const v = c.pts - threat(G.board, c.cells, opp);
+      if (v > bv) { bv = v; best = c; }
+    }
+    return { k: 'p', cells: best.cells };
+  }
+  return { key: K, attrs, diff, evaluate, deal, newGame, play, swap, pass, apply, legalCells, frontier, turns, threat, choose };
+}
+/* END ENGINE */
+</script>
+<script>
+// ---------- app ----------
+const E = TraitsEngine(Math.random);
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const $ = id => document.getElementById(id);
+const store = { get(k, d) { try { return localStorage.getItem('tr-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('tr-' + k, v); } catch {} } };
+const NS = 'http://www.w3.org/2000/svg';
+const KEY = (r, c) => r + ',' + c;
+const SHAPE_N = ['원', '삼각형', '사각형'], COLOR_N = ['빨강', '파랑', '노랑'], COUNT_N = ['1개', '2개', '3개'], FILL_N = ['채움', '빗금', '비움'];
+// colour-blind-safe hues (Okabe-Ito) + a different outline dash per colour, so colour never depends on hue alone
+const COL = ['#D55E00', '#0072B2', '#E9B100'], DASH = ['', '9 5', '2 4'];
+const SYM_SIZE = [54, 38, 30], SYM_X = [[50], [30, 70], [20, 50, 80]];
+
+let mode = store.get('mode', 'ai') === 'local' ? 'local' : 'ai';
+let level = store.get('level', 'normal'); if (!LEVEL_NAME[level]) level = 'normal';
+let phase = 'setup';                 // setup | play | over
+let G = null, pend = [], selTile = -1, swapMode = false, swapSel = [];
+let busy = false, cover = null, view = null, gen = 0, note = '', lastCells = [], gameStart = 0;
+let V = { x: 0, y: 0, w: 400, auto: true }, LB = null, scoreAfter = null;
+const hd = { cur: null };
+
+const who = p => mode === 'ai' ? (p === 0 ? '나' : 'AI') : (p === 0 ? '1P' : '2P');
+const tileParts = t => { const a = E.attrs(t); return [SHAPE_N[a[0]], COLOR_N[a[1]], COUNT_N[a[2]], FILL_N[a[3]]]; };
+const tileLabel = t => tileParts(t).join(' · ');
+const canHuman = () => phase === 'play' && !!G && !G.over && !busy && !cover && !view && (mode === 'local' || G.turn === 0);
+const viewer = () => mode === 'ai' ? 0 : (G ? G.turn : 0);
+
+// ---------- tile art (original SVG; shape = circle/triangle/square, colour + outline dash, count, fill) ----------
+function shapeSvg(sh, cx, cy, s, col, fill, dash) {
+  const att = `fill="${fill}" stroke="${col}" stroke-width="5" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}" stroke-linecap="round"` : ''}`;
+  if (sh === 0) return `<circle cx="${cx}" cy="${cy}" r="${s / 2 * 0.9}" ${att}/>`;
+  if (sh === 1) { const h = s * 0.9, w = s; return `<path d="M${cx} ${cy - h / 2}L${cx + w / 2} ${cy + h / 2}H${cx - w / 2}Z" ${att}/>`; }
+  return `<rect x="${cx - s * 0.42}" y="${cy - s * 0.42}" width="${s * 0.84}" height="${s * 0.84}" rx="5" ${att}/>`;
+}
+// inner markup of one tile in a 100 x 100 box
+function tileInner(t) {
+  const [sh, co, n, fi] = E.attrs(t);
+  const col = COL[co], dash = DASH[co], fill = fi === 0 ? col : fi === 1 ? `url(#hatch${co})` : 'none';
+  let g = '<rect class="tbg" x="3" y="3" width="94" height="94" rx="13"/>';
+  for (const x of SYM_X[n]) g += shapeSvg(sh, x, 50, SYM_SIZE[n], col, fill, dash);
+  return g;
+}
+const tileSvg = (t, cls) => `<svg class="${cls || ''}" viewBox="0 0 100 100" aria-hidden="true">${tileInner(t)}</svg>`;
+
+// ---------- board: infinite grid, cell (r,c) at x=c*100, y=r*100; viewBox pan/zoom ----------
+function bboxOf(B, extra) {
+  let r0 = 0, r1 = 0, c0 = 0, c1 = 0;
+  const add = (r, c) => { r0 = Math.min(r0, r); r1 = Math.max(r1, r); c0 = Math.min(c0, c); c1 = Math.max(c1, c); };
+  for (const [, e] of B) add(e[0], e[1]);
+  for (const [r, c] of extra) add(r, c);
+  return { r0, r1, c0, c1 };
+}
+function applyView() {
+  const svg = $('board'), rect = svg.getBoundingClientRect(), asp = rect.width ? rect.height / rect.width : 1;
+  svg.setAttribute('viewBox', `${V.x} ${V.y} ${V.w} ${V.w * asp}`);
+}
+function fitView(b) {
+  LB = b;
+  const svg = $('board'), rect = svg.getBoundingClientRect(), asp = rect.width ? rect.height / rect.width : 1;
+  const x0 = (b.c0 - 1) * 100, x1 = (b.c1 + 2) * 100, y0 = (b.r0 - 1) * 100, y1 = (b.r1 + 2) * 100;
+  const w = Math.max(x1 - x0, (y1 - y0) / asp) * 1.03;
+  V = { x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - w * asp / 2, w, auto: true };
+}
+// B: Map of tiles; extra: { pend: [[r,c,t]], legal: Set of 'r,c', last: Set of 'r,c' }
+function drawBoard(B, extra) {
+  const pend = extra.pend || [];
+  const b = bboxOf(B, pend.map(p => [p[0], p[1]]));
+  const out = [];
+  for (let r = b.r0 - 1; r <= b.r1 + 1; r++) for (let c = b.c0 - 1; c <= b.c1 + 1; c++) {
+    out.push(`<rect class="cellbg" x="${c * 100 + 3}" y="${r * 100 + 3}" width="94" height="94" rx="14"/>`);
+  }
+  const last = extra.last || new Set();
+  for (const [, e] of B) {
+    out.push(`<svg class="tile${last.has(KEY(e[0], e[1])) ? ' last' : ''}" x="${e[1] * 100}" y="${e[0] * 100}" width="100" height="100" viewBox="0 0 100 100">${tileInner(e[2])}</svg>`);
+  }
+  for (const [r, c, t] of pend) out.push(`<svg class="tile pend" x="${c * 100}" y="${r * 100}" width="100" height="100" viewBox="0 0 100 100">${tileInner(t)}</svg>`);
+  for (const k of extra.legal || []) {
+    const [r, c] = k.split(',').map(Number);
+    out.push(`<circle class="dot" cx="${c * 100 + 50}" cy="${r * 100 + 50}" r="13"/>`);
+  }
+  $('board').innerHTML = out.join('');
+  if (V.auto) fitView(b); else LB = b;
+  applyView();
+}
+// board coordinates (float) under a pointer event
+function boardXY(ev) {
+  const rect = $('board').getBoundingClientRect(), asp = rect.width ? rect.height / rect.width : 1;
+  return { x: V.x + (ev.clientX - rect.left) / rect.width * V.w, y: V.y + (ev.clientY - rect.top) / rect.height * V.w * asp, inside: ev.clientX >= rect.left && ev.clientX <= rect.right && ev.clientY >= rect.top && ev.clientY <= rect.bottom };
+}
+function cellUnder(ev) { const p = boardXY(ev); return { r: Math.floor(p.y / 100), c: Math.floor(p.x / 100), inside: p.inside }; }
+function zoomAt(px, py, f) {
+  const nw = Math.min(8000, Math.max(120, V.w * f));
+  V.x = px - (px - V.x) * (nw / V.w); V.y = py - (py - V.y) * (nw / V.w); V.w = nw; V.auto = false;
+  applyView();
+}
+const board = $('board');
+const pointers = new Map();
+let pan = null, pinch = null;
+board.addEventListener('pointerdown', ev => {
+  board.setPointerCapture(ev.pointerId);
+  pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  if (pointers.size === 1) pan = { sx: ev.clientX, sy: ev.clientY, vx: V.x, vy: V.y, moved: false };
+  else if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    const rect = board.getBoundingClientRect();
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, w: V.w, cx: V.x + V.w / 2, cy: V.y + V.w / 2 };
+    pan = null;
+  }
+});
+board.addEventListener('pointermove', ev => {
+  if (!pointers.has(ev.pointerId)) return;
+  pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  const rect = board.getBoundingClientRect();
+  if (pointers.size === 2 && pinch) {
+    const [a, b] = [...pointers.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+    const nw = Math.min(8000, Math.max(120, pinch.w * pinch.d / d));
+    V.w = nw; V.x = pinch.cx - nw / 2; V.y = pinch.cy - nw / 2; V.auto = false;
+    applyView();
+  } else if (pan && pointers.size === 1) {
+    const dx = ev.clientX - pan.sx, dy = ev.clientY - pan.sy;
+    if (!pan.moved && Math.hypot(dx, dy) > 8) pan.moved = true;
+    if (pan.moved && rect.width) {
+      V.x = pan.vx - dx * V.w / rect.width; V.y = pan.vy - dy * V.w / rect.width; V.auto = false;
+      applyView();
+    }
+  }
+});
+function endPointer(ev, tap) {
+  const was = pan, single = pointers.size === 1;
+  pointers.delete(ev.pointerId);
+  if (tap && single && was && !was.moved) onBoardTap(ev);
+  if (pointers.size === 0) { pan = null; pinch = null; }
+  else if (pointers.size === 1) pinch = null;
+}
+board.addEventListener('pointerup', ev => endPointer(ev, true));
+board.addEventListener('pointercancel', ev => endPointer(ev, false));
+board.addEventListener('wheel', ev => {
+  ev.preventDefault();
+  const p = boardXY(ev);
+  zoomAt(p.x, p.y, ev.deltaY > 0 ? 1.12 : 1 / 1.12);
+}, { passive: false });
+$('fitBtn').onclick = () => { if (LB) { fitView(LB); applyView(); } };
+addEventListener('resize', () => { if (LB) { if (V.auto) fitView(LB); applyView(); } });
+
+// ---------- turn input ----------
+function legalSet() {
+  if (!canHuman() || swapMode || selTile < 0) return new Set();
+  return new Set(E.legalCells(G.board, pend, selTile).map(([r, c]) => KEY(r, c)));
+}
+function pendIndex(r, c) { return pend.findIndex(p => p[0] === r && p[1] === c); }
+// a pending tile goes back to the hand only from an end of the line
+function takeBack(i) {
+  if (pend.length === 1) { pend.splice(0, 1); return true; }
+  const sameRow = pend.every(p => p[0] === pend[0][0]);
+  const sorted = pend.slice().sort((a, b) => sameRow ? a[1] - b[1] : a[0] - b[0]);
+  const end = sorted[0] === pend[i] || sorted[sorted.length - 1] === pend[i];
+  if (!end) return false;
+  pend.splice(i, 1);
+  return true;
+}
+function onBoardTap(ev) {
+  if (!canHuman()) return;
+  const { r, c, inside } = cellUnder(ev);
+  if (!inside) return;
+  const i = pendIndex(r, c);
+  if (i >= 0) { if (takeBack(i)) { selTile = -1; render(); } else say('이 타일은 줄의 끝에서만 되돌릴 수 있어요'); return; }
+  if (swapMode) return;
+  if (selTile < 0) return;
+  if (legalSet().has(KEY(r, c))) { pend.push([r, c, selTile]); selTile = -1; render(); }
+  else say('여기에는 놓을 수 없어요');
+}
+function toggleSwap(t) {
+  const i = swapSel.indexOf(t);
+  if (i >= 0) swapSel.splice(i, 1);
+  else if (swapSel.length < Math.min(5, G.bag.length)) swapSel.push(t);
+  else say('최대 ' + Math.min(5, G.bag.length) + '장까지 바꿀 수 있어요');
+  render();
+}
+$('hand').addEventListener('pointerdown', ev => {
+  const b = ev.target.closest && ev.target.closest('.tbtn');
+  if (!b || !canHuman()) return;
+  ev.preventDefault();
+  hd.cur = { t: +b.dataset.t, sx: ev.clientX, sy: ev.clientY, moved: false, ghost: null };
+  addEventListener('pointermove', onHandMove);
+  addEventListener('pointerup', onHandUp);
+  addEventListener('pointercancel', onHandCancel);
+});
+function onHandMove(ev) {
+  const d = hd.cur; if (!d) return;
+  if (!d.moved && Math.hypot(ev.clientX - d.sx, ev.clientY - d.sy) > 8) {
+    d.moved = true;
+    if (!swapMode) {
+      selTile = d.t;
+      const g = document.createElement('div'); g.className = 'ghost';
+      g.innerHTML = tileSvg(d.t);
+      document.body.appendChild(g); d.ghost = g;
+      render();
+    }
+  }
+  if (d.ghost) { d.ghost.style.left = ev.clientX + 'px'; d.ghost.style.top = ev.clientY + 'px'; }
+}
+function endHand() {
+  removeEventListener('pointermove', onHandMove); removeEventListener('pointerup', onHandUp); removeEventListener('pointercancel', onHandCancel);
+  if (hd.cur && hd.cur.ghost) hd.cur.ghost.remove();
+  hd.cur = null;
+}
+function onHandCancel() { endHand(); }
+function onHandUp(ev) {
+  const d = hd.cur; if (!d) return;
+  endHand();
+  if (!d.moved) { if (swapMode) toggleSwap(d.t); else { selTile = selTile === d.t ? -1 : d.t; render(); } return; }
+  if (swapMode || !canHuman()) return;
+  const { r, c, inside } = cellUnder(ev);
+  if (inside && pendIndex(r, c) < 0 && E.legalCells(G.board, pend, d.t).some(([y, x]) => y === r && x === c)) {
+    pend.push([r, c, d.t]); selTile = -1; render();
+  } else { selTile = -1; if (inside) say('여기에는 놓을 수 없어요'); render(); }
+}
+$('hand').addEventListener('keydown', ev => {
+  const b = ev.target.closest && ev.target.closest('.tbtn');
+  if (!b || !canHuman() || (ev.key !== 'Enter' && ev.key !== ' ')) return;
+  ev.preventDefault();
+  const t = +b.dataset.t;
+  if (swapMode) toggleSwap(t); else { selTile = selTile === t ? -1 : t; render(); }
+});
+$('confirmBtn').onclick = () => {
+  if (!canHuman()) return;
+  if (swapMode) { if (swapSel.length) commit({ k: 's', tiles: swapSel.slice() }); }
+  else if (pend.length) commit({ k: 'p', cells: pend.map(p => p.slice()) });
+};
+$('swapBtn').onclick = () => {
+  if (!canHuman() || pend.length || !G.bag.length) return;
+  swapMode = !swapMode; swapSel = []; selTile = -1; render();
+};
+$('passBtn').onclick = () => {
+  if (!canHuman() || pend.length || swapMode) return;
+  Fx.ask({ title: '이번 차례를 넘길까요?', body: '타일을 놓지 않고 차례를 넘겨요.', cancel: '취소', ok: '패스', confirm: () => commit({ k: 'x' }) });
+};
+$('undoBtn').onclick = () => {
+  if (!canHuman()) return;
+  pend = []; selTile = -1; swapMode = false; swapSel = []; render();
+};
+$('coverBtn').onclick = () => { cover = null; render(); };
+
+// ---------- turn flow ----------
+function commit(act) {
+  const p = G.turn;
+  const res = E.apply(G, act);
+  if (!res) { say('둘 수 없는 수예요'); return; }
+  pend = []; selTile = -1; swapMode = false; swapSel = [];
+  lastCells = act.k === 'p' ? act.cells.map(([r, c]) => KEY(r, c)) : [];
+  render();
+  if (act.k === 'p') { Fx.sound.play('move'); showScore(res, p); }
+  else { say(`${who(p)} · ${act.k === 'x' ? '패스' : '교환 · ' + act.tiles.length + '장'}`); afterMove(); }
+}
+function showScore(res, p) {
+  const d = scoreDlg;
+  d.el.querySelector('h2').textContent = `${who(p)} · +${res.ev.pts + res.bonus}`;
+  d.body.textContent = '';
+  const ul = document.createElement('ul'); ul.className = 'score-list';
+  for (const it of res.ev.items) {
+    const li = document.createElement('li');
+    li.append(el('b', null, tileLabel(it.t)), el('small', null, `이웃 ${it.nb}` + (it.near ? ` · 가까운 이웃 ${it.near}` : '')), el('span', 'pts', '+' + it.pts));
+    ul.append(li);
+  }
+  if (res.ev.blocks) { const li = document.createElement('li'); li.append(el('b', null, '2x2 완성'), el('span', 'pts', '+' + (5 * res.ev.blocks))); ul.append(li); }
+  if (res.bonus) { const li = document.createElement('li'); li.append(el('b', null, '패 비우기 보너스'), el('span', 'pts', '+' + res.bonus)); ul.append(li); }
+  d.body.append(ul);
+  d.body.append(el('p', 'score-total', `합계 +${res.ev.pts + res.bonus}`));
+  scoreAfter = () => afterMove(res);
+  d.open();
+}
+function afterMove(res) {
+  if (G.over) return finish();
+  if (mode === 'local') { return handoff(); }
+  if (G.turn === 1) return aiTurn();
+  render();
+}
+function handoff() {
+  const n = who(G.turn);
+  cover = { title: '넘겨주기', text: `기기를 ${n}에게 넘겨요. 상대 패는 가려 두세요.`, btn: `${n} 준비됐어요` };
+  render();
+}
+function aiTurn() {
+  const my = gen; busy = true; render();
+  setTimeout(() => {
+    if (my !== gen || !G || G.over || G.turn !== 1) { busy = false; return; }
+    const act = E.choose(G, level, Date.now() + 600);
+    busy = false;
+    commit(act);
+  }, 450);
+}
+function say(t) { note = t; updateStatus(); const my = gen; setTimeout(() => { if (my === gen && note === t) { note = ''; updateStatus(); } }, 1800); }
+function finish() {
+  phase = 'over'; busy = false; pend = []; selTile = -1; swapMode = false;
+  const w = G.winner;
+  if (mode === 'ai') { if (w === 0 && window.Fx) Fx.celebrate(); Fx.sound.play(w === 0 ? 'win' : w === 1 ? 'loss' : 'draw'); }
+  else Fx.sound.play(w < 0 ? 'draw' : 'win');
+  saveRecord(); render();
+}
+function rematch() { beginGame(); }
+
+// ---------- setup and game start ----------
+const scoreDlg = Fx.dialog('점수', { cls: 'dlg-small' });
+scoreDlg.actions([{ label: '계속', primary: true }]);
+scoreDlg.onclose = () => { const f = scoreAfter; scoreAfter = null; if (f) setTimeout(f, 0); };
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function toSetup() {
+  gen++; phase = 'setup'; G = null; view = null; cover = null; busy = false; note = ''; pend = []; selTile = -1; swapMode = false; swapSel = [];
+  Setup.enter(() => { syncControls(); render(); });
+}
+function startNew() { Setup.leave(beginGame); }
+function beginGame() {
+  document.body.classList.remove('setup');
+  gen++; view = null; cover = null; busy = false; note = ''; pend = []; selTile = -1; swapMode = false; swapSel = [];
+  G = E.newGame(E.deal()); phase = 'play'; gameStart = Date.now(); lastCells = [];
+  V.auto = true;
+  if (mode === 'local') { handoffStart(); }
+  else if (G.turn === 1) { render(); aiTurn(); return; }
+  render();
+}
+function handoffStart() { cover = { title: '넘겨주기', text: `기기를 ${who(G.turn)}에게 넘겨요. 상대 패는 가려 두세요.`, btn: `${who(G.turn)} 준비됐어요` }; }
+function askNew(then) {
+  const go = then || toSetup;
+  if (phase === 'play' && G && !view && G.acts.length) Fx.ask({ title: '진행 중인 판을 버리고 새로 시작할까요?', body: '버린 판은 기록에 남지 않아요.', cancel: '취소', ok: '새 게임', confirm: go });
+  else go();
+}
+$('newBtn').onclick = () => askNew();
+function setMode(v) { if (v === mode) return; askNew(() => { mode = v; store.set('mode', v); syncControls(); toSetup(); }); }
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); };
+$('startBtn').onclick = startNew;
+function syncControls() {
+  $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
+  $('levelRow').hidden = mode !== 'ai';
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
+}
+
+// ---------- records and replay ----------
+function curRec() { return { init: G.init, moves: G.acts.slice() }; }
+function saveRecord() {
+  const w = G.winner, local = mode === 'local';
+  const rec = Records.save({
+    game: 'traits', mode, level: mode === 'ai' ? level : null, you: local ? null : 0,
+    result: local ? (w === 0 ? 'p1' : w === 1 ? 'p2' : 'draw') : (w === 0 ? 'win' : w === 1 ? 'loss' : 'draw'), reason: 'end',
+    moveCount: G.acts.length, moves: G.acts.slice(), init: G.init, scores: G.scores.slice(),
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  if (rec) renderRecords();
+}
+function renderRecords() {
+  const recs = Records.list('traits');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    href: r => `./#replay=${r.id}`,
+    onDelete: r => { Records.remove('traits', r.id); renderRecords(); },
+    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
+  });
+}
+function simTo(rec, n) {
+  const g = E.newGame(rec.init);
+  for (let i = 0; i < n && i < rec.moves.length; i++) if (!E.apply(g, rec.moves[i])) break;
+  return g;
+}
+function showAt(n) {
+  if (!view) {
+    if (phase !== 'over') return;
+    view = { rec: curRec(), n: G.acts.length, replay: false };
+  }
+  n = Math.max(0, Math.min(n, view.rec.moves.length));
+  if (!view.replay && n === view.rec.moves.length) return exitView();
+  view.n = n; render();
+}
+function openReplay(rec) {
+  document.body.classList.remove('setup');
+  gen++; busy = false; cover = null;
+  view = { rec, n: rec.moves.length, replay: true };
+  phase = 'over'; render();
+}
+function exitView() {
+  if (!view) return;
+  const was = view; view = null;
+  if (was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+  if (was.replay && !G) return toSetup();
+  render();
+}
+function openFromHash() {
+  const mt = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash);
+  if (!mt) return false;
+  const rec = Records.find('traits', mt[1]);
+  if (rec && Array.isArray(rec.moves) && rec.init) { mode = rec.mode === 'local' ? 'local' : 'ai'; syncControls(); openReplay(rec); return true; }
+  return true;
+}
+addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
+addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (view || phase === 'over') {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    const N = (view ? view.rec.moves : G.acts).length, cur = view ? view.n : N;
+    const n = e.key === 'ArrowLeft' ? cur - 1 : e.key === 'ArrowRight' ? cur + 1 : e.key === 'Home' ? 0 : N;
+    if (n < 0 || n > N || n === cur || (!view && n === N)) return;
+    e.preventDefault(); showAt(n);
+  }
+});
+
+// ---------- rendering ----------
+function renderHand() {
+  const box = $('hand'); box.textContent = '';
+  const p = viewer();
+  const hand = G.hands[p].filter(t => !pend.some(q => q[2] === t));
+  for (const t of hand) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'tbtn'; b.dataset.t = t;
+    const picked = swapMode ? swapSel.includes(t) : selTile === t;
+    b.setAttribute('aria-pressed', String(picked));
+    if (swapMode && picked) b.classList.add('swap-sel');
+    b.setAttribute('aria-label', tileLabel(t));
+    b.disabled = !canHuman();
+    b.innerHTML = tileSvg(t);
+    box.append(b);
+  }
+  for (let i = hand.length; i < 5; i++) box.append(el('div', 'slot'));
+  let hint;
+  if (swapMode) hint = `바꿀 타일을 고르세요 · 가방 ${G.bag.length}장`;
+  else if (selTile >= 0) hint = '초록 점이 있는 칸을 누르거나 끌어 놓으세요';
+  else if (pend.length) hint = '이어서 놓거나 확정하세요';
+  else hint = '타일을 고른 뒤 칸을 누르세요';
+  $('handHint').textContent = canHuman() || swapMode ? hint : '';
+}
+function updateBars() {
+  for (const p of [0, 1]) {
+    const key = p === 0 ? 'Bot' : 'Top';
+    const bar = $('bar' + key);
+    const live = phase === 'play' && !view && !cover && !!G && !G.over;
+    const act = live && G.turn === p;
+    const thinking = live && mode === 'ai' && p === 1 && G.turn === 1 && busy;
+    const won = G && G.over && G.winner === p;
+    bar.className = 'seat-bar s' + p + (act ? ' active' : '') + (won ? ' won' : '') + (thinking ? ' thinking' : '');
+    $('cnt' + key).textContent = G ? G.scores[p] : 0;
+    $('name' + key).textContent = mode === 'ai' ? (p === 0 ? '나' : 'AI') : (p === 0 ? '1P' : '2P');
+    const sub = $('sub' + key); sub.hidden = !(mode === 'ai' && p === 1); sub.textContent = LEVEL_NAME[level];
+    let st = '';
+    if (G) {
+      if (won) st = '승리';
+      else if (act) st = thinking || (mode === 'ai' && p === 1) ? '고르는 중' : '차례';
+      else st = `패 ${G.hands[p].length}장`;
+    }
+    $('state' + key).textContent = st;
+  }
+}
+function updateStatus() {
+  const box = $('status'), t = $('statusText'), b = $('statusBtns');
+  b.textContent = '';
+  box.classList.remove('result');
+  if (view) {
+    t.textContent = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.rec.moves.length}`;
+    addBtn(b, view.replay ? '되돌아가기' : '최신으로', exitView, true);
+    return;
+  }
+  if (phase === 'over' && G) {
+    box.classList.add('result');
+    const w = G.winner;
+    const msg = mode === 'ai' ? (w === 0 ? '이겼어요!' : w === 1 ? 'AI 승리' : '무승부') : (w < 0 ? '무승부' : `${who(w)} 승리`);
+    t.textContent = `${msg} · ${G.scores[0]} : ${G.scores[1]}`;
+    addBtn(b, '다시 하기', rematch, true);
+    return;
+  }
+  if (note) { t.textContent = note; return; }
+  if (phase === 'play' && G && !cover) {
+    if (mode === 'ai') t.textContent = G.turn === 0 ? '내 차례' : (busy ? 'AI가 고르는 중' : 'AI 차례');
+    else t.textContent = `${who(G.turn)} 차례`;
+  } else t.textContent = '';
+}
+function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
+function moveText(a) {
+  const p = a.p;
+  if (a.k === 'p') return `${who(p)} · ${a.cells.length}장 · +${a.pts}`;
+  if (a.k === 's') return `${who(p)} · 교환 · ${a.tiles.length}장`;
+  return `${who(p)} · 패스`;
+}
+// each act carries its mover (p) and, for placements, its points (pts)
+function renderMoves() {
+  const list = view ? view.rec.moves : (G ? G.acts : []);
+  const cur = view ? view.n : list.length;
+  $('moveCount').textContent = view ? `${view.n} / ${list.length}` : (list.length ? `${list.length}수` : '');
+  MoveList.render($('moveList'), list.map(a => moveText(a)), x => x, cur, showAt);
+}
+function render() {
+  const body = document.body;
+  body.classList.toggle('viewing', !!view);
+  body.classList.toggle('over', phase === 'over' && !view);
+  const cv = $('cover'); cv.hidden = !cover;
+  if (cover) { $('coverT').textContent = cover.title; $('coverP').textContent = cover.text; $('coverBtn').textContent = cover.btn; }
+  if (phase === 'setup' || !G) {
+    drawBoard(new Map(), {});
+    updateBars(); $('mainCap').textContent = ''; $('mainHint').textContent = '';
+    renderMoves(); updateStatus();
+    return;
+  }
+  if (view) {
+    const vg = simTo(view.rec, view.n);
+    const prev = view.n > 0 ? view.rec.moves[view.n - 1] : null;
+    const last = new Set(prev && prev.k === 'p' ? prev.cells.map(([r, c]) => KEY(r, c)) : []);
+    drawBoard(vg.board, { last });
+    $('mainCap').textContent = '기록 보기';
+    $('mainHint').textContent = '';
+    updateBars(); renderMoves(); updateStatus();
+    return;
+  }
+  const legal = legalSet();
+  drawBoard(G.board, { pend, legal, last: new Set(lastCells) });
+  renderHand();
+  updateBars();
+  $('mainCap').textContent = `가방 ${G.bag.length}장`;
+  let mh;
+  if (G.over) mh = '게임 끝';
+  else if (!canHuman()) mh = mode === 'ai' ? 'AI가 놓는 중' : '';
+  else if (swapMode) mh = '바꿀 타일을 고르세요';
+  else if (selTile >= 0) mh = '초록 점 칸에 놓으세요';
+  else if (pend.length) mh = '확정하거나 이어 놓으세요';
+  else mh = '타일을 골라 놓으세요';
+  $('mainHint').textContent = mh;
+  const canPlace = canHuman() && !swapMode;
+  $('confirmBtn').disabled = !canHuman() || (swapMode ? !swapSel.length : !pend.length);
+  $('swapBtn').disabled = !canHuman() || pend.length > 0 || !G.bag.length;
+  $('swapBtn').setAttribute('aria-pressed', String(swapMode));
+  $('swapBtn').textContent = swapMode ? '교환 취소' : '교환';
+  $('passBtn').disabled = !canPlace || pend.length > 0;
+  $('confirmBtn').textContent = swapMode ? '교환 확정' : '확정';
+  $('undoBtn').disabled = !canHuman() || (!pend.length && !swapMode);
+  $('actions').hidden = !(phase === 'play' && !view);
+  renderMoves();
+  updateStatus();
+}
+// the help steps: illustrated examples (tiles from the real art)
+function buildHelp() {
+  const T = (sh, co, n, fi) => sh * 27 + co * 9 + n * 3 + fi;
+  const tile = (t, x, y, s = 96) => `<svg x="${x}" y="${y}" width="${s}" height="${s}" viewBox="0 0 100 100">${tileInner(t)}</svg>`;
+  const mark = (ok, x, y) => ok
+    ? `<path class="ok" d="M${x} ${y + 12} l12 12 l26 -28"/>`
+    : `<path class="no" d="M${x} ${y} l20 20 M${x + 20} ${y} l-20 20"/>`;
+  const steps = [
+    { label: '한 줄로 이어 놓기', svg: `<path class="arrow" d="M8 124 H292"/>${tile(T(0, 0, 0, 0), 8, 10)}${tile(T(0, 0, 1, 0), 102, 10)}${tile(T(0, 1, 1, 0), 196, 10)}`, w: 300, h: 130, text: '같은 가로줄이나 세로줄에 1~3장을 빈칸 없이 이어 놓아요. 놓는 칸마다 이웃과 조건이 맞아야 해요.' },
+    { label: '한 가지만 다르면 가까운 이웃', svg: `${tile(T(0, 0, 0, 0), 8, 14, 100)}${tile(T(0, 0, 0, 1), 112, 14, 100)}${mark(true, 232, 34)}<text class="pts" x="190" y="150">+3</text>`, w: 300, h: 170, text: '두 타일이 한 속성만 다르면 붙일 수 있어요. 놓은 타일은 이웃마다 +1, 가까운 이웃이면 +2 더해요.' },
+    { label: '세 가지가 다르면 OK', svg: `${tile(T(0, 0, 0, 0), 8, 14, 100)}${tile(T(1, 1, 0, 1), 112, 14, 100)}${mark(true, 232, 34)}<text class="pts" x="190" y="150">+1</text>`, w: 300, h: 170, text: '세 속성이 다르면 붙일 수 있어요. 이 경우는 가까운 이웃이 아니라서 +1만 받아요.' },
+    { label: '두 가지만 다르면 안 돼요', svg: `${tile(T(0, 0, 0, 0), 8, 14, 100)}${tile(T(1, 1, 0, 0), 112, 14, 100)}${mark(false, 232, 34)}`, w: 300, h: 130, text: '두 속성이 다르면 붙일 수 없어요. 0, 2, 4가지 다름은 모두 안 돼요.' },
+    { label: '네 가지 모두 다르면 안 돼요', svg: `${tile(T(0, 0, 0, 0), 8, 14, 100)}${tile(T(1, 1, 1, 1), 112, 14, 100)}${mark(false, 232, 34)}`, w: 300, h: 130, text: '네 속성이 모두 다르면 붙일 수 없어요.' },
+    { label: '2x2 완성 +5', svg: `${tile(T(0, 0, 0, 0), 20, 14, 90)}${tile(T(0, 0, 0, 1), 118, 14, 90)}${tile(T(0, 0, 1, 0), 20, 112, 90)}${tile(T(0, 0, 1, 1), 118, 112, 90)}<rect class="new" x="116" y="110" width="94" height="94" rx="10"/><text class="pts" x="150" y="232">+5</text>`, w: 240, h: 240, text: '새로 놓은 타일이 2x2 칸을 모두 채우면 보너스 +5점이에요.' },
+    { label: '교환 또는 패스', svg: `<rect class="frame" x="8" y="20" width="84" height="90" rx="10"/><rect class="frame" x="208" y="20" width="84" height="90" rx="10"/><path class="arrow" d="M104 50 H196 M104 80 H196"/>${tile(T(2, 2, 2, 2), 16, 30, 68)}`, w: 300, h: 130, text: '놓을 곳이 없으면 가방과 1~5장을 바꿀 수 있어요. 두 사람이 두 번씩 연속 패스하면 판이 끝나요.' },
+    { label: '손을 먼저 비우면 +6', svg: `${tile(T(1, 0, 0, 2), 8, 14, 70)}${tile(T(1, 1, 1, 2), 84, 14, 70)}${tile(T(2, 0, 2, 0), 160, 14, 70)}<text class="pts" x="150" y="128">+6</text>`, w: 240, h: 140, text: '가방이 비었을 때 먼저 손을 다 놓은 사람은 보너스 +6점을 받고 판이 끝나요.' },
+  ];
+  const ol = $('steps');
+  for (const s of steps) {
+    const li = document.createElement('li');
+    li.innerHTML = `<svg viewBox="0 0 ${s.w} ${s.h}" role="img" aria-label="${s.label}">${s.svg}</svg><span>${s.text}</span>`;
+    ol.append(li);
+  }
+}
+
+// ---------- start ----------
+buildHelp();
+syncControls();
+renderRecords();
+render();
+openFromHash();
+</script>
+</body>
+</html>
