@@ -1,0 +1,729 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>하트</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<!-- this page's English strings live in hearts.en.json: until i18n.js reads data-dict itself, merge them into the en.json response -->
+<script>(() => {
+  const f = window.fetch;
+  window.fetch = function (u, o) {
+    const s = String((u && u.url) || u);
+    if (!/\/en\.json(\?|#|$)/.test(s)) return f.apply(this, arguments);
+    return Promise.all([f.call(this, u, o), f.call(this, new URL('hearts.en.json', s)).catch(() => null)]).then(async ([a, b]) => {
+      if (!b || !b.ok) return a;
+      try { return new Response(JSON.stringify({ ...(await a.json()), ...(await b.json()) }), { headers: { 'Content-Type': 'application/json' } }); } catch { return a; }
+    });
+  };
+})();</script>
+<script src="../i18n.js" data-dict="hearts"></script>
+<script src="../records.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%231f6b52'/%3E%3Crect x='12' y='12' width='26' height='36' rx='4' fill='%232c3a5e' transform='rotate(-14 25 30)'/%3E%3Crect x='24' y='14' width='28' height='38' rx='4' fill='%23f4f5f7' transform='rotate(8 38 33)'/%3E%3Cpath d='M38 48L27.5 37A5.6 5.6 0 0 1 38 33.5A5.6 5.6 0 0 1 48.5 37Z' fill='%23d6284a'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+#board { --felt: light-dark(#2f7354, #1f5a41); }
+#table { position: absolute; inset: 0; pointer-events: none; }
+.pc { position: absolute; width: 13%; transform: translate(-50%, -50%); }
+.pc.win .c3 { filter: drop-shadow(0 0 6px var(--p1)); }
+.c3 { position: relative; width: 100%; aspect-ratio: 70 / 100; perspective: 700px; }
+.c3in { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .5s var(--ease-out); }
+.c3.up .c3in { transform: rotateY(180deg); }
+.c3 svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.c3 .face { transform: rotateY(180deg); }
+#info { position: absolute; left: 10px; top: 8px; font-size: var(--fs-sm); color: #fff; opacity: .85; pointer-events: none; text-shadow: 0 1px 2px rgb(0 0 0 / .45); }
+
+.seats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px 10px; }
+.seats .seat-bar { min-width: 0; }
+body.setup .seats, body.setup #hand { display: none; }
+
+#hand { position: relative; margin-top: 2px; }
+#hand .hc {
+  position: absolute; bottom: 0; display: block; padding: 0; border: 0; background: none; cursor: pointer;
+  transform: translateY(calc(var(--y) - var(--lift, 0px))) rotate(var(--r));
+  transform-origin: 50% 100%; transition: transform .26s var(--ease-out); -webkit-tap-highlight-color: transparent;
+}
+#hand .hc[aria-pressed="true"] { --lift: 16px; }
+#hand .hc.new { --lift: 8px; }
+#hand .hc { width: var(--hcw); }
+#hand .hc:disabled { cursor: default; }
+#hand .hc:disabled .c3 { opacity: .82; }
+#hand .hc.ill:disabled .c3 { opacity: .4; }
+#hand .hc:focus-visible { outline: 2px solid var(--p1); outline-offset: 3px; border-radius: 8px; }
+#hand .hc:not(:disabled):active { transform: translateY(calc(var(--y) - var(--lift, 0px) + 1px)) rotate(var(--r)); }
+
+#moveList li { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: var(--fs-sm); }
+#moveList li + li { border-top: 1px solid var(--line); }
+#moveList .n { color: var(--dim); min-width: 2.2em; font-variant-numeric: tabular-nums; }
+#moveList .t { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+#moveList li.call .t { color: var(--p2); }
+.seat-bar .state { min-height: 1.3em; }
+#score { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+#score th, #score td { padding: 3px 4px; text-align: right; }
+#score th:first-child, #score td:first-child { text-align: left; color: var(--dim); }
+#score thead th { font-weight: 700; border-bottom: 1px solid var(--line); }
+#score tfoot td { font-weight: 800; border-top: 1px solid var(--line); }
+#score td.moon { color: var(--p2); }
+.demos { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin: 8px 0 12px; }
+.demo { margin: 0; }
+.demo svg { width: 100%; height: auto; display: block; }
+.demo figcaption { font-size: 12.5px; color: var(--dim); margin-top: 4px; text-align: center; line-height: 1.35; }
+</style>
+</head>
+<body class="setup" style="--vt-icon: icon-hearts; --vt-title: title-hearts">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#1f6b52"/><rect x="12" y="12" width="26" height="36" rx="4" fill="#2c3a5e" transform="rotate(-14 25 30)"/><rect x="24" y="14" width="28" height="38" rx="4" fill="#f4f5f7" transform="rotate(8 38 33)"/><path d="M38 48L27.5 37A5.6 5.6 0 0 1 38 33.5A5.6 5.6 0 0 1 48.5 37Z" fill="#d6284a"/></svg></a>
+    <h1>하트</h1>
+  </header>
+
+  <div class="game">
+    <div class="seats" id="seats"></div>
+    <div class="board-wrap">
+      <svg id="board" viewBox="0 0 480 480" role="img" aria-label="하트 테이블"><ellipse cx="240" cy="240" rx="232" ry="222" fill="var(--felt)"/><ellipse cx="240" cy="240" rx="196" ry="188" fill="none" stroke="var(--felt-line)" stroke-width="2"/></svg>
+      <div id="table"></div>
+      <div id="info"></div>
+      <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+    </div>
+    <div class="seat-bar" id="barBot" style="--c: var(--ink)">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">나</span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot">0</div>
+    </div>
+    <div id="hand" aria-label="내 손패"></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only"><button class="btn grow" id="newBtn">새 게임</button></div>
+      <div class="row setup-only"><span class="lbl">끝나는 점수</span>
+        <div class="seg" id="targetSeg"><button data-v="50">50점</button><button data-v="100">100점</button></div></div>
+      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
+    </section>
+    <section class="panel" aria-label="점수표" id="scorePanel" hidden>
+      <div class="panel-head"><h3>점수표</h3><span class="moves-count" id="targetNote"></span></div>
+      <table id="score"></table>
+    </section>
+    <section class="panel moves" aria-label="진행 기록">
+      <div class="moves-head"><h3>진행 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
+      <div class="demos">
+        <figure class="demo"><svg viewBox="0 0 160 120" role="img" aria-label="3장을 왼쪽 사람에게 넘기기"><defs><marker id="harr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--p2)"/></marker></defs><circle cx="80" cy="100" r="14" fill="var(--p1)"/><circle cx="20" cy="56" r="12" fill="var(--surface-2)" stroke="var(--line)" stroke-width="2"/><circle cx="80" cy="14" r="12" fill="var(--surface-2)" stroke="var(--line)" stroke-width="2"/><circle cx="140" cy="56" r="12" fill="var(--surface-2)" stroke="var(--line)" stroke-width="2"/><path d="M68 90Q40 88 28 70" fill="none" stroke="var(--p2)" stroke-width="3" marker-end="url(#harr)"/><text x="58" y="72" font-size="12" font-weight="700" fill="var(--p2)">×3</text></svg><figcaption>3장을 골라 옆 사람에게</figcaption></figure>
+        <figure class="demo"><svg viewBox="0 0 160 120" role="img" aria-label="클럽 2로 시작"><rect x="44" y="14" width="72" height="96" rx="11" fill="none" stroke="var(--p1)" stroke-width="3"/><rect x="50" y="20" width="60" height="84" rx="7" fill="#fbfaf6" stroke="#b9bfca"/><text x="56" y="40" font-size="16" font-weight="700" fill="#1d2029">2</text><text x="56" y="56" font-size="14" fill="#1d2029">♣</text><text x="80" y="82" font-size="36" text-anchor="middle" fill="#1d2029">♣</text></svg><figcaption>클럽 2를 가진 사람이 먼저 내요</figcaption></figure>
+        <figure class="demo"><svg viewBox="0 0 160 120" role="img" aria-label="같은 무늬를 따라 내기"><rect x="60" y="4" width="40" height="50" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="64" y="18" font-size="11" font-weight="700" fill="#c8283f">9</text><text x="64" y="30" font-size="10" fill="#c8283f">♦</text><text x="80" y="40" font-size="18" text-anchor="middle" fill="#c8283f">♦</text><rect x="4" y="58" width="48" height="58" rx="7" fill="none" stroke="var(--p1)" stroke-width="3"/><rect x="8" y="62" width="40" height="50" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="12" y="76" font-size="11" font-weight="700" fill="#c8283f">3</text><text x="28" y="92" font-size="18" text-anchor="middle" fill="#c8283f">♦</text><rect x="60" y="62" width="40" height="50" rx="5" fill="#fbfaf6" stroke="#b9bfca" opacity=".4"/><text x="64" y="76" font-size="11" font-weight="700" fill="#1d2029" opacity=".4">Q</text><text x="80" y="92" font-size="18" text-anchor="middle" fill="#1d2029" opacity=".4">♠</text><rect x="112" y="62" width="40" height="50" rx="5" fill="#fbfaf6" stroke="#b9bfca" opacity=".4"/><text x="116" y="76" font-size="11" font-weight="700" fill="#1d2029" opacity=".4">7</text><text x="132" y="92" font-size="18" text-anchor="middle" fill="#1d2029" opacity=".4">♣</text></svg><figcaption>같은 무늬가 있으면 따라 내요</figcaption></figure>
+        <figure class="demo"><svg viewBox="0 0 160 120" role="img" aria-label="하트가 나오면 깨짐"><rect x="60" y="12" width="40" height="56" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="64" y="26" font-size="11" font-weight="700" fill="#c8283f">10</text><text x="64" y="38" font-size="10" fill="#c8283f">♥</text><text x="80" y="54" font-size="20" text-anchor="middle" fill="#c8283f">♥</text><polyline points="70,8 76,26 68,36 82,50 74,72" fill="none" stroke="var(--p2)" stroke-width="2.5" stroke-linejoin="round"/></svg><figcaption>하트가 한 번 나오면 깨져요</figcaption></figure>
+        <figure class="demo"><svg viewBox="0 0 160 120" role="img" aria-label="하트 1점, 스페이드 Q 13점"><rect x="20" y="10" width="40" height="56" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="24" y="24" font-size="11" font-weight="700" fill="#c8283f">7</text><text x="40" y="46" font-size="20" text-anchor="middle" fill="#c8283f">♥</text><rect x="100" y="10" width="40" height="56" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="104" y="24" font-size="11" font-weight="700" fill="#1d2029">Q</text><text x="120" y="46" font-size="20" text-anchor="middle" fill="#1d2029">♠</text><text x="40" y="92" font-size="22" font-weight="800" text-anchor="middle" fill="var(--p2)">+1</text><text x="120" y="92" font-size="22" font-weight="800" text-anchor="middle" fill="var(--p2)">+13</text></svg><figcaption>하트 1점 · 스페이드 Q 13점</figcaption></figure>
+        <figure class="demo"><svg viewBox="0 0 160 120" role="img" aria-label="26점 모두 가져가면 달 쏘기"><circle cx="80" cy="20" r="16" fill="var(--p2)"/><text x="80" y="25" font-size="13" font-weight="800" text-anchor="middle" fill="#fff">0</text><circle cx="24" cy="60" r="16" fill="var(--surface-2)" stroke="var(--line)" stroke-width="2"/><text x="24" y="65" font-size="13" font-weight="800" text-anchor="middle" fill="var(--ink)">26</text><circle cx="136" cy="60" r="16" fill="var(--surface-2)" stroke="var(--line)" stroke-width="2"/><text x="136" y="65" font-size="13" font-weight="800" text-anchor="middle" fill="var(--ink)">26</text><circle cx="80" cy="100" r="16" fill="var(--surface-2)" stroke="var(--line)" stroke-width="2"/><text x="80" y="105" font-size="13" font-weight="800" text-anchor="middle" fill="var(--ink)">26</text></svg><figcaption>26점 모두 가져가면 달 쏘기</figcaption></figure>
+      </div>
+      <p>나 포함 네 명이 한 장씩 번갈아 내는 트릭 게임이에요. 점수를 가장 적게 가져가는 사람이 이겨요.</p>
+      <p>한 판이 시작되면 카드 3장을 골라 옆 사람에게 넘겨요. 왼쪽, 오른쪽, 맞은편, 넘기기 없음 순서로 돌아가요.</p>
+      <p>클럽 2를 가진 사람이 먼저 그 카드를 내요. 낸 무늬와 같은 무늬가 있으면 반드시 그 무늬를 내야 하고, 없으면 아무 카드나 낼 수 있어요. 가장 높은 같은 무늬 카드를 낸 사람이 트릭을 가져가고 다음에 먼저 내요.</p>
+      <p>하트 카드는 한 장에 1점, 스페이드 Q는 13점이에요. 한 판의 점수는 모두 26점이에요. 첫 트릭에는 점수 카드를 낼 수 없고, 하트는 누군가 하트를 내서 "깨지기" 전에는 먼저 낼 수 없어요(다른 카드가 없을 때만 예외).</p>
+      <p>한 사람이 점수 카드 26점을 모두 가져가면 "달 쏘기"예요. 그 사람은 0점, 나머지 세 명은 26점씩 받아요.</p>
+      <p>누군가 정한 점수에 닿으면 끝나고, 그때 점수가 가장 낮은 사람이 이겨요.</p>
+      <p>카드를 한 번 누르면 고르고, 다시 누르거나 내기 버튼을 누르면 내요. 낼 수 없는 카드는 흐리게 보여요.</p>
+    </details>
+  </aside>
+</div>
+<svg id="defs" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>
+
+<script>
+/* BEGIN ENGINE */
+// Rules and AI only: no DOM, no timers. rand() supplies randomness (tests pass a seeded one).
+// Cards are ids 0..51: suit = floor(id / 13) with 0 clubs, 1 diamonds, 2 spades, 3 hearts; rank = id % 13 (0 = 2 ... 12 = A).
+// 2 of clubs is id 0, the queen of spades is id 36, hearts are 39..51. Seats 0..3 play in that order (0 is the human).
+function HeartsGame(rand) {
+  const rk = id => id % 13, su = id => Math.floor(id / 13);
+  const QS = 36, isHeart = id => id >= 39;
+  const pts = id => isHeart(id) ? 1 : id === QS ? 13 : 0;
+  const S = {
+    level: 'normal', target: 100, hands: [], scores: [0, 0, 0, 0], roundPts: [0, 0, 0, 0], handNo: 0, dir: 0, phase: 'idle',
+    trick: [], turn: 0, broken: false, nTricks: 0, passes: [], received: [], takes: [], voids: [], played: new Set(),
+    handLog: [], winner: -1,
+  };
+  const sortHand = h => h.sort((a, b) => a - b);
+  function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+  const passDest = p => [(p + 1) % 4, (p + 3) % 4, (p + 2) % 4, p][S.dir];
+
+  function start(target, level) {
+    Object.assign(S, { level, target, scores: [0, 0, 0, 0], handNo: 0, handLog: [], winner: -1 });
+    deal();
+  }
+  function deal() {
+    S.dir = S.handNo % 4;
+    S.hands = [[], [], [], []];
+    shuffle([...Array(52).keys()]).forEach((id, i) => S.hands[i % 4].push(id));
+    S.hands.forEach(sortHand);
+    Object.assign(S, {
+      roundPts: [0, 0, 0, 0], trick: [], broken: false, nTricks: 0, passes: [null, null, null, null], received: [[], [], [], []],
+      takes: [[], [], [], []], voids: Array.from({ length: 4 }, () => [false, false, false, false]), played: new Set(),
+    });
+    if (S.dir === 3) { beginPlay(); return; }
+    S.phase = 'pass';
+    for (let p = 1; p < 4; p++) S.passes[p] = aiPass(p);
+  }
+  function beginPlay() {
+    S.phase = 'play';
+    S.turn = S.hands.findIndex(h => h.includes(0));
+  }
+  // seat p hands over ids (3 of its cards). Once all four seats have chosen, the cards change hands.
+  function submitPass(p, ids) {
+    const H = S.hands[p];
+    if (S.phase !== 'pass' || S.passes[p] || ids.length !== 3 || new Set(ids).size !== 3 || !ids.every(id => H.includes(id))) throw new Error('illegal pass');
+    S.passes[p] = ids.slice();
+    if (S.passes.some(x => !x)) return false;
+    for (let q = 0; q < 4; q++) for (const id of S.passes[q]) S.hands[q].splice(S.hands[q].indexOf(id), 1);
+    for (let q = 0; q < 4; q++) { const d = passDest(q); S.received[d] = S.passes[q].slice(); S.hands[d].push(...S.passes[q]); }
+    S.hands.forEach(sortHand);
+    beginPlay();
+    return true;
+  }
+  // the cards seat p may play now
+  function legal(p) {
+    if (S.phase !== 'play' || S.turn !== p) return [];
+    const H = S.hands[p], first = S.nTricks === 0;
+    if (!S.trick.length) {
+      if (first) return H.includes(0) ? [0] : H.slice();
+      if (S.broken) return H.slice();
+      const nh = H.filter(id => !isHeart(id));
+      return nh.length ? nh : H.slice();
+    }
+    const led = su(S.trick[0].id), follow = H.filter(id => su(id) === led);
+    if (follow.length) return follow;
+    if (first) { const ok = H.filter(id => !pts(id)); if (ok.length) return ok; }
+    return H.slice();
+  }
+  const trickWinner = tr => { let w = tr[0]; for (const t of tr) if (su(t.id) === su(tr[0].id) && rk(t.id) > rk(w.id)) w = t; return w; };
+  // seat p plays id. Returns { done: false } or, when the 4th card falls, { done: true, winner, pts, cards, hand? }
+  function play(p, id) {
+    if (!legal(p).includes(id)) throw new Error('illegal card');
+    const H = S.hands[p];
+    H.splice(H.indexOf(id), 1);
+    if (S.trick.length && su(id) !== su(S.trick[0].id)) S.voids[p][su(S.trick[0].id)] = true;
+    S.trick.push({ p, id });
+    S.played.add(id);
+    if (isHeart(id)) S.broken = true;
+    if (S.trick.length < 4) { S.turn = (p + 1) % 4; return { done: false }; }
+    const cards = S.trick.slice(), w = trickWinner(cards), got = cards.reduce((a, t) => a + pts(t.id), 0);
+    S.roundPts[w.p] += got;
+    S.takes[w.p].push(...cards.map(t => t.id));
+    S.trick = []; S.nTricks++; S.turn = w.p;
+    const res = { done: true, winner: w.p, pts: got, cards };
+    if (!S.hands[0].length) res.hand = endHand();
+    return res;
+  }
+  function endHand() {
+    const raw = S.roundPts.slice(), moon = raw.indexOf(26);
+    const hp = moon >= 0 ? raw.map((_, i) => i === moon ? 0 : 26) : raw;
+    S.scores = S.scores.map((s, i) => s + hp[i]);
+    const log = { pts: hp, raw, moon, scores: S.scores.slice() };
+    S.handLog.push(log);
+    const low = Math.min(...S.scores);
+    if (Math.max(...S.scores) >= S.target && S.scores.filter(s => s === low).length === 1) { S.phase = 'over'; S.winner = S.scores.indexOf(low); }
+    else S.phase = 'handover';
+    return log;
+  }
+  function nextHand() {
+    if (S.phase !== 'handover') throw new Error('hand not over');
+    S.handNo++;
+    deal();
+  }
+
+  // ---------- AI ----------
+  // which seat (other than p) looks to be shooting the moon: it holds every point so far, nobody else has any
+  function moonThreat(p) {
+    if (S.level === 'easy') return -1;
+    const need = S.level === 'hard' ? 7 : 13;
+    for (let s = 0; s < 4; s++) {
+      if (s === p || S.roundPts[s] < need) continue;
+      if (S.roundPts.every((x, i) => i === s || x === 0)) return s;
+    }
+    return -1;
+  }
+  // p itself goes for the moon: holds every point and the remaining hand is mostly high cards
+  function shootMode(p) {
+    if (S.level === 'easy' || S.roundPts[p] < 10 || !S.roundPts.every((x, i) => i === p || x === 0)) return false;
+    const H = S.hands[p], high = H.filter(id => rk(id) >= 9).length;
+    return high >= Math.ceil(H.length * (S.level === 'hard' ? 0.6 : 0.75));
+  }
+  // three cards to pass: Q of spades and high spades without cover, high hearts, then the short side suit
+  function aiPass(p) {
+    const H = S.hands[p], cnt = [0, 0, 0, 0];
+    H.forEach(id => cnt[su(id)]++);
+    const sc = id => {
+      const s = su(id), r = rk(id);
+      if (S.level === 'easy') return r + rand() * 8;
+      if (id === QS) return cnt[2] >= 5 ? 12 : 100;
+      if (s === 2) return r >= 11 ? (cnt[2] >= 5 ? 10 : 70) : r * 0.4 + rand();
+      if (s === 3) return r >= 8 ? 24 + r * 2 + rand() : r * 0.8 + rand();
+      let v = r + rand();
+      if (cnt[s] <= 2) v += 30 - cnt[s] * 8; else if (cnt[s] === 3) v += 6;
+      return v;
+    };
+    return H.map(id => [sc(id), id]).sort((a, b) => b[0] - a[0]).slice(0, 3).map(x => x[1]);
+  }
+  const byRank = a => a.slice().sort((x, y) => rk(x) - rk(y));
+  function choose(p, L) {
+    const H = S.hands[p], T = S.trick, qsOut = S.played.has(QS);
+    const mine = shootMode(p), threat = mine ? -1 : moonThreat(p);
+    const sorted = byRank(L), hard = S.level === 'hard';
+    if (!T.length) {                                   // lead
+      if (mine) return sorted[sorted.length - 1];
+      const cnt = [0, 0, 0, 0]; H.forEach(id => cnt[su(id)]++);
+      const cost = id => {
+        let c = rk(id);
+        if (su(id) === 2 && !qsOut && (H.includes(QS) || rk(id) >= 11)) c += 30;   // spades invite the queen
+        if (isHeart(id)) c += rk(id) >= 8 ? 30 : 6;
+        if (hard && S.voids.some((v, q) => q !== p && v[su(id)])) c += 4;          // someone can dump on it
+        if (threat >= 0 && !isHeart(id)) c += rk(id) < 8 ? 0 : -3;
+        return c + rand() * 0.3;
+      };
+      return L.map(id => [cost(id), id]).sort((a, b) => a[0] - b[0])[0][1];
+    }
+    const led = su(T[0].id), w = trickWinner(T), pIn = T.reduce((a, t) => a + pts(t.id), 0), last = T.length === 3;
+    if (su(L[0]) === led) {                            // following suit
+      if (mine) return sorted[sorted.length - 1];
+      const below = sorted.filter(id => rk(id) < rk(w.id)), noQ = sorted.filter(id => id !== QS);
+      if (threat >= 0 && w.p === threat && pIn > 0) {  // keep the shooter from sweeping: win this trick
+        const over = sorted.filter(id => rk(id) > rk(w.id) && id !== QS);
+        if (over.length) return over[over.length - 1];
+      }
+      if (last) {
+        if (below.length) return below[below.length - 1];
+        return (noQ.length ? noQ : sorted)[(noQ.length ? noQ : sorted).length - 1];
+      }
+      if (L.includes(QS) && led === 2 && rk(w.id) > 10) return QS;                  // a higher spade is winning: give it the queen
+      if (below.length) return below[below.length - 1];
+      return (noQ.length ? noQ : sorted)[0];
+    }
+    // void in the led suit: dump points
+    if (mine) return L.filter(id => !pts(id)).sort((a, b) => rk(a) - rk(b))[0] ?? sorted[0];
+    if (threat >= 0 && w.p === threat) {               // do not feed the shooter
+      const free = L.filter(id => !pts(id));
+      if (free.length) return byRank(free)[free.length - 1];
+    }
+    if (L.includes(QS)) return QS;
+    const hearts = L.filter(isHeart);
+    if (hearts.length) return byRank(hearts)[hearts.length - 1];
+    const cnt = [0, 0, 0, 0]; H.forEach(id => cnt[su(id)]++);
+    const danger = id => rk(id) + (su(id) === 2 && !qsOut && rk(id) >= 11 ? 20 : 0) + (4 - cnt[su(id)]) * 2;
+    return L.map(id => [danger(id), id]).sort((a, b) => b[0] - a[0])[0][1];
+  }
+  function aiPlay(p) {
+    const L = legal(p);
+    if (L.length === 1) return L[0];
+    if (S.level === 'easy' && rand() < 0.45) return L[Math.floor(rand() * L.length)];
+    return choose(p, L);
+  }
+  return { state: S, start, submitPass, legal, play, aiPlay, aiPass, nextHand, passDest, pts };
+}
+/* END ENGINE */
+
+// ---------- app ----------
+const RN = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+const SUITS = ['♣', '♦', '♠', '♥'];
+const SUIT_NAME = ['clubs', 'diamonds', 'spades', 'hearts'];
+const AI_NAMES = ['민수', '지은', '현우'];
+const AI_COLORS = ['#5b93ff', '#d9a85b', '#c084fc'];
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const DIR_TXT = ['왼쪽 사람에게 넘기기', '오른쪽 사람에게 넘기기', '맞은편 사람에게 넘기기', '넘기기 없음'];
+// where cards land on the table and where each seat sits, as % of the board
+const TRICK_POS = [[50, 62], [36, 47], [50, 32], [64, 47]];
+const SEAT_POS = [[50, 104], [10, 48], [50, 2], [90, 48]];
+const PIPS = {
+  2: [[35, 26], [35, 74]],
+  3: [[35, 26], [35, 50], [35, 74]],
+  4: [[24, 26], [46, 26], [24, 74], [46, 74]],
+  5: [[24, 26], [46, 26], [35, 50], [24, 74], [46, 74]],
+  6: [[24, 26], [46, 26], [24, 50], [46, 50], [24, 74], [46, 74]],
+  7: [[24, 26], [46, 26], [35, 38], [24, 50], [46, 50], [24, 74], [46, 74]],
+  8: [[24, 26], [46, 26], [35, 38], [24, 50], [46, 50], [35, 62], [24, 74], [46, 74]],
+  9: [[24, 26], [46, 26], [24, 38], [46, 38], [35, 50], [24, 62], [46, 62], [24, 74], [46, 74]],
+  10: [[24, 26], [46, 26], [35, 32], [24, 38], [46, 38], [24, 62], [46, 62], [35, 68], [24, 74], [46, 74]],
+};
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return localStorage.getItem('hearts-' + k) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('hearts-' + k, v); } catch {} },
+};
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+const reduceMotion = () => reduce.matches;
+
+let target = +store.get('target', '100'); if (![50, 100].includes(target)) target = 100;
+let level = store.get('level', 'normal'); if (!LEVEL_NAME[level]) level = 'normal';
+const B = HeartsGame(Math.random);
+let started = false, asking = false, lock = false, seq = 0, gameStart = 0;
+let moves = [], sel = new Set(), fresh = new Set(), seatEls = [], tableEls = [];
+
+// every timer goes through step(): a transition bumps seq, which cancels whatever was scheduled before it
+function step(ms, fn) { const s = seq; setTimeout(() => { if (s === seq) fn(); }, ms); }
+function bump() { seq++; }
+
+const nameOf = p => p === 0 ? '나' : AI_NAMES[p - 1];
+const cardName = id => SUITS[Math.floor(id / 13)] + RN[id % 13];
+const cardsText = ids => ids.map(cardName).join(' ');
+const canHumanAct = () => started && !lock && !asking && B.state.phase === 'play' && B.state.turn === 0;
+const canPass = () => started && !lock && !asking && B.state.phase === 'pass' && !B.state.passes[0];
+
+// ---------- cards (SVG symbols, built once) ----------
+function faceSymbol(id) {
+  const r = id % 13, s = Math.floor(id / 13), col = s === 1 || s === 3 ? '#c8283f' : '#1d2029', name = RN[r];
+  const corner = `<text x="6" y="17" font-size="13" font-weight="700" fill="${col}">${name}</text><text x="7" y="30" font-size="12" fill="${col}">${SUITS[s]}</text>`;
+  let g = corner + `<g transform="rotate(180 35 50)">${corner}</g>`;
+  if (r === 12) g += `<text x="35" y="62" font-size="40" text-anchor="middle" fill="${col}">${SUITS[s]}</text>`;
+  else if (r >= 9) g += `<rect x="19" y="25" width="32" height="50" rx="3" fill="none" stroke="${col}" stroke-width="1.2"/><text x="35" y="42" font-size="12" text-anchor="middle" fill="${col}">${SUITS[s]}</text><text x="35" y="60" font-size="24" font-weight="700" text-anchor="middle" fill="${col}">${name}</text>`;
+  else for (const [x, y] of PIPS[r + 2]) g += `<text x="${x}" y="${y}" font-size="12" text-anchor="middle" dominant-baseline="central" fill="${col}">${SUITS[s]}</text>`;
+  return `<symbol id="f${id}" viewBox="0 0 70 100"><rect x="0.5" y="0.5" width="69" height="99" rx="7" fill="#fbfaf6" stroke="#b9bfca"/>${g}</symbol>`;
+}
+function buildDefs() {
+  let d = `<defs><pattern id="cbp" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M0 0L7 7M-1 6L6 -1M1 8L8 1" stroke="#4c6fa6" stroke-width="1.6"/></pattern>`;
+  d += `<symbol id="cb" viewBox="0 0 70 100"><rect x="0.5" y="0.5" width="69" height="99" rx="7" fill="#24406d" stroke="#b9bfca"/><rect x="6" y="6" width="58" height="88" rx="4" fill="url(#cbp)" stroke="#8fa6cc"/></symbol>`;
+  for (let id = 0; id < 52; id++) d += faceSymbol(id);
+  $('defs').innerHTML = d + '</defs>';
+}
+const cardHTML = (id, up) => `<div class="c3${up ? ' up' : ''}"><div class="c3in"><svg class="face" viewBox="0 0 70 100" aria-hidden="true"><use href="#f${id}"/></svg><svg class="back" viewBox="0 0 70 100" aria-hidden="true"><use href="#cb"/></svg></div></div>`;
+
+// ---------- table ----------
+function addTableCard(p, id) {
+  const [x, y] = TRICK_POS[p];
+  const el = document.createElement('div');
+  el.className = 'pc';
+  el.style.left = x + '%'; el.style.top = y + '%';
+  const rot = ((id * 7) % 9 - 4) * 1.5;
+  el.style.transform = `translate(-50%, -50%) rotate(${rot}deg)`;
+  el.innerHTML = cardHTML(id, true);
+  $('table').appendChild(el);
+  const e = { id, p, el, rot };
+  tableEls.push(e);
+  if (!reduceMotion()) {
+    const bw = $('table'), W = bw.clientWidth, H = bw.clientHeight, [sx, sy] = SEAT_POS[p];
+    const dx = (sx - x) / 100 * W, dy = (sy - y) / 100 * H;
+    el.animate([
+      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(${rot}deg)`, opacity: .85 },
+      { transform: `translate(-50%, -50%) rotate(${rot}deg)`, opacity: 1 },
+    ], { duration: 420, easing: 'cubic-bezier(.23,1,.32,1)' });
+  }
+}
+// the four cards slide to the seat that won the trick
+function sweepTable(winner) {
+  const bw = $('table'), W = bw.clientWidth, H = bw.clientHeight, [sx, sy] = SEAT_POS[winner];
+  tableEls.forEach(e => {
+    if (reduceMotion()) { e.el.remove(); return; }
+    const [x, y] = TRICK_POS[e.p];
+    const dx = (sx - x) / 100 * W, dy = (sy - y) / 100 * H;
+    const a = e.el.animate([
+      { transform: `translate(-50%, -50%) rotate(${e.rot}deg)`, opacity: 1 },
+      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.6)`, opacity: 0 },
+    ], { duration: 460, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'forwards' });
+    a.onfinish = () => e.el.remove();
+  });
+  tableEls = [];
+}
+function clearTable() { tableEls.forEach(e => e.el.remove()); tableEls = []; }
+
+// ---------- rendering ----------
+function buildSeats() {
+  const box = $('seats');
+  box.textContent = '';
+  seatEls = [];
+  for (let p = 1; p < 4; p++) {
+    const el = document.createElement('div');
+    el.className = 'seat-bar';
+    el.style.setProperty('--c', AI_COLORS[p - 1]);
+    el.innerHTML = '<span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span><div class="who"><span class="name"><span class="nm"></span><span class="sub"></span></span><span class="state"></span></div><div class="count">0</div>';
+    el.querySelector('.nm').textContent = AI_NAMES[p - 1];
+    el.querySelector('.sub').textContent = LEVEL_NAME[level];
+    box.appendChild(el);
+    seatEls[p] = el;
+  }
+}
+const handPtsText = p => { const v = B.state.roundPts[p]; return v ? `이번 판 ${v}점` : ''; };
+function renderSeats() {
+  const S = B.state;
+  for (let p = 1; p < 4; p++) {
+    const el = seatEls[p], active = S.phase === 'play' && S.turn === p, waiting = S.phase === 'pass' && !S.passes[0];
+    el.classList.toggle('active', active);
+    el.classList.toggle('thinking', active && !lock);
+    el.classList.toggle('won', S.phase === 'over' && S.winner === p);
+    el.querySelector('.count').textContent = S.scores[p];
+    el.querySelector('.state').textContent = active ? '생각 중' : (S.phase === 'play' || S.phase === 'handover' || S.phase === 'over' ? handPtsText(p) : '');
+  }
+}
+function renderBot() {
+  const S = B.state, active = S.phase === 'play' && S.turn === 0, bar = $('barBot');
+  bar.classList.toggle('active', active);
+  bar.classList.toggle('won', S.phase === 'over' && S.winner === 0);
+  $('cntBot').textContent = S.scores[0];
+  $('stateBot').textContent = active ? '내 차례' : (S.phase === 'play' || S.phase === 'handover' || S.phase === 'over' ? handPtsText(0) : '');
+}
+function renderInfo() {
+  const S = B.state, parts = [DIR_TXT[S.dir]];
+  if (S.phase === 'play' || S.phase === 'handover') parts.push(S.broken ? '하트 깨짐' : '하트 안 깨짐');
+  $('info').textContent = started ? parts.join(' · ') : '';
+}
+// the hand fans along the bottom; cards are buttons, selected ones lift
+function renderHand() {
+  const box = $('hand'), H = B.state.hands[0], n = H.length;
+  box.textContent = '';
+  const W = box.clientWidth || 340;
+  const cw = Math.max(40, Math.min(74, Math.floor(W / 5)));
+  box.style.setProperty('--hcw', cw + 'px');
+  box.style.height = Math.round(cw * 1.43 + 22) + 'px';
+  const step = n > 1 ? Math.min(cw * 0.55, (W - cw - 4) / (n - 1)) : 0;
+  const x0 = (W - (step * (n - 1) + cw)) / 2, mid = (n - 1) / 2;
+  const act = canHumanAct(), pass = canPass(), L = act ? B.legal(0) : [];
+  H.forEach((id, i) => {
+    const d = n > 1 ? (i - mid) / Math.max(mid, 1) : 0;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'hc' + (fresh.has(id) ? ' new' : '') + (act && !L.includes(id) ? ' ill' : '');
+    b.dataset.id = id;
+    b.disabled = !(pass || (act && L.includes(id)));
+    b.setAttribute('aria-pressed', String(sel.has(id)));
+    b.setAttribute('aria-label', `${RN[id % 13]} ${SUIT_NAME[Math.floor(id / 13)]}`);
+    b.style.left = (x0 + i * step) + 'px';
+    b.style.setProperty('--y', (d * d * 9).toFixed(1) + 'px');
+    b.style.setProperty('--r', (d * 4).toFixed(1) + 'deg');
+    b.style.zIndex = i;
+    b.innerHTML = cardHTML(id, true);
+    b.onclick = () => clickCard(id);
+    box.appendChild(b);
+  });
+}
+function renderScore() {
+  const S = B.state, t = $('score');
+  $('scorePanel').hidden = !started;
+  $('targetNote').textContent = `${S.target}점까지`;
+  if (!started) return;
+  const names = [0, 1, 2, 3].map(nameOf);
+  let h = '<thead><tr><th></th>' + names.map(n => `<th>${n}</th>`).join('') + '</tr></thead><tbody>';
+  S.handLog.forEach((l, i) => { h += `<tr><td>${i + 1}</td>` + l.pts.map((v, q) => `<td${l.moon === q ? ' class="moon"' : ''}>${v}</td>`).join('') + '</tr>'; });
+  h += '</tbody><tfoot><tr><td>합계</td>' + S.scores.map(v => `<td>${v}</td>`).join('') + '</tr></tfoot>';
+  t.innerHTML = h;
+}
+function renderStatus() {
+  if (!started || asking || lock) return;
+  const S = B.state, t = $('statusText'), b = $('statusBtns');
+  b.textContent = '';
+  if (S.phase === 'over') {
+    t.textContent = S.winner === 0 ? '이겼어요!' : `${nameOf(S.winner)} 승리`;
+    addBtn('다시 하기', newGame, true);
+    return;
+  }
+  if (S.phase === 'handover') {
+    const l = S.handLog[S.handLog.length - 1];
+    t.textContent = l.moon >= 0 ? `달 쏘기! ${nameOf(l.moon)} · 나머지는 26점씩` : `이번 판 끝 · 내 점수 ${l.pts[0]}점`;
+    addBtn('다음 판', nextHand, true);
+    return;
+  }
+  if (S.phase === 'pass') {
+    if (S.passes[0]) { t.textContent = ''; return; }
+    t.textContent = `${DIR_TXT[S.dir]} · 카드 3장 고르기`;
+    const k = sel.size;
+    addBtn(k === 3 ? '3장 넘기기' : `넘길 카드 ${k}/3`, doHumanPass, true).disabled = k !== 3;
+    return;
+  }
+  if (S.turn === 0) {
+    t.textContent = S.nTricks === 0 && !S.trick.length ? '내 차례 · 클럽 2로 시작' : '내 차례';
+    const k = [...sel][0];
+    addBtn(k === undefined ? '내기' : `${cardName(k)} 내기`, doHumanPlay, true).disabled = k === undefined;
+    return;
+  }
+  t.textContent = `${nameOf(S.turn)} 차례`;
+}
+function renderAll() {
+  if (!started) return;
+  renderSeats(); renderBot(); renderInfo(); renderHand(); renderScore(); renderStatus();
+}
+function showMsg(text) { $('statusText').textContent = text; $('statusBtns').textContent = ''; }
+function addBtn(label, fn, primary) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn' + (primary ? ' primary' : '');
+  b.textContent = label;
+  b.onclick = fn;
+  $('statusBtns').appendChild(b);
+  return b;
+}
+function addLog(text, cls) {
+  moves.push(text);
+  const li = document.createElement('li');
+  if (cls) li.className = cls;
+  const n = document.createElement('span'); n.className = 'n'; n.textContent = moves.length;
+  const t = document.createElement('span'); t.className = 't'; t.textContent = text;
+  li.append(n, t);
+  const list = $('moveList');
+  list.append(li);
+  list.scrollTop = list.scrollHeight;
+  $('moveCount').textContent = `${moves.length}수`;
+}
+function renderRecords() {
+  const recs = Records.list('hearts');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, { empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.' });
+}
+
+// ---------- flow ----------
+function clickCard(id) {
+  const S = B.state;
+  if (canPass()) {
+    if (sel.has(id)) sel.delete(id);
+    else if (sel.size < 3) sel.add(id);
+    else return;
+  } else if (canHumanAct() && B.legal(0).includes(id)) {
+    if (sel.has(id)) { doPlay(0, id); return; }
+    sel.clear(); sel.add(id);
+  } else return;
+  for (const b of $('hand').children) b.setAttribute('aria-pressed', String(sel.has(+b.dataset.id)));
+  renderStatus();
+}
+function newGame() {
+  bump();
+  asking = false; lock = false; sel.clear(); fresh.clear();
+  B.start(target, level);
+  started = true; gameStart = Date.now();
+  moves = [];
+  $('moveList').textContent = '';
+  $('moveCount').textContent = '';
+  clearTable();
+  buildSeats();
+  document.body.classList.remove('setup');
+  startHand();
+}
+function toSetup() {
+  bump();
+  started = false; asking = false; lock = false; sel.clear(); fresh.clear();
+  clearTable();
+  Setup.enter(() => {
+    $('statusText').textContent = ''; $('statusBtns').textContent = '';
+    $('seats').textContent = '';
+    $('hand').textContent = '';
+    $('info').textContent = '';
+    $('scorePanel').hidden = true;
+    $('moveList').textContent = ''; $('moveCount').textContent = '';
+    renderSetup();
+  });
+}
+function renderSetup() {
+  for (const b of $('targetSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === target));
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+}
+function startHand() {
+  const S = B.state;
+  sel.clear(); fresh.clear();
+  clearTable();
+  addLog(`${S.handNo + 1}번째 판 · ${DIR_TXT[S.dir]}`, 'call');
+  beginTurns();
+}
+function beginTurns() {
+  const S = B.state;
+  if (S.phase === 'play' && S.turn === 0 && B.legal(0).length === 1) sel.add(B.legal(0)[0]);   // 2 of clubs, or the only card
+  scheduleTurn();
+}
+function nextHand() {
+  if (lock || B.state.phase !== 'handover') return;
+  bump();
+  B.nextHand();
+  startHand();
+}
+function doHumanPass() {
+  if (!canPass() || sel.size !== 3) return;
+  const ids = [...sel];
+  bump();
+  sel.clear();
+  B.submitPass(0, ids);
+  const got = B.state.received[0];
+  fresh = new Set(got);
+  addLog(`넘긴 카드 · ${cardsText(ids)}`);
+  addLog(`받은 카드 · ${cardsText(got)}`);
+  beginTurns();
+}
+// the to-play seat: the human waits for input, an AI plays after a short think
+function scheduleTurn() {
+  renderAll();
+  if (B.state.phase !== 'play' || B.state.turn === 0) return;
+  step(700 + Math.random() * 450, () => {
+    const p = B.state.turn;
+    if (B.state.phase === 'play' && p !== 0) doPlay(p, B.aiPlay(p));
+  });
+}
+function doHumanPlay() {
+  const k = [...sel][0];
+  if (!canHumanAct() || k === undefined) return;
+  doPlay(0, k);
+}
+function doPlay(p, id) {
+  bump();
+  sel.clear(); fresh.clear();
+  const res = B.play(p, id);
+  addTableCard(p, id);
+  renderAll();
+  if (!res.done) { step(p === 0 ? 350 : 120, scheduleTurn); return; }
+  // the trick is complete: show it, then the winner takes it
+  lock = true;
+  const n = B.state.nTricks, w = res.winner;
+  tableEls.forEach(e => e.el.classList.toggle('win', e.p === w));
+  addLog(`트릭 ${n} · ${cardsText(res.cards.map(t => t.id))} → ${nameOf(w)}${res.pts ? ` (+${res.pts}점)` : ''}`, res.pts ? 'call' : '');
+  showMsg(res.pts ? `${nameOf(w)} · ${res.pts}점 가져감` : `${nameOf(w)} 가져감`);
+  step(1150, () => {
+    sweepTable(w);
+    step(500, () => {
+      lock = false;
+      renderAll();
+      if (res.hand) { endOfHand(res.hand); return; }
+      beginTurns();
+    });
+  });
+}
+function endOfHand(l) {
+  const S = B.state;
+  addLog(l.moon >= 0 ? `달 쏘기 · ${nameOf(l.moon)}` : `이번 판 점수 · ${l.pts.join(' / ')}`, 'call');
+  if (S.phase === 'over') { finish(); return; }
+  renderAll();
+}
+function finish() {
+  lock = false; asking = false;
+  const S = B.state, human = S.winner === 0;
+  Records.save({
+    game: 'hearts', mode: 'ai', level, you: 1, result: human ? 'win' : 'loss',
+    moveCount: moves.length, moves: moves.slice(), durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  renderAll();
+  renderRecords();
+}
+// 새 게임 mid-game asks first (the dialog is fx.js's, driven by the status text)
+function askNew() {
+  if (!started || B.state.phase === 'over') { toSetup(); return; }
+  if (lock) return;
+  asking = true;
+  $('statusText').textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+  $('statusBtns').textContent = '';
+  addBtn('취소', () => { asking = false; renderAll(); });
+  addBtn('새 게임', () => { asking = false; newGame(); }, true);
+}
+
+$('newBtn').onclick = askNew;
+$('startBtn').onclick = () => Setup.leave(newGame);
+$('targetSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v) return; target = v; store.set('target', v); renderSetup(); };
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); renderSetup(); };
+addEventListener('resize', () => { if (started) renderHand(); });
+
+buildDefs();
+renderSetup();
+renderRecords();
+</script>
+</body>
+</html>
