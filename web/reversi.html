@@ -670,6 +670,17 @@ if (document.body.classList.contains('setup')) render();   // show the starting 
 Online.mount({
   turn: () => (over ? null : turn),
   id: 'reversi', colors: [1, -1], colorName,
+  // replay the square list on a separate board (the page's board, turn and history stay untouched); passes are implied,
+  // as advance() does; null if a square is not a legal move for the side to move (or after the game is over)
+  sides(list) {
+    const b = E.newBoard(), out = []; let t = 1;
+    for (const s of list) {
+      if (!E.moves(b, t).length) t = -t;
+      if (!Number.isInteger(s) || !E.flipsOf(b, s, t).length) return null;
+      out.push(t); E.make(b, s, t); t = -t;
+    }
+    return out;
+  },
   // lobby = the tab was opened and no room is joined yet: the lobby is the setup, the board waits for a connection
   enter(c, lobby) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); if (lobby) toSetup(); else newGame(); },
   load(ms) { loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
