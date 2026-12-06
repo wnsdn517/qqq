@@ -68,10 +68,17 @@
 .seat-bar.active .chip .cd > i { box-shadow: 0 0 0 3px color-mix(in srgb, var(--p1) 55%, transparent); }
 .seat-bar .sub { font-variant-numeric: tabular-nums; }
 .moves-list .mv { font-variant-numeric: tabular-nums; }
-.help .demos { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 8px 0 12px; }
-.demo { margin: 0; }
+.goal { margin: 0; padding: 8px 12px; border-radius: 12px; text-align: center; font-size: 14px; font-weight: 700; color: var(--ink); background: color-mix(in srgb, var(--p1) 14%, transparent); }
+.hint { margin: 0; text-align: center; font-size: 13px; line-height: 1.5; color: var(--dim); }
+.dice-txt { font-size: 13px; font-weight: 700; color: var(--dim); font-variant-numeric: tabular-nums; }
+.help-goal { margin: 0 0 8px; font-size: 13px; line-height: 1.5; color: var(--ink); }
+.help .demos { display: grid; gap: 14px; margin: 8px 0 12px; }
+.demo { margin: 0; display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 1fr); gap: 6px 14px; align-items: center; }
 .demo svg { width: 100%; height: auto; display: block; border-radius: 10px; background: light-dark(#f3ead8, #1d1610); }
-.demo figcaption { font-size: 13px; color: var(--dim); margin-top: 4px; text-align: center; line-height: 1.35; }
+.demo figcaption { min-width: 0; }
+.demo h4 { margin: 0 0 4px; font-size: 14px; color: var(--ink); }
+.demo p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--dim); }
+@media (max-width: 480px) { .demo { grid-template-columns: minmax(0, 118px) minmax(0, 1fr); } .demo h4 { font-size: 13px; } .demo p { font-size: 12.5px; } }
 .demo .mv-arrow { stroke: #e76f51; stroke-width: 3; fill: none; marker-end: url(#arr); }
 .demo .ck-fl { animation: demoHop 2.4s ease-in-out infinite; }
 @keyframes demoHop { 0%, 30% { transform: translate(0, 0); } 55%, 100% { transform: translate(var(--dx, 0), var(--dy, 0)); } }
@@ -91,6 +98,7 @@
   </header>
 
   <div class="game">
+    <p class="goal" id="goal" hidden>모든 말을 먼저 집 안에 모아 뺀 쪽이 이겨요</p>
     <div class="seat-bar" id="barTop">
       <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
       <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
@@ -101,6 +109,7 @@
       <span class="die" id="die0" data-v=""></span>
       <span class="die" id="die1" data-v=""></span>
       <span class="dbl" id="dbl" hidden>×2</span>
+      <span class="dice-txt" id="diceTxt" hidden></span>
     </div>
     <div class="board-wrap"><svg id="board" viewBox="0 0 1024 640" role="img" aria-label="백개먼 보드"><g id="bdBase"></g><g id="bdChk"></g><g id="bdHl"></g><g id="bdHit"></g><g id="bdGhost" class="ghost"></g></svg></div>
     <div class="seat-bar" id="barBot">
@@ -109,6 +118,7 @@
       <div class="count" id="cntBot" title="남은 칸 수">0</div>
     </div>
     <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+    <p class="hint" id="hint" hidden></p>
   </div>
 
   <aside class="rail">
@@ -138,6 +148,7 @@
       <div id="recList"></div>
     </section>
     <details class="panel help"><summary>게임 방법</summary>
+      <p class="help-goal">모든 말을 먼저 집 안에 모아 뺀 쪽이 이겨요. 두 주사위로 말을 옮기고, 아래 순서대로 익히면 돼요.</p>
       <div class="demos" id="demos"></div>
     </details>
   </aside>
@@ -629,6 +640,24 @@ function renderControls() {
   $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
   $('levelRow').hidden = $('colorRow').hidden = mode !== 'ai';
 }
+// goal line, dice text and a one-line hint for what the player can do now
+function renderGuide() {
+  const g = G, dice = view ? stateAt(view.entries, view.n).dice : (g ? g.dice : null);
+  $('goal').hidden = !g;
+  const showDice = !!dice && (!!view || (!!g && ['move', 'ai', 'pass'].includes(g.phase)));
+  $('diceTxt').hidden = !showDice;
+  $('diceTxt').textContent = showDice ? `주사위 ${dice[0]}, ${dice[1]}` : '';
+  let h = '';
+  if (g && !view && !g.over) {
+    if (g.phase === 'offer') h = '더블을 받으면 이 판 점수가 두 배가 돼요. 포기하면 상대가 이겨요.';
+    else if (!isHuman(g.turn)) h = 'AI 차례예요. 끝나면 자동으로 이어져요.';
+    else if (g.phase === 'roll') h = '주사위를 굴리면 나온 눈만큼 말을 움직여요.';
+    else if (g.phase === 'move') h = '말을 누르면 갈 수 있는 칸이 노랗게 떠요. 상대 말이 두 개 이상 있는 칸으로는 갈 수 없어요.';
+    else if (g.phase === 'pass') h = '이 주사위로는 움직일 수 있는 말이 없어요. 차례가 넘어가요.';
+  }
+  $('hint').textContent = h;
+  $('hint').hidden = !h;
+}
 function setupNote(t) { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
 
 function render() {
@@ -645,6 +674,7 @@ function render() {
   }
   showDice(dice, used);
   renderStatus();
+  renderGuide();
   renderMoves();
   renderControls();
   $('statusBtns').hidden = false;
@@ -986,9 +1016,9 @@ addEventListener('keydown', e => {
 });
 addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
 
-// ---------- help: small illustrated boards ----------
+// ---------- help: illustrated steps (full 24-point board; 12 columns per row, as on the real board) ----------
+// top row = points 13..24 left->right, bottom row = 12..1 left->right; stack/arrow columns are 0..11 on either row
 function miniBoard(parts, cap) {
-  // 12 columns; top row = points 13..24 left->right, bottom row = 12..1 left->right (as in the real board)
   const W = 300, H = 150, cw = 24;
   let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${cap}"><defs><marker id="arr" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e76f51"/></marker></defs>`;
   for (let i = 0; i < 12; i++) {
@@ -996,6 +1026,7 @@ function miniBoard(parts, cap) {
     s += `<polygon points="${x + 2},4 ${x + cw - 2},4 ${x + cw / 2},64" fill="${i % 2 ? '#8e3a2a' : '#ecd7a8'}" opacity=".9"/>`;
     s += `<polygon points="${x + 2},146 ${x + cw - 2},146 ${x + cw / 2},86" fill="${i % 2 ? '#ecd7a8' : '#8e3a2a'}" opacity=".9"/>`;
   }
+  if (parts.bar) s += '<rect x="143" y="0" width="14" height="150" fill="#6b4426"/>';
   for (const p of parts.stacks || []) {
     const [i, row, n, c] = p, x = 6 + i * cw + cw / 2;
     for (let k = 0; k < n; k++) {
@@ -1006,19 +1037,30 @@ function miniBoard(parts, cap) {
   for (const a of parts.arrows || []) {
     const [i1, r1, i2, r2] = a;
     const x1 = 6 + i1 * cw + cw / 2, y1 = r1 === 'top' ? 60 : 90, x2 = 6 + i2 * cw + cw / 2, y2 = r2 === 'top' ? 60 : 90;
-    s += `<path class="mv-arrow" d="M${x1} ${y1 - 0} Q${(x1 + x2) / 2} ${Math.min(y1, y2) - 26} ${x2} ${y2}"/>`;
+    s += `<path class="mv-arrow" d="M${x1} ${y1} Q${(x1 + x2) / 2} ${Math.min(y1, y2) - 26} ${x2} ${y2}"/>`;
   }
   for (const t of parts.texts || []) s += `<text x="${t[0]}" y="${t[1]}" font-size="${t[3] || 16}" font-weight="800" fill="${t[4] || '#e76f51'}" text-anchor="middle">${t[2]}</text>`;
   return s + '</svg>';
 }
 const DEMOS = [
-  [miniBoard({ stacks: [[9, 'bottom', 3, 'w']], arrows: [[9, 'bottom', 6, 'bottom']], texts: [[150, 40, '3 → 3', 15, '#e76f51']] }), '주사위 눈만큼 앞으로. 두 주사위를 모두 써요'],
-  [miniBoard({ stacks: [[4, 'top', 1, 'b'], [4, 'bottom', 2, 'w'], [8, 'bottom', 2, 'w']], arrows: [[8, 'bottom', 4, 'top']], texts: [[150, 40, '때리기', 15, '#e76f51']] }), '혼자 있는 상대 말 위에 도착하면 때려요'],
-  [miniBoard({ stacks: [[10, 'bottom', 2, 'w'], [2, 'bottom', 3, 'w']], arrows: [[5, 'top', 2, 'bottom']], texts: [[60, 60, '바', 15, '#e76f51']] }), '잡힌 말은 바에서 다시 들어와야 해요'],
-  [miniBoard({ stacks: [[0, 'bottom', 2, 'w'], [1, 'bottom', 4, 'w'], [2, 'bottom', 2, 'w']], texts: [[275, 85, '↗ 빼기', 14, '#e76f51']] }), '모든 말이 집 안에 오면 주사위로 빼요'],
-  [miniBoard({ texts: [[150, 62, '2', 42, '#e76f51'], [150, 100, '더블 큐브', 13, '#e76f51']] }), '더블! 받으면 점수 두 배, 포기하면 바로 끝'],
+  [miniBoard({ stacks: [[11, 'top', 2, 'w'], [0, 'top', 5, 'w'], [4, 'top', 3, 'b'], [6, 'top', 5, 'b'], [0, 'bottom', 5, 'b'], [4, 'bottom', 3, 'w'], [6, 'bottom', 5, 'w'], [11, 'bottom', 2, 'b']] }),
+    '1. 준비', '각자 말 15개로 시작해요. 그림이 처음 자리예요.'],
+  [miniBoard({ arrows: [[11, 'top', 7, 'top'], [11, 'bottom', 7, 'bottom']], texts: [[198, 30, '흰색', 13, '#f7f2e4'], [198, 128, '검은색', 13, '#22212a']] }),
+    '2. 움직이는 방향', '흰색은 24번 칸에서 출발해 1~6번 집으로, 검은색은 1번 칸에서 출발해 19~24번 집으로 가요.'],
+  [miniBoard({ stacks: [[2, 'bottom', 1, 'w']], arrows: [[2, 'bottom', 7, 'bottom'], [7, 'bottom', 10, 'bottom']], texts: [[126, 38, '5', 15], [222, 38, '3', 15]] }),
+    '3. 주사위로 옮기기', '두 주사위 눈을 모두 써요. 그림은 5와 3으로 10번 칸 말을 2번 칸까지 옮긴 모습이에요. 같은 눈이면 네 번 움직여요.'],
+  [miniBoard({ stacks: [[2, 'bottom', 1, 'w'], [6, 'bottom', 1, 'b']], arrows: [[2, 'bottom', 6, 'bottom']], texts: [[114, 40, '때리기', 14]] }),
+    '4. 상대 말 때리기', '상대 말이 한 개만 있는 칸에 도착하면 그 말을 때려요. 잡힌 말은 가운데 바에 놓여요.'],
+  [miniBoard({ bar: true, arrows: [[5.5, 'top', 8, 'top']], texts: [[150, 84, '바', 14, '#f7f2e4'], [212, 34, '4', 15]] }),
+    '5. 바에서 다시 들어오기', '잡힌 말은 주사위 눈에 맞는 칸으로 다시 들어와요. 흰색은 1이면 24번, 6이면 19번 칸이에요. 들어갈 칸에 상대 말이 두 개 이상 있으면 그 눈으로는 못 들어가요.'],
+  [miniBoard({ stacks: [[11, 'bottom', 2, 'w'], [10, 'bottom', 4, 'w'], [9, 'bottom', 3, 'w'], [8, 'bottom', 3, 'w'], [7, 'bottom', 2, 'w'], [6, 'bottom', 1, 'w']], texts: [[150, 40, '빼기 →', 16]] }),
+    '6. 말 빼기', '모든 말이 집(1~6번)에 모이면 주사위 눈으로 집에서 말을 빼요. 눈과 맞는 칸의 말을 빼거나, 그 칸이 비었을 때 더 큰 눈이면 가장 먼 말을 빼요.'],
+  [miniBoard({ texts: [[150, 68, '1 / 2 / 3', 34]] }),
+    '7. 이기기와 점수', '말 15개를 모두 빼면 이겨요. 한 판은 1점이에요. 상대가 한 개도 못 뺐으면 2점(개주), 상대 말이 바에 있거나 이긴 쪽 집에 있으면 3점(백개먼)이에요.'],
+  [miniBoard({ texts: [[150, 62, '2', 42], [150, 100, '더블 큐브', 13]] }),
+    '8. 더블 큐브', '더블을 걸면 상대가 받거나 포기해요. 받으면 이 판 점수가 두 배가 되고, 포기하면 상대가 지금 점수를 가져가요.'],
 ];
-$('demos').innerHTML = DEMOS.map(([svg, cap]) => `<figure class="demo">${svg}<figcaption>${cap}</figcaption></figure>`).join('');
+$('demos').innerHTML = DEMOS.map(([svg, title, desc]) => `<figure class="demo">${svg}<figcaption><h4>${title}</h4><p>${desc}</p></figcaption></figure>`).join('');
 
 // ---------- start ----------
 buildDice();
