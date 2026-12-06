@@ -102,15 +102,15 @@ t('start position piece counts for every 차림', () => {
     const sc = E.score(b); assert.equal(sc.cho, 72); assert.equal(sc.han, 73.5);
   }
 });
-t('king starts inside its palace on the centre file (col 4) for every 차림 of both sides', () => {
+t('king starts inside its palace on the palace centre point (col 4, second rank) for every 차림 of both sides', () => {
   const inPalace = (s, side) => palaceOf((s / 9) | 0, s % 9) === side;
   for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
     const b = E.newBoard(i, j);
-    const kc = sq(9, 4), hk = sq(0, 4);
-    assert.equal(b[kc], KING, `초 king on (9,4) for ${E.ARR[i]}/${E.ARR[j]}`);
-    assert.equal(b[hk], -KING, `한 king on (0,4) for ${E.ARR[i]}/${E.ARR[j]}`);
+    const kc = sq(8, 4), hk = sq(1, 4);
+    assert.equal(b[kc], KING, `초 king on (8,4) for ${E.ARR[i]}/${E.ARR[j]}`);
+    assert.equal(b[hk], -KING, `한 king on (1,4) for ${E.ARR[i]}/${E.ARR[j]}`);
     assert.ok(inPalace(kc, 1) && inPalace(hk, -1), 'both kings inside their own palace');
-    // 사 on the two palace corners flanking the king on the home rank
+    // 사 on the two palace corners of the home rank
     assert.equal(b[sq(9, 3)], GUARD); assert.equal(b[sq(9, 5)], GUARD);
     assert.equal(b[sq(0, 3)], -GUARD); assert.equal(b[sq(0, 5)], -GUARD);
   }
@@ -124,7 +124,7 @@ t('차림 layouts: 마상마상 / 상마상마 / 마상상마 / 상마마상 (ow
     assert.deepEqual(row(b, 0, [7, 6, 2, 1]), names[i]);   // 한 reads from its own left (right side of the screen)
   }
 });
-t('perft(1) from the start: 26 for 마상마상 (hand count: 마 3, 상 1, 차 4, 궁·사 5, 졸 13, 포 0)', () => assert.equal(E.legal(E.newBoard(0, 0), 1, 'draw').length, 26));
+t('perft(1) from the start: 31 for 마상마상 (hand count: 마 3, 상 1, 차 4, 궁·사 5, 졸 13, 포 0)', () => assert.equal(E.legal(E.newBoard(0, 0), 1, 'draw').length, 31));
 t('perft(1)/perft(2) agree with the reference for all 16 차림 pairs; counts are mirror-symmetric', () => {
   const table = {};
   for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
