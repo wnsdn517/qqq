@@ -4,12 +4,15 @@
 //                                          level omitted: totals across all levels
 //   Stats.reset(game, level?)           clears one level, or the whole game when level is omitted
 //   Stats.summary(s, lang?)             "12승 3패 · 80%"  (English: "12W 3L · 80%")
+//   Stats.overview(catalog?, data?)    -> { rows: [{ game, levels: {easy,normal,hard}, total, games, aiRate }], missing: [id] }
+//                                          rows: games with records, sorted by aiRate desc; aiRate = human losses / games
 //   Stats.levelLine(game, level, lang?) "이 난이도 승률 80% (12승 3패)"  (English: "Win rate at this level 80% (12W 3L)")
 // Storage: key 'qqq-stats', JSON { v: 1, games: { [game]: { [level]: { w, l, d } } } }.
 // When localStorage is missing or throws, the tally lives in memory for the page's lifetime.
 (function (root) {
   'use strict';
   const KEY = 'qqq-stats', VERSION = 1;
+  const OVERVIEW_LEVELS = ['easy', 'normal', 'hard'];
   const RESULTS = { win: 'w', loss: 'l', draw: 'd' };
   let mem = null;   // in-memory fallback: { v, games }
 
@@ -79,6 +82,28 @@
       const en = lang(l) === 'en';
       const body = en ? `${s.w}W ${s.l}L` : `${s.w}승 ${s.l}패`;
       return s.w + s.l + s.d === 0 ? (en ? 'No games yet' : '기록 없음') : `${body} · ${pct(s.rate)}`;
+    },
+    // Overview rows for every game with records, from stored data (default: current storage).
+    // Records are from the human's side, so aiRate = human losses / games (the AI's win rate).
+    // rows sorted by aiRate desc (strongest-looking AI first), then games desc.
+    // missing: ids in `catalog` with no records at all.
+    overview(catalog = [], data = load()) {
+      const rows = [];
+      for (const game of Object.keys(data.games)) {
+        const levels = data.games[game];
+        const total = totals(levels);
+        const n = total.w + total.l + total.d;
+        if (!n) continue;
+        const byLevel = {};
+        for (const lv of OVERVIEW_LEVELS) {
+          const t = levels[lv] || { w: 0, l: 0, d: 0 };
+          byLevel[lv] = shape({ w: t.w, l: t.l, d: t.d });
+        }
+        rows.push({ game, levels: byLevel, total: shape(total), games: n, aiRate: total.l / n });
+      }
+      rows.sort((a, b) => (b.aiRate - a.aiRate) || (b.games - a.games) || (a.game < b.game ? -1 : a.game > b.game ? 1 : 0));
+      const seen = new Set(rows.map(r => r.game));
+      return { rows, missing: catalog.filter(id => !seen.has(id)) };
     },
     levelLine(game, level, l) {
       const en = lang(l) === 'en';

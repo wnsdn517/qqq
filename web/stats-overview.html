@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AI 승률 현황</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="./common.css">
+<style>
+.overview-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.overview-table th, .overview-table td { padding: 9px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.overview-table th { color: var(--dim); font-weight: 700; font-size: 12.5px; }
+.overview-table td.num { white-space: nowrap; }
+.overview-table small { display: block; color: var(--dim); font-size: 12px; }
+.overview-table tr:last-child td { border-bottom: 0; }
+.overview-wrap { overflow-x: auto; }
+.overview-note { color: var(--dim); font-size: 12.5px; margin: 0 0 var(--s-2); }
+footer { color: var(--dim); font-size: 12.5px; text-align: center; padding: 8px 0 16px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <a href="./" title="홈 · 모든 게임" aria-label="홈으로"><img class="logo" src="./icon.svg" alt="" width="38" height="38"></a>
+    <h1>AI 승률 현황</h1>
+  </header>
+
+  <section class="panel" aria-labelledby="overviewTitle">
+    <h3 id="overviewTitle">게임별 기록</h3>
+    <p class="overview-note">이 기기에 저장된 AI 대전 기록입니다. 승·패·무는 사람 기준이며, AI 승률은 사람이 진 비율입니다. AI 승률이 높은 순으로 정렬합니다.</p>
+    <div class="overview-wrap">
+      <table class="overview-table" id="overviewTable">
+        <thead><tr><th>게임</th><th>쉬움</th><th>보통</th><th>어려움</th><th>전체</th><th>AI 승률</th></tr></thead>
+        <tbody id="overviewBody"></tbody>
+      </table>
+    </div>
+    <p class="overview-note" id="overviewEmpty" hidden>아직 AI 대전 기록이 없어요. 게임을 끝내면 여기 쌓여요.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="missingTitle">
+    <h3 id="missingTitle">AI 대전 기록 없는 게임</h3>
+    <table class="overview-table" id="missingTable">
+      <thead><tr><th>게임</th><th>AI 대전</th></tr></thead>
+      <tbody id="missingBody"></tbody>
+    </table>
+  </section>
+
+  <footer>기록은 이 브라우저에만 저장됩니다</footer>
+</div>
+<script src="./stats.js"></script>
+<script>
+// display names for the games that record AI results (Stats.record call sites)
+const NAMES = {
+  amazons: '아마존', backgammon: '백개먼', blocks: '블록스', bluff: '거짓말 카드', connect6: '육목',
+  daifugo: '대부호', gomoku: '오목', hearts: '하트', hex: '헥스', holdem: '홀덤', mirrors: '거울 광선',
+  onecard: '원카드', reversi: '리버시', seabattle: '해전', sevens: '칠 늘어놓기', shards: '조각 영토',
+  traits: '속성 사슬', yut: '윷놀이',
+};
+const LEVELS = ['easy', 'normal', 'hard'];
+const pct = r => r == null ? '–' : Math.round(r * 100) + '%';
+const nameOf = id => NAMES[id] || id;
+const cell = (tag, text, cls) => { const el = document.createElement(tag); if (cls) el.className = cls; el.textContent = text; return el; };
+const rec = t => `${t.w}승 ${t.l}패 ${t.d}무`;
+
+const { rows, missing } = Stats.overview(Object.keys(NAMES));
+const body = document.getElementById('overviewBody');
+for (const r of rows) {
+  const tr = document.createElement('tr');
+  tr.append(cell('th', nameOf(r.game)));
+  tr.firstChild.scope = 'row';
+  for (const lv of LEVELS) {
+    const t = r.levels[lv];
+    const td = cell('td', t.w + t.l + t.d ? rec(t) : '–', 'num');
+    if (t.w + t.l + t.d) td.append(cell('small', 'AI 승률 ' + pct(t.l / (t.w + t.l + t.d))));
+    tr.append(td);
+  }
+  const td = cell('td', rec(r.total), 'num');
+  td.append(cell('small', `${r.games}판`));
+  tr.append(td);
+  tr.append(cell('td', pct(r.aiRate), 'num'));
+  body.append(tr);
+}
+document.getElementById('overviewEmpty').hidden = rows.length > 0;
+document.getElementById('overviewTable').hidden = rows.length === 0;
+
+const missBody = document.getElementById('missingBody');
+for (const id of missing) {
+  const tr = document.createElement('tr');
+  tr.append(cell('th', nameOf(id)), cell('td', '기록 없음'));
+  tr.firstChild.scope = 'row';
+  missBody.append(tr);
+}
+if (!missing.length) missBody.append(Object.assign(document.createElement('tr'), { innerHTML: '<td colspan="2">모든 게임에 기록이 있어요</td>' }));
+</script>
+</body>
+</html>
