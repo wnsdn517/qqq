@@ -19,6 +19,8 @@
 (function () {
   'use strict';
 
+  const SELF_SRC = (document.currentScript && document.currentScript.src) || location.href;
+  const CHAT_URL = new URL('chat.js', SELF_SRC).href;
   const BROKER = 'wss://broker.emqx.io:8084/mqtt';
   const MQTT_URL = 'https://cdn.jsdelivr.net/npm/mqtt@5.10.4/dist/mqtt.min.js';
   // One namespace per site, so a local test or a fork does not mix with production.
@@ -26,6 +28,7 @@
   const T_PRESENCE = NS + 'presence/';
   const T_ROOM = NS + 'room/';
   const T_HELLO = NS + 'hello';
+  const T_CHAT = NS + 'chat';   // lobby chat line; not retained, so only people online now see it
   const TTL_PRESENCE = 80000, TTL_ROOM = 130000, BEAT_MS = 20000, PRUNE_MS = 10000;
   const NICK_KEY = 'qqq-lobby-nick', SID_KEY = 'qqq-lobby-sid', ROOM_KEY = 'qqq-lobby-room';
 
@@ -71,6 +74,7 @@
   if (!nick) nick = ADJ[Math.floor(Math.random() * ADJ.length)] + NOUN[Math.floor(Math.random() * NOUN.length)] + String(10 + Math.floor(Math.random() * 90));
 
   let client = null, mqttLoading = null, started = false, connected = false, failed = false;
+  let chatModel = null, chatUi = null, chatLoading = null;
   let mounted = null, contextGame = '', room = null;
   let beatTimer = 0, pruneTimer = 0, reconnectTimer = 0, renderTimer = 0, helloAt = 0;
   let lastHelloReply = 0;
@@ -104,6 +108,35 @@
       document.head.appendChild(s);
     });
     return mqttLoading;
+  }
+  function loadChat() {
+    if (window.QChat) return Promise.resolve();
+    if (chatLoading) return chatLoading;
+    chatLoading = new Promise((ok, bad) => {
+      const s = document.createElement('script');
+      s.src = CHAT_URL; s.onload = ok; s.onerror = () => bad(new Error('chat'));
+      document.head.appendChild(s);
+    });
+    return chatLoading;
+  }
+  // The chat model lives for the whole page; the panel can be redrawn on every mount.
+  function initChat() {
+    if (!chatModel && window.QChat) chatModel = window.QChat.createModel();
+  }
+  function mountChat() {
+    const box = mounted && mounted.el.querySelector('[data-lobby-chat]');
+    if (!box || !chatModel || !window.QChat || box.childElementCount) return;
+    chatUi = window.QChat.mount(box, {
+      model: chatModel, title: '로비 채팅', placeholder: '메시지 입력', open: false,
+      getName: () => nick, from: () => sid,
+      canSend: () => (client && client.connected ? '' : '로비에 연결되면 보낼 수 있어요'),
+      send: publishChat,
+    });
+  }
+  function publishChat(msg) {
+    if (!client || !client.connected) return false;
+    try { client.publish(T_CHAT, JSON.stringify(Object.assign({ v: 1 }, msg)), { qos: 0, retain: false }); return true; }
+    catch { return false; }
   }
   function publishPresence() {
     if (!client || !client.connected) return;
@@ -161,7 +194,7 @@
     c.on('connect', () => {
       if (client !== c) return;
       connected = true; failed = false;
-      c.subscribe([T_PRESENCE + '+', T_ROOM + '+', T_HELLO], { qos: 0 }, () => {
+      c.subscribe([T_PRESENCE + '+', T_ROOM + '+', T_HELLO, T_CHAT], { qos: 0 }, () => {
         if (client !== c) return;
         clearStaleRoom();
         publishPresence(); publishRoom(); sayHello();
@@ -186,11 +219,19 @@
   async function ensure() {
     if (started) return;
     started = true;
-    try { await loadMqtt(); if (started) connect(); }
+    try {
+      await Promise.all([loadMqtt(), loadChat().catch(() => { })]);
+      initChat(); mountChat();
+      if (started) connect();
+    }
     catch { failed = true; renderAll(); }
   }
   function onMessage(topic, payload) {
     const raw = payload && payload.toString ? payload.toString() : '';
+    if (topic === T_CHAT) {
+      if (chatModel && chatModel.receive(raw, Date.now()) && chatUi) chatUi.refresh();
+      return;
+    }
     if (topic === T_HELLO) {
       const d = parse(raw);
       if (!d || d.id === sid) return;
@@ -242,7 +283,8 @@
         ${opts.compact ? '' : '<div class="lobby-people" data-lobby-people></div>'}
         ${opts.compact ? '' : `<label class="lobby-nick" title="닉네임 변경">${SVG.pencil}<input data-lobby-nick maxlength="12" spellcheck="false" autocomplete="off" aria-label="닉네임" value="${esc(nick)}"></label>`}
       </div>
-      <div class="lobby-rooms" data-lobby-rooms aria-live="polite"></div>`;
+      <div class="lobby-rooms" data-lobby-rooms aria-live="polite"></div>
+      ${opts.compact ? '' : '<div class="lobby-chat" data-lobby-chat></div>'}`;
     const input = el.querySelector('[data-lobby-nick]');
     if (input) {
       const label = input.closest('.lobby-nick');
@@ -326,6 +368,7 @@
       mounted = { el, opts };
       contextGame = opts.game || '';
       skeleton(el, opts);
+      initChat(); mountChat();
       ensure();
       renderAll();
     },
