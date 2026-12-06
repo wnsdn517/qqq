@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="../common.css">
 <script src="../i18n.js"></script>
 <script src="../records.js"></script>
+<script src="../stats.js"></script>
 <script src="../fx.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
@@ -165,8 +166,9 @@ body.viewing #board, body.over #board { cursor: default; }
         <button class="btn grow" id="newBtn">새 게임</button>
         <button class="btn grow" id="rotateBtn" hidden>돌리기</button>
       </div>
-      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
-        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="row setup-only" id="levelRow" style="flex-wrap:wrap"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
       <div class="row setup-only" id="sizeRow"><span class="lbl">바다 크기</span>
         <div class="seg" id="sizeSeg"><button data-v="classic">10×10 클래식</button><button data-v="small">8×8 소형</button></div></div>
       <div class="row setup-only" id="touchRow"><span class="lbl">붙여 놓기</span>
@@ -721,6 +723,7 @@ function saveRecord() {
     moveCount: m.moves.length, moves: m.moves.slice(), rules, fleets: fleets.map(f => f.map(s => ({ ...s }))),
     durationSec: Math.round((Date.now() - gameStart) / 1000),
   });
+  if (mode === 'ai') { Stats.record('seabattle', level, w === 0 ? 'win' : 'loss'); $('levelStat').textContent = Stats.levelLine('seabattle', level); }
   if (rec) renderRecords();
 }
 function renderRecords() {
@@ -934,6 +937,7 @@ function syncControls() {
   $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
   $('levelRow').hidden = mode !== 'ai';
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
+  $('levelStat').textContent = Stats.levelLine('seabattle', level);
   for (const b of $('sizeSeg').children) b.setAttribute('aria-pressed', b.dataset.v === size);
   for (const b of $('touchSeg').children) b.setAttribute('aria-pressed', (b.dataset.v === '1') === noTouch);
   for (const b of $('againSeg').children) b.setAttribute('aria-pressed', (b.dataset.v === '1') === again);

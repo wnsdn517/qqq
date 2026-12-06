@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="../common.css">
 <script src="../i18n.js" data-dict="onecard"></script>
 <script src="../records.js"></script>
+<script src="../stats.js"></script>
 <script src="../fx.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
@@ -105,8 +106,9 @@ body.setup .seats, body.setup #hand { display: none; }
       <div class="row play-only"><button class="btn grow" id="newBtn">새 게임</button></div>
       <div class="row setup-only" id="countRow"><span class="lbl">인원</span>
         <div class="seg" id="countSeg"><button data-v="2">2명</button><button data-v="3">3명</button><button data-v="4">4명</button><button data-v="5">5명</button></div></div>
-      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
-        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="row setup-only" id="levelRow" style="flex-wrap:wrap"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
       <div class="row setup-only" id="limitRow"><span class="lbl">손패 한도</span>
         <div class="seg" id="limitSeg"><button data-v="15">15장</button><button data-v="20">20장</button><button data-v="0">제한 없음</button></div></div>
       <div class="row setup-only" id="ruleRow"><span class="lbl">특수 카드</span>
@@ -775,6 +777,7 @@ function toSetup() {
 function renderSetup() {
   for (const b of $('countSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === nPlayers));
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+  $('levelStat').textContent = Stats.levelLine('onecard', level);
   for (const b of $('limitSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === limit));
   for (const b of $('ruleSeg').children) b.setAttribute('aria-pressed', String(rules[b.dataset.k]));
 }
@@ -841,6 +844,7 @@ function finish() {
     game: 'onecard', mode: 'ai', level, you: 1, result: place === 1 ? 'win' : 'loss', reason: `${place}등`,
     moveCount: moves.length, moves: moves.slice(), durationSec: Math.round((Date.now() - gameStart) / 1000),
   });
+  { Stats.record('onecard', level, place === 1 ? 'win' : 'loss'); $('levelStat').textContent = Stats.levelLine('onecard', level); }
   renderAll();
   renderRecords();
 }
