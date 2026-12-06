@@ -90,6 +90,16 @@ body.setup #table { display: none; }
 .howto .pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .howto .pills span { padding: 3px 9px; border-radius: 99px; background: var(--surface); font-weight: 700; font-size: 12px; }
 .howto svg.pots { width: 100%; max-width: 300px; height: auto; display: block; }
+/* phone: 44px tap targets (common.css keeps 36-40px controls); no overflow at 360px */
+@media (max-width: 560px) {
+  .logo { width: 44px; height: 44px; }
+  .hbtn, body.shell .hbtn { width: 44px; height: 44px; }
+  .hbtn.lang-btn, body.shell .hbtn.lang-btn { min-width: 44px; }
+  .seg button, .tabs button, header .tabs button, .mode-pick .tabs button { min-height: 44px; }
+  details summary { min-height: 44px; }
+  .status.float .btn, .status.dock .btn { min-height: 44px; }
+  .rz input[type=range] { height: 44px; }
+}
 </style>
 </head>
 <body class="setup" style="--vt-icon: icon-holdem; --vt-title: title-holdem">
@@ -889,13 +899,21 @@ function renderHowto() {
     <text x="0" y="144" font-size="11" fill="currentColor"><tspan fill="#2bb3a6" font-weight="800">■</tspan> 메인 팟 300</text>
     <text x="0" y="160" font-size="11" fill="currentColor"><tspan fill="#e0a526" font-weight="800">■</tspan> 사이드 팟 400</text>
     <text x="130" y="144" font-size="11" fill="currentColor"><tspan fill="#8b9bb4" font-weight="800">■</tspan> 돌려받음 200</text></svg>`;
+  // blinds: button D, small blind SB, big blind BB (the blinds sit left of the button)
+  const blinds = `<svg viewBox="0 0 240 64" role="img" aria-label="버튼과 블라인드 자리" style="width:100%;max-width:260px;height:auto;display:block">
+    <g stroke="var(--line)" stroke-width="2" fill="var(--surface)"><circle cx="40" cy="30" r="22"/><circle cx="120" cy="30" r="22"/><circle cx="200" cy="30" r="22"/></g>
+    <g font-size="13" font-weight="800" text-anchor="middle" fill="currentColor"><text x="40" y="35">D</text><text x="120" y="35">SB 10</text><text x="200" y="35">BB 20</text></g>
+    <text x="120" y="62" font-size="10" text-anchor="middle" fill="currentColor" fill-opacity=".6">버튼 왼쪽 두 자리가 블라인드</text></svg>`;
+  const showdownFig = `<div class="fig streets"><span class="street"><b>민수 · 원 페어</b>${fig([['8', 0], ['8', 1]])}</span><span class="street"><b>나 · 투 페어 승리</b>${fig([['Q', 0], ['Q', 1], ['5', 0], ['5', 2]])}</span></div>`;
   const steps = [
     '<span>칩으로만 즐기는 토너먼트예요. 3~6명이 같은 칩으로 시작하고, 칩이 0이 되면 탈락해요. 마지막 한 명이 우승이에요.</span>',
+    `<div class="fig">${blinds}</div><span>판마다 <b>버튼(D)</b>이 한 자리씩 옮겨 가요. 버튼 왼쪽 두 자리가 블라인드를 내요. <b>SB</b>는 작은 블라인드, <b>BB</b>는 큰 블라인드예요. 2명이면 버튼이 SB를 내요. 정해진 판 수마다 블라인드가 한 단계 올라가요.</span>`,
     `<div class="fig streets">${streets}</div><span>가운데 공통 카드는 플랍(3장), 턴, 리버 순서로 깔려요. 내 카드 2장과 공통 카드 5장으로 가장 높은 족보를 만들어요.</span>`,
     `<span>위에 있을수록 강해요. 같으면 남은 카드(키커)로 겨뤄요. A-2-3-4-5는 가장 낮은 스트레이트예요.</span><div class="ladder">${ladder}</div>`,
-    '<div class="pills"><span>폴드 · 포기</span><span>체크 · 넘기기</span><span>콜 · 따라가기</span><span>레이즈 · 올리기</span><span>올인 · 칩 전부</span></div><span>차례마다 골라요. 노리밋이라 칩 안에서 얼마든 올릴 수 있어요. 블라인드는 정해진 판마다 올라가요.</span>',
+    '<div class="pills"><span>폴드 · 포기</span><span>체크 · 넘기기</span><span>콜 · 따라가기</span><span>레이즈 · 올리기</span><span>올인 · 칩 전부</span></div><span>차례마다 골라요. 노리밋이라 칩 안에서 얼마든 올릴 수 있어요. 레이즈는 직전 베팅이나 레이즈보다 작게 올릴 수 없어요(최소 레이즈). 올인이 그보다 작으면 이미 행동한 사람은 다시 레이즈할 수 없어요.</span>',
+    `<div class="fig">${showdownFig}</div><span><b>쇼다운</b>: 끝까지 남은 사람은 카드를 깔고 비교해요. 가장 높은 족보가 팟을 가져가요. 같으면 나눠 가지고, 남는 칩은 버튼 왼쪽부터 한 칩씩 줘요. 다른 사람이 모두 폴드하면 카드를 보이지 않고 남은 사람이 바로 이겨요.</span>`,
     `<span>올인한 사람이 있으면 사이드 팟이 생겨요. 낸 만큼만 메인 팟을 노리고, 더 낸 칩은 남은 사람끼리 겨뤄요.</span>${pots}`,
-    '<span>AI 다섯 명은 성격이 달라요. 신중하거나, 공격적이거나, 허풍을 치기도 해요.</span>',
+    '<span>AI 다섯 명은 성격이 달라요. 신중하거나, 공격적이거나, 허풍을 치기도 해요. 난이도는 쉬움·보통·어려움이에요.</span>',
   ];
   $('howto').innerHTML = steps.map(s => `<li>${s}</li>`).join('');
 }
