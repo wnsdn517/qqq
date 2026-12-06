@@ -1,0 +1,964 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>해전</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js"></script>
+<script src="../records.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%2310243a'/%3E%3Cpath d='M0 46q8-5 16 0t16 0 16 0 16 0V64H0Z' fill='%231d4f78'/%3E%3Cpath d='M9 38h34l7-8H17Z' fill='%23a9bbd0'/%3E%3Crect x='24' y='24' width='11' height='6' rx='2' fill='%23d8e2ee'/%3E%3Ccircle cx='44' cy='21' r='9' fill='%23ff8a3d'/%3E%3Ccircle cx='44' cy='21' r='4.5' fill='%23ffe08a'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+.seat-bar.s0 { --c: var(--p1); } .seat-bar.s1 { --c: var(--p2); }
+.game { position: relative; }
+.caps { display: flex; align-items: baseline; gap: 8px; min-height: 22px; padding: 0 4px; }
+.caps b { font-size: var(--fs-md); font-weight: 800; }
+.caps span { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; }
+.board-wrap.swapin { animation: swapIn .38s var(--ease-out) both; }
+@keyframes swapIn { from { opacity: 0; transform: perspective(700px) rotateX(9deg) scale(.97); } }
+#board { touch-action: manipulation; cursor: crosshair; }
+body.placing #board { touch-action: none; cursor: grab; }
+body.dragging #board { cursor: grabbing; }
+body.viewing #board, body.over #board { cursor: default; }
+#board:focus-visible { outline: 2px solid var(--p1); outline-offset: 3px; border-radius: 12px; }
+
+/* sea and ships (original art) */
+.sea { fill: light-dark(#a9cbe4, #0c1b2b); }
+.wc { fill: light-dark(#d3e8f6, #15283b); }
+.wc.alt { fill: light-dark(#c8e0f1, #122437); }
+.gl { stroke: light-dark(#9fc2dc, #223f58); stroke-width: 1; }
+.lab { font: 700 11px/1 system-ui, sans-serif; fill: var(--dim); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.hull { fill: light-dark(#7f93ab, #9cb0c7); stroke: light-dark(#3b4a60, #243145); stroke-width: 1.6; stroke-linejoin: round; }
+.deck { fill: none; stroke: light-dark(#a8b9cc, #c9d6e4); stroke-width: 1.4; stroke-linecap: round; opacity: .85; }
+.cab { fill: light-dark(#dfe7f0, #e6edf5); stroke: light-dark(#3b4a60, #243145); stroke-width: 1; }
+.gun { fill: light-dark(#4a586d, #2d3b50); }
+.ship.sunk .hull { fill: light-dark(#a8585c, #b4666a); stroke: light-dark(#5d2b2e, #3c1a1d); }
+.ship.sunk .cab { fill: light-dark(#d6b5b6, #d9b9ba); }
+.ship.rev { opacity: .5; }
+.ship.newsunk { animation: sinkIn .9s var(--ease-out) both; transform-box: fill-box; }
+@keyframes sinkIn { 0% { opacity: .1; filter: brightness(2.2); } 40% { opacity: 1; filter: brightness(1.5); } 100% { opacity: 1; filter: none; } }
+.pv .hull { fill-opacity: .8; }
+.pv.ok .hull { stroke: var(--ok); stroke-width: 2.4; }
+.pv.bad .hull { stroke: var(--danger); stroke-width: 2.4; fill: light-dark(#c98a8d, #c98a8d); }
+.sel-ring { fill: none; stroke: var(--p1); stroke-width: 2.4; stroke-dasharray: 5 4; }
+.miss-ring { fill: none; stroke: light-dark(#5d86a6, #8db6d8); stroke-width: 1.6; opacity: .75; }
+.miss-dot { fill: light-dark(#4f7897, #a9cde8); }
+.hit-glow { fill: #ff7a2f; }
+.hit-core { fill: #ffd36b; }
+.hit-x { stroke: light-dark(#40191b, #1d0c0e); stroke-width: 2.4; stroke-linecap: round; }
+.hit.live { animation: ember 1.3s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes ember { 50% { transform: scale(.88); opacity: .85; } }
+.last { fill: none; stroke: var(--p2); stroke-width: 2.6; animation: lastPulse .9s ease-out; }
+@keyframes lastPulse { 0% { stroke-width: 9; opacity: .2; } 100% { stroke-width: 2.6; opacity: 1; } }
+.aim { fill: color-mix(in srgb, var(--p2) 18%, transparent); stroke: var(--p2); stroke-width: 2; pointer-events: none; }
+.aimx { stroke: var(--p2); stroke-width: 1.4; pointer-events: none; opacity: .75; }
+.fxl { pointer-events: none; }
+
+/* dock, fleets, cover */
+.fleetrow { display: flex; gap: 12px; align-items: flex-start; }
+.mini { flex: 0 0 min(42%, 190px); display: flex; flex-direction: column; gap: 4px; }
+.mini svg { width: 100%; height: auto; aspect-ratio: 1; display: block; border-radius: 10px; }
+.mini .cap { font-size: var(--fs-xs); font-weight: 700; color: var(--dim); }
+.mini.clickable svg { cursor: pointer; }
+.flist { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+.flist h4 { margin: 0 0 4px; font-size: var(--fs-sm); color: var(--dim); font-weight: 700; }
+.fl { display: flex; flex-wrap: wrap; gap: 5px 8px; }
+.sp { display: inline-flex; gap: 2px; padding: 3px; border-radius: 6px; background: var(--surface-2); }
+.sp i { width: 11px; height: 11px; border-radius: 3px; background: light-dark(#8fa3ba, #8398b0); }
+.sp i.h { background: #ff7a2f; }
+.sp.sunk { background: color-mix(in srgb, var(--p2) 18%, var(--surface-2)); }
+.sp.sunk i { background: var(--p2); }
+.dock { display: flex; flex-direction: column; gap: 10px; }
+.dock-ships { display: flex; flex-wrap: wrap; gap: 8px; min-height: 44px; align-items: center; }
+.dship { display: inline-flex; gap: 2px; padding: 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); cursor: grab; touch-action: none; }
+.dship i { width: 16px; height: 16px; border-radius: 4px; background: light-dark(#7f93ab, #9cb0c7); }
+.dship[aria-pressed="true"] { border-color: var(--p1); background: var(--p1-soft); }
+.dship:focus-visible { outline: 2px solid var(--p1); }
+.dock-hint { margin: 0; font-size: var(--fs-sm); color: var(--dim); line-height: 1.5; }
+.dock .row .btn { flex: 1; min-height: 44px; }
+.cover { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; padding: 20px; background: var(--bg); border-radius: var(--r-lg); }
+.cover-card { display: grid; gap: 12px; justify-items: center; text-align: center; max-width: 320px; }
+.cover-card svg { width: 84px; height: 84px; }
+.cover-card h2 { margin: 0; font-size: var(--fs-lg); }
+.cover-card p { margin: 0; color: var(--dim); font-size: var(--fs-md); line-height: 1.55; }
+.cover-card .btn { min-width: 200px; }
+.moves-list .mv { grid-column: 2 / span 2; }
+
+/* setup card icons */
+#sizeRow > .lbl { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 4h16v16H4zM4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16' fill='none' stroke='%23000' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+#touchRow > .lbl { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3.5 5.5h9v9h-9zM11.5 11.5h9v9h-9z' fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+#againRow > .lbl { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m17 2.5 4 4-4 4M3 11.5v-1.5a3.5 3.5 0 0 1 3.500-3.500H21M7 21.500l-4-4 4-4M21 12.500v1.500a3.500 3.500 0 0 1-3.500 3.500H3' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+#rotateBtn[hidden] { display: none !important; }
+
+/* game steps (illustrated) */
+.steps { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin: 0 0 4px; padding: 0; }
+.steps li { display: grid; gap: 6px; margin: 0; align-content: start; }
+.steps svg { width: 100%; height: auto; display: block; border-radius: 8px; }
+.steps span { font-size: 13px; color: var(--dim); line-height: 1.45; }
+.steps .pulse { animation: dpulse 1.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes dpulse { 50% { transform: scale(.82); opacity: .8; } }
+@media (prefers-reduced-motion: reduce) { .steps .pulse, .hit.live, .board-wrap.swapin, .ship.newsunk { animation: none; } }
+</style>
+</head>
+<body class="setup" style="--vt-icon: icon-seabattle; --vt-title: title-seabattle">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#10243a"/><path d="M0 46q8-5 16 0t16 0 16 0 16 0V64H0Z" fill="#1d4f78"/><path d="M9 38h34l7-8H17Z" fill="#a9bbd0"/><rect x="24" y="24" width="11" height="6" rx="2" fill="#d8e2ee"/><circle cx="44" cy="21" r="9" fill="#ff8a3d"/><circle cx="44" cy="21" r="4.5" fill="#ffe08a"/></svg></a>
+    <h1>해전</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
+    </div>
+  </header>
+
+  <div class="game" id="game">
+    <div class="seat-bar" id="barTop">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
+      <div class="count" id="cntTop">0</div>
+    </div>
+    <div class="caps"><b id="mainCap"></b><span id="mainHint"></span></div>
+    <div class="board-wrap" id="boardWrap"><svg id="board" viewBox="0 0 388 388" role="img" aria-label="해전 바다" tabindex="0"></svg></div>
+    <div class="seat-bar" id="barBot">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot">0</div>
+    </div>
+    <div class="fleetrow" id="fleetBox">
+      <div class="mini" id="miniBox"><svg id="mine" viewBox="0 0 388 388" role="img" aria-label="함대 지도"></svg><span class="cap" id="miniCap"></span></div>
+      <div class="flist" id="flist"></div>
+    </div>
+    <div class="dock" id="dockBox" hidden>
+      <div class="dock-ships" id="dockShips"></div>
+      <p class="dock-hint" id="dockHint"></p>
+      <div class="row"><button class="btn" id="randBtn">무작위 배치</button><button class="btn" id="clearBtn">모두 빼기</button></div>
+      <button class="btn primary big" id="readyBtn">배치 완료</button>
+    </div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+    <div class="cover" id="cover" hidden>
+      <div class="cover-card">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#10243a"/><path d="M0 46q8-5 16 0t16 0 16 0 16 0V64H0Z" fill="#1d4f78"/><path d="M9 38h34l7-8H17Z" fill="#a9bbd0"/><rect x="24" y="24" width="11" height="6" rx="2" fill="#d8e2ee"/></svg>
+        <h2 id="coverT"></h2><p id="coverP"></p>
+        <button class="btn primary big" id="coverBtn"></button>
+      </div>
+    </div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only">
+        <button class="btn grow" id="newBtn">새 게임</button>
+        <button class="btn grow" id="rotateBtn" hidden>돌리기</button>
+      </div>
+      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="row setup-only" id="sizeRow"><span class="lbl">바다 크기</span>
+        <div class="seg" id="sizeSeg"><button data-v="classic">10×10 클래식</button><button data-v="small">8×8 소형</button></div></div>
+      <div class="row setup-only" id="touchRow"><span class="lbl">붙여 놓기</span>
+        <div class="seg" id="touchSeg"><button data-v="1">붙여 놓기 금지</button><button data-v="0">붙여 놓기 허용</button></div></div>
+      <div class="row setup-only" id="againRow"><span class="lbl">명중 시</span>
+        <div class="seg" id="againSeg"><button data-v="1">명중하면 한 번 더</button><button data-v="0">한 발씩 교대</button></div></div>
+      <p class="setup-note setup-only" id="setupNote" hidden></p>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
+    </section>
+    <section class="panel moves" aria-label="포격 기록">
+      <div class="moves-head"><h3>포격 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
+      <ol class="steps">
+        <li><svg viewBox="0 0 100 100" role="img" aria-label="배를 끌어다 놓기"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><g stroke="var(--line)" stroke-width="1"><path d="M10 30h80M10 50h80M10 70h80M30 10v80M50 10v80M70 10v80"/></g><rect class="hull" x="12" y="14" width="56" height="12" rx="6"/><rect x="32" y="74" width="56" height="12" rx="6" fill="none" stroke="var(--p1)" stroke-width="2" stroke-dasharray="4 3"/><path d="M40 36Q56 50 52 62" fill="none" stroke="var(--p1)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="1 5"/><circle cx="52" cy="62" r="2.6" fill="var(--p1)"/></svg><span>배를 끌어다 놓거나 무작위로 배치해요. 눌러서 돌릴 수 있어요.</span></li>
+        <li><svg viewBox="0 0 100 100" role="img" aria-label="빗나감과 명중"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><g stroke="var(--line)" stroke-width="1"><path d="M10 30h80M10 50h80M10 70h80M30 10v80M50 10v80M70 10v80"/></g><circle cx="20" cy="40" r="6" fill="none" stroke="#5d86a6" stroke-width="1.8"/><circle cx="20" cy="40" r="2" fill="#4f7897"/><g class="pulse"><circle cx="60" cy="60" r="9" fill="#ff7a2f"/><circle cx="60" cy="60" r="4.5" fill="#ffd36b"/></g></svg><span>번갈아 한 칸을 쏴요. 물보라는 빗나감, 불꽃은 명중이에요.</span></li>
+        <li><svg viewBox="0 0 100 100" role="img" aria-label="격침"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><g class="ship sunk"><rect class="hull" x="14" y="40" width="72" height="20" rx="9"/><rect class="cab" x="34" y="45" width="14" height="10" rx="3"/></g><g class="hit-x"><path d="M25 45l6 10M31 45l-6 10"/></g><path d="M49 42l6 10M55 42l-6 10" class="hit-x"/><path d="M71 42l6 10M77 42l-6 10" class="hit-x"/></svg><span>한 척의 모든 칸을 맞히면 격침, 배 모습이 드러나요.</span></li>
+        <li><svg viewBox="0 0 100 100" role="img" aria-label="차례마다 기기 넘기기"><rect x="8" y="28" width="30" height="46" rx="6" fill="var(--surface)" stroke="var(--line)" stroke-width="2"/><rect x="62" y="28" width="30" height="46" rx="6" fill="var(--surface)" stroke="var(--line)" stroke-width="2"/><path d="M42 40Q50 24 58 40" fill="none" stroke="var(--p2)" stroke-width="2.6" stroke-linecap="round"/><path d="M42 60Q50 76 58 60" fill="none" stroke="var(--p1)" stroke-width="2.6" stroke-linecap="round"/></svg><span>둘이서 할 때는 차례마다 가림 화면이 나와요. 방향키와 Enter로도 쏠 수 있어요.</span></li>
+      </ol>
+    </details>
+  </aside>
+</div>
+
+<script>
+// ---------- engine + AI (DOM-free; tools/seabattle-test.mjs loads this block) ----------
+// cell index = r * n + c. A ship is { len, r, c, h } (h: horizontal, grows to the right).
+// Match sides[p]: { n, ships: [{ len, r, c, h, sunk, hp }], grid } where grid holds the shots received by p:
+// 0 open, 1 miss, 2 hit on a ship still afloat, 3 part of a sunk ship.
+function ENGINE() {
+  const CONF = { classic: { n: 10, lens: [5, 4, 3, 3, 2] }, small: { n: 8, lens: [4, 3, 3, 2, 2] } };
+  const cells = s => { const a = []; for (let k = 0; k < s.len; k++) a.push(s.h ? [s.r, s.c + k] : [s.r + k, s.c]); return a; };
+  const inside = (n, s) => s.r >= 0 && s.c >= 0 && s.r < n && s.c < n && (s.h ? s.c + s.len <= n : s.r + s.len <= n);
+  // others: ships already placed; noTouch: no two ships may touch, not even diagonally
+  function canPlace(n, others, s, noTouch) {
+    if (!inside(n, s)) return false;
+    const mine = cells(s);
+    for (const o of others) for (const [r, c] of cells(o)) for (const [y, x] of mine) {
+      const dr = Math.abs(r - y), dc = Math.abs(c - x);
+      if (dr === 0 && dc === 0) return false;
+      if (noTouch && dr <= 1 && dc <= 1) return false;
+    }
+    return true;
+  }
+  function validFleet(n, lens, fl, noTouch) {
+    if (!Array.isArray(fl) || fl.length !== lens.length) return false;
+    for (let i = 0; i < lens.length; i++) if (fl[i].len !== lens[i] || !canPlace(n, fl.slice(0, i), fl[i], noTouch)) return false;
+    return true;
+  }
+  // greedy random fill, longest ship first, restarted on a dead end; hard: at most 2 ships on the rim (no fixed pattern)
+  function randomFleet(n, lens, noTouch, rnd, hard) {
+    const order = lens.map((_, i) => i).sort((a, b) => lens[b] - lens[a]);
+    const tryOnce = () => {
+      const out = new Array(lens.length);
+      for (const i of order) {
+        const placed = out.filter(Boolean), spots = [];
+        for (const h of [true, false]) for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+          const s = { len: lens[i], r, c, h };
+          if (canPlace(n, placed, s, noTouch)) spots.push(s);
+        }
+        if (!spots.length) return null;
+        out[i] = spots[Math.floor(rnd() * spots.length)];
+      }
+      return out;
+    };
+    let fl = null;
+    for (let t = 0; t < 400; t++) {
+      fl = tryOnce();
+      if (!fl) continue;
+      if (!hard || fl.filter(s => cells(s).some(([r, c]) => r === 0 || c === 0 || r === n - 1 || c === n - 1)).length <= 2) return fl;
+    }
+    return fl;
+  }
+  function newMatch(rules, fleets) {
+    const n = rules.n;
+    const sides = fleets.map(f => ({ n, ships: f.map(s => ({ len: s.len, r: s.r, c: s.c, h: s.h, sunk: false, hp: s.len })), grid: new Array(n * n).fill(0) }));
+    return { n, rules, sides, turn: 0, winner: -1, moves: [] };
+  }
+  // the side to move fires at idx; returns { by, idx, res: 'miss' | 'hit' | 'sunk', ship, len } or null when illegal
+  function fire(m, idx) {
+    if (m.winner >= 0 || idx < 0 || idx >= m.n * m.n) return null;
+    const by = m.turn, side = m.sides[1 - by];
+    if (side.grid[idx]) return null;
+    const r = { by, idx, res: 'miss' };
+    side.grid[idx] = 1;
+    const si = side.ships.findIndex(s => !s.sunk && cells(s).some(([y, x]) => y * m.n + x === idx));
+    if (si >= 0) {
+      const s = side.ships[si];
+      s.hp--; side.grid[idx] = 2; r.res = 'hit'; r.ship = si; r.len = s.len;
+      if (s.hp === 0) { s.sunk = true; r.res = 'sunk'; for (const [y, x] of cells(s)) side.grid[y * m.n + x] = 3; }
+    }
+    m.moves.push(idx);
+    if (side.ships.every(s => s.sunk)) m.winner = by;
+    else if (!(r.res !== 'miss' && m.rules.again)) m.turn = 1 - by;
+    return r;
+  }
+  // what player p may know: the shots on the opponent's sea and the opponent's sunk ships (never its fleet)
+  function viewOf(m, p) {
+    const t = m.sides[1 - p];
+    return { n: m.n, lens: m.rules.lens, grid: t.grid.slice(), sunk: t.ships.filter(s => s.sunk).map(s => ({ len: s.len, cells: cells(s) })) };
+  }
+  // easy: random open cell. normal: hunt at random, target the neighbours of open hits (extending lines first).
+  // hard: probability density over every placement of the ships still afloat; hits pull strongly, and with no hits
+  // the colour of the checkerboard with more open cells gets a small bonus (parity).
+  function aiPick(level, v) {
+    const n = v.n, open = [], hits = [];
+    for (let i = 0; i < n * n; i++) { if (!v.grid[i]) open.push(i); else if (v.grid[i] === 2) hits.push(i); }
+    if (!open.length) return -1;
+    const rnd = () => open[Math.floor(Math.random() * open.length)];
+    if (level === 'easy') return rnd();
+    const isOpen = (r, c) => r >= 0 && c >= 0 && r < n && c < n && !v.grid[r * n + c];
+    if (level !== 'hard') {
+      if (!hits.length) return rnd();
+      const hitAt = (r, c) => v.grid[r * n + c] === 2;
+      const ext = [];
+      for (const i of hits) {
+        const r = (i / n) | 0, c = i % n;
+        for (const [dr, dc] of [[0, 1], [1, 0]]) {
+          if (hitAt(r + dr, c + dc)) {               // two hits in a row: the line continues at either end
+            for (const [er, ec] of [[r - dr, c - dc], [r + 2 * dr, c + 2 * dc]]) if (isOpen(er, ec)) ext.push(er * n + ec);
+          }
+        }
+      }
+      if (ext.length) return ext[Math.floor(Math.random() * ext.length)];
+      const nb = [];
+      for (const i of hits) { const r = (i / n) | 0, c = i % n; for (const [dr, dc] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) if (isOpen(r + dr, c + dc)) nb.push((r + dr) * n + c + dc); }
+      return nb.length ? nb[Math.floor(Math.random() * nb.length)] : rnd();
+    }
+    const rem = v.lens.slice();
+    for (const s of v.sunk) { const k = rem.indexOf(s.len); if (k >= 0) rem.splice(k, 1); }
+    const dens = new Float64Array(n * n);
+    for (const L of rem) for (const h of [true, false]) for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      const s = { len: L, r, c, h };
+      if (!inside(n, s)) continue;
+      const cs = cells(s);
+      let ok = true, hc = 0;
+      for (const [y, x] of cs) { const g = v.grid[y * n + x]; if (g === 1 || g === 3) { ok = false; break; } if (g === 2) hc++; }
+      if (!ok) continue;
+      const w = hc ? 1 + 6 * hc : 1;
+      for (const [y, x] of cs) dens[y * n + x] += w;
+    }
+    let par = 0, evenOpen = 0;
+    for (const i of open) if ((((i / n) | 0) + (i % n)) % 2 === 0) evenOpen++;
+    par = evenOpen * 2 >= open.length ? 0 : 1;
+    let best = -1, cand = [];
+    for (const i of open) {
+      let d = dens[i];
+      if (!hits.length && ((((i / n) | 0) + (i % n)) % 2) === par) d *= 1.1;
+      if (d > best + 1e-9) { best = d; cand = [i]; } else if (Math.abs(d - best) <= 1e-9) cand.push(i);
+    }
+    return cand.length ? cand[Math.floor(Math.random() * cand.length)] : rnd();
+  }
+  return { CONF, cells, canPlace, validFleet, randomFleet, newMatch, fire, viewOf, aiPick };
+}
+</script>
+<script>
+// ---------- app ----------
+const E = ENGINE();
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const $ = id => document.getElementById(id);
+const store = { get(k, d) { try { return localStorage.getItem('sb-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('sb-' + k, v); } catch {} } };
+const NS = 'http://www.w3.org/2000/svg', VB = 388, M = 22;
+const LET = 'ABCDEFGHIJ';
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+
+let mode = store.get('mode', 'ai') === 'local' ? 'local' : 'ai';
+let level = store.get('level', 'normal'); if (!LEVEL_NAME[level]) level = 'normal';
+let size = store.get('size', 'classic') === 'small' ? 'small' : 'classic';
+let noTouch = store.get('touch', '1') !== '0';
+let again = store.get('again', '1') !== '0';
+
+let phase = 'setup';            // setup | place | play | over
+let fleets = [null, null], pl = null, placer = 0;
+let m = null, log = [], rules = null;
+let shownTurn = 0;              // the layout follows this (it changes after the shot's animation, not at the shot)
+let busy = false, cover = null, gen = 0, note = '', asking = false;
+let gameStart = 0, lastShot = null, view = null, focus = 1;
+let curMain = -1, prevKey = '';
+
+const rulesNow = () => ({ ...E.CONF[size], noTouch, again });
+const nameOf = p => mode === 'ai' ? (p === 0 ? '나' : 'AI') : (p === 0 ? '1P' : '2P');
+const coord = (n, i) => LET[i % n] + (((i / n) | 0) + 1);
+
+// ---------- geometry + drawing ----------
+const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+const csOf = n => 360 / n;
+function boardParts(svg) {
+  if (!svg._main) { svg._main = el('g', {}, svg); svg._fx = el('g', { class: 'fxl' }, svg); }
+  return svg;
+}
+function hullG(parent, s, cs, cls) {
+  const L = s.len * cs, x = M + s.c * cs, y = M + s.r * cs, p = cs * 0.14;
+  const g = el('g', { class: 'ship ' + (cls || ''), transform: s.h ? `translate(${x},${y})` : `translate(${x + cs},${y}) rotate(90)` }, parent);
+  const bow = cs * 0.5;
+  el('path', { class: 'hull', d: `M${p + 4} ${p} H${L - bow} Q${L - 2} ${cs / 2} ${L - bow} ${cs - p} H${p + 4} Q${p - 2} ${cs - p} ${p - 2} ${cs - p - 4} V${p + 4} Q${p - 2} ${p} ${p + 4} ${p}Z` }, g);
+  el('path', { class: 'deck', d: `M${p + 6} ${cs / 2} H${L - bow - 2}` }, g);
+  const cw = cs * 0.5, ch = cs * 0.34;
+  if (s.len >= 2) el('rect', { class: 'cab', x: L * 0.3, y: (cs - ch) / 2, width: cw, height: ch, rx: 3 }, g);
+  if (s.len >= 4) el('rect', { class: 'cab', x: L * 0.6, y: (cs - ch * 0.8) / 2, width: cw * 0.6, height: ch * 0.8, rx: 2 }, g);
+  if (s.len >= 3) el('circle', { class: 'gun', cx: L - bow - cs * 0.22, cy: cs / 2, r: cs * 0.1 }, g);
+  el('circle', { class: 'gun', cx: p + cs * 0.3, cy: cs / 2, r: cs * 0.09 }, g);
+  return g;
+}
+// o: { n, ships, grid, own, reveal, last, preview: {ship, ok}, sel, newSunk: Set of ship indices }
+function drawBoard(svg, o) {
+  boardParts(svg);
+  const n = o.n, cs = csOf(n), main = svg._main;
+  main.textContent = '';
+  el('rect', { x: 0, y: 0, width: VB, height: VB, rx: 14, class: 'sea' }, main);
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) el('rect', { x: M + c * cs, y: M + r * cs, width: cs, height: cs, class: 'wc' + ((r + c) % 2 ? ' alt' : '') }, main);
+  for (let k = 0; k <= n; k++) {
+    el('line', { x1: M + k * cs, y1: M, x2: M + k * cs, y2: M + n * cs, class: 'gl' }, main);
+    el('line', { x1: M, y1: M + k * cs, x2: M + n * cs, y2: M + k * cs, class: 'gl' }, main);
+  }
+  for (let k = 0; k < n; k++) {
+    el('text', { x: M + k * cs + cs / 2, y: 11, class: 'lab' }, main).textContent = LET[k];
+    el('text', { x: 11, y: M + k * cs + cs / 2, class: 'lab' }, main).textContent = String(k + 1);
+  }
+  const grid = o.grid;
+  o.ships.forEach((s, i) => {
+    if (!s) return;
+    if (o.own || o.reveal || s.sunk) hullG(main, s, cs, (s.sunk ? 'sunk' : (!o.own && o.reveal ? 'rev' : '')) + (o.newSunk && o.newSunk.has(i) ? ' newsunk' : ''));
+  });
+  if (o.preview) { const g = hullG(main, o.preview.ship, cs, 'pv ' + (o.preview.ok ? 'ok' : 'bad')); g.setAttribute('class', 'ship pv ' + (o.preview.ok ? 'ok' : 'bad')); }
+  if (o.sel != null && o.ships[o.sel]) {
+    const s = o.ships[o.sel];
+    el('rect', { class: 'sel-ring', x: M + s.c * cs + 1, y: M + s.r * cs + 1, width: (s.h ? s.len : 1) * cs - 2, height: (s.h ? 1 : s.len) * cs - 2, rx: 6 }, main);
+  }
+  if (grid) for (let i = 0; i < n * n; i++) {
+    const v = grid[i]; if (!v) continue;
+    const r = (i / n) | 0, c = i % n, cx = M + c * cs + cs / 2, cy = M + r * cs + cs / 2;
+    if (v === 1) {
+      el('circle', { class: 'miss-ring', cx, cy, r: cs * 0.3 }, main);
+      el('circle', { class: 'miss-dot', cx, cy, r: cs * 0.1 }, main);
+    } else if (v === 2) {
+      const g = el('g', { class: 'hit live' }, main);
+      el('circle', { class: 'hit-glow', cx, cy, r: cs * 0.34 }, g);
+      el('circle', { class: 'hit-core', cx, cy, r: cs * 0.17 }, g);
+    } else {
+      const d = cs * 0.2;
+      el('path', { class: 'hit-x', d: `M${cx - d} ${cy - d}L${cx + d} ${cy + d}M${cx + d} ${cy - d}L${cx - d} ${cy + d}` }, main);
+    }
+  }
+  if (o.last != null && o.last >= 0) el('rect', { class: 'last', x: M + (o.last % n) * cs + 1.5, y: M + ((o.last / n) | 0) * cs + 1.5, width: cs - 3, height: cs - 3, rx: 5 }, main);
+}
+function cellAt(svg, ev, n) {
+  const rc = svg.getBoundingClientRect(), cs = csOf(n);
+  const x = (ev.clientX - rc.left) / rc.width * VB, y = (ev.clientY - rc.top) / rc.height * VB;
+  const c = Math.floor((x - M) / cs), r = Math.floor((y - M) / cs);
+  return { r, c, in: r >= 0 && c >= 0 && r < n && c < n, idx: r * n + c };
+}
+
+// ---------- splash and explosion effects (SVG + Web Animations; skipped for reduced motion) ----------
+function fxNode(svg, tag, attrs, x, y) { const e = el(tag, attrs, svg._fx); e.style.transformBox = 'view-box'; e._x = x; e._y = y; return e; }
+function anim(e, frames, opt) {
+  if (reduce.matches || !e.animate) { e.remove(); return; }
+  const a = e.animate(frames, { fill: 'forwards', ...opt });
+  a.onfinish = () => e.remove(); a.oncancel = () => e.remove();
+}
+function cellXY(n, idx) { const cs = csOf(n); return [M + (idx % n) * cs + cs / 2, M + ((idx / n) | 0) * cs + cs / 2, cs]; }
+function shake(amp) {
+  const w = $('boardWrap'); if (reduce.matches || !w.animate) return;
+  w.animate([{ transform: 'translate(0,0)' }, { transform: `translate(${-amp}px,${amp * .6}px)` }, { transform: `translate(${amp}px,${-amp * .5}px)` }, { transform: `translate(${-amp * .5}px,${-amp * .4}px)` }, { transform: 'translate(0,0)' }], { duration: 320, easing: 'ease-out' });
+}
+function fxSplash(svg, n, idx) {
+  if (reduce.matches) return;
+  const [x, y, cs] = cellXY(n, idx);
+  const T = (e, s) => { e.setAttribute('transform', `translate(${x} ${y})`); return e; };
+  for (let k = 0; k < 3; k++) {
+    const ring = T(el('circle', { cx: 0, cy: 0, r: cs * 0.3, fill: 'none', stroke: '#e6f4ff', 'stroke-width': 2.4 }, svg._fx));
+    const wrap = ring; wrap.style.transformOrigin = `${x}px ${y}px`;
+    wrap.removeAttribute('transform'); ring.setAttribute('cx', x); ring.setAttribute('cy', y);
+    anim(ring, [{ transform: 'scale(.2)', opacity: .95 }, { transform: 'scale(' + (1.5 + k * .5) + ')', opacity: 0 }], { duration: 520 + k * 130, delay: k * 110, easing: 'cubic-bezier(.2,.7,.3,1)' });
+  }
+  for (let k = 0; k < 9; k++) {
+    const a = -Math.PI / 2 + (k - 4) * 0.34 + (Math.random() - .5) * .2, d = cs * (0.5 + Math.random() * 0.7);
+    const dx = Math.cos(a) * d, dy = Math.sin(a) * d;
+    const dr = el('circle', { cx: x, cy: y, r: 1.6 + Math.random() * 1.6, fill: k % 2 ? '#e6f4ff' : '#8fd0ff' }, svg._fx);
+    anim(dr, [{ transform: 'translate(0,0) scale(1)', opacity: 1 }, { transform: `translate(${dx * .65}px,${dy * .65 - cs * .25}px) scale(1)`, opacity: 1, offset: .5 }, { transform: `translate(${dx}px,${dy + cs * .45}px) scale(.3)`, opacity: 0 }], { duration: 560 + Math.random() * 160, easing: 'cubic-bezier(.3,.6,.4,1)' });
+  }
+}
+function fxBoom(svg, n, idx, k) {
+  if (reduce.matches) { return; }
+  k = k || 1;
+  const [x, y, cs] = cellXY(n, idx), ox = `${x}px ${y}px`;
+  const mk = (a, f, o) => { const e = el('circle', { cx: x, cy: y, ...a }, svg._fx); e.style.transformOrigin = ox; anim(e, f, o); return e; };
+  mk({ r: cs * 0.7 * k, fill: '#fff' }, [{ transform: 'scale(.1)', opacity: 1 }, { transform: 'scale(1)', opacity: .9, offset: .3 }, { transform: 'scale(1.5)', opacity: 0 }], { duration: 300, easing: 'ease-out' });
+  mk({ r: cs * 0.55 * k, fill: '#ff8a2a' }, [{ transform: 'scale(.2)', opacity: 1 }, { transform: 'scale(1.35)', opacity: .9, offset: .5 }, { transform: 'scale(1.75)', opacity: 0 }], { duration: 640, easing: 'cubic-bezier(.2,.8,.3,1)' });
+  mk({ r: cs * 0.4 * k, fill: '#ffe08a' }, [{ transform: 'scale(.2)', opacity: 1 }, { transform: 'scale(1.1)', opacity: 0 }], { duration: 420, easing: 'ease-out' });
+  mk({ r: cs * 0.5, fill: 'none', stroke: '#ffd27a', 'stroke-width': 3 }, [{ transform: 'scale(.3)', opacity: .95 }, { transform: `scale(${2.2 * k})`, opacity: 0 }], { duration: 560, easing: 'cubic-bezier(.2,.7,.3,1)' });
+  const col = ['#ffb347', '#ff5a36', '#ffe08a', '#ff8a2a'];
+  for (let q = 0; q < 12; q++) {
+    const a = Math.random() * Math.PI * 2, d = cs * (0.7 + Math.random() * 1.1) * k;
+    const e = el('circle', { cx: x, cy: y, r: 1.4 + Math.random() * 2, fill: col[q % 4] }, svg._fx);
+    anim(e, [{ transform: 'translate(0,0)', opacity: 1 }, { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d - cs * .25}px)`, opacity: 1, offset: .55 }, { transform: `translate(${Math.cos(a) * d * 1.15}px,${Math.sin(a) * d + cs * .35}px) scale(.3)`, opacity: 0 }], { duration: 560 + Math.random() * 320, easing: 'cubic-bezier(.2,.7,.4,1)' });
+  }
+  for (let q = 0; q < 3; q++) {
+    const e = mk({ r: cs * (0.25 + q * .05), fill: '#2b3340', opacity: 0 }, [{ transform: 'translate(0,0) scale(.5)', opacity: .55 }, { transform: `translate(${(q - 1) * cs * .25}px,${-cs * (0.9 + q * .25)}px) scale(1.6)`, opacity: 0 }], { duration: 1100 + q * 160, delay: 120 + q * 90, easing: 'ease-out' });
+    if (e) e.setAttribute('fill-opacity', '.6');
+  }
+}
+function fxShot(svg, n, r) {
+  if (r.res === 'miss') { fxSplash(svg, n, r.idx); shake(1.5); return; }
+  fxBoom(svg, n, r.idx, r.res === 'sunk' ? 1.1 : 1);
+  shake(r.res === 'sunk' ? 4 : 2.6);
+}
+function fxSink(svg, side, si) {
+  const s = side.ships[si], n = side.n;
+  E.cells(s).forEach(([r, c], k) => setTimeout(() => fxBoom(svg, n, r * n + c, .85), 140 + k * 110));
+  const mid = E.cells(s)[(s.len / 2) | 0];
+  setTimeout(() => { fxSplash(svg, n, mid[0] * n + mid[1]); shake(5); }, 140 + s.len * 110);
+}
+function playFx(r) {
+  const target = 1 - r.by, svg = target === curMain ? $('board') : $('mine');
+  if (!svg._fx) return;
+  const side = m.sides[target];
+  fxShot(svg, m.n, r);
+  if (r.res === 'sunk') fxSink(svg, side, r.ship);
+}
+
+// ---------- placement ----------
+const newPl = () => ({ n: rulesNow().n, lens: rulesNow().lens, ships: rulesNow().lens.map(() => null), drag: null, sel: null, orient: true, hover: null });
+const placed = (skip) => pl.ships.filter((s, i) => s && i !== skip);
+const shipAtCell = (r, c) => { for (let i = 0; i < pl.ships.length; i++) { const s = pl.ships[i]; if (s && E.cells(s).some(([y, x]) => y === r && x === c)) return i; } return -1; };
+const firstFor = (h, r, c, k) => h ? { r, c: c - k } : { r: r - k, c };
+function dragShip(d) {
+  const p = d.pt; if (!p) return null;
+  const f = firstFor(d.h, p.r, p.c, d.k);
+  return { len: pl.lens[d.i], r: f.r, c: f.c, h: d.h };
+}
+function renderPlace() {
+  const n = pl.n, d = pl.drag;
+  let preview = null;
+  if (d && d.pt && d.pt.in) { const s = dragShip(d); preview = { ship: s, ok: E.canPlace(n, placed(d.i), s, noTouch) }; }
+  else if (!d && pl.sel != null && pl.hover && pl.hover.in) {
+    const k = ((pl.lens[pl.sel] - 1) / 2) | 0, f = firstFor(pl.orient, pl.hover.r, pl.hover.c, k);
+    const s = { len: pl.lens[pl.sel], r: f.r, c: f.c, h: pl.orient };
+    preview = { ship: s, ok: E.canPlace(n, placed(pl.sel), s, noTouch) };
+  }
+  drawBoard($('board'), { n, ships: pl.ships.map(s => s && { ...s, sunk: false }), grid: null, own: true, preview, sel: !d && pl.sel != null && pl.ships[pl.sel] ? pl.sel : null });
+  // dock
+  const box = $('dockShips'); box.textContent = '';
+  pl.ships.forEach((s, i) => {
+    if (s || (d && d.i === i)) return;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'dship'; b.dataset.i = i; b.setAttribute('aria-pressed', String(pl.sel === i));
+    b.setAttribute('aria-label', pl.lens[i] + '칸 배');
+    for (let q = 0; q < pl.lens[i]; q++) b.appendChild(document.createElement('i'));
+    box.appendChild(b);
+  });
+  const all = pl.ships.every(Boolean);
+  $('readyBtn').disabled = !all;
+  $('dockHint').textContent = all ? '배치를 마쳤어요. 놓인 배는 다시 끌어 옮길 수 있어요.'
+    : `배를 끌어 놓거나, 눌러서 고른 뒤 칸을 누르세요. 방향: ${pl.orient ? '가로' : '세로'}`;
+}
+function startPlace() {
+  pl = newPl(); render();
+}
+function cellFromPointer(ev) { return cellAt($('board'), ev, pl.n); }
+function startDrag(d, ev) {
+  pl.drag = { ...d, sx: ev.clientX, sy: ev.clientY, moved: false, pt: cellFromPointer(ev), ok: false };
+  document.body.classList.add('dragging');
+  addEventListener('pointermove', onDragMove); addEventListener('pointerup', onDragEnd); addEventListener('pointercancel', onDragCancel);
+  renderPlace();
+}
+function onDragMove(ev) {
+  const d = pl && pl.drag; if (!d) return;
+  if (!d.moved && Math.hypot(ev.clientX - d.sx, ev.clientY - d.sy) > 6) d.moved = true;
+  d.pt = cellFromPointer(ev);
+  renderPlace();
+}
+function stopDragListeners() {
+  removeEventListener('pointermove', onDragMove); removeEventListener('pointerup', onDragEnd); removeEventListener('pointercancel', onDragCancel);
+  document.body.classList.remove('dragging');
+}
+function onDragCancel() { endDrag(true); }
+function onDragEnd(ev) { if (pl.drag) pl.drag.pt = cellFromPointer(ev); endDrag(false); }
+function endDrag(cancel) {
+  const d = pl.drag; if (!d) return;
+  pl.drag = null; stopDragListeners();
+  const s = dragShip(d), ok = !cancel && d.moved && s && d.pt.in && E.canPlace(pl.n, placed(d.i), s, noTouch);
+  if (d.kind === 'board') {
+    if (cancel) pl.ships[d.i] = d.from;
+    else if (!d.moved) rotateOnBoard(d);
+    else pl.ships[d.i] = ok ? s : d.from;
+  } else if (!cancel) {
+    if (!d.moved) pl.sel = pl.sel === d.i ? null : d.i;
+    else if (ok) { pl.ships[d.i] = s; if (pl.sel === d.i) pl.sel = null; }
+  }
+  renderPlace(); updateStatus();
+}
+// a tap on a placed ship turns it about the tapped cell (or its first cell); if neither fits it stays put
+function rotateOnBoard(d) {
+  const f = d.from, h = !f.h, others = placed(d.i);
+  const pr = f.h ? f.r : f.r + d.k, pc = f.h ? f.c + d.k : f.c;
+  for (const k of [d.k, 0, f.len - 1, (f.len / 2) | 0]) {
+    const o = firstFor(h, pr, pc, k), s = { len: f.len, r: o.r, c: o.c, h };
+    if (E.canPlace(pl.n, others, s, noTouch)) { pl.ships[d.i] = s; return; }
+  }
+  pl.ships[d.i] = f; say('여기서는 돌릴 수 없어요');
+}
+function say(t) { note = t; updateStatus(); const my = gen; setTimeout(() => { if (my === gen && note === t) { note = ''; updateStatus(); } }, 1600); }
+function rotateKey() {
+  if (phase !== 'place' || cover || !pl) return;
+  if (pl.drag) pl.drag.h = !pl.drag.h; else pl.orient = !pl.orient;
+  renderPlace();
+}
+function randomPlace() {
+  const r = E.randomFleet(pl.n, pl.lens, noTouch, Math.random, false);
+  if (r) { pl.ships = r.map(s => ({ ...s })); pl.sel = null; }
+  renderPlace(); updateStatus();
+}
+function readyPlace() {
+  const fl = pl.ships.map(s => ({ len: s.len, r: s.r, c: s.c, h: s.h }));
+  if (!E.validFleet(pl.n, pl.lens, fl, noTouch)) { say('배치가 규칙에 맞지 않아요'); return; }
+  fleets[placer] = fl;
+  if (mode === 'ai') return startBattle();
+  if (placer === 0) {
+    placer = 1; pl = newPl();
+    showCover({ title: '2P 배치', text: '기기를 2P에게 넘겨요. 1P는 화면을 보지 마세요.', btn: '2P 준비됐어요' });
+  } else {
+    startBattle();
+    showCover({ title: '전투 시작', text: '기기를 1P에게 넘겨요.', btn: '1P 준비됐어요' });
+  }
+}
+$('board').addEventListener('pointerdown', ev => {
+  if (phase !== 'place' || cover || view || (pl && pl.drag) || ev.button > 0) return;
+  const p = cellFromPointer(ev); if (!p.in) return;
+  const i = shipAtCell(p.r, p.c);
+  if (i < 0) {
+    if (pl.sel != null) {
+      const k = ((pl.lens[pl.sel] - 1) / 2) | 0, f = firstFor(pl.orient, p.r, p.c, k);
+      const s = { len: pl.lens[pl.sel], r: f.r, c: f.c, h: pl.orient };
+      if (E.canPlace(pl.n, placed(pl.sel), s, noTouch)) { pl.ships[pl.sel] = s; pl.sel = null; pl.hover = null; renderPlace(); updateStatus(); }
+      else say('여기에는 놓을 수 없어요');
+    }
+    return;
+  }
+  ev.preventDefault();
+  const s = pl.ships[i], k = s.h ? p.c - s.c : p.r - s.r;
+  pl.ships[i] = null; pl.sel = null;
+  startDrag({ kind: 'board', i, k, h: s.h, from: s }, ev);
+});
+$('board').addEventListener('pointermove', ev => {
+  if (phase !== 'place' || cover || pl.drag || pl.sel == null) return;
+  pl.hover = cellFromPointer(ev); renderPlace();
+});
+$('board').addEventListener('pointerleave', () => { if (phase === 'place' && pl && !pl.drag && pl.hover) { pl.hover = null; renderPlace(); } });
+$('dockShips').addEventListener('pointerdown', ev => {
+  const b = ev.target.closest && ev.target.closest('[data-i]');
+  if (!b || phase !== 'place' || cover || ev.button > 0) return;
+  ev.preventDefault();
+  const i = +b.dataset.i;
+  startDrag({ kind: 'dock', i, k: ((pl.lens[i] - 1) / 2) | 0, h: pl.orient }, ev);
+});
+$('dockShips').addEventListener('keydown', ev => {
+  const b = ev.target.closest && ev.target.closest('[data-i]');
+  if (b && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); const i = +b.dataset.i; pl.sel = pl.sel === i ? null : i; renderPlace(); }
+});
+$('randBtn').onclick = () => { if (phase === 'place') randomPlace(); };
+$('clearBtn').onclick = () => { if (phase === 'place') { pl.ships = pl.lens.map(() => null); pl.sel = null; renderPlace(); updateStatus(); } };
+$('readyBtn').onclick = () => { if (phase === 'place' && pl.ships.every(Boolean)) readyPlace(); };
+$('rotateBtn').onclick = rotateKey;
+
+// ---------- game flow ----------
+function setSetupNote(t) { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
+function resetGame() {
+  gen++; phase = 'setup'; fleets = [null, null]; pl = null; m = null; log = []; view = null; cover = null; busy = false; note = ''; asking = false; lastShot = null; placer = 0;
+}
+function toSetup() {
+  resetGame(); setSetupNote('');
+  Setup.enter(() => { syncControls(); render(); });
+}
+function startNew() { setSetupNote(''); Setup.leave(beginGame); }
+function beginGame() {
+  document.body.classList.remove('setup');
+  resetGame();
+  rules = rulesNow(); gameStart = Date.now();
+  phase = 'place'; placer = 0;
+  if (mode === 'ai') fleets[1] = E.randomFleet(rules.n, rules.lens, noTouch, Math.random, level === 'hard');
+  pl = newPl();
+  if (mode === 'local') showCover({ title: '1P 배치', text: '1P만 화면을 보세요. 2P는 눈을 감아요.', btn: '배치 시작' });
+  else render();
+}
+function startBattle() {
+  m = E.newMatch(rules, fleets); log = []; phase = 'play'; shownTurn = 0; lastShot = null; pl = null; busy = false;
+  prevKey = '';
+  render();
+}
+function showCover(o) { cover = o; render(); }
+$('coverBtn').onclick = () => { const c = cover; cover = null; if (c && c.then) c.then(); render(); if (c && phase === 'play') focusBoard(); };
+function focusBoard() { try { $('board').focus({ preventScroll: true }); } catch {} }
+
+const canShoot = () => phase === 'play' && !busy && !cover && !view && !asking && m && m.winner < 0 && (mode === 'local' || m.turn === 0);
+function resMsg(r) {
+  const c = coord(m.n, r.idx), who = mode === 'ai' && r.by === 1 ? 'AI ' : '';
+  if (r.res === 'miss') return `${who}${c} · 빗나감`;
+  if (r.res === 'hit') return `${who}${c} · 명중!`;
+  return `${who}${c} · 격침! ${r.len}칸 함선`;
+}
+function doFire(idx) {
+  const my = gen, r = E.fire(m, idx);
+  if (!r) return;
+  log.push(r); busy = true; lastShot = { side: 1 - r.by, idx };
+  const newSunk = r.res === 'sunk' ? new Set([r.ship]) : null;
+  note = resMsg(r);
+  render({ newSunk, newSide: 1 - r.by }); playFx(r);
+  setTimeout(() => {
+    if (my !== gen) return;
+    busy = false; note = '';
+    if (m.winner >= 0) return finish();
+    const pass = m.turn !== r.by;
+    shownTurn = m.turn;
+    if (pass && mode === 'local') return showCover({ title: nameOf(m.turn) + ' 차례', text: '기기를 받았으면 눌러요.', btn: nameOf(m.turn) + ' 준비됐어요' });
+    render();
+    if (mode === 'ai' && m.turn === 1) aiTurn(pass ? 750 : 480);
+  }, r.res === 'sunk' ? 1350 : r.res === 'hit' ? 900 : 700);
+}
+function aiTurn(delay) {
+  const my = gen;
+  setTimeout(() => {
+    if (my !== gen || phase !== 'play' || m.turn !== 1 || m.winner >= 0 || busy) return;
+    const i = E.aiPick(level, E.viewOf(m, 1));
+    if (i < 0) return;
+    doFire(i);
+  }, delay);
+}
+function onShootCell(idx) { if (canShoot()) doFire(idx); }
+function finish() {
+  phase = 'over'; busy = false;
+  focus = mode === 'ai' ? 1 : 1 - m.winner;
+  saveRecord(); render();
+}
+function rematch() { Setup.leave(beginGame); document.body.classList.contains('setup') || beginGame(); }
+
+// ---------- play records and history view ----------
+function curRec() { return { mode, level: mode === 'ai' ? level : null, rules, fleets: fleets.map(f => f.map(s => ({ ...s }))), moves: m.moves.slice() }; }
+function saveRecord() {
+  const w = m.winner, local = mode === 'local';
+  const rec = Records.save({
+    game: 'seabattle', mode, level: mode === 'ai' ? level : null, you: local ? null : 0,
+    result: local ? (w === 0 ? 'p1' : 'p2') : (w === 0 ? 'win' : 'loss'), reason: 'allsunk',
+    moveCount: m.moves.length, moves: m.moves.slice(), rules, fleets: fleets.map(f => f.map(s => ({ ...s }))),
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  if (rec) renderRecords();
+}
+function renderRecords() {
+  const recs = Records.list('seabattle');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    href: r => `./#replay=${r.id}`,
+    onDelete: r => { Records.remove('seabattle', r.id); renderRecords(); },
+    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
+  });
+}
+function sim(rec, n) {
+  const mm = E.newMatch(rec.rules, rec.fleets), lg = [];
+  for (let i = 0; i < n && i < rec.moves.length; i++) { const r = E.fire(mm, rec.moves[i]); if (!r) break; lg.push(r); }
+  return { m: mm, log: lg };
+}
+function showAt(n) {
+  if (!view) {
+    if (phase !== 'over') return;
+    view = { rec: curRec(), n: m.moves.length, replay: false };
+  }
+  n = Math.max(0, Math.min(n, view.rec.moves.length));
+  if (!view.replay && n === view.rec.moves.length) return exitView();
+  view.n = n; render();
+}
+function openReplay(rec) {
+  document.body.classList.remove('setup');
+  gen++; busy = false; cover = null; asking = false;
+  view = { rec, n: rec.moves.length, replay: true };
+  phase = view.keep || 'over'; focus = 1;
+  render();
+}
+function exitView() {
+  if (!view) return;
+  const was = view; view = null;
+  if (was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+  if (was.replay && !m) return toSetup();
+  render();
+}
+function openFromHash() {
+  const mt = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash);
+  if (!mt) return false;
+  const rec = Records.find('seabattle', mt[1]);
+  if (rec && Array.isArray(rec.moves) && rec.fleets && rec.rules) { mode = rec.mode === 'local' ? 'local' : 'ai'; syncControls(); openReplay(rec); return true; }
+  setSetupNote('저장된 기록을 찾을 수 없어요');
+  return true;
+}
+
+// ---------- rendering ----------
+function entryText(rec, r) {
+  const local = rec.mode === 'local', who = local ? (r.by ? '2P' : '1P') : (r.by ? 'AI' : '나');
+  return `${who} · ${coord(rec.rules.n, r.idx)} · ${r.res === 'miss' ? '빗나감' : r.res === 'hit' ? '명중' : '격침'}`;
+}
+function fleetRow(side, ownSide, reveal) {
+  const box = document.createElement('div'); box.className = 'fl';
+  side.ships.forEach(s => {
+    const sp = document.createElement('span'); sp.className = 'sp' + (s.sunk ? ' sunk' : '');
+    const cells = E.cells(s);
+    for (let q = 0; q < s.len; q++) {
+      const i = document.createElement('i');
+      if (!s.sunk && (ownSide || reveal) && side.grid[cells[q][0] * side.n + cells[q][1]] >= 2) i.className = 'h';
+      sp.appendChild(i);
+    }
+    box.appendChild(sp);
+  });
+  return box;
+}
+function render(anim) {
+  anim = anim || {};
+  const body = document.body;
+  const viewing = !!view;
+  body.classList.toggle('placing', phase === 'place' && !cover && !viewing);
+  body.classList.toggle('viewing', viewing); body.classList.toggle('over', phase === 'over' && !viewing);
+  const cv = $('cover'); cv.hidden = !cover;
+  if (cover) { $('coverT').textContent = cover.title; $('coverP').textContent = cover.text; $('coverBtn').textContent = cover.btn; }
+  const placing = phase === 'place' && !viewing;
+  $('dockBox').hidden = !placing; $('fleetBox').hidden = placing || phase === 'setup';
+  $('rotateBtn').hidden = !placing;
+  let mm = null, lg = log, rec = null;
+  if (viewing) { const s = sim(view.rec, view.n); mm = s.m; lg = s.log; rec = view.rec; }
+  else if (m && (phase === 'play' || phase === 'over')) mm = m;
+
+  const bw = $('boardWrap');
+  if (phase === 'setup' && !viewing) {   // the settings card is open: show an empty sea behind it
+    const n = rulesNow().n;
+    drawBoard($('board'), { n, ships: [], grid: null }); curMain = -1;
+    updateBars(null); updateStatus(); renderMoves([], null, 0); $('mainCap').textContent = ''; $('mainHint').textContent = '';
+    return;
+  }
+  if (placing) {
+    renderPlace(); curMain = -1;
+    $('mainCap').textContent = mode === 'local' ? nameOf(placer) + ' 함대' : '내 함대';
+    $('mainHint').textContent = '배를 배치해요';
+  } else if (mm) {
+    const over = viewing || phase === 'over';
+    const viewer = over ? -1 : (mode === 'ai' ? 0 : shownTurn);
+    const mainIdx = over ? focus : (mode === 'ai' ? (shownTurn === 0 ? 1 : 0) : 1 - shownTurn), miniIdx = 1 - mainIdx;
+    curMain = mainIdx;
+    const lastOf = side => viewing ? (lg.length && 1 - lg[lg.length - 1].by === side ? lg[lg.length - 1].idx : -1) : (lastShot && lastShot.side === side ? lastShot.idx : -1);
+    const spec = side => ({ n: mm.n, ships: mm.sides[side].ships, grid: mm.sides[side].grid, own: side === viewer, reveal: over, last: lastOf(side), newSunk: anim.newSide === side ? anim.newSunk : null });
+    drawBoard($('board'), spec(mainIdx)); drawBoard($('mine'), spec(miniIdx));
+    const key = phase + ':' + mainIdx + ':' + (viewing ? 'v' : '');
+    if (prevKey && key !== prevKey && !reduce.matches) { bw.classList.remove('swapin'); void bw.offsetWidth; bw.classList.add('swapin'); }
+    prevKey = key;
+    const myTarget = side => mode === 'ai' ? (side === 0 ? '내 함대' : '적 해역') : (over ? nameOf(side) + ' 해역' : (side === viewer ? '내 함대' : '적 해역'));
+    $('mainCap').textContent = myTarget(mainIdx);
+    $('miniCap').textContent = myTarget(miniIdx) + (over ? ' · 누르면 바꿔 봐요' : '');
+    $('mainHint').textContent = over ? '모든 배가 드러났어요' : (mode === 'ai' ? (mainIdx === 1 ? '칸을 눌러 포격해요' : '적이 포격하고 있어요') : '칸을 눌러 포격해요');
+    $('miniBox').classList.toggle('clickable', over);
+    // fleet lists
+    const fl = $('flist'); fl.textContent = '';
+    const add = (label, side, own) => { const h = document.createElement('h4'); h.textContent = label; fl.append(h, fleetRow(mm.sides[side], own, over)); };
+    if (over) { add(nameOf(0) + ' 함대', 0, true); add(nameOf(1) + ' 함대', 1, true); }
+    else { const v = viewer; add('적 함대', 1 - v, false); add('내 함대', v, true); }
+  }
+  updateBars(mm); updateStatus(); renderMoves(lg, viewing ? view.rec : (m ? { mode, rules } : null), viewing ? view.n : lg.length);
+  $('newBtn').disabled = false;
+}
+function renderMoves(lg, rec, cur) {
+  const total = viewing() ? view.rec.moves.length : lg.length;
+  $('moveCount').textContent = viewing() ? `${view.n} / ${total}` : (lg.length ? `${lg.length}발` : '');
+  MoveList.render($('moveList'), lg.map(r => ({ t: entryText(rec, r) })), e => e, cur, showAt);
+}
+function viewing() { return !!view; }
+function seats() {
+  if (mode === 'ai') return { top: 1, bot: 0 };
+  const b = (phase === 'play' && !view) ? shownTurn : phase === 'place' ? placer : 0;
+  return { bot: b, top: 1 - b };
+}
+function updateBars(mm) {
+  const { top, bot } = seats();
+  const fin = !!mm && (phase === 'over' || !!view) && mm.winner >= 0;
+  for (const [key, p] of [['Top', top], ['Bot', bot]]) {
+    const bar = $('bar' + key);
+    const live = phase === 'play' && !view && !cover;
+    const act = (live && shownTurn === p) || (phase === 'place' && !view && placer === p && (mode === 'local' || p === 0));
+    const think = live && mode === 'ai' && p === 1 && shownTurn === 1 && !busy;
+    bar.className = 'seat-bar s' + p + (act && !fin ? ' active' : '') + (fin && mm.winner === p ? ' won' : '') + (think ? ' thinking' : '');
+    $('cnt' + key).textContent = mm ? mm.sides[1 - p].ships.filter(s => s.sunk).length : 0;
+    $('name' + key).textContent = nameOf(p);
+    const sub = $('sub' + key); sub.hidden = !(mode === 'ai' && p === 1); sub.textContent = LEVEL_NAME[level];
+    let st = '';
+    if (fin) st = mm.winner === p ? '승리' : '';
+    else if (phase === 'place' && !view && act) st = '배치 중';
+    else if (live && shownTurn === p) st = mode === 'ai' && p === 1 ? '조준 중' : '발사 차례';
+    $('state' + key).textContent = st;
+  }
+}
+function updateStatus() {
+  const box = $('status'), t = $('statusText'), b = $('statusBtns');
+  b.textContent = ''; box.classList.toggle('ask', !!asking); box.classList.remove('result');
+  if (view) {
+    t.textContent = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.rec.moves.length}`;
+    addBtn(b, view.replay ? '되돌아가기' : '최신으로', exitView, true);
+    return;
+  }
+  if (asking) {
+    t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+    addBtn(b, '취소', () => { asking = false; render(); });
+    addBtn(b, '새 게임', () => { const f = asking; asking = false; typeof f === 'function' ? f() : toSetup(); }, true);
+    return;
+  }
+  if (phase === 'over' && m) {
+    box.classList.add('result');
+    const n = m.sides[0].ships.length, sh = m.moves.length;
+    const w = m.winner;
+    t.textContent = mode === 'ai' ? (w === 0 ? '이겼어요! · 적 함대를 모두 격침' : 'AI 승리 · 내 함대가 모두 가라앉았어요') : `${nameOf(w)} 승리 · 상대 함대를 모두 격침`;
+    addBtn(b, '다시 하기', rematch, true);
+    return;
+  }
+  if (note) { t.textContent = note; return; }
+  if (phase === 'play' && m && !cover) t.textContent = mode === 'ai' ? (shownTurn === 0 ? '내 차례' : 'AI 차례') : `${nameOf(shownTurn)} 차례`;
+  else t.textContent = '';
+}
+function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
+
+// ---------- input ----------
+const aim = { idx: -1 };
+function setAim(idx) {
+  aim.idx = idx;
+  const svg = $('board'); boardParts(svg);
+  let g = svg._aim;
+  if (!g) { g = svg._aim = el('g', { class: 'aimg' }, svg); svg._fx.before(g); }
+  g.textContent = '';
+  if (idx < 0 || !canShoot()) return;
+  const n = m.n, cs = csOf(n), x = M + (idx % n) * cs, y = M + ((idx / n) | 0) * cs;
+  el('line', { class: 'aimx', x1: M, y1: y + cs / 2, x2: M + n * cs, y2: y + cs / 2 }, g);
+  el('line', { class: 'aimx', x1: x + cs / 2, y1: M, x2: x + cs / 2, y2: M + n * cs }, g);
+  el('rect', { class: 'aim', x: x + 1, y: y + 1, width: cs - 2, height: cs - 2, rx: 5 }, g);
+}
+$('board').addEventListener('click', ev => {
+  if (!canShoot() || curMain < 0) return;
+  const p = cellAt($('board'), ev, m.n);
+  if (p.in && !m.sides[1 - (mode === 'ai' ? 0 : shownTurn)].grid[p.idx]) { setAim(-1); onShootCell(p.idx); }
+});
+$('board').addEventListener('pointermove', ev => {
+  if (phase !== 'play' || ev.pointerType === 'touch') return;
+  if (!canShoot()) { if (aim.idx >= 0) setAim(-1); return; }
+  const p = cellAt($('board'), ev, m.n);
+  setAim(p.in && !m.sides[1 - (mode === 'ai' ? 0 : shownTurn)].grid[p.idx] ? p.idx : -1);
+});
+$('board').addEventListener('pointerleave', () => { if (aim.idx >= 0) setAim(-1); });
+$('miniBox').addEventListener('click', () => { if (view || phase === 'over') { focus = 1 - focus; render(); } });
+function askNew(then) {
+  exitView();
+  const go = then || toSetup;
+  if ((phase === 'play' || phase === 'place') && !cover || phase === 'play') { asking = go; render(); } else go();
+}
+$('newBtn').onclick = () => askNew();
+function syncControls() {
+  $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
+  $('levelRow').hidden = mode !== 'ai';
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
+  for (const b of $('sizeSeg').children) b.setAttribute('aria-pressed', b.dataset.v === size);
+  for (const b of $('touchSeg').children) b.setAttribute('aria-pressed', (b.dataset.v === '1') === noTouch);
+  for (const b of $('againSeg').children) b.setAttribute('aria-pressed', (b.dataset.v === '1') === again);
+}
+function setMode(v) { if (v === mode) return; askNew(() => { mode = v; store.set('mode', v); syncControls(); toSetup(); }); }
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); };
+$('sizeSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; size = v; store.set('size', v); syncControls(); render(); };
+$('touchSeg').onclick = e => { const v = e.target.dataset?.v; if (v == null) return; noTouch = v === '1'; store.set('touch', v); syncControls(); };
+$('againSeg').onclick = e => { const v = e.target.dataset?.v; if (v == null) return; again = v === '1'; store.set('again', v); syncControls(); };
+$('startBtn').onclick = startNew;
+addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (phase === 'place' && (e.key === 'r' || e.key === 'R')) { e.preventDefault(); rotateKey(); return; }
+  if (view || phase === 'over') {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    const N = (view ? view.rec.moves : m.moves).length, cur = view ? view.n : N;
+    const n = e.key === 'ArrowLeft' ? cur - 1 : e.key === 'ArrowRight' ? cur + 1 : e.key === 'Home' ? 0 : N;
+    if (n < 0 || n > N || n === cur || (!view && n === N)) return;
+    e.preventDefault(); showAt(n); return;
+  }
+  if (e.target.id === 'board' && canShoot()) {
+    const side = m.sides[1 - (mode === 'ai' ? 0 : shownTurn)], n = m.n;
+    const D = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[e.key];
+    if (D) {
+      e.preventDefault();
+      let i = aim.idx < 0 ? ((n / 2) | 0) * n + ((n / 2) | 0) : aim.idx;
+      const r = Math.max(0, Math.min(n - 1, ((i / n) | 0) + D[0])), c = Math.max(0, Math.min(n - 1, i % n + D[1]));
+      setAim(r * n + c);
+    } else if ((e.key === 'Enter' || e.key === ' ') && aim.idx >= 0 && !side.grid[aim.idx]) { e.preventDefault(); const i = aim.idx; setAim(-1); onShootCell(i); }
+  }
+});
+addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
+
+syncControls();
+renderRecords();
+render();
+openFromHash();
+</script>
+</body>
+</html>
