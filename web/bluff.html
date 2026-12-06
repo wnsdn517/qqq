@@ -29,7 +29,7 @@
 /* pile, centred on the felt; the called rank sits just under it */
 .pc { position: absolute; left: 50%; top: 58%; width: 13%; transform: translate(-50%, -50%); }
 .pile-n {
-  position: absolute; left: 68%; top: 58%; transform: translateY(-50%); padding: 3px 9px; border-radius: 999px;
+  position: absolute; left: 50%; top: 71%; transform: translate(-50%, -50%); padding: 3px 9px; border-radius: 999px;
   background: var(--ink); color: var(--bg); font-size: 12px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums;
 }
 .pile-n:empty { display: none; }
@@ -75,6 +75,9 @@
 .seat.l .speech.on { transform: none; }
 .seat.r .speech { left: auto; right: 0; transform: translate(0, 6px) scale(.85); transform-origin: 100% 100%; }
 .seat.r .speech.on { transform: none; }
+.seat .speech.flip { bottom: auto; top: calc(100% + 4px); transform-origin: 50% 0; }
+.seat.l .speech.flip { transform-origin: 0 0; }
+.seat.r .speech.flip { transform-origin: 100% 0; }
 .seat.active .av { animation: seatGlow 1.4s ease-in-out infinite; }
 .seat.won .av { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--ok); }
 @keyframes seatGlow {
@@ -99,8 +102,10 @@
   position: absolute; left: 50%; top: 58%; z-index: 30; pointer-events: none; white-space: nowrap; line-height: 1;
   font-size: clamp(28px, 13cqw, 74px); font-weight: 900; color: var(--p2); opacity: 0; transform: translate(-50%, -50%) scale(2.2) rotate(-8deg);
 }
+.stamp { width: max-content; max-width: 80vw; }
 .stamp span {
-  display: inline-block; padding: .14em .32em .18em; border: .08em solid currentColor; border-radius: .2em;
+  display: inline-block; max-width: 100%; box-sizing: border-box; white-space: normal; word-break: keep-all; overflow-wrap: anywhere;
+  padding: .14em .32em .18em; border: .08em solid currentColor; border-radius: .2em;
   background: color-mix(in srgb, var(--surface) 84%, transparent); box-shadow: 0 .1em .4em rgb(0 0 0 / .3);
 }
 .stamp.on { opacity: 1; transform: translate(-50%, -50%) rotate(-6deg); animation: stampIn .34s cubic-bezier(.2, 1.3, .4, 1); }
@@ -510,7 +515,16 @@ function say(p, text, ms = 1900, think = false) {
   el.textContent = text;
   el.classList.toggle('think', think);
   el.classList.add('on');
+  fitBubble(el);
   if (ms) el._t = setTimeout(() => el.classList.remove('on'), ms);
+}
+// a seat's bubble rises above the seat; when that would leave the board (top seats), it hangs below instead
+function fitBubble(el) {
+  const seat = el.parentElement, wrap = seat && seat.closest('.board-wrap');
+  el.classList.remove('flip');
+  if (!wrap) return;
+  const top = seat.getBoundingClientRect().top - 4 - el.offsetHeight;
+  if (top < wrap.getBoundingClientRect().top + 2) el.classList.add('flip');
 }
 function setMood(p, m, ms = 1400) {
   const av = barOf(p)?.querySelector('.av');
