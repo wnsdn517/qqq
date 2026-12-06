@@ -254,6 +254,24 @@ function ENGINE() {
 
 // ---------- app ----------
 const E = ENGINE();
+/* BEGIN SIDES */
+// adapter.sides: replay a move list ([from, to] pairs) from the start with the engine rules (fresh board, page state untouched).
+// Returns the colour that made each move, or null if a move is illegal or a move follows the end of the game.
+function replayColours(list) {
+  const b = E.newBoard(), out = [];
+  let p = 1;   // black (1) moves first
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (!Array.isArray(m) || m.length !== 2 || !m.every(Number.isInteger)) return null;
+    const code = m[0] * 32 + m[1];
+    if (!E.moves(b, p).includes(code)) return null;
+    out.push(p); E.make(b, code, p);
+    p = -p;
+    if (i < list.length - 1 && !E.moves(b, p).length) return null;   // the side to move cannot move: game over
+  }
+  return out;
+}
+/* END SIDES */
 const LEVELS = {
   easy:   { time: 300,  maxDepth: 2, noise: 40 },
   normal: { time: 700,  maxDepth: 10, exact: 12, exactTime: 400 },
@@ -608,6 +626,7 @@ if (document.body.classList.contains('setup')) render();
 Online.mount({
   turn: () => (over ? null : turn),
   id: 'clobber', colors: [1, -1], colorName,
+  sides: list => replayColours(list),
   enter(c, lobby) { exitView(); if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); if (lobby) toSetup(); else newGame(); },
   load(ms) { exitView(); loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
   play: m => { exitView(); return play(m); },

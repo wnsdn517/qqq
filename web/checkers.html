@@ -474,6 +474,25 @@ function ENGINE() {
 
 // ---------- app ----------
 const E = ENGINE();
+/* BEGIN SIDES */
+// adapter.sides: replay a move list (each turn = array of squares) from the start with the engine rules
+// (fresh board, page state untouched). Returns the colour that made each turn, or null if a turn is illegal
+// or a turn follows the end of the game. Mirrors play(): noProg and the repetition keys are tracked the same way.
+function replayColours(list) {
+  let b = E.newBoard(), p = 1, noProg = 0;
+  const keys = [E.key(b, p)], out = [];
+  for (let i = 0; i < list.length; i++) {
+    const x = Array.isArray(list[i]) ? E.applyMove(b, p, list[i]) : null;
+    if (!x) return null;
+    out.push(p);
+    noProg = x.cap || x.man ? 0 : noProg + 1;
+    b = x.b; p = -p;
+    keys.push(E.key(b, p));
+    if (E.outcome(b, p, noProg, keys).over && i < list.length - 1) return null;   // game over
+  }
+  return out;
+}
+/* END SIDES */
 const LEVELS = {
   easy:   { time: 300,  maxDepth: 2, noise: 90 },
   normal: { time: 700,  maxDepth: 8 },
@@ -853,6 +872,7 @@ if (document.body.classList.contains('setup')) render();   // show the starting 
 Online.mount({
   turn: () => (over ? null : turn),
   id: 'checkers', colors: [1, -1], colorName,
+  sides: list => replayColours(list),
   enter(c, lobby) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); if (lobby) toSetup(); else newGame(); },
   load(ms) { exitView(); loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
   play: m => { exitView(); return play(m); },

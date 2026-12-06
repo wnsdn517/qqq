@@ -502,6 +502,22 @@ function ENGINE() {
 
 // ---------- app ----------
 const E = ENGINE();
+/* BEGIN SIDES */
+// adapter.sides: replay a move list from the start with the engine rules (fresh board, page state untouched).
+// Returns the colour that made each move, or null if a move is illegal or a move follows the end of the game.
+function replayColours(list) {
+  const b = E.newBoard(), out = [];
+  let p = 1;   // white (1) moves first
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (!Number.isInteger(m) || !E.isLegal(b, p, m)) return null;
+    out.push(p); E.apply(b, m, p);
+    p = -p;
+    if (i < list.length - 1 && !E.hasMove(b, p)) return null;   // the side to move has no move: game over
+  }
+  return out;
+}
+/* END SIDES */
 const LEVELS = {
   easy:   { time: 300,  noise: 3 },
   normal: { time: 1100, ev: { rn: 20, wn: 10, qn: 8 } },
@@ -871,6 +887,7 @@ if (document.body.classList.contains('setup')) render();   // show the starting 
 Online.mount({
   turn: () => (over ? null : turn),
   id: 'amazons', colors: [1, -1], colorName,
+  sides: list => replayColours(list),
   // lobby = the tab was opened and no room is joined yet: the lobby is the setup, the board waits for a connection
   enter(c, lobby) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); if (lobby) toSetup(); else newGame(); },
   load(ms) { loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
