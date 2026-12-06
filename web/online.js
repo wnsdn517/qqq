@@ -25,8 +25,10 @@
 //   {t:'undo-r', gid, n, ok}              answer to an undo request
 //   {t:'resign', gid}                     this side resigns the current game
 //   {t:'bye'}                             this side left the room on purpose (not a reload)
+//   {t:'chat', m}                         room chat line m = {id, n, x, t} (display only, never game state)
 // A move that cannot be sent stays in the page's move list and goes out with the full sync on reconnect.
 (function () {
+  const SELF_SRC = (document.currentScript && document.currentScript.src) || location.href;
   const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
   const PREFIX = 'qqq-g1-';
   const TOK = 'qqq-ol-k';
@@ -50,6 +52,7 @@
   let lastSeen = 0, lastRecon = 0, misses = 0, wantRematch = false, theyRematch = false, share = false;
   let beatTimer = 0, retryTimer = 0, dialTimer = 0, probeTimer = 0, dialAt = 0;
   let isPublic = true, lobbyLoaded = null;
+  let chatUi = null, chatLoaded = null;   // room chat panel (chat.js), cleared when the room is left
   // Who moves first (holds colors[0]) in the first game of the room. Colours
   // swap on every rematch, so this alternates by itself after that.
   let firstPref = 'host', firstSide = 0;
@@ -104,6 +107,30 @@
       document.head.appendChild(s);
     });
     return lobbyLoaded;
+  }
+  // Room chat: only the two players of this direct link can see it (no spectators exist in this protocol).
+  function loadChatLib() {
+    if (window.QChat) return Promise.resolve(window.QChat);
+    if (chatLoaded) return chatLoaded;
+    chatLoaded = new Promise(ok => {
+      const s = document.createElement('script');
+      s.src = new URL('chat.js', SELF_SRC).href;
+      s.onload = () => ok(window.QChat || null);
+      s.onerror = () => ok(null);
+      document.head.appendChild(s);
+    });
+    return chatLoaded;
+  }
+  function setupChat(C) {
+    if (!C || chatUi) return;
+    const model = C.createModel();
+    chatUi = C.mount($('olChat'), {
+      model, title: '대화', placeholder: '상대에게 메시지 · Enter', open: false,
+      getName: () => (window.Lobby && window.Lobby.nickname) || '',
+      from: () => '',
+      canSend: () => (conn?.open ? '' : '상대가 연결되면 보낼 수 있어요'),
+      send: m => tx({ t: 'chat', m }),
+    });
   }
   // per-tab id so a reloaded guest can take its own old seat back
   function token() { try { let k = sessionStorage.getItem(TOK); if (!k) sessionStorage.setItem(TOK, k = rnd()); return k; } catch { return rnd(); } }
@@ -165,6 +192,7 @@
           <button class="btn grow" id="olCopy">링크 복사</button>
           <button class="btn icon" id="olLeave" aria-label="나가기" title="나가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
         </div>
+        <div id="olChat"></div>
       </div>
       <div class="ol-state" id="olState"><i class="ol-dot" id="olDot" hidden></i><span id="olMsg" role="status"></span></div>`;
     const sty = document.createElement('style');
@@ -346,6 +374,7 @@
     clearInterval(beatTimer); clearTimeout(retryTimer); clearTimeout(dialTimer); clearTimeout(probeTimer);
     const c = conn, p = peer;
     if (window.Lobby) window.Lobby.leaveRoom();
+    chatUi?.clear();
     conn = null; peer = null; code = ''; host = false; gid = 0; cheat = -1; restored = false;
     refused = failed = false; attempts = 0; misses = 0; hint = ''; wantRematch = theyRematch = false;
     pairTok = ''; wasPaired = false; who = []; undoAsk = -1; resignedGid = -1; resignedBy = '';
@@ -496,6 +525,7 @@
   function onData(d) {
     if (d.t === 'p') { if (d.q) tx({ t: 'p' }); return; }
     if (d.t === 'full') { refused = true; refresh(); return; }
+    if (d.t === 'chat') { if (chatUi && chatUi.model.receive(d.m, Date.now())) chatUi.refresh(); return; }
     if (d.t === 'sync') return onSync(d);
     if (d.t === 'move') return onMove(d);
     if (d.t === 'rematch') { theyRematch = true; if (wantRematch) rematch(); else A.notice?.('상대가 새 게임을 원해요 · 새 게임을 누르면 시작'); }
@@ -677,6 +707,7 @@
   window.Online = {
     mount(adapter) {
       A = adapter; ui(); render(); hookButtons();
+    loadChatLib().then(setupChat);
       // Count this tab as online even when it is playing the AI, without delaying the board.
       setTimeout(() => loadLobby().then(L => { if (L) L.auto(A.id); }), 700);
       document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
