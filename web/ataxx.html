@@ -505,6 +505,26 @@ function ENGINE() {
 
 // ---------- app ----------
 const E = ENGINE();
+/* BEGIN SIDES */
+// adapter.sides: replay a move list from the start with the engine rules (fresh board, page state untouched).
+// Returns the colour that made each move, or null if a move is illegal or a move follows the end of the game.
+function replayColours(list) {
+  const b = E.newBoard(), out = [], keys = [];
+  let p = 1;   // red (1) moves first
+  for (let i = 0; i < list.length; i++) {
+    const mv = list[i];
+    if (!Array.isArray(mv) || !E.kind(b, mv[0], mv[1], p)) return null;
+    out.push(p); E.apply(b, mv[0], mv[1], p);
+    p = -p;
+    if (i === list.length - 1) break;
+    // game over after this move: board full or a side gone, the side to move stuck, 300 moves, or a position 3 times
+    const key = Array.from(b, v => v === 1 ? 'x' : v === -1 ? 'o' : '.').join('') + (p === 1 ? 'x' : 'o');
+    keys.push(key);
+    if (E.isOver(b) || i + 1 >= 300 || !E.gen(b, p).length || keys.filter(k => k === key).length >= 3) return null;
+  }
+  return out;
+}
+/* END SIDES */
 const LEVELS = {
   easy:   { time: 1000, maxDepth: 1, noise: 2 },
   // quiet jumps skipped at the last ply and late quiet moves searched one ply shallower:
@@ -893,6 +913,7 @@ if (document.body.classList.contains('setup')) render();   // show the starting 
 Online.mount({
   turn: () => (over ? null : turn),
   id: 'ataxx', colors: [1, -1], colorName,
+  sides: list => replayColours(list),
   // lobby = the tab was opened and no room is joined yet: the lobby is the setup, the board waits for a connection
   enter(c, lobby) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); if (lobby) toSetup(); else newGame(); },
   load(ms) { loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },

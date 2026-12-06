@@ -647,6 +647,22 @@ function ENGINE() {
 
 // ---------- app ----------
 const E = ENGINE();
+/* BEGIN SIDES */
+// adapter.sides: replay a line list from the start with the engine rules (fresh board, page state untouched).
+// Returns the colour that drew each line, or null if a line is illegal or a line follows the end of the game.
+function replayColours(list) {
+  const b = E.newBoard(), out = [];
+  let p = 1;   // blue (1) draws first
+  for (let i = 0; i < list.length; i++) {
+    const l = list[i];
+    if (!Number.isInteger(l) || l < 0 || l > 83 || b[l]) return null;
+    out.push(p);
+    if (!E.make(b, l, p).length) p = -p;   // no box completed: the turn passes
+    if (i < list.length - 1 && !E.remaining(b)) return null;   // all lines drawn: game over
+  }
+  return out;
+}
+/* END SIDES */
 const LEVELS = {
   easy:   { kind: 'easy',   time: 150 },
   normal: { kind: 'normal', time: 1000 },
@@ -1022,6 +1038,7 @@ if (document.body.classList.contains('setup')) render();   // show the starting 
 Online.mount({
   turn: () => (over ? null : turn),
   id: 'boxes', colors: [1, -1], colorName,   // blue (1) moves first
+  sides: list => replayColours(list),
   enter(c, lobby) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); if (lobby) toSetup(); else newGame(); },
   load(ms) { exitView(); document.body.classList.remove('setup'); cancelAi(); started = true; gameStart = Date.now(); setPosition(ms); render(); },   // re-sync: rebuilt at once, no AI, no record
   play: m => { exitView(); return play(m); },
