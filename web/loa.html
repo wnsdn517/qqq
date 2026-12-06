@@ -566,6 +566,33 @@ function ENGINE() {
 }
 // ENGINE-END
 
+// online fair play (adapter.sides): replays a full move list from the start with the page's rules
+// (targets, win by connection, threefold repetition, passes as in play()/advance()).
+// Returns the colour that made each move, or null if a move is illegal or follows the end of the game.
+// Uses only local variables: page state is not touched.
+function replaySides(list) {
+  let b = E.newBoard(), t = 1, over = false;
+  const out = [], keys = [E.key(b, t)];
+  // the side to move passes when it has no move (passes are not in the list); both stuck = game over
+  const settle = () => {
+    if (E.moves(b, t).length) return;
+    if (!E.moves(b, -t).length) over = true; else t = -t;
+  };
+  settle();
+  for (const mv of list) {
+    if (over || !Array.isArray(mv) || mv.length !== 2 || !Number.isInteger(mv[0]) || !Number.isInteger(mv[1])) return null;
+    const [f, to] = mv;
+    if (b[f] !== t || !E.targets(b, f, t).includes(to)) return null;
+    const p = t;
+    out.push(p); b = E.make(b, [f, to], p);
+    const k = E.key(b, -p); keys.push(k);
+    if (E.isConn(b, p) || E.isConn(b, -p)) over = true;
+    else if (keys.filter(x => x === k).length >= 3) over = true;
+    else { t = -p; settle(); }
+  }
+  return out;
+}
+
 // ---------- app ----------
 const E = ENGINE();
 const LEVELS = {
@@ -944,7 +971,7 @@ if (document.body.classList.contains('setup')) render();   // show the starting 
 <script>
 Online.mount({
   turn: () => (over ? null : turn),
-  id: 'loa', colors: [1, -1], colorName,
+  id: 'loa', colors: [1, -1], colorName, sides: list => replaySides(list),
   enter(c, lobby) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); if (lobby) toSetup(); else newGame(); },
   load(ms) { exitView(); loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
   play: m => { exitView(); return play(m); },

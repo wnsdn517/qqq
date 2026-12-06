@@ -303,6 +303,28 @@ function ENGINE() {
   return { cdist, chainOf, dist, search };
 }
 
+// online fair play (adapter.sides): replays a full move list from the start with the rules of place()/swap().
+// Returns the colour that made each move, or null if a move is illegal. Uses only local variables: page state is not touched.
+// The swap is always allowed after red's first stone (online play forces swapRule = true).
+function replaySides(list) {
+  const b = new Int8Array(121); let t = 1, swapOpen = false, over = false; const out = [];
+  for (const m of list) {
+    if (over || !Number.isInteger(m) || m < -1 || m > 120) return null;
+    if (m === -1) {
+      if (!swapOpen) return null;
+      const s = b.indexOf(1), r = (s / 11) | 0, c = s % 11, to = c * 11 + r;
+      out.push(t); b[s] = 0; b[to] = -1; swapOpen = false; t = 1;
+      continue;
+    }
+    if (b[m] !== 0) return null;
+    out.push(t); b[m] = t;
+    if (E.chainOf(b, t)) over = true;
+    swapOpen = out.length === 1;
+    t = -t;
+  }
+  return out;
+}
+
 // ---------- app ----------
 const E = ENGINE();
 const LEVELS = { easy: { time: 300, pick: 5 }, normal: { time: 1000 }, hard: { time: 2500 } };
@@ -690,7 +712,7 @@ if (document.body.classList.contains('setup')) render();   // show the starting 
 <script>
 Online.mount({
   turn: () => (over ? null : turn),
-  id: 'hex', colors: [1, -1], colorName,
+  id: 'hex', colors: [1, -1], colorName, sides: list => replaySides(list),
   enter(c, lobby) { if (mode !== 'online') { savedColor = humanColor; savedSwap = swapRule; } mode = 'online'; humanColor = c; swapRule = true; syncControls(); if (lobby) toSetup(); else newGame(); },
   load(ms) { loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
   play: m => { exitView(); return play(m); },

@@ -260,6 +260,21 @@ function ENGINE() {
   return { ST: stOf, newBoard, moves, legal, sow, search };
 }
 
+// online fair play (adapter.sides): replays a full move list from the start with E.legal/E.sow (the page's own rules).
+// Returns the colour that made each move, or null if a move is illegal or follows the end of the game.
+// Uses only local variables: page state is not touched.
+function replaySides(list) {
+  const b = E.newBoard(); let p = 1, over = false; const out = [];
+  for (const s of list) {
+    if (over || !Number.isInteger(s) || !E.legal(b, s, p)) return null;
+    out.push(p);
+    const info = E.sow(b, s, p);
+    over = info.over;
+    if (!info.extra) p = -p;
+  }
+  return out;
+}
+
 // ---------- app ----------
 const E = ENGINE();
 const LEVELS = {
@@ -796,7 +811,7 @@ if (document.body.classList.contains('setup')) render();   // show the starting 
 <script>
 Online.mount({
   turn: () => (over ? null : turn),
-  id: 'mancala', colors: [1, -1], colorName: sideName,   // South (1) moves first
+  id: 'mancala', colors: [1, -1], colorName: sideName, sides: list => replaySides(list),   // South (1) moves first
   // lobby = the tab was opened and no room is joined yet: the lobby is the setup, the board waits for a connection
   enter(c, lobby) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); if (lobby) toSetup(); else newGame(); },
   // replay instantly: no sowing animation, no AI timers, every move applied in order

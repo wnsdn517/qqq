@@ -315,6 +315,21 @@ function ENGINE() {
   };
 }
 
+// online fair play (adapter.sides): replays a full move list from the start with E.moves/E.make (the page's own rules).
+// Returns the colour that made each move, or null if a move is illegal or follows the end of the game.
+// Uses only local variables: page state is not touched.
+function replaySides(list) {
+  const b = E.newBoard(); let t = 1; const out = [];
+  for (const m of list) {
+    if (!Array.isArray(m) || m.length < 1 || m.length > 2 || !m.every(Number.isInteger)) return null;
+    if (!E.moves(b, t).length) return null;   // the side to move cannot move: the game is over
+    const code = m.length === 1 ? m[0] * 100 : m[0] * 100 + m[1];
+    if (!E.moves(b, t).includes(code)) return null;
+    out.push(t); E.make(b, code, t); t = -t;
+  }
+  return out;
+}
+
 // ---------- app ----------
 const E = ENGINE();
 const LEVELS = {
@@ -662,7 +677,7 @@ if (document.body.classList.contains('setup')) render();   // show the starting 
 <script>
 Online.mount({
   turn: () => (over ? null : turn),
-  id: 'konane', colors: [1, -1], colorName,
+  id: 'konane', colors: [1, -1], colorName, sides: list => replaySides(list),
   enter(c, lobby) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); if (lobby) toSetup(); else newGame(); },
   load(ms) { loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
   play: m => { exitView(); return play(m); },
