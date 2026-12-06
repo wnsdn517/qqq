@@ -31,18 +31,20 @@ body.viewing #board, body.over #board { cursor: default; }
 /* board pieces */
 .mbg { fill: light-dark(#e4eef4, #0f1b27); }
 .gl { stroke: light-dark(#c3d3de, #203349); stroke-width: 1; }
-.gate.p0 { fill: var(--p1); } .gate.p1 { fill: var(--p2); }
 .ring { fill: none; stroke-width: 2.6; }
 .ring.p0 { stroke: var(--p1); } .ring.p1 { stroke: var(--p2); }
 .mline { stroke: light-dark(#1c2633, #eef3fa); stroke-width: 4.6; stroke-linecap: round; fill: none; }
 .hatch-bg { fill: light-dark(#6b7587, #434d5e); }
 .hatch-ln { stroke: light-dark(#8e98a8, #5c6679); stroke-width: 2; }
 .stone { fill: url(#mhatch); stroke: light-dark(#3b4453, #9aa6b8); stroke-width: 1.5; }
-.pillar { fill: light-dark(#4a5566, #56627a); stroke: light-dark(#2c3441, #3d4658); stroke-width: 1.5; }
+.crown.p0 { fill: var(--p1); stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; }
+.crown.p1 { fill: var(--p2); stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; }
 .lamp { stroke: #fff; stroke-width: 2; }
 .lamp.p0 { fill: var(--p1); } .lamp.p1 { fill: var(--p2); }
 .last { fill: none; stroke: var(--ink); stroke-width: 2; opacity: .45; }
 .kcur { fill: none; stroke: var(--p1); stroke-width: 2; stroke-dasharray: 3 3; }
+.sel { fill: none; stroke: var(--ink); stroke-width: 2.6; }
+.dotT { fill: var(--p1); opacity: .55; }
 .beam { fill: none; stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; }
 .beam.p0, .beam-glow.p0 { stroke: var(--p1); }
 .beam.p1, .beam-glow.p1 { stroke: var(--p2); }
@@ -53,222 +55,183 @@ body.viewing #board, body.over #board { cursor: default; }
 .ghost .beam-ghost.p0 { stroke: var(--p1); } .ghost .beam-ghost.p1 { stroke: var(--p2); }
 .ghost .mline { stroke-opacity: .42; }
 .ghost-ring { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-dasharray: 4 3; opacity: .6; }
-.doomed { fill: color-mix(in srgb, var(--danger) 16%, transparent); stroke: var(--danger); stroke-width: 2; stroke-dasharray: 4 3; }
-.vanish { animation: vanish .7s ease-out forwards; }
-@keyframes vanish { to { opacity: 0; } }
+.doomed { fill: color-mix(in srgb, var(--danger) 18%, transparent); stroke: var(--danger); stroke-width: 2; stroke-dasharray: 4 3; }
 .pop { font: 800 20px/1 system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; pointer-events: none; animation: popUp 1.1s ease-out forwards; transform-box: fill-box; transform-origin: center; }
-.pop.p0 { fill: var(--p1); } .pop.p1 { fill: var(--p2); }
 @keyframes popUp { 0% { opacity: 0; transform: translateY(6px); } 25% { opacity: 1; } 100% { opacity: 0; transform: translateY(-16px); } }
 
-/* mirror pick popover (over the chosen empty cell) */
-#boardWrap { position: relative; }
-#pick { position: absolute; transform: translate(-50%, -50%); display: flex; gap: 6px; padding: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); z-index: 6; }
-#pick[hidden] { display: none !important; }
-#pick button { width: 48px; height: 48px; border-radius: 10px; font-size: 24px; font-weight: 800; line-height: 1; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); cursor: pointer; }
-#pick button[aria-pressed="true"], #pick button:hover, #pick button:focus-visible { background: var(--p1-soft); color: var(--p1); border-color: var(--p1); }
+/* action row under the board: rotate / confirm / cancel */
+.act { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; min-height: 48px; }
+.act[hidden] { display: none; }
+.act .btn { min-width: 96px; }
+.act .btn:disabled { opacity: .45; cursor: default; }
 
-/* tray: supplies and the tool */
-.tray { display: grid; gap: 8px; padding: 10px 12px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); }
-.tray[hidden] { display: none; }
-.tr-list { display: grid; gap: 6px; }
-.tr-row { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); }
-.tr-name { min-width: 3.4em; font-weight: 700; color: var(--dim); }
-.pips { display: flex; gap: 4px; flex-wrap: wrap; flex: 1; }
-.pip { width: 14px; height: 14px; border-radius: 4px; border: 2px solid var(--line); box-sizing: border-box; }
-.pip.p0.on { background: var(--p1); border-color: var(--p1); }
-.pip.p1.on { background: var(--p2); border-color: var(--p2); }
-.pip.s.on { background: #7b8496; border-color: #7b8496; }
-.tr-row b { min-width: 1.6em; text-align: right; font-variant-numeric: tabular-nums; }
-.tray-tools { display: flex; align-items: center; gap: 8px; }
-.tray-tools .seg { flex: 1; }
 .dock-hint { margin: 0; font-size: var(--fs-sm); color: var(--dim); line-height: 1.5; }
-
-/* setup note and help steps */
 .setup-note { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--p2); text-align: center; }
 .steps { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin: 0 0 4px; padding: 0; }
 .steps li { display: grid; gap: 6px; margin: 0; align-content: start; }
 .steps svg { width: 100%; height: auto; display: block; border-radius: 8px; }
 .steps span { font-size: 13px; color: var(--dim); line-height: 1.45; }
-@media (prefers-reduced-motion: reduce) { .draw, .vanish, .pop, .board-wrap.swapin { animation: none !important; } .draw { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .draw, .pop, .board-wrap.swapin { animation: none !important; } .draw { stroke-dashoffset: 0; } }
 </style>
 <script>
 /* BEGIN ENGINE */
-// Mirror Beam engine (DOM-free; tools/test-mirrors.mjs loads this block).
-// Board 9x9, index = r * 9 + c, r = 0 is the top edge.
-// P1 (player 0) emitter: bottom edge (8,4), beam starts upward.   Gate (score): leaves the top edge at (0,4).
-// P2 (player 1) emitter: top edge (0,4), beam starts downward.    Gate (score): leaves the bottom edge at (8,4).
-// A fixed neutral pillar sits at (4,4); without it the two column-4 beams would score on the first move.
-// Cell values: 0 empty, 1 stone (neutral block), 2 + 2*owner + k  mirror of owner, k = 0 '/', 1 '\'.
-// Moves: {t:'m', i, k} place mirror, {t:'r', i} flip own mirror, {t:'s', i} neutral stone, {t:'p'} pass (only when nothing else is legal).
+// Laser Crown engine (DOM-free; tools/test-mirrors.mjs loads this block).
+// Board 8x8, index = r * 8 + c, r = 0 is the top row.
+// Each side: a fixed laser on its edge, one crown, two blockers (stones) and three double-sided mirrors.
+// Cell codes: 0 empty; 1 + p blocker of player p; 3 + p crown of player p; 5 + 2p + k mirror of player p, k 0 = '/', 1 = '\'.
+// Laser P1 (bottom edge, col 3) fires up; laser P2 (top edge, col 4) fires down. The setup is symmetric under 180° rotation.
+// Moves: {t:'mv', f, to} step one of your pieces (not a laser) to an empty orthogonal neighbour;
+//        {t:'rot', i} turn your mirror 90°; {t:'pass'} only when nothing else is legal.
+// After every move both lasers fire. A beam stops at a blocker, a crown or a laser; it bounces off mirrors and
+// leaves the board at the edge. The player who moved loses if their own crown is hit, and wins if the other
+// crown is hit. At 120 moves without a hit, the side whose beam got closer to the other crown wins (a tie is a draw).
 function MirrorsGame(rng) {
-  const N = 9, NN = 81, EMIT = [8 * 9 + 4, 0 * 9 + 4], GATE = [4, 76], PILLAR = 4 * 9 + 4;
-  const SUPPLY = 10, STONES = 3, MAXMOVES = 60, WIN = 3, STONE = 1;
-  const DR = [-1, 0, 1, 0], DC = [0, 1, 0, -1];           // up, right, down, left
-  const SLASH = [1, 0, 3, 2], BACK = [3, 2, 1, 0];        // '/' and '\' reflections on the direction index
+  const N = 8, NN = 64, MAXMOVES = 120, BIG = 100000;
+  const LASER = [7 * N + 3, 4], LDIR = [0, 2];           // up, down
+  const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];           // up, right, down, left
+  const SLASH = [1, 0, 3, 2], BACK = [3, 2, 1, 0];       // reflections of '/' and '\'
   const rand = rng || Math.random;
-  const owner = v => (v - 2) >> 1, kindOf = v => ((v - 2) & 1 ? '\\' : '/');
+  const isBlocker = v => v === 1 || v === 2, isCrown = v => v === 3 || v === 4, isMirror = v => v >= 5;
+  const owner = v => (isBlocker(v) ? v - 1 : isCrown(v) ? v - 3 : isMirror(v) ? (v - 5) >> 1 : -1);
+  const kindOf = v => ((v - 5) & 1 ? '\\' : '/');
 
   function newGame() {
-    const cells = Array(NN).fill(0); cells[PILLAR] = STONE;
-    return { cells, supply: [SUPPLY, SUPPLY], stones: 0, score: [0, 0], moves: [], turn: 0, over: false, winner: -1, reason: '', beams: null, events: [] };
-  }
-  // Follow one beam from its emitter. Returns { path, end, touched }.
-  // end: 'gate' (left the opponent-side edge on its gate), 'exit' (left elsewhere), 'stone', 'self' (back on own emitter), 'loop'.
-  function trace(cells, p) {
-    const E = EMIT[p];
-    let r = (E / N) | 0, c = E % N, d = p === 0 ? 0 : 2;
-    const path = [], touched = [], seen = new Set();
-    let end = 'exit';
-    for (let guard = 0; guard < 400; guard++) {
-      const nr = r + DR[d], nc = c + DC[d];
-      if (nr < 0 || nr >= N || nc < 0 || nc >= N) {
-        end = r * N + c === GATE[p] && ((p === 0 && d === 0) || (p === 1 && d === 2)) ? 'gate' : 'exit';
-        break;
-      }
-      r = nr; c = nc;
-      const i = r * N + c, v = cells[i];
-      if (v === STONE) { end = 'stone'; break; }
-      path.push(i);
-      if (i === E) { end = 'self'; break; }
-      if (v >= 2) { touched.push(i); d = kindOf(v) === '/' ? SLASH[d] : BACK[d]; }
-      const key = i * 4 + d;
-      if (seen.has(key)) { end = 'loop'; break; }
-      seen.add(key);
-    }
-    return { path, end, touched };
-  }
-  // Scoring: a beam that leaves through its gate scores for its owner; a beam that returns to its own emitter
-  // scores for the opponent. Each beam scores at most once per move. Mirrors a scoring beam touched are returned.
-  function resolve(st) {
-    const done = [false, false], cells = st.cells;
-    for (let guard = 0; guard < 4; guard++) {
-      let fired = false;
-      for (const p of [0, 1]) {
-        if (done[p]) continue;
-        const t = trace(cells, p);
-        let by = -1;
-        if (t.end === 'gate') by = p; else if (t.end === 'self') by = 1 - p;
-        if (by < 0) continue;
-        done[p] = true; fired = true;
-        st.score[by]++;
-        st.events.push({ by, kind: t.end, path: t.path, cleared: t.touched });
-        for (const i of t.touched) { st.supply[owner(cells[i])]++; cells[i] = 0; }
-        break;   // re-trace before the other beam decides
-      }
-      if (!fired) break;
-    }
+    const cells = Array(NN).fill(0);
+    const put = (x, y, v) => { cells[y * N + x] = v; };
+    // player 0 (bottom)
+    put(6, 7, 3); put(1, 7, 1); put(5, 6, 1); put(2, 5, 5); put(5, 5, 6); put(3, 3, 5);
+    // player 1 (top): the same layout turned 180 degrees ('/' and '\' keep their shape)
+    put(1, 0, 4); put(6, 0, 2); put(2, 1, 2); put(5, 2, 7); put(2, 2, 8); put(4, 4, 7);
+    const st = { cells, turn: 0, moves: [], over: false, winner: -1, reason: '', beams: null };
     st.beams = [trace(cells, 0), trace(cells, 1)];
     return st;
   }
-  function legal(st) {
-    const p = st.turn, out = [], cells = st.cells;
-    for (let i = 0; i < NN; i++) {
-      const v = cells[i];
-      if (v === 0 && i !== EMIT[0] && i !== EMIT[1]) {
-        if (st.supply[p] > 0) { out.push({ t: 'm', i, k: '/' }); out.push({ t: 'm', i, k: '\\' }); }
-        if (st.stones < STONES) out.push({ t: 's', i });
-      } else if (v >= 2 && owner(v) === p) out.push({ t: 'r', i });
+  // Follow the beam of player p. path: cells it passes through (mirror cells included); stop: cell it ends on or -1.
+  // end: 'exit' | 'block' | 'crown' | 'laser'. hit: owner of a crown it reached, or -1.
+  function trace(cells, p) {
+    const path = [];
+    let x = LASER[p] % N, y = (LASER[p] / N) | 0, d = LDIR[p];
+    let end = 'exit', stop = -1, hit = -1;
+    for (let g = 0; g < 300; g++) {
+      x += DX[d]; y += DY[d];
+      if (x < 0 || y < 0 || x >= N || y >= N) break;
+      const i = y * N + x, v = cells[i];
+      if (i === LASER[0] || i === LASER[1]) { end = 'laser'; stop = i; break; }
+      if (v === 0) { path.push(i); continue; }
+      if (isMirror(v)) { path.push(i); d = kindOf(v) === '/' ? SLASH[d] : BACK[d]; continue; }
+      stop = i;
+      if (isCrown(v)) { end = 'crown'; hit = owner(v); } else end = 'block';
+      break;
     }
-    return out.length ? out : [{ t: 'p' }];
+    return { path, end, stop, hit };
   }
-  function isLegal(st, mv) {
-    if (mv.t === 'p') return legal(st).length === 1 && legal(st)[0].t === 'p';
-    return legal(st).some(m => m.t === mv.t && m.i === mv.i && (m.k || '') === (mv.k || ''));
+  function legal(st) {
+    const p = st.turn, out = [], c = st.cells;
+    for (let i = 0; i < NN; i++) {
+      const v = c[i];
+      if (!v || owner(v) !== p) continue;
+      if (isMirror(v)) out.push({ t: 'rot', i });
+      const x = i % N, y = (i / N) | 0;
+      for (let d = 0; d < 4; d++) {
+        const nx = x + DX[d], ny = y + DY[d];
+        if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+        const j = ny * N + nx;
+        if (c[j] === 0 && j !== LASER[0] && j !== LASER[1]) out.push({ t: 'mv', f: i, to: j });
+      }
+    }
+    return out.length ? out : [{ t: 'pass' }];
   }
+  const sameMv = (a, b) => a.t === b.t && (a.t === 'pass' || (a.t === 'rot' ? a.i === b.i : a.f === b.f && a.to === b.to));
+  function isLegal(st, mv) { return legal(st).some(m => sameMv(m, mv)); }
   function clone(st) {
-    return { cells: st.cells.slice(), supply: st.supply.slice(), stones: st.stones, score: st.score.slice(), moves: st.moves.slice(),
-      turn: st.turn, over: st.over, winner: st.winner, reason: st.reason, beams: null, events: [] };
+    return { cells: st.cells.slice(), turn: st.turn, moves: st.moves.slice(), over: st.over, winner: st.winner, reason: st.reason, beams: null };
   }
   // Returns the next state, or null when the move is not legal. The input is not changed.
+  // The mover is judged first: if its own crown is hit it loses, otherwise a hit on the other crown wins.
   function play(st, mv) {
     if (st.over || !isLegal(st, mv)) return null;
     const n = clone(st), p = st.turn;
-    if (mv.t === 'm') { n.cells[mv.i] = 2 + 2 * p + (mv.k === '\\' ? 1 : 0); n.supply[p]--; }
-    else if (mv.t === 'r') { const v = n.cells[mv.i]; n.cells[mv.i] = 2 + 2 * p + (kindOf(v) === '/' ? 1 : 0); }
-    else if (mv.t === 's') { n.cells[mv.i] = STONE; n.stones++; }
+    if (mv.t === 'mv') { n.cells[mv.to] = n.cells[mv.f]; n.cells[mv.f] = 0; }
+    else if (mv.t === 'rot') { const v = n.cells[mv.i]; n.cells[mv.i] = 5 + 2 * p + (((v - 5) & 1) ^ 1); }
     n.moves.push(mv);
-    resolve(n);
-    if (n.score[0] >= WIN || n.score[1] >= WIN) {
-      n.over = true; n.reason = 'score';
-      n.winner = n.score[0] === n.score[1] ? 2 : n.score[0] > n.score[1] ? 0 : 1;
-    } else if (n.moves.length >= MAXMOVES) {
-      n.over = true; n.reason = 'limit';
-      n.winner = n.score[0] === n.score[1] ? 2 : n.score[0] > n.score[1] ? 0 : 1;
-    } else n.turn = 1 - p;
+    n.beams = [trace(n.cells, 0), trace(n.cells, 1)];
+    if (n.beams[0].hit === p || n.beams[1].hit === p) { n.over = true; n.winner = 1 - p; n.reason = 'exposed'; }
+    else if (n.beams[0].hit === 1 - p || n.beams[1].hit === 1 - p) { n.over = true; n.winner = p; n.reason = 'crown'; }
+    else if (n.moves.length >= MAXMOVES) {
+      // no decision in time: the side whose beam got closer to the other crown wins (a tie is a draw)
+      const e = evalFor(n, p);
+      n.over = true; n.reason = 'limit'; n.winner = e > 0 ? p : e < 0 ? 1 - p : 2;
+    }
+    n.turn = 1 - p;
     return n;
   }
-  // Heuristic from player p's view: points first, then how close each beam is to its gate.
-  const tip = (t, p) => (t.path.length ? t.path[t.path.length - 1] : EMIT[p]);
-  const dist = (i, g) => Math.abs(((i / N) | 0) - ((g / N) | 0)) + Math.abs(i % N - g % N);
+  const crownAt = (cells, q) => { for (let i = 0; i < NN; i++) if (cells[i] === 3 + q) return i; return -1; };
+  const dist = (i, j) => Math.abs((i % N) - (j % N)) + Math.abs(((i / N) | 0) - ((j / N) | 0));
+  // Heuristic from player p's view: how close each beam gets to the other side's crown.
   function evalFor(st, p) {
-    const q = 1 - p, B = st.beams;
-    let v = 1000 * (st.score[p] - st.score[q]);
-    v += 6 * (dist(tip(B[q], q), GATE[q]) - dist(tip(B[p], p), GATE[p]));
-    v += 0.3 * (B[p].path.length - B[q].path.length);
-    return v;
+    const q = 1 - p, B = st.beams, cq = crownAt(st.cells, q), cp = crownAt(st.cells, p);
+    const near = (t, target) => {
+      let m = 20;
+      for (const i of t.path) m = Math.min(m, dist(i, target));
+      if (t.stop >= 0) m = Math.min(m, dist(t.stop, target));
+      return m;
+    };
+    const mine = near(B[p], cq), theirs = near(B[q], cp);
+    return 3 * (theirs - mine) + 0.2 * (B[p].path.length - B[q].path.length);
   }
-  // Candidate moves for search: cells next to either beam first, the rest after (they are all still legal).
+  // Candidate moves: moves that touch a beam first (they are all still legal).
   function ordered(st) {
     const near = new Set();
     for (const t of st.beams) for (const i of t.path) {
-      near.add(i);
       const r = (i / N) | 0, c = i % N;
+      near.add(i);
       for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
         const rr = r + dr, cc = c + dc;
         if (rr >= 0 && rr < N && cc >= 0 && cc < N) near.add(rr * N + cc);
       }
     }
-    const L = legal(st);
-    return L.sort((a, b) => (near.has(b.i) ? 1 : 0) - (near.has(a.i) ? 1 : 0));
+    const key = m => (m.t === 'rot' ? (near.has(m.i) ? 1 : 0) : (near.has(m.to) || near.has(m.f) ? 1 : 0));
+    return legal(st).sort((a, b) => key(b) - key(a));
   }
-  function evalTerminal(st, p) { return st.winner === 2 ? 0 : st.winner === p ? 100000 : -100000; }
+  // Negamax value for the side to move in st.
+  function negamax(s, depth, alpha, beta, check) {
+    if (s.over) return s.winner === 2 ? 0 : s.winner === s.turn ? BIG + depth : -BIG - depth;
+    if (depth === 0) return evalFor(s, s.turn);
+    check();
+    let best = -Infinity;
+    for (const mv of ordered(s)) {
+      const v = -negamax(play(s, mv), depth - 1, -beta, -alpha, check);
+      if (v > best) best = v;
+      if (best > alpha) alpha = best;
+      if (alpha >= beta) break;
+    }
+    return best;
+  }
   function aiPick(st0, level, budgetMs) {
     const st = Object.assign({}, st0, { beams: [trace(st0.cells, 0), trace(st0.cells, 1)] });
     const p = st.turn, L = legal(st);
     if (L.length === 1) return L[0];
-    if (level === 'easy') return L[Math.floor(rand() * L.length)];
-    if (level === 'normal') {
+    if (level === 'easy' && rand() < 0.5) return L[Math.floor(rand() * L.length)];
+    const TIMEOUT = {};
+    const deadline = Date.now() + (budgetMs || 800);
+    const check = () => { if (level === 'hard' && Date.now() > deadline) throw TIMEOUT; };
+    const depth = level === 'easy' ? 1 : level === 'normal' ? 2 : 3;
+    let bestMove = null;
+    const rootPick = d => {
       let best = -Infinity, pick = [];
-      for (const mv of L) {
-        const n = play(st, mv), v = n.over ? evalTerminal(n, p) : evalFor(n, p);
+      for (const mv of ordered(st)) {
+        const v = -negamax(play(st, mv), d - 1, -Infinity, Infinity, check);
         if (v > best + 1e-9) { best = v; pick = [mv]; } else if (Math.abs(v - best) <= 1e-9) pick.push(mv);
       }
       return pick[Math.floor(rand() * pick.length)];
+    };
+    if (level !== 'hard') return rootPick(depth);
+    for (let d = 1; d <= depth; d++) {          // iterative deepening under a time budget
+      try { bestMove = rootPick(d); } catch (e) { if (e !== TIMEOUT) throw e; break; }
     }
-    // hard: iterative deepening negamax with alpha-beta, cut by a time budget
-    const deadline = Date.now() + (budgetMs || 800);
-    const TIMEOUT = {};
-    const K = 16;
-    function search(s, depth, alpha, beta) {
-      // an over state keeps the last mover in turn: the value is for the player who would move next
-      if (s.over) return evalTerminal(s, 1 - s.turn);
-      if (depth === 0) return evalFor(s, s.turn);
-      if (Date.now() > deadline) throw TIMEOUT;
-      let moves = ordered(s);
-      if (moves.length > K && depth > 1) moves = moves.slice(0, K);
-      let best = -Infinity;
-      for (const mv of moves) {
-        const v = -search(play(s, mv), depth - 1, -beta, -alpha);
-        if (v > best) best = v;
-        if (best > alpha) alpha = best;
-        if (alpha >= beta) break;
-      }
-      return best;
-    }
-    let bestMove = L[Math.floor(rand() * L.length)];
-    for (let depth = 1; depth <= 3; depth++) {
-      try {
-        let best = -Infinity, pick = null;
-        for (const mv of ordered(st)) {
-          const v = -search(play(st, mv), depth - 1, -Infinity, Infinity);
-          if (v > best) { best = v; pick = mv; }
-        }
-        if (pick) bestMove = pick;
-      } catch (e) { if (e !== TIMEOUT) throw e; break; }
-    }
-    return bestMove;
+    return bestMove || L[Math.floor(rand() * L.length)];
   }
-  return { N, EMIT, GATE, PILLAR, SUPPLY, STONES, MAXMOVES, WIN, STONE, DR, DC, newGame, trace, resolve, legal, isLegal, play, aiPick, evalFor, owner, kindOf };
+  return { N, NN, LASER, LDIR, MAXMOVES, DX, DY, newGame, trace, legal, isLegal, play, aiPick, evalFor, owner, kindOf, isCrown, isBlocker, isMirror, crownAt };
 }
 /* END ENGINE */
 </script>
@@ -287,26 +250,20 @@ function MirrorsGame(rng) {
   <div class="game" id="game">
     <div class="seat-bar" id="barTop">
       <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
-      <div class="count" id="cntTop">0</div>
+      <div class="count" id="cntTop"></div>
     </div>
     <div class="caps"><b id="mainCap"></b><span id="mainHint"></span></div>
     <div class="board-wrap" id="boardWrap">
       <svg id="board" viewBox="0 0 400 400" role="img" aria-label="거울 광선 판" tabindex="0"></svg>
-      <div id="pick" hidden>
-        <button type="button" data-k="/" aria-label="/ 거울 놓기">/</button>
-        <button type="button" data-k="\" aria-label="＼ 거울 놓기">＼</button>
-      </div>
     </div>
     <div class="seat-bar" id="barBot">
       <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
-      <div class="count" id="cntBot">0</div>
+      <div class="count" id="cntBot"></div>
     </div>
-    <div class="tray" id="tray" hidden>
-      <div class="tr-list" id="trayRows"></div>
-      <div class="tray-tools">
-        <div class="seg" id="toolSeg"><button type="button" data-v="m" id="toolM" aria-pressed="true">거울</button><button type="button" data-v="s" id="toolS" aria-pressed="false">돌</button></div>
-      </div>
-      <p class="dock-hint">빈 칸을 누르면 / 또는 ＼ 를 고를 수 있어요. 내 거울을 누르면 뒤집혀요.</p>
+    <div class="row act" id="act" hidden>
+      <button class="btn" id="rotBtn" type="button">↻ 거울 돌리기</button>
+      <button class="btn primary" id="okBtn" type="button">두기</button>
+      <button class="btn" id="cancelBtn" type="button">취소</button>
     </div>
     <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
   </div>
@@ -316,7 +273,7 @@ function MirrorsGame(rng) {
       <div class="row play-only"><button class="btn grow" id="newBtn">새 게임</button></div>
       <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
         <div class="seg" id="levelSeg"><button type="button" data-v="easy">쉬움</button><button type="button" data-v="normal">보통</button><button type="button" data-v="hard">어려움</button></div></div>
-      <p class="dock-hint setup-only">3점을 먼저 얻으면 이겨요. 60수 안에 끝나지 않으면 점수가 높은 쪽이 이겨요.</p>
+      <p class="dock-hint setup-only">한 수에 말 한 칸을 옮기거나 거울을 돌려요. 빛이 상대 왕관에 닿으면 이겨요. 내 수로 내 왕관에 빛이 닿으면 져요.</p>
       <p class="setup-note setup-only" id="setupNote" hidden></p>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
@@ -330,11 +287,11 @@ function MirrorsGame(rng) {
     </section>
     <details class="panel help"><summary>게임 방법</summary>
       <ol class="steps">
-        <li><svg viewBox="0 0 100 100" role="img" aria-label="거울 놓기"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><g stroke="var(--line)" stroke-width="1"><path d="M10 30h80M10 50h80M10 70h80M30 10v80M50 10v80M70 10v80"/></g><circle cx="50" cy="50" r="14" fill="none" stroke="var(--p1)" stroke-width="2.6"/><path d="M42 58L58 42" stroke="var(--ink)" stroke-width="4.5" stroke-linecap="round"/></svg><span>빈 칸에 거울 / 또는 ＼ 를 놓아요. 고리 색이 주인 색이에요.</span></li>
-        <li><svg viewBox="0 0 100 100" role="img" aria-label="빛이 90도 꺾임"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M50 92L50 50L94 50" fill="none" stroke="var(--p1)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="50" cy="50" r="14" fill="none" stroke="var(--p1)" stroke-width="2.6"/><path d="M42 58L58 42" stroke="var(--ink)" stroke-width="4.5" stroke-linecap="round"/><circle cx="50" cy="92" r="5" fill="var(--p1)"/></svg><span>거울에 닿은 빛은 90도로 꺾여요.</span></li>
-        <li><svg viewBox="0 0 100 100" role="img" aria-label="돌이 빛을 막음"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M50 92L50 42" stroke="var(--p1)" stroke-width="4" stroke-linecap="round"/><rect x="36" y="20" width="28" height="22" rx="4" fill="#5a6478"/><circle cx="50" cy="92" r="5" fill="var(--p1)"/></svg><span>돌과 가운데 기둥은 빛을 막아요. 돌은 한 판에 3개까지예요.</span></li>
-        <li><svg viewBox="0 0 100 100" role="img" aria-label="골로 나가면 1점"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><rect x="42" y="0" width="16" height="6" rx="2" fill="var(--p1)"/><path d="M50 92L50 6" stroke="var(--p1)" stroke-width="4" stroke-linecap="round"/><text x="70" y="52" font-size="20" font-weight="800" fill="var(--p1)" font-family="system-ui, sans-serif">+1</text></svg><span>빛이 맞은편 가장자리 가운데로 나가면 1점. 그 빛이 닿은 거울은 주인에게 돌아가요.</span></li>
-        <li><svg viewBox="0 0 100 100" role="img" aria-label="되돌아오면 상대 1점"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M50 92V20H82V92H50" fill="none" stroke="var(--p1)" stroke-width="4" stroke-linejoin="round"/><circle cx="50" cy="92" r="5" fill="var(--p1)"/><text x="14" y="52" font-size="20" font-weight="800" fill="var(--p2)" font-family="system-ui, sans-serif">+1</text></svg><span>내 발사대로 빛이 되돌아오면 상대가 1점을 얻어요.</span></li>
+        <li><svg viewBox="0 0 100 100" role="img" aria-label="거울은 빛을 90도로 꺾음"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M50 92V50L92 8" fill="none" stroke="var(--p1)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 42L58 58" stroke="var(--ink)" stroke-width="4.5" stroke-linecap="round"/><circle cx="50" cy="50" r="12" fill="none" stroke="var(--p1)" stroke-width="2.4"/></svg><span>거울은 빛을 90도로 꺾어요. 한 칸에 한 거울이고 양면이 모두 반사해요.</span></li>
+        <li><svg viewBox="0 0 100 100" role="img" aria-label="돌과 왕관이 빛을 막음"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M50 92V42" stroke="var(--p1)" stroke-width="4" stroke-linecap="round"/><rect x="36" y="22" width="28" height="22" rx="4" fill="#5a6478"/></svg><span>돌은 빛을 막아요. 빛이 돌에 닿으면 거기서 끝나요.</span></li>
+        <li><svg viewBox="0 0 100 100" role="img" aria-label="한 수는 말 한 칸 이동 또는 거울 돌리기"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><rect x="20" y="58" width="22" height="22" rx="4" fill="#5a6478"/><path d="M58 40 L80 40" stroke="var(--p1)" stroke-width="3" stroke-dasharray="5 4"/><path d="M74 34L82 40L74 46" fill="none" stroke="var(--p1)" stroke-width="3"/></svg><span>한 수에 내 돌, 거울, 왕관 중 하나를 한 칸 옮기거나 거울 하나를 돌려요.</span></li>
+        <li><svg viewBox="0 0 100 100" role="img" aria-label="상대 왕관에 빛이 닿으면 승리"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M50 92V10" stroke="var(--p1)" stroke-width="4" stroke-linecap="round"/><path d="M34 62l4-12 6 6 6-10 6 10 6-6 4 12z" fill="var(--p2)"/></svg><span>빛이 상대 왕관에 닿으면 이겨요.</span></li>
+        <li><svg viewBox="0 0 100 100" role="img" aria-label="내 빛이 내 왕관에 닿으면 패배"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M50 92V10" stroke="var(--p2)" stroke-width="4" stroke-linecap="round"/><path d="M34 62l4-12 6 6 6-10 6 10 6-6 4 12z" fill="var(--p1)"/></svg><span>내 수 때문에 내 왕관에 빛이 닿으면 내가 져요. 왕관을 노출하지 마세요.</span></li>
       </ol>
     </details>
   </aside>
@@ -345,18 +302,19 @@ function MirrorsGame(rng) {
 const $ = id => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem('mir-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('mir-' + k, v); } catch {} } };
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-const NS = 'http://www.w3.org/2000/svg', VB = 400, M = 20, CS = 40, COLS = 'ABCDEFGHI';
+const NS = 'http://www.w3.org/2000/svg', VB = 400, M = 20, CS = 45, COLS = 'ABCDEFGH';
 const GM = MirrorsGame();
-const { N, EMIT, GATE, PILLAR, SUPPLY, STONES, MAXMOVES } = GM;
+const { N, NN, LASER, LDIR, DX, DY } = GM;
 const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const PIECE = v => (GM.isCrown(v) ? '왕관' : GM.isBlocker(v) ? '돌' : '거울');
 
 let mode = store.get('mode', 'ai') === 'local' ? 'local' : 'ai';
 let level = store.get('level', 'normal'); if (!LEVEL_NAME[level]) level = 'normal';
 let phase = 'setup';                  // setup | play | over
-let hist = [GM.newGame()];            // states of the live game, hist[k] = after k moves
+let hist = [GM.newGame()];            // hist[k] = state after k moves
 let view = null;                      // { hist, n, replay } while looking back at a game
 let busy = false, asking = false, gen = 0, note = '', noteTimer = 0;
-let tool = 'm', pick = -1, pk = '/', hv = -1, kc = 67, gameStart = 0;
+let sel = -1, pend = null, hv = -1, kc = 36, gameStart = 0;
 
 const nameOf = p => mode === 'ai' ? (p === 0 ? '나' : 'AI') : (p === 0 ? '1P' : '2P');
 const coord = i => COLS[i % N] + ((i / N | 0) + 1);
@@ -371,25 +329,26 @@ function mirrorLine(parent, i, k, cls) {
   const [x, y] = XY(i), h = CS * 0.3;
   return svgEl('path', { class: cls, d: k === '/' ? `M${x - h} ${y + h}L${x + h} ${y - h}` : `M${x - h} ${y - h}L${x + h} ${y + h}` }, parent);
 }
-function mirrorAt(parent, v, i, cls) {
-  const [x, y] = XY(i), p = GM.owner(v);
-  svgEl('circle', { cx: x, cy: y, r: CS * 0.42, class: 'ring p' + p }, parent);
-  mirrorLine(parent, i, GM.kindOf(v), 'mline');
+function crownAt(parent, i, p) {
+  const [x, y] = XY(i), s = CS * 0.36;
+  svgEl('path', { class: 'crown p' + p, d: `M${x - s} ${y + s * 0.6}L${x - s} ${y - s * 0.2}L${x - s * 0.4} ${y + s * 0.2}L${x} ${y - s * 0.8}L${x + s * 0.4} ${y + s * 0.2}L${x + s} ${y - s * 0.2}L${x + s} ${y + s * 0.6}Z` }, parent);
 }
-// the beam as points: emitter centre, every cell it crossed, then a stub out of the board (or up to the stone)
+// the beam as points: laser centre, every cell it passed, then the stop cell or a stub out of the board
 function beamPts(t, p) {
-  const pts = [XY(EMIT[p])];
+  const pts = [XY(LASER[p])];
   for (const i of t.path) pts.push(XY(i));
-  let dx = 0, dy = p === 0 ? -1 : 1;
-  if (t.path.length) { const a = pts[pts.length - 2], b = pts[pts.length - 1]; dx = Math.sign(b[0] - a[0]); dy = Math.sign(b[1] - a[1]); }
-  const L = pts[pts.length - 1];
-  if (t.end === 'exit' || t.end === 'gate') pts.push([L[0] + dx * (CS * 0.5 + M * 0.5), L[1] + dy * (CS * 0.5 + M * 0.5)]);
-  else if (t.end === 'stone') pts.push([L[0] + dx * CS * 0.5, L[1] + dy * CS * 0.5]);
+  if (t.stop >= 0) pts.push(XY(t.stop));
+  else {
+    const L = pts[pts.length - 1];
+    let dx = DX[LDIR[p]], dy = DY[LDIR[p]];
+    if (pts.length > 1) { const a = pts[pts.length - 2]; dx = Math.sign(L[0] - a[0]); dy = Math.sign(L[1] - a[1]); }
+    pts.push([L[0] + dx * CS * 0.6, L[1] + dy * CS * 0.6]);
+  }
   return pts;
 }
 const pathD = pts => 'M' + pts.map(q => q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join('L');
 
-// s: state to show. o: { fresh (just played), prev (state before), pv ({pv, i}) preview, cursor }
+// s: state to show. o: { fresh, prev, pv (ghost state), cursor, sel, targets }
 function drawBoard(svg, s, o) {
   svg.textContent = '';
   const defs = svgEl('defs', {}, svg);
@@ -403,33 +362,43 @@ function drawBoard(svg, s, o) {
     svgEl('line', { x1: M, y1: q, x2: M + N * CS, y2: q, class: 'gl' }, g);
     svgEl('line', { x1: q, y1: M, x2: q, y2: M + N * CS, class: 'gl' }, g);
   }
-  // gates sit just outside the edge, in the colour of the player who scores there
-  svgEl('rect', { x: M + 4 * CS + CS * 0.2, y: M - 16, width: CS * 0.6, height: 8, rx: 3, class: 'gate p0' }, g);
-  svgEl('rect', { x: M + 4 * CS + CS * 0.2, y: M + N * CS + 8, width: CS * 0.6, height: 8, rx: 3, class: 'gate p1' }, g);
+  const cellRect = (i, cls, parent) => { const [x, y] = XY(i); return svgEl('rect', { x: x - CS / 2 + 3, y: y - CS / 2 + 3, width: CS - 6, height: CS - 6, rx: 6, class: cls }, parent); };
   const lm = s.moves.length ? s.moves[s.moves.length - 1] : null;
-  if (lm && lm.i !== undefined) { const [x, y] = XY(lm.i); svgEl('rect', { x: x - CS / 2 + 2, y: y - CS / 2 + 2, width: CS - 4, height: CS - 4, rx: 6, class: 'last' }, g); }
-  if (o.cursor != null && o.cursor >= 0 && document.activeElement === svg) { const [x, y] = XY(o.cursor); svgEl('rect', { x: x - CS / 2 + 3, y: y - CS / 2 + 3, width: CS - 6, height: CS - 6, rx: 6, class: 'kcur' }, g); }
-  // mirrors and stones
-  for (let i = 0; i < N * N; i++) {
+  if (lm && lm.t === 'mv') { cellRect(lm.f, 'last', g); cellRect(lm.to, 'last', g); }
+  if (lm && lm.t === 'rot') cellRect(lm.i, 'last', g);
+  if (o.cursor != null && o.cursor >= 0 && document.activeElement === svg) cellRect(o.cursor, 'kcur', g);
+  // lasers: a lamp on the edge cell of each side
+  for (const p of [0, 1]) { const [x, y] = XY(LASER[p]); svgEl('circle', { cx: x, cy: y, r: CS * 0.27, class: 'lamp p' + p }, g); }
+  // pieces
+  for (let i = 0; i < NN; i++) {
     const v = s.cells[i];
-    if (v >= 2) mirrorAt(svgEl('g', {}, g), v, i);
-    else if (v === GM.STONE) {
-      const [x, y] = XY(i), sz = CS * 0.72;
-      svgEl('rect', { x: x - sz / 2, y: y - sz / 2, width: sz, height: sz, rx: 5, class: i === PILLAR ? 'pillar' : 'stone' }, g);
+    if (!v) continue;
+    const grp = svgEl('g', {}, g);
+    if (GM.isCrown(v)) {
+      const [x, y] = XY(i);
+      svgEl('circle', { cx: x, cy: y, r: CS * 0.42, class: 'ring p' + (v - 3) }, grp);
+      crownAt(grp, i, v - 3);
+    } else if (GM.isBlocker(v)) {
+      const [x, y] = XY(i), sz = CS * 0.66;
+      svgEl('rect', { x: x - sz / 2, y: y - sz / 2, width: sz, height: sz, rx: 5, class: 'stone' }, grp);
+    } else {
+      const p = GM.owner(v);
+      svgEl('circle', { cx: XY(i)[0], cy: XY(i)[1], r: CS * 0.42, class: 'ring p' + p }, grp);
+      mirrorLine(grp, i, GM.kindOf(v), 'mline');
     }
   }
-  // mirrors returned by the last move fade out
-  if (o.fresh && o.prev && s.events.length) {
-    const vg = svgEl('g', { class: 'vanish' }, g);
-    for (const e of s.events) for (const i of e.cleared) mirrorAt(vg, o.prev.cells[i], i);
+  // the crown that a beam reaches is marked
+  for (const p of [0, 1]) { const t = s.beams ? s.beams[p] : null; if (t && t.hit >= 0) { const c = GM.crownAt(s.cells, t.hit); if (c >= 0) cellRect(c, 'doomed', g); } }
+  // selection and destinations of the chosen piece
+  if (o.sel != null && o.sel >= 0) {
+    const [x, y] = XY(o.sel);
+    svgEl('circle', { cx: x, cy: y, r: CS * 0.46, class: 'sel' }, g);
+    for (const i of o.targets || []) { const [tx, ty] = XY(i); svgEl('circle', { cx: tx, cy: ty, r: 7, class: 'dotT' }, g); }
   }
-  // preview of the move under the pointer or the open pick
+  // ghost: the position after the pending or hovered move
   if (o.pv) {
-    const { pv, i } = o.pv, pg = svgEl('g', { class: 'ghost' }, g);
-    for (const e of pv.events) for (const j of e.cleared) { const [x, y] = XY(j); svgEl('rect', { x: x - CS / 2 + 3, y: y - CS / 2 + 3, width: CS - 6, height: CS - 6, rx: 6, class: 'doomed' }, pg); }
-    const v = pv.cells[i];
-    if (v >= 2) { const [x, y] = XY(i); svgEl('circle', { cx: x, cy: y, r: CS * 0.42, class: 'ghost-ring' }, pg); mirrorLine(pg, i, GM.kindOf(v), 'mline'); }
-    const B = pv.beams;
+    const pg = svgEl('g', { class: 'ghost' }, g);
+    const B = o.pv.beams;
     for (const p of [0, 1]) svgEl('path', { d: pathD(beamPts(B[p], p)), class: 'beam-ghost p' + p }, pg);
   }
   // beams: glow + core, drawn in on a fresh move
@@ -439,8 +408,6 @@ function drawBoard(svg, s, o) {
     svgEl('path', { d, pathLength: 1, class: 'beam-glow p' + p + cls }, g);
     svgEl('path', { d, pathLength: 1, class: 'beam p' + p + cls }, g);
   }
-  for (const p of [0, 1]) { const [x, y] = XY(EMIT[p]); svgEl('circle', { cx: x, cy: y, r: CS * 0.26, class: 'lamp p' + p }, g); }
-  if (o.fresh) for (const e of s.events) { const [x, y] = XY(GATE[e.by]); const t = svgEl('text', { x, y, class: 'pop p' + e.by }, g); t.textContent = '+1'; }
 }
 
 // ---------- input helpers ----------
@@ -450,44 +417,44 @@ function cellFrom(ev) {
   const c = Math.floor((x - M) / CS), r = Math.floor((y - M) / CS);
   return r >= 0 && c >= 0 && r < N && c < N ? r * N + c : -1;
 }
-// preview: the picked (or hovered) empty cell with the chosen kind, or the own mirror that a tap would flip
+function legalTo(s, f, t) { return GM.legal(s).find(m => m.t === 'mv' && m.f === f && m.to === t) || null; }
+function targetsOf(s, f) { return f < 0 ? [] : GM.legal(s).filter(m => m.t === 'mv' && m.f === f).map(m => m.to); }
+// ghost: the pending move, or a hovered legal destination of the selected piece
 function previewFor() {
-  if (!canAct() || tool !== 'm') return null;
-  const i = pick >= 0 ? pick : hv;
-  if (i < 0) return null;
-  const s = hist[hist.length - 1], v = s.cells[i];
-  let mv = null;
-  if (v === 0 && i !== EMIT[0] && i !== EMIT[1]) mv = { t: 'm', i, k: pk };
-  else if (v >= 2 && GM.owner(v) === s.turn) mv = { t: 'r', i };
+  if (!canAct()) return null;
+  const s = hist[hist.length - 1];
+  let mv = pend ? pend.mv : null;
+  if (!mv && sel >= 0 && hv >= 0 && hv !== sel) mv = legalTo(s, sel, hv);
   const pv = mv && GM.play(s, mv);
-  return pv ? { pv, i } : null;
+  return pv ? { pv } : null;
 }
 function hint() {
   if (view) return view.replay ? '기록을 넘겨 보고 있어요' : '지난 수를 보고 있어요';
-  if (phase === 'setup') return '시작하면 빛을 쏘아 골에 보내요';
+  if (phase === 'setup') return '시작하면 빛이 쏘아져요';
   if (phase === 'over') return '빛이 닿은 길을 확인하세요';
-  if (tool === 's') return '빈 칸을 눌러 돌을 놓아요';
-  return canAct() ? '빈 칸을 눌러 거울을 놓아요' : 'AI가 생각 중이에요';
+  if (pend) return '두기를 누르면 그 수로 둬요';
+  if (sel >= 0) return '점선 칸으로 옮기거나 거울을 돌려요';
+  return canAct() ? '내 말을 눌러 고르세요' : 'AI가 생각 중이에요';
 }
 function say(t) { note = t; render(); const my = gen; clearTimeout(noteTimer); noteTimer = setTimeout(() => { if (my === gen && note === t) { note = ''; render(); } }, 1600); }
 
 // ---------- moves ----------
 function moveText(st) {
   const mv = st.moves[st.moves.length - 1];
-  let t = mv.t === 'm' ? (mv.k === '\\' ? '＼' : '/') + ' ' + coord(mv.i) : mv.t === 'r' ? '↻ ' + coord(mv.i) : mv.t === 's' ? '■ ' + coord(mv.i) : '패스';
-  for (const e of st.events) t += ' +1';
-  return t;
+  if (mv.t === 'mv') return coord(mv.f) + ' → ' + coord(mv.to);
+  if (mv.t === 'rot') return '↻ ' + coord(mv.i);
+  return '패스';
 }
 function doMove(mv) {
   const s = hist[hist.length - 1], n = GM.play(s, mv);
-  if (!n) { say(mv.t === 's' ? '돌은 3개까지 놓을 수 있어요' : mv.t === 'm' ? '거울이 모두 나갔어요' : '거울을 놓을 수 없어요'); return; }
-  pick = -1; hv = -1; hist.push(n); busy = false;
+  if (!n) { say('그 수는 둘 수 없어요'); return; }
+  sel = -1; pend = null; hv = -1; hist.push(n); busy = false;
   if (n.over) finish();
   render({ fresh: true });
   if (phase === 'play' && mode === 'ai' && !n.over && n.turn === 1) aiTurn(600);
 }
 function aiTurn(delay) {
-  const my = gen; busy = true; updateBars(shown()); updateStatus(shown());   // no board redraw: the last move's beams keep their animation
+  const my = gen; busy = true; updateBars(shown()); updateStatus(shown());
   setTimeout(() => {
     if (my !== gen || phase !== 'play' || view) { busy = false; return; }
     const s = hist[hist.length - 1];
@@ -497,17 +464,31 @@ function aiTurn(delay) {
     doMove(mv);
   }, delay);
 }
+// tap a piece to select it; tap a destination to preview it; tap the same destination again (or 두기) to play it
 function clickCell(i) {
   if (i < 0) return;
-  pick = -1;
   if (!canAct()) { render(); return; }
   const s = hist[hist.length - 1];
-  if (tool === 's') { doMove({ t: 's', i }); return; }
-  if (i === EMIT[0] || i === EMIT[1]) return say('발사대 칸에는 놓을 수 없어요');
-  const v = s.cells[i];
-  if (v >= 2) return GM.owner(v) === s.turn ? doMove({ t: 'r', i }) : say('상대 거울이에요');
-  if (v === GM.STONE) return say('돌이 있는 칸이에요');
-  pick = i; render();
+  if (pend) {
+    if (pend.mv.t === 'mv' && i === pend.mv.to) return doMove(pend.mv);
+    pend = null;
+  }
+  const v = s.cells[i], own = v !== 0 && GM.owner(v) === s.turn;
+  if (sel >= 0) {
+    if (i === sel) { sel = -1; return render(); }
+    if (own) { sel = i; return render(); }
+    const mv = legalTo(s, sel, i);
+    if (mv) { pend = { mv }; return render(); }
+    return say('거기로는 옮길 수 없어요');
+  }
+  if (own) { sel = i; return render(); }
+  if (v) say('상대 말이에요'); else say('먼저 내 말을 고르세요');
+}
+function rotatePending() {
+  if (!canAct() || sel < 0) return;
+  const s = hist[hist.length - 1];
+  if (!GM.isMirror(s.cells[sel]) || GM.owner(s.cells[sel]) !== s.turn) return;
+  pend = { mv: { t: 'rot', i: sel } }; render();
 }
 function finish() {
   phase = 'over'; saveRecord(); renderRecords();
@@ -515,20 +496,21 @@ function finish() {
 function resultText(s) {
   const w = s.winner;
   const who = mode === 'ai' ? (w === 0 ? '이겼어요!' : w === 1 ? 'AI 승리' : '무승부') : (w === 0 ? '1P 승리' : w === 1 ? '2P 승리' : '무승부');
-  return who + ' · ' + (s.reason === 'limit' ? '60수 끝' : '3점 먼저');
+  const why = s.reason === 'crown' ? '상대 왕관을 맞혔어요' : s.reason === 'exposed' ? '내 왕관이 빛에 노출됐어요' : '120수 끝 · 빛이 더 가까이 간 쪽';
+  return who + ' · ' + why;
 }
 
 // ---------- game flow ----------
 function setSetupNote(t) { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
 function toSetup() {
-  gen++; phase = 'setup'; hist = [GM.newGame()]; view = null; busy = false; asking = false; pick = -1; note = ''; tool = 'm';
+  gen++; phase = 'setup'; hist = [GM.newGame()]; view = null; busy = false; asking = false; sel = -1; pend = null; note = '';
   setSetupNote('');
   Setup.enter(() => { syncControls(); render(); });
 }
 function startNew() { setSetupNote(''); Setup.leave(beginGame); }
 function beginGame() {
   document.body.classList.remove('setup');
-  gen++; phase = 'play'; hist = [GM.newGame()]; view = null; busy = false; asking = false; pick = -1; note = ''; tool = 'm';
+  gen++; phase = 'play'; hist = [GM.newGame()]; view = null; busy = false; asking = false; sel = -1; pend = null; note = '';
   gameStart = Date.now();
   render();
 }
@@ -564,7 +546,7 @@ function replayStates(moves) {
 }
 function openReplay(rec) {
   document.body.classList.remove('setup');
-  gen++; busy = false; asking = false; pick = -1;
+  gen++; busy = false; asking = false; sel = -1; pend = null;
   const hs = replayStates(rec.moves);
   view = { hist: hs, n: hs.length - 1, replay: true };
   render();
@@ -596,22 +578,22 @@ function render(o) {
   o = o || {};
   const h = H(), s = shown(), setupOn = phase === 'setup' && !view, act = canAct();
   const idx = view ? view.n : h.length - 1;
+  const cur = hist[hist.length - 1];
   document.body.classList.toggle('placing', act);
   document.body.classList.toggle('viewing', !!view);
   document.body.classList.toggle('over', phase === 'over' && !view);
-  drawBoard($('board'), s, { fresh: !!o.fresh && !view, prev: idx > 0 ? h[idx - 1] : null, pv: previewFor(), cursor: kc });
-  $('mainCap').textContent = setupOn ? '' : '9×9 바다';
+  const targets = act && sel >= 0 ? targetsOf(cur, sel) : [];
+  const pvo = previewFor();
+  drawBoard($('board'), s, { fresh: !!o.fresh && !view, pv: pvo && pvo.pv, cursor: kc, sel: act ? sel : -1, targets });
+  $('mainCap').textContent = setupOn ? '' : '8×8 · 왕관을 먼저 맞히면 이겨요';
   $('mainHint').textContent = hint();
-  $('tray').hidden = setupOn || !!view || phase !== 'play';
-  const pk_ = $('pick');
-  pk_.hidden = !(pick >= 0 && act);
-  if (!pk_.hidden) {
-    const [x, y] = XY(pick);
-    pk_.style.left = `clamp(60px, ${x / VB * 100}%, calc(100% - 60px))`;
-    pk_.style.top = `clamp(30px, ${y / VB * 100}%, calc(100% - 30px))`;
-    for (const b of pk_.children) b.setAttribute('aria-pressed', String(b.dataset.k === pk));
-  }
-  updateBars(s); updateStatus(s); updateTray(s); renderMoves(h, idx);
+  const bar = $('act');
+  bar.hidden = !(phase === 'play' && !view);
+  const rot = act && sel >= 0 && GM.isMirror(cur.cells[sel]) && GM.owner(cur.cells[sel]) === cur.turn && !pend;
+  $('rotBtn').disabled = !rot;
+  $('okBtn').disabled = !(act && pend);
+  $('cancelBtn').disabled = !(act && (pend || sel >= 0));
+  updateBars(s); updateStatus(s); renderMoves(h, idx);
 }
 function updateBars(s) {
   for (const [key, p] of [['Top', 1], ['Bot', 0]]) {
@@ -620,7 +602,6 @@ function updateBars(s) {
     const thinking = active && mode === 'ai' && p === 1 && busy;
     const won = phase === 'over' && !view && s.winner === p;
     $('bar' + key).className = 'seat-bar s' + p + (active ? ' active' : '') + (thinking ? ' thinking' : '') + (won ? ' won' : '');
-    $('cnt' + key).textContent = s.score[p];
     $('name' + key).textContent = nameOf(p);
     const sub = $('sub' + key); sub.hidden = !(mode === 'ai' && p === 1); sub.textContent = LEVEL_NAME[level];
     $('state' + key).textContent = won ? '승리' : thinking ? '생각 중' : active ? '차례' : '';
@@ -653,23 +634,6 @@ function updateStatus(s) {
   } else t.textContent = '';
 }
 function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
-function updateTray(s) {
-  const box = $('trayRows'); box.textContent = '';
-  const row = (label, n, total, cls) => {
-    const r = document.createElement('div'); r.className = 'tr-row';
-    const nm = document.createElement('span'); nm.className = 'tr-name'; nm.textContent = label;
-    const pips = document.createElement('span'); pips.className = 'pips';
-    for (let k = 0; k < total; k++) { const pip = document.createElement('i'); pip.className = 'pip ' + cls + (k < n ? ' on' : ''); pips.append(pip); }
-    const num = document.createElement('b'); num.textContent = String(n);
-    r.append(nm, pips, num); box.append(r);
-  };
-  row(nameOf(0), s.supply[0], SUPPLY, 'p0');
-  row(nameOf(1), s.supply[1], SUPPLY, 'p1');
-  row('돌', STONES - s.stones, STONES, 's');
-  $('toolM').setAttribute('aria-pressed', String(tool === 'm'));
-  $('toolS').setAttribute('aria-pressed', String(tool === 's'));
-  $('toolS').disabled = s.stones >= STONES;
-}
 function renderMoves(h, cur) {
   $('moveCount').textContent = h.length > 1 ? (view ? `${cur} / ${h.length - 1}` : `${h.length - 1}수`) : '';
   MoveList.render($('moveList'), h.slice(1), (st, i) => ({ t: moveText(st), side: h[i].turn === 0 ? 'b' : 'w' }), cur, showAt);
@@ -683,20 +647,16 @@ function setMode(v) { if (v === mode) return; askNew(() => { mode = v; store.set
 
 // ---------- input ----------
 const board = $('board');
-board.addEventListener('click', ev => { if (!view) clickCell(cellFrom(ev)); });
+board.addEventListener('click', ev => { if (!view) { const i = cellFrom(ev); kc = i >= 0 ? i : kc; clickCell(i); } });
 board.addEventListener('pointermove', ev => {
-  if (ev.pointerType === 'touch' || pick >= 0) return;
+  if (ev.pointerType === 'touch') return;
   const i = cellFrom(ev);
-  if (i !== hv) { hv = i; render(); }
+  if (i !== hv) { hv = i; if (sel >= 0 && !pend) render(); }
 });
-board.addEventListener('pointerleave', () => { if (hv >= 0 && pick < 0) { hv = -1; render(); } });
-addEventListener('pointerdown', ev => { if (pick >= 0 && !ev.target.closest('#pick') && ev.target.id !== 'board') { pick = -1; render(); } });
-for (const b of $('pick').children) {
-  b.addEventListener('pointerenter', () => { if (pk !== b.dataset.k) { pk = b.dataset.k; render(); } });
-  b.addEventListener('focus', () => { pk = b.dataset.k; render(); });
-  b.addEventListener('click', () => { const i = pick; pk = b.dataset.k; pick = -1; if (i >= 0) doMove({ t: 'm', i, k: pk }); });
-}
-for (const b of $('toolSeg').children) b.addEventListener('click', () => { if (!b.disabled) { tool = b.dataset.v; pick = -1; render(); } });
+board.addEventListener('pointerleave', () => { if (hv >= 0) { hv = -1; if (sel >= 0 && !pend) render(); } });
+$('rotBtn').onclick = rotatePending;
+$('okBtn').onclick = () => { if (pend) doMove(pend.mv); };
+$('cancelBtn').onclick = () => { if (pend) pend = null; else sel = -1; render(); };
 for (const b of $('levelSeg').children) b.addEventListener('click', () => { level = b.dataset.v; store.set('level', level); syncControls(); });
 $('tabAi').onclick = () => setMode('ai');
 $('tabLocal').onclick = () => setMode('local');
@@ -704,7 +664,7 @@ $('startBtn').onclick = startNew;
 $('newBtn').onclick = () => askNew();
 addEventListener('keydown', e => {
   if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
-  if (e.key === 'Escape' && pick >= 0) { pick = -1; render(); return; }
+  if (e.key === 'Escape' && (sel >= 0 || pend)) { if (pend) pend = null; else sel = -1; render(); return; }
   if (view || phase === 'over') {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
     const hs = H(), last = hs.length - 1, cur = view ? view.n : last;
@@ -719,6 +679,7 @@ addEventListener('keydown', e => {
       const r = Math.max(0, Math.min(N - 1, ((kc / N) | 0) + D[0])), c = Math.max(0, Math.min(N - 1, kc % N + D[1]));
       kc = r * N + c; render();
     } else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); clickCell(kc); }
+    else if (e.key === 'r' || e.key === 'R') { rotatePending(); }
   }
 });
 addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
