@@ -49,6 +49,8 @@
 .fan .fc .c3 { filter: drop-shadow(0 1px 2px rgb(0 0 0 / .3)); }
 
 #hand { position: relative; margin-top: 2px; }
+.hand-tools { margin-top: 6px; }
+.hand-tools .btn { flex: 1; min-width: 0; min-height: 44px; white-space: nowrap; padding: 0 8px; }
 #hand .hc { position: absolute; bottom: 0; display: block; width: var(--hcw); transform: translateY(var(--y)) rotate(var(--r)); transform-origin: 50% 100%; transition: transform .26s var(--ease-out); }
 #hand .hc.pick { transform: translateY(calc(var(--y) - 22px)) rotate(var(--r)) scale(1.05); }
 #hand .hc.fresh { animation: fresh .5s var(--ease-out) both; }
@@ -74,6 +76,9 @@ body.setup .seats, body.setup #hand { display: none; }
 .demo { margin: 0; padding: 6px; border-radius: 10px; background: var(--surface-2); }
 .demo svg { width: 100%; height: auto; display: block; }
 .demo figcaption { font-size: 12px; color: var(--dim); margin-top: 4px; line-height: 1.35; }
+/* tap targets: the status-line buttons and the per-page controls are at least 44px tall on phones */
+#statusBtns .btn, .status .btn, .hand-tools .btn { min-height: 44px; }
+@media (max-width: 560px) { header .hbtn.hbtn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; } }
 </style>
 </head>
 <body class="setup" style="--vt-icon: icon-oldmaid; --vt-title: title-oldmaid">
@@ -96,13 +101,19 @@ body.setup .seats, body.setup #hand { display: none; }
       <div class="count" id="cntBot">0</div>
     </div>
     <div id="hand" aria-label="내 손패"></div>
+    <div class="row play-only hand-tools">
+      <button class="btn" id="shufBtn">내 카드 섞기</button>
+      <button class="btn" id="oppShufBtn" title="내 차례에 뽑을 상대 카드를 섞어요. 한 판 2번, 한 차례 1번">상대 섞기 · 2회</button>
+    </div>
   </div>
 
   <aside class="rail">
     <section class="panel controls">
-      <div class="row play-only"><button class="btn grow" id="newBtn">새 게임</button><button class="btn grow" id="shufBtn">내 카드 섞기</button></div>
+      <div class="row play-only"><button class="btn grow" id="newBtn">새 게임</button></div>
       <div class="row setup-only" id="countRow"><span class="lbl">인원</span>
         <div class="seg" id="countSeg"><button data-v="2">2명</button><button data-v="3">3명</button><button data-v="4">4명</button><button data-v="5">5명</button></div></div>
+      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
     <section class="panel moves" aria-label="진행 기록">
@@ -115,13 +126,25 @@ body.setup .seats, body.setup #hand { display: none; }
     </section>
     <details class="panel help"><summary>게임 방법</summary>
       <div class="demos">
-        <figure class="demo"><svg viewBox="0 0 160 100" role="img" aria-label="같은 숫자 두 장을 짝으로 버린다"><rect width="160" height="100" rx="8" fill="#2f7354"/><rect x="14" y="20" width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="31" y="50" font-size="18" font-weight="700" text-anchor="middle" fill="#1d2029">8</text><text x="31" y="62" font-size="11" text-anchor="middle" fill="#1d2029">♠</text><rect x="58" y="20" width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="75" y="50" font-size="18" font-weight="700" text-anchor="middle" fill="#c8283f">8</text><text x="75" y="62" font-size="11" text-anchor="middle" fill="#c8283f">♥</text><path d="M100 44H122M116 38L122 44L116 50" fill="none" stroke="#f6c453" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><rect x="128" y="22" width="24" height="40" rx="5" fill="none" stroke="#f6c453" stroke-width="2" stroke-dasharray="4 3"/><text x="140" y="49" font-size="18" text-anchor="middle" fill="#f6c453">✓</text></svg><figcaption>같은 숫자 두 장은 바로 짝으로 버려요</figcaption></figure>
-        <figure class="demo"><svg viewBox="0 0 160 100" role="img" aria-label="뒷면 카드 한 장을 고른다"><rect width="160" height="100" rx="8" fill="#2f7354"/><rect x="10" y="32" width="30" height="42" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="25" y="58" font-size="16" font-weight="700" text-anchor="middle" fill="#1d2029">Q</text><rect x="74" y="36" width="24" height="36" rx="4" fill="#24406d" stroke="#8fa6cc"/><rect x="88" y="36" width="24" height="36" rx="4" fill="#24406d" stroke="#8fa6cc"/><rect x="102" y="36" width="24" height="36" rx="4" fill="#24406d" stroke="#8fa6cc"/><rect x="116" y="36" width="24" height="36" rx="4" fill="#24406d" stroke="#8fa6cc"/><rect x="80" y="14" width="24" height="36" rx="4" fill="#24406d" stroke="#ffe08a" stroke-width="2.5"/><path d="M68 62H48M54 56L48 62L54 68" fill="none" stroke="#ffe08a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><figcaption>다음 사람 카드 가운데 한 장을 골라요</figcaption></figure>
-        <figure class="demo"><svg viewBox="0 0 160 100" role="img" aria-label="뽑은 카드가 내 카드와 같은 숫자면 짝으로 버린다"><rect width="160" height="100" rx="8" fill="#2f7354"/><rect x="8" y="22" width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="25" y="52" font-size="18" font-weight="700" text-anchor="middle" fill="#c8283f">K</text><text x="25" y="64" font-size="11" text-anchor="middle" fill="#c8283f">♥</text><rect x="52" y="22" width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="69" y="52" font-size="18" font-weight="700" text-anchor="middle" fill="#1d2029">K</text><text x="69" y="64" font-size="11" text-anchor="middle" fill="#1d2029">♠</text><path d="M96 46H116M110 40L116 46L110 52" fill="none" stroke="#f6c453" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><rect x="120" y="22" width="32" height="48" rx="5" fill="none" stroke="#f6c453" stroke-width="2" stroke-dasharray="4 3"/><text x="136" y="52" font-size="16" text-anchor="middle" fill="#f6c453">✓</text></svg><figcaption>뽑은 카드가 내 카드와 짝이면 바로 버려요</figcaption></figure>
-        <figure class="demo"><svg viewBox="0 0 160 100" role="img" aria-label="조커는 짝이 없어서 마지막까지 남는다"><rect width="160" height="100" rx="8" fill="#2f7354"/><rect x="58" y="16" width="44" height="66" rx="6" fill="#fbfaf6" stroke="#b9bfca"/><path d="M68 56L70 34L78 46L80 28L82 46L90 34L92 56Q80 62 68 56Z" fill="#7a3fc4"/><circle cx="70" cy="30" r="3.2" fill="#f6c453"/><circle cx="92" cy="30" r="3.2" fill="#f6c453"/><circle cx="80" cy="24" r="3.2" fill="#f6c453"/><text x="80" y="74" font-size="8" font-weight="700" text-anchor="middle" fill="#7a3fc4">JOKER</text></svg><figcaption>조커는 짝이 없어서 끝까지 남아요</figcaption></figure>
+        <figure class="demo"><svg viewBox="0 0 160 100" role="img" aria-label="시계 방향으로 다음 사람 카드를 뽑는다"><rect width="160" height="100" rx="8" fill="#2f7354"/><circle cx="80" cy="22" r="11" fill="#fbfaf6"/><text x="80" y="26" font-size="9" font-weight="700" text-anchor="middle" fill="#1d2029">나</text><circle cx="128" cy="50" r="11" fill="#fbfaf6"/><text x="128" y="54" font-size="9" font-weight="700" text-anchor="middle" fill="#1d2029">민수</text><circle cx="80" cy="78" r="11" fill="#fbfaf6"/><text x="80" y="82" font-size="9" font-weight="700" text-anchor="middle" fill="#1d2029">지은</text><circle cx="32" cy="50" r="11" fill="#fbfaf6"/><text x="32" y="54" font-size="9" font-weight="700" text-anchor="middle" fill="#1d2029">현우</text><path d="M96 26Q124 30 122 40M116 38L122 40L120 46" fill="none" stroke="#f6c453" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M118 62Q102 78 92 80M94 74L92 80L98 80" fill="none" stroke="#f6c453" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><figcaption>차례는 시계 방향으로 돌아요</figcaption></figure>
+        <figure class="demo"><svg viewBox="0 0 160 100" role="img" aria-label="다음 사람의 뒷면 카드 한 장을 고른다"><rect width="160" height="100" rx="8" fill="#2f7354"/><rect x="10" y="32" width="30" height="42" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="25" y="58" font-size="16" font-weight="700" text-anchor="middle" fill="#1d2029">Q</text><rect x="74" y="36" width="24" height="36" rx="4" fill="#24406d" stroke="#8fa6cc"/><rect x="88" y="36" width="24" height="36" rx="4" fill="#24406d" stroke="#8fa6cc"/><rect x="102" y="36" width="24" height="36" rx="4" fill="#24406d" stroke="#8fa6cc"/><rect x="116" y="36" width="24" height="36" rx="4" fill="#24406d" stroke="#8fa6cc"/><rect x="80" y="14" width="24" height="36" rx="4" fill="#24406d" stroke="#ffe08a" stroke-width="2.5"/><path d="M68 62H48M54 56L48 62L54 68" fill="none" stroke="#ffe08a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><figcaption>다음 사람 뒷면 카드 한 장을 골라요</figcaption></figure>
+        <figure class="demo"><svg viewBox="0 0 160 100" role="img" aria-label="같은 숫자 두 장은 바로 짝으로 버린다"><rect width="160" height="100" rx="8" fill="#2f7354"/><rect x="14" y="20" width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="31" y="50" font-size="18" font-weight="700" text-anchor="middle" fill="#1d2029">8</text><text x="31" y="62" font-size="11" text-anchor="middle" fill="#1d2029">♠</text><rect x="58" y="20" width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="75" y="50" font-size="18" font-weight="700" text-anchor="middle" fill="#c8283f">8</text><text x="75" y="62" font-size="11" text-anchor="middle" fill="#c8283f">♥</text><path d="M100 44H122M116 38L122 44L116 50" fill="none" stroke="#f6c453" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><rect x="128" y="22" width="24" height="40" rx="5" fill="none" stroke="#f6c453" stroke-width="2" stroke-dasharray="4 3"/><text x="140" y="49" font-size="18" text-anchor="middle" fill="#f6c453">✓</text></svg><figcaption>뽑은 카드가 내 카드와 같은 숫자면 둘 다 버려요</figcaption></figure>
+        <figure class="demo"><svg viewBox="0 0 160 100" role="img" aria-label="조커는 짝이 없어서 마지막까지 남는다"><rect width="160" height="100" rx="8" fill="#2f7354"/><rect x="58" y="16" width="44" height="66" rx="6" fill="#fbfaf6" stroke="#b9bfca"/><path d="M68 56L70 34L78 46L80 28L82 46L90 34L92 56Q80 62 68 56Z" fill="#7a3fc4"/><circle cx="70" cy="30" r="3.2" fill="#f6c453"/><circle cx="92" cy="30" r="3.2" fill="#f6c453"/><circle cx="80" cy="24" r="3.2" fill="#f6c453"/><text x="80" y="74" font-size="8" font-weight="700" text-anchor="middle" fill="#7a3fc4">JOKER</text></svg><figcaption>조커는 짝이 없어서 버려지지 않아요</figcaption></figure>
+        <figure class="demo"><svg viewBox="0 0 160 100" role="img" aria-label="손패를 모두 버리면 탈출한다"><rect width="160" height="100" rx="8" fill="#2f7354"/><rect x="12" y="30" width="26" height="36" rx="4" fill="#fbfaf6" stroke="#b9bfca"/><rect x="28" y="30" width="26" height="36" rx="4" fill="#fbfaf6" stroke="#b9bfca"/><path d="M52 48H74M68 42L74 48L68 54" fill="none" stroke="#f6c453" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><rect x="82" y="30" width="64" height="36" rx="8" fill="none" stroke="#f6c453" stroke-width="2.5"/><text x="114" y="46" font-size="10" font-weight="700" text-anchor="middle" fill="#f6c453">탈출 1위</text><text x="114" y="58" font-size="9" text-anchor="middle" fill="#f6c453">손패 0장</text></svg><figcaption>손패를 모두 버리면 탈출하고 순위가 매겨져요</figcaption></figure>
+        <figure class="demo"><svg viewBox="0 0 160 100" role="img" aria-label="내 차례에 상대 카드를 섞는다, 한 판에 2번"><rect width="160" height="100" rx="8" fill="#2f7354"/><rect x="22" y="30" width="26" height="36" rx="4" fill="#24406d" stroke="#8fa6cc"/><rect x="50" y="30" width="26" height="36" rx="4" fill="#24406d" stroke="#8fa6cc"/><rect x="78" y="30" width="26" height="36" rx="4" fill="#24406d" stroke="#8fa6cc"/><path d="M26 22Q62 4 100 22M92 16L100 22L92 28" fill="none" stroke="#ffe08a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M104 78Q68 96 30 78M38 72L30 78L38 84" fill="none" stroke="#ffe08a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><text x="128" y="56" font-size="22" font-weight="700" text-anchor="middle" fill="#ffe08a">2</text><text x="128" y="70" font-size="9" text-anchor="middle" fill="#ffe08a">남은 횟수</text></svg><figcaption>내 차례에 상대 카드를 섞어요 (한 판 2번, 한 차례 1번)</figcaption></figure>
+        <figure class="demo"><svg viewBox="0 0 160 100" role="img" aria-label="마지막까지 조커를 든 사람이 진다"><rect width="160" height="100" rx="8" fill="#2f7354"/><rect x="30" y="20" width="36" height="52" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="48" y="50" font-size="12" font-weight="700" text-anchor="middle" fill="#1d2029">K</text><path d="M80 46H100M94 40L100 46L94 52" fill="none" stroke="#f6c453" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><rect x="104" y="22" width="32" height="48" rx="5" fill="#fbfaf6" stroke="#7a3fc4" stroke-width="2"/><path d="M110 44L112 32L117 40L120 30L123 40L129 32L130 44Q120 48 110 44Z" fill="#7a3fc4"/><text x="120" y="60" font-size="7" font-weight="700" text-anchor="middle" fill="#7a3fc4">JOKER</text><text x="120" y="12" font-size="9" font-weight="700" text-anchor="middle" fill="#f6c453">진 사람</text></svg><figcaption>카드가 한 장만 남은 사람이 조커를 든 사람이에요</figcaption></figure>
       </div>
-      <p>나 포함 2~5명이 겨루고, 나머지 자리는 AI예요. 내 차례에는 다음 사람 카드를 뒷면으로 한 장 뽑아요.</p>
-      <p>손패를 모두 버린 사람은 먼저 빠져나가요. 조커를 마지막까지 든 사람이 져요.</p>
+      <ol class="rules">
+        <li><b>준비</b> 조커 포함 53장을 나눠요. 시작할 때 같은 숫자 짝은 바로 버려요.</li>
+        <li><b>순서</b> 시계 방향으로 돌아요. 카드가 없는 사람은 건너뛰어요.</li>
+        <li><b>뽑기</b> 내 차례에는 다음 사람 손패에서 뒷면 카드 한 장을 골라 뽑아요. 고를 수 있는 건 위치뿐이에요.</li>
+        <li><b>짝</b> 뽑은 카드가 내 손패와 같은 숫자면 두 장을 바로 버려요. 선택은 없어요.</li>
+        <li><b>조커</b> 짝이 없어서 버려지지 않아요. 뽑히기 전까지 계속 들고 있어요.</li>
+        <li><b>탈출과 끝</b> 손패를 모두 버린 사람은 먼저 나가요. 카드가 한 장만 남은 사람은 조커를 든 사람이고, 그 사람이 져요.</li>
+        <li><b>버튼</b> <b>새 게임</b>은 판을 처음부터 다시 해요. <b>내 카드 섞기</b>는 내 손패 순서를 바꿔요 (횟수 제한 없음). <b>상대 카드 섞기</b>는 내가 뽑을 상대 카드를 섞어요. 한 판에 2번, 내 차례마다 1번만 쓸 수 있어요.</li>
+        <li><b>AI</b> 상대는 카드를 고르기 전 손패를 섞고, 한 장을 살짝 들어 보여 줄 때가 있어요. 쉬움은 아무 카드나 뽑고, 보통은 들어 올린 카드를 피하고, 어려움은 조커가 자주 놓이는 끝과 가운데 자리도 피해요.</li>
+        <li><b>기록</b> 판이 끝나면 진행 기록과 함께 이 게임의 기록에 남아요.</li>
+      </ol>
     </details>
   </aside>
 </div>
@@ -188,8 +211,26 @@ function OldMaidGame(rand) {
     else S.turn = nextActive(p);
     return res;
   }
-  // uniform random position in the target's hand: the AI cannot see the cards
-  function aiPick(p) { const t = target(p); return Math.floor(rand() * S.hands[t].length); }
+  // the drawer's position in the target's hand. The cards are face down, so the only information is the
+  // target's tells (see arrange): easy ignores them and draws uniformly; normal never takes the card the target
+  // held up; hard also weighs the end and middle positions a joker holder favours and picks the least suspicious
+  // position. `lifted` is arrange()'s result for the target, or null when the target never arranges (the human).
+  function aiPick(p, lvl = 'normal', lifted = null) {
+    const t = target(p), n = S.hands[t].length;
+    if (n < 1) return -1;
+    if (lvl === 'easy' || lifted === null || n < 2 || (lifted < 0 && lvl !== 'hard')) return Math.floor(rand() * n);
+    const mid = (n - 1) >> 1;
+    let best = [], bw = Infinity;
+    for (let i = 0; i < n; i++) {
+      let w = 1;
+      if (lvl === 'hard') w = ((i === 0 || i === n - 1) ? 0.175 : i === mid ? 0.25 : 0) + 0.4 / n;
+      if (i === lifted) w *= lvl === 'hard' ? n + 1 : 1e6;
+      if (w < bw - 1e-12) { bw = w; best = [i]; } else if (Math.abs(w - bw) < 1e-12) best.push(i);
+    }
+    return best[Math.floor(rand() * best.length)];
+  }
+  // seat q's own hand shuffled by someone else (the player's 섞기): the tell is gone
+  function shuffleSeat(q) { shuffle(S.hands[q]); }
   // seat q reorders its hand before being drawn from. Returns the position of a card it holds out
   // (sticking up), or -1. A joker holder places the joker at an end or the middle more often and
   // raises it half the time; everyone else raises a random card about as often, so the tell is weak.
@@ -214,7 +255,7 @@ function OldMaidGame(rand) {
     return -1;
   }
   function shuffleHand(p) { shuffle(S.hands[p]); }
-  return { state: S, JOKER, start, target, draw, aiPick, arrange, shuffleHand };
+  return { state: S, JOKER, start, target, draw, aiPick, arrange, shuffleHand, shuffleSeat };
 }
 /* END ENGINE */
 
@@ -245,6 +286,8 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const reduceMotion = () => reduce.matches;
 
 let nPlayers = +store.get('players', '4'); if (![2, 3, 4, 5].includes(nPlayers)) nPlayers = 4;
+let level = store.get('level', 'normal'); if (!['easy', 'normal', 'hard'].includes(level)) level = 'normal';
+let shufLeft = 2, shufTurn = false;   // 상대 카드 섞기: 2 per game, once per draw turn
 const G = OldMaidGame(Math.random);
 let started = false, asking = false, lock = false, seq = 0, gameStart = 0;
 let moves = [], seatEls = [], lift = [], fresh = -1, hold = -1;
@@ -405,9 +448,14 @@ function renderStatus() {
   }
   t.textContent = !S.hands[0].length ? '먼저 탈출했어요! 남은 사람끼리 이어가요' : `${nameOf(S.turn)} 차례`;
 }
+function renderShuf() {
+  const b = $('oppShufBtn'), t = started && G.state.phase === 'play' ? G.target(0) : -1;
+  b.textContent = `상대 섞기 · ${shufLeft}회`;
+  b.disabled = !canHumanAct() || shufLeft <= 0 || shufTurn || t < 1 || G.state.hands[t].length < 2;
+}
 function renderAll() {
   if (!started) return;
-  renderSeats(); renderBot(); renderHand(); renderPile(); renderStatus();
+  renderSeats(); renderBot(); renderHand(); renderPile(); renderStatus(); renderShuf();
 }
 function showMsg(text) { $('statusText').textContent = text; $('statusBtns').textContent = ''; }
 function addBtn(label, fn, primary) {
@@ -511,6 +559,7 @@ async function scheduleTurn() {
   if (S.phase === 'over') { finish(); return; }
   const p = S.turn;
   if (p === 0) {
+    shufTurn = false;
     lock = true; await prepTarget(0); if (s !== seq) return; lock = false;
     renderAll();
     return;
@@ -521,7 +570,7 @@ async function scheduleTurn() {
   lock = true;
   if (t !== 0) { await prepTarget(p); if (s !== seq) return; }
   renderSeats();
-  await doDraw(p, G.aiPick(p));
+  await doDraw(p, G.aiPick(p, level, t === 0 ? null : lift[t] ?? -1));
 }
 function humanDraw(i) {
   if (!canHumanAct()) return;
@@ -588,6 +637,7 @@ function newGame() {
   bump();
   asking = false; lock = false; lift = []; fresh = -1;
   G.start(nPlayers);
+  shufLeft = 2; shufTurn = false;
   started = true; gameStart = Date.now();
   moves = [];
   $('moveList').textContent = '';
@@ -612,13 +662,14 @@ function toSetup() {
 }
 function renderSetup() {
   for (const b of $('countSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === nPlayers));
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
 }
 function finish() {
   lock = false; asking = false;
   const S = G.state, lost = S.loser === 0;
   addLog(`${nameOf(S.loser)} · 조커가 남았어요`, 'joker');
   Records.save({
-    game: 'oldmaid', mode: 'ai', level: 'normal', you: 1, result: lost ? 'loss' : 'win',
+    game: 'oldmaid', mode: 'ai', level, you: 1, result: lost ? 'loss' : 'win',
     moveCount: moves.length, moves: moves.slice(), durationSec: Math.round((Date.now() - gameStart) / 1000),
   });
   renderAll();
@@ -642,6 +693,13 @@ $('shufBtn').onclick = () => {
 };
 $('startBtn').onclick = () => Setup.leave(newGame);
 $('countSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v) return; nPlayers = v; store.set('players', v); renderSetup(); };
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); renderSetup(); };
+$('oppShufBtn').onclick = () => {
+  const t = started && G.state.phase === 'play' ? G.target(0) : -1;
+  if (!canHumanAct() || shufLeft <= 0 || shufTurn || t < 1 || G.state.hands[t].length < 2) return;
+  G.shuffleSeat(t); lift[t] = -1; shufLeft--; shufTurn = true;
+  renderSeats(); toggleShuffle(t); renderShuf();
+};
 addEventListener('resize', () => { if (started) { renderSeats(); renderHand(); } });
 
 buildDefs();
