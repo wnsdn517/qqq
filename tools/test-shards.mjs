@@ -108,21 +108,69 @@ ok('region touching both players counts for nobody; far empty cells count for no
   // a single-player region of 1 cell next to P2 only, plus unreachable outer region with no pieces
   const st2 = E.newGame(); st2.owner[at(0, 1)] = 1;
   const a2 = E.analyze(st2.owner);
-  assert.equal(a2.s[1], 1 + 143);                   // the one covered cell + the whole empty board, which touches only P2
+  assert.equal(a2.s[1], 1 + 137);                   // the one covered cell + the empty board (144 - 6 rocks - 1), which touches only P2
 });
 
-ok('pass and end rules: two consecutive passes end the game', () => {
+ok('rock cells: fixed, point-symmetric, never covered and never scored', () => {
+  assert.equal(E.ROCKS.length, 6);
   const st = E.newGame();
-  // fill both boards with a checkerboard of singles so no one can place: use mono pieces only (illegal start), so P1 passes
-  // simplest: block the start cell of P1 with P2's piece is impossible (P2 starts elsewhere) -> use advance on a crafted board
-  st.owner.fill(1); st.placed = [1, 1]; st.left = [11, 11];   // P1 has no free cell touching its own (no own cells at all)
-  st.used[0][0] = 1;
+  for (const i of E.ROCKS) {
+    const r = Math.floor(i / E.N), c = i % E.N;
+    assert.ok(E.ROCKS.includes((E.N - 1 - r) * E.N + (E.N - 1 - c)), 'point symmetric');
+    assert.equal(st.owner[i], 2);
+    assert.equal(E.fits(st, 0, 0, 0, r, c), false, 'a piece can not cover a rock');
+  }
+  assert.deepEqual(E.score(st), [0, 0]);
+  assert.equal(E.ROCKS.includes(E.START[0]) || E.ROCKS.includes(E.START[1]), false, 'rocks never sit on a start cell');
+  // a piece next to rocks still works: rocks are walls, not owners
+  const st2 = E.newGame(); st2.owner[at(5, 5)] = 0;
+  const a2 = E.analyze(st2.owner);
+  assert.equal(a2.s[0], 1 + 137, 'the empty board touches only P1, so it is P1 territory');
+});
+
+ok('early result: a lead bigger than the worst-case swing of the empty cells is decided', () => {
+  // all non-rock cells covered by P1 except one empty cell: P1 can not lose
+  const a = E.newGame();
+  for (let i = 0; i < 144; i++) if (a.owner[i] === -1) a.owner[i] = 0;
+  a.owner[at(0, 0)] = -1;
+  assert.equal(E.decidedBy(a.owner, [1, 1]), 0);
+  // P2 covers (0,1) and the empty cell (0,0) touches both: P1 still leads by 135 with worst case 134 -> decided
+  const b = E.newGame();
+  for (let i = 0; i < 144; i++) if (b.owner[i] === -1) b.owner[i] = 0;
+  b.owner[at(0, 0)] = -1; b.owner[at(0, 1)] = 1;
+  assert.equal(E.decidedBy(b.owner, [1, 1]), 0);
+  // a 1-1 split with one open neutral area is not decided
+  const c = E.newGame();
+  c.owner[at(5, 5)] = 0; c.owner[at(5, 6)] = 1;      // covered 1-1
+  assert.equal(E.decidedBy(c.owner, [1, 1]), -1);
+});
+
+ok('pass and end rules: two consecutive passes end the game (undecided board)', () => {
+  // both sides have used every piece: each side passes in turn; a 1-1 split with a neutral area is not decided
+  const st = E.newGame();
+  st.owner[at(0, 0)] = 0; st.owner[at(11, 11)] = 1;
+  st.placed = [1, 1]; st.left = [1, 1];
+  st.used = [new Uint8Array(12).fill(1), new Uint8Array(12).fill(1)];
   const passes = E.advance(st);
   assert.equal(passes, 2); assert.equal(st.over, true);
+  assert.equal(st.end, 'pass');
   assert.equal(st.moves.filter(x => x.pass).length, 2);
-  assert.deepEqual(st.score, [0, 144]);
+  assert.deepEqual(st.score, [1, 1]);
 });
 
+ok('pass and end rules: a lead the empty cells can not erase is decided at once', () => {
+  // P1 covers everything but one corner cell that only P1 touches: even if that cell and every piece left go to P2,
+  // P1 keeps 137 - 1 > 0 -> decided before the forced pass is recorded
+  const st = E.newGame();
+  for (let i = 0; i < 144; i++) if (st.owner[i] === -1) st.owner[i] = 0;
+  st.owner[at(0, 0)] = -1;
+  st.placed = [1, 1]; st.left = [1, 1];
+  st.used = [new Uint8Array(12).fill(1), new Uint8Array(12).fill(1)];
+  E.advance(st);
+  assert.equal(st.over, true); assert.equal(st.end, 'decided');
+  assert.equal(st.moves.length, 1, 'the forced pass is recorded once, then the result is known');
+  assert.deepEqual(st.score, [138, 0]);
+});
 ok('live play through forced passes gives the same result as replaying the record', () => {
   const rnd = (() => { let a = 12345; return () => (a = (a * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff; })();
   const st = E.newGame();
@@ -145,6 +193,19 @@ ok('every AI level returns a legal placement', () => {
 });
 
 // ---- AI-vs-AI games ----
+let decidedChecks = 0;
+// soundness: a decided result must survive random play to the end (rollouts from the decided position)
+const rollout = (st, rnd) => {
+  const c = E.clone(st); c.over = false; c.end = null; c.score = null;
+  for (let guard = 0; guard < 400; guard++) {
+    const ms = E.moves(c, c.turn, false);
+    if (!ms.length) { E.apply(c, { p: c.turn, pass: true }); c.over = false; if (c.passes >= 2) break; continue; }
+    E.apply(c, ms[Math.floor(rnd() * ms.length)]); c.over = false;
+    if (c.left[0] === 0 && c.left[1] === 0) break;
+  }
+  const sc = E.analyze(c.owner).s;
+  return Math.sign(sc[0] - sc[1]);
+};
 ok(`${GAMES} AI-vs-AI games finish with valid scores`, () => {
   const pairs = [['normal', 'easy'], ['easy', 'normal'], ['hard', 'normal'], ['normal', 'hard'], ['hard', 'easy']];
   const t0 = Date.now();
@@ -158,6 +219,12 @@ ok(`${GAMES} AI-vs-AI games finish with valid scores`, () => {
       assert.ok(mv, 'a move exists while not over');
       assert.ok(E.apply(st, mv), 'AI move is legal');
       E.advance(st);
+      if (st.end === 'decided') {
+        const w = E.decidedBy(st.owner, st.left), sc = st.score;
+        assert.equal(Math.sign(sc[0] - sc[1]), w === 0 ? 1 : -1, 'decided side is ahead on the recorded score');
+        const rnd = (() => { let a = 777 + g; return () => (a = (a * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff; })();
+        for (let k = 0; k < 3; k++) assert.equal(rollout(st, rnd), w === 0 ? 1 : -1, 'random play can not reverse a decided result');
+      }
     }
     const [s0, s1] = st.score;
     for (const v of [s0, s1]) assert.ok(Number.isInteger(v) && v >= 0 && v <= E.N * E.N, `score ${v}`);
@@ -167,8 +234,10 @@ ok(`${GAMES} AI-vs-AI games finish with valid scores`, () => {
       assert.equal(covered, used, `covered cells match used pieces for P${p + 1}`);
       assert.ok(st.score[p] >= covered, 'score includes covered cells');
     }
-    assert.ok(st.passes >= 2 || (st.left[0] === 0 && st.left[1] === 0), 'ended by 2 passes or all pieces used');
+    assert.ok(['pass', 'used', 'decided'].includes(st.end), 'ended by 2 passes, all pieces used, or a decided result');
+    if (st.end === 'decided') decidedChecks++;
   }
+  if (decidedChecks === 0 && GAMES >= 20) console.log('  note: no early decisions in this run');
   if (process.env.SHARDS_VERBOSE) console.log(`  ${GAMES} games in ${Date.now() - t0} ms`);
 });
 
