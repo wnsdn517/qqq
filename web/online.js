@@ -654,11 +654,14 @@
   // Results are always computed locally from the replayed board, never taken from the other side.
   const MAX_MOVES = 3000;
   let restored = false;   // the first sync after (re)loading the page may hand back our own earlier moves
+  // A rule-breaking list or move is never accepted. Penalty: the host removes a guest who sent one; a guest who
+  // catches the host doing it leaves the room. Honest clients never trigger this (sides() replays the real rules).
   function foul(why) {
     if (cheat === gid) return;
     cheat = gid;
-    A.notice?.(`상대가 규칙에 맞지 않는 ${why === '수' ? '수를' : '기록을'} 보냈어요 · 이 판은 무효예요`);
-    refresh();
+    const what = why === '수' ? '수를' : '기록을';
+    if (host) return kick(`규칙에 맞지 않는 ${what} 보내서 상대를 내보냈어요`);
+    leave(`방장이 규칙에 맞지 않는 ${what} 보내서 방을 나왔어요`);
   }
   let cheat = -1;   // gid of a game voided by a foul: its further moves are ignored
   // 'ok', or why the list is refused. base = our own trusted moves of this game.
@@ -772,7 +775,7 @@
     saveSession(); syncButtons();
   }
   // host: remove the guest and reopen the room; the next guest starts a fresh game
-  function kick() {
+  function kick(msg) {
     const c = conn;
     tx({ t: 'kick' });
     conn = null; pairTok = ''; wasPaired = false;
@@ -781,7 +784,7 @@
     document.body.classList.remove('ol-over');
     A.enter(myColor(), true);
     clearClock();
-    A.notice?.('시간 초과가 3번 쌓여 상대를 방에서 내보냈어요');
+    A.notice?.(msg || '시간 초과가 3번 쌓여 상대를 방에서 내보냈어요');
     refresh(); saveSession(); syncButtons();
   }
   // guest: host's clock (who = 0 clears it)
