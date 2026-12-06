@@ -11,6 +11,7 @@
 (() => { const f = window.fetch.bind(window), d = 'holdem.en.json'; window.fetch = (u, o) => String(u).endsWith('/en.json') ? Promise.all([f(u, o).then(r => r.json()), f(new URL(d, new URL('../i18n.js', document.baseURI))).then(r => r.json())]).then(([a, b]) => new Response(JSON.stringify({ ...a, ...b }))) : f(u, o); })();</script>
 <script src="../i18n.js" data-dict="holdem"></script>
 <script src="../records.js"></script>
+<script src="../stats.js"></script>
 <script src="../fx.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
@@ -118,8 +119,9 @@ body.setup #table { display: none; }
       <div class="row play-only"><button class="btn grow" id="newBtn">새 게임</button></div>
       <div class="row setup-only" id="countRow"><span class="lbl">인원</span>
         <div class="seg" id="countSeg"><button data-v="3">3명</button><button data-v="4">4명</button><button data-v="5">5명</button><button data-v="6">6명</button></div></div>
-      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
-        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="row setup-only" id="levelRow" style="flex-wrap:wrap"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
       <div class="row setup-only" id="speedRow"><span class="lbl">블라인드</span>
         <div class="seg" id="speedSeg"><button data-v="slow">느리게</button><button data-v="normal">보통</button><button data-v="fast">빠르게</button></div></div>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
@@ -745,6 +747,7 @@ function toSetup() {
 function renderSetup() {
   for (const b of $('countSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === nPlayers));
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+  $('levelStat').textContent = Stats.levelLine('holdem', level);
   for (const b of $('speedSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === speed));
 }
 function logHandStart() {
@@ -833,6 +836,7 @@ function endTournament() {
     game: 'holdem', mode: 'ai', level, you: 1, result: win ? 'win' : 'loss',
     moveCount: S.handNo, moves: moves.slice(), durationSec: Math.round((Date.now() - gameStart) / 1000),
   });
+  { Stats.record('holdem', level, win ? 'win' : 'loss'); $('levelStat').textContent = Stats.levelLine('holdem', level); }
   renderRecords();
   const t = $('statusText'), b = $('statusBtns');
   t.textContent = win ? '우승했어요!' : `탈락 · ${place}등`;

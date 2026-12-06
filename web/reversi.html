@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="../common.css">
 <script src="../i18n.js"></script>
 <script src="../records.js"></script>
+<script src="../stats.js"></script>
 <script src="../fx.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
@@ -73,8 +74,9 @@
         <button class="btn grow" id="undoBtn">무르기</button>
         <button class="btn grow" id="newBtn">새 게임</button>
       </div>
-      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
-        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="row setup-only" id="levelRow" style="flex-wrap:wrap"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
       <div class="row setup-only" id="colorRow"><span class="lbl">내 돌</span>
         <div class="seg" id="colorSeg"><button data-v="1">흑 (먼저)</button><button data-v="-1">백 (나중)</button></div></div>
       <p class="setup-note setup-only" id="setupNote" hidden></p>
@@ -410,6 +412,7 @@ function saveRecord() {
     result, reason: 'no-moves', moveCount: moves.length, moves: moves.slice(),
     durationSec: Math.round((Date.now() - gameStart) / 1000),
   });
+  if (mode === 'ai') { Stats.record('reversi', level, result); $('levelStat').textContent = Stats.levelLine('reversi', level); }
   if (rec) renderRecords();
 }
 function renderRecords() {
@@ -607,6 +610,7 @@ function syncControls() {
   $('undoBtn').disabled = mode === 'online';
   if (mode === 'online') { $('tabAi').setAttribute('aria-selected', false); $('tabLocal').setAttribute('aria-selected', false); }
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
+  $('levelStat').textContent = Stats.levelLine('reversi', level);
   for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanColor);
 }
 // a mode change only picks which settings show: the game starts with 시작

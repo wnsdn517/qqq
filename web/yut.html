@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="../common.css">
 <script src="../i18n.js" data-dict="yut"></script>
 <script src="../records.js"></script>
+<script src="../stats.js"></script>
 <script src="../fx.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
@@ -109,8 +110,9 @@ body.setup .seats, body.setup .tray, body.setup .pool { display: none; }
         <div class="seg" id="piecesSeg"><button data-v="2">2개</button><button data-v="3">3개</button><button data-v="4">4개</button><button data-v="5">5개</button></div></div>
       <div class="row setup-only" id="backRow"><span class="lbl">빽도</span>
         <div class="seg" id="backSeg"><button data-v="1">켜기</button><button data-v="0">끄기</button></div></div>
-      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
-        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="row setup-only" id="levelRow" style="flex-wrap:wrap"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
     <section class="panel moves" aria-label="진행 기록">
@@ -683,6 +685,7 @@ function finish() {
     game: 'yut', mode, level: mode === 'ai' ? level : undefined, you: 1, result: res,
     moveCount: moves.length, moves: moves.slice(), durationSec: Math.round((Date.now() - gameStart) / 1000),
   });
+  if (mode === 'ai') { Stats.record('yut', level, res); $('levelStat').textContent = Stats.levelLine('yut', level); }
   renderAll(); renderRecords();
 }
 function newGame() {
@@ -717,6 +720,7 @@ function renderSetup() {
   for (const b of $('piecesSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === nPieces));
   for (const b of $('backSeg').children) b.setAttribute('aria-pressed', String((b.dataset.v === '1') === backdo));
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+  $('levelStat').textContent = Stats.levelLine('yut', level);
   $('levelRow').style.display = mode === 'ai' ? '' : 'none';
 }
 function setMode(m) { if (m === mode) return; askNew(() => { mode = m; store.set('mode', m); toSetup(); renderSetup(); }); }

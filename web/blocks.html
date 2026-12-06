@@ -11,6 +11,7 @@
 (() => { const f = window.fetch.bind(window), d = 'blocks.en.json'; window.fetch = (u, o) => String(u).endsWith('/en.json') ? Promise.all([f(u, o).then(r => r.json()), f(new URL(d, new URL('../i18n.js', document.baseURI))).then(r => r.json())]).then(([a, b]) => new Response(JSON.stringify({ ...a, ...b }))) : f(u, o); })();</script>
 <script src="../i18n.js" data-dict="blocks"></script>
 <script src="../records.js"></script>
+<script src="../stats.js"></script>
 <script src="../fx.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
@@ -101,8 +102,9 @@
       <div class="row play-only">
         <button class="btn grow" id="newBtn">새 게임</button>
       </div>
-      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
-        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="row setup-only" id="levelRow" style="flex-wrap:wrap"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
       <div class="row setup-only" id="playerRow"><span class="lbl">인원</span>
         <div class="seg" id="playerSeg"><button data-v="2">2명</button><button data-v="3">3명</button><button data-v="4">4명</button></div></div>
       <p class="bk-pos setup-only" id="setupNote">AI 대전은 나 1명과 AI 1~3명, 여럿이서는 한 기기에서 2~4명이 번갈아 둬요.</p>
@@ -749,6 +751,7 @@ function endGame() {
     result, reason: 'nomoves', moveCount: G.moves.length, moves: G.moves.slice(), setup: { np: G.st.np }, scores: res.scores,
     durationSec: Math.round((Date.now() - G.t0) / 1000),
   });
+  if (G.mode === 'ai') { Stats.record('blocks', G.level, result); $('levelStat').textContent = Stats.levelLine('blocks', G.level); }
   if (rec) renderRecords();
   renderAll();
 }
@@ -794,6 +797,7 @@ function syncControls() {
   $('tabAi').setAttribute('aria-selected', cfg.mode === 'ai'); $('tabLocal').setAttribute('aria-selected', cfg.mode === 'local');
   $('levelRow').hidden = cfg.mode !== 'ai';
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === cfg.level);
+  $('levelStat').textContent = Stats.levelLine('blocks', cfg.level);
   for (const b of $('playerSeg').children) b.setAttribute('aria-pressed', Number(b.dataset.v) === cfg.np);
 }
 function setMode(v) { cfg.mode = v; saveCfg(); syncControls(); renderAll(); }
