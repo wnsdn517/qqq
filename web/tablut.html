@@ -701,6 +701,27 @@ function ENGINE() {
 
 // ---------- app ----------
 const E = ENGINE();
+/* BEGIN SIDES */
+// adapter.sides: replay a move list from the start with the engine rules (fresh board, page state untouched).
+// Returns the colour that made each move, or null if a move is illegal or a move follows the end of the game.
+function replayColours(list) {
+  const b = E.newBoard(), out = [], keys = [E.key(b, E.ATT)];
+  let side = E.ATT;   // attackers (1) move first
+  for (let i = 0; i < list.length; i++) {
+    const mv = list[i];
+    if (!Array.isArray(mv) || !E.legal(b, side).some(m => m[0] === mv[0] && m[1] === mv[1])) return null;
+    out.push(side); E.applyMove(b, mv, side);
+    if (i === list.length - 1) break;
+    const next = 3 - side;
+    // game over after this move: king captured or escaped, position 3 times, 200 moves, or the side to move has no move
+    const key = E.key(b, next);
+    keys.push(key);
+    if (E.winnerAfter(b, side, mv[1]) || keys.filter(k => k === key).length >= 3 || i + 1 >= 200 || !E.legal(b, next).length) return null;
+    side = next;
+  }
+  return out;
+}
+/* END SIDES */
 const ATT = 1, DEF = 2, KING = 3, THRONE = 40;
 const LEVELS = {
   easy:   { time: 300,  maxDepth: 1, noise: 60 },
@@ -1070,6 +1091,7 @@ if (document.body.classList.contains('setup')) render();   // show the starting 
 Online.mount({
   turn: () => (over ? null : turn),
   id: 'tablut', colors: [ATT, DEF], colorName,
+  sides: list => replayColours(list),
   // lobby = the tab was opened and no room is joined yet: the lobby is the setup, the board waits for a connection
   enter(c, lobby) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); if (lobby) toSetup(); else newGame(); },
   load(ms) { loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
