@@ -133,6 +133,7 @@
   transform-origin: 50% 100%; transition: transform .26s var(--ease-out); -webkit-tap-highlight-color: transparent;
 }
 #hand .hc[aria-pressed="true"] { --lift: 16px; }
+.prelabel { align-self: center; font-size: 13px; font-weight: 700; color: var(--accent, #7bd); padding: 0 6px; }
 #hand.picking .hc:not(.want):not([aria-pressed="true"]) .c3 { filter: brightness(.72) saturate(.7); }
 #hand.picking .hc.want .c3 { box-shadow: 0 0 0 2px var(--p1), 0 6px 14px rgb(0 0 0 / .35); border-radius: 6px; }
 #hand .hc { width: var(--hcw); }
@@ -392,6 +393,11 @@ function bump() { seq++; }
 const nameOf = p => p === 0 ? '나' : AI[p - 1].name;
 const playText = (p, rank, n) => `${nameOf(p)} · ${RN[rank]} ${n}장`;
 const callText = (c, taker) => `${nameOf(c)} · 거짓말! → ${nameOf(taker)} 가져감`;
+// cards may be pre-selected while an AI is on the move (play or call window); only an explicit tap plays
+const canPick = () => started && !lock && !asking && (B.state.phase === 'play' || B.state.phase === 'window');
+let selHint = '';
+// a pre-selection stays only while all its cards are still in my hand and it is 1-4 cards
+const selValid = () => sel.size >= 1 && sel.size <= 4 && [...sel].every(id => B.state.hands[0].includes(id));
 const canHumanAct = () => started && !lock && !asking && B.state.phase === 'play' && B.state.turn === 0;
 const lineOf = (p, k) => LINES[AI[p - 1].per][k];
 const tallyText = p => { const t = tally[p] || { c: 0, s: 0 }; return `<span>들킨 ${t.c}</span><span>성공 ${t.s}</span>`; };
@@ -616,7 +622,7 @@ function renderHand() {
     b.type = 'button';
     b.className = 'hc' + (id % 13 === want ? ' want' : '');
     b.dataset.id = id;
-    b.disabled = !on;
+    b.disabled = !canPick();
     b.setAttribute('aria-pressed', String(sel.has(id)));
     b.setAttribute('aria-label', `${RN[id % 13]} ${SUIT_NAME[Math.floor(id / 13)]}`);
     b.style.left = (x0 + k * step) + 'px';
@@ -653,15 +659,27 @@ function renderStatus() {
     if (S.last.by === 0) { t.textContent = ''; return; }   // my own play: the bubble says it, no toast
     t.textContent = playText(S.last.by, S.last.rank, S.last.n);
     if (B.canCall()) addBtn('거짓말!', () => { if (B.canCall() && !lock) doResolve(0); }, true);
+    addPre();
     return;
   }
   if (S.turn === 0) {
-    t.textContent = `내 차례 · 낼 숫자 ${RN[S.turnNo % 13]}`;
+    if (sel.size && !selValid()) { sel.clear(); selHint = '미리 선택이 맞지 않아 해제했어요'; renderHand(); }
+    t.textContent = `내 차례 · 낼 숫자 ${RN[S.turnNo % 13]}` + (selHint ? ` · ${selHint}` : '');
+    selHint = '';
     const k = sel.size;
     addBtn(k ? `${k}장 내기` : '내기', doHumanPlay, true).disabled = !k;
     return;
   }
   t.textContent = `${nameOf(S.turn)} 차례`;
+  addPre();
+  addBtn('내 차례에 내기', doHumanPlay, true).disabled = true;
+}
+function addPre() {
+  if (!sel.size || B.state.turn === 0 && B.state.phase === 'play') return;
+  const l = document.createElement('span');
+  l.className = 'prelabel';
+  l.textContent = `미리 선택 ${sel.size}장`;
+  $('statusBtns').appendChild(l);
 }
 function renderAll() {
   if (!started) return;
@@ -697,7 +715,7 @@ function renderRecords() {
 
 // ---------- flow ----------
 function toggleSel(id) {
-  if (!canHumanAct()) return;
+  if (!canPick()) return;
   if (sel.has(id)) sel.delete(id);
   else if (sel.size < 4) sel.add(id);
   else return;
@@ -750,12 +768,12 @@ function scheduleTurn() {
   });
 }
 function doHumanPlay() {
-  if (!canHumanAct() || !sel.size) return;
+  if (!canHumanAct() || !selValid()) return;
   doPlay(0, [...sel]);
 }
 function doPlay(p, ids) {
   bump();
-  sel.clear();
+  if (p === 0) sel.clear();
   const rank = B.state.turnNo % 13;
   const lie = !ids.every(id => id % 13 === rank);
   const caller = B.declare(p, ids);
