@@ -1,0 +1,700 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>칠 늘어놓기</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js" data-dict="sevens"></script>
+<script src="../records.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%238a6d12'/%3E%3Crect x='7' y='12' width='14' height='20' rx='3' fill='%23f4f5f7'/%3E%3Crect x='25' y='12' width='14' height='20' rx='3' fill='%23f4f5f7'/%3E%3Crect x='43' y='12' width='14' height='20' rx='3' fill='%23f4f5f7'/%3E%3Crect x='16' y='34' width='14' height='20' rx='3' fill='%23f4f5f7'/%3E%3Crect x='34' y='34' width='14' height='20' rx='3' fill='%23f4f5f7'/%3E%3Cpath d='M10 17H18L12 28' stroke='%23c8283f' stroke-width='2.6' fill='none' stroke-linejoin='round'/%3E%3Cpath d='M28 17H36L30 28' stroke='%231d2029' stroke-width='2.6' fill='none' stroke-linejoin='round'/%3E%3Cpath d='M46 17H54L48 28' stroke='%23c8283f' stroke-width='2.6' fill='none' stroke-linejoin='round'/%3E%3Cpath d='M19 39H27L21 50' stroke='%231d2029' stroke-width='2.6' fill='none' stroke-linejoin='round'/%3E%3Cpath d='M37 39H45L39 50' stroke='%23c8283f' stroke-width='2.6' fill='none' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+.board-wrap { aspect-ratio: auto; --felt: light-dark(#2f7354, #1f5a41); background: var(--felt); border-radius: 22px; padding: 10px 6px 64px; }
+#board { display: none; }
+#rows { position: relative; }
+.srow { position: relative; }
+.srow + .srow { margin-top: 7px; }
+.sl { position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 22px; text-align: center; font-size: 19px; line-height: 1; color: #fff; }
+.sl.red { color: #ff9aa8; }
+.gh { position: absolute; top: 0; border-radius: 6px; border: 1.5px dashed color-mix(in srgb, #fff 26%, transparent); color: color-mix(in srgb, #fff 45%, transparent); font-size: 10px; font-weight: 700; display: grid; align-content: start; justify-items: center; padding-top: 3px; box-sizing: border-box; transition: border-color .2s, background .2s; }
+.gh.edge { border-color: color-mix(in srgb, #fff 62%, transparent); }
+.gh.ok { border: 2px solid #ffe08a; background: color-mix(in srgb, #ffe08a 22%, transparent); cursor: pointer; animation: okPulse 1.3s ease-in-out infinite; z-index: 40 !important; color: #fff; }
+@keyframes okPulse { 50% { background: color-mix(in srgb, #ffe08a 42%, transparent); } }
+.sc { position: absolute; top: 0; pointer-events: none; }
+.sc .c3 { filter: drop-shadow(0 1px 2px rgb(0 0 0 / .35)); }
+.sc.pop { animation: pop .5s var(--ease-out) both; animation-delay: var(--d, 0s); }
+@keyframes pop { from { transform: scale(1.35); opacity: 0; } 60% { transform: scale(.96); opacity: 1; } }
+.sc.seven .c3 { filter: drop-shadow(0 0 4px #ffe08a); }
+
+.c3 { position: relative; width: 100%; aspect-ratio: 70 / 100; perspective: 700px; }
+.c3in { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .4s var(--ease-out); }
+.c3.up .c3in { transform: rotateY(180deg); }
+.c3 svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.c3 .face { transform: rotateY(180deg); }
+
+.seats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 8px; }
+.seats .seat-bar { position: relative; min-width: 0; padding: 4px 10px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); transition: border-color .3s, background .3s, opacity .3s; }
+.seats .seat-bar.active { border-color: color-mix(in srgb, var(--c) 60%, transparent); }
+.seats .seat-bar.gone { opacity: .6; }
+.seats .count { min-width: 40px; height: 34px; padding: 0 8px; }
+.bubble { position: absolute; right: 56px; top: -6px; padding: 3px 10px; border-radius: 12px; background: var(--p2); color: #fff; font-size: var(--fs-sm); font-weight: 800; pointer-events: none; animation: bub 1.2s var(--ease-out) both; z-index: 5; }
+@keyframes bub { from { transform: translateY(8px) scale(.7); opacity: 0; } 15% { transform: none; opacity: 1; } 75% { opacity: 1; } to { transform: translateY(-10px); opacity: 0; } }
+body.setup .seats, body.setup #hand { display: none; }
+
+#hand { position: relative; margin-top: 2px; }
+#hand .hc { position: absolute; bottom: 0; display: block; padding: 0; border: 0; background: none; cursor: default; width: var(--hcw);
+  transform: translateY(calc(var(--y) - var(--lift, 0px))); transition: transform .24s var(--ease-out); -webkit-tap-highlight-color: transparent; }
+#hand .hc.legal { --lift: 12px; cursor: pointer; }
+#hand .hc.legal .c3 { filter: drop-shadow(0 0 5px #ffe08a); }
+#hand .hc.legal:hover, #hand .hc.legal:focus-visible { --lift: 20px; z-index: 99 !important; }
+#hand .hc.dim .c3 { opacity: .5; }
+#hand .hc:focus-visible { outline: 2px solid var(--p1); outline-offset: 3px; border-radius: 8px; }
+#hand .hc.fresh { animation: pop .45s var(--ease-out) both; }
+
+#fly { position: fixed; inset: 0; pointer-events: none; z-index: 50; }
+#fly .fl { position: fixed; transform-origin: 0 0; will-change: transform; }
+#fly .fl .c3 { filter: drop-shadow(0 6px 10px rgb(0 0 0 / .35)); }
+
+#moveList li { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: var(--fs-sm); }
+#moveList li + li { border-top: 1px solid var(--line); }
+#moveList .n { color: var(--dim); min-width: 2.2em; font-variant-numeric: tabular-nums; }
+#moveList .t { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+#moveList li.pass .t { color: var(--dim); }
+#moveList li.out .t { color: var(--p2); }
+#moveList li.done .t { color: var(--p1); }
+.seat-bar .state { min-height: 1.3em; }
+@media (prefers-reduced-motion: reduce) { .sc.pop, #hand .hc.fresh, .gh.ok, .bubble { animation: none; } }
+.demos { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 8px 0 10px; }
+.demo { margin: 0; padding: 6px; border-radius: 10px; background: var(--surface-2); }
+.demo svg { width: 100%; height: auto; display: block; }
+.demo figcaption { font-size: 12px; color: var(--dim); margin-top: 4px; line-height: 1.35; }
+</style>
+</head>
+<body class="setup" style="--vt-icon: icon-sevens; --vt-title: title-sevens">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#8a6d12"/><rect x="7" y="12" width="14" height="20" rx="3" fill="#f4f5f7"/><rect x="25" y="12" width="14" height="20" rx="3" fill="#f4f5f7"/><rect x="43" y="12" width="14" height="20" rx="3" fill="#f4f5f7"/><rect x="16" y="34" width="14" height="20" rx="3" fill="#f4f5f7"/><rect x="34" y="34" width="14" height="20" rx="3" fill="#f4f5f7"/><path d="M10 17H18L12 28" stroke="#c8283f" stroke-width="2.6" fill="none" stroke-linejoin="round"/><path d="M28 17H36L30 28" stroke="#1d2029" stroke-width="2.6" fill="none" stroke-linejoin="round"/><path d="M46 17H54L48 28" stroke="#c8283f" stroke-width="2.6" fill="none" stroke-linejoin="round"/><path d="M19 39H27L21 50" stroke="#1d2029" stroke-width="2.6" fill="none" stroke-linejoin="round"/><path d="M37 39H45L39 50" stroke="#c8283f" stroke-width="2.6" fill="none" stroke-linejoin="round"/></svg></a>
+    <h1>칠 늘어놓기</h1>
+  </header>
+
+  <div class="game">
+    <div class="seats" id="seats"></div>
+    <div class="board-wrap">
+      <svg id="board" viewBox="0 0 10 10" aria-hidden="true"></svg>
+      <div id="rows" role="img" aria-label="칠 늘어놓기 테이블"></div>
+      <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+    </div>
+    <div class="seat-bar" id="barBot" style="--c: var(--ink)">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot"></span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot">0</div>
+    </div>
+    <div id="hand" aria-label="내 손패"></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only"><button class="btn grow" id="newBtn">새 게임</button></div>
+      <div class="row setup-only" id="countRow"><span class="lbl">인원</span>
+        <div class="seg" id="countSeg"><button data-v="3">3명</button><button data-v="4">4명</button><button data-v="5">5명</button></div></div>
+      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="row setup-only" id="dumpRow"><span class="lbl">탈락 카드</span>
+        <div class="seg" id="dumpSeg"><button data-v="1">테이블에 깔기</button><button data-v="0">나눠 갖기</button></div></div>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
+    </section>
+    <section class="panel moves" aria-label="진행 기록">
+      <div class="moves-head"><h3>진행 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
+      <div class="demos">
+        <figure class="demo"><svg viewBox="0 0 160 100" role="img" aria-label="네 줄의 가운데에 7이 하나씩 놓여 있다"><rect width="160" height="100" rx="8" fill="#2f7354"/><g fill="none" stroke="#fff" stroke-opacity=".4" stroke-dasharray="3 2"><rect x="30" y="8" width="11" height="16" rx="2"/><rect x="45" y="8" width="11" height="16" rx="2"/><rect x="104" y="8" width="11" height="16" rx="2"/><rect x="119" y="8" width="11" height="16" rx="2"/><rect x="30" y="32" width="11" height="16" rx="2"/><rect x="45" y="32" width="11" height="16" rx="2"/><rect x="104" y="32" width="11" height="16" rx="2"/><rect x="119" y="32" width="11" height="16" rx="2"/><rect x="30" y="56" width="11" height="16" rx="2"/><rect x="45" y="56" width="11" height="16" rx="2"/><rect x="104" y="56" width="11" height="16" rx="2"/><rect x="119" y="56" width="11" height="16" rx="2"/><rect x="30" y="80" width="11" height="16" rx="2"/><rect x="45" y="80" width="11" height="16" rx="2"/><rect x="104" y="80" width="11" height="16" rx="2"/><rect x="119" y="80" width="11" height="16" rx="2"/></g><g fill="#fbfaf6" stroke="#b9bfca"><rect x="64" y="8" width="16" height="16" rx="2"/><rect x="64" y="32" width="16" height="16" rx="2"/><rect x="64" y="56" width="16" height="16" rx="2"/><rect x="64" y="80" width="16" height="16" rx="2"/></g><g font-size="10" font-weight="700" text-anchor="middle"><text x="72" y="20" fill="#c8283f">7</text><text x="72" y="44" fill="#1d2029">7</text><text x="72" y="68" fill="#c8283f">7</text><text x="72" y="92" fill="#1d2029">7</text></g></svg><figcaption>네 무늬의 7이 줄 가운데에 있어요</figcaption></figure>
+        <figure class="demo"><svg viewBox="0 0 160 100" role="img" aria-label="7 양옆의 6과 8을 놓을 수 있다"><rect width="160" height="100" rx="8" fill="#2f7354"/><rect x="10" y="36" width="24" height="30" rx="3" fill="none" stroke="#fff" stroke-opacity=".4" stroke-dasharray="3 2"/><rect x="40" y="36" width="24" height="30" rx="3" fill="none" stroke="#ffe08a" stroke-width="2.5"/><rect x="68" y="36" width="24" height="30" rx="3" fill="#fbfaf6" stroke="#b9bfca"/><rect x="98" y="36" width="24" height="30" rx="3" fill="none" stroke="#ffe08a" stroke-width="2.5"/><rect x="126" y="36" width="24" height="30" rx="3" fill="none" stroke="#fff" stroke-opacity=".4" stroke-dasharray="3 2"/><g font-size="11" font-weight="700" text-anchor="middle"><text x="52" y="56" fill="#ffe08a">6</text><text x="80" y="56" fill="#c8283f">7</text><text x="110" y="56" fill="#ffe08a">8</text></g></svg><figcaption>7 양옆의 6이나 8을 놓을 수 있어요</figcaption></figure>
+        <figure class="demo"><svg viewBox="0 0 160 100" role="img" aria-label="낼 카드가 없으면 패스하고, 네 번째는 탈락이다"><rect width="160" height="100" rx="8" fill="#2f7354"/><g font-size="13" font-weight="700" text-anchor="middle"><circle cx="24" cy="40" r="13" fill="#fff" fill-opacity=".85"/><text x="24" y="45" fill="#1d2029">1</text><circle cx="58" cy="40" r="13" fill="#fff" fill-opacity=".85"/><text x="58" y="45" fill="#1d2029">2</text><circle cx="92" cy="40" r="13" fill="#fff" fill-opacity=".85"/><text x="92" y="45" fill="#1d2029">3</text><circle cx="130" cy="40" r="13" fill="#c8283f"/><text x="130" y="45" fill="#fff">X</text></g><text x="80" y="82" font-size="11" font-weight="700" text-anchor="middle" fill="#fff">PASS 1 · 2 · 3 · OUT</text></svg><figcaption>낼 카드가 없으면 패스, 네 번째는 탈락</figcaption></figure>
+        <figure class="demo"><svg viewBox="0 0 160 100" role="img" aria-label="손패를 먼저 비운 사람이 1위가 된다"><rect width="160" height="100" rx="8" fill="#2f7354"/><rect x="18" y="58" width="36" height="28" rx="4" fill="#8fa6cc"/><rect x="62" y="36" width="36" height="50" rx="4" fill="#f6c453"/><rect x="106" y="68" width="36" height="18" rx="4" fill="#c9a06a"/><g font-size="16" font-weight="700" text-anchor="middle" fill="#1d2029"><text x="36" y="76">2</text><text x="80" y="66">1</text><text x="124" y="81">3</text></g></svg><figcaption>손패를 먼저 모두 내면 1위예요</figcaption></figure>
+      </div>
+      <p>나 포함 3~5명이 겨루고, 나머지 자리는 AI예요. 네 무늬의 7은 처음부터 줄 가운데에 놓여 있어요.</p>
+      <p>낼 카드가 있으면 반드시 내야 해요. 패스는 3번까지예요. 4번째로 막히면 탈락하고, 남은 카드는 설정에 따라 테이블에 깔리거나 남은 사람이 나눠 가져요.</p>
+      <p>AI는 필요한 카드를 쥐고 있다가 상대가 못 내도록 길을 막기도 해요.</p>
+    </details>
+  </aside>
+</div>
+<svg id="defs" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>
+<div id="fly" aria-hidden="true"></div>
+
+<script>
+/* BEGIN ENGINE */
+// Rules and AI only: no DOM, no timers. rand() supplies randomness (tests pass a seeded one).
+// Cards are ids 0..51: rank = id % 13 (0 = A ... 12 = K), suit = floor(id / 13). The four 7s are on the table from the start.
+const MAX_PASS = 3;
+function SevensGame(rand) {
+  const sid = id => Math.floor(id / 13), rid = id => id % 13;
+  const S = { n: 0, level: 'normal', dump: true, hands: [], placed: [], turn: 0, phase: 'idle', passes: [], done: [], out: [], ranking: [] };
+  function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+  const sortHand = h => h.sort((a, b) => a - b);
+  // a card can go down when it is not on the table and the next rank toward the 7 (or a filled-in neighbour) is
+  function playable(id) {
+    const P = S.placed[sid(id)], r = rid(id);
+    if (P[r]) return false;
+    return (r > 0 && P[r - 1]) || (r < 12 && P[r + 1]);
+  }
+  const legal = p => S.hands[p].filter(playable);
+  const live = p => !S.done.includes(p) && !S.out.includes(p);
+  const actives = () => [...Array(S.n).keys()].filter(live);
+  function nextLive(p) { for (let i = 1; i <= S.n; i++) { const q = (p + i) % S.n; if (live(q)) return q; } return -1; }
+
+  function start(n, level, dump) {
+    S.n = n; S.level = level; S.dump = dump !== false;
+    S.hands = Array.from({ length: n }, () => []);
+    shuffle([...Array(52).keys()]).forEach((id, i) => S.hands[i % n].push(id));
+    S.placed = Array.from({ length: 4 }, () => Array(13).fill(false));
+    let first = 0;
+    for (let s = 0; s < 4; s++) S.placed[s][6] = true;
+    S.hands.forEach((h, p) => { if (h.includes(2 * 13 + 6)) first = p; });   // the holder of the 7 of diamonds starts
+    S.hands.forEach(h => { for (let s = 0; s < 4; s++) { const i = h.indexOf(s * 13 + 6); if (i >= 0) h.splice(i, 1); } sortHand(h); });
+    Object.assign(S, { passes: Array(n).fill(0), done: [], out: [], ranking: [], turn: first, phase: 'play' });
+  }
+  function settle(p, res) {
+    const a = actives();
+    if (a.length <= 1) {
+      S.phase = 'over';
+      S.ranking = [...S.done, ...a, ...S.out.slice().reverse()];
+      res.over = true;
+    } else S.turn = nextLive(p);
+    return res;
+  }
+  function play(p, id) {
+    if (S.phase !== 'play' || S.turn !== p || !S.hands[p].includes(id) || !playable(id)) throw new Error('illegal play');
+    S.placed[sid(id)][rid(id)] = true;
+    S.hands[p].splice(S.hands[p].indexOf(id), 1);
+    const res = { p, id, finished: false, place: 0 };
+    if (!S.hands[p].length) { S.done.push(p); res.finished = true; res.place = S.done.length; }
+    return settle(p, res);
+  }
+  // pass: only when nothing can be played. The 4th pass knocks the seat out; its cards go on the table or to the others.
+  function pass(p) {
+    if (S.phase !== 'play' || S.turn !== p || legal(p).length) throw new Error('illegal pass');
+    S.passes[p]++;
+    const res = { p, passes: S.passes[p], eliminated: false, dumped: [], given: {} };
+    if (S.passes[p] > MAX_PASS) {
+      res.eliminated = true;
+      S.out.push(p);
+      const cards = S.hands[p].slice();
+      S.hands[p] = [];
+      if (S.dump) { for (const id of cards) S.placed[sid(id)][rid(id)] = true; res.dumped = cards; }
+      else {
+        const rest = actives();
+        if (rest.length) shuffle(cards).forEach((id, i) => { const q = rest[i % rest.length]; S.hands[q].push(id); (res.given[q] = res.given[q] || []).push(id); });
+        rest.forEach(q => sortHand(S.hands[q]));
+      }
+    }
+    return settle(p, res);
+  }
+  // AI move for seat p (does not change state): a card id, or null to pass.
+  // Playing a card opens the next rank outward for everyone. The AI prefers cards whose follow-up it holds itself
+  // (it keeps the lane to itself and keeps blocking the rest), and holds back cards that would open a lane for others.
+  function aiChoose(p) {
+    const L = legal(p);
+    if (!L.length) return null;
+    if (L.length === 1) return L[0];
+    const lv = S.level, hand = S.hands[p];
+    if (lv === 'easy') return L[Math.floor(rand() * L.length)];
+    const others = actives().filter(q => q !== p);
+    const minOpp = others.length ? Math.min(...others.map(q => S.hands[q].length)) : 20;
+    const urgency = 1 + (lv === 'hard' ? 2 / Math.max(1, minOpp) : 0);
+    let best = null, bestScore = -Infinity;
+    for (const id of L) {
+      const s = sid(id), r = rid(id), P = S.placed[s];
+      const below = r > 0 && P[r - 1], above = r < 12 && P[r + 1];
+      let sc = 0;
+      if (below && above) sc = 4;                               // fills a gap: opens nothing
+      else {
+        const dir = below ? 1 : -1, nx = r + dir;
+        if (nx < 0 || nx > 12) sc = 2;                          // end of the row
+        else if (P[nx]) sc = 3;
+        else if (hand.includes(s * 13 + nx)) {                  // I hold the follow-up: the lane stays mine
+          let chain = 0; for (let k = nx; k >= 0 && k <= 12 && hand.includes(s * 13 + k); k += dir) chain++;
+          sc = 3 + chain * 0.6;
+        } else sc = -3 * urgency;                               // opens a lane for the others
+      }
+      sc += 0.12 * Math.abs(r - 6);                             // far cards are the hardest to get rid of
+      if (lv === 'hard') {
+        P[r] = true;                                            // look one turn ahead: do not run out of moves
+        const next = hand.filter(c => c !== id && playable(c)).length;
+        P[r] = false;
+        if (!next && hand.length > 1) sc -= 1.5 + S.passes[p];
+        if (hand.length === 1) sc += 9;
+      }
+      sc += (lv === 'normal' ? 1.2 : 0.25) * rand();
+      if (sc > bestScore) { bestScore = sc; best = id; }
+    }
+    return best;
+  }
+  return { state: S, start, play, pass, legal, playable, aiChoose, MAX_PASS };
+}
+/* END ENGINE */
+
+// ---------- app ----------
+const RN = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+const SUITS = ['♠', '♥', '♦', '♣'];
+const SUIT_NAME = ['spades', 'hearts', 'diamonds', 'clubs'];
+const AI_NAMES = ['민수', '지은', '현우', '서연'];
+const AI_COLORS = ['#5b93ff', '#d9a85b', '#2bb3a6', '#c084fc'];
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const PIPS = {
+  2: [[35, 26], [35, 74]],
+  3: [[35, 26], [35, 50], [35, 74]],
+  4: [[24, 26], [46, 26], [24, 74], [46, 74]],
+  5: [[24, 26], [46, 26], [35, 50], [24, 74], [46, 74]],
+  6: [[24, 26], [46, 26], [24, 50], [46, 50], [24, 74], [46, 74]],
+  7: [[24, 26], [46, 26], [35, 38], [24, 50], [46, 50], [24, 74], [46, 74]],
+  8: [[24, 26], [46, 26], [35, 38], [24, 50], [46, 50], [35, 62], [24, 74], [46, 74]],
+  9: [[24, 26], [46, 26], [24, 38], [46, 38], [35, 50], [24, 62], [46, 62], [24, 74], [46, 74]],
+  10: [[24, 26], [46, 26], [35, 32], [24, 38], [46, 38], [24, 62], [46, 62], [35, 68], [24, 74], [46, 74]],
+};
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return localStorage.getItem('sevens-' + k) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('sevens-' + k, v); } catch {} },
+};
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+const reduceMotion = () => reduce.matches;
+
+let nPlayers = +store.get('players', '4'); if (![3, 4, 5].includes(nPlayers)) nPlayers = 4;
+let level = store.get('level', 'normal'); if (!LEVEL_NAME[level]) level = 'normal';
+let dumpOn = store.get('dump', '1') !== '0';
+const G = SevensGame(Math.random);
+let started = false, asking = false, lock = false, seq = 0, gameStart = 0, intro = false;
+let moves = [], seatEls = [], popId = -1, geo = null;
+
+// every timer goes through step(): a transition bumps seq, which cancels whatever was scheduled before it
+function bump() { seq++; $('fly').textContent = ''; }
+const sleep = ms => new Promise(r => setTimeout(r, reduceMotion() ? 0 : ms));
+
+const nameOf = p => p === 0 ? '나' : AI_NAMES[p - 1];
+const sidOf = id => Math.floor(id / 13), ridOf = id => id % 13;
+const cardName = id => SUITS[sidOf(id)] + RN[ridOf(id)];
+const canHumanAct = () => started && !lock && !asking && G.state.phase === 'play' && G.state.turn === 0;
+
+// ---------- cards (SVG symbols, built once) ----------
+function faceSymbol(id) {
+  const r = id % 13, s = Math.floor(id / 13), col = s === 1 || s === 2 ? '#c8283f' : '#1d2029', name = RN[r];
+  const corner = `<text x="6" y="17" font-size="13" font-weight="700" fill="${col}">${name}</text><text x="7" y="30" font-size="12" fill="${col}">${SUITS[s]}</text>`;
+  let g = corner + `<g transform="rotate(180 35 50)">${corner}</g>`;
+  if (r === 0) g += `<text x="35" y="62" font-size="40" text-anchor="middle" fill="${col}">${SUITS[s]}</text>`;
+  else if (r >= 10) g += `<rect x="19" y="25" width="32" height="50" rx="3" fill="none" stroke="${col}" stroke-width="1.2"/><text x="35" y="42" font-size="12" text-anchor="middle" fill="${col}">${SUITS[s]}</text><text x="35" y="60" font-size="24" font-weight="700" text-anchor="middle" fill="${col}">${name}</text>`;
+  else for (const [x, y] of PIPS[r + 1]) g += `<text x="${x}" y="${y}" font-size="12" text-anchor="middle" dominant-baseline="central" fill="${col}">${SUITS[s]}</text>`;
+  return `<symbol id="f${id}" viewBox="0 0 70 100"><rect x="0.5" y="0.5" width="69" height="99" rx="7" fill="#fbfaf6" stroke="#b9bfca"/>${g}</symbol>`;
+}
+function buildDefs() {
+  let d = `<defs><pattern id="cbp" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M0 0L7 7M-1 6L6 -1M1 8L8 1" stroke="#4c6fa6" stroke-width="1.6"/></pattern>`;
+  d += `<symbol id="cb" viewBox="0 0 70 100"><rect x="0.5" y="0.5" width="69" height="99" rx="7" fill="#24406d" stroke="#b9bfca"/><rect x="6" y="6" width="58" height="88" rx="4" fill="url(#cbp)" stroke="#8fa6cc"/></symbol>`;
+  for (let id = 0; id < 52; id++) d += faceSymbol(id);
+  $('defs').innerHTML = d + '</defs>';
+}
+const cardHTML = (id, up) => `<div class="c3${up ? ' up' : ''}"><div class="c3in"><svg class="face" viewBox="0 0 70 100" aria-hidden="true"><use href="#f${id}"/></svg><svg class="back" viewBox="0 0 70 100" aria-hidden="true"><use href="#cb"/></svg></div></div>`;
+
+// ---------- rendering ----------
+function buildSeats() {
+  const box = $('seats');
+  box.textContent = '';
+  seatEls = [];
+  for (let p = 1; p < G.state.n; p++) {
+    const el = document.createElement('div');
+    el.className = 'seat-bar';
+    el.style.setProperty('--c', AI_COLORS[p - 1]);
+    el.innerHTML = '<span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span><div class="who"><span class="name"><span class="nm"></span><span class="sub"></span></span><span class="state"></span></div><div class="count">0</div>';
+    el.querySelector('.nm').textContent = AI_NAMES[p - 1];
+    box.appendChild(el);
+    seatEls[p] = el;
+  }
+}
+// where the person at seat p stands: label under the name
+function seatState(p) {
+  const S = G.state, d = S.done.indexOf(p);
+  if (d >= 0) return `${d + 1}위`;
+  if (S.out.includes(p)) return '탈락';
+  if (S.phase === 'play' && S.turn === p) return p === 0 ? '내 차례' : '생각 중';
+  return '';
+}
+function renderSeat(p) {
+  const S = G.state, el = p === 0 ? $('barBot') : seatEls[p];
+  const gone = S.done.includes(p) || S.out.includes(p), active = S.phase === 'play' && S.turn === p && !gone;
+  el.classList.toggle('active', active);
+  el.classList.toggle('gone', gone);
+  el.classList.toggle('thinking', active && p !== 0 && !lock);
+  el.classList.toggle('won', S.ranking[0] === p || S.done[0] === p);
+  (p === 0 ? $('cntBot') : el.querySelector('.count')).textContent = S.hands[p].length;
+  (p === 0 ? $('stateBot') : el.querySelector('.state')).textContent = seatState(p);
+  const sub = p === 0 ? $('subBot') : el.querySelector('.sub');
+  sub.textContent = S.passes[p] ? `패스 ${Math.min(S.passes[p], G.MAX_PASS)}/${G.MAX_PASS}` : '';
+  sub.style.display = S.passes[p] ? '' : 'none';
+}
+// the four rows: ghosts mark empty ranks, the ones next to a card on the table glow when I can play them
+function layout() {
+  const box = $('rows'), W = box.clientWidth || 340;
+  // 13 slots at a fixed pitch; a card (and its ghost) is narrower than the pitch so neighbours never overlap
+  const lab = 24, avail = W - lab;
+  const step = avail / 13;
+  const cw = Math.max(16, Math.min(54, Math.floor(step - 3)));
+  geo = { cw, ch: Math.round(cw * 1.43), step, lab };
+  return geo;
+}
+function renderRows() {
+  const S = G.state, box = $('rows'), { cw, ch, step, lab } = layout(), mine = canHumanAct() ? new Set(G.legal(0)) : new Set();
+  box.textContent = '';
+  for (let s = 0; s < 4; s++) {
+    const row = document.createElement('div');
+    row.className = 'srow'; row.style.height = ch + 'px'; row.dataset.s = s;
+    const sl = document.createElement('span');
+    sl.className = 'sl' + (s === 1 || s === 2 ? ' red' : ''); sl.textContent = SUITS[s];
+    row.appendChild(sl);
+    for (let r = 0; r < 13; r++) {
+      const id = s * 13 + r, x = lab + r * step;
+      if (S.placed[s][r]) {
+        const d = document.createElement('div');
+        d.className = 'sc' + (r === 6 ? ' seven' : '') + (id === popId ? ' pop' : '') + (intro && r === 6 ? ' pop' : '');
+        if (intro) d.style.setProperty('--d', (s * 0.16) + 's');
+        d.dataset.id = id; d.style.left = x + 'px'; d.style.width = cw + 'px'; d.style.zIndex = r;
+        d.innerHTML = cardHTML(id, true);
+        row.appendChild(d);
+      } else {
+        const g = document.createElement('div');
+        const edge = S.phase === 'play' && G.playable(id), ok = mine.has(id);
+        g.className = 'gh' + (edge ? ' edge' : '') + (ok ? ' ok' : '');
+        g.dataset.id = id; g.style.left = x + 'px'; g.style.width = Math.max(10, step - 3) + 'px'; g.style.height = ch + 'px'; g.style.zIndex = r + 20;
+        g.textContent = RN[r];
+        if (ok) g.onclick = () => humanPlay(id);
+        row.appendChild(g);
+      }
+    }
+    box.appendChild(row);
+  }
+  popId = -1;
+}
+function renderHand() {
+  const box = $('hand'), H = G.state.hands[0], n = H.length;
+  box.textContent = '';
+  const W = box.clientWidth || 340;
+  const cw = Math.max(40, Math.min(66, Math.floor(W / 5.2)));
+  box.style.setProperty('--hcw', cw + 'px');
+  box.style.height = Math.round(cw * 1.43 + 24) + 'px';
+  const step = n > 1 ? Math.min(cw * 0.62, (W - cw - 4) / (n - 1)) : 0;
+  const x0 = (W - (step * (n - 1) + cw)) / 2, mid = (n - 1) / 2;
+  const on = canHumanAct(), L = new Set(on ? G.legal(0) : []);
+  H.forEach((id, i) => {
+    const d = n > 1 ? (i - mid) / Math.max(mid, 1) : 0;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'hc' + (L.has(id) ? ' legal' : on ? ' dim' : '');
+    b.dataset.id = id;
+    b.setAttribute('aria-label', `${RN[ridOf(id)]} ${SUIT_NAME[sidOf(id)]}`);
+    b.setAttribute('aria-disabled', String(!L.has(id)));
+    b.style.left = (x0 + i * step) + 'px';
+    b.style.setProperty('--y', (d * d * 7).toFixed(1) + 'px');
+    b.style.zIndex = i;
+    b.innerHTML = cardHTML(id, true);
+    b.onclick = () => { if (L.has(id)) humanPlay(id); };
+    box.appendChild(b);
+  });
+}
+function renderStatus() {
+  if (!started || asking) return;
+  const S = G.state, t = $('statusText'), b = $('statusBtns');
+  b.textContent = '';
+  if (S.phase === 'over') {
+    const place = S.ranking.indexOf(0) + 1;
+    t.textContent = place === 1 ? '1위! 이겼어요!' : `${place}위로 끝났어요`;
+    addBtn('다시 하기', newGame, true);
+    return;
+  }
+  if (lock) return;
+  if (S.done.includes(0) || S.out.includes(0)) { t.textContent = '나는 끝났어요 · 나머지가 이어서 진행해요'; return; }
+  if (S.turn === 0) {
+    if (G.legal(0).length) t.textContent = '내 차례 · 빛나는 카드를 눌러 내요';
+    else {
+      t.textContent = S.passes[0] >= G.MAX_PASS ? '낼 카드가 없어요 · 한 번 더 패스하면 탈락해요' : '내 차례 · 낼 카드가 없어요';
+      if (S.passes[0] < G.MAX_PASS) addBtn(`패스 ${S.passes[0] + 1}/${G.MAX_PASS}`, humanPass, true);
+      else addBtn('패스 · 탈락', humanPass, true);
+    }
+    return;
+  }
+  t.textContent = `${nameOf(S.turn)} 차례`;
+}
+function renderAll() {
+  if (!started) return;
+  for (let p = 0; p < G.state.n; p++) renderSeat(p);
+  renderRows(); renderHand(); renderStatus();
+}
+function showMsg(text) { $('statusText').textContent = text; $('statusBtns').textContent = ''; }
+function addBtn(label, fn, primary) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn' + (primary ? ' primary' : '');
+  b.textContent = label;
+  b.onclick = fn;
+  $('statusBtns').appendChild(b);
+  return b;
+}
+function addLog(text, cls) {
+  moves.push(text);
+  const li = document.createElement('li');
+  if (cls) li.className = cls;
+  const n = document.createElement('span'); n.className = 'n'; n.textContent = moves.length;
+  const t = document.createElement('span'); t.className = 't'; t.textContent = text;
+  li.append(n, t);
+  const list = $('moveList');
+  list.append(li);
+  list.scrollTop = list.scrollHeight;
+  $('moveCount').textContent = `${moves.length}수`;
+}
+function renderRecords() {
+  const recs = Records.list('sevens');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, { empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.' });
+}
+function bubble(p, text) {
+  const host = p === 0 ? $('barBot') : seatEls[p];
+  host.style.position = 'relative';
+  const b = document.createElement('span');
+  b.className = 'bubble'; b.textContent = text;
+  host.appendChild(b);
+  setTimeout(() => b.remove(), 1300);
+}
+
+// ---------- animation helpers ----------
+function flyer(id, up, r) {
+  const d = document.createElement('div');
+  d.className = 'fl';
+  d.style.left = r.left + 'px'; d.style.top = r.top + 'px'; d.style.width = r.width + 'px';
+  d.innerHTML = cardHTML(id, up);
+  $('fly').appendChild(d);
+  return d;
+}
+function glide(d, a, b, o = {}) {
+  const dur = o.dur ?? 520, arc = o.arc ?? -36, s = b.width / a.width, dx = b.left - a.left, dy = b.top - a.top;
+  if (o.flip != null) setTimeout(() => d.querySelector('.c3')?.classList.toggle('up', o.flip), (o.delay ?? 0) + dur * 0.35);
+  if (reduceMotion()) return Promise.resolve();
+  const an = d.animate([
+    { transform: 'translate(0,0) scale(1)' },
+    { transform: `translate(${dx * 0.5}px, ${dy * 0.5 + arc}px) scale(${(1 + s) / 2 * 1.12})`, offset: 0.5 },
+    { transform: `translate(${dx}px, ${dy}px) scale(${s})` },
+  ], { duration: dur, delay: o.delay ?? 0, easing: 'cubic-bezier(.45,0,.2,1)', fill: 'both' });
+  return an.finished.catch(() => {});
+}
+const rectOf = el => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; };
+// start rect of a card leaving seat p: my own hand card, or the AI's seat bar
+function fromRect(p, id) {
+  if (p === 0) { const el = $('hand').querySelector(`[data-id="${id}"]`); if (el) return { el, r: rectOf(el) }; const h = rectOf($('hand')); return { el: null, r: { left: h.left + h.width / 2 - 27, top: h.top, width: 54, height: 77 } }; }
+  const b = rectOf(seatEls[p]), w = 34;
+  return { el: null, r: { left: b.left + 14, top: b.top + 4, width: w, height: w * 1.43 } };
+}
+function slotRect(id) {
+  const g = $('rows').querySelector(`[data-id="${id}"]`);
+  if (!g) return null;
+  const r = rectOf(g);
+  return { left: r.left, top: r.top, width: geo.cw, height: geo.ch };
+}
+async function flyCard(p, id, delay = 0) {
+  const to = slotRect(id), { el, r } = fromRect(p, id);
+  if (!to) return;
+  if (el) el.style.visibility = 'hidden';
+  const fl = flyer(id, p === 0, r);
+  await glide(fl, r, to, { dur: 560, delay, flip: true });
+  fl.remove();
+}
+
+// ---------- flow ----------
+async function scheduleTurn() {
+  const s = seq;
+  renderAll();
+  const S = G.state;
+  if (S.phase === 'over') { finish(); return; }
+  const p = S.turn;
+  if (p === 0) return;
+  const fast = S.done.includes(0) || S.out.includes(0);
+  await sleep(fast ? 200 : 650 + Math.random() * 500); if (s !== seq) return;
+  const id = G.aiChoose(p);
+  if (id === null) doPass(p); else doPlay(p, id);
+}
+function humanPlay(id) { if (canHumanAct() && G.legal(0).includes(id)) doPlay(0, id); }
+function humanPass() { if (canHumanAct() && !G.legal(0).length) doPass(0); }
+async function doPlay(p, id) {
+  const s = seq;
+  lock = true;
+  renderSeat(p);
+  renderStatus();
+  await flyCard(p, id); if (s !== seq) return;
+  const res = G.play(p, id);
+  lock = false;
+  popId = id;
+  addLog(`${nameOf(p)} · ${cardName(id)}`);
+  if (res.finished) addLog(`${nameOf(p)} · ${res.place}위`, 'done');
+  renderAll();
+  if (res.finished) bubble(p, `${res.place}위!`);
+  $('fly').textContent = '';
+  if (res.over) { finish(); return; }
+  scheduleTurn();
+}
+async function doPass(p) {
+  const s = seq;
+  lock = true;
+  const hand = G.state.hands[p].slice();
+  const res = G.pass(p);
+  addLog(`${nameOf(p)} · 패스 ${Math.min(res.passes, G.MAX_PASS)}/${G.MAX_PASS}`, 'pass');
+  bubble(p, '패스');
+  renderSeat(p);
+  if (p === 0) showMsg('패스했어요');
+  await sleep(res.eliminated ? 650 : 520); if (s !== seq) return;
+  if (res.eliminated) {
+    addLog(`${nameOf(p)} · 탈락`, 'out');
+    bubble(p, '탈락');
+    if (G.state.dump && res.dumped.length) {
+      // the knocked-out seat's cards fly onto the rows one by one
+      const jobs = res.dumped.map((id, i) => {
+        const to = slotRect(id), from = fromRect(p, id);
+        if (!to) return null;
+        if (from.el) from.el.style.visibility = 'hidden';
+        const fl = flyer(id, p === 0, from.r);
+        return glide(fl, from.r, to, { dur: 480, delay: i * 70, flip: true }).then(() => fl.remove());
+      }).filter(Boolean);
+      await Promise.all(jobs); if (s !== seq) return;
+    }
+  }
+  lock = false;
+  $('fly').textContent = '';
+  renderAll();
+  if (res.over) { finish(); return; }
+  scheduleTurn();
+}
+function newGame() {
+  bump();
+  asking = false; lock = false; popId = -1;
+  G.start(nPlayers, level, dumpOn);
+  started = true; gameStart = Date.now();
+  moves = [];
+  $('moveList').textContent = '';
+  $('moveCount').textContent = '';
+  buildSeats();
+  document.body.classList.remove('setup');
+  intro = true;
+  renderAll();
+  intro = false;
+  addLog(`${nameOf(G.state.turn)} · 시작`);
+  scheduleTurn();
+}
+function toSetup() {
+  bump();
+  started = false; asking = false; lock = false;
+  Setup.enter(() => {
+    $('statusText').textContent = ''; $('statusBtns').textContent = '';
+    $('seats').textContent = '';
+    $('hand').textContent = '';
+    $('rows').textContent = '';
+    $('moveList').textContent = ''; $('moveCount').textContent = '';
+    renderSetup();
+  });
+}
+function renderSetup() {
+  for (const b of $('countSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === nPlayers));
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+  for (const b of $('dumpSeg').children) b.setAttribute('aria-pressed', String((b.dataset.v === '1') === dumpOn));
+}
+function finish() {
+  lock = false; asking = false;
+  const S = G.state, place = S.ranking.indexOf(0) + 1;
+  addLog(S.ranking.map((q, i) => `${i + 1}위 ${nameOf(q)}`).join(' · '), 'done');
+  Records.save({
+    game: 'sevens', mode: 'ai', level, you: 1, result: place === 1 ? 'win' : 'loss', place, players: S.n,
+    moveCount: moves.length, moves: moves.slice(), durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  renderAll();
+  renderRecords();
+}
+// 새 게임 mid-game asks first (the dialog is fx.js's, driven by the status text)
+function askNew() {
+  if (!started || G.state.phase === 'over') { toSetup(); return; }
+  if (lock) return;
+  asking = true;
+  $('statusText').textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+  $('statusBtns').textContent = '';
+  addBtn('취소', () => { asking = false; renderAll(); });
+  addBtn('새 게임', () => { asking = false; newGame(); }, true);
+}
+
+$('newBtn').onclick = askNew;
+$('startBtn').onclick = () => Setup.leave(newGame);
+$('countSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v) return; nPlayers = v; store.set('players', v); renderSetup(); };
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); renderSetup(); };
+$('dumpSeg').onclick = e => { const v = e.target.dataset?.v; if (v == null) return; dumpOn = v === '1'; store.set('dump', v); renderSetup(); };
+addEventListener('resize', () => { if (started && !lock) { renderRows(); renderHand(); } });
+
+buildDefs();
+renderSetup();
+renderRecords();
+</script>
+<script>
+// English: i18n.js translates from the shared en.json only, so this page's own strings come from sevens.en.json.
+// Exact keys first, then '{n}' templates (whole line), then ' · ' parts one by one.
+(() => {
+  if (!window.I18n || I18n.lang === 'ko') return;
+  const HANGUL = /[가-힣]/, ATTRS = ['title', 'aria-label'], base = new URL('../i18n.js', location.href);
+  const exact = new Map(), tpls = [];
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function tr(s) {
+    const core = s.trim();
+    if (!HANGUL.test(core)) return s;
+    let r = exact.get(core);
+    if (r === undefined) for (const p of tpls) {
+      const m = core.match(p.re);
+      if (!m) continue;
+      const vals = {}; p.keys.forEach((n, i) => { vals[n] = tr(m[i + 1]); });
+      r = p.v.replace(/\{(\d+)\}/g, (_, n) => vals[n] ?? '');
+      break;
+    }
+    if (r === undefined && core.includes(' · ')) {
+      const parts = core.split(' · '), out = parts.map(tr);
+      if (out.some((x, i) => x !== parts[i])) r = out.join(' · ');
+    }
+    return r === undefined ? s : s.replace(core, r);
+  }
+  function node(n) {
+    if (n.nodeType === 3) {
+      if (!HANGUL.test(n.data) || n.parentElement?.closest('script, style')) return;
+      const v = tr(n.data); if (v !== n.data) n.data = v;
+    } else if (n.nodeType === 1) {
+      if (n.closest?.('script, style')) return;
+      for (const a of ATTRS) { const v = n.getAttribute(a); if (v && HANGUL.test(v)) { const w = tr(v); if (w !== v) n.setAttribute(a, w); } }
+      const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+      let c; while ((c = w.nextNode())) node(c);
+    }
+  }
+  Promise.all(['en.json', 'sevens.en.json'].map(f => fetch(new URL(f, base)).then(r => r.json()).catch(() => ({})))).then(([shared, own]) => {
+    for (const d of [shared, own]) for (const [k, v] of Object.entries(d)) {
+      if (!/\{\d+\}/.test(k)) exact.set(k.trim(), v);
+      else tpls.push({ re: new RegExp('^' + k.trim().split(/\{\d+\}/).map(esc).join('(.+?)') + '$'), keys: [...k.matchAll(/\{(\d+)\}/g)].map(m => +m[1]), v, len: k.length });
+    }
+    tpls.sort((a, b) => b.len - a.len);
+    const run = () => {
+      if (HANGUL.test(document.title)) document.title = tr(document.title);
+      node(document.body);
+      new MutationObserver(ms => { for (const m of ms) { if (m.type === 'childList') m.addedNodes.forEach(node); else node(m.target); } })
+        .observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+    };
+    I18n.ready.then(run);
+  });
+})();
+</script>
+</body>
+</html>
