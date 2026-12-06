@@ -191,6 +191,7 @@
 // A move is { p, pi, o, r, c }: o = orientation index in ORIENTS[pi], (r, c) = top-left of the piece's
 // bounding box. A pass is { p, pass: true } and is recorded only when the side to move has no legal placement.
 // opt (tools only): { rocks: false } plays without rock cells, { early: false } without the early result
+/* BEGIN ENGINE */
 function ENGINE(opt = {}) {
   const N = 12, NN = N * N;
   const START = [3 * N + 3, 8 * N + 8];                  // P1 must cover (3,3) first, P2 must cover (8,8) first
@@ -658,8 +659,23 @@ function ENGINE(opt = {}) {
     }
     return search(st, level, o.budget ?? BUDGET[level] ?? BUDGET.normal, o.params);
   }
-  return { N, START, ROCKS, DEFS, ORIENTS, DIMS, xf, orientIndex, anchorFor, newGame, clone, fits, moves, apply, advance, analyze, decidedBy, score, frontier, territory, estimate, aiPick, BUDGET, stats };
+  // online fair play (adapter.sides): replay the whole list on a fresh board, as loadOnline does. Returns the colour
+  // (p) of each move, or null when a move is illegal, a pass is listed, a field is not an integer, or a move follows
+  // the end. Works only on its own board: the caller's state is never read or written.
+  function sides(list) {
+    try {
+      const s = newGame(), out = [];
+      for (const m of list) {
+        if (!m || m.pass || ![m.p, m.pi, m.o, m.r, m.c].every(Number.isInteger)) return null;
+        if (!apply(s, { p: m.p, pi: m.pi, o: m.o, r: m.r, c: m.c })) return null;
+        out.push(m.p); advance(s);
+      }
+      return out;
+    } catch { return null; }
+  }
+  return { N, START, ROCKS, DEFS, ORIENTS, DIMS, xf, orientIndex, anchorFor, newGame, clone, fits, moves, apply, advance, analyze, decidedBy, score, frontier, territory, estimate, aiPick, sides, BUDGET, stats };
 }
+/* END ENGINE */
 </script>
 <script>
 // ---------- app ----------
@@ -1185,7 +1201,7 @@ Online.mount({
   load: ms => loadOnline(ms),
   play: m => playRemote(m),
   moves: () => playedMoves(),
-  sides: ms => ms.map(m => m.p),
+  sides: ms => E.sides(ms),
   notice(t) { notice = t; render(); },
 });
 // keep the status line in step with the connection (not while a history view is open: its buttons must stay clickable)
