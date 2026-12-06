@@ -74,6 +74,12 @@ body.setup .seats, body.setup #hand { display: none; }
 .demo { margin: 0; padding: 6px; border-radius: 10px; background: var(--surface-2); }
 .demo svg { width: 100%; height: auto; display: block; }
 .demo figcaption { font-size: 12px; color: var(--dim); margin-top: 4px; line-height: 1.35; }
+/* phone tap targets: at least 44px */
+.logo { display: inline-flex; min-width: 46px; min-height: 46px; align-items: center; justify-content: center; }
+.hbtn { height: 46px; }
+.tabs button, input.inp, input[type=text] { min-height: 46px; }
+.seg button, .row button, .setup-only button, .btns button, .opt-chip { min-height: 46px; }
+@media (max-width: 560px) { body .hbtn, body.shell .hbtn { width: 46px; } }
 </style>
 </head>
 <body class="setup" style="--vt-icon: icon-sevens; --vt-title: title-sevens">
@@ -125,8 +131,10 @@ body.setup .seats, body.setup #hand { display: none; }
         <figure class="demo"><svg viewBox="0 0 160 100" role="img" aria-label="손패를 먼저 비운 사람이 1위가 된다"><rect width="160" height="100" rx="8" fill="#2f7354"/><rect x="18" y="58" width="36" height="28" rx="4" fill="#8fa6cc"/><rect x="62" y="36" width="36" height="50" rx="4" fill="#f6c453"/><rect x="106" y="68" width="36" height="18" rx="4" fill="#c9a06a"/><g font-size="16" font-weight="700" text-anchor="middle" fill="#1d2029"><text x="36" y="76">2</text><text x="80" y="66">1</text><text x="124" y="81">3</text></g></svg><figcaption>손패를 먼저 모두 내면 1위예요</figcaption></figure>
       </div>
       <p>나 포함 3~5명이 겨루고, 나머지 자리는 AI예요. 네 무늬의 7은 처음부터 줄 가운데에 놓여 있어요.</p>
-      <p>낼 카드가 있으면 반드시 내야 해요. 패스는 3번까지예요. 4번째로 막히면 탈락하고, 남은 카드는 설정에 따라 테이블에 깔리거나 남은 사람이 나눠 가져요.</p>
-      <p>AI는 필요한 카드를 쥐고 있다가 상대가 못 내도록 길을 막기도 해요.</p>
+      <p>♦7을 가진 사람이 먼저 내요. 줄 양 끝에 같은 무늬의 앞뒤 숫자(6·8, 5·9…)를 한 장씩 이어 놓아요.</p>
+      <p>낼 카드가 있으면 반드시 내야 해요. 낼 카드가 없으면 패스해요. 패스는 3번까지이고, 4번째로 막히면 탈락해요. 탈락자의 카드는 설정에 따라 테이블에 깔리거나 남은 사람이 나눠 가져요.</p>
+      <p>손패를 먼저 비운 순서대로 등수가 정해지고, 마지막까지 남은 사람이 꼴찌예요.</p>
+      <p>어려움 AI는 자기 패로 여러 판을 가상으로 끝까지 둬 보고 가장 많이 이기는 카드를 내요. 상대가 패스했다면 그때 낼 수 없었던 카드는 쥐고 있지 않다고 추론해요.</p>
     </details>
   </aside>
 </div>
@@ -138,9 +146,10 @@ body.setup .seats, body.setup #hand { display: none; }
 // Rules and AI only: no DOM, no timers. rand() supplies randomness (tests pass a seeded one).
 // Cards are ids 0..51: rank = id % 13 (0 = A ... 12 = K), suit = floor(id / 13). The four 7s are on the table from the start.
 const MAX_PASS = 3;
+const MC_ROLLOUTS = 40;                                   // hard AI: random continuations per candidate play
 function SevensGame(rand) {
   const sid = id => Math.floor(id / 13), rid = id => id % 13;
-  const S = { n: 0, level: 'normal', dump: true, hands: [], placed: [], turn: 0, phase: 'idle', passes: [], done: [], out: [], ranking: [] };
+  const S = { n: 0, level: 'normal', dump: true, hands: [], placed: [], turn: 0, phase: 'idle', passes: [], done: [], out: [], ranking: [], snaps: [] };
   function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
   const sortHand = h => h.sort((a, b) => a - b);
   // a card can go down when it is not on the table and the next rank toward the 7 (or a filled-in neighbour) is
@@ -163,7 +172,7 @@ function SevensGame(rand) {
     for (let s = 0; s < 4; s++) S.placed[s][6] = true;
     S.hands.forEach((h, p) => { if (h.includes(2 * 13 + 6)) first = p; });   // the holder of the 7 of diamonds starts
     S.hands.forEach(h => { for (let s = 0; s < 4; s++) { const i = h.indexOf(s * 13 + 6); if (i >= 0) h.splice(i, 1); } sortHand(h); });
-    Object.assign(S, { passes: Array(n).fill(0), done: [], out: [], ranking: [], turn: first, phase: 'play' });
+    Object.assign(S, { passes: Array(n).fill(0), done: [], out: [], ranking: [], snaps: Array.from({ length: n }, () => []), turn: first, phase: 'play' });
   }
   function settle(p, res) {
     const a = actives();
@@ -186,6 +195,7 @@ function SevensGame(rand) {
   function pass(p) {
     if (S.phase !== 'play' || S.turn !== p || legal(p).length) throw new Error('illegal pass');
     S.passes[p]++;
+    S.snaps[p].push(S.placed.map(r => r.slice()));     // what this seat could not play at that moment
     const res = { p, passes: S.passes[p], eliminated: false, dumped: [], given: {} };
     if (S.passes[p] > MAX_PASS) {
       res.eliminated = true;
@@ -201,6 +211,52 @@ function SevensGame(rand) {
     }
     return settle(p, res);
   }
+  // ----- hard AI: determinized flat Monte Carlo -----
+  const canPlayIn = (P, id) => {
+    const s = sid(id), r = rid(id);
+    if (P[s][r]) return false;
+    return (r > 0 && P[s][r - 1]) || (r < 12 && P[s][r + 1]);
+  };
+  // copy of the table with the other seats' cards re-dealt at random; a seat that passed cannot hold a card
+  // that was playable when it passed
+  function sample(p) {
+    const G = SevensGame(rand), C = G.state;
+    const sizes = S.hands.map(h => h.length);
+    Object.assign(C, S, { hands: S.hands.map(h => h.slice()), placed: S.placed.map(r => r.slice()), passes: S.passes.slice(),
+      done: S.done.slice(), out: S.out.slice(), ranking: [], snaps: S.snaps.map(v => v.map(sn => sn.map(r => r.slice()))) });
+    const pool = [];
+    for (let q = 0; q < S.n; q++) if (q !== p) { pool.push(...C.hands[q]); C.hands[q] = []; }
+    for (let tries = 0; tries < 40; tries++) {
+      shuffle(pool);
+      let k = 0;
+      for (let q = 0; q < S.n; q++) if (q !== p) for (let i = 0; i < sizes[q]; i++) C.hands[q][i] = pool[k++];
+      let ok = true;
+      for (let q = 0; q < S.n && ok; q++) if (q !== p) ok = C.hands[q].every(id => S.snaps[q].every(sn => !canPlayIn(sn, id)));
+      if (ok) break;
+    }
+    return G;
+  }
+  // random play to the end; returns seat p's share of the finishing places (1 = first out)
+  function rollout(G, p) {
+    const C = G.state;
+    for (let steps = 0; C.phase === 'play' && steps < 2000; steps++) {
+      const q = C.turn, L = G.legal(q);
+      if (L.length) G.play(q, L[Math.floor(rand() * L.length)]); else G.pass(q);
+    }
+    if (C.phase !== 'over') return 0.5;
+    return (S.n - 1 - C.ranking.indexOf(p)) / (S.n - 1);
+  }
+  function mcChoose(p, R) {
+    const L = legal(p);
+    if (L.length < 2) return L[0] ?? null;
+    let best = L[0], bv = -1;
+    for (const id of L) {
+      let v = 0;
+      for (let r = 0; r < R; r++) { const G = sample(p); G.play(p, id); v += rollout(G, p); }
+      if (v > bv) { bv = v; best = id; }
+    }
+    return best;
+  }
   // AI move for seat p (does not change state): a card id, or null to pass.
   // Playing a card opens the next rank outward for everyone. The AI prefers cards whose follow-up it holds itself
   // (it keeps the lane to itself and keeps blocking the rest), and holds back cards that would open a lane for others.
@@ -209,6 +265,7 @@ function SevensGame(rand) {
     if (!L.length) return null;
     if (L.length === 1) return L[0];
     const lv = S.level, hand = S.hands[p];
+    if (lv === 'hard') return mcChoose(p, MC_ROLLOUTS);
     if (lv === 'easy') return L[Math.floor(rand() * L.length)];
     const others = actives().filter(q => q !== p);
     const minOpp = others.length ? Math.min(...others.map(q => S.hands[q].length)) : 20;
