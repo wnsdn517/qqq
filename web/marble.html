@@ -16,7 +16,8 @@
 <style>
 /* page-specific only: generic chrome lives in ../common.css */
 .board-wrap { aspect-ratio: 3 / 4; border-radius: 14px; overflow: hidden; background: #10141c; }
-#board { display: block; width: 100%; height: 100%; touch-action: pan-y; }
+#board { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#board:active { cursor: grabbing; }
 body.setup .board-wrap { opacity: 1; filter: none; }
 .mrow { display: flex; flex-direction: column; gap: 6px; }
 .mhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -140,9 +141,10 @@ function buildCourse(seq, seed) {
   const G = {
     pegs(y0) {
       const rows = 5 + Math.floor(R() * 4), sp = rnd(2.1, 2.8), dy = rnd(1.5, 1.9);
+      // columns stay >= 1.5 from each side wall: a closer peg leaves a gutter a marble can wedge in
       for (let i = 0; i < rows; i++) {
-        const off = (i % 2) * sp / 2 + rnd(-.15, .15);
-        for (let x = 1.0 + off; x < W - 0.7; x += sp) peg(x, y0 + 1.4 + i * dy, 0.2);
+        const off = (i % 2) * sp / 2 + rnd(0, .15);
+        for (let x = 1.5 + off; x <= W - 1.5; x += sp) peg(x, y0 + 1.4 + i * dy, 0.2);
       }
       return rows * dy + 1.6;
     },
@@ -195,7 +197,7 @@ function buildCourse(seq, seed) {
       const kinds = ['pegs', 'ramps', 'spin', 'open'];
       for (let i = 0; i < k; i++) {
         const x0 = i * lw, kind = pick(kinds);
-        if (kind === 'pegs') for (let r = 0; r < 5; r++) { const off = (r % 2) * 0.9; for (let x = x0 + 0.9 + off; x < x0 + lw - 0.6; x += 1.8) peg(x, top + 1.5 + r * 1.8, 0.18); }
+        if (kind === 'pegs') for (let r = 0; r < 5; r++) { const off = (r % 2) * 0.9; for (let x = x0 + 1.3 + off; x <= x0 + lw - 1.3; x += 1.8) peg(x, top + 1.5 + r * 1.8, 0.18); }
         else if (kind === 'ramps') for (let r = 0; r < 4; r++) { const y = top + 0.8 + r * 2.5; if (r % 2) seg(x0 + lw, y, x0 + 1.5, y + 1.3); else seg(x0, y, x0 + lw - 1.5, y + 1.3); }
         else if (kind === 'spin') { rot(x0 + lw / 2, top + len * 0.35, lw / 2 - 0.55, rnd(2, 3.5) * (R() < .5 ? -1 : 1)); rot(x0 + lw / 2, top + len * 0.75, lw / 2 - 0.55, rnd(2, 3.5) * (R() < .5 ? -1 : 1)); }
       }
@@ -207,7 +209,6 @@ function buildCourse(seq, seed) {
         const y = y0 + 1.8 + i * 3.3, ang = (i % 2 ? 1 : -1) * rnd(0.18, 0.3), f = rnd(0.8, 1.5);
         slide(5, y, 2, ang, 1.8, f, rnd(0, 6.28));
         slide(15, y, 2, -ang, 1.8, f * rnd(0.8, 1.2), rnd(0, 6.28));
-        if (R() < .6) peg(10, y + 1.2, 0.22);
       }
       return rows * 3.3 + 1.6;
     },
@@ -227,10 +228,21 @@ function buildCourse(seq, seed) {
     },
   };
 
+  // a section may be mirrored left-right: same kind, different layout, and no fixed left/right bias
+  const mirror = (s0, p0, k0) => {
+    for (const s of segs.slice(s0)) { s.ax = W - s.ax; s.bx = W - s.bx; }
+    for (const p of pegs.slice(p0)) p.x = W - p.x;
+    for (const k of kins.slice(k0)) {
+      if (k.k === 'rot') { k.cx = W - k.cx; k.a0 = Math.PI - k.a0; k.w = -k.w; }
+      else { k.cx = W - k.cx; k.ang = -k.ang; k.ph += Math.PI; }
+    }
+  };
   let y = 1.5;
   for (const key of seq) {
     if (!G[key]) continue;
+    const s0 = segs.length, p0 = pegs.length, k0 = kins.length;
     const h = G[key](y);
+    if (R() < .5) mirror(s0, p0, k0);
     bands.push({ key, y0: y, y1: y + h });
     y += h + 0.8;
   }
@@ -368,7 +380,9 @@ const store = { get: (k, d) => { try { return localStorage.getItem('qqq-marble-'
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 let seq, seed, pickMode = store.get('pick', 'first'), course, sim = null, entries = [], people = [], winner = null, running = false;
-let cam = { y: -6 }, lastT = 0, slow = 1, finishedShown = 0, previewT = 0;
+// camera: cam.y is the top of the view in world units. focus is the smoothed follow target;
+// a drag (mouse or touch) on the board holds auto-follow for a short while
+let cam = { y: -6, focus: null, holdUntil: 0 }, lastT = 0, slow = 1, finishedShown = 0, previewT = 0, drag = null;
 
 function parseNames(text) {
   const out = [];
@@ -457,7 +471,7 @@ function start() {
   previewSim();
   $('moveList').textContent = ''; $('moveCount').textContent = '';
   document.body.classList.remove('setup');
-  cam.y = -course.finish * 0 - 6;
+  cam.focus = null; cam.holdUntil = 0;   // the camera glides from the preview position, no snap
   setStatus(`${entries.length}개 구슬 출발 준비`);
   setTimeout(() => { if (running && sim) { sim.open(); setStatus('굴러가는 중'); } }, reduce ? 200 : 900);
 }
@@ -513,14 +527,53 @@ function focusY() {
   return live[Math.max(0, Math.min(live.length - 1, k))].y;
 }
 
+// camera: the view stays inside the course, eases toward the goal with a speed cap,
+// and the followed point is smoothed so switching the deciding marble does not jerk the view
+function updateCamera(dt, viewH) {
+  const lo = -viewH * 0.35 - 2, hi = Math.max(lo, course.finish + 3 - viewH);
+  const held = drag || performance.now() < cam.holdUntil;
+  if (held) cam.focus = null;
+  else {
+    let want;
+    if (running) {
+      const goal = winner ? course.finish - viewH * 0.55 : focusY() - viewH * 0.42;
+      cam.focus = cam.focus == null ? goal : cam.focus + (goal - cam.focus) * Math.min(1, dt * 2);
+      want = cam.focus;
+    } else {
+      cam.focus = null;
+      previewT += dt;
+      const span = Math.max(1, course.finish - viewH + 8), p = (Math.sin(previewT * 0.12 - Math.PI / 2) + 1) / 2;
+      want = -6 + p * span;
+    }
+    const cap = (reduce ? 12 : 24) * dt;
+    cam.y += Math.max(-cap, Math.min(cap, (want - cam.y) * Math.min(1, dt * 4)));
+  }
+  cam.y = Math.max(lo, Math.min(hi, cam.y));
+}
+
+// drag anywhere on the board to look around (mouse or touch); auto-follow resumes after a pause
+cv.addEventListener('pointerdown', e => {
+  if (!sim) return;
+  drag = { id: e.pointerId, y: e.clientY, cam: cam.y, moved: false };
+  cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  if (Math.abs(e.clientY - drag.y) > 4) drag.moved = true;
+  cam.y = drag.cam - (e.clientY - drag.y) / scale;   // the course follows the finger
+});
+function dragEnd(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  if (drag.moved) cam.holdUntil = performance.now() + 2500;
+  drag = null;
+}
+cv.addEventListener('pointerup', dragEnd);
+cv.addEventListener('pointercancel', dragEnd);
+
 function draw(dt) {
   if (!cw) fit();
   const viewH = ch / scale;
-  let ty;
-  if (running) ty = winner ? course.finish - viewH * 0.55 : focusY() - viewH * 0.42;
-  else { previewT += dt; const span = Math.max(1, course.finish - viewH + 8), p = (Math.sin(previewT * 0.12 - Math.PI / 2) + 1) / 2; ty = -6 + p * span; }
-  ty = Math.max(-viewH * 0.35 - 2, Math.min(course.finish + 3 - viewH, ty));
-  cam.y += (ty - cam.y) * (running ? Math.min(1, dt * 5) : 1);
+  updateCamera(dt, viewH);
 
   ctx.fillStyle = '#10141c'; ctx.fillRect(0, 0, cw, ch);
   ctx.save(); ctx.scale(scale, scale); ctx.translate(0.2, -cam.y);
