@@ -142,6 +142,7 @@
 
 <script>
 // ---------- engine (also runs inside the worker) ----------
+/* BEGIN ENGINE */
 function ENGINE() {
   const MATE = 10000, INF = 1e9;
   // Placement ids: 0..55 vertical (player 1: cells a and a+8), 56..111 horizontal (player -1: cells a and a+1).
@@ -430,6 +431,20 @@ const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
 const $ = id => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem('dom-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('dom-' + k, v); } catch {} } };
 const sideName = c => c === 1 ? '세로' : '가로';
+// Online fair play: replay a full placement list from the empty board with the engine's own legality and end rule.
+// Returns the colour (1 vertical / -1 horizontal) of each placement, or null if one is illegal or follows the end.
+function sidesOf(list) {
+  if (!Array.isArray(list)) return null;
+  const b = E.newBoard(), out = [];
+  let p = 1, over = false;
+  for (const m of list) {
+    if (over || !Array.isArray(m) || m.length !== 2 || !Number.isInteger(m[0]) || !Number.isInteger(m[1]) || !E.legal(b, p, m[0], m[1])) return null;
+    E.place(b, m[0], m[1], p); out.push(p); p = -p;
+    if (!E.count(b, p)) over = true;   // the side to move has no placement left: the game ends
+  }
+  return out;
+}
+/* END ENGINE */
 
 let mode = store.get('mode', 'ai');
 let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
@@ -814,7 +829,7 @@ if (document.body.classList.contains('setup')) render();   // show the starting 
 <script>
 Online.mount({
   turn: () => (over ? null : turn),
-  id: 'domineering', colors: [1, -1], colorName: sideName,
+  id: 'domineering', colors: [1, -1], colorName: sideName, sides: sidesOf,
   enter(c, lobby) { exitView(); if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); if (lobby) toSetup(); else newGame(); },
   load(ms) { exitView(); loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
   play: m => { exitView(); return play(m); },
