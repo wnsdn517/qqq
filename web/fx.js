@@ -326,9 +326,13 @@
     // the page may be translated in place (i18n.js): accept the question in either language
     const isNewQ = t => /새로 시작할까요\?$/.test(t) || (!!window.I18n && I18n.lang !== 'ko' && t === I18n.t('진행 중인 판을 버리고 새로 시작할까요?'));
     if (st && sb) {
-      // the status floats over the board as a card instead of sitting under it
+      // The status card sits right under the board, never over it: as a
+      // floating card it hid the bottom row of the board (and the result
+      // card the middle), which is exactly where you look in a replay.
+      // Its slot keeps its height while empty, so nothing jumps.
       const bw = game.querySelector('.board-wrap');
-      if (bw) { bw.appendChild(st.parentElement); st.parentElement.classList.add('float'); }
+      if (bw) { bw.after(st.parentElement); st.parentElement.classList.add('dock'); }
+      replayBar(st.parentElement, sb);
       let cur = null;
       const sync = () => {
         const q = isNewQ(st.textContent.trim());
@@ -371,6 +375,54 @@
       quiet();
     }
 
+  }
+  // ---------- replay transport ----------
+  // Shown in the status card while a past position is on the board (the
+  // status then reads "… n / m"): first, back, play/pause, forward, last and
+  // a scrubber. Drives the page through MoveList.nav (records.js), the same
+  // path as tapping a move in the list, so every game gets it.
+  function replayBar(box, btns) {
+    const bar = document.createElement('div');
+    bar.className = 'replay-bar'; bar.hidden = true;
+    const mk = (label, glyph) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'rb'; b.title = label; b.setAttribute('aria-label', label); b.textContent = glyph; bar.appendChild(b); return b; };
+    const first = mk('처음', '⏮'), prev = mk('이전 수', '◀'), play = mk('자동 재생', '▶'), next = mk('다음 수', '▶'), last = mk('마지막', '⏭');
+    play.classList.add('play'); next.classList.add('fwd');
+    const range = document.createElement('input');
+    range.type = 'range'; range.min = '0'; range.className = 'rb-range'; range.setAttribute('aria-label', '수 위치');
+    bar.insertBefore(range, last.nextSibling);
+    box.insertBefore(bar, btns);
+    let timer = 0, viewing = false;
+    const nav = () => window.MoveList && MoveList.nav;
+    const go = n => { const v = nav(); if (v) v.go(Math.max(0, Math.min(v.total, n))); };
+    const stop = () => { clearInterval(timer); timer = 0; play.textContent = '▶'; play.setAttribute('aria-label', '자동 재생'); };
+    const update = () => {
+      const v = nav(), t = (document.getElementById('statusText')?.textContent || '');
+      viewing = !!v && /\d+\s*\/\s*\d+/.test(t) && !document.body.classList.contains('setup');
+      bar.hidden = !viewing;
+      box.classList.toggle('replaying', viewing);
+      if (!viewing) { stop(); return; }
+      const cur = v.cur ?? v.total;
+      range.max = String(v.total); range.value = String(cur);
+      first.disabled = prev.disabled = cur <= 0;
+      next.disabled = last.disabled = cur >= v.total;
+      if (timer && cur >= v.total) stop();
+    };
+    first.onclick = () => { stop(); go(0); };
+    prev.onclick = () => { stop(); go((nav()?.cur ?? 0) - 1); };
+    next.onclick = () => { stop(); go((nav()?.cur ?? 0) + 1); };
+    last.onclick = () => { stop(); go(nav()?.total ?? 0); };
+    range.oninput = () => { stop(); go(+range.value); };
+    play.onclick = () => {
+      if (timer) { stop(); return; }
+      const v = nav(); if (!v) return;
+      if ((v.cur ?? v.total) >= v.total) go(0);
+      play.textContent = '⏸'; play.setAttribute('aria-label', '일시 정지');
+      timer = setInterval(() => { const w = nav(); if (!w || (w.cur ?? w.total) >= w.total) return stop(); go(w.cur + 1); }, 750);
+    };
+    document.addEventListener('movelist:render', () => setTimeout(update, 0));
+    new MutationObserver(update).observe(document.getElementById('statusText'), { childList: true, characterData: true, subtree: true });
+    new MutationObserver(update).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    update();
   }
   function homeLang() {
     if (document.body.classList.contains('shell') || document.querySelector('.lang-btn')) return;

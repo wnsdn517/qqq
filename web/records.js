@@ -80,6 +80,9 @@
         cur[e.side] = item;
       });
       container.textContent = '';
+      // the replay bar (fx.js) steps through the same positions as a tap here
+      MoveList.nav = showAt ? { go: showAt, cur: current, total: moves.length } : null;
+      document.dispatchEvent(new CustomEvent('movelist:render'));
       container.onclick = ev => {
         const b = ev.target.closest && ev.target.closest('button[data-n]');
         if (b && showAt) showAt(+b.dataset.n);

@@ -16,6 +16,7 @@
 <style>
 /* board-specific only: generic chrome lives in ../common.css */
 #board { --felt: light-dark(#2f7354, #1f5a41); }
+.game > .board-wrap { margin-inline: auto; transition: max-width .2s var(--ease-out); }
 #table { position: absolute; inset: 0; pointer-events: none; }
 .pc { position: absolute; left: 50%; top: 46%; width: 13%; transform: translate(-50%, -50%); }
 .c3 { position: relative; width: 100%; aspect-ratio: 70 / 100; perspective: 700px; }
@@ -30,11 +31,13 @@ body.setup .seats, body.setup #hand { display: none; }
 
 #hand { position: relative; margin-top: 2px; }
 #hand .hc {
-  position: absolute; bottom: 0; display: block; padding: 0; border: 0; background: none; cursor: pointer;
+  position: absolute; display: block; padding: 0; border: 0; background: none; cursor: pointer;
   transform: translateY(calc(var(--y) - var(--lift, 0px))) rotate(var(--r));
   transform-origin: 50% 100%; transition: transform .26s var(--ease-out); -webkit-tap-highlight-color: transparent;
 }
 #hand .hc[aria-pressed="true"] { --lift: 16px; }
+#hand.picking .hc:not(.want):not([aria-pressed="true"]) .c3 { filter: brightness(.72) saturate(.7); }
+#hand.picking .hc.want .c3 { box-shadow: 0 0 0 2px var(--p1), 0 6px 14px rgb(0 0 0 / .35); border-radius: 6px; }
 #hand .hc { width: var(--hcw); }
 #hand .hc:disabled { cursor: default; }
 #hand .hc:disabled .c3 { opacity: .82; }
@@ -373,34 +376,59 @@ function renderBot() {
   $('cntBot').textContent = S.hands[0].length;
   $('stateBot').textContent = active ? '둘 차례' : '';
 }
-// the hand fans along the bottom; cards are buttons, selected ones lift
+// the hand fans along the bottom; cards are buttons, selected ones lift.
+// A big hand (it grows by whole piles) wraps into rows so every card keeps
+// its corner index readable (>= ~22px showing), instead of one 9px-per-card
+// fan; cards of the rank to play now stand out so they are easy to find.
 function renderHand() {
-  const box = $('hand'), H = B.state.hands[0], n = H.length;
+  const box = $('hand'), S = B.state, H = S.hands[0], n = H.length;
   box.textContent = '';
   const W = box.clientWidth || 340;
   const cw = Math.max(44, Math.min(74, Math.floor(W / 4.7)));
+  const ch = Math.round(cw * 1.43);
+  const minStep = Math.max(22, Math.round(cw * 0.36));
+  const perRow = Math.max(1, Math.floor((W - cw - 4) / minStep) + 1);
+  const rows = Math.max(1, Math.ceil(n / perRow));
+  const per = Math.ceil(n / rows);
+  const rowStep = Math.round(ch * 0.42);                 // each row shows its top (rank + suit) above the next
   box.style.setProperty('--hcw', cw + 'px');
-  box.style.height = Math.round(cw * 1.43 + 22) + 'px';
-  const step = n > 1 ? Math.min(cw * 0.55, (W - cw - 4) / (n - 1)) : 0;
-  const x0 = (W - (step * (n - 1) + cw)) / 2, mid = (n - 1) / 2;
+  box.style.height = (ch + (rows - 1) * rowStep + 22) + 'px';
   const on = canHumanAct();
+  const want = on && S.phase === 'play' && S.turn === 0 ? S.turnNo % 13 : -1;
+  box.classList.toggle('picking', want >= 0);
   H.forEach((id, i) => {
-    const d = n > 1 ? (i - mid) / Math.max(mid, 1) : 0;
+    const row = Math.floor(i / per), k = i - row * per;
+    const m = Math.min(per, n - row * per);
+    const step = m > 1 ? Math.min(cw * 0.55, (W - cw - 4) / (m - 1)) : 0;
+    const x0 = (W - (step * (m - 1) + cw)) / 2, mid = (m - 1) / 2;
+    const d = m > 1 ? (k - mid) / Math.max(mid, 1) : 0;
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'hc';
+    b.className = 'hc' + (id % 13 === want ? ' want' : '');
     b.dataset.id = id;
     b.disabled = !on;
     b.setAttribute('aria-pressed', String(sel.has(id)));
     b.setAttribute('aria-label', `${RN[id % 13]} ${SUIT_NAME[Math.floor(id / 13)]}`);
-    b.style.left = (x0 + i * step) + 'px';
-    b.style.setProperty('--y', (d * d * 9).toFixed(1) + 'px');
-    b.style.setProperty('--r', (d * 4).toFixed(1) + 'deg');
-    b.style.zIndex = i;
+    b.style.left = (x0 + k * step) + 'px';
+    b.style.bottom = ((rows - 1 - row) * rowStep) + 'px';
+    b.style.setProperty('--y', (rows > 1 ? d * d * 4 : d * d * 9).toFixed(1) + 'px');
+    b.style.setProperty('--r', (rows > 1 ? d * 2 : d * 4).toFixed(1) + 'deg');
+    b.style.zIndex = row * 100 + k;
     b.innerHTML = cardHTML(id, true);
     b.onclick = () => toggleSel(id);
     box.appendChild(b);
   });
+  fitTable();
+}
+// The table shrinks so the whole hand stays on screen with it (a big hand
+// used to push its lower rows off the bottom on phones and laptops alike).
+function fitTable() {
+  const bw = document.querySelector('.board-wrap'), app = document.querySelector('.game');
+  if (!bw || !app || document.body.classList.contains('setup')) { if (bw) bw.style.maxWidth = ''; return; }
+  const others = app.getBoundingClientRect().height - bw.getBoundingClientRect().height;
+  const top = app.getBoundingClientRect().top + scrollY;
+  const room = innerHeight - top - others - 12;
+  bw.style.maxWidth = Math.max(200, Math.min(app.clientWidth, room)) + 'px';
 }
 function renderStatus() {
   if (!started || asking || lock) return;
