@@ -1931,6 +1931,18 @@
     Online.mount({
   turn: () => (gameOver ? null : state.turn),
       id: 'quoridor', colors: [0, 1], colorName,
+      // replay the code list on a fresh rules state (the page's state, history and records stay untouched);
+      // isLegal() is the page's own check, so walls, pawn jumps and the win stop are the same as in play()
+      sides(list){
+        const s = newState(), out = [];
+        for(const code of list){
+          const mv = decodeMove(code);
+          if(!mv || !isLegal(s, mv)) return null;
+          out.push(s.turn);
+          applyMove(s, mv);
+        }
+        return out;
+      },
       enter(c, lobby){
         mode = 'online'; mySeat = c; applyRotation();
         if(lobby) return toSetup();
