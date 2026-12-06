@@ -725,6 +725,16 @@ if (document.body.classList.contains('setup')) render();   // show the starting 
 Online.mount({
   turn: () => (over ? null : G.turn),
   id: 'morris', colors: [1, -1], colorName,
+  // replay the list on a separate engine state (the page's G/keys stay untouched); null if a move is illegal or comes after the end
+  sides(list) {
+    let s = E.start(); const ks = [E.keyOf(s)], out = [];
+    for (const m of list) {
+      if (E.outcome(s, ks)) return null;
+      const n = E.step(s, m); if (!n) return null;
+      out.push(s.turn); s = n; ks.push(E.keyOf(s));
+    }
+    return out;
+  },
   // lobby = the tab was opened and no room is joined yet: the lobby is the setup, the board waits for a connection
   enter(c, lobby) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); if (lobby) toSetup(); else newGame(); },
   load(ms) { exitView(); loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
