@@ -311,6 +311,23 @@ function ENGINE() {
 
 // ---------- app ----------
 const E = ENGINE();
+/* BEGIN SIDES */
+// adapter.sides: replay a move list ([from, to] pairs) from the start with the engine rules (fresh board, page state untouched).
+// Returns the colour that made each move, or null if a move is illegal or a move follows the end of the game.
+function replayColours(list) {
+  const b = E.newBoard(), out = [];
+  let p = 1;   // white (1) moves first; no passes in this game
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (!Array.isArray(m) || m.length !== 2 || !E.legal(b, p).some(x => x[0] === m[0] && x[1] === m[1])) return null;
+    const mi = m[0] * 64 + m[1], cap = E.apply(b, mi), win = E.won(b, mi, p, cap);
+    out.push(p);
+    p = -p;
+    if (win || !E.legal(b, p).length) return i < list.length - 1 ? null : out;   // game over
+  }
+  return out;
+}
+/* END SIDES */
 const WIN_SCORE = 90000;
 const LEVELS = {
   easy:   { time: 300,  maxDepth: 2, noise: 60 },
@@ -668,6 +685,7 @@ if (document.body.classList.contains('setup')) render();   // show the starting 
 Online.mount({
   turn: () => (over ? null : turn),
   id: 'breakthrough', colors: [1, -1], colorName,
+  sides: list => replayColours(list),
   enter(c, lobby) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); if (lobby) toSetup(); else newGame(); },
   load(ms) { exitView(); loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
   play: m => { exitView(); return play(m); },
