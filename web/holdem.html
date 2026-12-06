@@ -1,0 +1,919 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>홀덤</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script>/* i18n.js reads only the shared en.json: merge this game's holdem.en.json into that response */
+(() => { const f = window.fetch.bind(window), d = 'holdem.en.json'; window.fetch = (u, o) => String(u).endsWith('/en.json') ? Promise.all([f(u, o).then(r => r.json()), f(new URL(d, new URL('../i18n.js', document.baseURI))).then(r => r.json())]).then(([a, b]) => new Response(JSON.stringify({ ...a, ...b }))) : f(u, o); })();</script>
+<script src="../i18n.js" data-dict="holdem"></script>
+<script src="../records.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23223b66'/%3E%3Crect x='9' y='20' width='20' height='28' rx='3' fill='%23f4f5f7' transform='rotate(-12 19 34)'/%3E%3Crect x='25' y='18' width='20' height='28' rx='3' fill='%23f4f5f7' transform='rotate(8 35 32)'/%3E%3Cpath d='M35 24L40 32L35 40L30 32Z' fill='%23c8283f'/%3E%3Ccircle cx='47' cy='47' r='11' fill='%23e0a526'/%3E%3Ccircle cx='47' cy='47' r='7' fill='none' stroke='%23fff' stroke-width='2' stroke-dasharray='3.5 2.5'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+#board { --felt: light-dark(#2b6a8f, #1e5578); }
+#table { position: absolute; inset: 0; pointer-events: none; container-type: size; --cw: 9.4cqw; }
+body.setup #table { display: none; }
+.potline { position: absolute; left: 0; right: 0; top: 29%; text-align: center; font-weight: 800; font-size: clamp(11px, 3.1cqw, 16px); color: #fff; text-shadow: 0 1px 2px rgb(0 0 0 / .5); font-variant-numeric: tabular-nums; }
+.potline small { display: block; font-size: clamp(9px, 2.4cqw, 12px); opacity: .8; font-weight: 700; }
+#boardCards { position: absolute; left: 0; right: 0; top: 40%; display: flex; justify-content: center; gap: 1cqw; height: calc(var(--cw) * 1.43); }
+#boardCards .pcard { margin: 0; }
+.blindline { position: absolute; left: 0; right: 0; top: 60%; text-align: center; font-size: clamp(9px, 2.4cqw, 12px); color: rgb(255 255 255 / .6); font-weight: 700; }
+.pcard { width: var(--cw); flex: none; animation: dealIn .38s var(--ease-out) backwards; }
+@keyframes dealIn { from { opacity: 0; transform: translate(0, -12cqw) rotate(10deg); } }
+@media (prefers-reduced-motion: reduce) { .pcard { animation: none; } .c3in { transition: none !important; } }
+.c3 { position: relative; width: 100%; aspect-ratio: 70 / 100; perspective: 700px; filter: drop-shadow(0 .3cqw .5cqw rgb(0 0 0 / .35)); }
+.c3in { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .45s var(--ease-out); }
+.c3.up .c3in { transform: rotateY(180deg); }
+.c3 svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.c3 .face { transform: rotateY(180deg); }
+
+.hs { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: .5cqw; width: 24cqw; transition: opacity .3s; }
+.hs .hcards { display: flex; height: calc(var(--cw) * 1.43); --cw: 6.6cqw; }
+.hs .hcards .pcard { margin-left: calc(var(--cw) * -.35); }
+.hs .hcards .pcard:first-child { margin-left: 0; }
+.hs.me .hcards { --cw: 12cqw; }
+.hs.me .hcards .pcard { margin-left: calc(var(--cw) * -.15); }
+.hs.fold { opacity: .45; }
+.hs.out { opacity: .22; }
+.plate { position: relative; display: flex; flex-direction: column; align-items: center; min-width: 17cqw; max-width: 24cqw; padding: .7cqw 1.4cqw; border-radius: 2cqw; background: rgb(8 14 24 / .72); color: #fff; border: .3cqw solid transparent; line-height: 1.25; }
+.hs.turn .plate { border-color: #ffd45c; box-shadow: 0 0 0 .5cqw rgb(255 212 92 / .3); }
+.hs.won .plate { border-color: #4ade80; box-shadow: 0 0 0 .6cqw rgb(74 222 128 / .35); }
+.plate .nm { font-weight: 800; font-size: clamp(9.5px, 2.7cqw, 14px); white-space: nowrap; display: flex; gap: .8cqw; align-items: center; }
+.plate .tg { font-size: clamp(8px, 2cqw, 10.5px); font-weight: 700; opacity: .75; padding: 0 1cqw; border-radius: 99px; background: rgb(255 255 255 / .14); }
+.plate .stk { font-size: clamp(9.5px, 2.7cqw, 14px); font-variant-numeric: tabular-nums; font-weight: 700; color: #ffe08a; }
+.plate .act { font-size: clamp(8.5px, 2.3cqw, 12px); font-weight: 700; color: #bfe3ff; white-space: nowrap; min-height: 1.25em; }
+.plate .act.lbl { color: #9be7b0; }
+.dbtn { position: absolute; right: -1.8cqw; top: -1.8cqw; width: 4.4cqw; height: 4.4cqw; border-radius: 50%; background: #fff; color: #1d2029; font-weight: 900; font-size: clamp(8px, 2.3cqw, 12px); display: grid; place-items: center; box-shadow: 0 1px 3px rgb(0 0 0 / .4); }
+.betb { position: absolute; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: .7cqw; font-size: clamp(9px, 2.5cqw, 13px); font-weight: 800; color: #fff; text-shadow: 0 1px 2px rgb(0 0 0 / .6); font-variant-numeric: tabular-nums; transition: left .35s var(--ease-out), top .35s var(--ease-out), opacity .3s; }
+.betb::before { content: ""; width: 3.2cqw; height: 3.2cqw; border-radius: 50%; background: radial-gradient(circle, #fff 0 26%, #e0a526 28%); box-shadow: 0 0 0 .3cqw #fff inset, 0 1px 2px rgb(0 0 0 / .4); }
+.betb[hidden] { display: none; }
+
+#actions { display: flex; flex-direction: column; gap: 8px; min-height: 52px; }
+#actions .arow { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
+#actions .btn { min-height: 48px; padding: 0 14px; font-weight: 700; }
+#actions .btn.act { flex: 1 1 0; min-width: 84px; }
+#actions .btn.fold { color: var(--danger); }
+.hintline { text-align: center; color: var(--dim); font-size: var(--fs-sm); font-weight: 600; min-height: 1.3em; }
+.mine { text-align: center; font-weight: 800; color: var(--p1); min-height: 1.3em; font-size: var(--fs-md); }
+.rz { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.rz input[type=range] { flex: 1 1 160px; accent-color: var(--p1); height: 28px; }
+.rz output { min-width: 4.5em; text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
+.rz .pre { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.rz .pre .btn { min-height: 36px; padding: 0 10px; font-size: var(--fs-sm); }
+#moveList li { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: var(--fs-sm); }
+#moveList li + li { border-top: 1px solid var(--line); }
+#moveList .n { color: var(--dim); min-width: 2.2em; font-variant-numeric: tabular-nums; }
+#moveList .t { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+#moveList li.hd .t { color: var(--p1); }
+#moveList li.res .t { color: var(--p2); }
+.seat-bar .count { font-variant-numeric: tabular-nums; }
+/* how to play: illustrated steps (mini cards are the real card symbols) */
+.howto { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; color: var(--ink); font-size: var(--fs-sm); }
+.howto li { display: grid; gap: 6px; padding: 9px 10px; border-radius: 12px; background: var(--surface-2); line-height: 1.5; }
+.howto .fig { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.howto .fig svg { width: 26px; height: 37px; display: block; filter: drop-shadow(0 1px 1px rgb(0 0 0 / .3)); }
+.howto .fig.big svg { width: 32px; height: 46px; }
+.howto .street { display: flex; flex-direction: column; gap: 3px; }
+.howto .street b { font-size: 12px; color: var(--dim); }
+.howto .ladder { display: grid; gap: 4px; }
+.howto .lad { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.howto .lad b { font-size: 12px; min-width: 6.5em; }
+.howto .lad .fig svg { width: 22px; height: 31px; }
+.howto .streets { align-items: flex-start; gap: 10px; }
+.howto .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.howto .pills span { padding: 3px 9px; border-radius: 99px; background: var(--surface); font-weight: 700; font-size: 12px; }
+.howto svg.pots { width: 100%; max-width: 300px; height: auto; display: block; }
+</style>
+</head>
+<body class="setup" style="--vt-icon: icon-holdem; --vt-title: title-holdem">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#223b66"/><rect x="9" y="20" width="20" height="28" rx="3" fill="#f4f5f7" transform="rotate(-12 19 34)"/><rect x="25" y="18" width="20" height="28" rx="3" fill="#f4f5f7" transform="rotate(8 35 32)"/><path d="M35 24L40 32L35 40L30 32Z" fill="#c8283f"/><circle cx="47" cy="47" r="11" fill="#e0a526"/><circle cx="47" cy="47" r="7" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="3.5 2.5"/></svg></a>
+    <h1>홀덤</h1>
+  </header>
+
+  <div class="game">
+    <div class="board-wrap">
+      <svg id="board" viewBox="0 0 480 480" role="img" aria-label="홀덤 테이블"><ellipse cx="240" cy="240" rx="232" ry="226" fill="var(--felt)"/><ellipse cx="240" cy="240" rx="212" ry="206" fill="none" stroke="var(--felt-line)" stroke-width="2"/></svg>
+      <div id="table"></div>
+      <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+    </div>
+    <div class="seat-bar" id="barBot" style="--c: var(--ink)">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">내 칩</span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot">0</div>
+    </div>
+    <div id="actions"></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only"><button class="btn grow" id="newBtn">새 게임</button></div>
+      <div class="row setup-only" id="countRow"><span class="lbl">인원</span>
+        <div class="seg" id="countSeg"><button data-v="3">3명</button><button data-v="4">4명</button><button data-v="5">5명</button><button data-v="6">6명</button></div></div>
+      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="row setup-only" id="speedRow"><span class="lbl">블라인드</span>
+        <div class="seg" id="speedSeg"><button data-v="slow">느리게</button><button data-v="normal">보통</button><button data-v="fast">빠르게</button></div></div>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
+    </section>
+    <section class="panel moves" aria-label="진행 기록">
+      <div class="moves-head"><h3>진행 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
+      <ol class="howto" id="howto"></ol>
+    </details>
+  </aside>
+</div>
+<svg id="defs" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>
+
+<script>
+/* BEGIN ENGINE */
+// Rules and AI only: no DOM, no timers. rand() supplies randomness (tests pass a seeded one).
+// Cards are ids 0..51: rank = id % 13 (0 = 2 ... 8 = 10, 9 = J, 10 = Q, 11 = K, 12 = A), suit = floor(id / 13).
+const HE_CAT = ['하이카드', '원 페어', '투 페어', '트리플', '스트레이트', '플러시', '풀하우스', '포카드', '스트레이트 플러시'];
+const HE_BLINDS = [[10, 20], [15, 30], [25, 50], [40, 80], [60, 120], [100, 200], [150, 300], [250, 500], [400, 800], [600, 1200], [1000, 2000]];
+const HE_STYLES = [   // loose: preflop threshold shift (+ plays more hands); aggr: raising; bluff: bluff rate; call: calls too much
+  { name: '민수', tag: '균형', loose: 0, aggr: 0.5, bluff: 0.25, call: 0.1 },
+  { name: '지은', tag: '신중', loose: -1.3, aggr: 0.6, bluff: 0.1, call: 0 },
+  { name: '현우', tag: '공격', loose: 1.3, aggr: 0.85, bluff: 0.5, call: 0.1 },
+  { name: '서연', tag: '느슨', loose: 1.1, aggr: 0.2, bluff: 0.05, call: 0.5 },
+  { name: '도윤', tag: '허풍', loose: 0.8, aggr: 0.7, bluff: 0.75, call: 0.05 },
+];
+const HE_LEVEL = { easy: { slip: 0.14, adj: 0.35, sims: 0.5 }, normal: { slip: 0.04, adj: 0.8, sims: 1 }, hard: { slip: 0, adj: 1.15, sims: 1.3 } };
+const HE_SPEED = { slow: 12, normal: 8, fast: 5 };
+
+// ----- hand evaluation: score is one number, higher wins; equal scores tie. category in bits 20+, then 5 rank nibbles -----
+function handScore(cs) {
+  const cnt = new Array(13).fill(0), sc = [0, 0, 0, 0];
+  for (let k = 0; k < cs.length; k++) { cnt[cs[k] % 13]++; sc[(cs[k] / 13) | 0]++; }
+  const enc = (cat, t) => { let s = cat; for (let k = 0; k < 5; k++) s = s * 16 + (t[k] || 0); return s; };
+  // highest straight in a presence table: returns its top rank (3 = the wheel A-2-3-4-5), -1 if none
+  const straight = has => {
+    for (let h = 12; h >= 4; h--) { if (has[h] && has[h - 1] && has[h - 2] && has[h - 3] && has[h - 4]) return h; }
+    return has[12] && has[0] && has[1] && has[2] && has[3] ? 3 : -1;
+  };
+  let fs = -1, fr = null;
+  for (let s = 0; s < 4; s++) if (sc[s] >= 5) fs = s;
+  if (fs >= 0) {
+    const has = new Array(13).fill(false); fr = [];
+    for (const c of cs) if (((c / 13) | 0) === fs) has[c % 13] = true;
+    for (let r = 12; r >= 0; r--) if (has[r]) fr.push(r);
+    const sh = straight(has);
+    if (sh >= 0) return enc(8, [sh]);
+  }
+  let quad = -1; const trips = [], pairs = [], singles = [];
+  for (let r = 12; r >= 0; r--) {
+    if (cnt[r] === 4) quad = r; else if (cnt[r] === 3) trips.push(r); else if (cnt[r] === 2) pairs.push(r);
+    if (cnt[r] > 0) singles.push(r);
+  }
+  const top = (skip, n) => singles.filter(r => !skip.includes(r)).slice(0, n);
+  if (quad >= 0) return enc(7, [quad, ...top([quad], 1)]);
+  if (trips.length && (trips.length > 1 || pairs.length)) {
+    const p = trips.length > 1 ? Math.max(trips[1], pairs.length ? pairs[0] : -1) : pairs[0];
+    return enc(6, [trips[0], p]);
+  }
+  if (fr) return enc(5, fr.slice(0, 5));
+  const has = cnt.map(c => c > 0), sh = straight(has);
+  if (sh >= 0) return enc(4, [sh]);
+  if (trips.length) return enc(3, [trips[0], ...top([trips[0]], 2)]);
+  if (pairs.length >= 2) return enc(2, [pairs[0], pairs[1], ...top([pairs[0], pairs[1]], 1)]);
+  if (pairs.length === 1) return enc(1, [pairs[0], ...top([pairs[0]], 3)]);
+  return enc(0, singles.slice(0, 5));
+}
+const handCat = s => s >> 20;
+const handName = s => handCat(s) === 8 && ((s >> 16) & 15) === 12 ? '로열 플러시' : HE_CAT[handCat(s)];
+
+// ----- side pots: ps = [{ total, folded }] (what each seat put in this hand). Returns [{ amount, eligible: [seat...] }] -----
+function buildPots(ps) {
+  const levels = [...new Set(ps.filter(p => p.total > 0).map(p => p.total))].sort((a, b) => a - b);
+  const pots = []; let prev = 0, carry = 0;
+  for (const lv of levels) {
+    let amt = carry; carry = 0;
+    const el = [];
+    ps.forEach((p, i) => { amt += Math.min(p.total, lv) - Math.min(p.total, prev); if (!p.folded && p.total >= lv) el.push(i); });
+    prev = lv;
+    if (!el.length) { if (pots.length) pots[pots.length - 1].amount += amt; else carry = amt; continue; }
+    const last = pots[pots.length - 1];
+    if (last && last.eligible.length === el.length && last.eligible.every((x, k) => x === el[k])) last.amount += amt;
+    else pots.push({ amount: amt, eligible: el });
+  }
+  return pots;
+}
+
+// ----- preflop strength: the Chen formula (A 10, K 8, Q 7, J 6, then half the rank) -----
+function chen(a, b) {
+  let r1 = a % 13, r2 = b % 13; if (r1 < r2) [r1, r2] = [r2, r1];
+  const pts = r => r === 12 ? 10 : r === 11 ? 8 : r === 10 ? 7 : r === 9 ? 6 : (r + 2) / 2;
+  let s = pts(r1);
+  if (r1 === r2) return Math.max(5, s * 2);
+  if (((a / 13) | 0) === ((b / 13) | 0)) s += 2;
+  const gap = r1 - r2 - 1;
+  s -= gap === 0 ? 0 : gap === 1 ? 1 : gap === 2 ? 2 : gap === 3 ? 4 : 5;
+  if (gap <= 1 && r1 < 10) s += 1;
+  return Math.ceil(s);
+}
+
+function HoldemGame(rand, opt) {
+  const cfg = Object.assign({ sims: 220, stack: 1000, speed: 'normal', level: 'normal' }, opt);
+  const blindsFor = lv => {
+    if (lv < HE_BLINDS.length) return HE_BLINDS[lv];
+    const k = Math.pow(2, lv - HE_BLINDS.length + 1), b = HE_BLINDS[HE_BLINDS.length - 1];
+    return [b[0] * k, b[1] * k];
+  };
+  const S = { n: 0, players: [], board: [], deck: [], button: 0, street: 'idle', phase: 'idle', toAct: -1, curBet: 0, minRaise: 0, raises: 0, handNo: 0, blindLevel: 0, sb: 0, bb: 0, result: null, winner: -1, humanPlace: 0, level: cfg.level };
+  const alive = () => S.players.filter(p => !p.out);
+  const pot = () => S.players.reduce((a, p) => a + p.total, 0);
+  const nextSeat = (i, pred) => { for (let k = 1; k <= S.n; k++) { const j = (i + k) % S.n; if (pred(S.players[j], j)) return j; } return -1; };
+  const canActP = p => !p.out && !p.folded && !p.allIn && p.chips > 0;
+  function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+  // n seats in all (seat 0 is the human); the AI seats get distinct personalities
+  function start(n, o) {
+    Object.assign(cfg, o || {});
+    S.n = n; S.level = cfg.level;
+    const styles = shuffle(HE_STYLES.map((_, i) => i));
+    S.players = Array.from({ length: n }, (_, i) => ({
+      name: i === 0 ? '나' : HE_STYLES[styles[i - 1]].name, style: i === 0 ? null : HE_STYLES[styles[i - 1]], ai: i !== 0,
+      chips: cfg.stack, hole: [], bet: 0, total: 0, folded: false, allIn: false, out: false, acted: false, canRaise: true,
+      startChips: cfg.stack, shown: false, last: '', lastAmt: 0, place: 0,
+    }));
+    S.button = Math.floor(rand() * n); S.handNo = 0; S.phase = 'hand-over'; S.winner = -1; S.humanPlace = 0; S.result = null;
+    nextHand();
+  }
+  const post = (i, amt) => { const p = S.players[i], a = Math.min(amt, p.chips); p.chips -= a; p.bet += a; p.total += a; if (p.chips === 0) p.allIn = true; return a; };
+
+  function nextHand() {
+    if (S.phase !== 'hand-over') throw new Error('hand not over');
+    S.handNo++;
+    S.blindLevel = Math.floor((S.handNo - 1) / HE_SPEED[cfg.speed]);
+    [S.sb, S.bb] = blindsFor(S.blindLevel);
+    S.board = []; S.result = null; S.raises = 0;
+    for (const p of S.players) Object.assign(p, { hole: [], bet: 0, total: 0, folded: p.out, allIn: false, acted: false, canRaise: true, shown: false, last: '', lastAmt: 0, startChips: p.chips });
+    S.button = nextSeat(S.button, p => !p.out);
+    S.deck = shuffle([...Array(52).keys()]);
+    for (let r = 0; r < 2; r++) for (let k = 1; k <= S.n; k++) { const p = S.players[(S.button + k) % S.n]; if (!p.out) p.hole.push(S.deck.pop()); }
+    const headsUp = alive().length === 2;
+    const sbSeat = headsUp ? S.button : nextSeat(S.button, p => !p.out);
+    const bbSeat = nextSeat(sbSeat, p => !p.out);
+    post(sbSeat, S.sb); post(bbSeat, S.bb);
+    S.curBet = Math.max(...S.players.map(p => p.bet)); S.minRaise = S.bb;
+    S.street = 'pre'; S.phase = 'bet';
+    S.toAct = nextSeat(headsUp ? bbSeat : bbSeat, p => canActP(p));
+    // the first to act preflop sits left of the big blind (heads-up: the button = small blind, who is next after the big blind)
+    if (S.toAct === -1 || !needsAction(S.toAct)) settleRound();
+  }
+  const otherActors = i => S.players.filter((p, j) => j !== i && canActP(p)).length;
+  function needsAction(i) {
+    const p = S.players[i];
+    if (!canActP(p)) return false;
+    return p.bet < S.curBet || (!p.acted && otherActors(i) > 0);
+  }
+
+  // what seat i may do now
+  function legal(i) {
+    const p = S.players[i];
+    if (S.phase !== 'bet' || S.toAct !== i) return null;
+    const toCall = Math.max(0, S.curBet - p.bet), maxTo = p.bet + p.chips, minTo = S.curBet + S.minRaise;
+    const L = { toCall, call: Math.min(toCall, p.chips), canCheck: toCall === 0, raise: null, allIn: maxTo };
+    if (p.canRaise && p.chips > toCall) L.raise = { min: Math.min(minTo, maxTo), max: maxTo };
+    return L;
+  }
+  function act(i, a) {
+    const L = legal(i);
+    if (!L) throw new Error('not your turn');
+    const p = S.players[i];
+    if (a.type === 'fold') { p.folded = true; p.last = 'fold'; }
+    else if (a.type === 'check') { if (!L.canCheck) throw new Error('cannot check'); p.last = 'check'; }
+    else if (a.type === 'call') {
+      if (L.canCheck) throw new Error('nothing to call');
+      const amt = post(i, L.call); p.last = p.allIn ? 'allin' : 'call'; p.lastAmt = p.bet; void amt;
+    } else if (a.type === 'raise') {
+      if (!L.raise) throw new Error('cannot raise');
+      const to = Math.max(L.raise.min, Math.min(L.raise.max, Math.floor(a.to)));
+      post(i, to - p.bet);
+      const size = to - S.curBet;
+      if (size >= S.minRaise) { S.minRaise = size; for (const q of S.players) if (q !== p) q.canRaise = true; }   // a full raise reopens the betting
+      else for (const q of S.players) if (q !== p && q.acted) q.canRaise = false;                                    // a short all-in does not
+      for (const q of S.players) if (q !== p) q.acted = false;
+      S.curBet = to; S.raises++;
+      p.last = p.allIn ? 'allin' : (S.raises === 1 && S.street !== 'pre' ? 'bet' : S.curBet - 0 > 0 && S.street === 'pre' && S.raises === 0 ? 'bet' : 'raise'); p.lastAmt = to;
+    } else throw new Error('bad action');
+    p.acted = true;
+    afterAction(i);
+  }
+  function afterAction(i) {
+    const live = S.players.filter(p => !p.out && !p.folded);
+    if (live.length === 1) { awardUncontested(live[0]); return; }
+    const nxt = nextSeat(i, (p, j) => needsAction(j));
+    if (nxt === -1) { settleRound(); return; }
+    S.toAct = nxt;
+  }
+  // the betting round is over: wait for advance() (deals the next street or goes to the showdown)
+  function settleRound() { S.phase = 'street-end'; S.toAct = -1; }
+  function advance() {
+    if (S.phase !== 'street-end') throw new Error('nothing to advance');
+    for (const p of S.players) { p.bet = 0; p.acted = false; p.canRaise = true; if (p.last !== 'fold' && p.last !== 'allin') { p.last = ''; p.lastAmt = 0; } }
+    S.curBet = 0; S.minRaise = S.bb; S.raises = 0;
+    if (S.street === 'river') { showdown(); return; }
+    if (S.street === 'pre') { S.board.push(S.deck.pop(), S.deck.pop(), S.deck.pop()); S.street = 'flop'; }
+    else { S.board.push(S.deck.pop()); S.street = S.street === 'flop' ? 'turn' : 'river'; }
+    const actors = S.players.filter(canActP);
+    if (actors.length >= 2) { S.phase = 'bet'; S.toAct = nextSeat(S.button, canActP); }
+    else { S.phase = 'street-end'; S.toAct = -1; }   // everyone left is all in: just run the cards out
+  }
+  function splitPot(amount, winners) {
+    const share = Math.floor(amount / winners.length), out = {};
+    let rem = amount - share * winners.length;
+    // odd chips go to the winners closest to the left of the button
+    const ord = [...winners].sort((a, b) => ((a - S.button + S.n) % S.n) - ((b - S.button + S.n) % S.n));
+    for (const w of ord) { out[w] = share + (rem > 0 ? 1 : 0); if (rem > 0) rem--; }
+    return out;
+  }
+  function awardUncontested(w) {
+    const amount = pot();
+    S.result = { uncontested: true, board: S.board.slice(), shown: [], pots: [{ amount, winners: [S.players.indexOf(w)], eligible: [S.players.indexOf(w)], label: '' }], gains: { [S.players.indexOf(w)]: amount } };
+    endHand();
+  }
+  function showdown() {
+    const contenders = S.players.map((p, i) => i).filter(i => !S.players[i].out && !S.players[i].folded);
+    const scores = {};
+    for (const i of contenders) { const p = S.players[i]; p.shown = true; scores[i] = handScore([...p.hole, ...S.board]); }
+    const pots = buildPots(S.players.map(p => ({ total: p.total, folded: p.folded || p.out })));
+    const res = { uncontested: false, board: S.board.slice(), shown: contenders.map(i => ({ seat: i, score: scores[i], label: handName(scores[i]) })), pots: [], gains: {} };
+    for (const pt of pots) {
+      const best = Math.max(...pt.eligible.map(i => scores[i]));
+      const winners = pt.eligible.filter(i => scores[i] === best);
+      const parts = splitPot(pt.amount, winners);
+      for (const w of winners) res.gains[w] = (res.gains[w] || 0) + parts[w];
+      res.pots.push({ amount: pt.amount, winners, eligible: pt.eligible, label: handName(best), score: best });
+    }
+    S.result = res;
+    endHand();
+  }
+  function endHand() {
+    const before = alive().length;
+    for (const [i, g] of Object.entries(S.result.gains)) S.players[+i].chips += g;
+    for (const p of S.players) { p.bet = 0; }
+    const busted = S.players.filter(p => !p.out && p.chips === 0).sort((a, b) => a.startChips - b.startChips);
+    busted.forEach((p, k) => { p.out = true; p.place = before - k; });
+    S.toAct = -1; S.phase = 'hand-over';
+    const left = alive();
+    if (S.players[0].out) S.humanPlace = S.players[0].place;   // out: the AIs still play until one remains
+    if (left.length === 1) { S.phase = 'over'; S.winner = S.players.indexOf(left[0]); left[0].place = 1; if (S.winner === 0) S.humanPlace = 1; }
+  }
+
+  // ----- Monte Carlo equity against nOpp random hands (ties count by share) -----
+  function equity(hole, board, nOpp, sims) {
+    const used = new Set([...hole, ...board]), deck = [];
+    for (let c = 0; c < 52; c++) if (!used.has(c)) deck.push(c);
+    const need = 5 - board.length, m = need + 2 * nOpp;
+    let w = 0;
+    for (let s = 0; s < sims; s++) {
+      for (let k = 0; k < m; k++) { const j = k + Math.floor(rand() * (deck.length - k)); const t = deck[k]; deck[k] = deck[j]; deck[j] = t; }
+      const full = board.concat(deck.slice(0, need));
+      const mine = handScore(hole.concat(full));
+      let beaten = false, ties = 0;
+      for (let o = 0; o < nOpp && !beaten; o++) {
+        const sc = handScore([deck[need + 2 * o], deck[need + 2 * o + 1]].concat(full));
+        if (sc > mine) beaten = true; else if (sc === mine) ties++;
+      }
+      if (!beaten) w += 1 / (ties + 1);
+    }
+    return w / sims;
+  }
+
+  // ----- AI -----
+  const roundTo = x => Math.round(x / 5) * 5;
+  function isLate(i) {
+    const al = S.players.map((p, j) => j).filter(j => !S.players[j].out);
+    const pos = (al.indexOf(i) - al.indexOf(S.button) + al.length) % al.length;
+    return al.length === 2 || pos === 0 || pos === al.length - 1;
+  }
+  function decide(i) {
+    const L = legal(i);
+    if (!L) throw new Error('not the AI turn');
+    const p = S.players[i], st = p.style || HE_STYLES[0], lv = HE_LEVEL[S.level] || HE_LEVEL.normal;
+    const sims = Math.max(30, Math.round(cfg.sims * lv.sims));
+    const opp = S.players.filter((q, j) => j !== i && !q.out && !q.folded).length;
+    const potNow = pot(), toCall = L.toCall;
+    const allIn = () => L.raise ? { type: 'raise', to: L.raise.max } : (L.canCheck ? { type: 'check' } : { type: 'call' });
+    const raiseTo = x => {
+      if (!L.raise) return L.canCheck ? { type: 'check' } : { type: 'call' };
+      let to = Math.max(L.raise.min, Math.min(L.raise.max, roundTo(x)));
+      if (to >= (p.bet + p.chips) * 0.62 || L.raise.max - to < S.bb) to = L.raise.max;
+      return { type: 'raise', to };
+    };
+    const passive = () => L.canCheck ? { type: 'check' } : { type: 'fold' };
+    const callIt = () => L.canCheck ? { type: 'check' } : { type: 'call' };
+    // slips: a weaker player sometimes does something plain
+    if (lv.slip && rand() < lv.slip) {
+      const r = rand();
+      if (r < 0.5) return callIt();
+      if (r < 0.75) return passive();
+      return L.raise ? raiseTo(S.curBet + S.minRaise * (1 + Math.floor(rand() * 3))) : callIt();
+    }
+    if (S.street === 'pre') {
+      const s0 = chen(p.hole[0], p.hole[1]);
+      const s = s0 + st.loose + (isLate(i) ? 1.2 : 0) + (p.bet >= S.bb ? 0.8 : 0);
+      const stackBB = (p.chips + p.bet) / S.bb;
+      if (stackBB <= 12) {                                    // short stack: push or fold
+        if (S.raises === 0 || toCall <= S.bb) {
+          const thr = 7.2 - Math.max(0, 12 - stackBB) * 0.3 - st.loose * 0.3;
+          if (s0 + st.loose * 0.5 >= thr || (rand() < st.bluff * 0.15 && s0 >= 5)) return allIn();
+          return passive();
+        }
+        const eq = equity(p.hole, [], opp, sims), need = toCall / (potNow + toCall);
+        return eq > need + 0.04 ? callIt() : passive();
+      }
+      if (S.raises === 0) {
+        if (s >= 8 || (isLate(i) && rand() < st.bluff * 0.3 && s >= 4)) {
+          if (rand() < 0.12 + st.aggr * 0.8 || L.canCheck) return raiseTo((2.3 + rand() * 0.9 + (toCall > S.bb ? 1 : 0)) * S.bb);
+          return callIt();
+        }
+        if (L.canCheck) return { type: 'check' };
+        if (toCall <= S.bb && s >= 6 && rand() < 0.3 + st.call) return callIt();
+        return { type: 'fold' };
+      }
+      const ratio = toCall / Math.max(1, p.chips + p.bet);
+      const strong = 12.5 + (S.raises - 1) * 1.5;
+      if (s >= strong && rand() < 0.4 + st.aggr * 0.55) return raiseTo(S.curBet * (2.6 + rand() * 0.8) + S.minRaise * 0.3);
+      if (ratio >= 0.28) {                                    // a big part of the stack: decide by equity
+        const eq = equity(p.hole, [], opp, sims), need = toCall / (potNow + toCall);
+        return eq > need + 0.07 - st.call * 0.1 ? callIt() : { type: 'fold' };
+      }
+      const callT = 9.4 + 1.4 * (S.raises - 1) + 6 * ratio - st.call * 2;
+      if (s >= callT) return callIt();
+      if (L.raise && rand() < st.bluff * 0.1 && s0 >= 6 && S.raises === 1) return raiseTo(S.curBet * 3);
+      return { type: 'fold' };
+    }
+    // postflop: equity against random hands, discounted when someone has bet into us
+    const eq = equity(p.hole, S.board, opp, sims);
+    const facing = toCall / Math.max(1, potNow - toCall);
+    const shift = lv.adj * (toCall > 0 ? 0.04 + 0.16 * Math.min(1.2, facing) + (S.raises > 1 ? 0.05 : 0) : 0) * (S.street === 'river' ? 1.2 : 1);
+    const e = eq - shift;
+    const size = f => raiseTo(S.curBet + Math.max(S.bb, roundTo(f * (potNow + toCall))));
+    if (toCall === 0) {
+      const vt = 0.6 - st.aggr * 0.08 + (opp > 2 ? 0.05 : 0);
+      if (e >= vt) {
+        if (e > 0.9 && rand() < 0.2) return { type: 'check' };                   // a trap
+        if (rand() < 0.5 + st.aggr * 0.45) return size(e > 0.85 ? 0.8 : e > 0.72 ? 0.66 : 0.5);
+        return { type: 'check' };
+      }
+      if (e > 0.4 && rand() < 0.1 + st.aggr * 0.25) return size(0.4);
+      if (opp <= 2 && e < 0.4 && rand() < st.bluff * 0.3) return size(0.55 + rand() * 0.2);   // a bluff
+      return { type: 'check' };
+    }
+    const po = toCall / (potNow + toCall);
+    if (e > 0.8 && L.raise && rand() < 0.45 + st.aggr * 0.5) return size(0.75);
+    if (e > po + 0.04 - st.call * 0.1) {
+      if (e > 0.64 && L.raise && rand() < st.aggr * 0.45) return size(0.7);
+      return callIt();
+    }
+    if (L.raise && opp === 1 && e < 0.35 && toCall < potNow * 0.8 && rand() < st.bluff * 0.08) return size(0.8);   // a bluff raise
+    if (rand() < st.call * 0.25 && toCall < potNow * 0.5) return callIt();
+    return { type: 'fold' };
+  }
+  return { state: S, cfg, start, nextHand, legal, act, advance, decide, equity, pot };
+}
+/* END ENGINE */
+
+// ---------- app ----------
+const RN = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+const SUITS = ['♠', '♥', '♦', '♣'];
+const SUIT_NAME = ['spades', 'hearts', 'diamonds', 'clubs'];
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const ACT_TXT = { fold: '폴드', check: '체크', call: '콜', raise: '레이즈', bet: '벳', allin: '올인' };
+const STREET_TXT = { flop: '플랍', turn: '턴', river: '리버' };
+// seat positions as % of the board; seat 0 (the human) is at the bottom, the others follow clockwise
+const SEAT_POS = {
+  3: [[50, 78], [17, 36], [83, 36]],
+  4: [[50, 78], [12, 52], [50, 11], [88, 52]],
+  5: [[50, 78], [11, 56], [25, 15], [75, 15], [89, 56]],
+  6: [[50, 78], [11, 60], [15, 22], [50, 9], [85, 22], [89, 60]],
+};
+const PIPS = {
+  2: [[35, 26], [35, 74]], 3: [[35, 26], [35, 50], [35, 74]],
+  4: [[24, 26], [46, 26], [24, 74], [46, 74]], 5: [[24, 26], [46, 26], [35, 50], [24, 74], [46, 74]],
+  6: [[24, 26], [46, 26], [24, 50], [46, 50], [24, 74], [46, 74]],
+  7: [[24, 26], [46, 26], [35, 38], [24, 50], [46, 50], [24, 74], [46, 74]],
+  8: [[24, 26], [46, 26], [35, 38], [24, 50], [46, 50], [35, 62], [24, 74], [46, 74]],
+  9: [[24, 26], [46, 26], [24, 38], [46, 38], [35, 50], [24, 62], [46, 62], [24, 74], [46, 74]],
+  10: [[24, 26], [46, 26], [35, 32], [24, 38], [46, 38], [24, 62], [46, 62], [35, 68], [24, 74], [46, 74]],
+};
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return localStorage.getItem('holdem-' + k) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('holdem-' + k, v); } catch {} },
+};
+const fmt = n => n.toLocaleString('en-US');
+
+let nPlayers = +store.get('players', '4'); if (![3, 4, 5, 6].includes(nPlayers)) nPlayers = 4;
+let level = store.get('level', 'normal'); if (!LEVEL_NAME[level]) level = 'normal';
+let speed = store.get('speed', 'normal'); if (!HE_SPEED[speed]) speed = 'normal';
+const H = HoldemGame(Math.random);
+let started = false, asking = false, seq = 0, gameStart = 0, moves = [], seatEls = [], betEls = [], raiseVal = 0, finished = false;
+
+function step(ms, fn) { const s = seq; setTimeout(() => { if (s === seq) fn(); }, ms); }
+function bump() { seq++; }
+const nameOf = i => H.state.players[i].name;
+const cardTxt = id => RN[id % 13] + SUITS[Math.floor(id / 13)];
+// the human folded or is out: the rest of the hand runs faster
+const fast = () => { const me = H.state.players[0]; return me.folded || me.out || me.allIn; };
+
+// ---------- cards (SVG symbols, built once) ----------
+const SUIT_PATH = [
+  '<path d="M12 2C6 8 3 11 3 14.5A4.5 4.5 0 0 0 11 17.2C10.8 19.5 10 20.8 8.5 22H15.5C14 20.8 13.2 19.5 13 17.2A4.5 4.5 0 0 0 21 14.5C21 11 18 8 12 2Z"/>',
+  '<path d="M12 21C5 15 3 11 3 7.5A4.5 4.5 0 0 1 12 6A4.5 4.5 0 0 1 21 7.5C21 11 19 15 12 21Z"/>',
+  '<path d="M12 2L20 12L12 22L4 12Z"/>',
+  '<circle cx="12" cy="7.5" r="4.6"/><circle cx="6.6" cy="14.6" r="4.6"/><circle cx="17.4" cy="14.6" r="4.6"/><path d="M12 10L9.2 22H14.8Z"/>',
+];
+function faceSymbol(id) {
+  const r = id % 13, s = Math.floor(id / 13), col = s === 1 || s === 2 ? '#c8283f' : '#1d2029', lab = RN[r];
+  const su = (x, y, w) => `<use href="#su${s}" x="${x - w / 2}" y="${y - w / 2}" width="${w}" height="${w}" fill="${col}"/>`;
+  const corner = `<text x="10" y="19" font-size="${lab === '10' ? 14 : 16}" font-weight="700" text-anchor="middle" fill="${col}">${lab}</text>${su(10, 28, 10)}`;
+  let g = corner + `<g transform="rotate(180 35 50)">${corner}</g>`;
+  if (r === 12) g += su(35, 50, 30);
+  else if (r >= 9) g += `<rect x="18" y="24" width="34" height="52" rx="4" fill="none" stroke="${col}" stroke-width="1.3"/><rect x="22" y="28" width="26" height="44" rx="2" fill="${col}" opacity=".07"/>${su(35, 38, 11)}<text x="35" y="59" font-size="26" font-weight="800" text-anchor="middle" fill="${col}">${lab}</text>${su(35, 68, 11)}`;
+  else for (const [x, y] of PIPS[r + 2]) g += su(x, y, 13);
+  return `<symbol id="f${id}" viewBox="0 0 70 100"><rect x="0.5" y="0.5" width="69" height="99" rx="7" fill="#fbfaf6" stroke="#b9bfca"/>${g}</symbol>`;
+}
+function buildDefs() {
+  let d = '<defs>' + SUIT_PATH.map((p, i) => `<symbol id="su${i}" viewBox="0 0 24 24">${p}</symbol>`).join('');
+  d += `<pattern id="cbp" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#1f3f73"/><rect x="3" y="3" width="2" height="2" fill="#e0a526"/></pattern>`;
+  d += `<symbol id="cb" viewBox="0 0 70 100"><rect x="0.5" y="0.5" width="69" height="99" rx="7" fill="#fbfaf6" stroke="#b9bfca"/><rect x="5" y="5" width="60" height="90" rx="4" fill="url(#cbp)" stroke="#e0a526"/></symbol>`;
+  for (let id = 0; id < 52; id++) d += faceSymbol(id);
+  $('defs').innerHTML = d + '</defs>';
+}
+function cardEl(id, up) {
+  const d = document.createElement('div');
+  d.className = 'pcard'; d.dataset.id = id;
+  d.innerHTML = `<div class="c3${up ? ' up' : ''}"><div class="c3in"><svg class="face" viewBox="0 0 70 100" aria-hidden="true"><use href="#f${id}"/></svg><svg class="back" viewBox="0 0 70 100" aria-hidden="true"><use href="#cb"/></svg></div></div>`;
+  d.setAttribute('aria-label', `${RN[id % 13]} ${SUIT_NAME[Math.floor(id / 13)]}`);
+  return d;
+}
+// keeps existing card elements so only new cards animate; ups[i] = face up
+function syncCards(box, ids, ups) {
+  const kids = [...box.children];
+  let i = 0;
+  while (i < kids.length && i < ids.length && +kids[i].dataset.id === ids[i]) i++;
+  for (let k = kids.length - 1; k >= i; k--) kids[k].remove();
+  for (let k = i; k < ids.length; k++) box.appendChild(cardEl(ids[k], ups[k]));
+  [...box.children].forEach((el, k) => el.firstChild.classList.toggle('up', ups[k]));
+}
+
+// ---------- table ----------
+function buildTable() {
+  const S = H.state, box = $('table');
+  box.textContent = '';
+  seatEls = []; betEls = [];
+  box.innerHTML = '<div class="potline" id="potLine"></div><div id="boardCards"></div><div class="blindline" id="blindLine"></div>';
+  const pos = SEAT_POS[S.n];
+  for (let i = 0; i < S.n; i++) {
+    const p = S.players[i], [x, y] = pos[i];
+    const el = document.createElement('div');
+    el.className = 'hs' + (i === 0 ? ' me' : ''); el.style.left = x + '%'; el.style.top = y + '%';
+    el.innerHTML = '<div class="hcards"></div><div class="plate"><span class="nm"><span class="n"></span><span class="tg"></span></span><span class="stk"></span><span class="act"></span><span class="dbtn" hidden>D</span></div>';
+    el.querySelector('.n').textContent = p.name;
+    if (p.style) el.querySelector('.tg').textContent = p.style.tag; else el.querySelector('.tg').remove();
+    box.appendChild(el); seatEls[i] = el;
+    const b = document.createElement('div');
+    b.className = 'betb'; b.hidden = true;
+    b.style.left = (x + (50 - x) * 0.42) + '%'; b.style.top = (y + (47 - y) * 0.42) + '%';
+    box.appendChild(b); betEls[i] = b;
+  }
+}
+function renderTable() {
+  const S = H.state, me = S.players[0];
+  $('potLine').innerHTML = '';
+  const pot = H.pot();
+  if (pot > 0) { const a = document.createElement('span'); a.textContent = `팟 ${fmt(pot)}`; $('potLine').append(a); }
+  syncCards($('boardCards'), S.board, S.board.map(() => true));
+  $('blindLine').textContent = `블라인드 ${fmt(S.sb)}/${fmt(S.bb)} · ${S.handNo}번째 핸드`;
+  const res = S.result, over = S.phase === 'hand-over' || S.phase === 'over';
+  S.players.forEach((p, i) => {
+    const el = seatEls[i];
+    el.classList.toggle('fold', p.folded && !p.out);
+    el.classList.toggle('out', p.out);
+    el.classList.toggle('turn', S.phase === 'bet' && S.toAct === i);
+    el.classList.toggle('won', over && !!res && !!res.gains[i]);
+    el.querySelector('.stk').textContent = p.out ? '탈락' : fmt(p.chips);
+    const showCards = !p.out && !p.folded && p.hole.length;
+    syncCards(el.querySelector('.hcards'), showCards ? p.hole : [], showCards ? p.hole.map(() => i === 0 || p.shown) : []);
+    const act = el.querySelector('.act');
+    let t = '', lbl = false;
+    if (p.out) t = '';
+    else if (over && res && p.shown && !res.uncontested) { const sh = res.shown.find(x => x.seat === i); t = sh ? handName(sh.score) : ''; lbl = true; }
+    else if (p.last) t = actText(p);
+    act.textContent = t; act.classList.toggle('lbl', lbl);
+    el.querySelector('.dbtn').hidden = !(S.button === i && !p.out);
+    const bb = betEls[i];
+    bb.hidden = !(p.bet > 0); bb.textContent = p.bet > 0 ? fmt(p.bet) : '';
+  });
+  // my made hand
+  const hl = $('stateBot');
+  if (!me.out && !me.folded && me.hole.length && S.board.length >= 3) hl.textContent = handName(handScore([...me.hole, ...S.board]));
+  else hl.textContent = '';
+  $('cntBot').textContent = fmt(me.chips);
+}
+function actText(p) {
+  if (p.last === 'fold' || p.last === 'check') return ACT_TXT[p.last];
+  if (p.last === 'allin') return `올인 ${fmt(p.bet + 0 || p.lastAmt)}`;
+  return `${ACT_TXT[p.last]} ${fmt(p.lastAmt)}`;
+}
+function renderAll() { if (started) renderTable(); }
+function showMsg(text) { $('statusText').textContent = text; $('statusBtns').textContent = ''; }
+function addBtn(label, fn, primary) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn;
+  $('statusBtns').appendChild(b);
+  return b;
+}
+function addLog(text, cls) {
+  moves.push(text);
+  const li = document.createElement('li');
+  if (cls) li.className = cls;
+  const n = document.createElement('span'); n.className = 'n'; n.textContent = moves.length;
+  const t = document.createElement('span'); t.className = 't'; t.textContent = text;
+  li.append(n, t);
+  const list = $('moveList');
+  list.append(li);
+  list.scrollTop = list.scrollHeight;
+  $('moveCount').textContent = `${H.state.handNo}번째 핸드`;
+}
+function renderRecords() {
+  const recs = Records.list('holdem');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, { empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.' });
+}
+
+// ---------- actions ----------
+function btn(label, fn, cls, dis) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'btn ' + (cls || ''); b.textContent = label; b.onclick = fn; b.disabled = !!dis;
+  return b;
+}
+function renderActions() {
+  const box = $('actions'); box.textContent = '';
+  if (!started || asking) return;
+  const S = H.state, hint = document.createElement('div');
+  hint.className = 'hintline';
+  if (S.phase === 'bet' && S.toAct === 0) {
+    const L = H.legal(0), me = S.players[0];
+    const row = document.createElement('div'); row.className = 'arow';
+    row.append(btn('폴드', () => humanAct({ type: 'fold' }), 'act fold'));
+    row.append(L.canCheck ? btn('체크', () => humanAct({ type: 'check' }), 'act') : btn(L.call >= me.chips ? `올인 ${fmt(me.chips + me.bet)}` : `콜 ${fmt(L.call)}`, () => humanAct({ type: 'call' }), 'act'));
+    if (L.raise) {
+      const rb = btn('', () => humanAct({ type: 'raise', to: raiseVal }), 'primary act');
+      row.append(rb);
+      const rz = document.createElement('div'); rz.className = 'rz';
+      const rng = document.createElement('input'); rng.type = 'range'; rng.min = L.raise.min; rng.max = L.raise.max; rng.step = 5;
+      rng.setAttribute('aria-label', '레이즈 금액');
+      const out = document.createElement('output');
+      const pre = document.createElement('div'); pre.className = 'pre';
+      const pot = H.pot();
+      const setV = v => {
+        v = Math.max(L.raise.min, Math.min(L.raise.max, Math.round(v / 5) * 5));
+        if (v > L.raise.max - 5) v = L.raise.max;
+        raiseVal = v; rng.value = v; out.textContent = fmt(v);
+        const ai = v >= L.raise.max;
+        rb.textContent = ai ? `올인 ${fmt(v)}` : `${S.curBet === 0 ? '벳' : '레이즈'} ${fmt(v)}`;
+      };
+      const mk = (label, v) => pre.append(btn(label, () => setV(v)));
+      mk('최소', L.raise.min); mk('½ 팟', S.curBet + (pot + L.toCall) / 2); mk('¾ 팟', S.curBet + (pot + L.toCall) * 0.75); mk('팟', S.curBet + pot + L.toCall); mk('올인', L.raise.max);
+      rng.oninput = () => setV(+rng.value);
+      rz.append(rng, out);
+      setV(Math.max(L.raise.min, Math.min(raiseVal || 0, L.raise.max)) || L.raise.min);
+      box.append(row, rz, pre);
+    } else box.append(row);
+    return;
+  }
+  if (S.phase === 'hand-over') {
+    const row = document.createElement('div'); row.className = 'arow';
+    row.append(btn('다음 핸드', nextHand, 'primary act'));
+    hint.textContent = resultLine();
+    box.append(hint, row);
+    return;
+  }
+  if (S.phase === 'bet') hint.textContent = `${nameOf(S.toAct)} 차례`;
+  box.append(hint);
+}
+function resultLine() {
+  const r = H.state.result;
+  if (!r) return '';
+  const g = r.gains[0];
+  if (r.uncontested) return g ? `모두 폴드 · 내가 팟을 가져가요 ${fmt(g)}` : `${nameOf(+Object.keys(r.gains)[0])} · 팟을 가져갔어요`;
+  const w = r.pots[0];
+  return `${w.winners.map(nameOf).join(', ')} 승리 · ${w.label}`;
+}
+
+// ---------- flow ----------
+function newGame() {
+  bump();
+  asking = false; finished = false;
+  H.start(nPlayers, { level, speed });
+  started = true; gameStart = Date.now(); moves = [];
+  $('moveList').textContent = ''; $('moveCount').textContent = '';
+  buildTable();
+  document.body.classList.remove('setup');
+  raiseVal = 0;
+  logHandStart();
+  proceed();
+}
+function toSetup() {
+  bump();
+  started = false; asking = false;
+  Setup.enter(() => {
+    $('statusText').textContent = ''; $('statusBtns').textContent = '';
+    $('actions').textContent = ''; $('table').textContent = '';
+    $('moveList').textContent = ''; $('moveCount').textContent = '';
+    renderSetup();
+  });
+}
+function renderSetup() {
+  for (const b of $('countSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === nPlayers));
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+  for (const b of $('speedSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === speed));
+}
+function logHandStart() {
+  const S = H.state;
+  addLog(`${S.handNo}번째 핸드 · 블라인드 ${fmt(S.sb)}/${fmt(S.bb)}`, 'hd');
+}
+function proceed() {
+  const S = H.state;
+  renderAll(); renderActions();
+  const k = fast() ? 0.4 : 1;
+  if (S.phase === 'bet') {
+    if (S.toAct === 0) return;
+    const who = S.toAct;
+    step((650 + Math.random() * 550) * k, () => aiAct(who));
+  } else if (S.phase === 'street-end') {
+    step(700 * k, advanceStreet);
+  } else finishHand();
+}
+function humanAct(a) {
+  const S = H.state;
+  if (!started || S.phase !== 'bet' || S.toAct !== 0) return;
+  bump();
+  doAct(0, a);
+}
+function aiAct(i) {
+  const S = H.state;
+  if (S.phase !== 'bet' || S.toAct !== i) return;
+  let a;
+  try { a = H.decide(i); } catch { a = H.legal(i).canCheck ? { type: 'check' } : { type: 'fold' }; }
+  doAct(i, a);
+}
+function doAct(i, a) {
+  const S = H.state, p = S.players[i];
+  H.act(i, a);
+  const t = p.last === 'fold' || p.last === 'check' ? ACT_TXT[p.last] : p.last === 'allin' ? `올인 ${fmt(p.bet + (p.lastAmt > p.bet ? 0 : 0) || p.lastAmt)}` : `${ACT_TXT[p.last]} ${fmt(p.lastAmt)}`;
+  addLog(`${p.name} · ${t}`);
+  proceed();
+}
+function advanceStreet() {
+  const S = H.state;
+  const wasStreet = S.street;
+  H.advance();
+  if (S.phase !== 'hand-over' && S.phase !== 'over' && S.street !== wasStreet) {
+    const n = S.street === 'flop' ? 3 : 1;
+    addLog(`${STREET_TXT[S.street]} · ${S.board.slice(-n).map(cardTxt).join(' ')}`);
+  }
+  proceed();
+}
+function finishHand() {
+  const S = H.state, r = S.result;
+  if (!r) return;
+  renderAll();
+  // log the result once
+  if (!r.logged) {
+    r.logged = true;
+    if (r.uncontested) { const w = +Object.keys(r.gains)[0]; addLog(`${nameOf(w)} · 팟 ${fmt(r.gains[w])} · 모두 폴드`, 'res'); }
+    else {
+      for (const sh of r.shown) addLog(`${nameOf(sh.seat)} · ${S.players[sh.seat].hole.map(cardTxt).join(' ')} · ${sh.label}`);
+      r.pots.forEach((pt, k) => addLog(`${pt.winners.map(nameOf).join(', ')} 승리 · ${pt.label} · ${r.pots.length > 1 ? (k === 0 ? '메인 팟' : '사이드 팟') + ' ' : ''}${fmt(pt.amount)}`, 'res'));
+    }
+    for (const p of S.players) if (p.out && p.place && !p.logged) { p.logged = true; addLog(`${p.name} · 탈락 · ${p.place}등`, 'res'); }
+    const mine = r.gains[0] || 0;
+    const out = S.players[0].out;
+    showMsg(mine ? `이겼어요 +${fmt(mine)}` : out ? `탈락 · ${S.players[0].place}등` : '');
+  }
+  if (S.phase === 'over') return endTournament();
+  renderActions();
+  step(fast() ? 1500 : 6000, () => { if (H.state.phase === 'hand-over') nextHand(); });
+}
+function nextHand() {
+  const S = H.state;
+  if (!started || S.phase !== 'hand-over') return;
+  bump();
+  H.nextHand();
+  for (const b of betEls) b.hidden = true;
+  logHandStart();
+  proceed();
+}
+function endTournament() {
+  const S = H.state;
+  if (finished) return;
+  finished = true;
+  renderAll(); $('actions').textContent = '';
+  const win = S.winner === 0, place = S.humanPlace;
+  Records.save({
+    game: 'holdem', mode: 'ai', level, you: 1, result: win ? 'win' : 'loss',
+    moveCount: S.handNo, moves: moves.slice(), durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  renderRecords();
+  const t = $('statusText'), b = $('statusBtns');
+  t.textContent = win ? '우승했어요!' : `탈락 · ${place}등`;
+  b.textContent = '';
+  addBtn('다시 하기', newGame, true);
+  document.querySelector('.status')?.classList.add('result');
+}
+// 새 게임 mid-game asks first (the dialog is fx.js's, driven by the status text)
+function askNew() {
+  if (!started || H.state.phase === 'over') { toSetup(); return; }
+  asking = true;
+  $('actions').textContent = '';
+  $('statusText').textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+  $('statusBtns').textContent = '';
+  addBtn('취소', () => { asking = false; renderActions(); });
+  addBtn('새 게임', () => { asking = false; toSetup(); }, true);
+}
+
+$('newBtn').onclick = askNew;
+$('startBtn').onclick = () => Setup.leave(newGame);
+$('countSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v) return; nPlayers = v; store.set('players', v); renderSetup(); };
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); renderSetup(); };
+$('speedSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; speed = v; store.set('speed', v); renderSetup(); };
+
+// how to play: illustrated steps (the real card symbols, a pot diagram and the hand ladder)
+function renderHowto() {
+  const cid = ([r, s]) => s * 13 + RN.indexOf(r);
+  const mini = c => `<svg viewBox="0 0 70 100" aria-hidden="true"><use href="#f${cid(c)}"/></svg>`;
+  const fig = list => `<span class="fig">${list.map(mini).join('')}</span>`;
+  const LADDER = [
+    ['로열 플러시', [['A', 0], ['K', 0], ['Q', 0], ['J', 0], ['10', 0]]],
+    ['스트레이트 플러시', [['9', 1], ['8', 1], ['7', 1], ['6', 1], ['5', 1]]],
+    ['포카드', [['7', 0], ['7', 1], ['7', 2], ['7', 3], ['K', 0]]],
+    ['풀하우스', [['K', 0], ['K', 1], ['K', 2], ['4', 0], ['4', 1]]],
+    ['플러시', [['A', 2], ['10', 2], ['7', 2], ['4', 2], ['2', 2]]],
+    ['스트레이트', [['5', 0], ['6', 1], ['7', 2], ['8', 3], ['9', 0]]],
+    ['트리플', [['9', 0], ['9', 1], ['9', 2], ['K', 3], ['4', 0]]],
+    ['투 페어', [['Q', 0], ['Q', 1], ['5', 0], ['5', 2], ['A', 3]]],
+    ['원 페어', [['8', 0], ['8', 1], ['A', 2], ['5', 3], ['3', 1]]],
+    ['하이카드', [['A', 0], ['K', 1], ['9', 2], ['7', 3], ['3', 1]]],
+  ];
+  const streets = [['개인 카드', [['A', 0], ['K', 0]]], ['플랍', [['9', 2], ['7', 3], ['2', 1]]], ['턴', [['5', 0]]], ['리버', [['K', 2]]]]
+    .map(([n, l]) => `<span class="street"><b>${n}</b>${fig(l)}</span>`).join('');
+  const ladder = LADDER.map(([n, l]) => `<div class="lad"><b>${n}</b>${fig(l)}</div>`).join('');
+  // three players all in at 100, 300, 500: the main pot is shared by all, the side pot by two, the rest comes back
+  const pots = `<svg class="pots" viewBox="0 0 260 170" role="img" aria-label="사이드 팟 예시">
+    <rect x="30" y="90" width="50" height="20" fill="#2bb3a6"/>
+    <rect x="110" y="90" width="50" height="20" fill="#2bb3a6"/><rect x="110" y="50" width="50" height="40" fill="#e0a526"/>
+    <rect x="190" y="90" width="50" height="20" fill="#2bb3a6"/><rect x="190" y="50" width="50" height="40" fill="#e0a526"/><rect x="190" y="10" width="50" height="40" fill="#8b9bb4"/>
+    <line x1="20" y1="110" x2="250" y2="110" stroke="currentColor" stroke-opacity=".4"/>
+    <text x="55" y="126" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor">A</text>
+    <text x="135" y="126" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor">B</text>
+    <text x="215" y="126" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor">C</text>
+    <text x="0" y="144" font-size="11" fill="currentColor"><tspan fill="#2bb3a6" font-weight="800">■</tspan> 메인 팟 300</text>
+    <text x="0" y="160" font-size="11" fill="currentColor"><tspan fill="#e0a526" font-weight="800">■</tspan> 사이드 팟 400</text>
+    <text x="130" y="144" font-size="11" fill="currentColor"><tspan fill="#8b9bb4" font-weight="800">■</tspan> 돌려받음 200</text></svg>`;
+  const steps = [
+    '<span>칩으로만 즐기는 토너먼트예요. 3~6명이 같은 칩으로 시작하고, 칩이 0이 되면 탈락해요. 마지막 한 명이 우승이에요.</span>',
+    `<div class="fig streets">${streets}</div><span>가운데 공통 카드는 플랍(3장), 턴, 리버 순서로 깔려요. 내 카드 2장과 공통 카드 5장으로 가장 높은 족보를 만들어요.</span>`,
+    `<span>위에 있을수록 강해요. 같으면 남은 카드(키커)로 겨뤄요. A-2-3-4-5는 가장 낮은 스트레이트예요.</span><div class="ladder">${ladder}</div>`,
+    '<div class="pills"><span>폴드 · 포기</span><span>체크 · 넘기기</span><span>콜 · 따라가기</span><span>레이즈 · 올리기</span><span>올인 · 칩 전부</span></div><span>차례마다 골라요. 노리밋이라 칩 안에서 얼마든 올릴 수 있어요. 블라인드는 정해진 판마다 올라가요.</span>',
+    `<span>올인한 사람이 있으면 사이드 팟이 생겨요. 낸 만큼만 메인 팟을 노리고, 더 낸 칩은 남은 사람끼리 겨뤄요.</span>${pots}`,
+    '<span>AI 다섯 명은 성격이 달라요. 신중하거나, 공격적이거나, 허풍을 치기도 해요.</span>',
+  ];
+  $('howto').innerHTML = steps.map(s => `<li>${s}</li>`).join('');
+}
+
+buildDefs();
+renderHowto();
+renderSetup();
+renderRecords();
+// language switch (the shell adds none to game pages)
+addEventListener('DOMContentLoaded', () => setTimeout(() => {
+  const acts = document.querySelector('.hdr-acts');
+  if (!acts || document.querySelector('.lang-btn') || !window.I18n) return;
+  const lb = document.createElement('button');
+  lb.type = 'button'; lb.className = 'hbtn lang-btn'; lb.dataset.noI18n = '';
+  lb.textContent = I18n.lang === 'ko' ? 'EN' : '한'; lb.title = I18n.lang === 'ko' ? 'English' : '한국어'; lb.setAttribute('aria-label', lb.title);
+  lb.addEventListener('click', () => I18n.set(I18n.lang === 'ko' ? 'en' : 'ko'));
+  acts.appendChild(lb);
+}, 0));
+</script>
+</body>
+</html>
