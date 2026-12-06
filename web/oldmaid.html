@@ -1,0 +1,704 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>도둑잡기</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js" data-dict="oldmaid"></script>
+<script src="../records.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23a3401f'/%3E%3Crect x='17' y='9' width='30' height='42' rx='4' fill='%23f4f5f7' transform='rotate(-7 32 30)'/%3E%3Cpath d='M20 34L21 15L27 24L32 12L37 24L43 15L44 34Z' fill='%237a3fc4' transform='rotate(-7 32 30)'/%3E%3Ccircle cx='21' cy='14' r='3' fill='%23f6c453'/%3E%3Ccircle cx='43' cy='14' r='3' fill='%23f6c453'/%3E%3Ccircle cx='32' cy='11' r='3' fill='%23f6c453'/%3E%3Cpath d='M18 56Q32 46 46 56' stroke='%23f4f5f7' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+#board { background: var(--felt); border-radius: 22px; cursor: default; }
+.board-wrap { aspect-ratio: auto; height: clamp(176px, 38vw, 230px); --felt: light-dark(#2f7354, #1f5a41); }
+#pile { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); width: 130px; height: 92px; display: grid; place-items: center; pointer-events: none; }
+#pile .pp { position: absolute; width: 44px; aspect-ratio: 70 / 100; left: 50%; top: 50%; }
+#pile .none { width: 62px; aspect-ratio: 70 / 100; border: 2px dashed color-mix(in srgb, #fff 38%, transparent); border-radius: 8px; }
+#pileCnt { position: absolute; left: 50%; top: calc(42% + 58px); transform: translateX(-50%); font-size: var(--fs-sm); font-weight: 700; color: #fff; opacity: .85; white-space: nowrap; pointer-events: none; }
+
+.c3 { position: relative; width: 100%; aspect-ratio: 70 / 100; perspective: 700px; }
+.c3in { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .45s var(--ease-out); }
+.c3.up .c3in { transform: rotateY(180deg); }
+.c3 svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.c3 .face { transform: rotateY(180deg); }
+
+.seats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.sbox { min-width: 0; padding: 6px 10px 10px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); transition: border-color .25s, box-shadow .25s, opacity .3s; }
+.sbox .seat-bar { padding: 0; min-height: 40px; }
+.sbox .count { min-width: 40px; height: 34px; padding: 0 8px; }
+.sbox.target { grid-column: 1 / -1; border-color: var(--p1); box-shadow: 0 0 0 3px var(--p1-soft); }
+.sbox.victim { border-color: var(--p2); box-shadow: 0 0 0 3px var(--p2-soft); }
+.sbox.gone { opacity: .55; }
+.sbox.shake { animation: shake .5s; }
+@keyframes shake { 20% { transform: translateX(-6px) rotate(-1deg); } 40% { transform: translateX(6px) rotate(1deg); } 60% { transform: translateX(-4px); } 80% { transform: translateX(4px); } }
+.fan { position: relative; margin-top: 4px; }
+.fan .fc { position: absolute; top: 0; display: block; padding: 0; border: 0; background: none; transition: transform .22s var(--ease-out); cursor: default; -webkit-tap-highlight-color: transparent; }
+.fan .fc.tease { transform: translateY(-9px); }
+.sbox.target .fc { cursor: pointer; }
+.sbox.target .fc:hover, .sbox.target .fc:focus-visible { transform: translateY(-12px); z-index: 99 !important; }
+.sbox.target .fc:focus-visible { outline: 2px solid var(--p1); outline-offset: 2px; border-radius: 7px; }
+.fan .fc.pick { transform: translateY(-16px) scale(1.06); z-index: 99 !important; }
+.fan.shuf .fc { animation: fanShuf .55s var(--ease-out) both; animation-delay: var(--d, 0s); }
+@keyframes fanShuf { 0% { transform: translate(var(--sx, 0px), 0) rotate(0); } 35% { transform: translate(calc(var(--sx, 0px) * -.4), -10px) rotate(4deg); } 100% { transform: none; } }
+.fan .fc .c3 { filter: drop-shadow(0 1px 2px rgb(0 0 0 / .3)); }
+
+#hand { position: relative; margin-top: 2px; }
+#hand .hc { position: absolute; bottom: 0; display: block; width: var(--hcw); transform: translateY(var(--y)) rotate(var(--r)); transform-origin: 50% 100%; transition: transform .26s var(--ease-out); }
+#hand .hc.pick { transform: translateY(calc(var(--y) - 22px)) rotate(var(--r)) scale(1.05); }
+#hand .hc.fresh { animation: fresh .5s var(--ease-out) both; }
+@keyframes fresh { from { transform: translateY(-26px) scale(.8) rotate(var(--r)); opacity: 0; } }
+#hand.shuf .hc { animation: fanShuf .55s var(--ease-out) both; animation-delay: var(--d, 0s); }
+#hand .hc.joker .c3 { filter: drop-shadow(0 0 6px #b36bff); }
+
+#fly { position: fixed; inset: 0; pointer-events: none; z-index: 50; }
+#fly .fl { position: fixed; transform-origin: 0 0; will-change: transform; }
+#fly .fl .c3 { filter: drop-shadow(0 6px 10px rgb(0 0 0 / .35)); }
+.spark { position: fixed; width: 8px; height: 8px; margin: -4px; border-radius: 50%; pointer-events: none; z-index: 51; }
+
+#moveList li { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: var(--fs-sm); }
+#moveList li + li { border-top: 1px solid var(--line); }
+#moveList .n { color: var(--dim); min-width: 2.2em; font-variant-numeric: tabular-nums; }
+#moveList .t { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+#moveList li.pair .t { color: var(--p1); }
+#moveList li.joker .t { color: var(--p2); }
+body.setup .seats, body.setup #hand { display: none; }
+.seat-bar .state { min-height: 1.3em; }
+@media (prefers-reduced-motion: reduce) { .sbox.shake, .fan.shuf .fc, #hand.shuf .hc, #hand .hc.fresh { animation: none; } }
+.demos { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 8px 0 10px; }
+.demo { margin: 0; padding: 6px; border-radius: 10px; background: var(--surface-2); }
+.demo svg { width: 100%; height: auto; display: block; }
+.demo figcaption { font-size: 12px; color: var(--dim); margin-top: 4px; line-height: 1.35; }
+</style>
+</head>
+<body class="setup" style="--vt-icon: icon-oldmaid; --vt-title: title-oldmaid">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#a3401f"/><rect x="17" y="9" width="30" height="42" rx="4" fill="#f4f5f7" transform="rotate(-7 32 30)"/><path d="M20 34L21 15L27 24L32 12L37 24L43 15L44 34Z" fill="#7a3fc4" transform="rotate(-7 32 30)"/><circle cx="21" cy="14" r="3" fill="#f6c453"/><circle cx="43" cy="14" r="3" fill="#f6c453"/><circle cx="32" cy="11" r="3" fill="#f6c453"/><path d="M18 56Q32 46 46 56" stroke="#f4f5f7" stroke-width="3" fill="none" stroke-linecap="round"/></svg></a>
+    <h1>도둑잡기</h1>
+  </header>
+
+  <div class="game">
+    <div class="seats" id="seats"></div>
+    <div class="board-wrap">
+      <svg id="board" viewBox="0 0 480 200" preserveAspectRatio="none" role="img" aria-label="도둑잡기 테이블"></svg>
+      <div id="pile"></div><div id="pileCnt"></div>
+      <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+    </div>
+    <div class="seat-bar" id="barBot" style="--c: var(--ink)">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">나</span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot">0</div>
+    </div>
+    <div id="hand" aria-label="내 손패"></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only"><button class="btn grow" id="newBtn">새 게임</button><button class="btn grow" id="shufBtn">내 카드 섞기</button></div>
+      <div class="row setup-only" id="countRow"><span class="lbl">인원</span>
+        <div class="seg" id="countSeg"><button data-v="2">2명</button><button data-v="3">3명</button><button data-v="4">4명</button><button data-v="5">5명</button></div></div>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
+    </section>
+    <section class="panel moves" aria-label="진행 기록">
+      <div class="moves-head"><h3>진행 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
+      <div class="demos">
+        <figure class="demo"><svg viewBox="0 0 160 100" role="img" aria-label="같은 숫자 두 장을 짝으로 버린다"><rect width="160" height="100" rx="8" fill="#2f7354"/><rect x="14" y="20" width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="31" y="50" font-size="18" font-weight="700" text-anchor="middle" fill="#1d2029">8</text><text x="31" y="62" font-size="11" text-anchor="middle" fill="#1d2029">♠</text><rect x="58" y="20" width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="75" y="50" font-size="18" font-weight="700" text-anchor="middle" fill="#c8283f">8</text><text x="75" y="62" font-size="11" text-anchor="middle" fill="#c8283f">♥</text><path d="M100 44H122M116 38L122 44L116 50" fill="none" stroke="#f6c453" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><rect x="128" y="22" width="24" height="40" rx="5" fill="none" stroke="#f6c453" stroke-width="2" stroke-dasharray="4 3"/><text x="140" y="49" font-size="18" text-anchor="middle" fill="#f6c453">✓</text></svg><figcaption>같은 숫자 두 장은 바로 짝으로 버려요</figcaption></figure>
+        <figure class="demo"><svg viewBox="0 0 160 100" role="img" aria-label="뒷면 카드 한 장을 고른다"><rect width="160" height="100" rx="8" fill="#2f7354"/><rect x="10" y="32" width="30" height="42" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="25" y="58" font-size="16" font-weight="700" text-anchor="middle" fill="#1d2029">Q</text><rect x="74" y="36" width="24" height="36" rx="4" fill="#24406d" stroke="#8fa6cc"/><rect x="88" y="36" width="24" height="36" rx="4" fill="#24406d" stroke="#8fa6cc"/><rect x="102" y="36" width="24" height="36" rx="4" fill="#24406d" stroke="#8fa6cc"/><rect x="116" y="36" width="24" height="36" rx="4" fill="#24406d" stroke="#8fa6cc"/><rect x="80" y="14" width="24" height="36" rx="4" fill="#24406d" stroke="#ffe08a" stroke-width="2.5"/><path d="M68 62H48M54 56L48 62L54 68" fill="none" stroke="#ffe08a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><figcaption>다음 사람 카드 가운데 한 장을 골라요</figcaption></figure>
+        <figure class="demo"><svg viewBox="0 0 160 100" role="img" aria-label="뽑은 카드가 내 카드와 같은 숫자면 짝으로 버린다"><rect width="160" height="100" rx="8" fill="#2f7354"/><rect x="8" y="22" width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="25" y="52" font-size="18" font-weight="700" text-anchor="middle" fill="#c8283f">K</text><text x="25" y="64" font-size="11" text-anchor="middle" fill="#c8283f">♥</text><rect x="52" y="22" width="34" height="48" rx="5" fill="#fbfaf6" stroke="#b9bfca"/><text x="69" y="52" font-size="18" font-weight="700" text-anchor="middle" fill="#1d2029">K</text><text x="69" y="64" font-size="11" text-anchor="middle" fill="#1d2029">♠</text><path d="M96 46H116M110 40L116 46L110 52" fill="none" stroke="#f6c453" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><rect x="120" y="22" width="32" height="48" rx="5" fill="none" stroke="#f6c453" stroke-width="2" stroke-dasharray="4 3"/><text x="136" y="52" font-size="16" text-anchor="middle" fill="#f6c453">✓</text></svg><figcaption>뽑은 카드가 내 카드와 짝이면 바로 버려요</figcaption></figure>
+        <figure class="demo"><svg viewBox="0 0 160 100" role="img" aria-label="조커는 짝이 없어서 마지막까지 남는다"><rect width="160" height="100" rx="8" fill="#2f7354"/><rect x="58" y="16" width="44" height="66" rx="6" fill="#fbfaf6" stroke="#b9bfca"/><path d="M68 56L70 34L78 46L80 28L82 46L90 34L92 56Q80 62 68 56Z" fill="#7a3fc4"/><circle cx="70" cy="30" r="3.2" fill="#f6c453"/><circle cx="92" cy="30" r="3.2" fill="#f6c453"/><circle cx="80" cy="24" r="3.2" fill="#f6c453"/><text x="80" y="74" font-size="8" font-weight="700" text-anchor="middle" fill="#7a3fc4">JOKER</text></svg><figcaption>조커는 짝이 없어서 끝까지 남아요</figcaption></figure>
+      </div>
+      <p>나 포함 2~5명이 겨루고, 나머지 자리는 AI예요. 내 차례에는 다음 사람 카드를 뒷면으로 한 장 뽑아요.</p>
+      <p>손패를 모두 버린 사람은 먼저 빠져나가요. 조커를 마지막까지 든 사람이 져요.</p>
+    </details>
+  </aside>
+</div>
+<svg id="defs" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>
+<div id="fly" aria-hidden="true"></div>
+
+<script>
+/* BEGIN ENGINE */
+// Rules and AI only: no DOM, no timers. rand() supplies randomness (tests pass a seeded one).
+// Cards are ids 0..51: rank = id % 13 (0 = A ... 12 = K), suit = floor(id / 13); the joker is 52.
+// Seats draw clockwise: seat p draws from the next seat (p + 1, ...) that still holds cards.
+function OldMaidGame(rand) {
+  const JOKER = 52, rk = id => id % 13;
+  const S = { n: 0, hands: [], turn: 0, phase: 'idle', pairs: 0, loser: -1, order: [], lastPair: null, startPairs: [] };
+  function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+  // removes pairs of equal rank from h (in place, order kept); returns the removed [a, b] pairs
+  function dropPairs(h) {
+    const open = new Map(), pairs = [], gone = new Set();
+    for (const id of h) {
+      if (id === JOKER) continue;
+      const r = rk(id);
+      if (open.has(r)) { const o = open.get(r); pairs.push([o, id]); gone.add(o); gone.add(id); open.delete(r); } else open.set(r, id);
+    }
+    if (gone.size) { const keep = h.filter(id => !gone.has(id)); h.length = 0; h.push(...keep); }
+    return pairs;
+  }
+  const active = () => S.hands.map((h, p) => h.length ? p : -1).filter(p => p >= 0);
+  // the next seat after p that still holds cards (p itself is never returned)
+  function nextActive(p) {
+    for (let i = 1; i < S.n; i++) { const q = (p + i) % S.n; if (S.hands[q].length) return q; }
+    return -1;
+  }
+  function start(n) {
+    S.n = n;
+    S.hands = Array.from({ length: n }, () => []);
+    shuffle([...Array(53).keys()]).forEach((id, i) => S.hands[i % n].push(id));
+    S.pairs = 0; S.order = []; S.loser = -1; S.lastPair = null; S.startPairs = [];
+    S.hands.forEach((h, p) => { const pr = dropPairs(h); S.pairs += pr.length; S.startPairs.push(pr); });
+    S.hands.forEach((h, p) => { if (!h.length) S.order.push(p); });
+    S.phase = 'play';
+    S.turn = S.hands[0].length ? 0 : nextActive(0);
+    const a = active();
+    if (a.length <= 1) { S.phase = 'over'; S.loser = a.length ? a[0] : -1; }
+  }
+  const target = p => nextActive(p);
+  // seat p takes the card at position idx of its target's hand. Pairs are discarded at once.
+  function draw(p, idx) {
+    if (S.phase !== 'play' || S.turn !== p) throw new Error('not your turn');
+    const t = target(p), th = S.hands[t];
+    if (t < 0 || !(idx >= 0 && idx < th.length)) throw new Error('illegal draw');
+    const card = th.splice(idx, 1)[0], h = S.hands[p];
+    h.push(card);
+    let partner = -1;
+    if (card !== JOKER) {
+      const o = h.find(id => id !== card && id !== JOKER && rk(id) === rk(card));
+      if (o !== undefined) { partner = o; h.splice(h.indexOf(o), 1); h.splice(h.indexOf(card), 1); S.pairs++; S.lastPair = [card, o]; }
+    }
+    const outs = [];
+    if (!th.length) { S.order.push(t); outs.push(t); }
+    if (!h.length) { S.order.push(p); outs.push(p); }
+    const a = active();
+    const res = { from: t, to: p, idx, card, partner, outs };
+    if (a.length <= 1) { S.phase = 'over'; S.loser = a.length ? a[0] : -1; res.over = true; }
+    else S.turn = nextActive(p);
+    return res;
+  }
+  // uniform random position in the target's hand: the AI cannot see the cards
+  function aiPick(p) { const t = target(p); return Math.floor(rand() * S.hands[t].length); }
+  // seat q reorders its hand before being drawn from. Returns the position of a card it holds out
+  // (sticking up), or -1. A joker holder places the joker at an end or the middle more often and
+  // raises it half the time; everyone else raises a random card about as often, so the tell is weak.
+  function arrange(q) {
+    const h = S.hands[q];
+    shuffle(h);
+    const n = h.length;
+    if (n < 2) return -1;
+    const ji = h.indexOf(JOKER);
+    if (ji >= 0) {
+      const r = rand();
+      const want = r < 0.35 ? (rand() < 0.5 ? 0 : n - 1) : r < 0.6 ? Math.floor((n - 1) / 2) : -1;
+      if (want >= 0 && want !== ji) { [h[ji], h[want]] = [h[want], h[ji]]; }
+    }
+    if (rand() < 0.5) {
+      const j = h.indexOf(JOKER);
+      if (j >= 0 && rand() < 0.5) return j;
+      let k = Math.floor(rand() * n);
+      if (k === j && n > 1) k = (k + 1) % n;
+      return k;
+    }
+    return -1;
+  }
+  function shuffleHand(p) { shuffle(S.hands[p]); }
+  return { state: S, JOKER, start, target, draw, aiPick, arrange, shuffleHand };
+}
+/* END ENGINE */
+
+// ---------- app ----------
+const RN = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+const SUITS = ['♠', '♥', '♦', '♣'];
+const SUIT_NAME = ['spades', 'hearts', 'diamonds', 'clubs'];
+const AI_NAMES = ['민수', '지은', '현우', '서연'];
+const AI_COLORS = ['#5b93ff', '#d9a85b', '#2bb3a6', '#c084fc'];
+const JK = 52;
+const PIPS = {
+  2: [[35, 26], [35, 74]],
+  3: [[35, 26], [35, 50], [35, 74]],
+  4: [[24, 26], [46, 26], [24, 74], [46, 74]],
+  5: [[24, 26], [46, 26], [35, 50], [24, 74], [46, 74]],
+  6: [[24, 26], [46, 26], [24, 50], [46, 50], [24, 74], [46, 74]],
+  7: [[24, 26], [46, 26], [35, 38], [24, 50], [46, 50], [24, 74], [46, 74]],
+  8: [[24, 26], [46, 26], [35, 38], [24, 50], [46, 50], [35, 62], [24, 74], [46, 74]],
+  9: [[24, 26], [46, 26], [24, 38], [46, 38], [35, 50], [24, 62], [46, 62], [24, 74], [46, 74]],
+  10: [[24, 26], [46, 26], [35, 32], [24, 38], [46, 38], [24, 62], [46, 62], [35, 68], [24, 74], [46, 74]],
+};
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return localStorage.getItem('oldmaid-' + k) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('oldmaid-' + k, v); } catch {} },
+};
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+const reduceMotion = () => reduce.matches;
+
+let nPlayers = +store.get('players', '4'); if (![2, 3, 4, 5].includes(nPlayers)) nPlayers = 4;
+const G = OldMaidGame(Math.random);
+let started = false, asking = false, lock = false, seq = 0, gameStart = 0;
+let moves = [], seatEls = [], lift = [], fresh = -1, hold = -1;
+
+// every timer goes through step(): a transition bumps seq, which cancels whatever was scheduled before it
+function step(ms, fn) { const s = seq; setTimeout(() => { if (s === seq) fn(); }, ms); }
+function bump() { seq++; $('fly').textContent = ''; }
+const sleep = ms => new Promise(r => setTimeout(r, reduceMotion() ? 0 : ms));
+
+const nameOf = p => p === 0 ? '나' : AI_NAMES[p - 1];
+const canHumanAct = () => started && !lock && !asking && G.state.phase === 'play' && G.state.turn === 0;
+
+// ---------- cards (SVG symbols, built once) ----------
+function faceSymbol(id) {
+  if (id === JK) {
+    return `<symbol id="f52" viewBox="0 0 70 100"><rect x="0.5" y="0.5" width="69" height="99" rx="7" fill="#fbfaf6" stroke="#b9bfca"/>
+<path d="M17 52L19 24L29 38L35 18L41 38L51 24L53 52Q35 60 17 52Z" fill="#7a3fc4"/><circle cx="19" cy="22" r="4.5" fill="#f6c453"/><circle cx="51" cy="22" r="4.5" fill="#f6c453"/><circle cx="35" cy="15" r="4.5" fill="#f6c453"/>
+<circle cx="35" cy="66" r="14" fill="#f7d9b5" stroke="#c9a06a"/><circle cx="30" cy="63" r="2" fill="#1d2029"/><circle cx="40" cy="63" r="2" fill="#1d2029"/><path d="M28 70Q35 77 42 70" stroke="#c8283f" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+<text x="6" y="14" font-size="9" font-weight="700" fill="#7a3fc4">JOKER</text><g transform="rotate(180 35 50)"><text x="6" y="14" font-size="9" font-weight="700" fill="#7a3fc4">JOKER</text></g></symbol>`;
+  }
+  const r = id % 13, s = Math.floor(id / 13), col = s === 1 || s === 2 ? '#c8283f' : '#1d2029', name = RN[r];
+  const corner = `<text x="6" y="17" font-size="13" font-weight="700" fill="${col}">${name}</text><text x="7" y="30" font-size="12" fill="${col}">${SUITS[s]}</text>`;
+  let g = corner + `<g transform="rotate(180 35 50)">${corner}</g>`;
+  if (r === 0) g += `<text x="35" y="62" font-size="40" text-anchor="middle" fill="${col}">${SUITS[s]}</text>`;
+  else if (r >= 10) g += `<rect x="19" y="25" width="32" height="50" rx="3" fill="none" stroke="${col}" stroke-width="1.2"/><text x="35" y="42" font-size="12" text-anchor="middle" fill="${col}">${SUITS[s]}</text><text x="35" y="60" font-size="24" font-weight="700" text-anchor="middle" fill="${col}">${name}</text>`;
+  else for (const [x, y] of PIPS[r + 1]) g += `<text x="${x}" y="${y}" font-size="12" text-anchor="middle" dominant-baseline="central" fill="${col}">${SUITS[s]}</text>`;
+  return `<symbol id="f${id}" viewBox="0 0 70 100"><rect x="0.5" y="0.5" width="69" height="99" rx="7" fill="#fbfaf6" stroke="#b9bfca"/>${g}</symbol>`;
+}
+function buildDefs() {
+  let d = `<defs><pattern id="cbp" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M0 0L7 7M-1 6L6 -1M1 8L8 1" stroke="#c2703e" stroke-width="1.6"/></pattern>`;
+  d += `<symbol id="cb" viewBox="0 0 70 100"><rect x="0.5" y="0.5" width="69" height="99" rx="7" fill="#7a2f17" stroke="#b9bfca"/><rect x="6" y="6" width="58" height="88" rx="4" fill="url(#cbp)" stroke="#e0a07a"/></symbol>`;
+  for (let id = 0; id <= 52; id++) d += faceSymbol(id);
+  $('defs').innerHTML = d + '</defs>';
+}
+// id null = a card whose face nobody may see
+const cardHTML = (id, up) => `<div class="c3${up ? ' up' : ''}"><div class="c3in"><svg class="face" viewBox="0 0 70 100" aria-hidden="true"><use href="#${id == null ? 'cb' : 'f' + id}"/></svg><svg class="back" viewBox="0 0 70 100" aria-hidden="true"><use href="#cb"/></svg></div></div>`;
+
+// ---------- rendering ----------
+function buildSeats() {
+  const box = $('seats');
+  box.textContent = '';
+  seatEls = [];
+  for (let p = 1; p < G.state.n; p++) {
+    const el = document.createElement('div');
+    el.className = 'sbox';
+    el.style.setProperty('--c', AI_COLORS[p - 1]);
+    el.innerHTML = '<div class="seat-bar"><span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span><div class="who"><span class="name"><span class="nm"></span></span><span class="state"></span></div><div class="count">0</div></div><div class="fan"></div>';
+    el.querySelector('.nm').textContent = AI_NAMES[p - 1];
+    el.onclick = e => { const b = e.target.closest('.fc'); if (b && el.classList.contains('target')) humanDraw(+b.dataset.i); };
+    box.appendChild(el);
+    seatEls[p] = el;
+  }
+}
+function fanLayout(fan, n, cw) {
+  const W = fan.clientWidth || 140;
+  const step = n > 1 ? Math.min(cw * 0.62, (W - cw) / (n - 1)) : 0;
+  const x0 = Math.max(0, (W - (step * (n - 1) + cw)) / 2);
+  fan.style.height = Math.round(cw * 1.43 + 14) + 'px';
+  fan.style.paddingTop = '0';
+  return { step, x0 };
+}
+function renderSeats() {
+  const S = G.state, tgt = S.phase === 'play' ? G.target(S.turn) : -1;
+  for (let p = 1; p < S.n; p++) {
+    const el = seatEls[p], h = S.hands[p], gone = !h.length, drawer = S.phase === 'play' && S.turn === p;
+    const isTarget = S.phase === 'play' && S.turn === 0 && tgt === p;
+    el.classList.toggle('target', isTarget);
+    el.classList.toggle('victim', S.phase === 'play' && S.turn !== 0 && tgt === p);
+    el.classList.toggle('gone', gone && S.phase === 'play');
+    const bar = el.querySelector('.seat-bar');
+    bar.classList.toggle('active', drawer);
+    bar.classList.toggle('thinking', drawer && !lock);
+    bar.classList.toggle('won', S.phase === 'over' && S.loser !== p);
+    el.querySelector('.count').textContent = h.length;
+    el.querySelector('.state').textContent = gone ? '탈출' : S.phase === 'over' && S.loser === p ? '조커' : drawer ? '뽑는 중' : '';
+    const fan = el.querySelector('.fan');
+    fan.textContent = '';
+    const cw = isTarget ? 58 : 34, { step, x0 } = fanLayout(fan, h.length, cw);
+    fan.dataset.cw = cw;
+    const showFace = S.phase === 'over' && S.loser === p;
+    h.forEach((id, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'fc' + (lift[p] === i && !showFace ? ' tease' : '');
+      b.dataset.i = i;
+      b.disabled = !isTarget || lock;
+      b.style.left = (x0 + i * step) + 'px';
+      b.style.width = cw + 'px';
+      b.style.zIndex = i;
+      b.setAttribute('aria-label', `${i + 1}번째 카드`);
+      b.innerHTML = cardHTML(showFace ? id : null, showFace);
+      fan.appendChild(b);
+    });
+  }
+}
+function renderBot() {
+  const S = G.state, active = S.phase === 'play' && S.turn === 0, bar = $('barBot');
+  bar.classList.toggle('active', active);
+  bar.classList.toggle('won', S.phase === 'over' && S.loser !== 0);
+  $('cntBot').textContent = S.hands[0].length;
+  $('stateBot').textContent = !S.hands[0].length ? '탈출' : S.phase === 'over' && S.loser === 0 ? '조커' : active ? '내 차례' : '';
+}
+function renderHand(shuf) {
+  const box = $('hand'), H = G.state.hands[0], n = H.length;
+  box.textContent = '';
+  box.classList.toggle('shuf', !!shuf);
+  const W = box.clientWidth || 340;
+  const cw = Math.max(44, Math.min(70, Math.floor(W / 5)));
+  box.style.setProperty('--hcw', cw + 'px');
+  box.style.height = Math.round(cw * 1.43 + 24) + 'px';
+  const step = n > 1 ? Math.min(cw * 0.6, (W - cw - 4) / (n - 1)) : 0;
+  const x0 = (W - (step * (n - 1) + cw)) / 2, mid = (n - 1) / 2;
+  H.forEach((id, i) => {
+    const d = n > 1 ? (i - mid) / Math.max(mid, 1) : 0;
+    const b = document.createElement('div');
+    b.className = 'hc' + (id === fresh ? ' fresh' : '') + (id === JK ? ' joker' : '');
+    b.dataset.id = id;
+    b.setAttribute('role', 'img');
+    b.setAttribute('aria-label', id === JK ? 'Joker' : `${RN[id % 13]} ${SUIT_NAME[Math.floor(id / 13)]}`);
+    b.style.left = (x0 + i * step) + 'px';
+    b.style.setProperty('--y', (d * d * 9).toFixed(1) + 'px');
+    b.style.setProperty('--r', (d * 4).toFixed(1) + 'deg');
+    b.style.setProperty('--d', (Math.random() * 0.12).toFixed(2) + 's');
+    b.style.setProperty('--sx', ((Math.random() - 0.5) * 40).toFixed(0) + 'px');
+    b.style.zIndex = i;
+    b.innerHTML = cardHTML(id, true);
+    box.appendChild(b);
+  });
+  fresh = -1;
+}
+function renderPile() {
+  const S = G.state, box = $('pile');
+  box.textContent = '';
+  if (!S.lastPair) { box.innerHTML = '<div class="none"></div>'; }
+  else S.lastPair.forEach((id, k) => {
+    const d = document.createElement('div');
+    d.className = 'pp';
+    d.style.transform = `translate(calc(-50% + ${k ? 14 : -14}px), -50%) rotate(${k ? 9 : -9}deg)`;
+    d.innerHTML = cardHTML(id, true);
+    box.appendChild(d);
+  });
+  $('pileCnt').textContent = S.pairs ? `버린 짝 ${S.pairs}쌍` : '';
+}
+function renderStatus() {
+  if (!started || asking) return;
+  const S = G.state, t = $('statusText'), b = $('statusBtns');
+  b.textContent = '';
+  if (S.phase === 'over') {
+    t.textContent = S.loser === 0 ? '조커가 남았어요. 졌어요' : `이겼어요! 조커가 남은 사람 · ${nameOf(S.loser)}`;
+    addBtn('다시 하기', newGame, true);
+    return;
+  }
+  if (lock) return;
+  if (S.turn === 0) {
+    const tg = G.target(0);
+    t.textContent = `내 차례 · ${nameOf(tg)} 카드에서 한 장 뽑아요`;
+    return;
+  }
+  t.textContent = !S.hands[0].length ? '먼저 탈출했어요! 남은 사람끼리 이어가요' : `${nameOf(S.turn)} 차례`;
+}
+function renderAll() {
+  if (!started) return;
+  renderSeats(); renderBot(); renderHand(); renderPile(); renderStatus();
+}
+function showMsg(text) { $('statusText').textContent = text; $('statusBtns').textContent = ''; }
+function addBtn(label, fn, primary) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn' + (primary ? ' primary' : '');
+  b.textContent = label;
+  b.onclick = fn;
+  $('statusBtns').appendChild(b);
+  return b;
+}
+function addLog(text, cls) {
+  moves.push(text);
+  const li = document.createElement('li');
+  if (cls) li.className = cls;
+  const n = document.createElement('span'); n.className = 'n'; n.textContent = moves.length;
+  const t = document.createElement('span'); t.className = 't'; t.textContent = text;
+  li.append(n, t);
+  const list = $('moveList');
+  list.append(li);
+  list.scrollTop = list.scrollHeight;
+  $('moveCount').textContent = `${moves.length}수`;
+}
+function renderRecords() {
+  const recs = Records.list('oldmaid');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, { empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.' });
+}
+
+// ---------- animation helpers: cards fly between rects on a fixed overlay ----------
+function flyer(id, up, r) {
+  const d = document.createElement('div');
+  d.className = 'fl';
+  d.style.left = r.left + 'px'; d.style.top = r.top + 'px'; d.style.width = r.width + 'px';
+  d.innerHTML = cardHTML(id, up);
+  $('fly').appendChild(d);
+  return d;
+}
+// move flyer d (placed at rect a) so it lands on rect b; returns when it has landed
+function glide(d, a, b, o = {}) {
+  const dur = o.dur ?? 620, arc = o.arc ?? -44, s = b.width / a.width, dx = b.left - a.left, dy = b.top - a.top;
+  const land = () => { d.getAnimations().forEach(x => x.cancel()); d.style.left = b.left + 'px'; d.style.top = b.top + 'px'; d.style.width = b.width + 'px'; };
+  if (o.flip != null) setTimeout(() => d.querySelector('.c3')?.classList.toggle('up', o.flip), Math.max(0, (o.flipAt ?? 0.45) * dur));
+  if (reduceMotion()) { land(); return Promise.resolve(); }
+  const an = d.animate([
+    { transform: 'translate(0,0) scale(1) rotate(0deg)' },
+    { transform: `translate(${dx * 0.5}px, ${dy * 0.5 + arc}px) scale(${(1 + s) / 2 * 1.14}) rotate(${(o.rot ?? 0) * 0.5}deg)`, offset: 0.5 },
+    { transform: `translate(${dx}px, ${dy}px) scale(${s}) rotate(${o.rot ?? 0}deg)` },
+  ], { duration: dur, delay: o.delay ?? 0, easing: 'cubic-bezier(.45,0,.2,1)', fill: 'forwards' });
+  return an.finished.then(land, () => {});
+}
+function burst(x, y, color) {
+  if (reduceMotion()) return;
+  for (let i = 0; i < 10; i++) {
+    const e = document.createElement('i');
+    e.className = 'spark';
+    e.style.left = x + 'px'; e.style.top = y + 'px'; e.style.background = color;
+    $('fly').appendChild(e);
+    const a = (i / 10) * Math.PI * 2 + Math.random() * 0.5, r = 22 + Math.random() * 26;
+    e.animate([{ transform: 'translate(0,0) scale(1)', opacity: 1 }, { transform: `translate(${Math.cos(a) * r}px, ${Math.sin(a) * r}px) scale(.2)`, opacity: 0 }], { duration: 520, easing: 'cubic-bezier(.2,.7,.3,1)' }).onfinish = () => e.remove();
+  }
+}
+const rectOf = el => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; };
+function cardRect(p, idx, id) {
+  if (p === 0) { const el = $('hand').querySelector(`[data-id="${id}"]`); return { el, r: rectOf(el) }; }
+  const el = seatEls[p].querySelector(`.fc[data-i="${idx}"]`);
+  return { el, r: rectOf(el) };
+}
+// where a card taken by seat p lands (the hand centre, or the right end of the fan)
+function landRect(p, w, h) {
+  if (p === 0) { const r = $('hand').getBoundingClientRect(); return { left: r.left + r.width / 2 - w / 2, top: r.bottom - h - 24, width: w, height: h }; }
+  const fan = seatEls[p].querySelector('.fan'), r = fan.getBoundingClientRect(), cw = +fan.dataset.cw || 34;
+  return { left: r.right - cw - 6, top: r.top, width: cw, height: cw * 1.43 };
+}
+function pileRect(k) {
+  const r = $('pile').getBoundingClientRect(), w = 44;
+  return { left: r.left + r.width / 2 - w / 2 + (k ? 14 : -14), top: r.top + r.height / 2 - w * 0.715, width: w, height: w * 1.43 };
+}
+
+// ---------- flow ----------
+function toggleShuffle(p) {
+  const fan = seatEls[p]?.querySelector('.fan');
+  if (!fan) return;
+  fan.classList.remove('shuf'); void fan.offsetWidth;
+  [...fan.children].forEach(c => { c.style.setProperty('--d', (Math.random() * 0.14).toFixed(2) + 's'); c.style.setProperty('--sx', ((Math.random() - 0.5) * 60).toFixed(0) + 'px'); });
+  fan.classList.add('shuf');
+}
+// the seat that is about to be drawn from tidies its hand: AIs shuffle and may hold one card out
+async function prepTarget(p) {
+  const t = G.target(p);
+  if (t < 0 || t === 0) return;
+  lift[t] = G.arrange(t);
+  renderSeats();
+  toggleShuffle(t);
+  await sleep(560);
+}
+async function scheduleTurn() {
+  const s = seq;
+  renderAll();
+  const S = G.state;
+  if (S.phase === 'over') { finish(); return; }
+  const p = S.turn;
+  if (p === 0) {
+    lock = true; await prepTarget(0); if (s !== seq) return; lock = false;
+    renderAll();
+    return;
+  }
+  const fast = !S.hands[0].length;
+  await sleep(fast ? 250 : 650 + Math.random() * 450); if (s !== seq) return;
+  const t = G.target(p);
+  lock = true;
+  if (t !== 0) { await prepTarget(p); if (s !== seq) return; }
+  renderSeats();
+  await doDraw(p, G.aiPick(p));
+}
+function humanDraw(i) {
+  if (!canHumanAct()) return;
+  doDraw(0, i);
+}
+const pairText = id => RN[id % 13];
+async function doDraw(p, idx) {
+  const s = seq;
+  lock = true;
+  const t = G.target(p);
+  renderStatus();
+  // reach for the card: it lifts out of the hand
+  const handId = t === 0 ? G.state.hands[0][idx] : null;
+  let src = cardRect(t, idx, handId);
+  src.el.classList.add('pick');
+  await sleep(p === 0 ? 160 : 520); if (s !== seq) return;
+  src = cardRect(t, idx, handId);
+  const res = G.draw(p, idx);
+  const card = res.card, joker = card === JK;
+  src.el.style.visibility = 'hidden';
+  lift[t] = -1; lift[p] = -1;
+  const humanSees = p === 0 || t === 0;
+  const w = src.r.width, h = w * 1.43;
+  const L = landRect(p, p === 0 ? Math.max(w, 56) : (+seatEls[p]?.querySelector('.fan').dataset.cw || 34), 0);
+  L.height = L.width * 1.43;
+  const fl = flyer(humanSees ? card : null, t === 0, src.r);
+  // reveal the face on the way to my hand; hide it again on the way to an AI
+  await glide(fl, src.r, L, { dur: 640, flip: p === 0 ? true : t === 0 ? false : null, rot: p === 0 ? 0 : (Math.random() - 0.5) * 8 }); if (s !== seq) return;
+  // log
+  const base = `${nameOf(p)} ← ${nameOf(t)} · `;
+  if (joker) {
+    addLog(base + '조커', 'joker');
+    if (humanSees) { showMsg('조커예요!'); }
+    const box = p === 0 ? $('barBot') : seatEls[p];
+    box.classList.add('shake'); setTimeout(() => box.classList.remove('shake'), 520);
+    burst(L.left + L.width / 2, L.top + L.height / 2, '#b36bff');
+    await sleep(520); if (s !== seq) return;
+  }
+  if (res.partner >= 0) {
+    addLog(`${nameOf(p)} ← ${nameOf(t)} · 짝 ${pairText(card)}`, 'pair');
+    // the new card and its partner meet, turn face up, and go to the pile
+    let pa;
+    if (p === 0) { const pe = $('hand').querySelector(`[data-id="${res.partner}"]`); pa = rectOf(pe); pe.style.visibility = 'hidden'; }
+    else pa = { left: L.left - L.width * 0.55, top: L.top, width: L.width, height: L.height };
+    const f2 = flyer(res.partner, true, pa);
+    if (p !== 0) { fl.querySelector('.face use').setAttribute('href', '#f' + card); fl.querySelector('.c3').classList.add('up'); }
+    await sleep(p === 0 ? 200 : 380); if (s !== seq) return;
+    const P0 = pileRect(0), P1 = pileRect(1);
+    // fl carries the drawn card, scaled to L; glide from there
+    const dd = glide(fl, L, P0, { dur: 560, arc: -30, rot: -9 });
+    const d2 = glide(f2, pa, P1, { dur: 560, arc: -30, rot: 9, delay: 60 });
+    await Promise.all([dd, d2]); if (s !== seq) return;
+    burst(P0.left + 36, P0.top + 30, '#f6c453');
+  }
+  fl.remove(); $('fly').textContent = '';
+  if (p === 0 && !joker && res.partner < 0) fresh = card; else if (p === 0 && joker) fresh = card;
+  lock = false;
+  renderAll();
+  for (const q of res.outs) addLog(`${nameOf(q)} · 탈출 ${G.state.order.indexOf(q) + 1}위`);
+  if (res.over) { finish(); return; }
+  scheduleTurn();
+}
+function newGame() {
+  bump();
+  asking = false; lock = false; lift = []; fresh = -1;
+  G.start(nPlayers);
+  started = true; gameStart = Date.now();
+  moves = [];
+  $('moveList').textContent = '';
+  $('moveCount').textContent = '';
+  buildSeats();
+  document.body.classList.remove('setup');
+  const sp = G.state.startPairs.reduce((a, x) => a + x.length, 0);
+  addLog(`처음 버린 짝 ${sp}쌍`);
+  renderAll();
+  scheduleTurn();
+}
+function toSetup() {
+  bump();
+  started = false; asking = false; lock = false;
+  Setup.enter(() => {
+    $('statusText').textContent = ''; $('statusBtns').textContent = '';
+    $('seats').textContent = '';
+    $('hand').textContent = '';
+    $('moveList').textContent = ''; $('moveCount').textContent = '';
+    renderSetup();
+  });
+}
+function renderSetup() {
+  for (const b of $('countSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === nPlayers));
+}
+function finish() {
+  lock = false; asking = false;
+  const S = G.state, lost = S.loser === 0;
+  addLog(`${nameOf(S.loser)} · 조커가 남았어요`, 'joker');
+  Records.save({
+    game: 'oldmaid', mode: 'ai', level: 'normal', you: 1, result: lost ? 'loss' : 'win',
+    moveCount: moves.length, moves: moves.slice(), durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  renderAll();
+  renderRecords();
+}
+// 새 게임 mid-game asks first (the dialog is fx.js's, driven by the status text)
+function askNew() {
+  if (!started || G.state.phase === 'over') { toSetup(); return; }
+  asking = true;
+  $('statusText').textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+  $('statusBtns').textContent = '';
+  addBtn('취소', () => { asking = false; renderAll(); });
+  addBtn('새 게임', () => { asking = false; newGame(); }, true);
+}
+
+$('newBtn').onclick = askNew;
+$('shufBtn').onclick = () => {
+  if (!started || lock || asking || G.state.phase !== 'play' || G.state.hands[0].length < 2) return;
+  G.shuffleHand(0);
+  renderHand(true);
+};
+$('startBtn').onclick = () => Setup.leave(newGame);
+$('countSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v) return; nPlayers = v; store.set('players', v); renderSetup(); };
+addEventListener('resize', () => { if (started) { renderSeats(); renderHand(); } });
+
+buildDefs();
+renderSetup();
+renderRecords();
+</script>
+<script>
+// English: i18n.js translates from the shared en.json only, so this page's own strings come from oldmaid.en.json.
+// Exact keys first, then '{n}' templates (whole line), then ' · ' parts one by one.
+(() => {
+  if (!window.I18n || I18n.lang === 'ko') return;
+  const HANGUL = /[가-힣]/, ATTRS = ['title', 'aria-label'], base = new URL('../i18n.js', location.href);
+  const exact = new Map(), tpls = [];
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function tr(s) {
+    const core = s.trim();
+    if (!HANGUL.test(core)) return s;
+    let r = exact.get(core);
+    if (r === undefined) for (const p of tpls) {
+      const m = core.match(p.re);
+      if (!m) continue;
+      const vals = {}; p.keys.forEach((n, i) => { vals[n] = tr(m[i + 1]); });
+      r = p.v.replace(/\{(\d+)\}/g, (_, n) => vals[n] ?? '');
+      break;
+    }
+    if (r === undefined && core.includes(' · ')) {
+      const parts = core.split(' · '), out = parts.map(tr);
+      if (out.some((x, i) => x !== parts[i])) r = out.join(' · ');
+    }
+    return r === undefined ? s : s.replace(core, r);
+  }
+  function node(n) {
+    if (n.nodeType === 3) {
+      if (!HANGUL.test(n.data) || n.parentElement?.closest('script, style')) return;
+      const v = tr(n.data); if (v !== n.data) n.data = v;
+    } else if (n.nodeType === 1) {
+      if (n.closest?.('script, style')) return;
+      for (const a of ATTRS) { const v = n.getAttribute(a); if (v && HANGUL.test(v)) { const w = tr(v); if (w !== v) n.setAttribute(a, w); } }
+      const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+      let c; while ((c = w.nextNode())) node(c);
+    }
+  }
+  Promise.all(['en.json', 'oldmaid.en.json'].map(f => fetch(new URL(f, base)).then(r => r.json()).catch(() => ({})))).then(([shared, own]) => {
+    for (const d of [shared, own]) for (const [k, v] of Object.entries(d)) {
+      if (!/\{\d+\}/.test(k)) exact.set(k.trim(), v);
+      else tpls.push({ re: new RegExp('^' + k.trim().split(/\{\d+\}/).map(esc).join('(.+?)') + '$'), keys: [...k.matchAll(/\{(\d+)\}/g)].map(m => +m[1]), v, len: k.length });
+    }
+    tpls.sort((a, b) => b.len - a.len);
+    const run = () => {
+      if (HANGUL.test(document.title)) document.title = tr(document.title);
+      node(document.body);
+      new MutationObserver(ms => { for (const m of ms) { if (m.type === 'childList') m.addedNodes.forEach(node); else node(m.target); } })
+        .observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+    };
+    I18n.ready.then(run);
+  });
+})();
+</script>
+</body>
+</html>
