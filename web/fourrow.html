@@ -144,6 +144,7 @@
 // sentinel that is never set, so shifted copies cannot wrap into the next column.
 // A 49-bit mask is kept as two 32-bit halves (lo: bits 0..31, hi: bits 32..63).
 // Board array for the UI and the worker: index c*6 + r, values 1 (first player), -1 (second), 0 empty.
+/* BEGIN ENGINE */
 function ENGINE() {
   const WIN = 1000000, INF = 2000000000, CELLS = 42;
   const ORDER = [3, 2, 4, 1, 5, 0, 6];     // centre columns first
@@ -326,6 +327,20 @@ function findWin(b) {
   }
   return null;
 }
+// Online fair play: replay a full move list from the empty board with the rules above.
+// Returns the colour of each move (1 / -1), or null if any move is illegal. Uses only its own locals.
+function sidesOf(list) {
+  if (!Array.isArray(list)) return null;
+  const b = newBoard(), out = [];
+  let p = 1;
+  for (const m of list) {
+    if (findWin(b) || !legalCols(b).length) return null;   // game already over
+    if (!Array.isArray(m) || m.length !== 1 || !Number.isInteger(m[0]) || m[0] < 0 || m[0] >= C || dropRow(b, m[0]) < 0) return null;
+    b[m[0] * R + dropRow(b, m[0])] = p; out.push(p); p = -p;
+  }
+  return out;
+}
+/* END ENGINE */
 
 let mode = store.get('mode', 'ai');
 let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
@@ -692,7 +707,7 @@ if (document.body.classList.contains('setup')) render();
 <script>
 Online.mount({
   turn: () => (over ? null : turn),
-  id: 'fourrow', colors: [1, -1], colorName,
+  id: 'fourrow', colors: [1, -1], colorName, sides: sidesOf,
   enter(c, lobby) { exitView(); if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); if (lobby) toSetup(); else newGame(); },
   load(ms) { exitView(); loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
   play: m => { exitView(); return play(m); },

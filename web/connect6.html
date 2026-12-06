@@ -148,6 +148,7 @@
 
 <script>
 // ---------- engine (also runs inside the worker) ----------
+/* BEGIN ENGINE */
 function ENGINE() {
   const N = 19, NN = 361, CENTER = 180;
   const VAL = [0, 1, 8, 60, 1000, 1000, 100000];
@@ -620,6 +621,21 @@ const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
 const N = 19, NN = 361, S = 20, M = 20;
 const $ = id => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem('c6-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('c6-' + k, v); } catch {} } };
+// Online fair play: replay a full stone list from the empty board with the page's turn rules
+// (1 stone for black's first turn, then 2 per turn). Returns the colour of each stone, or null if a stone is illegal or follows the end.
+function sidesOf(list) {
+  if (!Array.isArray(list)) return null;
+  const b = E.newBoard(), out = [];
+  let p = 1, need = 1, placed = 0, over = false;
+  for (const s of list) {
+    if (over || !Number.isInteger(s) || s < 0 || s >= NN || b[s] !== 0) return null;
+    b[s] = p; out.push(p); placed++;
+    if (E.win(b, s, p) || !E.empties(b)) over = true;
+    else if (placed >= need) { p = -p; need = 2; placed = 0; }
+  }
+  return out;
+}
+/* END ENGINE */
 
 let mode = store.get('mode', 'ai');
 let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
@@ -992,7 +1008,7 @@ if (document.body.classList.contains('setup')) render();   // show the starting 
 <script>
 Online.mount({
   turn: () => (over ? null : turn),
-  id: 'connect6', colors: [1, -1], colorName,
+  id: 'connect6', colors: [1, -1], colorName, sides: sidesOf,
   enter(c, lobby) { if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); if (lobby) toSetup(); else newGame(); },
   load(ms) { exitView(); loading = true; try { newGame(); for (const m of ms) place(m); } finally { loading = false; } },
   play: m => { exitView(); return place(m); },
