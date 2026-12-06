@@ -329,63 +329,260 @@ function ENGINE() {
   }
   // live estimate shown in the UI: covered cells + unweighted Voronoi cells (the rules' final score is `score`)
   function estimate(owner) { const t = territory(owner); return [t.cov[0] + t.c[0], t.cov[1] + t.c[1]]; }
-  // candidate moves for p, best first, cut to `width`: a cheap static score from the territory zones
-  // (cells inside the opponent's area count most, then big pieces)
-  function candidates(st, p, width) {
-    const all = moves(st, p, false);
-    if (!all.length) return all;
-    const zone = territory(st.owner).zone, q = 1 - p;
-    const sc = all.map(m => {
-      const cs = ORIENTS[m.pi][m.o];
-      let s = cs.length * 0.6;
-      for (const [dr, dc] of cs) { const z = zone[(m.r + dr) * N + m.c + dc]; s += z === q ? 1.5 : z === p ? 0.4 : 0.2; }
-      return s;
+  // ---------- fast search core (rows of 12-bit masks, make/unmake, PVS + TT) ----------
+  // Identical shapes (pieces 9,10,11 copy 5,3,2) are one "kind"; the search never distinguishes the copies.
+  const KIND_OF = [0, 1, 2, 3, 4, 5, 6, 7, 8, 5, 3, 2], COPY = { 2: 11, 3: 10, 5: 9 };
+  const M12 = 0xFFF, POP = new Uint8Array(4096);
+  for (let i = 1; i < 4096; i++) POP[i] = POP[i >> 1] + (i & 1);
+  const PARAMS = { A: 0.75, TIE: 0.25, INV: 0.05, WQ: 1.6, WT: 1.2, WC: 0.5, WS: -0.4, WSZ: 0.6, W1: 24, W2: 14, W3: 10, W4: 8, LMR: 1 };
+  // placement tables: one entry per (kind, orientation, row, col)
+  const PK = [], PRW = [], PHT = [], PSZ = [], PORI = [], PCOL = [], PMASK = [], KS = [], KE = [], GROUPS = [];
+  for (let k = 0; k < 9; k++) {
+    KS.push(PK.length);
+    ORIENTS[k].forEach((cs, o) => {
+      const h = DIMS[k][o].h, w = DIMS[k][o].w, rm = new Array(4).fill(0);
+      for (const [dr, dc] of cs) rm[dr] |= 1 << dc;
+      GROUPS.push({ k, o, h, w, base: PK.length, per: N - w + 1 });
+      for (let r = 0; r + h <= N; r++) for (let c = 0; c + w <= N; c++) {
+        PK.push(k); PRW.push(r); PHT.push(h); PSZ.push(cs.length); PORI.push(o); PCOL.push(c);
+        for (let j = 0; j < 4; j++) PMASK.push(rm[j] << c);
+      }
     });
-    return all.map((_, i) => i).sort((a, b) => sc[b] - sc[a] || a - b).slice(0, width).map(i => all[i]);
+    KE.push(PK.length);
   }
-  const valueAfter = (s, p) => (s.over ? termValue(s, p) : evalFor(s, p));
-  const BUDGET = { easy: 50, normal: 400, hard: 1500 };      // worker time budgets (ms)
-  const MAX_DEPTH = { normal: 2, hard: 4 };                  // plies; the budget usually stops hard earlier
-  const WIDTH = 24, TIMEOUT = {};
-  // negamax alpha-beta; the value is from the side to move at st
-  function negamax(st, depth, alpha, beta, ctx) {
-    if (st.over) return termValue(st, st.turn);
-    if (depth === 0) return evalFor(st, st.turn);
-    if (Date.now() > ctx.deadline) throw TIMEOUT;
-    let best = -Infinity;
-    for (const m of candidates(st, st.turn, WIDTH)) {
-      const s2 = clone(st); apply(s2, m); advance(s2);
-      const v = -negamax(s2, depth - 1, -beta, -alpha, ctx);
-      if (v > best) best = v;
-      if (best > alpha) alpha = best;
-      if (alpha >= beta) break;
+  const NP = PK.length, PM = Int32Array.from(PMASK);
+  let rs = 0x9E3779B9 | 0;
+  const rnd32 = () => { rs ^= rs << 13; rs ^= rs >>> 17; rs ^= rs << 5; return rs | 0; };
+  const CK1 = [new Int32Array(NN), new Int32Array(NN)], CK2 = [new Int32Array(NN), new Int32Array(NN)];
+  for (let p = 0; p < 2; p++) for (let i = 0; i < NN; i++) { CK1[p][i] = rnd32(); CK2[p][i] = rnd32(); }
+  const PH1 = [new Int32Array(NP), new Int32Array(NP)], PH2 = [new Int32Array(NP), new Int32Array(NP)];
+  for (let pl = 0; pl < NP; pl++) for (let p = 0; p < 2; p++) {
+    let a = 0, b = 0;
+    for (let j = 0; j < PHT[pl]; j++) for (let c = 0; c < N; c++) if (PM[pl * 4 + j] >> c & 1) { const i = (PRW[pl] + j) * N + c; a ^= CK1[p][i]; b ^= CK2[p][i]; }
+    PH1[p][pl] = a; PH2[p][pl] = b;
+  }
+  const IK1 = [new Int32Array(27), new Int32Array(27)], IK2 = [new Int32Array(27), new Int32Array(27)];
+  for (let p = 0; p < 2; p++) for (let i = 0; i < 27; i++) { IK1[p][i] = rnd32(); IK2[p][i] = rnd32(); }
+  const TK1 = rnd32(), TK2 = rnd32();
+  // state
+  const OWN = [new Int32Array(14), new Int32Array(14)], ALL = new Int32Array(14);
+  const CNT = [new Int8Array(9), new Int8Array(9)], PLACED = [0, 0], LEFT = [0, 0], REM = [0, 0];
+  let H1 = 0, H2 = 0;
+  const SR = [(START[0] / N) | 0, (START[1] / N) | 0], SC = [START[0] % N, START[1] % N];
+  // Voronoi + secure regions on rows
+  const EM = new Int32Array(14), VA = [new Int32Array(14), new Int32Array(14)], VB = [new Int32Array(14), new Int32Array(14)];
+  const T0 = new Int32Array(14), T1 = new Int32Array(14), ZQ = new Int32Array(14), ZT = new Int32Array(14), ZC = new Int32Array(14), ZS = new Int32Array(14);
+  let ev = { cov0: 0, cov1: 0, sec0: 0, sec1: 0, con0: 0, con1: 0, tie: 0 };
+  function voronoi() {
+    for (let i = 1; i <= N; i++) EM[i] = ~ALL[i] & M12;
+    let a0 = VA[0], a1 = VA[1], b0 = VB[0], b1 = VB[1];
+    for (let p = 0; p < 2; p++) {
+      const V = p ? a1 : a0, o = OWN[p];
+      if (PLACED[p]) for (let i = 1; i <= N; i++) V[i] = ((o[i] << 1) | (o[i] >> 1) | o[i - 1] | o[i + 1]) & EM[i];
+      else { V.fill(0); V[SR[p] + 1] = (1 << SC[p]) & EM[SR[p] + 1]; }
     }
-    return best === -Infinity ? evalFor(st, st.turn) : best;
+    for (let i = 1; i <= N; i++) { T0[i] = a0[i] & ~a1[i]; T1[i] = a1[i] & ~a0[i]; }
+    for (;;) {
+      let any = 0;
+      for (let i = 1; i <= N; i++) {
+        const x = a0[i], y = a1[i], e = EM[i];
+        const nx = (x | (x << 1) | (x >> 1) | a0[i - 1] | a0[i + 1]) & e, ny = (y | (y << 1) | (y >> 1) | a1[i - 1] | a1[i + 1]) & e;
+        b0[i] = nx; b1[i] = ny; any |= (nx ^ x) | (ny ^ y);
+      }
+      if (!any) break;
+      for (let i = 1; i <= N; i++) { T0[i] |= (b0[i] & ~a0[i]) & ~b1[i]; T1[i] |= (b1[i] & ~a1[i]) & ~b0[i]; }
+      let t = a0; a0 = b0; b0 = t; t = a1; a1 = b1; b1 = t;
+    }
+    let c0 = 0, c1 = 0, s0 = 0, s1 = 0, k0 = 0, k1 = 0, ti = 0;
+    for (let i = 1; i <= N; i++) {
+      const x = a0[i], y = a1[i];
+      c0 += POP[OWN[0][i]]; c1 += POP[OWN[1][i]];
+      s0 += POP[x & ~y]; s1 += POP[y & ~x];
+      k0 += POP[T0[i] & y]; k1 += POP[T1[i] & x]; ti += POP[x & y & ~T0[i] & ~T1[i]];
+    }
+    ev.cov0 = c0; ev.cov1 = c1; ev.sec0 = s0; ev.sec1 = s1; ev.con0 = k0; ev.con1 = k1; ev.tie = ti;
+    ev.a0 = a0; ev.a1 = a1;
   }
-  // iterative deepening at the root; a depth that runs out of time is discarded and the last full depth is used
-  function search(st, level, budget) {
-    const p = st.turn, t0 = Date.now(), maxDepth = MAX_DEPTH[level] || 2;
-    let order = candidates(st, p, WIDTH);
-    if (!order.length) return null;
-    let best = order[0];
-    for (let depth = 1; depth <= maxDepth; depth++) {
-      const ctx = { deadline: depth === 1 ? Infinity : t0 + budget };
-      let alpha = -Infinity, iterBest = null, iterV = -Infinity;
-      try {
-        for (const m of order) {
-          const s1 = clone(st); apply(s1, m); advance(s1);
-          const v = -negamax(s1, depth - 1, -Infinity, -alpha, ctx);
-          if (v > iterV) { iterV = v; iterBest = m; }
-          if (v > alpha) alpha = v;
+  // exact final difference for p (secure regions + covered; contested regions count for nobody)
+  function termValue2(p) {
+    voronoi();
+    const d = ev.cov0 + ev.sec0 - ev.cov1 - ev.sec1, v = p === 0 ? d : -d;
+    return (v > 0 ? 1000 : v < 0 ? -1000 : 0) + v;
+  }
+  function evalPos(p, mover) {
+    voronoi();
+    const P = PARAMS;
+    let d = ev.cov0 + ev.sec0 - ev.cov1 - ev.sec1 + P.A * (ev.con0 - ev.con1) + P.INV * (REM[0] - REM[1]);
+    if (mover === 0) d += P.TIE * ev.tie * 0.5; else d -= P.TIE * ev.tie * 0.5;
+    return p === 0 ? d : -d;
+  }
+  // transposition table
+  const TTB = 20, TTN = 1 << TTB;
+  const TTK = new Int32Array(TTN), TTV = new Float32Array(TTN), TTM = new Int16Array(TTN), TTD = new Int8Array(TTN), TTF = new Int8Array(TTN);
+  const MV = Array.from({ length: 48 }, () => new Int16Array(1400)), MSC = Array.from({ length: 48 }, () => new Float32Array(1400));
+  const FR = new Int32Array(14), HIST = [new Float32Array(NP), new Float32Array(NP)];
+  let nodes = 0, deadline = 0, maxPly = 0;
+  function genMoves(p, ply) {
+    const own = OWN[p], mv = MV[ply];
+    let lo = 99, hi = -1;
+    if (!PLACED[p]) {
+      FR.fill(0); FR[SR[p] + 1] = (1 << SC[p]) & ~ALL[SR[p] + 1] & M12;
+    } else for (let i = 1; i <= N; i++) FR[i] = ((own[i] << 1) | (own[i] >> 1) | own[i - 1] | own[i + 1]) & ~ALL[i] & M12;
+    for (let i = 1; i <= N; i++) if (FR[i]) { if (i < lo) lo = i; hi = i; }
+    if (hi < 0) return 0;
+    const cnt = CNT[p]; let n = 0;
+    for (let g = 0; g < GROUPS.length; g++) {
+      const G = GROUPS[g];
+      if (!cnt[G.k]) continue;
+      const h = G.h, r1 = Math.min(N - h, hi - 1), per = G.per;
+      for (let r = Math.max(0, lo - h); r <= r1; r++) {
+        const row = r + 1;
+        for (let c = 0, pl = G.base + r * per; c < per; c++, pl++) {
+          const b = pl << 2;
+          let hit = 0, ok = true;
+          for (let j = 0; j < h; j++) { const m = PM[b + j]; if (m & ALL[row + j]) { ok = false; break; } hit |= m & FR[row + j]; }
+          if (ok && hit) mv[n++] = pl;
         }
-      } catch (e) { if (e !== TIMEOUT) throw e; break; }
-      best = iterBest;
-      order = [iterBest, ...order.filter(m => m !== iterBest)];
+      }
     }
+    return n;
+  }
+  function make(p, pl) {
+    const k = PK[pl], row = PRW[pl] + 1, h = PHT[pl], o = OWN[p];
+    for (let j = 0; j < h; j++) { const m = PM[pl * 4 + j]; o[row + j] ^= m; ALL[row + j] ^= m; }
+    H1 ^= PH1[p][pl] ^ IK1[p][k * 3 + CNT[p][k]] ^ TK1; H2 ^= PH2[p][pl] ^ IK2[p][k * 3 + CNT[p][k]] ^ TK2;
+    CNT[p][k]--; PLACED[p]++; LEFT[p]--; REM[p] -= PSZ[pl];
+  }
+  function unmake(p, pl) {
+    const k = PK[pl], row = PRW[pl] + 1, h = PHT[pl], o = OWN[p];
+    for (let j = 0; j < h; j++) { const m = PM[pl * 4 + j]; o[row + j] ^= m; ALL[row + j] ^= m; }
+    CNT[p][k]++; PLACED[p]--; LEFT[p]++; REM[p] += PSZ[pl];
+    H1 ^= PH1[p][pl] ^ IK1[p][k * 3 + CNT[p][k]] ^ TK1; H2 ^= PH2[p][pl] ^ IK2[p][k * 3 + CNT[p][k]] ^ TK2;
+  }
+  // order moves by a zone score (cells in the opponent's / tied area score most, wasted cells in own secure area negative)
+  function scoreMoves(p, ply, n, ttm) {
+    voronoi();
+    const P = PARAMS, a0 = ev.a0, a1 = ev.a1, mine = p === 0 ? a0 : a1, theirs = p === 0 ? a1 : a0, Tm = p === 0 ? T0 : T1, Tq = p === 0 ? T1 : T0;
+    for (let i = 1; i <= N; i++) { ZQ[i] = Tq[i]; ZT[i] = a0[i] & a1[i] & ~T0[i] & ~T1[i]; ZC[i] = Tm[i] & theirs[i]; ZS[i] = Tm[i] & ~theirs[i]; }
+    const mv = MV[ply], sc = MSC[ply], hist = HIST[p];
+    for (let x = 0; x < n; x++) {
+      const pl = mv[x], row = PRW[pl] + 1, h = PHT[pl], b = pl << 2;
+      let s = P.WSZ * PSZ[pl];
+      for (let j = 0; j < h; j++) { const m = PM[b + j], r = row + j; s += P.WQ * POP[m & ZQ[r]] + P.WT * POP[m & ZT[r]] + P.WC * POP[m & ZC[r]] + P.WS * POP[m & ZS[r]]; }
+      sc[x] = pl === ttm ? 1e6 : s + hist[pl] * 0.01;
+    }
+  }
+  const TIMEOUT = {};
+  function ab(p, depth, alpha, beta, ply, lastPass) {
+    if ((++nodes & 511) === 0 && Date.now() > deadline) throw TIMEOUT;
+    if (!LEFT[0] && !LEFT[1]) return termValue2(p);
+    if (depth <= 0) return evalPos(p, p);
+    const a0 = alpha, idx = (H1 >>> (32 - TTB)) | 0, hit = TTK[idx] === H2 && TTD[idx] >= 0;
+    let ttm = -1;
+    if (hit) {
+      ttm = TTM[idx];
+      if (TTD[idx] >= depth) {
+        const v = TTV[idx], f = TTF[idx];
+        if (f === 0) return v; if (f === 1 && v >= beta) return v; if (f === 2 && v <= alpha) return v;
+      }
+    }
+    const n = genMoves(p, ply);
+    if (!n) {
+      if (lastPass) return termValue2(p);
+      H1 ^= TK1; H2 ^= TK2;
+      const v = -ab(1 - p, depth - 1, -beta, -alpha, ply + 1, true);
+      H1 ^= TK1; H2 ^= TK2;
+      return v;
+    }
+    scoreMoves(p, ply, n, ttm);
+    const mv = MV[ply], sc = MSC[ply], P = PARAMS;
+    const W = Math.min(n, ply === 0 ? P.W1 : depth >= 4 ? P.W2 : depth === 3 ? P.W3 : P.W4);
+    let best = -Infinity, bm = -1;
+    for (let x = 0; x < W; x++) {
+      let bi = x;
+      for (let y = x + 1; y < n; y++) if (sc[y] > sc[bi]) bi = y;
+      let t = mv[x]; mv[x] = mv[bi]; mv[bi] = t; const ts = sc[x]; sc[x] = sc[bi]; sc[bi] = ts;
+      const pl = mv[x];
+      make(p, pl);
+      let v;
+      try {
+        if (x === 0) v = -ab(1 - p, depth - 1, -beta, -alpha, ply + 1, false);
+        else {
+          const red = (x >= 6 && depth >= 3) ? P.LMR : 0;
+          v = -ab(1 - p, depth - 1 - red, -alpha - 0.001, -alpha, ply + 1, false);
+          if (v > alpha && v < beta || (red && v > alpha)) v = -ab(1 - p, depth - 1, -beta, -alpha, ply + 1, false);
+        }
+      } finally { unmake(p, pl); }
+      if (v > best) { best = v; bm = pl; }
+      if (v > alpha) alpha = v;
+      if (alpha >= beta) { HIST[p][pl] += depth * depth; break; }
+    }
+    TTK[idx] = H2; TTV[idx] = best; TTM[idx] = bm; TTD[idx] = depth;
+    TTF[idx] = best <= a0 ? 2 : best >= beta ? 1 : 0;
     return best;
   }
+  function load(st) {
+    ALL.fill(0); OWN[0].fill(0); OWN[1].fill(0); H1 = 0; H2 = 0;
+    for (let i = 0; i < NN; i++) if (st.owner[i] >= 0) { const r = ((i / N) | 0) + 1, b = 1 << (i % N); OWN[st.owner[i]][r] |= b; ALL[r] |= b; }
+    for (let p = 0; p < 2; p++) {
+      CNT[p].fill(0); REM[p] = 0; LEFT[p] = st.left[p]; PLACED[p] = st.placed[p];
+      for (let pi = 0; pi < 12; pi++) if (!st.used[p][pi]) { CNT[p][KIND_OF[pi]]++; REM[p] += DEFS[pi].cells.length; }
+      for (let r = 1; r <= N; r++) for (let c = 0; c < N; c++) if (OWN[p][r] >> c & 1) { H1 ^= CK1[p][(r - 1) * N + c]; H2 ^= CK2[p][(r - 1) * N + c]; }
+      for (let k = 0; k < 9; k++) { const cc = CNT[p][k]; H1 ^= IK1[p][k * 3 + cc]; H2 ^= IK2[p][k * 3 + cc]; }
+    }
+    if (st.turn) { H1 ^= TK1; H2 ^= TK2; }
+  }
+  function toMove(st, p, pl) {
+    const k = PK[pl], rep = k, pi = st.used[p][rep] ? COPY[k] : rep;
+    return { p, pi, o: PORI[pl], r: PRW[pl], c: PCOL[pl] };
+  }
+  function search(st, level, budget, params) {
+    const p = st.turn, t0 = Date.now(); deadline = t0 + budget;
+    Object.assign(PARAMS, DEFAULT_PARAMS, params || {});
+    load(st); nodes = 0;
+    TTD.fill(-1); for (const h of HIST) h.fill(0);
+    const n = genMoves(p, 0);
+    if (!n) return null;
+    scoreMoves(p, 0, n, -1);
+    let order = Array.from({ length: n }, (_, i) => i).sort((a, b) => MSC[0][b] - MSC[0][a]).map(i => MV[0][i]);
+    if (n === 1) return toMove(st, p, order[0]);
+    const maxD = Math.min(level === 'hard' ? 40 : 40, LEFT[0] + LEFT[1] + 2);
+    let best = order[0];
+    const rootW = Math.min(n, PARAMS.W1);
+    order = order.slice(0, rootW);
+    stats.depth = 0;
+    for (let depth = 1; depth <= maxD; depth++) {
+      if (depth > 1) deadline = t0 + budget; else deadline = Infinity;
+      let alpha = -Infinity, iterBest = -1, ok = true;
+      try {
+        for (let x = 0; x < order.length; x++) {
+          const pl = order[x];
+          make(p, pl);
+          let v;
+          try {
+            if (x === 0) v = -ab(1 - p, depth - 1, -Infinity, Infinity, 1, false);
+            else {
+              v = -ab(1 - p, depth - 1, -alpha - 0.001, -alpha, 1, false);
+              if (v > alpha) v = -ab(1 - p, depth - 1, -Infinity, -alpha, 1, false);
+            }
+          } finally { unmake(p, pl); }
+          if (x === 0 || v > alpha) { alpha = v; iterBest = pl; }
+        }
+      } catch (e) { if (e !== TIMEOUT) throw e; ok = false; }
+      if (!ok) break;
+      best = iterBest; stats.depth = depth; stats.val = alpha;
+      order = [iterBest, ...order.filter(m => m !== iterBest)];
+      if (Date.now() - t0 > budget * 0.6) break;
+    }
+    stats.nodes = nodes; stats.ms = Date.now() - t0;
+    return toMove(st, p, best);
+  }
+  const stats = { depth: 0, nodes: 0, ms: 0, val: 0 };
+  const DEFAULT_PARAMS = { ...PARAMS };
+  const BUDGET = { easy: 50, normal: 600, hard: 1500 };      // worker time budgets (ms)
+  const valueAfter = (s, p) => (s.over ? termValue(s, p) : evalFor(s, p));
   // easy: one-ply static value, random among the top 6
-  // normal / hard: iterative-deepening alpha-beta within the budget (ms)
+  // normal / hard: iterative-deepening PVS within the budget (ms); `normal` searches a little narrower
   function aiPick(st, level, o) {
     o = o || {};
     const p = st.turn, rnd = o.rnd || Math.random;
@@ -397,9 +594,9 @@ function ENGINE() {
       const pool = ranked.slice(0, 6);
       return pool[Math.floor(rnd() * pool.length)].m;
     }
-    return search(st, level, o.budget ?? BUDGET[level] ?? BUDGET.normal);
+    return search(st, level, o.budget ?? BUDGET[level] ?? BUDGET.normal, o.params);
   }
-  return { N, START, DEFS, ORIENTS, DIMS, xf, orientIndex, anchorFor, newGame, clone, fits, moves, apply, advance, analyze, score, frontier, territory, estimate, aiPick, BUDGET };
+  return { N, START, DEFS, ORIENTS, DIMS, xf, orientIndex, anchorFor, newGame, clone, fits, moves, apply, advance, analyze, score, frontier, territory, estimate, aiPick, BUDGET, stats };
 }
 </script>
 <script>
@@ -596,7 +793,7 @@ function placeAt(r, c) {
   return true;
 }
 // AI search runs in a Web Worker built from the engine source (main-thread fallback when workers fail)
-const AI_MS = { easy: 50, normal: 400, hard: 1500 };
+const AI_MS = { easy: 50, normal: 600, hard: 1500 };
 let aiWorker = null, aiSeq = 0, aiWaiting = null;
 function ensureAiWorker() {
   if (aiWorker !== null) return aiWorker;
