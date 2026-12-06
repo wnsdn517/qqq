@@ -34,14 +34,14 @@
     reversi: '리버시', gomoku: '오목', loa: '연결', tablut: '왕의 탈출',
     breakthrough: '돌파', ataxx: '감염', boxes: '상자 잇기', mancala: '만칼라',
     morris: '모리스', checkers: '체커', konane: '코나네', domineering: '도미노 막기', clobber: '클로버', fourrow: '사목', liars: '라이어 다이스', yacht: '요트 다이스', bluff: '거짓말 카드',
-    hearts: '하트', daifugo: '대부호', onecard: '원카드', oldmaid: '도둑잡기', sevens: '칠 늘어놓기', blackjack: '블랙잭', holdem: '홀덤', liar: '라이어 게임', yut: '윷놀이', seabattle: '해전', janggi: '장기', backgammon: '백개먼', shards: '조각 영토', mirrors: '거울 광선', traits: '속성 사슬',
+    hearts: '하트', daifugo: '대부호', onecard: '원카드', oldmaid: '도둑잡기', sevens: '칠 늘어놓기', blackjack: '블랙잭', holdem: '홀덤', liar: '라이어 게임', yut: '윷놀이', seabattle: '해전', janggi: '장기', backgammon: '백개먼', shards: '조각 영토', mirrors: '거울 광선', traits: '속성 사슬', blocks: '블록스',
   };
   const GAME_COLORS = {
     quoridor: '#f6c453', amazons: '#ff5d7a', hex: '#5b93ff', connect6: '#d9a85b',
     reversi: '#2f9e6b', gomoku: '#d9a85b', loa: '#ff5d7a', tablut: '#5b93ff',
     breakthrough: '#8b9bb4', ataxx: '#c084fc', boxes: '#5b93ff', mancala: '#e9c46a',
     morris: '#c9a06a', checkers: '#d7b98e', konane: '#e07a5f', domineering: '#e11d48', clobber: '#8fa86b', fourrow: '#2bb3a6', liars: '#b08cf0', yacht: '#9b7bd4', bluff: '#c2566b',
-    hearts: '#1f6b52', daifugo: '#d97706', onecard: '#c2410c', oldmaid: '#a3401f', sevens: '#8a6d12', blackjack: '#1d6b4f', holdem: '#4f7fd1', liar: '#2a9d8f', yut: '#a0522d', seabattle: '#4a9fd6', janggi: '#c98f3a', backgammon: '#9a3412', shards: '#6d4fc2', mirrors: '#0f3d4a', traits: '#3b5b2a',
+    hearts: '#1f6b52', daifugo: '#d97706', onecard: '#c2410c', oldmaid: '#a3401f', sevens: '#8a6d12', blackjack: '#1d6b4f', holdem: '#4f7fd1', liar: '#2a9d8f', yut: '#a0522d', seabattle: '#4a9fd6', janggi: '#c98f3a', backgammon: '#9a3412', shards: '#6d4fc2', mirrors: '#0f3d4a', traits: '#3b5b2a', blocks: '#2f6fd6',
   };
   const ADJ = ['빠른', '차분한', '용감한', '영리한', '조용한', '반짝이는', '느긋한', '단단한'];
   const NOUN = ['말', '돌', '벽', '별', '숲', '강', '새', '달'];
