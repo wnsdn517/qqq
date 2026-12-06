@@ -84,6 +84,9 @@ body.setup .seats, body.setup #hand { display: none; }
 .hw svg .btnp { fill: var(--p1); }
 .hw svg .bar { fill: var(--p1); opacity: .85; }
 .hw figcaption { margin-top: 4px; color: var(--dim); font-size: var(--fs-sm); line-height: 1.5; text-align: center; }
+/* tap targets: the status-line buttons and the per-page controls are at least 44px tall on phones */
+#statusBtns .btn, .status .btn, .hand-tools .btn { min-height: 44px; }
+@media (max-width: 560px) { header .hbtn.hbtn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; } }
 </style>
 </head>
 <body class="setup" style="--vt-icon: icon-daifugo; --vt-title: title-daifugo">
@@ -228,7 +231,16 @@ body.setup .seats, body.setup #hand { display: none; }
           <text x="38" y="32" text-anchor="middle">4</text><text x="98" y="48" text-anchor="middle">3</text><text x="158" y="64" text-anchor="middle">2</text><text x="218" y="80" text-anchor="middle">1</text>
           <text x="38" y="116" text-anchor="middle" font-size="10">대부호</text><text x="98" y="116" text-anchor="middle" font-size="10">부호</text><text x="158" y="116" text-anchor="middle" font-size="10">빈민</text><text x="218" y="116" text-anchor="middle" font-size="10">대빈민</text>
         </svg><figcaption>순위마다 점수를 얻고(4명 기준 4·3·2·1점), 모든 판의 합계가 가장 높은 사람이 이겨요.</figcaption></figure>
+        <figure class="hw"><svg viewBox="0 0 240 130" role="img" aria-label="도락: 대부호가 1등을 못 하면 대빈민으로 떨어짐">
+          <rect class="pill" x="14" y="16" width="92" height="28" rx="14"/><text x="60" y="35" text-anchor="middle">대부호 · 2등</text>
+          <rect class="pill" x="134" y="16" width="92" height="28" rx="14"/><text x="180" y="35" text-anchor="middle">1등 · 부호</text>
+          <line class="ln" x1="150" y1="54" x2="96" y2="54"/><path class="ah" d="M100 49L90 54L100 59Z"/>
+          <text x="120" y="70" text-anchor="middle" font-size="10">도락 옵션을 켜면</text>
+          <rect class="pill" x="14" y="82" width="212" height="28" rx="14"/><text x="120" y="101" text-anchor="middle">다음 판에 대부호 자리가 대빈민으로 떨어져요</text>
+        </svg><figcaption>도락(옵션): 대부호가 1등을 못 하면 그 사람이 대빈민으로 떨어지고, 다른 사람들이 한 칸씩 올라가요.</figcaption></figure>
       </div>
+      <p><b>규칙 옵션</b>(시작 전 설정): 조커 · 계단 · 혁명 · 8끊기 · 묶기 · 도락을 켜고 끌 수 있어요. 꺼진 규칙은 적용되지 않아요. 판 수(1·3·5판)를 정하면 판마다 순위 점수를 합산해요.</p>
+      <p><b>버튼</b>: <b>새 게임</b>은 처음부터 다시 시작해요. 시작 전에 인원(3~5명), 난이도, 판 수, 규칙을 고를 수 있어요. 카드를 눌러 고른 뒤 <b>내기</b>로 내고, 낼 수 없으면 <b>패스</b>를 눌러요.</p>
     </details>
   </aside>
 </div>
@@ -361,7 +373,7 @@ function DaifugoGame(rand) {
     S.hands = Array.from({ length: n }, () => []);
     shuffle(deck).forEach((id, i) => S.hands[i % n].push(id));
     S.hands.forEach(sortHand);
-    Object.assign(S, { top: null, lock: null, rev: false, passes: 0, passSet: new Set(), finished: [], lastBy: -1, exch: [], pendingBack: -1, result: null, miyakoFall: -1, trickNo: 0 });
+    Object.assign(S, { top: null, lock: null, rev: false, passes: 0, passSet: new Set(), finished: [], lastBy: -1, exch: [], pendingBack: -1, result: null, miyakoFall: -1, trickNo: 0, played: new Set() });
     S.titles = Array(n).fill('');
     if (S.order) S.order.forEach((p, i) => { S.titles[p] = titleFor(i); });
     let leader;
@@ -413,6 +425,7 @@ function DaifugoGame(rand) {
     for (const id of pl.ids) H.splice(H.indexOf(id), 1);
     const res = { cut: false, rev: false, cleared: false, out: -1, over: false, lock: false };
     res.lock = !!lk && !S.lock;
+    for (const id of pl.ids) S.played.add(id);
     S.lock = lk; S.top = pl; S.lastBy = p; S.passes = 0; S.passSet.delete(p);
     if (isRev(pl)) { S.rev = !S.rev; res.rev = true; }
     if (!H.length) { S.finished.push(p); res.out = S.finished.length - 1; }
@@ -446,6 +459,13 @@ function DaifugoGame(rand) {
   }
 
   // ----- AI -----
+  // cards not yet played and not in this hand that outrank strength s (a joker outranks everything)
+  const unseenAbove = (H, s) => {
+    let c = 0;
+    for (let id = 0; id < 52; id++) if (sr(id) > s && !S.played.has(id) && !H.includes(id)) c++;
+    if (S.opts.jokers && !S.played.has(JOKER) && !H.includes(JOKER)) c++;
+    return c;
+  };
   const quality = (R, rev) => {
     if (!R.length) return 0;
     let s = 0; for (const i of R) s += isJ(i) ? 14 : (rev ? 12 - sr(i) : sr(i));
@@ -480,14 +500,15 @@ function DaifugoGame(rand) {
       if (is8(pl)) c += S.top && keyOf(S.top, S.rev) >= 9 ? -6 : 1.5;
       if (lvl === 'hard' && !S.top && minOpp <= 1 && pl.n === 1) c = -keyOf(pl, S.rev);   // a rival on one card: lead the strongest single
       if (lvl === 'hard' && !S.top && minOpp <= 2 && pl.n > 1) c -= 4;
+      if (lvl === 'hard' && pl.type === 'group' && !pl.joker1 && !S.rev && unseenAbove(H, pl.rank) === 0) c -= 3;   // nothing left can beat this rank
       return c;
     };
     let best = L[0], bs = Infinity;
     for (const pl of L) { const s = score(pl) + rand() * 0.3; if (s < bs) { bs = s; best = pl; } }
     if (S.top) {
       const threatened = minOpp <= 2, key = best.joker1 ? 14 : keyOf(best, S.rev);
-      if (!threatened && H.length > 4 && !is8(best) && rand() < (lvl === 'hard' ? 0.9 : 0.7) && (key >= 10 || best.jokers)) return null;
-      if (!threatened && H.length > 3 && bs > 9 && rand() < 0.6) return null;
+      if (!threatened && H.length > 4 && !is8(best) && rand() < 0.7 && (key >= 10 || best.jokers)) return null;
+      if (lvl !== 'hard' && !threatened && H.length > 3 && bs > 9 && rand() < 0.6) return null;
     }
     return best;
   }
