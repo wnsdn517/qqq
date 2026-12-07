@@ -607,9 +607,7 @@ function play(m) {
   E.apply(board, m, p);
   lastMove = mvObj(m);
   turn = -p; sel = -1; pend = null;
-  // your own move lands at once; only the opponent's move plays out so you can follow it
-  const own = mode === 'local' || p === humanColor;
-  advance(false, own ? { to: d } : { from: Math.floor(m / 10000), to: d, arrow: m % 100, p });
+  advance(false, { from: Math.floor(m / 10000), to: d, arrow: m % 100, p });
   return true;
 }
 function advance(fresh, anim) {
@@ -744,7 +742,7 @@ function animateMove(a) {
   const gP = svg.querySelector(`.pc[data-s="${a.to}"]`), gB = svg.querySelector(`.bn[data-s="${a.arrow}"]`);
   if (!gP || !gB) return;
   const [fx, fy] = xy(a.from), [tx, ty] = xy(a.to), [ax, ay] = xy(a.arrow);
-  const T1 = Math.min(380, 160 + Math.hypot(tx - fx, ty - fy) * 0.6), D = Math.hypot(ax - tx, ay - ty), T2 = Math.min(420, 180 + D * 0.7);
+  const T1 = Math.min(200, 80 + Math.hypot(tx - fx, ty - fy) * 0.3), D = Math.hypot(ax - tx, ay - ty), T2 = Math.min(220, 90 + D * 0.35);
   const ease = 'cubic-bezier(.3,.7,.3,1)', col = a.p === 1 ? '#f4f1e8' : '#1c1a17';
   // slide (+ trail)
   const trail = el('line', { x1: fx, y1: fy, x2: tx, y2: ty, stroke: col, 'stroke-width': 14, 'stroke-linecap': 'round', 'stroke-opacity': 0, 'pointer-events': 'none' });
@@ -763,11 +761,11 @@ function animateMove(a) {
     { opacity: 1, transform: `translate(${tx}px, ${ty}px) rotate(${ang}deg) scale(.7)` },
     { opacity: 1, transform: `translate(${(tx + ax) / 2}px, ${(ty + ay) / 2}px) rotate(${ang}deg) scale(1.2)`, offset: .5 },
     { opacity: 1, transform: `translate(${ax}px, ${ay}px) rotate(${ang}deg) scale(.9)` },
-  ], { duration: T2, delay: T1 - 40, easing: 'cubic-bezier(.4,0,.8,.6)', fill: 'both' });
+  ], { duration: T2, delay: T1 * 0.55, easing: 'cubic-bezier(.4,0,.8,.6)', fill: 'both' });
   fl.removeAttribute('transform');
   fa.onfinish = () => fl.remove();
   // scorch on landing
-  const land = T1 - 40 + T2;
+  const land = T1 * 0.55 + T2;
   gB.animate([{ opacity: 0, transform: 'scale(1.7)' }, { opacity: 1, transform: 'scale(.94)', offset: .6 }, { opacity: 1, transform: 'none' }], { duration: 300, delay: land, easing: 'ease-out', fill: 'backwards' });
   gB.style.transformBox = 'fill-box'; gB.style.transformOrigin = 'center';
   const ring = el('circle', { cx: ax, cy: ay, r: 8, fill: 'none', stroke: '#f6c177', 'stroke-width': 3, 'pointer-events': 'none', opacity: 0 });
