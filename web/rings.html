@@ -25,7 +25,7 @@
 .caps span { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; }
 #board { touch-action: manipulation; cursor: pointer; display: block; }
 #board:focus-visible { outline: 2px solid var(--p1); outline-offset: 3px; border-radius: 12px; }
-body.viewing #board, body.over #board { cursor: default; }
+body.over #board { cursor: default; }
 .mbg { fill: light-dark(#cfdde8, #0b1420); }
 .gl { stroke: none; }
 .slot { fill: none; stroke: light-dark(#b4c3d1, #2d4058); stroke-width: 1.5; stroke-dasharray: 2 5; stroke-linecap: round; }
@@ -107,6 +107,13 @@ body.viewing #board, body.over #board { cursor: default; }
       <button class="btn" id="hintBtn" type="button">힌트</button>
       <button class="btn" id="cancelBtn" type="button">취소</button>
       <button class="btn primary" id="okBtn" type="button">두기</button>
+    </div>
+    <div class="row act" id="replayAct" hidden>
+      <button class="btn" id="rpFirst" type="button">처음</button>
+      <button class="btn" id="rpPrev" type="button">이전</button>
+      <button class="btn" id="rpNext" type="button">다음</button>
+      <button class="btn" id="rpLast" type="button">끝</button>
+      <button class="btn primary" id="rpExit" type="button">돌아가기</button>
     </div>
     <div class="status" id="status" role="status"><span id="statusText"></span></div>
   </div>
@@ -660,6 +667,7 @@ function askHint() {
 // ---------- game flow ----------
 function setSetupNote(t) { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
 function toSetup() {
+  parked = null; clearReplayHash();
   gen++; hinting = false; phase = 'setup'; st = E.newGame(); view = null; busy = false; sel = -1; pend = null; hintSlot = -1; note = '';
   setSetupNote('');
   Setup.enter(() => { syncControls(); render(); });
@@ -708,21 +716,43 @@ function renderRecords() {
     empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
   });
 }
+// a saved record opens over the page: the live game (or the setup card) is parked and comes back on exit
+let parked = null;
+function clearReplayHash() { if (/^#replay=/.test(location.hash) && history.replaceState) history.replaceState(null, '', location.pathname + location.search); }
 function openFromHash() {
   const mt = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash);
   if (!mt) return false;
   const rec = Records.find('rings', mt[1]);
   if (!rec || !Array.isArray(rec.moves)) { setSetupNote('저장된 기록을 찾을 수 없어요'); return true; }
+  if (!view) parked = { st, mode, count, phase, n: st.n || 2 };
   mode = rec.mode === 'local' ? 'local' : 'ai'; syncControls();
   document.body.classList.remove('setup');
-  gen++; busy = false; sel = -1; pend = null;
+  gen++; busy = false; hinting = false; sel = -1; pend = null; hintSlot = -1; note = '';
   const rn = [2, 3, 4].includes(rec.players) ? rec.players : 2; E = EN[rn]; count = rn;
-  const rs = E.newGame(rn); rs.moves = [];
-  for (const s of rec.moves) { if (rs.over) break; E.play(rs, s); rs.moves.push(s); }
-  st = rs; view = { st: rs }; phase = 'over';
-  render();
+  view = { rec, i: 0, st: null };
+  phase = 'over';
+  showReplay(rec.moves.length);
   return true;
 }
+// the record shown move by move (i moves played); the live game is not touched
+function showReplay(i) {
+  if (!view) return;
+  const mv = view.rec.moves, n = mv.length;
+  view.i = Math.max(0, Math.min(n, i));
+  const rs = E.newGame(view.rec.players === 3 || view.rec.players === 4 ? view.rec.players : 2);
+  for (let k = 0; k < view.i; k++) { if (rs.over) break; E.play(rs, mv[k]); }
+  view.st = rs;
+  render({ fresh: true });
+}
+function exitReplay() {
+  const p = parked; parked = null; view = null; clearReplayHash();
+  if (!p || p.phase !== 'play') return toSetup();
+  mode = p.mode; count = p.count; st = p.st; E = EN[p.n];
+  phase = 'play'; gen++; busy = false; hinting = false; sel = -1; pend = null; hintSlot = -1; note = '';
+  syncControls(); document.body.classList.remove('setup'); render();
+  if (isAi() && !st.over && st.turn !== 0) aiTurn(300);
+}
+addEventListener('hashchange', () => { if (!openFromHash() && view) exitReplay(); });
 
 // ---------- rendering ----------
 function render(o) {
@@ -735,10 +765,11 @@ function render(o) {
   $('mainCap').textContent = phase === 'setup' ? '' : capText(s);
   $('mainHint').textContent = hintText(s);
   $('act').hidden = !(phase === 'play' && !view);
+  $('replayAct').hidden = !view;
   $('hintBtn').disabled = !act;
   $('cancelBtn').disabled = !(act && (pend || sel >= 0 || hintSlot >= 0));
   $('okBtn').disabled = !(act && pend);
-  $('stateTop').textContent = isAi() && busy ? (nP() > 2 ? nameOf(me) + ' 생각 중' : 'AI가 생각 중') : '';
+  $('stateTop').textContent = isAi() && busy && !hinting ? (nP() > 2 ? nameOf(me) + ' 생각 중' : 'AI가 생각 중') : '';
   $('stateBot').textContent = act ? '차례' : '';
   const botP = mode === 'online' ? onMe : 0, won = phase === 'over' && !view ? st.winner : -2;
   $('barTop').classList.toggle('active', phase === 'play' && me !== botP && !view);
@@ -760,7 +791,7 @@ function capText(s) {
   return (s.turn + 1) + 'P 차례 · 링 크기를 고르고 칸을 두 번 눌러요';
 }
 function hintText(s) {
-  if (view) return '저장된 판이에요';
+  if (view) return view.i + ' / ' + view.rec.moves.length + '수';
   if (phase === 'setup') return '시작하면 링을 둘 수 있어요';
   if (s.over) return '결과를 확인하세요';
   if (pend) return '한 번 더 누르거나 두기를 눌러요';
@@ -769,7 +800,12 @@ function hintText(s) {
 }
 
 // ---------- events ----------
-$('board').addEventListener('click', ev => tapCell(slotFrom(ev)));
+$('board').addEventListener('click', ev => (view ? showReplay(view.i + 1) : tapCell(slotFrom(ev))));
+$('rpFirst').onclick = () => showReplay(0);
+$('rpPrev').onclick = () => showReplay(view.i - 1);
+$('rpNext').onclick = () => showReplay(view.i + 1);
+$('rpLast').onclick = () => showReplay(view.rec.moves.length);
+$('rpExit').onclick = exitReplay;
 $('board').addEventListener('keydown', ev => {
   if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); okPending(); }
 });
@@ -798,13 +834,15 @@ Online.mount({
   // lobby = the tab was opened and no room is joined yet: the lobby is the setup, the board waits for a connection
   enter(c, lobby) { mode = 'online'; onMe = c; syncControls(); if (lobby) toSetup(); else beginGame(); },
   load(ms) {
+    if (view) exitReplay();
+    E = EN[2];
     gen++; busy = false; hinting = false; view = null; sel = -1; pend = null; hintSlot = -1; note = '';
     document.body.classList.remove('setup');
     phase = 'play'; st = E.newGame(); st.moves = []; gameStart = Date.now();
     for (const s of ms) if (!applyMove(s)) break;
     render();
   },
-  play(s) { view = null; if (!applyMove(s)) return false; if (st.over) finish(); render({ fresh: true }); return true; },
+  play(s) { if (view) exitReplay(); if (!applyMove(s)) return false; if (st.over) finish(); render({ fresh: true }); return true; },
   moves: () => (st.moves || []).slice(),
   notice(t) { note = t; render(); },
 });
