@@ -55,6 +55,8 @@
 .bk-tools .btn { flex: 1 1 0; min-height: 40px; padding-inline: 4px; font-size: var(--fs-sm); }
 .bk-tools .btn[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--p1); }
 .bk-ctrl[hidden] { display: none !important; }
+.bk-hint { margin-left: auto; min-height: 32px; padding: 0 12px; font-size: var(--fs-sm); }   /* tray-ui: hint during play */
+.bk-hint[hidden] { display: none; }
 .bk-ctrl.idle .bk-prev, .bk-ctrl.idle .bk-btns { opacity: .45; }
 .bk-prev { flex: 0 0 96px; width: 96px; display: grid; place-items: center; border-radius: 10px; background: var(--surface-2); }
 .bk-prev svg { display: block; max-width: 88px; max-height: 88px; }
@@ -100,17 +102,17 @@
    (or below when there is no room above), so neither hides the piece. Positions are set from placeFloat(). */
 .bk-float { position: absolute; inset: 0; z-index: 4; pointer-events: none; }   /* tray-ui */
 .bk-float[hidden] { display: none; }
-.bk-fl-piece { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); opacity: .94; filter: drop-shadow(0 3px 5px rgba(0,0,0,.35)); }
-.bk-fl-piece.no { filter: drop-shadow(0 0 2px #dc2626) drop-shadow(0 3px 5px rgba(0,0,0,.35)); }
-.bk-fbar { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: var(--shadow-lg); pointer-events: auto; white-space: nowrap; }   /* tray-ui */
+.bk-fl-piece { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); opacity: .9; }
+.bk-fl-piece.no { opacity: .55; }
+.bk-fbar { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--surface) 70%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border: 1px solid var(--line); pointer-events: auto; white-space: nowrap; }   /* tray-ui: small and translucent, covers little of the board */
 .bk-fbar[hidden] { display: none; }   /* tray-ui */
-.bk-fb { width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; margin: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; color: var(--ink); cursor: pointer; flex: none; transition: background .12s, opacity .12s; }   /* tray-ui */
-.bk-fb svg { width: 22px; height: 22px; display: block; }   /* tray-ui */
+.bk-fb { width: 36px; height: 36px; min-width: 36px; min-height: 36px; padding: 0; margin: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; color: var(--ink); cursor: pointer; flex: none; transition: background .12s, opacity .12s; }   /* tray-ui */
+.bk-fb svg { width: 18px; height: 18px; display: block; }   /* tray-ui */
 .bk-fb:hover:not(:disabled) { background: var(--surface-2); }   /* tray-ui */
 .bk-fb:focus-visible { outline: 2px solid var(--p1); outline-offset: 1px; }   /* tray-ui */
 .bk-fb:disabled { opacity: .35; cursor: not-allowed; }
-.bk-fb-sep { width: 1px; height: 24px; margin: 0 2px; background: var(--line); flex: none; }   /* tray-ui */
-.bk-fb-ok { width: 56px; border-radius: 999px; background: #16a34a; color: #fff; }   /* tray-ui: place, prominent */
+.bk-fb-sep { width: 1px; height: 18px; margin: 0 2px; background: var(--line); flex: none; }   /* tray-ui */
+.bk-fb-ok { width: 36px; border-radius: 999px; background: #16a34a; color: #fff; }   /* tray-ui: place, prominent */
 .bk-fb-ok:hover:not(:disabled) { background: #15803d; color: #fff; }   /* tray-ui */
 .bk-fb-ok:disabled { background: var(--surface-2); color: var(--dim); opacity: 1; }   /* tray-ui: illegal spot = flat grey */
 .hw-pieces { display: grid; gap: 4px; }
@@ -169,7 +171,7 @@ body:not(.setup) .game > .bk-all, body:not(.setup) .game > .bk-ctrl { display: n
   .hbtn, .logo, .dlg-x, .tabs [role="tab"], .seg button { min-width: 44px; min-height: 44px; }
 }
 /* design: board frame, header line, score chips, status colours (dark-mode aware) */
-.board-wrap { border-radius: 14px; box-shadow: 0 0 0 1px var(--line), 0 20px 40px -26px var(--sh-lg-c); }   /* design */
+.board-wrap { border-radius: 14px; box-shadow: 0 0 0 1px var(--line); }   /* design */
 #board { border-radius: 14px; }   /* design */
 .caps { min-height: 30px; align-items: center; gap: 10px; }   /* design */
 .caps b { font-size: 16px; font-weight: 800; letter-spacing: -.01em; }   /* design */
@@ -183,43 +185,26 @@ body:not(.setup) .game > .bk-all, body:not(.setup) .game > .bk-ctrl { display: n
 .bk-elim progress { accent-color: light-dark(#b45309, #f59e0b); }   /* design */
 .bk-final { border-radius: 14px; }   /* design */
 /* === ANIMATIONS === */
-/* cosmetic only: placement drop/ripple, opponent glow and ghost fade run in draw() (JS, see doMove/anim);
-   everything else is CSS. All of it is off under prefers-reduced-motion (block at the end of this section). */
-.bk-piece { transition: transform .12s var(--ease-out), background .14s, border-color .14s, box-shadow .14s; }
-.bk-piece:not(:disabled):active { transform: scale(.92); }                       /* tap: press */
-.bk-piece.on { animation: bkSel .24s var(--ease-out); }
-@keyframes bkSel { from { transform: scale(.88); } }
-.bk-piece.bk-fresh { animation: bkUsed .3s var(--ease-out) both; }               /* just placed: fade and shrink */
-@keyframes bkUsed { 0% { opacity: 1; transform: scale(1); filter: none; } 40% { opacity: .6; transform: scale(.8); } 100% { opacity: .3; transform: scale(1); filter: grayscale(1); } }
-.bk-tick { animation: bkTick .32s var(--ease-out); }                              /* score / remaining / turn text changed */
-@keyframes bkTick { from { transform: translateY(-3px) scale(1.14); } }
-.bk-sc.on, .bk-pl.on { animation: bkTurn 1.8s ease-in-out infinite; }           /* whose turn: gentle pulse */
-@keyframes bkTurn { 0%, 100% { box-shadow: inset 0 0 0 1.5px var(--c); } 50% { box-shadow: inset 0 0 0 1.5px var(--c), 0 0 0 3px color-mix(in srgb, var(--c) 28%, transparent); } }
-.bk-float:not([hidden]) { animation: bkFadeIn .18s var(--ease-out); }           /* ghost controls fade in */
-@keyframes bkFadeIn { from { opacity: 0; } }
-.bk-ctrl:not([hidden]) { animation: riseIn .3s var(--ease-out) both; }
-.bk-prev, .bk-btns { transition: opacity .2s var(--ease-out); }
-.bk-turn-rot { transform-origin: 50% 50%; animation: bkRot .24s var(--ease-out) both; }   /* rotate: turn into place */
-@keyframes bkRot { from { transform: rotate(-90deg) scale(.8); opacity: .4; } }
-.bk-turn-flip { transform-origin: 50% 50%; animation: bkFlip .24s var(--ease-out) both; } /* flip: swing over */
-@keyframes bkFlip { from { transform: perspective(240px) rotateY(-70deg); opacity: .5; } }
-/* invalid placement: shake the board and the floating piece, red flash on the preview tray */
-body .board-wrap.bk-shake { animation: bkShake .36s ease-in-out; }
-.bk-fl-piece.bk-nope { animation: bkShake .36s ease-in-out; }
-.bk-prev.bk-nope { animation: bkNope .36s ease-out; }
-@keyframes bkShake { 0%, 100% { translate: 0 0; } 20% { translate: -6px 0; } 40% { translate: 6px 0; } 60% { translate: -4px 0; } 80% { translate: 2px 0; } }
+/* short and quiet: fades of 150ms or less, one 120ms scale-in when a piece lands (JS, draw()), a 2px shake on an
+   invalid tap. No loops, no bounce, no pulses. All of it is off under prefers-reduced-motion (block at the end). */
+.bk-piece { transition: background .12s, border-color .12s, opacity .12s; }
+.bk-piece.bk-fresh { animation: bkUsed .15s ease-out both; }   /* just placed: quick fade into the used state */
+@keyframes bkUsed { from { opacity: 1; } }
+.bk-float:not([hidden]), .bk-ctrl:not([hidden]), .bk-elim:not([hidden]) { animation: bkFade .12s ease-out both; }
+@keyframes bkFade { from { opacity: 0; } }
+.bk-prev, .bk-btns { transition: opacity .12s; }
+/* invalid placement: a 2px shake of the board and the floating piece, a short red flash on the preview */
+body .board-wrap.bk-shake { animation: bkShake .2s ease-in-out; }
+.bk-fl-piece.bk-nope { animation: bkShake .2s ease-in-out; }
+.bk-prev.bk-nope { animation: bkNope .15s ease-out; }
+@keyframes bkShake { 0%, 100% { translate: 0 0; } 25% { translate: -2px 0; } 75% { translate: 2px 0; } }
 @keyframes bkNope { from { background: #fca5a5; } }
-/* pass / elimination banner and toasts slide in */
-.bk-elim:not([hidden]) { animation: riseIn .36s var(--ease-out) both; }
-.toast.bk-toast { animation: bkToast .26s var(--ease-out); }
-@keyframes bkToast { from { opacity: 0; translate: 0 -6px; } }
-/* game end: final panel rises, rows follow, winner row glows, confetti falls, scores count up (JS) */
-.bk-final:not([hidden]) { position: relative; overflow: hidden; animation: riseIn .42s var(--ease-out) both; }
-.bk-fin-row { animation: riseIn .4s var(--ease-out) var(--d, 0s) both; }
-.bk-fin-row.win svg { animation: bkWin 1.4s ease-in-out infinite alternate; }
-@keyframes bkWin { from { box-shadow: 0 0 0 0 rgba(245,158,11,0); } to { box-shadow: 0 0 0 5px rgba(245,158,11,.55); } }
-.bk-cf { position: absolute; top: -12px; left: var(--x); width: 7px; height: 11px; border-radius: 2px; background: var(--c); pointer-events: none; animation: bkFall var(--t, 2s) cubic-bezier(.25,.5,.5,1) var(--d, 0s) both; }
-@keyframes bkFall { to { transform: translate(var(--dx), 260px) rotate(var(--rot)); opacity: 0; } }
+/* toast and game end: fades only */
+.toast.bk-toast { animation: bkFade .12s ease-out; }
+.bk-final:not([hidden]) { position: relative; overflow: hidden; animation: bkFade .15s ease-out; }
+.bk-fin-row.win svg { box-shadow: 0 0 0 2px #f59e0b; }
+.bk-cf { position: absolute; top: -12px; left: var(--x); width: 7px; height: 11px; border-radius: 2px; background: var(--c); pointer-events: none; animation: bkFall var(--t, 1.2s) ease-in var(--d, 0s) both; }
+@keyframes bkFall { to { transform: translate(var(--dx), 220px) rotate(var(--rot)); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   #game *, #game *::before, #game *::after { animation: none !important; transition: none !important; }
   .bk-cf { display: none; }
@@ -239,7 +224,7 @@ body .board-wrap.bk-shake { animation: bkShake .36s ease-in-out; }
   </header>
 
   <div class="game" id="game">
-    <div class="caps" id="caps"><b id="mainCap"></b><span id="mainHint"></span></div>
+    <div class="caps" id="caps"><b id="mainCap"></b><span id="mainHint"></span><button class="btn bk-hint" id="hintBtn" type="button" hidden title="선택한 조각(없으면 최고 조각)의 가장 높은 점수 자리를 미리 보여줘요">힌트</button></div>
     <div class="bk-scores" id="scores"></div>
     <div class="bk-all" id="allLeft" aria-label="모두의 남은 조각" hidden></div>
     <div class="bk-ctrl" id="ctrl" hidden>
@@ -310,7 +295,7 @@ body .board-wrap.bk-shake { animation: bkShake .36s ease-in-out; }
       <div id="recList"></div>
     </section>
     <details class="panel help"><summary>게임 방법</summary>
-      <div class="howto"><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="칸 수로 점수를 겨뤄요"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M8.00 8V92M8 8.00H92M24.80 8V92M8 24.80H92M41.60 8V92M8 41.60H92M58.40 8V92M8 58.40H92M75.20 8V92M8 75.20H92M92.00 8V92M8 92.00H92" stroke="var(--line)" stroke-width="1" fill="none"/><rect x="9.20" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="26.00" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="42.80" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="42.80" y="26.00" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="59.60" y="59.60" width="14.40" height="14.40" rx="2" fill="#E69F00"/><rect x="59.60" y="76.40" width="14.40" height="14.40" rx="2" fill="#E69F00"/></svg><figcaption><b>목표</b><span>칸을 가장 많이 놓은 사람이 이겨요. 2명은 14×14, 3~4명은 20×20 보드에서 해요.</span></figcaption></figure><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="한 턴: 조각 하나를 놓기"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><rect x="14.8" y="22.8" width="10.4" height="10.4" rx="1.5" fill="#0072B2"/><rect x="14.8" y="34.8" width="10.4" height="10.4" rx="1.5" fill="#0072B2"/><rect x="14.8" y="46.8" width="10.4" height="10.4" rx="1.5" fill="#0072B2"/><rect x="26.8" y="46.8" width="10.4" height="10.4" rx="1.5" fill="#0072B2"/><path d="M52 44H64M60 40L64 44L60 48" stroke="var(--dim)" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><rect x="68" y="30" width="26" height="26" rx="2" fill="none" stroke="var(--line)"/><rect x="68.8" y="30.8" width="4.9" height="4.9" rx="1.5" fill="#0072B2"/><rect x="68.8" y="37.3" width="4.9" height="4.9" rx="1.5" fill="#0072B2"/><rect x="68.8" y="43.8" width="4.9" height="4.9" rx="1.5" fill="#0072B2"/><rect x="75.3" y="43.8" width="4.9" height="4.9" rx="1.5" fill="#0072B2"/><text x="50" y="84" text-anchor="middle" font-size="11" font-weight="700" fill="var(--dim)">1 턴 = 조각 1개</text></svg><figcaption><b>한 턴</b><span>차례마다 내 조각 1개를 골라 보드에 놓아요. 놓을 조각이 하나도 없으면 그 판은 쉬어요.</span></figcaption></figure><figure class="hw"><div class="hw-pieces" data-pieces role="img" aria-label="조각 21개 모양"></div><figcaption><b>조각 21개</b><span>1칸 1개, 2칸 1개, 3칸 2개, 4칸 5개, 12개 5칸(모든 5칸 조각 12종). 돌리기(R)와 뒤집기(F)로 방향을 바꿔 놓아요.</span></figcaption></figure><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="탭하면 가까운 자리에 맞춰요"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><rect x="18" y="18" width="64" height="64" rx="4" fill="#e4e9f1"/><rect x="41" y="41" width="12" height="12" rx="2" fill="#16a34a" opacity=".85"/><rect x="53" y="41" width="12" height="12" rx="2" fill="#16a34a" opacity=".85"/><circle cx="47" cy="47" r="4" fill="none" stroke="#111" stroke-width="1.6" stroke-dasharray="2 1.5"/><circle cx="30" cy="30" r="7" fill="#fff" stroke="#111" stroke-width="1"/><text x="30" y="33.5" text-anchor="middle" font-size="9" font-weight="800" fill="#111">↻</text><circle cx="70" cy="30" r="7" fill="#fff" stroke="#111" stroke-width="1"/><text x="70" y="33.5" text-anchor="middle" font-size="9" font-weight="800" fill="#111">⇋</text><circle cx="50" cy="70" r="7" fill="#16a34a"/><path d="M46.5 70l2.5 2.5 4.5-4.5" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><figcaption><b>탭하면 가까운 자리로</b><span>조각을 고르고 보드를 누르면 가장 가까운 놓을 수 있는 자리에 맞춰져요. 떠 있는 조각 둘레의 ↻(돌리기), ⇋(뒤집기), ✓(놓기)로 조정해요. 키보드는 R, F, Enter.</span></figcaption></figure><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="시작 칸을 덮은 첫 조각 OK"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M8.00 8V92M8 8.00H92M24.80 8V92M8 24.80H92M41.60 8V92M8 41.60H92M58.40 8V92M8 58.40H92M75.20 8V92M8 75.20H92M92.00 8V92M8 92.00H92" stroke="var(--line)" stroke-width="1" fill="none"/><rect x="26.00" y="26.00" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="42.80" y="26.00" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="42.80" y="42.80" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="42.10" y="42.10" width="15.80" height="15.80" rx="3" fill="none" stroke="#111" stroke-width="2.4" stroke-dasharray="3 2"/><circle cx="86" cy="14" r="10" fill="#16a34a"/><path d="M81 14l3.5 3.5 6-7" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><figcaption><b>첫 조각</b><span>첫 조각은 내 시작 칸(점선 테두리)을 반드시 덮어야 해요.</span></figcaption></figure><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="꼭짓점으로 닿음 OK"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M8.00 8V92M8 8.00H92M24.80 8V92M8 24.80H92M41.60 8V92M8 41.60H92M58.40 8V92M8 58.40H92M75.20 8V92M8 75.20H92M92.00 8V92M8 92.00H92" stroke="var(--line)" stroke-width="1" fill="none"/><rect x="9.20" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="26.00" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="42.80" y="26.00" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="42.80" y="42.80" width="14.40" height="14.40" rx="2" fill="#0072B2"/><circle cx="86" cy="14" r="10" fill="#16a34a"/><path d="M81 14l3.5 3.5 6-7" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><figcaption><b>다음 조각: 꼭짓점 닿기 OK</b><span>내 조각과 꼭짓점(대각선)으로 한 점이라도 닿아야 해요.</span></figcaption></figure><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="변으로 닿음 NO"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M8.00 8V92M8 8.00H92M24.80 8V92M8 24.80H92M41.60 8V92M8 41.60H92M58.40 8V92M8 58.40H92M75.20 8V92M8 75.20H92M92.00 8V92M8 92.00H92" stroke="var(--line)" stroke-width="1" fill="none"/><rect x="9.20" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="26.00" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="26.00" y="26.00" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="26.00" y="42.80" width="14.40" height="14.40" rx="2" fill="#0072B2"/><circle cx="86" cy="14" r="10" fill="#dc2626"/><path d="M81.5 9.5l9 9M90.5 9.5l-9 9" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg><figcaption><b>안 되는 수: 변 닿기</b><span>내 조각과 변(상하좌우)을 맞대면 놓을 수 없어요.</span></figcaption></figure><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="닿는 곳 없음 NO"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M8.00 8V92M8 8.00H92M24.80 8V92M8 24.80H92M41.60 8V92M8 41.60H92M58.40 8V92M8 58.40H92M75.20 8V92M8 75.20H92M92.00 8V92M8 92.00H92" stroke="var(--line)" stroke-width="1" fill="none"/><rect x="9.20" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="26.00" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="59.60" y="59.60" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="76.40" y="59.60" width="14.40" height="14.40" rx="2" fill="#0072B2"/><circle cx="86" cy="14" r="10" fill="#dc2626"/><path d="M81.5 9.5l9 9M90.5 9.5l-9 9" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg><figcaption><b>안 되는 수: 떨어짐</b><span>내 조각과 한 점도 닿지 않으면 놓을 수 없어요.</span></figcaption></figure><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="겹침 NO"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M8.00 8V92M8 8.00H92M24.80 8V92M8 24.80H92M41.60 8V92M8 41.60H92M58.40 8V92M8 58.40H92M75.20 8V92M8 75.20H92M92.00 8V92M8 92.00H92" stroke="var(--line)" stroke-width="1" fill="none"/><rect x="9.20" y="9.20" width="14.40" height="14.40" rx="2" fill="#E69F00"/><rect x="26.00" y="9.20" width="14.40" height="14.40" rx="2" fill="#E69F00"/><rect x="26.00" y="26.00" width="14.40" height="14.40" rx="2" fill="#E69F00"/><rect x="42.80" y="26.00" width="14.40" height="14.40" rx="2" fill="#E69F00"/><rect x="42.80" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="42.80" y="26.00" width="14.40" height="14.40" rx="2" fill="#0072B2"/><path d="M44 27L56 39M56 27L44 39" stroke="#111" stroke-width="2.4" stroke-linecap="round"/><circle cx="86" cy="14" r="10" fill="#dc2626"/><path d="M81.5 9.5l9 9M90.5 9.5l-9 9" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg><figcaption><b>안 되는 수: 겹침·밖</b><span>이미 놓인 칸 위나 보드 밖에는 놓을 수 없어요.</span></figcaption></figure><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="상대와 닿아도 OK"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M8.00 8V92M8 8.00H92M24.80 8V92M8 24.80H92M41.60 8V92M8 41.60H92M58.40 8V92M8 58.40H92M75.20 8V92M8 75.20H92M92.00 8V92M8 92.00H92" stroke="var(--line)" stroke-width="1" fill="none"/><rect x="9.20" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="26.00" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="42.80" y="26.00" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="42.80" y="42.80" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="59.60" y="26.00" width="14.40" height="14.40" rx="2" fill="#E69F00"/><rect x="59.60" y="42.80" width="14.40" height="14.40" rx="2" fill="#E69F00"/><circle cx="86" cy="14" r="10" fill="#16a34a"/><path d="M81 14l3.5 3.5 6-7" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><figcaption><b>상대 조각과 닿기</b><span>상대 조각과는 변이나 꼭짓점으로 닿아도 괜찮아요.</span></figcaption></figure><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="점수"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><rect x="8.8" y="14.8" width="13.4" height="13.4" rx="1.5" fill="#0072B2"/><rect x="23.8" y="14.8" width="13.4" height="13.4" rx="1.5" fill="#0072B2"/><rect x="38.8" y="14.8" width="13.4" height="13.4" rx="1.5" fill="#0072B2"/><rect x="38.8" y="29.8" width="13.4" height="13.4" rx="1.5" fill="#0072B2"/><text x="50" y="82" text-anchor="middle" font-size="17" font-weight="800" fill="var(--ink)">+1 / 칸</text><text x="50" y="96" text-anchor="middle" font-size="11" font-weight="700" fill="var(--dim)">21개 모두 놓으면 +15</text></svg><figcaption><b>점수</b><span>놓은 칸마다 1점. 21개 조각을 모두 놓으면 보너스 +15점, 마지막 조각이 1칸이면 +20점을 더해요.</span></figcaption></figure><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="끝"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><circle cx="30" cy="44" r="16" fill="#0072B2"/><text x="30" y="49" text-anchor="middle" font-size="13" font-weight="800" fill="#fff">32</text><circle cx="70" cy="44" r="16" fill="#E69F00"/><text x="70" y="49" text-anchor="middle" font-size="13" font-weight="800" fill="#111">27</text><text x="50" y="86" text-anchor="middle" font-size="11" font-weight="700" fill="var(--dim)">모두 못 놓으면 끝</text></svg><figcaption><b>탈락과 끝</b><span>놓을 자리가 없는 사람은 그 순간 탈락해요. 다시 살아나지 않아요. 나머지는 끝까지 두고, 모두 탈락하면 판이 끝나요. 점수가 가장 높은 사람이 이겨요. 동점이면 함께 이겨요. 끝 화면에 모두의 칸과 탈락 이유가 나와요.</span></figcaption></figure></div>
+      <div class="howto"><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="칸 수로 점수를 겨뤄요"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M8.00 8V92M8 8.00H92M24.80 8V92M8 24.80H92M41.60 8V92M8 41.60H92M58.40 8V92M8 58.40H92M75.20 8V92M8 75.20H92M92.00 8V92M8 92.00H92" stroke="var(--line)" stroke-width="1" fill="none"/><rect x="9.20" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="26.00" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="42.80" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="42.80" y="26.00" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="59.60" y="59.60" width="14.40" height="14.40" rx="2" fill="#E69F00"/><rect x="59.60" y="76.40" width="14.40" height="14.40" rx="2" fill="#E69F00"/></svg><figcaption><b>목표</b><span>칸을 가장 많이 놓은 사람이 이겨요. 2명은 14×14, 3~4명은 20×20 보드에서 해요.</span></figcaption></figure><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="한 턴: 조각 하나를 놓기"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><rect x="14.8" y="22.8" width="10.4" height="10.4" rx="1.5" fill="#0072B2"/><rect x="14.8" y="34.8" width="10.4" height="10.4" rx="1.5" fill="#0072B2"/><rect x="14.8" y="46.8" width="10.4" height="10.4" rx="1.5" fill="#0072B2"/><rect x="26.8" y="46.8" width="10.4" height="10.4" rx="1.5" fill="#0072B2"/><path d="M52 44H64M60 40L64 44L60 48" stroke="var(--dim)" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><rect x="68" y="30" width="26" height="26" rx="2" fill="none" stroke="var(--line)"/><rect x="68.8" y="30.8" width="4.9" height="4.9" rx="1.5" fill="#0072B2"/><rect x="68.8" y="37.3" width="4.9" height="4.9" rx="1.5" fill="#0072B2"/><rect x="68.8" y="43.8" width="4.9" height="4.9" rx="1.5" fill="#0072B2"/><rect x="75.3" y="43.8" width="4.9" height="4.9" rx="1.5" fill="#0072B2"/><text x="50" y="84" text-anchor="middle" font-size="11" font-weight="700" fill="var(--dim)">1 턴 = 조각 1개</text></svg><figcaption><b>한 턴</b><span>차례마다 내 조각 1개를 골라 보드에 놓아요. 놓을 조각이 하나도 없으면 그 판은 쉬어요.</span></figcaption></figure><figure class="hw"><div class="hw-pieces" data-pieces role="img" aria-label="조각 21개 모양"></div><figcaption><b>조각 21개</b><span>1칸 1개, 2칸 1개, 3칸 2개, 4칸 5개, 12개 5칸(모든 5칸 조각 12종). 돌리기(R)와 뒤집기(F)로 방향을 바꿔 놓아요.</span></figcaption></figure><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="탭하면 가까운 자리에 맞춰요"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><rect x="18" y="18" width="64" height="64" rx="4" fill="#e4e9f1"/><rect x="41" y="41" width="12" height="12" rx="2" fill="#16a34a" opacity=".85"/><rect x="53" y="41" width="12" height="12" rx="2" fill="#16a34a" opacity=".85"/><circle cx="47" cy="47" r="4" fill="none" stroke="#111" stroke-width="1.6" stroke-dasharray="2 1.5"/><circle cx="30" cy="30" r="7" fill="#fff" stroke="#111" stroke-width="1"/><text x="30" y="33.5" text-anchor="middle" font-size="9" font-weight="800" fill="#111">↻</text><circle cx="70" cy="30" r="7" fill="#fff" stroke="#111" stroke-width="1"/><text x="70" y="33.5" text-anchor="middle" font-size="9" font-weight="800" fill="#111">⇋</text><circle cx="50" cy="70" r="7" fill="#16a34a"/><path d="M46.5 70l2.5 2.5 4.5-4.5" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><figcaption><b>탭하면 가까운 자리로</b><span>조각을 고르고 보드를 누르면 가장 가까운 놓을 수 있는 자리에 맞춰져요. 떠 있는 조각 둘레의 ↻(돌리기), ⇋(뒤집기), ✓(놓기)로 조정해요. 같은 자리를 한 번 더 누르면 놓여요. 키보드는 R, F, Enter.</span></figcaption></figure><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="시작 칸을 덮은 첫 조각 OK"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M8.00 8V92M8 8.00H92M24.80 8V92M8 24.80H92M41.60 8V92M8 41.60H92M58.40 8V92M8 58.40H92M75.20 8V92M8 75.20H92M92.00 8V92M8 92.00H92" stroke="var(--line)" stroke-width="1" fill="none"/><rect x="26.00" y="26.00" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="42.80" y="26.00" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="42.80" y="42.80" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="42.10" y="42.10" width="15.80" height="15.80" rx="3" fill="none" stroke="#111" stroke-width="2.4" stroke-dasharray="3 2"/><circle cx="86" cy="14" r="10" fill="#16a34a"/><path d="M81 14l3.5 3.5 6-7" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><figcaption><b>첫 조각</b><span>첫 조각은 내 시작 칸(점선 테두리)을 반드시 덮어야 해요.</span></figcaption></figure><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="꼭짓점으로 닿음 OK"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M8.00 8V92M8 8.00H92M24.80 8V92M8 24.80H92M41.60 8V92M8 41.60H92M58.40 8V92M8 58.40H92M75.20 8V92M8 75.20H92M92.00 8V92M8 92.00H92" stroke="var(--line)" stroke-width="1" fill="none"/><rect x="9.20" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="26.00" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="42.80" y="26.00" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="42.80" y="42.80" width="14.40" height="14.40" rx="2" fill="#0072B2"/><circle cx="86" cy="14" r="10" fill="#16a34a"/><path d="M81 14l3.5 3.5 6-7" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><figcaption><b>다음 조각: 꼭짓점 닿기 OK</b><span>내 조각과 꼭짓점(대각선)으로 한 점이라도 닿아야 해요.</span></figcaption></figure><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="변으로 닿음 NO"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M8.00 8V92M8 8.00H92M24.80 8V92M8 24.80H92M41.60 8V92M8 41.60H92M58.40 8V92M8 58.40H92M75.20 8V92M8 75.20H92M92.00 8V92M8 92.00H92" stroke="var(--line)" stroke-width="1" fill="none"/><rect x="9.20" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="26.00" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="26.00" y="26.00" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="26.00" y="42.80" width="14.40" height="14.40" rx="2" fill="#0072B2"/><circle cx="86" cy="14" r="10" fill="#dc2626"/><path d="M81.5 9.5l9 9M90.5 9.5l-9 9" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg><figcaption><b>안 되는 수: 변 닿기</b><span>내 조각과 변(상하좌우)을 맞대면 놓을 수 없어요.</span></figcaption></figure><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="닿는 곳 없음 NO"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M8.00 8V92M8 8.00H92M24.80 8V92M8 24.80H92M41.60 8V92M8 41.60H92M58.40 8V92M8 58.40H92M75.20 8V92M8 75.20H92M92.00 8V92M8 92.00H92" stroke="var(--line)" stroke-width="1" fill="none"/><rect x="9.20" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="26.00" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="59.60" y="59.60" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="76.40" y="59.60" width="14.40" height="14.40" rx="2" fill="#0072B2"/><circle cx="86" cy="14" r="10" fill="#dc2626"/><path d="M81.5 9.5l9 9M90.5 9.5l-9 9" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg><figcaption><b>안 되는 수: 떨어짐</b><span>내 조각과 한 점도 닿지 않으면 놓을 수 없어요.</span></figcaption></figure><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="겹침 NO"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M8.00 8V92M8 8.00H92M24.80 8V92M8 24.80H92M41.60 8V92M8 41.60H92M58.40 8V92M8 58.40H92M75.20 8V92M8 75.20H92M92.00 8V92M8 92.00H92" stroke="var(--line)" stroke-width="1" fill="none"/><rect x="9.20" y="9.20" width="14.40" height="14.40" rx="2" fill="#E69F00"/><rect x="26.00" y="9.20" width="14.40" height="14.40" rx="2" fill="#E69F00"/><rect x="26.00" y="26.00" width="14.40" height="14.40" rx="2" fill="#E69F00"/><rect x="42.80" y="26.00" width="14.40" height="14.40" rx="2" fill="#E69F00"/><rect x="42.80" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="42.80" y="26.00" width="14.40" height="14.40" rx="2" fill="#0072B2"/><path d="M44 27L56 39M56 27L44 39" stroke="#111" stroke-width="2.4" stroke-linecap="round"/><circle cx="86" cy="14" r="10" fill="#dc2626"/><path d="M81.5 9.5l9 9M90.5 9.5l-9 9" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg><figcaption><b>안 되는 수: 겹침·밖</b><span>이미 놓인 칸 위나 보드 밖에는 놓을 수 없어요.</span></figcaption></figure><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="상대와 닿아도 OK"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M8.00 8V92M8 8.00H92M24.80 8V92M8 24.80H92M41.60 8V92M8 41.60H92M58.40 8V92M8 58.40H92M75.20 8V92M8 75.20H92M92.00 8V92M8 92.00H92" stroke="var(--line)" stroke-width="1" fill="none"/><rect x="9.20" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="26.00" y="9.20" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="42.80" y="26.00" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="42.80" y="42.80" width="14.40" height="14.40" rx="2" fill="#0072B2"/><rect x="59.60" y="26.00" width="14.40" height="14.40" rx="2" fill="#E69F00"/><rect x="59.60" y="42.80" width="14.40" height="14.40" rx="2" fill="#E69F00"/><circle cx="86" cy="14" r="10" fill="#16a34a"/><path d="M81 14l3.5 3.5 6-7" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><figcaption><b>상대 조각과 닿기</b><span>상대 조각과는 변이나 꼭짓점으로 닿아도 괜찮아요.</span></figcaption></figure><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="점수"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><rect x="8.8" y="14.8" width="13.4" height="13.4" rx="1.5" fill="#0072B2"/><rect x="23.8" y="14.8" width="13.4" height="13.4" rx="1.5" fill="#0072B2"/><rect x="38.8" y="14.8" width="13.4" height="13.4" rx="1.5" fill="#0072B2"/><rect x="38.8" y="29.8" width="13.4" height="13.4" rx="1.5" fill="#0072B2"/><text x="50" y="82" text-anchor="middle" font-size="17" font-weight="800" fill="var(--ink)">+1 / 칸</text><text x="50" y="96" text-anchor="middle" font-size="11" font-weight="700" fill="var(--dim)">21개 모두 놓으면 +15</text></svg><figcaption><b>점수</b><span>놓은 칸마다 1점. 21개 조각을 모두 놓으면 보너스 +15점, 마지막 조각이 1칸이면 +20점을 더해요.</span></figcaption></figure><figure class="hw"><svg viewBox="0 0 100 100" role="img" aria-label="끝"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><circle cx="30" cy="44" r="16" fill="#0072B2"/><text x="30" y="49" text-anchor="middle" font-size="13" font-weight="800" fill="#fff">32</text><circle cx="70" cy="44" r="16" fill="#E69F00"/><text x="70" y="49" text-anchor="middle" font-size="13" font-weight="800" fill="#111">27</text><text x="50" y="86" text-anchor="middle" font-size="11" font-weight="700" fill="var(--dim)">모두 못 놓으면 끝</text></svg><figcaption><b>탈락과 끝</b><span>놓을 자리가 없는 사람은 그 순간 탈락해요. 다시 살아나지 않아요. 나머지는 끝까지 두고, 모두 탈락하면 판이 끝나요. 점수가 가장 높은 사람이 이겨요. 동점이면 함께 이겨요. 끝 화면에 모두의 칸과 탈락 이유가 나와요.</span></figcaption></figure></div>
     </details>
   </aside>
 </div>
@@ -637,7 +622,7 @@ const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const now = () => performance.now();
 const RM = matchMedia('(prefers-reduced-motion: reduce)');   // cosmetic motion only; game logic never waits on it
-const POP_MS = 260, POP_STEP = 22, GLOW_MS = 1200;           // placement drop per cell (stagger), opponent glow
+const POP_MS = 120, GLOW_MS = 150;                             // placement scale-in (all cells together), opponent outline fade
 const PCOL = ['#0072B2', '#E69F00', '#009E73', '#CC79A7'];   /* design: Okabe-Ito palette, distinct for common colour-blindness types */
 const GREY = '#9aa3af';
 const CFG_KEY = 'blocks-cfg';
@@ -662,9 +647,7 @@ let last = null;       // last placed piece { cells, p }
 let pop = null;        // placement animation { cells, p, t }
 let glow = null;       // opponent's last piece glow { cells, p, t }, fades after GLOW_MS
 let ghostT = 0, nopeT = 0;   // ghost fade-in start, invalid-tap flash start
-let turnCls = '', turnT = 0; // rotate / flip transition class for the preview piece (short-lived)
 let freshLeft = null;  // piece availability before the latest move: pieces it just used fade out in the tray
-let scoreKey = [], lastCur = -1;   // last score/remaining snapshot per player; whose turn it was (ticks)
 let suggOn = false;    // 추천 mode: mark the 3 best cells for the selected piece
 let sugg = null;       // cell indexes of the suggestions (or null)
 let suggKey = '';      // cache key for sugg
@@ -680,7 +663,7 @@ const trayP = () => (G && G.mode === 'local' ? G.st.cur : 0);
 
 function playSound(k) { try { window.Fx && Fx.sound.play(k); } catch {} }
 function toast(text) {
-  const t = $('toast'); t.textContent = text; t.hidden = false; kick(t, 'bk-toast', 300);
+  const t = $('toast'); t.textContent = text; t.hidden = false; kick(t, 'bk-toast', 150);
   clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 1600);
 }
 
@@ -697,92 +680,43 @@ function resize() {
 new ResizeObserver(resize).observe($('boardWrap'));
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => draw());   /* design: redraw the board palette on OS scheme change */
 
-// placement: each cell drops in POP_STEP after the previous one, then a ripple ring fades out
-const popDur = p => POP_MS + POP_STEP * (p.cells.length - 1);
-const easeBack = t => { const c1 = 1.70158, u = t - 1; return 1 + (c1 + 1) * u * u * u + c1 * u * u; };
+// placement: the whole piece scales in over POP_MS (no overshoot, no ripple)
+const popDur = () => POP_MS;
 // keep the frame loop alive for ms (cosmetic only; no game state waits on it)
 function anim(ms) { animEnd = Math.max(animEnd, now() + ms); if (!animRaf) animRaf = requestAnimationFrame(animTick); }
 function animTick() { animRaf = 0; draw(); if (now() < animEnd) animRaf = requestAnimationFrame(animTick); }
 let animEnd = 0, animRaf = 0;
-function fadeIn() { if (RM.matches) return; ghostT = now(); anim(200); }
-function nope() { if (RM.matches) return; nopeT = now(); anim(320); kick($('boardWrap'), 'bk-shake', 400); kick($('flPiece'), 'bk-nope', 400); kick($('prev'), 'bk-nope', 400); }
+function fadeIn() { if (RM.matches) return; ghostT = now(); anim(120); }
+function nope() { if (RM.matches) return; nopeT = now(); anim(150); kick($('boardWrap'), 'bk-shake', 200); kick($('flPiece'), 'bk-nope', 200); kick($('prev'), 'bk-nope', 150); }
 // restart a one-shot CSS animation class on an element (kept on for ms, then removed)
 function kick(e, cls, ms) {
   if (!e || RM.matches) return;
   e.classList.remove(cls); void e.offsetWidth; e.classList.add(cls);
   clearTimeout(e['_t' + cls]); e['_t' + cls] = setTimeout(() => e.classList.remove(cls), ms);
 }
-// rotate / flip: the preview svg (re)built in the next render gets a short turn animation
-function turnFx(cls) { if (RM.matches) return; turnCls = cls; clearTimeout(turnT); turnT = setTimeout(() => { turnCls = ''; }, 300); }
-const withTurn = s => { if (turnCls) s.setAttribute('class', turnCls); return s; };
 function countUp(e, to) {
   const t0 = now();
-  const f = () => { const k = Math.min(1, (now() - t0) / 900); e.textContent = String(Math.round(to * (1 - Math.pow(1 - k, 3)))); if (k < 1) requestAnimationFrame(f); };
+  const f = () => { const k = Math.min(1, (now() - t0) / 400); e.textContent = String(Math.round(to * (1 - Math.pow(1 - k, 3)))); if (k < 1) requestAnimationFrame(f); };
   requestAnimationFrame(f);
 }
 function confetti(box) {
   const cols = PCOL.concat(['#f59e0b', '#ffffff']);
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 20; i++) {
     const c = el('i', 'bk-cf');
-    c.style.cssText = `--x:${(Math.random() * 100).toFixed(1)}%;--dx:${Math.round(Math.random() * 160 - 80)}px;--rot:${Math.round(Math.random() * 720 - 360)}deg;--d:${(Math.random() * 0.5).toFixed(2)}s;--t:${(1.6 + Math.random() * 1.2).toFixed(2)}s;--c:${cols[i % cols.length]}`;
+    c.style.cssText = `--x:${(Math.random() * 100).toFixed(1)}%;--dx:${Math.round(Math.random() * 160 - 80)}px;--rot:${Math.round(Math.random() * 720 - 360)}deg;--d:${(Math.random() * 0.15).toFixed(2)}s;--t:${(0.9 + Math.random() * 0.4).toFixed(2)}s;--c:${cols[i % cols.length]}`;
     box.appendChild(c);
   }
 }
-// design: board palette follows the page scheme (canvas cannot resolve light-dark(), so read it here)
+// board palette follows the page scheme (canvas cannot resolve light-dark(), so read it here)
 const BK_PAL = {
-  light: { board: '#dbe2ec', tile: '#f4f7fb', tileIn: 0.16, rim: 'rgba(255,255,255,.95)', shadow: 'rgba(15,23,42,.42)', dash: '#111827', ghostOk: '#00a37a', ghostNo: '#737d8e', cross: '#ffffff' },
-  dark:  { board: '#111722', tile: '#1b2333', tileIn: 0.55, rim: 'rgba(255,255,255,.07)', shadow: 'rgba(0,0,0,.8)', dash: '#eef1f6', ghostOk: '#1fbf8f', ghostNo: '#5c6577', cross: '#eef1f6' },
+  light: { board: '#dbe2ec', tile: '#e8edf4', dash: '#111827', ghostOk: '#00a37a', ghostNo: '#737d8e', cross: '#ffffff' },
+  dark:  { board: '#111722', tile: '#182030', dash: '#eef1f6', ghostOk: '#1fbf8f', ghostNo: '#5c6577', cross: '#eef1f6' },
 };
 const bkPal = () => { const t = document.documentElement.dataset.theme; return BK_PAL[(t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light']; };
-// design: rounded rect path (plain rect where roundRect is missing)
+// rounded rect path (plain rect where roundRect is missing)
 function rrect(x, y, w, h, r) { cx.beginPath(); if (cx.roundRect) cx.roundRect(x, y, w, h, Math.max(0, Math.min(r, w / 2, h / 2))); else cx.rect(x, y, w, h); }
-// design: per-colour shades for the raised look (lit top face, darker side face, highlight), cached
-const SHADE = {};
-function shadeOf(hex) {
-  if (SHADE[hex]) return SHADE[hex];
-  const n = parseInt(hex.slice(1), 16), c = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  const mix = (t, k) => c.map(v => Math.round(v + (k - v) * t));
-  const rgb = a => 'rgb(' + a[0] + ',' + a[1] + ',' + a[2] + ')';
-  return (SHADE[hex] = { base: rgb(c), hi: rgb(mix(0.30, 255)), side: rgb(mix(0.45, 0)) });
-}
-// design: pressed-in empty tile: darker top-left inner shade and a light lower rim
-function pressedTile(x, y, w, h, r, P) {
-  rrect(x, y, w, h, r); cx.fillStyle = P.tile; cx.fill();
-  const g = cx.createLinearGradient(0, y, 0, y + h * 0.55);
-  g.addColorStop(0, 'rgba(0,0,0,' + P.tileIn + ')'); g.addColorStop(1, 'rgba(0,0,0,0)');
-  cx.fillStyle = g; cx.fill();
-  cx.strokeStyle = P.rim; cx.lineWidth = dpr; cx.stroke();
-}
-// design: raised block. side face = thickness (t, device px) under the top face, contact shadow on the board,
-// bevel highlight on the top/left edges and a specular spot. lift = hovering piece (bigger, softer shadow)
-function raisedCell(x, y, w, h, r, hex, t, P, lift) {
-  const S = shadeOf(hex);
-  cx.save();
-  cx.shadowColor = P.shadow;
-  cx.shadowBlur = lift ? t * 3 : t * 1.2;
-  cx.shadowOffsetX = lift ? t * 0.7 : t * 0.2;
-  cx.shadowOffsetY = lift ? t * 2.6 : t * 0.7;
-  rrect(x, y + t, w, h, r); cx.fillStyle = S.side; cx.fill();
-  cx.restore();
-  rrect(x, y + t, w, h, r); cx.fillStyle = S.side; cx.fill();
-  const g = cx.createLinearGradient(x, y, x + w, y + h);
-  g.addColorStop(0, S.hi); g.addColorStop(0.5, S.base); g.addColorStop(1, S.base);
-  rrect(x, y, w, h, r); cx.fillStyle = g; cx.fill();
-  cx.save();
-  rrect(x, y, w, h, r); cx.clip();
-  const lw = Math.max(1.5 * dpr, t * 0.45);
-  cx.strokeStyle = 'rgba(255,255,255,.6)'; cx.lineWidth = lw;
-  cx.beginPath();
-  cx.moveTo(x + r, y + lw / 2); cx.lineTo(x + w - r * 0.5, y + lw / 2);
-  cx.moveTo(x + lw / 2, y + r); cx.lineTo(x + lw / 2, y + h - r * 0.5);
-  cx.stroke();
-  const sx = x + w * 0.34, sy = y + h * 0.28, sr = Math.max(w, h) * 0.5;
-  const sp = cx.createRadialGradient(sx, sy, 0, sx, sy, sr);
-  sp.addColorStop(0, 'rgba(255,255,255,.5)'); sp.addColorStop(1, 'rgba(255,255,255,0)');
-  cx.fillStyle = sp; cx.fillRect(x, y, w, h);
-  cx.restore();
-  rrect(x, y, w, h, r); cx.strokeStyle = 'rgba(0,0,0,.2)'; cx.lineWidth = dpr; cx.stroke();
-}
+// flat tile: one solid square with a small inset and slight rounding (no bevel, no shadow)
+function flatTile(x, y, w, h, r, fill) { rrect(x, y, w, h, r); cx.fillStyle = fill; cx.fill(); }
 function draw() {
   const W = cv.width, P = bkPal();
   cx.setTransform(1, 0, 0, 1, 0, 0);
@@ -790,29 +724,21 @@ function draw() {
   cx.fillRect(0, 0, W, W);
   const st = shownState() || BK.newState(cfg.np);
   const N = st.N, cs = W / N;
-  const pn = pop && !RM.matches && now() - pop.t < popDur(pop) ? pop : null, popAt = new Map();
-  if (pn) pn.cells.forEach(([r, c], i) => popAt.set(r * N + c, i));
-  const tIns = cs * 0.07, tR = cs * 0.2;   // design: tile inset (the gap between cells) and corner radius
-  // empty tiles: the board colour shows through the gaps, so the grid is implied
+  const pn = pop && !RM.matches && now() - pop.t < popDur(pop) ? pop : null, popSet = new Set();
+  if (pn) for (const [r, c] of pn.cells) popSet.add(r * N + c);
+  const tIns = cs * 0.07, tR = cs * 0.18;   // tile inset (the gap between cells) and corner radius
+  // empty cells: one faint flat tile each
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
-    pressedTile(c * cs + tIns, r * cs + tIns, cs - 2 * tIns, cs - 2 * tIns, tR, P);
+    flatTile(c * cs + tIns, r * cs + tIns, cs - 2 * tIns, cs - 2 * tIns, tR, P.tile);
   }
+  // placed cells: solid player colour; a just-placed piece scales in over POP_MS (ease-out, no overshoot)
+  const tt = pn ? Math.min(1, (now() - pn.t) / POP_MS) : 1;
+  const grow = cs * 0.3 * Math.pow(1 - tt, 3);
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
-    const k = r * N + c, v = st.board[k], x = c * cs, y = r * cs;
+    const k = r * N + c, v = st.board[k];
     if (!v) continue;
-    let ins = tIns;
-    const pi = popAt.get(k);
-    if (pi != null) {
-      const tt = (now() - pn.t - pi * POP_STEP) / POP_MS;
-      if (tt <= 0) continue;
-      if (tt < 1) {
-        ins += cs * 0.4 * (1 - (0.4 + 0.6 * easeBack(tt)));   // drop-in: grows from small
-        const rh = cs * (0.44 + 0.2 * tt);
-        cx.globalAlpha = 0.7 * (1 - tt); cx.strokeStyle = PCOL[v - 1]; cx.lineWidth = 2 * dpr;
-        cx.strokeRect(x + cs / 2 - rh, y + cs / 2 - rh, 2 * rh, 2 * rh); cx.globalAlpha = 1;
-      }
-    }
-    raisedCell(x + ins, y + ins, cs - 2 * ins, cs - 2 * ins, cs * 0.2, PCOL[v - 1], cs * 0.09, P, false);
+    const ins = tIns + (popSet.has(k) ? grow : 0);
+    flatTile(c * cs + ins, r * cs + ins, cs - 2 * ins, cs - 2 * ins, tR, PCOL[v - 1]);
   }
   // start cells not yet covered
   for (let p = 0; p < st.np; p++) {
@@ -839,15 +765,11 @@ function draw() {
     cx.beginPath(); cx.arc(px, py, rad, 0, Math.PI * 2); cx.fillStyle = 'rgba(255,255,255,.55)'; cx.fill();
     cx.strokeStyle = P.dash; cx.lineWidth = 2 * dpr; cx.setLineDash([3 * dpr, 2 * dpr]); cx.stroke(); cx.setLineDash([]);
   }
-  // opponent's last piece: soft glow that fades out over GLOW_MS (shows what changed)
+  // opponent's last piece: its outline fades out over GLOW_MS
   const gl = glow && !RM.matches ? 1 - (now() - glow.t) / GLOW_MS : 0;
   if (gl > 0) {
-    cx.save();
-    cx.shadowColor = PCOL[glow.p]; cx.shadowBlur = 16 * dpr * gl;
-    cx.fillStyle = PCOL[glow.p];
-    for (const [r, c] of glow.cells) cx.fillRect(c * cs + cs * 0.06, r * cs + cs * 0.06, cs * 0.88, cs * 0.88);
-    cx.shadowBlur = 0; cx.globalAlpha = gl; cx.strokeStyle = '#fff'; cx.lineWidth = 2 * dpr;
-    for (const [r, c] of glow.cells) cx.strokeRect(c * cs + cs * 0.06, r * cs + cs * 0.06, cs * 0.88, cs * 0.88);
+    cx.save(); cx.globalAlpha = gl; cx.strokeStyle = P.dash; cx.lineWidth = 2 * dpr;
+    for (const [r, c] of glow.cells) { rrect(c * cs + tIns, r * cs + tIns, cs - 2 * tIns, cs - 2 * tIns, tR); cx.stroke(); }
     cx.restore();
   }
   if (last) {
@@ -855,15 +777,14 @@ function draw() {
     for (const [r, c] of last.cells) { rrect(c * cs + 2.5 * dpr, r * cs + 2.5 * dpr, cs - 5 * dpr, cs - 5 * dpr, cs * 0.2); cx.stroke(); }
   }
   if (ghost && G && !RV) {
-    const ga = RM.matches ? 1 : Math.min(1, (now() - ghostT) / 180);            // preview fades in
-    const na = RM.matches ? 0 : Math.max(0, 1 - (now() - nopeT) / 320);         // invalid tap: red flash
+    const ga = RM.matches ? 1 : Math.min(1, (now() - ghostT) / 120);            // preview fades in
+    const na = RM.matches ? 0 : Math.max(0, 1 - (now() - nopeT) / 150);         // invalid tap: red flash
     cx.globalAlpha = ga;
     for (const [r, c] of ghost.cells) {
       if (r < 0 || c < 0 || r >= N || c >= N) continue;
-      // design: legal = teal fill; illegal = grey fill with a cross, so the state does not rely on colour alone
       const x = c * cs, y = r * cs;
-      // design: the preview hovers above the board (raised, with a lifted shadow)
-      raisedCell(x + tIns, y + tIns, cs - 2 * tIns, cs - 2 * tIns, tR, ghost.legal ? P.ghostOk : P.ghostNo, cs * 0.12, P, true);
+      // legal = teal tile; illegal = grey tile with a cross, so the state does not rely on colour alone
+      flatTile(x + tIns, y + tIns, cs - 2 * tIns, cs - 2 * tIns, tR, ghost.legal ? P.ghostOk : P.ghostNo);
       if (na) { cx.fillStyle = `rgba(220,38,38,${(0.6 * na).toFixed(3)})`; cx.fillRect(x, y, cs, cs); }
       if (!ghost.legal) {
         cx.beginPath();
@@ -946,21 +867,26 @@ cv.addEventListener('pointerdown', e => {
   if (!G || G.busy || G.over || !sel || !isHuman(G.st.cur)) return;
   const c = cellAt(e); if (!c) return;
   e.preventDefault();
+  // tapping the spot already previewed (same cell, or a cell of the legal piece) places it on release; a drag moves it
+  const onGhost = !!(pinned && ghost && ghost.legal && ((hover && hover.r === c.r && hover.c === c.c) || ghost.cells.some(([r, k]) => r === c.r && k === c.c)));
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, onGhost, touch: e.pointerType === 'touch' || e.pointerType === 'pen' };
+  try { cv.setPointerCapture(e.pointerId); } catch {}
+  if (onGhost) return;
   pinned = true;
-  if (e.pointerType === 'touch' || e.pointerType === 'pen') {
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
-    try { cv.setPointerCapture(e.pointerId); } catch {}
-  }
   preview(c, true, true);
   if (ghost && !ghost.legal) nope();
 });
 cv.addEventListener('pointermove', e => {
-  if (!drag || drag.id !== e.pointerId || !G || !sel) return;
+  if (!drag || drag.id !== e.pointerId || !drag.touch || !G || !sel) return;
   if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
   drag.moved = true;
   preview(clampCell(e.clientX, e.clientY - DRAG_LIFT), true, false);
 });
-const endDrag = e => { if (drag && drag.id === e.pointerId) drag = null; };
+const endDrag = e => {
+  if (!drag || drag.id !== e.pointerId) return;
+  const d = drag; drag = null;
+  if (e.type === 'pointerup' && d.onGhost && !d.moved && G && sel && ghost && ghost.legal && !G.busy) doMove(ghost.move);
+};
 cv.addEventListener('pointerup', endDrag);
 cv.addEventListener('pointercancel', endDrag);
 addEventListener('keydown', e => {
@@ -1006,7 +932,7 @@ function placeFloat() {
   const o = BK.orientFor(sel.id, sel.rot, sel.flip), pc = $('flPiece');
   pc.style.left = x + 'px'; pc.style.top = y + 'px';
   pc.textContent = '';
-  pc.appendChild(withTurn(shapeSvg(BK.PIECES[sel.id].orients[o], PCOL[G.st.cur], Math.max(8, Math.round(cs * 0.9)))));
+  pc.appendChild(shapeSvg(BK.PIECES[sel.id].orients[o], PCOL[G.st.cur], Math.max(8, Math.round(cs * 0.9))));
   pc.classList.toggle('ok', !!(ghost && ghost.legal)); pc.classList.toggle('no', !(ghost && ghost.legal));
   $('fOk').disabled = !(ghost && ghost.legal);
 }
@@ -1025,7 +951,7 @@ function renderCtrl() {
   const pv = $('prev'); pv.textContent = '';
   if (act) {
     const o = BK.orientFor(sel.id, sel.rot, sel.flip), cs = BK.PIECES[sel.id].orients[o];
-    pv.appendChild(withTurn(shapeSvg(cs, PCOL[G.st.cur], 20)));
+    pv.appendChild(shapeSvg(cs, PCOL[G.st.cur], 20));
   }
   const rs = $('reason');
   rs.className = 'bk-reason' + (act && ghost ? (ghost.legal ? ' ok' : ' no') : '');
@@ -1033,8 +959,8 @@ function renderCtrl() {
   placeFloat();
 }
 // rotate / flip keep the touched spot: the piece re-snaps around it (no orientation fallback)
-function rotateSel(d = 1) { if (!sel) return; turnFx('bk-turn-rot'); sel.rot = (sel.rot + d + 4) % 4; if (hover && G && !RV) preview(hover, true, false); else renderAll(); }
-function flipSel() { if (!sel) return; turnFx('bk-turn-flip'); sel.flip ^= 1; if (hover && G && !RV) preview(hover, true, false); else renderAll(); }
+function rotateSel(d = 1) { if (!sel) return; sel.rot = (sel.rot + d + 4) % 4; if (hover && G && !RV) preview(hover, true, false); else renderAll(); }
+function flipSel() { if (!sel) return; sel.flip ^= 1; if (hover && G && !RV) preview(hover, true, false); else renderAll(); }
 function cancelSel() { sel = null; ghost = null; hover = null; pinned = false; drag = null; renderAll(); }
 $('rotBtn').onclick = () => rotateSel(1);
 $('flipBtn').onclick = flipSel;
@@ -1066,6 +992,7 @@ function autoPlaceUI(id) {
 $('autoBtn').onclick = () => autoPlaceUI(sel ? sel.id : null);
 $('pickBtn').onclick = () => autoPlaceUI(null);
 $('suggBtn').onclick = () => { suggOn = !suggOn; suggKey = ''; renderCtrl(); };
+$('hintBtn').onclick = () => autoPlaceUI(sel ? sel.id : null);
 
 // ---------- piece grids (remaining pieces) ----------
 function shapeSvg(id, color, unit) {
@@ -1144,11 +1071,10 @@ function renderScores() {
   const box = $('scores'); box.textContent = '';
   const st = shownState() || BK.newState(cfg.np), mode = curMode();
   for (let p = 0; p < st.np; p++) {
-    const s = BK.scoreOf(st, p), key = s.total + '/' + s.leftCells, moved = scoreKey[p] !== undefined && scoreKey[p] !== key;
-    scoreKey[p] = key;
+    const s = BK.scoreOf(st, p);
     const item = el('span', 'bk-sc' + (G && !G.over && !RV && G.st.cur === p ? ' on' : '') + (st.out[p] ? ' out' : ''));
     item.style.setProperty('--c', PCOL[p]);
-    const sc = el('span', moved ? 'bk-tick' : null, '점수 ' + s.total), lc = el('span', moved ? 'bk-tick' : null, '남은 칸 ' + s.leftCells);
+    const sc = el('span', null, '점수 ' + s.total), lc = el('span', null, '남은 칸 ' + s.leftCells);
     item.append(el('b', null, labelOf(p, mode)), sc, lc);
     if (st.out[p] && !st.over) item.append(el('span', null, '놓을 곳 없음'));
     box.appendChild(item);
@@ -1169,6 +1095,7 @@ function renderMoves() {
 function status() {
   const t = $('statusText'), btns = $('statusBtns'), caps = $('caps');
   btns.textContent = '';
+  $('hintBtn').hidden = true;
   caps.classList.remove('turn');
   const addBtn = (label, fn, primary) => { const b = el('button', 'btn' + (primary ? ' primary' : ''), label); b.onclick = fn; btns.appendChild(b); };
   if (RV) {
@@ -1185,7 +1112,6 @@ function status() {
     return;
   }
   const p = G.st.cur;
-  if (lastCur !== p) { lastCur = p; kick($('mainCap'), 'bk-tick', 420); }   // turn changed: tick the caption
   caps.style.setProperty('--c', PCOL[p]);   // tray-ui: colour dot = whose turn
   caps.classList.toggle('turn', !G.over);
   $('mainCap').textContent = G.over ? '끝났어요' : labelOf(p, G.mode);
@@ -1199,6 +1125,8 @@ function status() {
     addBtn('설정으로', toSetup);
     return;
   }
+  // 힌트: auto-place for the selected piece (or the best piece); the control bar stays hidden during play
+  $('hintBtn').hidden = !(isHuman(p) && !G.busy && !G.st.out[p]);
   if (!isHuman(p) || G.busy && G.ai) { t.textContent = 'AI가 생각 중이에요'; return; }
   if (G.busy) { t.textContent = ''; return; }
   if (G.mode === 'local') $('mainCap').textContent = labelOf(p, G.mode) + ' 차례';
@@ -1253,7 +1181,6 @@ function renderFinal() {
     info.append(el('b', null, labelOf(p, G.mode)), document.createTextNode(' · 점수 '), cnt, document.createTextNode(' · 놓은 칸 ' + s.placed + ' · ' + BK.stopReason(G.st, p) + at));
     row.append(svg, info);
     if (win.includes(p)) row.classList.add('win');
-    if (fx) row.style.setProperty('--d', (p * 0.12).toFixed(2) + 's');
     box.appendChild(row);
   }
   // winner celebration: a single clear winner who is the player (or any winner in 한 기기 mode)
