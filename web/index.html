@@ -221,18 +221,90 @@ a.card.tilting {
   a.card:is(:hover, :focus-visible) .icon-blocks .b2 { animation: ic-drop .6s ease-out .1s both; }
   a.card:is(:hover, :focus-visible) .icon-blocks .b3 { animation: ic-drop .6s ease-out .2s both; }
 }
+
+/* ===== immersive home: living canvas background, hero, scroll-driven reveals ===== */
+html, body { overflow-x: clip; }
+#bgfx { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
+body { background-image: radial-gradient(900px 520px at var(--px, 50%) var(--py, 12%), color-mix(in srgb, var(--p1) 14%, transparent), transparent 70%); background-attachment: fixed; }
+.hero { position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; min-height: min(70svh, 560px); margin: 0 0 26px; }
+.hero-top { display: flex; align-items: center; width: 100%; margin-bottom: auto; padding-bottom: 12px; }
+.hero-top .home-logo { animation: logoPop .8s var(--ease-out) both, logoFloat 6s ease-in-out .8s infinite; }
+.hero-title { display: flex; gap: .04em; font-size: clamp(56px, 16.5vw, 150px); line-height: .95; font-weight: 900; letter-spacing: -0.06em; margin: 10px 0 6px; }
+.hero-title span {
+  display: inline-block; background: linear-gradient(100deg, #ff5d7a, #f6c453, #5b93ff, #c084fc, #ff5d7a); background-size: 300% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: letterIn .9s var(--ease-out) both, titleFlow 7s linear infinite; animation-delay: calc(var(--i) * .09s), calc(var(--i) * -.6s);
+  text-shadow: 0 0 40px color-mix(in srgb, var(--p1) 30%, transparent);
+}
+.hero-title span:nth-child(1) { --i: 0; } .hero-title span:nth-child(2) { --i: 1; } .hero-title span:nth-child(3) { --i: 2; } .hero-title span:nth-child(4) { --i: 3; }
+@media (hover: hover) { .hero-title span { transition: transform .35s var(--ease-out); } .hero-title span:hover { transform: translateY(-10px) rotate(-4deg) scale(1.08); } }
+.hero .lead { font-size: clamp(14px, 2.6vw, 18px); animation: rise .6s var(--ease-out) .5s both; }
+.hero-cta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; animation: rise .6s var(--ease-out) .65s both; }
+.cta {
+  position: relative; display: inline-flex; align-items: center; gap: 10px; padding: 14px 22px; border: 0; border-radius: 999px; cursor: pointer; text-decoration: none;
+  font: inherit; font-weight: 800; font-size: 16px; color: #fff; background: linear-gradient(120deg, var(--p1), #c084fc); overflow: hidden;
+  box-shadow: 0 14px 34px -12px color-mix(in srgb, var(--p1) 80%, transparent); transition: transform .2s var(--ease-out), box-shadow .2s;
+}
+.cta::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / .35) 50%, transparent 70%); transform: translateX(-120%); animation: shine 3.4s ease-in-out 1.2s infinite; }
+.cta i { font-style: normal; display: inline-block; animation: dice 2.8s ease-in-out infinite; }
+.cta.ghost { background: var(--surface); color: var(--text, inherit); box-shadow: inset 0 0 0 1px var(--line); }
+.cta.ghost::before { display: none; }
+@media (hover: hover) { .cta:hover { transform: translateY(-3px) scale(1.03); } }
+.cta:active { transform: scale(.97); }
+.ticker { width: 100%; margin-top: 30px; overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); }
+.ticker-in { display: flex; gap: 12px; width: max-content; animation: tick 46s linear infinite; }
+.ticker-in span { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px 7px 8px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); font-weight: 700; font-size: 13px; white-space: nowrap; }
+.ticker-in img, .ticker-in svg { width: 24px; height: 24px; border-radius: 7px; }
+.ticker:hover .ticker-in { animation-play-state: paused; }
+.scroll-hint { align-self: center; margin-top: 22px; width: 26px; height: 42px; border-radius: 14px; border: 2px solid var(--line); display: flex; justify-content: center; padding-top: 7px; opacity: .8; }
+.scroll-hint span { width: 4px; height: 8px; border-radius: 3px; background: var(--dim); animation: wheel 1.8s ease-in-out infinite; }
+.home-section-head { position: sticky; top: 0; z-index: 5; padding-top: 10px; background: color-mix(in srgb, var(--bg) 78%, transparent); backdrop-filter: blur(10px); }
+.card { background: linear-gradient(160deg, color-mix(in srgb, var(--surface) 92%, var(--gc, var(--p1))), var(--surface)); }
+.card svg { filter: drop-shadow(0 8px 14px color-mix(in srgb, var(--gc, #000) 38%, transparent)); }
+.card .new { position: absolute; top: 8px; right: 8px; z-index: 2; padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 900; letter-spacing: .04em; color: #fff; background: var(--gc, var(--p1)); animation: pulseNew 2s ease-in-out infinite; }
+a.card:hover svg { animation: iconBob .7s ease-in-out; }
+.burst { position: fixed; z-index: 50; width: 10px; height: 10px; border-radius: 50%; pointer-events: none; animation: burst .7s var(--ease-out) forwards; }
+@keyframes letterIn { from { opacity: 0; transform: translateY(40px) rotate(8deg) scale(.7); filter: blur(10px); } }
+@keyframes logoPop { from { opacity: 0; transform: scale(.3) rotate(-30deg); } }
+@keyframes logoFloat { 50% { transform: translateY(-6px) rotate(3deg); } }
+@keyframes shine { 55%, 100% { transform: translateX(120%); } }
+@keyframes dice { 0%, 70%, 100% { transform: rotate(0); } 80% { transform: rotate(-18deg) scale(1.15); } 90% { transform: rotate(14deg) scale(1.15); } }
+@keyframes tick { to { transform: translateX(-50%); } }
+@keyframes wheel { 0% { opacity: 0; transform: translateY(0); } 40% { opacity: 1; } 100% { opacity: 0; transform: translateY(14px); } }
+@keyframes pulseNew { 50% { transform: scale(1.12); } }
+@keyframes iconBob { 30% { transform: translateY(-5px) rotate(-4deg) scale(1.08); } 60% { transform: translateY(1px) rotate(3deg) scale(1.05); } }
+@keyframes burst { from { transform: translate(0, 0) scale(1); opacity: 1; } to { transform: translate(var(--dx), var(--dy)) scale(0); opacity: 0; } }
+@keyframes scrollCard { from { opacity: 0; transform: perspective(700px) translateY(46px) rotateX(14deg) scale(.9); } to { opacity: 1; transform: none; } }
+@keyframes heroOut { to { opacity: .0; transform: translateY(-60px) scale(.96); } }
+@supports (animation-timeline: view()) {
+  .grid .card:nth-child(n) { animation: scrollCard linear both; animation-timeline: view(); animation-range: entry 0% entry 70%; }
+  .hero-title { animation: heroOut linear both; animation-timeline: scroll(root); animation-range: 0 55svh; }
+}
+@media (max-width: 560px) { .hero { min-height: 62svh; } .hero-cta .cta { padding: 13px 18px; font-size: 15px; } }
+@media (prefers-reduced-motion: reduce) {
+  .hero-title span, .hero .lead, .hero-cta, .cta::before, .cta i, .ticker-in, .scroll-hint span, .card .new, .hero-top .home-logo { animation: none !important; }
+  .grid .card:nth-child(n) { animation: none !important; }
+  .hero-title span { color: var(--p1); background: none; }
+}
 </style>
 </head>
 <body>
 <div class="nav-progress" aria-hidden="true"></div>
+<canvas id="bgfx" aria-hidden="true"></canvas>
 <main>
-  <header class="home-head">
-    <img class="home-logo" src="icon.svg" alt="" width="52" height="52">
-    <div>
-      <h1>보드게임</h1>
-      <p class="lead" id="lead">여럿이 웃고, 둘이 겨루는 보드게임</p>
+  <header class="home-head hero">
+    <div class="hero-top">
+      <img class="home-logo" src="icon.svg" alt="" width="52" height="52">
+      <a class="btn home-stats" href="stats-overview.html">AI 승률</a>
     </div>
-    <a class="btn home-stats" href="stats-overview.html">AI 승률</a>
+    <h1 class="hero-title" aria-label="보드게임"><span>보</span><span>드</span><span>게</span><span>임</span></h1>
+    <p class="lead" id="lead">여럿이 웃고, 둘이 겨루는 보드게임</p>
+    <div class="hero-cta">
+      <button type="button" class="cta" id="playRandom"><b>아무거나 한 판</b><i>🎲</i></button>
+      <a class="cta ghost" id="resume" href="#" hidden></a>
+    </div>
+    <div class="ticker" aria-hidden="true"><div class="ticker-in" id="ticker"></div></div>
+    <a class="scroll-hint" href="#games" aria-label="게임 목록으로"><span></span></a>
   </header>
   <section class="panel lobby-home" id="lobbyHome" aria-label="온라인 사용자와 공개 방"></section>
   <section class="games" id="games">
@@ -519,6 +591,74 @@ RecordList.render(document.getElementById('recent'), Records.recent(8), {
     timer = setTimeout(clear, 15000);   // safety net if the navigation never happens
   }));
   addEventListener('pageshow', clear);   // back/forward from the bfcache
+}
+// ===== immersive layer: canvas field, hero actions, ticker, tilt, NEW badges =====
+{
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const cards = [...document.querySelectorAll('#games a.card')];
+  const idOf = c => c.getAttribute('href').replace(/\/$/, '');
+  const colors = [...new Set(cards.map(c => c.style.getPropertyValue('--gc').trim()).filter(Boolean))];
+  // 1. ticker: every game as a chip, doubled for a seamless loop
+  const tk = document.getElementById('ticker');
+  const chips = cards.map(c => { const sp = document.createElement('span'); const ic = c.querySelector('svg')?.cloneNode(true); if (ic) { ic.removeAttribute('class'); ic.style.cssText = ''; sp.append(ic); } sp.append(c.querySelector('h2').textContent.trim()); return sp; });
+  tk.append(...chips, ...chips.map(c => c.cloneNode(true)));
+  // 2. NEW badges for the latest additions
+  for (const id of ['rings', 'bloom', 'letters', 'swordcards', 'davinci', 'tower', 'quarto']) {
+    const c = cards.find(x => idOf(x) === id); if (!c) continue;
+    const b = document.createElement('span'); b.className = 'new'; b.textContent = 'NEW'; c.prepend(b);
+  }
+  // 3. random game + resume the last one
+  const burst = (x, y) => { if (reduce) return; for (let i = 0; i < 14; i++) { const d = document.createElement('i'); d.className = 'burst'; const a = Math.random() * 6.28, r = 40 + Math.random() * 70; d.style.cssText = `left:${x}px;top:${y}px;background:${colors[i % colors.length] || '#fff'};--dx:${Math.cos(a) * r}px;--dy:${Math.sin(a) * r}px`; document.body.append(d); setTimeout(() => d.remove(), 800); } };
+  document.getElementById('playRandom').onclick = e => {
+    const r = e.currentTarget.getBoundingClientRect(); burst(r.left + r.width / 2, r.top + r.height / 2);
+    const c = cards[Math.floor(Math.random() * cards.length)];
+    cards.forEach(x => x.classList.remove('pick')); c.classList.add('pick'); c.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
+    setTimeout(() => c.click(), reduce ? 0 : 650);
+  };
+  try {
+    const last = JSON.parse(localStorage.getItem('qqq-last-games') || '[]')[0], c = cards.find(x => idOf(x) === last);
+    if (c) { const a = document.getElementById('resume'); a.href = c.getAttribute('href'); a.textContent = '이어서: ' + c.querySelector('h2').textContent.trim(); a.hidden = false; }
+  } catch {}
+  // 4. pointer: spotlight on the page and 3D tilt on cards
+  if (!reduce && matchMedia('(hover: hover)').matches) {
+    addEventListener('pointermove', e => { document.body.style.setProperty('--px', e.clientX + 'px'); document.body.style.setProperty('--py', e.clientY + 'px'); }, { passive: true });
+    for (const c of cards) {
+      c.addEventListener('pointermove', e => { const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; c.style.setProperty('--mx', x * 100 + '%'); c.style.setProperty('--my', y * 100 + '%'); c.style.setProperty('--ry', (x - .5) * 14 + 'deg'); c.style.setProperty('--rx', (.5 - y) * 14 + 'deg'); c.classList.add('tilting'); });
+      c.addEventListener('pointerleave', () => c.classList.remove('tilting'));
+    }
+  }
+  // 5. canvas: drifting game pieces that react to the pointer, paused when hidden
+  const cv = document.getElementById('bgfx'), g = cv.getContext('2d');
+  let W = 0, H = 0, dpr = 1, mx = -999, my = -999, raf = 0, sy = 0;
+  const N = innerWidth < 600 ? 22 : 44;
+  const shapes = ['c', 'r', 'o', 'x', 't'];
+  const P = Array.from({ length: N }, (_, i) => ({ x: Math.random(), y: Math.random(), z: .3 + Math.random() * .9, a: Math.random() * 6.28, v: (Math.random() - .5) * .0006, s: shapes[i % 5], c: colors[i % Math.max(1, colors.length)] || '#5b93ff', t: Math.random() * 9 }));
+  const size = () => { dpr = Math.min(devicePixelRatio || 1, 2); W = cv.width = innerWidth * dpr; H = cv.height = innerHeight * dpr; };
+  size(); addEventListener('resize', size);
+  addEventListener('pointermove', e => { mx = e.clientX * dpr; my = e.clientY * dpr; }, { passive: true });
+  addEventListener('scroll', () => { sy = scrollY; }, { passive: true });
+  const draw = t => {
+    g.clearRect(0, 0, W, H);
+    for (const p of P) {
+      p.t += .004 * p.z; p.a += p.v * 20;
+      let x = ((p.x + Math.sin(p.t) * .03) * W), y = (((p.y + p.t * .012 * p.z) % 1.1) * H - sy * dpr * .25 * p.z);
+      y = ((y % (H * 1.1)) + H * 1.1) % (H * 1.1) - H * .05;
+      const dx = x - mx, dy = y - my, d = Math.hypot(dx, dy), push = d < 220 * dpr ? (1 - d / (220 * dpr)) * 60 * dpr : 0;
+      if (push) { x += dx / d * push; y += dy / d * push; }
+      const r = (10 + p.z * 22) * dpr;
+      g.save(); g.translate(x, y); g.rotate(p.a); g.globalAlpha = .1 + p.z * .16 + (push ? .2 : 0); g.strokeStyle = g.fillStyle = p.c; g.lineWidth = 2.2 * dpr;
+      g.beginPath();
+      if (p.s === 'c') { g.arc(0, 0, r * .6, 0, 6.283); g.fill(); }
+      else if (p.s === 'r') { g.roundRect(-r * .6, -r * .6, r * 1.2, r * 1.2, r * .22); g.stroke(); }
+      else if (p.s === 'o') { g.arc(0, 0, r * .7, 0, 6.283); g.stroke(); g.beginPath(); g.arc(0, 0, r * .35, 0, 6.283); g.stroke(); }
+      else if (p.s === 'x') { g.moveTo(-r * .6, -r * .6); g.lineTo(r * .6, r * .6); g.moveTo(r * .6, -r * .6); g.lineTo(-r * .6, r * .6); g.stroke(); }
+      else { g.moveTo(0, -r * .7); g.lineTo(r * .65, r * .5); g.lineTo(-r * .65, r * .5); g.closePath(); g.fill(); }
+      g.restore();
+    }
+    raf = reduce ? 0 : requestAnimationFrame(draw);
+  };
+  draw();
+  document.addEventListener('visibilitychange', () => { cancelAnimationFrame(raf); if (!document.hidden && !reduce) raf = requestAnimationFrame(draw); });
 }
 // live presence + public rooms (best effort; works without a backend)
 Lobby.mount(document.getElementById('lobbyHome'), { limit: 5, empty: '공개 방을 열면 여기에 보여요' });
