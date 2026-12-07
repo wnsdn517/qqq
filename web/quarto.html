@@ -97,10 +97,11 @@
         <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
       <div class="row setup-only" id="firstRow"><span class="lbl">선공</span>
         <div class="seg" id="firstSeg"><button data-v="1">내가 먼저</button><button data-v="-1">AI가 먼저</button></div></div>
-      <div class="row setup-only"><label class="chk"><input type="checkbox" id="variantChk"> 2x2 정사각형도 한 줄로 인정 (변형)</label></div>
+      <div class="row setup-only" id="variantRow"><label class="chk"><input type="checkbox" id="variantChk"> 2x2 정사각형도 한 줄로 인정 (변형)</label></div>
       <p class="setup-note setup-only" id="setupNote" hidden></p>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
+    <div id="onlineSlot"></div>
     <section class="panel moves" aria-label="수 기록">
       <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
       <ol class="moves-list" id="moveList"></ol>
@@ -378,6 +379,7 @@ let view = null;       // history view: { acts, first, variant, n, replay }
 let asking = false, notice = '';
 let thinking = false, aiBusy = false, reqId = 0, lastReq = null, onAiReply = () => {};
 let worker = null;
+let online = 1, loading = false;   // online: my colour in the room; loading: a sync replays moves (not saved again)
 
 // AI worker: built from the engine source so the page never blocks
 function makeWorker() {
@@ -395,30 +397,35 @@ function cur() {
   if (view) return E.replay(view.acts, view.n, view.first, view.variant);
   return E.replay(actions, actions.length, started ? gameFirst : firstGiver, gameVariant);
 }
-const isMine = S => started && !S.over && !view && (mode === 'local' || S.turn === 1);
+const isMine = S => started && !S.over && !view && (mode === 'local' || S.turn === (mode === 'online' ? online : 1));
 const liveState = () => E.replay(actions, actions.length, gameFirst, gameVariant);
 
 // ---------- actions ----------
-function commit(a) {
-  if (view || !started) return;
-  const S0 = liveState();
-  if (!E.legal(S0, a)) return;
+// append one action to the live game if it is legal (the page's own state; online sync uses the same path)
+function apply(a) {
+  if (!E.legal(liveState(), a)) return false;
   actions.push(a);
   const S = liveState();
-  if (S.over && !saved) { saved = true; saveRecord(S); }
+  if (S.over && !saved && !loading) { saved = true; saveRecord(S); }
+  return true;
+}
+function commit(a) {
+  if (view || !started) return;
+  if (!apply(a)) return;
+  if (mode === 'online') Online.sent(a);   // after the move is in the list: its index is the list length - 1
   render(a >= 16 ? a - 16 : -1);
   maybeAi();
 }
 function saveRecord(S) {
-  const local = mode === 'local';
-  const result = S.winner === 0 ? 'draw' : local ? (S.winner === 1 ? 'p1' : 'p2') : (S.winner === 1 ? 'win' : 'loss');
+  const local = mode === 'local', you = mode === 'online' ? online : 1;
+  const result = S.winner === 0 ? 'draw' : local ? (S.winner === 1 ? 'p1' : 'p2') : (S.winner === you ? 'win' : 'loss');
   const rec = Records.save({
-    game: 'quarto', mode, level: local ? null : level, you: local ? null : 1,
+    game: 'quarto', mode, level: mode === 'ai' ? level : null, you: local ? null : you,
     result, reason: S.winner ? 'line' : 'full',
     moveCount: actions.length, moves: actions.slice(), first: gameFirst, variant: gameVariant,
     durationSec: Math.round((Date.now() - gameStart) / 1000),
   });
-  if (!local) { Stats.record('quarto', level, S.winner === 0 ? 'draw' : S.winner === 1 ? 'win' : 'loss'); $('levelStat').textContent = Stats.levelLine('quarto', level); }
+  if (mode === 'ai') { Stats.record('quarto', level, S.winner === 0 ? 'draw' : S.winner === 1 ? 'win' : 'loss'); $('levelStat').textContent = Stats.levelLine('quarto', level); }
   if (rec) renderRecords();
 }
 
@@ -538,16 +545,21 @@ function drawStatus(S) {
     addBtn(b, '새 게임', () => { const f = askThen; asking = false; f(); }, true);
     return;
   }
+  if (mode === 'online' && !S.over && !window.Online?.connected) { t.textContent = window.Online?.status || '방을 만들거나 코드로 참가하세요'; return; }
   if (!started) { t.textContent = notice || ''; return; }
   if (S.over) {
     t.textContent = S.winner === 0 ? '무승부 · 칸이 모두 찼어요'
       : mode === 'ai' ? (S.winner === 1 ? '이겼어요! 퀴아토' : 'AI 승리 · 퀴아토')
+      : mode === 'online' ? (S.winner === online ? '이겼어요! 퀴아토' : '상대 승리 · 퀴아토')
       : `${seatName(S.winner)} 승리 · 퀴아토`;
-    addBtn(b, '다시 하기', () => toSetup(), true);
+    if (mode === 'online' && notice) t.textContent += ' · ' + notice;   // rematch asks stay visible after the game
+    addBtn(b, mode === 'online' ? '새 게임' : '다시 하기', () => mode === 'online' ? Online.requestRematch() : toSetup(), true);
     return;
   }
+  if (mode === 'online' && notice) { t.textContent = notice; return; }
   const who = mode === 'local' ? seatName(S.turn) + ' · ' : '';
   if (isMine(S)) t.textContent = who + (S.phase === 'give' ? '상대에게 줄 조각을 고르세요' : '조각을 놓을 칸을 고르세요');
+  else if (mode === 'online') t.textContent = S.phase === 'give' ? '상대가 줄 조각을 고르는 중' : '상대가 조각을 놓는 중';
   else if (thinking) t.textContent = 'AI가 생각하는 중';
   else t.textContent = S.phase === 'give' ? 'AI가 줄 조각을 고르는 중' : 'AI가 조각을 놓는 중';
 }
@@ -557,8 +569,8 @@ function drawBars(S) {
     const active = started && !view && !S.over && S.turn === s;
     bar.className = 'seat-bar ' + (s === 1 ? 'blk' : 'wht') + (active ? ' active' : '') + (S.over && S.winner === s ? ' won' : '')
       + (thinking && mode === 'ai' && s === -1 && !view ? ' thinking' : '');
-    $('name' + key).textContent = mode === 'local' ? seatName(s) : (s === 1 ? '나' : 'AI');
-    const sub = $('sub' + key); sub.hidden = mode === 'local' || s === 1; sub.textContent = s === -1 ? LEVEL_NAME[level] : '';
+    $('name' + key).textContent = mode === 'local' ? seatName(s) : mode === 'online' ? (s === online ? '나' : '상대') : (s === 1 ? '나' : 'AI');
+    const sub = $('sub' + key); sub.hidden = mode !== 'ai' || s === 1; sub.textContent = mode === 'ai' && s === -1 ? LEVEL_NAME[level] : '';
     let st = '';
     if (S.over && !view) st = S.winner === s ? '승리' : '';
     else if (active) st = s === -1 && thinking ? '생각 중' : '차례';
@@ -626,7 +638,7 @@ function openFromHash() {
 function newGame() {
   view = null; asking = false; notice = '';
   actions = []; started = true; saved = false; gameStart = Date.now();
-  gameFirst = mode === 'ai' ? firstGiver : 1; gameVariant = variant;
+  gameFirst = mode === 'ai' ? firstGiver : 1; gameVariant = mode === 'online' ? false : variant;
   reqId++; aiBusy = false; thinking = false;
   document.body.classList.remove('setup');
   render();
@@ -657,9 +669,11 @@ function syncControls() {
   for (const b of $('firstSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === firstGiver);
   $('levelStat').textContent = Stats.levelLine('quarto', level);
   $('variantChk').checked = variant;
+  $('startBtn').hidden = mode === 'online';   // online: the lobby is the setup
+  $('variantRow').hidden = mode === 'online';
 }
 
-$('newBtn').onclick = () => askNew(toSetup);
+$('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew(toSetup);
 $('startBtn').onclick = startNew;
 $('tabAi').onclick = () => setMode('ai');
 $('tabLocal').onclick = () => setMode('local');
@@ -708,6 +722,33 @@ addEventListener('hashchange', () => { if (!openFromHash() && view && view.repla
 syncControls();
 renderRecords();
 if (!openFromHash()) render();   // the page opens on the settings card, behind which the empty board shows
+</script>
+<script src="../online.js"></script>
+<script>
+Online.mount({
+  turn: () => (!started || liveState().over ? null : liveState().turn),
+  id: 'quarto', colors: [1, -1], colorName: seatName,
+  // replay the actions on a separate state (the page's live game is untouched): each action is made by the side to move,
+  // and the list is refused (null) if an action is not legal at its point or is not an integer
+  sides(list) {
+    const first = gameFirst, variant = gameVariant, acts = [], out = [];
+    for (const a of list) {
+      const S = E.replay(acts, acts.length, first, variant);
+      if (!Number.isInteger(a) || !E.legal(S, a)) return null;
+      out.push(S.turn); acts.push(a);
+    }
+    return out;
+  },
+  // online mode: the room's game starts fresh with me on colour c (the lobby card while no room is joined)
+  enter(c, lobby) { mode = 'online'; online = c; syncControls(); if (lobby) toSetup(); else newGame(); },
+  load(ms) { loading = true; try { newGame(); for (const m of ms) apply(m); } finally { loading = false; } render(); },
+  // the other side's action (my own actions go through commit): refused when it is my turn
+  play(m) { exitView(); if (!started || liveState().turn === online) return false; if (!apply(m)) return false; render(m >= 16 ? m - 16 : -1); return true; },
+  moves: () => actions.slice(),
+  notice(t) { notice = t; render(); },
+});
+// keep the status line in step with the connection (not while a history view is open: its buttons must stay clickable)
+setInterval(() => { if (mode === 'online' && !view) drawStatus(cur()); }, 1000);
 </script>
 </body>
 </html>
