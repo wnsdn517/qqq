@@ -321,11 +321,12 @@
         const all = [{ n: nick }, ...people.values()].filter(p => p && p.n);
         // Rebuild only when the people themselves change, so the pop-in
         // animation plays for arrivals instead of on every heartbeat.
-        const key = all.length + '\u0001' + all.slice(0, 5).map(p => p.n).join('\u0001');
+        const SHOW = 10;
+        const key = all.length + '' + all.slice(0, SHOW).map(p => p.n).join('');
         if (box.dataset.sig !== key) {
           box.dataset.sig = key;
-          box.innerHTML = all.slice(0, 5).map(p => `<i class="lobby-avatar" style="--c:${colorFor(p.n)}" title="${esc(p.n)}">${esc(first(p.n))}</i>`).join('') +
-            (all.length > 5 ? `<i class="lobby-avatar more">+${all.length - 5}</i>` : '');
+          box.innerHTML = all.slice(0, SHOW).map((p, i) => `<span class="lobby-who" title="${esc(p.n)}"><i class="lobby-avatar" style="--c:${colorFor(p.n)}">${esc(first(p.n))}</i>${esc(p.n)}${i === 0 ? '<em>나</em>' : ''}</span>`).join('') +
+            (all.length > SHOW ? `<span class="lobby-more">외 ${all.length - SHOW}명</span>` : '');
         }
       }
     }
