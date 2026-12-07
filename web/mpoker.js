@@ -152,7 +152,25 @@
     const D = { me, n, size, ready: false, owner: new Array(size).fill('pile'), top: 0, hand: new Map(), shown: new Map() };
     let k1 = null, kj = null, u = null, cheated = false, myAudit = false;
     const heard = Array.from({ length: size }, () => new Map());      // position -> party -> key (from draw / show broadcasts)
-    const audits = new Map(), early_ = new Map();
+    const audits = new Map(), early_ = new Map(), xf_ = new Map(), gk_ = new Map();
+    function startOpen(j) {
+      D.owner[j] = 'open'; D.top++; heard[j].set(me, kj[j]);
+      send({ k: 'key', j, v: hex(kj[j]) });
+      const e = early_.get(j); if (e) { early_.delete(j); for (const [q, v] of e) handle(q, { k: 'key', j, v }); }
+      if (heard[j].size === n) finishOpen(j);
+    }
+    function finishOpen(j) {
+      const c = read(j);
+      if (c === null) return cheat('a wrong key was sent');
+      D.owner[j] = 'table'; D.shown.set(j, c); D.onShow && D.onShow(j, c, 'deck');
+    }
+    function tryGive(j) {
+      const g = gk_.get(j); if (!xf_.get(j) || !g) return;
+      xf_.delete(j); gk_.delete(j);
+      const c = read(j, new Map([[g.from, g.v]]));
+      if (c === null || c === undefined) return cheat('a wrong key was sent');
+      D.hand.set(j, c); D.onCard && D.onCard(j, c, g.from);
+    }
     const cheat = why => { if (cheated) return; cheated = true; D.cheat = why; D.onCheat && D.onCheat(why); };
     const decode = v => dec.has(hex(v)) ? dec.get(hex(v)) : null;
     const list = a => { if (!Array.isArray(a) || a.length !== size) throw new Error('bad deck'); return a.map(unhex); };
@@ -206,6 +224,7 @@
         }
         if (heard[j].has(from)) return cheat('key sent twice');
         heard[j].set(from, unhex(m.v));
+        if (D.owner[j] === 'open' && heard[j].size === n) return finishOpen(j);
         if (D.owner[j] === me && D.asked && D.asked.j === j && heard[j].size === n - 1) {
           const c = read(j); D.asked = null;
           if (c === null) return cheat('a wrong key was sent');
@@ -221,6 +240,24 @@
         if (c === null) return cheat('shown card is not a real card');
         D.owner[j] = 'table'; D.shown.set(j, c); return D.onShow && D.onShow(j, c, from);
       }
+      if (m.k === 'open') {                                           // the next card goes face up for everybody
+        const j = m.j;
+        if (!Number.isInteger(j) || j !== D.top || D.owner[j] !== 'pile') return cheat('open of a card that is not next');
+        if (opt.allow && !opt.allow(j, 'open')) return cheat('open not allowed by the rules');
+        return startOpen(j);
+      }
+      if (m.k === 'xfer') {                                           // `from` hands its card j to party `to` (the key goes to `to` alone)
+        const j = m.j, to = m.to;
+        if (!Number.isInteger(j) || D.owner[j] !== from || !Number.isInteger(to) || to < 0 || to >= n || to === from) return cheat('bad transfer');
+        if (opt.allowGive && !opt.allowGive(j, from, to)) return cheat('transfer not allowed by the rules');
+        D.owner[j] = to;
+        if (to === me) { xf_.set(j, true); tryGive(j); }
+        return;
+      }
+      if (m.k === 'give') {                                           // private: the key that completes a transferred card
+        const j = m.j; if (!Number.isInteger(j) || j < 0 || j >= size) return cheat('bad give');
+        gk_.set(j, { from, v: unhex(m.v) }); return tryGive(j);
+      }
       if (m.k === 'audit') {
         if (!Array.isArray(m.keys) || m.keys.length !== size || audits.has(from)) return cheat('bad audit');
         audits.set(from, m.keys.map(unhex)); return finish();
@@ -235,6 +272,17 @@
       if (!D.hand.has(j) || D.owner[j] !== me) return false;
       D.owner[j] = 'table'; D.shown.set(j, D.hand.get(j)); D.hand.delete(j);
       send({ k: 'show', j, v: hex(kj[j]) }); return true;
+    };
+    // turn the next undealt card face up for everybody (e.g. flop, starter card): every party answers with its key
+    D.open = () => {
+      if (!D.ready || D.asked || D.top >= size) return false;
+      const j = D.top; send({ k: 'open', j }); startOpen(j); return true;
+    };
+    // hand my card j to party `to` (pass 3 cards in Hearts, a pick in Old Maid): only `to` gets the key
+    D.give = (j, to) => {
+      if (!D.hand.has(j) || D.owner[j] !== me || to === me) return false;
+      D.hand.delete(j); D.owner[j] = to;
+      send({ k: 'xfer', j, to }); send({ k: 'give', j, v: hex(kj[j]) }, to); return true;
     };
     D.audit = () => { if (myAudit || !D.ready) return; myAudit = true; audits.set(me, kj.slice()); send({ k: 'audit', keys: kj.map(hex) }); finish(); };
     function finish() {

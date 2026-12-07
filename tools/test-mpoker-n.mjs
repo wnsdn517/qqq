@@ -44,4 +44,23 @@ for (const n of [2, 3, 4]) {
   const { P, pump, cheats } = game(3, 8, { tamper: (i, m) => { if (m.k === 'key' && i === 1) { m = JSON.parse(JSON.stringify(m)); m.v = '12345'; return m; } } });
   P[0].start(); pump(); P[2].draw(); pump(); ok(cheats.some(c => c.startsWith('2:')), 'wrong key caught by the drawer');
 }
+// open (public draw) and give (private transfer)
+for (const n of [3, 4]) {
+  const { P, pump, cheats } = game(n, 20);
+  P[0].start(); pump();
+  const seen = P.map(() => []); P.forEach((p, i) => p.onShow = (j, c, by) => seen[i].push([c, by]));
+  P[2 % n].open(); pump();
+  ok(seen.every(s => s.length === 1 && s[0][1] === 'deck') && new Set(seen.map(s => s[0][0])).size === 1, n + 'p open: all see the same card');
+  const got = P.map(() => []); P.forEach((p, i) => p.onCard = (j, c, by) => got[i].push([c, by]));
+  for (let i = 0; i < n; i++) { P[i].draw(); pump(); }
+  const j = [...P[0].hand.keys()][0], c = P[0].hand.get(j), to = 1;
+  ok(P[0].give(j, to), 'give ok'); pump();
+  ok(P[to].hand.get(j) === c, n + 'p receiver reads exactly the given card');
+  ok(!P[0].hand.has(j), 'giver no longer holds it');
+  for (let i = 2; i < n; i++) ok(![...P[i].hand.values()].includes(c) && !P[i].shown.size === false || ![...P[i].hand.values()].includes(c), 'bystander does not hold the given card');
+  ok(!P[to].give(j, 0) === false, 'receiver can pass it on'); pump();
+  ok(P[0].hand.get(j) === c, 'and it arrives back');
+  P.forEach(p => p.audit()); pump();
+  ok(P.every(p => p.auditOk) && !cheats.length, n + 'p audit after open/give: ' + cheats.join('|'));
+}
 console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
