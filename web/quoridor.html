@@ -93,6 +93,8 @@
 .howto svg { width: 100%; height: auto; display: block; background: var(--groove); border-radius: var(--r-lg); }
 .howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
 .howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
+.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
+#howtoBoard { cursor: pointer; }
 .howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
 .howto-dots { display: flex; gap: 6px; justify-content: center; }
 .howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
@@ -215,9 +217,9 @@ body.recording #status { order: 2; }
       <div class="howto">
         <div class="howto-top"><b id="howtoStep">1 / 6</b></div>
         <svg id="howtoBoard" viewBox="0 0 284 284" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p></div>
+        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
         <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn primary" id="howtoNext">다음</button></div>
+        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
       </div>
     </details>
   </aside>
@@ -2060,24 +2062,55 @@ body.recording #status { order: 2; }
     const W = (r,c,o,extra) => ({r,c,o,...extra});
     const steps = [
       {t:'목표', x:'내 말(파랑)을 맞은편 끝줄까지 먼저 보내면 이겨요. 상대(빨강)는 반대로 내 쪽 끝줄이 목표예요.',
-       f:[{p:[[4,2],[0,2]], goal:1},{p:[[3,2],[0,2]], goal:1},{p:[[3,2],[1,2]], goal:1},{p:[[2,2],[1,2]], goal:1},{p:[[2,3],[1,2]], goal:1},{p:[[1,3],[1,2]], goal:1},{p:[[1,3],[1,1]], goal:1},{p:[[0,3],[1,1]], goal:1, win:1}]},
+       f:[{c:'시작: 파랑은 아래, 빨강은 위', p:[[4,2],[0,2]], goal:1},
+          {c:'파랑이 위로 한 칸', p:[[3,2],[0,2]], goal:1},
+          {c:'빨강이 아래로 한 칸', p:[[3,2],[1,2]], goal:1},
+          {c:'파랑이 계속 위로', p:[[2,2],[1,2]], goal:1},
+          {c:'파랑이 오른쪽으로 비껴감', p:[[2,3],[1,2]], goal:1},
+          {c:'파랑이 위로 한 칸', p:[[1,3],[1,2]], goal:1},
+          {c:'빨강도 옆으로 한 칸', p:[[1,3],[1,1]], goal:1},
+          {c:'파랑이 맨 위 끝줄에 도착하면 승리', p:[[0,3],[1,1]], goal:1, win:1}]},
       {t:'이동', x:'차례마다 말을 상하좌우로 한 칸 움직여요. 갈 수 있는 칸에 점이 표시돼요.',
-       f:[{p:[[3,2],[0,2]], d:[[2,2],[4,2],[3,1],[3,3]]},{p:[[3,2],[0,2]], d:[[2,2],[4,2],[3,1],[3,3]], tap:[2,2]},{p:[[2,2],[0,2]]},{p:[[2,2],[0,2]], d:[[1,2],[3,2],[2,1],[2,3]]},{p:[[2,2],[0,2]], d:[[1,2],[3,2],[2,1],[2,3]], tap:[2,1]},{p:[[2,1],[0,2]]}]},
+       f:[{c:'갈 수 있는 칸에 점이 표시돼요', p:[[3,2],[0,2]], d:[[2,2],[4,2],[3,1],[3,3]]},
+          {c:'가고 싶은 칸을 탭', p:[[3,2],[0,2]], d:[[2,2],[4,2],[3,1],[3,3]], tap:[2,2]},
+          {c:'말이 그 칸으로 이동', p:[[2,2],[0,2]]},
+          {c:'다음 차례도 같은 방식으로', p:[[2,2],[0,2]], d:[[1,2],[3,2],[2,1],[2,3]]},
+          {c:'옆 칸을 탭', p:[[2,2],[0,2]], d:[[1,2],[3,2],[2,1],[2,3]], tap:[2,1]},
+          {c:'이동 완료. 이제 상대 차례예요', p:[[2,1],[0,2]]}]},
       {t:'벽 놓기', x:'이동 대신 두 칸 길이의 벽을 하나 놓을 수 있어요. 각자 10개. 상대를 돌아가게 만드세요.',
-       f:[{p:[[4,2],[1,2]], w:[]},{p:[[4,2],[1,2]], w:[W(1,1,'H',{ghost:1})]},{p:[[4,2],[1,2]], w:[W(1,1,'H')]},{p:[[4,2],[1,2]], w:[W(1,1,'H')], path:[[1,2],[1,3],[2,3]]},{p:[[4,2],[1,3]], w:[W(1,1,'H')]},{p:[[4,2],[2,3]], w:[W(1,1,'H')]}]},
+       f:[{c:'이동 대신 벽을 놓을 수 있어요', p:[[4,2],[1,2]], w:[]},
+          {c:'놓일 자리가 미리 보여요 (흐림)', p:[[4,2],[1,2]], w:[W(1,1,'H',{ghost:1})]},
+          {c:'벽 설치: 두 칸 길이, 각자 10개', p:[[4,2],[1,2]], w:[W(1,1,'H')]},
+          {c:'빨강은 벽을 돌아서 가야 해요', p:[[4,2],[1,2]], w:[W(1,1,'H')], path:[[1,2],[1,3],[2,3]]},
+          {c:'빨강이 벽 옆으로 빠져나가는 중', p:[[4,2],[1,3]], w:[W(1,1,'H')]},
+          {c:'벽을 돌아 목표 쪽으로 전진', p:[[4,2],[2,3]], w:[W(1,1,'H')]}]},
       {t:'완전히 막기는 금지', x:'어느 쪽이든 목표로 가는 길이 하나는 남아 있어야 해요. 길을 끊는 벽은 놓을 수 없어요.',
-       f:[{p:[[4,2],[0,2]], w:[W(2,0,'H'),W(2,2,'H'),W(1,3,'H')]},{p:[[4,2],[0,2]], w:[W(2,0,'H'),W(2,2,'H'),W(1,3,'H'),W(2,3,'V',{ghost:1})]},{p:[[4,2],[0,2]], w:[W(2,0,'H'),W(2,2,'H'),W(1,3,'H'),W(2,3,'V',{bad:1})], no:[2,3]},{p:[[4,2],[0,2]], w:[W(2,0,'H'),W(2,2,'H'),W(1,3,'H')], path:[[0,3],[0,4],[1,4]]}]},
+       f:[{c:'벽이 세 개 놓여 있어요', p:[[4,2],[0,2]], w:[W(2,0,'H'),W(2,2,'H'),W(1,3,'H')]},
+          {c:'여기에 세로 벽을 놓아 볼게요 (흐림)', p:[[4,2],[0,2]], w:[W(2,0,'H'),W(2,2,'H'),W(1,3,'H'),W(2,3,'V',{ghost:1})]},
+          {c:'빨강의 길이 전부 막히면 놓을 수 없어요 (✕)', p:[[4,2],[0,2]], w:[W(2,0,'H'),W(2,2,'H'),W(1,3,'H'),W(2,3,'V',{bad:1})], no:[2,3]},
+          {c:'돌아가는 길이 하나라도 남으면 허용', p:[[4,2],[0,2]], w:[W(2,0,'H'),W(2,2,'H'),W(1,3,'H')], path:[[0,3],[0,4],[1,4]]}]},
       {t:'뛰어넘기', x:'상대 말과 마주 보면 그 말을 뛰어넘을 수 있어요. 뒤가 벽이면 대각선으로 비켜 갈 수 있어요.',
-       f:[{p:[[3,2],[2,2]], d:[[1,2],[4,2],[3,1],[3,3]]},{p:[[3,2],[2,2]], d:[[1,2]], tap:[1,2]},{p:[[1,2],[2,2]]},{p:[[3,2],[2,2]], w:[W(1,1,'H')]},{p:[[3,2],[2,2]], w:[W(1,1,'H')], d:[[2,1],[2,3]]},{p:[[2,3],[2,2]], w:[W(1,1,'H')]}]},
+       f:[{c:'빨강 바로 뒤 칸으로 뛰어넘을 수 있어요', p:[[3,2],[2,2]], d:[[1,2],[4,2],[3,1],[3,3]]},
+          {c:'넘어갈 칸을 탭', p:[[3,2],[2,2]], d:[[1,2]], tap:[1,2]},
+          {c:'뛰어넘기 완료', p:[[1,2],[2,2]]},
+          {c:'뒤가 벽이면 뛰어넘을 수 없어요', p:[[3,2],[2,2]], w:[W(1,1,'H')]},
+          {c:'대신 옆 칸으로 비껴갈 수 있어요', p:[[3,2],[2,2]], w:[W(1,1,'H')], d:[[2,1],[2,3]]},
+          {c:'대각선으로 비껴 이동', p:[[2,3],[2,2]], w:[W(1,1,'H')]}]},
       {t:'조작', x:'칸 한가운데를 탭하면 이동. 칸 사이 홈을 탭하면 벽 미리보기, 같은 자리를 한 번 더 탭하면 설치돼요.',
-       f:[{p:[[4,2],[0,2]], d:[[3,2],[4,1],[4,3]]},{p:[[4,2],[0,2]], w:[], tap:[1.5,1.6]},{p:[[4,2],[0,2]], w:[W(1,1,'H',{ghost:1})]},{p:[[4,2],[0,2]], w:[W(1,1,'H',{ghost:1})], tap:[1.5,1.6]},{p:[[4,2],[0,2]], w:[W(1,1,'H')]},{p:[[4,2],[0,2]], w:[W(1,1,'H')]}]},
+       f:[{c:'칸 한가운데를 탭: 이동', p:[[4,2],[0,2]], d:[[3,2],[4,1],[4,3]]},
+          {c:'칸 사이 홈을 탭: 벽 미리보기', p:[[4,2],[0,2]], w:[], tap:[1.5,1.6]},
+          {c:'미리보기 상태 (흐림)', p:[[4,2],[0,2]], w:[W(1,1,'H',{ghost:1})]},
+          {c:'같은 자리를 한 번 더 탭', p:[[4,2],[0,2]], w:[W(1,1,'H',{ghost:1})], tap:[1.5,1.6]},
+          {c:'벽이 설치되고 상대 차례로 넘어가요', p:[[4,2],[0,2]], w:[W(1,1,'H')]},
+          {c:'설치 완료', p:[[4,2],[0,2]], w:[W(1,1,'H')]}]},
     ];
-    let step = 0, frame = 0, timer = null;
+    let step = 0, frame = 0, timer = null, playing = true;
     const dots = document.getElementById('howtoDots');
     steps.forEach(() => dots.appendChild(document.createElement('i')));
 
     function draw(){
       const st = steps[step], fr = st.f[frame];
+      document.getElementById('howtoCap').textContent = fr.c || '';
       hsvg.textContent = '';
       for(let r=0;r<N;r++) for(let c=0;c<N;c++) el('rect', {x:O+c*S, y:O+r*S, width:C, height:C, rx:8, fill:'var(--tile)'});
       el('rect', {x:O+4, y:O-10, width:N*S-G-8, height:3, rx:1.5, fill:'var(--p2)'});
@@ -2110,23 +2143,31 @@ body.recording #status { order: 2; }
       [...dots.children].forEach((d,i) => d.classList.toggle('on', i===step));
       document.getElementById('howtoPrev').disabled = step===0;
       document.getElementById('howtoNext').textContent = step===steps.length-1 ? '시작하기' : '다음';
-      frame = 0; draw();
-      clearInterval(timer);
-      timer = setInterval(() => {
-        const prev = steps[step].f[frame].p;
-        frame = (frame + 1) % steps[step].f.length;
-        draw();
-        const gs = hsvg.querySelectorAll('.hp'), cur = steps[step].f[frame].p;
-        if(frame===0) return;
-        gs.forEach((g,i) => { g.style.transition = 'none'; g.style.transform = `translate(${cx(prev[i][1])}px,${cy(prev[i][0])}px)`; });
-        hsvg.getBoundingClientRect();
-        gs.forEach((g,i) => { g.style.transition = ''; g.style.transform = `translate(${cx(cur[i][1])}px,${cy(cur[i][0])}px)`; });
-      }, 1100);
+      frame = 0; draw(); arm();
     }
+    // move to the next frame; pawns glide from the previous frame's spots
+    function go(){
+      const prev = steps[step].f[frame].p;
+      frame = (frame + 1) % steps[step].f.length;
+      draw();
+      const gs = hsvg.querySelectorAll('.hp'), cur = steps[step].f[frame].p;
+      if(frame===0) return;
+      gs.forEach((g,i) => { g.style.transition = 'none'; g.style.transform = `translate(${cx(prev[i][1])}px,${cy(prev[i][0])}px)`; });
+      hsvg.getBoundingClientRect();
+      gs.forEach((g,i) => { g.style.transition = ''; g.style.transform = `translate(${cx(cur[i][1])}px,${cy(cur[i][0])}px)`; });
+    }
+    function arm(){
+      clearInterval(timer); timer = null;
+      if(playing) timer = setInterval(go, 1600);
+      document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
+    }
+    document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
+    // a tap on the mini board steps one frame and pauses, so each frame can be read
+    hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
     // the carousel runs only while the 게임 방법 panel is open
     help.addEventListener('toggle', () => {
       if(help.open){ step = 0; show(); return; }
-      clearInterval(timer); try{ localStorage.setItem('qqq-howto-seen','1'); }catch(e){}
+      clearInterval(timer); timer = null; try{ localStorage.setItem('qqq-howto-seen','1'); }catch(e){}
     });
     document.getElementById('howtoPrev').addEventListener('click', () => { if(step>0){ step--; show(); } });
     document.getElementById('howtoNext').addEventListener('click', () => { if(step < steps.length-1){ step++; show(); } else help.open = false; });
