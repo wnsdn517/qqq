@@ -87,7 +87,7 @@
         act: (a, seat) => sendAct(a, seat === undefined ? me : seat),
         mp: (tag, size, c) => makeDeck(tag, size, c || {}),
         finish: result => finishAll(result),
-        rand: Math.random, say: t => T.onSay && T.onSay(t),
+        rand: Math.random, fast: !!cfg.fast, say: t => T.onSay && T.onSay(t),
       };
       ctrl = game.create(env);
       later(() => ctrl.start());
@@ -97,10 +97,13 @@
     function sendAct(a, seat) {
       if (isHost) {
         if (seat !== 0 && !env.aiSeats.includes(seat)) return;       // the host acts for itself and for its AI seats only
-        const s = ++seq, m = { t: 'a', s, from: seat, a };
-        for (const [, l] of links) l.send(m);
-        deliver(s, seat, a);
+        stamp(seat, a);
       } else if (up) up.send({ t: 'act', a });
+    }
+    function stamp(seat, a) {                                          // host: number an action and send it to everybody, itself included
+      const s = ++seq, m = { t: 'a', s, from: seat, a };
+      for (const [, l] of links) l.send(m);
+      deliver(s, seat, a);
     }
     function deliver(s, from, a) {
       pendingA.set(s, [from, a]);
@@ -125,6 +128,7 @@
           allowGive: c.allowGive,
         });
         D.onCheat = why => { T.cheat = { tag, seat, why }; if (T.onCheat) T.onCheat(tag, seat, why); };
+        D.onAudit = (okk, why) => { if (T.onAudit) T.onAudit(tag, seat, okk, why); };
         D.onReady = () => { if (++done === need) resolve({ of: s => rec.parties.get(s), tag, size }); };
         rec.parties.set(seat, D);
       }
@@ -172,7 +176,7 @@
             links.set(seat, link);
             link.send({ t: 'welcome', seat, room: T.room }); return bcastRoom();
           }
-          if (msg.t === 'act') return ended || T.room.phase !== 'play' ? 0 : sendAct(msg.a, seat);
+          if (msg.t === 'act') return ended || T.room.phase !== 'play' ? 0 : stamp(seat, msg.a);
           if (msg.t === 'mp') {
             const rec = tabs.get(msg.tag), from = seat, to = msg.to;
             if (!rec) { const q = early.get(msg.tag) || []; q.push([from, to, msg.m]); early.set(msg.tag, q); }
@@ -226,6 +230,50 @@
       return net;
     },
   };
-  const api = { Table, MemNet, host: (g, net, cfg) => Table(g, net, true, cfg), join: (g, net, cfg) => Table(g, net, false, cfg) };
+  // ---------- real network: PeerJS data channels, star around the host ----------
+  const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
+  const ICE = [
+    { urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+  ];
+  function loadPeer() {
+    if (root.Peer) return Promise.resolve();
+    return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = PEERJS_URL; s.onload = ok; s.onerror = () => bad(new Error('peerjs')); document.head.appendChild(s); });
+  }
+  const wrap = conn => {
+    const l = { onmsg: null, onclose: null, send: m => { try { if (conn.open) conn.send(m); } catch { } }, close: () => { try { conn.close(); } catch { } } };
+    conn.on('data', d => l.onmsg && l.onmsg(d)); conn.on('close', () => l.onclose && l.onclose()); conn.on('error', () => l.onclose && l.onclose());
+    return l;
+  };
+  const PREFIX = 'qqq-t1-';
+  const PeerNet = {
+    // host: resolves with the net once the code is registered at the broker (rejects when the code is taken)
+    async host(gameId, code, onState) {
+      await loadPeer();
+      const net = { onLink: null, peer: null, close() { try { net.peer.destroy(); } catch { } } };
+      await new Promise((ok, bad) => {
+        const peer = net.peer = new root.Peer(PREFIX + gameId + '-' + code, { config: { iceServers: ICE } });
+        peer.on('open', ok); peer.on('error', e => { if (e && e.type === 'unavailable-id') bad(new Error('taken')); else if (onState) onState(e); });
+        peer.on('connection', conn => { conn.on('open', () => net.onLink && net.onLink(wrap(conn))); });
+        peer.on('disconnected', () => { try { peer.reconnect(); } catch { } });
+      });
+      return net;
+    },
+    // guest: net.onLink fires when the host answered; onFail(reason) otherwise
+    async join(gameId, code, onFail) {
+      await loadPeer();
+      const net = { onLink: null, peer: null, close() { try { net.peer.destroy(); } catch { } } };
+      const peer = net.peer = new root.Peer(undefined, { config: { iceServers: ICE } });
+      peer.on('open', () => {
+        const conn = peer.connect(PREFIX + gameId + '-' + code, { reliable: true });
+        const t = setTimeout(() => onFail && onFail('timeout'), 15000);
+        conn.on('open', () => { clearTimeout(t); net.onLink && net.onLink(wrap(conn)); });
+        conn.on('error', () => { clearTimeout(t); onFail && onFail('error'); });
+      });
+      peer.on('error', e => onFail && onFail(e && e.type === 'peer-unavailable' ? 'nohost' : 'error'));
+      return net;
+    },
+  };
+  const api = { Table, MemNet, PeerNet, host: (g, net, cfg) => Table(g, net, true, cfg), join: (g, net, cfg) => Table(g, net, false, cfg) };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.CTable = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -117,6 +117,7 @@ body.setup .seats, body.setup #hand { display: none; }
           <button data-k="jack">J 건너뛰기</button><button data-k="queen">Q 방향 반대</button><button data-k="king">K 한 번 더</button>
         </div></div>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
+      <button class="btn big setup-only" id="onBtn">온라인으로 하기 (최대 5명, 빈 자리는 AI)</button>
     </section>
     <section class="panel moves" aria-label="진행 기록">
       <div class="moves-head"><h3>진행 기록</h3><span class="moves-count" id="moveCount"></span></div>
@@ -221,6 +222,10 @@ body.setup .seats, body.setup #hand { display: none; }
 </div>
 <svg id="defs" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>
 
+<script src="../mpoker.js"></script>
+<script src="../ctable.js"></script>
+<script src="../ctable-ui.js"></script>
+<script src="../onecard-online.js"></script>
 <script>
 /* BEGIN ENGINE */
 // Rules and AI only: no DOM, no timers. rand() supplies randomness (tests pass a seeded one).
@@ -265,7 +270,7 @@ function OneCardGame(rand) {
   const legalCards = p => S.hands[p].filter(id => legal(p, id));
 
   function refill() {
-    if (S.deck.length || !S.disc.length) return;
+    if (S.online || S.deck.length || !S.disc.length) return;       // online: the table recycles the discards through a new shared deck
     S.deck = shuffle(S.disc); S.disc = [];
   }
   function give(p, n, ev) {
@@ -309,6 +314,31 @@ function OneCardGame(rand) {
     S.deck.push(...skipped); shuffle(S.deck);
   }
 
+  // ----- online replica: unknown cards are tokens (id >= 1000), faces arrive later through the shared deck -----
+  // phase 'setup' until the first up-card is opened; the table burns non-plain openers instead of reshuffling them
+  function startOnline(n, opts, level, tokens, seatOf) {
+    const o = { ...DEFAULT_OPTS, ...(opts || {}) };
+    Object.assign(S, {
+      n, level: level || 'normal', opts: o, hands: Array.from({ length: n }, () => []), disc: [], top: -1, suit: -1, rank: -1,
+      pending: 0, power: 0, dir: 1, turn: 0, phase: 'setup', active: Array(n).fill(true), fin: [], elim: [], ranks: [], uno: -1, stall: 0, turnCount: 0, online: true,
+    });
+    S.deck = tokens.slice().reverse();                                  // pop() takes position 0 first
+    const per = n === 2 ? 7 : n === 3 ? 6 : 5, dealt = [];
+    for (let i = 0; i < n * per; i++) dealt.push(S.deck.pop());          // positions 0.. in order
+    // seats are rotated per client: local seat p holds what global seat seatOf(p) was dealt (position = round * n + global seat)
+    for (let r = 0; r < per; r++) for (let p = 0; p < n; p++) S.hands[p].push(dealt[r * n + seatOf(p)]);
+    return per;
+  }
+  const isPlain = id => id < 54 && !JOKER(id) && [2, 3, 4, 5, 7, 8, 9].includes(rk(id));
+  function burn(tok) { const i = S.deck.lastIndexOf(tok); if (i >= 0) S.deck.splice(i, 1); }
+  function setTop(id) { S.top = id; S.suit = st(id); S.rank = rk(id); S.phase = 'play'; }
+  // a token became a real card: swap it everywhere it can sit
+  function resolve(tok, id) {
+    for (const h of S.hands) { const i = h.indexOf(tok); if (i >= 0) { h[i] = id; sortHand(h); return true; } }
+    for (const a of [S.deck, S.disc]) { const i = a.indexOf(tok); if (i >= 0) { a[i] = id; return true; } }
+    if (S.top === tok) { S.top = id; return true; }
+    return false;
+  }
   // seat p plays card id (and the new suit for a 7). Returns the events it caused.
   function play(p, id, suit) {
     if (!legal(p, id)) throw new Error('illegal play');
@@ -344,7 +374,7 @@ function OneCardGame(rand) {
   // seat p draws: the whole stacked attack, or one card when nothing can be played
   function draw(p) {
     if (S.phase !== 'play' || S.turn !== p) throw new Error('not your turn');
-    if (S.pending === 0 && legalCards(p).length) throw new Error('you can play');
+    if (!S.online && S.pending === 0 && legalCards(p).length) throw new Error('you can play');
     const ev = [], n = S.pending || 1, wasAtk = S.pending > 0;
     S.uno = -1; S.turnCount++;
     S.pending = 0; S.power = 0;
@@ -432,7 +462,7 @@ function OneCardGame(rand) {
     if (S.uno === p && rand() < CALL[S.level]) { callUno(p); ev.push({ k: 'call', p }); }
     return ev;
   }
-  return { state: S, start, legal, legalCards, play, draw, callUno, catchUno, aiChoose, aiStep, power, stepFrom };
+  return { state: S, start, startOnline, isPlain, burn, setTop, resolve, legal, legalCards, play, draw, callUno, catchUno, aiChoose, aiStep, power, stepFrom };
 }
 /* END ENGINE */
 
@@ -471,7 +501,8 @@ let limit = +store.get('limit', '20'); if (![0, 15, 20].includes(limit)) limit =
 let rules = {};
 try { rules = JSON.parse(store.get('rules', '{}')) || {}; } catch { rules = {}; }
 for (const k of RULE_KEYS) rules[k] = rules[k] !== false;
-const B = OneCardGame(Math.random);
+const LOCAL = OneCardGame(Math.random);
+let B = LOCAL, online = null, ons = null;
 let started = false, asking = false, picking = -1, seq = 0, gameStart = 0, note = '', saved = false;
 let moves = [], seatEls = [], pileEls = [];
 
@@ -479,10 +510,10 @@ let moves = [], seatEls = [], pileEls = [];
 function step(ms, fn) { const s = seq; setTimeout(() => { if (s === seq) fn(); }, ms); }
 function bump() { seq++; }
 
-const nameOf = p => p === 0 ? '나' : AI_NAMES[p - 1];
+const nameOf = p => online ? (p === 0 ? '나' : (ons.seats[(p + ons.me) % ons.n].name || '?')) : p === 0 ? '나' : AI_NAMES[p - 1];
 const cardName = id => id === 52 ? '흑백 조커' : id === 53 ? '컬러 조커' : SUITS[Math.floor(id / 13)] + RN[id % 13];
 const redSuit = s => s === 1 || s === 2;
-const canHumanAct = () => started && !asking && picking < 0 && B.state.phase === 'play' && B.state.turn === 0;
+const canHumanAct = () => started && !asking && picking < 0 && B.state.phase === 'play' && B.state.turn === 0 && (!online || online.canAct());
 
 // ---------- cards (SVG symbols, built once) ----------
 function faceSymbol(id) {
@@ -574,8 +605,8 @@ function buildSeats() {
     el.className = 'seat-bar';
     el.style.setProperty('--c', AI_COLORS[p - 1]);
     el.innerHTML = '<span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span><div class="who"><span class="name"><span class="nm"></span><span class="sub"></span></span><span class="state"></span></div><div class="count">0</div>';
-    el.querySelector('.nm').textContent = AI_NAMES[p - 1];
-    el.querySelector('.sub').textContent = LEVEL_NAME[level];
+    el.querySelector('.nm').textContent = nameOf(p);
+    el.querySelector('.sub').textContent = online ? (ons.seats[(p + ons.me) % ons.n].k === 'ai' ? 'AI' : '') : LEVEL_NAME[level];
     box.appendChild(el);
     seatEls[p] = el;
   }
@@ -645,7 +676,7 @@ function renderHand() {
     b.style.setProperty('--y', (d * d * 9).toFixed(1) + 'px');
     b.style.setProperty('--r', (d * 4).toFixed(1) + 'deg');
     b.style.zIndex = i;
-    b.innerHTML = cardHTML(id, true);
+    b.innerHTML = cardHTML(id < 54 ? id : 0, id < 54);
     b.onclick = () => humanPlay(id);
     box.appendChild(b);
   });
@@ -667,7 +698,7 @@ function renderStatus() {
   if (S.phase === 'over') {
     const r = S.ranks.indexOf(0) + 1;
     t.textContent = r === 1 ? '이겼어요!' : `${r}등`;
-    addBtn('다시 하기', newGame, true);
+    addBtn(online ? '방으로' : '다시 하기', online ? leaveOnline : newGame, true);
     return;
   }
   if (picking >= 0) {
@@ -800,12 +831,16 @@ function aiTurn() {
 }
 function humanPlay(id) {
   if (!canHumanAct() || !B.legal(0, id)) return;
+  if (online) {
+    if (id % 13 === 6 && id < 52 && rules.seven) { picking = id; renderAll(); return; }
+    online.play(id, null); return;
+  }
   if (id % 13 === 6 && id < 52 && rules.seven) { picking = id; renderAll(); return; }
   doPlay(id, null);
 }
 function finishPick(suit) {
   const id = picking; picking = -1;
-  if (id >= 0 && canHumanAct()) doPlay(id, suit);
+  if (id >= 0 && canHumanAct()) { if (online) online.play(id, suit); else doPlay(id, suit); }
 }
 function doPlay(id, suit) {
   bump();
@@ -816,14 +851,17 @@ function humanDraw() {
   if (!canHumanAct()) return;
   const S = B.state;
   if (!S.pending && B.legalCards(0).length) return;
+  if (online) { online.draw(); return; }
   bump();
   applyEvents(B.draw(0));
   scheduleTurn();
 }
 function humanCall() {
+  if (online) { online.call(); return; }
   if (B.callUno(0)) { applyEvents([{ k: 'call', p: 0 }]); renderAll(); }
 }
 function humanCatch() {
+  if (online) { online.catchOne(); return; }
   if (!started || B.state.phase !== 'play') return;
   const ev = B.catchUno(0);
   if (ev.length) { applyEvents(ev); renderAll(); if (B.state.phase === 'over') { bump(); finish(); } }
@@ -850,6 +888,15 @@ function finish() {
 }
 // 새 게임 mid-game asks first (the dialog is fx.js's, driven by the status text)
 function askNew() {
+  if (online) {
+    if (B.state.phase === 'over') { leaveOnline(); return; }
+    asking = true;
+    $('statusText').textContent = '방을 나갈까요? 게임이 끝나요.';
+    $('statusBtns').textContent = '';
+    addBtn('취소', () => { asking = false; renderAll(); });
+    addBtn('나가기', () => { asking = false; leaveOnline(); }, true);
+    return;
+  }
   if (!started || B.state.phase === 'over') { toSetup(); return; }
   asking = true;
   $('statusText').textContent = '진행 중인 판을 버리고 새로 시작할까요?';
@@ -858,6 +905,39 @@ function askNew() {
   addBtn('새 게임', () => { asking = false; newGame(); }, true);
 }
 
+// ---------- online table (3+ seats, empty seats played by the host's AI) ----------
+function leaveOnline() {
+  CTableUI.leave(); online = null; ons = null; B = LOCAL; started = false; asking = false; picking = -1;
+  clearTable(); toSetup();
+}
+const hooks = {
+  begin(c) {
+    online = c; ons = { seats: c.env.seats, n: c.env.n, me: c.env.me }; B = c.B;
+    bump(); asking = false; picking = -1; note = ''; saved = false; started = true; gameStart = Date.now();
+    moves = []; $('moveList').textContent = ''; $('moveCount').textContent = '';
+    clearTable(); buildSeats(); document.body.classList.remove('setup'); renderAll();
+  },
+  events(ev) { applyEvents(ev); renderAll(); },
+  render() { if (online) renderAll(); },
+  top(id) { addPileCard(id); renderAll(); },
+  note(t) { showNote(t); },
+  cheat(why) { showNote('부정이 감지됐어요: ' + why); },
+  dropped(seat) { showNote(`${ons.seats[seat].name}님이 나가서 게임이 끝났어요`); },
+  over() {
+    if (saved) return; saved = true;
+    const place = B.state.ranks.indexOf(0) + 1;
+    Records.save({ game: 'onecard', mode: 'online', level: 'normal', you: 1, result: place === 1 ? 'win' : 'loss', reason: `${place}등`, moveCount: moves.length, moves: moves.slice(), durationSec: Math.round((Date.now() - gameStart) / 1000) });
+    renderAll(); renderRecords();
+  },
+};
+CTableUI.attach({
+  id: 'onecard', name: '원카드', min: 2, max: 5,
+  makeGame: h => OneCardOnline.game(OneCardGame, h),
+  opts: () => ({ ...rules, limit }),
+  hooks,
+  onStop() { if (online) { online = null; ons = null; B = LOCAL; started = false; clearTable(); toSetup(); } },
+});
+$('onBtn').onclick = () => CTableUI.open();
 $('newBtn').onclick = askNew;
 $('startBtn').onclick = () => Setup.leave(newGame);
 $('countSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v) return; nPlayers = v; store.set('players', v); renderSetup(); };
