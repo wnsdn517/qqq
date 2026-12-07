@@ -78,6 +78,10 @@ body.setup .seats, body.setup #hand { display: none; }
   <header>
     <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#c2410c"/><rect x="11" y="13" width="27" height="38" rx="4" fill="#f2c14e" transform="rotate(-16 24 32)"/><rect x="24" y="12" width="28" height="40" rx="4" fill="#fbfaf6"/><path d="M33 24L38 21V43" fill="none" stroke="#c2410c" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
     <h1>원카드</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabOnline" aria-selected="false" title="최대 5명 · 빈 자리는 AI">온라인</button>
+    </div>
   </header>
 
   <div class="game">
@@ -102,7 +106,8 @@ body.setup .seats, body.setup #hand { display: none; }
   </div>
 
   <aside class="rail">
-    <section class="panel controls">
+    <section class="panel controls online-panel" id="onPanel" hidden></section>
+    <section class="panel controls" id="ctrlPanel">
       <div class="row play-only"><button class="btn grow" id="newBtn">새 게임</button></div>
       <div class="row setup-only" id="countRow"><span class="lbl">인원</span>
         <div class="seg" id="countSeg"><button data-v="2">2명</button><button data-v="3">3명</button><button data-v="4">4명</button><button data-v="5">5명</button></div></div>
@@ -117,7 +122,6 @@ body.setup .seats, body.setup #hand { display: none; }
           <button data-k="jack">J 건너뛰기</button><button data-k="queen">Q 방향 반대</button><button data-k="king">K 한 번 더</button>
         </div></div>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
-      <button class="btn big setup-only" id="onBtn">온라인으로 하기 (최대 5명, 빈 자리는 AI)</button>
     </section>
     <section class="panel moves" aria-label="진행 기록">
       <div class="moves-head"><h3>진행 기록</h3><span class="moves-count" id="moveCount"></span></div>
@@ -908,7 +912,7 @@ function askNew() {
 // ---------- online table (3+ seats, empty seats played by the host's AI) ----------
 function leaveOnline() {
   CTableUI.leave(); online = null; ons = null; B = LOCAL; started = false; asking = false; picking = -1;
-  clearTable(); toSetup();
+  clearTable(); toSetup(); showTab(false);
 }
 const hooks = {
   begin(c) {
@@ -930,14 +934,24 @@ const hooks = {
     renderAll(); renderRecords();
   },
 };
+// the 온라인 tab shows the room panel in the rail (like the other games); AI 대전 goes back to the setup
+function showTab(on) {
+  $('tabAi').setAttribute('aria-selected', String(!on)); $('tabOnline').setAttribute('aria-selected', String(on));
+  $('onPanel').hidden = !on; $('ctrlPanel').hidden = on && !started;
+  if (on) CTableUI.open();
+}
+$('tabOnline').onclick = () => showTab(true);
+if (/^[A-Z0-9]{4}$/i.test(new URLSearchParams(location.search).get('room') || '')) setTimeout(() => showTab(true), 300);
+$('tabAi').onclick = () => { if (online) { askNew(); return; } showTab(false); };
 CTableUI.attach({
+  container: $('onPanel'), onStarted() { $('onPanel').hidden = true; $('ctrlPanel').hidden = false; $('tabOnline').setAttribute('aria-selected', 'true'); $('tabAi').setAttribute('aria-selected', 'false'); },
+  onClose() { showTab(false); }, onMessage() { showTab(true); },
   id: 'onecard', name: '원카드', min: 2, max: 5,
   makeGame: h => OneCardOnline.game(OneCardGame, h),
   opts: () => ({ ...rules, limit }),
   hooks,
-  onStop() { if (online) { online = null; ons = null; B = LOCAL; started = false; clearTable(); toSetup(); } },
+  onStop() { if (online) { online = null; ons = null; B = LOCAL; started = false; clearTable(); toSetup(); } showTab(true); },
 });
-$('onBtn').onclick = () => CTableUI.open();
 $('newBtn').onclick = askNew;
 $('startBtn').onclick = () => Setup.leave(newGame);
 $('countSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v) return; nPlayers = v; store.set('players', v); renderSetup(); };

@@ -37,13 +37,14 @@
   function build() {
     if (dlg) return;
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
+    if (cfg.container) { dlg = cfg.container; return; }             // inline panel in the page (same place as the other games' online panel)
     dlg = document.createElement('dialog'); dlg.className = 'ct-dlg'; document.body.appendChild(dlg);
     dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
   }
   function render() {
     if (!dlg) return;
     const r = T && T.room;
-    let h = `<div class="ct-in"><div class="ct-h"><span>온라인 · ${esc(cfg.name)}</span><button type="button" data-a="close" aria-label="닫기">✕</button></div>`;
+    let h = `<div class="ct-in">` + (cfg.container ? '' : `<div class="ct-h"><span>온라인 · ${esc(cfg.name)}</span><button type="button" data-a="close" aria-label="닫기">✕</button></div>`);
     if (view === 'idle' || !r) {
       h += `<div class="ct-step"><span>자리</span><button class="btn" data-a="dec" aria-label="줄이기">−</button><b>${count}</b><button class="btn" data-a="inc" aria-label="늘리기">+</button><span class="ct-note">빈 자리는 AI가 앉아요</span></div>
         <div class="ct-row"><button class="btn primary grow" data-a="create">방 만들기</button></div>
@@ -96,12 +97,12 @@
   }
   const hooks = () => cfg.hooks || {};
   function wire() {
-    T.onRoom(r => { if (r && r.phase === 'play' && dlg.open) dlg.close(); render(); });
+    T.onRoom(r => { if (r && r.phase === 'play') { if (!cfg.container && dlg.open) dlg.close(); if (cfg.onStarted) cfg.onStarted(); } render(); });
     T.onStop = why => {
       const m = { 'host-lost': '방장과 연결이 끊겼어요.', kick: '방에서 내보내졌어요.', full: '방이 가득 찼어요.', busy: '이미 시작된 방이에요.', 'seat-left': '누군가 나가서 게임이 끝났어요.', bye: '방이 닫혔어요.' }[why];
       if (m) msg = m;
       if (cfg.onStop) cfg.onStop(why);
-      cleanup(); if (m) { build(); render(); if (!dlg.open) dlg.showModal(); }
+      cleanup(); if (m) { build(); render(); if (cfg.container) { if (cfg.onMessage) cfg.onMessage(); } else if (!dlg.open) dlg.showModal(); }
     };
     T.onCheat = (tag, seat, why) => { if (cfg.onCheat) cfg.onCheat(seat, why); };
   }
@@ -110,7 +111,7 @@
   function click(e) {
     const b = e.target.closest('[data-a]'); if (!b) return;
     const a = b.dataset.a, i = +b.dataset.i;
-    if (a === 'close') dlg.close();
+    if (a === 'close') { if (cfg.container) { if (cfg.onClose) cfg.onClose(); } else dlg.close(); }
     else if (a === 'create') create();
     else if (a === 'join') join();
     else if (a === 'inc' || a === 'dec') {
@@ -118,7 +119,7 @@
       if (T && T.isHost) T.setCount(T.room.n + d); else { count = Math.max(cfg.min, Math.min(cfg.max, count + d)); render(); }
     } else if (a === 'ai' || a === 'open') T.setSeat(i, a);
     else if (a === 'kick') T.kick(i);
-    else if (a === 'start') { if (T.start()) dlg.close(); }
+    else if (a === 'start') { if (T.start()) { if (!cfg.container) dlg.close(); if (cfg.onStarted) cfg.onStarted(); } }
     else if (a === 'leave') leave();
     else if (a === 'copy') { (navigator.clipboard ? navigator.clipboard.writeText(link(code)) : Promise.reject()).then(() => { msg = '링크를 복사했어요.'; render(); }, () => { msg = link(code); render(); }); }
     else if (a === 'share') { if (window.Lobby && window.Lobby.sendText) { window.Lobby.sendText(`${nick()} 같이 해요! 방 ${code} ${link(code)}`); msg = '채팅에 올렸어요.'; } else msg = '채팅을 쓸 수 없어요.'; render(); }
@@ -129,7 +130,7 @@
       const r = new URLSearchParams(location.search).get('room');
       if (r && /^[A-Z0-9]{4}$/i.test(r)) { code = r.toUpperCase(); view = 'idle'; setTimeout(() => { api.open(); join(code); }, 600); }
     },
-    open() { build(); render(); if (!dlg.open) dlg.showModal(); },
+    open() { build(); render(); if (!cfg.container && !dlg.open) dlg.showModal(); },
     get table() { return T; },
     leave,
   };
