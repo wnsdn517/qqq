@@ -38,7 +38,7 @@ function game(seed, n, baseP, level = 'hard', hard = 1) {
     if (!truthful) st.windowsLie++;
     if (c >= 0) {
       const res = B.resolve(c);
-      if (S.phase === 'play' && S.turn !== (res.taker + 1) % S.n) st.bad.turn++;   // the taker does not lead
+      if (S.phase === 'play' && S.turn !== (res.liar + 1) % S.n) st.bad.turn++;   // the seat after the claimant leads
       const g2 = c === hard ? 'hard' : 'base';
       st[g2].calls++; if (!res.truthful) st[g2].right++;
       if (!res.truthful) st.windowsLieCaught++;

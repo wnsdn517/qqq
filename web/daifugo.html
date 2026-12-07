@@ -295,9 +295,10 @@ function DaifugoGame(rand) {
   }
   function matchLock(pl) {
     if (pl.joker1) return true;
-    const pool = S.lock.slice();
-    for (const s of pl.suits) { const i = pool.indexOf(s); if (i < 0) return false; pool.splice(i, 1); }
-    return true;
+    const pool = pl.suits.slice();
+    let miss = 0;
+    for (const s of S.lock) { const i = pool.indexOf(s); if (i < 0) miss++; else pool.splice(i, 1); }
+    return miss <= (pl.jokers || 0);                    // a joker may stand in for a locked suit
   }
   function legal(pl) {
     const t = S.top;
@@ -312,7 +313,10 @@ function DaifugoGame(rand) {
     if (S.lock) return S.lock;
     if (pl.joker1 || t.joker1 || pl.type !== t.type || pl.n !== t.n) return null;
     if (pl.type === 'group' && (pl.jokers || t.jokers)) return null;
-    return pl.suits.length === t.suits.length && pl.suits.every((s, i) => s === t.suits[i]) ? pl.suits.slice() : null;
+    if (pl.type !== 'group') return pl.suits.length === t.suits.length && pl.suits.every((s, i) => s === t.suits[i]) ? pl.suits.slice() : null;
+    const pool = t.suits.slice(), common = [];                // pairs and up: the suits both plays share lock the trick, even if only one matches
+    for (const x of pl.suits) { const i = pool.indexOf(x); if (i >= 0) { common.push(x); pool.splice(i, 1); } }
+    return common.length ? common : null;
   }
   function combos(a, k) {
     const out = [];
