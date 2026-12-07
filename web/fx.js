@@ -486,8 +486,8 @@
     const h = document.querySelector('header'); if (!h || !window.I18n) return;
     const lb = document.createElement('button');
     lb.type = 'button'; lb.className = 'hbtn lang-btn home-lang'; lb.dataset.noI18n = '';
-    lb.textContent = I18n.lang === 'ko' ? 'EN' : '한'; lb.title = I18n.lang === 'ko' ? 'English' : '한국어'; lb.setAttribute('aria-label', lb.title);
-    lb.addEventListener('click', () => I18n.set(I18n.lang === 'ko' ? 'en' : 'ko'));
+    lb.textContent = I18n.short(); lb.title = I18n.nextName(); lb.setAttribute('aria-label', lb.title);
+    lb.addEventListener('click', () => I18n.next());
     h.appendChild(lb);
   }
   const FX_SRC = (document.currentScript && document.currentScript.src) || location.href;

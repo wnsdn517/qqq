@@ -1,17 +1,19 @@
-// Language: Korean is the source text of every page. For other languages the
-// page is translated in place: text nodes and a few attributes are looked up in
-// a dictionary (exact text first, then templates with {0}, {1} slots), and a
-// MutationObserver keeps translating whatever the game writes later.
-//
-//   I18n.lang          'ko' | 'en'
-//   I18n.set(lang)     switch and reload
-//   I18n.t(text)       translate one string (returns it unchanged when unknown)
+// Languages: ko is the source text. Each language has a shared dictionary <lang>.json and, per game page,
+// <game>.<lang>.json (the page names it with data-dict on its i18n.js script). A key missing in the chosen
+// language falls back to English, then to the Korean source.
+const LANGS = ['ko', 'en', 'ja', 'zh', 'es', 'fr', 'de', 'pt'];
+const NAMES = { ko: '한국어', en: 'English', ja: '日本語', zh: '中文', es: 'Español', fr: 'Français', de: 'Deutsch', pt: 'Português' };
+const SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'FR', de: 'DE', pt: 'PT' };
 (() => {
   let lang = 'ko';
   try { lang = localStorage.getItem('qqq-lang') || ''; } catch {}
-  if (lang !== 'ko' && lang !== 'en') lang = /^ko\b/i.test(navigator.language || '') ? 'ko' : 'en';
+  if (!LANGS.includes(lang)) {
+    const nav = (navigator.language || '').toLowerCase();
+    lang = LANGS.find(l => l !== 'ko' && nav.startsWith(l)) || (/^ko/.test(nav) ? 'ko' : 'en');
+  }
   const set = l => { try { localStorage.setItem('qqq-lang', l); } catch {} location.reload(); };
-  const api = { lang, set, t: s => s, ready: Promise.resolve() };
+  const next = () => set(LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length]);
+  const api = { lang, set, next, names: NAMES, short: () => SHORT[lang], nextName: () => NAMES[LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length]], t: s => s, ready: Promise.resolve() };
   window.I18n = api;
   if (lang === 'ko') return;
   document.documentElement.lang = lang;
@@ -91,16 +93,20 @@
       }
     }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
   }
-  // the dictionary sits next to this script; pages are one level down (../en.json) or at the root (./en.json)
-  const src = document.currentScript && document.currentScript.src;
-  const url = new URL(lang + '.json', src || location.href);
-  // hide Korean flashes until the dictionary arrives (at most 1.5 s)
+  // dictionaries sit next to this script; the page's game dictionary comes from its data-dict attribute
+  const script = document.currentScript;
+  const base = (script && script.src) || location.href;
+  const game = script && script.dataset.dict;
+  const files = lang === 'en' ? [lang] : ['en', lang];   // English first, the chosen language overrides it
+  const urls = [];
+  for (const l of files) { urls.push(new URL(l + '.json', base)); if (game) urls.push(new URL(game + '.' + l + '.json', base)); }
+  // hide Korean flashes until the dictionaries arrive (at most 1.5 s)
   const hide = document.createElement('style');
   hide.textContent = 'body{visibility:hidden}';
   document.head.appendChild(hide);
   const reveal = () => hide.remove();
   setTimeout(reveal, 1500);
-  api.ready = fetch(url).then(r => r.json()).then(load).catch(() => {}).then(() => {
+  api.ready = Promise.all(urls.map(u => fetch(u).then(r => (r.ok ? r.json() : {})).catch(() => ({})))).then(ds => ds.forEach(load)).then(() => {
     const go = () => { run(); reveal(); };
     if (document.body) go(); else addEventListener('DOMContentLoaded', go, { once: true });
   });
