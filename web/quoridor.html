@@ -124,10 +124,17 @@
 .demo .qd{fill:var(--p1);opacity:.85}
 .demo .qo{fill:none;stroke:var(--ink);stroke-width:2.5;opacity:.7}
 /* touch: what lifting the finger will do */
-.wall-ov { position: absolute; z-index: 4; display: flex; gap: 6px; transform: translate(-50%, calc(-100% - 10px)); }
-.wall-ov.below { transform: translate(-50%, 10px); }
+.wall-ov { position: absolute; z-index: 4; display: flex; gap: 4px; }
 .wall-ov[hidden] { display: none; }
-.wall-ov button { width: 42px; height: 42px; padding: 0; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--ink); color: var(--bg); box-shadow: 0 4px 14px rgb(0 0 0 / .35); cursor: pointer; }
+/* beside the wall's end, never on its middle: horizontal walls get buttons above their right end, vertical ones to the right */
+.wall-ov.h { transform: translate(-100%, calc(-100% - 5px)); }
+.wall-ov.h.flip { transform: translate(0, calc(-100% - 5px)); }
+.wall-ov.h.below { transform: translate(-100%, 5px); }
+.wall-ov.h.below.flip { transform: translate(0, 5px); }
+.wall-ov.v { transform: translate(7px, -50%); }
+.wall-ov.v.flip { transform: translate(calc(-100% - 7px), -50%); }
+.wall-ov button { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--ink); color: var(--bg); box-shadow: 0 2px 8px rgb(0 0 0 / .35); cursor: pointer; }
+.wall-ov button svg { width: 15px; height: 15px; }
 .wall-ov button[data-a="rot"] { background: var(--surface); color: var(--ink); border: 1.5px solid var(--line-strong); }
 .touch-tip { position: absolute; z-index: 40; transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 800; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .1s; background: var(--ink); color: var(--bg); box-shadow: 0 4px 14px rgb(0 0 0 / .35); }
 .loupe { position: absolute; z-index: 39; width: 76px; height: 76px; margin-left: -38px; border-radius: 20px; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .1s; border: 2px solid var(--ink); background: #0b1220; box-shadow: 0 6px 20px rgb(0 0 0 / .5); }
@@ -1721,7 +1728,7 @@
     if(!pendingWall || view || gameOver || asking || isSetup()){ if(wallOv) wallOv.hidden = true; return; }
     if(!wallOv){
       wallOv = document.createElement('div'); wallOv.className = 'wall-ov';
-      const ic = d => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+      const ic = d => `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
       wallOv.innerHTML = `<button type="button" data-a="rot" aria-label="돌리기" title="돌리기">${ic('<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3v5h-5"/>')}</button><button type="button" data-a="place" aria-label="설치" title="설치">${ic('<path d="M5 12.5l4.5 4.5L19 7.5"/>')}</button>`;
       svg.parentElement.appendChild(wallOv);
       wallOv.addEventListener('click', e => {
@@ -1736,11 +1743,22 @@
     // map the wall's board units to pixels inside the board box (exact, whatever the svg's scaling)
     const R = ghostRectFor(pendingWall.r, pendingWall.c, pendingWall.o), m = svg.getScreenCTM(), wr = svg.parentElement.getBoundingClientRect();
     const pt = (x, y) => { const q = svg.createSVGPoint(); q.x = x; q.y = y; return q.matrixTransform(m); };
-    const top0 = pt(0, R.y).y - wr.top, bot0 = pt(0, R.y + R.height).y - wr.top, cx = pt(R.x + R.width/2, 0).x - wr.left;
-    const above = top0 > 60;
-    wallOv.style.left = cx + 'px';
-    wallOv.style.top = (above ? top0 : bot0) + 'px';
-    wallOv.classList.toggle('below', !above);
+    const H = pendingWall.o === 'H';
+    const W = wr.width;
+    wallOv.className = 'wall-ov ' + (H ? 'h' : 'v');
+    if (H) {
+      const endX = pt(R.x + R.width, 0).x - wr.left, startX = pt(R.x, 0).x - wr.left, y0 = pt(0, R.y).y - wr.top, y1 = pt(0, R.y + R.height).y - wr.top;
+      const flip = endX > W * 0.6, below = y0 < 56;               // at the right edge use the left end; at the top put the buttons below
+      wallOv.style.left = (flip ? startX : endX) + 'px';
+      wallOv.style.top = (below ? y1 : y0) + 'px';
+      wallOv.classList.toggle('flip', flip); wallOv.classList.toggle('below', below);
+    } else {
+      const x1 = pt(R.x + R.width, 0).x - wr.left, x0 = pt(R.x, 0).x - wr.left, my = pt(0, R.y + R.height/2).y - wr.top;
+      const flip = x1 > W * 0.6;                                    // near the right edge the buttons go to the left of the wall
+      wallOv.style.left = (flip ? x0 : x1) + 'px';
+      wallOv.style.top = my + 'px';
+      wallOv.classList.toggle('flip', flip);
+    }
   }
   function refreshAll(){
     if(isMyTurn()){
