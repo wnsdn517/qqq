@@ -607,7 +607,7 @@ function play(m) {
   E.apply(board, m, p);
   lastMove = mvObj(m);
   turn = -p; sel = -1; pend = null;
-  advance(false, { to: d });
+  advance(false, { from: Math.floor(m / 10000), to: d, arrow: m % 100, p });
   return true;
 }
 function advance(fresh, anim) {
@@ -724,15 +724,58 @@ function drawBoard() {
   }
 }
 function piece(s, v, put) {
-  const [x, y] = xy(s);
-  el('circle', { cx: x, cy: y + 2.5, r: 23, class: 'shade' });
-  el('circle', { cx: x, cy: y, r: 23, class: 'disc ' + (v === 1 ? 'w' : 'b') + (put ? ' put' : '') });
-  el('path', { d: CROWN, transform: `translate(${x} ${y})`, class: 'crown ' + (v === 1 ? 'cb' : 'cw') });
+  const [x, y] = xy(s), g = el('g', { class: 'pc', 'data-s': s });
+  el('circle', { cx: x, cy: y + 2.5, r: 23, class: 'shade' }, g);
+  el('circle', { cx: x, cy: y, r: 23, class: 'disc ' + (v === 1 ? 'w' : 'b') + (put ? ' put' : '') }, g);
+  el('path', { d: CROWN, transform: `translate(${x} ${y})`, class: 'crown ' + (v === 1 ? 'cb' : 'cw') }, g);
 }
 function burn(s) {
-  const [x, y] = xy(s);
-  el('rect', { x: x - S / 2 + 2, y: y - S / 2 + 2, width: S - 4, height: S - 4, rx: 5, class: 'burn' });
-  el('path', { d: `M${x - 12} ${y - 12}L${x + 12} ${y + 12}M${x + 12} ${y - 12}L${x - 12} ${y + 12}`, class: 'burnx' });
+  const [x, y] = xy(s), g = el('g', { class: 'bn', 'data-s': s });
+  el('rect', { x: x - S / 2 + 2, y: y - S / 2 + 2, width: S - 4, height: S - 4, rx: 5, class: 'burn' }, g);
+  el('path', { d: `M${x - 12} ${y - 12}L${x + 12} ${y + 12}M${x + 12} ${y - 12}L${x - 12} ${y + 12}`, class: 'burnx' }, g);
+}
+// a move plays out: the amazon slides (leaving a faint trail), then the arrow flies to its square,
+// the square scorches with a flash and a few embers
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function animateMove(a) {
+  if (!a || a.from === undefined || still() || !svg.animate) return;
+  const gP = svg.querySelector(`.pc[data-s="${a.to}"]`), gB = svg.querySelector(`.bn[data-s="${a.arrow}"]`);
+  if (!gP || !gB) return;
+  const [fx, fy] = xy(a.from), [tx, ty] = xy(a.to), [ax, ay] = xy(a.arrow);
+  const T1 = Math.min(380, 160 + Math.hypot(tx - fx, ty - fy) * 0.6), D = Math.hypot(ax - tx, ay - ty), T2 = Math.min(420, 180 + D * 0.7);
+  const ease = 'cubic-bezier(.3,.7,.3,1)', col = a.p === 1 ? '#f4f1e8' : '#1c1a17';
+  // slide (+ trail)
+  const trail = el('line', { x1: fx, y1: fy, x2: tx, y2: ty, stroke: col, 'stroke-width': 14, 'stroke-linecap': 'round', 'stroke-opacity': 0, 'pointer-events': 'none' });
+  trail.animate([{ strokeOpacity: .28 }, { strokeOpacity: 0 }], { duration: T1 + 260, easing: 'ease-out' }).onfinish = () => trail.remove();
+  svg.insertBefore(trail, svg.querySelector('.pc'));
+  gP.animate([{ transform: `translate(${fx - tx}px, ${fy - ty}px) scale(1.08)` }, { transform: 'none' }], { duration: T1, easing: ease });
+  svg.appendChild(gP);   // on top while travelling
+  // arrow in flight
+  const ang = Math.atan2(ay - ty, ax - tx) * 180 / Math.PI;
+  const fl = el('g', { 'pointer-events': 'none' });
+  el('line', { x1: -26, y1: 0, x2: 4, y2: 0, stroke: '#e08a2c', 'stroke-width': 3, 'stroke-linecap': 'round' }, fl);
+  el('path', { d: 'M8 0L-2 -5L-2 5Z', fill: '#f6c177' }, fl);
+  fl.setAttribute('transform', `translate(${tx} ${ty}) rotate(${ang})`);
+  fl.style.opacity = 0;
+  const fa = fl.animate([
+    { opacity: 1, transform: `translate(${tx}px, ${ty}px) rotate(${ang}deg) scale(.7)` },
+    { opacity: 1, transform: `translate(${(tx + ax) / 2}px, ${(ty + ay) / 2}px) rotate(${ang}deg) scale(1.2)`, offset: .5 },
+    { opacity: 1, transform: `translate(${ax}px, ${ay}px) rotate(${ang}deg) scale(.9)` },
+  ], { duration: T2, delay: T1 - 40, easing: 'cubic-bezier(.4,0,.8,.6)', fill: 'both' });
+  fl.removeAttribute('transform');
+  fa.onfinish = () => fl.remove();
+  // scorch on landing
+  const land = T1 - 40 + T2;
+  gB.animate([{ opacity: 0, transform: 'scale(1.7)' }, { opacity: 1, transform: 'scale(.94)', offset: .6 }, { opacity: 1, transform: 'none' }], { duration: 300, delay: land, easing: 'ease-out', fill: 'backwards' });
+  gB.style.transformBox = 'fill-box'; gB.style.transformOrigin = 'center';
+  const ring = el('circle', { cx: ax, cy: ay, r: 8, fill: 'none', stroke: '#f6c177', 'stroke-width': 3, 'pointer-events': 'none', opacity: 0 });
+  ring.animate([{ opacity: .9, transform: 'scale(.6)' }, { opacity: 0, transform: 'scale(3.2)' }], { duration: 480, delay: land, easing: 'ease-out', fill: 'both' }).onfinish = () => ring.remove();
+  ring.style.transformBox = 'fill-box'; ring.style.transformOrigin = 'center';
+  for (let i = 0; i < 7; i++) {
+    const th = Math.random() * 6.283, r = 16 + Math.random() * 20, e = el('circle', { cx: ax, cy: ay, r: 2 + Math.random() * 2, fill: i % 2 ? '#f6c177' : '#e08a2c', 'pointer-events': 'none', opacity: 0 });
+    e.animate([{ opacity: 1, transform: 'translate(0,0)' }, { opacity: 0, transform: `translate(${Math.cos(th) * r}px, ${Math.sin(th) * r - 6}px)` }], { duration: 520, delay: land, easing: 'ease-out', fill: 'both' }).onfinish = () => e.remove();
+  }
+  setTimeout(() => { try { window.Fx?.sound?.play('capture'); } catch {} }, land);
 }
 function outline(s, cls) { const [x, y] = xy(s); el('rect', { x: x - S / 2 + 3, y: y - S / 2 + 3, width: S - 6, height: S - 6, rx: 6, class: cls }); }
 function dot(s) { const [x, y] = xy(s); el('circle', { cx: x, cy: y, r: 7, class: 'hintdot' }); }
@@ -751,6 +794,7 @@ function render(anim) {
     if (pend) { outline(pend.to, 'selOut'); for (const a of E.reach(pb, pend.to)) mark(a); }
     else if (sel >= 0) { outline(sel, 'selOut'); for (const d of E.reach(board, sel)) dot(d); }
   }
+  animateMove(anim);
   updateBars(); updateStatus(); renderMoves();
   $('undoBtn').disabled = mode === 'online' || !!(view && view.replay);
 }

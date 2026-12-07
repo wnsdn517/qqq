@@ -103,28 +103,73 @@
       return ac;
     };
     addEventListener('pointerdown', () => { if (on) ctx(); }, { passive: true, once: true });
-    function tone(a, t, f, dur, vol, type = 'sine', f2 = 0) {
+    // master chain: compressor (no clipping when cues stack) + a short, quiet room for body
+    let bus = null, noise = null;
+    function chain(a) {
+      if (bus) return bus;
+      const comp = a.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.15;
+      const out = a.createGain(); out.gain.value = 0.9; comp.connect(out).connect(a.destination);
+      const len = Math.floor(a.sampleRate * 0.28), ir = a.createBuffer(1, len, a.sampleRate), d = ir.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+      const conv = a.createConvolver(); conv.buffer = ir;
+      const wet = a.createGain(); wet.gain.value = 0.16; conv.connect(wet).connect(comp);
+      const dry = a.createGain(); dry.connect(comp); dry.connect(conv);
+      const nl = Math.floor(a.sampleRate * 0.5); noise = a.createBuffer(1, nl, a.sampleRate);
+      const nd = noise.getChannelData(0); for (let i = 0; i < nl; i++) nd[i] = Math.random() * 2 - 1;
+      return (bus = dry);
+    }
+    // one voice: oscillator with a fast attack and exponential decay, optional pitch glide and lowpass
+    function tone(a, t, f, dur, vol, type = 'sine', f2 = 0, lp = 0) {
       const o = a.createOscillator(), g = a.createGain();
       o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      let n = o; if (lp) { const l = a.createBiquadFilter(); l.type = 'lowpass'; l.frequency.value = lp; o.connect(l); n = l; }
+      n.connect(g).connect(chain(a)); o.start(t); o.stop(t + dur + 0.02);
     }
+    // filtered noise burst (the "knock" of a piece landing, the air of a swoosh)
+    function puff(a, t, dur, vol, f, q, f2 = 0, type = 'bandpass') {
+      const src = a.createBufferSource(), flt = a.createBiquadFilter(), g = a.createGain();
+      src.buffer = noise || (chain(a), noise); flt.type = type; flt.frequency.setValueAtTime(f, t); flt.Q.value = q;
+      if (f2) flt.frequency.exponentialRampToValueAtTime(f2, t + dur);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      src.connect(flt).connect(g).connect(chain(a)); src.start(t, Math.random() * 0.3); src.stop(t + dur + 0.02);
+    }
+    // a struck bell: fundamental plus two inharmonic partials that die faster
+    function bell(a, t, f, dur, vol) {
+      tone(a, t, f, dur, vol, 'sine');
+      tone(a, t, f * 2.76, dur * 0.45, vol * 0.28, 'sine');
+      tone(a, t, f * 5.4, dur * 0.2, vol * 0.1, 'sine');
+    }
+    const buzz = ms => { if (navigator.vibrate && matchMedia('(pointer: coarse)').matches) navigator.vibrate(ms); };
     function play(kind) {
       if (!on || document.hidden) return;
       const a = ctx(); if (!a) return;
-      const t = a.currentTime + 0.005;
-      if (kind === 'move') {
-        const f = 520 + Math.random() * 90;
-        tone(a, t, f, 0.09, 0.16, 'triangle', f * 0.55);
-        tone(a, t, f * 2.7, 0.035, 0.05, 'sine');
-        if (navigator.vibrate && matchMedia('(pointer: coarse)').matches) navigator.vibrate(8);
+      const t = a.currentTime + 0.005, r = 0.94 + Math.random() * 0.12;
+      if (kind === 'move') {          // a piece set down on a wooden board: dull knock + short click
+        tone(a, t, 210 * r, 0.11, 0.3, 'sine', 120 * r);
+        puff(a, t, 0.05, 0.24, 1700 * r, 1.2);
+        puff(a, t, 0.02, 0.12, 4200, 0.8, 0, 'highpass');
+        buzz(8);
+      } else if (kind === 'capture') {
+        tone(a, t, 150, 0.16, 0.34, 'sine', 80);
+        puff(a, t, 0.08, 0.3, 1100, 1);
+        puff(a, t + 0.05, 0.05, 0.16, 2400, 1);
+        buzz(14);
+      } else if (kind === 'start') {  // a short rising swoosh that ends in a soft chime
+        puff(a, t, 0.3, 0.12, 300, 0.9, 2600);
+        bell(a, t + 0.26, 784, 0.7, 0.1);
+        bell(a, t + 0.34, 1175, 0.6, 0.07);
       } else if (kind === 'win') {
-        [523, 659, 784, 1047].forEach((f, i) => tone(a, t + i * 0.09, f, 0.32, 0.12, 'triangle'));
-        if (navigator.vibrate) navigator.vibrate([20, 40, 20]);
-      } else if (kind === 'loss') {
-        [392, 330, 262].forEach((f, i) => tone(a, t + i * 0.13, f, 0.36, 0.1, 'sine'));
+        [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => bell(a, t + i * 0.085, f, 0.9, 0.11));
+        bell(a, t + 0.5, 1568, 1.1, 0.06);
+        tone(a, t + 0.43, 261.6, 1.1, 0.08, 'sine');
+        buzz([20, 40, 20]);
+      } else if (kind === 'loss') {   // soft, low, falling: sympathetic, not harsh
+        tone(a, t, 311, 0.7, 0.13, 'triangle', 0, 900);
+        tone(a, t + 0.22, 247, 0.9, 0.13, 'triangle', 0, 800);
+        tone(a, t + 0.22, 123.5, 1, 0.09, 'sine');
       } else if (kind === 'draw') {
-        [440, 440].forEach((f, i) => tone(a, t + i * 0.14, f, 0.22, 0.09, 'sine'));
+        bell(a, t, 587, 0.7, 0.09); bell(a, t + 0.18, 587, 0.8, 0.08);
       }
     }
     return {
@@ -186,7 +231,7 @@
     let wasSetup = document.body.classList.contains('setup');
     new MutationObserver(() => {
       const now = document.body.classList.contains('setup');
-      if (wasSetup && !now) setTimeout(() => requestAnimationFrame(assemble), 30);   // after the game's first render
+      if (wasSetup && !now) { setTimeout(() => requestAnimationFrame(assemble), 30); Sound.play('start'); }   // after the game's first render
       wasSetup = now;
     }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   }
