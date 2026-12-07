@@ -493,7 +493,7 @@ const BLOCKS = (() => {
   //   deny : opponent open corner spots this move removes, summed over opponents (denial)
   //   early: before 20% of the board is filled, bonus per cell (big pieces first) and a small centre pull
   // W is exported and can be tuned by tools/blocks-arena.mjs
-  const W = { sq: 6, mob: 1, mobCap: 12, low: 6, minSpots: 3, deny: 15, big: 1, mid: 0.15 };
+  const W = { sq: 6, mob: 1, mobCap: 12, low: 6, minSpots: 3, deny: 15, big: 1, mid: 0.15, hMat: 1, hTerr: 0.3, hSpot: 1, hLow: 2, hMono: 0.5 };
   function evalMove(st, m, cx) {
     cx = cx || evalCtx(st);
     const N = st.N, p = m.p, me = p + 1, b = st.board.slice(), cs = cellsOf(m);
@@ -527,26 +527,98 @@ const BLOCKS = (() => {
     const sc = cand.map(m => ({ m, v: evalMove(st, m, cx) + rnd() * 0.01 }));
     sc.sort((a, b) => b.v - a.v);
     if (level !== 'hard') return sc[0].m;
+    return hardPick(st, p, sc, budgetMs);
+  }
+  // hard: 2-ply over the top HARD_K moves (by evalMove). For each, the next opponent's best reply among its top HARD_R
+  // (by evalMove) is found by minimising posEval from my side; alpha cut skips replies that cannot beat the best so far.
+  // Stops early when the time budget runs out (a candidate cut short by time is discarded).
+  const HARD_K = 30, HARD_R = 12;
+  function hardPick(st, p, sc, budgetMs) {
     const t0 = now(), lim = budgetMs > 0 ? budgetMs : Infinity;
+    const myLeft = (() => { let n = 0; for (let i = 0; i < PER; i++) if (st.left[p * PER + i]) n++; return n; })();
     let best = null;
-    for (const c of sc.slice(0, 20)) {
-      if (best && now() - t0 > lim) break;
+    for (const c of sc.slice(0, HARD_K)) {
+      if (now() - t0 > lim) break;
+      // monomino is kept for last (it is the only piece that wins the +5 bonus); a small cost for playing it early
+      const adj = c.m.id === 0 && myLeft > 1 ? -W.hMono : 0;
       const s2 = cloneState(st);
       applyMove(s2, c.m);
-      let oppBest = 0;
       const q = nextActive(s2, p);
+      let worst = Infinity, timedOut = false;
       if (q >= 0) {
         const cx2 = evalCtx(s2);
-        let mx = -Infinity;
-        for (const x of movesFor(s2, q)) { if (now() - t0 > lim) break; const ev = evalMove(s2, x, cx2); if (ev > mx) mx = ev; }
-        if (mx > -Infinity) oppBest = mx;
+        const rep = movesFor(s2, q).map((x, i) => ({ x, i, v: evalMove(s2, x, cx2) }))
+          .sort((a, b) => b.v - a.v || a.i - b.i).slice(0, HARD_R);
+        for (const r of rep) {
+          if (best && worst + adj <= best.score) break;   // alpha cut: this candidate cannot beat the best
+          if (now() - t0 > lim) { timedOut = true; break; }
+          const s3 = cloneState(s2);
+          applyMove(s3, r.x);
+          const v = posEval(s3, p);
+          if (v < worst) worst = v;
+        }
       }
-      // own future mobility: legal moves left after this one (capped), so the AI does not strand its pieces
-      const mine = Math.min(movesFor(s2, p).length, 200);
-      const score = c.v - 1.0 * oppBest + 0.05 * mine;
+      if (timedOut) break;
+      if (worst === Infinity) worst = posEval(s2, p);
+      const score = worst + adj;
       if (!best || score > best.score) best = { m: c.m, score };
     }
     return best ? best.m : sc[0].m;
+  }
+  // static position value from p's view: own score minus the average opponent score (incl. bonus), plus own Voronoi area
+  // minus the opponents' average, plus own open corner spots minus the opponents' average, with a penalty when spots run low.
+  function posEval(st, p) {
+    const np = st.np, opps = np - 1, area = voronoi(st);
+    let myScore = 0, myArea = 0, mySpots = 0, oScore = 0, oArea = 0, oSpots = 0;
+    for (let q = 0; q < np; q++) {
+      const sc = scoreOf(st, q).total;
+      const sp = st.out[q] ? 0 : Math.min(cornerSpots(st, q).length, W.mobCap);
+      if (q === p) { myScore = sc; myArea = area[q]; mySpots = sp; }
+      else { oScore += sc; oArea += area[q]; oSpots += sp; }
+    }
+    const ov = opps ? 1 / opps : 0;
+    let v = W.hMat * (myScore - oScore * ov) + W.hTerr * (myArea - oArea * ov) + W.hSpot * (mySpots - oSpots * ov);
+    if (!st.out[p] && mySpots < W.minSpots) v -= W.hLow * (W.minSpots - mySpots);
+    return v;
+  }
+  // Voronoi area per player: every empty cell belongs to the player who reaches it first (fewest steps) by expanding
+  // from that player's corner spots through empty cells not edge-adjacent to the player's own pieces. Equal distance
+  // (contested cell) counts for nobody. Enclosed regions only reachable by one player count fully for that player.
+  const INF_D = 32767;
+  function voronoi(st) {
+    const N = st.N, b = st.board, NN = N * N, np = st.np, dist = [];
+    for (let q = 0; q < np; q++) {
+      const d = new Int16Array(NN).fill(INF_D), me = q + 1, adj = new Uint8Array(NN), queue = [];
+      if (!st.out[q]) {
+        for (let k = 0; k < NN; k++) if (b[k] === me) {
+          const r = (k / N) | 0, c = k % N;
+          for (const [dr, dc] of DIR4) { const nr = r + dr, nc = c + dc; if (nr >= 0 && nc >= 0 && nr < N && nc < N) adj[nr * N + nc] = 1; }
+        }
+        for (const s of cornerSpots(st, q)) if (!b[s] && !adj[s] && d[s] === INF_D) { d[s] = 0; queue.push(s); }
+        for (let h = 0; h < queue.length; h++) {
+          const k = queue[h], r = (k / N) | 0, c = k % N, nd = d[k] + 1;
+          for (const [dr, dc] of DIR4) {
+            const nr = r + dr, nc = c + dc;
+            if (nr < 0 || nc < 0 || nr >= N || nc >= N) continue;
+            const nk = nr * N + nc;
+            if (!b[nk] && !adj[nk] && d[nk] === INF_D) { d[nk] = nd; queue.push(nk); }
+          }
+        }
+      }
+      dist.push(d);
+    }
+    const area = new Array(np).fill(0);
+    for (let k = 0; k < NN; k++) {
+      if (b[k]) continue;
+      let best = INF_D, owner = -1, tie = false;
+      for (let q = 0; q < np; q++) {
+        const v = dist[q][k];
+        if (v < best) { best = v; owner = q; tie = false; }
+        else if (v === best && v < INF_D) tie = true;
+      }
+      if (owner >= 0 && !tie) area[owner]++;
+    }
+    return area;
   }
   function nextActive(st, p) { for (let k = 1; k < st.np; k++) { const q = (p + k) % st.np; if (!st.out[q]) return q; } return -1; }
   // 1-ply ranking with the same eval as the hard AI: all legal moves (optionally of one piece), best first

@@ -1,5 +1,6 @@
 // AI strength arena for blocks: node tools/blocks-arena.mjs [games=40] [hard=hard] [base=normal] [budgetMs=0] [seedOffset=0]
 // Two-player games on 14x14, seats alternate. Win = 1, tie = 0.5. budgetMs 0 = no time limit (deterministic).
+// Optional env BLOCKS_BASE_ENGINE=tools/baseline/blocks-engine-orig.js: base seat uses that engine file (e.g. the original hard).
 // Optional env BLOCKS_W='{"deny":20}' overrides evaluation weights (see W in the engine) for tuning.
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -12,6 +13,13 @@ const ctx = {}; vm.createContext(ctx);
 vm.runInContext(src + '\nthis.BLOCKS = BLOCKS;', ctx);
 const B = ctx.BLOCKS;
 if (process.env.BLOCKS_W) Object.assign(B.W, JSON.parse(process.env.BLOCKS_W));
+// Optional env BLOCKS_BASE_ENGINE=<engine file>: the base seat plays with that engine's aiPick (e.g. the original hard).
+let baseB = B;
+if (process.env.BLOCKS_BASE_ENGINE) {
+  const bctx = {}; vm.createContext(bctx);
+  vm.runInContext(readFileSync(path.resolve(process.env.BLOCKS_BASE_ENGINE), 'utf8') + '\nthis.BLOCKS = BLOCKS;', bctx);
+  baseB = bctx.BLOCKS;
+}
 
 const games = +(process.argv[2] || 40);
 const hardLv = process.argv[3] || 'hard';
@@ -29,7 +37,8 @@ for (let g0 = 0; g0 < games; g0++) {
   while (!st.over && guard++ < 1000) {
     const p = st.cur;
     const lv = p === heroSeat ? hardLv : baseLv;
-    const m = B.aiPick(st, p, lv, g * 7919 + st.count * 31 + p + 1, budget);
+    const eng = p === heroSeat ? B : baseB;
+    const m = eng.aiPick(st, p, lv, g * 7919 + st.count * 31 + p + 1, budget);
     if (!m) { st.out[p] = 1; B.settle(st); continue; }
     B.play(st, m);
   }
