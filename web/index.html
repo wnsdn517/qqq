@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="./common.css">
 <script src="./i18n.js"></script>
 <script src="./records.js"></script>
+<script src="./lobby.js"></script>
 <script src="./fx.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {}));</script>
@@ -269,6 +270,8 @@ main { max-width: 1080px; }
 .chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px; }
 .chips::-webkit-scrollbar { display: none; }
 .chip { flex: none; width: auto; min-width: max-content; white-space: nowrap; height: 38px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--dim); font: inherit; font-weight: 700; font-size: 13.5px; cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
+.chip-sep { flex: none; width: 1px; margin: 6px 4px; background: var(--line); }
+.chip.tog[aria-pressed="true"] { background: var(--p1); color: #fff; }
 .chip[aria-pressed="true"] { background: var(--text, #fff); color: var(--bg); border-color: transparent; }
 @media (hover: hover) { .chip:hover { border-color: var(--p1); } }
 .home-section-head { position: static; background: none; backdrop-filter: none; border: 0; margin: 26px 0 12px; padding: 0; }
@@ -404,6 +407,26 @@ footer { margin: 44px 0 96px; padding-top: 22px; border-top: 1px solid var(--lin
 .ibtn .live { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 4px color-mix(in srgb, #22c55e 22%, transparent); }
 .f-go { background: #fff; }
 .pill.on { background: color-mix(in srgb, #22c55e 16%, transparent); }
+/* online popup (bottom docked): presence, public rooms and lobby chat */
+.ol-pill { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); z-index: 30; display: inline-flex; align-items: center; gap: 9px; height: 48px; padding: 0 18px 0 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: inherit; font: inherit; font-weight: 800; font-size: 14.5px; cursor: pointer; box-shadow: 0 14px 32px -12px rgb(0 0 0 / .6); transition: transform .2s var(--ease-out), border-color .2s; }
+@media (hover: hover) { .ol-pill:hover { transform: translateY(-3px); border-color: var(--p1); } }
+.ol-pill:active { transform: scale(.96); }
+.ol-pill[aria-expanded="true"] { display: none; }
+.ol-pill:focus-visible { outline: 2px solid var(--p1); outline-offset: 3px; }
+.ol-badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: #ef4444; color: #fff; font-size: 11px; font-weight: 800; display: grid; place-items: center; }
+.ol-badge[hidden] { display: none; }
+.ol-drawer { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); z-index: 40; width: min(400px, 100vw - 24px); height: min(620px, 80svh); display: flex; flex-direction: column; border-radius: 24px; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 30px 70px -20px rgb(0 0 0 / .65); overflow: hidden; animation: sheetIn .28s var(--ease-out); }
+.ol-drawer[hidden] { display: none; }
+.ol-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 12px 14px 14px; }
+#lobbyBox { flex: none; }
+.ol-chat { flex: 1 0 300px; display: flex; flex-direction: column; min-height: 300px; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: var(--surface-2); }
+.ol-chat .qchat { flex: 1; display: flex; flex-direction: column; min-height: 0; border: 0; border-radius: 0; background: none; }
+.ol-chat .qchat-head { display: none; }
+.ol-chat .qchat-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.ol-chat .qchat-body[hidden] { display: none; }
+.ol-chat .qchat-list { flex: 1; max-height: none; min-height: 0; overflow-y: auto; }
+@media (max-width: 640px) { .ol-drawer { left: 0; right: 0; bottom: 0; width: 100%; height: 82svh; border-radius: 24px 24px 0 0; } }
+@media (prefers-reduced-motion: reduce) { .ol-drawer { animation: none; } }
 </style>
 </head>
 <body>
@@ -413,7 +436,7 @@ footer { margin: 44px 0 96px; padding-top: 22px; border-top: 1px solid var(--lin
   <header class="topbar">
     <img class="home-logo" src="icon.svg" alt="" width="40" height="40">
     <div class="brand"><h1>보드게임</h1><p class="lead" id="lead">여럿이 웃고, 둘이 겨루는 보드게임</p></div>
-    <nav class="top-actions"><a class="ibtn wide" href="online/" title="온라인 로비 · 채팅 · 공개 방"><i class="live"></i><b>온라인</b></a><a class="ibtn" href="stats-overview.html" title="AI 승률" aria-label="AI 승률"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></a><button type="button" class="ibtn lang-btn" id="langBtn" data-no-i18n title="Language" aria-label="Language"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></svg></button></nav>
+    <nav class="top-actions"><a class="ibtn" href="stats-overview.html" title="AI 승률" aria-label="AI 승률"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></a><button type="button" class="ibtn lang-btn" id="langBtn" data-no-i18n title="Language" aria-label="Language"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></svg></button></nav>
   </header>
   <section class="bento" aria-label="추천">
     <a class="feature" id="feature" href="#" hidden>
@@ -661,6 +684,11 @@ footer { margin: 44px 0 96px; padding-top: 22px; border-top: 1px solid var(--lin
     <h2 id="recentTitle">최근 기록</h2>
     <div class="panel" id="recent"></div>
   </section>
+  <button type="button" class="ol-pill" id="olPill" aria-expanded="false" aria-controls="olDrawer"><i class="live"></i><b id="olLabel">온라인</b><span class="ol-badge" id="olBadge" hidden></span></button>
+  <aside class="ol-drawer" id="olDrawer" hidden aria-label="온라인">
+    <div class="cd-head"><b>온라인</b><span class="cd-sub">접속자 · 공개 방 · 로비 채팅</span><button type="button" class="ibtn" id="olClose" aria-label="닫기"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="ol-scroll"><div id="lobbyBox"></div><div class="ol-chat" id="chatHost"></div></div>
+  </aside>
   <dialog class="sheet" id="sheet" aria-label="게임 정보">
     <div class="sh-art"><div class="sheet-art" id="shArt"></div></div>
     <div class="sh-body">
@@ -704,11 +732,19 @@ RecordList.render(document.getElementById('recent'), Records.recent(8), {
     c.style.removeProperty('--vt-icon'); c.style.removeProperty('--vt-title');
     return c;
   });
-  const party = PARTY.filter(id => byId[id]).map(id => byId[id]);
-  const duel = cards.filter(c => !PARTY.includes(idOf(c)));
+  window.GENRES = [
+    ['move', '말 이동', ['quoridor','amazons','breakthrough','checkers','janggi','konane','clobber','tablut','morris','tower','swordcards','mirrors']],
+    ['line', '연결 · 배치', ['gomoku','connect6','fourrow','hex','loa','quarto','rings','traits','domineering','boxes']],
+    ['area', '점령 · 영역', ['reversi','ataxx','blocks','shards','mancala']],
+    ['card', '카드', ['hearts','daifugo','onecard','oldmaid','sevens','blackjack','holdem','letters']],
+    ['dice', '주사위 · 말판', ['yacht','backgammon','yut','marble']],
+    ['bluff', '블러프 · 추리', ['liars','bluff','bloom','liar','davinci','seabattle']],
+  ];
   const out = [];
   if (last.length) out.push(...block('최근에 한 게임', last, ''));
-  out.push(...block('여럿이', party), ...block('둘이 겨루기', duel));
+  for (const [, title, ids] of GENRES) out.push(...block(title, ids.filter(id => byId[id]).map(id => byId[id])));
+  const placed = new Set(GENRES.flatMap(g => g[2])), rest = cards.filter(c => !placed.has(idOf(c)));
+  if (rest.length) out.push(...block('기타', rest));
   head.replaceWith(...out); grid.remove();
 }
 // navigation feedback: the top bar runs from a card click until the game page paints (or the timeout clears it)
@@ -741,7 +777,7 @@ document.getElementById("langBtn").onclick = () => I18n.set(I18n.lang === "ko" ?
     const id = idOf(c), tags = [...c.querySelectorAll('.tags span')].map(x => x.textContent.trim());
     const num = tags.find(t => /\d/.test(t)), duel = tags.includes('둘이서');
     const players = num ? num.replace('명', '').replace('~', '–') + '인' : duel ? '1–2인' : PARTY.has(id) ? '여럿' : '1인';
-    return { id, ai: tags.includes('AI'), duel, party: PARTY.has(id), online: ONLINE.has(id), players, isNew: NEWS.has(id) };
+    return { id, genre: (GENRES.find(g => g[2].includes(id)) || [])[0], genreName: (GENRES.find(g => g[2].includes(id)) || [])[1] || '', ai: tags.includes('AI'), duel, party: PARTY.has(id), online: ONLINE.has(id), players, isNew: NEWS.has(id) };
   };
   const pill = (cls, icon, text) => `<span class="pill ${cls}">${icon}${text}</span>`;
   const metaHtml = (m, long) => pill('', I.user, m.players) + (m.online ? pill('on', I.globe, '온라인') : '') + (long && m.ai ? pill('ai', I.bot, 'AI 대전') : '');
@@ -765,18 +801,26 @@ document.getElementById("langBtn").onclick = () => I18n.set(I18n.lang === "ko" ?
   } catch {}
   // filters + search
   const heads = [...document.querySelectorAll('#games .home-section-head')];
-  let cat = 'all', q = '';
-  const FILTERS = [['all', '전체', () => true], ['duel', '둘이서', m => m.duel], ['party', '여럿이', m => m.party || /[3-9]|여럿/.test(m.players)], ['online', '온라인', m => m.online], ['solo', '혼자서', m => m.players === '1인' || m.ai]];
+  let cat = 'all', q = '', onlineOnly = false, groupOnly = false;
   const chips = document.getElementById('chips');
-  chips.innerHTML = FILTERS.map(([k, t]) => `<button type="button" class="chip" data-k="${k}" aria-pressed="${k === 'all'}">${t}</button>`).join('');
+  chips.innerHTML = [['all', '전체'], ...GENRES.map(g => [g[0], g[1]])].map(([k, t]) => `<button type="button" class="chip" data-k="${k}" aria-pressed="${k === 'all'}">${t}</button>`).join('')
+    + '<i class="chip-sep" aria-hidden="true"></i><button type="button" class="chip tog" data-t="online" aria-pressed="false">온라인</button><button type="button" class="chip tog" data-t="group" aria-pressed="false">3인 이상</button>';
   const apply = () => {
-    const f = FILTERS.find(x => x[0] === cat)[2], n = q.trim().toLowerCase();
-    for (const c of document.querySelectorAll('#games a.card')) c.hidden = !(f(c._m) && (!n || nameOf(c).toLowerCase().includes(n) || c.title.toLowerCase().includes(n)));
+    const n = q.trim().toLowerCase();
+    for (const c of document.querySelectorAll('#games a.card')) {
+      const m = c._m;
+      c.hidden = !((cat === 'all' || m.genre === cat) && (!onlineOnly || m.online) && (!groupOnly || /[3-9]|여럿/.test(m.players)) && (!n || nameOf(c).toLowerCase().includes(n) || c.title.toLowerCase().includes(n) || m.genreName.includes(n)));
+    }
     let any = false;
     for (const h of heads) { const g = h.nextElementSibling; const vis = [...g.children].some(x => !x.hidden); h.hidden = g.hidden = !vis; any ||= vis; }
     let e = document.getElementById('emptyNote'); if (!any) { if (!e) { e = document.createElement('p'); e.id = 'emptyNote'; e.className = 'empty-note'; e.textContent = '찾는 게임이 없어요'; document.getElementById('games').append(e); } } else e?.remove();
   };
-  chips.onclick = e => { const b = e.target.closest('.chip'); if (!b) return; cat = b.dataset.k; chips.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', x === b)); apply(); };
+  chips.onclick = e => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    if (b.dataset.t) { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); if (b.dataset.t === 'online') onlineOnly = on; else groupOnly = on; }
+    else { cat = b.dataset.k; chips.querySelectorAll('.chip[data-k]').forEach(x => x.setAttribute('aria-pressed', x === b)); }
+    apply();
+  };
   document.getElementById('q').oninput = e => { q = e.target.value; apply(); };
   // sheet: replay a card's icon motion inside the dialog (copies the hover-only rules under .sheet-art.play)
   const sheet = document.getElementById('sheet'), art = document.getElementById('shArt');
@@ -818,6 +862,23 @@ document.getElementById("langBtn").onclick = () => I18n.set(I18n.lang === "ko" ?
 }
 // live presence + public rooms (best effort; works without a backend)
 
+{
+  const pill = document.getElementById('olPill'), dr = document.getElementById('olDrawer'), badge = document.getElementById('olBadge'), label = document.getElementById('olLabel');
+  let unread = 0;
+  const open = v => {
+    dr.hidden = !v; pill.setAttribute('aria-expanded', String(v));
+    if (v) { unread = 0; badge.hidden = true; }
+  };
+  pill.onclick = () => open(true);
+  document.getElementById('olClose').onclick = () => open(false);
+  addEventListener('keydown', e => { if (e.key === 'Escape' && !dr.hidden) open(false); });
+  Lobby.mount(document.getElementById('lobbyBox'), { limit: 8, empty: '공개 방을 열면 여기에 보여요', chatHost: document.getElementById('chatHost'),
+    onChat() { if (!dr.hidden) return; unread = Math.min(unread + 1, 99); badge.textContent = unread > 9 ? '9+' : unread; badge.hidden = false; } });
+  // the pill shows the live count from the lobby header
+  const cnt = document.querySelector('[data-lobby-count]');
+  const sync = () => { const n = +cnt.textContent; label.textContent = n > 0 ? n + '명 온라인' : '온라인'; };
+  if (cnt) { sync(); new MutationObserver(sync).observe(cnt, { childList: true, characterData: true, subtree: true }); }
+}
 </script>
 </main>
 </body>
