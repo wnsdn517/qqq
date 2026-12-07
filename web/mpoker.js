@@ -133,6 +133,125 @@
     }
     return D;
   }
-  const api = { deck, P, Q, pow, inv, shuffle };
+  // ---- n parties (3..N), same idea as deck(): nobody can see a card that is not theirs or public ----
+  // table({me, n, size, send(msg), cards?, allow(j, who)}) - party ids are 0..n-1, one object per party (an AI seat is just one more party
+  // whose object lives in the host's browser: its hand is visible only to whoever runs it - see docs). send() must reach every other party;
+  // each handler is fed with on(from, msg), `from` being the transport-verified sender id.
+  //   r1  ring 0 -> 1 -> .. -> n-1: everyone locks every card with one key and shuffles
+  //   r2  ring n-1 -> .. -> 0:       everyone strips that key and locks every position with its own position key
+  //   deck  party 0 broadcasts the final deck u_j = m^(prod of all position keys)
+  // draw j for p: every other party broadcasts its key for j (all of them hear it); p adds its own and reads the card.
+  // show j by p: p broadcasts its key; the rest already heard everybody else's key for j and decode.
+  // audit: everyone broadcasts all position keys, everybody checks the deck is exactly the card set.
+  function table(opt) {
+    const me = opt.me, n = opt.n, size = opt.size, send = opt.send;
+    if (n < 2 || !Number.isInteger(me) || me < 0 || me >= n) throw new Error('bad party');
+    const ids = opt.cards || Array.from({ length: size }, (_, i) => i);
+    if (ids.length !== size) throw new Error('size and cards disagree');
+    const dec = new Map(ids.map((c, i) => [enc(c).toString(16), c]));
+    const D = { me, n, size, ready: false, owner: new Array(size).fill('pile'), top: 0, hand: new Map(), shown: new Map() };
+    let k1 = null, kj = null, u = null, cheated = false, myAudit = false;
+    const heard = Array.from({ length: size }, () => new Map());      // position -> party -> key (from draw / show broadcasts)
+    const audits = new Map(), early_ = new Map();
+    const cheat = why => { if (cheated) return; cheated = true; D.cheat = why; D.onCheat && D.onCheat(why); };
+    const decode = v => dec.has(hex(v)) ? dec.get(hex(v)) : null;
+    const list = a => { if (!Array.isArray(a) || a.length !== size) throw new Error('bad deck'); return a.map(unhex); };
+    const read = (j, extra) => {                                     // decode position j once I hold every other party's key
+      let v = u[j];
+      for (let q = 0; q < n; q++) { const k = q === me ? kj[j] : (extra && extra.has(q) ? extra.get(q) : heard[j].get(q)); if (k === undefined) return undefined; v = pow(v, inv(k), P); }
+      return decode(v);
+    };
+    D.start = () => {                                                 // party 0 only
+      if (me !== 0 || k1) return;
+      k1 = key(); const x = shuffle(ids.map(c => pow(enc(c), k1, P)));
+      send({ k: 'r1', x: x.map(hex) }, 1);
+    };
+    D.on = (from, m) => { if (cheated || !m || typeof m !== 'object') return; try { handle(from, m); } catch (e) { cheat('bad message: ' + e.message); } };
+    function handle(from, m) {
+      if (m.k === 'r1') {
+        if (from !== me - 1 || me === 0 || k1) return cheat('r1 from the wrong party');
+        k1 = key(); const x = shuffle(list(m.x).map(v => pow(v, k1, P)));
+        if (me < n - 1) return send({ k: 'r1', x: x.map(hex) }, me + 1);
+        kj = Array.from({ length: size }, key);                       // last party starts round 2: strip k1, lock every position
+        const w = x.map((v, j) => pow(pow(v, inv(k1), P), kj[j], P));
+        return send({ k: 'r2', w: w.map(hex) }, me - 1);
+      }
+      if (m.k === 'r2') {
+        if (from !== me + 1 || me === n - 1 || kj) return cheat('r2 from the wrong party');
+        kj = Array.from({ length: size }, key);
+        const w = list(m.w).map((v, j) => pow(pow(v, inv(k1), P), kj[j], P));
+        if (me > 0) return send({ k: 'r2', w: w.map(hex) }, me - 1);
+        u = w; D.ready = true; send({ k: 'deck', u: u.map(hex) });
+        return D.onReady && D.onReady();
+      }
+      if (m.k === 'deck') {
+        if (from !== 0 || u) return cheat('bad deck message');
+        u = list(m.u); D.ready = true; return D.onReady && D.onReady();
+      }
+      if (!D.ready) return cheat('out-of-order setup message');
+      if (m.k === 'need') {                                           // `from` wants the next card
+        const j = m.j;
+        if (!Number.isInteger(j) || j !== D.top || D.owner[j] !== 'pile') return cheat('draw of a card that is not next');
+        if (opt.allow && !opt.allow(j, from)) return cheat('draw not allowed by the rules');
+        D.owner[j] = from; D.top++;
+        if (from !== me) { heard[j].set(me, kj[j]); send({ k: 'key', j, v: hex(kj[j]) }); }
+        const early = early_.get(j); if (early) { early_.delete(j); for (const [q, v] of early) handle(q, { k: 'key', j, v }); }
+        return;
+      }
+      if (m.k === 'key') {                                            // a party's key for a position that was dealt
+        const j = m.j;
+        if (!Number.isInteger(j) || j < 0 || j >= size || D.owner[j] === from) return cheat('unexpected key');
+        if (D.owner[j] === 'pile') {                                  // a key can overtake the draw request on the wire: hold it until the request arrives
+          const e = early_.get(j) || new Map(); if (e.has(from) || e.size >= n) return cheat('key sent twice'); e.set(from, m.v); early_.set(j, e); return;
+        }
+        if (heard[j].has(from)) return cheat('key sent twice');
+        heard[j].set(from, unhex(m.v));
+        if (D.owner[j] === me && D.asked && D.asked.j === j && heard[j].size === n - 1) {
+          const c = read(j); D.asked = null;
+          if (c === null) return cheat('a wrong key was sent');
+          D.hand.set(j, c); D.onCard && D.onCard(j, c);
+        }
+        return;
+      }
+      if (m.k === 'show') {                                           // `from` turns one of its cards face up
+        const j = m.j;
+        if (!Number.isInteger(j) || j < 0 || j >= size || D.owner[j] !== from || from === me) return cheat('showed a card it does not hold');
+        const c = read(j, new Map([[from, unhex(m.v)]]));
+        if (c === undefined) return cheat('missing keys for a shown card');
+        if (c === null) return cheat('shown card is not a real card');
+        D.owner[j] = 'table'; D.shown.set(j, c); return D.onShow && D.onShow(j, c, from);
+      }
+      if (m.k === 'audit') {
+        if (!Array.isArray(m.keys) || m.keys.length !== size || audits.has(from)) return cheat('bad audit');
+        audits.set(from, m.keys.map(unhex)); return finish();
+      }
+    }
+    D.draw = () => {
+      if (!D.ready || D.asked || D.top >= size) return false;
+      const j = D.top; D.asked = { j }; D.owner[j] = me; D.top++;
+      send({ k: 'need', j }); return true;
+    };
+    D.show = j => {
+      if (!D.hand.has(j) || D.owner[j] !== me) return false;
+      D.owner[j] = 'table'; D.shown.set(j, D.hand.get(j)); D.hand.delete(j);
+      send({ k: 'show', j, v: hex(kj[j]) }); return true;
+    };
+    D.audit = () => { if (myAudit || !D.ready) return; myAudit = true; audits.set(me, kj.slice()); send({ k: 'audit', keys: kj.map(hex) }); finish(); };
+    function finish() {
+      if (!myAudit || audits.size < n) return;
+      const seen = new Set(); let why = '';
+      for (let j = 0; j < size && !why; j++) {
+        let v = u[j]; for (let q = 0; q < n; q++) v = pow(v, inv(audits.get(q)[j]), P);
+        const c = decode(v);
+        if (c === null) why = 'card ' + j + ' is not a real card'; else if (seen.has(c)) why = 'card ' + c + ' appears twice'; else seen.add(c);
+        const known = D.shown.get(j); if (!why && known !== undefined && known !== c) why = 'shown card differs from the deck';
+      }
+      D.audited = true; D.auditOk = !why;
+      if (why) cheat('audit: ' + why);
+      D.onAudit && D.onAudit(!why, why);
+    }
+    return D;
+  }
+  const api = { deck, table, P, Q, pow, inv, shuffle };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.MPoker = api;
 })(typeof window !== 'undefined' ? window : globalThis);
