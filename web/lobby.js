@@ -124,10 +124,10 @@
     if (!chatModel && window.QChat) chatModel = window.QChat.createModel();
   }
   function mountChat() {
-    const box = mounted && mounted.el.querySelector('[data-lobby-chat]');
+    const box = mounted && (mounted.opts.chatHost || mounted.el.querySelector('[data-lobby-chat]'));
     if (!box || !chatModel || !window.QChat || box.childElementCount) return;
     chatUi = window.QChat.mount(box, {
-      model: chatModel, title: '로비 채팅', placeholder: '메시지 입력', open: false,
+      model: chatModel, title: '로비 채팅', placeholder: '메시지 입력', open: !!mounted.opts.chatHost,
       getName: () => nick, from: () => sid,
       canSend: () => (client && client.connected ? '' : '로비에 연결되면 보낼 수 있어요'),
       send: publishChat,
@@ -229,7 +229,7 @@
   function onMessage(topic, payload) {
     const raw = payload && payload.toString ? payload.toString() : '';
     if (topic === T_CHAT) {
-      if (chatModel && chatModel.receive(raw, Date.now()) && chatUi) chatUi.refresh();
+      if (chatModel && chatModel.receive(raw, Date.now()) && chatUi) { chatUi.refresh(); if (mounted && mounted.opts.onChat) mounted.opts.onChat(); }
       return;
     }
     if (topic === T_HELLO) {
@@ -284,7 +284,7 @@
         ${opts.compact ? '' : `<label class="lobby-nick" title="닉네임 변경">${SVG.pencil}<input data-lobby-nick maxlength="12" spellcheck="false" autocomplete="off" aria-label="닉네임" value="${esc(nick)}"></label>`}
       </div>
       <div class="lobby-rooms" data-lobby-rooms aria-live="polite"></div>
-      ${opts.compact ? '' : '<div class="lobby-chat" data-lobby-chat></div>'}`;
+      ${opts.compact || opts.chatHost ? '' : '<div class="lobby-chat" data-lobby-chat></div>'}`;
     const input = el.querySelector('[data-lobby-nick]');
     if (input) {
       const label = input.closest('.lobby-nick');
