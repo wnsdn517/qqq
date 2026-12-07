@@ -817,7 +817,53 @@
     clockBar.classList.toggle('low', left < 10000);
   }
 
+  // ---------- commit-reveal for hidden information (pure; no DOM) ----------
+  // Host, at deal: seed = fairSeed().seed (secret, 32 bytes), salt (16 bytes); publish commit = fairCommit(seed, salt).
+  // Host deals with OneCardGame(fairRng(seed)) (any engine that takes a rand() works the same way).
+  // At reveal (game end or when a hand is shown): send seed + salt; the guest checks fairVerify(commit, seed, salt)
+  // and replays the deal with fairRng(seed). A wrong or changed seed fails verification.
+  /* BEGIN FAIR */
+  const FAIR_HEX = /^[0-9a-f]+$/;
+  const SEED_HEX = 64, SALT_HEX = 32, COMMIT_HEX = 64;   // 32-byte seed, 16-byte salt, sha256 digest
+  const fairBytes = h => { const b = new Uint8Array(h.length / 2); for (let i = 0; i < b.length; i++) b[i] = parseInt(h.substr(i * 2, 2), 16); return b; };
+  const fairHex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+  const fairOk = (h, n) => typeof h === 'string' && h.length === n && FAIR_HEX.test(h);
+  function fairSeed() {
+    const s = new Uint8Array(32), t = new Uint8Array(16);
+    crypto.getRandomValues(s); crypto.getRandomValues(t);
+    return { seed: fairHex(s), salt: fairHex(t) };
+  }
+  async function fairCommit(seed, salt) {
+    if (!fairOk(seed, SEED_HEX) || !fairOk(salt, SALT_HEX)) throw new Error('fair: bad seed or salt');
+    const a = fairBytes(seed), b = fairBytes(salt), m = new Uint8Array(a.length + b.length);
+    m.set(a); m.set(b, a.length);
+    return fairHex(new Uint8Array(await crypto.subtle.digest('SHA-256', m)));
+  }
+  async function fairVerify(commit, seed, salt) {
+    if (!fairOk(commit, COMMIT_HEX)) return false;
+    try { return (await fairCommit(seed, salt)) === commit; } catch { return false; }
+  }
+  // xoshiro128** seeded from the 32-byte seed: the same seed gives the same sequence on every client, values in [0, 1)
+  function fairRng(seed) {
+    if (!fairOk(seed, SEED_HEX)) throw new Error('fair: bad seed');
+    const b = fairBytes(seed), s = new Uint32Array(4);
+    for (let i = 0; i < 32; i++) s[i & 3] = Math.imul(s[i & 3] ^ b[i], 0x01000193) + i + 1;
+    if (!(s[0] | s[1] | s[2] | s[3])) s[0] = 1;
+    const rotl = (x, k) => (x << k) | (x >>> (32 - k));
+    const next = () => {
+      const r = Math.imul(rotl(Math.imul(s[1], 5), 7), 9) >>> 0;
+      const t = s[1] << 9;
+      s[2] ^= s[0]; s[3] ^= s[1]; s[1] ^= s[2]; s[0] ^= s[3]; s[2] ^= t; s[3] = rotl(s[3], 11);
+      return r / 4294967296;
+    };
+    for (let i = 0; i < 16; i++) next();   // warm-up: every seed byte reaches every state word before the first deal
+    return next;
+  }
+  const FAIR = { seed: fairSeed, commit: fairCommit, verify: fairVerify, rng: fairRng };
+  /* END FAIR */
+
   window.Online = {
+    fair: FAIR,
     mount(adapter) {
       A = adapter; ui(); render(); hookButtons();
     loadChatLib().then(setupChat);
