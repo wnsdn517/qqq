@@ -444,5 +444,6 @@
   });
   addEventListener('online', () => { if (started && (!client || !client.connected)) scheduleReconnect(); });
 
+  Lobby.colors = GAME_COLORS;
   window.Lobby = Lobby;
 })();

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>온라인 · 보드게임</title>
+<meta name="description" content="접속 중인 사람, 공개 방, 로비 채팅, 온라인으로 할 수 있는 게임.">
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js"></script>
+<script src="../fx.js"></script>
+<script src="../lobby.js"></script>
+<style>
+body { padding: max(22px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 40px max(16px, env(safe-area-inset-left)); }
+main { max-width: 1000px; margin: 0 auto; }
+.ol-grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: start; }
+@media (max-width: 760px) { .ol-grid { grid-template-columns: 1fr; } }
+.ol-card { border: 1px solid var(--line); background: var(--surface); border-radius: 22px; padding: 16px; min-width: 0; }
+.ol-card h2 { margin: 0 0 12px; font-size: 18px; font-weight: 800; letter-spacing: -.02em; display: flex; align-items: center; gap: 8px; }
+.ol-card h2 span { font-size: 12px; font-weight: 700; color: var(--dim); }
+#lobbyBox .lobby-rooms { min-height: 70px; }
+.chat-card { display: flex; flex-direction: column; height: min(560px, 70svh); padding: 0; overflow: hidden; }
+.chat-card h2 { padding: 16px 16px 0; }
+#chatHost { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#chatHost .qchat { flex: 1; display: flex; flex-direction: column; min-height: 0; border: 0; border-radius: 0; background: none; }
+#chatHost .qchat-head { display: none; }
+#chatHost .qchat-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+#chatHost .qchat-body[hidden] { display: none; }
+#chatHost .qchat-list { flex: 1; max-height: none; min-height: 0; overflow-y: auto; }
+.how { margin: 0 0 14px; color: var(--dim); font-size: 13.5px; line-height: 1.55; }
+.pick { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.pick a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface-2); color: inherit; text-decoration: none; font-weight: 700; font-size: 14px; transition: transform .18s var(--ease-out), border-color .18s; }
+.pick .badge { width: 34px; height: 34px; border-radius: 10px; flex: none; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 16px; text-shadow: 0 1px 2px rgb(0 0 0 / .35); }
+@media (hover: hover) { .pick a:hover { transform: translateY(-2px); border-color: var(--p1); } }
+.pick a:focus-visible { outline: 2px solid var(--p1); outline-offset: 2px; }
+.wide-card { margin-top: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <a href="../" title="홈 · 모든 게임" aria-label="홈으로"><img class="logo" src="../icon.svg" alt="" width="38" height="38"></a>
+    <h1>온라인</h1>
+  </header>
+  <div class="ol-grid">
+    <section class="ol-card" aria-labelledby="whoTitle">
+      <h2 id="whoTitle">접속 중 · 공개 방</h2>
+      <div id="lobbyBox"></div>
+    </section>
+    <section class="ol-card chat-card" aria-labelledby="chatTitle">
+      <h2 id="chatTitle">로비 채팅</h2>
+      <div id="chatHost"></div>
+    </section>
+  </div>
+  <section class="ol-card wide-card" aria-labelledby="gamesTitle">
+    <h2 id="gamesTitle">온라인으로 할 수 있는 게임 <span id="olCount"></span></h2>
+    <p class="how">게임을 열고 <b>둘이서 → 온라인</b>에서 방을 만든 뒤 링크나 코드를 친구에게 보내세요. 방을 공개하면 위 목록에 나타나요. 모든 수는 서로의 브라우저에서 규칙대로 다시 확인해요.</p>
+    <div class="pick" id="pick"></div>
+  </section>
+</main>
+<script>
+const GAMES = [['quoridor','쿼리도'],['amazons','아마존'],['hex','헥스'],['connect6','육목'],['reversi','리버시'],['gomoku','오목'],['loa','라인스 오브 액션'],['tablut','타블룻'],['breakthrough','브레이크스루'],['ataxx','아택스'],['boxes','도트 앤 박스'],['mancala','만칼라'],['morris','모리스'],['checkers','체커'],['konane','코나네'],['domineering','도미니어링'],['quarto','퀴아토'],['clobber','클로버'],['fourrow','커넥트 4'],['shards','조각 영토'],['rings','고블릿 고블러스'],['swordcards','오니타마'],['tower','산토리니'],['mirrors','레이저 체스']];
+document.getElementById('olCount').textContent = GAMES.length;
+document.getElementById('pick').innerHTML = GAMES.map(([id, n]) => `<a href="../${id}/"><span class="badge" style="background:${Lobby.colors[id] || 'var(--p1)'}">${n[0]}</span>${n}</a>`).join('');
+Lobby.mount(document.getElementById('lobbyBox'), { limit: 12, empty: '공개 방을 열면 여기에 보여요', chatHost: document.getElementById('chatHost') });
+</script>
+</body>
+</html>
