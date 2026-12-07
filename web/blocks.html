@@ -28,14 +28,41 @@
 #board { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; border-radius: 12px; }
 #board:focus-visible { outline: 2px solid var(--p1); outline-offset: 2px; }
 .board-wrap { overflow: hidden; border-radius: 12px; }
-.bk-scores { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 8px; }   /* tray-ui */
-.bk-sc { position: relative; display: grid; gap: 1px; align-content: center; min-width: 0; padding: 8px 10px 8px 14px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); font-size: var(--fs-sm); color: var(--dim); font-weight: 600; }   /* tray-ui */
-.bk-sc::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 4px; border-radius: 0 3px 3px 0; background: var(--c); }   /* tray-ui */
-.bk-sc b { color: var(--ink); font-weight: 800; font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }   /* tray-ui */
-.bk-sc > span:first-of-type { color: var(--ink); font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; white-space: nowrap; }   /* tray-ui */
-.bk-sc > span:nth-of-type(2) { font-size: 11.5px; font-variant-numeric: tabular-nums; }   /* tray-ui */
-.bk-sc.on { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); background: var(--surface-2); }   /* tray-ui */
+.bk-scores { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 4px; }   /* header strip: players side by side, no boxes or shadows */
+.bk-sc { display: grid; gap: 1px; min-width: 0; padding: 4px 6px 6px; border-bottom: 3px solid transparent; color: var(--dim); font-size: var(--fs-sm); font-weight: 600; }   /* turn = solid underline in the player colour */
+.bk-sc.on { border-bottom-color: var(--c); }
 .bk-sc.out { opacity: .5; }
+.bk-sc-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.bk-sc-top i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; }
+.bk-sc-top b { color: var(--ink); font-size: 13px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-sc-pts { color: var(--ink); font-size: 16px; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bk-sc-left { font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* one line under the board: last move caption and three small buttons (기록, 영역, 상대 조각) */
+.bk-last { display: flex; align-items: center; gap: 6px; min-height: 32px; }
+.bk-last[hidden] { display: none; }
+.bk-lastcap { flex: 1 1 auto; min-width: 0; color: var(--dim); font-size: var(--fs-sm); font-weight: 700; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-mini { flex: none; min-height: 30px; padding: 0 10px; font-size: 12.5px; font-weight: 700; border-radius: 999px; }
+.bk-mini[hidden] { display: none; }
+.bk-mini[aria-pressed="true"] { background: var(--p1-soft); border-color: var(--p1); }
+/* opponent pieces: compact panel over the top-right of the board, toggled by 상대 조각 */
+.bk-opp { position: absolute; top: 8px; right: 8px; z-index: 3; display: grid; gap: 4px; max-width: calc(100% - 16px); padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 85%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.bk-opp[hidden] { display: none; }
+.bk-opp-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.bk-opp-tabs[hidden] { display: none; }
+.bk-opp-tabs button { min-height: 26px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--dim); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.bk-opp-tabs button[aria-selected="true"] { color: var(--ink); border-color: var(--c); }
+.bk-opp-head { font-size: 11.5px; font-weight: 700; color: var(--dim); font-variant-numeric: tabular-nums; }
+.bk-opp .bk-grid { flex-wrap: wrap; gap: 3px; }
+.bk-opp .bk-pg.mini .bk-grp { grid-template-columns: 16px minmax(0, 1fr); gap: 3px; }
+.bk-opp .bk-pg.mini .bk-glbl { font-size: 9.5px; }
+.bk-opp .bk-pg.mini .bk-piece { width: auto; height: auto; padding: 1px; border-radius: 3px; }
+/* 기록: the full move list in a dialog, so the board never moves */
+.bk-dlg { width: min(460px, calc(100% - 24px)); max-height: 80dvh; padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); }
+.bk-dlg::backdrop { background: rgb(4 6 12 / .55); }
+.bk-dlg-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px 16px; }
+.bk-dlg-head h3 { margin: 0; font-size: var(--fs-md); }
+.bk-dlg-head .moves-count { margin-left: auto; color: var(--dim); font-size: var(--fs-sm); }
+.bk-dlg-body { padding: 0 16px 16px; overflow: auto; overscroll-behavior: contain; }
 .toast { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: rgba(15,18,24,.82); color: #fff; font-weight: 800; font-size: var(--fs-sm); white-space: nowrap; pointer-events: none; z-index: 5; }
 .toast[hidden] { display: none; }
 .bk-ctrl { display: flex; gap: 10px; align-items: stretch; min-height: 148px; padding: 8px; box-sizing: border-box; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
@@ -89,15 +116,6 @@
 .bk-pg.mini .bk-grid { gap: 3px; }   /* tray-ui */
 .bk-pg.mini .bk-piece { width: 20px; height: 20px; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 5px; background: var(--surface-2); }   /* tray-ui */
 .bk-pg.mini .bk-piece.used { background: transparent; opacity: .35; }   /* tray-ui */
-/* tray-ui: opponents as compact cards (colour bar on top, remaining pieces and squares) */
-.bk-all { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }   /* tray-ui */
-.bk-all[hidden] { display: none; }
-.bk-pl { display: grid; gap: 6px; padding: 8px 10px 10px; border-radius: var(--r-md); border: 1px solid var(--line); border-top: 3px solid var(--c); background: var(--surface); min-width: 0; }   /* tray-ui */
-.bk-pl.on { box-shadow: 0 0 0 1.5px var(--c); }   /* tray-ui */
-.bk-pl.out { opacity: .5; }
-.bk-plh { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; justify-content: space-between; }   /* tray-ui */
-.bk-plh b { font-size: var(--fs-sm); font-weight: 800; color: var(--ink); }   /* tray-ui */
-.bk-plh span { color: var(--dim); font-weight: 700; font-size: 11.5px; font-variant-numeric: tabular-nums; }   /* tray-ui */
 /* tray-ui: floating overlay covers the board. The piece sits on its cells; the control bar sits just above it
    (or below when there is no room above), so neither hides the piece. Positions are set from placeFloat(). */
 .bk-float { position: absolute; inset: 0; z-index: 4; pointer-events: none; }   /* tray-ui */
@@ -130,19 +148,19 @@
 /* tray-ui: play screen order on every size: turn and scores, the board, your tray strip, status, controls, opponents */
 .game > .caps { order: 1; }
 .game > .bk-scores { order: 2; }
-.game > .bk-elim { order: 7; }
+.game > .bk-elim { order: 8; }
 /* tray-ui: while a game is on, only what plays stays on screen (status, scores, board, tray). History, records,
    how-to, the opponent grids and the control panel wait for the setup screen or the replay, so the page never scrolls to play */
 body:not(.setup) .rail > .panel.moves, body:not(.setup) .rail > .panel.records, body:not(.setup) .rail > .help { display: none; }   /* tray-ui */
-body:not(.setup) .game > .bk-all, body:not(.setup) .game > .bk-ctrl { display: none; }   /* tray-ui */
+body:not(.setup) .game > .bk-ctrl { display: none; }   /* tray-ui */
 :root { --board-chrome: 390px; }   /* tray-ui: desktop board leaves room for the tray and status on an 800px-high screen */
 .game > .board-wrap { order: 4; }
-.game > .bk-tray-wrap { order: 5; }
-.game > .status { order: 6; }
-.game > .bk-ctrl { order: 7; }
-.game > .bk-all { order: 8; }
-.game > .bk-final { order: 9; }
-.game > .toolbar { order: 10; }   /* tray-ui: 새 게임 / 모드 move below the play area, freeing the top for the board */
+.game > .bk-last { order: 5; }
+.game > .bk-tray-wrap { order: 6; }
+.game > .status { order: 7; }
+.game > .bk-ctrl { order: 9; }
+.game > .bk-final { order: 10; }
+.game > .toolbar { order: 11; }   /* tray-ui: 새 게임 / 모드 move below the play area, freeing the top for the board */
 /* tray-ui: board and tray must be on one screen while playing (no scrolling between picking and placing):
    the board takes the height left by the header, the score strip and the tray */
 @media (max-width: 600px) {
@@ -150,12 +168,6 @@ body:not(.setup) .game > .bk-all, body:not(.setup) .game > .bk-ctrl { display: n
   .bk-trayhead { display: none; }   /* tray-ui: the chips above already show pieces and squares left */
   .bk-tray-wrap { padding: 6px 8px; gap: 0; }   /* tray-ui */
   .board-wrap { width: min(100%, calc(100dvh - 300px)); align-self: center; }   /* tray-ui */
-  .bk-scores { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }   /* tray-ui */
-  .bk-sc { padding: 4px 6px 4px 10px; }   /* tray-ui */
-  .bk-sc b { font-size: 12px; }   /* tray-ui */
-  .bk-sc > span:first-of-type { font-size: 14px; }   /* tray-ui */
-  .bk-sc > span:nth-of-type(2) { font-size: 10.5px; }   /* tray-ui */
-  .bk-sc::before { top: 6px; bottom: 6px; }   /* tray-ui */
 }
 .steps { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin: 0 0 4px; padding: 0; }
 .steps li { display: grid; gap: 6px; margin: 0; align-content: start; }
@@ -176,10 +188,6 @@ body:not(.setup) .game > .bk-all, body:not(.setup) .game > .bk-ctrl { display: n
 .caps { min-height: 30px; align-items: center; gap: 10px; }   /* design */
 .caps b { font-size: 16px; font-weight: 800; letter-spacing: -.01em; }   /* design */
 .caps span { font-size: var(--fs-sm); color: var(--dim); font-weight: 700; font-variant-numeric: tabular-nums; }   /* design */
-.bk-scores { gap: 6px; }   /* design */
-.bk-sc { padding: 4px 11px 4px 7px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-variant-numeric: tabular-nums; }   /* design */
-.bk-sc::before { width: 11px; height: 11px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .18); }   /* design */
-.bk-sc.on { background: var(--surface-2); box-shadow: inset 0 0 0 1.5px var(--c); }   /* design */
 .toast { background: light-dark(rgb(15 23 42 / .88), rgb(238 241 246 / .94)); color: light-dark(#fff, #0b0d12); box-shadow: 0 8px 20px -10px rgb(0 0 0 / .5); }   /* design */
 .bk-elim { background: light-dark(#fef3c7, #3b2a0d); color: light-dark(#78350f, #fde68a); border-color: light-dark(#f59e0b, #92650f); border-radius: 12px; }   /* design */
 .bk-elim progress { accent-color: light-dark(#b45309, #f59e0b); }   /* design */
@@ -226,7 +234,6 @@ body .board-wrap.bk-shake { animation: bkShake .2s ease-in-out; }
   <div class="game" id="game">
     <div class="caps" id="caps"><b id="mainCap"></b><span id="mainHint"></span><button class="btn bk-hint" id="hintBtn" type="button" hidden title="선택한 조각(없으면 최고 조각)의 가장 높은 점수 자리를 미리 보여줘요">힌트</button></div>
     <div class="bk-scores" id="scores"></div>
-    <div class="bk-all" id="allLeft" aria-label="모두의 남은 조각" hidden></div>
     <div class="bk-ctrl" id="ctrl" hidden>
       <div class="bk-prev" id="prev" aria-hidden="true"></div>
       <div class="bk-selr">
@@ -253,6 +260,10 @@ body .board-wrap.bk-shake { animation: bkShake .2s ease-in-out; }
     <div class="board-wrap" id="boardWrap">
       <canvas id="board" tabindex="0" role="img" aria-label="블록 보드"></canvas>
       <div class="toast" id="toast" role="status" hidden></div>
+      <section class="bk-opp" id="oppPanel" aria-label="상대 남은 조각" hidden>
+        <div class="bk-opp-tabs" id="oppTabs" role="tablist"></div>
+        <div id="oppBody"></div>
+      </section>
       <div class="bk-float" id="float" hidden>
         <div class="bk-fl-piece" id="flPiece"></div>
         <div class="bk-fbar" id="fbar" role="group" aria-label="조각 조정">
@@ -265,6 +276,12 @@ body .board-wrap.bk-shake { animation: bkShake .2s ease-in-out; }
         </div>
       </div>
     </div>
+    <div class="bk-last" id="lastRow" hidden>
+      <span class="bk-lastcap" id="lastCap" aria-live="polite"></span>
+      <button class="btn bk-mini" id="histBtn" type="button" aria-haspopup="dialog">기록</button>
+      <button class="btn bk-mini" id="terrBtn" type="button" aria-pressed="true" title="각 플레이어가 먼저 닿는 빈 칸을 옅게 칠해요">영역</button>
+      <button class="btn bk-mini" id="oppBtn" type="button" aria-pressed="false" title="상대의 남은 조각 보기">상대 조각</button>
+    </div>
     <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
     <section class="bk-final" id="finalBox" aria-label="최종 결과" hidden></section>
     <div class="bk-tray-wrap play-only" id="trayWrap">
@@ -273,6 +290,10 @@ body .board-wrap.bk-shake { animation: bkShake .2s ease-in-out; }
     </div>
   </div>
 
+  <dialog class="bk-dlg" id="histDlg" aria-labelledby="histTitle">
+    <div class="bk-dlg-head"><h3 id="histTitle">놓은 기록</h3><span class="moves-count" id="histCount"></span><button class="btn" id="histClose" type="button">닫기</button></div>
+    <div class="bk-dlg-body"><ol class="moves-list" id="histList"></ol></div>
+  </dialog>
   <aside class="rail">
     <section class="panel controls">
       <div class="row play-only">
@@ -651,6 +672,9 @@ let freshLeft = null;  // piece availability before the latest move: pieces it j
 let suggOn = false;    // 추천 mode: mark the 3 best cells for the selected piece
 let sugg = null;       // cell indexes of the suggestions (or null)
 let suggKey = '';      // cache key for sugg
+let terrOn = true;     // 영역: tint the empty cells each player reaches first
+let terrCache = null, terrKey = '';   // territory cache (per move and per out-state)
+let oppOn = false, oppTab = 1;        // 상대 조각 panel is open; the opponent shown in it
 let gen = 0, wk = null, pending = null, reqSeq = 0;
 const cv = $('board'), cx = cv.getContext('2d');
 let cssPx = 300, dpr = 1;
@@ -731,6 +755,13 @@ function draw() {
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
     flatTile(c * cs + tIns, r * cs + tIns, cs - 2 * tIns, cs - 2 * tIns, tR, P.tile);
   }
+  // 영역: lightly tint the empty cells each player reaches first (~15%); equidistant cells stay plain
+  const terr = terrOn ? territory() : null;
+  if (terr) {
+    cx.save(); cx.globalAlpha = 0.15;
+    for (let k = 0; k < N * N; k++) if (terr[k] >= 0) flatTile((k % N) * cs + tIns, ((k / N) | 0) * cs + tIns, cs - 2 * tIns, cs - 2 * tIns, tR, PCOL[terr[k]]);
+    cx.restore();
+  }
   // placed cells: solid player colour; a just-placed piece scales in over POP_MS (ease-out, no overshoot)
   const tt = pn ? Math.min(1, (now() - pn.t) / POP_MS) : 1;
   const grow = cs * 0.3 * Math.pow(1 - tt, 3);
@@ -795,6 +826,36 @@ function draw() {
     }
     cx.globalAlpha = 1;
   }
+}
+// 영역: owner of each empty cell = the one player who reaches it first over empty cells (4-way BFS from that
+// player's corner spots). Equal distance from two players, or no reach, leaves the cell untinted (-1).
+function territory() {
+  if (!G || RV || G.over) return null;
+  const st = G.st, key = G.gen + ':' + G.moves.length + ':' + st.out.join('');
+  if (key === terrKey) return terrCache;
+  terrKey = key;
+  const N = st.N, n = N * N, owner = new Int8Array(n).fill(-1), bestD = new Int32Array(n).fill(1 << 30), tie = new Uint8Array(n);
+  for (let p = 0; p < st.np; p++) {
+    if (st.out[p]) continue;
+    const d = new Int32Array(n).fill(-1), q = [];
+    for (const k of BK.cornerSpots(st, p)) if (!st.board[k] && d[k] < 0) { d[k] = 0; q.push(k); }
+    for (let i = 0; i < q.length; i++) {
+      const k = q[i], r = (k / N) | 0, c = k % N, nb = [];
+      if (r > 0) nb.push(k - N);
+      if (r < N - 1) nb.push(k + N);
+      if (c > 0) nb.push(k - 1);
+      if (c < N - 1) nb.push(k + 1);
+      for (const nk of nb) if (!st.board[nk] && d[nk] < 0) { d[nk] = d[k] + 1; q.push(nk); }
+    }
+    for (let k = 0; k < n; k++) {
+      if (d[k] < 0) continue;
+      if (d[k] < bestD[k]) { bestD[k] = d[k]; owner[k] = p; tie[k] = 0; }
+      else if (d[k] === bestD[k]) tie[k] = 1;
+    }
+  }
+  for (let k = 0; k < n; k++) if (tie[k] || st.board[k]) owner[k] = -1;
+  terrCache = owner;
+  return owner;
 }
 function cellAt(e) {
   const r = cv.getBoundingClientRect(), st = shownState() || BK.newState(cfg.np);
@@ -993,6 +1054,10 @@ $('autoBtn').onclick = () => autoPlaceUI(sel ? sel.id : null);
 $('pickBtn').onclick = () => autoPlaceUI(null);
 $('suggBtn').onclick = () => { suggOn = !suggOn; suggKey = ''; renderCtrl(); };
 $('hintBtn').onclick = () => autoPlaceUI(sel ? sel.id : null);
+$('histBtn').onclick = () => $('histDlg').showModal();
+$('histClose').onclick = () => $('histDlg').close();
+$('terrBtn').onclick = () => { terrOn = !terrOn; renderLast(); draw(); };
+$('oppBtn').onclick = () => { oppOn = !oppOn; renderOpp(); };
 
 // ---------- piece grids (remaining pieces) ----------
 function shapeSvg(id, color, unit) {
@@ -1051,46 +1116,68 @@ function renderTray() {
   box.appendChild(pieceGrid(G.st, p, { interactive: true, enabled: can, unit: 10 }));
   box.classList.toggle('off', !can);
 }
-// every player's remaining pieces, visible during play (the mover's grid is also the tray)
-function renderAllLeft() {
-  const box = $('allLeft'), st = shownState();
-  box.textContent = '';
-  box.hidden = !st;
-  if (!st) return;
-  const mode = curMode();
-  for (let p = 0; p < st.np; p++) {
-    const blk = el('div', 'bk-pl' + (G && !G.over && !RV && G.st.cur === p ? ' on' : '') + (st.out[p] ? ' out' : ''));
-    blk.style.setProperty('--c', PCOL[p]);
-    const head = el('div', 'bk-plh');
-    head.append(el('b', null, labelOf(p, mode)), el('span', null, leftText(st, p)));
-    blk.append(head, pieceGrid(st, p, { interactive: false, mini: true, unit: 5 }));
-    box.appendChild(blk);
+// 상대 조각: the opponents' remaining pieces in a compact panel (toggled). 3-4 players get a tab per opponent.
+function renderOpp() {
+  const panel = $('oppPanel'), st = shownState(), on = oppOn && !!G && !RV && !G.over && !!st;
+  $('oppBtn').setAttribute('aria-pressed', String(oppOn));
+  panel.hidden = !on;
+  if (!on) return;
+  const me = trayP(), mode = curMode(), others = [];
+  for (let p = 0; p < st.np; p++) if (p !== me) others.push(p);
+  if (!others.includes(oppTab)) oppTab = others[0];
+  const tabs = $('oppTabs');
+  tabs.textContent = '';
+  tabs.hidden = others.length < 2;
+  if (!tabs.hidden) for (const p of others) {
+    const b = el('button', null, labelOf(p, mode));
+    b.type = 'button';
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', String(p === oppTab));
+    b.style.setProperty('--c', PCOL[p]);
+    b.onclick = () => { oppTab = p; renderOpp(); };
+    tabs.appendChild(b);
   }
+  const body = $('oppBody');
+  body.textContent = '';
+  body.append(el('div', 'bk-opp-head', labelOf(oppTab, mode) + ' · ' + leftText(st, oppTab)));
+  body.appendChild(pieceGrid(st, oppTab, { interactive: false, mini: true, unit: 5 }));
+}
+// one line under the board: the last move (상대 or 나, piece, size); 기록 opens the full list
+function renderLast() {
+  const playing = !!(G && !RV && !G.over), show = !!(G || RV);
+  $('lastRow').hidden = !show;
+  $('terrBtn').hidden = $('oppBtn').hidden = !playing;
+  $('terrBtn').setAttribute('aria-pressed', String(terrOn));
+  const cap = $('lastCap');
+  if (!show) { cap.textContent = ''; return; }
+  let m = null;
+  if (RV) m = RV.k ? RV.rec.moves[RV.k - 1] : null;
+  else if (G && G.moves.length) m = G.moves[G.moves.length - 1];
+  if (!m) { cap.textContent = '아직 놓은 수가 없어요'; return; }
+  const mode = curMode(), who = mode === 'ai' ? (m.p === 0 ? '나' : '상대') : labelOf(m.p, mode);
+  cap.textContent = who + ': ' + BK.PIECES[m.id].name + ' · ' + BK.PIECES[m.id].size + '칸';
 }
 function renderScores() {
   const box = $('scores'); box.textContent = '';
   const st = shownState() || BK.newState(cfg.np), mode = curMode();
   for (let p = 0; p < st.np; p++) {
-    const s = BK.scoreOf(st, p);
+    const s = BK.scoreOf(st, p), out = !!st.out[p] && !st.over;
     const item = el('span', 'bk-sc' + (G && !G.over && !RV && G.st.cur === p ? ' on' : '') + (st.out[p] ? ' out' : ''));
     item.style.setProperty('--c', PCOL[p]);
-    const sc = el('span', null, '점수 ' + s.total), lc = el('span', null, '남은 칸 ' + s.leftCells);
-    item.append(el('b', null, labelOf(p, mode)), sc, lc);
-    if (st.out[p] && !st.over) item.append(el('span', null, '놓을 곳 없음'));
+    const top = el('span', 'bk-sc-top');
+    top.append(el('i'), el('b', null, labelOf(p, mode)));
+    item.append(top, el('span', 'bk-sc-pts', s.total + '점'), el('span', 'bk-sc-left', out ? '놓을 곳 없음' : '남은 칸 ' + s.leftCells));
     box.appendChild(item);
   }
 }
 function moveText(m, mode) { return labelOf(m.p, mode) + ' · ' + BK.PIECES[m.id].size + '칸'; }
 function renderMoves() {
-  const mode = curMode();
-  if (RV) {
-    $('moveCount').textContent = RV.k + ' / ' + RV.total + '수';
-    MoveList.render($('moveList'), RV.rec.moves, m => ({ t: moveText(m, mode) }), RV.k, showReplayAt);
-    return;
-  }
-  const moves = G ? G.moves : [];
-  $('moveCount').textContent = moves.length ? moves.length + '수' : '';
-  MoveList.render($('moveList'), moves, m => ({ t: moveText(m, mode) }), moves.length, null);
+  const mode = curMode(), moves = RV ? RV.rec.moves : G ? G.moves : [], cur = RV ? RV.k : moves.length, show = RV ? showReplayAt : null;
+  $('moveCount').textContent = RV ? RV.k + ' / ' + RV.total + '수' : moves.length ? moves.length + '수' : '';
+  $('histCount').textContent = moves.length ? moves.length + '수' : '';
+  const fmt = m => ({ t: moveText(m, mode) });
+  MoveList.render($('moveList'), moves, fmt, cur, show);
+  MoveList.render($('histList'), moves, fmt, cur, show);
 }
 function status() {
   const t = $('statusText'), btns = $('statusBtns'), caps = $('caps');
@@ -1188,7 +1275,8 @@ function renderFinal() {
 }
 function renderAll() {
   renderScores();
-  renderAllLeft();
+  renderOpp();
+  renderLast();
   renderTray();
   renderMoves();
   renderCtrl();
