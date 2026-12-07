@@ -575,13 +575,14 @@ function toSetup() {
 function startNew() { setSetupNote(''); Setup.leave(newGame); }
 function setSetupNote(t) { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
 // a whole turn is one array of squares; play() is the only way a turn enters the game
+let landed = -1;   // square the last turn ended on: its disc pops in once, on the next render
 function play(path) {
   if (!started || over || view || !Array.isArray(path)) return false;
   const x = E.applyMove(board, turn, path); if (!x) return false;
   hist.push({ board: board.slice(), turn, lastMove, noProg, nk: keys.length });
   moves.push(path.slice()); notice = ''; sel = [];
   noProg = x.cap || x.man ? 0 : noProg + 1;
-  board = x.b; lastMove = path.slice(); turn = -turn;
+  board = x.b; lastMove = path.slice(); turn = -turn; landed = path[path.length - 1];
   keys.push(E.key(board, turn));
   advance(false);
   return true;
@@ -717,7 +718,7 @@ function drawBoard() {
     const v = board[s]; if (!v) continue;
     const [x0, y0] = cellXY(s), x = x0 + S / 2, y = y0 + S / 2;
     el('circle', { cx: x, cy: y + 2.5, r: 24, class: 'shade' });
-    el('circle', { cx: x, cy: y, r: 24, class: 'disc ' + (v > 0 ? 'b' : 'w') });
+    el('circle', { cx: x, cy: y, r: 24, class: 'disc ' + (v > 0 ? 'b' : 'w') + (s === landed ? ' put' : '') });
     if (Math.abs(v) === 2) el('circle', { cx: x, cy: y, r: 12, class: 'crown' });
   }
   if (hum && sel.length) {
@@ -727,7 +728,7 @@ function drawBoard() {
 }
 const prefix = (path, sel) => sel.every((v, i) => path[i] === v);
 function render() {
-  drawBoard();
+  drawBoard(); landed = -1;
   updateBars(); updateStatus(); renderMoves();
   $('undoBtn').disabled = mode === 'online' || !!(view && view.replay);
 }
