@@ -952,6 +952,7 @@
   let mySeat = 0;             // the seat this screen plays (in 'local' it follows the side to move)
   let gameOver = false;
   let legalWallSet = new Set();
+  let pendingMove = null;     // touch: {r,c} tile previewed by the first tap, moved to by the second
   let pendingWall = null;     // touch: {r,c,o,bad} wall previewed by the first tap, placed by the second
   let hoverGhost = null;      // desktop: live preview bar, repositioned on pointermove
   let posHistory = [];        // AI.positionKey() of every position before the current one
@@ -1268,8 +1269,21 @@
     lsvg.textContent = '';
     for(const ch of svg.children) lsvg.appendChild(ch.cloneNode(true));
   }
-  svg.addEventListener('pointerdown', (e) => { lastPointerType = e.pointerType || 'mouse'; tipShow(e); }, true);
-  svg.addEventListener('pointermove', (e) => { if(e.pointerType!=='mouse' && e.buttons) tipShow(e); }, true);
+  // the magnifier and label show only while the finger is held (0.2s) or sliding; a quick tap just aims
+  let holdOn = false, holdTimer = 0, holdX = 0, holdY = 0, lastEv = null;
+  svg.addEventListener('pointerdown', (e) => {
+    lastPointerType = e.pointerType || 'mouse';
+    if(e.pointerType === 'mouse') return;
+    holdOn = false; holdX = e.clientX; holdY = e.clientY; lastEv = e;
+    clearTimeout(holdTimer); holdTimer = setTimeout(() => { holdOn = true; if(lastEv) tipShow(lastEv); }, 200);
+  }, true);
+  svg.addEventListener('pointermove', (e) => {
+    if(e.pointerType === 'mouse' || !e.buttons) return;
+    lastEv = e;
+    if(!holdOn && Math.hypot(e.clientX - holdX, e.clientY - holdY) > 8) holdOn = true;
+    if(holdOn) tipShow(e);
+  }, true);
+  for(const ev of ['pointerup', 'pointercancel']) svg.addEventListener(ev, () => { clearTimeout(holdTimer); holdOn = false; }, true);
   for(const ev of ['pointerup', 'pointercancel', 'pointerleave']) svg.addEventListener(ev, e => { if(e.pointerType!=='mouse') setTimeout(tipHide, 120); }, true);
   svg.addEventListener('pointerdown', (e) => {
     lastPointerType = e.pointerType || 'mouse';
@@ -1336,15 +1350,19 @@
       if(pendingWall.bad) return rejectWall(pendingWall, '여긴 벽을 놓을 수 없어요');
       const w = pendingWall; pendingWall = null; placeWall(w.r, w.c, w.o); return;
     }
-    const hadPending = !!pendingWall;
-    pendingWall = null;
+    const hadPending = !!pendingWall || !!pendingMove;
+    pendingWall = null; if(!(t && t.kind==='cell')) pendingMove = null;
     if(t && t.kind==='cell'){
-      if(legalPawnMoves(state, mySeat).some(d => d.r===t.r && d.c===t.c)) return makeMove({type:'step', pos:{r:t.r, c:t.c}});
+      if(legalPawnMoves(state, mySeat).some(d => d.r===t.r && d.c===t.c)){
+        if(!touch) return makeMove({type:'step', pos:{r:t.r, c:t.c}});
+        if(pendingMove && pendingMove.r===t.r && pendingMove.c===t.c){ pendingMove = null; setToast(''); return makeMove({type:'step', pos:{r:t.r, c:t.c}}); }
+        pendingMove = {r:t.r, c:t.c}; setToast('한 번 더 누르면 이동'); return refreshAll();
+      }
     } else if(t && t.kind==='wall'){
       if(state.wallsLeft[mySeat] <= 0) return rejectWall(null, '남은 벽이 없어요');
       if(!t.legal) return rejectWall(t, '여긴 벽을 놓을 수 없어요');
       if(!touch) return placeWall(t.r, t.c, t.o);
-      pendingWall = {r:t.r, c:t.c, o:t.o};
+      pendingMove = null; pendingWall = {r:t.r, c:t.c, o:t.o};
       setToast('');
       return refreshAll();
     }
@@ -1474,6 +1492,7 @@
       });
       // Looping animations take their phase from the clock, so a redraw continues them instead of restarting.
       pendingGhostEl = null;
+      if(pendingMove && isMyTurn()){ const g = svgEl('rect', {x:cellX(pendingMove.c)+2, y:cellY(pendingMove.r)+2, width:CELL-4, height:CELL-4, rx:6, fill:'none', 'stroke-width':3.5, class:'wall-ghost pending'}); g.style.stroke = seatColor(mySeat); g.style.animationDelay = `-${Math.round(performance.now() % 2000)}ms`; layer.appendChild(g); }
       if(pendingWall){ const g = svgEl('rect', {...ghostRectFor(pendingWall.r, pendingWall.c, pendingWall.o), rx:3, class:'wall-ghost pending' + (pendingWall.bad ? ' illegal' : '')}); g.style.setProperty('--seat', seatColor(mySeat)); g.style.animationDelay = `-${Math.round(performance.now() % 2000)}ms`; layer.appendChild(g); pendingGhostEl = g; }
       // while a wall is previewed the board takes the finger (drag to move it) instead of scrolling
       svg.style.touchAction = pendingWall ? 'none' : '';
@@ -1688,6 +1707,7 @@
 
   // ---------- human input paths (taps on the board) ----------
   function makeMove(mv){
+    pendingMove = null;
     if(!isMyTurn()) return;
     const code = encodeMove(mv);
     if(play(code) && mode === 'online') window.Online.sent(code);   // only the local player's own moves go out
@@ -1756,7 +1776,7 @@
     view = null; liveState = null;
     aiTok++; aiThinking = false; stopPonder();
     window.__qFirst = mode === 'local' ? localFirst : 0;
-    state = newState(); gameOver = false; pendingWall = null; posHistory = []; lastMove = null;
+    state = newState(); gameOver = false; pendingWall = null; pendingMove = null; posHistory = []; lastMove = null;
     moveList = []; nags = []; evals = []; hintMove = null; badWall = null; asking = null;
     setToast(''); notice = '';
     winP0 = 0.5; ratedDone = false; lastEloChange = null; rated = true;
