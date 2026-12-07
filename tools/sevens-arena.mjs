@@ -1,4 +1,4 @@
-// Arena for the 칠 늘어놓기 AI (node, no deps). Usage:
+// Arena for the 세븐스 AI (node, no deps). Usage:
 //   node tools/sevens-arena.mjs [games=200] [players=2] [seed=1]
 // HARD = the engine's hard AI in web/sevens.html. RANDOM = a uniform legal card, passing when none.
 // Hard seat alternates between games. Win = first seat out (ranking[0]). Reports the HARD win rate.

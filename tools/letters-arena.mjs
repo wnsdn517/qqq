@@ -1,4 +1,4 @@
-// Arena for the 편지 배달 AI (node, no deps). Usage:
+// Arena for the 러브 레터 AI (node, no deps). Usage:
 //   node tools/letters-arena.mjs [level=hard] [opp=easy] [players=2] [rounds=300] [samples=60]
 // Loads the DOM-free engine from web/letters.html. One seat (rotated every round) plays `level`, the others play
 // `opp`. Score = share of round wins (a tie for the win counts 1/k). Round after round, so the starter rotates

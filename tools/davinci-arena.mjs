@@ -1,4 +1,4 @@
-// Arena for 암호 타일 (Cipher Tiles) AI. node tools/davinci-arena.mjs [level=hard] [opp=easy] [games=200] [players=2]
+// Arena for 다빈치 코드 (Cipher Tiles) AI. node tools/davinci-arena.mjs [level=hard] [opp=easy] [games=200] [players=2]
 // Loads the DOM-free engine and AI from web/davinci.html. The tested level and the opponent level both play through
 // DavinciAI with the public view only. The tested seat rotates every game, so the seats alternate.
 // Prints the tested level's win rate (the last player with a hidden tile wins).
