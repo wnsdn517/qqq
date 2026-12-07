@@ -215,6 +215,7 @@
         <div class="ol-room-actions">
           <span class="ol-vis" id="olVis"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.8 12h16.4M12 3.5c2.4 2.4 3.6 5.3 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.3-3.6-8.5S9.6 5.9 12 3.5Z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>공개</span></span>
           <button class="btn grow" id="olCopy">링크 복사</button>
+          <button class="btn" id="olShare" title="로비 채팅에 방 초대를 올려요">채팅에 공유</button>
           <button class="btn icon" id="olLeave" aria-label="나가기" title="나가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
         </div>
         <div id="olChat"></div>
@@ -300,6 +301,7 @@
       };
     }
     $('olCopy').onclick = copy;
+    $('olShare').onclick = shareToChat;
     $('olLeave').onclick = () => { if (inGame()) return; tx({ t: 'bye' }); leave(''); };
     $('olPublic').onchange = () => { try { localStorage.setItem('qqq-online-public', $('olPublic').checked ? '1' : '0'); } catch { } };
     try { const p = localStorage.getItem('qqq-online-public'); if (p === '0') $('olPublic').checked = false; } catch { }
@@ -309,6 +311,17 @@
     const c = $('olCode').value;
     if (/^[A-Z0-9]{4}$/.test(c)) start(false, c);
     else { statusText = '방 코드 4자리를 입력하세요'; render(); $('olCode').focus(); }
+  }
+  // post a room invite (game, code, link) to the lobby chat
+  function shareToChat() {
+    const b = $('olShare'), L = window.Lobby;
+    const url = location.origin + location.pathname + '?room=' + code;
+    const name = (L && L.names && L.names[A.id]) || document.title;
+    const err = L && L.sendText ? L.sendText(`${name} 같이 해요! 방 ${code} ${url}`) : '로비에 연결되지 않았어요';
+    const label = '채팅에 공유';
+    b.textContent = err ? err : '공유됨'; setTimeout(() => { b.textContent = label; }, 1800);
+    if (!err && window.OlPop) window.OlPop.open('chat');
+    return !err;
   }
   async function copy() {
     const b = $('olCopy'), url = location.origin + location.pathname + '?room=' + code;
@@ -331,7 +344,7 @@
     $('olCopy').textContent = share ? '공유' : '링크 복사';
     $('olDot').hidden = !inRoom; $('olDot').className = 'ol-dot ' + st;
     panel.classList.toggle('is-waiting', inRoom && st === 'waiting');
-    if (window.OlPop) window.OlPop.setRoom(inRoom ? { code, connected: !!conn?.open, status: statusText } : null);
+    if (window.OlPop) window.OlPop.setRoom(inRoom ? { code, connected: !!conn?.open, status: statusText, copy, shareChat: shareToChat } : null);
     $('olState').className = 'ol-state' + (st === 'failed' || st === 'full' ? ' bad' : '');
     $('olMsg').textContent = statusText;
     const vis = $('olVis');

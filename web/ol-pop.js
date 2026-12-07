@@ -73,6 +73,10 @@
 .op-room .g{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;color:#fff;font-weight:800;flex:none;background:var(--gc,var(--p1))}
 .op-room b{display:block;font-size:14px}.op-room small{color:var(--dim);font-size:12px}
 .op-room .c{margin-left:auto;font-weight:800;letter-spacing:.2em;color:var(--dim)}
+.op-inv{display:flex;gap:8px;flex:none}
+.op-inv button{flex:1;height:42px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit;font-weight:800;font-size:13.5px;cursor:pointer}
+.op-inv button:first-child{background:var(--p1);border-color:transparent;color:#fff}
+.op-chat .qchat-msg a{color:inherit}
 .op-empty{margin:auto;color:var(--dim);font-size:13px;text-align:center;padding:30px 0}
 .op-who{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:14px;background:var(--surface)}
 .op-who .op-av{width:30px;height:30px;font-size:13px}
@@ -105,7 +109,7 @@
         <div class="op-tabs" role="tablist"></div>
         <div class="op-body">
           <div class="op-pane" data-pane="chat"><div class="op-chat" data-host="lobby"></div></div>
-          <div class="op-pane" data-pane="room"><div class="op-opp"></div><div class="op-chat" data-host="room"></div></div>
+          <div class="op-pane" data-pane="room"><div class="op-opp"></div><div class="op-inv" hidden><button type="button" data-a="copy">링크 복사</button><button type="button" data-a="chat">채팅에 공유</button></div><div class="op-chat" data-host="room"></div></div>
           <div class="op-pane" data-pane="rooms"></div>
           <div class="op-pane" data-pane="people"><form class="op-nick"><input maxlength="12" spellcheck="false" autocomplete="off" aria-label="닉네임"><button type="submit">변경</button></form><div class="op-nick-msg"></div><div class="op-list"></div></div>
         </div>
@@ -115,7 +119,8 @@
     el.tabs = el.sheet.querySelector('.op-tabs'); el.count = el.sheet.querySelector('.op-count'); el.live = el.sheet.querySelector('.op-live');
     el.badge = el.pill.querySelector('.op-badge'); el.label = el.pill.querySelector('.op-label'); el.dot = el.pill.querySelector('.op-dot');
     el.panes = Object.fromEntries([...el.sheet.querySelectorAll('.op-pane')].map(p => [p.dataset.pane, p]));
-    el.opp = el.sheet.querySelector('.op-opp'); el.list = el.sheet.querySelector('.op-list'); el.nick = el.sheet.querySelector('.op-nick input'); el.nickMsg = el.sheet.querySelector('.op-nick-msg');
+    el.opp = el.sheet.querySelector('.op-opp'); el.inv = el.sheet.querySelector('.op-inv');
+    el.inv.onclick = e => { const b = e.target.closest('button[data-a]'); if (!b || !S.room) return; if (b.dataset.a === 'copy') S.room.copy && S.room.copy(); else S.room.shareChat && S.room.shareChat(); }; el.list = el.sheet.querySelector('.op-list'); el.nick = el.sheet.querySelector('.op-nick input'); el.nickMsg = el.sheet.querySelector('.op-nick-msg');
     el.pill.onclick = () => open(true);
     el.sheet.querySelector('.op-x').onclick = () => open(false);
     el.toast.onclick = () => { const t = el.toast.dataset.tab || 'chat'; hideToast(); setTab(t); open(true); };
@@ -194,6 +199,7 @@
       const name = opp ? opp.n : '';
       el.opp.innerHTML = `<i class="op-av" style="background:${name ? hue(name) : 'var(--dim)'}">${name ? esc(first(name)) : '?'}</i><div><b>${name ? esc(name) : '상대'}</b><small>${esc(room.status || (room.connected ? '연결됨' : '상대를 기다리는 중'))}</small></div><span class="op-code">${esc(room.code || '')}</span>`;
     }
+    if (el.inv) el.inv.hidden = !(room && !room.connected && room.copy);
     // rooms
     const rooms = snap.rooms || [];
     el.panes.rooms.innerHTML = rooms.length ? rooms.map(r => `<a class="op-room" href="${esc(new URL(r.g + '/?room=' + r.c, SELF).href)}" style="--gc:${esc(r.color || '')}"><i class="g">${esc(first(r.name))}</i><div><b>${esc(r.name)}</b><small>${esc(r.n || '익명')}</small></div><span class="c">${esc(r.c)}</span></a>`).join('')

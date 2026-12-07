@@ -448,6 +448,19 @@
     onChange(cb) { listeners.add(cb); return () => listeners.delete(cb); },
     onChat(cb) { chatListeners.add(cb); return () => chatListeners.delete(cb); },
     rename: saveNick,
+    // post a line to the lobby chat (room invites); returns '' when sent or the reason it was not
+    sendText(text) {
+      initChat();
+      if (!chatModel) return '채팅을 불러오지 못했어요';
+      if (!client || !client.connected) return '로비에 연결되면 보낼 수 있어요';
+      const d = chatModel.draft({ text, name: nick, from: sid, id: Math.random().toString(36).slice(2, 10) + Date.now().toString(36), now: Date.now() });
+      if (!d.ok) return d.reason === 'rate' ? '잠시 후에 다시 보내 주세요' : '보낼 내용이 없어요';
+      if (!publishChat(d.msg)) return '보내지 못했어요';
+      chatModel.commit(d.msg);
+      for (const u of popUis) u.refresh();
+      if (chatUi) chatUi.refresh();
+      return '';
+    },
     start() { ensure(); },
     async chatMount(host) {
       try { await loadChat(); } catch { return null; }
