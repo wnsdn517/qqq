@@ -1375,16 +1375,19 @@
   // "+N" over the pawn a wall just slowed down
   function wallGainLabel(r, c, o, seat, age){
     if(age >= 1300) return;
-    const victim = 1 - seat, arr = o==='H' ? state.hWall : state.vWall;
-    const now = shortestDist(state, victim);
-    const was = arr[r][c]; arr[r][c] = false; const before = shortestDist(state, victim); arr[r][c] = was;
-    if(now==null || before==null || now <= before) return;
-    const [px,py] = cellCenter(state.pawns[victim].r, state.pawns[victim].c);
-    const g = svgEl('g', {transform: svg.classList.contains('rotated') ? `rotate(180 ${px} ${py - CELL*0.62})` : ''});
-    const t = svgEl('text', {x:px, y:py - CELL*0.62, 'text-anchor':'middle', 'dominant-baseline':'middle', class:'gain', fill:seatColor(seat)});
-    t.textContent = `+${now - before}`;
-    t.style.animationDelay = `-${Math.round(age)}ms`;
-    g.appendChild(t); layer.appendChild(g);
+    const arr = o==='H' ? state.hWall : state.vWall, was = arr[r][c];
+    // the wall slows the opponent (+n over their pawn) and may slow its own builder too (+n over that pawn)
+    for(const who of [1 - seat, seat]){
+      const now = shortestDist(state, who);
+      arr[r][c] = false; const before = shortestDist(state, who); arr[r][c] = was;
+      if(now==null || before==null || now <= before) continue;
+      const [px,py] = cellCenter(state.pawns[who].r, state.pawns[who].c);
+      const g = svgEl('g', {transform: svg.classList.contains('rotated') ? `rotate(180 ${px} ${py - CELL*0.62})` : ''});
+      const t = svgEl('text', {x:px, y:py - CELL*0.62, 'text-anchor':'middle', 'dominant-baseline':'middle', class:'gain', fill:seatColor(seat)});
+      t.textContent = `+${now - before}`;
+      t.style.animationDelay = `-${Math.round(age)}ms`;
+      g.appendChild(t); layer.appendChild(g);
+    }
   }
 
   function render(){
