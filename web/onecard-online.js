@@ -32,7 +32,13 @@
           known.set(tok, card); B.resolve(tok, card);
           const w = waiters.get(tok); if (w) { waiters.delete(tok); w.forEach(f => f(card)); }
         }
-        const faceOf = tok => known.has(tok) ? Promise.resolve(known.get(tok)) : new Promise(ok => { const w = waiters.get(tok) || []; w.push(ok); waiters.set(tok, w); });
+        // the face of a token: known, or it arrives with the owner's reveal. A reveal that never comes ends the game instead of freezing it.
+        const faceOf = tok => known.has(tok) ? Promise.resolve(known.get(tok)) : new Promise((ok, bad) => {
+          const w = waiters.get(tok) || []; w.push(ok); waiters.set(tok, w);
+          setTimeout(() => { if (!known.has(tok)) bad(new Error('no reveal')); }, 20000);
+        });
+        const cardOfTok = tok => { if (known.has(tok)) return known.get(tok); for (const m of myTok.values()) for (const [c, t] of m) if (t === tok) return c; return undefined; };
+        const holds = (l, tok) => S.hands[l].includes(tok) || (cardOfTok(tok) !== undefined && S.hands[l].includes(cardOfTok(tok)));
         const resolved = l => S.hands[l].every(id => id < TOK);
 
         // ----- shared decks -----
@@ -109,8 +115,10 @@
           let ev = [];
           if (a.k === 'play') {
             if (S.phase !== 'play' || S.turn !== l) return cheat('play out of turn');
+            if (!Number.isInteger(a.r) || !Number.isInteger(a.j) || a.r < 0 || a.r > round + 1 || a.j < 0 || a.j >= TOK || !(a.suit === null || a.suit === undefined || (Number.isInteger(a.suit) && a.suit >= 0 && a.suit < 4))) return cheat('malformed play');
             const tok = tokOf(a.r, a.j);
-            const card = await faceOf(tok);
+            if (!holds(l, tok)) return cheat('played a card it does not hold');
+            let card; try { card = await faceOf(tok); } catch { return cheat('a card was never revealed'); }
             if (!S.hands[l].includes(card)) return cheat('played a card it does not hold');
             try { ev = B.play(l, card, a.suit); } catch { return cheat('illegal play'); }
           } else if (a.k === 'draw') {

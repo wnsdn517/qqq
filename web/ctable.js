@@ -29,6 +29,7 @@
     const early = new Map();            // tag -> [ [from, m] ] messages for a deck this client has not created yet
     const pendingA = new Map();         // seq -> action (guests apply in order)
     const pendingMp = [];
+    let nonce = 0; const sent = new Set();      // guest: the actions I really sent (a host cannot pass off an action as mine)
 
     const emit = () => subs.forEach(f => { try { f(T.room); } catch { } });
     T.onRoom = f => { subs.push(f); if (T.room) f(T.room); };
@@ -98,7 +99,7 @@
       if (isHost) {
         if (seat !== 0 && !env.aiSeats.includes(seat)) return;       // the host acts for itself and for its AI seats only
         stamp(seat, a);
-      } else if (up) up.send({ t: 'act', a });
+      } else if (up) { a = Object.assign({}, a, { _n: ++nonce }); sent.add(nonce); up.send({ t: 'act', a }); }
     }
     function stamp(seat, a) {                                          // host: number an action and send it to everybody, itself included
       const s = ++seq, m = { t: 'a', s, from: seat, a };
@@ -106,6 +107,8 @@
       deliver(s, seat, a);
     }
     function deliver(s, from, a) {
+      if (!Number.isInteger(s) || s <= applied || s > applied + 512 || !Number.isInteger(from) || from < 0 || from >= env.n) return;
+      if (!isHost && from === me0() && !(a && sent.has(a._n))) return flag('the host sent an action in my name');
       pendingA.set(s, [from, a]);
       while (pendingA.has(applied + 1)) {
         const [f, x] = pendingA.get(applied + 1); pendingA.delete(applied + 1); applied++;
@@ -113,6 +116,8 @@
       }
     }
 
+    const me0 = () => T.me;
+    function flag(why) { T.cheat = { tag: '', seat: -1, why }; if (T.onCheat) T.onCheat('', -1, why); }
     // ---------- hidden decks ----------
     function makeDeck(tag, size, c) {
       if (tabs.has(tag)) return tabs.get(tag).ready;
@@ -150,7 +155,7 @@
     }
     function inbound(tag, from, to, m) {
       const rec = tabs.get(tag);
-      if (!rec) { const q = early.get(tag) || []; if (q.length < 4096) q.push([from, to, m]); early.set(tag, q); return; }
+      if (!rec) { if (early.size >= 32 && !early.has(tag)) return; const q = early.get(tag) || []; if (q.length < 4096) q.push([from, to, m]); early.set(tag, q); return; }
       for (const [seat, D] of rec.parties) { if (to !== undefined && to !== seat) continue; if (seat !== from) D.on(from, m); }
     }
     function finishAll(result) {
@@ -164,22 +169,30 @@
     if (isHost) {
       net.onLink = (link) => {                                      // a guest connected
         let seat = -1;
+        let win = 0, cnt = 0;
         link.onmsg = msg => {
           if (!msg || typeof msg !== 'object') return;
+          const now = Date.now(); if (now - win > 1000) { win = now; cnt = 0; }
+          if (++cnt > 600) { try { link.send({ t: 'kick' }); } catch { } return seat >= 0 ? dropSeat(seat) : link.close(); }      // flooding
           if (seat < 0) {
             if (msg.t !== 'hello') return;
             if (T.room.phase !== 'lobby') { link.send({ t: 'busy' }); return link.close(); }
             seat = T.room.seats.findIndex(s => s.k === 'open');
             if (seat < 0) seat = T.room.seats.findIndex((s, i) => i > 0 && s.k === 'ai');       // an AI seat makes room for a person
             if (seat < 0) { link.send({ t: 'full' }); return link.close(); }
-            T.room.seats[seat] = { k: 'human', name: String(msg.name || '손님').slice(0, 16) };
+            T.room.seats[seat] = { k: 'human', name: String(msg.name || '손님').replace(/[ -<>&"']/g, '').slice(0, 16) || '손님' };
             links.set(seat, link);
             link.send({ t: 'welcome', seat, room: T.room }); return bcastRoom();
           }
-          if (msg.t === 'act') return ended || T.room.phase !== 'play' ? 0 : stamp(seat, msg.a);
+          if (msg.t === 'act') {
+            const a = msg.a;
+            if (ended || T.room.phase !== 'play' || !a || typeof a !== 'object' || typeof a.k !== 'string' || JSON.stringify(a).length > 400) return;
+            return stamp(seat, a);
+          }
           if (msg.t === 'mp') {
             const rec = tabs.get(msg.tag), from = seat, to = msg.to;
-            if (!rec) { const q = early.get(msg.tag) || []; q.push([from, to, msg.m]); early.set(msg.tag, q); }
+            if (typeof msg.tag !== 'string' || msg.tag.length > 16) return;
+            if (!rec) { if (early.size < 32 || early.has(msg.tag)) { const q = early.get(msg.tag) || []; if (q.length < 4096) q.push([from, to, msg.m]); early.set(msg.tag, q); } }
             else inbound(msg.tag, from, to, msg.m);
             // relay to the other guests
             for (const [s, l] of links) if (s !== from && (to === undefined || to === s)) l.send({ t: 'mp', tag: msg.tag, from, to, m: msg.m });

@@ -30,7 +30,12 @@
 
   const mod = (a, m) => { const r = a % m; return r < 0n ? r + m : r; };
   function pow(b, e, m) { let r = 1n; b = mod(b, m); while (e > 0n) { if (e & 1n) r = r * b % m; b = b * b % m; e >>= 1n; } return r; }
-  const inv = k => pow(k, Q - 2n, Q);                       // inverse exponent in the group of order q (q prime)
+  function inv(k) {                                          // inverse exponent mod q (q prime): extended Euclid, far cheaper than a modexp
+    let a = mod(k, Q), b = Q, x0 = 1n, x1 = 0n;
+    if (a === 0n) return 0n;
+    while (b) { const t = a / b; [a, b] = [b, a - t * b]; [x0, x1] = [x1, x0 - t * x1]; }
+    return mod(x0, Q);
+  }
   function rnd(maxExclusive) {                              // uniform in [0, maxExclusive)
     const bytes = Math.ceil(maxExclusive.toString(16).length / 2) + 8, b = new Uint8Array(bytes);
     cr.getRandomValues(b); let x = 0n; for (const v of b) x = (x << 8n) | BigInt(v);
@@ -114,7 +119,7 @@
     D.show = j => {
       if (!D.hand.has(j) || D.owner[j] !== role) return false;
       D.owner[j] = 'table'; D.shown.set(j, D.hand.get(j)); D.hand.delete(j);
-      send({ k: 'show', j, v: hex(kj[j]), ks: keysOf(j) }); return true;
+      send({ k: 'show', j, v: hex(kj[j]) }); return true;
     };
     // end of game: give the peer all my keys so it can check the deck; call on both sides
     D.audit = () => { if (myAudit || !D.ready) return; myAudit = true; send({ k: 'audit', keys: kj.map(hex) }); finishAudit(); };
@@ -180,12 +185,13 @@
         k1 = key(); const x = shuffle(list(m.x).map(v => pow(v, k1, P)));
         if (me < n - 1) return send({ k: 'r1', x: x.map(hex) }, me + 1);
         kj = Array.from({ length: size }, key);                       // the last party turns the ring around: strip k1, lock every position
-        return send({ k: 'r2', w: x.map((v, j) => pow(pow(v, inv(k1), P), kj[j], P)).map(hex) }, me - 1);
+        const ik = inv(k1);
+        return send({ k: 'r2', w: x.map((v, j) => pow(pow(v, ik, P), kj[j], P)).map(hex) }, me - 1);
       }
       if (m.k === 'r2') {
         if (from !== me + 1 || me === n - 1 || kj) return cheat('r2 from the wrong party');
         kj = Array.from({ length: size }, key);
-        const w = list(m.w).map((v, j) => pow(pow(v, inv(k1), P), kj[j], P));
+        const ik1 = inv(k1), w = list(m.w).map((v, j) => pow(pow(v, ik1, P), kj[j], P));
         if (me > 0) return send({ k: 'r2', w: w.map(hex) }, me - 1);
         u = w; D.ready = true; send({ k: 'deck', u: u.map(hex) });
         return D.onReady && D.onReady();
