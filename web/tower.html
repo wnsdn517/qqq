@@ -65,7 +65,7 @@
 .tw-seat[data-p="1"] { --c: #e69f00; }
 .status { min-height: 46px; align-items: center; }
 .status #statusText { font-weight: 800; font-size: var(--fs-md); line-height: 1.35; }
-#seatRow[hidden] { display: none !important; }
+#seatRow[hidden], #levelRow[hidden] { display: none !important; }
 #levelRow { flex-wrap: wrap; }
 .tw-note { margin: 0; font-size: var(--fs-sm); line-height: 1.5; color: var(--dim); }
 body.setup .tw-seat, body.setup .game > .status { display: none; }
@@ -110,6 +110,7 @@ body.setup .tw-seat, body.setup .game > .status { display: none; }
       <p class="tw-note setup-only" id="setupNote"></p>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
+    <div id="onlineSlot"></div>
     <section class="panel moves" aria-label="수 기록">
       <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
       <ol class="moves-list" id="moveList"></ol>
@@ -421,11 +422,12 @@ let st = TOWER.newState();
 let hist = [], moves = [], last = null, pend = null, sel = -1, pDest = -1, pBuild = -1, human = 0;
 let started = false, over = false, aiBusy = false, reqId = 0, aiPending = null, aiTimer = 0, worker = null, gameStart = 0;
 let prevL = null, prevW = null, cellEls = null;
+let remote = false, syncing = false;   // online: a move or a sync from the other side is applied (never sent back, no record)
 
 const isHuman = p => mode === 'local' || p === human;
-const aiTurn = () => started && !over && !isHuman(st.turn);
+const aiTurn = () => mode === 'ai' && started && !over && !isHuman(st.turn);
 const ownWorkerAt = c => { for (let wi = 2 * st.turn; wi < 2 * st.turn + 2; wi++) if (st.w[wi] === c) return wi; return -1; };
-const canUndo = () => started && !over && !aiBusy && isHuman(st.turn) &&
+const canUndo = () => mode !== 'online' && started && !over && !aiBusy && isHuman(st.turn) &&
   (st.phase === 'place' ? hist.some(h => isHuman(h.turn)) : (pend !== null || sel >= 0));
 
 // ---------- AI worker: the engine source runs in a Blob worker so the page never blocks ----------
@@ -476,7 +478,7 @@ function applyAi(r) {
 // ---------- flow ----------
 function newGame() {
   cancelAi();
-  human = mode === 'ai' ? seat : 0;
+  if (mode !== 'online') human = mode === 'ai' ? seat : 0;   // online: enter() sets my side
   st = TOWER.newState(); hist = []; moves = []; last = null; pend = null; sel = -1; pDest = pBuild = -1;
   over = false; started = true; gameStart = Date.now(); prevL = null; prevW = null;
   document.body.classList.remove('setup');
@@ -499,17 +501,21 @@ function placeCell(c) {
   const who = st.turn, n = TOWER.place(st, c);
   if (!n) return false;
   hist.push(st);
-  moves.push({ t: `${COL[who]} · ${CELL(c)} 배치`, rec: 'P' + c });
+  const wire = { p: c };
+  moves.push({ t: `${COL[who]} · ${CELL(c)} 배치`, rec: 'P' + c, wire });
   st = n; pend = null; sel = -1; pDest = pBuild = -1;
+  sentOnline(wire);
   afterChange(false);
   return true;
 }
 function commitTurn(mv) {
   const who = st.turn;
-  moves.push({ t: `${COL[who]} · ${CELL(mv.from)}→${CELL(mv.to)}` + (mv.win ? ' · 승리' : ` · ${CELL(mv.build)} 올림`), rec: `${mv.wi}:${mv.from}>${mv.to}>${mv.build}` });
+  const wire = { w: mv.wi, t: mv.to, b: mv.build };
+  moves.push({ t: `${COL[who]} · ${CELL(mv.from)}→${CELL(mv.to)}` + (mv.win ? ' · 승리' : ` · ${CELL(mv.build)} 올림`), rec: `${mv.wi}:${mv.from}>${mv.to}>${mv.build}`, wire });
   last = { from: mv.from, to: mv.to, build: mv.build };
   st = TOWER.settle(TOWER.apply(st, mv));
   pend = null; sel = -1; pDest = pBuild = -1;
+  sentOnline(wire);
   afterChange(false);
 }
 function doMove(wi, to) {
@@ -520,7 +526,7 @@ function doMove(wi, to) {
   render();
 }
 function tap(c) {
-  if (!started || over || aiBusy || !isHuman(st.turn)) return;
+  if (!started || over || aiBusy || !isHuman(st.turn) || (mode === 'online' && !window.Online?.connected)) return;
   if (st.phase === 'place') {
     if (st.w.indexOf(c) >= 0) return toast('이미 일꾼이 있는 칸이에요');
     placeCell(c);
@@ -561,7 +567,7 @@ function undo() {
 function afterChange(fresh) {
   if (st.over) over = true;
   render();
-  if (over) { endGame(); return; }
+  if (over) { if (!syncing) endGame(); return; }   // a sync replays a finished game without saving it again
   if (aiTurn()) setTimeout(requestAi, fresh ? 350 : 60);
 }
 function endGame() {
@@ -642,7 +648,8 @@ function renderSeats() {
     const el = $(p === 1 ? 'seatTop' : 'seatBot');
     const on = started && !over && st.turn === p;
     el.classList.toggle('on', on);
-    $(p === 1 ? 'nameTop' : 'nameBot').textContent = mode === 'ai' ? (isHuman(p) ? '나' : 'AI') + ' · ' + COL[p] : COL[p];
+    $(p === 1 ? 'nameTop' : 'nameBot').textContent = mode === 'ai' ? (isHuman(p) ? '나' : 'AI') + ' · ' + COL[p]
+      : mode === 'online' ? (p === human ? '나' : '상대') + ' · ' + COL[p] : COL[p];
     let state = '';
     if (started && over) state = st.winner === p ? '승리' : '패배';
     else if (on) state = '차례';
@@ -652,7 +659,9 @@ function renderSeats() {
 function captionText() {
   if (!started) return '';
   if (over) return st.reason === 'win' ? `${COL[st.winner]} 승리! 3층에 먼저 올랐어요` : `${COL[1 - st.winner]} 움직일 수 없어 ${COL[st.winner]} 승리`;
+  if (mode === 'online' && !window.Online?.connected) return window.Online?.status || '';
   if (aiTurn()) return 'AI가 생각 중이에요…';
+  if (mode === 'online' && !isHuman(st.turn)) return '상대 차례';
   const who = mode === 'local' ? COL[st.turn] + ' · ' : '';
   if (st.phase === 'place') return `${who}일꾼 ${(st.placed & 1) + 1}/2 놓을 빈 칸을 누르세요`;
   if (pend) {
@@ -686,9 +695,46 @@ function syncControls() {
   $('tabLocal').setAttribute('aria-selected', mode === 'local');
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
   for (const b of $('seatSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === String(seat)));
-  $('seatRow').hidden = mode === 'local';
+  $('seatRow').hidden = mode !== 'ai';
+  $('levelRow').hidden = mode !== 'ai';
   $('levelStat').textContent = mode === 'ai' ? Stats.levelLine('tower', level) : '';
-  $('setupNote').textContent = mode === 'ai' ? '나 1명과 AI 1명이 번갈아 둬요. 먼저 두기는 파랑 쪽이 먼저 일꾼을 놓고 먼저 움직여요.' : '한 기기에서 두 사람이 번갈아 둬요.';
+  $('setupNote').textContent = mode === 'ai' ? '나 1명과 AI 1명이 번갈아 둬요. 먼저 두기는 파랑 쪽이 먼저 일꾼을 놓고 먼저 움직여요.' : mode === 'local' ? '한 기기에서 두 사람이 번갈아 둬요.' : '';
+  $('startBtn').hidden = mode === 'online';   // online: the lobby below is the setup
+}
+// online: a move of mine is handed to the shared helper (it is kept in the move list and sent)
+function sentOnline(wire) { if (mode === 'online' && !remote) window.Online?.sent(wire); }
+
+// ---------- online (2 players, perfect information: no hidden state, so nothing to seed) ----------
+// BEGIN ONLINE SIDES
+// Wire moves (JSON): placement {p: cell}; turn {w: worker, t: to, b: build} (b = -1 for the winning step up).
+// wireMove: the engine move that wire move m is in state s, or null if it is illegal there (the side to move only).
+function wireMove(s, m) {
+  if (!m || typeof m !== 'object' || s.over) return null;
+  if (s.phase === 'place') return Number.isInteger(m.p) && TOWER.place(s, m.p) ? { p: m.p } : null;
+  if (!Number.isInteger(m.w) || !Number.isInteger(m.t) || !Number.isInteger(m.b)) return null;
+  return TOWER.turns(s).find(x => x.wi === m.w && x.to === m.t && x.build === m.b) || null;
+}
+// adapter.sides: replay the list from the start on a scratch state (the page's state is untouched);
+// the side that made each move, or null if any move is illegal for the side to move
+function onlineSides(list) {
+  let s = TOWER.newState(); const out = [];
+  for (const m of list) {
+    const mv = wireMove(s, m);
+    if (!mv) return null;
+    out.push(s.turn);
+    s = mv.p !== undefined ? TOWER.place(s, mv.p) : TOWER.settle(TOWER.apply(s, mv));
+  }
+  return out;
+}
+// END ONLINE SIDES
+// a wire move from the other side (or from a sync): applied like a local move, never sent back; false if illegal here
+function playWire(m) {
+  if (!started || over) return false;
+  const mv = wireMove(st, m);
+  if (!mv) return false;
+  remote = true;
+  try { if (mv.p !== undefined) placeCell(mv.p); else commitTurn(mv); } finally { remote = false; }
+  return true;
 }
 
 // ---------- controls ----------
@@ -696,13 +742,14 @@ $('tabAi').onclick = () => setMode('ai');
 $('tabLocal').onclick = () => setMode('local');
 function setMode(m) {
   if (m === mode) return;
+  if (mode === 'online' && window.Online?.active) return toast('방을 나간 뒤에 바꿀 수 있어요');
   askFirst(() => { mode = m; store.set('mode', m); syncControls(); toSetup(); });
 }
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); };
 $('seatSeg').onclick = e => { const v = e.target.dataset?.v; if (v === undefined) return; seat = v === '1' ? 1 : 0; store.set('seat', String(seat)); syncControls(); };
 $('startBtn').onclick = () => startNew();
 $('undoBtn').onclick = () => undo();
-$('newBtn').onclick = () => askFirst(() => toSetup());
+$('newBtn').onclick = () => mode === 'online' && started ? Online.requestRematch() : askFirst(() => toSetup());
 addEventListener('keydown', e => {
   if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
   if (e.key === 'Escape') { e.preventDefault(); undo(); }
@@ -711,6 +758,22 @@ addEventListener('keydown', e => {
 syncControls();
 renderRecords();
 render();
+</script>
+<script src="../online.js"></script>
+<script>
+Online.mount({
+  id: 'tower', colors: [0, 1], colorName: c => COL[c],
+  turn: () => (started && !over ? st.turn : null),
+  sides: list => onlineSides(list),
+  // lobby = the tab was opened and no room is joined yet: the lobby is the setup, the board waits for a connection
+  enter(c, lobby) { mode = 'online'; human = c; syncControls(); if (lobby) toSetup(); else newGame(); },
+  load(ms) { syncing = true; try { newGame(); for (const m of ms) playWire(m); } finally { syncing = false; } },
+  play: m => playWire(m),
+  moves: () => moves.map(m => m.wire),
+  notice: t => toast(t),
+});
+// keep the status line in step with the connection
+setInterval(() => { if (mode === 'online') $('statusText').textContent = captionText(); }, 1000);
 </script>
 </body>
 </html>
