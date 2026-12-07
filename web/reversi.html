@@ -482,10 +482,16 @@ function showAt(n) {
   }
   n = Math.max(0, Math.min(n, view.moves.length));
   if (!view.replay && n === view.moves.length) return exitView();
+  const was = view.n;
   view.n = n;
   const st = stateAfter(view.moves, n);
+  const prev = n > 0 ? stateAfter(view.moves, n - 1).board : null;
   board = st.board; turn = st.turn; lastMove = st.last;
-  render();
+  if (n === was + 1 && n > 0 && prev) {
+    const flips = [];
+    for (let i = 0; i < board.length; i++) if (prev[i] && prev[i] !== board[i]) flips.push(i);
+    render({ s: st.last, flips, p: board[st.last] });
+  } else render();
 }
 function openReplay(rec) {
   document.body.classList.remove('setup');   // a saved record skips the settings card

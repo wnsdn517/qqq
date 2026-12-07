@@ -431,43 +431,33 @@
   function replayBar(box, btns) {
     const bar = document.createElement('div');
     bar.className = 'replay-bar'; bar.hidden = true;
-    const mk = (label, glyph) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'rb'; b.title = label; b.setAttribute('aria-label', label); b.innerHTML = glyph; bar.appendChild(b); return b; };
-    const ic = d => `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${d}</svg>`;
-    const I = { first: ic('<path d="M6 5v14" fill="none"/><path d="M19 5 9 12l10 7z"/>'), prev: ic('<path d="M17 5 7 12l10 7z"/>'), play: ic('<path d="M8 5l12 7-12 7z"/>'), pause: ic('<path d="M9 5v14M15 5v14" fill="none" stroke-width="3"/>'), next: ic('<path d="M7 5l10 7-10 7z"/>'), last: ic('<path d="M18 5v14" fill="none"/><path d="M5 5l10 7-10 7z"/>') };
-    const first = mk('처음', I.first), prev = mk('이전 수', I.prev), play = mk('자동 재생', I.play), next = mk('다음 수', I.next), last = mk('마지막', I.last);
-    play.classList.add('play'); next.classList.add('fwd');
     const range = document.createElement('input');
     range.type = 'range'; range.min = '0'; range.className = 'rb-range'; range.setAttribute('aria-label', '수 위치');
-    bar.insertBefore(range, first);
+    bar.appendChild(range);
     box.insertBefore(bar, btns);
-    let timer = 0, viewing = false;
+    let viewing = false, lastStep = 0;
     const nav = () => window.MoveList && MoveList.nav;
     const go = n => { const v = nav(); if (v) v.go(Math.max(0, Math.min(v.total, n))); };
-    const stop = () => { clearInterval(timer); timer = 0; play.innerHTML = I.play; play.setAttribute('aria-label', '자동 재생'); };
     const update = () => {
       const v = nav(), t = (document.getElementById('statusText')?.textContent || '');
       viewing = !!v && /\d+\s*\/\s*\d+/.test(t) && !document.body.classList.contains('setup');
       bar.hidden = !viewing;
       box.classList.toggle('replaying', viewing);
-      if (!viewing) { stop(); return; }
+      if (!viewing) return;
+      range.max = String(v.total); range.value = String(v.cur ?? v.total);
+    };
+    range.oninput = () => go(+range.value);
+    // a tap on the board plays the next move; a tap during a move's animation waits, so it is not cut short
+    const wrap = document.querySelector('.board-wrap');
+    if (wrap) wrap.addEventListener('click', e => {
+      const v = nav();
+      if (!viewing || !v) return;
       const cur = v.cur ?? v.total;
-      range.max = String(v.total); range.value = String(cur);
-      first.disabled = prev.disabled = cur <= 0;
-      next.disabled = last.disabled = cur >= v.total;
-      if (timer && cur >= v.total) stop();
-    };
-    first.onclick = () => { stop(); go(0); };
-    prev.onclick = () => { stop(); go((nav()?.cur ?? 0) - 1); };
-    next.onclick = () => { stop(); go((nav()?.cur ?? 0) + 1); };
-    last.onclick = () => { stop(); go(nav()?.total ?? 0); };
-    range.oninput = () => { stop(); go(+range.value); };
-    play.onclick = () => {
-      if (timer) { stop(); return; }
-      const v = nav(); if (!v) return;
-      if ((v.cur ?? v.total) >= v.total) go(0);
-      play.innerHTML = I.pause; play.setAttribute('aria-label', '일시 정지');
-      timer = setInterval(() => { const w = nav(); if (!w || (w.cur ?? w.total) >= w.total) return stop(); go(w.cur + 1); }, 750);
-    };
+      if (cur >= v.total) return;
+      e.stopPropagation(); e.preventDefault();
+      if (Date.now() - lastStep < 650) return;
+      lastStep = Date.now(); go(cur + 1);
+    }, true);
     document.addEventListener('movelist:render', () => setTimeout(update, 0));
     new MutationObserver(update).observe(document.getElementById('statusText'), { childList: true, characterData: true, subtree: true });
     new MutationObserver(update).observe(document.body, { attributes: true, attributeFilter: ['class'] });
