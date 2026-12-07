@@ -49,6 +49,10 @@
 .dust { pointer-events: none; animation: dust .6s cubic-bezier(.2,.7,.3,1) both; transform-box: fill-box; transform-origin: center; }
 @keyframes dust { 0% { opacity: .9; transform: translate(0,0) scale(1); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.3); } }
 /* game-start intro: board rises, pawns drop in, goal lines flash, banner */
+.wallmode { display: flex; gap: 6px; }
+.wallmode[hidden] { display: none; }
+.wallmode button { flex: 1; min-height: 40px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: 700; cursor: pointer; }
+.wallmode button[aria-pressed="true"] { border-color: var(--ink); background: var(--surface-2); box-shadow: 0 0 0 1.5px var(--ink) inset; }
 .board-wrap.intro { animation: introBoard .55s cubic-bezier(.2,.8,.3,1) both; }
 @keyframes introBoard { from { transform: scale(.9) rotateX(14deg); opacity: 0; } to { transform: none; opacity: 1; } }
 .board-wrap.intro .pawn-g > g { animation: pawnDrop .7s cubic-bezier(.3,.9,.4,1) both; transform-box: fill-box; transform-origin: center bottom; }
@@ -155,6 +159,7 @@
       <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
       <div class="count" id="cntTop"></div>
     </div>
+    <div class="wallmode" id="wallMode" hidden role="group" aria-label="두는 방식"><button type="button" data-m="">이동</button><button type="button" data-m="H">━ 가로 벽</button><button type="button" data-m="V">┃ 세로 벽</button></div>
     <div class="board-wrap"><svg id="board" viewBox="0 0 524 524" role="img" aria-label="쿼리도 보드"></svg></div>
     <div class="seat-bar you" id="barBot">
       <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
@@ -1167,10 +1172,17 @@
   //    nearest groove, its centre is ignored;
   //  - near a groove crossing, a clearly closer groove wins, otherwise the
   //    orientation that is legal (and, if both are, the stronger one) is chosen.
+  // wall mode (touch): the orientation is chosen with the buttons, so a tap anywhere picks the nearest groove crossing
+  let wallMode = null;
   function classifyTouch(p){
     const size = BOARD*CELL + (BOARD-1)*GAP;
     const bx = p.x-OFF, by = p.y-OFF;
     if(bx < -8 || by < -8 || bx > size+8 || by > size+8) return null;
+    if(wallMode){
+      const at = v => clamp(Math.round((v - CELL - GAP/2)/STEP), 0, WALL-1);
+      const r = at(by), c = at(bx);
+      return {kind:'wall', r, c, o:wallMode, legal: legalWallSet.has(wallKey(r, c, wallMode))};
+    }
     const near = v => { const k = clamp(Math.round((v + GAP/2)/STEP), 1, WALL); return {k, d: Math.abs(v - (k*STEP - GAP/2))}; };
     const gx = near(bx), gy = near(by);
     const col = clamp(Math.floor((bx + GAP/2)/STEP), 0, BOARD-1), row = clamp(Math.floor((by + GAP/2)/STEP), 0, BOARD-1);
@@ -1554,6 +1566,10 @@
       setLine($('state' + key), gameOver ? '' : `목표까지 ${shortestDist(state, c)}칸`);
     }
   }
+  $('wallMode').addEventListener('click', e => {
+    const b = e.target.closest('button'); if(!b) return;
+    wallMode = b.dataset.m || null; pendingWall = null; setToast(''); refreshAll();
+  });
   function addBtn(parent, label, fn, primary){
     const b = document.createElement('button');
     b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn;
@@ -1608,11 +1624,16 @@
     } else if(toast || notice){
       text = toast || notice;
     } else {
-      text = mode === 'local' ? `${colorName(state.turn)} 차례` : state.turn === mySeat ? '내 차례' : mode === 'ai' ? 'AI 차례' : '상대 차례';
+      if(wallMode) text = (wallMode === 'H' ? '가로' : '세로') + ' 벽 · 놓을 자리를 눌러요';
+      else text = mode === 'local' ? `${colorName(state.turn)} 차례` : state.turn === mySeat ? '내 차례' : mode === 'ai' ? 'AI 차례' : '상대 차례';
       // first moves: say how to play, since walls go in the thin grooves
       if(moveList.length < 4 && (mode === 'local' || state.turn === mySeat))
         text += supportsHover ? ' · 점 찍힌 칸으로 이동, 칸 사이 홈을 클릭하면 벽' : ' · 점 찍힌 칸으로 이동, 칸 사이 홈을 탭하면 벽';
     }
+    if(!isMyTurn()) wallMode = null;
+    const wm = $('wallMode'), coarse = matchMedia('(pointer: coarse)').matches;
+    wm.hidden = !(coarse && isMyTurn() && !pw);
+    for(const x of wm.children) x.setAttribute('aria-pressed', String((x.dataset.m || null) === wallMode));
     box.classList.toggle('ask', !!asking || !!pw);
     box.classList.toggle('foe', mode === 'local' && state.turn === 1 && !gameOver && !view);
     // the card floats over the board: keep it off the half where a wall is being placed, centre it for the result
@@ -1664,6 +1685,7 @@
   function placeWall(r,c,o){
     if(!isMyTurn()) return;
     if(!legalWallSet.has(wallKey(r,c,o))) return rejectWall({r,c,o}, '여긴 벽을 놓을 수 없어요');
+    wallMode = null;
     makeMove({type:'wall', r, c, o});
   }
   function rejectWall(w, text){
@@ -1725,7 +1747,7 @@
     view = null; liveState = null;
     aiTok++; aiThinking = false; stopPonder();
     window.__qFirst = mode === 'local' ? localFirst : 0;
-    state = newState(); gameOver = false; pendingWall = null; posHistory = []; lastMove = null;
+    wallMode = null; state = newState(); gameOver = false; pendingWall = null; posHistory = []; lastMove = null;
     moveList = []; nags = []; evals = []; hintMove = null; badWall = null; asking = null;
     setToast(''); notice = '';
     winP0 = 0.5; ratedDone = false; lastEloChange = null; rated = true;
