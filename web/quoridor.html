@@ -19,7 +19,7 @@
 /* board-specific only: generic chrome lives in ../common.css */
 :root { --groove: light-dark(#dde1e8, #0f1218); --tile: light-dark(#ffffff, #222835); --tile-edge: light-dark(#cfd4dd, #161a23); --wall: light-dark(#121620, #e9edf4); }
 #board, #board * { -webkit-tap-highlight-color: transparent; outline: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
-#board { transition: transform .45s cubic-bezier(.2,.8,.2,1); }
+#board { transition: transform .45s cubic-bezier(.2,.8,.2,1); touch-action: none; }
 #board.rotated { transform: rotate(180deg); }
 .board-wrap.over #board { filter: saturate(.55); transition: filter .5s; }
 .seat-bar.you { --c: var(--p1); } .seat-bar.opp { --c: var(--p2); }
@@ -1275,6 +1275,8 @@
     lastPointerType = e.pointerType || 'mouse';
     if(e.pointerType==='mouse' || !pendingWall || !isMyTurn()) return;
     const p = svgPoint(e), w = pendingWall;
+    // a touch that starts away from the previewed wall is a fresh aim: drag to switch between a move and a wall, lift to act
+    if(!inRect(p, ghostRectFor(w.r, w.c, w.o), 22)) return;
     drag = {id: e.pointerId, x0: p.x, y0: p.y, cx: crossing(w.c), cy: crossing(w.r), moved: false};
     try { svg.setPointerCapture(e.pointerId); } catch {}
   });
