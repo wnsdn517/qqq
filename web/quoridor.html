@@ -49,10 +49,6 @@
 .dust { pointer-events: none; animation: dust .6s cubic-bezier(.2,.7,.3,1) both; transform-box: fill-box; transform-origin: center; }
 @keyframes dust { 0% { opacity: .9; transform: translate(0,0) scale(1); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.3); } }
 /* game-start intro: board rises, pawns drop in, goal lines flash, banner */
-.wallmode { display: flex; gap: 6px; }
-.wallmode[hidden] { display: none; }
-.wallmode button { flex: 1; min-height: 40px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: 700; cursor: pointer; }
-.wallmode button[aria-pressed="true"] { border-color: var(--ink); background: var(--surface-2); box-shadow: 0 0 0 1.5px var(--ink) inset; }
 .board-wrap.intro { animation: introBoard .55s cubic-bezier(.2,.8,.3,1) both; }
 @keyframes introBoard { from { transform: scale(.9) rotateX(14deg); opacity: 0; } to { transform: none; opacity: 1; } }
 .board-wrap.intro .pawn-g > g { animation: pawnDrop .7s cubic-bezier(.3,.9,.4,1) both; transform-box: fill-box; transform-origin: center bottom; }
@@ -129,6 +125,9 @@
 .demo .qo{fill:none;stroke:var(--ink);stroke-width:2.5;opacity:.7}
 /* touch: what lifting the finger will do */
 .touch-tip { position: absolute; z-index: 40; transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 800; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .1s; background: var(--ink); color: var(--bg); box-shadow: 0 4px 14px rgb(0 0 0 / .35); }
+.loupe { position: absolute; z-index: 39; width: 112px; height: 112px; margin-left: -56px; border-radius: 50%; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .1s; border: 3px solid var(--ink); background: #0b1220; box-shadow: 0 6px 20px rgb(0 0 0 / .5); }
+.loupe svg { width: 100%; height: 100%; display: block; }
+.loupe::after { content: ''; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; border-radius: 50%; border: 1.5px solid #ffe08a; box-sizing: border-box; }
 .touch-tip.bad { background: var(--p2); color: #fff; }
 .board-wrap { position: relative; }
 /* two on one device: the question goes to the player across the table, upside down for them */
@@ -159,7 +158,6 @@
       <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
       <div class="count" id="cntTop"></div>
     </div>
-    <div class="wallmode" id="wallMode" hidden role="group" aria-label="두는 방식"><button type="button" data-m="">이동</button><button type="button" data-m="H">━ 가로 벽</button><button type="button" data-m="V">┃ 세로 벽</button></div>
     <div class="board-wrap"><svg id="board" viewBox="0 0 524 524" role="img" aria-label="쿼리도 보드"></svg></div>
     <div class="seat-bar you" id="barBot">
       <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
@@ -1172,17 +1170,10 @@
   //    nearest groove, its centre is ignored;
   //  - near a groove crossing, a clearly closer groove wins, otherwise the
   //    orientation that is legal (and, if both are, the stronger one) is chosen.
-  // wall mode (touch): the orientation is chosen with the buttons, so a tap anywhere picks the nearest groove crossing
-  let wallMode = null;
   function classifyTouch(p){
     const size = BOARD*CELL + (BOARD-1)*GAP;
     const bx = p.x-OFF, by = p.y-OFF;
     if(bx < -8 || by < -8 || bx > size+8 || by > size+8) return null;
-    if(wallMode){
-      const at = v => clamp(Math.round((v - CELL - GAP/2)/STEP), 0, WALL-1);
-      const r = at(by), c = at(bx);
-      return {kind:'wall', r, c, o:wallMode, legal: legalWallSet.has(wallKey(r, c, wallMode))};
-    }
     const near = v => { const k = clamp(Math.round((v + GAP/2)/STEP), 1, WALL); return {k, d: Math.abs(v - (k*STEP - GAP/2))}; };
     const gx = near(bx), gy = near(by);
     const col = clamp(Math.floor((bx + GAP/2)/STEP), 0, BOARD-1), row = clamp(Math.floor((by + GAP/2)/STEP), 0, BOARD-1);
@@ -1244,8 +1235,8 @@
   let pendingGhostEl = null, drag = null, swallowClick = false;
   const crossing = i => OFF + i*STEP + CELL + GAP/2;           // centre of groove crossing i
   // Touch: while a finger is down, a bubble above it names what lifting it will do, and the target is outlined.
-  let tip = null, tipShape = null;
-  function tipHide(){ if(tip) tip.style.opacity = '0'; if(tipShape) tipShape.setAttribute('opacity', '0'); }
+  let tip = null, tipShape = null, loupe = null, lsvg = null;
+  function tipHide(){ if(loupe) loupe.style.opacity = '0'; if(tip) tip.style.opacity = '0'; if(tipShape) tipShape.setAttribute('opacity', '0'); }
   function tipShow(e){
     if(e.pointerType==='mouse' || !isMyTurn() || view || gameOver || asking) return tipHide();
     const wrap = svg.parentElement;
@@ -1258,15 +1249,24 @@
     else if(t.moving){ txt = '벽 옮기는 중'; ok = t.legal; if(!ok) txt = '여긴 안 돼요'; }
     else if(state.wallsLeft[mySeat] <= 0){ txt = '남은 벽이 없어요'; ok = false; }
     else if(!t.legal){ txt = '여긴 벽을 못 놓아요'; ok = false; }
-    else txt = (t.o==='H' ? '가로 벽' : '세로 벽') + ' · 놓기 전 확인';
+    else txt = (t.o==='H' ? '가로 벽' : '세로 벽');
     const R = t.kind==='cell' ? {x:cellX(t.c), y:cellY(t.r), width:CELL, height:CELL} : ghostRectFor(t.r, t.c, t.o);
     for(const k in R) tipShape.setAttribute(k, R[k]);
     tipShape.setAttribute('stroke', ok ? '#ffe08a' : '#ff5d7a'); tipShape.setAttribute('opacity', '0.95');
     const wr = wrap.getBoundingClientRect();
     tip.textContent = txt; tip.classList.toggle('bad', !ok);
-    tip.style.left = Math.max(40, Math.min(wr.width - 40, e.clientX - wr.left)) + 'px';
-    tip.style.top = Math.max(14, e.clientY - wr.top - 64) + 'px';
+    const px = Math.max(60, Math.min(wr.width - 60, e.clientX - wr.left)), fy = e.clientY - wr.top;
+    // loupe above the finger, the label above the loupe; near the top edge both hop below the finger
+    const above = fy > 190, ly = above ? fy - 170 : fy + 54;
+    tip.style.left = px + 'px'; tip.style.top = (above ? ly - 36 : ly + 118) + 'px';
     tip.style.opacity = '1';
+    if(!loupe){ loupe = document.createElement('div'); loupe.className = 'loupe'; loupe.appendChild(lsvg = svgEl('svg', {})); wrap.appendChild(loupe); }
+    loupe.style.left = px + 'px'; loupe.style.top = ly + 'px'; loupe.style.opacity = '1';
+    const Z = 40, fp = svgPoint(e);                       // half-width of the magnified area, in board units
+    lsvg.setAttribute('viewBox', `${fp.x - Z} ${fp.y - Z} ${Z * 2} ${Z * 2}`);
+    lsvg.style.transform = svg.classList.contains('rotated') ? 'rotate(180deg)' : '';
+    lsvg.textContent = '';
+    for(const ch of svg.children) lsvg.appendChild(ch.cloneNode(true));
   }
   svg.addEventListener('pointerdown', (e) => { lastPointerType = e.pointerType || 'mouse'; tipShow(e); }, true);
   svg.addEventListener('pointermove', (e) => { if(e.pointerType!=='mouse' && e.buttons) tipShow(e); }, true);
@@ -1566,10 +1566,6 @@
       setLine($('state' + key), gameOver ? '' : `목표까지 ${shortestDist(state, c)}칸`);
     }
   }
-  $('wallMode').addEventListener('click', e => {
-    const b = e.target.closest('button'); if(!b) return;
-    wallMode = b.dataset.m || null; pendingWall = null; setToast(''); refreshAll();
-  });
   function addBtn(parent, label, fn, primary){
     const b = document.createElement('button');
     b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn;
@@ -1624,16 +1620,12 @@
     } else if(toast || notice){
       text = toast || notice;
     } else {
-      if(wallMode) text = (wallMode === 'H' ? '가로' : '세로') + ' 벽 · 놓을 자리를 눌러요';
-      else text = mode === 'local' ? `${colorName(state.turn)} 차례` : state.turn === mySeat ? '내 차례' : mode === 'ai' ? 'AI 차례' : '상대 차례';
+      text = mode === 'local' ? `${colorName(state.turn)} 차례` : state.turn === mySeat ? '내 차례' : mode === 'ai' ? 'AI 차례' : '상대 차례';
       // first moves: say how to play, since walls go in the thin grooves
       if(moveList.length < 4 && (mode === 'local' || state.turn === mySeat))
         text += supportsHover ? ' · 점 찍힌 칸으로 이동, 칸 사이 홈을 클릭하면 벽' : ' · 점 찍힌 칸으로 이동, 칸 사이 홈을 탭하면 벽';
     }
-    if(!isMyTurn()) wallMode = null;
-    const wm = $('wallMode'), coarse = matchMedia('(pointer: coarse)').matches;
-    wm.hidden = !(coarse && isMyTurn() && !pw);
-    for(const x of wm.children) x.setAttribute('aria-pressed', String((x.dataset.m || null) === wallMode));
+    if(matchMedia('(pointer: coarse)').matches && !btns.length && !gameOver && !olResult && !toast && !notice && !(mode === 'online' && !onlineOn())) text = '';   // touch: the seat bars already show whose turn it is
     box.classList.toggle('ask', !!asking || !!pw);
     box.classList.toggle('foe', mode === 'local' && state.turn === 1 && !gameOver && !view);
     // the card floats over the board: keep it off the half where a wall is being placed, centre it for the result
@@ -1685,7 +1677,6 @@
   function placeWall(r,c,o){
     if(!isMyTurn()) return;
     if(!legalWallSet.has(wallKey(r,c,o))) return rejectWall({r,c,o}, '여긴 벽을 놓을 수 없어요');
-    wallMode = null;
     makeMove({type:'wall', r, c, o});
   }
   function rejectWall(w, text){
@@ -1747,7 +1738,7 @@
     view = null; liveState = null;
     aiTok++; aiThinking = false; stopPonder();
     window.__qFirst = mode === 'local' ? localFirst : 0;
-    wallMode = null; state = newState(); gameOver = false; pendingWall = null; posHistory = []; lastMove = null;
+    state = newState(); gameOver = false; pendingWall = null; posHistory = []; lastMove = null;
     moveList = []; nags = []; evals = []; hintMove = null; badWall = null; asking = null;
     setToast(''); notice = '';
     winP0 = 0.5; ratedDone = false; lastEloChange = null; rated = true;
