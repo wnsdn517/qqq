@@ -114,7 +114,7 @@
     D.show = j => {
       if (!D.hand.has(j) || D.owner[j] !== role) return false;
       D.owner[j] = 'table'; D.shown.set(j, D.hand.get(j)); D.hand.delete(j);
-      send({ k: 'show', j, v: hex(kj[j]) }); return true;
+      send({ k: 'show', j, v: hex(kj[j]), ks: keysOf(j) }); return true;
     };
     // end of game: give the peer all my keys so it can check the deck; call on both sides
     D.audit = () => { if (myAudit || !D.ready) return; myAudit = true; send({ k: 'audit', keys: kj.map(hex) }); finishAudit(); };
@@ -153,7 +153,7 @@
     const D = { me, n, size, ready: false, owner: new Array(size).fill('pile'), top: 0, hand: new Map(), shown: new Map() };
     let k1 = null, kj = null, u = null, cheated = false, myAudit = false, busy = false;
     const heard = Array.from({ length: size }, () => new Map());      // position -> party -> key
-    const audits = new Map(), reqs = new Map(), asked = new Set(), xf = new Map(), gk = new Map();
+    const audits = new Map(), reqs = new Map(), asked = new Set(), xf = new Map(), gk = new Map(), ext = new Map();
     let deferred = [];
     const cheat = why => { if (cheated) return; cheated = true; D.cheat = why; D.onCheat && D.onCheat(why); };
     const decode = v => dec.has(hex(v)) ? dec.get(hex(v)) : null;
@@ -164,6 +164,7 @@
       for (let q = 0; q < n; q++) { const k = q === me ? kj[j] : (extra && extra.has(q) ? extra.get(q) : heard[j].get(q)); if (k === undefined) return undefined; v = pow(v, inv(k), P); }
       return decode(v);
     };
+    const keysOf = j => { const o = {}; const e = ext.get(j); if (e) for (const [q, k] of e) o[q] = hex(k); return o; };
     D.nextPos = () => { let j = D.top; while (reqs.has(j)) j++; return j; };
     D.start = () => {                                                 // party 0 only
       if (me !== 0 || k1) return;
@@ -210,7 +211,7 @@
         }
         case 'give': {
           if (!posOk(m.j)) return cheat('bad give');
-          gk.set(m.j, { from, v: unhex(m.v) }); return tryGive(m.j);
+          gk.set(m.j, { from, v: unhex(m.v), ks: m.ks }); return tryGive(m.j);
         }
         case 'audit': {
           if (!Array.isArray(m.keys) || m.keys.length !== size || audits.has(from)) return cheat('bad audit');
@@ -249,7 +250,7 @@
       }
       if (m.k === 'show') {                                           // `from` turns one of its cards face up
         if (from === me) return;
-        const c = read(j, new Map([[from, unhex(m.v)]]));
+        const c = read(j, withKeys(m, from));
         if (c === undefined) return cheat('missing keys for a shown card');
         if (c === null) return cheat('shown card is not a real card');
         D.owner[j] = 'table'; D.shown.set(j, c); return D.onShow && D.onShow(j, c, from);
@@ -261,6 +262,13 @@
         D.owner[j] = to;
         if (to === me) { xf.set(j, true); tryGive(j); }
       }
+    }
+    // keys of earlier holders of a transferred card travel with it: { party: hex }
+    function withKeys(m, from) {
+      const e = new Map(); const ks = m.ks && typeof m.ks === 'object' ? m.ks : {};
+      for (const q of Object.keys(ks)) { const p = +q; if (Number.isInteger(p) && p >= 0 && p < n) e.set(p, unhex(ks[q])); }
+      if (from !== undefined) e.set(from, unhex(m.v)); else if (m.from !== undefined) e.set(m.from, unhex(m.v));
+      return e;
     }
     function drain() {
       if (busy) return; busy = true;
@@ -288,7 +296,8 @@
     function tryGive(j) {
       const g = gk.get(j); if (!xf.get(j) || !g) return;
       xf.delete(j); gk.delete(j);
-      const c = read(j, new Map([[g.from, g.v]]));
+      const ex = withKeys({ v: hex(g.v), ks: g.ks }, g.from); ext.set(j, ex);
+      const c = read(j, ex);
       if (c === null || c === undefined) return cheat('a wrong key was sent');
       D.hand.set(j, c); D.onCard && D.onCard(j, c, g.from);
     }
@@ -309,13 +318,13 @@
     D.show = j => {
       if (!D.hand.has(j) || D.owner[j] !== me) return false;
       D.owner[j] = 'table'; D.shown.set(j, D.hand.get(j)); D.hand.delete(j);
-      send({ k: 'show', j, v: hex(kj[j]) }); return true;
+      send({ k: 'show', j, v: hex(kj[j]), ks: keysOf(j) }); return true;
     };
     // hand my card j to party `to` (pass 3 cards in Hearts, a pick in Old Maid): only `to` gets the key
     D.give = (j, to) => {
       if (!D.hand.has(j) || D.owner[j] !== me || to === me || !(to >= 0 && to < n)) return false;
       D.hand.delete(j); D.owner[j] = to;
-      send({ k: 'xfer', j, to }); send({ k: 'give', j, v: hex(kj[j]) }, to); return true;
+      send({ k: 'xfer', j, to }); send({ k: 'give', j, v: hex(kj[j]), ks: keysOf(j) }, to); return true;
     };
     D.audit = () => { if (myAudit || !D.ready) return; myAudit = true; audits.set(me, kj.slice()); send({ k: 'audit', keys: kj.map(hex) }); finish(); };
     // the whole deck once the audit is over (position -> card), for replaying a finished game
