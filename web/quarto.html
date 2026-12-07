@@ -1,0 +1,713 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>퀴아토</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script>/* i18n.js reads only the shared en.json: merge this game's quarto.en.json into that response */
+(() => { const f = window.fetch.bind(window), d = 'quarto.en.json'; window.fetch = (u, o) => String(u).endsWith('/en.json') ? Promise.all([f(u, o).then(r => r.json()), f(new URL(d, new URL('../i18n.js', document.baseURI))).then(r => r.json())]).then(([a, b]) => new Response(JSON.stringify({ ...a, ...b }))) : f(u, o); })();</script>
+<script src="../i18n.js"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23e8a838'/%3E%3Ccircle cx='21' cy='21' r='9' fill='%231c2130'/%3E%3Crect x='34' y='34' width='18' height='18' rx='3' fill='%23f5f1e6'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+.bd { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+.cell { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
+.cell.last { stroke: var(--p1); stroke-width: 3; }
+.cell.win { stroke: var(--p2); stroke-width: 4; }
+.tgt { fill: none; stroke: var(--line-strong); stroke-width: 2; stroke-dasharray: 4 4; }
+.pd { fill: #14171f; stroke: #9aa3b5; stroke-width: 1.5; }
+.pl { fill: #f5f1e6; stroke: #14171f; stroke-width: 2; }
+.ph { fill: var(--surface-2); stroke: none; }
+.cell .ph, .slot .ph { fill: var(--surface-2); }
+.winline { stroke: var(--p2); stroke-width: 6; stroke-linecap: round; opacity: .85; }
+.pc.put { animation: put .12s ease-out both; transform-box: fill-box; transform-origin: center; }
+@keyframes put { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .pc.put { animation: none; } }
+.held { display: flex; align-items: center; gap: 8px; flex: none; }
+.held[hidden] { display: none; }
+.held svg { width: 40px; height: 40px; display: block; }
+.held span { font-size: var(--fs-sm); font-weight: 700; color: var(--dim); }
+.status { align-items: center; }
+#statusText { line-height: 1.35; }
+.pool { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.slot { aspect-ratio: 1; min-height: 40px; padding: 3px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface); display: grid; place-items: center; cursor: pointer; }
+.slot svg { width: 100%; height: 100%; display: block; }
+.slot:hover:not(:disabled) { border-color: var(--p1); background: var(--p1-soft); }
+.slot:disabled { cursor: default; }
+.slot.gone { background: none; border-style: dashed; border-color: var(--line); cursor: default; }
+.slot.gone svg { display: none; }
+.pool-wrap { display: flex; flex-direction: column; gap: 6px; }
+.pool-wrap > p { margin: 0; font-size: var(--fs-xs); color: var(--dim); font-weight: 600; }
+.pool-wrap.idle .slot:not(.gone) { opacity: .55; }
+.legend { display: grid; gap: 8px; margin: 6px 0 2px; }
+.legend .lg { display: grid; grid-template-columns: minmax(0, 96px) 1fr 1fr; gap: 6px; align-items: center; font-size: 13px; color: var(--dim); }
+.legend svg { width: 56px; height: 56px; display: block; }
+.legend .lg > span { display: flex; align-items: center; gap: 6px; }
+.rules-txt { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; font-size: 13px; color: var(--dim); }
+.rules-txt b { color: var(--ink); }
+.rule-note { font-size: 12.5px; color: var(--dim); margin: 6px 0 0; }
+@media (max-width: 600px) {
+  .tabs button, .seg button, .btn, .chk { min-height: 46px; }
+  .tabs { min-height: 48px; }
+}
+@media (max-width: 340px) { .legend .lg { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body class="setup" style="--vt-icon: icon-quarto; --vt-title: title-quarto">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#e8a838"/><circle cx="21" cy="21" r="9" fill="#1c2130"/><rect x="34" y="34" width="18" height="18" rx="3" fill="#f5f1e6"/></svg></a>
+    <h1>퀴아토</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
+    </div>
+  </header>
+
+  <div class="game">
+    <div class="seat-bar" id="barTop">
+      <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
+    </div>
+    <div class="board-wrap"><svg id="board" viewBox="0 0 336 336" role="img" aria-label="퀴아토 보드"></svg></div>
+    <div class="seat-bar" id="barBot">
+      <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
+    </div>
+    <div class="status" id="status" role="status"><div class="held" id="held" hidden><svg id="heldSvg" viewBox="0 0 72 72" aria-hidden="true"></svg><span>받은 조각</span></div><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+    <div class="pool-wrap play-only" id="poolWrap">
+      <p id="poolLbl">남은 조각</p>
+      <div class="pool" id="pool" role="group" aria-label="남은 조각"></div>
+    </div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only">
+        <button class="btn grow" id="newBtn">새 게임</button>
+      </div>
+      <div class="row setup-only" id="levelRow" style="flex-wrap:wrap"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
+      <div class="row setup-only" id="firstRow"><span class="lbl">선공</span>
+        <div class="seg" id="firstSeg"><button data-v="1">내가 먼저</button><button data-v="-1">AI가 먼저</button></div></div>
+      <div class="row setup-only"><label class="chk"><input type="checkbox" id="variantChk"> 2x2 정사각형도 한 줄로 인정 (변형)</label></div>
+      <p class="setup-note setup-only" id="setupNote" hidden></p>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
+    </section>
+    <section class="panel moves" aria-label="수 기록">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
+      <ol class="rules-txt">
+        <li>조각 16개는 <b>키</b>(높음/낮음), <b>색</b>(검정/흰색), <b>모양</b>(둥근/각진), <b>속</b>(속 빈/꽉 찬) 네 가지 특성으로 나뉘어요.</li>
+        <li>차례가 되면 상대가 준 조각을 빈 칸 하나에 놓고, 남은 조각 중 하나를 상대에게 줘요. 첫 수는 조각을 주기만 해요.</li>
+        <li>가로·세로·대각선 한 줄 네 칸에 놓인 조각이 특성을 하나라도 모두 공유하면, 그 조각을 놓은 사람이 <b>퀴아토</b>로 이겨요.</li>
+        <li>칸이 모두 찼는데 완성된 줄이 없으면 무승부예요.</li>
+        <li>변형을 켜면 2x2 정사각형 네 칸도 한 줄로 쳐요.</li>
+      </ol>
+      <div class="legend" id="legend" aria-label="조각 특성"></div>
+      <p class="rule-note">블레즈 뮐러가 고안한 2인용 게임이에요.</p>
+    </details>
+  </aside>
+</div>
+
+<script>
+// ---------- engine (also runs inside the worker) ----------
+/* BEGIN ENGINE */
+function ENGINE() {
+  // cells 0..15 (row * 4 + column). A piece is 0..15: bit0 tall, bit1 dark, bit2 round, bit3 hollow.
+  const LINES = [], SQ = [];
+  for (let r = 0; r < 4; r++) LINES.push([r * 4, r * 4 + 1, r * 4 + 2, r * 4 + 3]);
+  for (let c = 0; c < 4; c++) LINES.push([c, c + 4, c + 8, c + 12]);
+  LINES.push([0, 5, 10, 15], [3, 6, 9, 12]);
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) SQ.push([r * 4 + c, r * 4 + c + 1, r * 4 + c + 4, r * 4 + c + 5]);
+  const ALL = LINES.concat(SQ), NBASE = LINES.length;
+  const OF = Array.from({ length: 16 }, () => []);
+  ALL.forEach((ln, id) => ln.forEach(c => OF[c].push(id)));
+  const WIN = 1000, ABORT = { abort: true };
+
+  // a full line shares an attribute when all four pieces agree on one bit
+  function commonAttr(p0, p1, p2, p3) {
+    const a = p0 & p1 & p2 & p3, o = p0 | p1 | p2 | p3;
+    return ((a | (~o & 15)) & 15) !== 0;
+  }
+  // the winning line (cell list) completed by the piece just placed at cell c, or null
+  function winAt(b, c, variant) {
+    for (const id of OF[c]) {
+      if (id >= NBASE && !variant) continue;
+      const ln = ALL[id];
+      const p0 = b[ln[0]], p1 = b[ln[1]], p2 = b[ln[2]], p3 = b[ln[3]];
+      if (p0 < 0 || p1 < 0 || p2 < 0 || p3 < 0) continue;
+      if (commonAttr(p0, p1, p2, p3)) return ln;
+    }
+    return null;
+  }
+  // bit mask of pieces (in pool) that would win on some empty cell
+  function winningPieces(b, pool, variant) {
+    let m = 0;
+    for (let q = 0; q < 16; q++) {
+      if (!((pool >> q) & 1)) continue;
+      for (let c = 0; c < 16; c++) {
+        if (b[c] >= 0) continue;
+        b[c] = q; const w = winAt(b, c, variant); b[c] = -1;
+        if (w) { m |= 1 << q; break; }
+      }
+    }
+    return m;
+  }
+  const bits = m => { const out = []; for (let q = 0; q < 16; q++) if ((m >> q) & 1) out.push(q); return out; };
+  // pieces that may be handed over: those that cannot win at once, or every piece when none is safe
+  function giveList(b, pool, variant) {
+    const safe = pool & ~winningPieces(b, pool, variant);
+    return bits(safe || pool);
+  }
+  // a state from the action list: give = piece 0..15, place = 16 + cell. Actions alternate give, place, give, ...
+  function replay(acts, n, first, variant) {
+    const board = Array(16).fill(-1);
+    let phase = 'give', turn = first, held = -1, over = false, winner = null, win = null, last = -1;
+    for (let i = 0; i < n; i++) {
+      const a = acts[i];
+      if (phase === 'give') { held = a; turn = -turn; phase = 'place'; }
+      else {
+        last = a - 16; board[last] = held;
+        const w = winAt(board, last, variant);
+        if (w) { over = true; winner = turn; win = w; }
+        else if (board.every(v => v >= 0)) { over = true; winner = 0; }
+        else { phase = 'give'; held = -1; }
+      }
+    }
+    return { board, phase, turn, held, over, winner, win, last, first };
+  }
+  // is action a legal in state S (S from replay)
+  function legal(S, a) {
+    if (S.over) return false;
+    if (S.phase === 'give') return a >= 0 && a < 16 && S.board.indexOf(a) < 0;
+    return a >= 16 && a < 32 && S.board[a - 16] < 0;
+  }
+
+  // ----- search -----
+  // Symmetry: the 8 symmetries of the square board. Zobrist keys, canonical under those 8.
+  const T8 = [];
+  for (let k = 0; k < 8; k++) T8.push(Array.from({ length: 16 }, (_, c) => {
+    const r = c >> 2, cc = c & 3; let nr, nc;
+    switch (k) {
+      case 0: nr = r; nc = cc; break; case 1: nr = cc; nc = 3 - r; break;
+      case 2: nr = 3 - r; nc = 3 - cc; break; case 3: nr = 3 - cc; nc = r; break;
+      case 4: nr = r; nc = 3 - cc; break; case 5: nr = 3 - r; nc = cc; break;
+      case 6: nr = cc; nc = r; break; default: nr = 3 - cc; nc = 3 - r;
+    }
+    return nr * 4 + nc;
+  }));
+  const Z1 = new Int32Array(16 * 17), Z2 = new Int32Array(16 * 17), ZH1 = new Int32Array(17), ZH2 = new Int32Array(17);
+  { let s = 0x2545F491;
+    const rnd = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return s | 0; };
+    for (let i = 0; i < 16 * 17; i++) { Z1[i] = rnd(); Z2[i] = rnd(); }
+    for (let i = 0; i < 17; i++) { ZH1[i] = rnd(); ZH2[i] = rnd(); } }
+  const TT = new Map();
+  let ctx = null;
+  function canon(b, held) {
+    let b1 = 0, b2 = 0;
+    for (let k = 0; k < 8; k++) {
+      let x = 0, y = 0;
+      for (let c = 0; c < 16; c++) {
+        const p = b[c];
+        if (p >= 0) { const i = T8[k][c] * 17 + p + 1; x ^= Z1[i]; y ^= Z2[i]; }
+      }
+      if (k === 0 || x < b1 || (x === b1 && y < b2)) { b1 = x; b2 = y; }
+    }
+    ctx.k1 = b1 ^ ZH1[held + 1]; ctx.k2 = b2 ^ ZH2[held + 1];
+  }
+  // value for the side that must place `held` (pool = pieces not on the board and not held)
+  function leaf(b, pool) {   // the placer must now hand over a piece: a hand with no safe piece is bad
+    return (pool & ~winningPieces(b, pool, ctx.v)) ? 0 : -100;
+  }
+  function search(b, pool, held, d, alpha, beta) {
+    if ((++ctx.nodes & 1023) === 0 && ctx.deadline && Date.now() > ctx.deadline) throw ABORT;
+    const empties = [];
+    for (let c = 0; c < 16; c++) if (b[c] < 0) empties.push(c);
+    if (!empties.length) return 0;
+    canon(b, held);
+    const k1 = ctx.k1, k2 = ctx.k2;
+    const e = TT.get(k1);
+    if (e !== undefined && e.h2 === k2 && e.d >= d) {
+      if (e.f === 0) return e.v;
+      if (e.f === 1 && e.v >= beta) return e.v;
+      if (e.f === 2 && e.v <= alpha) return e.v;
+    }
+    const alpha0 = alpha;
+    const order = [], rest = [];
+    for (const c of empties) { b[c] = held; (winAt(b, c, ctx.v) ? order : rest).push(c); b[c] = -1; }
+    for (const c of rest) order.push(c);
+    let best = -Infinity;
+    for (const c of order) {
+      b[c] = held;
+      let v;
+      if (winAt(b, c, ctx.v)) v = WIN + d;
+      else if (empties.length === 1) v = 0;
+      else if (d === 1) v = leaf(b, pool);
+      else {
+        v = -Infinity;
+        let lo = alpha;
+        for (let q = 0; q < 16; q++) {
+          if (!((pool >> q) & 1)) continue;
+          const val = -search(b, pool & ~(1 << q), q, d - 1, -beta, -lo);
+          if (val > v) { v = val; if (v > lo) lo = v; if (lo >= beta) break; }
+        }
+      }
+      b[c] = -1;
+      if (v > best) best = v;
+      if (best > alpha) alpha = best;
+      if (alpha >= beta) break;
+    }
+    TT.set(k1, { h2: k2, d, v: best, f: best <= alpha0 ? 2 : best >= beta ? 1 : 0 });
+    return best;
+  }
+  // root: the held piece goes on cell c, then a give; returns { cell, give, value }
+  function rootPlace(b, pool, held, d) {
+    const empties = [];
+    for (let c = 0; c < 16; c++) if (b[c] < 0) empties.push(c);
+    const order = [], rest = [];
+    for (const c of empties) { b[c] = held; (winAt(b, c, ctx.v) ? order : rest).push(c); b[c] = -1; }
+    for (const c of rest) order.push(c);
+    let best = { value: -Infinity, cell: -1, give: -1 }, alpha = -Infinity;
+    for (const c of order) {
+      b[c] = held;
+      let value = -Infinity, give = -1;
+      if (winAt(b, c, ctx.v)) value = WIN + d;
+      else if (empties.length === 1) value = 0;
+      else if (d === 1) { value = leaf(b, pool); const g = giveList(b, pool, ctx.v); give = g.length ? g[0] : -1; }
+      else {
+        let lo = alpha;
+        for (const q of giveList(b, pool, ctx.v)) {
+          const val = -search(b, pool & ~(1 << q), q, d - 1, -Infinity, -lo);
+          if (val > value) { value = val; give = q; if (value > lo) lo = value; }
+        }
+      }
+      b[c] = -1;
+      if (value > best.value) best = { value, cell: c, give };
+      if (best.value > alpha) alpha = best.value;
+    }
+    return best;
+  }
+  // root: the player must hand over a piece (first move of a game, or no placement pending)
+  function rootGive(b, pool, d) {
+    let best = { value: -Infinity, cell: -1, give: -1 }, alpha = -Infinity;
+    for (const q of giveList(b, pool, ctx.v)) {
+      const val = -search(b, pool & ~(1 << q), q, d, -Infinity, -alpha);
+      if (val > best.value) { best = { value: val, cell: -1, give: q }; if (val > alpha) alpha = val; }
+    }
+    return best;
+  }
+  function pickRandom(list, rng) { return list.length ? list[Math.floor(rng() * list.length)] : -1; }
+
+  // decide({ board, held (-1 = must give), level: 'easy'|'normal'|'hard', variant, time, rng })
+  // -> { cell (-1 when no placement), give (-1 when none), depth, exact, nodes }
+  function decide(o) {
+    const b = o.board.slice(), held = o.held, level = o.level, V = !!o.variant;
+    const rng = o.rng || Math.random;
+    let pool = 0xffff;
+    for (let c = 0; c < 16; c++) if (b[c] >= 0) pool &= ~(1 << b[c]);
+    if (held >= 0) pool &= ~(1 << held);
+    const empties = [];
+    for (let c = 0; c < 16; c++) if (b[c] < 0) empties.push(c);
+    if (!empties.length) return { cell: -1, give: -1, depth: 0, exact: true, nodes: 0, level };
+    if (level === 'easy') {
+      let cell = -1, give = -1;
+      if (held >= 0) {
+        const wins = empties.filter(c => { b[c] = held; const w = winAt(b, c, V); b[c] = -1; return !!w; });
+        cell = pickRandom(wins.length ? wins : empties, rng);
+        b[cell] = held;
+        if (!winAt(b, cell, V) && pool) give = pickGiveEasy(b, pool, rng, V);
+        b[cell] = -1;
+      } else give = pickGiveEasy(b, pool, rng, V);
+      return { cell, give, depth: 0, exact: false, nodes: 0, level };
+    }
+    const hard = level === 'hard';
+    ctx = { v: V, nodes: 0, deadline: hard ? Date.now() + (o.time || 1200) : 0, k1: 0, k2: 0 };
+    if (TT.size > 2000000) TT.clear();
+    const maxD = hard ? 16 : 2;
+    let best = null, depth = 0, exact = false;
+    for (let d = 1; d <= maxD; d++) {
+      let r;
+      try { r = held >= 0 ? rootPlace(b, pool, held, d) : rootGive(b, pool, d); }
+      catch (err) { if (err !== ABORT) throw err; break; }
+      best = r; depth = d;
+      if (d >= empties.length) { exact = true; break; }
+    }
+    if (!best) best = { cell: held >= 0 ? empties[0] : -1, give: -1 };
+    return { cell: best.cell, give: best.give, depth, exact, nodes: ctx.nodes, level };
+  }
+  function pickGiveEasy(b, pool, rng, V) {
+    const list = rng() < 0.5 ? giveList(b, pool, V) : bits(pool);
+    return pickRandom(list, rng);
+  }
+
+  return { WIN, newBoard: () => Array(16).fill(-1), winAt, winningPieces, giveList, replay, legal, decide, lines: () => ALL.map(l => l.slice()) };
+}
+/* END ENGINE */
+
+// ---------- app ----------
+const E = ENGINE();
+const VB = 336, PAD = 12, CS = 72, PITCH = 80, NS = 'http://www.w3.org/2000/svg';
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const CELL_NAME = c => 'ABCD'[c & 3] + ((c >> 2) + 1);
+const $ = id => document.getElementById(id);
+const store = { get(k, d) { try { return localStorage.getItem('qtr-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('qtr-' + k, v); } catch {} } };
+const TAG = p => (p & 1 ? 'T' : 'S') + ((p >> 1) & 1 ? 'D' : 'L') + ((p >> 2) & 1 ? 'R' : 'Q') + ((p >> 3) & 1 ? 'H' : 'F');
+const seatName = s => s === 1 ? '1P' : '2P';
+
+let mode = store.get('mode', 'ai'); if (mode !== 'local') mode = 'ai';
+let level = store.get('level', 'normal'); if (!LEVEL_NAME[level]) level = 'normal';
+let firstGiver = +store.get('first', '1') === -1 ? -1 : 1;   // AI mode: who hands over the first piece (1 = me)
+let variant = store.get('variant', '0') === '1';
+let started = false, gameFirst = 1, gameVariant = false, gameStart = 0, saved = false;
+let actions = [];      // live game: give = piece 0..15, place = 16 + cell, strictly alternating
+let view = null;       // history view: { acts, first, variant, n, replay }
+let asking = false, notice = '';
+let thinking = false, aiBusy = false, reqId = 0, lastReq = null, onAiReply = () => {};
+let worker = null;
+
+// AI worker: built from the engine source so the page never blocks
+function makeWorker() {
+  try {
+    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const r=E.decide(e.data);r.id=e.data.id;postMessage(r);};';
+    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    w.onmessage = e => onAiReply(e.data);
+    w.onerror = () => { worker = null; if (lastReq && aiBusy) { const r = E.decide(lastReq); r.id = lastReq.id; setTimeout(() => onAiReply(r), 30); } };
+    return w;
+  } catch { return null; }
+}
+worker = makeWorker();
+
+function cur() {
+  if (view) return E.replay(view.acts, view.n, view.first, view.variant);
+  return E.replay(actions, actions.length, started ? gameFirst : firstGiver, gameVariant);
+}
+const isMine = S => started && !S.over && !view && (mode === 'local' || S.turn === 1);
+const liveState = () => E.replay(actions, actions.length, gameFirst, gameVariant);
+
+// ---------- actions ----------
+function commit(a) {
+  if (view || !started) return;
+  const S0 = liveState();
+  if (!E.legal(S0, a)) return;
+  actions.push(a);
+  const S = liveState();
+  if (S.over && !saved) { saved = true; saveRecord(S); }
+  render(a >= 16 ? a - 16 : -1);
+  maybeAi();
+}
+function saveRecord(S) {
+  const local = mode === 'local';
+  const result = S.winner === 0 ? 'draw' : local ? (S.winner === 1 ? 'p1' : 'p2') : (S.winner === 1 ? 'win' : 'loss');
+  const rec = Records.save({
+    game: 'quarto', mode, level: local ? null : level, you: local ? null : 1,
+    result, reason: S.winner ? 'line' : 'full',
+    moveCount: actions.length, moves: actions.slice(), first: gameFirst, variant: gameVariant,
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  if (!local) { Stats.record('quarto', level, S.winner === 0 ? 'draw' : S.winner === 1 ? 'win' : 'loss'); $('levelStat').textContent = Stats.levelLine('quarto', level); }
+  if (rec) renderRecords();
+}
+
+// ---------- AI turn: one decision gives the placement and the hand-over ----------
+function maybeAi() {
+  if (mode !== 'ai' || !started || view || aiBusy) return;
+  const S = liveState();
+  if (S.over || S.turn === 1) return;
+  aiBusy = true; thinking = true; render();
+  const id = ++reqId, t0 = Date.now();
+  const req = { id, board: S.board.slice(), held: S.phase === 'place' ? S.held : -1, level, variant: gameVariant, time: 1200 };
+  lastReq = req;
+  onAiReply = r => {
+    if (r.id !== reqId) return;
+    const wait = Math.max(0, 450 - (Date.now() - t0));
+    setTimeout(() => applyAi(r), wait);
+  };
+  if (worker) worker.postMessage(req);
+  else setTimeout(() => { const r = E.decide(req); r.id = id; onAiReply(r); }, 30);
+}
+function applyAi(r) {
+  thinking = false;
+  const S = liveState();
+  if (!started || view || S.over || S.turn === 1) { aiBusy = false; render(); return; }
+  if (S.phase === 'place' && r.cell >= 0) {
+    commit(16 + r.cell);
+    const S2 = liveState();
+    if (!S2.over && r.give >= 0) { setTimeout(() => { aiBusy = false; commit(r.give); }, 380); return; }
+  } else if (S.phase === 'give' && r.give >= 0) {
+    aiBusy = false; commit(r.give); return;
+  }
+  aiBusy = false; render();
+}
+
+// ---------- rendering ----------
+const svg = $('board');
+function mk(parent, tag, attrs, cls) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (cls) e.setAttribute('class', cls);
+  parent.appendChild(e); return e;
+}
+const cellXY = c => [PAD + (c & 3) * PITCH, PAD + (c >> 2) * PITCH];
+function drawPiece(parent, p, cx, cy, s, extra) {
+  const g = mk(parent, 'g', {}, 'pc' + (extra ? ' ' + extra : ''));
+  const tall = p & 1, dark = (p >> 1) & 1, round = (p >> 2) & 1, hollow = (p >> 3) & 1;
+  const R = (tall ? 27 : 18) * s;
+  if (round) mk(g, 'circle', { cx, cy, r: R, class: dark ? 'pd' : 'pl' });
+  else mk(g, 'rect', { x: cx - R * 0.9, y: cy - R * 0.9, width: R * 1.8, height: R * 1.8, rx: 3 * s, class: dark ? 'pd' : 'pl' });
+  if (hollow) {
+    const h = R * 0.45;
+    if (round) mk(g, 'circle', { cx, cy, r: h, class: 'ph' });
+    else mk(g, 'rect', { x: cx - h, y: cy - h, width: 2 * h, height: 2 * h, rx: 1.5 * s, class: 'ph' });
+  }
+  return g;
+}
+function pieceSvg(p) {
+  const sv = document.createElementNS(NS, 'svg');
+  sv.setAttribute('viewBox', '0 0 72 72');
+  drawPiece(sv, p, 36, 36, 0.82);
+  return sv;
+}
+
+function drawBoard(S, anim) {
+  svg.textContent = '';
+  mk(svg, 'rect', { x: 0, y: 0, width: VB, height: VB, rx: 16, class: 'bd' });
+  const mine = isMine(S) && S.phase === 'place';
+  for (let c = 0; c < 16; c++) {
+    const [x, y] = cellXY(c);
+    const cls = 'cell' + (S.win && S.win.includes(c) ? ' win' : S.last === c && !S.win ? ' last' : '');
+    mk(svg, 'rect', { x, y, width: CS, height: CS, rx: 10 }, cls);
+    if (S.board[c] >= 0) drawPiece(svg, S.board[c], x + CS / 2, y + CS / 2, 1, anim === c ? 'put' : '');
+    else if (mine) mk(svg, 'circle', { cx: x + CS / 2, cy: y + CS / 2, r: 9 }, 'tgt');
+  }
+  if (S.win) {
+    const w = S.win.slice().sort((a, b) => a - b), d = w[1] - w[0];
+    const straight = [1, 3, 4, 5].includes(d) && w.every((v, i) => i === 0 || v - w[i - 1] === d);
+    if (straight) {
+      const a = cellXY(w[0]), z = cellXY(w[3]);
+      mk(svg, 'line', { x1: a[0] + CS / 2, y1: a[1] + CS / 2, x2: z[0] + CS / 2, y2: z[1] + CS / 2, class: 'winline' });
+    }
+  }
+}
+function drawPool(S) {
+  const pool = $('pool');
+  const give = isMine(S) && S.phase === 'give';
+  pool.textContent = '';
+  $('poolWrap').classList.toggle('idle', !give);
+  for (let p = 0; p < 16; p++) {
+    const gone = S.board.includes(p) || p === S.held;
+    const b = document.createElement('button');
+    b.className = 'slot' + (gone ? ' gone' : '');
+    b.disabled = gone || !give;
+    b.setAttribute('aria-label', TAG(p));
+    if (!gone) b.appendChild(pieceSvg(p));
+    b.onclick = () => commit(p);
+    pool.appendChild(b);
+  }
+  $('poolLbl').textContent = give ? '상대에게 줄 조각을 고르세요' : '남은 조각 ' + (16 - S.board.filter(v => v >= 0).length - (S.held >= 0 ? 1 : 0));
+}
+function drawStatus(S) {
+  const t = $('statusText'), b = $('statusBtns');
+  b.textContent = '';
+  $('status').classList.toggle('ask', asking);
+  const hb = $('held');
+  const showHeld = started && !view && !S.over && S.held >= 0;
+  hb.hidden = !showHeld;
+  if (showHeld) $('heldSvg').replaceChildren(...pieceSvg(S.held).childNodes);
+  if (view) {
+    t.textContent = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.acts.length}`;
+    addBtn(b, view.replay ? '되돌아가기' : '최신으로', exitView, true);
+    return;
+  }
+  if (asking) {
+    t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+    addBtn(b, '취소', () => { asking = false; render(); maybeAi(); });
+    addBtn(b, '새 게임', () => { const f = askThen; asking = false; f(); }, true);
+    return;
+  }
+  if (!started) { t.textContent = notice || ''; return; }
+  if (S.over) {
+    t.textContent = S.winner === 0 ? '무승부 · 칸이 모두 찼어요'
+      : mode === 'ai' ? (S.winner === 1 ? '이겼어요! 퀴아토' : 'AI 승리 · 퀴아토')
+      : `${seatName(S.winner)} 승리 · 퀴아토`;
+    addBtn(b, '다시 하기', () => toSetup(), true);
+    return;
+  }
+  const who = mode === 'local' ? seatName(S.turn) + ' · ' : '';
+  if (isMine(S)) t.textContent = who + (S.phase === 'give' ? '상대에게 줄 조각을 고르세요' : '조각을 놓을 칸을 고르세요');
+  else if (thinking) t.textContent = 'AI가 생각하는 중';
+  else t.textContent = S.phase === 'give' ? 'AI가 줄 조각을 고르는 중' : 'AI가 조각을 놓는 중';
+}
+function drawBars(S) {
+  for (const [key, s] of [['Top', -1], ['Bot', 1]]) {
+    const bar = $('bar' + key);
+    const active = started && !view && !S.over && S.turn === s;
+    bar.className = 'seat-bar ' + (s === 1 ? 'blk' : 'wht') + (active ? ' active' : '') + (S.over && S.winner === s ? ' won' : '')
+      + (thinking && mode === 'ai' && s === -1 && !view ? ' thinking' : '');
+    $('name' + key).textContent = mode === 'local' ? seatName(s) : (s === 1 ? '나' : 'AI');
+    const sub = $('sub' + key); sub.hidden = mode === 'local' || s === 1; sub.textContent = s === -1 ? LEVEL_NAME[level] : '';
+    let st = '';
+    if (S.over && !view) st = S.winner === s ? '승리' : '';
+    else if (active) st = s === -1 && thinking ? '생각 중' : '차례';
+    $('state' + key).textContent = st;
+  }
+}
+function renderMoves() {
+  const list = view ? view.acts : actions, cur = view ? view.n : actions.length;
+  $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}`;
+  MoveList.render($('moveList'), list, (a, i) => ({ t: i % 2 === 0 ? TAG(a) + ' 줌' : CELL_NAME(a - 16) + ' 놓음' }), cur, showAt);
+}
+function renderRecords() {
+  const recs = Records.list('quarto');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    href: r => `./#replay=${r.id}`,
+    onDelete: r => { Records.remove('quarto', r.id); renderRecords(); },
+    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
+  });
+}
+function render(anim) {
+  const S = cur();
+  drawBoard(S, anim);
+  drawPool(S);
+  drawStatus(S);
+  drawBars(S);
+  renderMoves();
+}
+function addBtn(parent, label, fn, primary) { const x = document.createElement('button'); x.className = 'btn' + (primary ? ' primary' : ''); x.textContent = label; x.onclick = fn; parent.appendChild(x); }
+
+// ---------- history view: move list taps, saved records ----------
+function showAt(n) {
+  const acts = view ? view.acts : actions, first = view ? view.first : gameFirst, vr = view ? view.variant : gameVariant;
+  if (!view) { if (n >= actions.length) return; view = { acts: actions.slice(), first, variant: vr, n: actions.length, replay: false }; }
+  if (!view.replay && n >= view.acts.length) return exitView();
+  view.n = Math.max(0, Math.min(n, acts.length));
+  render();
+}
+function openReplay(rec) {
+  document.body.classList.remove('setup');
+  view = { acts: rec.moves.slice(), first: rec.first ?? 1, variant: !!rec.variant, n: rec.moves.length, replay: true };
+  notice = '';
+  render();
+}
+function exitView() {
+  if (!view) return;
+  const was = view;
+  view = null;
+  if (was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+  if (!started) document.body.classList.add('setup');
+  render();
+  maybeAi();
+}
+function openFromHash() {
+  const m = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash);
+  if (!m) return false;
+  const rec = Records.find('quarto', m[1]);
+  if (rec && Array.isArray(rec.moves)) { openReplay(rec); return true; }
+  notice = '저장된 기록을 찾을 수 없어요';
+  if (started) render(); else setSetupNote(notice);
+  return true;
+}
+
+// ---------- flow ----------
+function newGame() {
+  view = null; asking = false; notice = '';
+  actions = []; started = true; saved = false; gameStart = Date.now();
+  gameFirst = mode === 'ai' ? firstGiver : 1; gameVariant = variant;
+  reqId++; aiBusy = false; thinking = false;
+  document.body.classList.remove('setup');
+  render();
+  maybeAi();
+}
+function toSetup() {
+  reqId++; aiBusy = false; thinking = false;
+  view = null; started = false; actions = []; notice = ''; setSetupNote('');
+  Setup.enter(render);
+}
+function startNew() { setSetupNote(''); Setup.leave(newGame); }
+function setSetupNote(t) { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
+let askThen = toSetup;
+function askNew(then) {
+  exitView();
+  const go = then || toSetup;
+  const S = liveState();
+  if (started && actions.length && !S.over) { asking = true; askThen = go; render(); } else go();
+}
+function setMode(m) {
+  if (m === mode) return;
+  askNew(() => { mode = m; store.set('mode', m); syncControls(); toSetup(); });
+}
+function syncControls() {
+  $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
+  $('levelRow').hidden = $('firstRow').hidden = mode !== 'ai';
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
+  for (const b of $('firstSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === firstGiver);
+  $('levelStat').textContent = Stats.levelLine('quarto', level);
+  $('variantChk').checked = variant;
+}
+
+$('newBtn').onclick = () => askNew(toSetup);
+$('startBtn').onclick = startNew;
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); };
+$('firstSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v) return; firstGiver = v; store.set('first', v); syncControls(); };
+$('variantChk').onchange = e => { variant = e.target.checked; store.set('variant', variant ? '1' : '0'); };
+
+// board tap: the square under the pointer
+svg.addEventListener('click', e => {
+  const S = cur();
+  if (!isMine(S) || S.phase !== 'place') return;
+  const r = svg.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width * VB - PAD, y = (e.clientY - r.top) / r.height * VB - PAD;
+  const col = Math.floor(x / PITCH), row = Math.floor(y / PITCH);
+  if (col < 0 || col > 3 || row < 0 || row > 3) return;
+  if (x - col * PITCH > CS || y - row * PITCH > CS) return;
+  const c = row * 4 + col;
+  if (S.board[c] >= 0) return;
+  commit(16 + c);
+});
+
+// legend: what the attributes look like
+(function legend() {
+  const box = $('legend');
+  const rows = [['키', 0, 1, '낮음', '높음'], ['색', 0, 2, '흰색', '검정'], ['모양', 0, 4, '각진', '둥근'], ['속', 0, 8, '꽉 참', '속 빈']];
+  for (const [name, a, b, la, lb] of rows) {
+    const row = document.createElement('div'); row.className = 'lg';
+    const lbl = document.createElement('span'); lbl.textContent = name; row.appendChild(lbl);
+    for (const [p, l] of [[a, la], [b, lb]]) {
+      const s = document.createElement('span'); s.appendChild(pieceSvg(p)); const t = document.createElement('em'); t.style.fontStyle = 'normal'; t.textContent = l; s.appendChild(t); row.appendChild(s);
+    }
+    box.appendChild(row);
+  }
+})();
+
+addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (!view && !started) return;
+  const total = (view ? view.acts : actions).length, cur0 = view ? view.n : total;
+  const n = e.key === 'ArrowLeft' ? cur0 - 1 : e.key === 'ArrowRight' ? cur0 + 1 : e.key === 'Home' ? 0 : e.key === 'End' ? total : null;
+  if (n === null || n < 0 || n > total || n === cur0 || (!view && n === total)) return;
+  e.preventDefault(); showAt(n);
+});
+addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
+
+syncControls();
+renderRecords();
+if (!openFromHash()) render();   // the page opens on the settings card, behind which the empty board shows
+</script>
+</body>
+</html>
