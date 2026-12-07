@@ -203,7 +203,7 @@
     if (el.inv) el.inv.hidden = !(room && !room.connected && room.copy);
     // rooms
     const rooms = snap.rooms || [];
-    el.panes.rooms.innerHTML = rooms.length ? rooms.map(r => `<a class="op-room" href="${esc(new URL(r.g + '/?room=' + r.c, SELF).href)}" style="--gc:${esc(r.color || '')}"><i class="g">${esc(first(r.name))}</i><div><b>${esc(r.name)}</b><small>${esc(r.n || '익명')}</small></div><span class="c">${esc(r.c)}</span></a>`).join('')
+    el.panes.rooms.innerHTML = rooms.length ? rooms.map(r => `<a class="op-room" href="${esc(new URL(r.g + '/?room=' + r.c + (r.w ? '&watch=1' : ''), SELF).href)}" style="--gc:${esc(r.color || '')}"><i class="g">${esc(first(r.name))}</i><div><b>${esc(r.name)}</b><small>${esc(r.n || '익명')}${r.w ? ' · 관전 가능' : ''}</small></div><span class="c">${esc(r.c)}</span></a>`).join('')
       : `<div class="op-empty">${snap.connected ? '지금 열린 공개 방이 없어요<br>게임에서 방을 만들면 여기에 보여요' : '로비에 연결하는 중…'}</div>`;
     // people
     const all = [{ n: snap.me, me: true, g: '' }, ...(snap.people || [])].filter(p => p.n);

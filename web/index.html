@@ -347,8 +347,9 @@ a.card.holding { transform: scale(.96); transition: transform .5s cubic-bezier(.
 .ibtn:active { transform: scale(.94); }
 .toolbar { flex-wrap: wrap; }
 .search { flex: 1 1 280px; max-width: none; height: 48px; padding-right: 6px; }
-.search .dice { flex: none; width: 38px; height: 38px; border-radius: 12px; border: 0; display: grid; place-items: center; cursor: pointer; color: #fff; background: var(--p1); transition: transform .2s var(--ease-out); }
-.search .dice:hover { animation: dice 0.6s ease-in-out; }
+.search .dice { flex: none; width: 36px; height: 36px; margin-left: 4px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer; color: var(--p1); background: color-mix(in srgb, var(--p1) 14%, transparent); transition: transform .2s var(--ease-out), background .15s; }
+.search .dice:hover { background: color-mix(in srgb, var(--p1) 24%, transparent); }
+.search .dice:hover svg { animation: dice 0.6s ease-in-out; }
 .search .dice:active { transform: scale(.9) rotate(20deg); }
 .bento { grid-template-columns: 1fr; }
 .bento:has(#resume:not([hidden])) { grid-template-columns: 2fr 1fr; }
@@ -414,7 +415,7 @@ footer { margin: 44px 0 96px; padding-top: 22px; border-top: 1px solid var(--lin
     </a>
   </section>
   <div class="toolbar">
-    <label class="search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" placeholder="게임 검색" aria-label="게임 검색" autocomplete="off" enterkeyhint="search"><button type="button" class="dice" id="playRandom" title="아무거나 한 판" aria-label="무작위 게임 시작"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1" fill="currentColor"/></svg></button></label>
+    <label class="search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" placeholder="게임 검색" aria-label="게임 검색" autocomplete="off" enterkeyhint="search"><button type="button" class="dice" id="playRandom" title="아무거나 한 판" aria-label="무작위 게임 시작"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1" fill="currentColor"/></svg></button></label>
     <div class="chips" id="chips" role="group" aria-label="분류"></div>
   </div>
   <section class="games" id="games">
@@ -695,7 +696,7 @@ footer { margin: 44px 0 96px; padding-top: 22px; border-top: 1px solid var(--lin
     ['bluff', '블러프 · 추리', ['liars','bluff','bloom','liar','davinci','seabattle']],
   ];
   const out = [];
-  if (last.length) out.push(...block('최근에 한 게임', last, ''));
+  if (last.length) { const rb = block('최근에 한 게임', last, ''); rb[0].dataset.recent = '1'; out.push(...rb); }
   for (const [, title, ids] of GENRES) out.push(...block(title, ids.filter(id => byId[id]).map(id => byId[id])));
   const placed = new Set(GENRES.flatMap(g => g[2])), rest = cards.filter(c => !placed.has(idOf(c)));
   if (rest.length) out.push(...block('기타', rest));
@@ -762,7 +763,8 @@ document.getElementById("langBtn").onclick = () => I18n.set(I18n.lang === "ko" ?
       c.hidden = !((cat === 'all' || m.genre === cat) && (!onlineOnly || m.online) && (!groupOnly || /[3-9]|여럿/.test(m.players)) && (!n || nameOf(c).toLowerCase().includes(n) || c.title.toLowerCase().includes(n) || m.genreName.includes(n)));
     }
     let any = false;
-    for (const h of heads) { const g = h.nextElementSibling; const vis = [...g.children].some(x => !x.hidden); h.hidden = g.hidden = !vis; any ||= vis; }
+    const filtering = cat !== 'all' || onlineOnly || groupOnly || !!n;
+    for (const h of heads) { const g = h.nextElementSibling; const vis = [...g.children].some(x => !x.hidden) && !(filtering && h.dataset.recent); h.hidden = g.hidden = !vis; if (!h.dataset.recent) any ||= vis; }
     let e = document.getElementById('emptyNote'); if (!any) { if (!e) { e = document.createElement('p'); e.id = 'emptyNote'; e.className = 'empty-note'; e.textContent = '찾는 게임이 없어요'; document.getElementById('games').append(e); } } else e?.remove();
   };
   chips.onclick = e => {
@@ -788,7 +790,7 @@ document.getElementById("langBtn").onclick = () => I18n.set(I18n.lang === "ko" ?
     document.getElementById('shName').textContent = nameOf(c);
     document.getElementById('shMeta').innerHTML = metaHtml(m, true);
     document.getElementById('shDesc').textContent = c.querySelector('p').textContent.trim();
-    document.getElementById('shFacts').innerHTML = [['인원', m.players], ['온라인 대전', m.online ? '지원' : '준비 중'], ['AI 대전', m.ai ? '난이도 선택' : '없음'], ['분류', m.party ? '여럿이' : m.duel ? '둘이 겨루기' : '혼자서']].map(([a, b]) => `<li>${a}<b>${b}</b></li>`).join('');
+    document.getElementById('shFacts').hidden = true;   // the pills above already say players / online / AI
     document.getElementById('shPlay').href = c.getAttribute('href');
     sheet.showModal();
     clearInterval(loop); art.classList.remove('play');

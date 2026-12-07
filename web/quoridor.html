@@ -112,6 +112,9 @@
 .demo .qw{fill:var(--wall)}
 .demo .qd{fill:var(--p1);opacity:.85}
 .demo .qo{fill:none;stroke:var(--ink);stroke-width:2.5;opacity:.7}
+/* plain status messages: small, see-through, tap to hide */
+.status.plain { padding: 5px 12px; min-height: 0; font-size: 13px; border-radius: 14px; cursor: pointer; opacity: .82; background: color-mix(in srgb, var(--surface) 42%, transparent); box-shadow: none; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); border-color: transparent; }
+.status.gone { display: none; }
 /* an empty status card (nothing to press) takes no room under the board, and an empty seat line none either */
 .status.dock.quiet { display: none; }
 .state:empty { display: none; }
@@ -198,7 +201,7 @@
       wallsLeft: [10,10],
       hWall: Array.from({length:WALL},()=>Array(WALL).fill(false)),
       vWall: Array.from({length:WALL},()=>Array(WALL).fill(false)),
-      turn: 0,
+      turn: window.__qFirst | 0,   // who moves first (two on one device can pick); 0 elsewhere
     };
   }
   function cloneState(s) {
@@ -948,7 +951,16 @@
   let gameStart = 0;
   let rated = true, ratedDone = false, lastEloChange = null;
   let userFlipped = false;
+  let localFirst = 0;         // two players on one device: the seat that moves first (0 blue, 1 red)
   let statusKey = '';
+  let statusGone = '', replayTimer = 0;
+  function stopReplay(){ if(!replayTimer) return true; clearInterval(replayTimer); replayTimer = 0; return true; }
+  function playReplay(){
+    stopReplay();
+    if(view && view.n >= view.codes.length) showAt(0);
+    replayTimer = setInterval(() => { if(!view || view.n >= view.codes.length){ stopReplay(); refreshAll(); return; } showAt(view.n + 1); }, 900);
+    refreshAll();
+  }
 
   const aiSeat = () => 1 - mySeat;
   const colorName = c => (c === 0 ? '파랑' : '빨강');
@@ -1503,14 +1515,19 @@
   // One status line for everything: review, a question (new game, wall confirm), the result, connection, turn.
   function updateStatus(){
     const box = $('status'), t = $('statusText'), b = $('statusBtns');
-    let text = '';
+    let text = '', olResult = false;
     const btns = [];
     const add = (label, fn, primary) => btns.push([label, fn, primary]);
     // the buttons read the globals at click time, so a button built earlier stays correct
     const pw = pendingWall && isMyTurn() ? pendingWall : null;
     if(view){
       text = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.codes.length}`;
-      add(view.replay ? '되돌아가기' : '최신으로', exitView, true);
+      add('⏮', () => { stopReplay(); showAt(0); });
+      add('◀', () => { stopReplay(); showAt(view.n - 1); });
+      add(replayTimer ? '⏸' : '▶', () => replayTimer ? stopReplay() && refreshAll() : playReplay(), true);
+      add('▶|', () => { stopReplay(); showAt(view.n + 1); });
+      add('⏭', () => { stopReplay(); showAt(view.codes.length); });
+      add(view.replay ? '닫기' : '최신으로', () => { stopReplay(); exitView(); });
     } else if(asking){
       text = '진행 중인 판을 버리고 새로 시작할까요?';
       add('계속하기', () => { asking = null; refreshAll(); });
@@ -1535,6 +1552,10 @@
         : ` · 레이팅 ${lastEloChange.from} → ${lastEloChange.to} (${lastEloChange.delta >= 0 ? '+' : ''}${lastEloChange.delta})`;
       if(mode === 'online' && notice) text += ' · ' + notice;
       add(mode === 'online' ? '새 게임' : '다시 하기', () => mode === 'online' ? window.Online.requestRematch() : askNew(), true);
+    } else if(mode === 'online' && onlineOn() && document.body.classList.contains('ol-over')){   // resigned / timed out: the same result card as a win by the goal
+      text = notice || '게임이 끝났어요';
+      olResult = true;
+      add('새 게임', () => window.Online.requestRematch(), true);
     } else if(mode === 'online' && !onlineOn()){
       text = window.Online?.status || '방을 만들거나 코드로 참가하세요';
     } else if(toast || notice){
@@ -1549,7 +1570,12 @@
     // the card floats over the board: keep it off the half where a wall is being placed, centre it for the result
     const rot = svg.classList.contains('rotated');
     box.classList.toggle('top', !!pw && (rot ? pw.r <= 3 : pw.r >= 4));
-    box.classList.toggle('result', gameOver && !view && !asking && !pw);
+    box.classList.toggle('result', (gameOver || olResult) && !view && !asking && !pw);
+    // plain messages (turn, hints, notices) are small and see-through; a tap dismisses them until the text changes
+    const plain = !btns.length && !gameOver && !olResult;
+    box.classList.toggle('plain', plain);
+    if(!plain || statusGone !== text) statusGone = '';
+    box.classList.toggle('gone', plain && !!text && statusGone === text);
     t.textContent = text;
     const key = btns.map(x => x[0]).join('|');
     if(key !== statusKey){ statusKey = key; b.textContent = ''; for(const [label, fn, primary] of btns) addBtn(b, label, fn, primary); }
@@ -1641,7 +1667,7 @@
     const result = local ? (w === 0 ? 'p1' : 'p2') : (w === mySeat ? 'win' : 'loss');
     const rec = Records.save({
       game: 'quoridor', mode, level: mode === 'ai' ? aiLevelKey : null, you: local ? null : mySeat,
-      result, reason: 'goal', moveCount: moveList.length, moves: codes(),
+      result, reason: 'goal', moveCount: moveList.length, moves: codes(), first: window.__qFirst | 0,
       durationSec: Math.round((Date.now() - gameStart) / 1000),
     });
     if(rec) renderRecords();
@@ -1650,6 +1676,7 @@
   function resetBoard(quiet){
     view = null; liveState = null;
     aiTok++; aiThinking = false; stopPonder();
+    window.__qFirst = mode === 'local' ? localFirst : 0;
     state = newState(); gameOver = false; pendingWall = null; posHistory = []; lastMove = null;
     moveList = []; nags = []; evals = []; hintMove = null; badWall = null; asking = null;
     setToast(''); notice = '';
@@ -1722,12 +1749,13 @@
     $('tabAi').setAttribute('aria-selected', mode === 'ai');
     $('tabLocal').setAttribute('aria-selected', mode === 'local');
     if(mode === 'online'){ $('tabAi').setAttribute('aria-selected', 'false'); $('tabLocal').setAttribute('aria-selected', 'false'); }
-    levelRow.hidden = colorRow.hidden = mode !== 'ai';
+    levelRow.hidden = mode !== 'ai'; colorRow.hidden = mode === 'online';
+    const cb = $('colorSeg').children; cb[0].textContent = mode === 'local' ? '파랑이 먼저' : '내가 먼저'; cb[1].textContent = mode === 'local' ? '빨강이 먼저' : 'AI가 먼저';
     hintBtn.hidden = mode !== 'ai';
     $('startBtn').hidden = mode === 'online';   // online: the lobby is the setup
     undoBtn.disabled = mode === 'online';
     for(const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === aiLevelKey);
-    for(const b of $('colorSeg').children) b.setAttribute('aria-pressed', (+b.dataset.v === 1) === aiFirst);
+    for(const b of $('colorSeg').children) b.setAttribute('aria-pressed', (+b.dataset.v === 1) === (mode === 'local' ? localFirst === 1 : aiFirst));
   }
 
   // ---------- history view: move list taps, arrow keys, saved records ----------
@@ -1748,7 +1776,8 @@
   }
   // A saved record shows its own seats and names (who was 나, which mode), not the current game's.
   function openReplay(rec){
-    if(!view){ liveState = isSetup() ? null : {state, lastMove}; liveCtx = {mode, mySeat}; }
+    if(!view){ liveState = isSetup() ? null : {state, lastMove}; liveCtx = {mode, mySeat, first: window.__qFirst | 0}; }
+    window.__qFirst = rec.first === 1 ? 1 : 0;
     if(['ai', 'local', 'online'].includes(rec.mode)) mode = rec.mode;
     if(rec.you === 0 || rec.you === 1) mySeat = rec.you;
     applyRotation();
@@ -1758,11 +1787,12 @@
   }
   // leave a history view: the parked live game comes back as it was
   function exitView(){
+    stopReplay();
     if(!view) return;
     const was = view;
     view = null;
     if(was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
-    if(liveCtx){ mode = liveCtx.mode; mySeat = liveCtx.mySeat; liveCtx = null; applyRotation(); }
+    if(liveCtx){ mode = liveCtx.mode; mySeat = liveCtx.mySeat; window.__qFirst = liveCtx.first | 0; liveCtx = null; applyRotation(); }
     if(!liveState) return toSetup();                    // no game was parked: back to the settings card
     state = liveState.state; lastMove = liveState.lastMove;
     liveState = null;
@@ -1796,6 +1826,7 @@
     rated = false;                              // an undo makes the game unrated (set after the rebuild, which resets it)
     if(mode === 'ai' && state.turn === aiSeat()) scheduleAiTurn(); else analyze();
   };
+  $('status').addEventListener('click', e => { const box = $('status'); if(e.target.closest('button') || !box.classList.contains('plain')) return; statusGone = $('statusText').textContent; box.classList.add('gone'); });
   $('newBtn').onclick = () => mode === 'online' ? window.Online.requestRematch() : askNew();
   $('tabAi').onclick = () => setMode('ai');
   $('tabLocal').onclick = () => setMode('local');
@@ -1807,7 +1838,7 @@
   };
   $('colorSeg').onclick = e => {
     const v = e.target.dataset?.v; if(v === undefined) return;
-    aiFirst = v === '1';                                // read when 시작 starts the game
+    if(mode === 'local') localFirst = v === '1' ? 1 : 0; else aiFirst = v === '1';   // read when 시작 starts the game
     syncControls();
   };
   $('startBtn').onclick = startNew;

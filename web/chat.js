@@ -127,7 +127,8 @@
 .qchat-list{list-style:none;margin:0;padding:8px;min-height:96px;max-height:220px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:6px;border-radius:10px;background:var(--surface-2,#f1f4f9)}
 .qchat-msg{margin:0;font-size:13px;line-height:1.4;overflow-wrap:anywhere;word-break:break-word}
 .qchat-msg b{font-weight:800;margin-right:5px}
-.qchat-msg a{color:inherit;font-weight:800;text-decoration:underline;text-underline-offset:2px}
+.qchat-msg.cont{margin-top:-4px}
+.qchat-msg a{display:inline-block;margin-top:2px;padding:3px 10px;border-radius:999px;background:var(--p1,#2563eb);color:#fff;font-weight:800;font-size:12.5px;text-decoration:none}
 .qchat-msg.mine b{color:var(--p1,#2563eb)}
 .qchat-msg time{margin-left:6px;color:var(--dim,#667085);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .qchat-empty{color:var(--dim,#667085);font-size:12.5px;text-align:center;margin:auto}
@@ -146,7 +147,7 @@
       if (u && u.origin === location.origin) {
         const a = document.createElement('a');
         const room = u.searchParams.get('room');
-        a.href = u.href; a.textContent = room ? '▶ 방 입장 ' + room.toUpperCase() : u.pathname;
+        a.href = u.href; a.textContent = room ? '▶ 방 입장 · ' + room.toUpperCase() : u.pathname;
         el.appendChild(a);
       } else if (part) el.appendChild(document.createTextNode(part));
     }
@@ -194,14 +195,21 @@
         const li = document.createElement('li'); li.className = 'qchat-empty'; li.textContent = '아직 메시지가 없어요';
         frag.appendChild(li);
       }
+      let prev = null;
       for (const m of items) {
         const li = document.createElement('li');
-        li.className = 'qchat-msg' + (m.mine ? ' mine' : '');
-        const name = document.createElement('b'); name.textContent = m.n;
+        // the same sender again within 3 minutes: no name, no time, tucked closer to the line above
+        const cont = !!prev && (prev.mine ? m.mine : !m.mine && prev.s === m.s && prev.n === m.n) && m.t - prev.t < 180000 && m.t >= prev.t;
+        li.className = 'qchat-msg' + (m.mine ? ' mine' : '') + (cont ? ' cont' : '');
         const text = document.createElement('span'); fill(text, m.x);
-        const time = document.createElement('time'); time.textContent = hhmm(m.t);
-        li.append(name, text, time);
+        if (cont) li.append(text);
+        else {
+          const name = document.createElement('b'); name.textContent = m.n;
+          const time = document.createElement('time'); time.textContent = hhmm(m.t);
+          li.append(name, text, time);
+        }
         frag.appendChild(li);
+        prev = m;
       }
       listEl.replaceChildren(frag);
       if (scrollDown) listEl.scrollTop = listEl.scrollHeight;

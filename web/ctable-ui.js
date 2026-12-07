@@ -64,7 +64,7 @@
       });
       h += `</ul>`;
       if (host) h += `<div class="ct-row"><span>자리</span><div class="ct-step"><button class="btn" data-a="dec" aria-label="줄이기">−</button><b>${r.n}</b><button class="btn" data-a="inc" aria-label="늘리기">+</button></div></div>`;
-      h += `<div class="ct-row"><button class="btn grow" data-a="copy">링크 복사</button><button class="btn" data-a="share">채팅에 공유</button></div>`;
+      if (r.phase === 'lobby') h += `<div class="ct-row"><button class="btn grow" data-a="copy">링크 복사</button><button class="btn" data-a="share">채팅에 공유</button></div>`;
       h += r.phase === 'play' ? `<div class="ct-note" role="status">카드를 공정하게 섞는 중이에요. 사람 수가 많거나 폰이면 몇 초~십수 초 걸려요.</div>` : host ? `<div class="ct-row"><button class="btn primary grow" data-a="start">시작</button></div>` : `<div class="ct-note">방장이 시작하면 바로 시작해요.</div>`;
       if (r.seats.some(s => s.k === 'ai')) h += `<div class="ct-note">AI 자리의 패는 방장의 브라우저에서 계산돼요. 사람들의 패는 서로 볼 수 없게 암호화돼 있어요.</div>`;
       h += `<div class="ct-row"><button class="btn grow" data-a="leave">나가기</button></div>`;
@@ -122,7 +122,7 @@
     else if (a === 'start') { if (T.start()) { if (!cfg.container) dlg.close(); if (cfg.onStarted) cfg.onStarted(); } }
     else if (a === 'leave') leave();
     else if (a === 'copy') { (navigator.clipboard ? navigator.clipboard.writeText(link(code)) : Promise.reject()).then(() => { msg = '링크를 복사했어요.'; render(); }, () => { msg = link(code); render(); }); }
-    else if (a === 'share') { if (window.Lobby && window.Lobby.sendText) { window.Lobby.sendText(`${nick()} 같이 해요! 방 ${code} ${link(code)}`); msg = '채팅에 올렸어요.'; } else msg = '채팅을 쓸 수 없어요.'; render(); }
+    else if (a === 'share') { if (window.Lobby && window.Lobby.sendText) { { const r = T && T.room, humans = r ? r.seats.filter(s => s.k === 'human').length : 1, tot = r ? r.n : count, nm = (window.Lobby.names && window.Lobby.names[cfg.id]) || cfg.name; const err = window.Lobby.sendText(`🎮 ${nm} ${humans}/${tot}명 · 같이 하실 분! ${link(code)}`); msg = err || '채팅에 올렸어요.'; } } else msg = '채팅을 쓸 수 없어요.'; render(); }
   }
   const api = {
     attach(c) {

@@ -31,7 +31,7 @@
   const T_CHAT = NS + 'chat';   // lobby chat line, live
   const T_CHATH = NS + 'chath/';   // the last lines, a ring of retained slots: people who join later (or reload) still see them
   const CHAT_SLOTS = 30, CHAT_TTL = 12 * 3600e3;
-  const TTL_PRESENCE = 80000, TTL_ROOM = 130000, BEAT_MS = 20000, PRUNE_MS = 10000;
+  const BYE_GRACE = 10000, TTL_PRESENCE = 80000, TTL_ROOM = 130000, BEAT_MS = 20000, PRUNE_MS = 10000;
   const NICK_KEY = 'qqq-lobby-nick', SID_KEY = 'qqq-lobby-sid', ROOM_KEY = 'qqq-lobby-room';
 
   const GAME_NAMES = {
@@ -148,9 +148,10 @@
     }
     catch { return false; }
   }
-  function publishPresence() {
+  function publishPresence(bye) {
     if (!client || !client.connected) return;
     const msg = { v: 2, n: nick, g: contextGame || '', r: room ? room.code : '', t: Date.now() };
+    if (bye) msg.bye = 1;   // leaving this page: others keep the person for a few seconds, the next page (same sid) replaces it
     try { client.publish(T_PRESENCE + sid, JSON.stringify(msg), { qos: 0, retain: true }); } catch { }
   }
   function clearTopic(topic) {
@@ -167,8 +168,9 @@
     try { sessionStorage.removeItem(ROOM_KEY); } catch { }
   }
   function publishRoom() {
-    if (!client || !client.connected || !room || !room.public || room.busy) return;
+    if (!client || !client.connected || !room || !room.public || (room.busy && !room.watch)) return;
     const msg = { v: 2, g: room.game, n: nick, t: Date.now() };
+    if (room.busy) msg.w = 1;   // a game is running in it: others may watch
     try { client.publish(T_ROOM + room.code, JSON.stringify(msg), { qos: 0, retain: true }); } catch { }
   }
   // A newly opened tab asks everyone to announce themselves once. Retained
@@ -270,7 +272,8 @@
       const d = parse(raw);
       if (!d || d.v !== 2) return;
       const g = isGame(d.g) ? d.g : '';
-      people.set(id, { n: clean(d.n, 12), g, r: clean(d.r, 4), t: Number(d.t) || Date.now() });
+      const t = d.bye ? (Number(d.t) || 0) - TTL_PRESENCE + BYE_GRACE : (Number(d.t) || Date.now());   // a leaving page expires after the grace time
+      people.set(id, { n: clean(d.n, 12), g, r: clean(d.r, 4), t });
       scheduleRender();
       return;
     }
@@ -281,7 +284,7 @@
       if (room && code === room.code) return;
       const d = parse(raw);
       if (!d || d.v !== 2 || !isGame(d.g)) return;
-      rooms.set(code, { c: code, g: d.g, n: clean(d.n, 12), t: Number(d.t) || Date.now() });
+      rooms.set(code, { c: code, g: d.g, n: clean(d.n, 12), t: Number(d.t) || Date.now(), w: d.w ? 1 : 0 });
       scheduleRender();
     }
   }
@@ -326,7 +329,7 @@
       connected, failed, me: nick, count: connected ? people.size + 1 : 0,
       people: [...people.values()].filter(p => p && p.n).map(p => ({ n: p.n, g: p.g, gname: GAME_NAMES[p.g] || '', r: p.r })),
       rooms: [...rooms.values()].filter(r => now - r.t < TTL_ROOM).sort((a, b) => b.t - a.t).slice(0, 20)
-        .map(r => ({ c: r.c, g: r.g, n: r.n, name: GAME_NAMES[r.g] || r.g, color: GAME_COLORS[r.g] || '' })),
+        .map(r => ({ c: r.c, g: r.g, n: r.n, w: r.w ? 1 : 0, name: GAME_NAMES[r.g] || r.g, color: GAME_COLORS[r.g] || '' })),
     };
   }
   function renderAll() {
@@ -369,7 +372,7 @@
       .filter(r => now - r.t < TTL_ROOM && (!opts.game || r.g === opts.game))
       .sort((a, b) => b.t - a.t)
       .slice(0, opts.limit || 6);
-    const key = (connected ? '1' : '0') + (failed ? '1' : '0') + '\u0001' + open.map(r => r.c + r.g + r.n).join('\u0001');
+    const key = (connected ? '1' : '0') + (failed ? '1' : '0') + '\u0001' + open.map(r => r.c + r.g + r.n + (r.w ? 'w' : '')).join('\u0001');
     if (list.dataset.sig === key) return;
     list.dataset.sig = key;
     if (!open.length) {
@@ -382,14 +385,14 @@
     list.innerHTML = open.map(r => {
       const name = GAME_NAMES[r.g] || r.g;
       const inner = `<span class="room-game" style="--gc:${GAME_COLORS[r.g] || 'var(--p1)'}">${esc(first(name))}</span>
-        <span class="room-main"><b>${esc(name)}</b><small>${esc(r.n || '익명')}</small></span>
+        <span class="room-main"><b>${esc(name)}</b><small>${esc(r.n || '익명')}${r.w ? ' · 관전 가능' : ''}</small></span>
         <span class="room-code">${r.c}</span>${SVG.arrow}`;
-      if (opts.onJoin) return `<button type="button" class="lobby-room" data-code="${r.c}">${inner}</button>`;
-      const href = opts.href ? opts.href(r) : './' + r.g + '/?room=' + r.c;
+      if (opts.onJoin) return `<button type="button" class="lobby-room" data-code="${r.c}" data-w="${r.w ? 1 : 0}">${inner}</button>`;
+      const href = opts.href ? opts.href(r) : './' + r.g + '/?room=' + r.c + (r.w ? '&watch=1' : '');
       return `<a class="lobby-room" href="${esc(href)}">${inner}</a>`;
     }).join('');
     if (opts.onJoin) list.querySelectorAll('[data-code]').forEach(b => {
-      b.addEventListener('click', () => opts.onJoin(b.dataset.code));
+      b.addEventListener('click', () => opts.onJoin(b.dataset.code, b.dataset.w === '1'));
     });
   }
 
@@ -414,7 +417,7 @@
       if (!info || !/^[A-Z0-9]{4}$/i.test(info.code || '')) return;
       const code = info.code.toUpperCase();
       if (room && room.code !== code) clearTopic(T_ROOM + room.code);
-      room = { code, game: isGame(info.game) ? info.game : contextGame, public: info.public !== false, busy: !!info.busy };
+      room = { code, game: isGame(info.game) ? info.game : contextGame, public: info.public !== false, busy: !!info.busy, watch: !!info.watch };
       try { sessionStorage.setItem(ROOM_KEY, code); } catch { }
       if (room.game) contextGame = room.game;
       publishPresence(); publishRoom(); scheduleRender();
@@ -424,7 +427,7 @@
       busy = !!busy;
       if (room.busy === busy) return;
       room.busy = busy;
-      if (busy) clearTopic(T_ROOM + room.code); else publishRoom();
+      if (busy && !room.watch) clearTopic(T_ROOM + room.code); else publishRoom();
       scheduleRender();
     },
     setRoomPublic(pub) {
@@ -497,9 +500,9 @@
   addEventListener('pagehide', () => {
     if (!client) return;
     if (room) clearTopic(T_ROOM + room.code);
-    clearTopic(T_PRESENCE + sid);
+    publishPresence(true);                      // not cleared: moving to another game page must not make the person vanish for others
     started = false;
-    try { client.end(true); } catch { }
+    try { client.end(); } catch { }             // graceful end flushes the message above
   });
   addEventListener('pageshow', e => { if (e.persisted) { started = false; ensure(); } });
   addEventListener('visibilitychange', () => {

@@ -56,6 +56,10 @@
   let lastSeen = 0, lastRecon = 0, misses = 0, wantRematch = false, theyRematch = false, share = false;
   let beatTimer = 0, retryTimer = 0, dialTimer = 0, probeTimer = 0, dialAt = 0;
   let isPublic = true, lobbyLoaded = null;
+  // Spectators: extra links to the host that only receive the move list (never trusted, never send moves).
+  let spec = false;                 // this tab is watching someone else's room
+  const specs = new Set();          // host: the open spectator links
+  let specSig = '', specTimer = 0;
   let chatUi = null, chatLoaded = null;   // room chat panel (chat.js), cleared when the room is left
   // Who moves first (holds colors[0]) in the first game of the room. Colours
   // swap on every rematch, so this alternates by itself after that.
@@ -69,7 +73,7 @@
   // Room session of this tab: a reload rejoins the same room as the same side.
   const SKEY = 'qqq-ol-room', SESSION_MS = 3 * 3600e3;
   function saveSession() {
-    if (!code || closed || !A) return;
+    if (!code || closed || !A || spec) return;
     try {
       sessionStorage.setItem(SKEY, JSON.stringify({ g: A.id, code, host, gid, first: firstSide, pair: pairTok, paired: wasPaired,
         pub: isPublic, moves: A.moves(), who, res: resignedGid === gid ? resignedBy : '', t: Date.now() }));
@@ -223,7 +227,9 @@
       </div>
       <div class="ol-state" id="olState"><i class="ol-dot" id="olDot" hidden></i><span id="olMsg" role="status"></span></div>`;
     const sty = document.createElement('style');
-    sty.textContent = `.online-panel{display:flex;flex-direction:column;gap:10px;padding:10px;border-radius:14px;background:var(--surface);border:1px solid var(--line)}
+    sty.textContent = `body.ol-spec .game{pointer-events:none !important}
+      body.ol-spec #undoBtn,body.ol-spec #newBtn,body.ol-spec #olFirstRoom{display:none !important}
+      .online-panel{display:flex;flex-direction:column;gap:10px;padding:10px;border-radius:14px;background:var(--surface);border:1px solid var(--line)}
       .online-panel [hidden]{display:none !important}
       .online-panel #olIdle,.online-panel #olRoom{display:flex;flex-direction:column;gap:8px}
       .online-panel .ol-create{display:flex;gap:8px;align-items:stretch}
@@ -318,7 +324,7 @@
     const b = $('olShare'), L = window.Lobby;
     const url = location.origin + location.pathname + '?room=' + code;
     const name = (L && L.names && L.names[A.id]) || document.title;
-    const err = L && L.sendText ? L.sendText(`${name} 같이 해요! 방 ${code} ${url}`) : '로비에 연결되지 않았어요';
+    const err = L && L.sendText ? L.sendText(`🎮 ${name} 한 판 하실 분! ${url}`) : '로비에 연결되지 않았어요';
     const label = '채팅에 공유';
     b.textContent = err ? err : '공유됨'; setTimeout(() => { b.textContent = label; }, 1800);
     if (!err && window.OlPop) window.OlPop.open('chat');
@@ -374,7 +380,7 @@
     else if (conn?.open) st = 'connected';
     else if (host && peer?.open) st = 'waiting';
     else st = attempts ? 'reconnecting' : 'connecting';
-    statusText = hint || (wasPaired && st !== 'connected' && st !== 'failed' && st !== 'full' ? TXT_DROP : TXT[st]);
+    statusText = hint || (spec && st === 'connected' ? '관전 중' : wasPaired && st !== 'connected' && st !== 'failed' && st !== 'full' ? TXT_DROP : TXT[st]);
     // A public room is listed only while it can accept a guest: never again once someone took the seat.
     if (host && window.Lobby) window.Lobby.setRoomBusy(!!pairTok || !(!failed && !refused && peer?.open && !conn?.open));
     render();
@@ -391,7 +397,7 @@
       if (!L || closed) return;
       L.mount($('olRooms'), {
         game: A.id, compact: true, limit: 5, empty: '공개 방이 없어요',
-        onJoin: c => start(false, c),
+        onJoin: (c, w) => start(false, c, null, !!w),
       });
     });
     render();
@@ -429,14 +435,18 @@
     pairTok = ''; wasPaired = false; who = []; undoAsk = -1; resignedGid = -1; resignedBy = '';
     clearClock();
     if (undoDlg) { try { undoDlg.close(); } catch { } undoDlg = null; }
-    document.body.classList.remove('ol-over');
+    document.body.classList.remove('ol-over', 'ol-spec');
+    spec = false; specSig = ''; clearInterval(specTimer);
+    for (const sc of specs) { try { sc.close(); } catch { } }
+    specs.clear();
     try { c?.close(); } catch {}
     try { p?.destroy(); } catch {}
   }
   // ses: a saved session of this tab (reload): same side, same game, same moves
-  async function start(asHost, c, ses) {
+  async function start(asHost, c, ses, watch) {
     teardown();
     host = asHost; code = c;
+    if (watch && !asHost) { spec = true; ses = null; document.body.classList.add('ol-spec'); }
     document.body.classList.add('online-mode');
     if (ses) { firstSide = ses.first ? 1 : 0; gid = ses.gid | 0; pairTok = ses.pair || ''; wasPaired = !!ses.paired; isPublic = ses.pub !== false; }
     else { if (asHost) resolveFirst(); else firstSide = 0; isPublic = asHost ? $('olPublic')?.checked !== false : true; }
@@ -445,7 +455,8 @@
     try { await loadPeer(); } catch { if (e === epoch) fail('인터넷 연결을 확인하세요'); return; }
     if (e !== epoch) return;
     // a new room waits on the setup card until the other player is in
-    A.enter(myColor(), !wasPaired && !(ses && Array.isArray(ses.moves) && ses.moves.length));
+    if (spec) A.enter(A.colors[0]);
+    else A.enter(myColor(), !wasPaired && !(ses && Array.isArray(ses.moves) && ses.moves.length));
     if (ses && Array.isArray(ses.moves) && ses.moves.length) {
       try { A.load(ses.moves); who = Array.isArray(ses.who) ? ses.who.slice(0, ses.moves.length) : []; restored = true; } catch { }
     }
@@ -454,12 +465,13 @@
     if (asHost) {
       loadLobby().then(L => {
         if (!L || e !== epoch) return;
-        L.setRoom({ code, game: A.id, public: isPublic });
+        L.setRoom({ code, game: A.id, public: isPublic, watch: true });
         L.setRoomBusy(!(peer?.open && !conn?.open));
       });
     }
     build();
     clearInterval(beatTimer); beatTimer = setInterval(beat, BEAT_MS);
+    clearInterval(specTimer); if (asHost) specTimer = setInterval(specTick, 700);
   }
   function build() {
     if (typeof window.Peer !== 'function') return;   // a wake-up can arrive while PeerJS is still loading; start() builds once it is in
@@ -489,6 +501,7 @@
   }
   // Host only: a guest connection. A busy room refuses newcomers, except a reloaded guest (same token) or a seat that went silent.
   function accept(c) {
+    if (c.metadata && c.metadata.spec) return addSpec(c);
     const old = conn;
     const same = old && old.metadata?.k && old.metadata.k === c.metadata?.k;
     const other = !!pairTok && c.metadata?.k !== pairTok;
@@ -504,7 +517,7 @@
       if (conn.open || Date.now() - dialAt < DIAL_MS) return;
       const stale = conn; conn = null; try { stale.close(); } catch {}   // a dial that never resolved: start over
     }
-    const c = peer.connect(hostId(code), { reliable: true, serialization: 'json', metadata: { k: token() } });
+    const c = peer.connect(hostId(code), { reliable: true, serialization: 'json', metadata: spec ? { spec: true } : { k: token() } });
     conn = c; dialAt = Date.now(); wire(c);
     clearTimeout(dialTimer);
     dialTimer = setTimeout(() => { if (conn === c && !c.open) { conn = null; try { c.close(); } catch {} onLost(); } }, DIAL_MS);
@@ -513,6 +526,7 @@
     c.on('open', () => {
       if (conn !== c) return;
       clearTimeout(dialTimer); attempts = 0; misses = 0; hint = ''; lastSeen = Date.now();
+      if (spec) { refresh(); return; }   // the host sends the position by itself
       if (host && !pairTok && c.metadata?.k) pairTok = c.metadata.k;
       wasPaired = true; saveSession();
       if (document.body.classList.contains('setup')) A.enter(myColor());   // the other player is in: to the board
@@ -574,6 +588,7 @@
 
   // ---------- game messages ----------
   function onData(d) {
+    if (spec) return onSpecData(d);
     if (d.t === 'p') { if (d.q) tx({ t: 'p' }); return; }
     if (d.t === 'full') { refused = true; refresh(); return; }
     if (d.t === 'chat') {
@@ -757,7 +772,7 @@
     if (d.n === ms.length) {
       const r = check(ms.concat([d.m]), ms, false);
       if (r !== 'ok') return foul(r);
-      if (A.play(d.m)) { who[ms.length] = 't'; saveSession(); syncButtons(); timerTick(); return; }
+      if (A.play(d.m)) { who[ms.length] = 't'; saveSession(); syncButtons(); timerTick(); specTick(); return; }
     }
     tx({ t: 'sync', gid, moves: ms, q: 1 });    // missing or diverged: ask for / send the full list
   }
@@ -770,6 +785,35 @@
     render();
   }
 
+  // ---------- spectators ----------
+  const specMsg = () => ({ t: 'sp', gid, moves: A.moves(), first: firstSide, over: isOver(), paired: !!conn?.open });
+  function addSpec(c) {
+    if (specs.size >= 12) { c.on('open', () => { try { c.send({ t: 'full' }); } catch { } setTimeout(() => { try { c.close(); } catch { } }, 300); }); return; }
+    c.on('open', () => { specs.add(c); try { c.send(specMsg()); } catch { } });
+    c.on('data', d => { if (d && d.t === 'p') { try { c.send({ t: 'p' }); } catch { } } });   // keeps their link alive; nothing else they send is read
+    const gone = () => specs.delete(c);
+    c.on('close', gone); c.on('error', gone);
+  }
+  // host: push the position to the spectators whenever it changed
+  function specTick() {
+    if (!specs.size || !A) return;
+    const sig = gid + ':' + A.moves().length + ':' + (isOver() ? 1 : 0) + ':' + (conn?.open ? 1 : 0);
+    if (sig === specSig) return;
+    specSig = sig;
+    const msg = specMsg();
+    for (const sc of specs) { try { sc.send(msg); } catch { } }
+  }
+  // spectator: show what the host says (display only)
+  function onSpecData(d) {
+    if (d.t === 'full') { refused = true; hint = '관전 인원이 가득 찼어요'; refresh(); return; }
+    if (d.t !== 'sp' || !Array.isArray(d.moves) || d.moves.length > MAX_MOVES || !(d.gid >= 0)) return;
+    const mine = A.moves(), more = d.moves.length - mine.length;
+    if (d.gid !== gid || more < 0 || !sameStart(mine, d.moves)) { gid = d.gid; A.enter(A.colors[0]); A.load(d.moves); }
+    else if (more === 1) { if (!A.play(d.moves[mine.length])) { A.enter(A.colors[0]); A.load(d.moves); } }
+    else if (more > 1) A.load(d.moves);
+    A.notice?.(d.over ? '대국이 끝났어요' : d.paired ? '관전 중' : '상대가 다시 연결하는 중');
+  }
+
   // ---------- turn clock ----------
   // The host decides. When a turn starts it gets TURN_MS; when that runs out the side to move forfeits
   // (no game has an automatic move, so there is no auto-play). A guest that times out TMO_MAX times in one
@@ -780,7 +824,7 @@
   const KICK_MSG = '시간 초과가 3번 쌓여 방에서 나갔어요';
   let clk = null, clkKey = '', view = null, tmo = { h: 0, g: 0 }, clockBar = null;
   // a room game is running: connected, not over, and past the setup card
-  const inGame = () => !!code && !closed && !!conn?.open && !isOver() && !document.body.classList.contains('setup');
+  const inGame = () => !spec && !!code && !closed && !!conn?.open && !isOver() && !document.body.classList.contains('setup');
   // 'h' or 'g': the side to move (host or guest); null when over or unknown
   function turnWho() {
     if (!A.turn || !conn?.open || isOver()) return null;
@@ -914,7 +958,7 @@
       addEventListener('offline', () => dropLink());
       const ses = loadSession(), r = new URLSearchParams(location.search).get('room');
       if (ses) { open(true); start(!!ses.host, ses.code, ses); }
-      else if (r && /^[A-Z0-9]{4}$/i.test(r)) { open(true); start(false, r.toUpperCase()); }
+      else if (r && /^[A-Z0-9]{4}$/i.test(r)) { open(true); start(false, r.toUpperCase(), null, new URLSearchParams(location.search).get('watch') === '1'); }
       // keep the session fresh (it expires after a few hours without use)
       setInterval(saveSession, 30000);
       setInterval(timerTick, 1000);
@@ -923,11 +967,13 @@
     // page-defined side channel (e.g. the commit-reveal deal handshake): k = short key, d = JSON data; peer gets adapter.onRelay(k, d)
     relay(k, d) { if (conn?.open) tx({ t: 'rl', gid, k, d }); return !!conn?.open; },
     get host() { return !!host; },
+    get watchers() { return specs.size; },
+    get watching() { return spec; },
     get gid() { return gid; },
     get active() { return !closed; },
     get connected() { return !!conn?.open; },
     get status() { return statusText; },
-    sent(m) { const n = A.moves().length - 1; who[n] = 'm'; tx({ t: 'move', gid, n, m }); saveSession(); syncButtons(); timerTick(); },   // not connected: kept in the move list, sent by sync on reconnect
+    sent(m) { const n = A.moves().length - 1; who[n] = 'm'; tx({ t: 'move', gid, n, m }); saveSession(); syncButtons(); timerTick(); specTick(); },   // not connected: kept in the move list, sent by sync on reconnect
     // the page's 새 게임 button in online mode
     requestRematch() {
       if (!conn?.open) { A.enter(myColor()); return; }
