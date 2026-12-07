@@ -125,16 +125,33 @@
     });
     return chatLoaded;
   }
+  // the shared pop-up (ol-pop.js) hosts the room chat; without it the chat sits in the room panel as before
+  let popLoaded = null;
+  function loadPop() {
+    if (window.OlPop) return Promise.resolve(window.OlPop);
+    if (popLoaded) return popLoaded;
+    popLoaded = new Promise(ok => {
+      const s = document.createElement('script');
+      s.src = new URL('ol-pop.js', SELF_SRC).href;
+      s.onload = () => ok(window.OlPop || null);
+      s.onerror = () => ok(null);
+      document.head.appendChild(s);
+    });
+    return popLoaded;
+  }
   function setupChat(C) {
     if (!C || chatUi) return;
     const model = C.createModel();
-    chatUi = C.mount($('olChat'), {
+    const o = {
       model, title: '대화', placeholder: '상대에게 메시지 · Enter', open: false,
       getName: () => (window.Lobby && window.Lobby.nickname) || '',
       from: () => '',
       canSend: () => (conn?.open ? '' : '상대가 연결되면 보낼 수 있어요'),
       send: m => tx({ t: 'chat', m }),
-    });
+    };
+    const pop = window.OlPop && window.OlPop.roomChat(o);
+    if (pop) { chatUi = pop; const h = $('olChat'); if (h) h.hidden = true; }
+    else chatUi = C.mount($('olChat'), o);
   }
   // per-tab id so a reloaded guest can take its own old seat back
   function token() { try { let k = sessionStorage.getItem(TOK); if (!k) sessionStorage.setItem(TOK, k = rnd()); return k; } catch { return rnd(); } }
@@ -314,6 +331,7 @@
     $('olCopy').textContent = share ? '공유' : '링크 복사';
     $('olDot').hidden = !inRoom; $('olDot').className = 'ol-dot ' + st;
     panel.classList.toggle('is-waiting', inRoom && st === 'waiting');
+    if (window.OlPop) window.OlPop.setRoom(inRoom ? { code, connected: !!conn?.open, status: statusText } : null);
     $('olState').className = 'ol-state' + (st === 'failed' || st === 'full' ? ' bad' : '');
     $('olMsg').textContent = statusText;
     const vis = $('olVis');
@@ -543,7 +561,13 @@
   function onData(d) {
     if (d.t === 'p') { if (d.q) tx({ t: 'p' }); return; }
     if (d.t === 'full') { refused = true; refresh(); return; }
-    if (d.t === 'chat') { if (chatUi && chatUi.model.receive(d.m, Date.now())) chatUi.refresh(); return; }
+    if (d.t === 'chat') {
+      if (chatUi && chatUi.model.receive(d.m, Date.now())) {
+        chatUi.refresh();
+        if (window.OlPop) { const l = chatUi.model.list(); window.OlPop.incoming(l[l.length - 1]); }
+      }
+      return;
+    }
     if (d.t === 'sync') return onSync(d);
     if (d.t === 'move') return onMove(d);
     if (d.t === 'rematch') { theyRematch = true; if (wantRematch) rematch(); else A.notice?.('상대가 새 게임을 원해요 · 새 게임을 누르면 시작'); }
@@ -867,7 +891,7 @@
     fair: FAIR,
     mount(adapter) {
       A = adapter; ui(); render(); hookButtons();
-    loadChatLib().then(setupChat);
+    loadPop().then(P => { if (P) { P.mount(); render(); } return loadChatLib(); }).then(setupChat);
       // Count this tab as online even when it is playing the AI, without delaying the board.
       setTimeout(() => loadLobby().then(L => { if (L) L.auto(A.id); }), 700);
       document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });

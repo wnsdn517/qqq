@@ -46,8 +46,8 @@
     morris: '#c9a06a', checkers: '#d7b98e', konane: '#e07a5f', domineering: '#e11d48', clobber: '#8fa86b', fourrow: '#2bb3a6', liars: '#b08cf0', yacht: '#9b7bd4', bluff: '#c2566b',
     hearts: '#1f6b52', daifugo: '#d97706', onecard: '#c2410c', oldmaid: '#a3401f', sevens: '#8a6d12', blackjack: '#1d6b4f', holdem: '#4f7fd1', liar: '#2a9d8f', yut: '#a0522d', seabattle: '#4a9fd6', janggi: '#c98f3a', backgammon: '#9a3412', shards: '#6d4fc2', mirrors: '#0f3d4a', traits: '#3b5b2a', blocks: '#2f6fd6', quarto: '#e8a838', rings: '#0f766e', bloom: '#9d174d', letters: '#7c3aed', swordcards: '#b45309', davinci: '#324a6e', tower: '#2563eb', 
   };
-  const ADJ = ['빠른', '차분한', '용감한', '영리한', '조용한', '반짝이는', '느긋한', '단단한'];
-  const NOUN = ['말', '돌', '벽', '별', '숲', '강', '새', '달'];
+  const ADJ = ['빠른', '차분한', '용감한', '영리한', '조용한', '반짝이는', '느긋한', '단단한', '수줍은', '날랜', '엉뚱한', '든든한', '푸른', '붉은', '노란', '하얀', '검은', '졸린', '배고픈', '신나는', '당당한', '고요한', '명랑한', '꼼꼼한', '대담한', '새침한', '포근한', '쌩쌩한', '느린', '진지한', '장난꾸러기', '떠도는', '숨은', '웃는', '춤추는', '달리는', '잠든', '깜찍한', '듬직한', '날쌘'];
+  const NOUN = ['말', '돌', '벽', '별', '숲', '강', '새', '달', '여우', '고래', '토끼', '호랑이', '다람쥐', '펭귄', '부엉이', '수달', '고양이', '너구리', '사슴', '두루미', '해달', '곰', '늑대', '거북', '나비', '파도', '구름', '바람', '노을', '도토리', '감자', '고구마', '밤하늘', '여행자', '탐험가', '기사', '마법사', '도깨비', '용', '유령'];
   const SVG = {
     globe: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.8 12h16.4M12 3.5c2.4 2.4 3.6 5.3 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.3-3.6-8.5S9.6 5.9 12 3.5Z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
     pencil: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 16-.8 3.8L8 19l10-10-3-3L5 16Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m14 7 3 3" stroke="currentColor" stroke-width="1.8"/></svg>',
@@ -75,10 +75,12 @@
 
   let client = null, mqttLoading = null, started = false, connected = false, failed = false;
   let chatModel = null, chatUi = null, chatLoading = null;
+  const popUis = [];   // chat panels mounted by Lobby.chatMount (the shared pop-up)
   let mounted = null, contextGame = '', room = null;
   let beatTimer = 0, pruneTimer = 0, reconnectTimer = 0, renderTimer = 0, helloAt = 0;
   let lastHelloReply = 0;
   const people = new Map();   // id -> { n, g, r, t }
+  const listeners = new Set(), chatListeners = new Set();
   const rooms = new Map();    // code -> { c, g, n, t }
 
   // a nickname someone online already uses (case and spaces ignored)
@@ -229,7 +231,13 @@
   function onMessage(topic, payload) {
     const raw = payload && payload.toString ? payload.toString() : '';
     if (topic === T_CHAT) {
-      if (chatModel && chatModel.receive(raw, Date.now()) && chatUi) { chatUi.refresh(); if (mounted && mounted.opts.onChat) mounted.opts.onChat(); }
+      if (chatModel && chatModel.receive(raw, Date.now())) {
+        if (chatUi) chatUi.refresh();
+        for (const u of popUis) u.refresh();
+        const list = chatModel.list(), last = list[list.length - 1];
+        if (mounted && mounted.opts.onChat) mounted.opts.onChat();
+        for (const cb of chatListeners) { try { cb(last); } catch { } }
+      }
       return;
     }
     if (topic === T_HELLO) {
@@ -270,7 +278,7 @@
     for (const [code, r] of rooms) if (now - r.t > TTL_ROOM) rooms.delete(code);
   }
   function scheduleRender() {
-    if (!mounted || renderTimer) return;
+    if ((!mounted && !listeners.size) || renderTimer) return;
     renderTimer = setTimeout(() => { renderTimer = 0; renderAll(); }, 60);
   }
 
@@ -298,7 +306,18 @@
       input.addEventListener('blur', () => { if (!input.value.trim()) input.value = nick; });
     }
   }
+  function snapshot() {
+    prune();
+    const now = Date.now();
+    return {
+      connected, failed, me: nick, count: connected ? people.size + 1 : 0,
+      people: [...people.values()].filter(p => p && p.n).map(p => ({ n: p.n, g: p.g, gname: GAME_NAMES[p.g] || '', r: p.r })),
+      rooms: [...rooms.values()].filter(r => now - r.t < TTL_ROOM).sort((a, b) => b.t - a.t).slice(0, 20)
+        .map(r => ({ c: r.c, g: r.g, n: r.n, name: GAME_NAMES[r.g] || r.g, color: GAME_COLORS[r.g] || '' })),
+    };
+  }
   function renderAll() {
+    for (const cb of listeners) { try { cb(); } catch { } }
     if (!mounted) return;
     const { el, opts } = mounted;
     prune();
@@ -423,6 +442,25 @@
       }
       client = null; mounted = null; room = null; contextGame = '';
       people.clear(); rooms.clear();
+    },
+    // shared pop-up API: data without markup
+    snapshot,
+    onChange(cb) { listeners.add(cb); return () => listeners.delete(cb); },
+    onChat(cb) { chatListeners.add(cb); return () => chatListeners.delete(cb); },
+    rename: saveNick,
+    start() { ensure(); },
+    async chatMount(host) {
+      try { await loadChat(); } catch { return null; }
+      initChat();
+      if (!chatModel || !window.QChat || !host) return null;
+      const ui = window.QChat.mount(host, {
+        model: chatModel, title: '로비 채팅', placeholder: '메시지 입력', open: true,
+        getName: () => nick, from: () => sid,
+        canSend: () => (client && client.connected ? '' : '로비에 연결되면 보낼 수 있어요'),
+        send: publishChat,
+      });
+      popUis.push(ui);
+      return ui;
     },
     get online() { return connected; },
     get nickname() { return nick; },

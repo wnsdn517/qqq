@@ -11,6 +11,7 @@
 <script src="./i18n.js"></script>
 <script src="./records.js"></script>
 <script src="./lobby.js"></script>
+<script src="./ol-pop.js"></script>
 <script src="./fx.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {}));</script>
@@ -362,26 +363,6 @@ a.card.holding { transform: scale(.96); transition: transform .5s cubic-bezier(.
   .f-kicker { margin-bottom: 6px; }
   .search { flex-basis: 100%; }
 }
-/* lobby chat: its own drawer, opened from a floating button */
-.chat-fab { position: fixed; right: max(18px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); z-index: 30; width: 56px; height: 56px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer; color: #fff; background: var(--p1); box-shadow: 0 14px 30px -10px color-mix(in srgb, var(--p1) 70%, #000); transition: transform .2s var(--ease-out); }
-@media (hover: hover) { .chat-fab:hover { transform: translateY(-3px) scale(1.05); } }
-.chat-fab:active { transform: scale(.92); }
-.chat-fab[aria-expanded="true"] { display: none; }
-.chat-badge { position: absolute; top: -3px; right: -3px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: #ef4444; color: #fff; font-size: 11px; font-weight: 800; display: grid; place-items: center; box-shadow: 0 0 0 3px var(--bg); }
-.chat-badge[hidden] { display: none; }
-.chat-drawer { position: fixed; right: max(18px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); z-index: 40; width: min(380px, 100vw - 24px); height: min(560px, 76svh); display: flex; flex-direction: column; border-radius: 24px; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 30px 70px -20px rgb(0 0 0 / .65); overflow: hidden; animation: sheetIn .28s var(--ease-out); }
-.chat-drawer[hidden] { display: none; }
-.cd-head { display: flex; align-items: center; gap: 10px; padding: 14px 14px 12px 18px; border-bottom: 1px solid var(--line); }
-.cd-head b { font-size: 17px; letter-spacing: -.02em; }
-.cd-sub { flex: 1; color: var(--dim); font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cd-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.cd-body .qchat { flex: 1; display: flex; flex-direction: column; min-height: 0; border: 0; border-radius: 0; background: none; }
-.cd-body .qchat-head { display: none; }
-.cd-body .qchat-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.cd-body .qchat-body[hidden] { display: none; }
-.cd-body .qchat-list { flex: 1; max-height: none; min-height: 0; overflow-y: auto; }
-@media (max-width: 640px) { .chat-drawer { right: 0; left: 0; bottom: 0; width: 100%; height: 78svh; border-radius: 24px 24px 0 0; } }
-@media (prefers-reduced-motion: reduce) { .chat-drawer { animation: none; } }
 /* details */
 html { scroll-behavior: smooth; }
 ::selection { background: color-mix(in srgb, var(--p1) 40%, transparent); }
@@ -407,35 +388,6 @@ footer { margin: 44px 0 96px; padding-top: 22px; border-top: 1px solid var(--lin
 .ibtn .live { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 4px color-mix(in srgb, #22c55e 22%, transparent); }
 .f-go { background: #fff; }
 .pill.on { background: color-mix(in srgb, #22c55e 16%, transparent); }
-/* online popup (bottom docked): presence, public rooms and lobby chat */
-.ol-pill { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); z-index: 30; display: inline-flex; align-items: center; gap: 9px; height: 48px; padding: 0 18px 0 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: inherit; font: inherit; font-weight: 800; font-size: 14.5px; cursor: pointer; box-shadow: 0 14px 32px -12px rgb(0 0 0 / .6); transition: transform .2s var(--ease-out), border-color .2s; }
-@media (hover: hover) { .ol-pill:hover { transform: translateY(-3px); border-color: var(--p1); } }
-.ol-pill:active { transform: scale(.96); }
-.ol-pill[aria-expanded="true"] { display: none; }
-.ol-pill:focus-visible { outline: 2px solid var(--p1); outline-offset: 3px; }
-.ol-badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: #ef4444; color: #fff; font-size: 11px; font-weight: 800; display: grid; place-items: center; }
-.ol-badge[hidden] { display: none; }
-.ol-drawer { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); z-index: 40; width: min(400px, 100vw - 24px); height: min(620px, 80svh); display: flex; flex-direction: column; border-radius: 24px; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 30px 70px -20px rgb(0 0 0 / .65); overflow: hidden; animation: sheetIn .28s var(--ease-out); }
-.ol-drawer[hidden] { display: none; }
-.ol-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 12px 14px 14px; }
-#lobbyBox { flex: none; }
-.ol-chat { flex: 1 0 300px; display: flex; flex-direction: column; min-height: 300px; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: var(--surface-2); }
-.ol-chat .qchat { flex: 1; display: flex; flex-direction: column; min-height: 0; border: 0; border-radius: 0; background: none; }
-.ol-chat .qchat-head { display: none; }
-.ol-chat .qchat-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.ol-chat .qchat-body[hidden] { display: none; }
-.ol-chat .qchat-list { flex: 1; max-height: none; min-height: 0; overflow-y: auto; }
-@media (max-width: 640px) { .ol-drawer { left: 0; right: 0; bottom: 0; width: 100%; height: 82svh; border-radius: 24px 24px 0 0; } }
-@media (prefers-reduced-motion: reduce) { .ol-drawer { animation: none; } }
-/* online popup: people as a readable list, small status pill */
-.ol-drawer .lobby-head { flex-wrap: wrap; row-gap: 8px; }
-.ol-drawer .lobby-people { flex: 1 0 100%; margin: 0; padding: 0; flex-wrap: wrap; gap: 6px; }
-.lobby-who { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 10px 3px 3px; border-radius: 999px; background: var(--surface-2); font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lobby-who .lobby-avatar { margin: 0; width: 22px; height: 22px; font-size: 11px; box-shadow: none; }
-.lobby-who em { font-style: normal; font-size: 10.5px; font-weight: 800; color: var(--p1); }
-.lobby-more { align-self: center; color: var(--dim); font-size: 12.5px; font-weight: 700; padding: 0 4px; }
-.ol-pill { height: 38px; padding: 0 14px 0 12px; gap: 7px; font-size: 13px; opacity: .96; }
-.ol-pill .live { width: 7px; height: 7px; box-shadow: 0 0 0 3px color-mix(in srgb, #22c55e 22%, transparent); }
 /* narrow / high-density phones: keep the title row on one line */
 .topbar { flex-wrap: nowrap; }
 .topbar .brand { min-width: 0; flex: 1 1 auto; }
@@ -443,40 +395,6 @@ footer { margin: 44px 0 96px; padding-top: 22px; border-top: 1px solid var(--lin
 .top-actions { flex: none; }
 @media (max-width: 420px) { .topbar .lead { display: none; } .topbar { gap: 10px; } }
 @media (max-width: 340px) { .topbar .home-logo { width: 34px; height: 34px; } .ibtn { width: 38px; height: 38px; border-radius: 12px; } .topbar h1 { font-size: 19px; } .top-actions { gap: 6px; } }
-/* online popup v2: header with live count, tabs, bubble chat */
-.ol-drawer { background: var(--bg); }
-.cd-head { padding: 14px 12px 8px 18px; border: 0; }
-.cd-live { display: inline-flex; align-items: center; gap: 7px; margin-right: auto; padding: 4px 10px; border-radius: 999px; background: color-mix(in srgb, #22c55e 14%, transparent); color: #4ade80; font-size: 12px; font-weight: 800; }
-.cd-live .live { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; }
-.ol-tabs { display: flex; gap: 4px; margin: 0 14px 10px; padding: 4px; border-radius: 14px; background: var(--surface); }
-.ol-tabs button { flex: 1; height: 36px; border: 0; border-radius: 10px; background: none; color: var(--dim); font: inherit; font-size: 13.5px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px; transition: background .15s, color .15s; }
-.ol-tabs button em { font-style: normal; font-size: 11px; padding: 1px 6px; border-radius: 999px; background: rgb(127 127 127 / .2); }
-.ol-tabs button em:empty { display: none; }
-.ol-tabs button[aria-selected="true"] { background: var(--surface-2); color: inherit; box-shadow: 0 1px 0 rgb(255 255 255 / .04) inset; }
-.ol-tabs button:focus-visible { outline: 2px solid var(--p1); outline-offset: 1px; }
-.ol-scroll { padding: 0 14px 14px; gap: 0; }
-.ol-drawer[data-tab="chat"] #lobbyBox, .ol-drawer[data-tab="rooms"] .ol-chat, .ol-drawer[data-tab="people"] .ol-chat { display: none; }
-.ol-drawer[data-tab="rooms"] .lobby-head, .ol-drawer[data-tab="people"] .lobby-rooms { display: none; }
-.ol-drawer[data-tab="people"] .lobby-head { flex-direction: column; align-items: stretch; }
-.ol-drawer .lobby-head .lobby-live { display: none; }
-.ol-drawer[data-tab="people"] .lobby-nick { order: -1; align-self: flex-start; margin-bottom: 6px; }
-.ol-chat { flex: 1 1 auto; border: 0; background: none; min-height: 0; }
-.ol-drawer[data-tab="chat"] .ol-scroll { overflow: hidden; }
-.ol-chat .qchat-body { padding: 0; gap: 10px; }
-.ol-chat .qchat-list { padding: 4px 2px; background: none; gap: 10px; border-radius: 0; }
-.ol-chat .qchat-msg { display: flex; flex-direction: column; align-items: flex-start; max-width: 84%; font-size: 14px; }
-.ol-chat .qchat-msg b { font-size: 11.5px; margin: 0 0 3px 6px; color: var(--dim); font-weight: 700; }
-.ol-chat .qchat-msg span { padding: 8px 13px; border-radius: 16px 16px 16px 5px; background: var(--surface-2); line-height: 1.4; }
-.ol-chat .qchat-msg time { margin: 3px 6px 0; font-size: 10.5px; opacity: .8; }
-.ol-chat .qchat-msg.mine { align-self: flex-end; align-items: flex-end; }
-.ol-chat .qchat-msg.mine b { display: none; }
-.ol-chat .qchat-msg.mine span { background: var(--p1); color: #fff; border-radius: 16px 16px 5px 16px; }
-.ol-chat .qchat-empty { color: var(--dim); }
-.ol-chat .qchat-form { gap: 8px; }
-.ol-chat .qchat-form input { min-height: 46px; border-radius: 999px; padding: 0 18px; background: var(--surface); border: 1px solid var(--line); }
-.ol-chat .qchat-form input:focus { outline: 0; border-color: var(--p1); }
-.ol-chat .qchat-send { min-width: 66px; min-height: 46px; border-radius: 999px; border: 0; background: var(--p1); color: #fff; }
-.ol-drawer .lobby-room { border-radius: 14px; }
 </style>
 </head>
 <body>
@@ -729,16 +647,6 @@ footer { margin: 44px 0 96px; padding-top: 22px; border-top: 1px solid var(--lin
     </a>
     </div>
   </section>
-  <button type="button" class="ol-pill" id="olPill" aria-expanded="false" aria-controls="olDrawer"><i class="live"></i><b id="olLabel">온라인</b><span class="ol-badge" id="olBadge" hidden></span></button>
-  <aside class="ol-drawer" id="olDrawer" data-tab="chat" hidden aria-label="온라인">
-    <div class="cd-head"><b>온라인</b><span class="cd-live"><i class="live"></i><span id="cdCount">연결 중</span></span><button type="button" class="ibtn" id="olClose" aria-label="닫기"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-    <div class="ol-tabs" role="tablist">
-      <button type="button" role="tab" data-tab="chat" aria-selected="true">채팅</button>
-      <button type="button" role="tab" data-tab="rooms" aria-selected="false">공개 방<em id="tbRooms"></em></button>
-      <button type="button" role="tab" data-tab="people" aria-selected="false">접속자<em id="tbPeople"></em></button>
-    </div>
-    <div class="ol-scroll"><div id="lobbyBox"></div><div class="ol-chat" id="chatHost"></div></div>
-  </aside>
   <dialog class="sheet" id="sheet" aria-label="게임 정보">
     <div class="sh-art"><div class="sheet-art" id="shArt"></div></div>
     <div class="sh-body">
@@ -904,35 +812,7 @@ document.getElementById("langBtn").onclick = () => I18n.set(I18n.lang === "ko" ?
 }
 // live presence + public rooms (best effort; works without a backend)
 
-{
-  const pill = document.getElementById('olPill'), dr = document.getElementById('olDrawer'), badge = document.getElementById('olBadge'), label = document.getElementById('olLabel');
-  let unread = 0;
-  const open = v => {
-    dr.hidden = !v; pill.setAttribute('aria-expanded', String(v));
-    if (v) { unread = 0; badge.hidden = true; }
-  };
-  pill.onclick = () => open(true);
-  document.getElementById('olClose').onclick = () => open(false);
-  addEventListener('keydown', e => { if (e.key === 'Escape' && !dr.hidden) open(false); });
-  Lobby.mount(document.getElementById('lobbyBox'), { limit: 8, empty: '공개 방을 열면 여기에 보여요', chatHost: document.getElementById('chatHost'),
-    onChat() { if (!dr.hidden) return; unread = Math.min(unread + 1, 99); badge.textContent = unread > 9 ? '9+' : unread; badge.hidden = false; } });
-  // live counts: pill, header and tab badges follow the lobby DOM
-  const cnt = document.querySelector('[data-lobby-count]'), box = document.getElementById('lobbyBox'), cd = document.getElementById('cdCount');
-  const sync = () => {
-    const n = +(cnt?.textContent || 0), r = box.querySelectorAll('.lobby-room').length, ppl = box.querySelectorAll('.lobby-who').length;
-    label.textContent = n > 0 ? '온라인 ' + n : '온라인';
-    cd.textContent = n > 0 ? n + '명 접속 중' : '연결 중';
-    document.getElementById('tbRooms').textContent = r || '';
-    document.getElementById('tbPeople').textContent = n || ppl || '';
-  };
-  new MutationObserver(sync).observe(box, { childList: true, characterData: true, subtree: true }); sync();
-  dr.querySelector('.ol-tabs').onclick = e => {
-    const b = e.target.closest('button[data-tab]'); if (!b) return;
-    dr.dataset.tab = b.dataset.tab;
-    dr.querySelectorAll('.ol-tabs button').forEach(x => x.setAttribute('aria-selected', x === b));
-    if (b.dataset.tab === 'chat') setTimeout(() => dr.querySelector('.qchat-form input')?.focus({ preventScroll: true }), 30);
-  };
-}
+OlPop.mount();
 </script>
 </main>
 </body>
