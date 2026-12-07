@@ -22,7 +22,14 @@
 .c3 { position: relative; width: 100%; aspect-ratio: 70 / 100; }
 .c3 svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .pc.deck { left: 40%; }
-.pc.deck .c3 + .c3 { position: absolute; inset: 0; transform: translate(2px, -2px); }
+.pc.deck .c3 { filter: drop-shadow(0 1px 1px rgb(0 0 0 / .35)); }
+.pc.deck .c3 + .c3 { position: absolute; inset: 0; }
+.pc.deck.can { pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.pc.deck.can::after { content: ''; position: absolute; inset: -6px; border-radius: 12px; border: 2px solid #fff; opacity: 0; animation: deckPulse 1.4s ease-out infinite; pointer-events: none; }
+.pc.deck.can:active { transform: translate(-50%, -50%) scale(.96); }
+@keyframes deckPulse { 0% { opacity: .85; transform: scale(.96); } 100% { opacity: 0; transform: scale(1.12); } }
+@media (prefers-reduced-motion: reduce) { .pc.deck.can::after { animation: none; opacity: .7; } }
+.deckcnt { background: rgb(0 0 0 / .35); padding: 1px 9px; border-radius: 10px; }
 .deckcnt { position: absolute; left: 40%; top: 65%; transform: translateX(-50%); font-size: var(--fs-sm); font-weight: 700; color: #fff; text-shadow: 0 1px 3px rgb(0 0 0 / .6); }
 .badge { position: absolute; transform: translate(-50%, -50%); min-width: 34px; height: 34px; padding: 0 9px; border-radius: 17px; display: none; align-items: center; justify-content: center; font-weight: 800; font-size: 16px; box-shadow: 0 2px 8px rgb(0 0 0 / .4); background: #fbfaf6; }
 .badge.on { display: inline-flex; }
@@ -73,7 +80,7 @@ body.setup .seats, body.setup #hand { display: none; }
 @media (max-width: 560px) { body .hbtn, body.shell .hbtn { width: 46px; } }
 </style>
 </head>
-<body class="setup" style="--vt-icon: icon-onecard; --vt-title: title-onecard">
+<body class="setup fit" style="--vt-icon: icon-onecard; --vt-title: title-onecard">
 <div class="app">
   <header>
     <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#c2410c"/><rect x="11" y="13" width="27" height="38" rx="4" fill="#f2c14e" transform="rotate(-16 24 32)"/><rect x="24" y="12" width="28" height="40" rx="4" fill="#fbfaf6"/><path d="M33 24L38 21V43" fill="none" stroke="#c2410c" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
@@ -87,7 +94,7 @@ body.setup .seats, body.setup #hand { display: none; }
   <div class="game">
     <div class="seats" id="seats"></div>
     <div class="board-wrap">
-      <svg id="board" viewBox="0 0 480 480" role="img" aria-label="원카드 테이블"><ellipse cx="240" cy="240" rx="232" ry="222" fill="var(--felt)"/><ellipse cx="240" cy="240" rx="196" ry="188" fill="none" stroke="var(--felt-line)" stroke-width="2"/></svg>
+      <svg id="board" viewBox="0 0 480 480" preserveAspectRatio="none" role="img" aria-label="원카드 테이블"><ellipse cx="240" cy="240" rx="232" ry="222" fill="var(--felt)"/><ellipse cx="240" cy="240" rx="196" ry="188" fill="none" stroke="var(--felt-line)" stroke-width="2"/></svg>
       <div id="table">
         <div class="pc deck" id="deckEl"></div>
         <div class="deckcnt" id="deckCnt"></div>
@@ -646,8 +653,13 @@ function renderBot() {
 }
 function renderTable() {
   const S = B.state;
-  $('deckEl').innerHTML = cardHTML(0, false);
-  $('deckCnt').textContent = `${S.deck.length}장`;
+  const layers = Math.min(5, Math.ceil(S.deck.length / 8)) || 0, de = $('deckEl');
+  let dh = ''; for (let i = layers; i >= 1; i--) dh += `<div class="c3" style="position:absolute;inset:0;transform:translate(${-i * 1.7}px,${-i * 1.7}px)"><svg viewBox="0 0 70 100" aria-hidden="true"><use href="#cb"/></svg></div>`;
+  de.innerHTML = (S.deck.length ? dh + cardHTML(0, false) : '<div class="c3" style="opacity:.25;border:2px dashed #fff;border-radius:8px"></div>');
+  const canDraw = canHumanAct() && (S.pending > 0 || !B.legalCards(0).length);
+  de.classList.toggle('can', canDraw); de.onclick = canDraw ? humanDraw : null;
+  de.setAttribute('role', 'button'); de.setAttribute('aria-label', canDraw ? '더미에서 뽑기' : '카드 더미');
+  $('deckCnt').textContent = (canDraw ? '눌러서 뽑기 · ' : '') + `${S.deck.length}장`;
   const sb = $('suitB'), ab = $('atkB'), db = $('dirB');
   const s = S.suit;
   sb.classList.toggle('on', s >= 0);
@@ -719,10 +731,8 @@ function renderStatus() {
     return;
   }
   if (S.turn === 0) {
-    t.textContent = lead + (S.pending ? `내 차례 · 공격 ${S.pending}장! 막거나 받아요` : '내 차례');
     const must = S.pending > 0, can = B.legalCards(0).length > 0;
-    const b = addBtn(must ? `${S.pending}장 받기` : '뽑기', humanDraw, !must && !can);
-    b.disabled = !must && can;
+    t.textContent = lead + (must ? `내 차례 · 공격 ${S.pending}장! 막거나 더미를 눌러 받아요` : can ? '내 차례 · 카드를 내세요' : '내 차례 · 더미를 눌러 뽑아요');
     return;
   }
   t.textContent = lead + `${nameOf(S.turn)} 차례`;
@@ -919,7 +929,7 @@ const hooks = {
     online = c; ons = { seats: c.env.seats, n: c.env.n, me: c.env.me }; B = c.B;
     bump(); asking = false; picking = -1; note = ''; saved = false; started = true; gameStart = Date.now();
     moves = []; $('moveList').textContent = ''; $('moveCount').textContent = '';
-    clearTable(); buildSeats(); document.body.classList.remove('setup'); renderAll();
+    clearTable(); buildSeats(); document.body.classList.remove('setup'); $('onPanel').hidden = true; $('ctrlPanel').hidden = false; renderAll();
   },
   events(ev) { applyEvents(ev); renderAll(); },
   render() { if (online) renderAll(); },
@@ -944,7 +954,7 @@ $('tabOnline').onclick = () => showTab(true);
 if (/^[A-Z0-9]{4}$/i.test(new URLSearchParams(location.search).get('room') || '')) setTimeout(() => showTab(true), 300);
 $('tabAi').onclick = () => { if (online) { askNew(); return; } showTab(false); };
 CTableUI.attach({
-  container: $('onPanel'), onStarted() { $('onPanel').hidden = true; $('ctrlPanel').hidden = false; $('tabOnline').setAttribute('aria-selected', 'true'); $('tabAi').setAttribute('aria-selected', 'false'); },
+  container: $('onPanel'), onStarted() { $('tabOnline').setAttribute('aria-selected', 'true'); $('tabAi').setAttribute('aria-selected', 'false'); },
   onClose() { showTab(false); }, onMessage() { showTab(true); },
   id: 'onecard', name: '원카드', min: 2, max: 5,
   makeGame: h => OneCardOnline.game(OneCardGame, h),

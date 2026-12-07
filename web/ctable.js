@@ -127,12 +127,13 @@
       let need = mine.length, done = 0;
       for (const seat of mine) {
         const D = MP.table({
-          me: seat, n, size, cards: c.cards,
+          me: seat, n, size, cards: c.cards, yield: typeof window !== 'undefined' ? true : undefined,
           send: (m, to) => route(tag, seat, m, to),
           allow: c.allow ? (j, who) => c.allow(j, who) : undefined,
           allowGive: c.allowGive,
         });
         D.onCheat = why => { T.cheat = { tag, seat, why }; if (T.onCheat) T.onCheat(tag, seat, why); };
+        D.onBusy = b => { if (T.onBusy) T.onBusy(b, tag, seat); };
         D.onAudit = (okk, why) => { if (T.onAudit) T.onAudit(tag, seat, okk, why); };
         D.onReady = () => { if (++done === need) resolve({ of: s => rec.parties.get(s), tag, size }); };
         rec.parties.set(seat, D);

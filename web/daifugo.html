@@ -90,7 +90,7 @@ body.setup .seats, body.setup #hand { display: none; }
 @media (max-width: 560px) { header .hbtn.hbtn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; } }
 </style>
 </head>
-<body class="setup" style="--vt-icon: icon-daifugo; --vt-title: title-daifugo">
+<body class="setup fit" style="--vt-icon: icon-daifugo; --vt-title: title-daifugo">
 <div class="app">
   <header>
     <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#6b4a0f"/><path d="M12 45L10 21L22 32L32 16L42 32L54 21L52 45Z" fill="#f2c14e"/><rect x="12" y="47" width="40" height="6" rx="2" fill="#f2c14e"/><circle cx="10" cy="20" r="3.5" fill="#fff3c9"/><circle cx="32" cy="14" r="3.5" fill="#fff3c9"/><circle cx="54" cy="20" r="3.5" fill="#fff3c9"/></svg></a>
@@ -915,14 +915,15 @@ function showResult() {
   if (R.miyako >= 0) { const m = document.createElement('div'); m.className = 'sub'; m.textContent = `도락! · ${nameOf(R.miyako)} · 대빈민으로 떨어져요`; box.appendChild(m); }
   const tb = document.createElement('table');
   const head = document.createElement('tr');
-  for (const [txt, cls] of [['순위', ''], ['이름', ''], ['점수', 'num'], ['합계', 'num']]) { const th = document.createElement('th'); th.textContent = txt; if (cls) th.className = cls; head.appendChild(th); }
+  for (const [txt, cls] of [[over ? '합계 순위' : '순위', ''], ['이름', ''], ['점수', 'num'], ['합계', 'num']].concat(over ? [['이번 판', '']] : [])) { const th = document.createElement('th'); th.textContent = txt; if (cls) th.className = cls; head.appendChild(th); }
   tb.appendChild(head);
   const rows = over ? [...Array(S.n).keys()].sort((a, b) => (S.scores[b] - S.scores[a]) || (R.order.indexOf(a) - R.order.indexOf(b))) : R.order;
   rows.forEach((p, i) => {
     const tr = document.createElement('tr');
     if (p === 0) tr.className = 'me';
     const cells = [over ? `${i + 1}위` : B.titles[S.n][i], nameOf(p), '+' + R.pts[p], S.scores[p]];
-    cells.forEach((c, k) => { const td = document.createElement('td'); td.textContent = c; if (k >= 2) td.className = 'num'; tr.appendChild(td); });
+    if (over) cells.push(B.titles[S.n][R.order.indexOf(p)] + (p === R.miyako ? ' (도락)' : ''));
+    cells.forEach((c, k) => { const td = document.createElement('td'); td.textContent = c; if (k >= 2 && k < 4) td.className = 'num'; tr.appendChild(td); });
     tb.appendChild(tr);
   });
   box.appendChild(tb);

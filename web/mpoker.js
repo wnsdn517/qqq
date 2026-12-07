@@ -171,30 +171,53 @@
     };
     const keysOf = j => { const o = {}; const e = ext.get(j); if (e) for (const [q, k] of e) o[q] = hex(k); return o; };
     D.nextPos = () => { let j = D.top; while (reqs.has(j)) j++; return j; };
+    // The heavy setup steps (54 big modexps per step) would freeze the page for seconds. With opt.yield they run in small slices
+    // between timer ticks, the page stays responsive and shows D.onBusy; messages that arrive meanwhile wait in `inbox`.
+    let busyS = false; const inbox = [];
+    function pmap(arr, f, cont) {
+      if (!opt.yield) return cont(arr.map(f));
+      const out = new Array(arr.length); let i = 0;
+      const step = () => {
+        try { const end = Math.min(arr.length, i + 3); for (; i < end; i++) out[i] = f(arr[i], i); } catch (e) { return cheat('bad message: ' + e.message); }
+        if (i < arr.length) { setTimeout(step, 0); if (D.onProgress) D.onProgress(i, arr.length); } else cont(out);
+      };
+      step();
+    }
+    function work(fn) {                                               // one asynchronous setup step: fn(done)
+      busyS = true; if (D.onBusy) D.onBusy(true);
+      fn(() => { busyS = false; if (D.onBusy) D.onBusy(false); const q = inbox.splice(0); for (const [f2, m2] of q) D.on(f2, m2); });
+    }
     D.start = () => {                                                 // party 0 only
       if (me !== 0 || k1) return;
-      k1 = key(); send({ k: 'r1', x: shuffle(ids.map(c => pow(enc(c), k1, P))).map(hex) }, 1);
+      k1 = key();
+      work(done => pmap(ids, c => pow(enc(c), k1, P), x => { send({ k: 'r1', x: shuffle(x).map(hex) }, 1); done(); }));
     };
     D.on = (from, m) => {
       if (cheated || !m || typeof m !== 'object' || !Number.isInteger(from) || from < 0 || from >= n || from === me) return;
+      if (busyS) { if (inbox.length < 4096) inbox.push([from, m]); return; }
       try { handle(from, m); } catch (e) { cheat('bad message: ' + e.message); }
     };
     function setup(from, m) {
       if (m.k === 'r1') {
         if (from !== me - 1 || me === 0 || k1) return cheat('r1 from the wrong party');
-        k1 = key(); const x = shuffle(list(m.x).map(v => pow(v, k1, P)));
-        if (me < n - 1) return send({ k: 'r1', x: x.map(hex) }, me + 1);
-        kj = Array.from({ length: size }, key);                       // the last party turns the ring around: strip k1, lock every position
-        const ik = inv(k1);
-        return send({ k: 'r2', w: x.map((v, j) => pow(pow(v, ik, P), kj[j], P)).map(hex) }, me - 1);
+        k1 = key(); const xs = list(m.x);
+        return work(done => pmap(xs, v => pow(v, k1, P), arr => {
+          const x = shuffle(arr);
+          if (me < n - 1) { send({ k: 'r1', x: x.map(hex) }, me + 1); return done(); }
+          kj = Array.from({ length: size }, key);                     // the last party turns the ring around: strip k1, lock every position
+          const ik = inv(k1);
+          pmap(x, (v, j) => pow(pow(v, ik, P), kj[j], P), w => { send({ k: 'r2', w: w.map(hex) }, me - 1); done(); });
+        }));
       }
       if (m.k === 'r2') {
         if (from !== me + 1 || me === n - 1 || kj) return cheat('r2 from the wrong party');
         kj = Array.from({ length: size }, key);
-        const ik1 = inv(k1), w = list(m.w).map((v, j) => pow(pow(v, ik1, P), kj[j], P));
-        if (me > 0) return send({ k: 'r2', w: w.map(hex) }, me - 1);
-        u = w; D.ready = true; send({ k: 'deck', u: u.map(hex) });
-        return D.onReady && D.onReady();
+        const ik1 = inv(k1), ws = list(m.w);
+        return work(done => pmap(ws, (v, j) => pow(pow(v, ik1, P), kj[j], P), w => {
+          if (me > 0) { send({ k: 'r2', w: w.map(hex) }, me - 1); return done(); }
+          u = w; D.ready = true; send({ k: 'deck', u: u.map(hex) });
+          done(); if (D.onReady) D.onReady();
+        }));
       }
       if (m.k === 'deck') {
         if (from !== 0 || u) return cheat('bad deck message');

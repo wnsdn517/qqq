@@ -65,7 +65,7 @@
       h += `</ul>`;
       if (host) h += `<div class="ct-row"><span>자리</span><div class="ct-step"><button class="btn" data-a="dec" aria-label="줄이기">−</button><b>${r.n}</b><button class="btn" data-a="inc" aria-label="늘리기">+</button></div></div>`;
       h += `<div class="ct-row"><button class="btn grow" data-a="copy">링크 복사</button><button class="btn" data-a="share">채팅에 공유</button></div>`;
-      h += host ? `<div class="ct-row"><button class="btn primary grow" data-a="start">시작</button></div>` : `<div class="ct-note">방장이 시작하면 바로 시작해요.</div>`;
+      h += r.phase === 'play' ? `<div class="ct-note" role="status">카드를 공정하게 섞는 중이에요. 사람 수가 많거나 폰이면 몇 초~십수 초 걸려요.</div>` : host ? `<div class="ct-row"><button class="btn primary grow" data-a="start">시작</button></div>` : `<div class="ct-note">방장이 시작하면 바로 시작해요.</div>`;
       if (r.seats.some(s => s.k === 'ai')) h += `<div class="ct-note">AI 자리의 패는 방장의 브라우저에서 계산돼요. 사람들의 패는 서로 볼 수 없게 암호화돼 있어요.</div>`;
       h += `<div class="ct-row"><button class="btn grow" data-a="leave">나가기</button></div>`;
     }

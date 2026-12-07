@@ -51,7 +51,9 @@ async function run(n, humans, opts = {}) {
   for (let i = 1; i < humans; i++) { const c = ctrls.get(i); const other = c.S.hands.map((h, l) => [l, h]).filter(([l]) => l !== 0); ok(other.every(([l, h]) => h.every(id => id >= 1000)) || c.S.phase === 'over', 'guest sees no foreign hands'); }
   all.forEach(t => t.leave());
 }
+if (process.env.ONLY) { for (let i = 0; i < +process.env.ONLY; i++) await run(3, 2); } else {
 await run(3, 2);
 await run(2, 2);
 await run(4, 1);
+}
 console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
