@@ -607,7 +607,7 @@ function play(m) {
   E.apply(board, m, p);
   lastMove = mvObj(m);
   turn = -p; sel = -1; pend = null;
-  advance(false, { from: Math.floor(m / 10000), to: d, arrow: m % 100, p });
+  advance(false, { from: d, to: d, arrow: m % 100, p });   // the glide already played at the destination tap
   return true;
 }
 function advance(fresh, anim) {
@@ -782,6 +782,14 @@ function animateMove(a) {
 function outline(s, cls) { const [x, y] = xy(s); el('rect', { x: x - S / 2 + 3, y: y - S / 2 + 3, width: S - 6, height: S - 6, rx: 6, class: cls }); }
 function dot(s) { const [x, y] = xy(s); el('circle', { cx: x, cy: y, r: 7, class: 'hintdot' }); }
 function mark(s) { const [x, y] = xy(s); el('path', { d: `M${x - 8} ${y - 8}L${x + 8} ${y + 8}M${x + 8} ${y - 8}L${x - 8} ${y + 8}`, class: 'mark' }); }
+// the chosen amazon glides to its square as soon as the destination is tapped
+function slidePiece(from, to) {
+  if (still() || !svg.animate) return;
+  const g = svg.querySelector(`.pc[data-s="${to}"]`); if (!g) return;
+  const [fx, fy] = xy(from), [tx, ty] = xy(to);
+  g.animate([{ transform: `translate(${fx - tx}px, ${fy - ty}px)` }, { transform: 'none' }],
+    { duration: Math.min(260, 120 + Math.hypot(tx - fx, ty - fy) * 0.3), easing: 'cubic-bezier(.3,.7,.3,1)' });
+}
 function pendBoard() { const b = board.slice(); b[pend.from] = 0; b[pend.to] = turn; return b; }
 
 function render(anim) {
@@ -876,7 +884,7 @@ function onSquare(s) {
   if (sel >= 0) {
     if (s === sel) { sel = -1; render(); return; }
     if (board[s] === turn) { sel = s; render(); return; }
-    if (E.reach(board, sel).includes(s)) { pend = { from: sel, to: s }; sel = -1; render(); return; }
+    if (E.reach(board, sel).includes(s)) { const from = sel; pend = { from, to: s }; sel = -1; render(); slidePiece(from, s); return; }
     sel = -1; render(); return;
   }
   if (board[s] === turn) { sel = s; render(); }
