@@ -49,14 +49,31 @@
   function createModel(opts) {
     const cap = (opts && opts.cap) || CAP;
     const gap = opts && opts.gapMs != null ? opts.gapMs : GAP_MS;
-    let list = [], ids = new Set(), version = 0, lastSent = -Infinity;
+    let list = [], ids = new Set(), version = 0, lastSent = -Infinity, tag = '';
     const lastFrom = new Map();   // sender key -> time of its last accepted message
+    // persistence: { key, store: 'local' | 'session', ttl } keeps the lines across reloads (this browser only)
+    const per = opts && opts.persist || null;
+    const store = () => { try { return per.store === 'session' ? sessionStorage : localStorage; } catch { return null; } };
+    function save() {
+      if (!per) return; const st = store(); if (!st) return;
+      try { st.setItem(per.key, JSON.stringify({ tag, list })); } catch { }
+    }
+    function load(wantTag) {
+      list = []; ids = new Set(); const st = per && store(); if (!st) return;
+      try {
+        const d = JSON.parse(st.getItem(per.key) || 'null'); if (!d || !Array.isArray(d.list) || (d.tag || '') !== wantTag) return;
+        const now = Date.now();
+        for (const r of d.list) { const m = normalize(r, now); if (m && now - m.t < per.ttl && !ids.has(m.id)) { m.mine = !!r.mine; list.push(m); ids.add(m.id); } }
+        list = list.slice(-cap);
+      } catch { }
+    }
     function add(m) {
       list.push(m); ids.add(m.id);
       while (list.length > cap) ids.delete(list.shift().id);
-      version++;
+      version++; save();
       return m;
     }
+    load('');
     return {
       get version() { return version; },
       list() { return list.slice(); },
@@ -81,7 +98,18 @@
         lastFrom.set(m.s, m.t);
         return add(m);
       },
-      clear() { list = []; ids = new Set(); lastFrom.clear(); version++; },
+      clear() { list = []; ids = new Set(); lastFrom.clear(); version++; save(); },
+      // a room chat belongs to one room: switching to another code starts empty, coming back to the same code keeps its lines
+      bind(t) { t = String(t || ''); if (t === tag) return; tag = t; load(t); version++; },
+      // history lines from the broker (older than what we saw live): no rate limit, kept in time order
+      restore(raw, now) {
+        now = now == null ? Date.now() : now;
+        const m = normalize(raw, now);
+        if (!m || ids.has(m.id) || (per && now - m.t > per.ttl)) return null;
+        list.push(m); ids.add(m.id); list.sort((a, b) => a.t - b.t);
+        while (list.length > cap) ids.delete(list.shift().id);
+        version++; save(); return m;
+      },
     };
   }
 

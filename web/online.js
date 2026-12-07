@@ -142,7 +142,7 @@
   }
   function setupChat(C) {
     if (!C || chatUi) return;
-    const model = C.createModel();
+    const model = C.createModel({ persist: { key: 'qqq-chat-room', store: 'session', ttl: 3 * 3600e3 } });
     const o = {
       model, title: '대화', placeholder: '상대에게 메시지 · Enter', open: false,
       getName: () => (window.Lobby && window.Lobby.nickname) || '',
@@ -345,6 +345,7 @@
     $('olCopy').textContent = share ? '공유' : '링크 복사';
     $('olDot').hidden = !inRoom; $('olDot').className = 'ol-dot ' + st;
     panel.classList.toggle('is-waiting', inRoom && st === 'waiting');
+    if (chatUi && chatUi.model && chatUi.model.bind) chatUi.model.bind(inRoom ? A.id + ':' + code : '');
     if (window.OlPop) window.OlPop.setRoom(inRoom ? { code, connected: !!conn?.open, status: statusText, copy, shareChat: shareToChat } : null);
     $('olState').className = 'ol-state' + (st === 'failed' || st === 'full' ? ' bad' : '');
     $('olMsg').textContent = statusText;

@@ -28,7 +28,9 @@
   const T_PRESENCE = NS + 'presence/';
   const T_ROOM = NS + 'room/';
   const T_HELLO = NS + 'hello';
-  const T_CHAT = NS + 'chat';   // lobby chat line; not retained, so only people online now see it
+  const T_CHAT = NS + 'chat';   // lobby chat line, live
+  const T_CHATH = NS + 'chath/';   // the last lines, a ring of retained slots: people who join later (or reload) still see them
+  const CHAT_SLOTS = 30, CHAT_TTL = 12 * 3600e3;
   const TTL_PRESENCE = 80000, TTL_ROOM = 130000, BEAT_MS = 20000, PRUNE_MS = 10000;
   const NICK_KEY = 'qqq-lobby-nick', SID_KEY = 'qqq-lobby-sid', ROOM_KEY = 'qqq-lobby-room';
 
@@ -123,7 +125,7 @@
   }
   // The chat model lives for the whole page; the panel can be redrawn on every mount.
   function initChat() {
-    if (!chatModel && window.QChat) chatModel = window.QChat.createModel();
+    if (!chatModel && window.QChat) chatModel = window.QChat.createModel({ persist: { key: 'qqq-chat-lobby', store: 'local', ttl: CHAT_TTL } });
   }
   function mountChat() {
     const box = mounted && (mounted.opts.chatHost || mounted.el.querySelector('[data-lobby-chat]'));
@@ -137,7 +139,13 @@
   }
   function publishChat(msg) {
     if (!client || !client.connected) return false;
-    try { client.publish(T_CHAT, JSON.stringify(Object.assign({ v: 1 }, msg)), { qos: 0, retain: false }); return true; }
+    try {
+      const body = JSON.stringify(Object.assign({ v: 1 }, msg));
+      client.publish(T_CHAT, body, { qos: 0, retain: false });
+      let h = 0; for (const ch of String(msg.id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+      client.publish(T_CHATH + (h % CHAT_SLOTS), body, { qos: 0, retain: true });
+      return true;
+    }
     catch { return false; }
   }
   function publishPresence() {
@@ -196,7 +204,7 @@
     c.on('connect', () => {
       if (client !== c) return;
       connected = true; failed = false;
-      c.subscribe([T_PRESENCE + '+', T_ROOM + '+', T_HELLO, T_CHAT], { qos: 0 }, () => {
+      c.subscribe([T_PRESENCE + '+', T_ROOM + '+', T_HELLO, T_CHAT, T_CHATH + '+'], { qos: 0 }, () => {
         if (client !== c) return;
         clearStaleRoom();
         publishPresence(); publishRoom(); sayHello();
@@ -230,6 +238,11 @@
   }
   function onMessage(topic, payload) {
     const raw = payload && payload.toString ? payload.toString() : '';
+    if (topic.startsWith(T_CHATH)) {                      // history from the broker: no toast, no unread count
+      initChat();
+      if (chatModel && chatModel.restore(raw, Date.now())) { if (chatUi) chatUi.refresh(); for (const u of popUis) u.refresh(); }
+      return;
+    }
     if (topic === T_CHAT) {
       if (chatModel && chatModel.receive(raw, Date.now())) {
         if (chatUi) chatUi.refresh();
