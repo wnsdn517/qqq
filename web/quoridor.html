@@ -124,6 +124,11 @@
 .demo .qd{fill:var(--p1);opacity:.85}
 .demo .qo{fill:none;stroke:var(--ink);stroke-width:2.5;opacity:.7}
 /* touch: what lifting the finger will do */
+.wall-ov { position: absolute; z-index: 4; display: flex; gap: 6px; transform: translate(-50%, calc(-100% - 10px)); }
+.wall-ov.below { transform: translate(-50%, 10px); }
+.wall-ov[hidden] { display: none; }
+.wall-ov button { width: 42px; height: 42px; padding: 0; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--ink); color: var(--bg); box-shadow: 0 4px 14px rgb(0 0 0 / .35); cursor: pointer; }
+.wall-ov button[data-a="rot"] { background: var(--surface); color: var(--ink); border: 1.5px solid var(--line-strong); }
 .touch-tip { position: absolute; z-index: 40; transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 800; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .1s; background: var(--ink); color: var(--bg); box-shadow: 0 4px 14px rgb(0 0 0 / .35); }
 .loupe { position: absolute; z-index: 39; width: 76px; height: 76px; margin-left: -38px; border-radius: 20px; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .1s; border: 2px solid var(--ink); background: #0b1220; box-shadow: 0 6px 20px rgb(0 0 0 / .5); }
 .loupe svg { width: 100%; height: 100%; display: block; }
@@ -1239,7 +1244,7 @@
   let tip = null, tipShape = null, loupe = null, lsvg = null;
   function tipHide(){ if(loupe) loupe.style.opacity = '0'; if(tip) tip.style.opacity = '0'; if(tipShape) tipShape.setAttribute('opacity', '0'); }
   function tipShow(e){
-    if(e.pointerType==='mouse' || !isMyTurn() || view || gameOver || asking) return tipHide();
+    if(e.pointerType==='mouse' || view || gameOver || asking || isSetup()) return tipHide();
     const wrap = svg.parentElement;
     if(!tip){ tip = document.createElement('div'); tip.className = 'touch-tip'; wrap.appendChild(tip); }
     if(!tipShape){ tipShape = svgEl('rect', {rx:4, fill:'none', 'stroke-width':3, opacity:0, 'pointer-events':'none'}); svg.appendChild(tipShape); }
@@ -1287,7 +1292,7 @@
   for(const ev of ['pointerup', 'pointercancel', 'pointerleave']) svg.addEventListener(ev, e => { if(e.pointerType!=='mouse') setTimeout(tipHide, 120); }, true);
   svg.addEventListener('pointerdown', (e) => {
     lastPointerType = e.pointerType || 'mouse';
-    if(e.pointerType==='mouse' || !pendingWall || !isMyTurn()) return;
+    if(e.pointerType==='mouse' || !pendingWall) return;
     const p = svgPoint(e), w = pendingWall;
     // a touch that starts away from the previewed wall is a fresh aim: drag to switch between a move and a wall, lift to act
     if(!inRect(p, ghostRectFor(w.r, w.c, w.o), 22)) return;
@@ -1341,7 +1346,20 @@
     tapAt(e);
   });
   function tapAt(e){
-    if(!isMyTurn()) return;
+    if(!isMyTurn()){
+      // the opponent is moving: a touch can still aim a move or a wall; it is placed when the turn comes
+      if(lastPointerType === 'mouse' || view || gameOver || asking || isSetup()) return;
+      const t = classifyTouch(svgPoint(e));
+      if(!t) return;
+      if(t.kind === 'cell'){
+        if(!legalPawnMoves(state, mySeat).some(d => d.r===t.r && d.c===t.c)) return;
+        pendingMove = {r:t.r, c:t.c}; pendingWall = null;
+      } else {
+        if(pendingWall && sameWall(t, pendingWall)) return;
+        pendingWall = {r:t.r, c:t.c, o:t.o, bad:!t.legal}; pendingMove = null;
+      }
+      setToast(''); return refreshAll();
+    }
     const p = svgPoint(e), touch = lastPointerType !== 'mouse';
     const t = touch ? classifyTouch(p) : classify(p);
     // touch: a second tap on the previewed wall confirms it — but a tap that
@@ -1423,6 +1441,7 @@
 
   function render(){
     layer.innerHTML = '';
+    let gainArgs = null;
     hoverGhost = null;
     const boardSize = BOARD*CELL + (BOARD-1)*GAP;
     const interactive = isMyTurn();
@@ -1475,13 +1494,14 @@
           const horiz = o==='H', cx = rect.x + rect.width/2, cy = rect.y + rect.height/2, len = horiz ? rect.width : rect.height;
           for(const k of [-1, 1]) puff(horiz ? cx + k*len*0.45 : cx, horiz ? cy : cy + k*len*0.45, 4, CELL*0.35, 'var(--wall)', 230 - age);
           if(age < 60) thud();
-          wallGainLabel(r, c, o, lastMove.seat, age);
+          gainArgs = [r, c, o, lastMove.seat, age];   // drawn after all walls, so the +n sits above them
         }
         layer.appendChild(animate(svgEl('rect', {x:rect.x-0.5, y:rect.y-0.5, width:rect.width+1, height:rect.height+1, rx:4,
           fill:'var(--wall)'}), 'wall-new', age, 420));
       }
     }
 
+    if(gainArgs) wallGainLabel(...gainArgs);
     if(interactive){
       const dotAge = animAge('dots', animKey());
       legalPawnMoves(state, mySeat).forEach((d, i) => {
@@ -1616,7 +1636,7 @@
     const btns = [];
     const add = (label, fn, primary) => btns.push([label, fn, primary]);
     // the buttons read the globals at click time, so a button built earlier stays correct
-    const pw = pendingWall && isMyTurn() ? pendingWall : null;
+    const pw = null;   // the wall is confirmed on the board (wall-ov), not in the status card
     if(view){
       { const mv = view.n ? decodeMove(view.codes[view.n - 1]) : null; text = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.codes.length}` + (mv ? ` · ${moveText(mv)}` : ''); }
       add(view.replay ? '닫기' : '최신으로', () => { stopReplay(); exitView(); });
@@ -1695,8 +1715,39 @@
     });
   }
   // Everything the page shows; the board itself is drawn by render().
+  // a previewed wall gets two buttons on the board: 돌리기 (turn it) and 설치 (place it)
+  let wallOv = null;
+  function syncWallOv(){
+    if(!pendingWall || view || gameOver || asking || isSetup()){ if(wallOv) wallOv.hidden = true; return; }
+    if(!wallOv){
+      wallOv = document.createElement('div'); wallOv.className = 'wall-ov';
+      const ic = d => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+      wallOv.innerHTML = `<button type="button" data-a="rot" aria-label="돌리기" title="돌리기">${ic('<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3v5h-5"/>')}</button><button type="button" data-a="place" aria-label="설치" title="설치">${ic('<path d="M5 12.5l4.5 4.5L19 7.5"/>')}</button>`;
+      svg.parentElement.appendChild(wallOv);
+      wallOv.addEventListener('click', e => {
+        const b = e.target.closest('button'); const p = pendingWall; if(!b || !p) return;
+        if(b.dataset.a === 'rot'){ const o = p.o === 'H' ? 'V' : 'H'; pendingWall = {r:p.r, c:p.c, o, bad:!legalWallSet.has(wallKey(p.r, p.c, o))}; return refreshAll(); }
+        if(!isMyTurn()) return setToast('차례가 오면 놓을 수 있어요');
+        if(p.bad) return rejectWall(p, '여긴 벽을 놓을 수 없어요');
+        pendingWall = null; placeWall(p.r, p.c, p.o);
+      });
+    }
+    wallOv.hidden = false;
+    // map the wall's board units to pixels inside the board box (exact, whatever the svg's scaling)
+    const R = ghostRectFor(pendingWall.r, pendingWall.c, pendingWall.o), m = svg.getScreenCTM(), wr = svg.parentElement.getBoundingClientRect();
+    const pt = (x, y) => { const q = svg.createSVGPoint(); q.x = x; q.y = y; return q.matrixTransform(m); };
+    const top0 = pt(0, R.y).y - wr.top, bot0 = pt(0, R.y + R.height).y - wr.top, cx = pt(R.x + R.width/2, 0).x - wr.left;
+    const above = top0 > 60;
+    wallOv.style.left = cx + 'px';
+    wallOv.style.top = (above ? top0 : bot0) + 'px';
+    wallOv.classList.toggle('below', !above);
+  }
   function refreshAll(){
-    updateBars(); updateStatus(); render(); renderMoves();
+    if(isMyTurn()){
+      if(pendingMove && !legalPawnMoves(state, mySeat).some(d => d.r===pendingMove.r && d.c===pendingMove.c)) pendingMove = null;
+      if(pendingWall) pendingWall.bad = !legalWallSet.has(wallKey(pendingWall.r, pendingWall.c, pendingWall.o));
+    }
+    updateBars(); updateStatus(); render(); renderMoves(); syncWallOv();
     svg.parentElement.classList.toggle('over', gameOver);
     undoBtn.disabled = mode === 'online' || !moveList.length || !!(view && view.replay);
   }
