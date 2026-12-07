@@ -190,15 +190,21 @@
 
     // keyboard: the visual viewport shrinks when the on-screen keyboard opens, so the panel follows it
     const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    // the keyboard counts as shown once the visible height drops; when it closes again the panel goes back to its popup size
+    let kbUp = false;
+    const leave = () => { kbUp = false; el.classList.remove('kb'); el.style.height = ''; el.style.top = ''; };
     const fit = () => {
       if (!el.classList.contains('kb')) return;
-      el.style.height = (vv ? vv.height : innerHeight) + 'px';
+      const h = vv ? vv.height : innerHeight;
+      if (vv && h < innerHeight * 0.8) kbUp = true;
+      if (kbUp && vv && h >= innerHeight * 0.95) { leave(); input.blur(); return; }
+      el.style.height = h + 'px';
       el.style.top = (vv ? vv.offsetTop : 0) + 'px';
       listEl.scrollTop = listEl.scrollHeight;
     };
-    input.addEventListener('focus', () => { el.classList.add('kb'); fit(); });
+    input.addEventListener('focus', () => { kbUp = false; el.classList.add('kb'); fit(); });
     input.addEventListener('blur', () => setTimeout(() => {
-      if (!el.contains(document.activeElement)) { el.classList.remove('kb'); el.style.height = ''; el.style.top = ''; }
+      if (!el.contains(document.activeElement)) leave();
     }, 150));
     if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
     function updateCount() {
