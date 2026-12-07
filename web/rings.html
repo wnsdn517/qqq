@@ -104,6 +104,7 @@ body.viewing #board, body.over #board { cursor: default; }
       <p class="setup-note setup-only" id="setupNote" hidden></p>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
+    <div id="onlineSlot"></div>
     <section class="panel records" aria-label="이 게임의 기록">
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
@@ -366,8 +367,21 @@ function RingsEngine() {
     return { s: best.s, v: best.v, depth: best.depth, nodes: best.nodes, how: 'id' };
   }
 
+  // replay a slot list on a fresh state (the caller's state is not touched): the side that made each move,
+  // or null if a slot is out of range, not legal for the side to move, or comes after the game ended
+  function sides(list) {
+    const sc = newGame(), out = [];
+    for (const s of list) {
+      if (sc.over || !Number.isInteger(s) || s < 0 || s >= 27) return null;
+      if (!legalSlots(sc.own, sc.turn).includes(s)) return null;
+      out.push(sc.turn);
+      play(sc, s);
+    }
+    return out;
+  }
+
   return { PATS, PM, NP, WIN, newGame, masks, ringsLeft, legalSlots, play, winPat, legalMask, canon, choose,
-    solveExact, searchDepth, evalPos, pc, SZ, LINES };
+    solveExact, searchDepth, evalPos, pc, SZ, LINES, sides };
 }
 /* END ENGINE */
 </script>
@@ -395,7 +409,9 @@ const cellOf = s => (s / 3) | 0, sizeOf = s => s % 3;
 const isAi = () => mode === 'ai';
 const nameOf = p => (isAi() ? (p === 0 ? '나' : 'AI') : (p === 0 ? '1P' : '2P'));
 const cur = () => (view ? view.st : st);
-const canAct = () => phase === 'play' && !view && !busy && !st.over && (!isAi() || st.turn === 0);
+let onMe = 0;                         // online: the side (0 | 1) this tab plays
+const canAct = () => phase === 'play' && !view && !busy && !st.over
+  && (mode === 'online' ? st.turn === onMe && !!window.Online?.connected : (!isAi() || st.turn === 0));
 const legalSlot = (s, p) => { const [m, t] = E.masks(st.own, p); return E.legalMask(m, t).includes(s); };
 const leftBy = (own, p) => [0, 1, 2].map(z => { let n = 0; for (let c = 0; c < 9; c++) if (own[c * 3 + z] === p + 1) n++; return 3 - n; });
 
@@ -443,8 +459,8 @@ function renderTrays() {
   const bot = $('trayBot'), top = $('trayTop');
   bot.textContent = ''; top.textContent = '';
   const s = cur();
-  const oppP = isAi() ? 1 : 1 - s.turn;
-  const mineP = isAi() ? 0 : s.turn;
+  const mineP = mode === 'online' ? onMe : isAi() ? 0 : s.turn;
+  const oppP = 1 - mineP;
   const myLeft = leftBy(s.own, mineP);
   const actNow = canAct();
   for (let z = 0; z < 3; z++) {
@@ -492,13 +508,21 @@ function okPending() { if (pend) doMove(pend.s); }
 function say(t) { note = t; render(); const my = gen; clearTimeout(noteTimer); noteTimer = setTimeout(() => { if (my === gen && note === t) { note = ''; render(); } }, 1600); }
 
 // ---------- moves and AI ----------
-function doMove(s) {
-  if (!legalSlot(s, st.turn)) { say('그 수는 둘 수 없어요'); return; }
+// place a ring for the side to move if it is legal; no AI, no network, no render
+function applyMove(s) {
+  if (phase !== 'play' || st.over || !legalSlot(s, st.turn)) return false;
   E.play(st, s);
   st.moves.push(s);
   sel = -1; pend = null; hintSlot = -1; busy = false;
+  if (st.over) phase = 'over';
+  return true;
+}
+// a move of this tab (board tap)
+function doMove(s) {
+  if (!applyMove(s)) { say('그 수는 둘 수 없어요'); return; }
   if (st.over) finish();
   render({ fresh: true });
+  if (mode === 'online') { Online.sent(s); return; }
   if (phase === 'play' && isAi() && !st.over && st.turn === 1) aiTurn(550);
 }
 function makeWorker() {
@@ -579,17 +603,18 @@ function finish() {
 }
 function syncControls() {
   $('tabAi').setAttribute('aria-selected', String(isAi()));
-  $('tabLocal').setAttribute('aria-selected', String(!isAi()));
+  $('tabLocal').setAttribute('aria-selected', String(mode === 'local'));
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
   $('levelRow').hidden = !isAi();
-  $('nameTop').textContent = isAi() ? 'AI' : '2P';
-  $('nameBot').textContent = isAi() ? '나' : '1P';
+  $('startBtn').hidden = mode === 'online';   // online: the lobby is the setup
+  $('nameTop').textContent = mode === 'online' ? '상대' : isAi() ? 'AI' : '2P';
+  $('nameBot').textContent = mode === 'online' ? '나' : isAi() ? '나' : '1P';
 }
 function saveRecord() {
-  const w = st.winner, local = !isAi();
+  const w = st.winner, local = mode === 'local', on = mode === 'online', you = local ? null : on ? onMe : 0;
   const rec = Records.save({
-    game: 'rings', mode: local ? 'local' : 'ai', level: isAi() ? level : null, you: local ? null : 0,
-    result: local ? (w === 0 ? 'p1' : w === 1 ? 'p2' : 'draw') : (w === 0 ? 'win' : w === 1 ? 'loss' : 'draw'),
+    game: 'rings', mode: on ? 'online' : local ? 'local' : 'ai', level: isAi() ? level : null, you,
+    result: local ? (w === 0 ? 'p1' : w === 1 ? 'p2' : 'draw') : (w < 0 ? 'draw' : w === you ? 'win' : 'loss'),
     reason: st.win ? ['cell', 'line', 'stair'][st.win.k] : 'draw', moveCount: st.moves.length, moves: st.moves.slice(),
     durationSec: Math.round((Date.now() - gameStart) / 1000),
   });
@@ -633,19 +658,23 @@ function render(o) {
   $('hintBtn').disabled = !act;
   $('cancelBtn').disabled = !(act && (pend || sel >= 0 || hintSlot >= 0));
   $('okBtn').disabled = !(act && pend);
-  $('statusText').textContent = note;
   $('stateTop').textContent = isAi() && busy ? 'AI가 생각 중' : '';
   $('stateBot').textContent = act ? '차례' : '';
-  $('barTop').classList.toggle('active', phase === 'play' && me === 1 && !view);
-  $('barBot').classList.toggle('active', phase === 'play' && me === 0 && !view);
+  const botP = mode === 'online' ? onMe : 0, won = phase === 'over' && !view ? st.winner : -2;
+  $('barTop').classList.toggle('active', phase === 'play' && me === 1 - botP && !view);
+  $('barBot').classList.toggle('active', phase === 'play' && me === botP && !view);
+  $('barTop').classList.toggle('won', won === 1 - botP);
+  $('barBot').classList.toggle('won', won === botP);
+  $('statusText').textContent = note || (mode === 'online' && !window.Online?.connected ? (window.Online?.status || '') : '');
   renderTrays();
   renderRecords();
 }
 function capText(s) {
   if (view) return '기록 보기';
-  if (s.over) return s.winner < 0 ? '무승부' : (isAi() ? (s.winner === 0 ? '이겼어요' : 'AI 승리') : (s.winner === 0 ? '1P 승리' : '2P 승리'));
+  if (s.over) return s.winner < 0 ? '무승부' : mode === 'online' ? (s.winner === onMe ? '이겼어요' : '졌어요') : (isAi() ? (s.winner === 0 ? '이겼어요' : 'AI 승리') : (s.winner === 0 ? '1P 승리' : '2P 승리'));
   if (hinting) return '힌트를 찾고 있어요';
   if (busy) return 'AI가 두고 있어요';
+  if (mode === 'online') return s.turn === onMe ? '내 차례 · 링 크기를 고르고 칸을 두 번 눌러요' : '상대 차례';
   if (isAi() && s.turn === 1) return 'AI 차례';
   if (isAi()) return '내 차례 · 링 크기를 고르고 칸을 두 번 눌러요';
   return (s.turn === 0 ? '1P' : '2P') + ' 차례 · 링 크기를 고르고 칸을 두 번 눌러요';
@@ -667,14 +696,44 @@ $('board').addEventListener('keydown', ev => {
 $('hintBtn').onclick = askHint;
 $('cancelBtn').onclick = cancelPending;
 $('okBtn').onclick = okPending;
-$('newBtn').onclick = () => { if (phase === 'play' && st.moves && st.moves.length && !st.over) { if (!confirm('진행 중인 판을 그만둘까요?')) return; } toSetup(); };
+$('newBtn').onclick = () => { if (mode === 'online') return Online.requestRematch(); if (phase === 'play' && st.moves && st.moves.length && !st.over) { if (!confirm('진행 중인 판을 그만둘까요?')) return; } toSetup(); };
 $('startBtn').onclick = startNew;
-$('tabAi').onclick = () => { mode = 'ai'; store.set('mode', mode); syncControls(); render(); };
-$('tabLocal').onclick = () => { mode = 'local'; store.set('mode', mode); syncControls(); render(); };
+// leaving online (the room was left by online.js before this click) drops the online board: back to the setup card
+function setTab(m) { const was = mode; mode = m; store.set('mode', m); syncControls(); if (was === 'online') toSetup(); else render(); }
+$('tabAi').onclick = () => setTab('ai');
+$('tabLocal').onclick = () => setTab('local');
 for (const b of $('levelSeg').children) b.onclick = () => { level = b.dataset.v; store.set('level', level); syncControls(); };
 
 syncControls();
 if (!openFromHash()) { document.body.classList.add('setup'); toSetup(); }
+</script>
+<script src="../online.js"></script>
+<script>
+Online.mount({
+  id: 'rings', colors: [0, 1], colorName: c => (c ? '2P' : '1P'),
+  turn: () => (phase === 'play' && !st.over ? st.turn : null),
+  // replay the slot list on a separate state (the page's board, turn and history stay untouched); null if a move is illegal
+  sides: list => E.sides(list),
+  // lobby = the tab was opened and no room is joined yet: the lobby is the setup, the board waits for a connection
+  enter(c, lobby) { mode = 'online'; onMe = c; syncControls(); if (lobby) toSetup(); else beginGame(); },
+  load(ms) {
+    gen++; busy = false; hinting = false; view = null; sel = -1; pend = null; hintSlot = -1; note = '';
+    document.body.classList.remove('setup');
+    phase = 'play'; st = E.newGame(); st.moves = []; gameStart = Date.now();
+    for (const s of ms) if (!applyMove(s)) break;
+    render();
+  },
+  play(s) { view = null; if (!applyMove(s)) return false; if (st.over) finish(); render({ fresh: true }); return true; },
+  moves: () => (st.moves || []).slice(),
+  notice(t) { note = t; render(); },
+});
+// keep the status line in step with the connection
+let onKey = '';
+setInterval(() => {
+  if (mode !== 'online') return;
+  const k = window.Online.connected + '|' + window.Online.status;
+  if (k !== onKey) { onKey = k; render(); }
+}, 1000);
 </script>
 </body>
 </html>
