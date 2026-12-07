@@ -1452,7 +1452,8 @@
       const [fx,fy] = cellCenter(lastMove.from.r, lastMove.from.c);
       layer.appendChild(animate(svgEl('circle', {cx:fx, cy:fy, r:CELL*0.12, fill:seatColor(lastMove.seat), opacity:0.3}), 'trail', animAge('trail', moveList.length), 400));
       const [tx,ty] = cellCenter(lastMove.mv.pos.r, lastMove.mv.pos.c);
-      layer.appendChild(svgEl('rect', {x:tx-CELL/2, y:ty-CELL/2, width:CELL, height:CELL, rx:8, fill:seatColor(lastMove.seat), opacity:0.12}));
+      layer.appendChild(svgEl('rect', {x:tx-CELL/2, y:ty-CELL/2, width:CELL, height:CELL, rx:8, fill:seatColor(lastMove.seat), opacity:view ? 0.3 : 0.12, stroke: view ? seatColor(lastMove.seat) : 'none', 'stroke-width':3}));
+      if(view){ const [ox,oy] = cellCenter(lastMove.from.r, lastMove.from.c); layer.appendChild(svgEl('rect', {x:ox-CELL/2, y:oy-CELL/2, width:CELL, height:CELL, rx:8, fill:'none', stroke:seatColor(lastMove.seat), 'stroke-width':2, 'stroke-dasharray':'5 4', opacity:0.7})); }
       const la = animAge('land', moveList.length);
       if(la < 550){ const ring = svgEl('circle', {cx:tx, cy:ty, r:CELL*0.36, class:'land', stroke:seatColor(lastMove.seat)}); ring.style.animationDelay = `${300 - la}ms`; layer.appendChild(ring); }
       if(la < 900) puff(tx, ty, 6, CELL*0.5, seatColor(lastMove.seat), 300 - la);
@@ -1617,12 +1618,7 @@
     // the buttons read the globals at click time, so a button built earlier stays correct
     const pw = pendingWall && isMyTurn() ? pendingWall : null;
     if(view){
-      text = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.codes.length}`;
-      add('⏮', () => { stopReplay(); showAt(0); });
-      add('◀', () => { stopReplay(); showAt(view.n - 1); });
-      add(replayTimer ? '⏸' : '▶', () => replayTimer ? stopReplay() && refreshAll() : playReplay(), true);
-      add('▶|', () => { stopReplay(); showAt(view.n + 1); });
-      add('⏭', () => { stopReplay(); showAt(view.codes.length); });
+      { const mv = view.n ? decodeMove(view.codes[view.n - 1]) : null; text = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.codes.length}` + (mv ? ` · ${moveText(mv)}` : ''); }
       add(view.replay ? '닫기' : '최신으로', () => { stopReplay(); exitView(); });
     } else if(asking){
       text = '진행 중인 판을 버리고 새로 시작할까요?';
