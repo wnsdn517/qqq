@@ -593,19 +593,58 @@ function popScale() {
 }
 // design: board palette follows the page scheme (canvas cannot resolve light-dark(), so read it here)
 const BK_PAL = {
-  light: { board: '#e4eaf2', tile: '#fbfcfe', dash: '#111827', ghostOk: 'rgba(0,158,115,.55)', ghostOkLine: '#00654a', ghostNo: 'rgba(30,36,48,.5)', ghostNoLine: '#1f2530' },
-  dark:  { board: '#121823', tile: '#1d2535', dash: '#eef1f6', ghostOk: 'rgba(0,158,115,.6)', ghostOkLine: '#5fd4b0', ghostNo: 'rgba(230,234,242,.35)', ghostNoLine: '#e6eaf2' },
+  light: { board: '#dbe2ec', tile: '#f4f7fb', tileIn: 0.16, rim: 'rgba(255,255,255,.95)', shadow: 'rgba(15,23,42,.42)', dash: '#111827', ghostOk: '#00a37a', ghostNo: '#737d8e', cross: '#ffffff' },
+  dark:  { board: '#111722', tile: '#1b2333', tileIn: 0.55, rim: 'rgba(255,255,255,.07)', shadow: 'rgba(0,0,0,.8)', dash: '#eef1f6', ghostOk: '#1fbf8f', ghostNo: '#5c6577', cross: '#eef1f6' },
 };
 const bkPal = () => { const t = document.documentElement.dataset.theme; return BK_PAL[(t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light']; };
 // design: rounded rect path (plain rect where roundRect is missing)
 function rrect(x, y, w, h, r) { cx.beginPath(); if (cx.roundRect) cx.roundRect(x, y, w, h, Math.max(0, Math.min(r, w / 2, h / 2))); else cx.rect(x, y, w, h); }
-// design: placed piece cell, rounded with a light top edge and a soft shade at the bottom
-function pieceCell(x, y, w, h, r, color) {
-  rrect(x, y, w, h, r); cx.fillStyle = color; cx.fill();
-  const g = cx.createLinearGradient(0, y, 0, y + h);
-  g.addColorStop(0, 'rgba(255,255,255,.30)'); g.addColorStop(.45, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(0,0,0,.20)');
+// design: per-colour shades for the raised look (lit top face, darker side face, highlight), cached
+const SHADE = {};
+function shadeOf(hex) {
+  if (SHADE[hex]) return SHADE[hex];
+  const n = parseInt(hex.slice(1), 16), c = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const mix = (t, k) => c.map(v => Math.round(v + (k - v) * t));
+  const rgb = a => 'rgb(' + a[0] + ',' + a[1] + ',' + a[2] + ')';
+  return (SHADE[hex] = { base: rgb(c), hi: rgb(mix(0.30, 255)), side: rgb(mix(0.45, 0)) });
+}
+// design: pressed-in empty tile: darker top-left inner shade and a light lower rim
+function pressedTile(x, y, w, h, r, P) {
+  rrect(x, y, w, h, r); cx.fillStyle = P.tile; cx.fill();
+  const g = cx.createLinearGradient(0, y, 0, y + h * 0.55);
+  g.addColorStop(0, 'rgba(0,0,0,' + P.tileIn + ')'); g.addColorStop(1, 'rgba(0,0,0,0)');
   cx.fillStyle = g; cx.fill();
-  cx.strokeStyle = 'rgba(0,0,0,.16)'; cx.lineWidth = dpr; cx.stroke();
+  cx.strokeStyle = P.rim; cx.lineWidth = dpr; cx.stroke();
+}
+// design: raised block. side face = thickness (t, device px) under the top face, contact shadow on the board,
+// bevel highlight on the top/left edges and a specular spot. lift = hovering piece (bigger, softer shadow)
+function raisedCell(x, y, w, h, r, hex, t, P, lift) {
+  const S = shadeOf(hex);
+  cx.save();
+  cx.shadowColor = P.shadow;
+  cx.shadowBlur = lift ? t * 3 : t * 1.2;
+  cx.shadowOffsetX = lift ? t * 0.7 : t * 0.2;
+  cx.shadowOffsetY = lift ? t * 2.6 : t * 0.7;
+  rrect(x, y + t, w, h, r); cx.fillStyle = S.side; cx.fill();
+  cx.restore();
+  rrect(x, y + t, w, h, r); cx.fillStyle = S.side; cx.fill();
+  const g = cx.createLinearGradient(x, y, x + w, y + h);
+  g.addColorStop(0, S.hi); g.addColorStop(0.5, S.base); g.addColorStop(1, S.base);
+  rrect(x, y, w, h, r); cx.fillStyle = g; cx.fill();
+  cx.save();
+  rrect(x, y, w, h, r); cx.clip();
+  const lw = Math.max(1.5 * dpr, t * 0.45);
+  cx.strokeStyle = 'rgba(255,255,255,.6)'; cx.lineWidth = lw;
+  cx.beginPath();
+  cx.moveTo(x + r, y + lw / 2); cx.lineTo(x + w - r * 0.5, y + lw / 2);
+  cx.moveTo(x + lw / 2, y + r); cx.lineTo(x + lw / 2, y + h - r * 0.5);
+  cx.stroke();
+  const sx = x + w * 0.34, sy = y + h * 0.28, sr = Math.max(w, h) * 0.5;
+  const sp = cx.createRadialGradient(sx, sy, 0, sx, sy, sr);
+  sp.addColorStop(0, 'rgba(255,255,255,.5)'); sp.addColorStop(1, 'rgba(255,255,255,0)');
+  cx.fillStyle = sp; cx.fillRect(x, y, w, h);
+  cx.restore();
+  rrect(x, y, w, h, r); cx.strokeStyle = 'rgba(0,0,0,.2)'; cx.lineWidth = dpr; cx.stroke();
 }
 function draw() {
   const W = cv.width, P = bkPal();
@@ -617,16 +656,15 @@ function draw() {
   const ps = popScale();
   const tIns = cs * 0.07, tR = cs * 0.2;   // design: tile inset (the gap between cells) and corner radius
   // empty tiles: the board colour shows through the gaps, so the grid is implied
-  cx.fillStyle = P.tile;
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
-    rrect(c * cs + tIns, r * cs + tIns, cs - 2 * tIns, cs - 2 * tIns, tR); cx.fill();
+    pressedTile(c * cs + tIns, r * cs + tIns, cs - 2 * tIns, cs - 2 * tIns, tR, P);
   }
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
     const k = r * N + c, v = st.board[k], x = c * cs, y = r * cs;
     if (!v) continue;
     let ins = tIns;
     if (pop && pop.cells.some(([rr, cc]) => rr === r && cc === c)) ins += cs * 0.4 * (1 - ps);
-    pieceCell(x + ins, y + ins, cs - 2 * ins, cs - 2 * ins, cs * 0.2, PCOL[v - 1]);
+    raisedCell(x + ins, y + ins, cs - 2 * ins, cs - 2 * ins, cs * 0.2, PCOL[v - 1], cs * 0.09, P, false);
   }
   // start cells not yet covered
   for (let p = 0; p < st.np; p++) {
@@ -662,14 +700,13 @@ function draw() {
       if (r < 0 || c < 0 || r >= N || c >= N) continue;
       // design: legal = teal fill; illegal = grey fill with a cross, so the state does not rely on colour alone
       const x = c * cs, y = r * cs;
-      rrect(x + tIns, y + tIns, cs - 2 * tIns, cs - 2 * tIns, tR);
-      cx.fillStyle = ghost.legal ? P.ghostOk : P.ghostNo; cx.fill();
-      cx.strokeStyle = ghost.legal ? P.ghostOkLine : P.ghostNoLine; cx.lineWidth = 2 * dpr; cx.stroke();
+      // design: the preview hovers above the board (raised, with a lifted shadow)
+      raisedCell(x + tIns, y + tIns, cs - 2 * tIns, cs - 2 * tIns, tR, ghost.legal ? P.ghostOk : P.ghostNo, cs * 0.12, P, true);
       if (!ghost.legal) {
         cx.beginPath();
         cx.moveTo(x + cs * .32, y + cs * .32); cx.lineTo(x + cs * .68, y + cs * .68);
         cx.moveTo(x + cs * .68, y + cs * .32); cx.lineTo(x + cs * .32, y + cs * .68);
-        cx.stroke();
+        cx.strokeStyle = P.cross; cx.lineWidth = 2.2 * dpr; cx.lineCap = 'round'; cx.stroke();
       }
     }
   }
