@@ -355,7 +355,25 @@ function ENGINE() {
     }
     return { move: best, score: bestV, depth: reached, nodes: ctx.nodes };
   }
-  return { CARDS, N, SQ, WIN, hi, enemyTemple, enc, dec, deal, targets, gen, options, codeOf, apply, attacked, evalFor, count, search };
+  // online check (adapter.sides): replay a whole list on a scratch state. list[0] = { seed } (the deal, chosen by one side
+  // and sent as the first entry), then move codes. Returns the side that made each entry (0 for the seed entry), or null
+  // when an entry is malformed or illegal for the side to move (its hand, card rotation, board rules, or the game is over).
+  function sides(list) {
+    if (!Array.isArray(list)) return null;
+    if (!list.length) return [];
+    const h = list[0];
+    if (!h || typeof h !== 'object' || Object.keys(h).length !== 1 || !Number.isInteger(h.seed) || h.seed < 0 || h.seed > 999999) return null;
+    let s = deal(h.seed);
+    const out = [0];
+    for (let i = 1; i < list.length; i++) {
+      const code = list[i];
+      if (s.w || !Number.isInteger(code) || !options(s).includes(code)) return null;
+      out.push(s.t);
+      s = apply(s, code);
+    }
+    return out;
+  }
+  return { CARDS, N, SQ, WIN, hi, enemyTemple, enc, dec, deal, targets, gen, options, codeOf, apply, attacked, evalFor, count, search, sides };
 }
 // ENGINE-END
 const E = ENGINE();
@@ -382,6 +400,8 @@ let st = E.deal(1), seed = 1, log = [], view = null, started = false, gameStart 
 let selSlot = -1, selSq = -1, preview = -1, passPick = -1, notice = '', aiInfo = '', thinking = false, asking = null;
 let lastMove = null, ghost = null, ghostT = 0, endWhy = '';
 let reqId = 0, aiTimer = 0, onAiReply = () => {}, worker = null;
+// online (online.js): oseed = the deal seed sent as the first list entry (null = no game yet); remote = applying the other side's move
+let oseed = null, remote = false, loading = false, savedColor = humanColor;
 
 // ---------- AI worker: built from the engine source so the page never blocks ----------
 function makeWorker() {
@@ -427,11 +447,11 @@ function applyAi(r) {
 function advance(fresh) { if (mode === 'ai' && st.t !== humanColor && !st.w) setTimeout(requestAi, fresh ? 350 : 0); }
 
 // ---------- rules flow ----------
-const bottomSide = () => (mode === 'ai' ? humanColor : 1);   // the side whose cards sit below the board
+const bottomSide = () => (mode === 'ai' || mode === 'online' ? humanColor : 1);   // the side whose cards sit below the board
 const flipped = () => bottomSide() === -1;                    // your pieces always start at the bottom
 const colorName = c => (c === 1 ? '청' : '홍');
 const displayed = () => (view ? view.st : st);
-const canPlay = () => started && !view && !st.w && !thinking && (mode === 'local' || st.t === humanColor);
+const canPlay = () => started && !view && !st.w && !thinking && (mode === 'local' || st.t === humanColor) && (mode !== 'online' || !!window.Online?.connected);
 const noMoves = () => E.gen(st, st.t).length === 0;
 const sqName = i => 'abcde'[i % N] + (N - ((i / N) | 0));
 const moveLabel = e => (e.f < 0 ? '교환' : sqName(e.f) + '-' + sqName(e.t));
@@ -486,7 +506,7 @@ function doMove(code) {
   if (!started || st.w) return;
   const [slot, f, t] = E.dec(code), p = st.t, c = st.h[hi(p)][slot];
   const cap = f >= 0 ? st.b[t] : 0;
-  log.push({ c, f, t, p });
+  log.push({ c, f, t, p, k: code });
   lastMove = f >= 0 ? [f, t] : null;
   st = E.apply(st, code);
   selSlot = selSq = preview = passPick = -1; notice = ''; aiInfo = '';
@@ -494,8 +514,9 @@ function doMove(code) {
     ghost = { sq: t, v: cap }; clearTimeout(ghostT);
     ghostT = setTimeout(() => { ghost = null; renderBoard(); }, 150);
   }
-  if (st.w) { endWhy = Math.abs(cap) === 2 ? 'capture' : 'temple'; saveRecord(); }
-  renderAll(f >= 0 ? { t } : null);
+  if (st.w) { endWhy = Math.abs(cap) === 2 ? 'capture' : 'temple'; if (!loading) saveRecord(); }
+  renderAll(f >= 0 && !loading ? { t } : null);
+  if (mode === 'online' && !remote) Online.sent(code);   // our own move goes to the other side
   if (!st.w) advance();
 }
 
@@ -674,7 +695,7 @@ function updateBars() {
     bar.className = 'seat-bar' + (active ? ' active' : '') + (st.w && st.w === c && !view ? ' won' : '');
     $('cnt' + key).textContent = E.count(D.b, c);
     $('sh' + key).className = 'sh ' + (c === 1 ? 'b' : 'r');
-    $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : '나';
+    $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : mode === 'online' && c !== humanColor ? '상대' : '나';
     const sub = $('sub' + key); sub.hidden = !isAi; sub.textContent = isAi ? LEVEL_NAME[level] : '';
     let s = '';
     if (st.w && st.w === c && !view) s = '승리';
@@ -700,15 +721,17 @@ function updateStatus() {
     return;
   }
   if (st.w) {
-    const who = mode === 'ai' ? (st.w === humanColor ? '이겼어요! ' : 'AI 승리 · ') : `${colorName(st.w)} 승리 · `;
-    t.textContent = who + (endWhy === 'capture' ? '상대 대장을 잡음' : '대장이 상대 신전에 도착');
-    addBtn(b, '다시 하기', newGame, true);
+    const who = mode === 'ai' ? (st.w === humanColor ? '이겼어요! ' : 'AI 승리 · ') : mode === 'online' ? (st.w === humanColor ? '이겼어요! ' : '상대 승리 · ') : `${colorName(st.w)} 승리 · `;
+    t.textContent = who + (endWhy === 'capture' ? '상대 대장을 잡음' : '대장이 상대 신전에 도착') + (mode === 'online' && notice ? ' · ' + notice : '');
+    addBtn(b, mode === 'online' ? '새 게임' : '다시 하기', mode === 'online' ? () => Online.requestRematch() : newGame, true);
     return;
   }
+  if (mode === 'online' && !window.Online?.connected) { t.textContent = window.Online?.status || '방을 만들거나 코드로 참가하세요'; return; }
   if (!started) { t.textContent = ''; return; }
   // one-off messages pop up as a toast (fx.js); the turn line stays in the status slot, the guidance in the seat bar
   if (notice) { t.textContent = notice; return; }
   if (mode === 'ai') t.textContent = st.t === humanColor ? '내 차례' : 'AI 차례';
+  else if (mode === 'online') t.textContent = st.t === humanColor ? '내 차례' : '상대 차례';
   else t.textContent = `${colorName(st.t)} 차례`;
 }
 // what the side to move can do next (shown in its seat bar)
@@ -735,7 +758,7 @@ function renderMoves() {
 }
 function renderAll(anim) {
   renderBoard(anim || null); renderCards(); updateBars(); updateStatus(); renderMoves();
-  $('undoBtn').disabled = !!(view && view.replay) || !log.length;
+  $('undoBtn').disabled = mode === 'online' || !!(view && view.replay) || !log.length;
   $('levelStat').textContent = mode === 'ai' ? Stats.levelLine('swordcards', level) : '';
 }
 
@@ -748,10 +771,12 @@ svg.addEventListener('click', e => {
   onSquare(sqAt(c, rr));
 });
 $('undoBtn').onclick = undo;
-$('newBtn').onclick = () => askNew();
+// online: 무르기 is run by online.js (it asks the other side), so the page's own handler stays out of it
+$('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
+$('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
 $('startBtn').onclick = startNew;
 // a mode change only picks which settings show: the game starts with 시작
-function setMode(m) { if (m === mode) return; askNew(() => { mode = m; store.set('mode', m); syncControls(); toSetup(); }); }
+function setMode(m) { if (m === mode || mode === 'online') return; askNew(() => { mode = m; store.set('mode', m); syncControls(); toSetup(); }); }
 $('tabAi').onclick = () => setMode('ai');
 $('tabLocal').onclick = () => setMode('local');
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); renderAll(); };
@@ -760,8 +785,12 @@ $('colorSeg').onclick = e => {
   humanColor = v; store.set('color', v); syncControls();
 };
 function syncControls() {
-  $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
+  const on = mode === 'online';
+  $('tabAi').setAttribute('aria-selected', !on && mode === 'ai'); $('tabLocal').setAttribute('aria-selected', !on && mode === 'local');
   $('levelRow').hidden = $('colorRow').hidden = mode !== 'ai';
+  $('seedRow').hidden = on;          // online: the deal comes from the room
+  $('startBtn').hidden = on;         // online: the lobby is the setup
+  $('undoBtn').disabled = on;
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
   for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanColor);
 }
@@ -781,6 +810,65 @@ syncControls();
 renderRecords();
 renderAll();
 openFromHash();
+</script>
+<script src="../online.js"></script>
+<script>
+// ---------- online (online.js) ----------
+// The move list is [ { seed }, code, code, ... ]: the colour-1 side picks the deal seed (crypto random, via Online.fair) and
+// sends it as the first entry; every later entry is a move code. E.sides() replays the list, so the list alone fixes the deal.
+function startOnline(sd) {
+  cancelAi(); view = null; asking = null; log = []; oseed = sd;
+  if (sd !== null) seed = sd;
+  selSlot = selSq = preview = passPick = -1; notice = ''; aiInfo = ''; lastMove = null; endWhy = ''; ghost = null;
+  if (sd === null) { toSetup(); return; }
+  started = true; st = E.deal(sd); gameStart = Date.now();
+  document.body.classList.remove('setup');
+  renderAll();
+}
+// one move from the other side (or the deal entry handled by play()): true if it was legal and applied
+function applyRemote(code) {
+  if (!started || st.w || !Number.isInteger(code) || !E.options(st).includes(code)) return false;
+  remote = true;
+  try { doMove(code); } finally { remote = false; }
+  return true;
+}
+Online.mount({
+  id: 'swordcards', colors: [1, -1], colorName,
+  turn: () => (started && !st.w ? st.t : null),
+  enter(c, lobby) {
+    if (mode !== 'online') savedColor = humanColor;
+    mode = 'online'; humanColor = c; syncControls();
+    if (lobby || c !== 1) { startOnline(null); return; }   // waiting: the colour-1 side deals and sends the seed
+    startOnline(parseInt(Online.fair.seed().seed.slice(0, 8), 16) % 1000000);
+    Online.sent({ seed: oseed });
+  },
+  leave() { mode = 'ai'; humanColor = savedColor; syncControls(); startOnline(null); },
+  load(ms) {
+    if (!Array.isArray(ms)) return;
+    // undo back to the start (or an empty list while our own fresh seed is not echoed yet): keep the deal, drop the moves
+    if (!ms.length && oseed !== null) { startOnline(oseed); return; }
+    const d = ms[0];
+    loading = true;
+    try {
+      startOnline(d && typeof d === 'object' && Number.isInteger(d.seed) ? d.seed : null);
+      if (started) for (const code of ms.slice(1)) if (!applyRemote(code)) break;
+    } finally { loading = false; }
+  },
+  play(m) {
+    exitView();
+    if (m && typeof m === 'object') {                     // the deal entry: only as the first entry of an empty list
+      if (oseed !== null || log.length || !Number.isInteger(m.seed)) return false;
+      startOnline(m.seed);
+      return true;
+    }
+    return applyRemote(m);
+  },
+  moves: () => (oseed !== null ? [{ seed: oseed }] : []).concat(log.map(e => e.k)),
+  sides: list => E.sides(list),
+  notice(t) { notice = t; renderAll(); },
+});
+// keep the status line in step with the connection (not while a history view is open: its buttons must stay clickable)
+setInterval(() => { if (mode === 'online' && !view) updateStatus(); }, 1000);
 </script>
 </body>
 </html>
