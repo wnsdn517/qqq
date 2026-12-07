@@ -1,0 +1,722 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>암호 타일</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<!-- this page's English strings live in davinci.en.json: until i18n.js reads data-dict itself, merge them into the en.json response -->
+<script>(() => {
+  const f = window.fetch;
+  window.fetch = function (u, o) {
+    const s = String((u && u.url) || u);
+    if (!/\/en\.json(\?|#|$)/.test(s)) return f.apply(this, arguments);
+    return Promise.all([f.call(this, u, o), f.call(this, new URL('davinci.en.json', s)).catch(() => null)]).then(async ([a, b]) => {
+      if (!b || !b.ok) return a;
+      try { return new Response(JSON.stringify({ ...(await a.json()), ...(await b.json()) }), { headers: { 'Content-Type': 'application/json' } }); } catch { return a; }
+    });
+  };
+})();</script>
+<script src="../i18n.js" data-dict="davinci"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23324a6e'/%3E%3Crect x='10' y='18' width='22' height='30' rx='4' fill='%231d2029'/%3E%3Crect x='32' y='16' width='22' height='30' rx='4' fill='%23fbfaf6' stroke='%231d2029' stroke-width='2'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+.game { --tw: 36px; --otw: 24px; }
+body.setup .game { display: none; }
+
+.opps { display: flex; flex-direction: column; gap: 6px; }
+.orow { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.orow.out { opacity: .55; }
+.oname { width: 74px; flex: none; font-size: var(--fs-sm); line-height: 1.25; }
+.oname b { display: block; font-weight: 800; }
+.oname span { font-size: var(--fs-xs); color: var(--dim); }
+.otiles { display: flex; gap: 3px; min-width: 0; overflow: hidden; --t: var(--otw); }
+
+/* one tile face; --t is its width */
+.tl {
+  --t: 28px; flex: none; width: var(--t); height: calc(var(--t) * 1.42); padding: 0; margin: 0;
+  border: 2px solid transparent; border-radius: calc(var(--t) * .2); position: relative;
+  display: inline-flex; align-items: center; justify-content: center;
+  font: 800 calc(var(--t) * .5) / 1 var(--font); font-variant-numeric: tabular-nums;
+  -webkit-tap-highlight-color: transparent; box-sizing: border-box;
+}
+.tl.k { background: #1d2029; color: #fff; border-color: #07080b; }
+.tl.w { background: #fbfaf6; color: #1d2029; border-color: #1d2029; }
+.tl.jk { font-size: calc(var(--t) * .62); }
+.tl.hid { background: var(--surface-2); border-color: var(--line-strong); color: var(--dim); }
+.tl.hid .mk { width: 22%; height: 22%; border-radius: 50%; background: currentColor; opacity: .22; }
+.tl.rev { box-shadow: inset 0 -4px 0 var(--p2); }
+.tl.tgt { outline: 2px solid var(--p1); outline-offset: 2px; }
+button.tl { cursor: pointer; }
+button.tl:disabled { cursor: default; }
+button.tl:not(:disabled):focus-visible { outline: 2px solid var(--p1); outline-offset: 2px; }
+.tl.in { animation: tin .15s var(--ease-out) both; }
+@keyframes tin { from { opacity: 0; transform: translateY(-3px); } }
+
+.mid {
+  position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  min-height: 92px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface);
+}
+.mid.pick { min-height: 236px; }
+.pile { display: flex; align-items: center; gap: 10px; font-size: var(--fs-sm); color: var(--dim); font-variant-numeric: tabular-nums; }
+.stack { position: relative; width: 26px; height: 36px; flex: none; }
+.stack i { position: absolute; inset: 0; border-radius: 5px; background: var(--surface-2); border: 1px solid var(--line-strong); }
+.stack i:nth-child(2) { transform: translate(3px, -2px); }
+.stack i:nth-child(3) { transform: translate(6px, -4px); }
+.drawbox { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--dim); min-width: 0; }
+#drawnSlot .tl { --t: 40px; }
+
+.picker {
+  position: absolute; left: 8px; right: 8px; top: 8px; z-index: 3; padding: 8px; display: flex; flex-direction: column; gap: 6px;
+  border: 1px solid var(--line-strong); border-radius: var(--r-md); box-shadow: var(--shadow-lg);
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+}
+.picker[hidden] { display: none; }
+.pcap { font-size: var(--fs-xs); color: var(--dim); font-weight: 600; }
+.prow { display: grid; grid-template-columns: 34px repeat(12, minmax(0, 1fr)); gap: 3px; align-items: center; }
+.prow.dash { grid-template-columns: 34px repeat(13, minmax(0, 1fr)); }
+.prow > span { font-size: 11px; color: var(--dim); }
+.cell {
+  height: 26px; min-width: 0; padding: 0; border-radius: 6px; font: 700 12px / 1 var(--font); cursor: pointer;
+  border: 2px solid transparent; font-variant-numeric: tabular-nums; -webkit-tap-highlight-color: transparent;
+}
+.cell.k { background: #1d2029; color: #fff; border-color: #07080b; }
+.cell.w { background: #fbfaf6; color: #1d2029; border-color: #1d2029; }
+.cell[aria-pressed="true"] { outline: 2px solid var(--p1); outline-offset: 1px; }
+.pact { display: flex; gap: 8px; justify-content: flex-end; }
+.pact .btn { min-height: 36px; padding: 0 12px; }
+
+.dv-log { font-size: var(--fs-sm); color: var(--dim); min-height: 1.4em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.me { display: flex; flex-direction: column; gap: 6px; }
+.mname { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; }
+.mtiles { display: flex; align-items: flex-end; gap: 3px; min-height: calc(var(--tw) * 1.42 + 6px); --t: var(--tw); overflow: hidden; }
+.gap {
+  flex: none; width: 14px; height: calc(var(--tw) * 1.42); padding: 0; margin: 0; border: 0; background: none; cursor: pointer; position: relative;
+  -webkit-tap-highlight-color: transparent;
+}
+.gap::after { content: ''; position: absolute; left: 6px; top: 8%; bottom: 8%; width: 2px; border-radius: 2px; background: var(--p1); }
+.gap:focus-visible { outline: 2px solid var(--p1); outline-offset: 1px; }
+
+.help p { font-size: var(--fs-sm); line-height: 1.55; margin: 0 0 8px; }
+@media (prefers-reduced-motion: reduce) { .tl.in { animation: none; } }
+</style>
+</head>
+<body class="setup">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#324a6e"/><rect x="10" y="18" width="22" height="30" rx="4" fill="#1d2029"/><rect x="32" y="16" width="22" height="30" rx="4" fill="#fbfaf6" stroke="#1d2029" stroke-width="2"/></svg></a>
+    <h1>암호 타일</h1>
+  </header>
+
+  <div class="game" id="game">
+    <div class="opps" id="opps"></div>
+    <div class="mid" id="mid">
+      <div class="pile"><span class="stack" aria-hidden="true"><i></i><i></i><i></i></span><span id="pileTxt"></span></div>
+      <div class="drawbox"><span id="drawLbl"></span><span id="drawnSlot"></span></div>
+      <div class="picker" id="picker" hidden>
+        <div class="pcap" id="pcap"></div>
+        <div class="prow" id="prowB"><span>검은</span></div>
+        <div class="prow" id="prowW"><span>흰</span></div>
+        <div class="pact" id="pact"></div>
+      </div>
+    </div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+    <div class="dv-log" id="logLine" aria-live="polite"></div>
+    <div class="me">
+      <div class="mname" id="mname"></div>
+      <div class="mtiles" id="mtiles" aria-label="내 패"></div>
+    </div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only"><button class="btn grow" id="newBtn">새 게임</button></div>
+      <div class="row setup-only"><span class="lbl">상대</span>
+        <div class="seg" id="aiSeg"><button data-v="1">1명</button><button data-v="2">2명</button><button data-v="3">3명</button></div></div>
+      <div class="row setup-only"><span class="lbl">조커</span>
+        <div class="seg" id="jokerSeg"><button data-v="0">끔</button><button data-v="1">켬</button></div></div>
+      <div class="row setup-only" id="levelRow" style="flex-wrap:wrap"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
+    </section>
+    <section class="panel moves" aria-label="진행 기록">
+      <div class="moves-head"><h3>진행 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
+      <p>검은 패와 흰 패, 숫자 0부터 11까지 있어요. 패는 숫자 순서대로 놓이고, 같은 숫자면 검은 패가 왼쪽이에요.</p>
+      <p>내 차례에는 먼저 패를 한 장 뽑아요. 뽑은 패는 나만 봐요. 그다음 상대의 숨은 패 하나를 골라 색과 숫자를 맞혀요. 한 턴에 최소 한 번은 맞혀야 해요.</p>
+      <p>맞히면 그 패가 공개돼요. 계속 맞히거나 멈출 수 있어요. 멈추면 뽑은 패를 숨긴 채 내 줄에 넣어요.</p>
+      <p>틀리면 턴이 끝나고, 뽑은 패를 공개한 채 내 줄에 넣어요.</p>
+      <p>뽑을 패가 없으면 뽑기는 건너뛰고 맞히기만 해요. 이때 틀리면 내 숨은 패 하나를 골라 공개해야 해요.</p>
+      <p>조커 '-'는 숫자가 없어서 순서에 상관없이 어디에든 놓을 수 있어요. 넣을 때 자리를 골라요. 기본은 끔이에요.</p>
+      <p>숨은 패가 한 명에게만 남으면 그 사람이 이겨요.</p>
+      <p>규칙 해석: 처음 나눠 주는 패는 2명과 3명일 때 4장, 4명일 때 3장이에요. 자료마다 달라서 3명은 4장으로 골랐어요. 처음 나눠 준 조커는 무작위 자리에 놓여요.</p>
+      <p>AI는 공개된 패, 패의 순서, 틀린 추측만 보고 확률을 계산해요. 상대의 숨은 패는 볼 수 없어요. 쉬움은 거의 무작위로 추측하고, 보통은 확률이 높을 때만 계속하고, 어려움은 기대값을 따져 멈춰요.</p>
+    </details>
+  </aside>
+</div>
+
+<script>
+/* BEGIN ENGINE */
+// Rules and AI only: no DOM, no timers. rand() supplies randomness (tests pass a seeded one).
+// A tile is { uid, col, num, rev }: col 0 = black, 1 = white; num 0..11, or -1 for the joker '-'.
+// uid is an opaque handle from a shuffled list. It carries nothing about the face.
+// A value (what a guess names) is col * 13 + num, with the joker at num 12 of its colour: 0..25.
+const vidOf = (col, num) => col * 13 + (num < 0 ? 12 : num);
+const vcolOf = v => (v >= 13 ? 1 : 0);
+const vnumOf = v => (v % 13 === 12 ? -1 : v % 13);
+const vkeyOf = v => vnumOf(v) * 2 + vcolOf(v);   // order of numbered tiles: black before white on a tie
+
+function DavinciGame(rand) {
+  const S = { n: 2, dash: false, hands: [], pile: [], drawn: null, pend: null, turn: 0, phase: 'idle', wrong: [], winner: -1, turns: 0 };
+  const isNum = t => t.num >= 0;
+  const keyOf = t => t.num * 2 + t.col;
+  const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const alive = p => S.hands[p].some(t => !t.rev);
+  const aliveCount = () => S.hands.reduce((c, _, p) => c + (alive(p) ? 1 : 0), 0);
+  const nextAlive = p => { for (let i = 1; i <= S.n; i++) { const q = (p + i) % S.n; if (alive(q)) return q; } return p; };
+  const locate = uid => { for (let p = 0; p < S.n; p++) { const i = S.hands[p].findIndex(t => t.uid === uid); if (i >= 0) return { p, i, t: S.hands[p][i] }; } return null; };
+
+  // 2 and 3 players get 4 tiles each, 4 players get 3 (the sources disagree on 3 players; see the help text)
+  function start(cfg) {
+    S.n = cfg.n; S.dash = !!cfg.dash;
+    const deck = [];
+    for (let col = 0; col < 2; col++) {
+      for (let num = 0; num < 12; num++) deck.push({ col, num, rev: false });
+      if (S.dash) deck.push({ col, num: -1, rev: false });
+    }
+    shuffle(deck);
+    const uids = shuffle(deck.map((_, i) => i + 1));
+    deck.forEach((t, i) => { t.uid = uids[i]; });
+    const per = S.n === 4 ? 3 : 4;
+    S.hands = Array.from({ length: S.n }, () => []);
+    for (let i = 0; i < per * S.n; i++) S.hands[i % S.n].push(deck[i]);
+    S.pile = deck.slice(per * S.n);
+    for (const h of S.hands) {
+      const nums = h.filter(isNum).sort((a, b) => keyOf(a) - keyOf(b));
+      const jokers = h.filter(t => !isNum(t));
+      h.length = 0; h.push(...nums);
+      for (const j of jokers) h.splice(Math.floor(rand() * (h.length + 1)), 0, j);   // a dealt joker takes a random gap
+    }
+    Object.assign(S, { drawn: null, pend: null, turn: 0, wrong: [], winner: -1, turns: 0, phase: 'idle' });
+    startTurn();
+  }
+  function startTurn() {
+    S.drawn = S.pile.length ? S.pile.pop() : null;   // an empty pile skips the draw, the guess still happens
+    S.phase = 'guess';
+    S.turns++;
+  }
+  function over() { S.phase = 'over'; S.drawn = null; S.pend = null; S.winner = S.hands.findIndex((_, p) => alive(p)); }
+  function endTurn() {
+    S.drawn = null; S.pend = null;
+    if (aliveCount() <= 1) { over(); return; }
+    S.turn = nextAlive(S.turn);
+    startTurn();
+  }
+  // numbers go to their sorted place (equal numbers: black first); a joker goes to the gap the owner chose
+  function insertAt(p, t, rev, gap) {
+    t.rev = rev;
+    const h = S.hands[p];
+    let i = gap;
+    if (isNum(t)) { i = h.findIndex(x => isNum(x) && keyOf(x) > keyOf(t)); if (i < 0) i = h.length; }
+    h.splice(i, 0, t);
+  }
+  // put the drawn tile in the hand; a numbered tile goes in now, a joker waits for place()
+  function settle(rev) {
+    const t = S.drawn;
+    if (!isNum(t)) { S.pend = { tile: t, rev }; S.drawn = null; S.phase = 'slot'; return; }
+    insertAt(S.turn, t, rev, 0);
+    endTurn();
+  }
+  function place(gap) {
+    if (S.phase !== 'slot') throw new Error('nothing to place');
+    if (!(Number.isInteger(gap) && gap >= 0 && gap <= S.hands[S.turn].length)) throw new Error('bad gap');
+    insertAt(S.turn, S.pend.tile, S.pend.rev, gap);
+    endTurn();
+  }
+  // name a hidden tile of another player: the colour and the number
+  function guess(uid, col, num) {
+    if (S.phase !== 'guess' && S.phase !== 'again') throw new Error('no guess now');
+    if (!(col === 0 || col === 1) || !Number.isInteger(num) || num < -1 || num > 11 || (num < 0 && !S.dash)) throw new Error('bad value');
+    const at = locate(uid);
+    if (!at || at.p === S.turn || at.t.rev) throw new Error('bad target');
+    const r = { seat: at.p, uid, col, num, hit: at.t.col === col && at.t.num === num };
+    if (r.hit) {
+      at.t.rev = true;
+      r.out = !alive(at.p);
+      if (aliveCount() <= 1) over(); else S.phase = 'again';
+      return r;
+    }
+    r.drawn = S.drawn ? { col: S.drawn.col, num: S.drawn.num } : null;
+    r.forced = !S.drawn;
+    S.wrong.push({ uid, col, num });
+    if (S.drawn) { S.drawn.rev = true; settle(true); } else S.phase = 'forced';
+    return r;
+  }
+  // after a hit: keep the drawn tile hidden and end the turn
+  function stop() {
+    if (S.phase !== 'again') throw new Error('cannot stop now');
+    if (S.drawn) settle(false); else endTurn();
+  }
+  // no drawn tile and a wrong guess: the guesser shows one of its own hidden tiles
+  function reveal(uid) {
+    if (S.phase !== 'forced') throw new Error('no reveal now');
+    const at = locate(uid);
+    if (!at || at.p !== S.turn || at.t.rev) throw new Error('bad tile');
+    at.t.rev = true;
+    endTurn();
+    return { uid, col: at.t.col, num: at.t.num };
+  }
+  // what seat p may know: its own tiles, every revealed tile, the pile size, the wrong guesses and its own drawn tile.
+  // Hidden tiles of others carry only uid and hidden: true.
+  function view(p) {
+    const pend = S.turn === p && S.pend ? S.pend.tile : null;
+    return {
+      seat: p, n: S.n, dash: S.dash, pile: S.pile.length, turn: S.turn, phase: S.phase, winner: S.winner,
+      drawing: S.drawn !== null,
+      drawn: S.turn === p && S.drawn ? { col: S.drawn.col, num: S.drawn.num } : null,
+      pending: pend ? { col: pend.col, num: pend.num } : null,
+      hands: S.hands.map((h, q) => h.map(t => (q === p || t.rev) ? { uid: t.uid, hidden: !t.rev, col: t.col, num: t.num } : { uid: t.uid, hidden: true })),
+      wrong: S.wrong.map(w => ({ uid: w.uid, col: w.col, num: w.num })),
+    };
+  }
+  return { state: S, start, guess, stop, place, reveal, view, alive, aliveCount };
+}
+
+// ---------- AI: decides from view(seat) only; it never sees the engine ----------
+// Posterior over the hidden tiles of the other players. The unknown identities are assigned to the hidden slots
+// one to one (the rest stay in the pile). A consistent assignment obeys: the numbered tiles of a hand ascend (jokers
+// ignored, equal numbers black first), and a wrong guess excludes its value for its tile. Every consistent assignment
+// is equally likely (the deal is uniform and the public facts are the only evidence), so the posterior is the
+// frequency over a Metropolis chain whose stationary law is uniform on consistent assignments. The chain starts
+// from a backtracking solution; a move swaps the values of two slots or swaps a slot with a pile identity and is
+// kept only when the result stays consistent (the proposal is symmetric).
+function aiPosterior(V, N, rand) {
+  const known = new Set();
+  V.hands.forEach((h, q) => h.forEach(t => { if (q === V.seat || !t.hidden) known.add(vidOf(t.col, t.num)); }));
+  if (V.drawn) known.add(vidOf(V.drawn.col, V.drawn.num));
+  if (V.pending) known.add(vidOf(V.pending.col, V.pending.num));
+  const all = [];
+  for (let col = 0; col < 2; col++) { for (let num = 0; num < 12; num++) all.push(vidOf(col, num)); if (V.dash) all.push(vidOf(col, -1)); }
+  const pool = all.filter(v => !known.has(v));
+  // one list per hand: known values (>= 0) or -1 for a hidden slot, which is named by its index in slots
+  const slots = [];
+  const items = V.hands.map((h, q) => h.map((t, i) => {
+    if (q !== V.seat && t.hidden) { slots.push({ uid: t.uid, q, i }); return { slot: slots.length - 1 }; }
+    return { v: vidOf(t.col, t.num) };
+  }));
+  const K = slots.length;
+  if (!K) return null;
+  const excl = slots.map(s => V.wrong.filter(w => w.uid === s.uid).map(w => vidOf(w.col, w.num)));
+  const asg = new Array(K).fill(-1);
+  const valueAt = it => (it.slot !== undefined ? asg[it.slot] : it.v);
+  // a hand is consistent when its numbered values ascend strictly
+  const handOk = h => {
+    let prev = -1;
+    for (const it of items[h]) {
+      const v = valueAt(it);
+      if (v < 0 || vnumOf(v) < 0) continue;
+      const k = vkeyOf(v);
+      if (k <= prev) return false;
+      prev = k;
+    }
+    return true;
+  };
+  const handOf = slots.map(s => s.q);
+  // 1. a consistent start: depth-first over the slots in order, with a node budget
+  let budget = 20000;
+  const used = new Set();
+  function dfs(k) {
+    if (k === K) return true;
+    if (--budget < 0) return false;
+    const opts = pool.filter(v => !used.has(v) && !excl[k].includes(v));
+    for (let i = opts.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [opts[i], opts[j]] = [opts[j], opts[i]]; }
+    for (const v of opts) {
+      asg[k] = v;
+      if (handOk(handOf[k])) {
+        used.add(v);
+        if (dfs(k + 1)) return true;
+        used.delete(v);
+      }
+    }
+    asg[k] = -1;
+    return false;
+  }
+  if (!dfs(0)) return null;
+  // 2. the chain: a proposal sets slot k to a pool value v; a swap moves the value v's old holder to k's old value
+  const cnt = slots.map(() => new Float64Array(26));
+  const burn = 40 * K, thin = Math.max(2, K), total = burn + N * thin;
+  let rec = 0;
+  const record = () => { rec++; for (let s = 0; s < K; s++) cnt[s][asg[s]]++; };
+  for (let it = 0; it < total; it++) {
+    const k = Math.floor(rand() * K), v = pool[Math.floor(rand() * pool.length)];
+    const old = asg[k];
+    if (v !== old) {
+      const j = asg.indexOf(v);
+      asg[k] = v;
+      if (j >= 0) asg[j] = old;
+      const hands = j >= 0 && handOf[j] !== handOf[k] ? [handOf[k], handOf[j]] : [handOf[k]];
+      const ok = hands.every(handOk) && excl[k].indexOf(v) < 0 && (j < 0 || excl[j].indexOf(old) < 0);
+      if (!ok) { asg[k] = old; if (j >= 0) asg[j] = v; }
+    }
+    if (it >= burn && (it - burn) % thin === 0) record();
+  }
+  const P = new Map(slots.map((s, k) => [s.uid, Array.from(cnt[k], x => x / rec)]));
+  return { slots: slots.map(s => s.uid), P, U: pool };
+}
+// the next action of the seat: { uid, col, num } to guess, or { stop: true } (only after a hit)
+function aiTurn(V, level, rand) {
+  const mustGuess = V.phase === 'guess';
+  const N = level === 'hard' ? 2500 : level === 'normal' ? 250 : 120;
+  const post = aiPosterior(V, N, rand);
+  if (!post) throw new Error('no consistent deal');
+  const cands = [];
+  for (const uid of post.slots) { const p = post.P.get(uid); for (const v of post.U) if (p[v] > 0) cands.push({ uid, v, p: p[v] }); }
+  const guessOf = c => ({ uid: c.uid, col: vcolOf(c.v), num: vnumOf(c.v) });
+  if (level === 'easy') {
+    if (!mustGuess && rand() < 0.5) return { stop: true };
+    const sure = cands.filter(c => c.p >= 0.99);
+    return guessOf(sure.length ? sure[0] : cands[Math.floor(rand() * cands.length)]);
+  }
+  let best = cands[0];
+  for (const c of cands) if (c.p > best.p + 1e-12 || (Math.abs(c.p - best.p) <= 1e-12 && rand() < 0.5)) best = c;
+  if (!mustGuess) {
+    // normal: continue while the best guess is at least 70% likely.
+    // hard: break-even of a hit (gain 1) against a miss (lose the own tile, cost 1 + 2/h, h = own hidden tiles).
+    const h = V.hands[V.seat].filter(t => t.hidden).length || 1;
+    const thr = level === 'hard' ? (1 + 2 / h) / (2 + 2 / h) : 0.7;
+    if (best.p < thr) return { stop: true };
+  }
+  return guessOf(best);
+}
+function aiPlace(V, rand) { return Math.floor(rand() * (V.hands[V.seat].length + 1)); }
+// a forced reveal: easy and normal pick at random; hard gives up the tile whose numbered neighbours leave the narrowest gap
+function aiReveal(V, level, rand) {
+  const H = V.hands[V.seat];
+  const idx = H.map((_, i) => i).filter(i => H[i].hidden);
+  if (level !== 'hard') return H[idx[Math.floor(rand() * idx.length)]].uid;
+  let best = idx[0], bw = Infinity;
+  for (const i of idx) {
+    let lo = -1, hi = 99;
+    for (let j = i - 1; j >= 0; j--) if (H[j].num >= 0) { lo = H[j].num * 2 + H[j].col; break; }
+    for (let j = i + 1; j < H.length; j++) if (H[j].num >= 0) { hi = H[j].num * 2 + H[j].col; break; }
+    const w = H[i].num < 0 ? 99 : hi - lo;
+    if (w < bw) { bw = w; best = i; }
+  }
+  return H[best].uid;
+}
+const DavinciAI = { posterior: aiPosterior, turn: aiTurn, place: aiPlace, reveal: aiReveal };
+/* END ENGINE */
+
+// ---------- app ----------
+const AI_NAMES = ['민수', '지은', '현우'];
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return localStorage.getItem('davinci-' + k) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('davinci-' + k, v); } catch {} },
+};
+let ais = +store.get('ai', '1'); if (![1, 2, 3].includes(ais)) ais = 1;
+let joker = store.get('joker', '0') === '1';
+let level = store.get('level', 'normal'); if (!LEVEL_NAME[level]) level = 'normal';
+const B = DavinciGame(Math.random);
+const rand = Math.random;
+let started = false, asking = false, recorded = false, seq = 0, gameStart = 0;
+let moves = [], target = null, pv = null, fresh = new Set();
+
+// every timer goes through step(): a bump cancels whatever was scheduled before it
+function step(ms, fn) { const s = seq; setTimeout(() => { if (s === seq) fn(); }, ms); }
+function bump() { seq++; }
+
+const nameOf = p => (p === 0 ? '나' : AI_NAMES[p - 1]);
+const tileName = (col, num) => (col ? '흰 ' : '검은 ') + (num < 0 ? '-' : num);
+const humanCan = () => { const S = B.state; return started && !asking && S.turn === 0 && (S.phase === 'guess' || S.phase === 'again'); };
+const ownerOf = (V, uid) => V.hands.findIndex(h => h.some(t => t.uid === uid));
+
+function addBtn(label, fn, primary) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn' + (primary ? ' primary' : '');
+  b.textContent = label;
+  b.onclick = fn;
+  $('statusBtns').appendChild(b);
+  return b;
+}
+function addLog(text) {
+  moves.push(text);
+  $('logLine').textContent = text;
+  const li = document.createElement('li');
+  const n = document.createElement('span'); n.className = 'n'; n.textContent = moves.length;
+  const t = document.createElement('span'); t.className = 't'; t.textContent = text;
+  li.append(n, t);
+  const list = $('moveList');
+  list.append(li);
+  list.scrollTop = list.scrollHeight;
+  $('moveCount').textContent = `${moves.length}수`;
+}
+
+// ---------- rendering ----------
+function tileBtn(t, o) {
+  let cls, face;
+  if (!o.own && t.hidden) { cls = 'hid'; face = '<i class="mk"></i>'; }
+  else { cls = t.col ? 'w' : 'k'; if (t.num < 0) cls += ' jk'; face = t.num < 0 ? '–' : String(t.num); if (o.own && !t.hidden) cls += ' rev'; }
+  if (o.tgt) cls += ' tgt';
+  if (o.fresh) cls += ' in';
+  return `<button type="button" class="tl ${cls}" data-uid="${t.uid}"${o.dis ? ' disabled' : ''}${o.label ? ` aria-label="${o.label}"` : ''}>${face}</button>`;
+}
+function sizeTiles(V) {
+  const W = $('game').clientWidth || 360;
+  const mine = Math.max(1, V.hands[0].length), opp = Math.max(1, ...V.hands.slice(1).map(h => h.length));
+  $('game').style.setProperty('--tw', Math.max(18, Math.min(42, Math.floor((W - 24 - mine * 8) / mine))) + 'px');
+  $('game').style.setProperty('--otw', Math.max(12, Math.min(26, Math.floor((W - 104 - opp * 3) / opp))) + 'px');
+}
+function renderOpps(V) {
+  const can = humanCan();
+  let h = '';
+  for (let q = 1; q < V.n; q++) {
+    const T = V.hands[q], hid = T.filter(t => t.hidden).length;
+    h += `<div class="orow${hid ? '' : ' out'}"><div class="oname"><b>${AI_NAMES[q - 1]}</b><span>${hid ? `숨은 패 ${hid}` : '모두 공개'}</span></div><div class="otiles">`;
+    h += T.map((t, i) => tileBtn(t, { own: false, dis: !(can && t.hidden), tgt: target === t.uid, fresh: fresh.has(t.uid), label: `${AI_NAMES[q - 1]} ${i + 1}번째 패` })).join('');
+    h += '</div></div>';
+  }
+  $('opps').innerHTML = h;
+}
+function renderMine(V) {
+  const S = B.state, H = V.hands[0];
+  const gaps = S.phase === 'slot' && S.turn === 0;
+  const forced = S.phase === 'forced' && S.turn === 0;
+  let h = gaps ? `<button type="button" class="gap" data-gap="0" aria-label="맨 앞에 놓기"></button>` : '';
+  H.forEach((t, i) => {
+    h += tileBtn(t, { own: true, dis: !(forced && t.hidden), fresh: fresh.has(t.uid) });
+    if (gaps) h += `<button type="button" class="gap" data-gap="${i + 1}" aria-label="${i + 2}번째 자리에 놓기"></button>`;
+  });
+  $('mtiles').innerHTML = h;
+  $('mname').textContent = `나 · ${H.length}장 · 숨은 패 ${H.filter(t => t.hidden).length}`;
+}
+function renderMid(V) {
+  const S = B.state, d = $('drawnSlot');
+  $('pileTxt').textContent = `남은 패 ${V.pile}`;
+  let tile = null, back = false;
+  if (V.pending) tile = V.pending;
+  else if (V.drawn) tile = V.drawn;
+  else if (S.turn !== 0 && V.drawing && (S.phase === 'guess' || S.phase === 'again')) back = true;
+  d.innerHTML = tile ? tileBtn({ uid: -1, hidden: true, col: tile.col, num: tile.num }, { own: true, dis: true })
+    : back ? '<span class="tl hid"><i class="mk"></i></span>' : '';
+  $('drawLbl').textContent = V.pending ? '넣을 패' : V.drawn ? '뽑은 패' : back ? `${nameOf(S.turn)} 뽑음` : '';
+}
+function renderPicker(V) {
+  const show = humanCan() && target !== null;
+  const P = $('picker');
+  P.hidden = !show;
+  $('mid').classList.toggle('pick', show);
+  if (!show) return;
+  const owner = nameOf(ownerOf(V, target));
+  $('pcap').textContent = pv ? `${owner} 패 · ${tileName(pv.col, pv.num)}` : `${owner} 패 · 색과 숫자를 고르세요`;
+  const cell = (col, n) => `<button type="button" class="cell ${col ? 'w' : 'k'}" data-col="${col}" data-num="${n}" aria-pressed="${!!pv && pv.col === col && pv.num === n}" aria-label="${col ? '흰' : '검은'} ${n < 0 ? '-' : n}">${n < 0 ? '-' : n}</button>`;
+  const cellsFor = col => { let h = ''; for (let n = 0; n < 12; n++) h += cell(col, n); if (V.dash) h += cell(col, -1); return h; };
+  $('prowB').innerHTML = `<span>검은</span>${cellsFor(0)}`;
+  $('prowW').innerHTML = `<span>흰</span>${cellsFor(1)}`;
+  $('prowB').classList.toggle('dash', !!V.dash);
+  $('prowW').classList.toggle('dash', !!V.dash);
+  $('pact').innerHTML = `<button type="button" class="btn primary" data-act="ok"${pv ? '' : ' disabled'}>추측</button><button type="button" class="btn" data-act="x">취소</button>`;
+}
+function renderStatus(V) {
+  const S = B.state, t = $('statusText'), b = $('statusBtns');
+  b.textContent = '';
+  if (!started) return;
+  if (S.phase === 'over') {
+    t.textContent = S.winner === 0 ? '이겼어요!' : `${nameOf(S.winner)} 승리`;
+    addBtn('다시 하기', newGame, true);
+    return;
+  }
+  if (S.turn !== 0) { t.textContent = `${nameOf(S.turn)} 차례`; return; }
+  if (S.phase === 'guess') {
+    if (target !== null) t.textContent = `${nameOf(ownerOf(V, target))} 패 · 색과 숫자를 고르세요`;
+    else t.textContent = V.pile || V.drawn ? '내 차례 · 숨은 상대 패를 골라 맞혀요' : '내 차례 · 뽑을 패가 없어요 · 숨은 패를 맞혀요';
+  } else if (S.phase === 'again') {
+    t.textContent = '맞혔어요 · 계속 맞히거나 멈추세요';
+    addBtn(V.drawn ? '멈추기 · 뽑은 패 숨기기' : '턴 끝내기', humanStop, false);
+  } else if (S.phase === 'slot') {
+    t.textContent = '조커를 넣을 자리를 고르세요';
+  } else if (S.phase === 'forced') {
+    t.textContent = '뽑을 패가 없어 틀렸어요 · 내 숨은 패 하나를 골라 공개하세요';
+  }
+}
+function renderAll() {
+  if (!started) return;
+  const V = B.view(0);
+  sizeTiles(V);
+  renderOpps(V); renderMine(V); renderMid(V); renderPicker(V); renderStatus(V);
+}
+function renderSetup() {
+  for (const b of $('aiSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === ais));
+  for (const b of $('jokerSeg').children) b.setAttribute('aria-pressed', String((+b.dataset.v === 1) === joker));
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+  $('levelStat').textContent = Stats.levelLine('davinci', level);
+}
+function renderRecords() {
+  const recs = Records.list('davinci');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, { empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.' });
+}
+
+// ---------- flow ----------
+function newGame() {
+  bump();
+  target = null; pv = null; fresh = new Set(); recorded = false; asking = false;
+  B.start({ n: ais + 1, dash: joker });
+  started = true; gameStart = Date.now();
+  moves = [];
+  $('moveList').textContent = ''; $('moveCount').textContent = ''; $('logLine').textContent = '';
+  document.body.classList.remove('setup');
+  schedule();
+}
+function toSetup() {
+  bump();
+  started = false; asking = false; target = null; pv = null; fresh = new Set();
+  Setup.enter(() => {
+    $('statusText').textContent = ''; $('statusBtns').textContent = '';
+    $('opps').textContent = ''; $('mtiles').textContent = ''; $('drawnSlot').textContent = '';
+    $('picker').hidden = true; $('logLine').textContent = '';
+    $('moveList').textContent = ''; $('moveCount').textContent = '';
+    renderSetup();
+  });
+}
+// whoever's turn it is: the human waits for a tap, an AI acts after a short think
+function schedule() {
+  renderAll();
+  const S = B.state;
+  if (S.phase === 'over') { finish(); return; }
+  if (S.turn === 0) return;
+  step(520 + Math.random() * 280, aiAct);
+}
+// one guess has been resolved: log it, then carry on
+function report(p, r) {
+  const who = nameOf(p), owner = r.seat === 0 ? '내' : AI_NAMES[r.seat - 1], v = tileName(r.col, r.num);
+  if (r.hit) {
+    addLog(`${who} · ${owner} 패 ${v} · 맞힘`);
+    if (r.out) addLog(`${owner} 모두 공개`);
+    fresh = new Set([r.uid]);
+  } else {
+    addLog(`${who} · ${owner} 패 ${v} · 틀림`);
+    if (r.drawn) addLog(`${who} · 뽑은 패 ${tileName(r.drawn.col, r.drawn.num)} 공개`);
+    else addLog(`${who} · 뽑을 패가 없어 숨은 패 하나를 공개해요`);
+    fresh = new Set();
+  }
+  schedule();
+}
+function finish() {
+  if (recorded) return;
+  recorded = true;
+  const S = B.state, human = S.winner === 0;
+  Records.save({
+    game: 'davinci', mode: 'ai', level, you: 1, result: human ? 'win' : 'loss',
+    moveCount: moves.length, moves: moves.slice(), durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  Stats.record('davinci', level, human ? 'win' : 'loss');
+  $('levelStat').textContent = Stats.levelLine('davinci', level);
+  renderAll();
+  renderRecords();
+}
+function aiAct() {
+  const S = B.state, p = S.turn;
+  if (S.phase === 'over' || p === 0 || asking) return;
+  const V = B.view(p);
+  fresh = new Set();
+  if (S.phase === 'slot') {
+    B.place(DavinciAI.place(V, rand));
+    addLog(`${nameOf(p)} · 조커를 자리에 놓음`);
+  } else if (S.phase === 'forced') {
+    const r = B.reveal(DavinciAI.reveal(V, level, rand));
+    addLog(`${nameOf(p)} · 숨은 패 ${tileName(r.col, r.num)} 공개`);
+    fresh = new Set([r.uid]);
+  } else {
+    const a = DavinciAI.turn(V, level, rand);
+    if (a.stop) {
+      B.stop();
+      addLog(V.drawn ? `${nameOf(p)} · 뽑은 패를 숨기고 멈춤` : `${nameOf(p)} · 턴을 끝냄`);
+    } else {
+      report(p, B.guess(a.uid, a.col, a.num));
+      return;
+    }
+  }
+  schedule();
+}
+// a human action on the table: tap a hidden tile to aim, pick the value, confirm
+function tapTarget(uid) {
+  if (!humanCan()) return;
+  target = target === uid ? null : uid;
+  pv = null;
+  renderAll();
+}
+function doHumanGuess() {
+  if (!humanCan() || target === null || !pv) return;
+  const r = B.guess(target, pv.col, pv.num);
+  target = null; pv = null;
+  report(0, r);
+}
+function humanStop() {
+  if (B.state.phase !== 'again' || B.state.turn !== 0) return;
+  const had = !!B.view(0).drawn;
+  B.stop();
+  addLog(had ? '나 · 뽑은 패를 숨기고 멈춤' : '나 · 턴을 끝냄');
+  fresh = new Set();
+  schedule();
+}
+function askNew() {
+  if (!started || B.state.phase === 'over') { toSetup(); return; }
+  bump();
+  asking = true;
+  renderAll();
+  $('statusText').textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+  $('statusBtns').textContent = '';
+  addBtn('취소', () => { asking = false; schedule(); });
+  addBtn('새 게임', () => { asking = false; newGame(); }, true);
+}
+
+$('newBtn').onclick = askNew;
+$('startBtn').onclick = () => Setup.leave(newGame);
+$('aiSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v) return; ais = v; store.set('ai', v); renderSetup(); };
+$('jokerSeg').onclick = e => { const v = e.target.dataset?.v; if (v === undefined) return; joker = v === '1'; store.set('joker', v); renderSetup(); };
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); renderSetup(); };
+$('opps').onclick = e => { const b = e.target.closest('button[data-uid]'); if (b && !b.disabled) tapTarget(+b.dataset.uid); };
+$('mtiles').onclick = e => {
+  if (!started || B.state.turn !== 0) return;
+  const g = e.target.closest('button[data-gap]');
+  if (g && B.state.phase === 'slot') { B.place(+g.dataset.gap); addLog('나 · 조커를 자리에 놓음'); fresh = new Set(); schedule(); return; }
+  const b = e.target.closest('button[data-uid]');
+  if (b && !b.disabled && B.state.phase === 'forced') {
+    const r = B.reveal(+b.dataset.uid);
+    addLog(`나 · 숨은 패 ${tileName(r.col, r.num)} 공개`);
+    fresh = new Set([r.uid]);
+    schedule();
+  }
+};
+$('picker').onclick = e => {
+  const c = e.target.closest('button');
+  if (!c) return;
+  if (c.dataset.col !== undefined) { pv = { col: +c.dataset.col, num: +c.dataset.num }; renderAll(); }
+  else if (c.dataset.act === 'ok') doHumanGuess();
+  else if (c.dataset.act === 'x') { target = null; pv = null; renderAll(); }
+};
+addEventListener('resize', () => { if (started) renderAll(); });
+
+renderSetup();
+renderRecords();
+</script>
+</body>
+</html>
