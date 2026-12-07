@@ -316,6 +316,7 @@ function MirrorsGame(rng) {
       <p class="dock-hint setup-only">한 수에 말 한 칸을 옮기거나 말 하나를 90도 돌려요. 내 수가 끝나면 내 발광기가 한 번 쏴요. 빛이 상대 왕관에 닿으면 이겨요. 내 빛이 내 왕관에 닿으면 져요.</p>
       <p class="setup-note setup-only" id="setupNote" hidden></p>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
+      <div id="onlineSlot"></div>
     </section>
     <section class="panel moves" aria-label="수 기록">
       <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
@@ -354,12 +355,15 @@ let hist = [GM.newGame()];            // hist[k] = state after k moves
 let view = null;                      // { hist, n, replay } while looking back at a game
 let busy = false, asking = false, gen = 0, note = '', noteTimer = 0;
 let sel = -1, pend = null, hv = -1, kc = 36, gameStart = 0;
+let mySide = 0;                      // online mode: the side (0 or 1) this player moves
 
-const nameOf = p => mode === 'ai' ? (p === 0 ? '나' : 'AI') : (p === 0 ? '1P' : '2P');
+const nameOf = p => mode === 'ai' ? (p === 0 ? '나' : 'AI') : mode === 'online' ? (p === mySide ? '나' : '상대') : (p === 0 ? '1P' : '2P');
 const coord = i => COLS[i % N] + ((i / N | 0) + 1);
 const H = () => view ? view.hist : hist;
 const shown = () => { const h = H(); return h[view ? view.n : h.length - 1]; };
-const canAct = () => phase === 'play' && !view && !busy && !asking && !hist[hist.length - 1].over && (mode === 'local' || hist[hist.length - 1].turn === 0);
+const canAct = () => phase === 'play' && !view && !busy && !asking && !hist[hist.length - 1].over
+  && (mode === 'local' || hist[hist.length - 1].turn === (mode === 'online' ? mySide : 0))
+  && (mode !== 'online' || (!!window.Online?.connected && !document.body.classList.contains('ol-over')));
 const XY = i => [M + (i % N) * CS + CS / 2, M + ((i / N) | 0) * CS + CS / 2];
 // corners of a cell in order NE, SE, SW, NW (corner c is shared by edges c and c+1)
 const CORNER = [[1, 0], [1, 1], [0, 1], [0, 0]];
@@ -477,11 +481,12 @@ function previewFor() {
 }
 function hint() {
   if (view) return view.replay ? '기록을 넘겨 보고 있어요' : '지난 수를 보고 있어요';
-  if (phase === 'setup') return '시작하면 발광기가 쏘아져요';
+  if (phase === 'setup') return mode === 'online' ? '방을 만들거나 코드로 참가하세요' : '시작하면 발광기가 쏘아져요';
   if (phase === 'over') return '빛이 닿은 길을 확인하세요';
   if (pend) return '두기를 누르면 그 수로 둬요';
   if (sel >= 0) return '점선 칸으로 옮기거나 말을 돌려요';
-  return canAct() ? '내 말을 눌러 고르세요' : 'AI가 생각 중이에요';
+  if (canAct()) return '내 말을 눌러 고르세요';
+  return mode === 'online' ? (window.Online?.connected ? '상대 차례예요' : '상대를 기다리는 중이에요') : 'AI가 생각 중이에요';
 }
 function say(t) { note = t; render(); const my = gen; clearTimeout(noteTimer); noteTimer = setTimeout(() => { if (my === gen && note === t) { note = ''; render(); } }, 1600); }
 
@@ -496,6 +501,7 @@ function doMove(mv) {
   const s = hist[hist.length - 1], n = GM.play(s, mv);
   if (!n) { say('그 수는 둘 수 없어요'); return; }
   sel = -1; pend = null; hv = -1; hist.push(n); busy = false;
+  if (mode === 'online') Online.sent(mv);
   if (n.over) finish();
   render({ fresh: true });
   if (phase === 'play' && mode === 'ai' && !n.over && n.turn === 1) aiTurn(600);
@@ -544,7 +550,9 @@ function finish() {
 }
 function resultText(s) {
   const w = s.winner;
-  const who = mode === 'ai' ? (w === 0 ? '이겼어요!' : w === 1 ? 'AI 승리' : '무승부') : (w === 0 ? '1P 승리' : w === 1 ? '2P 승리' : '무승부');
+  const who = mode === 'ai' ? (w === 0 ? '이겼어요!' : w === 1 ? 'AI 승리' : '무승부')
+    : mode === 'online' ? (w === mySide ? '이겼어요!' : w === 1 - mySide ? '상대 승리' : '무승부')
+    : (w === 0 ? '1P 승리' : w === 1 ? '2P 승리' : '무승부');
   const why = { crown: '상대 왕관에 빛이 닿았어요', self: '내 빛이 내 왕관에 닿았어요', repeat: '같은 국면이 세 번 나왔어요', limit: '100수가 끝나 남은 말이 많은 쪽이 이겼어요' }[s.reason] || '';
   return who + ' · ' + why;
 }
@@ -570,10 +578,10 @@ function askNew(then) {
   if (phase === 'play' && hist.length > 1) { asking = go; render(); } else go();
 }
 function saveRecord() {
-  const s = hist[hist.length - 1], w = s.winner, local = mode === 'local';
+  const s = hist[hist.length - 1], w = s.winner, local = mode === 'local', me = mode === 'online' ? mySide : 0;
   const rec = Records.save({
-    game: 'mirrors', mode, level: mode === 'ai' ? level : null, you: local ? null : 0,
-    result: local ? (w === 0 ? 'p1' : w === 1 ? 'p2' : 'draw') : (w === 0 ? 'win' : w === 1 ? 'loss' : 'draw'),
+    game: 'mirrors', mode, level: mode === 'ai' ? level : null, you: local ? null : me,
+    result: local ? (w === 0 ? 'p1' : w === 1 ? 'p2' : 'draw') : (w === me ? 'win' : w === 1 - me ? 'loss' : 'draw'),
     reason: s.reason, moveCount: s.moves.length, moves: s.moves.slice(),
     durationSec: Math.round((Date.now() - gameStart) / 1000),
   });
@@ -676,12 +684,13 @@ function updateStatus(s) {
   if (phase === 'over') {
     box.classList.add('result');
     t.textContent = resultText(s);
-    addBtn(b, '다시 하기', rematch, true);
+    addBtn(b, mode === 'online' ? '새 게임' : '다시 하기', () => mode === 'online' ? Online.requestRematch() : rematch(), true);
     return;
   }
   if (note) { t.textContent = note; return; }
+  if (mode === 'online' && phase === 'play' && !window.Online?.connected) { t.textContent = window.Online?.status || '방을 만들거나 코드로 참가하세요'; return; }
   if (phase === 'play') {
-    const w = mode === 'ai' ? (s.turn === 0 ? '내 차례' : 'AI 차례') : (s.turn === 0 ? '1P 차례' : '2P 차례');
+    const w = mode === 'ai' ? (s.turn === 0 ? '내 차례' : 'AI 차례') : mode === 'online' ? (s.turn === mySide ? '내 차례' : '상대 차례') : (s.turn === 0 ? '1P 차례' : '2P 차례');
     t.textContent = busy ? 'AI가 생각 중이에요' : w;
   } else t.textContent = '';
 }
@@ -693,6 +702,7 @@ function renderMoves(h, cur) {
 function syncControls() {
   $('tabAi').setAttribute('aria-selected', String(mode === 'ai')); $('tabLocal').setAttribute('aria-selected', String(mode === 'local'));
   $('levelRow').hidden = mode !== 'ai';
+  $('startBtn').hidden = mode === 'online';   // online: the lobby is the setup
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
 }
 function setMode(v) { if (v === mode) return; askNew(() => { mode = v; store.set('mode', v); syncControls(); toSetup(); }); }
@@ -714,7 +724,7 @@ for (const b of $('levelSeg').children) b.addEventListener('click', () => { leve
 $('tabAi').onclick = () => setMode('ai');
 $('tabLocal').onclick = () => setMode('local');
 $('startBtn').onclick = startNew;
-$('newBtn').onclick = () => askNew();
+$('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
 addEventListener('keydown', e => {
   if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
   if (e.key === 'Escape' && (sel >= 0 || pend)) { if (pend) pend = null; else sel = -1; render(); return; }
@@ -742,6 +752,53 @@ syncControls();
 renderRecords();
 render();
 openFromHash();
+</script>
+<script src="../online.js"></script>
+<script>
+Online.mount({
+  id: 'mirrors', colors: [0, 1], colorName: c => (c === 0 ? '1P' : '2P'),
+  // replay the moves on a separate engine state (the page's board, turn and history stay untouched).
+  // Returns the side that made each move, or null when a move is illegal for the side to move (or after the game ended).
+  sides(list) {
+    let st = GM.newGame();
+    const out = [];
+    for (const mv of list) {
+      if (!mv || typeof mv !== 'object') return null;
+      const n = GM.play(st, mv);
+      if (!n) return null;
+      out.push(st.turn);
+      st = n;
+    }
+    return out;
+  },
+  // lobby = the tab was opened and no room is joined yet: the lobby is the setup, the board waits for a connection
+  enter(c, lobby) { mode = 'online'; mySide = c; syncControls(); if (lobby) toSetup(); else beginGame(); },
+  // replay these moves without animation; a game that already ended stays over (and is not saved again)
+  load(ms) {
+    gen++; view = null; busy = false; asking = false; sel = -1; pend = null; hv = -1; note = '';
+    hist = [GM.newGame()];
+    for (const mv of ms) { const n = GM.play(hist[hist.length - 1], mv); if (!n) break; hist.push(n); }
+    phase = hist[hist.length - 1].over ? 'over' : 'play';
+    document.body.classList.remove('setup');
+    render();
+  },
+  play(mv) {
+    exitView();
+    const s = hist[hist.length - 1];
+    if (phase !== 'play' || s.over || s.turn === mySide) return false;   // the other side moves only on its own turn
+    const n = GM.play(s, mv);
+    if (!n) return false;
+    sel = -1; pend = null; hv = -1; hist.push(n); busy = false;
+    if (n.over) finish();
+    render({ fresh: true });
+    return true;
+  },
+  moves: () => hist[hist.length - 1].moves.slice(),
+  turn: () => { const s = hist[hist.length - 1]; return phase === 'play' && !s.over ? s.turn : null; },
+  notice: t => say(t),
+});
+// keep the status line in step with the connection
+setInterval(() => { if (mode === 'online' && !view) updateStatus(shown()); }, 1000);
 </script>
 </body>
 </html>
