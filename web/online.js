@@ -554,6 +554,7 @@
     if (d.t === 'clock') return onClock(d);
     if (d.t === 'timeout') return onTimeout(d);
     if (d.t === 'kick') { if (!host) leave(KICK_MSG); return; }
+    if (d.t === 'rl') { if (d.gid === gid && typeof d.k === 'string') A.onRelay?.(d.k, d.d); return; }
   }
 
   // ---------- undo (both sides agree) and resign ----------
@@ -880,6 +881,10 @@
       setInterval(timerTick, 1000);
       setInterval(paintClock, 200);
     },
+    // page-defined side channel (e.g. the commit-reveal deal handshake): k = short key, d = JSON data; peer gets adapter.onRelay(k, d)
+    relay(k, d) { if (conn?.open) tx({ t: 'rl', gid, k, d }); return !!conn?.open; },
+    get host() { return !!host; },
+    get gid() { return gid; },
     get active() { return !closed; },
     get connected() { return !!conn?.open; },
     get status() { return statusText; },
