@@ -136,7 +136,11 @@
 .qchat-form input{flex:1;min-width:0;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line,#d0d7e2);background:var(--surface-2,#f1f4f9);color:inherit;font:inherit;font-size:16px}
 .qchat-send{min-width:68px;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line,#d0d7e2);background:var(--surface,#fff);color:var(--p1,#2563eb);font:inherit;font-weight:700;cursor:pointer}
 .qchat-note{min-height:0;font-size:12px;color:var(--p2,#c2410c);text-align:center}
-.qchat-note:empty{display:none}`;
+.qchat-note:empty{display:none}
+/* typing: the panel fills the visible area above the on-screen keyboard, input at the bottom */
+.qchat.kb{position:fixed;left:0;right:0;top:0;width:100%;height:100dvh;z-index:1000;border-radius:0;border:0;background:var(--surface,#fff)}
+.qchat.kb .qchat-body{flex:1;min-height:0;padding:0 12px 12px}
+.qchat.kb .qchat-list{flex:1;min-height:0;max-height:none}`;
 
   // same-site links in a line become tappable (room invites); anything else stays plain text
   function fill(el, x) {
@@ -184,6 +188,19 @@
     input.placeholder = o.placeholder || '메시지 입력';
     let open = false, unread = 0, shown = model.version;
 
+    // keyboard: the visual viewport shrinks when the on-screen keyboard opens, so the panel follows it
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    const fit = () => {
+      if (!el.classList.contains('kb')) return;
+      el.style.height = (vv ? vv.height : innerHeight) + 'px';
+      el.style.top = (vv ? vv.offsetTop : 0) + 'px';
+      listEl.scrollTop = listEl.scrollHeight;
+    };
+    input.addEventListener('focus', () => { el.classList.add('kb'); fit(); });
+    input.addEventListener('blur', () => setTimeout(() => {
+      if (!el.contains(document.activeElement)) { el.classList.remove('kb'); el.style.height = ''; el.style.top = ''; }
+    }, 150));
+    if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
     function updateCount() {
       count.hidden = !unread || open;
       count.textContent = unread > 9 ? '9+' : String(unread);
