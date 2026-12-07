@@ -18,11 +18,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%236d4fc2'/%3E%3Crect x='10' y='10' width='22' height='22' rx='5' fill='%23ffffff'/%3E%3Crect x='32' y='32' width='22' height='22' rx='5' fill='%23ffd45c'/%3E%3C/svg%3E">
 <style>
 /* board-specific only: generic chrome lives in ../common.css */
-.seat-bar.s0 { --c: var(--p1); } .seat-bar.s1 { --c: var(--p2); }
 .game { position: relative; }
-.caps { display: flex; align-items: baseline; gap: 8px; min-height: 22px; padding: 0 4px; flex-wrap: wrap; }
-.caps b { font-size: var(--fs-md); font-weight: 800; }
-.caps span { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; }
 #board { touch-action: none; cursor: pointer; }
 #board:focus-visible { outline: 2px solid var(--p1); outline-offset: 3px; border-radius: 12px; }
 
@@ -33,22 +29,65 @@
 .tile.p0 { fill: var(--p1); } .tile.p1 { fill: var(--p2); }
 .rock { fill: light-dark(#7b8496, #4a5263); }
 .tint.p0 { fill: var(--p1-soft); } .tint.p1 { fill: var(--p2-soft); }
+.zone.p0 { fill: color-mix(in srgb, var(--p1) 18%, transparent); }
+.zone.p1 { fill: color-mix(in srgb, var(--p2) 18%, transparent); }
 .lab { font: 700 9.5px/1 system-ui, sans-serif; fill: var(--dim); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 .lastm { fill: none; stroke: var(--ink); stroke-width: 2.2; pointer-events: none; }
-.startm { fill: none; stroke-width: 2; stroke-dasharray: 4 3; transform-box: fill-box; transform-origin: center; }
+.startm { fill: none; stroke-width: 2; stroke-dasharray: 4 3; }
 .startm.p0 { stroke: var(--p1); } .startm.p1 { stroke: var(--p2); }
 .gh.ok { fill: color-mix(in srgb, var(--ok) 42%, transparent); stroke: var(--ok); stroke-width: 2; }
 .gh.bad { fill: color-mix(in srgb, var(--danger) 36%, transparent); stroke: var(--danger); stroke-width: 2; }
 .ghost { pointer-events: none; }
-@keyframes dpulse { 50% { transform: scale(.82); opacity: .8; } }
-.startm { animation: dpulse 1.6s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .startm, .steps .pulse { animation: none; } }
 
-/* piece tray */
-.tray { display: flex; flex-direction: column; gap: 8px; padding: 10px; }
+/* motion: a placed piece scales in once (120ms); invalid tries shake 2px; nothing loops */
+@keyframes place { from { transform: scale(.85); } }
+.tile.pop { animation: place .12s ease-out; transform-box: fill-box; transform-origin: center; }
+@keyframes nope { 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
+.board-wrap.nope { animation: nope .15s linear; }
+@keyframes fade { from { opacity: 0; } }
+
+/* header strip: both players side by side, flat; the side to move gets a solid underline */
+.players { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.players .seat-bar {
+  position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 46px; box-sizing: border-box;
+  padding: 6px 10px 7px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: none;
+}
+.players .seat-bar.active { border-color: var(--c); }
+.players .seat-bar::after {
+  content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 3px; border-radius: 2px;
+  background: var(--c); opacity: 0; transition: opacity .12s;
+}
+.players .seat-bar.active::after { opacity: 1; }
+.pl-dot { width: 11px; height: 11px; border-radius: 50%; background: var(--c); flex: none; }
+.pl-tx { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
+.pl-name { font-size: var(--fs-md); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-stat { font-size: var(--fs-sm); color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pl-stat b { color: var(--ink); font-weight: 800; }
+.players .seat-bar.won .pl-stat b { color: var(--ok); }
+
+/* caption under the board: last move (or the touch hint / reason) on the left, small toggles on the right */
+.bar2 { display: flex; align-items: center; gap: 6px; min-height: 36px; }
+.cap { flex: 1; min-width: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 2px; }
+.cap.ok { color: var(--ok); } .cap.no { color: var(--danger); }
+.bar2 .btn { min-height: 36px; padding: 0 9px; font-size: var(--fs-sm); border-radius: 10px; }
+.bar2 .btn[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+
+/* opponent's remaining pieces (toggle; closed again on your turn) */
+.opp { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.opp[hidden] { display: none; }
+.opp-head { font-size: var(--fs-sm); font-weight: 700; color: var(--dim); }
+.opp-pcs { display: flex; flex-wrap: wrap; gap: 4px; }
+.opp-pc { display: grid; place-items: center; min-width: 34px; height: 30px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; background: var(--surface-2); }
+.opp-pc svg { display: block; }
+.opp-pc .pcell { fill: var(--dim); }
+.opp.p0 .pcell { fill: var(--p1); } .opp.p1 .pcell { fill: var(--p2); }
+
+/* piece tray: your own pieces only */
+#trayBox { padding: 8px; box-shadow: none; }
+#trayBox[hidden] { display: none !important; }
 .pieces { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
-.pc { width: 46px; height: 46px; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); cursor: pointer; }
-.pc svg { width: 30px; height: 30px; display: block; }
+.pc { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); cursor: pointer; }
+.pc svg { width: 28px; height: 28px; display: block; }
 .pc .pcell { fill: var(--dim); }
 .pc[aria-pressed="true"] { border-color: var(--p1); background: var(--p1-soft); }
 .pc[aria-pressed="true"] .pcell { fill: var(--p1); }
@@ -56,9 +95,30 @@
 .pc:disabled { cursor: default; }
 .pc:not(:disabled):hover { background: var(--surface-2); }
 .pc[aria-pressed="true"]:not(:disabled):hover { background: var(--p1-soft); }
-.tool { display: flex; gap: 8px; align-items: center; }
-.tool .btn { flex: 1; min-height: 44px; }
-.pieceinfo { margin: 0; font-size: var(--fs-sm); color: var(--dim); text-align: center; min-height: 1.4em; font-weight: 600; }
+
+/* touch overlay on the board: 36px buttons, about 70% opaque with blur, clamped inside the board (moves to the top near the bottom edge) */
+.ov {
+  position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 2; box-sizing: border-box;
+  max-width: calc(100% - 16px); display: flex; gap: 4px; padding: 3px; border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 55%, transparent);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  animation: fade .12s ease-out;
+}
+.ov.top { bottom: auto; top: 8px; }
+.ov[hidden] { display: none; }
+.ov .btn { min-height: 36px; height: 36px; padding: 0 9px; font-size: var(--fs-sm); border-radius: 9px; background: transparent; }
+.ov .btn:hover { background: var(--surface-2); }
+.ov .btn.primary { background: var(--ink); color: var(--bg); }
+.ov .btn.primary:disabled { background: var(--surface-2); color: var(--dim); }
+
+/* move history (기록) opens in a dialog so the list never pushes the layout */
+#hist { width: min(360px, calc(100vw - 24px)); max-height: min(70vh, 540px); margin: auto; padding: 0; box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); color: var(--ink); }
+#hist::backdrop { background: rgb(0 0 0 / .35); }
+.hist-in { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 14px; }
+.hist-in .moves-head { margin: 0; }
+.hist-in .moves-list { max-height: 52vh; }
+.hist-in .btn { min-height: 36px; padding: 0 12px; font-size: var(--fs-sm); }
 
 /* game steps (illustrated) */
 .steps { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin: 0 0 4px; padding: 0; }
@@ -76,27 +136,21 @@
 .steps .gh { stroke-width: 2; }
 .steps .cap { font: 700 9px/1 system-ui, sans-serif; fill: var(--dim); text-anchor: middle; dominant-baseline: central; }
 .steps .sn { stroke: var(--dim); stroke-width: 1.8; fill: none; stroke-linecap: round; }
-.steps .pulse { animation: dpulse 1.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
 
-#trayBox[hidden] { display: none !important; }
-#rotBtn::before, #flipBtn::before { content: none; }
-
-/* touch placement: preview pane above the board (piece, rotate/flip/cancel, reason line, 놓기) */
-.sh-ctrl { display: flex; gap: 10px; align-items: stretch; height: 132px; padding: 8px; box-sizing: border-box; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
-.sh-ctrl.idle .sh-prev, .sh-ctrl.idle .sh-btns { opacity: .45; }
-.sh-prev { flex: 0 0 104px; width: 104px; display: grid; place-items: center; border-radius: 10px; background: var(--surface-2); overflow: hidden; }
-.sh-prev svg { display: block; max-width: 92px; max-height: 92px; }
-.sh-prev.p0 .pcell { fill: var(--p1); } .sh-prev.p1 .pcell { fill: var(--p2); }
-.sh-prev:empty::after { content: "조각 선택"; font-size: var(--fs-sm); color: var(--dim); font-weight: 600; }
-.sh-selr { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; justify-content: space-between; }
-.sh-btns { display: flex; gap: 6px; }
-.sh-btns .btn { flex: 1 1 0; min-height: 40px; padding-inline: 4px; }
-.sh-reason { min-height: 18px; font-size: var(--fs-sm); font-weight: 700; color: var(--dim); line-height: 1.25; }
-.sh-reason.ok { color: var(--ok); } .sh-reason.no { color: var(--danger); }
-#confirmBtn { min-height: 46px; font-weight: 800; }
-#confirmBtn:disabled { opacity: .45; }
 @media (max-width: 560px) {
   body { padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
+}
+/* shared common.css entrances and slides are replaced here: no rises, no slides, fades only (<=150ms) */
+body { animation: none; }
+body:not(.setup) .board-wrap { animation: none; }
+body:not(.setup) .board-wrap.nope { animation: nope .15s linear; }
+body:not(.setup) .players .seat-bar, body:not(.setup) .status, body:not(.setup) .rail > .panel { animation: none; }
+body:not(.setup) .status.dock:not(.quiet) { animation: fade .12s ease-out both; }
+body:not(.setup) .status.dock.quiet { display: none; }   /* the caption carries play info; the dock only appears for results and replays */
+.fx-toast, .fx-toast.on { transition: opacity .12s ease-out; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) {
+  .tile.pop, .board-wrap.nope, .ov, .status.dock { animation: none; }
+  .players .seat-bar::after, .fx-toast { transition: none; }
 }
 </style>
 </head>
@@ -112,34 +166,32 @@
   </header>
 
   <div class="game" id="game">
-    <div class="seat-bar s1" id="barTop">
-      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-      <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
-      <div class="count" id="cntTop">0</div>
+    <div class="players play-only" id="players">
+      <div class="seat-bar" id="plA"><i class="pl-dot"></i><div class="pl-tx"><span class="pl-name" id="nameA">나</span><span class="pl-stat"><b id="cntA">0</b> 점수 · 조각 <b id="leftA">12</b></span></div></div>
+      <div class="seat-bar" id="plB"><i class="pl-dot"></i><div class="pl-tx"><span class="pl-name" id="nameB">AI</span><span class="pl-stat"><b id="cntB">0</b> 점수 · 조각 <b id="leftB">12</b></span></div></div>
     </div>
-    <div class="caps"><b id="mainCap"></b><span id="mainHint"></span></div>
-    <div class="sh-ctrl" id="ctrl" hidden>
-      <div class="sh-prev" id="prev" aria-hidden="true"></div>
-      <div class="sh-selr">
-        <div class="sh-btns">
-          <button class="btn" id="rotBtn" title="돌리기 (R)">돌리기</button>
-          <button class="btn" id="flipBtn" title="뒤집기 (F)">뒤집기</button>
-          <button class="btn" id="cancelBtn" title="선택 취소 (Esc)">취소</button>
-        </div>
-        <div class="sh-reason" id="reason" role="status"></div>
+    <div class="board-wrap" id="boardWrap"><svg id="board" viewBox="0 0 400 400" role="img" aria-label="조각 영토 판" tabindex="0"></svg>
+      <div class="ov" id="ov" hidden>
+        <button class="btn" id="rotBtn" title="돌리기 (R)">돌리기</button>
+        <button class="btn" id="flipBtn" title="뒤집기 (F)">뒤집기</button>
+        <button class="btn" id="cancelBtn" title="선택 취소 (Esc)">취소</button>
         <button class="btn primary" id="confirmBtn" disabled>놓기</button>
       </div>
     </div>
-    <div class="board-wrap" id="boardWrap"><svg id="board" viewBox="0 0 400 400" role="img" aria-label="조각 영토 판" tabindex="0"></svg></div>
-    <div class="seat-bar s0" id="barBot">
-      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-      <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
-      <div class="count" id="cntBot">0</div>
+    <div class="bar2 play-only">
+      <span class="cap" id="cap" role="status"></span>
+      <button class="btn" id="oppBtn" aria-pressed="false">상대 조각</button>
+      <button class="btn" id="zoneBtn" aria-pressed="true" title="차지할 가능성이 높은 칸을 옅게 칠해요">영역</button>
+      <button class="btn" id="histBtn" aria-haspopup="dialog">기록</button>
     </div>
+    <div class="opp" id="oppPanel" hidden><div class="opp-head" id="oppHead"></div><div class="opp-pcs" id="oppPieces"></div></div>
     <div class="panel tray" id="trayBox" hidden>
       <div class="pieces" id="pieces"></div>
-      <p class="pieceinfo" id="pieceInfo"></p>
     </div>
+    <dialog id="hist" aria-label="수 기록"><div class="hist-in">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span><button class="btn" id="histClose">닫기</button></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </div></dialog>
     <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
     <div class="cover" id="cover" hidden>
       <div class="cover-card">
@@ -163,10 +215,6 @@
       <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
     <div id="onlineSlot"></div>
-    <section class="panel moves" aria-label="수 기록">
-      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
-      <ol class="moves-list" id="moveList"></ol>
-    </section>
     <section class="panel records" aria-label="이 게임의 기록">
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
@@ -694,7 +742,8 @@ let level = store.get('level', 'normal'); if (!LEVEL_NAME[level]) level = 'norma
 let phase = 'setup';            // setup | play | over
 let st = null, gen = 0, gameStart = 0;
 let cover = null, note = '', notice = '', asking = false, aiBusy = false, view = null;
-let ui = { sel: -1, rot: 0, mir: 0, hover: null };
+let ui = { sel: -1, rot: 0, mir: 0, hover: null, tap: null };
+let oppOpen = false, animMoves = -1, zoneOn = store.get('zone', '1') === '1';
 
 let onlineSide = 0;             // online: the side this tab plays (online.js colors [0, 1])
 const mineSide = () => mode === 'online' ? onlineSide : 0;
@@ -714,6 +763,12 @@ board._ghost = el('g', { class: 'ghost' }, board);
 function drawBoard(s) {
   const g = board._main; g.textContent = '';
   const an = E.analyze(s.owner), last = s.moves.length ? s.moves[s.moves.length - 1] : null;
+  const zone = zoneOn ? E.territory(s.owner).zone : null;      // the AI's Voronoi zones: who reaches each empty cell first
+  // only a new placement on the live board scales in; redraws and history views do not replay it
+  const fresh = !view && s.moves.length !== animMoves;
+  if (!view) animMoves = s.moves.length;
+  const lit = new Set();
+  if (last && !last.pass) for (const [dr, dc] of E.ORIENTS[last.pi][last.o]) lit.add((last.r + dr) * N + last.c + dc);
   el('rect', { x: 0, y: 0, width: VB, height: VB, rx: 14, class: 'sea' }, g);
   for (let k = 0; k < N; k++) {
     el('text', { x: M + k * CS + CS / 2, y: M / 2, class: 'lab' }, g).textContent = LET[k];
@@ -723,9 +778,10 @@ function drawBoard(s) {
     const i = r * N + c, x = M + c * CS + 1, y = M + r * CS + 1, w = CS - 2;
     el('rect', { x, y, width: w, height: w, rx: 5, class: 'cell' + ((r + c) % 2 ? ' alt' : '') }, g);
     const o = s.owner[i];
-    if (o === 0 || o === 1) el('rect', { x: x + 1.5, y: y + 1.5, width: w - 3, height: w - 3, rx: 5, class: 'tile p' + o }, g);
+    if (o === 0 || o === 1) el('rect', { x: x + 1.5, y: y + 1.5, width: w - 3, height: w - 3, rx: 5, class: 'tile p' + o + (fresh && lit.has(i) ? ' pop' : '') }, g);
     else if (o === 2) el('rect', { x: x + 3, y: y + 3, width: w - 6, height: w - 6, rx: 6, class: 'rock' }, g);
     else if (an.tint[i] >= 0) el('rect', { x, y, width: w, height: w, rx: 5, class: 'tint p' + an.tint[i] }, g);
+    else if (zone && zone[i] >= 0) el('rect', { x, y, width: w, height: w, rx: 5, class: 'zone p' + zone[i] }, g);
   }
   for (let p = 0; p < 2; p++) {
     const i = E.START[p];
@@ -765,8 +821,6 @@ function drawTray() {
     b.append(pieceSvg(ui.sel === pi ? E.xf(d.cells, ui.rot, ui.mir) : d.cells, 11));
     box.append(b);
   });
-  const sel = ui.sel >= 0 ? E.DEFS[ui.sel] : null;
-  $('pieceInfo').textContent = sel ? `${sel.name} · ${E.ORIENTS[ui.sel][0].length}칸 · ${ui.rot * 90}°${ui.mir ? ' · 뒤집음' : ''}` : (canHuman() ? '조각을 고른 뒤 칸을 눌러요' : '');
 }
 // why a placement is illegal (mirrors E.fits, first failing rule)
 function reasonOf(p, pi, o, r, c) {
@@ -777,59 +831,70 @@ function reasonOf(p, pi, o, r, c) {
   if (st.placed[p] === 0 && !cells.some(([y, x]) => y * N + x === E.START[p])) return '시작 칸(점선)을 덮어야 해요';
   return '내 조각과 변이 맞닿아야 해요';
 }
-// preview pane + reason line + 놓기 state; the only place the touch flow reports legality
+function who(m) { return mode === 'local' ? nameOf(m.p) : m.p === mineSide() ? '나' : '상대'; }
+function shake() { const b = $('boardWrap'); b.classList.remove('nope'); void b.offsetWidth; b.classList.add('nope'); }
+// touch overlay (small, clamped to the board) + caption: the only place the touch flow reports legality
 function renderCtrl() {
-  const box = $('ctrl'), live = phase === 'play' && !!st && !view && !st.over;
-  box.hidden = !live;
-  if (!live) return;
+  const live = phase === 'play' && !!st && !view && !st.over;
   const mine = canHuman(), act = mine && ui.sel >= 0;
-  box.classList.toggle('idle', !act);
-  for (const id of ['rotBtn', 'flipBtn', 'cancelBtn']) $(id).disabled = !act;
-  const p = st.turn, o = act ? E.orientIndex(ui.sel, ui.rot, ui.mir) : -1;
-  const legal = act && !!ui.hover && E.fits(st, p, ui.sel, o, ui.hover.r, ui.hover.c);
+  const o = act ? E.orientIndex(ui.sel, ui.rot, ui.mir) : -1;
+  const legal = act && !!ui.hover && E.fits(st, st.turn, ui.sel, o, ui.hover.r, ui.hover.c);
+  $('ov').hidden = !act;
+  $('ov').classList.toggle('top', act && !!ui.hover && ui.hover.r >= N - 4);
   $('confirmBtn').disabled = !legal;
-  const pv = $('prev'); pv.textContent = ''; pv.className = 'sh-prev p' + p;
-  if (act) pv.append(pieceSvg(E.ORIENTS[ui.sel][o], 18));
-  const rs = $('reason');
-  let t = '', cls = 'sh-reason';
-  if (!mine) t = mode === 'ai' ? 'AI 차례' : `${nameOf(p)} 차례`;
-  else if (ui.sel < 0) t = '아래에서 조각을 고르세요';
-  else if (!ui.hover) t = '보드의 칸을 눌러 놓을 자리를 정해요 (끌어서 옮겨도 돼요)';
-  else if (legal) { t = '놓을 수 있어요 · 놓기를 누르세요'; cls += ' ok'; }
-  else { t = reasonOf(p, ui.sel, o, ui.hover.r, ui.hover.c); cls += ' no'; }
-  rs.className = cls; rs.textContent = t;
+  let t = '', cls = '';
+  if (act && !ui.hover) t = '칸을 눌러 놓을 자리를 정해요';
+  else if (legal) { t = '놓을 수 있어요 · 다시 누르면 놓아요'; cls = 'ok'; }
+  else if (act) { t = reasonOf(st.turn, ui.sel, o, ui.hover.r, ui.hover.c); cls = 'no'; }
+  else if (live && aiBusy) t = 'AI가 조각을 고르는 중';
+  else {
+    const ms = cur().moves;
+    if (ms.length) { const m = ms[ms.length - 1]; t = `${who(m)}: ${moveText(m)}`; }
+    else if (live && mine) t = '조각을 고른 뒤 칸을 눌러요';
+    else if (live) t = mode === 'ai' ? 'AI 차례' : `${nameOf(st.turn)} 차례`;
+  }
+  const cap = $('cap'); cap.textContent = t; cap.className = 'cap' + (cls ? ' ' + cls : '');
 }
 function drawSeats(s) {
-  const an = E.analyze(s.owner).s, live = phase === 'play' && !!st && !view && !st.over;
-  $('nameTop').textContent = nameOf(1); $('nameBot').textContent = nameOf(0);
-  $('cntTop').textContent = an[1]; $('cntBot').textContent = an[0];
-  $('stateTop').textContent = `남은 조각 ${s.left[1]}`; $('stateBot').textContent = `남은 조각 ${s.left[0]}`;
-  $('barTop').classList.toggle('active', live && s.turn === 1);
-  $('barBot').classList.toggle('active', live && s.turn === 0);
+  const an = E.analyze(s.owner).s, live = phase === 'play' && !!st && !view && !st.over, me = mineSide();
   // online.js reads .won to know the game is over (no resign after it)
   const fin = !view && s.over && s.score, w = fin ? (s.score[0] === s.score[1] ? -1 : s.score[0] > s.score[1] ? 0 : 1) : -1;
-  $('barTop').classList.toggle('won', w === 1);
-  $('barBot').classList.toggle('won', w === 0);
-  $('barTop').classList.toggle('thinking', live && aiBusy);
+  [['A', me], ['B', 1 - me]].forEach(([k, p]) => {
+    const box = $('pl' + k);
+    box.style.setProperty('--c', p === 0 ? 'var(--p1)' : 'var(--p2)');
+    box.classList.toggle('active', live && s.turn === p);
+    box.classList.toggle('won', w === p);
+    $('name' + k).textContent = nameOf(p);
+    $('cnt' + k).textContent = an[p];
+    $('left' + k).textContent = s.left[p];
+  });
 }
-function capText(s) {
-  if (view) return view.replay ? '기록 다시 보기' : '수 되돌아보기';
-  if (phase === 'setup' || !st) return '';
-  if (st.over) return '결과';
-  if (mode === 'online') return st.turn === onlineSide ? '내 차례' : '상대 차례';
-  return mode === 'ai' ? (st.turn === 0 ? '내 차례' : 'AI 차례') : `${nameOf(st.turn)} 차례`;
-}
-function hintText(s) {
-  if (phase === 'setup' && !view) return '';
-  const an = E.estimate(s.owner);
-  return `${nameOf(0)} ${an[0]} : ${nameOf(1)} ${an[1]} · 추정 점수`;
+// opponent's remaining pieces: the side not to place; closed again when it is your turn to place
+function drawOpp() {
+  const live = phase === 'play' && !!st && !view && !st.over, mineTurn = live && mode !== 'local' && canHuman();
+  if (mineTurn) oppOpen = false;
+  const show = live && oppOpen, p = 1 - seatOwner(), box = $('oppPanel');
+  box.hidden = !show;
+  $('oppBtn').setAttribute('aria-pressed', String(show));
+  $('oppBtn').disabled = !live || mineTurn;
+  if (!show) return;
+  box.className = 'opp p' + p;
+  $('oppHead').textContent = `${nameOf(p)} 남은 조각 ${st.left[p]}`;
+  const pcs = $('oppPieces'); pcs.textContent = '';
+  E.DEFS.forEach((d, pi) => {
+    if (st.used[p][pi]) return;
+    const w = document.createElement('span'); w.className = 'opp-pc'; w.title = d.name;
+    w.append(pieceSvg(d.cells, 6)); pcs.append(w);
+  });
 }
 function moveText(m) { return m.pass ? '패스' : `${E.DEFS[m.pi].name} · ${E.ORIENTS[m.pi][m.o].length}칸`; }
 function renderMoves() {
   const list = view ? view.moves : (st ? st.moves : []);
   const cur = view ? view.n : list.length;
   $('moveCount').textContent = list.length ? `${list.length}수` : '';
-  MoveList.render($('moveList'), list, m => ({ t: moveText(m), side: m.p ? 'w' : 'b' }), cur, showAt);
+  // a tap jumps to that position only in a finished game or a history view; the dialog then closes
+  MoveList.render($('moveList'), list, m => ({ t: moveText(m), side: m.p ? 'w' : 'b' }), cur,
+    n => { if (phase === 'over' || view) { $('hist').close(); showAt(n); } });
 }
 function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
 function updateStatus() {
@@ -859,8 +924,8 @@ function updateStatus() {
   }
   if (note) { t.textContent = note; return; }
   if (mode === 'online') { t.textContent = !window.Online?.connected ? (window.Online?.status || '방을 만들거나 코드로 참가하세요') : notice; return; }
-  // selection guidance lives in the preview pane (.sh-ctrl); the status row would float over the board
-  if (phase === 'play' && st && !cover) t.textContent = aiBusy ? 'AI가 조각을 고르는 중' : '';
+  // selection guidance lives in the caption under the board (renderCtrl); the status row stays for notices
+  if (phase === 'play' && st && !cover) t.textContent = '';
   else t.textContent = '';
 }
 function render() {
@@ -870,14 +935,13 @@ function render() {
   renderGhost();
   drawTray();
   drawSeats(s);
+  drawOpp();
   updateStatus();
   renderMoves();
-  $('mainCap').textContent = capText(s);
-  $('mainHint').textContent = hintText(s);
-  const live = phase === 'play' && !!st && !view;
-  $('trayBox').hidden = !live;
+  $('trayBox').hidden = !(phase === 'play' && !!st && !view);
   $('cover').hidden = !cover;
   if (cover) { $('coverT').textContent = cover.title; $('coverP').textContent = cover.text; $('coverBtn').textContent = cover.btn; }
+  $('zoneBtn').setAttribute('aria-pressed', String(zoneOn));
   renderCtrl();
 }
 function say(t) { note = t; updateStatus(); const my = gen; setTimeout(() => { if (my === gen && note === t) { note = ''; updateStatus(); } }, 1600); }
@@ -889,7 +953,7 @@ function beginGame() {
   document.body.classList.remove('setup');
   gen++; st = E.newGame(); phase = 'play'; cover = null; note = ''; asking = false; aiBusy = false; view = null;
   ui = { sel: -1, rot: 0, mir: 0, hover: null };
-  gameStart = Date.now();
+  gameStart = Date.now(); oppOpen = false; animMoves = -1;
   render();
 }
 function afterChange(forced) {
@@ -904,7 +968,7 @@ function afterChange(forced) {
 function placeAt(r, c) {
   if (!canHuman() || ui.sel < 0) return false;
   const p = st.turn, pi = ui.sel, o = E.orientIndex(pi, ui.rot, ui.mir);
-  if (!E.fits(st, p, pi, o, r, c)) { say('여기엔 놓을 수 없어요'); renderGhost(); return false; }
+  if (!E.fits(st, p, pi, o, r, c)) { say('여기엔 놓을 수 없어요'); renderGhost(); shake(); return false; }
   const mv = { p, pi, o, r, c };
   E.apply(st, mv);
   if (mode === 'online') Online.sent(mv);      // the move is in the list now; online.js sends it
@@ -1094,6 +1158,11 @@ $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; le
 $('startBtn').onclick = startNew;
 $('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
 $('undoBtn').onclick = () => undo();
+$('oppBtn').onclick = () => { oppOpen = !oppOpen; render(); };
+$('zoneBtn').onclick = () => { zoneOn = !zoneOn; store.set('zone', zoneOn ? '1' : '0'); render(); };
+$('histBtn').onclick = () => { renderMoves(); $('hist').showModal(); };
+$('histClose').onclick = () => $('hist').close();
+$('hist').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
 // ---------- input ----------
 function cellAt(ev) {
@@ -1103,22 +1172,30 @@ function cellAt(ev) {
   return { r, c, in: r >= 0 && c >= 0 && r < N && c < N };
 }
 function cursorAnchor(r, c) { return E.anchorFor(ui.sel, E.orientIndex(ui.sel, ui.rot, ui.mir), r, c); }
-function setHover(h) { ui.hover = h; renderGhost(); renderCtrl(); }
+function setHover(h, tap = null) { ui.hover = h; ui.tap = tap; renderGhost(); renderCtrl(); }
 // nearest board cell to a screen point, clamped to the board
 function cellNear(x, y) {
   const rc = board.getBoundingClientRect();
   const c = Math.floor(((x - rc.left) / rc.width * VB - M) / CS), r = Math.floor(((y - rc.top) / rc.height * VB - M) / CS);
   return { r: Math.max(0, Math.min(N - 1, r)), c: Math.max(0, Math.min(N - 1, c)) };
 }
-// touch: a tap moves the ghost to that cell, a drag slides it DRAG_LIFT px above the finger.
-// Touch never places a piece; only 놓기 (or Enter) does.
+// touch: a tap on a cell previews the piece there; tapping that same cell again, or any cell the legal preview covers,
+// places it. A drag slides the preview DRAG_LIFT px above the finger and places nothing.
 let touchDrag = null;
+const ghostHas = (h, r, c) => E.ORIENTS[ui.sel][E.orientIndex(ui.sel, ui.rot, ui.mir)].some(([dr, dc]) => h.r + dr === r && h.c + dc === c);
+const legalHere = () => canHuman() && ui.sel >= 0 && !!ui.hover && E.fits(st, st.turn, ui.sel, E.orientIndex(ui.sel, ui.rot, ui.mir), ui.hover.r, ui.hover.c);
+function tapBoard(ev) {
+  const p = cellAt(ev), h = ui.hover;
+  if (!p.in) return;
+  const same = !!h && !!ui.tap && ui.tap.r === p.r && ui.tap.c === p.c;
+  if (h && (same || ghostHas(h, p.r, p.c)) && legalHere()) return placeAt(h.r, h.c);
+  if (same) return shake();
+  setHover(cursorAnchor(p.r, p.c), { r: p.r, c: p.c });
+}
 board.addEventListener('pointerdown', ev => {
   if (ev.pointerType !== 'touch' || !canHuman() || ui.sel < 0 || touchDrag) return;
-  const p = cellAt(ev);
   touchDrag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, moved: false };
   try { board.setPointerCapture(ev.pointerId); } catch {}
-  if (p.in) setHover(cursorAnchor(p.r, p.c));
 });
 board.addEventListener('pointermove', ev => {
   if (touchDrag && ev.pointerId === touchDrag.id) {
@@ -1136,7 +1213,11 @@ board.addEventListener('pointermove', ev => {
   const a = cursorAnchor(p.r, p.c);
   if (!ui.hover || ui.hover.r !== a.r || ui.hover.c !== a.c) setHover(a);
 });
-const endTouch = ev => { if (touchDrag && ev.pointerId === touchDrag.id) touchDrag = null; };
+const endTouch = ev => {
+  if (!touchDrag || ev.pointerId !== touchDrag.id) return;
+  const d = touchDrag; touchDrag = null;
+  if (ev.type === 'pointerup' && !d.moved && canHuman() && ui.sel >= 0) tapBoard(ev);
+};
 board.addEventListener('pointerup', endTouch);
 board.addEventListener('pointercancel', endTouch);
 board.addEventListener('pointerleave', ev => { if (ev.pointerType !== 'touch' && ui.hover) setHover(null); });
