@@ -17,6 +17,8 @@
 <style>
 /* board-specific only: generic chrome lives in ../common.css */
 .disc { transform-box: fill-box; transform-origin: center; }
+.edge.b { fill: #000; } .edge.w { fill: #8b929c; }
+.gloss { fill: #fff; opacity: .16; pointer-events: none; }
 .disc.b { fill: var(--disc-b); } .disc.w { fill: var(--disc-w); }
 .disc.toB { animation: toB .34s cubic-bezier(.77,0,.175,1) both; } .disc.toW { animation: toW .34s cubic-bezier(.77,0,.175,1) both; }
 @keyframes toB { 0% { transform: scale(1, 1); fill: var(--disc-w); } 50% { transform: scale(0, 1.07); fill: var(--disc-w); } 51% { fill: var(--disc-b); } 100% { transform: scale(1, 1); fill: var(--disc-b); } }
@@ -534,12 +536,22 @@ function render(anim) {
   for (const s of E.SQ) {
     const v = board[s]; if (!v) continue;
     const [x, y] = xy(s);
-    el('circle', { cx: x, cy: y + 2.5, r: 24, class: 'shade' });
-    const c = el('circle', { cx: x, cy: y, r: 24, class: 'disc ' + (v === 1 ? 'b' : 'w') });
+    const cls = v === 1 ? 'b' : 'w';
+    el('ellipse', { cx: x, cy: y + 7, rx: 24, ry: 20, class: 'shade' });
+    const g = el('g', { class: 'dg' });
+    const edge = el('circle', { cx: x, cy: y + 5, r: 25, class: 'edge ' + cls }, g);
+    const c = el('circle', { cx: x, cy: y, r: 25, class: 'disc ' + cls }, g);
+    el('ellipse', { cx: x - 6, cy: y - 8, rx: 12, ry: 7, class: 'gloss' }, g);
+    g.style.transformBox = 'fill-box'; g.style.transformOrigin = 'center';
     if (anim && s === anim.s) c.classList.add('put');
-    else if (flipSet.has(s)) {
+    else if (flipSet.has(s) && g.animate) {
       const [ax, ay] = xy(anim.s), dist = Math.max(Math.abs(ax - x), Math.abs(ay - y)) / S;
-      c.classList.add(v === 1 ? 'toB' : 'toW'); c.style.animationDelay = (60 + dist * 55) + 'ms';
+      const from = v === 1 ? 'w' : 'b', delay = 80 + dist * 90, T = 560;
+      g.animate([{ transform: 'translateY(0) scaleY(1)' }, { transform: 'translateY(-16px) scaleY(.1)', offset: .5 }, { transform: 'translateY(0) scaleY(1)' }],
+        { duration: T, delay, easing: 'cubic-bezier(.45,.05,.55,.95)', fill: 'backwards' });
+      const fc = k => `var(--disc-${k})`, ec = k => k === 'b' ? '#000' : '#8b929c';
+      c.animate([{ fill: fc(from) }, { fill: fc(from), offset: .49 }, { fill: fc(cls), offset: .5 }, { fill: fc(cls) }], { duration: T, delay, fill: 'backwards' });
+      edge.animate([{ fill: ec(from) }, { fill: ec(from), offset: .49 }, { fill: ec(cls), offset: .5 }, { fill: ec(cls) }], { duration: T, delay, fill: 'backwards' });
     }
   }
   if (lastMove > 0) { const [x, y] = xy(lastMove); el('circle', { cx: x, cy: y, r: 4.5, class: 'last' }); }
