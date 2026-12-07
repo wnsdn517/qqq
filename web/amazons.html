@@ -124,6 +124,8 @@
         <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
       <div class="row setup-only" id="colorRow"><span class="lbl">내 색</span>
         <div class="seg" id="colorSeg"><button data-v="1">백 (먼저)</button><button data-v="-1">흑 (나중)</button></div></div>
+      <div class="row setup-only" id="firstRow"><span class="lbl">선공</span>
+        <div class="seg" id="firstSeg"><button data-v="1">백 먼저</button><button data-v="-1">흑 먼저</button></div></div>
       <p class="setup-note setup-only" id="setupNote" hidden></p>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
@@ -530,6 +532,7 @@ const store = { get(k, d) { try { return localStorage.getItem('amz-' + k) ?? d; 
 let mode = store.get('mode', 'ai');
 let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
 let humanColor = +store.get('color', '1') === -1 ? -1 : 1;
+let localFirst = +store.get('lfirst', '1') === -1 ? -1 : 1;   // 둘이서: who moves first
 let board, turn, hist, over, winner, lastMove, aiInfo, asking = false, notice = '';
 let sel = -1, pend = null;   // sel: selected own amazon; pend: provisional {from, to} awaiting its arrow
 let moves = [];   // every move from the start (online sync replays these)
@@ -582,7 +585,7 @@ function applyAi(r) {
 
 // ---------- rules flow ----------
 function resetGame() {
-  moves = []; board = E.newBoard(); turn = 1; hist = []; over = false; winner = 0; lastMove = null; aiInfo = ''; asking = false;
+  moves = []; board = E.newBoard(); turn = mode === 'local' ? localFirst : 1; hist = []; over = false; winner = 0; lastMove = null; aiInfo = ''; asking = false;
   sel = -1; pend = null; recorded = false;
 }
 function newGame() {
@@ -744,13 +747,15 @@ function animateMove(a) {
   const gP = svg.querySelector(`.pc[data-s="${a.to}"]`), gB = svg.querySelector(`.bn[data-s="${a.arrow}"]`);
   if (!gP || !gB) return;
   const [fx, fy] = xy(a.from), [tx, ty] = xy(a.to), [ax, ay] = xy(a.arrow);
-  const T1 = Math.min(200, 80 + Math.hypot(tx - fx, ty - fy) * 0.3), D = Math.hypot(ax - tx, ay - ty), T2 = Math.min(220, 90 + D * 0.35);
+  const el0 = a.elapsed || 0;   // a re-render mid-move resumes the same animation instead of cutting it
+  const T1 = Math.min(560, 300 + Math.hypot(tx - fx, ty - fy) * 0.9), D = Math.hypot(ax - tx, ay - ty), T2 = Math.min(460, 260 + D * 0.6);
+  const AR = a.from === a.to ? 0 : T1 * 0.55;   // the arrow leaves while the piece is still sliding (own move: the glide already played)
   const ease = 'cubic-bezier(.3,.7,.3,1)', col = a.p === 1 ? '#f4f1e8' : '#1c1a17';
   // slide (+ trail)
   const trail = el('line', { x1: fx, y1: fy, x2: tx, y2: ty, stroke: col, 'stroke-width': 14, 'stroke-linecap': 'round', 'stroke-opacity': 0, 'pointer-events': 'none' });
-  trail.animate([{ strokeOpacity: .28 }, { strokeOpacity: 0 }], { duration: T1 + 260, easing: 'ease-out' }).onfinish = () => trail.remove();
+  trail.animate([{ strokeOpacity: .28 }, { strokeOpacity: 0 }], { duration: T1 + 260, delay: -el0, easing: 'ease-out' }).onfinish = () => trail.remove();
   svg.insertBefore(trail, svg.querySelector('.pc'));
-  gP.animate([{ transform: `translate(${fx - tx}px, ${fy - ty}px) scale(1.08)` }, { transform: 'none' }], { duration: T1, easing: ease });
+  gP.animate([{ transform: `translate(${fx - tx}px, ${fy - ty}px) scale(1.08)` }, { transform: 'none' }], { duration: T1, delay: -el0, easing: ease });
   svg.appendChild(gP);   // on top while travelling
   // arrow in flight
   const ang = Math.atan2(ay - ty, ax - tx) * 180 / Math.PI;
@@ -763,21 +768,22 @@ function animateMove(a) {
     { opacity: 1, transform: `translate(${tx}px, ${ty}px) rotate(${ang}deg) scale(.7)` },
     { opacity: 1, transform: `translate(${(tx + ax) / 2}px, ${(ty + ay) / 2}px) rotate(${ang}deg) scale(1.2)`, offset: .5 },
     { opacity: 1, transform: `translate(${ax}px, ${ay}px) rotate(${ang}deg) scale(.9)` },
-  ], { duration: T2, delay: T1 * 0.55, easing: 'cubic-bezier(.4,0,.8,.6)', fill: 'both' });
+  ], { duration: T2, delay: AR - el0, easing: 'cubic-bezier(.4,0,.8,.6)', fill: 'both' });
   fl.removeAttribute('transform');
   fa.onfinish = () => fl.remove();
   // scorch on landing
-  const land = T1 * 0.55 + T2;
-  gB.animate([{ opacity: 0, transform: 'scale(1.7)' }, { opacity: 1, transform: 'scale(.94)', offset: .6 }, { opacity: 1, transform: 'none' }], { duration: 300, delay: land, easing: 'ease-out', fill: 'backwards' });
+  const land = AR + T2;
+  gB.animate([{ opacity: 0, transform: 'scale(1.7)' }, { opacity: 1, transform: 'scale(.94)', offset: .6 }, { opacity: 1, transform: 'none' }], { duration: 300, delay: land - el0, easing: 'ease-out', fill: 'backwards' });
   gB.style.transformBox = 'fill-box'; gB.style.transformOrigin = 'center';
   const ring = el('circle', { cx: ax, cy: ay, r: 8, fill: 'none', stroke: '#f6c177', 'stroke-width': 3, 'pointer-events': 'none', opacity: 0 });
-  ring.animate([{ opacity: .9, transform: 'scale(.6)' }, { opacity: 0, transform: 'scale(3.2)' }], { duration: 480, delay: land, easing: 'ease-out', fill: 'both' }).onfinish = () => ring.remove();
+  ring.animate([{ opacity: .9, transform: 'scale(.6)' }, { opacity: 0, transform: 'scale(3.2)' }], { duration: 480, delay: land - el0, easing: 'ease-out', fill: 'both' }).onfinish = () => ring.remove();
   ring.style.transformBox = 'fill-box'; ring.style.transformOrigin = 'center';
   for (let i = 0; i < 7; i++) {
     const th = Math.random() * 6.283, r = 16 + Math.random() * 20, e = el('circle', { cx: ax, cy: ay, r: 2 + Math.random() * 2, fill: i % 2 ? '#f6c177' : '#e08a2c', 'pointer-events': 'none', opacity: 0 });
-    e.animate([{ opacity: 1, transform: 'translate(0,0)' }, { opacity: 0, transform: `translate(${Math.cos(th) * r}px, ${Math.sin(th) * r - 6}px)` }], { duration: 520, delay: land, easing: 'ease-out', fill: 'both' }).onfinish = () => e.remove();
+    e.animate([{ opacity: 1, transform: 'translate(0,0)' }, { opacity: 0, transform: `translate(${Math.cos(th) * r}px, ${Math.sin(th) * r - 6}px)` }], { duration: 520, delay: land - el0, easing: 'ease-out', fill: 'both' }).onfinish = () => e.remove();
   }
-  setTimeout(() => { try { window.Fx?.sound?.play('capture'); } catch {} }, land);
+  if (land > el0) setTimeout(() => { try { window.Fx?.sound?.play('capture'); } catch {} }, land - el0);
+  return land + 520;   // total length, for resuming
 }
 function outline(s, cls) { const [x, y] = xy(s); el('rect', { x: x - S / 2 + 3, y: y - S / 2 + 3, width: S - 6, height: S - 6, rx: 6, class: cls }); }
 function dot(s) { const [x, y] = xy(s); el('circle', { cx: x, cy: y, r: 7, class: 'hintdot' }); }
@@ -792,6 +798,7 @@ function slidePiece(from, to) {
 }
 function pendBoard() { const b = board.slice(); b[pend.from] = 0; b[pend.to] = turn; return b; }
 
+let curAnim = null;   // { a, t0, end }: the move being animated, so a redraw mid-move resumes it
 function render(anim) {
   const pb = pend ? pendBoard() : board;
   drawBoard();
@@ -804,7 +811,8 @@ function render(anim) {
     if (pend) { outline(pend.to, 'selOut'); for (const a of E.reach(pb, pend.to)) mark(a); }
     else if (sel >= 0) { outline(sel, 'selOut'); for (const d of E.reach(board, sel)) dot(d); }
   }
-  animateMove(anim);
+  if (anim) { const end = animateMove(anim); curAnim = end ? { a: anim, t0: performance.now(), end } : null; }
+  else if (curAnim && performance.now() < curAnim.t0 + curAnim.end) animateMove({ ...curAnim.a, elapsed: performance.now() - curAnim.t0 });
   updateBars(); updateStatus(); renderMoves();
   $('undoBtn').disabled = mode === 'online' || !!(view && view.replay);
 }
@@ -902,6 +910,8 @@ $('startBtn').onclick = startNew;
 function syncControls() {
   $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
   $('levelRow').hidden = $('colorRow').hidden = mode !== 'ai';
+  $('firstRow').hidden = mode !== 'local';
+  for (const b of $('firstSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === localFirst);
   $('startBtn').hidden = mode === 'online';   // online: the lobby is the setup
   $('undoBtn').disabled = mode === 'online';
   if (mode === 'online') { $('tabAi').setAttribute('aria-selected', false); $('tabLocal').setAttribute('aria-selected', false); }
@@ -914,6 +924,10 @@ function setMode(m) { if (m === mode) return; const fromOnline = mode === 'onlin
 $('tabAi').onclick = () => setMode('ai');
 $('tabLocal').onclick = () => setMode('local');
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); updateBars(); };
+$('firstSeg').onclick = e => {
+  const v = +e.target.dataset?.v; if (!v || v === localFirst) return;
+  localFirst = v; store.set('lfirst', v); syncControls();
+};
 $('colorSeg').onclick = e => {
   const v = +e.target.dataset?.v; if (!v || v === humanColor) return;
   humanColor = v; store.set('color', v); syncControls();
