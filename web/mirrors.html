@@ -35,9 +35,12 @@ body.viewing #board, body.over #board { cursor: default; }
 .ring { fill: none; stroke-width: 2.6; }
 .ring.p0 { stroke: var(--p1); } .ring.p1 { stroke: var(--p2); }
 .mline { stroke: light-dark(#1c2633, #eef3fa); stroke-width: 4.6; stroke-linecap: round; fill: none; }
-.hatch-bg { fill: light-dark(#6b7587, #434d5e); }
-.hatch-ln { stroke: light-dark(#8e98a8, #5c6679); stroke-width: 2; }
-.stone { fill: url(#mhatch); stroke: light-dark(#3b4453, #9aa6b8); stroke-width: 1.5; }
+.refl { fill-opacity: .28; stroke: none; }
+.refl.p0 { fill: var(--p1); } .refl.p1 { fill: var(--p2); }
+.guard { fill: light-dark(#6b7587, #434d5e); stroke-width: 2.2; stroke-linejoin: round; }
+.guard.p0 { stroke: var(--p1); } .guard.p1 { stroke: var(--p2); }
+.front { stroke-width: 5; stroke-linecap: round; fill: none; }
+.front.p0 { stroke: var(--p1); } .front.p1 { stroke: var(--p2); }
 .crown.p0 { fill: var(--p1); stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; }
 .crown.p1 { fill: var(--p2); stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; }
 .lamp { stroke: #fff; stroke-width: 2; }
@@ -50,17 +53,20 @@ body.viewing #board, body.over #board { cursor: default; }
 .beam.p0, .beam-glow.p0 { stroke: var(--p1); }
 .beam.p1, .beam-glow.p1 { stroke: var(--p2); }
 .beam-glow { fill: none; stroke-width: 11; stroke-linecap: round; stroke-linejoin: round; opacity: .28; }
-.draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: beamDraw .6s var(--ease-out) forwards; }
+.beam-idle { fill: none; stroke-width: 2; stroke-dasharray: 2 5; stroke-linecap: round; opacity: .5; }
+.beam-idle.p0 { stroke: var(--p1); } .beam-idle.p1 { stroke: var(--p2); }
+.draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: beamDraw .38s var(--ease-out) forwards; }
 @keyframes beamDraw { to { stroke-dashoffset: 0; } }
-.ghost .beam-ghost { fill: none; stroke-width: 3; stroke-dasharray: 5 5; stroke-linecap: round; opacity: .8; }
+.ghost .beam-ghost { fill: none; stroke-width: 3; stroke-dasharray: 5 5; stroke-linecap: round; opacity: .85; }
 .ghost .beam-ghost.p0 { stroke: var(--p1); } .ghost .beam-ghost.p1 { stroke: var(--p2); }
-.ghost .mline { stroke-opacity: .42; }
-.ghost-ring { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-dasharray: 4 3; opacity: .6; }
+.ghost .mline, .ghost .guard, .ghost .ring { stroke-opacity: .42; }
 .doomed { fill: color-mix(in srgb, var(--danger) 18%, transparent); stroke: var(--danger); stroke-width: 2; stroke-dasharray: 4 3; }
+.gone { opacity: .32; }
+.gone-mark { fill: none; stroke: var(--danger); stroke-width: 2; stroke-dasharray: 3 3; }
 .pop { font: 800 20px/1 system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; pointer-events: none; animation: popUp 1.1s ease-out forwards; transform-box: fill-box; transform-origin: center; }
 @keyframes popUp { 0% { opacity: 0; transform: translateY(6px); } 25% { opacity: 1; } 100% { opacity: 0; transform: translateY(-16px); } }
 
-/* action row under the board: rotate / confirm / cancel */
+/* action row under the board: turn / confirm / cancel */
 .act { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; min-height: 48px; }
 .act[hidden] { display: none; }
 .act .btn { min-width: 96px; }
@@ -76,163 +82,195 @@ body.viewing #board, body.over #board { cursor: default; }
 </style>
 <script>
 /* BEGIN ENGINE */
-// Laser Crown engine (DOM-free; tools/test-mirrors.mjs loads this block).
-// Board 8x8, index = r * 8 + c, r = 0 is the top row.
-// Each side: a fixed laser on its edge, one crown, two blockers (stones) and three double-sided mirrors.
-// Cell codes: 0 empty; 1 + p blocker of player p; 3 + p crown of player p; 5 + 2p + k mirror of player p, k 0 = '/', 1 = '\'.
-// Laser P1 (bottom edge, col 3) fires up; laser P2 (top edge, col 4) fires down. The setup is symmetric under 180° rotation.
-// Moves: {t:'mv', f, to} step one of your pieces (not a laser) to an empty orthogonal neighbour;
-//        {t:'rot', i} turn your mirror 90°; {t:'pass'} only when nothing else is legal.
-// After every move both lasers fire. A beam stops at a blocker, a crown or a laser; it bounces off mirrors and
-// leaves the board at the edge. The player who moved loses if their own crown is hit, and wins if the other
-// crown is hit. At 120 moves without a hit, the side whose beam got closer to the other crown wins (a tie is a draw).
+// Laser Crown engine (DOM-free; tools/test-mirrors.mjs and tools/mirrors-arena.mjs load this block).
+// Board 8x8, index = r * 8 + c, r = 0 is the top row. Edge/travel directions: 0 N, 1 E, 2 S, 3 W.
+// Each side has a fixed emitter on its edge (P1 bottom, P2 top). One move is one step of one own piece, or a quarter
+// turn of one own piece. Then ONLY the mover's emitter fires, once. The beam goes straight, reflects off mirrors and
+// is absorbed by guards (front face), crowns and emitters. A piece hit on a face that does not reflect is destroyed.
+// Hitting the enemy crown wins. Your own shot that hits your own crown loses. Repeating a position 3 times is a draw.
+// Piece kinds: crown (absorbs), double mirror (reflects on both faces), single mirror (reflects on one face,
+// the other face destroys), guard (front face absorbs harmlessly, the other faces destroy).
+// Cell code = 1 + ((owner * 4 + kind) * 4 + orientation). Mirror orientation = reflecting corner; guard = front edge.
 function MirrorsGame(rng) {
-  const N = 8, NN = 64, MAXMOVES = 120, BIG = 100000;
-  const LASER = [7 * N + 3, 4], LDIR = [0, 2];           // up, down
-  const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];           // up, right, down, left
-  const SLASH = [1, 0, 3, 2], BACK = [3, 2, 1, 0];       // reflections of '/' and '\'
+  const N = 8, NN = 64, MAXPLY = 100, MAXSTEP = 160, BIG = 100000;
+  const EMIT = [7 * N + 3, 4], EDIR = [0, 2];
+  const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
+  const CROWN = 0, DOUBLE = 1, SINGLE = 2, GUARD = 3;
+  // player 0 setup as [x, y, kind, orientation]; player 1 is the same list turned 180 degrees
+  const SETUP0 = [[6, 7, 0, 0], [6, 6, 3, 0], [5, 7, 3, 3], [1, 6, 1, 0], [4, 5, 1, 1], [2, 5, 2, 1], [5, 4, 2, 2], [1, 7, 2, 0]];
   const rand = rng || Math.random;
-  const isBlocker = v => v === 1 || v === 2, isCrown = v => v === 3 || v === 4, isMirror = v => v >= 5;
-  const owner = v => (isBlocker(v) ? v - 1 : isCrown(v) ? v - 3 : isMirror(v) ? (v - 5) >> 1 : -1);
-  const kindOf = v => ((v - 5) & 1 ? '\\' : '/');
-
+  const pack = (p, k, o) => ((((p << 2) | k) << 2) | o) + 1;
+  const pOf = v => (v - 1) >> 4, kOf = v => ((v - 1) >> 2) & 3, oOf = v => (v - 1) & 3;
+  const opp = t => (t + 2) & 3;
+  const NBR = [];
+  for (let i = 0; i < NN; i++) {
+    const x = i % N, y = (i / N) | 0, out = [];
+    for (let d = 0; d < 4; d++) { const nx = x + DX[d], ny = y + DY[d]; if (nx >= 0 && ny >= 0 && nx < N && ny < N) out.push(ny * N + nx); }
+    NBR.push(out);
+  }
+  // a mirror covers the corner {c, c+1} (two adjacent edges). A beam entering through edge e leaves through the other edge.
+  function bounce(e, c) { const c1 = (c + 1) & 3; return e === c ? c1 : e === c1 ? c : -1; }
+  // travel direction after a reflection off piece v entered through edge e; -1 when the piece does not reflect e
+  function reflect(v, e) {
+    const k = kOf(v), o = oOf(v);
+    if (k === DOUBLE) { const d = o & 1; let t = bounce(e, d); if (t < 0) t = bounce(e, (d + 2) & 3); return t; }
+    if (k === SINGLE) return bounce(e, o);
+    return -1;
+  }
+  function keyOf(cells, turn) { return cells.join(',') + '|' + turn; }
   function newGame() {
     const cells = Array(NN).fill(0);
-    const put = (x, y, v) => { cells[y * N + x] = v; };
-    // player 0 (bottom)
-    put(6, 7, 3); put(1, 7, 1); put(5, 6, 1); put(2, 5, 5); put(5, 5, 6); put(3, 3, 5);
-    // player 1 (top): the same layout turned 180 degrees ('/' and '\' keep their shape)
-    put(1, 0, 4); put(6, 0, 2); put(2, 1, 2); put(5, 2, 7); put(2, 2, 8); put(4, 4, 7);
-    const st = { cells, turn: 0, moves: [], over: false, winner: -1, reason: '', beams: null };
-    st.beams = [trace(cells, 0), trace(cells, 1)];
-    return st;
+    for (const [x, y, k, o] of SETUP0) {
+      cells[y * N + x] = pack(0, k, o);
+      cells[(7 - y) * N + (7 - x)] = pack(1, k, k === DOUBLE ? o : (o + 2) & 3);
+    }
+    return { cells, turn: 0, moves: [], over: false, winner: -1, reason: '', shot: null, gone: null, hs: [keyOf(cells, 0)] };
   }
-  // Follow the beam of player p. path: cells it passes through (mirror cells included); stop: cell it ends on or -1.
-  // end: 'exit' | 'block' | 'crown' | 'laser'. hit: owner of a crown it reached, or -1.
+  // The beam of player p fired from its emitter through the current cells.
+  // path: every cell the beam enters, in order (the last one is where it stops, if on the board).
+  // end: 'exit' | 'emitter' | 'crown' | 'absorb' | 'destroy'. hit: owner of the crown reached, or -1. kill: cell destroyed, or -1.
   function trace(cells, p) {
     const path = [];
-    let x = LASER[p] % N, y = (LASER[p] / N) | 0, d = LDIR[p];
-    let end = 'exit', stop = -1, hit = -1;
-    for (let g = 0; g < 300; g++) {
-      x += DX[d]; y += DY[d];
+    let x = EMIT[p] % N, y = (EMIT[p] / N) | 0, t = EDIR[p];
+    let end = 'exit', stop = -1, hit = -1, kill = -1;
+    for (let g = 0; g < MAXSTEP; g++) {
+      x += DX[t]; y += DY[t];
       if (x < 0 || y < 0 || x >= N || y >= N) break;
-      const i = y * N + x, v = cells[i];
-      if (i === LASER[0] || i === LASER[1]) { end = 'laser'; stop = i; break; }
-      if (v === 0) { path.push(i); continue; }
-      if (isMirror(v)) { path.push(i); d = kindOf(v) === '/' ? SLASH[d] : BACK[d]; continue; }
+      const i = y * N + x;
+      path.push(i);
+      if (i === EMIT[0] || i === EMIT[1]) { end = 'emitter'; stop = i; break; }
+      const v = cells[i];
+      if (!v) continue;
       stop = i;
-      if (isCrown(v)) { end = 'crown'; hit = owner(v); } else end = 'block';
+      const k = kOf(v);
+      if (k === CROWN) { end = 'crown'; hit = pOf(v); break; }
+      const nt = reflect(v, opp(t));
+      if (nt >= 0) { t = nt; continue; }
+      if (k === GUARD && oOf(v) === opp(t)) { end = 'absorb'; break; }
+      end = 'destroy'; kill = i;
       break;
     }
-    return { path, end, stop, hit };
+    return { path, end, stop, hit, kill };
   }
   function legal(st) {
-    const p = st.turn, out = [], c = st.cells;
+    const p = st.turn, c = st.cells, out = [];
     for (let i = 0; i < NN; i++) {
       const v = c[i];
-      if (!v || owner(v) !== p) continue;
-      if (isMirror(v)) out.push({ t: 'rot', i });
-      const x = i % N, y = (i / N) | 0;
-      for (let d = 0; d < 4; d++) {
-        const nx = x + DX[d], ny = y + DY[d];
-        if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
-        const j = ny * N + nx;
-        if (c[j] === 0 && j !== LASER[0] && j !== LASER[1]) out.push({ t: 'mv', f: i, to: j });
-      }
+      if (!v || pOf(v) !== p) continue;
+      const k = kOf(v);
+      if (k === DOUBLE) out.push({ t: 'rot', i, r: 1 });
+      else if (k !== CROWN) out.push({ t: 'rot', i, r: 1 }, { t: 'rot', i, r: 3 });
+      for (const j of NBR[i]) if (c[j] === 0 && j !== EMIT[0] && j !== EMIT[1]) out.push({ t: 'mv', f: i, to: j });
     }
     return out.length ? out : [{ t: 'pass' }];
   }
-  const sameMv = (a, b) => a.t === b.t && (a.t === 'pass' || (a.t === 'rot' ? a.i === b.i : a.f === b.f && a.to === b.to));
+  const sameMv = (a, b) => a.t === b.t && (a.t === 'pass' || (a.t === 'rot' ? a.i === b.i && a.r === b.r : a.f === b.f && a.to === b.to));
   function isLegal(st, mv) { return legal(st).some(m => sameMv(m, mv)); }
   function clone(st) {
-    return { cells: st.cells.slice(), turn: st.turn, moves: st.moves.slice(), over: st.over, winner: st.winner, reason: st.reason, beams: null };
+    return { cells: st.cells.slice(), turn: st.turn, moves: st.moves.slice(), over: st.over, winner: st.winner, reason: st.reason, shot: null, gone: null, hs: st.hs.slice() };
   }
-  // Returns the next state, or null when the move is not legal. The input is not changed.
-  // The mover is judged first: if its own crown is hit it loses, otherwise a hit on the other crown wins.
-  function play(st, mv) {
-    if (st.over || !isLegal(st, mv)) return null;
-    const n = clone(st), p = st.turn;
+  // Applies a move that is known to be legal. The mover's shot is resolved here.
+  function apply(st, mv) {
+    const p = st.turn, n = clone(st);
     if (mv.t === 'mv') { n.cells[mv.to] = n.cells[mv.f]; n.cells[mv.f] = 0; }
-    else if (mv.t === 'rot') { const v = n.cells[mv.i]; n.cells[mv.i] = 5 + 2 * p + (((v - 5) & 1) ^ 1); }
+    else if (mv.t === 'rot') { const v = n.cells[mv.i], k = kOf(v), o = oOf(v); n.cells[mv.i] = pack(p, k, k === DOUBLE ? o ^ 1 : (o + mv.r) & 3); }
     n.moves.push(mv);
-    n.beams = [trace(n.cells, 0), trace(n.cells, 1)];
-    if (n.beams[0].hit === p || n.beams[1].hit === p) { n.over = true; n.winner = 1 - p; n.reason = 'exposed'; }
-    else if (n.beams[0].hit === 1 - p || n.beams[1].hit === 1 - p) { n.over = true; n.winner = p; n.reason = 'crown'; }
-    else if (n.moves.length >= MAXMOVES) {
-      // no decision in time: the side whose beam got closer to the other crown wins (a tie is a draw)
-      const e = evalFor(n, p);
-      n.over = true; n.reason = 'limit'; n.winner = e > 0 ? p : e < 0 ? 1 - p : 2;
-    }
     n.turn = 1 - p;
-    return n;
-  }
-  const crownAt = (cells, q) => { for (let i = 0; i < NN; i++) if (cells[i] === 3 + q) return i; return -1; };
-  const dist = (i, j) => Math.abs((i % N) - (j % N)) + Math.abs(((i / N) | 0) - ((j / N) | 0));
-  // Heuristic from player p's view: how close each beam gets to the other side's crown.
-  function evalFor(st, p) {
-    const q = 1 - p, B = st.beams, cq = crownAt(st.cells, q), cp = crownAt(st.cells, p);
-    const near = (t, target) => {
-      let m = 20;
-      for (const i of t.path) m = Math.min(m, dist(i, target));
-      if (t.stop >= 0) m = Math.min(m, dist(t.stop, target));
-      return m;
-    };
-    const mine = near(B[p], cq), theirs = near(B[q], cp);
-    return 3 * (theirs - mine) + 0.2 * (B[p].path.length - B[q].path.length);
-  }
-  // Candidate moves: moves that touch a beam first (they are all still legal).
-  function ordered(st) {
-    const near = new Set();
-    for (const t of st.beams) for (const i of t.path) {
-      const r = (i / N) | 0, c = i % N;
-      near.add(i);
-      for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-        const rr = r + dr, cc = c + dc;
-        if (rr >= 0 && rr < N && cc >= 0 && cc < N) near.add(rr * N + cc);
+    const shot = trace(n.cells, p);
+    n.shot = shot;
+    if (shot.kill >= 0) { n.gone = { i: shot.kill, v: n.cells[shot.kill] }; n.cells[shot.kill] = 0; }
+    if (shot.hit === p) { n.over = true; n.winner = 1 - p; n.reason = 'self'; }
+    else if (shot.hit >= 0) { n.over = true; n.winner = p; n.reason = 'crown'; }
+    else {
+      const key = keyOf(n.cells, n.turn);
+      let seen = 0; for (const h of st.hs) if (h === key) seen++;
+      if (seen >= 2) { n.over = true; n.winner = 2; n.reason = 'repeat'; }
+      else if (n.moves.length >= MAXPLY) {
+        // ply limit: the side with more pieces left wins, equal material is a draw
+        const left = q => { let m = 0; for (const v of n.cells) if (v && pOf(v) === q && kOf(v) !== CROWN) m++; return m; };
+        const a = left(p), b = left(1 - p);
+        n.over = true; n.winner = a > b ? p : a < b ? 1 - p : 2; n.reason = 'limit';
       }
     }
-    const key = m => (m.t === 'rot' ? (near.has(m.i) ? 1 : 0) : (near.has(m.to) || near.has(m.f) ? 1 : 0));
-    return legal(st).sort((a, b) => key(b) - key(a));
+    n.hs.push(keyOf(n.cells, n.turn));
+    return n;
   }
-  // Negamax value for the side to move in st.
+  // Returns the next state, or null when the move is not legal. The input is not changed.
+  function play(st, mv) {
+    if (st.over || !isLegal(st, mv)) return null;
+    return apply(st, mv);
+  }
+  const dist = (i, j) => Math.abs((i % N) - (j % N)) + Math.abs(((i / N) | 0) - ((j / N) | 0));
+  const crownAt = (cells, q) => { for (let i = 0; i < NN; i++) if (cells[i] && kOf(cells[i]) === CROWN && pOf(cells[i]) === q) return i; return -1; };
+  const minDist = (path, target) => { let m = 99; for (const i of path) m = Math.min(m, dist(i, target)); return m; };
+  // Static value for the side to move (negamax convention).
+  function evalFor(st) {
+    const s = st.turn, o = 1 - s, c = st.cells;
+    let ms = 0, mo = 0;
+    for (let i = 0; i < NN; i++) {
+      const v = c[i];
+      if (!v) continue;
+      const k = kOf(v);
+      if (k === CROWN) continue;
+      const val = k === DOUBLE ? 3 : 2;
+      if (pOf(v) === s) ms += val; else mo += val;
+    }
+    const ts = trace(c, s), to = trace(c, o), cs = crownAt(c, s), co = crownAt(c, o);
+    let e = 12 * (ms - mo);
+    if (ts.hit === o) e += 400; else if (ts.hit === s) e -= 400;
+    if (to.hit === s) e -= 250; else if (to.hit === o) e += 250;
+    if (ts.kill >= 0) e += pOf(c[ts.kill]) === s ? -40 : 30;
+    e += 3 * (minDist(to.path, cs) - minDist(ts.path, co));
+    return e;
+  }
+  // Children with their shot already resolved, best-looking first for the mover.
+  function children(st) {
+    const p = st.turn, out = [];
+    for (const mv of legal(st)) out.push({ mv, s: apply(st, mv) });
+    for (const c of out) c.k = c.s.over ? (c.s.winner === p ? BIG : c.s.winner === 2 ? 0 : -BIG) : -evalFor(c.s);
+    out.sort((a, b) => b.k - a.k);
+    return out;
+  }
+  // Negamax value for the side to move in s.
   function negamax(s, depth, alpha, beta, check) {
     if (s.over) return s.winner === 2 ? 0 : s.winner === s.turn ? BIG + depth : -BIG - depth;
-    if (depth === 0) return evalFor(s, s.turn);
+    if (depth === 0) return evalFor(s);
     check();
     let best = -Infinity;
-    for (const mv of ordered(s)) {
-      const v = -negamax(play(s, mv), depth - 1, -beta, -alpha, check);
+    for (const c of children(s)) {
+      const v = -negamax(c.s, depth - 1, -beta, -alpha, check);
       if (v > best) best = v;
       if (best > alpha) alpha = best;
       if (alpha >= beta) break;
     }
     return best;
   }
-  function aiPick(st0, level, budgetMs) {
-    const st = Object.assign({}, st0, { beams: [trace(st0.cells, 0), trace(st0.cells, 1)] });
-    const p = st.turn, L = legal(st);
+  // easy: one ply, 40% random moves. normal: two plies, 15% random moves. hard: up to four plies. Iterative deepening under budgetMs.
+  function aiPick(st, level, budgetMs) {
+    const L = legal(st);
     if (L.length === 1) return L[0];
-    if (level === 'easy' && rand() < 0.5) return L[Math.floor(rand() * L.length)];
+    const blunder = level === 'easy' ? 0.4 : level === 'normal' ? 0.15 : 0;   // some random moves so a human can win
+    if (blunder && rand() < blunder) return L[Math.floor(rand() * L.length)];
+    const maxD = level === 'easy' ? 1 : level === 'normal' ? 2 : 4;
     const TIMEOUT = {};
     const deadline = Date.now() + (budgetMs || 800);
-    const check = () => { if (level === 'hard' && Date.now() > deadline) throw TIMEOUT; };
-    const depth = level === 'easy' ? 1 : level === 'normal' ? 2 : 3;
-    let bestMove = null;
-    const rootPick = d => {
-      let best = -Infinity, pick = [];
-      for (const mv of ordered(st)) {
-        const v = -negamax(play(st, mv), d - 1, -Infinity, Infinity, check);
-        if (v > best + 1e-9) { best = v; pick = [mv]; } else if (Math.abs(v - best) <= 1e-9) pick.push(mv);
-      }
-      return pick[Math.floor(rand() * pick.length)];
-    };
-    if (level !== 'hard') return rootPick(depth);
-    for (let d = 1; d <= depth; d++) {          // iterative deepening under a time budget
-      try { bestMove = rootPick(d); } catch (e) { if (e !== TIMEOUT) throw e; break; }
+    const check = () => { if (Date.now() > deadline) throw TIMEOUT; };
+    let best = null;
+    for (let d = 1; d <= maxD; d++) {
+      try {
+        let bv = -Infinity, pick = [];
+        for (const c of children(st)) {
+          check();
+          const v = c.s.over ? (c.s.winner === st.turn ? BIG + d : c.s.winner === 2 ? 0 : -BIG - d) : -negamax(c.s, d - 1, -Infinity, -bv, check);
+          if (v > bv + 1e-9) { bv = v; pick = [c.mv]; } else if (Math.abs(v - bv) <= 1e-9) pick.push(c.mv);
+        }
+        best = pick[Math.floor(rand() * pick.length)];
+        if (bv >= BIG) break;
+      } catch (e) { if (e !== TIMEOUT) throw e; break; }
     }
-    return bestMove || L[Math.floor(rand() * L.length)];
+    return best || L[Math.floor(rand() * L.length)];
   }
-  return { N, NN, LASER, LDIR, MAXMOVES, DX, DY, newGame, trace, legal, isLegal, play, aiPick, evalFor, owner, kindOf, isCrown, isBlocker, isMirror, crownAt };
+  return { N, NN, EMIT, EDIR, MAXPLY, DX, DY, CROWN, DOUBLE, SINGLE, GUARD, newGame, trace, legal, isLegal, play, apply, aiPick, evalFor, pOf, kOf, oOf, pack, reflect, crownAt };
 }
 /* END ENGINE */
 </script>
@@ -262,7 +300,8 @@ function MirrorsGame(rng) {
       <div class="count" id="cntBot"></div>
     </div>
     <div class="row act" id="act" hidden>
-      <button class="btn" id="rotBtn" type="button">↻ 거울 돌리기</button>
+      <button class="btn" id="rotBtn" type="button">↻ 시계로 돌리기</button>
+      <button class="btn" id="rotCcwBtn" type="button">↺ 반시계로 돌리기</button>
       <button class="btn primary" id="okBtn" type="button">두기</button>
       <button class="btn" id="cancelBtn" type="button">취소</button>
     </div>
@@ -274,7 +313,7 @@ function MirrorsGame(rng) {
       <div class="row play-only"><button class="btn grow" id="newBtn">새 게임</button></div>
       <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
         <div class="seg" id="levelSeg"><button type="button" data-v="easy">쉬움</button><button type="button" data-v="normal">보통</button><button type="button" data-v="hard">어려움</button></div></div>
-      <p class="dock-hint setup-only">한 수에 말 한 칸을 옮기거나 거울을 돌려요. 빛이 상대 왕관에 닿으면 이겨요. 내 수로 내 왕관에 빛이 닿으면 져요.</p>
+      <p class="dock-hint setup-only">한 수에 말 한 칸을 옮기거나 말 하나를 90도 돌려요. 내 수가 끝나면 내 발광기가 한 번 쏴요. 빛이 상대 왕관에 닿으면 이겨요. 내 빛이 내 왕관에 닿으면 져요.</p>
       <p class="setup-note setup-only" id="setupNote" hidden></p>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
@@ -288,11 +327,10 @@ function MirrorsGame(rng) {
     </section>
     <details class="panel help"><summary>게임 방법</summary>
       <ol class="steps">
-        <li><svg viewBox="0 0 100 100" role="img" aria-label="거울은 빛을 90도로 꺾음"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M50 92V50L92 8" fill="none" stroke="var(--p1)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 42L58 58" stroke="var(--ink)" stroke-width="4.5" stroke-linecap="round"/><circle cx="50" cy="50" r="12" fill="none" stroke="var(--p1)" stroke-width="2.4"/></svg><span>거울은 빛을 90도로 꺾어요. 한 칸에 한 거울이고 양면이 모두 반사해요.</span></li>
-        <li><svg viewBox="0 0 100 100" role="img" aria-label="돌과 왕관이 빛을 막음"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M50 92V42" stroke="var(--p1)" stroke-width="4" stroke-linecap="round"/><rect x="36" y="22" width="28" height="22" rx="4" fill="#5a6478"/></svg><span>돌은 빛을 막아요. 빛이 돌에 닿으면 거기서 끝나요.</span></li>
-        <li><svg viewBox="0 0 100 100" role="img" aria-label="한 수는 말 한 칸 이동 또는 거울 돌리기"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><rect x="20" y="58" width="22" height="22" rx="4" fill="#5a6478"/><path d="M58 40 L80 40" stroke="var(--p1)" stroke-width="3" stroke-dasharray="5 4"/><path d="M74 34L82 40L74 46" fill="none" stroke="var(--p1)" stroke-width="3"/></svg><span>한 수에 내 돌, 거울, 왕관 중 하나를 한 칸 옮기거나 거울 하나를 돌려요.</span></li>
-        <li><svg viewBox="0 0 100 100" role="img" aria-label="상대 왕관에 빛이 닿으면 승리"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M50 92V10" stroke="var(--p1)" stroke-width="4" stroke-linecap="round"/><path d="M34 62l4-12 6 6 6-10 6 10 6-6 4 12z" fill="var(--p2)"/></svg><span>빛이 상대 왕관에 닿으면 이겨요.</span></li>
-        <li><svg viewBox="0 0 100 100" role="img" aria-label="내 빛이 내 왕관에 닿으면 패배"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M50 92V10" stroke="var(--p2)" stroke-width="4" stroke-linecap="round"/><path d="M34 62l4-12 6 6 6-10 6 10 6-6 4 12z" fill="var(--p1)"/></svg><span>내 수 때문에 내 왕관에 빛이 닿으면 내가 져요. 왕관을 노출하지 마세요.</span></li>
+        <li><svg viewBox="0 0 100 100" role="img" aria-label="발광기는 가장자리에서 한 번 쏨"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><rect x="40" y="84" width="20" height="12" rx="3" fill="var(--p1)"/><path d="M50 80V14" stroke="var(--p1)" stroke-width="4" stroke-linecap="round" stroke-dasharray="6 5"/></svg><span>내 수가 끝나면 내 발광기가 빛을 한 번 쏴요. 상대 발광기는 내 수 중에는 쏘지 않아요.</span></li>
+        <li><svg viewBox="0 0 100 100" role="img" aria-label="거울은 빛을 꺾고 방패는 앞면으로 막음"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M50 92V50L92 8" fill="none" stroke="var(--p1)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M40 40L60 60" stroke="var(--ink)" stroke-width="4.5" stroke-linecap="round"/><rect x="62" y="62" width="26" height="26" rx="3" fill="#5a6478"/><path d="M62 62h26" stroke="var(--p2)" stroke-width="5" stroke-linecap="round"/></svg><span>거울은 빛을 90도로 꺾어요. 방패는 앞면으로 빛을 막고, 옆이나 뒤에 맞으면 부서져요.</span></li>
+        <li><svg viewBox="0 0 100 100" role="img" aria-label="한 수는 말 한 칸 이동 또는 90도 돌리기"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><rect x="18" y="58" width="22" height="22" rx="4" fill="#5a6478"/><path d="M58 40 L80 40" stroke="var(--p1)" stroke-width="3" stroke-dasharray="5 4"/><path d="M74 34L82 40L74 46" fill="none" stroke="var(--p1)" stroke-width="3"/><path d="M70 74a12 12 0 1 1 -2 -8" fill="none" stroke="var(--p1)" stroke-width="3"/></svg><span>한 수에 내 말 하나를 한 칸 옮기거나 90도 돌려요. 빛길은 두기 전에 점선으로 미리 보여요.</span></li>
+        <li><svg viewBox="0 0 100 100" role="img" aria-label="상대 왕관에 빛이 닿으면 승리"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M50 92V10" stroke="var(--p1)" stroke-width="4" stroke-linecap="round"/><path d="M34 62l4-12 6 6 6-10 6 10 6-6 4 12z" fill="var(--p2)"/></svg><span>빛이 상대 왕관에 닿으면 이겨요. 내 빛이 내 왕관에 닿으면 져요. 같은 국면이 세 번 나오거나 100수 뒤 말 수가 같으면 비겨요.</span></li>
       </ol>
     </details>
   </aside>
@@ -305,9 +343,9 @@ const store = { get(k, d) { try { return localStorage.getItem('mir-' + k) ?? d; 
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const NS = 'http://www.w3.org/2000/svg', VB = 400, M = 20, CS = 45, COLS = 'ABCDEFGH';
 const GM = MirrorsGame();
-const { N, NN, LASER, LDIR, DX, DY } = GM;
+const { N, NN, EMIT, EDIR, DX, DY, CROWN, DOUBLE, SINGLE, GUARD } = GM;
 const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
-const PIECE = v => (GM.isCrown(v) ? '왕관' : GM.isBlocker(v) ? '돌' : '거울');
+const BUDGET = { easy: 200, normal: 600, hard: 1500 };     // ms per AI move
 
 let mode = store.get('mode', 'ai') === 'local' ? 'local' : 'ai';
 let level = store.get('level', 'normal'); if (!LEVEL_NAME[level]) level = 'normal';
@@ -323,39 +361,59 @@ const H = () => view ? view.hist : hist;
 const shown = () => { const h = H(); return h[view ? view.n : h.length - 1]; };
 const canAct = () => phase === 'play' && !view && !busy && !asking && !hist[hist.length - 1].over && (mode === 'local' || hist[hist.length - 1].turn === 0);
 const XY = i => [M + (i % N) * CS + CS / 2, M + ((i / N) | 0) * CS + CS / 2];
+// corners of a cell in order NE, SE, SW, NW (corner c is shared by edges c and c+1)
+const CORNER = [[1, 0], [1, 1], [0, 1], [0, 0]];
+const cellPt = (i, [u, v]) => [M + (i % N) * CS + (u ? CS - 4 : 4), M + ((i / N) | 0) * CS + (v ? CS - 4 : 4)];
 
 // ---------- drawing (SVG) ----------
 function svgEl(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
-function mirrorLine(parent, i, k, cls) {
-  const [x, y] = XY(i), h = CS * 0.3;
-  return svgEl('path', { class: cls, d: k === '/' ? `M${x - h} ${y + h}L${x + h} ${y - h}` : `M${x - h} ${y - h}L${x + h} ${y + h}` }, parent);
-}
 function crownAt(parent, i, p) {
   const [x, y] = XY(i), s = CS * 0.36;
   svgEl('path', { class: 'crown p' + p, d: `M${x - s} ${y + s * 0.6}L${x - s} ${y - s * 0.2}L${x - s * 0.4} ${y + s * 0.2}L${x} ${y - s * 0.8}L${x + s * 0.4} ${y + s * 0.2}L${x + s} ${y - s * 0.2}L${x + s} ${y + s * 0.6}Z` }, parent);
 }
-// the beam as points: laser centre, every cell it passed, then the stop cell or a stub out of the board
+// the diagonal of a mirror whose reflecting corner is c (-1 for a double mirror with orientation o & 1 = d)
+function diagEnds(i, corner) {
+  const a = CORNER[(corner + 1) & 3], b = CORNER[(corner + 3) & 3];
+  return [cellPt(i, a), cellPt(i, b)];
+}
+// the beam as points: emitter centre, every cell it entered, then a stub out of the board when it exits
 function beamPts(t, p) {
-  const pts = [XY(LASER[p])];
+  const pts = [XY(EMIT[p])];
   for (const i of t.path) pts.push(XY(i));
-  if (t.stop >= 0) pts.push(XY(t.stop));
-  else {
-    const L = pts[pts.length - 1];
-    let dx = DX[LDIR[p]], dy = DY[LDIR[p]];
-    if (pts.length > 1) { const a = pts[pts.length - 2]; dx = Math.sign(L[0] - a[0]); dy = Math.sign(L[1] - a[1]); }
-    pts.push([L[0] + dx * CS * 0.6, L[1] + dy * CS * 0.6]);
+  if (t.stop < 0 && pts.length > 1) {
+    const L = pts[pts.length - 1], a = pts[pts.length - 2];
+    pts.push([L[0] + Math.sign(L[0] - a[0]) * CS * 0.6, L[1] + Math.sign(L[1] - a[1]) * CS * 0.6]);
   }
   return pts;
 }
 const pathD = pts => 'M' + pts.map(q => q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join('L');
-
-// s: state to show. o: { fresh, prev, pv (ghost state), cursor, sel, targets }
+function drawPiece(g, v, i, extra) {
+  const p = GM.pOf(v), k = GM.kOf(v), o = GM.oOf(v), [x, y] = XY(i), x0 = M + (i % N) * CS, y0 = M + ((i / N) | 0) * CS;
+  const grp = svgEl('g', { class: extra || '' }, g);
+  if (k === CROWN) {
+    svgEl('circle', { cx: x, cy: y, r: CS * 0.42, class: 'ring p' + p }, grp);
+    crownAt(grp, i, p);
+  } else if (k === GUARD) {
+    const h = CS * 0.31;
+    svgEl('rect', { x: x - h, y: y - h, width: 2 * h, height: 2 * h, rx: 4, class: 'guard p' + p }, grp);
+    // front face: the edge the guard blocks from (0 N, 1 E, 2 S, 3 W)
+    const f = [[x - h, y - h, x + h, y - h], [x + h, y - h, x + h, y + h], [x - h, y + h, x + h, y + h], [x - h, y - h, x - h, y + h]][o];
+    svgEl('line', { x1: f[0], y1: f[1], x2: f[2], y2: f[3], class: 'front p' + p }, grp);
+  } else {
+    svgEl('circle', { cx: x, cy: y, r: CS * 0.42, class: 'ring p' + p }, grp);
+    if (k === SINGLE) {  // the reflecting half is shaded
+      const V = CORNER[o], pts = [cellPt(i, V), ...diagEnds(i, o)];
+      svgEl('path', { d: 'M' + pts.map(q => q.join(' ')).join('L') + 'Z', class: 'refl p' + p }, grp);
+    }
+    const ends = diagEnds(i, k === DOUBLE ? o & 1 : o);
+    svgEl('path', { d: `M${ends[0][0]} ${ends[0][1]}L${ends[1][0]} ${ends[1][1]}`, class: 'mline' }, grp);
+  }
+  return grp;
+}
+// s: state to show. o: { fresh, pv (ghost state), cursor, sel, targets, idle }
 function drawBoard(svg, s, o) {
   svg.textContent = '';
   const defs = svgEl('defs', {}, svg);
-  const pat = svgEl('pattern', { id: 'mhatch', width: 6, height: 6, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, defs);
-  svgEl('rect', { width: 6, height: 6, class: 'hatch-bg' }, pat);
-  svgEl('line', { x1: 0, y1: 0, x2: 0, y2: 6, class: 'hatch-ln' }, pat);
   const g = svgEl('g', {}, svg);
   svgEl('rect', { x: M - 6, y: M - 6, width: N * CS + 12, height: N * CS + 12, rx: 14, class: 'mbg' }, g);
   for (let k = 0; k <= N; k++) {
@@ -363,51 +421,38 @@ function drawBoard(svg, s, o) {
     svgEl('line', { x1: M, y1: q, x2: M + N * CS, y2: q, class: 'gl' }, g);
     svgEl('line', { x1: q, y1: M, x2: q, y2: M + N * CS, class: 'gl' }, g);
   }
-  const cellRect = (i, cls, parent) => { const [x, y] = XY(i); return svgEl('rect', { x: x - CS / 2 + 3, y: y - CS / 2 + 3, width: CS - 6, height: CS - 6, rx: 6, class: cls }, parent); };
+  const cellRect = (i, cls, parent) => { const [x, y] = XY(i); return svgEl('rect', { x: x - CS / 2 + 3, y: y - CS / 2 + 3, width: CS - 6, height: CS - 6, rx: 6, class: cls }, parent || g); };
   const lm = s.moves.length ? s.moves[s.moves.length - 1] : null;
-  if (lm && lm.t === 'mv') { cellRect(lm.f, 'last', g); cellRect(lm.to, 'last', g); }
-  if (lm && lm.t === 'rot') cellRect(lm.i, 'last', g);
-  if (o.cursor != null && o.cursor >= 0 && document.activeElement === svg) cellRect(o.cursor, 'kcur', g);
-  // lasers: a lamp on the edge cell of each side
-  for (const p of [0, 1]) { const [x, y] = XY(LASER[p]); svgEl('circle', { cx: x, cy: y, r: CS * 0.27, class: 'lamp p' + p }, g); }
+  if (lm && lm.t === 'mv') { cellRect(lm.f, 'last'); cellRect(lm.to, 'last'); }
+  if (lm && lm.t === 'rot') cellRect(lm.i, 'last');
+  if (o.cursor != null && o.cursor >= 0 && document.activeElement === svg) cellRect(o.cursor, 'kcur');
+  // emitters: a lamp on the edge cell of each side
+  for (const p of [0, 1]) { const [x, y] = XY(EMIT[p]); svgEl('circle', { cx: x, cy: y, r: CS * 0.27, class: 'lamp p' + p }, g); }
   // pieces
-  for (let i = 0; i < NN; i++) {
-    const v = s.cells[i];
-    if (!v) continue;
-    const grp = svgEl('g', {}, g);
-    if (GM.isCrown(v)) {
-      const [x, y] = XY(i);
-      svgEl('circle', { cx: x, cy: y, r: CS * 0.42, class: 'ring p' + (v - 3) }, grp);
-      crownAt(grp, i, v - 3);
-    } else if (GM.isBlocker(v)) {
-      const [x, y] = XY(i), sz = CS * 0.66;
-      svgEl('rect', { x: x - sz / 2, y: y - sz / 2, width: sz, height: sz, rx: 5, class: 'stone' }, grp);
-    } else {
-      const p = GM.owner(v);
-      svgEl('circle', { cx: XY(i)[0], cy: XY(i)[1], r: CS * 0.42, class: 'ring p' + p }, grp);
-      mirrorLine(grp, i, GM.kindOf(v), 'mline');
-    }
-  }
-  // the crown that a beam reaches is marked
-  for (const p of [0, 1]) { const t = s.beams ? s.beams[p] : null; if (t && t.hit >= 0) { const c = GM.crownAt(s.cells, t.hit); if (c >= 0) cellRect(c, 'doomed', g); } }
+  for (let i = 0; i < NN; i++) if (s.cells[i]) drawPiece(g, s.cells[i], i);
+  // the piece the last shot destroyed, faded, and the crown it hit
+  if (s.gone) { drawPiece(g, s.gone.v, s.gone.i, 'gone'); cellRect(s.gone.i, 'doomed'); }
+  if (s.shot && s.shot.hit >= 0) cellRect(s.shot.stop, 'doomed');
   // selection and destinations of the chosen piece
   if (o.sel != null && o.sel >= 0) {
     const [x, y] = XY(o.sel);
     svgEl('circle', { cx: x, cy: y, r: CS * 0.46, class: 'sel' }, g);
     for (const i of o.targets || []) { const [tx, ty] = XY(i); svgEl('circle', { cx: tx, cy: ty, r: 7, class: 'dotT' }, g); }
   }
-  // ghost: the position after the pending or hovered move
+  // the line the side to move would fire from here, before its move
+  if (o.idle) svgEl('path', { d: pathD(beamPts(GM.trace(s.cells, s.turn), s.turn)), class: 'beam-idle p' + s.turn }, g);
+  // ghost: the position after the pending or hovered move, with its shot and what it destroys
   if (o.pv) {
-    const pg = svgEl('g', { class: 'ghost' }, g);
-    const B = o.pv.beams;
-    for (const p of [0, 1]) svgEl('path', { d: pathD(beamPts(B[p], p)), class: 'beam-ghost p' + p }, pg);
+    const pg = svgEl('g', { class: 'ghost' }, g), sh = o.pv.shot, mover = 1 - o.pv.turn;
+    svgEl('path', { d: pathD(beamPts(sh, mover)), class: 'beam-ghost p' + mover }, pg);
+    if (sh.kill >= 0) cellRect(sh.kill, 'doomed', pg);
+    if (sh.hit >= 0) cellRect(sh.stop, 'doomed', pg);
   }
-  // beams: glow + core, drawn in on a fresh move
-  const B = s.beams || [GM.trace(s.cells, 0), GM.trace(s.cells, 1)];
-  for (const p of [0, 1]) {
-    const d = pathD(beamPts(B[p], p)), cls = o.fresh ? ' draw' : '';
-    svgEl('path', { d, pathLength: 1, class: 'beam-glow p' + p + cls }, g);
-    svgEl('path', { d, pathLength: 1, class: 'beam p' + p + cls }, g);
+  // the shot of the last move, drawn in on a fresh move (under 400 ms)
+  if (s.shot && s.moves.length) {
+    const mover = 1 - s.turn, d = pathD(beamPts(s.shot, mover)), cls = o.fresh ? ' draw' : '';
+    svgEl('path', { d, pathLength: 1, class: 'beam-glow p' + mover + cls }, g);
+    svgEl('path', { d, pathLength: 1, class: 'beam p' + mover + cls }, g);
   }
 }
 
@@ -420,6 +465,7 @@ function cellFrom(ev) {
 }
 function legalTo(s, f, t) { return GM.legal(s).find(m => m.t === 'mv' && m.f === f && m.to === t) || null; }
 function targetsOf(s, f) { return f < 0 ? [] : GM.legal(s).filter(m => m.t === 'mv' && m.f === f).map(m => m.to); }
+function rotOf(s, i, r) { return GM.legal(s).find(m => m.t === 'rot' && m.i === i && m.r === r) || null; }
 // ghost: the pending move, or a hovered legal destination of the selected piece
 function previewFor() {
   if (!canAct()) return null;
@@ -431,10 +477,10 @@ function previewFor() {
 }
 function hint() {
   if (view) return view.replay ? '기록을 넘겨 보고 있어요' : '지난 수를 보고 있어요';
-  if (phase === 'setup') return '시작하면 빛이 쏘아져요';
+  if (phase === 'setup') return '시작하면 발광기가 쏘아져요';
   if (phase === 'over') return '빛이 닿은 길을 확인하세요';
   if (pend) return '두기를 누르면 그 수로 둬요';
-  if (sel >= 0) return '점선 칸으로 옮기거나 거울을 돌려요';
+  if (sel >= 0) return '점선 칸으로 옮기거나 말을 돌려요';
   return canAct() ? '내 말을 눌러 고르세요' : 'AI가 생각 중이에요';
 }
 function say(t) { note = t; render(); const my = gen; clearTimeout(noteTimer); noteTimer = setTimeout(() => { if (my === gen && note === t) { note = ''; render(); } }, 1600); }
@@ -443,7 +489,7 @@ function say(t) { note = t; render(); const my = gen; clearTimeout(noteTimer); n
 function moveText(st) {
   const mv = st.moves[st.moves.length - 1];
   if (mv.t === 'mv') return coord(mv.f) + ' → ' + coord(mv.to);
-  if (mv.t === 'rot') return '↻ ' + coord(mv.i);
+  if (mv.t === 'rot') return (mv.r === 1 ? '↻ ' : '↺ ') + coord(mv.i);
   return '패스';
 }
 function doMove(mv) {
@@ -460,7 +506,7 @@ function aiTurn(delay) {
     if (my !== gen || phase !== 'play' || view) { busy = false; return; }
     const s = hist[hist.length - 1];
     if (s.over || s.turn !== 1) { busy = false; return; }
-    const mv = GM.aiPick(s, level, 800);
+    const mv = GM.aiPick(s, level, BUDGET[level]);
     busy = false;
     doMove(mv);
   }, delay);
@@ -474,7 +520,7 @@ function clickCell(i) {
     if (pend.mv.t === 'mv' && i === pend.mv.to) return doMove(pend.mv);
     pend = null;
   }
-  const v = s.cells[i], own = v !== 0 && GM.owner(v) === s.turn;
+  const v = s.cells[i], own = v !== 0 && GM.pOf(v) === s.turn;
   if (sel >= 0) {
     if (i === sel) { sel = -1; return render(); }
     if (own) { sel = i; return render(); }
@@ -485,11 +531,12 @@ function clickCell(i) {
   if (own) { sel = i; return render(); }
   if (v) say('상대 말이에요'); else say('먼저 내 말을 고르세요');
 }
-function rotatePending() {
+// r = 1 turns clockwise, r = 3 anticlockwise (double mirrors only turn one way)
+function rotatePending(r) {
   if (!canAct() || sel < 0) return;
-  const s = hist[hist.length - 1];
-  if (!GM.isMirror(s.cells[sel]) || GM.owner(s.cells[sel]) !== s.turn) return;
-  pend = { mv: { t: 'rot', i: sel } }; render();
+  const mv = rotOf(hist[hist.length - 1], sel, r);
+  if (!mv) return;
+  pend = { mv }; render();
 }
 function finish() {
   phase = 'over'; saveRecord(); renderRecords();
@@ -498,7 +545,7 @@ function finish() {
 function resultText(s) {
   const w = s.winner;
   const who = mode === 'ai' ? (w === 0 ? '이겼어요!' : w === 1 ? 'AI 승리' : '무승부') : (w === 0 ? '1P 승리' : w === 1 ? '2P 승리' : '무승부');
-  const why = s.reason === 'crown' ? '상대 왕관을 맞혔어요' : s.reason === 'exposed' ? '내 왕관이 빛에 노출됐어요' : '120수 끝 · 빛이 더 가까이 간 쪽';
+  const why = { crown: '상대 왕관에 빛이 닿았어요', self: '내 빛이 내 왕관에 닿았어요', repeat: '같은 국면이 세 번 나왔어요', limit: '100수가 끝나 남은 말이 많은 쪽이 이겼어요' }[s.reason] || '';
   return who + ' · ' + why;
 }
 
@@ -586,13 +633,16 @@ function render(o) {
   document.body.classList.toggle('over', phase === 'over' && !view);
   const targets = act && sel >= 0 ? targetsOf(cur, sel) : [];
   const pvo = previewFor();
-  drawBoard($('board'), s, { fresh: !!o.fresh && !view, pv: pvo && pvo.pv, cursor: kc, sel: act ? sel : -1, targets });
-  $('mainCap').textContent = setupOn ? '' : '8×8 · 왕관을 먼저 맞히면 이겨요';
+  drawBoard($('board'), s, { fresh: !!o.fresh && !view, pv: pvo && pvo.pv, cursor: kc, sel: act ? sel : -1, targets, idle: act && !pend });
+  $('mainCap').textContent = setupOn ? '' : '8×8 · 상대 왕관에 빛을 맞히면 이겨요';
   $('mainHint').textContent = hint();
   const bar = $('act');
   bar.hidden = !(phase === 'play' && !view);
-  const rot = act && sel >= 0 && GM.isMirror(cur.cells[sel]) && GM.owner(cur.cells[sel]) === cur.turn && !pend;
-  $('rotBtn').disabled = !rot;
+  const canCw = act && sel >= 0 && !!rotOf(cur, sel, 1) && !pend;
+  const canCcw = act && sel >= 0 && !!rotOf(cur, sel, 3) && !pend;
+  $('rotBtn').disabled = !canCw;
+  $('rotCcwBtn').disabled = !canCcw;
+  $('rotCcwBtn').hidden = sel >= 0 && !!rotOf(cur, sel, 1) && !rotOf(cur, sel, 3) ? true : false;
   $('okBtn').disabled = !(act && pend);
   $('cancelBtn').disabled = !(act && (pend || sel >= 0));
   updateBars(s); updateStatus(s); renderMoves(h, idx);
@@ -656,7 +706,8 @@ board.addEventListener('pointermove', ev => {
   if (i !== hv) { hv = i; if (sel >= 0 && !pend) render(); }
 });
 board.addEventListener('pointerleave', () => { if (hv >= 0) { hv = -1; if (sel >= 0 && !pend) render(); } });
-$('rotBtn').onclick = rotatePending;
+$('rotBtn').onclick = () => rotatePending(1);
+$('rotCcwBtn').onclick = () => rotatePending(3);
 $('okBtn').onclick = () => { if (pend) doMove(pend.mv); };
 $('cancelBtn').onclick = () => { if (pend) pend = null; else sel = -1; render(); };
 for (const b of $('levelSeg').children) b.addEventListener('click', () => { level = b.dataset.v; store.set('level', level); syncControls(); });
@@ -681,7 +732,8 @@ addEventListener('keydown', e => {
       const r = Math.max(0, Math.min(N - 1, ((kc / N) | 0) + D[0])), c = Math.max(0, Math.min(N - 1, kc % N + D[1]));
       kc = r * N + c; render();
     } else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); clickCell(kc); }
-    else if (e.key === 'r' || e.key === 'R') { rotatePending(); }
+    else if (e.key === 'r') rotatePending(1);
+    else if (e.key === 'R') rotatePending(3);
   }
 });
 addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
