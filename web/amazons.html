@@ -603,14 +603,15 @@ function startNew() { setSetupNote(''); Setup.leave(newGame); }
 function setSetupNote(t) { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
 // m = from*10000 + to*100 + arrow
 const mvObj = m => ({ from: Math.floor(m / 10000), to: Math.floor(m / 100) % 100, arrow: m % 100 });
-function play(m) {
+// glided: the human's tap already slid the piece to its square, so the move animates from there
+function play(m, glided) {
   if (!started || over || view || !E.isLegal(board, turn, m)) return false;
   hist.push({ board: board.slice(), turn, lastMove }); moves.push(m); notice = '';
-  const p = turn, d = Math.floor(m / 100) % 100;
+  const p = turn, from = Math.floor(m / 10000), d = Math.floor(m / 100) % 100;
   E.apply(board, m, p);
   lastMove = mvObj(m);
   turn = -p; sel = -1; pend = null;
-  advance(false, { from: d, to: d, arrow: m % 100, p });   // the glide already played at the destination tap
+  advance(false, loading ? null : { from: glided ? d : from, to: d, arrow: m % 100, p });
   return true;
 }
 function advance(fresh, anim) {
@@ -748,7 +749,7 @@ function animateMove(a) {
   if (!gP || !gB) return;
   const [fx, fy] = xy(a.from), [tx, ty] = xy(a.to), [ax, ay] = xy(a.arrow);
   const el0 = a.elapsed || 0;   // a re-render mid-move resumes the same animation instead of cutting it
-  const T1 = Math.min(560, 300 + Math.hypot(tx - fx, ty - fy) * 0.9), D = Math.hypot(ax - tx, ay - ty), T2 = Math.min(460, 260 + D * 0.6);
+  const T1 = Math.min(440, 240 + Math.hypot(tx - fx, ty - fy) * 0.6), D = Math.hypot(ax - tx, ay - ty), T2 = Math.min(360, 220 + D * 0.5);
   const AR = a.from === a.to ? 0 : T1 * 0.55;   // the arrow leaves while the piece is still sliding (own move: the glide already played)
   const ease = 'cubic-bezier(.3,.7,.3,1)', col = a.p === 1 ? '#f4f1e8' : '#1c1a17';
   // slide (+ trail)
@@ -885,7 +886,7 @@ function onSquare(s) {
   if (pend) {
     if (s === pend.to) { sel = pend.from; pend = null; render(); return; }        // cancel the move
     // the arrow may land on the square the amazon just left (empty in pendBoard), so test the arrow before re-picking
-    if (E.reach(pendBoard(), pend.to).includes(s)) { const m = pend.from * 10000 + pend.to * 100 + s; if (play(m) && mode === 'online') Online.sent(m); return; }
+    if (E.reach(pendBoard(), pend.to).includes(s)) { const m = pend.from * 10000 + pend.to * 100 + s; if (play(m, true) && mode === 'online') Online.sent(m); return; }
     if (board[s] === turn) { sel = s; pend = null; render(); return; }           // pick another amazon
     return;
   }
