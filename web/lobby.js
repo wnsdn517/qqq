@@ -34,10 +34,10 @@
 
   const GAME_NAMES = {
     quoridor: '쿼리도', amazons: '아마존', hex: '헥스', connect6: '육목',
-    reversi: '리버시', gomoku: '오목', loa: '연결', tablut: '왕의 탈출',
-    breakthrough: '돌파', ataxx: '감염', boxes: '상자 잇기', mancala: '만칼라',
-    morris: '모리스', checkers: '체커', konane: '코나네', domineering: '도미노 막기', clobber: '클로버', fourrow: '사목', liars: '라이어 다이스', yacht: '요트 다이스', bluff: '거짓말 카드',
-    hearts: '하트', daifugo: '대부호', onecard: '원카드', oldmaid: '도둑잡기', sevens: '칠 늘어놓기', blackjack: '블랙잭', holdem: '홀덤', liar: '라이어 게임', yut: '윷놀이', seabattle: '해전', janggi: '장기', backgammon: '백개먼', shards: '조각 영토', mirrors: '거울 광선', traits: '속성 사슬', blocks: '블록스', quarto: '퀴아토', rings: '삼중 원', bloom: '해골 꽃', letters: '편지 배달', swordcards: '검무', davinci: '암호 타일', tower: '탑 쌓기', 
+    reversi: '리버시', gomoku: '오목', loa: '라인스 오브 액션', tablut: '타블룻',
+    breakthrough: '브레이크스루', ataxx: '아택스', boxes: '도트 앤 박스', mancala: '만칼라',
+    morris: '모리스', checkers: '체커', konane: '코나네', domineering: '도미니어링', clobber: '클로버', fourrow: '커넥트 4', liars: '라이어스 다이스', yacht: '요트 다이스', bluff: '블러프',
+    hearts: '하트', daifugo: '대부호', onecard: '원카드', oldmaid: '도둑잡기', sevens: '세븐스', blackjack: '블랙잭', holdem: '홀덤', liar: '라이어 게임', yut: '윷놀이', seabattle: '배틀쉽', janggi: '장기', backgammon: '백개먼', shards: '조각 영토', mirrors: '레이저 체스', traits: '큐윅클', blocks: '블로커스', quarto: '퀴아토', rings: '고블릿 고블러스', bloom: '스컬', letters: '러브 레터', swordcards: '오니타마', davinci: '다빈치 코드', tower: '산토리니', 
   };
   const GAME_COLORS = {
     quoridor: '#f6c453', amazons: '#ff5d7a', hex: '#5b93ff', connect6: '#d9a85b',

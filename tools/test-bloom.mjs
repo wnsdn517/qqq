@@ -431,7 +431,7 @@ test('every Korean UI string used by the page has an English entry in bloom.en.j
   const EN = JSON.parse(readFileSync(path.join(here, '..', 'web', 'bloom.en.json'), 'utf8'));
   const keys = new Set([...html.matchAll(/tr\('([^']*)'\)/g)].map(m => m[1]));
   for (const m of html.matchAll(/(?:LVL_NAME|DISC_LABEL) = \{[^}]*\}/g)) for (const k of m[0].matchAll(/'([^']+)'/g)) keys.add(k[1]);
-  for (const k of ['해골 꽃', '게임 방법', '기록', '홈 · 모든 게임', '홈으로']) keys.add(k);
+  for (const k of ['스컬', '게임 방법', '기록', '홈 · 모든 게임', '홈으로']) keys.add(k);
   const missing = [...keys].filter(k => /[가-힣]/.test(k) && !(k in EN));
   assert.deepEqual(missing, []);
 });
