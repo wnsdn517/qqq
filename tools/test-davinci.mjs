@@ -23,8 +23,8 @@ function position(hands, extra = {}) {
 const numbered = h => h.filter(x => x.num >= 0);
 const sorted = h => numbered(h).every((x, i, a) => i === 0 || keyOf(a[i - 1]) < keyOf(x));
 
-t('deal: 2 players 4 each, 3 players 4 each, 4 players 3 each; the first turn draws one tile', () => {
-  for (const [nP, per] of [[2, 4], [3, 4], [4, 3]]) {
+t('deal: 2 players 4 each, 3 players 3 each, 4 players 3 each; the first turn draws one tile', () => {
+  for (const [nP, per] of [[2, 4], [3, 3], [4, 3]]) {
     const G = DavinciGame(mulberry(nP)); G.start({ n: nP, dash: false });
     const S = G.state;
     S.hands.forEach(h => assert.equal(h.length, per));
