@@ -112,6 +112,13 @@
 .demo .qw{fill:var(--wall)}
 .demo .qd{fill:var(--p1);opacity:.85}
 .demo .qo{fill:none;stroke:var(--ink);stroke-width:2.5;opacity:.7}
+/* touch: what lifting the finger will do */
+.touch-tip { position: absolute; z-index: 40; transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 800; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .1s; background: var(--ink); color: var(--bg); box-shadow: 0 4px 14px rgb(0 0 0 / .35); }
+.touch-tip.bad { background: var(--p2); color: #fff; }
+.board-wrap { position: relative; }
+/* two on one device: the question goes to the player across the table, upside down for them */
+.status.foe { order: -1; transform: rotate(180deg); }
+.status.float.foe { order: 0; bottom: auto; top: 14px; transform: translateX(-50%) rotate(180deg); }
 /* plain status messages: small, see-through, tap to hide */
 .status.plain { padding: 5px 12px; min-height: 0; font-size: 13px; border-radius: 14px; cursor: pointer; opacity: .82; background: color-mix(in srgb, var(--surface) 42%, transparent); box-shadow: none; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); border-color: transparent; }
 .status.gone { display: none; }
@@ -1212,6 +1219,34 @@
   // illegal spot turns it red and can't be placed.
   let pendingGhostEl = null, drag = null, swallowClick = false;
   const crossing = i => OFF + i*STEP + CELL + GAP/2;           // centre of groove crossing i
+  // Touch: while a finger is down, a bubble above it names what lifting it will do, and the target is outlined.
+  let tip = null, tipShape = null;
+  function tipHide(){ if(tip) tip.style.opacity = '0'; if(tipShape) tipShape.setAttribute('opacity', '0'); }
+  function tipShow(e){
+    if(e.pointerType==='mouse' || !isMyTurn() || view || gameOver || asking) return tipHide();
+    const wrap = svg.parentElement;
+    if(!tip){ tip = document.createElement('div'); tip.className = 'touch-tip'; wrap.appendChild(tip); }
+    if(!tipShape){ tipShape = svgEl('rect', {rx:4, fill:'none', 'stroke-width':3, opacity:0, 'pointer-events':'none'}); svg.appendChild(tipShape); }
+    const p = svgPoint(e), t = pendingWall && drag ? {kind:'wall', ...pendingWall, legal: !pendingWall.bad, moving:true} : classifyTouch(p);
+    let txt = '', ok = true;
+    if(!t) { tipHide(); return; }
+    if(t.kind==='cell'){ txt = '이동'; }
+    else if(t.moving){ txt = '벽 옮기는 중'; ok = t.legal; if(!ok) txt = '여긴 안 돼요'; }
+    else if(state.wallsLeft[mySeat] <= 0){ txt = '남은 벽이 없어요'; ok = false; }
+    else if(!t.legal){ txt = '여긴 벽을 못 놓아요'; ok = false; }
+    else txt = (t.o==='H' ? '가로 벽' : '세로 벽') + ' · 놓기 전 확인';
+    const R = t.kind==='cell' ? {x:cellX(t.c), y:cellY(t.r), width:CELL, height:CELL} : ghostRectFor(t.r, t.c, t.o);
+    for(const k in R) tipShape.setAttribute(k, R[k]);
+    tipShape.setAttribute('stroke', ok ? '#ffe08a' : '#ff5d7a'); tipShape.setAttribute('opacity', '0.95');
+    const wr = wrap.getBoundingClientRect();
+    tip.textContent = txt; tip.classList.toggle('bad', !ok);
+    tip.style.left = Math.max(40, Math.min(wr.width - 40, e.clientX - wr.left)) + 'px';
+    tip.style.top = Math.max(14, e.clientY - wr.top - 64) + 'px';
+    tip.style.opacity = '1';
+  }
+  svg.addEventListener('pointerdown', (e) => { lastPointerType = e.pointerType || 'mouse'; tipShow(e); }, true);
+  svg.addEventListener('pointermove', (e) => { if(e.pointerType!=='mouse' && e.buttons) tipShow(e); }, true);
+  for(const ev of ['pointerup', 'pointercancel', 'pointerleave']) svg.addEventListener(ev, e => { if(e.pointerType!=='mouse') setTimeout(tipHide, 120); }, true);
   svg.addEventListener('pointerdown', (e) => {
     lastPointerType = e.pointerType || 'mouse';
     if(e.pointerType==='mouse' || !pendingWall || !isMyTurn()) return;
@@ -1567,6 +1602,7 @@
         text += supportsHover ? ' · 점 찍힌 칸으로 이동, 칸 사이 홈을 클릭하면 벽' : ' · 점 찍힌 칸으로 이동, 칸 사이 홈을 탭하면 벽';
     }
     box.classList.toggle('ask', !!asking || !!pw);
+    box.classList.toggle('foe', mode === 'local' && state.turn === 1 && !gameOver && !view);
     // the card floats over the board: keep it off the half where a wall is being placed, centre it for the result
     const rot = svg.classList.contains('rotated');
     box.classList.toggle('top', !!pw && (rot ? pw.r <= 3 : pw.r >= 4));

@@ -20,7 +20,7 @@
 #board { display: none; }
 #rows { position: relative; }
 .srow { position: relative; }
-.srow + .srow { margin-top: 7px; }
+.srow + .srow { margin-top: 5px; }
 .sl { position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 22px; text-align: center; font-size: 19px; line-height: 1; color: #fff; }
 .sl.red { color: #ff9aa8; }
 .gh { position: absolute; top: 0; border-radius: 6px; border: 1.5px dashed color-mix(in srgb, #fff 26%, transparent); color: color-mix(in srgb, #fff 45%, transparent); font-size: 10px; font-weight: 700; display: grid; align-content: start; justify-items: center; padding-top: 3px; box-sizing: border-box; transition: border-color .2s, background .2s; }
@@ -83,7 +83,7 @@ body.setup .seats, body.setup #hand { display: none; }
 @media (max-width: 560px) { body .hbtn, body.shell .hbtn { width: 46px; } }
 </style>
 </head>
-<body class="setup" style="--vt-icon: icon-sevens; --vt-title: title-sevens">
+<body class="setup fit" style="--vt-icon: icon-sevens; --vt-title: title-sevens">
 <div class="app">
   <header>
     <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#8a6d12"/><rect x="7" y="12" width="14" height="20" rx="3" fill="#f4f5f7"/><rect x="25" y="12" width="14" height="20" rx="3" fill="#f4f5f7"/><rect x="43" y="12" width="14" height="20" rx="3" fill="#f4f5f7"/><rect x="16" y="34" width="14" height="20" rx="3" fill="#f4f5f7"/><rect x="34" y="34" width="14" height="20" rx="3" fill="#f4f5f7"/><path d="M10 17H18L12 28" stroke="#c8283f" stroke-width="2.6" fill="none" stroke-linejoin="round"/><path d="M28 17H36L30 28" stroke="#1d2029" stroke-width="2.6" fill="none" stroke-linejoin="round"/><path d="M46 17H54L48 28" stroke="#c8283f" stroke-width="2.6" fill="none" stroke-linejoin="round"/><path d="M19 39H27L21 50" stroke="#1d2029" stroke-width="2.6" fill="none" stroke-linejoin="round"/><path d="M37 39H45L39 50" stroke="#c8283f" stroke-width="2.6" fill="none" stroke-linejoin="round"/></svg></a>
@@ -134,6 +134,7 @@ body.setup .seats, body.setup #hand { display: none; }
       </div>
       <p>나 포함 3~5명이 겨루고, 나머지 자리는 AI예요. 네 무늬의 7은 처음부터 줄 가운데에 놓여 있어요.</p>
       <p>♦7을 가진 사람이 먼저 내요. 줄 양 끝에 같은 무늬의 앞뒤 숫자(6·8, 5·9…)를 한 장씩 이어 놓아요.</p>
+      <p>A와 K는 서로 이어져요. 줄이 K까지 오면 A를, A까지 오면 K를 이어서 놓을 수 있어요.</p>
       <p>낼 카드가 있으면 반드시 내야 해요. 낼 카드가 없으면 패스해요. 패스는 3번까지이고, 4번째로 막히면 탈락해요. 탈락자의 카드는 설정에 따라 테이블에 깔리거나 남은 사람이 나눠 가져요.</p>
       <p>손패를 먼저 비운 순서대로 등수가 정해지고, 마지막까지 남은 사람이 꼴찌예요.</p>
       <p>어려움 AI는 자기 패로 여러 판을 가상으로 끝까지 둬 보고 가장 많이 이기는 카드를 내요. 상대가 패스했다면 그때 낼 수 없었던 카드는 쥐고 있지 않다고 추론해요.</p>
@@ -158,7 +159,7 @@ function SevensGame(rand) {
   function playable(id) {
     const P = S.placed[sid(id)], r = rid(id);
     if (P[r]) return false;
-    return (r > 0 && P[r - 1]) || (r < 12 && P[r + 1]);
+    return P[(r + 12) % 13] || P[(r + 1) % 13];       // A and K are neighbours: a row that reaches K goes on with A, and one that reaches A goes on with K
   }
   const legal = p => S.hands[p].filter(playable);
   const live = p => !S.done.includes(p) && !S.out.includes(p);
@@ -217,7 +218,7 @@ function SevensGame(rand) {
   const canPlayIn = (P, id) => {
     const s = sid(id), r = rid(id);
     if (P[s][r]) return false;
-    return (r > 0 && P[s][r - 1]) || (r < 12 && P[s][r + 1]);
+    return P[s][(r + 12) % 13] || P[s][(r + 1) % 13];
   };
   // copy of the table with the other seats' cards re-dealt at random; a seat that passed cannot hold a card
   // that was playable when it passed
@@ -275,15 +276,14 @@ function SevensGame(rand) {
     let best = null, bestScore = -Infinity;
     for (const id of L) {
       const s = sid(id), r = rid(id), P = S.placed[s];
-      const below = r > 0 && P[r - 1], above = r < 12 && P[r + 1];
+      const below = P[(r + 12) % 13], above = P[(r + 1) % 13];
       let sc = 0;
       if (below && above) sc = 4;                               // fills a gap: opens nothing
       else {
-        const dir = below ? 1 : -1, nx = r + dir;
-        if (nx < 0 || nx > 12) sc = 2;                          // end of the row
-        else if (P[nx]) sc = 3;
+        const dir = below ? 1 : -1, nx = (r + dir + 13) % 13;
+        if (P[nx]) sc = 3;
         else if (hand.includes(s * 13 + nx)) {                  // I hold the follow-up: the lane stays mine
-          let chain = 0; for (let k = nx; k >= 0 && k <= 12 && hand.includes(s * 13 + k); k += dir) chain++;
+          let chain = 0; for (let k = nx, i = 0; i < 13 && !P[k] && hand.includes(s * 13 + k); k = (k + dir + 13) % 13, i++) chain++;
           sc = 3 + chain * 0.6;
         } else sc = -3 * urgency;                               // opens a lane for the others
       }
@@ -405,26 +405,30 @@ function layout() {
   const box = $('rows'), W = box.clientWidth || 340;
   // 13 slots at a fixed pitch; a card (and its ghost) is narrower than the pitch so neighbours never overlap
   const lab = 24, avail = W - lab;
-  const step = avail / 13;
-  const cw = Math.max(16, Math.min(54, Math.floor(step - 3)));
-  geo = { cw, ch: Math.round(cw * 1.43), step, lab };
+  const narrow = W < 520;                       // phones: each suit takes two lines (7 to K, then A to 6) so the cards can be bigger
+  const step = avail / (narrow ? 7 : 13);
+  let cw = Math.max(16, Math.min(54, Math.floor(step - 3)));
+  if (narrow) { const wh = box.parentElement.clientHeight || innerHeight * 0.5; cw = Math.max(20, Math.min(cw, Math.floor((wh - 30) / (8 * 1.43 + 0.4)))); }
+  geo = { cw, ch: Math.round(cw * 1.43), step, lab, narrow };
   return geo;
 }
 function renderRows() {
-  const S = G.state, box = $('rows'), { cw, ch, step, lab } = layout(), mine = canHumanAct() ? new Set(G.legal(0)) : new Set();
+  const S = G.state, box = $('rows'), { cw, ch, step, lab, narrow } = layout(), mine = canHumanAct() ? new Set(G.legal(0)) : new Set();
   box.textContent = '';
-  for (let s = 0; s < 4; s++) {
+  for (let s = 0; s < 4 * (narrow ? 2 : 1); s++) {
+    const suit = narrow ? s >> 1 : s, part = narrow ? s & 1 : 0;
     const row = document.createElement('div');
-    row.className = 'srow'; row.style.height = ch + 'px'; row.dataset.s = s;
+    row.className = 'srow'; row.style.height = ch + 'px'; row.dataset.s = suit;
     const sl = document.createElement('span');
-    sl.className = 'sl' + (s === 1 || s === 2 ? ' red' : ''); sl.textContent = SUITS[s];
+    sl.className = 'sl' + (suit === 1 || suit === 2 ? ' red' : ''); sl.textContent = part ? '' : SUITS[suit];
     row.appendChild(sl);
     for (let r = 0; r < 13; r++) {
-      const id = s * 13 + r, x = lab + r * step;
-      if (S.placed[s][r]) {
+      if (narrow && (part === 0) !== (r >= 6)) continue;
+      const id = suit * 13 + r, x = lab + (narrow ? (r >= 6 ? r - 6 : r) : r) * step;
+      if (S.placed[suit][r]) {
         const d = document.createElement('div');
         d.className = 'sc' + (r === 6 ? ' seven' : '') + (id === popId ? ' pop' : '') + (intro && r === 6 ? ' pop' : '');
-        if (intro) d.style.setProperty('--d', (s * 0.16) + 's');
+        if (intro) d.style.setProperty('--d', (suit * 0.16) + 's');
         d.dataset.id = id; d.style.left = x + 'px'; d.style.width = cw + 'px'; d.style.zIndex = r;
         d.innerHTML = cardHTML(id, true);
         row.appendChild(d);
@@ -432,7 +436,7 @@ function renderRows() {
         const g = document.createElement('div');
         const edge = S.phase === 'play' && G.playable(id), ok = mine.has(id);
         g.className = 'gh' + (edge ? ' edge' : '') + (ok ? ' ok' : '');
-        g.dataset.id = id; g.style.left = x + 'px'; g.style.width = Math.max(10, step - 3) + 'px'; g.style.height = ch + 'px'; g.style.zIndex = r + 20;
+        g.dataset.id = id; g.style.left = x + 'px'; g.style.width = (narrow ? cw : Math.max(10, step - 3)) + 'px'; g.style.height = ch + 'px'; g.style.zIndex = r + 20;
         g.textContent = RN[r];
         if (ok) g.onclick = () => humanPlay(id);
         row.appendChild(g);

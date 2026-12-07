@@ -195,22 +195,21 @@
         const li = document.createElement('li'); li.className = 'qchat-empty'; li.textContent = '아직 메시지가 없어요';
         frag.appendChild(li);
       }
-      let prev = null;
-      for (const m of items) {
+      // a run = the same sender within the same minute: name above its first line, time under its last line, lines tucked together
+      const same = (x, y) => !!x && !!y && (x.mine ? y.mine : !y.mine && x.s === y.s && x.n === y.n) && hhmm(x.t) === hhmm(y.t);
+      items.forEach((m, i) => {
+        const prev = items[i - 1], next = items[i + 1];
+        const cont = same(prev, m), last = !same(m, next);
         const li = document.createElement('li');
-        // the same sender again within 3 minutes: no name, no time, tucked closer to the line above
-        const cont = !!prev && (prev.mine ? m.mine : !m.mine && prev.s === m.s && prev.n === m.n) && m.t - prev.t < 180000 && m.t >= prev.t;
         li.className = 'qchat-msg' + (m.mine ? ' mine' : '') + (cont ? ' cont' : '');
         const text = document.createElement('span'); fill(text, m.x);
-        if (cont) li.append(text);
-        else {
-          const name = document.createElement('b'); name.textContent = m.n;
-          const time = document.createElement('time'); time.textContent = hhmm(m.t);
-          li.append(name, text, time);
-        }
+        const parts = [];
+        if (!cont) { const name = document.createElement('b'); name.textContent = m.n; parts.push(name); }
+        parts.push(text);
+        if (last) { const time = document.createElement('time'); time.textContent = hhmm(m.t); parts.push(time); }
+        li.append(...parts);
         frag.appendChild(li);
-        prev = m;
-      }
+      });
       listEl.replaceChildren(frag);
       if (scrollDown) listEl.scrollTop = listEl.scrollHeight;
     }

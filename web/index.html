@@ -305,6 +305,8 @@ main { max-width: 1080px; }
 }
 a.card.holding { transform: scale(.96); transition: transform .5s cubic-bezier(.2,.8,.2,1); border-color: var(--gc, var(--p1)); }
 .card .new { position: absolute; z-index: 2; padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 900; letter-spacing: .05em; color: #fff; background: var(--gc, var(--p1)); }
+.card .wip { position: absolute; z-index: 2; top: 10px; left: 10px; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1.3; white-space: nowrap; color: var(--dim); background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.pill.wip { background: color-mix(in srgb, var(--ink) 12%, transparent); color: var(--dim); }
 .card[hidden], .grid[hidden], .home-section-head[hidden] { display: none; }
 .empty-note { text-align: center; color: var(--dim); padding: 40px 0; font-weight: 600; }
 /* detail sheet */
@@ -716,6 +718,8 @@ footer { margin: 44px 0 96px; padding-top: 22px; border-top: 1px solid var(--lin
 document.getElementById("langBtn").onclick = () => I18n.set(I18n.lang === "ko" ? "en" : "ko");
 // ===== home v3: meta chips, featured pick, filters, search, press-and-hold game sheet =====
 {
+  const WIP = 'all';   // games shown with the 제작중 badge: 'all' or a Set of ids, e.g. new Set(['rings'])
+  const isWip = id => WIP === 'all' || WIP.has(id);
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const cards = [...document.querySelectorAll('#games a.card')];
   const idOf = c => c.getAttribute('href').replace(/\/$/, '');
@@ -740,6 +744,7 @@ document.getElementById("langBtn").onclick = () => I18n.set(I18n.lang === "ko" ?
     const m = info(c); c._m = m;
     if (!c.querySelector('.meta')) { const d = c.querySelector(':scope > div'), el = document.createElement('div'); el.className = 'meta'; el.innerHTML = metaHtml(m); d.append(el); }
     if (m.isNew && !c.querySelector('.new')) { const b = document.createElement('span'); b.className = 'new'; b.textContent = 'NEW'; c.prepend(b); }
+    if (isWip(m.id) && !c.querySelector('.wip')) { const w = document.createElement('span'); w.className = 'wip'; w.textContent = '제작중'; c.prepend(w); }
   }
   // featured pick of the day (stable per date) + random + resume
   const pickable = cards.filter(c => c._m.isNew || c._m.online);
@@ -788,7 +793,7 @@ document.getElementById("langBtn").onclick = () => I18n.set(I18n.lang === "ko" ?
     sheet.style.setProperty('--gc', color);
     art.innerHTML = ''; const ic = c.querySelector('svg').cloneNode(true); ic.removeAttribute('style'); art.append(ic);
     document.getElementById('shName').textContent = nameOf(c);
-    document.getElementById('shMeta').innerHTML = metaHtml(m, true);
+    document.getElementById('shMeta').innerHTML = metaHtml(m, true) + (isWip(m.id) ? pill('wip', '', '제작중') : '');
     document.getElementById('shDesc').textContent = c.querySelector('p').textContent.trim();
     document.getElementById('shFacts').hidden = true;   // the pills above already say players / online / AI
     document.getElementById('shPlay').href = c.getAttribute('href');
