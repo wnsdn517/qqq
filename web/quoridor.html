@@ -48,6 +48,17 @@
 @keyframes wallShadow { 0% { transform: scale(1.8); opacity: 0; } 55% { transform: scale(1); opacity: 1; } }
 .dust { pointer-events: none; animation: dust .6s cubic-bezier(.2,.7,.3,1) both; transform-box: fill-box; transform-origin: center; }
 @keyframes dust { 0% { opacity: .9; transform: translate(0,0) scale(1); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.3); } }
+/* game-start intro: board rises, pawns drop in, goal lines flash, banner */
+.board-wrap.intro #board { animation: introBoard .55s cubic-bezier(.2,.8,.3,1) both; }
+@keyframes introBoard { from { transform: scale(.9) rotateX(14deg); opacity: 0; } to { transform: none; opacity: 1; } }
+.board-wrap.intro .pawn-g > g { animation: pawnDrop .7s cubic-bezier(.3,.9,.4,1) both; transform-box: fill-box; transform-origin: center bottom; }
+.board-wrap.intro .pawn-g:nth-child(1) > g { animation-delay: .35s; }
+.board-wrap.intro .pawn-g:nth-child(2) > g { animation-delay: .5s; }
+@keyframes pawnDrop { 0% { transform: translateY(-120px) scale(1.3); opacity: 0; } 55% { transform: translateY(0) scale(.9, 1.12); opacity: 1; } 75% { transform: translateY(-10px) scale(1.04, .96); } 100% { transform: none; opacity: 1; } }
+.board-wrap.intro .goal-edge { animation: goalHot .4s ease-in-out 3 .6s; }
+.intro-banner { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 5; font: 900 34px system-ui, sans-serif; color: #fff; letter-spacing: .08em; text-shadow: 0 2px 12px rgba(0,0,0,.6); animation: banner 1.5s ease-out 1s both; opacity: 0; }
+@keyframes banner { 0% { opacity: 0; transform: scale(.5); } 20% { opacity: 1; transform: scale(1.15); } 35% { transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: scale(1.3); } }
+@media (prefers-reduced-motion: reduce) { .board-wrap.intro #board, .board-wrap.intro .pawn-g > g, .intro-banner { animation: none; } }
 .board-wrap.thud { animation: thud .32s ease-out; }
 @keyframes thud { 0% { transform: none; } 30% { transform: translateY(2px) scale(.996); } 60% { transform: translateY(-1px); } 100% { transform: none; } }
 .goal-edge { transition: opacity .4s; }
@@ -1756,19 +1767,31 @@
     Setup.enter(() => { syncControls(); refreshLegalWalls(); refreshAll(); });
   }
   function startNew(){ setSetupNote(''); Setup.leave(mode === 'local' ? startLocalGame : startAiGame); }
+  // opening animation (CSS-driven; the class is dropped when it ends)
+  function playIntro(){
+    const bw = document.querySelector('.board-wrap'); if(!bw) return;
+    bw.querySelectorAll('.intro-banner').forEach(n => n.remove());
+    const b = document.createElement('div'); b.className = 'intro-banner';
+    b.textContent = mode === 'local' ? '대결 시작!' : (mySeat === 0 ? '당신이 먼저!' : '상대가 먼저');
+    bw.appendChild(b);
+    bw.classList.remove('intro'); void bw.offsetWidth; bw.classList.add('intro');
+    setTimeout(() => { bw.classList.remove('intro'); b.remove(); }, 2700);
+  }
   function startAiGame(){
     mode = 'ai';
     mySeat = aiFirst ? 1 : 0;
     applyRotation();
     resetBoard();
     syncControls();
-    scheduleAiTurn();
+    playIntro();
+    if(mySeat === 1){ const t = aiTok; setTimeout(() => { if(t === aiTok) scheduleAiTurn(); }, 1500); } else scheduleAiTurn();
   }
   function startLocalGame(){
     mode = 'local';
     userFlipped = false; applyRotation();
     resetBoard();
     syncControls();
+    playIntro();
   }
   // New game: a game in progress is never thrown away by one tap.
   function askNew(then){

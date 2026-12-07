@@ -26,21 +26,37 @@
 #board { touch-action: manipulation; cursor: pointer; display: block; }
 #board:focus-visible { outline: 2px solid var(--p1); outline-offset: 3px; border-radius: 12px; }
 body.viewing #board, body.over #board { cursor: default; }
-.mbg { fill: light-dark(#e4eef4, #0f1b27); }
-.gl { stroke: light-dark(#c3d3de, #203349); stroke-width: 2; }
-.slot { fill: none; stroke: light-dark(#9aa8b8, #4a5a70); stroke-width: 1.5; stroke-dasharray: 2 4; }
+.mbg { fill: light-dark(#cfdde8, #0b1420); }
+.gl { stroke: none; }
+.slot { fill: none; stroke: light-dark(#b4c3d1, #2d4058); stroke-width: 1.5; stroke-dasharray: 2 5; stroke-linecap: round; }
 .legal { fill: none; stroke: var(--ink); stroke-width: 2; stroke-dasharray: 3 4; opacity: .75; }
-.ring { fill: none; stroke-width: 5; }
+.ring { fill: none; stroke-width: 9; filter: drop-shadow(0 2px 1.5px rgba(0,0,0,.35)); }
 .ring.p0 { stroke: var(--p1); }
-.ring.p1 { stroke: var(--p2); stroke-dasharray: 9 5; }
-.ghost { fill: none; stroke-width: 4; stroke-dasharray: 3 3; opacity: .8; }
-.ghost.p0 { stroke: var(--p1); } .ghost.p1 { stroke: var(--p2); }
+.ring.p1 { stroke: var(--p2); }
+.ring.p2 { stroke: light-dark(#d97706, #fbbf24); }
+.ring.p3 { stroke: light-dark(#15803d, #4ade80); }
+.rhi { fill: none; stroke: #fff; stroke-opacity: .38; stroke-width: 2.5; pointer-events: none; }
+.rtip { fill: none; stroke: #0b1220; stroke-opacity: .5; stroke-width: 1.5; pointer-events: none; }
+.ring.fresh, .rhi.fresh, .rtip.fresh { animation: ringDrop .45s cubic-bezier(.3,.8,.35,1.2) both; transform-box: fill-box; transform-origin: center; }
+@keyframes ringDrop { 0% { transform: translateY(-34px) scale(1.5); opacity: 0; } 60% { opacity: 1; } 100% { transform: none; opacity: 1; } }
+.ring.winr { animation: ringWin .9s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes ringWin { 50% { transform: scale(1.1); } }
+.ghost { fill: none; stroke-width: 7; stroke-dasharray: 3 5; stroke-linecap: round; opacity: .85; }
+.ghost.p0 { stroke: var(--p1); } .ghost.p1 { stroke: var(--p2); } .ghost.p2 { stroke: #f59e0b; } .ghost.p3 { stroke: #22c55e; }
+.tile { fill: light-dark(#f3f8fb, #162536); stroke: light-dark(#d4e0e9, #22364d); stroke-width: 1.5; }
+.tile.hot { fill: light-dark(#fff6d6, #2c2a16); }
+.tray.multi { grid-template-columns: repeat(var(--n, 3), 1fr); }
+.multi .pick { flex-direction: column; gap: 2px; min-height: 52px; }
+.multi .pick.turn { border-color: var(--ink); box-shadow: 0 0 0 2px var(--ink) inset; border-style: solid; }
+.multi .pick b { font-size: 11px; font-weight: 800; }
+.bar-names { display: flex; gap: 10px; flex-wrap: wrap; }
+@media (prefers-reduced-motion: reduce) { .ring.fresh, .rhi.fresh, .rtip.fresh, .ring.winr { animation: none; } }
 .hint { fill: none; stroke: var(--ink); stroke-width: 3; stroke-dasharray: 2 3; }
 .cellwin { fill: none; stroke: var(--ink); stroke-width: 3; }
 .glow { fill: light-dark(#fff3c4, #3a3416); opacity: .75; }
 .winline { stroke: var(--ink); stroke-width: 6; stroke-linecap: round; opacity: .35; }
 .tray { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.board-wrap { width: min(100%, 300px); margin: 0 auto; }
+.board-wrap { width: min(100%, 360px); margin: 0 auto; }
 .tray.top { order: -1; }
 .pick { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 2px 6px; border: 1.5px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; }
 .pick svg { width: 26px; height: 26px; display: block; flex: none; }
@@ -63,7 +79,7 @@ body.viewing #board, body.over #board { cursor: default; }
 @media (prefers-reduced-motion: reduce) { .board-wrap { transition: none; } }
 </style>
 </head>
-<body class="setup">
+<body class="setup fit">
 <div class="app">
   <header>
     <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#0f3d4a"/><circle cx="32" cy="32" r="22" fill="none" stroke="#67e8f9" stroke-width="5"/><circle cx="32" cy="32" r="12" fill="none" stroke="#f4f5f7" stroke-width="5"/></svg></a>
@@ -98,9 +114,11 @@ body.viewing #board, body.over #board { cursor: default; }
   <aside class="rail">
     <section class="panel controls">
       <div class="row play-only"><button class="btn grow" id="newBtn">새 게임</button></div>
+      <div class="row setup-only" id="countRow"><span class="lbl">인원</span>
+        <div class="seg" id="countSeg"><button type="button" data-v="2">2명</button><button type="button" data-v="3">3명</button><button type="button" data-v="4">4명</button></div></div>
       <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
         <div class="seg" id="levelSeg"><button type="button" data-v="easy">쉬움</button><button type="button" data-v="normal">보통</button><button type="button" data-v="hard">어려움</button></div></div>
-      <p class="dock-hint setup-only">링은 한 번에 한 개씩 둬요. 한 칸에 세 크기가 모두 들어갈 수 있어요. 같은 크기 링이 한 줄에 세 개, 또는 작은-중간-큰 순서로 한 줄에 놓이면 이겨요.</p>
+      <p class="dock-hint setup-only">3~4명이면 링 수가 줄고(4명은 크기별 2개), 먼저 한 줄·한 칸을 만드는 사람이 이겨요. 링은 한 번에 한 개씩 둬요. 한 칸에 세 크기가 모두 들어갈 수 있어요. 같은 크기 링이 한 줄에 세 개, 또는 작은-중간-큰 순서로 한 줄에 놓이면 이겨요.</p>
       <p class="setup-note setup-only" id="setupNote" hidden></p>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
@@ -125,7 +143,8 @@ body.viewing #board, body.over #board { cursor: default; }
 // Triple Rings engine (DOM-free; tools/test-rings.mjs and tools/rings-arena.mjs load this block).
 // Slot s = cell * 3 + size, cell = r * 3 + c (0..8), size 0 small, 1 medium, 2 large.
 // own[s]: 0 empty, 1 player 0, 2 player 1. The search works on bitmasks relative to the mover.
-function RingsEngine() {
+function RingsEngine(per = 3) {
+  const TOT = 3 * per;   // rings of one player: per of each size (3 for two players, fewer for 3-4)
   const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
   const at = (c, z) => 1 << (c * 3 + z);
   // win patterns: k 0 = one player's S+M+L in one cell; k 1 = three of one size in a line;
@@ -146,7 +165,7 @@ function RingsEngine() {
   const legalMask = (mine, theirs) => {
     const occ = mine | theirs, out = [];
     for (let s = 0; s < 27; s++) {
-      if ((occ >> s) & 1 || pc(mine & SZ[s % 3]) >= 3) continue;
+      if ((occ >> s) & 1 || pc(mine & SZ[s % 3]) >= per) continue;
       out.push(s);
     }
     return out;
@@ -202,7 +221,7 @@ function RingsEngine() {
       let ok = true;
       for (let z = 0; z < 3 && ok; z++) {
         const miss = pc(m & SZ[z] & ~mine);
-        if (miss && miss > 3 - pc(mine & SZ[z])) ok = false;
+        if (miss && miss > per - pc(mine & SZ[z])) ok = false;
       }
       if (ok) sc += have === 1 ? 1 : have === 2 ? 5 : 0;
     }
@@ -229,7 +248,7 @@ function RingsEngine() {
   // value from the mover's side in {-1, 0, 1}. Passing (no rings left) is a free turn for the other side.
   function solveRec(ctx, mine, theirs, alpha, beta) {
     tick(ctx);
-    const ml = 9 - pc(mine), tl = 9 - pc(theirs);
+    const ml = TOT - pc(mine), tl = TOT - pc(theirs);
     if (ml === 0 && tl === 0) return 0;
     if (ml === 0) return -solveRec(ctx, theirs, mine, -beta, -alpha);
     const moves = legalMask(mine, theirs);
@@ -273,7 +292,7 @@ function RingsEngine() {
   // ---- depth-limited negamax for normal / hard (iterative deepening) ----
   function negamax(ctx, mine, theirs, depth, alpha, beta, ply) {
     tick(ctx);
-    const ml = 9 - pc(mine), tl = 9 - pc(theirs);
+    const ml = TOT - pc(mine), tl = TOT - pc(theirs);
     if (ml === 0 && tl === 0) return 0;
     if (ml === 0) return -negamax(ctx, theirs, mine, depth, -beta, -alpha, ply + 1);
     const moves = legalMask(mine, theirs);
@@ -313,29 +332,64 @@ function RingsEngine() {
   }
 
   // ---- game state ----
-  const newGame = () => ({ own: new Array(27).fill(0), turn: 0, over: false, winner: -1, win: null, last: -1 });
+  const newGame = (n = 2) => ({ own: new Array(27).fill(0), turn: 0, over: false, winner: -1, win: null, last: -1, n });
   const masks = (own, p) => {
     let mine = 0, theirs = 0;
     for (let s = 0; s < 27; s++) { const o = own[s]; if (o === p + 1) mine |= 1 << s; else if (o) theirs |= 1 << s; }
     return [mine, theirs];
   };
-  const ringsLeft = (own, p) => { let n = 0; for (let s = 0; s < 27; s++) if (own[s] === p + 1) n++; return 9 - n; };
+  const ringsLeft = (own, p) => { let n = 0; for (let s = 0; s < 27; s++) if (own[s] === p + 1) n++; return TOT - n; };
   const legalSlots = (own, p) => { const [m, t] = masks(own, p); return legalMask(m, t); };
   // place a ring of the current mover; returns the same state object updated
   function play(st, s) {
     const p = st.turn, [m, t] = masks(st.own, p);
     st.own[s] = p + 1; st.last = s;
     const w = winPat(m | (1 << s));
-    if (w >= 0) { st.over = true; st.winner = p; st.win = { k: PATS[w].k, cells: PATS[w].cells.slice() }; return st; }
-    const left0 = ringsLeft(st.own, 0), left1 = ringsLeft(st.own, 1);
-    if (!left0 && !left1) { st.over = true; st.winner = -1; st.win = null; return st; }
-    const q = 1 - p;
-    st.turn = ringsLeft(st.own, q) ? q : p;   // the side without rings passes
+    if (w >= 0) { st.over = true; st.winner = p; st.win = { k: PATS[w].k, cells: PATS[w].cells.slice(), ids: [...Array(27).keys()].filter(i => (PATS[w].m >> i) & 1) }; return st; }
+    const n = st.n || 2;
+    let any = false;
+    for (let q = 0; q < n; q++) if (ringsLeft(st.own, q)) any = true;
+    if (!any) { st.over = true; st.winner = -1; st.win = null; return st; }
+    for (let k = 1; k <= n; k++) { const q = (p + k) % n; if (ringsLeft(st.own, q)) { st.turn = q; break; } }   // a side without rings passes
     return st;
+  }
+  // 3-4 players: no exact search. Win now, block a rival's win, else score the placement by open patterns
+  // (mine minus the rivals', and a bonus for two different winning slots at once = a fork).
+  function chooseMulti(own, p, n, level, o) {
+    const rnd = o.rand || Math.random, [m, t] = masks(own, p), moves = legalMask(m, t);
+    if (!moves.length) return { s: -1, v: 0, how: 'pass' };
+    const winMove = moves.find(s => winPat(m | (1 << s)) >= 0);
+    if (winMove !== undefined) return { s: winMove, v: WIN, how: 'win' };
+    const rivals = [];
+    for (let q = 0; q < n; q++) if (q !== p) rivals.push(masks(own, q)[0]);
+    const occ = m | t;
+    const threat = new Map();   // slot -> rivals that would win there
+    for (let i = 0; i < rivals.length; i++) {
+      const rm = rivals[i], rt = occ & ~rm;
+      for (const s of legalMask(rm, rt)) if (winPat(rm | (1 << s)) >= 0) threat.set(s, (threat.get(s) || 0) + 1);
+    }
+    const block = moves.filter(s => threat.has(s)).sort((a, b) => threat.get(b) - threat.get(a));
+    if (block.length && (level !== 'easy' || rnd() < 0.6)) return { s: block[0], how: 'block' };
+    if (level === 'easy') return { s: moves[Math.floor(rnd() * moves.length)], how: 'random' };
+    let best = -Infinity, bs = moves[0];
+    for (const s of moves) {
+      const m2 = m | (1 << s), o2 = occ | (1 << s);
+      let v = side(m2, o2 & ~m2) * 1.0;
+      for (const rm of rivals) v -= 0.8 * side(rm, o2 & ~rm);
+      if (level === 'hard') {
+        let wins = 0;
+        for (const w of legalMask(m2, o2 & ~m2)) if (winPat(m2 | (1 << w)) >= 0) wins++;
+        v += Math.min(wins, 2) * 30;
+      }
+      v += rnd() * 0.5;
+      if (v > best) { best = v; bs = s; }
+    }
+    return { s: bs, v: best, how: 'heur' };
   }
   // best move for player p at this position. level: easy | normal | hard
   function choose(own, p, level, opt) {
     const o = opt || {}, rnd = o.rand || Math.random;
+    if ((o.n || 2) > 2) return chooseMulti(own, p, o.n, level, o);
     const [m, t] = masks(own, p);
     const moves = legalMask(m, t);
     if (!moves.length) return { s: -1, v: 0, how: 'pass' };
@@ -369,8 +423,8 @@ function RingsEngine() {
 
   // replay a slot list on a fresh state (the caller's state is not touched): the side that made each move,
   // or null if a slot is out of range, not legal for the side to move, or comes after the game ended
-  function sides(list) {
-    const sc = newGame(), out = [];
+  function sides(list, n) {
+    const sc = newGame(n || 2), out = [];
     for (const s of list) {
       if (sc.over || !Number.isInteger(s) || s < 0 || s >= 27) return null;
       if (!legalSlots(sc.own, sc.turn).includes(s)) return null;
@@ -394,11 +448,15 @@ const NS = 'http://www.w3.org/2000/svg', VB = 400, M = 20, CS = 120;
 const RAD = [14, 30, 46];                       // small, medium, large ring radii inside a cell
 const SIZE_NAME = ['작은 링', '중간 링', '큰 링'];
 const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
-const E = RingsEngine();
+const EN = { 2: RingsEngine(3), 3: RingsEngine(3), 4: RingsEngine(2) };
+let E = EN[2];
+const PER = n => (n === 4 ? 2 : 3);
 const TIME = 800;
 
 let mode = store.get('mode', 'ai') === 'local' ? 'local' : 'ai';
-let level = store.get('level', 'normal'); if (!LEVEL_NAME[level]) level = 'normal';
+let level = store.get('level', 'hard'); if (!LEVEL_NAME[level]) level = 'hard';
+let count = +store.get('count', 2); if (![2, 3, 4].includes(count)) count = 2;
+const nP = () => st.n || 2;
 let phase = 'setup';                  // setup | play | over
 let st = E.newGame(), view = null;
 let busy = false, gen = 0, reqId = 0, aiTimer = 0, worker = null, onAiReply = null;
@@ -407,13 +465,13 @@ let note = '', noteTimer = 0;
 
 const cellOf = s => (s / 3) | 0, sizeOf = s => s % 3;
 const isAi = () => mode === 'ai';
-const nameOf = p => (isAi() ? (p === 0 ? '나' : 'AI') : (p === 0 ? '1P' : '2P'));
+const nameOf = p => (isAi() ? (p === 0 ? '나' : nP() > 2 ? 'AI ' + p : 'AI') : (p + 1) + 'P');
 const cur = () => (view ? view.st : st);
 let onMe = 0;                         // online: the side (0 | 1) this tab plays
 const canAct = () => phase === 'play' && !view && !busy && !st.over
   && (mode === 'online' ? st.turn === onMe && !!window.Online?.connected : (!isAi() || st.turn === 0));
 const legalSlot = (s, p) => { const [m, t] = E.masks(st.own, p); return E.legalMask(m, t).includes(s); };
-const leftBy = (own, p) => [0, 1, 2].map(z => { let n = 0; for (let c = 0; c < 9; c++) if (own[c * 3 + z] === p + 1) n++; return 3 - n; });
+const leftBy = (own, p) => [0, 1, 2].map(z => { let n = 0; for (let c = 0; c < 9; c++) if (own[c * 3 + z] === p + 1) n++; return PER(nP()) - n; });
 
 // ---------- SVG drawing ----------
 function svgEl(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
@@ -423,13 +481,12 @@ const cxy = c => [M + (c % 3) * CS + CS / 2, M + ((c / 3) | 0) * CS + CS / 2];
 function drawBoard(svg, s, o) {
   svg.textContent = '';
   const g = svgEl('g', {}, svg);
-  svgEl('rect', { x: M - 8, y: M - 8, width: 3 * CS + 16, height: 3 * CS + 16, rx: 14, class: 'mbg' }, g);
-  for (let k = 0; k <= 3; k++) {
-    svgEl('line', { x1: M, y1: M + k * CS, x2: M + 3 * CS, y2: M + k * CS, class: 'gl' }, g);
-    svgEl('line', { x1: M + k * CS, y1: M, x2: M + k * CS, y2: M + 3 * CS, class: 'gl' }, g);
-  }
+  svgEl('rect', { x: M - 10, y: M - 10, width: 3 * CS + 20, height: 3 * CS + 20, rx: 20, class: 'mbg' }, g);
   const w = s.win;
-  if (w && w.k === 0) { const [x, y] = cxy(w.cells[0]); svgEl('rect', { x: x - CS / 2 + 6, y: y - CS / 2 + 6, width: CS - 12, height: CS - 12, rx: 10, class: 'glow' }, g); }
+  for (let c = 0; c < 9; c++) {
+    const [x, y] = cxy(c);
+    svgEl('rect', { x: x - CS / 2 + 3, y: y - CS / 2 + 3, width: CS - 6, height: CS - 6, rx: 14, class: 'tile' + (w && w.cells.includes(c) ? ' hot' : '') }, g);
+  }
   if (w && w.k > 0) {
     const a = cxy(w.cells[0]), c = cxy(w.cells[2]);
     svgEl('line', { x1: a[0], y1: a[1], x2: c[0], y2: c[1], class: 'winline' }, g);
@@ -439,7 +496,14 @@ function drawBoard(svg, s, o) {
     if (w && w.k === 0 && w.cells[0] === c) svgEl('rect', { x: x - CS / 2 + 6, y: y - CS / 2 + 6, width: CS - 12, height: CS - 12, rx: 10, class: 'cellwin' }, g);
     for (let z = 2; z >= 0; z--) {
       const sl = c * 3 + z, v = s.own[sl], r = RAD[z];
-      if (v) { svgEl('circle', { cx: x, cy: y, r, class: 'ring p' + (v - 1) }, g); continue; }
+      if (v) {
+        const fresh = o.fresh && sl === s.last ? ' fresh' : '';
+        const wr = w && w.ids && w.ids.includes(sl) ? ' winr' : '';
+        svgEl('circle', { cx: x, cy: y, r, class: 'ring p' + (v - 1) + fresh + wr }, g);
+        svgEl('circle', { cx: x, cy: y, r: r - 3.2, class: 'rhi' + fresh }, g);
+        svgEl('circle', { cx: x, cy: y, r: r + 4.2, class: 'rtip' + fresh }, g);
+        continue;
+      }
       if (o.targets && o.targets.includes(sl)) svgEl('circle', { cx: x, cy: y, r, class: 'legal' }, g);
       else svgEl('circle', { cx: x, cy: y, r, class: 'slot' }, g);
     }
@@ -450,7 +514,7 @@ function drawBoard(svg, s, o) {
 // ring icon for the tray buttons
 function ringIcon(z, p) {
   const svg = svgEl('svg', { viewBox: '0 0 46 46', 'aria-hidden': 'true' });
-  svgEl('circle', { cx: 23, cy: 23, r: RAD[z] * 0.4 + 2, class: 'ring p' + p, 'stroke-width': 4 }, svg);
+  svgEl('circle', { cx: 23, cy: 23, r: [6, 11, 16][z], class: 'ring p' + p, 'stroke-width': 5, style: 'filter:none' }, svg);
   return svg;
 }
 
@@ -458,11 +522,11 @@ function ringIcon(z, p) {
 function renderTrays() {
   const bot = $('trayBot'), top = $('trayTop');
   bot.textContent = ''; top.textContent = '';
-  const s = cur();
+  const s = cur(), n = nP();
   const mineP = mode === 'online' ? onMe : isAi() ? 0 : s.turn;
-  const oppP = 1 - mineP;
   const myLeft = leftBy(s.own, mineP);
   const actNow = canAct();
+  top.classList.toggle('multi', n > 2); top.style.setProperty('--n', n - 1);
   for (let z = 0; z < 3; z++) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'pick'; b.setAttribute('aria-label', SIZE_NAME[z] + ' ' + myLeft[z] + '개');
@@ -472,7 +536,18 @@ function renderTrays() {
     b.onclick = () => pickSize(z);
     bot.append(b);
   }
-  const oppLeft = leftBy(s.own, oppP);
+  if (n > 2) {
+    // one chip per rival: total rings left, highlighted on its turn
+    for (let q = 0; q < n; q++) {
+      if (q === mineP) continue;
+      const l = leftBy(s.own, q), b = document.createElement('div');
+      b.className = 'pick static' + (phase === 'play' && !s.over && s.turn === q ? ' turn' : '');
+      b.append(ringIcon(2, q), el('span', 'cnt', String(l[0] + l[1] + l[2])), el('b', null, nameOf(q)));
+      top.append(b);
+    }
+    return;
+  }
+  const oppP = 1 - mineP, oppLeft = leftBy(s.own, oppP);
   for (let z = 0; z < 3; z++) {
     const b = document.createElement('div');
     b.className = 'pick static'; b.setAttribute('aria-label', SIZE_NAME[z] + ' ' + oppLeft[z] + '개');
@@ -523,11 +598,11 @@ function doMove(s) {
   if (st.over) finish();
   render({ fresh: true });
   if (mode === 'online') { Online.sent(s); return; }
-  if (phase === 'play' && isAi() && !st.over && st.turn === 1) aiTurn(550);
+  if (phase === 'play' && isAi() && !st.over && st.turn !== 0) aiTurn(550);
 }
 function makeWorker() {
   try {
-    const src = 'const E=(' + RingsEngine.toString() + ')();onmessage=e=>{const d=e.data;const r=E.choose(d.own,d.p,d.level,{time:d.time});r.id=d.id;postMessage(r);};';
+    const src = 'const R=(' + RingsEngine.toString() + '),EE={};onmessage=e=>{const d=e.data;const E=EE[d.per]||(EE[d.per]=R(d.per));const r=E.choose(d.own,d.p,d.level,{time:d.time,n:d.n});r.id=d.id;postMessage(r);};';
     const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
     w.onmessage = e => onAiReply(e.data);
     w.onerror = () => { worker = null; };
@@ -541,15 +616,15 @@ function requestAi(lv, p, cb) {
   const deliver = r => { if (r.id !== id) return; cb(r); };
   onAiReply = r => { if (r.id === id) deliver(r); };
   if (worker) {
-    worker.postMessage({ id, own, p, level: lv, time: TIME });
+    worker.postMessage({ id, own, p, level: lv, time: TIME, n: nP(), per: PER(nP()) });
     aiTimer = setTimeout(() => {
       if (id !== reqId) return;
       try { worker.terminate(); } catch {}
       worker = makeWorker();
-      const r = E.choose(own, p, lv, { time: 300 }); r.id = id; deliver(r);
+      const r = E.choose(own, p, lv, { time: 300, n: nP() }); r.id = id; deliver(r);
     }, TIME + 4000);
   } else {
-    setTimeout(() => { const r = E.choose(own, p, lv, { time: TIME }); r.id = id; deliver(r); }, 30);
+    setTimeout(() => { const r = E.choose(own, p, lv, { time: TIME, n: nP() }); r.id = id; deliver(r); }, 30);
   }
   return t0;
 }
@@ -557,12 +632,13 @@ function aiTurn(delay) {
   const my = gen; busy = true; render();
   setTimeout(() => {
     if (my !== gen || phase !== 'play' || view) { busy = false; return; }
-    if (st.over || st.turn !== 1) { busy = false; return; }
-    requestAi(level, 1, r => {
+    if (st.over || st.turn === 0) { busy = false; return; }
+    const who = st.turn;
+    requestAi(level, who, r => {
       clearTimeout(aiTimer);
       if (my !== gen) { busy = false; return; }
       busy = false;
-      if (r.s < 0) return;
+      if (r.s < 0 || st.over || st.turn !== who) return;
       doMove(r.s);
     });
   }, delay);
@@ -591,30 +667,33 @@ function toSetup() {
 function startNew() { setSetupNote(''); Setup.leave(beginGame); }
 function beginGame() {
   document.body.classList.remove('setup');
-  gen++; hinting = false; phase = 'play'; st = E.newGame(); view = null; busy = false; sel = -1; pend = null; hintSlot = -1; note = '';
+  const n = mode === 'online' ? 2 : count;
+  E = EN[n];
+  gen++; hinting = false; phase = 'play'; st = E.newGame(n); view = null; busy = false; sel = -1; pend = null; hintSlot = -1; note = '';
   st.moves = []; gameStart = Date.now();
-  render();
-  if (isAi() && st.turn === 1) aiTurn(300);
+  render({ fresh: true });
 }
 function finish() {
   phase = 'over';
   saveRecord(); renderRecords();
-  if (isAi() && window.Stats) Stats.record('rings', level, st.winner === 0 ? 'win' : st.winner === 1 ? 'loss' : 'draw');
+  if (isAi() && nP() === 2 && window.Stats) Stats.record('rings', level, st.winner === 0 ? 'win' : st.winner === 1 ? 'loss' : 'draw');
 }
 function syncControls() {
   $('tabAi').setAttribute('aria-selected', String(isAi()));
   $('tabLocal').setAttribute('aria-selected', String(mode === 'local'));
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
   $('levelRow').hidden = !isAi();
+  $('countRow').hidden = mode === 'online';
+  for (const b of $('countSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === count));
   $('startBtn').hidden = mode === 'online';   // online: the lobby is the setup
-  $('nameTop').textContent = mode === 'online' ? '상대' : isAi() ? 'AI' : '2P';
+  $('nameTop').textContent = mode === 'online' ? '상대' : count > 2 ? (isAi() ? 'AI 상대 ' + (count - 1) + '명' : '다른 ' + (count - 1) + '명') : isAi() ? 'AI' : '2P';
   $('nameBot').textContent = mode === 'online' ? '나' : isAi() ? '나' : '1P';
 }
 function saveRecord() {
   const w = st.winner, local = mode === 'local', on = mode === 'online', you = local ? null : on ? onMe : 0;
   const rec = Records.save({
-    game: 'rings', mode: on ? 'online' : local ? 'local' : 'ai', level: isAi() ? level : null, you,
-    result: local ? (w === 0 ? 'p1' : w === 1 ? 'p2' : 'draw') : (w < 0 ? 'draw' : w === you ? 'win' : 'loss'),
+    game: 'rings', mode: on ? 'online' : local ? 'local' : 'ai', level: isAi() ? level : null, you, players: nP(), winner: w,
+    result: local ? (w === 0 ? 'p1' : w > 0 ? 'p2' : 'draw') : (w < 0 ? 'draw' : w === you ? 'win' : 'loss'),
     reason: st.win ? ['cell', 'line', 'stair'][st.win.k] : 'draw', moveCount: st.moves.length, moves: st.moves.slice(),
     durationSec: Math.round((Date.now() - gameStart) / 1000),
   });
@@ -637,7 +716,8 @@ function openFromHash() {
   mode = rec.mode === 'local' ? 'local' : 'ai'; syncControls();
   document.body.classList.remove('setup');
   gen++; busy = false; sel = -1; pend = null;
-  const rs = E.newGame(); rs.moves = [];
+  const rn = [2, 3, 4].includes(rec.players) ? rec.players : 2; E = EN[rn]; count = rn;
+  const rs = E.newGame(rn); rs.moves = [];
   for (const s of rec.moves) { if (rs.over) break; E.play(rs, s); rs.moves.push(s); }
   st = rs; view = { st: rs }; phase = 'over';
   render();
@@ -658,12 +738,12 @@ function render(o) {
   $('hintBtn').disabled = !act;
   $('cancelBtn').disabled = !(act && (pend || sel >= 0 || hintSlot >= 0));
   $('okBtn').disabled = !(act && pend);
-  $('stateTop').textContent = isAi() && busy ? 'AI가 생각 중' : '';
+  $('stateTop').textContent = isAi() && busy ? (nP() > 2 ? nameOf(me) + ' 생각 중' : 'AI가 생각 중') : '';
   $('stateBot').textContent = act ? '차례' : '';
   const botP = mode === 'online' ? onMe : 0, won = phase === 'over' && !view ? st.winner : -2;
-  $('barTop').classList.toggle('active', phase === 'play' && me === 1 - botP && !view);
+  $('barTop').classList.toggle('active', phase === 'play' && me !== botP && !view);
   $('barBot').classList.toggle('active', phase === 'play' && me === botP && !view);
-  $('barTop').classList.toggle('won', won === 1 - botP);
+  $('barTop').classList.toggle('won', won >= 0 && won !== botP);
   $('barBot').classList.toggle('won', won === botP);
   $('statusText').textContent = note || (mode === 'online' && !window.Online?.connected ? (window.Online?.status || '') : '');
   renderTrays();
@@ -671,13 +751,13 @@ function render(o) {
 }
 function capText(s) {
   if (view) return '기록 보기';
-  if (s.over) return s.winner < 0 ? '무승부' : mode === 'online' ? (s.winner === onMe ? '이겼어요' : '졌어요') : (isAi() ? (s.winner === 0 ? '이겼어요' : 'AI 승리') : (s.winner === 0 ? '1P 승리' : '2P 승리'));
+  if (s.over) return s.winner < 0 ? '무승부' : mode === 'online' ? (s.winner === onMe ? '이겼어요' : '졌어요') : (isAi() ? (s.winner === 0 ? '이겼어요' : nameOf(s.winner) + ' 승리') : (s.winner + 1) + 'P 승리');
   if (hinting) return '힌트를 찾고 있어요';
-  if (busy) return 'AI가 두고 있어요';
+  if (busy) return nameOf(s.turn) + '가 두고 있어요';
   if (mode === 'online') return s.turn === onMe ? '내 차례 · 링 크기를 고르고 칸을 두 번 눌러요' : '상대 차례';
-  if (isAi() && s.turn === 1) return 'AI 차례';
+  if (isAi() && s.turn !== 0) return nameOf(s.turn) + ' 차례';
   if (isAi()) return '내 차례 · 링 크기를 고르고 칸을 두 번 눌러요';
-  return (s.turn === 0 ? '1P' : '2P') + ' 차례 · 링 크기를 고르고 칸을 두 번 눌러요';
+  return (s.turn + 1) + 'P 차례 · 링 크기를 고르고 칸을 두 번 눌러요';
 }
 function hintText(s) {
   if (view) return '저장된 판이에요';
@@ -702,6 +782,7 @@ $('startBtn').onclick = startNew;
 function setTab(m) { const was = mode; mode = m; store.set('mode', m); syncControls(); if (was === 'online') toSetup(); else render(); }
 $('tabAi').onclick = () => setTab('ai');
 $('tabLocal').onclick = () => setTab('local');
+for (const b of $('countSeg').children) b.onclick = () => { count = +b.dataset.v; store.set('count', count); syncControls(); };
 for (const b of $('levelSeg').children) b.onclick = () => { level = b.dataset.v; store.set('level', level); syncControls(); };
 
 syncControls();
