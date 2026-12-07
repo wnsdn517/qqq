@@ -49,7 +49,7 @@
 .dust { pointer-events: none; animation: dust .6s cubic-bezier(.2,.7,.3,1) both; transform-box: fill-box; transform-origin: center; }
 @keyframes dust { 0% { opacity: .9; transform: translate(0,0) scale(1); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.3); } }
 /* game-start intro: board rises, pawns drop in, goal lines flash, banner */
-.board-wrap.intro #board { animation: introBoard .55s cubic-bezier(.2,.8,.3,1) both; }
+.board-wrap.intro { animation: introBoard .55s cubic-bezier(.2,.8,.3,1) both; }
 @keyframes introBoard { from { transform: scale(.9) rotateX(14deg); opacity: 0; } to { transform: none; opacity: 1; } }
 .board-wrap.intro .pawn-g > g { animation: pawnDrop .7s cubic-bezier(.3,.9,.4,1) both; transform-box: fill-box; transform-origin: center bottom; }
 .board-wrap.intro .pawn-g:nth-child(1) > g { animation-delay: .35s; }
@@ -58,7 +58,7 @@
 .board-wrap.intro .goal-edge { animation: goalHot .4s ease-in-out 3 .6s; }
 .intro-banner { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 5; font: 900 34px system-ui, sans-serif; color: #fff; letter-spacing: .08em; text-shadow: 0 2px 12px rgba(0,0,0,.6); animation: banner 1.5s ease-out 1s both; opacity: 0; }
 @keyframes banner { 0% { opacity: 0; transform: scale(.5); } 20% { opacity: 1; transform: scale(1.15); } 35% { transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: scale(1.3); } }
-@media (prefers-reduced-motion: reduce) { .board-wrap.intro #board, .board-wrap.intro .pawn-g > g, .intro-banner { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .board-wrap.intro, .board-wrap.intro .pawn-g > g, .intro-banner { animation: none; } }
 .board-wrap.thud { animation: thud .32s ease-out; }
 @keyframes thud { 0% { transform: none; } 30% { transform: translateY(2px) scale(.996); } 60% { transform: translateY(-1px); } 100% { transform: none; } }
 .goal-edge { transition: opacity .4s; }
@@ -987,7 +987,7 @@
   const resultWinner = () => winner(state);
   function wallKey(r,c,o){ return r+','+c+','+o; }
   function isMyTurn(){
-    if(view || asking || gameOver || aiThinking || state.turn !== mySeat) return false;
+    if(isSetup() || view || asking || gameOver || aiThinking || state.turn !== mySeat) return false;
     return mode === 'ai' || mode === 'local' || (mode === 'online' && onlineOn());
   }
   function refreshLegalWalls(){
@@ -1765,7 +1765,7 @@
   function toSetup(){
     aiTok++; aiThinking = false; stopPonder(); setSetupNote('');
     resetBoard(true);                                   // state now; the board is drawn inside the transition
-    Setup.enter(() => { syncControls(); refreshLegalWalls(); refreshAll(); });
+    Setup.enter(() => { syncControls(); applyRotation(true); refreshLegalWalls(); refreshAll(); });
   }
   function startNew(){ setSetupNote(''); Setup.leave(mode === 'local' ? startLocalGame : startAiGame); }
   // opening animation (CSS-driven; the class is dropped when it ends)
@@ -1781,7 +1781,7 @@
   function startAiGame(){
     mode = 'ai';
     mySeat = aiFirst ? 1 : 0;
-    applyRotation();
+    applyRotation(true);
     resetBoard();
     syncControls();
     playIntro();
@@ -1789,7 +1789,7 @@
   }
   function startLocalGame(){
     mode = 'local';
-    userFlipped = false; applyRotation();
+    userFlipped = false; applyRotation(true);
     resetBoard();
     syncControls();
     playIntro();
@@ -1911,7 +1911,11 @@
     requestAiMove(cloneState(state), {time: 1200, depth: 30}, posHistory.slice()).then(({mv}) => { setToast(''); show(mv); });
   };
   // Your own pawn starts at the bottom; the rotate button flips the board.
-  function applyRotation(){ svg.classList.toggle('rotated', (homeSeat() === 0) !== userFlipped); }
+  function applyRotation(instant){
+    if(instant){ svg.style.transition = 'none'; }
+    svg.classList.toggle('rotated', (homeSeat() === 0) !== userFlipped);
+    if(instant){ svg.getBoundingClientRect(); svg.style.transition = ''; }
+  }
   rotateBtn.onclick = () => { userFlipped = !userFlipped; applyRotation(); };
   // arrow keys step through the move list (Home / End jump); ignored while typing in a field
   addEventListener('keydown', e => {
