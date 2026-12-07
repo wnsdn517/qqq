@@ -85,6 +85,10 @@
   .hbtn, .logo { min-width: 44px; min-height: 46px; }
 }
 @media (max-width: 340px) { .rule { grid-template-columns: 1fr; } .rule svg { max-width: 200px; } }
+/* fx.js moves 무르기 · 새 게임 · 힌트 · 돌리기 · 모드 into .toolbar: hidden while a saved record is open */
+body.recording .toolbar { display: none; }
+body:not(.recording) .toolbar { animation: menuUp .28s var(--ease-out) both; }
+@keyframes menuUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 </style>
 </head>
 <body class="setup" style="--vt-icon: icon-amazons; --vt-title: title-amazons">
@@ -816,6 +820,7 @@ function render(anim) {
   else if (curAnim && performance.now() < curAnim.t0 + curAnim.end) animateMove({ ...curAnim.a, elapsed: performance.now() - curAnim.t0 });
   updateBars(); updateStatus(); renderMoves();
   $('undoBtn').disabled = mode === 'online' || !!(view && view.replay);
+  document.body.classList.toggle('recording', !!(view && view.replay));
 }
 function renderMoves() {
   const list = view ? view.moves : moves, cur = view ? view.n : moves.length;
