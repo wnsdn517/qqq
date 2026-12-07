@@ -443,6 +443,40 @@ footer { margin: 44px 0 96px; padding-top: 22px; border-top: 1px solid var(--lin
 .top-actions { flex: none; }
 @media (max-width: 420px) { .topbar .lead { display: none; } .topbar { gap: 10px; } }
 @media (max-width: 340px) { .topbar .home-logo { width: 34px; height: 34px; } .ibtn { width: 38px; height: 38px; border-radius: 12px; } .topbar h1 { font-size: 19px; } .top-actions { gap: 6px; } }
+/* online popup v2: header with live count, tabs, bubble chat */
+.ol-drawer { background: var(--bg); }
+.cd-head { padding: 14px 12px 8px 18px; border: 0; }
+.cd-live { display: inline-flex; align-items: center; gap: 7px; margin-right: auto; padding: 4px 10px; border-radius: 999px; background: color-mix(in srgb, #22c55e 14%, transparent); color: #4ade80; font-size: 12px; font-weight: 800; }
+.cd-live .live { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; }
+.ol-tabs { display: flex; gap: 4px; margin: 0 14px 10px; padding: 4px; border-radius: 14px; background: var(--surface); }
+.ol-tabs button { flex: 1; height: 36px; border: 0; border-radius: 10px; background: none; color: var(--dim); font: inherit; font-size: 13.5px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px; transition: background .15s, color .15s; }
+.ol-tabs button em { font-style: normal; font-size: 11px; padding: 1px 6px; border-radius: 999px; background: rgb(127 127 127 / .2); }
+.ol-tabs button em:empty { display: none; }
+.ol-tabs button[aria-selected="true"] { background: var(--surface-2); color: inherit; box-shadow: 0 1px 0 rgb(255 255 255 / .04) inset; }
+.ol-tabs button:focus-visible { outline: 2px solid var(--p1); outline-offset: 1px; }
+.ol-scroll { padding: 0 14px 14px; gap: 0; }
+.ol-drawer[data-tab="chat"] #lobbyBox, .ol-drawer[data-tab="rooms"] .ol-chat, .ol-drawer[data-tab="people"] .ol-chat { display: none; }
+.ol-drawer[data-tab="rooms"] .lobby-head, .ol-drawer[data-tab="people"] .lobby-rooms { display: none; }
+.ol-drawer[data-tab="people"] .lobby-head { flex-direction: column; align-items: stretch; }
+.ol-drawer .lobby-head .lobby-live { display: none; }
+.ol-drawer[data-tab="people"] .lobby-nick { order: -1; align-self: flex-start; margin-bottom: 6px; }
+.ol-chat { flex: 1 1 auto; border: 0; background: none; min-height: 0; }
+.ol-drawer[data-tab="chat"] .ol-scroll { overflow: hidden; }
+.ol-chat .qchat-body { padding: 0; gap: 10px; }
+.ol-chat .qchat-list { padding: 4px 2px; background: none; gap: 10px; border-radius: 0; }
+.ol-chat .qchat-msg { display: flex; flex-direction: column; align-items: flex-start; max-width: 84%; font-size: 14px; }
+.ol-chat .qchat-msg b { font-size: 11.5px; margin: 0 0 3px 6px; color: var(--dim); font-weight: 700; }
+.ol-chat .qchat-msg span { padding: 8px 13px; border-radius: 16px 16px 16px 5px; background: var(--surface-2); line-height: 1.4; }
+.ol-chat .qchat-msg time { margin: 3px 6px 0; font-size: 10.5px; opacity: .8; }
+.ol-chat .qchat-msg.mine { align-self: flex-end; align-items: flex-end; }
+.ol-chat .qchat-msg.mine b { display: none; }
+.ol-chat .qchat-msg.mine span { background: var(--p1); color: #fff; border-radius: 16px 16px 5px 16px; }
+.ol-chat .qchat-empty { color: var(--dim); }
+.ol-chat .qchat-form { gap: 8px; }
+.ol-chat .qchat-form input { min-height: 46px; border-radius: 999px; padding: 0 18px; background: var(--surface); border: 1px solid var(--line); }
+.ol-chat .qchat-form input:focus { outline: 0; border-color: var(--p1); }
+.ol-chat .qchat-send { min-width: 66px; min-height: 46px; border-radius: 999px; border: 0; background: var(--p1); color: #fff; }
+.ol-drawer .lobby-room { border-radius: 14px; }
 </style>
 </head>
 <body>
@@ -452,7 +486,7 @@ footer { margin: 44px 0 96px; padding-top: 22px; border-top: 1px solid var(--lin
   <header class="topbar">
     <img class="home-logo" src="icon.svg" alt="" width="40" height="40">
     <div class="brand"><h1>보드게임</h1><p class="lead" id="lead">여럿이 웃고, 둘이 겨루는 보드게임</p></div>
-    <nav class="top-actions"><a class="ibtn" href="stats-overview.html" title="AI 승률" aria-label="AI 승률"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></a><button type="button" class="ibtn lang-btn" id="langBtn" data-no-i18n title="Language" aria-label="Language"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></svg></button></nav>
+    <nav class="top-actions"><a class="ibtn" href="stats-overview.html" title="통계" aria-label="통계"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></a><button type="button" class="ibtn lang-btn" id="langBtn" data-no-i18n title="Language" aria-label="Language"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></svg></button></nav>
   </header>
   <section class="bento" aria-label="추천">
     <a class="feature" id="feature" href="#" hidden>
@@ -460,7 +494,6 @@ footer { margin: 44px 0 96px; padding-top: 22px; border-top: 1px solid var(--lin
       <div class="f-body"><span class="f-kicker">오늘의 추천</span><h2></h2><p></p><div class="meta"></div></div>
       <span class="f-go"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg><b>바로 플레이</b></span>
     </a>
-    <a class="tile" id="resume" href="#" hidden><span class="t-ic"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg></span><b></b><small>이어서 하기</small></a>
   </section>
   <div class="toolbar">
     <label class="search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" placeholder="게임 검색" aria-label="게임 검색" autocomplete="off" enterkeyhint="search"><button type="button" class="dice" id="playRandom" title="아무거나 한 판" aria-label="무작위 게임 시작"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1" fill="currentColor"/></svg></button></label>
@@ -696,13 +729,14 @@ footer { margin: 44px 0 96px; padding-top: 22px; border-top: 1px solid var(--lin
     </a>
     </div>
   </section>
-  <section class="recent" aria-labelledby="recentTitle">
-    <h2 id="recentTitle">최근 기록</h2>
-    <div class="panel" id="recent"></div>
-  </section>
   <button type="button" class="ol-pill" id="olPill" aria-expanded="false" aria-controls="olDrawer"><i class="live"></i><b id="olLabel">온라인</b><span class="ol-badge" id="olBadge" hidden></span></button>
-  <aside class="ol-drawer" id="olDrawer" hidden aria-label="온라인">
-    <div class="cd-head"><b>온라인</b><span class="cd-sub">접속자 · 공개 방 · 로비 채팅</span><button type="button" class="ibtn" id="olClose" aria-label="닫기"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <aside class="ol-drawer" id="olDrawer" data-tab="chat" hidden aria-label="온라인">
+    <div class="cd-head"><b>온라인</b><span class="cd-live"><i class="live"></i><span id="cdCount">연결 중</span></span><button type="button" class="ibtn" id="olClose" aria-label="닫기"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="ol-tabs" role="tablist">
+      <button type="button" role="tab" data-tab="chat" aria-selected="true">채팅</button>
+      <button type="button" role="tab" data-tab="rooms" aria-selected="false">공개 방<em id="tbRooms"></em></button>
+      <button type="button" role="tab" data-tab="people" aria-selected="false">접속자<em id="tbPeople"></em></button>
+    </div>
     <div class="ol-scroll"><div id="lobbyBox"></div><div class="ol-chat" id="chatHost"></div></div>
   </aside>
   <dialog class="sheet" id="sheet" aria-label="게임 정보">
@@ -718,11 +752,7 @@ footer { margin: 44px 0 96px; padding-top: 22px; border-top: 1px solid var(--lin
   <footer>설치 필요 없음 · 홈 화면에 추가하면 앱처럼 실행</footer>
 <script>
 // latest saved games across all games, newest first; 다시 보기 opens the game's replay
-RecordList.render(document.getElementById('recent'), Records.recent(8), {
-  names: { rings: '고블릿 고블러스', bloom: '스컬', letters: '러브 레터', swordcards: '오니타마', davinci: '다빈치 코드', tower: '산토리니', quoridor: '쿼리도', amazons: '아마존', hex: '헥스', connect6: '육목', reversi: '리버시', gomoku: '오목', loa: '라인스 오브 액션', tablut: '타블룻', breakthrough: '브레이크스루', ataxx: '아택스', boxes: '도트 앤 박스', mancala: '만칼라', morris: '모리스', checkers: '체커', konane: '코나네', domineering: '도미니어링', clobber: '클로버', fourrow: '커넥트 4', marble: '구슬 뽑기', liars: '라이어스 다이스', yacht: '요트 다이스', bluff: '블러프', hearts: '하트', daifugo: '대부호', onecard: '원카드', oldmaid: '도둑잡기', sevens: '세븐스', blackjack: '블랙잭', holdem: '홀덤', liar: '라이어 게임', yut: '윷놀이', seabattle: '배틀쉽', janggi: '장기', backgammon: '백개먼', shards: '조각 영토', mirrors: '레이저 체스', traits: '큐윅클', blocks: '블로커스', quarto: '퀴아토' },
-  href: r => r.game + '/#replay=' + r.id,
-  empty: '아직 저장된 기록이 없어요. 게임을 끝내면 여기 쌓여요.',
-});
+
 // game count and a tooltip with each game's one-line description
 {
   const cards = [...document.querySelectorAll('.grid a.card')];
@@ -811,10 +841,6 @@ document.getElementById("langBtn").onclick = () => I18n.set(I18n.lang === "ko" ?
     f.querySelector('h2').textContent = nameOf(fc); f.querySelector('p').textContent = fc.querySelector('p').textContent.trim(); f.querySelector('.meta').innerHTML = metaHtml(fc._m, true);
   }
   document.getElementById('playRandom').onclick = () => { const c = cards[Math.floor(Math.random() * cards.length)]; location.href = c.getAttribute('href'); };
-  try {
-    const last = JSON.parse(localStorage.getItem('qqq-last-games') || '[]')[0], c = cards.find(x => idOf(x) === last);
-    if (c) { const a = document.getElementById('resume'); a.href = c.getAttribute('href'); a.querySelector('b').textContent = nameOf(c); a.hidden = false; }
-  } catch {}
   // filters + search
   const heads = [...document.querySelectorAll('#games .home-section-head')];
   let cat = 'all', q = '', onlineOnly = false, groupOnly = false;
@@ -890,10 +916,22 @@ document.getElementById("langBtn").onclick = () => I18n.set(I18n.lang === "ko" ?
   addEventListener('keydown', e => { if (e.key === 'Escape' && !dr.hidden) open(false); });
   Lobby.mount(document.getElementById('lobbyBox'), { limit: 8, empty: '공개 방을 열면 여기에 보여요', chatHost: document.getElementById('chatHost'),
     onChat() { if (!dr.hidden) return; unread = Math.min(unread + 1, 99); badge.textContent = unread > 9 ? '9+' : unread; badge.hidden = false; } });
-  // the pill shows the live count from the lobby header
-  const cnt = document.querySelector('[data-lobby-count]');
-  const sync = () => { const n = +cnt.textContent; label.textContent = n > 0 ? '온라인 ' + n : '온라인'; };
-  if (cnt) { sync(); new MutationObserver(sync).observe(cnt, { childList: true, characterData: true, subtree: true }); }
+  // live counts: pill, header and tab badges follow the lobby DOM
+  const cnt = document.querySelector('[data-lobby-count]'), box = document.getElementById('lobbyBox'), cd = document.getElementById('cdCount');
+  const sync = () => {
+    const n = +(cnt?.textContent || 0), r = box.querySelectorAll('.lobby-room').length, ppl = box.querySelectorAll('.lobby-who').length;
+    label.textContent = n > 0 ? '온라인 ' + n : '온라인';
+    cd.textContent = n > 0 ? n + '명 접속 중' : '연결 중';
+    document.getElementById('tbRooms').textContent = r || '';
+    document.getElementById('tbPeople').textContent = n || ppl || '';
+  };
+  new MutationObserver(sync).observe(box, { childList: true, characterData: true, subtree: true }); sync();
+  dr.querySelector('.ol-tabs').onclick = e => {
+    const b = e.target.closest('button[data-tab]'); if (!b) return;
+    dr.dataset.tab = b.dataset.tab;
+    dr.querySelectorAll('.ol-tabs button').forEach(x => x.setAttribute('aria-selected', x === b));
+    if (b.dataset.tab === 'chat') setTimeout(() => dr.querySelector('.qchat-form input')?.focus({ preventScroll: true }), 30);
+  };
 }
 </script>
 </main>

@@ -13,7 +13,7 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 if (isMainThread) {
-  const [games = '100', scale = '1', A = 'hard', B = 'easy', file = 'web/tower.html'] = process.argv.slice(2);
+  const [games = '100', scale = '1', A = 'hard', B = 'easy', file = 'web/tower.html', fileB = ''] = process.argv.slice(2);
   const N = +games, S = +scale;
   const threads = Math.max(1, Math.min(N, os.cpus().length - 1 || 1));
   const jobs = [];
@@ -21,7 +21,7 @@ if (isMainThread) {
   for (let g = 0; g < N; g++) jobs[g % threads].idx.push(g);
   const t0 = Date.now();
   const results = await Promise.all(jobs.map(job => new Promise((resolve, reject) => {
-    const w = new Worker(new URL(import.meta.url), { workerData: { file, A, B, S, idx: job.idx } });
+    const w = new Worker(new URL(import.meta.url), { workerData: { file, fileB, A, B, S, idx: job.idx } });
     w.on('message', resolve);
     w.on('error', reject);
   })));
@@ -49,17 +49,22 @@ if (isMainThread) {
   if (target !== null && A !== B) console.log(`target ${A} vs ${B} >= ${pct(target)}: ${score >= target ? 'PASS' : 'FAIL'}`);
   console.log(`wall time ${((Date.now() - t0) / 1000).toFixed(1)} s on ${threads} threads`);
 } else {
-  const { file, A, B, S, idx } = workerData;
-  const html = readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
-  const src = html.split('/* BEGIN ENGINE */')[1].split('/* END ENGINE */')[0];
-  const ctx = {};
-  vm.createContext(ctx);
-  vm.runInContext(src + '\nthis.TOWER = TOWER;', ctx);
-  const T = ctx.TOWER;
+  const { file, fileB, A, B, S, idx } = workerData;
+  const load = f => {
+    const html = readFileSync(path.join(root, f), 'utf8').replace(/\r\n/g, '\n');
+    const src = html.split('/* BEGIN ENGINE */')[1].split('/* END ENGINE */')[0];
+    const ctx = {};
+    vm.createContext(ctx);
+    vm.runInContext(src + '\nthis.TOWER = TOWER;', ctx);
+    return ctx.TOWER;
+  };
+  const T = load(file), TB = fileB ? load(fileB) : T;   // fileB: side B plays with this engine file (same state format)
+  const engOf = name => (name === B && fileB ? TB : T);
   const OPT = {
     easy: { place: 'easy', turn: { kind: 'easy' } },
     normal: { place: 'normal', turn: { kind: 'ab', depth: 3 } },
     hard: { place: 'hard', turn: { kind: 'id', time: Math.round(1000 * S), maxDepth: 12 } },
+    hard2: { place: 'hard', turn: { kind: 'id', time: Math.round(1000 * S), maxDepth: 12 } },
   };
   const MAX_PLIES = 400;
 
@@ -81,7 +86,7 @@ if (isMainThread) {
       if (!list.length) { s = T.settle(s); break; }
       const who = OPT[side(s.turn)];
       const opt = who.turn.kind === 'easy' ? { ...who.turn, rng } : who.turn;
-      const r = T.search(s, opt);
+      const r = engOf(side(s.turn)).search(s, opt);
       if (!r.mv) break;
       s = T.settle(T.apply(s, r.mv));
       plies++;
