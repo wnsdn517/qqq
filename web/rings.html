@@ -75,6 +75,17 @@ body.over #board { cursor: default; }
 .steps svg { width: 100%; height: auto; display: block; border-radius: 8px; }
 .steps span { font-size: 13px; color: var(--dim); line-height: 1.45; }
 @media (prefers-reduced-motion: reduce) { .board-wrap { transition: none; } }
+/* seat bars use the shared chip + count look of quoridor: pips for the rings left */
+.seat-bar.s0 { --c: var(--p1); } .seat-bar.s1 { --c: var(--p2); }
+#boardWrap { flex: none; }
+.seat-bar .count { background: none; min-width: 0; height: auto; padding: 0; display: flex; align-items: center; gap: 8px; }
+.seat-bar.active .count { background: none; }
+.pips { display: inline-flex; gap: 2px; align-items: center; }
+.seat-ring { flex: none; width: 26px; height: 26px; color: var(--c); }
+.seat-ring .tri { width: 100%; height: 100%; display: block; }
+.sizes { display: inline-flex; gap: 6px; align-items: center; color: var(--c); }
+.sizes svg { display: block; }
+.sizes svg.out { opacity: .22; }
 </style>
 </head>
 <body class="setup fit">
@@ -89,20 +100,22 @@ body.over #board { cursor: default; }
   </header>
 
   <div class="game" id="game">
-    <div class="seat-bar" id="barTop">
+    <div class="seat-bar s1 opp" id="barTop">
+      <div class="seat-ring"><svg class="tri" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2.6"/><circle cx="12" cy="12" r="6" fill="none" stroke="currentColor" stroke-width="2.6"/><circle cx="12" cy="12" r="2.4" fill="none" stroke="currentColor" stroke-width="2.6"/></svg></div>
       <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
+      <div class="count" id="cntTop"></div>
     </div>
     <div class="tray top" id="trayTop" aria-label="상대 링"></div>
-    <div class="caps"><b id="mainCap"></b><span id="mainHint"></span></div>
     <div class="board-wrap" id="boardWrap">
       <svg id="board" viewBox="0 0 400 400" role="img" aria-label="오트리오 판" tabindex="0"></svg>
     </div>
-    <div class="seat-bar" id="barBot">
+    <div class="seat-bar s0 you" id="barBot">
+      <div class="seat-ring"><svg class="tri" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2.6"/><circle cx="12" cy="12" r="6" fill="none" stroke="currentColor" stroke-width="2.6"/><circle cx="12" cy="12" r="2.4" fill="none" stroke="currentColor" stroke-width="2.6"/></svg></div>
       <div class="who"><span class="name"><span id="nameBot">나</span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot"></div>
     </div>
     <div class="tray" id="trayBot" aria-label="내 링"></div>
     <div class="row act" id="act" hidden>
-      <button class="btn" id="hintBtn" type="button">힌트</button>
       <button class="btn" id="cancelBtn" type="button">취소</button>
       <button class="btn primary" id="okBtn" type="button">두기</button>
     </div>
@@ -118,7 +131,7 @@ body.over #board { cursor: default; }
 
   <aside class="rail">
     <section class="panel controls">
-      <div class="row play-only"><button class="btn grow" id="newBtn">새 게임</button></div>
+      <div class="row play-only"><button class="btn grow" id="undoBtn" type="button">무르기</button><button class="btn grow" id="newBtn">새 게임</button><button class="btn grow" id="hintBtn" type="button">힌트</button></div>
       <div class="row setup-only" id="countRow"><span class="lbl">인원</span>
         <div class="seg" id="countSeg"><button type="button" data-v="2">2명</button><button type="button" data-v="3">3명</button><button type="button" data-v="4">4명</button></div></div>
       <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
@@ -583,6 +596,22 @@ function tapCell(c) {
   if (!legalSlot(s, st.turn)) return say('거기에는 그 크기 링을 둘 수 없어요');
   pend = { s }; hintSlot = -1; render();
 }
+// 무르기: back to my last placed ring (vs the AI, that also drops the AI's reply); a rebuilt board from the kept slots
+function undo() {
+  if (phase !== 'play' || view || busy || mode === 'online' || !st.moves || !st.moves.length) return;
+  const ms = st.moves.slice(), n = nP();
+  const movers = E.sides(ms, n);
+  if (!movers) return;
+  let k = ms.length - 1;
+  if (isAi()) while (k >= 0 && movers[k] !== 0) k--;
+  if (k < 0) return;
+  gen++; busy = false; hinting = false; sel = -1; pend = null; hintSlot = -1; note = '';
+  E = EN[n]; st = E.newGame(n); st.moves = [];
+  for (const s of ms.slice(0, k)) { E.play(st, s); st.moves.push(s); }
+  phase = st.over ? 'over' : 'play';
+  render({ fresh: true });
+  if (phase === 'play' && isAi() && st.turn !== 0) aiTurn(300);
+}
 function cancelPending() { sel = -1; pend = null; hintSlot = -1; render(); }
 function okPending() { if (pend) doMove(pend.s); }
 function say(t) { note = t; render(); const my = gen; clearTimeout(noteTimer); noteTimer = setTimeout(() => { if (my === gen && note === t) { note = ''; render(); } }, 1600); }
@@ -760,24 +789,42 @@ function render(o) {
   document.body.classList.toggle('over', phase === 'over' && !view);
   const targets = act && sel >= 0 ? E.legalSlots(st.own, st.turn).filter(x => sizeOf(x) === sel) : [];
   drawBoard($('board'), s, { targets, pv: pend ? pend.s : null, hint: hintSlot, fresh: !!o.fresh });
-  $('mainCap').textContent = phase === 'setup' ? '' : capText(s);
-  $('mainHint').textContent = hintText(s);
+  renderCounts();
   $('act').hidden = !(phase === 'play' && !view);
   $('replayAct').hidden = !view;
   $('hintBtn').disabled = !act;
+  $('undoBtn').disabled = !(phase === 'play' && !view && !busy && mode !== 'online' && st.moves && st.moves.length);
   $('cancelBtn').disabled = !(act && (pend || sel >= 0 || hintSlot >= 0));
   $('okBtn').disabled = !(act && pend);
   $('stateTop').textContent = isAi() && busy && !hinting ? (nP() > 2 ? nameOf(me) + ' 생각 중' : 'AI가 생각 중') : '';
-  $('stateBot').textContent = act ? '차례' : '';
+  $('stateBot').textContent = act ? (pend ? '한 번 더 누르세요' : sel >= 0 ? '점선 칸에 두세요' : '차례 · 크기를 고르세요') : '';
   const botP = mode === 'online' ? onMe : 0, won = phase === 'over' && !view ? st.winner : -2;
   $('barTop').classList.toggle('active', phase === 'play' && me !== botP && !view);
   $('barBot').classList.toggle('active', phase === 'play' && me === botP && !view);
   $('barTop').classList.toggle('won', won >= 0 && won !== botP);
   $('barBot').classList.toggle('won', won === botP);
-  $('statusText').textContent = note || (mode === 'online' && !window.Online?.connected ? (window.Online?.status || '') : '');
+  $('statusText').textContent = note || (mode === 'online' && !window.Online?.connected ? (window.Online?.status || '') : phase === 'setup' ? '' : [capText(s), hintText(s)].filter(Boolean).join(' · '));
   renderTrays();
   renderRecords();
 }
+// remaining rings of each seat as pips (one per ring, total for the seat) with the number beside them
+function renderCounts() {
+  const s = cur(), n = nP(), botP = mode === 'online' ? onMe : 0, topP = n === 2 ? 1 - botP : -1;
+  // one triple ring per size (small, medium, large), faded once that size is used up; no numbers
+  const put = (id, p) => {
+    const el = $(id);
+    if (p < 0 || phase === 'setup') { el.hidden = true; el.textContent = ''; return; }
+    el.hidden = false;
+    const left = leftBy(s.own, p).slice();
+    // a previewed (pending) ring already counts as spent for the mover, so its icon drops before the ring is placed
+    if (pend && p === s.turn) left[sizeOf(pend.s)] = Math.max(0, left[sizeOf(pend.s)] - 1);
+    el.innerHTML = '<span class="sizes">' + [0, 1, 2].map(z => `<svg class="sz${left[z] ? '' : ' out'}" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2.6"/><circle cx="12" cy="12" r="6" fill="none" stroke="currentColor" stroke-width="2.6"/><circle cx="12" cy="12" r="2.4" fill="none" stroke="currentColor" stroke-width="2.6"/></svg>`).join('') + '</span>';
+    el.title = `${SIZE_NAME[0]} ${left[0]} · ${SIZE_NAME[1]} ${left[1]} · ${SIZE_NAME[2]} ${left[2]}`;
+  };
+  put('cntBot', botP);
+  put('cntTop', topP);
+}
+const TOT_OF = n => 3 * PER(n);
 function capText(s) {
   if (view) return '기록 보기';
   if (s.over) return s.winner < 0 ? '무승부' : mode === 'online' ? (s.winner === onMe ? '이겼어요' : '졌어요') : (isAi() ? (s.winner === 0 ? '이겼어요' : nameOf(s.winner) + ' 승리') : (s.winner + 1) + 'P 승리');
@@ -810,6 +857,7 @@ $('board').addEventListener('keydown', ev => {
 $('hintBtn').onclick = askHint;
 $('cancelBtn').onclick = cancelPending;
 $('okBtn').onclick = okPending;
+$('undoBtn').onclick = undo;
 $('newBtn').onclick = () => { if (mode === 'online') return Online.requestRematch(); if (phase === 'play' && st.moves && st.moves.length && !st.over) { if (!confirm('진행 중인 판을 그만둘까요?')) return; } toSetup(); };
 $('startBtn').onclick = startNew;
 // leaving online (the room was left by online.js before this click) drops the online board: back to the setup card
