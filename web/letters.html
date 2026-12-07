@@ -1,0 +1,922 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>편지 배달</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23a8862a'/%3E%3Crect x='10' y='18' width='44' height='30' rx='4' fill='%23fbfaf6'/%3E%3Cpath d='M11 20L32 36L53 20' fill='none' stroke='%23a8862a' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+.game { gap: 8px; }
+.opps { display: grid; grid-template-columns: repeat(var(--k, 3), minmax(0, 1fr)); gap: 6px; }
+.opp { min-width: 0; padding: 6px 8px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); transition: border-color .14s, opacity .14s; }
+.opp.turn { border-color: var(--p1); box-shadow: 0 0 0 2px var(--p1-soft); }
+.opp.out { opacity: .5; }
+.opp.pick { border-color: var(--p2); box-shadow: 0 0 0 2px var(--p2-soft); }
+.o-top, .o-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.o-top { justify-content: space-between; font-size: var(--fs-sm); }
+.o-name { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.o-tok { color: var(--dim); font-variant-numeric: tabular-nums; font-weight: 700; flex: none; }
+.o-line { height: 22px; margin-top: 4px; font-size: 11px; color: var(--dim); }
+.o-back { width: 12px; height: 17px; border-radius: 3px; flex: none; background: repeating-linear-gradient(45deg, #7a2f17 0 3px, #c2703e 3px 5px); }
+.o-state { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.badge { display: inline-block; padding: 1px 6px; border-radius: 999px; background: var(--p2-soft); color: var(--p2); font-size: 11px; font-weight: 800; flex: none; }
+.discs { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 4px; min-height: 16px; }
+.chip { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 3px; border-radius: 4px; background: var(--surface-2); font-size: 10.5px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--ink); }
+.chip.new { animation: pop .14s var(--ease-out); }
+@keyframes pop { from { transform: scale(.6); opacity: 0; } }
+.chip.gone { background: var(--line); color: var(--dim); }
+
+.table { position: relative; min-height: 176px; border-radius: var(--r-lg); border: 1px solid var(--line); background: light-dark(#e8efe9, #17221c); display: grid; place-items: center; overflow: hidden; }
+.center { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px; }
+.deck { position: relative; width: 58px; height: 82px; }
+.deck i { position: absolute; inset: 0; border-radius: 8px; background: repeating-linear-gradient(45deg, #7a2f17 0 4px, #c2703e 4px 6px); border: 1px solid #b9bfca; }
+.deck i + i { transform: translate(3px, -2px); }
+.deck-n { font-size: var(--fs-sm); font-weight: 700; color: var(--dim); font-variant-numeric: tabular-nums; }
+.setaside { display: flex; gap: 4px; }
+.cap { min-height: 1.4em; max-width: 100%; font-size: var(--fs-sm); font-weight: 700; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 8px; }
+
+.me { display: flex; align-items: center; gap: 8px; padding: 0 2px; min-height: 40px; }
+.me .who { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.me .discs { margin-top: 0; }
+
+.hand { position: relative; display: flex; justify-content: center; align-items: flex-end; gap: 14px; min-height: 150px; padding-top: 10px; }
+.card { --cw: min(104px, 36vw); position: relative; width: var(--cw); aspect-ratio: 7 / 10; display: flex; flex-direction: column; padding: 6px 7px; border-radius: 10px; background: #fbfaf6; color: #1d2029; border: 2px solid var(--cc); box-shadow: 0 2px 0 rgb(0 0 0 / .08); font: inherit; text-align: left; cursor: default; transition: transform .14s var(--ease-out), box-shadow .14s; -webkit-tap-highlight-color: transparent; }
+.card-btn { padding: 0; margin: 0; border: 0; background: none; font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
+.card-btn:not(:disabled) .card { cursor: pointer; }
+.card-btn:disabled .card { opacity: .55; }
+.card-btn:not(:disabled):hover .card { transform: translateY(-4px); }
+.card.sel { transform: translateY(-14px); box-shadow: 0 0 0 3px var(--p1-soft), 0 6px 12px rgb(0 0 0 / .18); border-color: var(--p1); }
+.card.in { animation: cardIn .14s var(--ease-out) both; }
+@keyframes cardIn { from { transform: translateY(-10px); opacity: 0; } }
+.card .num { font-size: 22px; font-weight: 900; line-height: 1; color: var(--cc); font-variant-numeric: tabular-nums; }
+.card .cn { font-size: 12.5px; font-weight: 800; line-height: 1.15; margin-top: 3px; }
+.card svg { width: 46%; height: auto; margin: auto; display: block; fill: none; stroke: var(--cc); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.card .cn.en { display: none; }
+.v1 { --cc: #4f6a8f; } .v2 { --cc: #6a4fb0; } .v3 { --cc: #2f7a6b; } .v4 { --cc: #b85c86; }
+.v5 { --cc: #b7782a; } .v6 { --cc: #a8862a; } .v7 { --cc: #3f6fb8; } .v8 { --cc: #c0404f; }
+.card.small { --cw: 64px; padding: 4px 5px; }
+.card.small .num { font-size: 15px; }
+.card.small .cn { font-size: 10px; }
+.card.small svg { display: none; }
+
+.preview { display: flex; align-items: center; gap: 8px; min-height: 58px; padding: 6px 8px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); }
+.preview .pt { flex: 1; min-width: 0; }
+.preview .pn { font-size: var(--fs-sm); font-weight: 800; }
+.preview .pe { font-size: 12px; color: var(--dim); line-height: 1.35; }
+.preview .btn { min-width: 76px; min-height: 44px; }
+
+.ov { position: fixed; inset: 0; display: grid; place-items: center; background: rgb(12 14 18 / .45); z-index: 30; padding: 16px; }
+[hidden] { display: none !important; }
+.ov-box { width: min(320px, 100%); padding: 14px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 10px; }
+.ov-box h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; }
+.ov-box .list { display: flex; flex-wrap: wrap; gap: 6px; }
+.ov-box .list .btn { min-height: 44px; }
+.ov-box .line { font-size: var(--fs-sm); color: var(--dim); }
+.reveal { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 10; display: flex; gap: 10px; padding: 8px 10px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); pointer-events: none; transition: opacity .14s; }
+.reveal.fade { opacity: 0; }
+.rv { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; color: var(--dim); }
+
+.setupbox { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); }
+.setupbox .stat { font-size: var(--fs-sm); color: var(--dim); }
+.rules li b { color: var(--ink); }
+.rules li + li { margin-top: 4px; }
+.rules { margin: 0; padding-left: 18px; font-size: var(--fs-sm); line-height: 1.45; }
+.help { color: var(--dim); }
+.help summary { cursor: pointer; color: var(--ink); font-weight: 800; }
+.help .note { margin: 8px 0 0; font-size: var(--fs-sm); }
+#moveList li { display: flex; gap: 8px; min-height: 30px; align-items: center; font-size: var(--fs-sm); }
+#moveList li + li { border-top: 1px solid var(--line); }
+#moveList .n { color: var(--dim); min-width: 2em; font-variant-numeric: tabular-nums; }
+#moveList .t { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+body.setup .opps, body.setup .table, body.setup .me, body.setup .hand, body.setup .preview, body.setup .play-only { display: none; }
+@media (prefers-reduced-motion: reduce) { .card.in, .chip.new { animation: none; } }
+</style>
+</head>
+<body class="setup">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#a8862a"/><rect x="10" y="18" width="44" height="30" rx="4" fill="#fbfaf6"/><path d="M11 20L32 36L53 20" fill="none" stroke="#a8862a" stroke-width="3" stroke-linejoin="round"/></svg></a>
+    <h1>편지 배달</h1>
+  </header>
+
+  <div class="game">
+    <section class="setupbox setup-only" aria-label="시작 설정">
+      <div class="row"><span class="lbl">인원</span>
+        <div class="seg" id="countSeg"><button data-v="2">2명</button><button data-v="3">3명</button><button data-v="4">4명</button></div></div>
+      <div class="row"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="stat" id="levelStat"></div>
+      <button class="btn primary big" id="startBtn">시작</button>
+    </section>
+
+    <div class="opps play-only" id="opps"></div>
+
+    <div class="table play-only" id="table">
+      <div class="center">
+        <div class="deck" aria-hidden="true"><i></i><i></i></div>
+        <div class="deck-n" id="deckN"></div>
+        <div class="setaside" id="faceUp" aria-label="뺀 카드"></div>
+        <div class="cap" id="cap" role="status"></div>
+      </div>
+      <div class="reveal" id="reveal" hidden></div>
+    </div>
+
+    <div class="me play-only" id="me"></div>
+
+    <div class="hand play-only" id="hand" aria-label="내 손패"></div>
+
+    <div class="preview play-only" id="preview">
+      <div class="pt"><div class="pn" id="prevName"></div><div class="pe" id="prevText"></div></div>
+      <button class="btn primary" id="playBtn" disabled>내기</button>
+    </div>
+
+    <div class="row play-only"><button class="btn grow" id="newBtn">새 게임</button></div>
+  </div>
+
+  <div class="ov" id="chooser" hidden>
+    <div class="ov-box">
+      <h3 id="chooseTitle"></h3>
+      <div class="list" id="chooseList"></div>
+      <button class="btn" id="chooseCancel">취소</button>
+    </div>
+  </div>
+  <div class="ov" id="over" hidden>
+    <div class="ov-box" id="overBox"></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel moves" aria-label="진행 기록">
+      <div class="moves-head"><h3>진행 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help"><summary>게임 방법</summary>
+      <ol class="rules">
+        <li><b>준비</b> 16장 중 한 장을 뒷면으로 빼요. 2명이면 세 장을 앞면으로 더 빼서 아무도 뽑을 수 없게 해요. 각자 한 장씩 받아요.</li>
+        <li><b>차례</b> 카드를 한 장 뽑아 두 장이 되면, 그중 한 장을 내고 효과를 바로 써요. 내 차례에는 건너뛸 수 없어요.</li>
+        <li><b>경비병 1</b> 다른 사람 한 명과 숫자 2~8을 골라요. 맞히면 그 사람이 탈락해요. 1은 부를 수 없어요.</li>
+        <li><b>점성가 2</b> 다른 사람 한 명의 손패를 몰래 봐요.</li>
+        <li><b>집사 3</b> 다른 사람과 손패를 몰래 비교해요. 낮은 쪽이 탈락해요. 같으면 아무 일도 없어요.</li>
+        <li><b>시녀 4</b> 다음 내 차례 전까지 다른 사람의 카드 효과를 받지 않아요.</li>
+        <li><b>세자 5</b> 나 또는 보호받지 않는 다른 사람 한 명이 손패를 버리고 새로 뽑아요. 뽑을 카드가 없으면 뒷면으로 뺀 카드를 뽑아요. 왕녀를 버리면 탈락해요.</li>
+        <li><b>국왕 6</b> 다른 사람과 손패를 바꿔요.</li>
+        <li><b>대비 7</b> 효과가 없어요. 국왕 또는 세자와 함께 들고 있으면 반드시 대비를 내야 해요.</li>
+        <li><b>왕녀 8</b> 어떤 이유로든 버리면 바로 탈락해요.</li>
+        <li><b>라운드 끝</b> 마지막 한 명이 남으면 그 사람이 이겨요. 뽑을 카드가 없으면 남은 사람끼리 손패를 보여 주고, 가장 높은 숫자가 이겨요. 같으면 버린 카드 숫자 합이 큰 사람이 이겨요.</li>
+        <li><b>토큰</b> 라운드를 이기면 토큰 1개를 받아요. 목표는 2명 7개, 3명 5개, 4명 4개예요. 같은 라운드에 여러 명이 목표에 닿아 동점이면 한 라운드를 더 해요.</li>
+      </ol>
+      <p class="note">토큰 목표는 원 규칙서 값(2명 7개)을 따랐어요. BGA 온라인판은 2명에 6개를 써서 결과가 달라질 수 있어요.</p>
+      <p class="note">쉬움은 아무 카드나 내고, 보통은 남은 숫자와 효과를 보고 골라요. 어려움은 공개된 정보로 상대 카드를 확률로 추정하고 여러 번 시뮬레이션해서 가장 이길 확률이 높은 수를 골라요. 정보는 공개된 것과 내가 본 것만 써요.</p>
+    </details>
+  </aside>
+</div>
+
+<script>
+/* BEGIN ENGINE */
+// Rules and AI only: no DOM, no timers (Date.now only for the AI time budget). rand() supplies randomness.
+// Card values 1..8: 1 Sentry, 2 Astrologer, 3 Steward, 4 Lady-in-Waiting, 5 Heir, 6 Sovereign, 7 Dowager, 8 Infanta.
+// Hidden: the other players' cards, the deck order and the set-aside card. The AI only ever gets view(seat):
+// its own hand, public discards / out / protection / tokens, the face-up removed cards, the deck size and
+// mem[seat], what that seat saw itself (its own peeks and compares, King swaps, Guard misses, which are public).
+function LoveLetterGame(rand) {
+  const COPIES = [0, 5, 2, 2, 2, 2, 1, 1, 1];
+  const GOAL = { 2: 7, 3: 5, 4: 4 };
+  const GUESSES = [2, 3, 4, 5, 6, 7, 8];
+  let S = null;
+  const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const alive = q => !S.p[q].out;
+  const aliveList = () => S.p.map((_, q) => q).filter(alive);
+  const nextAlive = from => { for (let i = 1; i <= S.n; i++) { const q = (from + i) % S.n; if (alive(q)) return q; } return -1; };
+  function freshDeck() { const d = []; for (let v = 1; v <= 8; v++) for (let k = 0; k < COPIES[v]; k++) d.push(v); return shuffle(d); }
+  function dealRound() {
+    S.round++;
+    for (const p of S.p) { p.hand = []; p.disc = []; p.out = false; p.prot = false; }
+    const d = freshDeck();
+    S.aside = d.pop();
+    S.faceUp = S.n === 2 ? [d.pop(), d.pop(), d.pop()] : [];
+    S.deck = d;
+    for (const p of S.p) p.hand.push(S.deck.pop());
+    S.mem = S.p.map(() => ({}));
+    S.winners = []; S.reveal = null; S.last = null;
+    S.phase = 'play';
+    S.turn = S.starter;
+  }
+  function start(n) {
+    S = { n, p: Array.from({ length: n }, () => ({ hand: [], disc: [], out: false, prot: false, tok: 0 })), deck: [], aside: 0, faceUp: [],
+      turn: 0, phase: 'idle', round: 0, starter: 0, winners: [], reveal: null, last: null, mem: [], goal: GOAL[n], over: false, champ: -1 };
+    dealRound();
+  }
+  function nextRound() { if (!S || S.phase !== 'roundover') throw new Error('round not over'); dealRound(); }
+  // the turn seat clears its Handmaid protection and draws; an empty pile ends the round (deck-out)
+  function startTurn() {
+    if (S.phase !== 'play') return null;
+    S.p[S.turn].prot = false;
+    if (!S.deck.length) { endRound(true); return { roundEnd: true }; }
+    S.p[S.turn].hand.push(S.deck.pop());
+    return { drew: S.turn };
+  }
+  function knock(q, outs) { const p = S.p[q]; if (p.out) return; p.disc.push(...p.hand.splice(0)); p.out = true; outs.push(q); }
+  // what the others remembered about q's hand is void once q's hand changes
+  function forget(q) { S.mem.forEach((m, s) => { if (s !== q) delete m[q]; }); }
+  function remember(s, t, patch) {
+    const m = S.mem[s], e = m[t] || (m[t] = { v: null, not: [] });
+    if (patch.v != null) e.v = patch.v;
+    if (patch.not != null && !e.not.includes(patch.not)) e.not.push(patch.not);
+  }
+  // legal actions for a view: { i: hand index, c: card, t: target seat or -1, g: guessed value or 0 }
+  function legalFrom(v) {
+    const hand = v.hand, out = [];
+    const forced = hand.includes(7) && (hand.includes(5) || hand.includes(6));
+    const open = [];
+    for (let q = 0; q < v.n; q++) if (q !== v.me && v.alive[q] && !v.prot[q]) open.push(q);
+    hand.forEach((c, i) => {
+      if (forced && c !== 7) return;
+      if (c === 1) {
+        if (!open.length) out.push({ i, c, t: -1, g: 0 });
+        else for (const t of open) for (const g of GUESSES) out.push({ i, c, t, g });
+      } else if (c === 2 || c === 3 || c === 6) {
+        if (!open.length) out.push({ i, c, t: -1, g: 0 });
+        else for (const t of open) out.push({ i, c, t, g: 0 });
+      } else if (c === 5) {
+        out.push({ i, c, t: v.me, g: 0 });
+        for (const t of open) out.push({ i, c, t, g: 0 });
+      } else out.push({ i, c, t: -1, g: 0 });
+    });
+    return out;
+  }
+  // plays card a.i of seat's hand, resolves its effect and moves the turn on (or ends the round)
+  function play(seat, a) {
+    if (S.phase !== 'play' || S.turn !== seat) throw new Error('not this seat turn');
+    const p = S.p[seat];
+    if (!(a.i >= 0 && a.i < p.hand.length) || p.hand[a.i] !== a.c) throw new Error('bad card');
+    const card = p.hand.splice(a.i, 1)[0];
+    const kept = p.hand[0];
+    p.disc.push(card);
+    forget(seat);
+    const ev = { seat, card, t: -1, g: 0, hit: null, peek: null, cmp: null, swap: false, prince: -1, outs: [], roundEnd: false };
+    const t = a.t, tv = t >= 0 && t !== seat && alive(t) && !S.p[t].prot;
+    if (card === 1 && tv) {
+      if (!GUESSES.includes(a.g)) throw new Error('bad guess');
+      ev.t = t; ev.g = a.g;
+      if (S.p[t].hand[0] === a.g) { ev.hit = true; knock(t, ev.outs); }
+      else { ev.hit = false; for (let s = 0; s < S.n; s++) if (s !== t) remember(s, t, { not: a.g }); }
+    } else if (card === 2 && tv) {
+      ev.t = t; const v = S.p[t].hand[0];
+      ev.peek = { t, v }; remember(seat, t, { v });
+    } else if (card === 3 && tv) {
+      ev.t = t;
+      const mine = kept, theirs = S.p[t].hand[0];
+      remember(seat, t, { v: theirs }); remember(t, seat, { v: mine });
+      ev.cmp = { t, mine, theirs, lost: -1 };
+      if (mine > theirs) { knock(t, ev.outs); ev.cmp.lost = t; }
+      else if (theirs > mine) { knock(seat, ev.outs); ev.cmp.lost = seat; }
+    } else if (card === 4) {
+      p.prot = true;
+    } else if (card === 5 && (a.t === seat || tv)) {
+      const tg = a.t, tp = S.p[tg];
+      ev.prince = tg;
+      const old = tp.hand.pop();
+      tp.disc.push(old);
+      forget(tg);
+      if (old === 8) knock(tg, ev.outs);
+      else if (S.deck.length) tp.hand.push(S.deck.pop());
+      else if (S.aside) { tp.hand.push(S.aside); S.aside = 0; }
+    } else if (card === 6 && tv) {
+      ev.t = t; ev.swap = true;
+      const theirs = S.p[t].hand[0];
+      p.hand[0] = theirs; S.p[t].hand[0] = kept;
+      forget(t);
+      remember(seat, t, { v: kept }); remember(t, seat, { v: theirs });
+    }
+    if (card === 8) knock(seat, ev.outs);
+    const left = aliveList();
+    if (left.length <= 1 || S.p.some(q => !q.out && q.hand.length === 0)) {
+      endRound(left.length > 1);
+      ev.roundEnd = true;
+    } else S.turn = nextAlive(seat);
+    return ev;
+  }
+  // deck = true: showdown on the remaining cards (ties: discard sums, then shared). deck = false: last survivor.
+  function endRound(deck) {
+    const al = aliveList();
+    const val = q => S.p[q].hand.length ? S.p[q].hand[0] : 0;
+    let win = al;
+    S.reveal = null;
+    if (deck) {
+      const top = Math.max(...al.map(val));
+      win = al.filter(q => val(q) === top);
+      if (win.length > 1) {
+        const sum = q => S.p[q].disc.reduce((a, b) => a + b, 0);
+        const best = Math.max(...win.map(sum));
+        win = win.filter(q => sum(q) === best);
+      }
+      S.reveal = al.map(q => ({ seat: q, v: val(q) }));
+    }
+    for (const q of win) S.p[q].tok++;
+    S.winners = win;
+    S.phase = 'roundover';
+    S.last = { deck, winners: win.slice(), reveal: S.reveal };
+    for (let i = 0; i < S.n; i++) { const q = (S.starter + i) % S.n; if (win.includes(q)) { S.starter = q; break; } }
+    const max = Math.max(...S.p.map(p => p.tok));
+    const lead = S.p.map((_, q) => q).filter(q => S.p[q].tok === max);
+    if (max >= S.goal && lead.length === 1) { S.over = true; S.champ = lead[0]; S.phase = 'over'; }
+  }
+  // everything a seat may know: its own hand, public facts and its own memory
+  function view(seat) {
+    return {
+      me: seat, n: S.n, turn: S.turn, round: S.round, goal: S.goal,
+      hand: S.p[seat].hand.slice(),
+      alive: S.p.map(p => !p.out), prot: S.p.map(p => p.prot), tok: S.p.map(p => p.tok),
+      disc: S.p.map(p => p.disc.slice()), faceUp: S.faceUp.slice(), deckN: S.deck.length,
+      mem: JSON.parse(JSON.stringify(S.mem[seat] || {})),
+    };
+  }
+  // ----- AI -----
+  // cards still unseen by v: the deck, the set-aside card and the other seats' hidden cards
+  function unseenCounts(v) {
+    const c = COPIES.slice();
+    for (const d of v.disc) for (const x of d) c[x]--;
+    for (const x of v.faceUp) c[x]--;
+    for (const x of v.hand) c[x]--;
+    return c;
+  }
+  // probability of each value for seat q's hidden card, from the seat's memory and the unseen counts
+  function dist(v, pool, q) {
+    const m = v.mem[q], out = new Array(9).fill(0);
+    if (m && m.v != null) { out[m.v] = 1; return out; }
+    const ex = m ? m.not : [];
+    let tot = 0;
+    for (let x = 1; x <= 8; x++) { out[x] = ex.includes(x) ? 0 : Math.max(pool[x], 0); tot += out[x]; }
+    if (tot > 0) for (let x = 1; x <= 8; x++) out[x] /= tot;
+    else for (let x = 1; x <= 8; x++) out[x] = 1 / 8;
+    return out;
+  }
+  const meanOf = d => d.reduce((s, p, x) => s + (x ? x * p : 0), 0);
+  function scoreNormal(v, pool, a) {
+    const kept = v.hand[1 - a.i];
+    const mean = (() => { let s = 0, n = 0; for (let x = 1; x <= 8; x++) { s += x * Math.max(pool[x], 0); n += Math.max(pool[x], 0); } return n ? s / n : 4.5; })();
+    switch (a.c) {
+      case 8: return -100;
+      case 1: return a.t < 0 ? kept : kept + 6 * dist(v, pool, a.t)[a.g];
+      case 2: return kept + (a.t < 0 ? 0 : 1.5);
+      case 3: {
+        if (a.t < 0) return kept;
+        const d = dist(v, pool, a.t);
+        let w = 0, l = 0;
+        for (let x = 1; x <= 8; x++) { if (x < kept) w += d[x]; else if (x > kept) l += d[x]; }
+        return kept + 5 * (w - l);
+      }
+      case 4: return kept + (v.alive.some((x, q) => x && q !== v.me) ? 1 : 0);
+      case 5: {
+        if (a.t === v.me) return kept === 8 ? -100 : mean;
+        const d = dist(v, pool, a.t);
+        return kept + 0.5 * (meanOf(d) - mean) + 6 * d[8];
+      }
+      case 6: return a.t < 0 ? kept : meanOf(dist(v, pool, a.t));
+      default: return kept;
+    }
+  }
+  function pickNormal(v, rand) {
+    const acts = legalFrom(v);
+    if (!acts.length) return null;
+    const pool = unseenCounts(v);
+    let best = -Infinity, bestA = [];
+    for (const a of acts) {
+      const s = scoreNormal(v, pool, a);
+      if (s > best + 1e-9) { best = s; bestA = [a]; } else if (Math.abs(s - best) <= 1e-9) bestA.push(a);
+    }
+    return bestA[Math.floor(rand() * bestA.length)];
+  }
+  // a full state consistent with v: every other seat's hidden card drawn from what v can know, the rest shuffled
+  function sampleState(v, rand) {
+    const c = unseenCounts(v);
+    const opp = [];
+    for (let q = 0; q < v.n; q++) if (q !== v.me && v.alive[q]) opp.push(q);
+    const hid = new Array(v.n).fill(-1);
+    for (const q of opp) { const m = v.mem[q]; if (m && m.v != null && c[m.v] > 0) { hid[q] = m.v; c[m.v]--; } }
+    for (const q of opp) {
+      if (hid[q] >= 0) continue;
+      const d = dist(v, c, q);
+      let r = rand(), x = 1;
+      for (; x < 8; x++) { r -= d[x]; if (r < 0) break; }
+      hid[q] = x; c[x]--;
+    }
+    const rest = [];
+    for (let x = 1; x <= 8; x++) for (let k = 0; k < Math.max(c[x], 0); k++) rest.push(x);
+    while (rest.length < v.deckN + 1) rest.push(1 + Math.floor(rand() * 8));
+    shuffle(rest);
+    const aside = rest[0], deck = rest.slice(1, 1 + v.deckN);
+    const p = [];
+    for (let q = 0; q < v.n; q++) {
+      const live = v.alive[q];
+      p.push({ hand: q === v.me ? v.hand.slice() : live ? [hid[q]] : [], disc: v.disc[q].slice(), out: !live, prot: v.prot[q], tok: v.tok[q] });
+    }
+    return { n: v.n, p, deck, aside, faceUp: v.faceUp.slice(), turn: v.turn, phase: 'play', round: v.round, starter: v.turn,
+      winners: [], reveal: null, last: null, goal: v.goal, over: false, champ: -1,
+      mem: p.map((_, q) => (q === v.me ? JSON.parse(JSON.stringify(v.mem)) : {})) };
+  }
+  // one playout of a determinized state after the actor's card: the seats play pickNormal to the end
+  function rollout(sim, st, a, me, rand) {
+    sim.load(st);
+    sim.play(me, a);
+    for (let g = 0; g < 400 && sim.state().phase === 'play'; g++) {
+      if (!sim.startTurn() || sim.state().phase !== 'play') break;
+      const q = sim.state().turn;
+      sim.play(q, pickNormal(sim.view(q), rand));
+    }
+    const w = sim.state().winners;
+    return w.includes(me) ? 1 / w.length : 0;
+  }
+  // hard: Monte Carlo over sampled hidden states; opts.samples caps the rounds, opts.budgetMs the time
+  function chooseHard(v, opts, rand) {
+    const acts = legalFrom(v);
+    if (acts.length <= 1) return acts[0];
+    const sim = LoveLetterGame(rand);
+    const sum = acts.map(() => 0), cnt = acts.map(() => 0);
+    const cap = opts.samples ?? (opts.budgetMs ? 1e9 : 200);
+    const end = opts.budgetMs ? Date.now() + opts.budgetMs : Infinity;
+    let it = 0;
+    do {
+      for (let k = 0; k < acts.length; k++) {
+        sum[k] += rollout(sim, sampleState(v, rand), acts[k], v.me, rand);
+        cnt[k]++;
+      }
+      it++;
+    } while (it < cap && Date.now() < end);
+    let best = 0;
+    for (let k = 1; k < acts.length; k++) if (sum[k] / cnt[k] > sum[best] / cnt[best] + 1e-12) best = k;
+    return acts[best];
+  }
+  // level: easy = any legal card, normal = heuristic, hard = Monte Carlo. Only the view is read.
+  function choose(v, level, opts = {}) {
+    const acts = legalFrom(v);
+    if (!acts.length) return null;
+    if (level === 'easy') return acts[Math.floor(rand() * acts.length)];
+    if (level === 'hard') return chooseHard(v, opts, rand);
+    return pickNormal(v, rand);
+  }
+  return {
+    start, startTurn, play, nextRound, view, choose, legal: legalFrom, sampleState, pickNormal,
+    load(st) { S = st; }, state: () => S, COPIES,
+  };
+}
+/* END ENGINE */
+
+// ---------- app ----------
+const N_ = ['', '경비병', '점성가', '집사', '시녀', '세자', '국왕', '대비', '왕녀'];
+const EFF = ['',
+  '다른 사람 한 명을 골라 숫자를 맞혀요. 맞히면 그 사람이 탈락해요. 1은 부를 수 없어요.',
+  '다른 사람 한 명의 손패를 몰래 봐요.',
+  '다른 사람 한 명과 손패를 몰래 비교해요. 낮은 쪽이 탈락하고, 같으면 아무 일도 없어요.',
+  '다음 내 차례 전까지 다른 사람의 카드 효과를 받지 않아요.',
+  '나 또는 다른 사람 한 명이 손패를 버리고 새로 뽑아요. 왕녀를 버리면 탈락해요.',
+  '다른 사람과 손패를 서로 바꿔요.',
+  '효과가 없어요. 국왕이나 세자와 함께 들고 있으면 반드시 내야 해요.',
+  '버리면 바로 탈락해요.'];
+const EMB = [
+  '', '<path d="M12 3l7 2.5V11c0 4.4-3 8-7 9.5C8 19 5 15.4 5 11V5.5z"/>',
+  '<path d="M12 3l2.6 5.6 6.1.7-4.6 4.1 1.3 6L12 17.6 6.6 19.4l1.3-6-4.6-4.1 6.1-.7z"/>',
+  '<path d="M12 4v16M6 8h12M8 20h8"/><path d="M6 8l-2.5 5h5zM18 8l-2.5 5h5z"/>',
+  '<circle cx="12" cy="8" r="3"/><circle cx="8.5" cy="14" r="3"/><circle cx="15.5" cy="14" r="3"/>',
+  '<path d="M6 19C10 15 12 10 19 4c-1 7-5 11-13 15z"/><path d="M6 19l5-5"/>',
+  '<path d="M4 17l2-9 4 4 2-6 2 6 4-4 2 9z"/>',
+  '<path d="M15 4a8 8 0 1 0 5 13 7 7 0 1 1-5-13z"/>',
+  '<path d="M12 4c-3 0-5 2.5-5 5.5 0 2 1 3.5 2 4.5L8 19h8l-1-5c1-1 2-2.5 2-4.5C17 6.5 15 4 12 4z"/>'];
+const NAMES = ['나', '민수', '지은', '현우'];
+const HUMAN = 0;
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return localStorage.getItem('letters-' + k) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('letters-' + k, v); } catch {} },
+};
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+let nPlayers = +store.get('players', '4'); if (![2, 3, 4].includes(nPlayers)) nPlayers = 4;
+let level = store.get('level', 'normal'); if (!['easy', 'normal', 'hard'].includes(level)) level = 'normal';
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+let G = null, started = false, busy = false, sel = -1, seq = 0, moves = [], gameStart = 0, recorded = false, freshIdx = -1;
+const nameOf = p => NAMES[p];
+const cardName = c => N_[c];
+
+// timers are dropped by bump(): a new game or setup cancels whatever was scheduled
+function bump() { seq++; closeChooser(); hideReveal(); $('over').hidden = true; }
+function later(ms, fn) { const s = seq; setTimeout(() => { if (s === seq) fn(); }, ms); }
+function cardEl(c, cls) {
+  const d = document.createElement('div');
+  d.className = `card v${c}${cls ? ' ' + cls : ''}`;
+  d.innerHTML = `<span class="num">${c}</span><span class="cn">${cardName(c)}</span><svg viewBox="0 0 24 24" aria-hidden="true">${EMB[c]}</svg>`;
+  return d;
+}
+function fillDiscs(box, list) {
+  box.textContent = '';
+  for (const c of list.slice(-10)) { const i = document.createElement('i'); i.className = 'chip'; i.textContent = c; box.appendChild(i); }
+}
+
+// ---------- rendering ----------
+function buildOpps() {
+  const box = $('opps');
+  box.textContent = '';
+  box.style.setProperty('--k', nPlayers - 1);
+  for (let q = 1; q < nPlayers; q++) {
+    const el = document.createElement('div');
+    el.className = 'opp';
+    el.dataset.seat = q;
+    el.innerHTML = '<div class="o-top"><b class="o-name"></b><span class="o-tok"></span></div><div class="o-line"><span class="o-back"></span><span class="o-state"></span></div><div class="discs o-disc"></div>';
+    el.querySelector('.o-name').textContent = nameOf(q);
+    box.appendChild(el);
+  }
+}
+function renderOpps(V, S) {
+  for (const el of $('opps').children) {
+    const q = +el.dataset.seat, alive = V.alive[q], prot = V.prot[q];
+    el.classList.toggle('turn', S.phase === 'play' && S.turn === q);
+    el.classList.toggle('out', !alive);
+    el.querySelector('.o-tok').textContent = `${V.tok[q]}/${V.goal}`;
+    el.querySelector('.o-back').style.visibility = alive ? 'visible' : 'hidden';
+    const st = el.querySelector('.o-state');
+    st.textContent = !alive ? '탈락' : prot ? '보호 중' : '';
+    fillDiscs(el.querySelector('.o-disc'), V.disc[q]);
+  }
+}
+function renderMe(V, S) {
+  const me = $('me');
+  me.textContent = '';
+  const who = document.createElement('div');
+  who.className = 'who';
+  who.innerHTML = '<div class="o-top"><b class="o-name"></b><span class="o-tok"></span></div>';
+  who.querySelector('.o-name').textContent = nameOf(HUMAN);
+  who.querySelector('.o-tok').textContent = `${V.tok[HUMAN]}/${V.goal}`;
+  const line = document.createElement('div');
+  line.className = 'o-line';
+  line.innerHTML = '<span class="o-state"></span>';
+  const st = line.querySelector('.o-state');
+  if (!V.alive[HUMAN]) st.textContent = '탈락';
+  else if (V.prot[HUMAN]) { st.textContent = '보호 중'; st.className = 'badge'; }
+  who.appendChild(line);
+  const discs = document.createElement('div');
+  discs.className = 'discs';
+  fillDiscs(discs, V.disc[HUMAN]);
+  me.append(who, discs);
+}
+function renderTable(V, S) {
+  $('deckN').textContent = `남은 카드 ${V.deckN}장`;
+  const f = $('faceUp');
+  f.textContent = '';
+  for (const c of V.faceUp) f.appendChild(cardEl(c, 'small'));
+  f.hidden = !V.faceUp.length;
+}
+function renderHand(V, S) {
+  const box = $('hand');
+  box.textContent = '';
+  const mine = S.phase === 'play' && S.turn === HUMAN && !busy;
+  V.hand.forEach((c, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'card-btn';
+    const legal = mine && G.legal(V).some(a => a.i === i);
+    b.appendChild(cardEl(c, (sel === i ? 'sel ' : '') + (freshIdx === i ? 'in' : '')));
+    b.disabled = !legal;
+    b.setAttribute('aria-label', `${c} ${cardName(c)}`);
+    b.onclick = () => onCardTap(i);
+    box.appendChild(b);
+  });
+  freshIdx = -1;
+}
+function renderPreview(V, S) {
+  const mine = S.phase === 'play' && S.turn === HUMAN && !busy;
+  const pn = $('prevName'), pe = $('prevText'), pb = $('playBtn');
+  if (!mine) { pn.textContent = ''; pe.textContent = ''; pb.disabled = true; return; }
+  if (sel < 0 || sel >= V.hand.length) { pn.textContent = '카드를 골라 내요'; pe.textContent = ''; pb.disabled = true; return; }
+  const c = V.hand[sel], ok = G.legal(V).some(a => a.i === sel);
+  pn.textContent = `${c} · ${cardName(c)}`;
+  pe.textContent = ok ? EFF[c] : '대비를 먼저 내야 해요';
+  pb.disabled = !ok;
+}
+function renderAll() {
+  if (!started) return;
+  const S = G.state(), V = G.view(HUMAN);
+  renderOpps(V, S);
+  renderMe(V, S);
+  renderTable(V, S);
+  renderHand(V, S);
+  renderPreview(V, S);
+}
+function caption(text) { $('cap').textContent = text; }
+function renderSetup() {
+  for (const b of $('countSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === nPlayers));
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+  $('levelStat').textContent = Stats.levelLine('letters', level);
+}
+function renderRecords() {
+  const recs = Records.list('letters');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, { empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.' });
+}
+function addLog(text, cls) {
+  moves.push(text);
+  const li = document.createElement('li');
+  if (cls) li.className = cls;
+  const n = document.createElement('span'); n.className = 'n'; n.textContent = moves.length;
+  const t = document.createElement('span'); t.className = 't'; t.textContent = text;
+  li.append(n, t);
+  const list = $('moveList');
+  list.append(li);
+  list.scrollTop = list.scrollHeight;
+  $('moveCount').textContent = `${moves.length}수`;
+}
+
+// a public line about a play: actor, card, target, outcome (never the cards a seat only saw itself)
+function evText(ev) {
+  const parts = [nameOf(ev.seat), cardName(ev.card)];
+  switch (ev.card) {
+    case 1:
+      if (ev.t >= 0) parts.push(nameOf(ev.t), `숫자 ${ev.g}`, ev.hit ? '맞힘, 탈락' : '빗나감');
+      else parts.push('대상 없음');
+      break;
+    case 2: parts.push(ev.t >= 0 ? nameOf(ev.t) : '대상 없음'); if (ev.t >= 0) parts.push('손패 확인'); break;
+    case 3:
+      if (ev.cmp) { parts.push(nameOf(ev.cmp.t)); if (ev.cmp.lost < 0) parts.push('무승부'); else parts.push(nameOf(ev.cmp.lost), '탈락'); }
+      else parts.push('대상 없음');
+      break;
+    case 4: parts.push('보호 중'); break;
+    case 5:
+      parts.push(ev.prince === ev.seat ? '자신' : nameOf(ev.prince), ev.outs.includes(ev.prince) ? '버림, 탈락' : '새로 뽑음');
+      break;
+    case 6: parts.push(ev.t >= 0 ? nameOf(ev.t) : '대상 없음', ev.t >= 0 ? '손패 교환' : ''); break;
+    case 7: parts.push('효과 없음'); break;
+    default: parts.push('탈락');
+  }
+  return parts.filter(Boolean).join(' · ');
+}
+function showReveal(items, title) {
+  const box = $('reveal');
+  box.textContent = '';
+  for (const it of items) {
+    const w = document.createElement('div');
+    w.className = 'rv';
+    w.appendChild(cardEl(it.v, 'small'));
+    const l = document.createElement('span'); l.textContent = it.label; w.appendChild(l);
+    box.appendChild(w);
+  }
+  if (title) { const t = document.createElement('div'); t.className = 'rv'; t.textContent = title; box.prepend(t); }
+  box.classList.remove('fade');
+  box.hidden = false;
+  later(1800, () => { box.classList.add('fade'); later(150, hideReveal); });
+}
+function hideReveal() { const b = $('reveal'); b.hidden = true; b.textContent = ''; b.classList.remove('fade'); }
+
+// ---------- flow ----------
+function newGame() {
+  bump();
+  G = LoveLetterGame(Math.random);
+  G.start(nPlayers);
+  started = true; busy = false; sel = -1; recorded = false;
+  moves = []; gameStart = Date.now();
+  $('moveList').textContent = ''; $('moveCount').textContent = '';
+  document.body.classList.remove('setup');
+  buildOpps();
+  addLog(`${nPlayers}명 · ${LEVEL_NAME[level]}`);
+  advance();
+}
+// the turn starts: the seat that turns to play draws; an empty pile ends the round
+function advance() {
+  if (!started) return;
+  let S = G.state();
+  if (S.phase === 'over') { finishGame(); return; }
+  if (S.phase === 'roundover') { showRoundEnd(); return; }
+  const r = G.startTurn();
+  if (!r) return;
+  S = G.state();
+  if (r.roundEnd) return advance();
+  sel = -1;
+  if (S.turn === HUMAN) {
+    busy = false;
+    freshIdx = G.view(HUMAN).hand.length - 1;
+    renderAll();
+    caption('내 차례 · 카드를 골라 내요');
+    return;
+  }
+  busy = true;
+  renderAll();
+  caption(`${nameOf(S.turn)} 차례`);
+  later(650 + Math.random() * 350, aiTurn);
+}
+function aiTurn() {
+  const S = G.state();
+  if (S.phase !== 'play' || S.turn === HUMAN) return;
+  const q = S.turn;
+  const act = G.choose(G.view(q), level, level === 'hard' ? { budgetMs: 600 } : {});
+  afterPlay(G.play(q, act));
+}
+function afterPlay(ev) {
+  const text = evText(ev);
+  addLog(text, ev.seat === HUMAN ? 'mine' : '');
+  caption(text);
+  if (ev.seat === HUMAN && ev.peek) showReveal([{ v: ev.peek.v, label: nameOf(ev.peek.t) }], `${nameOf(ev.peek.t)} 카드`);
+  if (ev.cmp && (ev.seat === HUMAN || ev.cmp.t === HUMAN)) {
+    const other = ev.seat === HUMAN ? ev.cmp.t : ev.seat;
+    const mineV = ev.seat === HUMAN ? ev.cmp.mine : ev.cmp.theirs;
+    const theirsV = ev.seat === HUMAN ? ev.cmp.theirs : ev.cmp.mine;
+    showReveal([{ v: mineV, label: nameOf(HUMAN) }, { v: theirsV, label: nameOf(other) }], '비교 결과');
+  }
+  busy = true;
+  renderAll();
+  later(ev.seat === HUMAN ? 450 : 800, advance);
+}
+function onCardTap(i) {
+  if (busy || !started) return;
+  const S = G.state();
+  if (S.phase !== 'play' || S.turn !== HUMAN) return;
+  if (sel === i) { playSelected(); return; }
+  sel = i;
+  renderAll();
+}
+function playSelected() {
+  if (sel < 0 || busy) return;
+  const V = G.view(HUMAN);
+  const acts = G.legal(V).filter(a => a.i === sel);
+  if (!acts.length) return;
+  if (acts.every(a => a.t < 0)) return humanPlay(acts[0]);
+  openChooser(acts);
+}
+function humanPlay(a) {
+  closeChooser();
+  busy = true;
+  sel = -1;
+  afterPlay(G.play(HUMAN, a));
+}
+function openChooser(acts) {
+  const c = G.view(HUMAN).hand[sel];
+  const box = $('chooseList');
+  box.textContent = '';
+  const targets = [...new Set(acts.map(a => a.t))];
+  const title = $('chooseTitle');
+  title.textContent = '누구에게 쓸까요?';
+  const pickGuess = t => {
+    title.textContent = '카드 번호를 맞혀 보세요';
+    box.textContent = '';
+    for (const g of [2, 3, 4, 5, 6, 7, 8]) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'btn'; b.textContent = `${g} · ${cardName(g)}`;
+      b.onclick = () => humanPlay(acts.find(a => a.t === t && a.g === g));
+      box.appendChild(b);
+    }
+  };
+  for (const t of targets) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn';
+    b.textContent = t === HUMAN ? '자신' : `${nameOf(t)} · ${G.view(HUMAN).tok[t]}/${G.view(HUMAN).goal}`;
+    b.onclick = () => (c === 1 ? pickGuess(t) : humanPlay(acts.find(a => a.t === t)));
+    box.appendChild(b);
+  }
+  $('chooser').hidden = false;
+}
+function closeChooser() { $('chooser').hidden = true; }
+
+function showRoundEnd() {
+  const S = G.state(), V = G.view(HUMAN);
+  if (S.over) { finishGame(); return; }
+  busy = true;
+  const box = $('overBox');
+  box.textContent = '';
+  const h = document.createElement('h3'); h.textContent = `라운드 ${S.round} 끝`; box.appendChild(h);
+  const win = document.createElement('div'); win.className = 'list';
+  const wl = document.createElement('span'); wl.className = 'line'; wl.textContent = '승자'; win.appendChild(wl);
+  for (const q of S.last.winners) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = nameOf(q); win.appendChild(c); }
+  box.appendChild(win);
+  if (S.last.deck) {
+    const rv = document.createElement('div'); rv.className = 'list';
+    for (const r of S.last.reveal) { const w = document.createElement('div'); w.className = 'rv'; w.appendChild(cardEl(r.v, 'small')); const l = document.createElement('span'); l.textContent = nameOf(r.seat); w.appendChild(l); rv.appendChild(w); }
+    box.appendChild(rv);
+  } else {
+    const l = document.createElement('div'); l.className = 'line'; l.textContent = '마지막까지 남았어요'; box.appendChild(l);
+  }
+  const tk = document.createElement('div'); tk.className = 'list';
+  for (let q = 0; q < S.n; q++) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = `${nameOf(q)} ${V.tok[q]}/${V.goal}`; tk.appendChild(c); }
+  box.appendChild(tk);
+  const nb = document.createElement('button'); nb.type = 'button'; nb.className = 'btn primary big'; nb.textContent = '다음 라운드';
+  nb.onclick = () => { $('over').hidden = true; G.nextRound(); advance(); };
+  box.appendChild(nb);
+  $('over').hidden = false;
+  renderAll();
+}
+function finishGame() {
+  if (recorded) return;
+  recorded = true;
+  busy = true;
+  const S = G.state(), won = S.champ === HUMAN;
+  Records.save({
+    game: 'letters', mode: 'ai', level, you: 1, result: won ? 'win' : 'loss', players: nPlayers,
+    moveCount: moves.length, moves: moves.slice(), durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  Stats.record('letters', level, won ? 'win' : 'loss');
+  renderSetup();
+  renderRecords();
+  const box = $('overBox');
+  box.textContent = '';
+  const h = document.createElement('h3'); h.textContent = won ? '이겼어요!' : '졌어요'; box.appendChild(h);
+  const l = document.createElement('div'); l.className = 'line'; l.textContent = '게임 끝'; box.appendChild(l);
+  const tk = document.createElement('div'); tk.className = 'list';
+  for (let q = 0; q < S.n; q++) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = `${nameOf(q)} ${S.p[q].tok}/${S.goal}`; tk.appendChild(c); }
+  box.appendChild(tk);
+  const nb = document.createElement('button'); nb.type = 'button'; nb.className = 'btn primary big'; nb.textContent = '다시 하기';
+  nb.onclick = () => { $('over').hidden = true; newGame(); };
+  box.appendChild(nb);
+  const sb = document.createElement('button'); sb.type = 'button'; sb.className = 'btn'; sb.textContent = '설정으로';
+  sb.onclick = () => { $('over').hidden = true; toSetup(); };
+  box.appendChild(sb);
+  $('over').hidden = false;
+  renderAll();
+}
+function toSetup() {
+  bump();
+  started = false; busy = false; sel = -1;
+  Setup.enter(() => {
+    $('opps').textContent = ''; $('hand').textContent = ''; $('moveList').textContent = ''; $('moveCount').textContent = '';
+    $('cap').textContent = ''; $('deckN').textContent = ''; $('me').textContent = '';
+    renderSetup();
+  });
+}
+function askNew() {
+  if (!started || G.state().phase === 'over') { toSetup(); return; }
+  Fx.ask({ title: '진행 중인 판을 버릴까요?', body: '지금 판은 기록에 남지 않아요.', cancel: '취소', ok: '새 게임', confirm: newGame });
+}
+
+$('newBtn').onclick = askNew;
+$('startBtn').onclick = () => Setup.leave(newGame);
+$('countSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v) return; nPlayers = v; store.set('players', v); renderSetup(); };
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); renderSetup(); };
+$('playBtn').onclick = () => playSelected();
+$('chooseCancel').onclick = () => closeChooser();
+addEventListener('resize', () => { if (started) renderAll(); });
+
+renderSetup();
+renderRecords();
+</script>
+<script>
+// English: i18n.js translates from the shared en.json only, so this page's own strings come from letters.en.json.
+// Exact keys first, then '{n}' templates (whole line), then ' · ' parts one by one.
+(() => {
+  if (!window.I18n || I18n.lang === 'ko') return;
+  const HANGUL = /[가-힣]/, ATTRS = ['title', 'aria-label'], base = new URL('../i18n.js', location.href);
+  const exact = new Map(), tpls = [];
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function tr(s) {
+    const core = s.trim();
+    if (!HANGUL.test(core)) return s;
+    let r = exact.get(core);
+    if (r === undefined) for (const p of tpls) {
+      const m = core.match(p.re);
+      if (!m) continue;
+      const vals = {}; p.keys.forEach((n, i) => { vals[n] = tr(m[i + 1]); });
+      r = p.v.replace(/\{(\d+)\}/g, (_, n) => vals[n] ?? '');
+      break;
+    }
+    if (r === undefined && core.includes(' · ')) {
+      const parts = core.split(' · '), out = parts.map(tr);
+      if (out.some((x, i) => x !== parts[i])) r = out.join(' · ');
+    }
+    return r === undefined ? s : s.replace(core, r);
+  }
+  function node(n) {
+    if (n.nodeType === 3) {
+      if (!HANGUL.test(n.data) || n.parentElement?.closest('script, style')) return;
+      const v = tr(n.data); if (v !== n.data) n.data = v;
+    } else if (n.nodeType === 1) {
+      if (n.closest?.('script, style')) return;
+      for (const a of ATTRS) { const v = n.getAttribute(a); if (v && HANGUL.test(v)) { const w = tr(v); if (w !== v) n.setAttribute(a, w); } }
+      const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+      let c; while ((c = w.nextNode())) node(c);
+    }
+  }
+  Promise.all(['en.json', 'letters.en.json'].map(f => fetch(new URL(f, base)).then(r => r.json()).catch(() => ({})))).then(([shared, own]) => {
+    for (const d of [shared, own]) for (const [k, v] of Object.entries(d)) {
+      if (!/\{\d+\}/.test(k)) exact.set(k.trim(), v);
+      else tpls.push({ re: new RegExp('^' + k.trim().split(/\{\d+\}/).map(esc).join('(.+?)') + '$'), keys: [...k.matchAll(/\{(\d+)\}/g)].map(m => +m[1]), v, len: k.length, own: d === own });
+    }
+    // this page's own templates first: the shared '{0} {1}' would otherwise swallow '숫자 {0}'
+    tpls.sort((a, b) => (b.own - a.own) || (b.len - a.len));
+    const run = () => {
+      if (HANGUL.test(document.title)) document.title = tr(document.title);
+      node(document.body);
+      new MutationObserver(ms => { for (const m of ms) { if (m.type === 'childList') m.addedNodes.forEach(node); else node(m.target); } })
+        .observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+    };
+    I18n.ready.then(run);
+  });
+})();
+</script>
+</body>
+</html>
