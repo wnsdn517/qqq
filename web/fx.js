@@ -292,6 +292,8 @@
     if (recs) {
       const dr = makeDialog('기록', { cls: 'dlg-records' });
       dr.body.appendChild(recs);
+      // opening a saved game: close the list so the replay is what you see
+      dr.body.addEventListener('click', e => { const l = e.target.closest('a[href*="#replay="]'); if (l && !e.defaultPrevented) setTimeout(() => dr.close(), 0); });
       hbtn('records', '기록').addEventListener('click', () => dr.open());
     }
     const sb0 = hbtn(Sound.on ? 'snd' : 'mute', '소리');
