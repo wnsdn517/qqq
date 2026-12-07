@@ -79,7 +79,7 @@
 .trail { animation: trailIn .4s ease both; }
 @keyframes trailIn { from { opacity: 0; } }
 .wall-ghost { fill: var(--wall); pointer-events: none; }
-.wall-ghost.pending { fill: var(--seat, var(--p1)); opacity: .9; animation: pend 1s ease-in-out infinite alternate; }
+.wall-ghost.pending { fill: var(--seat, var(--p1)); opacity: .9; }
 .wall-ghost.pending.illegal { fill: var(--danger); }
 @keyframes pend { from { opacity: .45; } to { opacity: .95; } }
 .land { fill: none; stroke-width: 2.5; animation: land .55s ease-out both; transform-box: fill-box; transform-origin: center; pointer-events: none; }
@@ -126,6 +126,10 @@
 /* touch: what lifting the finger will do */
 .wall-ov { position: absolute; z-index: 4; display: flex; gap: 4px; }
 .wall-ov[hidden] { display: none; }
+/* a saved record: no undo / new game, my seat card sits above the replay bar */
+body.recording .row.play-only:has(#undoBtn) { display: none; }
+body.recording #barBot { order: 1; }
+body.recording #status { order: 2; }
 /* beside the wall's end, never on its middle: horizontal walls get buttons above their right end, vertical ones to the right */
 .wall-ov.h { transform: translate(-100%, calc(-100% - 5px)); }
 .wall-ov.h.flip { transform: translate(0, calc(-100% - 5px)); }
@@ -1479,7 +1483,7 @@
       layer.appendChild(animate(svgEl('circle', {cx:fx, cy:fy, r:CELL*0.12, fill:seatColor(lastMove.seat), opacity:0.3}), 'trail', animAge('trail', animKey()), 400));
       const [tx,ty] = cellCenter(lastMove.mv.pos.r, lastMove.mv.pos.c);
       layer.appendChild(svgEl('rect', {x:tx-CELL/2, y:ty-CELL/2, width:CELL, height:CELL, rx:8, fill:seatColor(lastMove.seat), opacity:view ? 0.3 : 0.12, stroke: view ? seatColor(lastMove.seat) : 'none', 'stroke-width':3}));
-      if(view){ const [ox,oy] = cellCenter(lastMove.from.r, lastMove.from.c); layer.appendChild(svgEl('rect', {x:ox-CELL/2, y:oy-CELL/2, width:CELL, height:CELL, rx:8, fill:'none', stroke:seatColor(lastMove.seat), 'stroke-width':2, 'stroke-dasharray':'5 4', opacity:0.7})); }
+      if(view){ const [ox,oy] = cellCenter(lastMove.from.r, lastMove.from.c); layer.appendChild(svgEl('rect', {x:ox-CELL/2, y:oy-CELL/2, width:CELL, height:CELL, rx:8, fill:'none', stroke:seatColor(lastMove.seat), 'stroke-width':2, opacity:0.7})); }
       const la = animAge('land', animKey());
       if(la < 550){ const ring = svgEl('circle', {cx:tx, cy:ty, r:CELL*0.36, class:'land', stroke:seatColor(lastMove.seat)}); ring.style.animationDelay = `${300 - la}ms`; layer.appendChild(ring); }
       if(la < 900) puff(tx, ty, 6, CELL*0.5, seatColor(lastMove.seat), 300 - la);
@@ -1644,9 +1648,10 @@
     const add = (label, fn, primary) => btns.push([label, fn, primary]);
     // the buttons read the globals at click time, so a button built earlier stays correct
     const pw = null;   // the wall is confirmed on the board (wall-ov), not in the status card
+    document.body.classList.toggle('recording', !!(view && view.replay));
     if(view){
       { const mv = view.n ? decodeMove(view.codes[view.n - 1]) : null; text = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.codes.length}` + (mv ? ` · ${moveText(mv)}` : ''); }
-      add(view.replay ? '닫기' : '최신으로', () => { stopReplay(); exitView(); });
+      add(view.replay ? '돌아가기' : '최신으로', () => { stopReplay(); exitView(); });
     } else if(asking){
       text = '진행 중인 판을 버리고 새로 시작할까요?';
       add('계속하기', () => { asking = null; refreshAll(); });

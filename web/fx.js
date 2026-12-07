@@ -435,28 +435,63 @@
     range.type = 'range'; range.min = '0'; range.className = 'rb-range'; range.setAttribute('aria-label', '수 위치');
     bar.appendChild(range);
     box.insertBefore(bar, btns);
-    let viewing = false, lastStep = 0;
+    let viewing = false, lastStep = 0, queued = false, timer = 0;
     const nav = () => window.MoveList && MoveList.nav;
     const go = n => { const v = nav(); if (v) v.go(Math.max(0, Math.min(v.total, n))); };
+    const playing = () => !!timer;
+    const stopPlay = () => { clearInterval(timer); timer = 0; bar.classList.remove('playing'); };
+    // one move forward; false at the last move
+    const stepNext = () => {
+      const v = nav();
+      if (!viewing || !v) return false;
+      const cur = v.cur ?? v.total;
+      if (cur >= v.total) return false;
+      lastStep = Date.now(); go(cur + 1); return true;
+    };
+    // a tap on the board plays the next move. A tap during a move's animation is kept and played as soon as it ends.
+    const tapStep = () => {
+      const wait = 650 - (Date.now() - lastStep);
+      if (wait > 0) { if (!queued) { queued = true; setTimeout(() => { queued = false; stepNext(); }, wait); } return; }
+      stepNext();
+    };
+    const startPlay = () => {
+      const v = nav();
+      if (!viewing || !v) return;
+      if ((v.cur ?? v.total) >= v.total) go(0);
+      bar.classList.add('playing');
+      timer = setInterval(() => { if (!stepNext()) stopPlay(); }, 900);
+    };
+    // the current-position mark (thumb) toggles autoplay when tapped; dragging still scrubs
+    const thumbX = () => {
+      const r = range.getBoundingClientRect(), mn = +range.min, mx = +range.max || 1;
+      return r.left + 4.5 + ((+range.value - mn) / ((mx - mn) || 1)) * (r.width - 9);
+    };
+    let tap = null;
+    range.addEventListener('pointerdown', e => { tap = Math.abs(e.clientX - thumbX()) <= 14 ? { x: e.clientX, v: range.value } : null; });
+    range.addEventListener('pointermove', e => { if (tap && Math.abs(e.clientX - tap.x) > 6) tap = null; });
+    range.addEventListener('pointerup', () => {
+      if (!tap) return;
+      const v = tap.v; tap = null;
+      range.value = v;
+      playing() ? stopPlay() : startPlay();
+    });
     const update = () => {
       const v = nav(), t = (document.getElementById('statusText')?.textContent || '');
       viewing = !!v && /\d+\s*\/\s*\d+/.test(t) && !document.body.classList.contains('setup');
       bar.hidden = !viewing;
       box.classList.toggle('replaying', viewing);
-      if (!viewing) return;
+      if (!viewing) { stopPlay(); return; }
       range.max = String(v.total); range.value = String(v.cur ?? v.total);
     };
-    range.oninput = () => go(+range.value);
-    // a tap on the board plays the next move; a tap during a move's animation waits, so it is not cut short
+    range.oninput = () => { stopPlay(); go(+range.value); };
     const wrap = document.querySelector('.board-wrap');
     if (wrap) wrap.addEventListener('click', e => {
       const v = nav();
       if (!viewing || !v) return;
-      const cur = v.cur ?? v.total;
-      if (cur >= v.total) return;
+      if ((v.cur ?? v.total) >= v.total) return;
       e.stopPropagation(); e.preventDefault();
-      if (Date.now() - lastStep < 650) return;
-      lastStep = Date.now(); go(cur + 1);
+      stopPlay();
+      tapStep();
     }, true);
     document.addEventListener('movelist:render', () => setTimeout(update, 0));
     new MutationObserver(update).observe(document.getElementById('statusText'), { childList: true, characterData: true, subtree: true });
