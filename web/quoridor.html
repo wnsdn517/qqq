@@ -51,10 +51,10 @@
 /* game-start intro: board rises, pawns drop in, goal lines flash, banner */
 .board-wrap.intro { animation: introBoard .55s cubic-bezier(.2,.8,.3,1) both; }
 @keyframes introBoard { from { transform: scale(.9) rotateX(14deg); opacity: 0; } to { transform: none; opacity: 1; } }
-.board-wrap.intro .pawn-g > g { animation: pawnDrop .7s cubic-bezier(.3,.9,.4,1) both; transform-box: fill-box; transform-origin: center bottom; }
-.board-wrap.intro .pawn-g:nth-child(1) > g { animation-delay: .35s; }
-.board-wrap.intro .pawn-g:nth-child(2) > g { animation-delay: .5s; }
-@keyframes pawnDrop { 0% { transform: translateY(-120px) scale(1.3); opacity: 0; } 55% { transform: translateY(0) scale(.9, 1.12); opacity: 1; } 75% { transform: translateY(-10px) scale(1.04, .96); } 100% { transform: none; opacity: 1; } }
+.board-wrap.intro .pawn-g > g { animation: pawnDrop .75s cubic-bezier(.22,.8,.3,1) both; transform-box: fill-box; transform-origin: center bottom; }
+.board-wrap.intro .pawn-g:nth-child(1) > g { animation-delay: .3s; }
+.board-wrap.intro .pawn-g:nth-child(2) > g { animation-delay: .45s; }
+@keyframes pawnDrop { 0% { transform: translateY(-46px); opacity: 0; } 60% { opacity: 1; } 100% { transform: none; opacity: 1; } }
 .board-wrap.intro .goal-edge { animation: goalHot .4s ease-in-out 3 .6s; }
 .intro-banner { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 5; font: 900 34px system-ui, sans-serif; color: #fff; letter-spacing: .08em; text-shadow: 0 2px 12px rgba(0,0,0,.6); animation: banner 1.5s ease-out 1s both; opacity: 0; }
 @keyframes banner { 0% { opacity: 0; transform: scale(.5); } 20% { opacity: 1; transform: scale(1.15); } 35% { transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: scale(1.3); } }
@@ -125,7 +125,7 @@
 .demo .qo{fill:none;stroke:var(--ink);stroke-width:2.5;opacity:.7}
 /* touch: what lifting the finger will do */
 .touch-tip { position: absolute; z-index: 40; transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 800; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .1s; background: var(--ink); color: var(--bg); box-shadow: 0 4px 14px rgb(0 0 0 / .35); }
-.loupe { position: absolute; z-index: 39; width: 76px; height: 76px; margin-left: -38px; border-radius: 50%; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .1s; border: 2px solid var(--ink); background: #0b1220; box-shadow: 0 6px 20px rgb(0 0 0 / .5); }
+.loupe { position: absolute; z-index: 39; width: 76px; height: 76px; margin-left: -38px; border-radius: 20px; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .1s; border: 2px solid var(--ink); background: #0b1220; box-shadow: 0 6px 20px rgb(0 0 0 / .5); }
 .loupe svg { width: 100%; height: 100%; display: block; }
 .loupe::after { content: ''; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; border-radius: 50%; border: 1.5px solid #ffe08a; box-sizing: border-box; }
 .touch-tip.bad { background: var(--p2); color: #fff; }
@@ -1179,9 +1179,9 @@
     const col = clamp(Math.floor((bx + GAP/2)/STEP), 0, BOARD-1), row = clamp(Math.floor((by + GAP/2)/STEP), 0, BOARD-1);
     const moveTile = legalPawnMoves(state, mySeat).some(d => d.r===row && d.c===col);
     if(moveTile && gx.d > GAP/2 && gy.d > GAP/2) return {kind:'cell', r:row, c:col};
-    const B = 20;
-    let nH = gy.d <= B, nV = gx.d <= B;
-    if(!nH && !nV){ if(gy.d <= gx.d) nH = true; else nV = true; }   // inside a tile: snap to the nearest groove instead of ignoring the tap
+    const B = 18;
+    const nH = gy.d <= B, nV = gx.d <= B;
+    if(!nH && !nV) return null;                                       // away from any groove: nothing is aimed
     if(nH && nV){
       if(gy.d < gx.d*0.45) return slotAt('H', gy.k-1, bx);
       if(gx.d < gy.d*0.45) return slotAt('V', gx.k-1, by);
@@ -1312,8 +1312,21 @@
     else hoverGhost.setAttribute('opacity', '0');
   });
   svg.addEventListener('pointerleave', () => { if(hoverGhost) hoverGhost.setAttribute('opacity', '0'); svg.style.cursor = ''; });
+  // Browsers drop the click when a finger slid more than a few px, so a touch acts on lift instead
+  let suppressClick = false;
+  svg.addEventListener('pointerup', (e) => {
+    if(e.pointerType === 'mouse') return;
+    setTimeout(() => { swallowClick = false; }, 60);          // a wall drag leaves no click behind: do not eat the next tap
+    if(swallowClick) return;
+    suppressClick = true; setTimeout(() => { suppressClick = false; }, 450);
+    tapAt(e);
+  });
   svg.addEventListener('click', (e) => {
+    if(suppressClick){ suppressClick = false; return; }
     if(swallowClick){ swallowClick = false; return; }
+    tapAt(e);
+  });
+  function tapAt(e){
     if(!isMyTurn()) return;
     const p = svgPoint(e), touch = lastPointerType !== 'mouse';
     const t = touch ? classifyTouch(p) : classify(p);
@@ -1336,7 +1349,7 @@
       return refreshAll();
     }
     if(hadPending){ setToast(''); refreshAll(); }
-  });
+  }
 
   // Each animation is keyed by the move count it belongs to; a re-render
   // during it resumes at the elapsed time instead of restarting or cutting it.
