@@ -85,7 +85,9 @@
 .op-who span{font-weight:700;font-size:14px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .op-who em{font-style:normal;font-size:11px;font-weight:800;color:var(--p1)}
 .op-who small{color:var(--dim);font-size:11.5px}
-.op-nick{display:flex;gap:8px;flex:none}
+.op-pencil{flex:none;width:30px;height:30px;border-radius:50%;border:0;background:transparent;color:var(--dim);display:grid;place-items:center;cursor:pointer}
+.op-pencil:hover{background:var(--surface-2);color:inherit}
+.op-edit{flex:1;min-width:0;height:32px;border-radius:10px;border:1.5px solid var(--p1);background:var(--surface);color:inherit;font:inherit;font-size:14px;font-weight:700;padding:0 10px}
 .op-nick input{flex:1;min-width:0;height:42px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit;font-size:15px;padding:0 14px}
 .op-nick button{height:42px;padding:0 16px;border-radius:12px;border:0;background:var(--p1);color:#fff;font:inherit;font-weight:800;cursor:pointer}
 .op-nick-msg{min-height:0;color:var(--p2,#ef4444);font-size:12px;flex:none}
@@ -93,6 +95,7 @@
 @media (max-width:640px){.op-sheet{left:0;right:0;bottom:0;width:100%;height:82svh;border-radius:24px 24px 0 0}}
 @media (prefers-reduced-motion:reduce){.op-sheet,.op-toast{animation:none}}`;
 
+  let editing = false;
   let built = false, el = {}, lobby = null, mounted = false;
   const S = { open: false, tab: 'chat', room: null, unread: { chat: 0, room: 0 }, lobbyUi: null, roomUi: null, toastTimer: 0, snap: null };
   const XICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>';
@@ -113,7 +116,7 @@
           <div class="op-pane" data-pane="chat"><div class="op-chat" data-host="lobby"></div></div>
           <div class="op-pane" data-pane="room"><div class="op-opp"></div><div class="op-inv" hidden><button type="button" data-a="copy">링크 복사</button><button type="button" data-a="chat">채팅에 공유</button></div><div class="op-chat" data-host="room"></div></div>
           <div class="op-pane" data-pane="rooms"></div>
-          <div class="op-pane" data-pane="people"><form class="op-nick"><input maxlength="12" spellcheck="false" autocomplete="off" aria-label="닉네임"><button type="submit">변경</button></form><div class="op-nick-msg"></div><div class="op-list"></div></div>
+          <div class="op-pane" data-pane="people"><div class="op-nick-msg"></div><div class="op-list"></div></div>
         </div>
       </aside>`;
     for (const n of [...wrap.children]) document.body.appendChild(n);
@@ -128,12 +131,25 @@
     el.toast.onclick = () => { const t = el.toast.dataset.tab || 'chat'; hideToast(); setTab(t); open(true); };
     el.tabs.onclick = e => { const b = e.target.closest('button[data-t]'); if (b) setTab(b.dataset.t); };
     addEventListener('keydown', e => { if (e.key === 'Escape' && S.open) open(false); });
-    el.sheet.querySelector('.op-nick').onsubmit = e => {
-      e.preventDefault();
-      const err = lobby && lobby.rename ? lobby.rename(el.nick.value) : '';
-      el.nickMsg.textContent = err || '';
-      if (!err) { el.nick.blur(); el.nickMsg.textContent = ''; paint(); }
-    };
+    // my own row carries a pencil: tap it to edit the name in place
+    el.list.addEventListener('click', e => {
+      const pb = e.target.closest('.op-pencil'); if (!pb || editing) return;
+      const row = pb.closest('.op-who'), span = row.querySelector('span');
+      editing = true;
+      const inp = document.createElement('input');
+      inp.className = 'op-edit'; inp.maxLength = 12; inp.value = (lobby && lobby.nickname) || ''; inp.spellcheck = false; inp.autocomplete = 'off'; inp.setAttribute('aria-label', '닉네임');
+      span.replaceWith(inp); pb.hidden = true; inp.focus(); inp.select();
+      const done = ok => {
+        if (!editing) return;
+        const v = inp.value.trim();
+        const err = ok && v && lobby && lobby.rename ? lobby.rename(v) : '';
+        el.nickMsg.textContent = err || '';
+        if (err) { inp.focus(); return; }
+        editing = false; paint();
+      };
+      inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); done(true); } else if (ev.key === 'Escape') { el.nickMsg.textContent = ''; editing = false; paint(); } });
+      inp.addEventListener('blur', () => setTimeout(() => { if (editing) done(true); }, 120));
+    });
   }
 
   const tabList = () => S.room
@@ -155,7 +171,7 @@
     drawTabs(); badge();
     if (t === 'chat') S.lobbyUi && S.lobbyUi.setOpen(true);
     if (t === 'room') S.roomUi && S.roomUi.setOpen(true);
-    if (t === 'people') { el.nick.value = (lobby && lobby.nickname) || ''; paint(); }
+    if (t === 'people') paint();
     if (S.open && (t === 'chat' || t === 'room')) setTimeout(() => el.panes[t].querySelector('.qchat-form input')?.focus({ preventScroll: true }), 30);
   }
   function open(v) {
@@ -208,8 +224,7 @@
       : `<div class="op-empty">${snap.connected ? '지금 열린 공개 방이 없어요<br>게임에서 방을 만들면 여기에 보여요' : '로비에 연결하는 중…'}</div>`;
     // people
     const all = [{ n: snap.me, me: true, g: '' }, ...(snap.people || [])].filter(p => p.n);
-    el.list.innerHTML = all.map(p => `<div class="op-who"><i class="op-av" style="background:${hue(p.n)}">${esc(first(p.n))}</i><span>${esc(p.n)}</span>${p.me ? '<em>나</em>' : (p.gname ? `<small>${esc(p.gname)}</small>` : '')}</div>`).join('') || '<div class="op-empty">연결 중…</div>';
-    if (document.activeElement !== el.nick && lobby) el.nick.value = lobby.nickname || '';
+    if (!editing) el.list.innerHTML = all.map(p => `<div class="op-who"><i class="op-av" style="background:${hue(p.n)}">${esc(first(p.n))}</i><span>${esc(p.n)}</span>${p.me ? '<em>나</em><button type="button" class="op-pencil" aria-label="이름 변경" title="이름 변경"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m5 16-.8 3.8L8 19l10-10-3-3L5 16Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="m14 7 3 3" stroke="currentColor" stroke-width="1.9"/></svg></button>' : (p.gname ? `<small>${esc(p.gname)}</small>` : '')}</div>`).join('') || '<div class="op-empty">연결 중…</div>';
   }
 
   async function mount() {

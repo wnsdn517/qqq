@@ -429,17 +429,19 @@
   function replayBar(box, btns) {
     const bar = document.createElement('div');
     bar.className = 'replay-bar'; bar.hidden = true;
-    const mk = (label, glyph) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'rb'; b.title = label; b.setAttribute('aria-label', label); b.textContent = glyph; bar.appendChild(b); return b; };
-    const first = mk('처음', '⏮'), prev = mk('이전 수', '◀'), play = mk('자동 재생', '▶'), next = mk('다음 수', '▶'), last = mk('마지막', '⏭');
+    const mk = (label, glyph) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'rb'; b.title = label; b.setAttribute('aria-label', label); b.innerHTML = glyph; bar.appendChild(b); return b; };
+    const ic = d => `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${d}</svg>`;
+    const I = { first: ic('<path d="M6 5v14" fill="none"/><path d="M19 5 9 12l10 7z"/>'), prev: ic('<path d="M17 5 7 12l10 7z"/>'), play: ic('<path d="M8 5l12 7-12 7z"/>'), pause: ic('<path d="M9 5v14M15 5v14" fill="none" stroke-width="3"/>'), next: ic('<path d="M7 5l10 7-10 7z"/>'), last: ic('<path d="M18 5v14" fill="none"/><path d="M5 5l10 7-10 7z"/>') };
+    const first = mk('처음', I.first), prev = mk('이전 수', I.prev), play = mk('자동 재생', I.play), next = mk('다음 수', I.next), last = mk('마지막', I.last);
     play.classList.add('play'); next.classList.add('fwd');
     const range = document.createElement('input');
     range.type = 'range'; range.min = '0'; range.className = 'rb-range'; range.setAttribute('aria-label', '수 위치');
-    bar.insertBefore(range, last.nextSibling);
+    bar.insertBefore(range, first);
     box.insertBefore(bar, btns);
     let timer = 0, viewing = false;
     const nav = () => window.MoveList && MoveList.nav;
     const go = n => { const v = nav(); if (v) v.go(Math.max(0, Math.min(v.total, n))); };
-    const stop = () => { clearInterval(timer); timer = 0; play.textContent = '▶'; play.setAttribute('aria-label', '자동 재생'); };
+    const stop = () => { clearInterval(timer); timer = 0; play.innerHTML = I.play; play.setAttribute('aria-label', '자동 재생'); };
     const update = () => {
       const v = nav(), t = (document.getElementById('statusText')?.textContent || '');
       viewing = !!v && /\d+\s*\/\s*\d+/.test(t) && !document.body.classList.contains('setup');
@@ -461,7 +463,7 @@
       if (timer) { stop(); return; }
       const v = nav(); if (!v) return;
       if ((v.cur ?? v.total) >= v.total) go(0);
-      play.textContent = '⏸'; play.setAttribute('aria-label', '일시 정지');
+      play.innerHTML = I.pause; play.setAttribute('aria-label', '일시 정지');
       timer = setInterval(() => { const w = nav(); if (!w || (w.cur ?? w.total) >= w.total) return stop(); go(w.cur + 1); }, 750);
     };
     document.addEventListener('movelist:render', () => setTimeout(update, 0));
