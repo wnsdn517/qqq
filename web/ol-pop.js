@@ -7,6 +7,7 @@
 // Lobby data comes from lobby.js (Lobby.snapshot / onChange / chatMount / onChat), the chat widget from chat.js.
 (function () {
   'use strict';
+  if (window.OlPop) return;
   const SELF = (document.currentScript && document.currentScript.src) || location.href;
   const url = f => new URL(f, SELF).href;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);

@@ -433,7 +433,17 @@
     lb.addEventListener('click', () => I18n.set(I18n.lang === 'ko' ? 'en' : 'ko'));
     h.appendChild(lb);
   }
-  const boot = () => { shell(); homeLang(); };
+  const FX_SRC = (document.currentScript && document.currentScript.src) || location.href;
+  // the shared online pop-up on every game page (online.js shares the same load promise)
+  function popAll() {
+    if (!document.querySelector('#board, .game, .app')) return;
+    if (!window.__olPopP) window.__olPopP = window.OlPop ? Promise.resolve(window.OlPop) : new Promise(ok => {
+      const s = document.createElement('script'); s.src = new URL('ol-pop.js', FX_SRC).href;
+      s.onload = () => ok(window.OlPop || null); s.onerror = () => ok(null); document.head.appendChild(s);
+    });
+    window.__olPopP.then(P => { if (P) P.mount(); });
+  }
+  const boot = () => { shell(); homeLang(); setTimeout(popAll, 300); };
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', boot, { once: true });
   else boot();
 

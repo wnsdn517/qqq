@@ -129,8 +129,9 @@
   let popLoaded = null;
   function loadPop() {
     if (window.OlPop) return Promise.resolve(window.OlPop);
+    if (window.__olPopP) return window.__olPopP;
     if (popLoaded) return popLoaded;
-    popLoaded = new Promise(ok => {
+    popLoaded = window.__olPopP = new Promise(ok => {
       const s = document.createElement('script');
       s.src = new URL('ol-pop.js', SELF_SRC).href;
       s.onload = () => ok(window.OlPop || null);

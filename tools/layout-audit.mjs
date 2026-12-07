@@ -33,7 +33,7 @@ const probe = `(() => {
     const cs = getComputedStyle(el); if (cs.position === 'fixed' || cs.visibility === 'hidden' || cs.display === 'none') continue;
     if ((r.right > vw + 1 || r.left < -1) && !scrollable(el)) bad.push((el.id ? '#' + el.id : el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/)[0] : '')) + ' ' + Math.round(r.left) + '..' + Math.round(r.right));
   }
-  return { docW: document.documentElement.scrollWidth, vw, bad: [...new Set(bad)].slice(0, 6) };
+  return { docW: document.documentElement.scrollWidth, vw, shell: document.body.classList.contains('shell'), pill: !!document.querySelector('.op-pill'), bad: [...new Set(bad)].slice(0, 6) };
 })()`;
 const report = [];
 for (const id of ids) {
@@ -44,7 +44,7 @@ for (const id of ids) {
   const shot = await cdp('Page.captureScreenshot', { format: 'png' });
   writeFileSync(path.join(out, id + (narrow ? '-n' : '') + '.png'), Buffer.from(shot.result.data, 'base64'));
   const over = v.docW > v.vw + 1 || (v.bad && v.bad.length);
-  report.push({ id, docW: v.docW, over: !!over, bad: v.bad });
+  report.push({ id, docW: v.docW, over: !!over, shell: v.shell, pill: v.pill, bad: v.bad });
   console.log((over ? 'OVER ' : 'ok   ') + id + (over ? '  docW=' + v.docW + ' ' + (v.bad || []).join('; ') : ''));
 }
 writeFileSync(path.join(out, 'report' + (narrow ? '-n' : '') + '.json'), JSON.stringify(report, null, 1));
