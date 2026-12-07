@@ -106,6 +106,13 @@
   animation: fade .12s ease-out;
 }
 .ov.top { bottom: auto; top: 8px; }
+.gizmo { position: absolute; z-index: 3; display: flex; gap: 6px; transform: translate(-50%, -100%); margin-top: -6px; pointer-events: none; animation: fade .12s ease-out; }
+.gizmo.below { transform: translate(-50%, 0); margin-top: 6px; }
+.gizmo[hidden] { display: none; }
+.gizmo button { pointer-events: auto; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; padding: 0; cursor: pointer; color: var(--ink);
+  border: 1.5px solid color-mix(in srgb, var(--line-strong) 70%, transparent); background: color-mix(in srgb, var(--surface) 82%, transparent);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.gizmo button:active { transform: scale(.92); }
 .ov[hidden] { display: none; }
 .ov .btn { min-height: 36px; height: 36px; padding: 0 9px; font-size: var(--fs-sm); border-radius: 9px; background: transparent; }
 .ov .btn:hover { background: var(--surface-2); }
@@ -171,9 +178,11 @@ body:not(.setup) .status.dock.quiet { display: none; }   /* the caption carries 
       <div class="seat-bar" id="plB"><i class="pl-dot"></i><div class="pl-tx"><span class="pl-name" id="nameB">AI</span><span class="pl-stat"><b id="cntB">0</b> 점수 · 조각 <b id="leftB">12</b></span></div></div>
     </div>
     <div class="board-wrap" id="boardWrap"><svg id="board" viewBox="0 0 400 400" role="img" aria-label="조각 영토 판" tabindex="0"></svg>
+      <div class="gizmo" id="gizmo" hidden>
+        <button type="button" id="gRot" aria-label="돌리기" title="돌리기 (R)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3v5h-5"/></svg></button>
+        <button type="button" id="gFlip" aria-label="뒤집기" title="뒤집기 (F)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M8 7 3 12l5 5z"/><path d="M16 7l5 5-5 5z"/></svg></button>
+      </div>
       <div class="ov" id="ov" hidden>
-        <button class="btn" id="rotBtn" title="돌리기 (R)">돌리기</button>
-        <button class="btn" id="flipBtn" title="뒤집기 (F)">뒤집기</button>
         <button class="btn" id="cancelBtn" title="선택 취소 (Esc)">취소</button>
         <button class="btn primary" id="confirmBtn" disabled>놓기</button>
       </div>
@@ -211,6 +220,8 @@ body:not(.setup) .status.dock.quiet { display: none; }   /* the caption carries 
       <div class="row setup-only" id="levelRow" style="flex-wrap:wrap"><span class="lbl">난이도</span>
         <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
         <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
+      <div class="row setup-only" id="terrainRow"><span class="lbl">지형</span>
+        <div class="seg" id="terrainSeg"><button data-v="std">기본</button><button data-v="rand">랜덤 바위</button></div></div>
       <p class="setup-note setup-only" id="setupNote" hidden></p>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
@@ -244,7 +255,7 @@ function ENGINE(opt = {}) {
   const N = 12, NN = N * N;
   const START = [3 * N + 3, 8 * N + 8];                  // P1 must cover (3,3) first, P2 must cover (8,8) first
   // rock cells (new rule): fixed, point-symmetric, never covered by a piece and never counted for anyone. owner = 2
-  const ROCKS = opt.rocks === false ? [] : [[1, 6], [10, 5], [4, 9], [7, 2], [5, 4], [6, 7]].map(([r, c]) => r * N + c);
+  const ROCKS = Array.isArray(opt.rocks) ? opt.rocks.map(([r, c]) => r * N + c) : opt.rocks === false ? [] : [[1, 6], [10, 5], [4, 9], [7, 2], [5, 4], [6, 7]].map(([r, c]) => r * N + c);
   const EARLY = opt.early !== false;
   const DEFS = [                                          // one set per player: 9 shapes + 3 duplicates = 12 pieces
     { name: '점', cells: [[0, 0]] },
@@ -690,7 +701,7 @@ function ENGINE(opt = {}) {
   }
   const stats = { depth: 0, nodes: 0, ms: 0, val: 0 };
   const DEFAULT_PARAMS = { ...PARAMS };
-  const BUDGET = { easy: 50, normal: 600, hard: 1500 };      // worker time budgets (ms)
+  const BUDGET = { easy: 50, normal: 900, hard: 3500 };      // worker time budgets (ms)
   const valueAfter = (s, p) => (s.over ? termValue(s, p) : evalFor(s, p));
   // easy: one-ply static value, random among the top 6
   // normal / hard: iterative-deepening PVS within the budget (ms); `normal` searches a little narrower
@@ -727,8 +738,9 @@ function ENGINE(opt = {}) {
 </script>
 <script>
 // ---------- app ----------
-const E = ENGINE();
+let E = ENGINE();
 const N = E.N;
+let rocksList = null;          // random terrain of this game ([[r, c], ...]) or null for the standard map
 const $ = id => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem('sh-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('sh-' + k, v); } catch {} } };
 const NS = 'http://www.w3.org/2000/svg', VB = 400, M = 12, CS = (VB - 2 * M) / N;
@@ -737,7 +749,20 @@ const LET = 'ABCDEFGHIJKL';
 const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
 
 let mode = store.get('mode', 'ai') === 'local' ? 'local' : 'ai';
-let level = store.get('level', 'normal'); if (!LEVEL_NAME[level]) level = 'normal';
+let level = store.get('level', 'hard'); if (!LEVEL_NAME[level]) level = 'hard';
+let terrain = store.get('terrain', 'std') === 'rand' ? 'rand' : 'std';
+// random point-symmetric rocks, never next to the two start cells
+function genRocks() {
+  const near = (r, c) => E.START.some(i => Math.abs(((i / N) | 0) - r) <= 2 && Math.abs((i % N) - c) <= 2);
+  const out = [], have = new Set(), pairs = 3 + Math.floor(Math.random() * 3);
+  for (let k = 0, g = 0; k < pairs && g < 200; g++) {
+    const r = Math.floor(Math.random() * N), c = Math.floor(Math.random() * N), r2 = N - 1 - r, c2 = N - 1 - c;
+    if (have.has(r * N + c) || have.has(r2 * N + c2) || near(r, c) || near(r2, c2) || (r === r2 && c === c2)) continue;
+    have.add(r * N + c); have.add(r2 * N + c2); out.push([r, c], [r2, c2]); k++;
+  }
+  return out;
+}
+function useTerrain(list) { rocksList = list; E = list ? ENGINE({ rocks: list }) : ENGINE(); }
 
 let phase = 'setup';            // setup | play | over
 let st = null, gen = 0, gameStart = 0;
@@ -792,11 +817,22 @@ function drawBoard(s) {
   }
 }
 // ghost: the selected piece at the cursor, green when it can be placed, red when not
+function placeGizmo(cells) {
+  const gz = $('gizmo');
+  if (!cells) { gz.hidden = true; return; }
+  const rs = cells.map(x => x[0]), cs = cells.map(x => x[1]);
+  const r0 = Math.min(...rs), r1 = Math.max(...rs), c0 = Math.min(...cs), c1 = Math.max(...cs);
+  const below = r0 < 2;
+  gz.hidden = false; gz.classList.toggle('below', below);
+  gz.style.left = ((M + (c0 + c1 + 1) / 2 * CS) / VB * 100) + '%';
+  gz.style.top = ((M + (below ? r1 + 1 : r0) * CS) / VB * 100) + '%';
+}
 function renderGhost() {
   const g = board._ghost; g.textContent = '';
-  if (!canHuman() || ui.sel < 0 || !ui.hover) return;
+  if (!canHuman() || ui.sel < 0 || !ui.hover) { placeGizmo(null); return; }
   const p = st.turn, pi = ui.sel, o = E.orientIndex(pi, ui.rot, ui.mir);
   const ok = E.fits(st, p, pi, o, ui.hover.r, ui.hover.c);
+  placeGizmo(E.ORIENTS[pi][o].map(([dr, dc]) => [ui.hover.r + dr, ui.hover.c + dc]));
   for (const [dr, dc] of E.ORIENTS[pi][o]) {
     const y = ui.hover.r + dr, x = ui.hover.c + dc;
     if (y < 0 || x < 0 || y >= N || x >= N) continue;
@@ -951,6 +987,7 @@ $('coverBtn').onclick = () => { cover = null; render(); if (phase === 'play') fo
 // ---------- play ----------
 function beginGame() {
   document.body.classList.remove('setup');
+  useTerrain(mode !== 'online' && terrain === 'rand' ? genRocks() : null);
   gen++; st = E.newGame(); phase = 'play'; cover = null; note = ''; asking = false; aiBusy = false; view = null;
   ui = { sel: -1, rot: 0, mir: 0, hover: null };
   gameStart = Date.now(); oppOpen = false; animMoves = -1;
@@ -981,12 +1018,12 @@ function placeAt(r, c) {
   return true;
 }
 // AI search runs in a Web Worker built from the engine source (main-thread fallback when workers fail)
-const AI_MS = { easy: 50, normal: 600, hard: 1500 };
+const AI_MS = { easy: 50, normal: 900, hard: 3500 };
 let aiWorker = null, aiSeq = 0, aiWaiting = null;
 function ensureAiWorker() {
   if (aiWorker !== null) return aiWorker;
   try {
-    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;let mv=null;try{mv=E.aiPick(d.st,d.level,{budget:d.budget})}catch(x){}postMessage({id:d.id,mv});};';
+    const src = 'const R=(' + ENGINE.toString() + '),EE={};onmessage=e=>{const d=e.data;let mv=null;try{const k=JSON.stringify(d.rocks||0);const E=EE[k]||(EE[k]=R(d.rocks?{rocks:d.rocks}:{}));mv=E.aiPick(d.st,d.level,{budget:d.budget})}catch(x){}postMessage({id:d.id,mv});};';
     aiWorker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
     aiWorker.onmessage = e => { const f = aiWaiting; if (f && f.id === e.data.id) { aiWaiting = null; f.fn(e.data.mv); } };
     aiWorker.onerror = () => { aiWorker = false; const f = aiWaiting; if (f) { aiWaiting = null; f.fn(null); } };
@@ -998,7 +1035,7 @@ function requestAiMove(s, lv, fn) {
   if (!w) return fn(E.aiPick(s, lv, { budget }));
   const id = ++aiSeq;
   aiWaiting = { id, fn: mv => fn(mv || E.aiPick(s, lv, { budget })) };
-  w.postMessage({ id, st: s, level: lv, budget });
+  w.postMessage({ id, st: s, level: lv, budget, rocks: rocksList });
 }
 function aiTurnSoon() {
   aiBusy = true; render();
@@ -1078,7 +1115,7 @@ function saveRecord() {
     game: 'shards', mode, level: mode === 'ai' ? level : null, you: local ? null : me,
     result: local ? (w === 0 ? 'p1' : w === 1 ? 'p2' : 'draw') : (w < 0 ? 'draw' : w === me ? 'win' : 'loss'),
     reason: st.end || 'pass',
-    moveCount: st.moves.length, moves: st.moves.map(m => ({ ...m })), score: [a, c],
+    moveCount: st.moves.length, moves: st.moves.map(m => ({ ...m })), score: [a, c], rocks: rocksList,
     durationSec: Math.round((Date.now() - gameStart) / 1000),
   });
   if (mode === 'ai') { Stats.record('shards', level, w === 0 ? 'win' : w === 1 ? 'loss' : 'draw'); $('levelStat').textContent = Stats.levelLine('shards', level); }
@@ -1108,6 +1145,7 @@ function showAt(n) {
   view.n = n; view.st = stateAt(view.moves, n); render();
 }
 function openReplay(rec) {
+  useTerrain(Array.isArray(rec.rocks) && rec.rocks.length ? rec.rocks : null);
   document.body.classList.remove('setup');
   gen++; st = null; aiBusy = false; cover = null; asking = false;
   view = { moves: rec.moves, n: rec.moves.length, replay: true };
@@ -1147,6 +1185,8 @@ function syncControls() {
   $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
   if (mode === 'online') { $('tabAi').setAttribute('aria-selected', false); $('tabLocal').setAttribute('aria-selected', false); }
   $('levelRow').hidden = mode !== 'ai';
+  $('terrainRow').hidden = mode === 'online';
+  for (const b of $('terrainSeg').children) b.setAttribute('aria-pressed', b.dataset.v === terrain);
   $('startBtn').hidden = mode === 'online';   // online: the lobby is the setup
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
   $('levelStat').textContent = Stats.levelLine('shards', level);
@@ -1155,6 +1195,7 @@ function setMode(v) { if (v === mode) return; askNew(() => { mode = v; store.set
 $('tabAi').onclick = () => setMode('ai');
 $('tabLocal').onclick = () => setMode('local');
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); };
+$('terrainSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; terrain = v; store.set('terrain', v); syncControls(); };
 $('startBtn').onclick = startNew;
 $('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
 $('undoBtn').onclick = () => undo();
@@ -1231,8 +1272,8 @@ board.addEventListener('pointerup', ev => {
 });
 $('confirmBtn').onclick = () => { if (canHuman() && ui.sel >= 0 && ui.hover) placeAt(ui.hover.r, ui.hover.c); };
 $('cancelBtn').onclick = () => { ui.sel = -1; ui.rot = 0; ui.mir = 0; ui.hover = null; touchDrag = null; render(); };
-$('rotBtn').onclick = () => rotateKey();
-$('flipBtn').onclick = () => mirrorKey();
+$('gRot').onclick = () => rotateKey();
+$('gFlip').onclick = () => mirrorKey();
 $('pieces').addEventListener('click', e => {
   const b = e.target.closest('button[data-pi]');
   if (!b || b.disabled || !canHuman()) return;
