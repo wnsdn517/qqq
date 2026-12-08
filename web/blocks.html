@@ -88,7 +88,8 @@
 .bk-dlg-head h3 { margin: 0; font-size: var(--fs-md); }
 .bk-dlg-head .moves-count { margin-left: auto; color: var(--dim); font-size: var(--fs-sm); }
 .bk-dlg-body { padding: 0 16px 16px; overflow: auto; overscroll-behavior: contain; }
-.toast { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: rgba(15,18,24,.82); color: #fff; font-weight: 800; font-size: var(--fs-sm); white-space: nowrap; pointer-events: none; z-index: 5; }
+.toast { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; max-width: calc(100% - 24px); padding: 6px 13px 6px 10px; border-radius: 999px; border: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 82%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: var(--ink); font-weight: 700; font-size: 13px; line-height: 1.2; white-space: nowrap; pointer-events: none; z-index: 5; box-shadow: 0 6px 18px -10px rgb(0 0 0 / .45); }
+.toast::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--p1)); flex: none; }
 .toast[hidden] { display: none; }
 .bk-ctrl { display: flex; gap: 10px; align-items: stretch; min-height: 148px; padding: 8px; box-sizing: border-box; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
 .bk-elim { display: grid; gap: 4px; padding: 8px 12px; border-radius: 10px; background: #fef3c7; color: #78350f; border: 1px solid #f59e0b; }
@@ -220,7 +221,7 @@ body:not(.setup) .game > .bk-ctrl { display: none; }   /* tray-ui */
 .caps { min-height: 30px; align-items: center; gap: 10px; }   /* design */
 .caps b { font-size: 16px; font-weight: 800; letter-spacing: -.01em; }   /* design */
 .caps span { font-size: var(--fs-sm); color: var(--dim); font-weight: 700; font-variant-numeric: tabular-nums; }   /* design */
-.toast { background: light-dark(rgb(15 23 42 / .88), rgb(238 241 246 / .94)); color: light-dark(#fff, #0b0d12); box-shadow: 0 8px 20px -10px rgb(0 0 0 / .5); }   /* design */
+
 .bk-elim { background: light-dark(#fef3c7, #3b2a0d); color: light-dark(#78350f, #fde68a); border-color: light-dark(#f59e0b, #92650f); border-radius: 12px; }   /* design */
 .bk-elim progress { accent-color: light-dark(#b45309, #f59e0b); }   /* design */
 .bk-final { border-radius: 14px; }   /* design */
@@ -800,8 +801,9 @@ const labelOf = (p, mode) => (mode === 'ai' ? (p === 0 ? '나' : 'AI ' + p) : (p
 const trayP = () => (G && G.mode === 'local' ? G.st.cur : G && G.mode === 'online' ? G.mySeat : 0);
 
 function playSound(k) { try { window.Fx && Fx.sound.play(k); } catch {} }
-function toast(text) {
+function toast(text, p) {
   const t = $('toast'); t.textContent = text; t.hidden = false; kick(t, 'bk-toast', 150);
+  if (p != null) t.style.setProperty('--c', PCOL[p]); else t.style.removeProperty('--c');
   clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 1600);
 }
 
@@ -925,7 +927,10 @@ function draw() {
   if (ghost && G && !RV) {
     const ga = RM.matches ? 1 : Math.min(1, (now() - ghostT) / 120);            // preview fades in
     const na = RM.matches ? 0 : Math.max(0, 1 - (now() - nopeT) / 150);         // invalid tap: red flash
-    cx.globalAlpha = ga;
+    const waiting = !myTurn() && !G.over;
+    const blink = RM.matches || !waiting ? 1 : 0.4 + 0.45 * (0.5 + 0.5 * Math.sin(now() / 160));
+    if (waiting) anim(40);
+    cx.globalAlpha = ga * blink;
     for (const [r, c] of ghost.cells) {
       if (r < 0 || c < 0 || r >= N || c >= N) continue;
       const x = c * cs, y = r * cs;
@@ -1007,8 +1012,9 @@ function centredAt(id, o, c) {
 }
 // set the ghost for the selected piece near cell c. snap: move to the nearest legal placement around c
 // (anyOrient: may change the orientation when the current one cannot reach c); otherwise centre it on c
+const myTurn = () => !!(G && !RV && !G.over && !G.busy && isHuman(G.st.cur));   // may place now
 function preview(c, snap, anyOrient) {
-  const p = G.st.cur, first = BK.isFirst(G.st, p), o = BK.orientFor(sel.id, sel.rot, sel.flip);
+  const p = trayP(), first = BK.isFirst(G.st, p), o = BK.orientFor(sel.id, sel.rot, sel.flip);
   hover = c;
   const appeared = !ghost;
   const m = snap ? BK.snapMove(G.st, p, sel.id, o, c.r, c.c, anyOrient) : null;
@@ -1027,7 +1033,7 @@ function setRotFlip(id, o) {
   for (let rot = 0; rot < 4; rot++) for (let fl = 0; fl < 2; fl++) if (BK.orientFor(id, rot, fl) === o) { sel.rot = rot; sel.flip = fl; return; }
 }
 cv.addEventListener('pointermove', e => {
-  if (!G || G.busy || G.over || !sel || pinned || e.pointerType === 'touch' || !isHuman(G.st.cur)) return;
+  if (!G || G.over || !sel || pinned || e.pointerType === 'touch') return;
   const c = cellAt(e); if (c) preview(c, false, false);
 });
 cv.addEventListener('pointerleave', () => { if (!pinned && ghost) { ghost = null; draw(); status(); renderCtrl(); } });
@@ -1040,7 +1046,7 @@ function clampCell(x, y) {
   return { r: Math.max(0, Math.min(N - 1, Math.floor((y - r.top) / cs))), c: Math.max(0, Math.min(N - 1, Math.floor((x - r.left) / cs))) };
 }
 cv.addEventListener('pointerdown', e => {
-  if (!G || G.busy || G.over || !sel || !isHuman(G.st.cur)) return;
+  if (!G || G.over || !sel) return;
   const c = cellAt(e); if (!c) return;
   e.preventDefault();
   // tapping the spot already previewed (same cell, or a cell of the legal piece) places it on release; a drag moves it
@@ -1061,17 +1067,17 @@ cv.addEventListener('pointermove', e => {
 const endDrag = e => {
   if (!drag || drag.id !== e.pointerId) return;
   const d = drag; drag = null;
-  if (e.type === 'pointerup' && d.onGhost && !d.moved && G && sel && ghost && ghost.legal && !G.busy) doMove(ghost.move);
+  if (e.type === 'pointerup' && d.onGhost && !d.moved && sel && ghost && ghost.legal && myTurn()) doMove(ghost.move);
 };
 cv.addEventListener('pointerup', endDrag);
 cv.addEventListener('pointercancel', endDrag);
 addEventListener('keydown', e => {
   if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
-  if (!G || G.over || !sel || !isHuman(G.st.cur)) return;
+  if (!G || G.over || !sel) return;
   if (e.key === 'r' || e.key === 'R') { e.preventDefault(); rotateSel(); }
   else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); flipSel(); }
   else if (e.key === 'Escape') { e.preventDefault(); cancelSel(); }
-  else if (e.key === 'Enter' && ghost && ghost.legal) { e.preventDefault(); doMove(ghost.move); }
+  else if (e.key === 'Enter' && ghost && ghost.legal && myTurn()) { e.preventDefault(); doMove(ghost.move); }
 });
 // 추천: the 3 best cells for the selected piece (cached per piece, turn and board)
 function updateSugg() {
@@ -1110,7 +1116,7 @@ function placeFloat() {
   pc.textContent = '';
   pc.appendChild(shapeSvg(BK.PIECES[sel.id].orients[o], PCOL[G.st.cur], Math.max(8, Math.round(cs * 0.9))));
   pc.classList.toggle('ok', !!(ghost && ghost.legal)); pc.classList.toggle('no', !(ghost && ghost.legal));
-  $('fOk').disabled = !(ghost && ghost.legal);
+  $('fOk').disabled = !(ghost && ghost.legal && myTurn());
 }
 function renderCtrl() {
   const box = $('ctrl'), on = !!(G && !RV && !G.over && !(G.mode === 'ai' && G.st.out[0]));
@@ -1124,7 +1130,7 @@ function renderCtrl() {
   $('pickBtn').disabled = !mine;
   $('suggBtn').setAttribute('aria-pressed', String(suggOn));
   updateSugg();
-  $('confirmBtn').disabled = !(act && ghost && ghost.legal);
+  $('confirmBtn').disabled = !(act && ghost && ghost.legal && myTurn());
   const pv = $('prev'); pv.textContent = '';
   if (act) {
     const o = BK.orientFor(sel.id, sel.rot, sel.flip), cs = BK.PIECES[sel.id].orients[o];
@@ -1132,7 +1138,7 @@ function renderCtrl() {
   }
   const rs = $('reason');
   rs.className = 'bk-reason' + (act && ghost ? (ghost.legal ? ' ok' : ' no') : '');
-  rs.textContent = !act ? (mine ? '아래에서 조각을 고르세요' : 'AI 차례') : !ghost ? '보드의 칸을 눌러 놓을 자리를 정해요 (끌어서 옮겨도 돼요)' : ghost.legal ? '놓을 수 있어요 · 놓기를 누르세요' : ghost.reason;
+  rs.textContent = !act ? (mine ? '아래에서 조각을 고르세요' : G && G.mode === 'online' ? '상대 차례' : 'AI 차례') : !ghost ? '보드의 칸을 눌러 놓을 자리를 정해요 (끌어서 옮겨도 돼요)' : !mine ? '차례가 오면 놓을 수 있어요' : ghost.legal ? '놓을 수 있어요 · 놓기를 누르세요' : ghost.reason;
   placeFloat();
 }
 // rotate / flip keep the touched spot: the piece re-snaps around it (no orientation fallback)
@@ -1142,10 +1148,10 @@ function cancelSel() { sel = null; ghost = null; hover = null; pinned = false; d
 $('rotBtn').onclick = () => rotateSel(1);
 $('flipBtn').onclick = flipSel;
 $('cancelBtn').onclick = cancelSel;
-$('confirmBtn').onclick = () => { if (G && sel && ghost && ghost.legal) doMove(ghost.move); };
+$('confirmBtn').onclick = () => { if (sel && ghost && ghost.legal && myTurn()) doMove(ghost.move); };
 $('fRot').onclick = () => rotateSel(1);
 $('fFlip').onclick = flipSel;
-$('fOk').onclick = () => { if (G && sel && ghost && ghost.legal) doMove(ghost.move); };
+$('fOk').onclick = () => { if (sel && ghost && ghost.legal && myTurn()) doMove(ghost.move); };
 // show a move as the placed ghost (piece, orientation and position); the player still confirms with 놓기
 function showMove(m) {
   sel = { id: m.id, rot: 0, flip: 0 };
@@ -1233,7 +1239,7 @@ function renderTray() {
   const p = trayP(), can = isHuman(G.st.cur) && !G.busy && !G.over;
   $('trayHead').textContent = labelOf(p, G.mode) + ' · ' + leftText(G.st, p);
   $('trayWrap').style.setProperty('--c', PCOL[p]);   // tray-ui
-  box.appendChild(pieceGrid(G.st, p, { interactive: true, enabled: can, unit: 12 }));
+  box.appendChild(pieceGrid(G.st, p, { interactive: true, enabled: !G.over, unit: 12 }));
   box.classList.toggle('off', !can);
 }
 // 상대 조각: the opponents' remaining pieces in a compact panel (toggled). 3-4 players get a tab per opponent.
