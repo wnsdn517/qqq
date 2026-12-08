@@ -15,12 +15,13 @@
   const load = src => new Promise(ok => { const s = document.createElement('script'); s.src = url(src); s.onload = () => ok(true); s.onerror = () => ok(false); document.head.appendChild(s); });
 
   const CSS = `
-.op-pill{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:60;display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 14px 0 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit;font-weight:800;font-size:13px;cursor:pointer;box-shadow:0 12px 28px -12px rgb(0 0 0 / .6);transition:transform .2s cubic-bezier(.2,.8,.2,1),border-color .2s}
+.op-pill{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:60;display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 11px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit;font-weight:800;font-size:13px;cursor:pointer;box-shadow:0 12px 28px -12px rgb(0 0 0 / .6);transition:transform .2s cubic-bezier(.2,.8,.2,1),border-color .2s}
 @media (hover:hover){.op-pill:hover{transform:translateY(-3px);border-color:var(--p1)}}
 .op-pill:active{transform:scale(.96)}
 .op-pill:focus-visible,.op-tabs button:focus-visible,.op-x:focus-visible{outline:2px solid var(--p1);outline-offset:2px}
 .op-pill[aria-expanded="true"]{display:none}
 .op-dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
+.op-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}   /* icon-sized pill: the dot and the live count carry the state, the word stays for screen readers */
 .op-dot.on{background:#22c55e;box-shadow:0 0 0 3px color-mix(in srgb,#22c55e 22%,transparent)}
 .op-dot.wait{background:#f5a524;animation:opBlink 1.1s ease-in-out infinite alternate}
 @keyframes opBlink{from{opacity:.35}to{opacity:1}}
@@ -31,7 +32,7 @@
 .op-toast span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .op-toast[hidden]{display:none}
 @keyframes opToast{from{opacity:0;transform:translateY(14px) scale(.96)}}
-.op-sheet{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:70;width:min(400px,calc(100vw - 24px));height:min(620px,80svh);display:flex;flex-direction:column;border-radius:24px;border:1px solid var(--line);background:var(--bg);color:var(--ink,inherit);box-shadow:0 30px 70px -20px rgb(0 0 0 / .65);overflow:hidden;animation:opSheet .28s cubic-bezier(.2,.8,.2,1)}
+.op-sheet{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:70;width:min(360px,calc(100vw - 24px));height:min(520px,70svh);display:flex;flex-direction:column;border-radius:24px;border:1px solid var(--line);background:var(--bg);color:var(--ink,inherit);box-shadow:0 30px 70px -20px rgb(0 0 0 / .65);overflow:hidden;animation:opSheet .28s cubic-bezier(.2,.8,.2,1)}
 .op-sheet[hidden]{display:none}
 @keyframes opSheet{from{opacity:0;transform:translateY(40px) scale(.96)}}
 .op-head{display:flex;align-items:center;gap:10px;padding:14px 12px 8px 18px}

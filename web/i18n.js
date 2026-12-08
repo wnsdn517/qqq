@@ -1,18 +1,18 @@
 // Languages: ko is the source text. Each language has a shared dictionary <lang>.json and, per game page,
 // <game>.<lang>.json (the page names it with data-dict on its i18n.js script). A key missing in the chosen
 // language falls back to English, then to the Korean source.
-const LANGS = ['ko', 'en', 'ja', 'zh', 'es', 'fr', 'de', 'pt'];
-const NAMES = { ko: '한국어', en: 'English', ja: '日本語', zh: '中文', es: 'Español', fr: 'Français', de: 'Deutsch', pt: 'Português' };
-const SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'FR', de: 'DE', pt: 'PT' };
+const LANG_CODES = ['ko', 'en', 'ja', 'zh', 'es', 'fr', 'de', 'pt'];
+const LANG_NAMES = { ko: '한국어', en: 'English', ja: '日本語', zh: '中文', es: 'Español', fr: 'Français', de: 'Deutsch', pt: 'Português' };
+const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'FR', de: 'DE', pt: 'PT' };
 (() => {
   let lang = 'ko';
   try { lang = localStorage.getItem('qqq-lang') || ''; } catch {}
-  if (!LANGS.includes(lang)) {
+  if (!LANG_CODES.includes(lang)) {
     const nav = (navigator.language || '').toLowerCase();
-    lang = LANGS.find(l => l !== 'ko' && nav.startsWith(l)) || (/^ko/.test(nav) ? 'ko' : 'en');
+    lang = LANG_CODES.find(l => l !== 'ko' && nav.startsWith(l)) || (/^ko/.test(nav) ? 'ko' : 'en');
   }
   const set = l => { try { localStorage.setItem('qqq-lang', l); } catch {} location.reload(); };
-  const next = () => set(LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length]);
+  const next = () => set(LANG_CODES[(LANG_CODES.indexOf(lang) + 1) % LANG_CODES.length]);
   // language picker (Apple-style): press the globe, drag over a language, let go to choose it. A plain tap opens the
   // list and stays open; a tap on a language chooses it. The list uses the page's own colours (common.css variables),
   // grows out of the button, and its rows fan in one after another.
@@ -44,11 +44,11 @@ const SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'FR', d
     if (!document.getElementById('langMenuCss')) { const s = document.createElement('style'); s.id = 'langMenuCss'; s.textContent = PICK_CSS; document.head.appendChild(s); }
     const box = document.createElement('div');
     box.id = 'langMenu'; box.setAttribute('role', 'menu'); box.dataset.noI18n = '';
-    LANGS.forEach((l, i) => {
+    LANG_CODES.forEach((l, i) => {
       const b = document.createElement('button');
       b.type = 'button'; b.dataset.lang = l; b.setAttribute('role', 'menuitemradio');
       b.setAttribute('aria-checked', String(l === lang)); b.style.setProperty('--i', i);
-      b.innerHTML = `<span class="tk" aria-hidden="true">✓</span><span class="nm">${NAMES[l]}</span><span class="sh">${SHORT[l]}</span>`;
+      b.innerHTML = `<span class="tk" aria-hidden="true">✓</span><span class="nm">${LANG_NAMES[l]}</span><span class="sh">${LANG_SHORT[l]}</span>`;
       b.onclick = e => { if (e.detail === 0) set(l); };   // keyboard activation; pointer picks on release
       box.appendChild(b);
     });
@@ -96,7 +96,7 @@ const SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'FR', d
     const a = NICK_ADJ[Math.floor(Math.random() * NICK_ADJ.length)], b = NICK_NOUN[Math.floor(Math.random() * NICK_NOUN.length)];
     return api.t(a) + ((lang === 'ja' || lang === 'zh') ? '' : ' ') + api.t(b) + num;
   };
-  const api = { lang, set, next, menu: openMenu, picker, names: NAMES, short: () => SHORT[lang], nextName: () => NAMES[LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length]], t: s => s, nick, autoNick, ready: Promise.resolve() };
+  const api = { lang, set, next, menu: openMenu, picker, names: LANG_NAMES, short: () => LANG_SHORT[lang], nextName: () => LANG_NAMES[LANG_CODES[(LANG_CODES.indexOf(lang) + 1) % LANG_CODES.length]], t: s => s, nick, autoNick, ready: Promise.resolve() };
   window.I18n = api;
   if (lang === 'ko') return;
   document.documentElement.lang = lang;

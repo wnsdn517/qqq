@@ -621,3 +621,15 @@
 
   window.Fx = { celebrate, ask, dialog: makeDialog, sound: Sound };
 })();
+
+// win-rate line under each difficulty: when a game sets it (Stats.levelLine), it eases in instead of just appearing
+(function () {
+  const show = () => {
+    const el = document.getElementById('levelStat');
+    if (!el || !window.MutationObserver) return;
+    new MutationObserver(() => {
+      el.classList.remove('lvl-in'); void el.offsetWidth; el.classList.add('lvl-in');
+    }).observe(el, { childList: true, characterData: true, subtree: true });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show); else show();
+})();
