@@ -48,6 +48,32 @@ button.cell { font: inherit; font-size: 15px; background: var(--p1-soft); color:
 button.cell:hover { background: color-mix(in srgb, var(--p1) 24%, transparent); }
 button.cell:active { background: color-mix(in srgb, var(--p1) 34%, transparent); }
 body.setup .sheet-panel { display: none; }
+/* how-to walkthrough: same classes as quoridor.html; .hw-* is the mini dice tray and score sheet */
+.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
+.howto svg { width: 100%; height: auto; display: block; background: var(--groove); border-radius: var(--r-lg); }
+.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
+.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
+.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
+#howtoBoard { cursor: pointer; }
+.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
+.howto-dots { display: flex; gap: 6px; justify-content: center; }
+.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
+.howto-dots i.on { width: 20px; background: var(--ink); }
+.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
+.hw-tray { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
+.hw-lbl { fill: var(--dim); font-size: 11px; font-weight: 700; font-family: var(--font); }
+.hw-die { transition: transform .45s cubic-bezier(.23,1,.32,1); }
+.hw-die .body { fill: #f4f5f7; stroke: #c3c9d4; stroke-width: 1.5; }
+.hw-die .pip { fill: #12151c; }
+.hw-die.blank .body { fill: var(--surface); stroke: var(--dim); stroke-width: 1.5; stroke-dasharray: 5 5; }
+.hw-die.held .body { stroke: var(--p1); stroke-width: 3.5; }
+.hw-dot { fill: var(--line); } .hw-dot.on { fill: var(--p1); }
+.hw-pick { fill: var(--p1); opacity: .18; }
+.hw-sep { stroke: var(--line); stroke-width: 1; }
+.hw-name { fill: var(--ink); font-size: 12px; font-weight: 600; font-family: var(--font); }
+.hw-val { fill: var(--ink); font-size: 12px; font-weight: 800; font-family: var(--font); font-variant-numeric: tabular-nums; }
+.hw-val.hw-prev { fill: var(--dim); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .hw-die { transition: none; } }
 </style>
 </head>
 <body class="setup" style="--vt-icon: icon-yacht; --vt-title: title-yacht">
@@ -98,12 +124,14 @@ body.setup .sheet-panel { display: none; }
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help"><summary>게임 방법</summary>
-      <p>주사위 다섯 개를 한 턴에 최대 세 번 굴려요. 굴리기 사이에 주사위를 눌러 보관하면 그 주사위는 그대로 두고 나머지만 다시 굴려요.</p>
-      <p>턴이 끝나면 점수판에서 아직 비어 있는 칸 하나를 골라 점수를 적어요. 칸의 숫자는 지금 주사위로 얻을 점수 미리보기예요.</p>
-      <p>상단(에이스부터 식스)은 같은 눈의 합이에요. 상단 합계가 63점 이상이면 보너스 35점을 더해요.</p>
-      <p>하단: 초이스는 전체 합, 포 오브 어 카인드는 같은 눈 4개 이상일 때 전체 합, 풀하우스는 3개와 2개일 때 전체 합이에요. 스몰 스트레이트는 연속 4개면 15점, 라지 스트레이트는 연속 5개면 30점, 요트는 같은 눈 5개면 50점이에요.</p>
-      <p>각자 12칸을 모두 채우면 끝나요. 총점이 높은 쪽이 이겨요.</p>
+    <details class="panel help" id="help"><summary>게임 방법</summary>
+      <div class="howto">
+        <div class="howto-top"><b id="howtoStep">1 / 6</b></div>
+        <svg id="howtoBoard" viewBox="0 0 300 320" aria-hidden="true"></svg>
+        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
+        <div class="howto-dots" id="howtoDots"></div>
+        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
+      </div>
     </details>
   </aside>
 </div>
@@ -576,6 +604,121 @@ G = freshGame();
 syncControls();
 renderRecords();
 render();
+
+// ---------- how to play: animated walkthrough on a mini dice tray and score sheet ----------
+const howto = (() => {
+  const help = document.getElementById('help'), hsvg = document.getElementById('howtoBoard');
+  const hns = 'http://www.w3.org/2000/svg';
+  const hel = (tag, a, parent = hsvg) => { const e = document.createElementNS(hns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+  const PIPC = { a: 10, b: 20, c: 30 };
+  const PIPS_H = { 1: 'bb', 2: 'aa cc', 3: 'aa bb cc', 4: 'aa ca ac cc', 5: 'aa ca bb ac cc', 6: 'aa ca ab cb ac cc' };
+  const HOLD_Y = 26, ROLL_Y = 98, SHEET_Y = 154;
+  const dieXY = (i, held) => ({ x: 18 + 55 * i, y: held ? HOLD_Y : ROLL_Y });
+  // frame: c caption, d dice faces (omitted = not rolled), h 1 = kept, rl rolls left,
+  // s score cell per row (number = recorded, ['p', n] = preview, null = empty), pk row to highlight
+  const steps = [
+    {t:'굴리기와 보관', x:'주사위 다섯 개를 한 턴에 최대 세 번 굴려요. 굴리기 사이에 주사위를 눌러 보관하면 그 주사위는 그대로 두고 나머지만 다시 굴려요.',
+     rows:['트리','초이스'], f:[
+      {c:'굴리기를 누르면 주사위 다섯 개를 굴려요', d:[3,3,6,1,3], rl:2, s:[null,null]},
+      {c:'같은 눈 3개를 눌러 보관해요', d:[3,3,6,1,3], rl:2, h:[1,1,0,0,1], s:[null,null]},
+      {c:'보관하지 않은 두 개만 다시 굴려요', d:[3,3,2,5,3], rl:1, h:[1,1,0,0,1], s:[null,null]},
+      {c:'칸의 숫자는 지금 주사위로 얻을 점수 미리보기', d:[3,3,2,5,3], rl:1, h:[1,1,0,0,1], s:[['p',9],['p',16]]}]},
+    {t:'칸 고르기', x:'턴이 끝나면 점수판에서 아직 비어 있는 칸 하나를 골라 점수를 적어요. 칸의 숫자는 지금 주사위로 얻을 점수 미리보기예요.',
+     rows:['파이브','포 오브 어 카인드','초이스','요트'], f:[
+      {c:'칸의 숫자는 지금 주사위로 얻을 점수 미리보기', d:[5,5,5,5,2], rl:0, s:[['p',20],['p',22],['p',22],['p',0]]},
+      {c:'포 오브 어 카인드 칸을 눌러 골라요', d:[5,5,5,5,2], rl:0, s:[['p',20],['p',22],['p',22],['p',0]], pk:1},
+      {c:'22점이 기록되고 이번 턴이 끝나요', d:[5,5,5,5,2], rl:0, s:[null,22,null,null]}]},
+    {t:'상단과 보너스', x:'상단(에이스부터 식스)은 같은 눈의 합이에요. 상단 합계가 63점 이상이면 보너스 35점을 더해요.',
+     rows:['에이스','듀스','트리','포','파이브','식스','상단 합계','보너스'], f:[
+      {c:'에이스: 1이 세 개면 3점', d:[1,1,1,4,6], rl:0, s:[3,null,null,null,null,null,null,null]},
+      {c:'식스: 6이 세 개면 18점', d:[6,6,6,1,2], rl:0, s:[3,null,null,null,null,18,null,null]},
+      {c:'여섯 칸을 모두 채우면 합계는 63점', rl:0, s:[3,6,9,12,15,18,63,null]},
+      {c:'합계가 63점 이상이면 보너스 35점 추가', rl:0, s:[3,6,9,12,15,18,63,'+35']}]},
+    {t:'하단 조합', x:'초이스는 전체 합이에요. 같은 눈 4개 이상이면 포 오브 어 카인드, 3개와 2개면 풀하우스도 전체 합으로 기록돼요.',
+     rows:['초이스','포 오브 어 카인드','풀하우스'], f:[
+      {c:'풀하우스 3개와 2개: 전체 합 19점', d:[2,2,5,5,5], rl:0, s:[['p',19],['p',0],['p',19]], pk:2},
+      {c:'같은 눈 4개면 포 오브 어 카인드 18점', d:[3,3,3,3,6], rl:0, s:[['p',18],['p',18],['p',0]], pk:1},
+      {c:'초이스: 전체 합 18점', d:[3,3,3,3,6], rl:0, s:[18,null,null]}]},
+    {t:'스트레이트와 요트', x:'스몰 스트레이트는 연속 4개면 15점, 라지 스트레이트는 연속 5개면 30점이에요. 요트는 같은 눈 5개면 50점이에요.',
+     rows:['스몰 스트레이트','라지 스트레이트','요트'], f:[
+      {c:'2, 3, 4, 5, 6이면 스몰 15점, 라지 30점', d:[2,3,4,5,6], rl:0, s:[['p',15],['p',30],['p',0]]},
+      {c:'라지 스트레이트 칸을 눌러 30점 기록', d:[2,3,4,5,6], rl:0, s:[['p',15],['p',30],['p',0]], pk:1},
+      {c:'같은 눈 5개면 요트 50점', d:[5,5,5,5,5], rl:0, s:[['p',0],['p',0],['p',50]], pk:2},
+      {c:'요트 50점이 기록돼요', d:[5,5,5,5,5], rl:0, s:[null,null,50]}]},
+    {t:'끝과 승패', x:'각자 12칸을 모두 채우면 끝나요. 총점이 높은 쪽이 이겨요.',
+     rows:['상단 합계','보너스','총점'], f:[
+      {c:'턴마다 빈 칸 하나를 채워요', rl:0, s:[null,null,null]},
+      {c:'상단 63점이면 보너스 35점도 총점에 더해요', rl:0, s:[63,'+35',null]}]},
+  ];
+  let step = 0, frame = 0, timer = null, playing = true;
+  const dots = document.getElementById('howtoDots');
+  steps.forEach(() => dots.appendChild(document.createElement('i')));
+
+  // draws the current frame; with prev, the dice glide from the previous frame's trays
+  function draw(prev) {
+    const st = steps[step], fr = st.f[frame], h = fr.h || [0, 0, 0, 0, 0];
+    const ph = prev ? (prev.h || [0, 0, 0, 0, 0]) : h, rl = fr.rl || 0;
+    document.getElementById('howtoCap').textContent = fr.c;
+    hsvg.textContent = '';
+    hel('rect', { class: 'hw-tray', x: 6, y: 4, width: 288, height: 64, rx: 12 });
+    hel('text', { class: 'hw-lbl', x: 14, y: 17 }).textContent = '보관';
+    hel('rect', { class: 'hw-tray', x: 6, y: 76, width: 288, height: 68, rx: 12 });
+    hel('text', { class: 'hw-lbl', x: 14, y: 92 }).textContent = '굴리기';
+    for (let k = 0; k < 3; k++) hel('circle', { class: 'hw-dot' + (k < rl ? ' on' : ''), cx: 258 + 14 * k, cy: 88, r: 4.5 });
+    const dice = fr.d || [null, null, null, null, null], moving = [];
+    for (let i = 0; i < 5; i++) {
+      const v = dice[i], from = dieXY(i, ph[i]), to = dieXY(i, h[i]);
+      const g = hel('g', { class: 'hw-die' + (v ? '' : ' blank') + (h[i] ? ' held' : '') });
+      g.style.transform = `translate(${from.x}px, ${from.y}px)`;
+      hel('rect', { class: 'body', x: 0, y: 0, width: 40, height: 40, rx: 8 }, g);
+      if (v) for (const t of PIPS_H[v].split(' ')) hel('circle', { class: 'pip', cx: PIPC[t[0]], cy: PIPC[t[1]], r: 3.8 }, g);
+      moving.push({ g, to });
+    }
+    if (prev) { hsvg.getBoundingClientRect(); for (const m of moving) m.g.style.transform = `translate(${m.to.x}px, ${m.to.y}px)`; }
+    st.rows.forEach((name, i) => {
+      const y = SHEET_Y + 20 * i, cell = (fr.s || [])[i];
+      if (fr.pk === i) hel('rect', { class: 'hw-pick', x: 6, y: y + 1, width: 288, height: 18, rx: 5 });
+      hel('text', { class: 'hw-name', x: 14, y: y + 14 }).textContent = name;
+      const preview = Array.isArray(cell);
+      const txt = preview ? String(cell[1]) : (cell === null || cell === undefined ? null : String(cell));
+      if (txt !== null) hel('text', { class: preview ? 'hw-val hw-prev' : 'hw-val', x: 286, y: y + 14, 'text-anchor': 'end' }).textContent = txt;
+      hel('line', { class: 'hw-sep', x1: 6, x2: 294, y1: y + 20, y2: y + 20 });
+    });
+  }
+  function show() {
+    const st = steps[step];
+    document.getElementById('howtoStep').textContent = `${step + 1} / ${steps.length}`;
+    document.getElementById('howtoTitle').textContent = st.t;
+    document.getElementById('howtoText').textContent = st.x;
+    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
+    document.getElementById('howtoPrev').disabled = step === 0;
+    document.getElementById('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
+    frame = 0; draw(null); arm();
+  }
+  function go() {
+    const prev = steps[step].f[frame];
+    frame = (frame + 1) % steps[step].f.length;
+    draw(frame === 0 ? null : prev);
+  }
+  function arm() {
+    clearInterval(timer); timer = null;
+    if (playing) timer = setInterval(go, 1600);
+    document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
+  }
+  document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
+  // a tap on the mini board steps one frame and pauses, so each frame can be read
+  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
+  // the carousel runs only while the 게임 방법 panel is open
+  help.addEventListener('toggle', () => {
+    if (help.open) { step = 0; show(); return; }
+    clearInterval(timer); timer = null; try { localStorage.setItem('qqq-howto-seen', '1'); } catch (e) {}
+  });
+  document.getElementById('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
+  document.getElementById('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; });
+  let seen = false; try { seen = !!localStorage.getItem('qqq-howto-seen'); } catch (e) {}
+  return { help, firstVisit: !seen };
+})();
+if (howto.firstVisit) howto.help.open = true;
 </script>
 </body>
 </html>
