@@ -84,7 +84,7 @@
       return s.w + s.l + s.d === 0 ? (en ? 'No games yet' : '기록 없음') : `${body} · ${pct(s.rate)}`;
     },
     // Overview rows for every game with records, from stored data (default: current storage).
-    // Records are from the human's side, so aiRate = human losses / games (the AI's win rate).
+    // Records are from the human's side, so aiRate = human losses / (wins + losses) (the AI's win rate; draws left out).
     // rows sorted by aiRate desc (strongest-looking AI first), then games desc.
     // missing: ids in `catalog` with no records at all.
     overview(catalog = [], data = load()) {
@@ -99,7 +99,7 @@
           const t = levels[lv] || { w: 0, l: 0, d: 0 };
           byLevel[lv] = shape({ w: t.w, l: t.l, d: t.d });
         }
-        rows.push({ game, levels: byLevel, total: shape(total), games: n, aiRate: total.l / n });
+        rows.push({ game, levels: byLevel, total: shape(total), games: n, aiRate: total.w + total.l ? total.l / (total.w + total.l) : 0 });
       }
       rows.sort((a, b) => (b.aiRate - a.aiRate) || (b.games - a.games) || (a.game < b.game ? -1 : a.game > b.game ? 1 : 0));
       const seen = new Set(rows.map(r => r.game));
@@ -109,8 +109,10 @@
       const en = lang(l) === 'en';
       const s = Stats.get(game, level);
       if (!s.w && !s.l && !s.d) return en ? 'No games at this level yet' : '이 난이도 기록 없음';
-      const rec = en ? `${s.w}W ${s.l}L` : `${s.w}승 ${s.l}패`;
-      return en ? `Win rate at this level ${pct(s.rate)} (${rec})` : `이 난이도 승률 ${pct(s.rate)} (${rec})`;
+      // draws are not wins or losses: they are left out of the rate and shown as their own count
+      const wl = s.w + s.l, rate = wl ? s.w / wl : null;
+      const rec = en ? `${s.w}W ${s.l}L ${s.d}D` : `${s.w}승 ${s.l}패 ${s.d}무`;
+      return en ? `Win rate at this level ${pct(rate)} (${rec})` : `이 난이도 승률 ${pct(rate)} (${rec})`;
     },
   };
 

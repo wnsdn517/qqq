@@ -126,6 +126,14 @@
 /* touch: what lifting the finger will do */
 .wall-ov { position: absolute; z-index: 4; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--surface) 70%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border: 1px solid var(--line); white-space: nowrap; }   /* bar-type preview, like the blocks tray bar: rotate and place only */
 .wall-ov[hidden] { display: none; }
+.help-tabs { display: flex; gap: 6px; margin: 8px 0 10px; }
+.help-tabs .btn { flex: 1; }
+.help-ctl ul { margin: 0; padding-left: 18px; line-height: 1.7; font-size: 14px; color: var(--ink); }
+.help-ctl li { margin: 0 0 6px; }
+#howtoBoard { cursor: pointer; }
+.howto-hint { margin: 4px 0 0; text-align: center; color: var(--dim); font-size: 13px; animation: howtoHint 1.6s ease-in-out infinite; }
+@keyframes howtoHint { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .howto-hint { animation: none; } }
 /* a saved record: no undo / new game, my seat card sits above the replay bar */
 /* fx.js moves 무르기 · 새 게임 · 힌트 · 돌리기 · 모드 into .toolbar under the board: hidden while a record is open */
 body.recording .toolbar { display: none; }
@@ -213,14 +221,29 @@ body.recording #status { order: 2; }
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
+    <details class="panel help" id="help"><summary>도움말</summary>
+      <div class="help-tabs" role="tablist">
+        <button type="button" class="btn" role="tab" id="hTabCtl" aria-selected="true">조작방법</button>
+        <button type="button" class="btn" role="tab" id="hTabRule" aria-selected="false">게임방법</button>
+      </div>
+      <div id="hPanelCtl" class="help-ctl">
+        <ul>
+          <li><b>말 이동</b>: 칸을 한 번 탭하면 미리보기, 같은 칸을 다시 탭하면 이동해요.</li>
+          <li><b>벽 놓기</b>: 칸 사이 홈을 탭하면 벽 미리보기가 나와요. 보드 위 버튼으로 <b>돌리기</b>(가로·세로)를 하고, <b>설치</b>를 누르거나 같은 자리를 다시 탭하면 놓여요.</li>
+          <li><b>무르기 · 새 게임</b>: 아래 버튼으로 한 수 되돌리거나 새로 시작해요.</li>
+          <li><b>힌트</b>: AI가 추천하는 수를 보드에 표시해요.</li>
+          <li><b>보드 돌리기</b>: 보드를 180° 돌려 내 쪽을 아래로 맞춰요. 둘이서 할 때는 차례마다 자동으로 돌아가요.</li>
+        </ul>
+      </div>
+      <div id="hPanelRule" hidden>
       <div class="demos"><figure class="demo"><svg viewBox="0 0 164 164" role="img" aria-label="한 칸씩 상하좌우"><rect class="qg" x="0" y="0" width="164" height="164" rx="12"/><rect class="qt" x="8" y="8" width="44" height="44" rx="8"/><rect class="qt" x="60" y="8" width="44" height="44" rx="8"/><rect class="qt" x="112" y="8" width="44" height="44" rx="8"/><rect class="qt" x="8" y="60" width="44" height="44" rx="8"/><rect class="qt" x="60" y="60" width="44" height="44" rx="8"/><rect class="qt" x="112" y="60" width="44" height="44" rx="8"/><rect class="qt" x="8" y="112" width="44" height="44" rx="8"/><rect class="qt" x="60" y="112" width="44" height="44" rx="8"/><rect class="qt" x="112" y="112" width="44" height="44" rx="8"/><g class="m-a"><circle class="qb" cx="82.0" cy="134.0" r="15"/><circle class="qr" cx="82.0" cy="30.0" r="15"/><circle class="qd" cx="82.0" cy="82.0" r="7"/><circle class="qd" cx="30.0" cy="134.0" r="7"/><circle class="qd" cx="134.0" cy="134.0" r="7"/></g><g class="m-b"><circle class="qb" cx="82.0" cy="82.0" r="15"/><circle class="qr" cx="82.0" cy="30.0" r="15"/></g></svg><figcaption>한 칸씩 상하좌우</figcaption></figure><figure class="demo"><svg viewBox="0 0 164 164" role="img" aria-label="두 칸짜리 벽으로 막기"><rect class="qg" x="0" y="0" width="164" height="164" rx="12"/><rect class="qt" x="8" y="8" width="44" height="44" rx="8"/><rect class="qt" x="60" y="8" width="44" height="44" rx="8"/><rect class="qt" x="112" y="8" width="44" height="44" rx="8"/><rect class="qt" x="8" y="60" width="44" height="44" rx="8"/><rect class="qt" x="60" y="60" width="44" height="44" rx="8"/><rect class="qt" x="112" y="60" width="44" height="44" rx="8"/><rect class="qt" x="8" y="112" width="44" height="44" rx="8"/><rect class="qt" x="60" y="112" width="44" height="44" rx="8"/><rect class="qt" x="112" y="112" width="44" height="44" rx="8"/><g class="m-a"><circle class="qb" cx="82.0" cy="134.0" r="15"/><circle class="qr" cx="82.0" cy="30.0" r="15"/></g><g class="m-b"><rect class="qw" x="60" y="52" width="96" height="8" rx="3"/><circle class="qb" cx="82.0" cy="134.0" r="15"/><circle class="qr" cx="82.0" cy="30.0" r="15"/></g></svg><figcaption>두 칸짜리 벽으로 막기</figcaption></figure><figure class="demo"><svg viewBox="0 0 164 164" role="img" aria-label="마주 보면 뛰어넘기"><rect class="qg" x="0" y="0" width="164" height="164" rx="12"/><rect class="qt" x="8" y="8" width="44" height="44" rx="8"/><rect class="qt" x="60" y="8" width="44" height="44" rx="8"/><rect class="qt" x="112" y="8" width="44" height="44" rx="8"/><rect class="qt" x="8" y="60" width="44" height="44" rx="8"/><rect class="qt" x="60" y="60" width="44" height="44" rx="8"/><rect class="qt" x="112" y="60" width="44" height="44" rx="8"/><rect class="qt" x="8" y="112" width="44" height="44" rx="8"/><rect class="qt" x="60" y="112" width="44" height="44" rx="8"/><rect class="qt" x="112" y="112" width="44" height="44" rx="8"/><g class="m-a"><circle class="qb" cx="82.0" cy="134.0" r="15"/><circle class="qr" cx="82.0" cy="82.0" r="15"/><circle class="qo" cx="82.0" cy="30.0" r="18"/></g><g class="m-b"><circle class="qb" cx="82.0" cy="30.0" r="15"/><circle class="qr" cx="82.0" cy="82.0" r="15"/></g></svg><figcaption>마주 보면 뛰어넘기</figcaption></figure></div>
       <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 6</b></div>
+        <div class="howto-top"><b id="howtoStep"></b></div>
         <svg id="howtoBoard" viewBox="0 0 284 284" aria-hidden="true"></svg>
         <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
         <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
+        <p class="howto-hint" id="howtoHint" hidden></p>
+      </div>
       </div>
     </details>
   </aside>
@@ -1770,6 +1793,13 @@ body.recording #status { order: 2; }
       wallOv.style.top = my + 'px';
       wallOv.classList.toggle('flip', flip);
     }
+    // keep the buttons inside the screen: nudge them back in from any edge
+    wallOv.style.translate = '';
+    const q = wallOv.getBoundingClientRect(), pad = 6;
+    let dx = 0, dy = 0;
+    if(q.left < pad) dx = pad - q.left; else if(q.right > innerWidth - pad) dx = innerWidth - pad - q.right;
+    if(q.top < pad) dy = pad - q.top; else if(q.bottom > innerHeight - pad) dy = innerHeight - pad - q.bottom;
+    wallOv.style.translate = dx || dy ? `${dx}px ${dy}px` : '';
   }
   function refreshAll(){
     if(isMyTurn()){
@@ -2107,9 +2137,13 @@ body.recording #status { order: 2; }
           {c:'벽이 설치되고 상대 차례로 넘어가요', p:[[4,2],[0,2]], w:[W(1,1,'H')]},
           {c:'설치 완료', p:[[4,2],[0,2]], w:[W(1,1,'H')]}]},
     ];
-    let step = 0, frame = 0, timer = null, playing = true;
+    let step = 0, frame = 0, cover = true, hintT = null;
     const dots = document.getElementById('howtoDots');
     steps.forEach(() => dots.appendChild(document.createElement('i')));
+    const T = k => (window.I18n ? window.I18n.t(k) : k);
+    const MAIN = T('내 말을 상대 끝줄까지 먼저 보내면 이겨요. 차례마다 말을 한 칸 움직이거나, 벽을 하나 놓아 상대 길을 돌아가게 만들 수 있어요.');
+    const hPanelCtl = document.getElementById('hPanelCtl'), hPanelRule = document.getElementById('hPanelRule');
+    const hTabCtl = document.getElementById('hTabCtl'), hTabRule = document.getElementById('hTabRule');
 
     function draw(){
       const st = steps[step], fr = st.f[frame];
@@ -2136,44 +2170,52 @@ body.recording #status { order: 2; }
         el('path', {d:`M${x-8} ${y-8}L${x+8} ${y+8}M${x+8} ${y-8}L${x-8} ${y+8}`, stroke:'var(--p2)', 'stroke-width':3.5, 'stroke-linecap':'round'}); }
       if(fr.win){ el('text', {x:142, y:150, 'text-anchor':'middle', 'font-size':30, 'font-weight':900, fill:'var(--p1)'}).textContent = '도착!'; }
     }
-    // Pawns animate between frames because each frame re-creates them at the
-    // old spot first, then moves them on the next tick.
-    function show(){
+    // text for the current position; the hint appears only after the reader has paused for a few seconds
+    function paint(){
       const st = steps[step];
-      document.getElementById('howtoStep').textContent = `${step+1} / ${steps.length}`;
-      document.getElementById('howtoTitle').textContent = st.t;
-      document.getElementById('howtoText').textContent = st.x;
-      [...dots.children].forEach((d,i) => d.classList.toggle('on', i===step));
-      document.getElementById('howtoPrev').disabled = step===0;
-      document.getElementById('howtoNext').textContent = step===steps.length-1 ? '시작하기' : '다음';
-      frame = 0; draw(); arm();
+      document.getElementById('howtoStep').textContent = cover ? '' : `${step+1} / ${steps.length}`;
+      document.getElementById('howtoTitle').textContent = cover ? T('쿼리도 · 게임 방법') : st.t;
+      document.getElementById('howtoText').textContent = cover ? MAIN : st.x;
+      document.getElementById('howtoCap').textContent = cover ? '' : (st.f[frame].c || '');
+      [...dots.children].forEach((d,i) => d.classList.toggle('on', !cover && i===step));
+      const h = document.getElementById('howtoHint');
+      h.textContent = cover ? T('화면을 터치하면 설명을 시작해요') : T('터치하여 다음으로');
+      h.hidden = true; clearTimeout(hintT);
+      hintT = setTimeout(() => { h.hidden = false; }, 2500);
     }
-    // move to the next frame; pawns glide from the previous frame's spots
-    function go(){
-      const prev = steps[step].f[frame].p;
-      frame = (frame + 1) % steps[step].f.length;
-      draw();
+    // glide the pawns from the previous frame's spots to this frame's spots
+    function glide(prev){
       const gs = hsvg.querySelectorAll('.hp'), cur = steps[step].f[frame].p;
-      if(frame===0) return;
       gs.forEach((g,i) => { g.style.transition = 'none'; g.style.transform = `translate(${cx(prev[i][1])}px,${cy(prev[i][0])}px)`; });
       hsvg.getBoundingClientRect();
       gs.forEach((g,i) => { g.style.transition = ''; g.style.transform = `translate(${cx(cur[i][1])}px,${cy(cur[i][0])}px)`; });
     }
-    function arm(){
-      clearInterval(timer); timer = null;
-      if(playing) timer = setInterval(go, 1600);
-      document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
+    function restart(){ cover = true; step = 0; frame = 0; draw(); paint(); }
+    // one tap: next frame of this step, then the next step, then back to the summary
+    function advance(){
+      const prev = cover ? null : steps[step].f[frame].p;
+      if(cover){ cover = false; step = 0; frame = 0; }
+      else if(frame < steps[step].f.length - 1) frame++;
+      else if(step < steps.length - 1){ step++; frame = 0; }
+      else { restart(); return; }
+      draw();
+      if(prev) glide(prev);
+      paint();
     }
-    document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-    // a tap on the mini board steps one frame and pauses, so each frame can be read
-    hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-    // the carousel runs only while the 게임 방법 panel is open
+    function tab(ctl){
+      hPanelCtl.hidden = !ctl; hPanelRule.hidden = ctl;
+      hTabCtl.classList.toggle('primary', ctl); hTabRule.classList.toggle('primary', !ctl);
+      hTabCtl.setAttribute('aria-selected', String(ctl)); hTabRule.setAttribute('aria-selected', String(!ctl));
+      if(!ctl) restart(); else clearTimeout(hintT);
+    }
+    hTabCtl.addEventListener('click', () => tab(true));
+    hTabRule.addEventListener('click', () => tab(false));
+    hsvg.addEventListener('click', advance);
+    // the walkthrough runs only while the 도움말 panel is open
     help.addEventListener('toggle', () => {
-      if(help.open){ step = 0; show(); return; }
-      clearInterval(timer); timer = null; try{ localStorage.setItem('qqq-howto-seen','1'); }catch(e){}
+      if(help.open){ tab(true); return; }   // opens on 조작방법
+      clearTimeout(hintT); try{ localStorage.setItem('qqq-howto-seen','1'); }catch(e){}
     });
-    document.getElementById('howtoPrev').addEventListener('click', () => { if(step>0){ step--; show(); } });
-    document.getElementById('howtoNext').addEventListener('click', () => { if(step < steps.length-1){ step++; show(); } else help.open = false; });
     let seen = false; try{ seen = !!localStorage.getItem('qqq-howto-seen'); }catch(e){}
     return {help, firstVisit: !seen};
   })();
