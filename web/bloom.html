@@ -111,6 +111,20 @@ header h1 { white-space: nowrap; min-width: max-content; }
 .steps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-md); line-height: 1.5; }
 .lhelp-body > p { line-height: 1.6; margin: 8px 0; }
 @media (max-height: 700px) { .disc { height: 28px; } .board { min-height: 90px; } .bid-n { font-size: 40px; } }
+/* how to play: looping frames on a 3-seat mini table (the help dialog opens the carousel) */
+#help > summary { display: none; }
+.howto { display: grid; gap: 10px; padding: 4px 0 2px; }
+.howto svg { width: min(100%, 300px, 42vh); height: auto; display: block; margin: 0 auto; background: var(--surface-2); border-radius: var(--r-lg); cursor: pointer; }
+.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; text-align: center; }
+.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; text-align: center; }
+.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
+.howto-top { text-align: center; }
+.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
+.howto-dots { display: flex; gap: 6px; justify-content: center; }
+.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
+.howto-dots i.on { width: 20px; background: var(--ink); }
+.howto-nav { display: flex; gap: 8px; }
+.howto-nav .btn { flex: 1; }
 </style>
 </head>
 <body style="--vt-icon: icon-bloom; --vt-title: title-bloom">
@@ -672,15 +686,148 @@ function renderRecords() {
 function helpBody() {
   return h('div', { class: 'lhelp-body' },
     h('p', null, tr('나 포함 3~5명이 겨뤄요. 나머지는 AI예요. 각자 꽃 3장과 해골 1장을 가져요.')),
-    h('ol', { class: 'steps' },
-      h('li', null, tr('놓기: 차례가 오면 디스크를 한 장 뒷면으로 놓아요. 모두 한 장씩 놓은 뒤부터 부를 수 있어요.')),
-      h('li', null, tr('부르기: 뒤집을 장수를 불러요. 상한은 테이블 위 전체 디스크 수예요. 다음 사람은 올리거나 패스해요. 패스하면 다시 들어올 수 없어요.')),
-      h('li', null, tr('도전: 마지막까지 남은 사람이 도전자예요. 먼저 자기 디스크를 위에서부터 뒤집고, 다 뒤집은 뒤에야 다른 사람 스택의 맨 위를 뒤집어요.')),
-      h('li', null, tr('성공: 부른 장수만큼 꽃만 뒤집으면 1점을 얻어요. 해골이 나오면 실패해요.')),
-      h('li', null, tr('실패: 도전자는 디스크 1개를 잃어요. 해골 주인이 고르고, 도전자 본인의 해골이면 본인이 골라요. 잃은 디스크는 게임에서 빠져요.')),
-      h('li', null, tr('다음 라운드: 도전자가 살아 있으면 도전자가 선공이에요. 탈락했으면 해골 주인이 선공이에요. 디스크는 모두 손으로 돌아와요.')),
-      h('li', null, tr('승리: 2점을 먼저 얻거나, 디스크가 남은 사람이 한 명만 남으면 이겨요. 디스크가 0개면 탈락해요.'))),
+    h('details', { class: 'help', id: 'help' },
+      h('summary', null, tr('게임 방법')),
+      h('div', { class: 'howto' },
+        h('div', { class: 'howto-top' }, h('b', { id: 'howtoStep' }, '1 / 6')),
+        h('div', { html: '<svg id="howtoBoard" viewBox="0 0 284 250" aria-hidden="true"></svg>' }),
+        h('div', null, h('h3', { id: 'howtoTitle' }), h('p', { id: 'howtoText' }), h('p', { class: 'howto-cap', id: 'howtoCap' })),
+        h('div', { class: 'howto-dots', id: 'howtoDots' }),
+        h('div', { class: 'howto-nav' },
+          h('button', { class: 'btn', id: 'howtoPrev', type: 'button' }, '이전'),
+          h('button', { class: 'btn', id: 'howtoPlay', type: 'button' }, '멈춤'),
+          h('button', { class: 'btn primary', id: 'howtoNext', type: 'button' }, '다음')))),
     h('p', null, tr('규칙 해석: 공식 룰북 표기가 판본마다 달라, 위의 방식으로 통일했어요. 디스크를 잃는 방식은 해골 주인이 고르는 방식이에요.')));
+}
+
+// how to play: looping frames on a 3-seat mini table. Each frame: s = stacks (bottom to top; f/s face-up flower/skull,
+// F/S own face-down with its type shown, b = other's face-down), t = seat whose turn it is, g = seat with a ghost slot,
+// n/p/b = big number, progress and label, tag = per-seat label, tap/rm = highlighted disc / removed disc, pts, o = out.
+function setupHowto(onDone) {
+  const X = [56, 142, 228], NAMES = ['나', 'AI 1', 'AI 2'], DW = 52, DH = 26, ST = 30, BASE = 186;
+  const NS = 'http://www.w3.org/2000/svg';
+  const hsvg = $('howtoBoard'), help = $('help'), dots = $('howtoDots');
+  const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+  const txt = (x, y, anchor, size, weight, fill, s, parent) => { const e = el('text', { x, y, 'text-anchor': anchor, 'font-size': size, 'font-weight': weight, fill }, parent); e.textContent = s; return e; };
+  const F = (c, s, o) => ({ c, s, ...o });
+  const NONE = [[], [], []], BASE4 = [['F'], ['b'], ['b', 'b']];
+  const steps = [
+    {t:'준비', x:'각 라운드는 선공부터 차례대로 진행돼요. 먼저 2점을 얻으면 이겨요.', f:[
+      F('각자 꽃 3장과 해골 1장을 손에 쥐어요', NONE, {b:'입찰 전'}),
+      F('라운드를 시작하면 선공부터 차례가 돌아가요', NONE, {t:1, b:'입찰 전'})]},
+    {t:'놓기', x:'차례가 오면 디스크를 한 장 뒷면으로 놓아요. 내 스택에 한 장 이상 있어야 부를 수 있어요.', f:[
+      F('차례가 오면 디스크 한 장을 뒷면으로 놓아요', NONE, {t:0, g:0, b:'입찰 전'}),
+      F('꽃 한 장을 놓았어요. 한 장이 있으니 부를 수 있어요', [['F'], [], []], {t:1, b:'입찰 전'}),
+      F('AI 1도 뒷면으로 한 장 놓아요', [['F'], ['b'], []], {t:2, b:'입찰 전'}),
+      F('AI 2도 한 장 놓았어요. 다시 내 차례예요', [['F'], ['b'], ['b']], {t:0, g:0, b:'입찰 전'})]},
+    {t:'부르기', x:'부를 장수는 1장부터 테이블 위 전체 디스크 수까지예요. 다음 사람은 올리거나 패스해요. 패스하면 다시 들어올 수 없어요.', f:[
+      F('테이블 디스크는 4장. 부를 수 있는 상한은 4장', BASE4, {t:0, n:'4', b:'상한'}),
+      F('내가 1장을 불러요. 다음은 AI 1', BASE4, {t:1, n:'1', b:'입찰 · 나'}),
+      F('AI 1이 패스해요. 패스하면 다시 들어올 수 없어요', BASE4, {t:2, n:'1', b:'입찰 · 나', tag:['', '패스', '']}),
+      F('AI 2가 2장으로 올려요. 다음은 나', BASE4, {t:0, n:'2', b:'입찰 · AI 2', tag:['', '패스', '']}),
+      F('내가 패스해요. 올릴 사람이 없어 입찰이 끝나요. AI 2가 도전자예요', BASE4, {t:-1, n:'2', b:'도전 · AI 2', tag:['패스', '패스', '']})]},
+    {t:'뒤집기', x:'도전자는 먼저 자기 디스크를 위에서부터 뒤집어요. 다 뒤집은 뒤에야 다른 사람 스택의 맨 위를 뒤집어요. 꽃이 부른 장수만큼 나오면 1점이에요.', f:[
+      F('도전자(나)는 먼저 자기 디스크를 위에서부터 뒤집어요', [['F'], ['b', 'b'], ['b']], {t:-1, n:'2', p:'0/2', b:'도전 · 나', tap:[0, 0]}),
+      F('꽃이 나왔어요. 1/2', [['f'], ['b', 'b'], ['b']], {n:'2', p:'1/2', b:'도전 · 나'}),
+      F('내 디스크를 다 뒤집었으면 다른 사람 스택의 맨 위를 골라요', [['f'], ['b', 'b'], ['b']], {n:'2', p:'1/2', b:'도전 · 나', tap:[1, 1]}),
+      F('꽃 2/2. 부른 2장을 모두 꽃으로 채워 성공! 나 +1점', [['f'], ['b', 'f'], ['b']], {n:'2', p:'2/2', b:'도전 · 나', pts:[1, 0, 0]})]},
+    {t:'해골', x:'뒤집다가 해골이 나오면 실패예요. 해골 주인이 도전자 디스크 하나를 골라 없애요. 해골이 도전자 본인 것이면 본인이 골라요.', f:[
+      F('도전자(나)가 2장을 뒤집어요. 내 맨 위부터 시작', [['S', 'F'], ['b'], ['b', 'b']], {n:'2', p:'0/2', b:'도전 · 나', tap:[0, 1]}),
+      F('꽃이 나왔어요. 1/2', [['S', 'f'], ['b'], ['b', 'b']], {n:'2', p:'1/2', b:'도전 · 나', tap:[0, 0]}),
+      F('해골이 나왔어요! 해골 주인도 나라서 내가 고를 차례예요', [['s', 'f'], ['b'], ['b', 'b']], {n:'2', p:'1/2', b:'도전 · 나'}),
+      F('내가 고른 디스크 하나를 없애요', [['s', 'f'], ['b'], ['b', 'b']], {n:'2', p:'1/2', b:'도전 · 나', rm:[0, 1]}),
+      F('실패! 도전자(나)는 디스크 1개를 잃었어요', [['s'], ['b'], ['b', 'b']], {n:'2', p:'1/2', b:'도전 · 나'})]},
+    {t:'다음 라운드와 승리', x:'디스크는 모두 손으로 돌아와요. 도전자가 살아 있으면 도전자가 다음 라운드를 시작해요. 탈락했으면 해골 주인이 시작해요. 2점을 먼저 얻거나, 디스크가 남은 사람이 한 명만 남으면 이겨요.', f:[
+      F('성공하면 1점. 디스크는 모두 손으로 돌아와요', NONE, {t:0, pts:[1, 0, 0], b:'라운드 2'}),
+      F('2점을 먼저 얻으면 바로 승리', NONE, {pts:[2, 0, 0], b:'라운드 2'}),
+      F('디스크가 0개면 탈락. 한 명만 남으면 승리', NONE, {pts:[1, 0, 0], o:[false, true, false], tag:['', '탈락', ''], b:'라운드 2'})]},
+  ];
+  let step = 0, frame = 0, timer = null, playing = true, prev = null;
+  steps.forEach(() => dots.appendChild(document.createElement('i')));
+
+  function disc(g, c) {
+    const cx = DW / 2, cy = DH / 2;
+    if (c === 'f') {
+      el('rect', { x: 0, y: 0, width: DW, height: DH, rx: 7, fill: '#fff', stroke: '#e9b8c9', 'stroke-width': 1.5 }, g);
+      el('circle', { cx, cy, r: 7, fill: '#d9477a' }, g); el('circle', { cx, cy, r: 3, fill: '#f2c14e' }, g);
+    } else if (c === 's') {
+      el('rect', { x: 0, y: 0, width: DW, height: DH, rx: 7, fill: '#3b3f4a', stroke: '#5b606e', 'stroke-width': 1.5 }, g);
+      el('circle', { cx, cy, r: 6.5, fill: '#f1ead8' }, g);
+      el('circle', { cx: cx - 2.5, cy: cy - 1, r: 1.5, fill: '#3b3f4a' }, g); el('circle', { cx: cx + 2.5, cy: cy - 1, r: 1.5, fill: '#3b3f4a' }, g);
+    } else if (c === 'b') {
+      el('rect', { x: 0, y: 0, width: DW, height: DH, rx: 7, fill: 'var(--line)', stroke: 'var(--line-strong)', 'stroke-width': 1.5 }, g);
+    } else {
+      el('rect', { x: 0, y: 0, width: DW, height: DH, rx: 7, fill: 'var(--surface)', stroke: 'var(--line-strong)', 'stroke-width': 1.5 }, g);
+      el('circle', { cx, cy, r: 4, fill: c === 'F' ? '#d9477a' : 'var(--ink)', opacity: .7 }, g);
+    }
+  }
+  // builds one frame. Discs that were in the previous frame glide from their old spot; new ones drop in.
+  function draw(fr, animate) {
+    $('howtoCap').textContent = fr.c;
+    hsvg.textContent = '';
+    const pos = {}, items = [];
+    if (fr.b) txt(142, 20, 'middle', 14, 800, 'var(--ink)', fr.b);
+    if (fr.p) txt(8, 20, 'start', 13, 700, 'var(--dim)', fr.p);
+    if (fr.n) txt(276, 20, 'end', 20, 800, 'var(--ink)', fr.n);
+    for (let si = 0; si < 3; si++) {
+      const cx = X[si], st = fr.s[si], pts = fr.pts ? fr.pts[si] : 0;
+      const seat = el('g', { opacity: fr.o && fr.o[si] ? .35 : 1 });
+      if (fr.t === si) el('rect', { x: cx - 31, y: 60, width: 62, height: 172, rx: 12, fill: 'none', stroke: 'var(--p1)', 'stroke-width': 2.5 }, seat);
+      if (fr.tag && fr.tag[si]) {
+        el('rect', { x: cx - 30, y: 34, width: 60, height: 20, rx: 10, fill: 'var(--surface)', stroke: 'var(--line-strong)' }, seat);
+        txt(cx, 48, 'middle', 12, 800, 'var(--ink)', fr.tag[si], seat);
+      }
+      if (fr.g === si) el('rect', { x: cx - DW / 2, y: BASE - DH - st.length * ST, width: DW, height: DH, rx: 7, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 1.5, 'stroke-dasharray': '4 3', opacity: .6 }, seat);
+      st.forEach((code, k) => {
+        const key = si + ':' + k, y = BASE - DH - k * ST, g = el('g', {}, seat);
+        pos[key] = y;
+        disc(g, code);
+        if (fr.tap && fr.tap[0] === si && fr.tap[1] === k) el('rect', { x: -3, y: -3, width: DW + 6, height: DH + 6, rx: 9, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5 }, g);
+        if (fr.rm && fr.rm[0] === si && fr.rm[1] === k) el('path', { d: 'M14 5L38 21M38 5L14 21', stroke: 'var(--p2)', 'stroke-width': 3.5, 'stroke-linecap': 'round' }, g);
+        const old = prev && key in prev;
+        items.push({ g, fx: cx - DW / 2, fy: y, sx: cx - DW / 2, sy: animate ? (old ? prev[key] : y - 24) : y, fresh: animate && !old });
+      });
+      txt(cx, 204, 'middle', 13, 800, 'var(--ink)', NAMES[si], seat);
+      txt(cx, 222, 'middle', 12, 800, 'var(--p2)', '●'.repeat(pts) + '○'.repeat(2 - pts), seat);
+    }
+    items.forEach(({ g, sx, sy, fresh }) => { g.style.transition = 'none'; g.style.transform = `translate(${sx}px,${sy}px)`; g.style.opacity = fresh ? 0 : 1; });
+    if (animate) {
+      hsvg.getBoundingClientRect();
+      items.forEach(({ g, fx, fy }) => { g.style.transition = 'transform .5s ease, opacity .5s ease'; g.style.transform = `translate(${fx}px,${fy}px)`; g.style.opacity = 1; });
+    }
+    prev = pos;
+  }
+  function show() {
+    const st = steps[step];
+    $('howtoStep').textContent = `${step + 1} / ${steps.length}`;
+    $('howtoTitle').textContent = st.t;
+    $('howtoText').textContent = st.x;
+    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
+    $('howtoPrev').disabled = step === 0;
+    $('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
+    frame = 0; prev = null; draw(st.f[0], false); arm();
+  }
+  // move to the next frame; discs glide from the previous frame's spots
+  function go() {
+    const fs = steps[step].f;
+    frame = (frame + 1) % fs.length;
+    draw(fs[frame], frame !== 0);
+  }
+  function arm() {
+    clearInterval(timer); timer = null;
+    if (playing) timer = setInterval(go, 1600);
+    $('howtoPlay').textContent = playing ? '멈춤' : '재생';
+  }
+  $('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
+  // a tap on the mini board steps one frame and pauses, so each frame can be read
+  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
+  // the carousel runs only while the help dialog (its details#help) is open
+  help.addEventListener('toggle', () => {
+    if (help.open) { step = 0; show(); return; }
+    clearInterval(timer); timer = null;
+  });
+  $('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
+  $('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else onDone(); });
 }
 function mountChrome() {
   const acts = $('hdrActs');
@@ -688,6 +835,10 @@ function mountChrome() {
   const mk = (label, svgPath) => { const b = h('button.hbtn', { type: 'button', title: label, 'aria-label': label, html: `<svg viewBox="0 0 24 24" aria-hidden="true">${svgPath}</svg>` }); acts.append(b); return b; };
   const dh = Fx.dialog('게임 방법', { cls: 'dlg-help' });
   dh.body.append(helpBody());
+  // the walkthrough's details#help follows the dialog: open runs the carousel, close stops it
+  dh.onopen = () => { $('help').open = true; };
+  dh.onclose = () => { $('help').open = false; };
+  setupHowto(() => dh.close());
   mk('게임 방법', '<path d="M9.2 9.3a2.9 2.9 0 1 1 4.3 2.5c-.9.5-1.5 1.1-1.5 2.1v.4M12 17.6h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/>').onclick = () => dh.open();
   const dr = Fx.dialog('기록', { cls: 'dlg-records' });
   dr.body.append(h('div', { id: 'recBox' }));

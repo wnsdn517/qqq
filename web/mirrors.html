@@ -72,10 +72,19 @@ body.viewing #board, body.over #board { cursor: default; }
 
 .dock-hint { margin: 0; font-size: var(--fs-sm); color: var(--dim); line-height: 1.5; }
 .setup-note { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--p2); text-align: center; }
-.steps { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin: 0 0 4px; padding: 0; }
-.steps li { display: grid; gap: 6px; margin: 0; align-content: start; }
-.steps svg { width: 100%; height: auto; display: block; border-radius: 8px; }
-.steps span { font-size: 13px; color: var(--dim); line-height: 1.45; }
+/* how-to walkthrough inside the 게임 방법 panel */
+.help summary { font-weight: 700; }
+.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
+.howto svg { width: 100%; height: auto; display: block; background: var(--surface-2); border-radius: 12px; }
+.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
+.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; line-height: 1.5; }
+.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
+#howtoBoard { cursor: pointer; }
+.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
+.howto-dots { display: flex; gap: 6px; justify-content: center; }
+.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
+.howto-dots i.on { width: 20px; background: var(--ink); }
+.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
 @media (prefers-reduced-motion: reduce) { .draw, .pop, .board-wrap.swapin { animation: none !important; } .draw { stroke-dashoffset: 0; } }
 </style>
 <script>
@@ -324,13 +333,14 @@ function MirrorsGame(rng) {
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help"><summary>게임 방법</summary>
-      <ol class="steps">
-        <li><svg viewBox="0 0 100 100" role="img" aria-label="발광기는 가장자리에서 한 번 쏨"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><rect x="40" y="84" width="20" height="12" rx="3" fill="var(--p1)"/><path d="M50 80V14" stroke="var(--p1)" stroke-width="4" stroke-linecap="round" stroke-dasharray="6 5"/></svg><span>내 수가 끝나면 내 발광기가 빛을 한 번 쏴요. 상대 발광기는 내 수 중에는 쏘지 않아요.</span></li>
-        <li><svg viewBox="0 0 100 100" role="img" aria-label="거울은 빛을 꺾고 방패는 앞면으로 막음"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M50 92V50L92 8" fill="none" stroke="var(--p1)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M40 40L60 60" stroke="var(--ink)" stroke-width="4.5" stroke-linecap="round"/><rect x="62" y="62" width="26" height="26" rx="3" fill="#5a6478"/><path d="M62 62h26" stroke="var(--p2)" stroke-width="5" stroke-linecap="round"/></svg><span>거울은 빛을 90도로 꺾어요. 방패는 앞면으로 빛을 막고, 옆이나 뒤에 맞으면 부서져요.</span></li>
-        <li><svg viewBox="0 0 100 100" role="img" aria-label="한 수는 말 한 칸 이동 또는 90도 돌리기"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><rect x="18" y="58" width="22" height="22" rx="4" fill="#5a6478"/><path d="M58 40 L80 40" stroke="var(--p1)" stroke-width="3" stroke-dasharray="5 4"/><path d="M74 34L82 40L74 46" fill="none" stroke="var(--p1)" stroke-width="3"/><path d="M70 74a12 12 0 1 1 -2 -8" fill="none" stroke="var(--p1)" stroke-width="3"/></svg><span>한 수에 내 말 하나를 한 칸 옮기거나 90도 돌려요. 빛길은 두기 전에 점선으로 미리 보여요.</span></li>
-        <li><svg viewBox="0 0 100 100" role="img" aria-label="상대 왕관에 빛이 닿으면 승리"><rect width="100" height="100" rx="8" fill="var(--surface-2)"/><path d="M50 92V10" stroke="var(--p1)" stroke-width="4" stroke-linecap="round"/><path d="M34 62l4-12 6 6 6-10 6 10 6-6 4 12z" fill="var(--p2)"/></svg><span>빛이 상대 왕관에 닿으면 이겨요. 내 빛이 내 왕관에 닿으면 져요. 같은 국면이 세 번 나오거나 100수 뒤 말 수가 같으면 비겨요.</span></li>
-      </ol>
+    <details class="panel help" id="help"><summary>게임 방법</summary>
+      <div class="howto">
+        <div class="howto-top"><b id="howtoStep">1 / 6</b></div>
+        <svg id="howtoBoard" viewBox="0 0 400 400" aria-hidden="true"></svg>
+        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
+        <div class="howto-dots" id="howtoDots"></div>
+        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
+      </div>
     </details>
   </aside>
 </div>
@@ -750,6 +760,156 @@ syncControls();
 renderRecords();
 render();
 openFromHash();
+// ---------- how to play: animated walkthrough on the real 8x8 board ----------
+// Every scene is built with the engine (GM.play), so each frame is a position the game allows.
+function howtoScenes(GM) {
+  const at = ([r, c]) => r * N + c;
+  const CR = GM.CROWN, DB = GM.DOUBLE, GD = GM.GUARD;
+  // pieces: [[row, col], kind, orientation, owner]
+  const mk = (pcs, turn) => { const s = GM.newGame(); s.cells = Array(NN).fill(0); for (const [[r, c], k, o, p] of pcs) s.cells[at([r, c])] = GM.pack(p, k, o); s.turn = turn; s.hs = []; return s; };
+  const mv = (s, f, to) => { const n = GM.play(s, { t: 'mv', f: at(f), to: at(to) }); if (!n) throw new Error('illegal move'); return n; };
+  const rot = (s, p, r) => { const n = GM.play(s, { t: 'rot', i: at(p), r }); if (!n) throw new Error('illegal rotate'); return n; };
+  const s1 = mk([[[7, 6], CR, 0, 0], [[0, 1], CR, 0, 1]], 0);
+  const s1m = mv(s1, [7, 6], [6, 6]);
+  const s2 = mk([[[4, 3], DB, 1, 0], [[7, 6], CR, 0, 0], [[0, 1], CR, 0, 1]], 0);
+  const s2r = rot(s2, [4, 3], 1);
+  const s3 = mk([[[6, 3], GD, 3, 0], [[7, 6], CR, 0, 0], [[0, 1], CR, 0, 1]], 0);
+  const s3m = mv(s3, [7, 6], [6, 6]);
+  const s3r = rot(s3, [6, 3], 3);
+  const s4 = mk([[[7, 6], CR, 0, 0], [[0, 1], CR, 0, 1]], 0);
+  const s4m = mv(s4, [7, 6], [6, 6]);
+  const s5 = mk([[[7, 6], CR, 0, 0], [[4, 3], DB, 1, 0], [[4, 7], CR, 0, 1]], 0);
+  const s5m = mv(s5, [7, 6], [6, 6]);
+  const s6 = mk([[[4, 3], DB, 1, 0], [[4, 7], CR, 0, 0], [[7, 1], GD, 0, 0], [[0, 1], CR, 0, 1]], 0);
+  const s6m = mv(s6, [7, 1], [6, 1]);
+  return [
+    { t: '빛을 쏘는 발광기', x: '내 수가 끝나면 내 발광기가 빛을 한 번 쏴요. 점선은 지금 배치대로 쏠 빛길이에요.',
+      f: [
+        { s: s1, c: '두기 전 점선: 지금 배치대로 내 발광기가 쏠 빛길' },
+        { s: s1m, fire: 1, c: '말을 옮긴 뒤 내 발광기가 한 번 쏴요. 빛이 판 밖으로 나가면 아무 일도 없어요' },
+        { s: s1m, c: '상대 차례예요. 이번엔 상대 발광기 빛길이 점선으로 보여요' },
+      ] },
+    { t: '거울로 빛 꺾기', x: '거울은 빛을 90도로 꺾어요. 거울을 돌리면 한 수로 빛길이 바뀌어요.',
+      f: [
+        { s: s2, c: '거울에 닿은 빛이 90도로 꺾여요' },
+        { s: s2, sel: at([4, 3]), c: '거울을 고르고 시계로 돌리기를 누르면 한 수가 돼요' },
+        { s: s2r, fire: 1, c: '돌린 거울이 빛을 서쪽으로 꺾어요' },
+      ] },
+    { t: '방패로 막기', x: '방패는 앞면으로 빛을 막아 남아요. 옆이나 뒤에 맞으면 부서져요.',
+      f: [
+        { s: s3, c: '지금 배치면 빛이 방패의 옆면에 닿아요' },
+        { s: s3m, fire: 1, c: '옆면에 맞은 방패는 부서져요 (흐린 표시)' },
+        { s: s3, sel: at([6, 3]), c: '방패를 고르고 반시계로 돌리기를 눌러 앞면을 빛 쪽으로 돌려요' },
+        { s: s3r, fire: 1, c: '앞면이 빛을 막아 방패는 그대로 남아요' },
+      ] },
+    { t: '말 옮기기', x: '한 수에 내 말 하나를 한 칸 옮기거나 90도 돌려요. 갈 칸을 탭하면 미리보기가 떠요.',
+      f: [
+        { s: s4, sel: at([7, 6]), tg: [at([6, 6]), at([7, 5]), at([7, 7])], c: '내 말을 고르면 갈 수 있는 칸에 점이 나와요' },
+        { s: s4, pv: s4m, tap: at([6, 6]), c: '갈 칸을 한 번 탭하면 빛길 미리보기가 점선으로 떠요' },
+        { s: s4m, fire: 1, c: '같은 칸을 다시 탭하거나 두기를 누르면 말이 옮겨지고 빛이 쏴요' },
+      ] },
+    { t: '상대 왕관 맞히기', x: '빛이 상대 왕관에 닿으면 이겨요. 같은 국면이 세 번 나오면 비겨요.',
+      f: [
+        { s: s5, c: '지금 배치면 빛이 상대 왕관까지 가요' },
+        { s: s5m, fire: 1, c: '말을 옮긴 뒤 빛이 상대 왕관에 닿아 내가 이겨요' },
+      ] },
+    { t: '내 빛에 맞으면 져요', x: '내 빛이 내 왕관에 닿으면 져요. 두기 전에 점선 빛길을 꼭 확인하세요.',
+      f: [
+        { s: s6, c: '지금 배치면 빛이 내 왕관에 닿아요' },
+        { s: s6m, fire: 1, c: '말을 옮긴 뒤 내 빛이 내 왕관에 닿아 내가 져요' },
+      ] },
+  ];
+}
+
+// how to play: frames are drawn on a second board; pieces glide from their previous cell
+const howto = (() => {
+  const hsvg = $('howtoBoard'), dots = $('howtoDots'), help = $('help');
+  const steps = howtoScenes(GM);
+  steps.forEach(() => dots.appendChild(document.createElement('i')));
+  let step = 0, frame = 0, timer = null, playing = true, prev = null;
+  function draw() {
+    const fr = steps[step].f[frame], s = fr.s;
+    $('howtoCap').textContent = fr.c;
+    hsvg.textContent = '';
+    const g = svgEl('g', {}, hsvg);
+    const cellRect = (i, cls, parent) => { const [x, y] = XY(i); return svgEl('rect', { x: x - CS / 2 + 3, y: y - CS / 2 + 3, width: CS - 6, height: CS - 6, rx: 6, class: cls }, parent || g); };
+    svgEl('rect', { x: M - 6, y: M - 6, width: N * CS + 12, height: N * CS + 12, rx: 14, class: 'mbg' }, g);
+    for (let k = 0; k <= N; k++) { const q = M + k * CS; svgEl('line', { x1: M, y1: q, x2: M + N * CS, y2: q, class: 'gl' }, g); svgEl('line', { x1: q, y1: M, x2: q, y2: M + N * CS, class: 'gl' }, g); }
+    const lm = s.moves.length ? s.moves[s.moves.length - 1] : null;
+    if (lm && lm.t === 'mv') { cellRect(lm.f, 'last'); cellRect(lm.to, 'last'); }
+    if (lm && lm.t === 'rot') cellRect(lm.i, 'last');
+    for (const p of [0, 1]) { const [x, y] = XY(EMIT[p]); svgEl('circle', { cx: x, cy: y, r: CS * 0.27, class: 'lamp p' + p }, g); }
+    for (let i = 0; i < NN; i++) {
+      const v = s.cells[i];
+      if (!v) continue;
+      const grp = drawPiece(g, v, i);
+      const j = prev ? prev.cells.indexOf(v) : -1;
+      if (j >= 0 && j !== i && !reduce.matches) {
+        const [x0, y0] = XY(j), [x1, y1] = XY(i);
+        grp.animate([{ transform: `translate(${x0 - x1}px, ${y0 - y1}px)` }, { transform: 'translate(0px, 0px)' }], { duration: 450, easing: 'ease-out' });
+      }
+    }
+    if (fr.fire && s.gone) { drawPiece(g, s.gone.v, s.gone.i, 'gone'); cellRect(s.gone.i, 'doomed'); }
+    if (fr.fire && s.shot && s.shot.hit >= 0) cellRect(s.shot.stop, 'doomed');
+    if (fr.sel != null) {
+      const [x, y] = XY(fr.sel);
+      svgEl('circle', { cx: x, cy: y, r: CS * 0.46, class: 'sel' }, g);
+      for (const t of fr.tg || []) { const [tx, ty] = XY(t); svgEl('circle', { cx: tx, cy: ty, r: 7, class: 'dotT' }, g); }
+    }
+    if (fr.tap != null) {
+      const [x, y] = XY(fr.tap);
+      svgEl('circle', { cx: x, cy: y, r: 16, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5, opacity: .7 }, g);
+      svgEl('circle', { cx: x, cy: y, r: 5, fill: 'var(--ink)', opacity: .7 }, g);
+    }
+    if (fr.pv) {
+      // ghost: the piece on its new cell and the beam it would fire
+      const pv = fr.pv, mm = pv.moves[pv.moves.length - 1], mover = 1 - pv.turn;
+      if (mm.t === 'mv') { drawPiece(g, pv.cells[mm.to], mm.to, 'gone'); cellRect(mm.to, 'kcur'); }
+      const pg = svgEl('g', { class: 'ghost' }, g);
+      svgEl('path', { d: pathD(beamPts(pv.shot, mover)), class: 'beam-ghost p' + mover }, pg);
+      if (pv.shot.kill >= 0) cellRect(pv.shot.kill, 'doomed', pg);
+      if (pv.shot.hit >= 0) cellRect(pv.shot.stop, 'doomed', pg);
+    }
+    if (fr.fire && s.shot) {
+      const mover = 1 - s.turn, d = pathD(beamPts(s.shot, mover));
+      svgEl('path', { d, pathLength: 1, class: 'beam-glow p' + mover + ' draw' }, g);
+      svgEl('path', { d, pathLength: 1, class: 'beam p' + mover + ' draw' }, g);
+    } else if (!fr.pv && !s.over) {
+      svgEl('path', { d: pathD(beamPts(GM.trace(s.cells, s.turn), s.turn)), class: 'beam-idle p' + s.turn }, g);
+    }
+  }
+  // move to the next frame; the scene loops
+  function go() {
+    const before = steps[step].f[frame].s;
+    frame = (frame + 1) % steps[step].f.length;
+    prev = frame === 0 ? null : before;
+    draw();
+  }
+  function show() {
+    $('howtoStep').textContent = `${step + 1} / ${steps.length}`;
+    $('howtoTitle').textContent = steps[step].t;
+    $('howtoText').textContent = steps[step].x;
+    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
+    $('howtoPrev').disabled = step === 0;
+    $('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
+    frame = 0; prev = null; draw(); arm();
+  }
+  function arm() {
+    clearInterval(timer); timer = null;
+    if (playing) timer = setInterval(go, 1600);
+    $('howtoPlay').textContent = playing ? '멈춤' : '재생';
+  }
+  $('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
+  // a tap on the mini board steps one frame and pauses, so each frame can be read
+  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
+  // the walkthrough runs only while the 게임 방법 panel is open
+  help.addEventListener('toggle', () => {
+    if (help.open) { step = 0; show(); return; }
+    clearInterval(timer); timer = null;
+  });
+  $('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
+  $('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; });
+})();
 </script>
 <script src="../online.js"></script>
 <script>

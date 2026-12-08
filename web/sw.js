@@ -1,7 +1,7 @@
 // Offline support: every page is cached the first time it loads and served
 // from the cache when the network is gone. Online, the network always wins
 // (so new versions show up right away); a slow network falls back after 4 s.
-const CACHE = 'qqq-v105';
+const CACHE = 'qqq-v106';
 const PAGES = ['./', ...'quoridor reversi gomoku amazons hex connect6 ataxx boxes loa mancala tablut breakthrough morris checkers konane domineering clobber fourrow marble liars yacht bluff hearts daifugo onecard oldmaid sevens blackjack holdem liar yut seabattle janggi backgammon shards quarto mirrors rings bloom letters swordcards davinci tower traits blocks'.split(' ').map(g => './' + g + '/'), './manifest.webmanifest', './icon.svg', './online.js', './ol-pop.js', './mpoker.js', './ctable.js', './ctable-ui.js', './onecard-online.js', './chat.js', './lobby.js', './fx.js', './common.css', './records.js', './i18n.js', './en.json', './hearts.en.json', './daifugo.en.json', './onecard.en.json', './oldmaid.en.json', './sevens.en.json', './blackjack.en.json', './holdem.en.json', './liar.en.json', './yut.en.json', './seabattle.en.json', './janggi.en.json', './backgammon.en.json', './shards.en.json', './mirrors.en.json', './traits.en.json', './blocks.en.json', './rings.en.json', './bloom.en.json', './letters.en.json', './swordcards.en.json', './davinci.en.json', './tower.en.json', './quarto.en.json'];
 
 self.addEventListener('install', e => {

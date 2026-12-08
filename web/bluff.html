@@ -151,12 +151,20 @@
 #moveList li.call .t { color: var(--p2); }
 body.setup #table, body.setup #seatLayer { display: none; }
 .help .note { margin: 10px 2px 0; font-size: 14px; line-height: 1.55; }
-.help .how { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 10px; }
-.help .how li { display: grid; grid-template-columns: 128px 1fr; gap: 10px; align-items: center; }
-.help .how svg { width: 100%; height: auto; display: block; border-radius: 8px; background: color-mix(in srgb, var(--surface) 70%, var(--bg)); }
-.help .how b { font-size: var(--fs-sm); }
-.help .how p { margin: 2px 0 0; font-size: var(--fs-sm); line-height: 1.5; }
-@media (max-width: 480px) { .help .how li { grid-template-columns: 1fr; } }
+/* how-to walkthrough inside the 게임 방법 panel */
+.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
+.howto svg { width: 100%; height: auto; display: block; background: color-mix(in srgb, var(--surface) 70%, var(--bg)); border-radius: var(--r-lg); }
+.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
+.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
+.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
+#howtoBoard { cursor: pointer; }
+.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
+.howto-dots { display: flex; gap: 6px; justify-content: center; }
+.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
+.howto-dots i.on { width: 20px; background: var(--ink); }
+.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
+.howto .hk { transition: transform .45s cubic-bezier(.2,.8,.2,1), opacity .3s; }
+.howto .hk.dim { opacity: .2; }
 </style>
 </head>
 <body class="setup fit" style="--vt-icon: icon-bluff; --vt-title: title-bluff">
@@ -202,16 +210,15 @@ body.setup #table, body.setup #seatLayer { display: none; }
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help"><summary>게임 방법</summary>
+    <details class="panel help" id="help"><summary>게임 방법</summary>
       <div class="note">52장을 인원수대로 나눠 가져요. 나 포함 3~5명이 겨루고 나머지 자리는 AI예요. 먼저 손패를 모두 내려놓는 사람이 이겨요.</div>
-      <ol class="how">
-      <li><svg viewBox="0 0 160 96" aria-hidden="true"><rect x="14" y="44" width="26" height="38" rx="4" fill="#24406d" stroke="#8fa6cc" transform="rotate(-8 27 63)"/><rect x="30" y="40" width="26" height="38" rx="4" fill="#24406d" stroke="#8fa6cc" transform="rotate(4 43 59)"/><rect x="46" y="44" width="26" height="38" rx="4" fill="#24406d" stroke="#8fa6cc" transform="rotate(10 59 63)"/><rect x="78" y="10" width="74" height="30" rx="15" fill="var(--surface)" stroke="var(--ink)" stroke-width="1.5"/><text x="115" y="30" font-size="13" font-weight="800" text-anchor="middle" fill="var(--ink)">Q 두 장!</text><path d="M96 42 L92 52" stroke="var(--ink)" stroke-width="1.5"/></svg><div><b>주장하기</b><p>차례마다 바닥에 "다음" 숫자가 떠요. A, 2 … K 순서로 오르고 K 다음은 A예요. 그 숫자 카드를 1~4장 뒷면으로 내고 "Q 두 장!"처럼 숫자와 장수를 말해요. 실제 숫자와 달라도 돼요.</p></div></li>
-      <li><svg viewBox="0 0 160 96" aria-hidden="true"><rect x="18" y="46" width="26" height="38" rx="4" fill="#24406d" stroke="#8fa6cc" transform="rotate(-6 31 65)"/><rect x="40" y="44" width="26" height="38" rx="4" fill="#24406d" stroke="#8fa6cc" transform="rotate(6 53 63)"/><text x="112" y="50" font-size="19" font-weight="900" text-anchor="middle" fill="var(--danger)" transform="rotate(-8 112 50)">거짓말!</text><text x="112" y="72" font-size="11" text-anchor="middle" fill="var(--dim)">다음 사람 전까지</text></svg><div><b>거짓말!이라고 외치기</b><p>다음 사람이 내기 전까지 다른 사람은 누구나 "거짓말!"을 외칠 수 있어요. AI가 낸 뒤에는 잠깐 버튼이 떠요. 외치면 낸 카드를 모두 뒤집어요.</p></div></li>
-      <li><svg viewBox="0 0 160 96" aria-hidden="true"><rect x="8" y="6" width="26" height="38" rx="4" fill="#fbfaf6" stroke="#b9bfca"/><text x="21" y="30" font-size="15" font-weight="800" text-anchor="middle" fill="#1d2029">Q</text><rect x="38" y="6" width="26" height="38" rx="4" fill="#fbfaf6" stroke="#b9bfca"/><text x="51" y="30" font-size="15" font-weight="800" text-anchor="middle" fill="#1d2029">Q</text><text x="74" y="20" font-size="10" font-weight="800" fill="var(--ok)">진짜</text><text x="74" y="33" font-size="10" fill="var(--dim)">외친 사람 가져감</text><rect x="8" y="54" width="26" height="38" rx="4" fill="#fbfaf6" stroke="#b9bfca"/><text x="21" y="78" font-size="15" font-weight="800" text-anchor="middle" fill="#1d2029">Q</text><rect x="38" y="54" width="26" height="38" rx="4" fill="#fbfaf6" stroke="#b9bfca"/><text x="51" y="78" font-size="15" font-weight="800" text-anchor="middle" fill="#c8283f">K</text><text x="74" y="68" font-size="10" font-weight="800" fill="var(--danger)">거짓</text><text x="74" y="81" font-size="10" fill="var(--dim)">낸 사람 가져감</text></svg><div><b>맞혔을 때와 틀렸을 때</b><p>뒤집은 카드가 모두 주장한 숫자면 "진짜였어!"로 외친 사람이 바닥을 가져가요. 하나라도 다르면 "들켰다!"로 낸 사람이 바닥을 가져가요.</p></div></li>
-      <li><svg viewBox="0 0 160 96" aria-hidden="true"><circle cx="26" cy="48" r="13" fill="var(--surface)" stroke="var(--line)" stroke-width="1.5"/><text x="26" y="52" font-size="11" font-weight="800" text-anchor="middle" fill="var(--ink)">나</text><circle cx="80" cy="20" r="13" fill="var(--surface)" stroke="var(--p2)" stroke-width="2.5"/><text x="80" y="24" font-size="11" font-weight="800" text-anchor="middle" fill="var(--ink)">지은</text><circle cx="134" cy="48" r="13" fill="var(--surface)" stroke="var(--p1)" stroke-width="2.5"/><text x="134" y="52" font-size="11" font-weight="800" text-anchor="middle" fill="var(--ink)">현우</text><rect x="60" y="62" width="40" height="18" rx="9" fill="var(--ink)"/><text x="80" y="75" font-size="10" font-weight="800" text-anchor="middle" fill="var(--bg)">바닥</text><path d="M72 36 L76 44" stroke="var(--p2)" stroke-width="1.5" fill="none" stroke-dasharray="2 2"/><path d="M92 26 Q110 30 120 36" stroke="var(--p1)" stroke-width="1.8" fill="none" marker-end="url(#arr)"/><text x="80" y="92" font-size="10" text-anchor="middle" fill="var(--dim)">낸 사람 다음 자리가 차례</text><defs><marker id="arr" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L6 3L0 6z" fill="var(--p1)"/></marker></defs></svg><div><b>바닥 가져가기와 차례</b><p>누가 바닥을 가져가든 차례 순서는 그대로예요. 방금 낸 사람 다음 자리가 이어서 내요. 손에 같은 숫자 4장이 모이면 자동으로 치워져요.</p></div></li>
-      <li><svg viewBox="0 0 160 96" aria-hidden="true"><rect x="14" y="30" width="26" height="38" rx="4" fill="#fbfaf6" stroke="#b9bfca" transform="rotate(0 27 49)"/><text x="27" y="54" font-size="15" font-weight="800" text-anchor="middle" fill="#1d2029">7</text><g transform="translate(0 -10)"><rect x="44" y="30" width="26" height="38" rx="4" fill="#fbfaf6" stroke="#b9bfca" transform="rotate(-4 57 49)"/><text x="57" y="54" font-size="15" font-weight="800" text-anchor="middle" fill="#c8283f">K</text><rect x="74" y="30" width="26" height="38" rx="4" fill="#fbfaf6" stroke="#b9bfca" transform="rotate(4 87 49)"/><text x="87" y="54" font-size="15" font-weight="800" text-anchor="middle" fill="#1d2029">3</text></g><rect x="8" y="18" width="30" height="50" rx="5" fill="none" stroke="var(--p1)" stroke-width="2" stroke-dasharray="3 2"/><text x="122" y="52" font-size="11" font-weight="800" text-anchor="middle" fill="var(--p1)">미리 선택</text><text x="122" y="68" font-size="11" text-anchor="middle" fill="var(--dim)">내 차례에 내기</text></svg><div><b>미리 선택</b><p>다른 사람이 낼 때 내 카드를 1~4장 미리 골라 둘 수 있어요. 내 차례가 와야 "내기"를 눌러 실제로 내요.</p></div></li>
-      </ol>
-      <div class="note"><b>끝나는 조건.</b> 누구든 손패가 0장이 되면 판이 끝나요. 마지막 장을 낸 사람은 외침 기회가 지난 뒤 끝나요. 그 장이 거짓이었으면 바닥을 가져가고 판은 계속돼요.</div>
+      <div class="howto">
+        <div class="howto-top"><b id="howtoStep">1 / 6</b></div>
+        <svg id="howtoBoard" viewBox="0 0 284 224" aria-hidden="true"></svg>
+        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
+        <div class="howto-dots" id="howtoDots"></div>
+        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
+      </div>
     </details>
   </aside>
 </div>
@@ -895,6 +902,148 @@ $('startBtn').onclick = () => Setup.leave(newGame);
 $('countSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v) return; nPlayers = v; store.set('players', v); renderSetup(); };
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); renderSetup(); };
 addEventListener('resize', () => { if (started) renderHand(); });
+
+// how to play: a short looping walkthrough on a mini table, using the rules as the game plays them
+const howto = (() => {
+  const help = document.getElementById('help'), hsvg = document.getElementById('howtoBoard');
+  const dots = document.getElementById('howtoDots');
+  const ns = 'http://www.w3.org/2000/svg';
+  const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+  const CARDW = 30, CARDH = 42, HAND_Y = 146, LIFT = 10;
+  const SLOT5 = [55, 91, 127, 163, 199], SLOT3 = [91, 127, 163];   // hand slots for 5 and 3 cards
+  const PILE = [127, 66], SEAT1 = [30, 48], ME = [222, 100];        // pile centre; where 민수 or I take the pile
+  const RANK = { a: 'K', b: 'Q', c: '7', d: 'Q', e: '3' };          // the hand used in the walkthrough
+  // hand(keys, lift, ring): cards in order; lift = selected (raised); ring = the rank to play now
+  const hand = (keys, lift = '', ring = '') => {
+    const xs = keys.length === 5 ? SLOT5 : SLOT3;
+    return [...keys].map((k, i) => ({ k, x: xs[i], y: HAND_Y - (lift.includes(k) ? LIFT : 0), r: RANK[k], w: ring.includes(k) }));
+  };
+  const back = (k, x = PILE[0], y = PILE[1]) => ({ k, x, y, back: 1 });
+  const face = (k, r, red, [x, y] = PILE) => ({ k, x, y, r, red: red ? 1 : 0 });
+  const quad = dim => [0, 1, 2, 3].map(i => ({ ...back('q' + i, 20 + i * 10, 48), dim: dim ? 1 : 0 }));
+  const steps = [
+    { t: '이번 차례의 숫자', x: '차례마다 "낼 숫자"가 정해져요. A, 2 … K 순서로 오르고 K 다음은 A예요. 그 숫자 카드를 내는 게 기본이지만, 없어도 다른 카드를 뒷면으로 낼 수 있어요.',
+      f: [
+        { c: '위의 "낼 숫자"가 이번 차례의 숫자예요. 지금은 Q', b: 'Q', cards: hand('abcde') },
+        { c: '그 숫자 카드에 파란 테두리가 생겨요', b: 'Q', cards: hand('abcde', '', 'bd') },
+        { c: '한 차례가 끝나면 다음 숫자로: Q 다음은 K', b: 'K', cards: hand('abcde', '', 'a') },
+        { c: 'K 다음은 A예요. A부터 K까지 계속 돌아요', b: 'A', cards: hand('abcde') },
+      ] },
+    { t: '카드 고르기', x: '내 차례에 손패의 카드를 탭해 1~4장을 골라요. 고른 카드는 위로 올라가요. 다시 탭하면 선택이 풀려요. 숫자가 달라도 고를 수 있어요.',
+      f: [
+        { c: '손패의 카드를 탭하면 골라요. 지금은 Q 한 장을 탭', b: 'Q', cards: hand('abcde', '', 'bd'), tap: 'b' },
+        { c: '고른 카드가 위로 올라가 선택돼요', b: 'Q', cards: hand('abcde', 'b', 'bd'), btn: '1장 내기' },
+        { c: '같은 숫자를 한 장 더 탭해 두 장 고를 수 있어요 (최대 4장)', b: 'Q', cards: hand('abcde', 'bd', 'bd'), btn: '2장 내기', tap: 'd' },
+        { c: '다시 탭하면 선택이 풀려요', b: 'Q', cards: hand('abcde', 'b', 'bd'), btn: '1장 내기', tap: 'd' },
+      ] },
+    { t: '뒷면으로 내기', x: '"2장 내기"를 누르면 고른 카드가 뒷면으로 바닥에 놓여요. 다른 사람은 실제 숫자를 볼 수 없어요. 그다음 사람 차례로 넘어가요.',
+      f: [
+        { c: '고른 카드로 "2장 내기"를 눌러요', b: 'Q', cards: hand('abcde', 'bd', 'bd'), btn: '2장 내기', tap: 'btn' },
+        { c: '고른 카드가 뒷면으로 바닥에 놓여요. 다음 숫자는 K', b: 'K', cards: [...hand('ace'), back('b'), back('d')] },
+        { c: '이제 민수 차례예요', b: 'K', cards: [...hand('ace'), back('b'), back('d')], turn: 1 },
+      ] },
+    { t: '거짓말!이라고 외치기', x: '다른 사람이 낸 뒤 잠깐 "거짓말!" 버튼이 떠요. 버튼이 떠 있는 동안 누르면 낸 카드를 모두 뒤집어요.',
+      f: [
+        { c: '민수가 Q 세 장을 뒷면으로 냈어요', b: 'K', cards: [back('p1'), back('p2'), back('p3')], turn: 1 },
+        { c: '잠깐 뜨는 "거짓말!" 버튼을 탭', b: 'K', cards: [back('p1'), back('p2'), back('p3')], btn: '거짓말!', danger: 1, tap: 'btn' },
+        { c: '낸 카드를 모두 뒤집어요. K가 섞여 있어요', b: 'K', cards: [face('p1', 'Q'), face('p2', 'K', 1), face('p3', 'Q')] },
+        { c: '거짓이었으니 낸 민수가 바닥을 가져가요', cards: [face('p1', 'Q', 0, SEAT1), face('p2', 'K', 1, SEAT1), face('p3', 'Q', 0, SEAT1)] },
+      ] },
+    { t: '맞혔을 때와 틀렸을 때', x: '뒤집은 카드가 모두 주장한 숫자면 "진짜였어!"로 외친 사람이 바닥을 가져가요. 하나라도 다르면 "들켰다!"로 낸 사람이 바닥을 가져가요.',
+      f: [
+        { c: '민수가 Q 두 장을 뒷면으로 냈어요. "거짓말!"을 외쳐요', b: 'K', cards: [back('p1'), back('p2')], btn: '거짓말!', danger: 1, tap: 'btn' },
+        { c: '뒤집은 카드가 모두 Q예요', b: 'K', cards: [face('p1', 'Q'), face('p2', 'Q')] },
+        { c: '"진짜였어!" 외친 사람이 바닥을 가져가요', b: 'K', cards: [face('p1', 'Q'), face('p2', 'Q')], v: ['진짜였어!', 'ok'] },
+        { c: '외친 나에게 바닥이 옮겨가요', cards: [face('p1', 'Q', 0, ME), face('p2', 'Q', 0, ME)] },
+        { c: '이번엔 Q와 K가 섞였어요. 외치면 "들켰다!"', b: 'K', cards: [face('p3', 'Q'), face('p4', 'K', 1)], v: ['들켰다!', 'bad'] },
+        { c: '거짓이었으니 낸 민수가 바닥을 가져가요', cards: [face('p3', 'Q', 0, SEAT1), face('p4', 'K', 1, SEAT1)] },
+      ] },
+    { t: '차례와 끝나는 조건', x: '바닥을 가져가도 차례 순서는 그대로예요. 낸 사람 다음 자리가 이어서 내요. 바닥을 가져간 사람의 손에 같은 숫자 4장이 모이면 치워져요. 누구든 손패가 0장이 되면 판이 끝나요.',
+      f: [
+        { c: '민수가 바닥을 가져가 손에 Q가 네 장 모였어요', cards: quad(false) },
+        { c: '같은 숫자 4장은 손에서 치워져 게임에서 빠져요', cards: quad(true) },
+        { c: '차례는 그대로예요. 낸 민수 다음 자리인 지은이 내요', cards: [], turn: 2 },
+        { c: '누구든 손패가 0장이 되면 판이 끝나요', cards: [] },
+      ] },
+  ];
+  let si = 0, fi = 0, timer = null, playing = true;
+  steps.forEach(() => dots.appendChild(document.createElement('i')));
+  const avatar = (cx, cy, name, on) => {
+    el('circle', { cx, cy, r: 20, fill: 'var(--surface)', stroke: on ? 'var(--ink)' : 'var(--line)', 'stroke-width': on ? 2.5 : 1.5 });
+    el('text', { x: cx, y: cy + 4, 'font-size': 10, 'font-weight': 800, 'text-anchor': 'middle', fill: 'var(--ink)' }).textContent = name;
+  };
+  // draw one frame; when prev (a Map of card key -> spot) is given, cards that stay glide from their old spot
+  function draw(fr, prev) {
+    document.getElementById('howtoCap').textContent = fr.c;
+    hsvg.textContent = '';
+    avatar(40, 24, '민수', fr.turn === 1);
+    avatar(222, 24, '지은', fr.turn === 2);
+    avatar(256, 170, '나', false);
+    if (fr.b) {
+      el('rect', { x: 92, y: 6, width: 100, height: 28, rx: 14, fill: 'var(--surface)', stroke: 'var(--line)', 'stroke-width': 1.5 });
+      el('text', { x: 112, y: 25, 'font-size': 11, 'font-weight': 700, 'text-anchor': 'middle', fill: 'var(--dim)' }).textContent = '낼 숫자';
+      el('text', { x: 160, y: 26, 'font-size': 15, 'font-weight': 900, 'text-anchor': 'middle', fill: 'var(--ink)' }).textContent = fr.b;
+    }
+    const made = new Map();
+    for (const c of fr.cards) {
+      const g = el('g', { class: 'hk' + (c.dim ? ' dim' : '') });
+      g.style.transform = `translate(${c.x}px,${c.y}px)`;
+      if (c.back) el('rect', { width: CARDW, height: CARDH, rx: 4, fill: '#24406d', stroke: '#8fa6cc' }, g);
+      else {
+        el('rect', { width: CARDW, height: CARDH, rx: 4, fill: '#fbfaf6', stroke: c.w ? 'var(--p1)' : '#b9bfca', 'stroke-width': c.w ? 2.5 : 1 }, g);
+        el('text', { x: CARDW / 2, y: CARDH / 2 + 5, 'font-size': 15, 'font-weight': 800, 'text-anchor': 'middle', fill: c.red ? '#c8283f' : '#1d2029' }, g).textContent = c.r;
+      }
+      made.set(c.k, { g, x: c.x, y: c.y });
+    }
+    if (prev) {
+      for (const [k, o] of made) if (prev.has(k)) { const p = prev.get(k); o.g.style.transition = 'none'; o.g.style.transform = `translate(${p.x}px,${p.y}px)`; }
+      hsvg.getBoundingClientRect();
+      for (const [k, o] of made) if (prev.has(k)) { o.g.style.transition = ''; o.g.style.transform = `translate(${o.x}px,${o.y}px)`; }
+    }
+    if (fr.btn) {
+      el('rect', { x: 86, y: 194, width: 112, height: 24, rx: 12, fill: fr.danger ? 'var(--danger)' : 'var(--ink)' });
+      el('text', { x: 142, y: 210, 'font-size': 12, 'font-weight': 800, 'text-anchor': 'middle', fill: fr.danger ? '#fff' : 'var(--bg)' }).textContent = fr.btn;
+    }
+    if (fr.tap) {
+      const t = fr.tap === 'btn' ? { x: 142, y: 206 } : (() => { const q = fr.cards.find(c => c.k === fr.tap); return { x: q.x + CARDW / 2, y: q.y + CARDH / 2 }; })();
+      el('circle', { cx: t.x, cy: t.y, r: 16, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5, opacity: .7 });
+      el('circle', { cx: t.x, cy: t.y, r: 5, fill: 'var(--ink)', opacity: .7 });
+    }
+    if (fr.v) el('text', { x: 142, y: 146, 'font-size': 15, 'font-weight': 900, 'text-anchor': 'middle', fill: fr.v[1] === 'ok' ? 'var(--ok)' : 'var(--danger)' }).textContent = fr.v[0];
+  }
+  const spots = fr => new Map(fr.cards.map(c => [c.k, { x: c.x, y: c.y }]));
+  function show() {
+    const st = steps[si];
+    document.getElementById('howtoStep').textContent = `${si + 1} / ${steps.length}`;
+    document.getElementById('howtoTitle').textContent = st.t;
+    document.getElementById('howtoText').textContent = st.x;
+    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === si));
+    document.getElementById('howtoPrev').disabled = si === 0;
+    document.getElementById('howtoNext').textContent = si === steps.length - 1 ? '시작하기' : '다음';
+    fi = 0; draw(st.f[0], null); arm();
+  }
+  // move one frame on; the cards glide from where they were in the previous frame
+  function go() {
+    const prev = spots(steps[si].f[fi]);
+    fi = (fi + 1) % steps[si].f.length;
+    draw(steps[si].f[fi], fi === 0 ? null : prev);
+  }
+  function arm() {
+    clearInterval(timer); timer = null;
+    if (playing) timer = setInterval(go, 1600);
+    document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
+  }
+  document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
+  // a tap on the mini table steps one frame and pauses, so each frame can be read
+  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
+  // the walkthrough runs only while the 게임 방법 panel is open
+  help.addEventListener('toggle', () => {
+    if (help.open) { si = 0; show(); return; }
+    clearInterval(timer); timer = null;
+  });
+  document.getElementById('howtoPrev').addEventListener('click', () => { if (si > 0) { si--; show(); } });
+  document.getElementById('howtoNext').addEventListener('click', () => { if (si < steps.length - 1) { si++; show(); } else help.open = false; });
+})();
 
 $('avBot').innerHTML = avatarSVG('human');
 buildDefs();

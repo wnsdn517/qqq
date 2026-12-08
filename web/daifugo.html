@@ -88,6 +88,19 @@ body.setup .seats, body.setup #hand { display: none; }
 /* tap targets: the status-line buttons and the per-page controls are at least 44px tall on phones */
 #statusBtns .btn, .status .btn, .hand-tools .btn { min-height: 44px; }
 @media (max-width: 560px) { header .hbtn.hbtn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; } }
+/* how to play: looping card walkthrough inside the 게임 방법 panel */
+.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
+.howto svg { width: 100%; height: auto; display: block; background: var(--surface-2); border-radius: var(--r-lg); }
+.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
+.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
+.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
+#howtoBoard { cursor: pointer; }
+.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
+.howto-dots { display: flex; gap: 6px; justify-content: center; }
+.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
+.howto-dots i.on { width: 20px; background: var(--ink); }
+.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
+.hcard { transition: transform .45s cubic-bezier(.2,.8,.2,1), opacity .3s; }
 </style>
 </head>
 <body class="setup fit" style="--vt-icon: icon-daifugo; --vt-title: title-daifugo">
@@ -137,7 +150,14 @@ body.setup .seats, body.setup #hand { display: none; }
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help"><summary>게임 방법</summary>
+    <details class="panel help" id="help"><summary>게임 방법</summary>
+      <div class="howto">
+        <div class="howto-top"><b id="howtoStep">1 / 7</b></div>
+        <svg id="howtoBoard" viewBox="0 0 284 236" aria-hidden="true"></svg>
+        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
+        <div class="howto-dots" id="howtoDots"></div>
+        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
+      </div>
       <div class="hw-grid">
         <figure class="hw"><svg viewBox="0 0 240 130" role="img" aria-label="카드 강약">
           <text x="14" y="34">3</text><text x="31.5" y="34">4</text><text x="49" y="34">5</text><text x="66.5" y="34">6</text><text x="84" y="34">7</text><text x="101.5" y="34">8</text><text x="119" y="34">9</text><text x="136.5" y="34">10</text><text x="154" y="34">J</text><text x="171.5" y="34">Q</text><text x="189" y="34">K</text><text x="206.5" y="34">A</text><text x="224" y="34">2</text>
@@ -967,6 +987,139 @@ function askNew() {
   addBtn('취소', () => { asking = false; renderAll(); });
   addBtn('새 게임', () => { asking = false; newGame(); }, true);
 }
+
+// ---------- how to play: looping card walkthrough (ids are shared with the verification harness) ----------
+(() => {
+  const help = document.getElementById('help'), hsvg = document.getElementById('howtoBoard');
+  const ns = 'http://www.w3.org/2000/svg';
+  const RK = ['3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A', '2'], SY = ['♠', '♥', '♦', '♣'], JK = 52;
+  const cd = (r, s) => RK.indexOf(r) + 13 * s;   // same ids as the game: rank index + 13 * suit (0 spade, 1 heart, 2 diamond, 3 club)
+  const CW = 34, CH = 48, HY = 180, PY = 76, MID = 142;
+  const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+  const cards = new Map();   // id -> <g>, kept within a step so a card glides from its old spot
+  function card(id) {
+    if (cards.has(id)) return cards.get(id);
+    const g = el('g', { class: 'hcard' }), isJ = id === JK, s = Math.floor(id / 13);
+    const ink = isJ ? '#6d3fb0' : (s === 1 || s === 2) ? '#c0392b' : '#1d2330';
+    el('rect', { x: 0, y: 0, width: CW, height: CH, rx: 5, fill: '#fdfcf7', stroke: '#8a8f99', 'stroke-width': 1.2 }, g);
+    el('text', { x: 4, y: 13, 'font-size': 11, 'font-weight': 700, fill: ink }, g).textContent = isJ ? 'JK' : RK[id % 13];
+    el('text', { x: CW / 2, y: CH - 10, 'text-anchor': 'middle', 'font-size': isJ ? 12 : 16, fill: ink }, g).textContent = isJ ? '★' : SY[s];
+    cards.set(id, g); return g;
+  }
+  // h = my hand, p = cards on the pile, sel = lifted, no = not playable now (dimmed), s = status, b = button, off = button disabled
+  const H1 = [cd('3', 0), cd('8', 0), cd('K', 1), cd('2', 3), JK];
+  const H2 = [cd('3', 0), cd('3', 2), cd('7', 2), cd('7', 3), cd('K', 1), cd('A', 0)];
+  const H3 = [cd('6', 2), cd('6', 3), cd('9', 3), cd('A', 0)];
+  const J3 = [cd('J', 1), cd('J', 0)];
+  const H4 = [cd('4', 1), cd('5', 1), cd('6', 1), cd('8', 3), cd('J', 3)];
+  const H5 = [cd('9', 1), cd('9', 2), cd('J', 0), cd('J', 3), cd('K', 1), cd('K', 2)];
+  const N9 = [cd('9', 0), cd('9', 1), cd('9', 2), cd('9', 3)];
+  const R7 = [cd('3', 0), cd('6', 3), cd('9', 1), cd('J', 0), cd('K', 3)];
+  const G7 = [cd('2', 1), cd('A', 2)];
+  const steps = [
+    { t: '목표와 카드 순서', x: '손패를 먼저 모두 내면 1등이에요. 카드는 3이 가장 약하고 2가 가장 강하며, 조커가 최강이에요.', f: [
+      { c: '카드는 3이 가장 약하고 2가 가장 강해요', h: H1 },
+      { c: '조커는 한 장으로도 낼 수 있는 가장 강한 카드예요', h: H1, sel: [JK] },
+      { c: '내면서 손패를 줄이고, 먼저 모두 내는 사람이 1등이에요', h: [cd('K', 1), cd('2', 3), JK] },
+    ] },
+    { t: '내기', x: '내 차례에는 카드를 눌러 고르고 내기를 눌러요. 같은 숫자끼리 1~4장을 한 번에 낼 수 있어요.', f: [
+      { c: '첫 판은 다이아 3을 가진 사람이 먼저 내요', h: H2, s: '내 차례 (선)' },
+      { c: '숫자가 다르면 함께 낼 수 없어 내기가 흐려요', h: H2, sel: [cd('7', 2), cd('K', 1)], s: '내 차례 (선)', b: '2장 내기', off: 1 },
+      { c: '같은 숫자 두 장을 고르고 내기를 눌러요', h: H2, sel: [cd('3', 0), cd('3', 2)], s: '내 차례 (선)', b: '2장 내기' },
+      { c: '바닥에 나가고, 다음 사람 차례로 넘어가요', h: [cd('7', 2), cd('7', 3), cd('K', 1), cd('A', 0)], p: [cd('3', 0), cd('3', 2)], s: '다음 사람 차례' },
+    ] },
+    { t: '같은 장수로 이기기', x: '바닥 카드와 같은 장수로 더 강한 카드를 내야 이겨요. 낼 수 없으면 패스해요.', f: [
+      { c: '같은 장수의 더 강한 쌍이 없으면 패스해요', h: H3, p: J3, no: H3, s: '내 차례', b: '패스' },
+      { c: 'K 쌍은 J 쌍보다 강해서 낼 수 있어요', h: [...H3, cd('K', 2), cd('K', 3)], p: J3, sel: [cd('K', 2), cd('K', 3)], no: H3, s: '내 차례', b: '2장 내기' },
+      { c: '바닥이 K 쌍으로 바뀌고, 낮은 쌍과 한 장은 흐려요', h: H3, p: [cd('K', 2), cd('K', 3)], no: H3, s: '다음 사람 차례' },
+      { c: '모두 패스하면 바닥이 치워지고, 마지막으로 낸 사람이 다시 선이에요', h: H3, s: '내 차례 (선)' },
+    ] },
+    { t: '계단과 8끊기', x: '같은 무늬로 숫자가 이어진 3장 이상은 계단이에요. 8이 들어 있으면 8끊기로 바닥이 바로 치워져요.', f: [
+      { c: '같은 무늬로 숫자가 이어진 3장은 계단이에요', h: H4, sel: [cd('4', 1), cd('5', 1), cd('6', 1)], s: '내 차례 (선)', b: '3장 내기' },
+      { c: '이 계단은 같은 장수의 더 높은 계단으로만 이길 수 있어요', h: [cd('8', 3), cd('J', 3)], p: [cd('4', 1), cd('5', 1), cd('6', 1)], s: '다음 사람 차례' },
+      { c: '다른 사람이 모두 패스해서 바닥이 치워졌어요. 다시 내 차례예요', h: [cd('8', 3), cd('J', 3)], s: '내 차례 (선)' },
+      { c: '8 한 장을 골라 내요', h: [cd('8', 3), cd('J', 3)], sel: [cd('8', 3)], s: '내 차례 (선)', b: '1장 내기' },
+      { c: '8끊기: 바닥이 바로 치워져요', h: [cd('J', 3)], p: [cd('8', 3)], s: '8끊기!' },
+      { c: '8을 낸 사람이 다시 선이에요', h: [cd('J', 3)], s: '내 차례 (선)' },
+    ] },
+    { t: '묶기', x: '바닥 쌍과 무늬가 겹치는 쌍을 내면 묶기가 걸려요. 바닥이 치워질 때까지 묶인 무늬가 들어간 카드만 낼 수 있어요.', f: [
+      { c: '5♥5♠ 다음에 ♥가 겹치는 9 쌍을 내요', h: H5, p: [cd('5', 1), cd('5', 0)], sel: [cd('9', 1), cd('9', 2)], s: '내 차례', b: '2장 내기' },
+      { c: '묶기가 걸리면 ♥가 들어간 카드만 낼 수 있어요', h: [cd('J', 0), cd('J', 3), cd('K', 1), cd('K', 2)], p: [cd('9', 1), cd('9', 2)], no: [cd('J', 0), cd('J', 3)], s: '묶기 ♥' },
+      { c: 'K♥K♦에는 ♥가 있어서 낼 수 있어요', h: [cd('J', 0), cd('J', 3), cd('K', 1), cd('K', 2)], p: [cd('9', 1), cd('9', 2)], sel: [cd('K', 1), cd('K', 2)], no: [cd('J', 0), cd('J', 3)], s: '묶기 ♥', b: '2장 내기' },
+      { c: '바닥이 치워질 때까지 묶기가 이어져요', h: [cd('J', 0), cd('J', 3)], p: [cd('K', 1), cd('K', 2)], no: [cd('J', 0), cd('J', 3)], s: '묶기 ♥' },
+    ] },
+    { t: '혁명', x: '같은 숫자 4장(또는 5장 이상의 계단)을 내면 혁명! 강약이 뒤집히고, 다시 혁명이 나올 때까지 유지돼요.', f: [
+      { c: '같은 숫자 4장을 내면 혁명이에요', h: [...N9, cd('K', 0)], sel: N9, s: '내 차례 (선)', b: '4장 내기' },
+      { c: '강약이 뒤집혀서 3이 가장 강하고 2가 가장 약해요', h: [cd('K', 0)], p: N9, s: '혁명!' },
+      { c: '다시 혁명이 나올 때까지 뒤집힌 강약이 유지돼요', h: [cd('K', 0)], p: N9, s: '혁명 중' },
+    ] },
+    { t: '2판부터 카드 교환', x: '2판부터는 시작 전에 카드를 바꿔요. 꼴찌가 가장 강한 2장을 1등에게 주면, 1등은 2장을 돌려줘요.', f: [
+      { c: '2판부터는 시작 전에 카드를 바꿔요. 나는 1등이에요', h: R7, s: '카드 교환' },
+      { c: '꼴찌가 가장 강한 2장을 나에게 줘요', h: [...R7, ...G7], s: '카드 교환' },
+      { c: '약한 2장을 골라 돌려줘요', h: [...R7, ...G7], sel: [cd('3', 0), cd('6', 3)], s: '카드 교환', b: '카드 주기' },
+      { c: '교환이 끝나면 다음 판 선은 꼴찌예요', h: [cd('9', 1), cd('J', 0), cd('K', 3), ...G7], s: '교환 끝' },
+    ] },
+  ];
+  let step = 0, frame = 0, timer = null, playing = true;
+  const dots = document.getElementById('howtoDots');
+  steps.forEach(() => dots.appendChild(document.createElement('i')));
+  function layout(fr) {
+    const pos = new Map(), sel = fr.sel || [];
+    const put = (ids, y) => {
+      const n = ids.length, st = n > 1 ? Math.min(30, 200 / (n - 1)) : 0, x0 = MID - (st * (n - 1) + CW) / 2;
+      ids.forEach((id, i) => pos.set(id, { x: x0 + i * st, y: y - (sel.includes(id) ? 16 : 0) }));
+    };
+    put(fr.h || [], HY); put(fr.p || [], PY);
+    return pos;
+  }
+  function draw() {
+    const fr = steps[step].f[frame], pos = layout(fr);
+    document.getElementById('howtoCap').textContent = fr.c;
+    hsvg.querySelectorAll('.hx').forEach(e => e.remove());
+    for (const [id, p] of pos) { const g = card(id); g.style.transform = `translate(${p.x}px,${p.y}px)`; g.style.opacity = (fr.no || []).includes(id) ? 0.35 : 1; }
+    for (const [id, g] of cards) if (!pos.has(id)) g.style.opacity = 0;
+    if (fr.s) el('text', { class: 'hx', x: MID, y: 30, 'text-anchor': 'middle', 'font-size': 14, 'font-weight': 800, fill: 'var(--ink)' }).textContent = fr.s;
+    if (fr.b) {
+      const plain = fr.b === '패스' || fr.off;
+      el('rect', { class: 'hx', x: MID - 54, y: 136, width: 108, height: 24, rx: 12, fill: plain ? 'var(--surface-2)' : 'var(--p1)', stroke: plain ? 'var(--line)' : 'none', opacity: fr.off ? 0.5 : 1 });
+      el('text', { class: 'hx', x: MID, y: 152, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: plain ? 'var(--ink)' : '#fff' }).textContent = fr.b;
+    }
+  }
+  function reset() { hsvg.textContent = ''; cards.clear(); }
+  function show() {
+    const st = steps[step];
+    document.getElementById('howtoStep').textContent = `${step + 1} / ${steps.length}`;
+    document.getElementById('howtoTitle').textContent = st.t;
+    document.getElementById('howtoText').textContent = st.x;
+    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
+    document.getElementById('howtoPrev').disabled = step === 0;
+    document.getElementById('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
+    frame = 0; reset(); draw(); arm();
+  }
+  // next frame; a loop back to frame 0 starts from a clean board instead of gliding back
+  function go() {
+    frame = (frame + 1) % steps[step].f.length;
+    if (frame === 0) reset();
+    draw();
+  }
+  function arm() {
+    clearInterval(timer); timer = null;
+    if (playing) timer = setInterval(go, 1600);
+    document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
+  }
+  document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
+  // a tap on the mini board steps one frame and pauses, so each frame can be read
+  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
+  // the walkthrough runs only while the 게임 방법 panel is open
+  help.addEventListener('toggle', () => {
+    if (help.open) { step = 0; show(); return; }
+    clearInterval(timer); timer = null; try { localStorage.setItem('qqq-howto-seen', '1'); } catch (e) {}
+  });
+  document.getElementById('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
+  document.getElementById('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; });
+  let seen = false; try { seen = !!localStorage.getItem('qqq-howto-seen'); } catch (e) {}
+  if (!seen) help.open = true;
+})();
 
 $('newBtn').onclick = askNew;
 $('startBtn').onclick = () => Setup.leave(newGame);

@@ -57,6 +57,20 @@
   .tabs { min-height: 48px; }
 }
 @media (max-width: 340px) { .legend .lg { grid-template-columns: 1fr; } }
+/* how-to walkthrough inside the 게임 방법 panel */
+.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
+.howto svg { width: 100%; height: auto; display: block; background: var(--groove); border-radius: var(--r-lg); }
+#howtoBoard { cursor: pointer; }
+.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
+.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
+.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
+.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
+.howto-dots { display: flex; gap: 6px; justify-content: center; }
+.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
+.howto-dots i.on { width: 20px; background: var(--ink); }
+.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
+.qp { transition: transform .45s cubic-bezier(.2,.8,.2,1); }
+@media (prefers-reduced-motion: reduce) { .qp { transition: none; } }
 </style>
 </head>
 <body class="setup" style="--vt-icon: icon-quarto; --vt-title: title-quarto">
@@ -108,7 +122,14 @@
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help"><summary>게임 방법</summary>
+    <details class="panel help" id="help"><summary>게임 방법</summary>
+      <div class="howto">
+        <div class="howto-top"><b id="howtoStep">1 / 5</b></div>
+        <svg id="howtoBoard" viewBox="0 0 256 300" aria-hidden="true"></svg>
+        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
+        <div class="howto-dots" id="howtoDots"></div>
+        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
+      </div>
       <ol class="rules-txt">
         <li>조각 16개는 <b>키</b>(높음/낮음), <b>색</b>(검정/흰색), <b>모양</b>(둥근/각진), <b>속</b>(속 빈/꽉 찬) 네 가지 특성으로 나뉘어요.</li>
         <li>차례가 되면 상대가 준 조각을 빈 칸 하나에 놓고, 남은 조각 중 하나를 상대에게 줘요. 첫 수는 조각을 주기만 해요.</li>
@@ -705,6 +726,108 @@ svg.addEventListener('click', e => {
     }
     box.appendChild(row);
   }
+})();
+
+// ---------- how to play: short looping animations on a 4x4 mini board ----------
+// piece bits: 1 tall, 2 dark, 4 round, 8 hollow. A frame: b = {cell: piece}, h = held piece (-1 none),
+// tap = cell the player taps, win = completed line. Pieces glide between frames.
+const howto = (() => {
+  const O = 12, C = 52, G = 8, S = C + G, HX = 128, HY = 279;
+  const help = $('help'), hsvg = $('howtoBoard');
+  const cxy = c => [O + (c & 3) * S + C / 2, O + (c >> 2) * S + C / 2];
+  const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+  const steps = [
+    {t:'조각 특성', x:'조각 16개는 키·색·모양·속 네 가지 특성으로 나뉘어요. 조각 하나는 특성 네 개를 모두 가져요.',
+     f:[{c:'높음 · 검정 · 둥근 · 속 빈 조각이에요', b:{0:15}, h:-1},
+        {c:'옆 칸에는 낮음 · 흰색 · 각진 · 꽉 찬 조각이 놓였어요', b:{0:15, 1:0}, h:-1}]},
+    {t:'주고 놓기', x:'첫 수는 상대에게 조각을 주기만 해요. 이후에는 받은 조각을 빈 칸에 놓고, 남은 조각 하나를 상대에게 줘요.',
+     f:[{c:'첫 수: 한쪽이 상대에게 조각 하나를 줘요', b:{}, h:-1},
+        {c:'받은 조각이 아래 칸에 나타나요', b:{}, h:7},
+        {c:'받은 조각을 빈 칸 하나에 놓아요', b:{}, h:7, tap:5},
+        {c:'놓은 조각은 보드에 남고, 남은 조각 하나를 상대에게 줘요', b:{5:7}, h:-1},
+        {c:'상대가 받은 조각을 다음 칸에 놓을 차례예요', b:{5:7}, h:9, tap:6},
+        {c:'이렇게 번갈아 놓고 주면서 진행해요', b:{5:7, 6:9}, h:-1}]},
+    {t:'한 줄 완성', x:'가로·세로·대각선 한 줄 네 칸이 채워졌을 때, 네 조각이 특성 하나라도 모두 같으면 그 조각을 놓은 사람이 이겨요.',
+     f:[{c:'검정 조각 세 개가 한 줄에 놓였고, 받은 조각을 마지막 칸에 놓을 차례예요', b:{0:3, 1:6, 2:10}, h:14},
+        {c:'받은 조각을 마지막 칸에 놓아요', b:{0:3, 1:6, 2:10}, h:14, tap:3},
+        {c:'네 조각 모두 검정: 퀴아토! 놓은 사람이 이겨요', b:{0:3, 1:6, 2:10, 3:14}, h:-1, win:[0, 1, 2, 3]}]},
+    {t:'특성 하나만 같아도', x:'네 조각이 키·색·모양·속 중 하나만 같아도 줄이 완성돼요. 하나도 같지 않으면 이기지 못해요.',
+     f:[{c:'둥근 조각 세 개가 한 줄에 놓였고, 받은 조각을 마지막 칸에 놓을 차례예요', b:{2:4, 6:12, 10:5}, h:13, tap:14},
+        {c:'네 조각 모두 둥근 모양: 퀴아토! 놓은 사람이 이겨요', b:{2:4, 6:12, 10:5, 14:13}, h:-1, win:[2, 6, 10, 14]}]},
+    {t:'변형: 2x2 한 줄', x:'변형을 켜면 2x2 정사각형 네 칸도 한 줄로 쳐요. 기본 규칙에서는 가로·세로·대각선만 줄이에요.',
+     f:[{c:'높은 조각 세 개가 2x2에 놓였고, 받은 조각을 마지막 칸에 놓을 차례예요', b:{0:1, 1:9, 4:5}, h:13, tap:5},
+        {c:'네 조각 모두 높음: 변형에서는 퀴아토!', b:{0:1, 1:9, 4:5, 5:13}, h:-1, win:[0, 1, 4, 5]}]},
+  ];
+  // where piece p sits in frame fr: a cell centre, the held slot, or nowhere
+  const spot = (fr, p) => {
+    for (const k in fr.b) if (fr.b[k] === p) return cxy(+k);
+    return fr.h === p ? [HX, HY] : null;
+  };
+  let step = 0, frame = 0, timer = null, playing = true;
+  const dots = $('howtoDots');
+  steps.forEach(() => dots.appendChild(document.createElement('i')));
+
+  // draw frame fr; pieces that were somewhere else in `from` are returned to glide into place
+  function draw(fr, from) {
+    hsvg.textContent = '';
+    $('howtoCap').textContent = fr.c || '';
+    for (let c = 0; c < 16; c++) {
+      const won = !!fr.win && fr.win.includes(c);
+      el('rect', { x: O + (c & 3) * S, y: O + (c >> 2) * S, width: C, height: C, rx: 8, fill: won ? 'var(--p1)' : 'var(--surface-2)', opacity: won ? .45 : 1 });
+    }
+    el('rect', { x: HX - 34, y: HY - 18, width: 68, height: 36, rx: 9, fill: 'var(--surface-2)' });
+    if (fr.tap !== undefined) {
+      const [x, y] = cxy(fr.tap);
+      el('circle', { cx: x, cy: y, r: 20, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5, opacity: .7 });
+      el('circle', { cx: x, cy: y, r: 5, fill: 'var(--ink)', opacity: .7 });
+    }
+    const ids = Object.values(fr.b);
+    if (fr.h >= 0) ids.push(fr.h);
+    const moved = [];
+    for (const p of ids) {
+      const to = spot(fr, p), pre = from && spot(from, p);
+      const start = pre || to;
+      const g = el('g', { class: 'qp' });
+      g.style.transition = 'none';
+      g.style.transform = `translate(${start[0]}px,${start[1]}px)`;
+      drawPiece(g, p, 0, 0, p === fr.h ? .62 : .72, pre ? '' : 'put');
+      if (pre && (pre[0] !== to[0] || pre[1] !== to[1])) moved.push([g, to]);
+    }
+    return moved;
+  }
+  // move to the next frame of the current step; pieces glide from the previous frame's spots
+  function go() {
+    const prev = steps[step].f[frame];
+    frame = (frame + 1) % steps[step].f.length;
+    const moved = draw(steps[step].f[frame], prev);
+    hsvg.getBoundingClientRect();
+    for (const [g, to] of moved) { g.style.transition = ''; g.style.transform = `translate(${to[0]}px,${to[1]}px)`; }
+  }
+  function show() {
+    const st = steps[step];
+    $('howtoStep').textContent = `${step + 1} / ${steps.length}`;
+    $('howtoTitle').textContent = st.t;
+    $('howtoText').textContent = st.x;
+    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
+    $('howtoPrev').disabled = step === 0;
+    $('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
+    frame = 0; draw(st.f[0], null); arm();
+  }
+  function arm() {
+    clearInterval(timer); timer = null;
+    if (playing) timer = setInterval(go, 2000);
+    $('howtoPlay').textContent = playing ? '멈춤' : '재생';
+  }
+  $('howtoPlay').onclick = () => { playing = !playing; arm(); };
+  // a tap on the mini board steps one frame and pauses, so each frame can be read
+  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
+  // the walkthrough runs only while the 게임 방법 panel is open
+  help.addEventListener('toggle', () => {
+    if (help.open) { step = 0; show(); return; }
+    clearInterval(timer); timer = null;
+  });
+  $('howtoPrev').onclick = () => { if (step > 0) { step--; show(); } };
+  $('howtoNext').onclick = () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; };
 })();
 
 addEventListener('keydown', e => {
