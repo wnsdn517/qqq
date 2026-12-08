@@ -66,7 +66,8 @@
 .op-chat .qchat-form{gap:8px}
 .op-chat .qchat-form input{min-height:46px;border-radius:999px;padding:0 18px;background:var(--surface);border:1px solid var(--line)}
 .op-chat .qchat-form input:focus{outline:0;border-color:var(--p1)}
-.op-chat .qchat-send{min-width:66px;min-height:46px;border-radius:999px;border:0;background:var(--p1);color:#fff}
+.op-chat .qchat-send{width:40px;min-width:40px;height:40px;min-height:40px;padding:0;border-radius:12px;border:0;background:var(--p1);color:#fff}
+.op-chat .qchat-send svg{width:16px;height:16px}
 .op-opp{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:var(--surface);flex:none}
 .op-av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:800;font-size:16px;flex:none;background:var(--dim)}
 .op-opp b{display:block;font-size:15px}
