@@ -29,6 +29,8 @@
 //   {t:'chat', m}                         room chat line m = {id, n, x, t} (display only, never game state)
 //   {t:'clock', gid, who, left}           host: side to move ('h' | 'g', 0 = none) and ms left on its turn clock
 //   {t:'timeout', gid, who}               host: the side to move ran out of time and forfeited the game
+//   {t:'resume-ask', gid}                 loser of a clock timeout asks the winner to continue the game
+//   {t:'resume-r', gid, ok}               winner's answer (ok false also closes a pending timeout on the other side)
 //   {t:'kick'}                            host: this guest timed out 3 times in this room session and is removed from the room
 //   {t:'seats', n, seat, [started]}       multi-seat rooms only (adapter.seats > 2): seat count, this guest's seat, game running
 //   {t:'kick', [m]}                       also: the message m is shown instead of the default
@@ -440,6 +442,7 @@
   }
   // 나가기: drop the room and show the lobby again (the panel stays open)
   function leave(msg) {
+    closePending(true);
     clearSession();
     teardown(); st = 'idle'; statusText = msg || '';
     A.enter(A.colors[0], true);   // back to the online setup card, not a dead board
@@ -609,7 +612,7 @@
   // host: the game starts (seats without a human are played by the AI)
   function startMulti() {
     if (!host || !multi || started || closed || !code) return;
-    started = true; gid++; who = []; undoAsk = -1; resignedGid = -1; resignedBy = '';
+    started = true; closePending(false); gid++; who = []; undoAsk = -1; resignedGid = -1; resignedBy = '';
     document.body.classList.remove('ol-over');
     for (let s = 1; s < seatsN; s++) if (!mconns[s]?.open) aiSeats.add(s);
     A.enter(myColor());
@@ -726,6 +729,8 @@
     if (d.t === 'bye') { forfeitWin(); leave('상대가 방을 나갔어요'); return; }
     if (d.t === 'clock') return onClock(d);
     if (d.t === 'timeout') return onTimeout(d);
+    if (d.t === 'resume-ask') return onResumeAsk(d);
+    if (d.t === 'resume-r') { if (d.gid === gid && pendingTO) { if (d.ok) resumeGame(); else closePending(false); } return; }
     if (d.t === 'kick') { if (!host) leave(d.m || KICK_MSG); return; }
     if (d.t === 'rl') { if (d.gid === gid && typeof d.k === 'string') A.onRelay?.(d.k, d.d); return; }
   }
@@ -736,11 +741,13 @@
   function markResigned(by, why, quiet) {
     const first = resignedGid !== gid;
     resignedGid = gid; resignedBy = by; document.body.classList.add('ol-over');
-    if (first && !quiet && !multi && A.moves) {
-      const ms = A.moves();
-      if (ms.length) { try { window.Records?.save({ game: A.id, mode: 'online', you: myColor(), result: by === 't' ? 'win' : 'loss', reason: why || 'online', moveCount: ms.length, moves: ms.slice(), durationSec: 0 }); } catch { } }
-    }
+    if (first && !quiet) saveResult(by, why);
     syncButtons();
+  }
+  function saveResult(by, why) {
+    if (multi || !A.moves) return;
+    const ms = A.moves();
+    if (ms.length) { try { window.Records?.save({ game: A.id, mode: 'online', you: myColor(), result: by === 't' ? 'win' : 'loss', reason: why || 'online', moveCount: ms.length, moves: ms.slice(), durationSec: 0 }); } catch { } }
   }
   // take back my last move (and their reply, if any): the game goes back to before my last move
   function undoPoint() {
@@ -1008,11 +1015,55 @@
   function timeout(who) {
     clk = null; clkKey = ''; view = null;
     tmo[who]++;
-    markResigned(loserBy(who), 'timeout');
+    endTimeout(loserBy(who));
     tx({ t: 'timeout', gid, who });
     A.notice?.(who === 'h' ? '시간 초과 · 패배' : '상대가 시간 초과로 졌어요 · 승리');
     if (who === 'g' && tmo.g >= TMO_MAX && !multi) return kick();
     saveSession(); syncButtons();
+  }
+  // A clock timeout ends the game but is saved only once it is final: the loser may ask the winner to continue.
+  // pendingTO = { gid, by } (by as markResigned names it on this page)
+  let pendingTO = null, resumeDlg = null;
+  function endTimeout(by) {
+    markResigned(by, 'timeout', true);
+    pendingTO = { gid, by };
+    if (by === 'm') askResume();
+  }
+  // the loser asks the winner to continue from the timed-out turn
+  function askResume() {
+    if (!conn?.open || !window.Fx?.ask) { closePending(true); return; }
+    resumeDlg = window.Fx.ask({ title: '시간 초과로 졌어요', body: '상대가 허락하면 이 판을 이어서 둘 수 있어요.', cancel: '넘어가기', ok: '이어하기 요청',
+      confirm: () => { resumeDlg = null; if (pendingTO) { tx({ t: 'resume-ask', gid }); A.notice?.('이어하기를 요청했어요 · 상대의 답을 기다리는 중'); } },
+      onCancel: () => { resumeDlg = null; closePending(true); } });
+    const end = resumeDlg.onclose; resumeDlg.onclose = () => { end?.(); if (resumeDlg) { resumeDlg = null; closePending(true); } };
+  }
+  // the winner gets the request
+  function onResumeAsk(d) {
+    if (d.gid !== gid || !pendingTO || pendingTO.by !== 't') { tx({ t: 'resume-r', gid: d.gid, ok: false }); return; }
+    const answer = ok => {
+      resumeDlg = null;
+      if (ok && pendingTO && pendingTO.gid === gid) { tx({ t: 'resume-r', gid, ok: true }); resumeGame(); }
+      else closePending(true);
+    };
+    if (window.Fx?.ask) {
+      resumeDlg = window.Fx.ask({ title: '상대가 이어하기를 요청했어요', body: '수락하면 시간 초과된 턴부터 판이 이어져요.', cancel: '거절', ok: '수락',
+        confirm: () => answer(true), onCancel: () => answer(false) });
+      const end = resumeDlg.onclose; resumeDlg.onclose = () => { end?.(); if (resumeDlg) answer(false); };
+    } else answer(confirm('상대가 이어하기를 요청했어요. 수락할까요?'));
+  }
+  // the game goes on: the turn clock restarts for the side to move (host sends a fresh clock on its next tick)
+  function resumeGame() {
+    pendingTO = null; resignedGid = -1; resignedBy = ''; clk = null; clkKey = ''; view = null;
+    document.body.classList.remove('ol-over');
+    saveSession(); syncButtons(); timerTick();
+    A.notice?.('이어서 둬요');
+  }
+  // the timeout is final: save the result, and tell the other side unless it already knows
+  function closePending(tell) {
+    const p = pendingTO; pendingTO = null;
+    if (!p) return;
+    if (tell && conn?.open && p.gid === gid) tx({ t: 'resume-r', gid, ok: false });
+    if (p.gid === gid) saveResult(p.by, 'timeout');
   }
   // host: remove the guest and reopen the room; the next guest starts a fresh game
   function kick(msg) {
@@ -1020,6 +1071,7 @@
     tx({ t: 'kick' });
     conn = null; pairTok = ''; wasPaired = false;
     setTimeout(() => { try { c?.close(); } catch { } }, 300);
+    closePending(false);
     gid++; wantRematch = theyRematch = false; who = []; undoAsk = -1; resignedGid = -1; resignedBy = '';
     document.body.classList.remove('ol-over');
     A.enter(myColor(), true);
@@ -1035,7 +1087,7 @@
   // guest: the host reports a timeout forfeit
   function onTimeout(d) {
     if (host || d.gid !== gid || isOver()) return;
-    markResigned(loserBy(d.who), 'timeout');
+    endTimeout(loserBy(d.who));
     A.notice?.(d.who === 'g' ? '시간 초과로 졌어요 · 패배' : '상대가 시간 초과로 졌어요 · 승리');
     saveSession(); syncButtons();
   }

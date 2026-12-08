@@ -373,13 +373,16 @@ function ripple(i, color, heavy) {
   ], { duration: heavy ? 520 : 380, easing: 'cubic-bezier(.2,.7,.3,1)' });
 }
 // a victim: a short shake, then it fades out
-function shakeFade(u) {
+function shakeFade(u, origin) {
   if (REDUCE()) { u.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' }); return; }
+  // the captured piece tips over toward the capturer, sinks into the board and fades (no side-to-side wobble)
+  if (origin) u.style.transformOrigin = `${origin[0]}px ${origin[1]}px`;
   u.animate([
-    { transform: 'translate(0px,0px)' }, { transform: 'translate(-3px,1px)' }, { transform: 'translate(3px,-1px)' },
-    { transform: 'translate(-2px,0px)' }, { transform: 'translate(0px,0px)' },
-  ], { duration: 200 });
-  u.animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.6)' }], { duration: 260, delay: 200, easing: 'ease-in', fill: 'forwards' });
+    { transform: 'translate(0px,0px) rotate(0deg) scale(1)', opacity: 1, offset: 0 },
+    { transform: 'translate(0px,-4px) rotate(-7deg) scale(1.05)', opacity: 1, offset: .22 },
+    { transform: 'translate(3px,6px) rotate(24deg) scale(.92)', opacity: .9, offset: .62 },
+    { transform: 'translate(5px,14px) rotate(44deg) scale(.6)', opacity: 0, offset: 1 },
+  ], { duration: 520, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'forwards' });
 }
 function pieceCenter(i) { const d = fl(i); return [(d & 7) * 60 + 30, (d >> 3) * 60 + 30]; }
 // promotion: the new piece pops in with a small overshoot
@@ -423,7 +426,7 @@ function render(anim) {
     if ((d & 7) === 0) el('text', { x: x + 4, y: y + 13, class: 'lab ' + (dark ? 'ld' : 'll') }).textContent = String(8 - (i >> 3));
     if ((d >> 3) === 7) el('text', { x: x + 56, y: y + 57, 'text-anchor': 'end', class: 'lab ' + (dark ? 'ld' : 'll') }).textContent = FILES[i & 7];
   }
-  if (anim && anim.cap) { shakeFade(pieceAt(anim.cap.sq, anim.cap.p, '')); ripple(anim.cap.sq, '#f5c451', true); }
+  if (anim && anim.cap) { shakeFade(pieceAt(anim.cap.sq, anim.cap.p, ''), pieceCenter(anim.cap.sq)); ripple(anim.cap.sq, '#f5c451', true); }
   for (let i = 0; i < 64; i++) {
     const p = S.st.b[i]; if (!p) continue;
     const u = pieceAt(i, p, '');
