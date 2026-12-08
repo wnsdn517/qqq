@@ -26,6 +26,8 @@
 .ring.b { stroke: #f3f4f6; } .ring.w { stroke: #15171c; }
 .ghost { stroke: rgb(0 0 0 / .25); stroke-width: .8; pointer-events: none; }
 .ghost.b { fill: rgb(21 23 28 / .45); } .ghost.w { fill: rgb(243 244 246 / .6); }
+#board { transition: transform .45s ease; }
+#board.rotated { transform: rotate(180deg); }
 .last { fill: var(--p2); pointer-events: none; }
 .winline { stroke: var(--p2); stroke-width: 4; stroke-linecap: round; opacity: .85; pointer-events: none; }
 .demos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin: 8px 0 4px; }
@@ -892,6 +894,7 @@ function drawBoard() {
   for (const [r, c] of STARS) el('circle', { cx: M + c * S, cy: M + r * S, r: 3, fill: 'var(--wood-line)' });
 }
 function render(anim) {
+  svg.classList.toggle('rotated', mode === 'local' && turn === -1);   // hot-seat: the board turns to the side to move
   drawBoard();
   for (let s = 0; s < NN; s++) {
     const v = board[s]; if (!v) continue;
@@ -960,7 +963,6 @@ function updateStatus() {
   const k = placed.length + 1;
   t.textContent = notice || `${whose} · ${k}번째 돌` + (need === 2 ? ' (1번째 돌 / 2번째 돌)' : ' (첫 수는 한 개)');
   if (ghost != null && isHumanTurn()) {
-    if (!notice) t.textContent += ' · 착수 또는 같은 칸 다시 탭';
     const g = ghost;
     addBtn(b, '착수', () => { if (ghost === g && g != null && place(g) && mode === 'online') Online.sent(g); }, true);
   }
@@ -971,7 +973,9 @@ function addBtn(parent, label, fn, primary) { const b = document.createElement('
 svg.addEventListener('click', e => {
   if (!isHumanTurn() || asking) return;
   const r = svg.getBoundingClientRect();
-  const c = Math.round((e.clientX - r.left) / r.width * 20 - 1), rr = Math.round((e.clientY - r.top) / r.height * 20 - 1);
+  let fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+  if (svg.classList.contains('rotated')) { fx = 1 - fx; fy = 1 - fy; }
+  const c = Math.round(fx * 20 - 1), rr = Math.round(fy * 20 - 1);
   if (c < 0 || c >= N || rr < 0 || rr >= N) return;
   const s = rr * N + c;
   if (board[s] !== 0) return;

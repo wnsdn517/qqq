@@ -20,6 +20,8 @@
 .disc.b { fill: var(--disc-b); } .disc.w { fill: var(--disc-w); }
 .shade { fill: #000; fill-opacity: .22; }
 .ghost { opacity: .45; pointer-events: none; }
+#board { transition: transform .45s ease; }
+#board.rotated { transform: rotate(180deg); }
 .ghost.b { fill: var(--disc-b); } .ghost.w { fill: var(--disc-w); }
 .last { fill: var(--p2); pointer-events: none; }
 .forbid { fill: none; stroke: var(--p2); stroke-width: 2.6; stroke-linecap: round; pointer-events: none; }
@@ -697,6 +699,7 @@ function drawBoard() {
   for (const [c, r] of [[3, 3], [3, 11], [11, 3], [11, 11], [7, 7]]) el('circle', { cx: P + c * S, cy: P + r * S, r: 3.5, fill: 'var(--wood-line)' });
 }
 function render(anim) {
+  svg.classList.toggle('rotated', mode === 'local' && turn === -1);   // hot-seat: the board turns to the side to move
   drawBoard();
   for (let i = 0; i < NN; i++) {
     const v = board[i]; if (!v) continue;
@@ -770,7 +773,7 @@ function updateStatus() {
   if (mode === 'online' && !window.Online?.connected) { t.textContent = window.Online?.status || '방을 만들거나 코드로 참가하세요'; return; }
   const whose = mode === 'online' ? (turn === humanColor ? '내 차례' : '상대 차례') : mode === 'ai' ? (turn === humanColor ? '내 차례' : 'AI 차례') : `${colorName(turn)} 차례`;
   if (ghost >= 0) {
-    t.textContent = notice || whose + ' · 같은 자리를 다시 누르면 착수';
+    t.textContent = notice || whose;
     const g = ghost; addBtn(b, '착수', () => { if (play(g) && mode === 'online') Online.sent(g); }, true);
   } else if (notice) {
     t.textContent = notice;
@@ -784,7 +787,8 @@ function addBtn(parent, label, fn, primary) { const b = document.createElement('
 svg.addEventListener('click', e => {
   if (!isHumanTurn() || asking) return;
   const r = svg.getBoundingClientRect();
-  const x = (e.clientX - r.left) / r.width * 480, y = (e.clientY - r.top) / r.height * 480;
+  let x = (e.clientX - r.left) / r.width * 480, y = (e.clientY - r.top) / r.height * 480;
+  if (svg.classList.contains('rotated')) { x = 480 - x; y = 480 - y; }
   const c = Math.round((x - P) / S), rr = Math.round((y - P) / S);
   if (c < 0 || c >= N || rr < 0 || rr >= N) return;
   const i = rr * N + c;
