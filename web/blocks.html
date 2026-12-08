@@ -150,7 +150,7 @@
 .bk-fb-ok:hover:not(:disabled) { background: #15803d; color: #fff; }   /* tray-ui */
 .bk-fb-ok:disabled { background: var(--surface-2); color: var(--dim); opacity: 1; }   /* tray-ui: illegal spot = flat grey */
 .bk-tray.off { opacity: .5; }
-.bk-piece { flex: 0 0 auto; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface); cursor: pointer; touch-action: manipulation; transition: background .12s, border-color .12s; }   /* tray-ui */
+.bk-piece { flex: 0 0 auto; display: grid; place-items: center; width: auto; min-width: 44px; height: 44px; padding: 0 8px !important; padding: 0; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface); cursor: pointer; touch-action: manipulation; transition: background .12s, border-color .12s; }   /* tray-ui */
 .bk-piece svg { display: block; }
 .bk-piece:not(:disabled):hover { border-color: var(--line-strong); background: var(--surface-2); }   /* tray-ui */
 .bk-piece.on { border-color: var(--p1); background: var(--p1-soft); box-shadow: 0 0 0 2px var(--p1); }   /* tray-ui: selected piece */
@@ -1176,14 +1176,11 @@ function shapeSvg(id, color, unit) {
   svg.setAttribute('viewBox', `0 0 ${w * u} ${h * u}`);
   svg.setAttribute('width', w * u); svg.setAttribute('height', h * u);
   svg.setAttribute('aria-hidden', 'true');
-  for (const [r, c] of cs) {
-    const rc = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-    // cells touch, so each piece reads as one shape (not a loose grid of squares)
-    rc.setAttribute('x', c * u); rc.setAttribute('y', r * u);
-    rc.setAttribute('width', u); rc.setAttribute('height', u); rc.setAttribute('rx', 1.5);
-    rc.setAttribute('fill', color);
-    svg.appendChild(rc);
-  }
+  // one path for the whole piece: touching cells fill as a single shape, with no seams or loose squares
+  const d = cs.map(([r, c]) => `M${c * u} ${r * u}h${u}v${u}h${-u}z`).join('');
+  const pa = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  pa.setAttribute('d', d); pa.setAttribute('fill', color);
+  svg.appendChild(pa);
   return svg;
 }
 // every piece of player p, grouped by size; used pieces are greyed. interactive: tap selects (tray only)
@@ -1226,7 +1223,7 @@ function renderTray() {
   const p = trayP(), can = isHuman(G.st.cur) && !G.busy && !G.over;
   $('trayHead').textContent = labelOf(p, G.mode) + ' · ' + leftText(G.st, p);
   $('trayWrap').style.setProperty('--c', PCOL[p]);   // tray-ui
-  box.appendChild(pieceGrid(G.st, p, { interactive: true, enabled: can, unit: 10 }));
+  box.appendChild(pieceGrid(G.st, p, { interactive: true, enabled: can, unit: 12 }));
   box.classList.toggle('off', !can);
 }
 // 상대 조각: the opponents' remaining pieces in a compact panel (toggled). 3-4 players get a tab per opponent.
