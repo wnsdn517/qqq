@@ -30,6 +30,10 @@
 //   {t:'clock', gid, who, left}           host: side to move ('h' | 'g', 0 = none) and ms left on its turn clock
 //   {t:'timeout', gid, who}               host: the side to move ran out of time and forfeited the game
 //   {t:'kick'}                            host: this guest timed out 3 times in this room session and is removed from the room
+//   {t:'seats', n, seat, [started]}       multi-seat rooms only (adapter.seats > 2): seat count, this guest's seat, game running
+//   {t:'kick', [m]}                       also: the message m is shown instead of the default
+// Multi-seat rooms (3-4 seats): the host keeps one link per guest seat and relays guest moves to the other guests
+// (star). The host starts the game (olStart); seats without a human play AI through adapter.aiPlay(colour, done).
 // A move that cannot be sent stays in the page's move list and goes out with the full sync on reconnect.
 (function () {
   const SELF_SRC = (document.currentScript && document.currentScript.src) || location.href;
@@ -67,6 +71,14 @@
   // The room is held for the first guest that joins (their tab token): a dropped
   // or reloading guest gets the seat back, nobody else can take it.
   let pairTok = '', wasPaired = false;
+  // Multi-seat rooms (seatsN > 2). seatsN: seats of this room (host: from adapter.seats; guest: from the host).
+  // host: mconns[seat] = guest link, seatTok[seat] = that guest's tab token, aiSeats = seats played by AI.
+  let seatsN = 2, multi = false, mySeat = 0, started = false, aiBusy = false;
+  let seatTok = [];
+  const aiSeats = new Set();
+  const mconns = [];
+  // the host's "link" in a multi-seat room: open while any guest is open, sends to all guests
+  const seatHub = { get open() { return mconns.some(c => c && c.open); }, send(o) { for (const c of mconns) if (c && c.open) { try { c.send(o); } catch { } } }, close() { } };
   // who made each move of the current game ('m' = me, 't' = them); used to pick the undo point
   let who = [];
   let undoAsk = -1, undoDlg = null, resignedGid = -1, resignedBy = '';
@@ -76,7 +88,7 @@
     if (!code || closed || !A || spec) return;
     try {
       sessionStorage.setItem(SKEY, JSON.stringify({ g: A.id, code, host, gid, first: firstSide, pair: pairTok, paired: wasPaired,
-        pub: isPublic, moves: A.moves(), who, res: resignedGid === gid ? resignedBy : '', t: Date.now() }));
+        pub: isPublic, moves: A.moves(), who, res: resignedGid === gid ? resignedBy : '', t: Date.now(), seats: seatsN, started }));
     } catch { }
   }
   function clearSession() { try { sessionStorage.removeItem(SKEY); } catch { } }
@@ -96,7 +108,10 @@
   const newCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
   const hostId = c => PREFIX + A.id + '-' + c;
   // firstSide 0 = the host holds colors[0] in game 1, 1 = the guest does.
-  const myColor = () => A.colors[((host ? 0 : 1) ^ firstSide ^ (gid & 1)) & 1];
+  // multi-seat: the colour a seat plays in game gid (rotates each game, host's seat 0 starts with colour 0)
+  const colourOf = s => (s + Math.max(gid, 1) - 1) % seatsN;
+  const seatOf = c => { for (let s = 0; s < seatsN; s++) if (colourOf(s) === c) return s; return -1; };
+  const myColor = () => multi ? A.colors[colourOf(mySeat)] : A.colors[((host ? 0 : 1) ^ firstSide ^ (gid & 1)) & 1];
   const resolveFirst = () => {
     firstSide = firstPref === 'guest' ? 1 : firstPref === 'random' ? (Math.random() < 0.5 ? 0 : 1) : 0;
   };
@@ -216,6 +231,7 @@
             <button type="button" data-f="random" aria-pressed="false">랜덤</button>
           </div>
         </div>
+        <button class="btn primary" id="olStart" hidden>게임 시작</button>
         <div class="ol-first-now" id="olFirstNow" hidden></div>
         <div class="ol-room-actions">
           <span class="ol-vis" id="olVis"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.8 12h16.4M12 3.5c2.4 2.4 3.6 5.3 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.3-3.6-8.5S9.6 5.9 12 3.5Z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span>공개</span></span>
@@ -310,6 +326,7 @@
     $('olCopy').onclick = copy;
     $('olShare').onclick = shareToChat;
     $('olLeave').onclick = () => { if (inGame()) return; tx({ t: 'bye' }); leave(''); };
+    $('olStart').onclick = startMulti;
     $('olPublic').onchange = () => { try { localStorage.setItem('qqq-online-public', $('olPublic').checked ? '1' : '0'); } catch { } };
     try { const p = localStorage.getItem('qqq-online-public'); if (p === '0') $('olPublic').checked = false; } catch { }
     try { const f = localStorage.getItem('qqq-online-first'); if (f === 'guest' || f === 'random' || f === 'host') firstPref = f; } catch { }
@@ -352,7 +369,9 @@
     $('olDot').hidden = !inRoom; $('olDot').className = 'ol-dot ' + st;
     panel.classList.toggle('is-waiting', inRoom && st === 'waiting');
     if (chatUi && chatUi.model && chatUi.model.bind) chatUi.model.bind(inRoom ? A.id + ':' + code : '');
-    if (window.OlPop) window.OlPop.setRoom(inRoom ? { code, connected: !!conn?.open, status: statusText, copy, shareChat: shareToChat } : null);
+    // invite buttons only while the room waits for an opponent (not during or after a game)
+    const invite = inRoom && st === 'waiting' && !(A.moves && A.moves().length);
+    if (window.OlPop) window.OlPop.setRoom(inRoom ? { code, connected: !!conn?.open, status: statusText, copy, shareChat: shareToChat, invite } : null);
     $('olState').className = 'ol-state' + (st === 'failed' || st === 'full' ? ' bad' : '');
     $('olMsg').textContent = statusText;
     const vis = $('olVis');
@@ -365,6 +384,8 @@
     if (fr) fr.hidden = !inRoom || !host || !!conn?.open;
     const lv = $('olLeave');
     if (lv) lv.hidden = inGame();
+    const go = $('olStart');
+    if (go) go.hidden = !(inRoom && host && multi && !started && seatHub.open);
     const fn = $('olFirstNow');
     if (fn) {
       const show = inRoom && !!conn?.open;
@@ -439,6 +460,8 @@
     spec = false; specSig = ''; clearInterval(specTimer);
     for (const sc of specs) { try { sc.close(); } catch { } }
     specs.clear();
+    for (const s of mconns) { try { s?.close(); } catch { } }
+    mconns.length = 0; seatTok = []; aiSeats.clear(); aiBusy = false; started = false; multi = false; seatsN = 2; mySeat = 0;
     try { c?.close(); } catch {}
     try { p?.destroy(); } catch {}
   }
@@ -446,6 +469,9 @@
   async function start(asHost, c, ses, watch) {
     teardown();
     host = asHost; code = c;
+    // multi-seat room: the host fixes the seat count now (a saved room keeps its own count)
+    seatsN = asHost ? (ses && ses.seats > 2 ? ses.seats : seatNow()) : 2;
+    multi = asHost && seatsN > 2; started = multi && !!(ses && ses.started);
     if (watch && !asHost) { spec = true; ses = null; document.body.classList.add('ol-spec'); }
     document.body.classList.add('online-mode');
     if (ses) { firstSide = ses.first ? 1 : 0; gid = ses.gid | 0; pairTok = ses.pair || ''; wasPaired = !!ses.paired; isPublic = ses.pub !== false; }
@@ -502,6 +528,7 @@
   // Host only: a guest connection. A busy room refuses newcomers, except a reloaded guest (same token) or a seat that went silent.
   function accept(c) {
     if (c.metadata && c.metadata.spec) return addSpec(c);
+    if (host && multi) return acceptSeat(c);
     const old = conn;
     const same = old && old.metadata?.k && old.metadata.k === c.metadata?.k;
     const other = !!pairTok && c.metadata?.k !== pairTok;
@@ -510,6 +537,92 @@
     if (old) { conn = null; try { old.close(); } catch {} }
     conn = c; wire(c);
   }
+  // ---------- multi-seat rooms (seatsN > 2) ----------
+  function seatNow() { const v = typeof A.seats === 'function' ? A.seats() : A.seats; return Math.max(2, Math.min(4, (v | 0) || 2)); }
+  // host: a guest asks for a seat; its old seat comes back to it (same tab token), else the first free seat
+  function acceptSeat(c) {
+    const k = c.metadata?.k || '';
+    let idx = k ? seatTok.indexOf(k) : -1;
+    if (idx < 1 || mconns[idx]?.open) idx = -1;
+    for (let s = 1; idx < 0 && s < seatsN; s++) if (!mconns[s]?.open) idx = s;
+    if (idx < 0) { c.on('open', () => { try { c.send({ t: 'full' }); } catch { } setTimeout(() => { try { c.close(); } catch { } }, 300); }); return; }
+    try { mconns[idx]?.close(); } catch { }
+    mconns[idx] = c; seatTok[idx] = k; aiSeats.delete(idx); conn = seatHub;
+    c.on('open', () => {
+      if (mconns[idx] !== c) return;
+      lastSeen = Date.now();
+      try { c.send({ t: 'seats', n: seatsN, seat: idx, started: started ? 1 : 0 }); c.send({ t: 'sync', gid, moves: A.moves(), first: 0 }); } catch { }
+      refresh(); aiTick();
+    });
+    c.on('data', d => { if (mconns[idx] === c && d && typeof d === 'object') onSeatData(idx, d); });
+    const gone = () => { if (mconns[idx] === c) dropSeat(idx, ''); };
+    c.on('close', gone); c.on('error', gone);
+    refresh();
+  }
+  // host: the seat leaves (or is removed); a started game gives it to the AI
+  function dropSeat(idx, msg, tell) {
+    const c = mconns[idx]; if (!c) return;
+    mconns[idx] = null;
+    if (tell) { seatTok[idx] = ''; try { c.send({ t: 'kick', m: msg }); } catch { } }
+    setTimeout(() => { try { c.close(); } catch { } }, 300);
+    if (started) aiSeats.add(idx);
+    if (msg) A.notice?.(msg);
+    refresh(); syncButtons(); aiTick();
+  }
+  // host: a message from one guest seat
+  function onSeatData(idx, d) {
+    if (d.t === 'p') { if (d.q) { try { mconns[idx].send({ t: 'p' }); } catch { } } return; }
+    if (d.t === 'move') return onSeatMove(idx, d);
+    if (d.t === 'chat') { onData(d); relaySeat(idx, d); return; }
+    if (d.t === 'sync') { if (d.q) { try { mconns[idx].send({ t: 'sync', gid, moves: A.moves(), first: 0 }); } catch { } } return; }
+    if (d.t === 'bye') return dropSeat(idx, '상대가 방을 나갔어요', false);
+    if (d.t === 'rematch') { A.notice?.('새 게임을 원하는 사람이 있어요 · 새 게임을 누르면 시작'); return; }
+  }
+  // host: relay to every open guest seat except the sender
+  function relaySeat(from, o) { for (let s = 1; s < seatsN; s++) if (s !== from && mconns[s]?.open) { try { mconns[s].send(o); } catch { } } }
+  // host: a guest move. It must be the next move of the game and must be made by that guest's colour; else the guest is removed.
+  function onSeatMove(idx, d) {
+    if (d.gid !== gid || cheat === gid || !started) return;
+    const ms = A.moves();
+    if (d.n === ms.length) {
+      let s = null; try { s = A.sides(ms.concat([d.m])); } catch { s = null; }
+      if (!Array.isArray(s) || s.length !== ms.length + 1 || s[ms.length] !== colourOf(idx)) return dropSeat(idx, '규칙에 맞지 않는 수를 보내서 상대를 내보냈어요', true);
+      if (A.play(d.m)) { who[ms.length] = 't'; relaySeat(idx, { t: 'move', gid, n: ms.length, m: d.m }); saveSession(); syncButtons(); aiTick(); return; }
+    }
+    try { mconns[idx].send({ t: 'sync', gid, moves: ms, q: 1 }); } catch { }
+  }
+  // guest: the host's seat assignment; the room waits on the setup card until the game is started
+  function onSeats(d) {
+    if (host || !(d.n > 2) || !(d.seat >= 1)) return;
+    seatsN = d.n | 0; mySeat = d.seat | 0; multi = true;
+    started = !!d.started;
+    if (!started) A.enter(myColor(), true);   // not started yet: the setup card (the sync brings the board when the game starts)
+    render();
+  }
+  // a move of this tab (or of an AI seat) is played: send it to the other side
+  function sendMove(m) { const n = A.moves().length - 1; who[n] = 'm'; tx({ t: 'move', gid, n, m }); saveSession(); syncButtons(); timerTick(); specTick(); aiTick(); }
+  // host: the game starts (seats without a human are played by the AI)
+  function startMulti() {
+    if (!host || !multi || started || closed || !code) return;
+    started = true; gid++; who = []; undoAsk = -1; resignedGid = -1; resignedBy = '';
+    document.body.classList.remove('ol-over');
+    for (let s = 1; s < seatsN; s++) if (!mconns[s]?.open) aiSeats.add(s);
+    A.enter(myColor());
+    for (let s = 1; s < seatsN; s++) if (mconns[s]?.open) { try { mconns[s].send({ t: 'seats', n: seatsN, seat: s, started: 1 }); } catch { } }
+    tx({ t: 'sync', gid, moves: [], first: 0 });
+    saveSession(); render(); syncButtons(); aiTick();
+  }
+  // host: when the side to move is an AI seat, the AI plays it (adapter.aiPlay plays the move on the page), then the move is sent
+  function aiTick() {
+    if (!multi || !host || !started || aiBusy || closed || !code || typeof A.aiPlay !== 'function') return;
+    let t = null; try { t = A.turn(); } catch { return; }
+    if (t === null || t === undefined) return;
+    const s = seatOf(t);
+    if (s < 1 || !aiSeats.has(s)) return;
+    aiBusy = true; const g = gid;
+    A.aiPlay(t, m => { aiBusy = false; if (g !== gid || closed) return; if (typeof m === 'number' && m >= 0) sendMove(m); });
+  }
+
   // Guest only: dial the host (one attempt at a time; the dial timer covers a hung attempt).
   function link() {
     if (host || closed || !code || refused || failed || !peer?.open) return;
@@ -529,7 +642,7 @@
       if (spec) { refresh(); return; }   // the host sends the position by itself
       if (host && !pairTok && c.metadata?.k) pairTok = c.metadata.k;
       wasPaired = true; saveSession();
-      if (document.body.classList.contains('setup')) A.enter(myColor());   // the other player is in: to the board
+      if (document.body.classList.contains('setup') && (!multi || started)) A.enter(myColor());   // the other player is in: to the board
       refresh();
       tx({ t: 'sync', gid, moves: A.moves(), first: firstSide });
       if (host) { clkKey = ''; timerTick(); }   // the host tells the new guest whose clock is running
@@ -572,7 +685,7 @@
   function beat() {
     if (!conn?.open) return;
     tx({ t: 'p' });
-    if (!document.hidden && Date.now() - lastSeen > DEAD_MS) dropLink();
+    if (!document.hidden && !(multi && host) && Date.now() - lastSeen > DEAD_MS) dropLink();
   }
   // back in the foreground / network back: probe a link that may have died while suspended
   function wake() {
@@ -581,7 +694,7 @@
       const t = Date.now();
       tx({ t: 'p', q: 1 });
       clearTimeout(probeTimer);
-      probeTimer = setTimeout(() => { if (!document.hidden && conn?.open && lastSeen < t) dropLink(); }, PROBE_MS);
+      probeTimer = setTimeout(() => { if (!document.hidden && conn?.open && lastSeen < t && !(multi && host)) dropLink(); }, PROBE_MS);
     } else { attempts = 0; misses = 0; failed = false; }
     resume();
   }
@@ -591,6 +704,7 @@
     if (spec) return onSpecData(d);
     if (d.t === 'p') { if (d.q) tx({ t: 'p' }); return; }
     if (d.t === 'full') { refused = true; refresh(); return; }
+    if (d.t === 'seats') return onSeats(d);
     if (d.t === 'chat') {
       if (chatUi && chatUi.model.receive(d.m, Date.now())) {
         chatUi.refresh();
@@ -607,7 +721,7 @@
     if (d.t === 'bye') { leave('상대가 방을 나갔어요'); return; }
     if (d.t === 'clock') return onClock(d);
     if (d.t === 'timeout') return onTimeout(d);
-    if (d.t === 'kick') { if (!host) leave(KICK_MSG); return; }
+    if (d.t === 'kick') { if (!host) leave(d.m || KICK_MSG); return; }
     if (d.t === 'rl') { if (d.gid === gid && typeof d.k === 'string') A.onRelay?.(d.k, d.d); return; }
   }
 
@@ -679,7 +793,7 @@
       nb.classList.toggle('ol-resign', res);
     }
     if (ub && on) {
-      const can = !!conn?.open && !isOver() && undoAsk < 0 && undoPoint() >= 0;
+      const can = !!conn?.open && !multi && !isOver() && undoAsk < 0 && undoPoint() >= 0;
       if (ub.disabled === can) ub.disabled = !can;
     }
     const lv = $('olLeave');
@@ -783,6 +897,7 @@
     saveSession();
     tx({ t: 'sync', gid, moves: [], first: firstSide });
     render();
+    aiTick();   // multi-seat: the AI seats start the new game (no-op in 2-seat rooms)
   }
 
   // ---------- spectators ----------
@@ -830,6 +945,8 @@
     if (!A.turn || !conn?.open || isOver()) return null;
     let t; try { t = A.turn(); } catch { return null; }
     if (t === null || t === undefined) return null;
+    // multi-seat: only the host's own turns run a clock (AI seats and guest seats have none yet)
+    if (multi) return host && seatOf(t) === 0 ? 'h' : null;
     return (t === myColor()) === host ? 'h' : 'g';
   }
   // the loser's side as markResigned names it on this page ('m' = me)
@@ -855,7 +972,7 @@
     markResigned(loserBy(who));
     tx({ t: 'timeout', gid, who });
     A.notice?.(who === 'h' ? '시간 초과 · 패배' : '상대가 시간 초과로 졌어요 · 승리');
-    if (who === 'g' && tmo.g >= TMO_MAX) return kick();
+    if (who === 'g' && tmo.g >= TMO_MAX && !multi) return kick();
     saveSession(); syncButtons();
   }
   // host: remove the guest and reopen the room; the next guest starts a fresh game
@@ -971,11 +1088,15 @@
     get watching() { return spec; },
     get gid() { return gid; },
     get active() { return !closed; },
-    get connected() { return !!conn?.open; },
+    get connected() { return !!conn?.open || (multi && host && started); },
     get status() { return statusText; },
-    sent(m) { const n = A.moves().length - 1; who[n] = 'm'; tx({ t: 'move', gid, n, m }); saveSession(); syncButtons(); timerTick(); specTick(); },   // not connected: kept in the move list, sent by sync on reconnect
+    sent(m) { sendMove(m); },   // not connected: kept in the move list, sent by sync on reconnect
+    get seatCount() { return seatsN; },
+    get multi() { return multi; },
+    get inRoom() { return !!code && !closed; },
     // the page's 새 게임 button in online mode
     requestRematch() {
+      if (multi && host) { if (!started) startMulti(); else rematch(); return; }
       if (!conn?.open) { A.enter(myColor()); return; }
       wantRematch = true; tx({ t: 'rematch' });
       if (theyRematch) rematch(); else A.notice?.('새 게임 요청을 보냈어요 · 상대가 수락하면 시작');

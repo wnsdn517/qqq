@@ -220,7 +220,7 @@
       const name = opp ? opp.n : '';
       el.opp.innerHTML = `<i class="op-av" style="background:${name ? hue(name) : 'var(--dim)'}">${name ? esc(first(nickOf(name))) : '?'}</i><div><b>${name ? esc(nickOf(name)) : '상대'}</b><small>${esc(room.status || (room.connected ? '연결됨' : '상대를 기다리는 중'))}</small></div><span class="op-code">${esc(room.code || '')}</span>`;
     }
-    if (el.inv) el.inv.hidden = !(room && !room.connected && room.copy);
+    if (el.inv) el.inv.hidden = !(room && room.invite && room.copy);
     // rooms
     const rooms = snap.rooms || [];
     el.panes.rooms.innerHTML = rooms.length ? rooms.map(r => `<a class="op-room" href="${esc(new URL(r.g + '/?room=' + r.c + (r.w ? '&watch=1' : ''), SELF).href)}" style="--gc:${esc(r.color || '')}"><i class="g">${esc(first(r.name))}</i><div><b>${esc(r.name)}</b><small>${esc(r.n || '익명')}${r.w ? ' · 관전 가능' : ''}</small></div><span class="c">${esc(r.c)}</span></a>`).join('')

@@ -718,7 +718,7 @@ function toSetup() {
 function startNew() { setSetupNote(''); Setup.leave(beginGame); }
 function beginGame() {
   document.body.classList.remove('setup');
-  const n = mode === 'online' ? 2 : count;
+  const n = mode === 'online' ? Online.seatCount : count;
   E = EN[n];
   gen++; hinting = false; phase = 'play'; st = E.newGame(n); view = null; busy = false; sel = -1; pend = null; hintSlot = -1; note = '';
   st.moves = []; gameStart = Date.now();
@@ -734,7 +734,7 @@ function syncControls() {
   $('tabLocal').setAttribute('aria-selected', String(mode === 'local'));
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
   $('levelRow').hidden = !isAi();
-  $('countRow').hidden = mode === 'online';
+  $('countRow').hidden = mode === 'online' && !!(window.Online && Online.inRoom);   // online lobby: pick the seat count before creating a room
   for (const b of $('countSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === count));
   $('startBtn').hidden = mode === 'online';   // online: the lobby is the setup
   $('nameTop').textContent = mode === 'online' ? '상대' : count > 2 ? (isAi() ? 'AI 상대 ' + (count - 1) + '명' : '다른 ' + (count - 1) + '명') : isAi() ? 'AI' : '2P';
@@ -889,18 +889,33 @@ if (!openFromHash()) { document.body.classList.add('setup'); toSetup(); }
 <script src="../online.js"></script>
 <script>
 Online.mount({
-  id: 'rings', colors: [0, 1], colorName: c => (c ? '2P' : '1P'),
+  id: 'rings',
+  // one colour per seat (2-4); the room's seat count comes from the host (Online.seatCount)
+  get colors() { return Array.from({ length: Online.seatCount }, (_, i) => i); },
+  colorName: c => (c + 1) + 'P',
+  // online host: the seat count chosen in the lobby
+  seats: () => count,
   turn: () => (phase === 'play' && !st.over ? st.turn : null),
   // replay the slot list on a separate state (the page's board, turn and history stay untouched); null if a move is illegal
-  sides: list => E.sides(list),
+  sides: list => E.sides(list, Online.seatCount),
+  // online multi-seat: the AI plays colour c (applied on this page, not sent; online.js sends it). done(slot) or done(-1)
+  aiPlay(c, done) {
+    if (view) exitReplay();
+    requestAi(level, c, r => {
+      clearTimeout(aiTimer);
+      if (r.s < 0 || phase !== 'play' || st.over || st.turn !== c) return done(-1);
+      applyMove(r.s); if (st.over) finish(); render({ fresh: true });
+      done(r.s);
+    });
+  },
   // lobby = the tab was opened and no room is joined yet: the lobby is the setup, the board waits for a connection
   enter(c, lobby) { mode = 'online'; onMe = c; syncControls(); if (lobby) toSetup(); else beginGame(); },
   load(ms) {
     if (view) exitReplay();
-    E = EN[2];
+    E = EN[Online.seatCount];
     gen++; busy = false; hinting = false; view = null; sel = -1; pend = null; hintSlot = -1; note = '';
     document.body.classList.remove('setup');
-    phase = 'play'; st = E.newGame(); st.moves = []; gameStart = Date.now();
+    phase = 'play'; st = E.newGame(Online.seatCount); st.moves = []; gameStart = Date.now();
     for (const s of ms) if (!applyMove(s)) break;
     render();
   },

@@ -114,7 +114,7 @@
   }
 
   const CSS = `
-.qchat{display:flex;flex-direction:column;width:100%;min-width:0;box-sizing:border-box;border:1px solid var(--line,#d0d7e2);border-radius:12px;background:var(--surface,#fff);color:var(--ink,#1b2330);font-size:14px}
+.qchat{display:flex;flex-direction:column;width:100%;min-width:0;box-sizing:border-box;border:0;border-radius:16px;background:var(--surface,#fff);color:var(--ink,#1b2330);font-size:14px;box-shadow:0 1px 2px rgba(15,23,42,.06),0 8px 24px -6px rgba(15,23,42,.14)}
 .qchat *{box-sizing:border-box}
 .qchat-head{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0 12px;border:0;background:transparent;color:inherit;font:inherit;font-weight:700;text-align:left;cursor:pointer}
 .qchat-title{flex:1;min-width:0}
@@ -134,12 +134,11 @@
 .qchat-empty{color:var(--dim,#667085);font-size:12.5px;text-align:center;margin:auto}
 .qchat-form{display:flex;gap:6px;margin:0}
 .qchat-form input{flex:1;min-width:0;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line,#d0d7e2);background:var(--surface-2,#f1f4f9);color:inherit;font:inherit;font-size:16px}
-.qchat-send{min-width:68px;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line,#d0d7e2);background:var(--surface,#fff);color:var(--p1,#2563eb);font:inherit;font-weight:700;cursor:pointer}
+.qchat-send{flex:none;width:44px;min-height:44px;padding:0;display:grid;place-items:center;border-radius:12px;border:0;background:var(--p1,#2563eb);color:#fff;cursor:pointer}
+.qchat-send:disabled{opacity:.45;cursor:default}
+.qchat-send svg{width:18px;height:18px}
 .qchat-note{min-height:0;font-size:12px;color:var(--p2,#c2410c);text-align:center}
-.qchat-note:empty{display:none}
-/* typing: the panel fills the visible area above the on-screen keyboard, input at the bottom */
-.qchat.kb{position:fixed;left:0;right:0;bottom:0;top:auto;width:100%;max-height:60dvh;z-index:1000;border-radius:12px 12px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.18)}
-.qchat.kb .qchat-list{max-height:none}`;
+.qchat-note:empty{display:none}`;
 
   // same-site links in a line become tappable (room invites); anything else stays plain text
   function fill(el, x) {
@@ -176,7 +175,7 @@
         <ol class="qchat-list" role="log" aria-live="polite"></ol>
         <form class="qchat-form" autocomplete="off">
           <input type="text" maxlength="${MAX_TEXT}" enterkeyhint="send" spellcheck="false" aria-label="메시지">
-          <button type="submit" class="qchat-send">보내기</button>
+          <button type="submit" class="qchat-send" aria-label="보내기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6l-.1 6.6 12.5 1.8-12.5 1.9z" fill="currentColor"/></svg></button>
         </form>
         <div class="qchat-note" role="status"></div>
       </div>`;
@@ -187,25 +186,11 @@
     input.placeholder = o.placeholder || '메시지 입력';
     let open = false, unread = 0, shown = model.version;
 
-    // keyboard: the visual viewport shrinks when the on-screen keyboard opens, so the panel follows it
-    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
-    // the keyboard counts as shown once the visible height drops; when it closes again the panel goes back to its popup size
-    let kbUp = false;
-    const leave = () => { kbUp = false; el.classList.remove('kb'); el.style.bottom = ''; };
-    const fit = () => {
-      if (!el.classList.contains('kb')) return;
-      const h = vv ? vv.height : innerHeight;
-      if (vv && h < innerHeight * 0.8) kbUp = true;
-      if (kbUp && vv && h >= innerHeight * 0.95) { leave(); input.blur(); return; }
-      // lift the panel above the keyboard; it keeps its own size instead of covering the screen
-      el.style.bottom = (vv ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0) + 'px';
-      listEl.scrollTop = listEl.scrollHeight;
-    };
-    input.addEventListener('focus', () => { kbUp = false; el.classList.add('kb'); fit(); });
-    input.addEventListener('blur', () => setTimeout(() => {
-      if (!el.contains(document.activeElement)) leave();
-    }, 150));
-    if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
+    // keyboard: the panel stays in the page flow; when the field gets focus, bring the form into view
+    // (the browser moves the view with the keyboard, so the input rises and falls with it)
+    input.addEventListener('focus', () => setTimeout(() => form.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 250));
+    // tapping send must not steal focus from the field, otherwise the keyboard closes on every send
+    form.querySelector('.qchat-send').addEventListener('mousedown', e => e.preventDefault());
     function updateCount() {
       count.hidden = !unread || open;
       count.textContent = unread > 9 ? '9+' : String(unread);
@@ -266,6 +251,7 @@
       shown = model.version;
       input.value = ''; note.textContent = '';
       render(true);
+      input.focus({ preventScroll: true });   // keep the keyboard up for the next line
     });
 
     container.replaceChildren(el);
