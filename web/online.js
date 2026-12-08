@@ -325,7 +325,7 @@
     }
     $('olCopy').onclick = copy;
     $('olShare').onclick = shareToChat;
-    $('olLeave').onclick = () => { if (inGame()) return; tx({ t: 'bye' }); leave(''); };
+    $('olLeave').onclick = () => { if (inGame()) return; forfeitWin(); tx({ t: 'bye' }); leave(''); };
     $('olStart').onclick = startMulti;
     $('olPublic').onchange = () => { try { localStorage.setItem('qqq-online-public', $('olPublic').checked ? '1' : '0'); } catch { } };
     try { const p = localStorage.getItem('qqq-online-public'); if (p === '0') $('olPublic').checked = false; } catch { }
@@ -486,7 +486,7 @@
     if (ses && Array.isArray(ses.moves) && ses.moves.length) {
       try { A.load(ses.moves); who = Array.isArray(ses.who) ? ses.who.slice(0, ses.moves.length) : []; restored = true; } catch { }
     }
-    if (ses && ses.res) markResigned(ses.res);
+    if (ses && ses.res) markResigned(ses.res, '', true);
     saveSession();
     if (asHost) {
       loadLobby().then(L => {
@@ -717,8 +717,8 @@
     if (d.t === 'rematch') { theyRematch = true; if (wantRematch) rematch(); else A.notice?.('상대가 새 게임을 원해요 · 새 게임을 누르면 시작'); }
     if (d.t === 'undo') return onUndo(d);
     if (d.t === 'undo-r') return onUndoReply(d);
-    if (d.t === 'resign') { if (d.gid === gid && !isOver()) { markResigned('t'); A.notice?.('상대가 기권했어요 · 승리'); saveSession(); } return; }
-    if (d.t === 'bye') { leave('상대가 방을 나갔어요'); return; }
+    if (d.t === 'resign') { if (d.gid === gid && !isOver()) { markResigned('t', 'resign'); A.notice?.('상대가 기권했어요 · 승리'); saveSession(); } return; }
+    if (d.t === 'bye') { forfeitWin(); leave('상대가 방을 나갔어요'); return; }
     if (d.t === 'clock') return onClock(d);
     if (d.t === 'timeout') return onTimeout(d);
     if (d.t === 'kick') { if (!host) leave(d.m || KICK_MSG); return; }
@@ -727,7 +727,16 @@
 
   // ---------- undo (both sides agree) and resign ----------
   const isOver = () => resignedGid === gid || !!document.querySelector('.seat-bar.won');
-  function markResigned(by) { resignedGid = gid; resignedBy = by; document.body.classList.add('ol-over'); syncButtons(); }
+  // the game ends here: by = 'm' (this side lost) or 't' (this side won); the result is saved once, from this side's view
+  function markResigned(by, why, quiet) {
+    const first = resignedGid !== gid;
+    resignedGid = gid; resignedBy = by; document.body.classList.add('ol-over');
+    if (first && !quiet && !multi && A.moves) {
+      const ms = A.moves();
+      if (ms.length) { try { window.Records?.save({ game: A.id, mode: 'online', you: myColor(), result: by === 't' ? 'win' : 'loss', reason: why || 'online', moveCount: ms.length, moves: ms.slice(), durationSec: 0 }); } catch { } }
+    }
+    syncButtons();
+  }
   // take back my last move (and their reply, if any): the game goes back to before my last move
   function undoPoint() {
     const ms = A.moves();
@@ -775,9 +784,18 @@
     else A.notice?.('상대가 무르기를 거절했어요');
     syncButtons();
   }
+  // The other side left or dropped out of a game in progress: the side still here wins, and the game is saved as that win.
+  function forfeitWin() {
+    if (!code || multi || isOver() || !A.moves) return false;
+    const ms = A.moves();
+    if (!ms.length) return false;
+    markResigned('t', 'forfeit');
+    saveSession();
+    return true;
+  }
   function resign() {
     if (isOver()) return;
-    markResigned('m');
+    markResigned('m', 'resign');
     tx({ t: 'resign', gid });
     A.notice?.('기권했어요 · 패배');
     saveSession();
@@ -809,13 +827,29 @@
         e.stopImmediatePropagation(); e.preventDefault();
         if (window.Fx?.ask) window.Fx.ask({ title: '기권할까요?', body: '이 판은 상대의 승리로 끝나요.', cancel: '계속 두기', ok: '기권', confirm: resign });
         else if (confirm('기권할까요?')) resign();
+      } else if (nb && e.target.closest('#newBtn')) {
+        // the other side dropped mid-game and this side starts a new game: that game goes to this side
+        forfeitWin();
       }
     }, true);
     if (ub) {
       // the page disables 무르기 in online mode on every render: keep our state
       new MutationObserver(() => { if (!closed && code) syncButtons(); }).observe(ub, { attributes: true, attributeFilter: ['disabled'] });
     }
-    setInterval(() => { if (!closed && code) syncButtons(); }, 500);
+    setInterval(() => { if (!closed && code) { syncButtons(); turnNotice(); } }, 500);
+  }
+  // when the turn comes back to this side, say so in the chat (local line, not sent to the other side)
+  let turnNoticeKey = '';
+  function turnNotice() {
+    if (!chatUi || !A.turn || !inGame()) { turnNoticeKey = ''; return; }
+    let t = null; try { t = A.turn(); } catch { return; }
+    if (t === null || t === undefined) return;
+    const mine = multi ? seatOf(t) === mySeat : t === myColor();
+    const key = gid + ':' + A.moves().length;
+    if (!mine || key === turnNoticeKey) return;
+    turnNoticeKey = key;
+    chatUi.model.receive({ id: 'turn-' + gid + '-' + A.moves().length, n: '알림', x: '내 차례에요', s: 'sys', t: Date.now() }, Date.now());
+    chatUi.refresh();
   }
   // ---------- fair play ----------
   // Every list or move from the other side is replayed with this page's own engine before it is used (adapter.sides),
@@ -969,7 +1003,7 @@
   function timeout(who) {
     clk = null; clkKey = ''; view = null;
     tmo[who]++;
-    markResigned(loserBy(who));
+    markResigned(loserBy(who), 'timeout');
     tx({ t: 'timeout', gid, who });
     A.notice?.(who === 'h' ? '시간 초과 · 패배' : '상대가 시간 초과로 졌어요 · 승리');
     if (who === 'g' && tmo.g >= TMO_MAX && !multi) return kick();
@@ -996,7 +1030,7 @@
   // guest: the host reports a timeout forfeit
   function onTimeout(d) {
     if (host || d.gid !== gid || isOver()) return;
-    markResigned(loserBy(d.who));
+    markResigned(loserBy(d.who), 'timeout');
     A.notice?.(d.who === 'g' ? '시간 초과로 졌어요 · 패배' : '상대가 시간 초과로 졌어요 · 승리');
     saveSession(); syncButtons();
   }
