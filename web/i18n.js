@@ -75,9 +75,11 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
       if (!pressed) return;
       const p = pressed; pressed = null;
       menuBox()?.classList.remove('drag');
+      // a plain tap on the globe keeps the list open; the list is still growing from the button here,
+      // so a row under the tap point must not be picked by it
+      if (p.opened && !p.moved) return;
       const b = rowAt(e.clientX, e.clientY);
       if (b) { set(b.dataset.lang); return; }          // released on a language: choose it
-      if (p.opened && !p.moved) return;                // a plain tap on the globe: keep the list open
       closeMenu();                                     // released elsewhere: close
     };
     addEventListener('pointerup', release);
