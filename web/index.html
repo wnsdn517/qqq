@@ -361,6 +361,7 @@ a.card.holding { transform: scale(.96); transition: transform .5s cubic-bezier(.
 .hw-cands button:hover { border-color: var(--p1); }
 body { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 input, textarea { -webkit-user-select: text; user-select: text; }
+@media (max-width: 760px) { .toolbar:focus-within { position: sticky; top: 0; z-index: 40; background: var(--bg); padding-top: 8px; padding-bottom: 8px; } }
 .search .dice:hover svg { animation: dice 0.6s ease-in-out; }
 .search .dice:active { transform: scale(.9) rotate(20deg); }
 .bento { grid-template-columns: 1fr; }
@@ -857,11 +858,25 @@ I18n.picker(document.getElementById("langBtn"));
   const syl = ch => { const k = ch.charCodeAt(0) - 0xAC00; return k >= 0 && k < 11172 ? k : -1; };
   const jamo = s => { let o = ''; for (const ch of s.normalize('NFC').toLowerCase()) { const k = syl(ch); o += k >= 0 ? CHO[(k / 588) | 0] + JUNG[((k % 588) / 28) | 0] + JONG[k % 28] : ch; } return o; };
   const cho = s => { let o = ''; for (const ch of s.toLowerCase()) { const k = syl(ch); o += k >= 0 ? CHO[(k / 588) | 0] : ch; } return o; };
+  // approximate substring match on jamo: the query may contain a typo (one wrong jamo per ~5)
+  const fuzzyIn = (hay, needle) => {
+    const m = needle.length, budget = m >= 5 ? Math.floor(m / 5) : 0;
+    if (!m || !hay.length) return false;
+    let prev = new Array(hay.length + 1).fill(0), cur;
+    for (let i = 1; i <= m; i++) {
+      cur = [i];
+      for (let j = 1; j <= hay.length; j++)
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (needle[i - 1] === hay[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return Math.min(...prev) <= budget;
+  };
   const matchQ = (text, n) => {
     const t = text.toLowerCase();
     if (!n || t.includes(n)) return true;
-    if (/^[ㄱ-ㅎ]+$/.test(n)) return cho(t).includes(n);
-    return jamo(t).includes(jamo(n));
+    if (/^[ㄱ-ㅎ]+$/.test(n)) return cho(t).includes(n) || fuzzyIn(cho(t), n);
+    const jt = jamo(t), jn = jamo(n);
+    return jt.includes(jn) || fuzzyIn(jt, jn);
   };
   const apply = () => {
     const n = q.trim().toLowerCase();
@@ -884,7 +899,7 @@ I18n.picker(document.getElementById("langBtn"));
   // 손글씨: write a syllable or a jamo on the pad; the recognizer's candidates become search text (tap one)
   const hwBtn = document.getElementById('hwBtn'), hwPad = document.getElementById('hwPad'), hwCv = document.getElementById('hwCanvas');
   const hwCtx = hwCv.getContext('2d'), hwCands = document.getElementById('hwCands'), hwNote = document.getElementById('hwNote');
-  let hwStrokes = [], hwCur = null, hwT0 = 0, hwTimer = null;
+  let hwStrokes = [], hwCur = null, hwT0 = 0, hwTimer = null, hwSeq = 0, hwLive = 0;
   const hwSize = () => {
     const r = hwCv.getBoundingClientRect(), d = devicePixelRatio || 1;
     hwCv.width = Math.round(r.width * d); hwCv.height = Math.round(r.height * d);
@@ -907,8 +922,10 @@ I18n.picker(document.getElementById("langBtn"));
     const [x, y] = hwPoint(e), px = hwCur.x.at(-1), py = hwCur.y.at(-1);
     hwCur.x.push(x); hwCur.y.push(y); hwCur.t.push(Math.round(performance.now() - hwT0));
     hwCtx.beginPath(); hwCtx.moveTo(px, py); hwCtx.lineTo(x, y); hwCtx.stroke();
+    const now = performance.now();
+    if (now - hwLive > 900 && hwCur.x.length > 4) { hwLive = now; hwRecognize(); }   // live: results follow the writing
   });
-  const hwEnd = () => { if (!hwCur) return; hwCur = null; clearTimeout(hwTimer); hwTimer = setTimeout(hwRecognize, 700); };
+  const hwEnd = () => { if (!hwCur) return; hwCur = null; clearTimeout(hwTimer); hwTimer = setTimeout(hwRecognize, 250); };
   hwCv.addEventListener('pointerup', hwEnd); hwCv.addEventListener('pointercancel', hwEnd);
   const hwShow = list => {
     hwCands.innerHTML = '';
@@ -922,12 +939,14 @@ I18n.picker(document.getElementById("langBtn"));
   async function hwRecognize() {
     if (!hwStrokes.length) return;
     hwNote.textContent = '인식하는 중…';
-    const body = { app: 'demopage', itc: 'ko-t-i0-handwrit', pre_context: '', max_completions: 0, max_num_results: 10,
+    const seq = ++hwSeq;
+    const body = { app_version: 0.4, api_level: '537.36', device: 'web', input_type: 0, options: 'enable_pre_space',
       requests: [{ writing_guide: { writing_area_width: Math.round(hwCv.clientWidth), writing_area_height: Math.round(hwCv.clientHeight) },
-        ink: hwStrokes.map(s => [s.x, s.y, s.t]), pre_context: '' }] };
+        ink: hwStrokes.map(s => [s.x.map(Math.round), s.y.map(Math.round), s.t]), pre_context: '', max_num_results: 10, max_completions: 0, language: 'ko' }] };
     try {
-      const res = await fetch('https://inputtools.google.com/request?ime=handwriting&app=demopage&dt=ia', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const res = await fetch('https://inputtools.google.com/request?itc=ko-t-i0-handwrit&app=demopage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const d = await res.json();
+      if (seq !== hwSeq) return;                       // a newer stroke has come in: its result wins
       const list = d[0] === 'SUCCESS' ? (d[1][0][1] || []) : [];
       hwShow(list);
       hwNote.textContent = list.length ? '후보를 누르면 검색해요' : '알아보지 못했어요. 다시 써 보세요';
