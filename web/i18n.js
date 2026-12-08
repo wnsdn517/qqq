@@ -70,14 +70,16 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
   }
   function armPicker() {
     if (pickerReady) return; pickerReady = true;
-    addEventListener('pointermove', e => { if (pressed) { if (Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) > 6) pressed.moved = true; hot(rowAt(e.clientX, e.clientY)); } }, { passive: true });
+    addEventListener('pointermove', e => { if (pressed) { if (Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) > (pressed.opened ? 14 : 6)) pressed.moved = true; hot(rowAt(e.clientX, e.clientY)); } }, { passive: true });
     const release = e => {
       if (!pressed) return;
       const p = pressed; pressed = null;
       menuBox()?.classList.remove('drag');
       // a plain tap on the globe keeps the list open; the list is still growing from the button here,
       // so a row under the tap point must not be picked by it
-      if (p.opened && !p.moved) return;
+      // a tap on the globe (or a finger that wobbled a little) keeps the list open; a language is picked
+      // only by a real drag that lasts past the opening animation
+      if (p.opened && (!p.moved || performance.now() - p.t < 350)) return;
       const b = rowAt(e.clientX, e.clientY);
       if (b) { set(b.dataset.lang); return; }          // released on a language: choose it
       closeMenu();                                     // released elsewhere: close
@@ -103,7 +105,7 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
       try { anchor.setPointerCapture(e.pointerId); } catch {}
       openMenu(anchor);
       menuBox()?.classList.add('drag');
-      pressed = { x: e.clientX, y: e.clientY, moved: false, opened: true };
+      pressed = { x: e.clientX, y: e.clientY, moved: false, opened: true, t: performance.now() };
     });
     anchor.addEventListener('click', e => { if (e.detail === 0) { if (menuBox()) closeMenu(); else openMenu(anchor); } });   // keyboard
   };
