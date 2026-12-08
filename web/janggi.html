@@ -46,21 +46,27 @@
 @media (prefers-reduced-motion: reduce) { .jg-chk { animation: none; } }
 .seat-bar.cho { --c: var(--jg-cho); }
 .seat-bar.han { --c: var(--jg-han); }
-.demos { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin: 0 0 12px; }
-.demo { margin: 0; }
-.demo svg { width: 100%; height: auto; display: block; }
-.demo figcaption { font-size: 12.5px; color: var(--dim); margin-top: 6px; line-height: 1.45; }
-.demo .dbg { fill: var(--jg-board); }
-.demo .dl { stroke: var(--jg-ink); stroke-width: 1; opacity: .6; }
-.demo .dd { fill: var(--tgt); }
-.demo .dc { fill: none; stroke: var(--p2); stroke-width: 2.5; }
-.demo .dx { stroke: var(--p2); stroke-width: 2.5; stroke-linecap: round; fill: none; }
-.demo .ds { fill: #9aa1ad; stroke: #fff; stroke-width: 1.5; }
-.demo .dp { fill: var(--jg-cho); stroke: var(--jg-cream); stroke-width: 1.5; }
-.demo .dr { fill: var(--jg-han); stroke: var(--jg-cream); stroke-width: 1.5; }
-.demo .dn { fill: var(--p1); }
-.demo .dt { fill: #fff; font: 700 10px/1 system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
-.demo .dg { fill: var(--jg-cream); font: 700 11px/1 Batang, 'Noto Serif KR', serif; text-anchor: middle; dominant-baseline: central; }
+/* how-to walkthrough inside the 게임 방법 panel (structure as in quoridor.html; colours from the janggi board) */
+.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
+.howto svg { width: 100%; height: auto; display: block; background: var(--jg-board); border-radius: var(--r-lg); }
+.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
+.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
+.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
+#howtoBoard { cursor: pointer; }
+.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
+.howto-dots { display: flex; gap: 6px; justify-content: center; }
+.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
+.howto-dots i.on { width: 20px; background: var(--ink); }
+.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
+.howto .hp { transition: transform .5s ease; }
+.howto .hw-ln { stroke: var(--jg-ink); stroke-width: 1; opacity: .6; }
+.howto .hw-dot { fill: var(--p1); opacity: .85; }
+.howto .hw-ring { fill: none; stroke: var(--p2); stroke-width: 2.5; }
+.howto .hw-x { fill: none; stroke: var(--p2); stroke-width: 2.5; stroke-linecap: round; }
+.howto .hw-tap { fill: none; stroke: var(--jg-ink); stroke-width: 2.5; opacity: .7; }
+.howto .hw-cho { fill: var(--jg-cho); stroke: var(--jg-cream); stroke-width: 1.5; }
+.howto .hw-han { fill: var(--jg-han); stroke: var(--jg-cream); stroke-width: 1.5; }
+.howto .hw-g { font: 700 11px/1 Batang, 'Noto Serif KR', 'SimSun', serif; fill: var(--jg-cream); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 #choRow > .lbl, #hanRow > .lbl { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='8' fill='none' stroke='%23000' stroke-width='2.2'/%3E%3Ccircle cx='12' cy='12' r='3' fill='%23000'/%3E%3C/svg%3E"); }
 #hanRow > .lbl { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='8' fill='none' stroke='%23000' stroke-width='2.2' stroke-dasharray='3 2.5'/%3E%3C/svg%3E"); }
 #bikRow > .lbl { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 12h16M12 4v16' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E"); }
@@ -690,8 +696,14 @@ function ENGINE() {
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help"><summary>게임 방법</summary>
-      <div class="demos" id="demos"></div>
+    <details class="panel help" id="help"><summary>게임 방법</summary>
+      <div class="howto">
+        <div class="howto-top"><b id="howtoStep">1 / 7</b></div>
+        <svg id="howtoBoard" viewBox="0 0 244 270" aria-hidden="true"></svg>
+        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
+        <div class="howto-dots" id="howtoDots"></div>
+        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
+      </div>
       <p>초와 한이 번갈아 한 수씩 둬요. 장군은 상대 궁을 바로 공격하는 상태예요. 장군을 받으면 막거나, 공격하는 말을 잡거나, 궁을 옮겨 피해야 해요. 내 궁이 장군 상태로 남는 수는 둘 수 없어요.</p>
       <p>외통: 장군을 받을 수 있는 수가 하나도 없으면 진 거예요.</p>
       <p>빅장: 두 궁이 사이에 말 없이 한 줄에 마주 보면 빅장이에요. 설정에서 무승부로 하면 그 순간 무승부로 끝나고, 금지로 하면 빅장이 되는 수는 둘 수 없어요.</p>
@@ -1123,35 +1135,125 @@ addEventListener('keydown', e => {
 });
 addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
 
-// help: one small board per piece, numbered steps where a move takes two or three lines
-const DEMOS = [
-  { cap: '궁: 궁성 안에서 한 칸씩. 궁성의 선과 대각선을 따라 움직여요.', n: 3, palace: true, piece: [0, 0, '楚'], dots: [[0, 1], [1, 0], [1, 1]] },
-  { cap: '사: 궁과 같아요. 궁성 가운데에서는 여덟 방향 모두 한 칸.', n: 3, palace: true, piece: [1, 1, '士'], dots: [[0, 0], [0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2, 1], [2, 2]] },
-  { cap: '차: 막히기 전까지 가로·세로 끝까지 가요. 처음 만난 적은 잡아요.', n: 5, piece: [2, 2, '車'], dots: [[0, 2], [1, 2], [3, 2], [2, 0], [2, 1], [2, 3], [2, 4]], foes: [[4, 2, '兵']], caps: [[4, 2]] },
-  { cap: '포: 말 하나를 뛰어넘어 빈 칸에 가거나 바로 다음 적을 잡아요. 뛰어넘을 말이 없으면 못 움직여요. 포는 다른 포를 뛰어넘지도 잡지도 못해요.', n: 5, piece: [2, 0, '包'], screens: [[2, 1]], dots: [[2, 2], [2, 3]], foes: [[2, 4, '兵']], caps: [[2, 4]] },
-  { cap: '마: 한 칸 곧게 간 뒤 대각선으로 한 칸. 첫 칸이 막히면 그 길은 막혀요.', n: 5, piece: [2, 2, '馬'], screens: [[1, 2]], blocked: [[0, 1], [0, 3]], steps: [[3, 2, '1'], [4, 1, '2']], dots: [[4, 3], [1, 0], [3, 0], [1, 4], [3, 4]] },
-  { cap: '상: 한 칸 곧게 간 뒤 대각선으로 두 칸. 두 칸 중 하나라도 막히면 못 가요.', n: 7, piece: [3, 3, '象'], screens: [[2, 3]], blocked: [[0, 1], [0, 5]], steps: [[4, 3, '1'], [5, 2, '2'], [6, 1, '3']], dots: [[6, 5], [1, 0], [5, 0], [1, 6], [5, 6]] },
-  { cap: '장군: 차가 상대 궁과 같은 줄에서 바로 노려요. 장군을 받으면 초록 점 자리에 말을 놓아 막거나, 공격하는 말을 잡거나, 궁을 옮겨 피해요.', n: 5, piece: [4, 2, '車'], foes: [[0, 2, '漢']], dots: [[1, 2], [2, 2], [3, 2]] },
-  { cap: '빅장: 두 궁이 사이에 말 없이 한 줄에 마주 보면 빅장이에요. 무승부 설정이면 그 순간 판이 끝나고, 금지 설정이면 빅장이 되는 수는 둘 수 없어요.', n: 5, piece: [4, 2, '楚'], foes: [[0, 2, '漢']] },
-  { cap: '졸·병: 앞이나 옆으로 한 칸. 적의 궁성 안에서는 대각선 앞으로도. 뒤로는 못 가요.', n: 3, palace: true, piece: [2, 0, '卒'], dots: [[1, 0], [2, 1], [1, 1]] },
-];
-function demoSvg(d) {
-  const m = 16, g = 24, N = d.n, W = m * 2 + g * (N - 1);
-  const X = c => m + g * c, Y = r => m + g * r;
-  let s = `<svg viewBox="0 0 ${W} ${W}" role="img" aria-label="${d.cap}"><rect class="dbg" x="0" y="0" width="${W}" height="${W}" rx="8"/>`;
-  for (let i = 0; i < N; i++) s += `<line class="dl" x1="${m}" y1="${Y(i)}" x2="${W - m}" y2="${Y(i)}"/><line class="dl" x1="${X(i)}" y1="${m}" x2="${X(i)}" y2="${W - m}"/>`;
-  if (d.palace) s += `<line class="dl" x1="${X(0)}" y1="${Y(0)}" x2="${X(2)}" y2="${Y(2)}"/><line class="dl" x1="${X(2)}" y1="${Y(0)}" x2="${X(0)}" y2="${Y(2)}"/>`;
-  for (const [r, c] of d.dots || []) s += `<circle class="dd" cx="${X(c)}" cy="${Y(r)}" r="5"/>`;
-  for (const [r, c] of d.blocked || []) { const x = X(c), y = Y(r), k = 6; s += `<path class="dx" d="M${x - k} ${y - k}L${x + k} ${y + k}M${x + k} ${y - k}L${x - k} ${y + k}"/>`; }
-  for (const [r, c] of d.screens || []) s += `<circle class="ds" cx="${X(c)}" cy="${Y(r)}" r="8.5"/>`;
-  for (const [r, c] of d.caps || []) s += `<circle class="dc" cx="${X(c)}" cy="${Y(r)}" r="12.5"/>`;
-  for (const [r, c, gl] of d.foes || []) s += `<circle class="dr" cx="${X(c)}" cy="${Y(r)}" r="9"/><text class="dg" x="${X(c)}" y="${Y(r)}">${gl}</text>`;
-  for (const [r, c, l] of d.steps || []) s += `<circle class="dn" cx="${X(c)}" cy="${Y(r)}" r="7"/><text class="dt" x="${X(c)}" y="${Y(r)}">${l}</text>`;
-  const [pr, pc, pg] = d.piece;
-  s += `<circle class="dp" cx="${X(pc)}" cy="${Y(pr)}" r="9"/><text class="dg" x="${X(pc)}" y="${Y(pr)}">${pg}</text></svg>`;
-  return s;
-}
-$('demos').innerHTML = DEMOS.map(d => `<figure class="demo">${demoSvg(d)}<figcaption>${d.cap}</figcaption></figure>`).join('');
+// how to play: animated walkthrough on a 9 x 10 mini board (same structure as quoridor.html)
+const howto = (() => {
+  const R = 10, C = 9, S = 26, O = 18;                  // rows, files, point spacing, margin
+  const X = c => O + c * S, Y = r => O + r * S;         // point (row r, file c) in the viewBox
+  const help = document.getElementById('help'), hsvg = document.getElementById('howtoBoard');
+  const ns = 'http://www.w3.org/2000/svg';
+  const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+  // a piece is [id, row, col, glyph, side]: side 1 = 초 (bottom, row 9), -1 = 한 (top, row 0).
+  // Each frame lists the pieces that stand there; the same id glides between frames.
+  // Frame keys: c caption, p pieces, d move dots, cap capture rings, bl blocked marks, chk check ring, tap tapped point.
+  const steps = [
+    { t: '목표: 장군과 외통', x: '상대 궁을 직접 잡지 않아요. 장군을 받을 수 없게 만들면 이겨요(외통). 내 궁이 장군 상태로 남는 수는 둘 수 없어요.',
+      f: [
+        { c: '초가 차를 옮겨 한 궁을 장군해요', p: [['cK', 8, 4, '楚', 1], ['hK', 1, 4, '漢', -1], ['cC', 5, 4, '車', 1]] },
+        { c: '장군! 한 궁이 공격받고 있어요', p: [['cK', 8, 4, '楚', 1], ['hK', 1, 4, '漢', -1], ['cC', 5, 4, '車', 1]], chk: [1, 4] },
+        { c: '한은 궁을 옆 칸으로 옮겨 피해요', p: [['cK', 8, 4, '楚', 1], ['hK', 1, 3, '漢', -1], ['cC', 5, 4, '車', 1]] },
+      ] },
+    { t: '차: 끝까지 곧게', x: '막히기 전까지 가로·세로로 끝까지 가요. 처음 만난 적은 잡고, 내 말은 잡지 못해요.',
+      f: [
+        { c: '차는 빈 칸을 따라 가로·세로로 움직여요', p: [['cC', 7, 2, '車', 1], ['hP', 3, 2, '兵', -1], ['hQ', 7, 5, '兵', -1]], d: [[6, 2], [5, 2], [4, 2], [8, 2], [9, 2], [7, 0], [7, 1], [7, 3], [7, 4]] },
+        { c: '처음 만난 적 병은 잡을 수 있어요', p: [['cC', 7, 2, '車', 1], ['hP', 3, 2, '兵', -1], ['hQ', 7, 5, '兵', -1]], d: [[6, 2], [5, 2], [4, 2], [8, 2], [9, 2], [7, 0], [7, 1], [7, 3], [7, 4]], cap: [[3, 2], [7, 5]] },
+        { c: '차가 병을 잡고 그 자리에 섰어요', p: [['cC', 3, 2, '車', 1], ['hQ', 7, 5, '兵', -1]] },
+      ] },
+    { t: '마: 다리가 막히면 못 가요', x: '가로나 세로로 한 칸 간 뒤 대각선으로 한 칸 가요. 처음 간 칸이 막히면 그쪽 두 자리는 못 가요.',
+      f: [
+        { c: '마는 가로나 세로로 한 칸, 그다음 대각선으로 한 칸', p: [['cH', 5, 4, '馬', 1]], d: [[3, 3], [3, 5], [7, 3], [7, 5], [4, 2], [6, 2], [4, 6], [6, 6]] },
+        { c: '처음 가는 칸(다리)이 막혔어요', p: [['cH', 5, 4, '馬', 1], ['hB', 4, 4, '兵', -1]], d: [[7, 3], [7, 5], [4, 2], [6, 2], [4, 6], [6, 6]], bl: [[3, 3], [3, 5]] },
+        { c: '막히지 않은 칸을 탭해요', p: [['cH', 5, 4, '馬', 1], ['hB', 4, 4, '兵', -1]], d: [[7, 3], [7, 5], [4, 2], [6, 2], [4, 6], [6, 6]], bl: [[3, 3], [3, 5]], tap: [6, 6] },
+        { c: '이동 완료', p: [['cH', 6, 6, '馬', 1], ['hB', 4, 4, '兵', -1]] },
+      ] },
+    { t: '상: 대각선 두 칸, 다리가 둘', x: '가로나 세로로 한 칸 간 뒤 대각선으로 두 칸 가요. 가는 길의 칸 중 하나라도 막히면 그 자리로 못 가요.',
+      f: [
+        { c: '상은 가로나 세로로 한 칸, 그다음 대각선으로 두 칸', p: [['cE', 5, 4, '象', 1]], d: [[2, 2], [2, 6], [8, 2], [8, 6], [3, 1], [3, 7], [7, 1], [7, 7]] },
+        { c: '길 위 칸 중 하나가 막혔어요', p: [['cE', 5, 4, '象', 1], ['hB', 4, 4, '兵', -1]], d: [[8, 2], [8, 6], [3, 1], [3, 7], [7, 1], [7, 7]], bl: [[2, 2], [2, 6]] },
+        { c: '막히지 않은 자리를 탭해요', p: [['cE', 5, 4, '象', 1], ['hB', 4, 4, '兵', -1]], d: [[8, 2], [8, 6], [3, 1], [3, 7], [7, 1], [7, 7]], tap: [8, 6] },
+        { c: '이동 완료', p: [['cE', 8, 6, '象', 1], ['hB', 4, 4, '兵', -1]] },
+      ] },
+    { t: '포: 발판이 있어야 움직여요', x: '포는 말 하나를 발판 삼아 뛰어넘은 뒤, 빈 칸에 가거나 바로 다음 적을 잡아요. 발판이 없으면 못 움직여요. 포는 발판이 될 수도, 포를 잡을 수도 없어요.',
+      f: [
+        { c: '발판이 없으면 포는 움직일 수 없어요', p: [['cP', 4, 1, '包', 1]] },
+        { c: '포는 발판 너머의 적을 잡아요', p: [['cP', 4, 1, '包', 1], ['hS', 4, 3, '兵', -1], ['hR', 4, 6, '車', -1]], d: [[4, 4], [4, 5]], cap: [[4, 6]] },
+        { c: '발판 너머의 차를 탭해요', p: [['cP', 4, 1, '包', 1], ['hS', 4, 3, '兵', -1], ['hR', 4, 6, '車', -1]], cap: [[4, 6]], tap: [4, 6] },
+        { c: '차를 잡고 그 자리에 섰어요', p: [['cP', 4, 6, '包', 1], ['hS', 4, 3, '兵', -1]] },
+      ] },
+    { t: '궁·사: 궁성 안에서만', x: '궁과 사는 궁성 안에서 한 칸씩 움직여요. 궁성의 선을 따라가며, 대각선은 궁성 가운데 점을 지나는 선에서만 이어져요.',
+      f: [
+        { c: '궁은 궁성 안에서 선을 따라 한 칸씩', p: [['cK', 8, 4, '楚', 1]], d: [[7, 4], [9, 4], [8, 3], [8, 5], [7, 3], [7, 5], [9, 3], [9, 5]] },
+        { c: '가운데 점에서는 대각선으로도 한 칸', p: [['cK', 8, 4, '楚', 1]], d: [[7, 4], [9, 4], [8, 3], [8, 5], [7, 3], [7, 5], [9, 3], [9, 5]], tap: [7, 3] },
+        { c: '궁이 대각선 칸으로 옮겨 갔어요', p: [['cK', 7, 3, '楚', 1]] },
+        { c: '사도 같은 방식으로 궁성 안에서만', p: [['cK', 7, 3, '楚', 1], ['cG', 9, 3, '士', 1]], d: [[8, 3], [9, 4], [8, 4]] },
+      ] },
+    { t: '졸·병: 앞과 옆으로만', x: '졸·병은 앞이나 옆으로 한 칸 가요. 뒤로는 못 가요. 궁성 안에서는 대각선 앞으로도 한 칸 가요.',
+      f: [
+        { c: '졸은 앞이나 옆으로 한 칸', p: [['cJ', 8, 4, '卒', 1]], d: [[7, 4], [8, 3], [8, 5]] },
+        { c: '궁성 안에서는 대각선 앞으로도 한 칸', p: [['cJ', 8, 4, '卒', 1]], d: [[7, 4], [8, 3], [8, 5], [7, 3], [7, 5]], tap: [7, 3] },
+        { c: '뒤로는 갈 수 없어요', p: [['cJ', 7, 3, '卒', 1]], d: [[6, 3], [7, 2], [7, 4]], bl: [[8, 3]] },
+      ] },
+  ];
+  let step = 0, frame = 0, timer = null, playing = true;
+  const dots = document.getElementById('howtoDots');
+  steps.forEach(() => dots.appendChild(document.createElement('i')));
+
+  function draw() {
+    const st = steps[step], fr = st.f[frame];
+    document.getElementById('howtoCap').textContent = fr.c;
+    hsvg.textContent = '';
+    for (let r = 0; r < R; r++) el('line', { class: 'hw-ln', x1: X(0), y1: Y(r), x2: X(C - 1), y2: Y(r) });
+    for (let c = 0; c < C; c++) el('line', { class: 'hw-ln', x1: X(c), y1: Y(0), x2: X(c), y2: Y(R - 1) });
+    for (const [r1, c1, r2, c2] of [[0, 3, 2, 5], [0, 5, 2, 3], [7, 3, 9, 5], [7, 5, 9, 3]]) el('line', { class: 'hw-ln', x1: X(c1), y1: Y(r1), x2: X(c2), y2: Y(r2) });
+    for (const [r, c] of fr.d || []) el('circle', { class: 'hw-dot', cx: X(c), cy: Y(r), r: 4.5 });
+    for (const [r, c] of fr.bl || []) { const x = X(c), y = Y(r), k = 5; el('path', { class: 'hw-x', d: `M${x - k} ${y - k}L${x + k} ${y + k}M${x + k} ${y - k}L${x - k} ${y + k}` }); }
+    for (const [r, c] of fr.cap || []) el('circle', { class: 'hw-ring', cx: X(c), cy: Y(r), r: 12 });
+    if (fr.chk) { const [r, c] = fr.chk; el('circle', { class: 'hw-ring', cx: X(c), cy: Y(r), r: 13 }); }
+    if (fr.tap) { const [r, c] = fr.tap; el('circle', { class: 'hw-tap', cx: X(c), cy: Y(r), r: 14 }); }
+    for (const [id, r, c, g, s] of fr.p) {
+      const grp = el('g', { class: 'hp', 'data-id': id, style: `transform:translate(${X(c)}px,${Y(r)}px)` });
+      el('circle', { r: 10, class: s > 0 ? 'hw-cho' : 'hw-han' }, grp);
+      el('text', { class: 'hw-g' }, grp).textContent = g;
+    }
+  }
+  // show(): a new step starts at its first frame. go(): the next frame; pieces glide from where they stood.
+  function show() {
+    const st = steps[step];
+    document.getElementById('howtoStep').textContent = `${step + 1} / ${steps.length}`;
+    document.getElementById('howtoTitle').textContent = st.t;
+    document.getElementById('howtoText').textContent = st.x;
+    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
+    document.getElementById('howtoPrev').disabled = step === 0;
+    document.getElementById('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
+    frame = 0; draw(); arm();
+  }
+  function go() {
+    const prev = new Map(steps[step].f[frame].p.map(p => [p[0], p]));
+    frame = (frame + 1) % steps[step].f.length;
+    draw();
+    if (frame === 0) return;
+    const cur = new Map(steps[step].f[frame].p.map(p => [p[0], p])), gs = [...hsvg.querySelectorAll('.hp')];
+    gs.forEach(g => { const p = prev.get(g.dataset.id); if (!p) return; g.style.transition = 'none'; g.style.transform = `translate(${X(p[2])}px,${Y(p[1])}px)`; });
+    hsvg.getBoundingClientRect();
+    gs.forEach(g => { const p = cur.get(g.dataset.id); g.style.transition = ''; if (p) g.style.transform = `translate(${X(p[2])}px,${Y(p[1])}px)`; });
+  }
+  function arm() {
+    clearInterval(timer); timer = null;
+    if (playing) timer = setInterval(go, 1600);
+    document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
+  }
+  document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
+  // a tap on the mini board steps one frame and pauses, so each frame can be read
+  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
+  // the walkthrough runs only while the 게임 방법 panel is open
+  help.addEventListener('toggle', () => {
+    if (help.open) { step = 0; show(); return; }
+    clearInterval(timer); timer = null; try { localStorage.setItem('qqq-howto-seen', '1'); } catch (e) {}
+  });
+  document.getElementById('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
+  document.getElementById('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; });
+  let seen = false; try { seen = !!localStorage.getItem('qqq-howto-seen'); } catch (e) {}
+  return { help, firstVisit: !seen };
+})();
 
 // ---------- start ----------
 buildLayoutSegs();
@@ -1159,6 +1261,7 @@ syncControls();
 renderRecords();
 resetGame(lay);   // the page opens on the settings card; a replay link skips it inside openFromHash
 openFromHash();
+if (howto.firstVisit) howto.help.open = true;
 if (document.body.classList.contains('setup')) render();   // show the starting position behind the settings card
 </script>
 </body>

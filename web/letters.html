@@ -94,6 +94,21 @@
 .help { color: var(--dim); }
 .help summary { cursor: pointer; color: var(--ink); font-weight: 800; }
 .help .note { margin: 8px 0 0; font-size: var(--fs-sm); }
+/* 게임 방법 walkthrough: same classes as quoridor.html */
+.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
+.howto svg { width: 100%; height: auto; display: block; background: var(--surface-2); border-radius: var(--r-lg); }
+.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
+.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
+.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
+#howtoBoard { cursor: pointer; }
+.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
+.howto-dots { display: flex; gap: 6px; justify-content: center; }
+.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
+.howto-dots i.on { width: 20px; background: var(--ink); }
+.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
+.howto .hc { animation: hcIn .3s var(--ease-out) both; }
+@keyframes hcIn { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .howto .hc { animation: none; } }
 #moveList li { display: flex; gap: 8px; min-height: 30px; align-items: center; font-size: var(--fs-sm); }
 #moveList li + li { border-top: 1px solid var(--line); }
 #moveList .n { color: var(--dim); min-width: 2em; font-variant-numeric: tabular-nums; }
@@ -163,7 +178,14 @@ body.setup .opps, body.setup .table, body.setup .me, body.setup .hand, body.setu
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help"><summary>게임 방법</summary>
+    <details class="panel help" id="help"><summary>게임 방법</summary>
+      <div class="howto">
+        <div class="howto-top"><b id="howtoStep">1 / 7</b></div>
+        <svg id="howtoBoard" viewBox="0 0 284 210" aria-hidden="true"></svg>
+        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
+        <div class="howto-dots" id="howtoDots"></div>
+        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
+      </div>
       <ol class="rules">
         <li><b>준비</b> 16장 중 한 장을 뒷면으로 빼요. 2명이면 세 장을 앞면으로 더 빼서 아무도 뽑을 수 없게 해요. 각자 한 장씩 받아요.</li>
         <li><b>차례</b> 카드를 한 장 뽑아 두 장이 되면, 그중 한 장을 내고 효과를 바로 써요. 내 차례에는 건너뛸 수 없어요.</li>
@@ -861,6 +883,134 @@ $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; le
 $('playBtn').onclick = () => playSelected();
 $('chooseCancel').onclick = () => closeChooser();
 addEventListener('resize', () => { if (started) renderAll(); });
+
+// ---------- how to play: animated walkthrough on mini cards (same structure as quoridor.html) ----------
+const howto = (() => {
+  const W = 52, H = 70, OY = 30, MY = 134;   // mini card size, opponent row top, hand row top
+  const CC = ['', '#4f6a8f', '#6a4fb0', '#2f7a6b', '#b85c86', '#b7782a', '#a8862a', '#3f6fb8', '#c0404f'];
+  const hsvg = document.getElementById('howtoBoard'), help = document.getElementById('help');
+  const ns = 'http://www.w3.org/2000/svg';
+  const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+  const txt = (x, y, s, a, parent = hsvg) => { const t = el('text', { x, y, 'text-anchor': 'middle', ...a }, parent); t.textContent = s; return t; };
+  // a mini card with its top-left corner at (x, y); v = value (0 = face down); f = flags
+  function card(x, y, v, f = {}) {
+    const g = el('g', { class: 'hc', opacity: f.dim ? .35 : 1 });
+    if (f.hl) y -= 6;
+    if (v) {
+      el('rect', { x, y, width: W, height: H, rx: 7, fill: '#fbfaf6', stroke: CC[v], 'stroke-width': 2 }, g);
+      txt(x + W / 2, y + H / 2 + 8, v, { 'font-size': 24, 'font-weight': 900, fill: CC[v] }, g);
+    } else {
+      el('rect', { x, y, width: W, height: H, rx: 7, fill: '#8a4a2a', stroke: '#b9bfca' }, g);
+      el('rect', { x: x + 6, y: y + 6, width: W - 12, height: H - 12, rx: 4, fill: 'none', stroke: '#e7c39a', 'stroke-opacity': .5 }, g);
+    }
+    if (f.bub) {
+      el('circle', { cx: x + W / 2, cy: y + H / 2, r: 14, fill: 'var(--surface)', stroke: 'var(--ink)', 'stroke-width': 2 }, g);
+      txt(x + W / 2, y + H / 2 + 5, f.bub, { 'font-size': 15, 'font-weight': 900, fill: 'var(--ink)' }, g);
+    }
+    if (f.tg) el('rect', { x: x - 3, y: y - 3, width: W + 6, height: H + 6, rx: 9, fill: 'none', stroke: 'var(--p1)', 'stroke-width': 3 }, g);
+    if (f.out) {
+      el('rect', { x, y, width: W, height: H, rx: 7, fill: '#000', opacity: .55 }, g);
+      txt(x + W / 2, y + H / 2 + 4, '탈락', { 'font-size': 11, 'font-weight': 800, fill: '#fff' }, g);
+    }
+    if (f.prot) txt(x + W / 2, y + H + 12, '보호 중', { 'font-size': 9, 'font-weight': 800, fill: 'var(--p1)' }, g);
+    if (f.tk) txt(x + W / 2, y + H + 14, '+1', { 'font-size': 14, 'font-weight': 900, fill: 'var(--p1)' }, g);
+    return g;
+  }
+  const oppX = (k, i) => 142 + (i - (k - 1) / 2) * 110 - W / 2;   // top-left x of opponent i of k
+  const handX = (k, j) => 142 + (j - (k - 1) / 2) * 64 - W / 2;   // top-left x of my card j of k
+  // Each step: title t, text x, and frames f. A frame: caption c; dk = deck pile, as = set-aside card,
+  // fu = face-up removed cards, o = opponents [{v (0 = face down), out, prot, tg (target ring), bub (shown number), tk}],
+  // h = my hand, hl = raised index, dim = faded indexes, mp = my protection label.
+  const steps = [
+    {t:'준비', x:'16장 중 한 장을 뒷면으로 빼요. 2명이면 세 장을 앞면으로 더 빼서 아무도 뽑을 수 없게 해요. 각자 한 장씩 받아요.',
+     f:[{c:'카드 16장을 섞어요', dk:1},
+        {c:'한 장은 뒷면으로 빼요', dk:1, as:1},
+        {c:'2명이면 앞면으로 세 장 더 빼요', fu:[3,7,1]},
+        {c:'각자 한 장씩 받아요', o:[{}], h:[4]}]},
+    {t:'차례', x:'카드를 한 장 뽑아 두 장이 되면, 그중 한 장을 내고 효과를 바로 써요. 내 차례에는 건너뛸 수 없어요.',
+     f:[{c:'내 손패에 한 장이 있어요', h:[4]},
+        {c:'차례에 한 장을 뽑아요', h:[4,6], dk:1},
+        {c:'그중 한 장을 골라 내고 효과를 써요', h:[4,6], hl:1}]},
+    {t:'경비병 1', x:'다른 사람 한 명과 숫자 2~8을 골라요. 맞히면 그 사람이 탈락해요. 1은 부를 수 없어요.',
+     f:[{c:'경비병 1을 골라 내요', h:[1,6], hl:0, o:[{},{}]},
+        {c:'민수를 골라요', h:[1,6], hl:0, o:[{tg:1},{}]},
+        {c:'숫자 5를 불러요', h:[1,6], hl:0, o:[{tg:1,bub:5},{}]},
+        {c:'맞혔어요! 민수 탈락', h:[6], o:[{v:5,out:1,tg:1},{}]}]},
+    {t:'점성가 2 · 집사 3', x:'점성가 2는 다른 사람의 손패를 몰래 봐요. 집사 3은 남은 카드를 비교해 낮은 쪽이 탈락해요. 같으면 아무 일도 없어요.',
+     f:[{c:'점성가 2로 민수 카드를 몰래 봐요', h:[2,5], hl:0, o:[{tg:1},{}]},
+        {c:'이 카드는 나만 봐요', h:[5], o:[{tg:1,bub:5},{}]},
+        {c:'집사 3을 내고 지은과 비교해요', h:[3,6], hl:0, o:[{},{tg:1}]},
+        {c:'남은 내 카드 6이 더 높아요. 지은 탈락', h:[6], o:[{},{v:2,out:1,tg:1}]}]},
+    {t:'시녀 4 · 국왕 6', x:'시녀 4는 다음 내 차례 전까지 다른 사람의 카드 효과를 받지 않아요. 국왕 6은 다른 사람과 손패를 바꿔요.',
+     f:[{c:'시녀 4를 내요', h:[4,3], hl:0},
+        {c:'다음 내 차례 전까지 보호 받아요', h:[3], mp:1},
+        {c:'국왕 6을 내고 지은과 손패를 바꿔요', h:[6,3], hl:0, o:[{},{tg:1}]},
+        {c:'지은이 들고 있던 카드가 내 손패가 돼요', h:[2], o:[{},{}]}]},
+    {t:'세자 5 · 대비 7 · 왕녀 8', x:'세자 5는 나 또는 보호받지 않는 다른 사람이 손패를 버리고 새로 뽑게 해요. 왕녀 8을 버리면 탈락해요. 대비 7은 국왕이나 세자와 함께면 반드시 내야 해요.',
+     f:[{c:'세자 5로 민수가 손패를 버리게 해요', h:[5,2], hl:0, o:[{tg:1},{}]},
+        {c:'민수가 왕녀 8을 버려 탈락해요', h:[2], o:[{v:8,out:1,tg:1},{}]},
+        {c:'국왕 6은 낼 수 없어요', h:[7,6], dim:[1]},
+        {c:'대비 7을 반드시 내야 해요', h:[7,6], hl:0, dim:[1]}]},
+    {t:'라운드 끝 · 토큰', x:'마지막 한 명이 남거나 뽑을 카드가 없으면 라운드가 끝나요. 라운드를 이기면 토큰 1개를 받고, 목표 토큰에 먼저 닿으면 게임에서 이겨요.',
+     f:[{c:'마지막 한 명이 남으면 바로 이겨요', h:[3], o:[{v:2,out:1},{v:6,out:1}]},
+        {c:'뽑을 카드가 없으면 손패를 모두 보여 줘요', h:[3], o:[{v:4},{v:7}]},
+        {c:'가장 높은 카드를 든 사람이 이겨요', h:[3], o:[{v:4},{v:7,tg:1}]},
+        {c:'이긴 사람은 토큰 1개를 받아요', h:[3], o:[{v:4},{v:7,tg:1,tk:1}]}]},
+  ];
+  let step = 0, frame = 0, timer = null, playing = true;
+  const dots = document.getElementById('howtoDots');
+  steps.forEach(() => dots.appendChild(document.createElement('i')));
+
+  function draw() {
+    const fr = steps[step].f[frame];
+    document.getElementById('howtoCap').textContent = fr.c || '';
+    hsvg.textContent = '';
+    if (fr.dk) for (let i = 0; i < 3; i++) card(114 + 2 * i, OY - 2 * i, 0);
+    if (fr.as) card(190, OY, 0, { dim: 1 });
+    (fr.fu || []).forEach((v, i) => card(34 + i * 82, OY, v));
+    const o = fr.o || [];
+    o.forEach((p, i) => {
+      const x = oppX(o.length, i);
+      txt(x + W / 2, OY - 10, NAMES[i + 1], { 'font-size': 11, 'font-weight': 800, fill: 'var(--dim)' });
+      card(x, OY, p.v, p);
+    });
+    const h = fr.h || [], dim = fr.dim || [];
+    if (fr.mp) txt(142, MY - 8, '보호 중', { 'font-size': 11, 'font-weight': 800, fill: 'var(--p1)' });
+    else if (h.length) txt(142, MY - 8, '나', { 'font-size': 11, 'font-weight': 800, fill: 'var(--dim)' });
+    h.forEach((v, j) => card(handX(h.length, j), MY, v, { hl: fr.hl === j, dim: dim.includes(j) }));
+  }
+  // show a step from its first frame; the frame timer restarts for the step
+  function show() {
+    const st = steps[step];
+    document.getElementById('howtoStep').textContent = `${step + 1} / ${steps.length}`;
+    document.getElementById('howtoTitle').textContent = st.t;
+    document.getElementById('howtoText').textContent = st.x;
+    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
+    document.getElementById('howtoPrev').disabled = step === 0;
+    document.getElementById('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
+    frame = 0; draw(); arm();
+  }
+  // move to the next frame of the current step
+  function go() { frame = (frame + 1) % steps[step].f.length; draw(); }
+  function arm() {
+    clearInterval(timer); timer = null;
+    if (playing) timer = setInterval(go, 1600);
+    document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
+  }
+  document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
+  // a tap on the mini board steps one frame and pauses, so each frame can be read
+  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
+  // the carousel runs only while the 게임 방법 panel is open
+  help.addEventListener('toggle', () => {
+    if (help.open) { step = 0; show(); return; }
+    clearInterval(timer); timer = null; try { localStorage.setItem('qqq-howto-seen', '1'); } catch (e) {}
+  });
+  document.getElementById('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
+  document.getElementById('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; });
+  let seen = false; try { seen = !!localStorage.getItem('qqq-howto-seen'); } catch (e) {}
+  return { help, firstVisit: !seen };
+})();
+if (howto.firstVisit) howto.help.open = true;
 
 renderSetup();
 renderRecords();

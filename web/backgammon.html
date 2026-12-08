@@ -80,7 +80,32 @@
 .demo .mv-arrow { stroke: #e76f51; stroke-width: 3; fill: none; marker-end: url(#arr); }
 .demo .ck-fl { animation: demoHop 2.4s ease-in-out infinite; }
 @keyframes demoHop { 0%, 30% { transform: translate(0, 0); } 55%, 100% { transform: translate(var(--dx, 0), var(--dy, 0)); } }
-@media (prefers-reduced-motion: reduce) { .die.roll, .board-wrap *, .demo .ck-fl { animation: none !important; } }
+/* step-by-step walkthrough inside the 게임 방법 panel (same layout as quoridor) */
+.help summary { font-weight: 700; }
+.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
+.howto svg { width: 100%; height: auto; display: block; background: var(--groove); border-radius: var(--r-lg); }
+.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
+.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
+.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
+#howtoBoard { cursor: pointer; }
+.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
+.howto-dots { display: flex; gap: 6px; justify-content: center; }
+.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
+.howto-dots i.on { width: 20px; background: var(--ink); }
+.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
+.howto .hw-tri-a { fill: light-dark(#8e3a2a, #6b2e22); }
+.howto .hw-tri-b { fill: light-dark(#ecd7a8, #b38c5a); }
+.howto .hw-bar { fill: light-dark(#6b4426, #2a1b10); }
+.howto .hw-zone { fill: #ffd166; opacity: .22; }
+.howto .hw-dest { fill: #ffd166; opacity: .35; }
+.howto .hw-w { fill: #f7f2e4; stroke: #6f5a3e; stroke-width: 2; }
+.howto .hw-b { fill: #22212a; stroke: #050506; stroke-width: 2; }
+.howto .hw-ring { fill: none; stroke: var(--ink); stroke-width: 2.5; opacity: .75; }
+.howto .hw-no { fill: var(--surface); stroke: #e76f51; stroke-width: 2.5; }
+.howto .hw-nox { fill: none; stroke: #e76f51; stroke-width: 3; stroke-linecap: round; }
+.howto .hw-cube { fill: #4a2f1a; }
+.howto .hw-cube-t { fill: #f7f2e4; font-size: 18px; font-weight: 800; text-anchor: middle; dominant-baseline: central; }
+@media (prefers-reduced-motion: reduce) { .die.roll, .board-wrap *, .demo .ck-fl, .howto .hw-mv { animation: none !important; transition: none !important; } }
 @media (min-width: 900px) { .app { --board-max: min(960px, calc(100vw - 380px)); } }
 </style>
 </head>
@@ -145,9 +170,16 @@
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help"><summary>게임 방법</summary>
+    <details class="panel help" id="help"><summary>게임 방법</summary>
       <p class="help-goal">모든 말을 먼저 집 안에 모아 뺀 쪽이 이겨요. 두 주사위로 말을 옮기고, 아래 순서대로 익히면 돼요.</p>
       <div class="demos" id="demos"></div>
+      <div class="howto">
+        <div class="howto-top"><b id="howtoStep">1 / 7</b></div>
+        <svg id="howtoBoard" viewBox="0 0 340 150" aria-hidden="true"></svg>
+        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
+        <div class="howto-dots" id="howtoDots"></div>
+        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
+      </div>
     </details>
   </aside>
 </div>
@@ -1060,9 +1092,164 @@ const DEMOS = [
 ];
 $('demos').innerHTML = DEMOS.map(([svg, title, desc]) => `<figure class="demo">${svg}<figcaption><h4>${title}</h4><p>${desc}</p></figcaption></figure>`).join('');
 
+// ---------- how to play: animated walkthrough on a mini board (same loop and element IDs as quoridor) ----------
+// Rules shown match the engine above: one die per step, landing refused on 2+ opposing checkers, a lone opposing
+// checker is hit, bar entry first, bearing off only with all checkers home, gammon/backgammon scoring, cube rules.
+const howto = (() => {
+  const W = 340, H = 150, CW = 24, HR = 9, OR = 6;
+  const hsvg = document.getElementById('howtoBoard'), help = document.getElementById('help');
+  const ns = 'http://www.w3.org/2000/svg';
+  const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+  // points 13..24 run left to right on the top row, 12..1 on the bottom row; the gap in the middle is the bar
+  const colX = c => (c < 6 ? 6 + c * CW : 166 + (c - 6) * CW);
+  const colOf = p => (p >= 13 ? p - 13 : 12 - p);
+  const px = p => colX(colOf(p)) + CW / 2;
+  const pointXY = (p, k) => [px(p), p >= 13 ? 14 + k * 11 : 136 - k * 11];
+  const barXY = (s, k) => [158, s === 1 ? 136 - k * 11 : 14 + k * 11];
+  const offXY = (s, k) => [325, s === 1 ? 144 - k * 7 : 6 + k * 7];
+  const at = (loc, k, s) => (loc === 'bar' ? barXY(s, k) : loc === 'off' ? offXY(s, k) : pointXY(loc, k));
+  const rOf = loc => (loc === 'off' ? OR : HR);
+  const si = s => (s === 1 ? 0 : 1);
+  const cnt = (fr, loc, s) => (loc === 'bar' ? fr.bar[si(s)] : loc === 'off' ? fr.off[si(s)] : Math.abs(fr.pt[loc] || 0));
+  // a frame: pt = signed checkers per point (white > 0), bar/off = [white, black],
+  // mv = [from, to, side] checker that glides, d = destination highlights, tap = point pressed, no = refused point
+  const F = o => ({ pt: {}, bar: [0, 0], off: [0, 0], ...o });
+  const START = { 24: 2, 13: 5, 8: 3, 6: 5, 1: -2, 12: -5, 17: -3, 19: -5 };
+  const S3 = { ...START, 19: -4, 5: -1 };
+  const S4 = { 24: 2, 13: 4, 8: 3, 6: 4, 4: 2, 1: -2, 12: -5, 17: -3, 19: -4 };
+  const S5 = { 6: 4, 5: 3, 4: 3, 3: 2, 2: 2, 1: 1, 19: -5, 20: -4, 21: -3, 22: -2, 23: -1 };
+  const steps = [
+    { t: '목표', x: '말 15개를 모두 집으로 모아 먼저 빼면 이겨요. 흰색은 24번에서 1~6번 집으로, 검은색은 1번에서 19~24번 집으로 가요.',
+      f: [F({ c: '시작 자리: 각자 말 15개', pt: START }),
+          F({ c: '흰색 집: 1~6번', pt: START, zone: 'w' }),
+          F({ c: '검은색 집: 19~24번', pt: START, zone: 'b' })] },
+    { t: '주사위로 움직이기', x: '주사위 눈 두 개를 각각 한 번씩 써요. 말은 눈만큼 한 칸씩 가고, 상대 말이 두 개 이상 있는 칸으로는 갈 수 없어요. 같은 눈이면 네 번 움직여요.',
+      f: [F({ c: '주사위 5: 13번 말은 8번으로 갈 수 있어요', pt: START, tap: 13, d: [8] }),
+          F({ c: '13번에서 8번으로 이동', pt: { ...START, 13: 4, 8: 4 }, mv: [13, 8, 1] }),
+          F({ c: '주사위 3: 8번 말을 탭하면 5번이 표시돼요', pt: { ...START, 13: 4, 8: 4 }, tap: 8, d: [5] }),
+          F({ c: '8번에서 5번으로 이동. 두 눈을 모두 썼어요', pt: { ...START, 13: 4, 8: 3, 5: 1 }, mv: [8, 5, 1] }),
+          F({ c: '같은 눈(3-3)이면 같은 눈으로 네 번 움직여요', pt: START, tap: 24, d: [21] })] },
+    { t: '상대 말 때리기', x: '상대 말이 한 개만 있는 칸에 도착하면 그 말을 때려요. 잡힌 말은 가운데 바에 놓여요.',
+      f: [F({ c: '5번에 검은 말이 한 개 있어요', pt: S3, tap: 8, d: [5] }),
+          F({ c: '8번 말이 5번에 도착해 검은 말을 때렸어요', pt: { ...S3, 8: 2, 5: 1 }, bar: [0, 1], mv: [8, 5, 1] }),
+          F({ c: '잡힌 검은 말은 바에서 다시 들어와야 해요', pt: { ...S3, 8: 2, 5: 1 }, bar: [0, 1] })] },
+    { t: '바에서 다시 들어오기', x: '바에 있는 말은 다른 말보다 먼저 들어와야 해요. 검은색은 주사위 눈과 같은 번호의 칸(1~6번)으로 들어가요. 그 칸에 흰 말이 두 개 이상 있으면 그 눈으로는 못 들어가요.',
+      f: [F({ c: '검은 말이 바에 있어요', pt: S4, bar: [0, 1] }),
+          F({ c: '4 눈이면 4번 칸은 흰 말이 두 개라 못 들어가요', pt: S4, bar: [0, 1], no: 4 }),
+          F({ c: '3 눈이면 3번 칸으로 들어갈 수 있어요', pt: S4, bar: [0, 1], d: [3] }),
+          F({ c: '바에서 3번 칸으로 들어왔어요', pt: { ...S4, 3: -1 }, mv: ['bar', 3, -1] })] },
+    { t: '말 빼기', x: '모든 말이 집(흰색 1~6번, 검은색 19~24번)에 모이면 말을 빼기 시작해요. 주사위 눈과 같은 칸의 말을 빼요. 그 칸이 비었으면 더 큰 눈일 때 가장 먼 말을 빼요.',
+      f: [F({ c: '흰 말이 모두 집에 모였어요', pt: S5 }),
+          F({ c: '주사위 6: 6번 칸의 말을 뺄 수 있어요', pt: S5, tap: 6, d: ['off'] }),
+          F({ c: '6번 칸에서 한 개를 뺐어요', pt: { ...S5, 6: 3 }, off: [1, 0], mv: [6, 'off', 1] }),
+          F({ c: '주사위 2: 2번 칸의 말을 뺄 수 있어요', pt: { ...S5, 6: 3 }, off: [1, 0], tap: 2, d: ['off'] }),
+          F({ c: '2번 칸에서도 한 개를 뺐어요', pt: { ...S5, 6: 3, 2: 1 }, off: [2, 0], mv: [2, 'off', 1] })] },
+    { t: '이기기와 점수', x: '말 15개를 모두 빼면 이겨요. 한 판은 1점이에요. 상대가 한 개도 못 뺐으면 2점(개주), 상대 말이 바에 있거나 이긴 쪽 집에 남아 있으면 3점(백개먼)이에요.',
+      f: [F({ c: '흰색이 말 15개를 모두 뺐어요', pt: { 19: -5, 20: -4, 21: -3, 22: -2, 23: -1 }, off: [15, 0] }),
+          F({ c: '검은색이 한 개도 못 뺐으면 2점(개주)', pt: { 12: -5, 17: -3, 19: -3, 20: -2, 24: -2 }, off: [15, 0] }),
+          F({ c: '검은 말이 바에 있으면 3점(백개먼)', pt: { 12: -5, 17: -3, 19: -3, 20: -2, 24: -1 }, bar: [0, 1], off: [15, 0] })] },
+    { t: '더블 큐브', x: '판이 유리해지면 더블을 걸어 이 판 점수를 두 배로 올릴 수 있어요. 상대는 받거나 포기해요. 받은 쪽만 나중에 다시 더블할 수 있어요.',
+      f: [F({ c: '큐브는 1점에서 시작해요', pt: START, cube: 1 }),
+          F({ c: '더블을 받으면 이 판 점수가 두 배가 돼요', pt: START, cube: 2 }),
+          F({ c: '포기하면 상대가 지금 점수를 가져가요', pt: START, cube: 1 })] },
+  ];
+  let step = 0, frame = 0, timer = null, playing = true;
+  const dots = document.getElementById('howtoDots');
+  steps.forEach(() => dots.appendChild(document.createElement('i')));
+
+  // draw one frame; when prev is given, the moved checker glides from its old spot
+  function draw(fr, prev) {
+    document.getElementById('howtoCap').textContent = fr.c || '';
+    hsvg.textContent = '';
+    for (let p = 1; p <= 24; p++) {
+      const x = colX(colOf(p)), top = p >= 13;
+      el('polygon', { points: top ? `${x + 2},4 ${x + CW - 2},4 ${x + CW / 2},64` : `${x + 2},146 ${x + CW - 2},146 ${x + CW / 2},86`, class: p % 2 === 0 ? 'hw-tri-a' : 'hw-tri-b' });
+    }
+    el('rect', { x: 150, y: 0, width: 16, height: H, class: 'hw-bar' });
+    el('rect', { x: 316, y: 0, width: 18, height: H, rx: 4, class: 'hw-bar' });
+    if (fr.zone) el('rect', { x: colX(6), y: fr.zone === 'w' ? 86 : 0, width: 6 * CW, height: 64, class: 'hw-zone' });
+    for (const d of fr.d || []) {
+      if (d === 'off') el('rect', { x: 316, y: 0, width: 18, height: H, rx: 4, class: 'hw-dest' });
+      else el('rect', { x: colX(colOf(d)) + 1, y: 0, width: CW - 2, height: H, class: 'hw-dest' });
+    }
+    const mv = fr.mv;   // [from, to, side]
+    const stacks = [];
+    for (let p = 1; p <= 24; p++) { const v = fr.pt[p] || 0; if (v) stacks.push([p, v > 0 ? 1 : -1, Math.abs(v)]); }
+    for (const s of [1, -1]) {
+      if (fr.bar[si(s)]) stacks.push(['bar', s, fr.bar[si(s)]]);
+      if (fr.off[si(s)]) stacks.push(['off', s, fr.off[si(s)]]);
+    }
+    for (const [loc, s, n] of stacks) for (let k = 0; k < n; k++) {
+      if (mv && mv[1] === loc && mv[2] === s && k === n - 1) continue;   // drawn by the glide below
+      const [x, y] = at(loc, k, s);
+      el('circle', { cx: x, cy: y, r: rOf(loc), class: 'hw-' + (s === 1 ? 'w' : 'b') });
+    }
+    if (mv) {
+      const [from, to, s] = mv;
+      const [x2, y2] = at(to, cnt(fr, to, s) - 1, s);
+      const g = el('g', { class: 'hw-mv' });
+      el('circle', { cx: 0, cy: 0, r: rOf(to), class: 'hw-' + (s === 1 ? 'w' : 'b') }, g);
+      if (prev) {
+        const [x1, y1] = at(from, cnt(prev, from, s) - 1, s);
+        g.style.transform = `translate(${x1}px,${y1}px)`;
+        hsvg.getBoundingClientRect();   // flush the start position so the move animates
+        g.style.transition = 'transform .5s ease';
+      }
+      g.style.transform = `translate(${x2}px,${y2}px)`;
+    }
+    if (fr.tap !== undefined) {
+      const [x, y] = at(fr.tap, Math.max(0, cnt(fr, fr.tap, 1) - 1), 1);
+      el('circle', { cx: x, cy: y, r: 13, class: 'hw-ring' });
+    }
+    if (fr.no) {
+      const x = px(fr.no), y = 75;
+      el('circle', { cx: x, cy: y, r: 12, class: 'hw-no' });
+      el('path', { d: `M${x - 6} ${y - 6}L${x + 6} ${y + 6}M${x + 6} ${y - 6}L${x - 6} ${y + 6}`, class: 'hw-nox' });
+    }
+    if (fr.cube) {
+      el('rect', { x: 134, y: 60, width: 40, height: 30, rx: 7, class: 'hw-cube' });
+      el('text', { x: 154, y: 75.5, class: 'hw-cube-t' }).textContent = String(fr.cube);
+    }
+  }
+  function show() {
+    const st = steps[step];
+    document.getElementById('howtoStep').textContent = `${step+1} / ${steps.length}`;
+    document.getElementById('howtoTitle').textContent = st.t;
+    document.getElementById('howtoText').textContent = st.x;
+    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
+    document.getElementById('howtoPrev').disabled = step === 0;
+    document.getElementById('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
+    frame = 0; draw(st.f[0], null); arm();
+  }
+  // move to the next frame; the checker glides from the previous frame's spot (not when the loop restarts)
+  function go() {
+    const f = steps[step].f, prev = f[frame];
+    frame = (frame + 1) % f.length;
+    draw(f[frame], frame ? prev : null);
+  }
+  function arm() {
+    clearInterval(timer); timer = null;
+    if (playing) timer = setInterval(go, 1600);
+    document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
+  }
+  document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
+  // a tap on the mini board steps one frame and pauses, so each frame can be read
+  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
+  // the carousel runs only while the 게임 방법 panel is open
+  help.addEventListener('toggle', () => {
+    if (help.open) { step = 0; show(); return; }
+    clearInterval(timer); timer = null; try { localStorage.setItem('qqq-howto-seen', '1'); } catch (e) {}
+  });
+  document.getElementById('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
+  document.getElementById('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; });
+  let seen = false; try { seen = !!localStorage.getItem('qqq-howto-seen'); } catch (e) {}
+  return { help, firstVisit: !seen };
+})();
+
 // ---------- start ----------
 buildDice();
 syncOnLoad();
+if (howto.firstVisit) howto.help.open = true;
 function syncOnLoad() {
   renderRecords();
   openFromHash();
