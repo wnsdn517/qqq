@@ -52,7 +52,7 @@
   const OPTS = { config: { iceServers: ICE, iceCandidatePoolSize: 4 } };   // candidates gathered before the first dial
   // DEAD_MS is long on purpose: Chrome throttles a hidden tab's timers to ~1/min, so the other side's pings can arrive that slowly.
   // Real network loss is detected by ICE (data channel closes) regardless of timers.
-  const BEAT_MS = 15000, DEAD_MS = 90000, DIAL_MS = 10000, BUSY_MS = 20000, PROBE_MS = 8000;
+  const BEAT_MS = 15000, DEAD_MS = 90000, DIAL_MAX_MS = 30000, BUSY_MS = 20000, PROBE_MS = 8000;
   const MAX_TRIES = 60, MISS_MS = 1000, MISS_MAX = 300;   // generic failures: backoff up to 3 s; "host not there yet": fixed 1 s
   const TXT = { connecting: '연결 중…', waiting: '상대를 기다리는 중 · 들어오면 바로 시작해요', connected: '연결됨', reconnecting: '재연결 중…', full: '이미 두 명이 들어간 방이에요', failed: '연결하지 못했어요' };
   const TXT_DROP = '상대 연결이 끊겼어요 · 다시 연결하는 중';
@@ -635,13 +635,22 @@
   function link() {
     if (host || closed || !code || refused || failed || !peer?.open) return;
     if (conn) {
-      if (conn.open || Date.now() - dialAt < DIAL_MS) return;
+      if (conn.open || Date.now() - dialAt < DIAL_MAX_MS) return;
       const stale = conn; conn = null; try { stale.close(); } catch {}   // a dial that never resolved: start over
     }
     const c = peer.connect(hostId(code), { reliable: true, serialization: 'json', metadata: spec ? { spec: true } : { k: token() } });
     conn = c; dialAt = Date.now(); wire(c);
+    armDial(c);
+  }
+  // a dial gives up only when ICE has stopped progressing (or after DIAL_MAX_MS): a slow relay path is not restarted from scratch
+  function armDial(c) {
     clearTimeout(dialTimer);
-    dialTimer = setTimeout(() => { if (conn === c && !c.open) { conn = null; try { c.close(); } catch {} onLost(); } }, DIAL_MS);
+    dialTimer = setTimeout(() => {
+      if (conn !== c || c.open) return;
+      const ice = c.peerConnection?.iceConnectionState;
+      if ((ice === 'new' || ice === 'checking') && Date.now() - dialAt < DIAL_MAX_MS) return armDial(c);
+      conn = null; try { c.close(); } catch {} onLost();
+    }, 2000);
   }
   function wire(c) {
     c.on('open', () => {
