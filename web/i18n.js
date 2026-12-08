@@ -32,7 +32,7 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
 @keyframes lmClose{to{opacity:0;transform:scale(.92) translateY(-6px)}}
 @keyframes lmRow{from{opacity:0;transform:translateX(10px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){#langMenu,#langMenu button,#langMenu.out{animation:none}}`;
-  let pressed = null, pickerReady = false;
+  let pressed = null, pickerReady = false, lastPtr = 0;   // lastPtr: last pointer down/up, so a touch-made click never picks
   const menuBox = () => document.getElementById('langMenu');
   const rowAt = (x, y) => { const e = document.elementFromPoint(x, y); return e && e.closest ? e.closest('#langMenu button') : null; };
   const hot = b => { menuBox()?.querySelectorAll('button.hot').forEach(x => { if (x !== b) x.classList.remove('hot'); }); if (b) b.classList.add('hot'); };
@@ -51,7 +51,8 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
       b.type = 'button'; b.dataset.lang = l; b.setAttribute('role', 'menuitemradio');
       b.setAttribute('aria-checked', String(l === lang)); b.style.setProperty('--i', i);
       b.innerHTML = `<span class="tk" aria-hidden="true">✓</span><span class="nm">${LANG_NAMES[l]}</span><span class="sh">${LANG_SHORT[l]}</span>`;
-      b.onclick = e => { if (e.detail === 0) set(l); };   // keyboard activation; pointer picks on release
+      // keyboard activation only: a click that follows a pointer press (touch or mouse) never picks a language
+      b.onclick = e => { if (e.detail === 0 && performance.now() - lastPtr > 700) set(l); };
       box.appendChild(b);
     });
     document.body.appendChild(box);
@@ -85,6 +86,8 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
       closeMenu();                                     // released elsewhere: close
     };
     addEventListener('pointerup', release);
+    addEventListener('pointerdown', () => { lastPtr = performance.now(); }, true);
+    addEventListener('pointerup', () => { lastPtr = performance.now(); }, true);
     addEventListener('pointercancel', release);        // the browser took the touch (e.g. long-press): same as a release
     addEventListener('pointerdown', e => {
       const row = menuBox() && e.target.closest('#langMenu button');
