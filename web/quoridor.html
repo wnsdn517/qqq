@@ -460,23 +460,62 @@ body.recording #status { order: 2; }
     function positionKey(s){ const g=toFast(s); return (g.k1 & 0x1fffff) * 4294967296 + (g.k2>>>0); }
 
     // history: positionKey() of every earlier position in this game.
-    // Transposition table kept between searches of one game (opts.keepTT):
-    // what the AI read while the player was thinking (ponder) is still there
-    // when it is asked for its move. Cleared when the settings change.
-    const TT_CAP = 500000;
-    let TTkeep = new Map(), TTkeepKey = '';
+    // Transposition tables: fixed-size typed arrays, two slots per bucket,
+    // keyed by the full 64-bit Zobrist key. A full table is never wiped: a
+    // new result replaces the older (earlier move) or shallower of the two.
+    //  - keep (opts.keepTT): lives across the moves of a game, so what was
+    //    read on the previous move and while the player was thinking
+    //    (ponder) is still there; cleared only when the settings change.
+    //    (It used to be a Map wiped at 500k entries, about one hard move's
+    //    worth, so the reading was usually thrown away instead of reused.)
+    //  - scratch: one-off searches (analysis, hints, levels without keepTT);
+    //    only entries of the current search count.
+    function makeTT(bits){
+      const n=1<<bits;
+      return {mask:n-1, gen:1, k1:new Int32Array(n), k2:new Int32Array(n), s:new Int32Array(n),
+        m:new Int16Array(n), d:new Int8Array(n), f:new Uint8Array(n), age:new Uint16Array(n)};
+    }
+    function ttClear(T){ T.d.fill(0); T.age.fill(0); T.gen=1; }
+    let TTkeep = null, TTkeepKey = '', TTkeepRoot = -1, TTscratch = null;
     function aiChooseMove(s, timeMs, maxDepth, history, opts){
       opts = Object.assign({rep:true, attack:false, attackWalls:2, defend:true}, opts||{});
       const g=toFast(s);
       const deadline=Date.now()+timeMs;
       const scratch=[new Int16Array(NCELL), new Int16Array(NCELL)];
       const fieldBufs=[], killers=[], hist=new Int32Array(2*228);
-      let TT;
+      let TT, strict;
       if(opts.keepTT){
         const k = JSON.stringify(Object.assign({}, opts, {keepTT:0, trail:0}));
-        if(k !== TTkeepKey || TTkeep.size > TT_CAP){ TTkeep = new Map(); TTkeepKey = k; }
-        TT = TTkeep;
-      } else TT = new Map();
+        if(!TTkeep) TTkeep = makeTT(19);
+        if(k !== TTkeepKey){ ttClear(TTkeep); TTkeepKey = k; }
+        // a new root position (a move was made) ages what is stored; the
+        // short ponder slices on one position keep the same generation
+        const rk = g.k1 * 4294967296 + (g.k2>>>0);
+        if(rk !== TTkeepRoot){ TTkeepRoot = rk; if(++TTkeep.gen > 65535) ttClear(TTkeep); }
+        TT = TTkeep; strict = false;
+      } else {
+        if(!TTscratch) TTscratch = makeTT(17);
+        if(++TTscratch.gen > 65535) ttClear(TTscratch);
+        TT = TTscratch; strict = true;
+      }
+      // slot of the current position (g's key) in TT, or -1
+      function ttProbe(){
+        const i=(g.k2 & TT.mask) & ~1;
+        for(let j=i;j<i+2;j++) if(TT.d[j] && TT.k1[j]===g.k1 && TT.k2[j]===g.k2 && (!strict || TT.age[j]===TT.gen)) return j;
+        return -1;
+      }
+      function ttStore(d, sc, fl, m){
+        const i=(g.k2 & TT.mask) & ~1, gen=TT.gen;
+        let j=-1;
+        for(let x=i;x<i+2;x++) if(TT.d[x] && TT.k1[x]===g.k1 && TT.k2[x]===g.k2){ j=x; break; }
+        if(j<0){
+          // empty first, then one from an earlier move, then the shallower
+          const a=i, b=i+1;
+          const score = x => !TT.d[x] || (strict && TT.age[x]!==gen) ? -1000 : (TT.age[x]===gen ? 100 : 0) + TT.d[x];
+          j = score(a) <= score(b) ? a : b;
+        } else if(TT.age[j]===gen && TT.d[j]>d) return;   // keep the deeper result of this move
+        TT.k1[j]=g.k1; TT.k2[j]=g.k2; TT.s[j]=sc; TT.m[j]=m==null ? -1 : m; TT.d[j]=Math.min(d,127); TT.f[j]=fl; TT.age[j]=gen;
+      }
       let nodes=0, aborted=false, canAbort=false, rootBest=null;
       const fieldsAt = ply => { while(fieldBufs.length<=ply) fieldBufs.push([new Int16Array(NCELL), new Int16Array(NCELL)]); return fieldBufs[ply]; };
       const ttKey = () => (g.k1 & 0x1fffff) * 4294967296 + (g.k2>>>0);
@@ -776,14 +815,15 @@ body.recording #status { order: 2; }
         if(ply>0 && seen.has(key)){
           return leafEval(pl, ply) + REP_PEN*seen.get(key);
         }
-        const te=TT.get(key);
+        const te=ttProbe();
         let ttMove=null;
-        if(te){
-          ttMove=te.m;
-          if(ply>0 && te.d>=depth){
-            if(te.f===0) return te.s;
-            if(te.f===1 && te.s>=beta) return te.s;
-            if(te.f===2 && te.s<=alpha) return te.s;
+        if(te>=0){
+          if(TT.m[te]>=0) ttMove=TT.m[te];
+          if(ply>0 && TT.d[te]>=depth){
+            const ts=TT.s[te], tf=TT.f[te];
+            if(tf===0) return ts;
+            if(tf===1 && ts>=beta) return ts;
+            if(tf===2 && ts<=alpha) return ts;
           }
         }
         if(depth===0) return leafEval(pl, ply);
@@ -874,7 +914,7 @@ body.recording #status { order: 2; }
         if(cnt) seen.set(key,cnt); else seen.delete(key);
         if(aborted) return 0;
         if(Math.abs(best)<WIN-1000){
-          TT.set(key, {d:depth, s:best, f: best<=alpha0 ? 2 : best>=beta ? 1 : 0, m:bestMove});
+          ttStore(depth, best, best<=alpha0 ? 2 : best>=beta ? 1 : 0, bestMove);
         }
         return best;
       }
@@ -915,13 +955,13 @@ body.recording #status { order: 2; }
     if(typeof WorkerGlobalScope!=='undefined' && scope instanceof WorkerGlobalScope){
       // Pondering: {ponder:{s, history, opts, time}} searches the player's
       // position in short slices (so requests still get through) until the
-      // time is up, the table is full or {ponder:null} / an AI move request
+      // time is up or {ponder:null} / an AI move request
       // (opts.keepTT) ends it. Other requests (analysis, hints) run in between.
       let ponder = null;
       const ponderSlice = () => {
         const p = ponder;
         if(!p) return;
-        if(Date.now() > p.until || TTkeep.size > TT_CAP*0.9){ ponder = null; return; }
+        if(Date.now() > p.until){ ponder = null; return; }
         aiChooseMove(p.s, 400, 30, p.history, Object.assign({}, p.opts, {keepTT:true}));
         setTimeout(ponderSlice, 0);
       };
@@ -1047,10 +1087,13 @@ body.recording #status { order: 2; }
   // lmr + traps; head to head against the old hard (600 ms each) 19/32.
   const WALLS_IN_HAND = [0,28,54,78,100,119,136,151,164,175,184];
   const SEARCH = {wallTable:WALLS_IN_HAND, lmr:true, traps:true};
-  const AI_LEVELS = { easy:{time:250, depth:2}, normal:{time:600, depth:6, opts:{...SEARCH}},
+  // normal keeps its table between moves too (reuses the last move's reading), but does not ponder
+  const AI_LEVELS = { easy:{time:250, depth:2}, normal:{time:600, depth:6, opts:{...SEARCH, keepTT:true}},
     // hard thinks on the player's time too (keepTT + ponder): 1.5 s with pondering beat 3 s without
     // 22/32, so 3.5 s here plays at least as well as the old 6 s with about half the wait
-    hard:{time:3500, depth:30, opts:{...SEARCH, even:true, keepTT:true}} };
+    hard:{time:3500, depth:30, ponder:true, opts:{...SEARCH, even:true, keepTT:true}} };
+  // how long hard keeps reading while the player thinks (stopped when the tab is hidden)
+  const PONDER_MS = 180000;
   const LEVEL_NAME = {easy:'쉬움', normal:'보통', hard:'강함'};
   // Elo against the AI. Level ratings come from engine-vs-engine matches;
   // your rating starts at 1000 and moves like chess Elo. Undo / hint / changing
@@ -1971,8 +2014,12 @@ body.recording #status { order: 2; }
     refreshLegalWalls(); refreshAll();
   }
   function stopPonder(){ if(aiWorker) aiWorker.postMessage({ponder: null}); }
+  function startPonder(){
+    if(mode === 'ai' && aiLevel.ponder && !gameOver && !view && state.turn === mySeat && aiWorker)
+      aiWorker.postMessage({ponder: {s: cloneState(state), history: posHistory.slice(), opts: aiLevel.opts, time: PONDER_MS}});
+  }
   // a hidden tab does not burn the battery thinking ahead
-  document.addEventListener('visibilitychange', () => { if(document.hidden) stopPonder(); });
+  document.addEventListener('visibilitychange', () => { if(document.hidden) stopPonder(); else startPonder(); });
   function pawnTrail(seat){
     const s = newState(), t = [];
     for(const [st, mv] of moveList){
@@ -1996,8 +2043,7 @@ body.recording #status { order: 2; }
       if(info){ winP0 = keepProof(histLen, winChance(info.score, aiSeat())); noteEval(histLen, winP0, mv); }
       if(mv) play(encodeMove(mv)); else refreshAll();
       // think on the player's time: the next answer starts from what was read meanwhile
-      if(aiLevel.opts?.keepTT && !gameOver && state.turn === mySeat && aiWorker)
-        aiWorker.postMessage({ponder: {s: cloneState(state), history: posHistory.slice(), opts: aiLevel.opts, time: 20000}});
+      startPonder();
     });
   }
   // settings card (body.setup): no game runs (no AI move, no timer) until 시작
