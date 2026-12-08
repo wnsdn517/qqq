@@ -7,9 +7,6 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <meta name="theme-color" content="#0b0d12">
 <link rel="stylesheet" href="../common.css">
-<script src="../i18n.js" data-dict="pente"></script>
-<script src="../records.js"></script>
-<script src="../stats.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23d9a85b'/%3E%3Ccircle cx='24' cy='24' r='10' fill='%2315171c'/%3E%3Ccircle cx='40' cy='40' r='10' fill='%23f7f4ec'/%3E%3C/svg%3E">
 <style>
@@ -21,7 +18,6 @@
 .dot { fill: var(--p2); pointer-events: none; }
 .ghost { opacity: .45; pointer-events: none; }
 .capped { fill: none; stroke: var(--p2); stroke-width: 2.4; pointer-events: none; }
-.help p { margin: 6px 0 0; color: var(--dim); font-size: 13.5px; line-height: 1.45; }
 @media (max-width: 600px) {
   .tabs { min-height: 48px; }
   .tabs button, .seg button, .btn { min-height: 46px; }
@@ -52,7 +48,7 @@
       <div class="who"><span class="name"><span id="nameBot">나</span></span><span class="state" id="stateBot"></span></div>
       <div class="count" id="cntBot" title="포획 돌">0</div>
     </div>
-    <div class="status" id="status" role="status"><span id="statusText"></span></div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
   </div>
 
   <aside class="rail">
@@ -76,17 +72,40 @@
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div>
-        <p>빈 교차점에 돌을 한 개씩 번갈아 둬요. 흑이 먼저 둬요.</p>
-        <p>같은 색 돌 다섯 개 이상을 가로·세로·대각선으로 먼저 이으면 이겨요.</p>
-        <p>상대 돌 두 개를 양쪽에서 감싸면 그 두 돌을 빼앗아요.</p>
-        <p>빼앗은 돌이 열 개가 되면 이겨요. 둔 돌은 옮길 수 없어요.</p>
-      </div>
-    </details>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
   </aside>
 </div>
 
+<script src="../i18n.js" data-dict="pente"></script>
+<script src="../fx.js"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../help.js"></script>
+<script>
+  GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '펜테 · 게임 방법',
+    main: '빈 교차점에 돌을 한 개씩 번갈아 둬요. 흑이 먼저 둬요. 같은 색 돌 다섯 개를 먼저 이으면 이겨요.',
+    controls: [
+      { k: '돌 두기', v: ': 빈 교차점을 탭하면 그 자리에 돌을 놓아요.' },
+      { k: '난이도 · 내 돌', v: ': 시작 전 화면에서 고르고 시작을 누르면 게임이 시작돼요.' },
+      { k: '무르기 · 새 게임', v: ': 아래 버튼으로 한 수 되돌리거나 새로 시작해요.' },
+    ],
+    steps: [{
+      t: '목표',
+      x: '같은 색 돌 다섯 개 이상을 가로·세로·대각선으로 먼저 이으면 이겨요. 상대 돌 두 개를 양쪽에서 감싸면 그 두 돌을 빼앗아요. 빼앗은 돌이 열 개가 되면 이겨요.',
+      f: [{ c: '같은 색 다섯 개를 먼저 이으면 이겨요' }],
+    }],
+    view: '0 0 284 284',
+    draw(svg, fr, prev, NS) {
+      const el = (tag, a, cls) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (cls) e.setAttribute('class', cls); svg.appendChild(e); return e; };
+      el('rect', { x: 0, y: 0, width: 284, height: 284, rx: 14, fill: 'var(--wood)' });
+      for (let k = 0; k < 5; k++) el('circle', { cx: 40 + k * 51, cy: 142, r: 20, fill: 'var(--disc-b)', stroke: 'rgb(0 0 0 / .35)' });
+      el('circle', { cx: 40, cy: 60, r: 20, fill: 'var(--disc-w)', stroke: 'rgb(0 0 0 / .35)' });
+      el('circle', { cx: 91, cy: 60, r: 20, fill: 'var(--disc-w)', stroke: 'rgb(0 0 0 / .35)' });
+    },
+  });
+</script>
 <script>
 const $ = id => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem('pnt-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('pnt-' + k, v); } catch {} } };

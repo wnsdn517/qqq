@@ -6,20 +6,19 @@
 <title>펜타고</title>
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="stylesheet" href="../common.css">
-<script src="../i18n.js" data-dict="pentago"></script>
-<script src="../records.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23b9a4e8'/%3E%3Crect x='12' y='12' width='19' height='19' rx='3' fill='%23fff' opacity='.9'/%3E%3Crect x='33' y='12' width='19' height='19' rx='3' fill='%2324262d'/%3E%3Crect x='12' y='33' width='19' height='19' rx='3' fill='%2324262d'/%3E%3Crect x='33' y='33' width='19' height='19' rx='3' fill='%23fff' opacity='.9'/%3E%3C/svg%3E">
 <style>
 /* board-specific only: generic chrome lives in ../common.css */
 #board [data-k] { cursor: pointer; }
+/* the shell hides .panel.controls while playing; level and quadrant turns are needed during play */
+#ctlPanel, #rotPanel { display: block; }
 .rot { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .rot .qg { display: grid; grid-template-columns: auto 1fr 1fr; gap: 6px; align-items: center; }
 .rot .qg > b { font-variant-numeric: tabular-nums; color: var(--dim); font-size: 13px; text-align: center; min-width: 14px; }
 .rot .btn { min-height: 44px; font-size: 18px; padding: 0; }
 .rot .btn:disabled { opacity: .45; }
-.help-text p { margin: 6px 0 0; color: var(--dim); font-size: 13.5px; line-height: 1.5; }
 @media (max-width: 600px) {
   .tabs { min-height: 48px; }
   .tabs button, .seg button, .btn { min-height: 46px; }
@@ -39,15 +38,17 @@
 
   <div class="game">
     <div class="board-wrap"><svg id="board" viewBox="0 0 356 356" role="img" aria-label="펜타고 보드"></svg></div>
-    <div class="status" id="status" role="status"><span id="statusText"></span></div>
-    <div class="rail">
-      <section class="panel controls">
-        <div class="row"><button class="btn grow" id="undoBtn">무르기</button><button class="btn grow" id="newBtn">새 게임</button></div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+  </div>
+
+  <aside class="rail">
+      <section class="panel controls" id="ctlPanel">
+        <div class="row play-only"><button class="btn grow" id="undoBtn">무르기</button><button class="btn grow" id="newBtn">새 게임</button></div>
         <div class="row" id="levelRow"><span class="lbl">난이도</span>
           <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
         </div>
       </section>
-      <section class="panel controls">
+      <section class="panel controls" id="rotPanel">
         <div class="rot" id="rotRow">
           <div class="qg"><b>1</b><button class="btn" id="q0cw" data-rot="0-cw" disabled>↻</button><button class="btn" data-rot="0-ccw" disabled>↺</button></div>
           <div class="qg"><b>2</b><button class="btn" data-rot="1-cw" disabled>↻</button><button class="btn" data-rot="1-ccw" disabled>↺</button></div>
@@ -63,19 +64,40 @@
         <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
         <div id="recList"></div>
       </section>
-      <details class="panel help"><summary>게임 방법</summary>
-        <div class="help-text">
-          <p>6×6 판을 3×3 사분면 네 개로 나눠요. 1은 왼쪽 위, 2는 오른쪽 위, 3은 왼쪽 아래, 4는 오른쪽 아래예요.</p>
-          <p>빈 칸에 돌을 한 개 놓은 뒤, 사분면 하나를 시계 방향(↻) 또는 반시계 방향(↺)으로 돌려요. 한 수는 이 두 가지가 합쳐진 것이에요.</p>
-          <p>같은 색 돌 다섯 개를 가로, 세로, 대각선으로 한 줄로 만들면 이겨요.</p>
-          <p>돌을 놓은 뒤 사분면을 돌리기 전에 같은 칸을 다시 누르면 놓은 돌이 취소돼요.</p>
-          <p>한 번의 회전으로 양쪽이 동시에 다섯을 만들면 무승부예요.</p>
-        </div>
-      </details>
-    </div>
-  </div>
+      <details class="panel help" id="help"><summary>도움말</summary></details>
+  </aside>
 </div>
 
+<script src="../i18n.js" data-dict="pentago"></script>
+<script src="../fx.js"></script>
+<script src="../records.js"></script>
+<script src="../help.js"></script>
+<script>
+  GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '펜타고 · 게임 방법',
+    main: '6×6 판을 3×3 사분면 네 개로 나눠요. 1은 왼쪽 위, 2는 오른쪽 위, 3은 왼쪽 아래, 4는 오른쪽 아래예요.',
+    controls: [
+      { k: '돌 놓기', v: ': 빈 칸을 탭해 돌을 놓아요. 같은 칸을 다시 누르면 취소돼요.' },
+      { k: '사분면 돌리기', v: ': ↻ 또는 ↺ 버튼으로 사분면 하나를 돌려요.' },
+    ],
+    steps: [
+      { t: '한 수', x: '빈 칸에 돌을 한 개 놓은 뒤, 사분면 하나를 시계 방향(↻) 또는 반시계 방향(↺)으로 돌려요. 한 수는 이 두 가지가 합쳐진 것이에요.', f: [{ c: '' }] },
+      { t: '이기기', x: '같은 색 돌 다섯 개를 가로, 세로, 대각선으로 한 줄로 만들면 이겨요.', f: [{ c: '' }] },
+      { t: '무승부', x: '한 번의 회전으로 양쪽이 동시에 다섯을 만들면 무승부예요.', f: [{ c: '' }] },
+    ],
+    view: '0 0 356 356',
+    draw(svg, frame, prev, NS) {
+      for (let q = 0; q < 4; q++) {
+        const r = document.createElementNS(NS, 'rect');
+        r.setAttribute('x', (q & 1) ? 184 : 16); r.setAttribute('y', (q >> 1) ? 184 : 16);
+        r.setAttribute('width', 148); r.setAttribute('height', 148); r.setAttribute('rx', 12);
+        r.setAttribute('fill', '#d9c49c'); r.setAttribute('stroke', '#a88f5f'); r.setAttribute('stroke-width', 2);
+        svg.appendChild(r);
+      }
+    },
+  });
+</script>
 <script>
 // ---------- engine: 6x6 board of four 3x3 quadrants; place one marble, then turn one quadrant 90 degrees ----------
 // cell index = row * 6 + col. quadrant q: 0 = top-left, 1 = top-right, 2 = bottom-left, 3 = bottom-right.

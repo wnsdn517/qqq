@@ -7,10 +7,6 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <meta name="theme-color" content="#0b0d12">
 <link rel="stylesheet" href="../common.css">
-<script src="../i18n.js"></script>
-<script src="../records.js"></script>
-<script src="../stats.js"></script>
-<script src="../fx.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23a8862a'/%3E%3Crect x='10' y='18' width='44' height='30' rx='4' fill='%23fbfaf6'/%3E%3Cpath d='M11 20L32 36L53 20' fill='none' stroke='%23a8862a' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
@@ -86,8 +82,8 @@
 .reveal.fade { opacity: 0; }
 .rv { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; color: var(--dim); }
 
-.setupbox { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); }
-.setupbox .stat { font-size: var(--fs-sm); color: var(--dim); }
+.controls { display: flex; flex-direction: column; gap: 10px; }
+.controls .stat { font-size: var(--fs-sm); color: var(--dim); }
 .rules li b { color: var(--ink); }
 .rules li + li { margin-top: 4px; }
 .rules { margin: 0; padding-left: 18px; font-size: var(--fs-sm); line-height: 1.45; }
@@ -105,7 +101,9 @@
 body.setup .opps, body.setup .table, body.setup .me, body.setup .hand, body.setup .preview, body.setup .play-only { display: none; }
 @media (prefers-reduced-motion: reduce) { .card.in, .chip.new { animation: none; } }
 /* setup labels: keep "Difficulty" on one line in every language */
-.setupbox .lbl, .controls .lbl { width: auto; min-width: 44px; white-space: nowrap; }
+.controls .lbl { width: auto; min-width: 44px; white-space: nowrap; }
+.board-wrap { aspect-ratio: auto; view-transition-name: none; }
+#statusText .cap { padding: 0; text-align: left; }
 </style>
 </head>
 <body class="setup">
@@ -116,28 +114,22 @@ body.setup .opps, body.setup .table, body.setup .me, body.setup .hand, body.setu
   </header>
 
   <div class="game">
-    <section class="setupbox setup-only" aria-label="시작 설정">
-      <div class="row"><span class="lbl">인원</span>
-        <div class="seg" id="countSeg"><button data-v="2">2명</button><button data-v="3">3명</button><button data-v="4">4명</button></div></div>
-      <div class="row"><span class="lbl">난이도</span>
-        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
-      <div class="stat" id="levelStat"></div>
-      <button class="btn primary big" id="startBtn">시작</button>
-    </section>
-
     <div class="opps play-only" id="opps"></div>
 
-    <div class="table play-only" id="table">
-      <div class="center">
-        <div class="deck" aria-hidden="true"><i></i><i></i></div>
-        <div class="deck-n" id="deckN"></div>
-        <div class="setaside" id="faceUp" aria-label="뺀 카드"></div>
-        <div class="cap" id="cap" role="status"></div>
+    <div class="board-wrap">
+      <div class="table play-only" id="table">
+        <div class="center">
+          <div class="deck" aria-hidden="true"><i></i><i></i></div>
+          <div class="deck-n" id="deckN"></div>
+          <div class="setaside" id="faceUp" aria-label="뺀 카드"></div>
+        </div>
+        <div class="reveal" id="reveal" hidden></div>
       </div>
-      <div class="reveal" id="reveal" hidden></div>
     </div>
 
     <div class="me play-only" id="me"></div>
+
+    <div class="status" id="status" role="status"><span id="statusText"><span class="cap" id="cap"></span></span><span id="statusBtns" class="row"></span></div>
 
     <div class="hand play-only" id="hand" aria-label="내 손패"></div>
 
@@ -161,8 +153,16 @@ body.setup .opps, body.setup .table, body.setup .me, body.setup .hand, body.setu
   </div>
 
   <aside class="rail">
-    <section class="panel moves" aria-label="진행 기록">
-      <div class="moves-head"><h3>진행 기록</h3><span class="moves-count" id="moveCount"></span></div>
+    <section class="panel controls" aria-label="시작 설정">
+      <div class="row"><span class="lbl">인원</span>
+        <div class="seg" id="countSeg"><button data-v="2">2명</button><button data-v="3">3명</button><button data-v="4">4명</button></div></div>
+      <div class="row"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+      <div class="stat" id="levelStat"></div>
+      <button class="btn primary big" id="startBtn">시작</button>
+    </section>
+    <section class="panel moves" aria-label="수 기록">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
       <ol class="moves-list" id="moveList"></ol>
     </section>
     <section class="panel records" aria-label="이 게임의 기록">
@@ -192,6 +192,10 @@ body.setup .opps, body.setup .table, body.setup .me, body.setup .hand, body.setu
   </aside>
 </div>
 
+<script src="../i18n.js" data-dict="letters"></script>
+<script src="../fx.js"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
 <script src="../help.js"></script>
 <script>
 /* BEGIN ENGINE */

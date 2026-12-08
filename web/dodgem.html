@@ -6,8 +6,6 @@
 <title>도지엠</title>
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="stylesheet" href="../common.css">
-<script src="../i18n.js" data-dict="dodgem"></script>
-<script src="../records.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23f0b43c'/%3E%3Crect x='10' y='38' width='20' height='12' rx='4' fill='%232f6fe0'/%3E%3Crect x='34' y='38' width='20' height='12' rx='4' fill='%232f6fe0'/%3E%3Crect x='10' y='14' width='20' height='12' rx='4' fill='%23e0485a'/%3E%3Crect x='34' y='14' width='20' height='12' rx='4' fill='%23e0485a'/%3E%3C/svg%3E">
@@ -15,7 +13,6 @@
 /* board-specific only: generic chrome lives in ../common.css */
 #board { cursor: pointer; }
 #board [data-k] { cursor: pointer; }
-.help-text p { margin: 6px 0 0; color: var(--dim); font-size: 13.5px; line-height: 1.5; }
 @media (max-width: 600px) {
   .tabs { min-height: 48px; }
   .tabs button, .seg button, .btn { min-height: 46px; }
@@ -35,35 +32,72 @@
 
   <div class="game">
     <div class="board-wrap"><svg id="board" viewBox="0 0 300 360" role="img" aria-label="도지엠 보드"></svg></div>
-    <div class="status" id="status" role="status"><span id="statusText"></span></div>
-    <div class="rail">
-      <section class="panel controls">
-        <div class="row"><button class="btn grow" id="undoBtn">무르기</button><button class="btn grow" id="newBtn">새 게임</button></div>
-        <div class="row" id="levelRow"><span class="lbl">난이도</span>
-          <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
-        </div>
-      </section>
-      <section class="panel moves" aria-label="수 기록">
-        <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
-        <ol class="moves-list" id="moveList"></ol>
-      </section>
-      <section class="panel records" aria-label="이 게임의 기록">
-        <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
-        <div id="recList"></div>
-      </section>
-      <details class="panel help"><summary>게임 방법</summary>
-        <div class="help-text">
-          <p>3×3 판에서 차 두 대씩 가지고 시작해요. 파랑은 아래 줄, 빨강은 위 줄에서 출발해요.</p>
-          <p>차는 앞으로 한 칸, 또는 옆으로 한 칸 빈 칸으로만 움직여요. 뒤로는 갈 수 없어요.</p>
-          <p>상대 쪽 끝 줄에 있는 차를 앞으로 빼내면 이겨요.</p>
-          <p>움직일 수 있는 차가 없으면 그 편이 져요. 양쪽이 옆으로만 열 번 연속 움직이면 무승부예요.</p>
-          <p>차를 누르면 선택되고 갈 수 있는 칸이 표시돼요. 표시된 칸이나 끝 밖의 표시를 누르면 움직여요.</p>
-        </div>
-      </details>
-    </div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
   </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only">
+        <button class="btn grow" id="undoBtn">무르기</button>
+        <button class="btn grow" id="newBtn">새 게임</button>
+      </div>
+      <div class="row" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+      </div>
+    </section>
+    <section class="panel moves" aria-label="수 기록">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
+  </aside>
 </div>
 
+<script src="../i18n.js" data-dict="dodgem"></script>
+<script src="../fx.js"></script>
+<script src="../records.js"></script>
+<script src="../help.js"></script>
+<script>
+// help walkthrough: its own small board drawer (does not depend on the game script below)
+(() => {
+  const NS = 'http://www.w3.org/2000/svg';
+  const X0 = 15, Y0 = 40, CELL = 90;
+  const cx = i => X0 + (i % 3) * CELL + CELL / 2, cy = i => Y0 + ((i / 3) | 0) * CELL + CELL / 2;
+  const START = [2, 0, 2, 0, 0, 0, 1, 0, 1];
+  function drawBoard(svg, f) {
+    const el = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); svg.appendChild(e); return e; };
+    el('rect', { x: X0, y: Y0, width: 3 * CELL, height: 3 * CELL, rx: 10, fill: '#e4d3ae', stroke: '#a88f5f', 'stroke-width': 2 });
+    for (let k = 1; k < 3; k++) {
+      el('line', { x1: X0 + k * CELL, y1: Y0, x2: X0 + k * CELL, y2: Y0 + 3 * CELL, stroke: '#a88f5f', 'stroke-width': 1.5 });
+      el('line', { x1: X0, y1: Y0 + k * CELL, x2: X0 + 3 * CELL, y2: Y0 + k * CELL, stroke: '#a88f5f', 'stroke-width': 1.5 });
+    }
+    for (const i of f.to || []) el('circle', { cx: cx(i), cy: cy(i), r: 14, fill: '#2f6fe0', 'fill-opacity': 0.4 });
+    f.b.forEach((v, i) => { if (v) el('rect', { x: cx(i) - 30, y: cy(i) - 30, width: 60, height: 60, rx: 12, fill: v === 1 ? '#2f6fe0' : '#e0485a', stroke: i === f.sel ? '#ffd23f' : 'none', 'stroke-width': 5 }); });
+  }
+  GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '도지엠 · 게임 방법',
+    main: '차를 앞으로 빼내면 이겨요. 움직일 수 있는 차가 없으면 지고, 양쪽이 옆으로만 열 번 연속 움직이면 무승부예요.',
+    controls: [
+      { k: '차 고르기', v: ': 차를 탭하면 선택되고, 갈 수 있는 칸이 표시돼요.' },
+      { k: '이동', v: ': 표시된 칸을 탭하거나, 끝 밖의 표시를 탭하면 움직여요.' },
+      { k: '무르기 · 새 게임', v: ': 아래 버튼으로 한 수 되돌리거나 새로 시작해요.' },
+      { k: '난이도', v: ': 쉬움 · 보통 · 어려움 중에서 고르면 새 게임이 시작돼요.' },
+    ],
+    steps: [
+      { t: '시작 배치', x: '3×3 판에서 차 두 대씩 가지고 시작해요. 파랑은 아래 줄, 빨강은 위 줄에서 출발해요.', f: [{ b: START }] },
+      { t: '이동', x: '차를 누르면 선택되고 갈 수 있는 칸이 표시돼요. 표시된 칸이나 끝 밖의 표시를 누르면 움직여요.',
+        f: [{ b: START, sel: 6, to: [3, 7] }, { b: [2, 0, 2, 1, 0, 0, 0, 0, 1] }] },
+    ],
+    view: '0 0 300 360',
+    draw: (svg, f) => drawBoard(svg, f),
+  });
+})();
+</script>
 <script>
 // ---------- engine: 3x3 board, two cars each, forward or sideways into an empty cell, no backward moves ----------
 // cell index = row * 3 + col, row 0 is the top. Player 1 (blue) starts on row 2 and moves up, player 2 (red) starts on row 0 and moves down.

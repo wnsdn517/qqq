@@ -6,8 +6,6 @@
 <title>아발론</title>
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="stylesheet" href="../common.css">
-<script src="../i18n.js" data-dict="abalone"></script>
-<script src="../records.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23a9d3e8'/%3E%3Ccircle cx='32' cy='32' r='22' fill='%23e8f3f8' stroke='%23587a8a' stroke-width='2'/%3E%3Ccircle cx='24' cy='26' r='7' fill='%2324262d'/%3E%3Ccircle cx='38' cy='36' r='7' fill='%23fff'/%3E%3C/svg%3E">
@@ -17,7 +15,6 @@
 .score { display: flex; gap: 14px; justify-content: space-around; align-items: center; font-weight: 700; font-variant-numeric: tabular-nums; }
 .score small { display: block; font-weight: 600; color: var(--dim); font-size: 12px; }
 .score b { font-size: 22px; }
-.help-text p { margin: 6px 0 0; color: var(--dim); font-size: 13.5px; line-height: 1.5; }
 @media (max-width: 600px) {
   .tabs { min-height: 48px; }
   .tabs button, .seg button, .btn { min-height: 46px; }
@@ -37,40 +34,72 @@
 
   <div class="game">
     <div class="board-wrap"><svg id="board" viewBox="0 0 300 300" role="img" aria-label="아발론 보드"></svg></div>
-    <div class="status" id="status" role="status"><span id="statusText"></span></div>
-    <div class="rail">
-      <section class="panel controls">
-        <div class="row"><button class="btn grow" id="undoBtn">무르기</button><button class="btn grow" id="newBtn">새 게임</button></div>
-        <div class="row" id="levelRow"><span class="lbl">난이도</span>
-          <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
-        </div>
-      </section>
-      <section class="panel">
-        <div class="score">
-          <div><span id="nameB">검정</span><small>밀어낸 돌</small><b id="capB">0</b> / 6</div>
-          <div><span id="nameW">흰색</span><small>밀어낸 돌</small><b id="capW">0</b> / 6</div>
-        </div>
-      </section>
-      <section class="panel moves" aria-label="수 기록">
-        <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
-        <ol class="moves-list" id="moveList"></ol>
-      </section>
-      <section class="panel records" aria-label="이 게임의 기록">
-        <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
-        <div id="recList"></div>
-      </section>
-      <details class="panel help"><summary>게임 방법</summary>
-        <div class="help-text">
-          <p>육각형 판 위에 검정 돌 14개와 흰 돌 14개로 시작해요. 한 번에 한 줄로 이어진 돌 1~3개를 움직여요.</p>
-          <p>돌은 줄 방향으로 밀거나, 옆 방향으로 한 칸 옮길 수 있어요. 옆으로 옮길 때는 빈 칸이어야 해요.</p>
-          <p>줄 방향으로 밀 때는 내 돌 수가 상대 돌 수보다 많아야 해요. 상대 돌 1~2개를 앞으로 밀어낼 수 있어요.</p>
-          <p>상대 돌을 여섯 개 밀어내면 이겨요. 250수가 넘으면 무승부예요.</p>
-          <p>돌을 누르면 선택되고 움직일 칸이 표시돼요. 같은 줄에 이어진 돌만 함께 고를 수 있어요. 표시된 칸을 누르면 움직여요.</p>
-        </div>
-      </details>
-    </div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
   </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only">
+        <button class="btn grow" id="undoBtn">무르기</button>
+        <button class="btn grow" id="newBtn">새 게임</button>
+      </div>
+      <div class="row" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="score">
+        <div><span id="nameB">검정</span><small>밀어낸 돌</small><b id="capB">0</b> / 6</div>
+        <div><span id="nameW">흰색</span><small>밀어낸 돌</small><b id="capW">0</b> / 6</div>
+      </div>
+    </section>
+    <section class="panel moves" aria-label="수 기록">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
+  </aside>
 </div>
+
+<script src="../i18n.js" data-dict="abalone"></script>
+<script src="../fx.js"></script>
+<script src="../records.js"></script>
+<script src="../help.js"></script>
+<script>
+GameHelp.mount({
+  details: document.getElementById('help'),
+  title: '아발론 · 게임 방법',
+  main: '육각형 판 위에 검정 돌 14개와 흰 돌 14개로 시작해요. 한 번에 한 줄로 이어진 돌 1~3개를 움직여요.',
+  controls: [
+    { k: '돌 선택', v: ': 돌을 탭하면 선택되고 움직일 칸이 표시돼요. 같은 줄에 이어진 돌만 함께 고를 수 있어요.' },
+    { k: '이동', v: ': 표시된 칸을 탭하면 움직여요.' },
+    { k: '무르기 · 새 게임', v: ': 아래 버튼으로 한 수 되돌리거나 새로 시작해요.' },
+    { k: '난이도', v: ': 쉬움, 보통, 어려움 중에서 골라요.' },
+  ],
+  steps: [
+    { t: '이동', x: '돌은 줄 방향으로 밀거나, 옆 방향으로 한 칸 옮길 수 있어요. 옆으로 옮길 때는 빈 칸이어야 해요.',
+      f: [{ c: '빈 칸으로 옆 이동', d: [[60, 60, 'k'], [90, 60, 'k'], [120, 60, 'k']] }] },
+    { t: '밀기', x: '줄 방향으로 밀 때는 내 돌 수가 상대 돌 수보다 많아야 해요. 상대 돌 1~2개를 앞으로 밀어낼 수 있어요.',
+      f: [{ c: '내 돌 3개가 상대 돌 2개를 밀어내요', d: [[60, 60, 'k'], [90, 60, 'k'], [120, 60, 'k'], [150, 60, 'w'], [180, 60, 'w']] }] },
+    { t: '승리', x: '상대 돌을 여섯 개 밀어내면 이겨요. 250수가 넘으면 무승부예요.',
+      f: [{ c: '상대 돌을 여섯 개 밀어내면 이겨요', d: [[120, 60, 'k'], [150, 60, 'w']] }] },
+  ],
+  view: '0 0 240 120',
+  draw(svg, frame, prev, NS) {
+    for (const [x, y, c] of frame.d) {
+      const e = document.createElementNS(NS, 'circle');
+      e.setAttribute('cx', x); e.setAttribute('cy', y); e.setAttribute('r', 14);
+      e.setAttribute('fill', c === 'k' ? '#23262e' : '#f6f3ea');
+      e.setAttribute('stroke', c === 'k' ? '#000' : '#9b9488'); e.setAttribute('stroke-width', 1.5);
+      svg.appendChild(e);
+    }
+  },
+});
+</script>
 
 <script>
 // ---------- engine: hexagon of radius 4 (61 cells), axial coordinates (q, r) ----------

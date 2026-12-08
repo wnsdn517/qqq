@@ -6,15 +6,12 @@
 <title>할마</title>
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="stylesheet" href="../common.css">
-<script src="../i18n.js" data-dict="halma"></script>
-<script src="../records.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23e8c27a'/%3E%3Crect x='8' y='8' width='48' height='48' fill='%23f3e3bc' stroke='%23a8864a'/%3E%3Ccircle cx='18' cy='18' r='7' fill='%232f6fe0'/%3E%3Ccircle cx='46' cy='46' r='7' fill='%23e0485a'/%3E%3C/svg%3E">
 <style>
 /* board-specific only: generic chrome lives in ../common.css */
 #board [data-k] { cursor: pointer; }
-.help-text p { margin: 6px 0 0; color: var(--dim); font-size: 13.5px; line-height: 1.5; }
 @media (max-width: 600px) {
   .tabs { min-height: 48px; }
   .tabs button, .seg button, .btn { min-height: 46px; }
@@ -34,8 +31,10 @@
 
   <div class="game">
     <div class="board-wrap"><svg id="board" viewBox="0 0 480 480" role="img" aria-label="할마 보드"></svg></div>
-    <div class="status" id="status" role="status"><span id="statusText"></span></div>
-    <div class="rail">
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+  </div>
+
+  <aside class="rail">
       <section class="panel controls">
         <div class="row"><button class="btn grow" id="undoBtn">무르기</button><button class="btn grow" id="newBtn">새 게임</button></div>
         <div class="row" id="levelRow"><span class="lbl">난이도</span>
@@ -50,20 +49,14 @@
         <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
         <div id="recList"></div>
       </section>
-      <details class="panel help"><summary>게임 방법</summary>
-        <div class="help-text">
-          <p>8×8 판에서 말 여섯 개씩 구석 진영에서 출발해요. 파랑은 왼쪽 위, 빨강은 오른쪽 아래에서 시작해요.</p>
-          <p>말은 인접한 빈 칸으로 한 칸 움직이거나, 옆에 있는 말을 뛰어넘어 바로 뒤의 빈 칸으로 갈 수 있어요.</p>
-          <p>한 번 뛰어넘은 뒤에도 같은 말로 다른 말을 계속 뛰어넘을 수 있어요. 한 수에 여러 번 뛰어넘을 수 있어요.</p>
-          <p>내 말 여섯 개를 모두 먼저 상대 진영으로 옮기면 이겨요.</p>
-          <p>움직일 수 없으면 차례를 넘겨요. 양쪽 모두 움직일 수 없거나 200수가 넘으면 무승부예요.</p>
-          <p>말을 누르면 갈 수 있는 칸이 표시돼요. 표시된 칸을 누르면 움직여요.</p>
-        </div>
-      </details>
-    </div>
-  </div>
+      <details class="panel help" id="help"><summary>도움말</summary></details>
+  </aside>
 </div>
 
+<script src="../i18n.js" data-dict="halma"></script>
+<script src="../fx.js"></script>
+<script src="../records.js"></script>
+<script src="../help.js"></script>
 <script>
 // ---------- engine: 8x8 board, six pieces per side in opposite corner camps ----------
 // cell index = row * 8 + col. A move steps to an adjacent empty cell, or jumps over adjacent pieces in a chain
@@ -255,6 +248,24 @@ $('tabLocal').onclick = () => setMode('local');
 $('undoBtn').onclick = undo;
 $('newBtn').onclick = newGame;
 for (const b of $('levelSeg').querySelectorAll('button')) b.onclick = () => { if (b.dataset.v === level) return; level = b.dataset.v; store.set('halma-level', level); newGame(); };
+GameHelp.mount({
+  details: $('help'),
+  title: '할마 · 게임 방법',
+  main: '8×8 판에서 말 여섯 개씩 구석 진영에서 출발해요. 내 말 여섯 개를 모두 먼저 상대 진영으로 옮기면 이겨요.',
+  controls: [
+    { k: '말 이동', v: ': 말을 누르면 갈 수 있는 칸이 표시돼요. 표시된 칸을 누르면 움직여요.' },
+    { k: '뛰어넘기', v: ': 옆의 말을 뛰어넘어 바로 뒤의 빈 칸으로 갈 수 있고, 같은 말로 여러 번 이어 뛸 수 있어요.' },
+    { k: '무르기 · 새 게임', v: ': 아래 버튼으로 한 수 되돌리거나 새로 시작해요.' },
+  ],
+  steps: [{ t: '시작 배치', x: '파랑은 왼쪽 위, 빨강은 오른쪽 아래에서 시작해요. 움직일 수 없으면 차례를 넘겨요. 양쪽 모두 움직일 수 없거나 200수가 넘으면 무승부예요.', f: [{ c: '시작 배치' }] }],
+  view: '0 0 480 480',
+  draw(root) {
+    const mk = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); root.appendChild(e); };
+    for (let i = 0; i < 64; i++) mk('rect', { x: OFF + (i & 7) * CS, y: OFF + (i >> 3) * CS, width: CS, height: CS, fill: ((i >> 3) + (i & 7)) % 2 ? '#e0cba0' : '#f3e6c4' });
+    for (const [p, cells] of [[1, START[1]], [2, START[2]]]) for (const i of cells)
+      mk('circle', { cx: cx(i), cy: cy(i), r: 21, fill: p === 1 ? '#2f6fe0' : '#e0485a', stroke: '#3a3a3a', 'stroke-width': 1.2 });
+  },
+});
 newGame();
 renderRecords();
 </script>

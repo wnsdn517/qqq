@@ -7,9 +7,6 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <meta name="theme-color" content="#0b0d12">
 <link rel="stylesheet" href="../common.css">
-<script src="../i18n.js" data-dict="liar"></script>
-<script src="../records.js"></script>
-<script src="../fx.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%2314595a'/%3E%3Ccircle cx='20' cy='28' r='7' fill='%23f1ead8'/%3E%3Cpath d='M9 50C9 40 14 37 20 37S31 40 31 50Z' fill='%23f1ead8'/%3E%3Ccircle cx='44' cy='28' r='7' fill='%23f1ead8'/%3E%3Cpath d='M33 50C33 40 38 37 44 37S55 40 55 50Z' fill='%23f1ead8'/%3E%3Crect x='24' y='8' width='16' height='14' rx='6' fill='%23f2a93b'/%3E%3Cpath d='M30 22L32 26L34 22Z' fill='%23f2a93b'/%3E%3C/svg%3E">
@@ -23,6 +20,7 @@ header .tabs { flex: none; }
 #stage { display: flex; flex-direction: column; gap: 14px; min-height: 340px;
   background: radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, #1c6f70 20%, transparent), transparent 62%), var(--surface); }
 .app > .game { width: 100%; }
+.rail .panel.controls:empty, .rail .panel.moves:has(.moves-list:empty) { display: none; }
 #stage > * { animation: riseIn .38s var(--ease-out) both; }
 #stage > .status-bar { animation-delay: 0s; }
 @media (prefers-reduced-motion: reduce) { #stage > * { animation: none; } }
@@ -161,9 +159,26 @@ header h1 { white-space: nowrap; min-width: max-content; }
   </header>
   <div class="game">
     <main class="panel" id="stage" aria-live="polite"></main>
+    <div class="status" id="status" role="status" hidden><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
   </div>
+
+  <aside class="rail">
+    <section class="panel controls"></section>
+    <section class="panel moves" aria-label="수 기록">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
+  </aside>
 </div>
 
+<script src="../i18n.js" data-dict="liar"></script>
+<script src="../fx.js"></script>
+<script src="../records.js"></script>
 <script src="../help.js"></script>
 <script>
 /* BEGIN ENGINE */
@@ -616,19 +631,13 @@ function viewOver() {
 
 // ---------- records + help ----------
 function renderRecords() {
-  const box = $('recBox'); if (!box) return;
+  const box = $('recList'); if (!box) return;
   const recs = Records.list('liar');
   box.replaceChildren(...(recs.length ? recs.map(r => {
     const d = new Date(r.date), t = isNaN(d) ? '' : `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     return h('div.rec-line', null, h('b', null, h('span', { 'data-no-i18n': '' }, (r.winners || []).join(', ')), ' ' + tr('우승')),
       h('small', null, h('span', { 'data-no-i18n': '' }, t), ' · ' + tr('{0}명').replace('{0}', (r.players || []).length) + ' · ' + tr('{0}라운드 진행').replace('{0}', r.moveCount || 0)));
   }) : [h('p.rec-empty', null, tr('이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.'))]));
-}
-function helpBody() {
-  const det = document.createElement('details');
-  det.className = 'panel help'; det.id = 'help';
-  det.innerHTML = '<summary>도움말</summary>';
-  return det;
 }
 // ---------- how to play: animated walkthrough (frames; auto-play; a tap on the board steps one frame and pauses) ----------
 // Example: 4 players, topic fruit, word 사과, the liar is seat 3. Rules follow apply() / accusedOf() / award() above.
@@ -740,14 +749,14 @@ function mountChrome() {
   if (!acts) return;
   const mk = (label, svgPath) => { const b = h('button.hbtn', { type: 'button', title: label, 'aria-label': label, html: `<svg viewBox="0 0 24 24" aria-hidden="true">${svgPath}</svg>` }); b.append(h('span', null, label)); acts.append(b); return b; };
   const dh = Fx.dialog('게임 방법', { cls: 'dlg-help' });
-  const det = helpBody();
+  const det = $('help');
   dh.body.append(det);
   initHowto(det);
   dh.onopen = () => { det.open = true; };
   dh.onclose = () => { det.open = false; };
   mk('게임 방법','<path d="M9.2 9.3a2.9 2.9 0 1 1 4.3 2.5c-.9.5-1.5 1.1-1.5 2.1v.4M12 17.6h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/>').onclick = () => dh.open();
   const dr = Fx.dialog('기록', { cls: 'dlg-records' });
-  dr.body.append(h('div', { id: 'recBox' }));
+  dr.body.append(document.querySelector('.panel.records'));
   mk('기록', '<path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.6 12a8.4 8.4 0 1 0 2.5-6M3.5 4.5v4h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>').onclick = () => dr.open();
   renderRecords();
 }

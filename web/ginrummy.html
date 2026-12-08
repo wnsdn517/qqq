@@ -7,9 +7,6 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <meta name="theme-color" content="#0b0d12">
 <link rel="stylesheet" href="../common.css">
-<script src="../i18n.js" data-dict="ginrummy"></script>
-<script src="../records.js"></script>
-<script src="../stats.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23d9a85b'/%3E%3Crect x='10' y='14' width='26' height='36' rx='4' fill='%23f7f4ec'/%3E%3Crect x='28' y='14' width='26' height='36' rx='4' fill='%23f7f4ec' stroke='%239c7234'/%3E%3C/svg%3E">
 <style>
@@ -70,7 +67,7 @@
       <div class="who"><span class="name"><span id="nameBot">나</span></span><span class="state" id="stateBot"></span></div>
       <div class="count" id="cntBot" title="점수">0</div>
     </div>
-    <div class="status" id="status" role="status"><span id="statusText"></span></div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
   </div>
 
   <aside class="rail">
@@ -84,21 +81,46 @@
         <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
+    <section class="panel moves" aria-label="수 기록">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
     <section class="panel records" aria-label="이 게임의 기록">
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div>
-        <p>한 장을 뽑고 한 장을 버려요. 같은 숫자 세 장 이상이나 같은 무늬로 이어진 석 장 이상을 맞추면 맞춘 패가 돼요.</p>
-        <p>맞추지 못한 패의 합이 10 이하면 노크해서 판을 끝낼 수 있어요. 합이 0이면 진(Gin)이에요.</p>
-        <p>판이 끝나면 상대의 남은 패 점수 차이만큼 점수를 얻어요. 진이면 보너스 25점이 더해져요.</p>
-        <p>먼저 100점에 닿는 쪽이 이겨요. 남은 패 합이 상대보다 작은데 상대가 노크하면 언더컷으로 보너스를 얻어요.</p>
-      </div>
-    </details>
+    <details class="panel help" id="help"><summary>게임 방법</summary></details>
   </aside>
 </div>
 
+<script src="../i18n.js" data-dict="ginrummy"></script>
+<script src="../fx.js"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../help.js"></script>
+<script>
+  GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '게임 방법',
+    main: '한 장을 뽑고 한 장을 버려요.',
+    controls: [
+      { k: '카드 뽑기', v: ': 더미나 버린 카드를 누르면 가져와요.' },
+      { k: '카드 버리기', v: ': 손패 카드를 누르면 버려요.' },
+      { k: '노크', v: ': 맞추지 못한 패 합이 10 이하면 판을 끝낼 수 있어요.' },
+    ],
+    extra: '<p>한 장을 뽑고 한 장을 버려요. 같은 숫자 세 장 이상이나 같은 무늬로 이어진 석 장 이상을 맞추면 맞춘 패가 돼요.</p>'
+      + '<p>맞추지 못한 패의 합이 10 이하면 노크해서 판을 끝낼 수 있어요. 합이 0이면 진(Gin)이에요.</p>'
+      + '<p>판이 끝나면 상대의 남은 패 점수 차이만큼 점수를 얻어요. 진이면 보너스 25점이 더해져요.</p>'
+      + '<p>먼저 100점에 닿는 쪽이 이겨요. 남은 패 합이 상대보다 작은데 상대가 노크하면 언더컷으로 보너스를 얻어요.</p>',
+    view: '0 0 284 284',
+    steps: [
+      { t: '맞춘 패', x: '같은 숫자 세 장 이상이나 같은 무늬로 이어진 석 장 이상을 맞춘 패예요.', f: [{ c: '같은 숫자 세 장' }] },
+    ],
+    draw(svg) {
+      svg.innerHTML = [0, 1, 2].map(i => `<rect x="${40 + i * 60}" y="90" width="50" height="72" rx="7" fill="#fdfdfb" stroke="#9ba0aa"/><text x="${65 + i * 60}" y="126" text-anchor="middle" font-size="24" font-weight="700" fill="#15171c">7</text>`).join('');
+    },
+  });
+</script>
 <script>
 const $ = id => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem('gin-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('gin-' + k, v); } catch {} } };

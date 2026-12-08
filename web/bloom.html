@@ -7,24 +7,17 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <meta name="theme-color" content="#0b0d12">
 <link rel="stylesheet" href="../common.css">
-<script src="../i18n.js" data-dict="bloom"></script>
-<script src="../records.js"></script>
-<script src="../stats.js"></script>
-<script src="../fx.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%237b2d3f'/%3E%3Ccircle cx='32' cy='26' r='9' fill='%23d9477a'/%3E%3Ccircle cx='32' cy='26' r='3' fill='%23f2c14e'/%3E%3Cpath d='M18 50V42M46 50V42' stroke='%23f1ead8' stroke-width='4'/%3E%3C/svg%3E">
 <style>
 /* party-game chrome lives in ../common.css; this page is one flat screen at 390x844 */
-html, body { height: 100%; }
-body { overflow: hidden; padding: 0; }   /* common.css pads the body; this page is one fixed screen */
-.app { height: 100vh; height: 100dvh; max-width: 520px; margin: 0 auto; padding: 8px 10px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .app > * { min-width: 0; }
-header { min-height: 46px; }
 header h1 { white-space: nowrap; min-width: max-content; }
 .hbtn { height: 44px; }
 .logo { display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; }
-#stage { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.board-wrap { aspect-ratio: auto; }   /* the page is a card column, not a square board */
+#stage { display: flex; flex-direction: column; gap: 8px; }
 .sec { display: flex; flex-direction: column; gap: 10px; }
 .sec h2 { margin: 0; font-size: var(--fs-lg); font-weight: 800; }
 .dim { color: var(--dim); font-size: var(--fs-sm); margin: 0; line-height: 1.45; }
@@ -121,11 +114,30 @@ header h1 { white-space: nowrap; min-width: max-content; }
   <header>
     <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#7b2d3f"/><circle cx="32" cy="26" r="9" fill="#d9477a"/><circle cx="32" cy="26" r="3" fill="#f2c14e"/><path d="M18 50V42M46 50V42" stroke="#f1ead8" stroke-width="4"/></svg></a>
     <h1>스컬</h1>
-    <div class="hdr-acts" id="hdrActs"></div>
   </header>
-  <main id="stage" aria-live="polite"></main>
+
+  <div class="game">
+    <div class="board-wrap"><div id="board"><main id="stage" aria-live="polite"></main></div></div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel moves" aria-label="수 기록">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
+  </aside>
 </div>
 
+<script src="../i18n.js" data-dict="bloom"></script>
+<script src="../fx.js"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
 <script src="../help.js"></script>
 <script>
 /* BEGIN ENGINE */
@@ -507,9 +519,10 @@ function bidBoard(v) {
     h('div.cap' + (c.good ? '.good' : c.bad ? '.bad' : ''), null, c.t));
 }
 
-function logBox(v) {
-  const nm = nameOf(v);
-  const L = G.log().slice(-3).map(e => {
+// the round log as text: the table's box shows the last 3 lines, the 수 기록 panel all of them (last = 0)
+function logLines(v, last) {
+  const nm = nameOf(v), log = G.log();
+  return log.slice(last ? -last : 0).map(e => {
     switch (e.k) {
       case 'round': return tr('라운드 {0} 시작 · {1} 선공').replace('{0}', e.round).replace('{1}', nm(e.starter));
       case 'place': return tr('{0} 디스크 한 장을 놓았어요.').replace('{0}', nm(e.seat));
@@ -523,7 +536,11 @@ function logBox(v) {
     }
     return '';
   });
-  return h('div.log', { 'aria-live': 'polite' }, L.map(t => h('div', null, t)));
+}
+function logBox(v) { return h('div.log', { 'aria-live': 'polite' }, logLines(v, 3).map(t => h('div', null, t))); }
+function renderMoves(v) {
+  $('moveCount').textContent = v ? tr('라운드 {0}').replace('{0}', v.round) : '';
+  $('moveList').replaceChildren(...(v ? logLines(v, 0) : []).map(t => h('li', null, t)));
 }
 
 function stepper(min, max) {
@@ -574,6 +591,7 @@ function renderTable() {
   const v = G.viewFor(0);
   const opps = []; for (let j = 1; j < v.n; j++) opps.push(seatStrip(v, j, { tap: v.phase === 'flip' && v.challenger === 0 }));
   const table = v.seats.reduce((a, s) => a + s.stack.length, 0);
+  renderMoves(v);
   put(...[
     h('div.status', null, h('span', null, tr('라운드') + ' ', h('b', null, v.round)), h('span.pill', null, tr('목표 {0}점').replace('{0}', 2) + ' · ' + tr('테이블 {0}개').replace('{0}', table))),
     h('div.seats' + (opps.length === 1 ? '.one' : ''), null, opps),
@@ -630,12 +648,14 @@ function saveRecord(v) {
     moves: v.seats.map((s, i) => names[i] + ' ' + s.pts),
   });
   Stats.record('bloom', level, w === 0 ? 'win' : 'loss');
+  renderRecords();
 }
 function renderOver() {
   seq++; clearTimeout(aiTimer);
   const v = G.viewFor(0), nm = nameOf(v);
   if (!saved) { saveRecord(v); saved = true; try { Fx.celebrate(); } catch {} }
   const order = [...v.seats.keys()].sort((a, b) => v.seats[b].pts - v.seats[a].pts);
+  renderMoves(v);
   put(h('div.sec', null,
     h('h2.center', null, tr('최종 결과')),
     h('div.verdict', null, nm(v.winner) + ' ' + tr('우승!')),
@@ -645,7 +665,7 @@ function renderOver() {
 
 // ---------- setup ----------
 function viewSetup() {
-  seq++; clearTimeout(aiTimer); G = null;
+  seq++; clearTimeout(aiTimer); G = null; renderMoves(null);
   const seg = (items, get, set) => {
     const el = h('div.seg');
     const paint = () => el.replaceChildren(...items.map(([v, label]) => h('button', { type: 'button', 'aria-pressed': String(get() === v), on: { click: () => { set(v); paint(); } } }, label)));
@@ -665,19 +685,13 @@ function viewSetup() {
 
 // ---------- records + help ----------
 function renderRecords() {
-  const box = $('recBox'); if (!box) return;
-  const recs = Records.list('bloom');
+  const box = $('recList'), recs = Records.list('bloom');
+  $('recCount').textContent = recs.length ? String(recs.length) : '';
   box.replaceChildren(...(recs.length ? recs.map(r => {
     const d = new Date(r.date), t = isNaN(d) ? '' : `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     return h('div.rec-line', null, h('b', null, (r.result === 'win' ? tr('승리') : tr('패배'))),
       h('small', null, h('span', { 'data-no-i18n': '' }, t), ' · ' + tr('{0}명').replace('{0}', (r.players || []).length) + ' · ' + tr('{0}라운드').replace('{0}', r.moveCount || 0)));
   }) : [h('p.dim', null, tr('이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.'))]));
-}
-function helpBody() {
-  return h('div', { class: 'lhelp-body' },
-    h('p', null, tr('나 포함 3~5명이 겨뤄요. 나머지는 AI예요. 각자 꽃 3장과 해골 1장을 가져요.')),
-    h('details', { class: 'panel help', id: 'help' }, h('summary', null, tr('도움말'))),
-    h('p', null, tr('규칙 해석: 공식 룰북 표기가 판본마다 달라, 위의 방식으로 통일했어요. 디스크를 잃는 방식은 해골 주인이 고르는 방식이에요.')));
 }
 
 // how to play: looping frames on a 3-seat mini table. Each frame: s = stacks (bottom to top; f/s face-up flower/skull,
@@ -776,6 +790,7 @@ function setupHelp() {
     details: document.getElementById('help'),
     title: '스컬 · 게임 방법',
     main: '꽃 3장과 해골 1장으로 겨뤄요. 부른 만큼 꽃만 뒤집어 2점을 먼저 얻으면 이겨요.',
+    extra: `<p class="lhelp-body">${tr('나 포함 3~5명이 겨뤄요. 나머지는 AI예요. 각자 꽃 3장과 해골 1장을 가져요.')}</p><p class="lhelp-body">${tr('규칙 해석: 공식 룰북 표기가 판본마다 달라, 위의 방식으로 통일했어요. 디스크를 잃는 방식은 해골 주인이 고르는 방식이에요.')}</p>`,
     controls: [
       {k:'꽃 놓기 · 해골 놓기', v:': 내 차례에 손에 든 디스크를 뒷면으로 한 장 놓아요.'},
       {k:'부르기 · 올리기', v:': − +로 장수를 정해 부르거나 올려요. 패스하면 다시 들어올 수 없어요.'},
@@ -790,26 +805,11 @@ function setupHelp() {
   return setupHelp;
 })();
 
-function mountChrome() {
-  const acts = $('hdrActs');
-  if (!acts) return;
-  const mk = (label, svgPath) => { const b = h('button.hbtn', { type: 'button', title: label, 'aria-label': label, html: `<svg viewBox="0 0 24 24" aria-hidden="true">${svgPath}</svg>` }); acts.append(b); return b; };
-  const dh = Fx.dialog('게임 방법', { cls: 'dlg-help' });
-  dh.body.append(helpBody());
-  // the walkthrough's details#help follows the dialog: open runs the carousel, close stops it
-  dh.onopen = () => { $('help').open = true; };
-  dh.onclose = () => { $('help').open = false; };
-  setupHelp();
-  mk('게임 방법', '<path d="M9.2 9.3a2.9 2.9 0 1 1 4.3 2.5c-.9.5-1.5 1.1-1.5 2.1v.4M12 17.6h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/>').onclick = () => dh.open();
-  const dr = Fx.dialog('기록', { cls: 'dlg-records' });
-  dr.body.append(h('div', { id: 'recBox' }));
-  mk('기록', '<path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.6 12a8.4 8.4 0 1 0 2.5-6M3.5 4.5v4h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>').onclick = () => { renderRecords(); dr.open(); };
-  renderRecords();
-}
-
 // ---------- boot ----------
+// the header buttons, the 게임 방법 and 기록 popups come from fx.js (it moves #help and .records into dialogs)
 function boot() {
-  mountChrome();
+  setupHelp();
+  renderRecords();
   viewSetup();
 }
 (async () => { try { await (window.I18n && I18n.ready); } catch {} boot(); })();

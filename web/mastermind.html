@@ -7,8 +7,6 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <meta name="theme-color" content="#0b0d12">
 <link rel="stylesheet" href="../common.css">
-<script src="../i18n.js" data-dict="mastermind"></script>
-<script src="../records.js"></script>
 <script src="../stats.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23d9a85b'/%3E%3Ccircle cx='20' cy='20' r='7' fill='%23e5484d'/%3E%3Ccircle cx='44' cy='20' r='7' fill='%233e63dd'/%3E%3Ccircle cx='20' cy='44' r='7' fill='%2330a46c'/%3E%3Ccircle cx='44' cy='44' r='7' fill='%23f5d90a'/%3E%3C/svg%3E">
@@ -65,7 +63,7 @@
       <button class="btn primary actbtn" id="submitBtn">제출</button>
       <button class="btn actbtn" id="hideBtn" hidden>숨기기</button>
     </div>
-    <div class="status" id="status" role="status"><span id="statusText"></span></div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
   </div>
 
   <aside class="rail">
@@ -87,17 +85,38 @@
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div>
-        <p>네 칸으로 된 숨은 코드를 맞히세요. 색은 여섯 가지이고 같은 색을 여러 번 쓸 수 있어요.</p>
-        <p>검은 점은 색과 자리가 모두 맞은 칸, 흰 점은 색만 맞고 자리가 다른 칸 수예요.</p>
-        <p>제한된 시도 안에 코드를 맞히면 이겨요.</p>
-        <p>둘이서 할 때는 한 사람이 코드를 고르고 숨긴 뒤, 다른 사람이 맞혀요.</p>
-      </div>
-    </details>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
   </aside>
 </div>
 
+<script src="../i18n.js" data-dict="mastermind"></script>
+<script src="../fx.js"></script>
+<script src="../records.js"></script>
+<script src="../help.js"></script>
+<script>
+GameHelp.mount({
+  details: document.getElementById('help'),
+  title: '마스터마인드 · 게임 방법',
+  main: '네 칸으로 된 숨은 코드를 맞히세요. 색은 여섯 가지이고 같은 색을 여러 번 쓸 수 있어요.',
+  controls: [
+    { k: '색 고르기', v: ': 색 점을 눌러 칸을 차례로 채워요.' },
+    { k: '제출', v: ': 네 칸을 채우면 제출해요. 결과는 수 기록에 쌓여요.' },
+    { k: '무르기 · 새 게임', v: ': 아래 버튼으로 한 칸 되돌리거나 새로 시작해요.' },
+    { k: '둘이서', v: ': 한 사람이 코드를 고르고 숨긴 뒤, 다른 사람이 맞혀요.' },
+  ],
+  steps: [{ t: '결과 읽기', x: '검은 점은 색과 자리가 모두 맞은 칸, 흰 점은 색만 맞고 자리가 다른 칸 수예요.', f: [{ c: '예: 검은 점 1, 흰 점 2', g: [0, 1, 2, 3], b: 1, w: 2 }] }],
+  view: '0 0 300 90',
+  draw(svg, fr, prev, NS) {
+    const COL = ['#e5484d', '#3e63dd', '#30a46c', '#f5d90a'];
+    const add = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); svg.appendChild(e); };
+    fr.g.forEach((c, i) => add('circle', { cx: 30 + i * 52, cy: 45, r: 16, fill: COL[c] }));
+    for (let k = 0; k < 4; k++) {
+      const cx = 232 + (k % 2) * 26, cy = 31 + Math.floor(k / 2) * 28;
+      add('circle', { cx, cy, r: 7, class: k < fr.b ? 'fb-b' : k < fr.b + fr.w ? 'fb-w' : 'fb-e' });
+    }
+  },
+});
+</script>
 <script>
 const $ = id => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem('mmd-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('mmd-' + k, v); } catch {} } };

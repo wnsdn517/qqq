@@ -7,9 +7,6 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <meta name="theme-color" content="#0b0d12">
 <link rel="stylesheet" href="../common.css">
-<script src="../i18n.js" data-dict="go"></script>
-<script src="../records.js"></script>
-<script src="../fx.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23d9a85b'/%3E%3Cpath d='M14 8v48M26 8v48M38 8v48M50 8v48M8 14h48M8 26h48M8 38h48M8 50h48' stroke='%239c7234' stroke-width='1.5'/%3E%3Ccircle cx='26' cy='26' r='6' fill='%2315171c'/%3E%3Ccircle cx='38' cy='38' r='6' fill='%23f7f4ec'/%3E%3C/svg%3E">
@@ -27,8 +24,6 @@
 .disc.cap { animation: capOut .45s ease-in forwards; }
 @keyframes capOut { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(.3); } }
 @media (prefers-reduced-motion: reduce) { .disc.cap { animation: none; opacity: 0; } }
-.howto-text p { margin: 6px 0 0; color: var(--dim); font-size: 13.5px; line-height: 1.5; }
-.howto-text p:first-child { margin-top: 4px; }
 </style>
 </head>
 <body class="setup" style="--vt-icon: icon-go; --vt-title: title-go">
@@ -74,18 +69,42 @@
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div class="howto-text">
-        <p>흑이 먼저 두고 백과 번갈아 교차점에 한 수씩 둬요. 둔 돌은 옮기지 않아요.</p>
-        <p>상하좌우로 이어진 돌은 빈칸(활로)이 하나도 없으면 따내요.</p>
-        <p>자살수: 둔 돌이 활로가 없고 따낼 수도 없으면 둘 수 없어요.</p>
-        <p>패: 상대가 방금 따낸 자리에 바로 되따낼 수 없어요.</p>
-        <p>두 사람이 연속으로 패스하면 계가로 넘어가요. 죽은 돌을 눌러 사석으로 표시하고, 양쪽이 동의하면 끝나요.</p>
-        <p>계가: 살아 있는 돌과 그 돌로 둘러싸인 빈 집을 세요. 백은 덤 6.5집을 받아요. 많이 가진 쪽이 이겨요.</p>
-      </div>
-    </details>
+    <details class="panel help" id="help"><summary>게임 방법</summary></details>
   </aside>
 </div>
+
+<script src="../i18n.js" data-dict="go"></script>
+<script src="../fx.js"></script>
+<script src="../records.js"></script>
+<script src="../help.js"></script>
+<script>
+GameHelp.mount({
+  details: document.getElementById('help'),
+  title: '바둑 · 게임 방법',
+  main: '흑이 먼저 두고 백과 번갈아 교차점에 한 수씩 둬요. 둔 돌은 옮기지 않아요.',
+  controls: [
+    { k: '착수', v: ': 교차점을 한 번 탭하면 미리보기, 같은 자리를 다시 탭하면 둬요.' },
+    { k: '사석 표시', v: ': 계가 중에 죽은 돌을 탭하면 사석으로 표시돼요.' },
+    { k: '무르기 · 새 게임', v: ': 아래 버튼으로 한 수 되돌리거나 새로 시작해요.' },
+  ],
+  steps: [
+    { t: '착수', x: '흑이 먼저 두고 백과 번갈아 교차점에 한 수씩 둬요. 둔 돌은 옮기지 않아요.', f: [{}] },
+    { t: '따내기', x: '상하좌우로 이어진 돌은 빈칸(활로)이 하나도 없으면 따내요.', f: [{}] },
+    { t: '자살수', x: '자살수: 둔 돌이 활로가 없고 따낼 수도 없으면 둘 수 없어요.', f: [{}] },
+    { t: '패', x: '패: 상대가 방금 따낸 자리에 바로 되따낼 수 없어요.', f: [{}] },
+    { t: '패스와 사석', x: '두 사람이 연속으로 패스하면 계가로 넘어가요. 죽은 돌을 눌러 사석으로 표시하고, 양쪽이 동의하면 끝나요.', f: [{}] },
+    { t: '계가', x: '계가: 살아 있는 돌과 그 돌로 둘러싸인 빈 집을 세요. 백은 덤 6.5집을 받아요. 많이 가진 쪽이 이겨요.', f: [{}] },
+  ],
+  view: '0 0 200 200',
+  draw(svg, f, prev, NS) {
+    const E = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); svg.appendChild(e); return e; };
+    E('rect', { x: 0, y: 0, width: 200, height: 200, rx: 12, fill: 'var(--wood)' });
+    for (let k = 0; k < 5; k++) { const v = 30 + k * 35; E('path', { d: `M${v} 30V170M30 ${v}H170`, stroke: 'var(--wood-line)', 'stroke-width': 1.2, fill: 'none' }); }
+    E('circle', { cx: 65, cy: 65, r: 14, fill: '#15171c' });
+    E('circle', { cx: 135, cy: 100, r: 14, fill: '#f7f4ec' });
+  },
+});
+</script>
 
 <script>
 // ---------- rules (pure functions; the state is rebuilt from the move list) ----------

@@ -7,8 +7,6 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <meta name="theme-color" content="#0b0d12">
 <link rel="stylesheet" href="../common.css">
-<script src="../i18n.js" data-dict="utictac"></script>
-<script src="../records.js"></script>
 <script src="../stats.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23d9a85b'/%3E%3Cpath d='M8 22h48M8 42h48M22 8v48M42 8v48' stroke='%239c7234' stroke-width='2'/%3E%3Cpath d='M12 12l8 8M20 12l-8 8' stroke='%2315171c' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='5' fill='none' stroke='%2315171c' stroke-width='3'/%3E%3C/svg%3E">
@@ -28,7 +26,6 @@
 .bigk.x { stroke: var(--disc-b); }
 .bigk.o { stroke: var(--p1); }
 .dot { fill: var(--p2); pointer-events: none; }
-.help p { margin: 6px 0 0; color: var(--dim); font-size: 13.5px; line-height: 1.45; }
 @media (max-width: 600px) {
   .tabs { min-height: 48px; }
   .tabs button, .seg button, .btn { min-height: 46px; }
@@ -59,7 +56,7 @@
       <div class="who"><span class="name"><span id="nameBot">나</span></span><span class="state" id="stateBot"></span></div>
       <div class="count" id="cntBot" title="이긴 판">0</div>
     </div>
-    <div class="status" id="status" role="status"><span id="statusText"></span></div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
   </div>
 
   <aside class="rail">
@@ -83,17 +80,48 @@
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div>
-        <p>3×3 작은 판 아홉 개로 이뤄진 큰 판에 X와 O가 번갈아 한 칸씩 둬요. X가 먼저 둬요.</p>
-        <p>작은 판 한 개를 먼저 한 줄로 이으면 그 판을 차지해요. 비기면 아무도 차지하지 않아요.</p>
-        <p>둔 칸의 위치와 같은 번호의 작은 판으로 상대가 가요. 그 판이 끝났으면 상대는 아무 판에나 둘 수 있어요.</p>
-        <p>차지한 작은 판 세 개를 한 줄로 먼저 이으면 이겨요.</p>
-      </div>
-    </details>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
   </aside>
 </div>
 
+<script src="../i18n.js" data-dict="utictac"></script>
+<script src="../fx.js"></script>
+<script src="../records.js"></script>
+<script src="../help.js"></script>
+<script>
+(() => {
+  // how-to walkthrough: static 3x3 grid of small boards (drawn into the shared GameHelp stage)
+  GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '얼티밋 틱택토 · 게임 방법',
+    main: '3×3 작은 판 아홉 개로 이뤄진 큰 판에 X와 O가 번갈아 한 칸씩 둬요. X가 먼저 둬요.',
+    controls: [
+      { k: '칸 두기', v: ': 허용된 작은 판의 빈 칸을 탭하면 둬요.' },
+      { k: '무르기 · 새 게임', v: ': 아래 버튼으로 한 턴 되돌리거나 새로 시작해요.' },
+    ],
+    steps: [
+      { t: '작은 판 차지', x: '작은 판 한 개를 먼저 한 줄로 이으면 그 판을 차지해요. 비기면 아무도 차지하지 않아요.', f: [{}] },
+      { t: '다음 판 정하기', x: '둔 칸의 위치와 같은 번호의 작은 판으로 상대가 가요. 그 판이 끝났으면 상대는 아무 판에나 둘 수 있어요.', f: [{}] },
+      { t: '이기는 법', x: '차지한 작은 판 세 개를 한 줄로 먼저 이으면 이겨요.', f: [{}] },
+    ],
+    view: '0 0 284 284',
+    draw(svg, f, prev, NS) {
+      const add = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); svg.appendChild(e); return e; };
+      const O = 16, C = 28, N = 9 * C;
+      add('rect', { x: 0, y: 0, width: 284, height: 284, rx: 14, fill: 'var(--wood)' });
+      for (let k = 1; k < 9; k++) {
+        const v = O + k * C, big = k % 3 === 0;
+        add('path', { d: `M${v} ${O}V${O + N}M${O} ${v}H${O + N}`, stroke: 'var(--wood-line)', 'stroke-width': big ? 3 : 1, 'stroke-linecap': 'round', opacity: big ? 1 : 0.55 });
+      }
+      const xy = (r, c) => [O + c * C + C / 2, O + r * C + C / 2, 8];
+      let [x, y, r] = xy(1, 1);
+      add('path', { d: `M${x - r} ${y - r}L${x + r} ${y + r}M${x + r} ${y - r}L${x - r} ${y + r}`, class: 'mk x' });
+      [x, y, r] = xy(4, 5);
+      add('circle', { cx: x, cy: y, r, class: 'mk o', fill: 'none' });
+    },
+  });
+})();
+</script>
 <script>
 const $ = id => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem('utt-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('utt-' + k, v); } catch {} } };

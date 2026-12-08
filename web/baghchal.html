@@ -6,8 +6,6 @@
 <title>호랑이와 염소</title>
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="stylesheet" href="../common.css">
-<script src="../i18n.js" data-dict="baghchal"></script>
-<script src="../records.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23c9e4b8'/%3E%3Cpath d='M12 12L52 52M52 12L12 52M32 8V56M8 32H56' stroke='%2358703a' stroke-width='2'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23e07b2f'/%3E%3C/svg%3E">
@@ -17,7 +15,6 @@
 .score { display: flex; gap: 14px; justify-content: space-around; align-items: center; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; }
 .score small { display: block; font-weight: 600; color: var(--dim); font-size: 12px; }
 .score b { font-size: 22px; }
-.help-text p { margin: 6px 0 0; color: var(--dim); font-size: 13.5px; line-height: 1.5; }
 @media (max-width: 600px) {
   .tabs { min-height: 48px; }
   .tabs button, .seg button, .btn { min-height: 46px; }
@@ -37,8 +34,10 @@
 
   <div class="game">
     <div class="board-wrap"><svg id="board" viewBox="0 0 348 348" role="img" aria-label="호랑이와 염소 보드"></svg></div>
-    <div class="status" id="status" role="status"><span id="statusText"></span></div>
-    <div class="rail">
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+  </div>
+
+  <aside class="rail">
       <section class="panel controls">
         <div class="row"><button class="btn grow" id="undoBtn">무르기</button><button class="btn grow" id="newBtn">새 게임</button></div>
         <div class="row" id="levelRow"><span class="lbl">난이도</span>
@@ -59,18 +58,14 @@
         <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
         <div id="recList"></div>
       </section>
-      <details class="panel help"><summary>게임 방법</summary>
-        <div class="help-text">
-          <p>5×5 판의 네 귀퉁이에 호랑이 네 마리가 있어요. 염소는 스무 마리를 한 마리씩 빈 칸에 놓고, 다 놓은 뒤에는 한 칸씩 움직여요.</p>
-          <p>호랑이는 인접한 빈 칸으로 움직이거나, 옆의 염소를 뛰어넘어 그 뒤 빈 칸으로 가서 염소를 잡아요. 대각선은 점이 있는 교차점끼리만 이어져요.</p>
-          <p>호랑이가 염소를 다섯 마리 잡으면 호랑이가 이겨요. 움직일 수 없게 가두면 염소가 이겨요.</p>
-          <p>200수가 넘으면 무승부예요. 말을 누르면 갈 수 있는 칸이 표시돼요. 염소를 놓을 때는 빈 칸을 누르면 돼요.</p>
-        </div>
-      </details>
-    </div>
-  </div>
+      <details class="panel help" id="help"><summary>도움말</summary></details>
+  </aside>
 </div>
 
+<script src="../i18n.js" data-dict="baghchal"></script>
+<script src="../fx.js"></script>
+<script src="../records.js"></script>
+<script src="../help.js"></script>
 <script>
 // ---------- engine: 5x5 board, four tigers, twenty goats; diagonals only through points with (row + col) even ----------
 // cell index = row * 5 + col. Goats (player 1) place one per turn until none are left in hand, then step.
@@ -258,6 +253,26 @@ $('newBtn').onclick = newGame;
 for (const b of $('levelSeg').querySelectorAll('button')) b.onclick = () => { if (b.dataset.v === level) return; level = b.dataset.v; store.set('baghchal-level', level); newGame(); };
 newGame();
 renderRecords();
+</script>
+<script>
+// help: the rules as text; the walkthrough shows the starting position (tigers in the corners)
+GameHelp.mount({
+  details: document.getElementById('help'),
+  title: '호랑이와 염소 · 게임 방법',
+  main: '5×5 판의 네 귀퉁이에 호랑이 네 마리가 있어요. 염소는 스무 마리를 한 마리씩 빈 칸에 놓고, 다 놓은 뒤에는 한 칸씩 움직여요. 호랑이는 인접한 빈 칸으로 움직이거나, 옆의 염소를 뛰어넘어 그 뒤 빈 칸으로 가서 염소를 잡아요. 호랑이가 염소를 다섯 마리 잡으면 호랑이가 이겨요. 움직일 수 없게 가두면 염소가 이겨요. 200수가 넘으면 무승부예요.',
+  controls: [
+    { k: '염소 놓기', v: ': 빈 칸을 누르면 염소를 놓아요.' },
+    { k: '호랑이 움직이기', v: ': 호랑이를 누르면 갈 수 있는 칸이 표시돼요. 그 칸을 누르면 움직여요.' },
+  ],
+  steps: [{ t: '시작 배치', x: '호랑이 네 마리가 네 귀퉁이에 있어요. 대각선은 점이 있는 교차점끼리만 이어져요.', f: [{ c: '시작 배치' }] }],
+  view: '0 0 348 348',
+  draw(svg, frame, prev, NS) {
+    const mk = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); svg.appendChild(e); };
+    for (let i = 0; i < 25; i++) for (const { to } of ADJ[i]) if (to > i) mk('line', { x1: cx(i), y1: cy(i), x2: cx(to), y2: cy(to), stroke: '#8a7450', 'stroke-width': 2 });
+    for (let i = 0; i < 25; i++) mk('circle', { cx: cx(i), cy: cy(i), r: 6, fill: '#8a7450' });
+    for (const i of INIT_TIGERS) mk('circle', { cx: cx(i), cy: cy(i), r: 22, fill: '#e07b2f', stroke: '#7a3e10', 'stroke-width': 1.5 });
+  },
+});
 </script>
 <script src="../inapp.js"></script>
 </body>

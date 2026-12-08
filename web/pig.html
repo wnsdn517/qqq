@@ -7,9 +7,6 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <meta name="theme-color" content="#0b0d12">
 <link rel="stylesheet" href="../common.css">
-<script src="../i18n.js" data-dict="pig"></script>
-<script src="../records.js"></script>
-<script src="../stats.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23d9a85b'/%3E%3Crect x='12' y='12' width='40' height='40' rx='8' fill='%23f7f4ec'/%3E%3Ccircle cx='22' cy='22' r='4' fill='%2315171c'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%2315171c'/%3E%3Ccircle cx='42' cy='42' r='4' fill='%2315171c'/%3E%3C/svg%3E">
 <style>
@@ -25,7 +22,6 @@
 .barT { fill: var(--line); }
 .goal { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 4 4; }
 .lbltxt { fill: var(--ink); font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.help p { margin: 6px 0 0; color: var(--dim); font-size: 13.5px; line-height: 1.45; }
 @media (max-width: 600px) {
   .tabs { min-height: 48px; }
   .tabs button, .seg button, .btn { min-height: 46px; }
@@ -56,11 +52,7 @@
       <div class="who"><span class="name"><span id="nameBot">나</span></span><span class="state" id="stateBot"></span></div>
       <div class="count" id="cntBot" title="점수">0</div>
     </div>
-    <div class="actrow play-only">
-      <button class="btn primary actbtn" id="rollBtn">굴리기</button>
-      <button class="btn actbtn" id="holdBtn">저장</button>
-    </div>
-    <div class="status" id="status" role="status"><span id="statusText"></span></div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
   </div>
 
   <aside class="rail">
@@ -68,6 +60,10 @@
       <div class="row play-only">
         <button class="btn grow" id="undoBtn">무르기</button>
         <button class="btn grow" id="newBtn">새 게임</button>
+      </div>
+      <div class="actrow play-only">
+        <button class="btn primary actbtn" id="rollBtn">굴리기</button>
+        <button class="btn actbtn" id="holdBtn">저장</button>
       </div>
       <div class="row setup-only" style="flex-wrap:wrap"><span class="lbl">난이도</span>
         <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
@@ -84,17 +80,15 @@
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div>
-        <p>차례마다 주사위를 굴려요. 나온 눈은 이번 차례 합계에 더해져요.</p>
-        <p>1이 나오면 이번 차례 합계가 0이 되고 차례가 넘어가요.</p>
-        <p>저장하면 이번 차례 합계를 점수에 더하고 차례가 넘어가요.</p>
-        <p>먼저 100점에 닿는 쪽이 이겨요.</p>
-      </div>
-    </details>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
   </aside>
 </div>
 
+<script src="../i18n.js" data-dict="pig"></script>
+<script src="../fx.js"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../help.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem('pig-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('pig-' + k, v); } catch {} } };
@@ -259,6 +253,25 @@ $('newBtn').onclick = toSetup;
 $('startBtn').onclick = startNew;
 for (const b of $('levelSeg').children) b.onclick = () => { level = b.dataset.v; store.set('level', level); syncControls(); };
 for (const b of $('colorSeg').children) b.onclick = () => { humanFirst = +b.dataset.v === 1; store.set('color', humanFirst ? '1' : '-1'); syncControls(); };
+GameHelp.mount({
+  details: document.getElementById('help'),
+  title: '돼지 주사위 · 게임 방법',
+  main: '차례마다 주사위를 굴려요. 나온 눈은 이번 차례 합계에 더해져요. 1이 나오면 합계가 0이 되고 차례가 넘어가요. 저장하면 합계를 점수에 더하고 차례가 넘어가요. 먼저 100점에 닿는 쪽이 이겨요.',
+  controls: [
+    { k: '굴리기', v: ': 주사위를 한 번 굴려요.' },
+    { k: '저장', v: ': 이번 차례 합계를 점수에 더하고 차례를 넘겨요.' },
+    { k: '무르기 · 새 게임', v: ': 아래 버튼으로 한 수 되돌리거나 새로 시작해요.' },
+    { k: '시작 설정', v: ': AI 대전 또는 둘이서, 난이도, 먼저 두기를 고른 뒤 시작을 눌러요.' },
+  ],
+  steps: [{ t: '굴리기와 저장', x: '1이 나오기 전에 저장하면 이번 차례 합계가 점수에 더해져요. 1이 나오면 합계는 사라지고 차례가 넘어가요.', f: [{ c: '2가 나와 합계 2', v: 2 }, { c: '5가 나와 합계 7', v: 5 }, { c: '1이 나와 차례 종료', v: 1 }] }],
+  view: '0 0 280 280',
+  draw(svg, f, prev, NS) {
+    const el = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); svg.appendChild(e); return e; };
+    el('rect', { x: 0, y: 0, width: 280, height: 280, rx: 14, fill: 'var(--wood)' });
+    el('rect', { x: 50, y: 50, width: 180, height: 180, rx: 18, class: 'die-face' });
+    for (const [dx, dy] of PIPS[f.v]) el('circle', { cx: 140 + dx * 45, cy: 140 + dy * 45, r: 14, class: 'pip' });
+  },
+});
 renderRecords();
 syncControls();
 render();
