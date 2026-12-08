@@ -101,6 +101,8 @@
   const XICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>';
   const hue = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) >>> 0; return `hsl(${h % 360} 58% 52%)`; };
   const first = s => Array.from(String(s || '?').trim())[0] || '?';
+  // auto-made names are shown in the chosen language (see I18n.nick); the stored name stays the key
+  const nickOf = n => (window.I18n && I18n.nick ? I18n.nick(n) : n);
 
   function build() {
     if (built) return; built = true;
@@ -215,7 +217,7 @@
     if (room) {
       const opp = (snap.people || []).find(p => p.r && p.r === room.code);
       const name = opp ? opp.n : '';
-      el.opp.innerHTML = `<i class="op-av" style="background:${name ? hue(name) : 'var(--dim)'}">${name ? esc(first(name)) : '?'}</i><div><b>${name ? esc(name) : '상대'}</b><small>${esc(room.status || (room.connected ? '연결됨' : '상대를 기다리는 중'))}</small></div><span class="op-code">${esc(room.code || '')}</span>`;
+      el.opp.innerHTML = `<i class="op-av" style="background:${name ? hue(name) : 'var(--dim)'}">${name ? esc(first(nickOf(name))) : '?'}</i><div><b>${name ? esc(nickOf(name)) : '상대'}</b><small>${esc(room.status || (room.connected ? '연결됨' : '상대를 기다리는 중'))}</small></div><span class="op-code">${esc(room.code || '')}</span>`;
     }
     if (el.inv) el.inv.hidden = !(room && !room.connected && room.copy);
     // rooms
@@ -224,7 +226,7 @@
       : `<div class="op-empty">${snap.connected ? '지금 열린 공개 방이 없어요<br>게임에서 방을 만들면 여기에 보여요' : '로비에 연결하는 중…'}</div>`;
     // people
     const all = [{ n: snap.me, me: true, g: '' }, ...(snap.people || [])].filter(p => p.n);
-    if (!editing) el.list.innerHTML = all.map(p => `<div class="op-who"><i class="op-av" style="background:${hue(p.n)}">${esc(first(p.n))}</i><span>${esc(p.n)}</span>${p.me ? '<em>나</em><button type="button" class="op-pencil" aria-label="이름 변경" title="이름 변경"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m5 16-.8 3.8L8 19l10-10-3-3L5 16Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="m14 7 3 3" stroke="currentColor" stroke-width="1.9"/></svg></button>' : (p.gname ? `<small>${esc(p.gname)}</small>` : '')}</div>`).join('') || '<div class="op-empty">연결 중…</div>';
+    if (!editing) el.list.innerHTML = all.map(p => `<div class="op-who"><i class="op-av" style="background:${hue(p.n)}">${esc(first(nickOf(p.n)))}</i><span>${esc(nickOf(p.n))}</span>${p.me ? '<em>나</em><button type="button" class="op-pencil" aria-label="이름 변경" title="이름 변경"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m5 16-.8 3.8L8 19l10-10-3-3L5 16Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="m14 7 3 3" stroke="currentColor" stroke-width="1.9"/></svg></button>' : (p.gname ? `<small>${esc(p.gname)}</small>` : '')}</div>`).join('') || '<div class="op-empty">연결 중…</div>';
   }
 
   async function mount() {

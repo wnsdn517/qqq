@@ -65,6 +65,8 @@
     return `hsl(${h % 360} 58% 52%)`;
   };
   const first = s => Array.from(clean(s, 2) || '?')[0] || '?';
+  // auto-made names are shown in the chosen language (see I18n.nick); the stored name stays the key
+  const nickOf = n => (window.I18n && I18n.nick ? I18n.nick(n) : n);
   const isGame = g => Object.prototype.hasOwnProperty.call(GAME_NAMES, g);
 
   let sid = '';
@@ -360,7 +362,7 @@
         const key = all.length + '' + all.slice(0, SHOW).map(p => p.n).join('');
         if (box.dataset.sig !== key) {
           box.dataset.sig = key;
-          box.innerHTML = all.slice(0, SHOW).map((p, i) => `<span class="lobby-who" title="${esc(p.n)}"><i class="lobby-avatar" style="--c:${colorFor(p.n)}">${esc(first(p.n))}</i>${esc(p.n)}${i === 0 ? '<em>나</em>' : ''}</span>`).join('') +
+          box.innerHTML = all.slice(0, SHOW).map((p, i) => `<span class="lobby-who" title="${esc(nickOf(p.n))}"><i class="lobby-avatar" style="--c:${colorFor(p.n)}">${esc(first(nickOf(p.n)))}</i>${esc(nickOf(p.n))}${i === 0 ? '<em>나</em>' : ''}</span>`).join('') +
             (all.length > SHOW ? `<span class="lobby-more">외 ${all.length - SHOW}명</span>` : '');
         }
       }
