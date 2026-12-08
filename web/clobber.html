@@ -15,7 +15,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%234a5d3a'/%3E%3Ccircle cx='22' cy='32' r='10' fill='%2312151c'/%3E%3Ccircle cx='44' cy='32' r='10' fill='%23f4f5f7'/%3E%3C/svg%3E">
 <style>
 /* board-specific only: generic chrome lives in ../common.css */
-#board { --felt: light-dark(#a7b08f, #4d5a40); --felt-line: rgba(30,40,20,.32); }
+#board, #howtoBoard { --felt: light-dark(#a7b08f, #4d5a40); --felt-line: rgba(30,40,20,.32); }
 .disc { transform-box: fill-box; transform-origin: center; }
 .disc.b { fill: var(--disc-b); } .disc.w { fill: var(--disc-w); }
 .disc.land { animation: land .26s cubic-bezier(.77,0,.175,1) both; }
@@ -30,25 +30,25 @@
 .selring { fill: none; stroke: var(--p1); stroke-width: 3.5; }
 .movable { fill: none; stroke: var(--p1); stroke-width: 2; stroke-dasharray: 4 4; opacity: .85; }
 .last { fill: var(--p2); pointer-events: none; }
-.demos{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin:0 0 14px}
-.demo{margin:0}
-.demo svg{width:100%;height:auto;display:block;border-radius:8px}
-.demo figcaption{font-size:13px;color:var(--dim);margin-top:6px;line-height:1.4}
+/* 게임 방법: animated walkthrough inside the help panel (same pattern as quoridor / gomoku) */
+.help summary { font-weight: 700; }
+.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
+#howtoBoard { display: block; width: 100%; max-width: 220px; height: auto; margin: 0 auto; border-radius: 12px; cursor: pointer; }
+.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
+.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
+.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
+.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
+.howto-dots { display: flex; gap: 6px; justify-content: center; }
+.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
+.howto-dots i.on { width: 20px; background: var(--ink); }
+.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
+.howto .hgone { animation: hGone .4s ease-in both; }
+@keyframes hGone { to { opacity: 0; } }
+.howto .hring { fill: none; stroke: var(--p1); stroke-width: 2.4; }
+.howto .hdot { fill: var(--p1); opacity: .85; }
+.howto .hx { fill: none; stroke: var(--p2); stroke-width: 2.6; stroke-linecap: round; }
+@media (prefers-reduced-motion: reduce) { .howto .hgone { display: none; } }
 @media (prefers-reduced-motion: reduce){ .disc.land, .hintdot { animation: none; } .disc.gone { display: none; } }
-/* 게임 방법 그림 + 폰에서 터치 목표 44px 이상 */
-.demos { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; margin: 8px 0 4px; }
-.demo { margin: 0; }
-.demo svg { width: 100%; height: auto; display: block; }
-.demo figcaption { font-size: 13px; color: var(--dim); margin-top: 6px; line-height: 1.4; }
-.hf-felt { fill: var(--felt); } .hf-sq { fill: var(--felt); stroke: var(--felt-line); stroke-width: .8; } .hf-dk { fill: var(--felt); stroke: var(--felt-line); stroke-width: .8; }
-.hf-a, .hf-ak { fill: var(--disc-b); stroke: rgba(0,0,0,.35); stroke-width: .8; } .hf-b, .hf-bk { fill: var(--disc-w); stroke: rgba(0,0,0,.35); stroke-width: .8; }
-.hf-ak, .hf-bk { stroke: #000; stroke-width: 1.8; }
-.hf-t { font: 700 11px var(--font, sans-serif); fill: #fff; stroke: rgba(0,0,0,.65); stroke-width: 3px; paint-order: stroke; pointer-events: none; }
-.hf-t.hf-big { font-size: 14px; }
-.hf-dot { fill: rgba(0,0,0,.3); } .hf-ring { fill: none; stroke: var(--p1); stroke-width: 2.4; }
-.hf-arr { stroke: var(--p1); stroke-width: 2; fill: none; } .hf-arr-h { fill: var(--p1); } .hf-dash { stroke-dasharray: 3 3; }
-.hf-hole { fill: none; stroke: var(--felt-line); stroke-dasharray: 3 2; stroke-width: 1.2; }
-.hf-line { stroke: var(--felt-line); stroke-width: 1.6; fill: none; }
 @media (max-width: 560px) {
   header .hbtn, .hbtn { width: 44px !important; min-height: 44px; }
   header .tabs button, .mode-pick .tabs button { min-height: 44px !important; }
@@ -106,14 +106,14 @@
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help"><summary>게임 방법</summary>
-      <div class="demos">
-        <figure class="demo"><svg viewBox="0 0 99 118" role="img" aria-label="시작"><defs><marker id="m21" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L6 3L0 6z" class="hf-arr-h"/></marker></defs><rect width="99" height="118" rx="5" class="hf-felt"/><rect x="2" y="2" width="19" height="19" class="hf-sq"/><rect x="21" y="2" width="19" height="19" class="hf-dk"/><rect x="40" y="2" width="19" height="19" class="hf-sq"/><rect x="59" y="2" width="19" height="19" class="hf-dk"/><rect x="78" y="2" width="19" height="19" class="hf-sq"/><rect x="2" y="21" width="19" height="19" class="hf-dk"/><rect x="21" y="21" width="19" height="19" class="hf-sq"/><rect x="40" y="21" width="19" height="19" class="hf-dk"/><rect x="59" y="21" width="19" height="19" class="hf-sq"/><rect x="78" y="21" width="19" height="19" class="hf-dk"/><rect x="2" y="40" width="19" height="19" class="hf-sq"/><rect x="21" y="40" width="19" height="19" class="hf-dk"/><rect x="40" y="40" width="19" height="19" class="hf-sq"/><rect x="59" y="40" width="19" height="19" class="hf-dk"/><rect x="78" y="40" width="19" height="19" class="hf-sq"/><rect x="2" y="59" width="19" height="19" class="hf-dk"/><rect x="21" y="59" width="19" height="19" class="hf-sq"/><rect x="40" y="59" width="19" height="19" class="hf-dk"/><rect x="59" y="59" width="19" height="19" class="hf-sq"/><rect x="78" y="59" width="19" height="19" class="hf-dk"/><rect x="2" y="78" width="19" height="19" class="hf-sq"/><rect x="21" y="78" width="19" height="19" class="hf-dk"/><rect x="40" y="78" width="19" height="19" class="hf-sq"/><rect x="59" y="78" width="19" height="19" class="hf-dk"/><rect x="78" y="78" width="19" height="19" class="hf-sq"/><rect x="2" y="97" width="19" height="19" class="hf-dk"/><rect x="21" y="97" width="19" height="19" class="hf-sq"/><rect x="40" y="97" width="19" height="19" class="hf-dk"/><rect x="59" y="97" width="19" height="19" class="hf-sq"/><rect x="78" y="97" width="19" height="19" class="hf-dk"/><circle cx="11.5" cy="11.5" r="7.22" class="hf-a"/><circle cx="30.5" cy="11.5" r="7.22" class="hf-b"/><circle cx="49.5" cy="11.5" r="7.22" class="hf-a"/><circle cx="11.5" cy="30.5" r="7.22" class="hf-b"/><circle cx="30.5" cy="30.5" r="7.22" class="hf-a"/></svg><figcaption>처음엔 체스판처럼 두 색이 섞여 있어요</figcaption></figure>
-        <figure class="demo"><svg viewBox="0 0 99 118" role="img" aria-label="이동"><defs><marker id="m22" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L6 3L0 6z" class="hf-arr-h"/></marker></defs><rect width="99" height="118" rx="5" class="hf-felt"/><rect x="2" y="2" width="19" height="19" class="hf-sq"/><rect x="21" y="2" width="19" height="19" class="hf-sq"/><rect x="40" y="2" width="19" height="19" class="hf-sq"/><rect x="59" y="2" width="19" height="19" class="hf-sq"/><rect x="78" y="2" width="19" height="19" class="hf-sq"/><rect x="2" y="21" width="19" height="19" class="hf-sq"/><rect x="21" y="21" width="19" height="19" class="hf-sq"/><rect x="40" y="21" width="19" height="19" class="hf-sq"/><rect x="59" y="21" width="19" height="19" class="hf-sq"/><rect x="78" y="21" width="19" height="19" class="hf-sq"/><rect x="2" y="40" width="19" height="19" class="hf-sq"/><rect x="21" y="40" width="19" height="19" class="hf-sq"/><rect x="40" y="40" width="19" height="19" class="hf-sq"/><rect x="59" y="40" width="19" height="19" class="hf-sq"/><rect x="78" y="40" width="19" height="19" class="hf-sq"/><rect x="2" y="59" width="19" height="19" class="hf-sq"/><rect x="21" y="59" width="19" height="19" class="hf-sq"/><rect x="40" y="59" width="19" height="19" class="hf-sq"/><rect x="59" y="59" width="19" height="19" class="hf-sq"/><rect x="78" y="59" width="19" height="19" class="hf-sq"/><rect x="2" y="78" width="19" height="19" class="hf-sq"/><rect x="21" y="78" width="19" height="19" class="hf-sq"/><rect x="40" y="78" width="19" height="19" class="hf-sq"/><rect x="59" y="78" width="19" height="19" class="hf-sq"/><rect x="78" y="78" width="19" height="19" class="hf-sq"/><rect x="2" y="97" width="19" height="19" class="hf-sq"/><rect x="21" y="97" width="19" height="19" class="hf-sq"/><rect x="40" y="97" width="19" height="19" class="hf-sq"/><rect x="59" y="97" width="19" height="19" class="hf-sq"/><rect x="78" y="97" width="19" height="19" class="hf-sq"/><circle cx="49.5" cy="30.5" r="8.74" class="hf-ring"/><line x1="36.2" y1="30.5" x2="43.8" y2="30.5" class="hf-arr" marker-end="url(#m22)"/><circle cx="30.5" cy="30.5" r="7.22" class="hf-a"/><circle cx="49.5" cy="30.5" r="7.22" class="hf-b"/></svg><figcaption>내 돌을 옆(상하좌우) 상대 돌 위로 옮기면 그 돌을 잡아요</figcaption></figure>
-        <figure class="demo"><svg viewBox="0 0 99 118" role="img" aria-label="막힘"><defs><marker id="m23" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L6 3L0 6z" class="hf-arr-h"/></marker></defs><rect width="99" height="118" rx="5" class="hf-felt"/><rect x="2" y="2" width="19" height="19" class="hf-sq"/><rect x="21" y="2" width="19" height="19" class="hf-sq"/><rect x="40" y="2" width="19" height="19" class="hf-sq"/><rect x="59" y="2" width="19" height="19" class="hf-sq"/><rect x="78" y="2" width="19" height="19" class="hf-sq"/><rect x="2" y="21" width="19" height="19" class="hf-sq"/><rect x="21" y="21" width="19" height="19" class="hf-sq"/><rect x="40" y="21" width="19" height="19" class="hf-sq"/><rect x="59" y="21" width="19" height="19" class="hf-sq"/><rect x="78" y="21" width="19" height="19" class="hf-sq"/><rect x="2" y="40" width="19" height="19" class="hf-sq"/><rect x="21" y="40" width="19" height="19" class="hf-sq"/><rect x="40" y="40" width="19" height="19" class="hf-sq"/><rect x="59" y="40" width="19" height="19" class="hf-sq"/><rect x="78" y="40" width="19" height="19" class="hf-sq"/><rect x="2" y="59" width="19" height="19" class="hf-sq"/><rect x="21" y="59" width="19" height="19" class="hf-sq"/><rect x="40" y="59" width="19" height="19" class="hf-sq"/><rect x="59" y="59" width="19" height="19" class="hf-sq"/><rect x="78" y="59" width="19" height="19" class="hf-sq"/><rect x="2" y="78" width="19" height="19" class="hf-sq"/><rect x="21" y="78" width="19" height="19" class="hf-sq"/><rect x="40" y="78" width="19" height="19" class="hf-sq"/><rect x="59" y="78" width="19" height="19" class="hf-sq"/><rect x="78" y="78" width="19" height="19" class="hf-sq"/><rect x="2" y="97" width="19" height="19" class="hf-sq"/><rect x="21" y="97" width="19" height="19" class="hf-sq"/><rect x="40" y="97" width="19" height="19" class="hf-sq"/><rect x="59" y="97" width="19" height="19" class="hf-sq"/><rect x="78" y="97" width="19" height="19" class="hf-sq"/><circle cx="49.5" cy="49.5" r="7.22" class="hf-a"/><circle cx="49.5" cy="87.5" r="7.22" class="hf-b"/><circle cx="11.5" cy="11.5" r="7.22" class="hf-b"/></svg><figcaption>옆에 상대 돌이 없는 내 돌은 움직일 수 없어요</figcaption></figure>
-        <figure class="demo"><svg viewBox="0 0 99 118" role="img" aria-label="끝"><defs><marker id="m24" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L6 3L0 6z" class="hf-arr-h"/></marker></defs><rect width="99" height="118" rx="5" class="hf-felt"/><rect x="2" y="2" width="19" height="19" class="hf-sq"/><rect x="21" y="2" width="19" height="19" class="hf-sq"/><rect x="40" y="2" width="19" height="19" class="hf-sq"/><rect x="59" y="2" width="19" height="19" class="hf-sq"/><rect x="78" y="2" width="19" height="19" class="hf-sq"/><rect x="2" y="21" width="19" height="19" class="hf-sq"/><rect x="21" y="21" width="19" height="19" class="hf-sq"/><rect x="40" y="21" width="19" height="19" class="hf-sq"/><rect x="59" y="21" width="19" height="19" class="hf-sq"/><rect x="78" y="21" width="19" height="19" class="hf-sq"/><rect x="2" y="40" width="19" height="19" class="hf-sq"/><rect x="21" y="40" width="19" height="19" class="hf-sq"/><rect x="40" y="40" width="19" height="19" class="hf-sq"/><rect x="59" y="40" width="19" height="19" class="hf-sq"/><rect x="78" y="40" width="19" height="19" class="hf-sq"/><rect x="2" y="59" width="19" height="19" class="hf-sq"/><rect x="21" y="59" width="19" height="19" class="hf-sq"/><rect x="40" y="59" width="19" height="19" class="hf-sq"/><rect x="59" y="59" width="19" height="19" class="hf-sq"/><rect x="78" y="59" width="19" height="19" class="hf-sq"/><rect x="2" y="78" width="19" height="19" class="hf-sq"/><rect x="21" y="78" width="19" height="19" class="hf-sq"/><rect x="40" y="78" width="19" height="19" class="hf-sq"/><rect x="59" y="78" width="19" height="19" class="hf-sq"/><rect x="78" y="78" width="19" height="19" class="hf-sq"/><rect x="2" y="97" width="19" height="19" class="hf-sq"/><rect x="21" y="97" width="19" height="19" class="hf-sq"/><rect x="40" y="97" width="19" height="19" class="hf-sq"/><rect x="59" y="97" width="19" height="19" class="hf-sq"/><rect x="78" y="97" width="19" height="19" class="hf-sq"/><circle cx="11.5" cy="11.5" r="7.22" class="hf-b"/><circle cx="87.5" cy="106.5" r="7.22" class="hf-b"/><circle cx="49.5" cy="49.5" r="7.22" class="hf-a"/></svg><figcaption>둘 수 없는 쪽이 져요</figcaption></figure>
+    <details class="panel help" id="help"><summary>게임 방법</summary>
+      <div class="howto">
+        <div class="howto-top"><b id="howtoStep">1 / 4</b></div>
+        <svg id="howtoBoard" viewBox="0 0 200 240" aria-hidden="true"></svg>
+        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
+        <div class="howto-dots" id="howtoDots"></div>
+        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
       </div>
-      <p>흑과 백이 번갈아 한 수씩 둬요. 흑이 먼저 둡니다. 6×5 보드가 체스판처럼 채워져 있어요.</p><p><b>이동</b>: 내 돌 하나를 상하좌우로 인접한 상대 돌 칸으로 옮기면, 그 상대 돌을 잡아요. 빈칸으로는 움직일 수 없어요.</p><p><b>이기는 법</b>: 차례에 둘 수 있는 수가 없으면 그 쪽이 져요.</p>
     </details>
   </aside>
 </div>
@@ -620,6 +620,117 @@ renderRecords();
 resetGame();
 openFromHash();
 if (document.body.classList.contains('setup')) render();
+  // ---------- how to play: animated walkthrough on a 5x6 mini board (same pattern as quoridor / gomoku) ----------
+  const howto = (() => {
+    const CELL = 40, RAD = 15, calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const ctr = (r, c) => [c * CELL + CELL / 2, r * CELL + CELL / 2];
+    const help = document.getElementById('help'), hsvg = document.getElementById('howtoBoard'), dots = document.getElementById('howtoDots');
+    const NS = 'http://www.w3.org/2000/svg';
+    const hel = (tag, a, parent = hsvg) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+    const moveT = (g, [r, c]) => { const [x, y] = ctr(r, c); g.style.transform = `translate(${x}px,${y}px)`; };
+    // Each step: title t, text x, frames f. b (optional) is a start position, rows of B / W / ., otherwise the game's opening.
+    // A frame: c caption; m [from, to] move made in this frame ([row, col]); sel ring; d legal destinations (dots);
+    // tap a tap mark; x forbidden marks. Rules follow the engine: orthogonal capture, no move onto empty, no legal move loses.
+    const steps = [
+      {t: '목표', x: '차례에 움직일 수 있는 돌이 없으면 그 쪽이 져요. 상대 돌을 잡아 상대가 움직일 수 없게 만드세요.',
+       f: [
+         {c: '흑과 백이 체스판처럼 섞여 있어요'},
+         {c: '흑이 먼저 두고, 번갈아 한 수씩 둬요'}]},
+      {t: '이동과 잡기', x: '내 돌을 상하좌우로 인접한 상대 돌 칸으로 옮기면 그 돌을 잡아요. 빈칸으로는 움직일 수 없어요.',
+       f: [
+         {c: '흑 돌이 움직일 수 있는 칸에 점이 찍혀요', sel: [0, 0], d: [[0, 1], [1, 0]]},
+         {c: '오른쪽 백 돌 칸을 탭', sel: [0, 0], d: [[0, 1], [1, 0]], tap: [0, 1]},
+         {c: '백 돌을 잡고 그 칸으로 이동해요', m: [[0, 0], [0, 1]]},
+         {c: '출발한 칸은 빈칸이 돼요. 빈칸으로는 못 가요', x: [[0, 0]]}]},
+      {t: '떨어진 돌', x: '옆에 상대 돌이 하나도 없는 돌은 움직일 수 없어요. 상대 돌을 잡으면 주변 돌이 고립될 수 있어요.',
+       b: ['B.W..', '..B..', '..W..', '.....', '.WB..', '.....'],
+       f: [
+         {c: '옆에 백 돌이 없는 흑 돌은 움직일 수 없어요', x: [[0, 0]]},
+         {c: '옆에 백 돌이 있는 흑 돌은 움직일 수 있어요', sel: [1, 2], d: [[0, 2], [2, 2]]},
+         {c: '위쪽 백 돌 칸을 탭', sel: [1, 2], d: [[0, 2], [2, 2]], tap: [0, 2]},
+         {c: '흑이 위쪽 백 돌을 잡아요', m: [[1, 2], [0, 2]]},
+         {c: '옆에 흑 돌이 없는 백 돌은 움직일 수 없어요 (✕)', x: [[2, 2]]}]},
+      {t: '지는 조건', x: '차례에 둘 수 있는 수가 없으면 그 쪽이 져요. 돌이 남아 있어도 움직일 수 없으면 져요.',
+       b: ['BW...', '.....', '.....', '...W.', '.....', '.....'],
+       f: [
+         {c: '흑 차례예요. 흑 돌이 백 돌을 잡을 수 있어요', sel: [0, 0], d: [[0, 1]]},
+         {c: '백 돌 칸을 탭', sel: [0, 0], d: [[0, 1]], tap: [0, 1]},
+         {c: '백 돌이 잡혔어요', m: [[0, 0], [0, 1]]},
+         {c: '남은 백 돌은 옆에 흑 돌이 없어 움직일 수 없어요', x: [[3, 3]]},
+         {c: '백이 둘 수 없으니 흑이 이겨요', x: [[3, 3]]}]},
+    ];
+    let step = 0, frame = 0, timer = null, playing = true;
+    steps.forEach(() => dots.appendChild(document.createElement('i')));
+
+    // the board after frames 0..k of a step; a stone keeps its id while it moves, so the mover can glide
+    function replay(s, k) {
+      const b = s.b ? s.b.join('').split('').map(ch => (ch === 'B' ? 1 : ch === 'W' ? -1 : 0)) : Array.from(E.newBoard());
+      const at = new Map(), stone = new Map();   // square -> stone id, id -> {r, c, p}
+      b.forEach((p, q) => { if (p) { at.set(q, q); stone.set(q, { r: Math.floor(q / 5), c: q % 5, p }); } });
+      let mv = null, gone = null;
+      for (let j = 0; j <= k; j++) {
+        mv = gone = null;
+        const m = s.f[j].m; if (!m) continue;
+        const from = m[0][0] * 5 + m[0][1], to = m[1][0] * 5 + m[1][1], id = at.get(from);
+        if (at.has(to)) { const v = stone.get(at.get(to)); gone = { r: v.r, c: v.c, p: v.p }; stone.delete(at.get(to)); at.delete(to); }
+        const st = stone.get(id); st.r = m[1][0]; st.c = m[1][1];
+        at.delete(from); at.set(to, id);
+        mv = { id, from: m[0], to: m[1] };
+      }
+      return { stones: [...stone].map(([id, v]) => ({ id, ...v })), mv, gone };
+    }
+
+    function draw(anim) {
+      const s = steps[step], fr = s.f[frame], R = replay(s, frame);
+      document.getElementById('howtoCap').textContent = fr.c || '';
+      hsvg.textContent = '';
+      hel('rect', { x: 0, y: 0, width: 5 * CELL, height: 6 * CELL, rx: 12, fill: 'var(--felt)' });
+      let d = ''; for (let i = 1; i < 5; i++) d += `M${i * CELL} 0V${6 * CELL}`; for (let j = 1; j < 6; j++) d += `M0 ${j * CELL}H${5 * CELL}`;
+      hel('path', { d, stroke: 'var(--felt-line)', 'stroke-width': 1, fill: 'none' });
+      // the captured stone sinks away under the mover, which glides in from its old cell
+      if (R.gone && anim) { const g = hel('g', { class: 'hgone' }), [x, y] = ctr(R.gone.r, R.gone.c); hel('circle', { cx: x, cy: y + 1.5, r: RAD, class: 'shade' }, g); hel('circle', { cx: x, cy: y, r: RAD, class: 'disc ' + (R.gone.p === 1 ? 'b' : 'w') }, g); }
+      let mg = null;
+      for (const q of R.stones) {
+        const g = hel('g', {}), moving = anim && R.mv && q.id === R.mv.id;
+        moveT(g, moving ? R.mv.from : [q.r, q.c]);
+        if (moving) mg = g;
+        hel('circle', { cx: 0, cy: 1.5, r: RAD, class: 'shade' }, g);
+        hel('circle', { cx: 0, cy: 0, r: RAD, class: 'disc ' + (q.p === 1 ? 'b' : 'w') }, g);
+      }
+      if (mg) { hsvg.getBoundingClientRect(); if (!calm) mg.style.transition = 'transform .45s ease'; moveT(mg, R.mv.to); }
+      if (R.mv) { const [x, y] = ctr(R.mv.to[0], R.mv.to[1]); hel('circle', { cx: x, cy: y, r: 3.5, fill: 'var(--p2)' }); }
+      if (fr.sel) { const [x, y] = ctr(fr.sel[0], fr.sel[1]); hel('circle', { cx: x, cy: y, r: RAD + 4, class: 'hring' }); }
+      for (const [r, c] of fr.d || []) { const [x, y] = ctr(r, c); hel('circle', { cx: x, cy: y, r: 5, class: 'hdot' }); }
+      for (const [r, c] of fr.x || []) { const [x, y] = ctr(r, c), k = 7; hel('path', { d: `M${x - k} ${y - k}L${x + k} ${y + k}M${x + k} ${y - k}L${x - k} ${y + k}`, class: 'hx' }); }
+      if (fr.tap) { const [x, y] = ctr(fr.tap[0], fr.tap[1]); hel('circle', { cx: x, cy: y, r: 12, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2, opacity: .7 }); hel('circle', { cx: x, cy: y, r: 3.5, fill: 'var(--ink)', opacity: .7 }); }
+    }
+    function show() {
+      const s = steps[step];
+      document.getElementById('howtoStep').textContent = `${step + 1} / ${steps.length}`;
+      document.getElementById('howtoTitle').textContent = s.t;
+      document.getElementById('howtoText').textContent = s.x;
+      [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
+      document.getElementById('howtoPrev').disabled = step === 0;
+      document.getElementById('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
+      frame = 0; draw(false); arm();
+    }
+    function go() { frame = (frame + 1) % steps[step].f.length; draw(true); }
+    function arm() {
+      clearInterval(timer); timer = null;
+      if (playing) timer = setInterval(go, 1600);
+      document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
+    }
+    document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
+    // a tap on the mini board steps one frame and pauses, so each frame can be read
+    hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
+    // the walkthrough runs only while the 게임 방법 panel is open
+    help.addEventListener('toggle', () => {
+      if (help.open) { step = 0; show(); return; }
+      clearInterval(timer); timer = null;
+    });
+    document.getElementById('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
+    document.getElementById('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; });
+  })();
 </script>
 <script src="../online.js"></script>
 <script>
