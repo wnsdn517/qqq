@@ -26,7 +26,18 @@
 .dom.pend { opacity: .8; }
 .dom.pend rect { stroke: var(--ink); stroke-width: 3; }
 .hintdot { animation: fadeIn .3s both; opacity: .6; }
+.hintdot.blk { opacity: .95; stroke: var(--ink); stroke-width: 2; }   /* a placement that takes away opponent moves */
 @keyframes fadeIn { from { opacity: 0; } }
+.land { fill: none; stroke-width: 3; transform-box: fill-box; transform-origin: center; animation: land .5s ease-out both; pointer-events: none; }
+@keyframes land { from { transform: scale(.5); opacity: .9; } to { transform: scale(1.7); opacity: 0; } }
+.win-ring { fill: none; stroke-width: 3; transform-box: fill-box; transform-origin: center; animation: winRing 1.4s ease-out infinite; pointer-events: none; }
+@keyframes winRing { from { transform: scale(.6); opacity: .9; } to { transform: scale(2.2); opacity: 0; } }
+.banner { transform-box: fill-box; transform-origin: center; animation: banner 2.4s ease-out both; pointer-events: none; }
+@keyframes banner { 0% { opacity: 0; transform: scale(.5); } 15% { opacity: 1; transform: scale(1.1); } 30% { transform: scale(1); } 70% { opacity: 1; } 100% { opacity: .3; } }
+#board.nope { animation: nope .32s; }
+@keyframes nope { 0%, 100% { transform: none; } 25% { transform: translateX(-5px); } 50% { transform: translateX(5px); } 75% { transform: translateX(-3px); } }
+.count.low { color: #e53e3e; }   /* two or fewer placements left for this side */
+@media (prefers-reduced-motion: reduce) { .land, .win-ring, .banner, #board.nope { animation: none; } .banner { opacity: 1; } }
 .last { fill: var(--bg); pointer-events: none; }
 .demos{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin:0 0 14px}
 .demo{margin:0}
@@ -680,14 +691,27 @@ function drawBoard(anim) {
   for (const [x, y] of [[2, 2], [2, 6], [6, 2], [6, 6]]) el('circle', { cx: x * S, cy: y * S, r: 4, fill: 'var(--felt-line)' });
   placed().forEach(([a, b], i) => drawDomino(a, b, i % 2 === 0 ? 1 : -1, anim && anim.a === a && anim.b === b ? 'put' : ''));
   if (lastMove) {
-    const [a, b] = lastMove;
-    el('circle', { cx: (((a & 7) + (b & 7)) * S) / 2 + S / 2, cy: (((a >> 3) + (b >> 3)) * S) / 2 + S / 2, r: 5, class: 'last' });
+    const [a, b] = lastMove, cx = (((a & 7) + (b & 7)) * S) / 2 + S / 2, cy = (((a >> 3) + (b >> 3)) * S) / 2 + S / 2;
+    el('circle', { cx, cy, r: 5, class: 'last' });
+    const owner = placed().length % 2 === 1 ? 1 : -1;   // the placement just drawn: odd count = 세로
+    if (anim) el('circle', { cx, cy, r: S * 0.45, class: 'land', stroke: owner === 1 ? 'var(--p1)' : 'var(--p2)' });   // landing ripple
+    if (over && !view) {   // game over: ring the winner's last domino; a banner on the first draw of the result
+      const w = -turn, wc = w === 1 ? 'var(--p1)' : 'var(--p2)';
+      el('circle', { cx, cy, r: S * 0.6, class: 'win-ring', stroke: wc });
+      if (anim) {
+        const label = mode === 'local' ? (w === 1 ? '세로 승리!' : '가로 승리!') : (w === humanColor ? '이겼어요!' : '졌어요');
+        const g = el('g', { class: 'banner' });
+        el('rect', { x: 50, y: 200, width: 380, height: 80, rx: 18, fill: 'var(--surface)', opacity: .94 }, g);
+        el('text', { x: 240, y: 252, 'text-anchor': 'middle', 'font-size': 34, 'font-weight': 800, fill: wc }, g).textContent = label;
+      }
+    }
   }
   if (isHumanTurn() && !asking) {
     const dot = turn === 1 ? 'var(--p1)' : 'var(--p2)';
     for (const [a, b] of E.moves(board, turn)) {
       const cx = (((a & 7) + (b & 7)) * S) / 2 + S / 2, cy = (((a >> 3) + (b >> 3)) * S) / 2 + S / 2;
-      el('circle', { cx, cy, r: 6, fill: dot, class: 'hintdot', style: `animation-delay:${anim ? 380 : 0}ms` });
+      const k = blockGain(turn, a, b);   // a big dot: this placement takes away opponent moves
+      el('circle', { cx, cy, r: k ? 8 : 5, fill: dot, class: 'hintdot' + (k ? ' blk' : ''), style: `animation-delay:${anim ? 380 : 0}ms` });
     }
   }
   gGhost = el('g', {});
@@ -719,7 +743,8 @@ function updateBars() {
     const bar = $('bar' + key);
     bar.className = 'seat-bar ' + (c === 1 ? 'blk' : 'wht') + (!fin && turn === c ? ' active' : '') + (fin && winner === c ? ' won' : '')
       + (thinking && turn === c && mode === 'ai' && c !== humanColor && !view ? ' thinking' : '');
-    $('cnt' + key).textContent = E.count(board, c);
+    const n = E.count(board, c), cnt = $('cnt' + key);
+    cnt.textContent = n; cnt.classList.toggle('low', !fin && n <= 2);
     const isAi = mode === 'ai' && c !== humanColor;
     $('name' + key).textContent = mode === 'local' ? sideName(c) : isAi ? 'AI' : mode === 'online' && c !== humanColor ? '상대' : '나';
     const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : sideName(c);
@@ -756,9 +781,11 @@ function updateStatus() {
   if (mode === 'online' && !window.Online?.connected) { t.textContent = window.Online?.status || '방을 만들거나 코드로 참가하세요'; return; }
   if (notice) { t.textContent = notice; return; }
   if (hint) { t.textContent = hint; return; }
-  if (pending && isHumanTurn()) { t.textContent = '같은 칸을 한 번 더 누르면 놓아요'; return; }
+  // on my turn the status says what the placement under the pointer (or the pending tap) does to the opponent
+  const tip = isHumanTurn() ? (() => { const pl = pending || hover; return pl && E.legal(board, turn, pl[0], pl[1]) ? blockText(turn, pl[0], pl[1]) : '진한 점은 상대 수를 막는 자리예요'; })() : '';
+  if (pending && isHumanTurn()) { t.textContent = '같은 칸을 한 번 더 누르면 놓아요 · ' + tip; return; }
   const whose = mode === 'online' ? (turn === humanColor ? '내 차례' : '상대 차례') : mode === 'ai' ? (turn === humanColor ? '내 차례' : 'AI 차례') : `${sideName(turn)} 차례`;
-  t.textContent = whose;
+  t.textContent = tip ? whose + ' · ' + tip : whose;
 }
 function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
 function flash(msg) {
@@ -767,6 +794,17 @@ function flash(msg) {
 }
 
 // ---------- input ----------
+// threat hint: how many of the opponent's placements this one takes away (counted on a copy of the board)
+function blockGain(p, a, b) {
+  const before = E.count(board, -p), nb = board.slice(); E.place(nb, a, b, p);
+  return before - E.count(nb, -p);
+}
+function blockText(p, a, b) {
+  const k = blockGain(p, a, b);
+  return k ? `이 자리는 상대 수 ${k}개를 막아요` : '이 자리는 상대 수를 막지 않아요';
+}
+// an invalid tap shakes the board (feedback without a modal)
+function nope() { svg.classList.remove('nope'); void svg.getBoundingClientRect(); svg.classList.add('nope'); }
 // the placement for a tapped/hovered cell: the cell is the top (세로) or left (가로) half
 function placementFor(s, p) {
   if (s == null) return null;
@@ -786,15 +824,15 @@ svg.addEventListener('pointerdown', e => { ptr = e.pointerType || 'mouse'; });
 svg.addEventListener('pointermove', e => {
   if (e.pointerType !== 'mouse' || !isHumanTurn() || asking) return;
   const h = placementFor(cellAt(e), turn);
-  if (!samePl(h, hover)) { hover = h; drawGhost(); }
+  if (!samePl(h, hover)) { hover = h; drawGhost(); updateStatus(); }
 });
-svg.addEventListener('pointerleave', () => { if (hover) { hover = null; drawGhost(); } });
+svg.addEventListener('pointerleave', () => { if (hover) { hover = null; drawGhost(); updateStatus(); } });
 svg.addEventListener('click', e => {
   if (!isHumanTurn() || asking) return;
   const s = cellAt(e);
   if (s == null) return;
   const pl = placementFor(s, turn);
-  if (!pl) { pending = null; flash('그 칸에는 둘 수 없어요'); drawGhost(); return; }
+  if (!pl) { pending = null; nope(); flash('그 칸에는 둘 수 없어요'); drawGhost(); return; }
   if (ptr === 'mouse') { if (play(pl) && mode === 'online') Online.sent(pl); return; }
   // touch / pen: the first tap previews, the second tap on the same placement confirms
   if (samePl(pending, pl)) { pending = null; if (play(pl) && mode === 'online') Online.sent(pl); return; }
