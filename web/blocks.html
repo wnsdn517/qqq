@@ -45,6 +45,15 @@
 /* move record under the board, like the quoridor 수 기록: one scrolling row, newest move kept in view */
 .bk-mstrip { min-width: 0; }
 .bk-mstrip[hidden] { display: none; }
+.bk-rec { overflow-x: auto; }
+.bk-rec table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.bk-rec th, .bk-rec td { padding: 4px 6px; text-align: center; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.bk-rec th { color: var(--dim); font-weight: 700; }
+.bk-rec td:first-child, .bk-rec th:first-child { color: var(--dim); width: 2.2em; }
+.bk-rec button { min-width: 44px; min-height: 30px; padding: 2px 6px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.bk-rec button:hover { background: var(--surface-2); }
+.bk-rec button.cur { background: var(--p1-soft); box-shadow: 0 0 0 1px var(--p1) inset; }
+.bk-rec .dim { color: var(--dim); font-size: 12.5px; padding: 6px 2px; }
 .bk-mstrip .moves-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: none; overflow: visible; scrollbar-width: thin; padding: 2px 0 4px; list-style: none; margin: 0; }
 .bk-mstrip .moves-list li { display: flex; align-items: center; gap: 4px; flex: none; min-height: 0; border: 0; }
 .bk-mstrip .moves-list li + li { border-top: 0; }
@@ -304,7 +313,7 @@ body:not(.setup) .game > .bk-ctrl { display: none; }   /* tray-ui */
       <button class="btn bk-mini" id="terrBtn" type="button" aria-pressed="true" title="각 플레이어가 먼저 닿는 빈 칸을 옅게 칠해요">영역</button>
       <button class="btn bk-mini" id="oppBtn" type="button" aria-pressed="false" title="상대의 남은 조각 보기" hidden>상대 조각</button>
     </div>
-    <section class="bk-mstrip" id="moveStrip" aria-label="수 기록" hidden><ol class="moves-list" id="moveStripList"></ol></section>
+    <section class="bk-mstrip" id="moveStrip" aria-label="수 기록" hidden><div class="bk-rec" id="moveStripList"></div></section>
     <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
     <section class="bk-final" id="finalBox" aria-label="최종 결과" hidden></section>
     <div class="bk-tray-wrap play-only" id="trayWrap">
@@ -333,7 +342,7 @@ body:not(.setup) .game > .bk-ctrl { display: none; }   /* tray-ui */
     </section>
     <section class="panel moves" aria-label="놓은 기록">
       <div class="moves-head"><h3>놓은 기록</h3><span class="moves-count" id="moveCount"></span></div>
-      <ol class="moves-list" id="moveList"></ol>
+      <div class="bk-rec" id="moveList"></div>
     </section>
     <section class="panel records" aria-label="이 게임의 기록">
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
@@ -1296,10 +1305,37 @@ function renderMoves() {
   $('moveCount').textContent = RV ? RV.k + ' / ' + RV.total + '수' : moves.length ? moves.length + '수' : '';
   $('histCount').textContent = moves.length ? moves.length + '수' : '';
   const fmt = m => ({ t: moveText(m, mode) });
-  MoveList.render($('moveList'), moves, fmt, cur, show);
-  MoveList.render($('histList'), moves, fmt, cur, show);
-  MoveList.render($('moveStripList'), moves, fmt, cur, show);
-  const strip = $('moveStripList'); strip.scrollLeft = strip.scrollWidth;   // keep the newest move in view
+  const np = (shownState() || G || { st: { np: cfg.np } }).np || (G ? G.st.np : cfg.np);
+  renderRec($('moveList'), moves, np, mode, cur, show);
+  renderRec($('moveStripList'), moves, np, mode, cur, show);
+  MoveList.render($('histList'), moves, fmt, cur, show);   // keeps the replay bar's step list in sync
+}
+// 기록 table: a header row of players, then one row per round (1, 2, 3 ...). Each cell is that player's piece.
+function renderRec(box, moves, np, mode, cur, show) {
+  box.textContent = '';
+  if (!moves.length) { box.append(el('p', 'dim', '아직 놓은 수가 없어요')); return; }
+  const rows = [], counts = new Array(np).fill(0);
+  moves.forEach((m, i) => { const r = counts[m.p]++; (rows[r] = rows[r] || new Array(np).fill(null))[m.p] = { m, n: i + 1 }; });
+  const t = document.createElement('table');
+  const hr = t.createTHead().insertRow();
+  hr.append(el('th', null, '#'));
+  for (let p = 0; p < np; p++) hr.append(el('th', null, labelOf(p, mode)));
+  const tb = t.createTBody();
+  rows.forEach((row, r) => {
+    const tr = tb.insertRow();
+    tr.append(el('td', null, String(r + 1)));
+    for (let p = 0; p < np; p++) {
+      const c = tr.insertCell(), it = row[p];
+      if (!it) { c.textContent = '·'; continue; }
+      const b = el('button', it.n === cur ? 'cur' : null, BK.PIECES[it.m.id].name);
+      b.type = 'button';
+      b.title = BK.PIECES[it.m.id].size + '칸';
+      if (show) b.onclick = () => show(it.n);
+      c.append(b);
+    }
+  });
+  box.append(t);
+  box.scrollTop = box.scrollHeight;   // newest round in view
 }
 function status() {
   const t = $('statusText'), btns = $('statusBtns'), caps = $('caps');
