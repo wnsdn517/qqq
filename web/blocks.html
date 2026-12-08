@@ -11,6 +11,7 @@
 <script src="../records.js"></script>
 <script src="../stats.js"></script>
 <script src="../fx.js"></script>
+<script src="../online.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%232f6fd6'/%3E%3Crect x='10' y='10' width='15' height='15' rx='2' fill='%23e53935'/%3E%3Crect x='25' y='25' width='15' height='15' rx='2' fill='%23fdd835'/%3E%3Crect x='40' y='10' width='15' height='15' rx='2' fill='%2343a047'/%3E%3Crect x='40' y='25' width='15' height='15' rx='2' fill='%23fb8c00'/%3E%3C/svg%3E">
@@ -19,7 +20,7 @@
 .game { position: relative; }
 /* tray-ui: turn caption (the colour dot = whose turn), score chips */
 .caps { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 2px; }   /* tray-ui */
-.caps::before { content: ""; width: 14px; height: 14px; border-radius: 5px; background: var(--c); flex: none; display: none; }   /* tray-ui */
+.caps::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--c); flex: none; display: none; }   /* tray-ui */
 .caps.turn::before { display: block; }   /* tray-ui */
 .caps b { font-size: var(--fs-lg); font-weight: 800; letter-spacing: -.01em; }   /* tray-ui */
 .caps span { font-size: var(--fs-sm); color: var(--dim); font-weight: 700; font-variant-numeric: tabular-nums; }   /* tray-ui */
@@ -122,7 +123,7 @@
 #confirmBtn:disabled { opacity: .45; }
 /* tray-ui: your tray (the mover's pieces) as one card: header, then pieces grouped by size (1 to 5 cells) */
 .bk-trayhead { display: flex; align-items: center; gap: 8px; font-size: var(--fs-md); font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }   /* tray-ui */
-.bk-trayhead::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--c, var(--dim)); flex: none; }   /* tray-ui */
+.bk-trayhead::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--dim)); flex: none; }   /* tray-ui */
 /* tray-ui: the tray is one horizontal strip (no vertical scrolling), groups separated by a divider */
 .bk-tray { min-height: 0; overflow: visible; padding: 2px 2px 4px; }   /* tray-ui: every piece in view, wrapped in rows (no sideways strip to hunt through) */   /* tray-ui */
 .bk-tray .bk-pg { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; width: auto; }   /* tray-ui */
@@ -792,9 +793,9 @@ let cssPx = 300, dpr = 1;
 
 const shownState = () => (RV ? RV.st : G ? G.st : null);
 const curMode = () => (RV ? RV.mode : G ? G.mode : cfg.mode);
-const isHuman = p => (G ? (G.mode === 'local' || p === 0) : true);
+const isHuman = p => (G ? (G.mode === 'local' || (G.mode === 'online' ? p === G.mySeat : p === 0)) : true);
 const labelOf = (p, mode) => (mode === 'ai' ? (p === 0 ? '나' : 'AI ' + p) : (p + 1) + 'P');
-const trayP = () => (G && G.mode === 'local' ? G.st.cur : 0);
+const trayP = () => (G && G.mode === 'local' ? G.st.cur : G && G.mode === 'online' ? G.mySeat : 0);
 
 function playSound(k) { try { window.Fx && Fx.sound.play(k); } catch {} }
 function toast(text) {
@@ -1116,7 +1117,7 @@ function renderCtrl() {
   const mine = isHuman(G.st.cur) && !G.busy, act = mine && !!sel;
   box.classList.toggle('idle', !act);
   for (const id of ['rotBtn', 'flipBtn', 'cancelBtn', 'suggBtn']) $(id).disabled = !act;
-  $('undoBtn').disabled = !on || G.busy || G.ai || G.over || !G.moves.length;
+  $('undoBtn').disabled = !on || G.busy || G.ai || G.over || !G.moves.length || G.mode === 'online';   // online games use the room's own 무르기 request
   $('autoBtn').disabled = !mine;
   $('pickBtn').disabled = !mine;
   $('suggBtn').setAttribute('aria-pressed', String(suggOn));
@@ -1445,9 +1446,29 @@ function renderAll() {
 }
 
 // ---------- game flow ----------
+let onlineSeat = -1, savedNp = null;   // online: my seat (0 or 1) when a room game is on, else -1
+// a move is legal only if it is the mover's turn, the piece is still theirs, and BK.fits accepts the cells
+function isLegal(st, m) {
+  if (!m || !st || !Number.isInteger(m.p) || m.p !== st.cur || st.out[m.p]) return false;
+  if (!Number.isInteger(m.id) || !BK.PIECES[m.id] || !st.left[m.p * BK.PER + m.id]) return false;
+  const cs = BK.cellsOf(m);
+  return !!cs && cs.length > 0 && BK.fits(st, m.p, cs, BK.isFirst(st, m.p));
+}
+// rebuild the game from a move list, keeping only the legal prefix (undo, sync). Returns how many moves were kept.
+function rebuildFrom(list) {
+  const st = BK.newState(G.st.np); BK.settle(st);
+  const kept = [];
+  for (const m of list) { if (!isLegal(st, m)) break; BK.play(st, m); kept.push(m); }
+  G.st = st; G.moves = kept; G.gen = ++gen; G.busy = false; G.ai = false; G.outAt = []; G.elim = null;
+  last = kept.length ? { cells: BK.cellsOf(kept[kept.length - 1]), p: kept[kept.length - 1].p } : null;
+  pop = null; glow = null; sel = null; ghost = null; hover = null; pinned = false; freshLeft = null; sugg = null; suggKey = '';
+  renderAll(); draw();
+  turnStart();
+  return kept.length;
+}
 function beginGame() {
   document.body.classList.remove('setup');
-  G = { gen: ++gen, mode: cfg.mode, level: cfg.level, st: BK.newState(cfg.np), moves: [], t0: Date.now(), busy: false, ai: false, over: false, outAt: [], elim: null, playInit: null };
+  G = { gen: ++gen, mode: onlineSeat >= 0 ? 'online' : cfg.mode, mySeat: Math.max(0, onlineSeat), level: cfg.level, st: BK.newState(cfg.np), moves: [], t0: Date.now(), busy: false, ai: false, over: false, outAt: [], elim: null, playInit: null };
   BK.settle(G.st);
   RV = null; sel = null; ghost = null; hover = null; pinned = false; last = null; pop = null; sugg = null; suggKey = '';
   scorePrev = null;
@@ -1464,6 +1485,7 @@ function turnStart() {
   if (G.st.over) return endGame();
   const p = G.st.cur;
   if (isHuman(p)) { G.busy = false; G.ai = false; renderAll(); return; }
+  if (G.mode === 'online') { G.busy = false; G.ai = false; renderAll(); return; }   // a remote player moves when their move arrives
   requestAI(p);
   renderAll();
 }
@@ -1473,6 +1495,7 @@ function doMove(m) {
   sel = null; ghost = null; hover = null; pinned = false;
   G.moves.push(m);
   BK.play(G.st, m);
+  if (G.mode === 'online' && m.p === G.mySeat && window.Online) Online.sent(m);
   last = { cells: BK.cellsOf(m), p: m.p };
   // animations are cosmetic: the state above is already final, these only drive draw()
   if (!RM.matches) {
@@ -1591,19 +1614,12 @@ $('startBtn').onclick = startNew;
 // 무르기: take back my last piece, and the opponents' replies after it (AI game); one move in a local game.
 // The board is rebuilt by replaying the kept moves, so every state stays consistent.
 function undoTurn() {
-  if (!G || G.busy || G.ai || G.over || RV || !G.moves.length) return;
+  if (!G || G.busy || G.ai || G.over || RV || G.mode === 'online' || !G.moves.length) return;
   const moves = G.moves;
   let k = moves.length - 1;
   if (G.mode === 'ai') while (k >= 0 && moves[k].p !== 0) k--;   // back to before my last piece
   if (k < 0) return toast('무를 내 수가 없어요');
-  const keep = moves.slice(0, k), st = BK.newState(G.st.np);
-  BK.settle(st);
-  for (const m of keep) BK.play(st, m);
-  G.st = st; G.moves = keep; G.gen = ++gen; G.busy = false; G.ai = false; G.outAt = []; G.elim = null;
-  last = keep.length ? { cells: BK.cellsOf(keep[keep.length - 1]), p: keep[keep.length - 1].p } : null;
-  pop = null; glow = null; sel = null; ghost = null; hover = null; pinned = false; freshLeft = null; sugg = null; suggKey = '';
-  renderAll(); draw();
-  turnStart();
+  rebuildFrom(moves.slice(0, k));
 }
 $('undoBtn').onclick = undoTurn;
 $('newBtn').onclick = () => {
@@ -1707,6 +1723,25 @@ renderRecords();
 openFromHash();
 if (howto.firstVisit) howto.help.open = true;
 if (!RV) renderAll();
+</script>
+<script>
+// online: 2 seats. The host plays seat 0 first; each side replays the shared move list through the same rules,
+// so a move that breaks the rules is refused and cannot change the board on the other side.
+function beginOnline(seat) { if (savedNp == null) savedNp = cfg.np; cfg.np = 2; onlineSeat = seat; beginGame(); }
+function leaveOnline() { if (savedNp != null) { cfg.np = savedNp; savedNp = null; } onlineSeat = -1; }
+Online.mount({
+  id: 'blocks', colors: [0, 1], colorName: c => (c === 0 ? '1P' : '2P'),
+  turn: () => (!G || G.over ? null : G.st.cur),
+  enter(c, lobby) { if (lobby) { leaveOnline(); toSetup(); return; } beginOnline(c); },
+  leave() { leaveOnline(); toSetup(); },
+  load(ms) { if (G && G.mode === 'online') rebuildFrom(ms); },
+  play(m) {
+    if (!G || G.mode !== 'online' || G.over || !isLegal(G.st, m)) return false;
+    doMove(m); return true;
+  },
+  moves: () => (G ? G.moves.slice() : []),
+  notice(t) { toast(t); },
+});
 </script>
 </body>
 </html>
