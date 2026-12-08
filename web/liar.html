@@ -125,10 +125,23 @@ select.sel { width: 100%; min-height: 44px; border-radius: var(--r-md); border: 
 .logo { display: inline-flex; min-width: 46px; min-height: 46px; align-items: center; justify-content: center; }
 .hbtn { height: 46px; }
 header h1 { white-space: nowrap; min-width: max-content; }
-.lhelp { margin: 12px 0; text-align: center; }
-.lhelp svg { display: block; width: 100%; max-width: 280px; height: auto; margin: 0 auto; color: var(--ink); }
-.lhelp figcaption { font-size: var(--fs-sm); color: var(--ink); line-height: 1.5; margin-top: 4px; }
-.lhelp-body > p { line-height: 1.6; margin: 8px 0; }
+/* how to play: step-by-step animated walkthrough (same pattern as quoridor / gomoku) */
+.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
+.howto svg { width: min(100%, 300px, 42vh); height: auto; display: block; margin: 0 auto; background: var(--surface-2); border-radius: var(--r-lg); }
+.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
+.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
+.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
+.howto > div:not([class]) { text-align: center; }
+#howtoBoard { cursor: pointer; }
+.howto-top { text-align: center; }
+.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
+.howto-dots { display: flex; gap: 6px; justify-content: center; }
+.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
+.howto-dots i.on { width: 20px; background: var(--ink); }
+.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
+.howto .hnew { transform-box: fill-box; transform-origin: center; animation: hPut .3s ease-out; }
+@keyframes hPut { from { transform: scale(.5); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .howto .hnew { animation: none; } }
 
 .tabs button, [id^="tab"], input.inp, input[type=text] { min-height: 46px !important; }
 .seg button, .row button, .setup-only button, .btns button, .opt-chip { min-height: 46px; }
@@ -606,44 +619,136 @@ function renderRecords() {
   }) : [h('p.rec-empty', null, tr('이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.'))]));
 }
 function helpBody() {
-  const fig = (svg, cap) => h('figure.lhelp', null, h('div', { html: svg }), h('figcaption', null, tr(cap)));
-  const P = (cap) => h('p', null, tr(cap));
-  const person = (x, y, c, lab) => `<circle cx="${x}" cy="${y - 10}" r="7" fill="${c}"/><path d="M${x - 10} ${y + 12}a10 10 0 0 1 20 0z" fill="${c}"/>` + (lab ? `<text x="${x}" y="${y + 30}" font-size="10" font-weight="800" text-anchor="middle" fill="currentColor">${lab}</text>` : '');
-  const card = (x, y, body, col) => `<rect x="${x}" y="${y}" width="46" height="62" rx="7" fill="${col}"/>${body}`;
-  const svgRoles = `<svg viewBox="0 0 240 104" role="img" aria-label="카드 세 장: 두 장에는 같은 단어, 한 장에는 물음표">`
-    + card(30, 14, `<text x="53" y="52" font-size="26" font-weight="800" text-anchor="middle" fill="#1d2029">◎</text>`, '#fbfaf6')
-    + card(97, 14, `<text x="120" y="52" font-size="26" font-weight="800" text-anchor="middle" fill="#1d2029">◎</text>`, '#fbfaf6')
-    + card(164, 14, `<text x="187" y="52" font-size="30" font-weight="800" text-anchor="middle" fill="#fff">?</text>`, '#c2402f')
-    + `<text x="53" y="98" font-size="10" text-anchor="middle" fill="currentColor">단어</text><text x="120" y="98" font-size="10" text-anchor="middle" fill="currentColor">단어</text><text x="187" y="98" font-size="10" text-anchor="middle" fill="currentColor">라이어</text></svg>`;
-  const svgHint = `<svg viewBox="0 0 240 104" role="img" aria-label="네 사람이 시계 방향으로 한 줄씩 힌트를 말한다">`
-    + [[30, 1], [90, 2], [150, 3], [210, 4]].map(([x, n], i) => `<circle cx="${x}" cy="46" r="18" fill="${i === 2 ? '#2563eb' : '#8c95a6'}"/><text x="${x}" y="52" font-size="15" font-weight="800" text-anchor="middle" fill="#fff">${n}</text>`).join('')
-    + [0, 1, 2].map(i => `<path d="M${52 + i * 60} 46h16" stroke="#8c95a6" stroke-width="2.5"/><path d="M${70 + i * 60} 46l-5-4v8z" fill="#8c95a6"/>`).join('')
-    + `<rect x="92" y="78" width="56" height="22" rx="11" fill="#f2a93b"/><text x="120" y="93" font-size="10" font-weight="800" text-anchor="middle" fill="#1d2029">힌트 한 줄</text></svg>`;
-  const svgVote = `<svg viewBox="0 0 240 104" role="img" aria-label="세 사람이 한 사람을 지목하면 그 사람이 몰린다">`
-    + person(40, 40, '#8c95a6') + person(200, 40, '#8c95a6') + person(60, 88, '#8c95a6')
-    + `<path d="M50 52L104 40M190 52L136 40M70 86L108 52" stroke="#e11d48" stroke-width="2.5" fill="none"/><path d="M104 40l-7-1 3 6zM136 40l7-1-3 6zM108 52l-5 1 2-6z" fill="#e11d48"/>`
-    + person(120, 36, '#f2a93b', '3표') + `<text x="120" y="98" font-size="10" text-anchor="middle" fill="currentColor">동점이면 아무도 안 몰려요</text></svg>`;
-  const svgCaught = `<svg viewBox="0 0 240 104" role="img" aria-label="들킨 라이어가 단어를 맞혀 보는 장면">`
-    + person(40, 40, '#c2402f', '라이어') + `<path d="M70 40h24" stroke="#8c95a6" stroke-width="2.5"/><path d="M96 40l-5-4v8z" fill="#8c95a6"/>`
-    + `<rect x="106" y="16" width="120" height="48" rx="10" fill="#fbfaf6" stroke="#b9bfca"/><text x="166" y="46" font-size="15" font-weight="800" text-anchor="middle" fill="#1d2029">단어 맞히기</text>`
-    + `<text x="166" y="90" font-size="10" text-anchor="middle" fill="currentColor">맞히면 +2 · 틀리면 나머지 +1씩</text></svg>`;
-  const svgEscape = `<svg viewBox="0 0 240 104" role="img" aria-label="라이어가 안 들키면 라이어 3점">`
-    + person(70, 40, '#c2402f', '라이어') + `<text x="150" y="30" font-size="30" font-weight="800" fill="#2bb3a6">+3</text>`
-    + `<path d="M140 52h30" stroke="#8c95a6" stroke-width="2.5"/>`
-    + `<text x="200" y="56" font-size="14" font-weight="800" text-anchor="middle" fill="#2bb3a6">✓</text><text x="120" y="98" font-size="10" text-anchor="middle" fill="currentColor">표가 다른 사람에게 몰리면 라이어가 빠져나가요</text></svg>`;
-  const svgPoints = `<svg viewBox="0 0 240 104" role="img" aria-label="라이어 3점, 맞힌 라이어 2점, 잡은 사람 1점">`
-    + [[40, '+3', '#2bb3a6', '안 들킴'], [120, '+2', '#f2a93b', '맞힘'], [200, '+1', '#5b93ff', '잡음']].map(([x, t, c, l]) => `<circle cx="${x}" cy="44" r="24" fill="${c}"/><text x="${x}" y="51" font-size="18" font-weight="800" text-anchor="middle" fill="#fff">${t}</text><text x="${x}" y="90" font-size="10" text-anchor="middle" fill="currentColor">${l}</text>`).join('') + '</svg>';
-  return h('div', { class: 'lhelp-body' },
-    P('3~10명이 한 기기로 돌아가며 해요. 라운드마다 단어 하나를 두고, 라이어 한 명만 단어를 모른 채 들키지 않으려고 해요.'),
-    fig(svgRoles, '모두 같은 단어 카드를 받아요. 라이어 한 명만 단어 대신 ?를 봐요. 바보 모드에서는 라이어도 비슷한 다른 단어를 받아요.'),
-    P('라이어는 주제 안에서 돌아가며 한 명씩 정해요. 한 바퀴를 돌 때까지 모두 한 번씩은 라이어가 돼요.'),
-    fig(svgHint, '시작 사람부터 차례로 힌트를 한 줄씩 말해요. 단어를 그대로 말하면 들키기 쉬워요. 시간 제한이 있으면 그 안에 말해요.'),
-    P('힌트가 끝나면 토론한 뒤 동시에 한 명을 지목해요. 가장 많이 지목된 사람이 라이어로 몰려요. 동점이면 아무도 몰리지 않아요.'),
-    fig(svgVote, '투표는 가장 많이 지목된 한 사람이 기준이에요.'),
-    fig(svgCaught, '라이어로 몰리면 라이어가 단어를 한 번 맞혀 봐요. 맞히면 라이어 +2, 틀리면 나머지 모두 +1이에요.'),
-    fig(svgEscape, '몰리지 않거나 동점이면 라이어가 빠져나가요. 라이어 +3, 단어를 공개하고 라운드가 끝나요.'),
-    fig(svgPoints, '점수는 라운드마다 더해져요. 설정한 라운드가 모두 끝나면 점수가 가장 높은 사람이 이겨요.'),
-    P('라이어는 들키지 않으면 단어를 몰라도 3점을 얻어요. 힌트와 토론 시간은 설정에서 바꿀 수 있어요.'));
+  const wrap = document.createElement('div');
+  wrap.className = 'howto';
+  wrap.innerHTML = '<div class="howto-top"><b id="howtoStep">1 / 6</b></div>'
+    + '<svg id="howtoBoard" viewBox="0 0 300 210" aria-hidden="true"></svg>'
+    + '<div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>'
+    + '<div class="howto-dots" id="howtoDots"></div>'
+    + '<div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>';
+  return wrap;
+}
+// ---------- how to play: animated walkthrough (frames; auto-play; a tap on the board steps one frame and pauses) ----------
+// Example: 4 players, topic fruit, word 사과, the liar is seat 3. Rules follow apply() / accusedOf() / award() above.
+function initHowto(dh) {
+  const hsvg = $('howtoBoard'), dots = $('howtoDots');
+  const N = 4, NEW = 'hnew', ns = 'http://www.w3.org/2000/svg';
+  const sx = i => 45 + i * 70;   // seat centers on the 300-wide board
+  const el = (tag, a) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); hsvg.appendChild(e); return e; };
+  const tx = (x, y, s, o = {}) => {
+    const a = { x, y, 'text-anchor': 'middle', 'font-size': o.fs || 12, 'font-weight': o.fw || 800, fill: o.fill || 'var(--ink)' };
+    if (o.cls) a.class = o.cls;
+    const t = el('text', a); t.textContent = s; return t;
+  };
+  const fmt = (key, ...v) => v.reduce((s, x, i) => s.replace('{' + i + '}', x), tr(key));
+  const B = { t: 'b' }, Q = { t: 'q' }, Wd = w => ({ t: 'w', x: tr(w) });   // card back, liar's ?, a word card
+  const H = [tr('새콤해요'), tr('둥글어요'), tr('아삭해요'), tr('빨간색이에요')];   // one hint line per seat 1-4
+
+  // f: frames. c = caption; sp = seat speaking; hn = hint lines; cd = cards; vt = vote target per seat (-1 none);
+  // cn = vote counts; gs = [seat, guess]; sc = score change; lr = seat revealed as the liar
+  const steps = [
+    { t: tr('카드 받기'), x: tr('모두 같은 단어 카드를 받아요. 라이어 한 명만 단어 대신 ?를 봐요. 바보 모드에서는 라이어도 비슷한 다른 단어를 받아요.'), f: [
+      { c: tr('카드는 뒤집어서 나눠요'), cd: [B, B, B, B] },
+      { c: tr('내 카드만 몰래 확인해요'), cd: [Wd('사과'), B, B, B] },
+      { c: tr('라이어는 단어 대신 ?를 봐요'), cd: [Wd('사과'), B, Q, B] },
+      { c: tr('바보 모드에서는 라이어도 비슷한 다른 단어를 봐요'), cd: [Wd('사과'), B, Wd('배'), B] }]},
+    { t: tr('힌트 한 줄씩'), x: tr('시작 사람부터 차례로 힌트를 한 줄씩 말해요. 단어를 그대로 말하면 들키기 쉬워요. 시간 제한이 있으면 그 안에 말해요.'), f: [
+      { c: fmt('무작위로 정한 {0}번이 먼저 말해요', 2), sp: 1 },
+      { c: tr('한 줄씩 돌아가며 힌트를 말해요'), sp: 2, hn: [null, H[1], null, null] },
+      { c: tr('라이어도 아는 척 힌트를 말해요'), sp: 3, hn: [null, H[1], H[2], null] },
+      { c: tr('단어를 그대로 말하면 들켜요'), sp: 0, hn: [null, H[1], H[2], H[3]] },
+      { c: tr('모두 말하면 토론 후 투표해요'), sp: -1, hn: [H[0], H[1], H[2], H[3]] }]},
+    { t: tr('투표로 지목'), x: tr('힌트가 끝나면 토론한 뒤 동시에 한 명을 지목해요. 가장 많이 지목된 사람이 라이어로 몰려요. 동점이면 아무도 몰리지 않아요.'), f: [
+      { c: tr('토론이 끝나면 동시에 지목해요'), vt: [-1, -1, -1, -1] },
+      { c: fmt('{0}번이 {1}번을 지목해요', 1, 3), vt: [2, -1, -1, -1] },
+      { c: fmt('{0}번이 {1}번을 지목해요', 2, 3), vt: [2, 2, -1, -1] },
+      { c: fmt('{0}번이 {1}번을 지목해요', 3, 1), vt: [2, 2, 0, -1] },
+      { c: fmt('{0}번이 {1}번을 지목해요', 4, 3), vt: [2, 2, 0, 2] },
+      { c: fmt('{0}번이 {1}표로 가장 많이 지목됐어요', 3, 3), vt: [2, 2, 0, 2], cn: [1, 0, 3, 0] }]},
+    { t: tr('들키면 단어 맞히기'), x: tr('라이어로 몰리면 라이어가 단어를 한 번 맞혀 봐요. 맞히면 라이어 +2, 틀리면 나머지 모두 +1이에요.'), f: [
+      { c: fmt('{0}번이 라이어로 몰렸어요', 3), cn: [1, 0, 3, 0], lr: 2 },
+      { c: tr('라이어가 단어를 맞혀 봐요'), cn: [1, 0, 3, 0], lr: 2, gs: [2, tr('바나나')] },
+      { c: tr('틀렸어요. 라이어를 뺀 나머지 모두 +1점'), cn: [1, 0, 3, 0], lr: 2, gs: [2, tr('바나나')], sc: [1, 1, 0, 1] },
+      { c: tr('맞혔다면 라이어만 +2점'), cn: [1, 0, 3, 0], lr: 2, gs: [2, tr('사과')], sc: [0, 0, 2, 0] }]},
+    { t: tr('안 들키면 빠져나가요'), x: tr('몰리지 않거나 동점이면 라이어가 빠져나가요. 라이어 +3, 단어를 공개하고 라운드가 끝나요.'), f: [
+      { c: tr('동점이면 아무도 몰리지 않아요'), vt: [-1, -1, -1, -1] },
+      { c: fmt('{0}번이 {1}번을 지목해요', 1, 2), vt: [1, -1, -1, -1] },
+      { c: fmt('{0}번이 {1}번을 지목해요', 2, 1), vt: [1, 0, -1, -1] },
+      { c: fmt('{0}번이 {1}번을 지목해요', 3, 1), vt: [1, 0, 0, -1] },
+      { c: fmt('{0}번이 {1}번을 지목해요', 4, 2), vt: [1, 0, 0, 1] },
+      { c: fmt('{0}번과 {1}번이 {2}표로 동점이에요', 1, 2, 2), vt: [1, 0, 0, 1], cn: [2, 2, 0, 0] },
+      { c: tr('아무도 몰리지 않아 라이어 +3점'), vt: [1, 0, 0, 1], cn: [2, 2, 0, 0], lr: 2, sc: [0, 0, 3, 0] }]},
+    { t: tr('점수 계산'), x: tr('점수는 라운드마다 더해져요. 설정한 라운드가 모두 끝나면 점수가 가장 높은 사람이 이겨요.'), f: [
+      { c: tr('라이어가 안 들키면 +3점'), lr: 2, sc: [0, 0, 3, 0] },
+      { c: tr('들켜도 단어를 맞히면 +2점'), lr: 2, sc: [0, 0, 2, 0] },
+      { c: tr('들킨 라이어가 못 맞히면 나머지 +1점'), lr: 2, sc: [1, 1, 0, 1] },
+      { c: tr('가장 높은 점수를 얻은 사람이 우승이에요') }]},
+  ];
+
+  function bub(i, s) {
+    el('rect', { x: sx(i) - 34, y: 14, width: 68, height: 20, rx: 10, fill: 'var(--surface)', stroke: 'var(--line)', 'stroke-width': 1.5, class: NEW });
+    tx(sx(i), 28, s, { fs: 9, fw: 700 });
+  }
+  function draw() {
+    const fr = steps[step].f[frame];
+    hsvg.textContent = '';
+    for (let i = 0; i < N; i++) {
+      const on = fr.sp === i;
+      el('circle', { cx: sx(i), cy: 60, r: 16, fill: on ? 'var(--p1)' : 'var(--surface)', stroke: on ? 'var(--p1)' : 'var(--line)', 'stroke-width': 2 });
+      tx(sx(i), 65, String(i + 1), { fs: 14, fill: on ? '#fff' : 'var(--ink)' });
+      if (fr.vt && fr.vt[i] >= 0) {
+        el('rect', { x: sx(i) - 20, y: 80, width: 40, height: 16, rx: 8, fill: 'var(--surface-2)', stroke: 'var(--line)', class: NEW });
+        tx(sx(i), 92, '→' + (fr.vt[i] + 1), { fs: 10 });
+      }
+      const cd = fr.cd && fr.cd[i];
+      if (cd) {
+        const card = { x: sx(i) - 22, y: 104, width: 44, height: 60, rx: 7, class: NEW };
+        if (cd.t === 'b') el('rect', { ...card, fill: 'var(--p1)', opacity: .8 });
+        else if (cd.t === 'q') { el('rect', { ...card, fill: 'var(--p2)' }); tx(sx(i), 144, '?', { fs: 28, fill: '#fff' }); }
+        else { el('rect', { ...card, fill: 'var(--surface)', stroke: 'var(--line)', 'stroke-width': 1.5 }); tx(sx(i), 138, cd.x, { fs: 11 }); }
+      }
+      if (fr.hn && fr.hn[i]) bub(i, fr.hn[i]);
+      if (fr.gs && fr.gs[0] === i) bub(i, fr.gs[1]);
+      if (fr.cn && fr.cn[i]) {
+        el('circle', { cx: sx(i) + 18, cy: 46, r: 9, fill: 'var(--p2)', class: NEW });
+        tx(sx(i) + 18, 50, String(fr.cn[i]), { fs: 11, fill: '#fff' });
+      }
+      if (fr.lr === i) tx(sx(i), 182, tr('라이어'), { fs: 10, fill: 'var(--p2)' });
+      if (fr.sc && fr.sc[i]) tx(sx(i), 200, '+' + fr.sc[i], { fs: 14, fill: 'var(--ok)', cls: NEW });
+    }
+  }
+
+  let step = 0, frame = 0, timer = null, playing = true;
+  steps.forEach(() => dots.appendChild(document.createElement('i')));
+  function show() {
+    const st = steps[step];
+    $('howtoStep').textContent = `${step + 1} / ${steps.length}`;
+    $('howtoTitle').textContent = st.t;
+    $('howtoText').textContent = st.x;
+    $('howtoCap').textContent = st.f[0].c || '';
+    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
+    $('howtoPrev').disabled = step === 0;
+    $('howtoNext').textContent = step === steps.length - 1 ? tr('시작하기') : tr('다음');
+    frame = 0; draw(); arm();
+  }
+  function go() {
+    frame = (frame + 1) % steps[step].f.length;
+    draw();
+    $('howtoCap').textContent = steps[step].f[frame].c || '';
+  }
+  function arm() {
+    clearInterval(timer); timer = null;
+    if (playing) timer = setInterval(go, 1600);
+    $('howtoPlay').textContent = playing ? tr('멈춤') : tr('재생');
+  }
+  $('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
+  // a tap on the board steps one frame and pauses, so each frame can be read
+  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
+  $('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
+  $('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else dh.close(); });
+  // the walkthrough runs only while the 게임 방법 dialog is open
+  dh.onopen = () => { step = 0; show(); };
+  dh.onclose = () => { clearInterval(timer); timer = null; };
 }
 function mountChrome() {
   const acts = $('hdrActs');
@@ -651,6 +756,7 @@ function mountChrome() {
   const mk = (label, svgPath) => { const b = h('button.hbtn', { type: 'button', title: label, 'aria-label': label, html: `<svg viewBox="0 0 24 24" aria-hidden="true">${svgPath}</svg>` }); b.append(h('span', null, label)); acts.append(b); return b; };
   const dh = Fx.dialog('게임 방법', { cls: 'dlg-help' });
   dh.body.append(helpBody());
+  initHowto(dh);
   mk('게임 방법','<path d="M9.2 9.3a2.9 2.9 0 1 1 4.3 2.5c-.9.5-1.5 1.1-1.5 2.1v.4M12 17.6h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/>').onclick = () => dh.open();
   const dr = Fx.dialog('기록', { cls: 'dlg-records' });
   dr.body.append(h('div', { id: 'recBox' }));
