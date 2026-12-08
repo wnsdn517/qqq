@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>아발론</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js" data-dict="abalone"></script>
+<script src="../records.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23a9d3e8'/%3E%3Ccircle cx='32' cy='32' r='22' fill='%23e8f3f8' stroke='%23587a8a' stroke-width='2'/%3E%3Ccircle cx='24' cy='26' r='7' fill='%2324262d'/%3E%3Ccircle cx='38' cy='36' r='7' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+#board [data-k] { cursor: pointer; }
+.score { display: flex; gap: 14px; justify-content: space-around; align-items: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.score small { display: block; font-weight: 600; color: var(--dim); font-size: 12px; }
+.score b { font-size: 22px; }
+.help-text p { margin: 6px 0 0; color: var(--dim); font-size: 13.5px; line-height: 1.5; }
+@media (max-width: 600px) {
+  .tabs { min-height: 48px; }
+  .tabs button, .seg button, .btn { min-height: 46px; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#a9d3e8"/><circle cx="32" cy="32" r="22" fill="#e8f3f8" stroke="#587a8a" stroke-width="2"/><circle cx="24" cy="26" r="7" fill="#24262d"/><circle cx="38" cy="36" r="7" fill="#fff"/></svg></a>
+    <h1>아발론</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
+    </div>
+  </header>
+
+  <div class="game">
+    <div class="board-wrap"><svg id="board" viewBox="0 0 300 300" role="img" aria-label="아발론 보드"></svg></div>
+    <div class="status" id="status" role="status"><span id="statusText"></span></div>
+    <div class="rail">
+      <section class="panel controls">
+        <div class="row"><button class="btn grow" id="undoBtn">무르기</button><button class="btn grow" id="newBtn">새 게임</button></div>
+        <div class="row" id="levelRow"><span class="lbl">난이도</span>
+          <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="score">
+          <div><span id="nameB">검정</span><small>밀어낸 돌</small><b id="capB">0</b> / 6</div>
+          <div><span id="nameW">흰색</span><small>밀어낸 돌</small><b id="capW">0</b> / 6</div>
+        </div>
+      </section>
+      <section class="panel moves" aria-label="수 기록">
+        <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+        <ol class="moves-list" id="moveList"></ol>
+      </section>
+      <section class="panel records" aria-label="이 게임의 기록">
+        <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+        <div id="recList"></div>
+      </section>
+      <details class="panel help"><summary>게임 방법</summary>
+        <div class="help-text">
+          <p>육각형 판 위에 검정 돌 14개와 흰 돌 14개로 시작해요. 한 번에 한 줄로 이어진 돌 1~3개를 움직여요.</p>
+          <p>돌은 줄 방향으로 밀거나, 옆 방향으로 한 칸 옮길 수 있어요. 옆으로 옮길 때는 빈 칸이어야 해요.</p>
+          <p>줄 방향으로 밀 때는 내 돌 수가 상대 돌 수보다 많아야 해요. 상대 돌 1~2개를 앞으로 밀어낼 수 있어요.</p>
+          <p>상대 돌을 여섯 개 밀어내면 이겨요. 250수가 넘으면 무승부예요.</p>
+          <p>돌을 누르면 선택되고 움직일 칸이 표시돼요. 같은 줄에 이어진 돌만 함께 고를 수 있어요. 표시된 칸을 누르면 움직여요.</p>
+        </div>
+      </details>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---------- engine: hexagon of radius 4 (61 cells), axial coordinates (q, r) ----------
+// A move moves 1-3 own marbles that form a straight line: inline (along the line, may push) or sideways (to empty cells).
+// Inline push: own run of k marbles against an opposing run of m < k, with an empty cell or the board edge behind it.
+const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+const CELLS = [];
+for (let r = -4; r <= 4; r++) for (let q = Math.max(-4, -4 - r); q <= Math.min(4, 4 - r); q++) CELLS.push([q, r]);
+const IDX = new Map(CELLS.map(([q, r], i) => [q + ',' + r, i]));
+const NB = CELLS.map(([q, r]) => DIRS.map(([dq, dr]) => IDX.get((q + dq) + ',' + (r + dr)) ?? -1));
+const HD = CELLS.map(([q, r]) => Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)));
+const CELL_NAME = CELLS.map(([q, r]) => 'abcdefghi'[q + 4] + (r + 5));
+const WIN_OUT = 6, DRAW_PLIES = 250;
+function initState() {
+  const b = Array(61).fill(0);
+  for (const [q, r] of CELLS) {
+    if (r === -4 && q >= 0 && q <= 4) b[IDX.get(q + ',' + r)] = 1;
+    if (r === -3 && q >= -1 && q <= 4) b[IDX.get(q + ',' + r)] = 1;
+    if (r === -2 && q >= 0 && q <= 2) b[IDX.get(q + ',' + r)] = 1;
+    if (r === 4 && q >= -4 && q <= 0) b[IDX.get(q + ',' + r)] = 2;
+    if (r === 3 && q >= -4 && q <= 1) b[IDX.get(q + ',' + r)] = 2;
+    if (r === 2 && q >= -2 && q <= 0) b[IDX.get(q + ',' + r)] = 2;
+  }
+  return { b, t: 1, out: [0, 0, 0], w: null, plies: 0 };
+}
+function lineAxis(L) { for (let d = 0; d < 6; d++) if (NB[L[0]][d] === L[1]) return d % 3; return -1; }
+// one candidate: move the marbles L in direction d; returns the resulting board and captures, or null
+function tryMove(s, L, d) {
+  const own = s.t, opp = 3 - s.t, b = s.b;
+  const inline = L.length === 1 || d % 3 === lineAxis(L);
+  const nb = b.slice();
+  if (inline) {
+    const lead = L.find(x => !L.includes(NB[x][d]));
+    const f = NB[lead][d];
+    if (f < 0) return null;
+    let cap = 0;
+    const run = [];
+    if (b[f] === own) return null;
+    if (b[f] === opp) {
+      let x = f;
+      while (x >= 0 && b[x] === opp) { run.push(x); x = NB[x][d]; }
+      if (run.length >= L.length) return null;
+      if (x >= 0 && b[x] !== 0) return null;
+      cap = x < 0 ? 1 : 0;
+    }
+    for (const x of L) nb[x] = 0;
+    for (const x of run) nb[x] = 0;
+    for (const x of run) { const t = NB[x][d]; if (t >= 0) nb[t] = opp; }
+    for (const x of L) nb[NB[x][d]] = own;
+    return { b: nb, cap };
+  }
+  for (const x of L) { const t = NB[x][d]; if (t < 0 || b[t] !== 0) return null; }
+  for (const x of L) nb[x] = 0;
+  for (const x of L) nb[NB[x][d]] = own;
+  return { b: nb, cap: 0 };
+}
+function genMoves(s) {
+  const res = [], own = s.t;
+  for (let i = 0; i < 61; i++) {
+    if (s.b[i] !== own) continue;
+    const singles = [i];
+    for (let d = 0; d < 6; d++) { const m = tryMove(s, singles, d); if (m) res.push({ L: singles, d, ...m }); }
+    for (let a = 0; a < 3; a++) {
+      const prev = NB[i][a + 3];
+      if (prev >= 0 && s.b[prev] === own) continue;   // start of a line only
+      let L = [i], cur = i;
+      for (let k = 2; k <= 3; k++) {
+        const nx = NB[cur][a];
+        if (nx < 0 || s.b[nx] !== own) break;
+        L = L.concat(nx); cur = nx;
+        for (let d = 0; d < 6; d++) { const m = tryMove(s, L, d); if (m) res.push({ L, d, ...m }); }
+      }
+    }
+  }
+  return res;
+}
+function play(s, m) {
+  const out = s.out.slice(); out[s.t] += m.cap;
+  const plies = s.plies + 1;
+  let w = null;
+  if (out[s.t] >= WIN_OUT) w = s.t;
+  else if (plies >= DRAW_PLIES) w = 0;
+  return { b: m.b, t: 3 - s.t, out, w, plies };
+}
+function evalS(s) {   // from the side to move
+  const me = s.t, op = 3 - me;
+  let v = (s.out[me] - s.out[op]) * 1000;
+  for (let i = 0; i < 61; i++) {
+    if (s.b[i] === me) v += (4 - HD[i]) * 10;
+    else if (s.b[i] === op) v -= (4 - HD[i]) * 10;
+  }
+  return v;
+}
+function search(s, d, alpha, beta) {
+  if (s.w !== null) return s.w === 0 ? 0 : -100000 - d;
+  if (d === 0) return evalS(s);
+  const ms = genMoves(s);
+  if (!ms.length) return -50000;
+  ms.sort((x, y) => y.cap - x.cap);
+  let best = -Infinity;
+  for (const m of ms) {
+    const v = -search(play(s, m), d - 1, -beta, -alpha);
+    if (v > best) best = v;
+    if (best > alpha) alpha = best;
+    if (alpha >= beta) break;
+  }
+  return best;
+}
+function pickAi(s) {
+  const ms = genMoves(s);
+  if (level === 'easy' && Math.random() < 0.4) return ms[(Math.random() * ms.length) | 0];
+  const depth = level === 'easy' ? 1 : level === 'normal' ? 2 : 3;
+  ms.sort((x, y) => y.cap - x.cap);
+  let best = -Infinity, pick = ms[0];
+  for (const m of ms) {
+    const v = -search(play(s, m), depth - 1, -Infinity, -best);
+    if (v > best || (v === best && Math.random() < 0.3)) { best = v; pick = m; }
+  }
+  return pick;
+}
+
+// ---------- app ----------
+const $ = id => document.getElementById(id);
+const svg = $('board'), NS = 'http://www.w3.org/2000/svg';
+const SZ = 22, SQ3 = Math.sqrt(3);
+const px = i => SZ * SQ3 * (CELLS[i][0] + CELLS[i][1] / 2), py = i => SZ * 1.5 * CELLS[i][1];
+const store = { get(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+let mode = store.get('abalone-mode', 'ai'), level = store.get('abalone-level', 'normal');
+let S, hist = [], moves = [], sel = [], thinking = false, aiTimer = 0, gameStart = Date.now();
+const over = () => S.w !== null;
+const canHuman = () => !over() && !thinking && (mode === 'local' || S.t === 1);
+function el(tag, a, parent) { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); (parent || svg).appendChild(e); return e; }
+function sideName(p) { return mode === 'ai' ? (p === 1 ? '나' : 'AI') : (p === 1 ? '검정' : '흰색'); }
+function label(m) { return m.L.map(x => CELL_NAME[x]).join('-') + ':' + m.d; }
+function contiguousLine(L) {
+  if (L.length === 1) return true;
+  if (L.length === 2) return NB[L[0]].includes(L[1]);
+  return L.some((m, k) => {
+    const o = L.filter((_, j) => j !== k);
+    if (o.length !== 2) return false;
+    const d1 = NB[m].indexOf(o[0]), d2 = NB[m].indexOf(o[1]);
+    return d1 >= 0 && d2 >= 0 && (d1 + 3) % 6 === d2;
+  });
+}
+function newGame() {
+  clearTimeout(aiTimer);
+  S = initState(); hist = []; moves = []; sel = []; thinking = false; gameStart = Date.now();
+  refresh(); maybeAi();
+}
+function commit(m) {
+  hist.push({ S, n: moves.length });
+  moves.push(label(m));
+  S = play(S, m); sel = [];
+  if (over()) saveRecord();
+  refresh(); maybeAi();
+}
+function maybeAi() {
+  if (mode !== 'ai' || over() || S.t !== 2) return;
+  thinking = true; renderStatus();
+  aiTimer = setTimeout(() => { const m = pickAi(S); thinking = false; commit(m); }, 450);
+}
+function undo() {
+  if (thinking || over() || !hist.length) return;
+  let h = hist.pop(); S = h.S; moves.length = h.n;
+  if (mode === 'ai' && S.t === 2 && hist.length) { h = hist.pop(); S = h.S; moves.length = h.n; }
+  sel = []; refresh();
+}
+function legalFrom(sl) {
+  const key = [...sl].sort((a, b) => a - b).join(',');
+  return genMoves(S).filter(m => [...m.L].sort((a, b) => a - b).join(',') === key);
+}
+function tap(c) {
+  if (!canHuman()) return;
+  if (S.b[c] === S.t) {
+    if (sel.includes(c)) sel = sel.filter(x => x !== c);
+    else if (sel.length && sel.length < 3 && contiguousLine([...sel, c])) sel = [...sel, c];
+    else sel = [c];
+    draw(); return;
+  }
+  if (!sel.length) return;
+  const m = legalFrom(sel).find(x => x.L.some(y => NB[y][x.d] === c));
+  if (m) commit(m);
+}
+function draw() {
+  svg.textContent = '';
+  const legal = canHuman() && sel.length ? legalFrom(sel) : [];
+  const hints = new Set(legal.flatMap(m => m.L.map(x => NB[x][m.d]).filter(t => t >= 0)));
+  CELLS.forEach((_, i) => el('circle', { cx: px(i), cy: py(i), r: SZ * 0.86, fill: '#d9c39c', stroke: '#a88f5f', 'stroke-width': 1, 'pointer-events': 'none' }));
+  for (const i of hints) el('circle', { cx: px(i), cy: py(i), r: SZ * 0.3, fill: '#2f6fe0', 'fill-opacity': 0.55, 'pointer-events': 'none' });
+  CELLS.forEach((_, i) => el('circle', { cx: px(i), cy: py(i), r: SZ * 0.9, fill: 'transparent', 'data-k': i }));
+  S.b.forEach((v, i) => {
+    if (!v) return;
+    el('circle', { cx: px(i), cy: py(i), r: SZ * 0.72, fill: v === 1 ? '#23262e' : '#f6f3ea', stroke: sel.includes(i) ? '#ffd23f' : (v === 1 ? '#000' : '#9b9488'), 'stroke-width': sel.includes(i) ? 4 : 1.2, 'pointer-events': 'none' });
+  });
+}
+function renderStatus() {
+  let text;
+  if (over()) text = S.w === 0 ? '무승부' : `${sideName(S.w)} 승리`;
+  else if (thinking) text = 'AI 생각 중…';
+  else text = `${sideName(S.t)} 차례`;
+  $('statusText').textContent = text;
+  $('nameB').textContent = sideName(1);
+  $('nameW').textContent = sideName(2);
+  $('capB').textContent = S.out[1];
+  $('capW').textContent = S.out[2];
+}
+function renderMoves() {
+  $('moveCount').textContent = `${moves.length}수`;
+  MoveList.render($('moveList'), moves.slice(), null, moves.length, null);
+}
+function renderRecords() {
+  const recs = Records.list('abalone');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    onDelete: r => { Records.remove('abalone', r.id); renderRecords(); },
+    empty: '아직 저장된 기록이 없어요',
+  });
+}
+function saveRecord() {
+  const local = mode === 'local', w = S.w;
+  const result = w === 0 ? 'draw' : local ? (w === 1 ? 'p1' : 'p2') : (w === 1 ? 'win' : 'loss');
+  Records.save({
+    game: 'abalone', mode, level: local ? null : level, you: local ? null : 1, result,
+    reason: w === 0 ? 'draw' : 'pushed-out', moveCount: moves.length, moves: moves.slice(),
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  renderRecords();
+}
+function refresh() {
+  draw(); renderStatus(); renderMoves();
+  $('undoBtn').disabled = over() || thinking || !hist.length;
+  $('tabAi').setAttribute('aria-selected', String(mode === 'ai'));
+  $('tabLocal').setAttribute('aria-selected', String(mode === 'local'));
+  for (const b of $('levelSeg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+}
+function setMode(m) { if (m === mode) return; mode = m; store.set('abalone-mode', m); newGame(); }
+(() => {   // fit the viewBox to the hexagon
+  const xs = CELLS.map((_, i) => px(i)), ys = CELLS.map((_, i) => py(i));
+  const pad = SZ * 1.2, x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad;
+  svg.setAttribute('viewBox', `${x0} ${y0} ${Math.max(...xs) - x0 + pad} ${Math.max(...ys) - y0 + pad}`);
+})();
+svg.addEventListener('click', e => {
+  const t = e.target.closest && e.target.closest('[data-k]');
+  if (t) tap(+t.dataset.k);
+});
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('undoBtn').onclick = undo;
+$('newBtn').onclick = newGame;
+for (const b of $('levelSeg').querySelectorAll('button')) b.onclick = () => { if (b.dataset.v === level) return; level = b.dataset.v; store.set('abalone-level', level); newGame(); };
+newGame();
+renderRecords();
+</script>
+</body>
+</html>

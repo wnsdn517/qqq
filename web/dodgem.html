@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>도지엠</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js" data-dict="dodgem"></script>
+<script src="../records.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23f0b43c'/%3E%3Crect x='10' y='38' width='20' height='12' rx='4' fill='%232f6fe0'/%3E%3Crect x='34' y='38' width='20' height='12' rx='4' fill='%232f6fe0'/%3E%3Crect x='10' y='14' width='20' height='12' rx='4' fill='%23e0485a'/%3E%3Crect x='34' y='14' width='20' height='12' rx='4' fill='%23e0485a'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+#board { cursor: pointer; }
+#board [data-k] { cursor: pointer; }
+.help-text p { margin: 6px 0 0; color: var(--dim); font-size: 13.5px; line-height: 1.5; }
+@media (max-width: 600px) {
+  .tabs { min-height: 48px; }
+  .tabs button, .seg button, .btn { min-height: 46px; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#f0b43c"/><rect x="10" y="38" width="20" height="12" rx="4" fill="#2f6fe0"/><rect x="34" y="38" width="20" height="12" rx="4" fill="#2f6fe0"/><rect x="10" y="14" width="20" height="12" rx="4" fill="#e0485a"/><rect x="34" y="14" width="20" height="12" rx="4" fill="#e0485a"/></svg></a>
+    <h1>도지엠</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
+    </div>
+  </header>
+
+  <div class="game">
+    <div class="board-wrap"><svg id="board" viewBox="0 0 300 360" role="img" aria-label="도지엠 보드"></svg></div>
+    <div class="status" id="status" role="status"><span id="statusText"></span></div>
+    <div class="rail">
+      <section class="panel controls">
+        <div class="row"><button class="btn grow" id="undoBtn">무르기</button><button class="btn grow" id="newBtn">새 게임</button></div>
+        <div class="row" id="levelRow"><span class="lbl">난이도</span>
+          <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        </div>
+      </section>
+      <section class="panel moves" aria-label="수 기록">
+        <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+        <ol class="moves-list" id="moveList"></ol>
+      </section>
+      <section class="panel records" aria-label="이 게임의 기록">
+        <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+        <div id="recList"></div>
+      </section>
+      <details class="panel help"><summary>게임 방법</summary>
+        <div class="help-text">
+          <p>3×3 판에서 차 두 대씩 가지고 시작해요. 파랑은 아래 줄, 빨강은 위 줄에서 출발해요.</p>
+          <p>차는 앞으로 한 칸, 또는 옆으로 한 칸 빈 칸으로만 움직여요. 뒤로는 갈 수 없어요.</p>
+          <p>상대 쪽 끝 줄에 있는 차를 앞으로 빼내면 이겨요.</p>
+          <p>움직일 수 있는 차가 없으면 그 편이 져요. 양쪽이 옆으로만 열 번 연속 움직이면 무승부예요.</p>
+          <p>차를 누르면 선택되고 갈 수 있는 칸이 표시돼요. 표시된 칸이나 끝 밖의 표시를 누르면 움직여요.</p>
+        </div>
+      </details>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---------- engine: 3x3 board, two cars each, forward or sideways into an empty cell, no backward moves ----------
+// cell index = row * 3 + col, row 0 is the top. Player 1 (blue) starts on row 2 and moves up, player 2 (red) starts on row 0 and moves down.
+// A car that moves off the far edge wins. A side with no legal move loses. Ten sideways moves in a row (both sides) is a draw.
+const DRAW_STREAK = 10;
+function initState() { const b = Array(9).fill(0); b[6] = b[8] = 1; b[0] = b[2] = 2; return { b, t: 1, streak: 0, w: null }; }
+function genMoves(s) {
+  const out = [], f = s.t === 1 ? -1 : 1;
+  for (let i = 0; i < 9; i++) {
+    if (s.b[i] !== s.t) continue;
+    const r = (i / 3) | 0, c = i % 3, nr = r + f;
+    if (nr < 0 || nr > 2) out.push({ from: i, to: -1, side: false });
+    else if (!s.b[nr * 3 + c]) out.push({ from: i, to: nr * 3 + c, side: false });
+    for (const dc of [-1, 1]) { const nc = c + dc; if (nc >= 0 && nc <= 2 && !s.b[r * 3 + nc]) out.push({ from: i, to: r * 3 + nc, side: true }); }
+  }
+  return out;
+}
+function play(s, m) {
+  const b = s.b.slice(); b[m.from] = 0;
+  let w = null;
+  const streak = m.side ? s.streak + 1 : 0;
+  if (m.to < 0) w = s.t; else b[m.to] = s.t;
+  if (w === null && streak >= DRAW_STREAK) w = 0;
+  const ns = { b, t: 3 - s.t, streak, w };
+  if (w === null && !genMoves(ns).length) ns.w = s.t;   // the side to move is stuck and loses
+  return ns;
+}
+function evalS(s) {   // from the side to move: progress of own cars minus progress of the other side
+  let v = 0;
+  for (let i = 0; i < 9; i++) {
+    if (!s.b[i]) continue;
+    const r = (i / 3) | 0, p = s.b[i] === 1 ? 2 - r : r;
+    v += s.b[i] === s.t ? p : -p;
+  }
+  return v;
+}
+function nega(s, d) {
+  if (s.w !== null) return s.w === 0 ? 0 : -1000 - d;
+  if (d === 0) return evalS(s);
+  let best = -Infinity;
+  for (const m of genMoves(s)) best = Math.max(best, -nega(play(s, m), d - 1));
+  return best;
+}
+function pickAi(s) {
+  const ms = genMoves(s);
+  if (level === 'easy' && Math.random() < 0.35) return ms[(Math.random() * ms.length) | 0];
+  const depth = level === 'easy' ? 1 : level === 'normal' ? 3 : 5;
+  let best = -Infinity, pick = ms[0];
+  for (const m of ms) {
+    const v = -nega(play(s, m), depth - 1);
+    if (v > best || (v === best && Math.random() < 0.5)) { best = v; pick = m; }
+  }
+  return pick;
+}
+
+// ---------- app ----------
+const $ = id => document.getElementById(id);
+const svg = $('board'), NS = 'http://www.w3.org/2000/svg';
+const X0 = 15, Y0 = 40, CELL = 90;
+const store = { get(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+let mode = store.get('dodgem-mode', 'ai'), level = store.get('dodgem-level', 'normal');
+let S, hist = [], moves = [], sel = -1, thinking = false, aiTimer = 0, gameStart = Date.now();
+const cx = i => X0 + (i % 3) * CELL + CELL / 2, cy = i => Y0 + ((i / 3) | 0) * CELL + CELL / 2;
+const cname = i => 'abc'[i % 3] + (3 - ((i / 3) | 0));
+const label = m => cname(m.from) + '-' + (m.to < 0 ? 'out' : cname(m.to));
+const over = () => S.w !== null;
+const canHuman = () => !over() && !thinking && (mode === 'local' || S.t === 1);
+function el(tag, a, parent) { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); (parent || svg).appendChild(e); return e; }
+function sideName(p) { return mode === 'ai' ? (p === 1 ? '나' : 'AI') : (p === 1 ? '파랑' : '빨강'); }
+
+function newGame() {
+  clearTimeout(aiTimer);
+  S = initState(); hist = []; moves = []; sel = -1; thinking = false; gameStart = Date.now();
+  refresh(); maybeAi();
+}
+function commit(m) {
+  hist.push({ S, n: moves.length });
+  moves.push(label(m));
+  S = play(S, m); sel = -1;
+  if (over()) saveRecord();
+  refresh(); maybeAi();
+}
+function maybeAi() {
+  if (mode !== 'ai' || over() || S.t !== 2) return;
+  thinking = true; renderStatus();
+  aiTimer = setTimeout(() => { const m = pickAi(S); thinking = false; commit(m); }, 450);
+}
+function undo() {
+  if (thinking || over() || !hist.length) return;
+  clearTimeout(aiTimer);
+  let h = hist.pop(); S = h.S; moves.length = h.n;
+  if (mode === 'ai' && S.t === 2 && hist.length) { h = hist.pop(); S = h.S; moves.length = h.n; }
+  sel = -1; refresh();
+}
+function tap(key) {
+  if (!canHuman()) return;
+  const isExit = typeof key === 'string';
+  const idx = isExit ? +key.slice(1) : key;
+  if (!isExit && S.b[idx] === S.t) { sel = sel === idx ? -1 : idx; draw(); return; }
+  if (sel < 0) return;
+  const m = genMoves(S).find(x => x.from === sel && (isExit ? x.to < 0 && idx === sel : x.to === idx));
+  if (m) commit(m);
+}
+function draw() {
+  svg.textContent = '';
+  el('rect', { x: X0, y: Y0, width: 3 * CELL, height: 3 * CELL, rx: 10, fill: '#e4d3ae', stroke: '#a88f5f', 'stroke-width': 2, 'pointer-events': 'none' });
+  for (let k = 1; k < 3; k++) {
+    el('line', { x1: X0 + k * CELL, y1: Y0, x2: X0 + k * CELL, y2: Y0 + 3 * CELL, stroke: '#a88f5f', 'stroke-width': 1.5, 'pointer-events': 'none' });
+    el('line', { x1: X0, y1: Y0 + k * CELL, x2: X0 + 3 * CELL, y2: Y0 + k * CELL, stroke: '#a88f5f', 'stroke-width': 1.5, 'pointer-events': 'none' });
+  }
+  const targets = sel >= 0 && canHuman() ? genMoves(S).filter(m => m.from === sel) : [];
+  for (const m of targets) {
+    if (m.to < 0) el('rect', { x: cx(sel) - 34, y: ((sel / 3) | 0) === 0 ? 4 : 326, width: 68, height: 30, rx: 8, fill: '#2f6fe0', 'fill-opacity': 0.35, 'data-k': 'x' + sel });
+    else el('circle', { cx: cx(m.to), cy: cy(m.to), r: 14, fill: '#2f6fe0', 'fill-opacity': 0.4, 'pointer-events': 'none' });
+  }
+  for (let i = 0; i < 9; i++) el('rect', { x: X0 + (i % 3) * CELL + 4, y: Y0 + ((i / 3) | 0) * CELL + 4, width: CELL - 8, height: CELL - 8, rx: 8, fill: 'transparent', 'data-k': i });
+  S.b.forEach((v, i) => {
+    if (!v) return;
+    el('rect', { x: cx(i) - 30, y: cy(i) - 30, width: 60, height: 60, rx: 12, fill: v === 1 ? '#2f6fe0' : '#e0485a', stroke: i === sel ? '#ffd23f' : 'none', 'stroke-width': 5, 'pointer-events': 'none' });
+  });
+}
+function renderStatus() {
+  let text;
+  if (over()) text = S.w === 0 ? '무승부' : `${sideName(S.w)} 승리`;
+  else if (thinking) text = 'AI 생각 중…';
+  else text = `${sideName(S.t)} 차례`;
+  $('statusText').textContent = text;
+}
+function renderMoves() {
+  $('moveCount').textContent = `${moves.length}수`;
+  MoveList.render($('moveList'), moves.slice(), null, moves.length, null);
+}
+function renderRecords() {
+  const recs = Records.list('dodgem');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    onDelete: r => { Records.remove('dodgem', r.id); renderRecords(); },
+    empty: '아직 저장된 기록이 없어요',
+  });
+}
+function saveRecord() {
+  const local = mode === 'local', w = S.w;
+  const result = w === 0 ? 'draw' : local ? (w === 1 ? 'p1' : 'p2') : (w === 1 ? 'win' : 'loss');
+  Records.save({
+    game: 'dodgem', mode, level: local ? null : level, you: local ? null : 1, result,
+    reason: w === 0 ? 'draw' : 'exit', moveCount: moves.length, moves: moves.slice(),
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  renderRecords();
+}
+function refresh() {
+  draw(); renderStatus(); renderMoves();
+  $('undoBtn').disabled = over() || thinking || !hist.length;
+  $('tabAi').setAttribute('aria-selected', String(mode === 'ai'));
+  $('tabLocal').setAttribute('aria-selected', String(mode === 'local'));
+  for (const b of $('levelSeg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+}
+function setMode(m) {
+  if (m === mode) return;
+  mode = m; store.set('dodgem-mode', m); newGame();
+}
+svg.addEventListener('click', e => {
+  const t = e.target.closest && e.target.closest('[data-k]');
+  if (!t) return;
+  const k = t.dataset.k;
+  tap(k[0] === 'x' ? k : +k);
+});
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('undoBtn').onclick = undo;
+$('newBtn').onclick = newGame;
+for (const b of $('levelSeg').querySelectorAll('button')) b.onclick = () => { if (b.dataset.v === level) return; level = b.dataset.v; store.set('dodgem-level', level); newGame(); };
+newGame();
+renderRecords();
+</script>
+</body>
+</html>

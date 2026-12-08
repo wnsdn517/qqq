@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>펜타고</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js" data-dict="pentago"></script>
+<script src="../records.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23b9a4e8'/%3E%3Crect x='12' y='12' width='19' height='19' rx='3' fill='%23fff' opacity='.9'/%3E%3Crect x='33' y='12' width='19' height='19' rx='3' fill='%2324262d'/%3E%3Crect x='12' y='33' width='19' height='19' rx='3' fill='%2324262d'/%3E%3Crect x='33' y='33' width='19' height='19' rx='3' fill='%23fff' opacity='.9'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+#board [data-k] { cursor: pointer; }
+.rot { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.rot .qg { display: grid; grid-template-columns: auto 1fr 1fr; gap: 6px; align-items: center; }
+.rot .qg > b { font-variant-numeric: tabular-nums; color: var(--dim); font-size: 13px; text-align: center; min-width: 14px; }
+.rot .btn { min-height: 44px; font-size: 18px; padding: 0; }
+.rot .btn:disabled { opacity: .45; }
+.help-text p { margin: 6px 0 0; color: var(--dim); font-size: 13.5px; line-height: 1.5; }
+@media (max-width: 600px) {
+  .tabs { min-height: 48px; }
+  .tabs button, .seg button, .btn { min-height: 46px; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#b9a4e8"/><rect x="12" y="12" width="19" height="19" rx="3" fill="#fff" opacity=".9"/><rect x="33" y="12" width="19" height="19" rx="3" fill="#24262d"/><rect x="12" y="33" width="19" height="19" rx="3" fill="#24262d"/><rect x="33" y="33" width="19" height="19" rx="3" fill="#fff" opacity=".9"/></svg></a>
+    <h1>펜타고</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
+    </div>
+  </header>
+
+  <div class="game">
+    <div class="board-wrap"><svg id="board" viewBox="0 0 356 356" role="img" aria-label="펜타고 보드"></svg></div>
+    <div class="status" id="status" role="status"><span id="statusText"></span></div>
+    <div class="rail">
+      <section class="panel controls">
+        <div class="row"><button class="btn grow" id="undoBtn">무르기</button><button class="btn grow" id="newBtn">새 게임</button></div>
+        <div class="row" id="levelRow"><span class="lbl">난이도</span>
+          <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        </div>
+      </section>
+      <section class="panel controls">
+        <div class="rot" id="rotRow">
+          <div class="qg"><b>1</b><button class="btn" id="q0cw" data-rot="0-cw" disabled>↻</button><button class="btn" data-rot="0-ccw" disabled>↺</button></div>
+          <div class="qg"><b>2</b><button class="btn" data-rot="1-cw" disabled>↻</button><button class="btn" data-rot="1-ccw" disabled>↺</button></div>
+          <div class="qg"><b>3</b><button class="btn" data-rot="2-cw" disabled>↻</button><button class="btn" data-rot="2-ccw" disabled>↺</button></div>
+          <div class="qg"><b>4</b><button class="btn" data-rot="3-cw" disabled>↻</button><button class="btn" data-rot="3-ccw" disabled>↺</button></div>
+        </div>
+      </section>
+      <section class="panel moves" aria-label="수 기록">
+        <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+        <ol class="moves-list" id="moveList"></ol>
+      </section>
+      <section class="panel records" aria-label="이 게임의 기록">
+        <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+        <div id="recList"></div>
+      </section>
+      <details class="panel help"><summary>게임 방법</summary>
+        <div class="help-text">
+          <p>6×6 판을 3×3 사분면 네 개로 나눠요. 1은 왼쪽 위, 2는 오른쪽 위, 3은 왼쪽 아래, 4는 오른쪽 아래예요.</p>
+          <p>빈 칸에 돌을 한 개 놓은 뒤, 사분면 하나를 시계 방향(↻) 또는 반시계 방향(↺)으로 돌려요. 한 수는 이 두 가지가 합쳐진 것이에요.</p>
+          <p>같은 색 돌 다섯 개를 가로, 세로, 대각선으로 한 줄로 만들면 이겨요.</p>
+          <p>돌을 놓은 뒤 사분면을 돌리기 전에 같은 칸을 다시 누르면 놓은 돌이 취소돼요.</p>
+          <p>한 번의 회전으로 양쪽이 동시에 다섯을 만들면 무승부예요.</p>
+        </div>
+      </details>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---------- engine: 6x6 board of four 3x3 quadrants; place one marble, then turn one quadrant 90 degrees ----------
+// cell index = row * 6 + col. quadrant q: 0 = top-left, 1 = top-right, 2 = bottom-left, 3 = bottom-right.
+// After the turn, five in a row (any direction) wins. If the turn gives five to both sides, it is a draw.
+const WINS = [];
+for (let r = 0; r < 6; r++) for (let c = 0; c < 6; c++) for (const [dr, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
+  const er = r + 4 * dr, ec = c + 4 * dc;
+  if (er < 0 || er > 5 || ec < 0 || ec > 5) continue;
+  const w = []; for (let k = 0; k < 5; k++) w.push((r + k * dr) * 6 + c + k * dc);
+  WINS.push(w);
+}
+const SC = [0, 1, 8, 64, 512, 0];
+function initState() { return { b: Array(36).fill(0), t: 1, w: null, plies: 0 }; }
+function rotate(b, q, dir) {
+  const nb = b.slice(), R0 = (q >> 1) * 3, C0 = (q & 1) * 3;
+  const g = (i, j) => b[(R0 + i) * 6 + C0 + j];
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) nb[(R0 + i) * 6 + C0 + j] = dir > 0 ? g(2 - j, i) : g(j, 2 - i);
+  return nb;
+}
+function hasFive(b, p) { return WINS.some(w => w.every(i => b[i] === p)); }
+function genMoves(s) {
+  const out = [];
+  for (let i = 0; i < 36; i++) if (!s.b[i]) for (let q = 0; q < 4; q++) for (const dir of [1, -1]) out.push({ cell: i, q, dir });
+  return out;
+}
+function play(s, m) {
+  const b1 = s.b.slice(); b1[m.cell] = s.t;
+  const b2 = rotate(b1, m.q, m.dir);
+  const f1 = hasFive(b2, 1), f2 = hasFive(b2, 2);
+  let w = null;
+  if (f1 && f2) w = 0; else if (f1) w = 1; else if (f2) w = 2;
+  else if (b2.every(x => x)) w = 0;
+  return { b: b2, t: 3 - s.t, w, plies: s.plies + 1 };
+}
+function evalS(s) {   // from the side to move
+  const me = s.t, op = 3 - me;
+  let v = 0;
+  for (const w of WINS) {
+    let a = 0, o = 0;
+    for (const i of w) { if (s.b[i] === me) a++; else if (s.b[i] === op) o++; }
+    if (a && !o) v += SC[a]; else if (o && !a) v -= SC[o];
+  }
+  return v;
+}
+function search(s, d, alpha, beta) {
+  if (s.w !== null) return s.w === 0 ? 0 : (s.w === s.t ? 100000 + d : -100000 - d);
+  if (d === 0) return evalS(s);
+  let best = -Infinity;
+  for (const m of genMoves(s)) {
+    const v = -search(play(s, m), d - 1, -beta, -alpha);
+    if (v > best) best = v;
+    if (best > alpha) alpha = best;
+    if (alpha >= beta) break;
+  }
+  return best;
+}
+function pickAi(s) {
+  const ms = genMoves(s);
+  if (level === 'easy' && Math.random() < 0.5) return ms[(Math.random() * ms.length) | 0];
+  const depth = level === 'easy' ? 1 : 2;
+  let best = -Infinity, pick = ms[0];
+  for (const m of ms) {
+    const v = -search(play(s, m), depth - 1, -Infinity, -best);
+    if (v > best || (v === best && Math.random() < 0.3)) { best = v; pick = m; }
+  }
+  return pick;
+}
+
+// ---------- app ----------
+const $ = id => document.getElementById(id);
+const svg = $('board'), NS = 'http://www.w3.org/2000/svg';
+const store = { get(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+let mode = store.get('pentago-mode', 'ai'), level = store.get('pentago-level', 'normal');
+let S, hist = [], moves = [], pend = -1, thinking = false, aiTimer = 0, gameStart = Date.now();
+const over = () => S.w !== null;
+const canHuman = () => !over() && !thinking && (mode === 'local' || S.t === 1);
+const pos = i => 16 + (i % 6) * 52 + ((i % 6) >= 3 ? 12 : 0) + 26;
+const posY = i => 16 + ((i / 6) | 0) * 52 + (((i / 6) | 0) >= 3 ? 12 : 0) + 26;
+const cname = i => 'abcdef'[i % 6] + (((i / 6) | 0) + 1);
+function el(tag, a, parent) { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); (parent || svg).appendChild(e); return e; }
+function sideName(p) { return mode === 'ai' ? (p === 1 ? '나' : 'AI') : (p === 1 ? '검정' : '흰색'); }
+
+function newGame() {
+  clearTimeout(aiTimer);
+  S = initState(); hist = []; moves = []; pend = -1; thinking = false; gameStart = Date.now();
+  refresh(); maybeAi();
+}
+function commit(m) {
+  hist.push({ S, n: moves.length });
+  moves.push(cname(m.cell) + (m.q + 1) + (m.dir > 0 ? '↻' : '↺'));
+  S = play(S, m); pend = -1;
+  if (over()) saveRecord();
+  refresh(); maybeAi();
+}
+function maybeAi() {
+  if (mode !== 'ai' || over() || S.t !== 2) return;
+  thinking = true; refresh();
+  aiTimer = setTimeout(() => { const m = pickAi(S); thinking = false; commit(m); }, 450);
+}
+function undo() {
+  if (thinking || over() || !hist.length) return;
+  let h = hist.pop(); S = h.S; moves.length = h.n;
+  if (mode === 'ai' && S.t === 2 && hist.length) { h = hist.pop(); S = h.S; moves.length = h.n; }
+  pend = -1; refresh();
+}
+function tap(c) {
+  if (!canHuman() || S.b[c]) return;
+  pend = pend === c ? -1 : c;
+  refresh();
+}
+function rot(q, dir) {
+  if (!canHuman() || pend < 0) return;
+  commit({ cell: pend, q, dir });
+}
+function draw() {
+  svg.textContent = '';
+  for (let q = 0; q < 4; q++) {
+    const x = (q & 1) ? 16 + 3 * 52 + 12 : 16, y = (q >> 1) ? 16 + 3 * 52 + 12 : 16;
+    el('rect', { x, y, width: 3 * 52 - 4, height: 3 * 52 - 4, rx: 12, fill: '#d9c49c', stroke: '#a88f5f', 'stroke-width': 2, 'pointer-events': 'none' });
+  }
+  const win = over() && S.w ? WINS.find(w => w.every(i => S.b[i] === S.w)) : null;
+  if (win) for (const i of win) el('circle', { cx: pos(i), cy: posY(i), r: 24, fill: 'none', stroke: '#ffd23f', 'stroke-width': 4, 'pointer-events': 'none' });
+  for (let i = 0; i < 36; i++) el('circle', { cx: pos(i), cy: posY(i), r: 22, fill: 'transparent', 'data-k': i });
+  S.b.forEach((v, i) => { if (v) el('circle', { cx: pos(i), cy: posY(i), r: 19, fill: v === 1 ? '#23262e' : '#f6f3ea', stroke: v === 1 ? '#000' : '#9b9488', 'stroke-width': 1.2, 'pointer-events': 'none' }); });
+  if (pend >= 0) el('circle', { cx: pos(pend), cy: posY(pend), r: 19, fill: S.t === 1 ? '#23262e' : '#f6f3ea', stroke: '#2f6fe0', 'stroke-width': 3, opacity: 0.6, 'pointer-events': 'none' });
+}
+function renderStatus() {
+  let text;
+  if (over()) text = S.w === 0 ? '무승부' : `${sideName(S.w)} 승리`;
+  else if (thinking) text = 'AI 생각 중…';
+  else if (pend >= 0 && canHuman()) text = '사분면을 돌려 주세요';
+  else text = `${sideName(S.t)} 차례`;
+  $('statusText').textContent = text;
+}
+function renderControls() {
+  const can = canHuman() && pend >= 0;
+  for (const b of document.querySelectorAll('#rotRow button')) b.disabled = !can;
+  $('undoBtn').disabled = over() || thinking || !hist.length;
+  $('tabAi').setAttribute('aria-selected', String(mode === 'ai'));
+  $('tabLocal').setAttribute('aria-selected', String(mode === 'local'));
+  for (const b of $('levelSeg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+}
+function renderMoves() {
+  $('moveCount').textContent = `${moves.length}수`;
+  MoveList.render($('moveList'), moves.slice(), null, moves.length, null);
+}
+function renderRecords() {
+  const recs = Records.list('pentago');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    onDelete: r => { Records.remove('pentago', r.id); renderRecords(); },
+    empty: '아직 저장된 기록이 없어요',
+  });
+}
+function saveRecord() {
+  const local = mode === 'local', w = S.w;
+  const result = w === 0 ? 'draw' : local ? (w === 1 ? 'p1' : 'p2') : (w === 1 ? 'win' : 'loss');
+  Records.save({
+    game: 'pentago', mode, level: local ? null : level, you: local ? null : 1, result,
+    reason: w === 0 ? 'draw' : 'five', moveCount: moves.length, moves: moves.slice(),
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  renderRecords();
+}
+function refresh() { draw(); renderStatus(); renderMoves(); renderControls(); }
+function setMode(m) { if (m === mode) return; mode = m; store.set('pentago-mode', m); newGame(); }
+svg.addEventListener('click', e => {
+  const t = e.target.closest && e.target.closest('[data-k]');
+  if (t) tap(+t.dataset.k);
+});
+for (const b of document.querySelectorAll('#rotRow button')) {
+  b.onclick = () => { const [q, d] = b.dataset.rot.split('-'); rot(+q, d === 'cw' ? 1 : -1); };
+}
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('undoBtn').onclick = undo;
+$('newBtn').onclick = newGame;
+for (const b of $('levelSeg').querySelectorAll('button')) b.onclick = () => { if (b.dataset.v === level) return; level = b.dataset.v; store.set('pentago-level', level); newGame(); };
+newGame();
+renderRecords();
+</script>
+</body>
+</html>

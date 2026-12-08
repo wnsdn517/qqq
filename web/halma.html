@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>할마</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js" data-dict="halma"></script>
+<script src="../records.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23e8c27a'/%3E%3Crect x='8' y='8' width='48' height='48' fill='%23f3e3bc' stroke='%23a8864a'/%3E%3Ccircle cx='18' cy='18' r='7' fill='%232f6fe0'/%3E%3Ccircle cx='46' cy='46' r='7' fill='%23e0485a'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+#board [data-k] { cursor: pointer; }
+.help-text p { margin: 6px 0 0; color: var(--dim); font-size: 13.5px; line-height: 1.5; }
+@media (max-width: 600px) {
+  .tabs { min-height: 48px; }
+  .tabs button, .seg button, .btn { min-height: 46px; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#e8c27a"/><rect x="8" y="8" width="48" height="48" fill="#f3e3bc" stroke="#a8864a"/><circle cx="18" cy="18" r="7" fill="#2f6fe0"/><circle cx="46" cy="46" r="7" fill="#e0485a"/></svg></a>
+    <h1>할마</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
+    </div>
+  </header>
+
+  <div class="game">
+    <div class="board-wrap"><svg id="board" viewBox="0 0 480 480" role="img" aria-label="할마 보드"></svg></div>
+    <div class="status" id="status" role="status"><span id="statusText"></span></div>
+    <div class="rail">
+      <section class="panel controls">
+        <div class="row"><button class="btn grow" id="undoBtn">무르기</button><button class="btn grow" id="newBtn">새 게임</button></div>
+        <div class="row" id="levelRow"><span class="lbl">난이도</span>
+          <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        </div>
+      </section>
+      <section class="panel moves" aria-label="수 기록">
+        <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+        <ol class="moves-list" id="moveList"></ol>
+      </section>
+      <section class="panel records" aria-label="이 게임의 기록">
+        <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+        <div id="recList"></div>
+      </section>
+      <details class="panel help"><summary>게임 방법</summary>
+        <div class="help-text">
+          <p>8×8 판에서 말 여섯 개씩 구석 진영에서 출발해요. 파랑은 왼쪽 위, 빨강은 오른쪽 아래에서 시작해요.</p>
+          <p>말은 인접한 빈 칸으로 한 칸 움직이거나, 옆에 있는 말을 뛰어넘어 바로 뒤의 빈 칸으로 갈 수 있어요.</p>
+          <p>한 번 뛰어넘은 뒤에도 같은 말로 다른 말을 계속 뛰어넘을 수 있어요. 한 수에 여러 번 뛰어넘을 수 있어요.</p>
+          <p>내 말 여섯 개를 모두 먼저 상대 진영으로 옮기면 이겨요.</p>
+          <p>움직일 수 없으면 차례를 넘겨요. 양쪽 모두 움직일 수 없거나 200수가 넘으면 무승부예요.</p>
+          <p>말을 누르면 갈 수 있는 칸이 표시돼요. 표시된 칸을 누르면 움직여요.</p>
+        </div>
+      </details>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---------- engine: 8x8 board, six pieces per side in opposite corner camps ----------
+// cell index = row * 8 + col. A move steps to an adjacent empty cell, or jumps over adjacent pieces in a chain
+// (each jump lands on the empty cell directly beyond). Nothing is captured. First side to fill the opposite camp wins.
+const CAMP = { 1: [], 2: [] };   // CAMP[p] = the cells p must fill to win: blue -> bottom-right 2x3, red -> top-left 2x3
+for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+  if (r >= 6 && c >= 5) CAMP[1].push(r * 8 + c);
+  if (r <= 1 && c <= 2) CAMP[2].push(r * 8 + c);
+}
+const START = { 1: [], 2: [] };
+for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+  if (r <= 1 && c <= 2) START[1].push(r * 8 + c);
+  if (r >= 6 && c >= 5) START[2].push(r * 8 + c);
+}
+const DIRS8 = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+const DRAW_PLIES = 200;
+function nbr(i, dr, dc) { const r = (i >> 3) + dr, c = (i & 7) + dc; return r < 0 || r > 7 || c < 0 || c > 7 ? -1 : r * 8 + c; }
+function initState() { const b = Array(64).fill(0); for (const i of START[1]) b[i] = 1; for (const i of START[2]) b[i] = 2; return { b, t: 1, w: null, plies: 0 }; }
+function destinations(b, from) {
+  const res = new Set(), seen = new Set([from]), q = [from];
+  const occ = i => i >= 0 && b[i] && i !== from;
+  while (q.length) {
+    const cur = q.shift();
+    for (const [dr, dc] of DIRS8) {
+      const mid = nbr(cur, dr, dc);
+      if (mid < 0) continue;
+      if (cur === from && !occ(mid)) res.add(mid);            // a single step, from the start only
+      if (!occ(mid)) continue;
+      const land = nbr(mid, dr, dc);
+      if (land < 0 || seen.has(land) || (b[land] && land !== from)) continue;
+      seen.add(land); res.add(land); q.push(land);
+    }
+  }
+  return [...res];
+}
+function genMoves(s) {
+  const out = [];
+  for (let i = 0; i < 64; i++) if (s.b[i] === s.t) for (const to of destinations(s.b, i)) out.push({ from: i, to });
+  return out;
+}
+function won(b, p) { return CAMP[p].every(i => b[i] === p); }
+function play(s, m) {
+  const b = s.b.slice(); b[m.to] = s.t; b[m.from] = 0;
+  let w = null;
+  if (won(b, s.t)) w = s.t;
+  const plies = s.plies + 1;
+  if (w === null && plies >= DRAW_PLIES) w = 0;
+  let ns = { b, t: 3 - s.t, w, plies };
+  if (ns.w === null && !genMoves(ns).length) {   // no move: pass; both stuck: draw
+    ns = { ...ns, t: s.t };
+    if (!genMoves(ns).length) ns.w = 0;
+  }
+  return ns;
+}
+const dist = (p, i) => { const r = i >> 3, c = i & 7; return p === 1 ? Math.max(7 - r, 7 - c) : Math.max(r, c); };
+function evalS(s) {   // from the side to move: pieces closer to the far camp are better
+  let v = 0;
+  for (let i = 0; i < 64; i++) {
+    if (s.b[i] === s.t) v -= dist(s.t, i);
+    else if (s.b[i]) v += dist(3 - s.t, i);
+  }
+  return v;
+}
+function search(s, d, alpha, beta) {
+  if (s.w !== null) return s.w === 0 ? 0 : (s.w === s.t ? 100000 + d : -100000 - d);
+  if (d === 0) return evalS(s);
+  const ms = genMoves(s);
+  let best = -Infinity;
+  for (const m of ms) {
+    const v = -search(play(s, m), d - 1, -beta, -alpha);
+    if (v > best) best = v;
+    if (best > alpha) alpha = best;
+    if (alpha >= beta) break;
+  }
+  return best === -Infinity ? evalS(s) : best;
+}
+function pickAi(s) {
+  const ms = genMoves(s);
+  if (level === 'easy' && Math.random() < 0.4) return ms[(Math.random() * ms.length) | 0];
+  const depth = level === 'easy' ? 1 : level === 'normal' ? 1 : 2;
+  let best = -Infinity, pick = ms[0];
+  for (const m of ms) {
+    const v = -search(play(s, m), depth - 1, -Infinity, -best) + (Math.random() < 0.05 ? 0.5 : 0);
+    if (v > best) { best = v; pick = m; }
+  }
+  return pick;
+}
+
+// ---------- app ----------
+const $ = id => document.getElementById(id);
+const svg = $('board'), NS = 'http://www.w3.org/2000/svg';
+const CS = 56, OFF = 16;
+const cx = i => OFF + (i & 7) * CS + CS / 2, cy = i => OFF + (i >> 3) * CS + CS / 2;
+const store = { get(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+let mode = store.get('halma-mode', 'ai'), level = store.get('halma-level', 'normal');
+let S, hist = [], moves = [], sel = -1, thinking = false, aiTimer = 0, gameStart = Date.now();
+const over = () => S.w !== null;
+const canHuman = () => !over() && !thinking && (mode === 'local' || S.t === 1);
+const cname = i => 'abcdefgh'[i & 7] + ((i >> 3) + 1);
+function el(tag, a, parent) { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); (parent || svg).appendChild(e); return e; }
+function sideName(p) { return mode === 'ai' ? (p === 1 ? '나' : 'AI') : (p === 1 ? '파랑' : '빨강'); }
+
+function newGame() {
+  clearTimeout(aiTimer);
+  S = initState(); hist = []; moves = []; sel = -1; thinking = false; gameStart = Date.now();
+  refresh(); maybeAi();
+}
+function commit(m) {
+  hist.push({ S, n: moves.length });
+  moves.push(cname(m.from) + '-' + cname(m.to));
+  S = play(S, m); sel = -1;
+  if (over()) saveRecord();
+  refresh(); maybeAi();
+}
+function maybeAi() {
+  if (mode !== 'ai' || over() || S.t !== 2) return;
+  thinking = true; refresh();
+  aiTimer = setTimeout(() => { const m = pickAi(S); thinking = false; commit(m); }, 450);
+}
+function undo() {
+  if (thinking || over() || !hist.length) return;
+  let h = hist.pop(); S = h.S; moves.length = h.n;
+  if (mode === 'ai' && S.t === 2 && hist.length) { h = hist.pop(); S = h.S; moves.length = h.n; }
+  sel = -1; refresh();
+}
+function tap(i) {
+  if (!canHuman()) return;
+  if (S.b[i] === S.t) { sel = sel === i ? -1 : i; refresh(); return; }
+  if (sel < 0 || S.b[i]) return;
+  if (destinations(S.b, sel).includes(i)) commit({ from: sel, to: i });
+}
+function draw() {
+  svg.textContent = '';
+  for (let i = 0; i < 64; i++) {
+    const dark = ((i >> 3) + (i & 7)) % 2;
+    el('rect', { x: OFF + (i & 7) * CS, y: OFF + (i >> 3) * CS, width: CS, height: CS, fill: dark ? '#e0cba0' : '#f3e6c4', 'pointer-events': 'none' });
+  }
+  const reach = canHuman() && sel >= 0 ? destinations(S.b, sel) : [];
+  for (const i of reach) el('circle', { cx: cx(i), cy: cy(i), r: 12, fill: '#2f6fe0', 'fill-opacity': 0.5, 'pointer-events': 'none' });
+  for (let i = 0; i < 64; i++) el('rect', { x: OFF + (i & 7) * CS, y: OFF + (i >> 3) * CS, width: CS, height: CS, fill: 'transparent', 'data-k': i });
+  S.b.forEach((v, i) => {
+    if (!v) return;
+    el('circle', { cx: cx(i), cy: cy(i), r: 21, fill: v === 1 ? '#2f6fe0' : '#e0485a', stroke: i === sel ? '#ffd23f' : '#3a3a3a', 'stroke-width': i === sel ? 5 : 1.2, 'pointer-events': 'none' });
+  });
+}
+function renderStatus() {
+  let text;
+  if (over()) text = S.w === 0 ? '무승부' : `${sideName(S.w)} 승리`;
+  else if (thinking) text = 'AI 생각 중…';
+  else text = `${sideName(S.t)} 차례`;
+  $('statusText').textContent = text;
+}
+function renderControls() {
+  $('undoBtn').disabled = over() || thinking || !hist.length;
+  $('tabAi').setAttribute('aria-selected', String(mode === 'ai'));
+  $('tabLocal').setAttribute('aria-selected', String(mode === 'local'));
+  for (const b of $('levelSeg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+}
+function renderMoves() {
+  $('moveCount').textContent = `${moves.length}수`;
+  MoveList.render($('moveList'), moves.slice(), null, moves.length, null);
+}
+function renderRecords() {
+  const recs = Records.list('halma');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    onDelete: r => { Records.remove('halma', r.id); renderRecords(); },
+    empty: '아직 저장된 기록이 없어요',
+  });
+}
+function saveRecord() {
+  const local = mode === 'local', w = S.w;
+  const result = w === 0 ? 'draw' : local ? (w === 1 ? 'p1' : 'p2') : (w === 1 ? 'win' : 'loss');
+  Records.save({
+    game: 'halma', mode, level: local ? null : level, you: local ? null : 1, result,
+    reason: w === 0 ? 'draw' : 'camp', moveCount: moves.length, moves: moves.slice(),
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  renderRecords();
+}
+function refresh() { draw(); renderStatus(); renderMoves(); renderControls(); }
+function setMode(m) { if (m === mode) return; mode = m; store.set('halma-mode', m); newGame(); }
+svg.addEventListener('click', e => {
+  const t = e.target.closest && e.target.closest('[data-k]');
+  if (t) tap(+t.dataset.k);
+});
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('undoBtn').onclick = undo;
+$('newBtn').onclick = newGame;
+for (const b of $('levelSeg').querySelectorAll('button')) b.onclick = () => { if (b.dataset.v === level) return; level = b.dataset.v; store.set('halma-level', level); newGame(); };
+newGame();
+renderRecords();
+</script>
+</body>
+</html>
