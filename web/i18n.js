@@ -13,6 +13,35 @@ const SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'FR', d
   }
   const set = l => { try { localStorage.setItem('qqq-lang', l); } catch {} location.reload(); };
   const next = () => set(LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length]);
+  // language list: every language by its own name, so the choice is visible before it applies
+  const menu = anchor => {
+    const old = document.getElementById('langMenu');
+    if (old) { old.remove(); return; }
+    const box = document.createElement('div');
+    box.id = 'langMenu';
+    box.setAttribute('role', 'menu');
+    box.dataset.noI18n = '';
+    box.style.cssText = 'position:fixed;z-index:9999;background:#fff;color:#1d1d1f;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:6px;min-width:168px;font:600 15px/1.2 system-ui,sans-serif;';
+    const r = anchor.getBoundingClientRect();
+    box.style.top = (r.bottom + 6) + 'px';
+    box.style.right = Math.max(8, innerWidth - r.right) + 'px';
+    for (const l of LANGS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'menuitemradio');
+      b.setAttribute('aria-checked', String(l === lang));
+      b.textContent = NAMES[l] + (l === lang ? '  ✓' : '');
+      b.style.cssText = 'display:block;width:100%;text-align:left;padding:10px 12px;border:0;border-radius:9px;font:inherit;color:inherit;cursor:pointer;background:' + (l === lang ? '#e8ecff' : 'transparent') + ';';
+      b.onclick = () => set(l);
+      box.appendChild(b);
+    }
+    document.body.appendChild(box);
+    const close = e => {
+      if (box.contains(e.target) || e.target === anchor) return;
+      box.remove(); document.removeEventListener('pointerdown', close, true);
+    };
+    setTimeout(() => document.addEventListener('pointerdown', close, true), 0);
+  };
   // auto-made player names are stored as Korean '{adjective}{noun}{number}'; show them in the chosen language
   const NICK_ADJ = ['빠른', '차분한', '용감한', '영리한', '조용한', '반짝이는', '느긋한', '단단한', '수줍은', '날랜', '엉뚱한', '든든한', '푸른', '붉은', '노란', '하얀', '검은', '졸린', '배고픈', '신나는', '당당한', '고요한', '명랑한', '꼼꼼한', '대담한', '새침한', '포근한', '쌩쌩한', '느린', '진지한', '장난꾸러기', '떠도는', '숨은', '웃는', '춤추는', '달리는', '잠든', '깜찍한', '듬직한', '날쌘'], NICK_NOUN = ['말', '돌', '벽', '별', '숲', '강', '새', '달', '여우', '고래', '토끼', '호랑이', '다람쥐', '펭귄', '부엉이', '수달', '고양이', '너구리', '사슴', '두루미', '해달', '곰', '늑대', '거북', '나비', '파도', '구름', '바람', '노을', '도토리', '감자', '고구마', '밤하늘', '여행자', '탐험가', '기사', '마법사', '도깨비', '용', '유령'];
   const NICK_RE = new RegExp('^(' + NICK_ADJ.join('|') + ')(' + NICK_NOUN.join('|') + ')(\\d+)$');
@@ -22,7 +51,7 @@ const SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'FR', d
     const tr = w => { const r = api.t(w); return r; };
     return tr(m[1]) + ((lang === 'ja' || lang === 'zh') ? '' : ' ') + tr(m[2]) + m[3];
   };
-  const api = { lang, set, next, names: NAMES, short: () => SHORT[lang], nextName: () => NAMES[LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length]], t: s => s, nick, ready: Promise.resolve() };
+  const api = { lang, set, next, menu, names: NAMES, short: () => SHORT[lang], nextName: () => NAMES[LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length]], t: s => s, nick, ready: Promise.resolve() };
   window.I18n = api;
   if (lang === 'ko') return;
   document.documentElement.lang = lang;
