@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>체스</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js" data-dict="chess"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23d9a85b'/%3E%3Cpath d='M8 8h16v16H8zM40 8h16v16H40zM24 24h16v16H24zM8 40h16v16H8zM40 40h16v16H40z' fill='%239c7234'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+.sq-l { fill: #f1dfbd; } .sq-d { fill: #b8865a; }
+.hl { fill: #f5e05a; fill-opacity: .5; }
+.sel { fill: #3b82f6; fill-opacity: .45; }
+.chk { fill: url(#gChk); }
+.dot { fill: #000; fill-opacity: .2; pointer-events: none; }
+.ring { fill: none; stroke: #000; stroke-opacity: .25; stroke-width: 5; pointer-events: none; }
+.lab { font: 800 10px system-ui, -apple-system, sans-serif; pointer-events: none; }
+.lab.ll { fill: #b8865a; } .lab.ld { fill: #f1dfbd; }
+.pc { pointer-events: none; }
+.pc.w { fill: #fbf8f1; stroke: #2b241c; stroke-width: 1.6; stroke-linejoin: round; }
+.pc.b { fill: #2b2722; stroke: #0b0a08; stroke-width: 1.6; stroke-linejoin: round; }
+.board-wrap { position: relative; }
+.promo { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgb(10 12 18 / .45); border-radius: 14px; z-index: 2; }
+.promo-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); padding: 16px; display: flex; flex-direction: column; gap: 12px; align-items: center; box-shadow: var(--shadow-lg); }
+.promo-card p { margin: 0; font-weight: 700; font-size: var(--fs-md); }
+.promo-btns { display: flex; gap: 8px; }
+.promo-btn { width: 64px; height: 64px; padding: 6px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--surface-2); cursor: pointer; }
+.promo-btn:hover { background: var(--line); }
+.promo-btn svg { width: 100%; height: 100%; display: block; }
+.rules h3 { margin: 10px 0 2px; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
+.rules h3:first-child { margin-top: 4px; }
+.rules p { margin: 0; color: var(--dim); font-size: 13.5px; line-height: 1.5; }
+@media (max-width: 600px) {
+  .tabs { min-height: 48px; }
+  .tabs button, .seg button, .btn { min-height: 46px; }
+  .hbtn, .logo { min-width: 44px; min-height: 46px; }
+}
+</style>
+</head>
+<body class="setup" style="--vt-icon: icon-chess; --vt-title: title-chess">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <radialGradient id="gChk"><stop offset="0" stop-color="#ff3b3b" stop-opacity=".85"/><stop offset=".6" stop-color="#ff3b3b" stop-opacity=".35"/><stop offset="1" stop-color="#ff3b3b" stop-opacity="0"/></radialGradient>
+    <symbol id="pc-P" viewBox="0 0 45 45" stroke-linejoin="round"><circle cx="22.5" cy="13" r="5.5"/><path d="M17 20.5 Q22.5 23.5 28 20.5 Q27 27 30 32 H15 Q18 27 17 20.5 Z"/><rect x="10" y="33" width="25" height="6" rx="1.5"/></symbol>
+    <symbol id="pc-R" viewBox="0 0 45 45" stroke-linejoin="round"><path d="M11 6 H16 V11 H20 V6 H25 V11 H29 V6 H34 V13 H31 V16 H14 V13 H11 Z"/><path d="M14 16 H31 L29 32 H16 Z"/><rect x="10" y="32" width="25" height="7" rx="1.5"/></symbol>
+    <symbol id="pc-B" viewBox="0 0 45 45" stroke-linejoin="round"><circle cx="22.5" cy="10" r="3.4"/><path d="M22.5 14 C30 19 31 25 27 32 H18 C14 25 15 19 22.5 14 Z"/><path d="M22 19 L25.5 15" fill="none"/><rect x="10" y="32" width="25" height="7" rx="1.5"/></symbol>
+    <symbol id="pc-N" viewBox="0 0 45 45" stroke-linejoin="round"><path d="M13 33 L13 26 Q13 20 17 15 L20 8 L24 6 Q29 8 33 14 L35 20 Q35 23 32 24 L31 33 Z"/><circle cx="27" cy="13" r="1.6" fill="none"/><rect x="10" y="33" width="25" height="7" rx="1.5"/></symbol>
+    <symbol id="pc-Q" viewBox="0 0 45 45" stroke-linejoin="round"><circle cx="9" cy="14" r="2.8"/><circle cx="22.5" cy="11" r="2.8"/><circle cx="36" cy="14" r="2.8"/><path d="M9 16 L15 29 L22.5 13 L30 29 L36 16 L33 32 H12 Z"/><rect x="10" y="32" width="25" height="7" rx="1.5"/></symbol>
+    <symbol id="pc-K" viewBox="0 0 45 45" stroke-linejoin="round"><path d="M21 3 H24 V7 H28 V10 H24 V14 H21 V10 H17 V7 H21 Z"/><path d="M16 16 H29 Q34 24 31 32 H14 Q11 24 16 16 Z"/><rect x="10" y="32" width="25" height="7" rx="1.5"/></symbol>
+  </defs>
+</svg>
+
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#d9a85b"/><path d="M8 8h16v16H8zM40 8h16v16H40zM24 24h16v16H24zM8 40h16v16H8zM40 40h16v16H40z" fill="#9c7234"/><path d="M24 40 L28 26 L36 26 L40 40 Z" fill="#15171c"/></svg></a>
+    <h1>체스</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabLocal" aria-selected="true" title="한 기기로 친구와 번갈아 두기">둘이서</button>
+    </div>
+  </header>
+
+  <div class="game">
+    <div class="seat-bar" id="barTop">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameTop">흑</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
+      <div class="count" id="cntTop">0</div>
+    </div>
+    <div class="board-wrap"><svg id="board" viewBox="0 0 480 480" role="img" aria-label="체스 보드"></svg>
+      <div class="promo" id="promo" hidden>
+        <div class="promo-card">
+          <p>승진할 말을 고르세요</p>
+          <div class="promo-btns" id="promoBtns"></div>
+          <button class="btn" id="promoCancel">취소</button>
+        </div>
+      </div>
+    </div>
+    <div class="seat-bar" id="barBot">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">백</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot">0</div>
+    </div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only">
+        <button class="btn grow" id="undoBtn">무르기</button>
+        <button class="btn grow" id="newBtn">새 게임</button>
+      </div>
+      <p class="setup-note setup-only" id="setupNote" hidden></p>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
+    </section>
+    <div id="onlineSlot"></div>
+    <section class="panel moves" aria-label="수 기록">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help" id="help"><summary>게임 방법</summary>
+      <div class="rules">
+        <h3>목표</h3>
+        <p>상대 킹을 피할 수 없는 체크메이트로 몰면 이겨요.</p>
+        <h3>움직이기</h3>
+        <p>말을 누르면 갈 수 있는 칸이 표시돼요. 도착 칸을 누르면 둬요. 백이 먼저 두고 번갈아 둬요.</p>
+        <h3>특수 규칙</h3>
+        <p>캐슬링, 앙파상, 승진을 모두 지원해요. 승진할 때는 말을 고르는 창이 떠요.</p>
+        <h3>무승부</h3>
+        <p>스테일메이트, 기물 부족, 같은 배치 3회 반복, 50수 규칙이면 무승부예요.</p>
+        <h3>온라인</h3>
+        <p>두 사람이 방 코드로 연결해요. 규칙에 맞지 않는 수는 받아들이지 않아요.</p>
+      </div>
+    </details>
+  </aside>
+</div>
+
+<script>
+// ---------- rules (pure functions, no DOM) ----------
+/* BEGIN ENGINE */
+// Board: 64 strings, index 0 = a8 ... 63 = h1 (row 0 is rank 8). White pieces are upper case, black lower case, '' = empty.
+// Move: { f, t, cap, pr, ep, cas }: from, to, captured piece ('' if none), promotion letter (lower case), en passant, castling side ('K' | 'Q' | '').
+const FILES = 'abcdefgh';
+const START_B = ('rnbqkbnr' + 'pppppppp' + '.'.repeat(32) + 'PPPPPPPP' + 'RNBQKBNR').split('').map(c => (c === '.' ? '' : c));
+const START_MAT = 39;   // material value of one full set: 8 pawns, 2 knights, 2 bishops, 2 rooks, 1 queen
+const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+const KN = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
+const KG = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+const RD = [[-1, 0], [1, 0], [0, -1], [0, 1]], BD = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+const sqName = i => FILES[i & 7] + (8 - (i >> 3));
+const isW = p => p < 'a';                       // only for a non-empty piece
+const colOf = p => (isW(p) ? 'w' : 'b');
+const oppOf = c => (c === 'w' ? 'b' : 'w');
+const mv = (f, t, cap = '', pr = '', ep = false, cas = '') => ({ f, t, cap, pr, ep, cas });
+const uci = m => sqName(m.f) + sqName(m.t) + (m.pr || '');
+
+function attacked(b, sq, by) {   // is square sq attacked by colour `by`?
+  const r = sq >> 3, c = sq & 7;
+  const at = (rr, cc) => (rr < 0 || rr > 7 || cc < 0 || cc > 7 ? '' : b[rr * 8 + cc]);
+  const mine = p => !!p && colOf(p) === by;
+  const pr = by === 'w' ? r + 1 : r - 1;      // a white pawn attacks upwards, so it sits one row below the target
+  for (const dc of [-1, 1]) { const p = at(pr, c + dc); if (mine(p) && p.toLowerCase() === 'p') return true; }
+  for (const [dr, dc] of KN) { const p = at(r + dr, c + dc); if (mine(p) && p.toLowerCase() === 'n') return true; }
+  for (const [dr, dc] of KG) { const p = at(r + dr, c + dc); if (mine(p) && p.toLowerCase() === 'k') return true; }
+  for (const [dirs, names] of [[RD, 'rq'], [BD, 'bq']]) for (const [dr, dc] of dirs) {
+    let rr = r + dr, cc = c + dc;
+    while (rr >= 0 && rr < 8 && cc >= 0 && cc < 8) {
+      const p = b[rr * 8 + cc];
+      if (p) { if (mine(p) && names.includes(p.toLowerCase())) return true; break; }
+      rr += dr; cc += dc;
+    }
+  }
+  return false;
+}
+const kingSq = (b, c) => b.indexOf(c === 'w' ? 'K' : 'k');
+const inCheck = (b, c) => { const k = kingSq(b, c); return k >= 0 && attacked(b, k, oppOf(c)); };
+
+// pseudo-legal moves (own king may still be left in check)
+function pseudo(st) {
+  const b = st.b, me = st.t, opp = oppOf(me), out = [];
+  const own = p => !!p && colOf(p) === me;
+  const foe = p => !!p && colOf(p) === opp;
+  for (let f = 0; f < 64; f++) {
+    const p = b[f]; if (!own(p)) continue;
+    const r = f >> 3, c = f & 7, pt = p.toLowerCase();
+    if (pt === 'p') {
+      const dir = me === 'w' ? -1 : 1, r1 = r + dir;
+      if (r1 < 0 || r1 > 7) continue;
+      const promo = r1 === (me === 'w' ? 0 : 7);
+      const add = (t, cap, ep) => { if (promo) for (const pr of 'qrbn') out.push(mv(f, t, cap, pr, ep)); else out.push(mv(f, t, cap, '', ep)); };
+      if (!b[r1 * 8 + c]) {
+        add(r1 * 8 + c, '', false);
+        if (r === (me === 'w' ? 6 : 1) && !b[(r + 2 * dir) * 8 + c]) out.push(mv(f, (r + 2 * dir) * 8 + c));
+      }
+      for (const dc of [-1, 1]) {
+        const c2 = c + dc; if (c2 < 0 || c2 > 7) continue;
+        const t = r1 * 8 + c2;
+        if (foe(b[t])) add(t, b[t], false);
+        else if (t === st.ep && b[r * 8 + c2] && b[r * 8 + c2].toLowerCase() === 'p') out.push(mv(f, t, b[r * 8 + c2], '', true));
+      }
+    } else if (pt === 'n' || pt === 'k') {
+      for (const [dr, dc] of (pt === 'n' ? KN : KG)) {
+        const rr = r + dr, cc = c + dc; if (rr < 0 || rr > 7 || cc < 0 || cc > 7) continue;
+        const t = rr * 8 + cc; if (!own(b[t])) out.push(mv(f, t, b[t]));
+      }
+      if (pt === 'k' && f === (me === 'w' ? 60 : 4) && !attacked(b, f, opp)) {
+        const R = me === 'w' ? 'R' : 'r', ks = me === 'w' ? 'K' : 'k', qs = me === 'w' ? 'Q' : 'q';
+        if (st.c.includes(ks) && b[f + 3] === R && !b[f + 1] && !b[f + 2] && !attacked(b, f + 1, opp) && !attacked(b, f + 2, opp))
+          out.push(mv(f, f + 2, '', '', false, 'K'));
+        if (st.c.includes(qs) && b[f - 4] === R && !b[f - 1] && !b[f - 2] && !b[f - 3] && !attacked(b, f - 1, opp) && !attacked(b, f - 2, opp))
+          out.push(mv(f, f - 2, '', '', false, 'Q'));
+      }
+    } else {
+      for (const [dr, dc] of (pt === 'b' ? BD : pt === 'r' ? RD : [...RD, ...BD])) {
+        let rr = r + dr, cc = c + dc;
+        while (rr >= 0 && rr < 8 && cc >= 0 && cc < 8) {
+          const t = rr * 8 + cc;
+          if (own(b[t])) break;
+          out.push(mv(f, t, b[t]));
+          if (b[t]) break;
+          rr += dr; cc += dc;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function applyMove(st, m) {
+  const b = st.b.slice(), me = st.t, p = b[m.f], pt = p.toLowerCase();
+  b[m.f] = '';
+  if (m.ep) b[(m.f >> 3) * 8 + (m.t & 7)] = '';
+  if (m.cas) {
+    const base = me === 'w' ? 56 : 0;
+    const rf = m.cas === 'K' ? base + 7 : base, rt = m.cas === 'K' ? base + 5 : base + 3;
+    b[rt] = b[rf]; b[rf] = '';
+  }
+  b[m.t] = m.pr ? (me === 'w' ? m.pr.toUpperCase() : m.pr) : p;
+  let c = st.c;
+  const rm = ch => { c = c.split(ch).join(''); };
+  if (pt === 'k') { rm(me === 'w' ? 'K' : 'k'); rm(me === 'w' ? 'Q' : 'q'); }
+  for (const sq of [m.f, m.t]) { if (sq === 63) rm('K'); else if (sq === 56) rm('Q'); else if (sq === 7) rm('k'); else if (sq === 0) rm('q'); }
+  const dbl = pt === 'p' && Math.abs(m.t - m.f) === 16;
+  return { b, t: oppOf(me), c, ep: dbl ? (m.f + m.t) >> 1 : -1, hm: (pt === 'p' || m.cap || m.ep) ? 0 : st.hm + 1 };
+}
+function legalMoves(st) { return pseudo(st).filter(m => !inCheck(applyMove(st, m).b, st.t)); }
+
+// position key for threefold repetition (en passant only counts when a capture is possible)
+function keyOf(st) {
+  const ep = st.ep >= 0 && pseudo(st).some(m => m.ep) ? st.ep : '-';
+  return st.b.map(p => p || '.').join('') + st.t + (st.c || '-') + ep;
+}
+function insufficient(b) {
+  let knights = 0, bishops = 0, parity = -1, same = true, other = 0;
+  for (let i = 0; i < 64; i++) {
+    const p = b[i]; if (!p) continue;
+    const pt = p.toLowerCase(); if (pt === 'k') continue;
+    if (pt === 'p' || pt === 'r' || pt === 'q') return false;
+    other++;
+    if (pt === 'n') knights++;
+    else { bishops++; const par = ((i >> 3) + (i & 7)) & 1; if (parity < 0) parity = par; else if (par !== parity) same = false; }
+  }
+  if (other <= 1) return true;                       // K v K, K+minor v K
+  return knights === 0 && same;                      // only bishops, all on one colour
+}
+// game end after a move: { res: 'w' | 'b' | 'd', why } or null
+function endOf(st, keys) {
+  if (!legalMoves(st).length) return inCheck(st.b, st.t) ? { res: oppOf(st.t), why: 'mate' } : { res: 'd', why: 'stale' };
+  if (st.hm >= 100) return { res: 'd', why: 'fifty' };
+  if (insufficient(st.b)) return { res: 'd', why: 'material' };
+  const k = keys[keys.length - 1];
+  if (keys.filter(x => x === k).length >= 3) return { res: 'd', why: 'repeat' };
+  return null;
+}
+function sanOf(st, m, L) {
+  if (m.cas) return m.cas === 'K' ? 'O-O' : 'O-O-O';
+  const p = st.b[m.f], pt = p.toUpperCase(), cap = m.cap || m.ep;
+  if (pt === 'P') {
+    let s = cap ? FILES[m.f & 7] + 'x' : '';
+    s += sqName(m.t);
+    if (m.pr) s += '=' + m.pr.toUpperCase();
+    return s;
+  }
+  let s = pt;
+  if (pt !== 'K') {
+    const others = L.filter(x => x.t === m.t && x.f !== m.f && st.b[x.f].toUpperCase() === pt);
+    if (others.length) {
+      const sf = others.some(x => (x.f & 7) === (m.f & 7)), sr = others.some(x => (x.f >> 3) === (m.f >> 3));
+      if (!sf) s += FILES[m.f & 7];
+      else if (!sr) s += 8 - (m.f >> 3);
+      else s += FILES[m.f & 7] + (8 - (m.f >> 3));
+    }
+  }
+  return s + (cap ? 'x' : '') + sqName(m.t);
+}
+function startG() {
+  const st = { b: START_B.slice(), t: 'w', c: 'KQkq', ep: -1, hm: 0 };
+  return { st, keys: [keyOf(st)], moves: [], sans: [], last: null, over: null };
+}
+// G = game snapshot: { st, keys (positions so far), moves (uci), sans, last (move), over }
+function stepG(G, m, L = legalMoves(G.st)) {
+  const san = sanOf(G.st, m, L), st = applyMove(G.st, m), keys = G.keys.concat([keyOf(st)]), over = endOf(st, keys);
+  const suffix = over && over.why === 'mate' ? '#' : inCheck(st.b, st.t) ? '+' : '';
+  return { st, keys, moves: G.moves.concat([uci(m)]), sans: G.sans.concat([san + suffix]), last: m, over };
+}
+// replays a uci move list; null if a move is illegal or comes after the game ended
+function replayList(list) {
+  let G = startG();
+  for (const u of list) {
+    if (G.over) return null;
+    const L = legalMoves(G.st), m = L.find(x => uci(x) === u);
+    if (!m) return null;
+    G = stepG(G, m, L);
+  }
+  return G;
+}
+// Online fair play: the colour that made each move of a list, or null if any move is illegal (uses only locals)
+function sidesOf(list) {
+  if (!Array.isArray(list)) return null;
+  let G = startG(); const out = [];
+  for (const u of list) {
+    if (typeof u !== 'string' || G.over) return null;
+    const L = legalMoves(G.st), m = L.find(x => uci(x) === u);
+    if (!m) return null;
+    out.push(G.st.t); G = stepG(G, m, L);
+  }
+  return out;
+}
+/* END ENGINE */
+
+// ---------- app ----------
+const $ = id => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+const svg = $('board');
+const REDUCE = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const colorName = c => (c === 'w' ? '백' : '흑');
+
+let mode = 'local';                // 'local' (hot-seat) or 'online'
+let humanColor = 'w';              // online: my colour
+let started = false, gameStart = 0;
+let G = startG(), hist = [];       // live game and its earlier snapshots (undo)
+let sel = -1, promo = null, asking = false, notice = '';
+let view = null, hasLive = false;  // history view: { replay, moves, sans, n, full, G }
+let flipped = false;               // online as black: board seen from black's side
+
+const fl = i => (flipped ? 63 - i : i);
+function el(tag, attrs) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); svg.appendChild(e); return e; }
+function pieceAt(i, p, extra) {
+  const d = fl(i), x = (d & 7) * 60 + 7.5, y = (d >> 3) * 60 + 7.5;
+  const u = el('use', { href: '#pc-' + p.toUpperCase(), x, y, width: 45, height: 45, class: 'pc ' + (isW(p) ? 'w' : 'b') });
+  if (extra === 'gone') u.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: 'forwards' });
+  return u;
+}
+function slide(u, from, to) {
+  if (REDUCE()) return;
+  const a = fl(from), b = fl(to);
+  const dx = ((a & 7) - (b & 7)) * 60, dy = ((a >> 3) - (b >> 3)) * 60;
+  u.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0px, 0px)' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+}
+
+function render(anim) {
+  const S = view ? view.G : G;
+  flipped = mode === 'online' && humanColor === 'b';
+  svg.textContent = '';
+  const selNow = view ? -1 : sel;
+  const targets = selNow >= 0 ? legalMoves(S.st).filter(m => m.f === selNow) : [];
+  const kSq = inCheck(S.st.b, S.st.t) ? kingSq(S.st.b, S.st.t) : -1;
+  const hl = S.last ? [S.last.f, S.last.t] : [];
+  for (let d = 0; d < 64; d++) {
+    const i = fl(d), x = (d & 7) * 60, y = (d >> 3) * 60, dark = ((d >> 3) + (d & 7)) & 1;
+    el('rect', { x, y, width: 60, height: 60, class: dark ? 'sq-d' : 'sq-l' });
+    if (hl.includes(i)) el('rect', { x, y, width: 60, height: 60, class: 'hl' });
+    if (i === selNow) el('rect', { x, y, width: 60, height: 60, class: 'sel' });
+    if (i === kSq) el('rect', { x, y, width: 60, height: 60, class: 'chk' });
+    if ((d & 7) === 0) el('text', { x: x + 4, y: y + 13, class: 'lab ' + (dark ? 'ld' : 'll') }).textContent = String(8 - (i >> 3));
+    if ((d >> 3) === 7) el('text', { x: x + 56, y: y + 57, 'text-anchor': 'end', class: 'lab ' + (dark ? 'ld' : 'll') }).textContent = FILES[i & 7];
+  }
+  if (anim && anim.cap) pieceAt(anim.cap.sq, anim.cap.p, 'gone');
+  for (let i = 0; i < 64; i++) {
+    const p = S.st.b[i]; if (!p) continue;
+    const u = pieceAt(i, p, '');
+    if (anim && anim.t === i) slide(u, anim.f, i);
+  }
+  for (const m of targets) {
+    const d = fl(m.t), cx = (d & 7) * 60 + 30, cy = (d >> 3) * 60 + 30;
+    if (S.st.b[m.t] || m.ep) el('circle', { cx, cy, r: 28, class: 'ring' });
+    else el('circle', { cx, cy, r: 9, class: 'dot' });
+  }
+  updateBars(); updateStatus(); renderMoves();
+  $('undoBtn').disabled = mode === 'online' || !!(view && view.replay) || (!view && !hist.length);
+}
+
+function updateBars() {
+  const S = view ? view.G : G;
+  const bot = mode === 'local' ? 'w' : humanColor, top = oppOf(bot);
+  const fin = !!S.over && !view;
+  const matVal = c => { let v = 0; for (const p of S.st.b) if (p && colOf(p) === c) v += VAL[p.toLowerCase()]; return v; };
+  const check = inCheck(S.st.b, S.st.t);
+  for (const [key, c] of [['Top', top], ['Bot', bot]]) {
+    const bar = $('bar' + key);
+    const won = fin && (S.over.res === c || S.over.res === 'd');
+    bar.className = 'seat-bar ' + (c === 'w' ? 'wht' : 'blk') + (!fin && !view && S.st.t === c ? ' active' : '') + (won ? ' won' : '');
+    const gained = START_MAT - matVal(oppOf(c));   // points this side has captured
+    $('cnt' + key).textContent = gained > 0 ? '+' + gained : '0';
+    $('name' + key).textContent = mode === 'local' ? colorName(c) : (c === humanColor ? '나' : '상대');
+    const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = colorName(c);
+    const parts = [];
+    if (fin) { if (S.over.res === c) parts.push('승리'); else if (S.over.res === 'd') parts.push('무승부'); }
+    else if (!view && S.st.t === c) { parts.push('둘 차례'); if (check) parts.push('체크'); }
+    $('state' + key).textContent = parts.join(' · ');
+  }
+}
+function overText(o) {
+  const why = { mate: '체크메이트', stale: '스테일메이트', fifty: '50수 규칙', repeat: '같은 배치 3회 반복', material: '기물 부족' }[o.why];
+  const who = o.res === 'd' ? '무승부' : mode === 'local' ? colorName(o.res) + ' 승리' : (o.res === humanColor ? '이겼어요!' : '상대 승리');
+  return who + ' · ' + why;
+}
+function updateStatus() {
+  const box = $('status'), t = $('statusText'), b = $('statusBtns');
+  b.textContent = ''; box.classList.toggle('ask', !!asking);
+  if (view) {
+    t.textContent = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.moves.length}`;
+    addBtn(b, view.replay ? '되돌아가기' : '최신으로', exitView, true);
+    return;
+  }
+  if (asking) {
+    t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
+    addBtn(b, '취소', () => { asking = false; render(); });
+    addBtn(b, '새 게임', () => { const f = asking; asking = false; f(); }, true);
+    return;
+  }
+  if (G.over) {
+    t.textContent = overText(G.over) + (mode === 'online' && notice ? ' · ' + notice : '');
+    addBtn(b, mode === 'online' ? '새 게임' : '다시 하기', () => (mode === 'online' ? Online.requestRematch() : newGame()), true);
+    return;
+  }
+  if (mode === 'online' && !window.Online?.connected) { t.textContent = window.Online?.status || '방을 만들거나 코드로 참가하세요'; return; }
+  const whose = mode === 'online' ? (G.st.t === humanColor ? '내 차례' : '상대 차례') : `${colorName(G.st.t)} 차례`;
+  t.textContent = notice || whose + (inCheck(G.st.b, G.st.t) ? ' · 체크!' : '');
+}
+function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
+
+function renderMoves() {
+  const list = view ? view.sans : G.sans, cur = view ? view.n : G.moves.length;
+  $('moveCount').textContent = view ? `${view.n} / ${view.moves.length}` : `${list.length}수`;
+  MoveList.render($('moveList'), list.map((s, i) => ({ t: s, side: i % 2 ? 'w' : 'b' })), e => e, cur, showAt);
+}
+
+// ---------- play ----------
+const isHumanTurn = () => started && !G.over && !view && !promo && !asking
+  && (mode === 'local' || (G.st.t === humanColor && !!window.Online?.connected));
+const canMove = p => !!p && colOf(p) === G.st.t && (mode === 'local' || G.st.t === humanColor);
+
+// one move on the live game. mine: a move made on this page (sent online); otherwise it came from the other side
+function doMove(m, mine) {
+  const capSq = m.ep ? (m.f >> 3) * 8 + (m.t & 7) : m.t;
+  const capP = G.st.b[capSq];
+  const u = uci(m);
+  hist.push(G);
+  G = stepG(G, m);
+  sel = -1; notice = ''; closePromo();
+  if (G.over) saveRecord();
+  render({ f: m.f, t: m.t, cap: capP ? { sq: capSq, p: capP } : null });
+  if (mine && mode === 'online') Online.sent(u);
+  return u;
+}
+function onSquare(i) {
+  if (sel >= 0) {
+    const c = legalMoves(G.st).filter(m => m.f === sel && m.t === i);
+    if (c.length) { if (c[0].pr) return openPromo(c); return doMove(c[0], true); }
+  }
+  sel = canMove(G.st.b[i]) && i !== sel ? i : -1;
+  render();
+}
+svg.addEventListener('click', e => {
+  if (!isHumanTurn()) return;
+  const r = svg.getBoundingClientRect();
+  const col = Math.floor((e.clientX - r.left) / r.width * 8), row = Math.floor((e.clientY - r.top) / r.height * 8);
+  if (col < 0 || col > 7 || row < 0 || row > 7) return;
+  onSquare(fl(row * 8 + col));
+});
+function openPromo(cands) {
+  promo = cands;
+  const box = $('promoBtns'); box.textContent = '';
+  const names = { q: '퀸', r: '룩', b: '비숍', n: '나이트' };
+  for (const pr of ['q', 'r', 'b', 'n']) {
+    const m = cands.find(x => x.pr === pr); if (!m) continue;
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'promo-btn'; btn.title = names[pr]; btn.setAttribute('aria-label', names[pr]);
+    btn.innerHTML = `<svg viewBox="0 0 45 45" aria-hidden="true"><use href="#pc-${pr.toUpperCase()}" width="45" height="45" class="pc ${G.st.t === 'w' ? 'w' : 'b'}"></use></svg>`;
+    btn.onclick = () => { const pick = promo && promo.find(x => x.pr === pr); closePromo(); if (pick) doMove(pick, true); };
+    box.appendChild(btn);
+  }
+  $('promo').hidden = false;
+}
+function closePromo() { promo = null; $('promo').hidden = true; }
+$('promoCancel').onclick = () => { closePromo(); sel = -1; render(); };
+
+function undo() {
+  if (view) { if (view.replay) return; exitView(); }
+  if (!hist.length || mode === 'online') return;
+  asking = false; closePromo(); sel = -1; notice = '';
+  G = hist.pop();
+  render();
+}
+
+// ---------- records ----------
+function saveRecord() {
+  const local = mode === 'local', w = G.over.res;
+  const result = w === 'd' ? 'draw' : local ? (w === 'w' ? 'p1' : 'p2') : (w === humanColor ? 'win' : 'loss');
+  Records.save({
+    game: 'chess', mode, level: null, you: local ? null : humanColor,
+    result, reason: G.over.why, moveCount: G.moves.length, moves: G.moves.slice(),
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  renderRecords();
+}
+function renderRecords() {
+  const recs = Records.list('chess');
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    href: r => location.pathname + '#replay=' + r.id,
+    onDelete: r => { Records.remove('chess', r.id); renderRecords(); },
+    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
+  });
+}
+
+// ---------- history view: move list taps, arrow keys, saved records ----------
+function showAt(n) {
+  if (!view) {
+    if (n >= G.moves.length) return;
+    hasLive = true;
+    view = { replay: null, moves: G.moves.slice(), sans: G.sans.slice(), n: G.moves.length, full: G, G };
+  }
+  n = Math.max(0, Math.min(n, view.moves.length));
+  if (!view.replay && n === view.moves.length) return exitView();
+  view.n = n;
+  view.G = n === view.moves.length ? view.full : (replayList(view.moves.slice(0, n)) || view.full);
+  sel = -1; closePromo();
+  render();
+}
+function openReplay(rec) {
+  document.body.classList.remove('setup');
+  if (!view) hasLive = started;
+  const full = replayList(rec.moves);
+  if (!full) return;
+  view = { replay: rec, moves: rec.moves.slice(), sans: full.sans, n: rec.moves.length, full, G: full };
+  notice = '';
+  render();
+}
+function exitView() {
+  if (!view) return;
+  const was = view;
+  view = null; sel = -1; closePromo();
+  if (was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+  if (!hasLive) return toSetup();
+  hasLive = false;
+  render();
+}
+function openFromHash() {
+  const m = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash);
+  if (!m) return false;
+  const rec = Records.find('chess', m[1]);
+  if (rec && Array.isArray(rec.moves)) { openReplay(rec); return true; }
+  const msg = '저장된 기록을 찾을 수 없어요';
+  if (started) { notice = msg; render(); } else setSetupNote(msg);
+  return true;
+}
+
+// ---------- flow ----------
+function resetGame() { G = startG(); hist = []; sel = -1; closePromo(); asking = false; notice = ''; }
+function newGame() {
+  view = null; hasLive = false; started = true; gameStart = Date.now();
+  resetGame();
+  document.body.classList.remove('setup');
+  render();
+}
+function toSetup() {
+  view = null; hasLive = false; started = false;
+  resetGame();
+  setSetupNote('');
+  Setup.enter(render);
+}
+function startNew() { setSetupNote(''); Setup.leave(newGame); }
+function setSetupNote(t) { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
+function askNew(then) {
+  exitView();
+  const go = then || toSetup;
+  if (hist.length && !G.over) { asking = go; render(); } else go();
+}
+$('newBtn').onclick = () => (mode === 'online' ? Online.requestRematch() : askNew());
+$('undoBtn').onclick = undo;
+$('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
+$('startBtn').onclick = startNew;
+function syncControls() {
+  $('tabLocal').setAttribute('aria-selected', String(mode === 'local'));
+  $('startBtn').hidden = mode === 'online';   // online: the lobby is the setup
+  $('undoBtn').disabled = mode === 'online';
+}
+function setMode(m) { if (m === mode) return; askNew(() => { mode = m; syncControls(); toSetup(); }); }
+$('tabLocal').onclick = () => setMode('local');
+// arrow keys step through the move list (Home / End jump); ignored while typing in a field
+addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  const total = (view ? view.moves : G.moves).length, cur = view ? view.n : total;
+  const n = e.key === 'ArrowLeft' ? cur - 1 : e.key === 'ArrowRight' ? cur + 1 : e.key === 'Home' ? 0 : total;
+  if (n < 0 || n > total || n === cur || (!view && n === total)) return;
+  e.preventDefault(); showAt(n);
+});
+addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
+
+syncControls();
+renderRecords();
+render();
+openFromHash();
+</script>
+<script src="../online.js"></script>
+<script>
+Online.mount({
+  id: 'chess', colors: ['w', 'b'], colorName, sides: sidesOf,
+  turn: () => (G.over ? null : G.st.t),
+  enter(c, lobby) { mode = 'online'; humanColor = c; syncControls(); if (lobby) toSetup(); else newGame(); },
+  load(ms) {
+    exitView(); closePromo(); sel = -1; asking = false;
+    G = replayList(ms) || startG(); hist = []; notice = '';
+    started = true; document.body.classList.remove('setup');
+    render();
+  },
+  play(m) {
+    exitView();
+    if (!started || G.over || typeof m !== 'string') return false;
+    const mvL = legalMoves(G.st).find(x => uci(x) === m);
+    if (!mvL) return false;   // not a legal move here: reject (online.js then re-syncs from the replayed list)
+    doMove(mvL, false);
+    return true;
+  },
+  moves: () => G.moves.slice(),
+  notice(t) { notice = t; render(); },
+});
+// keep the status line in step with the connection (not while a history view is open)
+setInterval(() => { if (mode === 'online' && !view) updateStatus(); }, 1000);
+</script>
+</body>
+</html>
