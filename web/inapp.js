@@ -22,11 +22,11 @@
   };
   const d = Math.PI / 180;
   const CHROME = `<svg class="kk-chrome" viewBox="0 0 48 48" aria-hidden="true">
-    <path d="${arc(180 * d, 300 * d, 16)}" fill="none" stroke="#DB4437" stroke-width="9"/>
-    <path d="${arc(300 * d, 420 * d, 16)}" fill="none" stroke="#F4B400" stroke-width="9"/>
-    <path d="${arc(60 * d, 180 * d, 16)}" fill="none" stroke="#0F9D58" stroke-width="9"/>
-    <circle cx="24" cy="24" r="11" fill="#fff"/>
-    <circle cx="24" cy="24" r="7.5" fill="#4285F4"/>
+    <path pathLength="1" d="${arc(180 * d, 300 * d, 16)}" fill="none" stroke="#DB4437" stroke-width="9"/>
+    <path pathLength="1" d="${arc(300 * d, 420 * d, 16)}" fill="none" stroke="#F4B400" stroke-width="9"/>
+    <path pathLength="1" d="${arc(60 * d, 180 * d, 16)}" fill="none" stroke="#0F9D58" stroke-width="9"/>
+    <circle class="kk-ring" cx="24" cy="24" r="11" fill="#fff"/>
+    <circle class="kk-core" cx="24" cy="24" r="7.5" fill="#4285F4"/>
   </svg>`;
   const GLOBE = `<svg class="kk-globe" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="#4285F4" stroke-width="1.8"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18" fill="none" stroke="#4285F4" stroke-width="1.8"/></svg>`;
 
@@ -35,11 +35,18 @@
 .kk-bg{position:absolute;inset:0;background:rgb(0 0 0 / .45);animation:kkFade .25s ease-out both}
 .kk-sheet{position:relative;width:min(440px,100%);margin:0;padding:26px 22px calc(22px + env(safe-area-inset-bottom));border-radius:22px 22px 0 0;background:var(--surface,#fff);color:var(--ink,#1b1d24);box-shadow:0 -18px 50px -18px rgb(0 0 0 / .5);animation:kkUp .45s cubic-bezier(.2,.9,.25,1.08) both;text-align:center}
 @media (min-width:760px){.kk{align-items:center}.kk-sheet{border-radius:22px;animation-name:kkPop}}
-.kk-orb{position:relative;width:68px;height:68px;margin:0 auto 14px;border-radius:50%;background:#fff;box-shadow:0 8px 24px -10px rgb(0 0 0 / .4);display:grid;place-items:center}
-.kk-orb svg{position:absolute;width:44px;height:44px;inset:0;margin:auto}
-.kk-globe{animation:kkSpin .9s cubic-bezier(.3,.7,.3,1) both,kkOut .3s ease-in .85s forwards}
-.kk-chrome{width:50px;height:50px;opacity:0;animation:kkMorph .55s cubic-bezier(.2,.9,.25,1.2) .85s both}
-.kk-orb::before{content:"";position:absolute;inset:-8px;border-radius:50%;border:2px solid #4285F4;opacity:0;animation:kkRing 1.8s ease-out 1.4s infinite}
+.kk-orb{position:relative;width:68px;height:68px;margin:0 auto 14px;border-radius:50%;background:#fff;box-shadow:0 8px 24px -10px rgb(0 0 0 / .4);display:grid;place-items:center;animation:kkOrbIn .6s cubic-bezier(.2,.9,.25,1.4) both,kkGlow 1.6s ease-in-out .1s 2}
+.kk-orb svg{position:absolute;width:44px;height:44px;inset:0;margin:auto;overflow:visible}
+.kk-globe{animation:kkSpin 1s cubic-bezier(.45,.05,.25,1) .15s both,kkShrink .4s cubic-bezier(.5,0,.8,.4) 1.05s forwards}
+.kk-chrome{width:50px;height:50px;animation:kkTurn .8s cubic-bezier(.2,.9,.25,1) 1.05s both}
+.kk-chrome path{stroke-dasharray:1;stroke-dashoffset:1;animation:kkDraw .55s cubic-bezier(.3,.7,.2,1) forwards}
+.kk-chrome path:nth-child(1){animation-delay:1.25s}
+.kk-chrome path:nth-child(2){animation-delay:1.4s}
+.kk-chrome path:nth-child(3){animation-delay:1.55s}
+.kk-chrome .kk-ring{transform-box:fill-box;transform-origin:center;transform:scale(0);animation:kkPopIn .45s cubic-bezier(.3,1.6,.5,1) 1.7s forwards}
+.kk-chrome .kk-core{transform-box:fill-box;transform-origin:center;transform:scale(0);animation:kkPopIn .45s cubic-bezier(.3,1.8,.5,1) 1.85s forwards}
+.kk-orb::before{content:"";position:absolute;inset:-8px;border-radius:50%;border:2px solid #4285F4;opacity:0;animation:kkRing 1.8s ease-out 2.4s infinite}
+.kk-orb::after{content:"";position:absolute;inset:-14px;border-radius:50%;border:1.5px solid rgb(66 133 244 / .5);opacity:0;animation:kkRing 1.8s ease-out 2.9s infinite}
 h3{margin:0 0 8px;font-size:19px;font-weight:800}
 .kk p{margin:0 0 18px;font-size:14.5px;line-height:1.55;color:var(--dim,#5d6373)}
 .kk-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:50px;margin:0 0 10px;border:0;border-radius:14px;font:inherit;font-size:16px;font-weight:800;text-decoration:none;cursor:pointer;animation:kkRow .42s cubic-bezier(.2,.9,.25,1) both}
@@ -56,11 +63,15 @@ h3{margin:0 0 8px;font-size:19px;font-weight:800}
 @keyframes kkPop{from{transform:scale(.9);opacity:0}to{transform:none;opacity:1}}
 @keyframes kkDown{to{transform:translateY(100%)}}
 @keyframes kkRow{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-@keyframes kkSpin{from{transform:rotate(0) scale(1)}to{transform:rotate(360deg) scale(1)}}
-@keyframes kkOut{to{opacity:0;transform:rotate(360deg) scale(.6)}}
-@keyframes kkMorph{from{opacity:0;transform:rotate(-150deg) scale(.4)}to{opacity:1;transform:none}}
+@keyframes kkSpin{from{transform:rotate(-200deg) scale(.6)}60%{transform:rotate(20deg) scale(1.08)}to{transform:rotate(0) scale(1)}}
+@keyframes kkShrink{to{opacity:0;transform:scale(.3) rotate(90deg)}}
+@keyframes kkTurn{from{opacity:0;transform:rotate(-200deg) scale(.4)}to{opacity:1;transform:none}}
+@keyframes kkDraw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes kkPopIn{from{transform:scale(0)}to{transform:scale(1)}}
+@keyframes kkOrbIn{from{transform:scale(.4);opacity:0}to{transform:none;opacity:1}}
+@keyframes kkGlow{0%,100%{box-shadow:0 8px 24px -10px rgb(0 0 0 / .4)}50%{box-shadow:0 0 0 6px rgb(66 133 244 / .25),0 8px 30px -6px rgb(66 133 244 / .6)}}
 @keyframes kkRing{0%{transform:scale(.9);opacity:.6}100%{transform:scale(1.45);opacity:0}}
-${reduce ? '.kk *,.kk{animation:none!important}.kk-globe{display:none}.kk-chrome{opacity:1}' : ''}`;
+${reduce ? '.kk *,.kk{animation:none!important}.kk-globe{display:none}.kk-chrome{opacity:1}.kk-chrome path{stroke-dashoffset:0}.kk-chrome .kk-ring,.kk-chrome .kk-core{transform:none}' : ''}`;
   const style = document.createElement('style');
   style.textContent = css;
   document.head.appendChild(style);
