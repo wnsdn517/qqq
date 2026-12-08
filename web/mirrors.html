@@ -320,7 +320,7 @@ function MirrorsGame(rng) {
       <div class="row play-only"><button class="btn grow" id="newBtn">새 게임</button></div>
       <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
         <div class="seg" id="levelSeg"><button type="button" data-v="easy">쉬움</button><button type="button" data-v="normal">보통</button><button type="button" data-v="hard">어려움</button></div></div>
-      <p class="dock-hint setup-only">한 수에 말 한 칸을 옮기거나 말 하나를 90도 돌려요. 내 수가 끝나면 내 발광기가 한 번 쏴요. 빛이 상대 왕관에 닿으면 이겨요. 내 빛이 내 왕관에 닿으면 져요.</p>
+      <p class="dock-hint setup-only">한 수에 말 하나를 옮기거나 돌려요. 내 수가 끝나면 내 발광기가 쏴요. 빛이 상대 왕관에 닿으면 이겨요. 내 왕관에 닿으면 져요.</p>
       <p class="setup-note setup-only" id="setupNote" hidden></p>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
       <div id="onlineSlot"></div>
@@ -422,6 +422,8 @@ function drawPiece(g, v, i, extra) {
   }
   return grp;
 }
+// floating label over a cell (reuses the .pop animation); fill colours the label
+function popText(g, i, label, fill) { const [x, y] = XY(i); const t = svgEl('text', { x, y: y - CS * 0.5, class: 'pop', fill }, g); t.textContent = label; }
 // s: state to show. o: { fresh, pv (ghost state), cursor, sel, targets, idle }
 function drawBoard(svg, s, o) {
   svg.textContent = '';
@@ -441,10 +443,24 @@ function drawBoard(svg, s, o) {
   // emitters: a lamp on the edge cell of each side
   for (const p of [0, 1]) { const [x, y] = XY(EMIT[p]); svgEl('circle', { cx: x, cy: y, r: CS * 0.27, class: 'lamp p' + p }, g); }
   // pieces
-  for (let i = 0; i < NN; i++) if (s.cells[i]) drawPiece(g, s.cells[i], i);
+  for (let i = 0; i < NN; i++) if (s.cells[i]) {
+    const grp = drawPiece(g, s.cells[i], i);
+    // the piece that just moved glides in from its old cell
+    if (o.fresh && lm && lm.t === 'mv' && i === lm.to && !reduce.matches) {
+      const [x0, y0] = XY(lm.f), [x1, y1] = XY(i);
+      grp.animate([{ transform: `translate(${x0 - x1}px, ${y0 - y1}px)` }, { transform: 'translate(0px, 0px)' }], { duration: 380, easing: 'ease-out' });
+    }
+  }
   // the piece the last shot destroyed, faded, and the crown it hit
   if (s.gone) { drawPiece(g, s.gone.v, s.gone.i, 'gone'); cellRect(s.gone.i, 'doomed'); }
   if (s.shot && s.shot.hit >= 0) cellRect(s.shot.stop, 'doomed');
+  // on a fresh move: label what the shot did
+  if (o.fresh && lm && s.shot) {
+    const mover = 1 - s.turn;
+    if (s.gone) popText(g, s.gone.i, '파괴', 'var(--dim)');
+    if (s.shot.hit === mover) popText(g, s.shot.stop, '내 빛에 맞음', 'var(--danger)');
+    else if (s.shot.hit >= 0) popText(g, s.shot.stop, '왕관 명중!', 'var(--p' + mover + ')');
+  }
   // selection and destinations of the chosen piece
   if (o.sel != null && o.sel >= 0) {
     const [x, y] = XY(o.sel);
