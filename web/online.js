@@ -277,13 +277,13 @@
       .online-panel .ol-state{display:flex;align-items:center;justify-content:center;gap:8px;min-height:20px;font-size:12.5px;font-weight:600;color:var(--dim);text-align:center}
       .online-panel .ol-state.bad{color:var(--p2)}
       .online-panel .btn.icon{width:44px;padding:0}
-      .ol-clock{position:absolute;left:0;right:0;bottom:0;height:7px;border-radius:0 0 inherit inherit;background:color-mix(in srgb,var(--line) 60%,transparent);overflow:hidden;pointer-events:none;z-index:1}
-      .ol-clock>i{display:block;height:100%;width:100%;background:var(--c,var(--p1));transition:width .25s linear}
+      .ol-clock{position:absolute;left:0;right:0;bottom:0;height:7px;border-radius:0 0 inherit inherit;background:color-mix(in srgb,var(--line) 60%,transparent);pointer-events:none;z-index:1}
+      .ol-clock>i{display:block;height:100%;width:100%;border-radius:inherit;background:var(--c,var(--p1));transition:width .25s linear}
       .ol-clock.low>i{animation:olBarPulse .9s ease-in-out infinite alternate}
       .ol-clock>b{position:absolute;right:10px;bottom:9px;font-size:12px;font-weight:800;color:var(--c,var(--dim));font-variant-numeric:tabular-nums}
       .ol-clock.low>b{color:#ef4444}
       @keyframes olBarPulse{from{filter:brightness(1)}to{filter:brightness(1.35) saturate(1.25)}}
-      .ol-urgent{position:fixed;inset:0;pointer-events:none;z-index:9998;opacity:0;transition:opacity .5s ease;background:radial-gradient(42vmin 42vmin at 0 0,rgba(239,68,68,.55),transparent 70%),radial-gradient(42vmin 42vmin at 100% 0,rgba(239,68,68,.55),transparent 70%),radial-gradient(42vmin 42vmin at 0 100%,rgba(239,68,68,.55),transparent 70%),radial-gradient(42vmin 42vmin at 100% 100%,rgba(239,68,68,.55),transparent 70%)}
+      .ol-urgent{position:fixed;inset:0;pointer-events:none;z-index:9998;opacity:0;transition:opacity .5s ease;background:radial-gradient(15vmin 15vmin at 0 0,rgba(239,68,68,.7),transparent 70%),radial-gradient(15vmin 15vmin at 100% 0,rgba(239,68,68,.7),transparent 70%),radial-gradient(15vmin 15vmin at 0 100%,rgba(239,68,68,.7),transparent 70%),radial-gradient(15vmin 15vmin at 100% 100%,rgba(239,68,68,.7),transparent 70%)}
       .ol-urgent.on{opacity:1;animation:olCorner 1.1s ease-in-out infinite}
       @keyframes olCorner{0%,100%{opacity:.45}50%{opacity:1}}
       @media (prefers-reduced-motion: reduce){.ol-clock.low>i,.ol-urgent.on{animation:none}}
