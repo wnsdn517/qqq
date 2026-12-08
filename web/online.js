@@ -47,10 +47,10 @@
     // PeerJS's default relay, kept as a fallback for networks where direct UDP fails
     { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
   ];
-  const OPTS = { config: { iceServers: ICE } };
+  const OPTS = { config: { iceServers: ICE, iceCandidatePoolSize: 4 } };   // candidates gathered before the first dial
   // DEAD_MS is long on purpose: Chrome throttles a hidden tab's timers to ~1/min, so the other side's pings can arrive that slowly.
   // Real network loss is detected by ICE (data channel closes) regardless of timers.
-  const BEAT_MS = 15000, DEAD_MS = 90000, DIAL_MS = 20000, BUSY_MS = 20000, PROBE_MS = 8000;
+  const BEAT_MS = 15000, DEAD_MS = 90000, DIAL_MS = 10000, BUSY_MS = 20000, PROBE_MS = 8000;
   const MAX_TRIES = 60, MISS_MS = 1000, MISS_MAX = 300;   // generic failures: backoff up to 3 s; "host not there yet": fixed 1 s
   const TXT = { connecting: '연결 중…', waiting: '상대를 기다리는 중 · 들어오면 바로 시작해요', connected: '연결됨', reconnecting: '재연결 중…', full: '이미 두 명이 들어간 방이에요', failed: '연결하지 못했어요' };
   const TXT_DROP = '상대 연결이 끊겼어요 · 다시 연결하는 중';
@@ -277,11 +277,16 @@
       .online-panel .ol-state{display:flex;align-items:center;justify-content:center;gap:8px;min-height:20px;font-size:12.5px;font-weight:600;color:var(--dim);text-align:center}
       .online-panel .ol-state.bad{color:var(--p2)}
       .online-panel .btn.icon{width:44px;padding:0}
-      .ol-clock{position:absolute;left:0;right:0;bottom:0;height:4px;border-radius:0 0 inherit inherit;background:color-mix(in srgb,var(--line) 70%,transparent);overflow:hidden;pointer-events:none;z-index:1}
-      .ol-clock>i{display:block;height:100%;width:100%;background:var(--p1);transition:width .2s linear}
-      .ol-clock.low>i{background:var(--p2)}
-      .ol-clock>b{position:absolute;right:8px;bottom:6px;font-size:11px;font-weight:800;color:var(--dim);font-variant-numeric:tabular-nums}
-      .ol-clock.low>b{color:var(--p2)}
+      .ol-clock{position:absolute;left:0;right:0;bottom:0;height:7px;border-radius:0 0 inherit inherit;background:color-mix(in srgb,var(--line) 60%,transparent);overflow:hidden;pointer-events:none;z-index:1}
+      .ol-clock>i{display:block;height:100%;width:100%;background:var(--c,var(--p1));transition:width .25s linear}
+      .ol-clock.low>i{animation:olBarPulse .9s ease-in-out infinite alternate}
+      .ol-clock>b{position:absolute;right:10px;bottom:9px;font-size:12px;font-weight:800;color:var(--c,var(--dim));font-variant-numeric:tabular-nums}
+      .ol-clock.low>b{color:#ef4444}
+      @keyframes olBarPulse{from{filter:brightness(1)}to{filter:brightness(1.35) saturate(1.25)}}
+      .ol-urgent{position:fixed;inset:0;pointer-events:none;z-index:9998;opacity:0;transition:opacity .5s ease;background:radial-gradient(42vmin 42vmin at 0 0,rgba(239,68,68,.55),transparent 70%),radial-gradient(42vmin 42vmin at 100% 0,rgba(239,68,68,.55),transparent 70%),radial-gradient(42vmin 42vmin at 0 100%,rgba(239,68,68,.55),transparent 70%),radial-gradient(42vmin 42vmin at 100% 100%,rgba(239,68,68,.55),transparent 70%)}
+      .ol-urgent.on{opacity:1;animation:olCorner 1.1s ease-in-out infinite}
+      @keyframes olCorner{0%,100%{opacity:.45}50%{opacity:1}}
+      @media (prefers-reduced-motion: reduce){.ol-clock.low>i,.ol-urgent.on{animation:none}}
       .ol-dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
       .ol-dot.waiting{background:var(--p1)}
       .ol-dot.connected{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 18%,transparent)}
@@ -968,7 +973,7 @@
   // (no game has an automatic move, so there is no auto-play). A guest that times out TMO_MAX times in one
   // room session is removed from the room. Clients only show the countdown from the host's {t:'clock'} messages.
   // Needs adapter.turn(); without it the clock is not shown and nothing is enforced.
-  const TURN_MS = 45000, TMO_MAX = 3;   // counted per room session: a forfeit ends its game, so one game can hold only one
+  const TURN_MS = 90000, TMO_MAX = 3;   // counted per room session: a forfeit ends its game, so one game can hold only one
   const NO_LEAVE = '게임 중에는 방을 나갈 수 없어요 · 기권으로 끝내 주세요';
   const KICK_MSG = '시간 초과가 3번 쌓여 방에서 나갔어요';
   let clk = null, clkKey = '', view = null, tmo = { h: 0, g: 0 }, clockBar = null;
@@ -1035,10 +1040,15 @@
     saveSession(); syncButtons();
   }
   // draws the countdown bar inside the seat bar of the side to move (games mark it with .seat-bar.active)
+  let urgentEl = null;   // red glow in the four corners while the turn is nearly out
+  function urgentLayer() {
+    if (!urgentEl) { urgentEl = document.createElement('div'); urgentEl.className = 'ol-urgent'; document.body.appendChild(urgentEl); }
+    return urgentEl;
+  }
   function paintClock() {
     const v = view && view.gid === gid && inGame() ? view : null;
     const seat = v ? document.querySelector('.seat-bar.active') : null;
-    if (!seat) { clockBar?.remove(); clockBar = null; return; }
+    if (!seat) { clockBar?.remove(); clockBar = null; if (urgentEl) urgentEl.classList.remove('on'); return; }
     if (clockBar && clockBar.parentNode !== seat) { clockBar.remove(); clockBar = null; }   // the game redrew its seat bar
     if (!clockBar) {
       clockBar = document.createElement('div'); clockBar.className = 'ol-clock';
@@ -1049,7 +1059,8 @@
     const left = Math.max(0, v.end - Date.now());
     clockBar.firstChild.style.width = (left / TURN_MS * 100).toFixed(1) + '%';
     clockBar.lastChild.textContent = Math.ceil(left / 1000) + '초';
-    clockBar.classList.toggle('low', left < 10000);
+    clockBar.classList.toggle('low', left < 15000);
+    urgentLayer().classList.toggle('on', left < 15000);
   }
 
   // ---------- commit-reveal for hidden information (pure; no DOM) ----------
