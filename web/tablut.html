@@ -33,18 +33,6 @@
 .sel { fill: none; stroke: var(--p1); stroke-width: 4; pointer-events: none; }
 .dot { fill: var(--p1); fill-opacity: .7; pointer-events: none; animation: fadeIn .3s both; }
 @keyframes fadeIn { from { opacity: 0; } }
-.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
-.howto svg { width: 100%; height: auto; display: block; background: var(--line); border-radius: var(--r-md); }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-.howto .hp { transition: transform .45s ease; }
-#howtoBoard { cursor: pointer; }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
 @media (max-width: 480px){ /* touch targets >= 44px on phones (common.css is shared, so override here) */
 .hbtn, .tabs [role=tab], .seg button, .btn, .logo { min-height: 44px; min-width: 44px; }
 .logo { display: inline-flex; align-items: center; justify-content: center; }
@@ -100,21 +88,11 @@
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 5</b></div>
-        <svg id="howtoBoard" viewBox="0 0 278 278" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
-        <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
-      </div>
-      <p>수비는 가운데 왕을 가장자리 칸 어디로든 빼내면 이기고, 공격은 왕을 사방으로 둘러싸 잡으면 이겨요. 왕좌 옆에 있는 왕은 왕좌 쪽 세 면만 막아도 잡힙니다.</p>
-      <p>모든 말은 장기의 차처럼 빈 칸을 가로·세로로 여러 칸 움직일 수 있어요(대각선 불가). 왕좌는 왕만 설 수 있고, 빈 왕좌는 지나갈 수 있어요.</p>
-      <p>상대 말을 내 말 사이에 끼우면 잡혀요. 빈 왕좌도 적으로 취급합니다. 왕도 말을 잡는 데 참여할 수 있어요. 둘 곳이 없으면 집니다. 200수가 지나면 무승부.</p>
-    </details>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
   </aside>
 </div>
 
+<script src="../help.js"></script>
 <script>
 // ---------- engine (also runs inside the worker) ----------
 // board: Int8Array(81), index = row*9+col. 0 empty, 1 attacker, 2 defender, 3 king. side: 1 attacker, 2 defender.
@@ -1093,13 +1071,10 @@ renderRecords();
 resetGame();   // the page opens on the settings card; a replay link skips it inside openFromHash
 openFromHash();
 if (document.body.classList.contains('setup')) render();   // show the starting position behind the settings card
-  // ---------- how to play: step-by-step walkthrough on a 9x9 mini board ----------
+  // ---------- how to play: step-by-step walkthrough on a 9x9 mini board (shared panel: help.js) ----------
   const howto = (() => {
     const N = 9, C = 26, G = 4, S = C + G, O = 6;
-    const help = document.getElementById('help'), hsvg = document.getElementById('howtoBoard');
     const cx = c => O + c*S + C/2, cy = r => O + r*S + C/2;
-    const ns = 'http://www.w3.org/2000/svg';
-    const el = (tag, a, parent=hsvg) => { const e = document.createElementNS(ns, tag); for(const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
     const CROWN = 'M-4.25 1.7L-5.1 -2.55L-2.13 -0.43L0 -3.83L2.13 -0.43L5.1 -2.55L4.25 1.7Z';
     // Each step: t title, x text, f frames. A frame: c caption; p pieces [row, col, 'a' attacker | 'd' defender | 'k' king];
     // m [fromRow, fromCol, toRow, toCol] = the move this frame shows (the piece glides in);
@@ -1128,14 +1103,12 @@ if (document.body.classList.contains('setup')) render();   // show the starting 
         {c:'왕도 말을 잡는 데 참여해요', p:[[4,2,'a'],[1,7,'k'],[2,5,'a'],[3,5,'d']]},
         {c:'왕이 움직여 공격 말을 잡음', p:[[4,2,'a'],[1,5,'k'],[3,5,'d']], m:[1,7,1,5], x:[[2,5]]}]},
     ];
-    let step = 0, frame = 0, timer = null, playing = true;
-    const dots = document.getElementById('howtoDots');
-    steps.forEach(() => dots.appendChild(document.createElement('i')));
 
-    function draw(anim){
-      const st = steps[step], fr = st.f[frame];
-      document.getElementById('howtoCap').textContent = fr.c || '';
-      hsvg.textContent = '';
+    // a frame after the first one in its step glides its moving piece in from the previous frame
+    for (const s of steps) s.f.forEach((fr, j) => { fr.glide = j > 0; });
+    function drawFrame(svg, fr, prev, NS) {
+      const el = (tag, a, parent = svg) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+      el('rect', {x:0, y:0, width:278, height:278, rx:12, fill:'var(--line)'});
       for(let r=0;r<N;r++) for(let c=0;c<N;c++) el('rect', {x:O+c*S, y:O+r*S, width:C, height:C, rx:3, class: r===4 && c===4 ? 'sq throne' : 'sq'});
       if(fr.goal) for(let r=0;r<N;r++) for(let c=0;c<N;c++) if(r===0 || r===N-1 || c===0 || c===N-1) el('rect', {x:O+c*S, y:O+r*S, width:C, height:C, rx:3, class:'tint'});
       for(const [r,c] of fr.x||[]){
@@ -1149,42 +1122,29 @@ if (document.body.classList.contains('setup')) render();   // show the starting 
       // the moving piece starts on its old square and glides to the new one
       const glide = [];
       for(const [r,c,k] of fr.p){
-        const mv = anim && fr.m && r===fr.m[2] && c===fr.m[3];
+        const mv = !!prev && fr.glide && fr.m && r===fr.m[2] && c===fr.m[3];
         const sr = mv ? fr.m[0] : r, sc = mv ? fr.m[1] : c;
-        const g = el('g', {class:'hp pc', style:`transform:translate(${cx(sc)}px,${cy(sr)}px)${mv ? ';transition:none' : ''}`});
+        const g = el('g', {class:'pc', style:`transform:translate(${cx(sc)}px,${cy(sr)}px)`});
         el('circle', {r:10, class: k==='a' ? 'att' : 'def'}, g);
         if(k==='k') el('path', {d:CROWN, class:'crown'}, g);
-        if(mv) glide.push([g, r, c]);
+        if(mv){ g.style.transition = 'none'; glide.push([g, r, c]); }
       }
-      if(glide.length){ hsvg.getBoundingClientRect(); for(const [g,r,c] of glide){ g.style.transition = ''; g.style.transform = `translate(${cx(c)}px,${cy(r)}px)`; } }
+      if(glide.length){ svg.getBoundingClientRect(); for(const [g,r,c] of glide){ g.style.transition = 'transform .45s ease'; g.style.transform = `translate(${cx(c)}px,${cy(r)}px)`; } }
     }
-    function show(){
-      const st = steps[step];
-      document.getElementById('howtoStep').textContent = `${step+1} / ${steps.length}`;
-      document.getElementById('howtoTitle').textContent = st.t;
-      document.getElementById('howtoText').textContent = st.x;
-      [...dots.children].forEach((d,i) => d.classList.toggle('on', i===step));
-      document.getElementById('howtoPrev').disabled = step===0;
-      document.getElementById('howtoNext').textContent = step===steps.length-1 ? '시작하기' : '다음';
-      frame = 0; draw(false); arm();
-    }
-    // move to the next frame; a frame that shows a move glides its piece in
-    function go(){ frame = (frame + 1) % steps[step].f.length; draw(frame !== 0); }
-    function arm(){
-      clearInterval(timer); timer = null;
-      if(playing) timer = setInterval(go, 1600);
-      document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
-    }
-    document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-    // a tap on the mini board steps one frame and pauses, so each frame can be read
-    hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-    // the walkthrough runs only while the 게임 방법 panel is open
-    help.addEventListener('toggle', () => {
-      if(help.open){ step = 0; show(); return; }
-      clearInterval(timer); timer = null;
+    return GameHelp.mount({
+      details: document.getElementById('help'),
+      title: '타블룻 · 게임 방법',
+      main: '왕을 가장자리로 빼내면 수비, 네 면을 둘러싸 잡으면 공격이 이겨요.',
+      controls: [
+        {k:'말 고르기', v:': 내 말을 탭하면 갈 수 있는 칸에 점이 표시돼요.'},
+        {k:'이동', v:': 점이 찍힌 칸을 탭하면 그 칸으로 움직여요.'},
+        {k:'수 보기', v:': 수 기록을 탭하거나 방향키로 지난 수를 볼 수 있어요.'},
+        {k:'무르기 · 새 게임', v:': 되돌리기와 새 게임 버튼으로 한 수 되돌리거나 새로 시작해요.'},
+      ],
+      steps,
+      view: '0 0 278 278',
+      draw: drawFrame,
     });
-    document.getElementById('howtoPrev').addEventListener('click', () => { if(step>0){ step--; show(); } });
-    document.getElementById('howtoNext').addEventListener('click', () => { if(step < steps.length-1){ step++; show(); } else help.open = false; });
   })();
 
 </script>

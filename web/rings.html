@@ -70,25 +70,15 @@ body.over #board { cursor: default; }
 .act .btn:disabled { opacity: .45; cursor: default; }
 .dock-hint { margin: 0; font-size: var(--fs-sm); color: var(--dim); line-height: 1.5; }
 .setup-note { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--p2); text-align: center; }
-.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
-#howtoBoard { display: block; width: 100%; max-width: 260px; height: auto; margin: 0 auto; border-radius: 12px; cursor: pointer; }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
-.howto .hr { fill: none; stroke-width: 7; }
-.howto .hr.p0 { stroke: var(--p1); } .howto .hr.p1 { stroke: var(--p2); }
-.howto .hg { fill: none; stroke-width: 7; stroke-dasharray: 3 4; stroke-linecap: round; opacity: .6; }
-.howto .hg.p0 { stroke: var(--p1); } .howto .hg.p1 { stroke: var(--p2); }
-.howto .ht { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-dasharray: 3 3; opacity: .75; }
-.howto .hx { fill: none; stroke: var(--p2); stroke-width: 3.5; stroke-linecap: round; }
-.howto .hnew { transform-box: fill-box; transform-origin: center; animation: hPut .3s ease-out; }
+.gh-stage .hr { fill: none; stroke-width: 7; }
+.gh-stage .hr.p0 { stroke: var(--p1); } .gh-stage .hr.p1 { stroke: var(--p2); }
+.gh-stage .hg { fill: none; stroke-width: 7; stroke-dasharray: 3 4; stroke-linecap: round; opacity: .6; }
+.gh-stage .hg.p0 { stroke: var(--p1); } .gh-stage .hg.p1 { stroke: var(--p2); }
+.gh-stage .ht { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-dasharray: 3 3; opacity: .75; }
+.gh-stage .hx { fill: none; stroke: var(--p2); stroke-width: 3.5; stroke-linecap: round; }
+.gh-stage .hnew { transform-box: fill-box; transform-origin: center; animation: hPut .3s ease-out; }
 @keyframes hPut { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .howto .hnew { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .gh-stage .hnew { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .board-wrap { transition: none; } }
 /* seat bars use the shared chip + count look of quoridor: pips for the rings left */
 .seat-bar.s0 { --c: var(--p1); } .seat-bar.s1 { --c: var(--p2); }
@@ -160,18 +150,12 @@ body.over #board { cursor: default; }
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 6</b></div>
-        <svg id="howtoBoard" viewBox="0 0 260 260" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
-        <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
-      </div>
-      <p class="dock-hint">링은 옮기거나 잡을 수 없어요. 둘 수 없으면 차례를 넘겨요. 둘 다 둘 수 없으면 무승부예요.</p>
+    <details class="panel help" id="help"><summary>도움말</summary>
+      <template id="helpExtra"><p class="dock-hint">링은 옮기거나 잡을 수 없어요. 둘 수 없으면 차례를 넘겨요. 둘 다 둘 수 없으면 무승부예요.</p></template>
     </details>
   </aside>
 </div>
+<script src="../help.js"></script>
 <script>
 /* BEGIN ENGINE */
 // Triple Rings engine (DOM-free; tools/test-rings.mjs and tools/rings-arena.mjs load this block).
@@ -932,117 +916,103 @@ setInterval(() => {
 }, 1000);
 </script>
 <script>
-  const howto = (() => {
-    const help = document.getElementById('help'), hsvg = document.getElementById('howtoBoard');
-    const ns = 'http://www.w3.org/2000/svg';
-    const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
-    // mini board: 3x3 cells, each with a small, medium and large slot. slot = cell * 3 + size (0 S, 1 M, 2 L)
-    const CS = 84, CC = 78, O = 7, RAD = [10, 20, 30];
-    const cellXY = cell => [O + CC / 2 + (cell % 3) * CS, O + CC / 2 + ((cell / 3) | 0) * CS];
-    const slotXY = s => { const [x, y] = cellXY((s / 3) | 0); return [x, y, RAD[s % 3]]; };
-    // Each frame: c = caption, o = [slot, owner] rings on the board (owner 0 = 내, 1 = 상대),
-    // g = [slot, owner] dashed preview, tap = slot with a tap ring, no = slot marked as not allowed,
-    // hl = cells to glow, ln = cells of a line to mark.
-    const steps = [
-      {t:'판과 차례', x:'3×3 판의 칸마다 작은·중간·큰 자리 셋이 있어요. 2명이면 각자 크기마다 3개씩 가지고, 차례마다 내 링 하나를 빈 자리에 두고 상대와 번갈아 둬요.',
-       f:[
-         {c:'빈 판에서 시작해요', o:[]},
-         {c:'내 차례: 빈 자리 하나를 골라요', o:[], g:[14, 0]},
-         {c:'가운데 칸 큰 자리에 링이 놓였어요', o:[[14, 0]]},
-         {c:'상대도 번갈아 한 개씩 둬요', o:[[14, 0], [3, 1]]},
-         {c:'큰 링은 세 개뿐이라 네 번째는 둘 수 없어요 (✕)', o:[[14, 0], [3, 1], [2, 0], [7, 1], [20, 0], [9, 1]], no: 26}
-       ]},
-      {t:'한 칸에 세 크기', x:'내 작은·중간·큰 링이 한 칸에 모두 모이면 이겨요. 그 칸의 세 자리를 전부 내가 차지해야 해요.',
-       f:[
-         {c:'가운데 칸에 작은 링을 둬요', o:[[12, 0]]},
-         {c:'상대는 다른 칸에 둬요', o:[[12, 0], [26, 1]]},
-         {c:'가운데 칸에 중간 링을 더해요', o:[[12, 0], [26, 1], [13, 0]]},
-         {c:'상대가 또 다른 칸에 둬요', o:[[12, 0], [26, 1], [13, 0], [1, 1]]},
-         {c:'가운데 칸 큰 자리에 두면 세 크기가 모여요', o:[[12, 0], [26, 1], [13, 0], [1, 1]], g:[14, 0]},
-         {c:'한 칸에 내 세 크기가 모이면 승리!', o:[[12, 0], [26, 1], [13, 0], [1, 1], [14, 0]], hl:[4]}
-       ]},
-      {t:'한 줄에 같은 크기', x:'가로, 세로, 대각선 한 줄에 같은 크기 링 세 개를 놓으면 이겨요.',
-       f:[
-         {c:'위쪽 줄 왼쪽 칸에 큰 링', o:[[2, 0]]},
-         {c:'상대는 가운데 칸에 작은 링', o:[[2, 0], [12, 1]]},
-         {c:'같은 줄 가운데 칸에도 큰 링', o:[[2, 0], [12, 1], [5, 0]]},
-         {c:'상대가 다른 칸에 둬요', o:[[2, 0], [12, 1], [5, 0], [21, 1]]},
-         {c:'오른쪽 칸에 큰 링을 두면 한 줄 완성', o:[[2, 0], [12, 1], [5, 0], [21, 1]], g:[8, 0]},
-         {c:'같은 크기 세 개가 한 줄이면 승리!', o:[[2, 0], [12, 1], [5, 0], [21, 1], [8, 0]], ln:[0, 1, 2]}
-       ]},
-      {t:'한 줄 계단', x:'한 줄에 작은-중간-큰 순서로 놓이면 이겨요. 가운데 칸은 중간 링이어야 하고, 큰-중간-작은 순서도 같아요.',
-       f:[
-         {c:'가로 줄 왼쪽 칸에 작은 링', o:[[9, 0]]},
-         {c:'상대는 위쪽 왼쪽 칸 큰 자리에 둬요', o:[[9, 0], [2, 1]]},
-         {c:'줄 가운데 칸에 중간 링', o:[[9, 0], [2, 1], [13, 0]]},
-         {c:'상대가 또 다른 칸에 둬요', o:[[9, 0], [2, 1], [13, 0], [24, 1]]},
-         {c:'오른쪽 칸에 큰 링을 두면 계단 완성', o:[[9, 0], [2, 1], [13, 0], [24, 1]], g:[17, 0]},
-         {c:'작은-중간-큰 계단이 한 줄이면 승리!', o:[[9, 0], [2, 1], [13, 0], [24, 1], [17, 0]], ln:[3, 4, 5]}
-       ]},
-      {t:'상대 줄 막기', x:'상대가 같은 크기 링을 한 줄에 두 개 놓았다면 세 번째 자리가 위험해요. 그 자리에 내 링을 두면 막을 수 있어요.',
-       f:[
-         {c:'상대의 중간 링이 위쪽 줄에 두 개 있어요', o:[[12, 0], [1, 1], [24, 0], [4, 1]]},
-         {c:'빈 세 번째 중간 자리에 상대가 두면 이겨요', o:[[12, 0], [1, 1], [24, 0], [4, 1]], g:[7, 1]},
-         {c:'내 차례: 그 자리에 내 링을 둬요', o:[[12, 0], [1, 1], [24, 0], [4, 1]], g:[7, 0], tap:7},
-         {c:'막았어요: 상대의 줄은 완성되지 않아요', o:[[12, 0], [1, 1], [24, 0], [4, 1], [7, 0]]}
-       ]},
-      {t:'두는 법', x:'먼저 링 크기를 고르고 칸을 탭하면 미리보기가 떠요. 같은 자리를 한 번 더 탭하거나 두기 버튼을 누르면 놓여요.',
-       f:[
-         {c:'① 아래에서 링 크기를 고르세요', o:[]},
-         {c:'② 칸을 탭하면 미리보기 (흐림)', o:[], g:[14, 0], tap:14},
-         {c:'③ 같은 자리를 한 번 더 탭하거나 두기', o:[], g:[14, 0], tap:14},
-         {c:'④ 링이 놓이고 상대 차례로 넘어가요', o:[[14, 0]]}
-       ]},
-    ];
-    let step = 0, frame = 0, timer = null, playing = true;
-    const dots = document.getElementById('howtoDots');
-    steps.forEach(() => dots.appendChild(document.createElement('i')));
+  (() => {
+  // ---------- how to play: animated walkthrough on a mini 3x3 board ----------
+  // mini board: 3x3 cells, each with a small, medium and large slot. slot = cell * 3 + size (0 S, 1 M, 2 L)
+  const CS = 84, CC = 78, O = 7, RAD = [10, 20, 30];
+  const cellXY = cell => [O + CC / 2 + (cell % 3) * CS, O + CC / 2 + ((cell / 3) | 0) * CS];
+  const slotXY = s => { const [x, y] = cellXY((s / 3) | 0); return [x, y, RAD[s % 3]]; };
+  // Each frame: c = caption, o = [slot, owner] rings on the board (owner 0 = 내, 1 = 상대),
+  // g = [slot, owner] dashed preview, tap = slot with a tap ring, no = slot marked as not allowed,
+  // hl = cells to glow, ln = cells of a line to mark.
+  const steps = [
+    {t:'판과 차례', x:'3×3 판의 칸마다 작은·중간·큰 자리 셋이 있어요. 2명이면 각자 크기마다 3개씩 가지고, 차례마다 내 링 하나를 빈 자리에 두고 상대와 번갈아 둬요.',
+     f:[
+       {c:'빈 판에서 시작해요', o:[]},
+       {c:'내 차례: 빈 자리 하나를 골라요', o:[], g:[14, 0]},
+       {c:'가운데 칸 큰 자리에 링이 놓였어요', o:[[14, 0]]},
+       {c:'상대도 번갈아 한 개씩 둬요', o:[[14, 0], [3, 1]]},
+       {c:'큰 링은 세 개뿐이라 네 번째는 둘 수 없어요 (✕)', o:[[14, 0], [3, 1], [2, 0], [7, 1], [20, 0], [9, 1]], no: 26}
+     ]},
+    {t:'한 칸에 세 크기', x:'내 작은·중간·큰 링이 한 칸에 모두 모이면 이겨요. 그 칸의 세 자리를 전부 내가 차지해야 해요.',
+     f:[
+       {c:'가운데 칸에 작은 링을 둬요', o:[[12, 0]]},
+       {c:'상대는 다른 칸에 둬요', o:[[12, 0], [26, 1]]},
+       {c:'가운데 칸에 중간 링을 더해요', o:[[12, 0], [26, 1], [13, 0]]},
+       {c:'상대가 또 다른 칸에 둬요', o:[[12, 0], [26, 1], [13, 0], [1, 1]]},
+       {c:'가운데 칸 큰 자리에 두면 세 크기가 모여요', o:[[12, 0], [26, 1], [13, 0], [1, 1]], g:[14, 0]},
+       {c:'한 칸에 내 세 크기가 모이면 승리!', o:[[12, 0], [26, 1], [13, 0], [1, 1], [14, 0]], hl:[4]}
+     ]},
+    {t:'한 줄에 같은 크기', x:'가로, 세로, 대각선 한 줄에 같은 크기 링 세 개를 놓으면 이겨요.',
+     f:[
+       {c:'위쪽 줄 왼쪽 칸에 큰 링', o:[[2, 0]]},
+       {c:'상대는 가운데 칸에 작은 링', o:[[2, 0], [12, 1]]},
+       {c:'같은 줄 가운데 칸에도 큰 링', o:[[2, 0], [12, 1], [5, 0]]},
+       {c:'상대가 다른 칸에 둬요', o:[[2, 0], [12, 1], [5, 0], [21, 1]]},
+       {c:'오른쪽 칸에 큰 링을 두면 한 줄 완성', o:[[2, 0], [12, 1], [5, 0], [21, 1]], g:[8, 0]},
+       {c:'같은 크기 세 개가 한 줄이면 승리!', o:[[2, 0], [12, 1], [5, 0], [21, 1], [8, 0]], ln:[0, 1, 2]}
+     ]},
+    {t:'한 줄 계단', x:'한 줄에 작은-중간-큰 순서로 놓이면 이겨요. 가운데 칸은 중간 링이어야 하고, 큰-중간-작은 순서도 같아요.',
+     f:[
+       {c:'가로 줄 왼쪽 칸에 작은 링', o:[[9, 0]]},
+       {c:'상대는 위쪽 왼쪽 칸 큰 자리에 둬요', o:[[9, 0], [2, 1]]},
+       {c:'줄 가운데 칸에 중간 링', o:[[9, 0], [2, 1], [13, 0]]},
+       {c:'상대가 또 다른 칸에 둬요', o:[[9, 0], [2, 1], [13, 0], [24, 1]]},
+       {c:'오른쪽 칸에 큰 링을 두면 계단 완성', o:[[9, 0], [2, 1], [13, 0], [24, 1]], g:[17, 0]},
+       {c:'작은-중간-큰 계단이 한 줄이면 승리!', o:[[9, 0], [2, 1], [13, 0], [24, 1], [17, 0]], ln:[3, 4, 5]}
+     ]},
+    {t:'상대 줄 막기', x:'상대가 같은 크기 링을 한 줄에 두 개 놓았다면 세 번째 자리가 위험해요. 그 자리에 내 링을 두면 막을 수 있어요.',
+     f:[
+       {c:'상대의 중간 링이 위쪽 줄에 두 개 있어요', o:[[12, 0], [1, 1], [24, 0], [4, 1]]},
+       {c:'빈 세 번째 중간 자리에 상대가 두면 이겨요', o:[[12, 0], [1, 1], [24, 0], [4, 1]], g:[7, 1]},
+       {c:'내 차례: 그 자리에 내 링을 둬요', o:[[12, 0], [1, 1], [24, 0], [4, 1]], g:[7, 0], tap:7},
+       {c:'막았어요: 상대의 줄은 완성되지 않아요', o:[[12, 0], [1, 1], [24, 0], [4, 1], [7, 0]]}
+     ]},
+    {t:'두는 법', x:'먼저 링 크기를 고르고 칸을 탭하면 미리보기가 떠요. 같은 자리를 한 번 더 탭하거나 두기 버튼을 누르면 놓여요.',
+     f:[
+       {c:'① 아래에서 링 크기를 고르세요', o:[]},
+       {c:'② 칸을 탭하면 미리보기 (흐림)', o:[], g:[14, 0], tap:14},
+       {c:'③ 같은 자리를 한 번 더 탭하거나 두기', o:[], g:[14, 0], tap:14},
+       {c:'④ 링이 놓이고 상대 차례로 넘어가요', o:[[14, 0]]}
+     ]},
+  ];
 
-    function draw(){
-      const fs = steps[step].f, fr = fs[frame], prev = frame ? fs[frame - 1].o : [];
-      document.getElementById('howtoCap').textContent = fr.c || '';
-      hsvg.textContent = '';
-      for (let c = 0; c < 9; c++) { const [x, y] = cellXY(c); el('rect', {x: x - CC / 2, y: y - CC / 2, width: CC, height: CC, rx: 10, class: 'tile'}); }
-      for (const c of fr.hl || []) { const [x, y] = cellXY(c); el('rect', {x: x - CC / 2, y: y - CC / 2, width: CC, height: CC, rx: 10, class: 'glow'}); }
-      for (let s = 0; s < 27; s++) { const [x, y, r] = slotXY(s); el('circle', {cx: x, cy: y, r, class: 'slot'}); }
-      if (fr.ln) { const [x1, y1] = cellXY(fr.ln[0]), [x2, y2] = cellXY(fr.ln[2]); el('line', {x1, y1, x2, y2, class: 'winline'}); }
-      for (const [s, p] of fr.o) {
-        const [x, y, r] = slotXY(s), isNew = !prev.some(([q, w]) => q === s && w === p);
-        el('circle', {cx: x, cy: y, r, class: 'hr p' + p + (isNew ? ' hnew' : '')});
-      }
-      if (fr.g) { const [x, y, r] = slotXY(fr.g[0]); el('circle', {cx: x, cy: y, r, class: 'hg p' + fr.g[1]}); }
-      if (fr.tap !== undefined) { const [x, y, r] = slotXY(fr.tap); el('circle', {cx: x, cy: y, r: r + 8, class: 'ht'}); }
-      if (fr.no !== undefined) {
-        const [x, y] = slotXY(fr.no), d = 7;
-        el('path', {d: `M${x - d} ${y - d}L${x + d} ${y + d}M${x + d} ${y - d}L${x - d} ${y + d}`, class: 'hx'});
-      }
+  // one frame into the shared stage (GameHelp clears the svg first); prev = the frame shown before, for the pop-in of new rings
+  function drawFrame(svg, fr, prev) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const el = (tag, a, parent = svg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+    const prevO = prev ? prev.o : [];
+    for (let c = 0; c < 9; c++) { const [x, y] = cellXY(c); el('rect', {x: x - CC / 2, y: y - CC / 2, width: CC, height: CC, rx: 10, class: 'tile'}); }
+    for (const c of fr.hl || []) { const [x, y] = cellXY(c); el('rect', {x: x - CC / 2, y: y - CC / 2, width: CC, height: CC, rx: 10, class: 'glow'}); }
+    for (let s = 0; s < 27; s++) { const [x, y, r] = slotXY(s); el('circle', {cx: x, cy: y, r, class: 'slot'}); }
+    if (fr.ln) { const [x1, y1] = cellXY(fr.ln[0]), [x2, y2] = cellXY(fr.ln[2]); el('line', {x1, y1, x2, y2, class: 'winline'}); }
+    for (const [s, p] of fr.o) {
+      const [x, y, r] = slotXY(s), isNew = !prevO.some(([q, w]) => q === s && w === p);
+      el('circle', {cx: x, cy: y, r, class: 'hr p' + p + (isNew ? ' hnew' : '')});
     }
-    function show(){
-      const st = steps[step];
-      document.getElementById('howtoStep').textContent = `${step + 1} / ${steps.length}`;
-      document.getElementById('howtoTitle').textContent = st.t;
-      document.getElementById('howtoText').textContent = st.x;
-      [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
-      document.getElementById('howtoPrev').disabled = step === 0;
-      document.getElementById('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
-      frame = 0; draw(); arm();
+    if (fr.g) { const [x, y, r] = slotXY(fr.g[0]); el('circle', {cx: x, cy: y, r, class: 'hg p' + fr.g[1]}); }
+    if (fr.tap !== undefined) { const [x, y, r] = slotXY(fr.tap); el('circle', {cx: x, cy: y, r: r + 8, class: 'ht'}); }
+    if (fr.no !== undefined) {
+      const [x, y] = slotXY(fr.no), d = 7;
+      el('path', {d: `M${x - d} ${y - d}L${x + d} ${y + d}M${x + d} ${y - d}L${x - d} ${y + d}`, class: 'hx'});
     }
-    function go(){ frame = (frame + 1) % steps[step].f.length; draw(); }
-    function arm(){
-      clearInterval(timer); timer = null;
-      if (playing) timer = setInterval(go, 1600);
-      document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
-    }
-    document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-    // a tap on the mini board steps one frame and pauses, so each frame can be read
-    hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-    // the animation runs only while the 게임 방법 panel is open
-    help.addEventListener('toggle', () => {
-      if (help.open) { step = 0; show(); return; }
-      clearInterval(timer); timer = null;
-    });
-    document.getElementById('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
-    document.getElementById('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; });
+  }
+  GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '오트리오 · 게임 방법',
+    main: '3×3 판의 칸마다 작은·중간·큰 링 자리가 있어요. 내 링을 빈 자리에 번갈아 두어, 한 칸이나 한 줄을 먼저 완성하면 이겨요.',
+    controls: [
+      {k:'두기', v:': 링 트레이에서 크기를 고르고 칸을 탭하면 미리보기가 떠요. 같은 자리를 다시 탭하거나 두기 버튼을 누르면 놓여요.'},
+      {k:'취소', v:': 미리보기를 취소해요.'},
+      {k:'무르기 · 새 게임 · 힌트', v:': 한 수 되돌리거나 새로 시작해요. 힌트는 추천 수를 보여줘요.'},
+      {k:'인원 · 난이도', v:': 시작 전에 2~4명과 AI 난이도를 고를 수 있어요.'},
+      {k:'기록 다시 보기', v:': 처음·이전·다음·끝 버튼으로 지난 판을 한 수씩 볼 수 있어요.'},
+    ],
+    extra: document.getElementById('helpExtra'),
+    steps,
+    view: '0 0 260 260',
+    draw: drawFrame,
+  });
   })();
 </script>
 </body>

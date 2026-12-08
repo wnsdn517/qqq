@@ -112,20 +112,9 @@ body.dual .status:not(.ask):not(.result) { display: none; }
 #againRow > .lbl { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m17 2.5 4 4-4 4M3 11.5v-1.5a3.5 3.5 0 0 1 3.500-3.500H21M7 21.500l-4-4 4-4M21 12.500v1.500a3.500 3.500 0 0 1-3.500 3.500H3' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 #rotateBtn[hidden] { display: none !important; }
 
-/* how to play: animated walkthrough on a mini 8x8 sea (same structure as quoridor/gomoku) */
-.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
-.howto svg { display: block; width: 100%; max-width: 260px; height: auto; margin: 0 auto; border-radius: 12px; cursor: pointer; }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
-.howto .hnew { transform-box: fill-box; transform-origin: center; animation: hPut .3s ease-out; }
+.gh-stage .hnew { transform-box: fill-box; transform-origin: center; animation: hPut .3s ease-out; }
 @keyframes hPut { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .howto .hnew, .hit.live, #boardWrap.swapin, .ship.newsunk, body[data-mover] .caps::before { animation: none; } #boardWrap { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .gh-stage .hnew, .hit.live, #boardWrap.swapin, .ship.newsunk, body[data-mover] .caps::before { animation: none; } #boardWrap { transition: none; } }
 /* phone: 44px tap targets (common.css keeps 36-40px controls); no overflow at 360px */
 @media (max-width: 560px) {
   .logo { width: 44px; height: 44px; }
@@ -205,15 +194,7 @@ body.dual .status:not(.ask):not(.result) { display: none; }
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 6</b></div>
-        <svg id="howtoBoard" viewBox="0 0 268 268" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
-        <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
-      </div>
-    </details>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
   </aside>
 </div>
 
@@ -350,6 +331,7 @@ function ENGINE() {
   return { CONF, cells, canPlace, validFleet, randomFleet, newMatch, fire, viewOf, aiPick };
 }
 </script>
+<script src="../help.js"></script>
 <script>
 // ---------- app ----------
 const E = ENGINE();
@@ -992,14 +974,12 @@ addEventListener('keydown', e => {
 addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
 
 // ---------- how to play: animated walkthrough on a mini 8x8 sea (same structure as quoridor/gomoku) ----------
+// ---------- how to play: animated walkthrough on a mini 8x8 sea ----------
 // the rules shown follow ENGINE above: ships straight, no overlap, inside the sea; a miss passes the turn;
 // a hit (sunk included) gives the same player one more shot when 명중하면 한 번 더 is on; a cell is fired at once.
 const howto = (() => {
   const N = 8, C = 28, G = 4, S = C + G, O = 8, W = O + (N - 1) * S + C + O;
-  const help = document.getElementById('help'), hsvg = document.getElementById('howtoBoard');
-  const dots = document.getElementById('howtoDots');
   const cx = c => O + c * S + C / 2, cy = r => O + r * S + C / 2;
-  const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
   // example fleet, [row, col, length, horizontal (1) or vertical (0)]; drawn only in the illustrations
   const FLEET = [[0, 0, 4, 1], [2, 0, 3, 1], [0, 5, 3, 0], [5, 1, 2, 1], [4, 6, 2, 0]];
   // each frame: c = caption; s = fleet indexes on the sea; sk = sunk fleet indexes (drawn revealed, cells crossed);
@@ -1033,29 +1013,27 @@ const howto = (() => {
         {c:'방향키로 조준 칸을 옮겨요', aim:[3, 5], m:[[3, 4]]},
         {c:'Enter를 누르면 그 칸을 쏴요', tap:[3, 5], m:[[3, 4], [3, 5]]}]},
   ];
-  let step = 0, frame = 0, timer = null, playing = true;
-  steps.forEach(() => dots.appendChild(document.createElement('i')));
 
   const marks = fr => new Set([...(fr.h || []).map(([r, c]) => 'h' + r + ',' + c), ...(fr.m || []).map(([r, c]) => 'm' + r + ',' + c)]);
   // things that were not on the previous frame pop in (class hnew); the rest stay still
   const fresh = has => has ? '' : ' hnew';
-  function shipG(sh, cls) {
-    const [r, c, len, h] = sh, x = O + c * S + 3, y = O + r * S + 3;
-    const w = h ? (len - 1) * S + C - 6 : C - 6, hh = h ? C - 6 : (len - 1) * S + C - 6;
-    const g = el('g', { class: 'ship ' + cls });
-    el('rect', { class: 'hull', x, y, width: w, height: hh, rx: 9 }, g);
-    return g;
-  }
-  function hitX(r, c) {
-    const x = cx(c), y = cy(r), d = C * 0.2;
-    el('path', { class: 'hit-x', d: `M${x - d} ${y - d}L${x + d} ${y + d}M${x + d} ${y - d}L${x - d} ${y + d}` });
-  }
 
-  function draw(st, i){
-    const fr = st.f[i], prev = i ? st.f[i - 1] : {};
+  // one frame into the shared stage (GameHelp clears the svg first)
+  function drawFrame(svg, fr, prev, NS) {
+    const el = (tag, a, parent = svg) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+    const shipG = (sh, cls) => {
+      const [r, c, len, h] = sh, x = O + c * S + 3, y = O + r * S + 3;
+      const w = h ? (len - 1) * S + C - 6 : C - 6, hh = h ? C - 6 : (len - 1) * S + C - 6;
+      const g = el('g', { class: 'ship ' + cls });
+      el('rect', { class: 'hull', x, y, width: w, height: hh, rx: 9 }, g);
+      return g;
+    };
+    const hitX = (r, c) => {
+      const x = cx(c), y = cy(r), d = C * 0.2;
+      el('path', { class: 'hit-x', d: `M${x - d} ${y - d}L${x + d} ${y + d}M${x + d} ${y - d}L${x - d} ${y + d}` });
+    };
+    prev = prev || {};
     const pm = marks(prev), pS = new Set(prev.s || []), pK = new Set(prev.sk || []);
-    document.getElementById('howtoCap').textContent = fr.c || '';
-    hsvg.textContent = '';
     el('rect', { x: 0, y: 0, width: W, height: W, rx: 14, class: 'sea' });
     for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) el('rect', { x: O + c * S, y: O + r * S, width: C, height: C, rx: 6, class: 'wc' + ((r + c) % 2 ? ' alt' : '') });
     for (const k of fr.s || []) shipG(FLEET[k], fresh(pS.has(k)));
@@ -1088,38 +1066,22 @@ const howto = (() => {
       el('circle', { cx: x, cy: y, r: 11, fill: 'var(--surface)', stroke: 'var(--danger)', 'stroke-width': 2.4 });
       el('path', { d: `M${x - 5} ${y - 5}L${x + 5} ${y + 5}M${x + 5} ${y - 5}L${x - 5} ${y + 5}`, stroke: 'var(--danger)', 'stroke-width': 2.6, 'stroke-linecap': 'round' }); }
   }
-  function show(){
-    const st = steps[step];
-    document.getElementById('howtoStep').textContent = `${step + 1} / ${steps.length}`;
-    document.getElementById('howtoTitle').textContent = st.t;
-    document.getElementById('howtoText').textContent = st.x;
-    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
-    document.getElementById('howtoPrev').disabled = step === 0;
-    document.getElementById('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
-    frame = 0; draw(st, 0); arm();
-  }
-  function go(){
-    const st = steps[step];
-    frame = (frame + 1) % st.f.length;
-    draw(st, frame);
-  }
-  function arm(){
-    clearInterval(timer); timer = null;
-    if (playing) timer = setInterval(go, 1600);
-    document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
-  }
-  document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-  // a tap on the mini board steps one frame and pauses, so each frame can be read
-  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-  // the walkthrough runs only while the 게임 방법 panel is open
-  help.addEventListener('toggle', () => {
-    if (help.open) { step = 0; show(); return; }
-    clearInterval(timer); timer = null; try { localStorage.setItem('qqq-howto-seen', '1'); } catch (e) {}
+
+  return GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '배틀쉽 · 게임 방법',
+    main: '상대 바다에 번갈아 포격해 배를 모두 격침하면 이겨요. 내 배는 바다 안에 겹치지 않게 놓아요.',
+    controls: [
+      {k:'배 놓기', v:': 배를 끌어 놓거나, 눌러서 고른 뒤 칸을 눌러요. 돌리기 버튼으로 가로·세로를 바꿔요.'},
+      {k:'배치', v:': 무작위 배치, 모두 빼기, 배치 완료 버튼을 써요.'},
+      {k:'포격', v:': 상대 바다의 칸을 누르면 바로 쏴요.'},
+      {k:'키보드', v:': 바다에 포커스를 두고 방향키로 조준 칸을 옮긴 뒤 Enter로 쏴요.'},
+      {k:'새 게임', v:': 언제든 새 게임으로 다시 시작해요.'},
+    ],
+    steps,
+    view: '0 0 ' + W + ' ' + W,
+    draw: drawFrame,
   });
-  document.getElementById('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
-  document.getElementById('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; });
-  let seen = false; try { seen = !!localStorage.getItem('qqq-howto-seen'); } catch (e) {}
-  return { help, firstVisit: !seen };
 })();
 
 syncControls();

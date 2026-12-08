@@ -86,17 +86,7 @@
 @media (max-width: 340px) { .rule { grid-template-columns: 1fr; } .rule svg { max-width: 200px; } }
 .hcell { fill: var(--wood); stroke: var(--wood-line); stroke-width: 1; }
 .hc-red, .hs-red { fill: #e0474f; } .hc-blue, .hs-blue { fill: #2f6fe0; }
-/* how to play: short looping animations on a 5x5 mini board */
-#howtoBoard { cursor: pointer; display: block; width: 100%; max-width: 300px; height: auto; margin: 0 auto; background: var(--surface-2); border-radius: var(--r-lg); }
-.howto { display: grid; gap: 10px; padding: 4px 0 8px; }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
+#help [data-gh="svg"] { background: var(--surface-2); border-radius: var(--r-lg); }
 </style>
 </head>
 <body class="setup" style="--vt-icon: icon-hex; --vt-title: title-hex">
@@ -149,18 +139,11 @@
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 5</b></div>
-        <svg id="howtoBoard" viewBox="0 0 284 190" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
-        <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
-      </div>
-    </details>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
   </aside>
 </div>
 
+<script src="../help.js"></script>
 <script>
 // ---------- engine (also runs inside the worker) ----------
 function ENGINE() {
@@ -716,14 +699,11 @@ addEventListener('keydown', e => {
 });
 addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
 
-  // ---------- how to play: short looping animations on a 5x5 mini board ----------
+  // ---------- how to play: the shared 도움말 panel (help.js) with a 5x5 mini board ----------
   (() => {
     const N = 5, R = 18, HW = R * Math.sqrt(3), RC = R - 1.5, OX = 36, OY = 18;
     const X = (r, c) => OX + (c + r / 2) * HW + HW / 2, Y = r => OY + 1.5 * R * r + R;
     const SIDES = [[-1, 0, 5], [-1, 1, 0], [0, -1, 4], [0, 1, 1], [1, -1, 3], [1, 0, 2]];   // as on the main board
-    const help = document.getElementById('help'), hsvg = document.getElementById('howtoBoard');
-    const ns = 'http://www.w3.org/2000/svg';
-    const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
     const vtx = (x, y, rad, i) => { const a = (-90 + 60 * i) * Math.PI / 180; return [x + rad * Math.cos(a), y + rad * Math.sin(a)]; };
     const pts = (r, c) => { let s = ''; for (let i = 0; i < 6; i++) { const [px, py] = vtx(X(r, c), Y(r), RC, i); s += px.toFixed(2) + ',' + py.toFixed(2) + ' '; } return s; };
     // Each frame: r / b = red / blue stones, last = newest stone, g = [row, col, colour] preview,
@@ -754,66 +734,46 @@ addEventListener('hashchange', () => { if (!openFromHash() && view && view.repla
           {c:'대칭 칸에 파랑 돌이 놓였어요', b:[[3,1]], last:[3,1]},
           {c:'스왑 후에는 빨강이 다음 수를 둬요', b:[[3,1]]}]},
     ];
-    let step = 0, frame = 0, timer = null, playing = true;
-    const dots = document.getElementById('howtoDots');
-    steps.forEach(() => dots.appendChild(document.createElement('i')));
-
-    function draw(){
-      const st = steps[step], fr = st.f[frame];
-      document.getElementById('howtoCap').textContent = fr.c || '';
-      hsvg.textContent = '';
-      for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) el('polygon', {points: pts(r, c), class: 'cell'});
-      for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) for (const [dr, dc, k] of SIDES) {
-        const nr = r + dr, nc = c + dc;
-        if (nr >= 0 && nr < N && nc >= 0 && nc < N) continue;
-        const [x1, y1] = vtx(X(r, c), Y(r), RC, k), [x2, y2] = vtx(X(r, c), Y(r), RC, (k + 1) % 6);
-        el('line', {x1: x1.toFixed(2), y1: y1.toFixed(2), x2: x2.toFixed(2), y2: y2.toFixed(2), class: 'edge ' + (nr < 0 || nr >= N ? 'edge-r' : 'edge-b')});
-      }
-      const won = new Set((fr.win || []).map(([r, c]) => r * N + c));
-      const last = fr.last ? fr.last[0] * N + fr.last[1] : -1;
-      const stone = ([r, c], cls) => { const s = r * N + c; el('polygon', {points: pts(r, c), class: 'st ' + cls + (won.has(s) ? ' won' : '') + (s === last ? ' put' : '')}); };
-      for (const p of fr.r || []) stone(p, 'r-fill');
-      for (const p of fr.b || []) stone(p, 'b-fill');
-      if (fr.last) el('circle', {cx: X(...fr.last), cy: Y(fr.last[0]), r: 4, class: 'last'});
-      if (fr.g) el('polygon', {points: pts(fr.g[0], fr.g[1]), class: 'ghost ' + (fr.g[2] === 'b' ? 'b-fill' : 'r-fill')});
-      if (fr.mir) { const [a, b] = fr.mir; el('path', {d: `M${X(a[0], a[1])} ${Y(a[0])}L${X(b[0], b[1])} ${Y(b[0])}`, class: 'ha'}); }
-      if (fr.tap) { const x = X(fr.tap[0], fr.tap[1]), y = Y(fr.tap[0]);
-        el('circle', {cx: x, cy: y, r: 13, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5, opacity: .7});
-        el('circle', {cx: x, cy: y, r: 4, fill: 'var(--ink)', opacity: .7}); }
-      if (fr.no) { const x = X(fr.no[0], fr.no[1]), y = Y(fr.no[0]);
-        el('circle', {cx: x, cy: y, r: 12, fill: 'var(--surface)', stroke: 'var(--p2)', 'stroke-width': 3});
-        el('path', {d: `M${x - 5} ${y - 5}L${x + 5} ${y + 5}M${x + 5} ${y - 5}L${x - 5} ${y + 5}`, stroke: 'var(--p2)', 'stroke-width': 3, 'stroke-linecap': 'round'}); }
-      if (fr.dist) {
-        el('circle', {cx: 96, cy: 182, r: 6, class: 'r-fill'}); el('text', {x: 112, y: 182, class: 'ht'}).textContent = fr.dist[0];
-        el('circle', {cx: 150, cy: 182, r: 6, class: 'b-fill'}); el('text', {x: 166, y: 182, class: 'ht'}).textContent = fr.dist[1];
-      }
-    }
-    function show(){
-      const st = steps[step];
-      document.getElementById('howtoStep').textContent = `${step + 1} / ${steps.length}`;
-      document.getElementById('howtoTitle').textContent = st.t;
-      document.getElementById('howtoText').textContent = st.x;
-      [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
-      document.getElementById('howtoPrev').disabled = step === 0;
-      document.getElementById('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
-      frame = 0; draw(); arm();
-    }
-    function go(){ frame = (frame + 1) % steps[step].f.length; draw(); }
-    function arm(){
-      clearInterval(timer); timer = null;
-      if (playing) timer = setInterval(go, 1600);
-      document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
-    }
-    document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-    // a tap on the mini board steps one frame and pauses, so each frame can be read
-    hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-    // the carousel runs only while the 게임 방법 panel is open
-    help.addEventListener('toggle', () => {
-      if (help.open) { step = 0; show(); return; }
-      clearInterval(timer); timer = null;
+    GameHelp.mount({
+      details: document.getElementById('help'),
+      title: '헥스 · 게임 방법',
+      main: '빨강은 위·아래 줄을, 파랑은 왼쪽·오른쪽 줄을 자기 돌로 먼저 이으면 이겨요. 무승부는 없어요.',
+      controls: [
+        {k: '두기', v: ': 빈 칸을 누르면 돌이 놓여요. 마우스는 바로 놓이고, 터치하면 반투명 돌이 먼저 보여요. 같은 칸을 다시 누르거나 "착수"를 누르면 확정돼요.'},
+        {k: '무르기 · 새 게임', v: ': 한 수 되돌리거나 새 판을 시작해요.'},
+        {k: '설정', v: ': AI 대전 또는 둘이서를 고르고, 난이도·내 돌·스왑 규칙을 정한 뒤 시작을 눌러요.'},
+      ],
+      steps,
+      view: '0 0 284 190',
+      draw(hsvg, fr, prev, ns) {
+        const el = (tag, a) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); hsvg.appendChild(e); return e; };
+        for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) el('polygon', {points: pts(r, c), class: 'cell'});
+        for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) for (const [dr, dc, k] of SIDES) {
+          const nr = r + dr, nc = c + dc;
+          if (nr >= 0 && nr < N && nc >= 0 && nc < N) continue;
+          const [x1, y1] = vtx(X(r, c), Y(r), RC, k), [x2, y2] = vtx(X(r, c), Y(r), RC, (k + 1) % 6);
+          el('line', {x1: x1.toFixed(2), y1: y1.toFixed(2), x2: x2.toFixed(2), y2: y2.toFixed(2), class: 'edge ' + (nr < 0 || nr >= N ? 'edge-r' : 'edge-b')});
+        }
+        const won = new Set((fr.win || []).map(([r, c]) => r * N + c));
+        const last = fr.last ? fr.last[0] * N + fr.last[1] : -1;
+        const stone = ([r, c], cls) => { const s = r * N + c; el('polygon', {points: pts(r, c), class: 'st ' + cls + (won.has(s) ? ' won' : '') + (s === last ? ' put' : '')}); };
+        for (const p of fr.r || []) stone(p, 'r-fill');
+        for (const p of fr.b || []) stone(p, 'b-fill');
+        if (fr.last) el('circle', {cx: X(...fr.last), cy: Y(fr.last[0]), r: 4, class: 'last'});
+        if (fr.g) el('polygon', {points: pts(fr.g[0], fr.g[1]), class: 'ghost ' + (fr.g[2] === 'b' ? 'b-fill' : 'r-fill')});
+        if (fr.mir) { const [a, b] = fr.mir; el('path', {d: `M${X(a[0], a[1])} ${Y(a[0])}L${X(b[0], b[1])} ${Y(b[0])}`, class: 'ha'}); }
+        if (fr.tap) { const x = X(fr.tap[0], fr.tap[1]), y = Y(fr.tap[0]);
+          el('circle', {cx: x, cy: y, r: 13, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5, opacity: .7});
+          el('circle', {cx: x, cy: y, r: 4, fill: 'var(--ink)', opacity: .7}); }
+        if (fr.no) { const x = X(fr.no[0], fr.no[1]), y = Y(fr.no[0]);
+          el('circle', {cx: x, cy: y, r: 12, fill: 'var(--surface)', stroke: 'var(--p2)', 'stroke-width': 3});
+          el('path', {d: `M${x - 5} ${y - 5}L${x + 5} ${y + 5}M${x + 5} ${y - 5}L${x - 5} ${y + 5}`, stroke: 'var(--p2)', 'stroke-width': 3, 'stroke-linecap': 'round'}); }
+        if (fr.dist) {
+          el('circle', {cx: 96, cy: 182, r: 6, class: 'r-fill'}); el('text', {x: 112, y: 182, class: 'ht'}).textContent = fr.dist[0];
+          el('circle', {cx: 150, cy: 182, r: 6, class: 'b-fill'}); el('text', {x: 166, y: 182, class: 'ht'}).textContent = fr.dist[1];
+        }
+      },
     });
-    document.getElementById('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
-    document.getElementById('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; });
   })();
 
 if (mode === 'online') mode = 'ai';

@@ -30,18 +30,8 @@
 .lastline { stroke: var(--p2); stroke-width: 2; stroke-linecap: round; }
 .winring { fill: none; stroke: var(--p1); stroke-width: 3.5; }
 @keyframes fadeIn { from { opacity: 0; } }
-.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
-#howtoBoard { display: block; width: 100%; max-width: 260px; height: auto; margin: 0 auto; border-radius: 12px; cursor: pointer; }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
-.howto .hp { transition: transform .45s ease; }
-@media (prefers-reduced-motion: reduce) { .howto .hp { transition: none; } }
+.help .hp { transition: transform .45s ease; }
+@media (prefers-reduced-motion: reduce) { .help .hp { transition: none; } }
 @media (max-width: 480px){ /* touch targets >= 44px on phones (common.css is shared, so override here) */
 .hbtn, .tabs [role=tab], .seg button, .btn, .logo { min-height: 44px; min-width: 44px; }
 .logo { display: inline-flex; align-items: center; justify-content: center; }
@@ -97,18 +87,11 @@
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 5</b></div>
-        <svg id="howtoBoard" viewBox="0 0 240 240" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
-        <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
-      </div>
-    </details>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
   </aside>
 </div>
 
+<script src="../help.js"></script>
 <script>
 // ---------- engine (also runs inside the worker) ----------
 // ENGINE-BEGIN
@@ -972,9 +955,7 @@ addEventListener('hashchange', () => { if (!openFromHash() && view && view.repla
 // tap = tapped square; x = squares marked as not allowed; win = colour whose stones are ringed.
 // Every mv and x below was checked against ENGINE targets when the walkthrough was written.
 const howto = (() => {
-  const SZ = 8, S = 30, RAD = 11, NS = 'http://www.w3.org/2000/svg';
-  const help = document.getElementById('help'), hsvg = document.getElementById('howtoBoard'), dots = document.getElementById('howtoDots');
-  const hel = (tag, a, parent = hsvg) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+  const SZ = 8, S = 30, RAD = 11;
   const cx = c => c * S + S / 2, cy = r => r * S + S / 2;
   const START = [];   // newBoard(): black on the top and bottom rows, white on the left and right columns
   for (let c = 1; c <= 6; c++) START.push([0, c, 1], [7, c, 1]);
@@ -1010,8 +991,6 @@ const howto = (() => {
        {c: '(3,3)을 탭', sel: [5, 1], d: 1, tap: [3, 3]},
        {c: '두 돌이 이어져 흑 승리', mv: [5, 1, 3, 3], win: 1}]},
   ];
-  let step = 0, frame = 0, timer = null, playing = true;
-  steps.forEach(() => dots.appendChild(document.createElement('i')));
 
   // the board after frames 0..k of a step; a stone keeps its identity, and the stone that moved on frame k
   // remembers its old square (pr, pc) so draw() can glide it
@@ -1029,73 +1008,61 @@ const howto = (() => {
     }
     return {st, last};
   }
+  // the module hands draw() one frame at a time, so each frame carries the board it shows
+  const frames = steps.map(s => ({...s, f: s.f.map((fr, k) => ({...fr, ...stateAt(s, k)}))}));
 
-  function draw() {
-    const s = steps[step], fr = s.f[frame], {st, last} = stateAt(s, frame);
-    document.getElementById('howtoCap').textContent = fr.c || '';
-    hsvg.textContent = '';
-    for (let r = 0; r < SZ; r++) for (let c = 0; c < SZ; c++) hel('rect', {x: c * S, y: r * S, width: S, height: S, class: ((r + c) & 1) ? 'sq-b' : 'sq-a'});
-    hel('rect', {x: 1, y: 1, width: SZ * S - 2, height: SZ * S - 2, rx: 6, class: 'frame'});
-    if (last) {
-      for (const [r, c] of [[last[0], last[1]], [last[2], last[3]]]) hel('rect', {x: c * S + 3, y: r * S + 3, width: S - 6, height: S - 6, rx: 5, class: 'lastsq'});
-      hel('line', {x1: cx(last[1]), y1: cy(last[0]), x2: cx(last[3]), y2: cy(last[2]), class: 'lastline'});
-    }
-    // each stone is a group so a move can glide: drawn on its old square first, moved on the next tick
-    const glide = [];
-    for (const q of st) {
-      const g = hel('g', {class: 'hp'});
-      const moved = frame > 0 && q.pr != null;
-      const from = moved ? [q.pr, q.pc] : [q.r, q.c];
-      g.style.transform = `translate(${cx(from[1])}px,${cy(from[0])}px)`;
-      hel('circle', {cx: 0, cy: 1.5, r: RAD, class: 'shade'}, g);
-      hel('circle', {cx: 0, cy: 0, r: RAD, class: 'disc ' + (q.p === 1 ? 'b' : 'w')}, g);
-      if (moved) glide.push([g, q]);
-    }
-    if (glide.length) { hsvg.getBoundingClientRect(); for (const [g, q] of glide) g.style.transform = `translate(${cx(q.c)}px,${cy(q.r)}px)`; }
-    if (fr.win) for (const q of st) if (q.p === fr.win) hel('circle', {cx: cx(q.c), cy: cy(q.r), r: RAD + 3, class: 'winring'});
-    if (fr.sel) hel('rect', {x: fr.sel[1] * S + 2, y: fr.sel[0] * S + 2, width: S - 4, height: S - 4, rx: 5, class: 'sel', style: 'stroke-width:2.5'});
-    if (fr.sel && fr.d) {
-      const bd = new Int8Array(64);
-      for (const q of st) bd[q.r * 8 + q.c] = q.p;
-      const from = fr.sel[0] * 8 + fr.sel[1];
-      for (const t of E.targets(bd, from, bd[from])) {
-        const x = cx(t & 7), y = cy(t >> 3);
-        if (bd[t]) hel('circle', {cx: x, cy: y, r: RAD + 2.5, class: 'capring', style: 'stroke-width:2.5'});
-        else hel('circle', {cx: x, cy: y, r: 5, class: 'dot'});
+  return GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '라인스 오브 액션 · 게임 방법',
+    main: '내 돌을 모두 한 덩어리로 먼저 이으면 이겨요. 차례마다 돌 하나를 가로·세로·대각선으로 움직이고, 상대 돌이 있는 칸은 잡아요.',
+    controls: [
+      {k:'돌 고르기', v:': 내 돌을 탭하면 움직일 수 있는 칸이 점으로 표시돼요.'},
+      {k:'돌 옮기기', v:': 점이 찍힌 칸을 탭하면 그 칸으로 옮겨요. 상대 돌이 있으면 잡아요.'},
+      {k:'무르기 · 새 게임', v:': 아래 버튼으로 한 수 되돌리거나 새로 시작해요.'},
+      {k:'설정', v:': 난이도와 내 돌(흑 먼저, 백 나중)을 고른 뒤 시작을 누르세요.'},
+    ],
+    steps: frames,
+    view: '0 0 240 240',
+    draw(svg, fr, prev, NS) {
+      const hel = (tag, a, parent = svg) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+      const {st, last} = fr;
+      for (let r = 0; r < SZ; r++) for (let c = 0; c < SZ; c++) hel('rect', {x: c * S, y: r * S, width: S, height: S, class: ((r + c) & 1) ? 'sq-b' : 'sq-a'});
+      hel('rect', {x: 1, y: 1, width: SZ * S - 2, height: SZ * S - 2, rx: 6, class: 'frame'});
+      if (last) {
+        for (const [r, c] of [[last[0], last[1]], [last[2], last[3]]]) hel('rect', {x: c * S + 3, y: r * S + 3, width: S - 6, height: S - 6, rx: 5, class: 'lastsq'});
+        hel('line', {x1: cx(last[1]), y1: cy(last[0]), x2: cx(last[3]), y2: cy(last[2]), class: 'lastline'});
       }
-    }
-    if (fr.tap) hel('circle', {cx: cx(fr.tap[1]), cy: cy(fr.tap[0]), r: RAD + 4, fill: 'none', stroke: 'var(--p1)', 'stroke-width': 2.5, opacity: .8});
-    for (const [r, c] of fr.x || []) {
-      const x = cx(c), y = cy(r);
-      hel('path', {d: `M${x - 6} ${y - 6}L${x + 6} ${y + 6}M${x + 6} ${y - 6}L${x - 6} ${y + 6}`, fill: 'none', stroke: 'var(--danger)', 'stroke-width': 3, 'stroke-linecap': 'round'});
-    }
-  }
-  function show() {
-    const s = steps[step];
-    document.getElementById('howtoStep').textContent = `${step + 1} / ${steps.length}`;
-    document.getElementById('howtoTitle').textContent = s.t;
-    document.getElementById('howtoText').textContent = s.x;
-    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
-    document.getElementById('howtoPrev').disabled = step === 0;
-    document.getElementById('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
-    frame = 0; draw(); arm();
-  }
-  function go() { frame = (frame + 1) % steps[step].f.length; draw(); }
-  function arm() {
-    clearInterval(timer); timer = null;
-    if (playing) timer = setInterval(go, 1600);
-    document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
-  }
-  document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-  // a tap on the mini board steps one frame and pauses, so each frame can be read
-  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-  // the walkthrough runs only while the 게임 방법 panel is open
-  help.addEventListener('toggle', () => {
-    if (help.open) { step = 0; show(); return; }
-    clearInterval(timer); timer = null;
+      // each stone is a group so a move can glide: drawn on its old square first, moved on the next tick
+      const glide = [];
+      for (const q of st) {
+        const g = hel('g', {class: 'hp'});
+        const moved = q.pr != null;
+        const from = moved ? [q.pr, q.pc] : [q.r, q.c];
+        g.style.transform = `translate(${cx(from[1])}px,${cy(from[0])}px)`;
+        hel('circle', {cx: 0, cy: 1.5, r: RAD, class: 'shade'}, g);
+        hel('circle', {cx: 0, cy: 0, r: RAD, class: 'disc ' + (q.p === 1 ? 'b' : 'w')}, g);
+        if (moved) glide.push([g, q]);
+      }
+      if (glide.length) { svg.getBoundingClientRect(); for (const [g, q] of glide) g.style.transform = `translate(${cx(q.c)}px,${cy(q.r)}px)`; }
+      if (fr.win) for (const q of st) if (q.p === fr.win) hel('circle', {cx: cx(q.c), cy: cy(q.r), r: RAD + 3, class: 'winring'});
+      if (fr.sel) hel('rect', {x: fr.sel[1] * S + 2, y: fr.sel[0] * S + 2, width: S - 4, height: S - 4, rx: 5, class: 'sel', style: 'stroke-width:2.5'});
+      if (fr.sel && fr.d) {
+        const bd = new Int8Array(64);
+        for (const q of st) bd[q.r * 8 + q.c] = q.p;
+        const from = fr.sel[0] * 8 + fr.sel[1];
+        for (const t of E.targets(bd, from, bd[from])) {
+          const x = cx(t & 7), y = cy(t >> 3);
+          if (bd[t]) hel('circle', {cx: x, cy: y, r: RAD + 2.5, class: 'capring', style: 'stroke-width:2.5'});
+          else hel('circle', {cx: x, cy: y, r: 5, class: 'dot'});
+        }
+      }
+      if (fr.tap) hel('circle', {cx: cx(fr.tap[1]), cy: cy(fr.tap[0]), r: RAD + 4, fill: 'none', stroke: 'var(--p1)', 'stroke-width': 2.5, opacity: .8});
+      for (const [r, c] of fr.x || []) {
+        const x = cx(c), y = cy(r);
+        hel('path', {d: `M${x - 6} ${y - 6}L${x + 6} ${y + 6}M${x + 6} ${y - 6}L${x - 6} ${y + 6}`, fill: 'none', stroke: 'var(--danger)', 'stroke-width': 3, 'stroke-linecap': 'round'});
+      }
+    },
   });
-  document.getElementById('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
-  document.getElementById('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; });
 })();
 
 if (mode === 'online') mode = 'ai';

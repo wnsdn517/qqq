@@ -45,18 +45,6 @@
 .hf-arr { stroke: var(--p2); stroke-width: 2; fill: none; } .hf-arr-h { fill: var(--p2); } .hf-dash { stroke-dasharray: 3 3; }
 .hf-hole { fill: none; stroke: var(--felt-line); stroke-dasharray: 3 2; stroke-width: 1.2; }
 .hf-line { stroke: var(--felt-line); stroke-width: 1.6; fill: none; }
-/* how-to walkthrough inside the 게임 방법 panel */
-.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
-.howto svg { width: 100%; height: auto; display: block; background: var(--groove); border-radius: var(--r-lg); }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-#howtoBoard { cursor: pointer; }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
 @media (max-width: 560px) {
   header .hbtn, .hbtn { width: 44px !important; min-height: 44px; }
   header .tabs button, .mode-pick .tabs button { min-height: 44px !important; }
@@ -115,18 +103,11 @@
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 6</b></div>
-        <svg id="howtoBoard" viewBox="0 0 284 284" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
-        <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
-      </div>
-    </details>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
   </aside>
 </div>
 
+<script src="../help.js"></script>
 <script>
 // ---------- engine (also runs inside the worker) ----------
 function ENGINE() {
@@ -692,10 +673,7 @@ renderRecords();
   // ---------- how to play: animated walkthrough on a mini 8x8 board ----------
   const howto = (() => {
     const N = 8, C = 28, G = 4, O = 14, S = C + G;
-    const help = document.getElementById('help'), hsvg = document.getElementById('howtoBoard');
     const cx = c => O + c*S + C/2, cy = r => O + r*S + C/2;
-    const ns = 'http://www.w3.org/2000/svg';
-    const el = (tag, a, parent=hsvg) => { const e = document.createElementNS(ns, tag); for(const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
     // boards: 8 rows, top row first; B = black, W = white, . = empty (the engine's start position and the same moves)
     const START = ['........','........','........','...WB...','...BW...','........','........','........'];
     const MID = ['........','........','...B....','...WB...','...BW...','........','........','........'];
@@ -732,14 +710,11 @@ renderRecords();
        f:[F(FULL, '보드가 다 차면 게임이 끝나요'),
           F(FULL, '흑 40 : 백 24 → 돌이 많은 흑이 이겨요')]},
     ];
-    let step = 0, frame = 0, timer = null, playing = true;
-    const dots = document.getElementById('howtoDots');
-    steps.forEach(() => dots.appendChild(document.createElement('i')));
 
-    function draw(){
-      const fr = steps[step].f[frame];
-      document.getElementById('howtoCap').textContent = fr.c || '';
-      hsvg.textContent = '';
+    // one frame into the shared stage (GameHelp clears the svg first)
+    function drawFrame(svg, fr){
+      const ns = 'http://www.w3.org/2000/svg';
+      const el = (tag, a, parent=svg) => { const e = document.createElementNS(ns, tag); for(const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
       el('rect', {x:0, y:0, width:2*O+N*S, height:2*O+N*S, rx:12, class:'hf-felt'});
       for(let r=0;r<N;r++) for(let c=0;c<N;c++) el('rect', {x:O+c*S, y:O+r*S, width:C, height:C, rx:4, class:'hf-sq'});
       for(let r=0;r<N;r++) for(let c=0;c<N;c++){
@@ -756,35 +731,21 @@ renderRecords();
         el('circle', {cx:x, cy:y, r:11, fill:'var(--surface)', stroke:'var(--p2)', 'stroke-width':2.5});
         el('path', {d:`M${x-5} ${y-5}L${x+5} ${y+5}M${x+5} ${y-5}L${x-5} ${y+5}`, stroke:'var(--p2)', 'stroke-width':2.5, 'stroke-linecap':'round'}); }
     }
-    function show(){
-      const st = steps[step];
-      document.getElementById('howtoStep').textContent = `${step+1} / ${steps.length}`;
-      document.getElementById('howtoTitle').textContent = st.t;
-      document.getElementById('howtoText').textContent = st.x;
-      [...dots.children].forEach((d,i) => d.classList.toggle('on', i===step));
-      document.getElementById('howtoPrev').disabled = step===0;
-      document.getElementById('howtoNext').textContent = step===steps.length-1 ? '시작하기' : '다음';
-      frame = 0; draw(); arm();
-    }
-    // move to the next frame of the current step
-    function go(){ frame = (frame + 1) % steps[step].f.length; draw(); }
-    function arm(){
-      clearInterval(timer); timer = null;
-      if(playing) timer = setInterval(go, 1600);
-      document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
-    }
-    document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-    // a tap on the mini board steps one frame and pauses, so each frame can be read
-    hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-    // the carousel runs only while the 게임 방법 panel is open
-    help.addEventListener('toggle', () => {
-      if(help.open){ step = 0; show(); return; }
-      clearInterval(timer); timer = null; try{ localStorage.setItem('qqq-howto-seen','1'); }catch(e){}
+    return GameHelp.mount({
+      details: document.getElementById('help'),
+      title: '리버시 · 게임 방법',
+      main: '흑과 백이 번갈아 돌을 놓아, 사이에 낀 상대 돌을 내 색으로 뒤집어요. 보드가 다 차면 돌이 많은 쪽이 이겨요.',
+      controls: [
+        {k:'두기', v:': 점으로 표시된 칸을 탭하면 돌을 놓아요.'},
+        {k:'무르기 · 새 게임', v:': 아래 버튼으로 한 수 되돌리거나 새로 시작해요.'},
+        {k:'난이도 · 내 돌', v:': 시작 전에 AI 난이도와 내 돌(흑·백)을 고를 수 있어요.'},
+        {k:'둘이서', v:': 한 기기로 친구와 번갈아 둘 수 있어요.'},
+        {k:'기록', v:': 수 기록과 이 게임의 기록에서 지난 판을 다시 볼 수 있어요.'},
+      ],
+      steps,
+      view: '0 0 284 284',
+      draw: drawFrame,
     });
-    document.getElementById('howtoPrev').addEventListener('click', () => { if(step>0){ step--; show(); } });
-    document.getElementById('howtoNext').addEventListener('click', () => { if(step < steps.length-1){ step++; show(); } else help.open = false; });
-    let seen = false; try{ seen = !!localStorage.getItem('qqq-howto-seen'); }catch(e){}
-    return {help, firstVisit: !seen};
   })();
 
 resetGame();   // the page opens on the settings card; a replay link skips it inside openFromHash

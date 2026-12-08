@@ -48,18 +48,6 @@ body.setup .board-wrap { opacity: 1; filter: none; }
 .moves-list li.win { color: var(--p2); font-weight: 700; }
 .credit { font-size: 12px; color: var(--dim); }
 .credit a { color: inherit; }
-/* how-to walkthrough inside the 게임 방법 panel */
-.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
-.howto svg { width: 100%; height: auto; display: block; background: var(--surface-2); border-radius: var(--r-lg); }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-#howtoBoard { cursor: pointer; }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
 .hp { transition: transform .45s cubic-bezier(.2,.8,.2,1); }
 @media (max-width: 480px){ /* touch targets >= 44px on phones (common.css is shared, so override here) */
 .hbtn, .tabs [role=tab], .seg button, .btn, .logo { min-height: 44px; min-width: 44px; }
@@ -108,19 +96,13 @@ body.setup .board-wrap { opacity: 1; filter: none; }
       <div class="moves-head"><h3>도착 순서</h3><span class="moves-count" id="moveCount"></span></div>
       <ol class="moves-list" id="moveList"></ol>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 6</b></div>
-        <svg id="howtoBoard" viewBox="0 0 200 204" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
-        <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
-      </div>
-      <p class="credit">구슬 뽑기 아이디어: <a href="https://github.com/lazygyu/roulette" target="_blank" rel="noopener">lazygyu/roulette</a> (MIT). 이 페이지의 물리와 맵 생성은 새로 만든 코드예요.</p>
+    <details class="panel help" id="help"><summary>도움말</summary>
+      <template id="helpExtra"><p class="credit">구슬 뽑기 아이디어: <a href="https://github.com/lazygyu/roulette" target="_blank" rel="noopener">lazygyu/roulette</a> (MIT). 이 페이지의 물리와 맵 생성은 새로 만든 코드예요.</p></template>
     </details>
   </aside>
 </div>
 
+<script src="../help.js"></script>
 <script>
 /*ENGINE*/
 // ---------- course: sections stacked top to bottom, built from a seed ----------
@@ -652,11 +634,11 @@ function frame(ts) {
   requestAnimationFrame(frame);
 }
 
-  // ---------- how to play: animated walkthrough on a mini course ----------
+  // ---------- how to play: animated walkthrough on a mini course (shared 도움말 panel) ----------
+  // frame fields: b = bands [y0, y1, colour, ghost], pg = pegs [x, y], gate = y of the start gate,
+  // m = marbles [x, y, colour index], ring = index of the marble that decides the win,
+  // fin = finish line and arrival slots, tap = [x, y] of a tap. Mini course in board units.
   const howto = (() => {
-    const hsvg = document.getElementById('howtoBoard'), help = document.getElementById('help');
-    const ns = 'http://www.w3.org/2000/svg';
-    const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
     const MC = ['#5b93ff', '#ffb547', '#ff5d7a', '#4ade80'];   // marble colours by person: blue, amber, red, green
     const C_PEG = '#9aa7bd', C_FUN = '#ffb547', C_ZIG = '#4ade80', C_SPIN = '#5b93ff';
     // mini course in board units: walls at x 20 and 180, finish line at y 166, arrival slots at y 190
@@ -698,14 +680,13 @@ function frame(ts) {
           {c:'무작위 맵: 구간 순서까지 새로 뽑아요', b:[[8,44,C_FUN],[48,84,C_ZIG],[88,124,C_PEG]], pg:PEG_C, m:[]},
           {c:'만든 맵은 주소에 담겨 그대로 공유돼요', b:[[8,44,C_FUN],[48,84,C_ZIG],[88,124,C_PEG]], pg:PEG_C, m:[]}]},
     ];
-    let step = 0, frame = 0, timer = null, playing = true;
-    const dots = document.getElementById('howtoDots');
-    steps.forEach(() => dots.appendChild(document.createElement('i')));
 
-    function draw(){
-      const fr = steps[step].f[frame];
-      document.getElementById('howtoCap').textContent = fr.c || '';
-      hsvg.textContent = '';
+    const stepOf = new Map(); steps.forEach((st, si) => st.f.forEach(f => stepOf.set(f, si)));
+    // one frame into the shared stage (GameHelp clears the svg first)
+    function drawFrame(svg, fr, prev, NS) {
+      const el = (tag, a, parent = svg) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+      // marbles glide from the previous frame's spots, only between frames of the same step
+      const from = prev && stepOf.get(prev) === stepOf.get(fr) ? prev.m : null;
       el('rect', {x:20, y:4, width:160, height:196, rx:6, fill:'var(--surface)'});
       for (const [y0, y1, c, g] of fr.b || []) el('rect', {x:20, y:y0, width:160, height:y1 - y0, rx:4, fill:c,
         'fill-opacity': g ? .12 : .3, stroke:c, 'stroke-opacity': g ? .35 : .7, ...(g ? {'stroke-dasharray':'4 3'} : {})});
@@ -719,53 +700,37 @@ function frame(ts) {
       for (const [x, y] of fr.pg || []) el('circle', {cx:x, cy:y, r:3.5, fill:'#c9d2e3'});
       if (fr.tap) { const [x, y] = fr.tap; el('circle', {cx:x, cy:y, r:16, fill:'none', stroke:'var(--ink)', 'stroke-width':2.5, opacity:.7});
         el('circle', {cx:x, cy:y, r:5, fill:'var(--ink)', opacity:.7}); }
-      fr.m.forEach(([x, y, ci], i) => {
-        const g = el('g', {class:'hp', style:`transform:translate(${x}px,${y}px)`});
+      const gs = fr.m.map(([x, y, ci], i) => {
+        const [px, py] = from && from[i] ? from[i] : [x, y];
+        const g = el('g', {class:'hp', style:`transform:translate(${px}px,${py}px)`});
         el('circle', {r:8, fill:MC[ci]}, g);
         el('circle', {cx:-2.6, cy:-2.6, r:2.2, fill:'#fff', 'fill-opacity':.55}, g);
         if (fr.ring === i) el('circle', {r:12.5, fill:'none', stroke:'var(--ink)', 'stroke-width':2.2}, g);
+        return g;
       });
+      if (from) {   // commit the start spots, then glide to this frame's spots
+        svg.getBoundingClientRect();
+        fr.m.forEach(([x, y], i) => { if (from[i]) gs[i].style.transform = `translate(${x}px,${y}px)`; });
+      }
     }
-    function show(){
-      const st = steps[step];
-      document.getElementById('howtoStep').textContent = `${step + 1} / ${steps.length}`;
-      document.getElementById('howtoTitle').textContent = st.t;
-      document.getElementById('howtoText').textContent = st.x;
-      [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
-      document.getElementById('howtoPrev').disabled = step === 0;
-      document.getElementById('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
-      frame = 0; draw(); arm();
-    }
-    // move to the next frame; marbles glide from the previous frame's spots
-    function go(){
-      const prev = steps[step].f[frame].m;
-      frame = (frame + 1) % steps[step].f.length;
-      draw();
-      if (frame === 0) return;
-      const cur = steps[step].f[frame].m, gs = hsvg.querySelectorAll('.hp');
-      gs.forEach((g, i) => { if (!prev[i] || !cur[i]) return; g.style.transition = 'none'; g.style.transform = `translate(${prev[i][0]}px,${prev[i][1]}px)`; });
-      hsvg.getBoundingClientRect();
-      gs.forEach((g, i) => { if (!prev[i] || !cur[i]) return; g.style.transition = ''; g.style.transform = `translate(${cur[i][0]}px,${cur[i][1]}px)`; });
-    }
-    function arm(){
-      clearInterval(timer); timer = null;
-      if (playing) timer = setInterval(go, 1600);
-      document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
-    }
-    document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-    // a tap on the mini board steps one frame and pauses, so each frame can be read
-    hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-    // the walkthrough runs only while the 게임 방법 panel is open
-    help.addEventListener('toggle', () => {
-      if (help.open) { step = 0; show(); return; }
-      clearInterval(timer); timer = null; try { localStorage.setItem('qqq-howto-seen', '1'); } catch (e) {}
+    return GameHelp.mount({
+      details: document.getElementById('help'),
+      title: '구슬 뽑기 · 게임 방법',
+      main: '참가자마다 구슬을 주고, 구슬이 코스를 굴러 내려가 정한 순위에 먼저 들어온 구슬의 주인이 당첨돼요.',
+      controls: [
+        {k:'참가자', v:': 이름을 쉼표나 줄바꿈으로 적어요. 이름 뒤에 *3 을 붙이면 구슬이 3개가 돼요.'},
+        {k:'당첨 순위', v:': 1등, 꼴등, N등 중 하나를 골라요.'},
+        {k:'맵 구간', v:': 구간을 누르면 빠지고, 아래 버튼으로 구간을 더해요.'},
+        {k:'배치 바꾸기 · 무작위 맵', v:': 배치 바꾸기는 핀 위치만, 무작위 맵은 구간 순서까지 새로 정해요.'},
+        {k:'굴리기', v:': 구슬을 출발시켜 당첨자를 가려요.'},
+      ],
+      extra: document.getElementById('helpExtra'),
+      steps,
+      view: '0 0 200 204',
+      draw: drawFrame,
     });
-    document.getElementById('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
-    document.getElementById('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; });
-    let seen = false; try { seen = !!localStorage.getItem('qqq-howto-seen'); } catch (e) {}
-    return {help, firstVisit: !seen};
   })();
-  if (howto.firstVisit) howto.help.open = true;
+  if (howto.firstVisit) howto.details.open = true;
 
 // ---------- wiring ----------
 $('names').value = store.get('names', '민수, 지아, 하준, 서연, 도윤, 하은');

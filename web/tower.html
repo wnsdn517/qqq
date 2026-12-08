@@ -67,20 +67,7 @@
 #levelRow { flex-wrap: wrap; }
 .tw-note { margin: 0; font-size: var(--fs-sm); line-height: 1.5; color: var(--dim); }
 body.setup .tw-seat, body.setup .game > .status { display: none; }
-/* how-to walkthrough inside the 게임 방법 panel (same pattern as quoridor) */
 .help summary { font-weight: 700; }
-.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
-.howto svg { width: 100%; height: auto; display: block; background: var(--surface); border-radius: var(--r-lg); }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-#howtoBoard { cursor: pointer; }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
-.hp { transition: transform .45s cubic-bezier(.2,.8,.2,1); }
 .tw-key { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 0; font-size: 12.5px; color: var(--dim); }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 </style>
@@ -129,15 +116,10 @@ body.setup .tw-seat, body.setup .game > .status { display: none; }
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 7</b></div>
-        <svg id="howtoBoard" viewBox="0 0 284 284" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
-        <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
-      </div>
-      <p class="tw-key"><span>● 파랑 일꾼</span><span>◆ 주황 일꾼</span><span>점선 칸: 갈 수 있는 칸</span><span>점 테두리: 블록을 올릴 수 있는 칸</span></p>
+    <details class="panel help" id="help"><summary>도움말</summary>
+      <template id="helpExtra">
+        <p class="tw-key"><span>● 파랑 일꾼</span><span>◆ 주황 일꾼</span><span>점선 칸: 갈 수 있는 칸</span><span>점 테두리: 블록을 올릴 수 있는 칸</span></p>
+      </template>
     </details>
   </aside>
 </div>
@@ -412,6 +394,7 @@ const TOWER = (() => {
 /* END ENGINE */
 </script>
 
+<script src="../help.js"></script>
 <script>
 // ---------- page ----------
 const ENG_SRC = document.getElementById('tw-engine').textContent;
@@ -763,13 +746,10 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); undo(); }
 });
 
-// ---------- how to play: step-by-step animated walkthrough on a 5x5 mini board ----------
+// ---------- how to play: step-by-step animated walkthrough on a 5x5 mini board (shared panel: help.js) ----------
 const howto = (() => {
   const N = 5, C = 44, G = 8, O = 22, S = C + G;
-  const help = document.getElementById('help'), hsvg = document.getElementById('howtoBoard');
   const cx = c => O + c*S + C/2, cy = r => O + r*S + C/2;
-  const ns = 'http://www.w3.org/2000/svg';
-  const el = (tag, a, parent=hsvg) => { const e = document.createElementNS(ns, tag); for(const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
   // level colours as in the board CSS (1 to 3); '.' empty, 'D' dome
   const LVL = ['var(--surface-2)', '#d5dce8', '#aeb9cc', '#8c99b2'];
   const E = ['.....', '.....', '.....', '.....', '.....'];
@@ -821,14 +801,13 @@ const howto = (() => {
         {c:'갈 칸을 누르면 이동이 정해져요', d:D8_32, tap:[2,2]},
         {c:'블록 칸을 누르면 턴이 확정돼요', p:[[2,2],[4,0],[0,1],[0,4]], b:B8_22, tap:[1,2]}]},
   ];
-  let step = 0, frame = 0, timer = null, playing = true;
-  const dots = document.getElementById('howtoDots');
-  steps.forEach(() => dots.appendChild(document.createElement('i')));
 
-  function draw(){
-    const sp = steps[step], fr = sp.f[frame], g = fr.g || sp.g, P = fr.p || sp.p;
-    document.getElementById('howtoCap').textContent = fr.c || '';
-    hsvg.textContent = '';
+  // frames inherit the step's board and workers; a frame after the first one glides its workers in from the previous frame
+  for (const s of steps) s.f.forEach((fr, j) => { fr.g = fr.g || s.g; fr.p = fr.p || s.p; fr.glide = j > 0; });
+  function drawFrame(svg, fr, prev, NS) {
+    const el = (tag, a, parent = svg) => { const e = document.createElementNS(NS, tag); for(const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+    const g = fr.g, P = fr.p;
+    el('rect', {x:0, y:0, width:284, height:284, rx:14, fill:'var(--surface)'});
     for(let r=0;r<N;r++) for(let c=0;c<N;c++) el('rect', {x:O+c*S, y:O+r*S, width:C, height:C, rx:8, fill:'var(--surface-2)'});
     for(let r=0;r<N;r++) for(let c=0;c<N;c++){
       const v = g[r][c];
@@ -839,12 +818,16 @@ const howto = (() => {
     }
     for(const [r,c] of fr.b||[]) el('rect', {x:O+c*S+3, y:O+r*S+3, width:C-6, height:C-6, rx:7, fill:'none', stroke:'var(--ink)', 'stroke-width':2, 'stroke-dasharray':'1 3', 'stroke-linecap':'round', opacity:.8});
     for(const [r,c] of fr.d||[]) el('rect', {x:O+c*S+3, y:O+r*S+3, width:C-6, height:C-6, rx:7, fill:'none', stroke:'#0072b2', 'stroke-width':2.5, 'stroke-dasharray':'5 3'});
-    // workers: first two blue (circle), last two orange (diamond); they glide between frames (see go)
+    // workers: first two blue (circle), last two orange (diamond); a worker glides from its spot in the previous frame
+    const from = prev && fr.glide ? prev.p : null, moving = [];
     P.forEach(([r,c], i) => {
-      const gg = el('g', {class:'hp', style:`transform:translate(${cx(c)}px,${cy(r)}px)`});
+      const s0 = from && from[i];
+      const gg = el('g', {style:`transform:translate(${cx(s0 ? s0[1] : c)}px,${cy(s0 ? s0[0] : r)}px)`});
+      if(s0){ gg.style.transition = 'none'; moving.push([gg, r, c]); }
       if(i < 2) el('circle', {r:15, fill:'#0072b2', stroke:'#fff', 'stroke-width':2.2}, gg);
       else el('path', {d:'M0 -17L17 0L0 17L-17 0Z', fill:'#e69f00', stroke:'#fff', 'stroke-width':2.2}, gg);
     });
+    if(moving.length){ svg.getBoundingClientRect(); for(const [gg,r,c] of moving){ gg.style.transition = 'transform .45s cubic-bezier(.2,.8,.2,1)'; gg.style.transform = `translate(${cx(c)}px,${cy(r)}px)`; } }
     if(fr.tap){ const [r,c] = fr.tap, x = cx(c), y = cy(r);
       el('circle', {cx:x, cy:y, r:16, fill:'none', stroke:'var(--ink)', 'stroke-width':2.5, opacity:.7});
       el('circle', {cx:x, cy:y, r:5, fill:'var(--ink)', opacity:.7}); }
@@ -853,49 +836,22 @@ const howto = (() => {
       el('path', {d:`M${x-7} ${y-7}L${x+7} ${y+7}M${x+7} ${y-7}L${x-7} ${y+7}`, stroke:'var(--danger)', 'stroke-width':3.5, 'stroke-linecap':'round'}); }
     if(fr.win){ el('text', {x:142, y:270, 'text-anchor':'middle', 'font-size':22, 'font-weight':900, fill:'#009e73'}).textContent = '승리!'; }
   }
-  // Workers animate between frames because each frame re-creates them at the
-  // new spot; the old spot is set first, then the new one on the next tick.
-  function show(){
-    const sp = steps[step];
-    document.getElementById('howtoStep').textContent = `${step+1} / ${steps.length}`;
-    document.getElementById('howtoTitle').textContent = sp.t;
-    document.getElementById('howtoText').textContent = sp.x;
-    [...dots.children].forEach((d,i) => d.classList.toggle('on', i===step));
-    document.getElementById('howtoPrev').disabled = step===0;
-    document.getElementById('howtoNext').textContent = step===steps.length-1 ? '시작하기' : '다음';
-    frame = 0; draw(); arm();
-  }
-  // move to the next frame; workers glide from the previous frame's spots
-  function go(){
-    const prev = steps[step].f[frame].p || steps[step].p;
-    frame = (frame + 1) % steps[step].f.length;
-    draw();
-    if(frame===0) return;
-    const cur = steps[step].f[frame].p || steps[step].p;
-    const gs = hsvg.querySelectorAll('.hp');
-    gs.forEach((g,i) => { if(!prev[i] || !cur[i]) return; g.style.transition = 'none'; g.style.transform = `translate(${cx(prev[i][1])}px,${cy(prev[i][0])}px)`; });
-    hsvg.getBoundingClientRect();
-    gs.forEach((g,i) => { if(!prev[i] || !cur[i]) return; g.style.transition = ''; g.style.transform = `translate(${cx(cur[i][1])}px,${cy(cur[i][0])}px)`; });
-  }
-  function arm(){
-    clearInterval(timer); timer = null;
-    if(playing) timer = setInterval(go, 1600);
-    document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
-  }
-  document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-  // a tap on the mini board steps one frame and pauses, so each frame can be read
-  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-  // the walkthrough runs only while the 게임 방법 panel is open
-  help.addEventListener('toggle', () => {
-    if(help.open){ step = 0; show(); return; }
-    clearInterval(timer); timer = null; try{ localStorage.setItem('qqq-howto-seen','1'); }catch(e){}
+  return GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '산토리니 · 게임 방법',
+    main: '일꾼을 움직이고 블록을 올려, 먼저 3층에 올라서면 이겨요.',
+    controls: [
+      {k:'순서', v:': 일꾼 → 갈 칸 → 블록 칸 순서로 눌러요. 갈 곳이나 올릴 곳이 하나뿐이면 한 번만 눌러도 확정돼요.'},
+      {k:'무르기', v:': 지금 턴만 되돌려요.'},
+      {k:'새 게임', v:': 설정 화면으로 돌아가 다시 시작해요.'},
+    ],
+    extra: document.getElementById('helpExtra'),
+    steps,
+    view: '0 0 284 284',
+    draw: drawFrame,
   });
-  document.getElementById('howtoPrev').addEventListener('click', () => { if(step>0){ step--; show(); } });
-  document.getElementById('howtoNext').addEventListener('click', () => { if(step < steps.length-1){ step++; show(); } else help.open = false; });
-  let seen = false; try{ seen = !!localStorage.getItem('qqq-howto-seen'); }catch(e){}
-  return {help, firstVisit: !seen};
 })();
-if(howto.firstVisit) howto.help.open = true;
+if(howto.firstVisit) howto.details.open = true;
 
 syncControls();
 renderRecords();

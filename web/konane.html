@@ -58,19 +58,8 @@
 .hf-arr { stroke: var(--p1); stroke-width: 2; fill: none; } .hf-arr-h { fill: var(--p1); } .hf-dash { stroke-dasharray: 3 3; }
 .hf-hole { fill: none; stroke: var(--felt-line); stroke-dasharray: 3 2; stroke-width: 1.2; }
 .hf-line { stroke: var(--felt-line); stroke-width: 1.6; fill: none; }
-/* 게임 방법: step-by-step walkthrough on a mini 8x8 board */
-.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
-.howto svg { width: 100%; height: auto; display: block; }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
-#howtoBoard { --felt: light-dark(#b98a55, #7a5530); --felt-line: rgba(60,35,10,.35); cursor: pointer; }
-#howtoBoard .hd { transition: transform .45s ease; }
+#help [data-gh="svg"] { --felt: light-dark(#b98a55, #7a5530); --felt-line: rgba(60,35,10,.35); }
+#help [data-gh="svg"] .hd { transition: transform .45s ease; }
 .hw-mov { fill: none; stroke: var(--p1); stroke-width: 2; stroke-dasharray: 4 4; opacity: .85; }
 .hw-sel { fill: none; stroke: var(--p2); stroke-width: 2.5; }
 .hw-dot { fill: var(--p1); opacity: .9; }
@@ -133,19 +122,12 @@
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 5</b></div>
-        <svg id="howtoBoard" viewBox="0 0 248 248" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
-        <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
-      </div>
-    </details>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
 
   </aside>
 </div>
 
+<script src="../help.js"></script>
 <script>
 // ---------- engine (also runs inside the worker) ----------
 // Squares: (row+1)*10 + col+1, row 0 = rank 8 (top), col 0 = file a. Board value: 1 black, -1 white, 0 empty, 3 border.
@@ -685,41 +667,39 @@ addEventListener('keydown', e => {
 });
 addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
 
-  // ---------- how to play: step-by-step walkthrough on a mini 8x8 board ----------
+  // ---------- how to play: the shared 도움말 panel (help.js) with a step-by-step walkthrough on a mini 8x8 board ----------
   const howto = (() => {
     const O = 4, CELL = 30, RAD = 12;
-    const help = document.getElementById('help'), hsvg = document.getElementById('howtoBoard');
     const ns = 'http://www.w3.org/2000/svg';
-    const mk = (tag, a, parent = hsvg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
     const sq = n => (8 - +n[1]) * 8 + 'abcdefgh'.indexOf(n[0]);   // 'd4' -> index in the 64-char board string
     const cx = i => O + (i % 8) * CELL + CELL / 2, cy = i => O + Math.floor(i / 8) * CELL + CELL / 2;
     // each frame: c caption, b board (B black, W white, . empty), d landing dots, m movable stones,
     // s selected stone, tap tap marker, mv [from, to] move just made (glides), cap captured squares (X)
     const steps = [
-      { title: "목표", text: "차례에 둘 수 있는 점프가 하나도 없으면 그 사람이 져요. 쉬거나 순서를 넘길 수는 없어요.",
+      { t: "목표", x: "차례에 둘 수 있는 점프가 하나도 없으면 그 사람이 져요. 쉬거나 순서를 넘길 수는 없어요.",
         f: [
           {"c":"흑백 돌이 꽉 찬 8×8 보드에서 시작해요","b":"WBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBW"},
           {"c":"흑이 뛸 곳이 없어서 백이 이겼어요","b":"....W............B......B...B......B......B...BW.............W.."} ] },
-      { title: "첫 두 수", text: "흑이 먼저 둬요. 처음 두 수는 점프가 아니라 돌을 들어내는 수예요. 흑이 한 개를, 이어서 백이 한 개를 들어내요.",
+      { t: "첫 두 수", x: "흑이 먼저 둬요. 처음 두 수는 점프가 아니라 돌을 들어내는 수예요. 흑이 한 개를, 이어서 백이 한 개를 들어내요.",
         f: [
           {"c":"흑은 가운데나 모서리에서 돌 하나를 들어내요","b":"WBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBW","d":["a1","h8","d4","e5"]},
           {"c":"예: 가운데 d4 돌을 탭","b":"WBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBW","d":["a1","h8","d4","e5"],"tap":"d4"},
           {"c":"백은 빈칸 옆의 자기 돌을 하나 들어내요","b":"WBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBWWBW.WBWBBWBWBWBWWBWBWBWBBWBWBWBW","d":["e4","c4","d3","d5"]},
           {"c":"예: c4 백 돌을 탭","b":"WBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBWWBW.WBWBBWBWBWBWWBWBWBWBBWBWBWBW","d":["e4","c4","d3","d5"],"tap":"c4"},
           {"c":"빈칸이 두 개 생겼어요. 이제 흑이 점프를 시작해요","b":"WBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBWWB..WBWBBWBWBWBWWBWBWBWBBWBWBWBW"} ] },
-      { title: "점프", text: "내 돌이 바로 옆의 상대 돌을 뛰어넘어, 그 너머의 빈칸에 내려앉아요. 뛰어넘은 상대 돌은 잡혀요.",
+      { t: "점프", x: "내 돌이 바로 옆의 상대 돌을 뛰어넘어, 그 너머의 빈칸에 내려앉아요. 뛰어넘은 상대 돌은 잡혀요.",
         f: [
           {"c":"점프할 수 있는 흑 돌에 점선이 표시돼요","b":"WBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBWWB..WBWBBWBWBWBWWBWBWBWBBWBWBWBW","m":["d6","f4","d2"]},
           {"c":"d6 돌을 탭하면 도착할 칸이 점으로 나와요","b":"WBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBWWB..WBWBBWBWBWBWWBWBWBWBBWBWBWBW","d":["d4"],"s":"d6"},
           {"c":"도착 칸 d4를 탭","b":"WBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBWWB..WBWBBWBWBWBWWBWBWBWBBWBWBWBW","d":["d4"],"s":"d6","tap":"d4"},
           {"c":"d5 백 돌이 잡히고 흑 돌이 d4에 도착","b":"WBWBWBWBBWBWBWBWWBW.WBWBBWB.BWBWWB.BWBWBBWBWBWBWWBWBWBWBBWBWBWBW","mv":["d6","d4"],"cap":["d5"]} ] },
-      { title: "연속 점프", text: "같은 방향으로 이어서 여러 번 뛸 수 있어요. 중간 빈칸에서 멈춰도 되고 끝까지 가도 돼요. 뛰어넘은 돌은 모두 잡혀요.",
+      { t: "연속 점프", x: "같은 방향으로 이어서 여러 번 뛸 수 있어요. 중간 빈칸에서 멈춰도 되고 끝까지 가도 돼요. 뛰어넘은 돌은 모두 잡혀요.",
         f: [
           {"c":"백 a6 돌이 세로로 두 번 뛸 수 있는 자리예요","b":"WBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBW.BWBWBWBBWBWBWBW.BWBWBWB...WBWBW","m":["a6","c4","b3","c2"]},
           {"c":"a6 돌을 탭하면 도착 칸 a4와 a2가 나와요","b":"WBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBW.BWBWBWBBWBWBWBW.BWBWBWB...WBWBW","d":["a4","a2"],"s":"a6"},
           {"c":"a2까지 끝까지 뛰어요. a4에서 멈춰도 돼요","b":"WBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBW.BWBWBWBBWBWBWBW.BWBWBWB...WBWBW","d":["a4","a2"],"s":"a6","tap":"a2"},
           {"c":"a5와 a3의 흑 돌이 잡혀요","b":"WBWBWBWBBWBWBWBW.BWBWBWB.WBWBWBW.BWBWBWB.WBWBWBWWBWBWBWB...WBWBW","mv":["a6","a2"],"cap":["a5","a3"]} ] },
-      { title: "조작", text: "돌을 탭해 고르고, 점으로 표시된 칸을 탭하면 이동해요. 고른 돌을 다시 탭하면 선택이 풀려요.",
+      { t: "조작", x: "돌을 탭해 고르고, 점으로 표시된 칸을 탭하면 이동해요. 고른 돌을 다시 탭하면 선택이 풀려요.",
         f: [
           {"c":"점프할 돌을 탭하면 선택돼요","b":"WBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBWWB..WBWBBWBWBWBWWBWBWBWBBWBWBWBW","tap":"d6"},
           {"c":"선택한 돌의 도착 칸이 점으로 나와요","b":"WBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBWWB..WBWBBWBWBWBWWBWBWBWBBWBWBWBW","d":["d4"],"s":"d6"},
@@ -728,76 +708,47 @@ addEventListener('hashchange', () => { if (!openFromHash() && view && view.repla
           {"c":"도착 칸 d4를 탭","b":"WBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBWWB..WBWBBWBWBWBWWBWBWBWBBWBWBWBW","d":["d4"],"s":"d2","tap":"d4"},
           {"c":"d3 백 돌이 잡히고 이동이 끝나요","b":"WBWBWBWBBWBWBWBWWBWBWBWBBWBWBWBWWB.BWBWBBWB.BWBWWBW.WBWBBWBWBWBW","mv":["d2","d4"],"cap":["d3"]} ] }
     ];
-    let step = 0, frame = 0, timer = null, playing = true;
-    const dots = document.getElementById('howtoDots');
-    steps.forEach(() => dots.appendChild(document.createElement('i')));
-
-    function draw(glide){
-      const fr = steps[step].f[frame];
-      document.getElementById('howtoCap').textContent = fr.c;
-      hsvg.textContent = '';
-      mk('rect', { x: 0, y: 0, width: 248, height: 248, rx: 8, fill: 'var(--felt)' });
-      let d = ''; for (let i = 1; i < 8; i++) d += `M${O + i*CELL} ${O}V${O + 8*CELL}M${O} ${O + i*CELL}H${O + 8*CELL}`;
-      mk('path', { d, stroke: 'var(--felt-line)', 'stroke-width': 1.2, fill: 'none' });
-      // discs; on a glide the mover is first drawn on its old square and moved by go()
-      for (let i = 0; i < 64; i++) {
-        const v = fr.b[i]; if (v === '.') continue;
-        const mover = glide && fr.mv && i === sq(fr.mv[1]);
-        const g = mk('g', { class: 'hd' });
-        const at = mover ? sq(fr.mv[0]) : i;
-        g.style.transform = `translate(${cx(at)}px,${cy(at)}px)`;
-        if (mover) g.setAttribute('data-m', '');
-        mk('circle', { cy: 2, r: RAD, class: 'shade' }, g);
-        mk('circle', { r: RAD, class: 'disc ' + (v === 'B' ? 'b' : 'w') }, g);
-      }
-      const pt = n => [cx(sq(n)), cy(sq(n))];
-      for (const n of fr.m || []) { const [x, y] = pt(n); mk('circle', { cx: x, cy: y, r: 16, class: 'hw-mov' }); }
-      if (fr.s) { const [x, y] = pt(fr.s); mk('circle', { cx: x, cy: y, r: 15, class: 'hw-sel' }); }
-      for (const n of fr.d || []) { const [x, y] = pt(n); mk('circle', { cx: x, cy: y, r: 5, class: 'hw-dot' }); }
-      if (fr.mv) { const [x, y] = pt(fr.mv[1]); mk('circle', { cx: x, cy: y, r: 3.5, class: 'last' }); }
-      for (const n of fr.cap || []) { const [x, y] = pt(n); mk('path', { d: `M${x-6} ${y-6}L${x+6} ${y+6}M${x+6} ${y-6}L${x-6} ${y+6}`, class: 'hw-x' }); }
-      if (fr.tap) { const [x, y] = pt(fr.tap); mk('circle', { cx: x, cy: y, r: 13, class: 'hw-tap' }); mk('circle', { cx: x, cy: y, r: 4, fill: 'var(--ink)', opacity: .7 }); }
-    }
-    // move to the next frame; a move glides the disc from its old square
-    function go(){
-      frame = (frame + 1) % steps[step].f.length;
-      const fr = steps[step].f[frame];
-      draw(!!fr.mv);
-      if (fr.mv) {
-        const g = hsvg.querySelector('[data-m]');
-        hsvg.getBoundingClientRect();
-        if (g) g.style.transform = `translate(${cx(sq(fr.mv[1]))}px,${cy(sq(fr.mv[1]))}px)`;
-      }
-    }
-    function arm(){
-      clearInterval(timer); timer = null;
-      if (playing) timer = setInterval(go, 1600);
-      document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
-    }
-    function show(){
-      const st = steps[step];
-      document.getElementById('howtoStep').textContent = `${step+1} / ${steps.length}`;
-      document.getElementById('howtoTitle').textContent = st.title;
-      document.getElementById('howtoText').textContent = st.text;
-      [...dots.children].forEach((d,i) => d.classList.toggle('on', i === step));
-      document.getElementById('howtoPrev').disabled = step === 0;
-      document.getElementById('howtoNext').textContent = step === steps.length-1 ? '시작하기' : '다음';
-      frame = 0; draw(false); arm();
-    }
-    document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-    // a tap on the mini board steps one frame and pauses, so each frame can be read
-    hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-    // the walkthrough runs only while the 게임 방법 panel is open
-    help.addEventListener('toggle', () => {
-      if (help.open) { step = 0; show(); return; }
-      clearInterval(timer); timer = null; try { localStorage.setItem('qqq-howto-seen', '1'); } catch (e) {}
+    return GameHelp.mount({
+      details: document.getElementById('help'),
+      title: '코나네 · 게임 방법',
+      main: '흑과 백이 번갈아 점프로 상대 돌을 잡아요. 차례에 둘 점프가 없으면 지는 게임이에요.',
+      controls: [
+        {k: '돌 고르기 · 이동', v: ': 점프할 돌을 탭해 고르고, 점으로 표시된 칸을 탭하면 이동해요. 고른 돌을 다시 탭하면 선택이 풀려요.'},
+        {k: '무르기 · 새 게임', v: ': 한 수 되돌리거나 새 판을 시작해요.'},
+        {k: '설정', v: ': AI 대전 또는 둘이서, 난이도, 흑·백을 정한 뒤 시작을 눌러요.'},
+      ],
+      steps,
+      view: '0 0 248 248',
+      draw(hsvg, fr) {
+        const mk = (tag, a, parent = hsvg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+        mk('rect', { x: 0, y: 0, width: 248, height: 248, rx: 8, fill: 'var(--felt)' });
+        let d = ''; for (let i = 1; i < 8; i++) d += `M${O + i*CELL} ${O}V${O + 8*CELL}M${O} ${O + i*CELL}H${O + 8*CELL}`;
+        mk('path', { d, stroke: 'var(--felt-line)', 'stroke-width': 1.2, fill: 'none' });
+        // discs; a move glides: the mover is first drawn on its old square, then moved to its new one
+        const movers = [];
+        for (let i = 0; i < 64; i++) {
+          const v = fr.b[i]; if (v === '.') continue;
+          const mover = !!fr.mv && i === sq(fr.mv[1]);
+          const g = mk('g', { class: 'hd' });
+          const at = mover ? sq(fr.mv[0]) : i;
+          g.style.transform = `translate(${cx(at)}px,${cy(at)}px)`;
+          if (mover) movers.push(g);
+          mk('circle', { cy: 2, r: RAD, class: 'shade' }, g);
+          mk('circle', { r: RAD, class: 'disc ' + (v === 'B' ? 'b' : 'w') }, g);
+        }
+        if (movers.length) { hsvg.getBoundingClientRect(); for (const g of movers) g.style.transform = `translate(${cx(sq(fr.mv[1]))}px,${cy(sq(fr.mv[1]))}px)`; }
+        const pt = n => [cx(sq(n)), cy(sq(n))];
+        for (const n of fr.m || []) { const [x, y] = pt(n); mk('circle', { cx: x, cy: y, r: 16, class: 'hw-mov' }); }
+        if (fr.s) { const [x, y] = pt(fr.s); mk('circle', { cx: x, cy: y, r: 15, class: 'hw-sel' }); }
+        for (const n of fr.d || []) { const [x, y] = pt(n); mk('circle', { cx: x, cy: y, r: 5, class: 'hw-dot' }); }
+        if (fr.mv) { const [x, y] = pt(fr.mv[1]); mk('circle', { cx: x, cy: y, r: 3.5, class: 'last' }); }
+        for (const n of fr.cap || []) { const [x, y] = pt(n); mk('path', { d: `M${x-6} ${y-6}L${x+6} ${y+6}M${x+6} ${y-6}L${x-6} ${y+6}`, class: 'hw-x' }); }
+        if (fr.tap) { const [x, y] = pt(fr.tap); mk('circle', { cx: x, cy: y, r: 13, class: 'hw-tap' }); mk('circle', { cx: x, cy: y, r: 4, fill: 'var(--ink)', opacity: .7 }); }
+    
+      },
     });
-    document.getElementById('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
-    document.getElementById('howtoNext').addEventListener('click', () => { if (step < steps.length-1) { step++; show(); } else help.open = false; });
-    let seen = false; try { seen = !!localStorage.getItem('qqq-howto-seen'); } catch (e) {}
-    return { help, firstVisit: !seen };
   })();
-  if (howto.firstVisit) howto.help.open = true;
+  if (howto.firstVisit) howto.details.open = true;
 
 if (mode === 'online') mode = 'ai';
 syncControls();

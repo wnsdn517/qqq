@@ -38,19 +38,9 @@
 .moves-list .mv { grid-column: 2 / span 2; }
 /* how-to walkthrough inside the 게임 방법 panel (same pattern as quoridor.html) */
 .help summary { font-weight: 700; }
-.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
-#howtoBoard { display: block; width: 100%; max-width: 260px; height: auto; margin: 0 auto; border-radius: 12px; cursor: pointer; }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
-.howto .hnew { transform-box: fill-box; transform-origin: center; animation: hPut .3s ease-out; }
+#help .hnew { transform-box: fill-box; transform-origin: center; animation: hPut .3s ease-out; }
 @keyframes hPut { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .howto .hnew { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #help .hnew { animation: none; } }
 @media (max-width: 480px){ /* touch targets >= 44px on phones (common.css is shared, so override here) */
 .hbtn, .tabs [role=tab], .seg button, .btn, .logo { min-height: 44px; min-width: 44px; }
 .logo { display: inline-flex; align-items: center; justify-content: center; }
@@ -106,15 +96,7 @@
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 6</b></div>
-        <svg id="howtoBoard" viewBox="0 0 260 260" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
-        <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
-      </div>
-    </details>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
   </aside>
 </div>
 
@@ -1033,6 +1015,7 @@ openFromHash();
 if (document.body.classList.contains('setup')) render();   // show the starting position behind the settings card
 </script>
 <script src="../online.js"></script>
+<script src="../help.js"></script>
 <script>
 Online.mount({
   turn: () => (over ? null : turn),
@@ -1051,7 +1034,7 @@ setInterval(() => { if (mode === 'online' && !view) updateStatus(); }, 1000);
   // side claims it and the same player moves again; otherwise the turn passes; the game ends when all 84 lines are drawn.
   const howto = (() => {
     const O = 30, S = 80, D = 5;   // margin, box size, dot radius (viewBox 260: 3x3 dots = 2x2 example boxes)
-    const help = document.getElementById('help'), hsvg = document.getElementById('howtoBoard');
+    let hsvg = null;   // the walkthrough svg, set by drawFrame
     const ns = 'http://www.w3.org/2000/svg';
     const el = (tag, a) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); hsvg.appendChild(e); return e; };
     // line keys: h<r><c> horizontal edge under dot row r, box column c; v<r><c> vertical edge; box keys b<r><c>
@@ -1082,14 +1065,8 @@ setInterval(() => { if (mode === 'online' && !view) updateStatus(); }, 1000);
        f:[{c:'빨강 차례. 긋고 싶은 선을 탭해요.', l:{h00:'b'}, tap:'v00'},
           {c:'탭한 선이 바로 그어지고 차례가 넘어가요.', l:{h00:'b', v00:'r'}, n:'v00'}]},
     ];
-    let step = 0, frame = 0, timer = null, playing = true;
-    const dots = document.getElementById('howtoDots');
-    steps.forEach(() => dots.appendChild(document.createElement('i')));
-
-    function draw(){
-      const fr = steps[step].f[frame];
-      document.getElementById('howtoCap').textContent = fr.c;
-      hsvg.textContent = '';
+    function drawFrame(svg, fr){
+      hsvg = svg;
       el('rect', {class:'bg', x:0, y:0, width:260, height:260, rx:14});
       for (const k in fr.o || {}) {
         const r = +k[1], c = +k[2], o = fr.o[k];
@@ -1104,32 +1081,19 @@ setInterval(() => { if (mode === 'online' && !view) updateStatus(); }, 1000);
         el('circle', {cx:x, cy:y, r:5, fill:'var(--ink)', opacity:.7});
       }
     }
-    function show(){
-      const st = steps[step];
-      document.getElementById('howtoStep').textContent = `${step+1} / ${steps.length}`;
-      document.getElementById('howtoTitle').textContent = st.t;
-      document.getElementById('howtoText').textContent = st.x;
-      [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
-      document.getElementById('howtoPrev').disabled = step === 0;
-      document.getElementById('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
-      frame = 0; draw(); arm();
-    }
-    function go(){ frame = (frame + 1) % steps[step].f.length; draw(); }
-    function arm(){
-      clearInterval(timer); timer = null;
-      if (playing) timer = setInterval(go, 1600);
-      document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
-    }
-    document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-    // a tap on the mini board steps one frame and pauses, so each frame can be read
-    hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-    // the walkthrough runs only while the 게임 방법 panel is open
-    help.addEventListener('toggle', () => {
-      if (help.open) { step = 0; show(); return; }
-      clearInterval(timer); timer = null;
+    return GameHelp.mount({
+      details: document.getElementById('help'),
+      title: '도트 앤 박스 · 게임 방법',
+      main: '점 사이의 선을 번갈아 한 줄씩 그어요. 상자의 네 변을 먼저 채운 쪽이 상자를 가져가요. 상자를 더 많이 가져간 쪽이 이겨요.',
+      controls: [
+        { k: '선 긋기', v: ': 점 사이의 선 근처를 탭하면 그어요. 상자를 완성하면 한 번 더 둬요.' },
+        { k: '무르기', v: ': 잘못 그었으면 무르기 버튼으로 한 수 되돌려요.' },
+        { k: '새 게임', v: ': AI 대전 또는 둘이서를 고르고, 난이도와 먼저 둘 색을 정한 뒤 시작을 눌러요.' },
+      ],
+      steps,
+      view: '0 0 260 260',
+      draw: drawFrame,
     });
-    document.getElementById('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
-    document.getElementById('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; });
   })();
 </script>
 </body>

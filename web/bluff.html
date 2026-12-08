@@ -151,20 +151,9 @@
 #moveList li.call .t { color: var(--p2); }
 body.setup #table, body.setup #seatLayer { display: none; }
 .help .note { margin: 10px 2px 0; font-size: 14px; line-height: 1.55; }
-/* how-to walkthrough inside the 게임 방법 panel */
-.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
-.howto svg { width: 100%; height: auto; display: block; background: color-mix(in srgb, var(--surface) 70%, var(--bg)); border-radius: var(--r-lg); }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-#howtoBoard { cursor: pointer; }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
-.howto .hk { transition: transform .45s cubic-bezier(.2,.8,.2,1), opacity .3s; }
-.howto .hk.dim { opacity: .2; }
+#help .gh-stage svg { background: color-mix(in srgb, var(--surface) 70%, var(--bg)); border-radius: var(--r-lg); }
+#help .gh-stage .hk { transition: transform .45s cubic-bezier(.2,.8,.2,1), opacity .3s; }
+#help .gh-stage .hk.dim { opacity: .2; }
 </style>
 </head>
 <body class="setup fit" style="--vt-icon: icon-bluff; --vt-title: title-bluff">
@@ -210,20 +199,12 @@ body.setup #table, body.setup #seatLayer { display: none; }
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div class="note">52장을 인원수대로 나눠 가져요. 나 포함 3~5명이 겨루고 나머지 자리는 AI예요. 먼저 손패를 모두 내려놓는 사람이 이겨요.</div>
-      <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 6</b></div>
-        <svg id="howtoBoard" viewBox="0 0 284 224" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
-        <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
-      </div>
-    </details>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
   </aside>
 </div>
 <svg id="defs" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>
 
+<script src="../help.js"></script>
 <script>
 /* BEGIN ENGINE */
 // Rules and AI only: no DOM, no timers. rand() supplies randomness (tests pass a seeded one).
@@ -903,11 +884,10 @@ $('countSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v) return; n
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); renderSetup(); };
 addEventListener('resize', () => { if (started) renderHand(); });
 
-// how to play: a short looping walkthrough on a mini table, using the rules as the game plays them
+// how to play: the shared help panel (help.js) with a tap-to-advance walkthrough on a mini table, using the rules as the game plays them
 const howto = (() => {
-  const help = document.getElementById('help'), hsvg = document.getElementById('howtoBoard');
-  const dots = document.getElementById('howtoDots');
   const ns = 'http://www.w3.org/2000/svg';
+  let hsvg = null;   // the walkthrough svg, set by drawFrame
   const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
   const CARDW = 30, CARDH = 42, HAND_Y = 146, LIFT = 10;
   const SLOT5 = [55, 91, 127, 163, 199], SLOT3 = [91, 127, 163];   // hand slots for 5 and 3 cards
@@ -966,16 +946,13 @@ const howto = (() => {
         { c: '누구든 손패가 0장이 되면 판이 끝나요', cards: [] },
       ] },
   ];
-  let si = 0, fi = 0, timer = null, playing = true;
-  steps.forEach(() => dots.appendChild(document.createElement('i')));
   const avatar = (cx, cy, name, on) => {
     el('circle', { cx, cy, r: 20, fill: 'var(--surface)', stroke: on ? 'var(--ink)' : 'var(--line)', 'stroke-width': on ? 2.5 : 1.5 });
     el('text', { x: cx, y: cy + 4, 'font-size': 10, 'font-weight': 800, 'text-anchor': 'middle', fill: 'var(--ink)' }).textContent = name;
   };
   // draw one frame; when prev (a Map of card key -> spot) is given, cards that stay glide from their old spot
-  function draw(fr, prev) {
-    document.getElementById('howtoCap').textContent = fr.c;
-    hsvg.textContent = '';
+  function drawFrame(svg, fr, prev) {
+    hsvg = svg;
     avatar(40, 24, '민수', fr.turn === 1);
     avatar(222, 24, '지은', fr.turn === 2);
     avatar(256, 170, '나', false);
@@ -995,10 +972,11 @@ const howto = (() => {
       }
       made.set(c.k, { g, x: c.x, y: c.y });
     }
-    if (prev) {
-      for (const [k, o] of made) if (prev.has(k)) { const p = prev.get(k); o.g.style.transition = 'none'; o.g.style.transform = `translate(${p.x}px,${p.y}px)`; }
-      hsvg.getBoundingClientRect();
-      for (const [k, o] of made) if (prev.has(k)) { o.g.style.transition = ''; o.g.style.transform = `translate(${o.x}px,${o.y}px)`; }
+    if (prev && prev.s === fr.s) {
+      const pm = spots(prev);
+      for (const [k, o] of made) if (pm.has(k)) { const p = pm.get(k); o.g.style.transition = 'none'; o.g.style.transform = `translate(${p.x}px,${p.y}px)`; }
+      svg.getBoundingClientRect();
+      for (const [k, o] of made) if (pm.has(k)) { o.g.style.transition = ''; o.g.style.transform = `translate(${o.x}px,${o.y}px)`; }
     }
     if (fr.btn) {
       el('rect', { x: 86, y: 194, width: 112, height: 24, rx: 12, fill: fr.danger ? 'var(--danger)' : 'var(--ink)' });
@@ -1012,37 +990,21 @@ const howto = (() => {
     if (fr.v) el('text', { x: 142, y: 146, 'font-size': 15, 'font-weight': 900, 'text-anchor': 'middle', fill: fr.v[1] === 'ok' ? 'var(--ok)' : 'var(--danger)' }).textContent = fr.v[0];
   }
   const spots = fr => new Map(fr.cards.map(c => [c.k, { x: c.x, y: c.y }]));
-  function show() {
-    const st = steps[si];
-    document.getElementById('howtoStep').textContent = `${si + 1} / ${steps.length}`;
-    document.getElementById('howtoTitle').textContent = st.t;
-    document.getElementById('howtoText').textContent = st.x;
-    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === si));
-    document.getElementById('howtoPrev').disabled = si === 0;
-    document.getElementById('howtoNext').textContent = si === steps.length - 1 ? '시작하기' : '다음';
-    fi = 0; draw(st.f[0], null); arm();
-  }
-  // move one frame on; the cards glide from where they were in the previous frame
-  function go() {
-    const prev = spots(steps[si].f[fi]);
-    fi = (fi + 1) % steps[si].f.length;
-    draw(steps[si].f[fi], fi === 0 ? null : prev);
-  }
-  function arm() {
-    clearInterval(timer); timer = null;
-    if (playing) timer = setInterval(go, 1600);
-    document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
-  }
-  document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-  // a tap on the mini table steps one frame and pauses, so each frame can be read
-  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-  // the walkthrough runs only while the 게임 방법 panel is open
-  help.addEventListener('toggle', () => {
-    if (help.open) { si = 0; show(); return; }
-    clearInterval(timer); timer = null;
+  steps.forEach((st, si) => st.f.forEach(f => { f.s = si; }));   // a glide runs only inside one step
+  return GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '블러프 · 게임 방법',
+    main: '52장을 인원수대로 나눠 가져요. 나 포함 3~5명이 겨루고 나머지 자리는 AI예요. 먼저 손패를 모두 내려놓는 사람이 이겨요.',
+    controls: [
+      { k: '카드 고르기', v: ': 내 차례에 손패의 카드를 탭해 1~4장을 골라요. 다시 탭하면 선택이 풀려요.' },
+      { k: '내기', v: ': 고른 카드를 "N장 내기" 버튼으로 뒷면으로 내요.' },
+      { k: '거짓말!', v: ': 다른 사람이 낸 뒤 잠깐 뜨는 "거짓말!" 버튼을 누르면 낸 카드를 모두 뒤집어요.' },
+      { k: '새 게임', v: ': 3~5명과 난이도를 고른 뒤 시작을 눌러요.' },
+    ],
+    steps,
+    view: '0 0 284 224',
+    draw: drawFrame,
   });
-  document.getElementById('howtoPrev').addEventListener('click', () => { if (si > 0) { si--; show(); } });
-  document.getElementById('howtoNext').addEventListener('click', () => { if (si < steps.length - 1) { si++; show(); } else help.open = false; });
 })();
 
 $('avBot').innerHTML = avatarSVG('human');

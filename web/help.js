@@ -90,7 +90,8 @@
     function restart() { cover = true; step = 0; frame = 0; draw(null); paint(); }
     // one tap: next frame of this step, then the next step, then back to the summary
     function advance() {
-      const prev = cover ? null : frameData();
+      // prev is the previous frame of the same step only; a step change starts fresh (no glide from the last step)
+      const prev = (cover || frame === steps[step].f.length - 1) ? null : frameData();
       if (cover) { cover = false; step = 0; frame = 0; }
       else if (frame < steps[step].f.length - 1) frame++;
       else if (step < steps.length - 1) { step++; frame = 0; }

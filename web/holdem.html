@@ -73,21 +73,11 @@ body.setup #table { display: none; }
 #moveList li.hd .t { color: var(--p1); }
 #moveList li.res .t { color: var(--p2); }
 .seat-bar .count { font-variant-numeric: tabular-nums; }
-/* how to play: animated walkthrough on a mini table (same pattern as quoridor/gomoku) */
-.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-#howtoBoard { display: block; width: 100%; max-width: 300px; height: auto; margin: 0 auto; border-radius: 12px; cursor: pointer; background: light-dark(#2b6a8f, #1e5578); }
-#howtoBoard .hg { transition: transform .5s ease; }
-#howtoBoard .hnew { animation: hPut .3s ease-out; }
+#help [data-gh="svg"] { background: light-dark(#2b6a8f, #1e5578); border-radius: 12px; }
+#help [data-gh="svg"] .hg { transition: transform .5s ease; }
+#help [data-gh="svg"] .hnew { animation: hPut .3s ease-out; }
 @keyframes hPut { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { #howtoBoard .hg, #howtoBoard .hnew { transition: none; animation: none; } }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
+@media (prefers-reduced-motion: reduce) { #help [data-gh="svg"] .hg, #help [data-gh="svg"] .hnew { transition: none; animation: none; } }
 /* phone: 44px tap targets (common.css keeps 36-40px controls); no overflow at 360px */
 @media (max-width: 560px) {
   .logo { width: 44px; height: 44px; }
@@ -141,19 +131,12 @@ body.setup #table { display: none; }
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 7</b></div>
-        <svg id="howtoBoard" viewBox="0 0 300 200" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
-        <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
-      </div>
-    </details>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
   </aside>
 </div>
 <svg id="defs" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>
 
+<script src="../help.js"></script>
 <script>
 /* BEGIN ENGINE */
 // Rules and AI only: no DOM, no timers. rand() supplies randomness (tests pass a seeded one).
@@ -874,11 +857,10 @@ $('countSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v) return; n
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); renderSetup(); };
 $('speedSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; speed = v; store.set('speed', v); renderSetup(); };
 
-  // how to play: an animated walkthrough on a mini table (real card symbols, gold chips). Tap = one frame and pause; otherwise it loops.
-  const howto = (() => {
-    const hsvg = document.getElementById('howtoBoard'), help = document.getElementById('help');
+  // how to play: the shared 도움말 panel (help.js) with an animated walkthrough on a mini table (real card symbols, gold chips)
+  (() => {
     const ns = 'http://www.w3.org/2000/svg';
-    const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+    const el = (tag, a, parent) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
     const CARD = (r, s) => s * 13 + RN.indexOf(r);            // same ids as the app's card symbols
     const at = (k, x, y, o) => ({ k, x, y, ...o });             // one drawn item; k keys it across frames so it glides
     const NAMES = ['나', '민수', '지은', '현우'];
@@ -974,53 +956,34 @@ $('speedSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; sp
       if (it.ring) el('rect', { x: -it.ring[0] / 2, y: -it.ring[1] / 2, width: it.ring[0], height: it.ring[1], rx: it.ring[2], fill: 'none', stroke: '#ffd45c', 'stroke-width': 3 }, g);
     }
 
-    let si = 0, fi = 0, timer = null, playing = true, prev = {};
-    const dots = document.getElementById('howtoDots');
-    steps.forEach(() => dots.appendChild(document.createElement('i')));
-
-    // draw the current frame; items seen in the previous frame start where they were and glide to their new spot
-    function draw(glide) {
-      const fr = steps[si].f[fi], now = {}, gs = [];
-      document.getElementById('howtoCap').textContent = fr.c || '';
-      hsvg.textContent = '';
-      for (const it of fr.i) {
-        const from = glide && prev[it.k] ? prev[it.k] : [it.x, it.y];
-        now[it.k] = [it.x, it.y];
-        const g = el('g', { class: 'hg' + (glide && !prev[it.k] ? ' hnew' : '') });
-        g.style.transform = `translate(${from[0]}px,${from[1]}px)`;
-        build(g, it);
-        gs.push([g, it]);
-      }
-      hsvg.getBoundingClientRect();                              // commit the start positions, then glide
-      for (const [g, it] of gs) g.style.transform = `translate(${it.x}px,${it.y}px)`;
-      prev = now;
-    }
-    function show() {
-      const st = steps[si];
-      document.getElementById('howtoStep').textContent = `${si + 1} / ${steps.length}`;
-      document.getElementById('howtoTitle').textContent = st.t;
-      document.getElementById('howtoText').textContent = st.x;
-      [...dots.children].forEach((d, i) => d.classList.toggle('on', i === si));
-      document.getElementById('howtoPrev').disabled = si === 0;
-      document.getElementById('howtoNext').textContent = si === steps.length - 1 ? '시작하기' : '다음';
-      fi = 0; prev = {}; draw(false); arm();
-    }
-    function go() { fi = (fi + 1) % steps[si].f.length; draw(fi > 0); }
-    function arm() {
-      clearInterval(timer); timer = null;
-      if (playing) timer = setInterval(go, 1600);
-      document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
-    }
-    document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-    // a tap on the mini board steps one frame and pauses, so each frame can be read
-    hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-    // the animation runs only while the 게임 방법 panel is open
-    help.addEventListener('toggle', () => {
-      if (help.open) { si = 0; show(); return; }
-      clearInterval(timer); timer = null;
+    GameHelp.mount({
+      details: document.getElementById('help'),
+      title: '홀덤 · 게임 방법',
+      main: '3~6명이 칩 1,000개로 시작해요. 칩이 0이 되면 탈락하고, 마지막 한 명이 우승해요.',
+      controls: [
+        {k: '행동', v: ': 내 차례에 폴드, 체크 또는 콜, 레이즈 중 하나를 눌러요. 칩이 모자라면 올인이에요.'},
+        {k: '레이즈 금액', v: ': 슬라이더를 밀거나 최소·½ 팟·¾ 팟·팟·올인 버튼으로 금액을 정한 뒤 레이즈(벳)를 눌러요.'},
+        {k: '다음 핸드', v: ': 한 판이 끝나면 다음 핸드 버튼으로 넘어가요.'},
+        {k: '설정', v: ': 인원(3~6명), 난이도, 속도를 정한 뒤 시작을 눌러요.'},
+      ],
+      steps,
+      view: '0 0 300 200',
+      draw(svg, fr, prev) {
+        // items seen in the previous frame start where they were and glide to their new spot
+        const was = {};
+        if (prev) for (const it of prev.i) was[it.k] = [it.x, it.y];
+        const gs = [];
+        for (const it of fr.i) {
+          const from = was[it.k] || [it.x, it.y];
+          const g = el('g', { class: 'hg' + (prev && !was[it.k] ? ' hnew' : '') }, svg);
+          g.style.transform = `translate(${from[0]}px,${from[1]}px)`;
+          build(g, it);
+          gs.push([g, it]);
+        }
+        svg.getBoundingClientRect();                    // commit the start positions, then glide
+        for (const [g, it] of gs) g.style.transform = `translate(${it.x}px,${it.y}px)`;
+      },
     });
-    document.getElementById('howtoPrev').addEventListener('click', () => { if (si > 0) { si--; show(); } });
-    document.getElementById('howtoNext').addEventListener('click', () => { if (si < steps.length - 1) { si++; show(); } else help.open = false; });
   })();
 
 buildDefs();

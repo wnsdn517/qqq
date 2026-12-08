@@ -72,21 +72,11 @@ body.setup #table { display: none; }
 #moveList li.res .t { color: var(--p1); }
 .seat-bar .state { min-height: 1.3em; }
 .seat-bar .count { font-variant-numeric: tabular-nums; }
-/* how to play: animated walkthrough (same pattern as quoridor and gomoku) */
-.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
-.howto svg { width: 100%; height: auto; display: block; background: var(--groove); border-radius: var(--r-lg); }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-#howtoBoard { cursor: pointer; }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
-.howto .hnew { transform-box: fill-box; transform-origin: center; animation: hPut .3s ease-out backwards; }
+/* help walkthrough: help.js draws the frames; these style the page's cards and table */
+.gh-stage svg { background: var(--groove); border-radius: var(--r-lg); }
+.gh-stage .hnew { transform-box: fill-box; transform-origin: center; animation: hPut .3s ease-out backwards; }
 @keyframes hPut { from { opacity: 0; transform: translateY(6px); } }
-@media (prefers-reduced-motion: reduce) { .howto .hnew { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .gh-stage .hnew { animation: none; } }
 /* phone: 44px tap targets (common.css keeps 36-40px controls); no overflow at 360px */
 @media (max-width: 560px) {
   .logo { width: 44px; height: 44px; }
@@ -141,19 +131,12 @@ body.setup #table { display: none; }
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 6</b></div>
-        <svg id="howtoBoard" viewBox="0 0 284 220" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
-        <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
-      </div>
-    </details>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
   </aside>
 </div>
 <svg id="defs" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>
 
+<script src="../help.js"></script>
 <script>
 /* BEGIN ENGINE */
 // Rules and AI only: no DOM, no timers. rand() supplies randomness (tests pass a seeded one).
@@ -762,11 +745,8 @@ $('ruleSeg').onclick = e => { const v = e.target.dataset?.v; if (v === undefined
 addEventListener('pagehide', () => { if (started) { saveChips(); flushSession(); } });
 
 buildDefs();
-// how to play: animated walkthrough of the real rules (cards are the same symbols as the table)
+// how to play: the shared help.js walkthrough; each frame draws real hands with the table's card symbols
 const howto = (() => {
-  const help = document.getElementById('help'), hsvg = document.getElementById('howtoBoard');
-  const ns = 'http://www.w3.org/2000/svg';
-  const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
   const CW = 40, CH = 40 * 100 / 70, SP = 20;           // card size and overlap step inside the 284 x 220 viewBox
   const cid = ([r, s]) => s * 13 + RN.indexOf(r);        // s: 0 spade, 1 heart, 2 diamond, 3 club
   // H: one hand. w 'd' = dealer row, 'p' = player row; x = left edge; c = [rank, suit] cards;
@@ -818,14 +798,8 @@ const howto = (() => {
        {c:'보험은 베팅의 절반, 딜러 블랙잭이면 2:1로 받아요', h:[H('d',20,[['A',2],['K',3]],'블랙잭','','good'), H('p',20,[['10',0],['9',1]],'나','19')]},
      ]},
   ];
-  let step = 0, frame = 0, timer = null, playing = true;
-  const dots = document.getElementById('howtoDots');
-  steps.forEach(() => dots.appendChild(document.createElement('i')));
-
-  function draw(){
-    const fr = steps[step].f[frame];
-    document.getElementById('howtoCap').textContent = fr.c;
-    hsvg.textContent = '';
+  function drawFrame(svg, fr, prev, ns) {
+    const el = (tag, a, parent = svg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
     for (const h of fr.h) {
       const y = h.w === 'd' ? 30 : 118, x0 = h.x, width = (h.c.length - 1) * SP + CW;
       const col = h.hl === 'bad' ? 'var(--danger)' : h.hl === 'good' ? 'var(--p1)' : 'var(--ink)';
@@ -844,37 +818,25 @@ const howto = (() => {
       });
     }
   }
-  function show(){
-    const st = steps[step];
-    document.getElementById('howtoStep').textContent = `${step+1} / ${steps.length}`;
-    document.getElementById('howtoTitle').textContent = st.t;
-    document.getElementById('howtoText').textContent = st.x;
-    [...dots.children].forEach((d,i) => d.classList.toggle('on', i===step));
-    document.getElementById('howtoPrev').disabled = step===0;
-    document.getElementById('howtoNext').textContent = step===steps.length-1 ? '시작하기' : '다음';
-    frame = 0; draw(); arm();
-  }
-  // one frame forward; a frame is a full redraw, so the cards of the new frame animate in
-  function go(){ frame = (frame + 1) % steps[step].f.length; draw(); }
-  function arm(){
-    clearInterval(timer); timer = null;
-    if(playing) timer = setInterval(go, 1600);
-    document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
-  }
-  document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-  // a tap on the mini table steps one frame and pauses, so each frame can be read
-  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-  // the carousel runs only while the 게임 방법 panel is open
-  help.addEventListener('toggle', () => {
-    if(help.open){ step = 0; show(); return; }
-    clearInterval(timer); timer = null; try{ localStorage.setItem('qqq-howto-seen','1'); }catch(e){}
+  return GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '블랙잭 · 게임 방법',
+    main: '카드 합을 21에 가깝게 만들어 딜러보다 높으면 이기는 카드 게임이에요.',
+    controls: [
+      {k:'히트', v:': 카드를 한 장 더 받아요.'},
+      {k:'스탠드', v:': 지금 합으로 멈추고 딜러 차례로 넘어가요.'},
+      {k:'더블', v:': 처음 두 장일 때 베팅을 두 배로 올리고 한 장만 받아요.'},
+      {k:'스플릿', v:': 같은 값 두 장이면 손을 둘로 나눠요.'},
+      {k:'보험', v:': 딜러 오픈 카드가 A일 때 베팅의 절반을 걸 수 있어요.'},
+      {k:'베팅', v:': 칩을 눌러 베팅을 쌓고 시작을 눌러요.'},
+      {k:'힌트', v:': 기본 전략이 추천하는 수를 보여줘요.'},
+    ],
+    steps,
+    view: '0 0 284 220',
+    draw: drawFrame,
   });
-  document.getElementById('howtoPrev').addEventListener('click', () => { if(step>0){ step--; show(); } });
-  document.getElementById('howtoNext').addEventListener('click', () => { if(step < steps.length-1){ step++; show(); } else help.open = false; });
-  let seen = false; try{ seen = !!localStorage.getItem('qqq-howto-seen'); }catch(e){}
-  return {help, firstVisit: !seen};
 })();
-if(howto.firstVisit) howto.help.open = true;
+if (howto.firstVisit) howto.details.open = true;
 renderSetup();
 renderRecords();
 // language switch (the shell adds none to game pages)

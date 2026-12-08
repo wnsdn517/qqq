@@ -57,18 +57,7 @@
   .tabs { min-height: 48px; }
 }
 @media (max-width: 340px) { .legend .lg { grid-template-columns: 1fr; } }
-/* how-to walkthrough inside the 게임 방법 panel */
-.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
-.howto svg { width: 100%; height: auto; display: block; background: var(--groove); border-radius: var(--r-lg); }
-#howtoBoard { cursor: pointer; }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
+#help .gh-stage svg { background: var(--groove); border-radius: var(--r-lg); }
 .qp { transition: transform .45s cubic-bezier(.2,.8,.2,1); }
 @media (prefers-reduced-motion: reduce) { .qp { transition: none; } }
 </style>
@@ -122,14 +111,8 @@
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 5</b></div>
-        <svg id="howtoBoard" viewBox="0 0 256 300" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
-        <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
-      </div>
+    <details class="panel help" id="help"><summary>도움말</summary>
+      <template id="helpExtra">
       <ol class="rules-txt">
         <li>조각 16개는 <b>키</b>(높음/낮음), <b>색</b>(검정/흰색), <b>모양</b>(둥근/각진), <b>속</b>(속 빈/꽉 찬) 네 가지 특성으로 나뉘어요.</li>
         <li>차례가 되면 상대가 준 조각을 빈 칸 하나에 놓고, 남은 조각 중 하나를 상대에게 줘요. 첫 수는 조각을 주기만 해요.</li>
@@ -139,10 +122,12 @@
       </ol>
       <div class="legend" id="legend" aria-label="조각 특성"></div>
       <p class="rule-note">블레즈 뮐러가 고안한 2인용 게임이에요.</p>
+      </template>
     </details>
   </aside>
 </div>
 
+<script src="../help.js"></script>
 <script>
 // ---------- engine (also runs inside the worker) ----------
 /* BEGIN ENGINE */
@@ -714,26 +699,13 @@ svg.addEventListener('click', e => {
   commit(16 + c);
 });
 
-// legend: what the attributes look like
-(function legend() {
-  const box = $('legend');
-  const rows = [['키', 0, 1, '낮음', '높음'], ['색', 0, 2, '흰색', '검정'], ['모양', 0, 4, '각진', '둥근'], ['속', 0, 8, '꽉 참', '속 빈']];
-  for (const [name, a, b, la, lb] of rows) {
-    const row = document.createElement('div'); row.className = 'lg';
-    const lbl = document.createElement('span'); lbl.textContent = name; row.appendChild(lbl);
-    for (const [p, l] of [[a, la], [b, lb]]) {
-      const s = document.createElement('span'); s.appendChild(pieceSvg(p)); const t = document.createElement('em'); t.style.fontStyle = 'normal'; t.textContent = l; s.appendChild(t); row.appendChild(s);
-    }
-    box.appendChild(row);
-  }
-})();
 
-// ---------- how to play: short looping animations on a 4x4 mini board ----------
+// ---------- 게임 방법: short looping animations on a 4x4 mini board (shared module: help.js) ----------
 // piece bits: 1 tall, 2 dark, 4 round, 8 hollow. A frame: b = {cell: piece}, h = held piece (-1 none),
-// tap = cell the player taps, win = completed line. Pieces glide between frames.
-const howto = (() => {
+// tap = cell the player taps, win = completed line. Pieces glide from the previous frame's spots.
+(() => {
   const O = 12, C = 52, G = 8, S = C + G, HX = 128, HY = 279;
-  const help = $('help'), hsvg = $('howtoBoard');
+  let hsvg = null;                                                  // the stage svg, set by draw()
   const cxy = c => [O + (c & 3) * S + C / 2, O + (c >> 2) * S + C / 2];
   const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
   const steps = [
@@ -763,14 +735,9 @@ const howto = (() => {
     for (const k in fr.b) if (fr.b[k] === p) return cxy(+k);
     return fr.h === p ? [HX, HY] : null;
   };
-  let step = 0, frame = 0, timer = null, playing = true;
-  const dots = $('howtoDots');
-  steps.forEach(() => dots.appendChild(document.createElement('i')));
-
-  // draw frame fr; pieces that were somewhere else in `from` are returned to glide into place
-  function draw(fr, from) {
-    hsvg.textContent = '';
-    $('howtoCap').textContent = fr.c || '';
+  // draws one frame into the cleared stage (GameHelp clears it); pieces that were elsewhere in prev glide into place
+  function draw(svg, fr, prev) {
+    hsvg = svg;
     for (let c = 0; c < 16; c++) {
       const won = !!fr.win && fr.win.includes(c);
       el('rect', { x: O + (c & 3) * S, y: O + (c >> 2) * S, width: C, height: C, rx: 8, fill: won ? 'var(--p1)' : 'var(--surface-2)', opacity: won ? .45 : 1 });
@@ -785,7 +752,7 @@ const howto = (() => {
     if (fr.h >= 0) ids.push(fr.h);
     const moved = [];
     for (const p of ids) {
-      const to = spot(fr, p), pre = from && spot(from, p);
+      const to = spot(fr, p), pre = prev && spot(prev, p);
       const start = pre || to;
       const g = el('g', { class: 'qp' });
       g.style.transition = 'none';
@@ -793,41 +760,37 @@ const howto = (() => {
       drawPiece(g, p, 0, 0, p === fr.h ? .62 : .72, pre ? '' : 'put');
       if (pre && (pre[0] !== to[0] || pre[1] !== to[1])) moved.push([g, to]);
     }
-    return moved;
-  }
-  // move to the next frame of the current step; pieces glide from the previous frame's spots
-  function go() {
-    const prev = steps[step].f[frame];
-    frame = (frame + 1) % steps[step].f.length;
-    const moved = draw(steps[step].f[frame], prev);
-    hsvg.getBoundingClientRect();
+    svg.getBoundingClientRect();                                    // reflow so the glide starts from the old spots
     for (const [g, to] of moved) { g.style.transition = ''; g.style.transform = `translate(${to[0]}px,${to[1]}px)`; }
   }
-  function show() {
-    const st = steps[step];
-    $('howtoStep').textContent = `${step + 1} / ${steps.length}`;
-    $('howtoTitle').textContent = st.t;
-    $('howtoText').textContent = st.x;
-    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
-    $('howtoPrev').disabled = step === 0;
-    $('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
-    frame = 0; draw(st.f[0], null); arm();
-  }
-  function arm() {
-    clearInterval(timer); timer = null;
-    if (playing) timer = setInterval(go, 2000);
-    $('howtoPlay').textContent = playing ? '멈춤' : '재생';
-  }
-  $('howtoPlay').onclick = () => { playing = !playing; arm(); };
-  // a tap on the mini board steps one frame and pauses, so each frame can be read
-  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-  // the walkthrough runs only while the 게임 방법 panel is open
-  help.addEventListener('toggle', () => {
-    if (help.open) { step = 0; show(); return; }
-    clearInterval(timer); timer = null;
+  GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '퀴아토 · 게임 방법',
+    main: '같은 특성을 가진 조각 네 개를 한 줄에 먼저 완성하면 이겨요. 조각은 상대가 골라 줘요.',
+    controls: [
+      { k: '조각 주기', v: ': 아래 남은 조각 중 하나를 탭하면 상대에게 줘요.' },
+      { k: '칸에 놓기', v: ': 받은 조각을 보드의 빈 칸을 탭해서 놓아요.' },
+      { k: '변형', v: ': 설정에서 켜면 2x2 정사각형 네 칸도 한 줄로 인정해요.' },
+      { k: '새 게임', v: ': 난이도와 선공을 고르고 시작해요.' },
+    ],
+    extra: document.getElementById('helpExtra'),
+    steps,
+    view: '0 0 256 300',
+    draw,
   });
-  $('howtoPrev').onclick = () => { if (step > 0) { step--; show(); } };
-  $('howtoNext').onclick = () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; };
+})();
+// legend: what the attributes look like
+(function legend() {
+  const box = $('legend');
+  const rows = [['키', 0, 1, '낮음', '높음'], ['색', 0, 2, '흰색', '검정'], ['모양', 0, 4, '각진', '둥근'], ['속', 0, 8, '꽉 참', '속 빈']];
+  for (const [name, a, b, la, lb] of rows) {
+    const row = document.createElement('div'); row.className = 'lg';
+    const lbl = document.createElement('span'); lbl.textContent = name; row.appendChild(lbl);
+    for (const [p, l] of [[a, la], [b, lb]]) {
+      const s = document.createElement('span'); s.appendChild(pieceSvg(p)); const t = document.createElement('em'); t.style.fontStyle = 'normal'; t.textContent = l; s.appendChild(t); row.appendChild(s);
+    }
+    box.appendChild(row);
+  }
 })();
 
 addEventListener('keydown', e => {

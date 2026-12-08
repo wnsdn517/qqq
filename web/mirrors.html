@@ -72,19 +72,6 @@ body.viewing #board, body.over #board { cursor: default; }
 
 .dock-hint { margin: 0; font-size: var(--fs-sm); color: var(--dim); line-height: 1.5; }
 .setup-note { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--p2); text-align: center; }
-/* how-to walkthrough inside the 게임 방법 panel */
-.help summary { font-weight: 700; }
-.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
-.howto svg { width: 100%; height: auto; display: block; background: var(--surface-2); border-radius: 12px; }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; line-height: 1.5; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-#howtoBoard { cursor: pointer; }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
 @media (prefers-reduced-motion: reduce) { .draw, .pop, .board-wrap.swapin { animation: none !important; } .draw { stroke-dashoffset: 0; } }
 </style>
 <script>
@@ -333,18 +320,11 @@ function MirrorsGame(rng) {
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 6</b></div>
-        <svg id="howtoBoard" viewBox="0 0 400 400" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
-        <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
-      </div>
-    </details>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
   </aside>
 </div>
 
+<script src="../help.js"></script>
 <script>
 // ---------- app ----------
 const $ = id => document.getElementById(id);
@@ -837,17 +817,29 @@ function howtoScenes(GM) {
   ];
 }
 
-// how to play: frames are drawn on a second board; pieces glide from their previous cell
-const howto = (() => {
-  const hsvg = $('howtoBoard'), dots = $('howtoDots'), help = $('help');
-  const steps = howtoScenes(GM);
-  steps.forEach(() => dots.appendChild(document.createElement('i')));
-  let step = 0, frame = 0, timer = null, playing = true, prev = null;
-  function draw() {
-    const fr = steps[step].f[frame], s = fr.s;
-    $('howtoCap').textContent = fr.c;
-    hsvg.textContent = '';
-    const g = svgEl('g', {}, hsvg);
+// how to play: the shared 도움말 panel (GameHelp) runs the walkthrough. Frames are drawn on a second board;
+// pieces glide from their previous cell, only between frames of the same step.
+const howtoSteps = howtoScenes(GM);
+const howtoStepOf = new Map();
+howtoSteps.forEach((st, si) => st.f.forEach(f => howtoStepOf.set(f, si)));
+GameHelp.mount({
+  details: $('help'),
+  title: '레이저 체스 · 게임 방법',
+  main: '내 발광기가 쏜 빛을 거울로 꺾어 상대 왕관에 맞히면 이겨요.',
+  controls: [
+    { k: '말 옮기기', v: ': 내 말을 누르고 갈 칸을 탭하면 빛길 미리보기가 떠요. 두기를 누르거나 같은 칸을 다시 탭하면 옮겨져요.' },
+    { k: '거울 · 방패 돌리기', v: ': 말을 고른 뒤 ↻ 시계로 돌리기 또는 ↺ 반시계로 돌리기를 눌러요.' },
+    { k: '두기 · 취소', v: ': 두기는 한 수를 확정하고, 취소는 선택을 되돌려요.' },
+    { k: '대전 방식', v: ': AI 대전 또는 둘이서(한 기기) 중 고르고, AI는 난이도를 정해요.' },
+    { k: '새 게임', v: ': 판을 새로 시작해요.' },
+  ],
+  steps: howtoSteps,
+  view: '0 0 400 400',
+  draw(svg, fr, prev) {
+    const ps = prev && howtoStepOf.get(prev) === howtoStepOf.get(fr) && fr !== howtoSteps[howtoStepOf.get(fr)].f[0] ? prev.s : null;
+    // one frame into the shared stage (GameHelp clears the svg first)
+    const s = fr.s;
+    const g = svgEl('g', {}, svg);
     const cellRect = (i, cls, parent) => { const [x, y] = XY(i); return svgEl('rect', { x: x - CS / 2 + 3, y: y - CS / 2 + 3, width: CS - 6, height: CS - 6, rx: 6, class: cls }, parent || g); };
     svgEl('rect', { x: M - 6, y: M - 6, width: N * CS + 12, height: N * CS + 12, rx: 14, class: 'mbg' }, g);
     for (let k = 0; k <= N; k++) { const q = M + k * CS; svgEl('line', { x1: M, y1: q, x2: M + N * CS, y2: q, class: 'gl' }, g); svgEl('line', { x1: q, y1: M, x2: q, y2: M + N * CS, class: 'gl' }, g); }
@@ -859,7 +851,7 @@ const howto = (() => {
       const v = s.cells[i];
       if (!v) continue;
       const grp = drawPiece(g, v, i);
-      const j = prev ? prev.cells.indexOf(v) : -1;
+      const j = ps ? ps.cells.indexOf(v) : -1;
       if (j >= 0 && j !== i && !reduce.matches) {
         const [x0, y0] = XY(j), [x1, y1] = XY(i);
         grp.animate([{ transform: `translate(${x0 - x1}px, ${y0 - y1}px)` }, { transform: 'translate(0px, 0px)' }], { duration: 450, easing: 'ease-out' });
@@ -893,39 +885,8 @@ const howto = (() => {
     } else if (!fr.pv && !s.over) {
       svgEl('path', { d: pathD(beamPts(GM.trace(s.cells, s.turn), s.turn)), class: 'beam-idle p' + s.turn }, g);
     }
-  }
-  // move to the next frame; the scene loops
-  function go() {
-    const before = steps[step].f[frame].s;
-    frame = (frame + 1) % steps[step].f.length;
-    prev = frame === 0 ? null : before;
-    draw();
-  }
-  function show() {
-    $('howtoStep').textContent = `${step + 1} / ${steps.length}`;
-    $('howtoTitle').textContent = steps[step].t;
-    $('howtoText').textContent = steps[step].x;
-    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
-    $('howtoPrev').disabled = step === 0;
-    $('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
-    frame = 0; prev = null; draw(); arm();
-  }
-  function arm() {
-    clearInterval(timer); timer = null;
-    if (playing) timer = setInterval(go, 1600);
-    $('howtoPlay').textContent = playing ? '멈춤' : '재생';
-  }
-  $('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-  // a tap on the mini board steps one frame and pauses, so each frame can be read
-  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-  // the walkthrough runs only while the 게임 방법 panel is open
-  help.addEventListener('toggle', () => {
-    if (help.open) { step = 0; show(); return; }
-    clearInterval(timer); timer = null;
-  });
-  $('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
-  $('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; });
-})();
+  },
+});
 </script>
 <script src="../online.js"></script>
 <script>

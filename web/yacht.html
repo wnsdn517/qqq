@@ -10,6 +10,7 @@
 <script src="../i18n.js" data-dict="yacht"></script>
 <script src="../records.js"></script>
 <script src="../fx.js"></script>
+<script src="../help.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%233d2f6b'/%3E%3Crect x='12' y='12' width='40' height='40' rx='9' fill='%23f4f5f7'/%3E%3Ccircle cx='22' cy='22' r='4.5' fill='%2312151c'/%3E%3Ccircle cx='42' cy='22' r='4.5' fill='%2312151c'/%3E%3Ccircle cx='32' cy='32' r='4.5' fill='%2312151c'/%3E%3Ccircle cx='22' cy='42' r='4.5' fill='%2312151c'/%3E%3Ccircle cx='42' cy='42' r='4.5' fill='%2312151c'/%3E%3C/svg%3E">
@@ -48,18 +49,6 @@ button.cell { font: inherit; font-size: 15px; background: var(--p1-soft); color:
 button.cell:hover { background: color-mix(in srgb, var(--p1) 24%, transparent); }
 button.cell:active { background: color-mix(in srgb, var(--p1) 34%, transparent); }
 body.setup .sheet-panel { display: none; }
-/* how-to walkthrough: same classes as quoridor.html; .hw-* is the mini dice tray and score sheet */
-.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
-.howto svg { width: 100%; height: auto; display: block; background: var(--groove); border-radius: var(--r-lg); }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-#howtoBoard { cursor: pointer; }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
 .hw-tray { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
 .hw-lbl { fill: var(--dim); font-size: 11px; font-weight: 700; font-family: var(--font); }
 .hw-die { transition: transform .45s cubic-bezier(.23,1,.32,1); }
@@ -124,15 +113,7 @@ body.setup .sheet-panel { display: none; }
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 6</b></div>
-        <svg id="howtoBoard" viewBox="0 0 300 320" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
-        <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
-      </div>
-    </details>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
   </aside>
 </div>
 
@@ -605,11 +586,8 @@ syncControls();
 renderRecords();
 render();
 
-// ---------- how to play: animated walkthrough on a mini dice tray and score sheet ----------
-const howto = (() => {
-  const help = document.getElementById('help'), hsvg = document.getElementById('howtoBoard');
-  const hns = 'http://www.w3.org/2000/svg';
-  const hel = (tag, a, parent = hsvg) => { const e = document.createElementNS(hns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+// ---------- help: the shared GameHelp panel (web/help.js); its 게임 방법 tab runs the walkthrough on a mini dice tray and score sheet ----------
+(() => {
   const PIPC = { a: 10, b: 20, c: 30 };
   const PIPS_H = { 1: 'bb', 2: 'aa cc', 3: 'aa bb cc', 4: 'aa ca ac cc', 5: 'aa ca bb ac cc', 6: 'aa ca ab cb ac cc' };
   const HOLD_Y = 26, ROLL_Y = 98, SHEET_Y = 154;
@@ -650,16 +628,13 @@ const howto = (() => {
       {c:'턴마다 빈 칸 하나를 채워요', rl:0, s:[null,null,null]},
       {c:'상단 63점이면 보너스 35점도 총점에 더해요', rl:0, s:[63,'+35',null]}]},
   ];
-  let step = 0, frame = 0, timer = null, playing = true;
-  const dots = document.getElementById('howtoDots');
-  steps.forEach(() => dots.appendChild(document.createElement('i')));
-
-  // draws the current frame; with prev, the dice glide from the previous frame's trays
-  function draw(prev) {
-    const st = steps[step], fr = st.f[frame], h = fr.h || [0, 0, 0, 0, 0];
+  // the step a frame belongs to; the previous frame glides the dice only when it is in the same step
+  const stepOf = fr => steps.find(s => s.f.includes(fr));
+  function draw(svg, fr, prev, NS) {
+    const st = stepOf(fr), h = fr.h || [0, 0, 0, 0, 0];
+    if (prev && !st.f.includes(prev)) prev = null;
     const ph = prev ? (prev.h || [0, 0, 0, 0, 0]) : h, rl = fr.rl || 0;
-    document.getElementById('howtoCap').textContent = fr.c;
-    hsvg.textContent = '';
+    const hel = (tag, a, parent = svg) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
     hel('rect', { class: 'hw-tray', x: 6, y: 4, width: 288, height: 64, rx: 12 });
     hel('text', { class: 'hw-lbl', x: 14, y: 17 }).textContent = '보관';
     hel('rect', { class: 'hw-tray', x: 6, y: 76, width: 288, height: 68, rx: 12 });
@@ -674,7 +649,7 @@ const howto = (() => {
       if (v) for (const t of PIPS_H[v].split(' ')) hel('circle', { class: 'pip', cx: PIPC[t[0]], cy: PIPC[t[1]], r: 3.8 }, g);
       moving.push({ g, to });
     }
-    if (prev) { hsvg.getBoundingClientRect(); for (const m of moving) m.g.style.transform = `translate(${m.to.x}px, ${m.to.y}px)`; }
+    if (prev) { svg.getBoundingClientRect(); for (const m of moving) m.g.style.transform = `translate(${m.to.x}px, ${m.to.y}px)`; }
     st.rows.forEach((name, i) => {
       const y = SHEET_Y + 20 * i, cell = (fr.s || [])[i];
       if (fr.pk === i) hel('rect', { class: 'hw-pick', x: 6, y: y + 1, width: 288, height: 18, rx: 5 });
@@ -685,40 +660,22 @@ const howto = (() => {
       hel('line', { class: 'hw-sep', x1: 6, x2: 294, y1: y + 20, y2: y + 20 });
     });
   }
-  function show() {
-    const st = steps[step];
-    document.getElementById('howtoStep').textContent = `${step + 1} / ${steps.length}`;
-    document.getElementById('howtoTitle').textContent = st.t;
-    document.getElementById('howtoText').textContent = st.x;
-    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
-    document.getElementById('howtoPrev').disabled = step === 0;
-    document.getElementById('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
-    frame = 0; draw(null); arm();
-  }
-  function go() {
-    const prev = steps[step].f[frame];
-    frame = (frame + 1) % steps[step].f.length;
-    draw(frame === 0 ? null : prev);
-  }
-  function arm() {
-    clearInterval(timer); timer = null;
-    if (playing) timer = setInterval(go, 1600);
-    document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
-  }
-  document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-  // a tap on the mini board steps one frame and pauses, so each frame can be read
-  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-  // the carousel runs only while the 게임 방법 panel is open
-  help.addEventListener('toggle', () => {
-    if (help.open) { step = 0; show(); return; }
-    clearInterval(timer); timer = null; try { localStorage.setItem('qqq-howto-seen', '1'); } catch (e) {}
+  const help = GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '요트 다이스 · 게임 방법',
+    main: '주사위 다섯 개를 굴려 점수판의 열두 칸을 모두 채우면 끝나요. 총점이 높은 쪽이 이겨요.',
+    controls: [
+      {k:'굴리기', v:': 굴리기 버튼으로 주사위를 굴려요. 한 턴에 최대 세 번 굴릴 수 있어요.'},
+      {k:'보관', v:': 주사위를 누르면 보관돼요. 보관한 주사위는 그대로 두고 나머지만 다시 굴려요.'},
+      {k:'칸 고르기', v:': 점수판에서 비어 있는 칸을 누르면 지금 주사위의 점수가 기록돼요.'},
+      {k:'무르기 · 새 게임', v:': 아래 버튼으로 한 수 되돌리거나 새로 시작해요.'},
+    ],
+    steps,
+    view: '0 0 300 320',
+    draw,
   });
-  document.getElementById('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
-  document.getElementById('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; });
-  let seen = false; try { seen = !!localStorage.getItem('qqq-howto-seen'); } catch (e) {}
-  return { help, firstVisit: !seen };
+  if (help.firstVisit) help.details.open = true;
 })();
-if (howto.firstVisit) howto.help.open = true;
 </script>
 </body>
 </html>

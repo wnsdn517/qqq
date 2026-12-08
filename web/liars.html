@@ -56,19 +56,8 @@ body.setup .bid-panel { display: none; }
 .moves-list .lg-t { padding: 8px 10px; font-weight: 600; line-height: 1.35; font-variant-numeric: tabular-nums; }
 .moves-list li.lg-res .lg-t { color: var(--dim); font-weight: 500; }
 
-/* how-to walkthrough inside the 게임 방법 panel */
+/* 도움말 panel */
 .help summary { font-weight: 700; }
-.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
-.howto svg { width: 100%; height: auto; display: block; background: var(--surface-2); border-radius: var(--r-lg); }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-#howtoBoard { cursor: pointer; }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
 .hwd { animation: hwdIn .4s ease both; }
 @keyframes hwdIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .hwd { animation: none; } }
@@ -128,18 +117,11 @@ body.setup .bid-panel { display: none; }
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 5</b></div>
-        <svg id="howtoBoard" viewBox="0 0 284 284" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
-        <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
-      </div>
-    </details>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
   </aside>
 </div>
 
+<script src="../help.js"></script>
 <script>
 // ---------- rules and AI (pure: no DOM, also tested in Node) ----------
 /* LOGIC-START */
@@ -530,111 +512,86 @@ $('wildSeg').onclick = e => { const v = e.target.dataset && e.target.dataset.v; 
 
 // ---------- how to play: a step-by-step walkthrough on a mini table ----------
 const howto = (() => {
-  const hsvg = document.getElementById('howtoBoard'), help = document.getElementById('help');
-  const ns = 'http://www.w3.org/2000/svg';
-  const hel = (tag, a, parent = hsvg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
-  // pip layout, same as the engine's dice
-  const PIPS = { 1: [[1,1]], 2: [[0,0],[2,2]], 3: [[0,0],[1,1],[2,2]], 4: [[0,0],[2,0],[0,2],[2,2]], 5: [[0,0],[2,0],[1,1],[0,2],[2,2]], 6: [[0,0],[2,0],[0,1],[2,1],[0,2],[2,2]] };
-  // a die of size s at (x, y); v = 0 is face down; hit outlines a die that counts, miss dims one that does not
-  function die(p, x, y, s, v, delay, hit, miss) {
-    const g = hel('g', { class: 'hwd', style: `animation-delay:${delay}ms` }, p);
-    hel('rect', { x, y, width: s, height: s, rx: s * 0.22, fill: v ? '#f4f5f7' : '#5b6372', stroke: hit ? 'var(--p1)' : 'rgba(0,0,0,.28)', 'stroke-width': hit ? 3 : 1, opacity: miss ? .35 : 1 }, g);
-    if (v) for (const [gx, gy] of PIPS[v]) hel('circle', { cx: x + s * (0.25 + gx * 0.25), cy: y + s * (0.25 + gy * 0.25), r: s * 0.09, fill: '#12151c', opacity: miss ? .35 : 1 }, g);
-    return g;
-  }
-  // a bid chip "quantity x die"; ok / no add a badge, cur dims the bid already on the table
-  function chip(cx, cy, q, f, st) {
-    const W = 104, H = 44, x = cx - W / 2, y = cy - H / 2;
-    const g = hel('g', { opacity: st === 'cur' ? .45 : 1});
-    const edge = st === 'ok' ? 'var(--p1)' : st === 'no' ? 'var(--p2)' : 'var(--line)';
-    hel('rect', { x, y, width: W, height: H, rx: 12, fill: 'var(--surface)', stroke: edge, 'stroke-width': st === 'ok' || st === 'no' ? 2.5 : 1.5 }, g);
-    hel('text', { x: x + 34, y: cy + 7, 'text-anchor': 'middle', 'font-size': 20, 'font-weight': 800, fill: 'var(--ink)' }, g).textContent = `${q} ×`;
-    die(g, x + 60, cy - 13, 26, f, 0);
-    if (st === 'ok' || st === 'no') {
-      const bx = x + W - 4, by = y + 4;
-      hel('circle', { cx: bx, cy: by, r: 10, fill: st === 'ok' ? 'var(--p1)' : 'var(--p2)' }, g);
-      const d = st === 'ok' ? `M${bx - 4} ${by}L${bx - 1} ${by + 3}L${bx + 4} ${by - 3}` : `M${bx - 3.5} ${by - 3.5}L${bx + 3.5} ${by + 3.5}M${bx + 3.5} ${by - 3.5}L${bx - 3.5} ${by + 3.5}`;
-      hel('path', { d, stroke: '#fff', 'stroke-width': 2.4, 'stroke-linecap': 'round', fill: 'none' }, g);
-    }
-  }
-  // one row per seat: name, then its dice; hl marks the dice that count for the bid's face (1s too when wild)
-  function row(i, name, vals, fr) {
-    const y = 104 + i * 66;
-    if (fr.start === i) hel('path', { d: `M5 ${y - 8}L16 ${y}L5 ${y + 8}Z`, fill: 'var(--p1)' });
-    hel('text', { x: 22, y: y + 5, 'font-size': 15, 'font-weight': 800, fill: 'var(--ink)' }).textContent = name;
-    vals.forEach((v, k) => {
-      const hit = !!fr.hl && v !== 0 && (v === fr.hl || (fr.wild && fr.hl !== 1 && v === 1));
-      die(hsvg, 84 + k * 38, y - 15, 30, v, i * 90 + k * 70, hit, !!fr.hl && !hit);
-    });
-  }
-  // each step: a title, a text, and frames (c = caption). Rules follow the engine in LOGIC():
-  // a bid must beat the last one; liar counts all dice (1s wild unless the bid is on 1);
-  // a true bid makes the caller lose a die, a false one the bidder; the loser starts the next round.
-  const steps = [
-    {t:'목표', x:'각자 주사위 5개로 시작해요. 모두 몰래 굴린 뒤, 식탁 위 전체 주사위 중 특정 눈이 몇 개 있을지 베팅합니다. 주사위를 모두 잃으면 탈락해요.',
-     f:[{c:'각자 주사위 5개를 컵에 숨겨요', rows:[['나',[0,0,0,0,0]],['지아',[0,0,0,0,0]],['준호',[0,0,0,0,0]]]},
-        {c:'라이어!를 외치면 컵을 열어 모든 주사위를 봐요', rows:[['나',[3,4,5]],['지아',[3,6]],['준호',[2,3,6]]]},
-        {c:'마지막까지 주사위가 남은 사람이 이겨요', rows:[['나',[0,0,0]],['지아',[]],['준호',[]]]}]},
-    {t:'베팅 올리기', x:'베팅은 직전 베팅보다 커야 해요. 수량을 늘리거나, 수량이 같을 때 더 큰 눈으로 올릴 수 있어요.',
-     f:[{c:'직전 베팅보다 높아야 해요', chips:[[2,5,'']]},
-        {c:'수량을 늘리면 가능해요', chips:[[2,5,'cur'],[3,2,'ok']]},
-        {c:'수량이 같으면 더 큰 눈이면 가능해요', chips:[[2,5,'cur'],[2,6,'ok']]},
-        {c:'같은 수량에서 더 작은 눈은 안 돼요', chips:[[2,5,'cur'],[2,4,'no']]}]},
-    {t:'라이어!', x:'의심되면 라이어!를 외쳐요. 컵을 열어 셀 때 베팅 수량 이상이면 성립, 미만이면 거짓이에요.',
-     f:[{c:'지아가 베팅했어요. 믿을까요, 라이어!를 외칠까요?', chips:[[4,3,'']], rows:[['나',[3,4,5]],['지아',[3,6]],['준호',[2,3,6]]]},
-        {c:'컵을 열어 모든 주사위를 세요', chips:[[4,3,'']], rows:[['나',[3,4,5]],['지아',[3,6]],['준호',[2,3,6]]], hl:3, wild:1, cnt:3},
-        {c:'3이 3개뿐이라 베팅 거짓 → 지아 주사위 -1', chips:[[4,3,'no']], rows:[['나',[3,4,5]],['지아',[3,6]],['준호',[2,3,6]]], hl:3, wild:1, cnt:3}]},
-    {t:'1은 와일드', x:'와일드를 켜면 1은 어떤 눈으로도 세요. 단, 1에 베팅하면 1만 셉니다.',
-     f:[{c:'이 주사위들에서 눈 3은 몇 개일까요?', chips:[[4,3,'']], rows:[['나',[1,4,5]],['지아',[3,6]],['준호',[3,1,2]]]},
-        {c:'1도 3으로 세서 4개, 베팅 성립', chips:[[4,3,'ok']], rows:[['나',[1,4,5]],['지아',[3,6]],['준호',[3,1,2]]], hl:3, wild:1, cnt:4},
-        {c:'1에 베팅하면 1만 세요: 2개라 성립', chips:[[2,1,'ok']], rows:[['나',[1,4,5]],['지아',[3,6]],['준호',[3,1,2]]], hl:1, wild:1, cnt:2}]},
-    {t:'진 사람과 다음 라운드', x:'거짓이면 베팅한 사람, 성립이면 라이어를 외친 사람이 주사위를 하나 잃어요. 진 사람이 다음 라운드를 먼저 시작해요.',
-     f:[{c:'진 지아가 주사위 하나를 잃어요', rows:[['나',[0,0,0,0,0]],['지아',[0,0,0,0]],['준호',[0,0,0,0,0]]]},
-        {c:'진 사람이 다음 라운드를 먼저 시작해요', rows:[['나',[0,0,0,0,0]],['지아',[0,0,0,0]],['준호',[0,0,0,0,0]]], start:1},
-        {c:'주사위를 모두 잃은 준호는 탈락해요', rows:[['나',[0,0,0,0,0]],['지아',[0,0,0,0]],['준호',[]]]}]},
-  ];
-  let step = 0, frame = 0, timer = null, playing = true;
-  const dots = document.getElementById('howtoDots');
-  steps.forEach(() => dots.appendChild(document.createElement('i')));
-
-  function draw() {
-    const fr = steps[step].f[frame], cs = fr.chips || [];
-    document.getElementById('howtoCap').textContent = fr.c;
-    hsvg.textContent = '';
-    cs.forEach(([q, f, s], i) => chip(cs.length === 1 ? (fr.cnt !== undefined ? 78 : 142) : (i ? 204 : 80), 50, q, f, s));
-    if (fr.cnt !== undefined) hel('text', { x: 222, y: 62, 'text-anchor': 'middle', 'font-size': 32, 'font-weight': 900, fill: 'var(--p1)' }).textContent = fr.cnt;
-    (fr.rows || []).forEach(([name, vals], i) => row(i, name, vals, fr));
-  }
-  function show() {
-    const st = steps[step];
-    document.getElementById('howtoStep').textContent = `${step + 1} / ${steps.length}`;
-    document.getElementById('howtoTitle').textContent = st.t;
-    document.getElementById('howtoText').textContent = st.x;
-    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
-    document.getElementById('howtoPrev').disabled = step === 0;
-    document.getElementById('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
-    frame = 0; draw(); arm();
-  }
-  function go() { frame = (frame + 1) % steps[step].f.length; draw(); }
-  function arm() {
-    clearInterval(timer); timer = null;
-    if (playing) timer = setInterval(go, 1600);
-    document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
-  }
-  document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-  // a tap on the mini table steps one frame and pauses, so each frame can be read
-  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-  // the walkthrough runs only while the 게임 방법 panel is open
-  help.addEventListener('toggle', () => {
-    if (help.open) { step = 0; show(); return; }
-    clearInterval(timer); timer = null; try { localStorage.setItem('qqq-howto-seen', '1'); } catch (e) {}
+  const help = GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '라이어스 다이스 · 게임 방법',
+    main: '각자 주사위 5개를 컵에 숨기고, 식탁 전체에서 특정 눈이 몇 개 있을지 베팅해요. 믿기 어려우면 라이어!를 외쳐요.',
+    controls: [
+      {k:'수량 · 눈', v:': + − 로 수량을 고르고, 눈을 골라 베팅해요. 베팅은 직전 베팅보다 커야 해요.'},
+      {k:'베팅', v:': 고른 수량과 눈으로 베팅해요.'},
+      {k:'라이어!', v:': 앞 사람의 베팅이 거짓이라고 의심되면 외쳐 컵을 열어요.'},
+      {k:'와일드', v:': 설정에서 켜면 1은 어떤 눈으로도 세요. 1에 베팅하면 1만 셉니다.'},
+    ],
+    steps: [
+      {t:'목표', x:'각자 주사위 5개로 시작해요. 모두 몰래 굴린 뒤, 식탁 위 전체 주사위 중 특정 눈이 몇 개 있을지 베팅합니다. 주사위를 모두 잃으면 탈락해요.',
+       f:[{c:'각자 주사위 5개를 컵에 숨겨요', rows:[['나',[0,0,0,0,0]],['지아',[0,0,0,0,0]],['준호',[0,0,0,0,0]]]},
+          {c:'라이어!를 외치면 컵을 열어 모든 주사위를 봐요', rows:[['나',[3,4,5]],['지아',[3,6]],['준호',[2,3,6]]]},
+          {c:'마지막까지 주사위가 남은 사람이 이겨요', rows:[['나',[0,0,0]],['지아',[]],['준호',[]]]}]},
+      {t:'베팅 올리기', x:'베팅은 직전 베팅보다 커야 해요. 수량을 늘리거나, 수량이 같을 때 더 큰 눈으로 올릴 수 있어요.',
+       f:[{c:'직전 베팅보다 높아야 해요', chips:[[2,5,'']]},
+          {c:'수량을 늘리면 가능해요', chips:[[2,5,'cur'],[3,2,'ok']]},
+          {c:'수량이 같으면 더 큰 눈이면 가능해요', chips:[[2,5,'cur'],[2,6,'ok']]},
+          {c:'같은 수량에서 더 작은 눈은 안 돼요', chips:[[2,5,'cur'],[2,4,'no']]}]},
+      {t:'라이어!', x:'의심되면 라이어!를 외쳐요. 컵을 열어 셀 때 베팅 수량 이상이면 성립, 미만이면 거짓이에요.',
+       f:[{c:'지아가 베팅했어요. 믿을까요, 라이어!를 외칠까요?', chips:[[4,3,'']], rows:[['나',[3,4,5]],['지아',[3,6]],['준호',[2,3,6]]]},
+          {c:'컵을 열어 모든 주사위를 세요', chips:[[4,3,'']], rows:[['나',[3,4,5]],['지아',[3,6]],['준호',[2,3,6]]], hl:3, wild:1, cnt:3},
+          {c:'3이 3개뿐이라 베팅 거짓 → 지아 주사위 -1', chips:[[4,3,'no']], rows:[['나',[3,4,5]],['지아',[3,6]],['준호',[2,3,6]]], hl:3, wild:1, cnt:3}]},
+      {t:'1은 와일드', x:'와일드를 켜면 1은 어떤 눈으로도 세요. 단, 1에 베팅하면 1만 셉니다.',
+       f:[{c:'이 주사위들에서 눈 3은 몇 개일까요?', chips:[[4,3,'']], rows:[['나',[1,4,5]],['지아',[3,6]],['준호',[3,1,2]]]},
+          {c:'1도 3으로 세서 4개, 베팅 성립', chips:[[4,3,'ok']], rows:[['나',[1,4,5]],['지아',[3,6]],['준호',[3,1,2]]], hl:3, wild:1, cnt:4},
+          {c:'1에 베팅하면 1만 세요: 2개라 성립', chips:[[2,1,'ok']], rows:[['나',[1,4,5]],['지아',[3,6]],['준호',[3,1,2]]], hl:1, wild:1, cnt:2}]},
+      {t:'진 사람과 다음 라운드', x:'거짓이면 베팅한 사람, 성립이면 라이어를 외친 사람이 주사위를 하나 잃어요. 진 사람이 다음 라운드를 먼저 시작해요.',
+       f:[{c:'진 지아가 주사위 하나를 잃어요', rows:[['나',[0,0,0,0,0]],['지아',[0,0,0,0]],['준호',[0,0,0,0,0]]]},
+          {c:'진 사람이 다음 라운드를 먼저 시작해요', rows:[['나',[0,0,0,0,0]],['지아',[0,0,0,0]],['준호',[0,0,0,0,0]]], start:1},
+          {c:'주사위를 모두 잃은 준호는 탈락해요', rows:[['나',[0,0,0,0,0]],['지아',[0,0,0,0]],['준호',[]]]}]},
+    ],
+    view: '0 0 284 284',
+    // one frame: a bid chip row (chips), a seat row per player (rows), hl = dice that count, wild, cnt = total
+    // the die pip layout is the same as the engine's dice
+    draw(svg, fr, prev, ns) {
+      const hel = (tag, a, parent = svg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+      const PIPS = { 1: [[1,1]], 2: [[0,0],[2,2]], 3: [[0,0],[1,1],[2,2]], 4: [[0,0],[2,0],[0,2],[2,2]], 5: [[0,0],[2,0],[1,1],[0,2],[2,2]], 6: [[0,0],[2,0],[0,1],[2,1],[0,2],[2,2]] };
+      // a die of size s at (x, y); v = 0 is face down; hit outlines a die that counts, miss dims one that does not
+      function die(p, x, y, s, v, delay, hit, miss) {
+        const g = hel('g', { class: 'hwd', style: `animation-delay:${delay}ms` }, p);
+        hel('rect', { x, y, width: s, height: s, rx: s * 0.22, fill: v ? '#f4f5f7' : '#5b6372', stroke: hit ? 'var(--p1)' : 'rgba(0,0,0,.28)', 'stroke-width': hit ? 3 : 1, opacity: miss ? .35 : 1 }, g);
+        if (v) for (const [gx, gy] of PIPS[v]) hel('circle', { cx: x + s * (0.25 + gx * 0.25), cy: y + s * (0.25 + gy * 0.25), r: s * 0.09, fill: '#12151c', opacity: miss ? .35 : 1 }, g);
+        return g;
+      }
+      // a bid chip "quantity x die"; ok / no add a badge, cur dims the bid already on the table
+      function chip(cx, cy, q, f, st) {
+        const W = 104, H = 44, x = cx - W / 2, y = cy - H / 2;
+        const g = hel('g', { opacity: st === 'cur' ? .45 : 1});
+        const edge = st === 'ok' ? 'var(--p1)' : st === 'no' ? 'var(--p2)' : 'var(--line)';
+        hel('rect', { x, y, width: W, height: H, rx: 12, fill: 'var(--surface)', stroke: edge, 'stroke-width': st === 'ok' || st === 'no' ? 2.5 : 1.5 }, g);
+        hel('text', { x: x + 34, y: cy + 7, 'text-anchor': 'middle', 'font-size': 20, 'font-weight': 800, fill: 'var(--ink)' }, g).textContent = `${q} ×`;
+        die(g, x + 60, cy - 13, 26, f, 0);
+        if (st === 'ok' || st === 'no') {
+          const bx = x + W - 4, by = y + 4;
+          hel('circle', { cx: bx, cy: by, r: 10, fill: st === 'ok' ? 'var(--p1)' : 'var(--p2)' }, g);
+          const d = st === 'ok' ? `M${bx - 4} ${by}L${bx - 1} ${by + 3}L${bx + 4} ${by - 3}` : `M${bx - 3.5} ${by - 3.5}L${bx + 3.5} ${by + 3.5}M${bx + 3.5} ${by - 3.5}L${bx - 3.5} ${by + 3.5}`;
+          hel('path', { d, stroke: '#fff', 'stroke-width': 2.4, 'stroke-linecap': 'round', fill: 'none' }, g);
+        }
+      }
+      // one row per seat: name, then its dice; hl marks the dice that count for the bid's face (1s too when wild)
+      function row(i, name, vals, f) {
+        const y = 104 + i * 66;
+        if (f.start === i) hel('path', { d: `M5 ${y - 8}L16 ${y}L5 ${y + 8}Z`, fill: 'var(--p1)' });
+        hel('text', { x: 22, y: y + 5, 'font-size': 15, 'font-weight': 800, fill: 'var(--ink)' }).textContent = name;
+        vals.forEach((v, k) => {
+          const hit = !!f.hl && v !== 0 && (v === f.hl || (f.wild && f.hl !== 1 && v === 1));
+          die(svg, 84 + k * 38, y - 15, 30, v, i * 90 + k * 70, hit, !!f.hl && !hit);
+        });
+      }
+      const cs = fr.chips || [];
+      cs.forEach(([q, f, s], i) => chip(cs.length === 1 ? (fr.cnt !== undefined ? 78 : 142) : (i ? 204 : 80), 50, q, f, s));
+      if (fr.cnt !== undefined) hel('text', { x: 222, y: 62, 'text-anchor': 'middle', 'font-size': 32, 'font-weight': 900, fill: 'var(--p1)' }).textContent = fr.cnt;
+      (fr.rows || []).forEach(([name, vals], i) => row(i, name, vals, fr));
+    },
   });
-  document.getElementById('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
-  document.getElementById('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; });
-  let seen = false; try { seen = !!localStorage.getItem('qqq-howto-seen'); } catch (e) {}
-  return { help, firstVisit: !seen };
+  return { help, firstVisit: help.firstVisit };
 })();
-if (howto.firstVisit) howto.help.open = true;
+if (howto.firstVisit) howto.help.details.open = true;
 
 syncSetup();
 renderRecords();

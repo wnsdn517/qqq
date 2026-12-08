@@ -66,16 +66,6 @@
 .hf-hole { fill: none; stroke: rgba(0,0,0,.25); stroke-dasharray: 3 2; stroke-width: 1.2; }
 .hf-line { stroke: rgba(0,0,0,.25); stroke-width: 1.6; fill: none; }
 /* 게임 방법 walkthrough (same structure as quoridor.html / gomoku.html) */
-.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
-#howtoBoard { display: block; width: 100%; max-width: 260px; height: auto; margin: 0 auto; border-radius: 12px; cursor: pointer; }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
 .hp { transition: transform .45s cubic-bezier(.2,.8,.2,1); }
 @media (max-width: 560px) {
   header .hbtn, .hbtn { width: 44px !important; min-height: 44px; }
@@ -134,18 +124,11 @@
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-        <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 7</b></div>
-        <svg id="howtoBoard" viewBox="0 0 260 260" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
-        <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
-      </div>
-    </details>
+        <details class="panel help" id="help"><summary>도움말</summary></details>
   </aside>
 </div>
 
+<script src="../help.js"></script>
 <script>
 // ---------- engine (also runs inside the worker) ----------
 function ENGINE() {
@@ -877,13 +860,10 @@ addEventListener('keydown', e => {
 });
 addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
 
-  // ---------- how to play: animated step-by-step walkthrough on a mini board ----------
+  // ---------- how to play: step-by-step walkthrough on a mini board (shared GameHelp panel) ----------
   const howto = (() => {
     const N = 8, Q = 30, OF = 10;   // 8 x 8 squares of 30 units with a 10-unit margin
-    const help = document.getElementById('help'), hsvg = document.getElementById('howtoBoard');
     const cx = c => OF + c * Q + Q / 2, cy = r => OF + r * Q + Q / 2;
-    const ns = 'http://www.w3.org/2000/svg';
-    const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
     // A piece is [id, row, col, kind]: a = black man, b = white man, ak / bk = kings.
     // The id (its starting square) ties a piece to the next frame, so it glides there.
     // Frame keys: c caption, p pieces, d legal squares (dots), tap (tap ring), hl last move,
@@ -931,68 +911,45 @@ addEventListener('hashchange', () => { if (!openFromHash() && view && view.repla
        f:[{c:'백 차례인데 둘 수 있는 수가 없어요', p:WIN, ring:[[7,0]]},
           {c:'이 경우 흑이 이겨요', p:WIN, ring:[[7,0]]}]},
     ];
-    let step = 0, frame = 0, timer = null, playing = true;
-    const dots = document.getElementById('howtoDots');
-    steps.forEach(() => dots.appendChild(document.createElement('i')));
-
-    // draws the current frame; a piece found in prev (id -> [row, col]) starts there and glides to its square
-    function draw(prev){
-      const fr = steps[step].f[frame];
-      document.getElementById('howtoCap').textContent = fr.c || '';
-      hsvg.textContent = '';
-      for(let r=0;r<N;r++) for(let c=0;c<N;c++) el('rect', {x:OF+c*Q, y:OF+r*Q, width:Q, height:Q, class:(r+c)%2 ? 'hf-dk' : 'hf-sq'});
-      for(const [r,c] of fr.hl||[]) el('rect', {x:OF+c*Q, y:OF+r*Q, width:Q, height:Q, fill:'var(--hl)'});
-      for(const [r,c] of fr.d||[]) el('circle', {cx:cx(c), cy:cy(r), r:5, fill:'var(--tgt)'});
-      const gs = fr.p.map(([id, r, c, k]) => {
-        const g = el('g', {class:'hp'});
-        g.style.transition = 'none';
-        const from = (prev && prev.get(id)) || [r, c];
-        g.style.transform = `translate(${cx(from[1])}px,${cy(from[0])}px)`;
-        el('circle', {r:12, class:{a:'hf-a', ak:'hf-ak', b:'hf-b', bk:'hf-bk'}[k]}, g);
-        if(k.endsWith('k')) el('text', {x:0, y:4, 'text-anchor':'middle', class:'hf-t'}, g).textContent = 'K';
-        return [g, r, c];
-      });
-      hsvg.getBoundingClientRect();
-      for(const [g, r, c] of gs){ g.style.transition = ''; g.style.transform = `translate(${cx(c)}px,${cy(r)}px)`; }
-      for(const [r,c] of fr.ring||[]) el('circle', {cx:cx(c), cy:cy(r), r:14, class:'hf-ring'});
-      if(fr.tap){ const [r,c] = fr.tap;
-        el('circle', {cx:cx(c), cy:cy(r), r:10, fill:'none', stroke:'var(--ink)', 'stroke-width':2.2, opacity:.7});
-        el('circle', {cx:cx(c), cy:cy(r), r:4, fill:'var(--ink)', opacity:.7}); }
-      if(fr.no){ const [r,c] = fr.no, x = cx(c), y = cy(r);
-        el('circle', {cx:x, cy:y, r:9, fill:'var(--surface)', stroke:'var(--p2)', 'stroke-width':2.2});
-        el('path', {d:`M${x-4} ${y-4}L${x+4} ${y+4}M${x+4} ${y-4}L${x-4} ${y+4}`, stroke:'var(--p2)', 'stroke-width':2.4, 'stroke-linecap':'round'}); }
-    }
-    function show(){
-      const st = steps[step];
-      document.getElementById('howtoStep').textContent = `${step+1} / ${steps.length}`;
-      document.getElementById('howtoTitle').textContent = st.t;
-      document.getElementById('howtoText').textContent = st.x;
-      [...dots.children].forEach((d,i) => d.classList.toggle('on', i===step));
-      document.getElementById('howtoPrev').disabled = step===0;
-      document.getElementById('howtoNext').textContent = step===steps.length-1 ? '시작하기' : '다음';
-      frame = 0; draw(null); arm();
-    }
-    // move to the next frame; pieces glide from where they stood in the previous frame
-    function go(){
-      const prev = new Map(steps[step].f[frame].p.map(([id, r, c]) => [id, [r, c]]));
-      frame = (frame + 1) % steps[step].f.length;
-      draw(frame === 0 ? null : prev);
-    }
-    function arm(){
-      clearInterval(timer); timer = null;
-      if(playing) timer = setInterval(go, 1600);
-      document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
-    }
-    document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-    // a tap on the mini board steps one frame and pauses, so each frame can be read
-    hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-    // the walkthrough runs only while the 게임 방법 panel is open
-    help.addEventListener('toggle', () => {
-      if(help.open){ step = 0; show(); return; }
-      clearInterval(timer); timer = null;
+    return GameHelp.mount({
+      details: document.getElementById('help'),
+      title: '체커 · 게임 방법',
+      main: '말을 대각선으로 움직여 상대 말을 모두 잡거나, 상대가 둘 수 없게 만들면 이겨요.',
+      controls: [
+        {k: '말 이동', v: ': 내 말을 탭하면 갈 수 있는 칸에 점이 찍혀요. 점이 찍힌 칸을 탭하면 이동해요.'},
+        {k: '잡기', v: ': 상대 말을 뛰어넘어 빈칸에 도착할 칸을 탭해요. 이어서 잡을 수 있으면 다음 칸도 탭해요.'},
+        {k: '무르기 · 새 게임', v: ': 아래 버튼으로 한 수 되돌리거나 새로 시작해요.'},
+      ],
+      steps,
+      view: '0 0 260 260',
+      // one frame into the cleared stage; a piece found in the previous frame of this step starts there and glides
+      draw(svg, fr, prev, ns) {
+        const el = (tag, a, parent = svg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+        const st = steps.find(s => s.f.includes(fr));
+        const from = new Map(prev && st.f.includes(prev) ? prev.p.map(([id, r, c]) => [id, [r, c]]) : []);
+        for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) el('rect', {x: OF + c * Q, y: OF + r * Q, width: Q, height: Q, class: (r + c) % 2 ? 'hf-dk' : 'hf-sq'});
+        for (const [r, c] of fr.hl || []) el('rect', {x: OF + c * Q, y: OF + r * Q, width: Q, height: Q, fill: 'var(--hl)'});
+        for (const [r, c] of fr.d || []) el('circle', {cx: cx(c), cy: cy(r), r: 5, fill: 'var(--tgt)'});
+        const gs = fr.p.map(([id, r, c, k]) => {
+          const g = el('g', {class: 'hp'});
+          g.style.transition = 'none';
+          const start = from.get(id) || [r, c];
+          g.style.transform = `translate(${cx(start[1])}px,${cy(start[0])}px)`;
+          el('circle', {r: 12, class: {a: 'hf-a', ak: 'hf-ak', b: 'hf-b', bk: 'hf-bk'}[k]}, g);
+          if (k.endsWith('k')) el('text', {x: 0, y: 4, 'text-anchor': 'middle', class: 'hf-t'}, g).textContent = 'K';
+          return [g, r, c];
+        });
+        svg.getBoundingClientRect();
+        for (const [g, r, c] of gs) { g.style.transition = ''; g.style.transform = `translate(${cx(c)}px,${cy(r)}px)`; }
+        for (const [r, c] of fr.ring || []) el('circle', {cx: cx(c), cy: cy(r), r: 14, class: 'hf-ring'});
+        if (fr.tap) { const [r, c] = fr.tap;
+          el('circle', {cx: cx(c), cy: cy(r), r: 10, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.2, opacity: .7});
+          el('circle', {cx: cx(c), cy: cy(r), r: 4, fill: 'var(--ink)', opacity: .7}); }
+        if (fr.no) { const [r, c] = fr.no, x = cx(c), y = cy(r);
+          el('circle', {cx: x, cy: y, r: 9, fill: 'var(--surface)', stroke: 'var(--p2)', 'stroke-width': 2.2});
+          el('path', {d: `M${x-4} ${y-4}L${x+4} ${y+4}M${x+4} ${y-4}L${x-4} ${y+4}`, stroke: 'var(--p2)', 'stroke-width': 2.4, 'stroke-linecap': 'round'}); }
+      },
     });
-    document.getElementById('howtoPrev').addEventListener('click', () => { if(step>0){ step--; show(); } });
-    document.getElementById('howtoNext').addEventListener('click', () => { if(step < steps.length-1){ step++; show(); } else help.open = false; });
   })();
 
 if (mode === 'online') mode = 'ai';

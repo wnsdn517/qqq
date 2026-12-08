@@ -140,23 +140,11 @@ select.sel { width: 100%; min-height: 44px; border-radius: var(--r-md); border: 
 .logo { display: inline-flex; min-width: 46px; min-height: 46px; align-items: center; justify-content: center; }
 .hbtn { height: 46px; }
 header h1 { white-space: nowrap; min-width: max-content; }
-/* how to play: step-by-step animated walkthrough (same pattern as quoridor / gomoku) */
-.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
-.howto svg { width: min(100%, 300px, 42vh); height: auto; display: block; margin: 0 auto; background: var(--surface-2); border-radius: var(--r-lg); }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-.howto > div:not([class]) { text-align: center; }
-#howtoBoard { cursor: pointer; }
-.howto-top { text-align: center; }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
-.howto .hnew { transform-box: fill-box; transform-origin: center; animation: hPut .3s ease-out; }
+.gh-stage svg { background: var(--surface-2); border-radius: var(--r-lg); }
+.gh-text { text-align: center; }
+.gh-stage .hnew { transform-box: fill-box; transform-origin: center; animation: hPut .3s ease-out; }
 @keyframes hPut { from { transform: scale(.5); opacity: 0; } to { transform: none; opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .howto .hnew { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .gh-stage .hnew { animation: none; } }
 
 .tabs button, [id^="tab"], input.inp, input[type=text] { min-height: 46px !important; }
 .seg button, .row button, .setup-only button, .btns button, .opt-chip { min-height: 46px; }
@@ -176,6 +164,7 @@ header h1 { white-space: nowrap; min-width: max-content; }
   </div>
 </div>
 
+<script src="../help.js"></script>
 <script>
 /* BEGIN ENGINE */
 // Rules only: no DOM, no timers. rand() supplies randomness (tests pass a seeded one).
@@ -636,19 +625,15 @@ function renderRecords() {
   }) : [h('p.rec-empty', null, tr('이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.'))]));
 }
 function helpBody() {
-  const wrap = document.createElement('div');
-  wrap.className = 'howto';
-  wrap.innerHTML = '<div class="howto-top"><b id="howtoStep">1 / 6</b></div>'
-    + '<svg id="howtoBoard" viewBox="0 0 300 210" aria-hidden="true"></svg>'
-    + '<div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>'
-    + '<div class="howto-dots" id="howtoDots"></div>'
-    + '<div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>';
-  return wrap;
+  const det = document.createElement('details');
+  det.className = 'panel help'; det.id = 'help';
+  det.innerHTML = '<summary>도움말</summary>';
+  return det;
 }
 // ---------- how to play: animated walkthrough (frames; auto-play; a tap on the board steps one frame and pauses) ----------
 // Example: 4 players, topic fruit, word 사과, the liar is seat 3. Rules follow apply() / accusedOf() / award() above.
-function initHowto(dh) {
-  const hsvg = $('howtoBoard'), dots = $('howtoDots');
+function initHowto(det) {
+  let hsvg = null;   // the stage svg of the frame being drawn
   const N = 4, NEW = 'hnew', ns = 'http://www.w3.org/2000/svg';
   const sx = i => 45 + i * 70;   // seat centers on the 300-wide board
   const el = (tag, a) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); hsvg.appendChild(e); return e; };
@@ -706,9 +691,8 @@ function initHowto(dh) {
     el('rect', { x: sx(i) - 34, y: 14, width: 68, height: 20, rx: 10, fill: 'var(--surface)', stroke: 'var(--line)', 'stroke-width': 1.5, class: NEW });
     tx(sx(i), 28, s, { fs: 9, fw: 700 });
   }
-  function draw() {
-    const fr = steps[step].f[frame];
-    hsvg.textContent = '';
+  function draw(svg, fr) {
+    hsvg = svg;
     for (let i = 0; i < N; i++) {
       const on = fr.sp === i;
       el('circle', { cx: sx(i), cy: 60, r: 16, fill: on ? 'var(--p1)' : 'var(--surface)', stroke: on ? 'var(--p1)' : 'var(--line)', 'stroke-width': 2 });
@@ -735,45 +719,32 @@ function initHowto(dh) {
     }
   }
 
-  let step = 0, frame = 0, timer = null, playing = true;
-  steps.forEach(() => dots.appendChild(document.createElement('i')));
-  function show() {
-    const st = steps[step];
-    $('howtoStep').textContent = `${step + 1} / ${steps.length}`;
-    $('howtoTitle').textContent = st.t;
-    $('howtoText').textContent = st.x;
-    $('howtoCap').textContent = st.f[0].c || '';
-    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
-    $('howtoPrev').disabled = step === 0;
-    $('howtoNext').textContent = step === steps.length - 1 ? tr('시작하기') : tr('다음');
-    frame = 0; draw(); arm();
-  }
-  function go() {
-    frame = (frame + 1) % steps[step].f.length;
-    draw();
-    $('howtoCap').textContent = steps[step].f[frame].c || '';
-  }
-  function arm() {
-    clearInterval(timer); timer = null;
-    if (playing) timer = setInterval(go, 1600);
-    $('howtoPlay').textContent = playing ? tr('멈춤') : tr('재생');
-  }
-  $('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-  // a tap on the board steps one frame and pauses, so each frame can be read
-  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-  $('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
-  $('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else dh.close(); });
-  // the walkthrough runs only while the 게임 방법 dialog is open
-  dh.onopen = () => { step = 0; show(); };
-  dh.onclose = () => { clearInterval(timer); timer = null; };
+  return GameHelp.mount({
+    details: det,
+    title: '라이어 게임 · 게임 방법',
+    main: '단어를 아는 사람들은 힌트로 라이어를 찾아요. 라이어는 들키지 않으면서 단어를 알아내야 해요.',
+    controls: [
+      { k: '설정', v: ': 인원, 주제, 시간, 바보 모드를 고르고 시작을 눌러요.' },
+      { k: '힌트', v: ': 차례가 되면 한 줄 힌트를 소리 내어 말하고 확인을 눌러요. 단어를 직접 말하면 안 돼요.' },
+      { k: '투표', v: ': 비밀 투표는 폰을 돌려 각자 지목하고, 손가락 투표는 한 명이 +와 −로 표를 세요.' },
+      { k: '단어 맞히기', v: ': 라이어로 몰리면 목록에서 단어를 고르거나 직접 입력해 확정해요.' },
+    ],
+    steps,
+    view: '0 0 300 210',
+    draw,
+  });
 }
+
 function mountChrome() {
   const acts = $('hdrActs');
   if (!acts) return;
   const mk = (label, svgPath) => { const b = h('button.hbtn', { type: 'button', title: label, 'aria-label': label, html: `<svg viewBox="0 0 24 24" aria-hidden="true">${svgPath}</svg>` }); b.append(h('span', null, label)); acts.append(b); return b; };
   const dh = Fx.dialog('게임 방법', { cls: 'dlg-help' });
-  dh.body.append(helpBody());
-  initHowto(dh);
+  const det = helpBody();
+  dh.body.append(det);
+  initHowto(det);
+  dh.onopen = () => { det.open = true; };
+  dh.onclose = () => { det.open = false; };
   mk('게임 방법','<path d="M9.2 9.3a2.9 2.9 0 1 1 4.3 2.5c-.9.5-1.5 1.1-1.5 2.1v.4M12 17.6h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/>').onclick = () => dh.open();
   const dr = Fx.dialog('기록', { cls: 'dlg-records' });
   dr.body.append(h('div', { id: 'recBox' }));

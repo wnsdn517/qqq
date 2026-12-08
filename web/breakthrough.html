@@ -35,19 +35,7 @@
 .ring { fill: none; stroke: var(--p1); stroke-width: 4; opacity: .85; pointer-events: none; }
 .selbox { fill: none; stroke: var(--p1); stroke-width: 4; pointer-events: none; }
 .lastbox { fill: none; stroke: var(--p2); stroke-width: 4; pointer-events: none; }
-/* how-to walkthrough inside the 게임 방법 panel (same pattern as quoridor.html) */
-.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
-.howto svg { width: 100%; height: auto; display: block; background: var(--groove); border-radius: var(--r-lg); }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-#howtoBoard { cursor: pointer; }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
-.hp { transition: transform .45s cubic-bezier(.2,.8,.2,1); }
+#help .hp { transition: transform .45s cubic-bezier(.2,.8,.2,1); }
 @media (max-width: 480px){ /* touch targets >= 44px on phones (common.css is shared, so override here) */
 .hbtn, .tabs [role=tab], .seg button, .btn, .logo { min-height: 44px; min-width: 44px; }
 .logo { display: inline-flex; align-items: center; justify-content: center; }
@@ -103,18 +91,11 @@
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
-      <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 5</b></div>
-        <svg id="howtoBoard" viewBox="0 0 240 240" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
-        <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
-      </div>
-    </details>
+    <details class="panel help" id="help"><summary>도움말</summary></details>
   </aside>
 </div>
 
+<script src="../help.js"></script>
 <script>
 // ---------- engine (also runs inside the worker) ----------
 // ENGINE-BEGIN
@@ -681,11 +662,11 @@ addEventListener('keydown', e => {
 });
 addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
 
-// ---------- how to play: a short animated walkthrough on a mini board (same pattern as quoridor.html) ----------
+// how to play: the shared help panel (help.js) with a tap-to-advance walkthrough on a mini board
 const howto = (() => {
   const N = 8, Q = 30, R = 11;   // board size, square size, pawn radius (the mini board is 240 units wide)
-  const help = document.getElementById('help'), hsvg = document.getElementById('howtoBoard'), dots = document.getElementById('howtoDots');
   const cx = c => c * Q + Q / 2, cy = r => r * Q + Q / 2;
+  let hsvg = null;   // the walkthrough svg, set by drawFrame
   const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
   // rules as in ENGINE(): white (w) starts on rows 6-7 and moves up to row 0; black (b) starts on rows 0-1 and moves down to row 7.
   // A pawn moves one square forward onto an empty square, or diagonally forward onto an empty or enemy square (capture).
@@ -719,9 +700,6 @@ const howto = (() => {
         {c:'남은 상대 말을 대각선으로 잡기', d:[[1, 4], [1, 3], [1, 5]], tap:[1, 5]},
         {c:'상대 말을 모두 잡음, 백 승리', mv:[[1, 1, 5]], rm:[2], win:'승리!'}]},
   ];
-  let step = 0, frame = 0, timer = null, playing = true;
-  steps.forEach(() => dots.appendChild(document.createElement('i')));
-
   // pawns on the board at frame k: the step's start pawns with every move and removal up to frame k
   function pawnsAt(st, k) {
     const P = new Map(st.init.map(([id, r, c, col]) => [id, { r, c, col }]));
@@ -732,10 +710,10 @@ const howto = (() => {
     }
     return P;
   }
-  function draw() {
-    const st = steps[step], fr = st.f[frame], P = pawnsAt(st, frame);
-    document.getElementById('howtoCap').textContent = fr.c || '';
-    hsvg.textContent = '';
+  steps.forEach((st, si) => st.f.forEach((f, k) => { f.s = si; f.P = pawnsAt(st, k); }));
+  function drawFrame(svg, fr, prev) {
+    hsvg = svg;
+    const P = fr.P;
     for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) el('rect', { x: c * Q, y: r * Q, width: Q, height: Q, class: 'sq' + ((r + c) & 1) });
     if (fr.g) el('rect', { x: 0, y: (fr.g === 'w' ? 0 : N - 1) * Q, width: N * Q, height: Q, fill: 'var(--p1)', opacity: .22 });
     const occupied = (r, c) => [...P.values()].some(p => p.r === r && p.c === c);
@@ -744,9 +722,17 @@ const howto = (() => {
       else el('circle', { cx: cx(c), cy: cy(r), r: 5, class: 'dot' });
     }
     // pawns keep their id; draw() creates them at this frame's spots and go() glides them from the previous spots
+    // pawns keep their id; a glide runs only from the previous frame of the same step
+    const moving = [];
     for (const [id, p] of P) {
-      const g = el('g', { class: 'hp', 'data-id': id, style: `transform:translate(${cx(p.c)}px,${cy(p.r)}px)` });
+      const q = prev && prev.s === fr.s ? prev.P.get(id) : null;
+      const g = el('g', { class: 'hp', 'data-id': id, style: `transform:translate(${cx(q ? q.c : p.c)}px,${cy(q ? q.r : p.r)}px)` + (q ? ';transition:none' : '') });
       el('circle', { r: R, class: 'disc ' + (p.col === 'w' ? 'w' : 'b') }, g);
+      if (q) moving.push([g, p]);
+    }
+    if (moving.length) {
+      svg.getBoundingClientRect();
+      for (const [g, p] of moving) { g.style.transition = ''; g.style.transform = `translate(${cx(p.c)}px,${cy(p.r)}px)`; }
     }
     if (fr.tap) { const x = cx(fr.tap[1]), y = cy(fr.tap[0]);
       el('circle', { cx: x, cy: y, r: 12, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5, opacity: .7 });
@@ -756,46 +742,21 @@ const howto = (() => {
       el('path', { d: `M${x - 5} ${y - 5}L${x + 5} ${y + 5}M${x + 5} ${y - 5}L${x - 5} ${y + 5}`, stroke: 'var(--p2)', 'stroke-width': 3, 'stroke-linecap': 'round' }); }
     if (fr.win) el('text', { x: N * Q / 2, y: N * Q / 2 + 9, 'text-anchor': 'middle', 'font-size': 24, 'font-weight': 900, fill: 'var(--p1)' }).textContent = fr.win;
   }
-  function show() {
-    const st = steps[step];
-    document.getElementById('howtoStep').textContent = `${step + 1} / ${steps.length}`;
-    document.getElementById('howtoTitle').textContent = st.t;
-    document.getElementById('howtoText').textContent = st.x;
-    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
-    document.getElementById('howtoPrev').disabled = step === 0;
-    document.getElementById('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
-    frame = 0; draw(); arm();
-  }
-  // move to the next frame; pawns glide from the previous frame's spots
-  function go() {
-    const st = steps[step], prev = pawnsAt(st, frame);
-    frame = (frame + 1) % st.f.length;
-    draw();
-    if (frame === 0) return;   // the loop restarts without gliding
-    const cur = pawnsAt(st, frame), gs = hsvg.querySelectorAll('.hp');
-    gs.forEach(g => { const p = prev.get(+g.getAttribute('data-id')); if (!p) return; g.style.transition = 'none'; g.style.transform = `translate(${cx(p.c)}px,${cy(p.r)}px)`; });
-    hsvg.getBoundingClientRect();
-    gs.forEach(g => { const p = cur.get(+g.getAttribute('data-id')); g.style.transition = ''; g.style.transform = `translate(${cx(p.c)}px,${cy(p.r)}px)`; });
-  }
-  function arm() {
-    clearInterval(timer); timer = null;
-    if (playing) timer = setInterval(go, 1600);
-    document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
-  }
-  document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-  // a tap on the mini board steps one frame and pauses, so each frame can be read
-  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-  // the walkthrough runs only while the 게임 방법 panel is open
-  help.addEventListener('toggle', () => {
-    if (help.open) { step = 0; show(); return; }
-    clearInterval(timer); timer = null; try { localStorage.setItem('qqq-howto-seen', '1'); } catch (e) {}
+  return GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '브레이크스루 · 게임 방법',
+    main: '상대 쪽 맨 끝줄에 먼저 도착하거나 상대 말을 모두 잡으면 이겨요. 말은 앞으로 한 칸씩 움직여요.',
+    controls: [
+      { k: '말 이동', v: ': 내 말을 탭하고, 표시된 칸 중 가고 싶은 칸을 탭해요.' },
+      { k: '무르기', v: ': 무르기 버튼으로 한 수 되돌려요.' },
+      { k: '새 게임', v: ': AI 대전 또는 둘이서를 고르고, 난이도와 색을 정한 뒤 시작을 눌러요.' },
+    ],
+    steps,
+    view: '0 0 240 240',
+    draw: drawFrame,
   });
-  document.getElementById('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
-  document.getElementById('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; });
-  let seen = false; try { seen = !!localStorage.getItem('qqq-howto-seen'); } catch (e) {}
-  return { help, firstVisit: !seen };
 })();
-if (howto.firstVisit) howto.help.open = true;
+if (howto.firstVisit) howto.details.open = true;
 
 if (mode === 'online') mode = 'ai';
 syncControls();

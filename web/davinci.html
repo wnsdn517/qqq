@@ -11,6 +11,7 @@
 <script src="../records.js"></script>
 <script src="../stats.js"></script>
 <script src="../fx.js"></script>
+<script src="../help.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23324a6e'/%3E%3Crect x='10' y='18' width='22' height='30' rx='4' fill='%231d2029'/%3E%3Crect x='32' y='16' width='22' height='30' rx='4' fill='%23fbfaf6' stroke='%231d2029' stroke-width='2'/%3E%3C/svg%3E">
@@ -130,18 +131,6 @@ button.tl:not(:disabled):focus-visible { outline: 2px solid var(--p1); outline-o
 .dv-moves li { grid-template-columns: 2.2em 1fr; min-height: 40px; }
 .dv-moves .t { font-size: var(--fs-md); line-height: 1.4; }
 .help p { font-size: var(--fs-sm); line-height: 1.55; margin: 0 0 8px; }
-/* how-to walkthrough inside the 게임 방법 panel */
-.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
-.howto svg { width: 100%; height: auto; display: block; background: var(--surface-2); border-radius: var(--r-lg); }
-.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
-.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
-.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
-#howtoBoard { cursor: pointer; }
-.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
-.howto-dots { display: flex; gap: 6px; justify-content: center; }
-.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
-.howto-dots i.on { width: 20px; background: var(--ink); }
-.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
 .hp { transition: transform .45s cubic-bezier(.2,.8,.2,1); }
 </style>
 </head>
@@ -191,7 +180,8 @@ button.tl:not(:disabled):focus-visible { outline: 2px solid var(--p1); outline-o
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help" id="help"><summary>게임 방법</summary>
+    <details class="panel help" id="help"><summary>도움말</summary>
+      <template id="helpExtra">
       <p>검은 패와 흰 패가 각각 0부터 11까지 있어요. 조커 '-' 두 장을 넣을 수도 있어요(기본은 끔). 패는 숫자 순서대로 놓이고, 같은 숫자면 검은 패가 왼쪽이에요.</p>
       <p>처음 받는 패는 2명과 3명일 때 4장, 4명일 때 3장이에요.</p>
       <p>내 차례에는 먼저 패를 한 장 뽑아요. 뽑은 패는 나만 봐요. 그다음 상대의 숨은 패 하나를 눌러 색과 숫자를 맞혀요. 한 턴에 최소 한 번은 맞혀야 해요.</p>
@@ -202,13 +192,7 @@ button.tl:not(:disabled):focus-visible { outline: 2px solid var(--p1); outline-o
       <p>모든 패가 공개된 사람이 지고, 숨은 패가 남은 사람이 이겨요.</p>
       <p>화면 표시: 빨간 줄이 있는 패는 공개된 패예요. 파란 테두리는 누를 수 있는 상대 패예요.</p>
       <p>AI는 공개된 패, 패의 순서, 틀린 추측만 보고 확률을 계산해요. 상대의 숨은 패는 볼 수 없어요. 쉬움은 거의 무작위로 추측하고, 보통은 확률이 높을 때만 계속하고, 어려움은 맞힐 확률과 멈출 때의 이득을 비교해요.</p>
-      <div class="howto">
-        <div class="howto-top"><b id="howtoStep">1 / 7</b></div>
-        <svg id="howtoBoard" viewBox="0 0 284 284" aria-hidden="true"></svg>
-        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
-        <div class="howto-dots" id="howtoDots"></div>
-        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
-      </div>
+      </template>
     </details>
   </aside>
 </div>
@@ -801,18 +785,12 @@ renderSetup();
 renderRecords();
 </script>
 <script>
-// how to play: a short looping walkthrough on a mini table (hands, pile and the drawn tile)
+// how to play: a short looping walkthrough on a mini table, drawn by the shared GameHelp module
 (() => {
   "use strict";
-  const help = document.getElementById('help'), hsvg = document.getElementById('howtoBoard');
-  const ns = 'http://www.w3.org/2000/svg';
   const TW = 30, TH = 44, TG = 8, TS = TW + TG;   // tile width, height, gap between tiles
   const PILE = { x: 40, y: 120 }, DRAWN = { x: 127, y: 120 }, OPP_Y = 50, MINE_Y = 198;
-  const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
   const rowX = n => (284 - (n * TW + (n - 1) * TG)) / 2;   // x of the first tile in a centred row of n tiles
-  // a frame: m = my row, o = opponent row (hidden unless in v), d = drawn tile (mine only), v = publicly revealed,
-  // can = tappable tiles, t = chosen tile, g = [tile, guess label], no = wrong guess (X), gaps = blue slots shown,
-  // tapG = slot being tapped, empty = pile is empty
   const F = o => ({ m: [], o: [], d: null, v: [], can: [], t: null, g: null, no: null, gaps: false, tapG: null, empty: false, ...o });
   const steps = [
     { t: '패 받기', x: '패는 숫자 순서대로 놓여요. 같은 숫자면 검은 패가 왼쪽이에요. 처음에는 4장(4명이면 3장)을 받아요.',
@@ -872,11 +850,7 @@ renderRecords();
         F({ c: '숨은 패가 마지막까지 남은 사람이 이겨요', m: ['b', 'c', 'd', 'a'], o: ['g', 'e', 'f'] }),
       ] },
   ];
-  let step = 0, frame = 0, timer = null, playing = true, lastPos = null;
-  const dots = document.getElementById('howtoDots');
-  steps.forEach(() => dots.appendChild(document.createElement('i')));
-
-  // where each tile of the frame sits: opponent row, my row, the drawn slot
+  // one frame: opponent row (hidden unless revealed), my row, the drawn slot and the pile; tiles glide from prevFrame's spots
   function layout(fr) {
     const pos = new Map();
     fr.o.forEach((id, i) => pos.set(id, { x: rowX(fr.o.length) + i * TS, y: OPP_Y }));
@@ -884,7 +858,7 @@ renderRecords();
     if (fr.d) pos.set(fr.d, { x: DRAWN.x, y: DRAWN.y });
     return pos;
   }
-  function drawTile(g, code, face, pub) {
+  function drawTile(el, g, code, face, pub) {
     if (!face) {   // hidden back: a flat card, no face
       el('rect', { x: 0, y: 0, width: TW, height: TH, rx: 6, fill: 'var(--surface-2)', stroke: 'var(--line-strong)', 'stroke-width': 1.5 }, g);
       return;
@@ -895,22 +869,19 @@ renderRecords();
     const tx = el('text', { x: TW / 2, y: 28, 'text-anchor': 'middle', 'font-size': joker ? 20 : 17, 'font-weight': 800, fill: black ? '#fff' : '#1d2029' }, g);
     tx.textContent = joker ? '-' : code.slice(1);
   }
-  // draw one frame; tiles that stay on the board glide from their spot in the previous frame (from)
-  function draw(from) {
-    const st = steps[step], fr = st.f[frame], T = st.T, v = fr.v;
-    document.getElementById('howtoCap').textContent = fr.c;
-    hsvg.textContent = '';
+  function drawFrame(svg, fr, prev, ns) {
+    const el = (tag, a, parent = svg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
     if (!fr.empty) for (let i = 2; i >= 0; i--) el('rect', { x: PILE.x + i * 3, y: PILE.y - i * 3, width: TW, height: TH, rx: 6, fill: 'var(--surface-2)', stroke: 'var(--line-strong)', 'stroke-width': 1.5 });
     if (fr.gaps) for (let i = 0; i <= fr.m.length; i++) el('rect', { x: rowX(fr.m.length) + i * TS - 5.5, y: MINE_Y - 6, width: 3, height: TH + 12, rx: 1.5, fill: 'var(--p1)' });
-    const pos = layout(fr), groups = [];
+    const from = prev ? layout(prev) : null, pos = layout(fr), groups = [];
     for (const [id, p] of pos) {
       const f0 = (from && from.get(id)) || p;
       const g = el('g', { class: 'hp', style: `transform:translate(${f0.x}px,${f0.y}px)` });
       groups.push([g, p]);
       if (fr.can.includes(id)) el('rect', { x: -3, y: -3, width: TW + 6, height: TH + 6, rx: 8, fill: 'none', stroke: 'var(--p1)', 'stroke-width': 2 }, g);
       if (fr.t === id) el('rect', { x: -7, y: -7, width: TW + 14, height: TH + 14, rx: 11, fill: 'none', stroke: 'var(--p1)', 'stroke-width': 2.5 }, g);
-      const face = !fr.o.includes(id) || v.includes(id);   // my tiles and the drawn tile are always seen by me
-      drawTile(g, T[id], face, v.includes(id));
+      const face = !fr.o.includes(id) || fr.v.includes(id);   // my tiles and the drawn tile are always seen by me
+      drawTile(el, g, fr.T[id], face, fr.v.includes(id));
     }
     if (fr.g) {
       const p = pos.get(fr.g[0]), t = el('text', { x: p.x + TW / 2, y: p.y - 7, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 800, fill: 'var(--ink)' });
@@ -927,45 +898,31 @@ renderRecords();
       el('circle', { cx: x, cy: y, r: 4, fill: 'var(--ink)', opacity: .7 });
     }
     // force a reflow, then move the tiles to their new spots so the change animates
-    hsvg.getBoundingClientRect();
+    svg.getBoundingClientRect();
     for (const [g, p] of groups) g.style.transform = `translate(${p.x}px,${p.y}px)`;
-    lastPos = pos;
   }
-  function show() {
-    const st = steps[step];
-    document.getElementById('howtoStep').textContent = `${step + 1} / ${steps.length}`;
-    document.getElementById('howtoTitle').textContent = st.t;
-    document.getElementById('howtoText').textContent = st.x;
-    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
-    document.getElementById('howtoPrev').disabled = step === 0;
-    document.getElementById('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
-    frame = 0; draw(null); arm();
-  }
-  // move to the next frame; a loop back to the first frame does not glide
-  function go() {
-    const prev = lastPos;
-    frame = (frame + 1) % steps[step].f.length;
-    draw(frame === 0 ? null : prev);
-  }
-  function arm() {
-    clearInterval(timer); timer = null;
-    if (playing) timer = setInterval(go, 1600);
-    document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
-  }
-  document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
-  // a tap on the mini table steps one frame and pauses, so each frame can be read
-  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
-  // the walkthrough runs only while the 게임 방법 panel is open
-  help.addEventListener('toggle', () => {
-    if (help.open) { step = 0; show(); return; }
-    clearInterval(timer); timer = null;
-    try { localStorage.setItem('qqq-howto-seen', '1'); } catch (e) {}
+  // each frame carries its step's tile table (T), so drawFrame can name the tiles
+  const guide = steps.map(st => ({ t: st.t, x: st.x, f: st.f.map(fr => ({ ...fr, T: st.T })) }));
+  const help = GameHelp.mount({
+    details: document.getElementById('help'),
+    title: '다빈치 코드 · 게임 방법',
+    main: '상대의 숨은 패를 맞혀 가며 패를 줄에 쌓아요. 모든 패가 공개된 사람이 지고, 숨은 패가 남은 사람이 이겨요.',
+    controls: [
+      { k: '패 고르기', v: ': 상대의 숨은 패 하나를 탭해요.' },
+      { k: '색과 숫자', v: ': 검은 또는 흰을 고르고 숫자 칸을 탭해요.' },
+      { k: '맞히기', v: ': 고른 패의 색과 숫자를 맞히면 공개돼요. 틀리면 턴이 끝나요.' },
+      { k: '멈추기 · 뽑은 패 숨김', v: ': 맞힌 뒤 멈추면 뽑은 패가 숨은 채 내 줄에 들어가요.' },
+      { k: '조커 놓기', v: ': 조커는 파란 막대에서 놓을 자리를 탭해요.' },
+      { k: '취소 · 새 게임', v: ': 맞히기를 취소하거나 새 게임을 시작해요.' },
+    ],
+    extra: document.getElementById('helpExtra'),
+    steps: guide,
+    view: '0 0 284 284',
+    draw: drawFrame,
   });
-  document.getElementById('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
-  document.getElementById('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; });
-  let seen = false; try { seen = !!localStorage.getItem('qqq-howto-seen'); } catch (e) {}
-  if (!seen) help.open = true;   // first visit: open the guide
+  if (help.firstVisit) help.details.open = true;   // first visit: open the guide
 })();
+
 </script>
 <script>
 // header actions (rules / records / sound): the same three the board games get from the shared shell
