@@ -72,22 +72,32 @@ body.setup .hand-box, body.setup .actions, body.over .hand-box, body.over .actio
 #levelRow > .lbl { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 20V13M12 20V8M19 20V4' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E"); }
 #newBtn { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 2.8-6.5L3 8'/%3E%3Cpath d='M3 3v5h5'/%3E%3C/svg%3E"); }
 
-/* game steps (illustrated) */
-.steps { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 0 0 4px; padding: 0; }
-.steps li { display: grid; gap: 6px; margin: 0; align-content: start; }
-.steps svg { width: 100%; height: auto; display: block; border-radius: 8px; background: var(--surface-2); }
-.steps span { font-size: 13px; color: var(--dim); line-height: 1.5; display: grid; gap: 3px; }
-.steps b { font-size: 14px; color: var(--ink); }
+/* how to play: animated walkthrough (pattern from quoridor.html) */
+.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
+#howtoBoard { display: block; width: 100%; height: auto; border-radius: 12px; background: var(--surface-2); cursor: pointer; }
+.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
+.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
+.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
+.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
+.howto-dots { display: flex; gap: 6px; justify-content: center; }
+.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
+.howto-dots i.on { width: 20px; background: var(--ink); }
+.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
+
 /* phone: tap targets at least 44px (common chrome buttons are smaller by default) */
 @media (max-width: 600px) {
   .hbtn, .logo, .dlg-x, .tabs [role="tab"], .seg button, .btn, .zoomctl .btn { min-width: 44px; min-height: 44px; }
 }
-.steps .ok { fill: none; stroke: var(--ok); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
-.steps .no { fill: none; stroke: var(--danger); stroke-width: 7; stroke-linecap: round; }
-.steps .pts { font: 800 26px/1 system-ui, sans-serif; fill: var(--p1); text-anchor: middle; }
-.steps .arrow { fill: none; stroke: var(--p1); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 2 7; }
-.steps .frame { fill: var(--surface); stroke: var(--line); stroke-width: 2; }
-.steps .new { stroke: var(--p1); stroke-width: 5; fill: none; }
+.howto .ok { fill: none; stroke: var(--ok); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
+.howto .no { fill: none; stroke: var(--danger); stroke-width: 4.5; stroke-linecap: round; }
+.howto .hm { fill: var(--surface); }
+.howto .pts { font: 800 20px/1 system-ui, sans-serif; fill: var(--p1); text-anchor: middle; }
+.howto .lbl { font: 800 17px/1 system-ui, sans-serif; fill: var(--ink); text-anchor: middle; }
+.howto .frame { fill: var(--surface); stroke: var(--line); stroke-width: 2; }
+.howto .new { fill: none; stroke: var(--p1); stroke-width: 4; }
+.howto .hnew { transform-box: fill-box; transform-origin: center; animation: hPut .3s ease-out; }
+@keyframes hPut { from { opacity: 0; transform: scale(.6); } }
+@media (prefers-reduced-motion: reduce) { .howto .hnew { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .board-wrap.swapin { animation: none; } }
 @media (max-width: 899px) {
   .board-wrap { aspect-ratio: auto; height: clamp(260px, calc(100svh - 330px), 560px); width: 100%; }
@@ -168,8 +178,14 @@ body.setup .hand-box, body.setup .actions, body.over .hand-box, body.over .actio
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help"><summary>게임 방법</summary>
-      <ol class="steps" id="steps"></ol>
+    <details class="panel help" id="help"><summary>게임 방법</summary>
+      <div class="howto">
+        <div class="howto-top"><b id="howtoStep">1 / 6</b></div>
+        <svg id="howtoBoard" viewBox="0 0 300 270" aria-hidden="true"></svg>
+        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
+        <div class="howto-dots" id="howtoDots"></div>
+        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
+      </div>
     </details>
   </aside>
 </div>
@@ -953,35 +969,107 @@ function render() {
   renderMoves();
   updateStatus();
 }
-// the help steps: illustrated examples (tiles from the real art)
-function buildHelp() {
+// how to play: animated walkthrough on a 4x3 mini board (same pattern as quoridor.html)
+const howto = (() => {
+  const C = 56, S = 64, OX = 22, OY = 14;
+  const X = c => OX + c * S, Y = r => OY + r * S, mid = c => X(c) + C / 2, midY = r => Y(r) + C / 2;
   const T = (sh, co, n, fi) => sh * 27 + co * 9 + n * 3 + fi;
-  const tile = (t, x, y, s = 96) => `<svg x="${x}" y="${y}" width="${s}" height="${s}" viewBox="0 0 100 100">${tileInner(t)}</svg>`;
-  const mark = (ok, x, y) => ok
-    ? `<path class="ok" d="M${x} ${y + 12} l12 12 l26 -28"/>`
-    : `<path class="no" d="M${x} ${y} l20 20 M${x + 20} ${y} l-20 20"/>`;
+  const hsvg = document.getElementById('howtoBoard'), help = document.getElementById('help');
+  const tile = (t, x, y) => `<svg class="tile" x="${x}" y="${y}" width="${C}" height="${C}" viewBox="0 0 100 100">${tileInner(t)}</svg>`;
+  // a badge on the edge between two adjacent cells: a check (allowed) or a cross (not allowed)
+  const badge = (ok, r1, c1, r2, c2) => {
+    const x = (mid(c1) + mid(c2)) / 2, y = (midY(r1) + midY(r2)) / 2;
+    return `<circle class="hm" cx="${x}" cy="${y}" r="13"/>` + (ok
+      ? `<path class="ok" d="M${x - 7} ${y} l5 6 l10 -12"/>`
+      : `<path class="no" d="M${x - 6} ${y - 6} l12 12 M${x + 6} ${y - 6} l-12 12"/>`);
+  };
+  // a label just above a cell
+  const pts = (r, c, s) => [mid(c), Y(r) - 6, s];
+  const A = T(0, 0, 0, 0);
+  const L4 = [[1, 1, A], [1, 2, T(0, 0, 0, 1)], [2, 1, T(0, 0, 1, 0)]];
+  // a U-shaped board: the new pair (1,2),(1,3) closes it without completing a 2x2
+  const U6 = [[1, 1, A], [2, 1, T(0, 0, 0, 1)], [3, 1, T(0, 0, 0, 2)], [3, 2, T(0, 0, 1, 2)], [3, 3, T(0, 0, 1, 0)], [2, 3, T(0, 0, 1, 1)]];
+  const NB2 = [[1, 2, T(0, 0, 2, 0)], [1, 3, T(0, 0, 2, 1)]];
   const steps = [
-    { label: '목표', svg: `${tile(T(0, 0, 0, 0), 8, 14, 84)}${tile(T(0, 0, 1, 0), 108, 14, 84)}${tile(T(0, 1, 1, 0), 208, 14, 84)}`, w: 300, h: 110, text: '타일을 이어 놓아 점수를 더 많이 얻으면 이겨요. 점수가 같으면 비겨요.' },
-    { label: '한 턴', svg: `<path class="arrow" d="M8 124 H292"/>${tile(T(0, 0, 0, 0), 8, 10)}${tile(T(0, 0, 1, 0), 102, 10)}${tile(T(0, 1, 1, 0), 196, 10)}`, w: 300, h: 130, text: '패에서 타일을 1~3장 골라 한 줄(가로 또는 세로)로 빈칸 없이 이어 놓아요. 모든 타일은 이미 놓인 타일과 닿아야 해요.' },
-    { label: '타일 81종', svg: `${tile(T(0, 0, 0, 0), 8, 14, 90)}${tile(T(1, 2, 1, 0), 106, 14, 90)}${tile(T(2, 1, 2, 1), 204, 14, 90)}`, w: 300, h: 120, text: '타일은 모양·색·개수·채움 4가지 속성을 가져요. 속성마다 3가지 값이 있어 모두 81종이에요. 손에는 5장을 들어요.' },
-    { label: '한 가지만 다르면 OK', svg: `${tile(T(0, 0, 0, 0), 8, 14, 100)}${tile(T(0, 0, 0, 1), 112, 14, 100)}${mark(true, 232, 34)}<text class="pts" x="190" y="150">+3</text>`, w: 300, h: 170, text: '이웃한 두 타일이 한 속성만 다르면 OK예요. 놓은 타일은 이웃마다 +1, 한 속성만 다른 이웃이면 +2 더 받아요.' },
-    { label: '세 가지가 다르면 OK', svg: `${tile(T(0, 0, 0, 0), 8, 14, 100)}${tile(T(1, 1, 0, 1), 112, 14, 100)}${mark(true, 232, 34)}<text class="pts" x="190" y="150">+1</text>`, w: 300, h: 170, text: '세 속성이 다르면 OK예요. 한 속성만 다른 이웃이 아니라서 +1만 받아요.' },
-    { label: '두 가지만 다르면 NO', svg: `${tile(T(0, 0, 0, 0), 8, 14, 100)}${tile(T(1, 1, 0, 0), 112, 14, 100)}${mark(false, 232, 34)}`, w: 300, h: 130, text: '두 속성만 다르면 붙일 수 없어요.' },
-    { label: '네 가지 모두 다르면 NO', svg: `${tile(T(0, 0, 0, 0), 8, 14, 100)}${tile(T(1, 1, 1, 1), 112, 14, 100)}${mark(false, 232, 34)}`, w: 300, h: 130, text: '네 속성이 모두 다르면 붙일 수 없어요. 이웃이 될 수 있는 경우는 한 속성 또는 세 속성이 다를 때뿐이에요.' },
-    { label: '2x2 완성 +5', svg: `${tile(T(0, 0, 0, 0), 20, 14, 90)}${tile(T(0, 0, 0, 1), 118, 14, 90)}${tile(T(0, 0, 1, 0), 20, 112, 90)}${tile(T(0, 0, 1, 1), 118, 112, 90)}<rect class="new" x="116" y="110" width="94" height="94" rx="10"/><text class="pts" x="150" y="232">+5</text>`, w: 240, h: 240, text: '새로 놓은 타일로 2x2 칸을 모두 채우면 보너스 +5점이에요.' },
-    { label: '놓을 곳이 없으면 교환 또는 패스', svg: `<rect class="frame" x="8" y="20" width="84" height="90" rx="10"/><rect class="frame" x="208" y="20" width="84" height="90" rx="10"/><path class="arrow" d="M104 50 H196 M104 80 H196"/>${tile(T(2, 2, 2, 2), 16, 30, 68)}`, w: 300, h: 130, text: '가방과 1~5장을 바꾸거나(교환) 패스할 수 있어요. 패스와 교환이 4번 연속 나오면 판이 끝나요.' },
-    { label: '끝: 손을 먼저 비우면 +6', svg: `${tile(T(1, 0, 0, 2), 8, 14, 70)}${tile(T(1, 1, 1, 2), 84, 14, 70)}${tile(T(2, 0, 2, 0), 160, 14, 70)}<text class="pts" x="150" y="128">+6</text>`, w: 240, h: 140, text: '가방이 비었을 때 손의 타일을 먼저 모두 놓은 사람은 보너스 +6점을 받고 판이 끝나요. 점수가 높은 사람이 이겨요.' },
+    { t: '목표', x: '타일을 이어 놓아 점수를 더 많이 얻으면 이겨요. 점수가 같으면 비겨요.', f: [
+      { c: '판은 타일 한 장에서 시작해요', b: [[1, 1, A]] },
+      { c: '이웃과 맞는 타일을 한 장 붙여요', b: [[1, 1, A]], p: [[1, 2, T(0, 0, 1, 0)]] },
+      { c: '가까운 이웃이면 +3점을 받아요', b: [[1, 1, A], [1, 2, T(0, 0, 1, 0)]], tx: [pts(1, 2, '+3')] }] },
+    { t: '한 줄로 놓기', x: '패에서 1~3장을 골라 같은 가로줄이나 세로줄에 빈칸 없이 놓아요. 모든 타일은 이미 놓인 타일과 닿아야 해요.', f: [
+      { c: '판 위에 타일이 있어요', b: U6 },
+      { c: '이웃과 맞는 빈칸에 점이 표시돼요', b: U6, d: [[1, 2], [1, 0], [0, 1]] },
+      { c: '같은 줄에 빈칸 없이 두 장을 이어 놓아요', b: U6, p: NB2 },
+      { c: '놓은 타일마다 받은 점수를 더해요', b: [...U6, ...NB2], tx: [pts(1, 2, '+6'), pts(1, 3, '+6')] }] },
+    { t: '이웃 규칙', x: '이웃한 두 타일은 속성이 한 가지 또는 세 가지 다를 때만 붙일 수 있어요.', f: [
+      { c: '한 가지만 다르면 OK, 가까운 이웃이라 +3점', b: [[1, 1, A], [1, 2, T(0, 0, 0, 1)]], m: [[true, 1, 1, 1, 2]], tx: [pts(1, 2, '+3')] },
+      { c: '세 가지가 다르면 OK, +1점', b: [[1, 1, A], [1, 2, T(1, 1, 0, 1)]], m: [[true, 1, 1, 1, 2]], tx: [pts(1, 2, '+1')] },
+      { c: '두 가지만 다르면 안 돼요', b: [[1, 1, A], [1, 2, T(1, 1, 0, 0)]], m: [[false, 1, 1, 1, 2]] },
+      { c: '네 가지가 모두 다르면 안 돼요', b: [[1, 1, A], [1, 2, T(1, 1, 1, 1)]], m: [[false, 1, 1, 1, 2]] }] },
+    { t: '2x2 완성 +5', x: '새로 놓은 타일로 2x2 칸을 모두 채우면 보너스 +5점이에요.', f: [
+      { c: '2x2 칸 중 세 칸이 채워져 있어요', b: L4 },
+      { c: '빈 네 번째 칸에 타일을 놓아요', b: L4, p: [[2, 2, T(0, 0, 1, 1)]] },
+      { c: '2x2를 완성해 보너스를 받아요', b: [...L4, [2, 2, T(0, 0, 1, 1)]], rc: [[X(1) - 4, Y(1) - 4, S + C + 8, S + C + 8, true]], tx: [[X(3) + C / 2, midY(1) + 6, '+11']] }] },
+    { t: '교환 또는 패스', x: '놓을 곳이 없으면 가방과 1~5장을 바꾸거나 패스할 수 있어요. 패스와 교환이 4번 연속 나오면 판이 끝나요.', f: [
+      { c: '놓을 곳이 없으면 교환이나 패스를 해요', rc: [[40, 80, 100, 110], [160, 80, 100, 110]], lb: [[90, 142, '교환'], [210, 142, '패스']] },
+      { c: '교환은 가방과 1~5장을 바꿔요', rc: [[40, 80, 100, 110, true], [160, 80, 100, 110]], lb: [[90, 142, '교환'], [210, 142, '패스']] },
+      { c: '패스는 놓지 않고 차례를 넘겨요', rc: [[40, 80, 100, 110], [160, 80, 100, 110, true]], lb: [[90, 142, '교환'], [210, 142, '패스']] },
+      { c: '패스와 교환이 4번 연속이면 판이 끝나요', rc: [[40, 80, 100, 110, true], [160, 80, 100, 110, true]], lb: [[90, 142, '교환'], [210, 142, '패스'], [150, 226, '4번 연속']] }] },
+    { t: '끝: 손을 먼저 비우면 +6', x: '가방이 비었을 때 손의 타일을 먼저 모두 놓은 사람은 보너스 +6점을 받고 판이 끝나요. 점수가 높은 사람이 이겨요.', f: [
+      { c: '가방이 비었어요', b: [[1, 1, A], [1, 2, T(0, 0, 0, 1)]] },
+      { c: '마지막 타일을 놓아요', b: [[1, 1, A], [1, 2, T(0, 0, 0, 1)]], p: [[2, 2, T(0, 0, 0, 2)]] },
+      { c: '보너스 +6점을 받고 판이 끝나요', b: [[1, 1, A], [1, 2, T(0, 0, 0, 1)], [2, 2, T(0, 0, 0, 2)]], tx: [[X(3) + C / 2, midY(2) + 6, '+6']] }] },
   ];
-  const ol = $('steps');
-  for (const s of steps) {
-    const li = document.createElement('li');
-    li.innerHTML = `<svg viewBox="0 0 ${s.w} ${s.h}" role="img" aria-label="${s.label}">${s.svg}</svg><span><b>${s.label}</b>${s.text}</span>`;
-    ol.append(li);
+  let step = 0, frame = 0, timer = null, playing = true;
+  const dots = document.getElementById('howtoDots');
+  steps.forEach(() => dots.appendChild(document.createElement('i')));
+
+  // draw the current frame: board tiles, pending tiles (outlined), move dots, badges, labels
+  function draw() {
+    const fr = steps[step].f[frame];
+    document.getElementById('howtoCap').textContent = fr.c;
+    let s = '';
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) s += `<rect class="cellbg" x="${X(c)}" y="${Y(r)}" width="${C}" height="${C}" rx="8"/>`;
+    for (const [r, c, t] of fr.b || []) s += tile(t, X(c), Y(r));
+    for (const [r, c] of fr.d || []) s += `<circle class="dot hnew" cx="${mid(c)}" cy="${midY(r)}" r="10"/>`;
+    for (const [r, c, t] of fr.p || []) s += `<g class="hnew">${tile(t, X(c), Y(r))}<rect class="new" x="${X(c)}" y="${Y(r)}" width="${C}" height="${C}" rx="8"/></g>`;
+    for (const [ok, r1, c1, r2, c2] of fr.m || []) s += `<g class="hnew">${badge(ok, r1, c1, r2, c2)}</g>`;
+    for (const [x, y, w, h, hl] of fr.rc || []) s += `<rect class="${hl ? 'new' : 'frame'}" x="${x}" y="${y}" width="${w}" height="${h}" rx="14"/>`;
+    for (const [x, y, t] of fr.tx || []) s += `<text class="pts hnew" x="${x}" y="${y}">${t}</text>`;
+    for (const [x, y, t] of fr.lb || []) s += `<text class="lbl" x="${x}" y="${y}">${t}</text>`;
+    hsvg.innerHTML = s;
   }
-}
+  function show() {
+    const st = steps[step];
+    document.getElementById('howtoStep').textContent = `${step + 1} / ${steps.length}`;
+    document.getElementById('howtoTitle').textContent = st.t;
+    document.getElementById('howtoText').textContent = st.x;
+    [...dots.children].forEach((d, i) => d.classList.toggle('on', i === step));
+    document.getElementById('howtoPrev').disabled = step === 0;
+    document.getElementById('howtoNext').textContent = step === steps.length - 1 ? '시작하기' : '다음';
+    frame = 0; draw(); arm();
+  }
+  function go() { frame = (frame + 1) % steps[step].f.length; draw(); }
+  function arm() {
+    clearInterval(timer); timer = null;
+    if (playing) timer = setInterval(go, 1600);
+    document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
+  }
+  document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
+  // a tap on the mini board steps one frame and pauses, so each frame can be read
+  hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
+  // the animation runs only while the 게임 방법 panel is open
+  help.addEventListener('toggle', () => {
+    if (help.open) { step = 0; show(); return; }
+    clearInterval(timer); timer = null; try { localStorage.setItem('qqq-howto-seen', '1'); } catch (e) {}
+  });
+  document.getElementById('howtoPrev').addEventListener('click', () => { if (step > 0) { step--; show(); } });
+  document.getElementById('howtoNext').addEventListener('click', () => { if (step < steps.length - 1) { step++; show(); } else help.open = false; });
+  let seen = false; try { seen = !!localStorage.getItem('qqq-howto-seen'); } catch (e) {}
+  return { help, firstVisit: !seen };
+})();
 
 // ---------- start ----------
-buildHelp();
+if (howto.firstVisit) howto.help.open = true;
 syncControls();
 renderRecords();
 render();
