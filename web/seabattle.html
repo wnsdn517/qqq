@@ -19,9 +19,19 @@
 .seat-bar.s0 { --c: var(--p1); } .seat-bar.s1 { --c: var(--p2); }
 .game { position: relative; }
 .caps { display: flex; align-items: baseline; gap: 8px; min-height: 22px; padding: 0 4px; }
-.caps b { font-size: var(--fs-md); font-weight: 800; }
+.caps b { font-size: var(--fs-md); font-weight: 800; color: var(--cc, var(--ink)); }
 .caps span { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; }
-.board-wrap.swapin { animation: swapIn .38s var(--ease-out) both; }
+/* breathing dot in the caps bar: shown only while someone is to move (body[data-mover] is set in render) */
+.caps::before { content: none; }
+body[data-mover="0"] .caps, body[data-mover="1"] .caps { align-items: center; }
+body[data-mover="0"] .caps::before, body[data-mover="1"] .caps::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--cc); animation: capsBreathe 2.4s ease-in-out infinite; }
+body[data-mover="0"] .caps { --cc: var(--p1); }
+body[data-mover="1"] .caps { --cc: var(--p2); }
+@keyframes capsBreathe { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(.6); opacity: .45; } }
+/* mover's sea: ring around the board the side to move is aiming at */
+#boardWrap { border-radius: 12px; transition: box-shadow .3s var(--ease-out); }
+#boardWrap.mover { box-shadow: 0 0 0 3px var(--cc); }
+#boardWrap.swapin { animation: swapIn .38s var(--ease-out) both; }
 @keyframes swapIn { from { opacity: 0; transform: perspective(700px) rotateX(9deg) scale(.97); } }
 #board { touch-action: manipulation; cursor: crosshair; }
 body.placing #board { touch-action: none; cursor: grab; }
@@ -68,8 +78,8 @@ body.viewing #board, body.over #board { cursor: default; }
 .mini .cap { font-size: var(--fs-xs); font-weight: 700; color: var(--dim); }
 .mini.clickable svg { cursor: pointer; }
 body.dual .fleetrow { flex-direction: column; }
-body.dual .mini { flex: none; width: min(100%, calc((100dvh - 372px) / 2)); margin-inline: auto; }
-body.dual .board-wrap { width: min(100%, calc((100dvh - 372px) / 2)); margin-inline: auto; }
+body.dual .mini { flex: none; width: min(100%, calc((100dvh - 372px) * .4)); margin-inline: auto; }
+body.dual .board-wrap { width: min(100%, calc((100dvh - 372px) * .6)); margin-inline: auto; }   /* active sea gets the larger share of the height */
 body.dual .flist { display: none; }
 body.dual .status:not(.ask):not(.result) { display: none; }
 .flist { flex: 1; display: flex; flex-direction: column; gap: 10px; }
@@ -115,7 +125,7 @@ body.dual .status:not(.ask):not(.result) { display: none; }
 .howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
 .howto .hnew { transform-box: fill-box; transform-origin: center; animation: hPut .3s ease-out; }
 @keyframes hPut { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .howto .hnew, .hit.live, .board-wrap.swapin, .ship.newsunk { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .howto .hnew, .hit.live, #boardWrap.swapin, .ship.newsunk, body[data-mover] .caps::before { animation: none; } #boardWrap { transition: none; } }
 /* phone: 44px tap targets (common.css keeps 36-40px controls); no overflow at 360px */
 @media (max-width: 560px) {
   .logo { width: 44px; height: 44px; }
@@ -804,6 +814,9 @@ function render(anim) {
   body.classList.toggle('placing', phase === 'place' && !cover && !viewing);
   body.classList.toggle('viewing', viewing); body.classList.toggle('over', phase === 'over' && !viewing);
   body.classList.toggle('dual', mode === 'local' && phase === 'play' && !viewing);   // 둘이서 battle: both seas on screen
+  const liveTurn = phase === 'play' && !viewing && !cover;
+  body.dataset.mover = liveTurn ? String(shownTurn) : '';   // drives the caps dot colour and the mover's ring
+  $('boardWrap').classList.toggle('mover', liveTurn);
   const cv = $('cover'); cv.hidden = !cover;
   if (cover) { $('coverT').textContent = cover.title; $('coverP').textContent = cover.text; $('coverBtn').textContent = cover.btn; }
   const placing = phase === 'place' && !viewing;
