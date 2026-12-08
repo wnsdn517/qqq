@@ -196,7 +196,7 @@
     if (!m || m.mine) return;
     const showing = S.open && S.tab === kind;
     if (!showing) { S.unread[kind]++; badge(); }
-    if (!S.open) toast((kind === 'room' ? '상대 · ' : '') + (m.n || '익명'), m.x, kind);
+    if (!S.open) toast((kind === 'room' ? '상대 · ' : '') + nickOf(m.n || '익명'), m.x, kind);
   }
 
   function paint() {

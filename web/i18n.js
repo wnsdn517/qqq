@@ -44,14 +44,14 @@ const SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'FR', d
   };
   // auto-made player names are stored as Korean '{adjective}{noun}{number}'; show them in the chosen language
   const NICK_ADJ = ['빠른', '차분한', '용감한', '영리한', '조용한', '반짝이는', '느긋한', '단단한', '수줍은', '날랜', '엉뚱한', '든든한', '푸른', '붉은', '노란', '하얀', '검은', '졸린', '배고픈', '신나는', '당당한', '고요한', '명랑한', '꼼꼼한', '대담한', '새침한', '포근한', '쌩쌩한', '느린', '진지한', '장난꾸러기', '떠도는', '숨은', '웃는', '춤추는', '달리는', '잠든', '깜찍한', '듬직한', '날쌘'], NICK_NOUN = ['말', '돌', '벽', '별', '숲', '강', '새', '달', '여우', '고래', '토끼', '호랑이', '다람쥐', '펭귄', '부엉이', '수달', '고양이', '너구리', '사슴', '두루미', '해달', '곰', '늑대', '거북', '나비', '파도', '구름', '바람', '노을', '도토리', '감자', '고구마', '밤하늘', '여행자', '탐험가', '기사', '마법사', '도깨비', '용', '유령'];
-  const NICK_RE = new RegExp('^(' + NICK_ADJ.join('|') + ')(' + NICK_NOUN.join('|') + ')(\\d+)$');
-  const nick = n => {
-    const m = NICK_RE.exec(String(n || ''));
-    if (!m || lang === 'ko') return n;
-    const tr = w => { const r = api.t(w); return r; };
-    return tr(m[1]) + ((lang === 'ja' || lang === 'zh') ? '' : ' ') + tr(m[2]) + m[3];
+  // a stored nickname is shown exactly as stored (never translated), whoever sees it
+  const nick = n => n;
+  // a new automatic nickname is written in the language it was made in, then stored as is
+  const autoNick = num => {
+    const a = NICK_ADJ[Math.floor(Math.random() * NICK_ADJ.length)], b = NICK_NOUN[Math.floor(Math.random() * NICK_NOUN.length)];
+    return api.t(a) + ((lang === 'ja' || lang === 'zh') ? '' : ' ') + api.t(b) + num;
   };
-  const api = { lang, set, next, menu, names: NAMES, short: () => SHORT[lang], nextName: () => NAMES[LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length]], t: s => s, nick, ready: Promise.resolve() };
+  const api = { lang, set, next, menu, names: NAMES, short: () => SHORT[lang], nextName: () => NAMES[LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length]], t: s => s, nick, autoNick, ready: Promise.resolve() };
   window.I18n = api;
   if (lang === 'ko') return;
   document.documentElement.lang = lang;

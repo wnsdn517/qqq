@@ -39,7 +39,7 @@
     reversi: '리버시', gomoku: '오목', loa: '라인스 오브 액션', tablut: '타블룻',
     breakthrough: '브레이크스루', ataxx: '아택스', boxes: '도트 앤 박스', mancala: '만칼라',
     morris: '모리스', checkers: '체커', konane: '코나네', domineering: '도미니어링', clobber: '클로버', fourrow: '커넥트 4', liars: '라이어스 다이스', yacht: '요트 다이스', bluff: '블러프',
-    hearts: '하트', daifugo: '대부호', onecard: '원카드', oldmaid: '도둑잡기', sevens: '세븐스', blackjack: '블랙잭', holdem: '홀덤', liar: '라이어 게임', yut: '윷놀이', seabattle: '배틀쉽', janggi: '장기', backgammon: '백개먼', shards: '조각 영토', mirrors: '레이저 체스', traits: '큐윅클', blocks: '블로커스', quarto: '퀴아토', rings: '오트리오', bloom: '스컬', letters: '러브 레터', swordcards: '오니타마', davinci: '다빈치 코드', tower: '산토리니', 
+    hearts: '하트', marble: '구슬 뽑기',daifugo: '대부호', onecard: '원카드', oldmaid: '도둑잡기', sevens: '세븐스', blackjack: '블랙잭', holdem: '홀덤', liar: '라이어 게임', yut: '윷놀이', seabattle: '배틀쉽', janggi: '장기', backgammon: '백개먼', shards: '조각 영토', mirrors: '레이저 체스', traits: '큐윅클', blocks: '블로커스', quarto: '퀴아토', rings: '오트리오', bloom: '스컬', letters: '러브 레터', swordcards: '오니타마', davinci: '다빈치 코드', tower: '산토리니', 
   };
   const GAME_COLORS = {
     quoridor: '#f6c453', amazons: '#ff5d7a', hex: '#5b93ff', connect6: '#d9a85b',
@@ -75,7 +75,12 @@
 
   let nick = '';
   try { nick = localStorage.getItem(NICK_KEY) || ''; } catch { }
-  if (!nick) nick = ADJ[Math.floor(Math.random() * ADJ.length)] + NOUN[Math.floor(Math.random() * NOUN.length)] + String(10 + Math.floor(Math.random() * 90));
+  if (!nick) {
+    const num = String(10 + Math.floor(Math.random() * 90)), ko = ADJ[Math.floor(Math.random() * ADJ.length)] + NOUN[Math.floor(Math.random() * NOUN.length)] + num;
+    nick = ko;
+    // once the dictionaries load, an automatic name is written in the page's language instead (and stored as is)
+    if (window.I18n && I18n.ready) I18n.ready.then(() => { if (nick === ko) nick = I18n.autoNick(num); });
+  }
 
   let client = null, mqttLoading = null, started = false, connected = false, failed = false;
   let chatModel = null, chatUi = null, chatLoading = null;
@@ -387,7 +392,7 @@
     list.innerHTML = open.map(r => {
       const name = GAME_NAMES[r.g] || r.g;
       const inner = `<span class="room-game" style="--gc:${GAME_COLORS[r.g] || 'var(--p1)'}">${esc(first(name))}</span>
-        <span class="room-main"><b>${esc(name)}</b><small>${esc(r.n || '익명')}${r.w ? ' · 관전 가능' : ''}</small></span>
+        <span class="room-main"><b>${esc(name)}</b><small>${esc(nickOf(r.n) || '익명')}${r.w ? ' · 관전 가능' : ''}</small></span>
         <span class="room-code">${r.c}</span>${SVG.arrow}`;
       if (opts.onJoin) return `<button type="button" class="lobby-room" data-code="${r.c}" data-w="${r.w ? 1 : 0}">${inner}</button>`;
       const href = opts.href ? opts.href(r) : './' + r.g + '/?room=' + r.c + (r.w ? '&watch=1' : '');
