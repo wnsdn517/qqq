@@ -220,6 +220,20 @@ body .board-wrap.bk-shake { animation: bkShake .2s ease-in-out; }
   #game *, #game *::before, #game *::after { animation: none !important; transition: none !important; }
   .bk-cf { display: none; }
 }
+/* quoridor-style motion: board intro on a new game, a small thud when a piece lands, the turn's colour dot
+   breathes, and a +N tag floats up from a score when points come in. All cosmetic; off under reduced motion. */
+.bk-sc { position: relative; }
+.board-wrap.bk-intro { animation: bkIntro .5s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes bkIntro { from { transform: scale(.92); opacity: 0; } to { transform: none; opacity: 1; } }
+body .board-wrap.bk-thud { animation: bkThud .22s ease-out; }
+@keyframes bkThud { 0% { transform: none; } 30% { transform: translateY(2px) scale(.996); } 60% { transform: translateY(-1px); } 100% { transform: none; } }
+.bk-sc.on .bk-sc-top i { animation: bkHalo 1.8s ease-in-out infinite; }
+@keyframes bkHalo { 0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 transparent; } 50% { transform: scale(1.25); box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 30%, transparent); } }
+.bk-gain { position: absolute; right: 6px; top: 2px; pointer-events: none; font-weight: 800; font-size: 13px; color: var(--c); font-variant-numeric: tabular-nums; animation: bkGain .9s ease-out both; }
+@keyframes bkGain { 0% { opacity: 0; transform: translateY(6px) scale(.7); } 18% { opacity: 1; transform: translateY(0) scale(1.1); } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-16px); } }
+@media (prefers-reduced-motion: reduce) {
+  .board-wrap.bk-intro, .board-wrap.bk-thud, .bk-sc.on .bk-sc-top i, .bk-gain { animation: none !important; }
+}
 /* === END ANIMATIONS === */
 </style>
 </head>
@@ -852,6 +866,14 @@ function draw() {
     const ins = tIns + (popSet.has(k) ? grow : 0);
     flatTile(c * cs + ins, r * cs + ins, cs - 2 * ins, cs - 2 * ins, tR, PCOL[v - 1]);
   }
+  // landing: the new piece sends out one fading ring (quoridor-style), cosmetic only
+  const lr = pop && !RM.matches && now() - pop.t < 260 ? pop : null;
+  if (lr) {
+    const tl = Math.min(1, (now() - lr.t) / 260);
+    cx.save(); cx.globalAlpha = 1 - tl; cx.strokeStyle = PCOL[lr.p]; cx.lineWidth = 3 * dpr;
+    for (const [r, c] of lr.cells) { cx.beginPath(); cx.arc((c + 0.5) * cs, (r + 0.5) * cs, cs * (0.35 + 0.6 * tl), 0, Math.PI * 2); cx.stroke(); }
+    cx.restore();
+  }
   // start cells not yet covered
   for (let p = 0; p < st.np; p++) {
     if (!BK.isFirst(st, p) || st.board[st.starts[p]]) continue;
@@ -1238,18 +1260,23 @@ function renderLast() {
   const mode = curMode(), who = mode === 'ai' ? (m.p === 0 ? '나' : '상대') : labelOf(m.p, mode);
   cap.textContent = who + ': ' + BK.PIECES[m.id].name + ' · ' + BK.PIECES[m.id].size + '칸';
 }
+let scorePrev = null;   // totals last shown, to float a +N tag when a score goes up (live play only)
 function renderScores() {
   const box = $('scores'); box.textContent = '';
   const st = shownState() || BK.newState(cfg.np), mode = curMode();
+  const totals = [];
   for (let p = 0; p < st.np; p++) {
     const s = BK.scoreOf(st, p), out = !!st.out[p] && !st.over;
+    totals.push(s.total);
     const item = el('span', 'bk-sc' + (G && !G.over && !RV && G.st.cur === p ? ' on' : '') + (st.out[p] ? ' out' : ''));
     item.style.setProperty('--c', PCOL[p]);
     const top = el('span', 'bk-sc-top');
     top.append(el('i'), el('b', null, labelOf(p, mode)));
     item.append(top, el('span', 'bk-sc-pts', s.total + '점'), el('span', 'bk-sc-left', out ? '놓을 곳 없음' : '남은 칸 ' + s.leftCells));
+    if (!RV && !RM.matches && scorePrev && s.total > (scorePrev[p] || 0)) item.append(el('span', 'bk-gain', '+' + (s.total - (scorePrev[p] || 0))));
     box.appendChild(item);
   }
+  scorePrev = RV ? null : totals;
 }
 function moveText(m, mode) { return labelOf(m.p, mode) + ' · ' + BK.PIECES[m.id].size + '칸'; }
 function renderMoves() {
@@ -1373,7 +1400,9 @@ function beginGame() {
   G = { gen: ++gen, mode: cfg.mode, level: cfg.level, st: BK.newState(cfg.np), moves: [], t0: Date.now(), busy: false, ai: false, over: false, outAt: [], elim: null, playInit: null };
   BK.settle(G.st);
   RV = null; sel = null; ghost = null; hover = null; pinned = false; last = null; pop = null; sugg = null; suggKey = '';
+  scorePrev = null;
   noteOuts(new Uint8Array(cfg.np));
+  kick($('boardWrap'), 'bk-intro', 520);
   turnStart();
 }
 function toSetup() {
@@ -1401,7 +1430,8 @@ function doMove(m) {
     pop = { cells: last.cells, p: m.p, t: now() };
     // the opponent's piece glows so the player sees what changed
     glow = G.mode === 'ai' && m.p !== 0 ? { cells: last.cells, p: m.p, t: now() } : null;
-    anim(Math.max(popDur(pop), glow ? GLOW_MS : 0) + 40);
+    kick($('boardWrap'), 'bk-thud', 220);
+    anim(Math.max(popDur(pop) + 40, 270, glow ? GLOW_MS : 0));
   }
   freshLeft = leftBefore;
   setTimeout(() => { freshLeft = null; }, 500);
