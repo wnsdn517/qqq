@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>마스터마인드</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js" data-dict="mastermind"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23d9a85b'/%3E%3Ccircle cx='20' cy='20' r='7' fill='%23e5484d'/%3E%3Ccircle cx='44' cy='20' r='7' fill='%233e63dd'/%3E%3Ccircle cx='20' cy='44' r='7' fill='%2330a46c'/%3E%3Ccircle cx='44' cy='44' r='7' fill='%23f5d90a'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+.slot { fill: none; stroke: var(--line); stroke-width: 2; }
+.peg { stroke: rgb(0 0 0 / .3); stroke-width: 1; }
+.cur { fill: var(--p1-soft); pointer-events: none; }
+.fb-b { fill: #15171c; } .fb-w { fill: #f3f4f6; stroke: #888; stroke-width: 1; }
+.fb-e { fill: none; stroke: var(--line); stroke-width: 1; }
+.hidden-code { fill: var(--surface-2); stroke: var(--line); stroke-width: 2; }
+.palette { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.pal { min-height: 50px; border-radius: 50%; width: 50px; justify-self: center; border: 3px solid var(--surface); box-shadow: 0 0 0 1px var(--line); cursor: pointer; }
+.pal.off { opacity: .35; pointer-events: none; }
+.pal[hidden] { display: none; }
+.btn[hidden] { display: none; }
+.actrow { display: flex; gap: 10px; }
+.actrow .btn { flex: 1; min-height: 52px; font-size: 16px; }
+.actbtn.off { opacity: .4; pointer-events: none; }
+.help p { margin: 6px 0 0; color: var(--dim); font-size: 13.5px; line-height: 1.45; }
+@media (max-width: 600px) {
+  .tabs { min-height: 48px; }
+  .tabs button, .seg button, .btn { min-height: 46px; }
+  .hbtn, .logo { min-width: 44px; min-height: 46px; }
+  .pal { width: 44px; min-height: 44px; }
+}
+</style>
+</head>
+<body class="setup">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#d9a85b"/><circle cx="20" cy="20" r="7" fill="#e5484d"/><circle cx="44" cy="20" r="7" fill="#3e63dd"/><circle cx="20" cy="44" r="7" fill="#30a46c"/><circle cx="44" cy="44" r="7" fill="#f5d90a"/></svg></a>
+    <h1>마스터마인드</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false">둘이서</button>
+    </div>
+  </header>
+
+  <div class="game">
+    <div class="seat-bar" id="barTop">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameTop">AI</span></span><span class="state" id="stateTop"></span></div>
+      <div class="count" id="cntTop" title="시도">0</div>
+    </div>
+    <div class="board-wrap"><svg id="board" viewBox="0 0 480 480" role="img" aria-label="마스터마인드 보드"></svg></div>
+    <div class="seat-bar" id="barBot">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">나</span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot" title="시도">0</div>
+    </div>
+    <div class="palette" id="palette"></div>
+    <div class="actrow">
+      <button class="btn primary actbtn" id="submitBtn">제출</button>
+      <button class="btn actbtn" id="hideBtn" hidden>숨기기</button>
+    </div>
+    <div class="status" id="status" role="status"><span id="statusText"></span></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only">
+        <button class="btn grow" id="undoBtn">무르기</button>
+        <button class="btn grow" id="newBtn">새 게임</button>
+      </div>
+      <div class="row setup-only" style="flex-wrap:wrap"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
+    </section>
+    <section class="panel moves" aria-label="수 기록">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help" id="help"><summary>게임 방법</summary>
+      <div>
+        <p>네 칸으로 된 숨은 코드를 맞히세요. 색은 여섯 가지이고 같은 색을 여러 번 쓸 수 있어요.</p>
+        <p>검은 점은 색과 자리가 모두 맞은 칸, 흰 점은 색만 맞고 자리가 다른 칸 수예요.</p>
+        <p>제한된 시도 안에 코드를 맞히면 이겨요.</p>
+        <p>둘이서 할 때는 한 사람이 코드를 고르고 숨긴 뒤, 다른 사람이 맞혀요.</p>
+      </div>
+    </details>
+  </aside>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const store = { get(k, d) { try { return localStorage.getItem('mmd-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('mmd-' + k, v); } catch {} } };
+const GAME = 'mastermind', NS = 'http://www.w3.org/2000/svg', PEG = 4;
+const COLORS = ['#e5484d', '#3e63dd', '#30a46c', '#f5d90a', '#8e4ec6', '#f76b15'];
+const LEVELS = { easy: { colors: 4, tries: 12 }, normal: { colors: 6, tries: 10 }, hard: { colors: 6, tries: 8 } };
+
+let mode = store.get('mode', 'ai');
+let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
+let secret = [], cur = [], rows = [], phase = 'idle', over = false, won = false, started = false, gameStart = 0;
+
+const cfg = () => LEVELS[level];
+
+// ---------- rules ----------
+function feedback(g, s) {
+  let b = 0; const sc = [0, 0, 0, 0, 0, 0], gc = [0, 0, 0, 0, 0, 0];
+  for (let k = 0; k < PEG; k++) { if (g[k] === s[k]) b++; else { sc[s[k]]++; gc[g[k]]++; } }
+  let w = 0; for (let c = 0; c < 6; c++) w += Math.min(sc[c], gc[c]);
+  return { b, w };
+}
+
+// ---------- flow ----------
+function resetGame() { secret = []; cur = []; rows = []; phase = 'idle'; over = false; won = false; }
+function newGame() {
+  resetGame(); started = true; gameStart = Date.now();
+  if (mode === 'ai') {
+    const n = cfg().colors;
+    secret = Array.from({ length: PEG }, () => Math.random() * n | 0);
+    phase = 'guess';
+  } else phase = 'set';
+  document.body.classList.remove('setup');
+  render();
+}
+function toSetup() { started = false; resetGame(); syncControls(); Setup.enter(render); }
+function startNew() { Setup.leave(newGame); }
+
+function addPeg(c) {
+  if (!started || over || cur.length >= PEG) return;
+  if (c >= cfg().colors) return;
+  cur.push(c); render();
+}
+function undoPeg() {
+  if (!started || over || !cur.length) return;
+  cur.pop(); render();
+}
+function hideCode() {
+  if (phase !== 'set' || cur.length !== PEG) return;
+  secret = cur.slice(); cur = []; phase = 'guess'; render();
+}
+function submit() {
+  if (phase !== 'guess' || over || cur.length !== PEG) return;
+  const fb = feedback(cur, secret);
+  rows.push({ g: cur.slice(), ...fb });
+  cur = [];
+  if (fb.b === PEG) { over = true; won = true; }
+  else if (rows.length >= cfg().tries) over = true;
+  if (over) saveRecord();
+  render();
+}
+function undo() {
+  if (!started || over) return;
+  if (cur.length) return undoPeg();
+  if (!over && rows.length) { rows.pop(); render(); }
+}
+
+// ---------- records ----------
+function saveRecord() {
+  const result = won ? 'win' : 'loss';
+  Records.save({
+    game: GAME, mode, level: mode === 'ai' ? level : null, you: mode === 'local' ? null : 1,
+    result, reason: won ? 'solved' : 'out', moveCount: rows.length,
+    moves: rows.map(r => r.g.map(c => c + 1).join('')),
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  if (mode === 'ai') { Stats.record(GAME, level, won ? 'win' : 'loss'); $('levelStat').textContent = Stats.levelLine(GAME, level); }
+  renderRecords();
+}
+function renderRecords() {
+  const recs = Records.list(GAME);
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    onDelete: r => { Records.remove(GAME, r.id); renderRecords(); },
+    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
+  });
+}
+
+// ---------- rendering ----------
+const svg = $('board');
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
+const PX = c => 118 + c * 58, R = 14;
+function peg(x, y, c, cls) { el('circle', { cx: x, cy: y, r: R, class: cls || 'peg', fill: COLORS[c] }); }
+function render() {
+  svg.textContent = '';
+  el('rect', { x: 0, y: 0, width: 480, height: 480, rx: 14, fill: 'var(--wood)' });
+  // secret row
+  const reveal = over || (phase === 'set');
+  for (let c = 0; c < PEG; c++) {
+    const x = PX(c), y = 40;
+    if (phase === 'set') { if (cur[c] !== undefined) peg(x, y, cur[c]); else el('circle', { cx: x, cy: y, r: R, class: 'slot' }); }
+    else if (reveal && secret.length) peg(x, y, secret[c]);
+    else el('circle', { cx: x, cy: y, r: R, class: 'hidden-code' });
+  }
+  el('path', { d: 'M60 62H420', stroke: 'var(--wood-line)', 'stroke-width': 2 });
+  const tries = cfg().tries;
+  for (let r = 0; r < tries; r++) {
+    const y = 82 + r * 33 + 10;   // row centre
+    const isCur = phase === 'guess' && !over && r === rows.length;
+    if (isCur) el('rect', { x: 60, y: y - 17, width: 360, height: 34, rx: 16, class: 'cur' });
+    for (let c = 0; c < PEG; c++) {
+      const x = PX(c);
+      if (r < rows.length) peg(x, y, rows[r].g[c]);
+      else if (isCur && cur[c] !== undefined) peg(x, y, cur[c]);
+      else el('circle', { cx: x, cy: y, r: R - 3, class: 'slot' });
+    }
+    if (r < rows.length) {
+      const f = rows[r], fx = 370;
+      const marks = [];
+      for (let k = 0; k < PEG; k++) marks.push(k < f.b ? 'b' : k < f.b + f.w ? 'w' : 'e');
+      marks.forEach((m, k) => {
+        const cx = fx + (k % 2) * 26, cy = y - 7 + Math.floor(k / 2) * 14;
+        el('circle', { cx, cy, r: 5.5, class: m === 'b' ? 'fb-b' : m === 'w' ? 'fb-w' : 'fb-e' });
+      });
+    }
+  }
+  renderBars(); renderStatus(); renderPalette(); renderMoves();
+  $('moveCount').textContent = rows.length ? `${rows.length}` : '';
+  $('submitBtn').classList.toggle('off', !(phase === 'guess' && !over && cur.length === PEG));
+  $('hideBtn').hidden = phase !== 'set';
+  $('hideBtn').classList.toggle('off', !(phase === 'set' && cur.length === PEG));
+  $('undoBtn').disabled = !started || (!cur.length && !rows.length);
+  $('submitBtn').onclick = submit;
+  $('hideBtn').onclick = hideCode;
+}
+function renderPalette() {
+  const box = $('palette');
+  if (!box.children.length) {
+    COLORS.forEach((col, c) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'pal'; b.dataset.c = c; b.style.background = col; b.setAttribute('aria-label', '색 ' + (c + 1));
+      b.onclick = () => addPeg(c);
+      box.appendChild(b);
+    });
+  }
+  const active = started && !over && (phase === 'guess' || phase === 'set');
+  for (const b of box.children) {
+    const c = +b.dataset.c;
+    b.hidden = c >= cfg().colors;
+    b.classList.toggle('off', !active || cur.length >= PEG);
+  }
+}
+function renderBars() {
+  const top = mode === 'ai' ? 'AI' : '숨김', bot = mode === 'ai' ? '나' : '맞힘';
+  $('nameTop').textContent = top; $('nameBot').textContent = bot;
+  $('barTop').className = 'seat-bar' + (phase === 'set' ? ' active' : '');
+  $('barBot').className = 'seat-bar' + (phase === 'guess' && !over ? ' active' : '') + (over && won ? ' won' : '');
+  $('cntTop').textContent = '';
+  $('cntBot').textContent = String(rows.length);
+  $('stateTop').textContent = phase === 'set' ? '코드 고르는 중' : '';
+  $('stateBot').textContent = phase === 'guess' && !over ? `${rows.length}/${cfg().tries}` : '';
+}
+function renderStatus() {
+  let t = '';
+  if (!started) t = '';
+  else if (phase === 'set') t = '코드 네 칸을 고른 뒤 숨기기를 누르세요';
+  else if (over && won) t = '맞혔어요!';
+  else if (over) t = '시도를 모두 썼어요';
+  else t = '색을 골라 네 칸을 채우세요';
+  $('statusText').textContent = t;
+}
+function renderMoves() {
+  MoveList.render($('moveList'), rows, (row, i) => ({ t: row.g.map(c => c + 1).join(''), side: i % 2 ? 'w' : 'b' }), rows.length, null);
+}
+function syncControls() {
+  $('tabAi').setAttribute('aria-selected', String(mode === 'ai'));
+  $('tabLocal').setAttribute('aria-selected', String(mode === 'local'));
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+  $('levelStat').textContent = mode === 'ai' ? Stats.levelLine(GAME, level) : '';
+}
+function setMode(m) { if (m === mode) return; mode = m; store.set('mode', m); toSetup(); }
+
+// ---------- wiring ----------
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('undoBtn').onclick = undo;
+$('newBtn').onclick = toSetup;
+$('startBtn').onclick = startNew;
+for (const b of $('levelSeg').children) b.onclick = () => { level = b.dataset.v; store.set('level', level); syncControls(); };
+renderRecords();
+syncControls();
+render();
+</script>
+</body>
+</html>

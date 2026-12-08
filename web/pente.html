@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>펜테</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js" data-dict="pente"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23d9a85b'/%3E%3Ccircle cx='24' cy='24' r='10' fill='%2315171c'/%3E%3Ccircle cx='40' cy='40' r='10' fill='%23f7f4ec'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+.hit { fill: transparent; cursor: pointer; }
+.hit.off { cursor: default; }
+.stone.b { fill: var(--disc-b); } .stone.w { fill: var(--disc-w); }
+.stone { stroke: rgb(0 0 0 / .35); stroke-width: 1; }
+.dot { fill: var(--p2); pointer-events: none; }
+.ghost { opacity: .45; pointer-events: none; }
+.capped { fill: none; stroke: var(--p2); stroke-width: 2.4; pointer-events: none; }
+.help p { margin: 6px 0 0; color: var(--dim); font-size: 13.5px; line-height: 1.45; }
+@media (max-width: 600px) {
+  .tabs { min-height: 48px; }
+  .tabs button, .seg button, .btn { min-height: 46px; }
+  .hbtn, .logo { min-width: 44px; min-height: 46px; }
+}
+</style>
+</head>
+<body class="setup">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#d9a85b"/><circle cx="24" cy="24" r="10" fill="#15171c"/><circle cx="40" cy="40" r="10" fill="#f7f4ec"/></svg></a>
+    <h1>펜테</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false">둘이서</button>
+    </div>
+  </header>
+
+  <div class="game">
+    <div class="seat-bar" id="barTop">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameTop">AI</span></span><span class="state" id="stateTop"></span></div>
+      <div class="count" id="cntTop" title="포획 돌">0</div>
+    </div>
+    <div class="board-wrap"><svg id="board" viewBox="0 0 480 480" role="img" aria-label="펜테 보드"></svg></div>
+    <div class="seat-bar" id="barBot">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">나</span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot" title="포획 돌">0</div>
+    </div>
+    <div class="status" id="status" role="status"><span id="statusText"></span></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only">
+        <button class="btn grow" id="undoBtn">무르기</button>
+        <button class="btn grow" id="newBtn">새 게임</button>
+      </div>
+      <div class="row setup-only" style="flex-wrap:wrap"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
+      <div class="row setup-only"><span class="lbl">내 돌</span>
+        <div class="seg" id="colorSeg"><button data-v="1">흑 (먼저)</button><button data-v="-1">백 (나중)</button></div></div>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
+    </section>
+    <section class="panel moves" aria-label="수 기록">
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help" id="help"><summary>게임 방법</summary>
+      <div>
+        <p>빈 교차점에 돌을 한 개씩 번갈아 둬요. 흑이 먼저 둬요.</p>
+        <p>같은 색 돌 다섯 개 이상을 가로·세로·대각선으로 먼저 이으면 이겨요.</p>
+        <p>상대 돌 두 개를 양쪽에서 감싸면 그 두 돌을 빼앗아요.</p>
+        <p>빼앗은 돌이 열 개가 되면 이겨요. 둔 돌은 옮길 수 없어요.</p>
+      </div>
+    </details>
+  </aside>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const store = { get(k, d) { try { return localStorage.getItem('pnt-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('pnt-' + k, v); } catch {} } };
+const GAME = 'pente', N = 19, NN = N * N, S = 24, P = 20, NS = 'http://www.w3.org/2000/svg';
+const LEVELS = { easy: { depth: 1, noise: 0.35 }, normal: { depth: 1, noise: 0 }, hard: { depth: 2, noise: 0 } };
+const DIRS = [[0, 1], [1, 0], [1, 1], [1, -1]];
+
+let mode = store.get('mode', 'ai');
+let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
+let humanColor = +store.get('color', '1') === -1 ? -1 : 1;
+let board = [], turn = 1, hist = [], moves = [], caps = { 1: 0, '-1': 0 };
+let over = false, winner = null, lastMove = -1, reason = '', started = false, thinking = false, gameStart = 0, aiToken = 0;
+
+const rc = i => [(i / N) | 0, i % N];
+const idx = (r, c) => r * N + c;
+const inb = (r, c) => r >= 0 && r < N && c >= 0 && c < N;
+const sqName = i => String.fromCharCode(97 + (i % N)) + (N - ((i / N) | 0));
+
+// ---------- rules ----------
+// stones of colour -p that placing p at i would take (pairs x O O x), as the list of removed cells
+function captures(b, i, p) {
+  const out = [], r = (i / N) | 0, c = i % N;
+  for (const [dr, dc] of DIRS) {
+    const r3 = r + 3 * dr, c3 = c + 3 * dc;
+    if (!inb(r3, c3)) continue;
+    const a = idx(r + dr, c + dc), bb = idx(r + 2 * dr, c + 2 * dc);
+    if (b[a] === -p && b[bb] === -p && b[idx(r3, c3)] === p) out.push(a, bb);
+  }
+  return out;
+}
+// the run of p through cell i (i itself is not read), with how many ends are open
+function line(b, i, p, dr, dc) {
+  const r = (i / N) | 0, c = i % N;
+  let n = 1, open = 0;
+  for (const s of [1, -1]) {
+    let rr = r + s * dr, cc = c + s * dc;
+    while (inb(rr, cc) && b[idx(rr, cc)] === p) { n++; rr += s * dr; cc += s * dc; }
+    if (inb(rr, cc) && b[idx(rr, cc)] === 0) open++;
+  }
+  return { n, open };
+}
+function wins(b, i, p) { return DIRS.some(([dr, dc]) => line(b, i, p, dr, dc).n >= 5); }
+function lineVal(n, open) {
+  if (n >= 5) return 1e6;
+  if (open === 0) return 0;
+  return ({ 1: [1, 4], 2: [15, 120], 3: [300, 4000], 4: [2e4, 1e5] })[n]?.[open - 1] ?? 0;
+}
+function shape(b, i, p) { let s = 0; for (const [dr, dc] of DIRS) { const l = line(b, i, p, dr, dc); s += lineVal(l.n, l.open); } return s; }
+function capVal(b, i, q) {
+  const gain = captures(b, i, q).length / 2;
+  if (!gain) return 0;
+  return caps[q] + gain >= 5 ? 1e6 : gain * 1500;
+}
+function evaluate(b, i, p) { return shape(b, i, p) + capVal(b, i, p) + 0.9 * (shape(b, i, -p) + capVal(b, i, -p)); }
+function candidates(b) {
+  const out = [];
+  if (!b.some(Boolean)) return [idx(9, 9)];
+  const seen = new Set();
+  for (let i = 0; i < NN; i++) {
+    if (!b[i]) continue;
+    const r = (i / N) | 0, c = i % N;
+    for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
+      const rr = r + dr, cc = c + dc;
+      if (!inb(rr, cc)) continue;
+      const j = idx(rr, cc);
+      if (!b[j] && !seen.has(j)) { seen.add(j); out.push(j); }
+    }
+  }
+  return out;
+}
+function chooseAi(b, p, lv) {
+  const cand = candidates(b);
+  if (!cand.length) return -1;
+  const top = cand.map(i => ({ i, v: evaluate(b, i, p) })).sort((x, y) => y.v - x.v);
+  const cfg = LEVELS[lv];
+  if (cfg.depth >= 2) {
+    // look one reply ahead on the best few moves
+    const shortlist = top.slice(0, 8);
+    for (const t of shortlist) {
+      const nb = b.slice(); nb[t.i] = p; captures(b, t.i, p).forEach(x => { nb[x] = 0; });
+      let best = 0;
+      for (const j of candidates(nb)) { const v = evaluate(nb, j, -p); if (v > best) best = v; }
+      t.v -= 0.9 * best;
+    }
+    shortlist.sort((x, y) => y.v - x.v);
+    return shortlist[0].i;
+  }
+  if (cfg.noise && Math.random() < cfg.noise) return top[Math.min(top.length - 1, 1 + (Math.random() * 4 | 0))].i;
+  return top[0].i;
+}
+
+// ---------- flow ----------
+function resetGame() {
+  board = new Array(NN).fill(0); turn = 1; hist = []; moves = []; caps = { 1: 0, '-1': 0 };
+  over = false; winner = null; lastMove = -1; reason = ''; thinking = false;
+}
+function newGame() {
+  aiToken++; resetGame(); started = true; gameStart = Date.now();
+  document.body.classList.remove('setup');
+  render();
+  if (mode === 'ai' && turn !== humanColor) requestAi();
+}
+function toSetup() {
+  aiToken++; started = false; resetGame();
+  syncControls();
+  Setup.enter(render);
+}
+function startNew() { Setup.leave(newGame); }
+
+function play(i) {
+  if (!started || over || thinking) return false;
+  if (board[i] !== 0) return false;
+  hist.push({ board: board.slice(), turn, lastMove, caps: { ...caps }, n: moves.length });
+  const p = turn;
+  board[i] = p;
+  const taken = captures(board, i, p);
+  taken.forEach(x => { board[x] = 0; });
+  caps[p] += taken.length / 2;
+  moves.push(i); lastMove = i;
+  if (wins(board, i, p)) { over = true; winner = p; reason = 'five'; }
+  else if (caps[p] >= 5) { over = true; winner = p; reason = 'captures'; }
+  else if (!board.includes(0)) { over = true; winner = 0; reason = 'full'; }
+  else turn = -p;
+  if (over) saveRecord();
+  render();
+  if (!over && mode === 'ai' && turn !== humanColor) requestAi();
+  return true;
+}
+function requestAi() {
+  if (!started || over || mode !== 'ai' || turn === humanColor) return;
+  const token = aiToken, b = board.slice(), p = turn, lv = level;
+  thinking = true; render();
+  setTimeout(() => {
+    if (token !== aiToken) return;
+    thinking = false;
+    const m = chooseAi(b, p, lv);
+    if (m >= 0) play(m); else render();
+  }, 450);
+}
+function undo() {
+  if (thinking || !hist.length) return;
+  let h = hist.pop();
+  if (mode === 'ai') while (h.turn !== humanColor && hist.length) h = hist.pop();
+  aiToken++;
+  board = h.board.slice(); turn = h.turn; lastMove = h.lastMove; caps = { ...h.caps };
+  moves.length = h.n; over = false; winner = null; reason = '';
+  render();
+  if (mode === 'ai' && turn !== humanColor) requestAi();
+}
+
+// ---------- records ----------
+function saveRecord() {
+  const local = mode === 'local';
+  const result = winner === 0 ? 'draw' : local ? (winner === 1 ? 'p1' : 'p2') : (winner === humanColor ? 'win' : 'loss');
+  Records.save({
+    game: GAME, mode, level: mode === 'ai' ? level : null, you: local ? null : humanColor,
+    result, reason, moveCount: moves.length, moves: moves.slice(),
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  if (mode === 'ai') { Stats.record(GAME, level, winner === 0 ? 'draw' : winner === humanColor ? 'win' : 'loss'); $('levelStat').textContent = Stats.levelLine(GAME, level); }
+  renderRecords();
+}
+function renderRecords() {
+  const recs = Records.list(GAME);
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    onDelete: r => { Records.remove(GAME, r.id); renderRecords(); },
+    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
+  });
+}
+
+// ---------- rendering ----------
+const svg = $('board');
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
+const xy = i => [P + (i % N) * S, P + ((i / N) | 0) * S];
+function drawBoard() {
+  svg.textContent = '';
+  el('rect', { x: 0, y: 0, width: 480, height: 480, rx: 14, fill: 'var(--wood)' });
+  const end = P + (N - 1) * S;
+  let d = ''; for (let k = 0; k < N; k++) { const v = P + k * S; d += `M${v} ${P}V${end}M${P} ${v}H${end}`; }
+  el('path', { d, stroke: 'var(--wood-line)', 'stroke-width': 1, fill: 'none' });
+  for (const [r, c] of [[3, 3], [3, 9], [3, 15], [9, 3], [9, 9], [9, 15], [15, 3], [15, 9], [15, 15]]) el('circle', { cx: P + c * S, cy: P + r * S, r: 3, fill: 'var(--wood-line)' });
+}
+function seatColor(bottom) { return bottom ? (mode === 'ai' ? humanColor : 1) : -(mode === 'ai' ? humanColor : 1); }
+function render() {
+  drawBoard();
+  const clickable = started && !over && !thinking && (mode === 'local' || turn === humanColor);
+  for (let i = 0; i < NN; i++) {
+    const [x, y] = xy(i);
+    if (board[i]) el('circle', { cx: x, cy: y, r: 10.5, class: 'stone ' + (board[i] === 1 ? 'b' : 'w') });
+    else if (started) {
+      const h = el('circle', { cx: x, cy: y, r: S / 2, class: 'hit' + (clickable ? '' : ' off'), 'data-i': i });
+      if (clickable) h.onclick = () => play(i);
+    }
+  }
+  if (lastMove >= 0 && board[lastMove]) { const [x, y] = xy(lastMove); el('circle', { cx: x, cy: y, r: 3.5, class: 'dot' }); }
+  renderBars(); renderStatus(); renderMoves();
+  $('moveCount').textContent = moves.length ? `${moves.length}수` : '';
+  $('undoBtn').disabled = !hist.length || thinking;
+}
+function renderBars() {
+  const bottom = seatColor(true), top = seatColor(false);
+  const label = c => mode === 'ai' ? (c === humanColor ? '나' : 'AI') : (c === 1 ? '흑' : '백');
+  for (const [bar, c, nm, cnt, st, side] of [['barTop', top, 'nameTop', 'cntTop', 'stateTop', top], ['barBot', bottom, 'nameBot', 'cntBot', 'stateBot', bottom]]) {
+    const node = $(bar);
+    node.className = 'seat-bar ' + (c === 1 ? 'blk' : 'wht') + (started && !over && turn === c ? ' active' : '') + (over && winner === c ? ' won' : '') + (thinking && c !== humanColor && mode === 'ai' ? ' thinking' : '');
+    $(nm).textContent = label(c);
+    $(cnt).textContent = String(caps[c] * 2);
+    $(st).textContent = !started ? '' : over ? (winner === c ? '승리' : winner === 0 ? '무승부' : '') : (turn === c ? (thinking ? '생각 중' : '차례') : '');
+  }
+}
+function renderStatus() {
+  let t = '';
+  if (started) {
+    if (over) t = winner === 0 ? '무승부' : mode === 'local' ? (winner === 1 ? '흑 승리' : '백 승리') : (winner === humanColor ? '이겼어요!' : 'AI 승리');
+    else if (mode === 'local') t = turn === 1 ? '흑 차례' : '백 차례';
+    else t = thinking ? 'AI 차례' : '내 차례';
+  }
+  $('statusText').textContent = t;
+}
+function renderMoves() {
+  MoveList.render($('moveList'), moves, (m, i) => ({ t: sqName(m), side: i % 2 ? 'w' : 'b' }), moves.length, null);
+}
+function syncControls() {
+  $('tabAi').setAttribute('aria-selected', String(mode === 'ai'));
+  $('tabLocal').setAttribute('aria-selected', String(mode === 'local'));
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+  for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === humanColor));
+  $('levelStat').textContent = mode === 'ai' ? Stats.levelLine(GAME, level) : '';
+}
+function setMode(m) {
+  if (m === mode) return;
+  mode = m; store.set('mode', m);
+  toSetup();
+}
+
+// ---------- wiring ----------
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+$('undoBtn').onclick = undo;
+$('newBtn').onclick = toSetup;
+$('startBtn').onclick = startNew;
+for (const b of $('levelSeg').children) b.onclick = () => { level = b.dataset.v; store.set('level', level); syncControls(); };
+for (const b of $('colorSeg').children) b.onclick = () => { humanColor = +b.dataset.v; store.set('color', String(humanColor)); syncControls(); };
+renderRecords();
+syncControls();
+render();
+</script>
+</body>
+</html>

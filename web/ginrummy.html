@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>진 러미</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="../common.css">
+<script src="../i18n.js" data-dict="ginrummy"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23d9a85b'/%3E%3Crect x='10' y='14' width='26' height='36' rx='4' fill='%23f7f4ec'/%3E%3Crect x='28' y='14' width='26' height='36' rx='4' fill='%23f7f4ec' stroke='%239c7234'/%3E%3C/svg%3E">
+<style>
+/* board-specific only: generic chrome lives in ../common.css */
+.board-wrap { aspect-ratio: auto; min-height: 340px; }
+#board { display: flex; flex-direction: column; gap: 10px; width: 100%; box-sizing: border-box; padding: 12px; border-radius: 14px; background: var(--wood); color: #15171c; min-height: 340px; }
+.gr-row { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; align-items: center; min-height: 58px; }
+.gr-mid { display: flex; gap: 14px; justify-content: center; align-items: center; flex-wrap: wrap; min-height: 96px; }
+.gr-mid .hit { font-size: 13px; }
+.card { width: 44px; height: 62px; border-radius: 7px; background: #fdfdfb; border: 1px solid #9ba0aa; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; padding: 4px 5px; font: 700 14px/1 system-ui, sans-serif; color: #15171c; box-sizing: border-box; cursor: default; }
+.card.red { color: #c2232e; }
+.card .su { font-size: 18px; align-self: flex-end; }
+.card.back { background: repeating-linear-gradient(45deg, #3e63dd 0 6px, #2c4bb0 6px 12px); border-color: #1f3a8a; }
+.card.hit { cursor: pointer; }
+.card.hit.off { cursor: default; }
+.card.hit:not(.off):hover { transform: translateY(-3px); }
+.card.sel { box-shadow: 0 0 0 3px var(--p2); }
+.card.meld { box-shadow: 0 0 0 3px #30a46c; }
+.card.small { width: 26px; height: 38px; font-size: 10px; }
+.card.small .su { font-size: 11px; }
+.pile { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; color: #15171c; }
+.pile .card { cursor: pointer; }
+.pile .card.hit.off { cursor: default; }
+.btnline { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.btnline .btn { min-height: 44px; padding: 0 14px; }
+.btnline .btn.off { opacity: .4; pointer-events: none; }
+.hit.off { pointer-events: none; }
+.help p { margin: 6px 0 0; color: var(--dim); font-size: 13.5px; line-height: 1.45; }
+.actbtn.off { opacity: .4; pointer-events: none; }
+.note { color: #15171c; font-size: 13px; font-weight: 700; text-align: center; min-height: 1.2em; }
+@media (max-width: 600px) {
+  .tabs { min-height: 48px; }
+  .tabs button, .seg button, .btn { min-height: 46px; }
+  .hbtn, .logo { min-width: 44px; min-height: 46px; }
+  .card { width: 38px; height: 54px; }
+}
+</style>
+</head>
+<body class="setup">
+<div class="app">
+  <header>
+    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#d9a85b"/><rect x="10" y="14" width="26" height="36" rx="4" fill="#f7f4ec"/><rect x="28" y="14" width="26" height="36" rx="4" fill="#f7f4ec" stroke="#9c7234"/></svg></a>
+    <h1>진 러미</h1>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+    </div>
+  </header>
+
+  <div class="game">
+    <div class="seat-bar" id="barTop">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameTop">AI</span></span><span class="state" id="stateTop"></span></div>
+      <div class="count" id="cntTop" title="점수">0</div>
+    </div>
+    <div class="board-wrap"><div id="board" role="region" aria-label="진 러미 테이블"></div></div>
+    <div class="seat-bar" id="barBot">
+      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i></span>
+      <div class="who"><span class="name"><span id="nameBot">나</span></span><span class="state" id="stateBot"></span></div>
+      <div class="count" id="cntBot" title="점수">0</div>
+    </div>
+    <div class="status" id="status" role="status"><span id="statusText"></span></div>
+  </div>
+
+  <aside class="rail">
+    <section class="panel controls">
+      <div class="row play-only">
+        <button class="btn grow" id="undoBtn" hidden>무르기</button>
+        <button class="btn grow" id="newBtn">새 게임</button>
+      </div>
+      <div class="row setup-only" style="flex-wrap:wrap"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
+      <button class="btn primary big setup-only" id="startBtn">시작</button>
+    </section>
+    <section class="panel records" aria-label="이 게임의 기록">
+      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
+      <div id="recList"></div>
+    </section>
+    <details class="panel help" id="help"><summary>게임 방법</summary>
+      <div>
+        <p>한 장을 뽑고 한 장을 버려요. 같은 숫자 세 장 이상이나 같은 무늬로 이어진 석 장 이상을 맞추면 맞춘 패가 돼요.</p>
+        <p>맞추지 못한 패의 합이 10 이하면 노크해서 판을 끝낼 수 있어요. 합이 0이면 진(Gin)이에요.</p>
+        <p>판이 끝나면 상대의 남은 패 점수 차이만큼 점수를 얻어요. 진이면 보너스 25점이 더해져요.</p>
+        <p>먼저 100점에 닿는 쪽이 이겨요. 남은 패 합이 상대보다 작은데 상대가 노크하면 언더컷으로 보너스를 얻어요.</p>
+      </div>
+    </details>
+  </aside>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const store = { get(k, d) { try { return localStorage.getItem('gin-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('gin-' + k, v); } catch {} } };
+const GAME = 'ginrummy', GOAL = 100, GIN_BONUS = 25, HAND = 10;
+const LEVELS = { easy: { knock: 4 }, normal: { knock: 6 }, hard: { knock: 10 } };
+const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+const SUITS = ['♠', '♥', '♦', '♣'];
+
+let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
+let stock = [], discard = [], hands = [[], []], score = [0, 0], dealer = 1, turn = 0;
+let phase = 'idle', drawn = null, knockAvail = false, roundNote = '', over = false, started = false, thinking = false, aiToken = 0, gameStart = 0, rounds = 0, lastRound = null;
+
+// ---------- cards and deadwood ----------
+const value = c => Math.min(c.r, 10);
+function fullDeck() { const d = []; for (let s = 0; s < 4; s++) for (let r = 1; r <= 13; r++) d.push({ r, s }); return d; }
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+// all melds (sets and runs) inside a hand, as bitmasks over its indexes
+function meldMasks(hand) {
+  const out = new Set(), n = hand.length;
+  const byRank = {};
+  hand.forEach((c, i) => (byRank[c.r] = byRank[c.r] || []).push(i));
+  for (const r in byRank) {
+    const g = byRank[r];
+    if (g.length >= 3) {
+      for (let a = 0; a < g.length; a++) for (let b = a + 1; b < g.length; b++) {
+        for (let c = b + 1; c < g.length; c++) {
+          out.add((1 << g[a]) | (1 << g[b]) | (1 << g[c]));
+          for (let d = c + 1; d < g.length; d++) out.add((1 << g[a]) | (1 << g[b]) | (1 << g[c]) | (1 << g[d]));
+        }
+      }
+    }
+  }
+  for (let s = 0; s < 4; s++) {
+    const idx = [];
+    for (let i = 0; i < n; i++) if (hand[i].s === s) idx.push(i);
+    idx.sort((x, y) => hand[x].r - hand[y].r);
+    for (let a = 0; a < idx.length; a++) {
+      let m = 1 << idx[a];
+      for (let b = a + 1; b < idx.length; b++) {
+        if (hand[idx[b]].r !== hand[idx[b - 1]].r + 1) break;
+        m |= 1 << idx[b];
+        if (b - a >= 2) out.add(m);
+      }
+    }
+  }
+  return [...out];
+}
+// lowest deadwood total over every non-overlapping choice of melds; returns { dw, melded: mask }
+function bestMelds(hand) {
+  const masks = meldMasks(hand);
+  const total = hand.reduce((t, c) => t + value(c), 0);
+  let best = { dw: total, melded: 0 };
+  const val = m => hand.reduce((t, c, i) => t + (m & (1 << i) ? value(c) : 0), 0);
+  const dfs = (from, used, melded) => {
+    const dw = total - val(melded);
+    if (dw < best.dw) best = { dw, melded };
+    for (let k = from; k < masks.length; k++) if (!(masks[k] & used)) dfs(k + 1, used | masks[k], melded | masks[k]);
+  };
+  dfs(0, 0, 0);
+  return best;
+}
+const deadwood = hand => bestMelds(hand).dw;
+
+// ---------- flow ----------
+function resetMatch() { score = [0, 0]; dealer = 1; rounds = 0; lastRound = null; over = false; }
+function newGame() {
+  aiToken++; resetMatch(); started = true; gameStart = Date.now();
+  document.body.classList.remove('setup');
+  dealRound();
+  render();
+  if (turn === 1) requestAi();
+}
+function toSetup() { aiToken++; started = false; resetMatch(); syncControls(); Setup.enter(render); }
+function startNew() { Setup.leave(newGame); }
+
+function dealRound() {
+  const d = shuffle(fullDeck());
+  hands = [[], []];
+  for (let k = 0; k < HAND * 2; k++) hands[k % 2].push(d[k]);
+  discard = [d[HAND * 2]];
+  stock = d.slice(HAND * 2 + 1);
+  dealer = 1 - dealer;
+  turn = 1 - dealer;   // the non-dealer starts
+  phase = 'draw'; drawn = null; knockAvail = false; roundNote = ''; lastRound = null;
+  rounds++;
+  sortHand(0);
+}
+function sortHand(p) { hands[p].sort((a, b) => a.s - b.s || a.r - b.r); }
+
+function drawCard(fromDiscard) {
+  if (fromDiscard) { drawn = discard.pop(); hands[turn].push(drawn); }
+  else {
+    if (stock.length <= 2) return endDraw();
+    const c = stock.pop(); hands[turn].push(c); drawn = null;
+  }
+  phase = 'discard';
+  sortHand(turn);
+  if (turn === 0) render();
+}
+function discardCard(idx) {
+  const c = hands[turn][idx];
+  hands[turn].splice(idx, 1);
+  discard.push(c);
+  drawn = null;
+  if (turn === 0) {
+    phase = 'after';
+    knockAvail = deadwood(hands[0]) <= HAND;
+    if (!knockAvail) { turn = 1; phase = 'draw'; render(); requestAi(); }
+    else render();
+  } else {
+    aiKnockOrPass();
+  }
+}
+function passTurn() { turn = 1 - turn; phase = 'draw'; knockAvail = false; render(); if (turn === 1) requestAi(); }
+
+function knock() {
+  const k = turn;
+  settle(k);
+}
+function settle(k) {
+  // knocker k has 10 cards after discarding; the other side shows its own deadwood (no layoffs)
+  const o = 1 - k;
+  const dk = deadwood(hands[k]), dof = deadwood(hands[o]);
+  let pts, who, why;
+  if (dk === 0) { who = k; pts = dof + GIN_BONUS; why = 'gin'; }
+  else if (dof < dk) { who = o; pts = dk - dof + GIN_BONUS; why = 'undercut'; }
+  else { who = k; pts = dof - dk; why = 'knock'; }
+  score[who] += pts;
+  lastRound = { knocker: k, who, pts, why, dk, dof, hands: [hands[0].slice(), hands[1].slice()] };
+  phase = 'end'; knockAvail = false; thinking = false;
+  roundNote = `${seatName(who)} +${pts}`;
+  if (score[0] >= GOAL || score[1] >= GOAL) {
+    over = true;
+    saveRecord();
+  }
+  render();
+}
+function endDraw() {
+  // stock ran out: the round is void and the cards are shuffled again
+  lastRound = { void: true, hands: [hands[0].slice(), hands[1].slice()] };
+  phase = 'end'; roundNote = '무승부 라운드';
+  render();
+}
+function nextRound() {
+  if (over) return;
+  aiToken++;
+  dealRound();
+  render();
+  if (turn === 1) requestAi();
+}
+
+// ---------- AI ----------
+function requestAi() {
+  if (!started || over || phase === 'end') return;
+  const token = aiToken;
+  thinking = true; render();
+  setTimeout(() => {
+    if (token !== aiToken) return;
+    thinking = false;
+    if (phase !== 'draw') return render();
+    const top = discard[discard.length - 1];
+    const now = deadwood(hands[1]);
+    let takeTop = false;
+    if (top) {
+      const h = [...hands[1], top];
+      let bestAfter = Infinity;
+      for (let i = 0; i < h.length; i++) bestAfter = Math.min(bestAfter, deadwood(h.filter((_, j) => j !== i)));
+      takeTop = bestAfter < now;
+    }
+    drawCard(takeTop && !!top);
+    setTimeout(() => {
+      if (token !== aiToken || over || phase !== 'discard') return;
+      const h = hands[1];
+      let pick = 0, bestDw = Infinity, bestVal = -1;
+      h.forEach((c, i) => {
+        const dw = deadwood(h.filter((_, j) => j !== i));
+        if (drawn && c === drawn && h.length > 1) return;   // cannot discard the card just taken from the discard
+        if (dw < bestDw || (dw === bestDw && value(c) > bestVal)) { bestDw = dw; bestVal = value(c); pick = i; }
+      });
+      discardCard(pick);
+    }, 450);
+  }, 450);
+}
+function aiKnockOrPass() {
+  const thr = LEVELS[level].knock;
+  const dw = deadwood(hands[1]);
+  render();
+  setTimeout(() => {
+    if (over || turn !== 1) return;
+    if (dw <= thr) settle(1);
+    else passTurn();
+  }, 500);
+}
+
+// ---------- records ----------
+function saveRecord() {
+  const won = score[0] > score[1];
+  const you = 0;
+  Records.save({
+    game: GAME, mode: 'ai', level, you, result: won ? 'win' : 'loss', reason: 'goal', moveCount: rounds,
+    moves: [score[0], score[1]],
+    durationSec: Math.round((Date.now() - gameStart) / 1000),
+  });
+  Stats.record(GAME, level, won ? 'win' : 'loss');
+  $('levelStat').textContent = Stats.levelLine(GAME, level);
+  renderRecords();
+}
+function renderRecords() {
+  const recs = Records.list(GAME);
+  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
+  RecordList.render($('recList'), recs, {
+    onDelete: r => { Records.remove(GAME, r.id); renderRecords(); },
+    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
+  });
+}
+
+// ---------- rendering ----------
+const board = $('board');
+function cardEl(c, cls, onclick) {
+  const d = document.createElement('button');
+  d.type = 'button';
+  d.className = 'card' + (c && c.s % 2 === 1 ? ' red' : '') + (cls ? ' ' + cls : '');
+  if (c === null) { d.className = 'card back' + (cls ? ' ' + cls : ''); d.disabled = true; return d; }
+  d.innerHTML = `<span>${RANKS[c.r - 1]}</span><span class="su">${SUITS[c.s]}</span>`;
+  if (onclick) { d.classList.add('hit'); d.onclick = onclick; } else d.classList.add('off');
+  return d;
+}
+function seatName(p) { return p === 0 ? '나' : 'AI'; }
+function render() {
+  board.textContent = '';
+  // opponent row: face-down cards (or the revealed hand once the round is over)
+  const opp = document.createElement('div'); opp.className = 'gr-row';
+  if (phase === 'end' && lastRound && !lastRound.void) lastRound.hands[1].forEach(c => opp.appendChild(cardEl(c, 'small')));
+  else hands[1].forEach(() => opp.appendChild(cardEl(null, 'small')));
+  board.appendChild(opp);
+
+  // middle: stock, discard, and the action buttons
+  const mid = document.createElement('div'); mid.className = 'gr-mid';
+  const stk = document.createElement('div'); stk.className = 'pile';
+  const sb = cardEl(null, '');
+  sb.id = 'stockPile';
+  if (phase === 'draw' && turn === 0 && started && !over) { sb.disabled = false; sb.className = 'card back hit'; sb.onclick = () => drawCard(false); }
+  stk.appendChild(sb);
+  const sLab = document.createElement('span'); sLab.textContent = `${stock.length}`; stk.appendChild(sLab);
+  mid.appendChild(stk);
+  const dis = document.createElement('div'); dis.className = 'pile';
+  const top = discard[discard.length - 1];
+  const canTake = phase === 'draw' && turn === 0 && started && !over && !!top;
+  const dc = top ? cardEl(top, '', canTake ? () => drawCard(true) : null) : cardEl(null, 'off');
+  if (!top) { dc.className = 'card'; dc.style.opacity = '.3'; }
+  dis.appendChild(dc);
+  const dLab = document.createElement('span'); dLab.textContent = ''; dis.appendChild(dLab);
+  mid.appendChild(dis);
+  const btns = document.createElement('div'); btns.className = 'btnline';
+  if (phase === 'after' && turn === 0 && knockAvail && !over) {
+    const dw = deadwood(hands[0]);
+    const kb = document.createElement('button'); kb.className = 'btn primary hit'; kb.textContent = dw === 0 ? '진' : '노크';
+    kb.onclick = () => { knock(); };
+    const cb = document.createElement('button'); cb.className = 'btn hit'; cb.textContent = '계속';
+    cb.onclick = () => passTurn();
+    btns.append(kb, cb);
+  }
+  if (phase === 'end' && !over) {
+    const nb = document.createElement('button'); nb.className = 'btn primary hit'; nb.textContent = '다음 라운드';
+    nb.onclick = nextRound; btns.append(nb);
+  }
+  if (phase === 'end' && over) {
+    const nb = document.createElement('button'); nb.className = 'btn primary hit'; nb.textContent = '다시 하기';
+    nb.onclick = newGame; btns.append(nb);
+  }
+  mid.appendChild(btns);
+  board.appendChild(mid);
+
+  const note = document.createElement('div'); note.className = 'note';
+  note.textContent = roundNote;
+  board.appendChild(note);
+
+  // my hand
+  const me = document.createElement('div'); me.className = 'gr-row';
+  const meldSet = bestMelds(hands[0]).melded;
+  const canDiscard = phase === 'discard' && turn === 0 && started && !over;
+  hands[0].forEach((c, i) => {
+    const meldedNow = !!(meldSet & (1 << i));
+    const hit = canDiscard && !(drawn && c === drawn && hands[0].length > HAND) ? () => discardCard(i) : null;
+    const el = cardEl(c, (meldedNow ? 'meld' : '') + (drawn && c === drawn ? ' sel' : ''), hit);
+    me.appendChild(el);
+  });
+  board.appendChild(me);
+
+  renderBars(); renderStatus(); renderMoves();
+  $('undoBtn').hidden = true;
+  $('stateBot').textContent = started && turn === 0 && !over ? '차례' : '';
+}
+function renderBars() {
+  $('nameTop').textContent = 'AI'; $('nameBot').textContent = '나';
+  $('cntTop').textContent = String(score[1]);
+  $('cntBot').textContent = String(score[0]);
+  $('barTop').className = 'seat-bar' + (started && turn === 1 && !over ? ' active' : '') + (over && score[1] > score[0] ? ' won' : '');
+  $('barBot').className = 'seat-bar' + (started && turn === 0 && !over ? ' active' : '') + (over && score[0] > score[1] ? ' won' : '');
+  $('stateTop').textContent = thinking && turn === 1 && !over ? '생각 중' : '';
+  $('stateBot').textContent = !started ? '' : `${deadwood(hands[0])}`;
+}
+function renderStatus() {
+  let t = '';
+  if (started) {
+    if (over) t = score[0] > score[1] ? '이겼어요!' : 'AI 승리';
+    else if (phase === 'end') t = lastRound && lastRound.void ? '무승부 라운드' : roundNote;
+    else if (turn === 1) t = 'AI 차례';
+    else if (phase === 'draw') t = '뽑을 카드를 고르세요';
+    else if (phase === 'after') t = '노크하거나 계속하세요';
+    else t = '버릴 카드를 고르세요';
+  }
+  $('statusText').textContent = t;
+}
+function renderMoves() { /* no move list in this game: scores live on the seat bars */ }
+function syncControls() {
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+  $('levelStat').textContent = Stats.levelLine(GAME, level);
+}
+
+// ---------- wiring ----------
+$('newBtn').onclick = toSetup;
+$('startBtn').onclick = startNew;
+for (const b of $('levelSeg').children) b.onclick = () => { level = b.dataset.v; store.set('level', level); syncControls(); };
+renderRecords();
+syncControls();
+render();
+</script>
+</body>
+</html>
