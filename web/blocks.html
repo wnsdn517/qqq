@@ -115,13 +115,13 @@
 .bk-trayhead { display: flex; align-items: center; gap: 8px; font-size: var(--fs-md); font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }   /* tray-ui */
 .bk-trayhead::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--c, var(--dim)); flex: none; }   /* tray-ui */
 /* tray-ui: the tray is one horizontal strip (no vertical scrolling), groups separated by a divider */
-.bk-tray { min-height: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: thin; padding: 2px 2px 4px; }   /* tray-ui */
-.bk-tray .bk-pg { display: flex; align-items: center; gap: 10px; width: max-content; }   /* tray-ui */
+.bk-tray { min-height: 0; overflow: visible; padding: 2px 2px 4px; }   /* tray-ui: every piece in view, wrapped in rows (no sideways strip to hunt through) */   /* tray-ui */
+.bk-tray .bk-pg { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; width: auto; }   /* tray-ui */
 .bk-tray .bk-grp { display: flex; align-items: center; gap: 5px; }   /* tray-ui */
 .bk-tray .bk-grp + .bk-grp { border-left: 1px solid var(--line); padding-left: 10px; }   /* tray-ui */
 .bk-tray .bk-glbl { display: none; }   /* tray-ui: sizes read from the shapes; the aria-label carries the size */
 .bk-grid { display: flex; flex-wrap: wrap; gap: 6px; }   /* tray-ui */
-.bk-tray .bk-grid { flex-wrap: nowrap; gap: 5px; }   /* tray-ui */
+.bk-tray .bk-grid { flex-wrap: wrap; gap: 6px; }   /* tray-ui */
 .bk-piece.used { opacity: .28; border-style: dashed; background: transparent; }   /* tray-ui */
 .bk-piece:disabled { cursor: default; }
 .bk-pg.mini { display: grid; gap: 3px; }   /* tray-ui */
@@ -160,7 +160,7 @@
 /* tray-ui: play screen order on every size: turn and scores, the board, your tray strip, status, controls, opponents */
 .game > .caps { order: 1; }
 .game > .bk-scores { order: 2; }
-.game > .bk-elim { order: 8; }
+.game > .bk-elim { order: 6; }
 /* tray-ui: while a game is on, only what plays stays on screen (status, scores, board, tray). History, records,
    how-to, the opponent grids and the control panel wait for the setup screen or the replay, so the page never scrolls to play */
 @media (max-width: 899px) { body:not(.setup) .rail > .panel.moves, body:not(.setup) .rail > .panel.records, body:not(.setup) .rail > .help { display: none; } }   /* phone: the record strip under the board shows the moves; desktop keeps the rail like the other games */
@@ -170,10 +170,10 @@ body:not(.setup) .game > .bk-ctrl { display: none; }   /* tray-ui */
 .game > .bk-last { order: 5; }
 .game > .bk-mstrip { order: 12; }   /* phone: record list at the bottom of the page, reached by scrolling */
 .game > .bk-tray-wrap { order: 7; }
-.game > .status { order: 8; }
-.game > .bk-ctrl { order: 9; }
-.game > .bk-final { order: 10; }
-.game > .toolbar { order: 11; }   /* tray-ui: 새 게임 / 모드 move below the play area, freeing the top for the board */
+.game > .status { order: 9; }
+.game > .bk-ctrl { order: 10; }
+.game > .bk-final { order: 11; }
+.game > .toolbar { order: 8; }   /* tray-ui: 새 게임 / 모드 move below the play area, freeing the top for the board */
 /* tray-ui: board and tray must be on one screen while playing (no scrolling between picking and placing):
    the board takes the height left by the header, the score strip and the tray */
 @media (max-width: 600px) {
@@ -320,6 +320,7 @@ body:not(.setup) .game > .bk-ctrl { display: none; }   /* tray-ui */
   <aside class="rail">
     <section class="panel controls">
       <div class="row play-only">
+        <button class="btn grow" id="undoBtn">무르기</button>
         <button class="btn grow" id="newBtn">새 게임</button>
       </div>
       <div class="row setup-only" id="levelRow" style="flex-wrap:wrap"><span class="lbl">난이도</span>
@@ -1106,6 +1107,7 @@ function renderCtrl() {
   const mine = isHuman(G.st.cur) && !G.busy, act = mine && !!sel;
   box.classList.toggle('idle', !act);
   for (const id of ['rotBtn', 'flipBtn', 'cancelBtn', 'suggBtn']) $(id).disabled = !act;
+  $('undoBtn').disabled = !on || G.busy || G.ai || G.over || !G.moves.length;
   $('autoBtn').disabled = !mine;
   $('pickBtn').disabled = !mine;
   $('suggBtn').setAttribute('aria-pressed', String(suggOn));
@@ -1550,6 +1552,24 @@ $('tabLocal').onclick = () => setMode('local');
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; cfg.level = v; saveCfg(); syncControls(); };
 $('playerSeg').onclick = e => { const v = Number(e.target.dataset?.v); if (!v) return; cfg.np = v; saveCfg(); syncControls(); renderAll(); };
 $('startBtn').onclick = startNew;
+// 무르기: take back my last piece, and the opponents' replies after it (AI game); one move in a local game.
+// The board is rebuilt by replaying the kept moves, so every state stays consistent.
+function undoTurn() {
+  if (!G || G.busy || G.ai || G.over || RV || !G.moves.length) return;
+  const moves = G.moves;
+  let k = moves.length - 1;
+  if (G.mode === 'ai') while (k >= 0 && moves[k].p !== 0) k--;   // back to before my last piece
+  if (k < 0) return toast('무를 내 수가 없어요');
+  const keep = moves.slice(0, k), st = BK.newState(G.st.np);
+  BK.settle(st);
+  for (const m of keep) BK.play(st, m);
+  G.st = st; G.moves = keep; G.gen = ++gen; G.busy = false; G.ai = false; G.outAt = []; G.elim = null;
+  last = keep.length ? { cells: BK.cellsOf(keep[keep.length - 1]), p: keep[keep.length - 1].p } : null;
+  pop = null; glow = null; sel = null; ghost = null; hover = null; pinned = false; freshLeft = null; sugg = null; suggKey = '';
+  renderAll(); draw();
+  turnStart();
+}
+$('undoBtn').onclick = undoTurn;
 $('newBtn').onclick = () => {
   if (G && !G.over && G.moves.length) Fx.ask({ title: '진행 중인 판을 버리고 새로 시작할까요?', cancel: '취소', ok: '새 게임', confirm: toSetup });
   else toSetup();
