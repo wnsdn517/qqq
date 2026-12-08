@@ -141,17 +141,15 @@ body:not(.recording) .toolbar { animation: menuUp .28s var(--ease-out) both; }
 @keyframes menuUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 body.recording #barBot { order: 1; }
 body.recording #status { order: 2; }
-/* beside the wall's end, never on its middle: horizontal walls get buttons above their right end, vertical ones to the right */
-.wall-ov.h { transform: translate(-100%, calc(-100% - 5px)); }
-.wall-ov.h.flip { transform: translate(0, calc(-100% - 5px)); }
-.wall-ov.h.below { transform: translate(-100%, 5px); }
-.wall-ov.h.below.flip { transform: translate(0, 5px); }
-.wall-ov.v { transform: translate(7px, -50%); }
-.wall-ov.v.flip { transform: translate(calc(-100% - 7px), -50%); }
+/* anchored to the groove crossing both walls are centred on, so H and V stay put: above it, or below near the top edge */
+.wall-ov { transform: translate(-50%, -100%); animation: wallOvIn .15s ease-out both; }
+.wall-ov.below { transform: translate(-50%, 0); }
+@keyframes wallOvIn { from { opacity: 0; } }
 .wall-ov button { width: 28px; height: 28px; min-width: 28px; padding: 0; margin: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; color: var(--ink); cursor: pointer; }
 .wall-ov button svg { width: 14px; height: 14px; }
 .wall-ov button:hover { background: var(--surface-2); }
 .wall-ov button[data-a="place"] { width: 30px; border-radius: 999px; background: #16a34a; color: #fff; }
+.wall-ov.wait button[data-a="place"] { background: #9aa1ad; }   /* not my turn: the confirm is greyed out */
 .touch-tip { position: absolute; z-index: 40; transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 800; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .1s; background: var(--ink); color: var(--bg); box-shadow: 0 4px 14px rgb(0 0 0 / .35); }
 .loupe { position: absolute; z-index: 39; width: 76px; height: 76px; margin-left: -38px; border-radius: 20px; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .1s; border: 2px solid var(--ink); background: #0b1220; box-shadow: 0 6px 20px rgb(0 0 0 / .5); }
 .loupe svg { width: 100%; height: 100%; display: block; }
@@ -475,7 +473,7 @@ body.recording #status { order: 2; }
       const fieldBufs=[], killers=[], hist=new Int32Array(2*228);
       let TT;
       if(opts.keepTT){
-        const k = JSON.stringify(Object.assign({}, opts, {keepTT:0}));
+        const k = JSON.stringify(Object.assign({}, opts, {keepTT:0, trail:0}));
         if(k !== TTkeepKey || TTkeep.size > TT_CAP){ TTkeep = new Map(); TTkeepKey = k; }
         TT = TTkeep;
       } else TT = new Map();
@@ -492,6 +490,12 @@ body.recording #status { order: 2; }
       if(opts.rep){ for(const k of (history||[])) seen.set(k,(seen.get(k)||0)+1); }
       const REP_PEN = opts.repPen ?? 15;
       const WALL_VALUE = opts.wallTable || [0,9,17,24,30,35,39,42,44,46,48];
+      // Cells this pawn stood on in its last few moves. Stepping back onto one
+      // costs a little at the root: when the other side keeps moving the
+      // position never repeats, so the repetition fee above never fires, and
+      // a pawn facing two gaps it fears to approach would shuffle between
+      // them while the opponent walks home.
+      const trail = new Set((opts.trail||[]).slice(-3)), TRAIL_PEN = opts.trailPen ?? 12;
 
       // f: both distance fields, or null with the two pawn distances given
       // (leaves only need those, unless the attack term is on).
@@ -499,8 +503,11 @@ body.recording #status { order: 2; }
         const op=1-pl;
         const dMe = f ? f[pl][g.p[pl]] : (pl===0 ? d0 : d1), dOp = f ? f[op][g.p[op]] : (pl===0 ? d1 : d0);
         // Pure race once a side is out of walls: whoever is to move wins ties.
+        // A lost race still has a better and a worse way to lose: stay close to
+        // the goal and make the other side spend walls (any slip still loses
+        // them the game), instead of drifting back and forth.
         if(g.w[op]===0 && dMe<=dOp) return WIN/2 - dMe;
-        if(g.w[pl]===0 && dOp<dMe) return -WIN/2 + dOp;
+        if(g.w[pl]===0 && dOp<dMe) return -WIN/2 + 3*dOp - 2*dMe - 4*g.w[op];
         // Walls in hand, with diminishing returns: the first few are worth
         // the most (they decide the endgame); dumping the 3rd..10th for a
         // +1 detour is no longer "free".
@@ -539,7 +546,7 @@ body.recording #status { order: 2; }
           total += best-1;
           (bestKey>>6 ? g.v : g.h)[bestKey&63]=1;
           placed.push(bestKey);
-          fv=distField(g,victim,atkBufs[t]);
+          fv=distField(g,victim,atkBufs[t&1]);
           d0=fv[g.p[victim]];
         }
         for(const key of placed) (key>>6 ? g.v : g.h)[key&63]=0;
@@ -595,7 +602,7 @@ body.recording #status { order: 2; }
       // pawn distances after each scored wall (op, me), valid while wallDistTag[key]===wallTag
       const wallDist=new Int16Array(256), wallDistTag=new Int32Array(128);
       let wallTag=0;
-      function wallCandidates(f, pl, limit){
+      function wallCandidates(f, pl, limit, root){
         wallTag++;
         if(g.w[pl]<=0) return [];
         const op=1-pl, fo=f[op];
@@ -643,7 +650,60 @@ body.recording #status { order: 2; }
             }
           }
         }
+        if(root && opts.traps) rootPlans(f, pl, out);
         return out;
+      }
+
+      // Root only (once per search, so it can afford a full sweep of the
+      // board): walls that change nothing on the spot but set something up,
+      // anywhere on the board, which the narrow generator above never tries.
+      //  - trap: after it, one more wall lengthens the opponent's path by
+      //    clearly more than any single wall can now (a fence or a pocket
+      //    prepared in advance);
+      //  - shield: it cuts the opponent's best wall against us down by 2+
+      //    without costing us a step (block a gap before they close it).
+      // The search then decides whether the plan is worth a tempo.
+      const planBufs=[new Int16Array(NCELL), new Int16Array(NCELL)];
+      function bestHit(victim, fv){
+        // largest lengthening of victim's path by one more wall, given victim's field fv
+        const view=[]; view[victim]=fv;
+        const d0=fv[g.p[victim]]; let best=0;
+        for(const key of blockingWalls(view, victim, 99)){
+          const o=key>>6, idx=key&63;
+          if(!wallFreeF(g,idx>>3,idx&7,o)) continue;
+          const arr=o?g.v:g.h; arr[idx]=1;
+          const nd=distTo(g,victim,atkBufs[2]);
+          const ok=nd<INF && distTo(g,1-victim,atkBufs[2])<INF;
+          arr[idx]=0;
+          if(ok && nd-d0>best) best=nd-d0;
+        }
+        return best;
+      }
+      function rootPlans(f, pl, out){
+        const op=1-pl, dOp0=f[op][g.p[op]], dMe0=f[pl][g.p[pl]];
+        const hitNow=bestHit(op, f[op]);
+        const threatNow=g.w[op]>0 ? bestHit(pl, f[pl]) : 0;
+        const traps=[], shields=[];
+        for(let key=0; key<128; key++){
+          const o=key>>6, idx=key&63;
+          if(out.includes(key) || !wallFreeF(g,idx>>3,idx&7,o)) continue;
+          const arr=o?g.v:g.h; arr[idx]=1;
+          const nOp=distTo(g,op,scratch[0]), nMe=nOp<INF ? distTo(g,pl,scratch[1]) : INF;
+          if(nOp<INF && nMe<INF && nMe===dMe0){
+            if(nOp===dOp0 && g.w[pl]>=2){
+              const hit=bestHit(op, distField(g,op,planBufs[0]));
+              if(hit>=hitNow+2 && hit>=3) traps.push([hit, key]);
+            }
+            if(threatNow>=2){
+              const t=bestHit(pl, distField(g,pl,planBufs[1]));
+              if(t<=threatNow-2) shields.push([threatNow-t, key]);
+            }
+          }
+          arr[idx]=0;
+        }
+        traps.sort((a,b)=>b[0]-a[0]); shields.sort((a,b)=>b[0]-a[0]);
+        for(const [,k] of traps.slice(0,4)) out.push(k);
+        for(const [,k] of shields.slice(0,4)) if(!out.includes(k)) out.push(k);
       }
 
       // Move code: pawn step = destination cell (0..80), wall = 100+key.
@@ -658,7 +718,7 @@ body.recording #status { order: 2; }
         return ok;
       }
       function genMoves(f, pl, wallLimit, first, ply, steps){
-        const walls=wallCandidates(f,pl,wallLimit).map(k=>100+k);
+        const walls=wallCandidates(f,pl,wallLimit,ply===0).map(k=>100+k);
         let moves = steps.length ? [steps[0], ...walls, ...steps.slice(1)] : walls;
         const front=[];
         const kl=killers[ply]||[];
@@ -762,21 +822,47 @@ body.recording #status { order: 2; }
             sc=-evaluate(null, op, pl===0 ? dMeN : dOpN, pl===0 ? dOpN : dMeN);
             undoMove(m, from);
             first=false;
+            if(ply===0 && m<100 && trail.has(m)) sc-=TRAIL_PEN;
             if(sc>best){ best=sc; bestMove=m; if(ply===0) rootBest=m; }
             if(sc>alpha) alpha=sc;
             if(alpha>=beta){ const kl2=killers[ply]||(killers[ply]=[]); if(kl2[0]!==m){ kl2[1]=kl2[0]; kl2[0]=m; } hist[pl*228+m]+=1; break; }
+            continue;
+          }
+          // frontier pawn step: walls are unchanged, so both distances are
+          // already in this node's fields (no BFS at the leaf at all)
+          if(depth===1 && m<100 && !opts.attack){
+            nodes++;
+            const from=doMove(m), k2=ttKey();
+            if(f[pl][m]===0) sc=WIN-ply-1;
+            else {
+              const dMeN=f[pl][m], dOpN=f[op][g.p[op]];
+              sc=-evaluate(null, op, pl===0 ? dMeN : dOpN, pl===0 ? dOpN : dMeN);
+              if(seen.has(k2)) sc-=REP_PEN*seen.get(k2);
+            }
+            undoMove(m, from);
+            first=false;
+            if(ply===0 && trail.has(m)) sc-=TRAIL_PEN;
+            if(sc>best){ best=sc; bestMove=m; if(ply===0) rootBest=m; }
+            if(sc>alpha) alpha=sc;
+            if(alpha>=beta) break;
             continue;
           }
           const from=doMove(m);
           // principal variation search: prove the rest worse with a null window
           if(first) sc=-negamax(depth-1,-beta,-alpha,ply+1);
           else {
-            sc=-negamax(depth-1,-alpha-1,-alpha,ply+1);
+            // late move reduction: the generator's tail (walls ranked low,
+            // backward steps) is first read one or two plies shallower, and
+            // only searched in full if it then looks better than the best so far
+            const red = opts.lmr && ply>0 && stage && depth>=3 && mi>=3 ? (depth>=5 && mi>=8 ? 2 : 1) : 0;
+            sc=-negamax(depth-1-red,-alpha-1,-alpha,ply+1);
+            if(!aborted && red && sc>alpha) sc=-negamax(depth-1,-alpha-1,-alpha,ply+1);
             if(!aborted && sc>alpha && sc<beta) sc=-negamax(depth-1,-beta,-alpha,ply+1);
           }
           first=false;
           undoMove(m, from);
           if(aborted){ break; }
+          if(ply===0 && m<100 && trail.has(m)) sc-=TRAIL_PEN;
           if(sc>best){ best=sc; bestMove=m; if(ply===0) rootBest=m; }
           if(sc>alpha) alpha=sc;
           if(alpha>=beta){
@@ -949,16 +1035,22 @@ body.recording #status { order: 2; }
   const levelRow = $('levelRow'), colorRow = $('colorRow');
   const onlineOn = () => !!window.Online?.connected;
 
-  // The search levels (the AI itself is unchanged).
+  // The search levels.
   // Walls in hand are worth a lot: an AI that spends them early to lengthen the
-  // other path gets fenced in later by a player who kept theirs. This table won
-  // 8/8 vs wall-rush and wall-hoarding bots on normal and hard (the old ones lost
-  // 2/4 and 1/4), and 4/6 vs the previous hard.
-  const WALLS_IN_HAND = [0,25,48,68,85,99,110,118,124,128,130];
-  const AI_LEVELS = { easy:{time:250, depth:2}, normal:{time:600, depth:6, opts:{wallTable:WALLS_IN_HAND}},
+  // other path gets fenced in later by a player who kept theirs (two lost games
+  // sent in by a player went exactly like that: 10 walls spent by move 25 for a
+  // "lead" of 10+ steps, then fenced in by 7-8 held walls). The old table priced
+  // the 5th..10th wall at 1-14 points, less than a single step (10), so walls
+  // went for +1 detours; this one keeps every wall worth about 1-3 steps.
+  // Against a wall-keeping opponent (1200 ms, attack term on) hard at 400 ms
+  // scored 17/24 with the old table and no lmr/traps, 23/24 with this one +
+  // lmr + traps; head to head against the old hard (600 ms each) 19/32.
+  const WALLS_IN_HAND = [0,28,54,78,100,119,136,151,164,175,184];
+  const SEARCH = {wallTable:WALLS_IN_HAND, lmr:true, traps:true};
+  const AI_LEVELS = { easy:{time:250, depth:2}, normal:{time:600, depth:6, opts:{...SEARCH}},
     // hard thinks on the player's time too (keepTT + ponder): 1.5 s with pondering beat 3 s without
     // 22/32, so 3.5 s here plays at least as well as the old 6 s with about half the wait
-    hard:{time:3500, depth:30, opts:{even:true, keepTT:true, wallTable:WALLS_IN_HAND}} };
+    hard:{time:3500, depth:30, opts:{...SEARCH, even:true, keepTT:true}} };
   const LEVEL_NAME = {easy:'쉬움', normal:'보통', hard:'강함'};
   // Elo against the AI. Level ratings come from engine-vs-engine matches;
   // your rating starts at 1000 and moves like chess Elo. Undo / hint / changing
@@ -1018,8 +1110,9 @@ body.recording #status { order: 2; }
   }
   function refreshLegalWalls(){
     if(mode === 'local') mySeat = state.turn;   // the board is passed to whoever moves next
+    // computed on the opponent's turn too: a wall can be previewed then; isMyTurn() still gates placing it
     legalWallSet = new Set();
-    if(isMyTurn()) for(const w of legalWallMoves(state, mySeat)) legalWallSet.add(wallKey(w.r, w.c, w.o));
+    for(const w of legalWallMoves(state, mySeat)) legalWallSet.add(wallKey(w.r, w.c, w.o));
   }
   // Short message in the status line (cleared after a while).
   function setToast(msg){
@@ -1111,7 +1204,7 @@ body.recording #status { order: 2; }
     if(gameOver){ noteFinal(); return; }
     const at = posHistory.length;
     // same evaluation as the AI levels, so a mark agrees with how the AI itself plays
-    requestAiMove(cloneState(state), {time: 450, depth: 30, opts: {wallTable: WALLS_IN_HAND}}, posHistory.slice(), () => at!==posHistory.length).then(({mv, info}) => {
+    requestAiMove(cloneState(state), {time: 450, depth: 30, opts: SEARCH}, posHistory.slice(), () => at!==posHistory.length).then(({mv, info}) => {
       if(at!==posHistory.length || !info) return;
       winP0 = keepProof(at, winChance(info.score, state.turn));
       noteEval(at, winP0, mv);
@@ -1364,15 +1457,17 @@ body.recording #status { order: 2; }
   });
   function tapAt(e){
     if(!isMyTurn()){
-      // the opponent is moving: a touch can still aim a move or a wall; it is placed when the turn comes
-      if(lastPointerType === 'mouse' || view || gameOver || asking || isSetup()) return;
-      const t = classifyTouch(svgPoint(e));
+      // the opponent is moving: a wall can still be aimed and previewed; it is placed only when the turn comes
+      if(view || gameOver || asking || isSetup()) return;
+      const p = svgPoint(e), touch = lastPointerType !== 'mouse';
+      const t = touch ? classifyTouch(p) : classify(p);
+      // a second tap on the previewed wall does not place it yet
+      if(pendingWall && (sameWall(t, pendingWall) || (inRect(p, ghostRectFor(pendingWall.r, pendingWall.c, pendingWall.o), 5) && !(t && t.kind==='cell')))) return setToast('차례가 오면 놓을 수 있어요');
       if(!t) return;
       if(t.kind === 'cell'){
-        if(!legalPawnMoves(state, mySeat).some(d => d.r===t.r && d.c===t.c)) return;
+        if(!touch || !legalPawnMoves(state, mySeat).some(d => d.r===t.r && d.c===t.c)) return;
         pendingMove = {r:t.r, c:t.c}; pendingWall = null;
       } else {
-        if(pendingWall && sameWall(t, pendingWall)) return;
         pendingWall = {r:t.r, c:t.c, o:t.o, bad:!t.legal}; pendingMove = null;
       }
       setToast(''); return refreshAll();
@@ -1529,11 +1624,7 @@ body.recording #status { order: 2; }
         layer.appendChild(dot);
       });
       // Looping animations take their phase from the clock, so a redraw continues them instead of restarting.
-      pendingGhostEl = null;
       if(pendingMove && isMyTurn()){ const g = svgEl('rect', {x:cellX(pendingMove.c)+2, y:cellY(pendingMove.r)+2, width:CELL-4, height:CELL-4, rx:6, fill:'none', 'stroke-width':3.5, class:'wall-ghost pending'}); g.style.stroke = seatColor(mySeat); g.style.animationDelay = `-${Math.round(performance.now() % 2000)}ms`; layer.appendChild(g); }
-      if(pendingWall){ const g = svgEl('rect', {...ghostRectFor(pendingWall.r, pendingWall.c, pendingWall.o), rx:3, class:'wall-ghost pending' + (pendingWall.bad ? ' illegal' : '')}); g.style.setProperty('--seat', seatColor(mySeat)); g.style.animationDelay = `-${Math.round(performance.now() % 2000)}ms`; layer.appendChild(g); pendingGhostEl = g; }
-      // while a wall is previewed the board takes the finger (drag to move it) instead of scrolling
-      svg.style.touchAction = pendingWall ? 'none' : '';
       if(hintMove && hintMove.at===moveList.length){
         const m = hintMove.mv, el = m.type==='step'
           ? svgEl('circle', {cx: cellCenter(m.pos.r, m.pos.c)[0], cy: cellCenter(m.pos.r, m.pos.c)[1], r: CELL*0.3, class:'hint-mark', 'fill-opacity': .55})
@@ -1546,6 +1637,12 @@ body.recording #status { order: 2; }
         layer.appendChild(hoverGhost);
       }
     }
+
+    // a previewed wall shows on the opponent's turn too (it is only placed on mine)
+    pendingGhostEl = null;
+    if(pendingWall && !view && !gameOver && !isSetup()){ const g = svgEl('rect', {...ghostRectFor(pendingWall.r, pendingWall.c, pendingWall.o), rx:3, class:'wall-ghost pending' + (pendingWall.bad ? ' illegal' : '')}); g.style.setProperty('--seat', seatColor(mySeat)); g.style.animationDelay = `-${Math.round(performance.now() % 2000)}ms`; layer.appendChild(g); pendingGhostEl = g; }
+    // while a wall is previewed the board takes the finger (drag to move it) instead of scrolling
+    svg.style.touchAction = pendingWall ? 'none' : '';
 
     // Pawns live outside the redrawn layer, so a position change is a CSS
     // transition (slides smoothly, even across back-to-back re-renders).
@@ -1751,38 +1848,34 @@ body.recording #status { order: 2; }
       });
     }
     wallOv.hidden = false;
-    // map the wall's board units to pixels inside the board box (exact, whatever the svg's scaling)
-    const R = ghostRectFor(pendingWall.r, pendingWall.c, pendingWall.o), m = svg.getScreenCTM(), wr = svg.parentElement.getBoundingClientRect();
-    const pt = (x, y) => { const q = svg.createSVGPoint(); q.x = x; q.y = y; return q.matrixTransform(m); };
-    const H = pendingWall.o === 'H';
-    const W = wr.width;
-    wallOv.className = 'wall-ov ' + (H ? 'h' : 'v');
-    if (H) {
-      const endX = pt(R.x + R.width, 0).x - wr.left, startX = pt(R.x, 0).x - wr.left, y0 = pt(0, R.y).y - wr.top, y1 = pt(0, R.y + R.height).y - wr.top;
-      const flip = endX > W * 0.6, below = y0 < 56;               // at the right edge use the left end; at the top put the buttons below
-      wallOv.style.left = (flip ? startX : endX) + 'px';
-      wallOv.style.top = (below ? y1 : y0) + 'px';
-      wallOv.classList.toggle('flip', flip); wallOv.classList.toggle('below', below);
-    } else {
-      const x1 = pt(R.x + R.width, 0).x - wr.left, x0 = pt(R.x, 0).x - wr.left, my = pt(0, R.y + R.height/2).y - wr.top;
-      const flip = x1 > W * 0.6;                                    // near the right edge the buttons go to the left of the wall
-      wallOv.style.left = (flip ? x0 : x1) + 'px';
-      wallOv.style.top = my + 'px';
-      wallOv.classList.toggle('flip', flip);
-    }
-    // keep the buttons inside the screen: nudge them back in from any edge
+    // Positions come from the wrap's layout size and the viewBox, not getScreenCTM: the board's 180 degree
+    // turn is a CSS transition, and a measurement taken mid-turn puts the buttons in the wrong place.
+    const wrap = svg.parentElement, WW = wrap.clientWidth, WH = wrap.clientHeight;
+    const S = Math.min(WW, WH) / 524, ox = (WW - 524*S) / 2, oy = (WH - 524*S) / 2;
+    const rot = svg.classList.contains('rotated');
+    const sx = x => ox + (rot ? 524 - x : x) * S, sy = y => oy + (rot ? 524 - y : y) * S;
+    // a wall is centred on groove crossing (r, c) in both orientations, so both share one anchor point
+    const ax = sx(crossing(pendingWall.c)), ay = sy(crossing(pendingWall.r));
+    const pad = 6, gap = 10, w = wallOv.offsetWidth, h = wallOv.offsetHeight;
+    wallOv.classList.toggle('wait', !isMyTurn());
+    // above the crossing, inside the board area; below it when there is no room above
+    const fitsAbove = ay - gap - h >= 0;
+    wallOv.classList.toggle('below', !fitsAbove);
+    wallOv.style.left = clamp(ax, w/2 + pad, WW - w/2 - pad) + 'px';
+    wallOv.style.top = (fitsAbove ? ay - gap : ay + gap) + 'px';
+    // last resort: nudge back in from any viewport edge
     wallOv.style.translate = '';
-    const q = wallOv.getBoundingClientRect(), pad = 6;
+    const q = wallOv.getBoundingClientRect();
     let dx = 0, dy = 0;
     if(q.left < pad) dx = pad - q.left; else if(q.right > innerWidth - pad) dx = innerWidth - pad - q.right;
     if(q.top < pad) dy = pad - q.top; else if(q.bottom > innerHeight - pad) dy = innerHeight - pad - q.bottom;
     wallOv.style.translate = dx || dy ? `${dx}px ${dy}px` : '';
   }
+  addEventListener('resize', () => { if(wallOv && !wallOv.hidden) syncWallOv(); });
   function refreshAll(){
-    if(isMyTurn()){
-      if(pendingMove && !legalPawnMoves(state, mySeat).some(d => d.r===pendingMove.r && d.c===pendingMove.c)) pendingMove = null;
-      if(pendingWall) pendingWall.bad = !legalWallSet.has(wallKey(pendingWall.r, pendingWall.c, pendingWall.o));
-    }
+    if(isMyTurn() && pendingMove && !legalPawnMoves(state, mySeat).some(d => d.r===pendingMove.r && d.c===pendingMove.c)) pendingMove = null;
+    // revalidated after every move: the opponent's wall may have made this spot illegal
+    if(pendingWall) pendingWall.bad = !legalWallSet.has(wallKey(pendingWall.r, pendingWall.c, pendingWall.o));
     updateBars(); updateStatus(); render(); renderMoves(); syncWallOv();
     svg.parentElement.classList.toggle('over', gameOver);
     undoBtn.disabled = mode === 'online' || !moveList.length || !!(view && view.replay);
@@ -1819,7 +1912,8 @@ body.recording #status { order: 2; }
     posHistory.push(AI.positionKey(state));
     applyMove(state, mv);
     lastMove = {seat, mv, from};
-    notice = ''; hintMove = null; pendingWall = null;
+    notice = ''; hintMove = null;
+    if(seat === mySeat) pendingWall = null;   // the opponent's move keeps my previewed wall; it is revalidated on my turn
     if(!loading && lastPointerType !== 'mouse' && navigator.vibrate) try { navigator.vibrate(seat === mySeat ? 8 : 18); } catch {}
     checkWinner();          // gameOver, the record and the rating (not while loading)
     refreshLegalWalls();
@@ -1861,6 +1955,8 @@ body.recording #status { order: 2; }
     window.__qFirst = mode === 'local' ? localFirst : 0;
     state = newState(); gameOver = false; pendingWall = null; pendingMove = null; posHistory = []; lastMove = null;
     moveList = []; nags = []; evals = []; hintMove = null; badWall = null; asking = null;
+    // animation clocks are keyed by move count, which repeats after an undo or a new game: start them over
+    for(const k in animClock) delete animClock[k];
     setToast(''); notice = '';
     winP0 = 0.5; ratedDone = false; lastEloChange = null; rated = true;
     gameStart = Date.now();
@@ -1877,13 +1973,24 @@ body.recording #status { order: 2; }
   function stopPonder(){ if(aiWorker) aiWorker.postMessage({ponder: null}); }
   // a hidden tab does not burn the battery thinking ahead
   document.addEventListener('visibilitychange', () => { if(document.hidden) stopPonder(); });
+  function pawnTrail(seat){
+    const s = newState(), t = [];
+    for(const [st, mv] of moveList){
+      if(st === seat && mv.type === 'step') t.push(s.pawns[seat].r*9 + s.pawns[seat].c);
+      s.turn = st;
+      applyMove(s, mv);
+    }
+    return t.slice(-3);
+  }
   function scheduleAiTurn(){
     if(mode !== 'ai' || gameOver || view || state.turn !== aiSeat()) return;
     aiThinking = true;
     const tok = ++aiTok;
     refreshAll();
     const gameAtStart = state, histLen = posHistory.length;
-    requestAiMove(cloneState(state), aiLevel, posHistory.slice()).then(({mv, info}) => {
+    // the cells the AI's pawn just came from: stepping straight back costs a little (no shuffling)
+    const lv = {...aiLevel, opts: {...aiLevel.opts, trail: pawnTrail(aiSeat())}};
+    requestAiMove(cloneState(state), lv, posHistory.slice()).then(({mv, info}) => {
       if(tok !== aiTok || mode !== 'ai' || state !== gameAtStart || posHistory.length !== histLen) return;
       aiThinking = false;
       if(info){ winP0 = keepProof(histLen, winChance(info.score, aiSeat())); noteEval(histLen, winP0, mv); }
@@ -2039,7 +2146,7 @@ body.recording #status { order: 2; }
     const at = moveList.length, show = mv => { if(mv && moveList.length === at){ hintMove = {mv, at}; refreshAll(); } };
     if(evals[at] && evals[at].best) return show(evals[at].best);
     setToast('추천 수를 찾는 중…');
-    requestAiMove(cloneState(state), {time: 1200, depth: 30}, posHistory.slice()).then(({mv}) => { setToast(''); show(mv); });
+    requestAiMove(cloneState(state), {time: 1200, depth: 30, opts: SEARCH}, posHistory.slice()).then(({mv}) => { setToast(''); show(mv); });
   };
   // Your own pawn starts at the bottom; the rotate button flips the board.
   function applyRotation(instant){
@@ -2068,48 +2175,33 @@ body.recording #status { order: 2; }
     // walls shown, move dots, and an optional "not allowed" cross.
     const W = (r,c,o,extra) => ({r,c,o,...extra});
     const steps = [
-      {t:'목표', x:'내 말(파랑)을 맞은편 끝줄까지 먼저 보내면 이겨요. 상대(빨강)는 반대로 내 쪽 끝줄이 목표예요.',
-       f:[{c:'시작: 파랑은 아래, 빨강은 위', p:[[4,2],[0,2]], goal:1},
+      {t:'목표', x:'내 말(파랑)을 맞은편 끝줄까지 먼저 보내면 이겨요. 빨강은 반대로 아래 끝줄에 먼저 닿으면 이겨요.',
+       f:[{c:'파랑은 아래, 빨강은 위에서 시작해요', p:[[4,2],[0,2]], goal:1},
           {c:'파랑이 위로 한 칸', p:[[3,2],[0,2]], goal:1},
           {c:'빨강이 아래로 한 칸', p:[[3,2],[1,2]], goal:1},
           {c:'파랑이 계속 위로', p:[[2,2],[1,2]], goal:1},
-          {c:'파랑이 오른쪽으로 비껴감', p:[[2,3],[1,2]], goal:1},
-          {c:'파랑이 위로 한 칸', p:[[1,3],[1,2]], goal:1},
-          {c:'빨강도 옆으로 한 칸', p:[[1,3],[1,1]], goal:1},
-          {c:'파랑이 맨 위 끝줄에 도착하면 승리', p:[[0,3],[1,1]], goal:1, win:1}]},
-      {t:'이동', x:'차례마다 말을 상하좌우로 한 칸 움직여요. 갈 수 있는 칸에 점이 표시돼요.',
-       f:[{c:'갈 수 있는 칸에 점이 표시돼요', p:[[3,2],[0,2]], d:[[2,2],[4,2],[3,1],[3,3]]},
-          {c:'가고 싶은 칸을 탭', p:[[3,2],[0,2]], d:[[2,2],[4,2],[3,1],[3,3]], tap:[2,2]},
-          {c:'말이 그 칸으로 이동', p:[[2,2],[0,2]]},
-          {c:'다음 차례도 같은 방식으로', p:[[2,2],[0,2]], d:[[1,2],[3,2],[2,1],[2,3]]},
-          {c:'옆 칸을 탭', p:[[2,2],[0,2]], d:[[1,2],[3,2],[2,1],[2,3]], tap:[2,1]},
-          {c:'이동 완료. 이제 상대 차례예요', p:[[2,1],[0,2]]}]},
-      {t:'벽 놓기', x:'이동 대신 두 칸 길이의 벽을 하나 놓을 수 있어요. 각자 10개. 상대를 돌아가게 만드세요.',
-       f:[{c:'이동 대신 벽을 놓을 수 있어요', p:[[4,2],[1,2]], w:[]},
-          {c:'놓일 자리가 미리 보여요 (흐림)', p:[[4,2],[1,2]], w:[W(1,1,'H',{ghost:1})]},
-          {c:'벽 설치: 두 칸 길이, 각자 10개', p:[[4,2],[1,2]], w:[W(1,1,'H')]},
-          {c:'빨강은 벽을 돌아서 가야 해요', p:[[4,2],[1,2]], w:[W(1,1,'H')], path:[[1,2],[1,3],[2,3]]},
-          {c:'빨강이 벽 옆으로 빠져나가는 중', p:[[4,2],[1,3]], w:[W(1,1,'H')]},
-          {c:'벽을 돌아 목표 쪽으로 전진', p:[[4,2],[2,3]], w:[W(1,1,'H')]}]},
-      {t:'완전히 막기는 금지', x:'어느 쪽이든 목표로 가는 길이 하나는 남아 있어야 해요. 길을 끊는 벽은 놓을 수 없어요.',
+          {c:'상대 말이 앞을 막으면 옆으로 비껴가요', p:[[2,1],[1,2]], goal:1},
+          {c:'위로 한 칸 더', p:[[1,1],[1,2]], goal:1},
+          {c:'파랑이 맨 위 끝줄에 도착하면 승리', p:[[0,1],[1,2]], goal:1, win:1}]},
+      {t:'이동', x:'차례마다 말을 상하좌우로 한 칸 움직이거나, 벽을 하나 놓아요. 말은 점이 찍힌 칸으로 갈 수 있어요.',
+       f:[{c:'갈 수 있는 칸에 점이 찍혀요', p:[[3,2],[0,2]], d:[[2,2],[4,2],[3,1],[3,3]]},
+          {c:'한 칸 움직이면 차례가 상대에게 넘어가요', p:[[2,2],[0,2]]}]},
+      {t:'벽 놓기', x:'이동 대신 벽을 하나 놓아 상대를 돌아가게 만들 수 있어요. 벽은 칸 두 개 길이이고, 각자 10개씩 있어요.',
+       f:[{c:'벽 하나가 칸 두 개 길이로 놓여요', p:[[4,2],[1,2]], w:[W(1,1,'H')]},
+          {c:'빨강은 벽에 막혀 옆으로 돌아가야 해요', p:[[4,2],[1,2]], w:[W(1,1,'H')], path:[[1,3],[2,3],[3,3]]},
+          {c:'벽 옆 칸으로 빠져나가요', p:[[4,2],[1,3]], w:[W(1,1,'H')]},
+          {c:'돌아서 목표 쪽으로 계속 가요', p:[[4,2],[2,3]], w:[W(1,1,'H')]}]},
+      {t:'완전히 막기는 금지', x:'두 말 모두 목표까지 가는 길이 하나는 남아야 해요. 길을 완전히 끊는 벽은 놓을 수 없어요.',
        f:[{c:'벽이 세 개 놓여 있어요', p:[[4,2],[0,2]], w:[W(2,0,'H'),W(2,2,'H'),W(1,3,'H')]},
           {c:'여기에 세로 벽을 놓아 볼게요 (흐림)', p:[[4,2],[0,2]], w:[W(2,0,'H'),W(2,2,'H'),W(1,3,'H'),W(2,3,'V',{ghost:1})]},
-          {c:'빨강의 길이 전부 막히면 놓을 수 없어요 (✕)', p:[[4,2],[0,2]], w:[W(2,0,'H'),W(2,2,'H'),W(1,3,'H'),W(2,3,'V',{bad:1})], no:[2,3]},
-          {c:'돌아가는 길이 하나라도 남으면 허용', p:[[4,2],[0,2]], w:[W(2,0,'H'),W(2,2,'H'),W(1,3,'H')], path:[[0,3],[0,4],[1,4]]}]},
-      {t:'뛰어넘기', x:'상대 말과 마주 보면 그 말을 뛰어넘을 수 있어요. 뒤가 벽이면 대각선으로 비켜 갈 수 있어요.',
-       f:[{c:'빨강 바로 뒤 칸으로 뛰어넘을 수 있어요', p:[[3,2],[2,2]], d:[[1,2],[4,2],[3,1],[3,3]]},
-          {c:'넘어갈 칸을 탭', p:[[3,2],[2,2]], d:[[1,2]], tap:[1,2]},
-          {c:'뛰어넘기 완료', p:[[1,2],[2,2]]},
+          {c:'빨강의 길이 끊겨서 놓을 수 없어요 (✕)', p:[[4,2],[0,2]], w:[W(2,0,'H'),W(2,2,'H'),W(1,3,'H'),W(2,3,'V',{bad:1})], no:[2,3]},
+          {c:'다른 길이 남아 있으면 놓을 수 있어요', p:[[4,2],[0,2]], w:[W(2,0,'H'),W(2,2,'H'),W(1,3,'H')], path:[[1,2],[2,2],[2,3],[2,4],[3,4]]}]},
+      {t:'뛰어넘기', x:'상대 말이 바로 앞에 있으면 그 말을 뛰어넘어 다음 칸으로 갈 수 있어요. 뛰어넘을 칸 뒤가 벽이면 옆으로 비껴 대각선 칸으로 가요.',
+       f:[{c:'상대 말 바로 뒤 칸으로 뛰어넘을 수 있어요', p:[[3,2],[2,2]], d:[[1,2],[4,2],[3,1],[3,3]]},
+          {c:'뛰어넘은 자리에 도착해요', p:[[1,2],[2,2]]},
           {c:'뒤가 벽이면 뛰어넘을 수 없어요', p:[[3,2],[2,2]], w:[W(1,1,'H')]},
-          {c:'대신 옆 칸으로 비껴갈 수 있어요', p:[[3,2],[2,2]], w:[W(1,1,'H')], d:[[2,1],[2,3]]},
-          {c:'대각선으로 비껴 이동', p:[[2,3],[2,2]], w:[W(1,1,'H')]}]},
-      {t:'조작', x:'칸 한가운데를 탭하면 이동. 칸 사이 홈을 탭하면 벽 미리보기, 같은 자리를 한 번 더 탭하면 설치돼요.',
-       f:[{c:'칸 한가운데를 탭: 이동', p:[[4,2],[0,2]], d:[[3,2],[4,1],[4,3]]},
-          {c:'칸 사이 홈을 탭: 벽 미리보기', p:[[4,2],[0,2]], w:[], tap:[1.5,1.6]},
-          {c:'미리보기 상태 (흐림)', p:[[4,2],[0,2]], w:[W(1,1,'H',{ghost:1})]},
-          {c:'같은 자리를 한 번 더 탭', p:[[4,2],[0,2]], w:[W(1,1,'H',{ghost:1})], tap:[1.5,1.6]},
-          {c:'벽이 설치되고 상대 차례로 넘어가요', p:[[4,2],[0,2]], w:[W(1,1,'H')]},
-          {c:'설치 완료', p:[[4,2],[0,2]], w:[W(1,1,'H')]}]},
+          {c:'대신 상대 말 옆 칸으로 갈 수 있어요', p:[[3,2],[2,2]], w:[W(1,1,'H')], d:[[2,1],[2,3],[4,2],[3,1],[3,3]]},
+          {c:'대각선 칸에 도착', p:[[2,3],[2,2]], w:[W(1,1,'H')]}]},
     ];
 
     // one frame into the shared stage (GameHelp clears the svg first)
@@ -2147,11 +2239,15 @@ body.recording #status { order: 2; }
       title: '쿼리도 · 게임 방법',
       main: '내 말을 상대 끝줄까지 먼저 보내면 이겨요. 차례마다 말을 한 칸 움직이거나, 벽을 하나 놓아 상대 길을 돌아가게 만들 수 있어요.',
       controls: [
-        {k:'말 이동', v:': 칸을 한 번 탭하면 미리보기, 같은 칸을 다시 탭하면 이동해요.'},
-        {k:'벽 놓기', v:': 칸 사이 홈을 탭하면 벽 미리보기가 나와요. 보드 위 버튼으로 돌리기(가로·세로)를 하고, 설치를 누르거나 같은 자리를 다시 탭하면 놓여요.'},
-        {k:'무르기 · 새 게임', v:': 아래 버튼으로 한 수 되돌리거나 새로 시작해요.'},
-        {k:'힌트', v:': AI가 추천하는 수를 보드에 표시해요.'},
-        {k:'보드 돌리기', v:': 보드를 180° 돌려 내 쪽을 아래로 맞춰요.'},
+        {k:'말 옮기기', v:': 점이 찍힌 칸을 탭하면 바로 이동해요.'},
+        {k:'벽 놓기 (마우스)', v:': 칸 사이 홈에 마우스를 올리면 미리보기가 나오고, 클릭하면 바로 놓여요.'},
+        {k:'벽 놓기 (터치)', v:': 칸 사이 홈을 탭하면 미리보기가 나와요. 끌어서 옮길 수 있고, 옆의 돌리기 버튼으로 가로·세로를 바꿔요. 설치 버튼이나 같은 자리를 다시 탭하면 놓여요. 빈 곳을 탭하면 취소돼요.'},
+        {k:'상대 차례에 벽 미리 보기', v:': 상대가 두는 동안에도 홈을 탭해 벽을 미리 놓아 볼 수 있어요. 설치 버튼은 회색이다가 내 차례가 되면 초록색으로 바뀌고, 그때 눌러야 놓여요.'},
+        {k:'미리 보기 (터치)', v:': 손가락을 누르고 있으면 돋보기가 떠서, 손을 떼면 무엇을 하게 되는지 알려줘요.'},
+        {k:'수 기록 보기', v:': 수 기록에서 수를 누르면 그때의 판을 볼 수 있어요. 키보드 ← → 로 한 수씩, Home · End 로 처음과 끝으로 가요.'},
+        {k:'무르기 · 새 게임', v:': 무르기는 한 수 되돌려요. 온라인 대국에서는 쓸 수 없어요.'},
+        {k:'힌트', v:': AI가 고른 수를 보드에 표시해요.'},
+        {k:'보드 돌리기', v:': 보드를 180° 돌려 보는 방향을 바꿔요.'},
       ],
       extra: document.getElementById('helpExtra'),
       steps,
