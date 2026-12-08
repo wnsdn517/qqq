@@ -30,7 +30,7 @@
 //   {t:'clock', gid, who, left}           host: side to move ('h' | 'g', 0 = none) and ms left on its turn clock
 //   {t:'timeout', gid, who}               host: the side to move ran out of time and forfeited the game
 //   {t:'resume-ask', gid}                 loser of a clock timeout asks the winner to continue the game
-//   {t:'resume-r', gid, ok}               winner's answer (ok false also closes a pending timeout on the other side)
+//   {t:'resume-r', gid, ok}               winner's answer: true = continue, false = settle the result, 'hold' = save the game to continue later
 //   {t:'kick'}                            host: this guest timed out 3 times in this room session and is removed from the room
 //   {t:'seats', n, seat, [started]}       multi-seat rooms only (adapter.seats > 2): seat count, this guest's seat, game running
 //   {t:'kick', [m]}                       also: the message m is shown instead of the default
@@ -85,7 +85,7 @@
   let who = [];
   let undoAsk = -1, undoDlg = null, resignedGid = -1, resignedBy = '';
   // Room session of this tab: a reload rejoins the same room as the same side.
-  const SKEY = 'qqq-ol-room', SESSION_MS = 3 * 3600e3;
+  const SKEY = 'qqq-ol-room', SESSION_MS = 3 * 3600e3, HELD_KEY = 'qqq-ol-held', HELD_MS = 14 * 86400e3;
   function saveSession() {
     if (!code || closed || !A || spec) return;
     try {
@@ -730,7 +730,7 @@
     if (d.t === 'clock') return onClock(d);
     if (d.t === 'timeout') return onTimeout(d);
     if (d.t === 'resume-ask') return onResumeAsk(d);
-    if (d.t === 'resume-r') { if (d.gid === gid && pendingTO) { if (d.ok) resumeGame(); else closePending(false); } return; }
+    if (d.t === 'resume-r') { if (d.gid === gid && pendingTO) { if (d.ok === 'hold') holdGame(); else if (d.ok === true) resumeGame(); else closePending(false); } return; }
     if (d.t === 'kick') { if (!host) leave(d.m || KICK_MSG); return; }
     if (d.t === 'rl') { if (d.gid === gid && typeof d.k === 'string') A.onRelay?.(d.k, d.d); return; }
   }
@@ -1029,13 +1029,43 @@
     pendingTO = { gid, by };
     if (by === 'm') askResume();
   }
-  // the loser asks the winner to continue from the timed-out turn
+  // the loser asks the winner to continue from the timed-out turn; if not, the game can be saved to continue later
   function askResume() {
     if (!conn?.open || !window.Fx?.ask) { closePending(true); return; }
-    resumeDlg = window.Fx.ask({ title: '시간 초과로 졌어요', body: '상대가 허락하면 이 판을 이어서 둘 수 있어요.', cancel: '넘어가기', ok: '이어하기 요청',
-      confirm: () => { resumeDlg = null; if (pendingTO) { tx({ t: 'resume-ask', gid }); A.notice?.('이어하기를 요청했어요 · 상대의 답을 기다리는 중'); } },
-      onCancel: () => { resumeDlg = null; closePending(true); } });
-    const end = resumeDlg.onclose; resumeDlg.onclose = () => { end?.(); if (resumeDlg) { resumeDlg = null; closePending(true); } };
+    const save = () => {
+      const d = window.Fx.ask({ title: '이어저장할까요?', body: '결과를 정하지 않고 판을 저장해요. 나중에 같은 방에서 이어할 수 있어요.', cancel: '넘어가기', ok: '저장',
+        confirm: () => { if (resumeDlg === d) resumeDlg = null; holdGame(); },
+        onCancel: () => { if (resumeDlg === d) resumeDlg = null; closePending(true); } });
+      resumeDlg = d;
+      const endD = d.onclose; d.onclose = () => { endD?.(); if (resumeDlg === d) { resumeDlg = null; closePending(true); } };
+    };
+    const ask = window.Fx.ask({ title: '시간 초과로 졌어요', body: '상대가 허락하면 이 판을 이어서 둘 수 있어요.', cancel: '다음', ok: '이어하기 요청',
+      confirm: () => { if (resumeDlg === ask) resumeDlg = null; if (pendingTO) { tx({ t: 'resume-ask', gid }); A.notice?.('이어하기를 요청했어요 · 상대의 답을 기다리는 중'); } },
+      onCancel: () => { if (resumeDlg === ask) resumeDlg = null; save(); } });
+    resumeDlg = ask;
+    const endA = ask.onclose; ask.onclose = () => { endA?.(); if (resumeDlg === ask) { resumeDlg = null; closePending(true); } };
+  }
+  // save the unfinished game without a result (both sides hold their own copy and leave the room quietly)
+  function holdGame() {
+    const p = pendingTO; pendingTO = null;
+    if (!p || p.gid !== gid) return;
+    try {
+      localStorage.setItem(HELD_KEY, JSON.stringify({ g: A.id, code, host, gid, first: firstSide, pair: pairTok, paired: wasPaired, pub: isPublic,
+        moves: A.moves(), who, seats: seatsN, started, t: Date.now() }));
+    } catch { }
+    if (conn?.open) tx({ t: 'resume-r', gid, ok: 'hold' });
+    leave('이어저장했어요 · 나중에 이어할 수 있어요');
+  }
+  // online page open: offer the saved game (both players press 이어하기 to rejoin the same room)
+  function offerHeld(h) {
+    if (!window.Fx?.ask) return;
+    window.Fx.ask({ title: '이어저장된 게임이 있어요', body: `방 ${h.code} · ${h.moves.length}수. 상대도 이어하기를 누르면 이어서 둬요.`, cancel: '나중에', ok: '이어하기',
+      confirm: () => {
+        try { localStorage.removeItem(HELD_KEY); } catch { }
+        const ses = Object.assign({}, h, { t: Date.now() });
+        try { sessionStorage.setItem(SKEY, JSON.stringify(ses)); } catch { }
+        open(true); start(!!h.host, h.code, ses);
+      } });
   }
   // the winner gets the request
   function onResumeAsk(d) {
@@ -1171,6 +1201,9 @@
       addEventListener('online', () => { attempts = 0; failed = false; wake(); });
       addEventListener('offline', () => dropLink());
       const ses = loadSession(), r = new URLSearchParams(location.search).get('room');
+      let held = null; try { held = JSON.parse(localStorage.getItem(HELD_KEY) || 'null'); } catch { }
+      if (held && (held.g !== A.id || Date.now() - held.t > HELD_MS)) held = null;
+      if (held && !ses && !r) setTimeout(() => { if (!code) offerHeld(held); }, 900);
       if (ses) { open(true); start(!!ses.host, ses.code, ses); }
       else if (r && /^[A-Z0-9]{4}$/i.test(r)) { open(true); start(false, r.toUpperCase(), null, new URLSearchParams(location.search).get('watch') === '1'); }
       // keep the session fresh (it expires after a few hours without use)
