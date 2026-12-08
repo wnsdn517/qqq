@@ -46,7 +46,7 @@
   const OPTS = { config: { iceServers: ICE } };
   // DEAD_MS is long on purpose: Chrome throttles a hidden tab's timers to ~1/min, so the other side's pings can arrive that slowly.
   // Real network loss is detected by ICE (data channel closes) regardless of timers.
-  const BEAT_MS = 15000, DEAD_MS = 90000, DIAL_MS = 8000, BUSY_MS = 20000, PROBE_MS = 8000;
+  const BEAT_MS = 15000, DEAD_MS = 90000, DIAL_MS = 20000, BUSY_MS = 20000, PROBE_MS = 8000;
   const MAX_TRIES = 60, MISS_MS = 1000, MISS_MAX = 300;   // generic failures: backoff up to 3 s; "host not there yet": fixed 1 s
   const TXT = { connecting: '연결 중…', waiting: '상대를 기다리는 중 · 들어오면 바로 시작해요', connected: '연결됨', reconnecting: '재연결 중…', full: '이미 두 명이 들어간 방이에요', failed: '연결하지 못했어요' };
   const TXT_DROP = '상대 연결이 끊겼어요 · 다시 연결하는 중';
