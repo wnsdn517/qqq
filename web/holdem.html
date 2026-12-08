@@ -73,22 +73,21 @@ body.setup #table { display: none; }
 #moveList li.hd .t { color: var(--p1); }
 #moveList li.res .t { color: var(--p2); }
 .seat-bar .count { font-variant-numeric: tabular-nums; }
-/* how to play: illustrated steps (mini cards are the real card symbols) */
-.howto { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; color: var(--ink); font-size: var(--fs-sm); }
-.howto li { display: grid; gap: 6px; padding: 9px 10px; border-radius: 12px; background: var(--surface-2); line-height: 1.5; }
-.howto .fig { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.howto .fig svg { width: 26px; height: 37px; display: block; filter: drop-shadow(0 1px 1px rgb(0 0 0 / .3)); }
-.howto .fig.big svg { width: 32px; height: 46px; }
-.howto .street { display: flex; flex-direction: column; gap: 3px; }
-.howto .street b { font-size: 12px; color: var(--dim); }
-.howto .ladder { display: grid; gap: 4px; }
-.howto .lad { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.howto .lad b { font-size: 12px; min-width: 6.5em; }
-.howto .lad .fig svg { width: 22px; height: 31px; }
-.howto .streets { align-items: flex-start; gap: 10px; }
-.howto .pills { display: flex; flex-wrap: wrap; gap: 6px; }
-.howto .pills span { padding: 3px 9px; border-radius: 99px; background: var(--surface); font-weight: 700; font-size: 12px; }
-.howto svg.pots { width: 100%; max-width: 300px; height: auto; display: block; }
+/* how to play: animated walkthrough on a mini table (same pattern as quoridor/gomoku) */
+.howto { display: grid; gap: 12px; padding: 4px 0 2px; }
+.howto h3 { margin: 0; font-size: var(--fs-md); font-weight: 800; color: var(--ink); }
+.howto p { margin: 4px 0 0; color: var(--dim); font-size: 13.5px; min-height: 3em; }
+.howto .howto-cap { color: var(--ink); font-weight: 700; min-height: 1.4em; margin-top: 6px; }
+#howtoBoard { display: block; width: 100%; max-width: 300px; height: auto; margin: 0 auto; border-radius: 12px; cursor: pointer; background: light-dark(#2b6a8f, #1e5578); }
+#howtoBoard .hg { transition: transform .5s ease; }
+#howtoBoard .hnew { animation: hPut .3s ease-out; }
+@keyframes hPut { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #howtoBoard .hg, #howtoBoard .hnew { transition: none; animation: none; } }
+.howto-top b { font-size: var(--fs-sm); color: var(--dim); font-weight: 600; font-variant-numeric: tabular-nums; }
+.howto-dots { display: flex; gap: 6px; justify-content: center; }
+.howto-dots i { width: 7px; height: 7px; border-radius: 9px; background: var(--line); transition: width .2s, background .2s; }
+.howto-dots i.on { width: 20px; background: var(--ink); }
+.howto-nav { display: flex; gap: 8px; } .howto-nav .btn { flex: 1; }
 /* phone: 44px tap targets (common.css keeps 36-40px controls); no overflow at 360px */
 @media (max-width: 560px) {
   .logo { width: 44px; height: 44px; }
@@ -142,8 +141,14 @@ body.setup #table { display: none; }
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
       <div id="recList"></div>
     </section>
-    <details class="panel help"><summary>게임 방법</summary>
-      <ol class="howto" id="howto"></ol>
+    <details class="panel help" id="help"><summary>게임 방법</summary>
+      <div class="howto">
+        <div class="howto-top"><b id="howtoStep">1 / 7</b></div>
+        <svg id="howtoBoard" viewBox="0 0 300 200" aria-hidden="true"></svg>
+        <div><h3 id="howtoTitle"></h3><p id="howtoText"></p><p class="howto-cap" id="howtoCap"></p></div>
+        <div class="howto-dots" id="howtoDots"></div>
+        <div class="howto-nav"><button class="btn" id="howtoPrev">이전</button><button class="btn" id="howtoPlay">멈춤</button><button class="btn primary" id="howtoNext">다음</button></div>
+      </div>
     </details>
   </aside>
 </div>
@@ -869,59 +874,156 @@ $('countSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v) return; n
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); renderSetup(); };
 $('speedSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; speed = v; store.set('speed', v); renderSetup(); };
 
-// how to play: illustrated steps (the real card symbols, a pot diagram and the hand ladder)
-function renderHowto() {
-  const cid = ([r, s]) => s * 13 + RN.indexOf(r);
-  const mini = c => `<svg viewBox="0 0 70 100" aria-hidden="true"><use href="#f${cid(c)}"/></svg>`;
-  const fig = list => `<span class="fig">${list.map(mini).join('')}</span>`;
-  const LADDER = [
-    ['로열 플러시', [['A', 0], ['K', 0], ['Q', 0], ['J', 0], ['10', 0]]],
-    ['스트레이트 플러시', [['9', 1], ['8', 1], ['7', 1], ['6', 1], ['5', 1]]],
-    ['포카드', [['7', 0], ['7', 1], ['7', 2], ['7', 3], ['K', 0]]],
-    ['풀하우스', [['K', 0], ['K', 1], ['K', 2], ['4', 0], ['4', 1]]],
-    ['플러시', [['A', 2], ['10', 2], ['7', 2], ['4', 2], ['2', 2]]],
-    ['스트레이트', [['5', 0], ['6', 1], ['7', 2], ['8', 3], ['9', 0]]],
-    ['트리플', [['9', 0], ['9', 1], ['9', 2], ['K', 3], ['4', 0]]],
-    ['투 페어', [['Q', 0], ['Q', 1], ['5', 0], ['5', 2], ['A', 3]]],
-    ['원 페어', [['8', 0], ['8', 1], ['A', 2], ['5', 3], ['3', 1]]],
-    ['하이카드', [['A', 0], ['K', 1], ['9', 2], ['7', 3], ['3', 1]]],
-  ];
-  const streets = [['개인 카드', [['A', 0], ['K', 0]]], ['플랍', [['9', 2], ['7', 3], ['2', 1]]], ['턴', [['5', 0]]], ['리버', [['K', 2]]]]
-    .map(([n, l]) => `<span class="street"><b>${n}</b>${fig(l)}</span>`).join('');
-  const ladder = LADDER.map(([n, l]) => `<div class="lad"><b>${n}</b>${fig(l)}</div>`).join('');
-  // three players all in at 100, 300, 500: the main pot is shared by all, the side pot by two, the rest comes back
-  const pots = `<svg class="pots" viewBox="0 0 260 170" role="img" aria-label="사이드 팟 예시">
-    <rect x="30" y="90" width="50" height="20" fill="#2bb3a6"/>
-    <rect x="110" y="90" width="50" height="20" fill="#2bb3a6"/><rect x="110" y="50" width="50" height="40" fill="#e0a526"/>
-    <rect x="190" y="90" width="50" height="20" fill="#2bb3a6"/><rect x="190" y="50" width="50" height="40" fill="#e0a526"/><rect x="190" y="10" width="50" height="40" fill="#8b9bb4"/>
-    <line x1="20" y1="110" x2="250" y2="110" stroke="currentColor" stroke-opacity=".4"/>
-    <text x="55" y="126" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor">A</text>
-    <text x="135" y="126" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor">B</text>
-    <text x="215" y="126" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor">C</text>
-    <text x="0" y="144" font-size="11" fill="currentColor"><tspan fill="#2bb3a6" font-weight="800">■</tspan> 메인 팟 300</text>
-    <text x="0" y="160" font-size="11" fill="currentColor"><tspan fill="#e0a526" font-weight="800">■</tspan> 사이드 팟 400</text>
-    <text x="130" y="144" font-size="11" fill="currentColor"><tspan fill="#8b9bb4" font-weight="800">■</tspan> 돌려받음 200</text></svg>`;
-  // blinds: button D, small blind SB, big blind BB (the blinds sit left of the button)
-  const blinds = `<svg viewBox="0 0 240 64" role="img" aria-label="버튼과 블라인드 자리" style="width:100%;max-width:260px;height:auto;display:block">
-    <g stroke="var(--line)" stroke-width="2" fill="var(--surface)"><circle cx="40" cy="30" r="22"/><circle cx="120" cy="30" r="22"/><circle cx="200" cy="30" r="22"/></g>
-    <g font-size="13" font-weight="800" text-anchor="middle" fill="currentColor"><text x="40" y="35">D</text><text x="120" y="35">SB 10</text><text x="200" y="35">BB 20</text></g>
-    <text x="120" y="62" font-size="10" text-anchor="middle" fill="currentColor" fill-opacity=".6">버튼 왼쪽 두 자리가 블라인드</text></svg>`;
-  const showdownFig = `<div class="fig streets"><span class="street"><b>민수 · 원 페어</b>${fig([['8', 0], ['8', 1]])}</span><span class="street"><b>나 · 투 페어 승리</b>${fig([['Q', 0], ['Q', 1], ['5', 0], ['5', 2]])}</span></div>`;
-  const steps = [
-    '<span>칩으로만 즐기는 토너먼트예요. 3~6명이 같은 칩으로 시작하고, 칩이 0이 되면 탈락해요. 마지막 한 명이 우승이에요.</span>',
-    `<div class="fig">${blinds}</div><span>판마다 <b>버튼(D)</b>이 한 자리씩 옮겨 가요. 버튼 왼쪽 두 자리가 블라인드를 내요. <b>SB</b>는 작은 블라인드, <b>BB</b>는 큰 블라인드예요. 2명이면 버튼이 SB를 내요. 정해진 판 수마다 블라인드가 한 단계 올라가요.</span>`,
-    `<div class="fig streets">${streets}</div><span>가운데 공통 카드는 플랍(3장), 턴, 리버 순서로 깔려요. 내 카드 2장과 공통 카드 5장으로 가장 높은 족보를 만들어요.</span>`,
-    `<span>위에 있을수록 강해요. 같으면 남은 카드(키커)로 겨뤄요. A-2-3-4-5는 가장 낮은 스트레이트예요.</span><div class="ladder">${ladder}</div>`,
-    '<div class="pills"><span>폴드 · 포기</span><span>체크 · 넘기기</span><span>콜 · 따라가기</span><span>레이즈 · 올리기</span><span>올인 · 칩 전부</span></div><span>차례마다 골라요. 노리밋이라 칩 안에서 얼마든 올릴 수 있어요. 레이즈는 직전 베팅이나 레이즈보다 작게 올릴 수 없어요(최소 레이즈). 올인이 그보다 작으면 이미 행동한 사람은 다시 레이즈할 수 없어요.</span>',
-    `<div class="fig">${showdownFig}</div><span><b>쇼다운</b>: 끝까지 남은 사람은 카드를 깔고 비교해요. 가장 높은 족보가 팟을 가져가요. 같으면 나눠 가지고, 남는 칩은 버튼 왼쪽부터 한 칩씩 줘요. 다른 사람이 모두 폴드하면 카드를 보이지 않고 남은 사람이 바로 이겨요.</span>`,
-    `<span>올인한 사람이 있으면 사이드 팟이 생겨요. 낸 만큼만 메인 팟을 노리고, 더 낸 칩은 남은 사람끼리 겨뤄요.</span>${pots}`,
-    '<span>AI 다섯 명은 성격이 달라요. 신중하거나, 공격적이거나, 허풍을 치기도 해요. 난이도는 쉬움·보통·어려움이에요.</span>',
-  ];
-  $('howto').innerHTML = steps.map(s => `<li>${s}</li>`).join('');
-}
+  // how to play: an animated walkthrough on a mini table (real card symbols, gold chips). Tap = one frame and pause; otherwise it loops.
+  const howto = (() => {
+    const hsvg = document.getElementById('howtoBoard'), help = document.getElementById('help');
+    const ns = 'http://www.w3.org/2000/svg';
+    const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+    const CARD = (r, s) => s * 13 + RN.indexOf(r);            // same ids as the app's card symbols
+    const at = (k, x, y, o) => ({ k, x, y, ...o });             // one drawn item; k keys it across frames so it glides
+    const NAMES = ['나', '민수', '지은', '현우'];
+    const SEAT = [[150, 140], [60, 80], [150, 30], [240, 80]];  // name tags; the chip sits 30 below its name
+    const seats = vals => SEAT.flatMap(([x, y], i) => {
+      const out = [at('n' + i, x, y, { t: NAMES[i], fs: 12 })];
+      if (vals[i] !== undefined) out.push(at('c' + i, x, y + 30, { chip: vals[i] }));
+      return out;
+    });
+    const BOARD = [40, 95, 150, 205, 260];                      // five community-card slots, y = 100
+    const hole = [at('me', 80, 170, { t: '나' }), at('h0', 130, 170, { card: ['A', 0] }), at('h1', 170, 170, { card: ['K', 0] })];
+    const flop = [at('b0', BOARD[0], 100, { card: ['9', 2] }), at('b1', BOARD[1], 100, { card: ['7', 3] }), at('b2', BOARD[2], 100, { card: ['2', 1] })];
+    const ROWS = [
+      ['원 페어', [['8', 0], ['8', 1], ['A', 2], ['5', 3], ['3', 1]]],
+      ['투 페어', [['Q', 0], ['Q', 1], ['5', 0], ['5', 2], ['A', 3]]],
+      ['트리플', [['9', 0], ['9', 1], ['9', 2], ['K', 3], ['4', 0]]],
+    ];
+    const rowsAt = n => ROWS.slice(0, n).flatMap(([name, cs], r) => {
+      const y = 40 + r * 60;
+      return [at('L' + r, 10, y, { t: name, fs: 12, anchor: 'start' }), ...cs.map(([rk, s], j) => at('r' + r + 'c' + j, 120 + j * 32, y, { card: [rk, s], sz: 30 }))];
+    });
+    const showHole = [
+      at('x0', 120, 40, { card: ['8', 0] }), at('x1', 160, 40, { card: ['8', 1] }), at('xl', 60, 40, { t: '민수' }),
+      at('y0', 120, 160, { card: ['Q', 0] }), at('y1', 160, 160, { card: ['5', 2] }), at('yl', 60, 160, { t: '나' }),
+    ];
+    const showBoard = [['Q', 1], ['5', 0], ['2', 3], ['9', 2], ['K', 1]].map((c, j) => at('bd' + j, BOARD[j], 100, { card: c }));
+    const pot = (k, x, label, sub, fill, tc) => at(k, x, 150, { box: fill, w: 84, h: 40, t: label, sub, tc });
+    const sidePlayers = [at('n0', 50, 30, { t: '나' }), at('c0', 50, 60, { chip: '100' }), at('a0', 50, 96, { t: '올인', fs: 12, col: '#9be7b0' }),
+      at('n1', 150, 30, { t: '민수' }), at('c1', 150, 60, { chip: '300' }), at('n2', 250, 30, { t: '지은' }), at('c2', 250, 60, { chip: '500' })];
+
+    const steps = [
+      { t: '목표', x: '3~6명이 칩 1,000개로 시작해요. 칩이 0이 되면 탈락하고, 마지막 한 명이 우승이에요.', f: [
+        { c: '시작: 모두 칩 1,000개', i: seats(['1,000', '1,000', '1,000', '1,000']) },
+        { c: '이긴 사람이 칩을 가져가요', i: seats(['1,300', '700', '1,000', '1,000']) },
+        { c: '칩이 0이 되면 탈락', i: [...seats(['2,000', '1,000', undefined, '1,000']), at('o', 150, 62, { t: '탈락', fs: 14, col: '#ffb3b3' })] },
+        { c: '마지막 한 명이 우승', i: [...seats(['4,000']), at('w', 150, 112, { t: '우승', fs: 16, col: '#ffd45c' }), at('g', 150, 170, { ring: [46, 46, 23] })] },
+      ] },
+      { t: '버튼과 블라인드', x: '판마다 버튼(D)이 한 자리씩 옮겨 가요. 버튼 다음 자리가 SB(작은 블라인드), 그다음 자리가 BB(큰 블라인드)를 내요. 2명이면 버튼이 SB를 내요. 블라인드는 빠르게 5판, 보통 8판, 느리게 12판마다 한 단계씩 올라가요.', f: [
+        { c: '버튼(D)이 있는 자리에서 시작', i: [...seats(['1,000', '1,000', '1,000', '1,000']), at('d', 112, 170, { d: 1 })] },
+        { c: 'SB: 버튼 다음 자리가 작은 블라인드를 내요', i: [...seats(['1,000', '990', '1,000', '1,000']), at('d', 112, 170, { d: 1 }), at('sb', 60, 143, { t: 'SB 10', fs: 11, col: '#ffd45c' })] },
+        { c: 'BB: 그다음 자리가 큰 블라인드를 내요', i: [...seats(['1,000', '990', '980', '1,000']), at('d', 112, 170, { d: 1 }), at('sb', 60, 143, { t: 'SB 10', fs: 11, col: '#ffd45c' }), at('bb', 150, 96, { t: 'BB 20', fs: 11, col: '#ffd45c' })] },
+      ] },
+      { t: '카드와 공통 카드', x: '가운데 공통 카드는 플랍(3장), 턴, 리버 순서로 깔려요. 내 카드 2장과 공통 카드 5장, 모두 7장 중에서 가장 높은 5장 조합으로 족보를 만들어요.', f: [
+        { c: '내 카드 두 장을 받아요', i: hole },
+        { c: '플랍: 공통 카드 세 장이 깔려요', i: [...hole, ...flop] },
+        { c: '턴과 리버: 한 장씩 더 깔려요', i: [...hole, ...flop, at('b3', BOARD[3], 100, { card: ['5', 0] }), at('b4', BOARD[4], 100, { card: ['K', 2] })] },
+      ] },
+      { t: '베팅과 레이즈', x: '차례마다 폴드, 체크, 콜, 레이즈, 올인 중 하나를 골라요. 체크는 낼 칩이 없을 때만 할 수 있어요. 레이즈는 직전 레이즈 폭 이상 올려야 해요(처음엔 빅 블라인드 폭). 칩이 모자라면 올인이에요.', f: [
+        { c: '폴드, 체크, 콜, 레이즈, 올인 중 하나', i: ['폴드', '체크', '콜', '레이즈', '올인'].map((t, j) => at('p' + j, BOARD[j], 100, { box: '#f4f5f7', w: 54, h: 26, t, tc: '#1d2029' })) },
+        { c: '민수가 60으로 레이즈 (40 올림)', i: [at('n1', 60, 70, { t: '민수', fs: 12 }), at('c1', 60, 100, { chip: '60' }), at('g1', 60, 100, { ring: [46, 46, 23] }), at('n3', 240, 70, { t: '현우', fs: 12 }), at('c3', 240, 100, { chip: '20' })] },
+        { c: '80은 안 돼요. 다음 레이즈는 최소 100부터', i: [at('n1', 60, 70, { t: '민수', fs: 12 }), at('c1', 60, 100, { chip: '60' }), at('n3', 240, 70, { t: '현우', fs: 12 }), at('c3', 240, 100, { chip: '20' }), at('n2', 150, 14, { t: '지은', fs: 12 }), at('c2', 150, 40, { chip: '80', bad: 1 }), at('m1', 150, 118, { t: '최소', fs: 13, col: '#ffd45c' }), at('m2', 150, 136, { t: '100', fs: 16, col: '#ffd45c' })] },
+      ] },
+      { t: '족보 순서', x: '족보 순서: 하이카드 < 원 페어 < 투 페어 < 트리플 < 스트레이트 < 플러시 < 풀하우스 < 포카드 < 스트레이트 플러시. 같으면 남은 카드(키커)로 겨뤄요. A-2-3-4-5는 가장 낮은 스트레이트예요.', f: [
+        { c: '원 페어: 같은 숫자 두 장', i: rowsAt(1) },
+        { c: '투 페어: 같은 숫자 두 쌍, 더 강해요', i: rowsAt(2) },
+        { c: '트리플: 같은 숫자 세 장, 더 강해요', i: rowsAt(3) },
+      ] },
+      { t: '쇼다운', x: '끝까지 남은 사람들은 카드를 공개하고 비교해요. 가장 높은 족보가 팟을 가져가요. 같으면 나눠 가지고, 남는 칩은 버튼 다음 자리부터 한 칩씩 줘요. 다른 사람이 모두 폴드하면 카드를 보이지 않고 남은 사람이 바로 이겨요.', f: [
+        { c: '끝까지 남은 사람끼리 카드를 공개', i: showHole },
+        { c: '공통 카드 다섯 장과 합쳐서 족보 확인', i: [...showHole, ...showBoard] },
+        { c: '더 높은 족보가 팟을 가져가요', i: [...showHole, ...showBoard, at('xt', 245, 40, { t: '원 페어', fs: 12, col: '#cfd6e4' }), at('yt', 245, 160, { t: '투 페어', fs: 12, col: '#ffd45c' }), at('yr', 140, 160, { ring: [92, 66, 10] })] },
+      ] },
+      { t: '사이드 팟', x: '올인한 사람이 있으면 사이드 팟이 생겨요. 올인한 사람은 자기가 낸 만큼만 메인 팟을 노리고, 더 낸 칩은 남은 사람끼리 따로 겨뤄요.', f: [
+        { c: '나 100 올인, 민수 300, 지은 500', i: sidePlayers },
+        { c: '메인 팟: 세 명이 100씩 노려요', i: [...sidePlayers, pot('pm', 60, '메인 팟', '300', '#e0a526', '#1d2029')] },
+        { c: '사이드 팟: 민수와 지은이 겨뤄요', i: [...sidePlayers, pot('pm', 60, '메인 팟', '300', '#e0a526', '#1d2029'), pot('ps', 150, '사이드 팟', '400', '#2bb3a6', '#fff')] },
+        { c: '남은 200은 지은만 가져갈 수 있어요', i: [...sidePlayers, pot('pm', 60, '메인 팟', '300', '#e0a526', '#1d2029'), pot('ps', 150, '사이드 팟', '400', '#2bb3a6', '#fff'), pot('pr', 240, '지은 몫', '200', '#8b9bb4', '#fff')] },
+      ] },
+    ];
+
+    // one drawn item: cards are the app's own symbols; chips are gold; boxes carry a label and an optional amount
+    function build(g, it) {
+      const sz = it.sz || 40, h = sz * 1.43;
+      if (it.card) el('use', { href: '#f' + CARD(it.card[0], it.card[1]), x: -sz / 2, y: -h / 2, width: sz, height: h }, g);
+      if (it.chip) {
+        const a = { r: 19, fill: '#e0a526', stroke: it.bad ? '#ff6b6b' : '#fff', 'stroke-width': it.bad ? 3 : 2 };
+        if (!it.bad) a['stroke-dasharray'] = '4 3';
+        el('circle', a, g);
+        el('text', { y: 4, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 800, fill: '#1d2029' }, g).textContent = it.chip;
+      }
+      if (it.d) {
+        el('circle', { r: 14, fill: '#fff', stroke: '#1d2029', 'stroke-width': 1.5 }, g);
+        el('text', { y: 4.5, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 800, fill: '#1d2029' }, g).textContent = 'D';
+      }
+      if (it.box) {
+        el('rect', { x: -it.w / 2, y: -it.h / 2, width: it.w, height: it.h, rx: 8, fill: it.box }, g);
+        const tc = it.tc || '#fff';
+        el('text', { y: it.sub ? -2 : 4, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 800, fill: tc }, g).textContent = it.t;
+        if (it.sub) el('text', { y: 15, 'text-anchor': 'middle', 'font-size': 14, 'font-weight': 800, fill: tc }, g).textContent = it.sub;
+      } else if (it.t) {
+        el('text', { y: (it.fs || 13) * 0.35, 'text-anchor': it.anchor || 'middle', 'font-size': it.fs || 13, 'font-weight': 800, fill: it.col || '#fff' }, g).textContent = it.t;
+      }
+      if (it.ring) el('rect', { x: -it.ring[0] / 2, y: -it.ring[1] / 2, width: it.ring[0], height: it.ring[1], rx: it.ring[2], fill: 'none', stroke: '#ffd45c', 'stroke-width': 3 }, g);
+    }
+
+    let si = 0, fi = 0, timer = null, playing = true, prev = {};
+    const dots = document.getElementById('howtoDots');
+    steps.forEach(() => dots.appendChild(document.createElement('i')));
+
+    // draw the current frame; items seen in the previous frame start where they were and glide to their new spot
+    function draw(glide) {
+      const fr = steps[si].f[fi], now = {}, gs = [];
+      document.getElementById('howtoCap').textContent = fr.c || '';
+      hsvg.textContent = '';
+      for (const it of fr.i) {
+        const from = glide && prev[it.k] ? prev[it.k] : [it.x, it.y];
+        now[it.k] = [it.x, it.y];
+        const g = el('g', { class: 'hg' + (glide && !prev[it.k] ? ' hnew' : '') });
+        g.style.transform = `translate(${from[0]}px,${from[1]}px)`;
+        build(g, it);
+        gs.push([g, it]);
+      }
+      hsvg.getBoundingClientRect();                              // commit the start positions, then glide
+      for (const [g, it] of gs) g.style.transform = `translate(${it.x}px,${it.y}px)`;
+      prev = now;
+    }
+    function show() {
+      const st = steps[si];
+      document.getElementById('howtoStep').textContent = `${si + 1} / ${steps.length}`;
+      document.getElementById('howtoTitle').textContent = st.t;
+      document.getElementById('howtoText').textContent = st.x;
+      [...dots.children].forEach((d, i) => d.classList.toggle('on', i === si));
+      document.getElementById('howtoPrev').disabled = si === 0;
+      document.getElementById('howtoNext').textContent = si === steps.length - 1 ? '시작하기' : '다음';
+      fi = 0; prev = {}; draw(false); arm();
+    }
+    function go() { fi = (fi + 1) % steps[si].f.length; draw(fi > 0); }
+    function arm() {
+      clearInterval(timer); timer = null;
+      if (playing) timer = setInterval(go, 1600);
+      document.getElementById('howtoPlay').textContent = playing ? '멈춤' : '재생';
+    }
+    document.getElementById('howtoPlay').addEventListener('click', () => { playing = !playing; arm(); });
+    // a tap on the mini board steps one frame and pauses, so each frame can be read
+    hsvg.addEventListener('click', () => { playing = false; go(); arm(); });
+    // the animation runs only while the 게임 방법 panel is open
+    help.addEventListener('toggle', () => {
+      if (help.open) { si = 0; show(); return; }
+      clearInterval(timer); timer = null;
+    });
+    document.getElementById('howtoPrev').addEventListener('click', () => { if (si > 0) { si--; show(); } });
+    document.getElementById('howtoNext').addEventListener('click', () => { if (si < steps.length - 1) { si++; show(); } else help.open = false; });
+  })();
 
 buildDefs();
-renderHowto();
 renderSetup();
 renderRecords();
 // language switch (the shell adds none to game pages)
