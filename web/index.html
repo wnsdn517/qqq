@@ -351,6 +351,16 @@ a.card.holding { transform: scale(.96); transition: transform .5s cubic-bezier(.
 .search { flex: 1 1 280px; max-width: none; height: 48px; padding-right: 6px; }
 .search .dice { flex: none; width: 36px; height: 36px; margin-left: 4px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer; color: var(--p1); background: color-mix(in srgb, var(--p1) 14%, transparent); transition: transform .2s var(--ease-out), background .15s; }
 .search .dice:hover { background: color-mix(in srgb, var(--p1) 24%, transparent); }
+.search .hw-btn { margin-left: 0; }
+.hw-pad { margin: 8px 0 0; padding: 10px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); }
+.hw-pad canvas { width: 100%; height: 170px; display: block; border-radius: 12px; background: var(--surface-2); touch-action: none; cursor: crosshair; }
+.hw-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; color: var(--dim); font-size: 13px; }
+.hw-clear { border: 0; background: transparent; color: var(--p1); font: inherit; font-weight: 700; cursor: pointer; padding: 4px 6px; }
+.hw-cands { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.hw-cands button { min-width: 44px; min-height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font: inherit; font-size: 18px; font-weight: 700; cursor: pointer; }
+.hw-cands button:hover { border-color: var(--p1); }
+body { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+input, textarea { -webkit-user-select: text; user-select: text; }
 .search .dice:hover svg { animation: dice 0.6s ease-in-out; }
 .search .dice:active { transform: scale(.9) rotate(20deg); }
 .bento { grid-template-columns: 1fr; }
@@ -425,8 +435,9 @@ footer { margin: 44px 0 96px; padding-top: 22px; border-top: 1px solid var(--lin
     </a>
   </section>
   <div class="toolbar">
-    <label class="search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" placeholder="게임 검색" aria-label="게임 검색" autocomplete="off" enterkeyhint="search"><button type="button" class="dice" id="playRandom" title="아무거나 한 판" aria-label="무작위 게임 시작"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1" fill="currentColor"/></svg></button></label>
+    <label class="search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" placeholder="게임 검색" aria-label="게임 검색" autocomplete="off" enterkeyhint="search"><button type="button" class="dice hw-btn" id="hwBtn" title="손글씨로 검색" aria-label="손글씨로 검색" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button><button type="button" class="dice" id="playRandom" title="아무거나 한 판" aria-label="무작위 게임 시작"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1" fill="currentColor"/></svg></button></label>
     <div class="chips" id="chips" role="group" aria-label="분류"></div>
+    <div class="hw-pad" id="hwPad" hidden><canvas id="hwCanvas" aria-label="손글씨 입력 칸"></canvas><div class="hw-bar"><span id="hwNote">글자를 한 자씩 또는 자음·모음만 써도 돼요</span><button type="button" class="hw-clear" id="hwClear">지우기</button></div><div class="hw-cands" id="hwCands"></div></div>
   </div>
   <section class="games" id="games">
     <div class="home-section-head"><h2>게임</h2><span id="gameCount"></span></div>
@@ -839,11 +850,24 @@ I18n.picker(document.getElementById("langBtn"));
   const chips = document.getElementById('chips');
   chips.innerHTML = [['all', '전체'], ...GENRES.map(g => [g[0], g[1]])].map(([k, t]) => `<button type="button" class="chip" data-k="${k}" aria-pressed="${k === 'all'}">${t}</button>`).join('')
     + '<i class="chip-sep" aria-hidden="true"></i><button type="button" class="chip tog" data-t="online" aria-pressed="false">온라인</button><button type="button" class="chip tog" data-t="group" aria-pressed="false">3인 이상</button>';
+  // Hangul search by jamo: '오' finds 오목, 'ㅇ' or 'ㅇㅁ' (초성) finds 오목, and a half-typed syllable also matches
+  const CHO = ['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
+  const JUNG = ['ㅏ','ㅐ','ㅑ','ㅒ','ㅓ','ㅔ','ㅕ','ㅖ','ㅗ','ㅘ','ㅙ','ㅚ','ㅛ','ㅜ','ㅝ','ㅞ','ㅟ','ㅠ','ㅡ','ㅢ','ㅣ'];
+  const JONG = ['','ㄱ','ㄲ','ㄳ','ㄴ','ㄵ','ㄶ','ㄷ','ㄹ','ㄺ','ㄻ','ㄼ','ㄽ','ㄾ','ㄿ','ㅀ','ㅁ','ㅂ','ㅄ','ㅅ','ㅆ','ㅇ','ㅈ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
+  const syl = ch => { const k = ch.charCodeAt(0) - 0xAC00; return k >= 0 && k < 11172 ? k : -1; };
+  const jamo = s => { let o = ''; for (const ch of s.normalize('NFC').toLowerCase()) { const k = syl(ch); o += k >= 0 ? CHO[(k / 588) | 0] + JUNG[((k % 588) / 28) | 0] + JONG[k % 28] : ch; } return o; };
+  const cho = s => { let o = ''; for (const ch of s.toLowerCase()) { const k = syl(ch); o += k >= 0 ? CHO[(k / 588) | 0] : ch; } return o; };
+  const matchQ = (text, n) => {
+    const t = text.toLowerCase();
+    if (!n || t.includes(n)) return true;
+    if (/^[ㄱ-ㅎ]+$/.test(n)) return cho(t).includes(n);
+    return jamo(t).includes(jamo(n));
+  };
   const apply = () => {
     const n = q.trim().toLowerCase();
     for (const c of document.querySelectorAll('#games a.card')) {
       const m = c._m;
-      c.hidden = !((cat === 'all' || m.genre === cat) && (!onlineOnly || m.online) && (!groupOnly || /[3-9]|여럿/.test(m.players)) && (!n || nameOf(c).toLowerCase().includes(n) || c.title.toLowerCase().includes(n) || m.genreName.includes(n)));
+      c.hidden = !((cat === 'all' || m.genre === cat) && (!onlineOnly || m.online) && (!groupOnly || /[3-9]|여럿/.test(m.players)) && (!n || matchQ(nameOf(c), n) || c.title.toLowerCase().includes(n) || m.genreName.includes(n)));
     }
     let any = false;
     const filtering = cat !== 'all' || onlineOnly || groupOnly || !!n;
@@ -857,6 +881,65 @@ I18n.picker(document.getElementById("langBtn"));
     apply();
   };
   document.getElementById('q').oninput = e => { q = e.target.value; apply(); };
+  // 손글씨: write a syllable or a jamo on the pad; the recognizer's candidates become search text (tap one)
+  const hwBtn = document.getElementById('hwBtn'), hwPad = document.getElementById('hwPad'), hwCv = document.getElementById('hwCanvas');
+  const hwCtx = hwCv.getContext('2d'), hwCands = document.getElementById('hwCands'), hwNote = document.getElementById('hwNote');
+  let hwStrokes = [], hwCur = null, hwT0 = 0, hwTimer = null;
+  const hwSize = () => {
+    const r = hwCv.getBoundingClientRect(), d = devicePixelRatio || 1;
+    hwCv.width = Math.round(r.width * d); hwCv.height = Math.round(r.height * d);
+    hwCtx.setTransform(d, 0, 0, d, 0, 0); hwCtx.lineWidth = 6; hwCtx.lineCap = 'round'; hwCtx.lineJoin = 'round';
+    hwCtx.strokeStyle = getComputedStyle(hwCv).color; hwRedraw();
+  };
+  const hwRedraw = () => {
+    hwCtx.clearRect(0, 0, hwCv.clientWidth, hwCv.clientHeight);
+    for (const s of hwStrokes) { hwCtx.beginPath(); s.x.forEach((x, i) => i ? hwCtx.lineTo(x, s.y[i]) : hwCtx.moveTo(x, s.y[i])); hwCtx.stroke(); }
+  };
+  const hwPoint = e => { const r = hwCv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  hwCv.addEventListener('pointerdown', e => {
+    e.preventDefault(); hwCv.setPointerCapture(e.pointerId); clearTimeout(hwTimer);
+    const [x, y] = hwPoint(e); hwCur = { x: [x], y: [y], t: [0] }; hwStrokes.push(hwCur);
+    if (!hwT0) hwT0 = performance.now(); hwCur.t[0] = Math.round(performance.now() - hwT0);
+    hwCtx.beginPath(); hwCtx.moveTo(x, y); hwCtx.lineTo(x + .1, y + .1); hwCtx.stroke();
+  });
+  hwCv.addEventListener('pointermove', e => {
+    if (!hwCur) return;
+    const [x, y] = hwPoint(e), px = hwCur.x.at(-1), py = hwCur.y.at(-1);
+    hwCur.x.push(x); hwCur.y.push(y); hwCur.t.push(Math.round(performance.now() - hwT0));
+    hwCtx.beginPath(); hwCtx.moveTo(px, py); hwCtx.lineTo(x, y); hwCtx.stroke();
+  });
+  const hwEnd = () => { if (!hwCur) return; hwCur = null; clearTimeout(hwTimer); hwTimer = setTimeout(hwRecognize, 700); };
+  hwCv.addEventListener('pointerup', hwEnd); hwCv.addEventListener('pointercancel', hwEnd);
+  const hwShow = list => {
+    hwCands.innerHTML = '';
+    for (const w of list.slice(0, 8)) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = w;
+      b.onclick = () => { const inp = document.getElementById('q'); inp.value = w; q = w; apply(); hwPad.hidden = true; hwBtn.setAttribute('aria-expanded', 'false'); };
+      hwCands.append(b);
+    }
+  };
+  // the recognizer gets only the strokes of this pad (no names, no account data)
+  async function hwRecognize() {
+    if (!hwStrokes.length) return;
+    hwNote.textContent = '인식하는 중…';
+    const body = { app: 'demopage', itc: 'ko-t-i0-handwrit', pre_context: '', max_completions: 0, max_num_results: 10,
+      requests: [{ writing_guide: { writing_area_width: Math.round(hwCv.clientWidth), writing_area_height: Math.round(hwCv.clientHeight) },
+        ink: hwStrokes.map(s => [s.x, s.y, s.t]), pre_context: '' }] };
+    try {
+      const res = await fetch('https://inputtools.google.com/request?ime=handwriting&app=demopage&dt=ia', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const d = await res.json();
+      const list = d[0] === 'SUCCESS' ? (d[1][0][1] || []) : [];
+      hwShow(list);
+      hwNote.textContent = list.length ? '후보를 누르면 검색해요' : '알아보지 못했어요. 다시 써 보세요';
+    } catch {
+      hwCands.innerHTML = ''; hwNote.textContent = '인식할 수 없어요(연결 확인). 직접 입력해도 돼요';
+    }
+  }
+  hwBtn.onclick = () => {
+    hwPad.hidden = !hwPad.hidden; hwBtn.setAttribute('aria-expanded', String(!hwPad.hidden));
+    if (!hwPad.hidden) { hwSize(); hwNote.textContent = '글자를 한 자씩 또는 자음·모음만 써도 돼요'; }
+  };
+  document.getElementById('hwClear').onclick = () => { hwStrokes = []; hwT0 = 0; hwCands.innerHTML = ''; hwRedraw(); hwNote.textContent = '글자를 한 자씩 또는 자음·모음만 써도 돼요'; };
   // sheet: replay a card's icon motion inside the dialog (copies the hover-only rules under .sheet-art.play)
   const sheet = document.getElementById('sheet'), art = document.getElementById('shArt');
   const addPlayRules = () => {

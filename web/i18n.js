@@ -17,8 +17,10 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
   // list and stays open; a tap on a language chooses it. The list uses the page's own colours (common.css variables),
   // grows out of the button, and its rows fan in one after another.
   const PICK_CSS = `
-#langMenu{position:fixed;z-index:9999;min-width:200px;padding:6px;border-radius:var(--r-lg,16px);background:color-mix(in srgb,var(--surface) 90%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);border:1px solid var(--line);box-shadow:0 18px 40px -14px rgb(0 0 0 / .45);color:var(--ink);font:600 15px/1.2 system-ui,-apple-system,sans-serif;transform-origin:top right;animation:lmOpen .28s cubic-bezier(.2,.9,.25,1.12) backwards}
+#langMenu{position:fixed;z-index:9999;min-width:200px;padding:6px;border-radius:var(--r-lg,16px);transform-origin:0 0;background:color-mix(in srgb,var(--surface) 90%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);border:1px solid var(--line);box-shadow:0 18px 40px -14px rgb(0 0 0 / .45);color:var(--ink);font:600 15px/1.2 system-ui,-apple-system,sans-serif;}
 #langMenu.out{animation:lmClose .16s ease-in forwards}
+#langMenu.drag button{transition:none}
+[data-lang-anchor]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:none}
 #langMenu button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:0 12px;border:0;border-radius:calc(var(--r-lg,16px) - 6px);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background .14s,transform .14s;animation:lmRow .34s cubic-bezier(.2,.9,.25,1) backwards;animation-delay:calc(var(--i,0) * 24ms + 40ms)}
 #langMenu button.hot{background:var(--p1-soft);transform:scale(1.025)}
 #langMenu button:focus-visible{outline:2px solid var(--p1);outline-offset:-2px}
@@ -53,21 +55,33 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
       box.appendChild(b);
     });
     document.body.appendChild(box);
-    const r = anchor.getBoundingClientRect(), w = box.offsetWidth;
-    box.style.top = Math.round(r.bottom + 8) + 'px';
-    box.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)) + 'px';
+    const r = anchor.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight;
+    const top = Math.round(r.bottom + 8), left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w));
+    box.style.top = top + 'px';
+    box.style.left = left + 'px';
+    // the globe grows into the list: the panel starts as the button's box and expands to its place
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const sx = r.width / w, sy = r.height / h, dx = r.left - left, dy = r.top - top;
+      box.animate([
+        { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, borderRadius: `${r.height / 2}px`, opacity: .6 },
+        { transform: 'none', borderRadius: '16px', opacity: 1 },
+      ], { duration: 280, easing: 'cubic-bezier(.2,.9,.25,1.05)' });
+    }
   }
   function armPicker() {
     if (pickerReady) return; pickerReady = true;
     addEventListener('pointermove', e => { if (pressed) { if (Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) > 6) pressed.moved = true; hot(rowAt(e.clientX, e.clientY)); } }, { passive: true });
-    addEventListener('pointerup', e => {
+    const release = e => {
       if (!pressed) return;
       const p = pressed; pressed = null;
+      menuBox()?.classList.remove('drag');
       const b = rowAt(e.clientX, e.clientY);
       if (b) { set(b.dataset.lang); return; }          // released on a language: choose it
       if (p.opened && !p.moved) return;                // a plain tap on the globe: keep the list open
       closeMenu();                                     // released elsewhere: close
-    });
+    };
+    addEventListener('pointerup', release);
+    addEventListener('pointercancel', release);        // the browser took the touch (e.g. long-press): same as a release
     addEventListener('pointerdown', e => {
       const row = menuBox() && e.target.closest('#langMenu button');
       if (row) { pressed = { x: e.clientX, y: e.clientY, moved: false, opened: false }; return; }   // a tap on a language: choose on release
@@ -79,10 +93,14 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
   const picker = anchor => {
     armPicker();
     anchor.dataset.langAnchor = '';
+    // no long-press menu or text selection on the button; touch drags stay with the button (pointer capture)
+    anchor.addEventListener('contextmenu', e => e.preventDefault());
     anchor.addEventListener('pointerdown', e => {
       if (e.button !== 0) return;
       if (menuBox()) { closeMenu(); return; }
+      try { anchor.setPointerCapture(e.pointerId); } catch {}
       openMenu(anchor);
+      menuBox()?.classList.add('drag');
       pressed = { x: e.clientX, y: e.clientY, moved: false, opened: true };
     });
     anchor.addEventListener('click', e => { if (e.detail === 0) { if (menuBox()) closeMenu(); else openMenu(anchor); } });   // keyboard
