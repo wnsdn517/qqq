@@ -138,9 +138,8 @@
 .qchat-note{min-height:0;font-size:12px;color:var(--p2,#c2410c);text-align:center}
 .qchat-note:empty{display:none}
 /* typing: the panel fills the visible area above the on-screen keyboard, input at the bottom */
-.qchat.kb{position:fixed;left:0;right:0;top:0;width:100%;height:100dvh;z-index:1000;border-radius:0;border:0;background:var(--surface,#fff)}
-.qchat.kb .qchat-body{flex:1;min-height:0;padding:0 12px 12px}
-.qchat.kb .qchat-list{flex:1;min-height:0;max-height:none}`;
+.qchat.kb{position:fixed;left:0;right:0;bottom:0;top:auto;width:100%;max-height:60dvh;z-index:1000;border-radius:12px 12px 0 0;box-shadow:0 -6px 24px rgba(0,0,0,.18)}
+.qchat.kb .qchat-list{max-height:none}`;
 
   // same-site links in a line become tappable (room invites); anything else stays plain text
   function fill(el, x) {
@@ -192,14 +191,14 @@
     const vv = typeof window !== 'undefined' ? window.visualViewport : null;
     // the keyboard counts as shown once the visible height drops; when it closes again the panel goes back to its popup size
     let kbUp = false;
-    const leave = () => { kbUp = false; el.classList.remove('kb'); el.style.height = ''; el.style.top = ''; };
+    const leave = () => { kbUp = false; el.classList.remove('kb'); el.style.bottom = ''; };
     const fit = () => {
       if (!el.classList.contains('kb')) return;
       const h = vv ? vv.height : innerHeight;
       if (vv && h < innerHeight * 0.8) kbUp = true;
       if (kbUp && vv && h >= innerHeight * 0.95) { leave(); input.blur(); return; }
-      el.style.height = h + 'px';
-      el.style.top = (vv ? vv.offsetTop : 0) + 'px';
+      // lift the panel above the keyboard; it keeps its own size instead of covering the screen
+      el.style.bottom = (vv ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0) + 'px';
       listEl.scrollTop = listEl.scrollHeight;
     };
     input.addEventListener('focus', () => { kbUp = false; el.classList.add('kb'); fit(); });
