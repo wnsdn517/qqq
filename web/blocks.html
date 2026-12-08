@@ -46,7 +46,7 @@
 /* move record under the board, like the quoridor 수 기록: one scrolling row, newest move kept in view */
 .bk-mstrip { min-width: 0; }
 .bk-mstrip[hidden] { display: none; }
-.bk-mstrip .moves-list { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; padding: 2px 0 4px; list-style: none; margin: 0; }
+.bk-mstrip .moves-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 92px; overflow-y: auto; scrollbar-width: thin; padding: 2px 0 4px; list-style: none; margin: 0; }
 .bk-mstrip .moves-list li { display: flex; align-items: center; gap: 4px; flex: none; min-height: 0; border: 0; }
 .bk-mstrip .moves-list li + li { border-top: 0; }
 .bk-mstrip .moves-list .mv { min-height: 28px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
@@ -1176,11 +1176,13 @@ function shapeSvg(id, color, unit) {
   svg.setAttribute('viewBox', `0 0 ${w * u} ${h * u}`);
   svg.setAttribute('width', w * u); svg.setAttribute('height', h * u);
   svg.setAttribute('aria-hidden', 'true');
-  // one path for the whole piece: touching cells fill as a single shape, with no seams or loose squares
-  const d = cs.map(([r, c]) => `M${c * u} ${r * u}h${u}v${u}h${-u}z`).join('');
-  const pa = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  pa.setAttribute('d', d); pa.setAttribute('fill', color);
-  svg.appendChild(pa);
+  for (const [r, c] of cs) {
+    const rc = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    rc.setAttribute('x', c * u + 1); rc.setAttribute('y', r * u + 1);
+    rc.setAttribute('width', u - 2); rc.setAttribute('height', u - 2); rc.setAttribute('rx', 2);
+    rc.setAttribute('fill', color);
+    svg.appendChild(rc);
+  }
   return svg;
 }
 // every piece of player p, grouped by size; used pieces are greyed. interactive: tap selects (tray only)
