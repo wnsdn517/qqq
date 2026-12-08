@@ -403,9 +403,9 @@ const capMs = gain => { const k = Math.min(gain, 14); return CAP_FLY + capStagge
 const sweepMs = w => (w ? (w - 1) * sweepStagger(w) + SWEEP_FLY : 0);
 // the hand hovers just outside the target pit's rim, toward the middle row; stores: near the top
 function handPos(s) {
-  if (s === 6) return [754, 100];
-  if (s === 13) return [46, 100];
-  return s <= 5 ? [PX(s), 142] : [PX(12 - s), 158];
+  if (s === 6) return vpt(754, 100);
+  if (s === 13) return vpt(46, 100);
+  return s <= 5 ? vpt(PX(s), 142) : vpt(PX(12 - s), 158);
 }
 function ensureHand() {
   if (handEl) return handEl;
@@ -647,11 +647,14 @@ const fxLayer = document.createElementNS(NS, 'g');   // sowing hand, flying seed
 fxLayer.setAttribute('class', 'fx'); svg.appendChild(fxLayer);
 function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); else svg.insertBefore(e, fxLayer); return e; }
 const PX = i => 150 + 102 * i;   // column centre of South pit i (North pit 12-i sits above it)
+// hot-seat: when North is to move the board turns 180° so North's pits are at the bottom (an involution, so it also maps back)
+const mFlip = () => mode === 'local' && turn === -1;
+const vpt = (x, y) => (mFlip() ? [800 - x, 300 - y] : [x, y]);
 function pitXY(s) {
-  if (s <= 5) return [PX(s), 200];
-  if (s === 6) return [754, 150];
-  if (s === 13) return [46, 150];
-  return [PX(12 - s), 100];
+  if (s <= 5) return vpt(PX(s), 200);
+  if (s === 6) return vpt(754, 150);
+  if (s === 13) return vpt(46, 150);
+  return vpt(PX(12 - s), 100);
 }
 const STONE_COLORS = ['#e9c46a', '#e76f51', '#2a9d8f', '#f4f1de', '#8e7dbe'];
 const rnd01 = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
@@ -696,7 +699,7 @@ function renderMoves() {
   $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}수`;
   MoveList.render($('moveList'), moveEntries(list), e => e, cur, showAt);
 }
-function seatColors() { const bot = mode === 'local' ? 1 : humanColor; return { bot, top: -bot }; }
+function seatColors() { const bot = mode === 'local' ? (mFlip() ? -1 : 1) : humanColor; return { bot, top: -bot }; }
 function updateBars() {
   const { bot, top } = seatColors();
   const fin = over && !view;   // while reviewing, the bars show the reviewed position, not the result
@@ -748,7 +751,8 @@ function addBtn(parent, label, fn, primary) { const b = document.createElement('
 
 // ---------- input ----------
 // map a viewBox point to a pit on the side to move (stores and the other side are not clickable)
-function pitAt(x, y) {
+function pitAt(x0, y0) {
+  const [x, y] = vpt(x0, y0);
   const i = Math.round((x - PX(0)) / 102);
   if (i < 0 || i > 5 || Math.abs(x - PX(i)) > 51) return -1;
   const side = y > 150 ? 1 : -1;

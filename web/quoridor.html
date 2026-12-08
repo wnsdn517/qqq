@@ -1006,7 +1006,7 @@ body.recording #status { order: 2; }
 
   const aiSeat = () => 1 - mySeat;
   const colorName = c => (c === 0 ? '파랑' : '빨강');
-  const homeSeat = () => mode === 'local' ? 0 : (mySeat === 1 ? 1 : 0);   // the seat drawn at the bottom
+  const homeSeat = () => mode === 'local' ? mySeat : (mySeat === 1 ? 1 : 0);   // the seat drawn at the bottom (hot-seat: the side to move)
   const seatColor = seat => seat === homeSeat() ? 'var(--p1)' : 'var(--p2)';
   const resultWinner = () => winner(state);
   function wallKey(r,c,o){ return r+','+c+','+o; }
@@ -1015,7 +1015,9 @@ body.recording #status { order: 2; }
     return mode === 'ai' || mode === 'local' || (mode === 'online' && onlineOn());
   }
   function refreshLegalWalls(){
-    if(mode === 'local') mySeat = state.turn;   // the board is passed to whoever moves next
+    if(mode === 'local' && mySeat !== state.turn){   // the board turns to whoever moves next (the rotate button overrides for one turn)
+      mySeat = state.turn; userFlipped = false; applyRotation();
+    }
     legalWallSet = new Set();
     if(isMyTurn()) for(const w of legalWallMoves(state, mySeat)) legalWallSet.add(wallKey(w.r, w.c, w.o));
   }
