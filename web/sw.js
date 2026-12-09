@@ -1,12 +1,26 @@
 // Offline support: every page is cached the first time it loads and served
 // from the cache when the network is gone. Online, the network always wins
 // (so new versions show up right away); a slow network falls back after 4 s.
-const CACHE = 'qqq-v172';
-const PAGES = ['./', ...'chess go pente utictac pig mastermind ginrummy abalone dodgem pentago halma baghchal quoridor reversi gomoku amazons hex connect6 ataxx boxes loa mancala tablut breakthrough morris checkers konane domineering clobber fourrow marble liars yacht bluff hearts daifugo onecard oldmaid sevens blackjack holdem liar yut seabattle janggi backgammon shards quarto mirrors rings bloom letters swordcards davinci tower traits blocks'.split(' ').map(g => './' + g + '/'), './manifest.webmanifest', './icon.svg', './help.js', './inapp.js', './online.js', './ol-pop.js', './mpoker.js', './ctable.js', './ctable-ui.js', './onecard-online.js', './chat.js', './lobby.js', './fx.js', './common.css', './records.js', './quoridor-ai.wasm.js', './i18n.js', './en.json', './hearts.en.json', './daifugo.en.json', './onecard.en.json', './oldmaid.en.json', './sevens.en.json', './blackjack.en.json', './holdem.en.json', './liar.en.json', './yut.en.json', './seabattle.en.json', './janggi.en.json', './backgammon.en.json', './shards.en.json', './mirrors.en.json', './traits.en.json', './blocks.en.json', './rings.en.json', './bloom.en.json', './letters.en.json', './swordcards.en.json', './davinci.en.json', './tower.en.json', './quarto.en.json', './chess-pieces/dgra-sheet.svg'];
+const CACHE = 'qqq-v173';
+// Everything a game needs offline, precached on install. tools/sw-files.test.mjs checks that every
+// file in web/ is listed here (add new pages, scripts and dictionaries).
+const GAMES = 'abalone amazons ataxx backgammon baghchal blackjack blocks bloom bluff boxes breakthrough checkers chess clobber connect6 daifugo davinci dodgem domineering fourrow ginrummy go gomoku halma hearts hex holdem janggi konane letters liar liars loa mancala marble mastermind mirrors morris oldmaid onecard pentago pente pig quarto quoridor reversi rings seabattle sevens shards stats-overview swordcards tablut tower traits utictac yacht yut'.split(' ');
+const ASSETS = 'ai-kit.js chat.js common.css ctable-ui.js ctable.js fx.js help.js i18n.js icon.svg inapp.js lobby.js manifest.webmanifest mpoker.js ol-pop.js onecard-online.js online.js quoridor-ai.wasm.js records.js stats.js'.split(' ');
+// dictionaries <name>.<lang>.json; ko is the source text, en the fallback of every other language (always cached);
+// another language's set is cached when a page asks for it (i18n.js, message {lang})
+const DICTS = 'connect6 abalone amazons ataxx backgammon baghchal blackjack blocks bloom bluff boxes breakthrough checkers chess clobber daifugo davinci dodgem domineering fourrow ginrummy go gomoku halma hearts hex holdem index janggi konane letters liar liars loa mancala marble mastermind mirrors morris oldmaid onecard pentago pente pig quarto quoridor reversi rings seabattle sevens shards stats-overview swordcards tablut tower traits utictac yacht yut'.split(' ');
+const LANGS = ['en', 'ja', 'zh', 'es', 'fr', 'de', 'pt'];
+const dictFiles = l => ['./' + l + '.json', ...DICTS.map(d => './' + d + '.' + l + '.json')];
+const PAGES = ['./', ...GAMES.map(g => './' + g + '/'), './manifest.webmanifest', ...ASSETS.map(a => './' + a), ...dictFiles('en'), './chess.ko.json'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(PAGES.map(u => c.add(u).catch(() => {})))));
   self.skipWaiting();
+});
+// a page in another language: keep that language's dictionaries too
+self.addEventListener('message', e => {
+  const l = e.data && e.data.lang;
+  if (LANGS.includes(l)) e.waitUntil(caches.open(CACHE).then(c => Promise.all(dictFiles(l).map(u => c.match(u).then(m => m || c.add(u).catch(() => {}))))));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
