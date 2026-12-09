@@ -38,11 +38,11 @@
 .actbtn.off { opacity: .4; pointer-events: none; }
 .note { color: #15171c; font-size: 13px; font-weight: 700; text-align: center; min-height: 1.2em; }
 /* motion: dealt and drawn cards slide in (riseIn from common.css), the newest discard is ringed as the last move,
-   scores bump, the result card drops in (reduced motion turns all of it off) */
+   scores bump, the result toast drops in (reduced motion turns all of it off) */
 .card.deal { animation: riseIn .3s var(--ease-out) backwards; }
 .card.lastd { outline: 2px solid var(--p2); outline-offset: 2px; }
 .count.bump { animation: countBump .5s var(--ease-out); }
-body.done:not(.setup) .status.dock:not(.quiet) { animation: resultIn .42s cubic-bezier(.23,1,.32,1) .15s both; }
+body.done:not(.setup) .fx-toast.on { animation: resultIn .42s cubic-bezier(.23,1,.32,1) .15s both; }
 @media (max-width: 600px) {
   .tabs { min-height: 48px; }
   .tabs button, .seg button, .btn { min-height: 46px; }
@@ -138,6 +138,8 @@ const SUITS = ['♠', '♥', '♦', '♣'];
 let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
 // the cards the board showed last (by card key): a card that is not in these slides in
 let shownMine = new Set(), shownTop = null, shownOpp = 0;
+// what arrived: set by a change and kept for a moment, so the redraws right after (the AI starting to think) keep it
+let arrival = { mine: new Set(), top: null, oppFrom: 0, until: 0 };
 const cardKey = c => c.r * 4 + c.s;
 let stock = [], discard = [], hands = [[], []], score = [0, 0], dealer = 1, turn = 0;
 let phase = 'idle', drawn = null, knockAvail = false, roundNote = '', over = false, started = false, thinking = false, aiToken = 0, gameStart = 0, rounds = 0, lastRound = null;
@@ -361,12 +363,16 @@ function cardEl(c, cls, onclick) {
 function seatName(p) { return p === 0 ? '나' : 'AI'; }
 function render() {
   board.textContent = '';
+  const now = performance.now(), topKey = discard.length ? cardKey(discard[discard.length - 1]) : null;
+  if (hands[0].some(c => !shownMine.has(cardKey(c))) || topKey !== shownTop || hands[1].length !== shownOpp)
+    arrival = { mine: new Set(hands[0].map(cardKey).filter(key => !shownMine.has(key))), top: topKey !== shownTop ? topKey : null, oppFrom: shownOpp, until: now + 900 };
+  const live = now < arrival.until ? arrival : { mine: new Set(), top: null, oppFrom: Infinity };
   let k = 0;   // staggers the cards that arrive in this redraw
   const arrive = (node, on) => { if (on) { node.classList.add('deal'); node.style.animationDelay = `${k++ * 45}ms`; } return node; };
   // opponent row: face-down cards (or the revealed hand once the round is over)
   const opp = document.createElement('div'); opp.className = 'gr-row';
   if (phase === 'end' && lastRound && !lastRound.void) lastRound.hands[1].forEach(c => opp.appendChild(cardEl(c, 'small')));
-  else hands[1].forEach((_, i) => opp.appendChild(arrive(cardEl(null, 'small'), i >= shownOpp)));
+  else hands[1].forEach((_, i) => opp.appendChild(arrive(cardEl(null, 'small'), i >= live.oppFrom)));
   board.appendChild(opp);
 
   // middle: stock, discard, and the action buttons
@@ -382,7 +388,7 @@ function render() {
   const top = discard[discard.length - 1];
   const canTake = phase === 'draw' && turn === 0 && started && !over && !!top;
   const dc = top ? cardEl(top, 'lastd', canTake ? () => drawCard(true) : null) : cardEl(null, 'off');
-  if (top) arrive(dc, cardKey(top) !== shownTop);
+  if (top) arrive(dc, live.top === cardKey(top));
   if (!top) { dc.className = 'card'; dc.style.opacity = '.3'; }
   dis.appendChild(dc);
   const dLab = document.createElement('span'); dLab.textContent = ''; dis.appendChild(dLab);
@@ -419,14 +425,14 @@ function render() {
     const meldedNow = !!(meldSet & (1 << i));
     const hit = canDiscard && !(drawn && c === drawn && hands[0].length > HAND) ? () => discardCard(i) : null;
     const el = cardEl(c, (meldedNow ? 'meld' : '') + (drawn && c === drawn ? ' sel' : ''), hit);
-    me.appendChild(arrive(el, !shownMine.has(cardKey(c))));
+    me.appendChild(arrive(el, live.mine.has(cardKey(c))));
   });
   board.appendChild(me);
 
   renderBars(); renderStatus(); renderMoves();
   $('undoBtn').hidden = true;
   $('stateBot').textContent = started && turn === 0 && !over ? '차례' : '';
-  shownMine = new Set(hands[0].map(cardKey)); shownTop = discard.length ? cardKey(discard[discard.length - 1]) : null; shownOpp = hands[1].length;
+  shownMine = new Set(hands[0].map(cardKey)); shownTop = topKey; shownOpp = hands[1].length;
 }
 const bumpText = (node, text) => { if (node.textContent === text) return; node.textContent = text; node.classList.remove('bump'); void node.offsetWidth; node.classList.add('bump'); };
 function renderBars() {
