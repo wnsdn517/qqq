@@ -127,32 +127,16 @@
   </aside>
 </div>
 
+<script src="../ai-kit.js"></script>
 <script src="../help.js"></script>
 <script>
-// ---------- engine (also runs inside the worker) ----------
+// ---------- rules: the page's own board and moves (the AI's engine below has its own copy) ----------
 // Squares: (row+1)*10 + col+1, row 0 = rank 8 (top), col 0 = file a. Board value: 1 black, -1 white, 0 empty, 3 border.
 // Move code: from*100 + to (to = 0 means an opening removal of one stone at from).
 function ENGINE() {
   const SQ = []; for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) SQ.push((r + 1) * 10 + c + 1);
   const D = [1, -1, 10, -10];
-  const WIN = 100000, INF = 1e9;
   const OPEN = [81, 18, 54, 45];   // a1, h8 (black corners), d4, e5 (black centre)
-  // Zobrist hashing (two 32-bit halves) and a fixed-size transposition table
-  let seed = 0x2545f491;
-  const rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return seed >>> 0; };
-  const ZB1 = new Uint32Array(100), ZB2 = new Uint32Array(100), ZW1 = new Uint32Array(100), ZW2 = new Uint32Array(100);
-  for (const s of SQ) { ZB1[s] = rnd(); ZB2[s] = rnd(); ZW1[s] = rnd(); ZW2[s] = rnd(); }
-  const SIDE1 = rnd(), SIDE2 = rnd();
-  let h1 = 0, h2 = 0;
-  function hsq(s, v) { if (v === 1) { h1 ^= ZB1[s]; h2 ^= ZB2[s]; } else if (v === -1) { h1 ^= ZW1[s]; h2 ^= ZW2[s]; } }
-  function put(b, s, v) { hsq(s, b[s]); b[s] = v; hsq(s, v); }
-  function hashOf(b) { h1 = 0; h2 = 0; for (const s of SQ) hsq(s, b[s]); }
-  const TT_BITS = 19, TT_MASK = (1 << TT_BITS) - 1;
-  const ttKey = new Uint32Array(1 << TT_BITS), ttVal = new Int32Array(1 << TT_BITS), ttDepth = new Int8Array(1 << TT_BITS),
-        ttFlag = new Uint8Array(1 << TT_BITS), ttMove = new Uint16Array(1 << TT_BITS);
-  const cap = new Int8Array(256); let csp = 0;   // captured squares, stacked by make/unmake
-  let nodes = 0, deadline = 0, aborted = false;
-
   function newBoard() {
     const b = new Int8Array(100).fill(3);
     for (const s of SQ) { const r = Math.floor(s / 10) - 1, c = s % 10 - 1, rank = 8 - r; b[s] = (c + rank - 1) % 2 === 0 ? 1 : -1; }
@@ -178,143 +162,155 @@ function ENGINE() {
     for (const s of SQ) if (b[s] === p) for (const t of targets(b, s, p)) out.push(s * 100 + t);
     return out;
   }
+  // applies a move in place (the page keeps no undo: the board is copied where needed)
   function make(b, c, p) {
     const from = Math.floor(c / 100), to = c % 100;
-    put(b, from, 0);
+    b[from] = 0;
+    if (!to) return;
+    const d = (to - from) % 10 === 0 ? (to > from ? 10 : -10) : (to > from ? 1 : -1);
+    let x = from;
+    while (x !== to) { x += d; b[x] = 0; x += d; }
+    b[to] = p;
+  }
+  return { SQ, newBoard, empties, targets, moves, make, toArr: c => { const f = Math.floor(c / 100), t = c % 100; return t ? [f, t] : [f]; } };
+}
+// The AI's search engine, run by ai-kit.js in a worker, so it may use nothing from this page: the rules are
+// copied in (the page's own rules above are the ones the board is drawn and played with), and the position is
+// kept in place (play / undo). A move is from*100+to (to 0: an opening removal); a straight run of jumps is one
+// move. A side that cannot move has lost (no passing).
+function konaneEngine(K) {
+  const SQ = []; for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) SQ.push((r + 1) * 10 + c + 1);
+  const D = [1, -1, 10, -10];
+  const OPEN = [81, 18, 54, 45];
+  const [Z1, Z2] = K.zobrist(201);
+  const SIDE = 200;
+  const key = (s, v) => s * 2 + (v === 1 ? 0 : 1);
+  // s: { b (100 cells), p (side to move), h1, h2 (hash, lock), cap (captured squares, stacked), n (stack of counts) }
+  function newState(arr, p) {
+    const s = { b: Int8Array.from(arr), p, h1: 0, h2: 0, cap: [] };
+    for (const sq of SQ) { const v = s.b[sq]; if (v) { const k = key(sq, v); s.h1 ^= Z1[k]; s.h2 ^= Z2[k]; } }
+    if (p === -1) { s.h1 ^= Z1[SIDE]; s.h2 ^= Z2[SIDE]; }
+    return s;
+  }
+  // puts value v on square sq (hash updated for the old and the new value)
+  function put(s, sq, v) {
+    const old = s.b[sq];
+    if (old) { const k = key(sq, old); s.h1 ^= Z1[k]; s.h2 ^= Z2[k]; }
+    s.b[sq] = v;
+    if (v) { const k = key(sq, v); s.h1 ^= Z1[k]; s.h2 ^= Z2[k]; }
+  }
+  function targets(b, s, p) {
+    const out = [];
+    for (let i = 0; i < 4; i++) { const d = D[i]; let x = s; while (b[x + d] === -p && b[x + 2 * d] === 0) { x += 2 * d; out.push(x); } }
+    return out;
+  }
+  function empties(b) { let n = 0; for (const s of SQ) if (b[s] === 0) n++; return n; }
+  function moveList(b, p) {
+    const e = empties(b), out = [];
+    if (e === 0) { if (p === 1) for (const s of OPEN) out.push(s * 100); return out; }
+    if (e === 1) {
+      if (p !== -1) return out;
+      let h = 0; for (const s of SQ) if (b[s] === 0) { h = s; break; }
+      for (const d of D) if (b[h + d] === -1) out.push((h + d) * 100);
+      return out;
+    }
+    for (const s of SQ) if (b[s] === p) for (const t of targets(b, s, p)) out.push(s * 100 + t);
+    return out;
+  }
+  // applies move c for side p; returns how many stones were jumped (the removal of an opening stone: 0)
+  function doMove(s, c, p) {
+    const from = Math.floor(c / 100), to = c % 100;
+    put(s, from, 0);
     if (!to) return 0;
     const d = (to - from) % 10 === 0 ? (to > from ? 10 : -10) : (to > from ? 1 : -1);
     let x = from, n = 0;
-    while (x !== to) { x += d; cap[csp++] = x; put(b, x, 0); x += d; n++; }
-    put(b, to, p);
+    while (x !== to) { x += d; s.cap.push(x); put(s, x, 0); x += d; n++; }
+    put(s, to, p);
     return n;
   }
-  function unmake(b, c, p, n) {
+  function undoMove(s, c, p, n) {
     const from = Math.floor(c / 100), to = c % 100;
-    if (to) { put(b, to, 0); for (let i = 0; i < n; i++) put(b, cap[--csp], -p); }
-    put(b, from, p);
+    if (to) {
+      put(s, to, 0);
+      for (let i = 0; i < n; i++) put(s, s.cap.pop(), -p);
+    }
+    put(s, from, p);
   }
-  // mobility difference (moves and movable stones) from p's point of view
-  function evaluate(b, p) {
+  // mobility difference (moves and movable stones) from the side to move (the page's evaluation)
+  function evaluate(s) {
+    const b = s.b, p = s.p;
     let mp = 0, mo = 0, sp = 0, so = 0;
-    for (const s of SQ) {
-      const v = b[s]; if (!v) continue;
+    for (const sq of SQ) {
+      const v = b[sq]; if (!v) continue;
       let k = 0;
-      for (let i = 0; i < 4; i++) { const d = D[i]; let x = s; while (b[x + d] === -v && b[x + 2 * d] === 0) { x += 2 * d; k++; } }
+      for (let i = 0; i < 4; i++) { const d = D[i]; let x = sq; while (b[x + d] === -v && b[x + 2 * d] === 0) { x += 2 * d; k++; } }
       if (v === p) { mp += k; if (k) sp++; } else { mo += k; if (k) so++; }
     }
     return 10 * (mp - mo) + 4 * (sp - so);
   }
-  function negamax(b, p, depth, alpha, beta, ply) {
-    if ((++nodes & 1023) === 0 && Date.now() > deadline) { aborted = true; return 0; }
-    let ms = moves(b, p);
-    if (!ms.length) return -WIN + ply;          // cannot move: loses (no passing in Konane)
-    if (depth <= 0) return evaluate(b, p);
-    const a0 = alpha;
-    const k1 = (p === 1 ? h1 : h1 ^ SIDE1) & TT_MASK, k2 = (p === 1 ? h2 : h2 ^ SIDE2) >>> 0;
-    let tt = 0;
-    if (ttKey[k1] === k2) {
-      tt = ttMove[k1];
-      if (ttDepth[k1] >= depth) {
-        const v = ttVal[k1], f = ttFlag[k1];
-        if (f === 0 || (f === 1 && v >= beta) || (f === 2 && v <= alpha)) return v;
-      }
-    }
-    if (depth >= 3 && ms.length > 1) {   // fewest opponent replies first
-      const sc = ms.map(c => { const n = make(b, c, p); const o = moves(b, -p).length; unmake(b, c, p, n); return o; });
-      ms = ms.map((c, i) => [sc[i], c]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
-    }
-    if (tt) { const at = ms.indexOf(tt); if (at > 0) { ms.splice(at, 1); ms.unshift(tt); } }
-    let best = -INF, bestMove = ms[0];
-    for (const c of ms) {
-      const n = make(b, c, p);
-      const v = -negamax(b, -p, depth - 1, -beta, -alpha, ply + 1);
-      unmake(b, c, p, n);
-      if (aborted) return 0;
-      if (v > best) { best = v; bestMove = c; if (v > alpha) { alpha = v; if (alpha >= beta) break; } }
-    }
-    ttKey[k1] = k2; ttVal[k1] = best; ttDepth[k1] = depth; ttMove[k1] = bestMove;
-    ttFlag[k1] = best >= beta ? 1 : best <= a0 ? 2 : 0;
-    return best;
-  }
-  // exact win/loss solver: own table of proven results (1 win, 2 loss for the side to move)
-  const W_BITS = 20, W_MASK = (1 << W_BITS) - 1, wK = new Uint32Array(1 << W_BITS), wV = new Uint8Array(1 << W_BITS);
-  function solveWL(b, p) {
-    if ((++nodes & 1023) === 0 && Date.now() > deadline) { aborted = true; return false; }
-    const k1 = (p === 1 ? h1 : h1 ^ SIDE1) & W_MASK, k2 = (p === 1 ? h2 : h2 ^ SIDE2) >>> 0;
-    if (wK[k1] === k2 && wV[k1]) return wV[k1] === 1;
-    let ms = moves(b, p), win = false;
+  const G = {
+    moves(s) { return moveList(s.b, s.p); },
+    play(s, c) {
+      const p = s.p, n = doMove(s, c, p);
+      s.p = -p; s.h1 ^= Z1[SIDE]; s.h2 ^= Z2[SIDE];
+      return n;
+    },
+    undo(s, c, n) {
+      const p = -s.p;
+      s.p = p; s.h1 ^= Z1[SIDE]; s.h2 ^= Z2[SIDE];
+      undoMove(s, c, p, n);
+    },
+    over(s) { return moveList(s.b, s.p).length ? null : -1; },
+    eval: evaluate,
+    hash: s => s.h1, lock: s => s.h2,
+  };
+  // exact win/loss solver for the endgame: does the side to move win (memo by position, time-limited)
+  let xDeadline = 0, xAbort = false, xNodes = 0;
+  const memo = new Map();
+  function wins(s) {
+    if ((++xNodes & 1023) === 0 && Date.now() > xDeadline) xAbort = true;
+    if (xAbort) return false;
+    const k = s.h1 + ':' + s.h2;
+    const mm = memo.get(k); if (mm !== undefined) return mm;
+    const ms = moveList(s.b, s.p);
+    let w = false;
     if (ms.length > 1) {   // fewest opponent replies first; a move leaving none wins at once
-      const sc = new Array(ms.length);
-      for (let i = 0; i < ms.length; i++) { const n = make(b, ms[i], p); sc[i] = moves(b, -p).length; unmake(b, ms[i], p, n); if (!sc[i]) { win = true; break; } }
-      if (!win) ms = ms.map((c, i) => [sc[i], c]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
-    }
-    if (!win) for (const c of ms) {
-      const n = make(b, c, p); const w = !solveWL(b, -p); unmake(b, c, p, n);
-      if (aborted) return false;
-      if (w) { win = true; break; }
-    }
-    wK[k1] = k2; wV[k1] = win ? 1 : 2;
-    return win;
+      const sc = ms.map(c => { const n = G.play(s, c); const o = moveList(s.b, s.p).length; G.undo(s, c, n); return o; });
+      const ord = ms.map((c, i) => [sc[i], c]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+      for (const c of ord) { const n = G.play(s, c); const lose = !wins(s); G.undo(s, c, n); if (xAbort) return false; if (lose) { w = true; break; } }
+    } else for (const c of ms) { const n = G.play(s, c); const lose = !wins(s); G.undo(s, c, n); if (xAbort) return false; if (lose) { w = true; break; } }
+    memo.set(k, w);
+    return w;
   }
   const toArr = c => { const f = Math.floor(c / 100), t = c % 100; return t ? [f, t] : [f]; };
-
-  // opt: { time, maxDepth, noise?, exact?, exactTime? }  exact = max stones on board for a full (win/loss) solve
-  function search(arr, p, opt) {
-    const b = Int8Array.from(arr); nodes = 0; aborted = false; csp = 0; hashOf(b);
-    const ms0 = moves(b, p);
-    if (!ms0.length) return { move: null };
-    if (ms0.length === 1) return { move: toArr(ms0[0]), depth: 0, forced: true };
-    const t0 = Date.now();
-    const pieces = 64 - empties(b); let lost = false;
-    if (opt.exact && pieces <= opt.exact) {
-      deadline = t0 + opt.exactTime;
-      if (opt.wl) {   // win/loss only: play a proven win; a proven loss falls back to the search (longest resistance)
-        const ord = ms0.map(c => { const n = make(b, c, p); const o = moves(b, -p).length; unmake(b, c, p, n); return [o, c]; }).sort((x, y) => x[0] - y[0]);
-        let win = 0, ok = true;
-        for (const [, c] of ord) {
-          const n = make(b, c, p); const w = !solveWL(b, -p); unmake(b, c, p, n);
-          if (aborted) { ok = false; break; }
-          if (w) { win = c; break; }
-        }
-        if (win) return { move: toArr(win), score: WIN - 1, exact: true, nodes };
-        if (ok) lost = true;
-      } else {
-      let best = ms0[0], bestV = -INF, alpha = -INF, ok = true;
-      for (const c of ms0) {
-        const n = make(b, c, p); const v = -negamax(b, -p, 99, -INF, -alpha, 1); unmake(b, c, p, n);
-        if (aborted) { ok = false; break; }
-        if (v > bestV) { bestV = v; best = c; if (v > alpha) alpha = v; }
-      }
-      if (ok) return { move: toArr(best), score: bestV, exact: true, nodes };
-      }
-      aborted = false; csp = 0;
-    }
-    deadline = Date.now() + opt.time;
-    let best = ms0[0], bestV = 0, depthDone = 0, ms = ms0.slice();
-    for (let d = 1; d <= opt.maxDepth; d++) {
-      let alpha = -INF, cur = -1, curV = 0, curSc = -INF;
-      for (const c of ms) {
-        const n = make(b, c, p);
-        const v = -negamax(b, -p, d - 1, -INF, opt.noise ? INF : -alpha, 1);
-        unmake(b, c, p, n);
-        if (aborted) break;
-        const sc = v + (opt.noise ? (Math.random() * 2 - 1) * opt.noise : 0);
-        if (sc > curSc) { curSc = sc; curV = v; cur = c; }
-        if (!opt.noise && v > alpha) alpha = v;
-      }
-      if (aborted) break;
-      best = cur; bestV = curV; depthDone = d;
-      ms = [cur, ...ms.filter(c => c !== cur)];
-      if (Math.abs(bestV) >= WIN - 1000) break;
-    }
-    return lost ? { move: toArr(best), score: -WIN + 1, exact: true, nodes } : { move: toArr(best), score: bestV, depth: depthDone, nodes };
-  }
   return {
-    SQ, newBoard, empties, targets, toArr, search,
-    moves: (b, p) => moves(b, p),
-    make: (b, c, p) => { const n = make(b, c, p); csp -= n; },   // applies a move for the game (no undo stack kept)
+    choose(st, opts) {
+      const s = newState(st.board, st.p);
+      const t0 = Date.now();
+      if (opts.exact) {
+        const pieces = 64 - empties(s.b);
+        if (pieces <= opts.exact) {
+          xDeadline = t0 + opts.time * 0.75; xAbort = false; xNodes = 0; memo.clear();
+          const ms = moveList(s.b, s.p);
+          let win = null;
+          for (const c of ms) {
+            const n = G.play(s, c); const lose = !wins(s); G.undo(s, c, n);
+            if (xAbort) break;
+            if (lose) { win = c; break; }
+          }
+          if (!xAbort && win != null) return { move: toArr(win), win: 1, exact: true };
+          if (!xAbort && win == null && ms.length) return { move: toArr(ms[0]), win: -1, exact: true };
+        }
+      }
+      const left = Object.assign({}, opts, { time: opts.time - (Date.now() - t0) });
+      const r = K.search(s, G, left);
+      const win = r.score > K.WIN / 2 ? 1 : r.score < -K.WIN / 2 ? -1 : 0;
+      return { move: r.move == null ? null : toArr(r.move), depth: r.depth, win };
+    },
   };
 }
+const AI = AIKit.host(konaneEngine);
+
 
 // online fair play (adapter.sides): replays a full move list from the start with E.moves/E.make (the page's own rules).
 // Returns the colour that made each move, or null if a move is illegal or follows the end of the game.
@@ -333,10 +329,12 @@ function replaySides(list) {
 
 // ---------- app ----------
 const E = ENGINE();
+// AI (ai-kit.js): easy looks two moves ahead with noise, normal searches by time, hard reads the endgame (up to 30
+// stones on the board) to the end as win/loss, and thinks on the player's time
 const LEVELS = {
   easy:   { time: 300,  maxDepth: 2, noise: 40 },
-  normal: { time: 700,  maxDepth: 8, exact: 12, exactTime: 400 },
-  hard:   { time: 1600, maxDepth: 40, exact: 30, exactTime: 1200, wl: 1 },
+  normal: { time: 700,  maxDepth: 64 },
+  hard:   { time: 1600, maxDepth: 64, lmr: true, ponder: true, exact: 30 },
 };
 const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
 const $ = id => document.getElementById(id);
@@ -353,46 +351,28 @@ let view = null;      // history view: { moves, n, replay } while a past positio
 let liveSnap = null;  // the live game, parked while a history view is open
 let loading = false;  // true while an online sync replays moves: a re-sync must not save the game again
 
-// AI worker: built from the engine source so the page never blocks
-let worker = null, reqId = 0, aiTimer = 0, thinking = false;
-function makeWorker() {
-  try {
-    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;const r=E.search(d.board,d.p,d.opt);r.id=d.id;postMessage(r);};';
-    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-    w.onmessage = e => onAiReply(e.data);
-    w.onerror = () => { worker = null; };
-    return w;
-  } catch { return null; }
-}
-worker = makeWorker();
-
-function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
+// the AI question in flight: a reply for an older id is dropped
+let reqId = 0, thinking = false;
+function cancelAi() { reqId++; thinking = false; AI.cancel(); }
 function requestAi() {
-  if (!started || mode !== 'ai' || over || turn === humanColor || view) return;   // no AI move in the setup card; a timer left over from AI mode must not move online or during a history view
-  const id = ++reqId, opt = LEVELS[level], p = turn, arr = Array.from(board);
+  if (!started || mode !== 'ai' || over || turn === humanColor || view) return;   // a timer left over from AI mode must not move online or during a history view
+  const id = ++reqId, p = turn, lv = level, t0 = Date.now();
   thinking = true; updateBars();
-  const t0 = Date.now();
-  const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, 550 - (Date.now() - t0))); };
-  onAiReply = deliver;
-  if (worker) {
-    worker.postMessage({ id, board: arr, p, opt });
-    // a stuck or killed worker must not freeze the game: replace it and answer locally
-    aiTimer = setTimeout(() => {
+  AI.ask('choose', { board: Array.from(board), p }, LEVELS[lv]).then(r => {
+    // a short pause even for an instant answer, so the move is seen as the AI's
+    setTimeout(() => {
       if (id !== reqId) return;
-      try { worker.terminate(); } catch {}
-      worker = makeWorker();
-      const r = E.search(arr, p, { ...opt, time: 400, exact: 0 }); r.id = id; deliver(r);
-    }, opt.time + (opt.exactTime || 0) + 4000);
-  } else {
-    setTimeout(() => { const r = E.search(arr, p, opt); r.id = id; deliver(r); }, 30);
-  }
+      applyAi(r);
+      // hard: keep reading the player's position while they think
+      if (LEVELS[lv].ponder && !over && !view && mode === 'ai' && turn === humanColor) AI.ponder('choose', { board: Array.from(board), p: turn }, LEVELS[lv], 120000);
+    }, Math.max(0, 350 - (Date.now() - t0)));
+  });
 }
-let onAiReply = () => {};
 function applyAi(r) {
-  clearTimeout(aiTimer); thinking = false;
-  aiInfo = r.exact ? (r.score > 0 ? '끝까지 읽음 · 승리' : '끝까지 읽음 · 패배')
-         : r.depth ? `${r.depth}수 앞까지 읽음` : '';
-  if (!Array.isArray(r.move)) return;
+  thinking = false;
+  if (!r) return updateBars();   // cancelled
+  aiInfo = r.exact ? (r.win > 0 ? '끝까지 읽음 · 승리' : '끝까지 읽음 · 패배') : r.depth ? `${r.depth}수 앞까지 읽음` : '';
+  if (!Array.isArray(r.move)) return updateBars();
   if (!play(r.move)) { const l = E.moves(board, turn); if (l.length) play(E.toArr(l[0])); }   // never stall on a bad reply
 }
 
