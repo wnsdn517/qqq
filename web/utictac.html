@@ -361,14 +361,20 @@ function drawMark(x, y, r, p, cls, fx = '') {
 function legalSet() { return new Set(started && !over && !thinking ? legalMoves(st) : []); }
 // what the board showed last: a mark or a won board that was not there before pops in, the rest is redrawn still
 let shown = { cells: new Array(81).fill(0), won: new Array(9).fill(0), over: false };
+// what pops in: set by a change and kept for a moment, so a redraw right after (the AI starting to think) keeps it
+let fresh = { cells: new Set(), won: new Set(), over: false, until: 0 };
+const indexesWhere = (arr, pred) => arr.reduce((out, v, i) => (pred(v, i) ? out.add(i) : out), new Set());
 const bumpText = (node, text) => { if (node.textContent === text) return; node.textContent = text; node.classList.remove('bump'); void node.offsetWidth; node.classList.add('bump'); };
 const cellCenter = bi => { const bx = (bi % 3) * 3 * G + M, by = ((bi / 3) | 0) * 3 * G + M; return [bx + 1.5 * G, by + 1.5 * G]; };
 function render() {
   svg.textContent = '';
   el('rect', { x: M, y: M, width: 464, height: 464, rx: 12, fill: 'var(--wood)' });
   const active = started && !over && st.next >= 0 ? st.next : -1;
-  const placedNow = st.cells.some((v, i) => v && !shown.cells[i]);
-  const justOver = over && !shown.over;
+  const now = performance.now();
+  if (st.cells.some((v, i) => v !== shown.cells[i]) || st.won.some((v, bi) => v !== shown.won[bi]) || over !== shown.over)
+    fresh = { cells: indexesWhere(st.cells, (v, i) => v && !shown.cells[i]), won: indexesWhere(st.won, (v, bi) => v && !shown.won[bi]), over: over && !shown.over, until: now + 500 };
+  const live = now < fresh.until ? fresh : { cells: new Set(), won: new Set(), over: false };
+  const justOver = live.over;
   const winLines = st.gw ? LINES.filter(l => l.every(b => st.won[b] === st.gw)) : [];
   const winners = new Set(winLines.flat());
   for (let bi = 0; bi < 9; bi++) {
@@ -377,7 +383,7 @@ function render() {
     if (st.won[bi]) {
       const cx = bx + 1.5 * G, cy = by + 1.5 * G;
       if (st.won[bi] === 2) el('rect', { x: bx + 4, y: by + 4, width: 3 * G - 8, height: 3 * G - 8, rx: 6, fill: 'var(--surface-2)', opacity: .7, 'pointer-events': 'none' });
-      else drawMark(cx, cy, 0.95 * G, st.won[bi], true, !shown.won[bi] ? ' put' : justOver && winners.has(bi) ? ' won' : '');
+      else drawMark(cx, cy, 0.95 * G, st.won[bi], true, live.won.has(bi) ? ' put' : justOver && winners.has(bi) ? ' won' : '');
     }
   }
   for (let k = 1; k < 3; k++) {
@@ -392,7 +398,7 @@ function render() {
   const legal = legalSet();
   for (let i = 0; i < 81; i++) {
     const [cx, cy, x, y] = cellXY(i);
-    if (st.cells[i]) drawMark(cx, cy, 0.28 * G, st.cells[i], false, !shown.cells[i] ? ' put' : '');
+    if (st.cells[i]) drawMark(cx, cy, 0.28 * G, st.cells[i], false, live.cells.has(i) ? ' put' : '');
     const ok = legal.has(i);
     const h = el('rect', { x: x + 1, y: y + 1, width: G - 2, height: G - 2, class: 'hit' + (ok ? '' : ' off'), 'data-i': i });
     if (ok) h.onclick = () => play(i);
@@ -401,7 +407,7 @@ function render() {
     const [x1, y1] = cellCenter(l[0]), [x2, y2] = cellCenter(l[2]);
     el('line', { x1, y1, x2, y2, class: 'winline' + (justOver ? ' draw' : '') });
   }
-  if (lastMove >= 0) { const [cx, cy] = cellXY(lastMove); el('circle', { cx, cy, r: 3.5, class: 'dot' + (placedNow ? ' put' : '') }); }
+  if (lastMove >= 0) { const [cx, cy] = cellXY(lastMove); el('circle', { cx, cy, r: 3.5, class: 'dot' + (live.cells.size ? ' put' : '') }); }
   renderBars(); renderStatus(); renderMoves();
   $('moveCount').textContent = moves.length ? `${moves.length}수` : '';
   $('undoBtn').disabled = !hist.length || thinking;
