@@ -375,6 +375,8 @@ body.recording #status { order: 2; }
       const g={h, v, p:[s.pawns[0].r*9+s.pawns[0].c, s.pawns[1].r*9+s.pawns[1].c], w:s.wallsLeft.slice(), turn:s.turn, k1:0, k2:0};
       for(let pl=0;pl<2;pl++){ g.k1^=ZP[pl][0][g.p[pl]]; g.k2^=ZP[pl][1][g.p[pl]]; g.k1^=ZL[pl][0][g.w[pl]]; g.k2^=ZL[pl][1][g.w[pl]]; }
       for(let k=0;k<64;k++){ if(h[k]){ g.k1^=ZW[0][k]; g.k2^=ZW[1][k]; } if(v[k]){ g.k1^=ZW[0][64+k]; g.k2^=ZW[1][64+k]; } }
+      // the walls alone, so a node can tell whether its parent's distance fields still hold
+      g.wh=0; for(let k=0;k<64;k++){ if(h[k]) g.wh^=ZW[0][k]; if(v[k]) g.wh^=ZW[0][64+k]; }
       if(g.turn){ g.k1^=ZT[0][0]; g.k2^=ZT[1][0]; }
       return g;
     }
@@ -485,13 +487,13 @@ body.recording #status { order: 2; }
       const fieldBufs=[], killers=[], hist=new Int32Array(2*228);
       let TT, strict;
       if(opts.keepTT){
-        const k = JSON.stringify(Object.assign({}, opts, {keepTT:0, trail:0}));
+        const k = JSON.stringify(Object.assign({}, opts, {keepTT:0, trail:0, noAge:0, task:0}));
         if(!TTkeep) TTkeep = makeTT(19);
         if(k !== TTkeepKey){ ttClear(TTkeep); TTkeepKey = k; }
         // a new root position (a move was made) ages what is stored; the
         // short ponder slices on one position keep the same generation
         const rk = g.k1 * 4294967296 + (g.k2>>>0);
-        if(rk !== TTkeepRoot){ TTkeepRoot = rk; if(++TTkeep.gen > 65535) ttClear(TTkeep); }
+        if(rk !== TTkeepRoot && !opts.noAge){ TTkeepRoot = rk; if(++TTkeep.gen > 65535) ttClear(TTkeep); }
         TT = TTkeep; strict = false;
       } else {
         if(!TTscratch) TTscratch = makeTT(17);
@@ -596,13 +598,39 @@ body.recording #status { order: 2; }
       // lengthen it, scored by net swing (their gain minus ours).
       // Wall keys that cut an edge of `who`'s shortest-path DAG, walking at
       // most `levels` steps out from their pawn.
+      // After a wall is put in: does `who` still have a path as short as
+      // before? Walk only the old shortest-path steps (fo drops by one) that
+      // are still open; reaching the goal means the distance is unchanged,
+      // without a full BFS. Most candidate walls cut only some of the
+      // shortest paths, so this settles them in a few dozen cell visits.
+      const dagMark=new Int32Array(NCELL), dagStack=new Int16Array(NCELL);
+      let dagStamp=0;
+      function keepsLength(fo, who){
+        const stamp=++dagStamp;
+        let sp=0; dagStack[sp++]=g.p[who]; dagMark[g.p[who]]=stamp;
+        while(sp){
+          const i=dagStack[--sp], fi=fo[i];
+          if(fi===0) return true;
+          const b=i*4;
+          for(let k=0;k<4;k++){
+            const j=NB[b+k];
+            if(j<0 || fo[j]!==fi-1 || dagMark[j]===stamp) continue;
+            const arr = k<2 ? g.h : g.v, a=WA[b+k], w=WB[b+k];
+            if((a>=0 && arr[a]) || (w>=0 && arr[w])) continue;
+            dagMark[j]=stamp; dagStack[sp++]=j;
+          }
+        }
+        return false;
+      }
+      const bwGot=new Int32Array(128), bwVis=new Int32Array(NCELL), bwStack=new Int16Array(NCELL);
+      let bwStamp=0;
       function blockingWalls(f, who, levels){
-        const fo=f[who], got=new Set(), cand=[];
-        const add=(r,c,o)=>{ if(r<0||c<0||r>7||c>7) return; const key=o*64+r*8+c; if(!got.has(key)){ got.add(key); cand.push(key); } };
-        const start=g.p[who], vis=new Uint8Array(NCELL), stack=[start];
-        vis[start]=1;
-        while(stack.length){
-          const i=stack.pop();
+        const fo=f[who], cand=[], st=++bwStamp;
+        const add=(r,c,o)=>{ if(r<0||c<0||r>7||c>7) return; const key=o*64+r*8+c; if(bwGot[key]!==st){ bwGot[key]=st; cand.push(key); } };
+        const start=g.p[who];
+        let sp=0; bwStack[sp++]=start; bwVis[start]=st;
+        while(sp){
+          const i=bwStack[--sp];
           if(fo[i]===0 || fo[start]-fo[i]>=levels) continue;
           const r=(i/9)|0, c=i%9;
           for(let k=0;k<4;k++){
@@ -613,7 +641,7 @@ body.recording #status { order: 2; }
             else if(k===1){ add(r-1,c,0); add(r-1,c-1,0); }
             else if(k===2){ add(r,c,1); add(r-1,c,1); }
             else { add(r,c-1,1); add(r-1,c-1,1); }
-            if(!vis[j]){ vis[j]=1; stack.push(j); }
+            if(bwVis[j]!==st){ bwVis[j]=st; bwStack[sp++]=j; }
           }
         }
         return cand;
@@ -630,7 +658,7 @@ body.recording #status { order: 2; }
           if(!wallFreeF(g,idx>>3,idx&7,o)) continue;
           const arr=o?g.v:g.h;
           arr[idx]=1;
-          const nd=distTo(g,pl,scratch[0]);
+          const nd=keepsLength(f[pl], pl) ? d0 : distTo(g,pl,scratch[0]);
           arr[idx]=0;
           if(nd<INF && nd>d0) out.push([nd-d0, key]);
         }
@@ -647,17 +675,15 @@ body.recording #status { order: 2; }
         const op=1-pl, fo=f[op];
         const cand=blockingWalls(f, op, 99);
         const dOp0=fo[g.p[op]], dMe0=f[pl][g.p[pl]];
-        // A wall that cuts none of my shortest paths leaves my distance as is:
-        // skip that BFS (exact, not an approximation).
-        const mine=new Set(blockingWalls(f, pl, 99));
         const scored=[];
         for(const key of cand){
           const o=key>>6, idx=key&63, r=idx>>3, c=idx&7;
           if(!wallFreeF(g,r,c,o)) continue;
           const arr=o?g.v:g.h;
           arr[idx]=1;
+          if(keepsLength(fo, op)){ arr[idx]=0; continue; }   // no detour for them: not a candidate
           const nOp=distTo(g,op,scratch[0]);
-          const nMe=nOp>=INF ? INF : mine.has(key) ? distTo(g,pl,scratch[1]) : dMe0;
+          const nMe=nOp>=INF ? INF : keepsLength(f[pl], pl) ? dMe0 : distTo(g,pl,scratch[1]);
           arr[idx]=0;
           if(nOp>=INF || nMe>=INF) continue;
           const gainOp=nOp-dOp0;
@@ -747,12 +773,13 @@ body.recording #status { order: 2; }
 
       // Move code: pawn step = destination cell (0..80), wall = 100+key.
       // a wall key that `pl` may place here (free slot, both paths still open)
-      function wallLegal(key, pl){
+      function wallLegal(key, pl, f){
         const o=key>>6, idx=key&63;
         if(g.w[pl]<=0 || !wallFreeF(g,idx>>3,idx&7,o)) return false;
         const arr=o?g.v:g.h;
         arr[idx]=1;
-        const ok=distTo(g,0,scratch[0])<INF && distTo(g,1,scratch[1])<INF;
+        const open = p => (f && keepsLength(f[p], p)) || distTo(g,p,scratch[p])<INF;
+        const ok=open(0) && open(1);
         arr[idx]=0;
         return ok;
       }
@@ -779,7 +806,7 @@ body.recording #status { order: 2; }
           return from;
         }
         const key=m-100;
-        (key>>6 ? g.v : g.h)[key&63]=1;
+        (key>>6 ? g.v : g.h)[key&63]=1; g.wh^=ZW[0][key];
         g.k1^=ZW[0][key]^ZL[pl][0][g.w[pl]]; g.k2^=ZW[1][key]^ZL[pl][1][g.w[pl]];
         g.w[pl]--;
         g.k1^=ZL[pl][0][g.w[pl]]^ZT[0][0]; g.k2^=ZL[pl][1][g.w[pl]]^ZT[1][0];
@@ -794,7 +821,7 @@ body.recording #status { order: 2; }
           g.p[pl]=from;
         } else {
           const key=m-100;
-          (key>>6 ? g.v : g.h)[key&63]=0;
+          (key>>6 ? g.v : g.h)[key&63]=0; g.wh^=ZW[0][key];
           g.k1^=ZL[pl][0][g.w[pl]]; g.k2^=ZL[pl][1][g.w[pl]];
           g.w[pl]++;
           g.k1^=ZW[0][key]^ZL[pl][0][g.w[pl]]; g.k2^=ZW[1][key]^ZL[pl][1][g.w[pl]];
@@ -802,8 +829,14 @@ body.recording #status { order: 2; }
         g.turn=pl;
       }
 
+      // Distance fields depend on the walls only: after a pawn step the
+      // parent's fields are still exact, so they are reused, not rebuilt.
+      const fieldRef=[], fieldWH=[];
+      const parentFields = ply => ply>0 && fieldRef[ply-1] && fieldWH[ply-1]===g.wh ? fieldRef[ply-1] : null;
       function leafEval(pl, ply){
         if(opts.attack){ const f=fieldsAt(ply); distField(g,0,f[0]); distField(g,1,f[1]); return evaluate(f,pl); }
+        const pf=parentFields(ply);
+        if(pf) return evaluate(null, pl, pf[0][g.p[0]], pf[1][g.p[1]]);
         return evaluate(null, pl, distTo(g,0,scratch[0]), distTo(g,1,scratch[1]));
       }
       function negamax(depth, alpha, beta, ply){
@@ -827,8 +860,9 @@ body.recording #status { order: 2; }
           }
         }
         if(depth===0) return leafEval(pl, ply);
-        const f=fieldsAt(ply);
-        distField(g,0,f[0]); distField(g,1,f[1]);
+        let f=parentFields(ply);
+        if(!f){ f=fieldsAt(ply); distField(g,0,f[0]); distField(g,1,f[1]); }
+        fieldRef[ply]=f; fieldWH[ply]=g.wh;
         // Out-of-walls race positions are already exact in evaluate().
         const ev=evaluate(f,pl);
         if(Math.abs(ev)>=WIN/2-200 && ply>0) return ev;
@@ -839,7 +873,7 @@ body.recording #status { order: 2; }
         const pre=[], kl=killers[ply]||[];
         for(const m of [ply===0 ? (rootBest ?? ttMove) : ttMove, kl[0], kl[1], steps[0]]){
           if(m==null || pre.includes(m)) continue;
-          if(m<100 ? steps.includes(m) : wallLegal(m-100, pl)) pre.push(m);
+          if(m<100 ? steps.includes(m) : wallLegal(m-100, pl, f)) pre.push(m);
         }
         const alpha0=alpha;
         let best=-Infinity, bestMove=null;
@@ -854,11 +888,15 @@ body.recording #status { order: 2; }
           }
           const m=moves[mi];
           let sc;
-          // frontier wall: its two path lengths are known from the candidate
-          // scoring, so evaluate it in place instead of two more BFS
-          if(depth===1 && m>=100 && stage && !opts.attack && wallDistTag[m-100]===wallTag){
+          // frontier wall: evaluate it in place. Its two path lengths are known
+          // from the candidate scoring, or (hash / killer walls tried first)
+          // come from this node's fields when the wall leaves a path intact.
+          if(depth===1 && m>=100 && !opts.attack){
             nodes++;
-            const from=doMove(m), dOpN=wallDist[m-100], dMeN=wallDist[128+m-100];
+            const known = stage && wallDistTag[m-100]===wallTag;
+            const from=doMove(m);
+            const dOpN = known ? wallDist[m-100] : keepsLength(f[op], op) ? f[op][g.p[op]] : distTo(g,op,scratch[0]);
+            const dMeN = known ? wallDist[128+m-100] : keepsLength(f[pl], pl) ? f[pl][g.p[pl]] : distTo(g,pl,scratch[1]);
             sc=-evaluate(null, op, pl===0 ? dMeN : dOpN, pl===0 ? dOpN : dMeN);
             undoMove(m, from);
             first=false;
@@ -919,6 +957,36 @@ body.recording #status { order: 2; }
         return best;
       }
 
+      // Parallel search (opts.task): the page drives the root itself and hands
+      // each worker single root moves to read (see parallelSearch).
+      //  {list:true}: the root moves in search order, or {win} for a winning step;
+      //  {depth, jobs:[[move, alpha, beta]...]}: read those moves at `depth`
+      //  with that window; answers [[move, score, expected reply]...].
+      if(opts.task){
+        const t=opts.task, pl=g.turn;
+        if(t.list){
+          for(const to of pawnMovesFast(g,pl)) if(((to/9)|0) === (pl===0 ? 8 : 0)) return {win: to};
+          const f=fieldsAt(0); distField(g,0,f[0]); distField(g,1,f[1]); fieldRef[0]=f; fieldWH[0]=g.wh;
+          const steps=pawnMovesFast(g,pl).sort((a,b)=>f[pl][a]-f[pl][b]);
+          const te=ttProbe(), tm = te>=0 && TT.m[te]>=0 ? TT.m[te] : null;
+          let moves=genMoves(f, pl, 40, null, 0, steps);
+          if(tm!=null && moves.includes(tm)) moves=[tm, ...moves.filter(m=>m!==tm)];
+          return {moves};
+        }
+        canAbort=true;
+        const rootKey=ttKey(); seen.set(rootKey,(seen.get(rootKey)||0)+1);
+        const out=[];
+        for(const [m, a, b] of t.jobs){
+          const from=doMove(m);
+          const sc=-negamax(t.depth-1, -b, -a, 1);
+          let reply=null;
+          if(!aborted){ const te=ttProbe(); if(te>=0 && TT.m[te]>=0) reply=toUI(TT.m[te]); }
+          undoMove(m, from);
+          if(aborted) return {aborted:true, out, nodes};
+          out.push([m, sc, reply]);
+        }
+        return {out, nodes};
+      }
       // Instant win beats any search.
       const pl0=g.turn;
       for(const to of pawnMovesFast(g,pl0)){
@@ -943,14 +1011,21 @@ body.recording #status { order: 2; }
       // ply, which made every move look like a blunder. Report the mean of
       // the last two depths (the move choice is unchanged).
       const shown = prev!==null && Math.abs(score)<WIN/2-200 && Math.abs(prev)<WIN/2-200 ? (score+prev)/2 : score;
-      scope.lastSearch = {depth: reached, nodes, score: chosen==null ? -WIN : shown, raw: score};
-      if(chosen==null) return null;
-      if(chosen<100) return {type:'step', pos:{r:(chosen/9)|0, c:chosen%9}};
-      const key=chosen-100, idx=key&63;
+      // the expected reply (the hash move after ours): what the player is
+      // most likely to play next, so pondering can read that position
+      let reply=null;
+      if(chosen!=null){ const from=doMove(chosen); const te=ttProbe(); if(te>=0 && TT.m[te]>=0) reply=toUI(TT.m[te]); undoMove(chosen, from); }
+      scope.lastSearch = {depth: reached, nodes, score: chosen==null ? -WIN : shown, raw: score, reply};
+      return chosen==null ? null : toUI(chosen);
+    }
+    function toUI(code){
+      if(code<100) return {type:'step', pos:{r:(code/9)|0, c:code%9}};
+      const key=code-100, idx=key&63;
       return {type:'wall', r:idx>>3, c:idx&7, o:(key>>6)?'V':'H'};
     }
 
     scope.aiChooseMove = aiChooseMove;
+    scope.toUI = toUI;
     scope.positionKey = positionKey;
     if(typeof WorkerGlobalScope!=='undefined' && scope instanceof WorkerGlobalScope){
       // Pondering: {ponder:{s, history, opts, time}} searches the player's
@@ -962,13 +1037,17 @@ body.recording #status { order: 2; }
         const p = ponder;
         if(!p) return;
         if(Date.now() > p.until){ ponder = null; return; }
-        aiChooseMove(p.s, 400, 30, p.history, Object.assign({}, p.opts, {keepTT:true}));
+        // several likely positions (after the player's expected replies) take turns;
+        // short slices, so a real request waits little for the one in progress
+        const q = p.list[p.at++ % p.list.length];
+        aiChooseMove(q.s, 150, 30, q.history, Object.assign({}, p.opts, {keepTT:true, noAge:true}));
         setTimeout(ponderSlice, 0);
       };
       scope.onmessage = e => {
         const d = e.data;
         if('ponder' in d){
-          ponder = d.ponder ? Object.assign({until: Date.now() + d.ponder.time}, d.ponder) : null;
+          ponder = d.ponder ? Object.assign({until: Date.now() + d.ponder.time, at: 0}, d.ponder) : null;
+          if(ponder && !ponder.list) ponder.list = [{s: ponder.s, history: ponder.history}];
           if(ponder) setTimeout(ponderSlice, 0);
           return;
         }
@@ -1054,8 +1133,100 @@ body.recording #status { order: 2; }
     if(s0 <= -40000) return 0;
     return Math.min(0.97, Math.max(0.03, 1/(1+Math.exp(-s0/22))));
   }
+  // Parallel search (hard): a pool of workers, one per spare core (up to 4),
+  // separate from the main worker (which keeps doing analysis and hints).
+  // Started on the first hard move; a worker that fails is dropped, and with
+  // fewer than two left the search runs on the main worker as before.
+  const POOL_MAX = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
+  let pool = null, poolReq = 0;
+  function livePool(){
+    if(!pool){
+      pool = [];
+      if(aiUrl && typeof Worker !== 'undefined' && POOL_MAX >= 2) for(let k = 0; k < POOL_MAX; k++){
+        try {
+          const w = new Worker(aiUrl); w.pending = new Map();
+          w.onmessage = e => { const r = e.data && w.pending.get(e.data.id); if(r){ w.pending.delete(e.data.id); r(e.data); } };
+          w.onerror = () => { w.dead = true; for(const r of w.pending.values()) r(null); w.pending.clear(); try { w.terminate(); } catch {} };
+          pool.push(w);
+        } catch {}
+      }
+    }
+    const live = pool.filter(w => !w.dead);
+    return live.length >= 2 ? live : [];
+  }
+  // one task for a pool worker; null if it failed or froze (it is then dropped)
+  function poolTask(w, s, history, opts, task, time){
+    return new Promise(resolve => {
+      const id = 'p' + (++poolReq);
+      const t = setTimeout(() => { if(w.pending.delete(id)){ w.dead = true; try { w.terminate(); } catch {} resolve(null); } }, time + 8000);
+      w.pending.set(id, d => { clearTimeout(t); resolve(d && d.mv); });
+      w.postMessage({id, s, time, depth: 30, history, opts: {...opts, task}});
+    });
+  }
+  // Iterative deepening driven from here, Young-Brothers-Wait at the root:
+  // at each depth the best move so far is read first, alone, for an exact
+  // score; then all workers take the other root moves one at a time and
+  // only check, with a null window, that each is no better, reading a move
+  // in full only when it is. Each move prefers the same worker every depth
+  // (its table already holds that subtree); an idle worker takes moves from
+  // the longest queue. About 2x the depth of one worker on 4 cores.
+  async function parallelSearch(s, level, history, ws){
+    const P = ws.length, opts = level.opts, deadline = Date.now() + level.time;
+    const left = () => Math.max(1, deadline - Date.now());
+    const trail = new Set(opts.trail || []), pen = m => m < 100 && trail.has(m) ? 12 : 0;
+    const L = await poolTask(ws[0], s, history, opts, {list: true}, 2000);
+    if(!L) return null;
+    if(L.win != null) return {mv: AI.toUI(L.win), info: {depth: 1, nodes: 1, score: 100000}};
+    let order = L.moves;
+    if(!order || !order.length) return null;
+    const owner = m => (Math.imul(m + 1, 2654435761) >>> 0) % P;
+    const iters = []; let nodes = 0;
+    for(let d = 1; d <= level.depth && Date.now() < deadline; d++){
+      const first = order[0];
+      const r0 = await poolTask(ws[owner(first)], s, history, opts, {depth: d, jobs: [[first, -Infinity, Infinity]]}, left());
+      if(!r0 || r0.aborted) break;
+      nodes += r0.nodes;
+      let alpha = r0.out[0][1] - pen(first), best = first, reply = r0.out[0][2], aborted = false;
+      const queues = ws.map(() => []);
+      for(const m of order.slice(1)) queues[owner(m)].push(m);
+      await Promise.all(ws.map(async (w, i) => {
+        for(;;){
+          if(aborted) return;
+          let m = queues[i].shift();
+          if(m == null){ const q = queues.reduce((x, y) => y.length > x.length ? y : x); m = q.pop(); }
+          if(m == null) return;
+          const a = alpha + pen(m);
+          let r = await poolTask(w, s, history, opts, {depth: d, jobs: [[m, a, a + 1]]}, left());
+          if(!r || r.aborted){ aborted = true; return; }
+          nodes += r.nodes;
+          if(r.out[0][1] > a){
+            // it may be better: read it exactly (alpha may have risen meanwhile)
+            const a2 = alpha + pen(m);
+            r = await poolTask(w, s, history, opts, {depth: d, jobs: [[m, a2, Infinity]]}, left());
+            if(!r || r.aborted){ aborted = true; return; }
+            nodes += r.nodes;
+            const sc = r.out[0][1] - pen(m);
+            if(sc > alpha){ alpha = sc; best = m; reply = r.out[0][2]; }
+          }
+        }
+      }));
+      if(aborted) break;
+      iters.push([d, alpha, best, reply]);
+      if(Math.abs(alpha) >= 99000 || order.length === 1) break;
+      order = [best, ...order.filter(m => m !== best)];
+    }
+    if(!iters.length) return {mv: AI.toUI(order[0]), info: {depth: 0, nodes, score: 0}};
+    let pick = iters[iters.length - 1];
+    // odd depths flatter the side to move: an 'even' level plays the last even depth's move
+    if(opts.even && pick[0] % 2 && pick[0] > 1 && Math.abs(pick[1]) < 99000){ const e = iters.filter(x => x[0] % 2 === 0).pop(); if(e) pick = e; }
+    const lastIt = iters[iters.length - 1], prevIt = iters[iters.length - 2];
+    const shown = prevIt && Math.abs(lastIt[1]) < 49800 && Math.abs(prevIt[1]) < 49800 ? (lastIt[1] + prevIt[1]) / 2 : lastIt[1];
+    return {mv: AI.toUI(pick[2]), info: {depth: lastIt[0], nodes, score: shown, raw: lastIt[1], reply: pick[3]}};
+  }
   // stale(): optional; true once the answer is no longer wanted.
   function requestAiMove(s, level, history, stale){
+    const ws = level.parallel ? livePool() : [];
+    if(ws.length) return parallelSearch(s, level, history, ws).then(r => r || requestAiMove(s, {...level, parallel: false}, history, stale));
     return new Promise(resolve => {
       const msg = {id: ++aiReqId, s, time: level.time, depth: level.depth, history, opts: level.opts};
       const p = {msg, resolve, since: 0, stale};
@@ -1091,7 +1262,7 @@ body.recording #status { order: 2; }
   const AI_LEVELS = { easy:{time:250, depth:2}, normal:{time:600, depth:6, opts:{...SEARCH, keepTT:true}},
     // hard thinks on the player's time too (keepTT + ponder): 1.5 s with pondering beat 3 s without
     // 22/32, so 3.5 s here plays at least as well as the old 6 s with about half the wait
-    hard:{time:3500, depth:30, ponder:true, opts:{...SEARCH, even:true, keepTT:true}} };
+    hard:{time:3500, depth:30, ponder:true, parallel:true, opts:{...SEARCH, even:true, keepTT:true}} };
   // how long hard keeps reading while the player thinks (stopped when the tab is hidden)
   const PONDER_MS = 180000;
   const LEVEL_NAME = {easy:'쉬움', normal:'보통', hard:'강함'};
@@ -2013,10 +2184,28 @@ body.recording #status { order: 2; }
     finally { loading = false; }
     refreshLegalWalls(); refreshAll();
   }
-  function stopPonder(){ if(aiWorker) aiWorker.postMessage({ponder: null}); }
+  function stopPonder(){
+    if(aiWorker) aiWorker.postMessage({ponder: null});
+    for(const w of pool || []) if(!w.dead) w.postMessage({ponder: null});
+  }
+  // Pondering reads, on the player's time, the positions the AI will most
+  // likely face next (after the reply its own search expected and after the
+  // player's most direct pawn step) and the player's position itself; with
+  // the worker pool every pool worker does, so each has its subtrees ready.
+  let expectedReply = null;
   function startPonder(){
-    if(mode === 'ai' && aiLevel.ponder && !gameOver && !view && state.turn === mySeat && aiWorker)
-      aiWorker.postMessage({ponder: {s: cloneState(state), history: posHistory.slice(), opts: aiLevel.opts, time: PONDER_MS}});
+    if(!(mode === 'ai' && aiLevel.ponder && !gameOver && !view && state.turn === mySeat && aiWorker)) return;
+    const guesses = [];
+    const add = mv => { if(mv && isLegal(state, mv) && !guesses.some(g => encodeMove(g) === encodeMove(mv))) guesses.push(mv); };
+    add(expectedReply);
+    const steps = legalPawnMoves(state, mySeat).map(pos => { const t = cloneState(state); t.pawns[mySeat] = pos; return [shortestDist(t, mySeat), pos]; }).sort((a, b) => a[0] - b[0]);
+    if(steps.length) add({type: 'step', pos: steps[0][1]});
+    const hist = posHistory.concat([AI.positionKey(state)]);
+    const list = guesses.map(mv => { const t = cloneState(state); applyMove(t, mv); return {s: t, history: hist}; });
+    list.push({s: cloneState(state), history: posHistory.slice()});
+    const msg = {ponder: {list, opts: aiLevel.opts, time: PONDER_MS}};
+    const ws = aiLevel.parallel ? livePool() : [];
+    if(ws.length) ws.forEach(w => w.postMessage(msg)); else aiWorker.postMessage(msg);
   }
   // a hidden tab does not burn the battery thinking ahead
   document.addEventListener('visibilitychange', () => { if(document.hidden) stopPonder(); else startPonder(); });
@@ -2041,6 +2230,7 @@ body.recording #status { order: 2; }
       if(tok !== aiTok || mode !== 'ai' || state !== gameAtStart || posHistory.length !== histLen) return;
       aiThinking = false;
       if(info){ winP0 = keepProof(histLen, winChance(info.score, aiSeat())); noteEval(histLen, winP0, mv); }
+      expectedReply = info && info.reply || null;
       if(mv) play(encodeMove(mv)); else refreshAll();
       // think on the player's time: the next answer starts from what was read meanwhile
       startPonder();
