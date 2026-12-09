@@ -27,6 +27,13 @@
 .actrow .btn { flex: 1; min-height: 52px; font-size: 16px; }
 .actbtn.off { opacity: .4; pointer-events: none; }
 .help p { margin: 6px 0 0; color: var(--dim); font-size: 13.5px; line-height: 1.45; }
+/* motion: a peg pops in when set, a submitted row's pegs pop in one after another and its feedback pins follow one by one;
+   the newest row carries the shared last-move dot; the attempt count bumps; the result toast drops in (reduced motion turns all off) */
+.peg.put, .pin { transform-box: fill-box; transform-origin: center; animation: put .22s var(--ease-out) backwards; }
+.lastmk { fill: var(--p2); pointer-events: none; transform-box: fill-box; transform-origin: center; }
+.lastmk.put { animation: lastIn .26s var(--ease-out) backwards; }
+.count.bump { animation: countBump .5s var(--ease-out); }
+body.done:not(.setup) .fx-toast.on { animation: resultIn .42s cubic-bezier(.23,1,.32,1) .15s both; }
 @media (max-width: 600px) {
   .tabs { min-height: 48px; }
   .tabs button, .seg button, .btn { min-height: 46px; }
@@ -156,7 +163,7 @@ function startNew() { Setup.leave(newGame); }
 function addPeg(c) {
   if (!started || over || cur.length >= PEG) return;
   if (c >= cfg().colors) return;
-  cur.push(c); render();
+  cur.push(c); render({ peg: cur.length - 1 });
 }
 function undoPeg() {
   if (!started || over || !cur.length) return;
@@ -174,7 +181,7 @@ function submit() {
   if (fb.b === PEG) { over = true; won = true; }
   else if (rows.length >= cfg().tries) over = true;
   if (over) saveRecord();
-  render();
+  render({ row: rows.length - 1, reveal: over });
 }
 function undo() {
   if (!started || over) return;
@@ -207,16 +214,19 @@ function renderRecords() {
 const svg = $('board');
 function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
 const PX = c => 118 + c * 58, R = 14;
-function peg(x, y, c, cls) { el('circle', { cx: x, cy: y, r: R, class: cls || 'peg', fill: COLORS[c] }); }
-function render() {
+function peg(x, y, c, cls, delay) { const e = el('circle', { cx: x, cy: y, r: R, class: cls || 'peg', fill: COLORS[c] }); if (delay != null) e.style.animationDelay = `${delay}ms`; }
+const bumpText = (node, text) => { if (node.textContent === text) return; node.textContent = text; node.classList.remove('bump'); void node.offsetWidth; node.classList.add('bump'); };
+// anim: { peg: index } for a peg just set, { row: index, reveal } for a row just submitted; other renders keep everything still
+function render(anim) {
+  anim = anim || {};
   svg.textContent = '';
   el('rect', { x: 0, y: 0, width: 480, height: 480, rx: 14, fill: 'var(--wood)' });
   // secret row
   const reveal = over || (phase === 'set');
   for (let c = 0; c < PEG; c++) {
     const x = PX(c), y = 40;
-    if (phase === 'set') { if (cur[c] !== undefined) peg(x, y, cur[c]); else el('circle', { cx: x, cy: y, r: R, class: 'slot' }); }
-    else if (reveal && secret.length) peg(x, y, secret[c]);
+    if (phase === 'set') { if (cur[c] !== undefined) peg(x, y, cur[c], anim.peg === c ? 'peg put' : undefined); else el('circle', { cx: x, cy: y, r: R, class: 'slot' }); }
+    else if (reveal && secret.length) peg(x, y, secret[c], anim.reveal ? 'peg put' : undefined, 300 + c * 80);
     else el('circle', { cx: x, cy: y, r: R, class: 'hidden-code' });
   }
   el('path', { d: 'M60 62H420', stroke: 'var(--wood-line)', 'stroke-width': 2 });
@@ -227,8 +237,8 @@ function render() {
     if (isCur) el('rect', { x: 60, y: y - 17, width: 360, height: 34, rx: 16, class: 'cur' });
     for (let c = 0; c < PEG; c++) {
       const x = PX(c);
-      if (r < rows.length) peg(x, y, rows[r].g[c]);
-      else if (isCur && cur[c] !== undefined) peg(x, y, cur[c]);
+      if (r < rows.length) peg(x, y, rows[r].g[c], anim.row === r ? 'peg put' : undefined, c * 60);
+      else if (isCur && cur[c] !== undefined) peg(x, y, cur[c], anim.peg === c ? 'peg put' : undefined);
       else el('circle', { cx: x, cy: y, r: R - 3, class: 'slot' });
     }
     if (r < rows.length) {
@@ -237,10 +247,12 @@ function render() {
       for (let k = 0; k < PEG; k++) marks.push(k < f.b ? 'b' : k < f.b + f.w ? 'w' : 'e');
       marks.forEach((m, k) => {
         const cx = fx + (k % 2) * 26, cy = y - 7 + Math.floor(k / 2) * 14;
-        el('circle', { cx, cy, r: 5.5, class: m === 'b' ? 'fb-b' : m === 'w' ? 'fb-w' : 'fb-e' });
+        const pin = el('circle', { cx, cy, r: 5.5, class: (m === 'b' ? 'fb-b' : m === 'w' ? 'fb-w' : 'fb-e') + (anim.row === r ? ' pin' : '') });
+        if (anim.row === r) pin.style.animationDelay = `${260 + k * 90}ms`;
       });
     }
   }
+  if (rows.length) el('circle', { cx: 40, cy: 92 + (rows.length - 1) * 33, r: 4, class: 'lastmk' + (anim.row != null ? ' put' : '') });
   renderBars(); renderStatus(); renderPalette(); renderMoves();
   $('moveCount').textContent = rows.length ? `${rows.length}` : '';
   $('submitBtn').classList.toggle('off', !(phase === 'guess' && !over && cur.length === PEG));
@@ -273,7 +285,7 @@ function renderBars() {
   $('barTop').className = 'seat-bar' + (phase === 'set' ? ' active' : '');
   $('barBot').className = 'seat-bar' + (phase === 'guess' && !over ? ' active' : '') + (over && won ? ' won' : '');
   $('cntTop').textContent = '';
-  $('cntBot').textContent = String(rows.length);
+  bumpText($('cntBot'), String(rows.length));
   $('stateTop').textContent = phase === 'set' ? '코드 고르는 중' : '';
   $('stateBot').textContent = phase === 'guess' && !over ? `${rows.length}/${cfg().tries}` : '';
 }
@@ -285,6 +297,7 @@ function renderStatus() {
   else if (over) t = '시도를 모두 썼어요';
   else t = '색을 골라 네 칸을 채우세요';
   $('statusText').textContent = t;
+  document.body.classList.toggle('done', over);
 }
 function renderMoves() {
   MoveList.render($('moveList'), rows, (row, i) => ({ t: row.g.map(c => c + 1).join(''), side: i % 2 ? 'w' : 'b' }), rows.length, null);

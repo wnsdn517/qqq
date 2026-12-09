@@ -66,6 +66,7 @@
 <script src="../fx.js"></script>
 <script src="../records.js"></script>
 <script src="../help.js"></script>
+<script src="../ai-kit.js"></script>
 <script>
 // ---------- engine: 5x5 board, four tigers, twenty goats; diagonals only through points with (row + col) even ----------
 // cell index = row * 5 + col. Goats (player 1) place one per turn until none are left in hand, then step.
@@ -113,34 +114,92 @@ function play(s, m) {
   if (w === null && !genMoves(ns).length) ns.w = s.t;   // the side to move is stuck and loses
   return ns;
 }
-function evalS(s) {   // from the side to move: captures and tiger mobility
-  const tigerMoves = genMoves({ ...s, t: 2 }).length;
-  const v = s.caps * 100 + tigerMoves * 3;
-  return s.t === 2 ? v : -v;
-}
-function search(s, d, alpha, beta) {
-  if (s.w !== null) return s.w === 0 ? 0 : (s.w === s.t ? 100000 + d : -100000 - d);
-  if (d === 0) return evalS(s);
-  let best = -Infinity;
-  for (const m of genMoves(s)) {
-    const v = -search(play(s, m), d - 1, -beta, -alpha);
-    if (v > best) best = v;
-    if (best > alpha) alpha = best;
-    if (alpha >= beta) break;
+// The search engine, run by ai-kit.js in a worker, so it may use nothing from this page: the rules it
+// needs are copied in. The position is kept in place (play / undo) with Zobrist keys.
+// A move is one number: a placement is 625 + cell; a step or a jump is from * 25 + to (see moveCode below).
+function baghchalEngine(K) {
+  const N = 25, WIN_CAPS = 5, DRAW_PLIES = 200;
+  const inb = (r, c) => (r < 0 || r > 4 || c < 0 || c > 4 ? -1 : r * 5 + c);
+  const ADJ = [];
+  for (let i = 0; i < N; i++) {
+    const r = (i / 5) | 0, c = i % 5, even = (r + c) % 2 === 0;
+    const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]].concat(even ? [[-1, -1], [-1, 1], [1, -1], [1, 1]] : []);
+    ADJ[i] = dirs.map(([dr, dc]) => ({ dr, dc, to: inb(r + dr, c + dc) })).filter(x => x.to >= 0);
   }
-  return best === -Infinity ? evalS(s) : best;
-}
-function pickAi(s) {
-  const ms = genMoves(s);
-  if (level === 'easy' && Math.random() < 0.4) return ms[(Math.random() * ms.length) | 0];
-  const depth = level === 'easy' ? 1 : level === 'normal' ? 2 : 3;
-  let best = -Infinity, pick = ms[0];
-  for (const m of ms) {
-    const v = -search(play(s, m), depth - 1, -Infinity, -best);
-    if (v > best || (v === best && Math.random() < 0.3)) { best = v; pick = m; }
+  // Zobrist keys: 0..49 cell i holding side v at i * 2 + v - 1; 50..70 goats in hand; 71..76 goats captured; 77..78 side to move
+  const [ZA, ZB] = K.zobrist(79);
+  const xorKey = (s, k) => { s.h1 ^= ZA[k]; s.h2 ^= ZB[k]; };
+  function setCell(s, i, v) {
+    const o = s.b[i];
+    if (o === v) return;
+    if (o) xorKey(s, i * 2 + o - 1);
+    if (v) xorKey(s, i * 2 + v - 1);
+    s.b[i] = v;
   }
-  return pick;
+  function setHand(s, n) { xorKey(s, 50 + s.hand); s.hand = n; xorKey(s, 50 + n); }
+  function setCaps(s, n) { xorKey(s, 71 + s.caps); s.caps = n; xorKey(s, 71 + n); }
+  function flip(s) { s.t = 3 - s.t; s.h1 ^= ZA[77] ^ ZA[78]; s.h2 ^= ZB[77] ^ ZB[78]; }
+  // the moves of side (1 goats, 2 tigers) as numbers; jumps first
+  function gen(s, side) {
+    const out = [], jumps = [], b = s.b;
+    if (side === 1 && s.hand > 0) { for (let i = 0; i < N; i++) if (!b[i]) out.push(625 + i); return out; }
+    for (let i = 0; i < N; i++) {
+      if (b[i] !== side) continue;
+      for (const { to, dr, dc } of ADJ[i]) {
+        if (!b[to]) out.push(i * 25 + to);
+        else if (side === 2 && b[to] === 1) {
+          const k = inb(((to / 5) | 0) + dr, (to % 5) + dc);
+          if (k >= 0 && !b[k]) jumps.push(i * 25 + k);
+        }
+      }
+    }
+    return jumps.concat(out);
+  }
+  const isJump = c => { const f = (c / 25) | 0, t = c % 25; return Math.max(Math.abs(((f / 5) | 0) - ((t / 5) | 0)), Math.abs(f % 5 - t % 5)) === 2; };
+  function score(s) {   // from the side to move: goats captured, tiger moves, and tiger jumps (threats) on top
+    const tg = gen(s, 2);
+    let jumps = 0;
+    for (const c of tg) if (c < 625 && isJump(c)) jumps++;
+    const v = s.caps * 100 + tg.length * 3 + jumps * 4;
+    return s.t === 2 ? v : -v;
+  }
+  const G = {
+    moves: s => gen(s, s.t),
+    play(s, c) {
+      const own = s.t, u = { b: s.b.slice(), hand: s.hand, caps: s.caps, plies: s.plies, h1: s.h1, h2: s.h2, t: s.t };
+      if (c >= 625) { setCell(s, c - 625, 1); setHand(s, s.hand - 1); }
+      else {
+        const f = (c / 25) | 0, to = c % 25, fr = (f / 5) | 0, fc = f % 5, tr = (to / 5) | 0, tc = to % 5;
+        setCell(s, f, 0); setCell(s, to, own);
+        if (Math.max(Math.abs(fr - tr), Math.abs(fc - tc)) === 2) { setCell(s, ((fr + tr) / 2) * 5 + (fc + tc) / 2, 0); setCaps(s, s.caps + 1); }
+      }
+      s.plies++;
+      flip(s);
+      return u;
+    },
+    undo(s, c, u) { s.b.set(u.b); s.hand = u.hand; s.caps = u.caps; s.plies = u.plies; s.h1 = u.h1; s.h2 = u.h2; s.t = u.t; },
+    over(s) {
+      if (s.caps >= WIN_CAPS) return s.t === 2 ? 1 : -1;
+      if (s.plies >= DRAW_PLIES) return 0;
+      return gen(s, s.t).length ? null : -1;   // the side to move is stuck and loses
+    },
+    eval: s => score(s),
+    hash: s => s.h1, lock: s => s.h2,
+  };
+  return {
+    choose(st, opts) {
+      const s = { b: Int8Array.from(st.b), t: st.t, hand: st.hand, caps: st.caps, plies: st.plies, h1: 0, h2: 0 };
+      for (let i = 0; i < N; i++) if (s.b[i]) xorKey(s, i * 2 + s.b[i] - 1);
+      xorKey(s, 50 + s.hand); xorKey(s, 71 + s.caps); xorKey(s, 77 + s.t - 1);
+      return K.search(s, G, opts).move;
+    },
+  };
 }
+// the levels: easy reads 2 plies with some noise, normal ~0.7 s, hard 2.5 s (LMR, thinking on the player's time)
+const LEVELS = { easy: { time: 300, maxDepth: 2, noise: 60 }, normal: { time: 700, maxDepth: 64 }, hard: { time: 2500, maxDepth: 64, lmr: true, ponder: true } };
+const AI = AIKit.host(baghchalEngine);
+// the number the engine uses for one of this page's moves
+const moveCode = m => m.type === 'place' ? 625 + m.to : m.from * 25 + m.to;
 
 // ---------- app ----------
 const $ = id => document.getElementById(id);
@@ -149,7 +208,7 @@ const CS = 72, OFF = 30;
 const cx = i => OFF + (i % 5) * CS, cy = i => OFF + ((i / 5) | 0) * CS;
 const store = { get(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 let mode = store.get('baghchal-mode', 'ai'), level = store.get('baghchal-level', 'normal');
-let S, hist = [], moves = [], sel = -1, thinking = false, aiTimer = 0, gameStart = Date.now();
+let S, hist = [], moves = [], sel = -1, thinking = false, aiToken = 0, gameStart = Date.now();
 const over = () => S.w !== null;
 const canHuman = () => !over() && !thinking && (mode === 'local' || S.t === 1);
 const cname = i => 'abcde'[i % 5] + (5 - ((i / 5) | 0));
@@ -157,7 +216,7 @@ function el(tag, a, parent) { const e = document.createElementNS(NS, tag); for (
 function sideName(p) { return mode === 'ai' ? (p === 1 ? '나' : 'AI') : (p === 1 ? '염소' : '호랑이'); }
 
 function newGame() {
-  clearTimeout(aiTimer);
+  aiToken++; AI.cancel();
   S = initState(); hist = []; moves = []; sel = -1; thinking = false; gameStart = Date.now();
   refresh(); maybeAi();
 }
@@ -172,10 +231,22 @@ function commit(m) {
 function maybeAi() {
   if (mode !== 'ai' || over() || S.t !== 2) return;
   thinking = true; refresh();
-  aiTimer = setTimeout(() => { const m = pickAi(S); thinking = false; commit(m); }, 450);
+  const token = aiToken, s = S, t0 = Date.now();
+  AI.ask('choose', s, LEVELS[level]).then(code => {
+    // a short pause even for an instant answer, so the move is seen as the AI's
+    setTimeout(() => {
+      if (token !== aiToken || s !== S) return;
+      thinking = false;
+      const ms = genMoves(S), m = ms.find(x => moveCode(x) === code) || ms[0];
+      if (m) commit(m); else refresh();
+      // hard: keep reading the player's position while they think
+      if (LEVELS[level].ponder && mode === 'ai' && !over() && S.t === 1) AI.ponder('choose', S, LEVELS[level], 120000);
+    }, Math.max(0, 350 - (Date.now() - t0)));
+  });
 }
 function undo() {
   if (thinking || over() || !hist.length) return;
+  aiToken++; AI.cancel();
   let h = hist.pop(); S = h.S; moves.length = h.n;
   if (mode === 'ai' && S.t === 2 && hist.length) { h = hist.pop(); S = h.S; moves.length = h.n; }
   sel = -1; refresh();

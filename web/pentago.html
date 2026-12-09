@@ -72,6 +72,7 @@
 <script src="../fx.js"></script>
 <script src="../records.js"></script>
 <script src="../help.js"></script>
+<script src="../ai-kit.js"></script>
 <script>
   GameHelp.mount({
     details: document.getElementById('help'),
@@ -132,46 +133,100 @@ function play(s, m) {
   else if (b2.every(x => x)) w = 0;
   return { b: b2, t: 3 - s.t, w, plies: s.plies + 1 };
 }
-function evalS(s) {   // from the side to move
-  const me = s.t, op = 3 - me;
-  let v = 0;
-  for (const w of WINS) {
-    let a = 0, o = 0;
-    for (const i of w) { if (s.b[i] === me) a++; else if (s.b[i] === op) o++; }
-    if (a && !o) v += SC[a]; else if (o && !a) v -= SC[o];
+// The AI's search engine, run by ai-kit.js in a worker: self-contained (no page globals in the worker),
+// the page's rules copied in, and the position kept in place (play / undo).
+// A move is one integer: cell * 8 + quadrant * 2 + (1 if the quadrant turns clockwise, else 0).
+function pentagoEngine(K) {
+  // the five-in-a-row windows of the 6x6 board, and the page's score by run length
+  const WINS = [];
+  for (let r = 0; r < 6; r++) for (let c = 0; c < 6; c++) for (const [dr, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
+    const er = r + 4 * dr, ec = c + 4 * dc;
+    if (er < 0 || er > 5 || ec < 0 || ec > 5) continue;
+    const w = [];
+    for (let k = 0; k < 5; k++) w.push((r + k * dr) * 6 + c + k * dc);
+    WINS.push(w);
   }
-  return v;
+  const SC = [0, 1, 8, 64, 512, 0];
+  const [ZC1, ZC2] = K.zobrist(72), [ZT1, ZT2] = K.zobrist(1);
+  const zi = (cell, v) => cell * 2 + (v === 1 ? 0 : 1);
+  const five = (b, p) => {
+    for (const w of WINS) {
+      let k = 0;
+      while (k < 5 && b[w[k]] === p) k++;
+      if (k === 5) return true;
+    }
+    return false;
+  };
+  const G = {
+    moves(s) {
+      if (s.w !== null) return [];
+      const out = [];
+      for (let i = 0; i < 36; i++) if (!s.b[i]) for (let q = 0; q < 4; q++) out.push(i * 8 + q * 2 + 1, i * 8 + q * 2);
+      return out;
+    },
+    play(s, m) {
+      const cell = m >> 3, q = (m >> 1) & 3, cw = (m & 1) === 1, t = s.t, b = s.b;
+      const u = { b: b.slice(), h1: s.h1, h2: s.h2, w: s.w };
+      const R0 = (q >> 1) * 3, C0 = (q & 1) * 3;
+      const cellOf = k => (R0 + ((k / 3) | 0)) * 6 + C0 + (k % 3);   // k = 3 * row + column inside the quadrant
+      b[cell] = t; s.h1 ^= ZC1[zi(cell, t)]; s.h2 ^= ZC2[zi(cell, t)];
+      const old = [];
+      for (let k = 0; k < 9; k++) {
+        const v = b[cellOf(k)];
+        old.push(v);
+        if (v) { s.h1 ^= ZC1[zi(cellOf(k), v)]; s.h2 ^= ZC2[zi(cellOf(k), v)]; }
+      }
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+        // clockwise: the new (i, j) is the old (2 - j, i); counter-clockwise: the old (j, 2 - i)
+        const v = cw ? old[(2 - j) * 3 + i] : old[j * 3 + (2 - i)], x = cellOf(i * 3 + j);
+        b[x] = v;
+        if (v) { s.h1 ^= ZC1[zi(x, v)]; s.h2 ^= ZC2[zi(x, v)]; }
+      }
+      const f1 = five(b, 1), f2 = five(b, 2);
+      s.w = f1 && f2 ? 0 : f1 ? 1 : f2 ? 2 : !b.includes(0) ? 0 : null;
+      s.t = 3 - t; s.h1 ^= ZT1[0]; s.h2 ^= ZT2[0];
+      return u;
+    },
+    undo(s, m, u) { s.b.set(u.b); s.t = 3 - s.t; s.h1 = u.h1; s.h2 = u.h2; s.w = u.w; },
+    over(s) { return s.w === null ? null : s.w === 0 ? 0 : s.w === s.t ? 1 : -1; },
+    // from the side to move: the page's score of every window that holds only one colour
+    eval(s) {
+      const me = s.t, op = 3 - me;
+      let v = 0;
+      for (const w of WINS) {
+        let a = 0, o = 0;
+        for (const i of w) { if (s.b[i] === me) a++; else if (s.b[i] === op) o++; }
+        if (a && !o) v += SC[a];
+        else if (o && !a) v -= SC[o];
+      }
+      return v;
+    },
+    hash: s => s.h1, lock: s => s.h2,
+  };
+  return {
+    // st: {b (36 cells, 0 / 1 / 2)}; p: the side to move. Ponder asks come as (state, opts) with the side in state.side.
+    choose(st, p, opts) {
+      if (p !== null && typeof p === 'object') { opts = p; p = st.side; }
+      const b = Int8Array.from(st.b);
+      const s = { b, t: p, w: null, h1: 0, h2: 0 };
+      for (let i = 0; i < 36; i++) if (b[i]) { s.h1 ^= ZC1[zi(i, b[i])]; s.h2 ^= ZC2[zi(i, b[i])]; }
+      if (p === 2) { s.h1 ^= ZT1[0]; s.h2 ^= ZT2[0]; }
+      return K.search(s, G, opts).move;
+    },
+  };
 }
-function search(s, d, alpha, beta) {
-  if (s.w !== null) return s.w === 0 ? 0 : (s.w === s.t ? 100000 + d : -100000 - d);
-  if (d === 0) return evalS(s);
-  let best = -Infinity;
-  for (const m of genMoves(s)) {
-    const v = -search(play(s, m), d - 1, -beta, -alpha);
-    if (v > best) best = v;
-    if (best > alpha) alpha = best;
-    if (alpha >= beta) break;
-  }
-  return best;
-}
-function pickAi(s) {
-  const ms = genMoves(s);
-  if (level === 'easy' && Math.random() < 0.5) return ms[(Math.random() * ms.length) | 0];
-  const depth = level === 'easy' ? 1 : 2;
-  let best = -Infinity, pick = ms[0];
-  for (const m of ms) {
-    const v = -search(play(s, m), depth - 1, -Infinity, -best);
-    if (v > best || (v === best && Math.random() < 0.3)) { best = v; pick = m; }
-  }
-  return pick;
-}
+const AI = AIKit.host(pentagoEngine);
 
 // ---------- app ----------
+// AI (ai-kit.js, in a worker): easy reads 2 plies with noise, normal ~0.7 s, hard 2.5 s with the
+// transposition table kept across moves and thinking on the player's time
+const LEVELS = { easy: { time: 300, maxDepth: 2, noise: 24 }, normal: { time: 700, maxDepth: 64 }, hard: { time: 2500, maxDepth: 64, lmr: true, ponder: true } };
 const $ = id => document.getElementById(id);
 const svg = $('board'), NS = 'http://www.w3.org/2000/svg';
 const store = { get(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 let mode = store.get('pentago-mode', 'ai'), level = store.get('pentago-level', 'normal');
-let S, hist = [], moves = [], pend = -1, thinking = false, aiTimer = 0, gameStart = Date.now();
+let S, hist = [], moves = [], pend = -1, thinking = false, aiToken = 0, gameStart = Date.now();
+if (!LEVELS[level]) level = 'normal';
 const over = () => S.w !== null;
 const canHuman = () => !over() && !thinking && (mode === 'local' || S.t === 1);
 const pos = i => 16 + (i % 6) * 52 + ((i % 6) >= 3 ? 12 : 0) + 26;
@@ -181,7 +236,7 @@ function el(tag, a, parent) { const e = document.createElementNS(NS, tag); for (
 function sideName(p) { return mode === 'ai' ? (p === 1 ? '나' : 'AI') : (p === 1 ? '검정' : '흰색'); }
 
 function newGame() {
-  clearTimeout(aiTimer);
+  aiToken++; AI.cancel();
   S = initState(); hist = []; moves = []; pend = -1; thinking = false; gameStart = Date.now();
   refresh(); maybeAi();
 }
@@ -194,11 +249,23 @@ function commit(m) {
 }
 function maybeAi() {
   if (mode !== 'ai' || over() || S.t !== 2) return;
+  const token = aiToken, lv = level, t0 = Date.now();
   thinking = true; refresh();
-  aiTimer = setTimeout(() => { const m = pickAi(S); thinking = false; commit(m); }, 450);
+  AI.ask('choose', S, 2, LEVELS[lv]).then(m => {
+    // a short pause even for an instant answer, so the move is seen as the AI's
+    setTimeout(() => {
+      if (token !== aiToken) return;
+      thinking = false;
+      if (m == null) { refresh(); return; }
+      commit({ cell: m >> 3, q: (m >> 1) & 3, dir: m & 1 ? 1 : -1 });
+      // hard: keep reading the player's position while they think
+      if (LEVELS[lv].ponder && !over() && S.t === 1) AI.ponder('choose', { b: S.b.slice(), t: S.t, w: null, side: 1 }, LEVELS[lv], 120000);
+    }, Math.max(0, 350 - (Date.now() - t0)));
+  });
 }
 function undo() {
   if (thinking || over() || !hist.length) return;
+  aiToken++; AI.cancel();
   let h = hist.pop(); S = h.S; moves.length = h.n;
   if (mode === 'ai' && S.t === 2 && hist.length) { h = hist.pop(); S = h.S; moves.length = h.n; }
   pend = -1; refresh();

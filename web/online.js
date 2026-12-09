@@ -302,7 +302,8 @@
       @media (prefers-reduced-motion: reduce){.online-panel.is-waiting .ol-code{animation:none}}`;
     document.head.appendChild(sty);
     const slot = $('onlineSlot');
-    if (slot) slot.appendChild(panel); else document.querySelector('.controls').prepend(panel);
+    // the panel needs its own slot: .controls itself is hidden while an online room is being set up (common.css)
+    if (slot) slot.appendChild(panel); else document.querySelector('.controls').after(panel);
     $('olCreate').onclick = () => start(true, newCode());
     $('olJoin').onclick = join;
     $('olCode').oninput = e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); };
