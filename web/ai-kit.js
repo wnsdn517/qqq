@@ -274,6 +274,29 @@
     };
   }
 
-  root.AIKit = { host, core: kitCore };
+  // A WebAssembly engine shipped as base64 in <name>.wasm.js next to this file (the site deploy copies .js,
+  // not .wasm): resolves to a compiled WebAssembly.Module, which can be posted to workers, or null.
+  const KIT_SRC = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src) || '';
+  const wasmCache = {};
+  function wasm(name, globalName) {
+    if (wasmCache[name]) return wasmCache[name];
+    return (wasmCache[name] = new Promise(resolve => {
+      if (typeof WebAssembly !== 'object' || typeof document === 'undefined') return resolve(null);
+      const done = () => {
+        try {
+          const b = atob(self[globalName] || ''), bytes = new Uint8Array(b.length);
+          for (let i = 0; i < b.length; i++) bytes[i] = b.charCodeAt(i);
+          WebAssembly.compile(bytes).then(resolve, () => resolve(null));
+        } catch { resolve(null); }
+      };
+      if (self[globalName]) return done();
+      const sc = document.createElement('script');
+      sc.src = new URL(name + '.wasm.js', KIT_SRC || location.href).href;
+      sc.onload = done; sc.onerror = () => resolve(null);
+      document.head.appendChild(sc);
+    }));
+  }
+
+  root.AIKit = { host, core: kitCore, wasm };
   // stop thinking on the player's time when the tab is hidden (phones: battery)
 })(typeof self !== 'undefined' ? self : this);

@@ -176,6 +176,7 @@ body:not(.recording) .toolbar { animation: menuUp .28s var(--ease-out) both; }
 </div>
 
 <script src="../help.js"></script>
+<script src="../ai-kit.js"></script>
 <script>
 // ---------- engine (also runs inside the worker) ----------
 // Board: Int8Array(100), square s = rank*10 + file (file 0..9 = a..j, rank 0..9 = row 1..10).
@@ -492,12 +493,27 @@ function ENGINE() {
     return best;
   }
 
+  // The same strong search compiled to WebAssembly (wasm/amazons-ai): identical moves and scores at a
+  // given depth, about 7x the evaluations per second, so it reads deeper in the same time.
+  let WX = null;
+  function useWasm(mod) {
+    try { const inst = new WebAssembly.Instance(mod, { env: { now: () => Date.now() } }); WX = inst.exports; WX.init(); } catch { WX = null; }
+    return !!WX;
+  }
+  function searchWasm(b, p, opt) {
+    const w = Object.assign({}, WDEF, opt.ev || {});
+    WX.set_weights(w.tie, w.c1, w.c2, w.t2, w.m0, w.m1, w.ph, w.qn, w.wn, w.rn);
+    new Int8Array(WX.memory.buffer, WX.board_ptr(), 100).set(b);
+    const score = WX.search(p, opt.maxDepth || MAXPLY - 2, deadline);
+    return { move: WX.result_move(), score, depth: WX.result_depth(), nodes: WX.result_nodes() };
+  }
   function search(arr, p, opt) {
     const b = Int8Array.from(arr);
     const t0 = Date.now(); deadline = t0 + opt.time; nodes = 0; aborted = false;
     const ms = gen(b, p);
     if (!ms.length) return { move: -1 };
     if (ms.length === 1) return { move: ms[0], depth: 0 };
+    if (!opt.noise && opt.maxDepth !== 1 && WX && !opt.noWasm) return searchWasm(b, p, opt);
     if (!opt.noise && opt.maxDepth !== 1) return searchStrong(b, p, opt, ms);
     const sc = ms.map(m => scoreAfter(b, m, p));
     const idx = ms.map((_, i) => i).sort((x, y) => sc[y] - sc[x]);
@@ -524,7 +540,7 @@ function ENGINE() {
     }
     return { move: best, score: bestV, depth: done, nodes };
   }
-  return { newBoard, gen, reach, mob, hasMove, isLegal, apply: applyM, search };
+  return { newBoard, gen, reach, mob, hasMove, isLegal, apply: applyM, search, useWasm };
 }
 
 // ---------- app ----------
@@ -568,17 +584,20 @@ let liveSnap = null;  // the live game, parked while a history view is open
 let loading = false;  // true while an online sync replays moves: a re-sync must not save the game again
 
 // AI worker: built from the engine source so the page never blocks
-let worker = null, reqId = 0, aiTimer = 0, thinking = false;
+let worker = null, reqId = 0, aiTimer = 0, thinking = false, amzWasm = null;
 function makeWorker() {
   try {
-    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;const r=E.search(d.board,d.p,d.opt);r.id=d.id;postMessage(r);};';
+    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;if(d.wasm){E.useWasm(d.wasm);return;}const r=E.search(d.board,d.p,d.opt);r.id=d.id;postMessage(r);};';
     const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
     w.onmessage = e => onAiReply(e.data);
     w.onerror = () => { worker = null; };
+    if (amzWasm) w.postMessage({ wasm: amzWasm });
     return w;
   } catch { return null; }
 }
 worker = makeWorker();
+// the WebAssembly search, once loaded, goes to the worker (and to the page's own engine, the fallback)
+AIKit.wasm('amazons-ai', 'AMAZONS_AI_WASM').then(m => { if (!m) return; amzWasm = m; if (worker) worker.postMessage({ wasm: m }); E.useWasm(m); });
 
 function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
 function requestAi() {
