@@ -52,7 +52,8 @@
   const OPTS = { config: { iceServers: ICE, iceCandidatePoolSize: 4 } };   // candidates gathered before the first dial
   // DEAD_MS is long on purpose: Chrome throttles a hidden tab's timers to ~1/min, so the other side's pings can arrive that slowly.
   // Real network loss is detected by ICE (data channel closes) regardless of timers.
-  const BEAT_MS = 15000, DEAD_MS = 90000, DIAL_MAX_MS = 30000, BUSY_MS = 20000, PROBE_MS = 8000;
+  const BEAT_MS = 5000, BEAT_WAIT_MS = 4000, DEAD_MS = 90000, DIAL_MAX_MS = 30000, BUSY_MS = 20000, PROBE_MS = 8000;
+  const ACK_MS = 1500, ACK2_MS = 2500;   // a sent move unanswered for 1.5 s gets a probe; 2.5 s more of silence drops the link
   const MAX_TRIES = 60, MISS_MS = 1000, MISS_MAX = 300;   // generic failures: backoff up to 3 s; "host not there yet": fixed 1 s
   const TXT = { connecting: '연결 중…', waiting: '상대를 기다리는 중 · 들어오면 바로 시작해요', connected: '연결됨', reconnecting: '재연결 중…', full: '이미 두 명이 들어간 방이에요', failed: '연결하지 못했어요' };
   const TXT_DROP = '상대 연결이 끊겼어요 · 다시 연결하는 중';
@@ -456,7 +457,7 @@
   // Drops every timer, link and peer of the current room; stale callbacks see conn/peer changed and ignore themselves.
   function teardown() {
     epoch++;
-    clearInterval(beatTimer); clearTimeout(retryTimer); clearTimeout(dialTimer); clearTimeout(probeTimer);
+    clearInterval(beatTimer); clearTimeout(retryTimer); clearTimeout(dialTimer); clearTimeout(probeTimer); clearTimeout(ackTimer);
     const c = conn, p = peer;
     if (window.Lobby) window.Lobby.leaveRoom();
     chatUi?.clear();
@@ -609,7 +610,21 @@
     render();
   }
   // a move of this tab (or of an AI seat) is played: send it to the other side
-  function sendMove(m) { const n = A.moves().length - 1; who[n] = 'm'; tx({ t: 'move', gid, n, m }); saveSession(); syncButtons(); timerTick(); specTick(); aiTick(); }
+  function sendMove(m) { const n = A.moves().length - 1; who[n] = 'm'; if (tx({ t: 'move', gid, n, m })) watchAck(); saveSession(); syncButtons(); timerTick(); specTick(); aiTick(); }
+  // A data channel can stall without closing (phone switching networks, a NAT rebinding): ICE only gives up after ~30 s,
+  // and the move would sit in the dead link until then. The other side answers every move (new clients) or a probe (any
+  // client), so silence after a move means the link is dead: drop it, reconnect, and the sync on reconnect delivers the move.
+  let ackTimer = 0;
+  function watchAck() {
+    if (multi) return;
+    const t = Date.now(), c = conn;
+    clearTimeout(ackTimer);
+    ackTimer = setTimeout(() => {
+      if (conn !== c || !c?.open || lastSeen >= t) return;
+      tx({ t: 'p', q: 1 });
+      ackTimer = setTimeout(() => { if (conn === c && c.open && lastSeen < t) dropLink(); }, ACK2_MS);
+    }, ACK_MS);
+  }
   // host: the game starts (seats without a human are played by the AI)
   function startMulti() {
     if (!host || !multi || started || closed || !code) return;
@@ -666,6 +681,15 @@
       if (host) { clkKey = ''; timerTick(); }   // the host tells the new guest whose clock is running
     });
     c.on('data', d => { if (conn !== c) return; lastSeen = Date.now(); if (d && typeof d === 'object') onData(d); });
+    // ICE reports 'disconnected' within seconds of a path dying but 'failed' only ~30 s later: probe at once and
+    // drop the link if nothing answers, so the reconnect starts now instead of after the ICE timeout
+    try {
+      c.peerConnection?.addEventListener('iceconnectionstatechange', () => {
+        if (conn !== c || multi || c.peerConnection.iceConnectionState !== 'disconnected') return;
+        const t = Date.now(); tx({ t: 'p', q: 1 });
+        setTimeout(() => { if (conn === c && lastSeen < t && c.peerConnection?.iceConnectionState !== 'connected' && c.peerConnection?.iceConnectionState !== 'completed') dropLink(); }, ACK2_MS);
+      });
+    } catch {}
     c.on('close', () => { if (conn === c) { conn = null; onLost(); } });
     c.on('error', () => { if (conn === c) { conn = null; try { c.close(); } catch {} onLost(); } });
   }
@@ -702,8 +726,16 @@
   // A hidden tab's timers and message handling run late, so silence while hidden says nothing about the link.
   function beat() {
     if (!conn?.open) return;
-    tx({ t: 'p' });
-    if (!document.hidden && !(multi && host) && Date.now() - lastSeen > DEAD_MS) dropLink();
+    if (document.hidden || (multi && host)) {
+      tx({ t: 'p' });
+      if (!document.hidden && Date.now() - lastSeen > DEAD_MS) dropLink();
+      return;
+    }
+    // Visible tab: ask for an answer. The other side answers from its message handler, which runs even in a
+    // hidden tab (only its timers are throttled), so silence means the link is dead: drop it and reconnect.
+    const c = conn, t = Date.now();
+    tx({ t: 'p', q: 1 });
+    setTimeout(() => { if (conn === c && c.open && lastSeen < t && !document.hidden) dropLink(); }, BEAT_WAIT_MS);
   }
   // back in the foreground / network back: probe a link that may have died while suspended
   function wake() {
@@ -937,6 +969,7 @@
     saveSession(); syncButtons();
   }
   function onMove(d) {
+    tx({ t: 'p' });   // receipt: tells the sender its link is alive (see watchAck)
     if (d.gid !== gid || cheat === gid) return;
     const ms = A.moves();
     if (d.n === ms.length) {
