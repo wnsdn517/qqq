@@ -57,7 +57,10 @@
   };
 
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const clean = (s, max) => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max || 12);
+  // translated UI text (Korean when no dictionary is loaded)
+  const tr = s => (window.I18n && I18n.t ? I18n.t(s) : s);
+  const NAME_MAX = 16;   // nicknames: same limit as chat.js MAX_NAME and ol-pop.js
+  const clean = (s, max) => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max || NAME_MAX);
   const rnd = () => Math.random().toString(36).slice(2, 8);
   const parse = raw => { try { const v = JSON.parse(raw); return v && typeof v === 'object' ? v : null; } catch { return null; } };
   const colorFor = s => {
@@ -73,13 +76,19 @@
   try { sid = sessionStorage.getItem(SID_KEY) || ''; } catch { }
   if (!sid) { sid = rnd() + Date.now().toString(36).slice(-4); try { sessionStorage.setItem(SID_KEY, sid); } catch { } }
 
+  // an automatic name in the page language that fits NAME_MAX (some translated word pairs are long): draw again
+  function freshNick(num) {
+    let s = '';
+    for (let i = 0; i < 60; i++) { s = I18n.autoNick(num); if (s.length <= NAME_MAX) break; }
+    return s;
+  }
   let nick = '';
   try { nick = localStorage.getItem(NICK_KEY) || ''; } catch { }
   if (!nick) {
     const num = String(10 + Math.floor(Math.random() * 90)), ko = ADJ[Math.floor(Math.random() * ADJ.length)] + NOUN[Math.floor(Math.random() * NOUN.length)] + num;
     nick = ko;
     // once the dictionaries load, an automatic name is written in the page's language instead (and stored as is)
-    if (window.I18n && I18n.ready) I18n.ready.then(() => { if (nick === ko) nick = I18n.autoNick(num); });
+    if (window.I18n && I18n.ready) I18n.ready.then(() => { if (nick === ko) nick = freshNick(num); });
   }
 
   let client = null, mqttLoading = null, started = false, connected = false, failed = false;
@@ -101,10 +110,10 @@
   }
   // returns '' when saved, or the reason it was refused
   function saveNick(v) {
-    const next = clean(v, 12);
-    if (!next) return '닉네임을 입력하세요';
+    const next = clean(v, NAME_MAX);
+    if (!next) return tr('닉네임을 입력하세요');
     if (nickKey(next) === nickKey(nick)) { nick = next; }
-    else if (nickTaken(next)) return '이미 접속 중인 사람이 쓰는 닉네임이에요';
+    else if (nickTaken(next)) return tr('이미 접속 중인 사람이 쓰는 닉네임이에요');
     else nick = next;
     try { localStorage.setItem(NICK_KEY, nick); } catch { }
     publishPresence(); publishRoom();
@@ -280,7 +289,7 @@
       if (!d || d.v !== 2) return;
       const g = isGame(d.g) ? d.g : '';
       const t = d.bye ? (Number(d.t) || 0) - TTL_PRESENCE + BYE_GRACE : (Number(d.t) || Date.now());   // a leaving page expires after the grace time
-      people.set(id, { n: clean(d.n, 12), g, r: clean(d.r, 4), t });
+      people.set(id, { n: clean(d.n, NAME_MAX), g, r: clean(d.r, 4), t });
       scheduleRender();
       return;
     }
@@ -291,7 +300,7 @@
       if (room && code === room.code) return;
       const d = parse(raw);
       if (!d || d.v !== 2 || !isGame(d.g)) return;
-      rooms.set(code, { c: code, g: d.g, n: clean(d.n, 12), t: Number(d.t) || Date.now(), w: d.w ? 1 : 0 });
+      rooms.set(code, { c: code, g: d.g, n: clean(d.n, NAME_MAX), t: Number(d.t) || Date.now(), w: d.w ? 1 : 0 });
       scheduleRender();
     }
   }
@@ -310,9 +319,9 @@
     if (opts.compact) el.classList.add('lobby-compact');
     el.innerHTML = `
       <div class="lobby-head">
-        <span class="lobby-live" title="접속 상태"><i class="live-dot"></i><b data-lobby-count>0</b><span>명 온라인</span></span>
+        <span class="lobby-live" title="${esc(tr('접속 상태'))}"><i class="live-dot"></i><b data-lobby-count>0</b><span>${esc(tr('명 온라인'))}</span></span>
         ${opts.compact ? '' : '<div class="lobby-people" data-lobby-people></div>'}
-        ${opts.compact ? '' : `<label class="lobby-nick" title="닉네임 변경">${SVG.pencil}<input data-lobby-nick maxlength="12" spellcheck="false" autocomplete="off" aria-label="닉네임" value="${esc(nick)}"></label>`}
+        ${opts.compact ? '' : `<label class="lobby-nick" title="${esc(tr('닉네임 변경'))}">${SVG.pencil}<input data-lobby-nick maxlength="${NAME_MAX}" spellcheck="false" autocomplete="off" aria-label="${esc(tr('닉네임'))}" value="${esc(nick)}"></label>`}
       </div>
       <div class="lobby-rooms" data-lobby-rooms aria-live="polite"></div>
       ${opts.compact || opts.chatHost ? '' : '<div class="lobby-chat" data-lobby-chat></div>'}`;
@@ -322,8 +331,8 @@
       input.addEventListener('change', () => {
         const err = saveNick(input.value);
         label.classList.toggle('bad', !!err);
-        label.title = err || '닉네임 변경';
-        if (err) { label.dataset.err = err; setTimeout(() => { label.classList.remove('bad'); delete label.dataset.err; label.title = '닉네임 변경'; }, 2600); }
+        label.title = err || tr('닉네임 변경');
+        if (err) { label.dataset.err = err; setTimeout(() => { label.classList.remove('bad'); delete label.dataset.err; label.title = tr('닉네임 변경'); }, 2600); }
         input.value = nick;
       });
       input.addEventListener('blur', () => { if (!input.value.trim()) input.value = nick; });
@@ -367,8 +376,8 @@
         const key = all.length + '' + all.slice(0, SHOW).map(p => p.n).join('');
         if (box.dataset.sig !== key) {
           box.dataset.sig = key;
-          box.innerHTML = all.slice(0, SHOW).map((p, i) => `<span class="lobby-who" title="${esc(nickOf(p.n))}"><i class="lobby-avatar" style="--c:${colorFor(p.n)}">${esc(first(nickOf(p.n)))}</i>${esc(nickOf(p.n))}${i === 0 ? '<em>나</em>' : ''}</span>`).join('') +
-            (all.length > SHOW ? `<span class="lobby-more">외 ${all.length - SHOW}명</span>` : '');
+          box.innerHTML = all.slice(0, SHOW).map((p, i) => `<span class="lobby-who" title="${esc(nickOf(p.n))}"><i class="lobby-avatar" style="--c:${colorFor(p.n)}">${esc(first(nickOf(p.n)))}</i>${esc(nickOf(p.n))}${i === 0 ? `<em>${esc(tr('나'))}</em>` : ''}</span>`).join('') +
+            (all.length > SHOW ? `<span class="lobby-more">${esc(tr('외 ' + (all.length - SHOW) + '명'))}</span>` : '');
         }
       }
     }
@@ -384,15 +393,15 @@
     list.dataset.sig = key;
     if (!open.length) {
       const msg = !connected
-        ? (failed ? '로비 연결 안 됨' : '로비 연결 중…')
-        : (opts.empty || '공개 방이 없어요');
+        ? tr(failed ? '로비 연결 안 됨' : '로비 연결 중…')
+        : tr(opts.empty || '공개 방이 없어요');
       list.innerHTML = `<div class="lobby-empty">${SVG.globe}<span>${esc(msg)}</span></div>`;
       return;
     }
     list.innerHTML = open.map(r => {
-      const name = GAME_NAMES[r.g] || r.g;
+      const name = tr(GAME_NAMES[r.g] || r.g);
       const inner = `<span class="room-game" style="--gc:${GAME_COLORS[r.g] || 'var(--p1)'}">${esc(first(name))}</span>
-        <span class="room-main"><b>${esc(name)}</b><small>${esc(nickOf(r.n) || '익명')}${r.w ? ' · 관전 가능' : ''}</small></span>
+        <span class="room-main"><b>${esc(name)}</b><small>${esc(nickOf(r.n) || tr('익명'))}${r.w ? ' · ' + esc(tr('관전 가능')) : ''}</small></span>
         <span class="room-code">${r.c}</span>${SVG.arrow}`;
       if (opts.onJoin) return `<button type="button" class="lobby-room" data-code="${r.c}" data-w="${r.w ? 1 : 0}">${inner}</button>`;
       const href = opts.href ? opts.href(r) : './' + r.g + '/?room=' + r.c + (r.w ? '&watch=1' : '');
@@ -474,11 +483,11 @@
     // post a line to the lobby chat (room invites); returns '' when sent or the reason it was not
     sendText(text) {
       initChat();
-      if (!chatModel) return '채팅을 불러오지 못했어요';
-      if (!client || !client.connected) return '로비에 연결되면 보낼 수 있어요';
+      if (!chatModel) return tr('채팅을 불러오지 못했어요');
+      if (!client || !client.connected) return tr('로비에 연결되면 보낼 수 있어요');
       const d = chatModel.draft({ text, name: nick, from: sid, id: Math.random().toString(36).slice(2, 10) + Date.now().toString(36), now: Date.now() });
-      if (!d.ok) return d.reason === 'rate' ? '잠시 후에 다시 보내 주세요' : '보낼 내용이 없어요';
-      if (!publishChat(d.msg)) return '보내지 못했어요';
+      if (!d.ok) return tr(d.reason === 'rate' ? '잠시 후에 다시 보내 주세요' : '보낼 내용이 없어요');
+      if (!publishChat(d.msg)) return tr('보내지 못했어요');
       chatModel.commit(d.msg);
       for (const u of popUis) u.refresh();
       if (chatUi) chatUi.refresh();
@@ -490,7 +499,7 @@
       initChat();
       if (!chatModel || !window.QChat || !host) return null;
       const ui = window.QChat.mount(host, {
-        model: chatModel, title: '로비 채팅', placeholder: '메시지 입력', open: true,
+        model: chatModel, title: '로비 채팅', placeholder: '메시지 입력', open: true, quick: true,
         getName: () => nick, from: () => sid,
         canSend: () => (client && client.connected ? '' : '로비에 연결되면 보낼 수 있어요'),
         send: publishChat,

@@ -12,16 +12,27 @@
 // control characters become spaces, 200 characters at most) and is written with
 // textContent. Chat never changes game state.
 //
-// Panel (browser only): QChat.mount(container, { model, title, placeholder, open, getName, from, canSend, send })
+// Panel (browser only): QChat.mount(container, { model, title, placeholder, open, getName, from, canSend, send,
+//                                                quick, typing })
 //   canSend() returns '' or the reason sending is not possible now.
 //   send(msg) returns true when the line went out on the wire.
+//   A line sent faster than the model's gap waits in the panel's queue (shown dimmed) and goes out when the gap has passed.
+//   quick: true adds a row of short replies above the input (hidden while the input has text).
+//   typing() is called (at most every 3 s) while this side types; ui.typing() shows the other side's "typing" line.
+//   UI strings go through I18n.t (the page's dictionaries); Korean is the source text.
 (function (root) {
   'use strict';
-  const CAP = 50, MAX_TEXT = 200, MAX_NAME = 12, GAP_MS = 1000, FUTURE_MS = 60000;
+  const CAP = 50, MAX_TEXT = 200, MAX_NAME = 16, GAP_MS = 1000, FUTURE_MS = 60000;
+  const QUEUE_MAX = 5, SAME_RUN_MS = 5 * 60000, TYPING_SEND_MS = 3000, TYPING_SHOW_MS = 4000;
+  const QUICK = ['안녕하세요', '잘 부탁해요', '잘 뒀어요', 'GG', '잠시만요', '👍'];
   const CTRL = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]/g;
   const ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
   const cut = (s, n) => Array.from(s).slice(0, n).join('');
   const plain = v => String(v == null ? '' : v).replace(/<[^>]*>/g, '').replace(/[<>]/g, '').replace(CTRL, ' ').replace(/\s+/g, ' ').trim();
+  // translated UI text (Korean when no dictionary is loaded)
+  const tr = s => { try { return root.I18n && root.I18n.t ? root.I18n.t(s) : s; } catch { return s; } };
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const reduce = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function sanitizeText(v) { return cut(plain(v), MAX_TEXT); }
   function sanitizeName(v) { return cut(plain(v), MAX_NAME) || '익명'; }
@@ -124,21 +135,40 @@
 .qchat[data-open="1"] .qchat-chev{transform:rotate(180deg)}
 .qchat-body{display:flex;flex-direction:column;gap:8px;padding:0 10px 10px}
 .qchat-body[hidden]{display:none}
+.qchat-view{position:relative;display:flex;flex-direction:column;min-height:0}
 .qchat-list{list-style:none;margin:0;padding:8px;min-height:96px;max-height:220px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:6px;border-radius:10px;background:var(--surface-2,#f1f4f9)}
 .qchat-msg{margin:0;font-size:13px;line-height:1.4;overflow-wrap:anywhere;word-break:break-word}
 .qchat-msg b{font-weight:800;margin-right:5px}
 .qchat-msg.cont{margin-top:-4px}
 .qchat-msg a{display:inline-block;margin-top:2px;padding:3px 10px;border-radius:999px;background:var(--p1,#2563eb);color:#fff;font-weight:800;font-size:12.5px;text-decoration:none}
 .qchat-msg.mine b{color:var(--p1,#2563eb)}
+.qchat-msg.pending{opacity:.5;transition:opacity .2s}
 .qchat-msg time{margin-left:6px;color:var(--dim,#667085);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.qchat-msg.pending time{font-style:italic}
 .qchat-empty{color:var(--dim,#667085);font-size:12.5px;text-align:center;margin:auto}
+.qchat-jump{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);height:28px;padding:0 12px;border:0;border-radius:999px;background:var(--p1,#2563eb);color:#fff;font:inherit;font-size:12px;font-weight:800;white-space:nowrap;box-shadow:0 6px 16px -6px rgba(0,0,0,.45);cursor:pointer;animation:qchatRise .2s ease-out}
+.qchat-jump[hidden]{display:none}
+@keyframes qchatRise{from{opacity:0;transform:translate(-50%,6px)}}
+.qchat-typing{display:flex;align-items:center;gap:3px;font-size:12px;color:var(--dim,#667085)}
+.qchat-typing[hidden]{display:none}
+.qchat-typing i{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.3;animation:qchatDot 1.2s ease-in-out infinite}
+.qchat-typing i:nth-child(2){animation-delay:.15s}
+.qchat-typing i:nth-child(3){animation-delay:.3s}
+.qchat-typing span{margin-left:5px}
+@keyframes qchatDot{0%,60%,100%{opacity:.3}30%{opacity:1}}
+.qchat-quick{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:0 1px}
+.qchat-quick::-webkit-scrollbar{display:none}
+.qchat-quick[hidden]{display:none}
+.qchat-chip{flex:none;min-height:30px;padding:0 11px;border-radius:999px;border:1px solid var(--line,#d0d7e2);background:var(--surface,#fff);color:inherit;font:inherit;font-size:12.5px;font-weight:700;white-space:nowrap;cursor:pointer;transition:transform .12s}
+.qchat-chip:active{transform:scale(.95)}
 .qchat-form{display:flex;gap:6px;margin:0}
 .qchat-form input{flex:1;min-width:0;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line,#d0d7e2);background:var(--surface-2,#f1f4f9);color:inherit;font:inherit;font-size:16px}
 .qchat-send{flex:none;width:44px;min-height:44px;padding:0;display:grid;place-items:center;border-radius:12px;border:0;background:var(--p1,#2563eb);color:#fff;cursor:pointer}
 .qchat-send:disabled{opacity:.45;cursor:default}
 .qchat-send svg{width:18px;height:18px}
 .qchat-note{min-height:0;font-size:12px;color:var(--p2,#c2410c);text-align:center}
-.qchat-note:empty{display:none}`;
+.qchat-note:empty{display:none}
+@media (prefers-reduced-motion:reduce){.qchat-jump,.qchat-typing i{animation:none}.qchat-msg.pending,.qchat-chip{transition:none}}`;
 
   // same-site links in a line become tappable (room invites); anything else stays plain text
   function fill(el, x) {
@@ -149,7 +179,7 @@
       if (u && u.origin === location.origin) {
         const a = document.createElement('a');
         const room = u.searchParams.get('room');
-        a.href = u.href; a.textContent = room ? '▶ 방 입장 · ' + room.toUpperCase() : u.pathname;
+        a.href = u.href; a.textContent = room ? '▶ ' + tr('방 입장') + ' · ' + room.toUpperCase() : u.pathname;
         el.appendChild(a);
       } else if (part) el.appendChild(document.createTextNode(part));
     }
@@ -159,6 +189,7 @@
     const d = new Date(t);
     return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   }
+  const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
   function mount(container, o) {
     if (typeof document === 'undefined' || !container) return null;
     if (!styled) { const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st); styled = true; }
@@ -166,60 +197,107 @@
     const uid = 'qchat' + (++seq);
     const el = document.createElement('section');
     el.className = 'qchat'; el.dataset.open = '0';
+    const chips = o.quick ? QUICK.map((q, i) => `<button type="button" class="qchat-chip" data-i="${i}">${esc(tr(q))}</button>`).join('') : '';
     el.innerHTML = `
       <button type="button" class="qchat-head" aria-expanded="false" aria-controls="${uid}-body">
         <span class="qchat-title"></span><span class="qchat-count" hidden></span>
         <svg class="qchat-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
       <div class="qchat-body" id="${uid}-body" hidden>
-        <ol class="qchat-list" role="log" aria-live="polite"></ol>
+        <div class="qchat-view">
+          <ol class="qchat-list" role="log" aria-live="polite"></ol>
+          <button type="button" class="qchat-jump" hidden></button>
+        </div>
+        <div class="qchat-typing" hidden><i></i><i></i><i></i><span></span></div>
+        ${o.quick ? `<div class="qchat-quick" hidden>${chips}</div>` : ''}
         <form class="qchat-form" autocomplete="off">
-          <input type="text" maxlength="${MAX_TEXT}" enterkeyhint="send" spellcheck="false" aria-label="메시지">
-          <button type="submit" class="qchat-send" aria-label="보내기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6l-.1 6.6 12.5 1.8-12.5 1.9z" fill="currentColor"/></svg></button>
+          <input type="text" maxlength="${MAX_TEXT}" enterkeyhint="send" spellcheck="false" aria-label="${esc(tr('메시지'))}">
+          <button type="submit" class="qchat-send" aria-label="${esc(tr('보내기'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6l-.1 6.6 12.5 1.8-12.5 1.9z" fill="currentColor"/></svg></button>
         </form>
         <div class="qchat-note" role="status"></div>
       </div>`;
     const head = el.querySelector('.qchat-head'), body = el.querySelector('.qchat-body');
     const listEl = el.querySelector('.qchat-list'), form = el.querySelector('.qchat-form');
     const input = form.querySelector('input'), note = el.querySelector('.qchat-note'), count = el.querySelector('.qchat-count');
-    el.querySelector('.qchat-title').textContent = o.title || '채팅';
-    input.placeholder = o.placeholder || '메시지 입력';
+    const jump = el.querySelector('.qchat-jump'), typingEl = el.querySelector('.qchat-typing'), quickEl = el.querySelector('.qchat-quick');
+    el.querySelector('.qchat-title').textContent = tr(o.title || '채팅');
+    input.placeholder = tr(o.placeholder || '메시지 입력');
+    jump.setAttribute('aria-label', tr('최신 메시지로 이동'));
+    typingEl.querySelector('span').textContent = tr('상대가 입력 중…');
     let open = false, unread = 0, shown = model.version;
+    let pinned = true;      // the list is scrolled to its newest line
+    let newCount = 0;       // lines from the other side that arrived while scrolled up
+    let lastId = '';        // newest line already drawn (to count what arrived since)
+    const queue = [];       // typed lines waiting for the send gap: { id, text, name, from, t, fails }
+    let flushTimer = 0, lastTyping = 0, typingTimer = 0;
 
     // keyboard: the panel stays in the page flow; when the field gets focus, bring the form into view
     // (the browser moves the view with the keyboard, so the input rises and falls with it)
     input.addEventListener('focus', () => setTimeout(() => form.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 250));
-    // tapping send must not steal focus from the field, otherwise the keyboard closes on every send
+    // tapping send or a chip must not steal focus from the field, otherwise the keyboard closes on every send
     form.querySelector('.qchat-send').addEventListener('mousedown', e => e.preventDefault());
+    if (quickEl) quickEl.addEventListener('mousedown', e => e.preventDefault());
     function updateCount() {
       count.hidden = !unread || open;
       count.textContent = unread > 9 ? '9+' : String(unread);
     }
-    function render(scrollDown) {
-      const items = model.list();
+    function setNote(text) { note.textContent = text ? tr(text) : ''; }
+    // showing or hiding the chip row changes the list height: keep a list that was at its newest line there
+    function syncChips() {
+      if (!quickEl) return;
+      const was = pinned;
+      quickEl.hidden = !!sanitizeText(input.value);
+      if (was && open) listEl.scrollTop = listEl.scrollHeight;
+    }
+    function updateJump() {
+      jump.hidden = !(open && !pinned && model.list().length);
+      jump.textContent = newCount ? tr(newCount + '개 새 메시지') + ' ↓' : '↓';
+    }
+    function hideTyping() { clearTimeout(typingTimer); typingTimer = 0; typingEl.hidden = true; }
+    function render(force) {
+      const real = model.list();
+      const wasPinned = pinned, top = listEl.scrollTop;
+      // lines from the other side that were not on screen before this draw
+      const at = lastId ? real.findIndex(m => m.id === lastId) : -1;
+      const arrived = at < 0 ? 0 : real.slice(at + 1).filter(m => !m.mine).length;
+      const rows = real.concat(queue.map(q => ({ id: q.id, n: q.name, x: q.text, t: q.t, s: q.from, mine: true, pending: true })));
       const frag = document.createDocumentFragment();
-      if (!items.length) {
-        const li = document.createElement('li'); li.className = 'qchat-empty'; li.textContent = '아직 메시지가 없어요';
+      if (!rows.length) {
+        const li = document.createElement('li'); li.className = 'qchat-empty'; li.textContent = tr('아직 메시지가 없어요');
         frag.appendChild(li);
       }
-      // a run = the same sender within the same minute: name above its first line, time under its last line, lines tucked together
-      const same = (x, y) => !!x && !!y && (x.mine ? y.mine : !y.mine && x.s === y.s && x.n === y.n) && hhmm(x.t) === hhmm(y.t);
-      items.forEach((m, i) => {
-        const prev = items[i - 1], next = items[i + 1];
+      // a run = consecutive lines of one sender (close in time): the name sits above its first line, the time under its last
+      const same = (x, y) => !!x && !!y && (x.mine ? y.mine : !y.mine && x.s === y.s && x.n === y.n) && Math.abs(x.t - y.t) < SAME_RUN_MS;
+      rows.forEach((m, i) => {
+        const prev = rows[i - 1], next = rows[i + 1];
         const cont = same(prev, m), last = !same(m, next);
         const li = document.createElement('li');
-        li.className = 'qchat-msg' + (m.mine ? ' mine' : '') + (cont ? ' cont' : '');
-        const text = document.createElement('span'); fill(text, m.x);
+        li.className = 'qchat-msg' + (m.mine ? ' mine' : '') + (cont ? ' cont' : '') + (m.pending ? ' pending' : '');
+        const sys = m.s === 'sys';   // local lines (turn notice): their stored text is Korean, shown in the page language
+        const text = document.createElement('span'); fill(text, sys ? tr(m.x) : m.x);
         const parts = [];
-        if (!cont) { const name = document.createElement('b'); name.textContent = m.n; parts.push(name); }
+        if (!cont) { const name = document.createElement('b'); name.textContent = sys || m.n === '익명' ? tr(m.n) : m.n; parts.push(name); }
         parts.push(text);
-        if (last) { const time = document.createElement('time'); time.textContent = hhmm(m.t); parts.push(time); }
+        if (last) { const time = document.createElement('time'); time.textContent = m.pending ? tr('보내는 중') : hhmm(m.t); parts.push(time); }
         li.append(...parts);
         frag.appendChild(li);
       });
       listEl.replaceChildren(frag);
-      if (scrollDown) listEl.scrollTop = listEl.scrollHeight;
+      if (real.length) lastId = real[real.length - 1].id;
+      if (!open) { newCount = 0; updateJump(); return; }
+      if (force || wasPinned) { listEl.scrollTop = listEl.scrollHeight; pinned = true; newCount = 0; }
+      else { listEl.scrollTop = top; newCount += arrived; }
+      updateJump();
     }
+    listEl.addEventListener('scroll', () => {
+      pinned = listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight < 24;
+      if (pinned) newCount = 0;
+      updateJump();
+    }, { passive: true });
+    jump.addEventListener('click', () => {
+      listEl.scrollTo({ top: listEl.scrollHeight, behavior: reduce() ? 'auto' : 'smooth' });
+      pinned = true; newCount = 0; updateJump();
+    });
     function setOpen(v) {
       open = !!v;
       body.hidden = !open;
@@ -232,39 +310,95 @@
       if (model.version === shown) return;
       if (!open) unread = Math.min(unread + Math.max(0, model.version - shown), 99);
       shown = model.version;
-      render(open);
+      hideTyping();
+      const last = model.list().slice(-1)[0];
+      render(!!(last && last.mine));   // a line of ours always brings the newest into view
       updateCount();
     }
+
+    // one line from the queue goes out once the send gap since the last line has passed
+    function flush() {
+      clearTimeout(flushTimer); flushTimer = 0;
+      if (!queue.length) return;
+      const item = queue[0];
+      const reason = o.canSend ? o.canSend() : '';
+      if (reason) { setNote(reason); flushTimer = setTimeout(flush, 500); return; }   // waits for the connection
+      const d = model.draft({ text: item.text, name: item.name, from: item.from, id: item.id, now: Date.now() });
+      if (d.reason === 'empty') { queue.shift(); render(false); return; }
+      if (!d.ok) { flushTimer = setTimeout(flush, Math.max(0, d.wait || GAP_MS)); return; }
+      if (!o.send(d.msg)) {
+        item.fails++;
+        if (item.fails < 3) { flushTimer = setTimeout(flush, 800); return; }
+        queue.shift(); render(false);
+        if (!input.value) input.value = item.text;   // give the line back so it can be sent again
+        setNote('보내지 못했어요 · 다시 시도해 주세요');
+        flush();
+        return;
+      }
+      queue.shift();
+      model.commit(d.msg);
+      shown = model.version;
+      setNote('');
+      render(true);
+      if (queue.length) flushTimer = setTimeout(flush, 0);
+    }
+    // a typed line or a quick reply: shown at once as pending, sent when the gap allows
+    function say(text) {
+      const x = sanitizeText(text);
+      if (!x) return false;
+      const reason = o.canSend ? o.canSend() : '';
+      if (reason) { setNote(reason); return false; }
+      if (queue.length >= QUEUE_MAX) { setNote('잠시만 기다려 주세요'); return false; }
+      queue.push({
+        id: newId(), text: x, name: o.getName ? o.getName() : '', from: o.from ? o.from() : '',
+        t: Date.now(), fails: 0,
+      });
+      render(true);
+      flush();
+      return true;
+    }
+    function typing() {
+      typingEl.hidden = false;
+      clearTimeout(typingTimer);
+      typingTimer = setTimeout(hideTyping, TYPING_SHOW_MS);
+    }
+
     head.addEventListener('click', () => setOpen(!open));
     form.addEventListener('submit', e => {
       e.preventDefault();
-      if (!sanitizeText(input.value)) { note.textContent = ''; return; }
-      const reason = o.canSend ? o.canSend() : '';
-      if (reason) { note.textContent = reason; return; }
-      const d = model.draft({
-        text: input.value, name: o.getName ? o.getName() : '', from: o.from ? o.from() : '',
-        id: Math.random().toString(36).slice(2, 10) + Date.now().toString(36), now: Date.now(),
-      });
-      if (!d.ok) { note.textContent = '1초에 한 번만 보낼 수 있어요'; return; }
-      if (!o.send(d.msg)) { note.textContent = '보내지 못했어요 · 다시 시도해 주세요'; return; }
-      model.commit(d.msg);
-      shown = model.version;
-      input.value = ''; note.textContent = '';
-      render(true);
+      if (!sanitizeText(input.value)) { setNote(''); return; }
+      if (say(input.value)) { input.value = ''; setNote(''); syncChips(); }
       input.focus({ preventScroll: true });   // keep the keyboard up for the next line
+    });
+    input.addEventListener('input', () => {
+      syncChips();
+      // tell the other side we are typing: a tiny message that older clients ignore, at most one per 3 s
+      if (!o.typing || !sanitizeText(input.value) || (o.canSend && o.canSend())) return;
+      const now = Date.now();
+      if (now - lastTyping >= TYPING_SEND_MS) { lastTyping = now; o.typing(); }
+    });
+    if (quickEl) quickEl.addEventListener('click', e => {
+      const b = e.target.closest('button[data-i]');
+      if (b) say(QUICK[+b.dataset.i]);
     });
 
     container.replaceChildren(el);
     setOpen(!!o.open);
+    syncChips();
     return {
       el, model,
       refresh,
       setOpen,
-      clear() { model.clear(); shown = model.version; unread = 0; render(false); updateCount(); },
+      typing,
+      clear() {
+        model.clear(); shown = model.version; unread = 0;
+        queue.length = 0; clearTimeout(flushTimer); flushTimer = 0; hideTyping();
+        render(false); updateCount();
+      },
     };
   }
 
-  const api = { CAP, MAX_TEXT, MAX_NAME, GAP_MS, sanitizeText, sanitizeName, normalize, createModel, mount };
+  const api = { CAP, MAX_TEXT, MAX_NAME, GAP_MS, QUICK, sanitizeText, sanitizeName, normalize, createModel, mount };
   if (typeof module === 'object' && module && module.exports) module.exports = api;
   root.QChat = api;
 })(typeof window !== 'undefined' ? window : globalThis);
