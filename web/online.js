@@ -282,7 +282,7 @@
       .ol-clock{position:absolute;left:0;right:0;bottom:0;height:7px;border-radius:0 0 inherit inherit;background:color-mix(in srgb,var(--line) 60%,transparent);pointer-events:none;z-index:1}
       .ol-clock>i{display:block;height:100%;width:100%;border-radius:inherit;background:var(--c,var(--p1));transition:width .25s linear}
       .ol-clock.low>i{animation:olBarPulse .9s ease-in-out infinite alternate}
-      .ol-clock>b{position:absolute;right:10px;bottom:9px;font-size:12px;font-weight:800;color:var(--c,var(--dim));font-variant-numeric:tabular-nums}
+      .ol-clock>b{position:absolute;left:50%;transform:translateX(-50%);bottom:9px;font-size:12px;font-weight:800;color:var(--c,var(--dim));font-variant-numeric:tabular-nums}
       .ol-clock.low>b{color:#ef4444}
       @keyframes olBarPulse{from{filter:brightness(1)}to{filter:brightness(1.35) saturate(1.25)}}
       .ol-urgent{position:fixed;inset:0;pointer-events:none;z-index:9998;opacity:0;transition:opacity .5s ease;box-shadow:inset 0 0 28px 4px rgba(239,68,68,.7)}
