@@ -16,6 +16,12 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%233d2f6b'/%3E%3Crect x='12' y='12' width='40' height='40' rx='9' fill='%23f4f5f7'/%3E%3Ccircle cx='22' cy='22' r='4.5' fill='%2312151c'/%3E%3Ccircle cx='42' cy='22' r='4.5' fill='%2312151c'/%3E%3Ccircle cx='32' cy='32' r='4.5' fill='%2312151c'/%3E%3Ccircle cx='22' cy='42' r='4.5' fill='%2312151c'/%3E%3Ccircle cx='42' cy='42' r='4.5' fill='%2312151c'/%3E%3C/svg%3E">
 <style>
 /* yacht-specific only: generic chrome lives in ../common.css */
+/* motion: the score just written pops in and is ringed as the last move; totals bump; the result card drops in
+   (the dice keep their roll in animateDice; reduced motion turns all of it off) */
+.cell.put { animation: put .22s var(--ease-out) backwards; }
+.cell.last { box-shadow: inset 0 0 0 2px var(--p2); }
+.count.bump { animation: countBump .5s var(--ease-out); }
+body.done:not(.setup) .status.dock:not(.quiet) { animation: resultIn .42s cubic-bezier(.23,1,.32,1) .15s both; }
 /* the dice tray keeps its own height; the status card sits under it instead of covering the roll tray */
 .board-wrap { aspect-ratio: auto; }
 #board { height: auto; }
@@ -381,10 +387,10 @@ function commit(c) {
   G.log.push({ p, c, s });
   G.turn = 1 - p; G.dice = [0, 0, 0, 0, 0]; G.held = [false, false, false, false, false];
   G.rollsLeft = 3; G.rolled = false;
-  if (isOver()) { aiBusy = false; saveRecord(); render(); return; }
-  if (mode === 'ai' && G.turn === 1) { startAi(); return; }
+  if (isOver()) { aiBusy = false; saveRecord(); render({ p, c }); return; }
+  if (mode === 'ai' && G.turn === 1) { startAi({ p, c }); return; }
   aiBusy = false;
-  render();
+  render({ p, c });
 }
 function doScore(c) {
   if (!canScore() || G.cards[G.turn][c] !== null) return;
@@ -399,10 +405,10 @@ function undo() {
 }
 
 // ---------- AI turn: roll by roll with short pauses ----------
-function startAi() {
+function startAi(anim) {
   const tk = ++aiTok;
   aiBusy = true;
-  render();
+  render(anim);
   const later = (ms, fn) => setTimeout(() => { if (tk === aiTok) fn(); }, ms);
   const finish = () => { const c = YACHT.aiCat(level, G.dice, stFor(1)); if (c >= 0) commit(c); };
   const decide = () => {
@@ -438,15 +444,17 @@ function renderRecords() {
 
 // ---------- rendering ----------
 const who = p => (mode === 'ai' ? (p === 0 ? '나' : 'AI') : (p === 0 ? '1P' : '2P'));
+const bumpText = (node, text) => { if (node.textContent === text) return; node.textContent = text; node.classList.remove('bump'); void node.offsetWidth; node.classList.add('bump'); };
 function whoseText() {
   if (mode === 'local') return `${G.turn === 0 ? '1P' : '2P'} 차례`;
   return G.turn === 0 ? '내 차례' : 'AI 차례';
 }
-function render() {
+// anim: { p, c } for the category just written (its cell pops in); other renders keep it still
+function render(anim) {
   updateDice();
   updateBars();
   updateStatus();
-  renderSheet();
+  renderSheet(anim || {});
   renderMoves();
   $('undoBtn').disabled = !hist.length || aiBusy || asking || isOver();
 }
@@ -467,12 +475,13 @@ function updateBars() {
     else if (thinking) st = '생각 중';
     else if (active) st = '둘 차례';
     $('state' + key).textContent = st;
-    $('cnt' + key).textContent = String(YACHT.total(G.cards[p]));
+    bumpText($('cnt' + key), String(YACHT.total(G.cards[p])));
   }
 }
 function updateStatus() {
   const box = $('status'), t = $('statusText'), b = $('statusBtns');
   b.textContent = ''; box.classList.toggle('ask', !!asking);
+  document.body.classList.toggle('done', started && isOver());
   if (!started) { t.textContent = ''; return; }
   if (asking) {
     t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
@@ -502,8 +511,8 @@ function addBtn(parent, label, fn, primary) {
   btn.onclick = fn;
   parent.appendChild(btn);
 }
-function renderSheet() {
-  const sheet = $('sheet');
+function renderSheet(anim) {
+  const sheet = $('sheet'), last = G.log[G.log.length - 1];
   sheet.textContent = '';
   const cap = t => { const d = document.createElement('div'); d.className = 'sheet-cap'; d.textContent = t; return d; };
   const cell = (text, cls) => { const s = document.createElement('span'); s.className = 'cell' + (cls ? ' ' + cls : ''); s.textContent = text; return s; };
@@ -526,7 +535,12 @@ function renderSheet() {
     row.append(name);
     for (const p of [0, 1]) {
       const v = G.cards[p][c];
-      if (v !== null) { row.append(cell(String(v))); continue; }
+      if (v !== null) {
+        const done = cell(String(v));
+        if (anim.p === p && anim.c === c) done.classList.add('put');
+        if (last && last.p === p && last.c === c) done.classList.add('last');
+        row.append(done); continue;
+      }
       if (live && p === act && ready) {
         const s = YACHT.score(G.dice, c);
         const b = document.createElement('button');

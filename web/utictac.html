@@ -26,6 +26,19 @@
 .bigk.x { stroke: var(--disc-b); }
 .bigk.o { stroke: var(--p1); }
 .dot { fill: var(--p2); pointer-events: none; }
+/* motion: the newest mark pops in (put / lastIn from common.css), the board to play in breathes,
+   a won small board lands and the winning line of the big board is drawn (reduced motion turns all of it off) */
+.mk.put, .bigk.put { transform-box: fill-box; transform-origin: center; animation: put .22s var(--ease-out) both; }
+.dot.put { transform-box: fill-box; transform-origin: center; animation: lastIn .26s var(--ease-out) backwards; }
+.bigk.won { transform-box: fill-box; transform-origin: center; animation: wonPulse .6s var(--ease-out) .45s backwards; }
+rect.active { animation: boardPulse 1.6s ease-in-out infinite; }
+@keyframes boardPulse { 50% { opacity: .5; } }
+.winline { stroke: var(--p2); stroke-width: 6; stroke-linecap: round; opacity: .9; pointer-events: none; }
+.winline.draw { stroke-dasharray: 500; animation: lineDraw .5s var(--ease-out) both; }
+@keyframes lineDraw { from { stroke-dashoffset: 500; } }
+.count.bump { animation: countBump .5s var(--ease-out); }
+/* a result without buttons shows as the fx toast: body.done (set while the game is over) gives it the shared resultIn */
+body.done:not(.setup) .fx-toast.on { animation: resultIn .42s cubic-bezier(.23,1,.32,1) .15s both; }
 @media (max-width: 600px) {
   .tabs { min-height: 48px; }
   .tabs button, .seg button, .btn { min-height: 46px; }
@@ -338,25 +351,33 @@ const svg = $('board');
 function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
 const cellXY = i => { const bi = (i / 9) | 0, k = i % 9; const gc = (bi % 3) * 3 + (k % 3), gr = ((bi / 3) | 0) * 3 + ((k / 3) | 0); return [M + gc * G + G / 2, M + gr * G + G / 2, M + gc * G, M + gr * G]; };
 const mName = p => p === 1 ? 'X' : 'O';
-function drawMark(x, y, r, p, cls) {
+function drawMark(x, y, r, p, cls, fx = '') {
   if (p === 1) {
-    el('path', { d: `M${x - r} ${y - r}L${x + r} ${y + r}M${x + r} ${y - r}L${x - r} ${y + r}`, class: cls ? `bigk x` : 'mk x' });
+    el('path', { d: `M${x - r} ${y - r}L${x + r} ${y + r}M${x + r} ${y - r}L${x - r} ${y + r}`, class: (cls ? 'bigk x' : 'mk x') + fx });
   } else {
-    el('circle', { cx: x, cy: y, r, class: cls ? 'bigk o' : 'mk o', fill: 'none' });
+    el('circle', { cx: x, cy: y, r, class: (cls ? 'bigk o' : 'mk o') + fx, fill: 'none' });
   }
 }
 function legalSet() { return new Set(started && !over && !thinking ? legalMoves(st) : []); }
+// what the board showed last: a mark or a won board that was not there before pops in, the rest is redrawn still
+let shown = { cells: new Array(81).fill(0), won: new Array(9).fill(0), over: false };
+const bumpText = (node, text) => { if (node.textContent === text) return; node.textContent = text; node.classList.remove('bump'); void node.offsetWidth; node.classList.add('bump'); };
+const cellCenter = bi => { const bx = (bi % 3) * 3 * G + M, by = ((bi / 3) | 0) * 3 * G + M; return [bx + 1.5 * G, by + 1.5 * G]; };
 function render() {
   svg.textContent = '';
   el('rect', { x: M, y: M, width: 464, height: 464, rx: 12, fill: 'var(--wood)' });
   const active = started && !over && st.next >= 0 ? st.next : -1;
+  const placedNow = st.cells.some((v, i) => v && !shown.cells[i]);
+  const justOver = over && !shown.over;
+  const winLines = st.gw ? LINES.filter(l => l.every(b => st.won[b] === st.gw)) : [];
+  const winners = new Set(winLines.flat());
   for (let bi = 0; bi < 9; bi++) {
     const bx = (bi % 3) * 3 * G + M, by = ((bi / 3) | 0) * 3 * G + M;
     if (active === bi) el('rect', { x: bx + 2, y: by + 2, width: 3 * G - 4, height: 3 * G - 4, rx: 6, class: 'active' });
     if (st.won[bi]) {
       const cx = bx + 1.5 * G, cy = by + 1.5 * G;
       if (st.won[bi] === 2) el('rect', { x: bx + 4, y: by + 4, width: 3 * G - 8, height: 3 * G - 8, rx: 6, fill: 'var(--surface-2)', opacity: .7, 'pointer-events': 'none' });
-      else drawMark(cx, cy, 0.95 * G, st.won[bi], true);
+      else drawMark(cx, cy, 0.95 * G, st.won[bi], true, !shown.won[bi] ? ' put' : justOver && winners.has(bi) ? ' won' : '');
     }
   }
   for (let k = 1; k < 3; k++) {
@@ -371,15 +392,20 @@ function render() {
   const legal = legalSet();
   for (let i = 0; i < 81; i++) {
     const [cx, cy, x, y] = cellXY(i);
-    if (st.cells[i]) drawMark(cx, cy, 0.28 * G, st.cells[i], false);
+    if (st.cells[i]) drawMark(cx, cy, 0.28 * G, st.cells[i], false, !shown.cells[i] ? ' put' : '');
     const ok = legal.has(i);
     const h = el('rect', { x: x + 1, y: y + 1, width: G - 2, height: G - 2, class: 'hit' + (ok ? '' : ' off'), 'data-i': i });
     if (ok) h.onclick = () => play(i);
   }
-  if (lastMove >= 0) { const [cx, cy] = cellXY(lastMove); el('circle', { cx, cy, r: 3.5, class: 'dot' }); }
+  for (const l of winLines) {
+    const [x1, y1] = cellCenter(l[0]), [x2, y2] = cellCenter(l[2]);
+    el('line', { x1, y1, x2, y2, class: 'winline' + (justOver ? ' draw' : '') });
+  }
+  if (lastMove >= 0) { const [cx, cy] = cellXY(lastMove); el('circle', { cx, cy, r: 3.5, class: 'dot' + (placedNow ? ' put' : '') }); }
   renderBars(); renderStatus(); renderMoves();
   $('moveCount').textContent = moves.length ? `${moves.length}수` : '';
   $('undoBtn').disabled = !hist.length || thinking;
+  shown = { cells: st.cells.slice(), won: st.won.slice(), over };
 }
 function seat(bottom) { const me = mode === 'ai' ? humanColor : 1; return bottom ? me : -me; }
 function renderBars() {
@@ -388,7 +414,7 @@ function renderBars() {
   for (const [bar, c, nm, cnt, stt] of [['barTop', seat(false), 'nameTop', 'cntTop', 'stateTop'], ['barBot', seat(true), 'nameBot', 'cntBot', 'stateBot']]) {
     $(bar).className = 'seat-bar ' + (c === 1 ? 'blk' : 'wht') + (started && !over && turn === c ? ' active' : '') + (over && winner === c ? ' won' : '') + (thinking && c !== humanColor && mode === 'ai' ? ' thinking' : '');
     $(nm).textContent = label(c) + ' (' + mName(c) + ')';
-    $(cnt).textContent = String(wonBy(c));
+    bumpText($(cnt), String(wonBy(c)));
     $(stt).textContent = !started ? '' : over ? (winner === c ? '승리' : '') : (turn === c ? (thinking && mode === 'ai' ? '생각 중' : '차례') : '');
   }
 }
@@ -400,6 +426,7 @@ function renderStatus() {
     else t = thinking ? 'AI 차례' : '내 차례';
   }
   $('statusText').textContent = t;
+  document.body.classList.toggle('done', over);
 }
 function renderMoves() {
   MoveList.render($('moveList'), moves, (m, i) => ({ t: cellName(m), side: i % 2 ? 'w' : 'b' }), moves.length, null);

@@ -22,6 +22,16 @@
 .barT { fill: var(--line); }
 .goal { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 4 4; }
 .lbltxt { fill: var(--ink); font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+/* motion: a rolled die tumbles in (the new value is drawn at once and settles under the spin); the newest roll is
+   marked with the shared last-move dot; scores bump; the winning bar pulses; the result toast drops in (reduced motion turns all off) */
+.die-g { transform-box: fill-box; transform-origin: center; }
+.die-g.roll { animation: dieTumble .45s var(--ease-out) backwards; }
+@keyframes dieTumble { from { transform: rotate(-200deg) scale(.6); opacity: .3; } }
+.lastmk { fill: var(--p2); pointer-events: none; transform-box: fill-box; transform-origin: center; }
+.lastmk.put { animation: lastIn .26s var(--ease-out) backwards; }
+.bar1.won, .bar2.won { animation: wonPulse .6s var(--ease-out) .3s backwards; }
+.count.bump { animation: countBump .5s var(--ease-out); }
+body.done:not(.setup) .fx-toast.on { animation: resultIn .42s cubic-bezier(.23,1,.32,1) .15s both; }
 @media (max-width: 600px) {
   .tabs { min-height: 48px; }
   .tabs button, .seg button, .btn { min-height: 46px; }
@@ -124,7 +134,7 @@ function doRoll() {
   const d = 1 + (Math.random() * 6 | 0);
   lastRoll = d; rolls.push(d);
   if (d === 1) switchSeat(); else turnTotal += d;
-  render();
+  render({ roll: true });
   if (!over && mode === 'ai' && cur !== humanSeat()) requestAi();
 }
 function hold() { if (canAct() && turnTotal > 0) doHold(); }
@@ -182,25 +192,28 @@ function renderRecords() {
 // ---------- rendering ----------
 const svg = $('board');
 function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
-function drawDie(cx, cy, size, v) {
-  const h = size / 2;
-  el('rect', { x: cx - h, y: cy - h, width: size, height: size, rx: 18, class: 'die-face' });
-  if (!v) { el('text', { x: cx, y: cy + 16, 'text-anchor': 'middle', class: 'lbltxt' }).textContent = '?'; return; }
-  for (const [dx, dy] of PIPS[v]) el('circle', { cx: cx + dx * size / 4, cy: cy + dy * size / 4, r: size / 13, class: 'pip' });
+const bumpText = (node, text) => { if (node.textContent === text) return; node.textContent = text; node.classList.remove('bump'); void node.offsetWidth; node.classList.add('bump'); };
+function drawDie(cx, cy, size, v, roll) {
+  const h = size / 2, g = el('g', { class: 'die-g' + (roll ? ' roll' : '') });
+  el('rect', { x: cx - h, y: cy - h, width: size, height: size, rx: 18, class: 'die-face' }, g);
+  if (!v) { el('text', { x: cx, y: cy + 16, 'text-anchor': 'middle', class: 'lbltxt' }, g).textContent = '?'; return; }
+  for (const [dx, dy] of PIPS[v]) el('circle', { cx: cx + dx * size / 4, cy: cy + dy * size / 4, r: size / 13, class: 'pip' }, g);
 }
 function drawBar(y, s, total, seat, label) {
-  const x0 = 40, W = 400;
+  const x0 = 40, W = 400, won = over && winner === seat ? ' won' : '';
   el('rect', { x: x0, y, width: W, height: 26, rx: 13, class: 'track' });
-  el('rect', { x: x0, y, width: Math.min(W, W * s / GOAL), height: 26, rx: 13, class: seat === 0 ? 'bar1' : 'bar2' });
+  el('rect', { x: x0, y, width: Math.min(W, W * s / GOAL), height: 26, rx: 13, class: (seat === 0 ? 'bar1' : 'bar2') + won });
   const room = Math.max(0, W - W * s / GOAL);
   if (total && room > 0) el('rect', { x: x0 + Math.min(W, W * s / GOAL), y, width: Math.min(room, W * total / GOAL), height: 26, rx: 13, class: 'barT' });
   el('line', { x1: x0 + W, y1: y - 6, x2: x0 + W, y2: y + 32, class: 'goal' });
   el('text', { x: x0, y: y - 10, class: 'lbltxt', 'font-size': 18 }).textContent = `${label} ${s}`;
 }
-function render() {
+function render(anim) {
+  const roll = !!(anim && anim.roll);   // only the render made by a roll tumbles the die
   svg.textContent = '';
   el('rect', { x: 0, y: 0, width: 480, height: 480, rx: 14, fill: 'var(--wood)' });
-  drawDie(240, 150, 140, lastRoll);
+  drawDie(240, 150, 140, lastRoll, roll);
+  if (lastRoll) el('circle', { cx: 240, cy: 241, r: 4, class: 'lastmk' + (roll ? ' put' : '') });
   drawBar(262, scores[1], cur === 1 ? turnTotal : 0, 1, '2');
   drawBar(352, scores[0], cur === 0 ? turnTotal : 0, 0, '1');
   renderBars(); renderStatus(); renderButtons(); renderMoves();
@@ -212,7 +225,7 @@ function renderBars() {
   for (const [bar, s, nm, cnt, stt] of [['barTop', top, 'nameTop', 'cntTop', 'stateTop'], ['barBot', bottom, 'nameBot', 'cntBot', 'stateBot']]) {
     $(bar).className = 'seat-bar ' + (s === 0 ? 'blk' : 'wht') + (started && !over && cur === s ? ' active' : '') + (over && winner === s ? ' won' : '') + (thinking && mode === 'ai' && s !== humanSeat() ? ' thinking' : '');
     $(nm).textContent = seatName(s);
-    $(cnt).textContent = String(scores[s]);
+    bumpText($(cnt), String(scores[s]));
     $(stt).textContent = !started ? '' : (cur === s && !over ? '이번 차례 ' + turnTotal : '');
   }
 }
@@ -225,6 +238,7 @@ function renderStatus() {
     else t = thinking ? 'AI 차례' : '내 차례';
   }
   $('statusText').textContent = t;
+  document.body.classList.toggle('done', over);
 }
 function renderButtons() {
   const act = canAct();

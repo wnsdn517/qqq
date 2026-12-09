@@ -81,6 +81,7 @@
 <script src="../records.js"></script>
 <script src="../stats.js"></script>
 <script src="../help.js"></script>
+<script src="../ai-kit.js"></script>
 <script>
   GameHelp.mount({
     details: document.getElementById('help'),
@@ -110,7 +111,9 @@
 const $ = id => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem('pnt-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('pnt-' + k, v); } catch {} } };
 const GAME = 'pente', N = 19, NN = N * N, S = 24, P = 20, NS = 'http://www.w3.org/2000/svg';
-const LEVELS = { easy: { depth: 1, noise: 0.35 }, normal: { depth: 1, noise: 0 }, hard: { depth: 2, noise: 0 } };
+// AI (ai-kit.js, in a worker): easy reads 2 plies with noise, normal ~0.7 s, hard 2.5 s with the
+// transposition table kept across moves and thinking on the player's time
+const LEVELS = { easy: { time: 300, maxDepth: 2, noise: 200 }, normal: { time: 700, maxDepth: 64 }, hard: { time: 2500, maxDepth: 64, lmr: true, ponder: true } };
 const DIRS = [[0, 1], [1, 0], [1, 1], [1, -1]];
 
 let mode = store.get('mode', 'ai');
@@ -148,54 +151,136 @@ function line(b, i, p, dr, dc) {
   return { n, open };
 }
 function wins(b, i, p) { return DIRS.some(([dr, dc]) => line(b, i, p, dr, dc).n >= 5); }
-function lineVal(n, open) {
-  if (n >= 5) return 1e6;
-  if (open === 0) return 0;
-  return ({ 1: [1, 4], 2: [15, 120], 3: [300, 4000], 4: [2e4, 1e5] })[n]?.[open - 1] ?? 0;
-}
-function shape(b, i, p) { let s = 0; for (const [dr, dc] of DIRS) { const l = line(b, i, p, dr, dc); s += lineVal(l.n, l.open); } return s; }
-function capVal(b, i, q) {
-  const gain = captures(b, i, q).length / 2;
-  if (!gain) return 0;
-  return caps[q] + gain >= 5 ? 1e6 : gain * 1500;
-}
-function evaluate(b, i, p) { return shape(b, i, p) + capVal(b, i, p) + 0.9 * (shape(b, i, -p) + capVal(b, i, -p)); }
-function candidates(b) {
-  const out = [];
-  if (!b.some(Boolean)) return [idx(9, 9)];
-  const seen = new Set();
-  for (let i = 0; i < NN; i++) {
-    if (!b[i]) continue;
-    const r = (i / N) | 0, c = i % N;
+// The AI's search engine, run by ai-kit.js in a worker: self-contained (no page globals in the worker),
+// the page's rules copied in, and the position kept in place (play / undo).
+// Moves are the empty cells within two of a stone (the page's candidate rule): every capture and every
+// five touches a stone, so no tactical move is lost.
+function penteEngine(K) {
+  const N = 19, NN = N * N, DIRS = [[0, 1], [1, 0], [1, 1], [1, -1]];
+  const OPEN_V = [[1, 4], [15, 120], [300, 4000], [2e4, 1e5]];   // a run of 1..4 stones by its open ends (1, 2)
+  const PAIR = 1500, THREAT = 400;                                // a captured pair; a pair one stone away from capture
+  const [ZC1, ZC2] = K.zobrist(NN * 2), [ZT1, ZT2] = K.zobrist(1);
+  const CENTER = 9 * N + 9;
+  const NB = Array.from({ length: NN }, (_, i) => {
+    const r = (i / N) | 0, c = i % N, out = [];
     for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
       const rr = r + dr, cc = c + dc;
-      if (!inb(rr, cc)) continue;
-      const j = idx(rr, cc);
-      if (!b[j] && !seen.has(j)) { seen.add(j); out.push(j); }
+      if (rr >= 0 && rr < N && cc >= 0 && cc < N) out.push(rr * N + cc);
     }
-  }
-  return out;
-}
-function chooseAi(b, p, lv) {
-  const cand = candidates(b);
-  if (!cand.length) return -1;
-  const top = cand.map(i => ({ i, v: evaluate(b, i, p) })).sort((x, y) => y.v - x.v);
-  const cfg = LEVELS[lv];
-  if (cfg.depth >= 2) {
-    // look one reply ahead on the best few moves
-    const shortlist = top.slice(0, 8);
-    for (const t of shortlist) {
-      const nb = b.slice(); nb[t.i] = p; captures(b, t.i, p).forEach(x => { nb[x] = 0; });
-      let best = 0;
-      for (const j of candidates(nb)) { const v = evaluate(nb, j, -p); if (v > best) best = v; }
-      t.v -= 0.9 * best;
+    return out;
+  });
+  const inb = (r, c) => r >= 0 && r < N && c >= 0 && c < N;
+  const ci = c => (c > 0 ? 0 : 1);
+  const lineVal = (n, open) => n >= 5 ? 1e6 : open === 0 ? 0 : OPEN_V[n - 1][open - 1];
+  // stones of colour -p that a stone of p at i takes (pairs x O O x), as the list of removed cells
+  function takes(b, i, p) {
+    const out = [], r = (i / N) | 0, c = i % N;
+    for (const [dr, dc] of DIRS) {
+      const r3 = r + 3 * dr, c3 = c + 3 * dc;
+      if (!inb(r3, c3)) continue;
+      const a = i + dr * N + dc, x = i + 2 * (dr * N + dc), e = i + 3 * (dr * N + dc);
+      if (b[a] === -p && b[x] === -p && b[e] === p) out.push(a, x);
     }
-    shortlist.sort((x, y) => y.v - x.v);
-    return shortlist[0].i;
+    return out;
   }
-  if (cfg.noise && Math.random() < cfg.noise) return top[Math.min(top.length - 1, 1 + (Math.random() * 4 | 0))].i;
-  return top[0].i;
+  // is there a run of p of five or more through i (i itself holds p)
+  function five(b, i, p) {
+    const r = (i / N) | 0, c = i % N;
+    for (const [dr, dc] of DIRS) {
+      let n = 1;
+      for (const sg of [1, -1]) {
+        let rr = r + sg * dr, cc = c + sg * dc;
+        while (inb(rr, cc) && b[rr * N + cc] === p) { n++; rr += sg * dr; cc += sg * dc; }
+      }
+      if (n >= 5) return true;
+    }
+    return false;
+  }
+  // value of the runs colour c would make through the empty cell i
+  function shapeAt(b, i, c) {
+    const r = (i / N) | 0, k = i % N;
+    let v = 0;
+    for (const [dr, dc] of DIRS) {
+      let n = 1, open = 0;
+      for (const sg of [1, -1]) {
+        let rr = r + sg * dr, cc = k + sg * dc;
+        while (inb(rr, cc) && b[rr * N + cc] === c) { n++; rr += sg * dr; cc += sg * dc; }
+        if (inb(rr, cc) && b[rr * N + cc] === 0) open++;
+      }
+      v += lineVal(n, open);
+    }
+    return v;
+  }
+  function bump(s, i, d) { for (const j of NB[i]) s.near[j] += d; }
+  const G = {
+    moves(s) {
+      if (s.w !== null) return [];
+      if (!s.n) return [CENTER];
+      const p = s.p, out = [], sc = [];
+      for (let i = 0; i < NN; i++) {
+        if (s.b[i] || !s.near[i]) continue;
+        out.push(i);
+        sc.push(shapeAt(s.b, i, p) + 0.9 * shapeAt(s.b, i, -p) + PAIR * takes(s.b, i, p).length / 2);
+      }
+      return out.map((_, k) => k).sort((a, b) => sc[b] - sc[a]).map(k => out[k]);
+    },
+    play(s, i) {
+      const p = s.p, b = s.b, k = ci(p), q = ci(-p), taken = takes(b, i, p);
+      b[i] = p; s.n++; s.h1 ^= ZC1[i * 2 + k]; s.h2 ^= ZC2[i * 2 + k]; bump(s, i, 1);
+      for (const x of taken) { b[x] = 0; s.n--; s.h1 ^= ZC1[x * 2 + q]; s.h2 ^= ZC2[x * 2 + q]; bump(s, x, -1); }
+      s.cap[k] += taken.length / 2;
+      const u = { t: taken, w: s.w };
+      if (five(b, i, p) || s.cap[k] >= 5) s.w = p;
+      else if (s.n === NN) s.w = 0;
+      s.h1 ^= ZT1[0]; s.h2 ^= ZT2[0]; s.p = -p;
+      return u;
+    },
+    undo(s, i, u) {
+      const p = -s.p, b = s.b, k = ci(p), q = ci(-p);
+      s.p = p; s.h1 ^= ZT1[0]; s.h2 ^= ZT2[0]; s.w = u.w;
+      s.cap[k] -= u.t.length / 2;
+      for (const x of u.t) { b[x] = -p; s.n++; s.h1 ^= ZC1[x * 2 + q]; s.h2 ^= ZC2[x * 2 + q]; bump(s, x, 1); }
+      b[i] = 0; s.n--; s.h1 ^= ZC1[i * 2 + k]; s.h2 ^= ZC2[i * 2 + k]; bump(s, i, -1);
+    },
+    over(s) { return s.w === null ? null : s.w === 0 ? 0 : s.w === s.p ? 1 : -1; },
+    // from the side to move: the lines of each colour (a run counted once, at its first stone), a pair
+    // open to one stone of the other colour, and the captured pairs
+    eval(s) {
+      const p = s.p, b = s.b;
+      let v = 0;
+      for (let i = 0; i < NN; i++) {
+        const c = b[i];
+        if (!c) continue;
+        const r = (i / N) | 0, k = i % N, sign = c === p ? 1 : -1;
+        for (const [dr, dc] of DIRS) {
+          const pr = r - dr, pc = k - dc;
+          const before = inb(pr, pc) ? b[pr * N + pc] : 2;
+          if (before === c) continue;
+          let n = 1, rr = r + dr, cc = k + dc;
+          while (inb(rr, cc) && b[rr * N + cc] === c) { n++; rr += dr; cc += dc; }
+          const after = inb(rr, cc) ? b[rr * N + cc] : 2;
+          v += sign * lineVal(n, (before === 0) + (after === 0));
+          if (n === 2 && ((before === -c && after === 0) || (before === 0 && after === -c))) v -= sign * THREAT;
+        }
+      }
+      return v + (s.cap[ci(p)] - s.cap[ci(-p)]) * PAIR;
+    },
+    hash: s => s.h1, lock: s => s.h2,
+  };
+  return {
+    // st: {b (361 cells, 1 / -1 / 0), caps: [pairs of 1, pairs of -1]}; p: the side to move.
+    // Ponder asks come as (state, opts) with the side in state.side.
+    choose(st, p, opts) {
+      if (p !== null && typeof p === 'object') { opts = p; p = st.side; }
+      const b = Int8Array.from(st.b);
+      const s = { b, p, w: null, n: 0, near: new Uint8Array(NN), cap: [st.caps[0] | 0, st.caps[1] | 0], h1: 0, h2: 0 };
+      for (let i = 0; i < NN; i++) if (b[i]) { s.n++; bump(s, i, 1); s.h1 ^= ZC1[i * 2 + ci(b[i])]; s.h2 ^= ZC2[i * 2 + ci(b[i])]; }
+      if (p < 0) { s.h1 ^= ZT1[0]; s.h2 ^= ZT2[0]; }
+      return K.search(s, G, opts).move;
+    },
+  };
 }
+const AI = AIKit.host(penteEngine);
 
 // ---------- flow ----------
 function resetGame() {
@@ -209,7 +294,7 @@ function newGame() {
   if (mode === 'ai' && turn !== humanColor) requestAi();
 }
 function toSetup() {
-  aiToken++; started = false; resetGame();
+  aiToken++; AI.cancel(); started = false; resetGame();
   syncControls();
   Setup.enter(render);
 }
@@ -236,20 +321,26 @@ function play(i) {
 }
 function requestAi() {
   if (!started || over || mode !== 'ai' || turn === humanColor) return;
-  const token = aiToken, b = board.slice(), p = turn, lv = level;
+  const token = aiToken, p = turn, lv = level, t0 = Date.now();
   thinking = true; render();
-  setTimeout(() => {
-    if (token !== aiToken) return;
-    thinking = false;
-    const m = chooseAi(b, p, lv);
-    if (m >= 0) play(m); else render();
-  }, 450);
+  AI.ask('choose', { b: board.slice(), caps: [caps[1], caps[-1]] }, p, LEVELS[lv]).then(m => {
+    // a short pause even for an instant answer, so the move is seen as the AI's
+    setTimeout(() => {
+      if (token !== aiToken) return;
+      thinking = false;
+      if (m != null && m >= 0) play(m); else render();
+      // hard: keep reading the player's position while they think
+      if (LEVELS[lv].ponder && started && !over && mode === 'ai' && turn === -p) {
+        AI.ponder('choose', { b: board.slice(), caps: [caps[1], caps[-1]], side: turn }, LEVELS[lv], 120000);
+      }
+    }, Math.max(0, 350 - (Date.now() - t0)));
+  });
 }
 function undo() {
   if (thinking || !hist.length) return;
   let h = hist.pop();
   if (mode === 'ai') while (h.turn !== humanColor && hist.length) h = hist.pop();
-  aiToken++;
+  aiToken++; AI.cancel();
   board = h.board.slice(); turn = h.turn; lastMove = h.lastMove; caps = { ...h.caps };
   moves.length = h.n; over = false; winner = null; reason = '';
   render();
