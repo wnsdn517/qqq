@@ -481,6 +481,7 @@ body.recording #status { order: 2; }
     let TTkeep = null, TTkeepKey = '', TTkeepRoot = -1, TTscratch = null;
     function aiChooseMove(s, timeMs, maxDepth, history, opts){
       opts = Object.assign({rep:true, attack:false, attackWalls:2, defend:true}, opts||{});
+      if(W && !opts.attack && !opts.noWasm) return wasmChoose(s, timeMs, maxDepth, history, opts);
       const g=toFast(s);
       const deadline=Date.now()+timeMs;
       const scratch=[new Int16Array(NCELL), new Int16Array(NCELL)];
@@ -1024,6 +1025,79 @@ body.recording #status { order: 2; }
       return {type:'wall', r:idx>>3, c:idx&7, o:(key>>6)?'V':'H'};
     }
 
+    // WebAssembly build of the same search (wasm/quoridor-ai): the page
+    // compiles it once and hands the module to each worker. Same moves and
+    // scores as the JS below at a fixed depth, several times the nodes per
+    // second. The JS search stays as the fallback (no wasm, opts.attack).
+    let W = null, WIO = null, WCFG = new Map();
+    // a view of the io buffer, made again whenever memory has grown (that detaches the old one)
+    const wio = () => (WIO && WIO.buffer===W.memory.buffer) ? WIO : (WIO = new Int32Array(W.memory.buffer, W.io_ptr(), 4096));
+    function useWasm(mod){
+      try {
+        const inst = new WebAssembly.Instance(mod, {env:{now:() => Date.now()}});
+        W = inst.exports; W.init();
+      } catch { W = null; }
+      return !!W;
+    }
+    function wasmChoose(s, timeMs, maxDepth, history, opts){
+      const g = toFast(s);
+      let io = wio();
+      for(let k=0;k<64;k++){ io[k]=g.h[k]; io[64+k]=g.v[k]; }
+      io[128]=g.p[0]; io[129]=g.p[1]; io[130]=g.w[0]; io[131]=g.w[1]; io[132]=g.turn;
+      W.set_state();
+      io = wio();
+      const wt = opts.wallTable || [0,9,17,24,30,35,39,42,44,46,48];
+      for(let i=0;i<11;i++) io[i]=wt[i];
+      io[11]=opts.repPen ?? 15; io[12]=opts.trailPen ?? 12;
+      io[13]=opts.defend?1:0; io[14]=opts.traps?1:0; io[15]=opts.lmr?1:0;
+      const tr=(opts.trail||[]).slice(-3); io[16]=tr.length; for(let i=0;i<tr.length;i++) io[17+i]=tr[i];
+      io[20]=opts.keepTT?1:0;
+      if(opts.keepTT){
+        const k = JSON.stringify(Object.assign({}, opts, {keepTT:0, trail:0, noAge:0, task:0}));
+        if(!WCFG.has(k)) WCFG.set(k, WCFG.size+1);
+        io[21]=WCFG.get(k);
+      } else io[21]=0;
+      io[22]=opts.noAge?1:0;
+      const hs = opts.rep ? (history||[]).slice(-2030) : [];
+      io[23]=hs.length;
+      for(let i=0;i<hs.length;i++){ io[24+2*i]=Math.floor(hs[i]/4294967296); io[25+2*i]=hs[i]%4294967296|0; }
+      const deadline=Date.now()+timeMs;
+      W.begin(deadline);
+      const INFW = 1e9, inW = x => x===Infinity ? INFW : x===-Infinity ? -INFW : x;
+      if(opts.task){
+        const t=opts.task;
+        if(t.list){
+          const w=W.instant_win(); if(w>=0) return {win:w};
+          const n=W.list_root(); return {moves:Array.from(wio().subarray(0,n))};
+        }
+        W.task_begin();
+        const out=[];
+        for(const [m, a, b] of t.jobs){
+          const sc=W.job(m, t.depth, inW(a), inW(b));
+          if(W.was_aborted()) return {aborted:true, out, nodes:W.nodes()};
+          const r=W.child_reply(m);
+          out.push([m, sc>=INFW ? Infinity : sc<=-INFW ? -Infinity : sc, r>=0 ? toUI(r) : null]);
+        }
+        return {out, nodes:W.nodes()};
+      }
+      const iw=W.instant_win();
+      if(iw>=0){ scope.lastSearch = {depth:1, nodes:1, score:WIN}; return toUI(iw); }
+      let chosen=-1, reached=0, score=0, prev=null, evenPick=-1;
+      for(let d=1; d<=maxDepth; d++){
+        const sc=W.search_root(d, d>1?1:0, chosen);
+        if(W.was_aborted()) break;
+        if(reached) prev=score;
+        chosen=W.root_best(); reached=d; score=sc;
+        if(d%2===0) evenPick=chosen;
+        if(Math.abs(sc)>=WIN-1000 || Date.now()>deadline) break;
+      }
+      if(opts.even && reached%2===1 && reached>1 && Math.abs(score)<WIN-1000 && evenPick>=0) chosen=evenPick;
+      const shown = prev!==null && Math.abs(score)<WIN/2-200 && Math.abs(prev)<WIN/2-200 ? (score+prev)/2 : score;
+      const r = chosen>=0 ? W.child_reply(chosen) : -1;
+      scope.lastSearch = {depth: reached, nodes: W.nodes(), score: chosen<0 ? -WIN : shown, raw: score, reply: r>=0 ? toUI(r) : null};
+      return chosen<0 ? null : toUI(chosen);
+    }
+    scope.useWasm = useWasm;
     scope.aiChooseMove = aiChooseMove;
     scope.toUI = toUI;
     scope.positionKey = positionKey;
@@ -1045,6 +1119,7 @@ body.recording #status { order: 2; }
       };
       scope.onmessage = e => {
         const d = e.data;
+        if('wasm' in d){ useWasm(d.wasm); return; }
         if('ponder' in d){
           ponder = d.ponder ? Object.assign({until: Date.now() + d.ponder.time, at: 0}, d.ponder) : null;
           if(ponder && !ponder.list) ponder.list = [{s: ponder.s, history: ponder.history}];
@@ -1073,6 +1148,28 @@ body.recording #status { order: 2; }
   const aiPending = new Map();          // id -> {msg, resolve, since, stale}
   let aiBusy = null;
   try { aiUrl = URL.createObjectURL(new Blob(['(' + aiModule.toString() + ')(self);'], {type:'text/javascript'})); } catch {}
+  // The WebAssembly search (quoridor-ai.wasm.js, base64): fetched and
+  // compiled once, then handed to every worker; until it is ready, or where
+  // WebAssembly is missing, the workers run the JS search above.
+  let aiWasm = null;
+  const aiWasmTo = [];
+  function giveWasm(w){ aiWasmTo.push(w); if(aiWasm) try { w.postMessage({wasm: aiWasm}); } catch {} }
+  if(typeof WebAssembly === 'object') try {
+    const sc = document.createElement('script');
+    sc.src = '../quoridor-ai.wasm.js';
+    sc.onload = () => {
+      try {
+        const b = atob(self.QUORIDOR_AI_WASM || ''), bytes = new Uint8Array(b.length);
+        for(let i = 0; i < b.length; i++) bytes[i] = b.charCodeAt(i);
+        WebAssembly.compile(bytes).then(m => {
+          aiWasm = m;
+          for(const w of aiWasmTo) try { w.postMessage({wasm: m}); } catch {}
+          AI.useWasm(m);
+        }, () => {});
+      } catch {}
+    };
+    document.head.appendChild(sc);
+  } catch {}
   function spawnWorker(){
     aiWorker = null;
     if(!aiUrl || typeof Worker==='undefined') return;
@@ -1087,6 +1184,7 @@ body.recording #status { order: 2; }
         pumpAi();
       };
       w.onerror = () => { if(aiWorker===w) restartWorker(); };
+      giveWasm(w);
       aiWorker = w;
     } catch { aiWorker = null; }
   }
@@ -1147,6 +1245,7 @@ body.recording #status { order: 2; }
           const w = new Worker(aiUrl); w.pending = new Map();
           w.onmessage = e => { const r = e.data && w.pending.get(e.data.id); if(r){ w.pending.delete(e.data.id); r(e.data); } };
           w.onerror = () => { w.dead = true; for(const r of w.pending.values()) r(null); w.pending.clear(); try { w.terminate(); } catch {} };
+          giveWasm(w);
           pool.push(w);
         } catch {}
       }
