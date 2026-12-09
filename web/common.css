@@ -583,14 +583,32 @@ body:not(.setup) .status.float.result { animation: resultIn .42s cubic-bezier(.2
 @keyframes statusIn { from { opacity: 0; transform: translate(-50%, 10px) scale(.96); } }
 @keyframes resultIn { from { opacity: 0; transform: translate(-50%, -50%) translateY(8px) scale(.96); } }
 @media (prefers-reduced-motion: reduce) { body:not(.setup) .status.float, body:not(.setup) .status.float.result { animation: none; } }
+/* ---------- board toast: a frosted pill that springs in, with a thin line draining the time it stays ---------- */
 .fx-toast {
-  position: absolute; left: 50%; top: 12px; z-index: 20; max-width: calc(100% - 24px);
-  padding: 9px 16px; border-radius: 999px; background: color-mix(in srgb, var(--surface) 94%, transparent);
-  border: 1px solid var(--line); box-shadow: var(--shadow-lg); backdrop-filter: blur(8px);
-  color: var(--ink); font-size: var(--fs-md); font-weight: 700; line-height: 1.35; text-align: center; text-wrap: balance; pointer-events: none;
-  opacity: 0; transform: translate(-50%, -8px); transition: opacity .2s, transform .25s var(--ease-out);
+  position: absolute; left: 50%; top: 14px; z-index: 20; width: max-content; max-width: calc(100% - 28px); display: flex; align-items: center; gap: 10px;
+  padding: 11px 20px 12px 15px; border-radius: 999px; overflow: hidden;
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.7); backdrop-filter: blur(18px) saturate(1.7);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent), 0 1px 0 rgb(255 255 255 / .5) inset, 0 18px 38px -14px rgb(0 0 0 / .5), 0 4px 10px -4px rgb(0 0 0 / .18);
+  color: var(--ink); font-size: var(--fs-md); font-weight: 700; line-height: 1.35; letter-spacing: -.005em; text-align: left; text-wrap: balance; pointer-events: none;
+  opacity: 0; transform: translate(-50%, -16px) scale(.9); filter: blur(5px);
+  transition: opacity .22s, transform .22s var(--ease-out), filter .22s;
 }
-.fx-toast.on { opacity: 1; transform: translate(-50%, 0); }
+.fx-toast::before {
+  content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--p1) 55%, #fff), var(--p1) 70%);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--p1) 55%, transparent);
+}
+.fx-toast::after {
+  content: ""; position: absolute; left: 15px; right: 20px; bottom: 5px; height: 2px; border-radius: 2px; transform-origin: left; transform: scaleX(0);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--p1) 80%, transparent), color-mix(in srgb, var(--p2) 80%, transparent)); opacity: .75;
+}
+.fx-toast.on { opacity: 1; transform: translate(-50%, 0) scale(1); filter: blur(0); transition: opacity .25s, transform .55s cubic-bezier(.34, 1.56, .64, 1), filter .3s; }
+.fx-toast.on::before { animation: toastPing 1.4s ease-out .15s 2; }
+.fx-toast.on::after { animation: toastDrain 2.6s linear both; }
+@keyframes toastPing { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--p1) 55%, transparent); } 100% { box-shadow: 0 0 0 9px transparent; } }
+@keyframes toastDrain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .fx-toast, .fx-toast.on { filter: none; transition: opacity .2s; transform: translate(-50%, 0); } .fx-toast.on::before, .fx-toast.on::after { animation: none; } }
 /* online: after a resignation the board takes no more moves */
 body.ol-over #board { pointer-events: none; }
 #newBtn.ol-resign { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 21.5V4'/%3E%3Cpath d='M5 4.5c4-2.5 6.5 2 10.5 0 1.5-.7 3-.7 3.5-.5v9c-.5-.2-2-.2-3.5.5-4 2-6.5-2.5-10.5 0'/%3E%3C/svg%3E"); color: var(--danger); }
@@ -719,8 +737,6 @@ body:not(.setup) .rail > .panel { animation: riseIn .42s var(--ease-out) .06s bo
 /* the side to move breathes gently; the reduced-motion rule above turns it off */
 @keyframes seatPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
 body.shell .seat-bar.active .chip { animation: seatPulse 2.4s ease-in-out infinite; }
-/* toasts slide down in and up out (fx-toast toggles .on) */
-.fx-toast { transition: opacity .2s, transform .28s var(--ease-out); }
 
 /* ---------- fit: card games on a phone fill the screen, nothing to scroll (opponents on top, table in the middle, hand at the bottom) ---------- */
 @media (max-width: 700px) {
