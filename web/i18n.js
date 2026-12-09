@@ -214,6 +214,16 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
   document.head.appendChild(hide);
   const reveal = () => hide.remove();
   setTimeout(reveal, 1500);
+  // Offline: every page registers the service worker (it precaches all the pages on install), and a language
+  // other than ko / en has its dictionaries cached too, so the whole site keeps working without a network.
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    addEventListener('load', () => {
+      navigator.serviceWorker.register(new URL('sw.js', base), { scope: new URL('./', base).pathname })
+        .then(() => navigator.serviceWorker.ready)
+        .then(r => { if (lang !== 'ko' && lang !== 'en' && r.active) r.active.postMessage({ lang }); })
+        .catch(() => {});
+    });
+  }
   api.ready = Promise.all(urls.map(u => fetch(u).then(r => (r.ok ? r.json() : {})).catch(() => ({})))).then(ds => ds.forEach(load)).then(() => {
     const go = () => { run(); reveal(); };
     if (document.body) go(); else addEventListener('DOMContentLoaded', go, { once: true });

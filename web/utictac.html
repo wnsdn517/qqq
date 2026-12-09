@@ -88,6 +88,7 @@
 <script src="../fx.js"></script>
 <script src="../records.js"></script>
 <script src="../help.js"></script>
+<script src="../ai-kit.js"></script>
 <script>
 (() => {
   // how-to walkthrough: static 3x3 grid of small boards (drawn into the shared GameHelp stage)
@@ -126,7 +127,9 @@
 const $ = id => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem('utt-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('utt-' + k, v); } catch {} } };
 const GAME = 'utictac', NS = 'http://www.w3.org/2000/svg';
-const LEVELS = { easy: { depth: 1, noise: 0.3 }, normal: { depth: 2, noise: 0 }, hard: { depth: 3, noise: 0 } };
+// AI (ai-kit.js, in a worker): easy reads 2 plies with noise, normal ~0.6 s, hard 2.5 s with the
+// transposition table kept across moves and thinking on the player's time
+const LEVELS = { easy: { time: 300, maxDepth: 2, noise: 6 }, normal: { time: 600, maxDepth: 64 }, hard: { time: 2500, maxDepth: 64, lmr: true, ponder: true } };
 const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
 const GV = [0, 4, 40, 0], LV = [0, 1, 8, 0], POS = [3, 2, 3, 2, 4, 2, 3, 2, 3];
 const G = 464 / 9, M = 8;   // one small cell, board margin
@@ -179,31 +182,86 @@ function evalFor(s, p) {
   }
   return v;
 }
-function negamax(s, d, a, b, p) {
-  if (s.gw) return (s.gw === p ? 1 : -1) * (1e6 + d);
-  const ms = legalMoves(s);
-  if (!ms.length) return 0;
-  if (d === 0) return evalFor(s, p);
-  let best = -Infinity;
-  for (const m of ms) {
-    const v = -negamax(applyMove(s, m, p), d - 1, -b, -a, -p);
-    if (v > best) best = v;
-    if (best > a) a = best;
-    if (a >= b) break;
-  }
-  return best;
+// The search engine, run by ai-kit.js in a worker: the position kept in place (play / undo) for speed.
+function uttEngine(K) {
+  const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+  const GV = [0, 4, 40, 0], LV = [0, 1, 8, 0], POS = [3, 2, 3, 2, 4, 2, 3, 2, 3];
+  const LINES_OF = Array.from({ length: 9 }, (_, i) => LINES.filter(l => l.includes(i)));
+  const [ZC1, ZC2] = K.zobrist(162), [ZN1, ZN2] = K.zobrist(10), [ZT1, ZT2] = K.zobrist(1);
+  const line3 = (arr, base, q, p) => { for (const [a, b, c] of LINES_OF[q]) if (arr[base + a] === p && arr[base + b] === p && arr[base + c] === p) return true; return false; };
+  // s: {cells, won, next, gw, p (to move), h1, h2, n (stones)}
+  const G = {
+    moves(s) {
+      if (s.gw) return [];
+      const out = [];
+      const one = (bi) => { for (let k = 0; k < 9; k++) if (!s.cells[bi * 9 + k]) out.push(bi * 9 + k); };
+      if (s.next >= 0) one(s.next); else for (let bi = 0; bi < 9; bi++) if (!s.won[bi]) one(bi);
+      // centre cells and moves that send the opponent to a decided board are tried first
+      return out;
+    },
+    play(s, i) {
+      const p = s.p, bi = (i / 9) | 0, base = bi * 9, u = [s.won[bi], s.next, s.gw];
+      s.cells[i] = p; s.h1 ^= ZC1[i * 2 + (p > 0 ? 0 : 1)]; s.h2 ^= ZC2[i * 2 + (p > 0 ? 0 : 1)];
+      if (!s.won[bi]) {
+        if (line3(s.cells, base, i % 9, p)) s.won[bi] = p;
+        else { let full = true; for (let k = 0; k < 9; k++) if (!s.cells[base + k]) { full = false; break; } if (full) s.won[bi] = 2; }
+        if (s.won[bi] === p && line3(s.won, 0, bi, p)) s.gw = p;
+      }
+      s.h1 ^= ZN1[s.next + 1]; s.h2 ^= ZN2[s.next + 1];
+      s.next = s.won[i % 9] ? -1 : i % 9;
+      s.h1 ^= ZN1[s.next + 1] ^ ZT1[0]; s.h2 ^= ZN2[s.next + 1] ^ ZT2[0];
+      s.p = -p;
+      return u;
+    },
+    undo(s, i, u) {
+      const p = -s.p, bi = (i / 9) | 0;
+      s.h1 ^= ZN1[s.next + 1] ^ ZT1[0]; s.h2 ^= ZN2[s.next + 1] ^ ZT2[0];
+      s.won[bi] = u[0]; s.next = u[1]; s.gw = u[2];
+      s.h1 ^= ZN1[s.next + 1]; s.h2 ^= ZN2[s.next + 1];
+      s.cells[i] = 0; s.h1 ^= ZC1[i * 2 + (p > 0 ? 0 : 1)]; s.h2 ^= ZC2[i * 2 + (p > 0 ? 0 : 1)];
+      s.p = p;
+    },
+    over(s) {
+      if (s.gw) return s.gw === s.p ? 1 : -1;
+      for (let bi = 0; bi < 9; bi++) if (!s.won[bi]) return null;
+      return 0;
+    },
+    eval(s) {
+      const p = s.p;
+      let v = 0;
+      for (const [a, b, c] of LINES) {
+        let x = 0, o = 0;
+        for (const q of [a, b, c]) { const w = s.won[q]; if (w === p) x++; else if (w === -p) o++; else if (w === 2) { x = o = 9; break; } }
+        if (x < 9) { if (o === 0) v += GV[x]; if (x === 0) v -= GV[o]; }
+      }
+      for (let bi = 0; bi < 9; bi++) {
+        if (s.won[bi]) continue;
+        let lv = 0;
+        for (const [a, b, c] of LINES) {
+          let x = 0, o = 0;
+          for (const q of [a, b, c]) { const cv = s.cells[bi * 9 + q]; if (cv === p) x++; else if (cv === -p) o++; }
+          if (o === 0) lv += LV[x]; if (x === 0) lv -= LV[o];
+        }
+        v += lv * POS[bi] * 0.5;
+      }
+      // a free choice of board for the side to move is worth a little
+      if (s.next < 0) v += 2;
+      return v;
+    },
+    hash: s => s.h1, lock: s => s.h2,
+  };
+  return {
+    choose(st, p, opts) {
+      const s = { cells: Int8Array.from(st.cells), won: Int8Array.from(st.won), next: st.next, gw: st.gw, p, h1: 0, h2: 0 };
+      for (let i = 0; i < 81; i++) if (s.cells[i]) { s.h1 ^= ZC1[i * 2 + (s.cells[i] > 0 ? 0 : 1)]; s.h2 ^= ZC2[i * 2 + (s.cells[i] > 0 ? 0 : 1)]; }
+      s.h1 ^= ZN1[s.next + 1]; s.h2 ^= ZN2[s.next + 1];
+      if (p < 0) { s.h1 ^= ZT1[0]; s.h2 ^= ZT2[0]; }
+      return K.search(s, G, opts).move;
+    },
+  };
 }
-function chooseAi(s, p, lv) {
-  const ms = legalMoves(s);
-  const cfg = LEVELS[lv];
-  if (cfg.noise && Math.random() < cfg.noise) return ms[Math.random() * ms.length | 0];
-  let best = -Infinity, pick = [];
-  for (const m of ms) {
-    const v = -negamax(applyMove(s, m, p), cfg.depth - 1, -Infinity, Infinity, -p);
-    if (v > best) { best = v; pick = [m]; } else if (v === best) pick.push(m);
-  }
-  return pick[Math.random() * pick.length | 0];
-}
+const AI = AIKit.host(uttEngine);
+function chooseAi(s, p, lv) { return AI.ask('choose', s, p, LEVELS[lv]); }
 
 // ---------- flow ----------
 function resetGame() { st = freshState(); turn = 1; hist = []; moves = []; lastMove = -1; over = false; winner = null; thinking = false; }
@@ -232,18 +290,23 @@ function requestAi() {
   if (!started || over || mode !== 'ai' || turn === humanColor) return;
   const token = aiToken, s = st, p = turn, lv = level;
   thinking = true; render();
-  setTimeout(() => {
-    if (token !== aiToken) return;
-    thinking = false;
-    const m = chooseAi(s, p, lv);
-    if (m !== undefined) play(m); else render();
-  }, 450);
+  const t0 = Date.now();
+  chooseAi(s, p, lv).then(m => {
+    // a short pause even for an instant answer, so the move is seen as the AI's
+    setTimeout(() => {
+      if (token !== aiToken) return;
+      thinking = false;
+      if (m != null) play(m); else render();
+      // hard: keep reading the player's position while they think
+      if (LEVELS[lv].ponder && !over && turn === humanColor) AI.ponder('choose', st, turn, LEVELS[lv], 120000);
+    }, Math.max(0, 350 - (Date.now() - t0)));
+  });
 }
 function undo() {
   if (thinking || !hist.length) return;
   let h = hist.pop();
   if (mode === 'ai') while (h.turn !== humanColor && hist.length) h = hist.pop();
-  aiToken++;
+  aiToken++; AI.cancel();
   st = h.st; turn = h.turn; lastMove = h.lastMove; moves.length = h.n; over = false; winner = null;
   render();
   if (mode === 'ai' && turn !== humanColor) requestAi();
