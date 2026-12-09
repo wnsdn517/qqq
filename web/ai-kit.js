@@ -23,7 +23,7 @@
 // 2) The host, on the page: const ai = AIKit.host(engine);
 //      ai.ask('choose', state, opts).then(move => ...)   // runs in a worker; null if cancelled
 //      ai.cancel()                                        // drop the answer of the question in flight
-//      ai.ponder('choose', state, opts)                   // think on this position until the next ask
+//      ai.ponder('choose', state, opts[, ms])             // same arguments as ask: think on it until the next ask
 //    A worker that does not answer in time + 6 s is replaced; with no workers at all the engine runs on
 //    the page itself. Arguments and answers must be plain data (structured clone).
 (function (root) {
@@ -210,7 +210,9 @@
     const slice = () => {
       const p = ponder; if (!p) return;
       if (Date.now() > p.until) { ponder = null; return; }
-      try { E[p.fn](p.state, Object.assign({}, p.opts, { time: 120, ponder: true, noise: 0 })); } catch { ponder = null; return; }
+      // the same call as ask(), with the options argument turned into a short pondering slice
+      const args = p.args.map(a => a && typeof a === 'object' && typeof a.time === 'number' ? Object.assign({}, a, { time: 120, ponder: true, noise: 0 }) : a);
+      try { E[p.fn](...args); } catch { ponder = null; return; }
       setTimeout(slice, 0);
     };
     self.onmessage = e => {
@@ -272,7 +274,11 @@
     return {
       ask(fn, ...args) { return new Promise(resolve => { queue.push({ id: ++seq, fn, args, resolve }); pump(); }); },
       cancel() { for (const b of queue) b.dropped = true; if (busy) busy.dropped = true; },
-      ponder(fn, state, opts, ms) { if (w && !busy && !queue.length) try { w.postMessage({ ponder: { fn, state, opts, ms } }); } catch {} },
+      // ponder(fn, ...args[, ms]): the same arguments as ask(); a trailing number is how long (default 2 min)
+      ponder(fn, ...args) {
+        const ms = typeof args[args.length - 1] === 'number' && args.length > 1 && args[args.length - 2] && typeof args[args.length - 2].time === 'number' ? args.pop() : 120000;
+        if (w && !busy && !queue.length) try { w.postMessage({ ponder: { fn, args, ms } }); } catch {}
+      },
       stopPonder() { if (w) try { w.postMessage({ ponder: null }); } catch {} },
     };
   }
