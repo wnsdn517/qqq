@@ -58,6 +58,8 @@
   const TXT = { connecting: '연결 중…', waiting: '상대를 기다리는 중 · 들어오면 바로 시작해요', connected: '연결됨', reconnecting: '재연결 중…', full: '이미 두 명이 들어간 방이에요', failed: '연결하지 못했어요' };
   const TXT_DROP = '상대 연결이 끊겼어요 · 다시 연결하는 중';
   const $ = id => document.getElementById(id);
+  // translated UI text (Korean when no dictionary is loaded)
+  const T = s => (window.I18n && I18n.t ? I18n.t(s) : s);
   let A = null, peer = null, conn = null, code = '', host = false, gid = 0, closed = true, epoch = 0;
   let st = 'idle', statusText = '', hint = '', refused = false, failed = false, attempts = 0;
   let lastSeen = 0, lastRecon = 0, misses = 0, wantRematch = false, theyRematch = false, share = false;
@@ -171,6 +173,8 @@
       from: () => '',
       canSend: () => (conn?.open ? '' : '상대가 연결되면 보낼 수 있어요'),
       send: m => tx({ t: 'chat', m }),
+      typing: () => tx({ t: 'typing' }),   // tiny message: older clients ignore unknown types
+      quick: true,
     };
     const pop = window.OlPop && window.OlPop.roomChat(o);
     if (pop) { chatUi = pop; const h = $('olChat'); if (h) h.hidden = true; }
@@ -380,7 +384,9 @@
     if (chatUi && chatUi.model && chatUi.model.bind) chatUi.model.bind(inRoom ? A.id + ':' + code : '');
     // invite buttons only while the room waits for an opponent (not during or after a game)
     const invite = inRoom && st === 'waiting' && !(A.moves && A.moves().length);
-    if (window.OlPop) window.OlPop.setRoom(inRoom ? { code, connected: !!conn?.open, status: statusText, copy, shareChat: shareToChat, invite } : null);
+    // the state the pop-up shows for the room: the same reconnecting case as the status line below
+    const roomSt = wasPaired && st !== 'connected' && st !== 'failed' && st !== 'full' ? 'reconnecting' : st;
+    if (window.OlPop) window.OlPop.setRoom(inRoom ? { code, connected: !!conn?.open, state: roomSt, status: statusText, copy, shareChat: shareToChat, invite } : null);
     $('olState').className = 'ol-state' + (st === 'failed' || st === 'full' ? ' bad' : '');
     $('olMsg').textContent = statusText;
     const vis = $('olVis');
@@ -399,7 +405,7 @@
     if (fn) {
       const show = inRoom && !!conn?.open;
       fn.hidden = !show;
-      if (show) fn.textContent = '선공 ' + firstLabel();
+      if (show) fn.textContent = T('선공') + ' ' + T(firstLabel());
     }
   }
   // recompute the connection state from the link/peer objects and show it
@@ -762,6 +768,7 @@
       }
       return;
     }
+    if (d.t === 'typing') { chatUi?.typing?.(); return; }   // the other side is typing a line (chat only, no game state)
     if (d.t === 'sync') return onSync(d);
     if (d.t === 'move') return onMove(d);
     if (d.t === 'rematch') { theyRematch = true; if (wantRematch) rematch(); else A.notice?.('상대가 새 게임을 원해요 · 새 게임을 누르면 시작'); }

@@ -13,6 +13,9 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const load = src => new Promise(ok => { const s = document.createElement('script'); s.src = url(src); s.onload = () => ok(true); s.onerror = () => ok(false); document.head.appendChild(s); });
+  // translated UI text (Korean when no dictionary is loaded); static markup is translated by i18n.js itself
+  const T = s => (window.I18n && I18n.t ? I18n.t(s) : s);
+  const NAME_MAX = 16;   // nicknames: same limit as chat.js MAX_NAME and lobby.js
 
   const CSS = `
 .op-pill{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:60;display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 11px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit;font-weight:800;font-size:13px;cursor:pointer;box-shadow:0 12px 28px -12px rgb(0 0 0 / .6);transition:transform .2s cubic-bezier(.2,.8,.2,1),border-color .2s}
@@ -27,11 +30,17 @@
 @keyframes opBlink{from{opacity:.35}to{opacity:1}}
 .op-badge{min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#ef4444;color:#fff;font-size:10.5px;font-weight:800;display:grid;place-items:center}
 .op-badge[hidden]{display:none}
-.op-toast{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:calc(max(14px,env(safe-area-inset-bottom)) + 48px);z-index:61;max-width:min(320px,calc(100vw - 28px));padding:10px 14px;border-radius:18px 18px 4px 18px;border:1px solid var(--line);background:var(--surface);color:inherit;box-shadow:0 18px 40px -14px rgb(0 0 0 / .7);font-size:13.5px;line-height:1.35;cursor:pointer;animation:opToast .28s cubic-bezier(.2,.8,.2,1)}
+.op-toast{position:fixed;left:max(12px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));z-index:61;max-width:min(300px,calc(100vw - 150px));padding:10px 34px 10px 14px;border-radius:18px 18px 18px 4px;border:1px solid var(--line);background:var(--surface);color:inherit;box-shadow:0 18px 40px -14px rgb(0 0 0 / .7);font-size:13.5px;line-height:1.35;cursor:pointer;animation:opToast .28s cubic-bezier(.2,.8,.2,1)}
+/* where the toast sits is measured in toast(): the first spot that covers no control wins (top-left by default) */
+.op-toast[data-pos=bl]{left:max(12px,env(safe-area-inset-left));top:auto;bottom:max(14px,env(safe-area-inset-bottom));max-width:min(300px,calc(100vw - 28px))}
+.op-toast[data-pos=br]{left:auto;right:max(14px,env(safe-area-inset-right));top:auto;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 48px);max-width:min(300px,calc(100vw - 28px))}
+.op-toast[data-pos=tr]{left:auto;right:max(12px,env(safe-area-inset-right));max-width:min(300px,calc(100vw - 150px))}
+.op-toast-x{position:absolute;top:6px;right:6px;width:26px;height:26px;padding:0;border:0;border-radius:50%;background:none;color:var(--dim);display:grid;place-items:center;cursor:pointer}
+.op-toast-x svg{width:14px;height:14px}
 .op-toast b{display:block;font-size:11.5px;color:var(--dim);margin-bottom:2px}
 .op-toast span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .op-toast[hidden]{display:none}
-@keyframes opToast{from{opacity:0;transform:translateY(14px) scale(.96)}}
+@keyframes opToast{from{opacity:0;transform:translateY(-10px) scale(.96)}}
 .op-sheet{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:70;width:min(360px,calc(100vw - 24px));height:min(520px,70svh);display:flex;flex-direction:column;border-radius:24px;border:1px solid var(--line);background:var(--bg);color:var(--ink,inherit);box-shadow:0 30px 70px -20px rgb(0 0 0 / .65);overflow:hidden;animation:opSheet .28s cubic-bezier(.2,.8,.2,1)}
 .op-sheet[hidden]{display:none}
 @keyframes opSheet{from{opacity:0;transform:translateY(40px) scale(.96)}}
@@ -39,6 +48,7 @@
 .op-head b{font-size:17px;letter-spacing:-.02em}
 .op-live{display:inline-flex;align-items:center;gap:7px;margin-right:auto;padding:4px 10px;border-radius:999px;background:color-mix(in srgb,#22c55e 14%,transparent);color:#4ade80;font-size:12px;font-weight:800}
 .op-live.off{background:rgb(127 127 127 / .16);color:var(--dim)}
+.op-live.wait{background:color-mix(in srgb,#f5a524 16%,transparent);color:#f5a524}
 .op-x{width:38px;height:38px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:inherit;display:grid;place-items:center;cursor:pointer;padding:0}
 .op-tabs{display:flex;gap:4px;margin:0 14px 10px;padding:4px;border-radius:14px;background:var(--surface)}
 .op-tabs button{flex:1;height:36px;border:0;border-radius:10px;background:none;color:var(--dim);font:inherit;font-size:13.5px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px}
@@ -68,6 +78,11 @@
 .op-chat .qchat-form input:focus{outline:0;border-color:var(--p1)}
 .op-chat .qchat-send{width:40px;min-width:40px;height:40px;min-height:40px;padding:0;border-radius:12px;border:0;background:var(--p1);color:#fff}
 .op-chat .qchat-send svg{width:16px;height:16px}
+.op-chat .qchat-view{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
+.op-chat .qchat-msg.pending span{opacity:.75}
+.op-chat .qchat-typing{padding:0 6px;font-size:12px}
+.op-chat .qchat-quick{padding:0 2px}
+.op-chat .qchat-chip{background:var(--surface);border-color:var(--line);font-size:13px;min-height:32px}
 .op-opp{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:var(--surface);flex:none}
 .op-av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:800;font-size:16px;flex:none;background:var(--dim)}
 .op-opp b{display:block;font-size:15px}
@@ -132,7 +147,10 @@
     el.inv.onclick = e => { const b = e.target.closest('button[data-a]'); if (!b || !S.room) return; if (b.dataset.a === 'copy') S.room.copy && S.room.copy(); else S.room.shareChat && S.room.shareChat(); }; el.list = el.sheet.querySelector('.op-list'); el.nick = el.sheet.querySelector('.op-nick input'); el.nickMsg = el.sheet.querySelector('.op-nick-msg');
     el.pill.onclick = () => open(true);
     el.sheet.querySelector('.op-x').onclick = () => open(false);
-    el.toast.onclick = () => { const t = el.toast.dataset.tab || 'chat'; hideToast(); setTab(t); open(true); };
+    el.toast.onclick = e => {
+      if (e.target.closest('.op-toast-x')) { hideToast(); return; }   // the × only closes it
+      const t = el.toast.dataset.tab || 'chat'; hideToast(); setTab(t); open(true);
+    };
     el.tabs.onclick = e => { const b = e.target.closest('button[data-t]'); if (b) setTab(b.dataset.t); };
     addEventListener('keydown', e => { if (e.key === 'Escape' && S.open) open(false); });
     // my own row carries a pencil: tap it to edit the name in place
@@ -141,7 +159,7 @@
       const row = pb.closest('.op-who'), span = row.querySelector('span');
       editing = true;
       const inp = document.createElement('input');
-      inp.className = 'op-edit'; inp.maxLength = 12; inp.value = (lobby && lobby.nickname) || ''; inp.spellcheck = false; inp.autocomplete = 'off'; inp.setAttribute('aria-label', '닉네임');
+      inp.className = 'op-edit'; inp.maxLength = NAME_MAX; inp.value = (lobby && lobby.nickname) || ''; inp.spellcheck = false; inp.autocomplete = 'off'; inp.setAttribute('aria-label', T('닉네임'));
       span.replaceWith(inp); pb.hidden = true; inp.focus(); inp.select();
       const done = ok => {
         if (!editing) return;
@@ -157,8 +175,8 @@
   }
 
   const tabList = () => S.room
-    ? [['room', '상대'], ['chat', '로비'], ['people', '접속자']]
-    : [['chat', '채팅'], ['rooms', '공개 방'], ['people', '접속자']];
+    ? [['room', T('상대')], ['chat', T('로비')], ['people', T('접속자')]]
+    : [['chat', T('채팅')], ['rooms', T('공개 방')], ['people', T('접속자')]];
   function drawTabs() {
     const list = tabList();
     if (!list.some(t => t[0] === S.tab)) S.tab = list[0][0];
@@ -188,9 +206,30 @@
     el.badge.hidden = !n || S.open; el.badge.textContent = n > 9 ? '9+' : n;
     drawTabs();
   }
+  // the first candidate spot whose box covers no visible control (links, buttons, fields, the pill) is used
+  const SPOTS = ['tl', 'bl', 'br', 'tr'];
+  function placeToast() {
+    // measured without the entrance animation (its first frame is shifted and scaled), with a 4 px margin
+    el.toast.style.animation = 'none';
+    for (const p of SPOTS) {
+      el.toast.dataset.pos = p;
+      const q0 = el.toast.getBoundingClientRect(), r = { left: q0.left - 4, right: q0.right + 4, top: q0.top - 4, bottom: q0.bottom + 4 };
+      const hit = [...document.querySelectorAll('a,button,input,select,textarea,[role=button],[role=tab],summary')].some(n => {
+        if (n.closest('.op-toast') || n.closest('.op-sheet[hidden]') || n.closest('[hidden]')) return false;
+        const q = n.getBoundingClientRect(), cs = getComputedStyle(n);
+        if (!q.width || !q.height || cs.visibility === 'hidden' || cs.display === 'none') return false;
+        return !(q.right <= r.left || q.left >= r.right || q.bottom <= r.top || q.top >= r.bottom);
+      });
+      if (!hit) { el.toast.style.animation = ''; return; }
+    }
+    el.toast.dataset.pos = 'tl';
+    el.toast.style.animation = '';
+  }
   function hideToast() { clearTimeout(S.toastTimer); el.toast.hidden = true; }
   function toast(name, text, tab) {
-    el.toast.innerHTML = `<b>${esc(name)}</b><span>${esc(text)}</span>`; el.toast.dataset.tab = tab; el.toast.hidden = false;
+    el.toast.innerHTML = `<b>${esc(name)}</b><span>${esc(text)}</span><button type="button" class="op-toast-x" aria-label="${esc(T('닫기'))}">${XICON}</button>`;
+    el.toast.dataset.tab = tab; el.toast.hidden = false;
+    placeToast();
     el.toast.style.animation = 'none'; void el.toast.offsetWidth; el.toast.style.animation = '';
     clearTimeout(S.toastTimer); S.toastTimer = setTimeout(hideToast, 4200);
   }
@@ -198,37 +237,47 @@
     if (!m || m.mine) return;
     const showing = S.open && S.tab === kind;
     if (!showing) { S.unread[kind]++; badge(); }
-    if (!S.open) toast((kind === 'room' ? '상대 · ' : '') + nickOf(m.n || '익명'), m.x, kind);
+    if (!S.open) toast((kind === 'room' ? T('상대') + ' · ' : '') + (m.n === '익명' ? T('익명') : nickOf(m.n)), m.x, kind);
   }
 
+  // one source for the room's connection state: the header, the pill and the opponent card all read it
+  // (room.state comes from online.js: connecting | waiting | connected | reconnecting | full | failed)
+  function roomState(room) {
+    if (room.connected) return { cls: 'on', text: T('상대 연결됨') };
+    if (room.state === 'reconnecting') return { cls: 'wait', text: T('재연결 중') };
+    if (room.state === 'waiting') return { cls: 'wait', text: T('상대 대기 중') };
+    if (room.state === 'full' || room.state === 'failed') return { cls: 'off', text: T('연결 안 됨') };
+    return { cls: 'wait', text: T('연결 중') };
+  }
   function paint() {
-    const snap = S.snap = lobby && lobby.snapshot ? lobby.snapshot() : { connected: false, count: 0, people: [], rooms: [], me: '' };
-    const room = S.room;
-    // pill + header
-    el.live.classList.toggle('off', !snap.connected);
-    el.count.textContent = snap.connected ? snap.count + '명 접속 중' : (snap.failed ? '연결 안 됨' : '연결 중');
-    if (room) {
-      el.dot.className = 'op-dot ' + (room.connected ? 'on' : 'wait');
-      el.label.textContent = room.connected ? '상대 연결됨' : '상대 대기 중';
+    const snap = S.snap =lobby && lobby.snapshot ? lobby.snapshot() : { connected: false, count: 0, people: [], rooms: [], me: '' };
+    const room = S.room, rs = room ? roomState(room) : null;
+    // pill + header: inside a room they show the room's state, otherwise the lobby's
+    el.live.classList.toggle('off', rs ? rs.cls === 'off' : !snap.connected);
+    el.live.classList.toggle('wait', !!rs && rs.cls === 'wait');
+    el.count.textContent = rs ? rs.text : snap.connected ? T(snap.count + '명 접속 중') : T(snap.failed ? '연결 안 됨' : '연결 중');
+    if (rs) {
+      el.dot.className = 'op-dot' + (rs.cls === 'off' ? '' : ' ' + rs.cls);
+      el.label.textContent = rs.text;
     } else {
       el.dot.className = 'op-dot' + (snap.connected ? ' on' : '');
-      el.label.textContent = snap.connected && snap.count ? '온라인 ' + snap.count : '온라인';
+      el.label.textContent = snap.connected && snap.count ? T('온라인') + ' ' + snap.count : T('온라인');
     }
     drawTabs();
-    // opponent card
+    // opponent card: the same state text as the header
     if (room) {
       const opp = (snap.people || []).find(p => p.r && p.r === room.code);
       const name = opp ? opp.n : '';
-      el.opp.innerHTML = `<i class="op-av" style="background:${name ? hue(name) : 'var(--dim)'}">${name ? esc(first(nickOf(name))) : '?'}</i><div><b>${name ? esc(nickOf(name)) : '상대'}</b><small>${esc(room.status || (room.connected ? '연결됨' : '상대를 기다리는 중'))}</small></div><span class="op-code">${esc(room.code || '')}</span>`;
+      el.opp.innerHTML = `<i class="op-av" style="background:${name ? hue(name) : 'var(--dim)'}">${name ? esc(first(nickOf(name))) : '?'}</i><div><b>${name ? esc(nickOf(name)) : esc(T('상대'))}</b><small>${esc(rs.text)}</small></div><span class="op-code">${esc(room.code || '')}</span>`;
     }
     if (el.inv) el.inv.hidden = !(room && room.invite && room.copy);
     // rooms
     const rooms = snap.rooms || [];
-    el.panes.rooms.innerHTML = rooms.length ? rooms.map(r => `<a class="op-room" href="${esc(new URL(r.g + '/?room=' + r.c + (r.w ? '&watch=1' : ''), SELF).href)}" style="--gc:${esc(r.color || '')}"><i class="g">${esc(first(r.name))}</i><div><b>${esc(r.name)}</b><small>${esc(r.n || '익명')}${r.w ? ' · 관전 가능' : ''}</small></div><span class="c">${esc(r.c)}</span></a>`).join('')
-      : `<div class="op-empty">${snap.connected ? '지금 열린 공개 방이 없어요<br>게임에서 방을 만들면 여기에 보여요' : '로비에 연결하는 중…'}</div>`;
+    el.panes.rooms.innerHTML = rooms.length ? rooms.map(r => `<a class="op-room" href="${esc(new URL(r.g + '/?room=' + r.c + (r.w ? '&watch=1' : ''), SELF).href)}" style="--gc:${esc(r.color || '')}"><i class="g">${esc(first(T(r.name)))}</i><div><b>${esc(T(r.name))}</b><small>${esc(r.n || T('익명'))}${r.w ? ' · ' + esc(T('관전 가능')) : ''}</small></div><span class="c">${esc(r.c)}</span></a>`).join('')
+      : `<div class="op-empty">${snap.connected ? esc(T('지금 열린 공개 방이 없어요')) + '<br>' + esc(T('게임에서 방을 만들면 여기에 보여요')) : esc(T('로비에 연결하는 중…'))}</div>`;
     // people
     const all = [{ n: snap.me, me: true, g: '' }, ...(snap.people || [])].filter(p => p.n);
-    if (!editing) el.list.innerHTML = all.map(p => `<div class="op-who"><i class="op-av" style="background:${hue(p.n)}">${esc(first(nickOf(p.n)))}</i><span>${esc(nickOf(p.n))}</span>${p.me ? '<em>나</em><button type="button" class="op-pencil" aria-label="이름 변경" title="이름 변경"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m5 16-.8 3.8L8 19l10-10-3-3L5 16Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="m14 7 3 3" stroke="currentColor" stroke-width="1.9"/></svg></button>' : (p.gname ? `<small>${esc(p.gname)}</small>` : '')}</div>`).join('') || '<div class="op-empty">연결 중…</div>';
+    if (!editing) el.list.innerHTML = all.map(p => `<div class="op-who"><i class="op-av" style="background:${hue(p.n)}">${esc(first(nickOf(p.n)))}</i><span>${esc(nickOf(p.n))}</span>${p.me ? `<em>${esc(T('나'))}</em><button type="button" class="op-pencil" aria-label="${esc(T('이름 변경'))}" title="${esc(T('이름 변경'))}"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m5 16-.8 3.8L8 19l10-10-3-3L5 16Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="m14 7 3 3" stroke="currentColor" stroke-width="1.9"/></svg></button>` : (p.gname ? `<small>${esc(T(p.gname))}</small>` : '')}</div>`).join('') || `<div class="op-empty">${esc(T('연결 중…'))}</div>`;
   }
 
   async function mount() {
