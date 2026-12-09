@@ -284,16 +284,17 @@
       .online-panel .ol-state{display:flex;align-items:center;justify-content:center;gap:8px;min-height:20px;font-size:12.5px;font-weight:600;color:var(--dim);text-align:center}
       .online-panel .ol-state.bad{color:var(--p2)}
       .online-panel .btn.icon{width:44px;padding:0}
-      .ol-clock{position:absolute;left:0;right:0;bottom:0;height:7px;border-radius:0 0 inherit inherit;background:color-mix(in srgb,var(--line) 60%,transparent);pointer-events:none;z-index:1}
-      .ol-clock>i{display:block;height:100%;width:100%;border-radius:inherit;background:var(--c,var(--p1));transition:width .25s linear}
-      .ol-clock.low>i{animation:olBarPulse .9s ease-in-out infinite alternate}
-      .ol-clock>b{position:absolute;left:50%;transform:translateX(-50%);bottom:9px;font-size:12px;font-weight:800;color:var(--c,var(--dim));font-variant-numeric:tabular-nums}
+      .ol-clock{position:absolute;left:0;right:0;bottom:0;height:4px;background:color-mix(in srgb,var(--line) 55%,transparent);pointer-events:none;z-index:1}
+      .ol-clock>i{display:block;height:100%;width:100%;background:linear-gradient(90deg,color-mix(in srgb,var(--c,var(--p1)) 55%,#fff),var(--c,var(--p1)));box-shadow:0 0 10px 0 color-mix(in srgb,var(--c,var(--p1)) 60%,transparent);transition:width .25s linear}
+      .seat-bar:has(>.ol-clock){overflow:hidden;border-radius:12px}
+      .ol-clock.low>i{background:linear-gradient(90deg,#fb7185,#ef4444);box-shadow:0 0 12px 0 rgba(239,68,68,.75);animation:olBarPulse .9s ease-in-out infinite alternate}
+      .ol-clock>b{position:absolute;left:50%;transform:translateX(-50%);bottom:7px;padding:1px 7px;border-radius:999px;background:var(--surface-2);font-size:11px;line-height:16px;font-weight:800;color:var(--c,var(--dim));font-variant-numeric:tabular-nums;white-space:nowrap}
       .ol-clock.low>b{color:#ef4444}
       @keyframes olBarPulse{from{filter:brightness(1)}to{filter:brightness(1.35) saturate(1.25)}}
-      .ol-urgent{position:fixed;inset:0;pointer-events:none;z-index:9998;opacity:0;transition:opacity .5s ease;box-shadow:inset 0 0 28px 4px rgba(239,68,68,.7)}
-      .ol-urgent.on{opacity:1;animation:olWave 2.6s ease-in-out infinite}
-      @keyframes olWave{0%,100%{box-shadow:inset 16px 0 30px -6px rgba(239,68,68,.85),inset 0 -12px 30px -6px rgba(239,68,68,.55)}33%{box-shadow:inset 0 14px 32px -6px rgba(239,68,68,.8),inset -14px 0 28px -6px rgba(239,68,68,.6)}66%{box-shadow:inset -12px 6px 30px -6px rgba(239,68,68,.6),inset 10px -14px 32px -6px rgba(239,68,68,.85)}}
-      @media (prefers-reduced-motion: reduce){.ol-clock.low>i,.ol-urgent.on{animation:none}}
+      .ol-urgent{position:fixed;inset:0;pointer-events:none;z-index:9998;opacity:0;transition:opacity .5s ease}
+      .ol-urgent.on{opacity:1}
+      .ol-urgent>div{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 62%,rgba(239,68,68,.55) 100%);box-shadow:inset 0 0 26px 6px rgba(239,68,68,.6)}
+      @media (prefers-reduced-motion: reduce){.ol-clock.low>i{animation:none}}
       .ol-dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
       .ol-dot.waiting{background:var(--p1)}
       .ol-dot.connected{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 18%,transparent)}
@@ -1174,7 +1175,13 @@
   // draws the countdown bar inside the seat bar of the side to move (games mark it with .seat-bar.active)
   let urgentEl = null;   // red glow in the four corners while the turn is nearly out
   function urgentLayer() {
-    if (!urgentEl) { urgentEl = document.createElement('div'); urgentEl.className = 'ol-urgent'; document.body.appendChild(urgentEl); }
+    if (!urgentEl) {
+      // the warning edge wobbles through an SVG displacement filter; the wobble is skipped for reduced motion
+      urgentEl = document.createElement('div'); urgentEl.className = 'ol-urgent';
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      urgentEl.innerHTML = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="olWobble" x="-4%" y="-4%" width="108%" height="108%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.006 0.009" numOctaves="1" seed="4" result="n">' + (still ? '' : '<animate attributeName="baseFrequency" dur="3.2s" values="0.006 0.009;0.011 0.006;0.006 0.009" repeatCount="indefinite"/>') + '</feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="' + (still ? 0 : 34) + '" xChannelSelector="R" yChannelSelector="G"/></filter></svg><div style="filter:url(#olWobble)"></div>';
+      document.body.appendChild(urgentEl);
+    }
     return urgentEl;
   }
   function paintClock() {
