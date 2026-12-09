@@ -44,6 +44,7 @@
           <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
         </div>
       </section>
+      <div id="onlineSlot"></div>
       <section class="panel">
         <div class="score">
           <div><small>남은 염소</small><b id="hand">20</b></div>
@@ -114,6 +115,22 @@ function play(s, m) {
   if (w === null && !genMoves(ns).length) ns.w = s.t;   // the side to move is stuck and loses
   return ns;
 }
+/* BEGIN SIDES */
+// adapter.sides: replay a move list ({type, from, to}; from is absent for a placement) from the start with this page's rules.
+// Returns the colour that made each move, or null if a move is illegal or a move follows the end of the game.
+function replayColours(list) {
+  let s = initState();
+  const out = [];
+  for (const mv of list) {
+    if (s.w !== null || !mv || typeof mv !== 'object' || !Number.isInteger(mv.to)) return null;
+    const m = genMoves(s).find(x => x.type === mv.type && x.to === mv.to && x.from === mv.from);
+    if (!m) return null;
+    out.push(s.t);
+    s = play(s, m);
+  }
+  return out;
+}
+/* END SIDES */
 // The search engine, run by ai-kit.js in a worker, so it may use nothing from this page: the rules it
 // needs are copied in. The position is kept in place (play / undo) with Zobrist keys.
 // A move is one number: a placement is 625 + cell; a step or a jump is from * 25 + to (see moveCode below).
@@ -209,24 +226,39 @@ const cx = i => OFF + (i % 5) * CS, cy = i => OFF + ((i / 5) | 0) * CS;
 const store = { get(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 let mode = store.get('baghchal-mode', 'ai'), level = store.get('baghchal-level', 'normal');
 let S, hist = [], moves = [], sel = -1, thinking = false, aiToken = 0, gameStart = Date.now();
+let me = 1, notice = '', loading = false;   // online: me = goats (1) or tigers (2); loading: an online sync replays moves (no record saved)
 const over = () => S.w !== null;
-const canHuman = () => !over() && !thinking && (mode === 'local' || S.t === 1);
+const canHuman = () => !over() && !thinking && (mode === 'local' || S.t === me) && (mode !== 'online' || !!window.Online?.connected);
 const cname = i => 'abcde'[i % 5] + (5 - ((i / 5) | 0));
 function el(tag, a, parent) { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); (parent || svg).appendChild(e); return e; }
-function sideName(p) { return mode === 'ai' ? (p === 1 ? '나' : 'AI') : (p === 1 ? '염소' : '호랑이'); }
+function sideName(p) {
+  if (mode === 'online') return p === me ? '나' : '상대';
+  return mode === 'ai' ? (p === 1 ? '나' : 'AI') : (p === 1 ? '염소' : '호랑이');
+}
+// the plain form of a move, as sent to the other side and kept in the move list (no capture data)
+const wire = m => m.type === 'place' ? { type: 'place', to: m.to } : { type: m.type, from: m.from, to: m.to };
 
 function newGame() {
   aiToken++; AI.cancel();
-  S = initState(); hist = []; moves = []; sel = -1; thinking = false; gameStart = Date.now();
+  S = initState(); hist = []; moves = []; sel = -1; thinking = false; notice = ''; gameStart = Date.now();
   refresh(); maybeAi();
 }
 function label(m) { return m.type === 'place' ? '+' + cname(m.to) : cname(m.from) + (m.type === 'jump' ? 'x' : '-') + cname(m.to); }
+// the only way a move enters the game (the page's own input and the other side's moves both come here); m is a legal move from genMoves
 function commit(m) {
   hist.push({ S, n: moves.length });
-  moves.push(label(m));
-  S = play(S, m); sel = -1;
-  if (over()) saveRecord();
+  moves.push(wire(m));
+  S = play(S, m); sel = -1; notice = '';
+  if (over() && !loading) saveRecord();
   refresh(); maybeAi();
+}
+// a wire move from the other side (or a replayed list): applied only if it is legal in this position
+function playMove(mv) {
+  if (over() || !mv) return false;
+  const m = genMoves(S).find(x => x.type === mv.type && x.to === mv.to && x.from === mv.from);
+  if (!m) return false;
+  commit(m);
+  return true;
 }
 function maybeAi() {
   if (mode !== 'ai' || over() || S.t !== 2) return;
@@ -245,7 +277,7 @@ function maybeAi() {
   });
 }
 function undo() {
-  if (thinking || over() || !hist.length) return;
+  if (mode === 'online' || thinking || over() || !hist.length) return;   // online: a take-back is asked through the room (online.js)
   aiToken++; AI.cancel();
   let h = hist.pop(); S = h.S; moves.length = h.n;
   if (mode === 'ai' && S.t === 2 && hist.length) { h = hist.pop(); S = h.S; moves.length = h.n; }
@@ -253,11 +285,17 @@ function undo() {
 }
 function tap(i) {
   if (!canHuman()) return;
-  if (S.t === 1 && S.hand > 0) { if (!S.b[i]) commit({ type: 'place', to: i }); return; }
+  if (S.t === 1 && S.hand > 0) { if (!S.b[i]) send({ type: 'place', to: i }); return; }
   if (S.b[i] === S.t) { sel = sel === i ? -1 : i; refresh(); return; }
   if (sel < 0) return;
   const m = genMoves(S).find(x => x.from === sel && x.to === i);
-  if (m) commit(m);
+  if (m) send(m);
+}
+// the page's own move: the plain value is built before the move is played (play() clears sel)
+function send(m) {
+  const mv = wire(m);
+  commit(m);
+  if (mode === 'online') Online.sent(mv);
 }
 function draw() {
   svg.textContent = '';
@@ -276,22 +314,34 @@ function draw() {
 }
 function renderStatus() {
   let text;
-  if (over()) text = `${sideName(S.w)} 승리`;
+  const online = mode === 'online';
+  if (over()) text = `${sideName(S.w)} 승리` + (online && notice ? ' · ' + notice : '');
   else if (thinking) text = 'AI 생각 중…';
+  else if (online && !window.Online?.connected) text = window.Online?.status || '방을 만들거나 코드로 참가하세요';
+  else if (online && notice) text = notice;
+  else if (online) text = S.t === me ? '내 차례' : '상대 차례';
   else text = `${sideName(S.t)} 차례`;
   $('statusText').textContent = text;
   $('hand').textContent = S.hand;
   $('caps').textContent = S.caps;
+  // online: after the game, 새 게임 asks for a rematch (online.js settles it with the other side)
+  const btns = $('statusBtns');
+  btns.textContent = '';
+  if (online && over()) {
+    const b = document.createElement('button');
+    b.className = 'btn primary'; b.textContent = '새 게임'; b.onclick = () => Online.requestRematch();
+    btns.appendChild(b);
+  }
 }
 function renderControls() {
-  $('undoBtn').disabled = over() || thinking || !hist.length;
+  $('undoBtn').disabled = mode === 'online' || over() || thinking || !hist.length;
   $('tabAi').setAttribute('aria-selected', String(mode === 'ai'));
   $('tabLocal').setAttribute('aria-selected', String(mode === 'local'));
   for (const b of $('levelSeg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === level));
 }
 function renderMoves() {
   $('moveCount').textContent = `${moves.length}수`;
-  MoveList.render($('moveList'), moves.slice(), null, moves.length, null);
+  MoveList.render($('moveList'), moves.map(label), null, moves.length, null);
 }
 function renderRecords() {
   const recs = Records.list('baghchal');
@@ -303,16 +353,16 @@ function renderRecords() {
 }
 function saveRecord() {
   const local = mode === 'local', w = S.w;
-  const result = w === 0 ? 'draw' : local ? (w === 1 ? 'p1' : 'p2') : (w === 1 ? 'win' : 'loss');
+  const result = w === 0 ? 'draw' : local ? (w === 1 ? 'p1' : 'p2') : (w === me ? 'win' : 'loss');
   Records.save({
-    game: 'baghchal', mode, level: local ? null : level, you: local ? null : 1, result,
-    reason: w === 0 ? 'draw' : (w === 2 ? 'captures' : 'trapped'), moveCount: moves.length, moves: moves.slice(),
+    game: 'baghchal', mode, level: mode === 'ai' ? level : null, you: local ? null : me, result,
+    reason: w === 0 ? 'draw' : (w === 2 ? 'captures' : 'trapped'), moveCount: moves.length, moves: moves.map(label),
     durationSec: Math.round((Date.now() - gameStart) / 1000),
   });
   renderRecords();
 }
 function refresh() { draw(); renderStatus(); renderMoves(); renderControls(); }
-function setMode(m) { if (m === mode) return; mode = m; store.set('baghchal-mode', m); newGame(); }
+function setMode(m) { if (m === mode) return; mode = m; me = 1; store.set('baghchal-mode', m); newGame(); }
 svg.addEventListener('click', e => {
   const t = e.target.closest && e.target.closest('[data-k]');
   if (t) tap(+t.dataset.k);
@@ -324,6 +374,22 @@ $('newBtn').onclick = newGame;
 for (const b of $('levelSeg').querySelectorAll('button')) b.onclick = () => { if (b.dataset.v === level) return; level = b.dataset.v; store.set('baghchal-level', level); newGame(); };
 newGame();
 renderRecords();
+</script>
+<script src="../online.js"></script>
+<script>
+Online.mount({
+  id: 'baghchal', colors: [1, 2], colorName: c => c === 1 ? '염소' : '호랑이',
+  turn: () => (over() ? null : S.t),
+  sides: list => replayColours(list),
+  enter(c) { mode = 'online'; me = c; newGame(); },
+  // the whole game is replayed from the start (no record while replaying: loading)
+  load(ms) { loading = true; try { newGame(); for (const mv of ms) if (!playMove(mv)) break; } finally { loading = false; } },
+  play: mv => playMove(mv),
+  moves: () => moves.map(m => ({ ...m })),
+  notice(t) { notice = t; refresh(); },
+});
+// keep the status line in step with the connection
+setInterval(() => { if (mode === 'online') renderStatus(); }, 1000);
 </script>
 <script>
 // help: the rules as text; the walkthrough shows the starting position (tigers in the corners)

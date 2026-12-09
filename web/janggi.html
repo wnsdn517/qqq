@@ -684,6 +684,7 @@ function ENGINE() {
       <p class="setup-note setup-only" id="setupNote" hidden></p>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
+    <div id="onlineSlot"></div>
     <section class="panel moves" aria-label="수 기록">
       <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
       <ol class="moves-list" id="moveList"></ol>
@@ -736,6 +737,9 @@ let started = false, board = E.newBoard(0, 0), turn = 1, moves = [], hist = [], 
 let notice = '', sel = -1, targets = [], lastMove = null, passes = 0, keys = [], view = null, liveSnap = null;
 let asking = false, thinking = false, reqId = 0, aiTimer = 0, aiInfo = '', gameStart = 0;
 let gameLay = lay.slice(), gameBik = bik;
+// online: the room's game setup { lay: [초, 한], bik } (the host's choice; the guest takes it from the host), the 내 편 choice kept
+// while online, no record while a sync replays moves, and the last time a guest asked the host for the setup
+let onlineSetup = null, savedSide = humanSide, loading = false, askAt = 0;
 let worker = null, onAiReply = () => {};
 
 // ---------- AI worker (the engine source runs in the worker; falls back to the main thread) ----------
@@ -782,9 +786,11 @@ function resetGame(l) {
   board = E.newBoard(l[0], l[1]); turn = 1; moves = []; hist = []; over = false; result = null; notice = '';
   sel = -1; targets = []; lastMove = null; passes = 0; keys = [E.key(board, 1)]; aiInfo = ''; asking = false;
 }
-function newGame() {
+function newGame() { startGame(lay, bik); }
+// starts a game with this setup: the settings card's choice, or the setup of an online room
+function startGame(l, b) {
   view = null; liveSnap = null; started = true; gameStart = Date.now();
-  gameLay = lay.slice(); gameBik = bik;
+  gameLay = l.slice(); gameBik = b;
   cancelAi(); resetGame(gameLay); document.body.classList.remove('setup');
   render(); advance(true);
 }
@@ -815,7 +821,7 @@ function settle() {
     moves.push(E.PASS); passes++; turn = -turn; keys.push(E.key(board, turn));
     notice = '둘 수 있는 수가 없어 패스';
   }
-  if (over) saveRecord();
+  if (over && !loading) saveRecord();
   advance(false);
 }
 function advance(fresh) {
@@ -824,6 +830,7 @@ function advance(fresh) {
 }
 function undo() {
   if (view) { if (view.replay) return; exitView(); }
+  if (mode === 'online') return;   // online: a take-back is asked through the room (online.js)
   if (!hist.length) return;
   cancelAi(); asking = false; sel = -1; targets = [];
   let h = hist.pop();
@@ -833,7 +840,67 @@ function undo() {
   board = h.board; turn = h.turn; passes = h.passes; lastMove = h.last; over = false; result = null; aiInfo = '';
   render();
 }
-const isHumanTurn = () => started && !over && !view && !thinking && (mode === 'local' || turn === humanSide);
+const isHumanTurn = () => started && !over && !view && !thinking && (mode === 'local' || turn === humanSide)
+  && (mode !== 'online' || (!!window.Online?.connected && !!onlineSetup));   // online: only with the room's setup in hand
+
+// ---------- online: the room's setup and moves ----------
+// The setup (the 차림 of both sides and 빅장) is the first entry of the room's move list: {setup: [초, 한], bik}. The host chooses it;
+// the guest takes it from the host (in the sync or in the relay 'setup'). Passes are not in the list: both sides make them from the rules.
+const wireOf = m => ({ from: (m / 90) | 0, to: m % 90 });
+function validSetup(h) {
+  return !!h && typeof h === 'object' && Array.isArray(h.setup) && h.setup.length === 2
+    && h.setup.every(v => Number.isInteger(v) && v >= 0 && v <= 3) && (h.bik === 'draw' || h.bik === 'ban');
+}
+// the move list online.js sees: the setup, then this game's moves (none until the room is paired, so an empty room stays empty)
+function onlineList() {
+  if (mode !== 'online' || !onlineSetup) return [];
+  const w = moves.filter(m => m >= 0).map(wireOf);
+  if (!w.length && !window.Online?.connected) return [];
+  return [{ setup: onlineSetup.lay.slice(), bik: onlineSetup.bik }, ...w];
+}
+// a wire move from the other side (or a replayed list): applied only if it is legal in this position
+function playWire(mv) {
+  if (!mv || typeof mv !== 'object' || !Number.isInteger(mv.from) || !Number.isInteger(mv.to)) return false;
+  if (mv.from < 0 || mv.from > 89 || mv.to < 0 || mv.to > 89) return false;
+  const m = mv.from * 90 + mv.to;
+  return E.legal(board, turn, gameBik).includes(m) && play(m);
+}
+// the host gives the guest the setup of its game (the guest may have joined or restarted without it)
+function pushSetup() { if (window.Online?.connected && onlineSetup) Online.relay('setup', { setup: onlineSetup.lay.slice(), bik: onlineSetup.bik }); }
+// a guest whose room has a game started but no setup yet asks the host (every 2 s)
+function askSetup() {
+  if (mode !== 'online' || !started || onlineSetup || !window.Online?.connected || Online.host || Date.now() - askAt < 2000) return;
+  askAt = Date.now(); Online.relay('setup?', 1);
+}
+/* BEGIN SIDES */
+// adapter.sides: replay the room's list from the start with this page's rules. list[0] is the setup, every later entry a move {from, to}.
+// Returns one entry per list entry (the colour that made the move, 0 for the setup), or null if the setup or a move is invalid,
+// or a move follows the end of the game. Passes follow from the rules, as in play() / settle().
+function replayColours(list) {
+  if (!Array.isArray(list)) return null;
+  if (!list.length) return [];
+  const head = list[0];
+  if (!validSetup(head)) return null;
+  let b = E.newBoard(head.setup[0], head.setup[1]), t = 1, passes = 0, plies = 0, over = false;
+  const out = [0];
+  for (let k = 1; k < list.length; k++) {
+    const mv = list[k];
+    if (over || !mv || typeof mv !== 'object' || !Number.isInteger(mv.from) || !Number.isInteger(mv.to)) return null;
+    if (mv.from < 0 || mv.from > 89 || mv.to < 0 || mv.to > 89) return null;
+    const m = mv.from * 90 + mv.to;
+    if (!E.legal(b, t, head.bik).includes(m)) return null;
+    out.push(t);
+    b = E.apply(b, m); t = -t; plies++; passes = 0;
+    for (;;) {   // settle(): the game ends, or the side to move has no legal move and passes
+      const oc = E.outcome(b, t, { ply: plies, passes, bik: head.bik });
+      if (oc.over) { over = true; break; }
+      if (!oc.mustPass) break;
+      passes++; plies++; t = -t;
+    }
+  }
+  return out;
+}
+/* END SIDES */
 
 // ---------- play records ----------
 function saveRecord() {
@@ -977,8 +1044,9 @@ function drawBoard() {
 }
 function render() {
   drawBoard();
+  syncControls();   // the room's host/guest state decides which settings show
   updateBars(); updateStatus(); renderMoves();
-  $('undoBtn').disabled = !!(view && view.replay);
+  $('undoBtn').disabled = !!(view && view.replay) || mode === 'online';
 }
 function renderMoves() {
   const list = view ? view.moves : moves, cur = view ? view.n : moves.length, l = view ? view.layout : gameLay;
@@ -996,7 +1064,7 @@ function updateBars() {
       + (thinking && turn === c && mode === 'ai' && c !== humanSide && !view ? ' thinking' : '');
     $('cnt' + key).textContent = fmtPts(c === 1 ? sc.cho : sc.han);
     const isAi = mode === 'ai' && c !== humanSide;
-    $('name' + key).textContent = mode === 'local' ? sideName(c) : isAi ? 'AI' : '나';
+    $('name' + key).textContent = mode === 'local' ? sideName(c) : isAi ? 'AI' : (mode === 'online' && c !== humanSide ? '상대' : '나');
     const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : sideName(c);
     let st = '';
     if (fin) st = w === c ? '승리' : w === 0 ? '무승부' : '';
@@ -1025,11 +1093,14 @@ function updateStatus() {
     const reason = { mate: ' · 외통', bikjang: ' · 빅장', pass: ' · 둘 다 둘 수 없음', limit: ` · ${E.LIMIT}수 경과` }[why] || '';
     if (w === 0) t.textContent = `무승부${reason}${pts}`;
     else if (mode === 'ai') t.textContent = (w === humanSide ? '이겼어요!' : 'AI 승리') + reason + pts;
+    else if (mode === 'online') t.textContent = (w === humanSide ? '이겼어요!' : '상대 승리') + reason + pts;
     else t.textContent = `${sideName(w)} 승리${reason}${pts}`;
-    addBtn(b, '다시 하기', () => newGame(), true);
+    if (mode === 'online' && notice) t.textContent += ' · ' + notice;   // rematch asks stay visible after the game
+    addBtn(b, mode === 'online' ? '새 게임' : '다시 하기', () => mode === 'online' ? Online.requestRematch() : newGame(), true);
     return;
   }
-  const whose = mode === 'ai' ? (turn === humanSide ? '내 차례' : 'AI 차례') : `${sideName(turn)} 차례`;
+  if (mode === 'online' && !window.Online?.connected) { t.textContent = window.Online?.status || '방을 만들거나 코드로 참가하세요'; return; }
+  const whose = mode === 'ai' ? (turn === humanSide ? '내 차례' : 'AI 차례') : mode === 'online' ? (turn === humanSide ? '내 차례' : '상대 차례') : `${sideName(turn)} 차례`;
   let msg = (E.inCheck(board, turn) ? '장군! · ' : '') + whose;
   if (sel >= 0) msg = '목적지를 누르세요';
   if (notice) msg += ' · ' + notice;
@@ -1048,7 +1119,7 @@ function tap(s) {
   const mine = board[s] !== 0 && (board[s] > 0) === (turn > 0);
   if (sel >= 0) {
     const m = targets.find(x => x % 90 === s);
-    if (m !== undefined) { play(m); return; }
+    if (m !== undefined) { const mv = wireOf(m); if (play(m) && mode === 'online') Online.sent(mv); return; }   // mv is built before play() moves on
     if (mine && s !== sel) select(s);
     else { sel = -1; targets = []; }
   } else if (mine) select(s);
@@ -1072,12 +1143,15 @@ function askNew(then) {
   const go = then || toSetup;
   if (hist.length && !over) { asking = go; render(); } else go();
 }
-$('newBtn').onclick = () => askNew();
+$('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
 $('startBtn').onclick = startNew;
 // settings
 function syncControls() {
   $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
   $('levelRow').hidden = $('sideRow').hidden = mode !== 'ai';
+  // online: the host picks the setup; a guest sees the host's choice, not its own
+  $('choRow').hidden = $('hanRow').hidden = $('bikRow').hidden = mode === 'online' && !window.Online?.host;
+  $('startBtn').hidden = mode === 'online';   // the room starts its game (online.js)
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
   for (const b of $('sideSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanSide);
   for (const b of $('choSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === lay[0]);
@@ -1113,7 +1187,11 @@ function buildLayoutSegs() {
   }
 }
 // a mode change only picks which settings show: the game starts with 시작
-function setMode(m) { if (m === mode) return; askNew(() => { mode = m; store.set('mode', m); syncControls(); toSetup(); }); }
+function setMode(m) {
+  if (m === mode) return;
+  const fromOnline = mode === 'online';
+  askNew(() => { if (fromOnline) { humanSide = savedSide; onlineSetup = null; } mode = m; store.set('mode', m); syncControls(); toSetup(); });
+}
 $('tabAi').onclick = () => setMode('ai');
 $('tabLocal').onclick = () => setMode('local');
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); if (started) updateBars(); };
@@ -1229,7 +1307,45 @@ const howto = (() => {
 })();
 // the 게임 방법 panel is opened on the first visit
 if (howto.firstVisit) howto.details.open = true;
+buildLayoutSegs();   // the 차림 choices (초 · 한) are built once; they were never filled before
 if (document.body.classList.contains('setup')) render();   // show the starting position behind the settings card
+</script>
+<script src="../online.js"></script>
+<script>
+Online.mount({
+  id: 'janggi', colors: [1, -1], colorName: sideName,
+  turn: () => (over ? null : turn),
+  sides: list => replayColours(list),
+  enter(c, lobby) {
+    if (mode !== 'online') savedSide = humanSide;
+    mode = 'online'; humanSide = c; syncControls();
+    if (lobby) { onlineSetup = null; toSetup(); return; }   // the room waits on the settings card
+    if (Online.host) { onlineSetup = { lay: lay.slice(), bik }; startGame(lay, bik); pushSetup(); }
+    else { onlineSetup = null; startGame(lay, bik); }        // the host's setup follows (sync or relay)
+  },
+  // a replayed list: the setup first, then the moves (no record while replaying)
+  load(ms) {
+    loading = true;
+    try {
+      exitView();
+      const has = Array.isArray(ms) && validSetup(ms[0]);
+      onlineSetup = has ? { lay: ms[0].setup.slice(), bik: ms[0].bik } : null;
+      startGame(has ? ms[0].setup : lay, has ? ms[0].bik : bik);
+      if (has) for (const mv of ms.slice(1)) if (!playWire(mv)) break;
+    } finally { loading = false; }
+  },
+  play: mv => { exitView(); return playWire(mv); },
+  moves: () => onlineList(),
+  notice(t) { notice = t; render(); },
+  onRelay(k, d) {
+    if (k === 'setup?' && Online.host) { if (onlineSetup) pushSetup(); return; }
+    if (k === 'setup' && !Online.host && !onlineSetup && !moves.length && validSetup({ setup: d?.setup, bik: d?.bik })) {
+      onlineSetup = { lay: d.setup.slice(), bik: d.bik }; startGame(d.setup, d.bik);
+    }
+  },
+});
+// keep the status line in step with the connection (and a guest asks for a missing setup)
+setInterval(() => { if (mode === 'online' && !view) updateStatus(); askSetup(); }, 1000);
 </script>
 <script src="../inapp.js"></script>
 </body>

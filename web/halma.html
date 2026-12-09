@@ -41,6 +41,7 @@
           <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
         </div>
       </section>
+      <div id="onlineSlot"></div>
       <section class="panel moves" aria-label="수 기록">
         <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
         <ol class="moves-list" id="moveList"></ol>
@@ -112,6 +113,21 @@ function play(s, m) {
   }
   return ns;
 }
+/* BEGIN SIDES */
+// adapter.sides: replay a move list ({from, to} objects) from the start with this page's rules (passes are implicit).
+// Returns the colour that made each move, or null if a move is illegal or a move follows the end of the game.
+function replayColours(list) {
+  let s = initState();
+  const out = [];
+  for (const mv of list) {
+    if (s.w !== null || !mv || !Number.isInteger(mv.from) || !Number.isInteger(mv.to)) return null;
+    if (!genMoves(s).some(x => x.from === mv.from && x.to === mv.to)) return null;
+    out.push(s.t);
+    s = play(s, { from: mv.from, to: mv.to });
+  }
+  return out;
+}
+/* END SIDES */
 // ---------- AI: the search runs in a worker (ai-kit.js); the engine is self-contained ----------
 // A move is an integer: from * 1024 + jumps * 64 + to (jumps = length of the jump chain, 0 for a step).
 // It copies the rules above: the same destinations (each cell once), the same camps, passes, draws.
@@ -223,27 +239,42 @@ const AI = AIKit.host(halmaEngine);
 const $ = id => document.getElementById(id);
 const svg = $('board'), NS = 'http://www.w3.org/2000/svg';
 const CS = 56, OFF = 16;
+// the board keeps its natural orientation in every mode (blue top-left, red bottom-right): the second player already sits at the bottom
 const cx = i => OFF + (i & 7) * CS + CS / 2, cy = i => OFF + (i >> 3) * CS + CS / 2;
 const store = { get(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 let mode = store.get('halma-mode', 'ai'), level = store.get('halma-level', 'normal');
 let S, hist = [], moves = [], sel = -1, thinking = false, aiToken = 0, gameStart = Date.now();
+let me = 1, notice = '', loading = false;   // loading: an online sync replays moves (no record saved)
 const over = () => S.w !== null;
-const canHuman = () => !over() && !thinking && (mode === 'local' || S.t === 1);
+const canHuman = () => !over() && !thinking && (mode === 'local' || S.t === me) && (mode !== 'online' || !!window.Online?.connected);
 const cname = i => 'abcdefgh'[i & 7] + ((i >> 3) + 1);
+const label = m => cname(m.from) + '-' + cname(m.to);
 function el(tag, a, parent) { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); (parent || svg).appendChild(e); return e; }
-function sideName(p) { return mode === 'ai' ? (p === 1 ? '나' : 'AI') : (p === 1 ? '파랑' : '빨강'); }
+function sideName(p) {
+  if (mode === 'online') return p === me ? '나' : '상대';
+  return mode === 'ai' ? (p === 1 ? '나' : 'AI') : (p === 1 ? '파랑' : '빨강');
+}
 
 function newGame() {
   aiToken++; AI.cancel();
-  S = initState(); hist = []; moves = []; sel = -1; thinking = false; gameStart = Date.now();
+  S = initState(); hist = []; moves = []; sel = -1; thinking = false; notice = ''; gameStart = Date.now();
   refresh(); maybeAi();
 }
+// the only way a move enters the game (the page's own input and the other side's moves both come here); m is a legal move from genMoves
 function commit(m) {
   hist.push({ S, n: moves.length });
-  moves.push(cname(m.from) + '-' + cname(m.to));
-  S = play(S, m); sel = -1;
-  if (over()) saveRecord();
+  moves.push({ from: m.from, to: m.to });
+  S = play(S, m); sel = -1; notice = '';
+  if (over() && !loading) saveRecord();
   refresh(); maybeAi();
+}
+// {from, to} from the other side (or a replayed list): applied only if it is legal in this position
+function playMove(mv) {
+  if (over() || !mv) return false;
+  const m = genMoves(S).find(x => x.from === mv.from && x.to === mv.to);
+  if (!m) return false;
+  commit(m);
+  return true;
 }
 function maybeAi() {
   if (mode !== 'ai' || over() || S.t !== 2) return;
@@ -261,7 +292,7 @@ function maybeAi() {
   });
 }
 function undo() {
-  if (thinking || over() || !hist.length) return;
+  if (mode === 'online' || thinking || over() || !hist.length) return;   // online: a take-back is asked through the room (online.js)
   aiToken++; AI.cancel();
   let h = hist.pop(); S = h.S; moves.length = h.n;
   if (mode === 'ai' && S.t === 2 && hist.length) { h = hist.pop(); S = h.S; moves.length = h.n; }
@@ -271,7 +302,10 @@ function tap(i) {
   if (!canHuman()) return;
   if (S.b[i] === S.t) { sel = sel === i ? -1 : i; refresh(); return; }
   if (sel < 0 || S.b[i]) return;
-  if (destinations(S.b, sel).includes(i)) commit({ from: sel, to: i });
+  if (!destinations(S.b, sel).includes(i)) return;
+  const mv = { from: sel, to: i };   // built before the move is played (play() clears sel)
+  commit(mv);
+  if (mode === 'online') Online.sent(mv);
 }
 function draw() {
   svg.textContent = '';
@@ -288,21 +322,33 @@ function draw() {
   });
 }
 function renderStatus() {
+  const online = mode === 'online';
   let text;
-  if (over()) text = S.w === 0 ? '무승부' : `${sideName(S.w)} 승리`;
+  if (over()) text = (S.w === 0 ? '무승부' : `${sideName(S.w)} 승리`) + (online && notice ? ' · ' + notice : '');
   else if (thinking) text = 'AI 생각 중…';
+  else if (online && !window.Online?.connected) text = window.Online?.status || '방을 만들거나 코드로 참가하세요';
+  else if (online && notice) text = notice;
+  else if (online) text = S.t === me ? '내 차례' : '상대 차례';
   else text = `${sideName(S.t)} 차례`;
   $('statusText').textContent = text;
+  // online: after the game, 새 게임 asks for a rematch (online.js settles it with the other side)
+  const btns = $('statusBtns');
+  btns.textContent = '';
+  if (online && over()) {
+    const b = document.createElement('button');
+    b.className = 'btn primary'; b.textContent = '새 게임'; b.onclick = () => Online.requestRematch();
+    btns.appendChild(b);
+  }
 }
 function renderControls() {
-  $('undoBtn').disabled = over() || thinking || !hist.length;
+  $('undoBtn').disabled = mode === 'online' || over() || thinking || !hist.length;
   $('tabAi').setAttribute('aria-selected', String(mode === 'ai'));
   $('tabLocal').setAttribute('aria-selected', String(mode === 'local'));
   for (const b of $('levelSeg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === level));
 }
 function renderMoves() {
   $('moveCount').textContent = `${moves.length}수`;
-  MoveList.render($('moveList'), moves.slice(), null, moves.length, null);
+  MoveList.render($('moveList'), moves.map(label), null, moves.length, null);
 }
 function renderRecords() {
   const recs = Records.list('halma');
@@ -314,16 +360,16 @@ function renderRecords() {
 }
 function saveRecord() {
   const local = mode === 'local', w = S.w;
-  const result = w === 0 ? 'draw' : local ? (w === 1 ? 'p1' : 'p2') : (w === 1 ? 'win' : 'loss');
+  const result = w === 0 ? 'draw' : local ? (w === 1 ? 'p1' : 'p2') : (w === me ? 'win' : 'loss');
   Records.save({
-    game: 'halma', mode, level: local ? null : level, you: local ? null : 1, result,
-    reason: w === 0 ? 'draw' : 'camp', moveCount: moves.length, moves: moves.slice(),
+    game: 'halma', mode, level: mode === 'ai' ? level : null, you: local ? null : me, result,
+    reason: w === 0 ? 'draw' : 'camp', moveCount: moves.length, moves: moves.map(label),
     durationSec: Math.round((Date.now() - gameStart) / 1000),
   });
   renderRecords();
 }
 function refresh() { draw(); renderStatus(); renderMoves(); renderControls(); }
-function setMode(m) { if (m === mode) return; mode = m; store.set('halma-mode', m); newGame(); }
+function setMode(m) { if (m === mode) return; mode = m; me = 1; store.set('halma-mode', m); newGame(); }
 svg.addEventListener('click', e => {
   const t = e.target.closest && e.target.closest('[data-k]');
   if (t) tap(+t.dataset.k);
@@ -353,6 +399,22 @@ GameHelp.mount({
 });
 newGame();
 renderRecords();
+</script>
+<script src="../online.js"></script>
+<script>
+Online.mount({
+  id: 'halma', colors: [1, 2], colorName: c => c === 1 ? '파랑' : '빨강',
+  turn: () => (over() ? null : S.t),
+  sides: list => replayColours(list),
+  enter(c) { mode = 'online'; me = c; newGame(); },
+  // the whole game is replayed from the start (no record while replaying: loading)
+  load(ms) { loading = true; try { newGame(); for (const mv of ms) if (!playMove(mv)) break; } finally { loading = false; } },
+  play: mv => playMove(mv),
+  moves: () => moves.map(m => ({ from: m.from, to: m.to })),
+  notice(t) { notice = t; refresh(); },
+});
+// keep the status line in step with the connection
+setInterval(() => { if (mode === 'online') renderStatus(); }, 1000);
 </script>
 <script src="../inapp.js"></script>
 </body>
