@@ -370,10 +370,16 @@ function renderRecords() {
 
 // ---------- rendering ----------
 const svg = $('board');
-function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
+let layer = svg;   // where el() appends: a DocumentFragment while render() builds the board, the svg otherwise
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || layer).appendChild(e); return e; }
 const xy = i => [P + (i % N) * S, P + ((i / N) | 0) * S];
+// empty-point targets: one delegated click listener instead of a closure per point
+let hitsOn = false;
+svg.addEventListener('click', e => {
+  const h = e.target;
+  if (hitsOn && h.classList && h.classList.contains('hit')) play(+h.dataset.i);
+});
 function drawBoard() {
-  svg.textContent = '';
   el('rect', { x: 0, y: 0, width: 480, height: 480, rx: 14, fill: 'var(--wood)' });
   const end = P + (N - 1) * S;
   let d = ''; for (let k = 0; k < N; k++) { const v = P + k * S; d += `M${v} ${P}V${end}M${P} ${v}H${end}`; }
@@ -382,17 +388,21 @@ function drawBoard() {
 }
 function seatColor(bottom) { return bottom ? (mode === 'ai' ? humanColor : 1) : -(mode === 'ai' ? humanColor : 1); }
 function render() {
+  // build the whole board off-DOM, then attach it once
+  svg.textContent = '';
+  const frag = document.createDocumentFragment();
+  layer = frag;
   drawBoard();
   const clickable = started && !over && !thinking && (mode === 'local' || turn === humanColor);
+  hitsOn = clickable;
   for (let i = 0; i < NN; i++) {
     const [x, y] = xy(i);
     if (board[i]) el('circle', { cx: x, cy: y, r: 10.5, class: 'stone ' + (board[i] === 1 ? 'b' : 'w') });
-    else if (started) {
-      const h = el('circle', { cx: x, cy: y, r: S / 2, class: 'hit' + (clickable ? '' : ' off'), 'data-i': i });
-      if (clickable) h.onclick = () => play(i);
-    }
+    else if (started) el('circle', { cx: x, cy: y, r: S / 2, class: 'hit' + (clickable ? '' : ' off'), 'data-i': i });
   }
   if (lastMove >= 0 && board[lastMove]) { const [x, y] = xy(lastMove); el('circle', { cx: x, cy: y, r: 3.5, class: 'dot' }); }
+  layer = svg;
+  svg.appendChild(frag);
   renderBars(); renderStatus(); renderMoves();
   $('moveCount').textContent = moves.length ? `${moves.length}수` : '';
   $('undoBtn').disabled = !hist.length || thinking;

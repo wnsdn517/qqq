@@ -651,20 +651,21 @@ function openFromHash() {
 // ---------- rendering ----------
 const NS = 'http://www.w3.org/2000/svg', S = 60, PAD = 7;
 const svg = $('board');
-let gGhost = null;
+let gGhost = null, ghostRect = null, ghostDiv = null;
 function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
 const cellXY = s => [(s & 7) * S, (s >> 3) * S];   // top-left corner of a cell
-// one domino as a group: the rect covers both cells, a thin line marks the middle
+// geometry of one domino: the rect covers both cells, a thin line marks the middle
+function dominoShape(a, b) {
+  const [x0, y0] = cellXY(a);
+  if (b - a === 8) return { rect: { x: x0 + PAD, y: y0 + PAD, width: S - 2 * PAD, height: 2 * S - 2 * PAD, rx: 14 }, d: `M${x0 + PAD + 10} ${y0 + S}H${x0 + S - PAD - 10}` };
+  return { rect: { x: x0 + PAD, y: y0 + PAD, width: 2 * S - 2 * PAD, height: S - 2 * PAD, rx: 14 }, d: `M${x0 + S} ${y0 + PAD + 10}V${y0 + S - PAD - 10}` };
+}
+// one domino as a group
 function drawDomino(a, b, owner, extra, parent) {
   const g = el('g', { class: 'dom ' + (owner === 1 ? 'v' : 'h') + (extra ? ' ' + extra : '') }, parent);
-  const [x0, y0] = cellXY(a), vert = b - a === 8;
-  if (vert) {
-    el('rect', { x: x0 + PAD, y: y0 + PAD, width: S - 2 * PAD, height: 2 * S - 2 * PAD, rx: 14 }, g);
-    el('path', { class: 'div', d: `M${x0 + PAD + 10} ${y0 + S}H${x0 + S - PAD - 10}` }, g);
-  } else {
-    el('rect', { x: x0 + PAD, y: y0 + PAD, width: 2 * S - 2 * PAD, height: S - 2 * PAD, rx: 14 }, g);
-    el('path', { class: 'div', d: `M${x0 + S} ${y0 + PAD + 10}V${y0 + S - PAD - 10}` }, g);
-  }
+  const sh = dominoShape(a, b);
+  el('rect', sh.rect, g);
+  el('path', { class: 'div', d: sh.d }, g);
   return g;
 }
 function drawBoard(anim) {
@@ -692,21 +693,38 @@ function drawBoard(anim) {
   }
   if (isHumanTurn() && !asking) {
     const dot = turn === 1 ? 'var(--p1)' : 'var(--p2)';
-    for (const [a, b] of E.moves(board, turn)) {
+    for (const { a, b, k } of hintMoves()) {
       const cx = (((a & 7) + (b & 7)) * S) / 2 + S / 2, cy = (((a >> 3) + (b >> 3)) * S) / 2 + S / 2;
-      const k = blockGain(turn, a, b);   // a big dot: this placement takes away opponent moves
       el('circle', { cx, cy, r: k ? 8 : 5, fill: dot, class: 'hintdot' + (k ? ' blk' : ''), style: `animation-delay:${anim ? 380 : 0}ms` });
     }
   }
-  gGhost = el('g', {});
+  // the preview domino: one persistent group, moved or hidden by drawGhost() on a preview tap
+  gGhost = el('g', { class: 'dom ghost', style: 'display:none' });
+  ghostRect = el('rect', { rx: 14 }, gGhost);
+  ghostDiv = el('path', { class: 'div' }, gGhost);
 }
+// the legal placements of the side to move, each with blockGain (how many opponent moves it takes away).
+// Cached per position: the key is the board itself, so a preview tap or a re-render of the same position costs nothing
+let hintKey = '', hintList = [];
+function hintMoves() {
+  const key = turn + board.join('');
+  if (key !== hintKey) {
+    hintKey = key; hintList = [];
+    for (const [a, b] of E.moves(board, turn)) hintList.push({ a, b, k: blockGain(turn, a, b) });
+  }
+  return hintList;
+}
+// preview: sets the existing domino's rect, divider and class in place (no DOM rebuild)
 function drawGhost() {
   if (!gGhost) return;
-  gGhost.textContent = '';
-  if (!isHumanTurn() || asking) return;
   const pl = pending || hover;
-  if (!pl || !E.legal(board, turn, pl[0], pl[1])) return;
-  drawDomino(pl[0], pl[1], turn, pending ? 'ghost pend' : 'ghost', gGhost);
+  const show = isHumanTurn() && !asking && !!pl && E.legal(board, turn, pl[0], pl[1]);
+  gGhost.style.display = show ? '' : 'none';
+  if (!show) return;
+  const sh = dominoShape(pl[0], pl[1]);
+  for (const k in sh.rect) ghostRect.setAttribute(k, sh.rect[k]);
+  ghostDiv.setAttribute('d', sh.d);
+  gGhost.setAttribute('class', 'dom ' + (turn === 1 ? 'v' : 'h') + (pending ? ' ghost pend' : ' ghost'));
 }
 function render(anim) {
   drawBoard(anim);

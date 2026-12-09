@@ -864,18 +864,33 @@ function openFromHash() {
 // ---------- rendering ----------
 const NS = 'http://www.w3.org/2000/svg';
 const svg = $('board');
-function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
+let layer = svg;   // where el() appends: a DocumentFragment while render() builds the board, the svg otherwise
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || layer).appendChild(e); return e; }
 const xy = s => [M + (s % N) * S, M + ((s / N) | 0) * S];
 const STARS = [[3, 3], [3, 9], [3, 15], [9, 3], [9, 9], [9, 15], [15, 3], [15, 9], [15, 15]];
 
 function drawBoard() {
-  svg.textContent = '';
   el('rect', { x: 0, y: 0, width: 400, height: 400, rx: 12, fill: 'var(--wood)' });
   let d = ''; for (let i = 0; i < N; i++) { const q = M + i * S; d += `M${q} ${M}V${M + 18 * S}M${M} ${q}H${M + 18 * S}`; }
   el('path', { d, stroke: 'var(--wood-line)', 'stroke-width': 1 });
   for (const [r, c] of STARS) el('circle', { cx: M + c * S, cy: M + r * S, r: 3, fill: 'var(--wood-line)' });
 }
+// the preview stone: one persistent element, moved, recoloured or hidden in place (no board rebuild on a preview tap)
+let ghostEl = null;
+function placeGhost() {
+  if (!ghostEl) return;
+  const show = ghost != null && board[ghost] === 0 && isHumanTurn() && !asking;
+  ghostEl.style.display = show ? '' : 'none';
+  if (!show) return;
+  const [x, y] = xy(ghost);
+  ghostEl.setAttribute('cx', x); ghostEl.setAttribute('cy', y);
+  ghostEl.setAttribute('class', 'ghost ' + (turn === 1 ? 'b' : 'w'));
+}
 function render(anim) {
+  // build the whole board off-DOM, then attach it once
+  svg.textContent = '';
+  const frag = document.createDocumentFragment();
+  layer = frag;
   drawBoard();
   for (let s = 0; s < NN; s++) {
     const v = board[s]; if (!v) continue;
@@ -885,8 +900,11 @@ function render(anim) {
   }
   for (const s of placed) { const [x, y] = xy(s); el('circle', { cx: x, cy: y, r: 3.4, class: 'ring ' + (board[s] === 1 ? 'b' : 'w') }); }
   if (lastTurn) for (const s of lastTurn.stones) { const [x, y] = xy(s); el('circle', { cx: x, cy: y, r: 2.6, class: 'last' }); }
-  if (ghost != null && board[ghost] === 0 && isHumanTurn() && !asking) { const [x, y] = xy(ghost); el('circle', { cx: x, cy: y, r: 9, class: 'ghost ' + (turn === 1 ? 'b' : 'w') }); }
+  ghostEl = el('circle', { cx: 0, cy: 0, r: 9, class: 'ghost b' });
   if (winLine) { const [x1, y1] = xy(winLine.a), [x2, y2] = xy(winLine.b); el('line', { x1, y1, x2, y2, class: 'winline' }); }
+  layer = svg;
+  svg.appendChild(frag);
+  placeGhost();
   updateBars(); updateStatus(); renderMoves();
   $('undoBtn').disabled = mode === 'online' || !!(view && view.replay);
 }
@@ -944,8 +962,8 @@ function updateStatus() {
   const k = placed.length + 1;
   t.textContent = notice || `${whose} · ${k}번째 돌` + (need === 2 ? ' (1번째 돌 / 2번째 돌)' : ' (첫 수는 한 개)');
   if (ghost != null && isHumanTurn()) {
-    const g = ghost;
-    addBtn(b, '착수', () => { if (ghost === g && g != null && place(g) && mode === 'online') Online.sent(g); }, true);
+    // the button reads the live preview cell: a preview tap moves the ghost without rebuilding this row
+    addBtn(b, '착수', () => { const g = ghost; if (g != null && place(g) && mode === 'online') Online.sent(g); }, true);
   }
 }
 function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
@@ -959,7 +977,9 @@ svg.addEventListener('click', e => {
   const s = rr * N + c;
   if (board[s] !== 0) return;
   if (ghost === s) { if (place(s) && mode === 'online') Online.sent(s); return; }
-  ghost = s; render();
+  const had = ghost != null;
+  ghost = s; placeGhost();
+  if (!had) updateStatus();   // only the 착수 button appears with the first preview; moving it changes no status DOM
 });
 $('undoBtn').onclick = undo;
 $('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);

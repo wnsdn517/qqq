@@ -578,11 +578,21 @@ function drawBoard(landed) {
     w.style.animationDelay = (0.62 + k * 0.09) + 's';
   });
   if (lastMove && !won.size) el('circle', { cx: cx(lastMove[0]), cy: cy(lastMove[1]), r: 4, class: 'last' });
-  if (isHumanTurn() && !asking && hoverCol >= 0 && dropRow(board, hoverCol) >= 0) {
-    const g = el('g', { class: 'disc ghost ' + (turn === 1 ? 'p1' : 'p2') });
-    el('circle', { cx: cx(hoverCol), cy: TOP / 2, r: 29 }, g);
-    el('circle', { cx: cx(hoverCol), cy: TOP / 2, r: 20, class: 'ring' }, g);
-  }
+  // the drop preview under the pointer: one persistent group, moved or hidden by placeHover() (no board rebuild on hover)
+  hoverEl = el('g', { class: 'disc ghost', style: 'display:none' });
+  hoverDisc = el('circle', { cx: 0, cy: TOP / 2, r: 29 }, hoverEl);
+  hoverRing = el('circle', { cx: 0, cy: TOP / 2, r: 20, class: 'ring' }, hoverEl);
+  placeHover();
+}
+let hoverEl = null, hoverDisc = null, hoverRing = null;
+function placeHover() {
+  if (!hoverEl) return;
+  const show = isHumanTurn() && !asking && hoverCol >= 0 && dropRow(board, hoverCol) >= 0;
+  hoverEl.style.display = show ? '' : 'none';
+  if (!show) return;
+  hoverEl.setAttribute('class', 'disc ghost ' + (turn === 1 ? 'p1' : 'p2'));
+  const x = cx(hoverCol);
+  hoverDisc.setAttribute('cx', x); hoverRing.setAttribute('cx', x);
 }
 function render(landed) {
   drawBoard(landed);
@@ -667,9 +677,9 @@ function colAt(e) {
 svg.addEventListener('pointermove', e => {
   if (e.pointerType !== 'mouse') return;
   const c = colAt(e);
-  if (c !== hoverCol) { hoverCol = c; if (isHumanTurn() && !asking) render(); }
+  if (c !== hoverCol) { hoverCol = c; placeHover(); }
 });
-svg.addEventListener('pointerleave', () => { if (hoverCol !== -1) { hoverCol = -1; if (isHumanTurn() && !asking) render(); } });
+svg.addEventListener('pointerleave', () => { if (hoverCol !== -1) { hoverCol = -1; placeHover(); } });
 svg.addEventListener('click', e => {
   if (!isHumanTurn() || asking) return;
   const c = colAt(e);

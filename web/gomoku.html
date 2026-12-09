@@ -668,18 +668,44 @@ function openFromHash() {
 // ---------- rendering ----------
 const NS = 'http://www.w3.org/2000/svg';
 const svg = $('board');
-function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
+let layer = svg;   // where el() appends: a DocumentFragment while render() builds the board, the svg otherwise
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || layer).appendChild(e); return e; }
 const xy = i => [P + (i % N) * S, P + ((i / N) | 0) * S];
 
 function drawBoard() {
-  svg.textContent = '';
   el('rect', { x: 0, y: 0, width: 480, height: 480, rx: 14, fill: 'var(--wood)' });
   const end = P + (N - 1) * S;
   let d = ''; for (let k = 0; k < N; k++) { const v = P + k * S; d += `M${v} ${P}V${end}M${P} ${v}H${end}`; }
   el('path', { d, stroke: 'var(--wood-line)', 'stroke-width': 1.2, fill: 'none' });
   for (const [c, r] of [[3, 3], [3, 11], [11, 3], [11, 11], [7, 7]]) el('circle', { cx: P + c * S, cy: P + r * S, r: 3.5, fill: 'var(--wood-line)' });
 }
+// renju forbidden cells of the side to move (black only). Cached per position: the key is the board itself,
+// so play, undo, new game, history view and the renju option all refresh it, and taps that only move the preview do not
+let forbidKey = '', forbidCells = [];
+function forbiddenCells() {
+  const key = (restrict ? 'r' : 'f') + board.join('');
+  if (key !== forbidKey) {
+    forbidKey = key; forbidCells = [];
+    for (let i = 0; i < NN; i++) if (!board[i] && !E.legal(board, i, 1, restrict)) forbidCells.push(i);
+  }
+  return forbidCells;
+}
+// the preview stone: one persistent element, moved, recoloured or hidden in place (no board rebuild on a preview tap)
+let ghostEl = null;
+function placeGhost() {
+  if (!ghostEl) return;
+  const show = ghost >= 0 && !over && !asking && !view;
+  ghostEl.style.display = show ? '' : 'none';
+  if (!show) return;
+  const [x, y] = xy(ghost);
+  ghostEl.setAttribute('cx', x); ghostEl.setAttribute('cy', y);
+  ghostEl.setAttribute('class', 'ghost ' + (turn === 1 ? 'b' : 'w'));
+}
 function render(anim) {
+  // build the whole board off-DOM, then attach it once
+  svg.textContent = '';
+  const frag = document.createDocumentFragment();
+  layer = frag;
   drawBoard();
   for (let i = 0; i < NN; i++) {
     const v = board[i]; if (!v) continue;
@@ -688,18 +714,20 @@ function render(anim) {
     el('circle', { cx: x, cy: y, r: R, class: 'disc ' + (v === 1 ? 'b' : 'w') + (anim && anim.i === i ? ' put' : '') });
   }
   if (lastMove >= 0) { const [x, y] = xy(lastMove); el('circle', { cx: x, cy: y, r: 4, class: 'last' }); }
-  if (ghost >= 0 && !over && !asking && !view) { const [x, y] = xy(ghost); el('circle', { cx: x, cy: y, r: R, class: 'ghost ' + (turn === 1 ? 'b' : 'w') }); }
+  ghostEl = el('circle', { cx: 0, cy: 0, r: R, class: 'ghost b' });
   if (over && !view && winLine) {
     const a = xy(winLine[0]), z = xy(winLine[winLine.length - 1]);
     el('line', { x1: a[0], y1: a[1], x2: z[0], y2: z[1], class: 'winline' });
   }
   if (isHumanTurn() && !asking && restrict && turn === 1) {
-    for (let i = 0; i < NN; i++) {
-      if (board[i] || E.legal(board, i, 1, restrict)) continue;
+    for (const i of forbiddenCells()) {
       const [x, y] = xy(i), d = 6;
       el('path', { d: `M${x - d} ${y - d}L${x + d} ${y + d}M${x + d} ${y - d}L${x - d} ${y + d}`, class: 'forbid' });
     }
   }
+  layer = svg;
+  svg.appendChild(frag);
+  placeGhost();
   updateBars(); updateStatus(); renderMoves();
   $('undoBtn').disabled = mode === 'online' || !!(view && view.replay);
 }
@@ -754,7 +782,8 @@ function updateStatus() {
   const whose = mode === 'online' ? (turn === humanColor ? '내 차례' : '상대 차례') : mode === 'ai' ? (turn === humanColor ? '내 차례' : 'AI 차례') : `${colorName(turn)} 차례`;
   if (ghost >= 0) {
     t.textContent = notice || whose;
-    const g = ghost; addBtn(b, '착수', () => { if (play(g) && mode === 'online') Online.sent(g); }, true);
+    // the button reads the live preview cell: a preview tap moves the ghost without rebuilding this row
+    addBtn(b, '착수', () => { const g = ghost; if (g >= 0 && play(g) && mode === 'online') Online.sent(g); }, true);
   } else if (notice) {
     t.textContent = notice;
   } else {
@@ -773,7 +802,9 @@ svg.addEventListener('click', e => {
   const i = rr * N + c;
   if (ghost === i) { if (play(i) && mode === 'online') Online.sent(i); return; }
   if (board[i] || !E.legal(board, i, turn, restrict)) return;   // occupied or forbidden: nothing happens
-  ghost = i; render();
+  const had = ghost >= 0;
+  ghost = i; placeGhost();
+  if (!had) updateStatus();   // only the 착수 button appears with the first preview; moving it changes no status DOM
 });
 $('undoBtn').onclick = undo;
 $('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
