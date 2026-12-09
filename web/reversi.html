@@ -108,6 +108,7 @@
 </div>
 
 <script src="../help.js"></script>
+<script src="../ai-kit.js"></script>
 <script>
 // ---------- engine (also runs inside the worker) ----------
 function ENGINE() {
@@ -263,7 +264,28 @@ function ENGINE() {
     return best;
   }
 
+  // The Rust search compiled to WebAssembly (wasm/reversi-ai): pattern evaluation learned from self-play,
+  // transposition table, exact endgame solver. The JS search below stays as the fallback.
+  let WX = null;
+  function useWasm(mod) {
+    try { const inst = new WebAssembly.Instance(mod, { env: { now: () => Date.now() } }); WX = inst.exports.init(20) ? inst.exports : null; } catch { WX = null; }
+    return !!WX;
+  }
+  function searchWasm(arr, p, opt) {
+    let bl = 0n, wh = 0n, empties = 0;
+    for (const s of SQ) {
+      const bit = 1n << BigInt(((s / 10 | 0) - 1) * 8 + (s % 10 - 1));
+      if (arr[s] === 1) bl |= bit; else if (arr[s] === -1) wh |= bit; else empties++;
+    }
+    const lo = x => Number(x & 0xffffffffn) >>> 0, hi = x => Number((x >> 32n) & 0xffffffffn) >>> 0;
+    const solving = empties <= (opt.wwld || 0);
+    const mv = WX.search(lo(bl), hi(bl), lo(wh), hi(wh), p === 1 ? 1 : 0, solving ? (opt.wexactTime || opt.wtime) : opt.wtime, opt.wdepth || 60, opt.wexact || 0, opt.wwld || 0, opt.wnoise || 0, opt.wvariety || 0, opt.wmpc || 0);
+    if (mv < 0) return { move: -1 };
+    const kind = WX.res_kind();
+    return { move: ((mv >> 3) + 1) * 10 + (mv & 7) + 1, score: WX.res_score(), depth: WX.res_depth(), exact: kind === 1, wld: kind === 2, nodes: WX.res_nodes() };
+  }
   function search(arr, p, opt) {
+    if (WX && !opt.noWasm) return searchWasm(arr, p, opt);
     const b = Int8Array.from(arr); nodes = 0; aborted = false; sp = 0; hashOf(b); loadBits(b);
     const t0 = Date.now(); deadline = t0 + opt.time;
     let ms = moves(b, p);
@@ -304,15 +326,15 @@ function ENGINE() {
     }
     return { move: best, score: bestV, depth: depthDone, nodes };
   }
-  return { SQ, newBoard, moves: (b, p) => { loadBits(b); return moves(b, p); }, legal, count, flipsOf, make: (b, s, p) => { const n = make(b, s, p); sp -= n; }, search };
+  return { SQ, newBoard, moves: (b, p) => { loadBits(b); return moves(b, p); }, legal, count, flipsOf, make: (b, s, p) => { const n = make(b, s, p); sp -= n; }, search, useWasm };
 }
 
 // ---------- app ----------
 const E = ENGINE();
-const LEVELS = {
-  easy:   { time: 300,  maxDepth: 2, noise: 35 },
-  normal: { time: 700,  maxDepth: 5 },
-  hard:   { time: 2500, maxDepth: 30, exact: 14, exactTime: 9000 },
+const LEVELS = {   // time / maxDepth / exact / exactTime / noise drive the JS fallback, the w* fields the WebAssembly search
+  easy:   { time: 300,  maxDepth: 2, noise: 35, wtime: 300, wdepth: 2, wnoise: 200 },
+  normal: { time: 700,  maxDepth: 5, wtime: 400, wdepth: 6, wexact: 12, wwld: 12, wexactTime: 1500, wvariety: 96 },
+  hard:   { time: 2500, maxDepth: 30, exact: 14, exactTime: 9000, wtime: 3000, wexact: 20, wwld: 22, wexactTime: 9000, wvariety: 32 },
 };
 const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
 const $ = id => document.getElementById(id);
@@ -330,17 +352,20 @@ let liveSnap = null;  // the live game, parked while a history view is open
 let loading = false;  // true while an online sync replays moves: a re-sync must not save the game again
 
 // AI worker: built from the engine source so the page never blocks
-let worker = null, reqId = 0, aiTimer = 0, thinking = false;
+let worker = null, reqId = 0, aiTimer = 0, thinking = false, rvWasm = null;
 function makeWorker() {
   try {
-    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;const r=E.search(d.board,d.p,d.opt);r.id=d.id;postMessage(r);};';
+    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;if(d.wasm){E.useWasm(d.wasm);return;}const r=E.search(d.board,d.p,d.opt);r.id=d.id;postMessage(r);};';
     const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
     w.onmessage = e => onAiReply(e.data);
     w.onerror = () => { worker = null; };
+    if (rvWasm) w.postMessage({ wasm: rvWasm });
     return w;
   } catch { return null; }
 }
 worker = makeWorker();
+// the WebAssembly search, once loaded, goes to the worker (and to the page's own engine, the fallback)
+AIKit.wasm('reversi-ai', 'REVERSI_AI_WASM').then(m => { if (!m) return; rvWasm = m; if (worker) worker.postMessage({ wasm: m }); E.useWasm(m); });
 
 function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
 function requestAi() {
@@ -358,7 +383,7 @@ function requestAi() {
       try { worker.terminate(); } catch {}
       worker = makeWorker();
       const r = E.search(arr, p, { ...opt, time: 400, exact: 0 }); r.id = id; deliver(r);
-    }, opt.time + (opt.exactTime || 0) + 4000);
+    }, Math.max(opt.time, opt.wtime || 0) + Math.max(opt.exactTime || 0, opt.wexactTime || 0) + 4000);
   } else {
     setTimeout(() => { const r = E.search(arr, p, opt); r.id = id; deliver(r); }, 30);
   }
@@ -366,7 +391,7 @@ function requestAi() {
 let onAiReply = () => {};
 function applyAi(r) {
   clearTimeout(aiTimer); thinking = false;
-  aiInfo = r.exact ? (r.score > 0 ? `끝까지 읽음 · AI +${r.score}` : r.score < 0 ? `끝까지 읽음 · 당신 +${-r.score}` : '끝까지 읽음 · 무승부')
+  aiInfo = r.wld ? (r.score > 0 ? '승부까지 읽음 · AI 승리' : r.score < 0 ? '승부까지 읽음 · 당신 승리' : '승부까지 읽음 · 무승부') : r.exact ? (r.score > 0 ? `끝까지 읽음 · AI +${r.score}` : r.score < 0 ? `끝까지 읽음 · 당신 +${-r.score}` : '끝까지 읽음 · 무승부')
          : r.depth ? `${r.depth}수 앞까지 읽음` : '';
   if (r.move > 0) play(r.move);
 }
