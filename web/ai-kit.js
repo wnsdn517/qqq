@@ -262,10 +262,13 @@
       busy = b;
       if (!w) spawn();
       if (!w) return runLocal(b);
-      const t = (b.args[1] && b.args[1].time) || 3000;
+      const o = b.args.find(a => a && typeof a === 'object' && typeof a.time === 'number');   // the options, wherever they are
+      const t = (o && o.time) || 3000;
       b.timer = setTimeout(() => { if (busy === b) { b.tries = (b.tries || 0) + 1; if (b.tries > 1) { if (w) try { w.terminate(); } catch {} w = null; url = null; queue.unshift(b); busy = null; return pump(); } restart(); } }, t + 6000);
       try { w.postMessage({ id: b.id, fn: b.fn, args: b.args }); } catch { restart(); }
     }
+    // a hidden tab stops thinking on the player's time (phones: battery)
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden && w) try { w.postMessage({ ponder: null }); } catch {} });
     return {
       ask(fn, ...args) { return new Promise(resolve => { queue.push({ id: ++seq, fn, args, resolve }); pump(); }); },
       cancel() { for (const b of queue) b.dropped = true; if (busy) busy.dropped = true; },
@@ -298,5 +301,4 @@
   }
 
   root.AIKit = { host, core: kitCore, wasm };
-  // stop thinking on the player's time when the tab is hidden (phones: battery)
 })(typeof self !== 'undefined' ? self : this);
