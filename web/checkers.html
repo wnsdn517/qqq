@@ -128,9 +128,11 @@
   </aside>
 </div>
 
+<script src="../ai-kit.js"></script>
 <script src="../help.js"></script>
 <script>
-// ---------- engine (also runs inside the worker) ----------
+// ---------- rules: the page's own turns, keys and game end (the AI's engine below copies the key, so a history key
+// from this page means the same to the engine) ----------
 function ENGINE() {
   const DR = [-1, -1, 1, 1], DC = [-1, 1, -1, 1];
   const SQ = []; for (let s = 0; s < 64; s++) if (((s >> 3) + (s & 7)) & 1) SQ.push(s);   // dark squares only
@@ -140,7 +142,7 @@ function ENGINE() {
     if (r1 >= 0 && r1 < 8 && c1 >= 0 && c1 < 8) NB[s * 4 + d] = r1 * 8 + c1;
     if (r2 >= 0 && r2 < 8 && c2 >= 0 && c2 < 8) JP[s * 4 + d] = r2 * 8 + c2;
   }
-  // Zobrist keys (two 32-bit halves folded into one 52-bit number)
+  // Zobrist keys (two 32-bit halves folded into one 52-bit number); the same table in the AI engine
   let seed = 0x2545f491;
   const rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return seed >>> 0; };
   const Z1 = new Uint32Array(256), Z2 = new Uint32Array(256);
@@ -191,29 +193,9 @@ function ENGINE() {
     }
     return { list, cap: false };
   }
-  function moves(b, p) { return gen(b, p).list.map(x => x.path); }
   function applyMove(b, p, path) {
     for (const x of gen(b, p).list) if (x.path.length === path.length && x.path.every((v, i) => v === path[i])) return x;
     return null;
-  }
-  // static evaluation from side p's view: material (king 150, man 100), advancement, back-row guard, centre, mobility
-  function evaluate(b, p) {
-    let sc = 0;
-    for (const s of SQ) {
-      const v = b[s]; if (!v) continue;
-      const side = v > 0 ? 1 : -1, king = Math.abs(v) === 2, r = s >> 3, c = s & 7;
-      let x = king ? 150 : 100;
-      if (!king) { const adv = side === 1 ? r : 7 - r; x += adv * 4; if (adv === 0) x += 6; }
-      if (r >= 2 && r <= 5 && c >= 2 && c <= 5) x += 4;
-      let mob = 0;
-      for (let d = 0; d < 4; d++) {
-        if (!king && ((side === 1) !== (DR[d] > 0))) continue;
-        const to = NB[s * 4 + d]; if (to >= 0 && b[to] === 0) mob++;
-      }
-      x += mob * 2;
-      sc += side === p ? x : -x;
-    }
-    return sc;
   }
   // game end: side to move has no legal turn (it loses), 40 moves each without capture or man move (80 plies),
   // or the same position for the third time (rep = keys of every position so far, current one last)
@@ -224,251 +206,174 @@ function ENGINE() {
     if (n >= 3) return { over: true, winner: 0, reason: 'repeat' };
     return { over: false, winner: 0, reason: '' };
   }
+  return { newBoard, gen, applyMove, key, outcome, count };
+}
+// The AI's search engine, run by ai-kit.js in a worker, so it may use nothing from this page: the rules are
+// copied in (the page's own rules above are the ones the board is drawn and played with). A whole turn is one
+// move: a capture sequence or a single step. A turn is listed when the search reaches its node (moves / noisy),
+// and play(s, i) applies the i-th turn of that node in place; undo puts the board back from the same list.
+// Game end as on the page: 80 plies without a capture or a man move, and a position for the third time (the
+// page's keys in opts.rep, one per position so far, the current one last) are draws; no legal turn is a loss.
+function checkersEngine(K) {
+  const DR = [-1, -1, 1, 1], DC = [-1, 1, -1, 1];
+  const SQ = []; for (let s = 0; s < 64; s++) if (((s >> 3) + (s & 7)) & 1) SQ.push(s);
+  const NB = new Int8Array(256).fill(-1), JP = new Int8Array(256).fill(-1);
+  for (let s = 0; s < 64; s++) for (let d = 0; d < 4; d++) {
+    const r = s >> 3, c = s & 7, r1 = r + DR[d], c1 = c + DC[d], r2 = r + 2 * DR[d], c2 = c + 2 * DC[d];
+    if (r1 >= 0 && r1 < 8 && c1 >= 0 && c1 < 8) NB[s * 4 + d] = r1 * 8 + c1;
+    if (r2 >= 0 && r2 < 8 && c2 >= 0 && c2 < 8) JP[s * 4 + d] = r2 * 8 + c2;
+  }
+  // the same Zobrist table and key as the page, so the page's history keys compare directly
+  let seed = 0x2545f491;
+  const rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return seed >>> 0; };
+  const Z1 = new Uint32Array(256), Z2 = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) { Z1[i] = rnd(); Z2[i] = rnd(); }
+  const ZS1 = rnd(), ZS2 = rnd();
+  const kindOf = v => v === 1 ? 0 : v === 2 ? 1 : v === -1 ? 2 : 3;
+  const far = p => (p === 1 ? 7 : 0);   // the row where a man of side p is crowned
+  const MAXPLY = 128;
+  const TAB = Array.from({ length: MAXPLY }, () => []);   // the turns listed at each ply
+  const PH1 = new Int32Array(MAXPLY + 1), PH2 = new Int32Array(MAXPLY + 1);   // hash of each position on the line
+  let repMap = new Map();
 
-  let nodes = 0, deadline = 0, aborted = false, stk = [], repCnt = new Map();
-  const MATE = 10000, INF = 1e9, MAXQ = 10, TT_BITS = 19, TT_MASK = (1 << TT_BITS) - 1;
-  const ttKey = new Float64Array(1 << TT_BITS), ttVal = new Float32Array(1 << TT_BITS), ttDepth = new Int8Array(1 << TT_BITS),
-        ttFlag = new Uint8Array(1 << TT_BITS), ttHint = new Int16Array(1 << TT_BITS);
-  function moveScore(x, p, hint) {
-    const f = x.path[0], t = x.path[x.path.length - 1];
-    let sc = 0;
-    if (x.cap) sc += 1000 + 10 * x.path.length;
-    if (hint === f * 64 + t) sc += 5000;
-    if (!x.cap && x.man && (t >> 3) === (p === 1 ? 7 : 0)) sc += 500;   // promotion
-    sc -= Math.abs((t & 7) - 3.5) + Math.abs((t >> 3) - 3.5);          // centre first
-    return sc;
-  }
-  // negamax with alpha-beta, transposition table, quiescence on captures (q = capture plies left)
-  function negamax(b, p, depth, alpha, beta, np, ply, q) {
-    if ((++nodes & 1023) === 0 && Date.now() > deadline) aborted = true;
-    if (aborted) return 0;
-    if (np >= 80) return 0;
-    const k = key(b, p);
-    if ((repCnt.get(k) || 0) >= 2 || stk.indexOf(k) >= 0) return 0;   // repetition = draw
-    const g = gen(b, p), ml = g.list;
-    if (!ml.length) return -MATE + ply;
-    if (depth <= 0 && (!g.cap || q <= 0)) return evaluate(b, p);
-    const ti = Number(k) & TT_MASK;
-    let hint = -1;
-    if (depth > 0 && ttKey[ti] === k) {
-      hint = ttHint[ti];
-      if (ttDepth[ti] >= depth) { const v = ttVal[ti], f = ttFlag[ti]; if (f === 0 || (f === 1 && v >= beta) || (f === 2 && v <= alpha)) return v; }
-    }
-    const order = ml.map((x, i) => i).sort((i, j) => moveScore(ml[j], p, hint) - moveScore(ml[i], p, hint));
-    stk.push(k);
-    const a0 = alpha; let best = -INF, bi = order[0];
-    for (const i of order) {
-      const x = ml[i], cnp = x.cap || x.man ? 0 : np + 1;
-      const v = depth > 0 ? -negamax(x.b, -p, depth - 1, -beta, -alpha, cnp, ply + 1, q)
-                          : -negamax(x.b, -p, 0, -beta, -alpha, cnp, ply + 1, q - 1);
-      if (aborted) { stk.pop(); return 0; }
-      if (v > best) { best = v; bi = i; if (v > alpha) { alpha = v; if (alpha >= beta) break; } }
-    }
-    stk.pop();
-    if (depth > 0) {
-      ttKey[ti] = k; ttDepth[ti] = depth; ttVal[ti] = best; ttFlag[ti] = best >= beta ? 1 : best <= a0 ? 2 : 0;
-      const x = ml[bi]; ttHint[ti] = x.path[0] * 64 + x.path[x.path.length - 1];
-    }
-    return best;
-  }
-  // iterative deepening over the root turns; opt: { time, maxDepth, noise?, rep: keys so far, np: plies since capture/man move }
-  function search(arr, p, opt) {
-    const b = Int8Array.from(arr); nodes = 0; aborted = false;
-    const t0 = Date.now(); deadline = t0 + opt.time;
-    repCnt = new Map(); for (const k of opt.rep || []) repCnt.set(k, (repCnt.get(k) || 0) + 1);
-    const root = gen(b, p).list;
-    if (!root.length) return { move: -1 };
-    if (root.length === 1) return { move: root[0].path, forced: true, depth: 0 };
-    const rootNp = opt.np | 0, rootKey = key(b, p);
-    let items = root.map(x => ({ x, s: 0 })), fin = null, depthDone = 0;
-    for (let d = 1; d <= opt.maxDepth; d++) {
-      stk = [rootKey];
-      let alpha = -INF;
-      for (const it of items) {
-        const x = it.x, cnp = x.cap || x.man ? 0 : rootNp + 1;
-        const v = opt.noise ? -negamax(x.b, -p, d - 1, -INF, INF, cnp, 1, MAXQ)
-                            : -negamax(x.b, -p, d - 1, -INF, -alpha, cnp, 1, MAXQ);
-        if (aborted) break;
-        it.s = v; if (v > alpha) alpha = v;
-      }
-      if (aborted) break;
-      items = items.map(it => ({ x: it.x, s: it.s })).sort((a, c) => c.s - a.s);
-      fin = items; depthDone = d;
-      if (Math.abs(items[0].s) >= MATE - 500 || Date.now() - t0 > opt.time * 0.5) break;
-    }
-    if (!fin) return { move: root[0].path, depth: 0, nodes };
-    let pick = fin[0];
-    if (opt.noise) { let pv = -INF; for (const it of fin) { const v = it.s + (Math.random() * 2 - 1) * opt.noise; if (v > pv) { pv = v; pick = it; } } }
-    return { move: pick.x.path, score: fin[0].s, depth: depthDone, nodes };
-  }
-  // ---- fast search (bitboards over the 32 dark squares, make/unmake without copies) ----
-  // P1 = pieces of side 1, P2 = side -1, KG = kings (either side); bit i = SQ[i]
-  const NI = new Int8Array(128).fill(-1), JI = new Int8Array(128).fill(-1), IDX = new Int8Array(64).fill(-1);
-  SQ.forEach((s, i) => IDX[s] = i);
-  SQ.forEach((s, i) => { for (let d = 0; d < 4; d++) { const n = NB[s * 4 + d], j = JP[s * 4 + d]; NI[i * 4 + d] = n >= 0 ? IDX[n] : -1; JI[i * 4 + d] = j >= 0 ? IDX[j] : -1; } });
-  const ROW = new Int8Array(32); SQ.forEach((s, i) => ROW[i] = s >> 3);
-  const CEN = new Int8Array(32); SQ.forEach((s, i) => { const r = s >> 3, c = s & 7; CEN[i] = r >= 2 && r <= 5 && c >= 2 && c <= 5 ? 1 : 0; });
-  let P1 = 0, P2 = 0, KG = 0;
-  const MAXPLY = 128, MAXM = 96;
-  const MF = new Int8Array(MAXPLY * MAXM), MT = new Int8Array(MAXPLY * MAXM), MC = new Int32Array(MAXPLY * MAXM), MP = new Int8Array(MAXPLY * MAXM), MS = new Int32Array(MAXPLY * MAXM);
-  const SV = new Int32Array(MAXPLY * 3);
-  let gn = 0, gb = 0;
-  function capF(i, king, p, cap, occ, opp, from, ply) {
+  // in-place capture search: the mover is taken off the board; captured men stay off until the turn is undone
+  function capDfs(b, sq, king, p, path, caps, out) {
     let found = false;
     for (let d = 0; d < 4; d++) {
-      if (!king && ((p === 1) !== (d >= 2))) continue;
-      const mid = NI[i * 4 + d], land = JI[i * 4 + d];
+      if (!king && ((p === 1) !== (DR[d] > 0))) continue;   // men capture forward only
+      const mid = NB[sq * 4 + d], land = JP[sq * 4 + d];
       if (mid < 0 || land < 0) continue;
-      const mb = 1 << mid, lb = 1 << land;
-      if (!(opp & mb) || (cap & mb) || (occ & lb)) continue;
+      if (b[mid] === 0 || b[mid] * p > 0 || b[land] !== 0) continue;
       found = true;
-      const nc = cap | mb, nocc = (occ & ~mb) | 0;
-      if (!king && ROW[land] === (p === 1 ? 7 : 0)) { push(from, land, nc, 1); continue; }
-      if (!capF(land, king, p, nc, nocc, opp, from, ply)) push(from, land, nc, 0);
+      const mv = b[mid]; b[mid] = 0;
+      path.push(land); caps.push(mid);
+      if (!king && (land >> 3) === far(p)) out.push({ path: path.slice(), caps: caps.slice(), prom: true });
+      else if (!capDfs(b, land, king, p, path, caps, out)) out.push({ path: path.slice(), caps: caps.slice(), prom: false });
+      path.pop(); caps.pop(); b[mid] = mv;
     }
     return found;
   }
-  function push(f, t, c, pr) { const k = gb + gn; if (gn < MAXM) { MF[k] = f; MT[k] = t; MC[k] = c; MP[k] = pr; gn++; } }
-  // generates into the ply's slot; returns count (captures only when any exist)
-  function genF(p, ply) {
-    gb = ply * MAXM; gn = 0;
-    const own = p === 1 ? P1 : P2, opp = p === 1 ? P2 : P1, occ = (P1 | P2);
-    for (let x = own; x; x &= x - 1) { const i = 31 - Math.clz32(x & -x), king = (KG >>> i) & 1; capF(i, !!king, p, 0, (occ & ~(1 << i)) | 0, opp, i, ply); }
-    if (gn) return -gn;   // negative = captures
-    for (let x = own; x; x &= x - 1) {
-      const i = 31 - Math.clz32(x & -x), king = (KG >>> i) & 1;
+  // the turns of side p: captures (mandatory) if any, else single steps
+  function genTurns(b, p) {
+    const caps = [];
+    for (const s of SQ) {
+      const v = b[s]; if (!v || v * p <= 0) continue;
+      b[s] = 0; capDfs(b, s, Math.abs(v) === 2, p, [s], [], caps); b[s] = v;
+    }
+    if (caps.length) return caps;
+    const out = [];
+    for (const s of SQ) {
+      const v = b[s]; if (!v || v * p < 0) continue;
+      const king = Math.abs(v) === 2;
       for (let d = 0; d < 4; d++) {
-        if (!king && ((p === 1) !== (d >= 2))) continue;
-        const t = NI[i * 4 + d]; if (t < 0 || (occ >>> t) & 1) continue;
-        push(i, t, 0, !king && ROW[t] === (p === 1 ? 7 : 0) ? 1 : 0);
+        if (!king && ((p === 1) !== (DR[d] > 0))) continue;
+        const to = NB[s * 4 + d]; if (to < 0 || b[to] !== 0) continue;
+        out.push({ path: [s, to], caps: [], prom: !king && (to >> 3) === far(p) });
       }
     }
-    return gn;
+    return out;
   }
-  function mkF(p, k, ply) {
-    SV[ply * 3] = P1; SV[ply * 3 + 1] = P2; SV[ply * 3 + 2] = KG;
-    const f = MF[k], t = MT[k], c = MC[k], fb = 1 << f, tb = 1 << t, wasK = (KG & fb) !== 0;
-    if (p === 1) { P1 = (P1 & ~fb) | tb; P2 &= ~c; } else { P2 = (P2 & ~fb) | tb; P1 &= ~c; }
-    KG &= ~(fb | c); if (wasK || MP[k]) KG |= tb;
+  // the turns, best first (captures, crowning, centre), listed for this ply; a move is its index
+  function listed(s) {
+    const L = s.lvl, ts = genTurns(s.b, s.p);
+    const sc = ts.map(t => {
+      const e = t.path[t.path.length - 1];
+      let v = t.caps.length ? 1000 + 10 * t.path.length : 0;
+      if (t.prom) v += 500;
+      return v - (Math.abs((e & 7) - 3.5) + Math.abs((e >> 3) - 3.5));
+    });
+    const ix = ts.map((_, i) => i).sort((a, b) => sc[b] - sc[a]);
+    TAB[L] = ix.map(i => ts[i]);
+    return TAB[L].map((_, i) => i);
   }
-  function umkF(ply) { P1 = SV[ply * 3]; P2 = SV[ply * 3 + 1]; KG = SV[ply * 3 + 2]; }
-  const hashF = p => { let a = Math.imul(P1 ^ Math.imul(P2, 0x9E3779B1), 0x85EBCA77) ^ Math.imul(KG + (p === 1 ? 0 : 0x5bd1e995), 0xC2B2AE3D); a ^= a >>> 15; return a | 0; };
-  const hash2F = p => { let a = Math.imul(P2 ^ Math.imul(KG, 0x27D4EB2F), 0x165667B1) ^ Math.imul(P1 + (p === 1 ? 7 : 13), 0xD3A2646B); a ^= a >>> 13; return a | 0; };
-  // the page's position key (to compare with the game's history)
-  function oldKey(p) {
-    let h1 = p === 1 ? 0 : ZS1, h2 = p === 1 ? 0 : ZS2;
-    for (let x = P1 | P2; x; x &= x - 1) { const i = 31 - Math.clz32(x & -x), s = SQ[i], v = (P1 >>> i) & 1 ? ((KG >>> i) & 1 ? 2 : 1) : ((KG >>> i) & 1 ? -2 : -1); const z = s * 4 + kindOf(v); h1 ^= Z1[z]; h2 ^= Z2[z]; }
-    return (h1 >>> 0) * 1048576 + ((h2 >>> 0) >>> 12);
+  function hashPiece(s, sq, v) { const i = sq * 4 + kindOf(v); s.h1 ^= Z1[i]; s.h2 ^= Z2[i]; }
+  // s: { b (64 cells), p (side to move), h1, h2 (hash, lock), lvl (turns played in the search), np (plies since a
+  //      capture or a man move), cv / nps (stacks for undo) }
+  function newState(arr, p, np) {
+    const s = { b: Int8Array.from(arr), p, h1: 0, h2: 0, lvl: 0, np, cv: [], nps: [] };
+    for (const sq of SQ) { const v = s.b[sq]; if (v) { const i = sq * 4 + kindOf(v); s.h1 ^= Z1[i]; s.h2 ^= Z2[i]; } }
+    if (p === -1) { s.h1 ^= ZS1; s.h2 ^= ZS2; }
+    return s;
   }
-  function evalF(p) {
-    let sc = 0;
-    const occ = P1 | P2;
-    for (let x = occ; x; x &= x - 1) {
-      const i = 31 - Math.clz32(x & -x), side = (P1 >>> i) & 1 ? 1 : -1, king = (KG >>> i) & 1;
-      let v = king ? 150 : 100;
-      if (!king) { const adv = side === 1 ? ROW[i] : 7 - ROW[i]; v += adv * 4; if (adv === 0) v += 6; }
-      v += CEN[i] * 4;
+  const keyOf = s => (s.h1 >>> 0) * 1048576 + ((s.h2 >>> 0) >>> 12);
+  // evaluation from side p's view (the page's): material, advancement, back row, centre, mobility, and in the
+  // endgame the side ahead wants pieces off
+  function evaluate(s) {
+    const b = s.b, p = s.p;
+    let sc = 0, n1 = 0, n2 = 0;
+    for (const sq of SQ) {
+      const v = b[sq]; if (!v) continue;
+      const side = v > 0 ? 1 : -1, king = Math.abs(v) === 2, r = sq >> 3, c = sq & 7;
+      if (side === 1) n1++; else n2++;
+      let x = king ? 150 : 100;
+      if (!king) { const adv = side === 1 ? r : 7 - r; x += adv * 4; if (adv === 0) x += 6; }
+      if (r >= 2 && r <= 5 && c >= 2 && c <= 5) x += 4;
       let mob = 0;
-      for (let d = 0; d < 4; d++) { if (!king && ((side === 1) !== (d >= 2))) continue; const t = NI[i * 4 + d]; if (t >= 0 && !((occ >>> t) & 1)) mob++; }
-      v += mob * 2;
-      sc += side === p ? v : -v;
+      for (let d = 0; d < 4; d++) {
+        if (!king && ((side === 1) !== (DR[d] > 0))) continue;
+        const to = NB[sq * 4 + d]; if (to >= 0 && b[to] === 0) mob++;
+      }
+      x += mob * 2;
+      sc += side === p ? x : -x;
     }
-    // endgame: the side ahead wants pieces off and its kings close to the enemy
-    const n1 = popc(P1), n2 = popc(P2), me = p === 1 ? n1 : n2, op = p === 1 ? n2 : n1;
+    const me = p === 1 ? n1 : n2, op = p === 1 ? n2 : n1;
     if (me + op <= 8 && me !== op) sc += (me > op ? 1 : -1) * (24 - 3 * (me + op));
     return sc;
   }
-  function popc(x) { x -= (x >>> 1) & 0x55555555; x = (x & 0x33333333) + ((x >>> 2) & 0x33333333); return (((x + (x >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24; }
-  const FT_BITS = 20, FT_MASK = (1 << FT_BITS) - 1;
-  const ftK = new Int32Array(1 << FT_BITS), ftV = new Int16Array(1 << FT_BITS), ftD = new Int8Array(1 << FT_BITS), ftF = new Uint8Array(1 << FT_BITS), ftM = new Int16Array(1 << FT_BITS);
-  const HISTF = new Int32Array(2 * 32 * 32), KILF = new Int16Array(MAXPLY);
-  const LINE = new Float64Array(MAXPLY + 2);
-  let hist0 = null;
-  function nmF(p, depth, alpha, beta, np, ply) {
-    if ((++nodes & 2047) === 0 && Date.now() > deadline) aborted = true;
-    if (aborted) return 0;
-    if (np >= 80) return 0;
-    if (np > 0 && ply > 0) {   // only king moves since the last irreversible move: repetitions are possible
-      const ok = oldKey(p);
-      for (let j = ply - 2; j >= Math.max(0, ply - np); j -= 2) if (LINE[j] === ok) return 0;
-      if ((hist0.get(ok) || 0) >= 2) return 0;   // same rule as the page: third time = draw
-      LINE[ply] = ok;
-    } else LINE[ply] = -1;
-    let n = genF(p, ply);
-    const caps = n < 0; if (caps) n = -n;
-    if (!n) return -MATE + ply;
-    if (depth <= 0 && !caps) return evalF(p);
-    if (ply >= MAXPLY - 2) return evalF(p);
-    const h1 = hashF(p), h2 = hash2F(p), ti = h1 & FT_MASK;
-    let tm = -1;
-    if (ftK[ti] === h2) {
-      tm = ftM[ti];
-      if (ftD[ti] >= depth && depth > 0) { const v = ftV[ti], fl = ftF[ti]; if (fl === 0 || (fl === 1 && v >= beta) || (fl === 2 && v <= alpha)) return v; }
-    }
-    const base = ply * MAXM, hb = p === 1 ? 0 : 1024;
-    for (let i = 0; i < n; i++) {
-      const k = base + i, f = MF[k], t = MT[k], code = f * 32 + t;
-      let s = 0;
-      if (code === tm) s = 1 << 28;
-      else if (caps) s = (popc(MC[k]) << 20) + (MP[k] << 19);
-      else { if (MP[k]) s += 1 << 22; if (code === KILF[ply]) s += 1 << 21; s += Math.min(HISTF[hb + code], (1 << 20) - 1); }
-      MS[k] = s;
-    }
-    const a0 = alpha; let best = -INF, bestCode = -1;
-    for (let i = 0; i < n; i++) {
-      let bi = i; for (let j = i + 1; j < n; j++) if (MS[base + j] > MS[base + bi]) bi = j;
-      if (bi !== i) { const a = base + i, b2 = base + bi; let t;
-        t = MF[a]; MF[a] = MF[b2]; MF[b2] = t; t = MT[a]; MT[a] = MT[b2]; MT[b2] = t; t = MC[a]; MC[a] = MC[b2]; MC[b2] = t; t = MP[a]; MP[a] = MP[b2]; MP[b2] = t; t = MS[a]; MS[a] = MS[b2]; MS[b2] = t; }
-      const k = base + i, code = MF[k] * 32 + MT[k];
-      const irrev = caps || !((KG >>> MF[k]) & 1);
-      mkF(p, k, ply);
-      const nd = depth > 0 ? depth - 1 : 0, cnp = irrev ? 0 : np + 1;
-      let v;
-      if (i === 0) v = -nmF(-p, nd, -beta, -alpha, cnp, ply + 1);
-      else {
-        v = -nmF(-p, nd, -alpha - 1, -alpha, cnp, ply + 1);
-        if (!aborted && v > alpha && v < beta) v = -nmF(-p, nd, -beta, -alpha, cnp, ply + 1);
-      }
-      umkF(ply);
-      if (aborted) return 0;
-      if (v > best) { best = v; bestCode = code; if (v > alpha) { alpha = v; if (alpha >= beta) { if (!caps) { KILF[ply] = code; HISTF[hb + code] += depth * depth; } break; } } }
-    }
-    if (depth > 0 && Math.abs(best) < MATE - 500) { ftK[ti] = h2; ftV[ti] = best; ftD[ti] = depth; ftM[ti] = bestCode; ftF[ti] = best >= beta ? 1 : best <= a0 ? 2 : 0; }
-    return best;
-  }
-  function loadF(b) { P1 = P2 = KG = 0; SQ.forEach((s, i) => { const v = b[s]; if (v > 0) P1 |= 1 << i; else if (v < 0) P2 |= 1 << i; if (v === 2 || v === -2) KG |= 1 << i; }); }
-  function searchFast(arr, p, opt) {
-    const b = Int8Array.from(arr); nodes = 0; aborted = false;
-    const t0 = Date.now(); deadline = t0 + opt.time;
-    hist0 = new Map(); for (const k of opt.rep || []) hist0.set(k, (hist0.get(k) || 0) + 1);
-    const root = gen(b, p).list;
-    if (!root.length) return { move: -1 };
-    if (root.length === 1) return { move: root[0].path, forced: true, depth: 0 };
-    const rootNp = opt.np | 0;
-    HISTF.fill(0); KILF.fill(-1); ftK.fill(0);
-    let items = root.map(x => ({ x, s: 0 })), fin = null, depthDone = 0;
-    for (let d = 1; d <= opt.maxDepth; d++) {
-      let alpha = -INF, first = true;
-      for (const it of items) {
-        const x = it.x, cnp = x.cap || x.man ? 0 : rootNp + 1;
-        loadF(x.b); LINE[0] = key(b, p);
-        let v;
-        if (first) v = -nmF(-p, d - 1, -INF, INF, cnp, 1);
-        else { v = -nmF(-p, d - 1, -alpha - 1, -alpha, cnp, 1); if (!aborted && v > alpha) { loadF(x.b); v = -nmF(-p, d - 1, -INF, -alpha, cnp, 1); } }
-        if (aborted) break;
-        it.s = first || v > alpha ? v : alpha - 1; if (v > alpha) alpha = v; first = false;
-      }
-      if (aborted) break;
-      items = items.slice().sort((a, c) => c.s - a.s);
-      fin = items; depthDone = d;
-      if (Math.abs(items[0].s) >= MATE - 500 || Date.now() - t0 > opt.time * 0.5) break;
-    }
-    if (!fin) return { move: root[0].path, depth: 0, nodes };
-    return { move: fin[0].x.path, score: fin[0].s, depth: depthDone, nodes };
-  }
-
-  return { newBoard, gen, moves, applyMove, key, outcome, count, evaluate, search: (a, p, o) => o.fast ? searchFast(a, p, o) : search(a, p, o) };
+  const G = {
+    moves(s) { return listed(s); },
+    // quiescence: captures only (they are the only turns when there are any)
+    noisy(s) { const ms = listed(s); return TAB[s.lvl].length && TAB[s.lvl][0].caps.length ? ms : []; },
+    play(s, i) {
+      const t = TAB[s.lvl][i], b = s.b, p = s.p, from = t.path[0], to = t.path[t.path.length - 1];
+      const v = b[from];
+      b[from] = 0; hashPiece(s, from, v);
+      for (const c of t.caps) { const cv = b[c]; s.cv.push(cv); hashPiece(s, c, cv); b[c] = 0; }
+      const nv = t.prom ? 2 * p : v;
+      b[to] = nv; hashPiece(s, to, nv);
+      s.nps.push(s.np);
+      s.np = t.caps.length || Math.abs(v) === 1 ? 0 : s.np + 1;
+      s.h1 ^= ZS1; s.h2 ^= ZS2; s.p = -p;
+      s.lvl++;
+      PH1[s.lvl] = s.h1; PH2[s.lvl] = s.h2;
+      return 0;
+    },
+    undo(s, i) {
+      s.lvl--;
+      const t = TAB[s.lvl][i], b = s.b, p = -s.p;
+      s.p = p; s.h1 ^= ZS1; s.h2 ^= ZS2;
+      const from = t.path[0], to = t.path[t.path.length - 1];
+      const nv = b[to], v = t.prom ? p : nv;
+      hashPiece(s, to, nv); b[to] = 0;
+      for (let k = t.caps.length - 1; k >= 0; k--) { const c = t.caps[k], cv = s.cv.pop(); b[c] = cv; hashPiece(s, c, cv); }
+      b[from] = v; hashPiece(s, from, v);
+      s.np = s.nps.pop();
+    },
+    // draws first (80 plies, a repeated position), then the side to move loses when it has no turn
+    over(s) {
+      if (s.np >= 80) return 0;
+      for (let j = s.lvl - 1; j >= 0; j--) if (PH1[j] === s.h1 && PH2[j] === s.h2) return 0;
+      if ((repMap.get(keyOf(s)) || 0) >= 2) return 0;
+      return genTurns(s.b, s.p).length ? null : -1;
+    },
+    eval: evaluate,
+    hash: s => s.h1, lock: s => s.h2,
+  };
+  return {
+    // st: { board, p, np (plies since a capture or a man move), rep (the page's keys, the current position last) }
+    choose(st, opts) {
+      const s = newState(st.board, st.p, st.np | 0);
+      PH1[0] = s.h1; PH2[0] = s.h2;
+      repMap = new Map(); for (const k of st.rep || []) repMap.set(k, (repMap.get(k) || 0) + 1);
+      const r = K.search(s, G, opts);
+      const t = r.move == null ? null : TAB[0][r.move];
+      const win = r.score > K.WIN / 2 ? 1 : r.score < -K.WIN / 2 ? -1 : 0;
+      return { move: t ? t.path : null, depth: r.depth, win };
+    },
+  };
 }
+const AI = AIKit.host(checkersEngine);
+
 
 // ---------- app ----------
 const E = ENGINE();
@@ -491,11 +396,12 @@ function replayColours(list) {
   return out;
 }
 /* END SIDES */
+// AI (ai-kit.js): easy looks two turns ahead with noise, normal reads ~0.7 s, hard 2.5 s with the transposition
+// table kept across turns, late move reductions and thinking on the player's time
 const LEVELS = {
   easy:   { time: 300,  maxDepth: 2, noise: 90 },
-  normal: { time: 700,  maxDepth: 8 },
-  // bitboard search with make/unmake (2 plies deeper in the same time): 12.5/16 against the copying search
-  hard:   { time: 2500, maxDepth: 30, fast: 1 },
+  normal: { time: 700,  maxDepth: 64 },
+  hard:   { time: 2500, maxDepth: 64, lmr: true, ponder: true },
 };
 const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
 const $ = id => document.getElementById(id);
@@ -512,45 +418,31 @@ let view = null;      // history view: { moves, n, replay } while a past positio
 let liveSnap = null;  // the live game, parked while a history view is open
 let loading = false;  // true while an online sync replays moves: a re-sync must not save the game again
 
-// AI worker: built from the engine source so the page never blocks
-let worker = null, reqId = 0, aiTimer = 0, thinking = false;
-function makeWorker() {
-  try {
-    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;const r=E.search(d.board,d.p,d.opt);r.id=d.id;postMessage(r);};';
-    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-    w.onmessage = e => onAiReply(e.data);
-    w.onerror = () => { worker = null; };
-    return w;
-  } catch { return null; }
-}
-worker = makeWorker();
-
-function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
+// the AI question in flight: a reply for an older id is dropped
+let reqId = 0, thinking = false;
+function cancelAi() { reqId++; thinking = false; AI.cancel(); }
+// the AI's state: the board, the side, plies since a capture or a man move, and the keys of the positions so far
+function aiState(p) { return { board: Array.from(board), p, np: noProg, rep: keys.slice() }; }
 function requestAi() {
   if (!started || mode !== 'ai' || over || turn === humanColor || view) return;   // no AI move in the setup card; a timer left over from AI mode must not move online or during a history view
-  const id = ++reqId, opt = { ...LEVELS[level], rep: keys.slice(), np: noProg }, p = turn, arr = Array.from(board);
+  const id = ++reqId, p = turn, lv = level, t0 = Date.now();
   thinking = true; updateBars();
-  const t0 = Date.now();
-  const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, 550 - (Date.now() - t0))); };
-  onAiReply = deliver;
-  if (worker) {
-    worker.postMessage({ id, board: arr, p, opt });
-    // a stuck or killed worker must not freeze the game: replace it and answer locally
-    aiTimer = setTimeout(() => {
+  AI.ask('choose', aiState(p), LEVELS[lv]).then(r => {
+    // a short pause even for an instant answer, so the move is seen as the AI's
+    setTimeout(() => {
       if (id !== reqId) return;
-      try { worker.terminate(); } catch {}
-      worker = makeWorker();
-      const r = E.search(arr, p, { ...opt, time: 400, maxDepth: 4, noise: 0 }); r.id = id; deliver(r);
-    }, opt.time + 4000);
-  } else {
-    setTimeout(() => { const r = E.search(arr, p, opt); r.id = id; deliver(r); }, 30);
-  }
+      applyAi(r);
+      // hard: keep reading the player's position while they think
+      if (LEVELS[lv].ponder && !over && !view && mode === 'ai' && turn === humanColor) AI.ponder('choose', aiState(turn), LEVELS[lv], 120000);
+    }, Math.max(0, 350 - (Date.now() - t0)));
+  });
 }
-let onAiReply = () => {};
 function applyAi(r) {
-  clearTimeout(aiTimer); thinking = false;
-  aiInfo = r.depth ? `${r.depth}수 앞까지 읽음` : '';
+  thinking = false;
+  if (!r) return updateBars();   // cancelled
+  aiInfo = r.win > 0 ? '승리 수 발견' : r.win < 0 ? '패배 임박' : r.depth ? `${r.depth}수 앞까지 읽음` : '';
   if (Array.isArray(r.move) && r.move.length) play(r.move);
+  else updateBars();
 }
 
 // ---------- rules flow ----------
