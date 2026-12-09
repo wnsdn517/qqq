@@ -32,7 +32,8 @@
     <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#d9a85b"/><path d="M14 8v48M26 8v48M38 8v48M50 8v48M8 14h48M8 26h48M8 38h48M8 50h48" stroke="#9c7234" stroke-width="1.5"/><circle cx="26" cy="26" r="6" fill="#15171c"/><circle cx="38" cy="38" r="6" fill="#f7f4ec"/></svg></a>
     <h1>바둑</h1>
     <div class="tabs" role="tablist">
-      <button role="tab" id="tabLocal" aria-selected="true" title="한 기기로 친구와 번갈아 두기">둘이서</button>
+      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
+      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
     </div>
   </header>
 
@@ -57,6 +58,11 @@
       </div>
       <div class="row setup-only" id="sizeRow" style="flex-wrap:wrap"><span class="lbl">바둑판</span>
         <div class="seg" id="sizeSeg"><button data-v="19">19 × 19</button><button data-v="9">9 × 9</button></div></div>
+      <div class="row setup-only" id="levelRow" style="flex-wrap:wrap"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
+      <div class="row setup-only" id="colorRow"><span class="lbl">내 돌</span>
+        <div class="seg" id="colorSeg"><button data-v="1">흑 (먼저)</button><button data-v="-1">백 (나중)</button></div></div>
       <p class="setup-note setup-only" id="setupNote" hidden></p>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
@@ -77,6 +83,276 @@
 <script src="../fx.js"></script>
 <script src="../records.js"></script>
 <script src="../help.js"></script>
+<script src="../stats.js"></script>
+<script src="../ai-kit.js"></script>
+<script>
+// Go AI for ai-kit.js, run in a worker: Monte-Carlo tree search (UCT with RAVE) over light playouts.
+// Playouts take captures and atari escapes first, then replies in the 3x3 around the last move, else a random
+// point; a point filling the player's own single-point eye is never played. Playouts stop at a move cap and are
+// scored by area (komi 6.5 for white). The root avoids every repeated position of the game (superko).
+// Self-contained: the function is stringified into the worker, so it uses no page globals.
+// state: { n, b (Int8Array: 1 black, -1 white, 0 empty), turn, passes, last, hist (keys of earlier positions) }
+// choose(state, color, opts) -> { move (point index, -1 = pass), winrate, playouts }
+function goEngine(K) {
+  const PASS = -1, KOMI = 6.5, SEQ = 1024, UCT_C = 0.4, RAVE_K = 300;
+  const geoms = {}, pools = {};
+
+  // neighbour lists of a board size: orthogonal, diagonal and the 3x3 ring; scratch arrays for the flood fills
+  function geom(n) {
+    if (geoms[n]) return geoms[n];
+    const NN = n * n, adj = [], diag = [], ring = [];
+    for (let i = 0; i < NN; i++) {
+      const r = (i / n) | 0, c = i % n, a = [], d = [], g = [];
+      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+        if (!dr && !dc) continue;
+        const rr = r + dr, cc = c + dc;
+        if (rr < 0 || rr >= n || cc < 0 || cc >= n) continue;
+        const q = rr * n + cc;
+        g.push(q);
+        if (!dr || !dc) a.push(q); else d.push(q);
+      }
+      adj.push(a); diag.push(d); ring.push(g);
+    }
+    return (geoms[n] = { n, NN, adj, diag, ring, mark: new Int32Array(NN), lmark: new Int32Array(NN), stones: new Int32Array(NN), gen: 0, k: 0 });
+  }
+  // tree storage per board size: allocated once per worker and reused by every move
+  function pool(n) {
+    if (pools[n]) return pools[n];
+    const NN = n * n, MAXE = n === 9 ? 1 << 20 : 1 << 21, MAXN = 1 << 19;
+    return (pools[n] = {
+      MAXE, MAXN, stamp: 0,
+      eMove: new Int16Array(MAXE), eN: new Int32Array(MAXE), eW: new Float32Array(MAXE), eRN: new Int32Array(MAXE),
+      eRW: new Float32Array(MAXE), eChild: new Int32Array(MAXE), eBias: new Float32Array(MAXE),
+      nFirst: new Int32Array(MAXN), nCnt: new Uint16Array(MAXN), nVis: new Int32Array(MAXN), nSide: new Int8Array(MAXN),
+      pathE: new Int32Array(SEQ), pathN: new Int32Array(SEQ), seqM: new Int16Array(SEQ), seqC: new Int8Array(SEQ),
+      amaf: new Int32Array(2 * NN),
+    });
+  }
+  // flood fill of the group at s: returns its liberties; its stones are left in G.stones[0..G.k)
+  function group(G, b, s) {
+    const mk = ++G.gen, mark = G.mark, lmark = G.lmark, st = G.stones, col = b[s];
+    let k = 1, libs = 0;
+    st[0] = s; mark[s] = mk;
+    for (let j = 0; j < k; j++) {
+      const a = G.adj[st[j]];
+      for (let t = 0; t < a.length; t++) {
+        const q = a[t], v = b[q];
+        if (v === 0) { if (lmark[q] !== mk) { lmark[q] = mk; libs++; } }
+        else if (v === col && mark[q] !== mk) { mark[q] = mk; st[k++] = q; }
+      }
+    }
+    G.k = k;
+    return libs;
+  }
+  // legal for the side to move: empty, not the ko point, not suicide
+  function legal(G, P, p) {
+    const b = P.b, c = P.turn;
+    if (b[p] !== 0 || p === P.ko) return false;
+    const a = G.adj[p];
+    for (let t = 0; t < a.length; t++) if (b[a[t]] === 0) return true;
+    for (let t = 0; t < a.length; t++) {
+      const q = a[t];
+      if (b[q] === c) { if (group(G, b, q) > 1) return true; }   // a friend keeps a liberty besides p
+      else if (group(G, b, q) === 1) return true;                  // an enemy whose only liberty is p
+    }
+    return false;
+  }
+  // places the stone (legal assumed): takes what it surrounds, sets the ko point; returns the stones taken
+  function put(G, P, p) {
+    const b = P.b, c = P.turn, a = G.adj[p];
+    let cap = 0, taken = -1;
+    b[p] = c;
+    for (let t = 0; t < a.length; t++) {
+      const q = a[t];
+      if (b[q] === -c && group(G, b, q) === 0) {
+        for (let j = 0; j < G.k; j++) { b[G.stones[j]] = 0; taken = G.stones[j]; }
+        cap += G.k;
+      }
+    }
+    P.ko = -1;
+    if (cap === 1 && group(G, b, p) === 1 && G.k === 1) P.ko = taken;   // one stone retaken by a lone stone
+    P.turn = -c; P.passes = 0; P.last = p;
+    return cap;
+  }
+  function pass(P) { P.passes++; P.last = -1; P.turn = -P.turn; }
+  // own single-point eye: every neighbour is the side's stone, and at most one diagonal is an enemy (none on the edge)
+  function ownEye(G, b, p, c) {
+    const a = G.adj[p];
+    for (let t = 0; t < a.length; t++) if (b[a[t]] !== c) return false;
+    const d = G.diag[p];
+    let bad = 0;
+    for (let t = 0; t < d.length; t++) if (b[d[t]] !== c) bad++;
+    return bad <= (d.length < 4 ? 0 : 1);
+  }
+  // the only liberty of the group just counted by group()
+  function onlyLiberty(G, b) {
+    for (let j = 0; j < G.k; j++) { const a = G.adj[G.stones[j]]; for (let t = 0; t < a.length; t++) if (b[a[t]] === 0) return a[t]; }
+    return -1;
+  }
+  // prior of a tree move (progressive bias): a capture, and the 3x3 around the last move
+  function prior(G, P, m) {
+    if (m === PASS) return 0;
+    const b = P.b, c = P.turn, n = G.n, a = G.adj[m];
+    let v = 0;
+    for (let t = 0; t < a.length; t++) if (b[a[t]] === -c && group(G, b, a[t]) === 1) { v += 0.3; break; }
+    if (P.last >= 0 && Math.abs(((m / n) | 0) - ((P.last / n) | 0)) <= 1 && Math.abs(m % n - P.last % n) <= 1) v += 0.15;
+    return v;
+  }
+  // playout policy: captures and atari escapes next to the last move, 3x3 replies most of the time, else a random point
+  function playMove(G, P) {
+    const b = P.b, c = P.turn, last = P.last;
+    if (last >= 0) {
+      const a = G.adj[last];
+      for (let t = 0; t < a.length; t++) {
+        const q = a[t];
+        if (b[q] !== 0 && group(G, b, q) === 1) {
+          const l = onlyLiberty(G, b);
+          if (l >= 0 && legal(G, P, l) && !ownEye(G, b, l, c)) return l;
+        }
+      }
+      if (Math.random() < 0.7) {
+        const r = G.ring[last], off = (Math.random() * r.length) | 0;
+        for (let t = 0; t < r.length; t++) {
+          const q = r[(t + off) % r.length];
+          if (b[q] === 0 && legal(G, P, q) && !ownEye(G, b, q, c)) return q;
+        }
+      }
+    }
+    const NN = G.NN, off = (Math.random() * NN) | 0;
+    for (let t = 0; t < NN; t++) {
+      const q = (t + off) % NN;
+      if (b[q] === 0 && legal(G, P, q) && !ownEye(G, b, q, c)) return q;
+    }
+    return PASS;
+  }
+  // Chinese area score: stones, plus the empty regions that touch one colour only; +1 if black wins, else -1
+  function score(G, b) {
+    const NN = G.NN, mk = ++G.gen, mark = G.mark, st = G.stones;
+    let bs = 0, ws = 0;
+    for (let i = 0; i < NN; i++) if (b[i] === 1) bs++; else if (b[i] === -1) ws++;
+    for (let s = 0; s < NN; s++) {
+      if (b[s] !== 0 || mark[s] === mk) continue;
+      let k = 1, hb = false, hw = false;
+      st[0] = s; mark[s] = mk;
+      for (let j = 0; j < k; j++) {
+        const a = G.adj[st[j]];
+        for (let t = 0; t < a.length; t++) {
+          const q = a[t], v = b[q];
+          if (v === 1) hb = true; else if (v === -1) hw = true;
+          else if (mark[q] !== mk) { mark[q] = mk; st[k++] = q; }
+        }
+      }
+      if (hb && !hw) bs += k; else if (hw && !hb) ws += k;
+    }
+    return bs - ws - KOMI > 0 ? 1 : -1;
+  }
+  // the board key of the position after p, in the page's history format (for the superko check at the root)
+  function keyAfter(G, P, p) {
+    const t = { b: P.b.slice(), turn: P.turn, ko: -1, passes: 0, last: -1 };
+    put(G, t, p);
+    return t.b.join('');
+  }
+
+  function search(state, color, opts) {
+    const n = state.n, G = geom(n), NN = G.NN, Q = pool(n);
+    const { eMove, eN, eW, eRN, eRW, eChild, eBias, nFirst, nCnt, nVis, nSide, pathE, pathN, seqM, seqC, amaf } = Q;
+    const cap = Math.round(NN * 1.3), expandAt = n === 9 ? 3 : 8;
+    const deadline = Date.now() + (opts.time || 1000), maxIt = opts.playouts || Infinity;
+    const seen = new Set(state.hist || []);
+    const root = { b: Int8Array.from(state.b), turn: color, ko: -1, passes: state.passes | 0, last: state.last == null ? -1 : state.last };
+    const P = { b: new Int8Array(NN), turn: 0, ko: -1, passes: 0, last: -1 };
+    let nodes = 1, edges = 0, it = 0;
+
+    // a node gets its children: every legal point that is not an own eye, and pass; at the root, no repeated position
+    function expand(node, Pn) {
+      const b = Pn.b, c = Pn.turn, cand = [];
+      for (let p = 0; p < NN; p++) {
+        if (!legal(G, Pn, p) || ownEye(G, b, p, c)) continue;
+        if (node === 0 && seen.has(keyAfter(G, Pn, p))) continue;
+        cand.push(p);
+      }
+      cand.push(PASS);
+      if (edges + cand.length > Q.MAXE) return;
+      const f = edges;
+      nFirst[node] = f; nCnt[node] = cand.length; nSide[node] = c;
+      for (let i = 0; i < cand.length; i++) {
+        const e = f + i, m = cand[i];
+        eMove[e] = m; eN[e] = 0; eW[e] = 0; eRN[e] = 0; eRW[e] = 0; eChild[e] = -1; eBias[e] = prior(G, Pn, m);
+      }
+      edges += cand.length;
+    }
+    // UCT with RAVE (the mix moves from the move's own win rate to its AMAF rate as the visits grow) plus progressive bias
+    function select(node) {
+      const f = nFirst[node], end = f + nCnt[node], lnN = Math.log(nVis[node] + 1);
+      let best = f, bv = -Infinity;
+      for (let e = f; e < end; e++) {
+        const n1 = eN[e], rn = eRN[e];
+        let v = n1 ? eW[e] / n1 : 0.5;
+        if (rn) { const beta = rn / (n1 + rn + (n1 * rn) / RAVE_K); v = (1 - beta) * v + beta * (eRW[e] / rn); }
+        v += UCT_C * Math.sqrt(lnN / (n1 + 1)) + eBias[e] / (n1 + 1);
+        if (v > bv) { bv = v; best = e; }
+      }
+      return best;
+    }
+
+    expand(0, root);
+    nVis[0] = 0;   // the tree arrays are reused between moves: the root starts from no visits
+    for (; it < maxIt; it++) {
+      if (((it & 7) === 0 && Date.now() >= deadline) || nodes >= Q.MAXN - 2) break;
+      P.b.set(root.b); P.turn = root.turn; P.ko = root.ko; P.passes = root.passes; P.last = root.last;
+      let node = 0, depth = 0, len = 0;
+      pathN[0] = 0;
+      // tree descent: one edge per level, one new node at most
+      for (;;) {
+        if (P.passes >= 2 || len >= SEQ - 2) break;
+        if (nCnt[node] === 0 && nVis[node] >= expandAt && edges + 400 < Q.MAXE) expand(node, P);
+        if (nCnt[node] === 0) break;
+        const e = select(node), m = eMove[e], side = nSide[node];
+        if (m === PASS) pass(P); else put(G, P, m);
+        seqM[len] = m; seqC[len] = side; len++;
+        pathE[depth] = e;
+        if (eChild[e] < 0) { eChild[e] = nodes; nFirst[nodes] = 0; nCnt[nodes] = 0; nVis[nodes] = 0; nSide[nodes] = P.turn; nodes++; }
+        node = eChild[e]; depth++; pathN[depth] = node;
+      }
+      // playout to the move cap, or until both sides pass
+      while (P.passes < 2 && len < cap) {
+        const cc = P.turn, m = playMove(G, P);
+        if (m === PASS) pass(P); else put(G, P, m);
+        seqM[len] = m; seqC[len] = cc; len++;
+      }
+      const w = score(G, P.b);
+      for (let d = 0; d <= depth; d++) nVis[pathN[d]]++;
+      for (let d = 0; d < depth; d++) {
+        const e = pathE[d], nd = pathN[d], c = nSide[nd], base = c > 0 ? 0 : NN, st = ++Q.stamp;
+        eN[e]++; if (w === c) eW[e]++;
+        // AMAF: the moves this side plays later in the simulation count for the children of this node
+        for (let i = d; i < len; i++) if (seqC[i] === c && seqM[i] >= 0) amaf[base + seqM[i]] = st;
+        const f = nFirst[nd], end = f + nCnt[nd];
+        for (let x = f; x < end; x++) {
+          const m = eMove[x];
+          if (m >= 0 && amaf[base + m] === st) { eRN[x]++; if (w === c) eRW[x]++; }
+        }
+      }
+    }
+
+    // the most visited move that is not a pass
+    let best = -1, bestN = -1;
+    for (let e = nFirst[0], end = e + nCnt[0]; e < end; e++) {
+      if (eMove[e] !== PASS && eN[e] > bestN) { bestN = eN[e]; best = e; }
+    }
+    const wr = best >= 0 && bestN > 0 ? eW[best] / bestN : 0.5;
+    let move = best >= 0 ? eMove[best] : PASS;
+    // pass when there is no useful move, or after the player's pass on a settled-looking board (enough stones,
+    // and a win rate far from even); an opening pass is never taken, the playouts are too rough for an empty board
+    let stones = 0;
+    for (let i = 0; i < NN; i++) if (state.b[i]) stones++;
+    if (best < 0 || (state.passes > 0 && stones >= NN / 10 && (wr >= 0.9 || wr <= 0.1))) move = PASS;
+    return { move, winrate: wr, playouts: it, nodes };
+  }
+
+  return { choose(state, color, opts) { return search(state, color, opts || {}); } };
+}
+</script>
 <script>
 GameHelp.mount({
   details: document.getElementById('help'),
@@ -250,18 +526,24 @@ const $ = id => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem('go-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('go-' + k, v); } catch {} } };
 const colorName = c => c === 1 ? '흑' : '백';
 let SIZE = +store.get('size', '19') === 9 ? 9 : 19;
-let mode = 'local', humanColor = 1;
+// AI levels (ai-kit.js worker): search time per move; easy also stops at 800 playouts
+const LEVELS = { easy: { time: 400, playouts: 800 }, normal: { time: 1500 }, hard: { time: 4000 } };
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
+let mode = store.get('mode', 'ai') === 'local' ? 'local' : 'ai', humanColor = +store.get('color', '1') === -1 ? -1 : 1, savedColor = humanColor;
+const AI = AIKit.host(goEngine);
+let aiToken = 0, thinking = false;   // aiToken: bumped to drop an answer that no longer fits the board
 let moves = [], S = null, started = false, view = null;   // view: { list, n, size, rec } while a past position is shown
 let ghost = -1, notice = '', asking = false, pendingNew = null, loading = false, gameStart = 0;
 let NB = 19, GS = 24.4;
 const PAD = 20, VB = 480;
 
-function resetBoard() { moves = []; S = newState(SIZE); ghost = -1; notice = ''; view = null; }
-function newGame() { asking = false; started = true; gameStart = Date.now(); resetBoard(); document.body.classList.remove('setup'); render(); }
+function resetBoard() { cancelAi(); moves = []; S = newState(SIZE); ghost = -1; notice = ''; view = null; }
+function newGame() { asking = false; started = true; gameStart = Date.now(); resetBoard(); document.body.classList.remove('setup'); render(); aiNext(); }
 function toSetup() { asking = false; started = false; resetBoard(); setSetupNote(''); syncControls(); Setup.enter(render); }
 function startNew() { setSetupNote(''); Setup.leave(newGame); }
 function setSetupNote(t) { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
-const canAct = () => started && !view && !asking && (mode === 'local' || (mode === 'online' && !!window.Online?.connected));
+const canAct = () => started && !view && !asking && (mode === 'local' || mode === 'ai' || (mode === 'online' && !!window.Online?.connected));
 const canPlay = st => canAct() && st.phase === 'play' && (mode === 'local' || st.turn === humanColor);
 
 // commit a move to the game (local, remote or replayed); returns true or an error key
@@ -272,7 +554,7 @@ function commit(m, animate) {
   const mover = S.turn;
   moves.push(m); S = r.st; ghost = -1; notice = '';
   const anim = animate && m >= 0 && m < S.n * S.n ? { i: m, cap: S.cap, col: -mover } : null;
-  if (!loading) { if (S.phase === 'over') saveRecord(); render(anim); }
+  if (!loading) { if (S.phase === 'over') saveRecord(); render(anim); aiNext(); }
   return true;
 }
 // a move made on this page: play it, then tell the room
@@ -284,6 +566,7 @@ function doMove(m) {
 }
 function undo() {
   if (mode === 'online' || view || !S || S.phase === 'over' || !moves.length) return;
+  if (mode === 'ai') return undoAi();
   moves.pop(); S = replay(moves, S.n) || newState(S.n); ghost = -1; notice = '';
   render();
 }
@@ -294,11 +577,16 @@ function askNew(then) {
   else go();
 }
 function syncControls() {
-  const on = mode === 'online';
+  const on = mode === 'online', ai = mode === 'ai';
   for (const b of $('sizeSeg').children) { b.setAttribute('aria-pressed', String(+b.dataset.v === SIZE)); b.disabled = on; }
   $('startBtn').hidden = on;
   $('undoBtn').disabled = on;
-  $('tabLocal').setAttribute('aria-selected', String(!on));
+  $('tabAi').setAttribute('aria-selected', String(ai));
+  $('tabLocal').setAttribute('aria-selected', String(mode === 'local'));
+  $('levelRow').hidden = $('colorRow').hidden = !ai;
+  $('levelStat').textContent = ai ? Stats.levelLine('go', level) : '';
+  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
+  for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === humanColor));
 }
 
 // ---------- records ----------
@@ -306,9 +594,10 @@ function saveRecord() {
   const local = mode === 'local', w = S.result.winner;
   const result = local ? (w === 1 ? 'p1' : 'p2') : (w === humanColor ? 'win' : 'loss');
   const rec = Records.save({
-    game: 'go', mode, level: null, you: local ? null : humanColor, result, reason: 'score', size: S.n,
+    game: 'go', mode, level: mode === 'ai' ? level : null, you: local ? null : humanColor, result, reason: 'score', size: S.n,
     moveCount: moves.length, moves: moves.slice(), durationSec: Math.round((Date.now() - gameStart) / 1000),
   });
+  if (mode === 'ai') { Stats.record('go', level, result); $('levelStat').textContent = Stats.levelLine('go', level); }
   if (rec) renderRecords();
 }
 function renderRecords() {
@@ -322,6 +611,7 @@ function renderRecords() {
 }
 function openReplay(rec) {
   document.body.classList.remove('setup');
+  cancelAi();
   view = { list: rec.moves.slice(), n: rec.moves.length, size: rec.size === 9 ? 9 : 19, rec };
   render();
 }
@@ -339,6 +629,7 @@ function showAt(n) {
   if (!view) {
     if (!S || n >= moves.length) return;
     view = { list: moves.slice(), n: moves.length, size: S.n, rec: null };
+    cancelAi();   // the AI's reply is played again when the history view closes
   }
   n = Math.max(0, Math.min(n, view.list.length));
   view.n = n;
@@ -353,6 +644,7 @@ function exitView() {
   if (was.rec && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   if (!started) return toSetup();
   render();
+  aiNext();
 }
 
 // ---------- rendering ----------
@@ -404,19 +696,20 @@ function renderMoves(st) {
 }
 function updateBars(st, sc) {
   const bot = mode === 'local' ? 1 : humanColor, top = -bot;
-  const fin = st.phase === 'over';
+  const fin = st.phase === 'over', ai = mode === 'ai';
   for (const [key, c] of [['Top', top], ['Bot', bot]]) {
-    const bar = $('bar' + key);
+    const bar = $('bar' + key), isAi = ai && c !== humanColor;
     bar.className = 'seat-bar ' + (c === 1 ? 'blk' : 'wht')
       + (started && !view && st.phase === 'play' && st.turn === c ? ' active' : '')
       + (fin && sc.winner === c ? ' won' : '');
     $('cnt' + key).textContent = sc ? String(c === 1 ? sc.bTot : sc.wTot) : String(st.b.reduce((k, v) => k + (v === c ? 1 : 0), 0));
-    $('name' + key).textContent = mode === 'local' ? colorName(c) : c === humanColor ? '나' : '상대';
-    $('sub' + key).textContent = `포획 ${st.capN[c === 1 ? 0 : 1]}`;
+    $('name' + key).textContent = mode === 'local' ? colorName(c) : ai ? (isAi ? 'AI' : '나') : c === humanColor ? '나' : '상대';
+    const caps = `포획 ${st.capN[c === 1 ? 0 : 1]}`;
+    $('sub' + key).textContent = isAi ? `${LEVEL_NAME[level]} · ${caps}` : caps;
     let stt = '';
     if (fin) stt = sc.winner === c ? '승리' : '';
     else if (st.phase === 'score') stt = `${c === 1 ? sc.bTot : sc.wTot}집`;
-    else if (started && !view && st.turn === c) stt = '둘 차례';
+    else if (started && !view && st.turn === c) stt = isAi ? '생각 중' : '둘 차례';
     $('state' + key).textContent = stt;
   }
 }
@@ -447,7 +740,7 @@ function updateStatus(st, sc) {
   }
   if (st.phase === 'over') {
     const r = sc;
-    if (online) t.textContent = r.winner === humanColor ? `이겼어요! ${r.margin}집 차이` : `졌어요 · ${r.margin}집 차이`;
+    if (online || mode === 'ai') t.textContent = r.winner === humanColor ? `이겼어요! ${r.margin}집 차이` : `졌어요 · ${r.margin}집 차이`;
     else t.textContent = `${colorName(r.winner)} 승리 · ${r.margin}집 차이`;
     if (online && notice) t.textContent += ' · ' + notice;
     addBtn(b, online ? '새 게임' : '다시 하기', () => online ? Online.requestRematch() : newGame(), true);
@@ -458,8 +751,9 @@ function updateStatus(st, sc) {
     if (notice) t.textContent = notice;
     else if (online && st.agreed[mineIdx]) t.textContent = '내가 동의했어요 · 상대를 기다리는 중';
     else if (online && st.agreed[theirIdx]) t.textContent = '상대가 동의했어요 · 동의를 누르면 끝나요';
+    else if (mode === 'ai') t.textContent = '죽은 돌을 눌러 사석을 표시하세요 · 동의를 누르면 끝나요';
     else t.textContent = '죽은 돌을 눌러 사석을 표시하세요 · 양쪽이 동의하면 끝나요';
-    if (!online) {
+    if (mode === 'local') {
       addBtn(b, '흑 동의', () => doMove(AGREE_B), false, st.agreed[0]);
       addBtn(b, '백 동의', () => doMove(AGREE_W), false, st.agreed[1]);
     } else {
@@ -469,7 +763,8 @@ function updateStatus(st, sc) {
   }
   // playing
   if (online && !window.Online?.connected) { t.textContent = window.Online?.status || '방을 만들거나 코드로 참가하세요'; return; }
-  const whose = online ? (st.turn === humanColor ? '내 차례' : '상대 차례') : `${colorName(st.turn)} 차례`;
+  if (mode === 'ai' && st.turn !== humanColor) { t.textContent = thinking ? 'AI가 생각 중' : 'AI 차례'; return; }
+  const whose = online ? (st.turn === humanColor ? '내 차례' : '상대 차례') : mode === 'ai' ? '내 차례' : `${colorName(st.turn)} 차례`;
   if (ghost >= 0) {
     t.textContent = notice || whose + ' · 같은 자리를 다시 누르면 착수';
     const g = ghost; addBtn(b, '착수', () => doMove(g), true);
@@ -487,7 +782,7 @@ svg.addEventListener('click', e => {
   if (c < 0 || c >= n || rr < 0 || rr >= n) return;
   const i = rr * n + c;
   if (st.phase === 'score') { if (st.b[i]) doMove(MARK + i); return; }
-  if (mode === 'online' && st.turn !== humanColor) return;
+  if ((mode === 'online' || mode === 'ai') && st.turn !== humanColor) return;
   if (ghost === i) { doMove(i); return; }
   if (st.b[i]) { notice = ERR.occupied; ghost = -1; render(); return; }
   const t = tryMove(st, i);
@@ -505,7 +800,59 @@ for (const b of $('sizeSeg').children) b.onclick = () => {
 $('undoBtn').onclick = undo;
 $('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
 $('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew(toSetup);
-$('tabLocal').onclick = () => { if (mode === 'local') return; askNew(() => { mode = 'local'; syncControls(); toSetup(); }); };
+$('tabAi').onclick = () => setMode('ai');
+$('tabLocal').onclick = () => setMode('local');
+// a mode change only picks which settings show: the game starts with 시작
+function setMode(m) {
+  if (m === mode) return;
+  const fromOnline = mode === 'online';
+  askNew(() => { if (fromOnline) humanColor = savedColor; mode = m; store.set('mode', m); syncControls(); toSetup(); });
+}
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); render(); };
+$('colorSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v || v === humanColor) return; humanColor = v; store.set('color', v); syncControls(); };
+
+// ---------- AI (ai-kit.js worker): plays its turns; while scoring it agrees to the player's dead-stone marks ----------
+function cancelAi() { aiToken++; thinking = false; AI.cancel(); }
+// after any change: the AI moves on its turn, or agrees once the scoring has started
+function aiNext() {
+  if (mode !== 'ai' || !started || view || !S || S.phase === 'over') return;
+  if (S.phase === 'score') { if (!S.agreed[humanColor === 1 ? 1 : 0]) askAgree(); return; }
+  if (S.turn !== humanColor && !thinking) askMove();
+}
+function askMove() {
+  const token = aiToken, side = S.turn, t0 = Date.now();
+  const snap = { n: S.n, b: S.b, turn: side, passes: S.passes, last: S.last, hist: S.hist };
+  thinking = true; render();
+  AI.ask('choose', snap, side, LEVELS[level]).then(r => {
+    if (token !== aiToken) return;
+    // a short pause even for an instant answer, so the reply reads as a move
+    setTimeout(() => {
+      if (token !== aiToken) return;
+      thinking = false;
+      const m = r && r.move != null ? r.move : PASS;
+      if (commit(m, true) !== true) commit(PASS, true);
+    }, Math.max(0, 350 - (Date.now() - t0)));
+  });
+}
+// the AI accepts the player's marking as it stands: its agreement comes back after every change of the marks
+function askAgree() {
+  const token = aiToken, m = humanColor === 1 ? AGREE_W : AGREE_B, idx = m === AGREE_B ? 0 : 1;
+  setTimeout(() => {
+    if (token === aiToken && S && S.phase === 'score' && !S.agreed[idx]) commit(m, false);
+  }, 400);
+}
+// take back the player's last move with the AI's reply (or only the player's move while the AI thinks), and any
+// scoring marks; the AI's turn is then played again if it is its turn
+function undoAi() {
+  cancelAi();
+  let k = moves.length;
+  while (k && moves[k - 1] >= MARK) k--;
+  if (k) k--;
+  let st = replay(moves.slice(0, k), S.n);
+  while (k > 0 && st && st.turn !== humanColor) { k--; st = replay(moves.slice(0, k), S.n); }
+  moves.length = k; S = st || newState(S.n); ghost = -1; notice = '';
+  render(); aiNext();
+}
 
 // ---------- start ----------
 syncControls();
@@ -520,6 +867,7 @@ Online.mount({
   id: 'go', colors: [1, -1], colorName, sides: sidesOf,
   turn: () => (S && S.phase === 'play' ? S.turn : null),
   enter(c, lobby) {
+    if (mode !== 'online') savedColor = humanColor;
     mode = 'online'; humanColor = c; SIZE = 19; syncControls();
     if (lobby) toSetup(); else newGame();
   },
