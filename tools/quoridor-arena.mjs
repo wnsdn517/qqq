@@ -7,8 +7,10 @@ import os from 'node:os';
 import { loadQuoridor } from './quoridor-load.mjs';
 import { aiModule as oldAiModule } from './quoridor-prev-ai.mjs';
 
-const NEW = { easy: { time: 100 }, normal: { time: 400 }, hard: { time: 1500 } };
+const NEW = { easy: { time: 250, depth: 2 }, normal: { time: 600, depth: 6 }, hard: { time: 3500, depth: 30 } };
 const WALLS_IN_HAND = [0, 25, 48, 68, 85, 99, 110, 118, 124, 128, 130];
+// the page's current search options (SEARCH + the level's); optsJson overrides
+const NEW_OPTS = { wallTable: [0, 28, 54, 78, 100, 119, 136, 151, 164, 175, 184], lmr: true, traps: true, even: true, keepTT: true };
 // the previous hard, as the page ran it (without the ponder on the player's time, which the arena cannot reproduce)
 const OLD = { hard: { time: 3500, depth: 30, opts: { even: true, keepTT: true, wallTable: WALLS_IN_HAND } } };
 
@@ -21,17 +23,24 @@ function playGame(g, scale, newLevel, file, newOpts) {
   const oldLv = OLD.hard, newLv = NEW[newLevel];
   const newSeat = g % 2 === 0 ? 0 : 1;            // even games: the new AI moves first
   let s = E.newState(), plies = 0, illegalSeat = null;
-  const oldHist = [], tNew = [], tOld = [];
+  const oldHist = [], newHist = [], tNew = [], tOld = [];
+  const OPEN = +(process.env.OPEN || 0); let seed = (g >> 1) * 2654435761 + 12345;
+  const rnd = n => { seed = (seed * 1103515245 + 12345) >>> 0; return seed % n; };
   while (E.winner(s) === null && plies < 400) {
     const seat = s.turn, isNew = seat === newSeat;
+    if (plies < OPEN) {
+      const lm = E.legalMoves(s).filter(m => m.type === 'step');
+      const mv0 = lm[rnd(lm.length)]; E.applyMove(s, mv0); plies++;
+      oldHist.push(oldScope.positionKey(s)); newHist.push(E.AI.positionKey(s)); continue;
+    }
     const t0 = Date.now();
     const mv = isNew
-      ? E.AI.aiChooseMove(E.cloneState(s), Math.max(20, newLv.time * scale), 0, [], newOpts)
+      ? E.AI.aiChooseMove(E.cloneState(s), Math.max(20, newLv.time * scale), newLv.depth, newHist.slice(), { ...NEW_OPTS, ...newOpts })
       : oldScope.aiChooseMove(E.cloneState(s), Math.max(20, oldLv.time * scale), oldLv.depth, oldHist.slice(), oldLv.opts);
     (isNew ? tNew : tOld).push(Date.now() - t0);
     if (!mv || !E.legalMoves(s).some(m => sameMove(m, mv))) { illegalSeat = seat; break; }
     E.applyMove(s, mv); plies++;
-    oldHist.push(oldScope.positionKey(s));
+    oldHist.push(oldScope.positionKey(s)); newHist.push(E.AI.positionKey(s));
   }
   const avg = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : 0;
   const w = illegalSeat !== null ? 1 - illegalSeat : E.winner(s);
