@@ -17,7 +17,7 @@
    - 다음: 벽 소진 국면을 모아 가두기 취약성을 직접 재는 검증 → 늦은 벽 가치 상향/막다른 길 벌점/루트 재순위 비교. JS↔wasm 동일성(tools/quoridor-wasm.test.mjs) 유지.
    - 사용 예: `OPEN=4 node tools/quoridor-arena.mjs 16 0.2 hard web/quoridor.html '{"attack":true}'` (오래 걸리니 백그라운드로).
    - 사용자 의견: 옛 AI만 기준으로 삼지 말 것(현재 모델 약점이 많음), 초반 무작위는 이상한 국면에서도 승률 유지가 목적.
-2. **오델로**: 깊이 6 재라벨링(`relabel r12.bin r12_d6.lab w2.bin 6 10 0.7 4`, 컨테이너 소멸로 날아갔을 수 있음; 데이터 .bin/.lab은 저장소에 없음). 재생성 후 `train w3.bin 4 0.03 0.0 r12_d6.lab` → w2와 `matchup` → 구 JS와 vsold → 더 강하면 weights.bin 교체. 이후 MPC 보정(`calib`, mpc_tab.rs, `wmpc`), 종반 속도, 가중치 축소.
+2. **오델로**: 깊이 6 재라벨링(1,396,379개) 데이터로 w3 학습(`train w3.bin 4 0.03 0.0 r12_d6.lab`) → w2와 200ms 동일시간 120판에서 50.8% (59승 4무 57패) → **차이 없음, 미반영**(weights.bin은 w2 유지). 재라벨링 방식으로는 더 안 오름. 다음 후보: MPC 보정(`calib`, mpc_tab.rs, `wmpc`), 종반 속도, 더 깊은 자기대국/더 큰 평가 패턴, 가중치 축소.
 3. **체스**: Stockfish 방식 강화(비트보드, TT, LMR, null move, SEE, history/killer) 새 WASM 엔진 — 미착수.
 4. 남은 것: ataxx/loa/tablut/morris/mancala/checkers/breakthrough/reversi(JS) AI 강화, 옛 페이지 애니메이션, 카드게임 AI 점검, online.js 다이얼로그 한글 번역 누락.
 
