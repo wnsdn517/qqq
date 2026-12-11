@@ -27,6 +27,19 @@
 .count.walls .pips i.on { background: var(--c); }
 .count.walls b { min-width: 1.3em; text-align: right; font-size: 16px; }
 @media (max-width: 380px) { .count.walls .pips i { width: 4px; height: 15px; } }
+/* 형세 · 승률: win-chance bar (1P blue, 2P red), then each side's distance and walls */
+.eval .winbar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--p2); margin: 6px 0 6px; }
+.eval .winbar i { display: block; height: 100%; transition: width .4s ease; }
+#winL { width: 50%; background: var(--p1); }
+#winR { flex: 1; }
+.eval .winlab { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#winVerdict { font-weight: 600; color: var(--dim); min-width: 0; text-align: center; }
+.eval .evalrows { margin: 8px 0 0; font-size: 13px; display: grid; gap: 4px; }
+.eval .evalrows > div { display: flex; justify-content: space-between; gap: 8px; }
+.eval .evalrows dt { display: flex; align-items: center; gap: 6px; color: var(--dim); margin: 0; }
+.eval .evalrows dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.eval .sw { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.eval .sw.p1 { --c: var(--p1); } .eval .sw.p2 { --c: var(--p2); }
 
 /* pawns and walls */
 .pawn-g { transition: transform .42s cubic-bezier(.25,.9,.3,1.05); pointer-events: none; }
@@ -151,9 +164,9 @@ body.recording #status { order: 2; }
 .wall-ov button[data-a="place"] { width: 30px; border-radius: 999px; background: #16a34a; color: #fff; }
 .wall-ov.wait button[data-a="place"] { background: #9aa1ad; }   /* not my turn: the confirm is greyed out */
 .touch-tip { position: absolute; z-index: 40; transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 800; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .1s; background: var(--ink); color: var(--bg); box-shadow: 0 4px 14px rgb(0 0 0 / .35); }
-.loupe { position: absolute; z-index: 39; width: 76px; height: 76px; margin-left: -38px; border-radius: 20px; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .1s; border: 2px solid var(--ink); background: #0b1220; box-shadow: 0 6px 20px rgb(0 0 0 / .5); }
+.loupe { position: absolute; z-index: 39; width: 54px; height: 54px; margin-left: -27px; border-radius: 14px; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .1s; border: 2px solid var(--ink); background: #0b1220; box-shadow: 0 6px 20px rgb(0 0 0 / .5); }
 .loupe svg { width: 100%; height: 100%; display: block; }
-.loupe::after { content: ''; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; border-radius: 50%; border: 1.5px solid #ffe08a; box-sizing: border-box; }
+.loupe::after { content: ''; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; border: 1.5px solid #ffe08a; box-sizing: border-box; }
 .touch-tip.bad { background: var(--p2); color: #fff; }
 .board-wrap { position: relative; }
 /* two on one device: the question goes to the player across the table, upside down for them */
@@ -210,6 +223,15 @@ body.recording #status { order: 2; }
         <button class="btn grow" id="rotateBtn" title="보드 돌리기">보드 돌리기</button>
       </div>
     </section>
+    <section class="panel eval play-only" id="evalPanel" aria-label="형세 분석과 승률" hidden>
+      <div class="panel-head"><h3>형세 · 승률</h3><span class="moves-count" id="evalSrc"></span></div>
+      <div class="winbar" role="img" aria-label="1P 승률과 2P 승률"><i id="winL"></i><i id="winR"></i></div>
+      <div class="winlab"><span id="winLab1">1P 50%</span><span id="winVerdict"></span><span id="winLab2">50% 2P</span></div>
+      <dl class="evalrows">
+        <div><dt><span class="sw p1" aria-hidden="true"></span>1P 선공</dt><dd id="ev0"></dd></div>
+        <div><dt><span class="sw p2" aria-hidden="true"></span>2P 후공</dt><dd id="ev1"></dd></div>
+      </dl>
+    </section>
     <div id="onlineSlot"></div>
     <section class="panel moves" aria-label="수 기록">
       <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
@@ -227,6 +249,7 @@ body.recording #status { order: 2; }
 
 <script src="../help.js"></script>
 <script src="../online.js"></script>
+<script src="../quoridor-nn.js"></script>
 <script>
 (() => {
   "use strict";
@@ -481,14 +504,14 @@ body.recording #status { order: 2; }
     let TTkeep = null, TTkeepKey = '', TTkeepRoot = -1, TTscratch = null;
     function aiChooseMove(s, timeMs, maxDepth, history, opts){
       opts = Object.assign({rep:true, attack:false, attackWalls:2, defend:true}, opts||{});
-      if(W && !opts.attack && !opts.noWasm) return wasmChoose(s, timeMs, maxDepth, history, opts);
+      if(W && !opts.attack && !opts.exposed && !opts.noWasm) return wasmChoose(s, timeMs, maxDepth, history, opts);
       const g=toFast(s);
       const deadline=Date.now()+timeMs;
       const scratch=[new Int16Array(NCELL), new Int16Array(NCELL)];
       const fieldBufs=[], killers=[], hist=new Int32Array(2*228);
       let TT, strict;
       if(opts.keepTT){
-        const k = JSON.stringify(Object.assign({}, opts, {keepTT:0, trail:0, noAge:0, task:0}));
+        const k = JSON.stringify(Object.assign({}, opts, {keepTT:0, trail:0, noAge:0, task:0, nn: opts.nn===true ? -1 : opts.nn ? (opts.nn.id ||= ++NNID) : 0}));
         if(!TTkeep) TTkeep = makeTT(19);
         if(k !== TTkeepKey){ ttClear(TTkeep); TTkeepKey = k; }
         // a new root position (a move was made) ages what is stored; the
@@ -553,6 +576,7 @@ body.recording #status { order: 2; }
         // Walls in hand, with diminishing returns: the first few are worth
         // the most (they decide the endgame); dumping the 3rd..10th for a
         // +1 detour is no longer "free".
+        if(opts.nn && opts.nn!==true) return nnScore(opts.nn, pl, dMe, dOp);
         let sc = 10*(dOp-dMe) + WALL_VALUE[g.w[pl]] - WALL_VALUE[g.w[op]] + 5;
         // What each side's remaining walls can actually do: greedily drop
         // up to `attackWalls` of them on the other's whole route (choke
@@ -564,10 +588,50 @@ body.recording #status { order: 2; }
           sc += 8*(attackValue(f, pl, Math.min(g.w[pl], opts.attackWalls))
                  - attackValue(f, op, Math.min(g.w[op], opts.attackWalls)));
         }
+        // Exposed (one side out of walls, the other not): the walled side's
+        // walls can no longer be answered, so what they actually do to the
+        // other's route (a dead end, a fence) counts on top of their hand value.
+        else if(opts.exposed && (g.w[pl]===0) !== (g.w[op]===0)){
+          if(!f){ distField(g,0,expBufs[0]); distField(g,1,expBufs[1]); f=expBufs; }
+          const atk = g.w[pl] ? pl : op;
+          const v = opts.exposed * attackValue(f, atk, Math.min(g.w[atk], opts.exposedWalls ?? 3));
+          sc += atk===pl ? v : -v;
+        }
         return sc;
       }
 
+      // Learned evaluation (opts.nn: weights of a small net trained on a strong
+      // engine's position values). Inputs in the mover's frame (its goal = row 8):
+      // pawn cells, walls, walls in hand and path lengths. Integer weights (see
+      // nnInts), so the wasm search gets the very same scores; the score is the
+      // net's pre-tanh output times nn.k.
+      function nnScore(nn, pl, dMe, dOp){
+        const Q=nnInts(nn), {nin,h1,h2}=nn, op=1-pl, fl=pl===1;
+        const a1=nn.a1 ||= new Int32Array(h1);
+        a1.set(Q.subarray(nin*h1, nin*h1+h1));
+        const add=(i,x)=>{ const o=i*h1; for(let j=0;j<h1;j++) a1[j]+=x*Q[o+j]; };
+        const cell=p=>{ const r=(p/9)|0; return (fl?8-r:r)*9+p%9; };
+        add(cell(g.p[pl]),1); add(81+cell(g.p[op]),1);
+        for(let k=0;k<64;k++){
+          const kk=fl ? (7-(k>>3))*8+(k&7) : k;
+          if(g.h[k]) add(162+kk,1);
+          if(g.v[k]) add(226+kk,1);
+        }
+        const dm=Math.min(dMe,20), dd=Math.min(dOp,20);
+        add(290+g.w[pl],1); add(301+g.w[op],1); add(312+dm,1); add(333+dd,1);
+        add(354,dm); add(355,dd); add(356,dd-dm); add(357,g.w[pl]); add(358,g.w[op]);
+        const o2=nin*h1+h1, o3=o2+h2*h1+h2;
+        let z=Q[o3+h2]*16384;
+        for(let i=0;i<h2;i++){
+          let x=Q[o2+h2*h1+i]; const o=o2+i*h1;
+          for(let j=0;j<h1;j++){ const y=a1[j]; if(y>0) x+=y*Q[o+j]; }
+          if(x>0) z+=x*Q[o3+i];
+        }
+        return Math.floor(z*(nn.k||40)/17179869184+0.5);
+      }
+
       const atkBufs=[new Int16Array(NCELL), new Int16Array(NCELL), new Int16Array(NCELL)];
+      const expBufs=[new Int16Array(NCELL), new Int16Array(NCELL)];
       function attackValue(f, attacker, k){
         if(k<=0) return 0;
         const victim=1-attacker, placed=[];
@@ -1039,21 +1103,79 @@ body.recording #status { order: 2; }
       } catch { W = null; }
       return !!W;
     }
+    // The learned evaluation's weights as one Float32Array: L1[nin*h1] (input-major),
+    // B1[h1], L2[h2*h1], B2[h2], L3[h2], b3. nn is either the trainer's JSON
+    // (W1[h1][nin], b1, W2[h2][h1], b2, W3, b3) or {nin, h1, h2, b64} of that array.
+    function nnFlat(nn){
+      if(nn.flat) return nn.flat;
+      const {nin,h1,h2}=nn;
+      if(nn.b64){ const u=Uint8Array.from(atob(nn.b64), c=>c.charCodeAt(0)); return nn.flat=new Float32Array(u.buffer); }
+      const F=new Float32Array(nin*h1+h1+h2*h1+2*h2+1);
+      for(let j=0;j<h1;j++) for(let i=0;i<nin;i++) F[i*h1+j]=nn.W1[j][i];
+      let o=nin*h1; F.set(nn.b1,o); o+=h1; F.set(nn.W2.flat(),o); o+=h2*h1; F.set(nn.b2,o); o+=h2; F.set(nn.W3,o); o+=h2; F[o]=nn.b3;
+      return nn.flat=F;
+    }
+    // ...as integers, same layout: layer 1 x256 (its last 5 inputs are fed
+    // unscaled, so their rows carry the trainer's /10), layer 2 x64, output x64;
+    // the output sum is then 2^20 times the net's.
+    function nnInts(nn){
+      if(nn.ints) return nn.ints;
+      const {nin,h1,h2}=nn, F=nnFlat(nn), Q=new Int32Array(F.length), r=Math.round;
+      for(let i=0;i<nin*h1;i++) Q[i]=r(F[i]*(((i/h1)|0)>=nin-5 ? 409.6 : 4096));
+      let o=nin*h1;
+      for(let j=0;j<h1;j++) Q[o+j]=r(F[o+j]*4096);
+      // layer 1 x4096; layer 2 x4096 (its sums x2^24), output weights x1024 (bias stored x2^20, the sum x2^34)
+      o+=h1; for(let i=0;i<h2*h1;i++) Q[o+i]=r(F[o+i]*4096);
+      o+=h2*h1; for(let i=0;i<h2;i++) Q[o+i]=r(F[o+i]*16777216);
+      o+=h2; for(let i=0;i<h2;i++) Q[o+i]=r(F[o+i]*1024);
+      o+=h2; Q[o]=r(F[o]*1048576);
+      // policy head (optional): 209 x h1 weights x4096, biases x2^24 (scale of the logits)
+      if(nn.WP){ const P=new Int32Array(Q.length+209*h1+209); P.set(Q); let b=Q.length;
+        for(let k=0;k<209;k++) for(let j=0;j<h1;j++) P[b+k*h1+j]=r(nn.WP[k][j]*4096);
+        b+=209*h1; for(let k=0;k<209;k++) P[b+k]=r(nn.bP[k]*16777216);
+        return nn.ints=P; }
+      return nn.ints=Q;
+    }
+    let WNN=null, WNNK=0, NNID=0, WCNN=null;
     function wasmChoose(s, timeMs, maxDepth, history, opts){
       const g = toFast(s);
+      // mcts.abAt: once the walls in hand (both sides) are at most this, the race is calculation: switch to the
+      // alpha-beta with the hand evaluation (no net), which reads exact paths deeper
+      if(opts.mcts && ((opts.nn && opts.nn!==true) || opts.cnn) && opts.mcts.abAt!=null && g.w[0]+g.w[1] <= opts.mcts.abAt)
+        return wasmChoose(s, timeMs, maxDepth, history, {...opts, mcts:false, nn:undefined, cnn:undefined});
       let io = wio();
       for(let k=0;k<64;k++){ io[k]=g.h[k]; io[64+k]=g.v[k]; }
       io[128]=g.p[0]; io[129]=g.p[1]; io[130]=g.w[0]; io[131]=g.w[1]; io[132]=g.turn;
       W.set_state();
+      // opts.nn: true = the net built into the wasm (nn.bin), or a net's weights
+      if(opts.nn===true){
+        if(WNN!==true){ WNNK=W.nn_builtin(); WNN=true; }
+        W.nn_use(WNNK>0 ? 1 : 0, WNNK);
+      } else if(opts.nn){
+        if(WNN!==opts.nn){ const Q=nnInts(opts.nn), ptr=W.nn_alloc(opts.nn.nin, opts.nn.h1, opts.nn.h2); new Int32Array(W.memory.buffer, ptr, Q.length).set(Q); WNN=opts.nn; }
+        W.nn_use(opts.nn.add ? 2 : 1, opts.nn.k||40);
+        if(W.nn_late_set) W.nn_late_set(opts.nn.late|0);
+        if(W.nn_pure_set) W.nn_pure_set(opts.nn.pure|0);
+      } else { W.nn_use(0, 40); if(W.nn_late_set) W.nn_late_set(0); if(W.nn_pure_set) W.nn_pure_set(0); }
+      // opts.cnn: a convolutional policy+value net {c, b, vh, w: flat weights} (layout: cnn_alloc in lib.rs), for opts.mcts
+      if(opts.cnn && W.cnn_alloc){
+        if(WCNN!==opts.cnn){ const F=opts.cnn.f32 ||= Float32Array.from(opts.cnn.w), ptr=W.cnn_alloc(opts.cnn.c, opts.cnn.b, opts.cnn.vh); new Float32Array(W.memory.buffer, ptr, F.length).set(F); WCNN=opts.cnn; }
+        W.cnn_use(1);
+        if(opts.cnnDebug){ const v=W.cnn_debug(); return {v, logits:Array.from(wio().subarray(0,243))}; }
+      } else if(W.cnn_use) W.cnn_use(0);
+      // opts.pol: walls come from the net's policy head ({root, inner} = how many; true = 24/8)
+      if(opts.nnDebug && W.nn_debug){ const v=W.nn_debug(); return {v, logits:Array.from(wio().subarray(0,209))}; }
+      if(opts.pol && opts.nn && opts.nn!==true){ const P=opts.pol===true ? {} : opts.pol; W.nn_pol(1, P.root||24, P.inner??8); } else W.nn_pol(0, 24, 8);
+      if(W.jail_set) W.jail_set(opts.jail?.k|0, opts.jail?.w|0); if(W.shield_set) W.shield_set(opts.shield|0); if(W.pairs_set) W.pairs_set(opts.pairs?1:0); if(W.cand_set) W.cand_set(opts.frag?1:0, opts.rootMix?1:0, opts.prune|0, opts.rootAll|0);
       io = wio();
       const wt = opts.wallTable || [0,9,17,24,30,35,39,42,44,46,48];
       for(let i=0;i<11;i++) io[i]=wt[i];
       io[11]=opts.repPen ?? 15; io[12]=opts.trailPen ?? 12;
-      io[13]=opts.defend?1:0; io[14]=opts.traps?1:0; io[15]=opts.lmr?1:0;
+      io[13]=opts.defend?1:0; io[14]=opts.traps===true?1:(opts.traps|0); io[15]=opts.lmr?1:0;
       const tr=(opts.trail||[]).slice(-3); io[16]=tr.length; for(let i=0;i<tr.length;i++) io[17+i]=tr[i];
       io[20]=opts.keepTT?1:0;
       if(opts.keepTT){
-        const k = JSON.stringify(Object.assign({}, opts, {keepTT:0, trail:0, noAge:0, task:0}));
+        const k = JSON.stringify(Object.assign({}, opts, {keepTT:0, trail:0, noAge:0, task:0, nn: opts.nn===true ? -1 : opts.nn ? (opts.nn.id ||= ++NNID) : 0}));
         if(!WCFG.has(k)) WCFG.set(k, WCFG.size+1);
         io[21]=WCFG.get(k);
       } else io[21]=0;
@@ -1063,6 +1185,17 @@ body.recording #status { order: 2; }
       for(let i=0;i<hs.length;i++){ io[24+2*i]=Math.floor(hs[i]/4294967296); io[25+2*i]=hs[i]%4294967296|0; }
       const deadline=Date.now()+timeMs;
       W.begin(deadline);
+      // opts.mcts: PUCT search on the net's policy+value heads ({nodes, c, kw, fpu})
+      if(opts.mcts && ((opts.nn && opts.nn!==true) || opts.cnn)){
+        const M=opts.mcts===true ? {} : opts.mcts;
+        if(W.mcts_noise) W.mcts_noise(M.alpha??0.3, M.eps||0, M.seed||0);
+        const m=W.mcts_run(M.nodes||0, M.c??1.5, M.kw||32, M.fpu??0.2);
+        const io2=wio(), n=io2[0], visits=[]; for(let i=0;i<n;i++) visits.push([io2[1+2*i], io2[2+2*i]]);
+        scope.lastSearch = {depth:0, nodes:W.nodes(), score:0, visits, q: W.mcts_rootq ? W.mcts_rootq() : 0};
+        // no move: the root is a decided race (term) -> the alpha-beta search below plays it out
+        if(m>=0) return toUI(m);
+        return wasmChoose(s, Math.max(50, deadline-Date.now()), maxDepth, history, {...opts, mcts:false});
+      }
       const INFW = 1e9, inW = x => x===Infinity ? INFW : x===-Infinity ? -INFW : x;
       if(opts.task){
         const t=opts.task;
@@ -1098,6 +1231,8 @@ body.recording #status { order: 2; }
       return chosen<0 ? null : toUI(chosen);
     }
     scope.useWasm = useWasm;
+    scope.wasmReady = () => !!W;
+    scope.nnInts = nnInts;
     scope.aiChooseMove = aiChooseMove;
     scope.toUI = toUI;
     scope.positionKey = positionKey;
@@ -1165,6 +1300,7 @@ body.recording #status { order: 2; }
           aiWasm = m;
           for(const w of aiWasmTo) try { w.postMessage({wasm: m}); } catch {}
           AI.useWasm(m);
+          queueEval();
         }, () => {});
       } catch {}
     };
@@ -1272,7 +1408,7 @@ body.recording #status { order: 2; }
   async function parallelSearch(s, level, history, ws){
     const P = ws.length, opts = level.opts, deadline = Date.now() + level.time;
     const left = () => Math.max(1, deadline - Date.now());
-    const trail = new Set(opts.trail || []), pen = m => m < 100 && trail.has(m) ? 12 : 0;
+    const trail = new Set(opts.trail || []), tp = opts.trailPen ?? 12, pen = m => m < 100 && trail.has(m) ? tp : 0;
     const L = await poolTask(ws[0], s, history, opts, {list: true}, 2000);
     if(!L) return null;
     if(L.win != null) return {mv: AI.toUI(L.win), info: {depth: 1, nodes: 1, score: 100000}};
@@ -1357,11 +1493,18 @@ body.recording #status { order: 2; }
   // lmr + traps; head to head against the old hard (600 ms each) 19/32.
   const WALLS_IN_HAND = [0,28,54,78,100,119,136,151,164,175,184];
   const SEARCH = {wallTable:WALLS_IN_HAND, lmr:true, traps:true};
+  // the learned net for the strongest level (web/quoridor-nn.js); null = not loaded, then the alpha-beta hard
+  const NN = window.QUORIDOR_NN || null;
   // normal keeps its table between moves too (reuses the last move's reading), but does not ponder
   const AI_LEVELS = { easy:{time:250, depth:2}, normal:{time:600, depth:6, opts:{...SEARCH, keepTT:true}},
     // hard thinks on the player's time too (keepTT + ponder): 1.5 s with pondering beat 3 s without
     // 22/32, so 3.5 s here plays at least as well as the old 6 s with about half the wait
-    hard:{time:3500, depth:30, ponder:true, parallel:true, opts:{...SEARCH, even:true, keepTT:true}} };
+    // with the net (web/quoridor-nn.js): PUCT MCTS on its policy and value heads, one worker, same 3.5 s
+    // (no ponder or pool: those search the alpha-beta only). Without the net, the alpha-beta hard below.
+    // abAt 12: once both sides hold 12 walls or fewer in all, the alpha-beta (hand evaluation) takes over the
+    // race, which it reads exactly; 14W-4L against the alpha-beta hard alone at 3.5 s (abAt 8: 13W-6L)
+    hard: NN ? {time:3500, depth:30, opts:{...SEARCH, even:true, keepTT:true, nn:NN, mcts:{nodes:0, abAt:12}}}
+      : {time:3500, depth:30, ponder:true, parallel:true, opts:{...SEARCH, even:true, keepTT:true}} };
   // how long hard keeps reading while the player thinks (stopped when the tab is hidden)
   const PONDER_MS = 180000;
   const LEVEL_NAME = {easy:'쉬움', normal:'보통', hard:'강함'};
@@ -1686,12 +1829,12 @@ body.recording #status { order: 2; }
     tip.textContent = txt; tip.classList.toggle('bad', !ok);
     const px = Math.max(60, Math.min(wr.width - 60, e.clientX - wr.left)), fy = e.clientY - wr.top;
     // loupe above the finger, the label above the loupe; near the top edge both hop below the finger
-    const above = fy > 130, ly = above ? fy - 112 : fy + 40;
-    tip.style.left = px + 'px'; tip.style.top = (above ? ly - 34 : ly + 82) + 'px';
+    const above = fy > 110, ly = above ? fy - 88 : fy + 36;
+    tip.style.left = px + 'px'; tip.style.top = (above ? ly - 32 : ly + 60) + 'px';
     tip.style.opacity = '1';
     if(!loupe){ loupe = document.createElement('div'); loupe.className = 'loupe'; loupe.appendChild(lsvg = svgEl('svg', {})); wrap.appendChild(loupe); }
     loupe.style.left = px + 'px'; loupe.style.top = ly + 'px'; loupe.style.opacity = '1';
-    const Z = 34, fp = svgPoint(e);                       // half-width of the magnified area, in board units
+    const Z = 30, fp = svgPoint(e);                       // half-width of the magnified area, in board units
     lsvg.setAttribute('viewBox', `${fp.x - Z} ${fp.y - Z} ${Z * 2} ${Z * 2}`);
     lsvg.style.transform = svg.classList.contains('rotated') ? 'rotate(180deg)' : '';
     lsvg.textContent = '';
@@ -2146,7 +2289,8 @@ body.recording #status { order: 2; }
   // a previewed wall gets two buttons on the board: 돌리기 (turn it) and 설치 (place it)
   let wallOv = null;
   function syncWallOv(){
-    if(!pendingWall || view || gameOver || asking || isSetup()){ if(wallOv) wallOv.hidden = true; return; }
+    // no walls left: the previewed wall may still show, but there is nothing to place, so no buttons
+    if(!pendingWall || view || gameOver || asking || isSetup() || state.wallsLeft[mySeat] <= 0){ if(wallOv) wallOv.hidden = true; return; }
     if(!wallOv){
       wallOv = document.createElement('div'); wallOv.className = 'wall-ov';
       const ic = d => `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -2192,6 +2336,61 @@ body.recording #status { order: 2; }
     updateBars(); updateStatus(); render(); renderMoves(); syncWallOv();
     svg.parentElement.classList.toggle('over', gameOver);
     undoBtn.disabled = mode === 'online' || !moveList.length || !!(view && view.replay);
+    queueEval();
+  }
+
+  // ---------- 형세 · 승률: the net's view of the board on screen ----------
+  // The net's value v in [-1,1] is for the side to move. 1P (seat 0, the first player)
+  // gets its win chance from that: v for seat 0, -v for seat 1, then (v+1)/2.
+  // lastQ: the MCTS root value of the position the AI searched last, from its side;
+  // used while that position is still the one on the board.
+  const netCache = new Map();
+  let lastQ = null;
+  function netValue(s){
+    if(!NN || !AI.wasmReady()) return null;
+    const key = AI.positionKey(s);
+    if(netCache.has(key)) return netCache.get(key);
+    const r = AI.aiChooseMove(cloneState(s), 0, 1, [], {nn: NN, nnDebug: true});
+    const v = r && Number.isFinite(r.v) ? Math.max(-1, Math.min(1, r.v)) : null;
+    if(netCache.size > 4000) netCache.clear();
+    netCache.set(key, v);
+    return v;
+  }
+  // {p1: 1P win chance, src: 'mcts' | 'nn' | ''} for the position on the board, or null
+  function evalNow(){
+    const w = winner(state);
+    if(w !== null) return {p1: w === 0 ? 1 : 0, src: ''};
+    const key = AI.positionKey(state);
+    let v, src = 'nn';
+    if(lastQ && lastQ.key === key){ v = lastQ.v; src = 'mcts'; }
+    else v = netValue(state);
+    if(v === null) return null;
+    const pTurn = (v + 1) / 2;   // win chance of the side to move
+    return {p1: state.turn === 0 ? pTurn : 1 - pTurn, src};
+  }
+  // once per frame at most, so a refresh never waits on the net
+  let evalQueued = false;
+  function queueEval(){
+    if(evalQueued) return;
+    evalQueued = true;
+    setTimeout(() => { evalQueued = false; renderEval(); }, 0);
+  }
+  function renderEval(){
+    const panel = $('evalPanel');
+    const e = NN && AI.wasmReady() ? evalNow() : null;
+    panel.hidden = !e;
+    if(!e) return;
+    const pct1 = Math.round(e.p1 * 100), pct2 = 100 - pct1;
+    $('winL').style.width = pct1 + '%';
+    setLine($('winLab1'), `1P ${pct1}%`);
+    setLine($('winLab2'), `${pct2}% 2P`);
+    const verdict = winner(state) !== null ? '대국 종료' : Math.abs(e.p1 - 0.5) < 0.05 ? '팽팽함' : e.p1 > 0.5 ? '1P 유리' : '2P 유리';
+    setLine($('winVerdict'), verdict);
+    setLine($('evalSrc'), e.src === 'mcts' ? 'MCTS' : e.src === 'nn' ? '신경망' : '');
+    for(const c of [0, 1]){
+      const d = winner(state) !== null ? null : shortestDist(state, c);
+      setLine($('ev' + c), winner(state) !== null ? `벽 ${state.wallsLeft[c]}개` : `목표까지 ${d ?? '-'}칸 · 벽 ${state.wallsLeft[c]}개`);
+    }
   }
 
   // ---------- human input paths (taps on the board) ----------
@@ -2328,7 +2527,13 @@ body.recording #status { order: 2; }
     requestAiMove(cloneState(state), lv, posHistory.slice()).then(({mv, info}) => {
       if(tok !== aiTok || mode !== 'ai' || state !== gameAtStart || posHistory.length !== histLen) return;
       aiThinking = false;
-      if(info){ winP0 = keepProof(histLen, winChance(info.score, aiSeat())); noteEval(histLen, winP0, mv); }
+      if(info){
+        // MCTS (info.q): its root value from the AI's side; otherwise the alpha-beta score
+        const pAI = Number.isFinite(info.q) ? (info.q + 1) / 2 : null;
+        if(pAI !== null) lastQ = {key: AI.positionKey(gameAtStart), v: info.q};
+        winP0 = keepProof(histLen, pAI !== null ? (aiSeat() === 0 ? pAI : 1 - pAI) : winChance(info.score, aiSeat()));
+        noteEval(histLen, winP0, mv);
+      }
       expectedReply = info && info.reply || null;
       if(mv) play(encodeMove(mv)); else refreshAll();
       // think on the player's time: the next answer starts from what was read meanwhile

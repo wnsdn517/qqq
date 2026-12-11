@@ -98,8 +98,38 @@ struct Eng {
     trail_pen: i32,
     defend: bool,
     traps: bool,
+    traps_lvl: i32,
     lmr: bool,
     trail: List<3>,
+    // learned evaluation (see nn_score): on, scale, sizes, weights L1[nin*h1] B1 L2[h2*h1] B2 L3 b3
+    nn_on: bool,
+    nn_add: bool,
+    nn_late: i32,
+    // nn_pure > 0 (with nn_add): the net alone while this many walls or more are left in all
+    nn_pure: i32,
+    // jail detection: the detour the other side's next walls (up to jail_k) can force, x jail_w
+    jail_k: i32,
+    shield_k: i32,
+    // candidate generator: frag (route-narrowing walls everywhere), root_mix (root walls
+    // ranked with 2-wall set-ups and defence against the opponent's next wall)
+    frag_on: bool,
+    root_mix: bool,
+    prune: i32,
+    root_all: i32,
+    // pairs: at the root, the opponent's best 2-wall plans against us (all first walls, not greedy);
+    // their first walls (set-ups that gain little now) join the opponent's candidates at odd plies
+    pairs: bool,
+    opp_setups: Vec<i32>,
+    jail_w: i32,
+    jail_cache: HashMap<u64, i32>,
+    nn_k: f64,
+    nn_dims: (usize, usize, usize),
+    nn_w: Vec<i32>,
+    pol_on: bool,
+    pol_root: usize,
+    pol_in: usize,
+    // layer-1 sums of the pawns and walls, in each player's frame (kept up to date by do/undo_move)
+    nn_acc: [[i32; 512]; 2],
     // tables
     keep: Option<TT>,
     scratch: Option<TT>,
@@ -177,7 +207,8 @@ impl Eng {
             h: [0; 64], v: [0; 64], p: [4, 76], w: [10, 10], turn: 0, k1: 0, k2: 0, wh: 0,
             dn: 0, rt: 0, om: [0; NCELL],
             wall_value: [0, 9, 17, 24, 30, 35, 39, 42, 44, 46, 48], rep_pen: 15, trail_pen: 12,
-            defend: true, traps: false, lmr: false, trail: List::new(),
+            defend: true, traps: false, traps_lvl: 0, lmr: false, trail: List::new(),
+            nn_on: false, nn_add: false, nn_late: 0, nn_pure: 0, jail_k: 0, jail_w: 0, shield_k: 0, frag_on: false, root_mix: false, prune: 0, root_all: 0, pairs: false, opp_setups: Vec::new(), jail_cache: HashMap::new(), nn_k: 40.0, nn_dims: (0, 0, 0), nn_w: Vec::new(), nn_acc: [[0; 512]; 2], pol_on: false, pol_root: 24, pol_in: 8,
             keep: None, scratch: None, use_keep: false, strict: true, keep_config: -1, keep_root: (0, 0, false),
             nodes: 0, aborted: false, can_abort: false, root_best: -1, deadline: 0.0,
             seen: HashMap::new(), killers: [[-1; 2]; MAXPLY], hist: [0; 456],
@@ -343,14 +374,146 @@ impl Eng {
     fn at_goal(&self, pl: usize) -> bool { self.p[pl] / 9 == if pl == 0 { 8 } else { 0 } }
 
     // d0, d1: the two players' distances
-    fn evaluate(&self, pl: usize, d0: i32, d1: i32) -> i32 {
+    fn evaluate(&mut self, pl: usize, d0: i32, d1: i32) -> i32 {
         let op = 1 - pl;
         let (d_me, d_op) = if pl == 0 { (d0, d1) } else { (d1, d0) };
         if self.w[op] == 0 && d_me <= d_op { return WIN / 2 - d_me; }
         if self.w[pl] == 0 && d_op < d_me { return -WIN / 2 + 3 * d_op - 2 * d_me - 4 * self.w[op]; }
-        10 * (d_op - d_me) + self.wall_value[self.w[pl] as usize] - self.wall_value[self.w[op] as usize] + 5
+        let hand = 10 * (d_op - d_me) + self.wall_value[self.w[pl] as usize] - self.wall_value[self.w[op] as usize] + 5;
+        // nn_late > 0: the net only once this many walls or fewer are left in all (the hand-made one before)
+        if self.nn_on && (self.nn_late <= 0 || self.w[0] + self.w[1] <= self.nn_late) { let n = self.nn_score(pl, d_me, d_op); return if self.nn_add && (self.nn_pure <= 0 || self.w[0] + self.w[1] < self.nn_pure) { hand + n } else { n }; }
+        if self.jail_k > 0 { hand + self.jail_w * (self.jail(op) - self.jail(pl)) } else { hand }
     }
-    fn evaluate_f(&self, fi: usize, pl: usize) -> i32 {
+    // How far the other side can push `victim` back with its next walls
+    // (greedy: each time the wall that lengthens victim's route most, both
+    // paths kept open). A wall costs its owner a move, so a wall's first step
+    // does not count. Cached per wall set and victim square.
+    fn jail(&mut self, victim: usize) -> i32 {
+        let att = 1 - victim;
+        let wa = self.w[att].min(self.jail_k);
+        if wa <= 0 { return 0; }
+        let key = (self.wh as u64) << 32 | (victim as u64) << 16 | (self.p[victim] as u64) << 4 | wa as u64;
+        if let Some(&v) = self.jail_cache.get(&key) { return v; }
+        let mut placed = List::<4>::new();
+        let mut total = 0;
+        for _ in 0..wa {
+            let fv = fp(PLAN0);
+            self.dist_field(victim, fv);
+            let d0 = rd(fv, self.p[victim] as usize);
+            let cand = self.blocking_walls(fv, victim, 99);
+            let (mut bg, mut bk) = (0, -1);
+            for &k in cand.s() {
+                let (o, idx) = (k >> 6, k & 63);
+                if !self.wall_free(idx >> 3, idx & 7, o) { continue; }
+                self.set_wall(k, 1);
+                let nd = self.dist_to(victim);
+                let ok = nd < INF && nd - d0 > bg && self.dist_to(att) < INF;
+                self.set_wall(k, 0);
+                if ok { bg = nd - d0; bk = k; }
+            }
+            if bk < 0 { break; }
+            self.set_wall(bk, 1); placed.push(bk);
+            total += bg - 1;
+        }
+        for &k in placed.s() { self.set_wall(k, 0); }
+        if self.jail_cache.len() > 2_000_000 { self.jail_cache.clear(); }
+        self.jail_cache.insert(key, total);
+        total
+    }
+    // layer-1 pre-activations of pl's frame: the incremental part plus the count/distance rows
+    fn nn_act(&self, pl: usize, d_me: i32, d_op: i32) -> [i32; 512] {
+        let h1 = self.nn_dims.1;
+        let q = &self.nn_w;
+        let mut buf = self.nn_acc[pl];
+        {
+            let a1 = &mut buf[..h1];
+            let mut add = |i: usize, x: i32| { let o = i * h1; for j in 0..h1 { a1[j] += x * q[o + j]; } };
+            let op = 1 - pl;
+            let dm = d_me.min(20); let dd = d_op.min(20);
+            let (wm, wo) = (self.w[pl], self.w[op]);
+            add(290 + wm as usize, 1); add(301 + wo as usize, 1); add(312 + dm as usize, 1); add(333 + dd as usize, 1);
+            add(354, dm); add(355, dd); add(356, dd - dm); add(357, wm); add(358, wo);
+        }
+        buf
+    }
+    // offset of the policy head (209 x h1 weights, then 209 biases) in nn_w
+    fn pol_off(&self) -> usize { let (nin, h1, h2) = self.nn_dims; nin * h1 + h1 + h2 * h1 + h2 + h2 + 1 }
+    // The policy net's k best legal walls for pl (wall keys), best first
+    fn pol_walls(&mut self, fi: usize, pl: usize, k: usize) -> Vec<i32> {
+        let h1 = self.nn_dims.1;
+        let d_me = rd(fp(fi * 2 + pl), self.p[pl] as usize);
+        let d_op = rd(fp(fi * 2 + 1 - pl), self.p[1 - pl] as usize);
+        let a = self.nn_act(pl, d_me, d_op);
+        let po = self.pol_off();
+        let mut sc: Vec<(i64, i32)> = Vec::with_capacity(128);
+        for key in 0..128i32 {
+            let (o, idx) = (key >> 6, key & 63);
+            if !self.wall_free(idx >> 3, idx & 7, o) { continue; }
+            let (r, c) = (idx >> 3, idx & 7);
+            let rr = if pl == 1 { 7 - r } else { r };
+            let pi = (o * 64 + rr * 8 + c) as usize;
+            let wrow = po + pi * h1;
+            let mut z = self.nn_w[po + 209 * h1 + pi] as i64;
+            for j in 0..h1 { let y = a[j]; if y > 0 { z += y as i64 * self.nn_w[wrow + j] as i64; } }
+            sc.push((z, key));
+        }
+        sc.sort_by(|x, y| y.0.cmp(&x.0));
+        let mut out = Vec::with_capacity(k);
+        for &(_, key) in sc.iter() {
+            if out.len() >= k { break; }
+            if self.wall_legal(key, pl, fi as i32) { out.push(key); }
+        }
+        out
+    }
+    // The JS nnScore, step for step, on the integer weights of nnInts.
+    fn nn_score(&self, pl: usize, d_me: i32, d_op: i32) -> i32 {
+        let (nin, h1, h2) = self.nn_dims;
+        let q = &self.nn_w;
+        let buf = self.nn_act(pl, d_me, d_op);
+        let a1 = &buf[..h1];
+        let o2 = nin * h1 + h1; let o3 = o2 + h2 * h1 + h2;
+        let mut z = (q[o3 + h2] as i64) << 14;   // b3 is stored x2^20, z is x2^34
+        for i in 0..h2 {
+            let mut x = q[o2 + h2 * h1 + i] as i64; let o = o2 + i * h1;
+            for j in 0..h1 { let y = a1[j]; if y > 0 { x += y as i64 * q[o + j] as i64; } }
+            if x > 0 { z += x * q[o3 + i] as i64; }
+        }
+        (z as f64 * self.nn_k / 17179869184.0 + 0.5).floor() as i32
+    }
+    // layer-1 row of player q's pawn on cell c / of wall key, in frame f
+    fn nn_pawn_row(f: usize, q: usize, c: i32) -> usize {
+        let r = c / 9;
+        (if q == f { 0 } else { 81 }) + ((if f == 1 { 8 - r } else { r }) * 9 + c % 9) as usize
+    }
+    fn nn_wall_row(f: usize, key: usize) -> usize {
+        let k = key & 63;
+        (if key >> 6 != 0 { 226 } else { 162 }) + if f == 1 { (7 - (k >> 3)) * 8 + (k & 7) } else { k }
+    }
+    fn nn_add_row(&mut self, f: usize, row: usize, sign: i32) {
+        let h1 = self.nn_dims.1; let o = row * h1;
+        for j in 0..h1 { self.nn_acc[f][j] += sign * self.nn_w[o + j]; }
+    }
+    fn nn_refresh(&mut self) {
+        let (nin, h1, _) = self.nn_dims;
+        for f in 0..2 {
+            for j in 0..h1 { self.nn_acc[f][j] = self.nn_w[nin * h1 + j]; }
+            for q in 0..2 { let r = Self::nn_pawn_row(f, q, self.p[q]); self.nn_add_row(f, r, 1); }
+            for k in 0..64 {
+                if self.h[k] != 0 { let r = Self::nn_wall_row(f, k); self.nn_add_row(f, r, 1); }
+                if self.v[k] != 0 { let r = Self::nn_wall_row(f, 64 + k); self.nn_add_row(f, r, 1); }
+            }
+        }
+    }
+    fn nn_step(&mut self, q: usize, from: i32, to: i32) {
+        for f in 0..2 {
+            let (a, b) = (Self::nn_pawn_row(f, q, from), Self::nn_pawn_row(f, q, to));
+            self.nn_add_row(f, a, -1); self.nn_add_row(f, b, 1);
+        }
+    }
+    fn nn_wall(&mut self, key: usize, sign: i32) {
+        for f in 0..2 { let r = Self::nn_wall_row(f, key); self.nn_add_row(f, r, sign); }
+    }
+    fn evaluate_f(&mut self, fi: usize, pl: usize) -> i32 {
         let d0 = rd(fp(fi * 2), self.p[0] as usize);
         let d1 = rd(fp(fi * 2 + 1), self.p[1] as usize);
         self.evaluate(pl, d0, d1)
@@ -427,9 +590,10 @@ impl Eng {
         out.truncate(n);
         out
     }
-    fn wall_candidates(&mut self, fi: usize, pl: usize, limit: usize, root: bool) -> Vec<i32> {
+    fn wall_candidates(&mut self, fi: usize, pl: usize, limit: usize, root: bool, opp: bool) -> Vec<i32> {
         self.wall_tag += 1;
         if self.w[pl] <= 0 { return Vec::new(); }
+        if self.pol_on { let k = if root { self.pol_root } else { self.pol_in }; return self.pol_walls(fi, pl, k); }
         let op = 1 - pl;
         let fo = fp(fi * 2 + op);
         let fme = fp(fi * 2 + pl);
@@ -437,25 +601,68 @@ impl Eng {
         let d_op0 = rd(fo, self.p[op] as usize);
         let d_me0 = rd(fme, self.p[pl] as usize);
         let mut scored: Vec<(i32, i32)> = Vec::new();
+        // traps level 4: walls that cut one of the opponent's shortest routes but do not
+        // lengthen it yet (another route of equal length remains): set-ups for a later wall
+        let mut quiet: Vec<(i32, i32)> = Vec::new();
+        let (opr, opc) = (self.p[op] / 9, self.p[op] % 9);
+        // frag: also walls that cut half or more of the opponent's shortest routes
+        // (scores x10, plus 3 per halving of the routes left, up to 3 halvings)
+        let frag = self.frag_on;
+        let fr = if frag { self.flow_fracs(fo, op) } else { [0f32; 128] };
+        let sc = if frag { 10 } else { 1 };
         for &key in cand.s() {
             let (o, idx) = (key >> 6, key & 63);
             if !self.wall_free(idx >> 3, idx & 7, o) { continue; }
             self.set_wall(key, 1);
-            if self.keeps_length(fo, op) { self.set_wall(key, 0); continue; }
+            if self.keeps_length(fo, op) {
+                if frag && fr[key as usize] >= 0.5 {
+                    let n_me = if self.keeps_length(fme, pl) { d_me0 } else { self.dist_to(pl) };
+                    self.set_wall(key, 0);
+                    if n_me < INF && !(self.prune >= 1 && !opp && n_me > d_me0) {
+                        let halv = (-(1.0 - fr[key as usize].min(0.999)).log2()).min(3.0);
+                        scored.push((-100 * (n_me - d_me0) + (30.0 * halv) as i32, key));
+                        self.wall_dist[key as usize] = d_op0 as i16; self.wall_dist[128 + key as usize] = n_me as i16; self.wall_dist_tag[key as usize] = self.wall_tag;
+                    }
+                    continue;
+                }
+                self.set_wall(key, 0);
+                if self.traps_lvl >= 4 && opp { let (r, c) = (idx >> 3, idx & 7); quiet.push(((r - opr).abs().min((r + 1 - opr).abs()) + (c - opc).abs().min((c + 1 - opc).abs()), key)); }
+                continue;
+            }
             let n_op = self.dist_to(op);
             let n_me = if n_op >= INF { INF } else if self.keeps_length(fme, pl) { d_me0 } else { self.dist_to(pl) };
             self.set_wall(key, 0);
             if n_op >= INF || n_me >= INF { continue; }
             let gain = n_op - d_op0;
             if gain < 1 { continue; }
-            scored.push((10 * (gain - (n_me - d_me0)) + gain, key));
+            // (our side only: pruning the opponent's walls makes false wins) prune 1: walls that cost us a step for at most one of theirs; 2: also gain-1 walls in the opening
+            if self.prune >= 1 && !opp && n_me > d_me0 && gain <= 1 { continue; }
+            if self.prune >= 2 && !opp && gain == 1 && self.w[pl] + self.w[op] >= 15 { continue; }
+            scored.push((sc * (10 * (gain - (n_me - d_me0)) + gain), key));
             self.wall_dist[key as usize] = n_op as i16; self.wall_dist[128 + key as usize] = n_me as i16; self.wall_dist_tag[key as usize] = self.wall_tag;
         }
         scored.sort_by(|a, b| b.0.cmp(&a.0));
         let mut out: Vec<i32> = scored.iter().take(limit).map(|x| x.1).collect();
+        // root_all: with this many walls or fewer left in all, every legal wall at the root
+        if frag && root && self.root_mix { let lim = if self.w[pl] + self.w[op] <= self.root_all { 128 } else { limit }; out = self.root_mix_walls(fi, pl, lim, &fr); }
+        if !quiet.is_empty() {
+            quiet.sort_by(|a, b| a.0.cmp(&b.0));
+            let want = 4;
+            let mut got = 0;
+            for &(_, key) in quiet.iter() {
+                if got >= want { break; }
+                self.set_wall(key, 1);
+                let n_me = self.dist_to(pl);
+                let n_op = if n_me < INF { self.dist_to(op) } else { INF };
+                self.set_wall(key, 0);
+                if n_me != d_me0 || n_op >= INF { continue; }
+                out.push(key); got += 1;
+            }
+        }
         if self.defend {
-            for (gain, tk) in self.threats(fi, pl, 4, 3) {
-                if gain < 2 { break; }
+            let (tn, tg) = if self.traps_lvl >= 4 && !opp { (5, 1) } else { (3, 2) };
+            for (gain, tk) in self.threats(fi, pl, 4, tn) {
+                if gain < tg { break; }
                 let (to, ti) = (tk >> 6, tk & 63);
                 let (tr, tc) = (ti >> 3, ti & 7);
                 let counters: [(i32, i32, i32); 3] = if to == 0 { [(tr, tc, 1), (tr, tc - 1, 0), (tr, tc + 1, 0)] } else { [(tr, tc, 0), (tr - 1, tc, 1), (tr + 1, tc, 1)] };
@@ -473,6 +680,114 @@ impl Eng {
         }
         if root && self.traps { self.root_plans(fi, pl, &mut out); }
         out
+    }
+    // fraction of `who`'s shortest routes (on field fo) that each wall key would cut
+    fn flow_fracs(&mut self, fo: *const i16, who: usize) -> [f32; 128] {
+        let mut fr = [0f32; 128];
+        let start = self.p[who] as usize;
+        let ds = rd(fo, start);
+        if ds <= 0 || ds >= INF { return fr; }
+        let mut cf = [0f64; NCELL]; let mut cg = [0f64; NCELL];
+        let mut order: Vec<usize> = Vec::with_capacity(NCELL);
+        let mut inq = [false; NCELL];
+        order.push(start); inq[start] = true; cf[start] = 1.0;
+        let mut qi = 0;
+        while qi < order.len() {
+            let i = order[qi]; qi += 1;
+            let fi = rd(fo, i);
+            if fi == 0 { continue; }
+            for k in 0..4 {
+                if !self.open_dir(i as i32, k) { continue; }
+                let j = (i as i32 + DSTEP[k]) as usize;
+                if rd(fo, j) != fi - 1 { continue; }
+                cf[j] += cf[i];
+                if !inq[j] { inq[j] = true; order.push(j); }
+            }
+        }
+        for &i in order.iter().rev() {
+            let fi = rd(fo, i);
+            if fi == 0 { cg[i] = 1.0; continue; }
+            let mut s = 0.0;
+            for k in 0..4 {
+                if !self.open_dir(i as i32, k) { continue; }
+                let j = (i as i32 + DSTEP[k]) as usize;
+                if rd(fo, j) == fi - 1 { s += cg[j]; }
+            }
+            cg[i] = s;
+        }
+        let tot = cg[start];
+        if tot <= 0.0 { return fr; }
+        for &i in order.iter() {
+            let fi = rd(fo, i);
+            if fi == 0 { continue; }
+            let (r, c) = ((i / 9) as i32, (i % 9) as i32);
+            for k in 0..4 {
+                if !self.open_dir(i as i32, k) { continue; }
+                let j = (i as i32 + DSTEP[k]) as usize;
+                if rd(fo, j) != fi - 1 { continue; }
+                let f = (cf[i] * cg[j] / tot) as f32;
+                let mut add = |r: i32, c: i32, o: i32| { if r >= 0 && c >= 0 && r <= 7 && c <= 7 { fr[(o * 64 + r * 8 + c) as usize] += f; } };
+                match k {
+                    0 => { add(r, c, 0); add(r, c - 1, 0); }
+                    1 => { add(r - 1, c, 0); add(r - 1, c - 1, 0); }
+                    2 => { add(r, c, 1); add(r - 1, c, 1); }
+                    _ => { add(r, c - 1, 1); add(r - 1, c - 1, 1); }
+                }
+            }
+        }
+        fr
+    }
+    // root walls ranked by 10*(gain - own loss) + 3*halvings + 4*(best follow-up wall)
+    // + 6*(how much it cuts the opponent's best next wall against us)
+    fn root_mix_walls(&mut self, fi: usize, pl: usize, limit: usize, fr: &[f32; 128]) -> Vec<i32> {
+        let op = 1 - pl;
+        let (fo, fme) = (fp(fi * 2 + op), fp(fi * 2 + pl));
+        let d_op0 = rd(fo, self.p[op] as usize);
+        let d_me0 = rd(fme, self.p[pl] as usize);
+        let jail_now = if self.w[op] > 0 { self.best_hit(pl, fme) } else { 0 };
+        let mut sc: Vec<(f32, i32)> = Vec::new();
+        for key in 0..128i32 {
+            let (o, idx) = (key >> 6, key & 63);
+            if !self.wall_free(idx >> 3, idx & 7, o) { continue; }
+            self.set_wall(key, 1);
+            let n_op = self.dist_to(op);
+            let n_me = if n_op < INF { self.dist_to(pl) } else { INF };
+            if n_op >= INF || n_me >= INF { self.set_wall(key, 0); continue; }
+            let (g, l) = (n_op - d_op0, n_me - d_me0);
+            if (self.prune >= 1 && l > 0 && g <= 1) || (self.prune >= 2 && g == 1 && self.w[pl] + self.w[op] >= 15) { self.set_wall(key, 0); continue; }
+            let mut s = 10.0 * (g - l) as f32;
+            if g == 0 { s += 3.0 * (-(1.0 - fr[key as usize].min(0.999)).log2()).min(3.0); }
+            if self.w[pl] >= 2 { self.dist_field(op, fp(PLAN0)); s += 4.0 * self.best_hit(op, fp(PLAN0)) as f32; }
+            if self.w[op] > 0 { self.dist_field(pl, fp(PLAN1)); s += 6.0 * (jail_now - self.best_hit(pl, fp(PLAN1))).max(0) as f32; }
+            self.set_wall(key, 0);
+            sc.push((s, key));
+        }
+        sc.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+        sc.iter().take(limit).map(|x| x.1).collect()
+    }
+    // the attacker's (1 - victim's) best 2-wall plans on victim, over every first wall: the first walls
+    // of the top plans whose first wall gains at least 3 less than the plan (set-ups), best first
+    fn pair_setups(&mut self, attacker: usize) -> Vec<i32> {
+        let victim = 1 - attacker;
+        if self.w[attacker] < 2 { return Vec::new(); }
+        let d0 = self.dist_to(victim);
+        let mut pl: Vec<(i32, i32)> = Vec::new();
+        for key in 0..128i32 {
+            let (o, idx) = (key >> 6, key & 63);
+            if !self.wall_free(idx >> 3, idx & 7, o) { continue; }
+            self.set_wall(key, 1);
+            let dv = self.dist_to(victim);
+            let da = if dv < INF { self.dist_to(attacker) } else { INF };
+            if dv < INF && da < INF {
+                self.dist_field(victim, fp(PLAN0));
+                let hit = self.best_hit(victim, fp(PLAN0));
+                let total = dv - d0 + hit;
+                if total >= 4 && hit >= 3 && dv - d0 <= total - 3 { pl.push((total, key)); }
+            }
+            self.set_wall(key, 0);
+        }
+        pl.sort_by(|a, b| b.0.cmp(&a.0));
+        pl.iter().take(4).map(|x| x.1).collect()
     }
     fn best_hit(&mut self, victim: usize, fv: *const i16) -> i32 {
         let d0 = rd(fv, self.p[victim] as usize);
@@ -508,7 +823,7 @@ impl Eng {
                 if n_op == d_op0 && self.w[pl] >= 2 {
                     self.dist_field(op, fp(PLAN0));
                     let hit = self.best_hit(op, fp(PLAN0));
-                    if hit >= hit_now + 2 && hit >= 3 { traps.push((hit, key)); }
+                    if hit >= hit_now + (if self.traps_lvl == 3 { 1 } else { 2 }) && hit >= 3 { traps.push((hit, key)); }
                 }
                 if threat_now >= 2 {
                     self.dist_field(pl, fp(PLAN1));
@@ -520,8 +835,34 @@ impl Eng {
         }
         traps.sort_by(|a, b| b.0.cmp(&a.0));
         shields.sort_by(|a, b| b.0.cmp(&a.0));
-        for &(_, k) in traps.iter().take(4) { out.push(k); }
+        for &(_, k) in traps.iter().take(if self.traps_lvl == 3 { 6 } else { 4 }) { out.push(k); }
         for &(_, k) in shields.iter().take(4) { if !out.contains(&k) { out.push(k); } }
+        // shields against multi-wall cages: walls that cut the opponent's best
+        // shield_k-wall jail on us by 2+ while keeping our route about as short
+        if self.shield_k > 0 && self.w[op] >= 2 {
+            let jk = self.jail_k;
+            self.jail_k = self.shield_k;
+            let j0 = self.jail(pl);
+            if j0 >= 3 {
+                let mut deep: Vec<(i32, i32)> = Vec::new();
+                for key in 0..128 {
+                    let (o, idx) = (key >> 6, key & 63);
+                    if out.contains(&key) || !self.wall_free(idx >> 3, idx & 7, o) { continue; }
+                    self.set_wall(key, 1);
+                    let n_me = self.dist_to(pl);
+                    let n_op = if n_me < INF { self.dist_to(op) } else { INF };
+                    if n_me < INF && n_op < INF && n_me <= d_me0 + 1 {
+                        let j = self.jail(pl);
+                        let v = (j0 - j) - (n_me - d_me0) + (n_op - d_op0);
+                        if j <= j0 - 2 && v >= 2 { deep.push((v, key)); }
+                    }
+                    self.set_wall(key, 0);
+                }
+                deep.sort_by(|a, b| b.0.cmp(&a.0));
+                for &(_, k) in deep.iter().take(4) { out.push(k); }
+            }
+            self.jail_k = jk;
+        }
     }
     fn wall_legal(&mut self, key: i32, pl: usize, fi: i32) -> bool {
         let (o, idx) = (key >> 6, key & 63);
@@ -536,7 +877,13 @@ impl Eng {
         ok
     }
     fn gen_moves(&mut self, fi: usize, pl: usize, wall_limit: usize, ply: usize, steps: &List<6>) -> Vec<i32> {
-        let walls: Vec<i32> = self.wall_candidates(fi, pl, wall_limit, ply == 0).iter().map(|k| 100 + k).collect();
+        let mut walls: Vec<i32> = self.wall_candidates(fi, pl, wall_limit, if self.traps_lvl >= 4 { ply == 0 } else { ply == 0 || (ply == 1 && self.traps_lvl >= 2) }, ply % 2 == 1).iter().map(|k| 100 + k).collect();
+        if self.pairs {
+            if ply == 0 { self.opp_setups = self.pair_setups(1 - pl); }
+            else if ply % 2 == 1 && self.w[pl] >= 2 {
+                for k in self.opp_setups.clone() { if !walls.contains(&(100 + k)) && self.wall_legal(k, pl, fi as i32) { walls.push(100 + k); } }
+            }
+        }
         let mut moves: Vec<i32> = Vec::with_capacity(walls.len() + 6);
         if steps.n > 0 {
             moves.push(steps.a[0]);
@@ -570,11 +917,13 @@ impl Eng {
             self.k1 ^= (self.zp[pl][0][from] ^ self.zp[pl][0][to]) as i32;
             self.k2 ^= (self.zp[pl][1][from] ^ self.zp[pl][1][to]) as i32;
             self.p[pl] = m; self.turn = 1 - pl;
+            if self.nn_on || self.pol_on { self.nn_step(pl, from as i32, m); }
             self.k1 ^= self.zt[0] as i32; self.k2 ^= self.zt[1] as i32;
             return from as i32;
         }
         let key = (m - 100) as usize;
         self.set_wall(key as i32, 1); self.wh ^= self.zw[0][key];
+        if self.nn_on || self.pol_on { self.nn_wall(key, 1); }
         let wl = self.w[pl] as usize;
         self.k1 ^= (self.zw[0][key] ^ self.zl[pl][0][wl]) as i32; self.k2 ^= (self.zw[1][key] ^ self.zl[pl][1][wl]) as i32;
         self.w[pl] -= 1;
@@ -590,9 +939,11 @@ impl Eng {
             let (to, fr) = (m as usize, from as usize);
             self.k1 ^= (self.zp[pl][0][to] ^ self.zp[pl][0][fr]) as i32; self.k2 ^= (self.zp[pl][1][to] ^ self.zp[pl][1][fr]) as i32;
             self.p[pl] = from;
+            if self.nn_on || self.pol_on { self.nn_step(pl, m, from); }
         } else {
             let key = (m - 100) as usize;
             self.set_wall(key as i32, 0); self.wh ^= self.zw[0][key];
+            if self.nn_on || self.pol_on { self.nn_wall(key, -1); }
             let wl = self.w[pl] as usize;
             self.k1 ^= self.zl[pl][0][wl] as i32; self.k2 ^= self.zl[pl][1][wl] as i32;
             self.w[pl] += 1;
@@ -803,7 +1154,7 @@ pub extern "C" fn begin(deadline: f64) {
     let e = eng();
     for i in 0..11 { e.wall_value[i] = e.io[i]; }
     e.rep_pen = e.io[11]; e.trail_pen = e.io[12];
-    e.defend = e.io[13] != 0; e.traps = e.io[14] != 0; e.lmr = e.io[15] != 0;
+    e.defend = e.io[13] != 0; e.traps = e.io[14] != 0; e.traps_lvl = e.io[14]; e.lmr = e.io[15] != 0;
     e.trail = List::new();
     let nt = e.io[16] as usize;
     for i in 0..nt.min(3) { e.trail.push(e.io[17 + i]); }
@@ -841,6 +1192,74 @@ pub extern "C" fn begin(deadline: f64) {
     e.killers = [[-1; 2]; MAXPLY];
     e.hist = [0; 456];
     e.field_ref = [-1; MAXPLY];
+}
+
+/// room for the learned evaluation's weights (layout: see Eng::nn_w); JS fills it
+#[no_mangle]
+pub extern "C" fn nn_alloc(nin: i32, h1: i32, h2: i32) -> *mut i32 {
+    let e = eng();
+    let (nin, h1, h2) = (nin as usize, h1 as usize, h2 as usize);
+    let h1 = h1.min(512);
+    e.nn_dims = (nin, h1, h2);
+    e.nn_w = vec![0; nin * h1 + h1 + h2 * h1 + h2 + h2 + 1 + 209 * h1 + 209];
+    e.nn_w.as_mut_ptr()
+}
+/// The shipped net (nn.bin, from tools/quoridor-nn-pack.mjs): i32 nin, h1, h2,
+/// k; then layer 1 as i16, the rest as i32, in the nn_w layout. Loads it and
+/// returns its k (0 if there is none).
+static NN_BIN: &[u8] = include_bytes!("../nn.bin");
+#[no_mangle]
+pub extern "C" fn nn_builtin() -> f64 {
+    let b = NN_BIN;
+    if b.len() < 16 { return 0.0; }
+    let rd32 = |o: usize| i32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+    let (nin, h1, h2, k) = (rd32(0), rd32(4), rd32(8), rd32(12));
+    let n1 = (nin * h1) as usize;
+    nn_alloc(nin, h1, h2);
+    let e = eng();
+    for i in 0..n1 { e.nn_w[i] = i16::from_le_bytes([b[16 + 2 * i], b[17 + 2 * i]]) as i32; }
+    let o = 16 + 2 * n1;
+    let nv = e.pol_off();
+    for i in n1..nv { e.nn_w[i] = rd32(o + 4 * (i - n1)); }
+    // nn.bin keeps the old scales (layer 1 x256, W2 x64, b2 x2^14, W3 x64): to x4096, x4096, x2^24, x1024
+    let (h1u, h2u) = (h1 as usize, h2 as usize);
+    let o2 = n1 + h1u; let o3 = o2 + h2u * h1u + h2u;
+    for i in 0..o2 { e.nn_w[i] *= 16; }
+    for i in o2..o2 + h2u * h1u { e.nn_w[i] *= 64; }
+    for i in o2 + h2u * h1u..o3 { e.nn_w[i] *= 1024; }
+    for i in o3..o3 + h2u { e.nn_w[i] *= 16; }
+    k as f64
+}
+/// pick walls with the policy head (on), keeping the kr best at the root and ki elsewhere
+#[no_mangle]
+pub extern "C" fn nn_pol(on: i32, kr: i32, ki: i32) {
+    let e = eng();
+    e.pol_on = on != 0 && !e.nn_w.is_empty(); e.pol_root = kr.max(1) as usize; e.pol_in = ki.max(0) as usize;
+    if e.pol_on && !e.nn_on { e.nn_refresh(); }
+}
+/// evaluate with the learned net (k: score per unit of its pre-tanh output) or the hand-made one
+#[no_mangle]
+pub extern "C" fn nn_late_set(t: i32) { eng().nn_late = t; }
+/// debug: the loaded net on the set_state position (side to move): returns its value (tanh),
+/// io[0..209] = policy logits x 1000 (mover frame: H walls, V walls, cells)
+#[no_mangle]
+pub extern "C" fn nn_debug() -> f64 {
+    let e = eng();
+    if e.nn_w.is_empty() { return -9.0; }
+    e.nn_refresh();
+    let pl = e.turn; let dm = e.dist_to(pl); let dop = e.dist_to(1 - pl);
+    let buf = e.nn_act(pl, dm, dop); let h1 = e.nn_dims.1;
+    let v = e.nn_value(&buf[..h1]);
+    if e.nn_w.len() > e.pol_off() { for pi in 0..209 { e.io[pi] = (e.pol_logit(&buf[..h1], pi) * 1000.0) as i32; } }
+    v as f64
+}
+#[no_mangle]
+pub extern "C" fn nn_pure_set(t: i32) { eng().nn_pure = t; }
+#[no_mangle]
+pub extern "C" fn nn_use(on: i32, k: f64) {
+    let e = eng();
+    e.nn_on = on != 0 && !e.nn_w.is_empty(); e.nn_add = on == 2; e.nn_k = k;
+    if e.nn_on { e.nn_refresh(); }
 }
 
 /// a winning pawn step for the side to move, or -1
@@ -913,3 +1332,360 @@ pub extern "C" fn job(m: i32, depth: i32, alpha: i32, beta: i32) -> i32 {
     e.undo_move(m, from);
     sc
 }
+
+// ---- PUCT Monte-Carlo tree search on the policy+value net (AlphaZero style) ----
+// Children are stored contiguously; w is the value sum from the view of the
+// player who made `mv` (the parent's side to move).
+#[derive(Clone, Copy)]
+struct MNode { mv: i16, nc: u8, term: i8, prior: f32, n: u32, w: f32, first: u32 }
+struct Mcts { t: Vec<MNode>, cpuct: f32, kw: usize, fpu: f32, alpha: f32, eps: f32, rng: u64, rootq: f32 }
+impl Mcts {
+    fn unif(&mut self) -> f32 { self.rng ^= self.rng << 13; self.rng ^= self.rng >> 7; self.rng ^= self.rng << 17; ((self.rng >> 40) as f32 + 0.5) / 16777216.0 }
+    // Gamma(a, 1): Marsaglia-Tsang, boosted for a < 1
+    fn gamma(&mut self, a: f32) -> f32 {
+        if a < 1.0 { let u = self.unif(); return self.gamma(a + 1.0) * u.powf(1.0 / a); }
+        let d = a - 1.0 / 3.0; let c = 1.0 / (9.0 * d).sqrt();
+        loop {
+            let (u1, u2) = (self.unif(), self.unif());
+            let x = (-2.0 * u1.ln()).sqrt() * (6.283185 * u2).cos();
+            let v = (1.0 + c * x).powi(3);
+            if v <= 0.0 { continue; }
+            let u = self.unif();
+            if u.ln() < 0.5 * x * x + d - d * v + d * v.ln() { return d * v; }
+        }
+    }
+}
+static mut MT: Option<Mcts> = None;
+
+impl Eng {
+    // net value for the side to move pl, in (-1, 1)
+    fn nn_value(&self, a1: &[i32]) -> f32 {
+        let (nin, h1, h2) = self.nn_dims;
+        let q = &self.nn_w;
+        let o2 = nin * h1 + h1; let o3 = o2 + h2 * h1 + h2;
+        let mut z = (q[o3 + h2] as i64) << 14;   // b3 is stored x2^20, z is x2^34
+        for i in 0..h2 {
+            let mut x = q[o2 + h2 * h1 + i] as i64; let o = o2 + i * h1;
+            for j in 0..h1 { let y = a1[j]; if y > 0 { x += y as i64 * q[o + j] as i64; } }
+            if x > 0 { z += x * q[o3 + i] as i64; }
+        }
+        ((z as f64) / 17179869184.0).tanh() as f32
+    }
+    fn pol_logit(&self, a1: &[i32], pi: usize) -> f32 {
+        let h1 = self.nn_dims.1; let po = self.pol_off(); let wrow = po + pi * h1;
+        let mut z = self.nn_w[po + 209 * h1 + pi] as i64;
+        for j in 0..h1 { let y = a1[j]; if y > 0 { z += y as i64 * self.nn_w[wrow + j] as i64; } }
+        z as f32 / 16777216.0
+    }
+    // Expands the node at index ni (current position, pl to move). Returns the
+    // value for pl. term: 1 / -1 = settled win / loss for pl (no children).
+    fn m_expand(&mut self, m: &mut Mcts, ni: usize) -> f32 {
+        let pl = self.turn; let op = 1 - pl;
+        let d_me = self.dist_to(pl); let d_op = self.dist_to(op);
+        // settled races only with a margin: at equal distances (or one apart) a jump can flip them
+        if self.w[op] == 0 && d_me < d_op { m.t[ni].term = 1; return 1.0; }
+        if self.w[pl] == 0 && d_op < d_me - 1 { m.t[ni].term = -1; return -1.0; }
+        // policy logit of a step (mover-frame cell) or a wall (o, mover-frame row, column)
+        let use_cnn = cnn_on();
+        let (v, buf) = if use_cnn { (self.cnn_eval(), [0i32; 512]) } else { let b = self.nn_act(pl, d_me, d_op); let h1 = self.nn_dims.1; (self.nn_value(&b[..h1]), b) };
+        let lg = if use_cnn { cnn().as_ref().unwrap().lg } else { [0f32; 243] };
+        let h1 = self.nn_dims.1;
+        let step_lg = |e: &Self, rr: i32, cc: i32| if use_cnn { lg[((rr * 9 + cc) * 3 + 2) as usize] } else { e.pol_logit(&buf[..h1], (128 + rr * 9 + cc) as usize) };
+        let wall_lg = |e: &Self, o: i32, rr: i32, c: i32| if use_cnn { lg[((rr * 9 + c) * 3 + o) as usize] } else { e.pol_logit(&buf[..h1], (o * 64 + rr * 8 + c) as usize) };
+        let mut ch: Vec<(f32, i32)> = Vec::with_capacity(64);
+        for &c in self.pawn_moves(pl).s() {
+            let (r, cc) = (c / 9, c % 9); let rr = if pl == 1 { 8 - r } else { r };
+            ch.push((step_lg(self, rr, cc), c));
+        }
+        if self.w[pl] > 0 {
+            let mut ws: Vec<(f32, i32)> = Vec::with_capacity(128);
+            for key in 0..128i32 {
+                let (o, idx) = (key >> 6, key & 63); let (r, c) = (idx >> 3, idx & 7);
+                if !self.wall_free(r, c, o) { continue; }
+                let rr = if pl == 1 { 7 - r } else { r };
+                ws.push((wall_lg(self, o, rr, c), key));
+            }
+            ws.sort_by(|x, y| y.0.partial_cmp(&x.0).unwrap());
+            let mut got = 0;
+            for &(lg, key) in ws.iter() {
+                if got >= m.kw { break; }
+                if self.wall_legal(key, pl, -1) { ch.push((lg, 100 + key)); got += 1; }
+            }
+        }
+        let mx = ch.iter().fold(f32::MIN, |a, x| a.max(x.0));
+        let mut s = 0.0; for x in ch.iter_mut() { x.0 = (x.0 - mx).exp(); s += x.0; }
+        let first = m.t.len() as u32;
+        for &(p, mv) in ch.iter() { m.t.push(MNode { mv: mv as i16, nc: 0, term: 0, prior: p / s, n: 0, w: 0.0, first: 0 }); }
+        m.t[ni].first = first; m.t[ni].nc = ch.len() as u8;
+        v
+    }
+    fn m_select(&self, m: &Mcts, ni: usize) -> usize {
+        let nd = m.t[ni];
+        let sq = (nd.n.max(1) as f32).sqrt();
+        let pq = if nd.n > 0 { -nd.w / nd.n as f32 } else { 0.0 };
+        let (mut best, mut bs) = (nd.first as usize, f32::MIN);
+        for i in nd.first as usize..(nd.first as usize + nd.nc as usize) {
+            let c = m.t[i];
+            let q = if c.n > 0 { c.w / c.n as f32 } else { pq - m.fpu };
+            let s = q + m.cpuct * c.prior * sq / (1.0 + c.n as f32);
+            if s > bs { bs = s; best = i; }
+        }
+        best
+    }
+    fn mcts(&mut self, m: &mut Mcts, max_nodes: u32) -> i32 {
+        m.t.clear();
+        m.t.push(MNode { mv: -1, nc: 0, term: 0, prior: 1.0, n: 0, w: 0.0, first: 0 });
+        let pol0 = self.pol_on; self.pol_on = true; self.nn_refresh();
+        let v0 = self.m_expand(m, 0); m.t[0].n = 1; m.t[0].w = -v0;
+        // self-play: Dirichlet(alpha) noise mixed into the root priors (weight eps)
+        if m.eps > 0.0 && m.t[0].nc > 1 {
+            let (f, n) = (m.t[0].first as usize, m.t[0].nc as usize);
+            let mut g: Vec<f32> = (0..n).map(|_| m.gamma(m.alpha)).collect();
+            let sum: f32 = g.iter().sum::<f32>().max(1e-9);
+            for x in g.iter_mut() { *x /= sum; }
+            for j in 0..n { let pr = m.t[f + j].prior; m.t[f + j].prior = (1.0 - m.eps) * pr + m.eps * g[j]; }
+        }
+        let mut path: Vec<(usize, i32, i32)> = Vec::with_capacity(256);
+        let mut it = 0u32;
+        while m.t[0].nc > 0 && it < max_nodes {
+            it += 1;
+            if (it & 15) == 0 && unsafe { now() } > self.deadline { break; }
+            if m.t.len() > 12_000_000 { break; }
+            path.clear();
+            let mut ni = 0usize;
+            // value for the player who made the move into the last node on the path
+            let val: f32;
+            loop {
+                let nd = m.t[ni];
+                if nd.term != 0 { val = -(nd.term as f32); break; }
+                if nd.nc == 0 {
+                    if nd.n > 0 || ni == 0 { val = 0.0; break; }
+                    let v = self.m_expand(m, ni);
+                    val = -v; break;
+                }
+                if path.len() >= 200 { val = 0.0; break; }
+                let c = self.m_select(m, ni);
+                let mv = m.t[c].mv as i32;
+                let mover = self.turn;
+                let from = self.do_move(mv);
+                path.push((c, mv, from));
+                ni = c;
+                if mv < 100 && self.at_goal(mover) { m.t[c].term = -1; val = 1.0; break; }
+            }
+            let mut x = val;
+            for k in (0..path.len()).rev() {
+                let (c, mv, from) = path[k];
+                m.t[c].n += 1; m.t[c].w += x; x = -x;
+                self.undo_move(mv, from);
+            }
+            m.t[0].n += 1; m.t[0].w += x;
+        }
+        self.nodes = it;
+        self.pol_on = pol0;
+        m.rootq = if m.t[0].n > 0 { -m.t[0].w / m.t[0].n as f32 } else { 0.0 };
+        let r = m.t[0];
+        let mut best = -1; let mut bn = 0u32;
+        for i in r.first as usize..(r.first as usize + r.nc as usize) {
+            if m.t[i].n > bn || best < 0 { bn = m.t[i].n; best = m.t[i].mv as i32; }
+        }
+        // io: visit counts of the root children (move, visits) for training targets
+        let nc = r.nc as usize;
+        self.io[0] = nc as i32;
+        for (j, i) in (r.first as usize..r.first as usize + nc).enumerate() {
+            if 2 + 2 * j < 4096 { self.io[1 + 2 * j] = m.t[i].mv as i32; self.io[2 + 2 * j] = m.t[i].n as i32; }
+        }
+        best
+    }
+}
+
+// ---- convolutional net: policy + value on 9x9 planes, in the side to move's frame ----
+// planes (CIN): my pawn, opponent's pawn, cells whose lower edge is walled, whose right edge is walled,
+// H wall centres, V wall centres, my distance to goal per cell /16, the opponent's /16, my walls /10, its walls /10.
+// The side to move's goal is row 8 (player 1's rows are flipped, walls rr = 7 - r, as for the MLP).
+// Layout of w (f32): conv0 [9][CIN][C] + [C]; per block 2 x ([9][C][C] + [C]); policy 1x1 [C][3] + [3]
+// (logits per cell: H wall at (r, c), V wall at (r, c), step to (r, c)); value 1x1 [C][2] + [2];
+// dense [162][VH] + [VH]; out [VH] + [1] (tanh).
+const CIN: usize = 10;
+struct Cnn { c: usize, b: usize, vh: usize, w: Vec<f32>, on: bool, x: Vec<f32>, a: Vec<f32>, t: Vec<f32>, u: Vec<f32>, lg: [f32; 243] }
+static mut CNN: Option<Cnn> = None;
+fn cnn() -> &'static mut Option<Cnn> { unsafe { &mut *core::ptr::addr_of_mut!(CNN) } }
+fn cnn_len(c: usize, b: usize, vh: usize) -> usize { 9 * CIN * c + c + b * 2 * (9 * c * c + c) + c * 3 + 3 + c * 2 + 2 + 162 * vh + vh + vh + 1 }
+fn cnn_on() -> bool { cnn().as_ref().map(|n| n.on).unwrap_or(false) }
+// 3x3 convolution with ReLU on 11x11 zero-padded maps, [pixel][channel]; res: residual added before the ReLU.
+// K = cout / 4 SIMD lanes kept in registers per output pixel.
+#[cfg(target_arch = "wasm32")]
+fn conv3k<const K: usize>(inp: &[f32], cin: usize, out: &mut [f32], w: &[f32], bias: &[f32], res: Option<&[f32]>) {
+    use core::arch::wasm32::*;
+    let cout = K * 4;
+    unsafe {
+        let wp = w.as_ptr(); let bp = bias.as_ptr(); let ip = inp.as_ptr(); let op = out.as_mut_ptr();
+        let zero = f32x4_splat(0.0);
+        for y in 1..10 {
+            for x in 1..10 {
+                let mut acc = [zero; K];
+                for k in 0..K { acc[k] = v128_load(bp.add(k * 4) as *const v128); }
+                for tap in 0..9 {
+                    let src = ip.add(((y + tap / 3 - 1) * 11 + x + tap % 3 - 1) * cin);
+                    let wt = wp.add(tap * cin * cout);
+                    for ci in 0..cin {
+                        let xv = *src.add(ci);
+                        if xv == 0.0 { continue; }
+                        let xs = f32x4_splat(xv); let row = wt.add(ci * cout);
+                        for k in 0..K { acc[k] = f32x4_add(acc[k], f32x4_mul(xs, v128_load(row.add(k * 4) as *const v128))); }
+                    }
+                }
+                let po = (y * 11 + x) * cout;
+                for k in 0..K {
+                    let mut a = acc[k];
+                    if let Some(r) = res { a = f32x4_add(a, v128_load(r.as_ptr().add(po + k * 4) as *const v128)); }
+                    v128_store(op.add(po + k * 4) as *mut v128, f32x4_max(a, zero));
+                }
+            }
+        }
+    }
+}
+fn conv3(inp: &[f32], cin: usize, out: &mut [f32], cout: usize, w: &[f32], bias: &[f32], res: Option<&[f32]>) {
+    #[cfg(target_arch = "wasm32")]
+    match cout {
+        8 => return conv3k::<2>(inp, cin, out, w, bias, res), 16 => return conv3k::<4>(inp, cin, out, w, bias, res),
+        24 => return conv3k::<6>(inp, cin, out, w, bias, res), 32 => return conv3k::<8>(inp, cin, out, w, bias, res),
+        48 => return conv3k::<12>(inp, cin, out, w, bias, res), 64 => return conv3k::<16>(inp, cin, out, w, bias, res),
+        _ => {}
+    }
+    let mut accb = [0f32; 64];
+    for y in 1..10 {
+        for x in 1..10 {
+            let acc = &mut accb[..cout];
+            acc.copy_from_slice(bias);
+            for tap in 0..9 {
+                let pi = ((y + tap / 3 - 1) * 11 + x + tap % 3 - 1) * cin;
+                let src = &inp[pi..pi + cin];
+                let wt = &w[tap * cin * cout..(tap + 1) * cin * cout];
+                for ci in 0..cin {
+                    let xv = src[ci];
+                    if xv == 0.0 { continue; }
+                    let row = &wt[ci * cout..(ci + 1) * cout];
+                    for (a, &wv) in acc.iter_mut().zip(row) { *a += xv * wv; }
+                }
+            }
+            let po = (y * 11 + x) * cout;
+            let o = &mut out[po..po + cout];
+            match res {
+                Some(r) => { let rr = &r[po..po + cout]; for k in 0..cout { o[k] = (acc[k] + rr[k]).max(0.0); } }
+                None => { for k in 0..cout { o[k] = acc[k].max(0.0); } }
+            }
+        }
+    }
+}
+impl Eng {
+    // input planes of the current position for the side to move (x: 121 * CIN, zeroed here)
+    fn cnn_planes(&self, x: &mut [f32]) {
+        for v in x.iter_mut() { *v = 0.0; }
+        let pl = self.turn; let op = 1 - pl; let fl = pl == 1;
+        let px = |y: usize, xx: usize| ((y + 1) * 11 + xx + 1) * CIN;
+        let mut hb = [false; 81]; let mut vb = [false; 81];
+        for k in 0..64 {
+            let (r, c) = (k / 8, k % 8); let rr = if fl { 7 - r } else { r };
+            if self.h[k] != 0 { hb[rr * 9 + c] = true; hb[rr * 9 + c + 1] = true; x[px(rr, c) + 4] = 1.0; }
+            if self.v[k] != 0 { vb[rr * 9 + c] = true; vb[(rr + 1) * 9 + c] = true; x[px(rr, c) + 5] = 1.0; }
+        }
+        for i in 0..81 { let (r, c) = (i / 9, i % 9); if hb[i] { x[px(r, c) + 2] = 1.0; } if vb[i] { x[px(r, c) + 3] = 1.0; } }
+        let cell = |q: usize| { let p = self.p[q] as usize; let (r, c) = (p / 9, p % 9); (if fl { 8 - r } else { r }, c) };
+        let (mr, mc) = cell(pl); let (or, oc) = cell(op);
+        x[px(mr, mc)] = 1.0; x[px(or, oc) + 1] = 1.0;
+        for (ch, goal) in [(6usize, 8usize), (7, 0)] {
+            let mut d = [99u8; 81]; let mut q = [0u8; 81]; let (mut h, mut t) = (0, 0);
+            for c in 0..9 { d[goal * 9 + c] = 0; q[t] = (goal * 9 + c) as u8; t += 1; }
+            while h < t {
+                let i = q[h] as usize; h += 1; let (r, c) = (i / 9, i % 9); let nd = d[i] + 1;
+                let mut go = |j: usize| { if d[j] == 99 { d[j] = nd; q[t] = j as u8; t += 1; } };
+                if r < 8 && !hb[i] { go(i + 9); }
+                if r > 0 && !hb[i - 9] { go(i - 9); }
+                if c < 8 && !vb[i] { go(i + 1); }
+                if c > 0 && !vb[i - 1] { go(i - 1); }
+            }
+            for i in 0..81 { x[px(i / 9, i % 9) + ch] = (d[i].min(32) as f32) / 16.0; }
+        }
+        let (wm, wo) = (self.w[pl] as f32 / 10.0, self.w[op] as f32 / 10.0);
+        for i in 0..81 { let o = px(i / 9, i % 9); x[o + 8] = wm; x[o + 9] = wo; }
+    }
+    // value (tanh, side to move) of the current position; the 243 policy logits go to the net's lg
+    fn cnn_eval(&mut self) -> f32 {
+        let n = cnn().as_mut().unwrap();
+        let (c, b, vh) = (n.c, n.b, n.vh);
+        let mut x = std::mem::take(&mut n.x); let mut a = std::mem::take(&mut n.a);
+        let mut t = std::mem::take(&mut n.t); let mut u = std::mem::take(&mut n.u);
+        self.cnn_planes(&mut x);
+        let w = &n.w; let mut o = 0;
+        conv3(&x, CIN, &mut a, c, &w[o..o + 9 * CIN * c], &w[o + 9 * CIN * c..o + 9 * CIN * c + c], None); o += 9 * CIN * c + c;
+        for _ in 0..b {
+            conv3(&a, c, &mut t, c, &w[o..o + 9 * c * c], &w[o + 9 * c * c..o + 9 * c * c + c], None); o += 9 * c * c + c;
+            conv3(&t, c, &mut u, c, &w[o..o + 9 * c * c], &w[o + 9 * c * c..o + 9 * c * c + c], Some(&a)); o += 9 * c * c + c;
+            std::mem::swap(&mut a, &mut u);
+        }
+        let (pw, pb) = (o, o + c * 3); o += c * 3 + 3;
+        let (vw, vb) = (o, o + c * 2); o += c * 2 + 2;
+        let (dw, db) = (o, o + 162 * vh); o += 162 * vh + vh;
+        let (ow, ob) = (o, o + vh);
+        let mut vp = [0f32; 162];
+        for i in 0..81 {
+            let ap = &a[((i / 9 + 1) * 11 + i % 9 + 1) * c..][..c];
+            for j in 0..3 { let mut s = w[pb + j]; for k in 0..c { s += ap[k] * w[pw + k * 3 + j]; } n.lg[i * 3 + j] = s; }
+            for j in 0..2 { let mut s = w[vb + j]; for k in 0..c { s += ap[k] * w[vw + k * 2 + j]; } vp[i * 2 + j] = s.max(0.0); }
+        }
+        let mut hv = [0f32; 256];
+        let hv = &mut hv[..vh]; hv.copy_from_slice(&w[db..db + vh]);
+        for i in 0..162 { let xv = vp[i]; if xv == 0.0 { continue; } for (hh, &wv) in hv.iter_mut().zip(&w[dw + i * vh..dw + (i + 1) * vh]) { *hh += xv * wv; } }
+        let mut z = w[ob];
+        for j in 0..vh { z += hv[j].max(0.0) * w[ow + j]; }
+        n.x = x; n.a = a; n.t = t; n.u = u;
+        z.tanh()
+    }
+}
+/// room for a convolutional net's weights (c channels, b residual blocks, vh value units); JS fills it, then cnn_use(1)
+#[no_mangle]
+pub extern "C" fn cnn_alloc(c: i32, b: i32, vh: i32) -> *mut f32 {
+    let (c, b, vh) = ((c as usize).clamp(1, 64), b.max(0) as usize, (vh as usize).clamp(1, 256));
+    *cnn() = Some(Cnn { c, b, vh, w: vec![0.0; cnn_len(c, b, vh)], on: false, x: vec![0.0; 121 * CIN], a: vec![0.0; 121 * c], t: vec![0.0; 121 * c], u: vec![0.0; 121 * c], lg: [0.0; 243] });
+    cnn().as_mut().unwrap().w.as_mut_ptr()
+}
+#[no_mangle]
+pub extern "C" fn cnn_use(on: i32) { if let Some(n) = cnn().as_mut() { n.on = on != 0; } }
+/// debug: the convolutional net on the set_state position: its value; io[0..243] = logits x 1000
+#[no_mangle]
+pub extern "C" fn cnn_debug() -> f64 {
+    if cnn().is_none() { return -9.0; }
+    let e = eng(); let v = e.cnn_eval();
+    let lg = cnn().as_ref().unwrap().lg;
+    for i in 0..243 { e.io[i] = (lg[i] * 1000.0) as i32; }
+    v as f64
+}
+/// PUCT search from the set_state position on the loaded net (needs its
+/// policy head). Stops at max_nodes playouts or the begin() deadline.
+/// Returns the most visited move; io gets [n, (move, visits) x n].
+#[no_mangle]
+pub extern "C" fn mcts_run(max_nodes: i32, cpuct: f64, kwalls: i32, fpu: f64) -> i32 {
+    let e = eng();
+    if !cnn_on() && e.nn_w.len() <= e.pol_off() { return -2; }
+    let m = unsafe { if MT.is_none() { MT = Some(Mcts { t: Vec::new(), cpuct: 1.5, kw: 32, fpu: 0.2, alpha: 0.3, eps: 0.0, rng: 0x9E3779B97F4A7C15, rootq: 0.0 }); } MT.as_mut().unwrap() };
+    m.cpuct = cpuct as f32; m.kw = kwalls.max(1) as usize; m.fpu = fpu as f32;
+    e.mcts(m, if max_nodes > 0 { max_nodes as u32 } else { u32::MAX })
+}
+
+/// self-play root noise for the next mcts_run calls: Dirichlet(alpha), weight eps (0 = off)
+#[no_mangle]
+pub extern "C" fn mcts_noise(alpha: f64, eps: f64, seed: f64) {
+    let m = unsafe { if MT.is_none() { MT = Some(Mcts { t: Vec::new(), cpuct: 1.5, kw: 32, fpu: 0.2, alpha: 0.3, eps: 0.0, rng: 0x9E3779B97F4A7C15, rootq: 0.0 }); } MT.as_mut().unwrap() };
+    m.alpha = alpha as f32; m.eps = eps as f32; if seed != 0.0 { m.rng = (seed as u64) | 1; }
+}
+/// the root's value for the side to move after the last mcts_run
+#[no_mangle]
+pub extern "C" fn mcts_rootq() -> f64 { unsafe { MT.as_ref().map(|m| m.rootq as f64).unwrap_or(0.0) } }
+#[no_mangle]
+pub extern "C" fn shield_set(k: i32) { eng().shield_k = k.clamp(0, 4); }
+#[no_mangle]
+pub extern "C" fn pairs_set(on: i32) { let e = eng(); e.pairs = on != 0; e.opp_setups.clear(); }
+#[no_mangle]
+pub extern "C" fn cand_set(frag: i32, mix: i32, prune: i32, root_all: i32) { let e = eng(); e.frag_on = frag != 0; e.root_mix = mix != 0; e.prune = prune; e.root_all = root_all; }
+#[no_mangle]
+pub extern "C" fn jail_set(k: i32, w: i32) { let e = eng(); e.jail_k = k.clamp(0, 4); e.jail_w = w; }

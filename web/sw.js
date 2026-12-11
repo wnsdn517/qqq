@@ -1,11 +1,11 @@
 // Offline support: every page is cached the first time it loads and served
 // from the cache when the network is gone. Online, the network always wins
 // (so new versions show up right away); a slow network falls back after 4 s.
-const CACHE = 'qqq-v178';
+const CACHE = 'qqq-v179';
 // Everything a game needs offline, precached on install. tools/sw-files.test.mjs checks that every
 // file in web/ is listed here (add new pages, scripts and dictionaries).
 const GAMES = 'abalone amazons ataxx backgammon baghchal blackjack blocks bloom bluff boxes breakthrough checkers chess clobber connect6 daifugo davinci dodgem domineering fourrow ginrummy go gomoku halma hearts hex holdem janggi konane letters liar liars loa mancala marble mastermind mirrors morris oldmaid onecard pentago pente pig quarto quoridor reversi rings seabattle sevens shards stats-overview swordcards tablut tower traits utictac yacht yut'.split(' ');
-const ASSETS = 'amazons-ai.wasm.js reversi-ai.wasm.js ai-kit.js chat.js common.css ctable-ui.js ctable.js fx.js help.js i18n.js icon.svg inapp.js lobby.js manifest.webmanifest mpoker.js ol-pop.js onecard-online.js online.js quoridor-ai.wasm.js records.js stats.js'.split(' ');
+const ASSETS = 'amazons-ai.wasm.js reversi-ai.wasm.js ai-kit.js chat.js common.css ctable-ui.js ctable.js fx.js help.js i18n.js icon.svg inapp.js lobby.js manifest.webmanifest mpoker.js ol-pop.js onecard-online.js online.js quoridor-ai.wasm.js quoridor-nn.js records.js stats.js'.split(' ');
 // dictionaries <name>.<lang>.json; ko is the source text, en the fallback of every other language (always cached);
 // another language's set is cached when a page asks for it (i18n.js, message {lang})
 const DICTS = 'connect6 abalone amazons ataxx backgammon baghchal blackjack blocks bloom bluff boxes breakthrough checkers chess clobber daifugo davinci dodgem domineering fourrow ginrummy go gomoku halma hearts hex holdem index janggi konane letters liar liars loa mancala marble mastermind mirrors morris oldmaid onecard pentago pente pig quarto quoridor reversi rings seabattle sevens shards stats-overview swordcards tablut tower traits utictac yacht yut'.split(' ');
