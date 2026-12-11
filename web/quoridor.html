@@ -265,7 +265,7 @@ body.recording #status { order: 2; }
 
 <script src="../help.js"></script>
 <script src="../online.js"></script>
-<script src="../quoridor-nn.js"></script>
+<script src="../quoridor-cnn.js"></script>
 <script>
 (() => {
   "use strict";
@@ -1512,6 +1512,8 @@ body.recording #status { order: 2; }
   const SEARCH = {wallTable:WALLS_IN_HAND, lmr:true, traps:true};
   // the learned net for the strongest level (web/quoridor-nn.js); null = not loaded, then the alpha-beta hard
   const NN = window.QUORIDOR_NN || null;
+  // the convolutional net (web/quoridor-cnn.js), trained by self-play: hard and the eval panel use it when loaded
+  const CNN = window.QUORIDOR_CNN || null;
   // normal keeps its table between moves too (reuses the last move's reading), but does not ponder
   const AI_LEVELS = { easy:{time:250, depth:2}, normal:{time:600, depth:6, opts:{...SEARCH, keepTT:true}},
     // hard thinks on the player's time too (keepTT + ponder): 1.5 s with pondering beat 3 s without
@@ -1520,7 +1522,9 @@ body.recording #status { order: 2; }
     // (no ponder or pool: those search the alpha-beta only). Without the net, the alpha-beta hard below.
     // abAt 12: once both sides hold 12 walls or fewer in all, the alpha-beta (hand evaluation) takes over the
     // race, which it reads exactly; 14W-4L against the alpha-beta hard alone at 3.5 s (abAt 8: 13W-6L)
-    hard: NN ? {time:3500, depth:30, opts:{...SEARCH, even:true, keepTT:true, nn:NN, mcts:{nodes:0, abAt:12}}}
+    // with the CNN: pure PUCT MCTS on it, 3.5 s; 28W-0L-2D against the alpha-beta hard at 3.5 s
+    hard: CNN ? {time:3500, depth:30, opts:{...SEARCH, even:true, keepTT:true, cnn:CNN, mcts:{nodes:0}}}
+      : NN ? {time:3500, depth:30, opts:{...SEARCH, even:true, keepTT:true, nn:NN, mcts:{nodes:0, abAt:12}}}
       : {time:3500, depth:30, ponder:true, parallel:true, opts:{...SEARCH, even:true, keepTT:true}} };
   // how long hard keeps reading while the player thinks (stopped when the tab is hidden)
   const PONDER_MS = 180000;
@@ -2437,18 +2441,21 @@ body.recording #status { order: 2; }
   }
 
   // ---------- 형세 · 승률: the net's view of the board on screen ----------
-  // The net's value v in [-1,1] is for the side to move. 1P (seat 0, the first player)
-  // gets its win chance from that: v for seat 0, -v for seat 1, then (v+1)/2.
+  // v in [-1,1] is for the side to move: the root value of a short MCTS on the net (the raw net
+  // value swings with whose turn it is). 1P (seat 0) gets its win chance from that: v for seat 0, -v for seat 1, then (v+1)/2.
   // lastQ: the MCTS root value of the position the AI searched last, from its side;
   // used while that position is still the one on the board.
-  const netCache = new Map();
+  const netCache = new Map(), EVAL_NODES = 150;
   let lastQ = null;
   function netValue(s){
-    if(!NN || !AI.wasmReady()) return null;
+    if(!(CNN || NN) || !AI.wasmReady()) return null;
     const key = AI.positionKey(s);
     if(netCache.has(key)) return netCache.get(key);
-    const r = AI.aiChooseMove(cloneState(s), 0, 1, [], {nn: NN, nnDebug: true});
-    const v = r && Number.isFinite(r.v) ? Math.max(-1, Math.min(1, r.v)) : null;
+    AI.aiChooseMove(cloneState(s), 1000, 30, [], CNN ? {cnn: CNN, mcts: {nodes: 24}} : {nn: NN, mcts: {nodes: EVAL_NODES}});
+    const ls = AI.lastSearch || {};
+    // a settled race comes back from the alpha-beta: its score's sign
+    const q = Number.isFinite(ls.q) ? ls.q : ls.score ? Math.sign(ls.score) : null;
+    const v = q === null ? null : Math.max(-1, Math.min(1, q));
     if(netCache.size > 4000) netCache.clear();
     netCache.set(key, v);
     return v;
@@ -2481,7 +2488,9 @@ body.recording #status { order: 2; }
     if(k < series.codes.length || series.p.length !== k + 1){ series.codes = series.codes.slice(0, k); series.p = series.p.slice(0, k + 1); }
     let s = stateAfter(list, series.p.length - 1 < 0 ? 0 : series.p.length - 1).state;
     if(!series.p.length){ const v = netValue(s); series.p.push(v === null ? 0.5 : (s.turn === 0 ? (v + 1) / 2 : 1 - (v + 1) / 2)); }
-    for(let i = series.codes.length; i < list.length; i++){
+    const stop = Math.min(list.length, series.codes.length + (CNN ? 4 : 12));
+    if(stop < list.length) setTimeout(queueEval, 0);   // a long record fills in over a few frames
+    for(let i = series.codes.length; i < stop; i++){
       const mv = decodeMove(list[i]); if(!mv) break;
       applyMove(s, mv); series.codes.push(list[i]);
       const w = winner(s); let p1;
@@ -2493,7 +2502,7 @@ body.recording #status { order: 2; }
   }
   function renderGraph(){
     const g = $('winGraph'); if(!g) return;
-    const p = winSeries(), n = p.length - 1, at = view ? view.n : n;
+    const p = winSeries(), n = p.length - 1, at = Math.min(n, view ? view.n : n);
     const X = i => n ? i * 300 / n : 0, Y = q => 2 + (1 - q) * 60;
     const pts = p.map((q, i) => `${X(i).toFixed(1)},${Y(q).toFixed(1)}`).join(' ');
     g.innerHTML = `<line class="mid" x1="0" y1="32" x2="300" y2="32"/>`
@@ -2509,7 +2518,7 @@ body.recording #status { order: 2; }
   });
   function renderEval(){
     const panel = $('evalPanel');
-    const e = NN && AI.wasmReady() ? evalNow() : null;
+    const e = (CNN || NN) && AI.wasmReady() ? evalNow() : null;
     panel.hidden = !e;
     if(!e) return;
     const pct1 = Math.round(e.p1 * 100), pct2 = 100 - pct1;

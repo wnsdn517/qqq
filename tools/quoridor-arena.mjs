@@ -84,6 +84,7 @@ async function playGame(g, scale, newLevel, file, newOpts) {
   const E = loadQuoridor(file);
   // NN=weights.json: the new side evaluates with that learned net (JS search); NNK scales its output
   if (process.env.NN) newOpts = { ...newOpts, nn: { ...JSON.parse(readFileSync(process.env.NN, 'utf8')), k: +(process.env.NNK || 40), add: process.env.NNADD === '1', late: +(process.env.NNLATE || 0) } };
+  if (process.env.CNN) newOpts = { ...newOpts, cnn: JSON.parse(readFileSync(process.env.CNN, 'utf8')) };   // convolutional net (with MCTS)
   if (process.env.JAIL) newOpts = { ...newOpts, jail: JSON.parse(process.env.JAIL) };
   if (process.env.MCTS) newOpts = { ...newOpts, mcts: JSON.parse(process.env.MCTS) };
   if (process.env.POL) newOpts = { ...newOpts, pol: JSON.parse(process.env.POL) };

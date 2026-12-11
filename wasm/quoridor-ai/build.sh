@@ -4,7 +4,7 @@
 # Needs: rustup target add wasm32-unknown-unknown
 set -e
 cd "$(dirname "$0")"
-cargo build --release --target wasm32-unknown-unknown
+cargo build --release --target wasm32-unknown-unknown --lib
 WASM=target/wasm32-unknown-unknown/release/quoridor_ai.wasm
 if command -v wasm-opt >/dev/null; then wasm-opt -O3 "$WASM" -o "$WASM.opt" && WASM="$WASM.opt"; fi
 {
