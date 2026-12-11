@@ -19,10 +19,14 @@ const POS: i32 = 1_000_000_000;
 const DSTEP: [i32; 4] = [9, -9, 1, -1]; // down, up, right, left
 const MAXPLY: usize = 128;
 
+#[cfg(target_arch = "wasm32")]
 #[link(wasm_import_module = "env")]
 extern "C" {
     fn now() -> f64;
 }
+// native builds (the self-play driver, src/bin/selfplay.rs): wall-clock milliseconds
+#[cfg(not(target_arch = "wasm32"))]
+unsafe fn now() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0) }
 
 // distance-field buffers (two per ply, plus the root plan buffers); accessed through raw pointers only
 static mut FIELDS: [[i16; NCELL]; 2 * MAXPLY + 4] = [[0; NCELL]; 2 * MAXPLY + 4];
@@ -1385,6 +1389,12 @@ impl Eng {
         // settled races only with a margin: at equal distances (or one apart) a jump can flip them
         if self.w[op] == 0 && d_me < d_op { m.t[ni].term = 1; return 1.0; }
         if self.w[pl] == 0 && d_op < d_me - 1 { m.t[ni].term = -1; return -1.0; }
+        // no walls left on either side and the race is close: solve it exactly (pawn moves and jumps only)
+        if self.w[0] == 0 && self.w[1] == 0 {
+            let win = self.race_win(d_me + d_op + 2);
+            m.t[ni].term = if win { 1 } else { -1 };
+            return if win { 1.0 } else { -1.0 };
+        }
         // policy logit of a step (mover-frame cell) or a wall (o, mover-frame row, column)
         let use_cnn = cnn_on();
         let (v, buf) = if use_cnn { (self.cnn_eval(), [0i32; 512]) } else { let b = self.nn_act(pl, d_me, d_op); let h1 = self.nn_dims.1; (self.nn_value(&b[..h1]), b) };
@@ -1544,6 +1554,78 @@ fn conv3k<const K: usize>(inp: &[f32], cin: usize, out: &mut [f32], w: &[f32], b
         }
     }
 }
+// native (self-play): the same loop on fixed-size arrays, which the compiler vectorizes (AVX2 with target-cpu=native)
+// native x86-64 (self-play on the VM): AVX2/FMA, NV vectors of 8 output channels, PX pixels per weight load
+#[cfg(target_arch = "x86_64")]
+unsafe fn conv_avx<const NV: usize, const PX: usize>(inp: &[f32], cin: usize, out: &mut [f32], w: &[f32], bias: &[f32], res: Option<&[f32]>) {
+    let mut i0 = 0;
+    while i0 < 81 {
+        if i0 + PX <= 81 { conv_blk::<NV, PX>(inp, cin, out, w, bias, res, i0); i0 += PX; }
+        else { conv_blk::<NV, 1>(inp, cin, out, w, bias, res, i0); i0 += 1; }
+    }
+}
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+unsafe fn conv_blk<const NV: usize, const PX: usize>(inp: &[f32], cin: usize, out: &mut [f32], w: &[f32], bias: &[f32], res: Option<&[f32]>, i0: usize) {
+    use std::arch::x86_64::*;
+    let n = NV * 8;
+    let (ip, wp, bp) = (inp.as_ptr(), w.as_ptr(), bias.as_ptr());
+    let mut acc = [[_mm256_setzero_ps(); NV]; PX];
+    let mut pp = [0usize; PX];
+    for p in 0..PX { pp[p] = ((i0 + p) / 9 + 1) * 11 + (i0 + p) % 9 + 1; for v in 0..NV { acc[p][v] = _mm256_loadu_ps(bp.add(v * 8)); } }
+    for tap in 0..9 {
+        let off = (tap / 3) * 11 + tap % 3;
+        let wt = wp.add(tap * cin * n);
+        let mut src = [ip; PX];
+        for p in 0..PX { src[p] = ip.add((pp[p] + off - 12) * cin); }
+        for ci in 0..cin {
+            let wr = wt.add(ci * n);
+            let mut xb = [_mm256_setzero_ps(); PX];
+            for p in 0..PX { xb[p] = _mm256_broadcast_ss(&*src[p].add(ci)); }
+            for v in 0..NV {
+                let wv = _mm256_loadu_ps(wr.add(v * 8));
+                for p in 0..PX { acc[p][v] = _mm256_fmadd_ps(xb[p], wv, acc[p][v]); }
+            }
+        }
+    }
+    let z = _mm256_setzero_ps();
+    let op = out.as_mut_ptr();
+    for p in 0..PX {
+        let po = pp[p] * n;
+        for v in 0..NV {
+            let mut a = acc[p][v];
+            if let Some(r) = res { a = _mm256_add_ps(a, _mm256_loadu_ps(r.as_ptr().add(po + v * 8))); }
+            _mm256_storeu_ps(op.add(po + v * 8), _mm256_max_ps(a, z));
+        }
+    }
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn conv3n<const N: usize>(inp: &[f32], cin: usize, out: &mut [f32], w: &[f32], bias: &[f32], res: Option<&[f32]>) {
+    // three output pixels of a row at once, so each weight row is loaded once for three pixels
+    for y in 1..10 {
+        for x0 in (1..10).step_by(3) {
+            let mut acc = [[0f32; N]; 3];
+            for p in 0..3 { acc[p].copy_from_slice(&bias[..N]); }
+            for tap in 0..9 {
+                let base = ((y + tap / 3 - 1) * 11 + x0 + tap % 3 - 1) * cin;
+                let wt = &w[tap * cin * N..(tap + 1) * cin * N];
+                for ci in 0..cin {
+                    let row: &[f32; N] = wt[ci * N..(ci + 1) * N].try_into().unwrap();
+                    let (x1, x2, x3) = (inp[base + ci], inp[base + cin + ci], inp[base + 2 * cin + ci]);
+                    for k in 0..N { acc[0][k] += x1 * row[k]; acc[1][k] += x2 * row[k]; acc[2][k] += x3 * row[k]; }
+                }
+            }
+            for p in 0..3 {
+                let po = (y * 11 + x0 + p) * N;
+                let o: &mut [f32; N] = (&mut out[po..po + N]).try_into().unwrap();
+                match res {
+                    Some(r) => { let rr: &[f32; N] = r[po..po + N].try_into().unwrap(); for k in 0..N { o[k] = (acc[p][k] + rr[k]).max(0.0); } }
+                    None => { for k in 0..N { o[k] = acc[p][k].max(0.0); } }
+                }
+            }
+        }
+    }
+}
 fn conv3(inp: &[f32], cin: usize, out: &mut [f32], cout: usize, w: &[f32], bias: &[f32], res: Option<&[f32]>) {
     #[cfg(target_arch = "wasm32")]
     match cout {
@@ -1552,7 +1634,27 @@ fn conv3(inp: &[f32], cin: usize, out: &mut [f32], cout: usize, w: &[f32], bias:
         48 => return conv3k::<12>(inp, cin, out, w, bias, res), 64 => return conv3k::<16>(inp, cin, out, w, bias, res),
         _ => {}
     }
-    let mut accb = [0f32; 64];
+    #[cfg(target_arch = "x86_64")]
+    if cout % 8 == 0 && std::is_x86_feature_detected!("fma") && std::is_x86_feature_detected!("avx2") {
+        unsafe {
+            match cout {
+                16 => return conv_avx::<2, 4>(inp, cin, out, w, bias, res), 24 => return conv_avx::<3, 3>(inp, cin, out, w, bias, res),
+                32 => return conv_avx::<4, 3>(inp, cin, out, w, bias, res), 48 => return conv_avx::<6, 2>(inp, cin, out, w, bias, res),
+                64 => return conv_avx::<8, 1>(inp, cin, out, w, bias, res), 96 => return conv_avx::<12, 1>(inp, cin, out, w, bias, res),
+                128 => return conv_avx::<16, 1>(inp, cin, out, w, bias, res),
+                _ => {}
+            }
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    match cout {
+        16 => return conv3n::<16>(inp, cin, out, w, bias, res), 24 => return conv3n::<24>(inp, cin, out, w, bias, res),
+        32 => return conv3n::<32>(inp, cin, out, w, bias, res), 48 => return conv3n::<48>(inp, cin, out, w, bias, res),
+        64 => return conv3n::<64>(inp, cin, out, w, bias, res), 96 => return conv3n::<96>(inp, cin, out, w, bias, res),
+        128 => return conv3n::<128>(inp, cin, out, w, bias, res),
+        _ => {}
+    }
+    let mut accb = [0f32; 128];
     for y in 1..10 {
         for x in 1..10 {
             let acc = &mut accb[..cout];
@@ -1642,10 +1744,38 @@ impl Eng {
         z.tanh()
     }
 }
+// exact pawn race (no walls in hand on either side): does the side to move win? depth = plies to look at
+static mut RACE_MEMO: Option<HashMap<(i32, i32, usize, i32, u64), bool>> = None;
+impl Eng {
+    fn race_win(&mut self, depth: i32) -> bool {
+        let pl = self.turn;
+        if depth <= 0 { return self.dist_to(pl) <= self.dist_to(1 - pl); }
+        let key = (self.p[0], self.p[1], pl, depth, self.k1 as u32 as u64 ^ ((self.k2 as u32 as u64) << 32));
+        let memo = unsafe { (*core::ptr::addr_of_mut!(RACE_MEMO)).get_or_insert_with(HashMap::new) };
+        if let Some(&r) = memo.get(&key) { return r; }
+        if memo.len() > 400_000 { memo.clear(); }
+        let goal = if pl == 0 { 8 } else { 0 };
+        let mv = self.pawn_moves(pl);
+        let mut win = mv.s().iter().any(|&c| c / 9 == goal);
+        if !win {
+            for &c in mv.s() {
+                let from = self.do_move(c);
+                let r = !self.race_win(depth - 1);
+                self.undo_move(c, from);
+                if r { win = true; break; }
+            }
+        }
+        unsafe { (*core::ptr::addr_of_mut!(RACE_MEMO)).as_mut().unwrap().insert(key, win); }
+        win
+    }
+}
+/// debug: race_win on the set_state position (walls in hand ignored), looking depth plies ahead
+#[no_mangle]
+pub extern "C" fn race_debug(depth: i32) -> i32 { let e = eng(); e.race_win(depth) as i32 }
 /// room for a convolutional net's weights (c channels, b residual blocks, vh value units); JS fills it, then cnn_use(1)
 #[no_mangle]
 pub extern "C" fn cnn_alloc(c: i32, b: i32, vh: i32) -> *mut f32 {
-    let (c, b, vh) = ((c as usize).clamp(1, 64), b.max(0) as usize, (vh as usize).clamp(1, 256));
+    let (c, b, vh) = ((c as usize).clamp(1, 128), b.max(0) as usize, (vh as usize).clamp(1, 256));
     *cnn() = Some(Cnn { c, b, vh, w: vec![0.0; cnn_len(c, b, vh)], on: false, x: vec![0.0; 121 * CIN], a: vec![0.0; 121 * c], t: vec![0.0; 121 * c], u: vec![0.0; 121 * c], lg: [0.0; 243] });
     cnn().as_mut().unwrap().w.as_mut_ptr()
 }
