@@ -1827,7 +1827,18 @@ body.recording #status { order: 2; }
   // Touch: a previewed wall can be dragged. It moves with the finger's
   // motion (not under it), so it stays visible, and snaps to grooves; an
   // illegal spot turns it red and can't be placed.
-  let pendingGhostEl = null, drag = null, swallowClick = false;
+  let pendingGhostEl = null, pendingLabelEl = null, drag = null, swallowClick = false;
+  // the 설치 label on the previewed wall: 설치, 떼면 설치 while charged, or the reason it cannot go there
+  function placeWallLabel(w){
+    if(!pendingLabelEl || !w) return;
+    const R = ghostRectFor(w.r, w.c, w.o), cx = R.x + R.width/2, cy = R.y + R.height/2;
+    const txt = w.bad ? '여긴 안 돼요' : charged ? '떼면 설치' : '설치';
+    const bg = pendingLabelEl.querySelector('rect'), tx = pendingLabelEl.querySelector('text');
+    const pw = txt.length * 17 + 22;
+    tx.textContent = txt; tx.setAttribute('x', cx); tx.setAttribute('y', cy + 1);
+    bg.setAttribute('x', cx - pw/2); bg.setAttribute('y', cy - 13); bg.setAttribute('width', pw);
+    bg.style.fill = w.bad ? '#e0475b' : charged ? '#16a34a' : 'var(--ink)';
+  }
   const crossing = i => OFF + i*STEP + CELL + GAP/2;           // centre of groove crossing i
   // Touch: while a finger is down, a bubble above it names what lifting it will do, and the target is outlined.
   let tip = null, tipShape = null, loupe = null, lsvg = null;
@@ -1874,7 +1885,16 @@ body.recording #status { order: 2; }
   function startCharge(e){
     clearTimeout(chargeTimer); charged = false; chargeX = e.clientX; chargeY = e.clientY;
     if(loupe){ loupe.classList.remove('charging', 'ready'); void loupe.offsetWidth; loupe.classList.add('charging'); }
-    chargeTimer = setTimeout(() => { charged = true; if(loupe){ loupe.classList.remove('charging'); loupe.classList.add('ready'); } if(lastEv) tipShow(lastEv); }, CHARGE_MS);
+    chargeTimer = setTimeout(() => {
+      charged = true; if(loupe){ loupe.classList.remove('charging'); loupe.classList.add('ready'); }
+      // charged on a groove with no wall aimed yet: aim it now, so the 설치 label appears on that wall
+      if(lastEv && !view && !gameOver && !asking && !isSetup()){
+        const t = classifyTouch(svgPoint(lastEv), true);
+        if(t && t.kind === 'wall' && !pendingWall){ pendingWall = {r:t.r, c:t.c, o:t.o, bad:!t.legal}; pendingMove = null; refreshAll(); }
+        else placeWallLabel(pendingWall);
+      } else placeWallLabel(pendingWall);
+      if(lastEv) tipShow(lastEv);
+    }, CHARGE_MS);
   }
   svg.addEventListener('pointerdown', (e) => {
     lastPointerType = e.pointerType || 'mouse';
@@ -1923,6 +1943,7 @@ body.recording #status { order: 2; }
     const bad = !legalWallSet.has(wallKey(r, c, o));
     pendingWall = {r, c, o, bad};
     if(pendingGhostEl){ const R = ghostRectFor(r, c, o); for(const k in R) pendingGhostEl.setAttribute(k, R[k]); pendingGhostEl.classList.toggle('illegal', bad); }
+    placeWallLabel(pendingWall);
     if(navigator.vibrate) try { navigator.vibrate(6); } catch {}
     updateStatus();
   });
@@ -2155,8 +2176,13 @@ body.recording #status { order: 2; }
     }
 
     // a previewed wall shows on the opponent's turn too (it is only placed on mine)
-    pendingGhostEl = null;
-    if(pendingWall && !view && !gameOver && !isSetup()){ const g = svgEl('rect', {...ghostRectFor(pendingWall.r, pendingWall.c, pendingWall.o), rx:3, class:'wall-ghost pending' + (pendingWall.bad ? ' illegal' : '')}); g.style.setProperty('--seat', seatColor(mySeat)); g.style.animationDelay = `-${Math.round(performance.now() % 2000)}ms`; layer.appendChild(g); pendingGhostEl = g; }
+    pendingGhostEl = null; pendingLabelEl = null;
+    if(pendingWall && !view && !gameOver && !isSetup()){ const g = svgEl('rect', {...ghostRectFor(pendingWall.r, pendingWall.c, pendingWall.o), rx:3, class:'wall-ghost pending' + (pendingWall.bad ? ' illegal' : '')}); g.style.setProperty('--seat', seatColor(mySeat)); g.style.animationDelay = `-${Math.round(performance.now() % 2000)}ms`; layer.appendChild(g); pendingGhostEl = g;
+      // the 설치 label sits on the wall itself (no pointer events, so taps still reach the board)
+      pendingLabelEl = svgEl('g', {class:'wall-label', 'pointer-events':'none'});
+      pendingLabelEl.appendChild(svgEl('rect', {rx:13, ry:13, height:26}));
+      pendingLabelEl.appendChild(svgEl('text', {'text-anchor':'middle', 'dominant-baseline':'central', fill:'#fff', 'font-size':17, 'font-weight':800}));
+      layer.appendChild(pendingLabelEl); placeWallLabel(pendingWall); }
     // while a wall is previewed the board takes the finger (drag to move it) instead of scrolling
     svg.style.touchAction = pendingWall ? 'none' : '';
 
