@@ -34,6 +34,11 @@
 #winR { flex: 1; }
 .eval .winlab { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
 #winVerdict { font-weight: 600; color: var(--dim); min-width: 0; text-align: center; }
+.eval .wingraph { display: block; width: 100%; height: 64px; margin: 8px 0 2px; border-radius: 6px; background: color-mix(in srgb, var(--p2) 10%, transparent); cursor: pointer; touch-action: manipulation; }
+.eval .wingraph .mid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.eval .wingraph .area { fill: color-mix(in srgb, var(--p1) 28%, transparent); }
+.eval .wingraph .ln { fill: none; stroke: var(--p1); stroke-width: 1.8; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.eval .wingraph .now { stroke: var(--ink); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
 .eval .evalrows { margin: 8px 0 0; font-size: 13px; display: grid; gap: 4px; }
 .eval .evalrows > div { display: flex; justify-content: space-between; gap: 8px; }
 .eval .evalrows dt { display: flex; align-items: center; gap: 6px; color: var(--dim); margin: 0; }
@@ -227,6 +232,7 @@ body.recording #status { order: 2; }
       <div class="panel-head"><h3>형세 · 승률</h3><span class="moves-count" id="evalSrc"></span></div>
       <div class="winbar" role="img" aria-label="1P 승률과 2P 승률"><i id="winL"></i><i id="winR"></i></div>
       <div class="winlab"><span id="winLab1">1P 50%</span><span id="winVerdict"></span><span id="winLab2">50% 2P</span></div>
+      <svg class="wingraph" id="winGraph" viewBox="0 0 300 64" preserveAspectRatio="none" role="img" aria-label="수마다 1P 승률 변화 (누르면 그 수로)"></svg>
       <dl class="evalrows">
         <div><dt><span class="sw p1" aria-hidden="true"></span>1P 선공</dt><dd id="ev0"></dd></div>
         <div><dt><span class="sw p2" aria-hidden="true"></span>2P 후공</dt><dd id="ev1"></dd></div>
@@ -1742,12 +1748,17 @@ body.recording #status { order: 2; }
   //    nearest groove, its centre is ignored;
   //  - near a groove crossing, a clearly closer groove wins, otherwise the
   //    orientation that is legal (and, if both are, the stronger one) is chosen.
-  function classifyTouch(p){
+  // wallOnly (a held finger, under the magnifier): always the nearest groove's wall, never a move: moving is a tap
+  function classifyTouch(p, wallOnly){
     const size = BOARD*CELL + (BOARD-1)*GAP;
     const bx = p.x-OFF, by = p.y-OFF;
     if(bx < -8 || by < -8 || bx > size+8 || by > size+8) return null;
     const near = v => { const k = clamp(Math.round((v + GAP/2)/STEP), 1, WALL); return {k, d: Math.abs(v - (k*STEP - GAP/2))}; };
     const gx = near(bx), gy = near(by);
+    if(wallOnly){
+      if(gy.d <= GAP/2 + 2 && gx.d <= GAP/2 + 2) return pickAtCrossing(gy.k-1, gx.k-1);
+      return gy.d <= gx.d ? slotAt('H', gy.k-1, bx) : slotAt('V', gx.k-1, by);
+    }
     const col = clamp(Math.floor((bx + GAP/2)/STEP), 0, BOARD-1), row = clamp(Math.floor((by + GAP/2)/STEP), 0, BOARD-1);
     const moveTile = legalPawnMoves(state, mySeat).some(d => d.r===row && d.c===col);
     if(moveTile && gx.d > GAP/2 && gy.d > GAP/2) return {kind:'cell', r:row, c:col};
@@ -1814,7 +1825,7 @@ body.recording #status { order: 2; }
     const wrap = svg.parentElement;
     if(!tip){ tip = document.createElement('div'); tip.className = 'touch-tip'; wrap.appendChild(tip); }
     if(!tipShape){ tipShape = svgEl('rect', {rx:4, fill:'none', 'stroke-width':3, opacity:0, 'pointer-events':'none'}); svg.appendChild(tipShape); }
-    const p = svgPoint(e), t = pendingWall && drag ? {kind:'wall', ...pendingWall, legal: !pendingWall.bad, moving:true} : classifyTouch(p);
+    const p = svgPoint(e), t = pendingWall && drag ? {kind:'wall', ...pendingWall, legal: !pendingWall.bad, moving:true} : classifyTouch(p, true);
     let txt = '', ok = true;
     if(!t) { tipHide(); return; }
     if(t.kind==='cell'){ txt = '이동'; }
@@ -1854,7 +1865,9 @@ body.recording #status { order: 2; }
     if(!holdOn && Math.hypot(e.clientX - holdX, e.clientY - holdY) > 8) holdOn = true;
     if(holdOn) tipShow(e);
   }, true);
-  for(const ev of ['pointerup', 'pointercancel']) svg.addEventListener(ev, () => { clearTimeout(holdTimer); holdOn = false; }, true);
+  // heldAim: the touch that just ended was a hold (magnifier shown): its lift aims a wall, not a move
+  let heldAim = false;
+  for(const ev of ['pointerup', 'pointercancel']) svg.addEventListener(ev, () => { clearTimeout(holdTimer); heldAim = holdOn; holdOn = false; }, true);
   for(const ev of ['pointerup', 'pointercancel', 'pointerleave']) svg.addEventListener(ev, e => { if(e.pointerType!=='mouse') setTimeout(tipHide, 120); }, true);
   svg.addEventListener('pointerdown', (e) => {
     lastPointerType = e.pointerType || 'mouse';
@@ -1916,7 +1929,7 @@ body.recording #status { order: 2; }
       // the opponent is moving: a wall can still be aimed and previewed; it is placed only when the turn comes
       if(view || gameOver || asking || isSetup()) return;
       const p = svgPoint(e), touch = lastPointerType !== 'mouse';
-      const t = touch ? classifyTouch(p) : classify(p);
+      const t = touch ? classifyTouch(p, heldAim) : classify(p);
       // a second tap on the previewed wall does not place it yet
       if(pendingWall && (sameWall(t, pendingWall) || (inRect(p, ghostRectFor(pendingWall.r, pendingWall.c, pendingWall.o), 5) && !(t && t.kind==='cell')))) return setToast('차례가 오면 놓을 수 있어요');
       if(!t) return;
@@ -1929,7 +1942,7 @@ body.recording #status { order: 2; }
       setToast(''); return refreshAll();
     }
     const p = svgPoint(e), touch = lastPointerType !== 'mouse';
-    const t = touch ? classifyTouch(p) : classify(p);
+    const t = touch ? classifyTouch(p, heldAim) : classify(p);
     // touch: a second tap on the previewed wall confirms it — but a tap that
     // lands on a move tile is a move, even right next to the preview.
     if(pendingWall && (sameWall(t, pendingWall) || (inRect(p, ghostRectFor(pendingWall.r, pendingWall.c, pendingWall.o), 5) && !(t && t.kind==='cell')))){
@@ -2315,11 +2328,22 @@ body.recording #status { order: 2; }
     const ax = sx(crossing(pendingWall.c)), ay = sy(crossing(pendingWall.r));
     const pad = 6, gap = 10, w = wallOv.offsetWidth, h = wallOv.offsetHeight;
     wallOv.classList.toggle('wait', !isMyTurn());
-    // above the crossing, inside the board area; below it when there is no room above
-    const fitsAbove = ay - gap - h >= 0;
-    wallOv.classList.toggle('below', !fitsAbove);
-    wallOv.style.left = clamp(ax, w/2 + pad, WW - w/2 - pad) + 'px';
-    wallOv.style.top = (fitsAbove ? ay - gap : ay + gap) + 'px';
+    // beside the crossing, on a side that covers none of the tiles I can move to (nor my pawn): the buttons
+    // must not swallow a tap meant as a move. Tried above, below, left, right, then one step further out.
+    const toBox = (x1, y1, x2, y2) => ({l:Math.min(sx(x1), sx(x2)), r:Math.max(sx(x1), sx(x2)), t:Math.min(sy(y1), sy(y2)), b:Math.max(sy(y1), sy(y2))});
+    const avoid = [...legalPawnMoves(state, mySeat), state.pawns[mySeat]].map(d => toBox(cellX(d.c), cellY(d.r), cellX(d.c) + CELL, cellY(d.r) + CELL));
+    { const R = ghostRectFor(pendingWall.r, pendingWall.c, pendingWall.o); avoid.push(toBox(R.x, R.y, R.x + R.width, R.y + R.height)); }   // nor the wall it places
+    const hits = q => avoid.some(a => q.l < a.r && q.r > a.l && q.t < a.b && q.b > a.t);
+    const inside = q => q.l >= pad && q.r <= WW - pad && q.t >= 0 && q.b <= WH;
+    // candidate spots on a half-tile grid around the crossing, nearest first
+    const half = STEP * S / 2, spots = [];
+    for(let i = -6; i <= 6; i++) for(let j = -4; j <= 4; j++) spots.push({x:ax + j*half - w/2, y:ay + i*half - h/2, d:Math.hypot(j*half, i*half*1.3)});
+    spots.sort((a, b) => a.d - b.d);
+    const box = s => ({l:s.x, r:s.x + w, t:s.y, b:s.y + h});
+    const spot = spots.find(s => inside(box(s)) && !hits(box(s))) || spots.find(s => inside(box(s))) || spots[0];
+    wallOv.style.transform = 'none';
+    wallOv.style.left = clamp(spot.x, pad, WW - w - pad) + 'px';
+    wallOv.style.top = spot.y + 'px';
     // last resort: nudge back in from any viewport edge
     wallOv.style.translate = '';
     const q = wallOv.getBoundingClientRect();
@@ -2375,6 +2399,41 @@ body.recording #status { order: 2; }
     evalQueued = true;
     setTimeout(() => { evalQueued = false; renderEval(); }, 0);
   }
+  // 1P win chance after every move of the line on the board (the game, or the record being viewed), for the graph.
+  // Kept per line: a new move adds one point; another line (a replay, a new game) starts over.
+  let series = {codes: [], p: []};
+  function winSeries(){
+    const list = view ? view.codes : codes();
+    let k = 0; while(k < series.codes.length && k < list.length && series.codes[k] === list[k]) k++;
+    if(k < series.codes.length || series.p.length !== k + 1){ series.codes = series.codes.slice(0, k); series.p = series.p.slice(0, k + 1); }
+    let s = stateAfter(list, series.p.length - 1 < 0 ? 0 : series.p.length - 1).state;
+    if(!series.p.length){ const v = netValue(s); series.p.push(v === null ? 0.5 : (s.turn === 0 ? (v + 1) / 2 : 1 - (v + 1) / 2)); }
+    for(let i = series.codes.length; i < list.length; i++){
+      const mv = decodeMove(list[i]); if(!mv) break;
+      applyMove(s, mv); series.codes.push(list[i]);
+      const w = winner(s); let p1;
+      if(w !== null) p1 = w === 0 ? 1 : 0;
+      else { const v = netValue(s); p1 = v === null ? 0.5 : (s.turn === 0 ? (v + 1) / 2 : 1 - (v + 1) / 2); }
+      series.p.push(p1);
+    }
+    return series.p;
+  }
+  function renderGraph(){
+    const g = $('winGraph'); if(!g) return;
+    const p = winSeries(), n = p.length - 1, at = view ? view.n : n;
+    const X = i => n ? i * 300 / n : 0, Y = q => 2 + (1 - q) * 60;
+    const pts = p.map((q, i) => `${X(i).toFixed(1)},${Y(q).toFixed(1)}`).join(' ');
+    g.innerHTML = `<line class="mid" x1="0" y1="32" x2="300" y2="32"/>`
+      + (n ? `<polygon class="area" points="0,62 ${pts} 300,62"/><polyline class="ln" points="${pts}"/>` : '')
+      + (n ? `<line class="now" x1="${X(at).toFixed(1)}" y1="0" x2="${X(at).toFixed(1)}" y2="64"/>` : '');
+    g.dataset.n = n;
+  }
+  // a tap on the graph shows the position after that move (the history view)
+  document.getElementById('winGraph')?.addEventListener('click', e => {
+    const g = e.currentTarget, n = +g.dataset.n || 0; if(!n) return;
+    const r = g.getBoundingClientRect(), i = Math.round((e.clientX - r.left) / r.width * n);
+    showAt(Math.max(0, Math.min(n, i)));
+  });
   function renderEval(){
     const panel = $('evalPanel');
     const e = NN && AI.wasmReady() ? evalNow() : null;
@@ -2387,6 +2446,7 @@ body.recording #status { order: 2; }
     const verdict = winner(state) !== null ? '대국 종료' : Math.abs(e.p1 - 0.5) < 0.05 ? '팽팽함' : e.p1 > 0.5 ? '1P 유리' : '2P 유리';
     setLine($('winVerdict'), verdict);
     setLine($('evalSrc'), e.src === 'mcts' ? 'MCTS' : e.src === 'nn' ? '신경망' : '');
+    renderGraph();
     for(const c of [0, 1]){
       const d = winner(state) !== null ? null : shortestDist(state, c);
       setLine($('ev' + c), winner(state) !== null ? `벽 ${state.wallsLeft[c]}개` : `목표까지 ${d ?? '-'}칸 · 벽 ${state.wallsLeft[c]}개`);
@@ -2783,7 +2843,7 @@ body.recording #status { order: 2; }
         {k:'벽 놓기 (마우스)', v:': 칸 사이 홈에 마우스를 올리면 미리보기가 나오고, 클릭하면 바로 놓여요.'},
         {k:'벽 놓기 (터치)', v:': 칸 사이 홈을 탭하면 미리보기가 나와요. 끌어서 옮길 수 있고, 옆의 돌리기 버튼으로 가로·세로를 바꿔요. 설치 버튼이나 같은 자리를 다시 탭하면 놓여요. 빈 곳을 탭하면 취소돼요.'},
         {k:'상대 차례에 벽 미리 보기', v:': 상대가 두는 동안에도 홈을 탭해 벽을 미리 놓아 볼 수 있어요. 설치 버튼은 회색이다가 내 차례가 되면 초록색으로 바뀌고, 그때 눌러야 놓여요.'},
-        {k:'미리 보기 (터치)', v:': 손가락을 누르고 있으면 돋보기가 떠서, 손을 떼면 무엇을 하게 되는지 알려줘요.'},
+        {k:'미리 보기 (터치)', v:': 손가락을 누르고 있으면 돋보기가 떠서 벽을 겨눠요. 손을 떼면 그 벽이 미리 보여요. 말 이동은 짧게 탭하세요.'},
         {k:'수 기록 보기', v:': 수 기록에서 수를 누르면 그때의 판을 볼 수 있어요. 키보드 ← → 로 한 수씩, Home · End 로 처음과 끝으로 가요.'},
         {k:'무르기 · 새 게임', v:': 무르기는 한 수 되돌려요. 온라인 대국에서는 쓸 수 없어요.'},
         {k:'힌트', v:': AI가 고른 수를 보드에 표시해요.'},
