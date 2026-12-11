@@ -33,7 +33,11 @@
 #winL { width: 50%; background: var(--p1); }
 #winR { flex: 1; }
 .eval .winlab { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
-#winVerdict { font-weight: 600; color: var(--dim); min-width: 0; text-align: center; }
+#winVerdict { font-weight: 700; color: var(--ink); min-width: 0; text-align: center; padding: 2px 9px; border-radius: 999px; background: var(--surface-2); }
+.eval .winbar { position: relative; height: 14px; }
+.eval .winbar::after { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--ink); opacity: .55; }
+#winLab1, #winLab2 { font-size: 19px; font-weight: 800; letter-spacing: -.01em; }
+#winLab1 { color: var(--p1); } #winLab2 { color: var(--p2); }
 .eval .wingraph { display: block; width: 100%; height: 64px; margin: 8px 0 2px; border-radius: 6px; background: color-mix(in srgb, var(--p2) 10%, transparent); cursor: pointer; touch-action: manipulation; }
 .eval .wingraph .mid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
 .eval .wingraph .area { fill: color-mix(in srgb, var(--p1) 28%, transparent); }
@@ -172,13 +176,19 @@ body.recording #status { order: 2; }
 .loupe { position: absolute; z-index: 39; width: 76px; height: 76px; margin-left: -38px; border-radius: 20px; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .1s; border: 2px solid var(--ink); background: #0b1220; box-shadow: 0 6px 20px rgb(0 0 0 / .5); }
 .loupe svg { width: 100%; height: 100%; display: block; }
 .loupe::after { content: ''; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; border-radius: 50%; border: 1.5px solid #ffe08a; box-sizing: border-box; }
+/* charge: a bar along the loupe's bottom fills while the finger holds still; full = ready, lifting installs */
+.loupe::before { content: ''; position: absolute; left: 0; bottom: 0; height: 6px; width: 0; background: #ffe08a; z-index: 1; }
+.loupe.charging::before { animation: chargeFill .7s linear forwards; }
+.loupe.ready { border-color: #ffe08a; box-shadow: 0 0 0 3px rgb(255 224 138 / .45), 0 6px 20px rgb(0 0 0 / .5); }
+.loupe.ready::before { width: 100%; background: #16a34a; }
+@keyframes chargeFill { from { width: 0; } to { width: 100%; } }
 .touch-tip.bad { background: var(--p2); color: #fff; }
 .board-wrap { position: relative; }
 /* two on one device: the question goes to the player across the table, upside down for them */
 .status.foe { order: -1; transform: rotate(180deg); }
 .status.float.foe { order: 0; bottom: auto; top: 14px; transform: translateX(-50%) rotate(180deg); }
 /* plain status messages: small, see-through, tap to hide */
-.status.plain { padding: 5px 12px; min-height: 0; font-size: 13px; border-radius: 14px; cursor: pointer; opacity: .82; background: color-mix(in srgb, var(--surface) 42%, transparent); box-shadow: none; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); border-color: transparent; }
+.status.plain { padding: 6px 14px; min-height: 0; font-size: 13px; border-radius: 14px; cursor: pointer; opacity: 1; background: var(--surface); box-shadow: 0 2px 10px rgb(0 0 0 / .18); border-color: transparent; }
 .status.gone { display: none; }
 /* an empty status card (nothing to press) takes no room under the board, and an empty seat line none either */
 .status.dock.quiet { display: none; }
@@ -1170,6 +1180,7 @@ body.recording #status { order: 2; }
         if(opts.cnnDebug){ const v=W.cnn_debug(); return {v, logits:Array.from(wio().subarray(0,243))}; }
       } else if(W.cnn_use) W.cnn_use(0);
       // opts.pol: walls come from the net's policy head ({root, inner} = how many; true = 24/8)
+      if(opts.raceDebug && W.race_debug) return W.race_debug(opts.raceDebug);
       if(opts.nnDebug && W.nn_debug){ const v=W.nn_debug(); return {v, logits:Array.from(wio().subarray(0,209))}; }
       if(opts.pol && opts.nn && opts.nn!==true){ const P=opts.pol===true ? {} : opts.pol; W.nn_pol(1, P.root||24, P.inner??8); } else W.nn_pol(0, 24, 8);
       if(W.jail_set) W.jail_set(opts.jail?.k|0, opts.jail?.w|0); if(W.shield_set) W.shield_set(opts.shield|0); if(W.pairs_set) W.pairs_set(opts.pairs?1:0); if(W.cand_set) W.cand_set(opts.frag?1:0, opts.rootMix?1:0, opts.prune|0, opts.rootAll|0);
@@ -1579,7 +1590,8 @@ body.recording #status { order: 2; }
   // Short message in the status line (cleared after a while).
   function setToast(msg){
     clearTimeout(toastTimer); toast = msg || '';
-    if(msg) toastTimer = setTimeout(() => { toast = ''; updateStatus(); }, 2600);
+    // stays long enough to read: a base time plus a little per character
+    if(msg) toastTimer = setTimeout(() => { toast = ''; updateStatus(); }, Math.min(7000, 2200 + msg.length * 110));
     updateStatus();
   }
   function shortestDist(s, player){
@@ -1833,6 +1845,7 @@ body.recording #status { order: 2; }
     else if(state.wallsLeft[mySeat] <= 0){ txt = '남은 벽이 없어요'; ok = false; }
     else if(!t.legal){ txt = '여긴 벽을 못 놓아요'; ok = false; }
     else txt = (t.o==='H' ? '가로 벽' : '세로 벽');
+    if(charged && !t.moving && t.kind==='wall') txt += ' · 떼면 설치';
     const R = t.kind==='cell' ? {x:cellX(t.c), y:cellY(t.r), width:CELL, height:CELL} : ghostRectFor(t.r, t.c, t.o);
     for(const k in R) tipShape.setAttribute(k, R[k]);
     tipShape.setAttribute('stroke', ok ? '#ffe08a' : '#ff5d7a'); tipShape.setAttribute('opacity', '0.95');
@@ -1855,21 +1868,40 @@ body.recording #status { order: 2; }
   }
   // the magnifier and label show only while the finger is held (0.2s) or sliding; a quick tap just aims
   let holdOn = false, holdTimer = 0, holdX = 0, holdY = 0, lastEv = null;
+  // charge: a hold that stays still long enough arms the aimed wall; lifting it then installs the wall
+  const CHARGE_MS = 700;
+  let charged = false, heldCharged = false, chargeTimer = 0, chargeX = 0, chargeY = 0;
+  function startCharge(e){
+    clearTimeout(chargeTimer); charged = false; chargeX = e.clientX; chargeY = e.clientY;
+    if(loupe){ loupe.classList.remove('charging', 'ready'); void loupe.offsetWidth; loupe.classList.add('charging'); }
+    chargeTimer = setTimeout(() => { charged = true; if(loupe){ loupe.classList.remove('charging'); loupe.classList.add('ready'); } if(lastEv) tipShow(lastEv); }, CHARGE_MS);
+  }
   svg.addEventListener('pointerdown', (e) => {
     lastPointerType = e.pointerType || 'mouse';
     if(e.pointerType === 'mouse') return;
     holdOn = false; holdX = e.clientX; holdY = e.clientY; lastEv = e;
-    clearTimeout(holdTimer); holdTimer = setTimeout(() => { holdOn = true; if(lastEv) tipShow(lastEv); }, 200);
+    clearTimeout(holdTimer); holdTimer = setTimeout(() => { holdOn = true; if(lastEv) tipShow(lastEv); startCharge(lastEv); }, 200);
   }, true);
   svg.addEventListener('pointermove', (e) => {
     if(e.pointerType === 'mouse' || !e.buttons) return;
     lastEv = e;
     if(!holdOn && Math.hypot(e.clientX - holdX, e.clientY - holdY) > 8) holdOn = true;
-    if(holdOn) tipShow(e);
+    if(holdOn){
+      // moving the finger re-aims, so the charge starts over from where it stopped
+      if(Math.hypot(e.clientX - chargeX, e.clientY - chargeY) > 6) startCharge(e);
+      tipShow(e);
+    }
   }, true);
   // heldAim: the touch that just ended was a hold (magnifier shown): its lift aims a wall, not a move
+  // heldCharged: that hold was charged, so this lift installs the aimed wall
   let heldAim = false;
-  for(const ev of ['pointerup', 'pointercancel']) svg.addEventListener(ev, () => { clearTimeout(holdTimer); heldAim = holdOn; holdOn = false; }, true);
+  for(const ev of ['pointerup', 'pointercancel']) svg.addEventListener(ev, (e) => {
+    clearTimeout(holdTimer); clearTimeout(chargeTimer);
+    heldAim = holdOn;
+    heldCharged = ev === 'pointerup' && holdOn && charged;
+    holdOn = false; charged = false;
+    if(loupe) loupe.classList.remove('charging', 'ready');
+  }, true);
   for(const ev of ['pointerup', 'pointercancel', 'pointerleave']) svg.addEventListener(ev, e => { if(e.pointerType!=='mouse') setTimeout(tipHide, 120); }, true);
   svg.addEventListener('pointerdown', (e) => {
     lastPointerType = e.pointerType || 'mouse';
@@ -1917,6 +1949,19 @@ body.recording #status { order: 2; }
   svg.addEventListener('pointerup', (e) => {
     if(e.pointerType === 'mouse') return;
     setTimeout(() => { swallowClick = false; }, 60);          // a wall drag leaves no click behind: do not eat the next tap
+    if(heldCharged){
+      // a charged hold: lifting installs the wall under the finger (or the one being dragged)
+      heldCharged = false; suppressClick = true; setTimeout(() => { suppressClick = false; }, 450);
+      tipHide();
+      const t = classifyTouch(svgPoint(e), true);
+      const w = t && t.kind === 'wall' ? t : pendingWall;
+      pendingWall = null; pendingMove = null;
+      if(!w || !isMyTurn() || view || gameOver || asking) { refreshAll(); return; }
+      if(state.wallsLeft[mySeat] <= 0) return rejectWall(null, '남은 벽이 없어요');
+      const legal = t && t.kind === 'wall' ? t.legal : !w.bad;
+      if(!legal) return rejectWall({r:w.r, c:w.c, o:w.o}, '여긴 벽을 놓을 수 없어요');
+      return placeWall(w.r, w.c, w.o);
+    }
     if(swallowClick) return;
     suppressClick = true; setTimeout(() => { suppressClick = false; }, 450);
     tapAt(e);
