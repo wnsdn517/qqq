@@ -518,8 +518,23 @@ body.recording #status { order: 2; }
     }
     function ttClear(T){ T.d.fill(0); T.age.fill(0); T.gen=1; }
     let TTkeep = null, TTkeepKey = '', TTkeepRoot = -1, TTscratch = null;
+    // opening book (web/quoridor-book.js, tools: qlearn book.py): position key -> [move, visit share, root value],
+    // each position searched with 50k playouts on the server; key: turn|pawn cells|walls in hand|sorted walls
+    const BCOL = 'abcdefghi';
+    function bookKey(s){
+      const w = [];
+      for(let r=0;r<8;r++) for(let c=0;c<8;c++){ if(s.hWall[r][c]) w.push(BCOL[c]+(r+1)+'h'); if(s.vWall[r][c]) w.push(BCOL[c]+(r+1)+'v'); }
+      w.sort();
+      return `${s.turn}|${s.pawns[0].r*9+s.pawns[0].c}|${s.pawns[1].r*9+s.pawns[1].c}|${s.wallsLeft[0]}|${s.wallsLeft[1]}|${w.join(',')}`;
+    }
     function aiChooseMove(s, timeMs, maxDepth, history, opts){
       opts = Object.assign({rep:true, attack:false, attackWalls:2, defend:true}, opts||{});
+      const bk = opts.book && opts.book[bookKey(s)];
+      if(bk){
+        const t = bk[0], c = BCOL.indexOf(t[0]), last = t[t.length-1];
+        scope.lastSearch = {depth:0, nodes:0, score:0, q:bk[2], book:true};
+        return last==='h'||last==='v' ? {type:'wall', r:+t.slice(1,-1)-1, c, o:last.toUpperCase()} : {type:'step', pos:{r:+t.slice(1)-1, c}};
+      }
       if(W && !opts.attack && !opts.exposed && !opts.noWasm) return wasmChoose(s, timeMs, maxDepth, history, opts);
       const g=toFast(s);
       const deadline=Date.now()+timeMs;
@@ -1175,7 +1190,7 @@ body.recording #status { order: 2; }
       } else { W.nn_use(0, 40); if(W.nn_late_set) W.nn_late_set(0); if(W.nn_pure_set) W.nn_pure_set(0); }
       // opts.cnn: a convolutional policy+value net {c, b, vh, w: flat weights} (layout: cnn_alloc in lib.rs), for opts.mcts
       if(opts.cnn && W.cnn_alloc){
-        if(WCNN!==opts.cnn){ const F=opts.cnn.f32 ||= Float32Array.from(opts.cnn.w), ptr=W.cnn_alloc(opts.cnn.c, opts.cnn.b, opts.cnn.vh); new Float32Array(W.memory.buffer, ptr, F.length).set(F); WCNN=opts.cnn; }
+        if(WCNN!==opts.cnn){ const F=opts.cnn.f32 ||= Float32Array.from(opts.cnn.w), ptr=W.cnn_alloc(opts.cnn.c, opts.cnn.b, opts.cnn.vh, opts.cnn.cin||10); new Float32Array(W.memory.buffer, ptr, F.length).set(F); WCNN=opts.cnn; }
         W.cnn_use(1);
         if(opts.cnnDebug){ const v=W.cnn_debug(); return {v, logits:Array.from(wio().subarray(0,243))}; }
       } else if(W.cnn_use) W.cnn_use(0);
@@ -1206,6 +1221,8 @@ body.recording #status { order: 2; }
       if(opts.mcts && ((opts.nn && opts.nn!==true) || opts.cnn)){
         const M=opts.mcts===true ? {} : opts.mcts;
         if(W.mcts_noise) W.mcts_noise(M.alpha??0.3, M.eps||0, M.seed||0);
+        // min: playouts before the time limit counts (a slow device thinks longer rather than playing weaker)
+        if(W.mcts_min_set) W.mcts_min_set(M.min||0);
         const m=W.mcts_run(M.nodes||0, M.c??1.5, M.kw||32, M.fpu??0.2);
         const io2=wio(), n=io2[0], visits=[]; for(let i=0;i<n;i++) visits.push([io2[1+2*i], io2[2+2*i]]);
         scope.lastSearch = {depth:0, nodes:W.nodes(), score:0, visits, q: W.mcts_rootq ? W.mcts_rootq() : 0};
@@ -1514,6 +1531,8 @@ body.recording #status { order: 2; }
   const NN = window.QUORIDOR_NN || null;
   // the convolutional net (web/quoridor-cnn.js), trained by self-play: hard and the eval panel use it when loaded.
   const CNN = window.QUORIDOR_CNN || null;
+  // the opening book for hard (web/quoridor-book.js), when loaded
+  const BOOK = window.QUORIDOR_BOOK || null;
   // normal keeps its table between moves too (reuses the last move's reading), but does not ponder
   const AI_LEVELS = { easy:{time:250, depth:2}, normal:{time:600, depth:6, opts:{...SEARCH, keepTT:true}},
     // hard thinks on the player's time too (keepTT + ponder): 1.5 s with pondering beat 3 s without
@@ -1523,7 +1542,9 @@ body.recording #status { order: 2; }
     // abAt 12: once both sides hold 12 walls or fewer in all, the alpha-beta (hand evaluation) takes over the
     // race, which it reads exactly; 14W-4L against the alpha-beta hard alone at 3.5 s (abAt 8: 13W-6L)
     // with the CNN (self-play gen 17): pure PUCT MCTS on it, 3.5 s; 30W-0L against the alpha-beta hard at 3.5 s (server speed)
-    hard: CNN ? {time:3500, depth:30, opts:{...SEARCH, even:true, keepTT:true, cnn:CNN, mcts:{nodes:0}}}
+    // with the self-play gen 24 CNN: at least 800 playouts (on a slow device it takes longer than 3.5 s); vs Sugiyama's AI
+    // (1000 nodes) 6W-10L at 800 playouts
+    hard: CNN ? {time:3500, depth:30, opts:{...SEARCH, even:true, keepTT:true, cnn:CNN, mcts:{nodes:0, min:800}, ...(BOOK ? {book:BOOK} : {})}}
       : NN ? {time:3500, depth:30, opts:{...SEARCH, even:true, keepTT:true, nn:NN, mcts:{nodes:0, abAt:12}}}
       : {time:3500, depth:30, ponder:true, parallel:true, opts:{...SEARCH, even:true, keepTT:true}} };
   // how long hard keeps reading while the player thinks (stopped when the tab is hidden)
