@@ -27,6 +27,12 @@
 //     lists) searched with FAST and MID playouts; where those disagree (value by THR/2 or another best move) a DEEP
 //     search; where DEEP disagrees with FAST (value by THR or another best move with a clear share) the position is
 //     a blind spot: a record with the deep search's policy and value goes to OUT.bin2, its line to OUT_STARTS
+//   selfplay blind NET IN OUT DEEP [STEP]
+//     model blind spots: every STEP-th position (2) of the lines in IN from ply 4, the net alone (its value, its
+//     priors over the search's candidates) next to a DEEP-playout search; OUT gets one tab line a position:
+//     line ply mover ours walls_me walls_op dist_me dist_op played net_top deep_best deep_share prior_best rank_best
+//     n_cand prior_played v_net q_deep trap_plies trap_move   (rank 0 = the deep best is not a candidate; ours = the
+//     mover is the RECORD line's new seat; trap = forced win the trap search finds in 9 plies, else 0 -)
 //   selfplay gate NET_A NET_B GAMES SEED NODES
 //     A against B, seats alternating, prints "RESULT score games".
 //
@@ -126,8 +132,12 @@ struct Rng(u64);
 impl Rng { fn f(&mut self) -> f64 { self.0 ^= self.0 << 13; self.0 ^= self.0 >> 7; self.0 ^= self.0 << 17; (self.0 >> 11) as f64 / (1u64 << 53) as f64 } }
 
 // MCTS from st: (best move or -1 when the root is a settled race, root value for the mover, visits)
+// the keys of the positions of the game being played (gen sets it): the search avoids a third repetition
+thread_local! { static HIST: std::cell::RefCell<Vec<u64>> = std::cell::RefCell::new(Vec::new()); }
 fn search(st: &St, nodes: i32, eps: f64, seed: f64) -> (i32, f64, Vec<(i32, i32)>) {
     st.load();
+    HIST.with(|h| { let h = h.borrow(); let io = unsafe { std::slice::from_raw_parts_mut(io_ptr(), 4096) }; let n = h.len().min(2030);
+        io[23] = n as i32; for (i, &k) in h[h.len() - n..].iter().enumerate() { io[24 + 2 * i] = (k >> 32) as i32; io[25 + 2 * i] = k as u32 as i32; } });
     mcts_noise(0.3, eps, seed);
     begin(1e18);
     let m = mcts_run(nodes, 1.5, 32, 0.2);
@@ -326,6 +336,49 @@ fn main() {
         }
         return;
     }
+    if mode == "blind" {
+        let net = load_net(&a[2]); use_net(&net);
+        let deep: i32 = a[5].parse().unwrap(); let stp: usize = a.get(6).and_then(|x| x.parse().ok()).unwrap_or(2);
+        let mut out = String::new(); let mut n = 0;
+        for (li, line) in std::fs::read_to_string(&a[3]).unwrap().lines().enumerate() {
+            let tk: Vec<&str> = line.split_whitespace().collect();
+            let rec = tk.len() > 1 && tk[0].chars().all(|c| c.is_ascii_digit());
+            let seat: i32 = if rec { tk[0].parse().unwrap_or(-1) } else { -1 };
+            let mv: Vec<&str> = if rec { tk[2..].to_vec() } else { tk.clone() };
+            let mut st = St::new();
+            for (k, t) in mv.iter().enumerate() {
+                if st.winner().is_some() { break; }
+                if k >= 4 && (k - 4) % stp == 0 {
+                    // the net alone: one playout expands the root (priors), cnn_debug gives the value
+                    let (m1, _, _) = search(&st, 1, 0.0, 0.0);
+                    if m1 >= 0 {
+                        let io = unsafe { std::slice::from_raw_parts(io_ptr(), 4096) };
+                        let nc = mcts_priors() as usize;
+                        let mut pri: Vec<(i32, f64)> = (0..nc).map(|j| (io[1 + 2 * j], io[2 + 2 * j] as f64 / 1e6)).collect();
+                        st.load(); let vnet = cnn_debug();
+                        pri.sort_by(|x, y| y.1.partial_cmp(&x.1).unwrap());
+                        let (md, qd, vd) = search(&st, deep, 0.0, 0.0);
+                        if md >= 0 {
+                            let tot: i32 = vd.iter().map(|x| x.1).sum(); let b = vd.iter().max_by_key(|x| x.1).copied().unwrap();
+                            let rank = pri.iter().position(|x| x.0 == b.0).map(|i| i + 1).unwrap_or(0);
+                            let pb = pri.iter().find(|x| x.0 == b.0).map(|x| x.1).unwrap_or(0.0);
+                            let played = code_of(t); let pp = pri.iter().find(|x| x.0 == played).map(|x| x.1).unwrap_or(0.0);
+                            let tr = find_trap(&st, 9, 30000);
+                            let me = st.turn;
+                            out += &format!("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.3}\t{:.4}\t{}\t{}\t{:.4}\t{:.3}\t{:.3}\t{}\t{}\n",
+                                li, k, me, (seat == me as i32) as i32, st.w[me], st.w[1 - me], st.dist(me), st.dist(1 - me), t, name_of(pri[0].0),
+                                name_of(b.0), b.1 as f64 / tot.max(1) as f64, pb, rank, nc, pp, vnet, qd,
+                                tr.map(|x| x.0 as i32).unwrap_or(0), tr.map(|x| name_of(x.1)).unwrap_or("-".into()));
+                            n += 1;
+                        }
+                    }
+                }
+                st.apply(code_of(t));
+            }
+        }
+        std::fs::write(&a[4], out).unwrap(); eprintln!("blind: {} positions", n);
+        return;
+    }
     if mode == "mine" {
         let net = load_net(&a[2]); use_net(&net);
         let seed: i32 = a[6].parse().unwrap(); let (fast, mid, deep): (i32, i32, i32) = (a[7].parse().unwrap(), a[8].parse().unwrap(), a[9].parse().unwrap());
@@ -475,8 +528,10 @@ fn main() {
         let mut recs: Vec<([i8; 135], Vec<(i16, f32)>, f64, usize)> = Vec::new();
         let mut result: Option<usize> = None;
         let mut cur_old = None::<usize>; use_net(&net);
+        HIST.with(|h| h.borrow_mut().clear());
         while ply < 200 {
             if let Some(w) = st.winner() { result = Some(w); break; }
+            st.load(); let key = state_key(); HIST.with(|h| h.borrow_mut().push(key));
             if ply < open { let s = steps(&st); let m = s[(rng.f() * s.len() as f64) as usize]; st.apply(m); line.push(name_of(m) + "*"); ply += 1; continue; }
             let pl = st.turn;
             let by_old = matches!(old, Some((_, seat)) if seat == pl);
@@ -506,6 +561,7 @@ fn main() {
             line.push(name_of(mv) + if by_old { "o" } else if mv != tm { "~" } else if tk == 1 || (tk == 2 && tm != m) { "!" } else { "" });
             st.apply(mv); ply += 1;
         }
+        HIST.with(|h| h.borrow_mut().clear());
         if let (Some(go), true) = (gout.as_mut(), line_ok) {
             let w = match result { Some(w) => w as i32, None => -1 };
             writeln!(go, "{} {} {}", w, gid, line.join(" ")).unwrap();

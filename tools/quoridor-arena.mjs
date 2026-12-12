@@ -107,12 +107,16 @@ async function playGame(g, scale, newLevel, file, newOpts) {
   const oldHist = [], newHist = [], tNew = [], tOld = [];
   // the page passes the AI's pawn trail (cells it stepped off, last 3: see pawnTrail); TRAIL=0 leaves it out
   const newTrail = [], noteTrail = (seat, m) => { if (seat === newSeat && m.type === 'step') newTrail.push(s.pawns[seat].r * 9 + s.pawns[seat].c); };
-  const OPEN = +(process.env.OPEN || 0); let seed = (Math.imul(g >> 1, 2654435761) + 12345) >>> 0;
+  // OPEN: random pawn plies first (both seats of a pair get the same line); OSEED (the loop passes its generation) varies
+  // the lines between runs, which otherwise replay the same OPEN lines every time; steps back toward the own home row
+  // are left out (they only waste a tempo)
+  const OPEN = +(process.env.OPEN || 0); let seed = (Math.imul(g >> 1, 2654435761) + 12345 + Math.imul(+process.env.OSEED || 0, 40503)) >>> 0;
   const rnd = n => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 16) % n; };
   while (E.winner(s) === null && plies < 400) {
     const seat = s.turn, isNew = seat === newSeat;
     if (plies < OPEN) {
-      const lm = E.legalMoves(s).filter(m => m.type === 'step');
+      const back = m => seat === 0 ? m.pos.r < s.pawns[0].r : m.pos.r > s.pawns[1].r;
+      const st0 = E.legalMoves(s).filter(m => m.type === 'step'), fw = st0.filter(m => !back(m)), lm = fw.length ? fw : st0;
       const mv0 = lm[rnd(lm.length)]; noteTrail(seat, mv0); E.applyMove(s, mv0); played.push(mv0); plies++;
       oldHist.push(oldScope.positionKey(s)); newHist.push(E.AI.positionKey(s)); continue;
     }

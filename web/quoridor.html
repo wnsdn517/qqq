@@ -1595,8 +1595,59 @@ body.recording #status { order: 2; }
     const shown = prevIt && Math.abs(lastIt[1]) < 49800 && Math.abs(prevIt[1]) < 49800 ? (lastIt[1] + prevIt[1]) / 2 : lastIt[1];
     return {mv: AI.toUI(pick[2]), info: {depth: lastIt[0], nodes, score: shown, raw: lastIt[1], reply: pick[3]}};
   }
+  // Root-parallel MCTS (hard with the net, level.rootPar): each pool worker searches the same position on its own
+  // (the first as usual, the others with a little root noise so they look at different moves), and the root
+  // visit counts are summed; the move is the most visited overall. The pick from the workers' own trap check is
+  // kept when a worker's own best is that move. null if fewer than two workers answered.
+  // Server test (net33, 64 games each): 4 x 400 playouts vs 1 x 400: eps 0.1 56%, eps 0.25 59%; vs 1 x 800 28%;
+  // 1 x 1600 vs 1 x 400 80% (the workers read much the same lines: a small gain, not 4x the search)
+  const ROOT_EPS = 0.25;
+  function poolRun(w, msg, time){
+    return new Promise(resolve => {
+      const id = 'p' + (++poolReq);
+      const t = setTimeout(() => { if(w.pending.delete(id)){ w.dead = true; try { w.terminate(); } catch {} resolve(null); } }, time + 8000);
+      w.pending.set(id, d => { clearTimeout(t); resolve(d); });
+      w.postMessage({id, ...msg});
+    });
+  }
+  async function rootParallel(s, level, history, ws){
+    const opts = level.opts, M = opts.mcts || {};
+    // every worker keeps the full minimum (4 x 100 playouts would play weaker than 1 x 400), and the answer does not
+    // wait for a straggler (a phone's slow core): past the time limit plus a little, whatever came in
+    const min = M.min || 0, got = [];
+    await new Promise(done => {
+      let left = ws.length;
+      const grace = setTimeout(() => { if(got.length) done(); }, level.time + 1500);
+      ws.forEach((w, k) => poolRun(w, {s, time: level.time, depth: level.depth, history,
+        opts: {...opts, vary: false, mcts: {...M, min, eps: k ? ROOT_EPS : 0, seed: k ? 1 + Math.floor(Math.random() * 1e9) : 0}}}, level.time)
+        .then(r => { if(r) got.push(r); if(--left === 0){ clearTimeout(grace); done(); } }));
+    });
+    const all = got.slice();
+    // a book move or a decided race (no root visits): the first worker's answer as it is
+    const plain = all.find(r => r && r.mv && !(r.info && r.info.visits && r.info.visits.length));
+    if(plain) return {mv: plain.mv, info: plain.info};
+    const rs = all.filter(r => r && r.mv && r.info && r.info.visits && r.info.visits.length);
+    if(rs.length < 2) return rs[0] ? {mv: rs[0].mv, info: rs[0].info} : null;
+    const tot = new Map(), top = r => r.info.visits.reduce((a, b) => b[1] > a[1] ? b : a)[0];
+    for(const r of rs) for(const [m, n] of r.info.visits) tot.set(m, (tot.get(m) || 0) + n);
+    const visits = [...tot], most = Math.max(...visits.map(v => v[1]));
+    let best = visits.find(v => v[1] === most)[0];
+    // vary (early plies): a random pick among the moves visited nearly as often as the best, as one worker does
+    const V = opts.vary;
+    if(V && (history?.length || 0) < (V.plies || 16)){ const near = visits.filter(v => v[1] >= most * (V.share || 0.8)); if(near.length > 1) best = near[Math.floor(Math.random() * near.length)][0]; }
+    // a forced trap win one worker found is played; otherwise a worker whose own best is this move (its trap check)
+    const won = rs.find(r => Math.floor((r.info.trap | 0) / 100) === 1);
+    const same = won || rs.find(r => top(r) === best);
+    const nodes = rs.reduce((a, r) => a + (r.info.nodes || 0), 0);
+    const q = rs.reduce((a, r) => a + (r.info.q || 0) * (r.info.nodes || 0), 0) / Math.max(1, nodes);
+    return {mv: same ? same.mv : AI.toUI(best), info: {depth: 0, nodes, score: 0, visits, q, trap: same ? same.info.trap : 0, workers: rs.length}};
+  }
   // stale(): optional; true once the answer is no longer wanted.
   function requestAiMove(s, level, history, stale){
+    if(level.rootPar && level.opts && level.opts.mcts){
+      const wr = livePool();
+      if(wr.length) return rootParallel(s, level, history, wr).then(r => r || requestAiMove(s, {...level, rootPar: false}, history, stale));
+    }
     const ws = level.parallel ? livePool() : [];
     if(ws.length) return parallelSearch(s, level, history, ws).then(r => r || requestAiMove(s, {...level, parallel: false}, history, stale));
     return new Promise(resolve => {
@@ -1649,7 +1700,7 @@ body.recording #status { order: 2; }
     // (1000 nodes) 6W-10L at 800 playouts
     // trap: the wall trap search checks the move (a user's game: at 27. the net's wall walked into a box the trap
     // search saw at once, and its g7 was the 16k-playout pick)
-    hard: CNN ? {time:3500, depth:30, opts:{...SEARCH, even:true, keepTT:true, cnn:CNN, mcts:{nodes:0, min:400}, trap:{d:11, n:30000, ms:300}, vary:{share:0.8, plies:16}, ...(BOOK ? {book:BOOK} : {})}}
+    hard: CNN ? {time:3500, depth:30, rootPar:true, opts:{...SEARCH, even:true, keepTT:true, cnn:CNN, mcts:{nodes:0, min:400}, trap:{d:11, n:30000, ms:300}, vary:{share:0.8, plies:16}, ...(BOOK ? {book:BOOK} : {})}}
       : NN ? {time:3500, depth:30, opts:{...SEARCH, even:true, keepTT:true, nn:NN, mcts:{nodes:0, abAt:12}}}
       : {time:3500, depth:30, ponder:true, parallel:true, opts:{...SEARCH, even:true, keepTT:true}} };
   // how long hard keeps reading while the player thinks (stopped when the tab is hidden)
@@ -2479,7 +2530,9 @@ body.recording #status { order: 2; }
     const bot = homeSeat(), top = 1 - bot, w = resultWinner();
     for(const [key, c] of [['Top', top], ['Bot', bot]]){
       const bar = $('bar' + key), you = c === bot;
-      const thinks = !gameOver && state.turn === c && c !== mySeat && (mode === 'ai' ? aiThinking : mode === 'online' && onlineOn());
+      // a person to move shows the thinking dots too (the player's own turn, either side of a local game)
+      const person = seatEngine(c) === null && (mode !== 'online' || c === mySeat);
+      const thinks = !gameOver && state.turn === c && (person || c !== mySeat && (mode === 'ai' ? aiThinking : mode === 'online' && onlineOn()));
       const cls = 'seat-bar ' + (you ? 'you' : 'opp') + (!gameOver && state.turn === c ? ' active' : '')
         + (gameOver && w === c ? ' won' : '') + (thinks ? ' thinking' : '') + (!gameOver && engineIniting(seatEngine(c)) ? ' init' : '');
       if(bar.className !== cls) bar.className = cls;
@@ -2671,11 +2724,15 @@ body.recording #status { order: 2; }
   // value swings with whose turn it is). 1P (seat 0) gets its win chance from that: v for seat 0, -v for seat 1, then (v+1)/2.
   // lastQ: the MCTS root value of the position the AI searched last, from its side;
   // used while that position is still the one on the board.
-  const netCache = new Map(), EVAL_NODES = 150;
+  // deepVal: values from the AI's own move search (thousands of playouts) by position key, side to move: the
+  // position it searched and the one after its move. The 24-playout estimate swings from move to move (each side
+  // looks better when it is to move) where walls are still in play, so a searched position always uses these.
+  const netCache = new Map(), deepVal = new Map(), EVAL_NODES = 150;
   let lastQ = null;
   function netValue(s){
     if(!(CNN || NN) || !AI.wasmReady()) return null;
     const key = AI.positionKey(s);
+    if(deepVal.has(key)) return deepVal.get(key);
     if(netCache.has(key)) return netCache.get(key);
     AI.aiChooseMove(cloneState(s), 1000, 30, [], CNN ? {cnn: CNN, mcts: {nodes: 24}} : {nn: NN, mcts: {nodes: EVAL_NODES}});
     const ls = AI.lastSearch || {};
@@ -2693,6 +2750,7 @@ body.recording #status { order: 2; }
     const key = AI.positionKey(state);
     let v, src = 'nn';
     if(lastQ && lastQ.key === key){ v = lastQ.v; src = 'mcts'; }
+    else if(deepVal.has(key)){ v = deepVal.get(key); src = 'mcts'; }
     else v = netValue(state);
     if(v === null) return null;
     const pTurn = (v + 1) / 2;   // win chance of the side to move
@@ -2707,14 +2765,14 @@ body.recording #status { order: 2; }
   }
   // 1P win chance after every move of the line on the board (the game, or the record being viewed), for the graph.
   // Kept per line: a new move adds one point; another line (a replay, a new game) starts over.
-  let series = {codes: [], p: []};
+  let series = {codes: [], p: [], k: []};
   function winSeries(){
     const list = view ? view.codes : codes();
     let k = 0; while(k < series.codes.length && k < list.length && series.codes[k] === list[k]) k++;
-    if(k < series.codes.length || series.p.length !== k + 1){ series.codes = series.codes.slice(0, k); series.p = series.p.slice(0, k + 1); }
+    if(k < series.codes.length || series.p.length !== k + 1){ series.codes = series.codes.slice(0, k); series.p = series.p.slice(0, k + 1); series.k = series.k.slice(0, k + 1); }
     let s = stateAfter(list, series.p.length - 1 < 0 ? 0 : series.p.length - 1).state;
     // a value asked before the engine is ready is not kept as 50%: the curve waits and fills in once it is
-    if(!series.p.length){ const v = netValue(s); if(v === null) return [0.5]; series.p.push(s.turn === 0 ? (v + 1) / 2 : 1 - (v + 1) / 2); }
+    if(!series.p.length){ const v = netValue(s); if(v === null) return [0.5]; series.p.push(s.turn === 0 ? (v + 1) / 2 : 1 - (v + 1) / 2); series.k.push(AI.positionKey(s)); }
     const stop = Math.min(list.length, series.codes.length + (CNN ? 4 : 12));
     if(stop < list.length) setTimeout(queueEval, 0);   // a long record fills in over a few frames
     for(let i = series.codes.length; i < stop; i++){
@@ -2723,7 +2781,13 @@ body.recording #status { order: 2; }
       const w = winner(s); let p1;
       if(w !== null) p1 = w === 0 ? 1 : 0;
       else { const v = netValue(s); if(v === null) break; p1 = s.turn === 0 ? (v + 1) / 2 : 1 - (v + 1) / 2; }
-      series.codes.push(list[i]); series.p.push(p1);
+      series.codes.push(list[i]); series.p.push(p1); series.k.push(w !== null ? null : AI.positionKey(s));
+    }
+    // a point drawn from the quick estimate takes the AI's searched value once there is one
+    for(let i = 0; i < series.p.length; i++){
+      const key = series.k[i]; if(key === null || key === undefined || !deepVal.has(key)) continue;
+      const v = deepVal.get(key), turn = i % 2;   // every line starts from newState (seat 0 to move)
+      series.p[i] = turn === 0 ? (v + 1) / 2 : 1 - (v + 1) / 2;
     }
     return series.p;
   }
@@ -2925,7 +2989,12 @@ body.recording #status { order: 2; }
       if(info){
         // MCTS (info.q): its root value from the AI's side; otherwise the alpha-beta score
         const pAI = Number.isFinite(info.q) ? (info.q + 1) / 2 : null;
-        if(pAI !== null) lastQ = {key: AI.positionKey(gameAtStart), v: info.q};
+        if(pAI !== null){
+          lastQ = {key: AI.positionKey(gameAtStart), v: info.q};
+          deepVal.set(lastQ.key, info.q);
+          if(mv){ const after = cloneState(gameAtStart); applyMove(after, mv); if(winner(after) === null) deepVal.set(AI.positionKey(after), -info.q); }
+          if(deepVal.size > 4000) deepVal.clear();
+        }
         winP0 = keepProof(histLen, pAI !== null ? (seat === 0 ? pAI : 1 - pAI) : winChance(info.score, seat));
         noteEval(histLen, winP0, mv);
       }

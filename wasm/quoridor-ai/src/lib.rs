@@ -1517,6 +1517,19 @@ impl Eng {
         for i in r.first as usize..(r.first as usize + r.nc as usize) {
             if m.t[i].n > bn || best < 0 { bn = m.t[i].n; best = m.t[i].mv as i32; }
         }
+        // repetition: the search knows no game history, so in a stand-off both sides can shuffle forever; a move to a
+        // position the game (history keys from begin()) already had twice is played only when every visited move does
+        if !self.seen.is_empty() && best >= 0 {
+            let reps = |e: &mut Self, mv: i32| -> bool { let from = e.do_move(mv); let k = e.tt_key(); e.undo_move(mv, from); e.seen.get(&k).copied().unwrap_or(0) >= 2 };
+            if reps(self, best) {
+                let mut alt = -1; let mut an = 0u32;
+                for i in r.first as usize..(r.first as usize + r.nc as usize) {
+                    let (mv, n) = (m.t[i].mv as i32, m.t[i].n);
+                    if n > an && !reps(self, mv) { an = n; alt = mv; }
+                }
+                if alt >= 0 { best = alt; }
+            }
+        }
         // io: visit counts of the root children (move, visits) for training targets
         let nc = r.nc as usize;
         self.io[0] = nc as i32;
@@ -2186,6 +2199,19 @@ pub extern "C" fn mcts_run(max_nodes: i32, cpuct: f64, kwalls: i32, fpu: f64) ->
     e.mcts(m, if max_nodes > 0 { max_nodes as u32 } else { u32::MAX })
 }
 
+/// the set_state position's key, as begin() reads history keys (hi 21 bits << 32 | lo 32 bits)
+pub fn state_key() -> u64 { eng().tt_key() }
+/// the root's candidate moves after the last mcts_run with the net's priors: io = [n, (move, prior x 1e6) x n];
+/// walls outside the kwalls best by the policy are not candidates (the search can never play them)
+#[no_mangle]
+pub extern "C" fn mcts_priors() -> i32 {
+    let e = eng(); let m = unsafe { match (*core::ptr::addr_of!(MT)).as_ref() { Some(m) => m, None => return 0 } };
+    if m.t.is_empty() { return 0; }
+    let (f, n) = (m.t[0].first as usize, m.t[0].nc as usize);
+    e.io[0] = n as i32;
+    for j in 0..n { e.io[1 + 2 * j] = m.t[f + j].mv as i32; e.io[2 + 2 * j] = (m.t[f + j].prior * 1e6) as i32; }
+    n as i32
+}
 /// self-play root noise for the next mcts_run calls: Dirichlet(alpha), weight eps (0 = off)
 #[no_mangle]
 pub extern "C" fn mcts_noise(alpha: f64, eps: f64, seed: f64) {

@@ -207,11 +207,13 @@
     drawTabs();
   }
   // the first candidate spot whose box covers no visible control (links, buttons, fields, the pill) is used
-  const SPOTS = ['tl', 'bl', 'br', 'tr'];
+  // a wide screen (PC) tries right above the chat pill first: its top-left is far from the board, at the screen's
+  // edge, and easy to miss; a phone keeps top-left first
+  const SPOTS = ['tl', 'bl', 'br', 'tr'], SPOTS_WIDE = ['br', 'tr', 'bl', 'tl'];
   function placeToast() {
     // measured without the entrance animation (its first frame is shifted and scaled), with a 4 px margin
     el.toast.style.animation = 'none';
-    for (const p of SPOTS) {
+    for (const p of (innerWidth >= 900 ? SPOTS_WIDE : SPOTS)) {
       el.toast.dataset.pos = p;
       const q0 = el.toast.getBoundingClientRect(), r = { left: q0.left - 4, right: q0.right + 4, top: q0.top - 4, bottom: q0.bottom + 4 };
       const hit = [...document.querySelectorAll('a,button,input,select,textarea,[role=button],[role=tab],summary')].some(n => {
@@ -222,7 +224,7 @@
       });
       if (!hit) { el.toast.style.animation = ''; return; }
     }
-    el.toast.dataset.pos = 'tl';
+    el.toast.dataset.pos = innerWidth >= 900 ? 'br' : 'tl';
     el.toast.style.animation = '';
   }
   function hideToast() { clearTimeout(S.toastTimer); el.toast.hidden = true; }
