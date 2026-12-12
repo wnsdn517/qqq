@@ -45,6 +45,7 @@
   .tabs button, .seg button, .btn { min-height: 46px; }
   .hbtn, .logo { min-width: 44px; min-height: 46px; }
 }
+#evalPanel { --eval-a: #eceef3; --eval-b: #2a2f3a; }   /* White / Black */
 </style>
 </head>
 <body class="setup" style="--vt-icon: icon-chess; --vt-title: title-chess">
@@ -352,7 +353,7 @@
         <button class="btn grow" id="newBtn">새 게임</button>
       </div>
       <div class="row setup-only" id="levelRow" style="flex-wrap:wrap"><span class="lbl">난이도</span>
-        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button><button data-v="online">온라인</button></div>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button><button data-v="online">스톡피시</button></div>
         <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
       <div class="row setup-only" id="colorRow"><span class="lbl">내 말</span>
         <div class="seg" id="colorSeg"><button data-v="w">백 (먼저)</button><button data-v="b">흑 (나중)</button></div></div>
@@ -360,6 +361,7 @@
       <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
     <div id="onlineSlot"></div>
+    <section class="panel eval play-only" id="evalPanel" aria-label="형세 분석과 승률"></section>
     <section class="panel moves" aria-label="수 기록">
       <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
       <ol class="moves-list" id="moveList"></ol>
@@ -376,6 +378,7 @@
 <script src="../fx.js"></script>
 <script src="../records.js"></script>
 <script src="../help.js"></script>
+<script src="../eval-kit.js"></script>
 <script src="../ai-kit.js"></script>
 <script>
 GameHelp.mount({
@@ -715,6 +718,8 @@ function chessEngine(K) {
   };
   return {
     choose(st, color, opts) { return K.search(fromState(st, color), G, opts).move; },
+    // the page's analysis panel: the search score for the side to move (centipawns) and the depth it reached
+    analyze(st, color, opts) { const r = K.search(fromState(st, color), G, opts); return { score: r.score, depth: r.depth, move: r.move }; },
     // for tests: legal moves of a position as integers, and the node count of a perft
     legal(st, color) { return build(fromState(st, color), false); },
     perft(st, depth, color) { return count(fromState(st, color), depth); },
@@ -949,7 +954,7 @@ const LEVELS = {
   // online: Stockfish 19 at chess-api.com; the normal local engine answers if that service does not
   online: { time: 900, maxDepth: 64, online: true },
 };
-const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움', online: '온라인' };
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움', online: '스톡피시' };
 // chess-api.com (POST /v1, Stockfish 19 NNUE). The request carries only the position (FEN), no user data.
 const ONLINE = { url: 'https://chess-api.com/v1', depth: 18, maxThinkingTime: 100, timeoutMs: 3000 };
 function toFen(st, fullmove) {
@@ -1093,7 +1098,7 @@ function render(anim) {
     const c = isRing ? el('circle', { cx, cy, r: 28, class: 'ring' }) : el('circle', { cx, cy, r: 9, class: 'dot' });
     if (!REDUCE()) { c.style.transformOrigin = `${cx}px ${cy}px`; c.animate([{ transform: 'scale(0)' }, { transform: 'scale(1)' }], { duration: 200, delay: k * 16, easing: 'cubic-bezier(.2,.9,.3,1.25)', fill: 'backwards' }); }
   });
-  updateBars(); updateStatus(); renderMoves();
+  updateBars(); updateStatus(); renderMoves(); renderEval();
   $('undoBtn').disabled = mode === 'online' || !!(view && view.replay) || (!view && !hist.length) || thinking;
 }
 
@@ -1151,7 +1156,7 @@ function addBtn(parent, label, fn, primary) { const b = document.createElement('
 function renderMoves() {
   const list = view ? view.sans : G.sans, cur = view ? view.n : G.moves.length;
   $('moveCount').textContent = view ? `${view.n} / ${view.moves.length}` : `${list.length}수`;
-  MoveList.render($('moveList'), list.map((s, i) => ({ t: s, side: i % 2 ? 'w' : 'b' })), e => e, cur, showAt);
+  MoveList.render($('moveList'), list.map((s, i) => { const nag = nagFor(i); return { t: nag ? `${s} ${nag}` : s, side: i % 2 ? 'w' : 'b' }; }), e => e, cur, showAt);
 }
 
 // ---------- play ----------
@@ -1179,12 +1184,42 @@ function doMove(m, mine) {
   render(moveAnim(m, capP, capSq));
   if (mine && mode === 'online') Online.sent(u);
   if (mode === 'ai' && !G.over && G.st.t !== humanColor) requestAi();
+  queueEval();
   return u;
 }
 
 // ---------- AI (ai-kit.js; the engine is chessEngine above) ----------
 // Only in AI games: online and hot-seat never reach the engine.
 function cancelAi() { aiToken++; thinking = false; AI.cancel(); }
+
+// ---------- 형세 · 승률 and 수 평가 (web/eval-kit.js): the engine's view of the position; not shown in online games ----------
+const ek = EvalKit.mount($('evalPanel'), { a: '백', b: '흑', rows: ['백 기물', '흑 기물'] });
+let evalGen = 0;
+const PVAL = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+// the engine's move (an integer) as a uci string, to compare with the played move
+const engToUci = e => { const sq = s => 'abcdefgh'[s & 7] + (8 - (s >> 4)); return sq(e & 127) + sq((e >> 7) & 127) + (PROMO_LETTER[e >> 14] || ''); };
+const nagFor = i => (view && view.replay) ? '' : ek.nag(i, i % 2 === 0, G.moves[i]);
+function queueEval() {
+  if (mode === 'online') return;
+  const n = G.moves.length;
+  if (G.over) { ek.set(n, G.over.res === 'w' ? 1 : G.over.res === 'b' ? 0 : 0.5); renderEval(); return; }
+  const gen = evalGen, color = G.st.t, pos = { b: G.st.b, c: G.st.c, ep: G.st.ep, hm: G.st.hm };
+  AI.ask('analyze', pos, color, { time: 350, maxDepth: 14 }).then(r => {
+    if (!r || gen !== evalGen) return;
+    ek.set(n, EvalKit.fromScore(r.score, color === 'w'), r.move == null ? undefined : engToUci(r.move));
+    renderEval(); renderMoves();
+    // the analysis question stopped the hard level's pondering: start it again
+    const lv = LEVELS[level];
+    if (mode === 'ai' && lv.ponder && !G.over && G.st.t === humanColor && gen === evalGen) AI.ponder('choose', pos, humanColor, lv, 120000);
+  });
+}
+function renderEval() {
+  const g = view ? view.G : G;
+  const mat = c => { let s = 0; for (const ch of g.st.b) if (ch && (ch === ch.toUpperCase()) === (c === 'w')) s += PVAL[ch.toLowerCase()] || 0; return s; };
+  const w = mat('w'), b = mat('b');
+  ek.render({ at: view ? view.n : G.moves.length, over: !!g.over, hide: mode === 'online',
+    rows: [`${w}점${w > b ? ` (+${w - b})` : ''}`, `${b}점${b > w ? ` (+${b - w})` : ''}`] });
+}
 // the engine answers with an integer move (0x88 squares, promotion piece type): find the page's legal move for it
 const PROMO_LETTER = ['', '', 'n', 'b', 'r', 'q'];
 function fromEngine(e) {
@@ -1261,8 +1296,10 @@ function undo() {
   G = hist.pop();
   // against the AI one undo takes back the AI's reply too: back to a position where the player is to move
   if (mode === 'ai') while (G.st.t !== humanColor && hist.length) G = hist.pop();
+  ek.truncate(G.moves.length); evalGen++;   // plies that were taken back lose their analysis
   render();
   resumeAi();
+  queueEval();
 }
 
 // ---------- records ----------
@@ -1332,7 +1369,7 @@ function openFromHash() {
 }
 
 // ---------- flow ----------
-function resetGame() { G = startG(); hist = []; sel = -1; closePromo(); asking = false; notice = ''; }
+function resetGame() { G = startG(); hist = []; sel = -1; closePromo(); asking = false; notice = ''; ek.reset(); evalGen++; }
 function newGame() {
   cancelAi();
   view = null; hasLive = false; started = true; gameStart = Date.now();
@@ -1340,6 +1377,7 @@ function newGame() {
   document.body.classList.remove('setup');
   render();
   if (mode === 'ai' && G.st.t !== humanColor) setTimeout(requestAi, 350);
+  queueEval();
 }
 function toSetup() {
   cancelAi();
