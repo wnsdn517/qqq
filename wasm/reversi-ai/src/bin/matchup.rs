@@ -15,6 +15,9 @@ fn main() {
     let tot = Arc::new(Mutex::new((0f64, 0f64, 0usize, 0usize, 0usize))); // score, margin, wins, draws, losses
     let hs: Vec<_> = (0..threads).map(|t| { let (fa, fb) = (fa.clone(), fb.clone()); let next = next.clone(); let tot = tot.clone(); std::thread::spawn(move || {
         let mut sa = Searcher::new(now, 20); let mut sb = Searcher::new(now, 20); load(&mut sa, &fa); load(&mut sb, &fb);
+        // optional selectivity per side (env MPC_A / MPC_B, e.g. 1.0): 0 = no probabilistic cuts
+        if let Ok(v) = std::env::var("MPC_A") { sa.mpc_t = v.parse().unwrap(); }
+        if let Ok(v) = std::env::var("MPC_B") { sb.mpc_t = v.parse().unwrap(); }
         let mut rng = 0x1234_5678_9ABC_DEFu64 ^ (t as u64 * 0x9E3779B97F4A7C15);
         loop {
             let g = { let mut n = next.lock().unwrap(); if *n >= pairs { break; } *n += 1; *n };
