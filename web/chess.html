@@ -959,7 +959,7 @@ const LEVELS = {
   easy: { time: 300, maxDepth: 2, noise: 120 },
   normal: { time: 900, maxDepth: 64 },
   hard: { time: 3000, maxDepth: 64, lmr: true, ponder: true },
-  // online: Stockfish 19 at chess-api.com; the normal local engine answers if that service does not
+  // online: Stockfish 19 in the page (web/stockfish/), else chess-api.com / stockfish.online, else the normal engine
   online: { time: 900, maxDepth: 64, online: true },
 };
 const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움', online: '스톡피시' };
@@ -976,10 +976,52 @@ function toFen(st, fullmove) {
   const ep = st.ep >= 0 ? String.fromCharCode(97 + (st.ep & 7)) + (8 - (st.ep >> 3)) : '-';
   return `${rows.join('/')} ${st.t} ${st.c || '-'} ${ep} ${st.hm || 0} ${fullmove}`;
 }
+// Stockfish 19 (lite, single thread, WebAssembly: web/stockfish/, GPL-3.0) runs inside this page, on the phone itself.
+// One worker for the page's life; asked one position at a time (a new question first stops the old one).
+const SF = { url: '../stockfish/stockfish-19-lite-single.js', ms: 1500, w: null, ready: null, busy: Promise.resolve() };
+function sfStart() {
+  if (SF.ready) return SF.ready;
+  SF.ready = new Promise((ok, no) => {
+    let w; try { w = new Worker(SF.url); } catch (e) { return no(e); }
+    SF.w = w;
+    const lines = [], waiters = [];
+    w.onmessage = e => { const s = String(e.data); for (const f of waiters.slice()) f(s); lines.push(s); };
+    w.onerror = () => { SF.ready = null; SF.w = null; no(new Error('stockfish worker')); };
+    SF.wait = (re, ms) => new Promise((res, rej) => {
+      const t = setTimeout(() => { waiters.splice(waiters.indexOf(f), 1); rej(new Error('timeout')); }, ms);
+      const f = s => { if (re.test(s)) { clearTimeout(t); waiters.splice(waiters.indexOf(f), 1); res(s); } };
+      waiters.push(f);
+    });
+    (async () => {
+      w.postMessage('uci'); await SF.wait(/^uciok/, 20000);
+      w.postMessage('setoption name Hash value 16');
+      w.postMessage('isready'); await SF.wait(/^readyok/, 20000);
+      ok(w);
+    })().catch(e => { SF.ready = null; try { w.terminate(); } catch {} SF.w = null; no(e); });
+  });
+  return SF.ready;
+}
+// the engine's best move as a legal move, or null when it is not available (no Worker, no wasm, error)
+async function localStockfish(st, fullmove) {
+  try {
+    const w = await sfStart();
+    const run = SF.busy.catch(() => {}).then(async () => {
+      w.postMessage('position fen ' + toFen(st, fullmove));
+      const done = SF.wait(/^bestmove /, SF.ms + 15000);
+      w.postMessage('go movetime ' + SF.ms);
+      return (await done).split(' ')[1];
+    });
+    SF.busy = run;
+    const u = await run;
+    return legalMoves(st).find(x => uci(x) === u) || null;
+  } catch { return null; }
+}
 // the online engines' move as a legal move of this position, or null (no network, error, timeout, illegal reply).
 // Two public Stockfish services are asked at once and the first usable answer wins: chess-api.com is often queued
 // for minutes, stockfish.online answers in about ten seconds.
 async function onlineMove(st, fullmove) {
+  const mine = await localStockfish(st, fullmove);
+  if (mine) return mine;
   const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), ONLINE.timeoutMs), fen = toFen(st, fullmove);
   const legal = u => legalMoves(st).find(x => uci(x) === u) || null;
   const viaChessApi = async () => {
