@@ -120,6 +120,8 @@ struct Eng {
     root_mix: bool,
     prune: i32,
     root_all: i32,
+    // full_at: with this many walls or fewer left in all, every legal wall at every node (an exact search)
+    full_at: i32,
     // pairs: at the root, the opponent's best 2-wall plans against us (all first walls, not greedy);
     // their first walls (set-ups that gain little now) join the opponent's candidates at odd plies
     pairs: bool,
@@ -212,7 +214,7 @@ impl Eng {
             dn: 0, rt: 0, om: [0; NCELL],
             wall_value: [0, 9, 17, 24, 30, 35, 39, 42, 44, 46, 48], rep_pen: 15, trail_pen: 12,
             defend: true, traps: false, traps_lvl: 0, lmr: false, trail: List::new(),
-            nn_on: false, nn_add: false, nn_late: 0, nn_pure: 0, jail_k: 0, jail_w: 0, shield_k: 0, frag_on: false, root_mix: false, prune: 0, root_all: 0, pairs: false, opp_setups: Vec::new(), jail_cache: HashMap::new(), nn_k: 40.0, nn_dims: (0, 0, 0), nn_w: Vec::new(), nn_acc: [[0; 512]; 2], pol_on: false, pol_root: 24, pol_in: 8,
+            nn_on: false, nn_add: false, nn_late: 0, nn_pure: 0, jail_k: 0, jail_w: 0, shield_k: 0, frag_on: false, root_mix: false, prune: 0, root_all: 0, full_at: 0, pairs: false, opp_setups: Vec::new(), jail_cache: HashMap::new(), nn_k: 40.0, nn_dims: (0, 0, 0), nn_w: Vec::new(), nn_acc: [[0; 512]; 2], pol_on: false, pol_root: 24, pol_in: 8,
             keep: None, scratch: None, use_keep: false, strict: true, keep_config: -1, keep_root: (0, 0, false),
             nodes: 0, aborted: false, can_abort: false, root_best: -1, deadline: 0.0,
             seen: HashMap::new(), killers: [[-1; 2]; MAXPLY], hist: [0; 456],
@@ -599,6 +601,23 @@ impl Eng {
         if self.w[pl] <= 0 { return Vec::new(); }
         if self.pol_on { let k = if root { self.pol_root } else { self.pol_in }; return self.pol_walls(fi, pl, k); }
         let op = 1 - pl;
+        if self.full_at > 0 && self.w[pl] + self.w[op] <= self.full_at {
+            // every legal wall, the ones that lengthen the opponent's path most first
+            let (d_op0, d_me0) = (self.dist_to(op), self.dist_to(pl));
+            let mut all: Vec<(i32, i32)> = Vec::new();
+            for key in 0..128i32 {
+                let (o, idx) = (key >> 6, key & 63);
+                if !self.wall_free(idx >> 3, idx & 7, o) { continue; }
+                self.set_wall(key, 1);
+                let n_op = self.dist_to(op); let n_me = if n_op >= INF { INF } else { self.dist_to(pl) };
+                self.set_wall(key, 0);
+                if n_op >= INF || n_me >= INF { continue; }
+                all.push((10 * (n_op - d_op0) - (n_me - d_me0), key));
+                self.wall_dist[key as usize] = n_op as i16; self.wall_dist[128 + key as usize] = n_me as i16; self.wall_dist_tag[key as usize] = self.wall_tag;
+            }
+            all.sort_by(|a, b| b.0.cmp(&a.0));
+            return all.into_iter().map(|x| x.1).collect();
+        }
         let fo = fp(fi * 2 + op);
         let fme = fp(fi * 2 + pl);
         let cand = self.blocking_walls(fo, op, 99);
@@ -1961,6 +1980,22 @@ pub extern "C" fn trap_pick(best: i32, depth: i32, limit: i32, k: i32) -> i32 {
     if t.w[1 - me] <= 0 || best < 0 { return best; }
     let mut cand: Vec<(u32, i32)> = unsafe { MT.as_ref() }.map(|m| { let r = m.t[0]; (r.first as usize..(r.first + r.nc as u32) as usize).map(|i| (m.t[i].n, m.t[i].mv as i32)).collect() }).unwrap_or_default();
     cand.sort_by(|a, b| b.0.cmp(&a.0)); cand.truncate(k.max(1) as usize);
+    let list: Vec<i32> = cand.iter().map(|c| c.1).collect();
+    trap_defend(&t, best, &list, d, l)
+}
+/// trap_pick with the candidates given (most visited first), e.g. visits merged from several searches:
+/// a forced trap win, else the first candidate the opponent has no forced trap against
+pub fn trap_pick_list(best: i32, cand: &[i32], depth: i32, limit: i32) -> i32 {
+    let t = eng().tp(); let me = t.turn as usize; let (d, l) = (depth.clamp(1, 31) as u8, limit.max(1) as u64);
+    unsafe { TRAP_DEADLINE = if TRAP_MS > 0.0 { now() + TRAP_MS } else { 0.0 }; }
+    unsafe { TRAP_INFO = (0, 0); }
+    if t.w[me] > 0 { if let Some((_, m)) = trap_search(&t, d, l) { unsafe { TRAP_INFO = (1, 0); } return m; } }
+    if t.w[1 - me] <= 0 || best < 0 { return best; }
+    trap_defend(&t, best, cand, d, l)
+}
+fn trap_defend(t: &Tp, best: i32, list: &[i32], d: u8, l: u64) -> i32 {
+    let me = t.turn as usize;
+    let mut cand: Vec<(u32, i32)> = list.iter().map(|&m| (0, m)).collect();
     if cand.first().map(|c| c.1) != Some(best) { cand.insert(0, (0, best)); }
     for (j, &(_, mv)) in cand.iter().enumerate() {
         let t2 = if mv < 100 { t.step(mv as usize) } else { t.put((mv - 100) as usize) };
@@ -2168,6 +2203,8 @@ pub extern "C" fn mcts_rootq() -> f64 { unsafe { MT.as_ref().map(|m| m.rootq as 
 pub extern "C" fn shield_set(k: i32) { eng().shield_k = k.clamp(0, 4); }
 #[no_mangle]
 pub extern "C" fn pairs_set(on: i32) { let e = eng(); e.pairs = on != 0; e.opp_setups.clear(); }
+#[no_mangle]
+pub extern "C" fn full_set(n: i32) { eng().full_at = n.max(0); }
 #[no_mangle]
 pub extern "C" fn cand_set(frag: i32, mix: i32, prune: i32, root_all: i32) { let e = eng(); e.frag_on = frag != 0; e.root_mix = mix != 0; e.prune = prune; e.root_all = root_all; }
 #[no_mangle]

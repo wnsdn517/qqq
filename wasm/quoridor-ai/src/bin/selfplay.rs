@@ -282,6 +282,39 @@ fn main() {
         std::fs::write(&a[4], out).unwrap();
         return;
     }
+    // serve NET: one engine kept running for a driver (tools/quorim-play.mjs), a request per stdin line:
+    //   s NODES SEED | moves      -> v ROOTQ mv:visits,...   (SEED != 0: root noise eps 0.1 with that seed)
+    //   t DEPTH LIMIT MS c1,c2,.. | moves -> t MOVE KIND REJECTED   (trap check over the given candidates)
+    if mode == "serve" {
+        use std::io::BufRead;
+        let net = load_net(&a[2]); use_net(&net);
+        let out = std::io::stdout(); let mut o = out.lock();
+        writeln!(o, "ready").unwrap(); o.flush().unwrap();
+        for line in std::io::stdin().lock().lines() {
+            let line = line.unwrap(); let (head, mv) = line.split_once('|').unwrap_or((&line, ""));
+            let h: Vec<&str> = head.split_whitespace().collect(); if h.is_empty() { continue; }
+            let mut st = St::new(); for t in mv.split_whitespace() { st.apply(code_of(t)); }
+            match h[0] {
+                "s" => {
+                    let (nodes, seed): (i32, f64) = (h[1].parse().unwrap(), h[2].parse().unwrap());
+                    let (_, q, vis) = search(&st, nodes, if seed != 0.0 { 0.1 } else { 0.0 }, seed);
+                    let v: Vec<String> = vis.iter().map(|&(m, n)| format!("{}:{}", name_of(m), n)).collect();
+                    writeln!(o, "v {:.4} {}", q, v.join(",")).unwrap();
+                }
+                "t" => {
+                    let (d, l, ms): (i32, i32, f64) = (h[1].parse().unwrap(), h[2].parse().unwrap(), h[3].parse().unwrap());
+                    let cand: Vec<i32> = h[4].split(',').map(code_of).collect();
+                    st.load(); trap_time_set(ms);
+                    let m = trap_pick_list(cand[0], &cand, d, l); let i = trap_info();
+                    writeln!(o, "t {} {} {}", name_of(m), i / 100, i % 100).unwrap();
+                }
+                "q" => break,
+                _ => writeln!(o, "? {}", line).unwrap(),
+            }
+            o.flush().unwrap();
+        }
+        return;
+    }
     if mode == "trapcheck" {
         let net = load_net(&a[2]); use_net(&net); let (nodes, d, l): (i32, i32, i32) = (a[4].parse().unwrap(), a[5].parse().unwrap(), a[6].parse().unwrap());
         for line in std::fs::read_to_string(&a[3]).unwrap().lines() {
@@ -408,6 +441,10 @@ fn main() {
     let starts: Vec<Vec<i32>> = std::env::var("STARTS").ok().and_then(|p| std::fs::read_to_string(p).ok()).map(|s| s.lines()
         .map(|l| l.split_whitespace().skip(2).map(code_of).collect::<Vec<i32>>()).filter(|v| v.len() >= 12).collect()).unwrap_or_default();
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(out).unwrap();
+    // GAMES_OUT=file: each game's moves, one line "WINNER GID moves", for a viewer; marks: * random opening step,
+    // ~ sampled (exploration, not the search's pick), ! the trap search's move, o the older net's move.
+    // Games set up without moves (walls placed or taken away before play) are left out.
+    let mut gout = std::env::var("GAMES_OUT").ok().map(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).unwrap());
     let (mut nrec, mut nply) = (0usize, 0usize);
     for g in 0..games {
         let gid = (seed as i32) * 100000 + g as i32;
@@ -415,21 +452,22 @@ fn main() {
         let old = if !olds.is_empty() && rng.f() < league { Some(((rng.f() * olds.len() as f64) as usize, if rng.f() < 0.5 { 0 } else { 1 })) } else { None };
         let mut st = St::new(); let mut ply = 0;
         let mut open = (rng.f() * (open_max + 1) as f64) as usize; let mut normal = true;
+        let mut line: Vec<String> = Vec::new(); let mut line_ok = true;
         if !starts.is_empty() && rng.f() < pstart {
             // a random point (ply 4 .. len - 8, at most 40) of a recorded game
             let g = &starts[(rng.f() * starts.len() as f64) as usize]; let hi = (g.len() - 8).min(40).max(4);
             let k = 4 + (rng.f() * (hi - 4 + 1) as f64) as usize;
-            for &m in &g[..k] { st.apply(m); } ply = k; open = 0; normal = false;
+            for &m in &g[..k] { st.apply(m); line.push(name_of(m)); } ply = k; open = 0; normal = false;
         } else {
             if rng.f() < pre {
-                normal = false;
+                normal = false; line_ok = false;
                 // 1-2 random walls of each side already on the board (taken from their hands)
                 for side in 0..2 { for _ in 0..(1 + (rng.f() * 2.0) as usize) {
                     for _ in 0..50 { let k = (rng.f() * 128.0) as usize;
                         if st.wall_legal(k) { if k < 64 { st.h[k] = 1; } else { st.v[k - 64] = 1; } st.w[side] -= 1; break; } }
                 } }
             }
-            if rng.f() < handi { let s = (rng.f() * 2.0) as usize; st.w[s] -= 1 + (rng.f() * 3.0) as i32; normal = false; }
+            if rng.f() < handi { let s = (rng.f() * 2.0) as usize; st.w[s] -= 1 + (rng.f() * 3.0) as i32; normal = false; line_ok = false; }
             if normal && rng.f() < onone { open = 0; }
         }
         let open = open + ply;
@@ -439,7 +477,7 @@ fn main() {
         let mut cur_old = None::<usize>; use_net(&net);
         while ply < 200 {
             if let Some(w) = st.winner() { result = Some(w); break; }
-            if ply < open { let s = steps(&st); let m = s[(rng.f() * s.len() as f64) as usize]; st.apply(m); ply += 1; continue; }
+            if ply < open { let s = steps(&st); let m = s[(rng.f() * s.len() as f64) as usize]; st.apply(m); line.push(name_of(m) + "*"); ply += 1; continue; }
             let pl = st.turn;
             let by_old = matches!(old, Some((_, seat)) if seat == pl);
             let want = if by_old { old.map(|o| o.0) } else { None };
@@ -465,7 +503,12 @@ fn main() {
                 let mut r = rng.f() * tot as f64;
                 for &(c, n) in vis.iter() { r -= n as f64; if r <= 0.0 { mv = c; break; } }
             }
+            line.push(name_of(mv) + if by_old { "o" } else if mv != tm { "~" } else if tk == 1 || (tk == 2 && tm != m) { "!" } else { "" });
             st.apply(mv); ply += 1;
+        }
+        if let (Some(go), true) = (gout.as_mut(), line_ok) {
+            let w = match result { Some(w) => w as i32, None => -1 };
+            writeln!(go, "{} {} {}", w, gid, line.join(" ")).unwrap();
         }
         let gap = |q: usize| (st.dist(1 - q) - st.dist(q)).clamp(-20, 20) as f32 / 10.0;
         let mut buf: Vec<u8> = Vec::with_capacity(recs.len() * 243);
