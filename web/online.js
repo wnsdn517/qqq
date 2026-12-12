@@ -86,7 +86,11 @@
   const seatHub = { get open() { return mconns.some(c => c && c.open); }, send(o) { for (const c of mconns) if (c && c.open) { try { c.send(o); } catch { } } }, close() { } };
   // who made each move of the current game ('m' = me, 't' = them); used to pick the undo point
   let who = [];
-  let undoAsk = -1, undoDlg = null, resignedGid = -1, resignedBy = '';
+  let undoAsk = -1, undoDlg = null, undoT = 0, resignedGid = -1, resignedBy = '';
+  // undo requests that were refused or timed out, per game and move count: that move is not asked again
+  const undoNo = new Set();
+  const undoKey = n => gid + ':' + n;
+  const undoSay = (title, body) => { if (window.Fx?.ask) window.Fx.ask({ title, body, cancel: '닫기', ok: '확인' }); else A.notice?.(title); };
   // Room session of this tab: a reload rejoins the same room as the same side.
   const SKEY = 'qqq-ol-room', SESSION_MS = 3 * 3600e3, HELD_KEY = 'qqq-ol-held', HELD_MS = 14 * 86400e3;
   function saveSession() {
@@ -254,7 +258,7 @@
       body.ol-spec #undoBtn,body.ol-spec #newBtn,body.ol-spec #olFirstRoom{display:none !important}
       .online-panel{display:flex;flex-direction:column;gap:10px;padding:10px;border-radius:14px;background:var(--surface);border:1px solid var(--line)}
       .online-panel [hidden]{display:none !important}
-      .online-panel #olIdle,.online-panel #olRoom{display:flex;flex-direction:column;gap:8px}
+      .online-panel #olIdle,.online-panel #olRoom{display:flex;flex-direction:column;gap:6px}
       .online-panel .ol-create{display:flex;gap:8px;align-items:stretch}
       .online-panel #olCreate{gap:7px;min-width:0}
       .online-panel #olCreate svg,.online-panel .ol-join .btn svg,.online-panel .ol-pub svg,.online-panel .ol-vis svg,.online-panel #olLeave svg{width:17px;height:17px;flex:none}
@@ -274,11 +278,13 @@
       .online-panel .ol-fseg{display:flex;flex:1;background:var(--surface-2);border-radius:10px;padding:2px;gap:2px}
       .online-panel .ol-fseg button{flex:1;min-height:34px;border:0;border-radius:8px;background:transparent;color:var(--dim);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
       .online-panel .ol-fseg button[aria-pressed="true"]{background:var(--surface);color:var(--p1);box-shadow:var(--shadow)}
-      .online-panel .ol-first-now{display:flex;align-items:center;justify-content:center;gap:6px;min-height:32px;border-radius:9px;background:var(--p1-soft);color:var(--p1);font-size:12.5px;font-weight:800}
+      .online-panel .ol-first-now{display:flex;align-items:center;justify-content:center;gap:6px;min-height:26px;border-radius:8px;background:var(--p1-soft);color:var(--p1);font-size:12px;font-weight:700}
       .online-panel .ol-first-now[hidden]{display:none!important}
       .online-panel .ol-rooms:empty{display:none}
-      .online-panel .ol-code{font-weight:800;font-size:34px;line-height:1.15;letter-spacing:.28em;text-align:center;padding:2px 0 0;font-variant-numeric:tabular-nums;text-indent:.28em}
-      .online-panel .ol-room-actions{display:flex;gap:8px;align-items:center}
+      .online-panel .ol-code{font-weight:800;font-size:24px;line-height:1;letter-spacing:.3em;text-align:center;padding:9px 0 9px .3em;border-radius:12px;background:var(--surface-2);font-variant-numeric:tabular-nums;text-indent:.3em}
+      .online-panel .ol-room-actions{display:flex;gap:6px;align-items:center}
+      .online-panel .ol-room-actions .btn{min-height:36px;padding:0 12px;font-size:13px;border-radius:10px}
+      .online-panel #olRoom .ol-room-actions .btn.grow{flex:1}
       .online-panel .ol-vis{display:inline-flex;align-items:center;gap:5px;color:var(--p1);font-size:12px;font-weight:700;flex:none}
       .online-panel .ol-vis[hidden]{display:none!important}
       .online-panel .ol-state{display:flex;align-items:center;justify-content:center;gap:8px;min-height:20px;font-size:12.5px;font-weight:600;color:var(--dim);text-align:center}
@@ -288,12 +294,12 @@
       .ol-clock>i{display:block;height:100%;width:100%;background:linear-gradient(90deg,color-mix(in srgb,var(--c,var(--p1)) 55%,#fff),var(--c,var(--p1)));box-shadow:0 0 10px 0 color-mix(in srgb,var(--c,var(--p1)) 60%,transparent);transition:width .25s linear}
       .seat-bar:has(>.ol-clock){overflow:hidden;border-radius:12px}
       .ol-clock.low>i{background:linear-gradient(90deg,#fb7185,#ef4444);box-shadow:0 0 12px 0 rgba(239,68,68,.75);animation:olBarPulse .9s ease-in-out infinite alternate}
-      .ol-clock>b{position:absolute;left:50%;transform:translateX(-50%);bottom:7px;padding:1px 7px;border-radius:999px;background:var(--surface-2);font-size:11px;line-height:16px;font-weight:800;color:var(--c,var(--dim));font-variant-numeric:tabular-nums;white-space:nowrap}
-      .ol-clock.low>b{color:#ef4444}
+      .ol-clock>b{position:absolute;right:10px;top:50%;transform:translateY(-50%);padding:2px 9px;border-radius:999px;background:color-mix(in srgb,var(--c,var(--p1)) 85%,#000);font-size:12px;line-height:16px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums;white-space:nowrap;box-shadow:0 1px 4px rgb(0 0 0 / .35)}
+      .ol-clock.low>b{background:#ef4444;animation:olBarPulse .9s ease-in-out infinite alternate}
       @keyframes olBarPulse{from{filter:brightness(1)}to{filter:brightness(1.35) saturate(1.25)}}
-      .ol-urgent{position:fixed;inset:0;pointer-events:none;z-index:9998;opacity:0;transition:opacity .5s ease}
+      .ol-urgent{position:fixed;inset:0;pointer-events:none;z-index:9998;opacity:0;transition:opacity .5s ease;overflow:hidden}
       .ol-urgent.on{opacity:1}
-      .ol-urgent>div{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 62%,rgba(239,68,68,.55) 100%);box-shadow:inset 0 0 26px 6px rgba(239,68,68,.6)}
+      .ol-urgent>div{position:absolute;inset:0;clip-path:inset(0);background:radial-gradient(ellipse at center,transparent 62%,rgba(239,68,68,.55) 100%);box-shadow:inset 0 0 26px 6px rgba(239,68,68,.6)}
       @media (prefers-reduced-motion: reduce){.ol-clock.low>i{animation:none}}
       .ol-dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
       .ol-dot.waiting{background:var(--p1)}
@@ -820,9 +826,19 @@
     if (!conn?.open || isOver()) return;
     const n = undoPoint();
     if (n < 0) { A.notice?.('물릴 내 수가 없어요'); return; }
+    if (undoNo.has(undoKey(n))) { undoSay('이 수는 무르기를 이미 거절당했어요', '이 수에 대해서는 다시 요청할 수 없어요.'); return; }
     undoAsk = n;
     tx({ t: 'undo', gid, n });
     A.notice?.('무르기를 요청했어요 · 상대의 답을 기다리는 중');
+    // no answer in time counts as a refusal (the requester is told, the move is not asked again)
+    clearTimeout(undoT);
+    const g = gid;
+    undoT = setTimeout(() => {
+      if (undoAsk !== n || g !== gid) return;
+      undoAsk = -1; undoNo.add(undoKey(n));
+      undoSay('무르기가 시간 안에 답을 받지 못했어요', '상대가 응답하지 않아 무르기가 취소됐어요. 이 수는 다시 요청할 수 없어요.');
+      syncButtons();
+    }, 30000);
     syncButtons();
   }
   function onUndo(d) {
@@ -841,9 +857,9 @@
   }
   function onUndoReply(d) {
     if (d.gid !== gid || d.n !== undoAsk) return;
-    undoAsk = -1;
+    undoAsk = -1; clearTimeout(undoT);
     if (d.ok) { applyUndo(d.n); A.notice?.('상대가 무르기를 받아줬어요'); }
-    else A.notice?.('상대가 무르기를 거절했어요');
+    else { undoNo.add(undoKey(d.n)); undoSay('상대가 무르기를 거절했어요', '이 수는 다시 요청할 수 없어요.'); }
     syncButtons();
   }
   // The other side left or dropped out of a game in progress: the side still here wins, and the game is saved as that win.
@@ -873,8 +889,10 @@
       nb.classList.toggle('ol-resign', res);
     }
     if (ub && on) {
-      const can = !!conn?.open && !multi && !isOver() && undoAsk < 0 && undoPoint() >= 0;
+      const n = conn?.open && !multi && !isOver() && undoAsk < 0 ? undoPoint() : -1;
+      const can = n >= 0 && !undoNo.has(undoKey(n));
       if (ub.disabled === can) ub.disabled = !can;
+      ub.title = n >= 0 && undoNo.has(undoKey(n)) ? '이 수는 무르기를 거절당했어요' : '무르기';
     }
     const lv = $('olLeave');
     if (lv) lv.hidden = inGame();
