@@ -40,6 +40,11 @@ footer { color: var(--dim); font-size: 12.5px; text-align: center; padding: 8px 
     <h1>통계</h1>
   </header>
 
+  <section class="panel" aria-labelledby="siteTitle" id="sitePanel" hidden>
+    <h3 id="siteTitle">사이트 현황</h3>
+    <div class="kpis" id="siteKpis"></div>
+  </section>
+
   <section class="panel" aria-labelledby="sumTitle" id="sumPanel" hidden>
     <h3 id="sumTitle">내 플레이</h3>
     <div class="kpis" id="kpis"></div>
@@ -69,6 +74,17 @@ footer { color: var(--dim); font-size: 12.5px; text-align: center; padding: 8px 
     <p class="overview-note" id="overviewEmpty" hidden>아직 AI 대전 기록이 없어요. 게임을 끝내면 여기 쌓여요.</p>
   </section>
 
+  <section class="panel" aria-labelledby="globalTitle" id="globalPanel" hidden>
+    <h3 id="globalTitle">전체 플레이어 승률</h3>
+    <p class="overview-note">모든 기기에서 끝난 AI 대전 결과입니다. 승률은 사람 기준이며 무승부는 빼고 계산합니다.</p>
+    <div class="overview-wrap">
+      <table class="overview-table">
+        <thead><tr><th>게임</th><th>쉬움</th><th>보통</th><th>어려움</th><th>전체</th></tr></thead>
+        <tbody id="globalBody"></tbody>
+      </table>
+    </div>
+  </section>
+
   <section class="panel" aria-labelledby="missingTitle">
     <h3 id="missingTitle">AI 대전 기록 없는 게임</h3>
     <table class="overview-table" id="missingTable">
@@ -77,7 +93,7 @@ footer { color: var(--dim); font-size: 12.5px; text-align: center; padding: 8px 
     </table>
   </section>
 
-  <footer>기록은 이 브라우저에만 저장됩니다</footer>
+  <footer>기록은 이 브라우저에 저장되고, 끝난 판의 결과와 공유한 기록은 IP 주소와 함께 서버에도 저장됩니다</footer>
 </div>
 <script src="../i18n.js" data-dict="stats-overview"></script>
 <script src="../records.js"></script>
@@ -129,6 +145,44 @@ RecordList.render(document.getElementById('recent'), Records.recent(8), {
   names: window.RECNAMES = { rings: '오트리오', bloom: '스컬', letters: '러브 레터', swordcards: '오니타마', davinci: '다빈치 코드', tower: '산토리니', quoridor: '쿼리도', amazons: '아마존', hex: '헥스', connect6: '육목', reversi: '리버시', gomoku: '오목', loa: '라인스 오브 액션', tablut: '타블룻', breakthrough: '브레이크스루', ataxx: '아택스', boxes: '도트 앤 박스', mancala: '만칼라', morris: '모리스', checkers: '체커', konane: '코나네', domineering: '도미니어링', clobber: '클로버', fourrow: '커넥트 4', marble: '구슬 뽑기', liars: '라이어스 다이스', yacht: '요트 다이스', bluff: '블러프', hearts: '하트', daifugo: '대부호', onecard: '원카드', oldmaid: '도둑잡기', sevens: '세븐스', blackjack: '블랙잭', holdem: '홀덤', liar: '라이어 게임', yut: '윷놀이', seabattle: '배틀쉽', janggi: '장기', backgammon: '백개먼', shards: '조각 영토', mirrors: '레이저 체스', traits: '큐윅클', blocks: '블로커스', quarto: '퀴아토' },
   href: r => '../' + r.game + '/#replay=' + r.id,
   empty: '아직 저장된 기록이 없어요. 게임을 끝내면 여기 쌓여요.',
+});
+
+// ---- site counters (shared server, after this visit is counted); hidden when it does not answer ----
+Cloud.visited.then(() => Cloud.site()).then(v => {
+  if (!v) return;
+  const n = k => (+v[k] || 0).toLocaleString(), box = document.getElementById('siteKpis');
+  // numbers only: the labels say what they count (a unit like 명 would be translated as "players")
+  for (const [k, t] of [['today_visitors', '오늘 접속자'], ['total_visitors', '누적 접속자'], ['today_visits', '오늘 방문'], ['total_visits', '총 방문'],
+    ['today_plays', '오늘 플레이'], ['total_plays', '누적 플레이'], ['total_shared', '공유된 기록']]) {
+    const k2 = cell('div', '', 'kpi'); k2.append(cell('b', n(k)), cell('span', t)); box.append(k2);
+  }
+  document.getElementById('sitePanel').hidden = false;
+});
+
+// ---- everyone's results vs the AI (shared server); hidden when it does not answer ----
+Cloud.stats().then(v => {
+  if (!v) return;
+  const rows = Object.entries(v).map(([game, lv]) => {
+    const t = { w: 0, l: 0, d: 0 };
+    for (const k of LEVELS) if (lv[k]) { t.w += lv[k].w; t.l += lv[k].l; t.d += lv[k].d; }
+    return { game, lv, t, n: t.w + t.l + t.d };
+  }).filter(r => r.n).sort((a, b) => b.n - a.n);
+  if (!rows.length) return;
+  const rate = t => t.w + t.l ? pct(t.w / (t.w + t.l)) : '–';
+  const gb = document.getElementById('globalBody');
+  for (const r of rows) {
+    const tr = document.createElement('tr');
+    tr.append(cell('th', window.RECNAMES[r.game] || nameOf(r.game)));
+    tr.firstChild.scope = 'row';
+    for (const k of [...LEVELS, null]) {
+      const t = k ? r.lv[k] : r.t, n = t ? t.w + t.l + t.d : 0;
+      const td = cell('td', n ? rate(t) : '–', 'num');
+      if (n) td.append(cell('small', `${n}판`));
+      tr.append(td);
+    }
+    gb.append(tr);
+  }
+  document.getElementById('globalPanel').hidden = false;
 });
 
 // ---- personal summary from the saved records (last 50 per game) ----

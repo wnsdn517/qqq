@@ -655,6 +655,15 @@ a.rec-row:hover .rec-go { opacity: 1; background: var(--ink); }
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
 .rec-del:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.rec-share::before { -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
+.rec-share:hover { color: var(--p1); background: var(--p1-soft); }
+.rec-share:disabled { opacity: .5; cursor: progress; }
+.rec-note { margin: 4px 2px 8px; font-size: 12px; line-height: 1.5; color: var(--dim); }
+.rec-note b { color: var(--ink); font-weight: 700; }
+/* 나의 기록 / 전체 기록 switch above the records list (records.js) */
+.rec-tabs { display: flex; gap: 2px; padding: 2px; margin: 0 0 10px; background: var(--surface-2); border-radius: 11px; }
+.rec-tabs button { flex: 1; min-height: 34px; border: 0; border-radius: 9px; background: transparent; color: var(--dim); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.rec-tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
 
 /* the side to move: a short bar at the seat's edge that grows in (no screen-wide glow) */
 body.shell .seat-bar { position: relative; }
@@ -747,6 +756,22 @@ body:not(.setup) .rail > .panel { animation: riseIn .42s var(--ease-out) .06s bo
 /* the side to move breathes gently; the reduced-motion rule above turns it off */
 @keyframes seatPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
 body.shell .seat-bar.active .chip { animation: seatPulse 2.4s ease-in-out infinite; }
+/* a pass (fx.js): the passing seat shakes and a stamp reads PASS over its bar */
+body.shell .seat-bar.passed { animation: passShake .5s ease-in-out; }
+body.shell .seat-bar.passed::after {
+  content: attr(data-pass); position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2;
+  padding: 4px 14px; border-radius: 999px; font-size: 14px; font-weight: 900; letter-spacing: .08em; color: #fff;
+  background: var(--p2); box-shadow: 0 6px 18px -6px var(--p2); pointer-events: none; white-space: nowrap;
+  animation: passStamp 1.9s var(--ease-out) both;
+}
+@keyframes passStamp {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(1.7) rotate(-10deg); }
+  18% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(-4deg); }
+  80% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(-4deg); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(.9); }
+}
+@keyframes passShake { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
+@media (prefers-reduced-motion: reduce) { body.shell .seat-bar.passed, body.shell .seat-bar.passed::after { animation: none; } }
 
 /* ---------- fit: card games on a phone fill the screen, nothing to scroll (opponents on top, table in the middle, hand at the bottom) ---------- */
 @media (max-width: 700px) {
