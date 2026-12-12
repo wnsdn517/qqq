@@ -200,6 +200,30 @@
   const modeText = r => (r.watch ? 'AI끼리' : MODE[r.mode] || r.mode || '') + (r.engine ? ' · ' + (r.engineName || r.engine) : r.mode === 'ai' && LEVEL[r.level] ? ' · ' + LEVEL[r.level] : '')
     + (r.custom ? ' · 이어 둔 판' : '');
   const resText = r => ({ win: '승리', loss: '패배', draw: '무승부', p1: '선공 승', p2: '후공 승' })[r.result] || '';
+  // how a game ended (the reasons game pages save; others are left out)
+  const REASON = { goal: '도착', mate: '체크메이트', resign: '기권', timeout: '시간 초과', nomoves: '둘 곳 없음', repeat: '반복', noprogress: '진행 없음',
+    connect: '연결', allsunk: '모두 격침', bikjang: '빅장', score: '점수', rounds: '라운드 종료' };
+  const modeKey = r => r.watch ? 'watch' : r.mode || '';
+  const MODEF = { ai: 'AI 대전', local: '둘이서', online: '온라인', watch: 'AI끼리' };
+  // summary of a record list: games, w/l/d (results with a side), streaks, averages
+  function summary(recs) {
+    const t = { n: recs.length, w: 0, l: 0, d: 0, moves: 0, dur: 0, durN: 0, best: 0, cur: 0, curKind: '' };
+    let run = 0, runKind = '';
+    for (const r of recs) {
+      if (r.result === 'win') t.w++; else if (r.result === 'loss') t.l++; else if (r.result === 'draw') t.d++;
+      t.moves += +(r.moveCount ?? (r.moves || []).length) || 0;
+      if (r.durationSec > 0) { t.dur += r.durationSec; t.durN++; }
+    }
+    // streaks over win/loss results, oldest first (recs are newest first)
+    for (const r of [...recs].reverse()) {
+      if (r.result !== 'win' && r.result !== 'loss') { run = 0; runKind = ''; continue; }
+      if (r.result === runKind) run++; else { run = 1; runKind = r.result; }
+      if (runKind === 'win') t.best = Math.max(t.best, run);
+    }
+    t.cur = run; t.curKind = runKind;
+    return t;
+  }
+  let recFilter = 'all';
   const resClass = r => (['win', 'loss', 'p1', 'p2'].includes(r.result) ? r.result : 'draw');
 
   // 전체 기록: everyone's results per level (shared server), filled in when it answers
@@ -226,8 +250,7 @@
         card.append(ring, txt); cards.append(card);
       }
       if (cards.children.length) box.prepend(cards);
-      else note.textContent = '아직 모두의 기록이 없어요';
-      note.textContent = '모든 플레이어의 AI 대전 결과예요. 끝난 판의 결과는 IP 주소와 함께 서버에 저장돼요.';
+      note.textContent = (cards.children.length ? '' : '아직 모두의 기록이 없어요. ') + '모든 플레이어의 AI 대전 결과예요. 끝난 판의 결과는 IP 주소와 함께 서버에 저장돼요.';
     });
   }
 
@@ -262,6 +285,34 @@
           }
           container.append(box);
         }
+        // mode filter (only when this game has records in more than one mode)
+        const modes = [...new Set(recs.map(modeKey))].filter(k => MODEF[k]);
+        if (!modes.includes(recFilter)) recFilter = 'all';
+        if (modes.length > 1) {
+          const f = el('div', 'rec-filter');
+          for (const k of ['all', ...modes]) {
+            const b = el('button', null, k === 'all' ? `전체 ${recs.length}` : `${MODEF[k]} ${recs.filter(r => modeKey(r) === k).length}`);
+            b.type = 'button'; b.setAttribute('aria-pressed', String(recFilter === k));
+            b.onclick = () => { recFilter = k; RecordList.render(container, recs, opts); };
+            f.append(b);
+          }
+          container.append(f);
+        }
+        if (recFilter !== 'all') recs = recs.filter(r => modeKey(r) === recFilter);
+        if (recs.length) {
+          const t = summary(recs), wl = t.w + t.l;
+          const k = el('div', 'rec-kpis');
+          const kpi = (b, small) => { const d = el('div', 'rec-kpi'); d.append(el('b', null, b), el('small', null, small)); k.append(d); };
+          kpi(`${t.n}판`, recs.length >= MAX ? `최근 ${MAX}판` : '저장된 판');
+          if (wl || t.d) kpi(wl ? Math.round(t.w / wl * 100) + '%' : '–', `${t.w}승 ${t.l}패` + (t.d ? ` ${t.d}무` : ''));
+          if (t.cur) kpi(t.cur + (t.curKind === 'win' ? '연승' : '연패'), t.best ? `최다 ${t.best}연승` : '현재');
+          kpi(Math.round(t.moves / t.n) + '수', t.durN ? '평균 ' + fmtDur(Math.round(t.dur / t.durN)) : '평균 수');
+          container.append(k);
+          // last results, newest on the right
+          const form = el('div', 'rec-form'); form.setAttribute('aria-label', '최근 결과');
+          for (const r of recs.slice(0, 15).reverse()) { const i = el('i', resClass(r)); i.title = resText(r); form.append(i); }
+          container.append(form);
+        }
         const note = el('p', 'rec-note', '내 기록은 이 기기에만 저장돼요. 다른 사람과 합친 기록은 “전체 기록” 탭에서 볼 수 있어요.');
         container.append(note);
       }
@@ -270,7 +321,13 @@
       let day = '';
       for (const r of recs) {
         const dl = dayLabel(r.date);
-        if (dl !== day) { day = dl; ul.append(el('li', 'rec-day', dl)); }
+        if (dl !== day) {
+          day = dl;
+          const same = recs.filter(x => dayLabel(x.date) === dl), w = same.filter(x => x.result === 'win').length, l = same.filter(x => x.result === 'loss').length;
+          const h = el('li', 'rec-day', dl);
+          h.append(el('span', null, `${same.length}판` + (w + l ? ` · ${w}승 ${l}패` : '')));
+          ul.append(h);
+        }
         const li = el('li', 'rec');
         const row = el(opts.href ? 'a' : 'div', 'rec-row');
         if (opts.href) { row.href = opts.href(r); row.title = '다시 보기'; }
@@ -278,6 +335,9 @@
         const n = r.moveCount ?? (r.moves || []).length;
         const meta = [fmtTime(r.date), n + '수'];
         if (r.durationSec > 0) meta.push(fmtDur(r.durationSec));
+        if (REASON[r.reason]) meta.push(REASON[r.reason]);
+        if ((r.you === 0 || r.you === 1) && (r.first === 0 || r.first === 1)) meta.push(r.you === r.first ? '선공' : '후공');
+        if (r.shared) meta.push('공유받음');
         main.append(el('b', null, (opts.names ? (opts.names[r.game] || r.game) + ' · ' : '') + modeText(r)), el('small', null, meta.join(' · ')));
         row.append(el('span', 'rec-res ' + resClass(r), resText(r)), main);
         if (opts.href) { const go = el('span', 'rec-go'); go.setAttribute('aria-hidden', 'true'); row.append(go); }
