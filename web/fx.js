@@ -453,6 +453,81 @@
     }
 
   }
+  // ---------- who moves first (two on one device) ----------
+  // A page names its two first-mover choices on <body data-first="흑|백">. In 둘이서 mode the setup card gets a
+  // "먼저 두기" row with 랜덤 (a short roulette lands on one of the two). The choice is kept per game and the page
+  // reads it with Fx.firstPick() (0 = the first name, 1 = the second). 새 게임 during a game asks again in a dialog.
+  function firstPicker() {
+    const names = (document.body.dataset.first || '').split('|').map(x => x.trim()).filter(Boolean);
+    if (names.length !== 2) return;
+    const gid = (location.pathname.split('/').filter(Boolean).pop() || '').replace(/\.html$/, '');
+    const KEY = 'qqq-first-' + gid;
+    const get = () => { try { return localStorage.getItem(KEY) === '1' ? 1 : 0; } catch { return 0; } };
+    const put = v => { try { localStorage.setItem(KEY, String(v)); } catch {} };
+    const isLocal = () => document.getElementById('tabLocal')?.getAttribute('aria-selected') === 'true';
+    // roulette: the two choices take turns lighting up, slowing down, and land on a random one
+    const roll = (seg, done) => {
+      const bs = [...seg.children];
+      if (still() || !bs.length) { done(Math.random() < 0.5 ? 0 : 1); return; }
+      const pick = Math.random() < 0.5 ? 0 : 1;
+      let n = 0;
+      const tick = () => {
+        bs.forEach((b, i) => b.classList.toggle('spin', i === n % 2));
+        n++;
+        if (n < 12 + pick) setTimeout(tick, 50 + n * n * 0.9);
+        else { bs.forEach(b => b.classList.remove('spin')); done(pick); }
+      };
+      tick();
+    };
+    const row = (extra) => {
+      const r = document.createElement('div');
+      r.className = 'row first-pick' + (extra || '');
+      r.innerHTML = '<span class="lbl">먼저 두기</span><div class="seg" role="group" aria-label="먼저 두기"></div>';
+      const seg = r.querySelector('.seg');
+      const paint = () => [...seg.children].forEach((b, i) => b.setAttribute('aria-pressed', String(i === get())));
+      names.forEach((n, i) => {
+        const b = document.createElement('button'); b.type = 'button'; b.dataset.v = String(i); b.textContent = n + ' 먼저';
+        b.onclick = () => { put(i); paint(); };
+        seg.append(b);
+      });
+      const rb = document.createElement('button'); rb.type = 'button'; rb.className = 'btn first-rnd'; rb.textContent = '랜덤';
+      rb.onclick = () => { if (rb.disabled) return; rb.disabled = true; roll(seg, v => { put(v); paint(); rb.disabled = false; }); };
+      r.append(rb);
+      r._paint = paint; paint();
+      return r;
+    };
+    // in the setup card (the start button stays in charge; no more skipping 시작)
+    const ctl = document.querySelector('.panel.controls');
+    const start = document.getElementById('startBtn');
+    if (ctl && start) {
+      const r = row(' setup-only');
+      ctl.insertBefore(r, start);
+      const show = () => { r.hidden = !isLocal(); if (!r.hidden) r._paint(); };
+      show();
+      document.querySelectorAll('.tabs button').forEach(b => new MutationObserver(show).observe(b, { attributes: true, attributeFilter: ['aria-selected'] }));
+    } else if (ctl) {
+      // pages without a setup card (the game starts on 둘이서): the row sits at the top of the controls and
+      // applies from the next 새 게임
+      const r = row('');
+      ctl.insertBefore(r, ctl.firstElementChild);
+      const show = () => { r.hidden = !isLocal(); if (!r.hidden) r._paint(); };
+      show();
+      document.querySelectorAll('.tabs button').forEach(b => new MutationObserver(show).observe(b, { attributes: true, attributeFilter: ['aria-selected'] }));
+    }
+    // 새 게임 while a two-player game runs: the choice is asked again (keeps the setting, offers a change)
+    document.addEventListener('click', e => {
+      const nb = e.target instanceof Element && e.target.closest('#newBtn');
+      if (!nb || fpBypass || !isLocal() || document.body.classList.contains('setup') || !document.querySelector('.moves-list li')) return;
+      e.stopImmediatePropagation(); e.preventDefault();
+      const d = makeDialog('새 게임', { cls: 'dlg-small' });
+      const r = row('');
+      d.body.appendChild(r);
+      d.actions([{ label: '취소' }, { label: '새 게임', primary: true, run: () => { fpBypass = true; nb.click(); fpBypass = false; } }]);
+      d.open();
+    }, true);
+  }
+  let fpBypass = false;
+
   // ---------- replay transport ----------
   // Shown in the status card while a past position is on the board (the
   // status then reads "… n / m"): first, back, play/pause, forward, last and
@@ -531,7 +606,7 @@
     });
     window.__olPopP.then(P => { if (P) P.mount(); });
   }
-  const boot = () => { shell(); homeLang(); setTimeout(popAll, 300); };
+  const boot = () => { shell(); firstPicker(); homeLang(); setTimeout(popAll, 300); };
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', boot, { once: true });
   else boot();
 
@@ -650,7 +725,7 @@
   if (!hookRecords()) addEventListener('load', hookRecords, { once: true });
   addEventListener('pagehide', stop);
 
-  window.Fx = { celebrate, ask, dialog: makeDialog, sound: Sound };
+  window.Fx = { celebrate, ask, dialog: makeDialog, sound: Sound, firstPick: () => { try { return localStorage.getItem('qqq-first-' + ((location.pathname.split('/').filter(Boolean).pop() || '').replace(/\.html$/, ''))) === '1' ? 1 : 0; } catch { return 0; } } };
 })();
 
 // win-rate line under each difficulty: when a game sets it (Stats.levelLine), it eases in instead of just appearing

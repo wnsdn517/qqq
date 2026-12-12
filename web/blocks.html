@@ -331,7 +331,9 @@ body:not(.setup) .game > .bk-ctrl { display: none; }   /* tray-ui */
         <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
       <div class="row setup-only" id="playerRow"><span class="lbl">인원</span>
         <div class="seg" id="playerSeg"><button data-v="2">2명</button><button data-v="3">3명</button><button data-v="4">4명</button></div></div>
-      <p class="bk-pos setup-only" id="setupNote">AI 대전은 나 1명과 AI 1~3명, 여럿이서는 한 기기에서 2~4명이 번갈아 둬요.</p>
+      <div class="row setup-only" id="aiRow" style="flex-wrap:wrap"><span class="lbl">사람 / AI</span>
+        <div class="seg" id="aiSeg"></div></div>
+      <p class="bk-pos setup-only" id="setupNote">AI 대전은 나 1명과 AI 1~3명, 여럿이서는 한 기기에서 2~4명이 번갈아 둬요. 사람 대신 AI를 고를 수 있어요.</p>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
     </section>
     <section class="panel moves" aria-label="놓은 기록">
@@ -745,12 +747,13 @@ const POP_MS = 120, GLOW_MS = 150;                             // placement scal
 const PCOL = ['#0072B2', '#E69F00', '#009E73', '#CC79A7'];   /* design: Okabe-Ito palette, distinct for common colour-blindness types */
 const GREY = '#9aa3af';
 const CFG_KEY = 'blocks-cfg';
-let cfg = { mode: 'ai', level: 'normal', np: 2 };
+let cfg = { mode: 'ai', level: 'normal', np: 2, aiSeats: [false, false, false, false] };
 try {
   const s = JSON.parse(localStorage.getItem(CFG_KEY) || '{}');
   if (s.mode === 'ai' || s.mode === 'local') cfg.mode = s.mode;
   if (['easy', 'normal', 'hard'].includes(s.level)) cfg.level = s.level;
   if ([2, 3, 4].includes(s.np)) cfg.np = s.np;
+  if (Array.isArray(s.aiSeats)) cfg.aiSeats = [0, 1, 2, 3].map(i => !!s.aiSeats[i]);
 } catch {}
 const saveCfg = () => { try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch {} };
 // pieces grouped by size (1 to 5 cells), ids in engine order
@@ -779,8 +782,8 @@ let cssPx = 300, dpr = 1;
 
 const shownState = () => (RV ? RV.st : G ? G.st : null);
 const curMode = () => (RV ? RV.mode : G ? G.mode : cfg.mode);
-const isHuman = p => (G ? (G.mode === 'local' || (G.mode === 'online' ? p === G.mySeat : p === 0)) : true);
-const labelOf = (p, mode) => (mode === 'ai' ? (p === 0 ? '나' : 'AI ' + p) : (p + 1) + 'P');
+const isHuman = p => (G ? (G.mode === 'local' ? !G.aiSeats[p] : G.mode === 'online' ? p === G.mySeat : p === 0) : true);
+const labelOf = (p, mode) => (mode === 'ai' ? (p === 0 ? '나' : 'AI ' + p) : (p + 1) + 'P' + (mode === 'local' && G && G.aiSeats && G.aiSeats[p] ? ' AI' : ''));
 const trayP = () => (G && G.mode === 'local' ? G.st.cur : G && G.mode === 'online' ? G.mySeat : 0);
 
 function playSound(k) { try { window.Fx && Fx.sound.play(k); } catch {} }
@@ -1216,7 +1219,7 @@ const leftText = (st, p) => { const s = BK.scoreOf(st, p); return '조각 ' + s.
 function renderTray() {
   const box = $('tray'); box.textContent = '';
   if (!G || RV) { $('trayWrap').hidden = !!RV; return; }
-  const hide = G.mode === 'ai' && G.st.out[0];   // human out: nothing to place
+  const hide = (G.mode === 'ai' && G.st.out[0]) || (G.mode === 'local' && !isHuman(G.st.cur));   // human out: nothing to place
   $('trayWrap').hidden = hide;
   if (hide) return;
   const p = trayP(), can = isHuman(G.st.cur) && !G.busy && !G.over;
@@ -1438,7 +1441,7 @@ function renderAll() {
 }
 
 // ---------- game flow ----------
-let onlineSeat = -1, savedNp = null;   // online: my seat (0 or 1) when a room game is on, else -1
+let onlineSeat = -1;   // online: my seat (0 or 1) when a room game is on, else -1
 // a move is legal only if it is the mover's turn, the piece is still theirs, and BK.fits accepts the cells
 function isLegal(st, m) {
   if (!m || !st || !Number.isInteger(m.p) || m.p !== st.cur || st.out[m.p]) return false;
@@ -1460,7 +1463,7 @@ function rebuildFrom(list) {
 }
 function beginGame() {
   document.body.classList.remove('setup');
-  G = { gen: ++gen, mode: onlineSeat >= 0 ? 'online' : cfg.mode, mySeat: Math.max(0, onlineSeat), level: cfg.level, st: BK.newState(cfg.np), moves: [], t0: Date.now(), busy: false, ai: false, over: false, outAt: [], elim: null, playInit: null };
+  G = { gen: ++gen, mode: onlineSeat >= 0 ? 'online' : cfg.mode, mySeat: Math.max(0, onlineSeat), level: cfg.level, aiSeats: cfg.mode === 'local' && onlineSeat < 0 ? cfg.aiSeats.slice(0, cfg.np).map(Boolean) : [], st: BK.newState(cfg.np), moves: [], t0: Date.now(), busy: false, ai: false, over: false, outAt: [], elim: null, playInit: null };
   BK.settle(G.st);
   RV = null; sel = null; ghost = null; hover = null; pinned = false; last = null; pop = null; sugg = null; suggKey = '';
   scorePrev = null;
@@ -1487,7 +1490,7 @@ function doMove(m) {
   sel = null; ghost = null; hover = null; pinned = false;
   G.moves.push(m);
   BK.play(G.st, m);
-  if (G.mode === 'online' && m.p === G.mySeat && window.Online) Online.sent(m);
+  if (G.mode === 'online' && m.p === G.mySeat && window.Online) Online.sent(encMove(m));
   last = { cells: BK.cellsOf(m), p: m.p };
   // animations are cosmetic: the state above is already final, these only drive draw()
   if (!RM.matches) {
@@ -1592,7 +1595,18 @@ addEventListener('hashchange', () => { if (!openFromHash() && RV) toSetup(); });
 // ---------- setup ----------
 function syncControls() {
   $('tabAi').setAttribute('aria-selected', cfg.mode === 'ai'); $('tabLocal').setAttribute('aria-selected', cfg.mode === 'local');
-  $('levelRow').hidden = cfg.mode !== 'ai';
+  if (cfg.aiSeats.slice(0, cfg.np).every(Boolean)) cfg.aiSeats[0] = false;   // at least one human seat
+  const aiLocal = cfg.mode === 'local';
+  $('aiRow').hidden = !aiLocal;
+  $('levelRow').hidden = cfg.mode !== 'ai' && !(aiLocal && cfg.aiSeats.slice(0, cfg.np).some(Boolean));
+  if (aiLocal) {
+    const box = $('aiSeg'); box.textContent = '';
+    for (let i = 0; i < cfg.np; i++) {
+      const b = document.createElement('button'); b.dataset.v = String(i);
+      b.textContent = (i + 1) + 'P · ' + (cfg.aiSeats[i] ? 'AI' : '사람');
+      b.setAttribute('aria-pressed', String(!!cfg.aiSeats[i])); box.append(b);
+    }
+  }
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === cfg.level);
   $('levelStat').textContent = Stats.levelLine('blocks', cfg.level);
   for (const b of $('playerSeg').children) b.setAttribute('aria-pressed', Number(b.dataset.v) === cfg.np);
@@ -1602,6 +1616,13 @@ $('tabAi').onclick = () => setMode('ai');
 $('tabLocal').onclick = () => setMode('local');
 $('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; cfg.level = v; saveCfg(); syncControls(); };
 $('playerSeg').onclick = e => { const v = Number(e.target.dataset?.v); if (!v) return; cfg.np = v; saveCfg(); syncControls(); renderAll(); };
+$('aiSeg').onclick = e => {
+  const b = e.target.closest?.('button'); if (!b) return;
+  const i = Number(b.dataset.v), next = cfg.aiSeats.slice(0, cfg.np);
+  next[i] = !next[i];
+  if (next.every(Boolean)) return;   // at least one human seat
+  cfg.aiSeats[i] = next[i]; saveCfg(); syncControls();
+};
 $('startBtn').onclick = startNew;
 // 무르기: take back my last piece, and the opponents' replies after it (AI game); one move in a local game.
 // The board is rebuilt by replaying the kept moves, so every state stays consistent.
@@ -1609,7 +1630,7 @@ function undoTurn() {
   if (!G || G.busy || G.ai || G.over || RV || G.mode === 'online' || !G.moves.length) return;
   const moves = G.moves;
   let k = moves.length - 1;
-  if (G.mode === 'ai') while (k >= 0 && moves[k].p !== 0) k--;   // back to before my last piece
+  if (G.mode !== 'online') while (k >= 0 && !isHuman(moves[k].p)) k--;   // back to before my last human piece
   if (k < 0) return toast('무를 내 수가 없어요');
   rebuildFrom(moves.slice(0, k));
 }
@@ -1694,19 +1715,61 @@ if (!RV) renderAll();
 <script>
 // online: 2 seats. The host plays seat 0 first; each side replays the shared move list through the same rules,
 // so a move that breaks the rules is refused and cannot change the board on the other side.
-function beginOnline(seat) { if (savedNp == null) savedNp = cfg.np; cfg.np = 2; onlineSeat = seat; beginGame(); }
-function leaveOnline() { if (savedNp != null) { cfg.np = savedNp; savedNp = null; } onlineSeat = -1; }
+function beginOnline(seat) { onlineSeat = seat; if (window.Online?.seatCount) cfg.np = Online.seatCount; beginGame(); }
+function leaveOnline() { onlineSeat = -1; }
+// the wire form of a move: one integer (piece, orientation, anchor row and column)
+function encMove(m) { return ((m.id * 8 + m.o) * 64 + (m.r + 16)) * 64 + (m.c + 16); }
+// replay a move list with the rules: the colour that made each move, or null if a move is illegal
+function sidesOf(list) {
+  if (!Array.isArray(list)) return null;
+  const st = BK.newState(cfg.np); BK.settle(st); const out = [];
+  for (const n of list) {
+    const m = decMove(n, st.cur);
+    if (!m || !isLegal(st, m)) return null;
+    out.push(st.cur); BK.play(st, m);
+  }
+  return out;
+}
+function decMove(n, p) {
+  if (!Number.isInteger(n) || n < 0) return null;
+  const c = n % 64 - 16; n = Math.floor(n / 64);
+  const r = n % 64 - 16; n = Math.floor(n / 64);
+  const o = n % 8, id = Math.floor(n / 8);
+  if (!BK.PIECES[id] || o >= BK.PIECES[id].orients.length) return null;
+  return { p, id, o, r, c };
+}
 Online.mount({
-  id: 'blocks', colors: [0, 1], colorName: c => (c === 0 ? '1P' : '2P'),
+  id: 'blocks', colors: [0, 1, 2, 3], colorName: c => (c + 1) + 'P',
+  seats: () => cfg.np,
+  sides: list => sidesOf(list),
   turn: () => (!G || G.over ? null : G.st.cur),
   enter(c, lobby) { if (lobby) { leaveOnline(); toSetup(); return; } beginOnline(c); },
   leave() { leaveOnline(); toSetup(); },
-  load(ms) { if (G && G.mode === 'online') rebuildFrom(ms); },
-  play(m) {
-    if (!G || G.mode !== 'online' || G.over || !isLegal(G.st, m)) return false;
+  load(ms) {
+    if (!G || G.mode !== 'online') return;
+    const st = BK.newState(G.st.np); BK.settle(st); const list = [];
+    for (const n of ms) { const m = decMove(n, st.cur); if (!m || !isLegal(st, m)) break; BK.play(st, m); list.push(m); }
+    rebuildFrom(list);
+  },
+  play(n) {
+    if (!G || G.mode !== 'online' || G.over) return false;
+    const m = decMove(n, G.st.cur);
+    if (!m || !isLegal(G.st, m)) return false;
     doMove(m); return true;
   },
-  moves: () => (G ? G.moves.slice() : []),
+  // a seat without a human (3-4 seat rooms): this page plays it, then the move goes to the room
+  aiPlay(p, done) {
+    if (!G || G.mode !== 'online' || G.over || G.st.cur !== p) return done(-1);
+    const my = G.gen, st = BK.cloneState(G.st), level = G.level, seed = G.moves.length * 7919 + p * 31 + 1;
+    const got = m => {
+      if (!G || G.gen !== my || !m || !isLegal(G.st, m)) return done(-1);
+      doMove(m); done(encMove(m));
+    };
+    const w = worker();
+    if (w) { const id = ++reqSeq; pending = { id, fn: got, st, p, level, seed }; w.postMessage({ id, st, p, level, seed, budget: 1200 }); }
+    else got(BK.aiPick(st, p, level, seed, 1200));
+  },
+  moves: () => (G ? G.moves.map(encMove) : []),
   notice(t) { toast(t); },
 });
 </script>
