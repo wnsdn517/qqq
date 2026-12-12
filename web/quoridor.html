@@ -314,6 +314,8 @@ body.recording #status { order: 2; }
         <div class="seg" id="watchSeg"><button data-v="0">내가 둔다</button><button data-v="1">우리 AI와 붙여 보기</button></div></div>
       <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
         <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">강함</button><button data-v="custom">직접</button></div></div>
+      <div class="row setup-only" id="oppLevelRow" hidden><span class="lbl">상대 난이도</span>
+        <div class="seg" id="oppLevelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">강함</button></div></div>
       <p class="setup-hint setup-only" id="levelHint" hidden></p>
       <div class="adv setup-only" id="advBox" hidden><div class="adv-h"><span>직접 설정</span><small id="advFor"></small><button class="adv-reset" id="advReset" type="button">기본값으로</button></div><div id="advBody"></div></div>
       <div class="row setup-only" id="colorRow"><span class="lbl">선공</span>
@@ -1680,7 +1682,8 @@ body.recording #status { order: 2; }
   };
   let ourModel = CNN ? 'cnn' : 'ab';
   // the opponents in the picker (bridge engines only when the bridge on this PC has them)
-  const MODELS = {cnn: ['우리 신경망 AI', '자가 대국으로 학습한 CNN + MCTS 탐색', 'N', '#d9534f'], ab: ['우리 알파베타 AI', '직접 만든 평가 함수 + 알파베타 수읽기', 'αβ', '#4a78d0'],
+  // our two AIs: Ariadne (the self-play net, finds the way through the maze) and Teichos (alpha-beta; Greek for city wall)
+  const MODELS = {cnn: ['Ariadne', '우리 AI · 자가 대국으로 학습한 CNN + MCTS 탐색', 'Α', '#d9534f'], ab: ['Teichos', '우리 AI · 직접 만든 평가 함수 + 알파베타 수읽기', 'Τ', '#4a78d0'],
     sugi: ['스기야마', 'AlphaZero식 신경망 · 이 PC에서만', 'S', '#7d5bbf'], titanium: ['Titanium', '알파베타 + NNUE 엔진 · 브라우저에서 실행 (GPL)', 'Ti', '#5f6b7a'],
     sigma: ['SigmaQuoridor', 'AlphaZero식 신경망 · 브라우저에서 실행 (처음 약 24MB 받음)', 'Σ', '#2f9e8f'], qrun: ['쿼리도 런', 'quoridor.run 서버 AI · 처음부터 둔 판만, 수를 서버로 보내요', 'Q', '#c8862a']};
   let cust = (() => { try { return JSON.parse(localStorage.getItem('qqq-quoridor-custom') || '{}') || {}; } catch { return {}; } })();
@@ -1701,6 +1704,7 @@ body.recording #status { order: 2; }
     return key === 'hard' ? H : key === 'normal' ? cnn(1500, 100, true, true) : cnn(500, 25, false, true);
   }
   let aiLevelKey = 'normal', aiLevel = levelFor('normal'), askTake = false;
+  let oppLevelKey = 'normal';   // AI vs AI (watch): the other engine's level; our AI keeps aiLevelKey
   let aiFirst = false;        // AI mode: the AI takes the first move (seat 0)
   // other engines through tools/engine-bridge.mjs (this machine only): the opponent AI, and AI-vs-AI watching
   // (watch: our AI plays mySeat, the chosen engine the other seat; nobody's input is taken)
@@ -1711,7 +1715,7 @@ body.recording #status { order: 2; }
   const SG_LOCAL = {id: 'sigma', name: 'SigmaQuoridor', levels: {easy: 100, normal: 400, hard: 1600}, secs: {easy: 5, normal: 15, hard: 40}, local: true};
   const LOCAL_ENGINES = [TI_LOCAL, SG_LOCAL], isLocalEngine = id => LOCAL_ENGINES.some(e => e.id === id);
   let bridgeEngines = [...LOCAL_ENGINES], oppEngine = 'ours', watch = false, custom = false;
-  const engineName = id => id === 'ours' ? '우리 AI' : (bridgeEngines.find(e => e.id === id)?.name || id);
+  const engineName = id => id === 'ours' ? MODELS[ourModel === 'ab' || !CNN ? 'ab' : 'cnn'][0] : (bridgeEngines.find(e => e.id === id)?.name || id);
   const aiMoves = seat => mode === 'ai' && (seat === 1 - mySeat || watch);
   let aiThinking = false;
   let aiTok = 0;              // bumped whenever a pending AI reply is no longer wanted
@@ -2463,9 +2467,9 @@ body.recording #status { order: 2; }
   }
   function nameOf(c){
     if(mode === 'local') return colorName(c);
-    if(mode === 'ai' && watch) return c === mySeat ? '우리 AI' : engineName(oppEngine);
+    if(mode === 'ai' && watch) return c === mySeat ? engineName('ours') : engineName(oppEngine);
     if(c === mySeat) return '나';
-    return mode === 'ai' ? (oppEngine === 'ours' ? 'AI' : engineName(oppEngine)) : '상대';
+    return mode === 'ai' ? engineName(oppEngine) : '상대';
   }
   // the engine on a seat in an AI game (null = a person) and whether it is still starting up
   function seatEngine(c){ return mode !== 'ai' ? null : c === mySeat ? (watch ? 'ours' : null) : oppEngine; }
@@ -2540,7 +2544,7 @@ body.recording #status { order: 2; }
       }, true);
     } else if(gameOver){
       const w = resultWinner();
-      text = (mode === 'local' ? `${colorName(w)} 승리` : mode === 'ai' && watch ? `${nameOf(w)} 승리` : w === mySeat ? '이겼어요!' : mode === 'ai' ? `${oppEngine === 'ours' ? 'AI' : engineName(oppEngine)} 승리` : '패배') + ` · ${moveList.length}수`;
+      text = (mode === 'local' ? `${colorName(w)} 승리` : mode === 'ai' && watch ? `${nameOf(w)} 승리` : w === mySeat ? '이겼어요!' : mode === 'ai' ? `${engineName(oppEngine)} 승리` : '패배') + ` · ${moveList.length}수`;
       if(mode === 'ai' && lastEloChange) text += lastEloChange.unrated ? ' · 레이팅 미반영'
         : ` · 레이팅 ${lastEloChange.from} → ${lastEloChange.to} (${lastEloChange.delta >= 0 ? '+' : ''}${lastEloChange.delta})`;
       if(mode === 'online' && notice) text += ' · ' + notice;
@@ -2957,11 +2961,11 @@ body.recording #status { order: 2; }
   function bridgeMove(id, ms){
     const C = 'abcdefghi', moves = codes().map(c => { const m = decodeMove(c); return m.type === 'step' ? C[m.pos.c] + (m.pos.r + 1) : C[m.c] + (m.r + 1) + m.o.toLowerCase(); });
     if(!bridgeWarm[id]){ bridgeWarming[id] = true; refreshAll(); }
-    const value = aiLevelKey === 'custom' ? knob(id, 'value') : undefined;
-    const lv = aiLevelKey === 'custom' ? 'normal' : aiLevelKey;
+    const value = (watch ? oppLevelKey : aiLevelKey) === 'custom' ? knob(id, 'value') : undefined;
+    const lv = (watch ? oppLevelKey : aiLevelKey) === 'custom' ? 'normal' : (watch ? oppLevelKey : aiLevelKey);
     return (id === 'titanium' ? tiCall({moves, ms: 1000 * (value ?? TI_LOCAL.levels[lv] ?? 2)})
-      : id === 'sigma' ? tiCall({moves, sims: value ?? SG_LOCAL.levels[lv], ms: 1000 * (aiLevelKey === 'custom' ? knob('sigma', 'sec') : SG_LOCAL.secs[lv])}, 'sigma')
-      : fetch(BRIDGE + '/move', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({engine: id, moves, ms, level: aiLevelKey, value})}).then(r => r.json()))
+      : id === 'sigma' ? tiCall({moves, sims: value ?? SG_LOCAL.levels[lv], ms: 1000 * ((watch ? oppLevelKey : aiLevelKey) === 'custom' ? knob('sigma', 'sec') : SG_LOCAL.secs[lv])}, 'sigma')
+      : fetch(BRIDGE + '/move', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({engine: id, moves, ms, level: (watch ? oppLevelKey : aiLevelKey), value})}).then(r => r.json()))
       .then(j => {
         bridgeWarm[id] = true; bridgeWarming[id] = false;
         const t = j.move || '', c = C.indexOf(t[0]), r = +t[1] - 1;
@@ -3028,7 +3032,7 @@ body.recording #status { order: 2; }
     $('tabLocal').setAttribute('aria-selected', mode === 'local');
     if(mode === 'online'){ $('tabAi').setAttribute('aria-selected', 'false'); $('tabLocal').setAttribute('aria-selected', 'false'); }
     levelRow.hidden = mode !== 'ai'; colorRow.hidden = mode === 'online';
-    const cb = $('colorSeg').children; cb[0].textContent = mode === 'local' ? '파랑이 먼저' : watch ? '우리 AI 먼저' : '내가 먼저'; cb[1].textContent = mode === 'local' ? '빨강이 먼저' : watch ? `${engineName(oppEngine)} 먼저` : 'AI가 먼저';
+    const cb = $('colorSeg').children; cb[0].textContent = mode === 'local' ? '파랑이 먼저' : watch ? `${engineName('ours')} 먼저` : '내가 먼저'; cb[1].textContent = mode === 'local' ? '빨강이 먼저' : watch ? `${engineName(oppEngine)} 먼저` : 'AI가 먼저';
     hintBtn.hidden = mode !== 'ai' || watch;
     // the opponent first; the level is our AI's (hidden when another engine plays you); watching only against another engine
     $('engineRow').hidden = mode !== 'ai';
@@ -3049,6 +3053,9 @@ body.recording #status { order: 2; }
     $('advBox').hidden = levelRow.hidden || aiLevelKey !== 'custom';
     if(!$('advBox').hidden) renderAdv();
     for(const b of $('watchSeg').children) b.setAttribute('aria-pressed', (b.dataset.v === '1') === watch);
+    // AI vs AI: each side has its own level (ours above, the other engine here)
+    $('oppLevelRow').hidden = !(mode === 'ai' && watch);
+    for(const b of $('oppLevelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === oppLevelKey);
     $('aiTakeBtn').hidden = mode !== 'local';
     $('startBtn').hidden = mode === 'online';   // online: the lobby is the setup
     undoBtn.disabled = mode === 'online' || (mode === 'ai' && oppEngine === 'qrun');
@@ -3243,6 +3250,7 @@ body.recording #status { order: 2; }
     else if(e.key === 'Enter' && i >= 0){ e.preventDefault(); choosePick(opts[i].dataset.v); }
   });
   $('watchSeg').onclick = e => { const v = e.target.dataset?.v; if(v === undefined) return; watch = v === '1'; syncControls(); };
+  $('oppLevelSeg').onclick = e => { const v = e.target.dataset?.v; if(!v) return; oppLevelKey = v; syncControls(); };
   $('levelSeg').onclick = e => {
     const v = e.target.dataset?.v; if(!v || !LEVEL_NAME[v]) return;
     if(v !== aiLevelKey && moveList.length) rated = false;

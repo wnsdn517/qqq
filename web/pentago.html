@@ -25,7 +25,7 @@
 }
 </style>
 </head>
-<body>
+<body data-first="검정|흰색">
 <div class="app">
   <header>
     <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#b9a4e8"/><rect x="12" y="12" width="19" height="19" rx="3" fill="#fff" opacity=".9"/><rect x="33" y="12" width="19" height="19" rx="3" fill="#24262d"/><rect x="12" y="33" width="19" height="19" rx="3" fill="#24262d"/><rect x="33" y="33" width="19" height="19" rx="3" fill="#fff" opacity=".9"/></svg></a>
@@ -225,24 +225,44 @@ const $ = id => document.getElementById(id);
 const svg = $('board'), NS = 'http://www.w3.org/2000/svg';
 const store = { get(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 let mode = store.get('pentago-mode', 'ai'), level = store.get('pentago-level', 'normal');
-let S, hist = [], moves = [], pend = -1, thinking = false, aiToken = 0, gameStart = Date.now();
+let S, hist = [], moves = [], mints = [], myC = 1, pend = -1, thinking = false, aiToken = 0, gameStart = Date.now();
 if (!LEVELS[level]) level = 'normal';
 const over = () => S.w !== null;
-const canHuman = () => !over() && !thinking && (mode === 'local' || S.t === 1);
+const canHuman = () => !over() && !thinking && (mode === 'local' || (mode === 'online' ? !!window.Online?.connected && S.t === myC : S.t === 1));
 const pos = i => 16 + (i % 6) * 52 + ((i % 6) >= 3 ? 12 : 0) + 26;
 const posY = i => 16 + ((i / 6) | 0) * 52 + (((i / 6) | 0) >= 3 ? 12 : 0) + 26;
 const cname = i => 'abcdef'[i % 6] + (((i / 6) | 0) + 1);
 function el(tag, a, parent) { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); (parent || svg).appendChild(e); return e; }
-function sideName(p) { return mode === 'ai' ? (p === 1 ? '나' : 'AI') : (p === 1 ? '검정' : '흰색'); }
+function sideName(p) { if (mode === 'online') return p === myC ? '나' : '상대'; return mode === 'ai' ? (p === 1 ? '나' : 'AI') : (p === 1 ? '검정' : '흰색'); }
 
 function newGame() {
   aiToken++; AI.cancel();
-  S = initState(); hist = []; moves = []; pend = -1; thinking = false; gameStart = Date.now();
+  S = initState(); if (mode === 'local' && window.Fx?.firstPick()) S.t = 2; hist = []; moves = []; mints = []; pend = -1; thinking = false; gameStart = Date.now();
   refresh(); maybeAi();
+}
+const enc = m => m.cell * 8 + m.q * 2 + (m.dir > 0 ? 1 : 0);   // the move as one integer (also the online wire form)
+const dec = n => ({ cell: n >> 3, q: (n >> 1) & 3, dir: n & 1 ? 1 : -1 });
+function sidesOf(list) {   // replay a list with the rules: the side that made each move, or null if illegal
+  if (!Array.isArray(list)) return null;
+  let st = initState(); const out = [];
+  for (const n of list) {
+    if (!Number.isInteger(n) || n < 0 || n >= 288 || st.w != null || st.b[n >> 3]) return null;
+    out.push(st.t); st = play(st, dec(n));
+  }
+  return out;
+}
+// one move from the other side (or a saved list): false if it is not legal now
+function applyNet(n, quiet) {
+  if (!Number.isInteger(n) || n < 0 || n >= 288 || over() || S.b[n >> 3]) return false;
+  const m = dec(n);
+  moves.push(cname(m.cell) + (m.q + 1) + (m.dir > 0 ? '↻' : '↺')); mints.push(n);
+  S = play(S, m); pend = -1;
+  if (over() && !quiet) saveRecord();
+  return true;
 }
 function commit(m) {
   hist.push({ S, n: moves.length });
-  moves.push(cname(m.cell) + (m.q + 1) + (m.dir > 0 ? '↻' : '↺'));
+  moves.push(cname(m.cell) + (m.q + 1) + (m.dir > 0 ? '↻' : '↺')); mints.push(enc(m));
   S = play(S, m); pend = -1;
   if (over()) saveRecord();
   refresh(); maybeAi();
@@ -264,7 +284,7 @@ function maybeAi() {
   });
 }
 function undo() {
-  if (thinking || over() || !hist.length) return;
+  if (thinking || over() || !hist.length || mode === 'online') return;
   aiToken++; AI.cancel();
   let h = hist.pop(); S = h.S; moves.length = h.n;
   if (mode === 'ai' && S.t === 2 && hist.length) { h = hist.pop(); S = h.S; moves.length = h.n; }
@@ -277,7 +297,9 @@ function tap(c) {
 }
 function rot(q, dir) {
   if (!canHuman() || pend < 0) return;
-  commit({ cell: pend, q, dir });
+  const m = { cell: pend, q, dir };
+  commit(m);
+  if (mode === 'online') window.Online?.sent(enc(m));
 }
 function draw() {
   svg.textContent = '';
@@ -293,7 +315,8 @@ function draw() {
 }
 function renderStatus() {
   let text;
-  if (over()) text = S.w === 0 ? '무승부' : `${sideName(S.w)} 승리`;
+  if (mode === 'online' && !over() && !window.Online?.connected) text = window.Online?.status || '방을 만들거나 코드로 참가하세요';
+  else if (over()) text = S.w === 0 ? '무승부' : `${sideName(S.w)} 승리`;
   else if (thinking) text = 'AI 생각 중…';
   else if (pend >= 0 && canHuman()) text = '사분면을 돌려 주세요';
   else text = `${sideName(S.t)} 차례`;
@@ -302,7 +325,8 @@ function renderStatus() {
 function renderControls() {
   const can = canHuman() && pend >= 0;
   for (const b of document.querySelectorAll('#rotRow button')) b.disabled = !can;
-  $('undoBtn').disabled = over() || thinking || !hist.length;
+  $('undoBtn').disabled = over() || thinking || !hist.length || mode === 'online';
+  $('levelRow').hidden = mode !== 'ai';
   $('tabAi').setAttribute('aria-selected', String(mode === 'ai'));
   $('tabLocal').setAttribute('aria-selected', String(mode === 'local'));
   for (const b of $('levelSeg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === level));
@@ -320,10 +344,10 @@ function renderRecords() {
   });
 }
 function saveRecord() {
-  const local = mode === 'local', w = S.w;
-  const result = w === 0 ? 'draw' : local ? (w === 1 ? 'p1' : 'p2') : (w === 1 ? 'win' : 'loss');
+  const local = mode === 'local', online = mode === 'online', w = S.w, me = online ? myC : 1;
+  const result = w === 0 ? 'draw' : local ? (w === 1 ? 'p1' : 'p2') : (w === me ? 'win' : 'loss');
   Records.save({
-    game: 'pentago', mode, level: local ? null : level, you: local ? null : 1, result,
+    game: 'pentago', mode, level: local || online ? null : level, you: local ? null : me, result,
     reason: w === 0 ? 'draw' : 'five', moveCount: moves.length, moves: moves.slice(),
     durationSec: Math.round((Date.now() - gameStart) / 1000),
   });
@@ -345,6 +369,18 @@ $('newBtn').onclick = newGame;
 for (const b of $('levelSeg').querySelectorAll('button')) b.onclick = () => { if (b.dataset.v === level) return; level = b.dataset.v; store.set('pentago-level', level); newGame(); };
 newGame();
 renderRecords();
+</script>
+<script src="../online.js"></script>
+<script>
+Online.mount({
+  turn: () => (over() ? null : S.t),
+  id: 'pentago', colors: [1, 2], colorName: c => (c === 1 ? '검정' : '흰색'), sides: sidesOf,
+  enter(c) { mode = 'online'; myC = c; newGame(); },
+  load(ms) { newGame(); for (const n of ms) if (!applyNet(n, true)) break; refresh(); },
+  play(n) { if (!applyNet(n, false)) return false; refresh(); return true; },
+  moves: () => mints.slice(),
+  notice(t) { $('statusText').textContent = t; },
+});
 </script>
 <script src="../inapp.js"></script>
 </body>
