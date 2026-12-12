@@ -88,6 +88,7 @@ async function playGame(g, scale, newLevel, file, newOpts) {
   if (process.env.JAIL) newOpts = { ...newOpts, jail: JSON.parse(process.env.JAIL) };
   if (process.env.MCTS) newOpts = { ...newOpts, mcts: JSON.parse(process.env.MCTS) };
   if (process.env.BOOK) newOpts = { ...newOpts, book: JSON.parse(readFileSync(process.env.BOOK, 'utf8')) };   // opening book (qlearn book.py)
+  if (process.env.WEBTRAP === '1') newOpts = { ...newOpts, trap: { d: 11, n: 30000 } };   // the wall trap search checks the move, as on the page (hard)
   if (process.env.POL) newOpts = { ...newOpts, pol: JSON.parse(process.env.POL) };
   // WASM=1: the new side runs the WebAssembly search, as the page does (options it lacks fall back to JS)
   const wasmMod = process.env.WASM === '1' ? new WebAssembly.Module(Buffer.from(readFileSync(new URL('../web/quoridor-ai.wasm.js', import.meta.url), 'utf8').match(/QUORIDOR_AI_WASM='([^']*)'/)[1], 'base64')) : null;

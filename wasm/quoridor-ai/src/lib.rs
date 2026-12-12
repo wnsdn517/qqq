@@ -1887,6 +1887,9 @@ impl Tp {
     fn at_goal(&self, q: usize) -> bool { let r = self.p[q] / 9; if q == 0 { r == 8 } else { r == 0 } }
 }
 struct Tss { tt: std::collections::HashMap<(Tp, u8), (u8, bool)>, nodes: u64, limit: u64 }
+// trap_pick's time budget: past it every trap search stops as if out of nodes (0 = no time limit)
+static mut TRAP_DEADLINE: f64 = 0.0;
+static mut TRAP_MS: f64 = 0.0;
 impl Tss {
     fn win(&mut self, t: &Tp, atk: usize, depth: u8) -> bool {
         let def = 1 - atk;
@@ -1898,6 +1901,7 @@ impl Tss {
         if depth == 0 || self.nodes >= self.limit { return false; }
         if let Some(&(d, r)) = self.tt.get(&(*t, atk as u8)) { if (r && d <= depth) || (!r && d >= depth) { return r; } }
         self.nodes += 1;
+        if self.nodes & 63 == 0 && unsafe { TRAP_DEADLINE > 0.0 && now() > TRAP_DEADLINE } { self.nodes = self.limit; return false; }
         let res = if t.turn as usize == atk {
             let mut kids: Vec<Tp> = Vec::new();
             if t.w[atk] > 0 { kids.extend(t.hits(def).into_iter().take(TKA).map(|x| x.2)); }
@@ -1951,6 +1955,7 @@ impl Eng {
 #[no_mangle]
 pub extern "C" fn trap_pick(best: i32, depth: i32, limit: i32, k: i32) -> i32 {
     let t = eng().tp(); let me = t.turn as usize; let (d, l) = (depth.clamp(1, 31) as u8, limit.max(1) as u64);
+    unsafe { TRAP_DEADLINE = if TRAP_MS > 0.0 { now() + TRAP_MS } else { 0.0 }; }
     unsafe { TRAP_INFO = (0, 0); }
     if t.w[me] > 0 { if let Some((_, m)) = trap_search(&t, d, l) { unsafe { TRAP_INFO = (1, 0); } return m; } }
     if t.w[1 - me] <= 0 || best < 0 { return best; }
@@ -1963,6 +1968,9 @@ pub extern "C" fn trap_pick(best: i32, depth: i32, limit: i32, k: i32) -> i32 {
     }
     best
 }
+/// a time budget (ms) for each trap_pick call, on top of its node limit (0: none)
+#[no_mangle]
+pub extern "C" fn trap_time_set(ms: f64) { unsafe { TRAP_MS = ms.max(0.0); } }
 #[no_mangle]
 pub extern "C" fn trap_info() -> i32 { unsafe { TRAP_INFO.0 * 100 + TRAP_INFO.1 } }
 // ---- candidate features (offline experiment): row_extra ----
