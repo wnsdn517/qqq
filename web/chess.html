@@ -334,7 +334,7 @@
       <div class="promo" id="aiWarn" hidden>
         <div class="promo-card">
           <p>⚠ 스톡피시가 응답하지 않아요</p>
-          <small style="max-width:260px;text-align:center;opacity:.8">온라인 엔진(chess-api.com)에 닿지 않아 보통 난이도 엔진이 대신 두고 있어요. 연결이 돌아오면 다시 스톡피시가 둬요.</small>
+          <small style="max-width:260px;text-align:center;opacity:.8">온라인 스톡피시 서버(chess-api.com, stockfish.online)가 20초 안에 답하지 않아 보통 난이도 엔진이 대신 두고 있어요. 서버가 돌아오면 다시 스톡피시가 둬요.</small>
           <button class="btn" id="aiWarnOk">확인</button>
         </div>
       </div>
@@ -964,7 +964,8 @@ const LEVELS = {
 };
 const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움', online: '스톡피시' };
 // chess-api.com (POST /v1, Stockfish 19 NNUE). The request carries only the position (FEN), no user data.
-const ONLINE = { url: 'https://chess-api.com/v1', depth: 18, maxThinkingTime: 100, timeoutMs: 3000 };
+const ONLINE = { url: 'https://chess-api.com/v1', depth: 18, maxThinkingTime: 100, timeoutMs: 20000,
+  url2: 'https://stockfish.online/api/s/v2.php', depth2: 12 };
 function toFen(st, fullmove) {
   const rows = [];
   for (let r = 0; r < 8; r++) {
@@ -975,16 +976,27 @@ function toFen(st, fullmove) {
   const ep = st.ep >= 0 ? String.fromCharCode(97 + (st.ep & 7)) + (8 - (st.ep >> 3)) : '-';
   return `${rows.join('/')} ${st.t} ${st.c || '-'} ${ep} ${st.hm || 0} ${fullmove}`;
 }
-// the online engine's move as a legal move of this position, or null (no network, error, timeout, illegal reply)
+// the online engines' move as a legal move of this position, or null (no network, error, timeout, illegal reply).
+// Two public Stockfish services are asked at once and the first usable answer wins: chess-api.com is often queued
+// for minutes, stockfish.online answers in about ten seconds.
 async function onlineMove(st, fullmove) {
-  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), ONLINE.timeoutMs);
-  try {
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), ONLINE.timeoutMs), fen = toFen(st, fullmove);
+  const legal = u => legalMoves(st).find(x => uci(x) === u) || null;
+  const viaChessApi = async () => {
     const r = await fetch(ONLINE.url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fen: toFen(st, fullmove), variants: 1, depth: ONLINE.depth, maxThinkingTime: ONLINE.maxThinkingTime }), signal: ctl.signal });
-    if (!r.ok) return null;
-    const j = await r.json();
-    return typeof j.move === 'string' ? legalMoves(st).find(x => uci(x) === j.move) || null : null;
-  } catch { return null; } finally { clearTimeout(tm); }
+      body: JSON.stringify({ fen, variants: 1, depth: ONLINE.depth, maxThinkingTime: ONLINE.maxThinkingTime }), signal: ctl.signal });
+    const j = r.ok ? await r.json() : null;
+    const m = j && typeof j.move === 'string' ? legal(j.move) : null;
+    if (!m) throw 0; return m;
+  };
+  const viaStockfishOnline = async () => {
+    const r = await fetch(ONLINE.url2 + '?depth=' + ONLINE.depth2 + '&fen=' + encodeURIComponent(fen), { signal: ctl.signal });
+    const j = r.ok ? await r.json() : null;
+    const m = j && j.success && typeof j.bestmove === 'string' ? legal(j.bestmove.split(' ')[1]) : null;
+    if (!m) throw 0; return m;
+  };
+  try { return await Promise.any([viaChessApi(), viaStockfishOnline()]); }
+  catch { return null; } finally { clearTimeout(tm); ctl.abort(); }
 }
 const AI = AIKit.host(chessEngine);
 
@@ -1250,7 +1262,7 @@ function requestAi() {
     ? onlineMove(G.st, Math.floor(G.moves.length / 2) + 1).then(mv => {
         if (token === aiToken && mode === 'ai') { const was = onlineDown; onlineDown = !mv; if (!mv && !was) $('aiWarn').hidden = false; updateBars(); }
         if (mv) return mv;
-        if (token === aiToken && mode === 'ai') $('levelStat').textContent = '온라인 엔진에 닿지 않아 보통 엔진으로 뒀어요';
+        if (token === aiToken && mode === 'ai') $('levelStat').textContent = '스톡피시가 응답하지 않아 보통 엔진으로 뒀어요';
         return local();
       })
     : AI.ask('choose', pos, G.st.t, lv).then(e => e == null ? null : fromEngine(e));
