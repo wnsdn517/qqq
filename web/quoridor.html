@@ -32,11 +32,14 @@
 .eval .winbar i { display: block; height: 100%; transition: width .4s ease; }
 #winL { width: 50%; background: var(--s0, var(--p1)); }
 #winR { flex: 1; }
-.eval .winlab { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
-#winVerdict { font-weight: 700; color: var(--ink); min-width: 0; text-align: center; padding: 2px 9px; border-radius: 999px; background: var(--surface-2); }
+.eval .winlab { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#winVerdict { font-size: 11px; line-height: 1.2; font-weight: 700; color: var(--ink); max-width: 11em; padding: 3px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 999px; background: var(--surface-2); }
 .eval .winbar { position: relative; height: 14px; }
 .eval .winbar::after { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--ink); opacity: .55; }
-#winLab1, #winLab2 { font-size: 19px; font-weight: 800; letter-spacing: -.01em; }
+/* each side: name on a small line (cut with … when long), the percentage big; never wraps */
+#winLab1, #winLab2 { display: flex; flex-direction: column; min-width: 0; font-size: 19px; font-weight: 800; letter-spacing: -.01em; line-height: 1.15; white-space: nowrap; }
+#winLab1 { justify-self: start; text-align: left; } #winLab2 { justify-self: end; text-align: right; }
+#winLab1 .wn, #winLab2 .wn { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 700; opacity: .85; }
 #winLab1 { color: var(--s0, var(--p1)); } #winLab2 { color: var(--s1, var(--p2)); }
 .eval .wingraph { display: block; width: 100%; height: 64px; margin: 8px 0 2px; border-radius: 6px; background: color-mix(in srgb, var(--s1, var(--p2)) 10%, transparent); cursor: ew-resize; touch-action: pan-y; user-select: none; }
 .eval .wingraph .mid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
@@ -2450,6 +2453,14 @@ body.recording #status { order: 2; }
 
   // ---------- chrome: seat bars, status line, move list, records ----------
   function setLine(el, text){ if(el.textContent !== text) el.textContent = text; }
+  // a side's label in the 형세 panel: the name (cut with … when long) above the percentage
+  function sideLab(el, name, pct){
+    if(el.dataset.n === name + '|' + pct) return;
+    el.dataset.n = name + '|' + pct;
+    el.textContent = '';
+    const w = document.createElement('span'); w.className = 'wn'; w.textContent = name;
+    el.append(w, document.createTextNode(pct));
+  }
   function nameOf(c){
     if(mode === 'local') return colorName(c);
     if(mode === 'ai' && watch) return c === mySeat ? '우리 AI' : engineName(oppEngine);
@@ -2755,8 +2766,8 @@ body.recording #status { order: 2; }
     // each side by who plays it (나 / AI / 상대, or the colour in a local game) and in its own pawn colour
     const n0 = nameOf(0), n1 = nameOf(1);
     panel.style.setProperty('--s0', seatColor(0)); panel.style.setProperty('--s1', seatColor(1));
-    setLine($('winLab1'), `${n0} ${pct1}%`);
-    setLine($('winLab2'), `${pct2}% ${n1}`);
+    sideLab($('winLab1'), n0, pct1 + '%');
+    sideLab($('winLab2'), n1, pct2 + '%');
     setLine($('evName0'), n0); setLine($('evName1'), n1);
     const verdict = winner(state) !== null ? '대국 종료' : Math.abs(e.p1 - 0.5) < 0.05 ? '팽팽함' : `${e.p1 > 0.5 ? n0 : n1} 유리`;
     setLine($('winVerdict'), verdict);

@@ -399,7 +399,12 @@
       // result, a wall to confirm, a record being viewed). The turn line is
       // left to the turn glow and seat bars, the room state to the online
       // card; any other one-off message pops up as a short toast.
-      const TURN = /^\S+ 차례( · .*)?$|^(\S+ to move|Your turn|To move)( · .*)?$/;
+      // turn and thinking lines never pop up: the seat bars show them (see seatTidy). Checked in Korean and
+      // in the page's current language, so English "Opponent's turn" is caught too.
+      const TURN_KO = ['상대 차례', '내 차례', 'AI 차례', '둘 차례', '생각 중'];
+      const TURN = t => /^\S+ 차례( · .*)?$/.test(t) || /( to move|'s turn|Your turn|Thinking)( · .*)?$/i.test(t)
+        || TURN_KO.some(k => t === k || (window.I18n && I18n.t(k) === t));
+      const PASS = /패스|\bpass(es|ed)?\b/i;
       let said = '', toastEl = null, toastT = 0;
       const toast = text => {
         if (!toastEl) {
@@ -411,10 +416,35 @@
         toastEl.classList.remove('on'); void toastEl.offsetWidth; toastEl.classList.add('on');
         clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 2600);
       };
+      // the seat bar carries the turn: its state line only says "생각 중" (the AI is thinking) and is empty otherwise
+      const THINK = t => /생각 중|Thinking/i.test(t) || (!!window.I18n && I18n.t('생각 중') === t);
+      const seatTidy = () => {
+        for (const s of document.querySelectorAll('.seat-bar .state')) {
+          const t = s.textContent.trim();
+          if (t && TURN(t) && !THINK(t)) s.textContent = '';
+        }
+      };
+      new MutationObserver(seatTidy).observe(document.body, { childList: true, subtree: true, characterData: true });
+      // a pass: the player's seat bar gets a short stamp (PASS) instead of a line of text
+      const passed = t => {
+        let best = null, len = 0;
+        for (const b of document.querySelectorAll('.seat-bar')) {
+          const nm = b.querySelector('.name');
+          if (!nm) continue;
+          const n = [...nm.childNodes].filter(x => !(x.classList && x.classList.contains('sub'))).map(x => x.textContent).join('').trim();
+          if (n && t.includes(n) && n.length > len) { best = b; len = n.length; }
+        }
+        if (!best) return;
+        best.dataset.pass = (window.I18n && I18n.t('패스')) || '패스';
+        best.classList.remove('passed'); void best.offsetWidth; best.classList.add('passed');
+        clearTimeout(best._pt); best._pt = setTimeout(() => best.classList.remove('passed'), 1900);
+      };
       const quiet = () => {
         const t = st.textContent.trim(), btn = !!sb.querySelector('button');
         st.parentElement.classList.toggle('quiet', !btn);
-        if (!btn && t && t !== said && !TURN.test(t) && t !== (window.Online?.status || '') && !document.body.classList.contains('setup')) toast(t);
+        if (!btn && t && t !== said && !TURN(t) && t !== (window.Online?.status || '') && !document.body.classList.contains('setup')) {
+          if (PASS.test(t)) passed(t); else toast(t);
+        }
         said = btn ? '' : t;
       };
       new MutationObserver(() => { sync(); quiet(); }).observe(st, { childList: true, characterData: true, subtree: true });
