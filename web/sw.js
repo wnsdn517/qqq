@@ -1,7 +1,7 @@
 // Offline support: every page is cached the first time it loads and served
 // from the cache when the network is gone. Online, the network always wins
 // (so new versions show up right away); a slow network falls back after 4 s.
-const CACHE = 'qqq-v186';
+const CACHE = 'qqq-v189';
 // Everything a game needs offline, precached on install. tools/sw-files.test.mjs checks that every
 // file in web/ is listed here (add new pages, scripts and dictionaries).
 const GAMES = 'abalone amazons ataxx backgammon baghchal blackjack blocks bloom bluff boxes breakthrough checkers chess clobber connect6 daifugo davinci dodgem domineering fourrow ginrummy go gomoku halma hearts hex holdem janggi konane letters liar liars loa mancala marble mastermind mirrors morris oldmaid onecard pentago pente pig quarto quoridor reversi rings seabattle sevens shards stats-overview swordcards tablut tower traits utictac yacht yut'.split(' ');
