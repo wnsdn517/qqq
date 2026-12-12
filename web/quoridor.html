@@ -47,6 +47,7 @@
 .eval .evalrows > div { display: flex; justify-content: space-between; gap: 8px; }
 .eval .evalrows dt { display: flex; align-items: center; gap: 6px; color: var(--dim); margin: 0; }
 .eval .evalrows dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.coord text { font-size: 11px; font-weight: 700; fill: var(--ink); opacity: .38; pointer-events: none; user-select: none; }
 .eval .sw { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
 .eval .sw.p1 { --c: var(--s0, var(--p1)); } .eval .sw.p2 { --c: var(--s1, var(--p2)); }
 
@@ -229,12 +230,17 @@ body.recording #status { order: 2; }
       </div>
       <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
         <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">강함</button></div></div>
+      <div class="row setup-only" id="engineRow" hidden><span class="lbl">상대 AI</span>
+        <div class="seg" id="engineSeg"><button data-v="ours">우리 AI</button></div></div>
+      <div class="row setup-only" id="watchRow" hidden><span class="lbl">대국</span>
+        <div class="seg" id="watchSeg"><button data-v="0">내가 두기</button><button data-v="1">AI끼리 관전</button></div></div>
       <div class="row setup-only" id="colorRow"><span class="lbl">선공</span>
         <div class="seg" id="colorSeg"><button data-v="0">내가 먼저</button><button data-v="1">AI가 먼저</button></div></div>
       <p class="setup-note setup-only" id="setupNote" hidden></p>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
       <div class="row play-only">
         <button class="btn grow" id="hintBtn" title="AI가 추천하는 수를 보드에 표시">힌트</button>
+        <button class="btn grow" id="aiTakeBtn" title="지금 차례인 쪽은 내가, 반대쪽은 AI(강함)가 이어서 둡니다" hidden>AI와 두기</button>
         <button class="btn grow" id="rotateBtn" title="보드 돌리기">보드 돌리기</button>
       </div>
     </section>
@@ -1198,7 +1204,7 @@ body.recording #status { order: 2; }
       if(opts.raceDebug && W.race_debug) return W.race_debug(opts.raceDebug);
       if(opts.nnDebug && W.nn_debug){ const v=W.nn_debug(); return {v, logits:Array.from(wio().subarray(0,209))}; }
       if(opts.pol && opts.nn && opts.nn!==true){ const P=opts.pol===true ? {} : opts.pol; W.nn_pol(1, P.root||24, P.inner??8); } else W.nn_pol(0, 24, 8);
-      if(W.jail_set) W.jail_set(opts.jail?.k|0, opts.jail?.w|0); if(W.shield_set) W.shield_set(opts.shield|0); if(W.pairs_set) W.pairs_set(opts.pairs?1:0); if(W.cand_set) W.cand_set(opts.frag?1:0, opts.rootMix?1:0, opts.prune|0, opts.rootAll|0);
+      if(W.jail_set) W.jail_set(opts.jail?.k|0, opts.jail?.w|0); if(W.shield_set) W.shield_set(opts.shield|0); if(W.pairs_set) W.pairs_set(opts.pairs?1:0); if(W.cand_set) W.cand_set(opts.frag?1:0, opts.rootMix?1:0, opts.prune|0, opts.rootAll|0); if(W.full_set) W.full_set(opts.full|0);
       io = wio();
       const wt = opts.wallTable || [0,9,17,24,30,35,39,42,44,46,48];
       for(let i=0;i<11;i++) io[i]=wt[i];
@@ -1225,6 +1231,13 @@ body.recording #status { order: 2; }
         if(W.mcts_min_set) W.mcts_min_set(M.min||0);
         let m=W.mcts_run(M.nodes||0, M.c??1.5, M.kw||32, M.fpu??0.2);
         const io2=wio(), n=io2[0], visits=[]; for(let i=0;i<n;i++) visits.push([io2[1+2*i], io2[2+2*i]]);
+        // opts.vary {share, plies}: early on, a random pick among the moves the search visited nearly as often as
+        // its best (share of the top count), so the same opening does not replay the same game every time
+        const V=opts.vary;
+        if(m>=0 && V && n>1 && (history?.length||0) < (V.plies||16)){
+          const top=Math.max(...visits.map(v=>v[1])), near=visits.filter(v=>v[1] >= top*(V.share||0.8));
+          if(near.length>1) m=near[Math.floor(Math.random()*near.length)][0];
+        }
         // opts.trap {d, n}: the wall trap search (lib.rs trap_pick) has the last word: a forced trap win is played,
         // and of the 4 most visited moves the first the opponent has no forced trap against (a few ms)
         let trap = 0;
@@ -1550,7 +1563,7 @@ body.recording #status { order: 2; }
     // (1000 nodes) 6W-10L at 800 playouts
     // trap: the wall trap search checks the move (a user's game: at 27. the net's wall walked into a box the trap
     // search saw at once, and its g7 was the 16k-playout pick)
-    hard: CNN ? {time:3500, depth:30, opts:{...SEARCH, even:true, keepTT:true, cnn:CNN, mcts:{nodes:0, min:400}, trap:{d:11, n:30000, ms:300}, ...(BOOK ? {book:BOOK} : {})}}
+    hard: CNN ? {time:3500, depth:30, opts:{...SEARCH, even:true, keepTT:true, cnn:CNN, mcts:{nodes:0, min:400}, trap:{d:11, n:30000, ms:300}, vary:{share:0.8, plies:16}, ...(BOOK ? {book:BOOK} : {})}}
       : NN ? {time:3500, depth:30, opts:{...SEARCH, even:true, keepTT:true, nn:NN, mcts:{nodes:0, abAt:12}}}
       : {time:3500, depth:30, ponder:true, parallel:true, opts:{...SEARCH, even:true, keepTT:true}} };
   // how long hard keeps reading while the player thinks (stopped when the tab is hidden)
@@ -1564,6 +1577,12 @@ body.recording #status { order: 2; }
   let state = newState();
   let aiLevelKey = 'normal', aiLevel = AI_LEVELS.normal;
   let aiFirst = false;        // AI mode: the AI takes the first move (seat 0)
+  // other engines through tools/engine-bridge.mjs (this machine only): the opponent AI, and AI-vs-AI watching
+  // (watch: our AI plays mySeat, the chosen engine the other seat; nobody's input is taken)
+  const BRIDGE = 'http://127.0.0.1:8790';
+  let bridgeEngines = [], oppEngine = 'ours', watch = false, custom = false;
+  const engineName = id => id === 'ours' ? '우리 AI' : (bridgeEngines.find(e => e.id === id)?.name || id);
+  const aiMoves = seat => mode === 'ai' && (seat === 1 - mySeat || watch);
   let aiThinking = false;
   let aiTok = 0;              // bumped whenever a pending AI reply is no longer wanted
   let mode = 'ai';            // 'ai' | 'local' (two people, one device) | 'online'
@@ -1609,6 +1628,7 @@ body.recording #status { order: 2; }
   const resultWinner = () => winner(state);
   function wallKey(r,c,o){ return r+','+c+','+o; }
   function isMyTurn(){
+    if(mode === 'ai' && watch) return false;
     if(isSetup() || view || asking || gameOver || aiThinking || state.turn !== mySeat) return false;
     return mode === 'ai' || mode === 'local' || (mode === 'online' && onlineOn());
   }
@@ -2156,6 +2176,19 @@ body.recording #status { order: 2; }
       layer.appendChild(svgEl('rect', {x:cellX(c), y:cellY(r)+1.5, width:CELL, height:CELL, rx:8, fill:'var(--tile-edge)'}));
       layer.appendChild(svgEl('rect', {x:cellX(c), y:cellY(r), width:CELL, height:CELL, rx:8, fill:'var(--tile)'}));
     }
+    // coordinates, as the move list writes them (moveText: COLS[8-c], rank r+1 from the first player's side):
+    // files a-i in the bottom row's tiles, ranks 1-9 in the left column's, read upright either way up
+    {
+      const rot = svg.classList.contains('rotated');
+      const label = (txt, x, y, anchor, base) => {
+        const g = svgEl('g', {transform: rot ? `rotate(180 ${x} ${y})` : '', class:'coord'});
+        const t = svgEl('text', {x, y, 'text-anchor':anchor, 'dominant-baseline':base});
+        t.textContent = txt; g.appendChild(t); layer.appendChild(g);
+      };
+      const rb = rot ? 0 : BOARD-1, cl = rot ? BOARD-1 : 0;
+      for(let c=0;c<BOARD;c++){ const x = cellX(c), y = cellY(rb); label(COLS[8-c], rot ? x+5 : x+CELL-5, rot ? y+5 : y+CELL-5, 'end', 'alphabetic'); }
+      for(let r=0;r<BOARD;r++){ const x = cellX(cl), y = cellY(r); label(String(r+1), rot ? x+CELL-5 : x+5, rot ? y+CELL-5 : y+5, 'start', 'hanging'); }
+    }
 
     if(lastMove && lastMove.mv.type==='step'){
       const [fx,fy] = cellCenter(lastMove.from.r, lastMove.from.c);
@@ -2292,8 +2325,9 @@ body.recording #status { order: 2; }
   function setLine(el, text){ if(el.textContent !== text) el.textContent = text; }
   function nameOf(c){
     if(mode === 'local') return colorName(c);
+    if(mode === 'ai' && watch) return c === mySeat ? '우리 AI' : engineName(oppEngine);
     if(c === mySeat) return '나';
-    return mode === 'ai' ? 'AI' : '상대';
+    return mode === 'ai' ? (oppEngine === 'ours' ? 'AI' : engineName(oppEngine)) : '상대';
   }
   function updateBars(){
     const bot = homeSeat(), top = 1 - bot, w = resultWinner();
@@ -2305,10 +2339,11 @@ body.recording #status { order: 2; }
       if(bar.className !== cls) bar.className = cls;
       setLine($('name' + key), nameOf(c));
       const sub = $('sub' + key);
-      sub.hidden = mode !== 'ai';
+      // another engine has no level and an AI-vs-AI game no player rating: the label only shows our AI's level then
+      sub.hidden = mode !== 'ai' || (c !== mySeat && oppEngine !== 'ours');
       if(mode === 'ai'){
         const e = loadElo();
-        setLine(sub, you ? (e.n < 5 ? `${e.r}?` : String(e.r)) : LEVEL_NAME[aiLevelKey]);
+        setLine(sub, you && !watch ? (e.n < 5 ? `${e.r}?` : String(e.r)) : LEVEL_NAME[aiLevelKey]);
         sub.title = you ? (e.n < 5 ? `레이팅 (배치 ${e.n}/5판)` : '레이팅') : `AI 레이팅 ${AI_ELO[aiLevelKey]}`;
       }
       const n = state.wallsLeft[c], cnt = $('cnt' + key);
@@ -2338,6 +2373,7 @@ body.recording #status { order: 2; }
     if(view){
       { const mv = view.n ? decodeMove(view.codes[view.n - 1]) : null; text = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.codes.length}` + (mv ? ` · ${moveText(mv)}` : ''); }
       add(view.replay ? '돌아가기' : '최신으로', () => { stopReplay(); exitView(); });
+      if(mode !== 'online') add('여기서 두기', playFromView, true);
     } else if(asking){
       text = '진행 중인 판을 버리고 새로 시작할까요?';
       add('계속하기', () => { asking = null; refreshAll(); });
@@ -2357,7 +2393,7 @@ body.recording #status { order: 2; }
       }, true);
     } else if(gameOver){
       const w = resultWinner();
-      text = (mode === 'local' ? `${colorName(w)} 승리` : w === mySeat ? '이겼어요!' : mode === 'ai' ? 'AI 승리' : '패배') + ` · ${moveList.length}수`;
+      text = (mode === 'local' ? `${colorName(w)} 승리` : mode === 'ai' && watch ? `${nameOf(w)} 승리` : w === mySeat ? '이겼어요!' : mode === 'ai' ? `${oppEngine === 'ours' ? 'AI' : engineName(oppEngine)} 승리` : '패배') + ` · ${moveList.length}수`;
       if(mode === 'ai' && lastEloChange) text += lastEloChange.unrated ? ' · 레이팅 미반영'
         : ` · 레이팅 ${lastEloChange.from} → ${lastEloChange.to} (${lastEloChange.delta >= 0 ? '+' : ''}${lastEloChange.delta})`;
       if(mode === 'online' && notice) text += ' · ' + notice;
@@ -2371,7 +2407,7 @@ body.recording #status { order: 2; }
     } else if(toast || notice){
       text = toast || notice;
     } else {
-      text = mode === 'local' ? `${colorName(state.turn)} 차례` : state.turn === mySeat ? '내 차례' : mode === 'ai' ? 'AI 차례' : '상대 차례';
+      text = mode === 'local' ? `${colorName(state.turn)} 차례` : mode === 'ai' && (watch || oppEngine !== 'ours') && state.turn !== mySeat || watch ? `${nameOf(state.turn)} 차례` : state.turn === mySeat ? '내 차례' : mode === 'ai' ? 'AI 차례' : '상대 차례';
       // first moves: say how to play, since walls go in the thin grooves
       if(moveList.length < 4 && (mode === 'local' || state.turn === mySeat))
         text += supportsHover ? ' · 점 찍힌 칸으로 이동, 칸 사이 홈을 클릭하면 벽' : ' · 점 찍힌 칸으로 이동, 칸 사이 홈을 탭하면 벽';
@@ -2614,7 +2650,7 @@ body.recording #status { order: 2; }
     refreshLegalWalls();
     if(!loading){
       refreshAll();
-      if(mode === 'ai' && !gameOver && state.turn === aiSeat()) scheduleAiTurn();
+      if(!gameOver && aiMoves(state.turn)) scheduleAiTurn();
       else analyze();
     }
     return true;
@@ -2639,6 +2675,8 @@ body.recording #status { order: 2; }
     const rec = Records.save({
       game: 'quoridor', mode, level: mode === 'ai' ? aiLevelKey : null, you: local ? null : mySeat,
       result, reason: 'goal', moveCount: moveList.length, moves: codes(), first: window.__qFirst | 0,
+      // custom: played on from a record or a taken-over game; engine / watch: another engine, AI-vs-AI (kept apart in stats)
+      ...(custom ? {custom: true} : {}), ...(mode === 'ai' && oppEngine !== 'ours' ? {engine: oppEngine, engineName: engineName(oppEngine)} : {}), ...(mode === 'ai' && watch ? {watch: true} : {}),
       durationSec: Math.round((Date.now() - gameStart) / 1000),
     });
     if(rec) renderRecords();
@@ -2653,7 +2691,7 @@ body.recording #status { order: 2; }
     // animation clocks are keyed by move count, which repeats after an undo or a new game: start them over
     for(const k in animClock) delete animClock[k];
     setToast(''); notice = '';
-    winP0 = 0.5; ratedDone = false; lastEloChange = null; rated = true;
+    winP0 = 0.5; ratedDone = false; lastEloChange = null; rated = true; custom = false;
     gameStart = Date.now();
     if(!quiet){ refreshLegalWalls(); refreshAll(); }
   }
@@ -2675,7 +2713,7 @@ body.recording #status { order: 2; }
   // the worker pool every pool worker does, so each has its subtrees ready.
   let expectedReply = null;
   function startPonder(){
-    if(!(mode === 'ai' && aiLevel.ponder && !gameOver && !view && state.turn === mySeat && aiWorker)) return;
+    if(!(mode === 'ai' && !watch && oppEngine === 'ours' && aiLevel.ponder && !gameOver && !view && state.turn === mySeat && aiWorker)) return;
     const guesses = [];
     const add = mv => { if(mv && isLegal(state, mv) && !guesses.some(g => encodeMove(g) === encodeMove(mv))) guesses.push(mv); };
     add(expectedReply);
@@ -2700,21 +2738,24 @@ body.recording #status { order: 2; }
     return t.slice(-3);
   }
   function scheduleAiTurn(){
-    if(mode !== 'ai' || gameOver || view || state.turn !== aiSeat()) return;
+    if(gameOver || view || !aiMoves(state.turn)) return;
     aiThinking = true;
-    const tok = ++aiTok;
+    const tok = ++aiTok, seat = state.turn;
     refreshAll();
     const gameAtStart = state, histLen = posHistory.length;
     // the cells the AI's pawn just came from: stepping straight back costs a little (no shuffling)
-    const lv = {...aiLevel, opts: {...aiLevel.opts, trail: pawnTrail(aiSeat())}};
-    requestAiMove(cloneState(state), lv, posHistory.slice()).then(({mv, info}) => {
+    const lv = {...aiLevel, opts: {...aiLevel.opts, trail: pawnTrail(seat)}};
+    const eng = seat === mySeat ? 'ours' : oppEngine;
+    // watching: a short pause between moves so they can be followed
+    const pace = p => watch ? Promise.all([p, new Promise(z => setTimeout(z, 600))]).then(([r]) => r) : p;
+    pace(eng === 'ours' ? requestAiMove(cloneState(state), lv, posHistory.slice()) : bridgeMove(eng, lv.time)).then(({mv, info}) => {
       if(tok !== aiTok || mode !== 'ai' || state !== gameAtStart || posHistory.length !== histLen) return;
       aiThinking = false;
       if(info){
         // MCTS (info.q): its root value from the AI's side; otherwise the alpha-beta score
         const pAI = Number.isFinite(info.q) ? (info.q + 1) / 2 : null;
         if(pAI !== null) lastQ = {key: AI.positionKey(gameAtStart), v: info.q};
-        winP0 = keepProof(histLen, pAI !== null ? (aiSeat() === 0 ? pAI : 1 - pAI) : winChance(info.score, aiSeat()));
+        winP0 = keepProof(histLen, pAI !== null ? (seat === 0 ? pAI : 1 - pAI) : winChance(info.score, seat));
         noteEval(histLen, winP0, mv);
       }
       expectedReply = info && info.reply || null;
@@ -2722,6 +2763,30 @@ body.recording #status { order: 2; }
       // think on the player's time: the next answer starts from what was read meanwhile
       startPonder();
     });
+  }
+  // a move from a bridge engine (engine notation is the board's own r, c: e2 = column 4, row 1); null on failure
+  let bridgeWarm = {};
+  function bridgeMove(id, ms){
+    const C = 'abcdefghi', moves = codes().map(c => { const m = decodeMove(c); return m.type === 'step' ? C[m.pos.c] + (m.pos.r + 1) : C[m.c] + (m.r + 1) + m.o.toLowerCase(); });
+    if(!bridgeWarm[id]){ notice = `${engineName(id)} 준비 중 · 처음 한 번은 1~3분 걸려요`; refreshAll(); }
+    return fetch(BRIDGE + '/move', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({engine: id, moves, ms})})
+      .then(r => r.json()).then(j => {
+        bridgeWarm[id] = true; notice = '';
+        const t = j.move || '', c = C.indexOf(t[0]), r = +t[1] - 1;
+        const mv = t.length === 2 ? {type: 'step', pos: {r, c}} : t.length === 3 ? {type: 'wall', r, c, o: t[2].toUpperCase()} : null;
+        if(!mv || !legalMoves(state).some(x => encodeMove(x) === encodeMove(mv))){ notice = `${engineName(id)}: 둘 수 없는 수 (${t || j.error || '응답 없음'})`; return {mv: null}; }
+        return {mv, info: null};
+      }).catch(e => { notice = `${engineName(id)}에 연결하지 못했어요 (${e.message})`; return {mv: null}; });
+  }
+  // which bridge engines this machine has (only when the page itself is served from this machine)
+  function loadBridge(){
+    if(!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return;
+    fetch(BRIDGE + '/engines').then(r => r.json()).then(list => {
+      bridgeEngines = Array.isArray(list) ? list : [];
+      const seg = $('engineSeg');
+      for(const e of bridgeEngines){ const b = document.createElement('button'); b.dataset.v = e.id; b.textContent = e.name; seg.appendChild(b); }
+      syncControls();
+    }).catch(() => {});
   }
   // settings card (body.setup): no game runs (no AI move, no timer) until 시작
   function isSetup(){ return document.body.classList.contains('setup'); }
@@ -2744,6 +2809,7 @@ body.recording #status { order: 2; }
     mySeat = aiFirst ? 1 : 0;
     applyRotation(true);
     resetBoard();
+    if(oppEngine !== 'ours' || watch) rated = false;
     syncControls();
     playIntro();
     if(mySeat === 1){ const t = aiTok; setTimeout(() => { if(t === aiTok) scheduleAiTurn(); }, 1500); } else scheduleAiTurn();
@@ -2771,8 +2837,13 @@ body.recording #status { order: 2; }
     $('tabLocal').setAttribute('aria-selected', mode === 'local');
     if(mode === 'online'){ $('tabAi').setAttribute('aria-selected', 'false'); $('tabLocal').setAttribute('aria-selected', 'false'); }
     levelRow.hidden = mode !== 'ai'; colorRow.hidden = mode === 'online';
-    const cb = $('colorSeg').children; cb[0].textContent = mode === 'local' ? '파랑이 먼저' : '내가 먼저'; cb[1].textContent = mode === 'local' ? '빨강이 먼저' : 'AI가 먼저';
-    hintBtn.hidden = mode !== 'ai';
+    const cb = $('colorSeg').children; cb[0].textContent = mode === 'local' ? '파랑이 먼저' : watch ? '우리 AI 먼저' : '내가 먼저'; cb[1].textContent = mode === 'local' ? '빨강이 먼저' : watch ? `${engineName(oppEngine)} 먼저` : 'AI가 먼저';
+    hintBtn.hidden = mode !== 'ai' || watch;
+    $('engineRow').hidden = mode !== 'ai' || !bridgeEngines.length;
+    $('watchRow').hidden = mode !== 'ai' || !bridgeEngines.length;
+    for(const b of $('engineSeg').children) b.setAttribute('aria-pressed', b.dataset.v === oppEngine);
+    for(const b of $('watchSeg').children) b.setAttribute('aria-pressed', (b.dataset.v === '1') === watch);
+    $('aiTakeBtn').hidden = mode !== 'local';
     $('startBtn').hidden = mode === 'online';   // online: the lobby is the setup
     undoBtn.disabled = mode === 'online';
     for(const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === aiLevelKey);
@@ -2807,22 +2878,43 @@ body.recording #status { order: 2; }
     showAt(view.n);
   }
   // leave a history view: the parked live game comes back as it was
+  // the viewed position becomes a two-player game on this device (the moves up to it kept, unrated):
+  // a record or a game's earlier position can be played on from there by hand
+  function playFromView(){
+    if(!view) return;
+    const codes = view.codes.slice(0, view.n), first = window.__qFirst | 0;
+    stopReplay();
+    if(view.replay && /^#(replay|moves)=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+    view = null; liveState = null; liveCtx = null;
+    mode = 'local'; localFirst = first;
+    document.body.classList.remove('setup');
+    syncControls(); applyRotation();
+    rebuild(codes);
+    rated = false; custom = true;
+    analyze();
+  }
   function exitView(){
     stopReplay();
     if(!view) return;
     const was = view;
     view = null;
-    if(was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+    if(was.replay && /^#(replay|moves)=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
     if(liveCtx){ mode = liveCtx.mode; mySeat = liveCtx.mySeat; window.__qFirst = liveCtx.first | 0; liveCtx = null; applyRotation(); }
     if(!liveState) return toSetup();                    // no game was parked: back to the settings card
     state = liveState.state; lastMove = liveState.lastMove;
     liveState = null;
     aiTok++; aiThinking = false; stopPonder();
     refreshLegalWalls(); refreshAll();
-    if(mode === 'ai' && !gameOver && state.turn === aiSeat()) scheduleAiTurn();
+    if(!gameOver && aiMoves(state.turn)) scheduleAiTurn();
   }
   // #replay=<id> opens a saved record read-only; returns false when the hash is not a replay link
   function openFromHash(){
+    // #moves=13,67,... (move codes, encodeMove): any game opened read-only, e.g. from the training viewer
+    const ml = /^#moves=([0-9,]+)$/.exec(location.hash);
+    if(ml){
+      const codes = ml[1].split(',').filter(Boolean).map(Number);
+      if(codes.every(c => decodeMove(c))){ openReplay({mode:'local', you:null, first:0, moves:codes, id:''}); return true; }
+    }
     const m = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash);
     if(!m) return false;
     const rec = Records.find('quoridor', m[1]);
@@ -2845,12 +2937,14 @@ body.recording #status { order: 2; }
     }
     rebuild(keep.map(([, mv]) => encodeMove(mv)));
     rated = false;                              // an undo makes the game unrated (set after the rebuild, which resets it)
-    if(mode === 'ai' && state.turn === aiSeat()) scheduleAiTurn(); else analyze();
+    if(aiMoves(state.turn)) scheduleAiTurn(); else analyze();
   };
   $('status').addEventListener('click', e => { const box = $('status'); if(e.target.closest('button') || !box.classList.contains('plain')) return; statusGone = $('statusText').textContent; box.classList.add('gone'); });
   $('newBtn').onclick = () => mode === 'online' ? window.Online.requestRematch() : askNew();
   $('tabAi').onclick = () => setMode('ai');
   $('tabLocal').onclick = () => setMode('local');
+  $('engineSeg').onclick = e => { const v = e.target.dataset?.v; if(!v) return; oppEngine = v; syncControls(); };
+  $('watchSeg').onclick = e => { const v = e.target.dataset?.v; if(v === undefined) return; watch = v === '1'; syncControls(); };
   $('levelSeg').onclick = e => {
     const v = e.target.dataset?.v; if(!v || !AI_LEVELS[v]) return;
     if(v !== aiLevelKey && moveList.length) rated = false;
@@ -2863,6 +2957,15 @@ body.recording #status { order: 2; }
     syncControls();
   };
   $('startBtn').onclick = startNew;
+  // two players -> against the AI from this very position: the side to move stays the player's, the AI (hard)
+  // takes the other; the moves so far are kept and the game is unrated
+  $('aiTakeBtn').onclick = () => {
+    if(mode !== 'local' || gameOver || view) return;
+    mode = 'ai'; mySeat = state.turn; watch = false; oppEngine = 'ours';
+    aiLevelKey = 'hard'; aiLevel = AI_LEVELS.hard;
+    userFlipped = false; rated = false; custom = true;
+    syncControls(); applyRotation(); refreshAll(); analyze();
+  };
   hintBtn.onclick = () => {
     if(mode !== 'ai' || !isMyTurn()) return;
     rated = false;
@@ -3017,6 +3120,7 @@ body.recording #status { order: 2; }
     const room = new URLSearchParams(location.search).get('room');
     if(room && !/^[A-Z0-9]{4}$/i.test(room)){ notice = '예전 방 링크는 열 수 없어요 · 온라인 탭에서 새 방을 만들어 주세요'; refreshAll(); }
     openFromHash();
+    loadBridge();
     if(howto.firstVisit) howto.details.open = true;
     // online.js changes the connection without telling the board: when it flips, redraw (moves and walls
     // depend on it); otherwise keep the status line in step (not while a history view is open)

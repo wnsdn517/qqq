@@ -10,7 +10,8 @@
   const SKEY = 'bg-stats-v1';
   const readStats = () => { const v = JSON.parse(localStorage.getItem(SKEY) || '{}'); return v && typeof v === 'object' ? v : {}; };
   const tally = (acc, r) => {
-    if (!r || r.mode !== 'ai' || !LEVEL[r.level]) return acc;
+    // games played on from a record, against another engine or watched AI-vs-AI are not the player's results
+    if (!r || r.mode !== 'ai' || !LEVEL[r.level] || r.custom || r.engine || r.watch) return acc;
     const k = r.result === 'win' ? 'w' : r.result === 'loss' ? 'l' : 'd';
     const t = acc[r.level] || (acc[r.level] = { w: 0, l: 0, d: 0 });
     t[k]++;
@@ -122,7 +123,8 @@
     if (diff === 1) return '어제';
     return (t.getFullYear() === a.getFullYear() ? '' : t.getFullYear() + '년 ') + (t.getMonth() + 1) + '월 ' + t.getDate() + '일';
   };
-  const modeText = r => (MODE[r.mode] || r.mode || '') + (r.mode === 'ai' && LEVEL[r.level] ? ' · ' + LEVEL[r.level] : '');
+  const modeText = r => (r.watch ? 'AI끼리' : MODE[r.mode] || r.mode || '') + (r.engine ? ' · ' + (r.engineName || r.engine) : r.mode === 'ai' && LEVEL[r.level] ? ' · ' + LEVEL[r.level] : '')
+    + (r.custom ? ' · 이어 둔 판' : '');
   const resText = r => ({ win: '승리', loss: '패배', draw: '무승부', p1: '선공 승', p2: '후공 승' })[r.result] || '';
   const resClass = r => (['win', 'loss', 'p1', 'p2'].includes(r.result) ? r.result : 'draw');
 
