@@ -75,7 +75,7 @@
       const entries = moves.map((m, i) => { const f = fmt ? fmt(m, i) : m; return typeof f === 'object' && f ? f : { t: String(f) }; });
       const rows = []; let cur = null;
       entries.forEach((e, i) => {
-        const item = { t: e.t, n: i + 1 };
+        const item = { t: e.t, n: i + 1, nag: e.nag || '' };
         if (!e.side) { rows.push({ a: item }); cur = null; return; }
         if (!cur || cur[e.side]) { cur = {}; rows.push(cur); }
         cur[e.side] = item;
@@ -96,6 +96,8 @@
           if (!it) { const ph = document.createElement('span'); ph.className = 'mv-empty'; ph.textContent = '·'; li.append(ph); continue; }
           const btn = document.createElement('button');
           btn.type = 'button'; btn.className = 'mv'; btn.dataset.n = String(it.n); btn.textContent = it.t;
+          // an analysis mark (!!, !, !?, ?!, ?, ??) as a coloured badge after the move
+          if (it.nag) { const g = document.createElement('span'); g.className = 'nag ' + (/^!+$/.test(it.nag) ? 'good' : /^\?+$/.test(it.nag) ? 'bad' : 'odd'); g.textContent = it.nag; btn.append(g); }
           if (it.n === current) btn.setAttribute('aria-current', 'step');
           li.append(btn);
         }

@@ -107,8 +107,8 @@ async function playGame(g, scale, newLevel, file, newOpts) {
   const oldHist = [], newHist = [], tNew = [], tOld = [];
   // the page passes the AI's pawn trail (cells it stepped off, last 3: see pawnTrail); TRAIL=0 leaves it out
   const newTrail = [], noteTrail = (seat, m) => { if (seat === newSeat && m.type === 'step') newTrail.push(s.pawns[seat].r * 9 + s.pawns[seat].c); };
-  const OPEN = +(process.env.OPEN || 0); let seed = (g >> 1) * 2654435761 + 12345;
-  const rnd = n => { seed = (seed * 1103515245 + 12345) >>> 0; return seed % n; };
+  const OPEN = +(process.env.OPEN || 0); let seed = (Math.imul(g >> 1, 2654435761) + 12345) >>> 0;
+  const rnd = n => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 16) % n; };
   while (E.winner(s) === null && plies < 400) {
     const seat = s.turn, isNew = seat === newSeat;
     if (plies < OPEN) {
