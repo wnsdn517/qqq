@@ -36,6 +36,7 @@
 .promo { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgb(10 12 18 / .45); border-radius: 14px; z-index: 2; }
 .promo-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); padding: 16px; display: flex; flex-direction: column; gap: 12px; align-items: center; box-shadow: var(--shadow-lg); }
 .promo-card p { margin: 0; font-weight: 700; font-size: var(--fs-md); }
+.sub.warn { color: #f5b73b; font-weight: 700; cursor: pointer; }
 .promo-btns { display: flex; gap: 8px; }
 .promo-btn { width: 64px; height: 64px; padding: 6px; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--surface-2); cursor: pointer; }
 .promo-btn:hover { background: var(--line); }
@@ -330,6 +331,13 @@
       <div class="count" id="cntTop">0</div>
     </div>
     <div class="board-wrap"><svg id="board" viewBox="0 0 480 480" role="img" aria-label="체스 보드"></svg>
+      <div class="promo" id="aiWarn" hidden>
+        <div class="promo-card">
+          <p>⚠ 스톡피시가 응답하지 않아요</p>
+          <small style="max-width:260px;text-align:center;opacity:.8">온라인 엔진(chess-api.com)에 닿지 않아 보통 난이도 엔진이 대신 두고 있어요. 연결이 돌아오면 다시 스톡피시가 둬요.</small>
+          <button class="btn" id="aiWarnOk">확인</button>
+        </div>
+      </div>
       <div class="promo" id="promo" hidden>
         <div class="promo-card">
           <p>승진할 말을 고르세요</p>
@@ -719,7 +727,7 @@ function chessEngine(K) {
   return {
     choose(st, color, opts) { return K.search(fromState(st, color), G, opts).move; },
     // the page's analysis panel: the search score for the side to move (centipawns) and the depth it reached
-    analyze(st, color, opts) { const r = K.search(fromState(st, color), G, opts); return { score: r.score, depth: r.depth, move: r.move }; },
+    analyze(st, color, opts) { const r = K.search(fromState(st, color), G, Object.assign({ full: true }, opts)); return { score: r.score, depth: r.depth, move: r.move }; },
     // for tests: legal moves of a position as integers, and the node count of a perft
     legal(st, color) { return build(fromState(st, color), false); },
     perft(st, depth, color) { return count(fromState(st, color), depth); },
@@ -984,6 +992,7 @@ let mode = store.get('mode', 'ai');   // 'ai' (default), 'local' (hot-seat) or '
 if (mode !== 'ai' && mode !== 'local') mode = 'ai';
 let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
 let myColor = store.get('color', 'w') === 'b' ? 'b' : 'w';   // the colour the player takes in AI games
+let onlineDown = false;           // the Stockfish service did not answer: the local engine is playing instead
 let humanColor = myColor;          // online: my colour (the room's); AI: myColor
 let thinking = false, aiToken = 0; // the AI is computing a reply; a token change drops the reply in flight
 let started = false, gameStart = 0;
@@ -1116,7 +1125,10 @@ function updateBars() {
     const gained = START_MAT - matVal(oppOf(c));   // points this side has captured
     $('cnt' + key).textContent = gained > 0 ? '+' + gained : '0';
     $('name' + key).textContent = mode === 'local' ? colorName(c) : (c === humanColor ? '나' : mode === 'ai' ? 'AI' : '상대');
-    const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : colorName(c);
+    const sub = $('sub' + key); sub.hidden = mode === 'local'; const warn = isAi && level === 'online' && onlineDown;
+    sub.textContent = isAi ? (warn ? '⚠ ' : '') + LEVEL_NAME[level] : colorName(c);
+    sub.classList.toggle('warn', warn); sub.title = warn ? '스톡피시가 응답하지 않아요 — 눌러서 자세히' : '';
+    sub.onclick = warn ? () => { $('aiWarn').hidden = false; } : null;
     const parts = [];
     if (fin) { if (S.over.res === c) parts.push('승리'); else if (S.over.res === 'd') parts.push('무승부'); }
     else if (!view && S.st.t === c) { parts.push(isAi ? (thinking ? 'AI가 생각 중' : 'AI 차례') : '둘 차례'); if (check) parts.push('체크'); }
@@ -1236,6 +1248,7 @@ function requestAi() {
   const local = () => AI.ask('choose', pos, G.st.t, LEVELS.normal).then(e => e == null ? null : fromEngine(e));
   const pick = lv.online
     ? onlineMove(G.st, Math.floor(G.moves.length / 2) + 1).then(mv => {
+        if (token === aiToken && mode === 'ai') { const was = onlineDown; onlineDown = !mv; if (!mv && !was) $('aiWarn').hidden = false; updateBars(); }
         if (mv) return mv;
         if (token === aiToken && mode === 'ai') $('levelStat').textContent = '온라인 엔진에 닿지 않아 보통 엔진으로 뒀어요';
         return local();
@@ -1284,6 +1297,7 @@ function openPromo(cands) {
   $('promo').hidden = false;
 }
 function closePromo() { promo = null; $('promo').hidden = true; }
+$('aiWarnOk').onclick = () => { $('aiWarn').hidden = true; };
 $('promoCancel').onclick = () => { closePromo(); sel = -1; render(); };
 
 function undo() {
@@ -1369,7 +1383,7 @@ function openFromHash() {
 }
 
 // ---------- flow ----------
-function resetGame() { G = startG(); hist = []; sel = -1; closePromo(); asking = false; notice = ''; ek.reset(); evalGen++; }
+function resetGame() { onlineDown = false; $('aiWarn').hidden = true; G = startG(); hist = []; sel = -1; closePromo(); asking = false; notice = ''; ek.reset(); evalGen++; }
 function newGame() {
   cancelAi();
   view = null; hasLive = false; started = true; gameStart = Date.now();

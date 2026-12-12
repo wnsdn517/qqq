@@ -148,7 +148,7 @@
       // root: every move scored, so the easy levels can pick with noise and the order improves each pass
       let rootMoves = G.moves(s, 0);
       if (!rootMoves.length) return { move: null, score: -WIN, depth: 0, nodes: 0 };
-      if (rootMoves.length === 1 && !opts.noise) return { move: rootMoves[0], score: 0, depth: 0, nodes: 0 };
+      if (rootMoves.length === 1 && !opts.noise && !opts.full) return { move: rootMoves[0], score: 0, depth: 0, nodes: 0 };
       if (useTT) { const e = probe(G.hash(s) | 0, G.lock(s) | 0); if (e >= 0) rootMoves = order(rootMoves, 0, T.m[e]); }
       let bestMove = rootMoves[0], bestScore = -Infinity, reached = 0;
       let scores = new Float64Array(rootMoves.length).fill(-Infinity);
