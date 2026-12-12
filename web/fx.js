@@ -457,7 +457,7 @@
       timer = setInterval(() => { if (!stepNext()) stopPlay(); }, 900);
     };
     pp.addEventListener('click', () => (timer ? stopPlay() : startPlay()));
-    range.oninput = () => { stopPlay(); go(+range.value); };
+    range.oninput = () => { stopPlay(); range.style.setProperty('--pct', (100 * range.value / (+range.max || 1)) + '%'); go(+range.value); };
     // a tap on the board plays the next move at once (the move's animation is not waited for)
     const wrap = document.querySelector('.board-wrap');
     if (wrap) wrap.addEventListener('click', e => {
@@ -475,6 +475,7 @@
       box.classList.toggle('replaying', viewing);
       if (!viewing) { stopPlay(); return; }
       range.max = String(v.total); range.value = String(v.cur ?? v.total);
+      range.style.setProperty('--pct', (v.total ? 100 * (v.cur ?? v.total) / v.total : 100) + '%');
     };
     document.addEventListener('movelist:render', () => setTimeout(update, 0));
     new MutationObserver(update).observe(document.getElementById('statusText'), { childList: true, characterData: true, subtree: true });

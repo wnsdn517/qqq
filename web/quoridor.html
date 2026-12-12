@@ -38,7 +38,7 @@
 .eval .winbar::after { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--ink); opacity: .55; }
 #winLab1, #winLab2 { font-size: 19px; font-weight: 800; letter-spacing: -.01em; }
 #winLab1 { color: var(--s0, var(--p1)); } #winLab2 { color: var(--s1, var(--p2)); }
-.eval .wingraph { display: block; width: 100%; height: 64px; margin: 8px 0 2px; border-radius: 6px; background: color-mix(in srgb, var(--s1, var(--p2)) 10%, transparent); cursor: pointer; touch-action: manipulation; }
+.eval .wingraph { display: block; width: 100%; height: 64px; margin: 8px 0 2px; border-radius: 6px; background: color-mix(in srgb, var(--s1, var(--p2)) 10%, transparent); cursor: ew-resize; touch-action: pan-y; user-select: none; }
 .eval .wingraph .mid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
 .eval .wingraph .area { fill: color-mix(in srgb, var(--s0, var(--p1)) 28%, transparent); }
 .eval .wingraph .ln { fill: none; stroke: var(--s0, var(--p1)); stroke-width: 1.8; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
@@ -47,14 +47,87 @@
 .eval .evalrows > div { display: flex; justify-content: space-between; gap: 8px; }
 .eval .evalrows dt { display: flex; align-items: center; gap: 6px; color: var(--dim); margin: 0; }
 .eval .evalrows dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+#engineRow > .lbl { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.1' stroke-linejoin='round'%3E%3Crect x='6' y='6' width='12' height='12' rx='2.5'/%3E%3Cpath d='M9 2.5v3.5M15 2.5v3.5M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5' stroke-linecap='round'/%3E%3C/svg%3E"); }
+#watchRow > .lbl { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.1' stroke-linejoin='round'%3E%3Cpath d='M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E"); }
+@property --ia { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@property --ib { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.seat-bar.init .chip::after { content: ''; position: absolute; inset: -4px; border-radius: 50%;
+  background: conic-gradient(from var(--ia), var(--c-ring, currentColor) 0 calc(var(--ib) - var(--ia)), transparent 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px)); mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+  animation: initArc 1.6s cubic-bezier(.6,.1,.3,.95) infinite; opacity: .85; }
+.seat-bar.init .chip .cd > i { animation: initBreath 1.6s ease-in-out infinite; }
+.seat-bar.init .chip .cd:not(:first-child) { opacity: 0; }
+@keyframes initArc { 0% { --ia: 0deg; --ib: 0deg; } 50% { --ia: 0deg; --ib: 360deg; } 100% { --ia: 360deg; --ib: 360deg; } }
+@keyframes initBreath { 0%, 100% { transform: scale(.62); } 50% { transform: scale(.8); } }
+@media (prefers-reduced-motion: reduce) { .seat-bar.init .chip::after { animation: none; --ib: 360deg; opacity: .4; } .seat-bar.init .chip .cd > i { animation: none; } }
+/* big screens: the board grows with the window (the shared cap of 600px left a small board on a large screen);
+   it stays within the height left by the seat bars and status, and the width left by the side rail */
+:root { --board-max: min(860px, max(300px, calc(100svh - var(--board-chrome))), calc(100vw - 24px)); }
+@media (min-width: 900px) {
+  :root { --board-chrome: 300px; --board-max: min(960px, max(300px, calc(100svh - var(--board-chrome))), calc(100vw - var(--rail-w) - 76px)); }
+  .app { max-width: 1440px; }
+}
+/* two players: each seat bar can hand its side to the AI */
+.seat-ai { flex: none; height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--ink);
+  font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: background .15s, border-color .15s; }
+.seat-ai:hover { border-color: var(--dim); background: var(--surface); }
+.setup-hint { margin: -2px 2px 0; font-size: 12px; line-height: 1.45; color: var(--dim); }
+/* setup card: a small text caption over each control (the bare icons said little), full-width controls */
+body.setup .controls > .row.setup-only { flex-direction: column; align-items: stretch; gap: 6px; }
+body.setup .controls > .row.setup-only + .row.setup-only, body.setup .controls > .setup-hint + .row.setup-only, body.setup .controls > .adv + .row.setup-only { margin-top: 6px; }
+body.setup .controls > .row.setup-only > .lbl { width: auto; font-size: 12px; font-weight: 700; color: var(--dim); justify-content: flex-start; padding-left: 2px; }
+body.setup .controls > .row.setup-only > .lbl::before { display: none; }
+.pick { flex: 1; position: relative; min-width: 0; }
+.pick-btn { width: 100%; display: flex; align-items: center; gap: 10px; padding: 4px 34px 4px 4px; min-height: 44px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--surface-2); color: var(--ink); font: inherit; text-align: left; cursor: pointer; position: relative; transition: border-color .15s, background .15s; }
+.pick-btn:hover, .pick-btn[aria-expanded="true"] { border-color: var(--line-strong); }
+.pick-btn::after { content: ''; position: absolute; right: 14px; top: 50%; width: 6px; height: 6px; border: solid var(--dim); border-width: 0 2px 2px 0; transform: translateY(-70%) rotate(45deg); transition: transform .2s; }
+.pick-btn[aria-expanded="true"]::after { transform: translateY(-30%) rotate(-135deg); }
+.pick-ico { flex: none; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font-size: 13px; font-weight: 800; letter-spacing: -.02em; color: #fff; background: var(--ico, #59606e); }
+.pick-txt { display: flex; flex-direction: column; min-width: 0; }
+.pick-txt b { font-size: 14px; }
+.pick-btn .pick-txt small { display: none; }
+.pick-btn .pick-ico { width: 34px; height: 34px; }
+.pick-txt small { font-size: 11.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pick-menu { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 6px); padding: 6px; border-radius: 14px; border: 1px solid var(--line-strong);
+  background: var(--surface); box-shadow: 0 12px 32px rgb(0 0 0 / .35); max-height: 340px; overflow: auto; transform-origin: top; animation: pickIn .16s ease-out; }
+@keyframes pickIn { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+.pick-menu .grp { font-size: 11px; font-weight: 700; color: var(--dim); padding: 8px 8px 4px; }
+.pick-menu [role=option] { display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: 10px; cursor: pointer; }
+.pick-menu [role=option]:hover, .pick-menu [role=option].hi { background: var(--surface-2); }
+.pick-menu [role=option][aria-selected="true"] .pick-txt b::after { content: ' ✓'; color: var(--ok); }
+.adv { padding: 2px 2px 0; animation: advIn .2s ease-out; }
+@keyframes advIn { from { opacity: 0; transform: translateY(-4px); } }
+.adv-h { display: flex; align-items: baseline; gap: 6px; font-size: 12px; font-weight: 800; color: var(--dim); margin-bottom: 2px; }
+.adv-h small { font-weight: 600; }
+.adv-reset { margin-left: auto; font: inherit; font-size: 12px; font-weight: 600; color: var(--dim); background: none; border: 0; cursor: pointer; padding: 2px 0; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
+.adv-reset:hover { color: var(--ink); }
+.knob { padding: 8px 0 6px; border-bottom: 1px solid var(--line); }
+.knob:last-child { border-bottom: 0; }
+.knob-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; margin-bottom: 4px; }
+.knob-top span { color: var(--dim); font-weight: 600; }
+.knob-top output { font-weight: 800; font-variant-numeric: tabular-nums; }
+.knob input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 20px; margin: 0; background: transparent; cursor: pointer; --pct: 50%; }
+.knob input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--ink) var(--pct), var(--line-strong) var(--pct)); }
+.knob input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--ink) var(--pct), var(--line-strong) var(--pct)); }
+.knob input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: var(--ink); border: 3px solid var(--surface); box-shadow: 0 1px 4px rgb(0 0 0 / .35); }
+.knob input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--ink); border: 3px solid var(--surface); }
+.knob.sw { display: flex; justify-content: space-between; align-items: center; font-size: 13px; cursor: pointer; }
+.knob.sw > span { color: var(--dim); font-weight: 600; }
+.knob.sw small { display: block; font-size: 11px; font-weight: 500; opacity: .8; }
+.knob.sw input { -webkit-appearance: none; appearance: none; width: 38px; height: 22px; border-radius: 11px; background: var(--line-strong); position: relative; cursor: pointer; transition: background .2s; flex: none; margin: 0; }
+.knob.sw input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .2s cubic-bezier(.3,.7,.4,1); }
+.knob.sw input:checked { background: var(--ok); }
+.knob.sw input:checked::after { transform: translateX(16px); }
+.knob .seg button { font-size: 12px; min-height: 30px; }
 .coord text { font-size: 11px; font-weight: 700; fill: var(--ink); opacity: .38; pointer-events: none; user-select: none; }
 .eval .sw { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
 .eval .sw.p1 { --c: var(--s0, var(--p1)); } .eval .sw.p2 { --c: var(--s1, var(--p2)); }
 
 /* pawns and walls */
-.pawn-g { transition: transform .42s cubic-bezier(.25,.9,.3,1.05); pointer-events: none; }
-.hop { animation: hop .42s cubic-bezier(.3,.7,.4,1); transform-box: fill-box; transform-origin: center; }
-@keyframes hop { 0% { transform: scale(1); } 40% { transform: scale(1.3); } 72% { transform: scale(.9, .94); } 88% { transform: scale(1.04); } 100% { transform: scale(1); } }
+.pawn-g { transition: transform .38s cubic-bezier(.45,.05,.2,1); pointer-events: none; }
+.hop { animation: hop .44s cubic-bezier(.3,.7,.4,1); transform-box: fill-box; transform-origin: center; }
+@keyframes hop { 0% { transform: scale(1); } 45% { transform: scale(1.22); } 78% { transform: scale(.93, .96); } 90% { transform: scale(1.03); } 100% { transform: scale(1); } }
 .halo { fill: none; stroke-width: 2; opacity: 0; transition: opacity .4s; pointer-events: none; }
 .pawn-g.turn .halo { opacity: 1; animation: halo 1.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
 @keyframes halo { 0%,100% { transform: scale(1); stroke-opacity: .65; } 50% { transform: scale(1.18); stroke-opacity: .2; } }
@@ -211,12 +284,14 @@ body.recording #status { order: 2; }
     <div class="seat-bar opp" id="barTop">
       <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
       <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
+      <button type="button" class="seat-ai" id="aiTop" hidden title="이쪽을 AI에게 맡기기">AI로</button>
       <div class="count" id="cntTop"></div>
     </div>
     <div class="board-wrap"><svg id="board" viewBox="0 0 524 524" role="img" aria-label="쿼리도 보드"></svg></div>
     <div class="seat-bar you" id="barBot">
       <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
       <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
+      <button type="button" class="seat-ai" id="aiBot" hidden title="이쪽을 AI에게 맡기기">AI로</button>
       <div class="count" id="cntBot"></div>
     </div>
     <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
@@ -228,19 +303,23 @@ body.recording #status { order: 2; }
         <button class="btn grow" id="undoBtn">무르기</button>
         <button class="btn grow" id="newBtn">새 게임</button>
       </div>
-      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
-        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">강함</button></div></div>
-      <div class="row setup-only" id="engineRow" hidden><span class="lbl">상대 AI</span>
-        <div class="seg" id="engineSeg"><button data-v="ours">우리 AI</button></div></div>
+      <div class="row setup-only" id="engineRow"><span class="lbl">상대</span>
+        <div class="pick" id="enginePick"><button type="button" class="pick-btn" id="pickBtn" aria-haspopup="listbox" aria-expanded="false" aria-label="상대 AI">
+          <span class="pick-ico" id="pickIco"></span><span class="pick-txt"><b id="pickName"></b><small id="pickDesc"></small></span></button>
+          <div class="pick-menu" id="pickMenu" role="listbox" hidden></div></div></div>
       <div class="row setup-only" id="watchRow" hidden><span class="lbl">대국</span>
-        <div class="seg" id="watchSeg"><button data-v="0">내가 두기</button><button data-v="1">AI끼리 관전</button></div></div>
+        <div class="seg" id="watchSeg"><button data-v="0">내가 둔다</button><button data-v="1">우리 AI와 붙여 보기</button></div></div>
+      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">강함</button><button data-v="custom">직접</button></div></div>
+      <p class="setup-hint setup-only" id="levelHint" hidden></p>
+      <div class="adv setup-only" id="advBox" hidden><div class="adv-h"><span>직접 설정</span><small id="advFor"></small><button class="adv-reset" id="advReset" type="button">기본값으로</button></div><div id="advBody"></div></div>
       <div class="row setup-only" id="colorRow"><span class="lbl">선공</span>
         <div class="seg" id="colorSeg"><button data-v="0">내가 먼저</button><button data-v="1">AI가 먼저</button></div></div>
       <p class="setup-note setup-only" id="setupNote" hidden></p>
       <button class="btn primary big setup-only" id="startBtn">시작</button>
       <div class="row play-only">
         <button class="btn grow" id="hintBtn" title="AI가 추천하는 수를 보드에 표시">힌트</button>
-        <button class="btn grow" id="aiTakeBtn" title="지금 차례인 쪽은 내가, 반대쪽은 AI(강함)가 이어서 둡니다" hidden>AI와 두기</button>
+        <button class="btn grow" id="aiTakeBtn" title="한쪽을 AI에게 맡기고 이어서 둡니다" hidden>AI와 두기</button>
         <button class="btn grow" id="rotateBtn" title="보드 돌리기">보드 돌리기</button>
       </div>
     </section>
@@ -272,6 +351,7 @@ body.recording #status { order: 2; }
 <script src="../help.js"></script>
 <script src="../online.js"></script>
 <script src="../quoridor-cnn.js"></script>
+<script src="../quoridor-book.js"></script>
 <script>
 (() => {
   "use strict";
@@ -1352,6 +1432,7 @@ body.recording #status { order: 2; }
           for(const w of aiWasmTo) try { w.postMessage({wasm: m}); } catch {}
           AI.useWasm(m);
           queueEval();
+          try { refreshAll(); } catch {}
         }, () => {});
       } catch {}
     };
@@ -1568,19 +1649,65 @@ body.recording #status { order: 2; }
       : {time:3500, depth:30, ponder:true, parallel:true, opts:{...SEARCH, even:true, keepTT:true}} };
   // how long hard keeps reading while the player thinks (stopped when the tab is hidden)
   const PONDER_MS = 180000;
-  const LEVEL_NAME = {easy:'쉬움', normal:'보통', hard:'강함'};
+  const LEVEL_NAME = {easy:'쉬움', normal:'보통', hard:'강함', custom:'직접'};
   // Elo against the AI. Level ratings come from engine-vs-engine matches;
   // your rating starts at 1000 and moves like chess Elo. Undo / hint / changing
   // level mid-game make a game unrated.
   const AI_ELO = {easy: 900, normal: 1300, hard: 1400};
+  // the ratings above were measured for alpha-beta easy/normal and the net's hard; other pairs play unrated
+  const eloKnown = () => oppEngine === 'ours' && !watch && (aiLevelKey === 'hard' ? ourModel === (CNN ? 'cnn' : 'ab') : aiLevelKey !== 'custom' && ourModel === 'ab');
 
   let state = newState();
-  let aiLevelKey = 'normal', aiLevel = AI_LEVELS.normal;
+  // the opponent's model (auto: easy/normal alpha-beta, hard the CNN) and the custom level's settings per model (kept on
+  // this device). Each knob steps through a list of values (lists read better than raw sliders for 50..12800 playouts).
+  const AB_HARD = {time:3500, depth:30, ponder:true, parallel:true, opts:{...SEARCH, even:true, keepTT:true}};
+  const sec = v => (v < 1 ? v.toFixed(v < 0.5 ? 2 : 1) : String(v)).replace(/\.0+$/, '') + '초', num = v => v.toLocaleString('ko-KR');
+  const KNOBS = {
+    cnn: [{k:'ms', label:'생각 시간', vals:[300,600,1000,1500,2500,3500,5000,8000,12000,20000,30000], fmt: v => sec(v/1000), def:3500},
+          {k:'min', label:'최소 탐색', vals:[25,50,100,200,400,800,1600,3200,6400,12800], fmt: v => num(v) + '번', def:400},
+          {k:'trap', label:'함정 확인', sw:'벽으로 가두는 수를 미리 읽어 피해요', def:1},
+          {k:'vary', label:'초반 변화', sw:'초반 16수 안에서 비슷한 수 중 골라 매판 달라져요', def:1}],
+    ab: [{k:'depth', label:'수읽기 깊이', vals:[1,2,3,4,5,6,7,8,10,12,16,30], fmt: v => v + '수', def:6},
+         {k:'ms', label:'생각 시간', vals:[100,250,600,1000,2000,3500,6000,10000], fmt: v => sec(v/1000), def:600}],
+    sugi: [{k:'value', label:'탐색 노드', vals:[50,100,200,500,1000,2000,4000,8000,16000,32000], fmt: num, def:1000}],
+    titanium: [{k:'value', label:'생각 시간', vals:[0.2,0.5,1,2,4,6,10,20,40], fmt: sec, def:2}],
+    sigma: [{k:'value', label:'탐색 횟수', vals:[1,25,50,100,200,400,800,1600,3200,6400], fmt: v => v === 1 ? '신경망만' : num(v) + '번', def:400},
+            {k:'sec', label:'최대 생각 시간', vals:[2,5,10,20,40,60,120], fmt: sec, def:20}],
+    qrun: [{k:'value', label:'생각 길이', opts:[['short','짧게'],['normal','보통'],['deep','길게']], def:'deep'}],
+  };
+  let ourModel = CNN ? 'cnn' : 'ab';
+  // the opponents in the picker (bridge engines only when the bridge on this PC has them)
+  const MODELS = {cnn: ['우리 신경망 AI', '자가 대국으로 학습한 CNN + MCTS 탐색', 'N', '#d9534f'], ab: ['우리 알파베타 AI', '직접 만든 평가 함수 + 알파베타 수읽기', 'αβ', '#4a78d0'],
+    sugi: ['스기야마', 'AlphaZero식 신경망 · 이 PC에서만', 'S', '#7d5bbf'], titanium: ['Titanium', '알파베타 + NNUE 엔진 · 브라우저에서 실행 (GPL)', 'Ti', '#5f6b7a'],
+    sigma: ['SigmaQuoridor', 'AlphaZero식 신경망 · 브라우저에서 실행 (처음 약 24MB 받음)', 'Σ', '#2f9e8f'], qrun: ['쿼리도 런', 'quoridor.run 서버 AI · 처음부터 둔 판만, 수를 서버로 보내요', 'Q', '#c8862a']};
+  let cust = (() => { try { return JSON.parse(localStorage.getItem('qqq-quoridor-custom') || '{}') || {}; } catch { return {}; } })();
+  // the model whose knobs the custom level uses
+  const custModel = () => oppEngine !== 'ours' && !watch ? oppEngine : ourModel === 'ab' || !CNN ? 'ab' : 'cnn';
+  const pickId = () => oppEngine === 'ours' ? ourModel : oppEngine;
+  const knob = (m, k) => { const K = KNOBS[m]?.find(x => x.k === k); const v = cust[m]?.[k]; return K && (K.vals ? K.vals.includes(v) : K.sw ? v === 0 || v === 1 : K.opts.some(o => o[0] === v)) ? v : K?.def; };
+  // our engine's settings for a level
+  function levelFor(key){
+    const m = ourModel;
+    const H = AI_LEVELS.hard;
+    if(m === 'ab' || !CNN){
+      if(key === 'custom') return {time: knob('ab', 'ms'), depth: knob('ab', 'depth'), opts: {...SEARCH, even: true, keepTT: true}};
+      return key === 'hard' ? AB_HARD : AI_LEVELS[key];
+    }
+    const cnn = (time, min, trap, vary) => ({...H, time, opts: {...H.opts, mcts: {...H.opts.mcts, min}, trap: trap ? H.opts.trap : false, vary: vary ? H.opts.vary : false}});
+    if(key === 'custom') return cnn(knob('cnn', 'ms'), knob('cnn', 'min'), knob('cnn', 'trap'), knob('cnn', 'vary'));
+    return key === 'hard' ? H : key === 'normal' ? cnn(1500, 100, true, true) : cnn(500, 25, false, true);
+  }
+  let aiLevelKey = 'normal', aiLevel = levelFor('normal'), askTake = false;
   let aiFirst = false;        // AI mode: the AI takes the first move (seat 0)
   // other engines through tools/engine-bridge.mjs (this machine only): the opponent AI, and AI-vs-AI watching
   // (watch: our AI plays mySeat, the chosen engine the other seat; nobody's input is taken)
   const BRIDGE = 'http://127.0.0.1:8790';
-  let bridgeEngines = [], oppEngine = 'ours', watch = false, custom = false;
+  // other AIs: Titanium and SigmaQuoridor run in this page (workers: web/titanium/, web/sigma/), the rest through the bridge on this PC
+  const TI_LOCAL = {id: 'titanium', name: 'Titanium', levels: {easy: 0.5, normal: 2, hard: 6}, local: true};
+  // Sigma: simulations a move, and a time cap (their net is ~4x slower in the browser than native)
+  const SG_LOCAL = {id: 'sigma', name: 'SigmaQuoridor', levels: {easy: 100, normal: 400, hard: 1600}, secs: {easy: 5, normal: 15, hard: 40}, local: true};
+  const LOCAL_ENGINES = [TI_LOCAL, SG_LOCAL], isLocalEngine = id => LOCAL_ENGINES.some(e => e.id === id);
+  let bridgeEngines = [...LOCAL_ENGINES], oppEngine = 'ours', watch = false, custom = false;
   const engineName = id => id === 'ours' ? '우리 AI' : (bridgeEngines.find(e => e.id === id)?.name || id);
   const aiMoves = seat => mode === 'ai' && (seat === 1 - mySeat || watch);
   let aiThinking = false;
@@ -2329,22 +2456,27 @@ body.recording #status { order: 2; }
     if(c === mySeat) return '나';
     return mode === 'ai' ? (oppEngine === 'ours' ? 'AI' : engineName(oppEngine)) : '상대';
   }
+  // the engine on a seat in an AI game (null = a person) and whether it is still starting up
+  function seatEngine(c){ return mode !== 'ai' ? null : c === mySeat ? (watch ? 'ours' : null) : oppEngine; }
+  function engineIniting(id){ return id === 'ours' ? !(aiWasm && performance.now() > 900) : !!(id && bridgeWarming[id]); }
+  setTimeout(() => { try { refreshAll(); } catch {} }, 950);
   function updateBars(){
     const bot = homeSeat(), top = 1 - bot, w = resultWinner();
     for(const [key, c] of [['Top', top], ['Bot', bot]]){
       const bar = $('bar' + key), you = c === bot;
       const thinks = !gameOver && state.turn === c && c !== mySeat && (mode === 'ai' ? aiThinking : mode === 'online' && onlineOn());
       const cls = 'seat-bar ' + (you ? 'you' : 'opp') + (!gameOver && state.turn === c ? ' active' : '')
-        + (gameOver && w === c ? ' won' : '') + (thinks ? ' thinking' : '');
+        + (gameOver && w === c ? ' won' : '') + (thinks ? ' thinking' : '') + (!gameOver && engineIniting(seatEngine(c)) ? ' init' : '');
       if(bar.className !== cls) bar.className = cls;
       setLine($('name' + key), nameOf(c));
+      const ai = $('ai' + key); ai.hidden = mode !== 'local' || gameOver || !!view || isSetup(); ai.onclick = () => takeOver(c);
       const sub = $('sub' + key);
       // another engine has no level and an AI-vs-AI game no player rating: the label only shows our AI's level then
-      sub.hidden = mode !== 'ai' || (c !== mySeat && oppEngine !== 'ours');
+      sub.hidden = mode !== 'ai';
       if(mode === 'ai'){
         const e = loadElo();
         setLine(sub, you && !watch ? (e.n < 5 ? `${e.r}?` : String(e.r)) : LEVEL_NAME[aiLevelKey]);
-        sub.title = you ? (e.n < 5 ? `레이팅 (배치 ${e.n}/5판)` : '레이팅') : `AI 레이팅 ${AI_ELO[aiLevelKey]}`;
+        sub.title = you ? (e.n < 5 ? `레이팅 (배치 ${e.n}/5판)` : '레이팅') : eloKnown() ? `AI 레이팅 ${AI_ELO[aiLevelKey]}` : '';
       }
       const n = state.wallsLeft[c], cnt = $('cnt' + key);
       // walls left as pips (one per wall) with the number beside them
@@ -2353,7 +2485,7 @@ body.recording #status { order: 2; }
         cnt.innerHTML = '<span class="pips">' + Array.from({length: 10}, (_, i) => i < n ? '<i class="on"></i>' : '<i></i>').join('') + '</span><b>' + n + '</b>';
       }
       cnt.title = `남은 벽 ${n}개`; cnt.setAttribute('aria-label', `남은 벽 ${n}개`);
-      setLine($('state' + key), gameOver ? '' : `목표까지 ${shortestDist(state, c)}칸`);
+      setLine($('state' + key), gameOver ? '' : cls.includes(' init') ? '초기화 중…' : `목표까지 ${shortestDist(state, c)}칸`);
     }
   }
   function addBtn(parent, label, fn, primary){
@@ -2373,7 +2505,11 @@ body.recording #status { order: 2; }
     if(view){
       { const mv = view.n ? decodeMove(view.codes[view.n - 1]) : null; text = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.codes.length}` + (mv ? ` · ${moveText(mv)}` : ''); }
       add(view.replay ? '돌아가기' : '최신으로', () => { stopReplay(); exitView(); });
-      if(mode !== 'online') add('여기서 두기', playFromView, true);
+      if(mode !== 'online'){ add('둘이서 두기', () => playFromView(false)); add('AI와 두기', () => playFromView(true), true); }
+    } else if(askTake && mode === 'local' && !gameOver){
+      text = '어느 쪽을 AI에게 맡길까요? 나머지 쪽은 내가 둡니다';
+      add('취소', () => { askTake = false; refreshAll(); });
+      for(const c of [state.turn, 1 - state.turn]) add(`${colorName(c)}${c === state.turn ? ' (지금 차례)' : ''} → ${engineName(oppEngine)}`, () => takeOver(c), c !== state.turn);
     } else if(asking){
       text = '진행 중인 판을 버리고 새로 시작할까요?';
       add('계속하기', () => { asking = null; refreshAll(); });
@@ -2407,14 +2543,13 @@ body.recording #status { order: 2; }
     } else if(toast || notice){
       text = toast || notice;
     } else {
-      text = mode === 'local' ? `${colorName(state.turn)} 차례` : mode === 'ai' && (watch || oppEngine !== 'ours') && state.turn !== mySeat || watch ? `${nameOf(state.turn)} 차례` : state.turn === mySeat ? '내 차례' : mode === 'ai' ? 'AI 차례' : '상대 차례';
-      // first moves: say how to play, since walls go in the thin grooves
-      if(moveList.length < 4 && (mode === 'local' || state.turn === mySeat))
-        text += supportsHover ? ' · 점 찍힌 칸으로 이동, 칸 사이 홈을 클릭하면 벽' : ' · 점 찍힌 칸으로 이동, 칸 사이 홈을 탭하면 벽';
+      // whose turn it is shows on the seat bars; the card only says how to play during a person's first moves
+      text = moveList.length < 4 && !watch && (mode === 'local' || state.turn === mySeat)
+        ? (supportsHover ? '점 찍힌 칸으로 이동, 칸 사이 홈을 클릭하면 벽' : '점 찍힌 칸으로 이동, 칸 사이 홈을 탭하면 벽') : '';
     }
     if(matchMedia('(pointer: coarse)').matches && !btns.length && !gameOver && !olResult && !toast && !notice && !(mode === 'online' && !onlineOn())) text = '';   // touch: the seat bars already show whose turn it is
     box.classList.toggle('ask', !!asking || !!pw);
-    box.classList.toggle('foe', mode === 'local' && state.turn === 1 && !gameOver && !view);
+    box.classList.toggle('foe', mode === 'local' && state.turn === 1 && !gameOver && !view && !askTake);
     // the card floats over the board: keep it off the half where a wall is being placed, centre it for the result
     const rot = svg.classList.contains('rotated');
     box.classList.toggle('top', !!pw && (rot ? pw.r <= 3 : pw.r >= 4));
@@ -2435,8 +2570,10 @@ body.recording #status { order: 2; }
     $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}수`;
     MoveList.render($('moveList'), list, (code, i) => {
       const mv = decodeMove(code);
-      const mark = (!view || view.replay === null) && nags[i] ? ' ' + nags[i] : '';
-      return { t: (mv ? moveText(mv) : '?') + mark, side: i % 2 ? 'w' : 'b' };
+      // the search's marks in a game played here; in a record (or where none was made) the net's value curve marks
+      // the moves that lost the most
+      const nag = (!view || view.replay === null) && nags[i] !== undefined ? nags[i] : seriesNag(i);
+      return { t: mv ? moveText(mv) : '?', nag, side: i % 2 ? 'w' : 'b' };
     }, cur, showAt);
   }
   function renderRecords(){
@@ -2509,7 +2646,8 @@ body.recording #status { order: 2; }
     if(pendingWall) pendingWall.bad = !legalWallSet.has(wallKey(pendingWall.r, pendingWall.c, pendingWall.o));
     updateBars(); updateStatus(); render(); renderMoves(); syncWallOv();
     svg.parentElement.classList.toggle('over', gameOver);
-    undoBtn.disabled = mode === 'online' || !moveList.length || !!(view && view.replay);
+    undoBtn.disabled = mode === 'online' || !moveList.length || !!(view && view.replay) || (mode === 'ai' && oppEngine === 'qrun');
+    undoBtn.title = mode === 'ai' && oppEngine === 'qrun' ? '쿼리도 런 서버는 수를 물릴 수 없어요' : '';
     queueEval();
   }
 
@@ -2560,18 +2698,26 @@ body.recording #status { order: 2; }
     let k = 0; while(k < series.codes.length && k < list.length && series.codes[k] === list[k]) k++;
     if(k < series.codes.length || series.p.length !== k + 1){ series.codes = series.codes.slice(0, k); series.p = series.p.slice(0, k + 1); }
     let s = stateAfter(list, series.p.length - 1 < 0 ? 0 : series.p.length - 1).state;
-    if(!series.p.length){ const v = netValue(s); series.p.push(v === null ? 0.5 : (s.turn === 0 ? (v + 1) / 2 : 1 - (v + 1) / 2)); }
+    // a value asked before the engine is ready is not kept as 50%: the curve waits and fills in once it is
+    if(!series.p.length){ const v = netValue(s); if(v === null) return [0.5]; series.p.push(s.turn === 0 ? (v + 1) / 2 : 1 - (v + 1) / 2); }
     const stop = Math.min(list.length, series.codes.length + (CNN ? 4 : 12));
     if(stop < list.length) setTimeout(queueEval, 0);   // a long record fills in over a few frames
     for(let i = series.codes.length; i < stop; i++){
       const mv = decodeMove(list[i]); if(!mv) break;
-      applyMove(s, mv); series.codes.push(list[i]);
+      applyMove(s, mv);
       const w = winner(s); let p1;
       if(w !== null) p1 = w === 0 ? 1 : 0;
-      else { const v = netValue(s); p1 = v === null ? 0.5 : (s.turn === 0 ? (v + 1) / 2 : 1 - (v + 1) / 2); }
-      series.p.push(p1);
+      else { const v = netValue(s); if(v === null) break; p1 = s.turn === 0 ? (v + 1) / 2 : 1 - (v + 1) / 2; }
+      series.codes.push(list[i]); series.p.push(p1);
     }
     return series.p;
+  }
+  function seriesNag(i){
+    const p = CNN || NN ? winSeries() : null;
+    if(!p || i + 1 >= p.length) return '';
+    const seat = stateAfter(view ? view.codes : codes(), i).state.turn;
+    const mine = x => seat === 0 ? x : 1 - x, d = mine(p[i + 1]) - mine(p[i]);
+    return d <= -0.3 ? '??' : d <= -0.16 ? '?' : d <= -0.09 ? '?!' : '';
   }
   function renderGraph(){
     const g = $('winGraph'); if(!g) return;
@@ -2581,14 +2727,24 @@ body.recording #status { order: 2; }
     g.innerHTML = `<line class="mid" x1="0" y1="32" x2="300" y2="32"/>`
       + (n ? `<polygon class="area" points="0,62 ${pts} 300,62"/><polyline class="ln" points="${pts}"/>` : '')
       + (n ? `<line class="now" x1="${X(at).toFixed(1)}" y1="0" x2="${X(at).toFixed(1)}" y2="64"/>` : '');
+    // the value curve grows over a few frames: the move marks drawn from it follow
+    const grew = g.dataset.n !== String(n);
     g.dataset.n = n;
+    if(grew) renderMoves();
   }
   // a tap on the graph shows the position after that move (the history view)
-  document.getElementById('winGraph')?.addEventListener('click', e => {
-    const g = e.currentTarget, n = +g.dataset.n || 0; if(!n) return;
-    const r = g.getBoundingClientRect(), i = Math.round((e.clientX - r.left) / r.width * n);
-    showAt(Math.max(0, Math.min(n, i)));
-  });
+  // a tap or a drag on the graph shows the position after that move (the history view), following the finger
+  { const g = document.getElementById('winGraph');
+    let dragging = false, last = -1;
+    const seek = e => {
+      const n = +g.dataset.n || 0; if(!n) return;
+      const r = g.getBoundingClientRect(), i = Math.max(0, Math.min(n, Math.round((e.clientX - r.left) / r.width * n)));
+      if(i !== last){ last = i; showAt(i); }
+    };
+    g?.addEventListener('pointerdown', e => { if(e.button) return; dragging = true; last = -1; g.setPointerCapture(e.pointerId); seek(e); e.preventDefault(); });
+    g?.addEventListener('pointermove', e => { if(dragging) seek(e); });
+    for(const t of ['pointerup', 'pointercancel']) g?.addEventListener(t, () => { dragging = false; });
+  }
   function renderEval(){
     const panel = $('evalPanel');
     const e = (CNN || NN) && AI.wasmReady() ? evalNow() : null;
@@ -2684,7 +2840,7 @@ body.recording #status { order: 2; }
   // A fresh board for the current mode: no pending AI reply, no history view.
   function resetBoard(quiet){
     view = null; liveState = null;
-    aiTok++; aiThinking = false; stopPonder();
+    aiTok++; aiThinking = false; stopPonder(); askTake = false;
     window.__qFirst = mode === 'local' ? localFirst : 0;
     state = newState(); gameOver = false; pendingWall = null; pendingMove = null; posHistory = []; lastMove = null;
     moveList = []; nags = []; evals = []; hintMove = null; badWall = null; asking = null;
@@ -2765,26 +2921,50 @@ body.recording #status { order: 2; }
     });
   }
   // a move from a bridge engine (engine notation is the board's own r, c: e2 = column 4, row 1); null on failure
-  let bridgeWarm = {};
+  var bridgeWarm = {}, bridgeWarming = {};
+  // warm an engine up as soon as it is picked, so the first move doesn't wait (Sugiyama's start takes 1-3 min)
+  // Titanium's worker: one search at a time; a crash (wasm panic) drops the worker and the next call starts a new one
+  // (Sigma's the same, one worker per engine)
+  const localWorkers = {}, tiWait = new Map(); let tiSeq = 0;
+  function tiCall(msg, eng = 'titanium'){
+    if(!localWorkers[eng]){
+      const w = localWorkers[eng] = new Worker(`../${eng}/worker.js`);
+      const drop = err => { if(localWorkers[eng] === w) delete localWorkers[eng]; w.terminate(); for(const [k, p] of tiWait) if(p.w === w){ tiWait.delete(k); p.reject(err); } };
+      w.onmessage = e => { const p = tiWait.get(e.data.id); if(!p) return; tiWait.delete(e.data.id); if(e.data.error){ drop(new Error(e.data.error)); p.reject(new Error(e.data.error)); } else p.resolve(e.data); };
+      w.onerror = () => drop(new Error(engineName(eng) + ' stopped'));
+    }
+    const id = ++tiSeq, w = localWorkers[eng];
+    return new Promise((resolve, reject) => { tiWait.set(id, {resolve, reject, w}); w.postMessage({...msg, id}); });
+  }
+  function bridgeWarmup(id){
+    if(id === 'ours' || bridgeWarm[id] || bridgeWarming[id]) return;
+    bridgeWarming[id] = true; refreshAll();
+    (isLocalEngine(id) ? tiCall({}, id) : fetch(BRIDGE + '/warm', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({engine: id})}).then(r => r.json()))
+      .then(j => { if(j.ok) bridgeWarm[id] = true; }, () => {})
+      .finally(() => { bridgeWarming[id] = false; refreshAll(); });
+  }
   function bridgeMove(id, ms){
     const C = 'abcdefghi', moves = codes().map(c => { const m = decodeMove(c); return m.type === 'step' ? C[m.pos.c] + (m.pos.r + 1) : C[m.c] + (m.r + 1) + m.o.toLowerCase(); });
-    if(!bridgeWarm[id]){ notice = `${engineName(id)} 준비 중 · 처음 한 번은 1~3분 걸려요`; refreshAll(); }
-    return fetch(BRIDGE + '/move', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({engine: id, moves, ms})})
-      .then(r => r.json()).then(j => {
-        bridgeWarm[id] = true; notice = '';
+    if(!bridgeWarm[id]){ bridgeWarming[id] = true; refreshAll(); }
+    const value = aiLevelKey === 'custom' ? knob(id, 'value') : undefined;
+    const lv = aiLevelKey === 'custom' ? 'normal' : aiLevelKey;
+    return (id === 'titanium' ? tiCall({moves, ms: 1000 * (value ?? TI_LOCAL.levels[lv] ?? 2)})
+      : id === 'sigma' ? tiCall({moves, sims: value ?? SG_LOCAL.levels[lv], ms: 1000 * (aiLevelKey === 'custom' ? knob('sigma', 'sec') : SG_LOCAL.secs[lv])}, 'sigma')
+      : fetch(BRIDGE + '/move', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({engine: id, moves, ms, level: aiLevelKey, value})}).then(r => r.json()))
+      .then(j => {
+        bridgeWarm[id] = true; bridgeWarming[id] = false;
         const t = j.move || '', c = C.indexOf(t[0]), r = +t[1] - 1;
         const mv = t.length === 2 ? {type: 'step', pos: {r, c}} : t.length === 3 ? {type: 'wall', r, c, o: t[2].toUpperCase()} : null;
         if(!mv || !legalMoves(state).some(x => encodeMove(x) === encodeMove(mv))){ notice = `${engineName(id)}: 둘 수 없는 수 (${t || j.error || '응답 없음'})`; return {mv: null}; }
         return {mv, info: null};
-      }).catch(e => { notice = `${engineName(id)}에 연결하지 못했어요 (${e.message})`; return {mv: null}; });
+      }).catch(e => { bridgeWarming[id] = false; notice = `${engineName(id)}에 연결하지 못했어요 (${e.message})`; return {mv: null}; });
   }
   // which bridge engines this machine has (only when the page itself is served from this machine)
   function loadBridge(){
     if(!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return;
     fetch(BRIDGE + '/engines').then(r => r.json()).then(list => {
-      bridgeEngines = Array.isArray(list) ? list : [];
-      const seg = $('engineSeg');
-      for(const e of bridgeEngines){ const b = document.createElement('button'); b.dataset.v = e.id; b.textContent = e.name; seg.appendChild(b); }
+      bridgeEngines = [...LOCAL_ENGINES, ...(Array.isArray(list) ? list : []).filter(e => !isLocalEngine(e.id))];
+      renderPick();
       syncControls();
     }).catch(() => {});
   }
@@ -2809,7 +2989,7 @@ body.recording #status { order: 2; }
     mySeat = aiFirst ? 1 : 0;
     applyRotation(true);
     resetBoard();
-    if(oppEngine !== 'ours' || watch) rated = false;
+    if(!eloKnown()) rated = false;
     syncControls();
     playIntro();
     if(mySeat === 1){ const t = aiTok; setTimeout(() => { if(t === aiTok) scheduleAiTurn(); }, 1500); } else scheduleAiTurn();
@@ -2839,14 +3019,32 @@ body.recording #status { order: 2; }
     levelRow.hidden = mode !== 'ai'; colorRow.hidden = mode === 'online';
     const cb = $('colorSeg').children; cb[0].textContent = mode === 'local' ? '파랑이 먼저' : watch ? '우리 AI 먼저' : '내가 먼저'; cb[1].textContent = mode === 'local' ? '빨강이 먼저' : watch ? `${engineName(oppEngine)} 먼저` : 'AI가 먼저';
     hintBtn.hidden = mode !== 'ai' || watch;
-    $('engineRow').hidden = mode !== 'ai' || !bridgeEngines.length;
-    $('watchRow').hidden = mode !== 'ai' || !bridgeEngines.length;
-    for(const b of $('engineSeg').children) b.setAttribute('aria-pressed', b.dataset.v === oppEngine);
+    // the opponent first; the level is our AI's (hidden when another engine plays you); watching only against another engine
+    $('engineRow').hidden = mode !== 'ai';
+    renderPick();
+    $('watchRow').hidden = mode !== 'ai' || oppEngine === 'ours';
+    levelRow.hidden = mode !== 'ai';
+    $('levelHint').hidden = levelRow.hidden;
+    const ext = bridgeEngines.find(e => e.id === oppEngine), L = ext?.levels;
+    const noCustom = oppEngine === 'qrun' && !watch;
+    if(noCustom && aiLevelKey === 'custom'){ aiLevelKey = 'hard'; aiLevel = levelFor('hard'); }
+    setLine($('levelHint'), aiLevelKey === 'custom' ? '아래에서 직접 정해요 · 이 판은 레이팅에 안 들어가요'
+      : !ext ? (ourModel === 'cnn' ? '쉬움 0.5초 · 보통 1.5초 · 강함 3.5초 생각, 강함은 함정 확인까지' : '쉬움 2수 · 보통 6수 앞까지 읽고, 강함은 3.5초 동안 깊게 읽어요')
+        + (eloKnown() ? ` · 레이팅 ${AI_ELO[aiLevelKey]}` : '')
+      : oppEngine === 'qrun' ? '쿼리도 런 AI가 얼마나 오래 생각할지예요 · 두는 수는 quoridor.run 서버로 보내져요'
+      : oppEngine === 'titanium' ? `${ext.name} 생각 시간: 쉬움 ${L.easy}초 · 보통 ${L.normal}초 · 강함 ${L.hard}초`
+      : oppEngine === 'sigma' ? `${ext.name} 탐색: 쉬움 ${num(L.easy)} · 보통 ${num(L.normal)} · 강함 ${num(L.hard)}번 (최대 ${ext.secs.easy} · ${ext.secs.normal} · ${ext.secs.hard}초)` + (watch ? ' (우리 AI도 같은 난이도)' : '')
+      : `${ext.name} 탐색: 쉬움 ${num(L.easy)} · 보통 ${num(L.normal)} · 강함 ${num(L.hard)}${oppEngine === 'sigma' ? '번' : '노드'}` + (watch ? ' (우리 AI도 같은 난이도)' : ''));
+    $('advBox').hidden = levelRow.hidden || aiLevelKey !== 'custom';
+    if(!$('advBox').hidden) renderAdv();
     for(const b of $('watchSeg').children) b.setAttribute('aria-pressed', (b.dataset.v === '1') === watch);
     $('aiTakeBtn').hidden = mode !== 'local';
     $('startBtn').hidden = mode === 'online';   // online: the lobby is the setup
-    undoBtn.disabled = mode === 'online';
-    for(const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === aiLevelKey);
+    undoBtn.disabled = mode === 'online' || (mode === 'ai' && oppEngine === 'qrun');
+    const LN = oppEngine === 'qrun' && !watch ? {easy: '짧게', normal: '보통', hard: '길게', custom: '직접'} : LEVEL_NAME;
+    // quoridor.run has only its own three lengths: no custom level there
+    for(const b of $('levelSeg').children){ b.setAttribute('aria-pressed', b.dataset.v === aiLevelKey); setLine(b, LN[b.dataset.v]); if(b.dataset.v === 'custom') b.hidden = noCustom; }
+    setLine(levelRow.firstElementChild, oppEngine === 'qrun' && !watch ? '생각 길이' : '난이도');
     for(const b of $('colorSeg').children) b.setAttribute('aria-pressed', (+b.dataset.v === 1) === (mode === 'local' ? localFirst === 1 : aiFirst));
   }
 
@@ -2880,7 +3078,7 @@ body.recording #status { order: 2; }
   // leave a history view: the parked live game comes back as it was
   // the viewed position becomes a two-player game on this device (the moves up to it kept, unrated):
   // a record or a game's earlier position can be played on from there by hand
-  function playFromView(){
+  function playFromView(withAi){
     if(!view) return;
     const codes = view.codes.slice(0, view.n), first = window.__qFirst | 0;
     stopReplay();
@@ -2891,7 +3089,8 @@ body.recording #status { order: 2; }
     syncControls(); applyRotation();
     rebuild(codes);
     rated = false; custom = true;
-    analyze();
+    askTake = !!withAi;
+    analyze(); refreshAll();
   }
   function exitView(){
     stopReplay();
@@ -2943,12 +3142,100 @@ body.recording #status { order: 2; }
   $('newBtn').onclick = () => mode === 'online' ? window.Online.requestRematch() : askNew();
   $('tabAi').onclick = () => setMode('ai');
   $('tabLocal').onclick = () => setMode('local');
-  $('engineSeg').onclick = e => { const v = e.target.dataset?.v; if(!v) return; oppEngine = v; syncControls(); };
+  // the custom level's knobs for the current model
+  function renderAdv(){
+    const m = custModel(), body = $('advBody'), sig = m + JSON.stringify(cust[m] || {});
+    setLine($('advFor'), '· ' + (MODELS[m]?.[0] || engineName(m)));
+    if(body.dataset.sig === sig) return;
+    body.dataset.sig = sig; body.textContent = '';
+    for(const K of KNOBS[m] || []){
+      const row = document.createElement(K.sw ? 'label' : 'div'); row.className = 'knob' + (K.sw ? ' sw' : '');
+      const cur = knob(m, K.k);
+      if(K.sw){
+        const name = document.createElement('span'); name.textContent = K.label;
+        const hint = document.createElement('small'); hint.textContent = K.sw; name.appendChild(hint);
+        const c = document.createElement('input'); c.type = 'checkbox'; c.setAttribute('role', 'switch'); c.checked = !!cur;
+        c.onchange = () => setKnob(m, K.k, c.checked ? 1 : 0);
+        row.append(name, c);
+      } else {
+        const top = document.createElement('div'); top.className = 'knob-top';
+        const name = document.createElement('span'); name.textContent = K.label; top.appendChild(name);
+        row.appendChild(top);
+        if(K.vals){
+          const r = document.createElement('input'); r.type = 'range'; r.min = 0; r.max = K.vals.length - 1; r.step = 1; r.value = K.vals.indexOf(cur); r.setAttribute('aria-label', K.label);
+          const out = document.createElement('output'); top.appendChild(out);
+          const show = () => { out.textContent = K.fmt(K.vals[+r.value]); r.style.setProperty('--pct', (100 * r.value / r.max) + '%'); };
+          show(); r.oninput = show; r.onchange = () => setKnob(m, K.k, K.vals[+r.value]);
+          row.appendChild(r);
+        } else {
+          const seg = document.createElement('div'); seg.className = 'seg';
+          for(const [v, t] of K.opts){ const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.setAttribute('aria-pressed', v === cur); b.onclick = () => setKnob(m, K.k, v); seg.appendChild(b); }
+          row.appendChild(seg);
+        }
+      }
+      body.appendChild(row);
+    }
+  }
+  function saveCust(){
+    try { localStorage.setItem('qqq-quoridor-custom', JSON.stringify(cust)); } catch {}
+    aiLevel = levelFor(aiLevelKey); rated = false; syncControls();
+  }
+  function setKnob(m, k, v){ cust[m] = {...cust[m], [k]: v}; saveCust(); }
+  $('advReset').onclick = () => { delete cust[custModel()]; saveCust(); };
+  // the opponent picker: a button with the chosen model and a list of the others
+  function pickRow(id, el){
+    const [name, desc, ico, col] = MODELS[id] || [engineName(id), '', '?', '#59606e'];
+    el.textContent = '';
+    const i = document.createElement('span'); i.className = 'pick-ico'; i.textContent = ico; i.style.setProperty('--ico', col);
+    const t = document.createElement('span'); t.className = 'pick-txt';
+    const b = document.createElement('b'); b.textContent = name; const sm = document.createElement('small'); sm.textContent = desc;
+    t.append(b, sm); el.append(i, t);
+  }
+  function renderPick(){
+    const id = pickId(), btn = $('pickBtn');
+    if(btn.dataset.id !== id){ btn.dataset.id = id; pickRow(id, btn); }
+    const menu = $('pickMenu'), sig = id + '|' + bridgeEngines.map(e => e.id).join(',');
+    if(menu.dataset.sig === sig) return;
+    menu.dataset.sig = sig; menu.textContent = '';
+    const group = (title, ids) => {
+      if(!ids.length) return;
+      const g = document.createElement('div'); g.className = 'grp'; g.textContent = title; menu.appendChild(g);
+      for(const v of ids){
+        const o = document.createElement('div'); o.setAttribute('role', 'option'); o.dataset.v = v; o.setAttribute('aria-selected', v === id);
+        pickRow(v, o); o.onclick = () => choosePick(v); menu.appendChild(o);
+      }
+    };
+    group('우리 AI', CNN ? ['cnn', 'ab'] : ['ab']);
+    group('다른 AI', bridgeEngines.map(e => e.id).filter(v => v !== 'qrun'));
+    group('온라인', bridgeEngines.some(e => e.id === 'qrun') ? ['qrun'] : []);
+  }
+  function openPick(open){
+    const menu = $('pickMenu'), btn = $('pickBtn');
+    menu.hidden = !open; btn.setAttribute('aria-expanded', open);
+    if(open){ [...menu.querySelectorAll('[role=option]')].forEach(o => o.classList.toggle('hi', o.dataset.v === pickId())); }
+  }
+  function choosePick(v){
+    openPick(false);
+    if(v === 'cnn' || v === 'ab'){ oppEngine = 'ours'; ourModel = v; watch = false; }
+    else { oppEngine = v; bridgeWarmup(v); }
+    aiLevel = levelFor(aiLevelKey); if(moveList.length) rated = false;
+    syncControls(); refreshAll(); $('pickBtn').focus();
+  }
+  $('pickBtn').onclick = () => openPick($('pickMenu').hidden);
+  document.addEventListener('pointerdown', e => { if(!$('pickMenu').hidden && !$('enginePick').contains(e.target)) openPick(false); });
+  $('enginePick').addEventListener('keydown', e => {
+    const menu = $('pickMenu'), opts = [...menu.querySelectorAll('[role=option]')];
+    if(menu.hidden){ if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); openPick(true); } return; }
+    let i = opts.findIndex(o => o.classList.contains('hi'));
+    if(e.key === 'Escape'){ e.preventDefault(); openPick(false); $('pickBtn').focus(); }
+    else if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); i = (i + (e.key === 'ArrowDown' ? 1 : opts.length - 1)) % opts.length; opts.forEach((o, k) => o.classList.toggle('hi', k === i)); opts[i].scrollIntoView({block: 'nearest'}); }
+    else if(e.key === 'Enter' && i >= 0){ e.preventDefault(); choosePick(opts[i].dataset.v); }
+  });
   $('watchSeg').onclick = e => { const v = e.target.dataset?.v; if(v === undefined) return; watch = v === '1'; syncControls(); };
   $('levelSeg').onclick = e => {
-    const v = e.target.dataset?.v; if(!v || !AI_LEVELS[v]) return;
+    const v = e.target.dataset?.v; if(!v || !LEVEL_NAME[v]) return;
     if(v !== aiLevelKey && moveList.length) rated = false;
-    aiLevelKey = v; aiLevel = AI_LEVELS[v];
+    aiLevelKey = v; aiLevel = levelFor(v);
     syncControls(); refreshAll();
   };
   $('colorSeg').onclick = e => {
@@ -2959,13 +3246,18 @@ body.recording #status { order: 2; }
   $('startBtn').onclick = startNew;
   // two players -> against the AI from this very position: the side to move stays the player's, the AI (hard)
   // takes the other; the moves so far are kept and the game is unrated
-  $('aiTakeBtn').onclick = () => {
+  $('aiTakeBtn').onclick = () => { if(mode === 'local' && !gameOver && !view){ askTake = true; refreshAll(); } };
+  // the AI takes seat aiSeat (the engine and level chosen in the settings), the person the other
+  function takeOver(aiSeat){
+    askTake = false;
     if(mode !== 'local' || gameOver || view) return;
-    mode = 'ai'; mySeat = state.turn; watch = false; oppEngine = 'ours';
-    aiLevelKey = 'hard'; aiLevel = AI_LEVELS.hard;
+    mode = 'ai'; mySeat = 1 - aiSeat; watch = false;
+    aiLevel = levelFor(aiLevelKey);
     userFlipped = false; rated = false; custom = true;
     syncControls(); applyRotation(); refreshAll(); analyze();
-  };
+    if(oppEngine !== 'ours') bridgeWarmup(oppEngine);
+    if(aiMoves(state.turn)) scheduleAiTurn();
+  }
   hintBtn.onclick = () => {
     if(mode !== 'ai' || !isMyTurn()) return;
     rated = false;
