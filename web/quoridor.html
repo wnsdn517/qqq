@@ -27,28 +27,28 @@
 .count.walls .pips i.on { background: var(--c); }
 .count.walls b { min-width: 1.3em; text-align: right; font-size: 16px; }
 @media (max-width: 380px) { .count.walls .pips i { width: 4px; height: 15px; } }
-/* 형세 · 승률: win-chance bar (1P blue, 2P red), then each side's distance and walls */
-.eval .winbar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--p2); margin: 6px 0 6px; }
+/* 형세 · 승률: win-chance bar (the first mover on the left), each side in its own pawn colour (--s0 / --s1), then distance and walls */
+.eval .winbar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--s1, var(--p2)); margin: 6px 0 6px; }
 .eval .winbar i { display: block; height: 100%; transition: width .4s ease; }
-#winL { width: 50%; background: var(--p1); }
+#winL { width: 50%; background: var(--s0, var(--p1)); }
 #winR { flex: 1; }
 .eval .winlab { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
 #winVerdict { font-weight: 700; color: var(--ink); min-width: 0; text-align: center; padding: 2px 9px; border-radius: 999px; background: var(--surface-2); }
 .eval .winbar { position: relative; height: 14px; }
 .eval .winbar::after { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--ink); opacity: .55; }
 #winLab1, #winLab2 { font-size: 19px; font-weight: 800; letter-spacing: -.01em; }
-#winLab1 { color: var(--p1); } #winLab2 { color: var(--p2); }
-.eval .wingraph { display: block; width: 100%; height: 64px; margin: 8px 0 2px; border-radius: 6px; background: color-mix(in srgb, var(--p2) 10%, transparent); cursor: pointer; touch-action: manipulation; }
+#winLab1 { color: var(--s0, var(--p1)); } #winLab2 { color: var(--s1, var(--p2)); }
+.eval .wingraph { display: block; width: 100%; height: 64px; margin: 8px 0 2px; border-radius: 6px; background: color-mix(in srgb, var(--s1, var(--p2)) 10%, transparent); cursor: pointer; touch-action: manipulation; }
 .eval .wingraph .mid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
-.eval .wingraph .area { fill: color-mix(in srgb, var(--p1) 28%, transparent); }
-.eval .wingraph .ln { fill: none; stroke: var(--p1); stroke-width: 1.8; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.eval .wingraph .area { fill: color-mix(in srgb, var(--s0, var(--p1)) 28%, transparent); }
+.eval .wingraph .ln { fill: none; stroke: var(--s0, var(--p1)); stroke-width: 1.8; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .eval .wingraph .now { stroke: var(--ink); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
 .eval .evalrows { margin: 8px 0 0; font-size: 13px; display: grid; gap: 4px; }
 .eval .evalrows > div { display: flex; justify-content: space-between; gap: 8px; }
 .eval .evalrows dt { display: flex; align-items: center; gap: 6px; color: var(--dim); margin: 0; }
 .eval .evalrows dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .eval .sw { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
-.eval .sw.p1 { --c: var(--p1); } .eval .sw.p2 { --c: var(--p2); }
+.eval .sw.p1 { --c: var(--s0, var(--p1)); } .eval .sw.p2 { --c: var(--s1, var(--p2)); }
 
 /* pawns and walls */
 .pawn-g { transition: transform .42s cubic-bezier(.25,.9,.3,1.05); pointer-events: none; }
@@ -244,8 +244,8 @@ body.recording #status { order: 2; }
       <div class="winlab"><span id="winLab1">1P 50%</span><span id="winVerdict"></span><span id="winLab2">50% 2P</span></div>
       <svg class="wingraph" id="winGraph" viewBox="0 0 300 64" preserveAspectRatio="none" role="img" aria-label="수마다 1P 승률 변화 (누르면 그 수로)"></svg>
       <dl class="evalrows">
-        <div><dt><span class="sw p1" aria-hidden="true"></span>1P 선공</dt><dd id="ev0"></dd></div>
-        <div><dt><span class="sw p2" aria-hidden="true"></span>2P 후공</dt><dd id="ev1"></dd></div>
+        <div><dt><span class="sw p1" aria-hidden="true"></span><span id="evName0">1P</span> · 선공</dt><dd id="ev0"></dd></div>
+        <div><dt><span class="sw p2" aria-hidden="true"></span><span id="evName1">2P</span> · 후공</dt><dd id="ev1"></dd></div>
       </dl>
     </section>
     <div id="onlineSlot"></div>
@@ -1223,9 +1223,13 @@ body.recording #status { order: 2; }
         if(W.mcts_noise) W.mcts_noise(M.alpha??0.3, M.eps||0, M.seed||0);
         // min: playouts before the time limit counts (a slow device thinks longer rather than playing weaker)
         if(W.mcts_min_set) W.mcts_min_set(M.min||0);
-        const m=W.mcts_run(M.nodes||0, M.c??1.5, M.kw||32, M.fpu??0.2);
+        let m=W.mcts_run(M.nodes||0, M.c??1.5, M.kw||32, M.fpu??0.2);
         const io2=wio(), n=io2[0], visits=[]; for(let i=0;i<n;i++) visits.push([io2[1+2*i], io2[2+2*i]]);
-        scope.lastSearch = {depth:0, nodes:W.nodes(), score:0, visits, q: W.mcts_rootq ? W.mcts_rootq() : 0};
+        // opts.trap {d, n}: the wall trap search (lib.rs trap_pick) has the last word: a forced trap win is played,
+        // and of the 4 most visited moves the first the opponent has no forced trap against (a few ms)
+        let trap = 0;
+        if(m>=0 && opts.trap && W.trap_pick){ if(W.trap_time_set) W.trap_time_set(opts.trap.ms??500); m = W.trap_pick(m, opts.trap.d||11, opts.trap.n||30000, 4); trap = W.trap_info(); }
+        scope.lastSearch = {depth:0, nodes:W.nodes(), score:0, visits, q: W.mcts_rootq ? W.mcts_rootq() : 0, trap};
         // no move: the root is a decided race (term) -> the alpha-beta search below plays it out
         if(m>=0) return toUI(m);
         return wasmChoose(s, Math.max(50, deadline-Date.now()), maxDepth, history, {...opts, mcts:false});
@@ -1542,9 +1546,11 @@ body.recording #status { order: 2; }
     // abAt 12: once both sides hold 12 walls or fewer in all, the alpha-beta (hand evaluation) takes over the
     // race, which it reads exactly; 14W-4L against the alpha-beta hard alone at 3.5 s (abAt 8: 13W-6L)
     // with the CNN (self-play gen 17): pure PUCT MCTS on it, 3.5 s; 30W-0L against the alpha-beta hard at 3.5 s (server speed)
-    // with the self-play gen 24 CNN: at least 800 playouts (on a slow device it takes longer than 3.5 s); vs Sugiyama's AI
+    // with the self-play gen 24 CNN: at least 400 playouts (800 took 6.7 s on a desktop: too slow for a first move); vs Sugiyama's AI
     // (1000 nodes) 6W-10L at 800 playouts
-    hard: CNN ? {time:3500, depth:30, opts:{...SEARCH, even:true, keepTT:true, cnn:CNN, mcts:{nodes:0, min:800}, ...(BOOK ? {book:BOOK} : {})}}
+    // trap: the wall trap search checks the move (a user's game: at 27. the net's wall walked into a box the trap
+    // search saw at once, and its g7 was the 16k-playout pick)
+    hard: CNN ? {time:3500, depth:30, opts:{...SEARCH, even:true, keepTT:true, cnn:CNN, mcts:{nodes:0, min:400}, trap:{d:11, n:30000, ms:300}, ...(BOOK ? {book:BOOK} : {})}}
       : NN ? {time:3500, depth:30, opts:{...SEARCH, even:true, keepTT:true, nn:NN, mcts:{nodes:0, abAt:12}}}
       : {time:3500, depth:30, ponder:true, parallel:true, opts:{...SEARCH, even:true, keepTT:true}} };
   // how long hard keeps reading while the player thinks (stopped when the tab is hidden)
@@ -2554,9 +2560,13 @@ body.recording #status { order: 2; }
     if(!e) return;
     const pct1 = Math.round(e.p1 * 100), pct2 = 100 - pct1;
     $('winL').style.width = pct1 + '%';
-    setLine($('winLab1'), `1P ${pct1}%`);
-    setLine($('winLab2'), `${pct2}% 2P`);
-    const verdict = winner(state) !== null ? '대국 종료' : Math.abs(e.p1 - 0.5) < 0.05 ? '팽팽함' : e.p1 > 0.5 ? '1P 유리' : '2P 유리';
+    // each side by who plays it (나 / AI / 상대, or the colour in a local game) and in its own pawn colour
+    const n0 = nameOf(0), n1 = nameOf(1);
+    panel.style.setProperty('--s0', seatColor(0)); panel.style.setProperty('--s1', seatColor(1));
+    setLine($('winLab1'), `${n0} ${pct1}%`);
+    setLine($('winLab2'), `${pct2}% ${n1}`);
+    setLine($('evName0'), n0); setLine($('evName1'), n1);
+    const verdict = winner(state) !== null ? '대국 종료' : Math.abs(e.p1 - 0.5) < 0.05 ? '팽팽함' : `${e.p1 > 0.5 ? n0 : n1} 유리`;
     setLine($('winVerdict'), verdict);
     setLine($('evalSrc'), e.src === 'mcts' ? 'MCTS' : e.src === 'nn' ? '신경망' : '');
     renderGraph();
