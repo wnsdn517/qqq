@@ -352,7 +352,7 @@
         <button class="btn grow" id="newBtn">새 게임</button>
       </div>
       <div class="row setup-only" id="levelRow" style="flex-wrap:wrap"><span class="lbl">난이도</span>
-        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button><button data-v="online">온라인</button></div>
         <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
       <div class="row setup-only" id="colorRow"><span class="lbl">내 말</span>
         <div class="seg" id="colorSeg"><button data-v="w">백 (먼저)</button><button data-v="b">흑 (나중)</button></div></div>
@@ -946,8 +946,33 @@ const LEVELS = {
   easy: { time: 300, maxDepth: 2, noise: 120 },
   normal: { time: 900, maxDepth: 64 },
   hard: { time: 3000, maxDepth: 64, lmr: true, ponder: true },
+  // online: Stockfish 19 at chess-api.com; the normal local engine answers if that service does not
+  online: { time: 900, maxDepth: 64, online: true },
 };
-const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움', online: '온라인' };
+// chess-api.com (POST /v1, Stockfish 19 NNUE). The request carries only the position (FEN), no user data.
+const ONLINE = { url: 'https://chess-api.com/v1', depth: 18, maxThinkingTime: 100, timeoutMs: 3000 };
+function toFen(st, fullmove) {
+  const rows = [];
+  for (let r = 0; r < 8; r++) {
+    let s = '', n = 0;
+    for (let f = 0; f < 8; f++) { const ch = st.b[r * 8 + f]; if (!ch) n++; else { if (n) s += n; n = 0; s += ch; } }
+    rows.push(n ? s + n : s);
+  }
+  const ep = st.ep >= 0 ? String.fromCharCode(97 + (st.ep & 7)) + (8 - (st.ep >> 3)) : '-';
+  return `${rows.join('/')} ${st.t} ${st.c || '-'} ${ep} ${st.hm || 0} ${fullmove}`;
+}
+// the online engine's move as a legal move of this position, or null (no network, error, timeout, illegal reply)
+async function onlineMove(st, fullmove) {
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), ONLINE.timeoutMs);
+  try {
+    const r = await fetch(ONLINE.url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fen: toFen(st, fullmove), variants: 1, depth: ONLINE.depth, maxThinkingTime: ONLINE.maxThinkingTime }), signal: ctl.signal });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return typeof j.move === 'string' ? legalMoves(st).find(x => uci(x) === j.move) || null : null;
+  } catch { return null; } finally { clearTimeout(tm); }
+}
 const AI = AIKit.host(chessEngine);
 
 let mode = store.get('mode', 'ai');   // 'ai' (default), 'local' (hot-seat) or 'online'
@@ -1173,12 +1198,19 @@ function requestAi() {
   const pos = { b: G.st.b, c: G.st.c, ep: G.st.ep, hm: G.st.hm };
   thinking = true; updateBars(); updateStatus();
   const t0 = Date.now();
-  AI.ask('choose', pos, G.st.t, lv).then(e => {
+  const local = () => AI.ask('choose', pos, G.st.t, LEVELS.normal).then(e => e == null ? null : fromEngine(e));
+  const pick = lv.online
+    ? onlineMove(G.st, Math.floor(G.moves.length / 2) + 1).then(mv => {
+        if (mv) return mv;
+        if (token === aiToken && mode === 'ai') $('levelStat').textContent = '온라인 엔진에 닿지 않아 보통 엔진으로 뒀어요';
+        return local();
+      })
+    : AI.ask('choose', pos, G.st.t, lv).then(e => e == null ? null : fromEngine(e));
+  pick.then(mv => {
     // a short pause even for an instant answer, so the reply reads as the AI's move
     setTimeout(() => {
       if (token !== aiToken || mode !== 'ai') return;
       thinking = false;
-      const mv = e == null ? null : fromEngine(e);
       if (mv) doMove(mv, false); else { updateBars(); updateStatus(); }
       // hard: keep reading the position while the player thinks
       if (lv.ponder && !G.over && G.st.t === humanColor) AI.ponder('choose', { b: G.st.b, c: G.st.c, ep: G.st.ep, hm: G.st.hm }, humanColor, lv, 120000);
