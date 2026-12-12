@@ -334,7 +334,9 @@ const E = ENGINE();
 const LEVELS = {   // time / maxDepth / exact / exactTime / noise drive the JS fallback, the w* fields the WebAssembly search
   easy:   { time: 300,  maxDepth: 2, noise: 35, wtime: 300, wdepth: 2, wnoise: 200 },
   normal: { time: 700,  maxDepth: 5, wtime: 400, wdepth: 6, wexact: 12, wwld: 12, wexactTime: 1500, wvariety: 96 },
-  hard:   { time: 2500, maxDepth: 30, exact: 14, exactTime: 9000, wtime: 3000, wexact: 20, wwld: 22, wexactTime: 9000, wvariety: 32 },
+  // ponder: ms the worker keeps searching the human's turn (pexact / pwld: how deep the endgame solver may reach there)
+  // so the transposition table is warm when the AI's own search starts
+  hard:   { time: 2500, maxDepth: 30, exact: 14, exactTime: 9000, wtime: 5000, wexact: 20, wwld: 22, wexactTime: 14000, wvariety: 32, ponder: 45000, pexact: 22, pwld: 24 },
 };
 const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
 const $ = id => document.getElementById(id);
@@ -355,7 +357,17 @@ let loading = false;  // true while an online sync replays moves: a re-sync must
 let worker = null, reqId = 0, aiTimer = 0, thinking = false, rvWasm = null;
 function makeWorker() {
   try {
-    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;if(d.wasm){E.useWasm(d.wasm);return;}const r=E.search(d.board,d.p,d.opt);r.id=d.id;postMessage(r);};';
+    // a {ponder} message searches the human's position in short slices (a request or {stop} in between runs at
+    // once, after at most one slice) so the transposition table is hot when the real search starts
+    const src = 'const E=(' + ENGINE.toString() + ')();let job=null;'
+      + 'function slice(){const j=job;if(!j)return;if(Date.now()>j.until){job=null;return;}'
+      + 'const r=E.search(j.board,j.p,j.opt);if(!job)return;'
+      + 'let z=0;for(const v of j.board)if(v===0)z++;'
+      + 'if(r.exact||r.wld||r.move<0||!r.depth||r.depth>=z){job=null;return;}setTimeout(slice,0);}'
+      + 'onmessage=e=>{const d=e.data;if(d.wasm){E.useWasm(d.wasm);return;}'
+      + 'if(d.stop){job=null;return;}'
+      + 'if(d.ponder){job={board:d.board,p:d.p,opt:d.opt,until:Date.now()+d.ms};setTimeout(slice,0);return;}'
+      + 'job=null;const r=E.search(d.board,d.p,d.opt);r.id=d.id;postMessage(r);};';
     const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
     w.onmessage = e => onAiReply(e.data);
     w.onerror = () => { worker = null; };
@@ -367,7 +379,18 @@ worker = makeWorker();
 // the WebAssembly search, once loaded, goes to the worker (and to the page's own engine, the fallback)
 AIKit.wasm('reversi-ai', 'REVERSI_AI_WASM').then(m => { if (!m) return; rvWasm = m; if (worker) worker.postMessage({ wasm: m }); E.useWasm(m); });
 
-function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
+function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); stopPonder(); }
+// Ponder: while the human thinks, the worker keeps searching the human's position (short slices), so the AI's own
+// search after the move starts with a warm transposition table. WebAssembly only; not in a hidden tab.
+function stopPonder() { if (worker) try { worker.postMessage({ stop: true }); } catch {} }
+function startPonder() {
+  const opt = LEVELS[level];
+  if (!worker || !rvWasm || !opt.ponder || mode !== 'ai' || !started || over || view || document.hidden || turn !== humanColor) return;
+  if (!E.moves(board, turn).length) return;
+  worker.postMessage({ ponder: true, board: Array.from(board), p: turn, ms: opt.ponder,
+    opt: { wtime: 500, wexactTime: 500, wexact: opt.pexact || 0, wwld: opt.pwld || 0 } });
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopPonder(); else startPonder(); });
 function requestAi() {
   if (!started || mode !== 'ai' || over || turn === humanColor || view) return;   // a timer left over from AI mode must not move online or during a history view
   const id = ++reqId, opt = LEVELS[level], p = turn, arr = Array.from(board);
@@ -429,6 +452,7 @@ function advance(fresh, anim) {
   }
   render(anim);
   if (mode === 'ai' && turn !== humanColor && !over) setTimeout(requestAi, fresh ? 350 : 0);
+  else if (mode === 'ai' && turn === humanColor && !over) startPonder();
 }
 function undo() {
   if (view) { if (view.replay) return; exitView(); }
