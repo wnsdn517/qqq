@@ -5,6 +5,28 @@
 //     appends one record per fully searched move of NET to OUT.bin2 (format below).
 //     Playout cap randomization: a move gets FULL playouts with root noise with probability PFULL
 //     and is recorded; otherwise FAST playouts, no noise, not recorded.
+//     Start diversity (env): OPEN=max random pawn plies (6); PRE=share of games that start with 1-2 random walls
+//     already on the board for each side (0.3); HANDI=share where one side starts 1-3 walls short (0.2);
+//     Openings: in games from the normal start, plies < OPLY (12) are searched with OFULL playouts (1600) and
+//     always recorded; ONONE=share of those games with no random plies at all (0.4).
+//     STARTS=record file (arena RECORD lines) + PSTART=share of games that start from a random point of one (0.2).
+//   selfplay rescore NET OUT.bin2 RECORDS FULL SEED
+//     the games in RECORDS (arena RECORD lines: new_seat result moves...), e.g. against Sugiyama's AI: every
+//     position searched by NET (FULL playouts, no noise) and recorded, value target from the real result.
+//   selfplay bookpos NET IN OUT NODES
+//     opening book step: every line of IN (a move list, possibly empty) searched with NODES playouts;
+//     OUT gets "moves<TAB>root value<TAB>move:share,..." (the 6 most visited moves)
+//   selfplay lines NET OUT GAMES SEED NODES PLIES
+//     opening lines for the teacher data: GAMES lines of PLIES moves, each move the most visited of a NODES-playout
+//     search, or (35%) drawn from its visit distribution, one line per game in arena notation
+//   selfplay teach IN OUT SEED
+//     teacher records: IN lines "moves<TAB>value (side to move)<TAB>move:prob,..." -> 243-byte records
+//     (policy = the teacher's move shares, value = its value, aux none)
+//   selfplay mine NET IN OUT.bin2 OUT_STARTS SEED FAST MID DEEP THR
+//     weakness search: positions of the lines in IN (every second ply from ply 4; arena RECORD lines or plain move
+//     lists) searched with FAST and MID playouts; where those disagree (value by THR/2 or another best move) a DEEP
+//     search; where DEEP disagrees with FAST (value by THR or another best move with a clear share) the position is
+//     a blind spot: a record with the deep search's policy and value goes to OUT.bin2, its line to OUT_STARTS
 //   selfplay gate NET_A NET_B GAMES SEED NODES
 //     A against B, seats alternating, prints "RESULT score games".
 //
@@ -13,7 +35,7 @@
 use quoridor_ai::*;
 use std::io::Write;
 
-struct Net { c: i32, b: i32, vh: i32, w: Vec<f32> }
+struct Net { cin: i32, c: i32, b: i32, vh: i32, w: Vec<f32> }
 fn load_net(path: &str) -> Net {
     let s = std::fs::read_to_string(path).expect("net file");
     let num = |key: &str| -> i32 {
@@ -23,10 +45,10 @@ fn load_net(path: &str) -> Net {
     };
     let i = s.find("\"w\"").unwrap(); let a = s[i..].find('[').unwrap() + i + 1; let e = s[a..].find(']').unwrap() + a;
     let w: Vec<f32> = s[a..e].split(',').map(|x| x.trim().parse::<f32>().unwrap()).collect();
-    Net { c: num("c"), b: num("b"), vh: num("vh"), w }
+    Net { cin: if s.contains("\"cin\"") { num("cin") } else { 10 }, c: num("c"), b: num("b"), vh: num("vh"), w }
 }
 fn use_net(n: &Net) {
-    let p = cnn_alloc(n.c, n.b, n.vh);
+    let p = cnn_alloc(n.c, n.b, n.vh, n.cin);
     unsafe { std::ptr::copy_nonoverlapping(n.w.as_ptr(), p, n.w.len()); }
     cnn_use(1);
 }
@@ -44,6 +66,15 @@ impl St {
     fn apply(&mut self, m: i32) {
         if m < 100 { self.p[self.turn] = m; } else { let k = (m - 100) as usize; if k < 64 { self.h[k] = 1; } else { self.v[k - 64] = 1; } self.w[self.turn] -= 1; }
         self.turn = 1 - self.turn;
+    }
+    // wall key (o * 64 + r * 8 + c) can go on the board: no overlap or crossing, nobody cut off
+    fn wall_legal(&self, key: usize) -> bool {
+        let (o, r, c) = (key / 64, (key % 64) / 8, key % 8); let (h, v) = (&self.h, &self.v);
+        let ok = if o == 0 { !(h[r * 8 + c] != 0 || (c > 0 && h[r * 8 + c - 1] != 0) || (c < 7 && h[r * 8 + c + 1] != 0) || v[r * 8 + c] != 0) }
+                 else { !(v[r * 8 + c] != 0 || (r > 0 && v[(r - 1) * 8 + c] != 0) || (r < 7 && v[(r + 1) * 8 + c] != 0) || h[r * 8 + c] != 0) };
+        if !ok { return false; }
+        let mut t = self.clone(); if o == 0 { t.h[r * 8 + c] = 1; } else { t.v[r * 8 + c] = 1; }
+        t.dist(0) < 99 && t.dist(1) < 99
     }
     fn winner(&self) -> Option<usize> { if self.p[0] / 9 == 8 { Some(0) } else if self.p[1] / 9 == 0 { Some(1) } else { None } }
     // shortest path of player q to its goal row (pawns ignored)
@@ -78,6 +109,19 @@ fn pidx(code: i32, pl: usize) -> i16 {
     let key = code - 100; let (o, r, c) = (key >> 6, (key & 63) >> 3, key & 7);
     (o * 64 + (if pl == 1 { 7 - r } else { r }) * 8 + c) as i16
 }
+// arena notation (e2, e5h, c4v; row 1 = player 0's home row) to the engine's move code
+fn code_of(t: &str) -> i32 {
+    let b = t.as_bytes(); let c = (b[0] - b'a') as i32;
+    let last = *b.last().unwrap(); let wall = last == b'h' || last == b'v';
+    let r: i32 = t[1..if wall { t.len() - 1 } else { t.len() }].parse::<i32>().unwrap() - 1;
+    if wall { 100 + if last == b'v' { 64 } else { 0 } + r * 8 + c } else { r * 9 + c }
+}
+fn name_of(m: i32) -> String {
+    const C: &[u8] = b"abcdefghi";
+    if m < 100 { format!("{}{}", C[(m % 9) as usize] as char, m / 9 + 1) }
+    else { let k = m - 100; format!("{}{}{}", C[(k & 7) as usize] as char, ((k & 63) >> 3) + 1, if k >= 64 { 'v' } else { 'h' }) }
+}
+fn env_f(k: &str, d: f64) -> f64 { std::env::var(k).ok().and_then(|x| x.parse().ok()).unwrap_or(d) }
 struct Rng(u64);
 impl Rng { fn f(&mut self) -> f64 { self.0 ^= self.0 << 13; self.0 ^= self.0 >> 7; self.0 ^= self.0 << 17; (self.0 >> 11) as f64 / (1u64 << 53) as f64 } }
 
@@ -95,10 +139,35 @@ fn search(st: &St, nodes: i32, eps: f64, seed: f64) -> (i32, f64, Vec<(i32, i32)
 // the root's legal pawn steps (for random openings)
 fn steps(st: &St) -> Vec<i32> { let (_, _, v) = search(st, 1, 0.0, 0.0); v.into_iter().map(|x| x.0).filter(|&m| m < 100).collect() }
 
+fn tp_of(st: &St) -> Tp {
+    let (mut hw, mut vw) = (0u64, 0u64);
+    for k in 0..64 { if st.h[k] != 0 { hw |= 1 << k; } if st.v[k] != 0 { vw |= 1 << k; } }
+    Tp { hw, vw, p: [st.p[0] as u8, st.p[1] as u8], w: [st.w[0] as i8, st.w[1] as i8], turn: st.turn as u8 }
+}
+/// a forced win for the side to move by the trap search within max_depth plies: (plies, first move code)
+fn find_trap(st: &St, max_depth: u8, limit: u64) -> Option<(u8, i32)> { trap_search(&tp_of(st), max_depth, limit) }
+
 fn main() {
     init();
     let a: Vec<String> = std::env::args().collect();
     let mode = a[1].as_str();
+    // feat IN OUT: the wall-effect planes (256 bytes) of every 135-byte row at the head of IN's records
+    // (record size REC, default 243), for the training script
+    if mode == "feat" {
+        let rec: usize = std::env::var("REC").ok().and_then(|x| x.parse().ok()).unwrap_or(243);
+        let data = std::fs::read(&a[2]).unwrap(); let mut out = Vec::with_capacity(data.len() / rec * 256);
+        for r in data.chunks_exact(rec) { let f: Vec<i8> = r[..135].iter().map(|&b| b as i8).collect(); out.extend_from_slice(&row_wall_gains(&f)); }
+        std::fs::write(&a[3], out).unwrap();
+        return;
+    }
+    // extra IN OUT: the candidate feature planes (row_extra: EXTRA_PLANES x 81 i8) of every row of IN (record size REC)
+    if mode == "extra" {
+        let rec: usize = std::env::var("REC").ok().and_then(|x| x.parse().ok()).unwrap_or(243);
+        let data = std::fs::read(&a[2]).unwrap(); let mut out: Vec<u8> = Vec::with_capacity(data.len() / rec * EXTRA_PLANES * 81);
+        for r in data.chunks_exact(rec) { let f: Vec<i8> = r[..135].iter().map(|&b| b as i8).collect(); out.extend(row_extra(&f, std::env::var("XBC").is_ok()).iter().map(|&x| x as u8)); }
+        std::fs::write(&a[3], out).unwrap();
+        return;
+    }
     if mode == "bench" {
         let net = load_net(&a[2]); use_net(&net);
         let t0 = std::time::Instant::now(); let mut n = 0.0;
@@ -122,7 +191,9 @@ fn main() {
                 if let Some(w) = st.winner() { result = Some(w); break; }
                 if ply < open { let s = steps(&st); let m = s[(rng.f() * s.len() as f64) as usize]; st.apply(m); ply += 1; continue; }
                 use_net(if st.turn == aseat { &na } else { &nb });
-                let (m, q, _) = search(&st, nodes, 0.0, 0.0);
+                // NODES_A: A's playouts when they differ from B's (search-scaling checks)
+                let na_nodes: i32 = std::env::var("NODES_A").ok().and_then(|x| x.parse().ok()).unwrap_or(nodes);
+                let (m, q, _) = search(&st, if st.turn == aseat { na_nodes } else { nodes }, 0.0, 0.0);
                 if m < 0 { result = Some(if q > 0.0 { st.turn } else { 1 - st.turn }); break; }
                 st.apply(m); ply += 1;
             }
@@ -131,12 +202,211 @@ fn main() {
         println!("RESULT {} {}", score, games);
         return;
     }
+    if mode == "bookpos" {
+        let net = load_net(&a[2]); use_net(&net); let nodes: i32 = a[5].parse().unwrap(); let mut out = String::new();
+        for line in std::fs::read_to_string(&a[3]).unwrap().lines() {
+            let mut st = St::new(); for t in line.split_whitespace() { st.apply(code_of(t)); }
+            if st.winner().is_some() { continue; }
+            let (m, q, vis) = search(&st, nodes, 0.0, 0.0);
+            let tot: i32 = vis.iter().map(|x| x.1).sum(); if m < 0 || tot == 0 { continue; }
+            let mut top = vis.clone(); top.sort_by(|x, y| y.1.cmp(&x.1)); top.truncate(6);
+            let l: Vec<String> = top.iter().map(|&(c, n)| format!("{}:{:.3}", name_of(c), n as f64 / tot as f64)).collect();
+            out += &format!("{}\t{:.3}\t{}\n", line.trim(), q, l.join(","));
+        }
+        std::fs::write(&a[4], out).unwrap();
+        return;
+    }
+    if mode == "lines" {
+        let net = load_net(&a[2]); use_net(&net);
+        let (games, seed, nodes, plies): (usize, u64, i32, usize) = (a[4].parse().unwrap(), a[5].parse().unwrap(), a[6].parse().unwrap(), a[7].parse().unwrap());
+        let mut rng = Rng(seed * 2654435761 + 99); let mut out = String::new();
+        for _ in 0..games {
+            let mut st = St::new(); let mut mv: Vec<String> = Vec::new();
+            while mv.len() < plies && st.winner().is_none() {
+                let (m, _, vis) = search(&st, nodes, 0.25, (rng.f() * 1e9) + 1.0);
+                let tot: i32 = vis.iter().map(|x| x.1).sum(); if m < 0 || tot == 0 { break; }
+                // a third of the moves drawn from the visits, the rest the most visited (plausible but varied lines)
+                let mut pick = m;
+                if rng.f() < 0.35 { let mut r = rng.f() * tot as f64; for &(c, n) in vis.iter() { r -= n as f64; if r <= 0.0 { pick = c; break; } } }
+                st.apply(pick); mv.push(name_of(pick));
+            }
+            out += &mv.join(" "); out += "\n";
+        }
+        std::fs::write(&a[3], out).unwrap();
+        return;
+    }
+    // traps IN OUT MAXD LIMIT: in recorded games (arena RECORD lines), positions where the side to move loses the
+    // pure race but the trap search finds a forced win; OUT: line, ply, mover, plies, trap move, played move,
+    // the game's winner (and, with VERIFY=n, the net's n-playout root value there)
+    if mode == "traps" {
+        let (maxd, limit): (u8, u64) = (a[4].parse().unwrap(), a[5].parse().unwrap());
+        let verify: i32 = std::env::var("VERIFY").ok().and_then(|x| x.parse().ok()).unwrap_or(0);
+        if verify > 0 { let net = load_net(&std::env::var("NET").unwrap()); use_net(&net); }
+        let (mut out, mut scanned, mut found, mut missed, mut missed_lost) = (String::new(), 0, 0, 0, 0);
+        for (li, line) in std::fs::read_to_string(&a[2]).unwrap().lines().enumerate() {
+            let tk: Vec<&str> = line.split_whitespace().collect(); if tk.len() < 6 { continue; }
+            let (seat, res): (usize, f64) = (tk[0].parse().unwrap(), tk[1].parse().unwrap());
+            let winner = if res > 0.75 { Some(seat) } else if res < 0.25 { Some(1 - seat) } else { None };
+            let mut st = St::new();
+            for (k, t) in tk[2..].iter().enumerate() {
+                if st.winner().is_some() { break; }
+                let pl = st.turn;
+                if k >= 4 && st.w[pl] > 0 && st.dist(pl) > st.dist(1 - pl) {
+                    scanned += 1;
+                    let t0 = std::time::Instant::now();
+                    if let Some((d, m)) = find_trap(&st, maxd, limit) {
+                        found += 1; let played = code_of(t); let miss = played != m;
+                        if miss { missed += 1; if winner == Some(1 - pl) { missed_lost += 1; } }
+                        let q = if verify > 0 { let mut s2 = st.clone(); s2.apply(m); -search(&s2, verify, 0.0, 0.0).1 } else { f64::NAN };
+                        out += &format!("{} {} {} {} {} {} {} {:.2} {}ms\n", li, k, pl, d, name_of(m), t, match winner { Some(w) => w.to_string(), None => "-".into() }, q, t0.elapsed().as_millis());
+                    }
+                }
+                st.apply(code_of(t));
+            }
+        }
+        std::fs::write(&a[3], out).unwrap();
+        println!("traps: race-losing positions {} forced trap wins {} missed {} (mover then lost {})", scanned, found, missed, missed_lost);
+        return;
+    }
+    // trapcheck NET IN NODES DEPTH LIMIT: per move-list line, the MCTS move and what trap_pick makes of it
+    // parity NET LINES OUT.feat: the engine's value and policy arg-max per move-list line (stdout), the rows to OUT
+    // (train-cnn.py CHECK=OUT prints the Keras side for comparison)
+    if mode == "parity" {
+        let net = load_net(&a[2]); use_net(&net); let mut out = Vec::new();
+        for line in std::fs::read_to_string(&a[3]).unwrap().lines() {
+            let mut st = St::new(); for t in line.split_whitespace() { st.apply(code_of(t)); }
+            st.load(); let v = cnn_debug(); let io = unsafe { std::slice::from_raw_parts(io_ptr(), 243) };
+            let (mut bi, mut bv) = (0, i32::MIN); for i in 0..243 { if io[i] > bv { bv = io[i]; bi = i; } }
+            println!("{:.5} {}", v, bi); for &x in st.row().iter() { out.push(x as u8); }
+        }
+        std::fs::write(&a[4], out).unwrap();
+        return;
+    }
+    if mode == "trapcheck" {
+        let net = load_net(&a[2]); use_net(&net); let (nodes, d, l): (i32, i32, i32) = (a[4].parse().unwrap(), a[5].parse().unwrap(), a[6].parse().unwrap());
+        for line in std::fs::read_to_string(&a[3]).unwrap().lines() {
+            let mut st = St::new(); for t in line.split_whitespace() { st.apply(code_of(t)); }
+            let (m, q, _) = search(&st, nodes, 0.0, 0.0); let t0 = std::time::Instant::now();
+            let tm = trap_pick(m, d, l, 4); let i = trap_info();
+            let nm = |x: i32| if x < 0 { "-".to_string() } else { name_of(x) };
+            println!("{:3} mcts {:5} q {:+.2} trap {:5} kind {} rejected {} {}ms", line.split_whitespace().count(), nm(m), q, nm(tm), i / 100, i % 100, t0.elapsed().as_millis());
+        }
+        return;
+    }
+    if mode == "mine" {
+        let net = load_net(&a[2]); use_net(&net);
+        let seed: i32 = a[6].parse().unwrap(); let (fast, mid, deep): (i32, i32, i32) = (a[7].parse().unwrap(), a[8].parse().unwrap(), a[9].parse().unwrap());
+        let thr: f64 = a[10].parse().unwrap();
+        let (mut buf, mut starts, mut n, mut checked, mut deeps) = (Vec::<u8>::new(), String::new(), 0, 0, 0);
+        let top_of = |vis: &Vec<(i32, i32)>| -> (i32, f64) { let tot: i32 = vis.iter().map(|x| x.1).sum(); let b = vis.iter().max_by_key(|x| x.1).copied().unwrap_or((-1, 0)); (b.0, b.1 as f64 / tot.max(1) as f64) };
+        for (li, line) in std::fs::read_to_string(&a[3]).unwrap().lines().enumerate() {
+            let tk: Vec<&str> = line.split_whitespace().collect();
+            let mv: Vec<&str> = if tk.len() > 1 && tk[0].chars().all(|c| c.is_ascii_digit()) { tk[2..].to_vec() } else { tk.clone() };
+            let mut st = St::new();
+            for (k, t) in mv.iter().enumerate() {
+                if st.winner().is_some() { break; }
+                if k >= 4 && k % 2 == 0 {
+                    checked += 1;
+                    let (mf, qf, vf) = search(&st, fast, 0.0, 0.0);
+                    if mf >= 0 {
+                        let (mm, qm, _) = search(&st, mid, 0.0, 0.0);
+                        if mm >= 0 && ((qm - qf).abs() > thr / 2.0 || top_of(&vf).0 != mm) {
+                            deeps += 1;
+                            let (md, qd, vd) = search(&st, deep, 0.0, 0.0);
+                            let (bd, sd) = top_of(&vd);
+                            if md >= 0 && ((qd - qf).abs() > thr || (bd != top_of(&vf).0 && sd > 0.3)) {
+                                let pl = st.turn; let tot: i32 = vd.iter().map(|x| x.1).sum();
+                                let mut top = vd.clone(); top.sort_by(|x, y| y.1.cmp(&x.1)); top.truncate(16);
+                                for &x in st.row().iter() { buf.push(x as u8); }
+                                for j in 0..16 { let i = if j < top.len() { pidx(top[j].0, pl) } else { -1 }; buf.extend_from_slice(&i.to_le_bytes()); }
+                                for j in 0..16 { let p = if j < top.len() { top[j].1 as f32 / tot as f32 } else { 0.0 }; buf.extend_from_slice(&p.to_le_bytes()); }
+                                let v = qd as f32; buf.extend_from_slice(&(if pl == 0 { v } else { -v }).to_le_bytes());
+                                buf.extend_from_slice(&(seed * 100000 + 70000 + (li as i32 % 30000)).to_le_bytes());
+                                buf.extend_from_slice(&f32::NAN.to_le_bytes()); n += 1;
+                                starts += &format!("0 0.5 {}\n", mv[..k].join(" "));
+                            }
+                        }
+                    }
+                }
+                st.apply(code_of(t));
+            }
+        }
+        std::fs::write(&a[4], buf).unwrap(); std::fs::write(&a[5], starts).unwrap();
+        eprintln!("mine: checked {} deep {} blind spots {}", checked, deeps, n);
+        return;
+    }
+    if mode == "teach" {
+        let seed: i32 = a[4].parse().unwrap(); let mut buf: Vec<u8> = Vec::new(); let mut n = 0;
+        for (li, line) in std::fs::read_to_string(&a[2]).unwrap().lines().enumerate() {
+            let t: Vec<&str> = line.split('\t').collect(); if t.len() < 3 { continue; }
+            let mut st = St::new(); for m in t[0].split_whitespace() { st.apply(code_of(m)); }
+            if st.winner().is_some() { continue; }
+            let v: f32 = t[1].parse().unwrap(); let pl = st.turn;
+            let pol: Vec<(i16, f32)> = t[2].split(',').filter_map(|x| { let (m, p) = x.split_once(':')?; Some((pidx(code_of(m), pl), p.parse::<f32>().ok()?)) }).filter(|x| x.1 >= 0.01).take(16).collect();   // drop the teacher's smoothing dust
+            if pol.is_empty() { continue; }
+            for &x in st.row().iter() { buf.push(x as u8); }
+            for j in 0..16 { let i = if j < pol.len() { pol[j].0 } else { -1 }; buf.extend_from_slice(&i.to_le_bytes()); }
+            for j in 0..16 { let p = if j < pol.len() { pol[j].1 } else { 0.0 }; buf.extend_from_slice(&p.to_le_bytes()); }
+            buf.extend_from_slice(&(if pl == 0 { v } else { -v }).to_le_bytes());
+            buf.extend_from_slice(&(seed * 100000 + 80000 + (li as i32 % 20000)).to_le_bytes());
+            buf.extend_from_slice(&f32::NAN.to_le_bytes()); n += 1;
+        }
+        std::fs::write(&a[3], buf).unwrap(); eprintln!("teacher records {}", n);
+        return;
+    }
+    if mode == "rescore" {
+        let net = load_net(&a[2]); use_net(&net); let out = &a[3];
+        let (full, seed): (i32, u64) = (a[5].parse().unwrap(), a[6].parse().unwrap());
+        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(out).unwrap(); let mut nrec = 0;
+        for (gi, line) in std::fs::read_to_string(&a[4]).unwrap().lines().enumerate() {
+            let tk: Vec<&str> = line.split_whitespace().collect(); if tk.len() < 3 { continue; }
+            let (seat, res): (usize, f64) = (tk[0].parse().unwrap(), tk[1].parse().unwrap());
+            // winner from the new side's result (0.5 = no winner)
+            let win: Option<usize> = if res > 0.75 { Some(seat) } else if res < 0.25 { Some(1 - seat) } else { None };
+            let mut st = St::new(); let mut recs = Vec::new();
+            for t in &tk[2..] {
+                if st.winner().is_some() { break; }
+                let pl = st.turn; let (m, q, vis) = search(&st, full, 0.0, 0.0);
+                let tot: i32 = vis.iter().map(|x| x.1).sum();
+                if m >= 0 && tot > 0 {
+                    let mut top = vis.clone(); top.sort_by(|x, y| y.1.cmp(&x.1)); top.truncate(16);
+                    recs.push((st.row(), top.iter().map(|&(c, n)| (pidx(c, pl), n as f32 / tot as f32)).collect::<Vec<_>>(), q, pl));
+                }
+                st.apply(code_of(t));
+            }
+            let gid = (seed as i32) * 100000 + 90000 + gi as i32;
+            let gap = |q: usize| (st.dist(1 - q) - st.dist(q)).clamp(-20, 20) as f32 / 10.0;
+            let mut buf: Vec<u8> = Vec::new();
+            for (row, pol, q, pl) in recs.iter() {
+                for &x in row.iter() { buf.push(x as u8); }
+                for j in 0..16 { let i = if j < pol.len() { pol[j].0 } else { -1 }; buf.extend_from_slice(&i.to_le_bytes()); }
+                for j in 0..16 { let p = if j < pol.len() { pol[j].1 } else { 0.0 }; buf.extend_from_slice(&p.to_le_bytes()); }
+                let z = match win { None => 0.0, Some(w) if w == *pl => 1.0, Some(_) => -1.0 };
+                let vt = (0.5 * z + 0.5 * q) as f32;
+                buf.extend_from_slice(&(if *pl == 0 { vt } else { -vt }).to_le_bytes());
+                buf.extend_from_slice(&gid.to_le_bytes());
+                let aux = if win.is_some() { gap(*pl) } else { f32::NAN };
+                buf.extend_from_slice(&aux.to_le_bytes());
+            }
+            f.write_all(&buf).unwrap(); nrec += recs.len();
+        }
+        eprintln!("rescored records {}", nrec);
+        return;
+    }
     // gen
     let net = load_net(&a[2]); let out = &a[3];
     let (games, seed, full, fast, pfull): (usize, u64, i32, i32, f64) = (a[4].parse().unwrap(), a[5].parse().unwrap(), a[6].parse().unwrap(), a[7].parse().unwrap(), a[8].parse().unwrap());
     let olds: Vec<Net> = a[9..].iter().map(|p| load_net(p)).collect();
     let league: f64 = std::env::var("LEAGUE").ok().and_then(|x| x.parse().ok()).unwrap_or(0.2);
     let mut rng = Rng(seed * 2654435761 + 12345);
+    let (open_max, pre, handi, pstart) = (env_f("OPEN", 6.0) as usize, env_f("PRE", 0.3), env_f("HANDI", 0.2), env_f("PSTART", 0.2));
+    let (oply, ofull, onone) = (env_f("OPLY", 12.0) as usize, env_f("OFULL", 1600.0) as i32, env_f("ONONE", 0.4));
+    // TRAP=depth: the trap search as a teacher (lib.rs trap_pick, TRAPN nodes a check): a forced trap win is played
+    // and recorded as the policy target; a move the opponent has a forced trap against is skipped and dropped
+    let (trapd, trapn) = (env_f("TRAP", 0.0) as i32, env_f("TRAPN", 4000.0) as i32);
+    let (mut ntrap_a, mut ntrap_d) = (0usize, 0usize);
+    let starts: Vec<Vec<i32>> = std::env::var("STARTS").ok().and_then(|p| std::fs::read_to_string(p).ok()).map(|s| s.lines()
+        .map(|l| l.split_whitespace().skip(2).map(code_of).collect::<Vec<i32>>()).filter(|v| v.len() >= 12).collect()).unwrap_or_default();
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(out).unwrap();
     let (mut nrec, mut nply) = (0usize, 0usize);
     for g in 0..games {
@@ -144,7 +414,25 @@ fn main() {
         // a share of the games: one seat is an older net (its moves are not recorded)
         let old = if !olds.is_empty() && rng.f() < league { Some(((rng.f() * olds.len() as f64) as usize, if rng.f() < 0.5 { 0 } else { 1 })) } else { None };
         let mut st = St::new(); let mut ply = 0;
-        let open = (rng.f() * 3.0) as usize;
+        let mut open = (rng.f() * (open_max + 1) as f64) as usize; let mut normal = true;
+        if !starts.is_empty() && rng.f() < pstart {
+            // a random point (ply 4 .. len - 8, at most 40) of a recorded game
+            let g = &starts[(rng.f() * starts.len() as f64) as usize]; let hi = (g.len() - 8).min(40).max(4);
+            let k = 4 + (rng.f() * (hi - 4 + 1) as f64) as usize;
+            for &m in &g[..k] { st.apply(m); } ply = k; open = 0; normal = false;
+        } else {
+            if rng.f() < pre {
+                normal = false;
+                // 1-2 random walls of each side already on the board (taken from their hands)
+                for side in 0..2 { for _ in 0..(1 + (rng.f() * 2.0) as usize) {
+                    for _ in 0..50 { let k = (rng.f() * 128.0) as usize;
+                        if st.wall_legal(k) { if k < 64 { st.h[k] = 1; } else { st.v[k - 64] = 1; } st.w[side] -= 1; break; } }
+                } }
+            }
+            if rng.f() < handi { let s = (rng.f() * 2.0) as usize; st.w[s] -= 1 + (rng.f() * 3.0) as i32; normal = false; }
+            if normal && rng.f() < onone { open = 0; }
+        }
+        let open = open + ply;
         let tp = if rng.f() < 0.4 { 30 } else { 16 };
         let mut recs: Vec<([i8; 135], Vec<(i16, f32)>, f64, usize)> = Vec::new();
         let mut result: Option<usize> = None;
@@ -156,15 +444,23 @@ fn main() {
             let by_old = matches!(old, Some((_, seat)) if seat == pl);
             let want = if by_old { old.map(|o| o.0) } else { None };
             if want != cur_old { match want { Some(i) => use_net(&olds[i]), None => use_net(&net) } cur_old = want; }
-            let is_full = by_old || rng.f() < pfull;
-            let (m, q, vis) = if is_full { search(&st, full, if by_old { 0.0 } else { 0.25 }, (rng.f() * 1e9) as f64 + 1.0) } else { search(&st, fast, 0.0, 0.0) };
+            let deep = normal && ply < oply && !by_old;
+            let is_full = by_old || deep || rng.f() < pfull;
+            let (m, q, vis) = if is_full { search(&st, if deep { ofull } else { full }, if by_old { 0.0 } else { 0.25 }, (rng.f() * 1e9) as f64 + 1.0) } else { search(&st, fast, 0.0, 0.0) };
             if m < 0 { result = Some(if q > 0.0 { pl } else { 1 - pl }); break; }
             let tot: i32 = vis.iter().map(|x| x.1).sum();
+            let (mut tm, mut tk, mut trej) = (m, 0, 0);
+            if trapd > 0 && !by_old { tm = trap_pick(m, trapd, trapn, 4); let i = trap_info(); tk = i / 100; trej = (i % 100) as usize; }
+            if tk == 1 { ntrap_a += 1; } else if tk == 2 { ntrap_d += 1; }
             if is_full && !by_old && tot > 0 {
-                let mut top = vis.clone(); top.sort_by(|x, y| y.1.cmp(&x.1)); top.truncate(16);
-                recs.push((st.row(), top.iter().map(|&(c, n)| (pidx(c, pl), n as f32 / tot as f32)).collect(), q, pl));
+                let mut top = vis.clone(); top.sort_by(|x, y| y.1.cmp(&x.1));
+                let pol: Vec<(i16, f32)> = if tk == 1 { vec![(pidx(tm, pl), 1.0)] } else {
+                    if tk == 2 { top.drain(..trej.min(top.len().saturating_sub(1))); }
+                    top.truncate(16); let t2: i32 = top.iter().map(|x| x.1).sum::<i32>().max(1);
+                    top.iter().map(|&(c, n)| (pidx(c, pl), n as f32 / t2 as f32)).collect() };
+                recs.push((st.row(), pol, q, pl));
             }
-            let mut mv = m;
+            let mut mv = tm;
             if ply < tp + open && tot > 0 {
                 let mut r = rng.f() * tot as f64;
                 for &(c, n) in vis.iter() { r -= n as f64; if r <= 0.0 { mv = c; break; } }
@@ -187,5 +483,5 @@ fn main() {
         f.write_all(&buf).unwrap();
         nrec += recs.len(); nply += ply;
     }
-    eprintln!("done games {} records {} avg plies {:.1}", games, nrec, nply as f64 / games.max(1) as f64);
+    eprintln!("done games {} records {} avg plies {:.1} trap attack {} defence {}", games, nrec, nply as f64 / games.max(1) as f64, ntrap_a, ntrap_d);
 }

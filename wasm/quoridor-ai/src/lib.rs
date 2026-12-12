@@ -1459,7 +1459,7 @@ impl Eng {
         let mut it = 0u32;
         while m.t[0].nc > 0 && it < max_nodes {
             it += 1;
-            if (it & 15) == 0 && unsafe { now() } > self.deadline { break; }
+            if (it & 15) == 0 && it >= unsafe { MCTS_MIN } && unsafe { now() } > self.deadline { break; }
             if m.t.len() > 12_000_000 { break; }
             path.clear();
             let mut ni = 0usize;
@@ -1515,11 +1515,13 @@ impl Eng {
 // Layout of w (f32): conv0 [9][CIN][C] + [C]; per block 2 x ([9][C][C] + [C]); policy 1x1 [C][3] + [3]
 // (logits per cell: H wall at (r, c), V wall at (r, c), step to (r, c)); value 1x1 [C][2] + [2];
 // dense [162][VH] + [VH]; out [VH] + [1] (tanh).
-const CIN: usize = 10;
-struct Cnn { c: usize, b: usize, vh: usize, w: Vec<f32>, on: bool, x: Vec<f32>, a: Vec<f32>, t: Vec<f32>, u: Vec<f32>, lg: [f32; 243] }
+const CIN: usize = 10;     // planes of the first nets; cin 14 adds the four wall-effect planes below
+const CIN_MAX: usize = 22;   // 14: + wall effects; 22: + path shape and wall race (bc_planes)
+const CIN_WG: usize = 14;
+struct Cnn { cin: usize, c: usize, b: usize, vh: usize, w: Vec<f32>, on: bool, x: Vec<f32>, a: Vec<f32>, t: Vec<f32>, u: Vec<f32>, lg: [f32; 243] }
 static mut CNN: Option<Cnn> = None;
 fn cnn() -> &'static mut Option<Cnn> { unsafe { &mut *core::ptr::addr_of_mut!(CNN) } }
-fn cnn_len(c: usize, b: usize, vh: usize) -> usize { 9 * CIN * c + c + b * 2 * (9 * c * c + c) + c * 3 + 3 + c * 2 + 2 + 162 * vh + vh + vh + 1 }
+fn cnn_len(cin: usize, c: usize, b: usize, vh: usize) -> usize { 9 * cin * c + c + b * 2 * (9 * c * c + c) + c * 3 + 3 + c * 2 + 2 + 162 * vh + vh + vh + 1 }
 fn cnn_on() -> bool { cnn().as_ref().map(|n| n.on).unwrap_or(false) }
 // 3x3 convolution with ReLU on 11x11 zero-padded maps, [pixel][channel]; res: residual added before the ReLU.
 // K = cout / 4 SIMD lanes kept in registers per output pixel.
@@ -1681,10 +1683,10 @@ fn conv3(inp: &[f32], cin: usize, out: &mut [f32], cout: usize, w: &[f32], bias:
 }
 impl Eng {
     // input planes of the current position for the side to move (x: 121 * CIN, zeroed here)
-    fn cnn_planes(&self, x: &mut [f32]) {
+    fn cnn_planes(&self, x: &mut [f32], cin: usize) {
         for v in x.iter_mut() { *v = 0.0; }
         let pl = self.turn; let op = 1 - pl; let fl = pl == 1;
-        let px = |y: usize, xx: usize| ((y + 1) * 11 + xx + 1) * CIN;
+        let px = |y: usize, xx: usize| ((y + 1) * 11 + xx + 1) * cin;
         let mut hb = [false; 81]; let mut vb = [false; 81];
         for k in 0..64 {
             let (r, c) = (k / 8, k % 8); let rr = if fl { 7 - r } else { r };
@@ -1710,16 +1712,32 @@ impl Eng {
         }
         let (wm, wo) = (self.w[pl] as f32 / 10.0, self.w[op] as f32 / 10.0);
         for i in 0..81 { let o = px(i / 9, i % 9); x[o + 8] = wm; x[o + 9] = wo; }
+        if cin >= CIN_WG {
+            // wall-effect planes, at each wall's centre like planes 4/5: how much a wall placed there would
+            // lengthen the opponent's shortest path (10: H, 11: V) and mine (12: H, 13: V), / 8; 0 where it cannot go
+            let mut hw = [false; 64]; let mut vw = [false; 64];
+            for k in 0..64 { let (r, c) = (k / 8, k % 8); let rr = if fl { 7 - r } else { r }; hw[rr * 8 + c] = self.h[k] != 0; vw[rr * 8 + c] = self.v[k] != 0; }
+            let g = wall_gains(&hb, &vb, &hw, &vw, mr * 9 + mc, or * 9 + oc);
+            for k in 0..64 {
+                let (r, c) = (k / 8, k % 8); let o = px(r, c);
+                x[o + 10] = g[1][k] as f32 / 8.0; x[o + 11] = g[1][64 + k] as f32 / 8.0;
+                x[o + 12] = g[0][k] as f32 / 8.0; x[o + 13] = g[0][64 + k] as f32 / 8.0;
+            }
+            if cin >= CIN_MAX {
+                let bc = bc_planes(&hb, &vb, &g, mr * 9 + mc, or * 9 + oc, self.w[pl] > 0, self.w[op] > 0);
+                for j in 0..8 { for i in 0..81 { x[px(i / 9, i % 9) + 14 + j] = bc[j * 81 + i] as f32 / 8.0; } }
+            }
+        }
     }
     // value (tanh, side to move) of the current position; the 243 policy logits go to the net's lg
     fn cnn_eval(&mut self) -> f32 {
         let n = cnn().as_mut().unwrap();
-        let (c, b, vh) = (n.c, n.b, n.vh);
+        let (cin, c, b, vh) = (n.cin, n.c, n.b, n.vh);
         let mut x = std::mem::take(&mut n.x); let mut a = std::mem::take(&mut n.a);
         let mut t = std::mem::take(&mut n.t); let mut u = std::mem::take(&mut n.u);
-        self.cnn_planes(&mut x);
+        self.cnn_planes(&mut x, cin);
         let w = &n.w; let mut o = 0;
-        conv3(&x, CIN, &mut a, c, &w[o..o + 9 * CIN * c], &w[o + 9 * CIN * c..o + 9 * CIN * c + c], None); o += 9 * CIN * c + c;
+        conv3(&x, cin, &mut a, c, &w[o..o + 9 * cin * c], &w[o + 9 * cin * c..o + 9 * cin * c + c], None); o += 9 * cin * c + c;
         for _ in 0..b {
             conv3(&a, c, &mut t, c, &w[o..o + 9 * c * c], &w[o + 9 * c * c..o + 9 * c * c + c], None); o += 9 * c * c + c;
             conv3(&t, c, &mut u, c, &w[o..o + 9 * c * c], &w[o + 9 * c * c..o + 9 * c * c + c], Some(&a)); o += 9 * c * c + c;
@@ -1743,6 +1761,328 @@ impl Eng {
         n.x = x; n.a = a; n.t = t; n.u = u;
         z.tanh()
     }
+}
+// BFS over the 9x9 cells from the given sources; hb[i]: the edge below cell i is walled, vb[i]: the edge right of it
+fn bfs81(hb: &[bool; 81], vb: &[bool; 81], src: &[usize]) -> [u8; 81] {
+    let mut d = [99u8; 81]; let mut q = [0u8; 81]; let (mut h, mut t) = (0, 0);
+    for &s in src { d[s] = 0; q[t] = s as u8; t += 1; }
+    while h < t {
+        let i = q[h] as usize; h += 1; let (r, c) = (i / 9, i % 9); let nd = d[i] + 1;
+        let mut go = |j: usize| { if d[j] == 99 { d[j] = nd; q[t] = j as u8; t += 1; } };
+        if r < 8 && !hb[i] { go(i + 9); }
+        if r > 0 && !hb[i - 9] { go(i - 9); }
+        if c < 8 && !vb[i] { go(i + 1); }
+        if c > 0 && !vb[i - 1] { go(i - 1); }
+    }
+    d
+}
+/// Wall effects in the mover's frame (mover at `me` heads for row 8, the opponent at `op` for row 0; pawns and
+/// jumps ignored): [player][o * 64 + r * 8 + c] = how many steps a wall there adds to that player's shortest path
+/// (0 = me, 1 = opponent). 0 for a wall that overlaps or crosses one on the board, or cuts someone off.
+/// Only walls that block an edge of some shortest path are re-measured; the rest add nothing.
+fn wall_gains(hb: &[bool; 81], vb: &[bool; 81], hw: &[bool; 64], vw: &[bool; 64], me: usize, op: usize) -> [[u8; 128]; 2] {
+    let mut out = [[0u8; 128]; 2]; let mut bad = [false; 128];
+    let goals = [[72usize, 73, 74, 75, 76, 77, 78, 79, 80], [0, 1, 2, 3, 4, 5, 6, 7, 8]];
+    let wall_ok = |o: usize, r: usize, c: usize| -> bool {
+        if o == 0 { !(hw[r * 8 + c] || (c > 0 && hw[r * 8 + c - 1]) || (c < 7 && hw[r * 8 + c + 1]) || vw[r * 8 + c]) }
+        else { !(vw[r * 8 + c] || (r > 0 && vw[(r - 1) * 8 + c]) || (r < 7 && vw[(r + 1) * 8 + c]) || hw[r * 8 + c]) }
+    };
+    for p in 0..2 {
+        let s = if p == 0 { me } else { op };
+        let dg = bfs81(hb, vb, &goals[p]); let df = bfs81(hb, vb, &[s]); let dd = dg[s];
+        if dd == 99 { continue; }
+        // a step a -> b lies on a shortest path
+        let tight = |a: usize, b: usize| df[a] as u16 + 1 + dg[b] as u16 == dd as u16 || df[b] as u16 + 1 + dg[a] as u16 == dd as u16;
+        for k in 0..128 {
+            let (o, r, c) = (k / 64, (k % 64) / 8, k % 8);
+            if !wall_ok(o, r, c) { bad[k] = true; continue; }
+            let i = r * 9 + c;
+            let hit = if o == 0 { tight(i, i + 9) || tight(i + 1, i + 10) } else { tight(i, i + 1) || tight(i + 9, i + 10) };
+            if !hit { continue; }
+            let (mut h2, mut v2) = (*hb, *vb);
+            if o == 0 { h2[i] = true; h2[i + 1] = true; } else { v2[i] = true; v2[i + 9] = true; }
+            let nd = bfs81(&h2, &v2, &goals[p])[s];
+            if nd == 99 { bad[k] = true; } else { out[p][k] = (nd - dd).min(16); }
+        }
+    }
+    for k in 0..128 { if bad[k] { out[0][k] = 0; out[1][k] = 0; } }
+    out
+}
+/// planes 14..21 (values x 8, mover's frame; = row_extra planes 6..13): B path shape: 0/1 me: cell on a shortest
+/// path (8), 8 / (cells at that distance on shortest paths); 2/3 the same for the opponent. C wall race: 4/5 best
+/// single-wall gain against the opponent / me, 6 distance gap (opponent - me), 7 the gap after each side with walls
+/// spends its best single wall. g: wall_gains of the position (me = 0, opponent = 1)
+fn bc_planes(hb: &[bool; 81], vb: &[bool; 81], g: &[[u8; 128]; 2], me: usize, op: usize, wm: bool, wo: bool) -> [i8; 8 * 81] {
+    let mut out = [0i8; 8 * 81]; let mut d0 = [0i32; 2];
+    for (p, s) in [(0usize, me), (1, op)] {
+        let dg = bfs81(hb, vb, &GOALS[p]); let df = bfs81(hb, vb, &[s]); let dd = dg[s]; d0[p] = dd as i32;
+        if dd < 99 {
+            let mut width = [0i32; 99];
+            for i in 0..81 { if df[i] as u16 + dg[i] as u16 == dd as u16 { width[df[i] as usize] += 1; } }
+            for i in 0..81 { if df[i] as u16 + dg[i] as u16 == dd as u16 { out[p * 162 + i] = 8; out[p * 162 + 81 + i] = (8 / width[df[i] as usize].max(1)) as i8; } }
+        }
+    }
+    let best = |p: usize| g[p].iter().map(|&x| x as i32).max().unwrap_or(0).min(16);
+    let (b1, b0) = (best(1), best(0));
+    let vals = [b1, b0, (d0[1] - d0[0]).clamp(-16, 16), ((d0[1] + if wm { b1 } else { 0 }) - (d0[0] + if wo { b0 } else { 0 })).clamp(-16, 16)];
+    for (j, v) in vals.iter().enumerate() { for i in 0..81 { out[(4 + j) * 81 + i] = *v as i8; } }
+    out
+}
+// ---- trap search: threat-space search over walls ----
+// "Can the attacker force a win?" on an abstract board (pawns never block each other, no jumps): the attacker
+// plays walls that lengthen the defender's shortest path (KA best) or steps along its own; the defender steps along
+// its own path, plays walls that lengthen the attacker's path (KD best) or spoils the attacker's best walls (a wall
+// that overlaps or crosses one of them). With no walls left on either side the race is exact.
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+pub struct Tp { pub hw: u64, pub vw: u64, pub p: [u8; 2], pub w: [i8; 2], pub turn: u8 }
+const TKA: usize = 6; const TKD: usize = 5;
+impl Tp {
+    fn hb(&self, r: usize, c: usize) -> bool { r < 8 && ((c < 8 && self.hw >> (r * 8 + c) & 1 != 0) || (c > 0 && self.hw >> (r * 8 + c - 1) & 1 != 0)) }
+    fn vb(&self, r: usize, c: usize) -> bool { c < 8 && ((r < 8 && self.vw >> (r * 8 + c) & 1 != 0) || (r > 0 && self.vw >> ((r - 1) * 8 + c) & 1 != 0)) }
+    fn bfs(&self, src: &[usize]) -> [u8; 81] {
+        let mut d = [99u8; 81]; let mut q = [0u8; 81]; let (mut h, mut t) = (0, 0);
+        for &x in src { d[x] = 0; q[t] = x as u8; t += 1; }
+        while h < t {
+            let i = q[h] as usize; h += 1; let (r, c) = (i / 9, i % 9); let nd = d[i] + 1;
+            let mut go = |j: usize| { if d[j] == 99 { d[j] = nd; q[t] = j as u8; t += 1; } };
+            if r < 8 && !self.hb(r, c) { go(i + 9); }
+            if r > 0 && !self.hb(r - 1, c) { go(i - 9); }
+            if c < 8 && !self.vb(r, c) { go(i + 1); }
+            if c > 0 && !self.vb(r, c - 1) { go(i - 1); }
+        }
+        d
+    }
+    fn dg(&self, q: usize) -> [u8; 81] { if q == 0 { self.bfs(&[72, 73, 74, 75, 76, 77, 78, 79, 80]) } else { self.bfs(&[0, 1, 2, 3, 4, 5, 6, 7, 8]) } }
+    fn ok(&self, k: usize) -> bool {
+        let (o, r, c) = (k / 64, (k % 64) / 8, k % 8); let b = |m: u64, j: usize| m >> j & 1 != 0;
+        if o == 0 { !(b(self.hw, r * 8 + c) || (c > 0 && b(self.hw, r * 8 + c - 1)) || (c < 7 && b(self.hw, r * 8 + c + 1)) || b(self.vw, r * 8 + c)) }
+        else { !(b(self.vw, r * 8 + c) || (r > 0 && b(self.vw, (r - 1) * 8 + c)) || (r < 7 && b(self.vw, (r + 1) * 8 + c)) || b(self.hw, r * 8 + c)) }
+    }
+    fn put(&self, k: usize) -> Tp { let mut t = *self; if k < 64 { t.hw |= 1 << k; } else { t.vw |= 1 << (k - 64); } t.w[t.turn as usize] -= 1; t.turn ^= 1; t }
+    fn step(&self, to: usize) -> Tp { let mut t = *self; t.p[t.turn as usize] = to as u8; t.turn ^= 1; t }
+    // legal walls lengthening player q's shortest path, by gain (largest first): (gain, key, child)
+    fn hits(&self, q: usize) -> Vec<(i32, usize, Tp)> {
+        let s = self.p[q] as usize; let dg = self.dg(q); let df = self.bfs(&[s]); let dd = dg[s];
+        let tight = |a: usize, b: usize| df[a] as u16 + 1 + dg[b] as u16 == dd as u16 || df[b] as u16 + 1 + dg[a] as u16 == dd as u16;
+        let mut v = Vec::new(); if dd >= 99 { return v; }
+        for k in 0..128 {
+            let (o, r, c) = (k / 64, (k % 64) / 8, k % 8); let i = r * 9 + c;
+            let hit = if o == 0 { tight(i, i + 9) || tight(i + 1, i + 10) } else { tight(i, i + 1) || tight(i + 9, i + 10) };
+            if !hit || !self.ok(k) { continue; }
+            let t = self.put(k); let a = t.dg(0)[t.p[0] as usize]; let b = t.dg(1)[t.p[1] as usize];
+            if a >= 99 || b >= 99 { continue; }
+            let g = (if q == 0 { a } else { b }) as i32 - dd as i32;
+            if g >= 1 { v.push((g, k, t)); }
+        }
+        v.sort_by(|x, y| y.0.cmp(&x.0)); v
+    }
+    // steps of the side to move along its shortest path (at most 2; the other pawn's cell skipped)
+    fn steps(&self) -> Vec<(usize, Tp)> {
+        let q = self.turn as usize; let s = self.p[q] as usize; let dg = self.dg(q); let (r, c) = (s / 9, s % 9); let mut v = Vec::new();
+        let mut try_ = |j: usize, open: bool| { if open && dg[j] < dg[s] && j != self.p[1 - q] as usize && v.len() < 2 { v.push((j, self.step(j))); } };
+        if r < 8 { try_(s + 9, !self.hb(r, c)); } if r > 0 { try_(s - 9, !self.hb(r - 1, c)); }
+        if c < 8 { try_(s + 1, !self.vb(r, c)); } if c > 0 { try_(s - 1, !self.vb(r, c - 1)); }
+        v
+    }
+    fn at_goal(&self, q: usize) -> bool { let r = self.p[q] / 9; if q == 0 { r == 8 } else { r == 0 } }
+}
+struct Tss { tt: std::collections::HashMap<(Tp, u8), (u8, bool)>, nodes: u64, limit: u64 }
+impl Tss {
+    fn win(&mut self, t: &Tp, atk: usize, depth: u8) -> bool {
+        let def = 1 - atk;
+        if t.at_goal(atk) { return true; } if t.at_goal(def) { return false; }
+        if t.w[0] <= 0 && t.w[1] <= 0 {
+            let (da, dd) = (t.dg(atk)[t.p[atk] as usize], t.dg(def)[t.p[def] as usize]);
+            return if t.turn as usize == atk { da <= dd } else { da < dd };
+        }
+        if depth == 0 || self.nodes >= self.limit { return false; }
+        if let Some(&(d, r)) = self.tt.get(&(*t, atk as u8)) { if (r && d <= depth) || (!r && d >= depth) { return r; } }
+        self.nodes += 1;
+        let res = if t.turn as usize == atk {
+            let mut kids: Vec<Tp> = Vec::new();
+            if t.w[atk] > 0 { kids.extend(t.hits(def).into_iter().take(TKA).map(|x| x.2)); }
+            kids.extend(t.steps().into_iter().map(|x| x.1));
+            kids.iter().any(|k| self.win(k, atk, depth - 1))
+        } else {
+            let mut kids: Vec<Tp> = t.steps().into_iter().map(|x| x.1).collect();
+            if t.w[def] > 0 {
+                kids.extend(t.hits(atk).into_iter().take(TKD).map(|x| x.2));
+                // spoilers: walls overlapping or crossing the attacker's three best walls
+                let mut a2 = *t; a2.turn = atk as u8;
+                for (_, k, _) in a2.hits(def).into_iter().take(3) {
+                    let (o, r, c) = (k / 64, (k % 64) / 8, k % 8);
+                    let mut sp = vec![(1 - o) * 64 + r * 8 + c];
+                    if o == 0 { if c > 0 { sp.push(k - 1); } if c < 7 { sp.push(k + 1); } } else { if r > 0 { sp.push(k - 8); } if r < 7 { sp.push(k + 8); } }
+                    for j in sp { if t.ok(j) { let ch = t.put(j); if ch.dg(0)[ch.p[0] as usize] < 99 && ch.dg(1)[ch.p[1] as usize] < 99 { kids.push(ch); } } }
+                }
+            }
+            !kids.is_empty() && kids.iter().all(|k| self.win(k, atk, depth - 1))
+        };
+        if self.nodes < self.limit { self.tt.insert((*t, atk as u8), (depth, res)); }
+        res
+    }
+}
+/// a forced win for the side to move by the trap search within max_depth plies (odd, iterative deepening):
+/// (plies, first move code: cell for a step, 100 + key for a wall)
+pub fn trap_search(t: &Tp, max_depth: u8, limit: u64) -> Option<(u8, i32)> {
+    let t = *t; let atk = t.turn as usize; let mut ts = Tss { tt: HashMap::new(), nodes: 0, limit };
+    let mut d = 1;
+    while d <= max_depth {
+        let mut first: Vec<(i32, Tp)> = Vec::new();
+        if t.w[atk] > 0 { first.extend(t.hits(1 - atk).into_iter().take(TKA).map(|x| (100 + x.1 as i32, x.2))); }
+        first.extend(t.steps().into_iter().map(|x| (x.0 as i32, x.1)));
+        for (m, ch) in first { if ts.win(&ch, atk, d - 1) { return Some((d, m)); } }
+        if ts.nodes >= limit { return None; }
+        d += 2;
+    }
+    None
+}
+static mut TRAP_INFO: (i32, i32) = (0, 0);   // (kind: 0 none, 1 attack, 2 defence; candidates rejected)
+impl Eng {
+    fn tp(&self) -> Tp {
+        let (mut hw, mut vw) = (0u64, 0u64);
+        for k in 0..64 { if self.h[k] != 0 { hw |= 1 << k; } if self.v[k] != 0 { vw |= 1 << k; } }
+        Tp { hw, vw, p: [self.p[0] as u8, self.p[1] as u8], w: [self.w[0] as i8, self.w[1] as i8], turn: self.turn as u8 }
+    }
+}
+/// After mcts_run (root position still set): the trap search's say on the move. Attack: a forced trap win for
+/// the side to move is played. Defence: of the root's k most visited moves (best first), the first after which
+/// the opponent has no forced trap win; best stays when all of them lose to one. trap_info() tells what happened.
+#[no_mangle]
+pub extern "C" fn trap_pick(best: i32, depth: i32, limit: i32, k: i32) -> i32 {
+    let t = eng().tp(); let me = t.turn as usize; let (d, l) = (depth.clamp(1, 31) as u8, limit.max(1) as u64);
+    unsafe { TRAP_INFO = (0, 0); }
+    if t.w[me] > 0 { if let Some((_, m)) = trap_search(&t, d, l) { unsafe { TRAP_INFO = (1, 0); } return m; } }
+    if t.w[1 - me] <= 0 || best < 0 { return best; }
+    let mut cand: Vec<(u32, i32)> = unsafe { MT.as_ref() }.map(|m| { let r = m.t[0]; (r.first as usize..(r.first + r.nc as u32) as usize).map(|i| (m.t[i].n, m.t[i].mv as i32)).collect() }).unwrap_or_default();
+    cand.sort_by(|a, b| b.0.cmp(&a.0)); cand.truncate(k.max(1) as usize);
+    if cand.first().map(|c| c.1) != Some(best) { cand.insert(0, (0, best)); }
+    for (j, &(_, mv)) in cand.iter().enumerate() {
+        let t2 = if mv < 100 { t.step(mv as usize) } else { t.put((mv - 100) as usize) };
+        if t2.at_goal(me) || trap_search(&t2, d, l).is_none() { if j > 0 { unsafe { TRAP_INFO = (2, j as i32); } } return mv; }
+    }
+    best
+}
+#[no_mangle]
+pub extern "C" fn trap_info() -> i32 { unsafe { TRAP_INFO.0 * 100 + TRAP_INFO.1 } }
+// ---- candidate features (offline experiment): row_extra ----
+#[derive(Clone, Copy)]
+struct Bd { hb: [bool; 81], vb: [bool; 81], hw: [bool; 64], vw: [bool; 64] }
+const GOALS: [[usize; 9]; 2] = [[72, 73, 74, 75, 76, 77, 78, 79, 80], [0, 1, 2, 3, 4, 5, 6, 7, 8]];
+impl Bd {
+    fn ok(&self, k: usize) -> bool {
+        let (o, r, c) = (k / 64, (k % 64) / 8, k % 8); let (hw, vw) = (&self.hw, &self.vw);
+        if o == 0 { !(hw[r * 8 + c] || (c > 0 && hw[r * 8 + c - 1]) || (c < 7 && hw[r * 8 + c + 1]) || vw[r * 8 + c]) }
+        else { !(vw[r * 8 + c] || (r > 0 && vw[(r - 1) * 8 + c]) || (r < 7 && vw[(r + 1) * 8 + c]) || hw[r * 8 + c]) }
+    }
+    fn put(&self, k: usize) -> Bd {
+        let mut b = *self; let (o, r, c) = (k / 64, (k % 64) / 8, k % 8); let i = r * 9 + c;
+        if o == 0 { b.hw[r * 8 + c] = true; b.hb[i] = true; b.hb[i + 1] = true; } else { b.vw[r * 8 + c] = true; b.vb[i] = true; b.vb[i + 9] = true; }
+        b
+    }
+    fn d(&self, p: usize, s: usize) -> u8 { bfs81(&self.hb, &self.vb, &GOALS[p])[s] }
+    // walls that block an edge of some shortest path of player p (from s); with the path data
+    fn hits(&self, p: usize, s: usize) -> (Vec<usize>, [u8; 81], [u8; 81], u8) {
+        let dg = bfs81(&self.hb, &self.vb, &GOALS[p]); let df = bfs81(&self.hb, &self.vb, &[s]); let dd = dg[s];
+        let tight = |a: usize, b: usize| df[a] as u16 + 1 + dg[b] as u16 == dd as u16 || df[b] as u16 + 1 + dg[a] as u16 == dd as u16;
+        let mut v = Vec::new();
+        if dd < 99 { for k in 0..128 {
+            let (o, r, c) = (k / 64, (k % 64) / 8, k % 8); let i = r * 9 + c;
+            let hit = if o == 0 { tight(i, i + 9) || tight(i + 1, i + 10) } else { tight(i, i + 1) || tight(i + 9, i + 10) };
+            if hit && self.ok(k) { v.push(k); }
+        } }
+        (v, df, dg, dd)
+    }
+}
+/// candidate feature planes of a 135-byte row (mover's frame), 14 x 81 i8 (value x 8 = the plane value x 8):
+/// A combo traps (two walls in a row, legal for both and nobody cut off): 0/1 best gain against the opponent
+///   of a pair containing that H/V wall slot, 2/3 against me, 4/5 the best pair gain against opponent / me (whole board)
+/// B path shape: 6/7 me: cell on a shortest path (8), 8 / (number of such cells at that distance); 8/9 same for the opponent
+/// C wall race: 10/11 best single-wall gain against opponent / me (whole board), 12 distance gap (opponent - me),
+///   13 the gap after each side spends its best single wall (if it has walls)
+/// D deep traps: 14 against the opponent with up to min(my walls, 4) walls, 15 against me with up to
+///   min(opponent's walls, 4): beam search (3 boards a level) over walls on the current shortest paths
+pub const EXTRA_PLANES: usize = 16;
+pub fn row_extra(f: &[i8], bc_only: bool) -> Vec<i8> {
+    let mut b = Bd { hb: [false; 81], vb: [false; 81], hw: [false; 64], vw: [false; 64] };
+    for k in 0..64 {
+        let (r, c) = (k / 8, k % 8);
+        if f[7 + k] != 0 { b.hw[k] = true; b.hb[r * 9 + c] = true; b.hb[r * 9 + c + 1] = true; }
+        if f[71 + k] != 0 { b.vw[k] = true; b.vb[r * 9 + c] = true; b.vb[(r + 1) * 9 + c] = true; }
+    }
+    let src = [f[1] as u8 as usize, f[2] as u8 as usize];   // [me, opponent]
+    let mut out = vec![0i8; EXTRA_PLANES * 81];
+    let g = wall_gains(&b.hb, &b.vb, &b.hw, &b.vw, src[0], src[1]);
+    let bc = bc_planes(&b.hb, &b.vb, &g, src[0], src[1], f[3] > 0, f[4] > 0);
+    if bc_only { out[6 * 81..14 * 81].copy_from_slice(&bc); return out; }
+    let set = |out: &mut Vec<i8>, pl: usize, i: usize, v: i32| out[pl * 81 + i] = v.clamp(-127, 127) as i8;
+    let alive = |bd: &Bd| bd.d(0, src[0]) < 99 && bd.d(1, src[1]) < 99;
+    let mut best1 = [0i32; 2]; let mut best2 = [0i32; 2]; let d0 = [b.d(0, src[0]) as i32, b.d(1, src[1]) as i32];
+    for p in 0..2 {
+        // planes of the walls against player p: p = 1 (opponent) -> 0/1, p = 0 (me) -> 2/3
+        let base = if p == 1 { 0 } else { 2 };
+        let mut slot = [0i32; 128];
+        let (c1, df, dg, dd) = b.hits(p, src[p]);
+        for &w1 in &c1 {
+            let b1 = b.put(w1); if !alive(&b1) { continue; }
+            let g1 = b1.d(p, src[p]) as i32 - d0[p];
+            best1[p] = best1[p].max(g1); slot[w1] = slot[w1].max(g1); best2[p] = best2[p].max(g1);
+            let (c2, _, _, _) = b1.hits(p, src[p]);
+            for &w2 in &c2 {
+                let b2 = b1.put(w2); if !alive(&b2) { continue; }
+                let g = b2.d(p, src[p]) as i32 - d0[p];
+                slot[w1] = slot[w1].max(g); slot[w2] = slot[w2].max(g); best2[p] = best2[p].max(g);
+            }
+        }
+        for k in 0..128 { let (o, r, c) = (k / 64, (k % 64) / 8, k % 8); set(&mut out, base + o, r * 9 + c, slot[k].min(16) * 8 / 8); }
+        // B: shortest-path cells and the width of each distance level
+        let pb = if p == 0 { 6 } else { 8 };
+        if dd < 99 {
+            let mut width = [0i32; 99];
+            for i in 0..81 { if df[i] as u16 + dg[i] as u16 == dd as u16 { width[df[i] as usize] += 1; } }
+            for i in 0..81 { if df[i] as u16 + dg[i] as u16 == dd as u16 { set(&mut out, pb, i, 8); set(&mut out, pb + 1, i, 8 / width[df[i] as usize].max(1)); } }
+        }
+    }
+    let fill = |out: &mut Vec<i8>, pl: usize, v: i32| for i in 0..81 { out[pl * 81 + i] = v.clamp(-127, 127) as i8; };
+    fill(&mut out, 4, best2[1].min(16)); fill(&mut out, 5, best2[0].min(16));
+    fill(&mut out, 10, best1[1].min(16)); fill(&mut out, 11, best1[0].min(16));
+    fill(&mut out, 12, (d0[1] - d0[0]).clamp(-16, 16));
+    let (wm, wo) = (f[3] > 0, f[4] > 0);
+    fill(&mut out, 13, ((d0[1] + if wm { best1[1] } else { 0 }) - (d0[0] + if wo { best1[0] } else { 0 })).clamp(-16, 16));
+    for (p, pl, k) in [(1usize, 14usize, f[3].clamp(0, 4) as usize), (0, 15, f[4].clamp(0, 4) as usize)] {
+        // never below the exact one- and two-wall results (the beam can miss a quiet set-up wall)
+        let mut beam = vec![b]; let mut best = if k >= 2 { best2[p] } else if k == 1 { best1[p] } else { 0 };
+        for _ in 0..k {
+            let mut nx: Vec<(i32, Bd)> = Vec::new();
+            for bd in &beam {
+                for &w in &bd.hits(p, src[p]).0 {
+                    let b2 = bd.put(w); if !alive(&b2) { continue; }
+                    nx.push((b2.d(p, src[p]) as i32 - d0[p], b2));
+                }
+            }
+            if nx.is_empty() { break; }
+            nx.sort_by(|x, y| y.0.cmp(&x.0)); best = best.max(nx[0].0);
+            beam = nx.into_iter().take(3).map(|x| x.1).collect();
+        }
+        fill(&mut out, pl, best.min(32));
+    }
+    debug_assert!(out[6 * 81..14 * 81] == bc[..]);
+    out[6 * 81..14 * 81].copy_from_slice(&bc);
+    out
+}
+/// the wall-effect planes of a 135-byte feature row (mover's frame, see selfplay.rs): 256 values,
+/// [opponent H, opponent V, mine H, mine V] x 64, as in planes 10..13 (x 8)
+pub fn row_wall_gains(f: &[i8]) -> [u8; 256] {
+    let (mut hb, mut vb, mut hw, mut vw) = ([false; 81], [false; 81], [false; 64], [false; 64]);
+    for k in 0..64 {
+        let (r, c) = (k / 8, k % 8);
+        if f[7 + k] != 0 { hw[k] = true; hb[r * 9 + c] = true; hb[r * 9 + c + 1] = true; }
+        if f[71 + k] != 0 { vw[k] = true; vb[r * 9 + c] = true; vb[(r + 1) * 9 + c] = true; }
+    }
+    let g = wall_gains(&hb, &vb, &hw, &vw, f[1] as u8 as usize, f[2] as u8 as usize);
+    let mut o = [0u8; 256];
+    for k in 0..128 { o[k] = g[1][k]; o[128 + k] = g[0][k]; }
+    o
 }
 // exact pawn race (no walls in hand on either side): does the side to move win? depth = plies to look at
 static mut RACE_MEMO: Option<HashMap<(i32, i32, usize, i32, u64), bool>> = None;
@@ -1774,9 +2114,10 @@ impl Eng {
 pub extern "C" fn race_debug(depth: i32) -> i32 { let e = eng(); e.race_win(depth) as i32 }
 /// room for a convolutional net's weights (c channels, b residual blocks, vh value units); JS fills it, then cnn_use(1)
 #[no_mangle]
-pub extern "C" fn cnn_alloc(c: i32, b: i32, vh: i32) -> *mut f32 {
+pub extern "C" fn cnn_alloc(c: i32, b: i32, vh: i32, cin: i32) -> *mut f32 {
     let (c, b, vh) = ((c as usize).clamp(1, 128), b.max(0) as usize, (vh as usize).clamp(1, 256));
-    *cnn() = Some(Cnn { c, b, vh, w: vec![0.0; cnn_len(c, b, vh)], on: false, x: vec![0.0; 121 * CIN], a: vec![0.0; 121 * c], t: vec![0.0; 121 * c], u: vec![0.0; 121 * c], lg: [0.0; 243] });
+    let cin = if cin as usize == CIN_MAX || cin as usize == CIN_WG { cin as usize } else { CIN };   // 0 (an older caller) = 10
+    *cnn() = Some(Cnn { cin, c, b, vh, w: vec![0.0; cnn_len(cin, c, b, vh)], on: false, x: vec![0.0; 121 * cin], a: vec![0.0; 121 * c], t: vec![0.0; 121 * c], u: vec![0.0; 121 * c], lg: [0.0; 243] });
     cnn().as_mut().unwrap().w.as_mut_ptr()
 }
 #[no_mangle]
@@ -1809,6 +2150,10 @@ pub extern "C" fn mcts_noise(alpha: f64, eps: f64, seed: f64) {
     m.alpha = alpha as f32; m.eps = eps as f32; if seed != 0.0 { m.rng = (seed as u64) | 1; }
 }
 /// the root's value for the side to move after the last mcts_run
+#[no_mangle]
+pub extern "C" fn mcts_min_set(n: i32) { unsafe { MCTS_MIN = n.max(0) as u32; } }
+// playouts mcts_run does before it heeds the deadline (a slow device thinks longer instead of playing weaker)
+static mut MCTS_MIN: u32 = 0;
 #[no_mangle]
 pub extern "C" fn mcts_rootq() -> f64 { unsafe { MT.as_ref().map(|m| m.rootq as f64).unwrap_or(0.0) } }
 #[no_mangle]

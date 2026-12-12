@@ -49,11 +49,11 @@ function titanium() {
 
 // BASE=sugi: the opponent is Kanta Sugiyama's AlphaZero-style AI (github.com/sugiyama2718/Quoridor,
 // uci_engine.py, not shipped) in its own Python env; SUGI=repo dir (default ../ext/sugiyama),
-// SUGI_NODES=search nodes per move (default 1000). Same notation as titanium. The engine does not
+// SUGI_NODES=search nodes per move (default 1000), SUGI_PY=its python (default .venv/Scripts/python.exe). Same notation as titanium. The engine does not
 // play its own bestmove, so every ply (its own included) goes in through `makemove`.
 function sugi() {
   const dir = process.env.SUGI || new URL('../../ext/sugiyama/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
-  const p = spawn(dir + '.venv/Scripts/python.exe', ['-u', 'uci_engine.py'], { cwd: dir, env: { ...process.env, TF_CPP_MIN_LOG_LEVEL: '3' }, stdio: ['pipe', 'pipe', 'ignore'] });
+  const p = spawn(process.env.SUGI_PY || dir + '.venv/Scripts/python.exe', ['-u', 'uci_engine.py'], { cwd: dir, env: { ...process.env, TF_CPP_MIN_LOG_LEVEL: '3' }, stdio: ['pipe', 'pipe', 'ignore'] });
   let buf = '', waiter = null, sent = 0;
   const wait = prefix => new Promise(res => { waiter = [prefix, res]; });
   p.stdout.on('data', d => {
@@ -87,6 +87,7 @@ async function playGame(g, scale, newLevel, file, newOpts) {
   if (process.env.CNN) newOpts = { ...newOpts, cnn: JSON.parse(readFileSync(process.env.CNN, 'utf8')) };   // convolutional net (with MCTS)
   if (process.env.JAIL) newOpts = { ...newOpts, jail: JSON.parse(process.env.JAIL) };
   if (process.env.MCTS) newOpts = { ...newOpts, mcts: JSON.parse(process.env.MCTS) };
+  if (process.env.BOOK) newOpts = { ...newOpts, book: JSON.parse(readFileSync(process.env.BOOK, 'utf8')) };   // opening book (qlearn book.py)
   if (process.env.POL) newOpts = { ...newOpts, pol: JSON.parse(process.env.POL) };
   // WASM=1: the new side runs the WebAssembly search, as the page does (options it lacks fall back to JS)
   const wasmMod = process.env.WASM === '1' ? new WebAssembly.Module(Buffer.from(readFileSync(new URL('../web/quoridor-ai.wasm.js', import.meta.url), 'utf8').match(/QUORIDOR_AI_WASM='([^']*)'/)[1], 'base64')) : null;
@@ -117,7 +118,7 @@ async function playGame(g, scale, newLevel, file, newOpts) {
     const t0 = Date.now();
     const mv = isNew && ne ? await ne.choose(played, Math.max(20, newLv.time * scale)).then(t => t && t.length >= 2 && t !== '(none)' ? fromTi(t) : null)
       : isNew
-      ? E.AI.aiChooseMove(E.cloneState(s), Math.max(20, newLv.time * scale), newLv.depth, newHist.slice(), { ...NEW_OPTS, ...(process.env.TRAIL === '0' ? {} : { trail: newTrail.slice(-3) }), ...newOpts })
+      ? E.AI.aiChooseMove(E.cloneState(s), Math.max(20, newLv.time * scale * (+process.env.NEWSCALE || 1)), newLv.depth, newHist.slice(), { ...NEW_OPTS, ...(process.env.TRAIL === '0' ? {} : { trail: newTrail.slice(-3) }), ...newOpts })
       : ti ? await ti.choose(played, Math.max(20, oldLv.time * scale)).then(t => t && t.length >= 2 && t !== '(none)' ? fromTi(t) : null)
       : oldScope.aiChooseMove(E.cloneState(s), Math.max(20, oldLv.time * scale), oldLv.depth, oldHist.slice(), oldLv.opts);
     (isNew ? tNew : tOld).push(Date.now() - t0);
