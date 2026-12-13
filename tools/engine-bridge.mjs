@@ -87,12 +87,21 @@ const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers
   const BASE = 'https://quoridor.run', C = 'abcdefghi';
   // every server call, to .local-backup/qrun-bridge.log (time, path, body, answer or error)
   const qlog = line => { try { appendFileSync(new URL('../.local-backup/qrun-bridge.log', import.meta.url), new Date().toISOString() + ' ' + line + '\n'); } catch {} };
-  // the site keeps a player's games under its visitor cookie qv (set on the first visit). Send the browser's own qv
-  // (env QRUN_QV, else .local-backup/qrun-qv.txt) so bridge games count as that player's; with none, the bridge keeps
-  // the qv the server hands out (saved to that file)
+  // the site keeps a player's games under its visitor cookie qv, handed out by its home page (not by the API). The
+  // bridge gets its own once, like a browser's first visit, and keeps it in .local-backup/qrun-qv.txt (env QRUN_QV
+  // or that file set by hand: use that qv instead)
   const QVF = new URL('../.local-backup/qrun-qv.txt', import.meta.url);
   let qv = process.env.QRUN_QV || (existsSync(QVF) ? readFileSync(QVF, 'utf8').trim().replace(/^qv=/, '') : '');
+  const getQv = async () => {
+    if (qv) return;
+    try {
+      const res = await fetch(BASE + '/', { headers: { 'user-agent': 'Mozilla/5.0' } });
+      const m = /(?:^|[;,]\s*)qv=([0-9a-f]+)/.exec(res.headers.get('set-cookie') || '');
+      if (m) { qv = m[1]; writeFileSync(QVF, qv + '\n'); qlog('qv from the home page'); }
+    } catch {}
+  };
   const api = async (path, body) => {
+    await getQv();
     qlog('-> ' + path + ' ' + JSON.stringify(body));
     const res = await fetch(BASE + path, { method: 'POST', body: JSON.stringify(body),
       headers: { 'content-type': 'application/json', origin: BASE, referer: BASE + '/', ...(qv ? { cookie: 'qv=' + qv } : {}) } });
