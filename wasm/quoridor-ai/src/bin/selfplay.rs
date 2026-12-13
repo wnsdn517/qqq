@@ -42,7 +42,8 @@
 use quoridor_ai::*;
 use std::io::Write;
 
-struct Net { cin: i32, c: i32, b: i32, vh: i32, w: Vec<f32> }
+// att / ah / aw: self-attention (train-col.py ATT): blocks it follows as a bit mask, heads, its weights flattened
+struct Net { cin: i32, c: i32, b: i32, vh: i32, w: Vec<f32>, att: i32, ah: i32, aw: Vec<f32> }
 fn load_net(path: &str) -> Net {
     let s = std::fs::read_to_string(path).expect("net file");
     let num = |key: &str| -> i32 {
@@ -52,11 +53,21 @@ fn load_net(path: &str) -> Net {
     };
     let i = s.find("\"w\"").unwrap(); let a = s[i..].find('[').unwrap() + i + 1; let e = s[a..].find(']').unwrap() + a;
     let w: Vec<f32> = s[a..e].split(',').map(|x| x.trim().parse::<f32>().unwrap()).collect();
-    Net { cin: if s.contains("\"cin\"") { num("cin") } else { 10 }, c: num("c"), b: num("b"), vh: num("vh"), w }
+    // a nested JSON array after key, flattened in order (the attention weights: [[pos, q kernel, q bias, ...], ...])
+    let flat = |key: &str| -> Vec<f32> {
+        let Some(i) = s.find(&format!("\"{}\"", key)) else { return Vec::new() };
+        let a = s[i..].find('[').unwrap() + i; let (mut d, mut e) = (0i32, a);
+        for (k, ch) in s[a..].char_indices() { if ch == '[' { d += 1 } else if ch == ']' { d -= 1; if d == 0 { e = a + k; break; } } }
+        s[a..=e].split(|ch: char| ch == '[' || ch == ']' || ch == ',' || ch.is_whitespace()).filter(|t| !t.is_empty()).map(|t| t.parse::<f32>().unwrap()).collect()
+    };
+    let att = flat("att").iter().fold(0i32, |m, &k| m | (1 << (k as i32 - 1)));
+    Net { cin: if s.contains("\"cin\"") { num("cin") } else { 10 }, c: num("c"), b: num("b"), vh: num("vh"), w, att,
+          ah: if att != 0 { num("ah") } else { 1 }, aw: if att != 0 { flat("aw") } else { Vec::new() } }
 }
 fn use_net(n: &Net) {
     let p = cnn_alloc(n.c, n.b, n.vh, n.cin);
     unsafe { std::ptr::copy_nonoverlapping(n.w.as_ptr(), p, n.w.len()); }
+    if n.att != 0 { let q = cnn_att(n.att, n.ah); unsafe { std::ptr::copy_nonoverlapping(n.aw.as_ptr(), q, n.aw.len()); } }
     cnn_use(1);
 }
 
@@ -159,7 +170,8 @@ fn tp_of(st: &St) -> Tp {
 fn find_trap(st: &St, max_depth: u8, limit: u64) -> Option<(u8, i32)> { trap_search(&tp_of(st), max_depth, limit) }
 
 fn main() {
-    init();
+    init(); if let Ok(x) = std::env::var("EVC") { evc_set(x.parse().unwrap_or(0)); }
+    if std::env::var("LOCKTERM").map(|x| x == "0").unwrap_or(false) { lock_term_set(0); }   // LOCKTERM=0: no lock-settled races in MCTS
     let a: Vec<String> = std::env::args().collect();
     let mode = a[1].as_str();
     // feat IN OUT: the wall-effect planes (256 bytes) of every 135-byte row at the head of IN's records
@@ -179,6 +191,24 @@ fn main() {
         std::fs::write(&a[3], out).unwrap();
         return;
     }
+    // benchp NET LINES: per position of LINES (move lists), the time of a whole net evaluation and of its input planes
+    if mode == "benchp" {
+        let net = load_net(&a[2]); use_net(&net);
+        let (mut te, mut tp, mut n) = (0.0, 0.0, 0);
+        for line in std::fs::read_to_string(&a[3]).unwrap().lines() {
+            let mut st = St::new(); for t in line.split_whitespace() { st.apply(code_of(t)); } st.load();
+            let t0 = std::time::Instant::now(); for _ in 0..100 { cnn_debug(); } te += t0.elapsed().as_secs_f64();
+            let t1 = std::time::Instant::now(); for _ in 0..100 { cnn_planes_once(); } tp += t1.elapsed().as_secs_f64(); n += 100;
+        }
+        println!("{} evals: {:.1} us per eval, of which input planes {:.1} us", n, te / n as f64 * 1e6, tp / n as f64 * 1e6);
+        // the cache: hits among the expansions of a 2000-playout search of each position
+        evc_stats(); let t2 = std::time::Instant::now(); let mut pl = 0.0;
+        for line in std::fs::read_to_string(&a[3]).unwrap().lines() {
+            let mut st = St::new(); for t in line.split_whitespace() { st.apply(code_of(t)); } search(&st, 2000, 0.0, 0.0); pl += nodes(); }
+        let x = evc_stats(); let (h, m) = ((x / 1e9).floor(), x % 1e9);
+        println!("2000-playout searches: cache hits {} of {} expansions ({:.1}%), {:.0} playouts/s", h, h + m, h / (h + m) * 100.0, pl / t2.elapsed().as_secs_f64());
+        return;
+    }
     if mode == "bench" {
         let net = load_net(&a[2]); use_net(&net);
         let t0 = std::time::Instant::now(); let mut n = 0.0;
@@ -193,22 +223,43 @@ fn main() {
         let (na, nb) = (load_net(&a[2]), load_net(&a[3]));
         let (games, seed, nodes): (usize, u64, i32) = (a[4].parse().unwrap(), a[5].parse().unwrap(), a[6].parse().unwrap());
         let mut rng = Rng(seed * 2654435761 + 7); let mut score = 0.0;
+        // openings: 4-8 plies drawn from a 64-playout search of B, a move by sqrt(visits) (walls too), each opening
+        // played by both seats (games 2k, 2k+1) and drawn again when it repeats one of this run
+        let mut seen: std::collections::HashSet<Vec<i32>> = std::collections::HashSet::new(); let mut opening: Vec<i32> = Vec::new();
+        let gopen = std::env::var("GATE_OPEN").map(|x| x != "0").unwrap_or(true);
         for g in 0..games {
-            let aseat = g % 2; let mut st = St::new(); let mut ply = 0;
+            let aseat = g % 2; let mut st = St::new(); let mut ply = 0; let mut hist: Vec<i32> = Vec::new();
             let open = 2 + (g / 2) % 3;
+            if gopen && g % 2 == 0 {
+                use_net(&nb);
+                for _ in 0..50 {
+                    let mut s0 = St::new(); let mut o: Vec<i32> = Vec::new(); let k = 4 + (rng.f() * 5.0) as usize;
+                    for _ in 0..k {
+                        if s0.winner().is_some() { break; }
+                        let (_, _, vis) = search(&s0, 64, 0.5, 1.0 + (rng.f() * 1e9).floor());   // root noise: the bare net plays the same few lines
+                        let tot: f64 = vis.iter().map(|x| (x.1 as f64).sqrt()).sum(); if tot <= 0.0 { break; }
+                        let mut r = rng.f() * tot; let mut mv = vis[0].0;
+                        for &(c, n) in &vis { r -= (n as f64).sqrt(); if r < 0.0 { mv = c; break; } }
+                        s0.apply(mv); o.push(mv);
+                    }
+                    let fresh = seen.insert(o.clone()); opening = o; if fresh { break; }
+                }
+            }
             use_net(&na);
             let mut result: Option<usize> = None;
             while ply < 200 {
                 if let Some(w) = st.winner() { result = Some(w); break; }
-                if ply < open { let s = steps(&st); let m = s[(rng.f() * s.len() as f64) as usize]; st.apply(m); ply += 1; continue; }
+                if gopen && ply < opening.len() { let m = opening[ply]; st.apply(m); hist.push(m); ply += 1; continue; }
+                if !gopen && ply < open { let s = steps(&st); let m = s[(rng.f() * s.len() as f64) as usize]; st.apply(m); hist.push(m); ply += 1; continue; }
                 use_net(if st.turn == aseat { &na } else { &nb });
                 // NODES_A: A's playouts when they differ from B's (search-scaling checks)
                 let na_nodes: i32 = std::env::var("NODES_A").ok().and_then(|x| x.parse().ok()).unwrap_or(nodes);
                 let (m, q, _) = search(&st, if st.turn == aseat { na_nodes } else { nodes }, 0.0, 0.0);
                 if m < 0 { result = Some(if q > 0.0 { st.turn } else { 1 - st.turn }); break; }
-                st.apply(m); ply += 1;
+                st.apply(m); hist.push(m); ply += 1;
             }
             score += match result { Some(w) if w == aseat => 1.0, Some(_) => 0.0, None => 0.5 };
+            if std::env::var("GATE_LOG").is_ok() { eprintln!("GAME {} {} {}", aseat, match result { Some(w) if w == aseat => "1", Some(_) => "0", None => "0.5" }, hist.iter().map(|&m| name_of(m)).collect::<Vec<_>>().join(" ")); }
         }
         println!("RESULT {} {}", score, games);
         return;
@@ -312,6 +363,7 @@ fn main() {
                     let v: Vec<String> = vis.iter().map(|&(m, n)| format!("{}:{}", name_of(m), n)).collect();
                     writeln!(o, "v {:.4} {}", q, v.join(",")).unwrap();
                 }
+                "l" => { st.load(); let x = lock_info(); writeln!(o, "l {} {} {} {}", x & 1, (x >> 1) & 1, (x >> 2) & 127, (x >> 9) & 127).unwrap(); }
                 "t" => {
                     let (d, l, ms): (i32, i32, f64) = (h[1].parse().unwrap(), h[2].parse().unwrap(), h[3].parse().unwrap());
                     let cand: Vec<i32> = h[4].split(',').map(code_of).collect();
@@ -392,7 +444,7 @@ fn main() {
             let mut st = St::new();
             for (k, t) in mv.iter().enumerate() {
                 if st.winner().is_some() { break; }
-                if k >= 4 && k % 2 == 0 {
+                if k >= 4 && k % 2 == (li + seed as usize) % 2 {   // both seats: lines alternate even / odd plies
                     checked += 1;
                     let (mf, qf, vf) = search(&st, fast, 0.0, 0.0);
                     if mf >= 0 {

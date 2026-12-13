@@ -1325,9 +1325,12 @@ body.recording #status { order: 2; }
       if(opts.cnn && W.cnn_alloc){
         // each message brings its own copy of the net: the same net (shape and a few weights) is not loaded again,
         // which also keeps the engine's kept MCTS tree (a new net clears it)
-        const C=opts.cnn, w=C.w, sig=C===WCNN ? null : [C.c, C.b, C.vh, C.cin, w.length, w[0], w[w.length>>1], w[w.length-1], w[w.length>>2], w[(w.length>>2)*3]].join();
+        const C=opts.cnn, w=C.w, sig=C===WCNN ? null : [C.c, C.b, C.vh, C.cin, C.att, w.length, w[0], w[w.length>>1], w[w.length-1], w[w.length>>2], w[(w.length>>2)*3]].join();
         if(sig!==null && sig===WCNNS) WCNN=C;
-        if(WCNN!==opts.cnn){ WCNNS=sig; const F=opts.cnn.f32 ||= Float32Array.from(opts.cnn.w), ptr=W.cnn_alloc(opts.cnn.c, opts.cnn.b, opts.cnn.vh, opts.cnn.cin||10); new Float32Array(W.memory.buffer, ptr, F.length).set(F); WCNN=opts.cnn; }
+        if(WCNN!==opts.cnn){ WCNNS=sig; const F=opts.cnn.f32 ||= Float32Array.from(opts.cnn.w), ptr=W.cnn_alloc(opts.cnn.c, opts.cnn.b, opts.cnn.vh, opts.cnn.cin||10); new Float32Array(W.memory.buffer, ptr, F.length).set(F);
+          // self-attention after some residual blocks (att: block numbers, ah heads, aw: weights per layer, nested)
+          if(C.att && C.att.length && W.cnn_att){ const A=C.af ||= Float32Array.from(C.aw.flat(Infinity)), q=W.cnn_att(C.att.reduce((m, k) => m | 1 << (k - 1), 0), C.ah || 4); new Float32Array(W.memory.buffer, q, A.length).set(A); }
+          WCNN=opts.cnn; }
         W.cnn_use(1);
         if(opts.cnnDebug){ const v=W.cnn_debug(); return {v, logits:Array.from(wio().subarray(0,243))}; }
       } else if(W.cnn_use) W.cnn_use(0);

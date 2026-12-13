@@ -1025,6 +1025,17 @@ impl Eng {
         self.field_ref[ply] = fi as i32; self.field_wh[ply] = self.wh;
         let ev = self.evaluate_f(fi, pl);
         if ev.abs() >= WIN / 2 - 200 && ply > 0 { return ev; }
+        // locks (as in m_expand): walls in hand that cannot lengthen the other side's path count as none. Not at the
+        // leaves (the check costs some 20-60 BFS), and below the root only
+        if ply > 0 && depth >= 2 && unsafe { LOCK_TERM } {
+            let d0 = rd(fp(fi * 2), self.p[0] as usize); let d1 = rd(fp(fi * 2 + 1), self.p[1] as usize);
+            let (d_me, d_op) = if pl == 0 { (d0, d1) } else { (d1, d0) };
+            if d_me < 99 && d_op < 99 {
+                let t = self.tp();
+                if d_me <= d_op && t.locked_k(pl, true) { return WIN / 2 - d_me; }
+                if d_op < d_me && t.locked_k(op, true) { return -WIN / 2 + 3 * d_op - 2 * d_me - 4 * self.w[op]; }
+            }
+        }
         let fpl = fp(fi * 2 + pl);
         let fop = fp(fi * 2 + op);
         let mut steps = self.pawn_moves(pl);
@@ -1436,10 +1447,33 @@ impl Eng {
             m.t[ni].term = if win { 1 } else { -1 };
             return if win { 1.0 } else { -1.0 };
         }
+        // locks: walls in hand that can no longer lengthen the other side's path count as none, however many are left.
+        // Below the root only (a settled root would have no moves to pick from).
+        if ni != 0 && unsafe { LOCK_TERM } && d_me < 99 && d_op < 99 {
+            let t = self.tp();
+            let lk_me = self.w[op] == 0 || (d_me <= d_op + 1 && t.locked_k(pl, true));   // op cannot slow me
+            if lk_me && d_me < d_op { m.t[ni].term = 1; return 1.0; }
+            let lk_op = self.w[pl] == 0 || (d_op <= d_me && t.locked_k(op, true));     // I cannot slow op
+            if lk_op && d_op < d_me - 1 { m.t[ni].term = -1; return -1.0; }
+            if lk_me && lk_op {
+                let win = self.race_win(d_me + d_op + 2);
+                m.t[ni].term = if win { 1 } else { -1 };
+                return if win { 1.0 } else { -1.0 };
+            }
+        }
         // policy logit of a step (mover-frame cell) or a wall (o, mover-frame row, column)
         let use_cnn = cnn_on();
-        let (v, buf) = if use_cnn { (self.cnn_eval(), [0i32; 512]) } else { let b = self.nn_act(pl, d_me, d_op); let h1 = self.nn_dims.1; (self.nn_value(&b[..h1]), b) };
-        let lg = if use_cnn { cnn().as_ref().unwrap().lg } else { [0f32; 243] };
+        // net evaluations are cached by position key: transpositions (move orders of the same pawn steps and walls)
+        // are common in a tree and each costs a full net pass
+        let (v, buf, lg) = if use_cnn {
+            let key = self.tt_key(); let ec = unsafe { (*core::ptr::addr_of_mut!(EVC)).get_or_insert_with(HashMap::new) };
+            if let Some(e) = ec.get(&key) { unsafe { EVC_HITS += 1; } (e.0, [0i32; 512], *e.1) }
+            else {
+                let v = self.cnn_eval(); let lg = cnn().as_ref().unwrap().lg;
+                if unsafe { EVC_MAX } > 0 { if ec.len() >= unsafe { EVC_MAX } { ec.clear(); } ec.insert(key, (v, Box::new(lg))); }
+                unsafe { EVC_MISS += 1; } (v, [0i32; 512], lg)
+            }
+        } else { let b = self.nn_act(pl, d_me, d_op); let h1 = self.nn_dims.1; (self.nn_value(&b[..h1]), b, [0f32; 243]) };
         let h1 = self.nn_dims.1;
         let step_lg = |e: &Self, rr: i32, cc: i32| if use_cnn { lg[((rr * 9 + cc) * 3 + 2) as usize] } else { e.pol_logit(&buf[..h1], (128 + rr * 9 + cc) as usize) };
         let wall_lg = |e: &Self, o: i32, rr: i32, c: i32| if use_cnn { lg[((rr * 9 + c) * 3 + o) as usize] } else { e.pol_logit(&buf[..h1], (o * 64 + rr * 8 + c) as usize) };
@@ -1602,7 +1636,53 @@ impl Eng {
 const CIN: usize = 10;     // planes of the first nets; cin 14 adds the four wall-effect planes below
 const CIN_MAX: usize = 22;   // 14: + wall effects; 22: + path shape and wall race (bc_planes)
 const CIN_WG: usize = 14;
-struct Cnn { cin: usize, c: usize, b: usize, vh: usize, w: Vec<f32>, on: bool, x: Vec<f32>, a: Vec<f32>, t: Vec<f32>, u: Vec<f32>, lg: [f32; 243] }
+// att: self-attention after residual block k when bit k-1 is set (ah heads, weights aw: see cnn_att); sa: its scratch
+struct Cnn { cin: usize, c: usize, b: usize, vh: usize, w: Vec<f32>, on: bool, x: Vec<f32>, a: Vec<f32>, t: Vec<f32>, u: Vec<f32>, lg: [f32; 243],
+    att: u32, ah: usize, aw: Vec<f32>, sa: Vec<f32> }
+// weights of one attention layer: pos [81][C], then Q, K, V, O as kernel [C][C] (input-major) + bias [C]
+fn att_len(c: usize) -> usize { 81 * c + 4 * (c * c + c) }
+// self-attention over the 81 cells, in place on the padded map a (train-col.py's Attn): tokens = a cell's C channels;
+// q = (t + pos) Wq + bq, k = (t + pos) Wk + bk, v = t Wv + bv; per head softmax(q k^T / sqrt(d)) v; then
+// t <- ReLU(t + o Wo + bo). sa: scratch of 4 x 81 x C + C + 81
+fn attn(a: &mut [f32], c: usize, h: usize, w: &[f32], sa: &mut [f32]) {
+    let cc = c * c; let pos = &w[..81 * c]; let r = &w[81 * c..];
+    let (wq, bq) = (&r[..cc], &r[cc..cc + c]); let r = &r[cc + c..];
+    let (wk, bk) = (&r[..cc], &r[cc..cc + c]); let r = &r[cc + c..];
+    let (wv, bv) = (&r[..cc], &r[cc..cc + c]); let r = &r[cc + c..];
+    let (wo, bo) = (&r[..cc], &r[cc..cc + c]);
+    let (q, r) = sa.split_at_mut(81 * c); let (k, r) = r.split_at_mut(81 * c); let (v, r) = r.split_at_mut(81 * c);
+    let (o, r) = r.split_at_mut(81 * c); let (tp, sc) = r.split_at_mut(c);
+    for i in 0..81 {
+        let p = ((i / 9 + 1) * 11 + i % 9 + 1) * c; let t = &a[p..p + c];
+        for j in 0..c { tp[j] = t[j] + pos[i * c + j]; }
+        let (qi, ki, vi) = (&mut q[i * c..(i + 1) * c], &mut k[i * c..(i + 1) * c], &mut v[i * c..(i + 1) * c]);
+        qi.copy_from_slice(bq); ki.copy_from_slice(bk); vi.copy_from_slice(bv);
+        for m in 0..c {
+            let (x, y) = (tp[m], t[m]); let (rq, rk, rv) = (&wq[m * c..(m + 1) * c], &wk[m * c..(m + 1) * c], &wv[m * c..(m + 1) * c]);
+            for j in 0..c { qi[j] += x * rq[j]; ki[j] += x * rk[j]; vi[j] += y * rv[j]; }
+        }
+    }
+    let d = c / h; let scale = 1.0 / (d as f32).sqrt();
+    for hh in 0..h {
+        let off = hh * d;
+        for i in 0..81 {
+            let qi = &q[i * c + off..i * c + off + d]; let mut mx = f32::NEG_INFINITY;
+            for j in 0..81 {
+                let kj = &k[j * c + off..j * c + off + d]; let mut s0 = 0.0; for e in 0..d { s0 += qi[e] * kj[e]; }
+                let s0 = s0 * scale; sc[j] = s0; if s0 > mx { mx = s0; }
+            }
+            let mut sum = 0.0; for j in 0..81 { sc[j] = (sc[j] - mx).exp(); sum += sc[j]; }
+            let oi = &mut o[i * c + off..i * c + off + d]; for e in 0..d { oi[e] = 0.0; }
+            for j in 0..81 { let g = sc[j] / sum; let vj = &v[j * c + off..j * c + off + d]; for e in 0..d { oi[e] += g * vj[e]; } }
+        }
+    }
+    for i in 0..81 {
+        let p = ((i / 9 + 1) * 11 + i % 9 + 1) * c;
+        tp.copy_from_slice(bo); let oi = &o[i * c..(i + 1) * c];
+        for m in 0..c { let x = oi[m]; let r = &wo[m * c..(m + 1) * c]; for j in 0..c { tp[j] += x * r[j]; } }
+        for j in 0..c { a[p + j] = (a[p + j] + tp[j]).max(0.0); }
+    }
+}
 static mut CNN: Option<Cnn> = None;
 fn cnn() -> &'static mut Option<Cnn> { unsafe { &mut *core::ptr::addr_of_mut!(CNN) } }
 fn cnn_len(cin: usize, c: usize, b: usize, vh: usize) -> usize { 9 * cin * c + c + b * 2 * (9 * c * c + c) + c * 3 + 3 + c * 2 + 2 + 162 * vh + vh + vh + 1 }
@@ -1822,11 +1902,17 @@ impl Eng {
         self.cnn_planes(&mut x, cin);
         let w = &n.w; let mut o = 0;
         conv3(&x, cin, &mut a, c, &w[o..o + 9 * cin * c], &w[o + 9 * cin * c..o + 9 * cin * c + c], None); o += 9 * cin * c + c;
-        for _ in 0..b {
+        let mut sa = std::mem::take(&mut n.sa);
+        for bi in 0..b {
             conv3(&a, c, &mut t, c, &w[o..o + 9 * c * c], &w[o + 9 * c * c..o + 9 * c * c + c], None); o += 9 * c * c + c;
             conv3(&t, c, &mut u, c, &w[o..o + 9 * c * c], &w[o + 9 * c * c..o + 9 * c * c + c], Some(&a)); o += 9 * c * c + c;
             std::mem::swap(&mut a, &mut u);
+            if (n.att >> bi) & 1 == 1 {
+                let l = (n.att & ((1u32 << bi) - 1)).count_ones() as usize; let al = att_len(c);
+                attn(&mut a, c, n.ah, &n.aw[l * al..(l + 1) * al], &mut sa);
+            }
         }
+        n.sa = sa;
         let (pw, pb) = (o, o + c * 3); o += c * 3 + 3;
         let (vw, vb) = (o, o + c * 2); o += c * 2 + 2;
         let (dw, db) = (o, o + 162 * vh); o += 162 * vh + vh;
@@ -1945,7 +2031,11 @@ impl Tp {
     fn put(&self, k: usize) -> Tp { let mut t = *self; if k < 64 { t.hw |= 1 << k; } else { t.vw |= 1 << (k - 64); } t.w[t.turn as usize] -= 1; t.turn ^= 1; t }
     fn step(&self, to: usize) -> Tp { let mut t = *self; t.p[t.turn as usize] = to as u8; t.turn ^= 1; t }
     // legal walls lengthening player q's shortest path, by gain (largest first): (gain, key, child)
-    fn hits(&self, q: usize) -> Vec<(i32, usize, Tp)> {
+    fn hits(&self, q: usize) -> Vec<(i32, usize, Tp)> { self.hits_k(q, false) }
+    // loose: also count walls that are illegal now only because they would shut in a pawn: the placer (1 - q) can
+    // walk out of the pocket first, and q's own pawn, walking on, can leave the cell where the wall would shut it in
+    // (a 'gain' of 99). A lock must not rest on either.
+    fn hits_k(&self, q: usize, loose: bool) -> Vec<(i32, usize, Tp)> {
         let s = self.p[q] as usize; let dg = self.dg(q); let df = self.bfs(&[s]); let dd = dg[s];
         let tight = |a: usize, b: usize| df[a] as u16 + 1 + dg[b] as u16 == dd as u16 || df[b] as u16 + 1 + dg[a] as u16 == dd as u16;
         let mut v = Vec::new(); if dd >= 99 { return v; }
@@ -1954,8 +2044,9 @@ impl Tp {
             let hit = if o == 0 { tight(i, i + 9) || tight(i + 1, i + 10) } else { tight(i, i + 1) || tight(i + 9, i + 10) };
             if !hit || !self.ok(k) { continue; }
             let t = self.put(k); let a = t.dg(0)[t.p[0] as usize]; let b = t.dg(1)[t.p[1] as usize];
-            if a >= 99 || b >= 99 { continue; }
-            let g = (if q == 0 { a } else { b }) as i32 - dd as i32;
+            let (own, placer) = if q == 0 { (a, b) } else { (b, a) };
+            if (own >= 99 || placer >= 99) && !loose { continue; }
+            let g = own as i32 - dd as i32;
             if g >= 1 { v.push((g, k, t)); }
         }
         v.sort_by(|x, y| y.0.cmp(&x.0)); v
@@ -2009,9 +2100,10 @@ impl Tp {
     // ---- locks (Sugiyama's winning pattern): q is "locked" when the opponent's walls can no longer lengthen q's path:
     // no single wall gains, and (opponent with 2+ walls) no zero-gain wall on q's shortest routes sets up one that does.
     // Typically q's walls made the blocking walls illegal (overlap / cross / cut-off).
-    fn locked(&self, q: usize) -> bool {
+    fn locked(&self, q: usize) -> bool { self.locked_k(q, false) }
+    fn locked_k(&self, q: usize, loose: bool) -> bool {
         if self.w[1 - q] <= 0 { return true; }
-        if !self.hits(q).is_empty() { return false; }
+        if !self.hits_k(q, loose).is_empty() { return false; }
         if self.w[1 - q] < 2 { return true; }
         let s = self.p[q] as usize; let dg = self.dg(q); let df = self.bfs(&[s]); let dd = dg[s];
         let tight = |a: usize, b: usize| df[a] as u16 + 1 + dg[b] as u16 == dd as u16 || df[b] as u16 + 1 + dg[a] as u16 == dd as u16;
@@ -2020,8 +2112,8 @@ impl Tp {
             let hit = if o == 0 { tight(i, i + 9) || tight(i + 1, i + 10) } else { tight(i, i + 1) || tight(i + 9, i + 10) };
             if !hit || !self.ok(k) { continue; }
             let mut t = *self; t.turn = (1 - q) as u8; let t = t.put(k);
-            if t.rd(0) >= 99 || t.rd(1) >= 99 { continue; }
-            if !t.hits(q).is_empty() { return false; }
+            if (t.rd(q) >= 99 || t.rd(1 - q) >= 99) && !loose { continue; }
+            if !t.hits_k(q, loose).is_empty() { return false; }
         }
         true
     }
@@ -2071,6 +2163,10 @@ impl Tp {
 static mut LOCK_ON: bool = true;
 #[no_mangle]
 pub extern "C" fn lock_set(on: i32) { unsafe { LOCK_ON = on != 0; } }
+// LOCK_TERM: MCTS settles races where a lock makes the walls in hand useless (see m_expand)
+static mut LOCK_TERM: bool = true;
+#[no_mangle]
+pub extern "C" fn lock_term_set(on: i32) { unsafe { LOCK_TERM = on != 0; } }
 // spoilers of a wall: the walls that overlap or cross it
 fn spoilers(k: usize) -> Vec<usize> {
     let (o, r, c) = (k / 64, (k % 64) / 8, k % 8); let mut sp = vec![(1 - o) * 64 + r * 8 + c];
@@ -2365,9 +2461,18 @@ pub extern "C" fn race_debug(depth: i32) -> i32 { let e = eng(); e.race_win(dept
 pub extern "C" fn cnn_alloc(c: i32, b: i32, vh: i32, cin: i32) -> *mut f32 {
     let (c, b, vh) = ((c as usize).clamp(1, 128), b.max(0) as usize, (vh as usize).clamp(1, 256));
     let cin = if cin as usize == CIN_MAX || cin as usize == CIN_WG { cin as usize } else { CIN };   // 0 (an older caller) = 10
-    unsafe { if let Some(m) = (*core::ptr::addr_of_mut!(MT)).as_mut() { m.t.clear(); m.kids.clear(); } }   // a new net: a kept tree is stale
-    *cnn() = Some(Cnn { cin, c, b, vh, w: vec![0.0; cnn_len(cin, c, b, vh)], on: false, x: vec![0.0; 121 * cin], a: vec![0.0; 121 * c], t: vec![0.0; 121 * c], u: vec![0.0; 121 * c], lg: [0.0; 243] });
+    unsafe { if let Some(m) = (*core::ptr::addr_of_mut!(MT)).as_mut() { m.t.clear(); m.kids.clear(); } if let Some(c) = (*core::ptr::addr_of_mut!(EVC)).as_mut() { c.clear(); } }   // a new net: a kept tree and cached evaluations are stale
+    *cnn() = Some(Cnn { cin, c, b, vh, w: vec![0.0; cnn_len(cin, c, b, vh)], on: false, x: vec![0.0; 121 * cin], a: vec![0.0; 121 * c], t: vec![0.0; 121 * c], u: vec![0.0; 121 * c], lg: [0.0; 243], att: 0, ah: 1, aw: Vec::new(), sa: Vec::new() });
     cnn().as_mut().unwrap().w.as_mut_ptr()
+}
+/// after cnn_alloc: self-attention after the residual blocks in mask (bit k-1 = after block k) with heads heads;
+/// returns where its weights go (per layer, in block order: att_len floats, train-col.py's get_weights order)
+#[no_mangle]
+pub extern "C" fn cnn_att(mask: i32, heads: i32) -> *mut f32 {
+    let n = cnn().as_mut().unwrap(); let c = n.c; let mask = (mask as u32) & ((1u32 << n.b.min(31)) - 1);
+    n.att = mask; n.ah = (heads.max(1) as usize).min(c); n.aw = vec![0.0; (mask.count_ones() as usize * att_len(c)).max(1)];
+    n.sa = vec![0.0; 4 * 81 * c + c + 81];
+    n.aw.as_mut_ptr()
 }
 #[no_mangle]
 pub extern "C" fn cnn_use(on: i32) { if let Some(n) = cnn().as_mut() { n.on = on != 0; } }
@@ -2437,3 +2542,29 @@ pub extern "C" fn full_set(n: i32) { eng().full_at = n.max(0); }
 pub extern "C" fn cand_set(frag: i32, mix: i32, prune: i32, root_all: i32) { let e = eng(); e.frag_on = frag != 0; e.root_mix = mix != 0; e.prune = prune; e.root_all = root_all; }
 #[no_mangle]
 pub extern "C" fn jail_set(k: i32, w: i32) { let e = eng(); e.jail_k = k.clamp(0, 4); e.jail_w = w; }
+/// debug: locks of the set_state position: bit 0 player 0 locked, bit 1 player 1 locked, bits 2.. distance of
+/// player 0, bits 9.. distance of player 1
+#[no_mangle]
+pub extern "C" fn lock_info() -> i32 {
+    let e = eng(); let t = e.tp(); let (d0, d1) = (e.dist_to(0), e.dist_to(1));
+    t.locked_k(0, true) as i32 | (t.locked_k(1, true) as i32) << 1 | d0.min(127) << 2 | d1.min(127) << 9
+}
+/// debug / benchmark: build the net's input planes once for the set_state position (no conv)
+#[no_mangle]
+pub extern "C" fn cnn_planes_once() {
+    let e = eng(); let n = cnn().as_mut().unwrap(); let mut x = std::mem::take(&mut n.x); let cin = n.cin;
+    e.cnn_planes(&mut x, cin); n.x = x;
+}
+
+// net evaluation cache for MCTS (see m_expand): position key -> (value, policy logits). Cleared when full and when a
+// new net is loaded (cnn_alloc); EVC_MAX 0 = off
+static mut EVC: Option<HashMap<u64, (f32, Box<[f32; 243]>)>> = None;
+// the web runs several search workers, each with its own memory: a smaller cache there (~4 MB a worker)
+#[cfg(target_arch = "wasm32")] static mut EVC_MAX: usize = 4096;
+#[cfg(not(target_arch = "wasm32"))] static mut EVC_MAX: usize = 16384;
+static mut EVC_HITS: u64 = 0; static mut EVC_MISS: u64 = 0;
+#[no_mangle]
+pub extern "C" fn evc_set(n: i32) { unsafe { EVC_MAX = n.max(0) as usize; if let Some(c) = (*core::ptr::addr_of_mut!(EVC)).as_mut() { c.clear(); } } }
+/// hits and misses since the last call (hits * 1e9 + misses... as two calls would race nothing here: one value)
+#[no_mangle]
+pub extern "C" fn evc_stats() -> f64 { unsafe { let r = EVC_HITS as f64 * 1e9 + EVC_MISS as f64; EVC_HITS = 0; EVC_MISS = 0; r } }

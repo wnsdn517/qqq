@@ -99,7 +99,7 @@ async function playGame(g, scale, newLevel, file, newOpts) {
   // BASE=cur: the opponent is the current AI (same file, a separate instance, NEW_OPTS + BASEOPTS)
   // at the new side's time, instead of the frozen previous hard
   const cur = process.env.BASE === 'cur';
-  const oldScope = {}; if (ti) oldScope.positionKey = E.AI.positionKey; else if (cur) { const C = loadQuoridor(file).AI; if (wasmMod && process.env.BASEWASM !== '0') C.useWasm(wasmMod); oldScope.aiChooseMove = C.aiChooseMove; oldScope.positionKey = E.AI.positionKey; } else oldAiModule(oldScope);
+  const oldScope = {}; if (ti) oldScope.positionKey = E.AI.positionKey; else if (cur) { const C = loadQuoridor(file).AI; const bw = process.env.BASEWASM; if (bw && bw !== '0' && bw !== '1') C.useWasm(new WebAssembly.Module(Buffer.from(readFileSync(bw, 'utf8').match(/QUORIDOR_AI_WASM='([^']*)'/)[1], 'base64'))); else if (wasmMod && bw !== '0') C.useWasm(wasmMod); oldScope.aiChooseMove = C.aiChooseMove; oldScope.positionKey = E.AI.positionKey; } else oldAiModule(oldScope);
   const oldLv = cur ? { ...NEW[newLevel], opts: { ...NEW_OPTS, ...JSON.parse(process.env.BASEOPTS || '{}') } } : OLD.hard, newLv = NEW[newLevel];
   let outNew = -1, outOld = -1;   // ply at which each side played its last wall
   // SECOND=f: the new AI moves second in a share f of the games (spread evenly, golden-ratio order); default alternate
@@ -111,8 +111,10 @@ async function playGame(g, scale, newLevel, file, newOpts) {
   const newTrail = [], noteTrail = (seat, m) => { if (seat === newSeat && m.type === 'step') newTrail.push(s.pawns[seat].r * 9 + s.pawns[seat].c); };
   // OPEN: random pawn plies first (both seats of a pair get the same line); OSEED (the loop passes its generation) varies
   // the lines between runs, which otherwise replay the same OPEN lines every time; steps back toward the own home row
-  // are left out (they only waste a tempo)
-  const OPEN = +(process.env.OPEN || 0); let seed = (Math.imul(g >> 1, 2654435761) + 12345 + Math.imul(+process.env.OSEED || 0, 40503)) >>> 0;
+  // are left out (they only waste a tempo). With SECOND the seats of a pair need not differ: both games of a pair
+  // could then be the same line from the same seat, which two deterministic engines replay move for move (the
+  // gen46 Sigma league had one game 3 times), so there every game gets its own line
+  const OPEN = +(process.env.OPEN || 0); let seed = (Math.imul(SECONDF === null ? g >> 1 : g, 2654435761) + 12345 + Math.imul(+process.env.OSEED || 0, 40503)) >>> 0;
   const rnd = n => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 16) % n; };
   // PREFIX="e2 e8 e3 e7;e2 d9": fixed opening lines (both seats of a pair get the same one), played before the OPEN
   // random plies; game pair k takes line k mod the number of lines
