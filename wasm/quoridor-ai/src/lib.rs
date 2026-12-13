@@ -1545,9 +1545,24 @@ impl Eng {
         }
         let mut path: Vec<(usize, i32, i32)> = Vec::with_capacity(256);
         let mut it = 0u32;
+        let t_start = unsafe { now() };
         while m.t[0].nc > 0 && it < max_nodes {
             it += 1;
-            if (it & 15) == 0 && it >= unsafe { MCTS_MIN } && unsafe { now() } > self.deadline { break; }
+            if (it & 15) == 0 && it >= unsafe { MCTS_MIN } {
+                let tn = unsafe { now() };
+                if tn > self.deadline { break; }
+                // early stop (EARLY_STOP on): the playouts left (at this call's rate, within the time and the node cap)
+                // can no longer lift the runner-up past the most visited root move, which is the one played
+                if unsafe { EARLY_STOP } && (it & 63) == 0 && tn > t_start {
+                    let rate = it as f64 / (tn - t_start);
+                    let left = ((self.deadline - tn) * rate).min((max_nodes - it) as f64);
+                    let r = m.t[0]; let (mut b1, mut b2) = (0u32, 0u32);
+                    for i in r.first as usize..(r.first as usize + r.nc as usize) {
+                        let n = m.t[i].n; if n > b1 { b2 = b1; b1 = n; } else if n > b2 { b2 = n; }
+                    }
+                    if ((b1 - b2) as f64) > left { break; }
+                }
+            }
             if m.t.len() > 12_000_000 { break; }
             path.clear();
             let mut ni = 0usize;
@@ -2104,15 +2119,23 @@ impl Tp {
     fn locked_k(&self, q: usize, loose: bool) -> bool {
         if self.w[1 - q] <= 0 { return true; }
         if !self.hits_k(q, loose).is_empty() { return false; }
-        if self.w[1 - q] < 2 { return true; }
         let s = self.p[q] as usize; let dg = self.dg(q); let df = self.bfs(&[s]); let dd = dg[s];
         let tight = |a: usize, b: usize| df[a] as u16 + 1 + dg[b] as u16 == dd as u16 || df[b] as u16 + 1 + dg[a] as u16 == dd as u16;
-        for k in 0..128 {
+        // 2-wall setups need two walls in the opponent's hand
+        for k in 0..(if self.w[1 - q] >= 2 { 128 } else { 0 }) {
             let (o, r, c) = (k / 64, (k % 64) / 8, k % 8); let i = r * 9 + c;
             let hit = if o == 0 { tight(i, i + 9) || tight(i + 1, i + 10) } else { tight(i, i + 1) || tight(i + 9, i + 10) };
             if !hit || !self.ok(k) { continue; }
             let mut t = *self; t.turn = (1 - q) as u8; let t = t.put(k);
             if (t.rd(q) >= 99 || t.rd(1 - q) >= 99) && !loose { continue; }
+            if !t.hits_k(q, loose).is_empty() { return false; }
+        }
+        // and further down q's shortest routes: a wall that gains nothing now can gain once q's pawn has walked on and
+        // the other routes are behind it (a1h in a real game: locked at c5, a2v +2 once the pawn reached a3). So no
+        // single wall may gain from any cell of q's shortest routes either
+        for i in 0..81 {
+            if i == s || df[i] as u16 + dg[i] as u16 != dd as u16 || dg[i] == 0 || i == self.p[1 - q] as usize { continue; }
+            let mut t = *self; t.p[q] = i as u8;
             if !t.hits_k(q, loose).is_empty() { return false; }
         }
         true
@@ -2174,6 +2197,11 @@ fn spoilers(k: usize) -> Vec<usize> {
     sp
 }
 struct Tss { tt: std::collections::HashMap<(Tp, u8), (u8, bool)>, nodes: u64, limit: u64, lock_min: u8 }
+// TRAP_FULL: the defender's replies are all its legal moves (every pawn move with the jump rules, every legal wall),
+// not the selected few, so a forced win the trap search reports is a proof (Ariadne: trap_full_set)
+static mut TRAP_FULL: bool = false;
+#[no_mangle]
+pub extern "C" fn trap_full_set(on: i32) { unsafe { TRAP_FULL = on != 0; } }
 // trap_pick's time budget: past it every trap search stops as if out of nodes (0 = no time limit)
 static mut TRAP_DEADLINE: f64 = 0.0;
 static mut TRAP_MS: f64 = 0.0;
@@ -2184,7 +2212,7 @@ impl Tss {
         if t.w[0] <= 0 && t.w[1] <= 0 {
             let (da, dd) = (t.dg(atk)[t.p[atk] as usize], t.dg(def)[t.p[def] as usize]);
             // far apart races are exact by distance; close ones with the jump rules
-            if unsafe { LOCK_ON } && (da as i32 - dd as i32).abs() <= 2 {
+            if (unsafe { LOCK_ON } || unsafe { TRAP_FULL }) && (da as i32 - dd as i32).abs() <= 2 {
                 let mut memo = HashMap::new(); self.nodes += 4;
                 return race_win(t, atk, &mut memo, (da as u16 + dd as u16 + 6).min(40) as u8);
             }
@@ -2203,6 +2231,13 @@ impl Tss {
             if t.w[atk] > 0 { kids.extend(t.hits(def).into_iter().take(TKA).map(|x| x.2)); }
             kids.extend(t.steps().into_iter().map(|x| x.1));
             kids.iter().any(|k| self.win(k, atk, depth - 1))
+        } else if unsafe { TRAP_FULL } {
+            let mut kids: Vec<Tp> = t.pawn_moves(def).into_iter().map(|j| t.step(j)).collect();
+            if t.w[def] > 0 {
+                for k in 0..128 { if t.ok(k) { let ch = t.put(k); if ch.rd(0) < 99 && ch.rd(1) < 99 { kids.push(ch); } } }
+            }
+            self.nodes += kids.len() as u64 / 8;
+            !kids.is_empty() && kids.iter().all(|k| self.win(k, atk, depth - 1))
         } else {
             let mut kids: Vec<Tp> = t.steps().into_iter().map(|x| x.1).collect();
             if t.w[def] > 0 {
@@ -2528,6 +2563,10 @@ pub extern "C" fn mcts_reuse_set(on: i32) {
 }
 #[no_mangle]
 pub extern "C" fn mcts_min_set(n: i32) { unsafe { MCTS_MIN = n.max(0) as u32; } }
+/// early stop for move searches (not pondering, not self-play): see mcts()
+#[no_mangle]
+pub extern "C" fn early_stop_set(on: i32) { unsafe { EARLY_STOP = on != 0; } }
+static mut EARLY_STOP: bool = false;
 // playouts mcts_run does before it heeds the deadline (a slow device thinks longer instead of playing weaker)
 static mut MCTS_MIN: u32 = 0;
 #[no_mangle]

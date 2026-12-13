@@ -1293,20 +1293,35 @@ body.recording #status { order: 2; }
       return nn.ints=Q;
     }
     let WNN=null, WNNK=0, NNID=0, WCNN=null, WCNNS='';
+    // Ariadne's endgame solve: full width (every legal wall at every node, not Teichos' candidate walls), no lock rule,
+    // and one table kept from move to move and filled on the player's time too (ponder {solve}), so a position already
+    // read is answered at once
+    function solveOpts(opts){
+      return {wallTable: opts.wallTable, repPen: opts.repPen, trailPen: opts.trailPen, rep: opts.rep, even: false, lmr: false,
+        traps: false, full: 20, keepTT: true, noLock: true};
+    }
     function wasmChoose(s, timeMs, maxDepth, history, opts){
       const g = toFast(s);
+      // locks (a race the walls in hand can no longer change, judged from the routes: lib.rs locked_k) are a rule of
+      // thumb: Teichos uses them; Ariadne (net search, and its solve / race fallbacks: noLock) takes only what the
+      // search itself proves, and the net decides the rest
+      const ariadne = !!opts.noLock || !!(opts.mcts && (opts.cnn || (opts.nn && opts.nn!==true)));
+      if(W.lock_set) W.lock_set(ariadne ? 0 : 1);
+      if(W.lock_term_set) W.lock_term_set(ariadne ? 0 : 1);
+      // and Ariadne's trap check reads every reply of the defending side, so a forced trap it reports is proven
+      if(W.trap_full_set) W.trap_full_set(ariadne ? 1 : 0);
       // opts.solve {w, ms}: with few walls left (both sides at most w) a short full-width alpha-beta first; a forced
       // result it proves (won or lost race) is played at once instead of thinking the whole time
       const abNow = opts.mcts && opts.mcts.abAt!=null && g.w[0]+g.w[1] <= opts.mcts.abAt;
       if(opts.solve && opts.mcts && (opts.cnn || (opts.nn && opts.nn!==true)) && !abNow && g.w[0]+g.w[1] <= opts.solve.w){
-        const mv = wasmChoose(s, Math.min(timeMs, opts.solve.ms||250), maxDepth, history, {...opts, mcts:false, nn:undefined, cnn:undefined, solve:null, lmr:false, keepTT:false});
+        const mv = wasmChoose(s, Math.min(timeMs, opts.solve.ms||250), maxDepth, history, solveOpts(opts));
         const ls = scope.lastSearch, sc = ls ? (ls.raw ?? ls.score) : 0;
         if(mv && Math.abs(sc) >= WIN/2-200){ ls.solved = true; return mv; }   // a forced line or a decided race (the search's own 'certain')
       }
       // mcts.abAt: once the walls in hand (both sides) are at most this, the race is calculation: switch to the
       // alpha-beta with the hand evaluation (no net), which reads exact paths deeper
       if(opts.mcts && ((opts.nn && opts.nn!==true) || opts.cnn) && opts.mcts.abAt!=null && g.w[0]+g.w[1] <= opts.mcts.abAt)
-        return wasmChoose(s, timeMs, maxDepth, history, {...opts, mcts:false, nn:undefined, cnn:undefined});
+        return wasmChoose(s, timeMs, maxDepth, history, {...opts, mcts:false, nn:undefined, cnn:undefined, noLock:true});
       let io = wio();
       for(let k=0;k<64;k++){ io[k]=g.h[k]; io[64+k]=g.v[k]; }
       io[128]=g.p[0]; io[129]=g.p[1]; io[130]=g.w[0]; io[131]=g.w[1]; io[132]=g.turn;
@@ -1366,6 +1381,9 @@ body.recording #status { order: 2; }
         // reuse: the tree is kept between calls; a position already in it (pondered, or two plies after the last
         // search) continues that subtree instead of starting over
         if(W.mcts_reuse_set) W.mcts_reuse_set(M.reuse ? 1 : 0);
+        // early: stop once the playouts left cannot change the most visited move (not in the first 16 plies, where
+        // vary picks among the near-best moves by their counts, nor while pondering)
+        if(W.early_stop_set) W.early_stop_set(M.early && (history?.length||0) >= 16 ? 1 : 0);
         let m=W.mcts_run(M.nodes||0, M.c??1.5, M.kw||32, M.fpu??0.2);
         const io2=wio(), n=io2[0], visits=[]; for(let i=0;i<n;i++) visits.push([io2[1+2*i], io2[2+2*i]]);
         // opts.vary {share, plies}: early on, a random pick among the moves the search visited nearly as often as
@@ -1378,11 +1396,16 @@ body.recording #status { order: 2; }
         // opts.trap {d, n}: the wall trap search (lib.rs trap_pick) has the last word: a forced trap win is played,
         // and of the 4 most visited moves the first the opponent has no forced trap against (a few ms)
         let trap = 0;
-        if(m>=0 && opts.trap && W.trap_pick){ if(W.trap_time_set) W.trap_time_set(opts.trap.ms??500); m = W.trap_pick(m, opts.trap.d||11, opts.trap.n||30000, 4); trap = W.trap_info(); }
-        scope.lastSearch = {depth:0, nodes:W.nodes(), score:0, visits, q: W.mcts_rootq ? W.mcts_rootq() : 0, trap};
+        const mNodes = W.nodes(), mQ = W.mcts_rootq ? W.mcts_rootq() : 0;
+        if(m>=0 && opts.trap && W.trap_pick){
+          if(W.trap_time_set) W.trap_time_set(opts.trap.ms??500);
+          // (Ariadne: trap_full_set above, the trap search's forced wins are proofs: every defending reply is read)
+          m = W.trap_pick(m, opts.trap.d||11, opts.trap.n||30000, 4); trap = W.trap_info();
+        }
+        scope.lastSearch = {depth:0, nodes:mNodes, score:0, visits, q: mQ, trap};
         // no move: the root is a decided race (term) -> the alpha-beta search below plays it out
         if(m>=0) return toUI(m);
-        return wasmChoose(s, Math.max(50, deadline-Date.now()), maxDepth, history, {...opts, mcts:false});
+        return wasmChoose(s, Math.max(50, deadline-Date.now()), maxDepth, history, {...opts, mcts:false, noLock:true});
       }
       const INFW = 1e9, inW = x => x===Infinity ? INFW : x===-Infinity ? -INFW : x;
       if(opts.task){
@@ -1438,7 +1461,8 @@ body.recording #status { order: 2; }
         // several likely positions (after the player's expected replies) take turns;
         // short slices, so a real request waits little for the one in progress
         const q = p.list[p.at++ % p.list.length];
-        aiChooseMove(q.s, 150, 30, q.history, Object.assign({}, p.opts, {keepTT:true, noAge:true}));
+        // {solve}: Ariadne's endgame solve (full width, its own kept table), not the alpha-beta of p.opts
+        aiChooseMove(q.s, 150, 30, q.history, p.solve ? Object.assign(solveOpts(p.opts), {noAge:true}) : Object.assign({}, p.opts, {keepTT:true, noAge:true}));
         setTimeout(ponderSlice, 0);
       };
       // Net pondering ({mponder:{list:[{s, history}], opts, chunk, time, max}}): while the player thinks, the worker
@@ -1451,7 +1475,7 @@ body.recording #status { order: 2; }
         if(Date.now() > p.until){ mp = null; return; }
         const q = p.list[p.at++ % p.list.length], M = p.opts.mcts || {};
         aiChooseMove(q.s, 8000, 30, q.history, Object.assign({}, p.opts, {vary:false, trap:false, book:null, solve:null, keepTT:false,
-          mcts: Object.assign({}, M, {nodes: p.chunk, min: 0, eps: 0, reuse: true})}));
+          mcts: Object.assign({}, M, {nodes: p.chunk, min: 0, eps: 0, reuse: true, early: false})}));
         const ls = scope.lastSearch;
         if(ls) p.done += ls.nodes || 0;
         if(mp === p && ls) scope.postMessage({mpondered: {nodes: ls.nodes || 0}});
@@ -1714,7 +1738,7 @@ body.recording #status { order: 2; }
     const V = opts.vary;
     if(V && (history?.length || 0) < (V.plies || 16)){ const near = visits.filter(v => v[1] >= most * (V.share || 0.8)); if(near.length > 1) best = near[Math.floor(Math.random() * near.length)][0]; }
     // a forced trap win one worker found is played; otherwise a worker whose own best is this move (its trap check)
-    const won = rs.find(r => Math.floor((r.info.trap | 0) / 100) === 1);
+    const won = rs.find(r => [1, 3].includes(Math.floor((r.info.trap | 0) / 100)));   // attacks the solve proved (wasmChoose)
     const same = won || rs.find(r => top(r) === best);
     const nodes = rs.reduce((a, r) => a + (r.info.nodes || 0), 0);
     const q = rs.reduce((a, r) => a + (r.info.q || 0) * (r.info.nodes || 0), 0) / Math.max(1, nodes);
@@ -1782,7 +1806,7 @@ body.recording #status { order: 2; }
     // search saw at once, and its g7 was the 16k-playout pick)
     // solve: with 6 walls or fewer left in all, a 0.25 s alpha-beta first; a won or lost result it proves is played at
     // once instead of thinking the whole time (every level: easy and normal spread these opts)
-    hard: CNN ? {time:3500, depth:30, rootPar:true, opts:{...SEARCH, even:true, keepTT:true, cnn:CNN, mcts:{nodes:0, min:400, reuse:true}, solve:{w:6, ms:250}, trap:{d:11, n:30000, ms:300}, vary:{share:0.8, plies:16}, ...(BOOK ? {book:BOOK} : {})}}
+    hard: CNN ? {time:3500, depth:30, rootPar:true, opts:{...SEARCH, even:true, keepTT:true, cnn:CNN, mcts:{nodes:0, min:400, reuse:true, early:true}, solve:{w:6, ms:250}, trap:{d:11, n:30000, ms:300}, vary:{share:0.8, plies:16}, ...(BOOK ? {book:BOOK} : {})}}
       : NN ? {time:3500, depth:30, opts:{...SEARCH, even:true, keepTT:true, nn:NN, mcts:{nodes:0, abAt:12}}}
       : {time:3500, depth:30, ponder:true, parallel:true, opts:{...SEARCH, even:true, keepTT:true}} };
   // how long hard keeps reading while the player thinks (stopped when the tab is hidden)
@@ -3079,7 +3103,20 @@ body.recording #status { order: 2; }
     for(const w of ws.length ? ws : [aiWorker]) w.postMessage(msg);
     setPondering(true);
   }
+  // Ariadne's endgame (walls in hand at most its solve's w): every worker that searches the AI's move solves the
+  // player's position on the player's time, into the table its own solve reads next move (wasmChoose solveOpts)
+  function startSolvePonder(){
+    const o = aiLevel.opts || {};
+    if(!(mode === 'ai' && !watch && oppEngine === 'ours' && o.solve && (o.cnn || (o.nn && o.nn !== true)) && !gameOver && !view
+      && state.turn === mySeat && aiWorker && state.wallsLeft[0] + state.wallsLeft[1] <= o.solve.w)) return false;
+    const ws = aiLevel.rootPar ? livePool() : [];
+    const msg = {ponder: {s: cloneState(state), history: posHistory.slice(), opts: o, time: PONDER_MS, solve: true}};
+    for(const w of ws.length ? ws : [aiWorker]) w.postMessage(msg);
+    setPondering(true);
+    return true;
+  }
   function startPonder(){
+    if(startSolvePonder() && !aiLevel.mponder) return;
     if(mode === 'ai' && !watch && oppEngine === 'ours' && aiLevel.mponder && !gameOver && !view && state.turn === mySeat && aiWorker){ startNetPonder(); return; }
     if(!(mode === 'ai' && !watch && oppEngine === 'ours' && aiLevel.ponder && !gameOver && !view && state.turn === mySeat && aiWorker)) return;
     const guesses = [];
