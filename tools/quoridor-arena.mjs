@@ -102,7 +102,9 @@ async function playGame(g, scale, newLevel, file, newOpts) {
   const oldScope = {}; if (ti) oldScope.positionKey = E.AI.positionKey; else if (cur) { const C = loadQuoridor(file).AI; if (wasmMod && process.env.BASEWASM !== '0') C.useWasm(wasmMod); oldScope.aiChooseMove = C.aiChooseMove; oldScope.positionKey = E.AI.positionKey; } else oldAiModule(oldScope);
   const oldLv = cur ? { ...NEW[newLevel], opts: { ...NEW_OPTS, ...JSON.parse(process.env.BASEOPTS || '{}') } } : OLD.hard, newLv = NEW[newLevel];
   let outNew = -1, outOld = -1;   // ply at which each side played its last wall
-  const newSeat = g % 2 === 0 ? 0 : 1;            // even games: the new AI moves first
+  // SECOND=f: the new AI moves second in a share f of the games (spread evenly, golden-ratio order); default alternate
+  const SECONDF = process.env.SECOND === undefined ? null : +process.env.SECOND;
+  const newSeat = SECONDF === null ? (g % 2 === 0 ? 0 : 1) : (((g + 1) * 0.6180339887) % 1 < SECONDF ? 1 : 0);
   let s = E.newState(), plies = 0, illegalSeat = null;
   const oldHist = [], newHist = [], tNew = [], tOld = [];
   // the page passes the AI's pawn trail (cells it stepped off, last 3: see pawnTrail); TRAIL=0 leaves it out
@@ -112,9 +114,19 @@ async function playGame(g, scale, newLevel, file, newOpts) {
   // are left out (they only waste a tempo)
   const OPEN = +(process.env.OPEN || 0); let seed = (Math.imul(g >> 1, 2654435761) + 12345 + Math.imul(+process.env.OSEED || 0, 40503)) >>> 0;
   const rnd = n => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 16) % n; };
+  // PREFIX="e2 e8 e3 e7;e2 d9": fixed opening lines (both seats of a pair get the same one), played before the OPEN
+  // random plies; game pair k takes line k mod the number of lines
+  const PRE = (process.env.PREFIX || '').split(';').map(x => x.trim().split(/\s+/).filter(Boolean)).filter(a => a.length);
+  const pre = PRE.length ? PRE[(g >> 1) % PRE.length] : [];
   while (E.winner(s) === null && plies < 400) {
     const seat = s.turn, isNew = seat === newSeat;
-    if (plies < OPEN) {
+    if (plies < pre.length) {
+      const mv0 = E.legalMoves(s).find(m => sameMove(m, fromTi(pre[plies])));
+      if (!mv0) { illegalSeat = seat; break; }
+      noteTrail(seat, mv0); E.applyMove(s, mv0); played.push(mv0); plies++;
+      oldHist.push(oldScope.positionKey(s)); newHist.push(E.AI.positionKey(s)); continue;
+    }
+    if (plies < pre.length + OPEN) {
       const back = m => seat === 0 ? m.pos.r < s.pawns[0].r : m.pos.r > s.pawns[1].r;
       const st0 = E.legalMoves(s).filter(m => m.type === 'step'), fw = st0.filter(m => !back(m)), lm = fw.length ? fw : st0;
       const mv0 = lm[rnd(lm.length)]; noteTrail(seat, mv0); E.applyMove(s, mv0); played.push(mv0); plies++;

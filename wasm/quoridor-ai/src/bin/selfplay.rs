@@ -9,6 +9,7 @@
 //     already on the board for each side (0.3); HANDI=share where one side starts 1-3 walls short (0.2);
 //     Openings: in games from the normal start, plies < OPLY (12) are searched with OFULL playouts (1600) and
 //     always recorded; ONONE=share of those games with no random plies at all (0.4).
+//     OWIDE=plies after those sampled by sqrt(visits) among the top 6 moves with >= OWMIN (0.03) of the best's visits (0).
 //     STARTS=record file (arena RECORD lines) + PSTART=share of games that start from a random point of one (0.2).
 //   selfplay rescore NET OUT.bin2 RECORDS FULL SEED
 //     the games in RECORDS (arena RECORD lines: new_seat result moves...), e.g. against Sugiyama's AI: every
@@ -444,14 +445,22 @@ fn main() {
         let net = load_net(&a[2]); use_net(&net); let out = &a[3];
         let (full, seed): (i32, u64) = (a[5].parse().unwrap(), a[6].parse().unwrap());
         let mut f = std::fs::OpenOptions::new().create(true).append(true).open(out).unwrap(); let mut nrec = 0;
+        let last_n: usize = std::env::var("LAST").ok().and_then(|x| x.parse().ok()).unwrap_or(0);
         for (gi, line) in std::fs::read_to_string(&a[4]).unwrap().lines().enumerate() {
             let tk: Vec<&str> = line.split_whitespace().collect(); if tk.len() < 3 { continue; }
-            let (seat, res): (usize, f64) = (tk[0].parse().unwrap(), tk[1].parse().unwrap());
+            // "SEAT vV moves": a given value target V (for the side to move at each searched position) instead of
+            // the result mix, e.g. a surprise position's hindsight value
+            let hv: Option<f64> = tk[1].strip_prefix('v').and_then(|x| x.parse().ok());
+            let seat: usize = tk[0].parse().unwrap(); let res: f64 = if hv.is_some() { 0.5 } else { tk[1].parse().unwrap() };
             // winner from the new side's result (0.5 = no winner)
             let win: Option<usize> = if res > 0.75 { Some(seat) } else if res < 0.25 { Some(1 - seat) } else { None };
             let mut st = St::new(); let mut recs = Vec::new();
-            for t in &tk[2..] {
+            // LAST=n: only the positions before the line's last n moves are searched (a line that leads to one
+            // position of interest); 0 = every position of the line
+            let skip = (tk.len() - 2).saturating_sub(last_n);
+            for (i, t) in tk[2..].iter().enumerate() {
                 if st.winner().is_some() { break; }
+                if last_n > 0 && i < skip { st.apply(code_of(t)); continue; }
                 let pl = st.turn; let (m, q, vis) = search(&st, full, 0.0, 0.0);
                 let tot: i32 = vis.iter().map(|x| x.1).sum();
                 if m >= 0 && tot > 0 {
@@ -468,7 +477,8 @@ fn main() {
                 for j in 0..16 { let i = if j < pol.len() { pol[j].0 } else { -1 }; buf.extend_from_slice(&i.to_le_bytes()); }
                 for j in 0..16 { let p = if j < pol.len() { pol[j].1 } else { 0.0 }; buf.extend_from_slice(&p.to_le_bytes()); }
                 let z = match win { None => 0.0, Some(w) if w == *pl => 1.0, Some(_) => -1.0 };
-                let vt = (0.5 * z + 0.5 * q) as f32;
+                // no result (a "0 0.5" line: trap / defence / blind positions): the search value alone, not halved toward 0
+                let vt = hv.unwrap_or(if win.is_some() { 0.5 * z + 0.5 * q } else { *q }) as f32;
                 buf.extend_from_slice(&(if *pl == 0 { vt } else { -vt }).to_le_bytes());
                 buf.extend_from_slice(&gid.to_le_bytes());
                 let aux = if win.is_some() { gap(*pl) } else { f32::NAN };
@@ -487,12 +497,20 @@ fn main() {
     let mut rng = Rng(seed * 2654435761 + 12345);
     let (open_max, pre, handi, pstart) = (env_f("OPEN", 6.0) as usize, env_f("PRE", 0.3), env_f("HANDI", 0.2), env_f("PSTART", 0.2));
     let (oply, ofull, onone) = (env_f("OPLY", 12.0) as usize, env_f("OFULL", 1600.0) as i32, env_f("ONONE", 0.4));
+    // OWIDE: the first OWIDE plies after the random ones are sampled by sqrt(visits) among the search's top 6 moves with
+    // at least OWMIN of the best one's visits (wider openings; the records keep the search's own visit targets)
+    let (owide, owmin) = (env_f("OWIDE", 0.0) as usize, env_f("OWMIN", 0.03));
     // TRAP=depth: the trap search as a teacher (lib.rs trap_pick, TRAPN nodes a check): a forced trap win is played
     // and recorded as the policy target; a move the opponent has a forced trap against is skipped and dropped
     let (trapd, trapn) = (env_f("TRAP", 0.0) as i32, env_f("TRAPN", 4000.0) as i32);
     let (mut ntrap_a, mut ntrap_d) = (0usize, 0usize);
     let starts: Vec<Vec<i32>> = std::env::var("STARTS").ok().and_then(|p| std::fs::read_to_string(p).ok()).map(|s| s.lines()
         .map(|l| l.split_whitespace().skip(2).map(code_of).collect::<Vec<i32>>()).filter(|v| v.len() >= 12).collect()).unwrap_or_default();
+    // OPENINGS=file (one move list a line, optionally after "SEAT RES"): a share POPEN of the games is played from the
+    // end of one of these lines (opening wall fights: Standard, Shiller, Rush, mirror, gap, ...; ~/openings.py)
+    let openings: Vec<Vec<i32>> = std::env::var("OPENINGS").ok().and_then(|p| std::fs::read_to_string(p).ok()).map(|s| s.lines()
+        .map(|l| l.split_whitespace().filter(|t| (b'a'..=b'i').contains(&t.as_bytes()[0])).map(code_of).collect::<Vec<i32>>()).filter(|v| !v.is_empty()).collect()).unwrap_or_default();
+    let popen = env_f("POPEN", 0.25);
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(out).unwrap();
     // GAMES_OUT=file: each game's moves, one line "WINNER GID moves", for a viewer; marks: * random opening step,
     // ~ sampled (exploration, not the search's pick), ! the trap search's move, o the older net's move.
@@ -506,7 +524,11 @@ fn main() {
         let mut st = St::new(); let mut ply = 0;
         let mut open = (rng.f() * (open_max + 1) as f64) as usize; let mut normal = true;
         let mut line: Vec<String> = Vec::new(); let mut line_ok = true;
-        if !starts.is_empty() && rng.f() < pstart {
+        let ro = rng.f();
+        if !openings.is_empty() && ro < popen {
+            let g = &openings[(rng.f() * openings.len() as f64) as usize];
+            for &m in g.iter() { st.apply(m); line.push(name_of(m)); } ply = g.len(); open = 0; normal = false;
+        } else if !starts.is_empty() && rng.f() < pstart {
             // a random point (ply 4 .. len - 8, at most 40) of a recorded game
             let g = &starts[(rng.f() * starts.len() as f64) as usize]; let hi = (g.len() - 8).min(40).max(4);
             let k = 4 + (rng.f() * (hi - 4 + 1) as f64) as usize;
@@ -544,21 +566,29 @@ fn main() {
             let tot: i32 = vis.iter().map(|x| x.1).sum();
             let (mut tm, mut tk, mut trej) = (m, 0, 0);
             if trapd > 0 && !by_old { tm = trap_pick(m, trapd, trapn, 4); let i = trap_info(); tk = i / 100; trej = (i % 100) as usize; }
-            if tk == 1 { ntrap_a += 1; } else if tk == 2 { ntrap_d += 1; }
-            if is_full && !by_old && tot > 0 {
+            if tk == 1 || tk == 3 { ntrap_a += 1; } else if tk == 2 || tk == 4 { ntrap_d += 1; }
+            // a move the trap/lock search decided (1 trap win, 2 trap defence, 3 lock wall, 4 lock spoiler) is always
+            // recorded, even on a fast search: it is what the net has to learn
+            if (is_full || tk > 0) && !by_old && tot > 0 {
                 let mut top = vis.clone(); top.sort_by(|x, y| y.1.cmp(&x.1));
-                let pol: Vec<(i16, f32)> = if tk == 1 { vec![(pidx(tm, pl), 1.0)] } else {
+                let pol: Vec<(i16, f32)> = if tk == 1 || tk == 3 || tk == 4 { vec![(pidx(tm, pl), 1.0)] } else {
                     if tk == 2 { top.drain(..trej.min(top.len().saturating_sub(1))); }
                     top.truncate(16); let t2: i32 = top.iter().map(|x| x.1).sum::<i32>().max(1);
                     top.iter().map(|&(c, n)| (pidx(c, pl), n as f32 / t2 as f32)).collect() };
                 recs.push((st.row(), pol, q, pl));
             }
             let mut mv = tm;
-            if ply < tp + open && tot > 0 {
+            if ply < open + owide && tot > 0 && !by_old && tk == 0 {
+                // flatter than the visit counts: weight sqrt(visits), moves with >= OWMIN of the best's visits, top 6
+                let mut top = vis.clone(); top.sort_by(|x, y| y.1.cmp(&x.1)); let nb = top[0].1 as f64;
+                top.retain(|x| x.1 as f64 >= owmin * nb); top.truncate(6);
+                let ws: f64 = top.iter().map(|x| (x.1 as f64).sqrt()).sum(); let mut r = rng.f() * ws; mv = top[0].0;
+                for &(c, n) in top.iter() { r -= (n as f64).sqrt(); if r <= 0.0 { mv = c; break; } }
+            } else if ply < tp + open && tot > 0 {
                 let mut r = rng.f() * tot as f64;
                 for &(c, n) in vis.iter() { r -= n as f64; if r <= 0.0 { mv = c; break; } }
             }
-            line.push(name_of(mv) + if by_old { "o" } else if mv != tm { "~" } else if tk == 1 || (tk == 2 && tm != m) { "!" } else { "" });
+            line.push(name_of(mv) + if by_old { "o" } else if mv != tm { "~" } else if tk == 1 || tk == 3 || ((tk == 2 || tk == 4) && tm != m) { "!" } else { "" });
             st.apply(mv); ply += 1;
         }
         HIST.with(|h| h.borrow_mut().clear());
@@ -573,10 +603,10 @@ fn main() {
             for j in 0..16 { let i = if j < pol.len() { pol[j].0 } else { -1 }; buf.extend_from_slice(&i.to_le_bytes()); }
             for j in 0..16 { let p = if j < pol.len() { pol[j].1 } else { 0.0 }; buf.extend_from_slice(&p.to_le_bytes()); }
             let z = match result { None => 0.0, Some(w) if w == *pl => 1.0, Some(_) => -1.0 };
-            let vt = (0.5 * z + 0.5 * q) as f32;
+            let vt = (if result.is_some() { 0.5 * z + 0.5 * q } else { *q }) as f32;   // unfinished game: search value only
             buf.extend_from_slice(&(if *pl == 0 { vt } else { -vt }).to_le_bytes());
             buf.extend_from_slice(&gid.to_le_bytes());
-            let aux = if result.is_some() { gap(*pl) } else { 0.0 };
+            let aux = if result.is_some() { gap(*pl) } else { f32::NAN };   // unfinished: no gap target
             buf.extend_from_slice(&aux.to_le_bytes());
         }
         f.write_all(&buf).unwrap();

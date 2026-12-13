@@ -1361,8 +1361,30 @@ pub extern "C" fn job(m: i32, depth: i32, alpha: i32, beta: i32) -> i32 {
 // player who made `mv` (the parent's side to move).
 #[derive(Clone, Copy)]
 struct MNode { mv: i16, nc: u8, term: i8, prior: f32, n: u32, w: f32, first: u32 }
-struct Mcts { t: Vec<MNode>, cpuct: f32, kw: usize, fpu: f32, alpha: f32, eps: f32, rng: u64, rootq: f32 }
+// reuse: the tree is kept between mcts_run calls; a call on the root position (pondering in chunks) or on a
+// position one or two moves below it (the opponent's reply, the AI's move and the reply) continues that subtree.
+// rkey: the root's position key; kids: (key, node) of the root's visited children and grandchildren;
+// noised: the root priors already have the Dirichlet noise
+struct Mcts { t: Vec<MNode>, cpuct: f32, kw: usize, fpu: f32, alpha: f32, eps: f32, rng: u64, rootq: f32,
+              reuse: bool, rkey: u64, kids: Vec<(u64, u32)>, noised: bool }
 impl Mcts {
+    fn new() -> Self { Mcts { t: Vec::new(), cpuct: 1.5, kw: 32, fpu: 0.2, alpha: 0.3, eps: 0.0, rng: 0x9E3779B97F4A7C15, rootq: 0.0,
+                              reuse: false, rkey: 0, kids: Vec::new(), noised: false } }
+    // the subtree under node i becomes the whole tree (children stay contiguous)
+    fn reroot(&mut self, i: usize) {
+        let old = std::mem::take(&mut self.t);
+        let mut t: Vec<MNode> = Vec::with_capacity(old.len() / 2 + 64);
+        let mut r = old[i]; r.mv = -1; t.push(r);
+        let mut st = vec![(i, 0usize)];
+        while let Some((o, n)) = st.pop() {
+            let nd = old[o];
+            if nd.nc == 0 { continue; }
+            let f = t.len();
+            for j in 0..nd.nc as usize { t.push(old[nd.first as usize + j]); st.push((nd.first as usize + j, f + j)); }
+            t[n].first = f as u32;
+        }
+        self.t = t;
+    }
     fn unif(&mut self) -> f32 { self.rng ^= self.rng << 13; self.rng ^= self.rng >> 7; self.rng ^= self.rng << 17; ((self.rng >> 40) as f32 + 0.5) / 16777216.0 }
     // Gamma(a, 1): Marsaglia-Tsang, boosted for a < 1
     fn gamma(&mut self, a: f32) -> f32 {
@@ -1462,12 +1484,25 @@ impl Eng {
         best
     }
     fn mcts(&mut self, m: &mut Mcts, max_nodes: u32) -> i32 {
-        m.t.clear();
-        m.t.push(MNode { mv: -1, nc: 0, term: 0, prior: 1.0, n: 0, w: 0.0, first: 0 });
         let pol0 = self.pol_on; self.pol_on = true; self.nn_refresh();
-        let v0 = self.m_expand(m, 0); m.t[0].n = 1; m.t[0].w = -v0;
-        // self-play: Dirichlet(alpha) noise mixed into the root priors (weight eps)
-        if m.eps > 0.0 && m.t[0].nc > 1 {
+        let key = self.tt_key();
+        // reuse: continue the kept tree when this position is its root or one or two moves below it
+        let mut kept = false;
+        if m.reuse && !m.t.is_empty() {
+            let at = if m.rkey == key { Some(0usize) } else { m.kids.iter().find(|x| x.0 == key).map(|x| x.1 as usize) };
+            if let Some(i) = at {
+                if i != 0 { m.reroot(i); m.noised = false; }
+                kept = m.t[0].nc > 0;
+            }
+        }
+        if !kept {
+            m.t.clear(); m.noised = false;
+            m.t.push(MNode { mv: -1, nc: 0, term: 0, prior: 1.0, n: 0, w: 0.0, first: 0 });
+            let v0 = self.m_expand(m, 0); m.t[0].n = 1; m.t[0].w = -v0;
+        }
+        // self-play: Dirichlet(alpha) noise mixed into the root priors (weight eps), once per root
+        if m.eps > 0.0 && !m.noised && m.t[0].nc > 1 {
+            m.noised = true;
             let (f, n) = (m.t[0].first as usize, m.t[0].nc as usize);
             let mut g: Vec<f32> = (0..n).map(|_| m.gamma(m.alpha)).collect();
             let sum: f32 = g.iter().sum::<f32>().max(1e-9);
@@ -1511,6 +1546,23 @@ impl Eng {
         }
         self.nodes = it;
         self.pol_on = pol0;
+        // reuse: the keys of the visited children and grandchildren, to find the next call's position in the tree
+        m.kids.clear();
+        if m.reuse {
+            m.rkey = key;
+            let r = m.t[0];
+            for c in r.first as usize..(r.first as usize + r.nc as usize) {
+                let nd = m.t[c];
+                if nd.n == 0 { continue; }
+                let from = self.do_move(nd.mv as i32);
+                m.kids.push((self.tt_key(), c as u32));
+                for g in nd.first as usize..(nd.first as usize + nd.nc as usize) {
+                    if m.t[g].n == 0 { continue; }
+                    let f2 = self.do_move(m.t[g].mv as i32); m.kids.push((self.tt_key(), g as u32)); self.undo_move(m.t[g].mv as i32, f2);
+                }
+                self.undo_move(nd.mv as i32, from);
+            }
+        }
         m.rootq = if m.t[0].n > 0 { -m.t[0].w / m.t[0].n as f32 } else { 0.0 };
         let r = m.t[0];
         let mut best = -1; let mut bn = 0u32;
@@ -1917,8 +1969,115 @@ impl Tp {
         v
     }
     fn at_goal(&self, q: usize) -> bool { let r = self.p[q] / 9; if q == 0 { r == 8 } else { r == 0 } }
+    fn rd(&self, q: usize) -> u8 { self.dg(q)[self.p[q] as usize] }
+    // pawn moves of q with the real rules (the other pawn blocks: straight jump, or diagonal when a wall or the edge
+    // is behind it), as cells
+    fn pawn_moves(&self, q: usize) -> Vec<usize> {
+        let x = self.p[q] as usize; let y = self.p[1 - q] as usize; let mut v = Vec::new();
+        // open(a, d): the cell next to a in direction d (0 down r+1, 1 up, 2 right c+1, 3 left), if no wall/edge
+        let open = |a: usize, d: usize| -> Option<usize> {
+            let (r, c) = (a / 9, a % 9);
+            match d { 0 => if r < 8 && !self.hb(r, c) { Some(a + 9) } else { None },
+                      1 => if r > 0 && !self.hb(r - 1, c) { Some(a - 9) } else { None },
+                      2 => if c < 8 && !self.vb(r, c) { Some(a + 1) } else { None },
+                      _ => if c > 0 && !self.vb(r, c - 1) { Some(a - 1) } else { None } }
+        };
+        for d in 0..4 {
+            let Some(n) = open(x, d) else { continue };
+            if n != y { v.push(n); continue; }
+            if let Some(b) = open(y, d) { v.push(b); continue; }
+            for e in if d < 2 { [2, 3] } else { [0, 1] } { if let Some(b) = open(y, e) { if b != x { v.push(b); } } }
+        }
+        v
+    }
 }
-struct Tss { tt: std::collections::HashMap<(Tp, u8), (u8, bool)>, nodes: u64, limit: u64 }
+// exact race once neither side has walls: pawns block each other and jump (the face-off tempo), both sides moving
+// only along moves that do not lengthen their own path. Does `atk` win with `turn` to move?
+fn race_win(t: &Tp, atk: usize, memo: &mut HashMap<(u8, u8, u8, u8), bool>, depth: u8) -> bool {
+    if t.at_goal(atk) { return true; } if t.at_goal(1 - atk) { return false; }
+    let q = t.turn as usize; let dg = t.dg(q); let (a, d) = (t.rd(atk), t.rd(1 - atk));
+    if depth == 0 { return if q == atk { a <= d } else { a < d }; }
+    let key = (t.p[0], t.p[1], t.turn, depth); if let Some(&r) = memo.get(&key) { return r; }
+    let cur = dg[t.p[q] as usize];
+    let mut kids: Vec<usize> = t.pawn_moves(q).into_iter().filter(|&c| dg[c] <= cur).collect();
+    if kids.is_empty() { kids = t.pawn_moves(q); }
+    let res = if q == atk { kids.iter().any(|&c| race_win(&t.step(c), atk, memo, depth - 1)) }
+              else { kids.iter().all(|&c| race_win(&t.step(c), atk, memo, depth - 1)) };
+    memo.insert(key, res); res
+}
+impl Tp {
+    // ---- locks (Sugiyama's winning pattern): q is "locked" when the opponent's walls can no longer lengthen q's path:
+    // no single wall gains, and (opponent with 2+ walls) no zero-gain wall on q's shortest routes sets up one that does.
+    // Typically q's walls made the blocking walls illegal (overlap / cross / cut-off).
+    fn locked(&self, q: usize) -> bool {
+        if self.w[1 - q] <= 0 { return true; }
+        if !self.hits(q).is_empty() { return false; }
+        if self.w[1 - q] < 2 { return true; }
+        let s = self.p[q] as usize; let dg = self.dg(q); let df = self.bfs(&[s]); let dd = dg[s];
+        let tight = |a: usize, b: usize| df[a] as u16 + 1 + dg[b] as u16 == dd as u16 || df[b] as u16 + 1 + dg[a] as u16 == dd as u16;
+        for k in 0..128 {
+            let (o, r, c) = (k / 64, (k % 64) / 8, k % 8); let i = r * 9 + c;
+            let hit = if o == 0 { tight(i, i + 9) || tight(i + 1, i + 10) } else { tight(i, i + 1) || tight(i + 9, i + 10) };
+            if !hit || !self.ok(k) { continue; }
+            let mut t = *self; t.turn = (1 - q) as u8; let t = t.put(k);
+            if t.rd(0) >= 99 || t.rd(1) >= 99 { continue; }
+            if !t.hits(q).is_empty() { return false; }
+        }
+        true
+    }
+    // winning lock walls of the side to move q: after the wall the opponent (to move) cannot slow q any more and q is
+    // strictly ahead in the race. Only walls touching q's shortest routes (or next to them) are tried.
+    fn win_locks(&self) -> Vec<usize> {
+        let q = self.turn as usize; let mut v = Vec::new(); if self.w[q] <= 0 { return v; }
+        let s = self.p[q] as usize; let dg = self.dg(q); let df = self.bfs(&[s]); let dd = dg[s]; if dd >= 99 { return v; }
+        let mut near = [false; 81];
+        for i in 0..81 { if df[i] as u16 + dg[i] as u16 == dd as u16 {
+            let (r, c) = (i / 9, i % 9); near[i] = true;
+            if r > 0 { near[i - 9] = true; } if r < 8 { near[i + 9] = true; } if c > 0 { near[i - 1] = true; } if c < 8 { near[i + 1] = true; }
+        } }
+        for k in 0..128 {
+            let (r, c) = ((k % 64) / 8, k % 8); let i = r * 9 + c;
+            if !(near[i] || near[i + 1] || near[i + 9] || near[i + 10]) || !self.ok(k) { continue; }
+            let t = self.put(k); let (a, b) = (t.rd(q), t.rd(1 - q));
+            if a >= 99 || b >= 99 || a >= b { continue; }   // opponent to move: q wins the race only when strictly shorter
+            if t.locked(q) { v.push(k); }
+        }
+        v
+    }
+}
+impl Tp {
+    // defence walls of q (q to move, q has walls): walls that do not lengthen q's own path but lower the opponent's
+    // best single-wall gain against q, by how much (largest first, at most n). A lock is the extreme case (gain -> 0).
+    fn def_walls(&self, q: usize, n: usize) -> Vec<(i32, usize, Tp)> {
+        let mut v = Vec::new(); if self.w[q] <= 0 || self.w[1 - q] <= 0 { return v; }
+        let g0 = self.hits(q).first().map(|x| x.0).unwrap_or(0); if g0 <= 0 { return v; }
+        let s = self.p[q] as usize; let dg = self.dg(q); let df = self.bfs(&[s]); let dd = dg[s]; if dd >= 99 { return v; }
+        let mut near = [false; 81];
+        for i in 0..81 { if df[i] as u16 + dg[i] as u16 == dd as u16 {
+            let (r, c) = (i / 9, i % 9); near[i] = true;
+            if r > 0 { near[i - 9] = true; } if r < 8 { near[i + 9] = true; } if c > 0 { near[i - 1] = true; } if c < 8 { near[i + 1] = true; }
+        } }
+        for k in 0..128 {
+            let (r, c) = ((k % 64) / 8, k % 8); let i = r * 9 + c;
+            if !(near[i] || near[i + 1] || near[i + 9] || near[i + 10]) || !self.ok(k) { continue; }
+            let t = self.put(k); let a = t.rd(q); if a >= 99 || t.rd(1 - q) >= 99 || a > dd { continue; }   // own path not longer
+            let g1 = t.hits(q).first().map(|x| x.0).unwrap_or(0);
+            if g1 < g0 { v.push((g0 - g1, k, t)); }
+        }
+        v.sort_by(|x, y| y.0.cmp(&x.0)); v.truncate(n); v
+    }
+}
+// LOCK: lock walls in the trap search (attacker: a winning lock wins; defender: spoils them) and in trap_defend
+static mut LOCK_ON: bool = true;
+#[no_mangle]
+pub extern "C" fn lock_set(on: i32) { unsafe { LOCK_ON = on != 0; } }
+// spoilers of a wall: the walls that overlap or cross it
+fn spoilers(k: usize) -> Vec<usize> {
+    let (o, r, c) = (k / 64, (k % 64) / 8, k % 8); let mut sp = vec![(1 - o) * 64 + r * 8 + c];
+    if o == 0 { if c > 0 { sp.push(k - 1); } if c < 7 { sp.push(k + 1); } } else { if r > 0 { sp.push(k - 8); } if r < 7 { sp.push(k + 8); } }
+    sp
+}
+struct Tss { tt: std::collections::HashMap<(Tp, u8), (u8, bool)>, nodes: u64, limit: u64, lock_min: u8 }
 // trap_pick's time budget: past it every trap search stops as if out of nodes (0 = no time limit)
 static mut TRAP_DEADLINE: f64 = 0.0;
 static mut TRAP_MS: f64 = 0.0;
@@ -1928,12 +2087,21 @@ impl Tss {
         if t.at_goal(atk) { return true; } if t.at_goal(def) { return false; }
         if t.w[0] <= 0 && t.w[1] <= 0 {
             let (da, dd) = (t.dg(atk)[t.p[atk] as usize], t.dg(def)[t.p[def] as usize]);
+            // far apart races are exact by distance; close ones with the jump rules
+            if unsafe { LOCK_ON } && (da as i32 - dd as i32).abs() <= 2 {
+                let mut memo = HashMap::new(); self.nodes += 4;
+                return race_win(t, atk, &mut memo, (da as u16 + dd as u16 + 6).min(40) as u8);
+            }
             return if t.turn as usize == atk { da <= dd } else { da < dd };
         }
         if depth == 0 || self.nodes >= self.limit { return false; }
         if let Some(&(d, r)) = self.tt.get(&(*t, atk as u8)) { if (r && d <= depth) || (!r && d >= depth) { return r; } }
         self.nodes += 1;
         if self.nodes & 63 == 0 && unsafe { TRAP_DEADLINE > 0.0 && now() > TRAP_DEADLINE } { self.nodes = self.limit; return false; }
+        let lock = unsafe { LOCK_ON } && depth >= self.lock_min;
+        if lock && t.turn as usize == atk && t.w[atk] > 0 {
+            self.nodes += 16; if !t.win_locks().is_empty() { self.tt.insert((*t, atk as u8), (depth, true)); return true; }
+        }
         let res = if t.turn as usize == atk {
             let mut kids: Vec<Tp> = Vec::new();
             if t.w[atk] > 0 { kids.extend(t.hits(def).into_iter().take(TKA).map(|x| x.2)); }
@@ -1951,6 +2119,17 @@ impl Tss {
                     if o == 0 { if c > 0 { sp.push(k - 1); } if c < 7 { sp.push(k + 1); } } else { if r > 0 { sp.push(k - 8); } if r < 7 { sp.push(k + 8); } }
                     for j in sp { if t.ok(j) { let ch = t.put(j); if ch.dg(0)[ch.p[0] as usize] < 99 && ch.dg(1)[ch.p[1] as usize] < 99 { kids.push(ch); } } }
                 }
+                // the attacker's winning lock walls next move: spoil them (overlap / cross); and the defender's own
+                // defence walls (lower the attacker's best wall against the defender)
+                if unsafe { LOCK_ON } && depth >= self.lock_min + 1 {
+                    self.nodes += 16; kids.extend(t.def_walls(def, 3).into_iter().map(|x| x.2));
+                }
+                if unsafe { LOCK_ON } && depth >= self.lock_min + 1 && t.w[atk] > 0 {
+                    self.nodes += 16;
+                    for k in a2.win_locks().into_iter().take(4) { for j in spoilers(k) {
+                        if t.ok(j) { let ch = t.put(j); if ch.rd(0) < 99 && ch.rd(1) < 99 { kids.push(ch); } }
+                    } }
+                }
             }
             !kids.is_empty() && kids.iter().all(|k| self.win(k, atk, depth - 1))
         };
@@ -1961,9 +2140,12 @@ impl Tss {
 /// a forced win for the side to move by the trap search within max_depth plies (odd, iterative deepening):
 /// (plies, first move code: cell for a step, 100 + key for a wall)
 pub fn trap_search(t: &Tp, max_depth: u8, limit: u64) -> Option<(u8, i32)> {
-    let t = *t; let atk = t.turn as usize; let mut ts = Tss { tt: HashMap::new(), nodes: 0, limit };
+    let t = *t; let atk = t.turn as usize; let mut ts = Tss { tt: HashMap::new(), nodes: 0, limit, lock_min: 99 };
+    // a winning lock wall now (plies 0 marks it)
+    if unsafe { LOCK_ON } && t.w[atk] > 0 { if let Some(&k) = t.win_locks().first() { return Some((0, 100 + k as i32)); } }
     let mut d = 1;
     while d <= max_depth {
+        ts.lock_min = d.saturating_sub(2);
         let mut first: Vec<(i32, Tp)> = Vec::new();
         if t.w[atk] > 0 { first.extend(t.hits(1 - atk).into_iter().take(TKA).map(|x| (100 + x.1 as i32, x.2))); }
         first.extend(t.steps().into_iter().map(|x| (x.0 as i32, x.1)));
@@ -1989,7 +2171,7 @@ pub extern "C" fn trap_pick(best: i32, depth: i32, limit: i32, k: i32) -> i32 {
     let t = eng().tp(); let me = t.turn as usize; let (d, l) = (depth.clamp(1, 31) as u8, limit.max(1) as u64);
     unsafe { TRAP_DEADLINE = if TRAP_MS > 0.0 { now() + TRAP_MS } else { 0.0 }; }
     unsafe { TRAP_INFO = (0, 0); }
-    if t.w[me] > 0 { if let Some((_, m)) = trap_search(&t, d, l) { unsafe { TRAP_INFO = (1, 0); } return m; } }
+    if t.w[me] > 0 { if let Some((pl, m)) = trap_search(&t, d, l) { unsafe { TRAP_INFO = (if pl == 0 { 3 } else { 1 }, 0); } return m; } }
     if t.w[1 - me] <= 0 || best < 0 { return best; }
     let mut cand: Vec<(u32, i32)> = unsafe { MT.as_ref() }.map(|m| { let r = m.t[0]; (r.first as usize..(r.first + r.nc as u32) as usize).map(|i| (m.t[i].n, m.t[i].mv as i32)).collect() }).unwrap_or_default();
     cand.sort_by(|a, b| b.0.cmp(&a.0)); cand.truncate(k.max(1) as usize);
@@ -2002,7 +2184,7 @@ pub fn trap_pick_list(best: i32, cand: &[i32], depth: i32, limit: i32) -> i32 {
     let t = eng().tp(); let me = t.turn as usize; let (d, l) = (depth.clamp(1, 31) as u8, limit.max(1) as u64);
     unsafe { TRAP_DEADLINE = if TRAP_MS > 0.0 { now() + TRAP_MS } else { 0.0 }; }
     unsafe { TRAP_INFO = (0, 0); }
-    if t.w[me] > 0 { if let Some((_, m)) = trap_search(&t, d, l) { unsafe { TRAP_INFO = (1, 0); } return m; } }
+    if t.w[me] > 0 { if let Some((pl, m)) = trap_search(&t, d, l) { unsafe { TRAP_INFO = (if pl == 0 { 3 } else { 1 }, 0); } return m; } }
     if t.w[1 - me] <= 0 || best < 0 { return best; }
     trap_defend(&t, best, cand, d, l)
 }
@@ -2013,6 +2195,16 @@ fn trap_defend(t: &Tp, best: i32, list: &[i32], d: u8, l: u64) -> i32 {
     for (j, &(_, mv)) in cand.iter().enumerate() {
         let t2 = if mv < 100 { t.step(mv as usize) } else { t.put((mv - 100) as usize) };
         if t2.at_goal(me) || trap_search(&t2, d, l).is_none() { if j > 0 { unsafe { TRAP_INFO = (2, j as i32); } } return mv; }
+    }
+    // every candidate lost: try the walls that spoil the opponent's winning lock walls (as if it moved now)
+    if unsafe { LOCK_ON } && t.w[me] > 0 {
+        let mut o = *t; o.turn = (1 - me) as u8; let mut extra: Vec<usize> = Vec::new();
+        for k in o.win_locks().into_iter().take(4) { for j in spoilers(k) { if t.ok(j) && !extra.contains(&j) { extra.push(j); } } }
+        for (_, k, _) in t.def_walls(me, 6) { if !extra.contains(&k) { extra.push(k); } }
+        for k in extra.into_iter().take(12) {
+            let t2 = t.put(k); if t2.rd(0) >= 99 || t2.rd(1) >= 99 { continue; }
+            if trap_search(&t2, d, l).is_none() { unsafe { TRAP_INFO = (4, 0); } return 100 + k as i32; }
+        }
     }
     best
 }
@@ -2173,6 +2365,7 @@ pub extern "C" fn race_debug(depth: i32) -> i32 { let e = eng(); e.race_win(dept
 pub extern "C" fn cnn_alloc(c: i32, b: i32, vh: i32, cin: i32) -> *mut f32 {
     let (c, b, vh) = ((c as usize).clamp(1, 128), b.max(0) as usize, (vh as usize).clamp(1, 256));
     let cin = if cin as usize == CIN_MAX || cin as usize == CIN_WG { cin as usize } else { CIN };   // 0 (an older caller) = 10
+    unsafe { if let Some(m) = (*core::ptr::addr_of_mut!(MT)).as_mut() { m.t.clear(); m.kids.clear(); } }   // a new net: a kept tree is stale
     *cnn() = Some(Cnn { cin, c, b, vh, w: vec![0.0; cnn_len(cin, c, b, vh)], on: false, x: vec![0.0; 121 * cin], a: vec![0.0; 121 * c], t: vec![0.0; 121 * c], u: vec![0.0; 121 * c], lg: [0.0; 243] });
     cnn().as_mut().unwrap().w.as_mut_ptr()
 }
@@ -2194,8 +2387,11 @@ pub extern "C" fn cnn_debug() -> f64 {
 pub extern "C" fn mcts_run(max_nodes: i32, cpuct: f64, kwalls: i32, fpu: f64) -> i32 {
     let e = eng();
     if !cnn_on() && e.nn_w.len() <= e.pol_off() { return -2; }
-    let m = unsafe { if MT.is_none() { MT = Some(Mcts { t: Vec::new(), cpuct: 1.5, kw: 32, fpu: 0.2, alpha: 0.3, eps: 0.0, rng: 0x9E3779B97F4A7C15, rootq: 0.0 }); } MT.as_mut().unwrap() };
-    m.cpuct = cpuct as f32; m.kw = kwalls.max(1) as usize; m.fpu = fpu as f32;
+    let m = unsafe { if MT.is_none() { MT = Some(Mcts::new()); } MT.as_mut().unwrap() };
+    // a kept tree was built with these settings: other ones start over
+    let kw = kwalls.max(1) as usize;
+    if m.kw != kw || m.cpuct != cpuct as f32 || m.fpu != fpu as f32 { m.t.clear(); }
+    m.cpuct = cpuct as f32; m.kw = kw; m.fpu = fpu as f32;
     e.mcts(m, if max_nodes > 0 { max_nodes as u32 } else { u32::MAX })
 }
 
@@ -2215,10 +2411,16 @@ pub extern "C" fn mcts_priors() -> i32 {
 /// self-play root noise for the next mcts_run calls: Dirichlet(alpha), weight eps (0 = off)
 #[no_mangle]
 pub extern "C" fn mcts_noise(alpha: f64, eps: f64, seed: f64) {
-    let m = unsafe { if MT.is_none() { MT = Some(Mcts { t: Vec::new(), cpuct: 1.5, kw: 32, fpu: 0.2, alpha: 0.3, eps: 0.0, rng: 0x9E3779B97F4A7C15, rootq: 0.0 }); } MT.as_mut().unwrap() };
+    let m = unsafe { if MT.is_none() { MT = Some(Mcts::new()); } MT.as_mut().unwrap() };
     m.alpha = alpha as f32; m.eps = eps as f32; if seed != 0.0 { m.rng = (seed as u64) | 1; }
 }
 /// the root's value for the side to move after the last mcts_run
+/// keep the tree between mcts_run calls (1) or start each one fresh (0, the default; also drops a kept tree)
+#[no_mangle]
+pub extern "C" fn mcts_reuse_set(on: i32) {
+    let m = unsafe { if MT.is_none() { MT = Some(Mcts::new()); } MT.as_mut().unwrap() };
+    m.reuse = on != 0; if !m.reuse { m.t.clear(); m.kids.clear(); }
+}
 #[no_mangle]
 pub extern "C" fn mcts_min_set(n: i32) { unsafe { MCTS_MIN = n.max(0) as u32; } }
 // playouts mcts_run does before it heeds the deadline (a slow device thinks longer instead of playing weaker)
