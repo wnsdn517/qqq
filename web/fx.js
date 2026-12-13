@@ -672,7 +672,12 @@
     const dt = last ? Math.min(0.05, (t - last) / 1000) : 1 / 60;
     last = t;
     const H = innerHeight;
-    ctx.clearRect(0, 0, innerWidth, H);
+    // the window can change size (or zoom) mid-celebration: refit, and clear the whole canvas in its own pixels.
+    // Clearing innerWidth x innerHeight left the rest of a canvas sized for a wider window uncleared, so every
+    // piece falling there left its fluttering path behind
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    if (canvas.width !== Math.round(innerWidth * dpr) || canvas.height !== Math.round(H * dpr)) fit();
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.restore();
     for (let i = parts.length - 1; i >= 0; i--) {
       const p = parts[i];
       p.t += dt; p.y += p.vy * dt; p.spin += p.vs * dt;
