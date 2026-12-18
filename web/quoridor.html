@@ -63,6 +63,11 @@
 @keyframes initArc { 0% { --ia: 0deg; --ib: 0deg; } 50% { --ia: 0deg; --ib: 360deg; } 100% { --ia: 360deg; --ib: 360deg; } }
 @keyframes initBreath { 0%, 100% { transform: scale(.62); } 50% { transform: scale(.8); } }
 @media (prefers-reduced-motion: reduce) { .seat-bar.init .chip::after { animation: none; --ib: 360deg; opacity: .4; } .seat-bar.init .chip .cd > i { animation: none; } }
+.moves-head{display:flex;align-items:center;gap:8px}
+.moves-head .moves-count{margin-left:auto}
+.moves-copy{height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer}
+.moves-copy:disabled{opacity:.45;cursor:default}
+.moves-copy:not(:disabled):hover{border-color:var(--p1)}
 /* big screens: the board grows with the window (the shared cap of 600px left a small board on a large screen);
    it stays within the height left by the seat bars and status, and the width left by the side rail */
 :root { --board-max: min(860px, max(300px, calc(100svh - var(--board-chrome))), calc(100vw - 24px)); }
@@ -266,10 +271,10 @@ body.recording #status { order: 2; }
 .wall-ov { transform: translate(-50%, -100%); animation: wallOvIn .15s ease-out both; }
 .wall-ov.below { transform: translate(-50%, 0); }
 @keyframes wallOvIn { from { opacity: 0; } }
-.wall-ov button { width: 28px; height: 28px; min-width: 28px; padding: 0; margin: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; color: var(--ink); cursor: pointer; }
-.wall-ov button svg { width: 14px; height: 14px; }
+.wall-ov button { width: 38px; height: 38px; min-width: 38px; padding: 0; margin: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; color: var(--ink); cursor: pointer; }
+.wall-ov button svg { width: 18px; height: 18px; }
 .wall-ov button:hover { background: var(--surface-2); }
-.wall-ov button[data-a="place"] { width: 30px; border-radius: 999px; background: #16a34a; color: #fff; }
+.wall-ov button[data-a="place"] { width: 44px; border-radius: 999px; background: #16a34a; color: #fff; }
 .wall-ov.wait button[data-a="place"] { background: #9aa1ad; }   /* not my turn: the confirm is greyed out */
 .touch-tip { position: absolute; z-index: 40; transform: translateX(-50%); padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 800; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .1s; background: var(--ink); color: var(--bg); box-shadow: 0 4px 14px rgb(0 0 0 / .35); }
 .loupe { position: absolute; z-index: 39; width: 76px; height: 76px; margin-left: -38px; border-radius: 20px; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .1s; border: 2px solid var(--ink); background: #0b1220; box-shadow: 0 6px 20px rgb(0 0 0 / .5); }
@@ -365,7 +370,7 @@ body.recording #status { order: 2; }
     </section>
     <div id="onlineSlot"></div>
     <section class="panel moves" aria-label="수 기록">
-      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span><button type="button" class="moves-copy" id="copyMoves" disabled>기보 복사</button></div>
       <ol class="moves-list" id="moveList"></ol>
     </section>
     <section class="panel records" aria-label="이 게임의 기록">
@@ -2026,10 +2031,17 @@ body.recording #status { order: 2; }
     const winner = prev.p0===1 ? 0 : 1;
     return last[0]!==winner || sameMove(prev.best, last[1]) ? prev.p0 : p0;
   }
-  function noteEval(at, p0, best){ evals[at] = {p0, best}; annotate(at-1); annotate(at); }
+  // how clearly the search preferred its best move: its share of all visits and its lead over the runner-up
+  function concOf(info){
+    const v = info && info.visits; if(!v || v.length < 2) return null;
+    const tot = v.reduce((a, x) => a + x[1], 0); if(!tot) return null;
+    const n = v.map(x => x[1]).sort((a, b) => b - a);
+    return {top: n[0] / tot, gap: (n[0] - n[1]) / tot};
+  }
+  function noteEval(at, p0, best, conc){ evals[at] = {p0, best, conc: conc || null}; annotate(at-1); annotate(at); }
   function noteFinal(){ const w = resultWinner(); if(w!==null) noteEval(moveList.length, w===0 ? 1 : 0, null); }
   function annotate(i){
-    if(i<0 || i>=moveList.length || nags[i]!==undefined) return;
+    if(i<0 || i>=moveList.length) return;
     const a = evals[i], b = evals[i+1];
     if(!a || !b) return;
     const [seat, mv] = moveList[i];
@@ -2037,14 +2049,20 @@ body.recording #status { order: 2; }
     const before = mine(a.p0), after = mine(b.p0), d = after - before;
     const best = sameMove(a.best, mv);
     let nag = '';
-    // the engine's own choice is never marked as a mistake (search noise between two depths is not a blunder)
-    if(best && d < 0) nag = '';
+    // The engine's own choice is never marked as a mistake (search noise between two depths is not a blunder).
+    // A good mark is for a move the search clearly preferred (c): the win chance rising across a move says
+    // little, since the two numbers come from different searches, so it only has to stay put (d > -0.03).
+    // Not in the first moves, where nearly every book move is "the" move, and not in a decided game.
+    const c = a.conc, calm = best && c && i >= 10 && before > 0.15 && before < 0.85 && d > -0.03;
+    if(best){
+      if(calm && c.top >= 0.75 && c.gap >= 0.6) nag = '!!';
+      else if(calm && c.top >= 0.55 && c.gap >= 0.35) nag = '!';
+    }
     else if(d <= -0.25) nag = '??';
     else if(d <= -0.12) nag = '?';
     else if(d <= -0.06) nag = '?!';
-    else if(best && d >= 0.2) nag = '!!';
-    else if(best && d >= 0.08) nag = '!';
-    else if(!best && mv.type==='wall' && d > -0.02 && before > 0.2 && before < 0.8) nag = '!?';
+    else if(mv.type==='wall' && d > -0.02 && before > 0.2 && before < 0.8) nag = '!?';
+    if(nags[i] === nag) return;
     nags[i] = nag;
     renderMoves();
   }
@@ -2056,7 +2074,7 @@ body.recording #status { order: 2; }
     requestAiMove(cloneState(state), {time: 450, depth: 30, opts: SEARCH}, posHistory.slice(), () => at!==posHistory.length).then(({mv, info}) => {
       if(at!==posHistory.length || !info) return;
       winP0 = keepProof(at, winChance(info.score, state.turn));
-      noteEval(at, winP0, mv);
+      noteEval(at, winP0, mv, concOf(info));
     });
   }
 
@@ -2136,7 +2154,18 @@ body.recording #status { order: 2; }
   //  - near a groove crossing, a clearly closer groove wins, otherwise the
   //    orientation that is legal (and, if both are, the stronger one) is chosen.
   // wallOnly (a held finger, under the magnifier): always the nearest groove's wall, never a move: moving is a tap
-  function classifyTouch(p, wallOnly){
+  // magnet: an illegal wall aimed by touch jumps to the nearest legal wall within about one tile
+  function snapLegal(t, p){
+    if(!t || t.kind !== 'wall' || t.legal || state.wallsLeft[mySeat] <= 0) return t;
+    let best = null, bd = STEP * 1.1;
+    for(const k of legalWallSet){
+      const [r, c, o] = k.split(','), d = Math.hypot(crossing(+c) - p.x, crossing(+r) - p.y);
+      if(d < bd){ bd = d; best = {kind:'wall', r:+r, c:+c, o, legal:true}; }
+    }
+    return best || t;
+  }
+  function classifyTouch(p, wallOnly){ return snapLegal(classifyTouch0(p, wallOnly), p); }
+  function classifyTouch0(p, wallOnly){
     const size = BOARD*CELL + (BOARD-1)*GAP;
     const bx = p.x-OFF, by = p.y-OFF;
     if(bx < -8 || by < -8 || bx > size+8 || by > size+8) return null;
@@ -2220,7 +2249,7 @@ body.recording #status { order: 2; }
   let tip = null, tipShape = null, tipRing = null, loupe = null, lsvg = null;
   function tipHide(){ if(loupe) loupe.style.opacity = '0'; if(tip) tip.style.opacity = '0'; if(tipShape) tipShape.setAttribute('opacity', '0'); if(tipRing) tipRing.setAttribute('opacity', '0'); }
   function tipShow(e){
-    if(e.pointerType==='mouse' || view || gameOver || asking || isSetup()) return tipHide();
+    if(e.pointerType==='mouse' || !touching || view || gameOver || asking || isSetup() || (mode==='ai' && watch)) return tipHide();
     const wrap = svg.parentElement;
     if(!tip){ tip = document.createElement('div'); tip.className = 'touch-tip'; wrap.appendChild(tip); }
     if(!tipShape){ tipShape = svgEl('rect', {rx:4, fill:'none', 'stroke-width':3, opacity:0, 'pointer-events':'none'}); svg.appendChild(tipShape); }
@@ -2245,7 +2274,7 @@ body.recording #status { order: 2; }
     tip.textContent = txt; tip.classList.toggle('bad', !ok);
     const px = Math.max(60, Math.min(wr.width - 60, e.clientX - wr.left)), fy = e.clientY - wr.top;
     // loupe above the finger, the label above the loupe; near the top edge both hop below the finger
-    const above = fy > 130, ly = above ? fy - 112 : fy + 40;
+    const above = fy > 130, ly = above ? fy - 100 : fy + 40;
     tip.style.left = px + 'px'; tip.style.top = (above ? ly - 34 : ly + 82) + 'px';
     tip.style.opacity = '1';
     if(!loupe){ loupe = document.createElement('div'); loupe.className = 'loupe'; loupe.appendChild(lsvg = svgEl('svg', {})); wrap.appendChild(loupe); }
@@ -2259,7 +2288,7 @@ body.recording #status { order: 2; }
     for(const ch of svg.children) lsvg.appendChild(ch.cloneNode(true));
   }
   // the magnifier and label show only while the finger is held (0.2s) or sliding; a quick tap just aims
-  let holdOn = false, holdTimer = 0, holdX = 0, holdY = 0, lastEv = null;
+  let touching = false, holdOn = false, holdTimer = 0, holdX = 0, holdY = 0, lastEv = null;
   // charge: a hold that stays still long enough arms the aimed wall; lifting it then installs the wall
   const CHARGE_MS = 700;
   let charged = false, heldCharged = false, chargeTimer = 0, chargeX = 0, chargeY = 0;
@@ -2283,15 +2312,15 @@ body.recording #status { order: 2; }
     lastPointerType = e.pointerType || 'mouse';
     if(e.pointerType === 'mouse') return;
     holdOn = false; holdX = e.clientX; holdY = e.clientY; lastEv = e;
-    clearTimeout(holdTimer); holdTimer = setTimeout(() => { holdOn = true; if(lastEv) tipShow(lastEv); startCharge(lastEv); placeWallLabel(pendingWall); }, 200);
+    clearTimeout(holdTimer); touching = true;
+    holdTimer = setTimeout(() => { if(!touching) return; holdOn = true; if(lastEv) tipShow(lastEv); placeWallLabel(pendingWall); }, 200);
   }, true);
   svg.addEventListener('pointermove', (e) => {
-    if(e.pointerType === 'mouse' || !e.buttons) return;
+    if(e.pointerType === 'mouse' || !e.buttons || !touching) return;
     lastEv = e;
     if(!holdOn && Math.hypot(e.clientX - holdX, e.clientY - holdY) > 8){ holdOn = true; placeWallLabel(pendingWall); }
     if(holdOn){
       // moving the finger re-aims, so the charge starts over from where it stopped
-      if(Math.hypot(e.clientX - chargeX, e.clientY - chargeY) > 6) startCharge(e);
       tipShow(e);
     }
   }, true);
@@ -2301,13 +2330,13 @@ body.recording #status { order: 2; }
   for(const ev of ['pointerup', 'pointercancel']) svg.addEventListener(ev, (e) => {
     clearTimeout(holdTimer); clearTimeout(chargeTimer);
     heldAim = holdOn;
-    heldCharged = ev === 'pointerup' && holdOn && charged;
-    holdOn = false; charged = false;
+    heldCharged = false; touching = false;
+    holdOn = false; charged = false; tipHide();
     if(loupe) loupe.classList.remove('ready');
     if(tipRing) tipRing.classList.remove('charging', 'ready');
     placeWallLabel(pendingWall);
   }, true);
-  for(const ev of ['pointerup', 'pointercancel', 'pointerleave']) svg.addEventListener(ev, e => { if(e.pointerType!=='mouse') setTimeout(tipHide, 120); }, true);
+  for(const ev of ['pointerup', 'pointercancel', 'pointerleave']) svg.addEventListener(ev, e => { if(e.pointerType!=='mouse'){ touching = false; clearTimeout(holdTimer); tipHide(); } }, true);
   svg.addEventListener('pointerdown', (e) => {
     lastPointerType = e.pointerType || 'mouse';
     if(e.pointerType==='mouse' || !pendingWall) return;
@@ -2378,6 +2407,7 @@ body.recording #status { order: 2; }
     tapAt(e);
   });
   function tapAt(e){
+    if(mode === 'ai' && watch) return;   // AI vs AI: nothing to aim
     if(!isMyTurn()){
       // the opponent is moving: a wall can still be aimed and previewed; it is placed only when the turn comes
       if(view || gameOver || asking || isSetup()) return;
@@ -2559,7 +2589,7 @@ body.recording #status { order: 2; }
         layer.appendChild(dot);
       });
       // Looping animations take their phase from the clock, so a redraw continues them instead of restarting.
-      if(pendingMove && isMyTurn()){ const g = svgEl('rect', {x:cellX(pendingMove.c)+2, y:cellY(pendingMove.r)+2, width:CELL-4, height:CELL-4, rx:6, fill:'none', 'stroke-width':3.5, class:'wall-ghost pending'}); g.style.stroke = seatColor(mySeat); g.style.animationDelay = `-${Math.round(performance.now() % 2000)}ms`; layer.appendChild(g); }
+      if(pendingMove && !view && !gameOver && !isSetup() && !(mode==='ai' && watch)){ const g = svgEl('rect', {x:cellX(pendingMove.c)+2, y:cellY(pendingMove.r)+2, width:CELL-4, height:CELL-4, rx:6, fill:'none', 'stroke-width':3.5, class:'wall-ghost pending'}); g.style.stroke = seatColor(mySeat); g.style.animationDelay = `-${Math.round(performance.now() % 2000)}ms`; layer.appendChild(g); }
       if(hintMove && hintMove.at===moveList.length){
         const m = hintMove.mv, el = m.type==='step'
           ? svgEl('circle', {cx: cellCenter(m.pos.r, m.pos.c)[0], cy: cellCenter(m.pos.r, m.pos.c)[1], r: CELL*0.3, class:'hint-mark', 'fill-opacity': .55})
@@ -2774,8 +2804,29 @@ body.recording #status { order: 2; }
     document.title = mode === 'online' && isMyTurn() ? '내 차례 · 쿼리도' : '쿼리도';
   }
   // Move list: one row per turn; a tap on a move shows the position after it.
+  // The record as plain text, one line per turn: "1. e2 e8" (pawn moves as a square, walls as "e3h" / "e3v"), seen from
+  // the first player's side like the move list. The first line names the game; a copy also works where the clipboard
+  // API is missing (older browsers, in-app browsers) through a hidden text field.
+  function recordText(){
+    const list = codes(), txt = c => { const m = decodeMove(c); return !m ? '?' : m.type === 'step' ? moveText(m) : `${COLS[7-m.c]}${m.r+1}${m.o === 'H' ? 'h' : 'v'}`; };
+    const rows = [];
+    for(let i = 0; i < list.length; i += 2) rows.push(`${i/2 + 1}. ${txt(list[i])}${i + 1 < list.length ? ' ' + txt(list[i+1]) : ''}`);
+    return '쿼리도 기보 · ' + list.length + '수\n' + rows.join('\n');
+  }
+  async function copyText(t){
+    try { await navigator.clipboard.writeText(t); return true; } catch {}
+    const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, t.length);
+    let ok = false; try { ok = document.execCommand('copy'); } catch {}
+    ta.remove(); return ok;
+  }
+  function copyRecord(){
+    if(!codes().length) return;
+    copyText(recordText()).then(ok => setToast(ok ? '기보를 복사했어요' : '복사하지 못했어요 · 브라우저 설정을 확인해 주세요'));
+  }
   function renderMoves(){
     const list = view ? view.codes : codes(), cur = view ? view.n : list.length;
+    const cb = $('copyMoves'); if(cb){ cb.disabled = !codes().length; if(!cb.onclick) cb.onclick = copyRecord; }
     $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}수`;
     MoveList.render($('moveList'), list, (code, i) => {
       const mv = decodeMove(code);
@@ -3185,7 +3236,7 @@ body.recording #status { order: 2; }
           if(deepVal.size > 4000) deepVal.clear();
         }
         winP0 = keepProof(histLen, pAI !== null ? (seat === 0 ? pAI : 1 - pAI) : winChance(info.score, seat));
-        noteEval(histLen, winP0, mv);
+        noteEval(histLen, winP0, mv, concOf(info));
       }
       expectedReply = info && info.reply || null;
       if(mv) play(encodeMove(mv)); else refreshAll();

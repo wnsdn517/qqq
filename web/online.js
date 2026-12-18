@@ -43,9 +43,8 @@
   const PREFIX = 'qqq-g1-';
   const TOK = 'qqq-ol-k';
   const ICE = [
-    { urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' }, { urls: 'stun:stun3.l.google.com:19302' },
-    { urls: 'stun:stun4.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' },
+    // two STUN servers answer fast enough; more only lengthen candidate gathering
+    { urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' },
     // PeerJS's default relay, kept as a fallback for networks where direct UDP fails
     { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
   ];
@@ -54,7 +53,7 @@
   // Real network loss is detected by ICE (data channel closes) regardless of timers.
   const BEAT_MS = 5000, BEAT_WAIT_MS = 4000, DEAD_MS = 90000, DIAL_MAX_MS = 30000, BUSY_MS = 20000, PROBE_MS = 8000;
   const ACK_MS = 1500, ACK2_MS = 2500;   // a sent move unanswered for 1.5 s gets a probe; 2.5 s more of silence drops the link
-  const MAX_TRIES = 60, MISS_MS = 1000, MISS_MAX = 300;   // generic failures: backoff up to 3 s; "host not there yet": fixed 1 s
+  const MAX_TRIES = 60, MISS_MS = 500, MISS_MAX = 600;   // generic failures: backoff up to 3 s; "host not there yet": fixed 1 s
   const TXT = { connecting: '연결 중…', waiting: '상대를 기다리는 중 · 들어오면 바로 시작해요', connected: '연결됨', reconnecting: '재연결 중…', full: '이미 두 명이 들어간 방이에요', failed: '연결하지 못했어요' };
   const TXT_DROP = '상대 연결이 끊겼어요 · 다시 연결하는 중';
   const $ = id => document.getElementById(id);
@@ -97,7 +96,8 @@
     if (!code || closed || !A || spec) return;
     try {
       sessionStorage.setItem(SKEY, JSON.stringify({ g: A.id, code, host, gid, first: firstSide, pair: pairTok, paired: wasPaired,
-        pub: isPublic, moves: A.moves(), who, res: resignedGid === gid ? resignedBy : '', t: Date.now(), seats: seatsN, started }));
+        pub: isPublic, moves: A.moves(), who, res: resignedGid === gid ? resignedBy : '', t: Date.now(), seats: seatsN, started,
+        clk: clk ? { key: clkKey, left: Math.max(0, clk.end - Date.now()) } : clkSaved }));
     } catch { }
   }
   function clearSession() { try { sessionStorage.removeItem(SKEY); } catch { } }
@@ -109,6 +109,15 @@
     return null;
   }
 
+  // connection set-up starts before the player asks for it: the CDN and the signalling server are connected to,
+  // and the PeerJS file is fetched at low priority, so creating or joining a room does not wait for them
+  function warmUp() {
+    try {
+      for (const [rel, href, as] of [['preconnect', 'https://cdn.jsdelivr.net'], ['preconnect', 'https://0.peerjs.com'], ['prefetch', PEERJS_URL, 'script']]) {
+        const l = document.createElement('link'); l.rel = rel; l.href = href; if (as) l.as = as; if (rel === 'preconnect') l.crossOrigin = ''; document.head.appendChild(l);
+      }
+    } catch { }
+  }
   function loadPeer() {
     if (window.Peer) return Promise.resolve();
     return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = PEERJS_URL; s.onload = ok; s.onerror = () => bad(new Error('peerjs')); document.head.appendChild(s); });
@@ -298,9 +307,19 @@
       .ol-clock.low>b{background:#ef4444;animation:olBarPulse .9s ease-in-out infinite alternate}
       @keyframes olBarPulse{from{filter:brightness(1)}to{filter:brightness(1.35) saturate(1.25)}}
       .ol-urgent{position:fixed;inset:0;pointer-events:none;z-index:9998;opacity:0;transition:opacity .5s ease;overflow:hidden}
-      .ol-urgent.on{opacity:1}
-      .ol-urgent>div{position:absolute;inset:0;clip-path:inset(0);background:radial-gradient(ellipse at center,transparent 62%,rgba(239,68,68,.55) 100%);box-shadow:inset 0 0 26px 6px rgba(239,68,68,.6)}
-      @media (prefers-reduced-motion: reduce){.ol-clock.low>i{animation:none}}
+      .ol-urgent:not([data-lv="0"]){opacity:1}
+      .ol-urgent-glow{position:absolute;inset:-48px;background:radial-gradient(ellipse at center,transparent 58%,rgba(239,68,68,.6) 86%,rgba(239,68,68,.85) 100%);box-shadow:inset 0 0 40px 22px rgba(239,68,68,.55)}
+      .ol-urgent-rim{position:absolute;inset:0;box-shadow:inset 0 0 0 3px rgba(239,68,68,.85),inset 0 0 18px 4px rgba(239,68,68,.6)}
+      .ol-urgent[data-lv="1"] .ol-urgent-glow{opacity:.55}
+      .ol-urgent[data-lv="2"] .ol-urgent-glow{opacity:.8;animation:olBeat 1s ease-in-out infinite}
+      .ol-urgent[data-lv="3"] .ol-urgent-glow{opacity:1;animation:olBeat .5s ease-in-out infinite}
+      .ol-urgent[data-lv="3"] .ol-urgent-rim{animation:olRim .5s ease-in-out infinite}
+      @keyframes olBeat{0%,100%{opacity:.55;transform:scale(1)}40%{opacity:1;transform:scale(1.03)}}
+      @keyframes olRim{0%,100%{opacity:.55}40%{opacity:1}}
+      .ol-clock[data-lv="2"]>b{font-size:13px}
+      .ol-clock[data-lv="3"]>b{font-size:15px;padding:2px 11px;animation:olShake .5s ease-in-out infinite}
+      @keyframes olShake{0%,100%{transform:translateY(-50%) rotate(0)}25%{transform:translateY(-50%) rotate(-3deg) scale(1.08)}75%{transform:translateY(-50%) rotate(3deg) scale(1.08)}}
+      @media (prefers-reduced-motion: reduce){.ol-clock.low>i,.ol-urgent-glow,.ol-urgent-rim,.ol-clock>b{animation:none!important}}
       .ol-dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
       .ol-dot.waiting{background:var(--p1)}
       .ol-dot.connected{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 18%,transparent)}
@@ -510,6 +529,7 @@
       try { A.load(ses.moves); who = Array.isArray(ses.who) ? ses.who.slice(0, ses.moves.length) : []; restored = true; } catch { }
     }
     if (ses && ses.res) markResigned(ses.res, '', true);
+    if (ses && ses.clk && typeof ses.clk.key === 'string' && ses.clk.left >= 0) clkSaved = { key: ses.clk.key, left: Math.min(TURN_MS, ses.clk.left | 0) };
     saveSession();
     if (asHost) {
       loadLobby().then(L => {
@@ -679,7 +699,7 @@
       const ice = c.peerConnection?.iceConnectionState;
       if ((ice === 'new' || ice === 'checking') && Date.now() - dialAt < DIAL_MAX_MS) return armDial(c);
       conn = null; try { c.close(); } catch {} onLost();
-    }, 2000);
+    }, 1000);
   }
   function wire(c) {
     c.on('open', () => {
@@ -691,6 +711,8 @@
       if (document.body.classList.contains('setup') && (!multi || started)) A.enter(myColor());   // the other player is in: to the board
       refresh();
       tx({ t: 'sync', gid, moves: A.moves(), first: firstSide });
+      // guest: tell the host how much time was left when the link broke, so a host that lost its clock (reload) does not restart it
+      if (!host && frozen) { if (frozen.gid === gid && frozen.n === A.moves().length) tx({ t: 'clock-r', gid, who: frozen.who, n: frozen.n, left: frozen.left | 0 }); frozen = null; }
       if (host) { clkKey = ''; timerTick(); }   // the host tells the new guest whose clock is running
     });
     c.on('data', d => { if (conn !== c) return; lastSeen = Date.now(); if (d && typeof d === 'object') onData(d); });
@@ -709,13 +731,15 @@
   function dropLink() { const c = conn; if (!c) return; conn = null; try { c.close(); } catch {} onLost(); }
   function onLost() {
     if (!code) return;
+    // guest: stop the countdown on the host's turn clock where it stands; the link coming back reports it (clock-r)
+    if (!host && view && view.gid === gid) { frozen = { gid, who: view.who, n: A.moves().length, left: Math.max(0, view.end - Date.now()) }; view = null; }
     if (!host && !refused) retryIn(); else refresh();
   }
   // schedule the next resume with backoff (1 s, 2 s, then 3 s); gives up after MAX_TRIES
   function retryIn() {
     clearTimeout(retryTimer);
     if (attempts >= MAX_TRIES) { failed = true; refresh(); return; }
-    retryTimer = setTimeout(resume, Math.min(3000, 1000 * 2 ** attempts++));
+    retryTimer = setTimeout(resume, Math.min(3000, 500 * 2 ** attempts++));
     refresh();
   }
   // the host has not registered its code yet: retry on a short fixed delay, not the backoff
@@ -784,6 +808,7 @@
     if (d.t === 'resign') { if (d.gid === gid && !isOver()) { markResigned('t', 'resign'); A.notice?.('상대가 기권했어요 · 승리'); saveSession(); } return; }
     if (d.t === 'bye') { forfeitWin(); leave('상대가 방을 나갔어요'); return; }
     if (d.t === 'clock') return onClock(d);
+    if (d.t === 'clock-r') return onClockR(d);
     if (d.t === 'timeout') return onTimeout(d);
     if (d.t === 'resume-ask') return onResumeAsk(d);
     if (d.t === 'resume-r') { if (d.gid === gid && pendingTO) { if (d.ok === 'hold') holdGame(); else if (d.ok === true) resumeGame(); else closePending(false); } return; }
@@ -918,18 +943,14 @@
     }
     setInterval(() => { if (!closed && code) { syncButtons(); turnNotice(); } }, 500);
   }
-  // when the turn comes back to this side, say so in the chat (local line, not sent to the other side)
-  let turnNoticeKey = '';
+  // the turn is shown as one pill in the online sheet (OlPop.setTurn), never as lines in the chat history
+  let turnMine = false;
   function turnNotice() {
-    if (!chatUi || !A.turn || !inGame()) { turnNoticeKey = ''; return; }
-    let t = null; try { t = A.turn(); } catch { return; }
-    if (t === null || t === undefined) return;
-    const mine = multi ? seatOf(t) === mySeat : t === myColor();
-    const key = gid + ':' + A.moves().length;
-    if (!mine || key === turnNoticeKey) return;
-    turnNoticeKey = key;
-    chatUi.model.receive({ id: 'turn-' + gid + '-' + A.moves().length, n: '알림', x: '내 차례에요', s: 'sys', t: Date.now() }, Date.now());
-    chatUi.refresh();
+    let mine = false;
+    if (A.turn && inGame()) {
+      try { const t = A.turn(); if (t !== null && t !== undefined) mine = multi ? seatOf(t) === mySeat : t === myColor(); } catch { }
+    }
+    if (mine !== turnMine) { turnMine = mine; try { window.OlPop?.setTurn?.(mine); } catch { } }
   }
   // ---------- fair play ----------
   // Every list or move from the other side is replayed with this page's own engine before it is used (adapter.sides),
@@ -1053,6 +1074,7 @@
   const NO_LEAVE = '게임 중에는 방을 나갈 수 없어요 · 기권으로 끝내 주세요';
   const KICK_MSG = '시간 초과가 3번 쌓여 방에서 나갔어요';
   let clk = null, clkKey = '', view = null, tmo = { h: 0, g: 0 }, clockBar = null;
+  let clkSaved = null;   // { key, left }: time left on a turn whose clock was stopped (link lost, page reloaded); a link coming back continues it instead of restarting at TURN_MS
   // a room game is running: connected, not over, and past the setup card
   const inGame = () => !spec && !!code && !closed && !!conn?.open && !isOver() && !document.body.classList.contains('setup');
   // 'h' or 'g': the side to move (host or guest); null when over or unknown
@@ -1069,14 +1091,16 @@
   function clearClock() { clk = null; clkKey = ''; view = null; tmo = { h: 0, g: 0 }; }
   function timerTick() {
     if (!host || closed || !code) return;
-    if (!conn?.open) { clearClock(); return; }
+    if (!conn?.open) { if (clk) clkSaved = { key: clkKey, left: Math.max(0, clk.end - Date.now()) }; clearClock(); return; }
     const who = turnWho();
     const key = who ? gid + ':' + A.moves().length + ':' + who : '';
     if (key !== clkKey) {
       clkKey = key;
-      clk = who ? { gid, who, end: Date.now() + TURN_MS } : null;
+      const left = who ? (clkSaved && clkSaved.key === key ? clkSaved.left : TURN_MS) : 0;
+      clkSaved = null;
+      clk = who ? { gid, who, end: Date.now() + left } : null;
       view = clk ? { gid, who, end: clk.end } : null;
-      tx({ t: 'clock', gid, who: who || 0, left: who ? TURN_MS : 0 });
+      tx({ t: 'clock', gid, who: who || 0, left });
     }
     if (clk && Date.now() >= clk.end) timeout(clk.who);
   }
@@ -1178,6 +1202,17 @@
     A.notice?.(msg || '시간 초과가 3번 쌓여 상대를 방에서 내보냈어요');
     refresh(); saveSession(); syncButtons();
   }
+  let frozen = null;   // guest: { gid, who, n, left } the host's clock as it stood when the link broke
+  // host: the guest reports the time left on the running turn. Only a report about the guest's own turn counts (a guest
+  // could otherwise shorten the host's time), and it can only lower what the host holds, never raise it.
+  function onClockR(d) {
+    if (!host || multi || d.gid !== gid || d.who !== 'g' || d.n !== A.moves().length) return;
+    const left = Math.max(0, Math.min(TURN_MS, Number(d.left) || 0)), key = gid + ':' + d.n + ':g';
+    if (clk && clkKey === key) {
+      const mine = clk.end - Date.now();
+      if (left < mine) { clk.end = Date.now() + left; view = { gid, who: 'g', end: clk.end }; tx({ t: 'clock', gid, who: 'g', left }); }
+    } else if (!clkSaved || clkSaved.key !== key || left < clkSaved.left) clkSaved = { key, left };
+  }
   // guest: host's clock (who = 0 clears it)
   function onClock(d) {
     if (host || d.gid !== gid) return;
@@ -1191,21 +1226,26 @@
     saveSession(); syncButtons();
   }
   // draws the countdown bar inside the seat bar of the side to move (games mark it with .seat-bar.active)
-  let urgentEl = null;   // red glow in the four corners while the turn is nearly out
+  // Urgency is shown in three steps (under 15 s, 8 s, 4 s): a red edge that always touches the screen border,
+  // a heartbeat that gets faster, and a shaking, larger number. Nothing here moves the red away from the border.
+  let urgentEl = null;
   function urgentLayer() {
     if (!urgentEl) {
-      // the warning edge wobbles through an SVG displacement filter; the wobble is skipped for reduced motion
-      urgentEl = document.createElement('div'); urgentEl.className = 'ol-urgent';
+      urgentEl = document.createElement('div'); urgentEl.className = 'ol-urgent'; urgentEl.dataset.lv = '0';
+      // the glow is drawn 48 px beyond the screen on every side and rippled by an SVG displacement (at most 17 px), so the
+      // ripple only ever moves its inner fade: the red at the border stays; the ripple is skipped for reduced motion
       const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-      urgentEl.innerHTML = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="olWobble" x="-4%" y="-4%" width="108%" height="108%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.006 0.009" numOctaves="1" seed="4" result="n">' + (still ? '' : '<animate attributeName="baseFrequency" dur="3.2s" values="0.006 0.009;0.011 0.006;0.006 0.009" repeatCount="indefinite"/>') + '</feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="' + (still ? 0 : 34) + '" xChannelSelector="R" yChannelSelector="G"/></filter></svg><div style="filter:url(#olWobble)"></div>';
+      urgentEl.innerHTML = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="olWobble" x="-4%" y="-4%" width="108%" height="108%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.006 0.009" numOctaves="1" seed="4" result="n">' + (still ? '' : '<animate attributeName="baseFrequency" dur="3.2s" values="0.006 0.009;0.011 0.006;0.006 0.009" repeatCount="indefinite"/>') + '</feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="' + (still ? 0 : 34) + '" xChannelSelector="R" yChannelSelector="G"/></filter></svg><div class="ol-urgent-glow" style="filter:url(#olWobble)"></div><div class="ol-urgent-rim"></div>';
       document.body.appendChild(urgentEl);
     }
     return urgentEl;
   }
+  const fmtLeft = ms => ms < 10000 ? (ms / 1000).toFixed(1) : ms < 60000 ? String(Math.ceil(ms / 1000)) : Math.floor(Math.ceil(ms / 1000) / 60) + ':' + String(Math.ceil(ms / 1000) % 60).padStart(2, '0');
+  let lastBuzz = -1;
   function paintClock() {
     const v = view && view.gid === gid && inGame() ? view : null;
     const seat = v ? document.querySelector('.seat-bar.active') : null;
-    if (!seat) { clockBar?.remove(); clockBar = null; if (urgentEl) urgentEl.classList.remove('on'); return; }
+    if (!seat) { clockBar?.remove(); clockBar = null; if (urgentEl) urgentEl.dataset.lv = '0'; lastBuzz = -1; return; }
     if (clockBar && clockBar.parentNode !== seat) { clockBar.remove(); clockBar = null; }   // the game redrew its seat bar
     if (!clockBar) {
       clockBar = document.createElement('div'); clockBar.className = 'ol-clock';
@@ -1215,9 +1255,14 @@
     }
     const left = Math.max(0, v.end - Date.now());
     clockBar.firstChild.style.width = (left / TURN_MS * 100).toFixed(1) + '%';
-    clockBar.lastChild.textContent = Math.ceil(left / 1000) + '초';
-    clockBar.classList.toggle('low', left < 15000);
-    urgentLayer().classList.toggle('on', left < 15000);
+    clockBar.lastChild.textContent = fmtLeft(left);
+    const lv = left < 4000 ? 3 : left < 8000 ? 2 : left < 15000 ? 1 : 0;
+    clockBar.classList.toggle('low', lv > 0);
+    clockBar.dataset.lv = String(lv);
+    urgentLayer().dataset.lv = String(lv);
+    // a short buzz on a phone once a second in the last 5 s (only when this side is the one to move)
+    const sec = Math.ceil(left / 1000);
+    if (lv > 0 && left < 5000 && sec !== lastBuzz) { lastBuzz = sec; if (v.who === (host ? 'h' : 'g')) try { navigator.vibrate?.(25); } catch { } }
   }
 
   // ---------- commit-reveal for hidden information (pure; no DOM) ----------
@@ -1269,6 +1314,7 @@
     fair: FAIR,
     mount(adapter) {
       A = adapter; ui(); render(); hookButtons();
+      warmUp();
     loadPop().then(P => { if (P) { P.mount(); render(); } return loadChatLib(); }).then(setupChat);
       // Count this tab as online even when it is playing the AI, without delaying the board.
       setTimeout(() => loadLobby().then(L => { if (L) L.auto(A.id); }), 700);
@@ -1283,6 +1329,7 @@
       else if (r && /^[A-Z0-9]{4}$/i.test(r)) { open(true); start(false, r.toUpperCase(), null, new URLSearchParams(location.search).get('watch') === '1'); }
       // keep the session fresh (it expires after a few hours without use)
       setInterval(saveSession, 30000);
+      addEventListener('pagehide', saveSession);
       setInterval(timerTick, 1000);
       setInterval(paintClock, 200);
     },

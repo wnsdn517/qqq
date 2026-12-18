@@ -53,6 +53,17 @@
 .op-tabs{display:flex;gap:4px;margin:0 14px 10px;padding:4px;border-radius:14px;background:var(--surface)}
 .op-tabs button{flex:1;height:36px;border:0;border-radius:10px;background:none;color:var(--dim);font:inherit;font-size:13.5px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px}
 .op-tabs button[aria-selected="true"]{background:var(--surface-2);color:inherit}
+.op-scope{display:flex;align-items:center;gap:7px;margin:0 14px 8px;padding:7px 11px;border-radius:12px;font-size:12.5px;font-weight:700;line-height:1.3;border:1px solid transparent}
+.op-scope[hidden]{display:none}
+.op-scope svg{width:15px;height:15px;flex:none}
+.op-scope[data-k="room"]{background:color-mix(in srgb,var(--p1) 14%,transparent);border-color:color-mix(in srgb,var(--p1) 40%,transparent);color:var(--p1)}
+.op-scope[data-k="chat"]{background:color-mix(in srgb,#d97706 14%,transparent);border-color:color-mix(in srgb,#d97706 40%,transparent);color:light-dark(#b45309,#fbbf24)}
+/* while a game room is open there are two chats: the lobby one wears an amber accent so the two never look alike */
+.op-sheet[data-dual="1"][data-scope="chat"] .op-chat .qchat-msg.mine span,.op-sheet[data-dual="1"][data-scope="chat"] .op-chat .qchat-send{background:#d97706}
+.op-sheet[data-dual="1"][data-scope="chat"] .op-chat .qchat-form input:focus{border-color:#d97706}
+.op-turn{display:flex;align-items:center;gap:8px;margin:0 14px 8px;padding:6px 11px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:12.5px;font-weight:800}
+.op-turn[hidden]{display:none}
+.op-turn i{width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px color-mix(in srgb,#22c55e 25%,transparent)}
 .op-tabs em{font-style:normal;font-size:11px;padding:1px 6px;border-radius:999px;background:rgb(127 127 127 / .2)}
 .op-tabs em:empty{display:none}
 .op-tabs i{width:7px;height:7px;border-radius:50%;background:#ef4444}
@@ -114,7 +125,7 @@
 
   let editing = false;
   let built = false, el = {}, lobby = null, mounted = false;
-  const S = { open: false, tab: 'chat', room: null, unread: { chat: 0, room: 0 }, lobbyUi: null, roomUi: null, toastTimer: 0, snap: null };
+  const S = { open: false, tab: 'chat', room: null, turnMine: false, unread: { chat: 0, room: 0 }, lobbyUi: null, roomUi: null, toastTimer: 0, snap: null };
   const XICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>';
   const hue = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) >>> 0; return `hsl(${h % 360} 58% 52%)`; };
   const first = s => Array.from(String(s || '?').trim())[0] || '?';
@@ -131,6 +142,8 @@
       <aside class="op-sheet" id="opSheet" hidden aria-label="온라인">
         <div class="op-head"><b>온라인</b><span class="op-live off"><i class="op-dot"></i><span class="op-count">연결 중</span></span><button type="button" class="op-x" aria-label="닫기">${XICON}</button></div>
         <div class="op-tabs" role="tablist"></div>
+        <div class="op-scope" hidden></div>
+        <div class="op-turn" role="status" hidden><i></i><span>내 차례예요</span></div>
         <div class="op-body">
           <div class="op-pane" data-pane="chat"><div class="op-chat" data-host="lobby"></div></div>
           <div class="op-pane" data-pane="room"><div class="op-opp"></div><div class="op-inv" hidden><button type="button" data-a="copy">링크 복사</button><button type="button" data-a="chat">채팅에 공유</button></div><div class="op-chat" data-host="room"></div></div>
@@ -143,7 +156,7 @@
     el.tabs = el.sheet.querySelector('.op-tabs'); el.count = el.sheet.querySelector('.op-count'); el.live = el.sheet.querySelector('.op-live');
     el.badge = el.pill.querySelector('.op-badge'); el.label = el.pill.querySelector('.op-label'); el.dot = el.pill.querySelector('.op-dot');
     el.panes = Object.fromEntries([...el.sheet.querySelectorAll('.op-pane')].map(p => [p.dataset.pane, p]));
-    el.opp = el.sheet.querySelector('.op-opp'); el.inv = el.sheet.querySelector('.op-inv');
+    el.scope = el.sheet.querySelector('.op-scope'); el.turn = el.sheet.querySelector('.op-turn'); el.opp = el.sheet.querySelector('.op-opp'); el.inv = el.sheet.querySelector('.op-inv');
     el.inv.onclick = e => { const b = e.target.closest('button[data-a]'); if (!b || !S.room) return; if (b.dataset.a === 'copy') S.room.copy && S.room.copy(); else S.room.shareChat && S.room.shareChat(); }; el.list = el.sheet.querySelector('.op-list'); el.nick = el.sheet.querySelector('.op-nick input'); el.nickMsg = el.sheet.querySelector('.op-nick-msg');
     el.pill.onclick = () => open(true);
     el.sheet.querySelector('.op-x').onclick = () => open(false);
@@ -175,8 +188,19 @@
   }
 
   const tabList = () => S.room
-    ? [['room', T('상대')], ['chat', T('로비')], ['people', T('접속자')]]
-    : [['chat', T('채팅')], ['rooms', T('공개 방')], ['people', T('접속자')]];
+    ? [['room', T('상대 채팅')], ['chat', T('전체 채팅')], ['people', T('접속자')]]
+    : [['chat', T('전체 채팅')], ['rooms', T('공개 방')], ['people', T('접속자')]];
+  const LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+  const GLOBE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></svg>';
+  // which chat is on screen: only inside a game room are there two, so only then does the bar say who can read it
+  function drawScope() {
+    const dual = !!S.room;
+    el.sheet.dataset.dual = dual ? '1' : '0'; el.sheet.dataset.scope = S.tab;
+    if (!dual || (S.tab !== 'room' && S.tab !== 'chat')) { el.scope.hidden = true; return; }
+    el.scope.hidden = false; el.scope.dataset.k = S.tab;
+    el.scope.innerHTML = (S.tab === 'room' ? LOCK : GLOBE) + '<span>' + esc(S.tab === 'room' ? T('상대와 나만 보는 대화') : T('접속한 모두에게 보이는 채팅')) + '</span>';
+  }
+  function drawTurn() { el.turn.hidden = !(S.turnMine && S.room); }
   function drawTabs() {
     const list = tabList();
     if (!list.some(t => t[0] === S.tab)) S.tab = list[0][0];
@@ -187,6 +211,7 @@
       return `<button type="button" role="tab" data-t="${k}" aria-selected="${k === S.tab}">${t}${n ? `<em>${n}</em>` : ''}${dot ? '<i></i>' : ''}</button>`;
     }).join('');
     for (const [k, p] of Object.entries(el.panes)) p.classList.toggle('on', k === S.tab);
+    drawScope(); drawTurn();
   }
   function setTab(t) {
     S.tab = t; if (t === 'chat') S.unread.chat = 0; if (t === 'room') S.unread.room = 0;
@@ -239,7 +264,7 @@
     if (!m || m.mine) return;
     const showing = S.open && S.tab === kind;
     if (!showing) { S.unread[kind]++; badge(); }
-    if (!S.open) toast((kind === 'room' ? T('상대') + ' · ' : '') + (m.n === '익명' ? T('익명') : nickOf(m.n)), m.x, kind);
+    if (!S.open) toast((kind === 'room' ? T('상대 채팅') + ' · ' : S.room ? T('전체 채팅') + ' · ' : '') + (m.n === '익명' ? T('익명') : nickOf(m.n)), m.x, kind);
   }
 
   // one source for the room's connection state: the header, the pill and the opponent card all read it
@@ -316,6 +341,8 @@
       return S.roomUi;
     },
     incoming(m) { build(); incoming('room', m); },
+    // online.js: whether it is this side's turn (one pill in the sheet; nothing is added to the chat)
+    setTurn(v) { build(); S.turnMine = !!v; drawTurn(); },
     open(tab) { build(); if (tab) S.tab = tab; open(true); },
   };
 })();
