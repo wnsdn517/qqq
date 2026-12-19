@@ -540,7 +540,14 @@
     pp.type = 'button'; pp.className = 'rb-play'; pp.setAttribute('aria-label', '재생'); pp.title = '재생 / 정지';
     const range = document.createElement('input');
     range.type = 'range'; range.min = '0'; range.className = 'rb-range'; range.setAttribute('aria-label', '수 위치');
-    bar.append(pp, range);
+    const stepBtn = (dir, label) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'rb-step'; b.setAttribute('aria-label', label); b.title = label;
+      b.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + (dir < 0 ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6') + '"/></svg>';
+      return b;
+    };
+    const prev = stepBtn(-1, '이전 수'), next = stepBtn(1, '다음 수');
+    bar.append(prev, pp, next, range);
     box.insertBefore(bar, btns);
     let viewing = false, timer = 0;
     const nav = () => window.MoveList && MoveList.nav;
@@ -562,6 +569,8 @@
       timer = setInterval(() => { if (!stepNext()) stopPlay(); }, 900);
     };
     pp.addEventListener('click', () => (timer ? stopPlay() : startPlay()));
+    prev.addEventListener('click', () => { stopPlay(); const v = nav(); if (v) go((v.cur ?? v.total) - 1); });
+    next.addEventListener('click', () => { stopPlay(); const v = nav(); if (v) go((v.cur ?? v.total) + 1); });
     range.oninput = () => { stopPlay(); range.style.setProperty('--pct', (100 * range.value / (+range.max || 1)) + '%'); go(+range.value); };
     // a tap on the board plays the next move at once (the move's animation is not waited for)
     const wrap = document.querySelector('.board-wrap');
