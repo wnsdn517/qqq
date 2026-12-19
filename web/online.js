@@ -299,11 +299,12 @@
       .online-panel .ol-state{display:flex;align-items:center;justify-content:center;gap:8px;min-height:20px;font-size:12.5px;font-weight:600;color:var(--dim);text-align:center}
       .online-panel .ol-state.bad{color:var(--p2)}
       .online-panel .btn.icon{width:44px;padding:0}
-      .ol-clock{position:absolute;inset:0;pointer-events:none;z-index:1}
-      .ol-clock::before{content:'';position:absolute;left:0;right:0;bottom:0;height:4px;background:color-mix(in srgb,var(--line) 55%,transparent)}
-      .ol-clock>i{position:absolute;left:0;bottom:0;display:block;height:4px;width:100%;background:linear-gradient(90deg,color-mix(in srgb,var(--c,var(--p1)) 55%,#fff),var(--c,var(--p1)));box-shadow:0 0 10px 0 color-mix(in srgb,var(--c,var(--p1)) 60%,transparent);transition:width .25s linear}
-      .ol-clock::before,.ol-clock>i{border-radius:0 0 12px 12px}
-      .ol-clock.low>i{background:linear-gradient(90deg,#fb7185,#ef4444);box-shadow:0 0 12px 0 rgba(239,68,68,.75);animation:olBarPulse .9s ease-in-out infinite alternate}
+      .ol-clock{position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:1}
+      .ol-clock>u{position:absolute;inset:0;border-radius:inherit;overflow:hidden;text-decoration:none}
+      .ol-clock>u::before{content:'';position:absolute;left:0;right:0;bottom:0;height:4px;background:color-mix(in srgb,var(--line) 55%,transparent)}
+      .ol-clock>u>i{position:absolute;left:0;bottom:0;display:block;height:4px;width:100%;background:linear-gradient(90deg,color-mix(in srgb,var(--c,var(--p1)) 55%,#fff),var(--c,var(--p1)));box-shadow:0 0 10px 0 color-mix(in srgb,var(--c,var(--p1)) 60%,transparent);transition:width .25s linear}
+      
+      .ol-clock.low>u>i{background:linear-gradient(90deg,#fb7185,#ef4444);box-shadow:0 0 12px 0 rgba(239,68,68,.75);animation:olBarPulse .9s ease-in-out infinite alternate}
       .ol-clock>b{position:absolute;right:14px;top:-12px;padding:2px 9px;border-radius:999px;background:color-mix(in srgb,var(--c,var(--p1)) 85%,#000);font-size:12px;line-height:16px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums;white-space:nowrap;box-shadow:0 1px 4px rgb(0 0 0 / .35)}
       .ol-clock.low>b{background:#ef4444;animation:olBarPulse .9s ease-in-out infinite alternate}
       @keyframes olBarPulse{from{filter:brightness(1)}to{filter:brightness(1.35) saturate(1.25)}}
@@ -345,7 +346,7 @@
       @keyframes olBarShake{0%,100%{transform:translateX(0);box-shadow:0 0 16px 4px rgba(239,68,68,.8)}25%{transform:translateX(-2px)}75%{transform:translateX(2px)}}
       .ol-clock[data-lv="3"]>b{font-size:16px;padding:2px 12px;animation:olShake .5s ease-in-out infinite}
       @keyframes olShake{0%,100%{transform:rotate(0)}25%{transform:rotate(-3deg) scale(1.08)}75%{transform:rotate(3deg) scale(1.08)}}
-      @media (prefers-reduced-motion: reduce){.ol-clock.low>i,.ol-urgent-flow,.ol-urgent-c,.ol-urgent-glow,.ol-urgent-rim,.ol-clock>b,.seat-bar{animation:none!important}}
+      @media (prefers-reduced-motion: reduce){.ol-clock.low>u>i,.ol-urgent-flow,.ol-urgent-c,.ol-urgent-glow,.ol-urgent-rim,.ol-clock>b,.seat-bar{animation:none!important}}
       .ol-dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
       .ol-dot.waiting{background:var(--p1)}
       .ol-dot.connected{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 18%,transparent)}
@@ -1275,12 +1276,12 @@
     if (clockBar && clockBar.parentNode !== seat) { clockBar.remove(); clockBar = null; }   // the game redrew its seat bar
     if (!clockBar) {
       clockBar = document.createElement('div'); clockBar.className = 'ol-clock';
-      clockBar.innerHTML = '<i></i><b></b>';
+      clockBar.innerHTML = '<u><i></i></u><b></b>';
       if (getComputedStyle(seat).position === 'static') seat.style.position = 'relative';
       seat.appendChild(clockBar);
     }
     const left = Math.max(0, v.end - Date.now());
-    clockBar.firstChild.style.width = (left / TURN_MS * 100).toFixed(1) + '%';
+    clockBar.querySelector('i').style.width = (left / TURN_MS * 100).toFixed(1) + '%';
     clockBar.lastChild.textContent = fmtLeft(left);
     const lv = left < 5000 ? 3 : left < 10000 ? 2 : left < 20000 ? 1 : 0;
     clockBar.classList.toggle('low', lv > 0);
