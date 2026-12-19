@@ -302,9 +302,9 @@
       .ol-clock{position:absolute;inset:0;pointer-events:none;z-index:1}
       .ol-clock::before{content:'';position:absolute;left:0;right:0;bottom:0;height:4px;background:color-mix(in srgb,var(--line) 55%,transparent)}
       .ol-clock>i{position:absolute;left:0;bottom:0;display:block;height:4px;width:100%;background:linear-gradient(90deg,color-mix(in srgb,var(--c,var(--p1)) 55%,#fff),var(--c,var(--p1)));box-shadow:0 0 10px 0 color-mix(in srgb,var(--c,var(--p1)) 60%,transparent);transition:width .25s linear}
-      .seat-bar:has(>.ol-clock){overflow:hidden;border-radius:12px}
+      .ol-clock::before,.ol-clock>i{border-radius:0 0 12px 12px}
       .ol-clock.low>i{background:linear-gradient(90deg,#fb7185,#ef4444);box-shadow:0 0 12px 0 rgba(239,68,68,.75);animation:olBarPulse .9s ease-in-out infinite alternate}
-      .ol-clock>b{position:absolute;right:52px;top:calc(50% - 2px);transform:translateY(-50%);padding:2px 9px;border-radius:999px;background:color-mix(in srgb,var(--c,var(--p1)) 85%,#000);font-size:12px;line-height:16px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums;white-space:nowrap;box-shadow:0 1px 4px rgb(0 0 0 / .35)}
+      .ol-clock>b{position:absolute;right:14px;top:-12px;padding:2px 9px;border-radius:999px;background:color-mix(in srgb,var(--c,var(--p1)) 85%,#000);font-size:12px;line-height:16px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums;white-space:nowrap;box-shadow:0 1px 4px rgb(0 0 0 / .35)}
       .ol-clock.low>b{background:#ef4444;animation:olBarPulse .9s ease-in-out infinite alternate}
       @keyframes olBarPulse{from{filter:brightness(1)}to{filter:brightness(1.35) saturate(1.25)}}
       .ol-urgent{position:fixed;inset:0;pointer-events:none;z-index:9998;opacity:0;transition:opacity .5s ease;overflow:hidden}
@@ -340,11 +340,11 @@
       .ol-clock[data-lv="2"]>b{font-size:14px;animation:olTick 1s ease-out infinite}
       .seat-bar:has(>.ol-clock[data-lv="2"]){animation:olBarThrob 1s ease-in-out infinite}
       .seat-bar:has(>.ol-clock[data-lv="3"]){animation:olBarShake .35s linear infinite}
-      @keyframes olTick{0%{transform:translateY(-50%) scale(1.35)}100%{transform:translateY(-50%) scale(1)}}
+      @keyframes olTick{0%{transform:scale(1.35)}100%{transform:scale(1)}}
       @keyframes olBarThrob{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}40%{box-shadow:0 0 14px 3px rgba(239,68,68,.7)}}
       @keyframes olBarShake{0%,100%{transform:translateX(0);box-shadow:0 0 16px 4px rgba(239,68,68,.8)}25%{transform:translateX(-2px)}75%{transform:translateX(2px)}}
       .ol-clock[data-lv="3"]>b{font-size:16px;padding:2px 12px;animation:olShake .5s ease-in-out infinite}
-      @keyframes olShake{0%,100%{transform:translateY(-50%) rotate(0)}25%{transform:translateY(-50%) rotate(-3deg) scale(1.08)}75%{transform:translateY(-50%) rotate(3deg) scale(1.08)}}
+      @keyframes olShake{0%,100%{transform:rotate(0)}25%{transform:rotate(-3deg) scale(1.08)}75%{transform:rotate(3deg) scale(1.08)}}
       @media (prefers-reduced-motion: reduce){.ol-clock.low>i,.ol-urgent-flow,.ol-urgent-c,.ol-urgent-glow,.ol-urgent-rim,.ol-clock>b,.seat-bar{animation:none!important}}
       .ol-dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
       .ol-dot.waiting{background:var(--p1)}
