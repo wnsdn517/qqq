@@ -309,32 +309,32 @@
       @keyframes olBarPulse{from{filter:brightness(1)}to{filter:brightness(1.35) saturate(1.25)}}
       .ol-urgent{position:fixed;inset:0;pointer-events:none;z-index:9998;opacity:0;transition:opacity .5s ease;overflow:hidden}
       .ol-urgent:not([data-lv="0"]){opacity:1}
-      .ol-urgent-glow{position:absolute;inset:-48px;background:radial-gradient(ellipse at center,transparent 58%,rgba(239,68,68,.6) 86%,rgba(239,68,68,.85) 100%);box-shadow:inset 0 0 40px 22px rgba(239,68,68,.55)}
+      .ol-urgent-glow{position:absolute;inset:-48px;background:radial-gradient(ellipse at center,transparent 58%,rgba(239,68,68,.3) 88%,rgba(239,68,68,.5) 100%);box-shadow:inset 0 0 26px 10px rgba(239,68,68,.3)}
       @property --olAng{syntax:'<angle>';inherits:false;initial-value:0deg}
-      .ol-urgent-flow{position:absolute;inset:0;padding:64px;box-sizing:border-box;--olAng:0deg;background:conic-gradient(from var(--olAng) at 50% 50%,rgba(239,68,68,.95),rgba(239,68,68,.15) 14%,rgba(239,68,68,.9) 28%,rgba(239,68,68,.1) 42%,rgba(239,68,68,.95) 56%,rgba(239,68,68,.15) 70%,rgba(239,68,68,.9) 84%,rgba(239,68,68,.95));-webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;filter:blur(18px);opacity:.7;animation:olSpin 5s linear infinite}
-      .ol-urgent[data-lv="2"] .ol-urgent-flow{animation-duration:2.6s;opacity:.85}
-      .ol-urgent[data-lv="3"] .ol-urgent-flow{animation-duration:1.2s;opacity:1}
+      .ol-urgent-flow{position:absolute;inset:0;padding:22px;box-sizing:border-box;--olAng:0deg;background:conic-gradient(from var(--olAng) at 50% 50%,rgba(239,68,68,.95),rgba(239,68,68,.15) 14%,rgba(239,68,68,.9) 28%,rgba(239,68,68,.1) 42%,rgba(239,68,68,.95) 56%,rgba(239,68,68,.15) 70%,rgba(239,68,68,.9) 84%,rgba(239,68,68,.95));-webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;filter:blur(14px);opacity:.4;animation:olSpin 5s linear infinite}
+      .ol-urgent[data-lv="2"] .ol-urgent-flow{animation-duration:2.6s;opacity:.5}
+      .ol-urgent[data-lv="3"] .ol-urgent-flow{animation-duration:1.2s;opacity:.65}
       @keyframes olSpin{to{--olAng:360deg}}
-      .ol-urgent-flow.b{--olAng:90deg;animation-name:olSpinR;animation-duration:7.5s;opacity:.5;filter:blur(26px);padding:90px}
+      .ol-urgent-flow.b{--olAng:90deg;animation-name:olSpinR;animation-duration:7.5s;opacity:.22;filter:blur(20px);padding:34px}
       @keyframes olSpinR{from{--olAng:360deg}to{--olAng:0deg}}
-      .ol-urgent-c{position:absolute;width:46vmax;height:46vmax;border-radius:50%;background:radial-gradient(circle,rgba(239,68,68,.85),rgba(239,68,68,0) 66%);filter:blur(8px);will-change:transform}
-      .ol-urgent-c.c1{left:-23vmax;top:-23vmax;animation:olDrift1 3.1s ease-in-out infinite alternate}
-      .ol-urgent-c.c2{right:-23vmax;top:-23vmax;animation:olDrift2 3.7s ease-in-out infinite alternate}
-      .ol-urgent-c.c3{right:-23vmax;bottom:-23vmax;animation:olDrift1 4.3s ease-in-out infinite alternate-reverse}
-      .ol-urgent-c.c4{left:-23vmax;bottom:-23vmax;animation:olDrift2 2.9s ease-in-out infinite alternate-reverse}
+      .ol-urgent-c{position:absolute;width:26vmax;height:26vmax;border-radius:50%;background:radial-gradient(circle,rgba(239,68,68,.6),rgba(239,68,68,0) 68%);filter:blur(8px);will-change:transform}
+      .ol-urgent-c.c1{left:-14vmax;top:-14vmax;animation:olDrift1 3.1s ease-in-out infinite alternate}
+      .ol-urgent-c.c2{right:-14vmax;top:-14vmax;animation:olDrift2 3.7s ease-in-out infinite alternate}
+      .ol-urgent-c.c3{right:-14vmax;bottom:-14vmax;animation:olDrift1 4.3s ease-in-out infinite alternate-reverse}
+      .ol-urgent-c.c4{left:-14vmax;bottom:-14vmax;animation:olDrift2 2.9s ease-in-out infinite alternate-reverse}
       .ol-urgent[data-lv="2"] .ol-urgent-c{animation-duration:1.6s}
       .ol-urgent[data-lv="3"] .ol-urgent-c{animation-duration:.8s}
-      @keyframes olDrift1{0%{transform:translate(0,0) scale(.75);opacity:.45}100%{transform:translate(6vmax,3vmax) scale(1.15);opacity:.95}}
-      @keyframes olDrift2{0%{transform:translate(0,0) scale(1.1);opacity:.95}100%{transform:translate(-4vmax,5vmax) scale(.7);opacity:.4}}
+      @keyframes olDrift1{0%{transform:translate(0,0) scale(.75);opacity:.25}100%{transform:translate(3vmax,2vmax) scale(1.1);opacity:.7}}
+      @keyframes olDrift2{0%{transform:translate(0,0) scale(1.1);opacity:.7}100%{transform:translate(-3vmax,3vmax) scale(.7);opacity:.2}}
       .ol-urgent-rim{position:absolute;inset:0;box-shadow:inset 0 0 0 3px rgba(239,68,68,.85),inset 0 0 18px 4px rgba(239,68,68,.6)}
-      .ol-urgent[data-lv="1"] .ol-urgent-glow{opacity:.55}
+      .ol-urgent[data-lv="1"] .ol-urgent-glow{opacity:.3}
       .ol-urgent[data-lv="1"] .ol-urgent-glow{animation:olBeat 2s ease-in-out infinite}
       .ol-urgent[data-lv="1"] .ol-urgent-rim{animation:olRim 2s ease-in-out infinite}
-      .ol-urgent[data-lv="2"] .ol-urgent-glow{opacity:.8;animation:olBeat 1s ease-in-out infinite}
+      .ol-urgent[data-lv="2"] .ol-urgent-glow{opacity:.45;animation:olBeat 1s ease-in-out infinite}
       .ol-urgent[data-lv="2"] .ol-urgent-rim{animation:olRim 1s ease-in-out infinite}
-      .ol-urgent[data-lv="3"] .ol-urgent-glow{opacity:1;animation:olBeat .5s ease-in-out infinite}
+      .ol-urgent[data-lv="3"] .ol-urgent-glow{opacity:.6;animation:olBeat .5s ease-in-out infinite}
       .ol-urgent[data-lv="3"] .ol-urgent-rim{animation:olRim .5s ease-in-out infinite}
-      @keyframes olBeat{0%,100%{opacity:.55;transform:scale(1)}40%{opacity:1;transform:scale(1.03)}}
+      @keyframes olBeat{0%,100%{opacity:.3;transform:scale(1)}40%{opacity:.7;transform:scale(1.02)}}
       @keyframes olRim{0%,100%{opacity:.55}40%{opacity:1}}
       .ol-clock[data-lv="1"]>b{animation:olBarPulse 1.2s ease-in-out infinite alternate}
       .ol-clock[data-lv="2"]>b{font-size:14px;animation:olTick 1s ease-out infinite}
@@ -1261,7 +1261,7 @@
       // the glow is drawn 48 px beyond the screen on every side and rippled by an SVG displacement (at most 17 px), so the
       // ripple only ever moves its inner fade: the red at the border stays; the ripple is skipped for reduced motion
       const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-      urgentEl.innerHTML = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="olWobble" x="-4%" y="-4%" width="108%" height="108%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.006 0.009" numOctaves="1" seed="4" result="n">' + (still ? '' : '<animate attributeName="baseFrequency" dur="3.2s" values="0.006 0.009;0.011 0.006;0.006 0.009" repeatCount="indefinite"/>') + '</feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="' + (still ? 0 : 34) + '" xChannelSelector="R" yChannelSelector="G"/></filter></svg><div class="ol-urgent-glow" style="filter:url(#olWobble)"></div><div class="ol-urgent-flow"></div><div class="ol-urgent-flow b"></div><i class="ol-urgent-c c1"></i><i class="ol-urgent-c c2"></i><i class="ol-urgent-c c3"></i><i class="ol-urgent-c c4"></i><div class="ol-urgent-rim"></div>';
+      urgentEl.innerHTML = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="olWobble" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.006 0.009" numOctaves="1" seed="4" result="n">' + (still ? '' : '<animate attributeName="baseFrequency" dur="3.2s" values="0.006 0.009;0.011 0.006;0.006 0.009" repeatCount="indefinite"/>') + '</feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="' + (still ? 0 : 34) + '" xChannelSelector="R" yChannelSelector="G"/></filter></svg><div class="ol-urgent-glow" style="filter:url(#olWobble)"></div><div class="ol-urgent-flow"></div><div class="ol-urgent-flow b"></div><i class="ol-urgent-c c1"></i><i class="ol-urgent-c c2"></i><i class="ol-urgent-c c3"></i><i class="ol-urgent-c c4"></i><div class="ol-urgent-rim"></div>';
       document.body.appendChild(urgentEl);
     }
     return urgentEl;
