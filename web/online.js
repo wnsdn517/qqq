@@ -304,49 +304,20 @@
       .ol-clock>u::before{content:'';position:absolute;left:0;right:0;bottom:0;height:4px;background:color-mix(in srgb,var(--line) 55%,transparent)}
       .ol-clock>u>i{position:absolute;left:0;bottom:0;display:block;height:4px;width:100%;background:linear-gradient(90deg,color-mix(in srgb,var(--c,var(--p1)) 55%,#fff),var(--c,var(--p1)));box-shadow:0 0 10px 0 color-mix(in srgb,var(--c,var(--p1)) 60%,transparent);transition:width .25s linear}
       
-      .ol-clock.low>u>i{background:linear-gradient(90deg,#fb7185,#ef4444);box-shadow:0 0 12px 0 rgba(239,68,68,.75);animation:olBarPulse .9s ease-in-out infinite alternate}
+      .ol-clock.low>u>i{background:linear-gradient(90deg,#fb7185,#ef4444);box-shadow:0 0 12px 0 rgba(239,68,68,.75)}
       .ol-clock>b{position:absolute;right:14px;top:-12px;padding:2px 9px;border-radius:999px;background:color-mix(in srgb,var(--c,var(--p1)) 85%,#000);font-size:12px;line-height:16px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums;white-space:nowrap;box-shadow:0 1px 4px rgb(0 0 0 / .35)}
-      .ol-clock.low>b{background:#ef4444;animation:olBarPulse .9s ease-in-out infinite alternate}
-      @keyframes olBarPulse{from{filter:brightness(1)}to{filter:brightness(1.35) saturate(1.25)}}
+      .ol-clock.low>b{background:#ef4444}
       .ol-urgent{position:fixed;inset:0;pointer-events:none;z-index:9998;opacity:0;transition:opacity .5s ease;overflow:hidden}
       .ol-urgent:not([data-lv="0"]){opacity:1}
-      .ol-urgent-glow{position:absolute;inset:-48px;background:radial-gradient(ellipse at center,transparent 58%,rgba(239,68,68,.3) 88%,rgba(239,68,68,.5) 100%);box-shadow:inset 0 0 26px 10px rgba(239,68,68,.3)}
+      .ol-urgent-glow{position:absolute;inset:0;--olAng:0deg;background:radial-gradient(ellipse 80% 74% at 50% 50%,transparent 50%,rgba(239,68,68,.32) 80%,rgba(239,68,68,.62) 100%);-webkit-mask-image:conic-gradient(from var(--olAng),#000,rgba(0,0,0,.4) 25%,#000 50%,rgba(0,0,0,.4) 75%,#000);mask-image:conic-gradient(from var(--olAng),#000,rgba(0,0,0,.4) 25%,#000 50%,rgba(0,0,0,.4) 75%,#000);animation:olSpin 7s linear infinite}
       @property --olAng{syntax:'<angle>';inherits:false;initial-value:0deg}
-      .ol-urgent-flow{position:absolute;inset:0;padding:22px;box-sizing:border-box;--olAng:0deg;background:conic-gradient(from var(--olAng) at 50% 50%,rgba(239,68,68,.95),rgba(239,68,68,.15) 14%,rgba(239,68,68,.9) 28%,rgba(239,68,68,.1) 42%,rgba(239,68,68,.95) 56%,rgba(239,68,68,.15) 70%,rgba(239,68,68,.9) 84%,rgba(239,68,68,.95));-webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;filter:blur(14px);opacity:.4;animation:olSpin 5s linear infinite}
-      .ol-urgent[data-lv="2"] .ol-urgent-flow{animation-duration:2.6s;opacity:.5}
-      .ol-urgent[data-lv="3"] .ol-urgent-flow{animation-duration:1.2s;opacity:.65}
       @keyframes olSpin{to{--olAng:360deg}}
-      .ol-urgent-flow.b{--olAng:90deg;animation-name:olSpinR;animation-duration:7.5s;opacity:.22;filter:blur(20px);padding:34px}
-      @keyframes olSpinR{from{--olAng:360deg}to{--olAng:0deg}}
-      .ol-urgent-c{position:absolute;width:26vmax;height:26vmax;border-radius:50%;background:radial-gradient(circle,rgba(239,68,68,.6),rgba(239,68,68,0) 68%);filter:blur(8px);will-change:transform}
-      .ol-urgent-c.c1{left:-14vmax;top:-14vmax;animation:olDrift1 3.1s ease-in-out infinite alternate}
-      .ol-urgent-c.c2{right:-14vmax;top:-14vmax;animation:olDrift2 3.7s ease-in-out infinite alternate}
-      .ol-urgent-c.c3{right:-14vmax;bottom:-14vmax;animation:olDrift1 4.3s ease-in-out infinite alternate-reverse}
-      .ol-urgent-c.c4{left:-14vmax;bottom:-14vmax;animation:olDrift2 2.9s ease-in-out infinite alternate-reverse}
-      .ol-urgent[data-lv="2"] .ol-urgent-c{animation-duration:1.6s}
-      .ol-urgent[data-lv="3"] .ol-urgent-c{animation-duration:.8s}
-      @keyframes olDrift1{0%{transform:translate(0,0) scale(.75);opacity:.25}100%{transform:translate(3vmax,2vmax) scale(1.1);opacity:.7}}
-      @keyframes olDrift2{0%{transform:translate(0,0) scale(1.1);opacity:.7}100%{transform:translate(-3vmax,3vmax) scale(.7);opacity:.2}}
-      .ol-urgent-rim{position:absolute;inset:0;box-shadow:inset 0 0 0 3px rgba(239,68,68,.85),inset 0 0 18px 4px rgba(239,68,68,.6)}
-      .ol-urgent[data-lv="1"] .ol-urgent-glow{opacity:.3}
-      .ol-urgent[data-lv="1"] .ol-urgent-glow{animation:olBeat 2s ease-in-out infinite}
-      .ol-urgent[data-lv="1"] .ol-urgent-rim{animation:olRim 2s ease-in-out infinite}
-      .ol-urgent[data-lv="2"] .ol-urgent-glow{opacity:.45;animation:olBeat 1s ease-in-out infinite}
-      .ol-urgent[data-lv="2"] .ol-urgent-rim{animation:olRim 1s ease-in-out infinite}
-      .ol-urgent[data-lv="3"] .ol-urgent-glow{opacity:.6;animation:olBeat .5s ease-in-out infinite}
-      .ol-urgent[data-lv="3"] .ol-urgent-rim{animation:olRim .5s ease-in-out infinite}
-      @keyframes olBeat{0%,100%{opacity:.3;transform:scale(1)}40%{opacity:.7;transform:scale(1.02)}}
-      @keyframes olRim{0%,100%{opacity:.55}40%{opacity:1}}
-      .ol-clock[data-lv="1"]>b{animation:olBarPulse 1.2s ease-in-out infinite alternate}
-      .ol-clock[data-lv="2"]>b{font-size:14px;animation:olTick 1s ease-out infinite}
-      .seat-bar:has(>.ol-clock[data-lv="2"]){animation:olBarThrob 1s ease-in-out infinite}
-      .seat-bar:has(>.ol-clock[data-lv="3"]){animation:olBarShake .35s linear infinite}
-      @keyframes olTick{0%{transform:scale(1.35)}100%{transform:scale(1)}}
-      @keyframes olBarThrob{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}40%{box-shadow:0 0 14px 3px rgba(239,68,68,.7)}}
-      @keyframes olBarShake{0%,100%{transform:translateX(0);box-shadow:0 0 16px 4px rgba(239,68,68,.8)}25%{transform:translateX(-2px)}75%{transform:translateX(2px)}}
-      .ol-clock[data-lv="3"]>b{font-size:16px;padding:2px 12px;animation:olShake .5s ease-in-out infinite}
-      @keyframes olShake{0%,100%{transform:rotate(0)}25%{transform:rotate(-3deg) scale(1.08)}75%{transform:rotate(3deg) scale(1.08)}}
-      @media (prefers-reduced-motion: reduce){.ol-clock.low>u>i,.ol-urgent-flow,.ol-urgent-c,.ol-urgent-glow,.ol-urgent-rim,.ol-clock>b,.seat-bar{animation:none!important}}
+      .ol-urgent-rim{position:absolute;inset:0;box-shadow:inset 0 0 0 3px rgba(239,68,68,.8),inset 0 0 22px 4px rgba(239,68,68,.45)}
+      .ol-urgent[data-lv="1"] .ol-urgent-glow{opacity:.55}
+      .ol-urgent[data-lv="1"] .ol-urgent-rim{opacity:.6}
+      .ol-urgent[data-lv="2"] .ol-urgent-glow{opacity:.8;animation-duration:4s}
+      .ol-urgent[data-lv="3"] .ol-urgent-glow{opacity:1;animation-duration:2.2s}
+      @media (prefers-reduced-motion: reduce){.ol-urgent-glow{animation:none}}
       .ol-dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
       .ol-dot.waiting{background:var(--p1)}
       .ol-dot.connected{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 18%,transparent)}
@@ -1259,10 +1230,7 @@
   function urgentLayer() {
     if (!urgentEl) {
       urgentEl = document.createElement('div'); urgentEl.className = 'ol-urgent'; urgentEl.dataset.lv = '0';
-      // the glow is drawn 48 px beyond the screen on every side and rippled by an SVG displacement (at most 17 px), so the
-      // ripple only ever moves its inner fade: the red at the border stays; the ripple is skipped for reduced motion
-      const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-      urgentEl.innerHTML = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="olWobble" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.006 0.009" numOctaves="1" seed="4" result="n">' + (still ? '' : '<animate attributeName="baseFrequency" dur="3.2s" values="0.006 0.009;0.011 0.006;0.006 0.009" repeatCount="indefinite"/>') + '</feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="' + (still ? 0 : 34) + '" xChannelSelector="R" yChannelSelector="G"/></filter></svg><div class="ol-urgent-glow" style="filter:url(#olWobble)"></div><div class="ol-urgent-flow"></div><div class="ol-urgent-flow b"></div><i class="ol-urgent-c c1"></i><i class="ol-urgent-c c2"></i><i class="ol-urgent-c c3"></i><i class="ol-urgent-c c4"></i><div class="ol-urgent-rim"></div>';
+      urgentEl.innerHTML = '<div class="ol-urgent-glow"></div><div class="ol-urgent-rim"></div>';
       document.body.appendChild(urgentEl);
     }
     return urgentEl;
