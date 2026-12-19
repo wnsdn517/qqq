@@ -312,15 +312,24 @@
       .ol-urgent-glow{position:absolute;inset:-48px;background:radial-gradient(ellipse at center,transparent 58%,rgba(239,68,68,.6) 86%,rgba(239,68,68,.85) 100%);box-shadow:inset 0 0 40px 22px rgba(239,68,68,.55)}
       .ol-urgent-rim{position:absolute;inset:0;box-shadow:inset 0 0 0 3px rgba(239,68,68,.85),inset 0 0 18px 4px rgba(239,68,68,.6)}
       .ol-urgent[data-lv="1"] .ol-urgent-glow{opacity:.55}
+      .ol-urgent[data-lv="1"] .ol-urgent-glow{animation:olBeat 2s ease-in-out infinite}
+      .ol-urgent[data-lv="1"] .ol-urgent-rim{animation:olRim 2s ease-in-out infinite}
       .ol-urgent[data-lv="2"] .ol-urgent-glow{opacity:.8;animation:olBeat 1s ease-in-out infinite}
+      .ol-urgent[data-lv="2"] .ol-urgent-rim{animation:olRim 1s ease-in-out infinite}
       .ol-urgent[data-lv="3"] .ol-urgent-glow{opacity:1;animation:olBeat .5s ease-in-out infinite}
       .ol-urgent[data-lv="3"] .ol-urgent-rim{animation:olRim .5s ease-in-out infinite}
       @keyframes olBeat{0%,100%{opacity:.55;transform:scale(1)}40%{opacity:1;transform:scale(1.03)}}
       @keyframes olRim{0%,100%{opacity:.55}40%{opacity:1}}
-      .ol-clock[data-lv="2"]>b{font-size:13px}
-      .ol-clock[data-lv="3"]>b{font-size:15px;padding:2px 11px;animation:olShake .5s ease-in-out infinite}
+      .ol-clock[data-lv="1"]>b{animation:olBarPulse 1.2s ease-in-out infinite alternate}
+      .ol-clock[data-lv="2"]>b{font-size:14px;animation:olTick 1s ease-out infinite}
+      .seat-bar:has(>.ol-clock[data-lv="2"]){animation:olBarThrob 1s ease-in-out infinite}
+      .seat-bar:has(>.ol-clock[data-lv="3"]){animation:olBarShake .35s linear infinite}
+      @keyframes olTick{0%{transform:translateY(-50%) scale(1.35)}100%{transform:translateY(-50%) scale(1)}}
+      @keyframes olBarThrob{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}40%{box-shadow:0 0 14px 3px rgba(239,68,68,.7)}}
+      @keyframes olBarShake{0%,100%{transform:translateX(0);box-shadow:0 0 16px 4px rgba(239,68,68,.8)}25%{transform:translateX(-2px)}75%{transform:translateX(2px)}}
+      .ol-clock[data-lv="3"]>b{font-size:16px;padding:2px 12px;animation:olShake .5s ease-in-out infinite}
       @keyframes olShake{0%,100%{transform:translateY(-50%) rotate(0)}25%{transform:translateY(-50%) rotate(-3deg) scale(1.08)}75%{transform:translateY(-50%) rotate(3deg) scale(1.08)}}
-      @media (prefers-reduced-motion: reduce){.ol-clock.low>i,.ol-urgent-glow,.ol-urgent-rim,.ol-clock>b{animation:none!important}}
+      @media (prefers-reduced-motion: reduce){.ol-clock.low>i,.ol-urgent-glow,.ol-urgent-rim,.ol-clock>b,.seat-bar{animation:none!important}}
       .ol-dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
       .ol-dot.waiting{background:var(--p1)}
       .ol-dot.connected{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 18%,transparent)}
@@ -1257,7 +1266,7 @@
     const left = Math.max(0, v.end - Date.now());
     clockBar.firstChild.style.width = (left / TURN_MS * 100).toFixed(1) + '%';
     clockBar.lastChild.textContent = fmtLeft(left);
-    const lv = left < 4000 ? 3 : left < 8000 ? 2 : left < 15000 ? 1 : 0;
+    const lv = left < 5000 ? 3 : left < 10000 ? 2 : left < 20000 ? 1 : 0;
     clockBar.classList.toggle('low', lv > 0);
     clockBar.dataset.lv = String(lv);
     urgentLayer().dataset.lv = String(lv);
