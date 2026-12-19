@@ -66,7 +66,7 @@
 @media (prefers-reduced-motion: reduce) { .seat-bar.init .chip::after { animation: none; --ib: 360deg; opacity: .4; } .seat-bar.init .chip .cd > i { animation: none; } }
 .moves-head{display:flex;align-items:center;gap:8px}
 .moves-head .moves-count{margin-left:auto}
-.moves-copy{height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer}
+.moves-copy{display:grid;place-items:center;width:32px;height:32px;padding:0;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer}
 .moves-copy:disabled{opacity:.45;cursor:default}
 .moves-copy:not(:disabled):hover{border-color:var(--p1)}
 /* big screens: the board grows with the window (the shared cap of 600px left a small board on a large screen);
@@ -147,7 +147,7 @@ body.setup .controls > .row.setup-only > .lbl::before { display: none; }
 .vs-badge { font-size: 10.5px; font-weight: 800; letter-spacing: .06em; padding: 2px 6px; border-radius: 6px; background: var(--ink); color: var(--surface); }
 .ai2-del { width: 26px; height: 26px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--dim); font-size: 16px; line-height: 1; cursor: pointer; }
 .ai2-del:hover { color: var(--ink); border-color: var(--line-strong); }
-.pawn-g { transition: transform .38s cubic-bezier(.45,.05,.2,1); pointer-events: none; }
+.pawn-g { transition: transform .3s cubic-bezier(.2,.8,.25,1); pointer-events: none; }
 .hop { animation: hop .44s cubic-bezier(.3,.7,.4,1); transform-box: fill-box; transform-origin: center; }
 @keyframes hop { 0% { transform: scale(1); } 45% { transform: scale(1.22); } 78% { transform: scale(.93, .96); } 90% { transform: scale(1.03); } 100% { transform: scale(1); } }
 .halo { fill: none; stroke-width: 2; opacity: 0; transition: opacity .4s; pointer-events: none; }
@@ -371,7 +371,7 @@ body.recording #status { order: 2; }
     </section>
     <div id="onlineSlot"></div>
     <section class="panel moves" aria-label="수 기록">
-      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span><button type="button" class="moves-copy" id="copyMoves" disabled>기보 복사</button></div>
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span><button type="button" class="moves-copy" id="copyMoves" disabled title="기보 복사" aria-label="기보 복사"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg></button></div>
       <ol class="moves-list" id="moveList"></ol>
     </section>
     <section class="panel records" aria-label="이 게임의 기록">
@@ -2646,7 +2646,7 @@ body.recording #status { order: 2; }
       g.classList.toggle('thinking', mode === 'ai' && aiThinking && w === null && state.turn === seat);
       g.classList.toggle('pondering', mode === 'ai' && !watch && pondering && !aiThinking && w === null && state.turn === mySeat && seat !== mySeat);
       // a little hop each time this pawn moves
-      const hopKey = lastMove && lastMove.seat===seat && lastMove.mv.type==='step' ? moveList.length : null;
+      const hopKey = lastMove && lastMove.seat===seat && lastMove.mv.type==='step' ? (view ? 'v' + view.n : moveList.length) : null;
       if(hopKey!==null && g.dataset.hop!==String(hopKey)){
         g.dataset.hop = hopKey;
         const body = g.querySelector('.body');
@@ -2709,7 +2709,7 @@ body.recording #status { order: 2; }
       const person = seatEngine(c) === null && (mode !== 'online' || c === mySeat);
       const thinks = !gameOver && state.turn === c && (person || c !== mySeat && (mode === 'ai' ? aiThinking : mode === 'online' && onlineOn()));
       const cls = 'seat-bar ' + (you ? 'you' : 'opp') + (!gameOver && state.turn === c ? ' active' : '')
-        + (gameOver && w === c ? ' won' : '') + (thinks ? ' thinking' : '') + (!gameOver && engineIniting(seatEngine(c)) ? ' init' : '');
+        + (gameOver && w === c ? ' won' : '') + (gameOver && w !== null && w !== c ? ' lost' : '') + (!gameOver && mode === 'online' && c !== mySeat && !onlineOn() ? ' away' : '') + (thinks ? ' thinking' : '') + (!gameOver && engineIniting(seatEngine(c)) ? ' init' : '');
       if(bar.className !== cls) bar.className = cls;
       setLine($('name' + key), nameOf(c));
       const ai = $('ai' + key); ai.hidden = mode !== 'local' || gameOver || !!view || isSetup(); ai.onclick = () => takeOver(c);
@@ -2812,7 +2812,7 @@ body.recording #status { order: 2; }
   // the first player's side like the move list. The first line names the game; a copy also works where the clipboard
   // API is missing (older browsers, in-app browsers) through a hidden text field.
   function recordText(){
-    const list = codes(), txt = c => { const m = decodeMove(c); return !m ? '?' : m.type === 'step' ? moveText(m) : `${COLS[7-m.c]}${m.r+1}${m.o === 'H' ? 'h' : 'v'}`; };
+    const list = view ? view.codes : codes(), txt = c => { const m = decodeMove(c); return !m ? '?' : m.type === 'step' ? moveText(m) : `${COLS[7-m.c]}${m.r+1}${m.o === 'H' ? 'h' : 'v'}`; };
     const rows = [];
     for(let i = 0; i < list.length; i += 2) rows.push(`${i/2 + 1}. ${txt(list[i])}${i + 1 < list.length ? ' ' + txt(list[i+1]) : ''}`);
     return '쿼리도 기보 · ' + list.length + '수\n' + rows.join('\n');
@@ -2825,12 +2825,12 @@ body.recording #status { order: 2; }
     ta.remove(); return ok;
   }
   function copyRecord(){
-    if(!codes().length) return;
+    if(!(view ? view.codes : codes()).length) return;
     copyText(recordText()).then(ok => setToast(ok ? '기보를 복사했어요' : '복사하지 못했어요 · 브라우저 설정을 확인해 주세요'));
   }
   function renderMoves(){
     const list = view ? view.codes : codes(), cur = view ? view.n : list.length;
-    const cb = $('copyMoves'); if(cb){ cb.disabled = !codes().length; if(!cb.onclick) cb.onclick = copyRecord; }
+    const cb = $('copyMoves'); if(cb){ cb.disabled = !list.length; if(!cb.onclick) cb.onclick = copyRecord; }
     $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}수`;
     MoveList.render($('moveList'), list, (code, i) => {
       const mv = decodeMove(code);
