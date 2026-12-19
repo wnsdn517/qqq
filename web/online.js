@@ -315,6 +315,17 @@
       .ol-urgent[data-lv="2"] .ol-urgent-flow{animation-duration:2.6s;opacity:.85}
       .ol-urgent[data-lv="3"] .ol-urgent-flow{animation-duration:1.2s;opacity:1}
       @keyframes olSpin{to{--olAng:360deg}}
+      .ol-urgent-flow.b{--olAng:90deg;animation-name:olSpinR;animation-duration:7.5s;opacity:.5;filter:blur(26px);padding:90px}
+      @keyframes olSpinR{from{--olAng:360deg}to{--olAng:0deg}}
+      .ol-urgent-c{position:absolute;width:46vmax;height:46vmax;border-radius:50%;background:radial-gradient(circle,rgba(239,68,68,.85),rgba(239,68,68,0) 66%);filter:blur(8px);will-change:transform}
+      .ol-urgent-c.c1{left:-23vmax;top:-23vmax;animation:olDrift1 3.1s ease-in-out infinite alternate}
+      .ol-urgent-c.c2{right:-23vmax;top:-23vmax;animation:olDrift2 3.7s ease-in-out infinite alternate}
+      .ol-urgent-c.c3{right:-23vmax;bottom:-23vmax;animation:olDrift1 4.3s ease-in-out infinite alternate-reverse}
+      .ol-urgent-c.c4{left:-23vmax;bottom:-23vmax;animation:olDrift2 2.9s ease-in-out infinite alternate-reverse}
+      .ol-urgent[data-lv="2"] .ol-urgent-c{animation-duration:1.6s}
+      .ol-urgent[data-lv="3"] .ol-urgent-c{animation-duration:.8s}
+      @keyframes olDrift1{0%{transform:translate(0,0) scale(.75);opacity:.45}100%{transform:translate(6vmax,3vmax) scale(1.15);opacity:.95}}
+      @keyframes olDrift2{0%{transform:translate(0,0) scale(1.1);opacity:.95}100%{transform:translate(-4vmax,5vmax) scale(.7);opacity:.4}}
       .ol-urgent-rim{position:absolute;inset:0;box-shadow:inset 0 0 0 3px rgba(239,68,68,.85),inset 0 0 18px 4px rgba(239,68,68,.6)}
       .ol-urgent[data-lv="1"] .ol-urgent-glow{opacity:.55}
       .ol-urgent[data-lv="1"] .ol-urgent-glow{animation:olBeat 2s ease-in-out infinite}
@@ -334,7 +345,7 @@
       @keyframes olBarShake{0%,100%{transform:translateX(0);box-shadow:0 0 16px 4px rgba(239,68,68,.8)}25%{transform:translateX(-2px)}75%{transform:translateX(2px)}}
       .ol-clock[data-lv="3"]>b{font-size:16px;padding:2px 12px;animation:olShake .5s ease-in-out infinite}
       @keyframes olShake{0%,100%{transform:translateY(-50%) rotate(0)}25%{transform:translateY(-50%) rotate(-3deg) scale(1.08)}75%{transform:translateY(-50%) rotate(3deg) scale(1.08)}}
-      @media (prefers-reduced-motion: reduce){.ol-clock.low>i,.ol-urgent-flow,.ol-urgent-glow,.ol-urgent-rim,.ol-clock>b,.seat-bar{animation:none!important}}
+      @media (prefers-reduced-motion: reduce){.ol-clock.low>i,.ol-urgent-flow,.ol-urgent-c,.ol-urgent-glow,.ol-urgent-rim,.ol-clock>b,.seat-bar{animation:none!important}}
       .ol-dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
       .ol-dot.waiting{background:var(--p1)}
       .ol-dot.connected{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 18%,transparent)}
@@ -1250,7 +1261,7 @@
       // the glow is drawn 48 px beyond the screen on every side and rippled by an SVG displacement (at most 17 px), so the
       // ripple only ever moves its inner fade: the red at the border stays; the ripple is skipped for reduced motion
       const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-      urgentEl.innerHTML = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="olWobble" x="-4%" y="-4%" width="108%" height="108%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.006 0.009" numOctaves="1" seed="4" result="n">' + (still ? '' : '<animate attributeName="baseFrequency" dur="3.2s" values="0.006 0.009;0.011 0.006;0.006 0.009" repeatCount="indefinite"/>') + '</feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="' + (still ? 0 : 34) + '" xChannelSelector="R" yChannelSelector="G"/></filter></svg><div class="ol-urgent-glow" style="filter:url(#olWobble)"></div><div class="ol-urgent-flow"></div><div class="ol-urgent-rim"></div>';
+      urgentEl.innerHTML = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="olWobble" x="-4%" y="-4%" width="108%" height="108%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.006 0.009" numOctaves="1" seed="4" result="n">' + (still ? '' : '<animate attributeName="baseFrequency" dur="3.2s" values="0.006 0.009;0.011 0.006;0.006 0.009" repeatCount="indefinite"/>') + '</feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="' + (still ? 0 : 34) + '" xChannelSelector="R" yChannelSelector="G"/></filter></svg><div class="ol-urgent-glow" style="filter:url(#olWobble)"></div><div class="ol-urgent-flow"></div><div class="ol-urgent-flow b"></div><i class="ol-urgent-c c1"></i><i class="ol-urgent-c c2"></i><i class="ol-urgent-c c3"></i><i class="ol-urgent-c c4"></i><div class="ol-urgent-rim"></div>';
       document.body.appendChild(urgentEl);
     }
     return urgentEl;
