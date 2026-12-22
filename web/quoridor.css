@@ -19,6 +19,7 @@
   --tile: light-dark(#f4f6f8, #3a4456);
   --tile-edge: light-dark(#cbd1db, #232a38);
   --wall: var(--stone);
+  --on-p: light-dark(#fff, #0b0f17);              /* text on a player's colour */
   --glass: light-dark(rgb(251 252 253 / .92), rgb(17 22 33 / .90));   /* no blur behind it: that cost more than the whole scene */
   --font: 'Pretendard Variable', Pretendard, system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
   --card-w: 400px;
@@ -198,9 +199,9 @@ body.shell .seat-bar::before { display: none; }
 /* the tools: one dock */
 .toolbar { padding: 6px; border: 1px solid var(--line); border-radius: 22px; background: var(--glass); }
 .toolbar .tb { position: relative; gap: 5px; border: 0; background: none; color: var(--dim); border-radius: 16px; font-size: 12px; font-weight: 600; }
-.toolbar .tb::before { width: 23px; height: 23px; }
+.toolbar .tb::before { width: 23px !important; height: 23px !important; margin: 0 !important; }
 .toolbar .tb:hover { background: var(--surface-2); color: var(--ink); }
-.toolbar #hintBtn:not(:disabled) { color: var(--stone); }
+#logBtn { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.1' stroke-linecap='round'%3E%3Cpath d='M5 6.5h3M5 12h3M5 17.5h3M12 6.5h7M12 12h7M12 17.5h7'/%3E%3C/svg%3E"); }
 .toolbar .tb:disabled { background: none; opacity: .4; }
 .toolbar .tb-mode, #aiTakeBtn { display: none !important; }
 .game { position: relative; gap: 8px; }
@@ -227,23 +228,31 @@ body.shell .seat-bar::before { display: none; }
 @keyframes markIn { from { transform: scale(0) rotate(-40deg); opacity: 0; } }
 .moves-list .mv[aria-current="step"] { background: var(--surface-2); color: var(--ink); }
 
-/* 형세: both chances, a thin bar and the curve of the game */
-.eval .winlab { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 10px; }
-.eval { display: flex; flex-direction: column; }
-.eval .panel-head { order: 0; margin-bottom: 2px; } .eval .winlab { order: 1; } .eval .winbar { order: 2; } .eval .wingraph { order: 3; }
-#winLab1, #winLab2 { display: flex; flex-direction: column; min-width: 0; font-size: 34px; font-weight: 700; letter-spacing: -.035em; line-height: 1.05; white-space: nowrap; font-variant-numeric: tabular-nums; }
-#winLab1 { color: var(--s0, var(--p1)); } #winLab2 { color: var(--s1, var(--p2)); text-align: right; }
-.wn { overflow: hidden; text-overflow: ellipsis; margin-bottom: 3px; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--dim); }
-#winVerdict { padding: 0 0 6px; max-width: 11em; font-size: 13px; font-weight: 600; color: var(--dim); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.eval .winbar { height: 6px; margin: 10px 0 16px; border-radius: 3px; gap: 3px; background: none; box-shadow: none; overflow: visible; }
-.eval .winbar::after { display: none; }
-.eval .winbar i { height: 100%; border-radius: 3px; }
-#winL { width: 50%; background: var(--s0, var(--p1)) !important; } #winR { flex: 1; background: var(--s1, var(--p2)); }
-.eval .wingraph { height: 120px; margin: 0; border-radius: 0; background: none; cursor: ew-resize; touch-action: pan-y; user-select: none; }
-.eval .wingraph .mid { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 2 5; vector-effect: non-scaling-stroke; opacity: .7; }
-.eval .wingraph .area { fill: color-mix(in srgb, var(--s0, var(--p1)) 16%, transparent); }
-.eval .wingraph .ln { fill: none; stroke: var(--s0, var(--p1)); stroke-width: 2.4; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
-.eval .wingraph .now { stroke: var(--ink); stroke-width: 1.2; vector-effect: non-scaling-stroke; opacity: .6; }
+/* 형세: a tug of war. The seam jumps at every move, the part just lost flashes white and drains */
+.eval .panel-head { gap: 10px; margin-bottom: 10px; } .eval .panel-head .verdict { margin-left: auto; font-size: 13.5px; font-weight: 600; color: var(--dim); }
+.odds { position: relative; height: 44px; border-radius: 13px; overflow: visible; background: var(--s1, var(--p2)); --p: 50%; font-variant-numeric: tabular-nums; }
+.odds[hidden] { display: none; }
+.odds i { position: absolute; top: 0; bottom: 0; }
+.od-a { left: 0; width: var(--p); border-radius: 13px 0 0 13px; background: var(--s0, var(--p1)); transition: width .22s cubic-bezier(.16,1,.3,1); }
+.od-b { display: none; }
+.odds.wait > * { opacity: .25; }
+.od-hit { background: linear-gradient(180deg, rgb(255 255 255 / .92), rgb(255 255 255 / .62)); opacity: 0; }
+.od-seam { left: var(--p); width: 3px; margin: -3px 0; border-radius: 2px; background: #fff; transform: translateX(-50%); box-shadow: 0 0 12px 1px rgb(255 255 255 / .55); transition: left .22s cubic-bezier(.16,1,.3,1); }
+.od-n { position: absolute; top: 0; bottom: 0; display: grid; place-items: center; padding: 0 14px; font-size: 21px; font-weight: 780; letter-spacing: -.03em; color: var(--on-p); }
+.od-n.a { left: 0; } .od-n.b { right: 0; }
+.od-d { position: absolute; top: 0; bottom: 0; display: grid; place-items: center; color: #0b0f17; font-size: 15px; font-weight: 750; letter-spacing: -.02em; opacity: 0; pointer-events: none; z-index: 2; }
+body .wingraph, .eval .wingraph { display: block; width: 100%; height: 120px; margin: 14px 0 0; border-radius: 0; background: none; cursor: ew-resize; touch-action: pan-y; user-select: none; }
+body .wingraph .mid, .eval .wingraph .mid { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 2 5; vector-effect: non-scaling-stroke; opacity: .7; }
+body .wingraph .area, .eval .wingraph .area { fill: color-mix(in srgb, var(--s0, var(--p1)) 16%, transparent); }
+body .wingraph .ln, .eval .wingraph .ln { fill: none; stroke: var(--s0, var(--p1)); stroke-width: 2.4; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+body .wingraph .now, .eval .wingraph .now { stroke: var(--ink); stroke-width: 1.2; vector-effect: non-scaling-stroke; opacity: .6; }
+.eval .winbar, .eval .winlab { display: none; }
+/* whose turn: a line of light runs out under the name.  A wall just spent falls out of the row */
+body.shell .seat-bar::after { content: ''; position: absolute; left: 4px; right: 4px; bottom: 0; height: 2px; border-radius: 1px; background: linear-gradient(90deg, var(--c), transparent 70%); transform: scaleX(0); transform-origin: 0 50%; opacity: 0; transition: transform .55s cubic-bezier(.16,1,.3,1), opacity .3s; }
+body.shell .seat-bar.active::after { transform: none; opacity: .9; }
+.count.walls .pips i.spent { animation: pipOut .75s cubic-bezier(.4,0,.8,.4) both; }
+@keyframes pipOut { 0% { background: #fff; transform: none; box-shadow: 0 0 12px 3px var(--c); } 25% { background: var(--c); transform: scale(1.5, 1.25); } 70% { transform: translateY(16px) rotate(35deg); opacity: 0; } 71% { transform: none; background: transparent; box-shadow: none; opacity: 0; } 100% { opacity: 1; } }
+#logBtn, .sheet-bg { display: none; }
 
 /* the result: big, over the lower seat, while the camera leans back */
 .status.dock.result { position: absolute; z-index: 6; left: 0; right: 0; bottom: 0; order: 9; padding: 14px 4px 10px; background: none; align-items: flex-end; flex-wrap: wrap; }
@@ -299,59 +308,101 @@ body:not(.setup) .rail > .viewer { flex: none; padding: 16px 18px 18px; border-r
 .vw-keys [data-k=first] path, .vw-keys [data-k=last] path, .vw-keys .go { fill: currentColor; stroke-width: 1.6; }
 .vw-keys .play, .vw-keys .play:hover:not(:disabled) { width: 58px; height: 58px; background: var(--stone); color: var(--on-stone); } .vw-keys .play svg { width: 26px; height: 26px; }
 .vw-keys .play .stop { display: none; stroke-width: 3.4; } .vw-keys .play.on .stop { display: inline; } .vw-keys .play.on .go { display: none; }
+/* a moment of the review: the move played, the better one (green on the board), and what it cost */
+.viewer.touring > :is(.vw-range, .vw-keys, #vwActs, #vwPick) { display: none; }
+.vw-tour { display: grid; gap: 7px; margin-top: 8px; } .vw-tour[hidden] { display: none; }
+.tr-line { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 14px; color: var(--dim); } .tr-line b { font-size: 18px; font-weight: 750; color: var(--ink); } .tr-line small { margin-left: auto; font-size: 13px; }
+.tr-line::before { content: ''; width: 5px; height: 20px; border-radius: 2px; background: var(--c); } .tr-line.better::before { background: #2fbf63; } .tr-line.better b { color: var(--ok); }
+.tr-odds { position: relative; height: 34px; margin: 6px 0 2px; border-radius: 10px; overflow: hidden; background: var(--surface-2); font-variant-numeric: tabular-nums; }
+.tr-odds i { position: absolute; inset: 0; background: linear-gradient(90deg, var(--c) var(--a), color-mix(in srgb, var(--c) 32%, transparent) var(--a) var(--b), transparent var(--b)); }
+.tr-odds b { position: absolute; top: 0; bottom: 0; display: grid; place-items: center; font-size: 15px; font-weight: 750; } #trTo { left: 12px; color: var(--on-p); } #trFrom { right: 12px; color: var(--dim); }
 .vw-acts { display: flex; gap: 8px; margin-top: 14px; } .vw-acts[hidden] { display: none; }
+.vw-tour .vw-acts { margin-top: 6px; } .vw-tour .vw-acts .primary { flex: 1.6 1 0; }
 .vw-acts .btn { flex: 1 1 0; min-height: 44px; padding: 0 8px; font-size: 14px; font-weight: 650; white-space: nowrap; }
 
 /* ---------- phones ---------- */
 @media (max-width: 899px) {
-  :root { --bar: 46px; --board-max: min(calc(100vw - 20px), calc(100svh - 300px)); --hero: clamp(120px, 100svh - 610px, 46svh); }   /* the card gets the height it needs, the maze the rest */
-  .logo { left: 12px; top: max(10px, env(safe-area-inset-top)); width: 36px; height: 36px; }
-  .hdr-acts { right: 12px; top: max(10px, env(safe-area-inset-top)); }
-  body.shell .hbtn { width: 38px; height: 38px; }
+  :root { --bar: 44px; --board-max: min(calc(100vw - 16px), calc(100svh - 304px)); --hero: clamp(96px, 100svh - 572px, 46svh); }   /* the card gets the height it needs, the maze the rest */
+  .logo { left: 12px; top: max(8px, env(safe-area-inset-top)); width: 34px; height: 34px; }
+  .hdr-acts { right: 12px; top: max(8px, env(safe-area-inset-top)); gap: 6px; }
+  body.shell .hbtn { width: 36px; height: 36px; border-color: transparent; }
   #lobbyFree { right: 0; bottom: auto; height: var(--hero); }
   body.setup .app { min-height: 0; }
-  body.setup .app > header > h1 { left: 18px; bottom: auto; top: calc(var(--hero) - 54px); font-size: 44px; }
+  body.setup .app > header > h1 { left: 18px; bottom: auto; top: calc(var(--hero) - 50px); font-size: 40px; }
   body.setup .ginfo { display: none; }
   body.setup .rail { left: 0; right: 0; top: var(--hero); bottom: 0; width: auto; justify-content: flex-start; order: 0; }
-  body.setup .rail > .mode-pick { padding: 16px 18px 4px; border-radius: 26px 26px 0 0; }
-  body.setup .rail > .controls { flex: 1; min-height: 0; padding: 0 18px max(16px, env(safe-area-inset-bottom)); border-radius: 0; }
+  body.setup .rail > .mode-pick { padding: 14px 16px 2px; border-radius: 24px 24px 0 0; }
+  body.setup .rail > .controls { flex: 1; min-height: 0; padding: 0 16px max(12px, env(safe-area-inset-bottom)); border-radius: 0; }
   body.setup .rail > #onlineSlot:has(> .panel:not([hidden])) { flex: 1; min-height: 0; }
-  body.setup #onlineSlot > .panel { height: 100%; max-height: none; padding: 10px 18px 22px; border-radius: 0; }
-  body.setup .rail > .panel { background: var(--surface); }
-  body.setup #onlineSlot > .panel { background: var(--surface); }
-  body.setup:not(.scene) .game { left: 50%; top: 20svh; width: 74vw; }
-  .prep-page { gap: 16px; padding-top: 12px; }
-  #startBtn { position: sticky; bottom: 0; z-index: 1; }
-  .foe i { width: 48px; height: 48px; }
-  .seg button { min-height: 40px; }
-  .btn.big { min-height: 54px; }
-  .prep-more { margin-top: -8px; }
-  .foe-info { margin-top: 9px; padding: 11px 13px 12px; }
+  body.setup #onlineSlot > .panel { height: 100%; max-height: none; padding: 10px 16px 20px; border-radius: 0; }
+  body.setup .rail > .panel, body.setup #onlineSlot > .panel { background: var(--surface); }
+  body.setup:not(.scene) .game { left: 50%; top: calc(var(--hero)/2); width: 60vw; }
+  .prep-page { gap: 14px; padding-top: 10px; min-height: 100%; }
+  .field-h { margin-bottom: 6px; }
+  .foes { margin: 0 -10px; gap: 0; } .foe { flex-basis: 60px; } .foe i { width: 46px; height: 46px; font-size: 23px; } .foe span { max-width: 62px; }
+  .foe-info { margin-top: 7px; padding: 10px 13px 11px; } .foe-info .top { margin-bottom: 5px; } .foe-info p { margin-top: 3px; font-size: 13.5px; }
+  .seg button, body.setup .controls .seg button { min-height: 38px; }
+  /* who starts: label and choice on one line */
+  #colorRow { display: flex; align-items: center; gap: 14px; } #colorRow .field-h { margin: 0; } #colorRow .seg { flex: 1; }
+  .btn.big { min-height: 52px; }
+  #startBtn { position: sticky; bottom: 0; z-index: 1; margin-top: auto; }
+  .prep-more { margin: -8px 0 -4px; }
 
   body.shell:not(.setup) { height: 100svh; overflow: hidden; }
-  body.shell:not(.setup) .app { height: 100svh; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: max(52px, calc(env(safe-area-inset-top) + 46px)) 10px max(8px, env(safe-area-inset-bottom)); }
-  body:not(.setup) .game { width: var(--board-max); flex: none; gap: 4px; }
-  body:not(.setup) .rail { width: 100%; max-width: 560px; flex: 1; min-height: 0; overflow: auto; gap: 14px; padding: 0 4px; }
-  body:not(.setup) .rail > .panel { padding: 0; }
-  .toolbar { justify-content: space-between; margin-top: 4px; }
-  .toolbar .tb { min-height: 48px; }
-  .eval .wingraph { height: 68px; }
-  #winLab1, #winLab2 { font-size: 26px; }
-  .eval .winbar { margin: 6px 0 8px; }
-  .eval .panel-head { display: none; }
-  .moves-list { max-height: none; }
-  body.viewing .toolbar { display: none; } body:not(.setup) .rail > .viewer { order: -1; padding: 10px 14px 14px; }
+  body.shell:not(.setup) .app { height: 100svh; display: block; padding: max(46px, calc(env(safe-area-inset-top) + 42px)) 8px max(6px, env(safe-area-inset-bottom)); }
+  body:not(.setup) .game { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; gap: 3px; }
+  .game > * { width: 100%; } .game > .board-wrap { width: var(--board-max); flex: none; }
+  .seat-bar .state { line-height: 1.25; } .seat-bar .name { font-size: 16px; }
+  .game > .odds { order: 3; height: 38px; flex: none; } .game > .wingraph { order: 4; display: none; } .game > .viewer { order: 5; } .game > .status { order: 5; } .game > .toolbar { order: 6; }
+  .od-n { font-size: 19px; padding: 0 12px; }
+  /* the tools: four plain keys, no box */
+  .toolbar { justify-content: space-around; gap: 0; margin: 0; padding: 0; border: 0; background: none; }
+  .toolbar .tb { flex: 1 1 0; min-height: 50px; padding: 4px 0; gap: 5px; font-size: 12px; color: var(--dim); }
+  .toolbar .tb::before { width: 23px; height: 23px; }
+  .toolbar .tb:active { color: var(--ink); background: none; transform: scale(.92); }
+  #logBtn { display: inline-flex; }
+  #undoBtn { order: 1; } #rotateBtn { order: 2; } #logBtn { order: 3; } #newBtn { order: 4; }
+
+  /* the record and the curve: a sheet from below */
+  .sheet-bg { display: block; position: fixed; inset: 0; z-index: 30; background: rgb(4 6 12 / .55); opacity: 0; pointer-events: none; transition: opacity .28s; }
+  body.sheet-open .sheet-bg { opacity: 1; pointer-events: auto; }
+  body.shell:not(.setup) .app { z-index: auto; }
+  body:not(.setup) .rail { position: fixed; z-index: 31; left: 0; right: 0; bottom: 0; width: auto; max-width: none; max-height: 74svh; display: flex; flex-direction: column; gap: 14px; padding: 26px 18px max(18px, env(safe-area-inset-bottom)); border-radius: 26px 26px 0 0; background: var(--surface); transform: translateY(102%); visibility: hidden; transition: transform .38s cubic-bezier(.16,1,.3,1), visibility 0s .38s; }
+  body.sheet-open:not(.setup) .rail { transform: none; visibility: visible; transition-delay: 0s; }
+  body:not(.setup) .rail::before { content: ''; position: absolute; left: 50%; top: 9px; width: 38px; height: 4px; margin-left: -19px; border-radius: 2px; background: var(--line-strong); opacity: .6; }
+  body:not(.setup) .rail > .panel { padding: 0; animation: none; } body:not(.setup) .rail > .eval { display: none; }
+  body:not(.setup) .rail > .moves { min-height: 0; display: flex; flex-direction: column; } .moves-list { max-height: none; flex: 1; }
+
+  /* a past position: the player takes the place of the tools */
+  body.viewing .toolbar { display: none; }
+  body:not(.setup) .viewer { padding: 10px 14px 12px; border-radius: 20px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--line); flex: none; } .viewer[hidden] { display: none; }
+  body.viewing .seat-bar .state { display: none; } body.viewing { --bar: 36px; }
+  .vw-now { min-height: 28px; } .vw-now b { font-size: 21px; } .vw-range { margin: 0; height: 22px; }
+  .vw-keys button { width: 42px; height: 40px; } .vw-keys .play, .vw-keys .play:hover:not(:disabled) { width: 48px; height: 48px; }
+  .vw-acts { margin-top: 8px; } .vw-acts .btn { min-height: 40px; }
+  .vw-tour { grid-template-columns: 1fr 1fr; gap: 7px 10px; margin-top: 4px; } .vw-tour > :is(.tr-odds, .vw-acts) { grid-column: 1 / -1; } .tr-odds { height: 30px; margin: 0; } .tr-line { font-size: 13px; gap: 8px; } .tr-line b { font-size: 17px; } .tr-line small { display: none; } .vw-tour .vw-acts { margin-top: 1px; }
+
   .status.dock:not(.result):not(.quiet) { flex-wrap: wrap; background: var(--surface); border-radius: 16px; padding: 10px 14px; }
-  .game:has(> .status.dock:not(.quiet):not(.result)) > .toolbar { display: none; }
+  .game:has(> .status.dock:not(.quiet):not(.result)) > :is(.toolbar, .odds) { display: none; }
+  .status.dock.result { background: linear-gradient(transparent, var(--bg) 38%); padding: 40px 6px 8px; }
   .status.dock.result .btn { flex: 1; }
   .status.dock.result #statusBtns { width: 100%; }
+  .game:has(> .status.result) > :is(#barBot, .toolbar, .odds) { visibility: hidden; }
+  body.online-mode .op-pill { bottom: auto; top: max(9px, env(safe-area-inset-top)); right: 102px; }
+}
+/* a tall phone has room for the curve as well */
+@media (max-width: 899px) and (min-height: 800px) {
+  :root { --bar: 50px; }
+  .game > .wingraph { display: block; flex: none; height: clamp(44px, 100svh - 100vw - 330px, 110px); margin: 0; }
+  body.viewing .game > .wingraph { display: none; }
+  .game > .odds { height: 44px; } .toolbar .tb { min-height: 56px; }
 }
 /* a phone on its side, or a very low window: board left, the rest right */
 @media (max-width: 899px) and (max-height: 520px) and (orientation: landscape) {
   :root { --bar: 38px; --board-max: calc(100svh - 96px); }
   body.shell:not(.setup) .app { flex-direction: row; align-items: center; justify-content: center; gap: 18px; padding: 6px 10px 6px 58px; }
   body:not(.setup) .rail { height: 100%; padding-top: 52px; }
-  body.setup .rail { left: 46%; top: 0; } #lobbyFree { right: 54%; height: 100%; }
+  body.setup .rail { left: 46%; top: 0; } #lobbyFree { right: 54%; height: 100%; } body:not(.setup) .game { width: auto; }
   body.setup .app > header > h1 { top: auto; bottom: 14px; font-size: 34px; }
   body.setup .rail > .mode-pick { border-radius: 0; padding-top: 56px; }
   .game > .toolbar { position: absolute; right: calc(100% + 6px); bottom: 0; flex-direction: column; } .toolbar .tb { font-size: 0; min-height: 40px; width: 40px; }
