@@ -102,7 +102,8 @@
       if (ac.state === 'suspended') ac.resume();
       return ac;
     };
-    addEventListener('pointerdown', () => { if (on) ctx(); }, { passive: true, once: true });
+    // opening the sound device takes up to 0.3 s: done on the first sign of a mouse, not inside the first click
+    for (const t of ['pointermove', 'pointerdown']) addEventListener(t, () => { const a = on && ctx(); if (a) chain(a); }, { passive: true, once: true });
     // master chain: compressor (no clipping when cues stack) + a short, quiet room for body
     let bus = null, noise = null;
     function chain(a) {

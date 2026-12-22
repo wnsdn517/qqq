@@ -435,7 +435,8 @@
       target = on;
       let ran = false;
       const apply = () => { if (ran) return; ran = true; if (target !== null) document.body.classList.toggle('setup', target); target = null; if (done) done(); };
-      if (document.startViewTransition && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      // (the Quoridor scene flies its camera instead: body.scene)
+      if (document.startViewTransition && !document.body.classList.contains('scene') && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
         try {
           const vt = document.startViewTransition(apply);
           // a transition superseded by a newer one rejects with "Transition was skipped": the newer one still applies the state
