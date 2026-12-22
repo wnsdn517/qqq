@@ -265,7 +265,7 @@
     const sty = document.createElement('style');
     sty.textContent = `body.ol-spec .game{pointer-events:none !important}
       body.ol-spec #undoBtn,body.ol-spec #newBtn,body.ol-spec #olFirstRoom{display:none !important}
-      .online-panel{display:flex;flex-direction:column;gap:10px;padding:10px;border-radius:14px;background:var(--surface);border:1px solid var(--line)}
+      .online-panel{display:flex;flex-direction:column;gap:10px;padding:var(--s-4) 2px var(--s-2);border:0;border-top:1px solid var(--line);border-radius:0;background:none}
       .online-panel [hidden]{display:none !important}
       .online-panel #olIdle,.online-panel #olRoom{display:flex;flex-direction:column;gap:6px}
       .online-panel .ol-create{display:flex;gap:8px;align-items:stretch}
@@ -276,7 +276,7 @@
       .online-panel .ol-pub input{position:absolute;opacity:0;pointer-events:none}
       .online-panel .ol-pub:has(input:checked){color:var(--p1);border-color:color-mix(in srgb,var(--p1) 40%,var(--line));background:var(--p1-soft)}
       .online-panel .ol-join{display:flex;gap:8px;align-items:stretch}
-      .online-panel .ol-join input{flex:1;min-width:0;min-height:44px;border-radius:11px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);
+      .online-panel .ol-join input{flex:1;min-width:0;min-height:44px;border-radius:0;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);
         font:inherit;font-weight:800;font-size:17px;letter-spacing:.24em;text-align:center;text-transform:uppercase;padding:0 8px}
       .online-panel .ol-join .btn{min-width:76px;gap:5px;padding:0 12px}
       .online-panel .ol-join .btn svg{width:16px;height:16px}
