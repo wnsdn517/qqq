@@ -26,7 +26,7 @@ const { THESEUS_EXE: EXE, THESEUS_NET: NET } = process.env;
 if (!EXE || !NET || !existsSync(EXE) || !existsSync(NET)) { console.error('set THESEUS_EXE and THESEUS_NET'); process.exit(2); }
 
 // limits: enough for people playing, far too little to copy the engine by asking it millions of positions
-export const LIMITS = { queue: 6, perClient: 1, gapMs: 300, clientPer10min: 120, perDay: 6000 };
+export const LIMITS = { queue: 6, perClient: 1, gapMs: 300, clientPer10min: 250, perDay: 6000 };
 const VISITS = { easy: 100, normal: 400, hard: 1200 };
 export const cleanAsk = p => p && typeof p === 'object' && /^[0-9a-f]{24}$/.test(p.id) && /^[0-9a-f]{16}$/.test(p.c) && Object.hasOwn(VISITS, p.l)
   && typeof p.m === 'string' && p.m.length <= 900 && /^(?:[a-i][1-9][hv]?(?: [a-i][1-9][hv]?)*)?$/.test(p.m);

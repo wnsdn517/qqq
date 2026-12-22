@@ -1,6 +1,8 @@
 // Theseus on the public site.  The engine and its network stay on the author's computer (tools/theseus-host.mjs): the page sends
 // the moves played so far over the site's Supabase realtime channel and gets back one move, nothing else.
 //   TheseusRemote.ready() -> true when the host answers      TheseusRemote.ask(moves, level) -> 'e4' / 'c3h'
+// That computer can be off, or go off during a game.  ask() rejects with 'offline' (no host, or no connection) within
+// about 9 seconds instead of waiting the full minute, or with 'busy' when the host turns the request away.
 // Every answer is signed by the host; the page has only the public key, so nobody else on the channel can answer in its place.
 (function () {
   const URL_ = 'wss://tdbdfnkenqjdenjcvjrw.supabase.co/realtime/v1/websocket?vsn=1.0.0&apikey=sb_publishable_wr__WzeFMkA9bduKSbVSlw_TF4-72S-';
@@ -39,8 +41,21 @@
       put({ event: 'broadcast', payload: { type: 'broadcast', event, payload: { id, c: me, ...extra } } });
     });
   }
-  window.TheseusRemote = {
-    ready: () => call('hello', '', {}, 6000).catch(() => false),
-    ask: (moves, level) => { const m = moves.join(' '); return call('ask', m, { m, l: level }, 60000); },
-  };
+  // the host answers a hello at once, also while it thinks.  No answer: the socket may be the dead part, so the next call opens a new one
+  const ready = (ms = 5000) => call('hello', '', {}, ms).then(() => true, () => { if (!wait.size) try { ws?.close(); } catch {} return false; });
+  async function ask(moves, level) {
+    const m = moves.join(' ');
+    let over = false;
+    const move = call('ask', m, { m, l: level }, 60000).finally(() => { over = true; });
+    const lost = (async () => {
+      for (let missed = 0; missed < 2;) {
+        if (!missed) await new Promise(r => setTimeout(r, 2500));
+        if (over) return new Promise(() => {});
+        missed = await call('hello', '', {}, 3000).then(() => 0, () => missed + 1);
+      }
+      throw new Error('offline');
+    })();
+    return Promise.race([move, lost]).catch(e => { throw new Error(e.message === 'busy' ? 'busy' : 'offline'); });
+  }
+  window.TheseusRemote = { ready, ask };
 })();
