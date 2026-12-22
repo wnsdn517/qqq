@@ -6,12 +6,13 @@
 //   QScene.on                     true while the scene draws the board
 //   QScene.sync(game)             game = {pawns:[{r,c},{r,c}], h:[][], v:[][], flip, colors:[0|1,0|1], lead, winner,
 //                                         last: the wall just placed {r,c,o,color}, tiles: lit cells [{r,c,color,a,rim}]}
-//   QScene.show(walls)            previews as see-through walls; QScene.point(at): a ring of light from there
+//   QScene.show(walls)            previews as see-through walls; QScene.refit(): the page may have moved the board
 //   QScene.view(name)             'lobby' (tilted, the demo plays by itself) | 'play' (straight above, matches the SVG) | 'end'
 //   QScene.demo(states, from)     the positions the lobby walks through from number `from` on, same shape as sync's game
 //   QScene.foe(level)             0..1: how bright the opponent's light burns in the lobby
 //   QScene.enable(bool)           the 입체 효과 setting
 //
+//   QScene.onland = f(kind)       called when a wall lands ('wall') or a pawn does ('pawn')
 // It draws only while something moves, then sharpens the still picture over a few frames and stops.
 (() => {
   'use strict';
@@ -26,7 +27,8 @@ uniform vec2 uRes, uC, uJit, uTilt, uRoll;      // canvas px, board centre px, s
 uniform float uF, uH, uDark;                     // focal length px, camera distance, 1 = dark theme
 uniform int uN;
 uniform vec4 uW[${MAXW}];                        // wall rectangles x0 y0 x1 y1, board centre = 0
-uniform float uZ[${MAXW}];                       // wall tops
+uniform float uZ[${MAXW}], uB[${MAXW}];           // wall tops and undersides (a wall falls in from above)
+uniform int uHotI, uNewI; uniform float uHotV, uGlass, uSeen; uniform vec3 uHotC, uTrailC; uniform vec4 uTrail;   // the wall just placed, still glowing; the way a pawn came
 uniform vec3 uL[2], uCol[2], uGoal[2], uKey;     // orbs, their light, goal line colours, direction to the lamp
 uniform float uI[2];
 uniform vec3 cTile, cGroove, cWall, cFloor, cLamp, cSky, uWaveC;
@@ -55,7 +57,7 @@ float seen(vec2 P, vec2 L, float z){
   vec2 u = D/d, v = vec2(-u.y, u.x); float occ = 0.; const float R = 8.;
   for (int i = 0; i < ${MAXW}; i++) {
     if (i >= uN) break;
-    if (uZ[i] < z + 2.) continue;
+    if (uZ[i] < z + 2. || uB[i] > 12.) continue;
     vec4 w = uW[i]; vec2 c = (w.xy + w.zw)*.5, h = (w.zw - w.xy)*.5, ax = h.x > h.y ? vec2(h.x - 1., 0) : vec2(0, h.y - 1.);
     vec2 A = c - ax - P, B = c + ax - P;
     float a = dot(A, u), b = dot(B, u), p = dot(A, v), q = dot(B, v);
@@ -83,10 +85,10 @@ vec2 lamp(vec2 P){
   for (int i = 0; i < ${MAXW}; i++) {
     if (i >= uN) break;
     if (uZ[i] < 1.) continue;
-    vec4 w = uW[i]; vec2 c = (w.xy + w.zw)*.5, h = (w.zw - w.xy)*.5, off = -uKey.xy/uKey.z*uZ[i], q = P - c;
-    float s = clamp(h.x > h.y ? q.y/off.y : q.x/off.x, 0., 1.), b = mix(1.2, 6., s);   // how far down the wall the shadow's edge comes from: measured across it, so it runs along its whole length
-    sh *= mix(.25, 1., smoothstep(-b, b, box2(q - s*off, h, 2.)));
-    ao *= 1. - .34*exp(-max(box2(q, h, 2.), 0.)/6.);
+    float up = max(uB[i], 0.); vec2 dn = -uKey.xy/uKey.z; vec4 w = uW[i]; vec2 c = (w.xy + w.zw)*.5, h = (w.zw - w.xy)*.5, off = dn*(uZ[i] - up), q = P - c - dn*up;
+    float s = clamp(h.x > h.y ? q.y/off.y : q.x/off.x, 0., 1.), b = mix(1.2, 6., s) + up*.07;   // how far down the wall the shadow's edge comes from: measured across it, so it runs along its whole length
+    sh *= mix(.25 + .5*min(up/300., 1.), 1., smoothstep(-b, b, box2(q - s*off, h, 2.)));
+    if (up < 4.) ao *= 1. - .34*exp(-max(box2(q, h, 2.), 0.)/6.);
   }
   return vec2(sh, ao);
 }
@@ -127,7 +129,7 @@ void main(){
   for (int i = 0; i < ${MAXW}; i++) {
     if (i >= uN) break;
     if (uZ[i] < -GD + .5) continue;
-    vec3 a = (vec3(uW[i].xy, -GD) - ro)*inv, b = (vec3(uW[i].zw, uZ[i]) - ro)*inv, lo = min(a, b), hi = max(a, b);
+    vec3 a = (vec3(uW[i].xy, max(-GD, uB[i])) - ro)*inv, b = (vec3(uW[i].zw, uZ[i]) - ro)*inv, lo = min(a, b), hi = max(a, b);
     float t = max(max(lo.x, lo.y), lo.z), f = min(min(hi.x, hi.y), hi.z);
     if (t < f && t > 0. && t < T) { T = t; mat = 7; wi = i; N = -sign(rd)*(lo.x > lo.y && lo.x > lo.z ? vec3(1,0,0) : lo.y > lo.z ? vec3(0,1,0) : vec3(0,0,1)); P = ro + rd*t; }
   }
@@ -137,7 +139,10 @@ void main(){
     if (h > 0. && -b - sqrt(h) < T) { T = -b - sqrt(h); orb = k; P = ro + rd*T; N = (P - uL[k])/15.; }
   }
 
-  vec3 amb = mix(vec3(.82, .86, .95), vec3(.15, .18, .26), uDark);
+  vec3 amb = mix(vec3(.82, .86, .95), vec3(.15, .18, .26), uDark), under = vec3(0.);
+  if (mat == 7 && wi == uNewI) {                             // roughly the stone below, seen through the glass
+    vec3 A = ro + rd*(-ro.z/rd.z); vec2 id, g; float s = min(tileSd(A.xy, id, g), rimSd(A.xy)); under = mix(cGroove*.55, cTile, smoothstep(.6, -.6, s))*(amb*1.1 + cLamp*.8 + orbs(vec3(A.xy, 0.), vec3(0, 0, 1), .12)*mix(1.6, 4.6, uDark));
+  }
   if (orb >= 0) {
     float f = max(dot(N, -rd), 0.), on = clamp(uI[orb]*1.3, .12, 1.);
     vec3 c = uCol[orb];
@@ -176,24 +181,40 @@ void main(){
     vec4 w = uW[wi]; vec2 e = min(P.xy - w.xy, w.zw - P.xy);
     float top = N.z, n = noise(P.xy*.23 + P.z*.2), rim = smoothstep(2.4, .4, top > .5 ? min(e.x, e.y) : uZ[wi] - P.z);
     vec3 base = cWall*(.93 + .14*n);
-    float foot = mix(mix(.5, 1., smoothstep(-GD, 15., P.z)), 1., top);
+    float foot = mix(mix(.5, 1., smoothstep(-GD, 15., P.z - max(uB[wi], -GD) - GD)), 1., top);
     vec3 thru = vec3(0.);                                   // light seeping through the stone near an orb
     for (int k = 0; k < 2; k++) { vec3 D = uL[k] - P; thru += uCol[k]*uI[k]/(1. + dot(D, D)/2600.); }
     col = base*(amb*foot + cLamp*max(dot(N, uKey), 0.)*1.05*foot + (top > .5 ? thru*.75 : orbs(P, N, .1)*mix(1.4, 2.6, uDark) + thru*.3));
     col += base*rim*(cLamp*.3 + thru*.4);
+    if (wi == uNewI) {                                       // being lowered: glass in its owner's colour turning into stone
+      vec3 pane = uHotC*(.34 + rim*1.5) + rim*.25;
+      col = mix(col, pane, uGlass);
+      vec3 back = under; col = mix(back, col, uSeen*mix(1., .62 + .38*rim, uGlass));
+    }
+    if (wi == uHotI) {                                       // a glint runs along its top edge from the middle to both ends
+      vec4 k = uW[wi]; vec2 h2 = (k.zw - k.xy)*.5, m2 = P.xy - (k.xy + k.zw)*.5; float along = h2.x > h2.y ? abs(m2.x)/h2.x : abs(m2.y)/h2.y;
+      float g = 1. - uHotV; float run = exp(-pow((along - g*2.1)*4.5, 2.));
+      col += (vec3(1., .95, .86)*.9 + uHotC*.5)*run*(rim*1.5 + top*.35)*smoothstep(1., .75, g);
+    }
   }
   // where the last wall went in: a line of light on the floor around it, so the wall itself hides what is behind it
   if (uMk.z > uMk.x && orb < 0 && (mat == 1 || mat == 2 || mat == 4)) {
-    float d = box2(P.xy - (uMk.xy + uMk.zw)*.5, (uMk.zw - uMk.xy)*.5 + 2.6, 4.);
-    col += uMkC*(smoothstep(1.5, .5, abs(d))*.9 + exp(-max(d, 0.)/9.)*.3)*(mat == 4 ? .8 : 1.);
+    float d = box2(P.xy - (uMk.xy + uMk.zw)*.5, (uMk.zw - uMk.xy)*.5 + 1.6, 3.);
+    col += uMkC*(smoothstep(1.3, .3, abs(d))*.62 + exp(-max(d, 0.)/10.)*.2)*(mat == 4 ? .8 : 1.);
+  }
+  if (dot(uTrailC, uTrailC) > 1e-5 && mat != 6 && mat != 7) {
+    vec2 a = uTrail.xy, e = uTrail.zw - a; float k = clamp(dot(P.xy - a, e)/max(dot(e, e), 1.), 0., 1.), d = length(P.xy - a - e*k);
+    col += uTrailC*exp(-d*d/70.)*(.25 + .75*k);
   }
   if (mat == 1) for (int k = 0; k < 3; k++) if (uHi[k].z > 0. && max(abs(P.x - uHi[k].x), abs(P.y - uHi[k].y)) < 27.) {
     vec2 id, g; float e = tileSd(P.xy, id, g);
     col += uHiC[k]*uHi[k].z*(.42 + uHi[k].w*smoothstep(-4.5, -2.5, e)*1.6);
   }
-  if (uWave.w > .001 && orb < 0 && mat != 6) {
-    float d = length(P.xy - uWave.xy), r = (d - uWave.z)/(9. + uWave.z*.07);
-    col += uWaveC*exp(-r*r)*uWave.w*(mat == 4 ? .25 : .6 + .4*N.z);
+  if (uWave.w > .001 && orb < 0 && (mat == 1 || mat == 2 || mat == 4 || mat == 3)) {
+    vec2 id, g; float d = length(P.xy - uWave.xy), r = (d - uWave.z)/(15. + uWave.z*.06), e = tileSd(P.xy, id, g), back = d < uWave.z ? .35 : 1.;
+    float edge = mat == 1 ? smoothstep(-3.4, -.4, e) : mat == 2 ? .15 : mat == 3 ? .9 : .24;
+    float face = mat == 1 ? max(dot(g, normalize(uWave.xy - P.xy + .001)), 0.)*.8 + .35 : 1.;      // the side turned to the source shines more
+    col += mix(uWaveC, vec3(1., .93, .82), .35)*exp(-r*r*back)*uWave.w*(edge*face*.95 + .035);
   }
   // previews: walls of coloured glass, hidden by whatever stands in front of them
   for (int k = 0; k < 3; k++) {
@@ -225,7 +246,8 @@ void main(){
   let wave = null;                                      // {x, y, t0, dur, size, amp, c}
   let raf = 0, sample = 0, last = 0, scale = 1, slow = 0, seenFrames = 0, onLost = null;
 
-  const now = () => performance.now();
+  const now = () => performance.now(), FALL = 560, DROP = 120;   // a wall is lowered for this long (ms) from this height
+  let hot = null, trail = null, badAt = -1e9;
   const ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3)/2, out = t => 1 - Math.pow(1 - t, 3);
   // a css colour as linear light
   const probe = document.createElement('i');
@@ -297,7 +319,7 @@ void main(){
   function shot(which) {
     const W = innerWidth, H = innerHeight, r = board.getBoundingClientRect(), wide = W >= 900;   // offsetWidth below: the size without a running css animation
     if (which === 'play') { const S = board.offsetWidth/524; return { S, H: 1400, tilt: 0, roll: flip() ? Math.PI : 0, x: r.left + r.width/2, y: r.top + r.height/2 }; }
-    if (which === 'end') { const S = board.offsetWidth/524; return { S: S*(wide ? .88 : .95), H: 1050, tilt: .74, roll: (flip() ? Math.PI : 0) + .16, x: r.left + r.width*(wide ? .47 : .5), y: r.top + r.height*.47 }; }
+    if (which === 'end') { const S = board.offsetWidth/524; return { S: S*(wide ? .88 : .83), H: 1050, tilt: .74, roll: (flip() ? Math.PI : 0) + .16, x: r.left + r.width*(wide ? .47 : .48), y: r.top + r.height*.47 }; }
     // the lobby: the free space beside (desktop) or above (phone) the settings
     const side = document.getElementById('lobbyFree')?.getBoundingClientRect(), fx = side && side.width ? side : { left: 0, top: 0, width: wide ? W - 440 : W, height: wide ? H : H*.42 };
     const S = wide ? Math.min(fx.width/600, H/640) : Math.min(fx.width/540, fx.height/330);
@@ -325,18 +347,23 @@ void main(){
   // ---------- what stands on the board ----------
   function apply(g, calm) {
     game = g;
-    const t = now(), keep = new Set(), rise = calm ? 700 : 420;
+    const t = now(), keep = new Set(), rise = calm ? 700 : 420, fresh = [];
     for (const [grid, o] of [[g.h, 'H'], [g.v, 'V']]) for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if (grid[r][c]) {
       const k = r + ',' + c + o; keep.add(k);
       let w = walls.get(k);
-      if (!w) { const x = -248 + c*STEP, y = -248 + r*STEP, L = 104; walls.set(k, w = { rect: o === 'H' ? [x, y + 48, x + L, y + 56] : [x + 48, y, x + 56, y + L], z: -8, from: -8, to: -8, t0: 0, dur: rise }); }
-      if (w.to !== 26) { w.from = w.z; w.to = 26; w.t0 = t; w.dur = still.matches ? 1 : rise; if (!calm) wave = { x: (w.rect[0] + w.rect[2])/2, y: (w.rect[1] + w.rect[3])/2, t0: t + rise*.45, dur: 750, size: 210, amp: .34, c: null }; }
+      if (!w) { const x = -248 + c*STEP, y = -248 + r*STEP, L = 104; walls.set(k, w = { rect: o === 'H' ? [x, y + 48, x + L, y + 56] : [x + 48, y, x + 56, y + L], z: -8, b: -8, from: -8, to: -8, t0: 0, dur: rise }); }
+      if (w.to !== 26) {
+        fresh.push(w); w.from = w.z; w.to = 26; w.t0 = t; w.dur = still.matches ? 1 : rise; w.fall = false;
+      }
     }
-    for (const [k, w] of walls) if (!keep.has(k) && w.to === 26) { w.from = w.z; w.to = -8; w.t0 = t + (calm ? Math.random()*250 : 0); w.dur = still.matches ? 1 : rise*.8; }
+    // one new wall is a move: it falls in from above and lands hard.  Many at once (another position) rise out of the floor
+    if (fresh.length === 1 && !calm && !still.matches) { const w = fresh[0]; w.fall = true; w.landed = false; w.color = g.last ? g.last.color : g.colors[g.by ?? 0]; }
+    for (const [k, w] of walls) if (!keep.has(k) && w.to === 26) { w.fall = false; w.from = Math.min(w.z, 26); w.to = -8; w.t0 = t + (calm ? Math.random()*250 : 0); w.dur = still.matches ? 1 : rise*.8; }
     g.pawns.forEach((p, i) => {
       const q = orb[i], x = -248 + p.c*STEP + 24, y = -248 + p.r*STEP + 24;
       if (!q.set) { q.x = q.tx = x; q.y = q.ty = y; q.set = true; }
-      if (q.tx !== x || q.ty !== y) { q.fx = q.x; q.fy = q.y; q.tx = x; q.ty = y; q.t0 = t; q.dur = still.matches ? 1 : calm ? 900 : 380; q.hop = calm ? 26 : 13; if (!calm) wave = { x, y, t0: t + 300, dur: 600, size: 120, amp: .5, c: g.colors[i] }; }
+      if (q.tx !== x || q.ty !== y) { q.fx = q.x; q.fy = q.y; q.tx = x; q.ty = y; q.t0 = t; q.dur = still.matches ? 1 : calm ? 900 : 460; q.hop = calm ? 26 : 20; q.landed = calm;
+        if (!calm && !still.matches) trail = { x0: q.fx, y0: q.fy, q, t0: t, dur: 950, c: g.colors[i] }; }
       // the side ahead burns brighter; at the end the winner floods the maze and the other light goes out
       const mine = i === 0 ? g.lead ?? .5 : 1 - (g.lead ?? .5);
       q.ti = g.winner === i ? 2.3 : g.winner === 1 - i ? .06 : .55 + .95*mine;
@@ -344,11 +371,9 @@ void main(){
     wake();
   }
   const cell = v => -248 + v*STEP + 24, slot = w => { const x = -248 + w.c*STEP, y = -248 + w.r*STEP; return w.o === 'H' ? [x, y + 48, x + 104, y + 56] : [x + 48, y, x + 56, y + 104]; };
-  const AMBER = [.95, .52, .04], RED = [.86, .07, .04];
-  // a hint or another place to look at: a ring of light runs out from there
-  function point(at) { if (!on || still.matches) return; const w = at.o ? slot(at) : null; wave = { x: w ? (w[0] + w[2])/2 : cell(at.c), y: w ? (w[1] + w[3])/2 : cell(at.r), t0: now(), dur: 900, size: 150, amp: .7, c: AMBER }; wake(); }
-  // see-through walls: [{r, c, o, kind: 'stone' | 'hint' | 'bad' | 0 | 1 (a player's colour), a: opacity}]
-  function show(list) { const sig = JSON.stringify(list); if (sig === ghosts.sig) return; ghosts = list.slice(0, 3); ghosts.sig = sig; if (on && name === 'play') wake(); }
+  const RED = [.86, .07, .04], GREEN = [.06, .62, .20];
+  // see-through walls: [{r, c, o, kind: 'stone' | 'bad' | 'good' | 0 | 1 (a player's colour), a: opacity}]
+  function show(list) { const sig = JSON.stringify(list); if (sig === ghosts.sig) return; if (list.some(q => q.kind === 'bad') && !ghosts.some(q => q.kind === 'bad')) badAt = now(); ghosts = list.slice(0, 3); ghosts.sig = sig; if (on && name === 'play') wake(); }
   function sync(g) { live = g; if (on && name !== 'lobby') { const f = camTo && Math.abs(Math.cos(camTo.roll) - (g.flip ? -1 : 1)) > 1; apply(g); if (f) { camDur = still.matches ? 1 : 450; place(false); } } }
 
   // ---------- drawing ----------
@@ -361,18 +386,32 @@ void main(){
     else if (camTo) { Object.assign(cam, camTo); if (name !== 'lobby') document.body.classList.toggle('scene-fly', name === 'end'); }
     if (k > .72 && name === 'play') document.body.classList.remove('scene-fly');
     for (const [key, w] of walls) {
-      const q = Math.max(0, Math.min(1, (t - w.t0)/w.dur)); w.z = w.from + (w.to - w.from)*(w.to > w.from ? out(q)*(1 + .16*Math.sin(Math.PI*q)) : q*q);
+      if (w.fall) {
+        // glass at first, stone by the time it stands: lowered by a sure hand, quick to come and slow to touch down
+        const u = Math.min(1, (t - w.t0)/FALL), e = 1 - Math.pow(1 - u, 3.2), lift = DROP*(1 - e);
+        w.b = lift - 8; w.z = lift + 26; w.glass = 1 - Math.min(1, Math.max(0, (u - .28)/.62)); w.seen = Math.min(1, u/.22);
+        if (u > .7 && !w.landed) {
+          w.landed = true; hot = { w, t0: t, c: w.color };
+          wave = { x: (w.rect[0] + w.rect[2])/2, y: (w.rect[1] + w.rect[3])/2, t0: t, dur: 1250, size: 300, amp: 1, c: w.color }; window.QScene.onland?.('wall');
+        }
+        busy = true; if (u >= 1) w.fall = false;
+        continue;
+      }
+      const q = Math.max(0, Math.min(1, (t - w.t0)/w.dur)); w.b = -8; w.z = w.from + (w.to - w.from)*(w.to > w.from ? out(q)*(1 + .16*Math.sin(Math.PI*q)) : q*q);
       if (q < 1) busy = true; else if (w.to < 0) walls.delete(key);
     }
     for (const o of orb) {
-      const q = Math.min(1, (t - o.t0)/o.dur), e = o.dur > 500 ? ease(q) : out(q);
+      const q = Math.min(1, (t - o.t0)/o.dur), e = ease(q);
       o.x = o.fx + (o.tx - o.fx)*e; o.y = o.fy + (o.ty - o.fy)*e; if (o.t0 < 0) { o.x = o.tx; o.y = o.ty; }
       o.z = 17 + o.hop*Math.sin(Math.PI*q)*(q < 1 ? 1 : 0); if (q < 1) busy = true;
+      else if (!o.landed && o.t0 > 0) { o.landed = true; o.flash = t; wave = { x: o.tx, y: o.ty, t0: t, dur: 900, size: 135, amp: .7, c: game.colors[orb.indexOf(o)] }; window.QScene.onland?.('pawn'); }
+      o.glow = 1 + .45*Math.pow(Math.max(0, 1 - (t - (o.flash ?? -1e9))/700), 2); if (o.glow > 1.001) busy = true;
       const d = o.ti - o.i; if (Math.abs(d) > .004) { o.i += still.matches ? d : d*(1 - Math.exp(-dt/260)); busy = true; } else o.i = o.ti;
     }
     const ease2 = 1 - Math.exp(-dt/420), lean = name === 'lobby' && !still.matches ? 1 : 0; pointer.sx += (pointer.x*lean - pointer.sx)*ease2; pointer.sy += (pointer.y*lean - pointer.sy)*ease2;
     if (wave && (still.matches || t > wave.t0 + wave.dur)) wave = null;
-    if (wave) busy = true;
+    if (hot && t - hot.t0 > 1300) hot = null; if (trail && t - trail.t0 > trail.dur) trail = null;
+    if (wave || hot || trail || t - badAt < 460) busy = true;
     if (name === 'lobby' && demo.length) {
       const idle = still.matches || t - lobbySince > 240000;   // after four minutes the lobby rests
       if (!game || !demo.includes(game) || (!idle && t > demoNext)) {
@@ -409,34 +448,40 @@ void main(){
     draw(fit());
     if (busy || ++sample < SAMPLES) raf = requestAnimationFrame(frame);
   }
-  const buf = new Float32Array(MAXW*4), tops = new Float32Array(MAXW);
+  const buf = new Float32Array(MAXW*4), tops = new Float32Array(MAXW), unders = new Float32Array(MAXW);
   function draw(s) {
     const [jx, jy] = JIT[sample % SAMPLES], sway = name === 'lobby' && !still.matches ? Math.sin((last - lobbySince)/9000)*.22 : 0;
     const roll = cam.roll + sway*Math.min(1, Math.max(0, (last - camT - camDur*.4)/3000 || 1));
     const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + pointer.sx*.13*face, lt = cam.tilt - pointer.sy*.07*face;   // full in the lobby, gone by the time the camera is overhead
-    let n = 0; for (const w of walls.values()) { if (n === MAXW) break; buf.set(w.rect, n*4); tops[n++] = w.z; }
+    let n = 0, hi_ = -1, new_ = -1, newW = null; for (const w of walls.values()) { if (n === MAXW) break; if (hot && hot.w === w) hi_ = n; if (w.fall) { new_ = n; newW = w; } buf.set(w.rect, n*4); unders[n] = w.b; tops[n++] = w.z; }
     gl.uniform2f(U.uRes, cv.width, cv.height); gl.uniform2f(U.uJit, jx, jy);
     gl.uniform2f(U.uC, cam.x*s, cam.y*s); gl.uniform1f(U.uF, cam.S*cam.H*s); gl.uniform1f(U.uH, cam.H);
     gl.uniform2f(U.uTilt, Math.cos(lt), Math.sin(lt)); gl.uniform2f(U.uRoll, Math.cos(lr), Math.sin(lr));
-    gl.uniform1i(U.uN, n); if (n) { gl.uniform4fv(U.uW, buf); gl.uniform1fv(U.uZ, tops); }
+    gl.uniform1i(U.uN, n); if (n) { gl.uniform4fv(U.uW, buf); gl.uniform1fv(U.uZ, tops); gl.uniform1fv(U.uB, unders); }
     const [a, b] = game ? game.colors : [0, 1], P = colors.p, C = [P[a], P[b]];
     gl.uniform3fv(U.uL, [orb[0].x, orb[0].y, orb[0].z, orb[1].x, orb[1].y, orb[1].z]);
-    gl.uniform3fv(U.uCol, [...C[0], ...C[1]]); gl.uniform3fv(U.uGoal, [...C[0], ...C[1]]); gl.uniform1fv(U.uI, [orb[0].i, orb[1].i]);
+    gl.uniform3fv(U.uCol, [...C[0], ...C[1]]); gl.uniform3fv(U.uGoal, [...C[0], ...C[1]]); gl.uniform1fv(U.uI, orb.map(o => o.i*(o.glow || 1)));
+    gl.uniform1i(U.uHotI, hot && !hot.w.fall || hot && hot.w.landed ? hi_ : -1); gl.uniform1f(U.uHotV, hot ? 1 - ease(Math.min(1, (last - hot.t0)/1100)) : 0); gl.uniform3fv(U.uHotC, P[newW ? newW.color : hot ? hot.c : 0]);
+    gl.uniform1i(U.uNewI, new_); gl.uniform1f(U.uGlass, newW ? newW.glass : 0); gl.uniform1f(U.uSeen, newW ? newW.seen : 1);
+    if (trail) { const k = 1 - (last - trail.t0)/trail.dur; gl.uniform4f(U.uTrail, trail.x0, trail.y0, trail.q.x, trail.q.y); gl.uniform3fv(U.uTrailC, P[trail.c].map(v => v*.95*k*k)); } else gl.uniform3f(U.uTrailC, 0, 0, 0);
     // the lamp hangs at the upper left of the screen, whichever way the board is turned
     const kx = -.42, ky = -.52, c = Math.cos(lr), q = Math.sin(lr), l = Math.hypot(kx, ky, 1); gl.uniform3f(U.uKey, (kx*c - ky*q)/l, (kx*q + ky*c)/l, 1/l);
-    const wt = wave ? (last - wave.t0)/wave.dur : -1; if (wt > 0 && wt < 1) { gl.uniform4f(U.uWave, wave.x, wave.y, wave.size*out(wt), wave.amp*(1 - wt)*(1 - wt)); gl.uniform3fv(U.uWaveC, wave.c === null ? [.95, .84, .64] : Array.isArray(wave.c) ? wave.c : P[wave.c]); } else gl.uniform4f(U.uWave, 0, 0, 0, 0);
+    const wt = wave ? (last - wave.t0)/wave.dur : -1; if (wt > 0 && wt < 1) { gl.uniform4f(U.uWave, wave.x, wave.y, wave.size*out(wt), wave.amp*Math.pow(1 - wt, 1.6)*Math.min(1, wt*9)); gl.uniform3fv(U.uWaveC, wave.c === null ? [.95, .84, .64] : Array.isArray(wave.c) ? wave.c : P[wave.c]); } else gl.uniform4f(U.uWave, 0, 0, 0, 0);
     // the marks belong to the game: not in the lobby, and not while the camera leans over a finished one
     const G = name === 'play' && live ? live : {}, L = G.last, hi = new Float32Array(12), hc = new Float32Array(9), gh = new Float32Array(12), gc = new Float32Array(12);
-    gl.uniform4fv(U.uMk, L ? slot(L) : [0, 0, 0, 0]); if (L) gl.uniform3fv(U.uMkC, P[L.color]);
-    (G.tiles || []).slice(0, 3).forEach((q, i) => { hi.set([cell(q.c), cell(q.r), q.a, q.rim || 0], i*4); hc.set(q.color === 'hint' ? AMBER : P[q.color], i*3); });
-    if (name === 'play') ghosts.forEach((q, i) => { gh.set(slot(q), i*4); gc.set([...(q.kind === 'hint' ? AMBER : q.kind === 'bad' ? RED : q.kind === 'stone' ? hex(THEME[colors.dark ? 'dark' : 'light'].cWall) : P[q.kind]), q.a], i*4); });
+    gl.uniform4fv(U.uMk, L ? slot(L) : [0, 0, 0, 0]);
+    // its outline waits for the wall, is brightest at the touch and settles
+    if (L) { const mv = newW && !newW.landed ? 0 : hot ? 1 + 1.5*Math.pow(Math.max(0, 1 - (last - hot.t0)/900), 2) : 1; gl.uniform3fv(U.uMkC, P[L.color].map(v => v*mv)); }
+    (G.tiles || []).slice(0, 3).forEach((q, i) => { hi.set([cell(q.c), cell(q.r), q.a, q.rim || 0], i*4); hc.set(q.color === 'good' ? GREEN : P[q.color], i*3); });
+    if (name === 'play') ghosts.forEach((q, i) => { const r = slot(q); if (q.kind === 'bad') { const a = last - badAt, k = a < 460 ? 5*Math.exp(-a/140)*Math.sin(a/20) : 0, v = q.o === 'V' ? 0 : 1; r[v] += k; r[v + 2] += k; } gh.set(r, i*4); gc.set([...(q.kind === 'bad' ? RED : q.kind === 'good' ? GREEN : q.kind === 'stone' ? hex(THEME[colors.dark ? 'dark' : 'light'].cWall) : P[q.kind]), q.a], i*4); });
     gl.uniform4fv(U.uHi, hi); gl.uniform3fv(U.uHiC, hc); gl.uniform4fv(U.uGh, gh); gl.uniform4fv(U.uGhC, gc);
     if (sample) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 1/(sample + 1)); } else gl.disable(gl.BLEND);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   window.QScene = {
-    mount, sync, view, enable, repaint, show, point,
+    mount, sync, view, enable, repaint, show,
+    refit() { if (!on || name === 'lobby') return; const to = shot(name); if (!camTo || Math.abs(to.x - camTo.x) + Math.abs(to.y - camTo.y) + Math.abs(to.S - camTo.S)*300 < .6) return; if (now() - camT > camDur) place(true); else camTo = to; wake(); },
     // the picture around a screen point, w x h css pixels of it, into a 2d canvas (the touch magnifier)
     peek(to, x, y, w, h) { if (!on) return; const s = cv.width/innerWidth, c = to.getContext('2d'); c.fillStyle = '#0a0d14'; c.fillRect(0, 0, to.width, to.height); c.drawImage(cv, (x - w/2)*s, (y - h/2)*s, w*s, h*s, 0, 0, to.width, to.height); },
     get on() { return on; }, get wanted() { return wanted; }, get at() { return name; },

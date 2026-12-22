@@ -1,11 +1,12 @@
-// "돌아보기" of the Quoridor page: how a game went, for the player to look back on. One sentence, the win-chance curve, and the moves
-// that cost the most, each on a small board with the move played and the better one. A tap on a move opens that position.
-//   QuoridorReview.open(read, go)   read() -> game (asked again while the outlook is still filling in), go(ply): show that position
+// "돌아보기" of the Quoridor page: how a game went, for the player to look back on. One sentence, the win-chance curve, the moves
+// that cost the most and both sides in numbers. The moments themselves are shown on the real board (openTour in the page).
+//   QuoridorReview.open(read, go)   read() -> game (asked again while the outlook is still filling in), go(k): show moment k on the board
 //   QuoridorReview.text(game)       the record as compact text, for the copy button
 //   game = { names: [1P, 2P], colors: [css, css], winner: 0 | 1 | null, first, count, url, done: 0..1 (how much is judged),
 //            pos: [state before move 0, ..., after the last], moves: [{ type, pos | r, c, o }], label: [text of each move], code: ['e2', 'e3h'],
 //            time: [total thinking time of the first mover, of the second] as text, or undefined,
-//            curve: [1P win chance or null per position], swing: [{ before, after } of the mover, or null], best: [move or null], bestLabel: [text], flip }
+//            curve: [1P win chance or null per position], swing: [{ before, after } of the mover, or null], best: [move or null], bestLabel: [text],
+//            good: [numbers of the good moves], flip }
 (function () {
   const T = s => (window.I18n && I18n.t ? I18n.t(s) : s);
   const pct = q => Math.round(100 * q), whose = n => (n === '나' ? '내' : n);
@@ -37,21 +38,6 @@
   const NS = 'http://www.w3.org/2000/svg';
   const el = (tag, cls, s) => { const e = document.createElement(tag); if (cls) e.className = cls; if (s != null) e.textContent = s; return e; };
   const sv = (tag, at, to) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); to?.append(e); return e; };
-  // the position before a move, the move played (the mover's colour) and the better one (green)
-  function board(g, m) {
-    const s = g.pos[m.i], v = sv('svg', { viewBox: '0 0 178 178', class: 'qr-board', 'aria-hidden': 'true' }), X = c => (g.flip ? c : 8 - c) * 20, Y = r => (g.flip ? r : 8 - r) * 20;
-    for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) sv('rect', { x: X(c), y: Y(r), width: 17, height: 17, rx: 4, class: 'cell' }, v);
-    const wall = (w, cls, fill) => sv('rect', { ...(w.o === 'H' ? { x: Math.min(X(w.c), X(w.c + 1)), y: Math.min(Y(w.r), Y(w.r + 1)) + 16.5, width: 37, height: 4 } : { x: Math.min(X(w.c), X(w.c + 1)) + 16.5, y: Math.min(Y(w.r), Y(w.r + 1)), width: 4, height: 37 }), rx: 2, class: cls, ...(fill ? { style: 'fill:' + fill } : {}) }, v);
-    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) { if (s.hWall[r][c]) wall({ r, c, o: 'H' }, 'wall'); if (s.vWall[r][c]) wall({ r, c, o: 'V' }, 'wall'); }
-    for (const c of [0, 1]) sv('circle', { cx: X(s.pawns[c].c) + 8.5, cy: Y(s.pawns[c].r) + 8.5, r: 6.5, style: 'fill:' + g.colors[c] }, v);
-    const show = (mv, color, cls) => {
-      if (mv.type === 'wall') return wall(mv, cls, color);
-      const a = s.pawns[m.by]; sv('line', { x1: X(a.c) + 8.5, y1: Y(a.r) + 8.5, x2: X(mv.pos.c) + 8.5, y2: Y(mv.pos.r) + 8.5, class: 'step', style: 'stroke:' + color }, v);
-      sv('circle', { cx: X(mv.pos.c) + 8.5, cy: Y(mv.pos.r) + 8.5, r: 5.5, class: 'to', style: 'stroke:' + color }, v);
-    };
-    show(g.best[m.i], 'var(--ok)', 'move'); show(g.moves[m.i], g.colors[m.by], 'move');
-    return v;
-  }
   function graph(g, M, open) {
     const wrap = el('div', 'qr-graph'), v = sv('svg', { viewBox: '0 0 300 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' }, wrap), n = g.curve.length - 1, X = i => i * 300 / Math.max(1, n), Y = q => 4 + (1 - q) * 92;
     const pts = g.curve.map((q, i) => (q === null ? null : `${X(i).toFixed(1)},${Y(q).toFixed(1)}`)).filter(Boolean), id = 'qr' + Math.random().toString(36).slice(2, 7);
@@ -63,65 +49,72 @@
     });
     sv('line', { x1: 0, x2: 300, y1: 50, y2: 50, class: 'mid' }, v);
     [0, 1].forEach(c => { const l = el('span', 'qr-side ' + (c ? 'b' : 't'), T(`${g.names[c]} 유리`)); l.style.color = g.colors[c]; wrap.append(l); });
-    M.forEach((m, k) => { const b = el('button', 'qr-dot', k + 1); b.type = 'button'; b.style.cssText = `left:${X(m.i + 1) / 3}%;top:${Y(g.curve[m.i + 1] ?? .5)}%;background:${g.colors[m.by]}`; b.setAttribute('aria-label', T(`${m.i + 1}수`)); b.onclick = () => open(m); wrap.append(b); });
+    M.forEach((m, k) => { const b = el('button', 'qr-dot', k + 1); b.style.setProperty('--k', k); b.type = 'button'; b.style.cssText = `left:${X(m.i + 1) / 3}%;top:${Y(g.curve[m.i + 1] ?? .5)}%;background:${g.colors[m.by]}`; b.setAttribute('aria-label', T(`${m.i + 1}수`)); b.onclick = () => open(m); wrap.append(b); });
     return wrap;
   }
 
   let dlg = null, read = null, go = null, timer = 0;
   const CSS = `
-.dlg-review .dlg-card{max-width:500px}
-.qr-story{margin:0;font-size:20px;line-height:1.35;font-weight:800;letter-spacing:-.02em;text-wrap:balance}
-.qr-sub{margin:4px 0 14px;font-size:13.5px;color:var(--dim)}
-.qr-graph{position:relative;height:112px;margin:0 0 6px;border-radius:14px;background:var(--surface-2)}
-.qr-graph svg{position:absolute;inset:0;width:100%;height:100%;border-radius:14px}
-.qr-graph .ln{fill:none;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
-.qr-graph .mid{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}
-.qr-side{position:absolute;left:11px;font-size:12px;font-weight:700;pointer-events:none}.qr-side.t{top:7px}.qr-side.b{bottom:7px}
-.qr-dot{position:absolute;width:24px;height:24px;margin:-12px 0 0 -12px;padding:0;border:2px solid var(--surface);border-radius:50%;color:#fff;font:800 12px/1 var(--font);cursor:pointer}
+.dlg-review .dlg-card{width:min(520px,100%)}
+.dlg-review .dlg-body{padding:0 22px 22px}
+.qr-story{margin:2px 0 0;font-size:25px;line-height:1.28;font-weight:780;letter-spacing:-.03em;text-wrap:balance}
+.qr-sub{margin:8px 0 18px;font-size:14px;color:var(--dim)}
+.qr-graph{position:relative;height:132px;margin:0 -22px 8px}
+.qr-graph svg{position:absolute;inset:0;width:100%;height:100%}
+.qr-graph .ln{fill:none;stroke-width:2.6;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
+.qr-graph .mid{stroke:var(--line-strong);stroke-width:1;stroke-dasharray:2 5;vector-effect:non-scaling-stroke;opacity:.7}
+.qr-side{position:absolute;left:22px;font-size:12.5px;font-weight:650;pointer-events:none}.qr-side.t{top:4px}.qr-side.b{bottom:4px}
+.qr-dot{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;padding:0;border:3px solid var(--surface);border-radius:50%;color:var(--on-p,#fff);font:750 12.5px/1 var(--font);cursor:pointer;animation:qrDot .45s cubic-bezier(.16,1,.3,1) calc(.35s + var(--k)*.09s) backwards}
 .qr-dot::after{content:"";position:absolute;inset:-9px}
-.qr-list{display:grid;margin:0}
-.qr-move{display:grid;grid-template-columns:118px minmax(0,1fr);gap:14px;align-items:center;width:100%;padding:12px 0;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
-.qr-list .qr-move:first-child{border-top:0}
-.qr-move:hover .qr-go,.qr-move:focus-visible .qr-go{color:var(--ink)}
-.qr-board{display:block;width:118px;height:118px}
-.qr-board .cell{fill:var(--surface-2)}.qr-board .wall{fill:var(--dim)}
-.qr-board .to{fill:none;stroke-width:2.6}.qr-board .step{stroke-width:2.2;stroke-linecap:round;opacity:.75}
-.qr-txt{display:grid;gap:3px;min-width:0;font-size:14px}
-.qr-head{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700;color:var(--dim)}
-.qr-head i{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;color:#fff;font:800 11px/1 var(--font)}
-.qr-go{margin-left:auto;font-weight:700;color:var(--dim)}
-.qr-played{font-size:16px;font-weight:800}
-.qr-better{font-weight:700;color:var(--ok)}
-.qr-drop{font-variant-numeric:tabular-nums;color:var(--dim)}.qr-drop b{color:var(--ink)}
-.qr-none{padding:22px 0;text-align:center;color:var(--dim);font-size:14px}
-.qr-sum{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:6px 20px;padding:13px 0 2px;border-top:1px solid var(--line);font-size:14px;font-variant-numeric:tabular-nums}
-.qr-sum small{font-size:12.5px;color:var(--dim);text-align:right}.qr-sum b{font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.qr-sum span{text-align:right;font-weight:800}
-.qr-sum b::before{content:"";display:inline-block;width:9px;height:9px;margin-right:8px;border-radius:50%;background:var(--c)}`;
+@keyframes qrDot{from{opacity:0;transform:scale(0)}}
+.qr-list{display:grid;margin:10px 0 0}
+.qr-move{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;min-height:60px;padding:8px 0;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.qr-move>i{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;color:var(--on-p,#fff);font:750 13px/1 var(--font)}
+.qr-move b{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:720}.qr-move b svg{width:15px;height:15px;color:var(--dim)}.qr-move em{font-style:normal;color:var(--ok)}
+.qr-move small{display:block;margin-top:1px;font-size:13px;color:var(--dim)}
+.qr-drop{font-size:19px;font-weight:720;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--p2)}
+.qr-none{margin:0;padding:18px 0;border-top:1px solid var(--line);color:var(--dim);font-size:14.5px}
+.qr-sum{display:grid;gap:0;margin-top:4px;border-top:1px solid var(--line);padding-top:12px;font-size:14.5px}
+.qr-sum>div{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;min-height:32px}
+.qr-sum .h{font-weight:700;font-size:15px}.qr-sum .h span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qr-sum span:first-child{text-align:left}.qr-sum span:last-child{text-align:right}.qr-sum div:not(.h) span{font-weight:720;font-size:16px;font-variant-numeric:tabular-nums}
+.qr-sum small{font-size:13px;color:var(--dim)}
+.qr-go{position:sticky;bottom:0;width:100%;margin-top:16px;box-shadow:0 0 0 1px var(--surface),0 -14px 26px 14px var(--surface),0 24px 0 22px var(--surface)}
+@media (max-width:560px){.dlg-review .dlg-body{padding:0 18px 18px}.qr-graph{margin:0 -18px 8px;height:118px}.qr-side{left:18px}.qr-story{font-size:23px}}
+@media (prefers-reduced-motion:reduce){.qr-dot{animation:none}}`;
+  const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  let sig = '';
   function paint() {
-    const g = read(), box = dlg.body, ready = g.done === 1, M = ready ? moments(g) : [], open = m => { dlg.close(); go(m.i); };
-    const keep = box.scrollTop; box.textContent = '';
-    box.append(el('p', 'qr-story', ready ? story(g) : T(`분석 중 ${pct(g.done)}%`)), el('p', 'qr-sub', [`${g.names[g.first]} vs ${g.names[1 - g.first]}`, ...(g.winner === null ? [] : [T(`${g.names[g.winner]} 승리`)]), T(`${g.count}수`)].join(' · ')), graph(g, M, open));
-    const list = el('div', 'qr-list');
-    M.forEach((m, k) => {
-      const b = el('button', 'qr-move'); b.type = 'button'; b.onclick = () => open(m);
-      const t = el('span', 'qr-txt'), h = el('span', 'qr-head'), n = el('i', '', k + 1); n.style.background = g.colors[m.by]; h.append(n, el('span', '', `${T(`${m.i + 1}수`)} · ${g.names[m.by]}`), el('span', 'qr-go', '보기'));
-      const d = el('span', 'qr-drop', T('승률') + ' '); d.append(el('b', '', `${pct(m.before)}% → ${pct(m.after)}%`));
-      const p = el('span', 'qr-played', T(g.label[m.i])); t.append(h, p, el('span', 'qr-better', T(`더 좋은 수: ${g.bestLabel[m.i]}`)), d); b.append(board(g, m), t); list.append(b);
-    });
-    if (ready && !M.length) list.append(el('p', 'qr-none', '승부를 가른 큰 실수가 없었어요'));
-    box.append(list);
-    if (ready) {
-      const sum = el('div', 'qr-sum'), all = mistakes(g), last = g.pos[g.pos.length - 1]; sum.append(el('small'), el('small', '', '실수'), el('small', '', '큰 실수'), el('small', '', '쓴 벽'));
-      for (const c of [0, 1]) { const mine = all.filter(m => m.by === c), big = mine.filter(m => m.loss >= .25).length, b = el('b', '', g.names[c]); b.style.setProperty('--c', g.colors[c]); sum.append(b, el('span', '', mine.length - big), el('span', '', big), el('span', '', 10 - last.wallsLeft[c])); }
-      box.append(sum);
+    clearTimeout(timer);
+    const g = read(), box = dlg.body, ready = g.done === 1, M = ready ? moments(g) : [], open = k => { dlg.close(); go(k); }, now = ready + '|' + pct(g.done) + '|' + M.length;
+    if (now !== sig) {
+      sig = now; const keep = box.scrollTop; box.textContent = '';
+      box.append(el('p', 'qr-story', ready ? story(g) : T(`분석 중 ${pct(g.done)}%`)), el('p', 'qr-sub', [`${g.names[g.first]} vs ${g.names[1 - g.first]}`, ...(g.winner === null ? [] : [T(`${g.names[g.winner]} 승리`)]), T(`${g.count}수`)].join(' · ')), graph(g, M, m => open(M.indexOf(m))));
+      const list = el('div', 'qr-list');
+      M.forEach((m, k) => {
+        const b = el('button', 'qr-move'), n = el('i', '', k + 1), t = el('span'), h = el('b', '', T(g.label[m.i])); b.type = 'button'; b.onclick = () => open(k); n.style.background = g.colors[m.by];
+        h.insertAdjacentHTML('beforeend', ARROW); h.append(el('em', '', T(g.bestLabel[m.i]))); t.append(h, el('small', '', `${T(`${m.i + 1}수`)} · ${g.names[m.by]}`)); b.append(n, t, el('span', 'qr-drop', `−${pct(m.loss)}%`)); list.append(b);
+      });
+      if (ready && !M.length) list.append(el('p', 'qr-none', '승부를 가른 큰 실수가 없었어요'));
+      box.append(list);
+      if (ready) {
+        const sum = el('div', 'qr-sum'), all = mistakes(g), last = g.pos[g.pos.length - 1], L = g.flip ? [1, 0] : [0, 1], big = c => all.filter(m => m.by === c && m.loss >= .25).length;
+        const row = (name, f, cls) => { const r = el('div', cls), v = L.map(c => el('span', '', f(c))); if (cls) v.forEach((x, i) => { x.style.color = g.colors[L[i]]; }); r.append(v[0], el('small', '', name), v[1]); sum.append(r); };
+        row('', c => g.names[c], 'h'); row('실수', c => all.filter(m => m.by === c).length - big(c)); row('큰 실수', big); row('좋은 수', c => g.good.filter(i => g.pos[i].turn === c).length); row('쓴 벽', c => 10 - last.wallsLeft[c]);
+        if (g.time) row('생각 시간', c => T(g.time[c === g.first ? 0 : 1]));
+        box.append(sum);
+        if (M.length) { const b = el('button', 'btn primary big qr-go', '장면 보기'); b.type = 'button'; b.onclick = () => open(0); box.append(b); }
+      }
+      box.scrollTop = keep;
     }
-    box.scrollTop = keep; if (!ready) timer = setTimeout(paint, 700);
+    if (!ready) timer = setTimeout(paint, 500);
   }
   window.QuoridorReview = {
     text, story, moments,
+    // go(k): show moment k on the board
     open(r, g) {
       if (!dlg) { const st = document.createElement('style'); st.textContent = CSS; document.head.append(st); dlg = window.Fx.dialog('돌아보기', { cls: 'dlg-review' }); dlg.onclose = () => clearTimeout(timer); }
-      read = r; go = g; clearTimeout(timer); paint(); dlg.open();
+      read = r; go = g; sig = ''; paint(); dlg.open();
     },
   };
 })();

@@ -1,5 +1,5 @@
-// The sounds of the Quoridor page, made on the spot (no audio files): a stone hall. Walls grind up out of the floor and
-// land with weight, pawns ring like glass and climb the scale as they near their goal, so the race can be heard.
+// The sounds of the Quoridor page, made on the spot (no audio files): a stone hall. Walls are set down like
+// heavy blocks, pawns ring like glass and climb the scale as they near their goal, so the race can be heard.
 //   QSound.voices(info)   the kinds fx.js plays on this page (Fx.sound.voices); info() -> {near: 0..8 steps left, mine: bool} of the last move
 (() => {
   'use strict';
@@ -33,10 +33,10 @@
       move: () => {},                                          // the page says itself what moved (pawn / wall)
       pawn: on((a, b, t) => { const m = info(), f = SCALE[Math.max(0, Math.min(8, m.near))] * (m.mine ? 1 : 0.5); glass(a, b, t, f, m.mine ? 0.34 : 0.4, 0.75); rub(a, b, t, { f: 1300, vol: 0.16, len: 0.035, q: 0.7 }); tone(a, b, t, 150, { to: 90, vol: 0.2, len: 0.09 }); }),
       wall: on((a, b, t) => {
-        rub(a, b, t, { f: 230, to: 620, up: 0.05, len: 0.2, vol: 0.2, q: 1.1 });                        // stone sliding up
-        const h = t + 0.16; tone(a, b, h, 96, { to: 46, vol: 0.4, len: 0.36 }); tone(a, b, h, 212, { to: 118, vol: 0.16, len: 0.13, type: 'triangle' });
-        rub(a, b, h, { type: 'lowpass', f: 900, to: 240, vol: 0.26, len: 0.13 }); rub(a, b, h, { type: 'highpass', f: 3200, vol: 0.05, len: 0.03 });
-        for (let i = 0; i < 4; i++) rub(a, b, h + 0.07 + i * 0.045 + Math.random() * 0.04, { f: 1800 + Math.random() * 2200, vol: 0.022 - i * 0.004, len: 0.02, q: 3 });   // grit falling
+        rub(a, b, t, { f: 5200, to: 1700, up: 0.22, len: 0.2, vol: 0.022, q: 1.4 }); tone(a, b, t + 0.05, 1864.7, { up: 0.16, vol: 0.016, len: 0.5 });   // glass, barely there
+        const h = t + 0.385; tone(a, b, h, 82, { to: 49, vol: 0.34, len: 0.5 }); tone(a, b, h, 164, { to: 104, vol: 0.12, len: 0.16, type: 'triangle' });   // a heavy block set down with care
+        rub(a, b, h, { type: 'lowpass', f: 620, to: 200, vol: 0.2, len: 0.12 }); rub(a, b, h, { f: 2300, vol: 0.03, len: 0.03, q: 1.2 });
+        tone(a, b, h + 0.03, 587.33, { up: 0.02, vol: 0.028, len: 1.1 }); tone(a, b, h + 0.03, 880, { up: 0.03, vol: 0.016, len: 1.3 });                    // the hall answers
       }),
       start: on((a, b, t) => { rub(a, b, t, { f: 140, to: 1100, up: 0.95, len: 0.5, vol: 0.09, q: 0.6 }); tone(a, b, t, 55, { up: 0.9, vol: 0.2, len: 0.8 }); [261.63, 392, 587.33].forEach((f, i) => glass(a, b, t + 1.12 + i * 0.09, f, 0.09, 1.5)); }),
       win: on((a, b, t) => { [130.81, 196, 261.63].forEach(f => tone(a, b, t, f, { type: 'triangle', cut: 900, up: 0.25, vol: 0.09, len: 2.2 })); [523.25, 659.25, 783.99, 987.77, 1174.66, 1567.98].forEach((f, i) => glass(a, b, t + 0.08 + i * 0.11, f, 0.16, 1.5)); }),
@@ -44,7 +44,6 @@
       draw: on((a, b, t) => { glass(a, b, t, 392, 0.2, 1); glass(a, b, t + 0.2, 392, 0.16, 1.2); }),
       bad: on((a, b, t) => { for (const d of [0, 0.09]) { tone(a, b, t + d, 118, { to: 82, vol: 0.34, len: 0.08, type: 'triangle' }); rub(a, b, t + d, { type: 'lowpass', f: 520, vol: 0.2, len: 0.05 }); } }),
       pick: on((a, b, t) => { tone(a, b, t, 660, { vol: 0.11, len: 0.09 }); rub(a, b, t, { f: 2600, vol: 0.02, len: 0.02 }); }),
-      hint: on((a, b, t) => { glass(a, b, t, 880, 0.12, 0.9); glass(a, b, t + 0.1, 1318.5, 0.12, 1.1); }),
       back: on((a, b, t) => { rub(a, b, t, { f: 900, to: 260, up: 0.02, len: 0.16, vol: 0.24 }); tone(a, b, t, 180, { to: 110, vol: 0.24, len: 0.12 }); }),
     };
   }
