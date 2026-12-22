@@ -6,6 +6,7 @@
 //   node tools/theseus-host.mjs --public-key        make the signing key if there is none, print its public half
 //
 // The private key lives in ~/.theseus-host/key.pem, outside the repository.
+import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign } from 'node:crypto';
@@ -34,6 +35,7 @@ export const cleanAsk = p => p && typeof p === 'object' && /^[0-9a-f]{24}$/.test
 let eng = null, waiter = null;
 function engine() {
   const e = eng = spawn(EXE, [NET], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+  try { os.setPriority(e.pid, os.constants.priority.PRIORITY_ABOVE_NORMAL); } catch {}   // someone is waiting for the move: ahead of background jobs
   createInterface({ input: e.stdout }).on('line', l => { if (eng === e && waiter && l !== 'ready') { const w = waiter; waiter = null; w(l); } });
   e.on('exit', () => { if (eng === e) { eng = null; waiter?.(''); waiter = null; } });
 }

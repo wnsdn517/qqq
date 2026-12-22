@@ -29,7 +29,7 @@
 @media (max-width: 380px) { .count.walls .pips i { width: 4px; height: 15px; } }
 /* 형세 · 승률: win-chance bar (the first mover on the left), each side in its own pawn colour (--s0 / --s1), then distance and walls */
 .eval .winbar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--s1, var(--p2)); margin: 6px 0 6px; }
-.eval .winbar i { display: block; height: 100%; transition: width .4s ease; }
+.eval .winbar i { display: block; height: 100%; }
 #winL { width: 50%; background: var(--s0, var(--p1)); }
 #winR { flex: 1; }
 .eval .winlab { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -1489,8 +1489,11 @@ body.recording #status { order: 2; }
         if(p.done >= (p.max || 20000)){ mp = null; return; }
         setTimeout(mpSlice, 0);
       };
+      let net = null;   // the page's net, sent once ({net}); a search names it with cnn: 'net'
       scope.onmessage = e => {
         const d = e.data;
+        if('net' in d){ net = d.net; return; }
+        for(const o of [d.opts, d.ponder && d.ponder.opts, d.mponder && d.mponder.opts]) if(o && o.cnn === 'net') o.cnn = net;
         if('wasm' in d){ useWasm(d.wasm); return; }
         if('mponder' in d){
           mp = d.mponder ? Object.assign({until: Date.now() + d.mponder.time, at: 0, done: 0}, d.mponder) : null;
@@ -1531,7 +1534,15 @@ body.recording #status { order: 2; }
   // WebAssembly is missing, the workers run the JS search above.
   let aiWasm = null;
   const aiWasmTo = [];
-  function giveWasm(w){ aiWasmTo.push(w); if(aiWasm) try { w.postMessage({wasm: aiWasm}); } catch {} }
+  // The net (about 1 MB) goes to a worker once; every later message only names it. Copying it into each message held up
+  // the page for tens of milliseconds on a busy device.
+  function giveNet(w){
+    const N = window.QUORIDOR_CNN; if(!N) return;
+    const send = w.postMessage.bind(w), slim = o => o && o.cnn === N ? {...o, cnn: 'net'} : o;
+    send({net: {...N, w: Float32Array.from(N.w)}});
+    w.postMessage = m => send(m.opts ? {...m, opts: slim(m.opts)} : m.ponder ? {...m, ponder: {...m.ponder, opts: slim(m.ponder.opts)}} : m.mponder ? {...m, mponder: {...m.mponder, opts: slim(m.mponder.opts)}} : m);
+  }
+  function giveWasm(w){ giveNet(w); aiWasmTo.push(w); if(aiWasm) try { w.postMessage({wasm: aiWasm}); } catch {} }
   if(typeof WebAssembly === 'object') try {
     const sc = document.createElement('script');
     sc.src = '../quoridor-ai.wasm.js';
@@ -2913,7 +2924,8 @@ body.recording #status { order: 2; }
   // the engine's value on its turns and our estimate on the player's the panel jumped about 10 points inside every turn.
   // What is shown for a move is the mean, in log-odds, of the position after it and the one before: a search leans a
   // little by whose turn it is, and the mean cancels that. A judged move keeps its number for the rest of the game.
-  const OUT_QUICK = 24, OUT_FULL = 200, OUT_MAX = 4.6;          // playouts; 99 : 1 in log-odds
+  const OUT_QUICK = 24, OUT_MAX = 4.6;                          // playouts; 99 : 1 in log-odds
+  let OUT_FULL = 200;                                           // 100 on a slow device, so the next move never waits long for the worker
   const outRaw = new Map();                                     // position key -> {n: playouts, x: log-odds that 1P (seat 0) wins, sure: a settled race}
   let outWorker = null, outJob = null, outFails = 0, outSeq = 0, outLine = {list: [], first: 0, at: []};
   const chance = x => 1 / (1 + Math.exp(-x)), logOdds = p => Math.max(-OUT_MAX, Math.min(OUT_MAX, Math.log(p / (1 - p))));
@@ -2947,11 +2959,11 @@ body.recording #status { order: 2; }
     const side = at[i].s.turn === 0 ? 1 : -1, mean = (p, q) => chance(side * (q && !p.sure ? (p.x + q.x) / 2 : p.x));
     return {before: mean(a, a0), after: mean(b, b2)};
   }
-  // the next position to judge: the one on the board first (a live game skips the quick look there and keeps the last
-  // number until the full one is in), the one before it, a quick look at the rest, then the rest in full
+  // the next position to judge: a quick look at the one on the board (about 10 ms, so a move shows at once), the one
+  // before it, both in full, a quick look at the rest, then the rest in full
   function outNext(){
     const at = lineNow().at, cur = Math.min(view ? view.n : at.length - 1, at.length - 1), n = i => i < 0 ? Infinity : rawAt(at[i])?.n || 0;
-    if(!n(cur)) return {p: at[cur], n: !view && n(cur - 1) >= OUT_FULL ? OUT_FULL : OUT_QUICK};
+    if(!n(cur)) return {p: at[cur], n: OUT_QUICK};
     if(!n(cur - 1)) return {p: at[cur - 1], n: OUT_QUICK};
     for(const i of [cur, cur - 1]) if(n(i) < OUT_FULL) return {p: at[i], n: OUT_FULL};
     const i = at.findIndex((p, i) => !n(i)); if(i >= 0) return {p: at[i], n: OUT_QUICK};
@@ -2973,12 +2985,14 @@ body.recording #status { order: 2; }
   }
   function outDrop(){ outFails++; try { outWorker.terminate(); } catch {} outWorker = outJob = null; }
   function outDone(info){
-    const {p, n} = outJob; outJob = null; outFails = 0;
+    const {p, n} = outJob;
+    if(outSeq > 2 && n === OUT_QUICK && Number.isFinite(info.q) && Date.now() - outJob.since > 80) OUT_FULL = 100;
+    outJob = null; outFails = 0;
     // a settled race comes back from the alpha-beta: its score's sign
     const sure = !Number.isFinite(info.q), v = sure ? Math.sign(info.score || 0) : Math.max(-0.98, Math.min(0.98, info.q));
     const x = sure ? v * OUT_MAX : logOdds((1 + v) / 2);
     if(outRaw.size > 4000) outRaw.clear();
-    outRaw.set(p.key, {n: sure ? OUT_FULL : n, x: p.s.turn === 0 ? x : -x, sure: sure && v !== 0});
+    outRaw.set(p.key, {n: sure ? Infinity : n, x: p.s.turn === 0 ? x : -x, sure: sure && v !== 0});
     queueEval(); outPump();
   }
   // once per frame at most
@@ -2989,16 +3003,52 @@ body.recording #status { order: 2; }
     setTimeout(() => { evalQueued = false; renderEval(); }, 0);
   }
   document.addEventListener('visibilitychange', () => { if(!document.hidden){ if(outJob) outJob.since = Date.now(); queueEval(); } });
-  function renderGraph(at, cur){
-    const g = $('winGraph'); if(!g) return;
-    const n = at.length - 1, X = i => n ? i * 300 / n : 0, Y = q => 2 + (1 - q) * 60;
-    const known = at.map((p, i) => [i, shownAt(at, i)]).filter(x => x[1] !== null), line = known.map(([i, q]) => `${X(i).toFixed(1)},${Y(q).toFixed(1)}`).join(' ');
-    g.innerHTML = `<line class="mid" x1="0" y1="32" x2="300" y2="32"/>`
-      + (known.length > 1 ? `<polygon class="area" points="${X(known[0][0]).toFixed(1)},62 ${line} ${X(known[known.length - 1][0]).toFixed(1)},62"/><polyline class="ln" points="${line}"/>` : '')
-      + (n ? `<line class="now" x1="${X(cur).toFixed(1)}" y1="0" x2="${X(cur).toFixed(1)}" y2="64"/>` : '');
+  // The curve and the percentages glide to their new values over a few frames; a move that is not judged yet holds the
+  // last value, so the line always reaches the right edge.
+  // drawn: what is on the screen ({v: values, n: moves the width stands for, p: 1P's chance}); goal: where it goes
+  let drawn = null, goal = null, glide = 0, glideAt = 0;
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  function renderGraph(at, cur, p, label){
+    const g = $('winGraph'), n = at.length - 1, v = at.map((x, i) => shownAt(at, i));
+    let last = v.find(x => x !== null) ?? 0.5;
+    for(let i = 0; i <= n; i++) last = v[i] = v[i] ?? last;
     g.dataset.n = n;
+    goal = {v, n, cur, p, label};
+    // a new game or another record starts where it is; the same line one move longer glides
+    if(!drawn || Math.abs(n - (drawn.v.length - 1)) > 2) drawn = {v: v.slice(), n, p};
+    while(drawn.v.length > n + 1) drawn.v.pop();
+    while(drawn.v.length < n + 1) drawn.v.push(drawn.v[drawn.v.length - 1]);
+    if(document.hidden || still.matches){ drawn = {v: v.slice(), n, p}; cancelAnimationFrame(glide); glide = 0; return drawGraph(); }
+    if(!glide){ glideAt = performance.now(); glide = requestAnimationFrame(glideStep); }
   }
-  // a tap on the graph shows the position after that move (the history view)
+  function glideStep(now){
+    const k = 1 - Math.exp(-Math.min(100, Math.max(1, now - glideAt)) / 90); glideAt = now;
+    let far = Math.abs(goal.n - drawn.n) / Math.max(1, goal.n) + Math.abs(goal.p - drawn.p);
+    drawn.n += (goal.n - drawn.n) * k; drawn.p += (goal.p - drawn.p) * k;
+    drawn.v.forEach((x, i) => { const d = goal.v[i] - x; far = Math.max(far, Math.abs(d)); drawn.v[i] = x + d * k; });
+    if(far < 0.002){ drawn = {v: goal.v.slice(), n: goal.n, p: goal.p}; glide = 0; }
+    else glide = requestAnimationFrame(glideStep);
+    drawGraph();
+  }
+  // a smooth line through all points that never overshoots them (monotone cubic, Fritsch-Carlson)
+  function smoothPath(y, dx){
+    const n = y.length - 1, d = [], m = [], f = x => x.toFixed(2);
+    for(let i = 0; i < n; i++) d.push(y[i + 1] - y[i]);
+    for(let i = 0; i <= n; i++) m.push(i === 0 ? d[0] || 0 : i === n ? d[n - 1] : d[i - 1] * d[i] <= 0 ? 0 : 2 * d[i - 1] * d[i] / (d[i - 1] + d[i]));
+    let s = `M0,${f(y[0])}`;
+    for(let i = 0; i < n; i++) s += `C${f((i + 1 / 3) * dx)},${f(y[i] + m[i] / 3)} ${f((i + 2 / 3) * dx)},${f(y[i + 1] - m[i + 1] / 3)} ${f((i + 1) * dx)},${f(y[i + 1])}`;
+    return s;
+  }
+  function drawGraph(){
+    const g = $('winGraph');
+    if(!g.firstChild) g.innerHTML = '<line class="mid" x1="0" y1="32" x2="300" y2="32"/><path class="area"/><path class="ln"/><line class="now" y1="0" y2="64"/>';
+    const [, area, ln, now] = g.children, dx = 300 / Math.max(1, drawn.n), end = (drawn.v.length - 1) * dx;
+    const d = drawn.v.length > 1 ? smoothPath(drawn.v.map(q => 2 + (1 - q) * 60), dx) : '';
+    ln.setAttribute('d', d); area.setAttribute('d', d && d + `L${end.toFixed(2)},64L0,64Z`);
+    now.setAttribute('visibility', goal.n ? 'visible' : 'hidden');
+    const x = (goal.cur * dx).toFixed(1); now.setAttribute('x1', x); now.setAttribute('x2', x);
+    goal.label(drawn.p);
+  }
   // a tap or a drag on the graph shows the position after that move (the history view), following the finger
   { const g = document.getElementById('winGraph');
     let dragging = false, last = -1;
@@ -3021,18 +3071,19 @@ body.recording #status { order: 2; }
     const p1 = on ? shownAt(at, i) : null;
     panel.hidden = p1 === null;
     if(p1 === null) return;
-    const pct1 = at[cur].w !== null ? 100 * p1 : Math.max(1, Math.min(99, Math.round(p1 * 100))), pct2 = 100 - pct1;
-    $('winL').style.width = pct1 + '%';
     // each side by who plays it (나 / AI / 상대, or the colour in a local game) and in its own pawn colour
     const n0 = nameOf(0), n1 = nameOf(1);
     panel.style.setProperty('--s0', seatColor(0)); panel.style.setProperty('--s1', seatColor(1));
-    sideLab($('winLab1'), n0, pct1 + '%');
-    sideLab($('winLab2'), n1, pct2 + '%');
+    const over = at[cur].w !== null, label = p => {
+      const pct1 = over ? Math.round(100 * p) : Math.max(1, Math.min(99, Math.round(p * 100)));
+      $('winL').style.width = (100 * p).toFixed(1) + '%';
+      sideLab($('winLab1'), n0, pct1 + '%'); sideLab($('winLab2'), n1, 100 - pct1 + '%');
+    };
     setLine($('evName0'), n0); setLine($('evName1'), n1);
     const lead = Math.abs(p1 - 0.5), ahead = p1 > 0.5 ? n0 : n1;
     setLine($('winVerdict'), winner(state) !== null ? '대국 종료' : lead < 0.08 ? '팽팽함' : lead < 0.2 ? `${ahead} 조금 유리` : lead < 0.38 ? `${ahead} 유리` : `${ahead} 크게 유리`);
-    setLine($('evalSrc'), winner(state) !== null ? '' : i === cur && rawAt(at[cur]).n < OUT_FULL ? '분석 중' : CNN ? 'Ariadne' : '신경망');
-    renderGraph(at, cur);
+    setLine($('evalSrc'), winner(state) !== null ? '' : view && i === cur && rawAt(at[cur]).n < OUT_FULL ? '분석 중' : CNN ? 'Ariadne' : '신경망');
+    renderGraph(at, cur, p1, label);
     // the marks follow the outlook as it fills in
     const sig = at.map((p, i) => i ? nagOf(i - 1, decodeMove(outLine.list[i - 1])) : '').join();
     if(sig !== markSig){ markSig = sig; renderMoves(); }
