@@ -1,0 +1,21 @@
+# A merged PR that changes the site starts the pages workflow on main. Merged PRs cannot run its deploy job
+# themselves: their ref is the PR merge ref, which the github-pages environment does not allow.
+name: auto-deploy
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+    paths: ['web/**', '.github/workflows/pages.yml']
+permissions:
+  actions: write
+  contents: read
+jobs:
+  start-pages:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run pages on main
+        run: gh workflow run pages.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
