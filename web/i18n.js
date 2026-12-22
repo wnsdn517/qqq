@@ -146,7 +146,9 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
           const glued = /[가-힣]/.test(str[i + m.length] || '') || /[가-힣]/.test(str[i - 1] || '');
           return glued ? '([^\s\uac00-\ud7a3]+?)' : '(.+?)';
         });
-        tpls.push({ re: new RegExp('^' + src + '$'), order, v, len: lit.length, dot: k.includes(' · ') });
+        // the chosen language comes after English and takes its place, as in `exact`
+        const p = { k, re: new RegExp('^' + src + '$'), order, v, len: lit.length, dot: k.includes(' · ') }, was = tpls.findIndex(x => x.k === k);
+        if (was < 0) tpls.push(p); else tpls[was] = p;
       } else exact.set(k, v);
     }
     tpls.sort((a, b) => b.len - a.len);   // most specific first
