@@ -369,7 +369,7 @@ body.recording #status { order: 2; }
     </section>
     <div id="onlineSlot"></div>
     <section class="panel moves" aria-label="수 기록">
-      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span><button type="button" class="moves-copy" id="copyMoves" disabled title="기보 복사" aria-label="기보 복사"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg></button></div>
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span><button type="button" class="moves-copy" id="copyMoves" disabled title="기보 공유" aria-label="기보 공유"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg></button></div>
       <ol class="moves-list" id="moveList"></ol>
     </section>
     <section class="panel records" aria-label="이 게임의 기록">
@@ -385,6 +385,7 @@ body.recording #status { order: 2; }
 <script src="../help.js"></script>
 <script src="../online.js"></script>
 <script src="../theseus-remote.js"></script>
+<script src="../quoridor-share.js"></script>
 <script src="../nets-local/index.js" onerror="this.remove()"></script>
 <script>
   // local only (web/nets-local, not deployed): ?net=44 plays with that self-play generation's net instead of the
@@ -2817,30 +2818,30 @@ body.recording #status { order: 2; }
     const end = winner(stateAfter(list, list.length, first).state) !== null ? 'goal' : 'open';
     return TqCode.encode({moves: tqm, end, first});
   }
-  // The record as text, exactly as the move list shows it (one row per turn, the first mover named), then the
-  // tq-code that opens the same game again (#tq=<code>). A copy also works where the clipboard API is missing
-  // (older browsers, in-app browsers) through a hidden text field.
-  function recordText(){
-    const list = view ? view.codes : codes(), first = firstOnScreen(), txt = c => { const m = decodeMove(c); return m ? moveText(m) : '?'; };
-    const rows = [];
-    for(let i = 0; i < list.length; i += 2) rows.push(`${i/2 + 1}. ${txt(list[i])}${i + 1 < list.length ? ' ' + txt(list[i+1]) : ''}`);
-    let code = ''; try { code = recordCode(list, first); } catch(e) { code = ''; }   // a record tq-code cannot hold keeps the text only
-    return '쿼리도 기보 · ' + list.length + '수 · ' + (first ? '빨강' : '파랑') + ' 먼저\n' + rows.join('\n') + (code ? '\n코드: ' + code : '');
-  }
-  async function copyText(t){
-    try { await navigator.clipboard.writeText(t); return true; } catch {}
-    const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
-    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, t.length);
-    let ok = false; try { ok = document.execCommand('copy'); } catch {}
-    ta.remove(); return ok;
-  }
-  function copyRecord(){
-    if(!(view ? view.codes : codes()).length) return;
-    copyText(recordText()).then(ok => setToast(ok ? '기보를 복사했어요' : '복사하지 못했어요 · 브라우저 설정을 확인해 주세요'));
+  // the game on the screen for the share window (web/quoridor-share.js): a picture, a link that opens it again, or text
+  const SITE = /^(localhost|[\d.]+|.*\.local)$/.test(location.hostname) ? 'https://wnsdn517.github.io/qqq/quoridor/' : location.origin + location.pathname;
+  function shareGame(){
+    const list = view ? view.codes : codes(), first = firstOnScreen(); if(!list.length) return;
+    const way = [[4], [76]], walls = [], moves = [];
+    let s = stateAfter(list, 0, first).state;
+    way[0] = [s.pawns[0].r * 9 + s.pawns[0].c]; way[1] = [s.pawns[1].r * 9 + s.pawns[1].c];
+    for(const c of list){
+      const m = decodeMove(c), by = s.turn; if(!m) break;
+      if(m.type === 'step') way[by].push(m.pos.r * 9 + m.pos.c); else walls.push({r: m.r, c: m.c, o: m.o, by});
+      moves.push(m.type === 'step' ? COLS[8 - m.pos.c] + (m.pos.r + 1) : COLS[7 - m.c] + (m.r + 1) + (m.o === 'H' ? 'h' : 'v'));
+      applyMove(s, m);
+    }
+    // a saved game names its own opponent, not the one chosen now
+    const rec = view && view.replay, T = x => window.I18n && I18n.t ? I18n.t(x) : x;
+    const level = rec ? rec.level : aiLevelKey, foe = rec ? rec.engineName || (rec.model && Records.models.info(rec.model) || ['AI'])[0] : engineName(oppEngine);
+    const names = [0, 1].map(c => mode === 'ai' && c !== mySeat ? T(foe) + (LEVEL_NAME[level] ? ' · ' + T(LEVEL_NAME[level]) : '') : T(nameOf(c)));
+    let url = SITE; try { url += '#tq=' + recordCode(list, first); } catch { }
+    const at = lineNow().at, curve = at.map((p, k) => shownAt(at, k)).filter(q => q !== null);
+    QuoridorShare.open({names, winner: winner(s), first, count: moves.length, url, left: s.wallsLeft.slice(), curve, way, walls, moves});
   }
   function renderMoves(){
     const list = view ? view.codes : codes(), cur = view ? view.n : list.length;
-    const cb = $('copyMoves'); if(cb){ cb.disabled = !list.length; if(!cb.onclick) cb.onclick = copyRecord; }
+    const cb = $('copyMoves'); if(cb){ cb.disabled = !list.length; if(!cb.onclick) cb.onclick = shareGame; }
     $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}수`;
     MoveList.render($('moveList'), list, (code, i) => {
       const mv = decodeMove(code);
