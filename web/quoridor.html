@@ -85,7 +85,7 @@
 @keyframes goalHot { 0%,100% { opacity: .55; } 50% { opacity: 1; filter: drop-shadow(0 0 6px currentColor); } }
 .confetti { pointer-events: none; animation: confetti 1.5s cubic-bezier(.15,.7,.35,1) both; transform-box: fill-box; transform-origin: center; }
 @keyframes confetti { 0% { opacity: 1; transform: translate(0,0) rotate(0) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(.6); } }
-.thread { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; pointer-events: none; animation: threadRun 1.85s cubic-bezier(.45,0,.15,1) both; }
+.thread { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; pointer-events: none; animation: threadRun 1.85s cubic-bezier(.45,0,.15,1) .43s both; }
 .thread.glow { stroke-width: 11; --o: .2; } .thread.core { stroke-width: 2.6; --o: .95; }
 @keyframes threadRun { 0% { stroke-dashoffset: 1; opacity: var(--o); } 48% { stroke-dashoffset: 0; opacity: var(--o); } 70% { stroke-dashoffset: 0; opacity: var(--o); } 100% { stroke-dashoffset: 0; opacity: 0; } }
 .pawn-g .shadow { transform-box: fill-box; transform-origin: center; }
@@ -215,7 +215,7 @@ body.recording #status { order: 2; }
     </section>
     <section class="panel eval play-only" id="evalPanel" aria-label="형세 분석과 승률" hidden>
       <div class="panel-head"><h3>형세</h3><span class="moves-count" id="evalSrc"></span><span class="verdict" id="winVerdict"></span></div>
-      <div class="odds" id="odds" role="img"><i class="od-a" id="winL"></i><i class="od-b" id="winR"></i><i class="od-hit" id="oddsHit"></i><i class="od-seam" id="oddsSeam"></i><b class="od-n a" id="winLab1"></b><b class="od-n b" id="winLab2"></b><b class="od-d" id="oddsDelta"></b></div>
+      <div class="odds" id="odds" role="img"><canvas id="oddsCv"></canvas><i class="od-a" id="winL"></i><i class="od-b" id="winR"></i><b class="od-n a" id="winLab1"></b><b class="od-n b" id="winLab2"></b></div>
       <svg class="wingraph" id="winGraph" viewBox="0 0 300 64" preserveAspectRatio="none" role="img" aria-label="수마다 1P 승률 변화 (누르면 그 수로)"></svg>
     </section>
     <div id="onlineSlot"></div>
@@ -1829,6 +1829,7 @@ body.recording #status { order: 2; }
   let posHistory = [];        // AI.positionKey() of every position before the current one
   let lastMove = null;        // {seat, mv, from}
   let moveList = [];          // [seat, mv] in order; the plain move codes come from codes()
+  let aiSpent = null;         // what the AI really thought, without that pause
   let times = [], turnAt = 0; // milliseconds spent on each move (null: not known, e.g. moves synced from a room), and when this turn began
   let badWall = null;         // {r,c,o,key}: rejected wall tap, flashed red
   let toast = '', toastTimer = 0;   // short message in the status line
@@ -2367,17 +2368,17 @@ body.recording #status { order: 2; }
     return null;
   }
   // a wall that makes the other side walk further: its new way is drawn as a thread of light, then fades (Ariadne's thread)
-  let thread = null;          // {key, d, len, seat}: worked out once per wall
-  function wallThread(r, c, o, seat, age){
-    const key = animKey() + '|' + r + c + o, foe = 1 - seat;
-    if(thread?.key !== key){
-      const arr = o === 'H' ? state.hWall : state.vWall, was = arr[r][c], path = shortestPath(state, foe), now = path ? path.length - 1 : 0;
-      arr[r][c] = false; const before = shortestDist(state, foe) ?? now; arr[r][c] = was;
-      thread = {key, gain: now - before, seat: foe, pts: path && now > before ? path.map(p => cellCenter(p.r, p.c)) : null};
-      if(thread.pts){ const P = thread.pts; let d = `M${P[0]}`; for(let i = 1; i < P.length - 1; i++){ const [ax,ay] = P[i-1], [x,y] = P[i], [bx,by] = P[i+1], k = 17, u = (px,py) => { const l = Math.hypot(px-x, py-y); return [x + (px-x)/l*k, y + (py-y)/l*k]; }; d += `L${u(ax,ay)}Q${x},${y} ${u(bx,by)}`; } thread.d = d + `L${P[P.length-1]}`; }
-    }
-    const T = 2300; if(!thread.d || age >= T) return;
-    for(const cls of ['glow', 'core']){ const p = svgEl('path', {d: thread.d, class: 'thread ' + cls, pathLength: 1, stroke: seatColor(foe)}); p.style.animationDelay = `${Math.round(430 - age)}ms`; layer.appendChild(p); }
+  let threads = null, threadKey = '';
+  function clearThreads(){ threads?.replaceChildren(); }
+  function wallThread(r, c, o, seat){
+    const key = gameStart + '|' + animKey() + '|' + r + c + o, foe = 1 - seat; if(threadKey === key) return; threadKey = key;
+    const arr = o === 'H' ? state.hWall : state.vWall, was = arr[r][c], path = shortestPath(state, foe); if(!path) return;
+    arr[r][c] = false; const before = shortestDist(state, foe) ?? 0; arr[r][c] = was; if(path.length - 1 <= before) return;
+    const P = path.map(p => cellCenter(p.r, p.c)), near = (a, b) => { const l = Math.hypot(b[0]-a[0], b[1]-a[1]); return [a[0] + (b[0]-a[0])/l*17, a[1] + (b[1]-a[1])/l*17]; };
+    let d = `M${P[0]}`; for(let i = 1; i < P.length - 1; i++) d += `L${near(P[i], P[i-1])}Q${P[i]} ${near(P[i], P[i+1])}`; d += `L${P[P.length-1]}`;
+    if(!threads){ threads = svgEl('g', {}); svg.insertBefore(threads, pawnLayer); }
+    const g = svgEl('g', {}); for(const cls of ['glow', 'core']) g.appendChild(svgEl('path', {d, class: 'thread ' + cls, pathLength: 1, stroke: seatColor(foe)}));
+    threads.appendChild(g); g.lastChild.addEventListener('animationend', () => g.remove());
   }
 
   // the lit scene (web/quoridor-scene.js) draws the stone, the walls and the pawns; the SVG keeps input, dots and previews
@@ -2497,7 +2498,7 @@ body.recording #status { order: 2; }
       }
     }
 
-    if(gainArgs && !still.matches) wallThread(...gainArgs);
+    if(gainArgs && !still.matches && pawnLayer) wallThread(...gainArgs);
     { const T = !lit && tourNow(); if(T) for(const [mv, fill] of [[T.played, seatColor(T.by)], [T.better, 'var(--ok)']]) if(mv) layer.appendChild(mv.type === 'wall' ? svgEl('rect', {...ghostRectFor(mv.r, mv.c, mv.o), rx:3, fill}) : svgEl('circle', {cx: cellCenter(mv.pos.r, mv.pos.c)[0], cy: cellCenter(mv.pos.r, mv.pos.c)[1], r: CELL*0.26, fill, opacity: .8})); }
     { const i = (view ? view.n : moveList.length) - 1, nag = lastMove && i >= 0 && PREF.outlook && !tourNow() ? nagOf(i, lastMove.mv) : '';
       if(nag){
@@ -2552,8 +2553,9 @@ body.recording #status { order: 2; }
     const w = winner(state);
     [...pawnLayer.children].forEach((g, seat) => {
       const at = cellCenter(state.pawns[seat].r, state.pawns[seat].c), [px,py] = lit ? at.map(v => QScene.lift(v, 17)) : at;
-      if(!g.dataset.placed){ g.style.transition = 'none'; g.style.transform = `translate(${px}px, ${py}px)`; g.getBoundingClientRect(); g.style.transition = ''; g.dataset.placed = '1'; }
-      else g.style.transform = `translate(${px}px, ${py}px)`;
+      if(lit){ g.style.transition = 'none'; if(!g.dataset.placed) g.style.transform = `translate(${px}px, ${py}px)`; g.dataset.placed = '1'; }      // moved by QScene.onpawn
+      else if(!g.dataset.placed){ g.style.transition = 'none'; g.style.transform = `translate(${px}px, ${py}px)`; g.getBoundingClientRect(); g.style.transition = ''; g.dataset.placed = '1'; }
+      else { g.style.transition = ''; g.style.transform = `translate(${px}px, ${py}px)`; }
       g.querySelector('.body').setAttribute('fill', seatColor(seat));
       g.querySelector('.halo').setAttribute('stroke', seatColor(seat));
       g.firstChild.classList.toggle('pawn-win', w===seat);
@@ -2732,7 +2734,8 @@ body.recording #status { order: 2; }
         : ` · 레이팅 ${lastEloChange.from} → ${lastEloChange.to} (${lastEloChange.delta >= 0 ? '+' : ''}${lastEloChange.delta})`;
       if(mode === 'online' && notice) text += ' · ' + notice;
       if(CNN || NN) add('돌아보기', reviewGame);
-      add(mode === 'online' ? '새 게임' : '다시 하기', () => mode === 'online' ? window.Online.requestRematch() : askNew(), true);
+      if(mode !== 'online') add(mode === 'ai' ? '상대 바꾸기' : '설정', () => askNew());
+      add(mode === 'online' ? '새 게임' : '다시 하기', () => mode === 'online' ? window.Online.requestRematch() : startNew(), true);
     } else if(mode === 'online' && onlineOn() && document.body.classList.contains('ol-over')){   // resigned / timed out: the same result card as a win by the goal
       text = notice || '게임이 끝났어요';
       olResult = true;
@@ -3064,25 +3067,40 @@ body.recording #status { order: 2; }
     for(const t of ['pointerup', 'pointercancel']) g?.addEventListener(t, () => { dragging = false; });
   }
   let markSig = '';
-  // the bar jumps to the new balance at once, and what one side just lost flashes white and drains away
-  let oddsAt = null, oddsFrom = 0.5, oddsKey = '', oddsT = 0;
-  function oddsTo(p){
-    const key = gameStart + '|' + (view ? (view.replay ? view.replay.id : 'v') : ''), box = $('odds'), pc = x => (100 * x).toFixed(2) + '%';
-    box.style.setProperty('--p', pc(p));
-    if(oddsAt === null || oddsKey !== key || document.hidden || still.matches){ oddsKey = key; oddsAt = oddsFrom = p; return; }
-    // a quick guess and the full look at the same move count as one change
-    const fresh = performance.now() - oddsT > 1400; if(fresh) oddsFrom = oddsAt;
-    if(Math.abs(p - oddsAt) < 0.004) return;
-    oddsAt = p; const d = p - oddsFrom; if(Math.abs(d) < 0.025) return;
-    oddsT = performance.now();
-    const hit = $('oddsHit'), up = d > 0, tag = $('oddsDelta');
-    hit.style.left = pc(Math.min(p, oddsFrom)); hit.style.width = pc(Math.abs(d)); hit.style.transformOrigin = up ? '100% 50%' : '0% 50%';
-    tag.textContent = Math.abs(d) >= 0.08 ? Math.round(100 * Math.abs(d)) : ''; tag.style.left = pc((p + oddsFrom) / 2);
-    for(const e of [hit, tag, $('oddsSeam')]) for(const a of e.getAnimations()) a.cancel();
-    hit.animate([{opacity: 1, transform: 'scaleX(1)'}, {opacity: 1, transform: 'scaleX(1)', offset: 0.3}, {opacity: .85, transform: 'scaleX(0)'}], {duration: 1250, easing: 'cubic-bezier(.65,0,.2,1)'});
-    tag.animate([{opacity: 0, transform: 'translateX(-50%)'}, {opacity: 1, transform: 'translateX(-50%)', offset: 0.18}, {opacity: 1, transform: 'translateX(-50%)', offset: 0.55}, {opacity: 0, transform: 'translateX(-50%)'}], {duration: 900, easing: 'ease-out'});
-    $('oddsSeam').animate([{transform: 'translateX(-50%) scaleY(1)'}, {transform: 'translateX(-50%) scaleY(1.22)', offset: 0.2}, {transform: 'translateX(-50%) scaleY(1)'}], {duration: 700, easing: 'cubic-bezier(.2,.8,.2,1)'});
-  }
+  // two liquids in a tube: the border swings to the new balance, slops about and comes to rest; what was lost pales away behind it
+  const Tube = (() => {
+    const box = $('odds'), cv = $('oddsCv'), x2 = cv.getContext('2d'); let x = 0.5, v = 0, lag = 0.5, amp = 0, ph = 0, to = 0.5, raf = 0, last = 0, col = null, sig = '';
+    const mix = (a, b, k) => a.map((q, i) => Math.round(q + (b[i] - q)*k)), css = (c, a = 1) => `rgb(${c.join(' ')} / ${a})`, read = id => getComputedStyle($(id)).color.match(/[\d.]+/g).slice(0, 3).map(Number);
+    function paint(){
+      const w = box.clientWidth, h = box.clientHeight, d = Math.min(3, devicePixelRatio || 1); if(!w || !h) return;
+      if(cv.width !== Math.round(w*d) || cv.height !== Math.round(h*d)){ cv.width = Math.round(w*d); cv.height = Math.round(h*d); }
+      x2.setTransform(d, 0, 0, d, 0, 0); x2.clearRect(0, 0, w, h);
+      const [A, B] = col, dark = [6, 10, 20], white = [255, 255, 255], X = x*w, s = h*0.10 + amp*h*0.55, at = y => Math.sin(ph + y/h*3.6)*s + Math.sin(ph*1.7 + 2 + y/h*6.4)*s*0.28 - v*h*1.1*Math.cos(y/h*Math.PI);
+      const side = (e, close) => { x2.beginPath(); x2.moveTo(close, -1); for(let y = -1; y <= h + 1; y += 1.5) x2.lineTo(e + at(y), y); x2.lineTo(close, h + 1); x2.closePath(); };
+      x2.save(); x2.beginPath(); x2.roundRect(0, 0, w, h, h/2); x2.clip();
+      let g = x2.createLinearGradient(X, 0, w, 0); g.addColorStop(0, css(mix(B, white, 0.10))); g.addColorStop(0.35, css(B)); g.addColorStop(1, css(mix(B, dark, 0.26))); x2.fillStyle = g; x2.fillRect(0, 0, w, h);
+      side(X, -2); g = x2.createLinearGradient(0, 0, X, 0); g.addColorStop(0, css(mix(A, dark, 0.26))); g.addColorStop(0.65, css(A)); g.addColorStop(1, css(mix(A, white, 0.10))); x2.fillStyle = g; x2.fill();
+      // the part that changed hands, still pale
+      const L = lag*w; if(Math.abs(L - X) > 1){ x2.save(); x2.beginPath(); const a = Math.min(L, X), b = Math.max(L, X); for(let y = -1; y <= h + 1; y += 1.5) x2.lineTo(a + at(y), y); for(let y = h + 1; y >= -1; y -= 1.5) x2.lineTo(b + at(y), y); x2.closePath(); const f = x2.createLinearGradient(X, 0, L, 0); f.addColorStop(0, css(white, 0.62)); f.addColorStop(1, css(white, 0.16)); x2.fillStyle = f; x2.fill(); x2.restore(); }
+      // light where the two meet, a soft shine on top
+      x2.beginPath(); for(let y = -1; y <= h + 1; y += 1.5) x2.lineTo(X + at(y), y); for(let k = 0; k < 14; k++){ x2.lineWidth = 1 + (13 - k)*1.45; x2.strokeStyle = css(white, 0.012 + 0.0046*k + (k === 13 ? 0.42 : 0)); x2.stroke(); }
+      g = x2.createLinearGradient(0, 0, 0, h); g.addColorStop(0, css(white, 0.26)); g.addColorStop(0.42, css(white, 0.03)); g.addColorStop(1, css(dark, 0.16)); x2.fillStyle = g; x2.fillRect(0, 0, w, h); x2.restore();
+    }
+    function frame(t){
+      const dt = Math.min(0.032, Math.max(0.001, (t - last)/1000)); last = t; raf = 0;
+      v += (70*(to - x) - 9.5*v)*dt; x += v*dt; lag += (x - lag)*(1 - Math.exp(-dt/0.55)); amp *= Math.exp(-dt/0.7); ph += dt*(1.2 + amp*9);
+      paint(); if(Math.abs(to - x) + Math.abs(v) + Math.abs(lag - x) > 0.0015 || amp > 0.01) raf = requestAnimationFrame(frame); else { x = lag = to; v = amp = 0; paint(); }
+    }
+    const go = () => { if(!raf && !document.hidden){ last = performance.now(); raf = requestAnimationFrame(frame); } };
+    new ResizeObserver(() => { if(col) paint(); }).observe(box);
+    return {
+      // p: the first mover's chance; jump: another game or position, nothing to show
+      to(p, jump){ const k = seatColor(0) + document.documentElement.dataset.theme; if(k !== sig || !col){ sig = k; col = [read('winL'), read('winR')]; } if(jump || still.matches || document.hidden){ cancelAnimationFrame(raf); raf = 0; x = lag = to = p; v = amp = 0; paint(); return; } const d = Math.abs(p - to); if(d < 0.001) return; to = p; amp = Math.min(0.62, amp + d*2.6); go(); },
+      recolor(){ col = [read('winL'), read('winR')]; paint(); },
+    };
+  })();
+  let tubeKey = '';
+  function oddsTo(p){ const key = gameStart + '|' + (view ? view.replay ? view.replay.id : 'v' : ''); Tube.to(p, key !== tubeKey); tubeKey = key; }
   function renderEval(){
     const panel = $('evalPanel'), can = (CNN || NN) && AI.wasmReady() && aiUrl && outFails <= 3, on = PREF.outlook && can;
     if(on || can && (gameOver || view)) outPump();      // 돌아보기 needs the numbers even with 형세 보기 off
@@ -3139,7 +3157,7 @@ body.recording #status { order: 2; }
     if(!mv || !isLegal(state, mv)) return false;
     const seat = state.turn, from = {...state.pawns[seat]};
     moveList.push([seat, mv]);
-    if(!loading) times[moveList.length - 1] = Math.max(0, Date.now() - turnAt);
+    if(!loading) times[moveList.length - 1] = mode === 'ai' && aiMoves(seat) && aiSpent !== null ? aiSpent : Math.max(0, Date.now() - turnAt); aiSpent = null;
     turnAt = Date.now();
     posHistory.push(AI.positionKey(state));
     applyMove(state, mv);
@@ -3193,6 +3211,7 @@ body.recording #status { order: 2; }
     moveList = []; times = []; turnAt = Date.now(); badWall = null; asking = null;
     // animation clocks are keyed by move count, which repeats after an undo or a new game: start them over
     for(const k in animClock) delete animClock[k];
+    clearThreads(); threadKey = '';
     setToast(''); notice = ''; remoteLost = null;
     ratedDone = false; lastEloChange = null; rated = true; fair = true; custom = false;
     gameStart = Date.now();
@@ -3299,7 +3318,8 @@ body.recording #status { order: 2; }
     const lv = {...aiLevel, opts: {...aiLevel.opts, trail: pawnTrail(seat), ...noBook}};
     const eng = seat === mySeat ? (watch ? myEngine : 'ours') : oppEngine;
     // watching: a short pause between moves so they can be followed
-    const pace = p => watch ? Promise.all([p, new Promise(z => setTimeout(z, 600))]).then(([r]) => r) : p;
+    const beat = watch ? 900 : QScene.on && !still.matches ? 560 : 250;
+    const pace = p => { const t0 = Date.now(); return Promise.all([p.then(r => { aiSpent = Date.now() - t0; return r; }), new Promise(z => setTimeout(z, beat))]).then(([r]) => r); };
     const vsMove = id => loadVs(id).then(net => { const L = vsLevel(id, net); return requestAiMove(cloneState(state), {...L, opts: {...L.opts, trail: pawnTrail(seat), ...noBook}}, posHistory.slice()); });
     // our AIs only: another engine (quoridor.run, Sugiyama ...) keeps its own game and must play its own moves
     const bo = eng === 'ours' || eng.startsWith('vs:') ? bookOpen() : null;
@@ -3430,7 +3450,7 @@ body.recording #status { order: 2; }
     Setup.enter(() => { syncControls(); applyRotation(true); refreshLegalWalls(); refreshAll(); });
   }
   function startNew(){
-    if(remoteIn() && !remoteUp){ checkRemote().then(ok => ok ? startNew() : setSetupNote(REMOTE_OFF)); return; }
+    if(remoteIn() && !remoteUp){ checkRemote().then(ok => ok ? startNew() : isSetup() ? setSetupNote(REMOTE_OFF) : setToast(REMOTE_OFF)); return; }
     setSetupNote(''); Setup.leave(mode === 'local' ? startLocalGame : startAiGame);
   }
   // opening animation (CSS-driven; the class is dropped when it ends)
@@ -3443,7 +3463,7 @@ body.recording #status { order: 2; }
   // the clock of the first move starts once the camera has landed
   const landed = () => { if(QScene.on && !still.matches) turnAt = Date.now() + 1300; };
   function startAiGame(){
-    mode = 'ai';
+    mode = 'ai'; keepLast();
     mySeat = aiFirst ? 1 : 0;
     applyRotation(true);
     resetBoard();
@@ -3739,6 +3759,15 @@ body.recording #status { order: 2; }
     syncControls();
   };
   $('startBtn').onclick = startNew;
+  // the last choices come back on the next visit (Theseus once it answers)
+  const keepLast = () => { try { localStorage.setItem('qqq-q-last', JSON.stringify({foe: pickId(), level: aiLevelKey, first: aiFirst ? 1 : 0})); } catch {} };
+  function restoreLast(){
+    let q = null; try { q = JSON.parse(localStorage.getItem('qqq-q-last') || 'null'); } catch {} if(!q) return;
+    if(['easy', 'normal', 'hard', 'custom'].includes(q.level)) aiLevelKey = q.level; aiFirst = q.first === 1;
+    if(q.foe === 'ab' || q.foe === 'cnn' && CNN) ourModel = q.foe; else if(isLocalEngine(q.foe)) oppEngine = q.foe;
+    else if(q.foe === 'theseus' && window.TheseusRemote) TheseusRemote.ready().then(ok => { if(ok && isSetup() && oppEngine === 'ours' && bridgeEngines.some(e => e.id === 'theseus')){ remoteUp = true; choosePick('theseus'); } }).catch(() => {});
+    aiLevel = levelFor(aiLevelKey); QScene.foe({easy: 0.15, normal: 0.5, hard: 1}[aiLevelKey] ?? 0.7);
+  }
   // two players -> against the AI from this very position: the side to move stays the player's, the AI (hard)
   // takes the other; the moves so far are kept and the game is unrated
   $('aiTakeBtn').onclick = () => { if(mode === 'local' && !gameOver && !view){ askTake = true; refreshAll(); } };
@@ -3822,7 +3851,7 @@ body.recording #status { order: 2; }
     const sw = (label, small, get, set) => { const c = document.createElement('input'); c.type = 'checkbox'; c.setAttribute('role', 'switch'); c.onchange = () => { set(c.checked); paint(); }; marks.push(() => { c.checked = get(); }); row(label, small, c); };
     const seg = document.createElement('div'); seg.className = 'seg';
     for(const [v, t] of [['dark', '밤'], ['light', '낮'], ['auto', '자동']]){ const b = document.createElement('button'); b.type = 'button'; b.textContent = t; seg.append(b); marks.push(() => b.setAttribute('aria-pressed', theme() === v));
-      b.onclick = () => { try { localStorage.setItem('qqq-q-theme', v); } catch {} if(v === 'auto') delete root.dataset.theme; else root.dataset.theme = v; QScene.repaint(); refreshAll(); paint(); }; }
+      b.onclick = () => { try { localStorage.setItem('qqq-q-theme', v); } catch {} if(v === 'auto') delete root.dataset.theme; else root.dataset.theme = v; QScene.repaint(); refreshAll(); setTimeout(Tube.recolor, 30); paint(); }; }
     row('화면', '', seg);
     sw('입체 효과', '빛과 그림자로 판을 그려요. 화면이 느리면 끄세요', () => QScene.on, v => { QScene.enable(v); refreshAll(); });
     const pref = (k, v) => { PREF[k] = v ? 1 : 0; try { localStorage.setItem('qqq-q-prefs', JSON.stringify(PREF)); } catch {} document.body.classList.toggle('no-coord', !PREF.coord); refreshAll(); };
@@ -3846,6 +3875,7 @@ body.recording #status { order: 2; }
     QScene.mount({board: wrap, tint: () => ({p1: 'var(--p1)', p2: 'var(--p2)', bg: 'var(--bg)'}), lost: () => refreshAll()});
     QScene.demo(DEMO.concat(-1).map((_, i) => { const s = stateAfter(DEMO, i, 0).state; return {pawns: s.pawns.map(p => ({...p})), h: s.hWall.map(a => a.slice()), v: s.vWall.map(a => a.slice()), flip: true, colors: [0, 1], lead: 0.5 + i/DEMO.length*0.35, winner: winner(s)}; }), 22);
     QScene.foe(0.5);
+    QScene.onpawn = (seat, x, y, z) => { const g = pawnLayer?.children[seat]; if(g) g.style.transform = `translate(${QScene.lift(x, z)}px, ${QScene.lift(y, z)}px)`; };
     // a finished game: a tap on the tilted board lays it flat to study, another tilts it back
     wrap.addEventListener('click', e => { if(!QScene.on || !gameOver || view || e.target.closest('button') || performance.now() < endAt) return;   // not the very click that won the game
       endFlat = !endFlat; endAt = 1; sceneView(); });
@@ -3857,6 +3887,7 @@ body.recording #status { order: 2; }
     mountScene();
     if(document.readyState === 'loading') addEventListener('DOMContentLoaded', mountPrefs, {once: true}); else mountPrefs();
     applyRotation();
+    restoreLast();
     resetBoard();                                       // the page opens on the settings card (body.setup)
     syncControls();
     renderRecords();
