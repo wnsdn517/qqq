@@ -4,7 +4,9 @@
 //
 //   QScene.mount({board, tint})   board: the element the SVG fills; tint(): {p1, p2, bg} as css colours
 //   QScene.on                     true while the scene draws the board
-//   QScene.sync(game)             game = {pawns:[{r,c},{r,c}], h:[][], v:[][], flip, colors:[0|1,0|1], lead, winner}
+//   QScene.sync(game)             game = {pawns:[{r,c},{r,c}], h:[][], v:[][], flip, colors:[0|1,0|1], lead, winner,
+//                                         last: the wall just placed {r,c,o,color}, tiles: lit cells [{r,c,color,a,rim}]}
+//   QScene.show(walls)            previews as see-through walls; QScene.point(at): a ring of light from there
 //   QScene.view(name)             'lobby' (tilted, the demo plays by itself) | 'play' (straight above, matches the SVG) | 'end'
 //   QScene.demo(states, from)     the positions the lobby walks through from number `from` on, same shape as sync's game
 //   QScene.foe(level)             0..1: how bright the opponent's light burns in the lobby
@@ -27,7 +29,10 @@ uniform vec4 uW[${MAXW}];                        // wall rectangles x0 y0 x1 y1,
 uniform float uZ[${MAXW}];                       // wall tops
 uniform vec3 uL[2], uCol[2], uGoal[2], uKey;     // orbs, their light, goal line colours, direction to the lamp
 uniform float uI[2];
-uniform vec3 cTile, cGroove, cWall, cFloor, cLamp, cSky;
+uniform vec3 cTile, cGroove, cWall, cFloor, cLamp, cSky, uWaveC;
+uniform vec4 uMk, uHi[3], uGh[3], uGhC[3];       // outline of the last wall; lit tiles (x y strength rim); see-through walls and their colours (rgb, opacity)
+uniform vec3 uMkC, uHiC[3];
+uniform vec4 uWave;                              // a ring of light running out from a landing: x y radius strength
 out vec4 o;
 const float GD = 7., SLAB = 30.;
 
@@ -79,8 +84,8 @@ vec2 lamp(vec2 P){
     if (i >= uN) break;
     if (uZ[i] < 1.) continue;
     vec4 w = uW[i]; vec2 c = (w.xy + w.zw)*.5, h = (w.zw - w.xy)*.5, off = -uKey.xy/uKey.z*uZ[i], q = P - c;
-    float s = clamp(dot(q, off)/dot(off, off), 0., 1.), b = mix(1.2, 7., s);
-    sh *= smoothstep(-b, b, box2(q - s*off, h, 2.));
+    float s = clamp(h.x > h.y ? q.y/off.y : q.x/off.x, 0., 1.), b = mix(1.2, 6., s);   // how far down the wall the shadow's edge comes from: measured across it, so it runs along its whole length
+    sh *= mix(.25, 1., smoothstep(-b, b, box2(q - s*off, h, 2.)));
     ao *= 1. - .34*exp(-max(box2(q, h, 2.), 0.)/6.);
   }
   return vec2(sh, ao);
@@ -177,6 +182,29 @@ void main(){
     col = base*(amb*foot + cLamp*max(dot(N, uKey), 0.)*1.05*foot + (top > .5 ? thru*.75 : orbs(P, N, .1)*mix(1.4, 2.6, uDark) + thru*.3));
     col += base*rim*(cLamp*.3 + thru*.4);
   }
+  // where the last wall went in: a line of light on the floor around it, so the wall itself hides what is behind it
+  if (uMk.z > uMk.x && orb < 0 && (mat == 1 || mat == 2 || mat == 4)) {
+    float d = box2(P.xy - (uMk.xy + uMk.zw)*.5, (uMk.zw - uMk.xy)*.5 + 2.6, 4.);
+    col += uMkC*(smoothstep(1.5, .5, abs(d))*.9 + exp(-max(d, 0.)/9.)*.3)*(mat == 4 ? .8 : 1.);
+  }
+  if (mat == 1) for (int k = 0; k < 3; k++) if (uHi[k].z > 0. && max(abs(P.x - uHi[k].x), abs(P.y - uHi[k].y)) < 27.) {
+    vec2 id, g; float e = tileSd(P.xy, id, g);
+    col += uHiC[k]*uHi[k].z*(.42 + uHi[k].w*smoothstep(-4.5, -2.5, e)*1.6);
+  }
+  if (uWave.w > .001 && orb < 0 && mat != 6) {
+    float d = length(P.xy - uWave.xy), r = (d - uWave.z)/(9. + uWave.z*.07);
+    col += uWaveC*exp(-r*r)*uWave.w*(mat == 4 ? .25 : .6 + .4*N.z);
+  }
+  // previews: walls of coloured glass, hidden by whatever stands in front of them
+  for (int k = 0; k < 3; k++) {
+    if (uGhC[k].a < .01) continue;
+    vec3 a = (vec3(uGh[k].xy, -GD) - ro)*inv, b = (vec3(uGh[k].zw, 26.) - ro)*inv, lo = min(a, b), hi = max(a, b);
+    float t = max(max(lo.x, lo.y), lo.z), f = min(min(hi.x, hi.y), hi.z);
+    if (t >= f || t < 0. || t > T) continue;
+    vec3 Q = ro + rd*t; vec2 e = min(Q.xy - uGh[k].xy, uGh[k].zw - Q.xy); bool top = lo.z > lo.x && lo.z > lo.y;
+    float rim = smoothstep(2., .3, top ? min(e.x, e.y) : min(26. - Q.z, max(e.x, e.y)));
+    col = mix(col, uGhC[k].rgb*(top ? .95 : .55) + uGhC[k].rgb*rim*.7 + rim*.12, uGhC[k].a*(.72 + .28*rim));
+  }
   // the air around the orbs
   for (int k = 0; k < 2; k++) {
     vec3 D = uL[k] - ro; float t = clamp(dot(D, rd), 0., T + 12.), b = length(D - rd*t);
@@ -193,6 +221,8 @@ void main(){
   const orb = [0, 1].map(() => ({ x: 0, y: 0, z: 17, i: 0, fx: 0, fy: 0, tx: 0, ty: 0, t0: -1e9, dur: 1, ti: 1, hop: 0, set: false }));
   let cam = null, camFrom = null, camTo = null, camT = -1e9, camDur = 1;
   let colors = null, game = null, live = null, demo = [], demoAt = 0, demoFrom = 0, demoNext = 0, foe = .5, lobbySince = 0;
+  let ghosts = [], pointer = { x: 0, y: 0, sx: 0, sy: 0 };
+  let wave = null;                                      // {x, y, t0, dur, size, amp, c}
   let raf = 0, sample = 0, last = 0, scale = 1, slow = 0, seenFrames = 0, onLost = null;
 
   const now = () => performance.now();
@@ -216,7 +246,7 @@ void main(){
     gl.useProgram(prog);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const a = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-    U = new Proxy({}, { get: (t, k) => k in t ? t[k] : (t[k] = gl.getUniformLocation(prog, k)) });
+    U = new Proxy({}, { get: (t, k) => k in t ? t[k] : (t[k] = gl.getUniformLocation(prog, k)) });   // looked up once by name
     gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
   }
 
@@ -230,6 +260,7 @@ void main(){
     new ResizeObserver(() => { if (on) { place(name === 'play' && now() - camT > camDur); wake(); } }).observe(board);
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => repaint());
     document.addEventListener('visibilitychange', () => { if (!document.hidden && on) wake(); });
+    addEventListener('pointermove', e => { pointer.x = e.clientX/innerWidth*2 - 1; pointer.y = e.clientY/innerHeight*2 - 1; }, { passive: true });
     return on;
   }
   function start() {
@@ -266,7 +297,7 @@ void main(){
   function shot(which) {
     const W = innerWidth, H = innerHeight, r = board.getBoundingClientRect(), wide = W >= 900;   // offsetWidth below: the size without a running css animation
     if (which === 'play') { const S = board.offsetWidth/524; return { S, H: 1400, tilt: 0, roll: flip() ? Math.PI : 0, x: r.left + r.width/2, y: r.top + r.height/2 }; }
-    if (which === 'end') { const S = board.offsetWidth/524; return { S: S*.97, H: 1050, tilt: .74, roll: (flip() ? Math.PI : 0) + .16, x: r.left + r.width/2, y: r.top + r.height*.47 }; }
+    if (which === 'end') { const S = board.offsetWidth/524; return { S: S*(wide ? .88 : .95), H: 1050, tilt: .74, roll: (flip() ? Math.PI : 0) + .16, x: r.left + r.width*(wide ? .47 : .5), y: r.top + r.height*.47 }; }
     // the lobby: the free space beside (desktop) or above (phone) the settings
     const side = document.getElementById('lobbyFree')?.getBoundingClientRect(), fx = side && side.width ? side : { left: 0, top: 0, width: wide ? W - 440 : W, height: wide ? H : H*.42 };
     const S = wide ? Math.min(fx.width/600, H/640) : Math.min(fx.width/540, fx.height/330);
@@ -299,19 +330,25 @@ void main(){
       const k = r + ',' + c + o; keep.add(k);
       let w = walls.get(k);
       if (!w) { const x = -248 + c*STEP, y = -248 + r*STEP, L = 104; walls.set(k, w = { rect: o === 'H' ? [x, y + 48, x + L, y + 56] : [x + 48, y, x + 56, y + L], z: -8, from: -8, to: -8, t0: 0, dur: rise }); }
-      if (w.to !== 26) { w.from = w.z; w.to = 26; w.t0 = t; w.dur = still.matches ? 1 : rise; }
+      if (w.to !== 26) { w.from = w.z; w.to = 26; w.t0 = t; w.dur = still.matches ? 1 : rise; if (!calm) wave = { x: (w.rect[0] + w.rect[2])/2, y: (w.rect[1] + w.rect[3])/2, t0: t + rise*.45, dur: 750, size: 210, amp: .34, c: null }; }
     }
     for (const [k, w] of walls) if (!keep.has(k) && w.to === 26) { w.from = w.z; w.to = -8; w.t0 = t + (calm ? Math.random()*250 : 0); w.dur = still.matches ? 1 : rise*.8; }
     g.pawns.forEach((p, i) => {
       const q = orb[i], x = -248 + p.c*STEP + 24, y = -248 + p.r*STEP + 24;
       if (!q.set) { q.x = q.tx = x; q.y = q.ty = y; q.set = true; }
-      if (q.tx !== x || q.ty !== y) { q.fx = q.x; q.fy = q.y; q.tx = x; q.ty = y; q.t0 = t; q.dur = still.matches ? 1 : calm ? 900 : 380; q.hop = calm ? 26 : 13; }
+      if (q.tx !== x || q.ty !== y) { q.fx = q.x; q.fy = q.y; q.tx = x; q.ty = y; q.t0 = t; q.dur = still.matches ? 1 : calm ? 900 : 380; q.hop = calm ? 26 : 13; if (!calm) wave = { x, y, t0: t + 300, dur: 600, size: 120, amp: .5, c: g.colors[i] }; }
       // the side ahead burns brighter; at the end the winner floods the maze and the other light goes out
       const mine = i === 0 ? g.lead ?? .5 : 1 - (g.lead ?? .5);
       q.ti = g.winner === i ? 2.3 : g.winner === 1 - i ? .06 : .55 + .95*mine;
     });
     wake();
   }
+  const cell = v => -248 + v*STEP + 24, slot = w => { const x = -248 + w.c*STEP, y = -248 + w.r*STEP; return w.o === 'H' ? [x, y + 48, x + 104, y + 56] : [x + 48, y, x + 56, y + 104]; };
+  const AMBER = [.95, .52, .04], RED = [.86, .07, .04];
+  // a hint or another place to look at: a ring of light runs out from there
+  function point(at) { if (!on || still.matches) return; const w = at.o ? slot(at) : null; wave = { x: w ? (w[0] + w[2])/2 : cell(at.c), y: w ? (w[1] + w[3])/2 : cell(at.r), t0: now(), dur: 900, size: 150, amp: .7, c: AMBER }; wake(); }
+  // see-through walls: [{r, c, o, kind: 'stone' | 'hint' | 'bad' | 0 | 1 (a player's colour), a: opacity}]
+  function show(list) { const sig = JSON.stringify(list); if (sig === ghosts.sig) return; ghosts = list.slice(0, 3); ghosts.sig = sig; if (on && name === 'play') wake(); }
   function sync(g) { live = g; if (on && name !== 'lobby') { const f = camTo && Math.abs(Math.cos(camTo.roll) - (g.flip ? -1 : 1)) > 1; apply(g); if (f) { camDur = still.matches ? 1 : 450; place(false); } } }
 
   // ---------- drawing ----------
@@ -333,6 +370,9 @@ void main(){
       o.z = 17 + o.hop*Math.sin(Math.PI*q)*(q < 1 ? 1 : 0); if (q < 1) busy = true;
       const d = o.ti - o.i; if (Math.abs(d) > .004) { o.i += still.matches ? d : d*(1 - Math.exp(-dt/260)); busy = true; } else o.i = o.ti;
     }
+    const ease2 = 1 - Math.exp(-dt/420), lean = name === 'lobby' && !still.matches ? 1 : 0; pointer.sx += (pointer.x*lean - pointer.sx)*ease2; pointer.sy += (pointer.y*lean - pointer.sy)*ease2;
+    if (wave && (still.matches || t > wave.t0 + wave.dur)) wave = null;
+    if (wave) busy = true;
     if (name === 'lobby' && demo.length) {
       const idle = still.matches || t - lobbySince > 240000;   // after four minutes the lobby rests
       if (!game || !demo.includes(game) || (!idle && t > demoNext)) {
@@ -373,22 +413,33 @@ void main(){
   function draw(s) {
     const [jx, jy] = JIT[sample % SAMPLES], sway = name === 'lobby' && !still.matches ? Math.sin((last - lobbySince)/9000)*.22 : 0;
     const roll = cam.roll + sway*Math.min(1, Math.max(0, (last - camT - camDur*.4)/3000 || 1));
+    const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + pointer.sx*.13*face, lt = cam.tilt - pointer.sy*.07*face;   // full in the lobby, gone by the time the camera is overhead
     let n = 0; for (const w of walls.values()) { if (n === MAXW) break; buf.set(w.rect, n*4); tops[n++] = w.z; }
     gl.uniform2f(U.uRes, cv.width, cv.height); gl.uniform2f(U.uJit, jx, jy);
     gl.uniform2f(U.uC, cam.x*s, cam.y*s); gl.uniform1f(U.uF, cam.S*cam.H*s); gl.uniform1f(U.uH, cam.H);
-    gl.uniform2f(U.uTilt, Math.cos(cam.tilt), Math.sin(cam.tilt)); gl.uniform2f(U.uRoll, Math.cos(roll), Math.sin(roll));
+    gl.uniform2f(U.uTilt, Math.cos(lt), Math.sin(lt)); gl.uniform2f(U.uRoll, Math.cos(lr), Math.sin(lr));
     gl.uniform1i(U.uN, n); if (n) { gl.uniform4fv(U.uW, buf); gl.uniform1fv(U.uZ, tops); }
     const [a, b] = game ? game.colors : [0, 1], P = colors.p, C = [P[a], P[b]];
     gl.uniform3fv(U.uL, [orb[0].x, orb[0].y, orb[0].z, orb[1].x, orb[1].y, orb[1].z]);
     gl.uniform3fv(U.uCol, [...C[0], ...C[1]]); gl.uniform3fv(U.uGoal, [...C[0], ...C[1]]); gl.uniform1fv(U.uI, [orb[0].i, orb[1].i]);
     // the lamp hangs at the upper left of the screen, whichever way the board is turned
-    const kx = -.42, ky = -.52, c = Math.cos(roll), q = Math.sin(roll), l = Math.hypot(kx, ky, 1); gl.uniform3f(U.uKey, (kx*c - ky*q)/l, (kx*q + ky*c)/l, 1/l);
+    const kx = -.42, ky = -.52, c = Math.cos(lr), q = Math.sin(lr), l = Math.hypot(kx, ky, 1); gl.uniform3f(U.uKey, (kx*c - ky*q)/l, (kx*q + ky*c)/l, 1/l);
+    const wt = wave ? (last - wave.t0)/wave.dur : -1; if (wt > 0 && wt < 1) { gl.uniform4f(U.uWave, wave.x, wave.y, wave.size*out(wt), wave.amp*(1 - wt)*(1 - wt)); gl.uniform3fv(U.uWaveC, wave.c === null ? [.95, .84, .64] : Array.isArray(wave.c) ? wave.c : P[wave.c]); } else gl.uniform4f(U.uWave, 0, 0, 0, 0);
+    // the marks belong to the game: not in the lobby, and not while the camera leans over a finished one
+    const G = name === 'play' && live ? live : {}, L = G.last, hi = new Float32Array(12), hc = new Float32Array(9), gh = new Float32Array(12), gc = new Float32Array(12);
+    gl.uniform4fv(U.uMk, L ? slot(L) : [0, 0, 0, 0]); if (L) gl.uniform3fv(U.uMkC, P[L.color]);
+    (G.tiles || []).slice(0, 3).forEach((q, i) => { hi.set([cell(q.c), cell(q.r), q.a, q.rim || 0], i*4); hc.set(q.color === 'hint' ? AMBER : P[q.color], i*3); });
+    if (name === 'play') ghosts.forEach((q, i) => { gh.set(slot(q), i*4); gc.set([...(q.kind === 'hint' ? AMBER : q.kind === 'bad' ? RED : q.kind === 'stone' ? hex(THEME[colors.dark ? 'dark' : 'light'].cWall) : P[q.kind]), q.a], i*4); });
+    gl.uniform4fv(U.uHi, hi); gl.uniform3fv(U.uHiC, hc); gl.uniform4fv(U.uGh, gh); gl.uniform4fv(U.uGhC, gc);
     if (sample) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 1/(sample + 1)); } else gl.disable(gl.BLEND);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   window.QScene = {
-    mount, sync, view, enable, repaint, get on() { return on; }, get wanted() { return wanted; }, get at() { return name; },
+    mount, sync, view, enable, repaint, show, point,
+    // the picture around a screen point, w x h css pixels of it, into a 2d canvas (the touch magnifier)
+    peek(to, x, y, w, h) { if (!on) return; const s = cv.width/innerWidth, c = to.getContext('2d'); c.fillStyle = '#0a0d14'; c.fillRect(0, 0, to.width, to.height); c.drawImage(cv, (x - w/2)*s, (y - h/2)*s, w*s, h*s, 0, 0, to.width, to.height); },
+    get on() { return on; }, get wanted() { return wanted; }, get at() { return name; },
     demo(list, from = 0) { demo = list; demoFrom = demoAt = from; if (on && name === 'lobby') wake(); },
     get info() { return { cam, scale, px: cv && [cv.width, cv.height], frames: seenFrames }; },
     foe(v) { foe = v; if (name === 'lobby' && game) { orb[1].ti = 1.02*(.6 + .9*v); wake(); } },

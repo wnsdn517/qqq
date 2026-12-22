@@ -95,7 +95,7 @@
   // Tiny synthesized cues (no audio files): a soft wooden tap per move, a short
   // chord for the result. Off switch in the header, remembered per device.
   const Sound = (() => {
-    let ac = null, on = true;
+    let ac = null, on = true, voices = null;
     try { on = localStorage.getItem('qqq-sound') !== '0'; } catch {}
     const ctx = () => {
       if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ac = new A(); }
@@ -146,6 +146,8 @@
       if (!on || document.hidden) return;
       const a = ctx(); if (!a) return;
       const t = a.currentTime + 0.005, r = 0.94 + Math.random() * 0.12;
+      // a page can bring its own sounds: voices[kind](context, start time, where to connect)
+      if (voices && voices[kind]) { voices[kind](a, t, chain(a)); if (kind === 'win') buzz([20, 40, 20]); return; }
       if (kind === 'move') {          // a piece set down on a wooden board: dull knock + short click
         tone(a, t, 210 * r, 0.11, 0.3, 'sine', 120 * r);
         puff(a, t, 0.05, 0.24, 1700 * r, 1.2);
@@ -177,16 +179,19 @@
       get on() { return on; },
       set(v) { on = v; try { localStorage.setItem('qqq-sound', v ? '1' : '0'); } catch {} },
       play,
+      set voices(v) { voices = v; },
     };
   })();
 
-  // a new row in the move list = a move was played (re-renders keep the count, undo lowers it)
+  // one more move in the move list = a move was played (re-renders keep the count, undo lowers it); lists with both
+  // sides on one line grow a row only every second move, so the moves are counted, not the rows
   function hookMoves() {
     const list = document.querySelector('.moves-list');
     if (!list) return;
-    let n = list.children.length;
+    const count = () => list.querySelectorAll('button[data-n]').length || list.children.length;
+    let n = count();
     new MutationObserver(() => {
-      const m = list.children.length;
+      const m = count();
       if (m === n + 1 && !document.body.classList.contains('setup')) {
         Sound.play('move');
       }

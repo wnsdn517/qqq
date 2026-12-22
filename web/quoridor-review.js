@@ -4,11 +4,12 @@
 //   QuoridorReview.text(game)       the record as compact text, for the copy button
 //   game = { names: [1P, 2P], colors: [css, css], winner: 0 | 1 | null, first, count, url, done: 0..1 (how much is judged),
 //            pos: [state before move 0, ..., after the last], moves: [{ type, pos | r, c, o }], label: [text of each move], code: ['e2', 'e3h'],
+//            time: [total thinking time of the first mover, of the second] as text, or undefined,
 //            curve: [1P win chance or null per position], swing: [{ before, after } of the mover, or null], best: [move or null], bestLabel: [text], flip }
 (function () {
   const T = s => (window.I18n && I18n.t ? I18n.t(s) : s);
   const pct = q => Math.round(100 * q), whose = n => (n === '나' ? '내' : n);
-  // moves that lost 8 points or more where the judge would have played something else (25: a big mistake)
+  // moves that lost 8 points or more against the judge's better move (25: a big mistake)
   const mistakes = g => g.swing.map((s, i) => ({ i, by: g.pos[i].turn, ...s, loss: s ? s.before - s.after : 0 })).filter(m => m.loss >= .08 && g.best[m.i] && g.bestLabel[m.i] !== g.label[m.i]);
   const moments = g => mistakes(g).sort((a, b) => b.loss - a.loss).slice(0, 3).sort((a, b) => a.i - b.i);
   // one sentence: who led, how far, and when it turned
@@ -30,7 +31,7 @@
   function text(g) {
     const turns = [], rows = []; for (let i = 0; i < g.code.length; i += 2) turns.push(`${i / 2 + 1}. ${g.code[i]}${g.code[i + 1] ? ' ' + g.code[i + 1] : ''}`);
     for (let i = 0; i < turns.length; i += 5) rows.push(turns.slice(i, i + 5).join('  '));
-    return [[T('쿼리도'), `${g.names[g.first]} vs ${g.names[1 - g.first]}`, ...(g.winner === null ? [] : [T(`${g.names[g.winner]} 승리`)]), T(`${g.count}수`)].join(' · '), ...(g.done === 1 ? [story(g)] : []), '', ...rows, '', g.url].join('\n');
+    return [[T('쿼리도'), `${g.names[g.first]} vs ${g.names[1 - g.first]}`, ...(g.winner === null ? [] : [T(`${g.names[g.winner]} 승리`)]), T(`${g.count}수`)].join(' · '), ...(g.time ? [T('생각 시간') + ' · ' + [0, 1].map(k => `${g.names[k ? 1 - g.first : g.first]} ${T(g.time[k])}`).join(' · ')] : []), ...(g.done === 1 ? [story(g)] : []), '', ...rows, '', g.url].join('\n');
   }
 
   const NS = 'http://www.w3.org/2000/svg';

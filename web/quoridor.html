@@ -189,7 +189,7 @@ body.recording #status { order: 2; }
         <div class="prep-page" id="prepMain">
           <div class="field" id="engineRow"><div class="field-h"><span class="lbl">상대</span></div>
             <div class="foes" id="foes" role="radiogroup" aria-label="상대 AI"></div>
-            <p class="foe-line" id="foeLine"></p></div>
+            <div class="foe-info" id="foeInfo"></div></div>
           <div class="field" id="levelRow"><div class="field-h"><span class="lbl">난이도</span><small id="levelHint"></small></div>
             <div class="seg" id="levelSeg"><button type="button" data-v="easy">쉬움</button><button type="button" data-v="normal">보통</button><button type="button" data-v="hard">강함</button><button type="button" data-v="custom" hidden>직접</button></div></div>
           <div class="field" id="colorRow"><div class="field-h"><span class="lbl">선공</span></div>
@@ -224,7 +224,21 @@ body.recording #status { order: 2; }
     <div id="onlineSlot"></div>
     <section class="panel moves" aria-label="수 기록">
       <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span><button type="button" class="moves-copy" id="copyMoves" disabled title="기보 복사" aria-label="기보 복사"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg></button></div>
+      <div class="moves-sum" id="moveSum" hidden><span></span><b></b><b></b></div>
       <ol class="moves-list" id="moveList"></ol>
+    </section>
+    <section class="panel viewer" id="viewer" aria-label="기록 보기" hidden>
+      <div class="vw-now"><b id="vwMove"></b><span class="vw-mark" id="vwMark"></span><span class="vw-n" id="vwN"></span><button type="button" class="vw-x" id="vwX"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
+      <input type="range" class="vw-range" id="vwRange" min="0" aria-label="수 위치">
+      <div class="vw-keys" id="vwKeys">
+        <button type="button" data-k="first" aria-label="처음" title="처음 (Home)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 6v12M18 6.5 10.5 12l7.5 5.5z"/></svg></button>
+        <button type="button" data-k="prev" aria-label="이전 수" title="이전 수 (←)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5.5 8.5 12l6.5 6.5"/></svg></button>
+        <button type="button" data-k="play" class="play" aria-label="재생"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="go" d="M8.5 5.5v13L19 12z"/><path class="stop" d="M8.5 6v12M15.5 6v12"/></svg></button>
+        <button type="button" data-k="next" aria-label="다음 수" title="다음 수 (→)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5.5 15.5 12 9 18.5"/></svg></button>
+        <button type="button" data-k="last" aria-label="마지막" title="마지막 (End)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 6v12M6 6.5l7.5 5.5L6 17.5z"/></svg></button>
+      </div>
+      <div class="vw-acts" id="vwActs"><button type="button" class="btn" id="vwReview">돌아보기</button><button type="button" class="btn" id="vwGo">여기서 이어 두기</button></div>
+      <div class="vw-acts" id="vwPick" hidden><button type="button" class="btn" id="vwAi">AI와 두기</button><button type="button" class="btn" id="vwTwo">둘이서 두기</button></div>
     </section>
     <section class="panel records" aria-label="이 게임의 기록">
       <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
@@ -234,6 +248,7 @@ body.recording #status { order: 2; }
 </div>
 
 <script src="../quoridor-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
 <script src="../online.js"></script>
 <script src="../theseus-remote.js"></script>
 <script src="../quoridor-review.js"></script>
@@ -1705,13 +1720,21 @@ body.recording #status { order: 2; }
   let ourModel = CNN ? 'cnn' : 'ab';
   // the opponents in the picker (bridge engines only when the bridge on this PC has them)
   // our two AIs: Ariadne (the self-play net, finds the way through the maze) and Teichos (alpha-beta; Greek for city wall)
-  const MODELS = {cnn: window.QNET_CUR ? ['Ariadne · gen ' + window.QNET_CUR, '이전 세대 모델 (로컬) · ' + (n => n ? `${n.c}×${n.b}, 입력 ${n.cin}면` : '')((window.QNETS || []).find(n => n.id === window.QNET_CUR)), 'Α', '#a0525a'] : ['Ariadne', '스스로 두며 배운 AI예요. 빠른 길을 잘 찾아요', 'Α', '#d9534f'], ab: ['Teichos', '수를 하나하나 따져 보는 AI예요. 벽 계산이 꼼꼼해요', 'Τ', '#4a78d0'],
-    sugi: ['스기야마', 'AlphaZero식 신경망 · 이 PC에서만', 'S', '#7d5bbf'], titanium: ['Titanium', '공개된 빠른 엔진이에요. 짧은 시간에 깊이 읽어요', 'Ti', '#5f6b7a'],
-    sigma: ['SigmaQuoridor', '공개된 신경망 AI예요. 처음 한 번 24MB를 받아요', 'Σ', '#2f9e8f'], qrun: ['쿼리도 런', 'quoridor.run 서버 AI · 처음부터 둔 판만, 수를 서버로 보내요', 'Q', '#c8862a'],
+  const MODELS = {cnn: window.QNET_CUR ? ['Ariadne · gen ' + window.QNET_CUR, '이전 세대 모델 (로컬) · ' + (n => n ? `${n.c}×${n.b}, 입력 ${n.cin}면` : '')((window.QNETS || []).find(n => n.id === window.QNET_CUR)), 'Α', '#a0525a'] : ['Ariadne', '', 'Α', '#d9534f'], ab: ['Teichos', '', 'Τ', '#4a78d0'],
+    sugi: ['스기야마', 'AlphaZero식 신경망 · 이 PC에서만', 'S', '#7d5bbf'], titanium: ['Titanium', '', 'Ti', '#5f6b7a'],
+    sigma: ['SigmaQuoridor', '', 'Σ', '#2f9e8f'], qrun: ['쿼리도 런', 'quoridor.run 서버 AI · 처음부터 둔 판만, 수를 서버로 보내요', 'Q', '#c8862a'],
     theseus: ['Theseus a9', '우리 AI · 트랜스포머 신경망 + PUCT 탐색 (a9) · 이 PC에서만', 'Θ', '#2a8f5a'],
     apex: ['Apex', 'quoridor-ai.com · 트랜스포머 AI · 수를 서버로 보내요', 'Ap', '#8a3fd1'],
     ishtar: ['Ishtar', 'quoridor-ai.com · 수를 서버로 보내요', 'Is', '#c0407a'],
     ka: ['Ka', 'quoridor-ai.com · 수를 서버로 보내요', 'Ka', '#3f7fd1']};
+  // strength out of five, what each is good at and what beats it: from about 1,000 recorded games between them
+  const TRAITS = {
+    cnn: [4, '먼저 둘 때, 길게 끄는 싸움', '나중에 둘 때. 내가 먼저 두면 해볼 만해요'],
+    ab: [2, '코앞의 벽 싸움', '멀리 내다보기. 처음 상대로 좋아요'],
+    theseus: [5, '초반부터 끝까지 고르게 세요', '가끔 급하지 않은 벽을 놓아요'],
+    titanium: [3, '벽을 헛되이 쓰지 않아요', '판 전체를 크게 보는 싸움'],
+    sigma: [4, '길어질수록 강해져요', '초반. 짧게 끝내면 이길 수 있어요'],
+  };
   // 기록: results by model. Our own two are named in new records (saveRecord); older ones do not say which AI it was and are left out
   Records.models = {
     levels: {easy: '쉬움', normal: '보통', hard: '강함', custom: '직접'}, list: ['ariadne', 'teichos', 'theseus', 'titanium', 'sigma'],
@@ -1799,7 +1822,8 @@ body.recording #status { order: 2; }
   let posHistory = [];        // AI.positionKey() of every position before the current one
   let lastMove = null;        // {seat, mv, from}
   let moveList = [];          // [seat, mv] in order; the plain move codes come from codes()
-  let evals = [];             // evals[i] = {best, conc}: the search on the position before move i
+  let evals = [];             // evals[i] = {best}: the AI's search on the position before move i (the hint uses it)
+  let times = [], turnAt = 0; // milliseconds spent on each move (null: not known, e.g. moves synced from a room), and when this turn began
   let hintMove = null;        // {mv, at}: suggested move shown on the board
   let badWall = null;         // {r,c,o,key}: rejected wall tap, flashed red
   let toast = '', toastTimer = 0;   // short message in the status line
@@ -1894,33 +1918,26 @@ body.recording #status { order: 2; }
   const COLS = 'abcdefghi';
   function moveText(mv){
     // Coordinates as seen from the first player's side (a1 = their start corner).
-    return mv.type === 'step' ? `${COLS[8-mv.pos.c]}${mv.pos.r+1}` : `벽 ${COLS[7-mv.c]}${mv.r+1} ${mv.o==='H'?'가로':'세로'}`;
+    return mv.type === 'step' ? `${COLS[8-mv.pos.c]}${mv.pos.r+1}` : `${COLS[7-mv.c]}${mv.r+1}${mv.o==='H'?'h':'v'}`;
   }
 
   // ---------- chess-style marks ----------
-  // Good marks come from the search before the move (was it clearly the best?), bad marks from how much of the mover's
-  // win chance went with it in the outlook (swingAt), where one judge gave both numbers.
+  // A mark compares two positions of the same kind: after the move played and after the move the judge would have played
+  // (its second choice where the best one was played), the same side to move and the same playouts. Checked against
+  // Apex's numbers on its recorded games (_scratch/outlook/marks.mjs, weak.mjs).
+  const MARKS = {'!!': '묘수', '!': '좋은 수', '?!': '아쉬운 수', '?': '실수', '??': '큰 실수'};
   const sameMove = (a, b) => a && b && a.type===b.type && (a.type==='step'
     ? a.pos.r===b.pos.r && a.pos.c===b.pos.c : a.r===b.r && a.c===b.c && a.o===b.o);
-  // how clearly the search preferred its best move: its share of all visits and its lead over the runner-up
-  function concOf(info){
-    const v = info && info.visits; if(!v || v.length < 2) return null;
-    const tot = v.reduce((a, x) => a + x[1], 0); if(!tot) return null;
-    const n = v.map(x => x[1]).sort((a, b) => b - a);
-    return {top: n[0] / tot, gap: (n[0] - n[1]) / tot};
-  }
-  function noteBest(at, best, conc){ evals[at] = {best, conc: conc || null}; renderMoves(); }
+  function noteBest(at, best){ evals[at] = {best}; }
   function nagOf(i, mv){
-    const d = swingAt(i); if(!d || !mv) return '';
-    const e = !view || view.replay === null ? evals[i] : null, by = d.after - d.before;
-    if(e && sameMove(e.best, mv)){
-      // The engine's own choice is never marked as a mistake. A good mark is for a move the search clearly preferred
-      // (conc), not in the first moves, where nearly every book move is "the" move, and not in a decided game.
-      const c = e.conc;
-      if(!c || i < 10 || d.before <= 0.15 || d.before >= 0.85 || by <= -0.05) return '';
-      return c.top >= 0.75 && c.gap >= 0.6 ? '!!' : c.top >= 0.55 && c.gap >= 0.35 ? '!' : '';
+    const d = swingAt(i); if(!d || !d.firm || !mv) return '';
+    if(d.best){
+      // good: the only move that holds, and one that a first glance (a few playouts) does not find; a plain step along the way never is
+      if(i < 6 || d.before >= 0.93 || d.margin < 0.1) return '';
+      return !d.seen ? (d.margin >= 0.15 ? '!!' : '!') : mv.type === 'wall' && d.margin >= 0.15 ? '!' : '';
     }
-    return by <= -0.25 ? '??' : by <= -0.14 ? '?' : by <= -0.08 ? '?!' : '';
+    const by = d.before - d.after;
+    return by >= 0.25 ? '??' : by >= 0.14 ? '?' : by >= 0.08 ? '?!' : '';
   }
   // Ask the engine for the best move here (feeds the marks and the hint).
   function analyze(){
@@ -1929,7 +1946,7 @@ body.recording #status { order: 2; }
     // same evaluation as the AI levels, so a mark agrees with how the AI itself plays
     requestAiMove(cloneState(state), {time: 450, depth: 30, opts: SEARCH}, posHistory.slice(), () => at!==posHistory.length).then(({mv, info}) => {
       if(at!==posHistory.length || !info) return;
-      noteBest(at, mv, concOf(info));
+      noteBest(at, mv);
     });
   }
 
@@ -2102,7 +2119,7 @@ body.recording #status { order: 2; }
   const crossing = i => OFF + i*STEP + CELL + GAP/2;           // centre of groove crossing i
   // Touch: while a finger is down, a bubble above it names what lifting it will do, and the target is outlined.
   let tip = null, tipShape = null, tipRing = null, loupe = null, lsvg = null;
-  function tipHide(){ if(loupe) loupe.style.opacity = '0'; if(tip) tip.style.opacity = '0'; if(tipShape) tipShape.setAttribute('opacity', '0'); if(tipRing) tipRing.setAttribute('opacity', '0'); }
+  function tipHide(){ if(loupe) loupe.style.opacity = '0'; if(tip) tip.style.opacity = '0'; if(tipShape) tipShape.setAttribute('opacity', '0'); if(tipRing) tipRing.setAttribute('opacity', '0'); if(aimWall){ aimWall = null; sceneGhosts(); } }
   function tipShow(e){
     if(e.pointerType==='mouse' || !touching || view || gameOver || asking || isSetup() || (mode==='ai' && watch)) return tipHide();
     const wrap = svg.parentElement;
@@ -2120,7 +2137,8 @@ body.recording #status { order: 2; }
     if(charged && !t.moving && t.kind==='wall') txt += ' · 떼면 설치';
     const R = t.kind==='cell' ? {x:cellX(t.c), y:cellY(t.r), width:CELL, height:CELL} : ghostRectFor(t.r, t.c, t.o);
     for(const k in R) tipShape.setAttribute(k, R[k]);
-    tipShape.setAttribute('stroke', ok ? '#ffe08a' : '#ff5d7a'); tipShape.setAttribute('opacity', '0.95');
+    tipShape.setAttribute('stroke', ok ? '#ffe08a' : '#ff5d7a'); tipShape.setAttribute('opacity', QScene.on && t.kind === 'wall' ? '0' : '0.95');
+    aimWall = t.kind === 'wall' ? {r: t.r, c: t.c, o: t.o, ok} : null; sceneGhosts();
     // a wall that can go there: the green charge ring runs over the yellow outline
     const ring = ok && t.kind==='wall' && !t.moving;
     for(const k in R) tipRing.setAttribute(k, R[k]);
@@ -2135,7 +2153,7 @@ body.recording #status { order: 2; }
     const above = farSide ? fy < wr.height - 130 ? false : true : fy > 130, ly = above ? fy - 100 : fy + 40;
     tip.style.left = px + 'px'; tip.style.top = (above ? ly - 34 : ly + 82) + 'px';
     tip.style.opacity = '1';
-    if(!loupe){ loupe = document.createElement('div'); loupe.className = 'loupe'; loupe.appendChild(lsvg = svgEl('svg', {})); wrap.appendChild(loupe); }
+    if(!loupe){ loupe = document.createElement('div'); loupe.className = 'loupe'; const cv = document.createElement('canvas'); cv.width = cv.height = 152; loupe.append(cv, lsvg = svgEl('svg', {})); wrap.appendChild(loupe); }
     loupe.style.left = px + 'px'; loupe.style.top = ly + 'px'; loupe.style.opacity = '1';
     // half-width of the area shown, in board units: 0.75x the board's own scale, so the loupe shows a wider
     // patch around the finger (zoomed out), not a magnified one
@@ -2144,6 +2162,8 @@ body.recording #status { order: 2; }
     lsvg.style.transform = svg.classList.contains('rotated') ? 'rotate(180deg)' : '';
     lsvg.textContent = '';
     for(const ch of svg.children) lsvg.appendChild(ch.cloneNode(true));
+    // the stone and the walls come from the scene (drawn one frame later, with the wall under the finger in it)
+    const side = 2*Z*wr.width/524, lens = loupe.firstChild; if(QScene.on) requestAnimationFrame(() => QScene.peek(lens, e.clientX, e.clientY, side, side));
   }
   // the magnifier and label show only while the finger is held (0.2s) or sliding; a quick tap just aims
   let touching = false, holdOn = false, holdTimer = 0, holdX = 0, holdY = 0, lastEv = null;
@@ -2233,10 +2253,11 @@ body.recording #status { order: 2; }
     const cell = t && t.kind==='cell' && legalPawnMoves(state, mySeat).some(d => d.r===t.r && d.c===t.c);
     svg.style.cursor = wall || cell ? 'pointer' : '';
     if(!hoverGhost) return;
-    if(wall){ const R = ghostRectFor(wall.r, wall.c, wall.o); for(const k in R) hoverGhost.setAttribute(k, R[k]); hoverGhost.setAttribute('opacity', '0.5'); }
+    if(wall){ const R = ghostRectFor(wall.r, wall.c, wall.o); for(const k in R) hoverGhost.setAttribute(k, R[k]); hoverGhost.setAttribute('opacity', QScene.on ? '0' : '0.5'); }
     else hoverGhost.setAttribute('opacity', '0');
+    hoverWall = wall ? {r: wall.r, c: wall.c, o: wall.o} : null; sceneGhosts();
   });
-  svg.addEventListener('pointerleave', () => { if(hoverGhost) hoverGhost.setAttribute('opacity', '0'); svg.style.cursor = ''; });
+  svg.addEventListener('pointerleave', () => { if(hoverGhost) hoverGhost.setAttribute('opacity', '0'); hoverWall = null; sceneGhosts(); svg.style.cursor = ''; });
   // Browsers drop the click when a finger slid more than a few px, so a touch acts on lift instead
   let suppressClick = false;
   svg.addEventListener('pointerup', (e) => {
@@ -2367,7 +2388,26 @@ body.recording #status { order: 2; }
     if(!QScene.on) return;
     const c = homeSeat() === 0 ? [0, 1] : [1, 0];
     QScene.sync({pawns: state.pawns.map(p => ({r: p.r, c: p.c})), h: state.hWall.map(a => a.slice()), v: state.vWall.map(a => a.slice()),
-      flip: svg.classList.contains('rotated'), colors: c, lead: PREF.outlook ? outNow : 0.5, winner: winner(state)});
+      flip: svg.classList.contains('rotated'), colors: c, lead: PREF.outlook ? outNow : 0.5, winner: winner(state), ...sceneMarks(c)});
+  }
+  // what the scene lights up: the wall just placed, the tiles of the last step, a step aimed at or hinted
+  function sceneMarks(c){
+    const m = lastMove && lastMove.mv, tiles = [];
+    if(m && m.type === 'step') tiles.push({...m.pos, color: c[lastMove.seat], a: view ? 0.32 : 0.12, rim: view ? 1 : 0}, {r: lastMove.from.r, c: lastMove.from.c, color: c[lastMove.seat], a: 0.07, rim: view ? 1.6 : 0.5});
+    const hint = hintNow(), aim = pendingMove && isMyTurn() ? {...pendingMove, color: c[mySeat], a: 0.16, rim: 2} : hint && hint.type === 'step' ? {...hint.pos, color: 'hint', a: 0.4, rim: 1.4} : null;
+    if(aim) tiles.unshift(aim);
+    return {tiles, last: m && m.type === 'wall' ? {r: m.r, c: m.c, o: m.o, color: c[lastMove.seat]} : null};
+  }
+  const hintNow = () => hintMove && hintMove.at === moveList.length && !view && isMyTurn() ? hintMove.mv : null;
+  // previews as see-through walls: under the mouse, under the finger, waiting for 설치, hinted, refused
+  let hoverWall = null, aimWall = null;
+  function sceneGhosts(){
+    if(!QScene.on) return;
+    const list = [], add = (w, kind, a) => { if(w) list.push({r: w.r, c: w.c, o: w.o, kind, a}); }, me = seatColor(mySeat) === 'var(--p1)' ? 0 : 1, h = hintNow();
+    if(badWall && performance.now() - badWall.key < 520) add(badWall, 'bad', 0.85);
+    if(aimWall) add(aimWall, aimWall.ok ? me : 'bad', 0.7); else if(pendingWall && !view && !gameOver && !isSetup()) add(pendingWall, pendingWall.bad ? 'bad' : me, 0.85); else add(hoverWall, me, 0.42);
+    if(h && h.type === 'wall') add(h, 'hint', 0.85);
+    QScene.show(list);
   }
   // settings: the tilted maze; a finished game: the camera leans back over the last position (a tap flattens it again)
   function sceneView(){
@@ -2381,8 +2421,8 @@ body.recording #status { order: 2; }
   function render(){
     layer.innerHTML = '';
     const lit = QScene.on;
-    if(lit) sceneSync();
-    let gainArgs = null;
+    if(lit){ hoverWall = null; sceneSync(); sceneGhosts(); }
+    let gainArgs = null; const marks = [];
     hoverGhost = null;
     const boardSize = BOARD*CELL + (BOARD-1)*GAP;
     const interactive = isMyTurn();
@@ -2422,7 +2462,8 @@ body.recording #status { order: 2; }
       for(let r=0;r<BOARD;r++){ const x = cellX(cl), y = cellY(r); label(String(r+1), rot ? x+CELL-5 : x+5, rot ? y+CELL-5 : y+5, 'start', 'hanging'); }
     }
 
-    if(lastMove && lastMove.mv.type==='step'){
+    if(lit && lastMove && lastMove.mv.type==='step'){ const la = animAge('land', animKey()), [tx,ty] = cellCenter(lastMove.mv.pos.r, lastMove.mv.pos.c); if(la < 900) puff(tx, ty, 6, CELL*0.5, seatColor(lastMove.seat), 300 - la); }
+    if(!lit && lastMove && lastMove.mv.type==='step'){
       const [fx,fy] = cellCenter(lastMove.from.r, lastMove.from.c);
       layer.appendChild(animate(svgEl('circle', {cx:fx, cy:fy, r:CELL*0.12, fill:seatColor(lastMove.seat), opacity:0.3}), 'trail', animAge('trail', animKey()), 400));
       const [tx,ty] = cellCenter(lastMove.mv.pos.r, lastMove.mv.pos.c);
@@ -2439,7 +2480,7 @@ body.recording #status { order: 2; }
         const isLast = lastMove && lastMove.mv.type==='wall' && lastMove.mv.r===r && lastMove.mv.c===c && lastMove.mv.o===o;
         const rect = ghostRectFor(r,c,o);
         const age = isLast ? animAge('wall', animKey()) : 1e9;
-        if(isLast) layer.appendChild(animate(svgEl('rect', {x:rect.x-3, y:rect.y-3, width:rect.width+6, height:rect.height+6, rx:5,
+        if(isLast && !lit) layer.appendChild(animate(svgEl('rect', {x:rect.x-3, y:rect.y-3, width:rect.width+6, height:rect.height+6, rx:5,
           fill:'none', stroke:seatColor(lastMove.seat), 'stroke-width':2, opacity:0.8}), 'wall-flash', age, 900));
         // A plain offset shape as the shadow: SVG blur filters made phones
         // repaint every wall each frame while anything on the board animated.
@@ -2457,6 +2498,12 @@ body.recording #status { order: 2; }
     }
 
     if(gainArgs) wallGainLabel(...gainArgs);
+    { const i = (view ? view.n : moveList.length) - 1, nag = lastMove && i >= 0 && PREF.outlook ? nagOf(i, lastMove.mv) : '';
+      if(nag){
+        const m = lastMove.mv, [mx, my] = m.type === 'step' ? cellCenter(m.pos.r, m.pos.c) : cornerCenter(m.r, m.c), k = svg.classList.contains('rotated') ? -1 : 1, x = mx + k*17, y = my - k*17;
+        const g = svgEl('g', {transform: `translate(${x} ${y})` + (k < 0 ? ' rotate(180)' : ''), 'pointer-events': 'none'}), b = animate(svgEl('g', {class: 'mark ' + (nag[0] === '!' ? 'good' : nag === '?!' ? 'odd' : 'bad')}), 'mark-in', animAge('mark', animKey() + nag), 500);
+        b.appendChild(svgEl('circle', {r: 11})); const t = svgEl('text', {'text-anchor': 'middle', 'dominant-baseline': 'central', y: 0.5}); t.textContent = nag; b.appendChild(t); g.appendChild(b); marks.push(g);
+      } }
     if(interactive){
       const dotAge = animAge('dots', animKey());
       legalPawnMoves(state, mySeat).forEach((d, i) => {
@@ -2467,8 +2514,8 @@ body.recording #status { order: 2; }
         layer.appendChild(dot);
       });
       // Looping animations take their phase from the clock, so a redraw continues them instead of restarting.
-      if(pendingMove && !view && !gameOver && !isSetup() && !(mode==='ai' && watch)){ const g = svgEl('rect', {x:cellX(pendingMove.c)+2, y:cellY(pendingMove.r)+2, width:CELL-4, height:CELL-4, rx:6, fill:'none', 'stroke-width':3.5, class:'wall-ghost pending'}); g.style.stroke = seatColor(mySeat); g.style.animationDelay = `-${Math.round(performance.now() % 2000)}ms`; layer.appendChild(g); }
-      if(hintMove && hintMove.at===moveList.length){
+      if(!lit && pendingMove && !view && !gameOver && !isSetup() && !(mode==='ai' && watch)){ const g = svgEl('rect', {x:cellX(pendingMove.c)+2, y:cellY(pendingMove.r)+2, width:CELL-4, height:CELL-4, rx:6, fill:'none', 'stroke-width':3.5, class:'wall-ghost pending'}); g.style.stroke = seatColor(mySeat); g.style.animationDelay = `-${Math.round(performance.now() % 2000)}ms`; layer.appendChild(g); }
+      if(!lit && hintMove && hintMove.at===moveList.length){
         const m = hintMove.mv, el = m.type==='step'
           ? svgEl('circle', {cx: cellCenter(m.pos.r, m.pos.c)[0], cy: cellCenter(m.pos.r, m.pos.c)[1], r: CELL*0.3, class:'hint-mark', 'fill-opacity': .55})
           : svgEl('rect', {...ghostRectFor(m.r, m.c, m.o), rx:3, class:'hint-mark'});
@@ -2483,7 +2530,7 @@ body.recording #status { order: 2; }
 
     // a previewed wall shows on the opponent's turn too (it is only placed on mine)
     pendingGhostEl = null; pendingLabelEl = null;
-    if(pendingWall && !view && !gameOver && !isSetup()){ const g = svgEl('rect', {...ghostRectFor(pendingWall.r, pendingWall.c, pendingWall.o), rx:3, class:'wall-ghost pending' + (pendingWall.bad ? ' illegal' : '')}); g.style.setProperty('--seat', seatColor(mySeat)); g.style.animationDelay = `-${Math.round(performance.now() % 2000)}ms`; layer.appendChild(g); pendingGhostEl = g;
+    if(pendingWall && !view && !gameOver && !isSetup()){ const g = svgEl('rect', {...ghostRectFor(pendingWall.r, pendingWall.c, pendingWall.o), rx:3, class:'wall-ghost pending' + (pendingWall.bad ? ' illegal' : '')}); g.style.setProperty('--seat', seatColor(mySeat)); g.style.animationDelay = `-${Math.round(performance.now() % 2000)}ms`; if(lit) g.style.opacity = 0; layer.appendChild(g); pendingGhostEl = g;
       // the 설치 label sits on the wall itself (no pointer events, so taps still reach the board)
       pendingLabelEl = svgEl('g', {class:'wall-label', 'pointer-events':'none'});
       pendingLabelEl.appendChild(svgEl('rect', {rx:13, ry:13, height:26}));
@@ -2549,7 +2596,8 @@ body.recording #status { order: 2; }
         layer.appendChild(ring);
       }
     }
-    if(badWall){
+    svg.querySelector('.marks')?.remove(); if(marks.length){ const g = svgEl('g', {class: 'marks'}); g.append(...marks); svg.appendChild(g); }   // above the pawns
+    if(badWall && !lit){
       const age = animAge('bad', badWall.key);
       if(age < 500) layer.appendChild(animate(svgEl('rect', {...ghostRectFor(badWall.r, badWall.c, badWall.o), rx:3, class:''}), 'wall-bad', age, 500));
     }
@@ -2615,6 +2663,21 @@ body.recording #status { order: 2; }
     b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn;
     parent.appendChild(b);
   }
+  // the player under the move list while a past position is on the board: the move and what it was worth, the transport
+  // keys, and what can be done from here
+  function renderViewer(){
+    const box = $('viewer'); if(box.hidden === !!view) box.hidden = !view;
+    if(!view){ $('vwPick').hidden = true; $('vwActs').hidden = false; return; }
+    const N = view.codes.length, mv = view.n ? decodeMove(view.codes[view.n - 1]) : null, d = mv && PREF.outlook ? swingAt(view.n - 1) : null, nag = d ? nagOf(view.n - 1, mv) : '';
+    setLine($('vwMove'), mv ? moveText(mv) : '시작'); setLine($('vwN'), `${view.n} / ${N}`);
+    $('vwMove').style.setProperty('--c', mv ? seatColor((view.n - 1 + (view.first | 0)) % 2) : 'var(--dim)');
+    const m = $('vwMark'), txt = !nag ? '' : nag[0] === '!' ? MARKS[nag] : `${MARKS[nag]} · ${Math.round(100*d.before)}% → ${Math.round(100*d.after)}%`;
+    setLine(m, txt); m.className = 'vw-mark ' + (nag[0] === '!' ? 'good' : nag === '?!' ? 'odd' : 'bad');
+    const r = $('vwRange'); r.max = N; r.value = view.n; r.style.setProperty('--pct', (N ? 100*view.n/N : 100) + '%');
+    const x = $('vwX'), back = view.replay ? '닫기' : '지금 판으로'; x.title = back; x.setAttribute('aria-label', back);
+    for(const b of $('vwKeys').children){ const k = b.dataset.k; b.disabled = (k === 'first' || k === 'prev') ? view.n === 0 : (k === 'next' || k === 'last') ? view.n === N : false; if(k === 'play'){ b.classList.toggle('on', !!replayTimer); b.setAttribute('aria-label', replayTimer ? '정지' : '재생'); } }
+    $('vwReview').hidden = !(view.replay && (CNN || NN)); $('vwGo').hidden = mode === 'online' || view.n === N && winner(state) !== null;
+  }
   // One status line for everything: review, a question (new game, wall confirm), the result, connection, turn.
   function updateStatus(){
     const box = $('status'), t = $('statusText'), b = $('statusBtns');
@@ -2623,12 +2686,10 @@ body.recording #status { order: 2; }
     const add = (label, fn, primary) => btns.push([label, fn, primary]);
     // the buttons read the globals at click time, so a button built earlier stays correct
     const pw = null;   // the wall is confirmed on the board (wall-ov), not in the status card
-    document.body.classList.toggle('recording', !!(view && view.replay));
-    if(view){
-      { const mv = view.n ? decodeMove(view.codes[view.n - 1]) : null; text = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.codes.length}` + (mv ? ` · ${moveText(mv)}` : ''); }
-      add(view.replay ? '돌아가기' : '최신으로', () => { stopReplay(); exitView(); });
-      if(view.replay && (CNN || NN)) add('돌아보기', reviewGame);
-      if(mode !== 'online'){ add('둘이서 두기', () => playFromView(false)); add('AI와 두기', () => playFromView(true), true); }
+    document.body.classList.toggle('recording', !!(view && view.replay)); document.body.classList.toggle('viewing', !!view);
+    renderViewer();
+    if(view){      // shown by the player (renderViewer); the line itself stays for fx.js, which steps on by a tap on the board
+      text = `기록 보기 · ${view.n} / ${view.codes.length}`; add('닫기', () => { stopReplay(); exitView(); });
     } else if(askTake && mode === 'local' && !gameOver){
       text = '어느 쪽을 AI에게 맡길까요? 나머지 쪽은 내가 둡니다';
       add('취소', () => { askTake = false; refreshAll(); });
@@ -2653,7 +2714,8 @@ body.recording #status { order: 2; }
     } else if(gameOver){
       const w = resultWinner();
       text = (mode === 'local' ? `${colorName(w)} 승리` : mode === 'ai' && watch ? `${nameOf(w)} 승리` : w === mySeat ? '이겼어요!' : mode === 'ai' ? `${engineName(oppEngine)} 승리` : '패배') + ` · ${moveList.length}수`;
-      if(mode === 'ai' && lastEloChange) text += lastEloChange.unrated ? ' · 레이팅 미반영'
+      if(custom) text += ' · 이어 둔 판은 저장하지 않아요';
+      else if(mode === 'ai' && lastEloChange) text += lastEloChange.unrated ? ' · 레이팅 미반영'
         : ` · 레이팅 ${lastEloChange.from} → ${lastEloChange.to} (${lastEloChange.delta >= 0 ? '+' : ''}${lastEloChange.delta})`;
       if(mode === 'online' && notice) text += ' · ' + notice;
       if(CNN || NN) add('돌아보기', reviewGame);
@@ -2716,7 +2778,7 @@ body.recording #status { order: 2; }
     return () => {
       const {at, list} = lineNow(), moves = list.map(decodeMove), raw = at.map(rawAt), best = moves.map((m, i) => raw[i]?.best || null);
       let url = SITE; try { url += '#tq=' + recordCode(list, first); } catch { }
-      return {names, colors: [seatColor(0), seatColor(1)], flip: homeSeat() === 1, winner: at[at.length - 1].w, first, count: moves.length, url, done: raw.filter(r => r && r.n >= OUT_FULL).length / raw.length,
+      return {names, colors: [seatColor(0), seatColor(1)], flip: homeSeat() === 1, winner: at[at.length - 1].w, first, count: moves.length, url, time: spentBy(moves.length)?.map(clock), done: (raw.filter(r => r && r.n >= OUT_FULL).length + moves.filter((m, i) => swingAt(i)?.firm).length) / (raw.length + moves.length),
         pos: at.map(p => p.s), moves, label: moves.map(moveText), code: moves.map(code), curve: at.map((p, i) => shownAt(at, i)), swing: moves.map((m, i) => swingAt(i)), best, bestLabel: best.map(m => m ? moveText(m) : '')};
     };
   }
@@ -2731,15 +2793,27 @@ body.recording #status { order: 2; }
     }
     setToast(ok ? '기보를 복사했어요' : '복사하지 못했어요 · 브라우저 설정을 확인해 주세요');
   }
+  // milliseconds per move of the game on the screen, and the two sides' totals (first mover, second), or null when not known
+  const spentNow = () => view && view.replay ? (view.replay.times || []).map(x => x == null ? null : x * 100) : times;
+  const spentBy = n => { const t = spentNow(); return n && t.some(x => x != null) ? [0, 1].map(c => t.slice(0, n).reduce((a, x, i) => a + (i % 2 === c && x || 0), 0)) : null; };
+  // 3.2초, 24초, 1:24
+  const clock = ms => { if(ms == null) return ''; const x = Math.round(ms / 1000); return ms < 9950 ? Math.max(0.1, ms / 1000).toFixed(1) + '초' : x < 60 ? x + '초' : Math.floor(x / 60) + ':' + String(x % 60).padStart(2, '0'); };
+  // a hidden tab stops the clock of a game on this device
+  { let hid = 0; document.addEventListener('visibilitychange', () => { if(document.hidden) hid = Date.now(); else if(hid && mode !== 'online'){ turnAt += Date.now() - Math.max(hid, turnAt); hid = 0; } }); }
   function renderMoves(){
     const list = view ? view.codes : codes(), cur = view ? view.n : list.length;
     const cb = $('copyMoves'); if(cb){ cb.disabled = !list.length; if(!cb.onclick) cb.onclick = copyRecord; }
     $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}수`;
+    const spent = spentNow();
     MoveList.render($('moveList'), list, (code, i) => {
       const mv = decodeMove(code);
       const nag = nagOf(i, mv);
-      return { t: mv ? moveText(mv) : '?', nag, side: i % 2 ? 'w' : 'b' };
+      return { t: mv ? moveText(mv) : '?', nag, label: MARKS[nag], time: clock(spent[i]), side: i % 2 ? 'w' : 'b' };
     }, cur, showAt);
+    // how long each side has thought in all, over its column
+    const sum = $('moveSum'), tot = spentBy(list.length), first = firstOnScreen();
+    sum.hidden = !tot;
+    if(tot) [0, 1].forEach(c => { const e = sum.children[c + 1]; setLine(e, clock(tot[c])); e.style.setProperty('--c', seatColor(c ? 1 - first : first)); });
   }
   function renderRecords(){
     const recs = Records.list('quoridor');
@@ -2823,7 +2897,7 @@ body.recording #status { order: 2; }
   // What is shown for a move is the mean, in log-odds, of the position after it and the one before: a search leans a
   // little by whose turn it is, and the mean cancels that. A judged move keeps its number for the rest of the game.
   const OUT_QUICK = 24, OUT_MAX = 4.6;                          // playouts; 99 : 1 in log-odds
-  let OUT_FULL = 200;                                           // 100 on a slow device, so the next move never waits long for the worker
+  let OUT_FULL = 200, OUT_DEEP = 600;                           // 100 and 200 on a slow device, so the next move never waits long for the worker
   const outRaw = new Map();                                     // position key -> {n: playouts, x: log-odds that 1P (seat 0) wins, sure: a settled race}
   let outWorker = null, outJob = null, outFails = 0, outSeq = 0, outLine = {list: [], first: 0, at: []};
   const chance = x => 1 / (1 + Math.exp(-x)), logOdds = p => Math.max(-OUT_MAX, Math.min(OUT_MAX, Math.log(p / (1 - p))));
@@ -2848,24 +2922,40 @@ body.recording #status { order: 2; }
     const a = i > 0 && !b.sure ? rawAt(at[i - 1]) : null;
     return chance(a && !a.sure ? (a.x + b.x) / 2 : b.x);
   }
-  // the mover's win chance before and after move i, each over two positions so whose turn it is cancels out; the last
-  // move gets it once it has been answered
+  // the position after the move the judge would rather have seen (its second choice when the best one was played)
+  function altPoint(at, list, i){
+    const a = rawAt(at[i]); if(!a || !a.best) return null;
+    const mv = decodeMove(list[i]), m = sameMove(a.best, mv) ? a.second : a.best; if(!m) return null;
+    const k = encodeMove(m), all = a.alts ||= {}; if(all[k]) return all[k];
+    const t = cloneState(at[i].s); applyMove(t, m); return all[k] = outPoint(t);
+  }
+  // move i for the mover: before = with the better move, after = with the move played; firm once a visible difference has
+  // been looked at again, longer
   function swingAt(i){
-    const at = lineNow().at, full = r => r && r.n >= OUT_FULL;
-    const a = rawAt(at[i]), b = rawAt(at[i + 1]), a0 = i > 0 ? rawAt(at[i - 1]) : null, b2 = rawAt(at[i + 2]);
-    if(!full(a) || !full(b) || i > 0 && !full(a0) || !b.sure && !full(b2)) return null;
-    const side = at[i].s.turn === 0 ? 1 : -1, mean = (p, q) => chance(side * (q && !p.sure ? (p.x + q.x) / 2 : p.x));
-    return {before: mean(a, a0), after: mean(b, b2)};
+    const {at, list} = lineNow(), full = r => r && r.n >= OUT_FULL, a = rawAt(at[i]), b = rawAt(at[i + 1]);
+    if(!full(a) || !full(b)) return null;
+    if(!a.best) return {before: 0.5, after: 0.5, best: true, margin: 0, firm: true};       // already settled: nothing to say about the move
+    const side = at[i].s.turn === 0 ? 1 : -1, pr = r => chance(side * r.x), p = altPoint(at, list, i), c = p && rawAt(p), mv = decodeMove(list[i]), best = sameMove(a.best, mv);
+    if(!p) return {before: pr(b), after: pr(b), best: true, margin: 0, firm: true};
+    if(!full(c)) return null;
+    const got = pr(b), alt = pr(c), firm = Math.abs(got - alt) < 0.05 || b.n >= OUT_DEEP && c.n >= OUT_DEEP;
+    return best ? {before: got, after: got, best, margin: got - alt, seen: sameMove(a.quick, mv), firm} : {before: Math.max(got, alt), after: got, best: got >= alt, margin: 0, firm};
   }
   // the next position to judge: a quick look at the one on the board (about 10 ms, so a move shows at once), the one
   // before it, both in full, a quick look at the rest, then the rest in full
   function outNext(){
-    const at = lineNow().at, cur = Math.min(view ? view.n : at.length - 1, at.length - 1), n = i => i < 0 ? Infinity : rawAt(at[i])?.n || 0;
+    const {at, list} = lineNow(), cur = Math.min(view ? view.n : at.length - 1, at.length - 1), n = i => i < 0 ? Infinity : rawAt(at[i])?.n || 0;
     if(!n(cur)) return {p: at[cur], n: OUT_QUICK};
     if(!n(cur - 1)) return {p: at[cur - 1], n: OUT_QUICK};
     for(const i of [cur, cur - 1]) if(n(i) < OUT_FULL) return {p: at[i], n: OUT_FULL};
     const i = at.findIndex((p, i) => !n(i)); if(i >= 0) return {p: at[i], n: OUT_QUICK};
     for(let i = at.length - 1; i >= 0; i--) if(n(i) < OUT_FULL) return {p: at[i], n: OUT_FULL};
+    // then the marks, the newest move first: the better move's position, and a longer look at both where they differ
+    for(let i = list.length - 1; i >= 0; i--){
+      const p = altPoint(at, list, i); if(!p) continue;
+      const m = k => rawAt(k)?.n || 0; if(m(p) < OUT_FULL) return {p, n: OUT_FULL};
+      const d = swingAt(i); if(d && !d.firm) return m(at[i + 1]) < OUT_DEEP ? {p: at[i + 1], n: OUT_DEEP} : {p, n: OUT_DEEP};
+    }
     return null;
   }
   function outPump(){
@@ -2884,13 +2974,14 @@ body.recording #status { order: 2; }
   function outDrop(){ outFails++; try { outWorker.terminate(); } catch {} outWorker = outJob = null; }
   function outDone(info, best){
     const {p, n} = outJob;
-    if(outSeq > 2 && n === OUT_QUICK && Number.isFinite(info.q) && Date.now() - outJob.since > 80) OUT_FULL = 100;
+    if(outSeq > 2 && n === OUT_QUICK && Number.isFinite(info.q) && Date.now() - outJob.since > 80) OUT_FULL = 100, OUT_DEEP = 200;
     outJob = null; outFails = 0;
     // a settled race comes back from the alpha-beta: its score's sign
     const sure = !Number.isFinite(info.q), v = sure ? Math.sign(info.score || 0) : Math.max(-0.98, Math.min(0.98, info.q));
     const x = sure ? v * OUT_MAX : logOdds((1 + v) / 2);
     if(outRaw.size > 4000) outRaw.clear();
-    outRaw.set(p.key, {n: sure ? Infinity : n, x: p.s.turn === 0 ? x : -x, sure: sure && v !== 0, best: n >= OUT_FULL ? best : null});
+    const was = outRaw.get(p.key), next = n >= OUT_FULL && info.visits ? info.visits.slice().sort((a, b) => b[1] - a[1]).map(v => AI.toUI(v[0])).find(m => !sameMove(m, best)) : null;
+    outRaw.set(p.key, {n: sure ? Infinity : n, x: p.s.turn === 0 ? x : -x, sure: sure && v !== 0, best: n >= OUT_FULL ? was?.best || best : null, second: was?.second || next, quick: n === OUT_QUICK ? best : was?.quick, alts: was?.alts});
     queueEval(); outPump();
   }
   // once per frame at most
@@ -2984,7 +3075,7 @@ body.recording #status { order: 2; }
     renderGraph(at, cur, p1, label);
     // the marks follow the outlook as it fills in
     const sig = at.map((p, i) => i ? nagOf(i - 1, decodeMove(outLine.list[i - 1])) : '').join();
-    if(sig !== markSig){ markSig = sig; renderMoves(); }
+    if(sig !== markSig){ markSig = sig; renderMoves(); render(); if(view) updateStatus(); }
   }
 
   // ---------- human input paths (taps on the board) ----------
@@ -3000,26 +3091,30 @@ body.recording #status { order: 2; }
     makeMove({type:'wall', r, c, o});
   }
   function rejectWall(w, text){
-    badWall = w ? {...w, key: performance.now()} : null;
+    badWall = w ? {...w, key: performance.now()} : null; sound('bad');
     setToast(text);
     if(navigator.vibrate && lastPointerType !== 'mouse') try { navigator.vibrate([12, 40, 12]); } catch {}
-    refreshAll();
+    refreshAll(); setTimeout(sceneGhosts, 540);
   }
 
   // ---------- game flow ----------
   // The one entry point for a move: taps, the AI's reply, a move from the
   // network and a stored record all come through here. Takes a move code.
+  const sound = k => { try { Fx.sound.play(k); } catch {} };
   function play(code){
     if(view || gameOver || isSetup()) return false;
     const mv = decodeMove(code);
     if(!mv || !isLegal(state, mv)) return false;
     const seat = state.turn, from = {...state.pawns[seat]};
     moveList.push([seat, mv]);
+    if(!loading) times[moveList.length - 1] = Math.max(0, Date.now() - turnAt);
+    turnAt = Date.now();
     posHistory.push(AI.positionKey(state));
     applyMove(state, mv);
     lastMove = {seat, mv, from};
     notice = ''; hintMove = null;
     if(seat === mySeat) pendingWall = null;   // the opponent's move keeps my previewed wall; it is revalidated on my turn
+    if(!loading) sound(mv.type === 'wall' ? 'wall' : 'pawn');
     if(!loading && lastPointerType !== 'mouse' && navigator.vibrate) try { navigator.vibrate(seat === mySeat ? 8 : 18); } catch {}
     checkWinner();          // gameOver, the record and the rating (not while loading)
     refreshLegalWalls();
@@ -3045,14 +3140,15 @@ body.recording #status { order: 2; }
     return winner(state);
   }
   function saveRecord(){
+    if(custom) return;      // played on from a record, or a side handed over: practice, kept nowhere
     const w = resultWinner(), local = mode === 'local';
     const result = local ? (w === 0 ? 'p1' : 'p2') : (w === mySeat ? 'win' : 'loss');
     const rec = Records.save({
       game: 'quoridor', mode, level: mode === 'ai' ? aiLevelKey : null, you: local ? null : mySeat,
       result, reason: 'goal', moveCount: moveList.length, moves: codes(), first: window.__qFirst | 0,
-      // custom: played on from a record or a taken-over game; engine / watch: another engine, AI-vs-AI (kept apart in stats)
-      ...(custom ? {custom: true} : {}), ...(mode === 'ai' && !fair ? {helped: true} : {}), ...(mode === 'ai' && oppEngine !== 'ours' ? {engine: oppEngine, engineName: engineName(oppEngine)} : mode === 'ai' ? {model: ourModel === 'cnn' ? 'ariadne' : 'teichos'} : {}), ...(mode === 'ai' && watch ? {watch: true} : {}),
-      durationSec: Math.round((Date.now() - gameStart) / 1000),
+      // engine / watch: another engine, AI-vs-AI (kept apart in stats)
+      ...(mode === 'ai' && !fair ? {helped: true} : {}), ...(mode === 'ai' && oppEngine !== 'ours' ? {engine: oppEngine, engineName: engineName(oppEngine)} : mode === 'ai' ? {model: ourModel === 'cnn' ? 'ariadne' : 'teichos'} : {}), ...(mode === 'ai' && watch ? {watch: true} : {}),
+      durationSec: Math.round((Date.now() - gameStart) / 1000), times: Array.from({length: moveList.length}, (_, i) => times[i] == null ? null : Math.round(times[i] / 100)),   // tenths of a second
     });
     if(rec) renderRecords();
   }
@@ -3063,7 +3159,7 @@ body.recording #status { order: 2; }
     // undo passes the game's first mover: after a takeover the mode is 'ai', which would otherwise read as seat 0
     window.__qFirst = first !== undefined ? first : (mode === 'local' ? localFirst : 0);
     state = newState(); gameOver = false; pendingWall = null; pendingMove = null; posHistory = []; lastMove = null;
-    moveList = []; evals = []; hintMove = null; badWall = null; asking = null;
+    moveList = []; evals = []; times = []; turnAt = Date.now(); hintMove = null; badWall = null; asking = null;
     // animation clocks are keyed by move count, which repeats after an undo or a new game: start them over
     for(const k in animClock) delete animClock[k];
     setToast(''); notice = ''; remoteLost = null;
@@ -3073,7 +3169,10 @@ body.recording #status { order: 2; }
   }
   // Replays a move list onto a fresh board (undo, online sync): no AI, no record.
   function rebuild(list, first){
-    resetBoard(undefined, first);
+    // the moves that stay keep their times (an undo, a synced list)
+    const was = codes(); let k = 0; while(k < list.length && list[k] === was[k]) k++;
+    const kept = times.slice(0, k);
+    resetBoard(undefined, first); times = kept;
     loading = true;
     try { for(const c of list) play(c); checkWinner(); }
     finally { loading = false; }
@@ -3178,7 +3277,7 @@ body.recording #status { order: 2; }
       if(tok !== aiTok || mode !== 'ai' || state !== gameAtStart || posHistory.length !== histLen) return;
       aiThinking = false;
       if(lost) return remoteWait(lost);
-      if(info) noteBest(histLen, mv, concOf(info));
+      if(info) noteBest(histLen, mv);
       expectedReply = info && info.reply || null;
       if(mv) play(encodeMove(mv)); else refreshAll();
       // think on the player's time: the next answer starts from what was read meanwhile
@@ -3235,11 +3334,11 @@ body.recording #status { order: 2; }
   // it answers; the page asks again when the list opens and now and then while Theseus is the opponent.
   // remoteUp: it answered last time.  remoteLost: 'offline' / 'busy' while a game waits for its move.
   var remoteTheseus = false, remoteUp = false, remoteLost = null, remoteTimer = 0;
-  const REMOTE_OFF = 'Theseus가 지금 오프라인이에요 · 다른 AI와 두거나 나중에 다시 와 주세요';
+  const REMOTE_OFF = 'Theseus는 지금 쉬고 있어요. 다른 상대를 고르거나 나중에 다시 와 주세요';
   function remoteIn(){ return remoteTheseus && mode === 'ai' && (oppEngine === 'theseus' || watch && myEngine === 'br:theseus'); }
   function setRemoteUp(up){
     remoteUp = up;
-    MODELS.theseus = MODELS['br:theseus'] = ['Theseus', up ? '가장 센 우리 AI예요. 만든 사람의 컴퓨터에서 둬요' : '지금은 쉬는 중이에요. 만든 사람의 컴퓨터가 꺼져 있어요', 'Θ', up ? '#2a8f5a' : '#8b9099'];
+    MODELS.theseus = MODELS['br:theseus'] = ['Theseus', '', 'Θ', up ? '#2a8f5a' : '#8b9099'];
     syncControls();
     if(isSetup() && remoteIn()) setSetupNote(up ? '' : REMOTE_OFF);
     refreshAll();
@@ -3311,13 +3410,15 @@ body.recording #status { order: 2; }
     bw.classList.remove('intro'); void bw.offsetWidth; bw.classList.add('intro');
     setTimeout(() => bw.classList.remove('intro'), 2200);
   }
+  // the clock of the first move starts once the camera has landed
+  const landed = () => { if(QScene.on && !still.matches) turnAt = Date.now() + 1300; };
   function startAiGame(){
     mode = 'ai';
     mySeat = aiFirst ? 1 : 0;
     applyRotation(true);
     resetBoard();
     if(!eloKnown()) rated = false;
-    syncControls();
+    syncControls(); landed();
     playIntro();
     if(mySeat === 1){ const t = aiTok; setTimeout(() => { if(t === aiTok) scheduleAiTurn(); }, 1500); } else scheduleAiTurn();
   }
@@ -3325,7 +3426,7 @@ body.recording #status { order: 2; }
     mode = 'local';
     userFlipped = false; applyRotation(true);
     resetBoard();
-    syncControls();
+    syncControls(); landed();
     playIntro();
   }
   // New game: a game in progress is never thrown away by one tap.
@@ -3476,7 +3577,8 @@ body.recording #status { order: 2; }
       if(keep.length && keep[keep.length-1][0] !== mySeat) keep.pop();
       if(keep.length && keep[keep.length-1][0] === mySeat) keep.pop();
     }
-    rebuild(keep.map(([, mv]) => encodeMove(mv)), window.__qFirst | 0);
+    const practice = custom;
+    rebuild(keep.map(([, mv]) => encodeMove(mv)), window.__qFirst | 0); custom = practice; sound('back');
     rated = fair = false;                       // an undo makes the game unrated (set after the rebuild, which resets it)
     if(aiMoves(state.turn)) scheduleAiTurn(); else analyze();
   };
@@ -3560,7 +3662,16 @@ body.recording #status { order: 2; }
   function renderPick(){
     const id = pickId(), has = v => bridgeEngines.some(e => e.id === v);
     renderFoes($('foes'), [...(CNN ? ['cnn', 'ab'] : ['ab']), ...OURS_BRIDGE.filter(has), ...bridgeEngines.map(e => e.id).filter(v => !ONLINE.includes(v) && !OURS_BRIDGE.includes(v)), ...ONLINE.filter(has)], id, choosePick);
-    setLine($('foeLine'), (MODELS[id] || [])[1] || '');
+    const box = $('foeInfo'), tr = TRAITS[id] || (/^(theseus|th:)/.test(id) ? TRAITS.theseus : null);
+    if(box.dataset.id !== id){
+      box.dataset.id = id; box.textContent = '';
+      const add = (cls, ...kids) => { const p = document.createElement('p'); if(cls) p.className = cls; p.append(...kids); box.append(p); }, el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
+      if(tr){
+        const m = document.createElement('i'); m.className = 'power'; m.style.setProperty('--n', tr[0]); m.setAttribute('role', 'img'); m.setAttribute('aria-label', `세기 5단계 중 ${tr[0]}`);
+        add('top', el('b', (MODELS[id] || [])[0] || ''), m); add('good', el('span', '강점'), ' ', el('em', tr[1])); add('bad', el('span', '약점'), ' ', el('em', tr[2]));
+        if(id === 'sigma') add('', '처음 한 번 24MB를 받아요');
+      } else add('', (MODELS[id] || [])[1] || '');
+    }
     // local only: the self-play generations in web/nets-local (choosing one reloads the page with ?net=N)
     const g = $('genPick'); $('genBox').hidden = !window.QNETS;
     if(window.QNETS && !g.options.length){
@@ -3615,7 +3726,7 @@ body.recording #status { order: 2; }
   hintBtn.onclick = () => {
     if(mode !== 'ai' || !isMyTurn()) return;
     rated = fair = false;
-    const at = moveList.length, show = mv => { if(mv && moveList.length === at){ hintMove = {mv, at}; refreshAll(); } };
+    const at = moveList.length, show = mv => { if(mv && moveList.length === at){ hintMove = {mv, at}; sound('hint'); refreshAll(); QScene.point(mv.type === 'wall' ? mv : mv.pos); } };
     if(evals[at] && evals[at].best) return show(evals[at].best);
     setToast('추천 수를 찾는 중…');
     requestAiMove(cloneState(state), {time: 1200, depth: 30, opts: SEARCH}, posHistory.slice()).then(({mv}) => { setToast(''); show(mv); });
@@ -3626,15 +3737,32 @@ body.recording #status { order: 2; }
     svg.classList.toggle('rotated', (homeSeat() === 0) !== userFlipped);
     if(instant){ svg.getBoundingClientRect(); svg.style.transition = ''; }
   }
+  $('vwX').onclick = () => { stopReplay(); exitView(); };
+  $('vwRange').oninput = e => { stopReplay(); showAt(+e.target.value); };
+  $('vwKeys').onclick = e => {
+    const k = e.target.closest('button')?.dataset.k; if(!k || !view) return;
+    if(k === 'play'){ if(replayTimer){ stopReplay(); refreshAll(); } else playReplay(); return; }
+    stopReplay(); showAt(k === 'first' ? 0 : k === 'prev' ? view.n - 1 : k === 'next' ? view.n + 1 : view.codes.length);
+  };
+  $('vwReview').onclick = reviewGame;
+  $('vwGo').onclick = () => { stopReplay(); $('vwActs').hidden = true; $('vwPick').hidden = false; refreshAll(); };
+  $('vwAi').onclick = () => playFromView(true); $('vwTwo').onclick = () => playFromView(false);
+  svg.parentElement.addEventListener('click', () => { if(view && replayTimer){ stopReplay(); refreshAll(); } });
   rotateBtn.onclick = () => { userFlipped = !userFlipped; applyRotation(); refreshAll(); };
+  // letter keys for the tools (by place on the keyboard, so they work while typing Korean): Z undo, H hint, R turn the board, N new game
+  addEventListener('keydown', e => {
+    if(e.altKey || e.ctrlKey || e.metaKey || e.repeat || isSetup() || document.body.classList.contains('dlg-open') || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    const b = {KeyZ: undoBtn, KeyH: hintBtn, KeyR: rotateBtn, KeyN: $('newBtn')}[e.code]; if(b && b.offsetParent && !b.disabled){ e.preventDefault(); b.click(); }
+  });
   // arrow keys step through the move list (Home / End jump); ignored while typing in a field
   addEventListener('keydown', e => {
     if(e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    if(e.key === ' ' && view && !e.target.closest?.('button, a')){ e.preventDefault(); $('vwKeys').querySelector('.play').click(); return; }
     if(!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
     const N = (view ? view.codes : codes()).length, cur = view ? view.n : N;
     const n = e.key === 'ArrowLeft' ? cur - 1 : e.key === 'ArrowRight' ? cur + 1 : e.key === 'Home' ? 0 : N;
     if(n < 0 || n > N || n === cur || (!view && n === N)) return;
-    e.preventDefault(); showAt(n);
+    e.preventDefault(); stopReplay(); showAt(n);
   });
   addEventListener('hashchange', () => { if(!openFromHash() && view && view.replay) exitView(); });
 
@@ -3661,6 +3789,9 @@ body.recording #status { order: 2; }
     for(const [k, n] of Object.entries(I18n.names)) lang.add(new Option(n, k, false, k === I18n.lang)); lang.onchange = () => I18n.set(lang.value);
     row('언어', '', lang);
     const paint = () => { for(const f of marks) f(); };
+    Fx.sound.voices = QSound.voices(() => { const m = moveList[moveList.length - 1]; return {near: m ? shortestDist(state, m[0]) ?? 8 : 8, mine: !m || m[0] === homeSeat()}; });
+    document.querySelector('.rail').addEventListener('click', e => { if(isSetup() && e.target.closest('.foe, .seg button, .tabs button, .prep-more, .prep-back')) sound('pick'); });
+    for(const [id, k] of [['undoBtn', 'Z'], ['hintBtn', 'H'], ['rotateBtn', 'R'], ['newBtn', 'N']]) $(id).dataset.key = k;
     document.body.classList.toggle('no-coord', !PREF.coord);
   }
 
@@ -3672,7 +3803,8 @@ body.recording #status { order: 2; }
     QScene.demo(DEMO.concat(-1).map((_, i) => { const s = stateAfter(DEMO, i, 0).state; return {pawns: s.pawns.map(p => ({...p})), h: s.hWall.map(a => a.slice()), v: s.vWall.map(a => a.slice()), flip: true, colors: [0, 1], lead: 0.5 + i/DEMO.length*0.35, winner: winner(s)}; }), 22);
     QScene.foe(0.5);
     // a finished game: a tap on the tilted board lays it flat to study, another tilts it back
-    wrap.addEventListener('click', e => { if(!QScene.on || !gameOver || view || e.target.closest('button')) return; endFlat = !endFlat; endAt = 1; sceneView(); });
+    wrap.addEventListener('click', e => { if(!QScene.on || !gameOver || view || e.target.closest('button') || performance.now() < endAt) return;   // not the very click that won the game
+      endFlat = !endFlat; endAt = 1; sceneView(); });
   }
 
   // ---------- start ----------
