@@ -1,6 +1,6 @@
 -- People's finished games per AI model (web/records.js, 전체 기록). Run once in the Supabase SQL editor; running it again changes nothing.
 -- game_results.engine names the model a person played to the end ('ariadne', 'teichos', 'theseus', 'titanium', ...). The page leaves
--- it empty for AI-vs-AI games and games played on from a record, so those are not counted.
+-- it empty for AI-vs-AI games, games played on from a record, and games with an undo or a hint, so those are not counted.
 -- Rows from before this file are not copied: their engine was also set for AI-vs-AI games, which cannot be told apart now.
 create table if not exists public.model_totals (
   game text not null, model text not null, level text not null,

@@ -369,7 +369,7 @@ body.recording #status { order: 2; }
     </section>
     <div id="onlineSlot"></div>
     <section class="panel moves" aria-label="수 기록">
-      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span><button type="button" class="moves-copy" id="copyMoves" disabled title="기보 공유" aria-label="기보 공유"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg></button></div>
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span><button type="button" class="moves-copy" id="copyMoves" disabled title="기보 복사" aria-label="기보 복사"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg></button></div>
       <ol class="moves-list" id="moveList"></ol>
     </section>
     <section class="panel records" aria-label="이 게임의 기록">
@@ -385,7 +385,7 @@ body.recording #status { order: 2; }
 <script src="../help.js"></script>
 <script src="../online.js"></script>
 <script src="../theseus-remote.js"></script>
-<script src="../quoridor-share.js"></script>
+<script src="../quoridor-review.js"></script>
 <script src="../nets-local/index.js" onerror="this.remove()"></script>
 <script>
   // local only (web/nets-local, not deployed): ?net=44 plays with that self-play generation's net instead of the
@@ -1861,9 +1861,9 @@ body.recording #status { order: 2; }
     apex: ['Apex', 'quoridor-ai.com · 트랜스포머 AI · 수를 서버로 보내요', 'Ap', '#8a3fd1'],
     ishtar: ['Ishtar', 'quoridor-ai.com · 수를 서버로 보내요', 'Is', '#c0407a'],
     ka: ['Ka', 'quoridor-ai.com · 수를 서버로 보내요', 'Ka', '#3f7fd1']};
-  // 기록: results by model. Our own two are named in new records (saveRecord); older ones had none, and Ariadne was the default
+  // 기록: results by model. Our own two are named in new records (saveRecord); older ones do not say which AI it was and are left out
   Records.models = {
-    levels: {easy: '쉬움', normal: '보통', hard: '강함', custom: '직접'}, own: ['ariadne', 'teichos'], old: 'ariadne',
+    levels: {easy: '쉬움', normal: '보통', hard: '강함', custom: '직접'}, list: ['ariadne', 'teichos', 'theseus', 'titanium', 'sigma'],
     info: id => { const m = MODELS[{ariadne: 'cnn', teichos: 'ab'}[id] || id]; return id === 'ariadne' ? ['Ariadne', 'Α', '#d9534f'] : id === 'theseus' ? ['Theseus', 'Θ', '#2a8f5a'] : m ? [m[0], m[2], m[3]] : null; },
   };
   // Theseus runs through the bridge on this PC; it can take the player's seat too (AI vs AI: 'br:theseus')
@@ -1959,6 +1959,7 @@ body.recording #status { order: 2; }
   let liveCtx = null;         // the live {mode, mySeat} while a saved record is shown (its own seats and names)
   let loading = false;        // true while moves are replayed (undo, online sync): no AI, no saved record
   let gameStart = 0;
+  let fair = true;            // no undo, hint or change of opponent or level in this game: only such a game counts as a result against the AI
   let rated = true, ratedDone = false, lastEloChange = null;
   let userFlipped = false;
   let localFirst = 0;         // two players on one device: the seat that moves first (0 blue, 1 red)
@@ -2749,6 +2750,7 @@ body.recording #status { order: 2; }
     if(view){
       { const mv = view.n ? decodeMove(view.codes[view.n - 1]) : null; text = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.codes.length}` + (mv ? ` · ${moveText(mv)}` : ''); }
       add(view.replay ? '돌아가기' : '최신으로', () => { stopReplay(); exitView(); });
+      if(view.replay && (CNN || NN)) add('돌아보기', reviewGame);
       if(mode !== 'online'){ add('둘이서 두기', () => playFromView(false)); add('AI와 두기', () => playFromView(true), true); }
     } else if(askTake && mode === 'local' && !gameOver){
       text = '어느 쪽을 AI에게 맡길까요? 나머지 쪽은 내가 둡니다';
@@ -2777,6 +2779,7 @@ body.recording #status { order: 2; }
       if(mode === 'ai' && lastEloChange) text += lastEloChange.unrated ? ' · 레이팅 미반영'
         : ` · 레이팅 ${lastEloChange.from} → ${lastEloChange.to} (${lastEloChange.delta >= 0 ? '+' : ''}${lastEloChange.delta})`;
       if(mode === 'online' && notice) text += ' · ' + notice;
+      if(CNN || NN) add('돌아보기', reviewGame);
       add(mode === 'online' ? '새 게임' : '다시 하기', () => mode === 'online' ? window.Online.requestRematch() : askNew(), true);
     } else if(mode === 'online' && onlineOn() && document.body.classList.contains('ol-over')){   // resigned / timed out: the same result card as a win by the goal
       text = notice || '게임이 끝났어요';
@@ -2818,30 +2821,35 @@ body.recording #status { order: 2; }
     const end = winner(stateAfter(list, list.length, first).state) !== null ? 'goal' : 'open';
     return TqCode.encode({moves: tqm, end, first});
   }
-  // the game on the screen for the share window (web/quoridor-share.js): a picture, a link that opens it again, or text
+  // the game on the screen for web/quoridor-review.js: 돌아보기 (how it went) and the copy button (compact text with a link)
   const SITE = /^(localhost|[\d.]+|.*\.local)$/.test(location.hostname) ? 'https://wnsdn517.github.io/qqq/quoridor/' : location.origin + location.pathname;
-  function shareGame(){
-    const list = view ? view.codes : codes(), first = firstOnScreen(); if(!list.length) return;
-    const way = [[4], [76]], walls = [], moves = [];
-    let s = stateAfter(list, 0, first).state;
-    way[0] = [s.pawns[0].r * 9 + s.pawns[0].c]; way[1] = [s.pawns[1].r * 9 + s.pawns[1].c];
-    for(const c of list){
-      const m = decodeMove(c), by = s.turn; if(!m) break;
-      if(m.type === 'step') way[by].push(m.pos.r * 9 + m.pos.c); else walls.push({r: m.r, c: m.c, o: m.o, by});
-      moves.push(m.type === 'step' ? COLS[8 - m.pos.c] + (m.pos.r + 1) : COLS[7 - m.c] + (m.r + 1) + (m.o === 'H' ? 'h' : 'v'));
-      applyMove(s, m);
-    }
+  function gameReader(){
     // a saved game names its own opponent, not the one chosen now
-    const rec = view && view.replay, T = x => window.I18n && I18n.t ? I18n.t(x) : x;
+    const rec = view && view.replay, T = x => window.I18n && I18n.t ? I18n.t(x) : x, first = firstOnScreen();
     const level = rec ? rec.level : aiLevelKey, foe = rec ? rec.engineName || (rec.model && Records.models.info(rec.model) || ['AI'])[0] : engineName(oppEngine);
-    const names = [0, 1].map(c => mode === 'ai' && c !== mySeat ? T(foe) + (LEVEL_NAME[level] ? ' · ' + T(LEVEL_NAME[level]) : '') : T(nameOf(c)));
-    let url = SITE; try { url += '#tq=' + recordCode(list, first); } catch { }
-    const at = lineNow().at, curve = at.map((p, k) => shownAt(at, k)).filter(q => q !== null);
-    QuoridorShare.open({names, winner: winner(s), first, count: moves.length, url, left: s.wallsLeft.slice(), curve, way, walls, moves});
+    const names = [0, 1].map(c => mode === 'ai' && c !== mySeat ? T(foe) + (LEVEL_NAME[level] ? ' ' + T(LEVEL_NAME[level]) : '') : T(nameOf(c)));
+    const code = m => m.type === 'step' ? COLS[8 - m.pos.c] + (m.pos.r + 1) : COLS[7 - m.c] + (m.r + 1) + (m.o === 'H' ? 'h' : 'v');
+    return () => {
+      const {at, list} = lineNow(), moves = list.map(decodeMove), raw = at.map(rawAt), best = moves.map((m, i) => raw[i]?.best || null);
+      let url = SITE; try { url += '#tq=' + recordCode(list, first); } catch { }
+      return {names, colors: [seatColor(0), seatColor(1)], flip: homeSeat() === 1, winner: at[at.length - 1].w, first, count: moves.length, url, done: raw.filter(r => r && r.n >= OUT_FULL).length / raw.length,
+        pos: at.map(p => p.s), moves, label: moves.map(moveText), code: moves.map(code), curve: at.map((p, i) => shownAt(at, i)), swing: moves.map((m, i) => swingAt(i)), best, bestLabel: best.map(m => m ? moveText(m) : '')};
+    };
+  }
+  const reviewGame = () => QuoridorReview.open(gameReader(), showAt);
+  async function copyRecord(){
+    const t = QuoridorReview.text(gameReader()());
+    let ok = false;
+    try { await navigator.clipboard.writeText(t); ok = true; } catch {
+      // older browsers and in-app browsers: through a hidden text field
+      const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+      document.body.appendChild(ta); ta.select(); try { ok = document.execCommand('copy'); } catch {} ta.remove();
+    }
+    setToast(ok ? '기보를 복사했어요' : '복사하지 못했어요 · 브라우저 설정을 확인해 주세요');
   }
   function renderMoves(){
     const list = view ? view.codes : codes(), cur = view ? view.n : list.length;
-    const cb = $('copyMoves'); if(cb){ cb.disabled = !list.length; if(!cb.onclick) cb.onclick = shareGame; }
+    const cb = $('copyMoves'); if(cb){ cb.disabled = !list.length; if(!cb.onclick) cb.onclick = copyRecord; }
     $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}수`;
     MoveList.render($('moveList'), list, (code, i) => {
       const mv = decodeMove(code);
@@ -2981,7 +2989,7 @@ body.recording #status { order: 2; }
     if(outJob || document.hidden || outFails > 3 || !AI.wasmReady() || isSetup()) return;
     if(!outWorker) try {
       const w = outWorker = new Worker(aiUrl);
-      w.onmessage = e => { if(outJob && e.data && e.data.id === outJob.id) outDone(e.data.info || {}); };
+      w.onmessage = e => { if(outJob && e.data && e.data.id === outJob.id) outDone(e.data.info || {}, e.data.mv); };
       w.onerror = () => { if(outWorker === w){ outDrop(); queueEval(); } };
       giveWasm(w);
     } catch { outFails = 9; return; }
@@ -2990,7 +2998,7 @@ body.recording #status { order: 2; }
     outWorker.postMessage({id: outJob.id, s: cloneState(job.p.s), time: 8000, depth: 30, history: [], opts: CNN ? {cnn: CNN, mcts: {nodes: job.n}} : {nn: NN, mcts: {nodes: job.n}}});
   }
   function outDrop(){ outFails++; try { outWorker.terminate(); } catch {} outWorker = outJob = null; }
-  function outDone(info){
+  function outDone(info, best){
     const {p, n} = outJob;
     if(outSeq > 2 && n === OUT_QUICK && Number.isFinite(info.q) && Date.now() - outJob.since > 80) OUT_FULL = 100;
     outJob = null; outFails = 0;
@@ -2998,7 +3006,7 @@ body.recording #status { order: 2; }
     const sure = !Number.isFinite(info.q), v = sure ? Math.sign(info.score || 0) : Math.max(-0.98, Math.min(0.98, info.q));
     const x = sure ? v * OUT_MAX : logOdds((1 + v) / 2);
     if(outRaw.size > 4000) outRaw.clear();
-    outRaw.set(p.key, {n: sure ? Infinity : n, x: p.s.turn === 0 ? x : -x, sure: sure && v !== 0});
+    outRaw.set(p.key, {n: sure ? Infinity : n, x: p.s.turn === 0 ? x : -x, sure: sure && v !== 0, best: n >= OUT_FULL ? best : null});
     queueEval(); outPump();
   }
   // once per frame at most
@@ -3163,7 +3171,7 @@ body.recording #status { order: 2; }
       game: 'quoridor', mode, level: mode === 'ai' ? aiLevelKey : null, you: local ? null : mySeat,
       result, reason: 'goal', moveCount: moveList.length, moves: codes(), first: window.__qFirst | 0,
       // custom: played on from a record or a taken-over game; engine / watch: another engine, AI-vs-AI (kept apart in stats)
-      ...(custom ? {custom: true} : {}), ...(mode === 'ai' && oppEngine !== 'ours' ? {engine: oppEngine, engineName: engineName(oppEngine)} : mode === 'ai' ? {model: ourModel === 'cnn' ? 'ariadne' : 'teichos'} : {}), ...(mode === 'ai' && watch ? {watch: true} : {}),
+      ...(custom ? {custom: true} : {}), ...(mode === 'ai' && !fair ? {helped: true} : {}), ...(mode === 'ai' && oppEngine !== 'ours' ? {engine: oppEngine, engineName: engineName(oppEngine)} : mode === 'ai' ? {model: ourModel === 'cnn' ? 'ariadne' : 'teichos'} : {}), ...(mode === 'ai' && watch ? {watch: true} : {}),
       durationSec: Math.round((Date.now() - gameStart) / 1000),
     });
     if(rec) renderRecords();
@@ -3179,7 +3187,7 @@ body.recording #status { order: 2; }
     // animation clocks are keyed by move count, which repeats after an undo or a new game: start them over
     for(const k in animClock) delete animClock[k];
     setToast(''); notice = ''; remoteLost = null;
-    ratedDone = false; lastEloChange = null; rated = true; custom = false;
+    ratedDone = false; lastEloChange = null; rated = true; fair = true; custom = false;
     gameStart = Date.now();
     if(!quiet){ refreshLegalWalls(); refreshAll(); }
   }
@@ -3592,7 +3600,7 @@ body.recording #status { order: 2; }
       if(keep.length && keep[keep.length-1][0] === mySeat) keep.pop();
     }
     rebuild(keep.map(([, mv]) => encodeMove(mv)), window.__qFirst | 0);
-    rated = false;                              // an undo makes the game unrated (set after the rebuild, which resets it)
+    rated = fair = false;                       // an undo makes the game unrated (set after the rebuild, which resets it)
     if(aiMoves(state.turn)) scheduleAiTurn(); else analyze();
   };
   $('status').addEventListener('click', e => { const box = $('status'); if(e.target.closest('button') || !box.classList.contains('plain')) return; statusGone = $('statusText').textContent; box.classList.add('gone'); });
@@ -3687,7 +3695,7 @@ body.recording #status { order: 2; }
     if(v.startsWith('net:')){ if(watch) sessionStorage.setItem('qq-ai2', JSON.stringify({me: myEngine, lv: myLevelKey})); const u = new URL(location.href); v.slice(4) ? u.searchParams.set('net', v.slice(4)) : u.searchParams.delete('net'); location.href = u; return; }
     if(v === 'cnn' || v === 'ab'){ oppEngine = 'ours'; ourModel = v; }
     else { oppEngine = v; bridgeWarmup(v); }
-    aiLevel = levelFor(aiLevelKey); if(moveList.length) rated = false;
+    aiLevel = levelFor(aiLevelKey); if(moveList.length) rated = fair = false;
     syncControls(); refreshAll(); $('pickBtn').focus();
   }
   $('pickBtn').onclick = () => openPick($('pickMenu').hidden);
@@ -3722,7 +3730,7 @@ body.recording #status { order: 2; }
   $('myLevelSeg').onclick = e => { const v = e.target.dataset?.v; if(!v) return; myLevelKey = v; syncControls(); refreshAll(); };
   $('levelSeg').onclick = e => {
     const v = e.target.dataset?.v; if(!v || !LEVEL_NAME[v]) return;
-    if(v !== aiLevelKey && moveList.length) rated = false;
+    if(v !== aiLevelKey && moveList.length) rated = fair = false;
     aiLevelKey = v; aiLevel = levelFor(v);
     syncControls(); refreshAll();
   };
@@ -3748,7 +3756,7 @@ body.recording #status { order: 2; }
   }
   hintBtn.onclick = () => {
     if(mode !== 'ai' || !isMyTurn()) return;
-    rated = false;
+    rated = fair = false;
     const at = moveList.length, show = mv => { if(mv && moveList.length === at){ hintMove = {mv, at}; refreshAll(); } };
     if(evals[at] && evals[at].best) return show(evals[at].best);
     setToast('추천 수를 찾는 중…');
