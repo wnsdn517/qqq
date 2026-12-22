@@ -97,7 +97,9 @@
     if (!code || closed || !A || spec) return;
     try {
       sessionStorage.setItem(SKEY, JSON.stringify({ g: A.id, code, host, gid, first: firstSide, pair: pairTok, paired: wasPaired,
-        pub: isPublic, moves: A.moves(), who, res: resignedGid === gid ? resignedBy : '', t: Date.now(), seats: seatsN, started }));
+        pub: isPublic, moves: A.moves(), who, res: resignedGid === gid ? resignedBy : '',
+        clock: host && clk ? { gid: clk.gid, who: clk.who, end: clk.end, key: clkKey } : null,
+        t: Date.now(), seats: seatsN, started }));
     } catch { }
   }
   function clearSession() { try { sessionStorage.removeItem(SKEY); } catch { } }
@@ -178,7 +180,7 @@
       canSend: () => (conn?.open ? '' : '상대가 연결되면 보낼 수 있어요'),
       send: m => tx({ t: 'chat', m }),
       typing: () => tx({ t: 'typing' }),   // tiny message: older clients ignore unknown types
-      quick: true,
+      quick: false,
     };
     const pop = window.OlPop && window.OlPop.roomChat(o);
     if (pop) { chatUi = pop; const h = $('olChat'); if (h) h.hidden = true; }
@@ -218,6 +220,7 @@
             <span>공개</span>
           </label>
         </div>
+        <div class="ol-divider"><span>또는 코드로 참가</span></div>
         <div class="ol-join">
           <input id="olCode" maxlength="4" placeholder="방 코드" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="방 코드">
           <button class="btn" id="olJoin" aria-label="참가" title="참가"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>참가</span></button>
@@ -256,7 +259,7 @@
     const sty = document.createElement('style');
     sty.textContent = `body.ol-spec .game{pointer-events:none !important}
       body.ol-spec #undoBtn,body.ol-spec #newBtn,body.ol-spec #olFirstRoom{display:none !important}
-      .online-panel{display:flex;flex-direction:column;gap:10px;padding:10px;border-radius:14px;background:var(--surface);border:1px solid var(--line)}
+      .online-panel{display:flex;flex-direction:column;gap:10px;padding:var(--s-4) 2px var(--s-2);border:0;border-top:1px solid var(--line);border-radius:0;background:none}
       .online-panel [hidden]{display:none !important}
       .online-panel #olIdle,.online-panel #olRoom{display:flex;flex-direction:column;gap:6px}
       .online-panel .ol-create{display:flex;gap:8px;align-items:stretch}
@@ -267,10 +270,12 @@
       .online-panel .ol-pub input{position:absolute;opacity:0;pointer-events:none}
       .online-panel .ol-pub:has(input:checked){color:var(--p1);border-color:color-mix(in srgb,var(--p1) 40%,var(--line));background:var(--p1-soft)}
       .online-panel .ol-join{display:flex;gap:8px;align-items:stretch}
-      .online-panel .ol-join input{flex:1;min-width:0;min-height:44px;border-radius:11px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);
+      .online-panel .ol-join input{flex:1;min-width:0;min-height:44px;border-radius:0;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);
         font:inherit;font-weight:800;font-size:17px;letter-spacing:.24em;text-align:center;text-transform:uppercase;padding:0 8px}
       .online-panel .ol-join .btn{min-width:76px;gap:5px;padding:0 12px}
       .online-panel .ol-join .btn svg{width:16px;height:16px}
+      .online-panel .ol-divider{display:flex;align-items:center;gap:9px;color:var(--dim);font-size:11px;font-weight:650}
+      .online-panel .ol-divider:before,.online-panel .ol-divider:after{content:"";height:1px;flex:1;background:var(--line)}
       .online-panel .ol-first{display:flex;align-items:center;gap:8px}
       .online-panel .ol-first[hidden]{display:none!important}
       .online-panel .ol-fl{display:inline-flex;align-items:center;gap:4px;flex:none;color:var(--dim);font-size:12px;font-weight:700}
@@ -289,27 +294,35 @@
       .online-panel .ol-vis[hidden]{display:none!important}
       .online-panel .ol-state{display:flex;align-items:center;justify-content:center;gap:8px;min-height:20px;font-size:12.5px;font-weight:600;color:var(--dim);text-align:center}
       .online-panel .ol-state.bad{color:var(--p2)}
+      .online-panel .ol-state{font-size:12px;line-height:1.35}
+      .online-panel #olIdle{gap:10px}
       .online-panel .btn.icon{width:44px;padding:0}
       .ol-clock{position:absolute;left:0;right:0;bottom:0;height:4px;background:color-mix(in srgb,var(--line) 55%,transparent);pointer-events:none;z-index:1}
       .ol-clock>i{display:block;height:100%;width:100%;background:linear-gradient(90deg,color-mix(in srgb,var(--c,var(--p1)) 55%,#fff),var(--c,var(--p1)));box-shadow:0 0 10px 0 color-mix(in srgb,var(--c,var(--p1)) 60%,transparent);transition:width .25s linear}
-      .seat-bar:has(>.ol-clock){overflow:hidden;border-radius:12px}
-      .ol-clock.low>i{background:linear-gradient(90deg,#fb7185,#ef4444);box-shadow:0 0 12px 0 rgba(239,68,68,.75);animation:olBarPulse .9s ease-in-out infinite alternate}
-      .ol-clock>b{position:absolute;right:10px;top:50%;transform:translateY(-50%);padding:2px 9px;border-radius:999px;background:color-mix(in srgb,var(--c,var(--p1)) 85%,#000);font-size:12px;line-height:16px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums;white-space:nowrap;box-shadow:0 1px 4px rgb(0 0 0 / .35)}
-      .ol-clock.low>b{background:#ef4444;animation:olBarPulse .9s ease-in-out infinite alternate}
-      @keyframes olBarPulse{from{filter:brightness(1)}to{filter:brightness(1.35) saturate(1.25)}}
-      .ol-urgent{position:fixed;inset:0;pointer-events:none;z-index:9998;opacity:0;transition:opacity .5s ease;overflow:hidden}
+      .seat-bar:has(>.ol-clock){overflow:visible;border-radius:12px}
+      .ol-clock.low>i{background:#ef4444;box-shadow:none;animation:none}
+      .ol-clock>b{position:absolute;left:50%;right:auto;top:-22px;transform:translateX(-50%);padding:2px 9px;border-radius:999px;background:color-mix(in srgb,var(--c,var(--p1)) 85%,#000);font-size:12px;line-height:16px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums;white-space:nowrap;box-shadow:0 1px 4px rgb(0 0 0 / .35)}
+      .ol-clock.low>b{background:#ef4444;animation:olUrgentBlink 1s steps(2,end) infinite}
+      .ol-clock.critical>b{animation-duration:.38s}
+      @keyframes olUrgentBlink{to{opacity:.5}}
+      .ol-urgent{position:fixed;inset:0;pointer-events:none;z-index:9996;opacity:0;overflow:hidden;transition:opacity .2s ease}
       .ol-urgent.on{opacity:1}
-      .ol-urgent>div{position:absolute;inset:0;clip-path:inset(0);background:radial-gradient(ellipse at center,transparent 62%,rgba(239,68,68,.55) 100%);box-shadow:inset 0 0 26px 6px rgba(239,68,68,.6)}
-      @media (prefers-reduced-motion: reduce){.ol-clock.low>i{animation:none}}
+      .ol-urgent>div{position:absolute;inset:0;clip-path:inset(0);background:radial-gradient(ellipse at center,transparent 62%,rgba(239,68,68,.52) 100%);box-shadow:inset 0 0 28px 6px rgba(239,68,68,.5);filter:url(#olWobble);animation:olEdgeWave 1s ease-in-out infinite alternate}
+      .ol-urgent.critical>div{animation-duration:.38s}
+      @keyframes olEdgeWave{to{opacity:.48}}
+      .ol-turn-banner{position:fixed;z-index:9997;top:max(10px,env(safe-area-inset-top));left:50%;transform:translate(-50%,-8px);opacity:0;pointer-events:none;display:flex;align-items:center;gap:9px;padding:9px 14px 11px;border-radius:13px;background:var(--p1,#2563eb);background-image:linear-gradient(90deg,rgba(255,255,255,.45) 0%,rgba(255,255,255,.45) var(--turn-progress,100%),transparent var(--turn-progress,100%),transparent 100%);background-repeat:no-repeat;background-size:100% 2px;background-position:left bottom;color:#fff;font-size:12px;font-weight:750;font-variant-numeric:tabular-nums;box-shadow:0 4px 14px rgb(0 0 0 / .18);transition:opacity .16s,transform .16s;white-space:nowrap}
+      .ol-turn-banner b{padding-left:9px;border-left:1px solid rgb(255 255 255 / .42);font-size:14px;font-weight:850;font-variant-numeric:tabular-nums}
+      .ol-turn-banner.on{opacity:1;transform:translate(-50%,0)}
+      .ol-turn-banner.low{background-color:#d92d20}
+      .ol-turn-clock .ol-clock>b{display:none}
       .ol-dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
       .ol-dot.waiting{background:var(--p1)}
       .ol-dot.connected{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 18%,transparent)}
-      .ol-dot.connecting,.ol-dot.reconnecting{background:light-dark(#d97706,#f5a524);animation:olPulse 1.2s ease-in-out infinite alternate}
+      .ol-dot.connecting,.ol-dot.reconnecting{background:light-dark(#d97706,#f5a524);animation:none}
       .ol-dot.full,.ol-dot.failed{background:var(--p2)}
       @keyframes olPulse{from{opacity:.3}to{opacity:1}}
       .online-panel .ol-code{position:relative;border-radius:14px}
-      .online-panel.is-waiting .ol-code{animation:olWait 2.4s ease-in-out infinite}
-      .online-panel.is-waiting .ol-dot.waiting{animation:olPulse 1s ease-in-out infinite alternate}
+      .online-panel.is-waiting .ol-code,.online-panel.is-waiting .ol-dot.waiting{animation:none}
       @keyframes olWait{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--p1) 0%,transparent);color:var(--ink)}50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--p1) 14%,transparent);color:var(--p1)}}
       @media (prefers-reduced-motion: reduce){.online-panel.is-waiting .ol-code{animation:none}}`;
     document.head.appendChild(sty);
@@ -509,6 +522,12 @@
     if (ses && Array.isArray(ses.moves) && ses.moves.length) {
       try { A.load(ses.moves); who = Array.isArray(ses.who) ? ses.who.slice(0, ses.moves.length) : []; restored = true; } catch { }
     }
+    if (asHost && ses?.clock && ses.clock.gid === gid && ['h', 'g'].includes(ses.clock.who)
+      && Number.isFinite(ses.clock.end) && ses.clock.key === `${gid}:${A.moves().length}:${ses.clock.who}`) {
+      clk = { gid, who: ses.clock.who, end: ses.clock.end };
+      clkKey = `${gid}:${A.moves().length}:${clk.who}`;
+      view = { ...clk };
+    }
     if (ses && ses.res) markResigned(ses.res, '', true);
     saveSession();
     if (asHost) {
@@ -691,7 +710,7 @@
       if (document.body.classList.contains('setup') && (!multi || started)) A.enter(myColor());   // the other player is in: to the board
       refresh();
       tx({ t: 'sync', gid, moves: A.moves(), first: firstSide });
-      if (host) { clkKey = ''; timerTick(); }   // the host tells the new guest whose clock is running
+      if (host) { timerTick(); sendClock(); }   // keep the same deadline and give a reconnecting guest the remaining time
     });
     c.on('data', d => { if (conn !== c) return; lastSeen = Date.now(); if (d && typeof d === 'object') onData(d); });
     // ICE reports 'disconnected' within seconds of a path dying but 'failed' only ~30 s later: probe at once and
@@ -918,18 +937,33 @@
     }
     setInterval(() => { if (!closed && code) { syncButtons(); turnNotice(); } }, 500);
   }
-  // when the turn comes back to this side, say so in the chat (local line, not sent to the other side)
+  // Keep a game-level turn alert on screen instead of adding an automatic line to chat.
   let turnNoticeKey = '';
+  let turnBanner = null, turnBannerTime = null;
   function turnNotice() {
-    if (!chatUi || !A.turn || !inGame()) { turnNoticeKey = ''; return; }
+    if (!A.turn || !inGame()) { turnNoticeKey = ''; document.body.classList.remove('ol-my-turn'); turnBanner?.classList.remove('on', 'low'); return; }
     let t = null; try { t = A.turn(); } catch { return; }
-    if (t === null || t === undefined) return;
+    if (t === null || t === undefined) { turnBanner?.classList.remove('on', 'low'); document.body.classList.remove('ol-my-turn'); turnNoticeKey = ''; return; }
     const mine = multi ? seatOf(t) === mySeat : t === myColor();
     const key = gid + ':' + A.moves().length;
-    if (!mine || key === turnNoticeKey) return;
+    document.body.classList.toggle('ol-my-turn', mine);
+    if (!A.turnBanner) return;
+    if (!turnBanner) {
+      turnBanner = document.createElement('div'); turnBanner.className = 'ol-turn-banner';
+      turnBanner.setAttribute('role', 'status'); turnBanner.setAttribute('aria-live', 'polite');
+      turnBanner.innerHTML = `<span>${T('내 차례')}</span><b></b>`;
+      turnBannerTime = turnBanner.querySelector('b');
+      document.body.appendChild(turnBanner);
+    }
+    if (!mine) { turnBanner.classList.remove('on', 'low'); turnNoticeKey = ''; return; }
+    const left = view && view.gid === gid ? Math.max(0, view.end - Date.now()) : null;
+    if (left === null) turnBanner.style.removeProperty('--turn-progress');
+    else turnBanner.style.setProperty('--turn-progress', `${Math.max(0, Math.min(100, left / TURN_MS * 100))}%`);
+    turnBannerTime.textContent = left === null ? '' : `${Math.floor(left / 60000)}:${String(Math.ceil(left / 1000) % 60).padStart(2, '0')}`;
+    turnBanner.classList.add('on');
+    turnBanner.classList.toggle('low', left !== null && left <= 15000);
+    if (key === turnNoticeKey) return;
     turnNoticeKey = key;
-    chatUi.model.receive({ id: 'turn-' + gid + '-' + A.moves().length, n: '알림', x: '내 차례에요', s: 'sys', t: Date.now() }, Date.now());
-    chatUi.refresh();
   }
   // ---------- fair play ----------
   // Every list or move from the other side is replayed with this page's own engine before it is used (adapter.sides),
@@ -1069,7 +1103,7 @@
   function clearClock() { clk = null; clkKey = ''; view = null; tmo = { h: 0, g: 0 }; }
   function timerTick() {
     if (!host || closed || !code) return;
-    if (!conn?.open) { clearClock(); return; }
+    if (!conn?.open) return;   // a dropped link pauses clock delivery, never the deadline
     const who = turnWho();
     const key = who ? gid + ':' + A.moves().length + ':' + who : '';
     if (key !== clkKey) {
@@ -1077,8 +1111,14 @@
       clk = who ? { gid, who, end: Date.now() + TURN_MS } : null;
       view = clk ? { gid, who, end: clk.end } : null;
       tx({ t: 'clock', gid, who: who || 0, left: who ? TURN_MS : 0 });
+      saveSession();
     }
     if (clk && Date.now() >= clk.end) timeout(clk.who);
+  }
+  function sendClock() {
+    if (!host || !conn?.open) return;
+    const left = clk ? Math.max(0, clk.end - Date.now()) : 0;
+    tx({ t: 'clock', gid, who: clk && left ? clk.who : 0, left });
   }
   // host: the side to move ran out of time
   function timeout(who) {
@@ -1190,22 +1230,11 @@
     A.notice?.(d.who === 'g' ? '시간 초과로 졌어요 · 패배' : '상대가 시간 초과로 졌어요 · 승리');
     saveSession(); syncButtons();
   }
-  // draws the countdown bar inside the seat bar of the side to move (games mark it with .seat-bar.active)
-  let urgentEl = null;   // red glow in the four corners while the turn is nearly out
-  function urgentLayer() {
-    if (!urgentEl) {
-      // the warning edge wobbles through an SVG displacement filter; the wobble is skipped for reduced motion
-      urgentEl = document.createElement('div'); urgentEl.className = 'ol-urgent';
-      const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-      urgentEl.innerHTML = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="olWobble" x="-4%" y="-4%" width="108%" height="108%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.006 0.009" numOctaves="1" seed="4" result="n">' + (still ? '' : '<animate attributeName="baseFrequency" dur="3.2s" values="0.006 0.009;0.011 0.006;0.006 0.009" repeatCount="indefinite"/>') + '</feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="' + (still ? 0 : 34) + '" xChannelSelector="R" yChannelSelector="G"/></filter></svg><div style="filter:url(#olWobble)"></div>';
-      document.body.appendChild(urgentEl);
-    }
-    return urgentEl;
-  }
+  // The fixed turn banner carries the visible countdown; this bar stays on the active seat.
   function paintClock() {
     const v = view && view.gid === gid && inGame() ? view : null;
     const seat = v ? document.querySelector('.seat-bar.active') : null;
-    if (!seat) { clockBar?.remove(); clockBar = null; if (urgentEl) urgentEl.classList.remove('on'); return; }
+    if (!seat) { clockBar?.remove(); clockBar = null; return; }
     if (clockBar && clockBar.parentNode !== seat) { clockBar.remove(); clockBar = null; }   // the game redrew its seat bar
     if (!clockBar) {
       clockBar = document.createElement('div'); clockBar.className = 'ol-clock';
@@ -1217,7 +1246,6 @@
     clockBar.firstChild.style.width = (left / TURN_MS * 100).toFixed(1) + '%';
     clockBar.lastChild.textContent = Math.ceil(left / 1000) + '초';
     clockBar.classList.toggle('low', left < 15000);
-    urgentLayer().classList.toggle('on', left < 15000);
   }
 
   // ---------- commit-reveal for hidden information (pure; no DOM) ----------
@@ -1269,6 +1297,7 @@
     fair: FAIR,
     mount(adapter) {
       A = adapter; ui(); render(); hookButtons();
+      if (A.turnBanner) document.body.classList.add('ol-turn-clock');
     loadPop().then(P => { if (P) { P.mount(); render(); } return loadChatLib(); }).then(setupChat);
       // Count this tab as online even when it is playing the AI, without delaying the board.
       setTimeout(() => loadLobby().then(L => { if (L) L.auto(A.id); }), 700);

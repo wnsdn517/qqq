@@ -142,6 +142,8 @@
 .qchat-msg.cont{margin-top:-4px}
 .qchat-msg a{display:inline-block;margin-top:2px;padding:3px 10px;border-radius:999px;background:var(--p1,#2563eb);color:#fff;font-weight:800;font-size:12.5px;text-decoration:none}
 .qchat-msg.mine b{color:var(--p1,#2563eb)}
+.qchat-msg.system{align-self:center;max-width:94%;padding:5px 10px;border-radius:999px;background:color-mix(in srgb,var(--dim,#667085) 12%,transparent);color:var(--dim,#667085);font-size:11.5px;text-align:center}
+.qchat-msg.system b{display:none}
 .qchat-msg.pending{opacity:.5;transition:opacity .2s}
 .qchat-msg time{margin-left:6px;color:var(--dim,#667085);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .qchat-msg.pending time{font-style:italic}
@@ -272,8 +274,8 @@
         const prev = rows[i - 1], next = rows[i + 1];
         const cont = same(prev, m), last = !same(m, next);
         const li = document.createElement('li');
-        li.className = 'qchat-msg' + (m.mine ? ' mine' : '') + (cont ? ' cont' : '') + (m.pending ? ' pending' : '');
         const sys = m.s === 'sys';   // local lines (turn notice): their stored text is Korean, shown in the page language
+        li.className = 'qchat-msg' + (m.mine ? ' mine' : '') + (sys ? ' system' : '') + (cont ? ' cont' : '') + (m.pending ? ' pending' : '');
         const text = document.createElement('span'); fill(text, sys ? tr(m.x) : m.x);
         const parts = [];
         if (!cont) { const name = document.createElement('b'); name.textContent = sys || m.n === '익명' ? tr(m.n) : m.n; parts.push(name); }
