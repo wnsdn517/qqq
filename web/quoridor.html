@@ -1860,6 +1860,11 @@ body.recording #status { order: 2; }
     apex: ['Apex', 'quoridor-ai.com · 트랜스포머 AI · 수를 서버로 보내요', 'Ap', '#8a3fd1'],
     ishtar: ['Ishtar', 'quoridor-ai.com · 수를 서버로 보내요', 'Is', '#c0407a'],
     ka: ['Ka', 'quoridor-ai.com · 수를 서버로 보내요', 'Ka', '#3f7fd1']};
+  // 기록: results by model. Our own two are named in new records (saveRecord); older ones had none, and Ariadne was the default
+  Records.models = {
+    levels: {easy: '쉬움', normal: '보통', hard: '강함', custom: '직접'}, own: ['ariadne', 'teichos'], old: 'ariadne',
+    info: id => { const m = MODELS[{ariadne: 'cnn', teichos: 'ab'}[id] || id]; return id === 'ariadne' ? ['Ariadne', 'Α', '#d9534f'] : id === 'theseus' ? ['Theseus', 'Θ', '#2a8f5a'] : m ? [m[0], m[2], m[3]] : null; },
+  };
   // Theseus runs through the bridge on this PC; it can take the player's seat too (AI vs AI: 'br:theseus')
   MODELS['br:theseus'] = MODELS.theseus;
   // OURS_BRIDGE: our engines on the bridge (Theseus a9, and 'th:NAME' its other nets, added when the bridge lists them)
@@ -3157,7 +3162,7 @@ body.recording #status { order: 2; }
       game: 'quoridor', mode, level: mode === 'ai' ? aiLevelKey : null, you: local ? null : mySeat,
       result, reason: 'goal', moveCount: moveList.length, moves: codes(), first: window.__qFirst | 0,
       // custom: played on from a record or a taken-over game; engine / watch: another engine, AI-vs-AI (kept apart in stats)
-      ...(custom ? {custom: true} : {}), ...(mode === 'ai' && oppEngine !== 'ours' ? {engine: oppEngine, engineName: engineName(oppEngine)} : {}), ...(mode === 'ai' && watch ? {watch: true} : {}),
+      ...(custom ? {custom: true} : {}), ...(mode === 'ai' && oppEngine !== 'ours' ? {engine: oppEngine, engineName: engineName(oppEngine)} : mode === 'ai' ? {model: ourModel === 'cnn' ? 'ariadne' : 'teichos'} : {}), ...(mode === 'ai' && watch ? {watch: true} : {}),
       durationSec: Math.round((Date.now() - gameStart) / 1000),
     });
     if(rec) renderRecords();

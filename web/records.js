@@ -27,15 +27,16 @@
   const rpc = (fn, body, keepalive) => fetch(SB + fn, {
     method: 'POST', keepalive: !!keepalive, headers: { apikey: SBKEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}),
   }).then(res => res.ok ? (res.status === 204 ? null : res.json()) : Promise.reject(new Error('cloud ' + res.status)));
-  let statsP = null;
+  let statsP = null, sent = Promise.resolve();   // sent: the last result on its way, so the totals read after it include it
   const Cloud = {
     // a finished game -> everyone's win rates (shared records opened here are someone else's game)
     report(r) {
       if (!r || !r.game || !r.result || r.shared) return;
-      rpc('submit_result', {
+      // p_engine: the model a person played to the end (empty for AI vs AI and for games played on from a record)
+      sent = rpc('submit_result', {
         p_game: r.game, p_mode: r.mode, p_level: r.mode === 'ai' ? r.level || null : null, p_result: r.result,
-        p_engine: r.engine || null, p_rated: !(r.custom || r.engine || r.watch),
-      }, true).catch(() => {});
+        p_engine: r.mode === 'ai' && !r.custom && !r.watch ? r.engine || r.model || null : null, p_rated: !(r.custom || r.engine || r.watch),
+      }, true).catch(() => {}).then(() => { statsP = null; try { sessionStorage.removeItem('qqq-cloud-stats'); } catch {} });
     },
     // upload a record -> link that opens its replay on any device
     share(r) {
@@ -52,6 +53,9 @@
         return v;
       }).catch(() => { statsP = null; return null; }));
     },
+    // everyone's results per AI model of one game: [{ model, level, w, l, d }] (the person's side), or null
+    // (supabase/model-stats.sql not run yet, or offline)
+    models(game) { return sent.then(() => rpc('model_stats', { p_game: game })).then(rows => (rows || []).map(x => ({ model: x.model, level: x.level, w: +x.w, l: +x.l, d: +x.d }))).catch(() => null); },
     // one page load -> visit counters (vid: random id kept in this browser, tells visitors apart)
     visit() {
       let vid;
@@ -197,7 +201,8 @@
     if (diff === 1) return '어제';
     return (t.getFullYear() === a.getFullYear() ? '' : t.getFullYear() + '년 ') + (t.getMonth() + 1) + '월 ' + t.getDate() + '일';
   };
-  const modeText = r => (r.watch ? 'AI끼리' : MODE[r.mode] || r.mode || '') + (r.engine ? ' · ' + (r.engineName || r.engine) : r.mode === 'ai' && LEVEL[r.level] ? ' · ' + LEVEL[r.level] : '')
+  const modeText = r => (r.watch ? 'AI끼리' : MODE[r.mode] || r.mode || '') + (r.engine ? ' · ' + (r.engineName || r.engine) : r.model && Records.models ? ' · ' + (Records.models.info(r.model) || [r.model])[0] : '')
+    + (r.mode === 'ai' && (Records.models ? Records.models.levels : LEVEL)[r.level] && !(r.engine && !Records.models) ? ' · ' + (Records.models ? Records.models.levels : LEVEL)[r.level] : '')
     + (r.custom ? ' · 이어 둔 판' : '');
   const resText = r => ({ win: '승리', loss: '패배', draw: '무승부', p1: '선공 승', p2: '후공 승' })[r.result] || '';
   // how a game ended (the reasons game pages save; others are left out)
@@ -228,11 +233,62 @@
 
   // 전체 기록: everyone's results per level (shared server), filled in when it answers
   let recTab = 'mine';
+  // Results by AI model, for a page with several opponents: it sets Records.models = { info: id => [name, letter, colour] or
+  // null, levels: { easy: '쉬움', ... }, old: 'ariadne' } (old: the model most results without a model name were played
+  // against). rows: [{ model, level, w, l, d }], always the person's side.
+  function modelTable(rows, who) {
+    const M = Records.models, by = new Map();
+    for (const r of rows) {
+      const m = by.get(r.model) || { id: r.model, w: 0, l: 0, d: 0, lv: {} }, v = m.lv[r.level] || (m.lv[r.level] = { w: 0, l: 0, d: 0 });
+      for (const k of 'wld') { m[k] += r[k]; v[k] += r[k]; }
+      by.set(r.model, m);
+    }
+    const n = m => m.w + m.l + m.d, pct = m => (m.w + m.l ? Math.round(m.w / (m.w + m.l) * 100) : 0), score = m => `${m.w}승 ${m.l}패` + (m.d ? ` ${m.d}무` : '');
+    const box = el('div', 'rec-models'), list = [...by.values()].filter(n).sort((a, b) => n(b) - n(a));
+    if (!list.length) return null;
+    const sum = list.reduce((a, m) => ({ w: a.w + m.w, l: a.l + m.l, d: a.d + m.d }), { w: 0, l: 0, d: 0 });
+    const bar = m => { const b = el('span', 'rec-bar'), i = el('i'); i.style.width = pct(m) + '%'; b.append(i); return b; };
+    const head = el('div', 'rec-vs');
+    const side = (label, value, cls) => { const s = el('span', cls); s.append(el('small', null, label), el('b', null, value)); return s; };
+    head.append(side(who, `${sum.w}승`, 'me'), side('AI', `${sum.l}승`, 'ai'), bar(sum));
+    box.append(head);
+    for (const m of list) {
+      const [name, letter, colour] = M.info(m.id) || [m.id, m.id.slice(0, 1).toUpperCase(), 'var(--dim)'];
+      const d = el('details', 'rec-model'), s = el('summary'), ic = el('span', 'rec-ic', letter), t = el('span', 'rec-mt'), p = el('span', 'rec-pct');
+      ic.style.background = colour; ic.setAttribute('aria-hidden', 'true');
+      t.append(el('b', null, name), el('small', null, `${n(m)}판 · ${score(m)}`));
+      p.append(el('b', null, pct(m) + '%'), el('small', null, '승률'));
+      s.append(ic, t, p, bar(m)); d.append(s);
+      const lv = el('div', 'rec-lvs');
+      for (const k of [...Object.keys(M.levels), ...Object.keys(m.lv).filter(k => !M.levels[k])]) if (m.lv[k] && n(m.lv[k])) {
+        const row = el('div'); row.append(el('span', null, M.levels[k] || k || '–'), bar(m.lv[k]), el('small', null, score(m.lv[k]))); lv.append(row);
+      }
+      d.append(lv); box.append(d);
+    }
+    return box;
+  }
   function allStats(container, game) {
     const box = el('div', 'rec-all');
     const note = el('p', 'rec-note', '불러오는 중…');
     box.append(note); container.append(box);
     if (!game) return;
+    if (Records.models) {
+      Promise.all([Cloud.models(game), sent.then(() => Cloud.stats())]).then(([rows, v]) => {
+        if (!rows && !v) { note.textContent = '서버에 연결할 수 없어요 · 인터넷 연결을 확인해 주세요.'; return; }
+        // results from before the model was sent with them: the level totals minus what the named models of ours account for
+        const all = (rows || []).slice(), own = Records.models.own || [], g = (v && v[game]) || {};
+        let older = false;
+        for (const k of Object.keys(g)) {
+          const x = { model: Records.models.old, level: k };
+          for (const c of 'wld') x[c] = Math.max(0, (g[k][c] || 0) - all.filter(r => own.includes(r.model) && r.level === k).reduce((a, r) => a + r[c], 0));
+          if (x.w + x.l + x.d) { all.push(x); older = true; }
+        }
+        const t = modelTable(all, '사람');
+        if (t) box.prepend(t);
+        note.textContent = [t ? '' : '아직 모두의 기록이 없어요', '사람이 끝까지 둔 판만 세요', '승률은 사람 쪽이에요', older ? '모델 이름이 없던 예전 판은 Ariadne로 세요' : '', '결과는 IP 주소와 함께 서버에 저장돼요'].filter(Boolean).join(' · ');
+      });
+      return;
+    }
     Cloud.stats().then(v => {
       const g = v && v[game];
       note.textContent = '';
@@ -272,7 +328,11 @@
         if (recTab === 'all') { allStats(container, game); return; }
         const st = game ? Records.stats(game) : {};
         const lv = Object.keys(LEVEL).filter(k => st[k] && st[k].w + st[k].l + st[k].d);
-        if (lv.length) {
+        if (Records.models) {
+          const t = modelTable(recs.filter(r => r.mode === 'ai' && !r.watch && !r.custom && !r.shared && /^(win|loss|draw)$/.test(r.result))
+            .map(r => ({ model: r.engine || r.model || Records.models.old, level: r.level || '', w: +(r.result === 'win'), l: +(r.result === 'loss'), d: +(r.result === 'draw') })), '나');
+          if (t) container.append(t);
+        } else if (lv.length) {
           const box = el('div', 'rec-stats');
           for (const k of lv) {
             const { w, l, d } = st[k], n = w + l + d, pct = Math.round(w / n * 100);
