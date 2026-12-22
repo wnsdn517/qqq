@@ -1687,12 +1687,15 @@ body.recording #status { order: 2; }
   // how long hard keeps reading while the player thinks (stopped when the tab is hidden)
   const PONDER_MS = 180000;
   const LEVEL_NAME = {easy:'쉬움', normal:'보통', hard:'강함', custom:'직접'};
-  // Elo against the AI. Level ratings come from engine-vs-engine matches;
-  // your rating starts at 1000 and moves like chess Elo. Undo / hint / changing
-  // level mid-game make a game unrated.
-  const AI_ELO = {easy: 900, normal: 1300, hard: 1400};
-  // the ratings above were measured for alpha-beta easy/normal and the net's hard; other pairs play unrated
-  const eloKnown = () => oppEngine === 'ours' && !watch && (aiLevelKey === 'hard' ? ourModel === (CNN ? 'cnn' : 'ab') : aiLevelKey !== 'custom' && ourModel === 'ab');
+  // Elo against the AI: yours starts at 1000 and moves like chess Elo. A game with an undo, a hint, a level changed on the
+  // way or one played on from a position does not count.
+  // Ratings of the levels, from matches between them (110 games, _scratch/outlook/ladder.mjs, about +-80 each, Teichos 쉬움
+  // set to 900). Theseus is an estimate: Ariadne's at about the same reading, plus the 220 it is ahead of her at equal playouts.
+  const AI_ELO = {ab: {easy: 900, normal: 1150, hard: 1300}, cnn: {easy: 1100, normal: 1550, hard: 1800}, theseus: {easy: 1750, normal: 1950, hard: 2050}};
+  // moving first is worth about 70 points here (strong engines win 60% with it)
+  const FIRST_EDGE = 70;
+  const aiElo = () => watch || oppEngine === 'ours' && ourModel !== 'ab' && window.QNET_CUR ? null : AI_ELO[oppEngine === 'ours' ? (ourModel === 'ab' || !CNN ? 'ab' : 'cnn') : oppEngine]?.[aiLevelKey] || null;
+  const eloKnown = () => aiElo() !== null;
 
   let state = newState();
   // the opponent's model (auto: easy/normal alpha-beta, hard the CNN) and the custom level's settings per model (kept on
@@ -1957,10 +1960,10 @@ body.recording #status { order: 2; }
     if(mode!=='ai' || ratedDone || moveList.length < 4) return;
     ratedDone = true;
     if(!rated){ lastEloChange = {unrated: true}; return; }
-    const e = loadElo(), opp = AI_ELO[aiLevelKey];
+    const e = loadElo(), opp = aiElo() + ((window.__qFirst | 0) === mySeat ? -FIRST_EDGE : FIRST_EDGE);
     const score = resultWinner()===mySeat ? 1 : 0;
     const exp = 1 / (1 + Math.pow(10, (opp - e.r) / 400));
-    const K = e.n < 5 ? 48 : 24;
+    const K = e.n < 5 ? 48 : e.n < 20 ? 32 : 20;      // quick to find your level, then steady
     const delta = Math.round(K * (score - exp));
     lastEloChange = {from: e.r, to: e.r + delta, delta};
     saveElo({r: e.r + delta, n: e.n + 1});
@@ -2646,7 +2649,7 @@ body.recording #status { order: 2; }
         const e = loadElo();
         // AI vs AI: each seat its own level (our side's above, the other side's from 상대 난이도)
         setLine(sub, you && !watch ? (e.n < 5 ? `${e.r}?` : String(e.r)) : LEVEL_NAME[view && view.replay ? view.replay.level : watch && c === mySeat ? myLevelKey : aiLevelKey] || '');
-        sub.title = you ? (e.n < 5 ? `레이팅 (배치 ${e.n}/5판)` : '레이팅') : eloKnown() ? `AI 레이팅 ${AI_ELO[aiLevelKey]}` : '';
+        sub.title = you ? (e.n < 5 ? `레이팅 (배치 ${e.n}/5판)` : '레이팅') : eloKnown() ? `AI 레이팅 ${aiElo()}` : '';
       }
       const n = state.wallsLeft[c], cnt = $('cnt' + key);
       // walls left as pips (one per wall) with the number beside them
@@ -3460,6 +3463,7 @@ body.recording #status { order: 2; }
       : !ext ? (ourModel === 'cnn' ? {easy: '0.5초 생각해요', normal: '1.5초 생각해요', hard: '3.5초 생각하고 함정도 살펴요'} : {easy: '2수 앞까지 읽어요', normal: '6수 앞까지 읽어요', hard: '3.5초 생각해요'})[aiLevelKey]
       : LS ? (oppEngine === 'sigma' ? `${LS}초까지 생각해요` : `${LS}초 생각해요`)
       : ONLINE.includes(oppEngine) ? '두는 수를 그 서버로 보내요' : '');
+    if(eloKnown()) setLine($('levelHint'), [$('levelHint').textContent, `레이팅 ${aiElo()}`].filter(Boolean).join(' · '));
     $('advBox').hidden = noCustom || !(KNOBS[custModel()] || []).length;
     if(!$('advBox').hidden) renderAdv();
     // AI vs AI: the AI in the player's seat, its model and level (세부 설정)
