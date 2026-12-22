@@ -17,6 +17,8 @@ import fs from 'node:fs';
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const COLS = 'abcdefghi';
 export const ENDS = ['goal', 'open', 'resign', 'timeout', 'illegal', 'error', 'draw', 'adjudicated'];
+// a code is decoded in time proportional to its length: longer records (or a crafted length) are refused
+const MAX_PLIES = 1000, MAX_META = 4096;
 const END_W = [40, 3, 3, 1, 1, 1, 1, 1];
 
 // ---------- rules ----------
@@ -197,6 +199,8 @@ const unlg = b => (b > 0 ? Math.round(2 ** (b / 2)) : 0);
 // flat: pawn steps and walls get half the odds each, uniform inside the group (about qf-code's cost, a bit less)
 const weights = (L, flat) => { if (!flat) return L.map(x => x.w); const np = L.filter(x => x.pawn).length, nw = L.length - np; return L.map(x => (x.pawn ? nw || 1 : np)); };
 export function encode(game) { // the shorter of model coding and flat coding
+  if (game.moves.length > MAX_PLIES) throw new Error(`record longer than ${MAX_PLIES} plies`);
+  if (game.meta && new TextEncoder().encode(game.meta).length > MAX_META) throw new Error('note too long');
   const a = encodeWith(game, false), b = encodeWith(game, true);
   return b.length < a.length ? b : a;
 }
@@ -234,17 +238,19 @@ export function decode(code) {
   const first = getBit(D, 1, 255) ? 1 : 0;
   const end = ENDS[getW(D, END_W)], has = [getBit(D, 1, 7), getBit(D, 1, 7), getBit(D, 1, 7)], hasMeta = getBit(D, 1, 7);
   let n = Infinity, loser = null;
-  if (end !== 'goal') { n = getNum(D); if (end !== 'open' && end !== 'draw') loser = getBit(D) ? 1 : 0; }
+  if (end !== 'goal') { n = getNum(D); if (n > MAX_PLIES) throw new Error(`record longer than ${MAX_PLIES} plies`); if (end !== 'open' && end !== 'draw') loser = getBit(D) ? 1 : 0; }
   const s = newState(first), g = { moves: [], end, loser, first }, mEv = adaptive(130), mMs = adaptive(64), mNd = adaptive(64), pe = [32, 32];
   if (has[0]) g.evals = []; if (has[1]) g.ms = []; if (has[2]) g.nodes = [];
-  while (g.moves.length < n && !(end === 'goal' && atGoal(s))) {
+  while (g.moves.length < Math.min(n, MAX_PLIES) && !(end === 'goal' && atGoal(s))) {
+    if (atGoal(s)) throw new Error('moves after a pawn reached its goal');
     const L = legalWeighted(s), i = getW(D, weights(L, flat)); g.moves.push(L[i].m); apply(s, L[i]);
     if (has[0]) { const z = getW(D, mEv.f), k = g.moves.length - 1; mEv.up(z); if (z === 129) g.evals.push(null); else { pe[k & 1] += unzig(z); g.evals.push(pe[k & 1] / 64); } }
     if (has[1]) { const b = getW(D, mMs.f); mMs.up(b); g.ms.push(unlg(b)); }
     if (has[2]) { const b = getW(D, mNd.f); mNd.up(b); g.nodes.push(unlg(b)); }
   }
+  if (end === 'goal' ? !atGoal(s) : g.moves.length !== n) throw new Error('record does not end as its code says');
   if (end === 'goal') g.loser = s.p[0][0] === 8 ? 1 : 0;
-  if (hasMeta) { const len = getNum(D), b = new Uint8Array(len); for (let i = 0; i < len; i++) b[i] = getW(D, new Array(256).fill(1)); g.meta = new TextDecoder().decode(b); }
+  if (hasMeta) { const len = getNum(D); if (len > MAX_META) throw new Error('note too long'); const b = new Uint8Array(len); for (let i = 0; i < len; i++) b[i] = getW(D, new Array(256).fill(1)); g.meta = new TextDecoder().decode(b); }
   return g;
 }
 
