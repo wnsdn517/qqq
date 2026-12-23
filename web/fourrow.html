@@ -177,7 +177,15 @@ function ENGINE() {
     }
     return { move: [best], score: bestV, depth: done, nodes };
   }
-  return { CELLS, search, ORDER };
+  // The solved game (wasm/fourrow-ai): the exact score for p and the columns that keep it, or null when `ms` was not enough.
+  // score: 0 draw, +n p wins, -n p loses; the winner's last stone is their (22 - n)th
+  let WX = null;
+  function useWasm(mod) { try { WX = new WebAssembly.Instance(mod, { env: { now: () => Date.now() } }).exports; WX.open(); } catch { WX = null; } return !!WX; }
+  function exact(arr, p, ms) {
+    if (!WX) return null; new Int8Array(WX.memory.buffer, WX.cells(), CELLS).set(arr);
+    const score = WX.solve(p, ms), best = WX.best(); return score === 99 ? null : { score, moves: ORDER.filter(c => best >> c & 1) };
+  }
+  return { CELLS, search, ORDER, exact, useWasm };
 }
 
 // ---------- app ----------
@@ -227,7 +235,7 @@ function sidesOf(list) {
 // ---------- the page ----------
 // a position: b[column*6 + row from the bottom] = 1 for seat 0 (blue, moves first), -1 for seat 1; a move is a column.
 // Online and in older records a move is written [column]
-const ai = Stage.worker(ENGINE), eye = Stage.worker(ENGINE), sideOf = seat => seat ? -1 : 1, spot = FourrowScene.at, bare = m => Array.isArray(m) ? m[0] : m;
+const wasm = AIKit.wasm('fourrow-ai', 'FOURROW_AI_WASM'), ai = Stage.worker(ENGINE, wasm), eye = Stage.worker(ENGINE, wasm), sideOf = seat => seat ? -1 : 1, spot = FourrowScene.at, bare = m => Array.isArray(m) ? m[0] : m;
 const may = (s, c) => s.over === null && Number.isInteger(c) && c >= 0 && c < C && dropRow(s.b, c) >= 0, start = first => ({ b: newBoard(), turn: first ? 1 : 0, over: null, last: -1, line: null, reason: '' });
 function next(s, c) {
   if (!may(s, c)) return null; const b = Int8Array.from(s.b), k = c*R + dropRow(b, c); b[k] = sideOf(s.turn); const w = findWin(b), full = !legalCols(b).length;
@@ -235,20 +243,32 @@ function next(s, c) {
 }
 const SCALE = 190, look = [null, { time: 90, maxDepth: 10, exact: 16, exactTime: 200 }, { time: 350, maxDepth: 20, exact: 24, exactTime: 900 }];
 
+// what the exact score says, for seat 0: x for the bar (a far win leans, a near one fills it) and in how many moves it ends
+function settled(s, r) {
+  if (!r.score) return { x: 0, left: 0 }; const n = s.b.filter(v => v).length, won = r.score > 0, stone = 22 - Math.abs(r.score), left = won ? 2*(stone - (n >> 1)) - 1 : 2*(stone - (n + 1 >> 1)), k = sideOf(s.turn)*Math.sign(r.score);
+  return { x: k*(1.1 + 3.4*Math.exp((1 - left)/9)), left: k*left };
+}
+
 Stage.mount({
-  id: 'fourrow', title: '커넥트 4', second: '회색', colors: [1, -1], store: 'four-', turns: false, place: true, calm: 700, settle: 2100, pace: 1000, knock: 'put', reason: 'four',
+  id: 'fourrow', solved: true, title: '커넥트 4', second: '회색', colors: [1, -1], store: 'four-', turns: false, place: true, calm: 700, settle: 2100, pace: 1000, knock: 'put', reason: 'four',
   foes: {
     easy: { power: 1, color: '#7fb48a', sign: '<circle cx="12" cy="12" r="6.500"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '세 수 앞까지만 보고 가끔 엉뚱한 곳에 둬요' },
     normal: { power: 3, color: '#5b9bff', sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '열두 수 앞을 보고, 마지막 열네 칸은 끝까지 읽어요', bad: '중반. 가운데를 잡고 두 곳을 한꺼번에 노려 보세요' },
-    hard: { power: 5, color: '#a78bfa', sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '스물네 칸이 남으면 끝까지 읽어서 실수하지 않아요', bad: '초반 몇 수. 먼저 두고 가운데부터 잡으세요' },
+    hard: { power: 4, color: '#a78bfa', sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '스물네 칸이 남으면 끝까지 읽어서 실수하지 않아요', bad: '초반 몇 수. 먼저 두고 가운데부터 잡으세요' },
+    max: { power: 5, color: '#e0a13c', sign: '<path d="M4.500 17.500 3.500 8l5 3.800L12 5l3.500 6.800 5-3.800-1 9.500z"/>', good: '첫 수부터 끝까지 정답만 둬요', bad: '먼저 두고 끝까지 한 번도 틀리지 않으면 이길 수 있어요' },
   },
   start, next, any: s => { const can = legalCols(s.b); return can[Math.floor(Math.random()*can.length)]; }, key: s => s.turn + s.b.join(''), text: c => `${c + 1}열`,
   tally: (s, seat) => { const n = s.b.filter(v => v === sideOf(seat)).length; return { n: 21 - n, title: `남은 말 ${21 - n}개` }; }, why: s => s.over === 2 ? '빈칸이 없어요' : '',
   codes: r => (r.moves || []).map(bare), wire: c => [c], unwire: bare,
 
-  ask(s, level) { const o = LEVELS[level], b = Array.from(s.b), p = sideOf(s.turn); return ai.ask(o.time + (o.exactTime || 0) + 4000, 'search', b, p, o).then(r => bare((r || E.search(b, p, { ...o, time: 400, exact: 0 })).move)); },
+  async ask(s, level) {
+    const max = level === 'max', o = LEVELS[max ? 'hard' : level], b = Array.from(s.b), p = sideOf(s.turn);
+    if (max && await wasm) { const r = await ai.ask(20000, 'exact', b, p, 9000); if (r) return r.moves[Math.floor(Math.random()*r.moves.length)]; }
+    return ai.ask(o.time + (o.exactTime || 0) + 4000, 'search', b, p, o).then(r => bare((r || E.search(b, p, { ...o, time: 400, exact: 0 })).move));
+  },
   stop: () => ai.stop(),
   async judge(s0, k) {
+    if (await wasm) { const r = await eye.ask(20000, 'exact', Array.from(s0.b), sideOf(s0.turn), k === 1 ? 400 : 6000); if (r) return { ...settled(s0, r), best: r.moves[0], sure: true }; }
     let s = s0, only = null; for (let i = 0; i < 43; i++) {
       if (s.over !== null) return { x: s.over === 2 ? 0 : s.over ? -6 : 6, best: only, sure: true };
       const p = sideOf(s.turn), r = await eye.ask(5000, 'search', Array.from(s.b), p, look[k]); if (!r || !r.move) return null; only ??= bare(r.move);

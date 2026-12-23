@@ -10,7 +10,8 @@
        why(position): how it ended; room {head(position), read(entry)}: the first entry of an online list, the host's settings;
        steps: one side may move several times in a row (connect6), which is no pass; place: pieces are only ever set down, none travels;
        keys [{id, label(position), on(position), run(), show(position)?}]: more buttons beside 무르기; vague: the judge is too rough
-       to call a move a mistake, so there is no review. Stage.field(name, options, get, set) adds a choice to the lobby */
+       to call a move a mistake, so there is no review; solved: a sure judgement is the truth and may say `left`, the moves until the end
+       (minus: seat 1 wins), so only a move that changes the result is a mistake. Stage.field(name, options, get, set) adds a choice to the lobby */
 (() => {
   'use strict';
   const T = x => window.I18n && I18n.t ? I18n.t(x) : x;
@@ -305,7 +306,7 @@
     // move i for its mover: before = with the better move, after = with the one played, both judged alike; null while unknown
     function swingAt(L, i) {
       const a = rawAt(L.at[i]), b = rawAt(L.at[i + 1]); if (!a || !b || a.n < 2 || b.n < 2) return null;
-      const k = L.at[i].turn === 0 ? 1 : -1, after = chance(k*b.x), o = other(L, i); if (!o) return { before: after, after }; const c = rawAt(o); return c && c.n >= 2 ? { before: Math.max(after, chance(k*c.x)), after } : null;
+      const k = L.at[i].turn === 0 ? 1 : -1, after = chance(k*b.x); if (G.solved && a.sure && b.sure && Math.sign(a.x) === Math.sign(b.x)) return { before: after, after }; const o = other(L, i); if (!o) return { before: after, after }; const c = rawAt(o); return c && c.n >= 2 ? { before: Math.max(after, chance(k*c.x)), after } : null;
     }
     const NAG = { '?!': '아쉬운 수', '?': '실수', '??': '큰 실수' }, nagOf = (L, i) => { if (G.vague) return ''; const d = swingAt(L, i), by = d ? d.before - d.after : 0; return by >= .25 ? '??' : by >= .15 ? '?' : by >= .09 ? '?!' : ''; };
     // the moves worth another look: the player's own (both sides' when two play on one device), not advice for the AI
@@ -320,7 +321,7 @@
     function pump() {
       if (job || document.hidden || fails > 3 || setup()) return; const j = nextJob(); done = !j; if (!j) return;
       const [p, k] = j; job = p;
-      G.judge(p, k).then(r => { job = null; if (!r) { fails++; return pump(); } fails = 0; if (raw.size > 3000) raw.clear(); raw.set(G.key(p), { n: r.sure ? 3 : k, x: Math.max(-9, Math.min(9, r.x)), sure: !!r.sure, best: r.best }); queueEval(); pump(); });
+      G.judge(p, k).then(r => { job = null; if (!r) { fails++; return pump(); } fails = 0; if (raw.size > 3000) raw.clear(); raw.set(G.key(p), { n: r.sure ? 3 : k, x: Math.max(-9, Math.min(9, r.x)), sure: !!r.sure, best: r.best, left: r.left }); queueEval(); pump(); });
     }
     let queued = false; const queueEval = () => { if (queued) return; queued = true; setTimeout(() => { queued = false; outlook(); }, 0); };
     const Tube = Odds({ box: $('odds'), cv: $('oddsCv'), left: $('winL'), right: $('winR'), still }); let tubeKey = null, markSig = '';
@@ -334,7 +335,7 @@
       const end = L.at[n].over !== null, label = q => { const a = end ? Math.round(100*q) : Math.max(1, Math.min(99, Math.round(100*q))); setLine($('winLab1'), a + '%'); setLine($('winLab2'), 100 - a + '%'); };
       const key = [g.t0, g.rec?.id, homeOf(g)].join('|'); Tube.to(p, key !== tubeKey, homeOf(g) + (document.documentElement.dataset.theme || '')); if (key !== tubeKey) drawn = null; tubeKey = key;
       const lead = Math.abs(p - .5), who = nameOf(g, p > .5 ? 0 : 1), n0 = Math.round(100*p); $('odds').setAttribute('aria-label', `${T(nameOf(g, 0))} ${n0}%, ${T(nameOf(g, 1))} ${100 - n0}%`);
-      setLine($('winVerdict'), end ? '대국 종료' : lead < .08 ? '팽팽함' : lead < .2 ? `${who} 조금 유리` : lead < .38 ? `${who} 유리` : `${who} 크게 유리`);
+      const sure = G.solved && i === n && rawAt(L.at[n]); setLine($('winVerdict'), end ? '대국 종료' : sure && sure.sure ? sure.left ? `${who} ${Math.abs(sure.left)}수 뒤 이김` : '비기는 판' : lead < .08 ? '팽팽함' : lead < .2 ? `${who} 조금 유리` : lead < .38 ? `${who} 유리` : `${who} 크게 유리`);
       setLine($('evalSrc'), view && !done ? '분석 중' : ''); graph(L, n, p, label);
       const sig = L.codes.map((_, i) => nagOf(L, i)).join(); if (sig !== markSig) { markSig = sig; moves(); } if (view) viewer();
     }
@@ -422,7 +423,7 @@
         a.style.setProperty('--m', c); a.style.setProperty('--q', pct(m.after)); b.style.setProperty('--q', pct(m.before)); setLine($('trTo'), pct(m.after)); setLine($('trFrom'), pct(m.before)); $('trPrev').disabled = !tour.k; setLine($('trNext'), tour.k === tour.list.length - 1 ? '끝내기' : '다음 장면'); return;
       }
       const d = n && PREF.outlook ? swingAt(L, n - 1) : null, nag = d ? nagOf(L, n - 1) : ''; setLine($('vwMove'), n ? G.text(L.codes[n - 1], L.at[n - 1]) : '시작'); setLine($('vwN'), `${n} / ${N}`); $('vwMove').style.setProperty('--c', n ? colorOf(g, L.at[n - 1].turn) : 'var(--dim)');
-      setLine($('vwMark'), nag ? `${NAG[nag]} · ${pct(d.before)} → ${pct(d.after)}` : ''); $('vwMark').className = 'vw-mark ' + (nag === '?!' ? 'odd' : 'bad');
+      setLine($('vwMark'), !nag ? '' : G.solved && rawAt(L.at[n])?.sure ? d.after < .4 ? d.before > .6 ? '이긴 판을 내줬어요' : '비길 판을 내줬어요' : '이긴 판을 놓쳤어요' : `${NAG[nag]} · ${pct(d.before)} → ${pct(d.after)}`); $('vwMark').className = 'vw-mark ' + (nag === '?!' ? 'odd' : 'bad');
       const r = $('vwRange'); r.max = N; r.value = n; r.style.setProperty('--pct', (N ? 100*n/N : 100) + '%');
       for (const b of $('vwKeys').children) { const k = b.dataset.k; b.disabled = k === 'first' || k === 'prev' ? n === 0 : k === 'next' || k === 'last' ? n === N : !N; if (k === 'play') { b.classList.toggle('on', !!replayT); b.setAttribute('aria-label', replayT ? '정지' : '재생'); } }
       $('vwReview').hidden = !N || !!G.vague; $('vwGo').hidden = mode === 'online' || L.at[n].over !== null; if ($('vwGo').hidden && !$('vwPick').hidden) { $('vwPick').hidden = true; $('vwActs').hidden = false; }

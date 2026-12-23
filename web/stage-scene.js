@@ -363,7 +363,7 @@ void main(){
   function draw(s, busy) {
     const sway = name === 'lobby' && !still.matches ? Math.sin((last - lobbySince)/9000)*.22 : 0;
     const up = art.lobby?.turn ? cam.turn/art.lobby.turn : 0, swing = sway*Math.min(1, Math.max(0, (last - camT - camDur*.4)/3000 || 1)), roll = cam.roll + (up ? 0 : swing);
-    const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + pointer.sx*.13*face, lt = cam.tilt - pointer.sy*.07*(up || face), ly = up ? cam.turn + swing*.6 + pointer.sx*.13*up : 0;   // full in the lobby, gone by the time the camera is overhead
+    const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + pointer.sx*.13*face, lt = cam.tilt - pointer.sy*.07*(up || face), ly = up ? cam.turn + swing*.15 + pointer.sx*.08*up : 0;   // full in the lobby, gone by the time the camera is overhead
     // the lamp hangs at the upper left of the screen, whichever way the board is turned
     const kx = -.42, ky = -.52, kc = Math.cos(lr), ks = Math.sin(lr), kl = Math.hypot(kx, ky, 1), key = [(kx*kc - ky*ks)/kl, (kx*ks + ky*kc)/kl, 1/kl];
     // roll, turn, then tilt
