@@ -9,7 +9,7 @@
        from(record) -> what start() takes, codes(record), keep(position) -> more to save; gate(level) -> promise: may it start?;
        why(position): how it ended; room {head(position), read(entry)}: the first entry of an online list, the host's settings;
        steps: one side may move several times in a row (connect6), which is no pass; place: pieces are only ever set down, none travels;
-       keys [{id, label(position), on(position), run()}]: more buttons beside 무르기; vague: the judge is too rough
+       keys [{id, label(position), on(position), run(), show(position)?}]: more buttons beside 무르기; vague: the judge is too rough
        to call a move a mistake, so there is no review. Stage.field(name, options, get, set) adds a choice to the lobby */
 (() => {
   'use strict';
@@ -61,10 +61,10 @@
 </div><div class="sheet-bg" id="sheetBg"></div>`);
   }
 
-  // one more choice in the lobby: options [[value, name]]
-  function field(name, options, get, set) {
-    const box = document.createElement('div'), seg = document.createElement('div'), paint = () => { for (const b of seg.children) b.setAttribute('aria-pressed', b.dataset.v === String(get())); };
-    box.className = 'field extra'; box.innerHTML = '<div class="field-h"><span class="lbl"></span></div>'; box.querySelector('.lbl').textContent = name; seg.className = 'seg'; box.append(seg);
+  // one more choice in the lobby: options [[value, name]]; tell() -> a line about the one picked
+  function field(name, options, get, set, tell) {
+    const box = document.createElement('div'), seg = document.createElement('div'), paint = () => { for (const b of seg.children) b.setAttribute('aria-pressed', b.dataset.v === String(get())); if (tell) told.textContent = tell(); }, told = document.createElement('p');
+    box.className = 'field extra'; box.innerHTML = '<div class="field-h"><span class="lbl"></span></div>'; box.querySelector('.lbl').textContent = name; seg.className = 'seg'; box.append(seg); if (tell) { told.className = 'field-told'; box.append(told); }
     for (const [v, t] of options) { const b = document.createElement('button'); b.type = 'button'; b.dataset.v = v; b.textContent = t; b.onclick = () => { set(v); paint(); Stage.redo?.(); }; seg.append(b); }
     paint(); document.getElementById('setupNote').before(box);
   }
@@ -461,7 +461,7 @@
     // a moment of the review: a name on both moves, and a line along the way of one that travels; the names keep off the moves and each other
     function sayMoves(s, m, best) {
       if (!m) { if (says.firstChild) says.textContent = ''; return; }
-      const k = flipped() ? -1 : 1, list = [[m, '둔 수', side(cur().g, s.turn)], [best, '더 좋은 수', 'good']].filter(q => q[0] != null).map(([c, name, cls]) => ({ ...G.say(c, s), name: T(name), cls: cls === 'good' ? cls : 'c' + cls })), taken = list.flatMap(q => [...q.at, ...(q.ways || []).flatMap(w => [.3, .55, .8].map(u => [w[0] + (w[2] - w[0])*u, w[1] + (w[3] - w[1])*u, 14]))]); let o = '';
+      const k = flipped() ? -1 : 1, list = [[m, '둔 수', side(cur().g, s.turn)], [best, '더 좋은 수', 'good']].filter(q => q[0] != null).map(([c, name, cls]) => ({ ...G.say(c, s), c, name, cls })).map(({ c, name, cls, ...q }) => ({ ...q, name: T(name) + (q.word ? ' · ' + T(q.word) : ''), cls: cls === 'good' ? cls : 'c' + cls })), taken = list.flatMap(q => [...q.at, ...(q.ways || []).flatMap(w => [.3, .55, .8].map(u => [w[0] + (w[2] - w[0])*u, w[1] + (w[3] - w[1])*u, 14]))]); let o = '';
       const over = (a, b) => Math.max(0, a[2]/2 + b[2]/2 - Math.abs(a[0] - b[0]))*Math.max(0, a[3]/2 + (b[3] ?? b[2])/2 - Math.abs(a[1] - b[1]));
       for (const q of list) {
         for (const [x1, y1, x2, y2, shot] of q.ways || []) { const d = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1)/d, uy = (y2 - y1)/d; o += shot ? `<path class="say-way shot ${q.cls}" d="M${x1 + ux*26} ${y1 + uy*26}L${x2 - ux*14} ${y2 - uy*14}"/><rect class="say-way end ${q.cls}" x="${x2 - 10}" y="${y2 - 10}" width="20" height="20" rx="4"/>` : `<path class="say-way ${q.cls}" d="M${x1 + ux*20} ${y1 + uy*20}L${x2} ${y2}M${x2 - ux*11 - uy*11} ${y2 - uy*11 + ux*11}L${x2} ${y2}L${x2 - ux*11 + uy*11} ${y2 - uy*11 - ux*11}"/>`; }
@@ -497,7 +497,7 @@
       sayMoves(s, ui.played, ui.better);
       const p = { ...G.scene(s, n ? L.at[n - 1] : null, n ? L.codes[n - 1] : null, ui), flip: flipped(), win: s.over === null ? null : s.over === 2 ? -1 : side(g, s.over), turn: side(g, s.turn), fast };
       StageScene.sync(p); wrap.classList.toggle('over', s.over !== null); if (StageScene.on) { if (layer.firstChild) layer.textContent = ''; } else flat(p);
-      for (const q of G.keys || []) { const b = $(q.id); if (b) { setLine(b, q.label(s)); b.disabled = !(myTurn() && q.on(s)); } }
+      for (const q of G.keys || []) { const b = $(q.id); if (b) { setLine(b, q.label(s)); b.hidden = !!q.show && !q.show(s); b.disabled = !(myTurn() && q.on(s)); } }
       const half = myTurn() && !!hand.half?.(); $('undoBtn').disabled = !half && (mode === 'online' || !game.line.codes.length || !!view?.g.rec); if (myTurn()) setLine($(s.turn === homeOf(g) ? 'stateBot' : 'stateTop'), passedAt(game.line, game.line.codes.length) ? '한 번 더 두세요' : hand.hint?.(n) || G.tally(s, s.turn).state || '');
     }
     // a finished game tilts back once its last move has come to rest; a tap lays it flat to study

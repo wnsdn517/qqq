@@ -26,7 +26,7 @@ fn main() {
     let next = std::sync::Mutex::new(0usize);
     let out = std::sync::Mutex::new(vec![vec![(1f64, 0f64, 0f64, 0usize); NSTAGE]; ndepth]);
     std::thread::scope(|sc| {
-        for _ in 0..4 {
+        for _ in 0..6 {
             sc.spawn(|| {
                 let mut s = Searcher::new(now, 20); assert!(s.ev.load(&weights));
                 loop {

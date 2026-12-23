@@ -198,10 +198,10 @@ function ENGINE() {
     }
     const lo = x => Number(x & 0xffffffffn) >>> 0, hi = x => Number((x >> 32n) & 0xffffffffn) >>> 0;
     const solving = empties <= (opt.wwld || 0);
-    const mv = WX.search(lo(bl), hi(bl), lo(wh), hi(wh), p === 1 ? 1 : 0, solving ? (opt.wexactTime || opt.wtime) : opt.wtime, opt.wdepth || 60, opt.wexact || 0, opt.wwld || 0, opt.wnoise || 0, opt.wvariety || 0, opt.wmpc || 0);
+    const mv = WX.search(lo(bl), hi(bl), lo(wh), hi(wh), p === 1 ? 1 : 0, solving ? (opt.wexactTime || opt.wtime) : opt.wtime, opt.wdepth || 60, opt.wexact || 0, opt.wwld || 0, opt.wnoise || 0, opt.wvariety || 0, opt.wmpc ?? 1.4, opt.rule || 0, opt.passed ? 1 : 0);
     if (mv < 0) return { move: -1 };
     const kind = WX.res_kind();
-    return { move: ((mv >> 3) + 1) * 10 + (mv & 7) + 1, score: WX.res_score(), depth: WX.res_depth(), exact: kind === 1, wld: kind === 2, nodes: WX.res_nodes() };
+    return { move: mv === 64 ? 99 : ((mv >> 3) + 1) * 10 + (mv & 7) + 1, score: WX.res_score(), depth: WX.res_depth(), exact: kind === 1, wld: kind === 2, nodes: WX.res_nodes() };
   }
   function search(arr, p, opt) {
     if (WX && !opt.noWasm) return searchWasm(arr, p, opt);
@@ -252,63 +252,88 @@ function ENGINE() {
 const E = ENGINE();
 const LEVELS = {   // time / maxDepth / exact / exactTime / noise drive the JS fallback, the w* fields the WebAssembly search
   easy:   { time: 300,  maxDepth: 2, noise: 35, wtime: 300, wdepth: 2, wnoise: 200 },
-  normal: { time: 700,  maxDepth: 5, wtime: 400, wdepth: 6, wexact: 12, wwld: 12, wexactTime: 1500, wvariety: 96 },
+  normal: { time: 700,  maxDepth: 5, wtime: 900, wdepth: 8, wexact: 14, wwld: 16, wexactTime: 2500, wvariety: 64, free: { wexact: 12, wwld: 12 } },
   // ponder: ms the worker keeps searching the human's turn (pexact / pwld: how deep the endgame solver may reach there)
   // so the transposition table is warm when the AI's own search starts
-  hard:   { time: 2500, maxDepth: 30, exact: 14, exactTime: 9000, wtime: 5000, wexact: 20, wwld: 22, wexactTime: 14000, wvariety: 32, ponder: 45000, pexact: 22, pwld: 24 },
+  hard:   { time: 2500, maxDepth: 30, exact: 14, exactTime: 9000, wtime: 5000, wexact: 20, wwld: 22, wexactTime: 14000, wvariety: 24, ponder: 45000, pexact: 22, pwld: 24, free: { wexact: 16, wwld: 18, pexact: 18, pwld: 20 } },
 };
 const wasm = AIKit.wasm('reversi-ai', 'REVERSI_AI_WASM'), ai = Stage.worker(ENGINE, wasm), eye = Stage.worker(ENGINE, wasm);
 
-// a position: b[square 11..88] = 1 for seat 0 (blue, always first), -1 for seat 1; a move is the square; passes are implied
+// a position: b[square 11..88] = 1 for seat 0 (blue, always first), -1 for seat 1; a move is the square, or PASS where passes are free.
+// rule, what a side without a move does: must: it is skipped, and nobody else passes. free: a side may also pass with moves at hand
+// (gave: who just did), and two passes in a row (passed: one so far) end the game. none: it has lost, unless the board is full.
+// A skip is not in the list of moves; a pass by choice is
+const PASS = 99, RULES = { free: 1, must: 0, none: 2 }, ruleOf = o => o && Object.hasOwn(RULES, o.rule) ? o.rule : 'must';
+let rule = 'must'; try { rule = ruleOf({ rule: localStorage.getItem('oth-rule') }); } catch { }
+const start = o => ({ b: Int8Array.from(E.newBoard()), turn: 0, over: null, rule: o ? ruleOf(o) : rule, passed: false, gave: -1 });
 const P = seat => seat ? -1 : 1, legal = s => s.over === null ? s.can ||= E.moves(s.b, P(s.turn)) : [], cell = q => (Math.floor(q/10) - 1)*8 + q % 10 - 1, square = k => (k >> 3)*10 + 11 + (k & 7);
 function next(s, q) {
-  if (s.over !== null || !Number.isInteger(q) || !legal(s).includes(q)) return null;
-  const b = Int8Array.from(s.b); E.make(b, q, P(s.turn)); let turn = 1 - s.turn, over = null;
-  if (!E.moves(b, P(turn)).length) { turn = s.turn; if (!E.moves(b, P(turn)).length) { const d = E.count(b, 1) - E.count(b, -1); over = d > 0 ? 0 : d < 0 ? 1 : 2; } }
-  return { b, turn, over };
+  if (s.over !== null || !Number.isInteger(q)) return null;
+  const by = s.turn, turn = 1 - by, can = (b, seat) => E.moves(b, P(seat)).length > 0, at = (b, turn, passed, gave = -1) => ({ b, turn, over: null, rule: s.rule, passed, gave });
+  const end = b => { const d = E.count(b, 1) - E.count(b, -1), over = d > 0 ? 0 : d < 0 ? 1 : 2; return { ...at(b, turn, false), over, reason: over === 2 ? 'draw' : 'no-moves' }; };
+  if (q === PASS) return s.rule !== 'free' ? null : s.passed || !can(s.b, turn) ? end(s.b) : at(s.b, turn, true, by);
+  if (!legal(s).includes(q)) return null;
+  const b = Int8Array.from(s.b); E.make(b, q, P(by));
+  if (can(b, turn)) return at(b, turn, false);
+  if (s.rule === 'none' && E.count(b, 0)) return { ...at(b, turn, false), over: by, reason: 'stuck' };
+  return can(b, by) ? at(b, by, true) : end(b);
 }
+// An online list begins with the room's rule, {rule}, chosen by the host; every later entry is a move.
+// Who made each entry (0 for the rule), or null where one is not valid
+const roomRule = h => h && typeof h === 'object' && Object.hasOwn(RULES, h.rule) ? { rule: h.rule } : null;
+function sidesOf(list) {
+  if (!Array.isArray(list)) return null; if (!list.length) return []; const h = roomRule(list[0]); if (!h) return null;
+  let s = start(h); const out = [0]; for (const q of list.slice(1)) { const t = next(s, q); if (!t) return null; out.push(P(s.turn)); s = t; }
+  return out;
+}
+const how = s => ({ rule: RULES[s.rule], passed: s.passed });      // what the search must know besides the board
 const colours = (s, color) => E.SQ.map(q => s.b[q] ? color(s.b[q] === 1 ? 0 : 1) : -1), flips = (s, q) => E.flipsOf(s.b, q, P(s.turn)).map(cell);
 // points of the search worth one log-odd, by how many squares are filled: from 200 games of the engine against itself, softened for people
 const SCALE = [[4, 780], [15, 750], [24, 640], [32, 540], [39, 430], [45, 310], [54, 220], [64, 200]];
 const scale = n => { let i = 1; while (i < SCALE.length - 1 && n > SCALE[i][0]) i++; const [a, x] = SCALE[i - 1], [b, y] = SCALE[i]; return x + (y - x)*Math.max(0, Math.min(1, (n - a)/(b - a))); };
-const LOOK = [null, { wtime: 90, wdepth: 6, wexact: 10, wwld: 12, wexactTime: 300 }, { wtime: 320, wdepth: 10, wexact: 14, wwld: 16, wexactTime: 1200 }];
+const LOOK = [null, { wtime: 90, wdepth: 6, wexact: 10, wwld: 12, wexactTime: 300, free: { wexact: 9, wwld: 10 } }, { wtime: 320, wdepth: 10, wexact: 14, wwld: 16, wexactTime: 1200, free: { wexact: 11, wwld: 12 } }];
 
+Stage.field('패스', [['free', '허용'], ['must', '강제'], ['none', '없음']], () => rule, v => { rule = v; try { localStorage.setItem('oth-rule', v); } catch { } },
+  () => ({ free: '아마추어룰 · 둘 곳이 있어도 패스할 수 있고, 둘 다 패스하면 끝나요', must: '현대룰 · 둘 곳이 없을 때만 차례가 넘어가요', none: '고전룰 · 둘 곳이 없으면 바로 져요' })[rule]);
+let pass = () => {};
 Stage.mount({
   id: 'reversi', title: '리버시', second: '회색', colors: [1, -1], store: 'oth-', turns: false, calm: 850, settle: 1400, pace: 950, knock: 'put', reason: 'no-moves',
+  why: s => s.reason === 'stuck' ? '둘 곳이 없어져 끝났어요' : '', from: r => ({ rule: ruleOf(r) }), keep: s => ({ rule: s.rule }), room: { head: s => ({ rule: s.rule }), read: roomRule }, demoStart: { rule: 'must' },
   foes: {
     easy: { power: 1, color: '#7fb48a', sign: '<circle cx="12" cy="12" r="6.500"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '두 수 앞까지만 봐요. 모서리를 노리면 이겨요' },
-    normal: { power: 3, color: '#5b9bff', sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '여섯 수 앞을 보고, 끝내기를 잘해요', bad: '중반. 멀리 보고 모서리를 잡으면 해볼 만해요' },
-    hard: { power: 5, color: '#a78bfa', sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '마지막 스무 칸은 실수 없이 둬요. 내 차례에도 생각해요', bad: '초반. 벌어지기 전에 앞서야 해요' },
+    normal: { power: 3, color: '#5b9bff', sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '여덟 수 앞을 보고, 끝내기를 잘해요', bad: '중반. 멀리 보고 모서리를 잡으면 해볼 만해요' },
+    hard: { power: 5, color: '#a78bfa', sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '초반부터 깊이 읽고, 마지막 스무 칸은 실수 없이 둬요', bad: '생각이 오래 걸려요' },
   },
 
-  start: () => ({ b: Int8Array.from(E.newBoard()), turn: 0, over: null }), next, any: (s, chance) => legal(s)[chance ? Math.floor(Math.random()*legal(s).length) : 0], key: s => s.turn + E.SQ.map(q => s.b[q] + 1).join(''), text: q => 'abcdefgh'[q % 10 - 1] + Math.floor(q/10),
-  tally(s, seat) { const n = E.count(s.b, P(seat)); return { n, title: `돌 ${n}개` }; },
+  start, next, any: (s, chance) => legal(s)[chance ? Math.floor(Math.random()*legal(s).length) : 0], key: s => s.turn + s.rule + (s.passed ? 'p' : '') + E.SQ.map(q => s.b[q] + 1).join(''), text: q => q === PASS ? '패스' : 'abcdefgh'[q % 10 - 1] + Math.floor(q/10),
+  tally(s, seat) { const n = E.count(s.b, P(seat)); return { n, title: `돌 ${n}개`, state: s.gave === seat ? '패스했어요' : s.gave === 1 - seat ? '패스하면 끝나요' : s.rule === 'none' && s.turn === seat && E.count(s.b, 0) === 60 ? '둘 곳이 없으면 바로 져요' : '' }; },
+  keys: [{ id: 'passBtn', show: s => s.rule === 'free', label: s => s.passed ? '끝내기' : '패스', on: s => s.over === null, run() { pass(); } }],
   score: (s, home) => E.count(s.b, P(home)) + ' : ' + E.count(s.b, -P(home)),
 
   ask(s, level) {
-    const can = legal(s), o = LEVELS[level], p = P(s.turn); if (can.length === 1) return Promise.resolve(can[0]);
+    const can = legal(s), free = s.rule === 'free', o = { ...LEVELS[level], ...(free ? LEVELS[level].free : null), ...how(s) }, p = P(s.turn); if (can.length === 1 && !free) return Promise.resolve(can[0]);
     return ai.ask(Math.max(o.time, o.wtime) + Math.max(o.exactTime || 0, o.wexactTime || 0) + 4000, 'search', Array.from(s.b), p, o).then(r => (r || E.search(s.b, p, { ...o, time: 400, exact: 0 })).move);
   },
   // while the player thinks the hard AI goes on reading their position, so its own search starts warm
-  ponder(s, level) { const o = LEVELS[level]; if (o.ponder && ai.wasm) ai.ponder(o.ponder, 60, 'search', Array.from(s.b), P(s.turn), { wtime: 500, wexactTime: 500, wexact: o.pexact, wwld: o.pwld }); },
+  ponder(s, level) { const o = { ...LEVELS[level], ...(s.rule === 'free' ? LEVELS[level].free : null) }; if (o.ponder && ai.wasm) ai.ponder(o.ponder, 60, 'search', Array.from(s.b), P(s.turn), { wtime: 500, wexactTime: 500, wexact: o.pexact, wwld: o.pwld, ...how(s) }); },
   stop: () => ai.stop(),
   async judge(s0, k) {
     if (!await wasm) return null;
-    let s = s0, only = null; while (s.over === null && legal(s).length === 1) { const q = legal(s)[0]; only ??= q; s = next(s, q); }      // the search gives a forced move no score (0 would read as an even game): judge what it leads to
+    let s = s0, only = null; while (s.over === null && s.rule !== 'free' && legal(s).length === 1) { const q = legal(s)[0]; only ??= q; s = next(s, q); }      // the search gives a forced move no score (0 would read as an even game): judge what it leads to
     if (s.over !== null) return { x: s.over === 2 ? 0 : s.over ? -5 : 5, best: only, sure: true };
-    const p = P(s.turn), r = await eye.ask(6000, 'search', Array.from(s.b), p, LOOK[k]); if (!r || !(r.move > 0)) return null;
+    const p = P(s.turn), r = await eye.ask(6000, 'search', Array.from(s.b), p, { ...LOOK[k], ...(s.rule === 'free' ? LOOK[k].free : null), ...how(s) }); if (!r || !(r.move > 0)) return null;
     const sure = r.exact || r.wld, x = sure ? Math.sign(r.score)*(r.exact ? 3 + Math.min(3, Math.abs(r.score)/8) : 4) : r.score/scale(64 - E.count(s.b, 0)); return { x: p*x, best: only ?? r.move, sure };
   },
 
   scene(s, prev, q, ui) {
-    const show = ui.better || ui.hot || 0; return { b: colours(s, ui.color), last: q ? cell(q) : -1, dots: ui.better ? [cell(ui.played)] : ui.can ? legal(s).map(cell) : [], hot: show ? cell(show) : -1, will: show ? flips(s, show) : [] };
+    const at = q => q && q !== PASS ? q : 0, show = at(ui.better) || ui.hot || 0; return { b: colours(s, ui.color), last: at(q) ? cell(q) : -1, dots: ui.better ? [at(ui.played)].filter(Boolean).map(cell) : ui.can ? legal(s).map(cell) : [], hot: show ? cell(show) : -1, will: show ? flips(s, show) : [] };
   },
   flat(g) {
     const at = k => [((k & 7) - 3.5)*62 + 262, ((k >> 3) - 3.5)*62 + 262], C = (k, r, cls) => { const [x, y] = at(k); return `<circle class="${cls}" cx="${x}" cy="${y}" r="${r}"/>`; }; let o = '<rect class="bed" x="8" y="8" width="508" height="508" rx="16"/>';
     for (let k = 0; k < 64; k++) { const [x, y] = at(k), last = k === g.last; o += `<rect class="${last ? `was c${g.b[k]}` : 'cell'}" x="${x - 29}" y="${y - 29}" width="58" height="58" rx="6"/>`; if (g.b[k] >= 0) o += C(k, 23.5, `pc c${g.b[k]}${g.win >= 0 && g.win !== null && g.b[k] !== g.win ? ' dim' : ''}`) + C(k, 22.5, `rim c${g.b[k]}`); if (g.will.includes(k)) o += C(k, 26, `rim c${g.turn}`); }
     for (const k of g.dots) if (k !== g.hot) o += C(k, 7, `can c${g.turn}`); if (g.hot >= 0) o += C(g.hot, 23.5, `pc ghost c${g.turn}`); return o;
   },
-  say: q => ({ at: [[(q % 10 - 4.5)*62, (Math.floor(q/10) - 4.5)*62, 60]] }),
+  say: q => q === PASS ? { at: [[0, 236, 24]], word: '패스' } : ({ at: [[(q % 10 - 4.5)*62, (Math.floor(q/10) - 4.5)*62, 60]] }),
   coords: Array.from({ length: 8 }, (_, i) => `<text x="${45 + i*62}" y="521">${'abcdefgh'[i]}</text><text x="5" y="${49 + i*62}">${i + 1}</text>`).join(''),
   picture(s, home, S) {
     const u = S/8.6, m = (S - 8*u)/2, d = [['', ''], ['', '']]; let sq = '';
@@ -319,21 +344,12 @@ Stage.mount({
 
   // press: the stone is shown where it would go and the ones it turns lean over; let go: it drops. Sliding off takes it back
   hand(api) {
+    pass = () => { if (api.play(PASS)) api.sound('pick'); };
     let hot = 0; const under = p => { const c = Math.floor(p.x/62 + 4), r = Math.floor(p.y/62 + 4); return c < 0 || r < 0 || c > 7 || r > 7 ? 0 : square(r*8 + c); }, aim = p => { const q = under(p), was = hot; hot = legal(api.state).includes(q) ? q : 0; return was !== hot; };
     return { down(p) { if (aim(p) && hot) api.sound('pick'); }, move: aim, up(p) { const q = under(p); aim(p); if (hot) { const k = hot; if (api.play(k)) hot = 0; } else if (q && !api.state.b[q] && p.touch) api.bad(); if (p.touch) hot = 0; }, leave() { hot = 0; }, clear() { hot = 0; }, ui: () => ({ hot }) };
   },
 
-  // replay the square list on a separate board (the page's board, turn and history stay untouched); passes are implied;
-  // null if a square is not a legal move for the side to move (or after the game is over)
-  sides(list) {
-    const b = E.newBoard(), out = []; let t = 1;
-    for (const s of list) {
-      if (!E.moves(b, t).length) t = -t;
-      if (!Number.isInteger(s) || !E.flipsOf(b, s, t).length) return null;
-      out.push(t); E.make(b, s, t); t = -t;
-    }
-    return out;
-  },
+  sides: sidesOf,
   // lobby = the tab was opened and no room is joined yet: stage.js shows the lobby until a connection is there
 });
 </script>

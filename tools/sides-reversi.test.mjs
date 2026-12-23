@@ -11,10 +11,12 @@ assert.ok(engineStart > 0 && engineEnd > engineStart, 'engine markers not found 
 const ENGINE = new Function(html.slice(engineStart, engineEnd) + '; return ENGINE;')();
 const E = ENGINE();
 
-const sidesStart = html.indexOf('  sides(list) {');
-const sidesEnd = html.indexOf('  // lobby = the tab was opened', sidesStart);
-assert.ok(sidesStart > 0 && sidesEnd > sidesStart, 'sides() not found in web/reversi.html');
-const A = new Function('E', 'return {' + html.slice(sidesStart, sidesEnd) + '};')(E);
+// the rules of the page: positions, moves, the three pass rules and the check of online lists
+const rulesStart = html.indexOf('const PASS = 99'), rulesEnd = html.indexOf('const how = s =>', rulesStart);
+assert.ok(rulesStart > 0 && rulesEnd > rulesStart, 'the rules were not found in web/reversi.html');
+const { PASS, start, next, legal, sidesOf } = new Function('E', 'localStorage', html.slice(rulesStart, rulesEnd) + '; return { PASS, start, next, legal, sidesOf };')(E, { getItem: () => null });
+// a list as a room under the modern rule holds it, without the entry of the rule in the answer
+const A = { sides(list) { const r = sidesOf([{ rule: 'must' }, ...list]); return r && r.slice(1); } };
 
 let seed = 99;
 const rng = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
@@ -103,6 +105,37 @@ T('state is unchanged after a call (page board, input list)', () => {
   assert.deepEqual(A.sides(squares), first, 'repeat call differs');
   // the page's own move generation still sees the page's position
   assert.deepEqual(legalSquares(page, t), E.moves(clone(page), t));
+});
+
+T('the rule comes first in an online list', () => {
+  assert.deepEqual(sidesOf([]), []);
+  assert.deepEqual(sidesOf([{ rule: 'none' }]), [0]);
+  for (const h of [{ rule: 'x' }, { rule: 'toString' }, null, 34]) assert.equal(sidesOf([h]), null);
+});
+
+T('a pass by choice: only where passes are free; two in a row end the game by count', () => {
+  assert.equal(next(start({ rule: 'must' }), PASS), null); assert.equal(next(start({ rule: 'none' }), PASS), null);
+  const s = next(start({ rule: 'free' }), 34), p = next(s, PASS), e = next(p, PASS);
+  assert.deepEqual([p.turn, p.over, p.passed, p.gave], [0, null, true, 1]); assert.deepEqual([e.over, e.reason], [0, 'no-moves']);
+  const q = next(next(s, 33), PASS), on = next(q, legal(q)[0]); assert.deepEqual([on.over, on.passed, on.gave], [null, false, -1]);
+  assert.deepEqual(sidesOf([{ rule: 'free' }, 34, PASS, PASS]), [0, 1, -1, 1]); assert.equal(sidesOf([{ rule: 'free' }, 34, PASS, PASS, 33]), null);
+});
+
+T('random games under each rule end as the rule says', () => {
+  let stuck = 0, skips = 0;
+  for (const rule of ['free', 'must', 'none']) for (let i = 0; i < 300; i++) {
+    let s = start({ rule }), n = 0; const list = [{ rule }];
+    while (s.over === null) {
+      assert.ok(++n < 200 && legal(s).length); const q = rule === 'free' && rng() < .1 ? PASS : legal(s)[Math.floor(rng() * legal(s).length)], t = next(s, q);
+      if (q !== PASS && t.over === null && t.turn === s.turn) { skips++; assert.notEqual(rule, 'none'); }
+      list.push(q); s = t;
+    }
+    const d = E.count(s.b, 1) - E.count(s.b, -1), P = s.turn ? -1 : 1;
+    if (s.reason === 'stuck') { stuck++; assert.equal(rule, 'none'); assert.ok(E.count(s.b, 0) && !E.moves(s.b, P).length); assert.equal(s.over, 1 - s.turn); }
+    else { assert.equal(s.over, d > 0 ? 0 : d < 0 ? 1 : 2); if (rule === 'none') assert.equal(E.count(s.b, 0), 0); }
+    assert.equal(sidesOf(list).length, list.length);
+  }
+  assert.ok(stuck > 50 && skips > 50, `${stuck} ${skips}`);
 });
 
 let failed = 0;

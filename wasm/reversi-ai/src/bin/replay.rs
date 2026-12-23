@@ -15,7 +15,7 @@ fn main() {
         if b.moves() == 0 { b = b.pass(); black = !black; println!("   (pass)"); }
         let (bl, wh) = if black { (b.p, b.o) } else { (b.o, b.p) };
         s.clear_tt();
-        let r = s.search_root(bl, wh, black, &par);
+        let r = s.search_root(bl, wh, black, false, &par);
         // value of the played move
         let fl = b.flips(sq); assert!(fl != 0, "illegal move {} at ply {}", sq_name(sq), i + 1);
         let sc = if r.kind == 1 { format!("{:+}", r.score) } else { format!("{:+.2}", r.score as f64 / 64.0) };

@@ -18,7 +18,7 @@ fn main() {
     for &(bl, wh, stm) in &picked {
         s.clear_tt();
         let p = Params { time_ms: 1e9, max_depth: depth, exact: 0, wld: 0, noise: 0, ponder: false, variety: 0 };
-        let t = now(); let res = s.search_root(bl, wh, stm, &p); ms += now() - t; nodes += res.nodes; sum += res.score as i64; moves.push(res.mv);
+        let t = now(); let res = s.search_root(bl, wh, stm, false, &p); ms += now() - t; nodes += res.nodes; sum += res.score as i64; moves.push(res.mv);
     }
     println!("depth {} mpc {} : {} positions  {:.0} ms/pos  {:.2}M nodes/pos  {:.1}M nps  checksum {} moves {:?}", depth, mpc, picked.len(), ms / picked.len() as f64, nodes as f64 / picked.len() as f64 / 1e6, nodes as f64 / ms / 1e3, sum, &moves[..moves.len().min(8)]);
 }
