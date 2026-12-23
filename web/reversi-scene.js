@@ -82,23 +82,24 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
   let st = null, will = new Set(), hot = -1, tilt = new Float32Array(N), born = -1e9;
   const out = (q, p = 3) => 1 - Math.pow(1 - q, p), inout = q => q < .5 ? 2*q*q : 1 - Math.pow(-2*q + 2, 2)/2;
 
+  const aim = d => d.next ? d.next.to : d.turn ? d.turn.to : d.c;      // the colour it will show when it lies still
   function apply(g, calm, t) {
     const prev = st, fast = !!g.fast && !StageScene.still; st = g; let from = -1; const turned = [], fresh = [];
-    for (let k = 0; k < N; k++) { const d = disc[k], c = g.b[k]; if (c >= 0 && !d.on) fresh.push(k); else if (c >= 0 && d.on && (d.turn ? d.turn.to : d.c) !== c) turned.push(k); else if (fast && c >= 0) { if (d.turn && !d.turn.fast) Object.assign(d.turn, { from: d.a, t0: t, dur: 170, fast }); if (d.come && !d.come.fast) d.come = { t0: t, hold: 0, dur: 140, drop: d.z, fast }; } else if (c < 0 && d.on) { d.on = false; d.out = t; d.turn = null; } }
+    for (let k = 0; k < N; k++) { const d = disc[k], c = g.b[k]; if (c >= 0 && !d.on) fresh.push(k); else if (c >= 0 && d.on && aim(d) !== c) turned.push(k); else if (fast && c >= 0) { if (d.turn && !d.turn.fast) { const to = aim(d); d.next = null; d.turn = { ...d.turn, from: d.a, t0: t, dur: 170, to, goal: d.c === to ? 0 : Math.PI, fast }; } if (d.come && !d.come.fast) d.come = { t0: t, hold: 0, dur: 140, drop: d.z, fast }; } else if (c < 0 && d.on) { d.on = false; d.out = t; d.turn = d.next = d.come = null; } }
     if (fresh.length === 1) from = fresh[0]; else if (g.last >= 0) from = g.last;
     const [fx, fy] = from >= 0 ? xy(from) : [0, 0], one = fresh.length === 1 && prev && !fast;
     const mine = one && hot === from;      // it was under the finger already: no wait in the air
     for (const k of fresh) {
-      const d = disc[k], [x, y] = xy(k); d.on = true; d.c = g.b[k]; d.a = 0; d.turn = null; d.hop = null; d.s = calm && !prev ? 1 : mine ? 1 : d.s;
+      const d = disc[k], [x, y] = xy(k); d.on = true; d.c = g.b[k]; d.a = 0; d.turn = d.next = null; d.hop = null; d.s = calm && !prev ? 1 : mine ? 1 : d.s;
       d.come = fast ? { t0: t, hold: 0, dur: 140, drop: 14, fast } : one ? { t0: t, hold: mine ? 0 : 170, dur: mine ? 105 : 150, drop: mine ? 34 : 96, one } : { t0: t + Math.hypot(x, y)*(calm ? .9 : .4), hold: 0, dur: 460, drop: 26 };
     }
     const hit = one ? (mine ? 105 : 320) : 0, wave = i => i*64 - i*(i - 1)*2.6;      // when the i-th stone of a row starts: the gaps shrink
     let longest = 0;
     for (const k of turned) {
       const d = disc[k], [x, y] = xy(k), i = Math.max(Math.abs(x - fx), Math.abs(y - fy))/PITCH; longest = Math.max(longest, i);
-      d.come = fast ? null : d.come; if (fast) { d.s = 1; } const goal = d.c === g.b[k] ? 0 : Math.PI;      // caught half way round: it turns back
-      d.turn = fast ? { t0: t, i, dur: 170, ax: Math.atan2(y - fy, x - fx) + Math.PI/2, from: d.a, to: g.b[k], goal, fast } : { goal, t0: t + hit + (one ? wave(i) - 40 : Math.hypot(x - fx, y - fy)*.8), i, dur: one ? 290 : calm ? 620 : 420, ax: Math.atan2(y - fy, x - fx) + Math.PI/2, from: d.turn || Math.abs(d.a) > .01 ? d.a : 0, to: g.b[k] };
-      if (StageScene.still) { d.c = g.b[k]; d.turn = null; d.a = 0; }
+      d.come = fast ? null : d.come; if (fast) { d.s = 1; d.next = null; } const goal = d.c === g.b[k] ? 0 : Math.PI;      // caught half way round: it turns back
+      const turn = fast ? { t0: t, i, dur: 170, ax: Math.atan2(y - fy, x - fx) + Math.PI/2, from: d.a, to: g.b[k], goal, fast } : { goal, t0: t + hit + (one ? wave(i) - 40 : Math.hypot(x - fx, y - fy)*.8), i, dur: one ? 290 : calm ? 620 : 420, ax: Math.atan2(y - fy, x - fx) + Math.PI/2, from: d.turn || Math.abs(d.a) > .01 ? d.a : 0, to: g.b[k] }; if (d.turn && !fast) d.next = d.turn.to === g.b[k] ? null : { ...turn, goal: Math.PI, from: 0 }; else d.turn = turn;      // still on its way round from the move before: that one first
+      if (StageScene.still) { d.c = g.b[k]; d.turn = d.next = null; d.a = 0; }
     }
     // the end: the winner's stones leap in a wave
     if (g.win === 0 || g.win === 1) { if (!prev || prev.win !== g.win) for (let k = 0; k < N; k++) if (g.b[k] === g.win) { const [x, y] = xy(k); disc[k].hop = { t0: t + hit + wave(longest) + 520 + Math.hypot(x - fx, y - fy)*1.5 }; } }
@@ -126,8 +127,8 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
           const u = (t - d.turn.t0)/d.turn.dur; busy = true;
           if (u >= 0) {
             const v = Math.min(1, u), e = 1 - Math.pow(1 - Math.pow(v, 1.5), 2.4); if (!d.turn.said) { d.turn.said = true; S.onland?.('turn', d.turn.i); }      // off with a snap, round, and flat again
-            d.ax = d.turn.ax; d.a = d.turn.from + (d.turn.goal - d.turn.from)*e; d.z = low(Math.sin(Math.PI*Math.pow(v, .8))*36, clear(d.a) + 1.5*Math.sin(Math.PI*v));
-            if (u >= 1) { d.c = d.turn.to; d.a = 0; d.z = 0; d.turn = null; }
+            tilt[k] = 0; d.ax = d.turn.ax; d.a = d.turn.from + (d.turn.goal - d.turn.from)*e; d.z = low(Math.sin(Math.PI*Math.pow(v, .8))*36, clear(d.a) + 1.5*Math.sin(Math.PI*v));
+            if (u >= 1) { d.c = d.turn.to; d.a = 0; d.z = 0; d.turn = d.next; d.next = null; if (d.turn && d.turn.t0 < t) d.turn.t0 = t; }
           }
         } else if (!d.come) {                      // the ones a move would turn lean towards it
           const w = will.has(k) ? 1 : 0; tilt[k] = go(tilt[k], w); if (w && hot >= 0) { const [x, y] = xy(k), [hx, hy] = xy(hot); d.ax = Math.atan2(y - hy, x - hx) + Math.PI/2; }
@@ -152,5 +153,13 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     if (st && hot >= 0 && st.b[hot] < 0) { data.set([0, 0, 0, 1], hot*4); data.set([st.turn, .9, .55, st.turn], (N + hot)*4); }   // where the finger is: a puck not laid yet
     return top;
   }
-  window.ReversiScene = { glsl: { both, view, grid: true }, n: N, rows: 3, apply, step, fill, pace: 1100, lobby: { roll: -.5 } };
+  // for the renderer: a disc gives light and shadow to the two tiles around its own, a tile only changes itself
+  function reach(a, b, add) {
+    for (let k = 0; k < N; k++) {
+      const [x, y] = xy(k), p = k*4, q = (N + k)*4, r = (2*N + k)*4, d = i => a[i] !== b[i];
+      if (d(p) || d(p + 1) || d(p + 2) || d(p + 3) || d(q) || d(q + 1) || d(q + 2) || d(q + 3)) add(x, y, 2.5*PITCH + 3, Math.max(a[p], b[p]) + DR + 2*DH);
+      else if (d(r + 3) || d(r + 2)) add(x, y, 2.5*PITCH + 3, 2*DH); else if (d(r) || d(r + 1)) add(x, y, PITCH/2 + 2);
+    }
+  }
+  window.ReversiScene = { glsl: { both, view, grid: true }, n: N, rows: 3, apply, step, fill, reach, pace: 1100, lobby: { roll: -.5 } };
 })();

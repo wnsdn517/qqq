@@ -16,7 +16,7 @@
 // It draws only while something moves, then sharpens the still picture over a few frames and stops.
 (() => {
   'use strict';
-  const HALF = 262, STEP = 56, MAXW = 24, SAMPLES = 8;
+  const HALF = 262, STEP = 56, MAXW = 24, SAMPLES = 8, TILE = 5, CELLS = 20, SPAN = 28;      // 2^TILE pixels: the squares of the screen, SPAN units: the squares of the table, that know which walls matter to them
   const still = matchMedia('(prefers-reduced-motion: reduce)');
 
   const VS = `#version 300 es
@@ -25,7 +25,6 @@ in vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }`;
 precision highp float;
 uniform vec2 uRes, uC, uJit, uTilt, uRoll;      // canvas px, board centre px, sub-pixel shift, (cos, sin) pairs
 uniform float uF, uH, uDark;                     // focal length px, camera distance, 1 = dark theme
-uniform int uN;
 uniform vec4 uW[${MAXW}];                        // wall rectangles x0 y0 x1 y1, board centre = 0
 uniform vec4 uX[${MAXW}], uY[${MAXW}];            // per wall: top, underside, how much glass, how solid | glint along its edge (< 0: none), its colour while falling, how much of its owner's colour it shows, owner
 uniform vec3 uPal[2], uTrailC[2]; uniform vec4 uTrail[2];   // the owners' colours; the ways the pawns came
@@ -35,7 +34,10 @@ uniform vec3 cTile, cGroove, cWall, cFloor, cLamp, cSky, uWaveC[4];
 uniform vec4 uMk[2], uHi[6], uGh[3], uGhC[3];    // outlines of the last walls; lit tiles (x y strength rim); see-through walls and their colours (rgb, opacity)
 uniform vec3 uMkC[2], uHiC[6];
 uniform vec4 uWave[4];                           // rings of light running out from landings: x y radius strength
+uniform highp usampler2D uTiles, uNear;          // the walls a square of the screen can show | a square of the table: whose shadow reaches it, which stand between it and the one orb, the other
 out vec4 o;
+int low(inout uint m){ uint b = m & (0u - m); m ^= b; return int(floatBitsToUint(float(b)) >> 23) - 127; }      // the lowest bit, taken out
+uvec4 near(vec2 p){ return texelFetch(uNear, clamp(ivec2(floor(p/${SPAN}.)) + ${CELLS/2}, 0, ${CELLS - 1}), 0); }
 const float GD = 7., SLAB = 30.;
 
 float hash(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x*p.y); }
@@ -52,11 +54,11 @@ float slabSd(vec2 p){ return box2(p, vec2(262.), 20.); }
 float rimSd(vec2 p){ return max(slabSd(p), -box2(p, vec2(251.), 9.)); }
 
 // how much of an orb (a disc of light, radius R) a point sees past the walls standing on the board
-float seen(vec2 P, vec2 L, float z){
+float seen(vec2 P, vec2 L, float z, uint m){
   vec2 D = L - P; float d = length(D); if (d < 1.) return 1.;
   vec2 u = D/d, v = vec2(-u.y, u.x); float occ = 0.; const float R = 8.;
-  for (int i = 0; i < ${MAXW}; i++) {
-    if (i >= uN) break;
+  while (m != 0u) {
+    int i = low(m);
     if (uX[i].x < z + 2. || uX[i].y > 12.) continue;
     vec4 w = uW[i]; vec2 c = (w.xy + w.zw)*.5, h = (w.zw - w.xy)*.5, ax = h.x > h.y ? vec2(h.x - 1., 0) : vec2(0, h.y - 1.);
     vec2 A = c - ax - P, B = c + ax - P;
@@ -70,20 +72,20 @@ float seen(vec2 P, vec2 L, float z){
   return clamp(1. - occ, 0., 1.);
 }
 vec3 orbs(vec3 P, vec3 N, float wrap){
-  vec3 s = vec3(0.);
+  vec3 s = vec3(0.); uvec4 at = near(P.xy);
   for (int k = 0; k < 2; k++) {
     if (uI[k] < .01) continue;
     vec3 D = uL[k] + vec3(0, 0, 26.) - P; float d2 = dot(D, D), nl = max(mix(dot(N, D)/sqrt(d2), 1., wrap), 0.);
     float e = uI[k]*nl/(1. + d2/8200.);
-    if (e > .004) s += uCol[k]*e*seen(P.xy + N.xy*1.5, uL[k].xy, P.z);
+    if (e > .004) s += uCol[k]*e*seen(P.xy + N.xy*1.5, uL[k].xy, P.z, k == 0 ? at.g : at.b);
   }
   return s;
 }
 // the lamp above the board: soft shadows of the walls, and the darkening where they meet the stone
 vec2 lamp(vec2 P){
-  float sh = 1., ao = 1.;
-  for (int i = 0; i < ${MAXW}; i++) {
-    if (i >= uN) break;
+  float sh = 1., ao = 1.; uint m = near(P).r;
+  while (m != 0u) {
+    int i = low(m);
     if (uX[i].x < 1.) continue;
     float up = max(uX[i].y, 0.); vec2 dn = -uKey.xy/uKey.z; vec4 w = uW[i]; vec2 c = (w.xy + w.zw)*.5, h = (w.zw - w.xy)*.5, off = dn*(uX[i].x - up), q = P - c - dn*up;
     float s = clamp(h.x > h.y ? q.y/off.y : q.x/off.x, 0., 1.), b = mix(1.2, 6., s) + up*.07;   // how far down the wall the shadow's edge comes from: measured across it, so it runs along its whole length
@@ -125,9 +127,9 @@ void main(){
       else { T = tf; P = F; mat = 6; }
     }
   }
-  vec3 inv = 1./rd;
-  for (int i = 0; i < ${MAXW}; i++) {
-    if (i >= uN) break;
+  vec3 inv = 1./rd; uint all = texelFetch(uTiles, ivec2(gl_FragCoord.xy) >> ${TILE}, 0).r;
+  while (all != 0u) {
+    int i = low(all);
     if (uX[i].x < -GD + .5) continue;
     vec3 a = (vec3(uW[i].xy, max(-GD, uX[i].y)) - ro)*inv, b = (vec3(uW[i].zw, uX[i].x) - ro)*inv, lo = min(a, b), hi = max(a, b);
     float t = max(max(lo.x, lo.y), lo.z), f = min(min(hi.x, hi.y), hi.z);
@@ -140,8 +142,17 @@ void main(){
   }
 
   vec3 amb = mix(vec3(.82, .86, .95), vec3(.17, .185, .22), uDark), under = vec3(0.);
-  if (mat == 7 && uX[wi].w*(1. - uX[wi].z) < .995) {                             // roughly the stone below, seen through the glass
-    vec3 A = ro + rd*(-ro.z/rd.z); vec2 id, g; float s = min(tileSd(A.xy, id, g), rimSd(A.xy)); under = mix(cGroove*.55, cTile, smoothstep(.6, -.6, s))*(amb*1.1 + cLamp*.8 + orbs(vec3(A.xy, 0.), vec3(0, 0, 1), .12)*mix(1.6, 4.6, uDark));
+  bool glass = orb < 0 && mat == 7 && uX[wi].w*(1. - uX[wi].z) < .995; vec2 id0, g0; float s0 = 0.;
+  if (mat == 1 || mat == 2 || mat == 4) { s0 = tileSd(P.xy, id0, g0); if (orb < 0 && mat == 1) N = normalize(vec3(g0*smoothstep(-4., 0., s0)*.75, 1.)); }
+  // the orbs' light on what is seen, and through glass on the stone below as well. One place in the program for all of them: every other copy costs the driver seconds to compile
+  vec3 lit = vec3(0.), low0 = vec3(0.), A0 = ro + rd*(-ro.z/rd.z); int jobs = orb >= 0 || mat == 0 || mat == 5 || mat == 6 ? 0 : glass ? 2 : 1;
+  for (int j = 0; j < jobs; j++) {
+    if (j == 0 && mat == 7 && N.z > .5) continue;
+    vec3 e = orbs(j == 1 ? vec3(A0.xy, 0.) : P, j == 1 ? vec3(0, 0, 1) : N, j == 1 || mat < 3 ? .12 : mat == 3 ? .2 : .1); if (j == 1) low0 = e; else lit = e;
+  }
+  vec2 l = orb < 0 && (mat == 1 || mat == 2 || mat == 4) ? lamp(P.xy) : vec2(1.);
+  if (glass) {                                             // roughly the stone below, seen through the glass
+    vec2 id, g; float s = min(tileSd(A0.xy, id, g), rimSd(A0.xy)); under = mix(cGroove*.55, cTile, smoothstep(.6, -.6, s))*(amb*1.1 + cLamp*.8 + low0*mix(1.6, 4.6, uDark));
   }
   if (orb >= 0) {
     float f = max(dot(N, -rd), 0.), on = clamp(uI[orb]*1.3, .12, 1.);
@@ -149,12 +160,10 @@ void main(){
     col = (c*(.75 + 1.7*f*f) + vec3(1., .985, .97)*pow(f, 7.)*.85)*on + c*.08;
     col += pow(max(dot(reflect(rd, N), uKey), 0.), 90.)*.5;
   } else if (mat == 1 || mat == 2) {
-    vec2 id, g; float s = tileSd(P.xy, id, g), n = noise(P.xy*.11)*.6 + noise(P.xy*.45)*.3 + noise(P.xy*1.7)*.1;
+    vec2 id = id0, g = g0; float s = s0, n = noise(P.xy*.11)*.6 + noise(P.xy*.45)*.3 + noise(P.xy*1.7)*.1;
     vec3 base = mat == 1 ? cTile*(1. + (hash(id + 3.) - .5)*.13) : cGroove*1.25;
     base *= .9 + .2*n;
-    if (mat == 1) N = normalize(vec3(g*smoothstep(-4., 0., s)*.75, 1.));
-    vec2 l = lamp(P.xy);
-    col = base*(amb*l.y + cLamp*max(dot(N, uKey), 0.)*l.x*l.y + orbs(P, N, .12)*mix(1.6, 4.6, uDark)*l.y);
+    col = base*(amb*l.y + cLamp*max(dot(N, uKey), 0.)*l.x*l.y + lit*mix(1.6, 4.6, uDark)*l.y);
     col += mirror(P, rd, normalize(N + vec3((n - .5)*.03)), mix(.10, .22, uDark))*l.y;
     // the goal lines glow at their edge and on the first tiles
     for (int k = 0; k < 2; k++) {
@@ -163,11 +172,10 @@ void main(){
       col += uGoal[k]*side*(mat == 2 ? smoothstep(2.4, 1.2, abs(y))*1.25 : 0.) + uGoal[k]*side*base*exp(-max(y, 0.)/17.)*1.5*mix(.35, 1., uDark);
     }
   } else if (mat == 3) {
-    col = cTile*.42*(amb + orbs(P, N, .2)*1.6);
+    col = cTile*.42*(amb + lit*1.6);
   } else if (mat == 4) {
-    vec2 id, g; float s = tileSd(P.xy, id, g); vec2 l = lamp(P.xy);
-    float deep = .5 + .5*smoothstep(0., 4., s);
-    col = cGroove*deep*(amb*.8 + cLamp*.45*l.x + orbs(P, N, .1)*mix(1., 3., uDark))*l.y;
+    float s = s0, deep = .5 + .5*smoothstep(0., 4., s);
+    col = cGroove*deep*(amb*.8 + cLamp*.45*l.x + lit*mix(1., 3., uDark))*l.y;
   } else if (mat == 5) {
     col = cGroove*(.75 + .25*smoothstep(-SLAB, 0., P.z))*(amb*.7 + cLamp*max(dot(N, uKey), 0.)*.7);
   } else if (mat == 6) {
@@ -184,7 +192,7 @@ void main(){
     float foot = mix(mix(.5, 1., smoothstep(-GD, 15., P.z - max(uX[wi].y, -GD) - GD)), 1., top);
     vec3 thru = vec3(0.);                                   // light seeping through the stone near an orb
     for (int k = 0; k < 2; k++) { vec3 D = uL[k] - P; thru += uCol[k]*uI[k]/(1. + dot(D, D)/2600.); }
-    col = base*(amb*foot + cLamp*max(dot(N, uKey), 0.)*1.05*foot + (top > .5 ? thru*.75 : orbs(P, N, .1)*mix(1.4, 2.6, uDark) + thru*.3));
+    col = base*(amb*foot + cLamp*max(dot(N, uKey), 0.)*1.05*foot + (top > .5 ? thru*.75 : lit*mix(1.4, 2.6, uDark) + thru*.3));
     col += base*rim*(cLamp*.3 + thru*.4);
     vec4 X = uX[wi], Y = uY[wi]; vec3 own = uPal[int(Y.y + .5)];
     if (X.w*(1. - X.z) < .995) {                             // being lowered: glass in its owner's colour turning into stone
@@ -243,7 +251,7 @@ void main(){
   let ghosts = [], pointer = { x: 0, y: 0, sx: 0, sy: 0 };
   let waves = [];                                       // {x, y, t0, dur, size, amp, c}
   const ring = w => { waves.push(w); if (waves.length > 4) waves.shift(); };
-  let raf = 0, sample = 0, last = 0, scale = 1, slow = 0, seenFrames = 0, onLost = null;
+  let raf = 0, sample = 0, waiting = 0, waits = 0, tiles = null, tilesTex = null, nearTex = null, shade = 0, was = '', nearWas = '', last = 0, scale = 1, slow = 0, seenFrames = 0, onLost = null;
 
   const now = () => performance.now(), FALL = 560, DROP = 120;   // a wall is lowered for this long (ms) from this height
   let trails = [], badAt = -1e9;
@@ -261,11 +269,18 @@ void main(){
     light: { cTile: '#eef0f3', cGroove: '#a9b0bd', cWall: '#39404f', cFloor: '#dfe3ea', cSky: '#eceef2', cLamp: [.70, .70, .69] },
   };
 
+  // handed to the driver, which works on it beside the page; asking how it went would wait for it
+  let shaders = [];
+  function compile() {
+    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+    prog = gl.createProgram(); shaders = [sh(gl.VERTEX_SHADER, VS), sh(gl.FRAGMENT_SHADER, FS)]; for (const s of shaders) gl.attachShader(prog, s); gl.linkProgram(prog);
+  }
   function program() {
-    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw Error(gl.getShaderInfoLog(s)); return s; };
-    prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(prog) || 'link');
-    gl.useProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw Error(shaders.map(s => gl.getShaderInfoLog(s)).join('') || gl.getProgramInfoLog(prog) || 'link');
+    gl.useProgram(prog); tiles = null; was = nearWas = '';
+    tilesTex = gl.createTexture(); nearTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, nearTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, CELLS, CELLS, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, null);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tilesTex); for (const u of [1, 0]) { gl.activeTexture(gl.TEXTURE0 + u); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); }
+    gl.uniform1i(gl.getUniformLocation(prog, 'uTiles'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'uNear'), 1);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const a = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
     U = new Proxy({}, { get: (t, k) => k in t ? t[k] : (t[k] = gl.getUniformLocation(prog, k)) });   // looked up once by name
@@ -281,7 +296,7 @@ void main(){
     addEventListener('scroll', () => { if (on && name !== 'lobby') { place(true); wake(); } }, { passive: true });
     new ResizeObserver(() => { if (on) { place(name === 'play' && now() - camT > camDur); wake(); } }).observe(board);
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => repaint());
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && on) wake(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && on) { was = ''; wake(); } });
     addEventListener('pointermove', e => { pointer.x = e.clientX/innerWidth*2 - 1; pointer.y = e.clientY/innerHeight*2 - 1; }, { passive: true });
     return on;
   }
@@ -290,19 +305,32 @@ void main(){
       cv = document.createElement('canvas'); cv.id = 'scene'; cv.setAttribute('aria-hidden', 'true');
       gl = cv.getContext('webgl2', { alpha: false, antialias: false, depth: false, preserveDrawingBuffer: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: !/[?&]scene=1/.test(location.search) });
       if (!gl) throw Error('no webgl2');
-      program();
-    } catch (e) { cv = gl = null; on = false; window.QSceneError = String(e && e.message || e); return false; }
-    cv.addEventListener('webglcontextlost', e => { e.preventDefault(); stop(); onLost?.(); });
+      cv.addEventListener('webglcontextlost', e => { e.preventDefault(); stop(); onLost?.(); });
+      compile();
+    } catch (e) { return fail(e); }
+    // the first time on a device the shaders take the driver seconds: the page goes on with the flat board and changes over when they are ready
+    const ext = gl.getExtension('KHR_parallel_shader_compile'), ready = () => !ext || gl.isContextLost() || passed() && gl.getProgramParameter(prog, ext.COMPLETION_STATUS_KHR);
+    // asking how a shader is getting on waits for everything handed over before it; the state of a fence does not, so that comes first
+    let fence = ext && gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
+    const passed = () => { if (!fence || gl.isContextLost()) return true; if (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) return false; gl.deleteSync(fence); fence = null; return true; };
+    if (!ext) return open();
+    const my = ++waits; waiting = my; document.body.classList.add('scene-wait');
+    const again = () => { if (waiting !== my) return; if (!ready()) return setTimeout(again, fence ? 16 : 60); waiting = 0; document.body.classList.remove('scene-wait'); if (open() && live) sync(live); onLost?.(); }; setTimeout(again, 16);
+    return true;
+  }
+  function fail(e) { cv = gl = null; on = false; window.QSceneError = String(e && e.message || e); return false; }
+  function open() {
+    try { program(); } catch (e) { return fail(e); }
     document.body.prepend(cv); on = true; document.body.classList.add('scene');
     repaint(); cam = null; place(true); lobbySince = now(); wake();
     return true;
   }
   function stop() {
-    on = false; cancelAnimationFrame(raf); raf = 0; cv?.remove(); cv = gl = null; document.body.classList.remove('scene', 'scene-fly');
+    on = false; waiting = 0; document.body.classList.remove('scene-wait'); cancelAnimationFrame(raf); raf = 0; cv?.remove(); cv = gl = null; document.body.classList.remove('scene', 'scene-fly');
   }
   function enable(v) {
     wanted = v; try { localStorage.setItem('qqq-q-scene', v ? '1' : '0'); } catch { }
-    if (v && !on) { if (start() && game) { const g = game; game = null; sync(g); } } else if (!v && on) stop();
+    if (v && !on && !waiting) { if (start() && on && game) { const g = game; game = null; sync(g); } } else if (!v && (on || waiting)) stop();
     return on;
   }
   // the theme or the players' colours changed
@@ -312,7 +340,7 @@ void main(){
     colors = { p: [rgb(t.p1), rgb(t.p2)], dark: night ? 1 : 0 };
     for (const k of ['cTile', 'cGroove', 'cWall', 'cFloor', 'cSky']) gl.uniform3fv(U[k], hex(th[k]));
     gl.uniform3fv(U.cLamp, th.cLamp); gl.uniform1f(U.uDark, colors.dark);
-    wake();
+    shade++; wake();
   }
 
   // ---------- where the camera stands ----------
@@ -382,7 +410,7 @@ void main(){
 
   // ---------- drawing ----------
   // one loop only: a wake-up during a frame (inside step) is picked up by that frame's own end
-  function wake() { sample = 0; if (!raf && !drawing && on && !document.hidden) { last = now(); raf = requestAnimationFrame(frame); } }
+  function wake() { if (!raf && !drawing && on && !document.hidden) { last = now(); raf = requestAnimationFrame(frame); } }
   // lit tiles and the outline of the last wall fade over into the next ones instead of jumping
   function settle(dt) {
     const G = name === 'play' && live ? live : {}, want = new Map((G.tiles || []).map(q => [q.r + ',' + q.c, q])), P = colors.p, k = still.matches ? 1 : 1 - Math.exp(-dt/150); let busy = false;
@@ -446,7 +474,7 @@ void main(){
     // at most about 1.5 M pixels while the lobby keeps moving, 3 M over a game (still most of the time)
     const W = innerWidth, H = innerHeight, d = Math.min(devicePixelRatio || 1, 2), cap = name === 'lobby' ? 1.3e6 : 3e6;
     const s = Math.min(d, Math.sqrt(cap/(W*H)))*scale, w = Math.round(W*s), h = Math.round(H*s);
-    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; gl.viewport(0, 0, w, h); sample = 0; }
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; gl.viewport(0, 0, w, h); }
     return w/W;
   }
   const JIT = [[0, 0], [.27, -.38], [-.36, .18], [.12, .41], [-.17, -.29], [.43, .09], [-.44, -.07], [.05, -.13]];
@@ -459,41 +487,78 @@ void main(){
     const dt = Math.min(100, t - last); last = t; drawing = true;
     const busy = step(t, dt); drawing = false;
     if (busy) {
-      sample = 0;
       // a device that cannot keep up gets fewer pixels, and in the end the plain board
       if (++seenFrames > 6 && dt > (lazy ? 62 : 42)) { if (++slow > 7) { slow = 0; if (scale > .5) scale *= .78; else if (dt > 90) { stop(); onLost?.(); return; } } } else if (slow) slow -= .25;
     }
-    draw(fit());
-    if (busy || ++sample < SAMPLES) raf = requestAnimationFrame(frame);
+    draw(fit(), busy);
+    if (busy || sample < SAMPLES) raf = requestAnimationFrame(frame);
   }
   const buf = new Float32Array(MAXW*4), wx = new Float32Array(MAXW*4), wy = new Float32Array(MAXW*4);
-  function draw(s) {
-    const [jx, jy] = JIT[sample % SAMPLES], sway = name === 'lobby' && !still.matches ? Math.sin((last - lobbySince)/9000)*.22 : 0;
+  // the walls a square of the screen can show: each wall's corners as this camera sees them
+  function sort(s, n, lr, lt) {
+    const w = (cv.width >> TILE) + 1, h = (cv.height >> TILE) + 1, fresh = !tiles || tiles.w !== w || tiles.h !== h; if (fresh) tiles = Object.assign(new Uint32Array(w*h), { w, h }); else tiles.fill(0);
+    const c = Math.cos(lt), z = Math.sin(lt), p = Math.cos(lr), q = Math.sin(lr), F = cam.S*cam.H*s, X0 = cam.x*s, Y0 = cam.y*s;
+    for (let i = 0; i < n; i++) {
+      let a = 1e9, b = 1e9, e = -1e9, f = -1e9;
+      for (let k = 0; k < 8; k++) {
+        const X = buf[i*4 + (k & 1 ? 2 : 0)], Y = buf[i*4 + (k & 2 ? 3 : 1)], Z = k & 4 ? wx[i*4] : Math.max(-7, wx[i*4 + 1]), u = X*p + Y*q, y1 = -X*q + Y*p, v = y1*c - Z*z, d = y1*z + Z*c, m = F/Math.max(1, cam.H - d);
+        a = Math.min(a, X0 + u*m); e = Math.max(e, X0 + u*m); b = Math.min(b, Y0 + v*m); f = Math.max(f, Y0 + v*m);
+      }
+      a = Math.max(0, Math.floor(a) - 2); b = Math.max(0, Math.floor(b) - 2); e = Math.min(cv.width, Math.ceil(e) + 2); f = Math.min(cv.height, Math.ceil(f) + 2); if (e <= a || f <= b) continue;
+      for (let v = (cv.height - f) >> TILE, y2 = (cv.height - b) >> TILE; v <= y2; v++) for (let u = a >> TILE, x2 = e >> TILE; u <= x2; u++) tiles[v*w + u] |= 1 << i;
+    }
+    gl.activeTexture(gl.TEXTURE0); if (fresh) gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32UI, w, h, 0, gl.RED_INTEGER, gl.UNSIGNED_INT, tiles); else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RED_INTEGER, gl.UNSIGNED_INT, tiles);
+  }
+  // the walls that matter to the light of a square of the table: a shadow of the lamp or the dark at a foot (nothing left of it 50 away), and those between it and an orb
+  const mask = new Uint32Array(CELLS*CELLS*4);
+  function sortLight(n, key) {
+    const kx = -key[0]/key[2], ky = -key[1]/key[2], half = SPAN/2 + 3, L = orb.map(o => [o.x, o.y]); mask.fill(0);
+    for (let i = 0; i < n; i++) {
+      const top = wx[i*4], up = Math.max(wx[i*4 + 1], 0), x0 = buf[i*4], y0 = buf[i*4 + 1], x1 = buf[i*4 + 2], y1 = buf[i*4 + 3], r = up < 4 ? 50 : 18 + up*.07, bit = 1 << i;
+      const ax = Math.min(x0 + kx*up, x0 + kx*top) - r, bx = Math.max(x1 + kx*up, x1 + kx*top) + r, ay = Math.min(y0 + ky*up, y0 + ky*top) - r, by = Math.max(y1 + ky*up, y1 + ky*top) + r, mx = (x0 + x1)/2, my = (y0 + y1)/2, wx2 = (x1 - x0)/2 + 5, wy2 = (y1 - y0)/2 + 5;
+      for (let v = 0; v < CELLS; v++) for (let u = 0; u < CELLS; u++) {
+        const X = (u - CELLS/2 + .5)*SPAN, Y = (v - CELLS/2 + .5)*SPAN, at = (v*CELLS + u)*4; if (X + half > ax && X - half < bx && Y + half > ay && Y - half < by) mask[at] |= bit;
+        for (let k = 0; k < 2; k++) {
+          const lx = L[k][0], ly = L[k][1]; if (Math.max(X + half, lx + 10) < mx - wx2 || Math.min(X - half, lx - 10) > mx + wx2 || Math.max(Y + half, ly + 10) < my - wy2 || Math.min(Y - half, ly - 10) > my + wy2) continue;
+          const dx = lx - X, dy = ly - Y, d = Math.hypot(dx, dy); if (d > 1) { const nx = Math.abs(dy/d), ny = Math.abs(dx/d), off = Math.abs((mx - X)*-dy/d + (my - Y)*dx/d); if (off > Math.max(half, 10)*(nx + ny) + wx2*nx + wy2*ny) continue; }
+          mask[at + 1 + k] |= bit;
+        }
+      }
+    }
+    gl.activeTexture(gl.TEXTURE1); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, CELLS, CELLS, gl.RGBA_INTEGER, gl.UNSIGNED_INT, mask); gl.activeTexture(gl.TEXTURE0);
+  }
+  // the numbers the picture is made of: the same ones again need no new picture
+  let seen = []; const V = (f, at, v) => { if (typeof v === 'number') seen.push(v); else for (const x of v) seen.push(x); gl[f](at, v); };
+  function draw(s, busy) {
+    const sway = name === 'lobby' && !still.matches ? Math.sin((last - lobbySince)/9000)*.22 : 0;
     const roll = cam.roll + sway*Math.min(1, Math.max(0, (last - camT - camDur*.4)/3000 || 1));
     const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + pointer.sx*.13*face, lt = cam.tilt - pointer.sy*.07*face;   // full in the lobby, gone by the time the camera is overhead
     let n = 0; for (const w of walls.values()) {
       if (n === MAXW) break;
       buf.set(w.rect, n*4); wx.set([w.z, w.b, w.fall ? w.glass : 0, w.fall ? w.seen : 1], n*4); wy.set([w.glint ? ease(Math.min(1, (last - w.glint)/1100)) : -1, w.color || 0, w.tone || 0, w.own || 0], n*4); n++;
     }
-    gl.uniform2f(U.uRes, cv.width, cv.height); gl.uniform2f(U.uJit, jx, jy);
-    gl.uniform2f(U.uC, cam.x*s, cam.y*s); gl.uniform1f(U.uF, cam.S*cam.H*s); gl.uniform1f(U.uH, cam.H);
-    gl.uniform2f(U.uTilt, Math.cos(lt), Math.sin(lt)); gl.uniform2f(U.uRoll, Math.cos(lr), Math.sin(lr));
-    gl.uniform1i(U.uN, n); if (n) { gl.uniform4fv(U.uW, buf); gl.uniform4fv(U.uX, wx); gl.uniform4fv(U.uY, wy); }
+    seen = [cv.width, cv.height, shade]; gl.uniform2f(U.uRes, cv.width, cv.height);
+    V('uniform2fv', U.uC, [cam.x*s, cam.y*s]); V('uniform1f', U.uF, cam.S*cam.H*s); V('uniform1f', U.uH, cam.H);
+    V('uniform2fv', U.uTilt, [Math.cos(lt), Math.sin(lt)]); V('uniform2fv', U.uRoll, [Math.cos(lr), Math.sin(lr)]);
+    buf.fill(0, n*4); wx.fill(0, n*4); wy.fill(0, n*4); V('uniform4fv', U.uW, buf); V('uniform4fv', U.uX, wx); V('uniform4fv', U.uY, wy);
     const [a, b] = game ? game.colors : [0, 1], P = colors.p, C = [P[a], P[b]];
-    gl.uniform3fv(U.uL, [orb[0].x, orb[0].y, orb[0].z, orb[1].x, orb[1].y, orb[1].z]);
-    gl.uniform3fv(U.uCol, [...C[0], ...C[1]]); gl.uniform3fv(U.uGoal, [...C[0], ...C[1]]); gl.uniform1fv(U.uI, orb.map(o => o.i*(o.glow || 1)));
+    V('uniform3fv', U.uL, [orb[0].x, orb[0].y, orb[0].z, orb[1].x, orb[1].y, orb[1].z]);
+    V('uniform3fv', U.uCol, [...C[0], ...C[1]]); gl.uniform3fv(U.uGoal, [...C[0], ...C[1]]); V('uniform1fv', U.uI, orb.map(o => o.i*(o.glow || 1)));
     gl.uniform3fv(U.uPal, [...P[0], ...P[1]]);
-    const tr = new Float32Array(8), tc = new Float32Array(6); trails.slice(-2).forEach((z, i) => { const k = 1 - (last - z.t0)/z.dur; tr.set([z.x0, z.y0, z.q.x, z.q.y], i*4); tc.set(P[z.c].map(v => v*.95*k*k), i*3); }); gl.uniform4fv(U.uTrail, tr); gl.uniform3fv(U.uTrailC, tc);
+    const tr = new Float32Array(8), tc = new Float32Array(6); trails.slice(-2).forEach((z, i) => { const k = 1 - (last - z.t0)/z.dur; tr.set([z.x0, z.y0, z.q.x, z.q.y], i*4); tc.set(P[z.c].map(v => v*.95*k*k), i*3); }); V('uniform4fv', U.uTrail, tr); V('uniform3fv', U.uTrailC, tc);
     // the lamp hangs at the upper left of the screen, whichever way the board is turned
-    const kx = -.42, ky = -.52, c = Math.cos(lr), q = Math.sin(lr), l = Math.hypot(kx, ky, 1); gl.uniform3f(U.uKey, (kx*c - ky*q)/l, (kx*q + ky*c)/l, 1/l);
-    const wa = new Float32Array(16), wc = new Float32Array(12); waves.forEach((w, i) => { const u = (last - w.t0)/w.dur; if (u > 0 && u < 1) { wa.set([w.x, w.y, w.size*out(u), w.amp*Math.pow(1 - u, 1.6)*Math.min(1, u*9)], i*4); wc.set(P[w.c], i*3); } }); gl.uniform4fv(U.uWave, wa); gl.uniform3fv(U.uWaveC, wc);
+    const kx = -.42, ky = -.52, c = Math.cos(lr), q = Math.sin(lr), l = Math.hypot(kx, ky, 1); const key = [(kx*c - ky*q)/l, (kx*q + ky*c)/l, 1/l]; V('uniform3fv', U.uKey, key);
+    const wa = new Float32Array(16), wc = new Float32Array(12); waves.forEach((w, i) => { const u = (last - w.t0)/w.dur; if (u > 0 && u < 1) { wa.set([w.x, w.y, w.size*out(u), w.amp*Math.pow(1 - u, 1.6)*Math.min(1, u*9)], i*4); wc.set(P[w.c], i*3); } }); V('uniform4fv', U.uWave, wa); V('uniform3fv', U.uWaveC, wc);
     const hi = new Float32Array(24), hc = new Float32Array(18), gh = new Float32Array(12), gc = new Float32Array(12), mk = new Float32Array(8), mc = new Float32Array(6);
     [...lit.values()].sort((x, y) => y.a - x.a).slice(0, 6).forEach((l, i) => { hi.set([cell(l.c), cell(l.r), l.a, l.rim], i*4); hc.set(l.col, i*3); });
-    [...rims.values()].slice(-2).forEach((m, i) => { mk.set(m.rect, i*4); mc.set(m.col.map(v => v*m.a), i*3); }); gl.uniform4fv(U.uMk, mk); gl.uniform3fv(U.uMkC, mc);
+    [...rims.values()].slice(-2).forEach((m, i) => { mk.set(m.rect, i*4); mc.set(m.col.map(v => v*m.a), i*3); }); V('uniform4fv', U.uMk, mk); V('uniform3fv', U.uMkC, mc);
     if (name === 'play') ghosts.forEach((q, i) => { const r = slot(q); if (q.kind === 'bad') { const a = last - badAt, k = a < 460 ? 5*Math.exp(-a/140)*Math.sin(a/20) : 0, v = q.o === 'V' ? 0 : 1; r[v] += k; r[v + 2] += k; } gh.set(r, i*4); gc.set([...(q.kind === 'bad' ? RED : q.kind === 'good' ? GREEN : q.kind === 'stone' ? hex(THEME[colors.dark ? 'dark' : 'light'].cWall) : P[q.kind]), q.a], i*4); });
-    gl.uniform4fv(U.uHi, hi); gl.uniform3fv(U.uHiC, hc); gl.uniform4fv(U.uGh, gh); gl.uniform4fv(U.uGhC, gc);
+    V('uniform4fv', U.uHi, hi); V('uniform3fv', U.uHiC, hc); V('uniform4fv', U.uGh, gh); V('uniform4fv', U.uGhC, gc);
+    const now1 = seen.join(); if (now1 !== was) { was = now1; sample = 0; sort(s, n, lr, lt); } else if (busy || sample >= SAMPLES) return;
+    const [jx, jy] = JIT[sample]; gl.uniform2f(U.uJit, jx, jy);
+    if (!sample) { const k = [n, ...buf, ...wx, orb[0].x, orb[0].y, orb[1].x, orb[1].y, ...key].join(); if (k !== nearWas) { nearWas = k; sortLight(n, key); } }
     if (sample) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 1/(sample + 1)); } else gl.disable(gl.BLEND);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.drawArrays(gl.TRIANGLES, 0, 3); sample++;
   }
 
   window.QScene = {
@@ -501,7 +566,7 @@ void main(){
     refit() { if (!on || name === 'lobby') return; const to = shot(name); if (!camTo || Math.abs(to.x - camTo.x) + Math.abs(to.y - camTo.y) + Math.abs(to.S - camTo.S)*300 < .6) return; if (now() - camT > camDur) place(true); else camTo = to; wake(); },
     // the picture around a screen point, w x h css pixels of it, into a 2d canvas (the touch magnifier)
     peek(to, x, y, w, h) { if (!on) return; const s = cv.width/innerWidth, c = to.getContext('2d'); c.fillStyle = '#0d0f12'; c.fillRect(0, 0, to.width, to.height); c.drawImage(cv, (x - w/2)*s, (y - h/2)*s, w*s, h*s, 0, 0, to.width, to.height); },
-    get on() { return on; }, get wanted() { return wanted; }, get at() { return name; },
+    get on() { return on; }, get active() { return on || !!waiting; }, get sample() { return sample; }, again() { was = nearWas = ''; wake(); }, get wanted() { return wanted; }, get at() { return name; },
     demo(list, from = 0) { demo = list; demoFrom = demoAt = from; if (on && name === 'lobby') wake(); },
     get info() { return { cam, scale, px: cv && [cv.width, cv.height], frames: seenFrames }; },
     foe(v) { foe = v; if (name === 'lobby' && game) { orb[1].ti = 1.02*(.6 + .9*v); wake(); } },

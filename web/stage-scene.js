@@ -20,17 +20,21 @@
 //               `vec3 shade(vec3 ro, vec3 rd, Hit h)`, `vec3 air(vec3 ro, vec3 rd, float T)`
 //   atlas       optional: () -> a canvas, read in glsl.view through `uniform sampler2D uAtlas`; theme: {dark, light} colours over THEME
 //   fill        writes n * rows * 4 numbers, read in the shader with D(i, row)
-// It draws only while something moves, then sharpens the still picture over a few frames and stops.
+//   boxes       optional: (data, put): put(i, x, y, r, z0, z1) = the space item i (0..31) stands in. The shader then asks `uint near()` which
+//               items a pixel can meet at all, and takes them one by one with `low(m)`, lowest first
+//   reach       optional: (was, data, add): add(x, y, r, top) = where the picture differs between two fills (a square of the table, up to a height).
+//               Seen from straight above only that is drawn again
+// It draws only what changed, while something moves, then sharpens it over a few frames and stops.
 (() => {
   'use strict';
-  const HALF = 262, LM = 384, EXT = 400, SAMPLES = 8;
+  const HALF = 262, SLAB = 30, LM = 384, EXT = 400, SAMPLES = 8, TILE = 5;      // 2^TILE pixels a side: the squares of the screen that know which pieces they can show
   const still = matchMedia('(prefers-reduced-motion: reduce)');
 
   const VS = `#version 300 es
 in vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }`;
   const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
-uniform sampler2D uData; uniform float uDark, uTime; uniform vec3 uKey;
+uniform sampler2D uData; uniform float uDark; uniform vec3 uKey;
 out vec4 o;
 const float SLAB = 30., GD = 7., EXT = ${EXT}.;
 vec4 D(int i, int row){ return texelFetch(uData, ivec2(i, row), 0); }
@@ -86,6 +90,9 @@ uniform vec3 uPal[2], cTile, cGroove, cWall, cFloor, uLamp, cSky, uWaveC[4];
 #define cLamp (uLamp*(1. - .5*uHush))
 uniform vec4 uWave[4];                           // rings of light: x y radius strength
 uniform sampler2D uLight;
+uniform highp usampler2D uTiles;
+uint near(){ return texelFetch(uTiles, ivec2(gl_FragCoord.xy) >> ${TILE}, 0).r; }
+int low(inout uint m){ uint b = m & (0u - m); m ^= b; return int(floatBitsToUint(float(b)) >> 23) - 127; }      // the lowest bit, taken out
 struct Hit { float t; int m; vec3 n; vec4 a, b; };
 vec4 lm(vec2 p){ vec4 v = texture(uLight, p/(2.*EXT) + .5); return v*v*4.; }
 vec3 shine(vec2 p){ vec4 v = texture(uLight, p/(2.*EXT) + .5); v *= v*4.; return uPal[0]*v.x + uPal[1]*v.y; }
@@ -140,7 +147,7 @@ void main(){
   let pointer = { x: 0, y: 0, sx: 0, sy: 0 }, waves = [], data = null, top = 12;
   let T = 1000, rate = 1, slowTill = 0, hush = 0, hushTo = 0;      // the table's clock; the lamp
   let pace1 = 1;
-  let raf = 0, sample = 0, last = 0, scale = 1, slow = 0, seenFrames = 0, skip = false, drawing = false, sharp = false, quick = 0, backs = 0;      // sharp: nothing moves, so even a slow device draws every pixel
+  let raf = 0, soft = null, sample = 0, look = '', shade = 0, keyWas = '', was = null, ringWas = [], tiles = null, tilesTex = null, waiting = 0, last = 0, scale = 1, slow = 0, seenFrames = 0, skip = false, drawing = false, sharp = false, quick = 0, backs = 0;      // sharp: nothing moves, so even a slow device draws every pixel
 
   const now = () => performance.now();
   const ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3)/2;
@@ -152,19 +159,22 @@ void main(){
     light: { cTile: '#eef0f3', cGroove: '#a9b0bd', cWall: '#39404f', cFloor: '#dfe3ea', cSky: '#eceef2', cLamp: [.70, .70, .69] },
   };
 
+  // handed to the driver, which works on it beside the page; asking how it went would wait for it
   function program(fs) {
-    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw Error(gl.getShaderInfoLog(s)); return s; };
-    const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p) || 'link');
-    return { p, u: new Proxy({}, { get: (t, k) => k in t ? t[k] : (t[k] = gl.getUniformLocation(p, k)) }) };   // looked up once by name
+    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+    const p = gl.createProgram(), all = [sh(gl.VERTEX_SHADER, VS), sh(gl.FRAGMENT_SHADER, fs)]; for (const s of all) gl.attachShader(p, s); gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p);
+    return { p, check() { if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(all.map(s => gl.getShaderInfoLog(s)).join('') || gl.getProgramInfoLog(p) || 'link'); }, u: new Proxy({}, { get: (t, k) => k in t ? t[k] : (t[k] = gl.getUniformLocation(p, k)) }) };   // looked up once by name
   }
-  function build() {
+  function compile() {
     const { both, view, grid } = art.glsl, all = grid ? both.replace('/*GRID*/', GRID) : both;
     lamp = program(LFS(all)); main = program(FS(all, view, grid));
+  }
+  function build() {
+    lamp.check(); main.check();
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     const texture = (w, h, inner, type, filter) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, inner, w, h, 0, gl.RGBA, type, null); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
-    tex = texture(art.n, art.rows, gl.RGBA32F, gl.FLOAT, gl.NEAREST); data = new Float32Array(art.n*art.rows*4);
+    tex = texture(art.n, art.rows, gl.RGBA32F, gl.FLOAT, gl.NEAREST); data = new Float32Array(art.n*art.rows*4); was = new Float32Array(data.length); tilesTex = gl.createTexture(); tiles = null; look = keyWas = ''; soft = null; ringWas = [];
     if (art.atlas) {
       gl.activeTexture(gl.TEXTURE2); const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, art.atlas()); gl.generateMipmap(gl.TEXTURE_2D);
       for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); gl.activeTexture(gl.TEXTURE0);
@@ -183,7 +193,7 @@ void main(){
     addEventListener('scroll', () => { if (on && name !== 'lobby') { place(true); wake(); } }, { passive: true });
     new ResizeObserver(() => { if (on) { place(name === 'play' && now() - camT > camDur); wake(); } }).observe(board);
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => repaint());
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && on) wake(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && on) { look = ''; wake(); } });
     addEventListener('pointermove', e => { pointer.x = e.clientX/innerWidth*2 - 1; pointer.y = e.clientY/innerHeight*2 - 1; }, { passive: true });
     return on;
   }
@@ -192,17 +202,31 @@ void main(){
       cv = document.createElement('canvas'); cv.id = 'scene'; cv.setAttribute('aria-hidden', 'true');
       gl = cv.getContext('webgl2', { alpha: false, antialias: false, depth: false, preserveDrawingBuffer: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: !/[?&]scene=1/.test(location.search) });
       if (!gl) throw Error('no webgl2');
-      build();
-    } catch (e) { cv = gl = null; on = false; window.StageSceneError = String(e && e.message || e); return false; }
-    cv.addEventListener('webglcontextlost', e => { e.preventDefault(); stop(); onLost?.(); });
+      cv.addEventListener('webglcontextlost', e => { e.preventDefault(); stop(); onLost?.(); });
+      compile();
+    } catch (e) { return fail(e); }
+    // the first time on a device the shaders take the driver seconds: the page goes on with the flat board and changes over when they are ready
+    const ext = gl.getExtension('KHR_parallel_shader_compile'), ready = () => !ext || gl.isContextLost() || passed() && [lamp, main].every(q => gl.getProgramParameter(q.p, ext.COMPLETION_STATUS_KHR));
+    // asking how a shader is getting on waits for everything handed over before it; the state of a fence does not, so that comes first
+    let fence = ext && gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
+    const passed = () => { if (!fence || gl.isContextLost()) return true; if (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) return false; gl.deleteSync(fence); fence = null; return true; };
+    if (!ext) return open();
+    const my = ++waits; waiting = my; document.body.classList.add('scene-wait');
+    const look4 = () => { if (waiting !== my) return; if (!ready()) return setTimeout(look4, fence ? 16 : 60); waiting = 0; document.body.classList.remove('scene-wait'); if (open()) { shown = null; if (live) sync(live); } onLost?.(); }; setTimeout(look4, 16);
+    return true;
+  }
+  let waits = 0;
+  function fail(e) { cv = gl = null; on = false; window.StageSceneError = String(e && e.message || e); return false; }
+  function open() {
+    try { build(); } catch (e) { return fail(e); }
     document.body.prepend(cv); on = true; document.body.classList.add('scene');
     repaint(); cam = null; place(true); lobbySince = now(); wake();
     return true;
   }
-  function stop() { on = false; cancelAnimationFrame(raf); raf = 0; cv?.remove(); cv = gl = null; document.body.classList.remove('scene', 'scene-fly'); }
+  function stop() { on = false; waiting = 0; document.body.classList.remove('scene-wait'); cancelAnimationFrame(raf); raf = 0; cv?.remove(); cv = gl = null; document.body.classList.remove('scene', 'scene-fly'); }
   function enable(v) {
     wanted = v; try { localStorage.setItem('qqq-q-scene', v ? '1' : '0'); } catch { }
-    if (v && !on) { if (start() && live) { shown = null; sync(live); } } else if (!v && on) stop();
+    if (v && !on && !waiting) { if (start() && on && live) { shown = null; sync(live); } } else if (!v && (on || waiting)) stop();
     return on;
   }
   // the theme or the players' colours changed
@@ -212,8 +236,8 @@ void main(){
     colors = [rgb(t.p1), rgb(t.p2)]; gl.useProgram(main.p); const U = main.u;
     for (const k of ['cTile', 'cGroove', 'cWall', 'cFloor', 'cSky']) gl.uniform3fv(U[k], hex(th[k]));
     if (art.atlas) gl.uniform1i(U.uAtlas, 2); gl.uniform3fv(U.uLamp, th.cLamp); gl.uniform3fv(U['uPal[0]'], colors.flat());
-    for (const q of [main, lamp]) { gl.useProgram(q.p); gl.uniform1f(q.u.uDark, night ? 1 : 0); gl.uniform1i(q.u.uData, 0); gl.uniform1i(q.u.uLight, 1); }
-    wake();
+    for (const q of [main, lamp]) { gl.useProgram(q.p); gl.uniform1f(q.u.uDark, night ? 1 : 0); gl.uniform1i(q.u.uData, 0); gl.uniform1i(q.u.uLight, 1); gl.uniform1i(q.u.uTiles, 3); }
+    shade++; wake();
   }
 
   // ---------- where the camera stands ----------
@@ -253,7 +277,7 @@ void main(){
 
   // ---------- drawing ----------
   // one loop only: a wake-up during a frame (inside step) is picked up by that frame's own end
-  function wake() { sample = 0; if (!raf && !drawing && on && !document.hidden) { last = now(); raf = requestAnimationFrame(frame); } }
+  function wake() { if (!raf && !drawing && on && !document.hidden) { last = now(); raf = requestAnimationFrame(frame); } }
   function step(t, dt) {
     let busy = false;
     const want = t < slowTill ? rate : 1; pace1 += (want - pace1)*(1 - Math.exp(-dt/(want < pace1 ? 40 : 260))); if (Math.abs(1 - pace1) < .004) pace1 = 1; else busy = true; T += dt*pace1;
@@ -279,7 +303,7 @@ void main(){
     // at most about 1.3 M pixels while the lobby keeps moving, 3 M over a game (still most of the time)
     const W = innerWidth, H = innerHeight, d = Math.min(devicePixelRatio || 1, 2), cap = name === 'lobby' ? 1.3e6 : 3e6;
     const s = Math.min(d, Math.sqrt(cap/(W*H)))*(sharp ? Math.max(scale, scale > .6 ? 1 : .8) : scale), w = Math.round(W*s), h = Math.round(H*s);
-    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; sample = 0; }
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     return w/W;
   }
   const JIT = [[0, 0], [.27, -.38], [-.36, .18], [.12, .41], [-.17, -.29], [.43, .09], [-.44, -.07], [.05, -.13]];
@@ -292,41 +316,81 @@ void main(){
     const busy = step(t, dt); drawing = false;
     if (!busy && scale < 1) sharp = true;
     if (busy) {
-      sample = 0; sharp = false;
+      sharp = false;
       // a device that cannot keep up gets fewer pixels, and in the end the plain board
       if (++seenFrames > 6 && dt > (lazy ? 62 : 42)) { quick = 0; if (++slow > 7) { slow = 0; if (scale > .5) scale *= .78; else if (dt > 90) { stop(); onLost?.(); return; } } } else {
         if (slow) slow -= .25;
         if (scale < 1 && backs < 2 && dt < 22 && ++quick > 100) { quick = 0; backs++; scale = Math.min(1, scale/.78); }      // it was only busy with something else
       }
     }
-    draw(fit(), t);
-    if (busy || ++sample < SAMPLES) raf = requestAnimationFrame(frame);
+    draw(fit(), busy);
+    if (busy || soft) raf = requestAnimationFrame(frame);
   }
   const wv = new Float32Array(16), wc = new Float32Array(12);
-  function draw(s, t) {
-    const [jx, jy] = JIT[sample % SAMPLES], sway = name === 'lobby' && !still.matches ? Math.sin((last - lobbySince)/9000)*.22 : 0;
+  // where a point of the room shows on the canvas (y down), for the camera of this frame
+  const eye = { m: null, x: 0, y: 0, f: 1, h: 1 };
+  function span(x, y, r, z0, z1, r2 = r) {      // the pixels a box can cover
+    let a = 1e9, b = 1e9, c = -1e9, d = -1e9; const m = eye.m;
+    for (let i = 0; i < 8; i++) {
+      const X = x + (i & 1 ? r : -r), Y = y + (i & 2 ? r2 : -r2), Z = i & 4 ? z1 : z0, k = eye.f/Math.max(1, eye.h - (m[6]*X + m[7]*Y + m[8]*Z)), u = eye.x + (m[0]*X + m[1]*Y + m[2]*Z)*k, v = eye.y + (m[3]*X + m[4]*Y + m[5]*Z)*k;
+      a = Math.min(a, u); c = Math.max(c, u); b = Math.min(b, v); d = Math.max(d, v);
+    }
+    return [Math.max(0, Math.floor(a) - 2), Math.max(0, Math.floor(b) - 2), Math.min(cv.width, Math.ceil(c) + 2), Math.min(cv.height, Math.ceil(d) + 2)];
+  }
+  const join = (p, q) => !p ? q : !q ? p : [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[2], q[2]), Math.max(p[3], q[3])];
+  // which pieces each square of the screen can show
+  function sort() {
+    const w = (cv.width >> TILE) + 1, h = (cv.height >> TILE) + 1, fresh = !tiles || tiles.w !== w || tiles.h !== h; if (fresh) tiles = Object.assign(new Uint32Array(w*h), { w, h }); else tiles.fill(0);
+    art.boxes?.(data, (i, x, y, r, z0, z1) => {
+      const [a, b, c, d] = span(x, y, r, z0, z1); if (c <= a || d <= b) return;
+      for (let v = (cv.height - d) >> TILE, e = (cv.height - b) >> TILE; v <= e; v++) for (let u = a >> TILE, f = c >> TILE; u <= f; u++) tiles[v*w + u] |= 1 << i;
+    });
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, tilesTex);
+    if (fresh) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32UI, w, h, 0, gl.RED_INTEGER, gl.UNSIGNED_INT, tiles); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); }
+    else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RED_INTEGER, gl.UNSIGNED_INT, tiles);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+  // what is not as it was in the last picture: null, or a rectangle of the canvas
+  function changed(full, moved) {
+    const all = [0, 0, cv.width, cv.height], rings = waves.filter(w => T >= w.t0).map(w => { const z = w.size*(1 - Math.pow(1 - Math.max(0, (T - w.t0)/w.dur), 2.2)); return [w.x, w.y, z + 3.6*(15 + z*.06)]; }), old = ringWas; ringWas = rings;
+    if (full) return all; if (!moved && !rings.length && !old.length) return null; if (!art.reach || cam.tilt > .001) return all;
+    let r = null; const add = (x, y, q, top = 0) => { r = join(r, span(x, y, q, -SLAB, top)); };
+    if (moved) art.reach(was, data, add);
+    for (const [x, y, q] of [...rings, ...old]) { const a = Math.max(-HALF, x - q), b = Math.min(HALF, x + q), c = Math.max(-HALF, y - q), d = Math.min(HALF, y + q); if (a < b && c < d) r = join(r, span((a + b)/2, (c + d)/2, (b - a)/2, -SLAB, 0, (d - c)/2)); }
+    return r && r[2] > r[0] && r[3] > r[1] ? r : null;
+  }
+  function draw(s, busy) {
+    const sway = name === 'lobby' && !still.matches ? Math.sin((last - lobbySince)/9000)*.22 : 0;
     const roll = cam.roll + sway*Math.min(1, Math.max(0, (last - camT - camDur*.4)/3000 || 1));
     const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + pointer.sx*.13*face, lt = cam.tilt - pointer.sy*.07*face;   // full in the lobby, gone by the time the camera is overhead
     // the lamp hangs at the upper left of the screen, whichever way the board is turned
     const kx = -.42, ky = -.52, kc = Math.cos(lr), ks = Math.sin(lr), kl = Math.hypot(kx, ky, 1), key = [(kx*kc - ky*ks)/kl, (kx*ks + ky*kc)/kl, 1/kl];
-    if (!sample) {                                        // what stands on the table, and the light it gives
-      top = art.fill(data, T);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, art.n, art.rows, gl.RGBA, gl.FLOAT, data);
-      gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, lmBuf); gl.viewport(0, 0, LM, LM); gl.useProgram(lamp.p); gl.uniform1f(lamp.u.uTime, t/1000); gl.uniform3fv(lamp.u.uKey, key); gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, lmTex);
-    }
     // roll, then tilt
     const co = Math.cos, si = Math.sin;
     const mul = (a, b) => { const m = []; for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) m[c*3 + r] = a[r]*b[c*3] + a[3 + r]*b[c*3 + 1] + a[6 + r]*b[c*3 + 2]; return m; };
     const mat = mul([co(lr), si(lr), 0, -si(lr), co(lr), 0, 0, 0, 1], [1, 0, 0, 0, co(lt), -si(lt), 0, si(lt), co(lt)]);
+    Object.assign(eye, { m: mat, x: cam.x*s, y: cam.y*s, f: cam.S*cam.H*s, h: cam.H });
+    top = art.fill(data, T); let moved = false; for (let i = 0; i < data.length && !moved; i++) moved = data[i] !== was[i];
+    const seen = [mat, eye.x, eye.y, eye.f, eye.h, hush, shade, cv.width, cv.height].join(), full = seen !== look, rect = changed(full, moved); look = seen;
+    if (!rect && (busy || !soft)) { if (moved) was.set(data); return; }
+    const box = rect ? sample > 1 ? join(soft, rect) : rect : soft; if (rect) { soft = join(soft, rect); sample = 0; } const [jx, jy] = JIT[sample];
+    if (rect) {                                          // what stands on the table, and the light it gives
+      const k = key.join() + shade; if (moved || k !== keyWas) {
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, art.n, art.rows, gl.RGBA, gl.FLOAT, data);
+        gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, lmBuf); gl.viewport(0, 0, LM, LM); gl.useProgram(lamp.p); gl.uniform3fv(lamp.u.uKey, key); gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, lmTex); keyWas = k;
+      }
+      was.set(data); if (art.boxes) sort();
+    }
     const U = main.u; gl.useProgram(main.p); gl.uniformMatrix3fv(U.uCam, false, mat); gl.uniform1f(U.uHush, hush); gl.viewport(0, 0, cv.width, cv.height);
-    gl.uniform3fv(U.uKey, key); gl.uniform2f(U.uRes, cv.width, cv.height); gl.uniform2f(U.uJit, jx, jy); gl.uniform1f(U.uTime, t/1000); gl.uniform1f(U.uTop, top);
+    gl.uniform3fv(U.uKey, key); gl.uniform2f(U.uRes, cv.width, cv.height); gl.uniform2f(U.uJit, jx, jy); gl.uniform1f(U.uTop, top);
     gl.uniform2f(U.uC, cam.x*s, cam.y*s); gl.uniform1f(U.uF, cam.S*cam.H*s); gl.uniform1f(U.uH, cam.H);
     wv.fill(0); waves.forEach((w, i) => { const q = Math.max(0, (T - w.t0)/w.dur); wv.set([w.x, w.y, w.size*(1 - Math.pow(1 - q, 2.2)), T < w.t0 ? 0 : w.amp*Math.pow(1 - q, 1.6)*Math.min(1, q*9)], i*4); wc.set(colors[w.c] || [1, 1, 1], i*3); });
     gl.uniform4fv(U['uWave[0]'], wv); gl.uniform3fv(U['uWaveC[0]'], wc);
     // a still picture is the mean of several, each shifted by part of a pixel
     if (sample) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 1/(sample + 1)); } else gl.disable(gl.BLEND);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.enable(gl.SCISSOR_TEST); gl.scissor(box[0], cv.height - box[3], box[2] - box[0], box[3] - box[1]); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.SCISSOR_TEST);
+    if (++sample >= SAMPLES) { soft = null; sample = 0; }
   }
   // a point of the board at height z, where the camera above sees it (for marks the SVG lays over a raised piece)
   const lift = (v, z) => (v - HALF)*(1400/(1400 - z)) + HALF;
@@ -336,7 +400,7 @@ void main(){
     mount, view, sync, repaint, enable, ring, wake, lift,
     demo(list, from) { demo = list; demoFrom = from || 0; demoAt = demoFrom; if (on && name === 'lobby') wake(); },
     refit() { if (!on || name === 'lobby') return; const to = shot(name); if (!camTo || Math.abs(to.x - camTo.x) + Math.abs(to.y - camTo.y) + Math.abs(to.S - camTo.S)*300 < .6) return; if (now() - camT > camDur) place(true); else camTo = to; wake(); },
-    get on() { return on; }, get side() { return cam ? Math.min(1, Math.max(0, cam.tilt/.5)) : 0; }, get at() { return name; }, get wanted() { return wanted; }, get still() { return still.matches; }, get sample() { return sample; },
+    get on() { return on; }, get active() { return on || !!waiting; }, get side() { return cam ? Math.min(1, Math.max(0, cam.tilt/.5)) : 0; }, get at() { return name; }, get wanted() { return wanted; }, get still() { return still.matches; }, get soft() { return soft; }, again() { look = ''; wake(); },
   };
   window.StageScene = StageScene;
 })();

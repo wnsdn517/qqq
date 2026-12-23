@@ -162,7 +162,6 @@
         if (!cur || cur[e.side]) { cur = {}; rows.push(cur); }
         cur[e.side] = item;
       });
-      container.textContent = '';
       // the replay bar (fx.js) steps through the same positions as a tap here
       MoveList.nav = showAt ? { go: showAt, cur: current, total: moves.length } : null;
       document.dispatchEvent(new CustomEvent('movelist:render'));
@@ -170,7 +169,12 @@
         const b = ev.target.closest && ev.target.closest('button[data-n]');
         if (b && showAt) showAt(+b.dataset.n);
       };
+      // a row that reads as it did stays in the page: the list is drawn again at every move and every mark, and building it all takes long in a long game
+      const old = container._rows || [], keep = old.length === container.children.length && old.every((r, k) => r.li === container.children[k]) ? old : (container.textContent = '', []), now = container._rows = [];
+      while (keep.length > rows.length) keep.pop().li.remove();
+      let fresh = !keep.length;
       rows.forEach((row, k) => {
+        const sig = JSON.stringify(row); if (keep[k]?.sig === sig) { now.push(keep[k]); return; } fresh = true;
         const li = document.createElement('li');
         const num = document.createElement('span'); num.className = 'n'; num.textContent = String(k + 1);
         li.append(num);
@@ -181,14 +185,14 @@
           // an analysis mark (!!, !, !?, ?!, ?, ??) as a coloured badge after the move
           if (it.nag) { const g = document.createElement('span'); g.className = 'nag ' + (/^!+$/.test(it.nag) ? 'good' : /^\?+$/.test(it.nag) ? 'bad' : 'odd'); g.textContent = it.nag; if (it.label) g.title = it.label; btn.append(g); }
           if (it.time) { const m = document.createElement('small'); m.className = 'tm'; m.textContent = it.time; btn.append(m); }   // how long the move took
-          if (it.n === current) btn.setAttribute('aria-current', 'step');
           li.append(btn);
         }
-        container.append(li);
+        if (keep[k]) keep[k].li.replaceWith(li); else container.append(li); now.push({ li, sig });
       });
       // keep the current move visible inside the list only (never scroll the page)
-      const cb = container.querySelector('[aria-current="step"]');
-      if (cb && container.scrollHeight > container.clientHeight) {
+      const was = container.querySelector('[aria-current="step"]'), cb = current ? container.querySelector(`button[data-n="${current}"]`) : null;
+      if (was !== cb) { was?.removeAttribute('aria-current'); cb?.setAttribute('aria-current', 'step'); }
+      if (cb && (fresh || was !== cb) && container.scrollHeight > container.clientHeight) {
         container.scrollTop = cb.offsetTop - (container.clientHeight - cb.offsetHeight) / 2;
       }
       return { el: container };

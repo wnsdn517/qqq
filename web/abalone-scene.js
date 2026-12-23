@@ -51,7 +51,7 @@ void table(vec3 ro, vec3 rd, float t0, inout Hit h){
 }
 void pieces(vec3 ro, vec3 rd, inout Hit h){
   int k = -1;
-  for (int i = 0; i < 28; i++) { vec4 m = D(i, 1); float r = R*m.w; vec3 q = ro - m.xyz; float b = dot(q, rd), d = b*b - dot(q, q) + r*r; if (d > 0. && m.w > .01) { float t = -b - sqrt(d); if (t < h.t && t > 0.) { h.t = t; k = i; } } }
+  uint near1 = near(); while (near1 != 0u) { int i = low(near1); vec4 m = D(i, 1); float r = R*m.w; vec3 q = ro - m.xyz; float b = dot(q, rd), d = b*b - dot(q, q) + r*r; if (d > 0. && m.w > .01) { float t = -b - sqrt(d); if (t < h.t && t > 0.) { h.t = t; k = i; } } }
   if (k >= 0) { vec4 m = D(k, 1); h.m = 40; h.a = m; h.b = vec4(D(k, 2).xyz, float(k)); h.n = normalize(ro + rd*h.t - m.xyz); }
 }
 float sq(float x){ return x*x; }
@@ -182,5 +182,13 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     marks.slice(-6).forEach((m, i) => data.set([m.x, m.y, m.a, m.c], (324 + i)*4));
     return top;
   }
-  window.AbaloneScene = { glsl: { both, view, grid: false }, n: 81, rows: 5, apply, step, fill, pace: 1350, lobby: { roll: -.35, zoom: 1.02 }, at, way, NB, CELLS, PITCH };
+  // for the renderer: where a marble is, and what of the picture changes with it (its light and shadow end 170 away; another marble may mirror that)
+  const boxes = (d, put) => { for (let i = 0; i < 28; i++) { const k = (81 + i)*4, r = R*d[k + 3]; if (d[k + 3] > .01) put(i, d[k], d[k + 1], r, d[k + 2] - r, d[k + 2] + r); } };
+  function reach(a, b, add) {
+    const differ = (i, r) => { for (let k = (r*81 + i)*4, e = k + 4; k < e; k++) if (a[k] !== b[k]) return true; return false; };
+    for (let i = 0; i < 28; i++) if (differ(i, 1) || differ(i, 2) || differ(i, 3)) for (const d of [a, b]) { const k = (81 + i)*4; if (d[k + 3] >= .01) add(d[k], d[k + 1], 200, d[k + 2] + R); }
+    for (let k = 0; k < 81; k++) if (differ(k, 0)) { const [x, y] = spot(k % 9 - 4, Math.floor(k/9) - 4); add(x, y, 33); }
+    for (let i = 0; i < 6; i++) if (differ(i, 4)) for (const d of [a, b]) { const k = (324 + i)*4; if (d[k + 2] > .01) add(d[k], d[k + 1], 78, 2*R); }
+  }
+  window.AbaloneScene = { glsl: { both, view, grid: false }, n: 81, rows: 5, apply, step, fill, boxes, reach, pace: 1350, lobby: { roll: -.35, zoom: 1.02 }, at, way, NB, CELLS, PITCH };
 })();

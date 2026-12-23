@@ -48,7 +48,7 @@ vec4 light(vec2 p){
 `;
   const view = `
 void pieces(vec3 ro, vec3 rd, inout Hit h){
-  for (int i = 0; i < 8; i++) { vec4 p = D(i, 2); if (p.w < -.5) continue; vec3 q = ro - p.xyz; float b = dot(q, rd), c = dot(q, q) - 256., k = b*b - c; if (k > 0. && -b - sqrt(k) < h.t) { h.t = -b - sqrt(k); h.m = 21; h.n = (ro + rd*h.t - p.xyz)/16.; h.a = p; h.b = D(i, 3); } }
+  uint m = near(); while (m != 0u) { int i = low(m); vec4 p = D(i, 2); if (p.w < -.5) continue; vec3 q = ro - p.xyz; float b = dot(q, rd), c = dot(q, q) - 256., k = b*b - c; if (k > 0. && -b - sqrt(k) < h.t) { h.t = -b - sqrt(k); h.m = 21; h.n = (ro + rd*h.t - p.xyz)/16.; h.a = p; h.b = D(i, 3); } }
   if (rd.z > -.001) return;
   vec2 A = (ro + rd*((uTop - ro.z)/rd.z)).xy/PITCH + 5., B = (ro + rd*(-ro.z/rd.z)).xy/PITCH + 5., dir = B - A, c = floor(A), st = sign(dir), inv = 1./max(abs(dir), 1e-5), tm = mix(A - c, c + 1. - A, step(0., dir))*inv;
   for (int i = 0; i < 9; i++) {
@@ -188,5 +188,16 @@ vec3 air(vec3 ro, vec3 rd, float T){
     }
     return top;
   }
-  window.AmazonsScene = { glsl: { both, view, grid: true }, n: N, rows: 4, apply, step, fill, pace: 1500, lobby: { roll: -.5 } };
+  // for the renderer: where an orb is, and what of the picture changes with what. The light of an orb ends 228 away, its haze is below a step of colour at 300;
+  // a stone that rises can stand in the light of any orb; the arrow in flight lights everything
+  const boxes = (d, put) => { for (let i = 0; i < 8; i++) { const k = (2*N + i)*4; if (d[k + 3] >= -.5) put(i, d[k], d[k + 1], 16, d[k + 2] - 16, d[k + 2] + 16); } };
+  function reach(a, b, add) {
+    const differ = (i, r) => { for (let k = (r*N + i)*4, e = k + 4; k < e; k++) if (a[k] !== b[k]) return true; return false; };
+    for (let i = 0; i < 11; i++) if (differ(i, 2) || differ(i, 3)) for (const d of [a, b]) {
+      const k = (2*N + i)*4, on = i === 8 || i === 9 ? d[(3*N + i)*4 + 1] >= .01 : d[k + 3] >= -.5; if (!on) continue;
+      if (i === 10) { if (d[k + 3] > .01) add(0, 0, 400, 40); } else if (i > 7) { add(d[k], d[k + 1], 44, TOP); add(d[k + 2], d[k + 3], 44, TOP); } else add(d[k], d[k + 1], 300, d[k + 2] + 16);
+    }
+    for (let k = 0; k < N; k++) { const [x, y] = at(k); if (a[k*4] !== b[k*4]) add(x, y, 300, TOP + 12); else if (differ(k, 0)) add(x, y, 82, TOP + 12); if (differ(k, 1)) add(x, y, 27); }
+  }
+  window.AmazonsScene = { glsl: { both, view, grid: true }, n: N, rows: 4, apply, step, fill, boxes, reach, pace: 1500, lobby: { roll: -.5 } };
 })();

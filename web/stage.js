@@ -165,39 +165,6 @@
     };
   }
 
-  // ---------- the outlook as two liquids in a tube: the border swings to the new balance, slops about and comes to rest ----------
-  function tube(still) {
-    const $ = id => document.getElementById(id), box = $('odds'), cv = $('oddsCv'), g2 = cv.getContext('2d'); let x = .5, v = 0, lag = .5, amp = 0, ph = 0, to = .5, raf = 0, last = 0, col = null, sig = '';
-    const mix = (a, b, k) => a.map((q, i) => Math.round(q + (b[i] - q)*k)), css = (c, a = 1) => `rgb(${c.join(' ')} / ${a})`, read = id => getComputedStyle($(id)).color.match(/[\d.]+/g).slice(0, 3).map(Number);
-    function paint() {
-      const w = box.clientWidth, h = box.clientHeight, d = Math.min(3, devicePixelRatio || 1); if (!w || !h || !col) return;
-      if (cv.width !== Math.round(w*d) || cv.height !== Math.round(h*d)) { cv.width = Math.round(w*d); cv.height = Math.round(h*d); }
-      g2.setTransform(d, 0, 0, d, 0, 0); g2.clearRect(0, 0, w, h);
-      const [A, B] = col, dark = [6, 10, 20], white = [255, 255, 255], X = x*w, s = h*.10 + amp*h*.55, at = y => Math.sin(ph + y/h*3.6)*s + Math.sin(ph*1.7 + 2 + y/h*6.4)*s*.28 - v*h*1.1*Math.cos(y/h*Math.PI);
-      g2.save(); g2.beginPath(); g2.roundRect(0, 0, w, h, h/2); g2.clip();
-      let g = g2.createLinearGradient(X, 0, w, 0); g.addColorStop(0, css(mix(B, white, .10))); g.addColorStop(.35, css(B)); g.addColorStop(1, css(mix(B, dark, .26))); g2.fillStyle = g; g2.fillRect(0, 0, w, h);
-      g2.beginPath(); g2.moveTo(-2, -1); for (let y = -1; y <= h + 1; y += 1.5) g2.lineTo(X + at(y), y); g2.lineTo(-2, h + 1); g2.closePath();
-      g = g2.createLinearGradient(0, 0, Math.max(1, X), 0); g.addColorStop(0, css(mix(A, dark, .26))); g.addColorStop(.65, css(A)); g.addColorStop(1, css(mix(A, white, .10))); g2.fillStyle = g; g2.fill();
-      // the part that changed hands, still pale
-      const L = lag*w; if (Math.abs(L - X) > 1) { const a = Math.min(L, X), b = Math.max(L, X), f = g2.createLinearGradient(X, 0, L, 0); g2.beginPath(); for (let y = -1; y <= h + 1; y += 1.5) g2.lineTo(a + at(y), y); for (let y = h + 1; y >= -1; y -= 1.5) g2.lineTo(b + at(y), y); g2.closePath(); f.addColorStop(0, css(white, .62)); f.addColorStop(1, css(white, .16)); g2.fillStyle = f; g2.fill(); }
-      g2.beginPath(); for (let y = -1; y <= h + 1; y += 1.5) g2.lineTo(X + at(y), y); for (let k = 0; k < 14; k++) { g2.lineWidth = 1 + (13 - k)*1.45; g2.strokeStyle = css(white, .012 + .0046*k + (k === 13 ? .42 : 0)); g2.stroke(); }
-      g = g2.createLinearGradient(0, 0, 0, h); g.addColorStop(0, css(white, .26)); g.addColorStop(.42, css(white, .03)); g.addColorStop(1, css(dark, .16)); g2.fillStyle = g; g2.fillRect(0, 0, w, h); g2.restore();
-    }
-    function frame(t) {
-      const dt = Math.min(.032, Math.max(.001, (t - last)/1000)); last = t; raf = 0; v += (70*(to - x) - 9.5*v)*dt; x += v*dt; lag += (x - lag)*(1 - Math.exp(-dt/.55)); amp *= Math.exp(-dt/.7); ph += dt*(1.2 + amp*9);
-      if (Math.abs(to - x) + Math.abs(v) + Math.abs(lag - x) > .0015 || amp > .01) raf = requestAnimationFrame(frame); else { x = lag = to; v = amp = 0; } paint();
-    }
-    new ResizeObserver(paint).observe(box);
-    return {
-      to(p, jump, key) {
-        if (key !== sig || !col) { sig = key; col = [read('winL'), read('winR')]; }
-        if (jump || still.matches || document.hidden) { cancelAnimationFrame(raf); raf = 0; x = lag = to = p; v = amp = 0; paint(); return; }
-        const d = Math.abs(p - to); if (d < .001) return; to = p; amp = Math.min(.62, amp + d*2.6); if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
-      },
-      recolor() { col = [read('winL'), read('winR')]; paint(); },
-    };
-  }
-
   // ---------- the game ----------
   function mount(G) {
     const $ = id => document.getElementById(id), svg = $('board'), wrap = svg.parentElement, still = matchMedia('(prefers-reduced-motion: reduce)'), small = matchMedia('(max-width: 899px)');
@@ -345,7 +312,7 @@
       G.judge(p, k).then(r => { job = null; if (!r) { fails++; return pump(); } fails = 0; if (raw.size > 3000) raw.clear(); raw.set(G.key(p), { n: r.sure ? 3 : k, x: Math.max(-9, Math.min(9, r.x)), sure: !!r.sure, best: r.best }); queueEval(); pump(); });
     }
     let queued = false; const queueEval = () => { if (queued) return; queued = true; setTimeout(() => { queued = false; outlook(); }, 0); };
-    const Tube = tube(still); let tubeKey = null, markSig = '';
+    const Tube = Odds({ box: $('odds'), cv: $('oddsCv'), left: $('winL'), right: $('winR'), still }); let tubeKey = null, markSig = '';
     function outlook() {
       const { g, n } = cur(), L = g.line; if (!setup() && (PREF.outlook || view || over())) pump();
       let i = n; while (i > 0 && shownAt(L, i) === null) i--;
@@ -494,18 +461,22 @@
       const sig = o + cur().n; if (says._s === sig && says.firstChild) return; says._s = sig; says.setAttribute('transform', 'translate(262 262)'); says.innerHTML = o;
     }
     // the flat board (the lit table off) is drawn anew each time: each piece starts where its like stood on the screen and glides over; a new one grows in, a turned one flips
-    let men = [];
+    let men = [], shown = '';
     function flat(p) {
+      const html = G.flat(p); if (layer.firstChild && html === shown && men[0]?.el.isConnected) return; shown = html;
       const calm = still.matches || document.hidden, was = men.map(m => { const q = !calm && m.anim?.playState === 'running' ? new DOMMatrix(getComputedStyle(m.el).transform) : { e: 0, f: 0 }; return { ...m, sx: m.x + q.e, sy: m.y + q.f }; }), first = !layer.firstChild;
-      layer.innerHTML = G.flat(p);
+      layer.innerHTML = html;
       men = [...layer.querySelectorAll('circle.pc:not(.ghost), rect.rock, [data-p]')].map(el => { if (el.dataset.p) { const [k, x, y] = el.dataset.p.split(','); return { el, k, x: +x, y: +y }; } const a = n => +el.getAttribute(n); return el.tagName === 'rect' ? { el, k: 'rock', x: a('x') + a('width')/2, y: a('y') + a('height')/2 } : { el, k: el.classList.contains('c1') ? '1' : '0', x: a('cx'), y: a('cy') }; });
       if (calm || first) return;
       const near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), pair = new Map(), left = new Set(was); for (const m of men) for (const o of left) if (o.k === m.k && near(o, m) < 1) { pair.set(m, o); left.delete(o); break; }
       for (const m of men) if (!pair.has(m) && m.k !== 'rock' && ![...left].some(o => o.k !== m.k && near(o, m) < 1 && G.id === 'reversi')) { let best = null; for (const o of left) if (o.k === m.k && (!best || near(o, m) < near(best, m))) best = o; if (best && G.id !== 'reversi') { pair.set(m, best); left.delete(best); } }
       for (const m of men) {
-        const o = pair.get(m), dx = o ? o.sx - m.x : 0, dy = o ? o.sy - m.y : 0, more = m.el.nextElementSibling, all = more && /^(rim|pick)/.test(more.getAttribute('class') || '') ? [m.el, more] : [m.el]; if (o && Math.hypot(dx, dy) < .5) continue; if (p.drag && o && Math.hypot(m.x - p.drag.x - 262, m.y - p.drag.y - 262) < 1) continue;
+        const o = pair.get(m), dx = o ? o.sx - m.x : 0, dy = o ? o.sy - m.y : 0, more = m.el.nextElementSibling, all = more && /^(rim|pick)/.test(more.getAttribute('class') || '') ? [m.el, more] : [m.el];
+        const go = (from, dur, at = 0) => { m.run = { from, dur, grow: !from.transform.startsWith('translate') }; for (const el of all) { if (m.run.grow) { el.style.transformBox = 'fill-box'; el.style.transformOrigin = 'center'; } const an = el.animate([from, { transform: 'none' }], { duration: dur, easing: 'cubic-bezier(.2,.8,.3,1)' }); an.currentTime = at; if (el === m.el) m.anim = an; } };
+        if (o?.run && near(o, m) < 1 && o.anim.playState === 'running') { go(o.run.from, o.run.dur, o.anim.currentTime || 0); continue; }      // drawn again on its way (a hover, a mark): it goes on from where it was
+        if (o && Math.hypot(dx, dy) < .5) continue; if (p.drag && o && Math.hypot(m.x - p.drag.x - 262, m.y - p.drag.y - 262) < 1) continue;
         const turned = !o && [...left].some(q => near(q, m) < 1), from = o ? { transform: `translate(${dx}px, ${dy}px)` } : turned ? { transform: 'scaleX(.05)' } : { transform: 'scale(.5)', opacity: 0 };
-        for (const el of all) { if (!o) { el.style.transformBox = 'fill-box'; el.style.transformOrigin = 'center'; } const an = el.animate([from, { transform: 'none' }], { duration: o ? 220 : 180, easing: 'cubic-bezier(.2,.8,.3,1)' }); if (el === m.el && o) m.anim = an; }
+        go(from, o ? 220 : 180);
       }
     }
     let pose = null;      // the lobby's position when the scene is off
@@ -591,7 +562,7 @@
         const b = document.createElement('button'); b.type = 'button'; b.textContent = t; seg.append(b); marks.push(() => b.setAttribute('aria-pressed', (root.dataset.theme || 'auto') === v));
         b.onclick = () => { try { localStorage.setItem('qqq-q-theme', v); } catch { } if (v === 'auto') delete root.dataset.theme; else root.dataset.theme = v; StageScene.repaint(); refresh(); setTimeout(Tube.recolor, 30); paint(); };
       }
-      row('화면', '', seg); sw('입체 효과', '빛과 그림자로 판을 그려요. 화면이 느리면 끄세요', () => StageScene.on, v => { StageScene.enable(v); refresh(); });
+      row('화면', '', seg); sw('입체 효과', '빛과 그림자로 판을 그려요. 화면이 느리면 끄세요', () => StageScene.active, v => { StageScene.enable(v); refresh(); });
       const pref = (k, v) => { PREF[k] = v ? 1 : 0; try { localStorage.setItem('qqq-q-prefs', JSON.stringify(PREF)); } catch { } document.body.classList.toggle('no-coord', !PREF.coord); refresh(); };
       sw('형세 보기', '지금 누가 앞서는지와 실수를 보여줘요', () => !!PREF.outlook, v => pref('outlook', v)); if (G.coords) sw('좌표 보기', '', () => !!PREF.coord, v => pref('coord', v)); sw('소리', '', () => Fx.sound.on, v => { Fx.sound.set(v); if (v) sound('pick'); });
       const lang = document.createElement('select'); lang.dataset.noI18n = ''; lang.setAttribute('aria-label', '언어'); for (const [k, n] of Object.entries(I18n.names)) lang.add(new Option(n, k, false, k === I18n.lang)); lang.onchange = () => I18n.set(lang.value); row('언어', '', lang);
