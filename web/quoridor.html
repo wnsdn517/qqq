@@ -175,7 +175,7 @@ body.recording #status { order: 2; }
       <button type="button" class="seat-ai" id="aiBot" hidden title="이쪽을 AI에게 맡기기">AI로</button>
       <div class="count" id="cntBot"></div>
     </div>
-    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
+    <div class="status" id="status" role="status"><span id="statusText"></span><button type="button" class="res-log" id="resLog" title="기보" aria-label="기보"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5h3M5 12h3M5 17.5h3M12 6.5h7M12 12h7M12 17.5h7" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></button><span id="statusBtns" class="row"></span></div>
   </div>
 
   <aside class="rail">
@@ -2659,9 +2659,9 @@ body.recording #status { order: 2; }
     }
   }
   let openLog = () => {};      // the record as a sheet (phones, set in mountPhone)
-  function addBtn(parent, label, fn, primary, cls){
+  function addBtn(parent, label, fn, primary){
     const b = document.createElement('button');
-    b.className = 'btn' + (primary ? ' primary' : '') + (cls ? ' ' + cls : ''); b.textContent = label; b.onclick = fn;
+    b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn;
     parent.appendChild(b);
   }
   // the player under the move list while a past position is on the board: the move and what it was worth, the transport
@@ -2699,7 +2699,7 @@ body.recording #status { order: 2; }
     const box = $('status'), t = $('statusText'), b = $('statusBtns');
     let text = '', olResult = false;
     const btns = [];
-    const add = (label, fn, primary, cls) => btns.push([label, fn, primary, cls]);
+    const add = (label, fn, primary) => btns.push([label, fn, primary]);
     // the buttons read the globals at click time, so a button built earlier stays correct
     const pw = null;   // the wall is confirmed on the board (wall-ov), not in the status card
     document.body.classList.toggle('recording', !!(view && view.replay)); document.body.classList.toggle('viewing', !!view);
@@ -2734,7 +2734,6 @@ body.recording #status { order: 2; }
       else if(mode === 'ai' && lastEloChange) text += lastEloChange.unrated ? ' · 레이팅 미반영'
         : ` · 레이팅 ${lastEloChange.from} → ${lastEloChange.to} (${lastEloChange.delta >= 0 ? '+' : ''}${lastEloChange.delta})`;
       if(mode === 'online' && notice) text += ' · ' + notice;
-      add('기보 보기', () => openLog(), false, 'sub'); add('기보 복사', copyRecord, false, 'sub');      // phones: the list is not on the screen
       if(CNN || NN) add('돌아보기', reviewGame);
       if(mode !== 'online') add(mode === 'ai' ? '상대 바꾸기' : '설정', () => askNew());
       add(mode === 'online' ? '새 게임' : '다시 하기', () => mode === 'online' ? window.Online.requestRematch() : startNew(), true);
@@ -2774,7 +2773,7 @@ body.recording #status { order: 2; }
       }
     } else { delete t.dataset.t; t.textContent = text; }
     const key = btns.map(x => x[0]).join('|');
-    if(key !== statusKey){ statusKey = key; b.textContent = ''; for(const [label, fn, primary, cls] of btns) addBtn(b, label, fn, primary, cls); }
+    if(key !== statusKey){ statusKey = key; b.textContent = ''; for(const [label, fn, primary] of btns) addBtn(b, label, fn, primary); }
     document.title = mode === 'online' && isMyTurn() ? '내 차례 · 쿼리도' : '쿼리도';
   }
   // Move list: one row per turn; a tap on a move shows the position after it.
@@ -3639,7 +3638,23 @@ body.recording #status { order: 2; }
     if(aiMoves(state.turn)) scheduleAiTurn();
   };
   $('status').addEventListener('click', e => { const box = $('status'); if(e.target.closest('button') || !box.classList.contains('plain')) return; statusGone = $('statusText').textContent; box.classList.add('gone'); });
-  $('newBtn').onclick = () => mode === 'online' ? window.Online.requestRematch() : askNew();
+  // 새 게임 asks where to: the same opponent again at once, or the settings
+  let newDlg = null;
+  function askWhichNew(){
+    if(!newDlg){
+      newDlg = Fx.dialog('새 게임', {cls: 'dlg-small dlg-new'});
+      const p = document.createElement('p'), row = (id, d) => { const b = document.createElement('button'), i = document.createElement('i'), t = document.createElement('b'); b.type = 'button'; b.className = 'new-way'; b.dataset.k = id; i.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`; b.append(i, t); return b; };
+      p.className = 'dlg-text';
+      newDlg.body.append(p, row('again', '<path d="M4.5 12a7.5 7.5 0 1 1 2.3 5.4"/><path d="M4 20v-4.5h4.5"/>'), row('other', '<circle cx="9" cy="8.5" r="3.3"/><path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5M17 8v6M14 11h6"/>'));
+      newDlg.body.onclick = e => { const k = e.target.closest('.new-way')?.dataset.k; if(!k) return; newDlg.close(); exitView(); if(k === 'again') startNew(); else toSetup(); };
+    }
+    const [p, again, other] = newDlg.body.children, T = x => window.I18n && I18n.t ? I18n.t(x) : x, vs = mode === 'ai' && !watch;
+    p.hidden = !moveList.length || gameOver; p.textContent = T('지금 두던 판은 사라져요.');
+    again.lastChild.textContent = vs ? T(`${T(engineName(oppEngine))} ${T(LEVEL_NAME[aiLevelKey])}, 한 판 더`) : T('같은 설정으로 다시');
+    other.lastChild.textContent = T(vs ? '상대나 난이도 바꾸기' : '설정 바꾸기');
+    newDlg.open();
+  }
+  $('newBtn').onclick = () => mode === 'online' ? window.Online.requestRematch() : askWhichNew();
   $('tabAi').onclick = () => setMode('ai');
   $('tabLocal').onclick = () => setMode('local');
   // the custom level's knobs for the current model
@@ -3835,7 +3850,7 @@ body.recording #status { order: 2; }
       else { evalP.append(odds, graph); rail.insertBefore(viewer, rail.querySelector('.records')); sheet(false); }
     };
     const sheet = on => { document.body.classList.toggle('sheet-open', on); if(on){ const l = $('moveList'), c = l.querySelector('[aria-current]'); l.scrollTop = c ? c.offsetTop - l.clientHeight/2 : l.scrollHeight; } };
-    openLog = () => sheet(true); log.onclick = $('vwLog').onclick = openLog; $('sheetBg').onclick = () => sheet(false);
+    openLog = () => sheet(true); log.onclick = $('vwLog').onclick = $('resLog').onclick = openLog; $('sheetBg').onclick = () => sheet(false);
     rail.addEventListener('click', e => { if(document.body.classList.contains('sheet-open') && e.target.closest('.mv')) sheet(false); });
     // the sheet follows the finger down
     let y0 = null, dy = 0; rail.addEventListener('touchstart', e => { y0 = small.matches && document.body.classList.contains('sheet-open') && rail.scrollTop <= 0 && !e.target.closest('.moves-list') ? e.touches[0].clientY : null; dy = 0; }, {passive: true});
