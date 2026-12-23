@@ -533,14 +533,14 @@ body.recording #status { order: 2; }
     // every time, so whole games came out alike. Here the root moves are read once more, to depth d or as deep as the search
     // got if that is less, and one of those within m points of the best is drawn, the better the likelier (10 points = one
     // step). From ply `until` on the games have parted, and the search's own move stands. Going back to a cell the pawn has left
-    // (cells, in order) and yet another wall after `run` walls in a row count for less. from / info: the move already found
+    // (cells, in order), yet another wall after `run` walls in a row, and a wall in the first six plies count for less. from / info: the move already found
     // elsewhere (the parallel search).
     function mixMove(s, timeMs, maxDepth, history, opts){
       const {mix, ...o} = opts, mv = mix.from || aiChooseMove(s, timeMs, maxDepth, history, o), info = mix.from ? mix.info : scope.lastSearch;
       const done = (m, i) => { scope.lastSearch = i; return m; }, sure = x => Math.abs(x) >= WIN/2 - 200;
       if(!mv || !info || sure(info.raw ?? info.score) || (history || []).length >= (mix.until || 999)) return done(mv, info);
       const ask = task => aiChooseMove(s, 400, 30, history, {...o, keepTT: false, task}), code = mv.type === 'step' ? mv.pos.r*9 + mv.pos.c : 100 + (mv.o === 'V' ? 64 : 0) + mv.r*8 + mv.c;
-      const d = Math.max(1, Math.min(mix.d, info.depth || mix.d)), M = mix.m, t0 = Date.now(), cells = mix.cells || [], late = cells.slice(-3), less = m => m < 100 ? (late.includes(m) ? 12 : cells.includes(m) ? 6 : 0) : 3*Math.min(4, mix.run || 0);
+      const d = Math.max(1, Math.min(mix.d, info.depth || mix.d)), M = mix.m, t0 = Date.now(), cells = mix.cells || [], late = cells.slice(-3), less = m => m < 100 ? (late.includes(m) ? 12 : cells.includes(m) ? 6 : 0) : 3*Math.min(4, mix.run || 0) + ((history || []).length < 6 ? 6 : 0);
       const L = ask({list: true}); if(!L || !L.moves || L.moves.length < 2) return done(mv, info);
       const read = []; let top = -Infinity;
       for(const m of [code, ...L.moves.filter(x => x !== code)]){
