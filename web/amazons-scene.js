@@ -118,7 +118,6 @@ vec3 air(vec3 ro, vec3 rd, float T){
         const [x, y] = at(k); let o = move.sort((p, q) => Math.hypot(p.tx - x, p.ty - y) - Math.hypot(q.tx - x, q.ty - y)).shift();
         if (!o) { orbs.push(o = { c, cell: k, x, y, tx: x, ty: y, fx: x, fy: y, z: REST, i: 0, t0: -1e9, dur: 1, hop: 0, landed: true, up: 0, glow: 1 }); continue; }
         o.fx = o.x; o.fy = o.y; o.tx = x; o.ty = y; o.cell = k; o.t0 = t; const far = Math.hypot(x - o.fx, y - o.fy); o.wind = calm || StageScene.still ? 0 : 120; o.dur = StageScene.still ? 1 : calm ? 900 : 130 + far*.40; o.hop = calm ? 22 : 9; o.calm = calm; o.landed = calm;
-        if (!calm) StageScene.focus((x + o.fx)/2, (y + o.fy)/2, 1.15, o.wind + o.dur + 60);
         if (!calm) { ways = ways.filter(w => w.o !== o); ways.push({ o, x: o.fx, y: o.fy, t0: t + o.wind, dur: 800, c }); }
       }
       orbs = orbs.filter(o => o.c !== c || !move.includes(o));
@@ -150,16 +149,16 @@ vec3 air(vec3 ro, vec3 rd, float T){
       const age = t - o.t0 - (o.wind || 0), q = Math.min(1, age/o.dur), pull = o.wind && age < 0 ? Math.sin(Math.PI*.5*(1 + age/o.wind)) : 0, v = Math.max(0, q), up = st && st.sel === o.cell ? 1 : 0;
       const e = o.calm ? ease(v) : (1 - Math.pow(1 - Math.pow(v, 1.7), 3.4)) - pull*11/Math.max(50, Math.hypot(o.tx - o.fx, o.ty - o.fy));      // drawn back a little, then gone
       o.x = q < 1 ? o.fx + (o.tx - o.fx)*e : o.tx; o.y = q < 1 ? o.fy + (o.ty - o.fy)*e : o.ty; o.up = go(o.up, up);
-      o.z = REST + (q < 1 ? o.hop*Math.sin(Math.PI*v) - pull*3 : 0) + o.up*9; if (q < 1) busy = true; else if (!o.landed) { o.landed = true; S.ring({ x: o.tx, y: o.ty, c: o.c, size: 135, amp: .7, dur: 800 }); S.jolt(o.tx - o.fx, o.ty - o.fy, .55); S.onland?.('orb', o.cell); }
+      o.z = REST + (q < 1 ? o.hop*Math.sin(Math.PI*v) - pull*3 : 0) + o.up*9; if (q < 1) busy = true; else if (!o.landed) { o.landed = true; S.ring({ x: o.tx, y: o.ty, c: o.c, size: 135, amp: .7, dur: 800 }); S.onland?.('orb', o.cell); }
       const w = st?.win, want = w === undefined || w === null ? (.46 + .40*o.up)*(st && st.dim === o.c ? .8 : 1) : w === o.c ? 1.1 : .05; o.i = go(o.i, want, S.still ? 1 : 1 - Math.exp(-dt/(w == null ? 170 : 420)));
     }
     ways = ways.filter(w => t - w.t0 < w.dur); if (ways.length) busy = true;
-    if (bolt) { busy = true; if (t > bolt.load && !bolt.loud) { bolt.loud = true; S.onland?.('load', bolt.k); S.focus((bolt.x + bolt.x0)/2, (bolt.y + bolt.y0)/2, 1.35, bolt.t0 - bolt.load + bolt.dur + 90); } if (t > bolt.t0 && !bolt.said) { bolt.said = true; S.onland?.('shot', bolt.k); } if (t > bolt.t0 + bolt.dur + 700) bolt = null; }
+    if (bolt) { busy = true; if (t > bolt.load && !bolt.loud) { bolt.loud = true; S.onland?.('load', bolt.k); } if (t > bolt.t0 && !bolt.said) { bolt.said = true; S.onland?.('shot', bolt.k); } if (t > bolt.t0 + bolt.dur + 700) bolt = null; }
     for (let k = 0; k < N; k++) {
       const q = block[k], u = Math.max(0, Math.min(1, (t - q.t0)/q.dur));
       if (q.z !== q.to || u < 1) {
         busy = busy || u < 1; q.z = q.to > 0 ? q.from + (q.to - q.from)*(q.shot ? (v => v >= 1 ? 1 : 1 + 2.9*Math.pow(v - 1, 3) + 1.9*Math.pow(v - 1, 2))(Math.min(1, u*3.6)) : out(u)) : q.from + (q.to - q.from)*u*u;
-        if (q.shot && u > .02 && !q.said) { q.said = true; const [x, y] = at(k); S.ring({ x, y, c: q.own, size: 260, amp: .75, dur: 950 }); if (bolt) S.jolt(bolt.x - bolt.x0, bolt.y - bolt.y0, 1.1); S.onland?.('stone', k); }
+        if (q.shot && u > .02 && !q.said) { q.said = true; const [x, y] = at(k); S.ring({ x, y, c: q.own, size: 260, amp: .75, dur: 950 }); S.onland?.('stone', k); }
         q.glass = q.shot ? 1 - Math.max(0, Math.min(1, (u - .28)/.7)) : 0; if (u >= 1) { q.z = q.to; q.glass = 0; q.shot = false; }
       }
       q.mix = go(q.mix || 0, q.tint*.34);

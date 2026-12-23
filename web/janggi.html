@@ -742,13 +742,34 @@ Stage.mount({
 
 // ---------- 차림과 빅장: in a window of their own, most people never need them ----------
 {
-  const btn = document.getElementById('extraRow'); let dlg = null; const sync = () => { for (const b of dlg.body.querySelectorAll('button[data-g]')) b.setAttribute('aria-pressed', String(b.dataset.g === 'bik' ? b.dataset.v === bik : lay[+b.dataset.g] === +b.dataset.v)); };
+  // Each side's back rows as they will stand, seen by that player. Only the 마 and 상 of a wing can change places: a tap swaps them.
+  const btn = document.getElementById('extraRow'); let dlg = null; const G = 34, at = c => 17 + c*G, K = 20, B = 55;
+  const wings = i => [E.ARR[i].slice(0, 2), E.ARR[i].slice(2)], other = w => w === '마상' ? '상마' : '마상';
+  const sync = () => {
+    for (const b of dlg.body.querySelectorAll('button[data-g="bik"]')) b.setAttribute('aria-pressed', String(b.dataset.v === bik));
+    for (const el of dlg.body.querySelectorAll('.lay')) {
+      const g = +el.dataset.side, now = wings(lay[g]); el.querySelector('.lay-name').textContent = E.ARR[lay[g]];
+      for (const p of el.querySelectorAll('.lay-pc')) { const w = +p.dataset.w; p.style.transform = `translate(${at((w ? 6 : 1) + now[w].indexOf(p.dataset.t))}px, ${B}px)`; }
+    }
+  };
   btn.onclick = () => {
     if (!dlg) {
-      dlg = Fx.dialog('차림과 빅장', { cls: 'dlg-lay' }); const pic = (name, side) => `<svg class="lm" viewBox="0 0 92 24" aria-hidden="true">${[...name].map((ch, k) => pieceSvg(side, ch === '마' ? 4 : 3, [12, 33, 59, 80][k], 11, 19, false)).join('')}</svg>`;
-      const row = (label, g, side) => `<div class="field"><div class="field-h"><span class="lbl">${label}</span></div><div class="lay-seg">${E.ARR.map((name, i) => `<button type="button" data-g="${g}" data-v="${i}">${pic(name, side)}<span>${name}</span></button>`).join('')}</div></div>`;
-      dlg.body.innerHTML = row('초 차림', 0, 'cho') + row('한 차림', 1, 'han') + '<div class="field"><div class="field-h"><span class="lbl">빅장</span></div><div class="seg"><button type="button" data-g="bik" data-v="draw">무승부</button><button type="button" data-g="bik" data-v="ban">금지</button></div><p class="lay-note">빅장은 두 궁이 사이에 말 없이 마주 보는 거예요</p></div><p class="lay-note lay-room">온라인에서는 방을 만든 사람의 설정으로 둬요</p>';
-      dlg.body.onclick = e => { const b = e.target.closest('button[data-g]'); if (!b) return; if (b.dataset.g === 'bik') keep.set('bik', bik = b.dataset.v); else { lay[+b.dataset.g] = +b.dataset.v; keep.set(b.dataset.g === '0' ? 'lay-cho' : 'lay-han', b.dataset.v); } Fx.sound.play('pick'); Stage.redo(); sync(); };
+      dlg = Fx.dialog('차림과 빅장', { cls: 'dlg-lay' });
+      const strip = side => {
+        let ln = `M0 ${K}H306M${at(0)} ${B}H${at(8)}`; for (let c = 0; c < 9; c++) ln += `M${at(c)} 0V${B}`; ln += `M${at(3)} ${B}L${at(4)} ${K}L${at(5)} ${B}M${at(4)} ${K}L${at(4) - K*G/(B - K)} 0M${at(4)} ${K}L${at(4) + K*G/(B - K)} 0`;
+        const fixed = [[0, 6, 31], [8, 6, 31], [3, 2, 26], [5, 2, 26]].map(([c, t, w]) => pieceSvg(side, t, at(c), B, w, false)).join('') + pieceSvg(side, 7, at(4), K + 1, 37, false);
+        const pads = [1, 6].map(c => `<rect class="lay-pad" x="${at(c) - 17}" y="5" width="${G + 34}" height="69" rx="11"/><path class="lay-swap" d="M${at(c) + 9} 18h16l-4-4M${at(c) + 25} 25h-16l4 4"/>`).join('');
+        const free = [0, 1].map(w => [['마', 4], ['상', 3]].map(([ch, t]) => `<g class="lay-pc" data-w="${w}" data-t="${ch}">${pieceSvg(side, t, 0, 0, 31, false)}</g>`).join('')).join('');
+        return `<svg viewBox="0 0 306 78" aria-hidden="true"><path class="jg-ln" d="${ln}"/><g class="lay-fixed">${fixed}</g>${pads}${free}</svg>`;
+      };
+      const row = (label, g, side) => `<div class="field lay" data-side="${g}"><div class="field-h"><span class="lbl">${label}</span><span class="lay-name" aria-live="polite"></span></div><div class="lay-board">${strip(side)}<button type="button" data-g="${g}" data-w="0" aria-label="왼쪽 마와 상 바꾸기"></button><button type="button" data-g="${g}" data-w="1" aria-label="오른쪽 마와 상 바꾸기"></button></div></div>`;
+      dlg.body.innerHTML = '<p class="lay-note lay-tip">밝은 칸을 누르면 마와 상이 자리를 바꿔요</p>' + row('초 차림', 0, 'cho') + row('한 차림', 1, 'han') + '<div class="field"><div class="field-h"><span class="lbl">빅장</span></div><div class="seg"><button type="button" data-g="bik" data-v="draw">무승부</button><button type="button" data-g="bik" data-v="ban">금지</button></div><p class="lay-note">빅장은 두 궁이 사이에 말 없이 마주 보는 거예요</p></div><p class="lay-note lay-room">온라인에서는 방을 만든 사람의 설정으로 둬요</p>';
+      dlg.body.onclick = e => {
+        const b = e.target.closest('button[data-g]'); if (!b) return;
+        if (b.dataset.g === 'bik') keep.set('bik', bik = b.dataset.v);
+        else { const g = +b.dataset.g, now = wings(lay[g]); now[+b.dataset.w] = other(now[+b.dataset.w]); lay[g] = E.ARR.indexOf(now.join('')); keep.set(g ? 'lay-han' : 'lay-cho', String(lay[g])); }
+        Fx.sound.play('pick'); Stage.redo(); sync();
+      };
     }
     sync(); dlg.open();
   };

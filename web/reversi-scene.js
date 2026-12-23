@@ -99,7 +99,6 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       d.turn = { t0: t + hit + (one ? wave(i) - 40 : Math.hypot(x - fx, y - fy)*.8), i, dur: one ? 290 : calm ? 620 : 420, ax: Math.atan2(y - fy, x - fx) + Math.PI/2, from: d.turn || Math.abs(d.a) > .01 ? d.a : 0, to: g.b[k] }; d.c = 1 - g.b[k];
       if (StageScene.still) { d.c = g.b[k]; d.turn = null; d.a = 0; }
     }
-    if (one) { const n = turned.length, cx = turned.reduce((q, k) => q + xy(k)[0], fx)/(n + 1), cy = turned.reduce((q, k) => q + xy(k)[1], fy)/(n + 1); StageScene.focus(cx, cy, Math.min(1.5, .7 + n*.09), hit + wave(longest) + 160); }
     // the end: the winner's stones leap in a wave
     if (g.win === 0 || g.win === 1) { if (!prev || prev.win !== g.win) for (let k = 0; k < N; k++) if (g.b[k] === g.win) { const [x, y] = xy(k); disc[k].hop = { t0: t + hit + wave(longest) + 520 + Math.hypot(x - fx, y - fy)*1.5 }; } }
     if (one) born = t;
@@ -107,28 +106,32 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     const dots = new Set(g.dots || []);
     for (let k = 0; k < N; k++) { const q = tile[k]; q.wdot = dots.has(k) ? (k === hot ? 0 : 1) : 0; q.want = k === g.last ? .16 : k === hot ? .16 : 0; q.wrim = k === g.last ? 1.2 : k === hot ? 2 : 0; if (q.wdot) q.c = g.turn; if (q.want) q.c = k === hot ? g.turn : g.b[k]; if (q.wdot && one) q.wait = t + hit + wave(longest) + 230; }
   }
+  // how high a stone turned by a must be so that its edge just clears the board
+  const clear = a => DR*Math.abs(Math.sin(a)) + DH*Math.abs(Math.cos(a)) - DH;
   function step(t, dt, S) {
+    // from above height only reads as size, so stones may fly high; from the side they stay low and roll over on the spot
+    const side = S.side, low = (high, z) => high + (z - high)*side;
     let busy = false; const k1 = S.still ? 1 : 1 - Math.exp(-dt/110), go = (v, to, k = k1) => { const d = to - v; if (Math.abs(d) < .004) return to; busy = true; return v + d*k; };
     for (let k = 0; k < N; k++) {
       const d = disc[k], q = tile[k];
       if (d.on) {
         if (d.come) {
           const age = t - d.come.t0, u = S.still ? 1 : Math.max(0, Math.min(1, (age - d.come.hold)/d.come.dur)); busy = true;
-          d.s = Math.max(d.s, S.still ? 1 : Math.max(0, Math.min(1, age/(d.come.one ? 90 : 160)))); d.z = d.come.drop*(d.come.one ? (1 + .10*Math.sin(Math.min(1, age/(d.come.hold || 1))*Math.PI))*(1 - u*u*u) : 1 - out(u, 3.2));
-          if (u >= 1 && d.come.one) { const [x, y] = xy(k); S.ring({ x, y, c: d.c, size: 250, amp: .8, dur: 900 }); S.jolt(0, .4, 1); S.onland?.('put', k); }
+          d.s = Math.max(d.s, S.still ? 1 : Math.max(0, Math.min(1, age/(d.come.one ? 90 : 160)))); d.z = low(d.come.drop, Math.min(d.come.drop, 34))*(d.come.one ? (1 + .10*Math.sin(Math.min(1, age/(d.come.hold || 1))*Math.PI))*(1 - u*u*u) : 1 - out(u, 3.2));
+          if (u >= 1 && d.come.one) { const [x, y] = xy(k); S.ring({ x, y, c: d.c, size: 250, amp: .8, dur: 900 }); S.onland?.('put', k); }
           if (u >= 1) { d.come = null; d.z = 0; d.s = 1; }
         }
         if (d.turn) {
           const u = (t - d.turn.t0)/d.turn.dur; busy = true;
           if (u >= 0) {
             const v = Math.min(1, u), e = 1 - Math.pow(1 - Math.pow(v, 1.5), 2.4); if (!d.turn.said) { d.turn.said = true; S.onland?.('turn', d.turn.i); }      // off with a snap, round, and flat again
-            d.ax = d.turn.ax; d.a = d.turn.from + (Math.PI - d.turn.from)*e; d.z = Math.sin(Math.PI*Math.pow(v, .8))*36;
+            d.ax = d.turn.ax; d.a = d.turn.from + (Math.PI - d.turn.from)*e; d.z = low(Math.sin(Math.PI*Math.pow(v, .8))*36, clear(d.a) + 1.5*Math.sin(Math.PI*v));
             if (u >= 1) { d.c = d.turn.to; d.a = 0; d.z = 0; d.turn = null; }
           }
         } else if (!d.come) {                      // the ones a move would turn lean towards it
           const w = will.has(k) ? 1 : 0; tilt[k] = go(tilt[k], w); if (w && hot >= 0) { const [x, y] = xy(k), [hx, hy] = xy(hot); d.ax = Math.atan2(y - hy, x - hx) + Math.PI/2; }
           d.a = tilt[k]*.34; d.z = tilt[k]*7;
-          if (d.hop) { const v = (t - d.hop.t0)/420; busy = true; if (v >= 1 || S.still) d.hop = null; else if (v > 0) { d.z = Math.sin(Math.PI*v)*26; d.a = Math.sin(Math.PI*v)*.25; } }
+          if (d.hop) { const v = (t - d.hop.t0)/420; busy = true; if (v >= 1 || S.still) d.hop = null; else if (v > 0) { d.z = Math.sin(Math.PI*v)*low(26, 5); d.a = Math.sin(Math.PI*v)*low(.25, 0); } }
         }
         const win = st.win; d.glow = go(d.glow, win === undefined || win === null ? 1 : win === -1 ? .9 : d.c === win ? 1.75 : .12, S.still ? 1 : 1 - Math.exp(-dt/420));
       } else if (d.s > 0) { d.s = S.still ? 0 : Math.max(0, d.s - dt/170); d.a = 0; d.z = 0; tilt[k] = 0; busy = true; }

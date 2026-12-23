@@ -112,7 +112,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     if (one) {
       const m = by.get(L.f), cap = by.get(L.t) || null, [tx, ty] = at(L.t), d = Math.hypot(tx - m.x, ty - m.y), held = !!(prev.drag && prev.drag.s === L.f);
       m.cell = L.t; m.come = m.out = null; m.go = { fx: m.x, fy: m.y, fz: m.z, tx, ty, t0: t, dur: held ? 130 : 250 + Math.min(230, d*.62), lift: held ? 0 : cap ? 40 : 30, cap, ux: d ? (tx - m.x)/d : 0, uy: d ? (ty - m.y)/d : -1, hit: true }; if (cap) cap.cell = -1;
-      hushT = t + m.go.dur + 130; S.focus((m.x + tx)/2, (m.y + ty)/2, cap ? 1.2 : .7, m.go.dur + (cap ? 330 : 60));
+      hushT = t + m.go.dur + 130;
     } else if (!prev || g.b !== prev.b) {
       const need = new Map(); for (let s = 0; s < 90; s++) if (g.b[s]) need.set(s, g.b[s]);
       for (const m of all) if (m.cell >= 0 && need.get(m.cell) === m.v) need.delete(m.cell); else if (m.cell >= 0) m.was = m.cell, m.cell = -2;
@@ -142,7 +142,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
         const g = m.go, u = Math.min(1, (t - g.t0)/g.dur), e = ease(Math.min(1, u/.84)), fall = Math.max(0, (u - .74)/.26); busy = true;
         m.x = g.fx + (g.tx - g.fx)*e; m.y = g.fy + (g.ty - g.fy)*e; m.z = (g.fz + (g.lift + 2 - g.fz*.5)*Math.sin(Math.PI/2*Math.min(1, u/.4)))*(1 - fall*fall);
         if (g.cap && u > .86) { g.cap.out = { t0: t, ux: g.ux, uy: g.uy, x: g.cap.x, y: g.cap.y }; g.cap.go = null; g.cap = null; }
-        if (u >= 1) { m.go = null; m.x = g.tx; m.y = g.ty; m.z = 0; m.up = 0; if (g.hit) { S.onland?.('put', 0); S.jolt(g.ux*.6, g.uy*.6 + .3, st.check >= 0 ? 1.3 : .9); S.ring({ x: m.x, y: m.y, c: m.c, size: st.check >= 0 ? 320 : 190, amp: st.check >= 0 ? 1 : .55, dur: 900 }); } }
+        if (u >= 1) { m.go = null; m.x = g.tx; m.y = g.ty; m.z = 0; m.up = 0; if (g.hit) { S.onland?.('put', 0); S.ring({ x: m.x, y: m.y, c: m.c, size: st.check >= 0 ? 320 : 190, amp: st.check >= 0 ? 1 : .55, dur: 900 }); } }
       } else if (m.out) {                                    // knocked off: over the edge and gone
         const g = m.out, u = (t - g.t0)/420; busy = true; if (g.ux || g.uy) { const e = 1 - (1 - Math.min(1, u))*(1 - Math.min(1, u)); m.x = g.x + g.ux*92*e; m.y = g.y + g.uy*92*e; m.z = 60*Math.sin(Math.PI*.6*Math.min(1, u)); } m.s = Math.max(0, 1 - Math.max(0, u - .25)/.75); if (u >= 1 || S.still) { m.out = null; m.s = 0; m.z = 0; }
       } else if (m.cell >= 0) {

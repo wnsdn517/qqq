@@ -116,8 +116,8 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
         if (n >= 0) { const [tx, ty] = at(n); m.go = { fx: m.x, fy: m.y, tx, ty, t0: from, wind: 0, dur: dur - 12, ux, uy, hit: i }; m.cell = n; }
         else { const used = new Set(all.filter(q => q.c === m.c && q.slot >= 0).map(q => q.slot)); let k = 0; while (used.has(k)) k++; m.cell = -1; m.slot = k; m.go = { fx: m.x, fy: m.y, tx: ox + ux*46, ty: oy + uy*46, t0: from, wind: 0, dur: 190, ux, uy, hit: i, off: true }; }
       });
-      const f = L.L.concat(L.run).map(at), cx = f.reduce((a, p) => a + p[0], 0)/f.length + ux*30, cy = f.reduce((a, p) => a + p[1], 0)/f.length + uy*30, off = L.run.some(x => NB[x][L.d] < 0);
-      S.focus(cx, cy, inline ? 1.4 : .8, wind + dur + (off ? 520 : 40)); st.off = off;
+      const off = L.run.some(x => NB[x][L.d] < 0);
+      st.off = off;
     } else {
       for (const c of [0, 1]) {
         const now = []; g.b.forEach((v, i) => { if (v === c) now.push(i); });
@@ -151,7 +151,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
         if (age < g.wind) { const u = g.wind && Math.sin(Math.PI/2*Math.max(0, age)/g.wind); roll(m, g.fx - g.ux*7*u, g.fy - g.uy*7*u); }
         else {
           const u = Math.min(1, (age - g.wind)/g.dur), e = g.dur > 250 ? ease(u) : 1 - Math.pow(1 - Math.pow(u, 1.5), 2.6), bx = g.wind ? g.fx - g.ux*7 : g.fx, by = g.wind ? g.fy - g.uy*7 : g.fy;
-          if (u > 0 && g.hit !== undefined && !g.said) { g.said = true; S.onland?.('hit', g.hit); if (!g.hit) S.jolt(g.ux, g.uy, g.off || st?.off ? 1.4 : 1); if (g.off) S.slow(.3, 330); }
+          if (u > 0 && g.hit !== undefined && !g.said) { g.said = true; S.onland?.('hit', g.hit); if (g.off) S.slow(.3, 330); }
           roll(m, bx + (g.tx - bx)*e, by + (g.ty - by)*e); m.z = REST + (g.off ? 7*e : 6.5*Math.sin(Math.PI*u));
           if (u >= 1) { m.go = null; if (g.off) { m.drop = { t0: t, x: m.x, y: m.y, ux: g.ux, uy: g.uy }; } else { if (g.hit === undefined && !g.quiet) S.onland?.('roll', 0); } }
         }
