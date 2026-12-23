@@ -7,7 +7,10 @@
                                         number or a string. The player's own side is blue and sits at the bottom.
        a game may also have (janggi.html): names [seat 0, seat 1]: sides with a name and a colour of their own, whoever plays them;
        from(record) -> what start() takes, codes(record), keep(position) -> more to save; gate(level) -> promise: may it start?;
-       why(position): how it ended; room {head(position), read(entry)}: the first entry of an online list, the host's settings */
+       why(position): how it ended; room {head(position), read(entry)}: the first entry of an online list, the host's settings;
+       steps: one side may move several times in a row (connect6), which is no pass; place: pieces are only ever set down, none travels;
+       keys [{id, label(position), on(position), run()}]: more buttons beside 무르기; vague: the judge is too rough
+       to call a move a mistake, so there is no review. Stage.field(name, options, get, set) adds a choice to the lobby */
 (() => {
   'use strict';
   const T = x => window.I18n && I18n.t ? I18n.t(x) : x;
@@ -56,6 +59,14 @@
     <section class="panel records" aria-label="이 게임의 기록"><div id="recList"></div></section>
   </aside>
 </div><div class="sheet-bg" id="sheetBg"></div>`);
+  }
+
+  // one more choice in the lobby: options [[value, name]]
+  function field(name, options, get, set) {
+    const box = document.createElement('div'), seg = document.createElement('div'), paint = () => { for (const b of seg.children) b.setAttribute('aria-pressed', b.dataset.v === String(get())); };
+    box.className = 'field extra'; box.innerHTML = '<div class="field-h"><span class="lbl"></span></div>'; box.querySelector('.lbl').textContent = name; seg.className = 'seg'; box.append(seg);
+    for (const [v, t] of options) { const b = document.createElement('button'); b.type = 'button'; b.dataset.v = v; b.textContent = t; b.onclick = () => { set(v); paint(); Stage.redo?.(); }; seg.append(b); }
+    paint(); document.getElementById('setupNote').before(box);
   }
 
   // ---------- an engine in a worker of its own ----------
@@ -201,11 +212,11 @@
       refresh(); think();
       return true;
     }
-    const passedAt = (L, n) => n > 0 && L.at[n].over === null && L.at[n].turn === L.at[n - 1].turn;      // the other side had to pass before this position
+    const passedAt = (L, n) => !G.steps && n > 0 && L.at[n].over === null && L.at[n].turn === L.at[n - 1].turn;      // the other side had to pass before this position
     function halt() { tok++; thinking = false; G.stop(); StageScene.hush(0); }
     function think() {
       if (!aiTurn()) { if (live && !view && !over() && !setup() && game.mode === 'ai' && !document.hidden) G.ponder?.(tip(game), game.level); return; }
-      const my = ++tok, s = tip(game), t0 = Date.now(), L = game.line, least = passedAt(L, L.codes.length) ? 2200 : L.codes.length ? G.calm : 1500; thinking = true; bars();
+      const my = ++tok, s = tip(game), t0 = Date.now(), L = game.line, least = passedAt(L, L.codes.length) ? 2200 : G.steps && L.codes.length && L.at[L.codes.length - 1].turn === s.turn ? 420 : L.codes.length ? G.calm : 1500; thinking = true; bars();
       setTimeout(() => { if (my === tok && thinking) StageScene.hush(.85); }, least + 200);      // it takes its time: the lamp goes down
       G.ask(s, game.level).then(code => {
         const took = Date.now() - t0;
@@ -296,7 +307,7 @@
       const a = rawAt(L.at[i]), b = rawAt(L.at[i + 1]); if (!a || !b || a.n < 2 || b.n < 2) return null;
       const k = L.at[i].turn === 0 ? 1 : -1, after = chance(k*b.x), o = other(L, i); if (!o) return { before: after, after }; const c = rawAt(o); return c && c.n >= 2 ? { before: Math.max(after, chance(k*c.x)), after } : null;
     }
-    const NAG = { '?!': '아쉬운 수', '?': '실수', '??': '큰 실수' }, nagOf = (L, i) => { const d = swingAt(L, i), by = d ? d.before - d.after : 0; return by >= .25 ? '??' : by >= .15 ? '?' : by >= .09 ? '?!' : ''; };
+    const NAG = { '?!': '아쉬운 수', '?': '실수', '??': '큰 실수' }, nagOf = (L, i) => { if (G.vague) return ''; const d = swingAt(L, i), by = d ? d.before - d.after : 0; return by >= .25 ? '??' : by >= .15 ? '?' : by >= .09 ? '?!' : ''; };
     // the moves worth another look: the player's own (both sides' when two play on one device), not advice for the AI
     const moments = g => g.line.codes.map((_, i) => ({ i, ...swingAt(g.line, i) })).filter(m => (g.mode === 'local' || g.line.at[m.i].turn === g.mySeat) && m.before - m.after >= .09).sort((a, b) => b.before - b.after - a.before + a.after).slice(0, 6).sort((a, b) => a.i - b.i);
     function nextJob() {      // the position on the board first, then the whole line at a glance, then all of it with care, then the better moves
@@ -391,7 +402,7 @@
       const box = $('status'), t = $('statusText'), b = $('statusBtns'), btns = [], end = live && !view && !setup() && over(), gone = mode === 'online' && onlineOn() && document.body.classList.contains('ol-over') && !end && !view; let text = '';
       document.body.classList.toggle('recording', !!view?.g.rec); document.body.classList.toggle('viewing', !!view); viewer();
       if (view) { text = `기록 보기 · ${view.n} / ${view.g.line.codes.length}`; btns.push(['닫기', closeReplay]); }
-      else if (end) { text = result(game, tip(game)) + (mode === 'online' && notice ? ' · ' + notice : ''); btns.push(['돌아보기', openTour], ['새 게임', () => mode === 'online' ? Online.requestRematch() : askNew(), true]); }
+      else if (end) { text = result(game, tip(game)) + (mode === 'online' && notice ? ' · ' + notice : ''); btns.push(...(G.vague ? [['기록 보기', () => showAt(game.line.codes.length - 1)]] : [['돌아보기', openTour]]), ['새 게임', () => mode === 'online' ? Online.requestRematch() : askNew(), true]); }
       else if (gone) { text = notice || '게임이 끝났어요'; btns.push(['새 게임', () => Online.requestRematch(), true]); }
       else if (mode === 'online' && !onlineOn()) text = window.Online?.status || '방을 만들거나 코드로 참가하세요';
       else text = toast || notice;
@@ -414,7 +425,7 @@
       setLine($('vwMark'), nag ? `${NAG[nag]} · ${pct(d.before)} → ${pct(d.after)}` : ''); $('vwMark').className = 'vw-mark ' + (nag === '?!' ? 'odd' : 'bad');
       const r = $('vwRange'); r.max = N; r.value = n; r.style.setProperty('--pct', (N ? 100*n/N : 100) + '%');
       for (const b of $('vwKeys').children) { const k = b.dataset.k; b.disabled = k === 'first' || k === 'prev' ? n === 0 : k === 'next' || k === 'last' ? n === N : !N; if (k === 'play') { b.classList.toggle('on', !!replayT); b.setAttribute('aria-label', replayT ? '정지' : '재생'); } }
-      $('vwReview').hidden = !N; $('vwGo').hidden = mode === 'online' || L.at[n].over !== null; if ($('vwGo').hidden && !$('vwPick').hidden) { $('vwPick').hidden = true; $('vwActs').hidden = false; }
+      $('vwReview').hidden = !N || !!G.vague; $('vwGo').hidden = mode === 'online' || L.at[n].over !== null; if ($('vwGo').hidden && !$('vwPick').hidden) { $('vwPick').hidden = true; $('vwActs').hidden = false; }
       const [a, b] = $('vwPick').children; const h = G.names ? homeOf(g) : 0; setLine(a, '내가 ' + names[h]); setLine(b, '내가 ' + names[1 - h]);
     }
     // 돌아보기: the moves that cost the most, one after another, each with the better one on the board
@@ -468,8 +479,8 @@
       layer.innerHTML = html;
       men = [...layer.querySelectorAll('circle.pc:not(.ghost), rect.rock, [data-p]')].map(el => { if (el.dataset.p) { const [k, x, y] = el.dataset.p.split(','); return { el, k, x: +x, y: +y }; } const a = n => +el.getAttribute(n); return el.tagName === 'rect' ? { el, k: 'rock', x: a('x') + a('width')/2, y: a('y') + a('height')/2 } : { el, k: el.classList.contains('c1') ? '1' : '0', x: a('cx'), y: a('cy') }; });
       if (calm || first) return;
-      const near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), pair = new Map(), left = new Set(was); for (const m of men) for (const o of left) if (o.k === m.k && near(o, m) < 1) { pair.set(m, o); left.delete(o); break; }
-      for (const m of men) if (!pair.has(m) && m.k !== 'rock' && ![...left].some(o => o.k !== m.k && near(o, m) < 1 && G.id === 'reversi')) { let best = null; for (const o of left) if (o.k === m.k && (!best || near(o, m) < near(best, m))) best = o; if (best && G.id !== 'reversi') { pair.set(m, best); left.delete(best); } }
+      const set = G.place || G.id === 'reversi', near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), pair = new Map(), left = new Set(was); for (const m of men) for (const o of left) if (o.k === m.k && near(o, m) < 1) { pair.set(m, o); left.delete(o); break; }
+      for (const m of men) if (!pair.has(m) && m.k !== 'rock' && ![...left].some(o => o.k !== m.k && near(o, m) < 1 && set)) { let best = null; for (const o of left) if (o.k === m.k && (!best || near(o, m) < near(best, m))) best = o; if (best && !set) { pair.set(m, best); left.delete(best); } }
       for (const m of men) {
         const o = pair.get(m), dx = o ? o.sx - m.x : 0, dy = o ? o.sy - m.y : 0, more = m.el.nextElementSibling, all = more && /^(rim|pick)/.test(more.getAttribute('class') || '') ? [m.el, more] : [m.el];
         const go = (from, dur, at = 0) => { m.run = { from, dur, grow: !from.transform.startsWith('translate') }; for (const el of all) { if (m.run.grow) { el.style.transformBox = 'fill-box'; el.style.transformOrigin = 'center'; } const an = el.animate([from, { transform: 'none' }], { duration: dur, easing: 'cubic-bezier(.2,.8,.3,1)' }); an.currentTime = at; if (el === m.el) m.anim = an; } };
@@ -486,6 +497,7 @@
       sayMoves(s, ui.played, ui.better);
       const p = { ...G.scene(s, n ? L.at[n - 1] : null, n ? L.codes[n - 1] : null, ui), flip: flipped(), win: s.over === null ? null : s.over === 2 ? -1 : side(g, s.over), turn: side(g, s.turn), fast };
       StageScene.sync(p); wrap.classList.toggle('over', s.over !== null); if (StageScene.on) { if (layer.firstChild) layer.textContent = ''; } else flat(p);
+      for (const q of G.keys || []) { const b = $(q.id); if (b) { setLine(b, q.label(s)); b.disabled = !(myTurn() && q.on(s)); } }
       const half = myTurn() && !!hand.half?.(); $('undoBtn').disabled = !half && (mode === 'online' || !game.line.codes.length || !!view?.g.rec); if (myTurn()) setLine($(s.turn === homeOf(g) ? 'stateBot' : 'stateTop'), passedAt(game.line, game.line.codes.length) ? '한 번 더 두세요' : hand.hint?.(n) || G.tally(s, s.turn).state || '');
     }
     // a finished game tilts back once its last move has come to rest; a tap lays it flat to study
@@ -502,7 +514,7 @@
 
     // ---------- the lobby ----------
     function controls() {
-      $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local'); $('engineRow').hidden = mode !== 'ai'; $('startBtn').hidden = mode === 'online'; $('colorRow').hidden = mode === 'online' || !!G.names && mode === 'local';
+      $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local'); $('engineRow').hidden = mode !== 'ai'; $('startBtn').hidden = mode === 'online'; $('colorRow').hidden = mode === 'online' || !!G.names && mode === 'local'; for (const e of document.querySelectorAll('.field.extra')) e.hidden = mode === 'online';
       const seg = $('colorSeg').children; if (G.names) { setLine(document.querySelector('#colorRow .lbl'), '내 편'); setLine(seg[0], names[0] + ' (먼저)'); setLine(seg[1], names[1] + ' (나중)'); } else { setLine(seg[0], mode === 'local' ? names[0] + '이 먼저' : '내가 먼저'); setLine(seg[1], mode === 'local' ? names[1] + '이 먼저' : 'AI가 먼저'); } for (const b of seg) b.setAttribute('aria-pressed', (+b.dataset.v === 1) === (mode === 'local' ? localBlue === 1 : aiFirst));
       const box = $('foes'); if (box.dataset.sig === level) return; box.dataset.sig = level; const had = box.contains(document.activeElement), el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }; box.textContent = '';
       for (const k of KEYS) { const b = el('button', '', 'foe'), i = el('i'); b.type = 'button'; b.dataset.v = k; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', k === level); b.tabIndex = k === level ? 0 : -1; b.style.setProperty('--ico', G.foes[k].color); i.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${G.foes[k].sign}</svg>`; b.append(i, el('span', LV[k])); b.onclick = () => pickLevel(k); box.append(b); }
@@ -543,6 +555,7 @@
 
     // ---------- phones: the record as a sheet, the outlook under the board ----------
     function phone() {
+      for (const q of G.keys || []) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn tb'; b.id = q.id; b.onclick = () => { if (myTurn()) { q.run(); board(); } }; $('undoBtn').after(b); }
       const gameEl = document.querySelector('.game'), bar = document.querySelector('.toolbar'), rail = document.querySelector('.rail'), evalP = $('evalPanel'), odds = $('odds'), gr = $('winGraph'), vw = $('viewer'), shown = () => document.body.classList.contains('sheet-open'); if (!bar) return;
       const log = document.createElement('button'); log.type = 'button'; log.className = 'btn tb'; log.id = 'logBtn'; log.textContent = '기보'; bar.append(log);
       const sheet = on => { document.body.classList.toggle('sheet-open', on); if (on) { const l = $('moveList'), c = l.querySelector('[aria-current]'); l.scrollTop = c ? c.offsetTop - l.clientHeight/2 : l.scrollHeight; } };
@@ -600,7 +613,7 @@
     });
     fromHash(); if (setup() && mode === 'ai' && G.gate?.(level)) gate(); let was = false; setInterval(() => { if (mode === 'online') askRoom(); if (mode !== 'online' || view) return; if (onlineOn() !== was) { was = onlineOn(); refresh(); } else status(); }, 700);
     Stage.say = say; Stage.redo = () => { if (!live) { game = make(); refresh(); } };
-    Stage.now = { get game() { return game; }, get view() { return view; }, get done() { return done; }, any: chance => G.any(tip(game), chance), play, showAt, swingAt };      // for the checks
+    Stage.draw = refresh; Stage.now = { get game() { return game; }, get home() { return homeOf(cur().g); }, get view() { return view; }, get done() { return done; }, any: chance => G.any(tip(game), chance), play, showAt, swingAt };      // for the checks
   }
-  window.Stage = { page, worker, mount, voices };
+  window.Stage = { page, field, worker, mount, voices };
 })();
