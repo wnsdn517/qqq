@@ -1,0 +1,351 @@
+// A lit board game table (WebGL2, no library): the room, the camera and the light of the Quoridor page (quoridor-scene.js)
+// for boards with other pieces. What stands on the table comes from the game's own file (reversi-scene.js, amazons-scene.js,
+// abalone-scene.js), called the `art` here. The page's SVG stays on top for input and draws everything where this is off.
+//
+//   StageScene.mount({board, tint, lost, art})   board: the element the SVG fills; tint(): {p1, p2, bg} as css colours
+//   StageScene.on                                true while the scene draws the board
+//   StageScene.sync(state)                       what to show; read by art.apply(state, calm, t)
+//   StageScene.view(name)                        'lobby' (tilted, the demo plays by itself) | 'play' (straight above, matches the SVG) | 'end'
+//   StageScene.demo(states, from)                the positions the lobby walks through, starting again from number `from`
+//   StageScene.enable(bool)                      the 입체 효과 setting (shared with Quoridor)
+//   StageScene.ring({x, y, c, size, amp, dur})   a ring of light running out over the board
+//   StageScene.focus(x, y, k, ms)                the camera leans over a point and comes closer, for ms; .jolt(dx, dy, k): it is pushed by a blow
+//   StageScene.hush(0..1)                        the lamp goes down (somebody is thinking); .slow(rate, ms): time runs slower for a while
+// Pieces move on the table's own clock (the t of apply / step / fill), which slow() stretches.
+//
+// The art: {glsl: {both, view}, n, rows, apply(state, calm, t), step(t, dt, scene) -> busy, fill(data, t) -> highest point}
+//   glsl.both   `float slabSd(vec2)` the outline of the table, `vec4 light(vec2 p)` = (light of player 1, of player 2, lamp, corners)
+//               at a point of the table top; it is painted into a small picture first, so one lookup lights a pixel
+//   glsl.view   `void table(vec3 ro, vec3 rd, float t0, inout Hit h)`, `void pieces(vec3 ro, vec3 rd, inout Hit h)`,
+//               `vec3 shade(vec3 ro, vec3 rd, Hit h)`, `vec3 air(vec3 ro, vec3 rd, float T)`
+//   fill        writes n * rows * 4 numbers, read in the shader with D(i, row)
+// It draws only while something moves, then sharpens the still picture over a few frames and stops.
+(() => {
+  'use strict';
+  const HALF = 262, LM = 384, EXT = 400, SAMPLES = 8;
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+
+  const VS = `#version 300 es
+in vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }`;
+  const HEAD = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D uData; uniform float uDark, uTime; uniform vec3 uKey;
+out vec4 o;
+const float SLAB = 30., GD = 7., EXT = ${EXT}.;
+vec4 D(int i, int row){ return texelFetch(uData, ivec2(i, row), 0); }
+float hash(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x*p.y); }
+float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3. - 2.*f); return mix(mix(hash(i), hash(i + vec2(1,0)), f.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y); }
+float box2(vec2 p, vec2 b, float r){ vec2 d = abs(p) - b + r; return length(max(d, 0.)) + min(max(d.x, d.y), 0.) - r; }
+`;
+  // square tables: NC cells a side, PITCH apart, tiles 2*TH wide (the art defines the three before this)
+  const GRID = `
+float slabSd(vec2 p){ return box2(p, vec2(262.), 20.); }
+float rimSd(vec2 p){ return max(slabSd(p), -box2(p, vec2(251.), 9.)); }
+// distance to the nearest tile (< 0 inside), with the direction out of it
+float tileSd(vec2 p, out vec2 id, out vec2 g){
+  vec2 q = p/PITCH + NC*.5; id = clamp(floor(q), 0., NC - 1.);
+  vec2 l = (q - id - .5)*PITCH, d = abs(l) - TH + 7.5, m = max(d, 0.);
+  g = sign(l)*(d.x > 0. && d.y > 0. ? normalize(m) : d.x > d.y ? vec2(1,0) : vec2(0,1));
+  return length(m) + min(max(d.x, d.y), 0.) - 7.5;
+}
+vec2 cellAt(vec2 id){ return (id - NC*.5 + .5)*PITCH; }
+`;
+  const GRIDVIEW = `
+// 11 a tile, 12 the frame, 13 the wall of a groove, 14 the bottom of a groove; h.a.xy: the way out of the tile
+void table(vec3 ro, vec3 rd, float t0, inout Hit h){
+  vec3 A = ro + rd*t0; vec2 id, g; float s = tileSd(A.xy, id, g), r = rimSd(A.xy);
+  if (min(s, r) < 0.) { h.t = t0; h.m = s < r ? 11 : 12; h.n = vec3(0, 0, 1); return; }
+  float t1 = -(ro.z + GD)/rd.z; vec3 B = ro + rd*t1; vec2 g2; float s1 = tileSd(B.xy, id, g2);
+  if (min(s1, rimSd(B.xy)) < 0.) { h.t = mix(t0, t1, .5); h.m = 13; h.n = normalize(vec3(g2, .25)); }
+  else { h.t = t1; h.m = 14; h.n = vec3(0, 0, 1); }
+}
+// the stone of a tile, a frame or a groove, under the lamp and the pieces' light
+vec3 stone(vec3 P, vec3 rd, int m, vec3 N, vec3 lit, vec4 hi, vec3 hiC){
+  vec2 id, g; float s = tileSd(P.xy, id, g), n = noise(P.xy*.11)*.6 + noise(P.xy*.45)*.3 + noise(P.xy*1.7)*.1;
+  vec4 L = lm(P.xy); vec3 col;
+  if (m == 11 || m == 12) {
+    vec3 base = (m == 11 ? cTile*(1. + (hash(id + 3.) - .5)*.11 + tone(id)) : cGroove*1.25)*(.9 + .2*n);
+    if (m == 11) N = normalize(vec3(g*smoothstep(-4., 0., s)*.75, 1.));
+    col = base*(amb()*L.w + cLamp*max(dot(N, uKey), 0.)*L.z*L.w + lit*mix(1.6, 4.6, uDark)*(.6 + .4*L.w));
+    vec3 R = reflect(rd, normalize(N + vec3((n - .5)*.05))); col += shine(P.xy + R.xy/max(R.z, .25)*9.)*mix(.03, .055, uDark)*L.w;
+    if (m == 11 && hi.x > .002) col = mark(col, hiC, hi.x*(.42 + hi.y*smoothstep(-4.8, -2.4, s)*mix(3., 1.6, uDark)));
+  } else if (m == 13) col = cTile*.42*(amb() + lit*1.6);
+  else col = cGroove*(.5 + .5*smoothstep(0., 3.5, s))*(amb()*.8 + cLamp*.45*L.z + lit*mix(1., 3., uDark))*L.w;
+  float edge = m == 11 ? smoothstep(-3.4, -.4, s) : m == 12 ? .15 : m == 13 ? .9 : .24;
+  return col + waves(P.xy, g, edge, m == 11);
+}
+`;
+  const LFS = both => HEAD + both + `
+void main(){ vec2 p = (gl_FragCoord.xy/${LM}. - .5)*2.*EXT; o = sqrt(clamp(light(p), 0., 4.)/4.) + (hash(gl_FragCoord.xy) - .5)/255.; }`;
+  const FS = (both, view, grid) => HEAD + `
+uniform vec2 uRes, uC, uJit;                     // canvas px, board centre px, sub-pixel shift
+uniform mat3 uCam;                               // how the camera is turned
+uniform float uF, uH, uTop, uHush;               // focal length px, camera distance, the highest point on the table, how far the lamp is down
+uniform vec3 uPal[2], cTile, cGroove, cWall, cFloor, uLamp, cSky, uWaveC[4];
+#define cLamp (uLamp*(1. - .5*uHush))
+uniform vec4 uWave[4];                           // rings of light: x y radius strength
+uniform sampler2D uLight;
+struct Hit { float t; int m; vec3 n; vec4 a, b; };
+vec4 lm(vec2 p){ vec4 v = texture(uLight, p/(2.*EXT) + .5); return v*v*4.; }
+vec3 shine(vec2 p){ vec4 v = texture(uLight, p/(2.*EXT) + .5); v *= v*4.; return uPal[0]*v.x + uPal[1]*v.y; }
+vec3 amb(){ return mix(vec3(.82, .86, .95), vec3(.17, .185, .22), uDark)*(1. - mix(.16, .34, uDark)*uHush); }
+// a mark on the stone: light at night, paint by day
+vec3 mark(vec3 col, vec3 c, float k){ return mix(mix(col, c*.85, clamp(k*1.15, 0., 1.)), col + c*k, uDark); }
+vec3 waves(vec2 p, vec2 g, float edge, bool tile){
+  vec3 s = vec3(0.);
+  for (int k = 0; k < 4; k++) if (uWave[k].w > .001) {       // only edges and grooves catch it
+    vec2 to = uWave[k].xy - p; float d = length(to), r = (d - uWave[k].z)/(15. + uWave[k].z*.06), face = tile ? max(dot(g, to/max(d, .01)), 0.)*.8 + .35 : 1.;
+    s += mix(uWaveC[k], vec3(.92, .96, 1.), .35)*exp(-r*r*(d < uWave[k].z ? .35 : 1.))*uWave[k].w*(edge*face*.95 + .035);
+  }
+  return s;
+}
+` + both + (grid ? GRIDVIEW : '') + view + `
+void main(){
+  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) + uJit;
+  vec3 ro = uCam*vec3(0, 0, uH), rd = normalize(uCam*vec3((px - uC)/uF, -1.));
+  Hit h; h.t = 1e6; h.m = 0; h.n = vec3(0, 0, 1); h.a = h.b = vec4(0.); vec3 col = cSky;
+  // the floor, the side of the table, its top
+  if (rd.z < -.001) {
+    float t0 = -ro.z/rd.z; vec3 A = ro + rd*t0;
+    float tf = -(ro.z + SLAB)/rd.z; vec3 F = ro + rd*tf;
+    if (slabSd(A.xy) < 0.) table(ro, rd, t0, h);
+    else {
+      vec3 Q = A; float len = length(F - A), run = 0.; bool side = false; vec3 dir = (F - A)/max(len, 1e-3);
+      for (int i = 0; i < 12; i++) { float s = slabSd(Q.xy); if (s < .15) { side = true; break; } run += s/max(length(dir.xy), .05); if (run > len) break; Q = A + dir*run; }
+      if (side) { h.t = t0 + run; h.m = 1; vec2 e = vec2(.5, 0); h.n = normalize(vec3(slabSd(Q.xy + e.xy) - slabSd(Q.xy - e.xy), slabSd(Q.xy + e.yx) - slabSd(Q.xy - e.yx), 0.)); }
+      else { h.t = tf; h.m = 2; }
+    }
+  }
+  pieces(ro, rd, h);
+  vec3 P = ro + rd*h.t;
+  if (h.m == 1) col = cGroove*(.75 + .25*smoothstep(-SLAB, 0., P.z))*(amb()*.7 + cLamp*max(dot(h.n, uKey), 0.)*.7);
+  else if (h.m == 2) {
+    float s = slabSd(P.xy), far = smoothstep(300., 1500., length(P.xy - ro.xy*.35)), in2 = smoothstep(EXT - 6., EXT - 130., max(abs(P.x), abs(P.y)));
+    float drop = 1. - mix(.42, .7, uDark)*exp(-max(slabSd(P.xy + uKey.xy/uKey.z*SLAB) + 6., 0.)/30.); vec4 L = mix(vec4(0, 0, 1, 1), lm(P.xy), in2);
+    col = cFloor*((amb()*1.05 + cLamp*.5*L.z)*drop*L.w + (uPal[0]*L.x + uPal[1]*L.y)*mix(.9, 4.2, uDark));
+    col = mix(col, cSky, far);
+  } else if (h.m > 2) col = shade(ro, rd, h);
+  col += air(ro, rd, h.t);
+  col = 1. - exp(-col*1.25);
+  col = pow(col, vec3(1./2.2));
+  col += (hash(gl_FragCoord.xy + uJit*17.) - .5)/200.;
+  o = vec4(col, 1.);
+}`;
+
+  let cv = null, gl = null, main = null, lamp = null, tex = null, lmTex = null, lmBuf = null;
+  let board = null, tint = null, art = null, on = false, wanted = true, name = 'lobby', onLost = null;
+  let cam = null, camFrom = null, camTo = null, camT = -1e9, camDur = 1;
+  let colors = null, live = null, shown = null, demo = [], demoAt = 0, demoFrom = 0, demoNext = 0, pace = 1150, lobbySince = 0;
+  let pointer = { x: 0, y: 0, sx: 0, sy: 0 }, waves = [], data = null, top = 12;
+  let T = 1000, rate = 1, slowTill = 0, hush = 0, hushTo = 0, aim = null;      // the table's clock; the lamp; where the camera leans to
+  const lean = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };                       // board units / 1000 the camera has moved over, and how much closer it is
+  let pace1 = 1;
+  let raf = 0, sample = 0, last = 0, scale = 1, slow = 0, seenFrames = 0, skip = false, drawing = false, sharp = false, quick = 0, backs = 0;      // sharp: nothing moves, so even a slow device draws every pixel
+
+  const now = () => performance.now();
+  const ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3)/2;
+  const probe = document.createElement('i');
+  function rgb(css) { probe.style.color = css; const m = getComputedStyle(probe).color.match(/[\d.]+/g).map(Number); return m.slice(0, 3).map(v => Math.pow(v/255, 2.2)); }
+  const hex = h => [1, 3, 5].map(i => Math.pow(parseInt(h.slice(i, i + 2), 16)/255, 2.2));
+  const THEME = {   // the stone, the room and the lamp of the Quoridor page
+    dark: { cTile: '#4d535e', cGroove: '#15181d', cWall: '#e4e8ef', cFloor: '#1c1f25', cSky: '#0d0f12', cLamp: [.42, .42, .43] },
+    light: { cTile: '#eef0f3', cGroove: '#a9b0bd', cWall: '#39404f', cFloor: '#dfe3ea', cSky: '#eceef2', cLamp: [.70, .70, .69] },
+  };
+
+  function program(fs) {
+    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw Error(gl.getShaderInfoLog(s)); return s; };
+    const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p) || 'link');
+    return { p, u: new Proxy({}, { get: (t, k) => k in t ? t[k] : (t[k] = gl.getUniformLocation(p, k)) }) };   // looked up once by name
+  }
+  function build() {
+    const { both, view, grid } = art.glsl, all = grid ? both.replace('/*GRID*/', GRID) : both;
+    lamp = program(LFS(all)); main = program(FS(all, view, grid));
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    const texture = (w, h, inner, type, filter) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, inner, w, h, 0, gl.RGBA, type, null); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
+    tex = texture(art.n, art.rows, gl.RGBA32F, gl.FLOAT, gl.NEAREST); data = new Float32Array(art.n*art.rows*4);
+    lmTex = texture(LM, LM, gl.RGBA8, gl.UNSIGNED_BYTE, gl.LINEAR);
+    lmBuf = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, lmBuf); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, lmTex, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+  }
+
+  function mount(o) {
+    board = o.board; tint = o.tint; onLost = o.lost || null; art = o.art; pace = o.art.pace || pace;
+    probe.style.cssText = 'position:absolute;visibility:hidden'; document.body.appendChild(probe);
+    try { wanted = localStorage.getItem('qqq-q-scene') !== '0'; } catch { }
+    if (wanted) start();
+    addEventListener('resize', () => { if (on) { place(true); wake(); } });
+    addEventListener('scroll', () => { if (on && name !== 'lobby') { place(true); wake(); } }, { passive: true });
+    new ResizeObserver(() => { if (on) { place(name === 'play' && now() - camT > camDur); wake(); } }).observe(board);
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => repaint());
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && on) wake(); });
+    addEventListener('pointermove', e => { pointer.x = e.clientX/innerWidth*2 - 1; pointer.y = e.clientY/innerHeight*2 - 1; }, { passive: true });
+    return on;
+  }
+  function start() {
+    try {
+      cv = document.createElement('canvas'); cv.id = 'scene'; cv.setAttribute('aria-hidden', 'true');
+      gl = cv.getContext('webgl2', { alpha: false, antialias: false, depth: false, preserveDrawingBuffer: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: !/[?&]scene=1/.test(location.search) });
+      if (!gl) throw Error('no webgl2');
+      build();
+    } catch (e) { cv = gl = null; on = false; window.StageSceneError = String(e && e.message || e); return false; }
+    cv.addEventListener('webglcontextlost', e => { e.preventDefault(); stop(); onLost?.(); });
+    document.body.prepend(cv); on = true; document.body.classList.add('scene');
+    repaint(); cam = null; place(true); lobbySince = now(); wake();
+    return true;
+  }
+  function stop() { on = false; cancelAnimationFrame(raf); raf = 0; cv?.remove(); cv = gl = null; document.body.classList.remove('scene', 'scene-fly'); }
+  function enable(v) {
+    wanted = v; try { localStorage.setItem('qqq-q-scene', v ? '1' : '0'); } catch { }
+    if (v && !on) { if (start() && live) { shown = null; sync(live); } } else if (!v && on) stop();
+    return on;
+  }
+  // the theme or the players' colours changed
+  function repaint() {
+    if (!on) return;
+    const t = tint(), night = rgb(t.bg).reduce((x, y) => x + y) < 1, th = THEME[night ? 'dark' : 'light'];
+    colors = [rgb(t.p1), rgb(t.p2)]; gl.useProgram(main.p); const U = main.u;
+    for (const k of ['cTile', 'cGroove', 'cWall', 'cFloor', 'cSky']) gl.uniform3fv(U[k], hex(th[k]));
+    gl.uniform3fv(U.uLamp, th.cLamp); gl.uniform3fv(U['uPal[0]'], colors.flat());
+    for (const q of [main, lamp]) { gl.useProgram(q.p); gl.uniform1f(q.u.uDark, night ? 1 : 0); gl.uniform1i(q.u.uData, 0); gl.uniform1i(q.u.uLight, 1); }
+    wake();
+  }
+
+  // ---------- where the camera stands ----------
+  const flip = () => !!(live && live.flip);
+  function shot(which) {
+    const W = innerWidth, H = innerHeight, r = board.getBoundingClientRect(), wide = W >= 900, S = board.offsetWidth/524;   // offsetWidth: the size without a running css animation
+    if (which === 'play') return { S, H: 1400, tilt: 0, roll: flip() ? Math.PI : 0, x: r.left + r.width/2, y: r.top + r.height/2 };
+    if (which === 'end') return { S: S*(wide ? .88 : .83), H: 1050, tilt: .74, roll: (flip() ? Math.PI : 0) + .16, x: r.left + r.width*(wide ? .47 : .48), y: r.top + r.height*.47 };
+    // the lobby: the free space beside (desktop) or above (phone) the settings
+    const side = document.getElementById('lobbyFree')?.getBoundingClientRect(), fx = side && side.width ? side : { left: 0, top: 0, width: wide ? W - 440 : W, height: wide ? H : H*.42 };
+    const L = wide ? Math.min(fx.width/600, H/640) : Math.min(fx.width/540, fx.height/330);
+    return { S: L*(art.lobby?.zoom || 1), H: 1150, tilt: .93, roll: art.lobby?.roll ?? -.5, x: fx.left + fx.width/2, y: fx.top + fx.height*(wide ? .53 : .56) };
+  }
+  function place(jump) {
+    const to = shot(name);
+    if (jump || !cam) { cam = { ...to }; camTo = to; camT = -1e9; return; }
+    camFrom = { ...cam };
+    while (to.roll - camFrom.roll > Math.PI) camFrom.roll += 2*Math.PI;
+    while (camFrom.roll - to.roll > Math.PI) camFrom.roll -= 2*Math.PI;
+    camTo = to; camT = now();
+  }
+  function view(v) {
+    if (v === name) return;
+    const from = name; name = v;
+    if (!on) return;
+    camDur = still.matches ? 1 : v === 'play' && from === 'lobby' ? 1500 : v === 'lobby' ? 1100 : 1000;
+    document.body.classList.toggle('scene-fly', true);
+    if (v === 'lobby') { lobbySince = now(); demoNext = now() + 900; } else if (live) show(live, from === 'lobby');
+    place(false); wake();
+  }
+  function show(g, calm) { shown = g; art.apply(g, calm || still.matches, T); wake(); }
+  function sync(g) {
+    const turn = live && !!live.flip !== !!g.flip; live = g;
+    if (on && name !== 'lobby') { show(g); if (turn) { camDur = still.matches ? 1 : 450; place(false); } }
+  }
+  const ring = w => { if (still.matches) return; waves.push({ t0: T, dur: 1100, size: 240, amp: .8, c: 0, ...w }); if (waves.length > 4) waves.shift(); };
+
+  // ---------- drawing ----------
+  // one loop only: a wake-up during a frame (inside step) is picked up by that frame's own end
+  function wake() { sample = 0; if (!raf && !drawing && on && !document.hidden) { last = now(); raf = requestAnimationFrame(frame); } }
+  // the camera on its spring: a lean in while something is under way, a push when it lands
+  function sway(dt) {
+    if (aim && T > aim.till) aim = null;
+    const k = 120, c = 15, a = aim || { x: 0, y: 0, z: 0 }, h = Math.min(.032, dt/1000)/2;
+    for (let i = 0; i < 2; i++) for (const [p, v] of [['x', 'vx'], ['y', 'vy'], ['z', 'vz']]) { lean[v] += ((a[p] - lean[p])*k*(aim ? .55 : 1) - lean[v]*c)*h; lean[p] += lean[v]*h; }
+    if (!aim && Math.abs(lean.x) + Math.abs(lean.y) + Math.abs(lean.z) < .0006 && Math.abs(lean.vx) + Math.abs(lean.vy) + Math.abs(lean.vz) < .006) { lean.x = lean.y = lean.z = lean.vx = lean.vy = lean.vz = 0; return false; }
+    return true;
+  }
+  function step(t, dt) {
+    let busy = false;
+    const want = t < slowTill ? rate : 1; pace1 += (want - pace1)*(1 - Math.exp(-dt/(want < pace1 ? 40 : 260))); if (Math.abs(1 - pace1) < .004) pace1 = 1; else busy = true; T += dt*pace1;
+    if (Math.abs(hushTo - hush) > .004) { hush += (hushTo - hush)*(1 - Math.exp(-dt/(hushTo > hush ? 900 : 160))); busy = true; } else hush = hushTo;
+    if (sway(dt)) busy = true;
+    const k = Math.min(1, (t - camT)/camDur);
+    if (k < 1 && camFrom) { const e = ease(Math.max(0, k)); for (const f in camTo) cam[f] = camFrom[f] + (camTo[f] - camFrom[f])*e; busy = true; }
+    else if (camTo) { Object.assign(cam, camTo); if (name !== 'lobby') document.body.classList.toggle('scene-fly', name === 'end'); }
+    if (k > .72 && name === 'play') document.body.classList.remove('scene-fly');
+    const e2 = 1 - Math.exp(-dt/420), lean = name === 'lobby' && !still.matches ? 1 : 0; pointer.sx += (pointer.x*lean - pointer.sx)*e2; pointer.sy += (pointer.y*lean - pointer.sy)*e2;
+    waves = waves.filter(w => T < w.t0 + w.dur); if (waves.length) busy = true;
+    if (name === 'lobby' && demo.length) {
+      const idle = still.matches || t - lobbySince > 240000;   // after four minutes the lobby rests
+      if (!shown || !demo.includes(shown) || (!idle && t > demoNext)) {
+        if (demo.includes(shown)) demoAt = demoAt + 1 < demo.length ? demoAt + 1 : demoFrom;
+        show(demo[demoAt], demoAt === demoFrom); demoNext = t + (demoAt === demo.length - 1 ? 4200 : demoAt === demoFrom ? 2400 : pace); busy = true;
+      }
+      if (!idle) busy = true;
+    }
+    if (art.step(T, dt*pace1, StageScene)) busy = true;
+    return busy;
+  }
+  function fit() {
+    // at most about 1.3 M pixels while the lobby keeps moving, 3 M over a game (still most of the time)
+    const W = innerWidth, H = innerHeight, d = Math.min(devicePixelRatio || 1, 2), cap = name === 'lobby' ? 1.3e6 : 3e6;
+    const s = Math.min(d, Math.sqrt(cap/(W*H)))*(sharp ? Math.max(scale, scale > .6 ? 1 : .8) : scale), w = Math.round(W*s), h = Math.round(H*s);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; sample = 0; }
+    return w/W;
+  }
+  const JIT = [[0, 0], [.27, -.38], [-.36, .18], [.12, .41], [-.17, -.29], [.43, .09], [-.44, -.07], [.05, -.13]];
+  function frame(t) {
+    raf = 0; if (!on || document.hidden) return;
+    // 30 pictures a second are enough for the slow lobby
+    const lazy = name === 'lobby' && t - camT > camDur; skip = lazy && !skip;
+    if (skip) { raf = requestAnimationFrame(frame); return; }
+    const dt = Math.min(100, t - last); last = t; drawing = true;
+    const busy = step(t, dt); drawing = false;
+    if (!busy && scale < 1) sharp = true;
+    if (busy) {
+      sample = 0; sharp = false;
+      // a device that cannot keep up gets fewer pixels, and in the end the plain board
+      if (++seenFrames > 6 && dt > (lazy ? 62 : 42)) { quick = 0; if (++slow > 7) { slow = 0; if (scale > .5) scale *= .78; else if (dt > 90) { stop(); onLost?.(); return; } } } else {
+        if (slow) slow -= .25;
+        if (scale < 1 && backs < 2 && dt < 22 && ++quick > 100) { quick = 0; backs++; scale = Math.min(1, scale/.78); }      // it was only busy with something else
+      }
+    }
+    draw(fit(), t);
+    if (busy || ++sample < SAMPLES) raf = requestAnimationFrame(frame);
+  }
+  const wv = new Float32Array(16), wc = new Float32Array(12);
+  function draw(s, t) {
+    const [jx, jy] = JIT[sample % SAMPLES], sway = name === 'lobby' && !still.matches ? Math.sin((last - lobbySince)/9000)*.22 : 0;
+    const roll = cam.roll + sway*Math.min(1, Math.max(0, (last - camT - camDur*.4)/3000 || 1));
+    const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + pointer.sx*.13*face, lt = cam.tilt - pointer.sy*.07*face;   // full in the lobby, gone by the time the camera is overhead
+    // the lamp hangs at the upper left of the screen, whichever way the board is turned
+    const kx = -.42, ky = -.52, kc = Math.cos(lr), ks = Math.sin(lr), kl = Math.hypot(kx, ky, 1), key = [(kx*kc - ky*ks)/kl, (kx*ks + ky*kc)/kl, 1/kl];
+    if (!sample) {                                        // what stands on the table, and the light it gives
+      top = art.fill(data, T);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, art.n, art.rows, gl.RGBA, gl.FLOAT, data);
+      gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, lmBuf); gl.viewport(0, 0, LM, LM); gl.useProgram(lamp.p); gl.uniform1f(lamp.u.uTime, t/1000); gl.uniform3fv(lamp.u.uKey, key); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, lmTex);
+    }
+    // roll, then tilt, then the lean of the camera; the point it leans over stays put
+    const co = Math.cos, si = Math.sin, inPlay = Math.max(0, 1 - cam.tilt*1.2), ax = lean.x*inPlay, ay = lean.y*inPlay, zoom = 1 + lean.z*inPlay;
+    const mul = (a, b) => { const m = []; for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) m[c*3 + r] = a[r]*b[c*3] + a[3 + r]*b[c*3 + 1] + a[6 + r]*b[c*3 + 2]; return m; };
+    const mat = mul([co(lr), si(lr), 0, -si(lr), co(lr), 0, 0, 0, 1], mul([1, 0, 0, 0, co(lt + ay), -si(lt + ay), 0, si(lt + ay), co(lt + ay)], [co(ax), 0, -si(ax), 0, 1, 0, si(ax), 0, co(ax)]));
+    const U = main.u; gl.useProgram(main.p); gl.uniformMatrix3fv(U.uCam, false, mat); gl.uniform1f(U.uHush, hush); gl.viewport(0, 0, cv.width, cv.height);
+    gl.uniform3fv(U.uKey, key); gl.uniform2f(U.uRes, cv.width, cv.height); gl.uniform2f(U.uJit, jx, jy); gl.uniform1f(U.uTime, t/1000); gl.uniform1f(U.uTop, top);
+    gl.uniform2f(U.uC, cam.x*s, cam.y*s); gl.uniform1f(U.uF, cam.S*zoom*cam.H*s); gl.uniform1f(U.uH, cam.H);
+    wv.fill(0); waves.forEach((w, i) => { const q = Math.max(0, (T - w.t0)/w.dur); wv.set([w.x, w.y, w.size*(1 - Math.pow(1 - q, 2.2)), T < w.t0 ? 0 : w.amp*Math.pow(1 - q, 1.6)*Math.min(1, q*9)], i*4); wc.set(colors[w.c] || [1, 1, 1], i*3); });
+    gl.uniform4fv(U['uWave[0]'], wv); gl.uniform3fv(U['uWaveC[0]'], wc);
+    // a still picture is the mean of several, each shifted by part of a pixel
+    if (sample) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 1/(sample + 1)); } else gl.disable(gl.BLEND);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  // a point of the board at height z, where the camera above sees it (for marks the SVG lays over a raised piece)
+  const lift = (v, z) => (v - HALF)*(1400/(1400 - z)) + HALF;
+
+  // board directions as the screen has them (the board may be turned round)
+  const turned = (x, y) => { const f = flip() ? -1 : 1; return [x*f, y*f]; };
+  function focus(x, y, k = 1, ms = 400) { if (still.matches || !on || name !== 'play') return; const [a, b] = turned(x/HALF, y/HALF); aim = { x: a*.12*k, y: b*.12*k + .07*k, z: .05*k, till: T + ms }; wake(); }
+  function jolt(dx, dy, k = 1) { if (still.matches || !on || name !== 'play') return; const [a, b] = turned(dx, dy), l = Math.hypot(a, b) || 1; lean.vx += a/l*.5*k; lean.vy += b/l*.5*k; lean.vz += .3*k; wake(); }
+  const StageScene = {
+    focus, jolt, hush(v) { hushTo = still.matches ? 0 : v; if (on && hushTo !== hush) wake(); }, slow(r, ms) { if (still.matches) return; rate = r; slowTill = now() + ms; }, get clock() { return T; },
+    mount, view, sync, repaint, enable, ring, wake, lift,
+    demo(list, from) { demo = list; demoFrom = from || 0; demoAt = demoFrom; if (on && name === 'lobby') wake(); },
+    refit() { if (!on || name === 'lobby') return; const to = shot(name); if (!camTo || Math.abs(to.x - camTo.x) + Math.abs(to.y - camTo.y) + Math.abs(to.S - camTo.S)*300 < .6) return; if (now() - camT > camDur) place(true); else camTo = to; wake(); },
+    get on() { return on; }, get at() { return name; }, get wanted() { return wanted; }, get still() { return still.matches; }, get sample() { return sample; },
+  };
+  window.StageScene = StageScene;
+})();

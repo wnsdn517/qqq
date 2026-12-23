@@ -47,5 +47,5 @@
       back: on((a, b, t) => { rub(a, b, t, { f: 900, to: 260, up: 0.02, len: 0.16, vol: 0.24 }); tone(a, b, t, 180, { to: 110, vol: 0.24, len: 0.12 }); }),
     };
   }
-  window.QSound = { voices };
+  window.QSound = { voices, kit: { room, tone, rub, glass } };   // kit: for the other pages with this hall (stage.js)
 })();
