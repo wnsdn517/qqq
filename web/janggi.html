@@ -661,6 +661,7 @@ function ENGINE() {
         <p>패스와 끝: 둘 수 있는 수가 없고 장군도 아니면 차례를 넘겨요(패스). 둘 다 연달아 패스하면 판을 끝내요. 200수가 되면 점수로 이겨요.</p>
         <p>점수: 판에 남은 말로 계산해요. 차 13, 포 7, 마 5, 상·사 3, 졸·병 2점이고, 궁은 점수가 없어요. 처음 말을 다 가진 편은 72점이고, 한은 덤 1.5점을 더해 73.5점이에요. 점수가 높은 쪽이 이기고, 같으면 무승부예요.</p>
         <p>말을 누르면 갈 수 있는 자리가 점으로 보이고, 점을 누르면 옮겨요.</p>
+        <p><small>말 글씨: <a href="https://commons.wikimedia.org/wiki/File:Janggi.svg" target="_blank" rel="noopener">Yeo123, Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a></small></p>
       </template>
     </details>
   </aside>
@@ -997,8 +998,8 @@ function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); f
 // the human's side is at the bottom; a 한 player sees the board turned round. hot-seat: the board stays put (초 at the bottom)
 const bottomSide = () => mode === 'local' ? 1 : humanSide;
 const flipped = () => bottomSide() === -1;
-// the pieces as a real set has them: octagons of three sizes (궁 4 cm, 차·포·마·상 3 cm, 사·졸 2 cm; a point is 60 here, about 4.3 cm)
-const PIECE_W = [0, 28, 28, 42, 42, 42, 42, 56];
+// the pieces as a real set has them: octagons of three sizes (궁 4 cm, 차·포·마·상 3 cm; 사·졸 are 2 cm on a real set, a little larger here so they read on a phone)
+const PIECE_W = [0, 34, 34, 42, 42, 42, 42, 56];
 // a regular octagon w across its flats, flat sides up and down
 function octPath(x, y, w) {
   const R = w / 2 / Math.cos(Math.PI / 8);
@@ -1006,11 +1007,9 @@ function octPath(x, y, w) {
   for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + k * Math.PI / 4; d += (k ? 'L' : 'M') + (x + R * Math.cos(a)).toFixed(1) + ' ' + (y + R * Math.sin(a)).toFixed(1); }
   return d + 'Z';
 }
-// 한 in regular script, 초 in cursive except 사 and 졸, as on a real set (janggi-glyphs.js); the font's text where that file is missing
-const INK = { cho: { 1: ['kai', '卒'], 2: ['kai', '士'], 3: ['cao', '象'], 4: ['cao', '马'], 5: ['cao', '包'], 6: ['cao', '车'], 7: ['cao', '楚'] },
-  han: { 1: ['kai', '兵'], 2: ['kai', '士'], 3: ['kai', '象'], 4: ['kai', '馬'], 5: ['kai', '包'], 6: ['kai', '車'], 7: ['kai', '漢'] } };
+// the lettering of a real set (janggi-glyphs.js); the device's font where that file is missing
 function glyphAt(parent, side, t, x, y, size, turned) {
-  const [set, ch] = INK[side][t], d = window.JG_GLYPHS?.[set]?.[ch];
+  const d = window.JG_GLYPHS?.[side]?.[t];
   const rot = turned ? ' rotate(180)' : '';
   if (d) el('path', { d, class: 'jg-ink', transform: `translate(${x} ${y})${rot} scale(${(size / 100).toFixed(4)})` }, parent);
   else el('text', { x: 0, y: 1, class: 'jg-glyph', 'font-size': size, transform: `translate(${x} ${y})${rot}` }, parent).textContent = GLYPH[side][t];
