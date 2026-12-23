@@ -235,9 +235,8 @@ body.recording #status { order: 2; }
         <button type="button" data-k="last" aria-label="마지막" title="마지막 (End)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 6v12M6 6.5l7.5 5.5L6 17.5z"/></svg></button>
       </div>
       <div class="vw-tour" id="vwTour" hidden>
-        <p class="tr-line played"><span>둔 수</span><b id="trPlayed"></b><small id="trWho"></small></p>
-        <p class="tr-line better"><span>더 좋은 수</span><b id="trBetter"></b></p>
-        <div class="tr-odds"><i id="trBar"></i><b id="trFrom"></b><b id="trTo"></b></div>
+        <p class="tr-line played"><span>둔 수</span><i></i><b id="trTo"></b></p>
+        <p class="tr-line better"><span>더 좋은 수</span><i></i><b id="trFrom"></b></p>
         <div class="vw-acts"><button type="button" class="btn" id="trPrev">이전</button><button type="button" class="btn primary" id="trNext">다음 장면</button></div>
       </div>
       <div class="vw-acts" id="vwActs"><button type="button" class="btn" id="vwReview">돌아보기</button><button type="button" class="btn" id="vwGo">여기서 이어 두기</button></div>
@@ -2384,10 +2383,16 @@ body.recording #status { order: 2; }
 
   // the lit scene (web/quoridor-scene.js) draws the stone, the walls and the pawns; the SVG keeps input, dots and previews
   let outNow = 0.5, endAt = 0, endFlat = false;
+  // who placed each wall of the past position on the board: 'r,cH' -> seat (a game being played shows plain walls)
+  function wallOwners(){
+    if(!view) return null;
+    const by = {}; for(let i = 0; i < view.n; i++){ const m = decodeMove(view.codes[i]); if(m?.type === 'wall') by[m.r + ',' + m.c + m.o] = (i + (view.first | 0)) % 2; }
+    return by;
+  }
   function sceneSync(){
     if(!QScene.on) return;
-    const c = homeSeat() === 0 ? [0, 1] : [1, 0];
-    QScene.sync({pawns: state.pawns.map(p => ({r: p.r, c: p.c})), h: state.hWall.map(a => a.slice()), v: state.vWall.map(a => a.slice()),
+    const c = homeSeat() === 0 ? [0, 1] : [1, 0], own = wallOwners(); for(const k in own) own[k] = c[own[k]];
+    QScene.sync({own, pawns: state.pawns.map(p => ({r: p.r, c: p.c})), h: state.hWall.map(a => a.slice()), v: state.vWall.map(a => a.slice()),
       flip: svg.classList.contains('rotated'), colors: c, lead: PREF.outlook ? outNow : 0.5, winner: winner(state), ...sceneMarks(c)});
   }
   // what the scene lights up: the wall just placed, the tiles of the last step, a step aimed at
@@ -2401,6 +2406,25 @@ body.recording #status { order: 2; }
     if(m && m.type === 'step') tiles.push({...m.pos, color: c[lastMove.seat], a: view ? 0.32 : 0.12, rim: view ? 1 : 0}, {r: lastMove.from.r, c: lastMove.from.c, color: c[lastMove.seat], a: 0.07, rim: view ? 1.6 : 0.5});
     if(pendingMove && isMyTurn()) tiles.unshift({...pendingMove, color: c[mySeat], a: 0.16, rim: 2});
     return {tiles, last: m && m.type === 'wall' ? {r: m.r, c: m.c, o: m.o, color: c[lastMove.seat]} : null};
+  }
+  // a moment of the review: an arrow for a step, and a name on both moves; the names keep off the pawns, the moves and each other
+  function sayMoves(T){
+    const out = [], k = svg.classList.contains('rotated') ? -1 : 1, lang = x => window.I18n && I18n.t ? I18n.t(x) : x, from = cellCenter(state.pawns[T.by].r, state.pawns[T.by].c);
+    const spot = m => m.type === 'step' ? cellCenter(m.pos.r, m.pos.c) : cornerCenter(m.r, m.c), size = m => m.type === 'step' ? [CELL, CELL] : m.o === 'H' ? [2*CELL + GAP, GAP + 4] : [GAP + 4, 2*CELL + GAP];
+    const moves = [[T.played, '둔 수', ''], [T.better, '더 좋은 수', 'good']].filter(m => m[0]), taken = [...state.pawns.map(p => [...cellCenter(p.r, p.c), 34, 34]), ...moves.map(([m]) => [...spot(m), ...size(m)])];
+    const all = BOARD*CELL + (BOARD - 1)*GAP + 2*OFF, over = (a, b) => Math.max(0, (a[2] + b[2])/2 - Math.abs(a[0] - b[0]))*Math.max(0, (a[3] + b[3])/2 - Math.abs(a[1] - b[1]));
+    for(const [m, name, cls] of moves){
+      const [x, y] = spot(m), [w, h] = size(m), text = lang(name), W = 22 + [...text].reduce((n, ch) => n + (/[\u1100-\uffdc]/.test(ch) ? 16 : ch === ' ' ? 5 : 9.5), 0), H = 30;
+      if(m.type === 'step'){
+        const dx = x - from[0], dy = y - from[1], d = Math.hypot(dx, dy), ux = dx/d, uy = dy/d, a = [from[0] + ux*24, from[1] + uy*24], b = [x + ux*6, y + uy*6], p = svgEl('path', {class: 'say-way ' + cls, d: `M${a}L${b}M${b[0] - ux*11 - uy*11} ${b[1] - uy*11 + ux*11}L${b}L${b[0] - ux*11 + uy*11} ${b[1] - uy*11 - ux*11}`});
+        p.style.setProperty('--m', cls ? 'var(--ok)' : seatColor(T.by)); out.push(p);
+      } else { const p = svgEl('rect', {...ghostRectFor(m.r, m.c, m.o), rx: 3, class: 'say'}); p.style.fill = cls ? 'var(--ok)' : seatColor(T.by); out.push(p); }
+      const at = [[0, -1], [0, 1], [1, 0], [-1, 0]].map(([p, q]) => [x + k*p*((w + W)/2 + 6), y + k*q*((h + H)/2 + 5), W, H]).map(p => { p[0] = Math.max(W/2 + 4, Math.min(all - W/2 - 4, p[0])); p[1] = Math.max(H/2 + 2, Math.min(all - H/2 - 2, p[1])); return p; });
+      const best = at.map((p, i) => [taken.reduce((n, t) => n + over(p, t), 0) + i, p]).sort((a, b) => a[0] - b[0])[0][1]; taken.push(best);
+      const g = svgEl('g', {transform: `translate(${best[0]} ${best[1]})` + (k < 0 ? ' rotate(180)' : ''), 'pointer-events': 'none'}), s = svgEl('g', {class: 'say ' + cls}), t = svgEl('text', {'text-anchor': 'middle', 'dominant-baseline': 'central', y: 1});
+      s.style.setProperty('--m', cls ? 'var(--ok)' : seatColor(T.by)); t.textContent = text; s.append(svgEl('rect', {x: -W/2, y: -H/2, width: W, height: H, rx: 10}), t); g.append(s); out.push(g);
+    }
+    return out;
   }
   // previews as see-through walls: under the mouse, under the finger, waiting for 설치, refused
   let hoverWall = null, aimWall = null;
@@ -2425,7 +2449,7 @@ body.recording #status { order: 2; }
     layer.innerHTML = '';
     const lit = QScene.on;
     if(lit){ hoverWall = null; sceneSync(); sceneGhosts(); }
-    let gainArgs = null; const marks = [];
+    let gainArgs = null; const marks = [], owners = lit ? null : wallOwners();
     hoverGhost = null;
     const boardSize = BOARD*CELL + (BOARD-1)*GAP;
     const interactive = isMyTurn();
@@ -2495,12 +2519,13 @@ body.recording #status { order: 2; }
           if(age < 60 && !lit) thud();
         }
         if(!lit) layer.appendChild(animate(svgEl('rect', {x:rect.x-0.5, y:rect.y-0.5, width:rect.width+1, height:rect.height+1, rx:4,
-          fill:'var(--wall)'}), 'wall-new', age, 420));
+          fill: owners ? `color-mix(in srgb, ${seatColor(owners[r + ',' + c + o])} 55%, var(--wall))` : 'var(--wall)'}), 'wall-new', age, 420));
       }
     }
 
     if(gainArgs && !still.matches && pawnLayer) wallThread(...gainArgs);
     { const T = !lit && tourNow(); if(T) for(const [mv, fill] of [[T.played, seatColor(T.by)], [T.better, 'var(--ok)']]) if(mv) layer.appendChild(mv.type === 'wall' ? svgEl('rect', {...ghostRectFor(mv.r, mv.c, mv.o), rx:3, fill}) : svgEl('circle', {cx: cellCenter(mv.pos.r, mv.pos.c)[0], cy: cellCenter(mv.pos.r, mv.pos.c)[1], r: CELL*0.26, fill, opacity: .8})); }
+    { const T = tourNow(); if(T) marks.push(...sayMoves(T)); }
     { const i = (view ? view.n : moveList.length) - 1, nag = lastMove && i >= 0 && PREF.outlook && !tourNow() ? nagOf(i, lastMove.mv) : '';
       if(nag){
         const m = lastMove.mv, [mx, my] = m.type === 'step' ? cellCenter(m.pos.r, m.pos.c) : cornerCenter(m.r, m.c), k = svg.classList.contains('rotated') ? -1 : 1, x = mx + k*17, y = my - k*17;
@@ -2674,9 +2699,8 @@ body.recording #status { order: 2; }
   function renderTour(){
     const m = tourNow(); $('vwTour').hidden = !m; $('viewer').classList.toggle('touring', !!m); if(!m) return false;
     const c = seatColor(m.by), pc = x => Math.round(100 * x) + '%';
-    setLine($('vwMove'), `장면 ${tour.k + 1}`); setLine($('vwN'), `${m.i + 1}수`); $('vwMove').style.setProperty('--c', c); setLine($('vwMark'), '');
-    setLine($('trPlayed'), moveText(m.played)); setLine($('trWho'), nameOf(m.by)); setLine($('trBetter'), m.better ? moveText(m.better) : '');
-    $('vwTour').style.setProperty('--c', c); setLine($('trFrom'), pc(m.before)); setLine($('trTo'), pc(m.after)); $('trBar').style.setProperty('--a', pc(m.after)); $('trBar').style.setProperty('--b', pc(m.before));
+    setLine($('vwMove'), `${m.i + 1}수`); $('vwMove').style.setProperty('--c', c); setLine($('vwN'), `${tour.k + 1} / ${tour.list.length}`); setLine($('vwMark'), nameOf(m.by)); $('vwMark').className = 'vw-mark';
+    const [a, b] = $('vwTour').children; a.style.setProperty('--m', c); a.style.setProperty('--q', pc(m.after)); b.style.setProperty('--q', pc(m.before)); setLine($('trTo'), pc(m.after)); setLine($('trFrom'), pc(m.before));
     $('trPrev').disabled = tour.k === 0; setLine($('trNext'), tour.k === tour.list.length - 1 ? '요약으로' : '다음 장면');
     return true;
   }
@@ -2796,7 +2820,7 @@ body.recording #status { order: 2; }
       const {at, list} = lineNow(), moves = list.map(decodeMove), raw = at.map(rawAt), best = moves.map((m, i) => raw[i]?.best || null);
       let url = SITE; try { url += '#tq=' + recordCode(list, first); } catch { }
       return {names, colors: [seatColor(0), seatColor(1)], flip: homeSeat() === 1, winner: at[at.length - 1].w, first, count: moves.length, url, time: spentBy(moves.length)?.map(clock), done: (raw.filter(r => r && r.n >= OUT_FULL).length + moves.filter((m, i) => swingAt(i)?.firm).length) / (raw.length + moves.length),
-        pos: at.map(p => p.s), moves, label: moves.map(moveText), code: moves.map(code), curve: at.map((p, i) => shownAt(at, i)), swing: moves.map((m, i) => swingAt(i)), best, bestLabel: best.map(m => m ? moveText(m) : ''), good: moves.map((m, i) => i).filter(i => nagOf(i, moves[i])[0] === '!')};
+        pos: at.map(p => p.s), moves, label: moves.map(moveText), code: moves.map(code), curve: at.map((p, i) => shownAt(at, i)), swing: moves.map((m, i) => swingAt(i)), best, bestLabel: best.map(m => m ? moveText(m) : ''), bestCode: best.map(m => m ? encodeMove(m) : null), rec: {moves: list, first, you: homeSeat()}, good: moves.map((m, i) => i).filter(i => nagOf(i, moves[i])[0] === '!')};
     };
   }
   const reviewGame = () => QuoridorReview.open(gameReader(), openTour);

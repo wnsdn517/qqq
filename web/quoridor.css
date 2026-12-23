@@ -316,14 +316,18 @@ body:not(.setup) .rail > .viewer { flex: none; padding: 16px 18px 18px; border-r
 .vw-keys [data-k=first] path, .vw-keys [data-k=last] path, .vw-keys .go { fill: currentColor; stroke-width: 1.6; }
 .vw-keys .play, .vw-keys .play:hover:not(:disabled) { width: 58px; height: 58px; background: var(--stone); color: var(--on-stone); } .vw-keys .play svg { width: 26px; height: 26px; }
 .vw-keys .play .stop { display: none; stroke-width: 3.4; } .vw-keys .play.on .stop { display: inline; } .vw-keys .play.on .go { display: none; }
-/* a moment of the review: the move played, the better one (green on the board), and what it cost */
-.viewer.touring > :is(.vw-range, .vw-keys, #vwActs, #vwPick) { display: none; }
-.vw-tour { display: grid; gap: 7px; margin-top: 8px; } .vw-tour[hidden] { display: none; }
-.tr-line { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 14px; color: var(--dim); } .tr-line b { font-size: 18px; font-weight: 750; color: var(--ink); } .tr-line small { margin-left: auto; font-size: 13px; }
-.tr-line::before { content: ''; width: 5px; height: 20px; border-radius: 2px; background: var(--c); } .tr-line.better::before { background: #2fbf63; } .tr-line.better b { color: var(--ok); }
-.tr-odds { position: relative; height: 34px; margin: 6px 0 2px; border-radius: 10px; overflow: hidden; background: var(--surface-2); font-variant-numeric: tabular-nums; }
-.tr-odds i { position: absolute; inset: 0; background: linear-gradient(90deg, var(--c) var(--a), color-mix(in srgb, var(--c) 32%, transparent) var(--a) var(--b), transparent var(--b)); }
-.tr-odds b { position: absolute; top: 0; bottom: 0; display: grid; place-items: center; font-size: 15px; font-weight: 750; } #trTo { left: 12px; color: var(--on-p); } #trFrom { right: 12px; color: var(--dim); }
+/* a moment of the review: the move played and the better one, each with the win chance it left (both marked on the board) */
+.viewer.touring > :is(.vw-range, .vw-keys, #vwActs, #vwPick), .viewer.touring :is(.vw-log, #vwCopy) { display: none; }
+.viewer.touring .vw-mark { color: var(--dim); font-size: 14px; }
+.vw-tour { display: grid; gap: 4px; margin-top: 8px; } .vw-tour[hidden] { display: none; }
+.tr-line { display: grid; grid-template-columns: auto minmax(0, 1fr) 46px; align-items: center; gap: 12px; min-height: 32px; margin: 0; font-size: 14px; }
+.tr-line span { display: flex; align-items: center; gap: 8px; min-width: 88px; font-weight: 600; } .tr-line span::before { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--m); }
+.tr-line i { height: 10px; border-radius: 5px; background: linear-gradient(90deg, var(--m) var(--q), var(--surface-2) var(--q)); transition: --q .4s; }
+.tr-line b { font-size: 17px; font-weight: 750; text-align: right; font-variant-numeric: tabular-nums; }
+.tr-line.better { --m: var(--ok); } .tr-line.better b { color: var(--ok); }
+/* the same two moves on the board */
+.say rect { fill: var(--m); } .say text { font: 750 17px var(--font); fill: var(--on-p); } .say-way { fill: none; stroke: var(--m); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; } .say.good, .say-way.good { --m: var(--ok); }
+.say, .say-way { animation: sayIn .45s cubic-bezier(.16,1,.3,1) both; } .say.good, .say-way.good { animation-delay: .18s; } @keyframes sayIn { from { opacity: 0; } }
 .vw-acts { display: flex; gap: 8px; margin-top: 14px; } .vw-acts[hidden] { display: none; }
 .vw-tour .vw-acts { margin-top: 6px; } .vw-tour .vw-acts .primary { flex: 1.6 1 0; }
 .vw-acts .btn { flex: 1 1 0; min-height: 44px; padding: 0 8px; font-size: 14px; font-weight: 650; white-space: nowrap; }
@@ -388,7 +392,6 @@ body:not(.setup) .rail > .viewer { flex: none; padding: 16px 18px 18px; border-r
   .vw-now { min-height: 28px; } .vw-now b { font-size: 21px; } .vw-range { margin: 0; height: 22px; }
   .vw-keys button { width: 42px; height: 40px; } .vw-keys .play, .vw-keys .play:hover:not(:disabled) { width: 48px; height: 48px; }
   .vw-acts { margin-top: 8px; } .vw-acts .btn { min-height: 40px; }
-  .vw-tour { grid-template-columns: 1fr 1fr; gap: 7px 10px; margin-top: 4px; } .vw-tour > :is(.tr-odds, .vw-acts) { grid-column: 1 / -1; } .tr-odds { height: 30px; margin: 0; } .tr-line { font-size: 13px; gap: 8px; } .tr-line b { font-size: 17px; } .tr-line small { display: none; } .vw-tour .vw-acts { margin-top: 1px; }
 
   .status.dock:not(.result):not(.quiet) { flex-wrap: wrap; background: var(--surface); border-radius: 16px; padding: 10px 14px; }
   .game:has(> .status.dock:not(.quiet):not(.result)) > :is(.toolbar, .odds) { display: none; }
@@ -476,7 +479,8 @@ body:not(.setup) .rail > .viewer { flex: none; padding: 16px 18px 18px; border-r
 .p1 { --rb: var(--p1); } .p2 { --rb: var(--p2); } .rb-defs stop { stop-color: var(--rb); }
 .rb-way { fill: none; stroke: var(--rb); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
 .rb-pawn { fill: var(--rb); opacity: 0; } .rb-light { opacity: 0; }
-.rb-walls { fill: none; stroke: light-dark(#59606d, #c3c8d1); stroke-width: 2.2; stroke-linecap: round; }
+.rb-walls { fill: none; stroke: color-mix(in srgb, var(--rb) 52%, light-dark(#4a515e, #c9ced8)); stroke-width: 2.4; stroke-linecap: round; }      /* whose wall: a hint of its owner's colour */
+.rb-cells { fill: light-dark(#f6f7f9, #262a32); } .rb-step { stroke: var(--rb); stroke-width: 1.8; stroke-linecap: round; fill: none; } .rb-to { fill: var(--rb); } .rb-new { stroke: var(--rb); stroke-width: 3; stroke-linecap: round; } .good { --rb: var(--ok); }
 .in .rb-way { stroke-dashoffset: 0; transition: stroke-dashoffset 1s cubic-bezier(.5,0,.2,1) var(--d, 0ms); }
 .in .rb-pawn { opacity: 1; transition: opacity .25s calc(.8s + var(--d, 0ms)); } .in .rb-light { opacity: 1; transition: opacity .7s calc(.85s + var(--d, 0ms)); }
 .rb-game > b, .rb-game > small { display: flex; gap: 6px; padding: 0 34px 0 4px; white-space: nowrap; }

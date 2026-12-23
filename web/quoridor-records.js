@@ -30,30 +30,43 @@
     });
   }
 
-  // One game drawn from its move codes, the way the page shows it (the player's side at the bottom):
-  // the walls, both ways, and the winner's light where the game ended (a lost game stays unlit).
-  function board(rec) {
-    const home = rec.mode === 'local' ? 0 : rec.you === 1 ? 1 : 0, turn = home === 0;
-    const win = { win: home, loss: 1 - home, p1: 0, p2: 1 }[rec.result], ways = [[4], [76]];
-    let seat = rec.first === 1 ? 1 : 0, walls = '';
-    for (const code of rec.moves || []) {
+  // The first n moves of a game seen from the player's side (at the bottom): both ways, the walls of each side, and where
+  // a cell or a wall lies in the picture.
+  const homeOf = rec => rec.mode === 'local' ? 0 : rec.you === 1 ? 1 : 0;
+  function replay(rec, n = 1e9) {
+    const home = homeOf(rec), turn = home === 0, ways = [[4], [76]], walls = ['', '']; let seat = rec.first === 1 ? 1 : 0;
+    const mid = cell => { const r = Math.floor(cell / 9), c = cell % 9; return [at(turn ? 8 - c : c) + CELL / 2, at(turn ? 8 - r : r) + CELL / 2]; };
+    const wall = code => {
+      const k = code - 100, v = k >> 6, r = (k & 63) >> 3, c = k & 7, y = at(turn ? 7 - r : r) + (v ? 1.1 : CELL + GAP / 2), x = at(turn ? 7 - c : c) + (v ? CELL + GAP / 2 : 1.1), len = PITCH + CELL - 2.2;
+      return { d: `M${x.toFixed(1)} ${y.toFixed(1)}${v ? 'v' : 'h'}${len}`, x: v ? x : x + len / 2, y: v ? y + len / 2 : y };
+    };
+    for (const code of (rec.moves || []).slice(0, n)) {
       if (code < 81) {
         const w = ways[seat], from = w[w.length - 1], dr = Math.floor(code / 9) - Math.floor(from / 9), dc = code % 9 - from % 9;
         if (Math.abs(dr) + Math.abs(dc) === 2) w.push(dr && dc ? ways[1 - seat][ways[1 - seat].length - 1] : (from + code) / 2);   // a jump goes over the other pawn
         w.push(code);
-      } else {
-        const k = code - 100, v = k >> 6, r = (k & 63) >> 3, c = k & 7, y = at(turn ? 7 - r : r) + (v ? 0 : CELL + GAP / 2), x = at(turn ? 7 - c : c) + (v ? CELL + GAP / 2 : 0), n = PITCH + CELL - 2.2;
-        walls += v ? `M${x.toFixed(1)} ${(y + 1.1).toFixed(1)}v${n}` : `M${(x + 1.1).toFixed(1)} ${y.toFixed(1)}h${n}`;
-      }
+      } else walls[seat] += wall(code).d;
       seat = 1 - seat;
     }
-    const mid = cell => { const r = Math.floor(cell / 9), c = cell % 9; return [at(turn ? 8 - c : c) + CELL / 2, at(turn ? 8 - r : r) + CELL / 2]; };
-    const cls = s => s === home ? 'p1' : 'p2', order = [1 - home, home], d = threads([ways[home], ways[1 - home]], mid), end = s => mid(ways[s][ways[s].length - 1]);
-    const lit = win !== undefined && (win === home || rec.mode === 'local' || rec.watch), [lx, ly] = lit ? end(win) : [0, 0];
+    return { home, ways, walls, mid, wall, seat, end: s => mid(ways[s][ways[s].length - 1]), cls: s => s === home ? 'p1' : 'p2' };
+  }
+  const wallsOf = (R, s) => R.walls[s] ? `<path class="rb-walls ${R.cls(s)}" d="${R.walls[s]}"/>` : '';
+  const pawnOf = (R, s) => `<circle class="rb-pawn ${R.cls(s)}" cx="${R.end(s)[0]}" cy="${R.end(s)[1]}" r="3.4"/>`;
+
+  // a whole game: the walls in their owners' colours, both ways, and the winner's light where it ended (a lost game stays unlit)
+  function board(rec) {
+    const R = replay(rec), { home } = R, win = { win: home, loss: 1 - home, p1: 0, p2: 1 }[rec.result], order = [1 - home, home], d = threads([R.ways[home], R.ways[1 - home]], R.mid);
+    const lit = win !== undefined && (win === home || rec.mode === 'local' || rec.watch), [lx, ly] = lit ? R.end(win) : [0, 0];
     return `<svg class="rb-board" viewBox="0 0 ${SIZE} ${SIZE}" aria-hidden="true"><use href="#rbCells"/>`
-      + (lit ? `<circle class="rb-light" cx="${lx}" cy="${ly}" r="${SIZE * .7}" fill="url(#rb-${cls(win)})"/>` : '')
-      + order.map(s => `<path class="rb-way ${cls(s)}" pathLength="1" d="${d[s === home ? 0 : 1]}"/>`).join('') + `<path class="rb-walls" d="${walls}"/>`
-      + order.map(s => `<circle class="rb-pawn ${cls(s)}" cx="${end(s)[0]}" cy="${end(s)[1]}" r="3.4"/>`).join('') + '</svg>';
+      + (lit ? `<circle class="rb-light" cx="${lx}" cy="${ly}" r="${SIZE * .7}" fill="url(#rb-${R.cls(win)})"/>` : '')
+      + order.map(s => wallsOf(R, s)).join('') + order.map(s => `<path class="rb-way ${R.cls(s)}" pathLength="1" d="${d[s === home ? 0 : 1]}"/>`).join('') + order.map(s => pawnOf(R, s)).join('') + '</svg>';
+  }
+  // a moment: the part of the board around it, the move played (in the mover's colour) and the better one (green)
+  function moment(rec, n, played, better) {
+    const R = replay(rec, n), s = R.seat, p = R.end(s), at2 = code => code < 81 ? R.mid(code) : [R.wall(code).x, R.wall(code).y], all = [p, at2(played), at2(better)], V = 5 * PITCH;
+    const box = [0, 1].map(k => { const v = all.map(a => a[k]), m = (Math.min(...v) + Math.max(...v)) / 2 - V / 2; return Math.max(EDGE - 1.2, Math.min(SIZE - EDGE + 1.2 - V, m)); });
+    const mark = (code, cls) => code < 81 ? `<path class="rb-step ${cls}" d="M${p.join(' ')}L${R.mid(code).join(' ')}"/><circle class="rb-to ${cls}" cx="${R.mid(code)[0]}" cy="${R.mid(code)[1]}" r="2.7"/>` : `<path class="rb-new ${cls}" d="${R.wall(code).d}"/>`;
+    return `<svg class="rb-board" viewBox="${box.map(v => v.toFixed(1)).join(' ')} ${V} ${V}" aria-hidden="true"><g class="rb-cells">${cells}</g>${wallsOf(R, 0)}${wallsOf(R, 1)}${mark(played, R.cls(s))}${mark(better, 'good')}${pawnOf(R, 0)}${pawnOf(R, 1)}</svg>`;
   }
   const cells = Array.from({ length: 81 }, (_, i) => `<rect x="${at(i % 9)}" y="${at(Math.floor(i / 9))}" width="${CELL}" height="${CELL}" rx="2.2"/>`).join('');
   const glow = p => `<radialGradient id="rb-${p}"><stop class="${p}" offset="0" stop-opacity=".42"/><stop class="${p}" offset=".5" stop-opacity=".12"/><stop class="${p}" offset="1" stop-opacity="0"/></radialGradient>`;
@@ -139,6 +152,7 @@
   const seen = window.IntersectionObserver && new IntersectionObserver(es => { let n = 0; for (const e of es) if (e.isIntersecting) { e.target.style.setProperty('--d', n++ * 60 + 'ms'); e.target.classList.add('in'); seen.unobserve(e.target); } }, { threshold: .15 });
 
   const QRecords = {
+    moment,
     render(box, recs, o) {
       const again = focus => { const x = box.querySelector('.rb-foes')?.scrollLeft; QRecords.render(box, recs, o); const row = box.querySelector('.rb-foes'); if (!row) return; row.scrollLeft = x; if (focus) row.querySelector(`[data-k="${focus}"]`)?.focus({ preventScroll: true }); };
       box.className = 'rb'; box.textContent = ''; box.insertAdjacentHTML('beforeend', DEFS);

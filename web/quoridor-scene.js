@@ -27,7 +27,7 @@ uniform vec2 uRes, uC, uJit, uTilt, uRoll;      // canvas px, board centre px, s
 uniform float uF, uH, uDark;                     // focal length px, camera distance, 1 = dark theme
 uniform int uN;
 uniform vec4 uW[${MAXW}];                        // wall rectangles x0 y0 x1 y1, board centre = 0
-uniform vec4 uX[${MAXW}], uY[${MAXW}];            // per wall: top, underside, how much glass, how solid | glint along its edge (< 0: none), owner
+uniform vec4 uX[${MAXW}], uY[${MAXW}];            // per wall: top, underside, how much glass, how solid | glint along its edge (< 0: none), its colour while falling, how much of its owner's colour it shows, owner
 uniform vec3 uPal[2], uTrailC[2]; uniform vec4 uTrail[2];   // the owners' colours; the ways the pawns came
 uniform vec3 uL[2], uCol[2], uGoal[2], uKey;     // orbs, their light, goal line colours, direction to the lamp
 uniform float uI[2];
@@ -180,7 +180,7 @@ void main(){
   } else if (mat == 7) {
     vec4 w = uW[wi]; vec2 e = min(P.xy - w.xy, w.zw - P.xy);
     float top = N.z, n = noise(P.xy*.23 + P.z*.2), rim = smoothstep(2.4, .4, top > .5 ? min(e.x, e.y) : uX[wi].x - P.z);
-    vec3 base = cWall*(.93 + .14*n);
+    vec3 base = mix(cWall, uPal[int(uY[wi].w + .5)]*mix(1., .85, uDark) + mix(.02, .10, uDark), uY[wi].z*.78)*(.93 + .14*n);
     float foot = mix(mix(.5, 1., smoothstep(-GD, 15., P.z - max(uX[wi].y, -GD) - GD)), 1., top);
     vec3 thru = vec3(0.);                                   // light seeping through the stone near an orb
     for (int k = 0; k < 2; k++) { vec3 D = uL[k] - P; thru += uCol[k]*uI[k]/(1. + dot(D, D)/2600.); }
@@ -399,6 +399,8 @@ void main(){
     else if (camTo) { Object.assign(cam, camTo); if (name !== 'lobby') document.body.classList.toggle('scene-fly', name === 'end'); }
     if (k > .72 && name === 'play') document.body.classList.remove('scene-fly');
     for (const [key, w] of walls) {
+      const own = name === 'play' ? game?.own?.[key] : undefined, tone = own === undefined ? 0 : 1; if (own !== undefined) w.own = own;
+      if (Math.abs(tone - (w.tone || 0)) > .01) { w.tone = still.matches ? tone : (w.tone || 0) + (tone - (w.tone || 0))*(1 - Math.exp(-dt/160)); busy = true; } else w.tone = tone;
       if (w.fall) {
         // glass at first, stone by the time it stands: lowered by a sure hand, quick to come and slow to touch down
         const u = Math.min(1, (t - w.t0)/FALL), e = 1 - Math.pow(1 - u, 3.2), lift = w.drop*(1 - e);
@@ -469,7 +471,7 @@ void main(){
     const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + pointer.sx*.13*face, lt = cam.tilt - pointer.sy*.07*face;   // full in the lobby, gone by the time the camera is overhead
     let n = 0; for (const w of walls.values()) {
       if (n === MAXW) break;
-      buf.set(w.rect, n*4); wx.set([w.z, w.b, w.fall ? w.glass : 0, w.fall ? w.seen : 1], n*4); wy.set([w.glint ? ease(Math.min(1, (last - w.glint)/1100)) : -1, w.color || 0, 0, 0], n*4); n++;
+      buf.set(w.rect, n*4); wx.set([w.z, w.b, w.fall ? w.glass : 0, w.fall ? w.seen : 1], n*4); wy.set([w.glint ? ease(Math.min(1, (last - w.glint)/1100)) : -1, w.color || 0, w.tone || 0, w.own || 0], n*4); n++;
     }
     gl.uniform2f(U.uRes, cv.width, cv.height); gl.uniform2f(U.uJit, jx, jy);
     gl.uniform2f(U.uC, cam.x*s, cam.y*s); gl.uniform1f(U.uF, cam.S*cam.H*s); gl.uniform1f(U.uH, cam.H);
