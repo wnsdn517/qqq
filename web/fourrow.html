@@ -5,165 +5,31 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>커넥트 4</title>
 <link rel="manifest" href="../manifest.webmanifest">
-<meta name="theme-color" content="#0b0d12">
+<meta name="theme-color" content="#0d0f12">
 <link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script>{ let t = 'dark'; try { t = localStorage.getItem('qqq-q-theme') || t; } catch {} if (t !== 'auto') document.documentElement.dataset.theme = t; }</script>
 <script src="../i18n.js" data-dict="fourrow"></script>
 <script src="../records.js"></script>
+<script src="../stats.js"></script>
 <script src="../fx.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%231f3558'/%3E%3Ccircle cx='14' cy='50' r='6' fill='%23f2b84b'/%3E%3Ccircle cx='26' cy='38' r='6' fill='%23f2b84b'/%3E%3Ccircle cx='38' cy='26' r='6' fill='%232bb3a6'/%3E%3Ccircle cx='50' cy='14' r='6' fill='%232bb3a6'/%3E%3C/svg%3E">
-<style>
-/* board-specific only: generic chrome lives in ../common.css */
-#board { --felt: light-dark(#2c4d78, #1d3558); --hole: light-dark(#14243d, #0a1424); --d1: #f2b84b; --d2: #2bb3a6; }
-.seat-bar.blk { --c: var(--d1); } .seat-bar.wht { --c: var(--d2); }
-.disc { transform-box: fill-box; transform-origin: center; }
-.disc.p1 { fill: var(--d1); } .disc.p2 { fill: var(--d2); }
-.disc .ring { fill: none; stroke: rgba(0,0,0,.16); stroke-width: 2; }
-.disc.drop { animation: drop .44s linear both; }
-@keyframes drop {
-  0%   { transform: translateY(var(--fall)); animation-timing-function: cubic-bezier(.55, 0, 1, .45); }
-  78%  { transform: translateY(0); animation-timing-function: cubic-bezier(0, .55, .45, 1); }
-  90%  { transform: translateY(-3px); animation-timing-function: cubic-bezier(.55, 0, 1, .45); }
-  100% { transform: translateY(0); }
-}
-.disc.faded { opacity: .38; transition: opacity .5s ease .5s; }
-/* game over: the board settles into a muted tone so the winning ring reads first */
-.board-wrap svg { transition: filter .5s; }
-.board-wrap.over svg { filter: saturate(.6) brightness(.96); }
-.ghost { opacity: .45; pointer-events: none; }
-.slot { fill: var(--hole); }
-.frame { fill: var(--felt); filter: drop-shadow(0 2px 0 rgba(255,255,255,.06)); pointer-events: none; }
-.lip { fill: none; stroke: rgba(0,0,0,.28); stroke-width: 3; pointer-events: none; }
-.winring { fill: none; stroke: #fff; stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; animation: ring .42s cubic-bezier(.23,1,.32,1) both; pointer-events: none; transform: rotate(-90deg); transform-box: fill-box; transform-origin: center; }
-@keyframes ring { to { stroke-dashoffset: 0; } }
-.last { fill: rgba(255,255,255,.85); pointer-events: none; }
-/* the status card sits in the empty drop lane above the frame, never over the discs */
-.demos{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin:0 0 14px}
-.demo{margin:0}
-.demo svg{width:100%;height:auto;display:block;border-radius:8px}
-.demo figcaption{font-size:13px;color:var(--dim);margin-top:6px;line-height:1.4}
-@media (prefers-reduced-motion: reduce){ .disc.drop { animation: none; } .winring { animation: none; stroke-dashoffset: 0; } }
-/* help-rules: illustrated rule cards (generated) */
-.rules { display: grid; gap: 14px; margin: 4px 0 2px; }
-.rule { margin: 0; display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 1fr); gap: 6px 14px; align-items: center; }
-.rule svg { width: 100%; height: auto; display: block; }
-.rule h4 { margin: 0 0 4px; font-size: 14px; color: var(--ink); }
-.rule p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--dim); }
-.rule p b { color: var(--ink); }
-.hl { stroke: var(--wood-line); stroke-width: 1.1; fill: none; }
-.hs-b, .hs-k { fill: var(--disc-b); } .hs-w, .hs-p { fill: var(--disc-w); }
-.hs-y { fill: var(--d1, #ffd23f); } .hs-c { fill: var(--d2, #3fb8c9); }
-.hs-r { fill: #e53e3e; } .hs-u { fill: #2f6fe0; }
-.hs-b, .hs-w, .hs-y, .hs-c, .hs-r, .hs-u, .hs-k, .hs-p { stroke: rgba(0,0,0,.25); stroke-width: 1; }
-.shade { fill: #000; fill-opacity: .22; }
-.hg { opacity: .45; }
-.hx { stroke: var(--p2); stroke-width: 2.6; stroke-linecap: round; fill: none; }
-.hr { stroke: var(--p2); stroke-width: 2.4; fill: none; }
-.hw { stroke: var(--p2); stroke-width: 4.5; stroke-linecap: round; opacity: .9; fill: none; }
-.ha { stroke: var(--p2); stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 4 3; fill: none; }
-.hdot { fill: var(--p1); opacity: .85; }
-.hd { opacity: .85; } .hd1 { fill: var(--p1); } .hd2 { fill: var(--p2); }
-.ht { font: 700 11px var(--font); fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
-.ht-on { fill: #fff; }
-.hcap { font: 600 11px var(--font); fill: var(--ink); }
-.hn { font: 700 11px var(--font); fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
-.tint-p1 { fill: var(--p1); opacity: .28; } .tint-p2 { fill: var(--p2); opacity: .22; } .tint-dim { fill: var(--dim); opacity: .14; }
-.hdim { fill: rgba(0,0,0,.35); }
-@media (max-width: 480px) { .rule { grid-template-columns: minmax(0, 118px) minmax(0, 1fr); gap: 4px 10px; } .rule h4 { font-size: 13px; } .rule p { font-size: 12.5px; } }
-/* touch: tap targets >= 44px on phones */
-@media (max-width: 600px) {
-  .tabs { min-height: 48px; }
-  .tabs button, .seg button, .btn, .chk { min-height: 46px; }
-  .hbtn, .logo { min-width: 44px; min-height: 46px; }
-}
-@media (max-width: 340px) { .rule { grid-template-columns: 1fr; } .rule svg { max-width: 200px; } }
-#help [data-gh="svg"] { --felt: light-dark(#2c4d78, #1d3558); --hole: light-dark(#14243d, #0a1424); --d1: #f2b84b; --d2: #2bb3a6; }
-.wk-frame { fill: var(--felt); }
-.wk-hole { fill: var(--hole); }
-.wk-d1 { fill: var(--d1); } .wk-d2 { fill: var(--d2); }
-.wk-disc { transition: transform .45s cubic-bezier(.2,.8,.2,1), opacity .3s; }
-.wk-fade { opacity: .38; }
-.wk-ghost { opacity: .45; }
-.wk-ring { fill: none; stroke: var(--ink); stroke-width: 2.5; opacity: .7; }
-.wk-tapdot { fill: var(--ink); opacity: .7; }
-.wk-land { fill: none; stroke: var(--ink); stroke-width: 2; stroke-dasharray: 4 3; opacity: .8; }
-.wk-no { stroke: #e53e3e; stroke-width: 3.5; stroke-linecap: round; fill: none; }
-.wk-win { fill: none; stroke: #fff; stroke-width: 3; }
-.wk-dot { fill: #fff; opacity: .85; }
-@media (prefers-reduced-motion: reduce) { .wk-disc { transition: none; } }
-</style>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='frS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='frB' x1='0' y1='0' x2='.3' y2='1'%3E%3Cstop stop-color='%239cc6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3ClinearGradient id='frW' x1='0' y1='0' x2='.3' y2='1'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23c3cad6'/%3E%3C/linearGradient%3E%3CradialGradient id='frb'%3E%3Cstop stop-color='%235b9bff' stop-opacity='.7'/%3E%3Cstop offset='1' stop-color='%235b9bff' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23frS)'/%3E%3Ccircle cx='32' cy='34' r='30' fill='url(%23frb)'/%3E%3Ccircle cx='14' cy='50' r='4.9' fill='url(%23frB)'/%3E%3Ccircle cx='14' cy='38' r='4.9' fill='%230c0e12'/%3E%3Ccircle cx='14' cy='26' r='4.9' fill='%230c0e12'/%3E%3Ccircle cx='14' cy='14' r='4.9' fill='%230c0e12'/%3E%3Ccircle cx='26' cy='50' r='4.9' fill='url(%23frW)'/%3E%3Ccircle cx='26' cy='38' r='4.9' fill='url(%23frB)'/%3E%3Ccircle cx='26' cy='26' r='4.9' fill='%230c0e12'/%3E%3Ccircle cx='26' cy='14' r='4.9' fill='%230c0e12'/%3E%3Ccircle cx='38' cy='50' r='4.9' fill='url(%23frW)'/%3E%3Ccircle cx='38' cy='38' r='4.9' fill='url(%23frB)'/%3E%3Ccircle cx='38' cy='26' r='4.9' fill='url(%23frB)'/%3E%3Ccircle cx='38' cy='14' r='4.9' fill='%230c0e12'/%3E%3Ccircle cx='50' cy='50' r='4.9' fill='url(%23frB)'/%3E%3Ccircle cx='50' cy='38' r='4.9' fill='url(%23frW)'/%3E%3Ccircle cx='50' cy='26' r='4.9' fill='url(%23frW)'/%3E%3Ccircle class='fr' cx='50' cy='14' r='4.9' fill='url(%23frB)'/%3E%3C/svg%3E">
 </head>
-<body class="setup" data-first="노랑|청록" style="--vt-icon: icon-fourrow; --vt-title: title-fourrow">
-<div class="app">
-  <header>
-    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#1f3558"/><circle cx="14" cy="50" r="6" fill="#f2b84b"/><circle cx="26" cy="38" r="6" fill="#f2b84b"/><circle cx="38" cy="26" r="6" fill="#2bb3a6"/><circle cx="50" cy="14" r="6" fill="#2bb3a6"/></svg></a>
-    <h1>커넥트 4</h1>
-    <div class="tabs" role="tablist">
-      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
-      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
-    </div>
-  </header>
-
-  <div class="game">
-    <div class="seat-bar" id="barTop">
-      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-      <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
-      <div class="count" id="cntTop">0</div>
-    </div>
-    <div class="board-wrap"><svg id="board" viewBox="0 0 490 490" role="img" aria-label="커넥트 4 보드"></svg></div>
-    <div class="seat-bar" id="barBot">
-      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-      <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
-      <div class="count" id="cntBot">0</div>
-    </div>
-    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
-  </div>
-
-  <aside class="rail">
-    <section class="panel controls">
-      <div class="row play-only">
-        <button class="btn grow" id="undoBtn">무르기</button>
-        <button class="btn grow" id="newBtn">새 게임</button>
-      </div>
-      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
-        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
-      <div class="row setup-only" id="colorRow"><span class="lbl">내 돌</span>
-        <div class="seg" id="colorSeg"><button data-v="1">노랑 (먼저)</button><button data-v="-1">청록 (나중)</button></div></div>
-      <p class="setup-note setup-only" id="setupNote" hidden></p>
-      <button class="btn primary big setup-only" id="startBtn">시작</button>
-    </section>
-    <div id="onlineSlot"></div>
-    <section class="panel moves" aria-label="수 기록">
-      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
-      <ol class="moves-list" id="moveList"></ol>
-    </section>
-    <section class="panel records" aria-label="이 게임의 기록">
-      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
-      <div id="recList"></div>
-    </section>
-    <details class="panel help" id="help"><summary>도움말</summary>
-      <template id="helpExtra">
-      <div class="rules">
-        <div class="rule"><svg viewBox="0 0 182 160" role="img" aria-label=""><rect width="182" height="160" rx="6" fill="var(--wood)"/><rect x="15" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><circle cx="91" cy="136" r="9.24" class="shade"/><circle cx="91" cy="135" r="9.24" class="hs-y"/><path d="M91 25L91 113" class="ha"/></svg><div><h4>돌 떨어뜨리기</h4><p>열을 고르면 돌이 그 열의 <b>가장 아래 빈칸</b>에 떨어져요. 가득 찬 열에는 둘 수 없어요.</p></div></div>
-        <div class="rule"><svg viewBox="0 0 182 160" role="img" aria-label=""><rect width="182" height="160" rx="6" fill="var(--wood)"/><rect x="15" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><circle cx="47" cy="136" r="9.24" class="shade"/><circle cx="47" cy="135" r="9.24" class="hs-y"/><circle cx="69" cy="136" r="9.24" class="shade"/><circle cx="69" cy="135" r="9.24" class="hs-y"/><circle cx="91" cy="136" r="9.24" class="shade"/><circle cx="91" cy="135" r="9.24" class="hs-y"/><circle cx="113" cy="136" r="9.24" class="shade"/><circle cx="113" cy="135" r="9.24" class="hs-y"/><path d="M47 135L113 135" class="hw"/></svg><div><h4>이기는 법</h4><p>가로·세로·대각선 중 한 줄로 <b>네 개</b>를 먼저 이으면 이겨요. 이긴 네 돌은 하얗게 표시돼요.</p></div></div>
-        <div class="rule"><svg viewBox="0 0 182 160" role="img" aria-label=""><rect width="182" height="160" rx="6" fill="var(--wood)"/><rect x="15" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><circle cx="69" cy="136" r="9.24" class="shade"/><circle cx="69" cy="135" r="9.24" class="hs-y"/><circle cx="91" cy="136" r="9.24" class="shade"/><circle cx="91" cy="135" r="9.24" class="hs-c"/><text x="69" y="135" class="ht ht-on">1</text><text x="91" y="135" class="ht ht-on">2</text></svg><div><h4>황과 청</h4><p>먼저 두는 쪽은 <b>황(노랑)</b>, 나중에 두는 쪽은 <b>청(하늘)</b>이에요. 번갈아 한 번씩 둬요.</p></div></div>
-        <div class="rule"><svg viewBox="0 0 182 160" role="img" aria-label=""><rect width="182" height="160" rx="6" fill="var(--wood)"/><rect x="15" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><circle cx="25" cy="136" r="9.24" class="shade"/><circle cx="25" cy="135" r="9.24" class="hs-y"/><circle cx="47" cy="136" r="9.24" class="shade"/><circle cx="47" cy="135" r="9.24" class="hs-y"/><circle cx="69" cy="136" r="9.24" class="shade"/><circle cx="69" cy="135" r="9.24" class="hs-y"/><circle cx="135" cy="136" r="9.24" class="shade"/><circle cx="135" cy="135" r="9.24" class="hs-c"/><circle cx="157" cy="136" r="9.24" class="shade"/><circle cx="157" cy="135" r="9.24" class="hs-c"/><path d="M86.16 130.16L95.84 139.84M95.84 130.16L86.16 139.84" class="hx"/></svg><div><h4>막기</h4><p>상대가 바로 이길 자리(빨간 ✕)는 막아야 해요. 막을 자리가 두 곳이면 막을 수 없어요.</p></div></div>
-        <div class="rule"><svg viewBox="0 0 182 160" role="img" aria-label=""><rect width="182" height="160" rx="6" fill="var(--wood)"/><rect x="15" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><circle cx="25" cy="136" r="9.24" class="shade"/><circle cx="25" cy="135" r="9.24" class="hs-y"/><circle cx="47" cy="136" r="9.24" class="shade"/><circle cx="47" cy="135" r="9.24" class="hs-y"/><circle cx="69" cy="136" r="9.24" class="shade"/><circle cx="69" cy="135" r="9.24" class="hs-c"/><circle cx="91" cy="136" r="9.24" class="shade"/><circle cx="91" cy="135" r="9.24" class="hs-y"/><circle cx="113" cy="136" r="9.24" class="shade"/><circle cx="113" cy="135" r="9.24" class="hs-y"/><circle cx="135" cy="136" r="9.24" class="shade"/><circle cx="135" cy="135" r="9.24" class="hs-c"/><circle cx="157" cy="136" r="9.24" class="shade"/><circle cx="157" cy="135" r="9.24" class="hs-y"/><circle cx="25" cy="114" r="9.24" class="shade"/><circle cx="25" cy="113" r="9.24" class="hs-c"/><circle cx="47" cy="114" r="9.24" class="shade"/><circle cx="47" cy="113" r="9.24" class="hs-c"/><circle cx="69" cy="114" r="9.24" class="shade"/><circle cx="69" cy="113" r="9.24" class="hs-y"/><circle cx="91" cy="114" r="9.24" class="shade"/><circle cx="91" cy="113" r="9.24" class="hs-c"/><circle cx="113" cy="114" r="9.24" class="shade"/><circle cx="113" cy="113" r="9.24" class="hs-c"/><circle cx="135" cy="114" r="9.24" class="shade"/><circle cx="135" cy="113" r="9.24" class="hs-y"/><circle cx="157" cy="114" r="9.24" class="shade"/><circle cx="157" cy="113" r="9.24" class="hs-y"/><circle cx="25" cy="92" r="9.24" class="shade"/><circle cx="25" cy="91" r="9.24" class="hs-y"/><circle cx="47" cy="92" r="9.24" class="shade"/><circle cx="47" cy="91" r="9.24" class="hs-y"/><circle cx="69" cy="92" r="9.24" class="shade"/><circle cx="69" cy="91" r="9.24" class="hs-c"/><circle cx="91" cy="92" r="9.24" class="shade"/><circle cx="91" cy="91" r="9.24" class="hs-y"/><circle cx="113" cy="92" r="9.24" class="shade"/><circle cx="113" cy="91" r="9.24" class="hs-y"/><circle cx="135" cy="92" r="9.24" class="shade"/><circle cx="135" cy="91" r="9.24" class="hs-c"/><circle cx="157" cy="92" r="9.24" class="shade"/><circle cx="157" cy="91" r="9.24" class="hs-c"/><circle cx="25" cy="70" r="9.24" class="shade"/><circle cx="25" cy="69" r="9.24" class="hs-c"/><circle cx="47" cy="70" r="9.24" class="shade"/><circle cx="47" cy="69" r="9.24" class="hs-c"/><circle cx="69" cy="70" r="9.24" class="shade"/><circle cx="69" cy="69" r="9.24" class="hs-y"/><circle cx="91" cy="70" r="9.24" class="shade"/><circle cx="91" cy="69" r="9.24" class="hs-c"/><circle cx="113" cy="70" r="9.24" class="shade"/><circle cx="113" cy="69" r="9.24" class="hs-c"/><circle cx="135" cy="70" r="9.24" class="shade"/><circle cx="135" cy="69" r="9.24" class="hs-y"/><circle cx="157" cy="70" r="9.24" class="shade"/><circle cx="157" cy="69" r="9.24" class="hs-y"/><circle cx="25" cy="48" r="9.24" class="shade"/><circle cx="25" cy="47" r="9.24" class="hs-y"/><circle cx="47" cy="48" r="9.24" class="shade"/><circle cx="47" cy="47" r="9.24" class="hs-y"/><circle cx="69" cy="48" r="9.24" class="shade"/><circle cx="69" cy="47" r="9.24" class="hs-c"/><circle cx="91" cy="48" r="9.24" class="shade"/><circle cx="91" cy="47" r="9.24" class="hs-y"/><circle cx="113" cy="48" r="9.24" class="shade"/><circle cx="113" cy="47" r="9.24" class="hs-y"/><circle cx="135" cy="48" r="9.24" class="shade"/><circle cx="135" cy="47" r="9.24" class="hs-c"/><circle cx="157" cy="48" r="9.24" class="shade"/><circle cx="157" cy="47" r="9.24" class="hs-y"/><circle cx="25" cy="26" r="9.24" class="shade"/><circle cx="25" cy="25" r="9.24" class="hs-c"/><circle cx="47" cy="26" r="9.24" class="shade"/><circle cx="47" cy="25" r="9.24" class="hs-c"/><circle cx="69" cy="26" r="9.24" class="shade"/><circle cx="69" cy="25" r="9.24" class="hs-y"/><circle cx="91" cy="26" r="9.24" class="shade"/><circle cx="91" cy="25" r="9.24" class="hs-c"/><circle cx="113" cy="26" r="9.24" class="shade"/><circle cx="113" cy="25" r="9.24" class="hs-c"/><circle cx="135" cy="26" r="9.24" class="shade"/><circle cx="135" cy="25" r="9.24" class="hs-y"/><circle cx="157" cy="26" r="9.24" class="shade"/><circle cx="157" cy="25" r="9.24" class="hs-c"/></svg><div><h4>무승부</h4><p>칸이 모두 찰 때까지 아무도 네 개를 잇지 못하면 <b>무승부</b>예요.</p></div></div>
-        <div class="rule"><svg viewBox="0 0 182 160" role="img" aria-label=""><rect width="182" height="160" rx="6" fill="var(--wood)"/><rect x="15" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="15" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="37" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="59" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="81" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="103" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="125" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="15" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="37" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="59" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="81" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="103" width="20" height="20" rx="2" class="hl" style="fill:none"/><rect x="147" y="125" width="20" height="20" rx="2" class="hl" style="fill:none"/><circle cx="91" cy="25" r="9.24" class="hs-y hg"/><path d="M91 25L91 113" class="ha"/></svg><div><h4>조작</h4><p>열의 아무 칸이나 누르면 그 열에 돌이 떨어져요. 떨어질 칸은 열 위쪽에 표시됩니다.</p></div></div>
-      </div>
-      </template>
-    </details>
-  </aside>
-</div>
-
-<script src="../help.js"></script>
+<body class="setup pale" style="--vt-title: title-fourrow">
+<script src="../odds.js"></script>
+<script src="../stage.js"></script>
+<script>Stage.page({ title: '커넥트 4', label: '커넥트 4 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="frS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="frB" x1="0" y1="0" x2=".3" y2="1"><stop stop-color="#9cc6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="frW" x1="0" y1="0" x2=".3" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#c3cad6"/></linearGradient><radialGradient id="frb"><stop stop-color="#5b9bff" stop-opacity=".7"/><stop offset="1" stop-color="#5b9bff" stop-opacity="0"/></radialGradient></defs><rect width="64" height="64" rx="16" fill="url(#frS)"/><circle cx="32" cy="34" r="30" fill="url(#frb)"/><circle cx="14" cy="50" r="4.9" fill="url(#frB)"/><circle cx="14" cy="38" r="4.9" fill="#0c0e12"/><circle cx="14" cy="26" r="4.9" fill="#0c0e12"/><circle cx="14" cy="14" r="4.9" fill="#0c0e12"/><circle cx="26" cy="50" r="4.9" fill="url(#frW)"/><circle cx="26" cy="38" r="4.9" fill="url(#frB)"/><circle cx="26" cy="26" r="4.9" fill="#0c0e12"/><circle cx="26" cy="14" r="4.9" fill="#0c0e12"/><circle cx="38" cy="50" r="4.9" fill="url(#frW)"/><circle cx="38" cy="38" r="4.9" fill="url(#frB)"/><circle cx="38" cy="26" r="4.9" fill="url(#frB)"/><circle cx="38" cy="14" r="4.9" fill="#0c0e12"/><circle cx="50" cy="50" r="4.9" fill="url(#frB)"/><circle cx="50" cy="38" r="4.9" fill="url(#frW)"/><circle cx="50" cy="26" r="4.9" fill="url(#frW)"/><circle class="fr" cx="50" cy="14" r="4.9" fill="url(#frB)"/></svg>' });</script>
+<script src="../ai-kit.js"></script>
+<script src="../stage-scene.js"></script>
+<script src="../fourrow-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
 <script>
 // ---------- engine (also runs inside the worker) ----------
-// Bitboards: cell (column c, row r, row 0 = bottom) is bit c*7 + r. Row 6 of every column is a
-// sentinel that is never set, so shifted copies cannot wrap into the next column.
-// A 49-bit mask is kept as two 32-bit halves (lo: bits 0..31, hi: bits 32..63).
-// Board array for the UI and the worker: index c*6 + r, values 1 (first player), -1 (second), 0 empty.
 /* BEGIN ENGINE */
 function ENGINE() {
   const WIN = 1000000, INF = 2000000000, CELLS = 42;
@@ -321,11 +187,7 @@ const LEVELS = {
   normal: { time: 700,  maxDepth: 12, exact: 14, exactTime: 300 },
   hard:   { time: 1500, maxDepth: 42, exact: 24, exactTime: 900 },
 };
-const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
 const R = 6, C = 7;
-const $ = id => document.getElementById(id);
-const store = { get(k, d) { try { return localStorage.getItem('four-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('four-' + k, v); } catch {} } };
-const colorName = c => c === 1 ? '노랑' : '청록';
 const newBoard = () => new Int8Array(C * R);
 // the lowest empty row of column c, or -1 when the column is full
 const dropRow = (b, c) => { for (let r = 0; r < R; r++) if (!b[c * R + r]) return r; return -1; };
@@ -362,471 +224,57 @@ function sidesOf(list) {
 }
 /* END ENGINE */
 
-let mode = store.get('mode', 'ai');
-let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
-let humanColor = +store.get('color', '1') === -1 ? -1 : 1;
-let board, turn, hist, over, winner, lastMove, aiInfo, asking = false, notice = '', hoverCol = -1, hint = '';
-let moves = [];   // every move from the start, as [column]; online sync replays these
-let savedColor = humanColor;
-let started = false, gameStart = 0;
-let view = null;      // history view: { moves, n, replay } while a past position is shown
-let liveSnap = null;  // the live game, parked while a history view is open
-let loading = false;  // true while an online sync replays moves
-let hintTimer = 0;
+// ---------- the page ----------
+// a position: b[column*6 + row from the bottom] = 1 for seat 0 (blue, moves first), -1 for seat 1; a move is a column.
+// Online and in older records a move is written [column]
+const ai = Stage.worker(ENGINE), eye = Stage.worker(ENGINE), sideOf = seat => seat ? -1 : 1, spot = FourrowScene.at, bare = m => Array.isArray(m) ? m[0] : m;
+const may = (s, c) => s.over === null && Number.isInteger(c) && c >= 0 && c < C && dropRow(s.b, c) >= 0, start = first => ({ b: newBoard(), turn: first ? 1 : 0, over: null, last: -1, line: null, reason: '' });
+function next(s, c) {
+  if (!may(s, c)) return null; const b = Int8Array.from(s.b), k = c*R + dropRow(b, c); b[k] = sideOf(s.turn); const w = findWin(b), full = !legalCols(b).length;
+  return { b, turn: 1 - s.turn, over: w ? s.turn : full ? 2 : null, last: k, line: w ? w.cells.map(([x, y]) => x*R + y) : null, reason: w ? 'four' : full ? 'full' : '' };
+}
+const SCALE = 190, look = [null, { time: 90, maxDepth: 10, exact: 16, exactTime: 200 }, { time: 350, maxDepth: 20, exact: 24, exactTime: 900 }];
 
-// AI worker: built from the engine source so the page never blocks
-let worker = null, reqId = 0, aiTimer = 0, thinking = false;
-function makeWorker() {
-  try {
-    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;const r=E.search(d.board,d.p,d.opt);r.id=d.id;postMessage(r);};';
-    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-    w.onmessage = e => onAiReply(e.data);
-    w.onerror = () => { worker = null; };
-    return w;
-  } catch { return null; }
-}
-worker = makeWorker();
+Stage.mount({
+  id: 'fourrow', title: '커넥트 4', second: '회색', colors: [1, -1], store: 'four-', turns: false, place: true, calm: 700, settle: 2100, pace: 1000, knock: 'put', reason: 'four',
+  foes: {
+    easy: { power: 1, color: '#7fb48a', sign: '<circle cx="12" cy="12" r="6.500"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '세 수 앞까지만 보고 가끔 엉뚱한 곳에 둬요' },
+    normal: { power: 3, color: '#5b9bff', sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '열두 수 앞을 보고, 마지막 열네 칸은 끝까지 읽어요', bad: '중반. 가운데를 잡고 두 곳을 한꺼번에 노려 보세요' },
+    hard: { power: 5, color: '#a78bfa', sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '스물네 칸이 남으면 끝까지 읽어서 실수하지 않아요', bad: '초반 몇 수. 먼저 두고 가운데부터 잡으세요' },
+  },
+  start, next, any: s => { const can = legalCols(s.b); return can[Math.floor(Math.random()*can.length)]; }, key: s => s.turn + s.b.join(''), text: c => `${c + 1}열`,
+  tally: (s, seat) => { const n = s.b.filter(v => v === sideOf(seat)).length; return { n: 21 - n, title: `남은 말 ${21 - n}개` }; }, why: s => s.over === 2 ? '빈칸이 없어요' : '',
+  codes: r => (r.moves || []).map(bare), wire: c => [c], unwire: bare,
 
-function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
-function requestAi() {
-  if (!started || mode !== 'ai' || over || turn === humanColor || view) return;
-  const id = ++reqId, opt = LEVELS[level], p = turn, arr = Array.from(board);
-  thinking = true; updateBars();
-  const t0 = Date.now();
-  const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, 550 - (Date.now() - t0))); };
-  onAiReply = deliver;
-  if (worker) {
-    worker.postMessage({ id, board: arr, p, opt });
-    // a stuck or killed worker must not freeze the game: replace it and answer locally
-    aiTimer = setTimeout(() => {
-      if (id !== reqId) return;
-      try { worker.terminate(); } catch {}
-      worker = makeWorker();
-      const r = E.search(arr, p, { ...opt, time: 400, exact: 0 }); r.id = id; deliver(r);
-    }, opt.time + (opt.exactTime || 0) + 4000);
-  } else {
-    setTimeout(() => { const r = E.search(arr, p, opt); r.id = id; deliver(r); }, 30);
-  }
-}
-let onAiReply = () => {};
-function applyAi(r) {
-  clearTimeout(aiTimer); thinking = false;
-  aiInfo = r.win && r.exact ? 'AI 승리 확정' : r.exact ? (r.score < 0 ? '끝까지 읽음 · 막을 수 없음' : '끝까지 읽음 · 무승부') : r.depth ? `${r.depth}수 앞까지 읽음` : '';
-  if (!Array.isArray(r.move)) return;
-  if (!play(r.move)) { const l = legalCols(board); if (l.length) play([l[0]]); }   // never stall on a bad reply
-}
-
-// ---------- rules flow ----------
-function resetGame() {
-  moves = []; notice = ''; hint = ''; hoverCol = -1;
-  board = newBoard(); turn = mode === 'local' && window.Fx?.firstPick() ? -1 : 1; hist = []; over = false; winner = 0; lastMove = null; aiInfo = ''; asking = false;
-}
-function newGame() {
-  view = null; liveSnap = null; started = true; gameStart = Date.now();
-  cancelAi(); resetGame(); document.body.classList.remove('setup');
-  render(); advance(true);
-}
-// settings card: no game runs (no AI move, no timer) until 시작
-function toSetup() {
-  cancelAi(); view = null; liveSnap = null; started = false; notice = ''; setSetupNote('');
-  resetGame();
-  Setup.enter(render);
-}
-function startNew() { setSetupNote(''); Setup.leave(newGame); }
-function setSetupNote(t) { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
-// the ONLY way a move enters the game (taps, AI replies and online messages all come here)
-function play(m) {
-  if (!started || over || view || !Array.isArray(m) || m.length !== 1 || !Number.isInteger(m[0])) return false;
-  const c = m[0], r = dropRow(board, c);
-  if (r < 0) return false;
-  hist.push({ board: board.slice(), turn, lastMove });
-  moves.push([c]); notice = ''; hint = '';
-  const p = turn; board[c * R + r] = p; lastMove = [c, r]; turn = -p;
-  advance(false, lastMove);
-  return true;
-}
-function advance(fresh, landed) {
-  const w = findWin(board);
-  if (w) { over = true; winner = w.color; }
-  else if (!legalCols(board).length) { over = true; winner = 0; }   // full board: draw
-  if (over && !loading) saveRecord();
-  render(landed);
-  if (mode === 'ai' && turn !== humanColor && !over) setTimeout(requestAi, fresh ? 350 : 0);
-}
-function undo() {
-  if (view) { if (view.replay) return; exitView(); }
-  if (!hist.length) return;
-  cancelAi(); asking = false; hoverCol = -1;
-  let h = hist.pop();
-  if (mode === 'ai') while (h.turn !== humanColor && hist.length) h = hist.pop();
-  if (mode === 'ai' && h.turn !== humanColor) { newGame(); return; }
-  moves.length = hist.length;
-  board = h.board; turn = h.turn; lastMove = h.lastMove; over = false; winner = 0; aiInfo = '';
-  render();
-}
-const isHumanTurn = () => started && !over && !view && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
-
-// ---------- play records ----------
-function saveRecord() {
-  const local = mode === 'local';
-  const result = winner === 0 ? 'draw' : local ? (winner === 1 ? 'p1' : 'p2') : (winner === humanColor ? 'win' : 'loss');
-  const rec = Records.save({
-    game: 'fourrow', mode, level: mode === 'ai' ? level : null, you: local ? null : humanColor,
-    result, reason: winner === 0 ? 'full' : 'four', moveCount: moves.length, moves: moves.slice(),
-    durationSec: Math.round((Date.now() - gameStart) / 1000),
-  });
-  if (rec) renderRecords();
-}
-function renderRecords() {
-  const recs = Records.list('fourrow');
-  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
-  RecordList.render($('recList'), recs, {
-    href: r => `./#replay=${r.id}`,
-    onDelete: r => { Records.remove('fourrow', r.id); renderRecords(); },
-    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
-  });
-}
-
-// ---------- history view: move list taps, arrow keys, saved records ----------
-function stateAfter(list, n) {
-  const b = newBoard(); let t = 1, last = null;
-  for (let i = 0; i < n; i++) { const c = list[i][0], r = dropRow(b, c); b[c * R + r] = t; last = [c, r]; t = -t; }
-  return { board: b, turn: t, last };
-}
-const fmtMove = (m, i) => ({ t: `${m[0] + 1}열`, side: i % 2 === 0 ? 'b' : 'w' });   // first player on the odd turns
-function snap() {
-  return started ? { board: board.slice(), turn, hist: hist.slice(), over, winner, lastMove, aiInfo, asking, notice, moves: moves.slice() } : null;
-}
-// show the position after n moves of the viewed list; n = last move while live shows the live game
-function showAt(n) {
-  if (!view) {
-    if (n >= moves.length) return;
-    liveSnap = snap();
-    view = { moves: moves.slice(), replay: null, n: moves.length };
-  }
-  n = Math.max(0, Math.min(n, view.moves.length));
-  if (!view.replay && n === view.moves.length) return exitView();
-  view.n = n;
-  const st = stateAfter(view.moves, n);
-  board = st.board; turn = st.turn; lastMove = st.last;
-  over = !!findWin(board) || !legalCols(board).length; winner = findWin(board)?.color || 0;
-  render();
-}
-function openReplay(rec) {
-  document.body.classList.remove('setup');
-  if (!view) liveSnap = snap();
-  view = { replay: rec, moves: rec.moves.slice(), n: rec.moves.length };
-  notice = '';
-  showAt(view.n);
-}
-// leave a history view: a parked live game comes back as it was; a replay with no live game starts a new one
-function exitView() {
-  if (!view) return;
-  const was = view, s = liveSnap;
-  view = null; liveSnap = null;
-  if (was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
-  if (!s) return toSetup();
-  ({ board, turn, hist, over, winner, lastMove, aiInfo, asking, notice } = s);
-  moves = s.moves;
-  render();
-  if (mode === 'ai' && !over && turn !== humanColor) requestAi();
-}
-// #replay=<id> opens a saved record read-only; returns false when the hash is not a replay link
-function openFromHash() {
-  const m = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash);
-  if (!m) return false;
-  const rec = Records.find('fourrow', m[1]);
-  if (rec && Array.isArray(rec.moves)) { openReplay(rec); return true; }
-  const msg = '저장된 기록을 찾을 수 없어요';
-  if (started) { notice = msg; render(); } else setSetupNote(msg);
-  return true;
-}
-
-// ---------- rendering ----------
-// 7 columns x 6 rows of 70 units; the top band (70 units) is the drop lane
-const NS = 'http://www.w3.org/2000/svg', S = 70, TOP = 70;
-const svg = $('board');
-function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
-const cx = c => c * S + S / 2;
-const cy = r => TOP + (R - 1 - r) * S + S / 2;   // row 0 is the bottom row
-
-function drawBoard(landed) {
-  svg.textContent = '';
-  const win = findWin(board), won = new Set((win ? win.cells : []).map(([c, r]) => c * R + r));
-  // back: the dark slot behind the frame
-  el('rect', { x: 8, y: TOP + 6, width: 474, height: 408, rx: 12, class: 'slot' });
-  // discs sit in the slot, behind the frame (a drop falls behind the frame and shows through the holes)
-  for (let c = 0; c < C; c++) for (let r = 0; r < R; r++) {
-    const i = c * R + r, v = board[i];
-    if (!v) continue;
-    const cls = ['disc', v === 1 ? 'p1' : 'p2'];
-    const isDrop = landed && landed[0] === c && landed[1] === r;
-    if (isDrop) cls.push('drop');
-    if (win && !won.has(i)) cls.push('faded');
-    const g = el('g', { class: cls.join(' ') });
-    el('circle', { cx: cx(c), cy: cy(r), r: 29 }, g);
-    el('circle', { cx: cx(c), cy: cy(r), r: 20, class: 'ring' }, g);
-    if (isDrop) g.setAttribute('style', `--fall:${TOP / 2 - cy(r)}px`);
-  }
-  // front: the frame with round holes punched out, a lip on every hole
-  let d = `M0 ${TOP}h490v420h-490Z`;
-  for (let c = 0; c < C; c++) for (let r = 0; r < R; r++) d += `M${cx(c) - 30} ${cy(r)}a30 30 0 1 0 60 0a30 30 0 1 0-60 0Z`;
-  el('path', { d, 'fill-rule': 'evenodd', class: 'frame' });
-  for (let c = 0; c < C; c++) for (let r = 0; r < R; r++) el('circle', { cx: cx(c), cy: cy(r), r: 30, class: 'lip' });
-  if (win) win.cells.forEach(([c, r], k) => {
-    const w = el('circle', { cx: cx(c), cy: cy(r), r: 22, class: 'winring', pathLength: 100 });
-    w.style.animationDelay = (0.62 + k * 0.09) + 's';
-  });
-  if (lastMove && !won.size) el('circle', { cx: cx(lastMove[0]), cy: cy(lastMove[1]), r: 4, class: 'last' });
-  // the drop preview under the pointer: one persistent group, moved or hidden by placeHover() (no board rebuild on hover)
-  hoverEl = el('g', { class: 'disc ghost', style: 'display:none' });
-  hoverDisc = el('circle', { cx: 0, cy: TOP / 2, r: 29 }, hoverEl);
-  hoverRing = el('circle', { cx: 0, cy: TOP / 2, r: 20, class: 'ring' }, hoverEl);
-  placeHover();
-}
-let hoverEl = null, hoverDisc = null, hoverRing = null;
-function placeHover() {
-  if (!hoverEl) return;
-  const show = isHumanTurn() && !asking && hoverCol >= 0 && dropRow(board, hoverCol) >= 0;
-  hoverEl.style.display = show ? '' : 'none';
-  if (!show) return;
-  hoverEl.setAttribute('class', 'disc ghost ' + (turn === 1 ? 'p1' : 'p2'));
-  const x = cx(hoverCol);
-  hoverDisc.setAttribute('cx', x); hoverRing.setAttribute('cx', x);
-}
-function render(landed) {
-  drawBoard(landed);
-  updateBars(); updateStatus(); renderMoves();
-  $('undoBtn').disabled = mode === 'online' || !!(view && view.replay);
-}
-function renderMoves() {
-  const list = view ? view.moves : moves, cur = view ? view.n : moves.length;
-  $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}수`;
-  MoveList.render($('moveList'), list, fmtMove, cur, showAt);
-}
-function seatColors() { const bot = mode === 'local' ? 1 : humanColor; return { bot, top: -bot }; }
-function discCount(c) { let n = 0; for (const v of board) if (v === c) n++; return n; }
-function updateBars() {
-  const { bot, top } = seatColors();
-  const fin = over && !view;
-  for (const [key, c] of [['Top', top], ['Bot', bot]]) {
-    const bar = $('bar' + key);
-    bar.className = 'seat-bar ' + (c === 1 ? 'blk' : 'wht') + (!fin && !view && turn === c ? ' active' : '') + (fin && winner === c ? ' won' : '')
-      + (thinking && turn === c && mode === 'ai' && c !== humanColor && !view ? ' thinking' : '');
-    $('cnt' + key).textContent = discCount(c);   // discs this side has on the board
-    const isAi = mode === 'ai' && c !== humanColor;
-    $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : mode === 'online' && c !== humanColor ? '상대' : '나';
-    const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : colorName(c);
-    let st = '';
-    if (fin) st = winner === c ? '승리' : '';
-    else if (!view && turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
-    if (isAi && aiInfo && !fin && !view) st = st ? st + ' · ' + aiInfo : aiInfo;
-    $('state' + key).textContent = st;
-  }
-}
-function whoseText() {
-  if (mode === 'local') return `${colorName(turn)} 차례`;
-  if (mode === 'online') return turn === humanColor ? '내 차례' : '상대 차례';
-  return turn === humanColor ? '내 차례' : 'AI 차례';
-}
-function updateStatus() {
-  const box = $('status'), t = $('statusText'), b = $('statusBtns');
-  b.textContent = ''; box.classList.toggle('ask', !!asking);
-  document.querySelector('.board-wrap').classList.toggle('over', !!over && !view);
-  if (view) {
-    t.textContent = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.moves.length}`;
-    addBtn(b, view.replay ? '되돌아가기' : '최신으로', exitView, true);
-    return;
-  }
-  if (asking) {
-    t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
-    addBtn(b, '취소', () => { asking = false; render(); });
-    addBtn(b, '새 게임', () => { const f = asking; asking = false; typeof f === 'function' ? f() : newGame(); }, true);
-    return;
-  }
-  if (over) {
-    if (winner === 0) t.textContent = '무승부 · 칸이 모두 찼어요';
-    else {
-      const who = mode === 'local' ? `${colorName(winner)} 승리` : winner === humanColor ? '이겼어요!' : mode === 'online' ? '상대 승리' : 'AI 승리';
-      t.textContent = `${who} · 네 개 연결`;
+  ask(s, level) { const o = LEVELS[level], b = Array.from(s.b), p = sideOf(s.turn); return ai.ask(o.time + (o.exactTime || 0) + 4000, 'search', b, p, o).then(r => bare((r || E.search(b, p, { ...o, time: 400, exact: 0 })).move)); },
+  stop: () => ai.stop(),
+  async judge(s0, k) {
+    let s = s0, only = null; for (let i = 0; i < 43; i++) {
+      if (s.over !== null) return { x: s.over === 2 ? 0 : s.over ? -6 : 6, best: only, sure: true };
+      const p = sideOf(s.turn), r = await eye.ask(5000, 'search', Array.from(s.b), p, look[k]); if (!r || !r.move) return null; only ??= bare(r.move);
+      if (r.forced) { s = next(s, bare(r.move)); continue; }      // one column left: judge what it leads to
+      const won = Math.abs(r.score) > 9e5; return { x: p*(won ? Math.sign(r.score)*5 : r.exact ? 0 : Math.max(-3.2, Math.min(3.2, r.score/SCALE))), best: only, sure: won || !!r.exact };
     }
-    if (mode === 'online' && notice) t.textContent += ' · ' + notice;
-    addBtn(b, mode === 'online' ? '새 게임' : '다시 하기', () => mode === 'online' ? Online.requestRematch() : newGame(), true);
-    return;
-  }
-  if (mode === 'online' && !window.Online?.connected) { t.textContent = window.Online?.status || '방을 만들거나 코드로 참가하세요'; return; }
-  if (notice) { t.textContent = notice; return; }
-  if (hint) { t.textContent = hint; return; }
-  t.textContent = whoseText() + (isHumanTurn() ? ' · 열 누르기' : '');
-}
-function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
-function flash(msg) {
-  hint = msg; updateStatus();
-  clearTimeout(hintTimer); hintTimer = setTimeout(() => { hint = ''; updateStatus(); }, 1500);
-}
+    return null;
+  },
+  scene(s, prev, c, ui) { const q = [ui.color(0), ui.color(1)], hot = ui.better ?? ui.hot ?? -1, r = hot >= 0 ? dropRow(s.b, hot) : -1; return { b: Array.from(s.b, v => v ? q[v > 0 ? 0 : 1] : -1), last: ui.better != null ? -1 : s.last, hot: r >= 0 ? hot : -1, land: r >= 0 ? hot*R + r : -1, line: s.line }; },
+  flat(g) {
+    const O = (k, r, cls) => { const [x, y] = spot(k); return `<circle class="${cls}" cx="${x + 262}" cy="${y + 262}" r="${r}"/>`; }; let o = '<rect class="bed cell" x="4" y="4" width="516" height="516" rx="18"/><rect class="hole" x="13" y="13" width="498" height="62" rx="16"/>';
+    for (let k = 0; k < 42; k++) { o += O(k, 28.5, 'hole'); if (g.b[k] >= 0) o += O(k, 28.5, `pc c${g.b[k]}${g.line && !g.line.includes(k) ? ' dim' : ''}`); if (k === g.last && !g.line) o += O(k, 10, `last c${g.b[k]}`); }
+    if (g.hot >= 0) o += `<circle class="pc ghost c${g.turn}" cx="${(g.hot - 3)*70 + 262}" cy="${FourrowScene.TRAY + 262}" r="28.5"/>` + O(g.land, 21, `rim c${g.turn}`); if (g.line) { const [a, b] = [spot(g.line[0]), spot(g.line[3])]; o += `<path class="row" d="M${a[0] + 262} ${a[1] + 262}L${b[0] + 262} ${b[1] + 262}"/>`; } return o;
+  },
+  say(c, s) { return { at: [[...spot(c*R + Math.max(0, dropRow(s.b, c))), 60]] }; },
+  coords: Array.from({ length: 7 }, (_, i) => `<text x="${(i - 3)*70 + 262}" y="511">${i + 1}</text>`).join(''),
+  picture(s, home, S) { const u = S/7.4, r = +(u*.40).toFixed(2), d = ['', '', '']; for (let k = 0; k < 42; k++) { const x = S/2 + (Math.floor(k/6) - 3)*u, y = S/2 + (2.5 - k % 6)*u, v = s.b[k]; d[v ? (v > 0 ? 0 : 1) ^ home : 2] += `M${(x - r).toFixed(1)} ${y.toFixed(1)}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 -${2*r} 0`; } return { under: `<rect class="sq" width="${S}" height="${S}" rx="7"/><path class="hole" d="${d[2]}"/>`, over: `<g class="pcs"><path class="pc c0" d="${d[0]}"/><path class="pc c1" d="${d[1]}"/></g>` }; },
+  art: FourrowScene, demo: [0,1,3,4,3,3,3,1,1,3,4,1,5,4,4,3,4,5,5,5,1,4,1,2,0,0,2,0,2,2,2,2,0,0,6,6,6,6,6,6,5,5], demoFrom: 0,
 
-// ---------- input ----------
-// the column under the pointer (the whole height of the board counts)
-function colAt(e) {
-  const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
-  const q = pt.matrixTransform(svg.getScreenCTM().inverse());
-  if (q.y < 0 || q.y > 490) return -1;
-  const c = Math.floor(q.x / S);
-  return c >= 0 && c < C ? c : -1;
-}
-svg.addEventListener('pointermove', e => {
-  if (e.pointerType !== 'mouse') return;
-  const c = colAt(e);
-  if (c !== hoverCol) { hoverCol = c; placeHover(); }
+  // the column under the hand shows its disc in the tray and the hole it would fall into; letting go drops it, sliding off takes it back
+  hand(api) {
+    let hot = -1; const col = p => { const c = Math.floor(p.x/70 + 3.5); return c < 0 || c > 6 || Math.abs(p.y) > 270 ? -1 : c; }, aim = p => { const c = col(p), was = hot; hot = may(api.state, c) ? c : -1; return was !== hot; };
+    return { down(p) { if (aim(p) && hot >= 0 && p.touch) api.sound('pick'); }, move: aim, up(p) { const c = col(p); aim(p); if (hot >= 0) { const k = hot; if (api.play(k) || p.touch) hot = -1; } else if (c >= 0) { api.bad(); Stage.say('꽉 찬 줄이에요'); } }, leave() { hot = -1; }, clear() { hot = -1; }, ui: () => ({ hot }) };
+  },
+  sides: sidesOf,
 });
-svg.addEventListener('pointerleave', () => { if (hoverCol !== -1) { hoverCol = -1; placeHover(); } });
-svg.addEventListener('click', e => {
-  if (!isHumanTurn() || asking) return;
-  const c = colAt(e);
-  if (c < 0) return;
-  if (dropRow(board, c) < 0) { flash('그 열은 가득 찼어요'); return; }
-  const m = [c];
-  if (play(m) && mode === 'online') Online.sent(m);
-});
-$('undoBtn').onclick = undo;
-$('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
-// 새 게임 (or a mode change) while a game is in progress asks first; then the action runs (default: back to the settings card)
-function askNew(then) {
-  exitView();
-  const go = then || toSetup;
-  if (hist.length && !over) { asking = go; render(); } else go();
-}
-$('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
-$('startBtn').onclick = startNew;
-function syncControls() {
-  $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
-  $('levelRow').hidden = $('colorRow').hidden = mode !== 'ai';
-  $('startBtn').hidden = mode === 'online';   // online: the lobby is the setup
-  $('undoBtn').disabled = mode === 'online';
-  if (mode === 'online') { $('tabAi').setAttribute('aria-selected', false); $('tabLocal').setAttribute('aria-selected', false); }
-  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
-  for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanColor);
-}
-// a mode change only picks which settings show: the game starts with 시작
-function setMode(m) { if (m === mode) return; const fromOnline = mode === 'online'; if (fromOnline) { humanColor = savedColor; hist = []; } askNew(() => { mode = m; store.set('mode', m); syncControls(); toSetup(); }); }
-$('tabAi').onclick = () => setMode('ai');
-$('tabLocal').onclick = () => setMode('local');
-$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); updateBars(); };
-$('colorSeg').onclick = e => {
-  const v = +e.target.dataset?.v; if (!v || v === humanColor) return;
-  humanColor = v; store.set('color', v); syncControls();
-};
-// arrow keys step through the move list (Home / End jump); ignored while typing in a field
-addEventListener('keydown', e => {
-  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
-  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-  const N = (view ? view.moves : moves).length, cur = view ? view.n : N;
-  const n = e.key === 'ArrowLeft' ? cur - 1 : e.key === 'ArrowRight' ? cur + 1 : e.key === 'Home' ? 0 : N;
-  if (n < 0 || n > N || n === cur || (!view && n === N)) return;
-  e.preventDefault(); showAt(n);
-});
-addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
-
-// ---------- how to play: the shared help panel (help.js) ----------
-(() => {
-  const NC = 7, NR = 6, HC = 32, HG = 6, HS = HC + HG, HO = 10, HT = HO + HS;   // HT: top of the board; row NR is the drop lane above it
-  const Y = 1, K = -1;   // yellow (first player), cyan
-  const cx = c => HO + c * HS + HC / 2, cy = r => HT + (NR - 1 - r) * HS + HC / 2;   // r = 0 is the bottom row
-  const at = (c, r) => `translate(${cx(c)}px,${cy(r)}px)`;
-  const COL0 = [[0, 0, Y], [0, 1, K], [0, 2, Y], [0, 3, K], [0, 4, Y], [0, 5, K]];
-  const M = [[1, 0, Y], [0, 0, K], [2, 0, Y], [0, 1, K], [3, 0, Y], [5, 0, K]];
-  const VB = [[2, 0, Y], [5, 0, K], [2, 1, Y], [5, 1, K], [2, 2, Y], [5, 2, K]];
-  const DB = [[0, 0, Y], [1, 0, K], [1, 1, Y], [2, 0, K], [2, 1, Y], [3, 0, K], [2, 2, Y], [3, 1, K], [3, 2, Y], [5, 0, K]];
-  // Each step: title, text, and frames. A frame: c = caption, b = discs [col, row, side] in the order they were placed
-  // (a new disc drops in from the lane), gh = ghost disc in the lane [col, side], tap = column pressed,
-  // land = dashed landing cell [col, row], no = full column (red cross), win = the four winning cells,
-  // fresh = appears without sliding from the previous frame.
-  const steps = [
-    {t: '차례', x: '노랑이 먼저 두고, 이후 노랑과 청록이 번갈아 한 번씩 둬요. 열을 누르면 돌이 놓여요.',
-     f: [{fresh: 1, c: '노랑(먼저)이 먼저 둬요', b: [], gh: [3, Y]},
-         {c: '열 3을 누르기', b: [], gh: [3, Y], tap: 3},
-         {c: '노랑 돌이 열 3의 맨 아래에 놓여요', b: [[3, 0, Y]]},
-         {c: '이제 청록 차례예요', b: [[3, 0, Y]], gh: [2, K]},
-         {c: '청록 돌이 열 2의 맨 아래에 놓여요', b: [[3, 0, Y], [2, 0, K]]}]},
-    {t: '돌 떨어뜨리기', x: '열의 아무 칸이나 누르면 그 열의 가장 아래 빈칸에 떨어져요. 떨어질 칸은 점선으로 보여요.',
-     f: [{fresh: 1, c: '열 3을 누르면 점선 칸에 떨어져요', b: [[3, 0, Y], [2, 0, K]], tap: 3, land: [3, 1]},
-         {c: '돌이 가장 아래 빈칸에 떨어졌어요', b: [[3, 0, Y], [2, 0, K], [3, 1, Y]]},
-         {c: '다른 열 0을 누르기', b: [[3, 0, Y], [2, 0, K], [3, 1, Y]], tap: 0, land: [0, 0]},
-         {c: '청록 돌이 열 0의 맨 아래에 놓여요', b: [[3, 0, Y], [2, 0, K], [3, 1, Y], [0, 0, K]]}]},
-    {t: '가득 찬 열', x: '한 열의 여섯 칸이 모두 차면 그 열에는 더 둘 수 없어요. 보드가 다 차도록 네 개가 나오지 않으면 무승부예요.',
-     f: [{fresh: 1, c: '열 0이 여섯 칸 모두 찼어요', b: COL0},
-         {c: '가득 찬 열을 누르면 둘 수 없어요 (✕)', b: COL0, tap: 0, no: 0},
-         {c: '다른 열을 고르면 돼요', b: COL0.concat([[1, 0, Y]])}]},
-    {t: '이기는 법', x: '가로·세로·대각선 중 한 줄로 돌 네 개를 먼저 이으면 이겨요. 이긴 네 돌은 하얗게 표시돼요.',
-     f: [{fresh: 1, c: '노랑 차례. 열 4를 누르면 점선 칸에 떨어져요', b: M, tap: 4, land: [4, 0]},
-         {c: '노랑 돌이 열 4에 떨어졌어요', b: M.concat([[4, 0, Y]])},
-         {c: '가로로 네 개 연결! 노랑 승리', b: M.concat([[4, 0, Y]]), win: [[1, 0], [2, 0], [3, 0], [4, 0]]}]},
-    {t: '세로와 대각선', x: '세로로 네 개, 대각선으로 네 개를 이어도 이겨요. 가로와 똑같이 한 줄이면 돼요.',
-     f: [{fresh: 1, c: '열 2에 한 개 더 두면 세로로 네 개', b: VB, tap: 2, land: [2, 3]},
-         {c: '세로로 네 개 연결! 노랑 승리', b: VB.concat([[2, 3, Y]]), win: [[2, 0], [2, 1], [2, 2], [2, 3]]},
-         {c: '대각선도 같아요. 끝 칸(점선)에 두면 네 개', b: DB, tap: 3, land: [3, 3], fresh: 1},
-         {c: '대각선으로 네 개 연결! 노랑 승리', b: DB.concat([[3, 3, Y]]), win: [[0, 0], [1, 1], [2, 2], [3, 3]]}]},
-  ];
-  // draws one frame into the cleared svg; prev is the previous frame of the walkthrough (for the glide)
-  function draw(svg, fr, prev, ns) {
-    const el = (tag, a, parent = svg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
-    const win = fr.win || [];
-    el('rect', { x: HO - 4, y: HT - 4, width: NC * HS - HG + 8, height: NR * HS - HG + 8, rx: 10, class: 'wk-frame' });
-    for (let c = 0; c < NC; c++) for (let r = 0; r < NR; r++) el('circle', { cx: cx(c), cy: cy(r), r: 14, class: 'wk-hole' });
-    if (fr.land) el('circle', { cx: cx(fr.land[0]), cy: cy(fr.land[1]), r: 14, class: 'wk-land' });
-    if (fr.tap != null) { el('circle', { cx: cx(fr.tap), cy: cy(NR), r: 14, class: 'wk-ring' }); el('circle', { cx: cx(fr.tap), cy: cy(NR), r: 4, class: 'wk-tapdot' }); }
-    if (fr.gh) el('circle', { cx: cx(fr.gh[0]), cy: cy(NR), r: 13, class: 'wk-ghost ' + (fr.gh[1] === Y ? 'wk-d1' : 'wk-d2') });
-    if (fr.no != null) { const x = cx(fr.no), y = cy(NR); el('path', { d: `M${x - 7} ${y - 7}L${x + 7} ${y + 7}M${x + 7} ${y - 7}L${x - 7} ${y + 7}`, class: 'wk-no' }); }
-    for (const [c, r, p] of fr.b) {
-      const hit = win.some(([wc, wr]) => wc === c && wr === r);
-      const g = el('g', { class: 'wk-disc' + (win.length && !hit ? ' wk-fade' : ''), style: `transform:${at(c, r)}` });
-      el('circle', { r: 13, class: p === Y ? 'wk-d1' : 'wk-d2' }, g);
-      if (hit) el('circle', { r: 8, class: 'wk-win' }, g);
-    }
-    const last = fr.b[fr.b.length - 1];
-    if (last && !win.length) el('circle', { cx: cx(last[0]), cy: cy(last[1]), r: 4, class: 'wk-dot' });
-    // discs already on the board glide from their old cell, new ones drop in from the lane
-    if (prev && !fr.fresh) {
-      const gs = svg.querySelectorAll('.wk-disc');
-      gs.forEach((g, i) => { const from = i < prev.b.length ? prev.b[i] : [fr.b[i][0], NR]; g.style.transition = 'none'; g.style.transform = at(from[0], from[1]); });
-      svg.getBoundingClientRect();
-      gs.forEach((g, i) => { g.style.transition = ''; g.style.transform = at(fr.b[i][0], fr.b[i][1]); });
-    }
-  }
-  GameHelp.mount({
-    details: document.getElementById('help'),
-    title: '커넥트 4 · 게임 방법',
-    main: '같은 색 돌 네 개를 가로·세로·대각선 중 한 줄로 먼저 이으면 이겨요. 열을 골라 돌을 떨어뜨려요.',
-    controls: [
-      { k: '돌 놓기', v: ': 열의 아무 칸이나 누르면 그 열에 돌이 떨어져요. 떨어질 칸은 열 위쪽에 표시됩니다.' },
-      { k: '무르기 · 새 게임', v: ': 아래 버튼으로 한 수 되돌리거나 새로 시작해요.' },
-    ],
-    extra: document.getElementById('helpExtra'),
-    steps,
-    view: '0 0 280 280',
-    draw,
-  });
-})();
-
-if (mode === 'online') mode = 'ai';
-syncControls();
-renderRecords();
-resetGame();
-openFromHash();
-if (document.body.classList.contains('setup')) render();
-</script>
-<script src="../online.js"></script>
-<script>
-Online.mount({
-  turn: () => (over ? null : turn),
-  id: 'fourrow', colors: [1, -1], colorName, sides: sidesOf,
-  enter(c, lobby) { exitView(); if (mode !== 'online') savedColor = humanColor; mode = 'online'; humanColor = c; syncControls(); if (lobby) toSetup(); else newGame(); },
-  load(ms) { exitView(); loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
-  play: m => { exitView(); return play(m); },
-  moves: () => moves.slice(),
-  notice(t) { notice = t; render(); },
-});
-setInterval(() => { if (mode === 'online' && !view) updateStatus(); }, 1000);
 </script>
 <script src="../inapp.js"></script>
 </body>

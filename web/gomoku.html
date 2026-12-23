@@ -5,116 +5,29 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>오목</title>
 <link rel="manifest" href="../manifest.webmanifest">
-<meta name="theme-color" content="#0b0d12">
+<meta name="theme-color" content="#0d0f12">
 <link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script>{ let t = 'dark'; try { t = localStorage.getItem('qqq-q-theme') || t; } catch {} if (t !== 'auto') document.documentElement.dataset.theme = t; }</script>
 <script src="../i18n.js" data-dict="gomoku"></script>
 <script src="../records.js"></script>
 <script src="../stats.js"></script>
 <script src="../fx.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23d9a85b'/%3E%3Cpath d='M14 8v48M26 8v48M38 8v48M50 8v48M8 14h48M8 26h48M8 38h48M8 50h48' stroke='%239c7234' stroke-width='1.5'/%3E%3Ccircle cx='14' cy='50' r='5.5' fill='%2315171c'/%3E%3Ccircle cx='26' cy='38' r='5.5' fill='%2315171c'/%3E%3Ccircle cx='38' cy='26' r='5.5' fill='%2315171c'/%3E%3Ccircle cx='50' cy='14' r='5.5' fill='%2315171c'/%3E%3Ccircle cx='26' cy='26' r='5.5' fill='%23f7f4ec'/%3E%3Ccircle cx='38' cy='38' r='5.5' fill='%23f7f4ec'/%3E%3C/svg%3E">
-<style>
-/* board-specific only: generic chrome lives in ../common.css */
-.disc { transform-box: fill-box; transform-origin: center; }
-.disc.b { fill: var(--disc-b); } .disc.w { fill: var(--disc-w); }
-.shade { fill: #000; fill-opacity: .22; }
-.ghost { opacity: .45; pointer-events: none; }
-.ghost.b { fill: var(--disc-b); } .ghost.w { fill: var(--disc-w); }
-.last { fill: var(--p2); pointer-events: none; }
-.forbid { fill: none; stroke: var(--p2); stroke-width: 2.6; stroke-linecap: round; pointer-events: none; }
-.winline { stroke: var(--p2); stroke-width: 5; stroke-linecap: round; opacity: .9; pointer-events: none; }
-/* 흑 금수 toggle: game-specific control in the rail */
-.chk { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; font-weight: 600; font-size: 14px; }
-.chk input { width: 20px; height: 20px; margin: 0; accent-color: var(--p1); cursor: pointer; }
-.demos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin: 8px 0 4px; }
-.demo { margin: 0; }
-.demo svg { width: 100%; height: auto; display: block; }
-.demo figcaption { font-size: 13px; color: var(--dim); margin-top: 6px; line-height: 1.4; }
-.demo .shade { fill: #000; fill-opacity: .22; }
-.demo .b { fill: var(--disc-b); } .demo .w { fill: var(--disc-w); }
-.demo .gs { transform-box: fill-box; transform-origin: center; animation-duration: 5s; animation-iteration-count: infinite; }
-.demo .gp1 { animation-name: gp1; } .demo .gp2 { animation-name: gp2; } .demo .gp3 { animation-name: gp3; }
-.demo .gp4 { animation-name: gp4; } .demo .gp5 { animation-name: gp5; }
-@keyframes gp1 { 0%, 2% { opacity: 0; transform: scale(.4); } 6%, 100% { opacity: 1; transform: scale(1); } }
-@keyframes gp2 { 0%, 14% { opacity: 0; transform: scale(.4); } 18%, 100% { opacity: 1; transform: scale(1); } }
-@keyframes gp3 { 0%, 26% { opacity: 0; transform: scale(.4); } 30%, 100% { opacity: 1; transform: scale(1); } }
-@keyframes gp4 { 0%, 38% { opacity: 0; transform: scale(.4); } 42%, 100% { opacity: 1; transform: scale(1); } }
-@keyframes gp5 { 0%, 50% { opacity: 0; transform: scale(.4); } 54%, 100% { opacity: 1; transform: scale(1); } }
-.demo .gw { stroke: var(--p2); stroke-width: 5; stroke-linecap: round; opacity: .9; animation: gWin 5s linear infinite; }
-@keyframes gWin { 0%, 62% { opacity: 0; } 66%, 100% { opacity: .9; } }
-.demo .gg { opacity: 0; animation: gGhost 5s linear infinite; transform-box: fill-box; transform-origin: center; }
-@keyframes gGhost { 0% { opacity: 0; } 4%, 40% { opacity: .45; } 46%, 100% { opacity: 0; } }
-.demo .gx { stroke: var(--p2); stroke-width: 2.6; stroke-linecap: round; fill: none; animation: gX 5s linear infinite; }
-@keyframes gX { 0%, 44% { opacity: 0; } 50%, 100% { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .demo * { animation: none !important; } }
-/* how to play: the walkthrough's stones pop in (help.js panel) */
-#help [data-gh="svg"] .hnew { transform-box: fill-box; transform-origin: center; animation: hPut .3s ease-out; }
-@keyframes hPut { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { #help [data-gh="svg"] .hnew { animation: none; } }
-/* touch: tap targets >= 44px on phones */
-@media (max-width: 600px) {
-  .tabs { min-height: 48px; }
-  .tabs button, .seg button, .btn, .chk { min-height: 46px; }
-  .hbtn, .logo { min-width: 44px; min-height: 46px; }
-}
-</style>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='gmS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='gmB' x1='0' y1='0' x2='.3' y2='1'%3E%3Cstop stop-color='%239cc6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3ClinearGradient id='gmW' x1='0' y1='0' x2='.3' y2='1'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23c3cad6'/%3E%3C/linearGradient%3E%3CradialGradient id='gmb'%3E%3Cstop stop-color='%235b9bff' stop-opacity='.7'/%3E%3Cstop offset='1' stop-color='%235b9bff' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23gmS)'/%3E%3Cpath d='M12 8V56M8 12H56M22 8V56M8 22H56M32 8V56M8 32H56M42 8V56M8 42H56M52 8V56M8 52H56' stroke='%230c0e12' stroke-width='1.6' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='32' r='30' fill='url(%23gmb)'/%3E%3Ccircle cx='22' cy='22.896' r='5.6' fill='%238b93a1'/%3E%3Ccircle cx='22' cy='22' r='5.6' fill='url(%23gmW)'/%3E%3Ccircle cx='42' cy='42.896' r='5.6' fill='%238b93a1'/%3E%3Ccircle cx='42' cy='42' r='5.6' fill='url(%23gmW)'/%3E%3Ccircle cx='12' cy='52.896' r='5.6' fill='%232558bd'/%3E%3Ccircle cx='12' cy='52' r='5.6' fill='url(%23gmB)'/%3E%3Ccircle cx='22' cy='42.896' r='5.6' fill='%232558bd'/%3E%3Ccircle cx='22' cy='42' r='5.6' fill='url(%23gmB)'/%3E%3Ccircle cx='32' cy='32.896' r='5.6' fill='%232558bd'/%3E%3Ccircle cx='32' cy='32' r='5.6' fill='url(%23gmB)'/%3E%3Ccircle cx='42' cy='22.896' r='5.6' fill='%232558bd'/%3E%3Ccircle cx='42' cy='22' r='5.6' fill='url(%23gmB)'/%3E%3Cg class='s1'%3E%3Ccircle cx='52' cy='12.896' r='5.6' fill='%232558bd'/%3E%3Ccircle cx='52' cy='12' r='5.6' fill='url(%23gmB)'/%3E%3C/g%3E%3C/svg%3E">
 </head>
-<body class="setup" data-first="흑|백" style="--vt-icon: icon-gomoku; --vt-title: title-gomoku">
-<div class="app">
-  <header>
-    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#d9a85b"/><path d="M14 8v48M26 8v48M38 8v48M50 8v48M8 14h48M8 26h48M8 38h48M8 50h48" stroke="#9c7234" stroke-width="1.5"/><circle cx="14" cy="50" r="5.5" fill="#15171c"/><circle cx="26" cy="38" r="5.5" fill="#15171c"/><circle cx="38" cy="26" r="5.5" fill="#15171c"/><circle cx="50" cy="14" r="5.5" fill="#15171c"/><circle cx="26" cy="26" r="5.5" fill="#f7f4ec"/><circle cx="38" cy="38" r="5.5" fill="#f7f4ec"/></svg></a>
-    <h1>오목</h1>
-    <div class="tabs" role="tablist">
-      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
-      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
-    </div>
-  </header>
-
-  <div class="game">
-    <div class="seat-bar" id="barTop">
-      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-      <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
-      <div class="count" id="cntTop">0</div>
-    </div>
-    <div class="board-wrap"><svg id="board" viewBox="0 0 480 480" role="img" aria-label="오목 보드"></svg></div>
-    <div class="seat-bar" id="barBot">
-      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-      <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
-      <div class="count" id="cntBot">0</div>
-    </div>
-    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
-  </div>
-
-  <aside class="rail">
-    <section class="panel controls">
-      <div class="row play-only">
-        <button class="btn grow" id="undoBtn">무르기</button>
-        <button class="btn grow" id="newBtn">새 게임</button>
-      </div>
-      <div class="row setup-only" id="levelRow" style="flex-wrap:wrap"><span class="lbl">난이도</span>
-        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
-        <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
-      <div class="row setup-only" id="colorRow"><span class="lbl">내 돌</span>
-        <div class="seg" id="colorSeg"><button data-v="1">흑 (먼저)</button><button data-v="-1">백 (나중)</button></div></div>
-      <div class="row setup-only"><label class="chk"><input type="checkbox" id="restrictChk"> 흑 금수 (3-3, 4-4, 장목)</label></div>
-      <p class="setup-note setup-only" id="setupNote" hidden></p>
-      <button class="btn primary big setup-only" id="startBtn">시작</button>
-    </section>
-    <div id="onlineSlot"></div>
-    <section class="panel moves" aria-label="수 기록">
-      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
-      <ol class="moves-list" id="moveList"></ol>
-    </section>
-    <section class="panel records" aria-label="이 게임의 기록">
-      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
-      <div id="recList"></div>
-    </section>
-    <details class="panel help" id="help"><summary>도움말</summary></details>
-  </aside>
-</div>
-
-<script src="../help.js"></script>
+<body class="setup pale" style="--vt-title: title-gomoku">
+<script src="../odds.js"></script>
+<script src="../stage.js"></script>
+<script>Stage.page({ title: '오목', label: '오목 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="gmS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="gmB" x1="0" y1="0" x2=".3" y2="1"><stop stop-color="#9cc6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient><linearGradient id="gmW" x1="0" y1="0" x2=".3" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#c3cad6"/></linearGradient><radialGradient id="gmb"><stop stop-color="#5b9bff" stop-opacity=".7"/><stop offset="1" stop-color="#5b9bff" stop-opacity="0"/></radialGradient></defs><rect width="64" height="64" rx="16" fill="url(#gmS)"/><path d="M12 8V56M8 12H56M22 8V56M8 22H56M32 8V56M8 32H56M42 8V56M8 42H56M52 8V56M8 52H56" stroke="#0c0e12" stroke-width="1.6" stroke-linecap="round"/><circle cx="32" cy="32" r="30" fill="url(#gmb)"/><circle cx="22" cy="22.896" r="5.6" fill="#8b93a1"/><circle cx="22" cy="22" r="5.6" fill="url(#gmW)"/><circle cx="42" cy="42.896" r="5.6" fill="#8b93a1"/><circle cx="42" cy="42" r="5.6" fill="url(#gmW)"/><circle cx="12" cy="52.896" r="5.6" fill="#2558bd"/><circle cx="12" cy="52" r="5.6" fill="url(#gmB)"/><circle cx="22" cy="42.896" r="5.6" fill="#2558bd"/><circle cx="22" cy="42" r="5.6" fill="url(#gmB)"/><circle cx="32" cy="32.896" r="5.6" fill="#2558bd"/><circle cx="32" cy="32" r="5.6" fill="url(#gmB)"/><circle cx="42" cy="22.896" r="5.6" fill="#2558bd"/><circle cx="42" cy="22" r="5.6" fill="url(#gmB)"/><g class="s1"><circle cx="52" cy="12.896" r="5.6" fill="#2558bd"/><circle cx="52" cy="12" r="5.6" fill="url(#gmB)"/></g></svg>' });</script>
+<script src="../ai-kit.js"></script>
+<script src="../stage-scene.js"></script>
+<script src="../stones-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
 <script>
 // ---------- engine (also runs inside the worker) ----------
 /* BEGIN ENGINE */
@@ -454,11 +367,8 @@ const LEVELS = {
   normal: { time: 900,  maxDepth: 4 },
   hard:   { time: 2500, maxDepth: 8, vcf: 14 },
 };
-const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
 const N = 15, NN = 225, P = 16, S = 32, R = 13.5;
 const COLS = 'abcdefghijklmno';
-const $ = id => document.getElementById(id);
-const store = { get(k, d) { try { return localStorage.getItem('gmk-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('gmk-' + k, v); } catch {} } };
 // Online fair play: replay a full move list from the empty board with the engine's own rules (online games always use restrict = true).
 // Returns the colour (1 black / -1 white) of each move, or null if any move is illegal or comes after the game ended. Uses only locals.
 function sidesOf(list) {
@@ -475,532 +385,56 @@ function sidesOf(list) {
 }
 /* END ENGINE */
 
-let mode = store.get('mode', 'ai');
-let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
-let humanColor = +store.get('color', '1') === -1 ? -1 : 1;
-let restrict = store.get('restrict', '1') !== '0';
-let board = E.newBoard(), turn = 1, hist = [], over = false, winner = null, winLine = null, lastMove = -1, ghost = -1, aiInfo = '', asking = false, notice = '';
-let moves = [];   // every move from the start (online sync replays these)
-let savedColor = humanColor, savedRestrict = restrict;
-let started = false, gameStart = 0;   // gameStart: for the saved duration
-let view = null;      // history view: { moves, n, replay } while a past position is shown (move list tap, arrow keys, saved record)
-let liveSnap = null;  // the live game, parked while a history view is open
-let loading = false;  // true while an online sync replays moves: a re-sync must not save the game again
+// ---------- the page ----------
+// a position: b[cell] = 1 for seat 0 (blue, moves first), -1 for seat 1; free: no forbidden points for the first player
+const B = StonesScene.board(15), ai = Stage.worker(ENGINE), eye = Stage.worker(ENGINE), sideOf = seat => seat ? -1 : 1;
+const setting = { get rule() { try { return localStorage.getItem('gmk-restrict') !== '0'; } catch { return true; } }, set rule(v) { try { localStorage.setItem('gmk-restrict', v ? '1' : '0'); } catch { } } };
+Stage.field('규칙', [['1', '금수 있음'], ['0', '금수 없음']], () => setting.rule ? '1' : '0', v => { setting.rule = v === '1'; });
+const may = (s, k) => s.over === null && Number.isInteger(k) && k >= 0 && k < NN && !s.b[k] && E.legal(s.b, k, sideOf(s.turn), !s.free);
+function next(s, k) {
+  if (!may(s, k)) return null; const b = Int8Array.from(s.b), p = sideOf(s.turn); b[k] = p; const q = { b, turn: 1 - s.turn, over: null, free: s.free, last: k, line: null, reason: '' };
+  if (E.wins(b, k, p, !s.free)) { q.over = s.turn; q.line = E.winLine(b, k, p, !s.free); q.reason = 'five'; } else if (!b.includes(0) || !E.anyLegal(b, -p, !s.free)) { q.over = 2; q.reason = b.includes(0) ? 'no-moves' : 'full'; }
+  return q;
+}
+// the points the first player may not play now (3-3, 4-4, six in a row)
+const banned = s => s.bans ||= s.free || s.turn || s.over !== null ? [] : Array.from(s.b.keys()).filter(k => !s.b[k] && !E.legal(s.b, k, 1, true));
+const SCALE = 900, look = [null, { time: 110, maxDepth: 4, vcf: 8 }, { time: 380, maxDepth: 6, vcf: 12 }];
 
-// AI worker: built from the engine source so the page never blocks
-let worker = null, reqId = 0, aiTimer = 0, thinking = false;
-function makeWorker() {
-  try {
-    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;const r=E.search(d.board,d.p,d.opt);r.id=d.id;postMessage(r);};';
-    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-    w.onmessage = e => onAiReply(e.data);
-    w.onerror = () => { worker = null; };
-    return w;
-  } catch { return null; }
-}
-worker = makeWorker();
+Stage.mount({
+  id: 'gomoku', title: '오목', second: '회색', colors: [1, -1], store: 'gmk-', turns: false, place: true, calm: 700, settle: 1700, pace: 620, knock: 'put', reason: 'five',
+  foes: {
+    easy: { power: 1, color: '#7fb48a', sign: '<circle cx="12" cy="12" r="6.500"/>', good: '바로 앞의 위험은 막아요. 처음 상대로 좋아요', bad: '앞을 읽지 않아요. 두 곳을 한꺼번에 노리면 이겨요' },
+    normal: { power: 3, color: '#5b9bff', sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '네 수 앞을 보고 막을 곳을 잘 찾아요', bad: '길게 이어지는 공격은 끝까지 못 봐요' },
+    hard: { power: 4, color: '#a78bfa', sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '4를 계속 두어 이기는 길을 열 수 넘게 읽어요', bad: '4 없이 천천히 조여 오는 공격은 놓칠 때가 있어요' },
+  },
+  start: o => ({ b: E.newBoard(), turn: o && o.first ? 1 : 0, over: null, free: o ? !!o.free : !window.Online?.connected && !setting.rule, last: -1, line: null, reason: '' }), next,
+  any: s => { const can = []; for (let k = 0; k < NN; k++) if (may(s, k)) can.push(k); return can[Math.floor(Math.random()*can.length)]; }, key: s => s.turn + (s.free ? 'f' : '') + s.b.join(''), text: k => B.name(k),
+  tally: (s, seat) => { const n = E.count(s.b, sideOf(seat)); return { n, title: `돌 ${n}개` }; },
+  why: s => s.reason === 'no-moves' ? '둘 곳이 없어요' : s.over === 2 ? '빈칸이 없어요' : '',
+  // older records do not say which rule they were played by, nor who began: the reading that fits the whole game
+  from(r) { const fit = o => { let s = this.start(o); for (const k of r.moves || []) { const q = next(s, k); if (!q) return -1; s = q; } return r.result === 'draw' ? +(s.over === 2) : r.mode !== 'local' ? 1 : +(s.over === (r.result === 'p1' ? 0 : 1)); }; const all = [{ first: 0, free: false }, { first: 0, free: true }, { first: 1, free: false }, { first: 1, free: true }]; return all.sort((a, b) => fit(b) - fit(a))[0]; },
 
-function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
-function requestAi() {
-  if (!started || over || mode !== 'ai' || turn === humanColor || view) return;   // no AI move during the setup card or a history view
-  const id = ++reqId, opt = { ...LEVELS[level], restrict }, p = turn, arr = Array.from(board);
-  thinking = true; updateBars();
-  const t0 = Date.now();
-  const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, 550 - (Date.now() - t0))); };
-  onAiReply = deliver;
-  if (worker) {
-    worker.postMessage({ id, board: arr, p, opt });
-    // a stuck or killed worker must not freeze the game: replace it and answer locally
-    aiTimer = setTimeout(() => {
-      if (id !== reqId) return;
-      try { worker.terminate(); } catch {}
-      worker = makeWorker();
-      const r = E.search(arr, p, { ...opt, time: 400 }); r.id = id; deliver(r);
-    }, opt.time + 4000);
-  } else {
-    setTimeout(() => { const r = E.search(arr, p, opt); r.id = id; deliver(r); }, 30);
-  }
-}
-let onAiReply = () => {};
-function fallbackMove() { for (let i = 0; i < NN; i++) if (E.legal(board, i, turn, restrict)) return i; return -1; }
-function applyAi(r) {
-  clearTimeout(aiTimer); thinking = false;
-  aiInfo = r.depth ? `${r.depth}수 앞까지 읽음` : '';
-  // a reply that arrives while a history view or the new-game prompt is open is dropped:
-  // exitView() and the prompt's 취소 both ask the AI again
-  if (view || asking) { render(); return; }
-  if (!(r.move >= 0 && play(r.move))) { const m = fallbackMove(); if (m >= 0) play(m); else render(); }
-}
-
-// ---------- rules flow ----------
-function resetGame() {
-  moves = []; board = E.newBoard(); turn = mode === 'local' && window.Fx?.firstPick() ? -1 : 1; hist = []; over = false; winner = null; winLine = null;
-  lastMove = -1; ghost = -1; aiInfo = ''; asking = false; notice = '';
-}
-function newGame() {
-  view = null; liveSnap = null; started = true; gameStart = Date.now();
-  cancelAi(); resetGame(); document.body.classList.remove('setup');
-  render();
-  if (mode === 'ai' && turn !== humanColor) setTimeout(requestAi, 350);
-}
-// settings card: no game runs (no AI move, no timer) until 시작
-function toSetup() {
-  cancelAi(); view = null; liveSnap = null; started = false; notice = ''; setSetupNote('');
-  resetGame();
-  Setup.enter(render);   // the board is redrawn inside the transition, so the old screen is captured first
-}
-function startNew() { setSetupNote(''); Setup.leave(newGame); }
-function setSetupNote(t) { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
-function play(i) {
-  if (!started || over || asking || view) return false;
-  if (!E.legal(board, i, turn, restrict)) return false;
-  hist.push({ board: board.slice(), turn, lastMove }); moves.push(i); notice = '';
-  const p = turn;
-  board[i] = p; lastMove = i; ghost = -1;
-  if (E.wins(board, i, p, restrict)) { over = true; winner = p; winLine = E.winLine(board, i, p, restrict); }
-  else if (!board.includes(0)) { over = true; winner = 0; }
-  else {
-    turn = -p;
-    if (!E.anyLegal(board, turn, restrict)) { over = true; winner = 0; }
-  }
-  if (over && !loading) saveRecord();
-  render({ i });
-  if (!over && mode === 'ai' && turn !== humanColor) setTimeout(requestAi, 0);
-  return true;
-}
-function undo() {
-  if (view) { if (view.replay) return; exitView(); }
-  if (!hist.length) return;
-  cancelAi(); asking = false; ghost = -1;
-  let h = hist.pop();
-  if (mode === 'ai') while (h.turn !== humanColor && hist.length) h = hist.pop();
-  if (mode === 'ai' && h.turn !== humanColor) { newGame(); return; }
-  moves.length = hist.length;
-  board = h.board; turn = h.turn; lastMove = h.lastMove; over = false; winner = null; winLine = null; aiInfo = '';
-  render();
-  if (mode === 'ai' && turn !== humanColor) setTimeout(requestAi, 350);
-}
-const colorName = c => c === 1 ? '흑' : '백';
-const isHumanTurn = () => started && !over && !view && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
-
-// ---------- play records ----------
-function saveRecord() {
-  const local = mode === 'local';
-  const result = winner === 0 ? 'draw' : local ? (winner === 1 ? 'p1' : 'p2') : (winner === humanColor ? 'win' : 'loss');
-  const rec = Records.save({
-    game: 'gomoku', mode, level: mode === 'ai' ? level : null, you: local ? null : humanColor,
-    result, reason: winner ? 'five' : board.includes(0) ? 'no-moves' : 'full',
-    moveCount: moves.length, moves: moves.slice(),
-    durationSec: Math.round((Date.now() - gameStart) / 1000),
-  });
-  if (mode === 'ai') { Stats.record('gomoku', level, winner === 0 ? 'draw' : winner === humanColor ? 'win' : 'loss'); $('levelStat').textContent = Stats.levelLine('gomoku', level); }
-  if (rec) renderRecords();
-}
-function renderRecords() {
-  const recs = Records.list('gomoku');
-  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
-  RecordList.render($('recList'), recs, {
-    href: r => `./#replay=${r.id}`,
-    onDelete: r => { Records.remove('gomoku', r.id); renderRecords(); },
-    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
-  });
-}
-
-// ---------- history view: move list taps, arrow keys, saved records ----------
-// Positions are rebuilt from the move list (stones only, no state stored per move).
-function stateAfter(list, n) {
-  const b = E.newBoard(); let t = 1, last = -1;
-  for (let i = 0; i < n; i++) { b[list[i]] = t; last = list[i]; t = -t; }
-  return { board: b, turn: t, last };
-}
-const sqName = i => COLS[i % N] + (N - ((i / N) | 0));   // a1 = bottom-left, h8 = centre
-function moveEntries(list) {   // { t: 'h8', side: 'b' | 'w' } per move; gomoku has no passes, so colour alternates
-  return list.map((s, i) => ({ t: sqName(s), side: i % 2 ? 'w' : 'b' }));
-}
-function snap() {
-  return started ? { board: board.slice(), turn, hist: hist.slice(), over, winner, winLine, lastMove, ghost, aiInfo, asking, notice, moves: moves.slice() } : null;
-}
-// show the position after n moves of the viewed list; n = last move while live shows the live game
-function showAt(n) {
-  if (!view) {
-    if (n >= moves.length) return;
-    liveSnap = snap();
-    view = { moves: moves.slice(), replay: null, n: moves.length };
-  }
-  n = Math.max(0, Math.min(n, view.moves.length));
-  if (!view.replay && n === view.moves.length) return exitView();
-  view.n = n;
-  const st = stateAfter(view.moves, n);
-  board = st.board; turn = st.turn; lastMove = st.last;
-  ghost = -1; over = false; winner = null; winLine = null;
-  render();
-}
-function openReplay(rec) {
-  document.body.classList.remove('setup');   // a saved record skips the settings card
-  if (!view) liveSnap = snap();
-  view = { replay: rec, moves: rec.moves.slice(), n: rec.moves.length };
-  notice = '';
-  showAt(view.n);
-}
-// leave a history view: a parked live game comes back as it was; a replay with no live game starts a new one
-function exitView() {
-  if (!view) return;
-  const was = view, s = liveSnap;
-  view = null; liveSnap = null;
-  if (was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
-  if (!s) return toSetup();
-  ({ board, turn, hist, over, winner, winLine, lastMove, ghost, aiInfo, asking, notice } = s);
-  moves = s.moves;
-  render();
-  if (mode === 'ai' && !over && turn !== humanColor) requestAi();
-}
-// #replay=<id> opens a saved record read-only; returns false when the hash is not a replay link
-function openFromHash() {
-  const m = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash);
-  if (!m) return false;
-  const rec = Records.find('gomoku', m[1]);
-  if (rec && Array.isArray(rec.moves)) { openReplay(rec); return true; }
-  const msg = '저장된 기록을 찾을 수 없어요';
-  if (started) { notice = msg; render(); } else setSetupNote(msg);
-  return true;
-}
-
-// ---------- rendering ----------
-const NS = 'http://www.w3.org/2000/svg';
-const svg = $('board');
-let layer = svg;   // where el() appends: a DocumentFragment while render() builds the board, the svg otherwise
-function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || layer).appendChild(e); return e; }
-const xy = i => [P + (i % N) * S, P + ((i / N) | 0) * S];
-
-function drawBoard() {
-  el('rect', { x: 0, y: 0, width: 480, height: 480, rx: 14, fill: 'var(--wood)' });
-  const end = P + (N - 1) * S;
-  let d = ''; for (let k = 0; k < N; k++) { const v = P + k * S; d += `M${v} ${P}V${end}M${P} ${v}H${end}`; }
-  el('path', { d, stroke: 'var(--wood-line)', 'stroke-width': 1.2, fill: 'none' });
-  for (const [c, r] of [[3, 3], [3, 11], [11, 3], [11, 11], [7, 7]]) el('circle', { cx: P + c * S, cy: P + r * S, r: 3.5, fill: 'var(--wood-line)' });
-}
-// renju forbidden cells of the side to move (black only). Cached per position: the key is the board itself,
-// so play, undo, new game, history view and the renju option all refresh it, and taps that only move the preview do not
-let forbidKey = '', forbidCells = [];
-function forbiddenCells() {
-  const key = (restrict ? 'r' : 'f') + board.join('');
-  if (key !== forbidKey) {
-    forbidKey = key; forbidCells = [];
-    for (let i = 0; i < NN; i++) if (!board[i] && !E.legal(board, i, 1, restrict)) forbidCells.push(i);
-  }
-  return forbidCells;
-}
-// the preview stone: one persistent element, moved, recoloured or hidden in place (no board rebuild on a preview tap)
-let ghostEl = null;
-function placeGhost() {
-  if (!ghostEl) return;
-  const show = ghost >= 0 && !over && !asking && !view;
-  ghostEl.style.display = show ? '' : 'none';
-  if (!show) return;
-  const [x, y] = xy(ghost);
-  ghostEl.setAttribute('cx', x); ghostEl.setAttribute('cy', y);
-  ghostEl.setAttribute('class', 'ghost ' + (turn === 1 ? 'b' : 'w'));
-}
-function render(anim) {
-  // build the whole board off-DOM, then attach it once
-  svg.textContent = '';
-  const frag = document.createDocumentFragment();
-  layer = frag;
-  drawBoard();
-  for (let i = 0; i < NN; i++) {
-    const v = board[i]; if (!v) continue;
-    const [x, y] = xy(i);
-    el('circle', { cx: x, cy: y + 1.5, r: R, class: 'shade' });
-    el('circle', { cx: x, cy: y, r: R, class: 'disc ' + (v === 1 ? 'b' : 'w') + (anim && anim.i === i ? ' put' : '') });
-  }
-  if (lastMove >= 0) { const [x, y] = xy(lastMove); el('circle', { cx: x, cy: y, r: 4, class: 'last' }); }
-  ghostEl = el('circle', { cx: 0, cy: 0, r: R, class: 'ghost b' });
-  if (over && !view && winLine) {
-    const a = xy(winLine[0]), z = xy(winLine[winLine.length - 1]);
-    el('line', { x1: a[0], y1: a[1], x2: z[0], y2: z[1], class: 'winline' });
-  }
-  if (isHumanTurn() && !asking && restrict && turn === 1) {
-    for (const i of forbiddenCells()) {
-      const [x, y] = xy(i), d = 6;
-      el('path', { d: `M${x - d} ${y - d}L${x + d} ${y + d}M${x + d} ${y - d}L${x - d} ${y + d}`, class: 'forbid' });
+  ask(s, level) { const o = { ...LEVELS[level], restrict: !s.free }, b = Array.from(s.b), p = sideOf(s.turn); return ai.ask(o.time + 4000, 'search', b, p, o).then(r => (r || E.search(b, p, { ...o, time: 400 })).move); },
+  stop: () => ai.stop(),
+  async judge(s0, k) {
+    let s = s0, only = null; for (let i = 0; i < 6; i++) {      // a forced answer gets no score from the search: judge what it leads to
+      if (s.over !== null) return { x: s.over === 2 ? 0 : s.over ? -6 : 6, best: only, sure: true };
+      const p = sideOf(s.turn), r = await eye.ask(4000, 'search', Array.from(s.b), p, { ...look[k], restrict: !s.free }); if (!r || !(r.move >= 0)) return null; only ??= r.move;
+      if (['five', 'open4', 'vcf'].includes(r.why)) return { x: p*5, best: only, sure: r.why === 'five' };
+      if (r.score !== undefined) return { x: p*(Math.abs(r.score) > 1e8 ? Math.sign(r.score)*4.5 : Math.max(-3.2, Math.min(3.2, r.score/SCALE))), best: only };
+      s = next(s, r.move); if (!s) return null;
     }
-  }
-  layer = svg;
-  svg.appendChild(frag);
-  placeGhost();
-  updateBars(); updateStatus(); renderMoves();
-  $('undoBtn').disabled = mode === 'online' || !!(view && view.replay);
-}
-function renderMoves() {
-  const list = view ? view.moves : moves, cur = view ? view.n : moves.length;
-  $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}수`;
-  MoveList.render($('moveList'), moveEntries(list), e => e, cur, showAt);
-}
-function seatColors() { const bot = mode === 'local' ? 1 : humanColor; return { bot, top: -bot }; }
-function updateBars() {
-  const { bot, top } = seatColors();
-  const nb = E.count(board, 1), nw = E.count(board, -1);
-  const fin = over && !view;   // while reviewing, the bars show the reviewed position, not the result
-  for (const [key, c] of [['Top', top], ['Bot', bot]]) {
-    const bar = $('bar' + key);
-    bar.className = 'seat-bar ' + (c === 1 ? 'blk' : 'wht') + (!fin && turn === c ? ' active' : '') + (fin && winner === c ? ' won' : '')
-      + (thinking && turn === c && mode === 'ai' && c !== humanColor && !view ? ' thinking' : '');
-    $('cnt' + key).textContent = c === 1 ? nb : nw;
-    const isAi = mode === 'ai' && c !== humanColor;
-    $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : mode === 'online' && c !== humanColor ? '상대' : '나';
-    const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : colorName(c);
-    let st = '';
-    if (fin) st = winner === c ? '승리' : winner === 0 ? '무승부' : '';
-    else if (!view && turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
-    if (isAi && aiInfo && !fin && !view) st = st ? st + ' · ' + aiInfo : aiInfo;
-    $('state' + key).textContent = st;
-  }
-}
-function updateStatus() {
-  const box = $('status'), t = $('statusText'), b = $('statusBtns');
-  b.textContent = ''; box.classList.toggle('ask', !!asking);
-  if (view) {
-    t.textContent = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.moves.length}`;
-    addBtn(b, view.replay ? '되돌아가기' : '최신으로', exitView, true);
-    return;
-  }
-  if (asking) {
-    t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
-    addBtn(b, '취소', () => { asking = false; render(); if (mode === 'ai' && !over && turn !== humanColor) requestAi(); });
-    addBtn(b, '새 게임', () => { const f = asking; asking = false; f(); }, true);
-    return;
-  }
-  if (over) {
-    t.textContent = winner === 0 ? '무승부 · 바둑판이 가득 찼어요'
-      : mode === 'ai' ? (winner === humanColor ? '이겼어요! 오목 완성' : 'AI 승리 · 오목 완성')
-      : `${colorName(winner)} 승리 · 오목 완성`;
-    if (mode === 'online' && notice) t.textContent += ' · ' + notice;  // rematch asks stay visible after the game
-    addBtn(b, mode === 'online' ? '새 게임' : '다시 하기', () => mode === 'online' ? Online.requestRematch() : newGame(), true);
-    return;
-  }
-  if (mode === 'online' && !window.Online?.connected) { t.textContent = window.Online?.status || '방을 만들거나 코드로 참가하세요'; return; }
-  const whose = mode === 'online' ? (turn === humanColor ? '내 차례' : '상대 차례') : mode === 'ai' ? (turn === humanColor ? '내 차례' : 'AI 차례') : `${colorName(turn)} 차례`;
-  if (ghost >= 0) {
-    t.textContent = notice || whose;
-    // the button reads the live preview cell: a preview tap moves the ghost without rebuilding this row
-    addBtn(b, '착수', () => { const g = ghost; if (g >= 0 && play(g) && mode === 'online') Online.sent(g); }, true);
-  } else if (notice) {
-    t.textContent = notice;
-  } else {
-    t.textContent = whose + (isHumanTurn() && turn === 1 && restrict ? ' · ✕ 자리는 금수' : '');
-  }
-}
-function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
-
-// ---------- input: first tap = ghost stone, same point again = place ----------
-svg.addEventListener('click', e => {
-  if (!isHumanTurn() || asking) return;
-  const r = svg.getBoundingClientRect();
-  const x = (e.clientX - r.left) / r.width * 480, y = (e.clientY - r.top) / r.height * 480;
-  const c = Math.round((x - P) / S), rr = Math.round((y - P) / S);
-  if (c < 0 || c >= N || rr < 0 || rr >= N) return;
-  const i = rr * N + c;
-  if (ghost === i) { if (play(i) && mode === 'online') Online.sent(i); return; }
-  if (board[i] || !E.legal(board, i, turn, restrict)) return;   // occupied or forbidden: nothing happens
-  const had = ghost >= 0;
-  ghost = i; placeGhost();
-  if (!had) updateStatus();   // only the 착수 button appears with the first preview; moving it changes no status DOM
+    return { x: 0, best: only };
+  },
+  scene(s, prev, k, ui) {
+    const c = [ui.color(0), ui.color(1)], hot = ui.better ?? ui.hot ?? -1, b = Array.from(s.b, v => v ? c[v > 0 ? 0 : 1] : -1);
+    return { size: 15, b, last: ui.better != null ? [] : s.last >= 0 ? [s.last] : [], hot, cross: ui.cross, ban: ui.can ? banned(s) : [], line: s.line };
+  },
+  flat: B.flat, say: B.say, coords: B.coords, picture: (s, home, S) => B.picture(Array.from(s.b, v => v ? (v > 0 ? 0 : 1) ^ home : -1), S),
+  art: StonesScene, demo: [141,112,144,129,114,157,143,142,127,172,113,155,159,111,158,128,116,130,175,191,131,187,202,115,146,101,85,99,145,147,117,103,173], demoFrom: 0,
+  hand: api => B.hand(api, { can: may, look: s => ({ b: Array.from(s.b, v => v ? (v > 0 ? 0 : 1) ^ (Stage.now.home) : -1), turn: s.turn ^ Stage.now.home }), why: (s, k) => s.b[k] ? '' : '금수예요. 다른 곳에 두세요' }),
+  sides: sidesOf,
 });
-$('undoBtn').onclick = undo;
-$('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
-// 새 게임 (or a mode change) while a game is in progress asks first; then the action runs (default: back to the settings card)
-function askNew(then) {
-  exitView();
-  const go = then || toSetup;
-  if (hist.length && !over) { asking = go; render(); } else go();
-}
-$('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
-$('startBtn').onclick = startNew;
-function syncControls() {
-  $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
-  $('levelRow').hidden = $('colorRow').hidden = mode !== 'ai';
-  $('startBtn').hidden = mode === 'online';   // online: the lobby is the setup
-  $('undoBtn').disabled = mode === 'online';
-  if (mode === 'online') { $('tabAi').setAttribute('aria-selected', false); $('tabLocal').setAttribute('aria-selected', false); }
-  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
-  $('levelStat').textContent = Stats.levelLine('gomoku', level);
-  for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanColor);
-  $('restrictChk').checked = restrict;
-  $('restrictChk').disabled = mode === 'online';
-}
-// a mode change only picks which settings show: the game starts with 시작
-function setMode(m) { if (m === mode) return; const fromOnline = mode === 'online'; if (fromOnline) { humanColor = savedColor; restrict = savedRestrict; hist = []; } askNew(() => { mode = m; store.set('mode', m); syncControls(); toSetup(); }); }
-$('tabAi').onclick = () => setMode('ai');
-$('tabLocal').onclick = () => setMode('local');
-$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); updateBars(); };
-$('colorSeg').onclick = e => {
-  const v = +e.target.dataset?.v; if (!v || v === humanColor) return;
-  humanColor = v; store.set('color', v); syncControls();
-};
-$('restrictChk').onchange = e => {
-  restrict = e.target.checked; store.set('restrict', restrict ? '1' : '0');
-  if (ghost >= 0 && !E.legal(board, ghost, turn, restrict)) ghost = -1;
-  if (mode === 'ai' && thinking) { cancelAi(); requestAi(); }   // the AI's pending move may now be illegal
-  syncControls(); render();
-};
-// arrow keys step through the move list (Home / End jump); ignored while typing in a field
-addEventListener('keydown', e => {
-  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
-  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-  const total = (view ? view.moves : moves).length, cur = view ? view.n : total;
-  const n = e.key === 'ArrowLeft' ? cur - 1 : e.key === 'ArrowRight' ? cur + 1 : e.key === 'Home' ? 0 : total;
-  if (n < 0 || n > total || n === cur || (!view && n === total)) return;
-  e.preventDefault(); showAt(n);
-});
-addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
-
-if (mode === 'online') mode = 'ai';
-syncControls();
-renderRecords();
-resetGame();   // the page opens on the settings card; a replay link skips it inside openFromHash
-openFromHash();
-if (document.body.classList.contains('setup')) render();   // show the starting position behind the settings card
-
-// ---------- how to play: the shared help panel (help.js) ----------
-(() => {
-  const SZ = 7, CELL = 36, OFF = 22, RAD = 15, EDGE = OFF + (SZ - 1) * CELL;
-  const NS = 'http://www.w3.org/2000/svg';
-  const pos = (r, c) => [OFF + c * CELL, OFF + r * CELL];
-  const steps = [
-    {t: '목표', x: '가로·세로·대각선 중 한 줄에 돌을 정확히 다섯 개 먼저 이으면 이겨요. 바둑판이 다 차면 무승부예요.',
-     f: [
-       {c: '흑이 가운데 줄에 첫 수를 둬요', m: [3, 1]},
-       {c: '백이 번갈아 한 칸 둬요', m: [5, 1]},
-       {c: '흑 두 개가 이어져요', m: [3, 2]},
-       {c: '백은 아직 막지 않아요', m: [5, 5]},
-       {c: '흑 세 개가 이어져요', m: [3, 3]},
-       {c: '백이 다른 곳에 둬요', m: [0, 6]},
-       {c: '흑 네 개, 양 끝이 비었어요', m: [3, 4]},
-       {c: '백이 한쪽 끝을 막아요', m: [3, 5]},
-       {c: '남은 끝에 두면 정확히 다섯 개, 흑 승리', m: [3, 0], win: 1}]},
-    {t: '차례', x: '흑이 먼저 두고 백과 번갈아 한 칸씩 둬요. 둔 돌은 옮기거나 치울 수 없어요.',
-     f: [
-       {c: '흑이 먼저 가운데에 둬요', m: [3, 3]},
-       {c: '이제 백 차례예요', m: [2, 2]},
-       {c: '다시 흑 차례예요', m: [3, 2]},
-       {c: '백이 번갈아 둬요', m: [2, 4]},
-       {c: '둔 돌 자리에는 둘 수 없어요', x: [[3, 3]]}]},
-    {t: '두는 법', x: '칸을 한 번 누르면 반투명 미리보기 돌이 나와요. 같은 칸을 다시 누르거나 착수를 누르면 놓여요.',
-     f: [
-       {c: '흑이 한 수 둬요', m: [3, 3]},
-       {c: '빈칸을 한 번 누르면 미리보기 돌이 나와요', g: [2, 2], tap: [2, 2]},
-       {c: '다른 칸을 누르면 미리보기가 그쪽으로 옮겨가요', g: [2, 3], tap: [2, 3]},
-       {c: '같은 칸을 다시 누르거나 착수를 누르면 둬요', g: [2, 3], tap: [2, 3]},
-       {c: '백 돌이 놓이고 흑 차례로 넘어가요', m: [2, 3]}]},
-    {t: '무르기', x: '무르기를 누르면 마지막 수가 지워져요. AI 대전에서는 AI 수와 내 수를 함께 되돌려요.',
-     f: [
-       {c: '흑이 둬요', m: [3, 3]},
-       {c: '백이 둬요', m: [2, 2]},
-       {c: '흑이 한 수 더 둬요', m: [4, 4]},
-       {c: '무르기: 마지막 수가 지워져요', u: 1},
-       {c: '흑 차례로 돌아와 다른 곳에 둘 수 있어요', g: [4, 5], tap: [4, 5]}]},
-    {t: '흑 금수 3-3', x: '흑은 한 수로 열린 삼(양 끝이 빈 세 개) 두 개를 동시에 만드는 자리에 둘 수 없어요. 사(네 개) 두 개도 마찬가지예요 (4-4).',
-     f: [
-       {c: '흑 돌이 이렇게 놓여 있어요', set: [[3, 1, 1], [3, 2, 1], [1, 3, 1], [2, 3, 1]]},
-       {c: '여기를 누르면 미리보기가 나오지 않아요', x: [[3, 3]], tap: [3, 3]},
-       {c: '가로·세로 열린 삼이 동시에 생겨 금수예요 (✕)', x: [[3, 3]]},
-       {c: '다른 자리는 평소처럼 둘 수 있어요', g: [4, 4], tap: [4, 4]},
-       {c: '흑이 이 자리에 둬요', m: [4, 4]}]},
-    {t: '흑 장목', x: '흑이 여섯 개 이상 한 줄로 이으면 장목이라 둘 수 없어요. 정확히 다섯 개면 이겨요. 백은 여섯 개여도 이겨요.',
-     f: [
-       {c: '흑 네 개가 한 줄로 이어져 있어요', set: [[3, 0, 1], [3, 1, 1], [3, 2, 1], [3, 3, 1]]},
-       {c: '가운데 빈칸에 두면 정확히 다섯 개로 이겨요', g: [3, 4], tap: [3, 4]},
-       {c: '오른쪽에 돌이 있으면 여섯 개가 되어 장목 금수 (✕)', set: [[3, 5, 1]], x: [[3, 4]], tap: [3, 4]}]},
-  ];
-
-  // every frame knows its step's frames and its own index, so the board can be replayed up to it
-  steps.forEach(st => st.f.forEach((fr, k) => { fr.seq = st.f; fr.k = k; }));
-
-  // the board after frames 0..k of a step, replayed from an empty board
-  function stateAt(frames, k) {
-    const st = []; let cnt = 0;
-    const side = () => (cnt % 2 ? -1 : 1);
-    for (let j = 0; j <= k; j++) {
-      const f = frames[j];
-      for (const [r, c, p] of f.set || []) st.push({r, c, p, fresh: j === k});
-      if (f.m) { st.push({r: f.m[0], c: f.m[1], p: side(), m: true, fresh: j === k}); cnt++; }
-      if (f.u) { const i = st.map(q => !!q.m).lastIndexOf(true); if (i >= 0) st.splice(i, 1); cnt--; }
-    }
-    return {st, next: side()};
-  }
-  // the run of five (or more) through a stone, for the win line
-  function runThrough(st, s0) {
-    const at = (r, c) => st.find(q => q.r === r && q.c === c);
-    for (const [dr, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
-      const line = [s0];
-      for (const sg of [-1, 1]) {
-        let r = s0.r + sg * dr, c = s0.c + sg * dc, q;
-        while ((q = at(r, c)) && q.p === s0.p) { if (sg < 0) line.unshift(q); else line.push(q); r += sg * dr; c += sg * dc; }
-      }
-      if (line.length >= 5) return line;
-    }
-    return null;
-  }
-
-  // draws one frame into the cleared svg (help.js clears it before each call)
-  function draw(svg, fr, prev, ns) {
-    const hel = (tag, a) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); svg.appendChild(e); return e; };
-    const {st, next} = stateAt(fr.seq, fr.k);
-    hel('rect', {x: 0, y: 0, width: EDGE + OFF, height: EDGE + OFF, rx: 12, fill: 'var(--wood)'});
-    let d = '';
-    for (let i = 0; i < SZ; i++) { const v = OFF + i * CELL; d += `M${v} ${OFF}V${EDGE}M${OFF} ${v}H${EDGE}`; }
-    hel('path', {d, stroke: 'var(--wood-line)', 'stroke-width': 1.2, fill: 'none'});
-    hel('circle', {cx: OFF + 3 * CELL, cy: OFF + 3 * CELL, r: 3.5, fill: 'var(--wood-line)'});
-    for (const q of st) {
-      const [x, y] = pos(q.r, q.c);
-      hel('circle', {cx: x, cy: y + 1.5, r: RAD, class: 'shade'});
-      hel('circle', {cx: x, cy: y, r: RAD, class: 'disc ' + (q.p === 1 ? 'b' : 'w') + (q.fresh ? ' hnew' : '')});
-    }
-    const last = [...st].reverse().find(q => q.m);
-    if (last) { const [x, y] = pos(last.r, last.c); hel('circle', {cx: x, cy: y, r: 4, class: 'last'}); }
-    if (fr.g) { const [x, y] = pos(fr.g[0], fr.g[1]); hel('circle', {cx: x, cy: y, r: RAD, class: 'ghost ' + (next === 1 ? 'b' : 'w')}); }
-    if (fr.tap) {
-      const [x, y] = pos(fr.tap[0], fr.tap[1]);
-      hel('circle', {cx: x, cy: y, r: 16, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5, opacity: .7});
-      hel('circle', {cx: x, cy: y, r: 5, fill: 'var(--ink)', opacity: .7});
-    }
-    for (const p of fr.x || []) {
-      const [x, y] = pos(p[0], p[1]);
-      hel('path', {d: `M${x - 6} ${y - 6}L${x + 6} ${y + 6}M${x + 6} ${y - 6}L${x - 6} ${y + 6}`, class: 'forbid'});
-    }
-    const line = fr.win && last ? runThrough(st, last) : null;
-    if (line) {
-      const a = pos(line[0].r, line[0].c), z = pos(line[line.length - 1].r, line[line.length - 1].c);
-      hel('line', {x1: a[0], y1: a[1], x2: z[0], y2: z[1], class: 'winline'});
-    }
-  }
-  GameHelp.mount({
-    details: document.getElementById('help'),
-    title: '오목 · 게임 방법',
-    main: '가로·세로·대각선 중 한 줄에 돌을 정확히 다섯 개 먼저 이으면 이겨요. 흑이 먼저 둬요.',
-    controls: [
-      { k: '두기', v: ': 칸을 한 번 누르면 미리보기 돌이 나와요. 같은 칸을 다시 누르거나 착수를 누르면 놓여요.' },
-      { k: '무르기 · 새 게임', v: ': 아래 버튼으로 마지막 수를 되돌리거나 새로 시작해요.' },
-    ],
-    steps,
-    view: '0 0 260 260',
-    draw,
-  });
-})();
-</script>
-<script src="../online.js"></script>
-<script>
-Online.mount({
-  turn: () => (over ? null : turn),
-  id: 'gomoku', colors: [1, -1], colorName, sides: sidesOf,
-  enter(c, lobby) { if (mode !== 'online') { savedColor = humanColor; savedRestrict = restrict; } mode = 'online'; humanColor = c; restrict = true; syncControls(); if (lobby) toSetup(); else newGame(); },
-  load(ms) { exitView(); loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
-  play: m => { exitView(); return play(m); },
-  moves: () => moves.slice(),
-  notice(t) { notice = t; render(); },
-});
-// keep the status line in step with the connection (not while a history view is open: its buttons must stay clickable)
-setInterval(() => { if (mode === 'online' && !view) updateStatus(); }, 1000);
 </script>
 <script src="../inapp.js"></script>
 </body>
