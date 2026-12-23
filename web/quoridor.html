@@ -2427,7 +2427,7 @@ body.recording #status { order: 2; }
   function sceneSync(){
     if(!QScene.on) return;
     const c = homeSeat() === 0 ? [0, 1] : [1, 0], own = wallOwners(); for(const k in own) own[k] = c[own[k]];
-    QScene.sync({own, pawns: state.pawns.map(p => ({r: p.r, c: p.c})), h: state.hWall.map(a => a.slice()), v: state.vWall.map(a => a.slice()),
+    QScene.sync({own, fast: stepFast, pawns: state.pawns.map(p => ({r: p.r, c: p.c})), h: state.hWall.map(a => a.slice()), v: state.vWall.map(a => a.slice()),
       flip: svg.classList.contains('rotated'), colors: c, lead: PREF.outlook || view && view.lab ? outNow : 0.5, winner: winner(state), ...sceneMarks(c)});
   }
   // what the scene lights up: the wall just placed, the tiles of the last step, a step aimed at
@@ -2900,7 +2900,7 @@ body.recording #status { order: 2; }
     return () => {
       const {at, list} = lineNow(), moves = list.map(decodeMove), raw = at.map(rawAt), best = moves.map((m, i) => raw[i]?.best || null);
       let url = SITE; try { url += '#tq=' + recordCode(list, first); } catch { }
-      return {names, colors: [seatColor(0), seatColor(1)], flip: homeSeat() === 1, winner: at[at.length - 1].w, first, count: moves.length, url, time: spentBy(moves.length)?.map(clock), done: (raw.filter(r => r && r.n >= OUT_FULL).length + moves.filter((m, i) => swingAt(i)?.firm).length) / (raw.length + moves.length),
+      return {names, mine: view && view.lab || mode === 'local' ? null : mySeat, colors: [seatColor(0), seatColor(1)], flip: homeSeat() === 1, winner: at[at.length - 1].w, first, count: moves.length, url, time: spentBy(moves.length)?.map(clock), done: (raw.filter(r => r && r.n >= OUT_FULL).length + moves.filter((m, i) => swingAt(i)?.firm).length) / (raw.length + moves.length),
         pos: at.map(p => p.s), moves, label: moves.map(moveText), code: moves.map(code), curve: at.map((p, i) => shownAt(at, i)), swing: moves.map((m, i) => swingAt(i)), best, bestLabel: best.map(m => m ? moveText(m) : ''), bestCode: best.map(m => m ? encodeMove(m) : null), rec: {moves: list, first, you: homeSeat()}, good: moves.map((m, i) => i).filter(i => nagOf(i, moves[i])[0] === '!')};
     };
   }
@@ -3668,7 +3668,10 @@ body.recording #status { order: 2; }
 
   // ---------- history view: move list taps, arrow keys, saved records ----------
   // The viewed position is rebuilt from the move codes; the live game is parked and comes back unchanged.
+  // positions following each other faster than a piece can travel (the slider, a key held down): the pieces run after them
+  let stepAt = -1e9, stepFast = false;
   function showAt(n){
+    const now = performance.now(); stepFast = now - stepAt < 420; stepAt = now;
     if(!view){
       if(n >= moveList.length) return;
       liveState = {state, lastMove};
@@ -3680,7 +3683,7 @@ body.recording #status { order: 2; }
     const at = stateAfter(view.codes, n, view.first);
     state = at.state; lastMove = at.last;
     aiTok++; aiThinking = false; stopPonder(); pendingWall = null;
-    refreshLegalWalls(); refreshAll();
+    refreshLegalWalls(); refreshAll(); stepFast = false;
   }
   // A saved record shows its own seats and names (who was 나, which mode), not the current game's.
   function openReplay(rec){

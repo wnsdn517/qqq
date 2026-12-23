@@ -5,6 +5,7 @@
 //   game = { names: [1P, 2P], colors: [css, css], winner: 0 | 1 | null, first, count, url, done: 0..1 (how much is judged),
 //            pos: [state before move 0, ..., after the last], moves: [{ type, pos | r, c, o }], label: [text of each move], code: ['e2', 'e3h'],
 //            time: [total thinking time of the first mover, of the second] as text, or undefined,
+//            mine: the player's seat, or null when both are people here (the moments shown are the player's own),
 //            curve: [1P win chance or null per position], swing: [{ before, after } of the mover, or null], best: [move or null], bestLabel: [text],
 //            good: [numbers of the good moves], flip, rec: the game as a record, bestCode: [move code or null] }
 (function () {
@@ -12,7 +13,7 @@
   const pct = q => Math.round(100 * q), whose = n => (n === '나' ? '내' : n);
   // moves that lost 8 points or more against the judge's better move (25: a big mistake)
   const mistakes = g => g.swing.map((s, i) => ({ i, by: g.pos[i].turn, ...s, loss: s ? s.before - s.after : 0 })).filter(m => m.loss >= .08 && g.best[m.i] && g.bestLabel[m.i] !== g.label[m.i]);
-  const moments = g => mistakes(g).sort((a, b) => b.loss - a.loss).slice(0, 3).sort((a, b) => a.i - b.i);
+  const moments = g => mistakes(g).filter(m => g.mine == null || m.by === g.mine).sort((a, b) => b.loss - a.loss).slice(0, 3).sort((a, b) => a.i - b.i);
   // one sentence: who led, how far, and when it turned
   function story(g) {
     const p = g.curve.map(q => (q === null ? .5 : q)), w = g.winner;

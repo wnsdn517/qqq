@@ -83,20 +83,21 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
   const out = (q, p = 3) => 1 - Math.pow(1 - q, p), inout = q => q < .5 ? 2*q*q : 1 - Math.pow(-2*q + 2, 2)/2;
 
   function apply(g, calm, t) {
-    const prev = st; st = g; let from = -1; const turned = [], fresh = [];
-    for (let k = 0; k < N; k++) { const d = disc[k], c = g.b[k]; if (c >= 0 && !d.on) fresh.push(k); else if (c >= 0 && d.on && d.c !== c) turned.push(k); else if (c < 0 && d.on) { d.on = false; d.out = t; d.turn = null; } }
+    const prev = st, fast = !!g.fast && !StageScene.still; st = g; let from = -1; const turned = [], fresh = [];
+    for (let k = 0; k < N; k++) { const d = disc[k], c = g.b[k]; if (c >= 0 && !d.on) fresh.push(k); else if (c >= 0 && d.on && (d.turn ? d.turn.to : d.c) !== c) turned.push(k); else if (fast && c >= 0) { if (d.turn && !d.turn.fast) Object.assign(d.turn, { from: d.a, t0: t, dur: 170, fast }); if (d.come && !d.come.fast) d.come = { t0: t, hold: 0, dur: 140, drop: d.z, fast }; } else if (c < 0 && d.on) { d.on = false; d.out = t; d.turn = null; } }
     if (fresh.length === 1) from = fresh[0]; else if (g.last >= 0) from = g.last;
-    const [fx, fy] = from >= 0 ? xy(from) : [0, 0], one = fresh.length === 1 && prev;
+    const [fx, fy] = from >= 0 ? xy(from) : [0, 0], one = fresh.length === 1 && prev && !fast;
     const mine = one && hot === from;      // it was under the finger already: no wait in the air
     for (const k of fresh) {
       const d = disc[k], [x, y] = xy(k); d.on = true; d.c = g.b[k]; d.a = 0; d.turn = null; d.hop = null; d.s = calm && !prev ? 1 : mine ? 1 : d.s;
-      d.come = one ? { t0: t, hold: mine ? 0 : 170, dur: mine ? 105 : 150, drop: mine ? 34 : 96, one } : { t0: t + Math.hypot(x, y)*(calm ? .9 : .4), hold: 0, dur: 460, drop: 26 };
+      d.come = fast ? { t0: t, hold: 0, dur: 140, drop: 14, fast } : one ? { t0: t, hold: mine ? 0 : 170, dur: mine ? 105 : 150, drop: mine ? 34 : 96, one } : { t0: t + Math.hypot(x, y)*(calm ? .9 : .4), hold: 0, dur: 460, drop: 26 };
     }
     const hit = one ? (mine ? 105 : 320) : 0, wave = i => i*64 - i*(i - 1)*2.6;      // when the i-th stone of a row starts: the gaps shrink
     let longest = 0;
     for (const k of turned) {
       const d = disc[k], [x, y] = xy(k), i = Math.max(Math.abs(x - fx), Math.abs(y - fy))/PITCH; longest = Math.max(longest, i);
-      d.turn = { t0: t + hit + (one ? wave(i) - 40 : Math.hypot(x - fx, y - fy)*.8), i, dur: one ? 290 : calm ? 620 : 420, ax: Math.atan2(y - fy, x - fx) + Math.PI/2, from: d.turn || Math.abs(d.a) > .01 ? d.a : 0, to: g.b[k] }; d.c = 1 - g.b[k];
+      d.come = fast ? null : d.come; if (fast) { d.s = 1; } const goal = d.c === g.b[k] ? 0 : Math.PI;      // caught half way round: it turns back
+      d.turn = fast ? { t0: t, i, dur: 170, ax: Math.atan2(y - fy, x - fx) + Math.PI/2, from: d.a, to: g.b[k], goal, fast } : { goal, t0: t + hit + (one ? wave(i) - 40 : Math.hypot(x - fx, y - fy)*.8), i, dur: one ? 290 : calm ? 620 : 420, ax: Math.atan2(y - fy, x - fx) + Math.PI/2, from: d.turn || Math.abs(d.a) > .01 ? d.a : 0, to: g.b[k] };
       if (StageScene.still) { d.c = g.b[k]; d.turn = null; d.a = 0; }
     }
     // the end: the winner's stones leap in a wave
@@ -125,7 +126,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
           const u = (t - d.turn.t0)/d.turn.dur; busy = true;
           if (u >= 0) {
             const v = Math.min(1, u), e = 1 - Math.pow(1 - Math.pow(v, 1.5), 2.4); if (!d.turn.said) { d.turn.said = true; S.onland?.('turn', d.turn.i); }      // off with a snap, round, and flat again
-            d.ax = d.turn.ax; d.a = d.turn.from + (Math.PI - d.turn.from)*e; d.z = low(Math.sin(Math.PI*Math.pow(v, .8))*36, clear(d.a) + 1.5*Math.sin(Math.PI*v));
+            d.ax = d.turn.ax; d.a = d.turn.from + (d.turn.goal - d.turn.from)*e; d.z = low(Math.sin(Math.PI*Math.pow(v, .8))*36, clear(d.a) + 1.5*Math.sin(Math.PI*v));
             if (u >= 1) { d.c = d.turn.to; d.a = 0; d.z = 0; d.turn = null; }
           }
         } else if (!d.come) {                      // the ones a move would turn lean towards it

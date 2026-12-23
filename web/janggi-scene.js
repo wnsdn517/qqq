@@ -1,5 +1,5 @@
 // What stands on the 장기 board (see stage-scene.js): a wooden board with inked lines and octagonal wooden pieces of three sizes, their
-// characters cut into the top. A piece is lifted, carried over and set down hard; what stood there is knocked off the board.
+// characters cut into the top. A piece is lifted, carried over and set down; what stood there is gone under it.
 //   state: {b: [90] +type 초 | -type 한 (types as in janggi.html), last: {f, t} | null, sel: cell, marks: [cells to go to], hits: [cells to take],
 //           drag: {s, x, y} (under the finger), check: cell of a 궁 in check | -1, turn, win, flip}
 //   cells as the page numbers them: row * 9 + column, row 0 = 한's back row at the top
@@ -108,7 +108,9 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
   function apply(g, calm, t) {
     const prev = st, S = StageScene; st = g; const by = new Map(all.filter(m => m.cell >= 0).map(m => [m.cell, m])), L = g.last;
     // one move further: that piece is carried over. Any other position: every piece finds its nearest place
-    let one = !!(prev && L && !calm && !S.still && g.b !== prev.b && by.has(L.f) && !g.b[L.f]); if (one) for (let s = 0; s < 90 && one; s++) one = g.b[s] === (s === L.f ? 0 : s === L.t ? prev.b[L.f] : prev.b[s]);
+    const fast = !!g.fast && !S.still;
+    if (fast) { hushT = 0; for (const m of all) { if (m.go && m.go.cap) m.go.cap.out = { t0: t }; m.go = m.come = null; } }      // stepped through quickly: whatever is on its way runs straight to its place
+    let one = !!(prev && L && !calm && !fast && !S.still && g.b !== prev.b && by.has(L.f) && !g.b[L.f]); if (one) for (let s = 0; s < 90 && one; s++) one = g.b[s] === (s === L.f ? 0 : s === L.t ? prev.b[L.f] : prev.b[s]);
     if (one) {
       const m = by.get(L.f), cap = by.get(L.t) || null, [tx, ty] = at(L.t), d = Math.hypot(tx - m.x, ty - m.y), held = !!(prev.drag && prev.drag.s === L.f);
       m.cell = L.t; m.come = m.out = null; m.go = { fx: m.x, fy: m.y, fz: m.z, tx, ty, t0: t, dur: held ? 130 : 250 + Math.min(230, d*.62), lift: held ? 0 : cap ? 40 : 30, cap, ux: d ? (tx - m.x)/d : 0, uy: d ? (ty - m.y)/d : -1, hit: true }; if (cap) cap.cell = -1;
@@ -118,9 +120,9 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       for (const m of all) if (m.cell >= 0 && need.get(m.cell) === m.v) need.delete(m.cell); else if (m.cell >= 0) m.was = m.cell, m.cell = -2;
       for (const [s, v] of need) {
         const [x, y] = at(s), free = all.filter(m => m.v === v && m.cell < 0).sort((a, b) => a.cell - b.cell || Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y)), m = free[0]; if (!m) continue;
-        const stood = m.cell === -2; m.cell = s; m.out = null; if (stood && !S.still) m.go = { fx: m.x, fy: m.y, fz: m.z, tx: x, ty: y, t0: t, dur: calm ? 620 : 300, lift: 22 }; else { m.go = null; m.x = x; m.y = y; m.s = S.still ? 1 : 0; m.z = 0; m.come = S.still ? null : t + (calm ? Math.hypot(x, y)*1.1 : 0); }
+        const stood = m.cell === -2; m.cell = s; m.out = null; if (fast) { if (!stood) { m.x = x; m.y = y; m.z = 0; m.s = 0; } } else if (stood && !S.still) m.go = { fx: m.x, fy: m.y, fz: m.z, tx: x, ty: y, t0: t, dur: calm ? 620 : 300, lift: 22 }; else { m.go = null; m.x = x; m.y = y; m.s = S.still ? 1 : 0; m.z = 0; m.come = S.still ? null : t + (calm ? Math.hypot(x, y)*1.1 : 0); }
       }
-      for (const m of all) if (m.cell === -2) { m.cell = -1; m.go = m.come = null; m.out = { t0: t, ux: 0, uy: 0 }; }
+      for (const m of all) if (m.cell === -2) { m.cell = -1; m.go = m.come = null; m.out = { t0: t }; }
     }
     const win = g.win; if (win != null && (!prev || prev.win !== win)) for (const m of all) m.hop = m.cell >= 0 && m.c === win ? t + (one ? 900 : 200) + Math.hypot(m.x, m.y)*1.3 : 0;
     // the marks on the board: where the piece may go, what it may take, the last move, a 궁 in check
@@ -141,12 +143,12 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       } else if (m.go) {
         const g = m.go, u = Math.min(1, (t - g.t0)/g.dur), e = ease(Math.min(1, u/.84)), fall = Math.max(0, (u - .74)/.26); busy = true;
         m.x = g.fx + (g.tx - g.fx)*e; m.y = g.fy + (g.ty - g.fy)*e; m.z = (g.fz + (g.lift + 2 - g.fz*.5)*Math.sin(Math.PI/2*Math.min(1, u/.4)))*(1 - fall*fall);
-        if (g.cap && u > .86) { g.cap.out = { t0: t, ux: g.ux, uy: g.uy, x: g.cap.x, y: g.cap.y }; g.cap.go = null; g.cap = null; }
+        if (g.cap && t > g.t0 + g.dur - 150) { g.cap.out = { t0: t }; g.cap.go = null; g.cap = null; }
         if (u >= 1) { m.go = null; m.x = g.tx; m.y = g.ty; m.z = 0; m.up = 0; if (g.hit) { S.onland?.('put', 0); S.ring({ x: m.x, y: m.y, c: m.c, size: st.check >= 0 ? 320 : 190, amp: st.check >= 0 ? 1 : .55, dur: 900 }); } }
-      } else if (m.out) {                                    // knocked off: over the edge and gone
-        const g = m.out, u = (t - g.t0)/420; busy = true; if (g.ux || g.uy) { const e = 1 - (1 - Math.min(1, u))*(1 - Math.min(1, u)); m.x = g.x + g.ux*92*e; m.y = g.y + g.uy*92*e; m.z = 60*Math.sin(Math.PI*.6*Math.min(1, u)); } m.s = Math.max(0, 1 - Math.max(0, u - .25)/.75); if (u >= 1 || S.still) { m.out = null; m.s = 0; m.z = 0; }
+      } else if (m.out) {                                    // taken: gone under the piece that comes down on it
+        const u = (t - m.out.t0)/150; busy = true; m.z = 0; m.s = Math.max(0, 1 - u*u); if (u >= 1 || S.still) { m.out = null; m.s = 0; }
       } else if (m.cell >= 0) {
-        const [x, y] = at(m.cell); m.s = 1; m.up = go(m.up, drag ? 2.2 : m.wup); m.x = go(m.x, drag ? drag.x : x, drag ? 1 - Math.exp(-dt/28) : k1); m.y = go(m.y, drag ? drag.y : y, drag ? 1 - Math.exp(-dt/28) : k1); m.z = 13*m.up;
+        const [x, y] = at(m.cell); m.s = go(m.s, 1); m.up = go(m.up, drag ? 2.2 : m.wup); m.x = go(m.x, drag ? drag.x : x, drag ? 1 - Math.exp(-dt/28) : k1); m.y = go(m.y, drag ? drag.y : y, drag ? 1 - Math.exp(-dt/28) : k1); const z = 13*m.up; m.z = !m.hop && m.z > z + .5 ? go(m.z, z) : z;
         if (m.hop) { const v = (t - m.hop)/440; busy = true; if (v >= 1 || S.still) m.hop = 0; else if (v > 0) m.z += Math.sin(Math.PI*v)*30; }
       } else m.s = 0;
       m.rim = go(m.rim, m.wup || 0); m.warn = go(m.warn, t < hushT ? 0 : m.wwarn || 0, k2); if (m.wwarn && t < hushT) busy = true; const w = st?.win; m.glow = go(m.glow, w == null || w === -1 ? 1 : w === m.c ? 1.5 : .3, k2);

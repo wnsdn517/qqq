@@ -109,7 +109,11 @@ vec3 air(vec3 ro, vec3 rd, float T){
   const out = t => 1 - Math.pow(1 - t, 3), ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3)/2;
 
   function apply(g, calm, t) {
-    const prev = st; st = g; hot = g.hot ?? -1;
+    const prev = st, fast = !!g.fast && !StageScene.still; st = g; hot = g.hot ?? -1;
+    if (fast) {      // stepped through quickly: whatever is on its way goes straight to its place
+      bolt = null; ways = []; for (const o of orbs) if (!o.landed || t < o.t0 + (o.wind || 0) + o.dur) o.chase = o.landed = true;
+      for (const q of block) if (q.shot || t < q.t0) { q.from = q.z; q.t0 = t; q.dur = 180; q.shot = false; }
+    }
     // the same orbs as before, each to its new cell
     for (const c of [0, 1]) {
       const now = []; g.b.forEach((v, k) => { if (v === c) now.push(k); });
@@ -117,8 +121,8 @@ vec3 air(vec3 ro, vec3 rd, float T){
       for (const k of free) {
         const [x, y] = at(k); let o = move.sort((p, q) => Math.hypot(p.tx - x, p.ty - y) - Math.hypot(q.tx - x, q.ty - y)).shift();
         if (!o) { orbs.push(o = { c, cell: k, x, y, tx: x, ty: y, fx: x, fy: y, z: REST, i: 0, t0: -1e9, dur: 1, hop: 0, landed: true, up: 0, glow: 1 }); continue; }
-        o.fx = o.x; o.fy = o.y; o.tx = x; o.ty = y; o.cell = k; o.t0 = t; const far = Math.hypot(x - o.fx, y - o.fy); o.wind = calm || StageScene.still ? 0 : 120; o.dur = StageScene.still ? 1 : calm ? 900 : 130 + far*.40; o.hop = calm ? 22 : 9; o.calm = calm; o.landed = calm;
-        if (!calm) { ways = ways.filter(w => w.o !== o); ways.push({ o, x: o.fx, y: o.fy, t0: t + o.wind, dur: 800, c }); }
+        o.fx = o.x; o.fy = o.y; o.tx = x; o.ty = y; o.cell = k; o.t0 = t; const far = Math.hypot(x - o.fx, y - o.fy); o.wind = calm || StageScene.still ? 0 : 120; o.dur = StageScene.still ? 1 : calm ? 900 : 130 + far*.40; o.hop = calm ? 22 : 9; o.calm = calm; o.landed = calm || fast; o.chase = fast;
+        if (!calm && !fast) { ways = ways.filter(w => w.o !== o); ways.push({ o, x: o.fx, y: o.fy, t0: t + o.wind, dur: 800, c }); }
       }
       orbs = orbs.filter(o => o.c !== c || !move.includes(o));
     }
@@ -127,15 +131,15 @@ vec3 air(vec3 ro, vec3 rd, float T){
     for (let k = 0; k < N; k++) {
       const q = block[k], stands = g.b[k] === 2; q.own = g.own?.[k] ?? q.own; q.tint = g.own ? 1 : 0;
       if (stands && q.to < 0) fresh.push(k);
-      else if (!stands && q.to > 0) { q.from = q.z; q.to = -8; q.t0 = t + (calm ? Math.random()*250 : 0); q.dur = StageScene.still ? 1 : 300; q.shot = false; }
+      else if (!stands && q.to > 0) { q.from = q.z; q.to = -8; q.t0 = t + (calm ? Math.random()*250 : 0); q.dur = StageScene.still ? 1 : fast ? 180 : 300; q.shot = false; }
     }
-    const one = fresh.length === 1 && prev && !StageScene.still, mover = one && g.last ? orbs.find(o => o.cell === g.last.to) : null, wait = mover && t - mover.t0 < mover.dur ? mover.wind + mover.dur + 60 : 0;
+    const one = fresh.length === 1 && prev && !fast && !StageScene.still, mover = one && g.last ? orbs.find(o => o.cell === g.last.to) : null, wait = mover && t - mover.t0 < mover.dur ? mover.wind + mover.dur + 60 : 0;
     fresh.forEach(k => {
       const q = block[k]; q.from = q.z; q.to = TOP;
       if (one && g.last) {
         const [x, y] = at(k), [x0, y0] = at(g.last.to), load = 210, fly = 45 + Math.hypot(x - x0, y - y0)*.27;
         bolt = { x0, y0, x, y, load: t + wait, t0: t + wait + load, dur: fly, c: g.last.c, k }; q.own = g.last.c; q.t0 = t + wait + load + fly; q.dur = 900; q.shot = true; q.said = false;      // light gathers, flies, and the stone bursts up where it strikes
-      } else { q.t0 = t + (calm ? 120 + Math.random()*260 : 0); q.dur = StageScene.still ? 1 : 420; q.shot = false; }
+      } else { q.t0 = t + (calm ? 120 + Math.random()*260 : 0); q.dur = StageScene.still ? 1 : fast ? 180 : 420; q.shot = false; }
     });
     const dots = new Set(g.dots || []), late = one ? 900 : prev && ways.some(w => w.t0 > t) ? 330 : 0;
     for (let k = 0; k < N; k++) {
@@ -145,11 +149,13 @@ vec3 air(vec3 ro, vec3 rd, float T){
   }
   function step(t, dt, S) {
     let busy = false; const k1 = S.still ? 1 : 1 - Math.exp(-dt/110), go = (v, to, k = k1) => { const d = to - v; if (Math.abs(d) < .004) return to; busy = true; return v + d*k; };
+    const k2 = 1 - Math.exp(-dt/70);
     for (const o of orbs) {
+      if (o.chase) { o.x = go(o.x, o.tx, k2); o.y = go(o.y, o.ty, k2); if (Math.hypot(o.x - o.tx, o.y - o.ty) < .2) { o.chase = false; o.t0 = -1e9; } }
       const age = t - o.t0 - (o.wind || 0), q = Math.min(1, age/o.dur), pull = o.wind && age < 0 ? Math.sin(Math.PI*.5*(1 + age/o.wind)) : 0, v = Math.max(0, q), up = st && st.sel === o.cell ? 1 : 0;
       const e = o.calm ? ease(v) : (1 - Math.pow(1 - Math.pow(v, 1.7), 3.4)) - pull*11/Math.max(50, Math.hypot(o.tx - o.fx, o.ty - o.fy));      // drawn back a little, then gone
-      o.x = q < 1 ? o.fx + (o.tx - o.fx)*e : o.tx; o.y = q < 1 ? o.fy + (o.ty - o.fy)*e : o.ty; o.up = go(o.up, up);
-      o.z = REST + (q < 1 ? o.hop*Math.sin(Math.PI*v) - pull*3 : 0) + o.up*9; if (q < 1) busy = true; else if (!o.landed) { o.landed = true; S.ring({ x: o.tx, y: o.ty, c: o.c, size: 135, amp: .7, dur: 800 }); S.onland?.('orb', o.cell); }
+      if (!o.chase) o.x = q < 1 ? o.fx + (o.tx - o.fx)*e : o.tx; if (!o.chase) o.y = q < 1 ? o.fy + (o.ty - o.fy)*e : o.ty; o.up = go(o.up, up);
+      o.z = REST + (q < 1 && !o.chase ? o.hop*Math.sin(Math.PI*v) - pull*3 : 0) + o.up*9; if (q < 1) busy = true; else if (!o.landed) { o.landed = true; S.ring({ x: o.tx, y: o.ty, c: o.c, size: 135, amp: .7, dur: 800 }); S.onland?.('orb', o.cell); }
       const w = st?.win, want = w === undefined || w === null ? (.46 + .40*o.up)*(st && st.dim === o.c ? .8 : 1) : w === o.c ? 1.1 : .05; o.i = go(o.i, want, S.still ? 1 : 1 - Math.exp(-dt/(w == null ? 170 : 420)));
     }
     ways = ways.filter(w => t - w.t0 < w.dur); if (ways.length) busy = true;

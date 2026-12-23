@@ -347,7 +347,8 @@ void main(){
   // ---------- what stands on the board ----------
   function apply(g, calm) {
     game = g;
-    const t = now(), keep = new Set(), rise = calm ? 700 : 420, fresh = [];
+    const t = now(), keep = new Set(), fast = !!g.fast && !still.matches, rise = calm ? 700 : fast ? 170 : 420, fresh = [];
+    if (fast) { trails = []; for (const q of orb) if (t < q.t0 + q.dur) q.chase = q.landed = true; for (const w of walls.values()) if (w.fall) { w.fall = false; w.from = Math.min(w.z, 26); w.t0 = t; w.dur = rise; } }      // stepped through quickly: whatever is on its way goes straight to its place
     for (const [grid, o] of [[g.h, 'H'], [g.v, 'V']]) for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if (grid[r][c]) {
       const k = r + ',' + c + o; keep.add(k);
       let w = walls.get(k);
@@ -357,7 +358,7 @@ void main(){
       }
     }
     // one new wall is a move: it falls in from above and lands hard.  Many at once (another position) rise out of the floor
-    if (fresh.length === 1 && !calm && !still.matches) {
+    if (fresh.length === 1 && !calm && !fast && !still.matches) {
       const w = fresh[0], seen = ghosts.some(q => q.kind !== 'bad' && String(slot(q)) === String(w.rect));     // it was standing there as a preview: it only settles and turns to stone
       w.fall = true; w.landed = false; w.color = g.last ? g.last.color : g.colors[g.by ?? 0]; w.drop = seen ? 30 : DROP; w.shown = seen;
     }
@@ -365,8 +366,8 @@ void main(){
     g.pawns.forEach((p, i) => {
       const q = orb[i], x = -248 + p.c*STEP + 24, y = -248 + p.r*STEP + 24;
       if (!q.set) { q.x = q.tx = x; q.y = q.ty = y; q.set = true; }
-      if (q.tx !== x || q.ty !== y) { q.fx = q.x; q.fy = q.y; q.tx = x; q.ty = y; q.t0 = t; q.dur = still.matches ? 1 : calm ? 900 : 460; q.hop = calm ? 26 : 20; q.landed = calm;
-        if (!calm && !still.matches) { trails = trails.filter(z => z.q !== q); trails.push({ x0: q.fx, y0: q.fy, q, t0: t, dur: 950, c: g.colors[i] }); } }
+      if (q.tx !== x || q.ty !== y) { q.fx = q.x; q.fy = q.y; q.tx = x; q.ty = y; q.t0 = t; q.dur = still.matches ? 1 : calm ? 900 : 460; q.hop = calm ? 26 : 20; q.landed = calm || fast; q.chase = fast;
+        if (!calm && !fast && !still.matches) { trails = trails.filter(z => z.q !== q); trails.push({ x0: q.fx, y0: q.fy, q, t0: t, dur: 950, c: g.colors[i] }); } }
       // the side ahead burns brighter; at the end the winner floods the maze and the other light goes out
       const mine = i === 0 ? g.lead ?? .5 : 1 - (g.lead ?? .5);
       q.ti = g.winner === i ? 2.3 : g.winner === 1 - i ? .06 : .55 + .95*mine;
@@ -416,8 +417,9 @@ void main(){
     }
     for (const o of orb) {
       const q = Math.min(1, (t - o.t0)/o.dur), e = ease(q);
-      o.x = o.fx + (o.tx - o.fx)*e; o.y = o.fy + (o.ty - o.fy)*e; if (o.t0 < 0) { o.x = o.tx; o.y = o.ty; }
-      o.z = 17 + o.hop*Math.sin(Math.PI*q)*(q < 1 ? 1 : 0); if (q < 1) busy = true;
+      if (o.chase) { const f = 1 - Math.exp(-dt/70); o.x += (o.tx - o.x)*f; o.y += (o.ty - o.y)*f; busy = true; if (Math.hypot(o.tx - o.x, o.ty - o.y) < .2) { o.chase = false; o.t0 = -1; } }
+      else { o.x = o.fx + (o.tx - o.fx)*e; o.y = o.fy + (o.ty - o.fy)*e; } if (o.t0 < 0) { o.x = o.tx; o.y = o.ty; }
+      o.z = 17 + o.hop*Math.sin(Math.PI*q)*(q < 1 && !o.chase ? 1 : 0); if (q < 1) busy = true;
       else if (!o.landed && o.t0 > 0) { o.landed = true; o.flash = t; ring({ x: o.tx, y: o.ty, t0: t, dur: 900, size: 135, amp: .7, c: game.colors[orb.indexOf(o)] }); window.QScene.onland?.('pawn'); }
       if (o.x !== o.sx || o.y !== o.sy || o.z !== o.sz) { o.sx = o.x; o.sy = o.y; o.sz = o.z; window.QScene.onpawn?.(orb.indexOf(o), HALF + o.x, HALF + o.y, o.z); }
       o.glow = 1 + .45*Math.pow(Math.max(0, 1 - (t - (o.flash ?? -1e9))/700), 2); if (o.glow > 1.001) busy = true;

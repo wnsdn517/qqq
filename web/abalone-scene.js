@@ -106,7 +106,9 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
   function apply(g, calm, t) {
     const prev = st; st = g; const S = StageScene, L = g.last, by = new Map(all.filter(m => m.cell >= 0).map(m => [m.cell, m]));
     // one move further: the same marbles roll on. Any other position: each colour finds its nearest places
-    let one = !!(prev && L && !calm && !S.still) && [...L.L, ...L.run].every(x => by.has(x)) && g.b !== prev.b;
+    const fast = !!g.fast && !S.still;
+    if (fast) for (const m of all) if (m.cell >= 0 && (m.go || m.come != null)) { m.go = m.come = null; m.chase = true; }      // stepped through quickly: whatever is on its way runs straight to its place
+    let one = !!(prev && L && !calm && !fast && !S.still) && [...L.L, ...L.run].every(x => by.has(x)) && g.b !== prev.b;
     if (one) { const want = prev.b.slice(), mv = [...L.L, ...L.run]; for (const x of mv) want[x] = -1; for (const x of mv) { const n = NB[x][L.d]; if (n >= 0) want[n] = prev.b[x]; } one = want.every((v, i) => v === g.b[i]); }
     if (one) {
       const [ux, uy] = way(L.d), wind = prev.push ? 0 : 95, inline = L.run.length > 0, dur = inline ? 165 : 150, touch = 24;
@@ -124,10 +126,10 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
         const mine = all.filter(m => m.c === c), stay = mine.filter(m => m.cell >= 0 && now.includes(m.cell)), free = now.filter(i => !stay.some(m => m.cell === i)), rest = mine.filter(m => !stay.includes(m));
         for (const i of free) {
           const [x, y] = at(i); rest.sort((a, b) => (a.cell < 0) - (b.cell < 0) || Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y)); const m = rest.shift(); if (!m) break;
-          if (m.cell < 0 || S.still) { m.x = x; m.y = y; m.s = S.still ? 1 : 0; m.go = null; m.come = t + Math.hypot(x, y)*.7; } else m.go = { fx: m.x, fy: m.y, tx: x, ty: y, t0: t, wind: 0, dur: calm ? 620 : 300, ux: 0, uy: 0 };
+          if (m.cell < 0 || S.still) { m.x = x; m.y = y; m.s = S.still ? 1 : 0; m.go = null; m.come = fast ? t : t + Math.hypot(x, y)*.7; } else if (fast) m.chase = true; else m.come = null, m.go = { fx: m.x, fy: m.y, tx: x, ty: y, t0: t, wind: 0, dur: calm ? 620 : 300, ux: 0, uy: 0 };
           m.cell = i; m.slot = -1; m.z = REST; m.drop = null;
         }
-        rest.forEach((m, k) => { m.cell = -1; m.go = null; m.drop = null; if (m.slot !== k) { m.slot = k; m.s = 0; m.come = t + 200; } });
+        rest.forEach((m, k) => { const moving = m.go || m.drop; m.cell = -1; m.go = null; m.drop = null; m.chase = false; if (m.slot !== k || moving) { m.slot = k; m.s = 0; m.come = t + (fast ? 0 : 200); } });
       }
     }
     const [bx, by2] = g.push ? way(g.push.d) : [0, 0];
@@ -161,10 +163,12 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
         else { const u = (age - hang)/330; if (!g.said) { g.said = true; S.onland?.('fall', 0); const e = [g.x, g.y]; S.ring({ x: e[0], y: e[1], c: 1 - m.c, size: 300, amp: .9, dur: 1100 }); } roll(m, g.x + g.ux*(2 + 74*u), g.y + g.uy*(2 + 74*u)); m.z = REST + 7 + 10*u - 62*u*u; m.s = Math.max(0, 1 - Math.max(0, u - .45)*1.9); if (u >= 1) { m.drop = null; m.s = 0; m.come = t + 60; } }
       } else if (m.slot >= 0) { const [x, y] = slotAt(m.c, m.slot, st?.flip); m.x = x; m.y = y; m.z = FLOOR; }
       else if (m.cell >= 0) {
-        m.lx = go(m.lx, m.wx || 0); m.ly = go(m.ly, m.wy || 0); m.up = go(m.up, m.wup || 0); const [x, y] = at(m.cell); roll(m, x + m.lx, y + m.ly); m.z = REST + 6*m.up + Math.min(1, Math.hypot(m.lx, m.ly)/11)*2;
+        m.lx = go(m.lx, m.wx || 0); m.ly = go(m.ly, m.wy || 0); m.up = go(m.up, m.wup || 0); const [x, y] = at(m.cell); m.s = go(m.s, 1);
+        if (m.chase) { roll(m, go(m.x, x), go(m.y, y)); if (Math.hypot(m.x - x, m.y - y) < .2) m.chase = false; } else roll(m, x + m.lx, y + m.ly);
+        m.z = REST + 6*m.up + Math.min(1, Math.hypot(m.lx, m.ly)/11)*2;
         if (m.hop) { const v = (t - m.hop)/420; busy = true; if (v >= 1 || S.still) m.hop = 0; else if (v > 0) m.z += Math.sin(Math.PI*v)*30; }
       }
-      if (m.go || m.drop) { m.lx = m.ly = 0; }
+      if (m.go) m.chase = false; if (m.go || m.drop) { m.lx = m.ly = 0; }
       const w = st?.win; m.glow = go(m.glow, w == null ? .5 + .6*(m.wup || 0) : w === m.c ? 1.3 : .1, S.still ? 1 : 1 - Math.exp(-dt/200));
     }
     for (const q of tile) { q.a = go(q.a, q.want); q.rim = go(q.rim, q.wrim); }
