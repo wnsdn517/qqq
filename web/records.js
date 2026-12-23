@@ -159,7 +159,7 @@
       entries.forEach((e, i) => {
         const item = { t: e.t, n: i + 1, nag: e.nag || '', label: e.label, time: e.time };
         if (!e.side) { rows.push({ a: item }); cur = null; return; }
-        if (!cur || cur[e.side]) { cur = {}; rows.push(cur); }
+        if (!cur || cur[e.side] || e.side === 'b' && cur.w) { cur = {}; rows.push(cur); }
         cur[e.side] = item;
       });
       // the replay bar (fx.js) steps through the same positions as a tap here
