@@ -88,7 +88,7 @@
     return {
       get wasm() { return !!mod; },
       ask(limit, fn, ...args) { if (!w) open(); if (!w) return Promise.resolve(null); const id = ++seq; return new Promise(ok => { wait.set(id, { ok, t: setTimeout(fail, limit) }); w.postMessage({ id, fn, args }); }); },
-      ponder(ms, stop, fn, ...args) { if (w) w.postMessage({ ponder: { ms, stop, fn, args } }); },
+      ponder(ms, stop, fn, ...args) { if (!w) open(); if (w) w.postMessage({ ponder: { ms, stop, fn, args } }); },
       stop() { if (w) w.postMessage({ stop: true }); },
     };
   }

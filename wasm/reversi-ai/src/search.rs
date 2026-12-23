@@ -363,7 +363,7 @@ impl Searcher {
             // next iteration: best first, then by this iteration's bounds
             scores.sort_by(|a, b2| b2.1.cmp(&a.1));
             order = scores;
-            if (self.now)() - t0 > (self.deadline - t0) * 0.6 && !solving { break; }   // the next depth would not finish
+            // a depth that the clock cuts short still counts: a better move it has found by then is taken
         }
         // opening variety: any move that the same search finds about as good may be played, so games differ
         if varied && depth_done > 0 && best != PASS {

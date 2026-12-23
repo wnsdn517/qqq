@@ -6,7 +6,7 @@ use crate::search::*;
 extern "C" { fn now() -> f64; }
 fn clock() -> f64 { unsafe { now() } }
 
-static WEIGHTS: &[u8] = include_bytes!("../weights.bin");
+static WEIGHTS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/", env!("REVERSI_WEIGHTS")))      /* set by build.sh */;
 
 static mut ENGINE: Option<Searcher> = None;
 static mut LAST: Option<Result> = None;

@@ -187,7 +187,7 @@ function ENGINE() {
   // transposition table, exact endgame solver. The JS search below stays as the fallback.
   let WX = null;
   function useWasm(mod) {
-    try { const inst = new WebAssembly.Instance(mod, { env: { now: () => Date.now() } }); WX = inst.exports.init(20) ? inst.exports : null; } catch { WX = null; }
+    try { const inst = new WebAssembly.Instance(mod, { env: { now: () => Date.now() } }); WX = inst.exports.init(21) ? inst.exports : null; } catch { WX = null; }
     return !!WX;
   }
   function searchWasm(arr, p, opt) {
@@ -253,11 +253,14 @@ const E = ENGINE();
 const LEVELS = {   // time / maxDepth / exact / exactTime / noise drive the JS fallback, the w* fields the WebAssembly search
   easy:   { time: 300,  maxDepth: 2, noise: 35, wtime: 300, wdepth: 2, wnoise: 200 },
   normal: { time: 700,  maxDepth: 5, wtime: 900, wdepth: 8, wexact: 14, wwld: 16, wexactTime: 2500, wvariety: 64, free: { wexact: 12, wwld: 12 } },
-  // ponder: ms the worker keeps searching the human's turn (pexact / pwld: how deep the endgame solver may reach there)
+  // ponder: the worker goes on searching through the human's turn, for as long as that lasts (pexact / pwld: how deep the endgame solver may reach there)
   // so the transposition table is warm when the AI's own search starts
-  hard:   { time: 2500, maxDepth: 30, exact: 14, exactTime: 9000, wtime: 5000, wexact: 20, wwld: 22, wexactTime: 14000, wvariety: 24, ponder: 45000, pexact: 22, pwld: 24, free: { wexact: 16, wwld: 18, pexact: 18, pwld: 20 } },
+  hard:   { time: 2500, maxDepth: 30, exact: 14, exactTime: 9000, wtime: 8000, wexact: 20, wwld: 22, wexactTime: 14000, wvariety: 24, ponder: true, pexact: 22, pwld: 24, free: { wexact: 16, wwld: 18, pexact: 18, pwld: 20 } },
 };
-const wasm = AIKit.wasm('reversi-ai', 'REVERSI_AI_WASM'), ai = Stage.worker(ENGINE, wasm), eye = Stage.worker(ENGINE, wasm);
+// The search with its evaluation: what a position is worth depends on the pass rule, so a rule may have learned one of its own.
+// Each is fetched when its rule is first played: ai plays, eye judges
+const OWN = ['free'], brains = {};
+const brain = rule => brains[rule = OWN.includes(rule) ? rule : 'must'] ||= (() => { const wasm = rule === 'must' ? AIKit.wasm('reversi-ai', 'REVERSI_AI_WASM') : AIKit.wasm('reversi-ai-' + rule, 'REVERSI_AI_' + rule.toUpperCase() + '_WASM'); return { wasm, ai: Stage.worker(ENGINE, wasm), eye: Stage.worker(ENGINE, wasm) }; })();
 
 // a position: b[square 11..88] = 1 for seat 0 (blue, always first), -1 for seat 1; a move is the square, or PASS where passes are free.
 // rule, what a side without a move does: must: it is skipped, and nobody else passes. free: a side may also pass with moves at hand
@@ -311,14 +314,14 @@ Stage.mount({
   score: (s, home) => E.count(s.b, P(home)) + ' : ' + E.count(s.b, -P(home)),
 
   ask(s, level) {
-    const can = legal(s), free = s.rule === 'free', o = { ...LEVELS[level], ...(free ? LEVELS[level].free : null), ...how(s) }, p = P(s.turn); if (can.length === 1 && !free) return Promise.resolve(can[0]);
+    const { ai } = brain(s.rule), can = legal(s), free = s.rule === 'free', o = { ...LEVELS[level], ...(free ? LEVELS[level].free : null), ...how(s) }, p = P(s.turn); if (can.length === 1 && !free) return Promise.resolve(can[0]);
     return ai.ask(Math.max(o.time, o.wtime) + Math.max(o.exactTime || 0, o.wexactTime || 0) + 4000, 'search', Array.from(s.b), p, o).then(r => (r || E.search(s.b, p, { ...o, time: 400, exact: 0 })).move);
   },
   // while the player thinks the hard AI goes on reading their position, so its own search starts warm
-  ponder(s, level) { const o = { ...LEVELS[level], ...(s.rule === 'free' ? LEVELS[level].free : null) }; if (o.ponder && ai.wasm) ai.ponder(o.ponder, 60, 'search', Array.from(s.b), P(s.turn), { wtime: 500, wexactTime: 500, wexact: o.pexact, wwld: o.pwld, ...how(s) }); },
-  stop: () => ai.stop(),
+  ponder(s, level) { const o = { ...LEVELS[level], ...(s.rule === 'free' ? LEVELS[level].free : null) }; const { ai } = brain(s.rule); if (!o.ponder || !ai.wasm) return; while (s.rule !== 'free' && s.over === null && legal(s).length === 1) s = next(s, legal(s)[0]); if (s.over === null) ai.ponder(Infinity, 60, 'search', Array.from(s.b), P(s.turn), { wtime: 1000, wexactTime: 1000, wexact: o.pexact, wwld: o.pwld, ...how(s) }); },
+  stop: () => { for (const b of Object.values(brains)) b.ai.stop(); },
   async judge(s0, k) {
-    if (!await wasm) return null;
+    const { wasm, eye } = brain(s0.rule); if (!await wasm) return null;
     let s = s0, only = null; while (s.over === null && s.rule !== 'free' && legal(s).length === 1) { const q = legal(s)[0]; only ??= q; s = next(s, q); }      // the search gives a forced move no score (0 would read as an even game): judge what it leads to
     if (s.over !== null) return { x: s.over === 2 ? 0 : s.over ? -5 : 5, best: only, sure: true };
     const p = P(s.turn), r = await eye.ask(6000, 'search', Array.from(s.b), p, { ...LOOK[k], ...(s.rule === 'free' ? LOOK[k].free : null), ...how(s) }); if (!r || !(r.move > 0)) return null;
