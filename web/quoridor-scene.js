@@ -139,14 +139,14 @@ void main(){
     if (h > 0. && -b - sqrt(h) < T) { T = -b - sqrt(h); orb = k; P = ro + rd*T; N = (P - uL[k])/15.; }
   }
 
-  vec3 amb = mix(vec3(.82, .86, .95), vec3(.15, .18, .26), uDark), under = vec3(0.);
+  vec3 amb = mix(vec3(.82, .86, .95), vec3(.17, .185, .22), uDark), under = vec3(0.);
   if (mat == 7 && uX[wi].w*(1. - uX[wi].z) < .995) {                             // roughly the stone below, seen through the glass
     vec3 A = ro + rd*(-ro.z/rd.z); vec2 id, g; float s = min(tileSd(A.xy, id, g), rimSd(A.xy)); under = mix(cGroove*.55, cTile, smoothstep(.6, -.6, s))*(amb*1.1 + cLamp*.8 + orbs(vec3(A.xy, 0.), vec3(0, 0, 1), .12)*mix(1.6, 4.6, uDark));
   }
   if (orb >= 0) {
     float f = max(dot(N, -rd), 0.), on = clamp(uI[orb]*1.3, .12, 1.);
     vec3 c = uCol[orb];
-    col = (c*(.75 + 1.7*f*f) + vec3(1., .97, .92)*pow(f, 7.)*.85)*on + c*.08;
+    col = (c*(.75 + 1.7*f*f) + vec3(1., .985, .97)*pow(f, 7.)*.85)*on + c*.08;
     col += pow(max(dot(reflect(rd, N), uKey), 0.), 90.)*.5;
   } else if (mat == 1 || mat == 2) {
     vec2 id, g; float s = tileSd(P.xy, id, g), n = noise(P.xy*.11)*.6 + noise(P.xy*.45)*.3 + noise(P.xy*1.7)*.1;
@@ -193,7 +193,7 @@ void main(){
     }
     if (Y.x >= 0.) {                                         // a glint runs along its top edge from the middle to both ends
       vec4 k = uW[wi]; vec2 h2 = (k.zw - k.xy)*.5, m2 = P.xy - (k.xy + k.zw)*.5; float along = h2.x > h2.y ? abs(m2.x)/h2.x : abs(m2.y)/h2.y;
-      col += (vec3(1., .95, .86)*.9 + own*.5)*exp(-pow((along - Y.x*2.1)*4.5, 2.))*(rim*1.5 + top*.35)*smoothstep(1., .75, Y.x);
+      col += (vec3(1., .98, .96)*.9 + own*.5)*exp(-pow((along - Y.x*2.1)*4.5, 2.))*(rim*1.5 + top*.35)*smoothstep(1., .75, Y.x);
     }
   }
   // where the last wall went in: a line of light on the floor around it, so the wall itself hides what is behind it
@@ -211,7 +211,7 @@ void main(){
     float edge = mat == 1 ? smoothstep(-3.4, -.4, e) : mat == 2 ? .15 : mat == 3 ? .9 : .24;
     for (int k = 0; k < 4; k++) if (uWave[k].w > .001) {       // only edges and grooves catch it
       vec2 to = uWave[k].xy - P.xy; float d = length(to), r = (d - uWave[k].z)/(15. + uWave[k].z*.06), face = mat == 1 ? max(dot(g, to/max(d, .01)), 0.)*.8 + .35 : 1.;   // the side turned to the source shines more
-      col += mix(uWaveC[k], vec3(1., .93, .82), .35)*exp(-r*r*(d < uWave[k].z ? .35 : 1.))*uWave[k].w*(edge*face*.95 + .035);
+      col += mix(uWaveC[k], vec3(1., .97, .95), .35)*exp(-r*r*(d < uWave[k].z ? .35 : 1.))*uWave[k].w*(edge*face*.95 + .035);
     }
   }
   // previews: walls of coloured glass, hidden by whatever stands in front of them
@@ -227,7 +227,7 @@ void main(){
   // the air around the orbs
   for (int k = 0; k < 2; k++) {
     vec3 D = uL[k] - ro; float t = clamp(dot(D, rd), 0., T + 12.), b = length(D - rd*t);
-    col += uCol[k]*uI[k]*(exp(-b/15.)*.34 + exp(-b/62.)*.10)*mix(.55, 1., uDark)*(orb == k ? .2 : 1.);
+    col += uCol[k]*uI[k]*(exp(-b/15.)*.34 + exp(-b/62.)*.07)*mix(.55, 1., uDark)*(orb == k ? .2 : 1.);
   }
   col = 1. - exp(-col*1.25);
   col = pow(col, vec3(1./2.2));
@@ -257,8 +257,8 @@ void main(){
   }
   const hex = h => [1, 3, 5].map(i => Math.pow(parseInt(h.slice(i, i + 2), 16)/255, 2.2));
   const THEME = {
-    dark: { cTile: '#4a5568', cGroove: '#171c26', cWall: '#f3e6cf', cFloor: '#1b2130', cSky: '#0a0d14', cLamp: [.44, .42, .39] },
-    light: { cTile: '#eef0f3', cGroove: '#a9b0bd', cWall: '#39404f', cFloor: '#dfe3ea', cSky: '#e9ecf1', cLamp: [.72, .70, .66] },
+    dark: { cTile: '#4d535e', cGroove: '#15181d', cWall: '#e4e8ef', cFloor: '#1c1f25', cSky: '#0d0f12', cLamp: [.42, .42, .43] },
+    light: { cTile: '#eef0f3', cGroove: '#a9b0bd', cWall: '#39404f', cFloor: '#dfe3ea', cSky: '#eceef2', cLamp: [.70, .70, .69] },
   };
 
   function program() {
@@ -496,7 +496,7 @@ void main(){
     mount, sync, view, enable, repaint, show,
     refit() { if (!on || name === 'lobby') return; const to = shot(name); if (!camTo || Math.abs(to.x - camTo.x) + Math.abs(to.y - camTo.y) + Math.abs(to.S - camTo.S)*300 < .6) return; if (now() - camT > camDur) place(true); else camTo = to; wake(); },
     // the picture around a screen point, w x h css pixels of it, into a 2d canvas (the touch magnifier)
-    peek(to, x, y, w, h) { if (!on) return; const s = cv.width/innerWidth, c = to.getContext('2d'); c.fillStyle = '#0a0d14'; c.fillRect(0, 0, to.width, to.height); c.drawImage(cv, (x - w/2)*s, (y - h/2)*s, w*s, h*s, 0, 0, to.width, to.height); },
+    peek(to, x, y, w, h) { if (!on) return; const s = cv.width/innerWidth, c = to.getContext('2d'); c.fillStyle = '#0d0f12'; c.fillRect(0, 0, to.width, to.height); c.drawImage(cv, (x - w/2)*s, (y - h/2)*s, w*s, h*s, 0, 0, to.width, to.height); },
     get on() { return on; }, get wanted() { return wanted; }, get at() { return name; },
     demo(list, from = 0) { demo = list; demoFrom = demoAt = from; if (on && name === 'lobby') wake(); },
     get info() { return { cam, scale, px: cv && [cv.width, cv.height], frames: seenFrames }; },

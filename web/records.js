@@ -97,7 +97,7 @@
   };
 
   const Records = {
-    KEY, MAX, LEVEL, MODE,
+    KEY, MAX, LEVEL, MODE, modelOf,
     all() {
       try { const v = JSON.parse(localStorage.getItem(KEY) || '{}'); return v && typeof v === 'object' ? v : {}; }
       catch { return {}; }
@@ -237,48 +237,11 @@
 
   // 전체 기록: everyone's results per level (shared server), filled in when it answers
   let recTab = 'mine';
-  // Which AI has been beaten, model by level, for a page with several opponents: it sets Records.models = { list: [id, ...],
-  // info: id => [name, letter, colour], levels: { easy: '쉬움', ... } }.  rows: [{ model, level, w, l, d }], the person's side.
-  // everyone: people's win rate in each cell; else the player's own wins, a beaten level filled.
-  function modelGrid(rows, everyone) {
-    const M = Records.models, LV = Object.keys(LEVEL), cell = {};
-    for (const r of rows) { const c = cell[r.model + '|' + r.level] ||= { w: 0, l: 0, d: 0 }; for (const k of 'wld') c[k] += r[k]; }
-    const all = M.list.flatMap(m => LV.map(k => cell[m + '|' + k])).filter(Boolean), beaten = all.filter(c => c.w).length;
-    const w = all.reduce((a, c) => a + c.w, 0), l = all.reduce((a, c) => a + c.l, 0), rate = c => Math.round(c.w / Math.max(1, c.w + c.l) * 100);
-    const box = el('div', 'rec-board' + (everyone ? ' all' : ''));
-    const say = el('p', 'rec-say'); box.append(say);
-    if (everyone) say.append(el('b', null, w + l ? `사람 승률 ${rate({ w, l })}%` : '아직 결과가 없어요'), el('small', null, w + l ? `${w + l}판 · ${w}승 ${l}패` : '지금부터 끝난 판이 모델별로 쌓여요'));
-    else say.append(el('b', null, beaten ? `${beaten}단계를 이겼어요` : '아직 이긴 단계가 없어요'), el('small', null, `전체 ${M.list.length * LV.length}단계`));
-    const g = el('div', 'rec-grid'); g.setAttribute('role', 'table'); box.append(g);
-    const head = el('div', 'rec-gr'); head.setAttribute('role', 'row'); head.append(el('span')); for (const k of LV) { const h = el('span', 'rec-gh', M.levels[k]); h.setAttribute('role', 'columnheader'); head.append(h); } g.append(head);
-    for (const m of M.list) {
-      const [name, letter, colour] = M.info(m) || [m, '?', 'var(--dim)'], row = el('div', 'rec-gr'), who = el('span', 'rec-gm'), ic = el('i', 'rec-ic', letter); if (M.sign && M.sign(m)) ic.innerHTML = M.sign(m);
-      row.setAttribute('role', 'row'); who.setAttribute('role', 'rowheader'); ic.style.background = colour; ic.setAttribute('aria-hidden', 'true'); who.append(ic, el('b', null, name)); row.append(who);
-      for (const k of LV) {
-        const c = cell[m + '|' + k], n = c ? c.w + c.l + c.d : 0, q = el('span', 'rec-gc' + (!n ? ' none' : c.w ? ' won' : ''));
-        q.setAttribute('role', 'cell');
-        if (!n) q.append(el('small', null, '–'));
-        else if (everyone) { q.style.setProperty('--q', rate(c) + '%'); q.append(el('b', null, rate(c) + '%'), el('small', null, `${n}판`)); }
-        else q.append(el('b', null, c.w ? `${c.w}승` : `${c.l}패`), el('small', null, c.w ? (c.l ? `${c.l}패` : '전승') : '도전 중'));
-        q.title = n ? `${name} ${M.levels[k]} · ${c.w}승 ${c.l}패` : `${name} ${M.levels[k]} · 둔 적 없음`; row.append(q);
-      }
-      g.append(row);
-    }
-    return box;
-  }
   function allStats(container, game) {
     const box = el('div', 'rec-all');
     const note = el('p', 'rec-note', '불러오는 중…');
     box.append(note); container.append(box);
     if (!game) return;
-    if (Records.models) {
-      Cloud.models(game).then(rows => {
-        if (!rows) { note.textContent = '모델별 결과를 불러올 수 없어요 · 잠시 후 다시 열어 주세요'; return; }
-        box.prepend(modelGrid(rows, true));
-        note.textContent = '사람이 무르기 없이 끝까지 둔 판만 세요 · 결과는 IP 주소와 함께 서버에 저장돼요';
-      });
-      return;
-    }
     Cloud.stats().then(v => {
       const g = v && v[game];
       note.textContent = '';
@@ -302,6 +265,14 @@
 
   // Records rows. opts: { names: {game: title} (show game name), href(rec) -> link (다시 보기), onDelete(rec), empty: text }
   const RecordList = {
+    // a link that opens the record on any device: the phone's share sheet, or the clipboard
+    share(r) {
+      const say = (title, body) => window.Fx?.ask ? window.Fx.ask({ title, body, cancel: '닫기', ok: '확인' }) : alert(title + (body ? '\n' + body : ''));
+      return Cloud.share(r).then(url => {
+        if (navigator.share && matchMedia('(pointer: coarse)').matches) return navigator.share({ url }).catch(() => {});
+        return navigator.clipboard.writeText(url).then(() => say('링크를 복사했어요', url), () => say('기록 링크', url));
+      }, () => say('링크를 만들 수 없어요', '인터넷 연결을 확인해 주세요.'));
+    },
     render(container, recs, opts) {
       opts = opts || {};
       container.textContent = '';
@@ -318,9 +289,7 @@
         if (recTab === 'all') { allStats(container, game); return; }
         const st = game ? Records.stats(game) : {};
         const lv = Object.keys(LEVEL).filter(k => st[k] && st[k].w + st[k].l + st[k].d);
-        if (Records.models) {
-          container.append(modelGrid(recs.map(r => ({ model: modelOf(r), level: r.level, w: +(r.result === 'win'), l: +(r.result === 'loss'), d: +(r.result === 'draw') })).filter(r => r.model), false));
-        } else if (lv.length) {
+        if (lv.length) {
           const box = el('div', 'rec-stats');
           for (const k of lv) {
             const { w, l, d } = st[k], n = w + l + d, pct = Math.round(w / n * 100);
@@ -347,7 +316,7 @@
           container.append(f);
         }
         if (recFilter !== 'all') recs = recs.filter(r => modeKey(r) === recFilter);
-        if (recs.length && !Records.models) {
+        if (recs.length) {
           const t = summary(recs), wl = t.w + t.l;
           const k = el('div', 'rec-kpis');
           const kpi = (b, small) => { const d = el('div', 'rec-kpi'); d.append(el('b', null, b), el('small', null, small)); k.append(d); };
@@ -361,7 +330,7 @@
           for (const r of recs.slice(0, 15).reverse()) { const i = el('i', resClass(r)); i.title = resText(r); form.append(i); }
           container.append(form);
         }
-        const note = el('p', 'rec-note', Records.models ? '무르기 없이 끝까지 둔 판만 세요 · 어느 AI였는지 적히지 않은 예전 판은 빠져 있어요' : '내 기록은 이 기기에만 저장돼요. 다른 사람과 합친 기록은 “전체 기록” 탭에서 볼 수 있어요.');
+        const note = el('p', 'rec-note', '내 기록은 이 기기에만 저장돼요. 다른 사람과 합친 기록은 “전체 기록” 탭에서 볼 수 있어요.');
         container.append(note);
       }
       if (!recs.length) { container.append(el('p', 'rec-empty', opts.empty || '아직 저장된 기록이 없어요')); return; }
@@ -388,24 +357,12 @@
         if (r.shared) meta.push('공유받음');
         if (r.helped) meta.push('집계 제외');
         main.append(el('b', null, (opts.names ? (opts.names[r.game] || r.game) + ' · ' : '') + modeText(r)), el('small', null, meta.join(' · ')));
-        if (Records.models && !opts.names) {
-          const M = Records.models, id = r.engine || r.model, [name, letter, colour] = (r.mode === 'ai' && id && M.info(id)) || [r.mode === 'ai' ? 'AI' : MODE[r.mode], r.mode === 'ai' ? '?' : r.mode === 'online' ? '온' : '둘', 'var(--dim)'];
-          const ic = el('i', 'rec-ic', letter); if (r.mode === 'ai' && id && M.sign && M.sign(id)) ic.innerHTML = M.sign(id); ic.style.background = colour; ic.setAttribute('aria-hidden', 'true');
-          main.firstChild.textContent = (r.watch ? 'AI끼리 · ' : '') + name + (r.mode === 'ai' && M.levels[r.level] ? ' · ' + M.levels[r.level] : '') + (r.custom ? ' · 이어 둔 판' : '');
-          row.classList.add('by-model'); row.append(ic, main, el('span', 'rec-res ' + resClass(r), resText(r)));
-        } else row.append(el('span', 'rec-res ' + resClass(r), resText(r)), main);
+        row.append(el('span', 'rec-res ' + resClass(r), resText(r)), main);
         if (opts.href) { const go = el('span', 'rec-go'); go.setAttribute('aria-hidden', 'true'); row.append(go); }
         li.append(row);
         if (opts.onDelete) {
           const sh = el('button', 'rec-del rec-share'); sh.type = 'button'; sh.setAttribute('aria-label', '기록 링크 공유'); sh.title = '링크 공유';
-          sh.onclick = () => {
-            sh.disabled = true;
-            const say = (title, body) => window.Fx?.ask ? window.Fx.ask({ title, body, cancel: '닫기', ok: '확인' }) : alert(title + (body ? '\n' + body : ''));
-            Cloud.share(r).then(url => {
-              if (navigator.share && matchMedia('(pointer: coarse)').matches) return navigator.share({ url }).catch(() => {});
-              return navigator.clipboard.writeText(url).then(() => say('링크를 복사했어요', url), () => say('기록 링크', url));
-            }, () => say('링크를 만들 수 없어요', '인터넷 연결을 확인해 주세요.')).finally(() => { sh.disabled = false; });
-          };
+          sh.onclick = () => { sh.disabled = true; RecordList.share(r).finally(() => { sh.disabled = false; }); };
           li.append(sh);
           const d = el('button', 'rec-del'); d.type = 'button'; d.setAttribute('aria-label', '기록 삭제'); d.title = '삭제';
           d.onclick = () => {
