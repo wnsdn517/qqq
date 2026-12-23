@@ -23,6 +23,7 @@
   // ---- shared server (Supabase, supabase/schema.sql): only the publishable key here; the tables are closed and
   // the rpc functions never return the IP the server stores with each result / shared record ----
   const SB = 'https://tdbdfnkenqjdenjcvjrw.supabase.co/rest/v1/rpc/', SBKEY = 'sb_publishable_wr__WzeFMkA9bduKSbVSlw_TF4-72S-';
+  const TEST = navigator.webdriver || /Headless/.test(navigator.userAgent);   // a browser driven by a test: not a player, not a visitor
   const BASE = new URL('./', document.currentScript?.src || location.href);   // site root (records.js sits there)
   const rpc = (fn, body, keepalive) => fetch(SB + fn, {
     method: 'POST', keepalive: !!keepalive, headers: { apikey: SBKEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}),
@@ -34,7 +35,7 @@
   const Cloud = {
     // a finished game -> everyone's win rates (shared records opened here are someone else's game)
     report(r) {
-      if (!r || !r.game || !r.result || r.shared) return;
+      if (!r || !r.game || !r.result || r.shared || TEST) return;
       // p_engine: the model a person played to the end by themselves (modelOf); empty for every other game
       sent = rpc('submit_result', {
         p_game: r.game, p_mode: r.mode, p_level: r.mode === 'ai' ? r.level || null : null, p_result: r.result,
@@ -59,8 +60,10 @@
     // everyone's results per AI model of one game: [{ model, level, w, l, d }] (the person's side), or null
     // (supabase/model-stats.sql not run yet, or offline)
     models(game) { return sent.then(() => rpc('model_stats', { p_game: game })).then(rows => (rows || []).map(x => ({ model: x.model, level: x.level, w: +x.w, l: +x.l, d: +x.d }))).catch(() => null); },
-    // one page load -> visit counters (vid: random id kept in this browser, tells visitors apart)
+    // one page load -> visit counters (vid: random id kept in this browser, tells visitors apart). Only people on the
+    // site itself: not a browser driven by a test, nor a copy of the site on this computer or network
     visit() {
+      if (TEST || /^(localhost|[\d.]+|\[.*\]|.*\.(local|test))$/.test(location.hostname)) return Promise.resolve();
       let vid;
       try {
         vid = localStorage.getItem('qqq-vid');
@@ -410,18 +413,8 @@
   window.Records = Records;
   window.Cloud = Cloud;
   Cloud.open();
-  // counted first, so "today" includes this visit; an element #siteCount (home footer) gets the counters
-  const visited = Cloud.visit();
-  visited.then(() => {
-    const box = document.getElementById('siteCount');
-    if (box) Cloud.site().then(v => {
-      if (!v) return;
-      const n = k => (+v[k] || 0).toLocaleString();
-      box.textContent = `오늘 접속 ${n('today_visitors')}명 · 누적 ${n('total_visitors')}명 · 오늘 ${n('today_plays')}판 · 누적 ${n('total_plays')}판`;
-      box.hidden = false;
-    });
-  });
-  Cloud.visited = visited;
+  // counted first, so that the home page's totals (Cloud.visited, then Cloud.site) include this visit
+  Cloud.visited = Cloud.visit();
   addEventListener('hashchange', Cloud.open);
   window.MoveList = MoveList;
   window.RecordList = RecordList;
