@@ -10,6 +10,7 @@
 <script src="../i18n.js" data-dict="janggi"></script>
 <script src="../records.js"></script>
 <script src="../fx.js"></script>
+<script src="../janggi-remote.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23c98f3a'/%3E%3Cpath d='M8 10h48M8 22h48M8 34h48M8 46h48M8 58h48M8 10v48M56 10v48M32 10v48' stroke='%235b3a14' stroke-width='2.2' fill='none'/%3E%3Ccircle cx='22' cy='40' r='9' fill='%232e7d4f' stroke='%23fbf1d9' stroke-width='2.5'/%3E%3Ccircle cx='42' cy='24' r='9' fill='%23b3261e' stroke='%23fbf1d9' stroke-width='2.5'/%3E%3C/svg%3E">
@@ -674,7 +675,7 @@ function ENGINE() {
         <button class="btn grow" id="newBtn">새 게임</button>
       </div>
       <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
-        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div></div>
+        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button><button data-v="max">최강</button></div></div>
       <div class="row setup-only" id="sideRow"><span class="lbl">내 편</span>
         <div class="seg" id="sideSeg"><button data-v="1">초 (먼저)</button><button data-v="-1">한 (나중)</button></div></div>
       <div class="row setup-only" id="choRow"><span class="lbl" title="초 차림">초 차림</span><div class="seg lay-seg" id="choSeg" title="왼쪽부터 놓을 말"></div></div>
@@ -717,7 +718,7 @@ const GLYPH = {
   cho: { 1: '卒', 2: '士', 3: '象', 4: '馬', 5: '包', 6: '車', 7: '楚' },
   han: { 1: '兵', 2: '士', 3: '象', 4: '馬', 5: '包', 6: '車', 7: '漢' },
 };
-const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
+const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움', max: '최강' };
 const rowOf = s => (s / 9) | 0, colOf = s => s % 9;
 const sideName = c => c === 1 ? '초' : '한';
 const sqText = s => `${colOf(s) + 1},${10 - rowOf(s)}`;
@@ -756,11 +757,24 @@ worker = makeWorker();
 function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
 function requestAi() {
   if (!started || mode !== 'ai' || over || turn === humanSide || view) return;
-  const id = ++reqId, p = turn, arr = Array.from(board), opt = { ...E.LEVELS[level], bik: gameBik, rep: keys.slice() };
+  const id = ++reqId, p = turn, arr = Array.from(board), opt = { ...E.LEVELS[level === 'max' ? 'hard' : level], bik: gameBik, rep: keys.slice() };
   thinking = true; updateBars(); updateStatus();
   const t0 = Date.now();
   const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, 550 - (Date.now() - t0))); };
   onAiReply = deliver;
+  if (level === 'max' && window.JanggiRemote) {
+    // 최강: Fairy-Stockfish on its author's computer.  Off or busy: this move comes from 어려움, and the game goes on
+    const legal = E.legal(board, p, gameBik);
+    JanggiRemote.ask(remoteSetup(), remoteMoves(), legal.map(uciMove)).then(u => {
+      const m = legal.find(x => uciMove(x) === u);
+      if (m === undefined) throw new Error('offline');
+      deliver({ id, move: m, depth: 0, remote: true });
+    }).catch(e => {
+      if (id !== reqId) return;
+      const r = E.search(Int8Array.from(arr), p, opt); r.id = id; r.fallback = e.message; deliver(r);
+    });
+    return;
+  }
   if (worker) {
     worker.postMessage({ id, board: arr, p, opt });
     // a stuck or killed worker must not freeze the game: replace it and answer locally with a short search
@@ -774,9 +788,21 @@ function requestAi() {
     setTimeout(() => { const r = E.search(Int8Array.from(arr), p, opt); r.id = id; deliver(r); }, 30);
   }
 }
+// 최강's messages: squares as Fairy-Stockfish writes them (file a-i from the left, rank 1 at 초's back row); a pass is the king to its own square
+const uciSq = s => String.fromCharCode(97 + colOf(s)) + (10 - rowOf(s));
+const uciMove = m => uciSq((m / 90) | 0) + uciSq(m % 90);
+const remoteSetup = () => `${gameLay[0]}${gameLay[1]}${gameBik === 'ban' ? 'b' : 'd'}`;
+function remoteMoves() {
+  let b = E.newBoard(gameLay[0], gameLay[1]), t = 1;
+  return moves.map(m => {
+    let u;
+    if (m === E.PASS) { const k = uciSq(b.indexOf(t * 7)); u = k + k; } else { u = uciMove(m); b = E.apply(b, m); }
+    t = -t; return u;
+  });
+}
 function applyAi(r) {
   clearTimeout(aiTimer); thinking = false;
-  aiInfo = r.depth ? `${r.depth}수 앞까지 읽음` : '';
+  aiInfo = r.remote ? '' : r.fallback ? (r.fallback === 'busy' ? '최강이 바빠서 이 수는 어려움이 뒀어요' : '최강이 꺼져 있어 이 수는 어려움이 뒀어요') : r.depth ? `${r.depth}수 앞까지 읽음` : '';
   if (view || !started || over || turn === humanSide || !Number.isInteger(r.move) || r.move < 0) { render(); return; }
   play(r.move);
 }
@@ -800,7 +826,18 @@ function toSetup() {
   resetGame(lay);
   Setup.enter(render);
 }
-function startNew() { setSetupNote(''); Setup.leave(newGame); }
+function startNew() {
+  setSetupNote('');
+  if (mode === 'ai' && level === 'max') { maxNote().then(ok => { if (ok && !started && level === 'max') Setup.leave(newGame); }); return; }
+  Setup.leave(newGame);
+}
+// 최강 runs on its author's computer, which is not always on: asked when it is chosen and before a game with it starts
+const MAX_OFF = '최강은 지금 쉬고 있어요. 다른 난이도를 고르거나 나중에 다시 와 주세요';
+function maxNote() {
+  if (!window.JanggiRemote) { setSetupNote(MAX_OFF); return Promise.resolve(false); }
+  setSetupNote('최강을 부르는 중…');
+  return JanggiRemote.ready().then(ok => { if (level === 'max' && !started) setSetupNote(ok ? '' : MAX_OFF); return ok; });
+}
 function setSetupNote(t) { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
 function pushHist() { hist.push({ board: board.slice(), turn, passes, nk: keys.length, nm: moves.length, last: lastMove }); }
 function play(m) {
@@ -1194,7 +1231,7 @@ function setMode(m) {
 }
 $('tabAi').onclick = () => setMode('ai');
 $('tabLocal').onclick = () => setMode('local');
-$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); if (started) updateBars(); };
+$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); if (started) updateBars(); if (v === 'max') maxNote(); else setSetupNote(''); };
 $('sideSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v || v === humanSide) return; humanSide = v; store.set('side', String(v)); syncControls(); if (!started) { resetGame(lay); render(); } };
 $('bikSeg').onclick = e => { const v = e.target.dataset?.v; if (!v || v === bik) return; bik = v; store.set('bik', v); syncControls(); };
 // arrow keys step through the move list (Home / End jump); ignored while typing in a field
