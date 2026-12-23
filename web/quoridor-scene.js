@@ -563,7 +563,7 @@ void main(){
 
   window.QScene = {
     mount, sync, view, enable, repaint, show,
-    refit() { if (!on || name === 'lobby') return; const to = shot(name); if (!camTo || Math.abs(to.x - camTo.x) + Math.abs(to.y - camTo.y) + Math.abs(to.S - camTo.S)*300 < .6) return; if (now() - camT > camDur) place(true); else camTo = to; wake(); },
+    refit() { if (!on) return; const to = shot(name); if (!camTo || Math.abs(to.x - camTo.x) + Math.abs(to.y - camTo.y) + Math.abs(to.S - camTo.S)*300 < .6) return; if (now() - camT <= camDur) camTo = to; else if (name === 'lobby') { camDur = still.matches ? 1 : 420; place(false); } else place(true); wake(); },
     // the picture around a screen point, w x h css pixels of it, into a 2d canvas (the touch magnifier)
     peek(to, x, y, w, h) { if (!on) return; const s = cv.width/innerWidth, c = to.getContext('2d'); c.fillStyle = '#0d0f12'; c.fillRect(0, 0, to.width, to.height); c.drawImage(cv, (x - w/2)*s, (y - h/2)*s, w*s, h*s, 0, 0, to.width, to.height); },
     get on() { return on; }, get active() { return on || !!waiting; }, get sample() { return sample; }, again() { was = nearWas = ''; wake(); }, get wanted() { return wanted; }, get at() { return name; },

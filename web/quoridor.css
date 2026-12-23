@@ -151,7 +151,7 @@ body.setup .controls .field-h .lbl::before { display: none; }
 .foe.off { opacity: .5; }
 .foe-info { margin-top: 12px; padding: 13px 15px 14px; border-radius: 16px; background: var(--surface-2); }
 .foe-info p { display: flex; gap: 9px; margin: 6px 0 0; font-size: 14px; line-height: 1.45; color: var(--dim); }
-.foe-info p:first-child { margin: 0; }
+.foe-info p:first-child { margin: 0; } .foe-info > div:not(.on) { display: none; }
 .foe-info .top { align-items: center; justify-content: space-between; margin-bottom: 9px; }
 .foe-info .top b { font-size: 17px; font-weight: 750; color: var(--ink); }
 .foe-info em { font-style: normal; color: var(--ink); }
@@ -357,30 +357,36 @@ body:not(.setup) .rail > .viewer { flex: none; padding: 16px 18px 18px; border-r
 @media (max-width: 899px) {
   body:has(.viewer.lab:not([hidden])) { --board-max: min(calc(100vw - 16px), calc(100svh - 330px)); }
   .viewer.lab > .vw-range { display: none; } .vw-best { min-height: 44px; margin: 4px 0 2px; } .vw-best button { min-height: 42px; }
-  :root { --bar: 44px; --board-max: min(calc(100vw - 16px), calc(100svh - 304px)); --hero: clamp(96px, 100svh - 572px, 46svh); }   /* the card gets the height it needs, the maze the rest */
+  :root { --bar: 44px; --board-max: min(calc(100vw - 16px), calc(100svh - 304px)); --hero: clamp(96px, 100svh - 572px, 46svh); }   /* the card gets the height it needs, the maze the rest: fitLobby of records.js measures it */
   .logo { left: 12px; top: max(8px, env(safe-area-inset-top)); width: 34px; height: 34px; }
   .hdr-acts { right: 12px; top: max(8px, env(safe-area-inset-top)); gap: 6px; }
   body.shell .hbtn { width: 36px; height: 36px; border-color: transparent; }
   #lobbyFree { right: 0; bottom: auto; height: var(--hero); }
   body.setup .app { min-height: 0; }
-  body.setup .app > header > h1 { left: 18px; bottom: auto; top: calc(var(--hero) - 50px); font-size: 40px; }
+  body.setup .app > header > h1 { left: 18px; bottom: auto; top: calc(var(--hero) - 50px); font-size: 40px; transition: top .34s cubic-bezier(.23,1,.32,1); }
   body.setup .ginfo { display: none; }
-  body.setup .rail { left: 0; right: 0; top: var(--hero); bottom: 0; width: auto; justify-content: flex-start; order: 0; }
+  body.setup .rail { left: 0; right: 0; top: auto; bottom: 0; max-height: calc(100svh - 96px); width: auto; justify-content: flex-start; order: 0; }
+  body.setup .rail::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 100svh; background: var(--surface); }      /* below the card while it slides */
   body.setup .rail > .mode-pick { padding: 14px 16px 2px; border-radius: 24px 24px 0 0; }
-  body.setup .rail > .controls { flex: 1; min-height: 0; padding: 0 16px max(12px, env(safe-area-inset-bottom)); border-radius: 0; }
-  body.setup .rail > #onlineSlot:has(> .panel:not([hidden])) { flex: 1; min-height: 0; }
-  body.setup #onlineSlot > .panel { height: 100%; max-height: none; padding: 10px 16px 20px; border-radius: 0; }
+  body.setup .rail > .controls { flex: 0 1 auto; min-height: 0; padding: 0 16px max(12px, env(safe-area-inset-bottom)); border-radius: 0; }
+  body.setup .rail > #onlineSlot:has(> .panel:not([hidden])) { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  body.setup #onlineSlot > .panel { min-height: 0; max-height: none; padding: 10px 16px 20px; border-radius: 0; }
   body.setup .rail > .panel, body.setup #onlineSlot > .panel { background: var(--surface); }
   body.setup:not(.scene) .game { left: 50%; top: calc(var(--hero)/2); width: 56vw; } body.setup:not(.scene) .game > .board-wrap { width: 100%; transform: translate(6%, 2%) perspective(620px) rotateX(50deg) rotateZ(28deg) scale(.92); }
-  .prep-page { gap: 14px; padding-top: 10px; min-height: 100%; }
+  .prep-page { gap: 14px; padding-top: 10px; }
   .field-h { margin-bottom: 6px; }
   .foes { margin: 0 -10px; gap: 0; } .foe { flex-basis: 60px; } .foe i { width: 46px; height: 46px; font-size: 23px; } .foe span { max-width: 62px; }
   .foe-info { margin-top: 7px; padding: 10px 13px 11px; } .foe-info .top { margin-bottom: 5px; } .foe-info p { margin-top: 3px; font-size: 13.5px; }
+  /* as tall as the longest of the opponents' texts, so the card stays still from one to the next */
+  .foe-info:has(> div) { display: grid; grid-template-columns: minmax(0, 1fr); } .foe-info > div { grid-area: 1 / 1; } .foe-info:not(.fold) > div:not(.on) { display: block; visibility: hidden; }
+  .foe-info.tap { cursor: pointer; } .foe-info.tap .power { margin-left: auto; }
+  .foe-info.tap .top::after { content: ''; flex: none; width: 7px; height: 7px; margin: 4px 3px 0 5px; border: solid var(--dim); border-width: 2px 0 0 2px; transform: rotate(45deg); }
+  .foe-info.fold .top { margin: 0; } .foe-info.fold .top::after { margin-top: -4px; transform: rotate(225deg); } .foe-info.fold p:not(.top) { display: none; }
   .seg button, body.setup .controls .seg button { min-height: 38px; }
   /* who starts: label and choice on one line */
   #colorRow { display: flex; align-items: center; gap: 14px; } #colorRow .field-h { margin: 0; } #colorRow .seg { flex: 1; }
   .btn.big { min-height: 52px; }
-  #startBtn { position: sticky; bottom: 0; z-index: 1; margin-top: auto; }
+  #startBtn { position: sticky; bottom: 0; z-index: 1; }
   .prep-more { margin: -8px 0 -4px; }
 
   body.shell:not(.setup) { height: 100svh; overflow: hidden; }
@@ -388,7 +394,7 @@ body:not(.setup) .rail > .viewer { flex: none; padding: 16px 18px 18px; border-r
   body:not(.setup) .game { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; gap: 3px; }
   .game > * { width: 100%; } .game > .board-wrap { width: var(--board-max); flex: none; }
   .seat-bar .state { line-height: 1.25; } .seat-bar .name { font-size: 16px; }
-  .game > .odds { order: 3; height: 36px; flex: none; width: calc(100% - 8px); } .game > .wingraph { order: 4; display: none; } .game > .viewer { order: 5; } .game > .status { order: 5; } .game > .toolbar { order: 6; }
+  .game > .odds { order: 3; height: 36px; flex: none; width: calc(100% - 8px); } .game > .verdict { order: 3; flex: none; min-height: 20px; font-size: 14px; font-weight: 650; line-height: 20px; text-align: center; white-space: nowrap; } .odds[hidden] + .verdict { display: none; } .odds.wait + .verdict { visibility: hidden; } .game > .wingraph { order: 4; display: none; } .game > .viewer { order: 5; } .game > .status { order: 5; } .game > .toolbar { order: 6; }
   .od-n { font-size: 17px; padding: 0 15px; }
   /* the tools: four plain keys, no box */
   .toolbar { justify-content: space-around; gap: 0; margin: 0; padding: 0; border: 0; background: none; }
@@ -411,13 +417,13 @@ body:not(.setup) .rail > .viewer { flex: none; padding: 16px 18px 18px; border-r
   /* a past position: the player takes the place of the tools */
   body.viewing .toolbar { display: none; }
   body:not(.setup) .viewer { padding: 10px 14px 12px; border-radius: 20px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--line); flex: none; } .viewer[hidden] { display: none; }
-  body.viewing .seat-bar .state { display: none; } body.viewing { --bar: 36px; }
+  body.viewing .seat-bar .state { display: none; } body.viewing { --bar: 36px; --board-max: min(calc(100vw - 16px), calc(100svh - 322px)); }
   .vw-now { min-height: 28px; } .vw-now b { font-size: 21px; } .vw-range { margin: 0; height: 22px; }
   .vw-keys button { width: 42px; height: 40px; } .vw-keys .play, .vw-keys .play:hover:not(:disabled) { width: 48px; height: 48px; }
   .vw-acts { margin-top: 8px; } .vw-acts .btn { min-height: 40px; }
 
   .status.dock:not(.result):not(.quiet) { flex-wrap: wrap; background: var(--surface); border-radius: 16px; padding: 10px 14px; }
-  .game:has(> .status.dock:not(.quiet):not(.result)) > :is(.toolbar, .odds) { display: none; }
+  .game:has(> .status.dock:not(.quiet):not(.result)) > :is(.toolbar, .odds, .verdict) { display: none; }
   .status.dock.result { background: linear-gradient(transparent, var(--bg) 38%); padding: 40px 6px 8px; }
   .status.dock.result .btn { flex: 1 1 auto; padding: 0 10px; font-size: 14.5px; white-space: nowrap; }
   .status.dock.result #statusBtns { width: 100%; }
@@ -425,7 +431,7 @@ body:not(.setup) .rail > .viewer { flex: none; padding: 16px 18px 18px; border-r
   .status.dock.result { flex-wrap: wrap; } .status.dock.result #statusText { flex: 1 1 0; }
   .status.dock.result .res-log { display: grid; place-items: center; align-self: flex-start; flex: none; width: 46px; height: 46px; margin-top: 1px; padding: 0; border: 0; border-radius: 15px; background: var(--surface-2); color: var(--ink); } .res-log svg { width: 23px; height: 23px; }
   .vw-log { display: grid; } .vw-now { gap: 8px; }
-  .game:has(> .status.result) > :is(#barBot, .toolbar, .odds) { visibility: hidden; }
+  .game:has(> .status.result) > :is(#barBot, .toolbar, .odds, .verdict) { visibility: hidden; }
   body.online-mode .op-pill { bottom: auto; top: max(9px, env(safe-area-inset-top)); right: 102px; }
 }
 /* a tall phone has room for the curve as well */
@@ -437,10 +443,10 @@ body:not(.setup) .rail > .viewer { flex: none; padding: 16px 18px 18px; border-r
 }
 /* a phone on its side, or a very low window: board left, the rest right */
 @media (max-width: 899px) and (max-height: 520px) and (orientation: landscape) {
-  :root { --bar: 38px; --board-max: calc(100svh - 96px); }
+  :root, body.viewing { --bar: 38px; --board-max: calc(100svh - 96px); }
   body.shell:not(.setup) .app { flex-direction: row; align-items: center; justify-content: center; gap: 18px; padding: 6px 10px 6px 58px; }
   body:not(.setup) .rail { height: 100%; padding-top: 52px; }
-  body.setup .rail { left: 46%; top: 0; } #lobbyFree { right: 54%; height: 100%; } body:not(.setup) .game { width: auto; }
+  body.setup .rail { left: 46%; top: 0; max-height: none; } body.setup .rail > :is(.controls, #onlineSlot:has(> .panel:not([hidden]))) { flex: 1; } body.setup #onlineSlot > .panel { flex: 1; } #lobbyFree { right: 54%; height: 100%; } body:not(.setup) .game { width: auto; }
   body.setup .app > header > h1 { top: auto; bottom: 14px; font-size: 34px; }
   body.setup .rail > .mode-pick { border-radius: 0; padding-top: 56px; }
   .game > .toolbar { position: absolute; right: calc(100% + 6px); bottom: 0; flex-direction: column; } .toolbar .tb { font-size: 0; min-height: 40px; width: 40px; }

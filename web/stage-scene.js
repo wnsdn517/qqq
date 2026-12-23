@@ -249,7 +249,7 @@ void main(){
     if (which === 'end') return { S: S*(wide ? .88 : .83), H: 1050, tilt: art.end?.tilt ?? .74, turn: art.end?.turn || 0, roll: (flip() ? Math.PI : 0) + (art.end?.roll ?? .16), x: r.left + r.width*(wide ? .47 : .48), y: r.top + r.height*.47 };
     // the lobby: the free space beside (desktop) or above (phone) the settings
     const side = document.getElementById('lobbyFree')?.getBoundingClientRect(), fx = side && side.width ? side : { left: 0, top: 0, width: wide ? W - 440 : W, height: wide ? H : H*.42 };
-    const L = wide ? Math.min(fx.width/600, H/640) : Math.min(fx.width/540, fx.height/(art.lobby?.turn ? 520 : 330));      // an upright board is as tall as it is wide
+    const L = wide ? Math.min(fx.width/600, H/640) : Math.min(fx.width/(art.lobby?.turn ? 595 : 540), fx.height/(art.lobby?.turn ? 520 : 330));      // an upright board is as tall as it is wide, and stands to the right
     return { S: L*(art.lobby?.zoom || 1), H: 1150, tilt: art.lobby?.tilt ?? .93, turn: art.lobby?.turn || 0, roll: art.lobby?.roll ?? -.5, x: fx.left + fx.width*(.5 + (art.lobby?.right || 0)), y: fx.top + fx.height*(wide ? .53 : .56) };
   }
   function place(jump) {
@@ -400,7 +400,7 @@ void main(){
     hush(v) { hushTo = still.matches ? 0 : v; if (on && hushTo !== hush) wake(); }, slow(r, ms) { if (still.matches) return; rate = r; slowTill = now() + ms; }, get clock() { return T; },
     mount, view, sync, repaint, enable, ring, wake, lift,
     demo(list, from) { demo = list; demoFrom = from || 0; demoAt = demoFrom; if (on && name === 'lobby') wake(); },
-    refit() { if (!on || name === 'lobby') return; const to = shot(name); if (!camTo || Math.abs(to.x - camTo.x) + Math.abs(to.y - camTo.y) + Math.abs(to.S - camTo.S)*300 < .6) return; if (now() - camT > camDur) place(true); else camTo = to; wake(); },
+    refit() { if (!on) return; const to = shot(name); if (!camTo || Math.abs(to.x - camTo.x) + Math.abs(to.y - camTo.y) + Math.abs(to.S - camTo.S)*300 < .6) return; if (now() - camT <= camDur) camTo = to; else if (name === 'lobby') { camDur = still.matches ? 1 : 420; place(false); } else place(true); wake(); },
     get on() { return on; }, get active() { return on || !!waiting; }, get side() { return cam ? Math.min(1, Math.max(0, cam.tilt/.5)) : 0; }, get at() { return name; }, get wanted() { return wanted; }, get still() { return still.matches; }, get soft() { return soft; }, again() { look = ''; wake(); },
   };
   window.StageScene = StageScene;
