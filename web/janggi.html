@@ -7,10 +7,12 @@
 <meta name="theme-color" content="#0b0d12">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../janggi.css">
 <script src="../i18n.js" data-dict="janggi"></script>
 <script src="../records.js"></script>
 <script src="../fx.js"></script>
 <script src="../janggi-remote.js"></script>
+<script src="../janggi-glyphs.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23c98f3a'/%3E%3Cpath d='M8 10h48M8 22h48M8 34h48M8 46h48M8 58h48M8 10v48M56 10v48M32 10v48' stroke='%235b3a14' stroke-width='2.2' fill='none'/%3E%3Ccircle cx='22' cy='40' r='9' fill='%232e7d4f' stroke='%23fbf1d9' stroke-width='2.5'/%3E%3Ccircle cx='42' cy='24' r='9' fill='%23b3261e' stroke='%23fbf1d9' stroke-width='2.5'/%3E%3C/svg%3E">
@@ -18,61 +20,17 @@
 /* board-specific only: generic chrome lives in ../common.css. The board is 9 x 10 points, so it is limited by height too. */
 :root {
   --board-max: min(560px, max(300px, calc((100svh - 250px) * .9)));
-  --jg-board: light-dark(#e9c98f, #7d5b31);
-  --jg-ink: light-dark(#4d3115, #ead2a2);
-  --jg-cho: light-dark(#2e7d4f, #3fa16a);
-  --jg-han: light-dark(#b3261e, #dc4b41);
-  --jg-cream: #fbf1d9;
-  --jg-wood: light-dark(#f3dfb0, #ecd6a6);
-  --jg-rim: light-dark(#7a5526, #5a3d1c);
-  --hl: light-dark(rgba(234,179,8,.5), rgba(234,179,8,.42));
-  --sel: light-dark(rgba(37,99,235,.35), rgba(91,147,255,.4));
-  --tgt: light-dark(rgba(16,185,129,.85), rgba(52,211,153,.9));
 }
 .board-wrap { aspect-ratio: 9 / 10; }
 #board { display: block; width: 100%; height: 100%; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
-.jg-bg { fill: var(--jg-board); }
-.jg-ln { stroke: var(--jg-ink); stroke-width: 2; stroke-linecap: round; }
-.jg-river { font: 700 34px/1 Batang, 'Noto Serif KR', serif; fill: var(--jg-ink); opacity: .6; text-anchor: middle; dominant-baseline: central; }
-.jg-shade { fill: #000; opacity: .28; }
-/* pieces: wooden discs with coloured ink characters (초 = cho ink, 한 = han ink), like a real 장기 set */
-.jg-disc { fill: var(--jg-wood); stroke: var(--jg-rim); stroke-width: 1.6; }
-.jg-inner { fill: none; stroke: var(--jg-rim); stroke-opacity: .55; stroke-width: 1.2; }
-.jg-shine { fill: #fff; opacity: .2; pointer-events: none; }
-.jg-glyph { font: 900 27px/1 'Noto Serif KR', Batang, 'MS Mincho', 'SimSun', serif; text-anchor: middle; dominant-baseline: central; pointer-events: none; paint-order: stroke; stroke: var(--jg-wood); stroke-width: 2px; stroke-linejoin: round; }
-.jg-piece.cho .jg-glyph { fill: var(--jg-cho); }
-.jg-piece.han .jg-glyph { fill: var(--jg-han); }
-.jg-last { fill: var(--hl); }
-.jg-sel { fill: var(--sel); }
-.jg-tgt { fill: var(--tgt); }
-.jg-cap { fill: none; stroke: var(--p2); stroke-width: 4; }
-.jg-chk { fill: none; stroke: var(--p2); stroke-width: 5; animation: jgChk 1.1s ease-in-out infinite; }
-@keyframes jgChk { 50% { opacity: .3; } }
-@media (prefers-reduced-motion: reduce) { .jg-chk { animation: none; } }
-.seat-bar.cho { --c: var(--jg-cho); }
-.seat-bar.han { --c: var(--jg-han); }
 /* how-to walkthrough inside the 게임 방법 panel (structure as in quoridor.html; colours from the janggi board) */
-.gh-stage svg { background: var(--jg-board); border-radius: var(--r-lg); }
+.gh-stage svg { background: var(--jg-board-b); border-radius: var(--r-lg); }
 .gh-stage .hp { transition: transform .5s ease; }
 .gh-stage .hw-ln { stroke: var(--jg-ink); stroke-width: 1; opacity: .6; }
 .gh-stage .hw-dot { fill: var(--p1); opacity: .85; }
 .gh-stage .hw-ring { fill: none; stroke: var(--p2); stroke-width: 2.5; }
 .gh-stage .hw-x { fill: none; stroke: var(--p2); stroke-width: 2.5; stroke-linecap: round; }
 .gh-stage .hw-tap { fill: none; stroke: var(--jg-ink); stroke-width: 2.5; opacity: .7; }
-.gh-stage .hw-cho { fill: var(--jg-cho); stroke: var(--jg-cream); stroke-width: 1.5; }
-.gh-stage .hw-han { fill: var(--jg-han); stroke: var(--jg-cream); stroke-width: 1.5; }
-.gh-stage .hw-g { font: 700 11px/1 Batang, 'Noto Serif KR', 'SimSun', serif; fill: var(--jg-cream); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
-#choRow > .lbl, #hanRow > .lbl { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='8' fill='none' stroke='%23000' stroke-width='2.2'/%3E%3Ccircle cx='12' cy='12' r='3' fill='%23000'/%3E%3C/svg%3E"); }
-#hanRow > .lbl { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='8' fill='none' stroke='%23000' stroke-width='2.2' stroke-dasharray='3 2.5'/%3E%3C/svg%3E"); }
-#bikRow > .lbl { --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 12h16M12 4v16' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E"); }
-/* 차림 picker: each option is a mini back rank (same glyphs and columns as the board) */
-.seg.lay-seg { display: grid; grid-template-columns: 1fr 1fr; }
-.lay-seg button.lay-opt { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 44px; padding: 4px 4px 5px; font-size: 13px; }
-.lm { display: block; width: 100%; height: auto; }
-.lm-pt { fill: var(--jg-ink); opacity: .45; }
-.lm-g { font: 900 11px/1 'Noto Serif KR', Batang, 'SimSun', serif; text-anchor: middle; dominant-baseline: central; pointer-events: none; paint-order: stroke; stroke: var(--jg-wood); stroke-width: 2px; }
-.lm-g.cho { fill: var(--jg-cho); }
-.lm-g.han { fill: var(--jg-han); }
 .help p { margin: 0 0 8px; font-size: 14px; line-height: 1.6; }
 .help code { font-size: 13px; }
 </style>
@@ -674,7 +632,7 @@ function ENGINE() {
         <button class="btn grow" id="undoBtn">무르기</button>
         <button class="btn grow" id="newBtn">새 게임</button>
       </div>
-      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
+      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span><small id="levelInfo"></small>
         <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button><button data-v="max">최강</button></div></div>
       <div class="row setup-only" id="sideRow"><span class="lbl">내 편</span>
         <div class="seg" id="sideSeg"><button data-v="1">초 (먼저)</button><button data-v="-1">한 (나중)</button></div></div>
@@ -1039,44 +997,66 @@ function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); f
 // the human's side is at the bottom; a 한 player sees the board turned round. hot-seat: the board stays put (초 at the bottom)
 const bottomSide = () => mode === 'local' ? 1 : humanSide;
 const flipped = () => bottomSide() === -1;
+// the pieces as a real set has them: octagons of three sizes (궁 4 cm, 차·포·마·상 3 cm, 사·졸 2 cm; a point is 60 here, about 4.3 cm)
+const PIECE_W = [0, 28, 28, 42, 42, 42, 42, 56];
+// a regular octagon w across its flats, flat sides up and down
+function octPath(x, y, w) {
+  const R = w / 2 / Math.cos(Math.PI / 8);
+  let d = '';
+  for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + k * Math.PI / 4; d += (k ? 'L' : 'M') + (x + R * Math.cos(a)).toFixed(1) + ' ' + (y + R * Math.sin(a)).toFixed(1); }
+  return d + 'Z';
+}
+// 한 in regular script, 초 in cursive except 사 and 졸, as on a real set (janggi-glyphs.js); the font's text where that file is missing
+const INK = { cho: { 1: ['kai', '卒'], 2: ['kai', '士'], 3: ['cao', '象'], 4: ['cao', '马'], 5: ['cao', '包'], 6: ['cao', '车'], 7: ['cao', '楚'] },
+  han: { 1: ['kai', '兵'], 2: ['kai', '士'], 3: ['kai', '象'], 4: ['kai', '馬'], 5: ['kai', '包'], 6: ['kai', '車'], 7: ['kai', '漢'] } };
+function glyphAt(parent, side, t, x, y, size, turned) {
+  const [set, ch] = INK[side][t], d = window.JG_GLYPHS?.[set]?.[ch];
+  const rot = turned ? ' rotate(180)' : '';
+  if (d) el('path', { d, class: 'jg-ink', transform: `translate(${x} ${y})${rot} scale(${(size / 100).toFixed(4)})` }, parent);
+  else el('text', { x: 0, y: 1, class: 'jg-glyph', 'font-size': size, transform: `translate(${x} ${y})${rot}` }, parent).textContent = GLYPH[side][t];
+}
+function drawPiece(parent, side, t, x, y, w, turned) {
+  const g = el('g', { class: `jg-piece ${side}` }, parent), h = w * .09;
+  el('path', { d: octPath(x + w * .03, y + h * 1.7, w * 1.02), class: 'jg-shade' }, g);
+  el('path', { d: octPath(x, y + h, w), class: 'jg-side' }, g);
+  el('path', { d: octPath(x, y, w), class: 'jg-top' }, g);
+  if (w > 24) el('path', { d: octPath(x, y, w * .84), class: 'jg-bevel' }, g);
+  glyphAt(g, side, t, x, y, w * (t <= 2 ? .68 : .64), turned);
+}
 function drawBoard() {
   svg.textContent = '';
   const fl = flipped();
   const P = (r, c) => fl ? [30 + 60 * (8 - c), 30 + 60 * (9 - r)] : [30 + 60 * c, 30 + 60 * r];
   const sq = s => P(rowOf(s), colOf(s));
-  el('rect', { x: 0, y: 0, width: 540, height: 600, rx: 16, class: 'jg-bg' });
+  // a light wooden board with ink lines (a 장기판 has no river: every file runs from one side to the other)
+  const defs = el('defs', {});
+  defs.innerHTML = '<linearGradient id="jgWood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" class="w0"/><stop offset=".55" class="w1"/><stop offset="1" class="w2"/></linearGradient>'
+    + '<radialGradient id="jgFace" cx=".38" cy=".3" r=".8"><stop offset="0" class="f0"/><stop offset="1" class="f1"/></radialGradient>';
+  el('rect', { x: 0, y: 0, width: 540, height: 600, rx: 14, class: 'jg-bg' });
+  for (const [y, a] of [[96, 6], [188, -5], [262, 4], [371, -6], [452, 5], [531, -4]]) el('path', { d: `M0 ${y}C150 ${y + a} 330 ${y - a} 540 ${y + a / 2}`, class: 'jg-grain' });
   for (let r = 0; r < 10; r++) { const [x1, y] = P(r, 0), [x2] = P(r, 8); el('line', { x1, y1: y, x2, y2: y, class: 'jg-ln' }); }
-  for (let c = 0; c < 9; c++) {
-    if (c === 0 || c === 8) { const [x, y1] = P(0, c), [, y2] = P(9, c); el('line', { x1: x, y1, x2: x, y2, class: 'jg-ln' }); }
-    else for (const [ra, rb] of [[0, 4], [5, 9]]) { const [x, y1] = P(ra, c), [, y2] = P(rb, c); el('line', { x1: x, y1, x2: x, y2, class: 'jg-ln' }); }
-  }
+  for (let c = 0; c < 9; c++) { const [x, y1] = P(0, c), [, y2] = P(9, c); el('line', { x1: x, y1, x2: x, y2, class: 'jg-ln' }); }
+  el('rect', { x: 30, y: 30, width: 480, height: 540, class: 'jg-frame' });
   for (const [a, b] of [[[0, 3], [2, 5]], [[0, 5], [2, 3]], [[7, 3], [9, 5]], [[7, 5], [9, 3]]]) {
     const [x1, y1] = P(a[0], a[1]), [x2, y2] = P(b[0], b[1]);
     el('line', { x1, y1, x2, y2, class: 'jg-ln' });
   }
-  el('text', { x: 150, y: 300, class: 'jg-river' }).textContent = '楚河';
-  el('text', { x: 390, y: 300, class: 'jg-river' }).textContent = '漢界';
-  if (lastMove != null && lastMove !== E.PASS) for (const s of [(lastMove / 90) | 0, lastMove % 90]) { const [x, y] = sq(s); el('rect', { x: x - 27, y: y - 27, width: 54, height: 54, rx: 10, class: 'jg-last' }); }
-  if (sel >= 0) { const [x, y] = sq(sel); el('circle', { cx: x, cy: y, r: 27, class: 'jg-sel' }); }
-  for (const p of [1, -1]) if (E.inCheck(board, p)) {
-    for (let s = 0; s < 90; s++) if (board[s] === p * 7) { const [x, y] = sq(s); el('circle', { cx: x, cy: y, r: 31, class: 'jg-chk' }); }
-  }
+  const size = s => PIECE_W[Math.abs(board[s])] || 42;
+  if (lastMove != null && lastMove !== E.PASS) for (const s of [(lastMove / 90) | 0, lastMove % 90]) { const [x, y] = sq(s); el('rect', { x: x - 28, y: y - 28, width: 56, height: 56, rx: 10, class: 'jg-last' }); }
+  if (sel >= 0) { const [x, y] = sq(sel); el('path', { d: octPath(x, y, size(sel) + 10), class: 'jg-sel' }); }
   for (const m of targets) {
     const t = m % 90, [x, y] = sq(t);
-    if (board[t]) el('circle', { cx: x, cy: y, r: 27, class: 'jg-cap' });
-    else el('circle', { cx: x, cy: y, r: 9, class: 'jg-tgt' });
+    if (!board[t]) el('circle', { cx: x, cy: y, r: 8, class: 'jg-tgt' });
   }
   for (let s = 0; s < 90; s++) {
     const v = board[s]; if (!v) continue;
-    const [x, y] = sq(s), side = v > 0 ? 'cho' : 'han';
-    el('circle', { cx: x, cy: y + 3, r: 25, class: 'jg-shade' });
+    const [x, y] = sq(s), t = Math.abs(v);
     // pieces of the side at the top are turned round so their characters read upright for their owner
-    const atTop = (v > 0 ? 1 : -1) !== bottomSide();
-    const g = el('g', { class: 'jg-piece ' + side, transform: atTop ? `rotate(180 ${x} ${y})` : '' });
-    el('circle', { cx: x, cy: y, r: 25, class: 'jg-disc ' + side }, g);
-    el('circle', { cx: x, cy: y, r: 20, class: 'jg-inner' }, g);
-    el('circle', { cx: x - 6, cy: y - 8, r: 12, class: 'jg-shine' }, g);
-    el('text', { x, y: y + 1, class: 'jg-glyph' }, g).textContent = GLYPH[side][Math.abs(v)];
+    drawPiece(svg, v > 0 ? 'cho' : 'han', t, x, y, PIECE_W[t], (v > 0 ? 1 : -1) !== bottomSide());
+  }
+  for (const m of targets) { const t = m % 90; if (board[t]) { const [x, y] = sq(t); el('path', { d: octPath(x, y, size(t) + 9), class: 'jg-cap' }); } }
+  for (const p of [1, -1]) if (E.inCheck(board, p)) {
+    for (let s = 0; s < 90; s++) if (board[s] === p * 7) { const [x, y] = sq(s); el('path', { d: octPath(x, y, 70), class: 'jg-chk' }); }
   }
 }
 function render() {
@@ -1125,13 +1105,12 @@ function updateStatus() {
     return;
   }
   if (over) {
-    const sc = E.score(board), w = result ? result.winner : 0, why = result ? result.reason : '';
-    const pts = ` · 초 ${fmtPts(sc.cho)} : 한 ${fmtPts(sc.han)}`;
+    const w = result ? result.winner : 0, why = result ? result.reason : '';   // the points stand in the two seat bars
     const reason = { mate: ' · 외통', bikjang: ' · 빅장', pass: ' · 둘 다 둘 수 없음', limit: ` · ${E.LIMIT}수 경과` }[why] || '';
-    if (w === 0) t.textContent = `무승부${reason}${pts}`;
-    else if (mode === 'ai') t.textContent = (w === humanSide ? '이겼어요!' : 'AI 승리') + reason + pts;
-    else if (mode === 'online') t.textContent = (w === humanSide ? '이겼어요!' : '상대 승리') + reason + pts;
-    else t.textContent = `${sideName(w)} 승리${reason}${pts}`;
+    if (w === 0) t.textContent = `무승부${reason}`;
+    else if (mode === 'ai') t.textContent = (w === humanSide ? '이겼어요!' : 'AI 승리') + reason;
+    else if (mode === 'online') t.textContent = (w === humanSide ? '이겼어요!' : '상대 승리') + reason;
+    else t.textContent = `${sideName(w)} 승리${reason}`;
     if (mode === 'online' && notice) t.textContent += ' · ' + notice;   // rematch asks stay visible after the game
     addBtn(b, mode === 'online' ? '새 게임' : '다시 하기', () => mode === 'online' ? Online.requestRematch() : newGame(), true);
     return;
@@ -1139,7 +1118,6 @@ function updateStatus() {
   if (mode === 'online' && !window.Online?.connected) { t.textContent = window.Online?.status || '방을 만들거나 코드로 참가하세요'; return; }
   const whose = mode === 'ai' ? (turn === humanSide ? '내 차례' : 'AI 차례') : mode === 'online' ? (turn === humanSide ? '내 차례' : '상대 차례') : `${sideName(turn)} 차례`;
   let msg = (E.inCheck(board, turn) ? '장군! · ' : '') + whose;
-  if (sel >= 0) msg = '목적지를 누르세요';
   if (notice) msg += ' · ' + notice;
   t.textContent = msg;
 }
@@ -1189,26 +1167,18 @@ function syncControls() {
   // online: the host picks the setup; a guest sees the host's choice, not its own
   $('choRow').hidden = $('hanRow').hidden = $('bikRow').hidden = mode === 'online' && !window.Online?.host;
   $('startBtn').hidden = mode === 'online';   // the room starts its game (online.js)
+  $('levelInfo').textContent = { easy: '가볍게 두기 좋아요', normal: '1초 생각해요', hard: '3초 생각해요', max: '사람이 이기기 아주 어려워요' }[level];
   for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
   for (const b of $('sideSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanSide);
   for (const b of $('choSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === lay[0]);
   for (const b of $('hanSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === lay[1]);
   for (const b of $('bikSeg').children) b.setAttribute('aria-pressed', b.dataset.v === bik);
 }
-// mini back rank for one 차림: 초 on the bottom row (screen columns 1,2,6,7), 한 on the top row (7,6,2,1), as newBoard places them
+// the four pieces of one 차림, from the owner's left to right as its name reads
 function layoutPreview(name, sg) {
   const s = document.createElementNS(NS, 'svg');
-  s.setAttribute('viewBox', '0 0 144 36'); s.setAttribute('class', 'lm'); s.setAttribute('aria-hidden', 'true');
-  const X = c => 8 + c * 16, y = 18, side = sg > 0 ? 'cho' : 'han';
-  el('line', { x1: X(0), y1: y, x2: X(8), y2: y, class: 'jg-ln' }, s);
-  for (let c = 0; c < 9; c++) el('circle', { cx: X(c), cy: y, r: 1.6, class: 'lm-pt' }, s);
-  const cols = sg > 0 ? [1, 2, 6, 7] : [7, 6, 2, 1];
-  [...name].forEach((ch, k) => {
-    const type = ch === '마' ? 4 : 3;                  // 마 HORSE, 상 ELE (same types as ARRS)
-    const g = el('g', { class: 'jg-piece ' + side }, s);
-    el('circle', { cx: X(cols[k]), cy: y, r: 7.5, class: 'jg-disc ' + side }, g);
-    el('text', { x: X(cols[k]), y: y + 1, class: 'lm-g ' + side }, g).textContent = GLYPH[side][type];
-  });
+  s.setAttribute('viewBox', '0 0 84 22'); s.setAttribute('class', 'lm'); s.setAttribute('aria-hidden', 'true');
+  [...name].forEach((ch, k) => drawPiece(s, sg > 0 ? 'cho' : 'han', ch === '마' ? 4 : 3, [11, 30, 54, 73][k], 10, 17, false));
   return s;
 }
 function buildLayoutSegs() {
@@ -1319,8 +1289,8 @@ const howto = (() => {
     for (const [id, r, c, g, s] of fr.p) {
       const p0 = was.get(id) || [id, r, c];
       const grp = el('g', { class: 'hp', 'data-id': id, style: `transition:none;transform:translate(${X(p0[2])}px,${Y(p0[1])}px)` });
-      el('circle', { r: 10, class: s > 0 ? 'hw-cho' : 'hw-han' }, grp);
-      el('text', { class: 'hw-g' }, grp).textContent = g;
+      const t = { 楚: 7, 漢: 7, 車: 6, 包: 5, 馬: 4, 象: 3, 士: 2, 卒: 1, 兵: 1 }[g];
+      drawPiece(grp, s > 0 ? 'cho' : 'han', t, 0, 0, PIECE_W[t] * S / 60, false);
       glide.push([grp, r, c]);
     }
     svg.getBoundingClientRect();
