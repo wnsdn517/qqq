@@ -2,38 +2,25 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>장기</title>
 <link rel="manifest" href="../manifest.webmanifest">
-<meta name="theme-color" content="#0b0d12">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0f12">
 <link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
 <link rel="stylesheet" href="../janggi.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script>{ let t = 'dark'; try { t = localStorage.getItem('qqq-q-theme') || t; } catch {} if (t !== 'auto') document.documentElement.dataset.theme = t; }</script>
 <script src="../i18n.js" data-dict="janggi"></script>
 <script src="../records.js"></script>
+<script src="../stats.js"></script>
 <script src="../fx.js"></script>
 <script src="../janggi-remote.js"></script>
 <script src="../janggi-glyphs.js"></script>
 <script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23c98f3a'/%3E%3Cpath d='M8 10h48M8 22h48M8 34h48M8 46h48M8 58h48M8 10v48M56 10v48M32 10v48' stroke='%235b3a14' stroke-width='2.2' fill='none'/%3E%3Ccircle cx='22' cy='40' r='9' fill='%232e7d4f' stroke='%23fbf1d9' stroke-width='2.5'/%3E%3Ccircle cx='42' cy='24' r='9' fill='%23b3261e' stroke='%23fbf1d9' stroke-width='2.5'/%3E%3C/svg%3E">
-<style>
-/* board-specific only: generic chrome lives in ../common.css. The board is 9 x 10 points, so it is limited by height too. */
-:root {
-  --board-max: min(560px, max(300px, calc((100svh - 250px) * .9)));
-}
-.board-wrap { aspect-ratio: 9 / 10; }
-#board { display: block; width: 100%; height: 100%; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
-/* how-to walkthrough inside the 게임 방법 panel (structure as in quoridor.html; colours from the janggi board) */
-.gh-stage svg { background: var(--jg-board-b); border-radius: var(--r-lg); }
-.gh-stage .hp { transition: transform .5s ease; }
-.gh-stage .hw-ln { stroke: var(--jg-ink); stroke-width: 1; opacity: .6; }
-.gh-stage .hw-dot { fill: var(--p1); opacity: .85; }
-.gh-stage .hw-ring { fill: none; stroke: var(--p2); stroke-width: 2.5; }
-.gh-stage .hw-x { fill: none; stroke: var(--p2); stroke-width: 2.5; stroke-linecap: round; }
-.gh-stage .hw-tap { fill: none; stroke: var(--jg-ink); stroke-width: 2.5; opacity: .7; }
-.help p { margin: 0 0 8px; font-size: 14px; line-height: 1.6; }
-.help code { font-size: 13px; }
-</style>
 <script>
 // ENGINE-BEGIN
 // 장기 rules and AI. DOM-free: used by the page, by its Web Worker (ENGINE.toString()) and by tools/janggi-load.mjs.
@@ -600,59 +587,12 @@ function ENGINE() {
 // ENGINE-END
 </script>
 </head>
-<body class="setup" style="--vt-icon: icon-janggi; --vt-title: title-janggi">
-<div class="app">
-  <header>
-    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><clipPath id="jk"><rect width="64" height="64" rx="15"/></clipPath></defs><g clip-path="url(#jk)"><rect width="64" height="64" fill="#c98f3a"/><path d="M8 10h48M8 22h48M8 34h48M8 46h48M8 58h48M8 10v48M56 10v48M32 10v48" stroke="#5b3a14" stroke-width="2.2" fill="none"/><circle cx="22" cy="40" r="9" fill="#2e7d4f" stroke="#fbf1d9" stroke-width="2.5"/><circle cx="42" cy="24" r="9" fill="#b3261e" stroke="#fbf1d9" stroke-width="2.5"/></g></svg></a>
-    <h1>장기</h1>
-    <div class="tabs" role="tablist">
-      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
-      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
-    </div>
-  </header>
-
-  <div class="game">
-    <div class="seat-bar" id="barTop">
-      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-      <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
-      <div class="count" id="cntTop">72</div>
-    </div>
-    <div class="board-wrap"><svg id="board" viewBox="0 0 540 600" role="img" aria-label="장기 판"></svg></div>
-    <div class="seat-bar" id="barBot">
-      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-      <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
-      <div class="count" id="cntBot">72</div>
-    </div>
-    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
-  </div>
-
-  <aside class="rail">
-    <section class="panel controls">
-      <div class="row play-only">
-        <button class="btn grow" id="undoBtn">무르기</button>
-        <button class="btn grow" id="newBtn">새 게임</button>
-      </div>
-      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span><small id="levelInfo"></small>
-        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button><button data-v="max">최강</button></div></div>
-      <div class="row setup-only" id="sideRow"><span class="lbl">내 편</span>
-        <div class="seg" id="sideSeg"><button data-v="1">초 (먼저)</button><button data-v="-1">한 (나중)</button></div></div>
-      <div class="row setup-only" id="choRow"><span class="lbl" title="초 차림">초 차림</span><div class="seg lay-seg" id="choSeg" title="왼쪽부터 놓을 말"></div></div>
-      <div class="row setup-only" id="hanRow"><span class="lbl" title="한 차림">한 차림</span><div class="seg lay-seg" id="hanSeg" title="왼쪽부터 놓을 말"></div></div>
-      <div class="row setup-only" id="bikRow"><span class="lbl" title="빅장">빅장</span>
-        <div class="seg" id="bikSeg"><button data-v="draw">무승부</button><button data-v="ban">금지</button></div></div>
-      <p class="setup-note setup-only" id="setupNote" hidden></p>
-      <button class="btn primary big setup-only" id="startBtn">시작</button>
-    </section>
-    <div id="onlineSlot"></div>
-    <section class="panel moves" aria-label="수 기록">
-      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
-      <ol class="moves-list" id="moveList"></ol>
-    </section>
-    <section class="panel records" aria-label="이 게임의 기록">
-      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
-      <div id="recList"></div>
-    </section>
-    <details class="panel help" id="help"><summary>도움말</summary>
+<body class="setup janggi" style="--vt-title: title-janggi">
+<script src="../stage.js"></script>
+<script>
+Stage.page({ title: '장기', label: '장기 판', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><clipPath id="jk"><rect width="64" height="64" rx="15"/></clipPath></defs><g clip-path="url(#jk)"><rect width="64" height="64" fill="#c98f3a"/><path d="M8 10h48M8 22h48M8 34h48M8 46h48M8 58h48M8 10v48M56 10v48M32 10v48" stroke="#5b3a14" stroke-width="2.2" fill="none"/><circle cx="22" cy="40" r="9" fill="#2e7d4f" stroke="#fbf1d9" stroke-width="2.5"/><circle cx="42" cy="24" r="9" fill="#b3261e" stroke="#fbf1d9" stroke-width="2.5"/></g></svg>' });
+document.getElementById('colorRow').insertAdjacentHTML('afterend', '<button type="button" class="prep-more" id="extraRow">차림과 빅장</button>');
+document.querySelector('.rail').insertAdjacentHTML('beforeend', `<details class="panel help" id="help"><summary>도움말</summary>
       <template id="helpExtra">
         <p>초와 한이 번갈아 한 수씩 둬요. 장군은 상대 궁을 바로 공격하는 상태예요. 장군을 받으면 막거나, 공격하는 말을 잡거나, 궁을 옮겨 피해야 해요. 내 궁이 장군 상태로 남는 수는 둘 수 없어요.</p>
         <p>외통: 장군을 받을 수 있는 수가 하나도 없으면 진 거예요.</p>
@@ -663,556 +603,156 @@ function ENGINE() {
         <p>말을 누르면 갈 수 있는 자리가 점으로 보이고, 점을 누르면 옮겨요.</p>
         <p><small>말 글씨: <a href="https://commons.wikimedia.org/wiki/File:Janggi.svg" target="_blank" rel="noopener">Yeo123, Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a></small></p>
       </template>
-    </details>
-  </aside>
-</div>
+    </details>`);
+</script>
+<script src="../stage-scene.js"></script>
+<script src="../janggi-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
 <script src="../help.js"></script>
 <script>
-// ---------- 장기: page controller (rules and AI live in ENGINE above) ----------
-const $ = id => document.getElementById(id);
-const E = ENGINE();
-const store = { get(k, d) { try { return localStorage.getItem('jg-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('jg-' + k, v); } catch {} } };
-const NS = 'http://www.w3.org/2000/svg';
-const GLYPH = {
-  cho: { 1: '卒', 2: '士', 3: '象', 4: '馬', 5: '包', 6: '車', 7: '楚' },
-  han: { 1: '兵', 2: '士', 3: '象', 4: '馬', 5: '包', 6: '車', 7: '漢' },
-};
-const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움', max: '최강' };
-const rowOf = s => (s / 9) | 0, colOf = s => s % 9;
-const sideName = c => c === 1 ? '초' : '한';
-const sqText = s => `${colOf(s) + 1},${10 - rowOf(s)}`;
-const fmtPts = x => Number.isInteger(x) ? String(x) : x.toFixed(1);
-const pick = (v, ok, d) => ok.includes(v) ? v : d;
+// ---------- 장기: what the game tells stage.js (rules and AI live in ENGINE above) ----------
+const E = ENGINE(), { at, PX, PY, W } = JanggiScene, ai = Stage.worker(ENGINE), eye = Stage.worker(ENGINE);
+const GLYPH = { cho: { 1: '卒', 2: '士', 3: '象', 4: '馬', 5: '包', 6: '車', 7: '楚' }, han: { 1: '兵', 2: '士', 3: '象', 4: '馬', 5: '包', 6: '車', 7: '漢' } };
+const rowOf = s => (s / 9) | 0, colOf = s => s % 9, from = m => (m / 90) | 0, to = m => m % 90, sideOf = v => v > 0 ? 'cho' : 'han';
+const keep = { get(k, d) { try { return localStorage.getItem('jg-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('jg-' + k, v); } catch {} } };
+const layIdx = v => (v >= 0 && v <= 3 ? v | 0 : 0);
+let lay = [layIdx(+keep.get('lay-cho', '0')), layIdx(+keep.get('lay-han', '0'))], bik = keep.get('bik', 'draw') === 'ban' ? 'ban' : 'draw';      // the 차림 of 초 and 한, and 빅장, of the next game
 
-// settings (kept per device)
-let mode = pick(store.get('mode', 'ai'), ['ai', 'local'], 'ai');
-let level = pick(store.get('level', 'normal'), Object.keys(LEVEL_NAME), 'normal');
-let humanSide = store.get('side', '1') === '-1' ? -1 : 1;
-let bik = pick(store.get('bik', 'draw'), ['draw', 'ban'], 'draw');
-const layIdx = v => (v >= 0 && v <= 3 ? v : 0);
-let lay = [layIdx(+store.get('lay-cho', '0')), layIdx(+store.get('lay-han', '0'))];
-
-// game state
-let started = false, board = E.newBoard(0, 0), turn = 1, moves = [], hist = [], over = false, result = null;
-let notice = '', sel = -1, targets = [], lastMove = null, passes = 0, keys = [], view = null, liveSnap = null;
-let asking = false, thinking = false, reqId = 0, aiTimer = 0, aiInfo = '', gameStart = 0;
-let gameLay = lay.slice(), gameBik = bik;
-// online: the room's game setup { lay: [초, 한], bik } (the host's choice; the guest takes it from the host), the 내 편 choice kept
-// while online, no record while a sync replays moves, and the last time a guest asked the host for the setup
-let onlineSetup = null, savedSide = humanSide, loading = false, askAt = 0;
-let worker = null, onAiReply = () => {};
-
-// ---------- AI worker (the engine source runs in the worker; falls back to the main thread) ----------
-function makeWorker() {
-  try {
-    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;const r=E.search(Int8Array.from(d.board),d.p,d.opt);r.id=d.id;postMessage(r);};';
-    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-    w.onmessage = e => onAiReply(e.data);
-    w.onerror = () => { worker = null; };
-    return w;
-  } catch { return null; }
-}
-worker = makeWorker();
-function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
-function requestAi() {
-  if (!started || mode !== 'ai' || over || turn === humanSide || view) return;
-  const id = ++reqId, p = turn, arr = Array.from(board), opt = { ...E.LEVELS[level === 'max' ? 'hard' : level], bik: gameBik, rep: keys.slice() };
-  thinking = true; updateBars(); updateStatus();
-  const t0 = Date.now();
-  const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, 550 - (Date.now() - t0))); };
-  onAiReply = deliver;
-  if (level === 'max' && window.JanggiRemote) {
-    // 최강: Fairy-Stockfish on its author's computer.  Off or busy: this move comes from 어려움, and the game goes on
-    const legal = E.legal(board, p, gameBik);
-    JanggiRemote.ask(remoteSetup(), remoteMoves(), legal.map(uciMove)).then(u => {
-      const m = legal.find(x => uciMove(x) === u);
-      if (m === undefined) throw new Error('offline');
-      deliver({ id, move: m, depth: 0, remote: true });
-    }).catch(e => {
-      if (id !== reqId) return;
-      const r = E.search(Int8Array.from(arr), p, opt); r.id = id; r.fallback = e.message; deliver(r);
-    });
-    return;
-  }
-  if (worker) {
-    worker.postMessage({ id, board: arr, p, opt });
-    // a stuck or killed worker must not freeze the game: replace it and answer locally with a short search
-    aiTimer = setTimeout(() => {
-      if (id !== reqId) return;
-      try { worker.terminate(); } catch {}
-      worker = makeWorker();
-      const r = E.search(Int8Array.from(arr), p, { ...opt, time: 400, maxDepth: 3, noise: 0 }); r.id = id; deliver(r);
-    }, opt.time + 4000);
-  } else {
-    setTimeout(() => { const r = E.search(Int8Array.from(arr), p, opt); r.id = id; deliver(r); }, 30);
-  }
-}
-// 최강's messages: squares as Fairy-Stockfish writes them (file a-i from the left, rank 1 at 초's back row); a pass is the king to its own square
-const uciSq = s => String.fromCharCode(97 + colOf(s)) + (10 - rowOf(s));
-const uciMove = m => uciSq((m / 90) | 0) + uciSq(m % 90);
-const remoteSetup = () => `${gameLay[0]}${gameLay[1]}${gameBik === 'ban' ? 'b' : 'd'}`;
-function remoteMoves() {
-  let b = E.newBoard(gameLay[0], gameLay[1]), t = 1;
-  return moves.map(m => {
-    let u;
-    if (m === E.PASS) { const k = uciSq(b.indexOf(t * 7)); u = k + k; } else { u = uciMove(m); b = E.apply(b, m); }
-    t = -t; return u;
-  });
-}
-function applyAi(r) {
-  clearTimeout(aiTimer); thinking = false;
-  aiInfo = r.remote ? '' : r.fallback ? (r.fallback === 'busy' ? '최강이 바빠서 이 수는 어려움이 뒀어요' : '최강이 꺼져 있어 이 수는 어려움이 뒀어요') : r.depth ? `${r.depth}수 앞까지 읽음` : '';
-  if (view || !started || over || turn === humanSide || !Number.isInteger(r.move) || r.move < 0) { render(); return; }
-  play(r.move);
-}
-
-// ---------- rules flow ----------
-function resetGame(l) {
-  board = E.newBoard(l[0], l[1]); turn = 1; moves = []; hist = []; over = false; result = null; notice = '';
-  sel = -1; targets = []; lastMove = null; passes = 0; keys = [E.key(board, 1)]; aiInfo = ''; asking = false;
-}
-function newGame() { startGame(lay, bik); }
-// starts a game with this setup: the settings card's choice, or the setup of an online room
-function startGame(l, b) {
-  view = null; liveSnap = null; started = true; gameStart = Date.now();
-  gameLay = l.slice(); gameBik = b;
-  cancelAi(); resetGame(gameLay); document.body.classList.remove('setup');
-  render(); advance(true);
-}
-// settings card: no game runs (no AI move, no timer) until 시작
-function toSetup() {
-  cancelAi(); view = null; liveSnap = null; started = false; notice = ''; setSetupNote('');
-  resetGame(lay);
-  Setup.enter(render);
-}
-function startNew() {
-  setSetupNote('');
-  if (mode === 'ai' && level === 'max') { maxNote().then(ok => { if (ok && !started && level === 'max') Setup.leave(newGame); }); return; }
-  Setup.leave(newGame);
-}
-// 최강 runs on its author's computer, which is not always on: asked when it is chosen and before a game with it starts
-const MAX_OFF = '최강은 지금 쉬고 있어요. 다른 난이도를 고르거나 나중에 다시 와 주세요';
-function maxNote() {
-  if (!window.JanggiRemote) { setSetupNote(MAX_OFF); return Promise.resolve(false); }
-  setSetupNote('최강을 부르는 중…');
-  return JanggiRemote.ready().then(ok => { if (level === 'max' && !started) setSetupNote(ok ? '' : MAX_OFF); return ok; });
-}
-function setSetupNote(t) { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
-function pushHist() { hist.push({ board: board.slice(), turn, passes, nk: keys.length, nm: moves.length, last: lastMove }); }
-function play(m) {
-  if (!started || over || view || !Number.isInteger(m)) return false;
-  pushHist();
-  moves.push(m); lastMove = m; board = E.apply(board, m); turn = -turn; passes = 0;
-  keys.push(E.key(board, turn)); sel = -1; targets = []; notice = '';
-  settle();
-  return true;
-}
-// after every move: end the game, or let a side with no legal move pass (repeatedly, until the game ends)
-function settle() {
+// ---------- positions ----------
+// {b: the board, p: 1 초 | -1 한 to move, ply, passes, keys: every position so far, log: the moves as 최강 reads them, check: the 궁 in check | -1, lay, bik} and stage.js's turn / over
+const uciSq = s => String.fromCharCode(97 + colOf(s)) + (10 - rowOf(s)), uci = m => uciSq(from(m)) + uciSq(to(m));
+// a side with no legal move passes by itself, until somebody can move or the game is over
+function settle(s) {
   for (;;) {
-    const oc = E.outcome(board, turn, { ply: moves.length, passes, bik: gameBik });
-    if (oc.over) { over = true; result = oc; break; }
+    const oc = E.outcome(s.b, s.p, { ply: s.ply, passes: s.passes, bik: s.bik }); s.turn = s.p > 0 ? 0 : 1; s.over = null;
+    if (oc.over) { s.over = oc.winner > 0 ? 0 : oc.winner < 0 ? 1 : 2; s.reason = oc.reason; break; }
     if (!oc.mustPass) break;
-      pushHist();
-    moves.push(E.PASS); passes++; turn = -turn; keys.push(E.key(board, turn));
-    notice = '둘 수 있는 수가 없어 패스';
+    const k = uciSq(s.b.indexOf(s.p * 7)); s.log.push(k + k); s.ply++; s.passes++; s.p = -s.p; s.keys.push(E.key(s.b, s.p));
   }
-  if (over && !loading) saveRecord();
-  advance(false);
+  s.check = E.inCheck(s.b, s.p) ? s.b.indexOf(s.p * 7) : -1; return s;
 }
-function advance(fresh) {
-  render();
-  if (mode === 'ai' && turn !== humanSide && !over) setTimeout(requestAi, fresh ? 350 : 0);
+const start = o => { const l = (o || { lay }).lay.slice(), b = E.newBoard(l[0], l[1]); return settle({ b, p: 1, ply: 0, passes: 0, keys: [E.key(b, 1)], log: [], lay: l, bik: (o || { bik }).bik }); };
+const legal = s => s.L ||= E.legal(s.b, s.p, s.bik);
+function next(s, m) {
+  if (s.over !== null || !Number.isInteger(m) || !legal(s).includes(m)) return null; const b = E.apply(s.b, m), p = -s.p;
+  const t = settle({ b, p, ply: s.ply + 1, passes: 0, keys: [...s.keys, E.key(b, p)], log: [...s.log, uci(m)], lay: s.lay, bik: s.bik }); t.cry = t.check >= 0 ? '장군!' : s.check >= 0 ? '멍군!' : ''; return t;
 }
-function undo() {
-  if (view) { if (view.replay) return; exitView(); }
-  if (mode === 'online') return;   // online: a take-back is asked through the room (online.js)
-  if (!hist.length) return;
-  cancelAi(); asking = false; sel = -1; targets = [];
-  let h = hist.pop();
-  if (mode === 'ai') while (h.turn !== humanSide && hist.length) h = hist.pop();
-  if (mode === 'ai' && h.turn !== humanSide) { newGame(); return; }
-  moves.length = h.nm; keys.length = h.nk;
-  board = h.board; turn = h.turn; passes = h.passes; lastMove = h.last; over = false; result = null; aiInfo = '';
-  render();
-}
-const isHumanTurn = () => started && !over && !view && !thinking && (mode === 'local' || turn === humanSide)
-  && (mode !== 'online' || (!!window.Online?.connected && !!onlineSetup));   // online: only with the room's setup in hand
+const pts = x => Number.isInteger(x) ? String(x) : x.toFixed(1), sqText = s => `${colOf(s) + 1}${(10 - rowOf(s)) % 10}`;
 
-// ---------- online: the room's setup and moves ----------
-// The setup (the 차림 of both sides and 빅장) is the first entry of the room's move list: {setup: [초, 한], bik}. The host chooses it;
-// the guest takes it from the host (in the sync or in the relay 'setup'). Passes are not in the list: both sides make them from the rules.
-const wireOf = m => ({ from: (m / 90) | 0, to: m % 90 });
+/* BEGIN SIDES */
+// The first entry of an online list is the room's setup {setup: [초, 한], bik}, chosen by the host; every later one a move {from, to}. Passes are not in it.
 function validSetup(h) {
   return !!h && typeof h === 'object' && Array.isArray(h.setup) && h.setup.length === 2
     && h.setup.every(v => Number.isInteger(v) && v >= 0 && v <= 3) && (h.bik === 'draw' || h.bik === 'ban');
 }
-// the move list online.js sees: the setup, then this game's moves (none until the room is paired, so an empty room stays empty)
-function onlineList() {
-  if (mode !== 'online' || !onlineSetup) return [];
-  const w = moves.filter(m => m >= 0).map(wireOf);
-  if (!w.length && !window.Online?.connected) return [];
-  return [{ setup: onlineSetup.lay.slice(), bik: onlineSetup.bik }, ...w];
-}
-// a wire move from the other side (or a replayed list): applied only if it is legal in this position
-function playWire(mv) {
-  if (!mv || typeof mv !== 'object' || !Number.isInteger(mv.from) || !Number.isInteger(mv.to)) return false;
-  if (mv.from < 0 || mv.from > 89 || mv.to < 0 || mv.to > 89) return false;
-  const m = mv.from * 90 + mv.to;
-  return E.legal(board, turn, gameBik).includes(m) && play(m);
-}
-// the host gives the guest the setup of its game (the guest may have joined or restarted without it)
-function pushSetup() { if (window.Online?.connected && onlineSetup) Online.relay('setup', { setup: onlineSetup.lay.slice(), bik: onlineSetup.bik }); }
-// a guest whose room has a game started but no setup yet asks the host (every 2 s)
-function askSetup() {
-  if (mode !== 'online' || !started || onlineSetup || !window.Online?.connected || Online.host || Date.now() - askAt < 2000) return;
-  askAt = Date.now(); Online.relay('setup?', 1);
-}
-/* BEGIN SIDES */
-// adapter.sides: replay the room's list from the start with this page's rules. list[0] is the setup, every later entry a move {from, to}.
-// Returns one entry per list entry (the colour that made the move, 0 for the setup), or null if the setup or a move is invalid,
-// or a move follows the end of the game. Passes follow from the rules, as in play() / settle().
+const unwire = w => w && typeof w === 'object' && [w.from, w.to].every(v => Number.isInteger(v) && v >= 0 && v < 90) ? w.from * 90 + w.to : null;
+// adapter.sides: who made each entry of the list (0 for the setup), or null where the setup or a move is not valid
 function replayColours(list) {
-  if (!Array.isArray(list)) return null;
-  if (!list.length) return [];
-  const head = list[0];
-  if (!validSetup(head)) return null;
-  let b = E.newBoard(head.setup[0], head.setup[1]), t = 1, passes = 0, plies = 0, over = false;
-  const out = [0];
-  for (let k = 1; k < list.length; k++) {
-    const mv = list[k];
-    if (over || !mv || typeof mv !== 'object' || !Number.isInteger(mv.from) || !Number.isInteger(mv.to)) return null;
-    if (mv.from < 0 || mv.from > 89 || mv.to < 0 || mv.to > 89) return null;
-    const m = mv.from * 90 + mv.to;
-    if (!E.legal(b, t, head.bik).includes(m)) return null;
-    out.push(t);
-    b = E.apply(b, m); t = -t; plies++; passes = 0;
-    for (;;) {   // settle(): the game ends, or the side to move has no legal move and passes
-      const oc = E.outcome(b, t, { ply: plies, passes, bik: head.bik });
-      if (oc.over) { over = true; break; }
-      if (!oc.mustPass) break;
-      passes++; plies++; t = -t;
-    }
-  }
+  if (!Array.isArray(list)) return null; if (!list.length) return []; if (!validSetup(list[0])) return null;
+  let s = start({ lay: list[0].setup, bik: list[0].bik }); const out = [0];
+  for (const w of list.slice(1)) { const t = next(s, unwire(w)); if (!t) return null; out.push(s.p); s = t; }
   return out;
 }
 /* END SIDES */
 
-// ---------- play records ----------
-function saveRecord() {
-  const w = result ? result.winner : 0;
-  const local = mode === 'local';
-  const res = w === 0 ? 'draw' : local ? (w === 1 ? 'p1' : 'p2') : (w === humanSide ? 'win' : 'loss');
-  const rec = Records.save({
-    game: 'janggi', mode, level: mode === 'ai' ? level : null, you: local ? null : humanSide,
-    result: res, reason: result ? result.reason : '', moveCount: moves.length, moves: moves.slice(),
-    layout: gameLay.slice(), bik: gameBik, durationSec: Math.round((Date.now() - gameStart) / 1000),
-  });
-  if (rec) renderRecords();
+// ---------- opponents ----------
+const search = (s, level) => ai.ask(E.LEVELS[level].time + 4000, 'search', s.b, s.p, { ...E.LEVELS[level], bik: s.bik, rep: s.keys }).then(r => r && r.move >= 0 ? r.move : null);
+// 최강: Fairy-Stockfish on its author's computer (janggi-remote.js). Off or busy: this move comes from 강함, and the game goes on
+function strongest(s) {
+  const L = legal(s);
+  return JanggiRemote.ask(`${s.lay[0]}${s.lay[1]}${s.bik === 'ban' ? 'b' : 'd'}`, s.log, L.map(uci)).then(u => { const m = L.find(x => uci(x) === u); if (m === undefined) throw new Error('offline'); return m; })
+    .catch(async e => { const m = await search(s, 'hard'); setTimeout(() => Stage.say(e.message === 'busy' ? '최강이 바빠서 이 수는 강함이 뒀어요' : '최강이 꺼져 있어 이 수는 강함이 뒀어요'), 50); return m; });
 }
-function renderRecords() {
-  const recs = Records.list('janggi');
-  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
-  RecordList.render($('recList'), recs, {
-    href: r => `./#replay=${r.id}`,
-    onDelete: r => { Records.remove('janggi', r.id); renderRecords(); },
-    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
-  });
-}
+// points of the search (100 a point) worth one log-odd, from 64 games of the engine against itself, softened for people
+const scale = n => n < 60 ? 450 : n < 130 ? 450 - (n - 60)*2 : 300;
 
-// ---------- history view: move list taps, arrow keys, saved records ----------
-// positions are rebuilt from the move list with the engine (a pass is an entry with no board change)
-function stateAfter(list, n, l) {
-  let b = E.newBoard(l[0], l[1]), t = 1, last = null;
-  for (let i = 0; i < n; i++) {
-    const m = list[i];
-    if (m !== E.PASS) { b = E.apply(b, m); last = m; }
-    t = -t;
-  }
-  return { board: b, turn: t, last };
-}
-// 수 notation: 말 이름 + from 열,행 → to 열,행 (열 1-9 from the left, 행 1-10 from 초's side); × for a capture
-function moveEntries(list, l) {
-  let b = E.newBoard(l[0], l[1]);
-  return list.map((m, i) => {
-    let t = '패스';
-    if (m !== E.PASS) {
-      const f = (m / 90) | 0, to = m % 90, v = b[f], cap = b[to];
-      t = `${GLYPH[v > 0 ? 'cho' : 'han'][Math.abs(v)]} ${sqText(f)}${cap ? '×' : '→'}${sqText(to)}`;
-      b = E.apply(b, m);
-    }
-    return { t, side: i % 2 === 0 ? 'b' : 'w' };   // 초 (b) moves first; the side alternates on every entry, passes included
-  });
-}
-function snap() {
-  return started ? { board: board.slice(), turn, hist: hist.slice(), over, result, lastMove, passes, keys: keys.slice(), aiInfo, asking, notice, moves: moves.slice(), gameLay: gameLay.slice(), gameBik } : null;
-}
-// show the position after n entries of the viewed list; n = last entry while live shows the live game
-function showAt(n) {
-  if (!view) {
-    if (n >= moves.length) return;
-    liveSnap = snap(); cancelAi();
-    view = { moves: moves.slice(), replay: null, n: moves.length, layout: gameLay.slice() };
-  }
-  n = Math.max(0, Math.min(n, view.moves.length));
-  if (!view.replay && n === view.moves.length) return exitView();
-  view.n = n;
-  const st = stateAfter(view.moves, n, view.layout);
-  board = st.board; turn = st.turn; lastMove = st.last; sel = -1; targets = [];
-  render();
-}
-function openReplay(rec) {
-  document.body.classList.remove('setup');   // a saved record skips the settings card
-  if (!view) liveSnap = snap();
-  cancelAi();
-  view = { replay: rec, moves: rec.moves.slice(), n: rec.moves.length, layout: Array.isArray(rec.layout) ? rec.layout.map(layIdx) : [0, 0] };
-  notice = '';
-  showAt(view.n);
-}
-// leave a history view: a parked live game comes back as it was; a replay with no live game starts the settings card
-function exitView() {
-  if (!view) return;
-  const was = view, s = liveSnap;
-  view = null; liveSnap = null;
-  if (was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
-  if (!s) return toSetup();
-  ({ board, turn, hist, over, result, lastMove, passes, keys, aiInfo, asking, notice, moves, gameLay, gameBik } = s);
-  sel = -1; targets = [];
-  render();
-  if (mode === 'ai' && !over && turn !== humanSide) requestAi();
-}
-// #replay=<id> opens a saved record read-only; returns false when the hash is not a replay link
-function openFromHash() {
-  const m = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash);
-  if (!m) return false;
-  const rec = Records.find('janggi', m[1]);
-  if (rec && Array.isArray(rec.moves)) { openReplay(rec); return true; }
-  const msg = '저장된 기록을 찾을 수 없어요';
-  if (started) { notice = msg; render(); } else setSetupNote(msg);
-  return true;
-}
-
-// ---------- rendering ----------
-const svg = $('board');
-function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
-// the human's side is at the bottom; a 한 player sees the board turned round. hot-seat: the board stays put (초 at the bottom)
-const bottomSide = () => mode === 'local' ? 1 : humanSide;
-const flipped = () => bottomSide() === -1;
-// the pieces as a real set has them: octagons of three sizes (궁 4 cm, 차·포·마·상 3 cm; 사·졸 are 2 cm on a real set, a little larger here so they read on a phone)
-const PIECE_W = [0, 34, 34, 42, 42, 42, 42, 56];
-// a regular octagon w across its flats, flat sides up and down
-function octPath(x, y, w) {
-  const R = w / 2 / Math.cos(Math.PI / 8);
-  let d = '';
+// ---------- the flat pictures: the board without the scene, the help, the 차림 choices ----------
+function octPath(x, y, w) {      // a regular octagon w across its flats, flat sides up and down
+  const R = w / 2 / Math.cos(Math.PI / 8); let d = '';
   for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + k * Math.PI / 4; d += (k ? 'L' : 'M') + (x + R * Math.cos(a)).toFixed(1) + ' ' + (y + R * Math.sin(a)).toFixed(1); }
   return d + 'Z';
 }
-// the lettering of a real set (janggi-glyphs.js); the device's font where that file is missing
-function glyphAt(parent, side, t, x, y, size, turned) {
-  const d = window.JG_GLYPHS?.[side]?.[t];
-  const rot = turned ? ' rotate(180)' : '';
-  if (d) el('path', { d, class: 'jg-ink', transform: `translate(${x} ${y})${rot} scale(${(size / 100).toFixed(4)})` }, parent);
-  else el('text', { x: 0, y: 1, class: 'jg-glyph', 'font-size': size, transform: `translate(${x} ${y})${rot}` }, parent).textContent = GLYPH[side][t];
+function pieceSvg(side, t, x, y, w, turned) {
+  const h = w * .09, d = window.JG_GLYPHS?.[side]?.[t], rot = turned ? ' rotate(180)' : '', size = w * (t <= 2 ? .70 : .66);
+  return `<g class="jg-piece ${side}"><path class="jg-shade" d="${octPath(x + w * .03, y + h * 1.7, w * 1.02)}"/><path class="jg-side" d="${octPath(x, y + h, w)}"/><path class="jg-top" d="${octPath(x, y, w)}"/>${w > 24 ? `<path class="jg-bevel" d="${octPath(x, y, w * .86)}"/>` : ''}`
+    + (d ? `<path class="jg-ink" d="${d}" transform="translate(${x} ${y})${rot} scale(${(size / 100).toFixed(4)})"/>` : `<text class="jg-glyph" y="1" font-size="${size}" transform="translate(${x} ${y})${rot}">${GLYPH[side][t]}</text>`) + '</g>';
 }
-function drawPiece(parent, side, t, x, y, w, turned) {
-  const g = el('g', { class: `jg-piece ${side}` }, parent), h = w * .09;
-  el('path', { d: octPath(x + w * .03, y + h * 1.7, w * 1.02), class: 'jg-shade' }, g);
-  el('path', { d: octPath(x, y + h, w), class: 'jg-side' }, g);
-  el('path', { d: octPath(x, y, w), class: 'jg-top' }, g);
-  if (w > 24) el('path', { d: octPath(x, y, w * .84), class: 'jg-bevel' }, g);
-  glyphAt(g, side, t, x, y, w * (t <= 2 ? .68 : .64), turned);
-}
-function drawBoard() {
-  svg.textContent = '';
-  const fl = flipped();
-  const P = (r, c) => fl ? [30 + 60 * (8 - c), 30 + 60 * (9 - r)] : [30 + 60 * c, 30 + 60 * r];
-  const sq = s => P(rowOf(s), colOf(s));
-  // a light wooden board with ink lines (a 장기판 has no river: every file runs from one side to the other)
-  const defs = el('defs', {});
-  defs.innerHTML = '<linearGradient id="jgWood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" class="w0"/><stop offset=".55" class="w1"/><stop offset="1" class="w2"/></linearGradient>'
-    + '<radialGradient id="jgFace" cx=".38" cy=".3" r=".8"><stop offset="0" class="f0"/><stop offset="1" class="f1"/></radialGradient>';
-  el('rect', { x: 0, y: 0, width: 540, height: 600, rx: 14, class: 'jg-bg' });
-  for (const [y, a] of [[96, 6], [188, -5], [262, 4], [371, -6], [452, 5], [531, -4]]) el('path', { d: `M0 ${y}C150 ${y + a} 330 ${y - a} 540 ${y + a / 2}`, class: 'jg-grain' });
-  for (let r = 0; r < 10; r++) { const [x1, y] = P(r, 0), [x2] = P(r, 8); el('line', { x1, y1: y, x2, y2: y, class: 'jg-ln' }); }
-  for (let c = 0; c < 9; c++) { const [x, y1] = P(0, c), [, y2] = P(9, c); el('line', { x1: x, y1, x2: x, y2, class: 'jg-ln' }); }
-  el('rect', { x: 30, y: 30, width: 480, height: 540, class: 'jg-frame' });
-  for (const [a, b] of [[[0, 3], [2, 5]], [[0, 5], [2, 3]], [[7, 3], [9, 5]], [[7, 5], [9, 3]]]) {
-    const [x1, y1] = P(a[0], a[1]), [x2, y2] = P(b[0], b[1]);
-    el('line', { x1, y1, x2, y2, class: 'jg-ln' });
-  }
-  const size = s => PIECE_W[Math.abs(board[s])] || 42;
-  if (lastMove != null && lastMove !== E.PASS) for (const s of [(lastMove / 90) | 0, lastMove % 90]) { const [x, y] = sq(s); el('rect', { x: x - 28, y: y - 28, width: 56, height: 56, rx: 10, class: 'jg-last' }); }
-  if (sel >= 0) { const [x, y] = sq(sel); el('path', { d: octPath(x, y, size(sel) + 10), class: 'jg-sel' }); }
-  for (const m of targets) {
-    const t = m % 90, [x, y] = sq(t);
-    if (!board[t]) el('circle', { cx: x, cy: y, r: 8, class: 'jg-tgt' });
-  }
-  for (let s = 0; s < 90; s++) {
-    const v = board[s]; if (!v) continue;
-    const [x, y] = sq(s), t = Math.abs(v);
-    // pieces of the side at the top are turned round so their characters read upright for their owner
-    drawPiece(svg, v > 0 ? 'cho' : 'han', t, x, y, PIECE_W[t], (v > 0 ? 1 : -1) !== bottomSide());
-  }
-  for (const m of targets) { const t = m % 90; if (board[t]) { const [x, y] = sq(t); el('path', { d: octPath(x, y, size(t) + 9), class: 'jg-cap' }); } }
-  for (const p of [1, -1]) if (E.inCheck(board, p)) {
-    for (let s = 0; s < 90; s++) if (board[s] === p * 7) { const [x, y] = sq(s); el('path', { d: octPath(x, y, 70), class: 'jg-chk' }); }
-  }
-}
-function render() {
-  drawBoard();
-  syncControls();   // the room's host/guest state decides which settings show
-  updateBars(); updateStatus(); renderMoves();
-  $('undoBtn').disabled = !!(view && view.replay) || mode === 'online';
-}
-function renderMoves() {
-  const list = view ? view.moves : moves, cur = view ? view.n : moves.length, l = view ? view.layout : gameLay;
-  $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}수`;
-  MoveList.render($('moveList'), moveEntries(list, l), e => e, cur, showAt);
-}
-function updateBars() {
-  const bot = bottomSide(), top = -bot;
-  const sc = E.score(board);
-  const fin = over && !view;
-  const w = fin && result ? result.winner : null;
-  for (const [key, c] of [['Top', top], ['Bot', bot]]) {
-    const bar = $('bar' + key);
-    bar.className = 'seat-bar ' + (c === 1 ? 'cho' : 'han') + (!fin && !view && turn === c ? ' active' : '') + (fin && w === c ? ' won' : '')
-      + (thinking && turn === c && mode === 'ai' && c !== humanSide && !view ? ' thinking' : '');
-    $('cnt' + key).textContent = fmtPts(c === 1 ? sc.cho : sc.han);
-    const isAi = mode === 'ai' && c !== humanSide;
-    $('name' + key).textContent = mode === 'local' ? sideName(c) : isAi ? 'AI' : (mode === 'online' && c !== humanSide ? '상대' : '나');
-    const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : sideName(c);
-    let st = '';
-    if (fin) st = w === c ? '승리' : w === 0 ? '무승부' : '';
-    else if (!view && turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
-    if (isAi && aiInfo && !fin && !view) st = st ? st + ' · ' + aiInfo : aiInfo;
-    $('state' + key).textContent = st;
-  }
-}
-function updateStatus() {
-  const box = $('status'), t = $('statusText'), b = $('statusBtns');
-  b.textContent = ''; box.classList.toggle('ask', !!asking);
-  if (view) {
-    t.textContent = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.moves.length}`;
-    addBtn(b, view.replay ? '되돌아가기' : '최신으로', exitView, true);
-    return;
-  }
-  if (asking) {
-    t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
-    addBtn(b, '취소', () => { asking = false; render(); });
-    addBtn(b, '새 게임', () => { const f = asking; asking = false; typeof f === 'function' ? f() : newGame(); }, true);
-    return;
-  }
-  if (over) {
-    const w = result ? result.winner : 0, why = result ? result.reason : '';   // the points stand in the two seat bars
-    const reason = { mate: ' · 외통', bikjang: ' · 빅장', pass: ' · 둘 다 둘 수 없음', limit: ` · ${E.LIMIT}수 경과` }[why] || '';
-    if (w === 0) t.textContent = `무승부${reason}`;
-    else if (mode === 'ai') t.textContent = (w === humanSide ? '이겼어요!' : 'AI 승리') + reason;
-    else if (mode === 'online') t.textContent = (w === humanSide ? '이겼어요!' : '상대 승리') + reason;
-    else t.textContent = `${sideName(w)} 승리${reason}`;
-    if (mode === 'online' && notice) t.textContent += ' · ' + notice;   // rematch asks stay visible after the game
-    addBtn(b, mode === 'online' ? '새 게임' : '다시 하기', () => mode === 'online' ? Online.requestRematch() : newGame(), true);
-    return;
-  }
-  if (mode === 'online' && !window.Online?.connected) { t.textContent = window.Online?.status || '방을 만들거나 코드로 참가하세요'; return; }
-  const whose = mode === 'ai' ? (turn === humanSide ? '내 차례' : 'AI 차례') : mode === 'online' ? (turn === humanSide ? '내 차례' : '상대 차례') : `${sideName(turn)} 차례`;
-  let msg = (E.inCheck(board, turn) ? '장군! · ' : '') + whose;
-  if (notice) msg += ' · ' + notice;
-  t.textContent = msg;
-}
-function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
+function drawPiece(parent, side, t, x, y, w, turned) { parent.insertAdjacentHTML('beforeend', pieceSvg(side, t, x, y, w, turned)); }
+const LINES = (() => { let d = ''; for (let r = 0; r < 10; r++) { const y = 262 + (r - 4.5)*PY; d += `M${262 - 4*PX} ${y}h${8*PX}`; } for (let c = 0; c < 9; c++) d += `M${262 + (c - 4)*PX} ${262 - 4.5*PY}v${9*PY}`; for (const y of [262 - 4.5*PY, 262 + 2.5*PY]) d += `M${262 - PX} ${y}l${2*PX} ${2*PY}M${262 + PX} ${y}l${-2*PX} ${2*PY}`; return d; })();
+const spot = s => at(s).map(v => v + 262);
 
-// ---------- input: tap a piece (its targets show as dots), then tap a target ----------
-function select(s) {
-  const L = E.legal(board, turn, gameBik).filter(m => (m / 90 | 0) === s);
-  if (!L.length) { sel = -1; targets = []; notice = '이 말은 움직일 수 없어요'; return; }
-  sel = s; targets = L; notice = '';
-}
-function tap(s) {
-  if (!isHumanTurn()) return;
-  const mine = board[s] !== 0 && (board[s] > 0) === (turn > 0);
-  if (sel >= 0) {
-    const m = targets.find(x => x % 90 === s);
-    if (m !== undefined) { const mv = wireOf(m); if (play(m) && mode === 'online') Online.sent(mv); return; }   // mv is built before play() moves on
-    if (mine && s !== sel) select(s);
-    else { sel = -1; targets = []; }
-  } else if (mine) select(s);
-  render();
-}
-svg.addEventListener('click', e => {
-  if (!isHumanTurn() || asking) return;
-  const r = svg.getBoundingClientRect();
-  const x = (e.clientX - r.left) / r.width * 540, y = (e.clientY - r.top) / r.height * 600;
-  let c = Math.round((x - 30) / 60), vr = Math.round((y - 30) / 60);
-  if (c < 0 || c > 8 || vr < 0 || vr > 9) return;
-  if (Math.abs(x - (30 + 60 * c)) > 28 || Math.abs(y - (30 + 60 * vr)) > 28) return;   // between points: no move
-  let rr = vr;
-  if (flipped()) { rr = 9 - vr; c = 8 - c; }
-  tap(rr * 9 + c);
+Stage.mount({
+  id: 'janggi', title: '장기', names: ['초', '한'], colors: [1, -1], store: 'jg-', turns: true, calm: 700, settle: 1700, pace: 1150, knock: 'put',
+  foes: {
+    easy: { power: 1, color: '#7fb48a', sign: '<path d="M12 7v10M8 11h8"/>', good: '바로 잡을 수 있는 말은 놓치지 않아요', bad: '두 수 앞까지만 봐요. 처음 상대로 좋아요' },
+    normal: { power: 2, color: '#5b9bff', sign: '<path d="M8.600 4h6.800L20 8.600v6.800L15.400 20H8.600L4 15.400V8.600z"/>', good: '공짜로 내주는 말이 거의 없어요', bad: '1초만 생각해요. 길게 노리면 걸려들어요' },
+    hard: { power: 3, color: '#a78bfa', sign: '<path d="M8.600 4h6.800L20 8.600v6.800L15.400 20H8.600L4 15.400V8.600z"/><path d="M12 8.500v7M8.500 12h7"/>', good: '3초 동안 깊게 읽고 먼저 덤벼요', bad: '멀리 돌아오는 공격은 늦게 알아차려요' },
+    max: { power: 5, color: '#e0a13c', sign: '<path d="M4.500 17.500 3.500 8l5 3.800L12 5l3.500 6.800 5-3.800-1 9.500z"/>', good: '사람이 이기기 아주 어려워요', bad: '늘 켜져 있지는 않아요' },
+  },
+  gate: level => level === 'max' ? (window.JanggiRemote ? JanggiRemote.ready() : Promise.resolve(false)) : null,
+
+  start, next, any(s, chance) { const L = legal(s); return L[chance ? Math.floor(Math.random()*L.length) : 0]; }, key: s => E.key(s.b, s.p) + s.bik,
+  from: r => ({ lay: Array.isArray(r.layout) ? r.layout.map(layIdx) : [0, 0], bik: r.bik === 'ban' ? 'ban' : 'draw' }), codes: r => (r.moves || []).filter(m => m >= 0), keep: s => ({ layout: s.lay.slice(), bik: s.bik }),
+  room: { head: s => ({ setup: s.lay.slice(), bik: s.bik }), read: h => validSetup(h) ? { lay: h.setup, bik: h.bik } : null },
+  // 말, from and to as two digits: 열 1-9 from the left, 행 1-9 and 0 from the side of 초; × for a capture
+  text(m, s) { const v = s.b[from(m)]; return `${GLYPH[sideOf(v)][Math.abs(v)]} ${sqText(from(m))}${s.b[to(m)] ? '×' : '→'}${sqText(to(m))}`; },
+  tally(s, seat) { const n = E.score(s.b)[seat ? 'han' : 'cho']; return { n, text: pts(n), title: `남은 말 ${pts(n)}점`, state: s.over === null && s.check >= 0 && s.turn === seat ? '장군이에요' : '' }; },
+  why: s => ({ mate: '외통', bikjang: '빅장', pass: '둘 다 둘 수 없음', limit: `${E.LIMIT}수 경과` })[s.reason], score(s, home) { if (s.reason !== 'pass' && s.reason !== 'limit') return ''; const c = E.score(s.b), p = [pts(c.cho), pts(c.han)]; return `${p[home]} : ${p[1 - home]}`; },
+
+  ask: (s, level) => level === 'max' && window.JanggiRemote ? strongest(s) : search(s, level === 'max' ? 'hard' : level), stop() {},
+  async judge(s, k) { const r = await eye.ask(6000, 'search', s.b, s.p, { time: k > 1 ? 260 : 90, maxDepth: 30, bik: s.bik, rep: s.keys }); if (!r) return null; const sure = Math.abs(r.score) > E.MATE - 500; return { x: s.p*(sure ? Math.sign(r.score)*6 : r.score/scale(s.ply)), best: r.move >= 0 ? r.move : null, sure }; },
+
+  scene(s, prev, m, ui) {
+    const g = { b: s.b, last: m == null ? null : { f: from(m), t: to(m) }, sel: ui.sel ?? -1, marks: ui.marks || [], hits: ui.hits || [], hot: ui.hot ?? -1, drag: ui.drag || null, check: s.check };
+    if (ui.better != null) { g.sel = from(ui.better); (s.b[to(ui.better)] ? g.hits : g.marks).push(to(ui.better)); } return g;
+  },
+  flat(g) {
+    let o = `<rect class="jg-bg" width="524" height="524" rx="12"/><path class="jg-ln" d="${LINES}"/><rect class="jg-frame" x="${262 - 4*PX}" y="${262 - 4.5*PY}" width="${8*PX}" height="${9*PY}"/>`; const oct = (s, w, cls) => { const [x, y] = spot(s); return `<path class="${cls}" d="${octPath(x, y, w)}"/>`; }, size = s => W[Math.abs(g.b[s])] || 34;
+    if (g.last) o += oct(g.last.f, 34, 'jg-last') + oct(g.last.t, size(g.last.t) + 7, 'jg-last'); if (g.check >= 0) o += oct(g.check, W[7] + 9, 'jg-cap'); if (g.sel >= 0) o += oct(g.sel, size(g.sel) + 8, 'jg-sel'); let late = '';
+    for (let s = 0; s < 90; s++) { const v = g.b[s]; if (!v) continue; const drag = g.drag?.s === s, [x, y] = drag ? [g.drag.x + 262, g.drag.y + 262] : spot(s), p = `<g${g.win >= 0 && g.win != null && (v > 0 ? 0 : 1) !== g.win ? ' opacity=".45"' : ''}>${pieceSvg(sideOf(v), Math.abs(v), x, y, W[Math.abs(v)], v < 0)}</g>`; if (drag) late = p; else o += p; }
+    for (const s of g.marks) { const [x, y] = spot(s); o += `<circle class="jg-tgt" cx="${x}" cy="${y}" r="${g.hot === s ? 10 : 7}"/>`; } for (const s of g.hits) o += oct(s, size(s) + 7, 'jg-cap'); return o + late;
+  },
+  say(m, s) { const [x1, y1] = at(from(m)), [x2, y2] = at(to(m)); return { at: [[x2, y2, 46]], ways: [[x1, y1, x2, y2]] }; },
+  picture(s, home, S) {
+    const k = S/560, f = home ? -1 : 1, d = ['', '']; for (let c = 0; c < 90; c++) if (s.b[c]) { const [x, y] = at(c); d[s.b[c] > 0 ? 0 : 1] += octPath(S/2 + f*x*k, S/2 + f*y*k, (W[Math.abs(s.b[c])] + 4)*k); }
+    return { under: `<rect class="jg-mini" x="${S*.03}" y="${S*.03}" width="${S*.94}" height="${S*.94}" rx="4"/><path class="jg-ln" transform="translate(${S/2} ${S/2}) scale(${k}) translate(-262 -262)" d="${LINES}"/>`, over: `<g class="pcs"><path class="pc c0" d="${d[0]}"/><path class="pc c1" d="${d[1]}"/></g>` };
+  },
+  art: JanggiScene, demo: [7898,201,6367,1734,7979,1930,5269,1182,4450,2830,7528,3649,6079,2220,5641,5458,7455,5281,6181,18,8081,1642,6457,3184,5540,782,6088,2302,5087,2640,4533,3093,4915,565,7317,2282,4278,2931,5276,2729,2439,1101,5069,2029,4369,282,2643,4660,2994,1903,5344,1174,2183,5660,6906,6359,2129,1093,6007,652,821,7208,992,1173,5333,791,5831,4705,183], demoStart: { lay: [0,3], bik: 'draw' }, demoFrom: 10,
+
+  // tap a piece and then a point, or drag the piece there
+  hand(api) {
+    let sel = -1, held = null, hot = -1, drag = null; const goes = () => sel < 0 ? [] : legal(api.state).filter(m => from(m) === sel).map(to);
+    const cellAt = p => { const c = Math.round(p.x/PX + 4), r = Math.round(p.y/PY + 4.5); return c < 0 || c > 8 || r < 0 || r > 9 ? -1 : r*9 + c; }, mine = c => c >= 0 && api.state.b[c]*api.state.p > 0, aim = p => { const c = cellAt(p); return goes().includes(c) ? c : -1; };
+    const go = t => { const f = sel, d = drag; sel = hot = -1; if (!api.play(f*90 + t)) { api.bad(); drag = null; } else drag = d && null; };
+    return {
+      down(p) { const c = cellAt(p); held = null; if (aim(p) >= 0) { hot = c; return; } if (!mine(c)) { sel = -1; return; } held = { c, x: p.x, y: p.y, had: sel === c, moved: false }; sel = c; api.sound('pick'); if (!goes().length) api.bad(); },
+      move(p, pressed) {
+        if (pressed && held) { if (!held.moved && Math.hypot(p.x - held.x, p.y - held.y) < 13) return false; held.moved = true; drag = goes().length ? { s: held.c, x: p.x, y: p.y - (p.touch ? 14 : 0) } : null; hot = aim(p); return; }
+        const h = aim(p); if (h === hot) return false; hot = h;
+      },
+      up(p) { const h = held, t = aim(p); held = null; if (t >= 0) return go(t); if (h?.moved) { drag = null; hot = -1; } else if (h?.had) sel = -1; else if (!h) hot = -1; },
+      leave() { held = drag = null; hot = -1; }, clear() { sel = hot = -1; held = drag = null; },
+      hint: n => n > 1 || api.state.check >= 0 ? '' : sel >= 0 ? '빛나는 점을 누르세요' : '옮길 말을 누르세요',
+      ui() { const t = goes(), b = api.state.b; return { sel, hot, drag, marks: t.filter(c => !b[c]), hits: t.filter(c => b[c]) }; },
+    };
+  },
+  wire: m => ({ from: from(m), to: to(m) }), unwire, sides: list => replayColours(list),
 });
-$('undoBtn').onclick = undo;
-// 새 게임 (or a mode change) while a game is in progress asks first; then the action runs (default: back to the settings card)
-function askNew(then) {
-  exitView();
-  const go = then || toSetup;
-  if (hist.length && !over) { asking = go; render(); } else go();
+
+// ---------- 차림과 빅장: in a window of their own, most people never need them ----------
+{
+  const btn = document.getElementById('extraRow'); let dlg = null; const sync = () => { for (const b of dlg.body.querySelectorAll('button[data-g]')) b.setAttribute('aria-pressed', String(b.dataset.g === 'bik' ? b.dataset.v === bik : lay[+b.dataset.g] === +b.dataset.v)); };
+  btn.onclick = () => {
+    if (!dlg) {
+      dlg = Fx.dialog('차림과 빅장', { cls: 'dlg-lay' }); const pic = (name, side) => `<svg class="lm" viewBox="0 0 92 24" aria-hidden="true">${[...name].map((ch, k) => pieceSvg(side, ch === '마' ? 4 : 3, [12, 33, 59, 80][k], 11, 19, false)).join('')}</svg>`;
+      const row = (label, g, side) => `<div class="field"><div class="field-h"><span class="lbl">${label}</span></div><div class="lay-seg">${E.ARR.map((name, i) => `<button type="button" data-g="${g}" data-v="${i}">${pic(name, side)}<span>${name}</span></button>`).join('')}</div></div>`;
+      dlg.body.innerHTML = row('초 차림', 0, 'cho') + row('한 차림', 1, 'han') + '<div class="field"><div class="field-h"><span class="lbl">빅장</span></div><div class="seg"><button type="button" data-g="bik" data-v="draw">무승부</button><button type="button" data-g="bik" data-v="ban">금지</button></div><p class="lay-note">빅장은 두 궁이 사이에 말 없이 마주 보는 거예요</p></div><p class="lay-note lay-room">온라인에서는 방을 만든 사람의 설정으로 둬요</p>';
+      dlg.body.onclick = e => { const b = e.target.closest('button[data-g]'); if (!b) return; if (b.dataset.g === 'bik') keep.set('bik', bik = b.dataset.v); else { lay[+b.dataset.g] = +b.dataset.v; keep.set(b.dataset.g === '0' ? 'lay-cho' : 'lay-han', b.dataset.v); } Fx.sound.play('pick'); Stage.redo(); sync(); };
+    }
+    sync(); dlg.open();
+  };
 }
-$('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
-$('startBtn').onclick = startNew;
-// settings
-function syncControls() {
-  $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
-  $('levelRow').hidden = $('sideRow').hidden = mode !== 'ai';
-  // online: the host picks the setup; a guest sees the host's choice, not its own
-  $('choRow').hidden = $('hanRow').hidden = $('bikRow').hidden = mode === 'online' && !window.Online?.host;
-  $('startBtn').hidden = mode === 'online';   // the room starts its game (online.js)
-  $('levelInfo').textContent = { easy: '가볍게 두기 좋아요', normal: '1초 생각해요', hard: '3초 생각해요', max: '사람이 이기기 아주 어려워요' }[level];
-  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
-  for (const b of $('sideSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanSide);
-  for (const b of $('choSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === lay[0]);
-  for (const b of $('hanSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === lay[1]);
-  for (const b of $('bikSeg').children) b.setAttribute('aria-pressed', b.dataset.v === bik);
-}
-// the four pieces of one 차림, from the owner's left to right as its name reads
-function layoutPreview(name, sg) {
-  const s = document.createElementNS(NS, 'svg');
-  s.setAttribute('viewBox', '0 0 84 22'); s.setAttribute('class', 'lm'); s.setAttribute('aria-hidden', 'true');
-  [...name].forEach((ch, k) => drawPiece(s, sg > 0 ? 'cho' : 'han', ch === '마' ? 4 : 3, [11, 30, 54, 73][k], 10, 17, false));
-  return s;
-}
-function buildLayoutSegs() {
-  for (const [id, idx, key, sg] of [['choSeg', 0, 'lay-cho', 1], ['hanSeg', 1, 'lay-han', -1]]) {
-    const box = $(id); box.textContent = '';
-    E.ARR.forEach((name, i) => {
-      const b = document.createElement('button'); b.dataset.v = String(i); b.className = 'lay-opt';
-      b.append(layoutPreview(name, sg));
-      const t = document.createElement('span'); t.textContent = name; b.append(t);
-      b.onclick = () => { lay[idx] = i; store.set(key, String(i)); syncControls(); if (!started) { resetGame(lay); render(); } };
-      box.append(b);
-    });
-  }
-}
-// a mode change only picks which settings show: the game starts with 시작
-function setMode(m) {
-  if (m === mode) return;
-  const fromOnline = mode === 'online';
-  askNew(() => { if (fromOnline) { humanSide = savedSide; onlineSetup = null; } mode = m; store.set('mode', m); syncControls(); toSetup(); });
-}
-$('tabAi').onclick = () => setMode('ai');
-$('tabLocal').onclick = () => setMode('local');
-$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); if (started) updateBars(); if (v === 'max') maxNote(); else setSetupNote(''); };
-$('sideSeg').onclick = e => { const v = +e.target.dataset?.v; if (!v || v === humanSide) return; humanSide = v; store.set('side', String(v)); syncControls(); if (!started) { resetGame(lay); render(); } };
-$('bikSeg').onclick = e => { const v = e.target.dataset?.v; if (!v || v === bik) return; bik = v; store.set('bik', v); syncControls(); };
-// arrow keys step through the move list (Home / End jump); ignored while typing in a field
-addEventListener('keydown', e => {
-  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
-  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-  const N = (view ? view.moves : moves).length, cur = view ? view.n : N;
-  const n = e.key === 'ArrowLeft' ? cur - 1 : e.key === 'ArrowRight' ? cur + 1 : e.key === 'Home' ? 0 : N;
-  if (n < 0 || n > N || n === cur || (!view && n === N)) return;
-  e.preventDefault(); showAt(n);
-});
-addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
 
 // how to play: animated walkthrough on a 9 x 10 mini board (same structure as quoridor.html), shown by the shared GameHelp module
 const howto = (() => {
@@ -1289,7 +829,7 @@ const howto = (() => {
       const p0 = was.get(id) || [id, r, c];
       const grp = el('g', { class: 'hp', 'data-id': id, style: `transition:none;transform:translate(${X(p0[2])}px,${Y(p0[1])}px)` });
       const t = { 楚: 7, 漢: 7, 車: 6, 包: 5, 馬: 4, 象: 3, 士: 2, 卒: 1, 兵: 1 }[g];
-      drawPiece(grp, s > 0 ? 'cho' : 'han', t, 0, 0, PIECE_W[t] * S / 60, false);
+      drawPiece(grp, s > 0 ? 'cho' : 'han', t, 0, 0, W[t] * S / 60, false);
       glide.push([grp, r, c]);
     }
     svg.getBoundingClientRect();
@@ -1301,9 +841,9 @@ const howto = (() => {
     main: '초와 한이 번갈아 한 수씩 둬요. 상대 궁을 장군해서 받을 수 없게 만들면 이겨요.',
     controls: [
       { k: '말 고르기', v: ': 내 말을 탭하면 갈 수 있는 자리가 점으로 표시돼요.' },
-      { k: '말 옮기기', v: ': 점을 탭하면 말이 그 자리로 옮겨 가요.' },
+      { k: '말 옮기기', v: ': 점을 탭하거나, 말을 끌어다 놓아요.' },
       { k: '무르기 · 새 게임', v: ': 아래 버튼으로 한 수 되돌리거나 새 판을 시작해요.' },
-      { k: '차림 · 난이도', v: ': 설정에서 마·상 차림, 진영, 난이도, 빅장 규칙을 고를 수 있어요.' },
+      { k: '차림과 빅장', v: ': 시작하기 전에 마·상 차림과 빅장 규칙을 고를 수 있어요.' },
     ],
     extra: document.getElementById('helpExtra'),
     steps,
@@ -1313,45 +853,6 @@ const howto = (() => {
 })();
 // the 게임 방법 panel is opened on the first visit
 if (howto.firstVisit) howto.details.open = true;
-buildLayoutSegs();   // the 차림 choices (초 · 한) are built once; they were never filled before
-if (document.body.classList.contains('setup')) render();   // show the starting position behind the settings card
-</script>
-<script src="../online.js"></script>
-<script>
-Online.mount({
-  id: 'janggi', colors: [1, -1], colorName: sideName,
-  turn: () => (over ? null : turn),
-  sides: list => replayColours(list),
-  enter(c, lobby) {
-    if (mode !== 'online') savedSide = humanSide;
-    mode = 'online'; humanSide = c; syncControls();
-    if (lobby) { onlineSetup = null; toSetup(); return; }   // the room waits on the settings card
-    if (Online.host) { onlineSetup = { lay: lay.slice(), bik }; startGame(lay, bik); pushSetup(); }
-    else { onlineSetup = null; startGame(lay, bik); }        // the host's setup follows (sync or relay)
-  },
-  // a replayed list: the setup first, then the moves (no record while replaying)
-  load(ms) {
-    loading = true;
-    try {
-      exitView();
-      const has = Array.isArray(ms) && validSetup(ms[0]);
-      onlineSetup = has ? { lay: ms[0].setup.slice(), bik: ms[0].bik } : null;
-      startGame(has ? ms[0].setup : lay, has ? ms[0].bik : bik);
-      if (has) for (const mv of ms.slice(1)) if (!playWire(mv)) break;
-    } finally { loading = false; }
-  },
-  play: mv => { exitView(); return playWire(mv); },
-  moves: () => onlineList(),
-  notice(t) { notice = t; render(); },
-  onRelay(k, d) {
-    if (k === 'setup?' && Online.host) { if (onlineSetup) pushSetup(); return; }
-    if (k === 'setup' && !Online.host && !onlineSetup && !moves.length && validSetup({ setup: d?.setup, bik: d?.bik })) {
-      onlineSetup = { lay: d.setup.slice(), bik: d.bik }; startGame(d.setup, d.bik);
-    }
-  },
-});
-// keep the status line in step with the connection (and a guest asks for a missing setup)
-setInterval(() => { if (mode === 'online' && !view) updateStatus(); askSetup(); }, 1000);
 </script>
 <script src="../inapp.js"></script>
 </body>

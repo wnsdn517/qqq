@@ -18,6 +18,7 @@
 //               at a point of the table top; it is painted into a small picture first, so one lookup lights a pixel
 //   glsl.view   `void table(vec3 ro, vec3 rd, float t0, inout Hit h)`, `void pieces(vec3 ro, vec3 rd, inout Hit h)`,
 //               `vec3 shade(vec3 ro, vec3 rd, Hit h)`, `vec3 air(vec3 ro, vec3 rd, float T)`
+//   atlas       optional: () -> a canvas, read in glsl.view through `uniform sampler2D uAtlas`; theme: {dark, light} colours over THEME
 //   fill        writes n * rows * 4 numbers, read in the shader with D(i, row)
 // It draws only while something moves, then sharpens the still picture over a few frames and stops.
 (() => {
@@ -165,6 +166,10 @@ void main(){
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     const texture = (w, h, inner, type, filter) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, inner, w, h, 0, gl.RGBA, type, null); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
     tex = texture(art.n, art.rows, gl.RGBA32F, gl.FLOAT, gl.NEAREST); data = new Float32Array(art.n*art.rows*4);
+    if (art.atlas) {
+      gl.activeTexture(gl.TEXTURE2); const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, art.atlas()); gl.generateMipmap(gl.TEXTURE_2D);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); gl.activeTexture(gl.TEXTURE0);
+    }
     lmTex = texture(LM, LM, gl.RGBA8, gl.UNSIGNED_BYTE, gl.LINEAR);
     lmBuf = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, lmBuf); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, lmTex, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
@@ -204,10 +209,10 @@ void main(){
   // the theme or the players' colours changed
   function repaint() {
     if (!on) return;
-    const t = tint(), night = rgb(t.bg).reduce((x, y) => x + y) < 1, th = THEME[night ? 'dark' : 'light'];
+    const t = tint(), night = rgb(t.bg).reduce((x, y) => x + y) < 1, th = { ...THEME[night ? 'dark' : 'light'], ...art.theme?.[night ? 'dark' : 'light'] };
     colors = [rgb(t.p1), rgb(t.p2)]; gl.useProgram(main.p); const U = main.u;
     for (const k of ['cTile', 'cGroove', 'cWall', 'cFloor', 'cSky']) gl.uniform3fv(U[k], hex(th[k]));
-    gl.uniform3fv(U.uLamp, th.cLamp); gl.uniform3fv(U['uPal[0]'], colors.flat());
+    if (art.atlas) gl.uniform1i(U.uAtlas, 2); gl.uniform3fv(U.uLamp, th.cLamp); gl.uniform3fv(U['uPal[0]'], colors.flat());
     for (const q of [main, lamp]) { gl.useProgram(q.p); gl.uniform1f(q.u.uDark, night ? 1 : 0); gl.uniform1i(q.u.uData, 0); gl.uniform1i(q.u.uLight, 1); }
     wake();
   }
