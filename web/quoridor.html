@@ -220,12 +220,12 @@ body.recording #status { order: 2; }
     </section>
     <div id="onlineSlot"></div>
     <section class="panel moves" aria-label="수 기록">
-      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span><button type="button" class="moves-copy" id="copyMoves" disabled title="기보 복사" aria-label="기보 복사"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg></button></div>
+      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span><button type="button" class="moves-copy" id="copyMoves" disabled title="기보 복사"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg><span>복사</span></button></div>
       <div class="moves-sum" id="moveSum" hidden><span></span><b></b><b></b></div>
       <ol class="moves-list" id="moveList"></ol>
     </section>
     <section class="panel viewer" id="viewer" aria-label="기록 보기" hidden>
-      <div class="vw-now"><b id="vwMove"></b><span class="vw-mark" id="vwMark"></span><span class="vw-n" id="vwN"></span><button type="button" class="vw-x" id="vwX"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
+      <div class="vw-now"><b id="vwMove"></b><span class="vw-mark" id="vwMark"></span><span class="vw-n" id="vwN"></span><button type="button" class="vw-x vw-log" id="vwLog" title="기보" aria-label="기보"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5h3M5 12h3M5 17.5h3M12 6.5h7M12 12h7M12 17.5h7" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></button><button type="button" class="vw-x" id="vwCopy" title="기보 복사" aria-label="기보 복사"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg></button><button type="button" class="vw-x" id="vwX"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
       <input type="range" class="vw-range" id="vwRange" min="0" aria-label="수 위치">
       <div class="vw-keys" id="vwKeys">
         <button type="button" data-k="first" aria-label="처음" title="처음 (Home)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 6v12M18 6.5 10.5 12l7.5 5.5z"/></svg></button>
@@ -2658,9 +2658,10 @@ body.recording #status { order: 2; }
       st.dataset.left = left;
     }
   }
-  function addBtn(parent, label, fn, primary){
+  let openLog = () => {};      // the record as a sheet (phones, set in mountPhone)
+  function addBtn(parent, label, fn, primary, cls){
     const b = document.createElement('button');
-    b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn;
+    b.className = 'btn' + (primary ? ' primary' : '') + (cls ? ' ' + cls : ''); b.textContent = label; b.onclick = fn;
     parent.appendChild(b);
   }
   // the player under the move list while a past position is on the board: the move and what it was worth, the transport
@@ -2698,7 +2699,7 @@ body.recording #status { order: 2; }
     const box = $('status'), t = $('statusText'), b = $('statusBtns');
     let text = '', olResult = false;
     const btns = [];
-    const add = (label, fn, primary) => btns.push([label, fn, primary]);
+    const add = (label, fn, primary, cls) => btns.push([label, fn, primary, cls]);
     // the buttons read the globals at click time, so a button built earlier stays correct
     const pw = null;   // the wall is confirmed on the board (wall-ov), not in the status card
     document.body.classList.toggle('recording', !!(view && view.replay)); document.body.classList.toggle('viewing', !!view);
@@ -2733,6 +2734,7 @@ body.recording #status { order: 2; }
       else if(mode === 'ai' && lastEloChange) text += lastEloChange.unrated ? ' · 레이팅 미반영'
         : ` · 레이팅 ${lastEloChange.from} → ${lastEloChange.to} (${lastEloChange.delta >= 0 ? '+' : ''}${lastEloChange.delta})`;
       if(mode === 'online' && notice) text += ' · ' + notice;
+      add('기보 보기', () => openLog(), false, 'sub'); add('기보 복사', copyRecord, false, 'sub');      // phones: the list is not on the screen
       if(CNN || NN) add('돌아보기', reviewGame);
       if(mode !== 'online') add(mode === 'ai' ? '상대 바꾸기' : '설정', () => askNew());
       add(mode === 'online' ? '새 게임' : '다시 하기', () => mode === 'online' ? window.Online.requestRematch() : startNew(), true);
@@ -2772,7 +2774,7 @@ body.recording #status { order: 2; }
       }
     } else { delete t.dataset.t; t.textContent = text; }
     const key = btns.map(x => x[0]).join('|');
-    if(key !== statusKey){ statusKey = key; b.textContent = ''; for(const [label, fn, primary] of btns) addBtn(b, label, fn, primary); }
+    if(key !== statusKey){ statusKey = key; b.textContent = ''; for(const [label, fn, primary, cls] of btns) addBtn(b, label, fn, primary, cls); }
     document.title = mode === 'online' && isMyTurn() ? '내 차례 · 쿼리도' : '쿼리도';
   }
   // Move list: one row per turn; a tap on a move shows the position after it.
@@ -2799,7 +2801,9 @@ body.recording #status { order: 2; }
     };
   }
   const reviewGame = () => QuoridorReview.open(gameReader(), openTour);
-  async function copyRecord(){
+  // the button pressed says it worked: a message over the board would not show next to a result or a past position
+  async function copyRecord(e){
+    const by = e?.currentTarget;
     const t = QuoridorReview.text(gameReader()());
     let ok = false;
     try { await navigator.clipboard.writeText(t); ok = true; } catch {
@@ -2807,7 +2811,9 @@ body.recording #status { order: 2; }
       const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
       document.body.appendChild(ta); ta.select(); try { ok = document.execCommand('copy'); } catch {} ta.remove();
     }
-    setToast(ok ? '기보를 복사했어요' : '복사하지 못했어요 · 브라우저 설정을 확인해 주세요');
+    if(!ok || !by) return setToast(ok ? '기보를 복사했어요' : '복사하지 못했어요 · 브라우저 설정을 확인해 주세요');
+    const text = by.querySelector('span') || (by.childElementCount ? null : by), was = text?.textContent; clearTimeout(by._t); by.classList.add('done'); if(text && was !== '복사됨') { by._was = was; text.textContent = '복사됨'; }
+    by._t = setTimeout(() => { by.classList.remove('done'); if(text) text.textContent = by._was; }, 1600);
   }
   // milliseconds per move of the game on the screen, and the two sides' totals (first mover, second), or null when not known
   const spentNow = () => view && view.replay ? (view.replay.times || []).map(x => x == null ? null : x * 100) : times;
@@ -3790,6 +3796,7 @@ body.recording #status { order: 2; }
   }
   $('vwX').onclick = () => { stopReplay(); if(tour){ tour = null; return refreshAll(); } exitView(); };
   $('trPrev').onclick = () => tourGo(tour.k - 1); $('trNext').onclick = () => tourGo(tour.k + 1);
+  $('vwCopy').onclick = copyRecord;
   $('vwRange').oninput = e => { stopReplay(); showAt(+e.target.value); };
   $('vwKeys').onclick = e => {
     const k = e.target.closest('button')?.dataset.k; if(!k || !view) return;
@@ -3827,8 +3834,8 @@ body.recording #status { order: 2; }
       if(small.matches){ game.insertBefore(odds, bar); game.insertBefore(graph, bar); game.insertBefore(viewer, bar); }
       else { evalP.append(odds, graph); rail.insertBefore(viewer, rail.querySelector('.records')); sheet(false); }
     };
-    const sheet = on => { document.body.classList.toggle('sheet-open', on); if(on){ const l = $('moveList'); l.scrollTop = l.scrollHeight; } };
-    log.onclick = () => sheet(true); $('sheetBg').onclick = () => sheet(false);
+    const sheet = on => { document.body.classList.toggle('sheet-open', on); if(on){ const l = $('moveList'), c = l.querySelector('[aria-current]'); l.scrollTop = c ? c.offsetTop - l.clientHeight/2 : l.scrollHeight; } };
+    openLog = () => sheet(true); log.onclick = $('vwLog').onclick = openLog; $('sheetBg').onclick = () => sheet(false);
     rail.addEventListener('click', e => { if(document.body.classList.contains('sheet-open') && e.target.closest('.mv')) sheet(false); });
     // the sheet follows the finger down
     let y0 = null, dy = 0; rail.addEventListener('touchstart', e => { y0 = small.matches && document.body.classList.contains('sheet-open') && rail.scrollTop <= 0 && !e.target.closest('.moves-list') ? e.touches[0].clientY : null; dy = 0; }, {passive: true});
