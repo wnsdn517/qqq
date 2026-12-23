@@ -159,7 +159,7 @@
       entries.forEach((e, i) => {
         const item = { t: e.t, n: i + 1, nag: e.nag || '', label: e.label, time: e.time };
         if (!e.side) { rows.push({ a: item }); cur = null; return; }
-        if (!cur || cur[e.side]) { cur = {}; rows.push(cur); }
+        if (!cur || cur[e.side] || e.side === 'b' && cur.w) { cur = {}; rows.push(cur); }
         cur[e.side] = item;
       });
       // the replay bar (fx.js) steps through the same positions as a tap here
@@ -413,6 +413,33 @@
     enter(done) { Setup.set(true, done); },
     leave(done) { Setup.set(false, done); },
   };
+
+  // The lobby on a phone: the card at the bottom is as tall as what is in it, and the board gets the rest (--hero).
+  // Where that would leave the board too little, the text about the opponent folds to its first line; a tap opens it.
+  function fitLobby() {
+    const free = document.getElementById('lobbyFree'), rail = document.querySelector('.rail'), info = document.getElementById('foeInfo'), body = document.body; if (!free || !rail) return;
+    const small = matchMedia('(max-width: 899px)'), side = matchMedia('(max-height: 520px) and (orientation: landscape)'), still = matchMedia('(prefers-reduced-motion: reduce)');
+    let hero = null, open = false, touched = false;
+    const fold = on => info && info.classList.toggle('fold', on);
+    function fit() {
+      if (!body.classList.contains('setup')) return;
+      const box = rail.querySelector('.controls'); fold(false);
+      const need = small.matches && !!info && !!info.offsetParent && (side.matches ? box.scrollHeight > box.clientHeight + 1 : rail.offsetTop < innerHeight*.36);
+      if (info) {
+        info.classList.toggle('tap', need); fold(need && !open);
+        if (need) { info.setAttribute('role', 'button'); info.tabIndex = 0; info.setAttribute('aria-expanded', open); } else for (const a of ['role', 'tabindex', 'aria-expanded']) info.removeAttribute(a);
+      }
+      if (!small.matches || side.matches) { body.style.removeProperty('--hero'); hero = null; return; }
+      const top = rail.offsetTop, by = hero === null ? 0 : hero - top; if (top === hero) return;
+      hero = top; body.style.setProperty('--hero', top + 'px'); (window.StageScene || window.QScene)?.refit();
+      if (by && touched && !still.matches) rail.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: 340, easing: 'cubic-bezier(.23,1,.32,1)' });
+    }
+    const turn = () => { if (info.classList.contains('tap')) { open = !open; fit(); } };
+    if (info) { info.addEventListener('click', turn); info.addEventListener('keydown', e => { if (e.target === info && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); turn(); } }); }
+    for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { touched = true; }, { once: true, capture: true });
+    addEventListener('resize', fit); const ro = new ResizeObserver(fit); ro.observe(rail); const prep = document.getElementById('prep'); if (prep) ro.observe(prep);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fitLobby); else fitLobby();
 
   window.Records = Records;
   window.Cloud = Cloud;

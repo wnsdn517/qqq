@@ -10,7 +10,7 @@
        why(position): how it ended; room {head(position), read(entry)}: the first entry of an online list, the host's settings;
        steps: one side may move several times in a row (connect6), which is no pass; place: pieces are only ever set down, none travels;
        keys [{id, label(position), on(position), run(), show(position)?}]: more buttons beside 무르기; vague: the judge is too rough
-       to call a move a mistake, so there is no review; long: a move takes a wide line in the record; solved: a sure judgement is the truth and may say `left`, the moves until the end
+       to call a move a mistake, so there is no review; long: a move takes a wide line in the record; was {old: new}: levels that once had another name; solved: a sure judgement is the truth and may say `left`, the moves until the end
        (minus: seat 1 wins), so only a move that changes the result is a mistake. Stage.field(name, options, get, set) adds a choice to the lobby */
 (() => {
   'use strict';
@@ -123,7 +123,7 @@
     const KEYS = Object.keys(G.foes);
     const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null)); return e; };
     const KIND = { all: ['전체', '<path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z"/>'], local: ['둘이서', '<circle cx="8.500" cy="12" r="3.800"/><circle cx="16.500" cy="12" r="3.800"/>'], online: ['온라인', '<circle cx="12" cy="12" r="7.500"/><path d="M4.500 12h15M12 4.500c4.500 4.500 4.500 10.500 0 15M12 4.500c-4.500 4.500-4.500 10.500 0 15"/>'] };
-    const icon = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`, kindOf = r => r.mode === 'ai' ? r.level : r.mode;
+    const icon = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`, levelOf = r => G.was?.[r.level] || r.level, kindOf = r => r.mode === 'ai' ? levelOf(r) : r.mode;
     const count = rs => ({ w: rs.filter(r => r.result === 'win').length, l: rs.filter(r => r.result === 'loss').length, d: rs.filter(r => r.result === 'draw').length }), wl = c => `${c.w}승 ${c.l}패` + (c.d ? ` ${c.d}무` : '');
     const day = d => { const t = new Date(d), z = x => new Date(x).setHours(0, 0, 0, 0), n = Math.round((z(Date.now()) - z(t))/864e5); return n === 0 ? '오늘' : n === 1 ? '어제' : `${t.getMonth() + 1}월 ${t.getDate()}일`; };
     const S = 116, glow = p => `<radialGradient id="rb-${p}"><stop class="${p}" offset="0" stop-opacity=".42"/><stop class="${p}" offset=".5" stop-opacity=".12"/><stop class="${p}" offset="1" stop-opacity="0"/></radialGradient>`;
@@ -159,7 +159,7 @@
     }
     function card(r, del) {
       const k = kindOf(r), title = r.mode === 'ai' ? 'AI' : (KIND[k] || [''])[0], blue = r.blue ? 1 : 0, res = ({ win: '승리', loss: '패배', draw: '무승부', p1: names[blue] + ' 승', p2: names[1 - blue] + ' 승' })[r.result] || '';
-      const a = el('a', 'rb-game ' + ({ win: 'won', loss: 'lost' }[r.result] || '')), name = el('b', null, el('span', null, title)); a.href = '#replay=' + r.id; a.innerHTML = picture(r); if (r.mode === 'ai' && LV[r.level]) name.append(' ', el('span', 'lv', LV[r.level]));
+      const a = el('a', 'rb-game ' + ({ win: 'won', loss: 'lost' }[r.result] || '')), name = el('b', null, el('span', null, title)); a.href = '#replay=' + r.id; a.innerHTML = picture(r); if (r.mode === 'ai' && LV[levelOf(r)]) name.append(' ', el('span', 'lv', LV[levelOf(r)]));
       a.append(name, el('small', null, el('span', 'res', res), ' ', el('span', null, `${r.moveCount ?? (r.moves || []).length}수`), ' ', el('span', null, day(r.date))));
       const b = el('button', 'rb-more'); b.type = 'button'; b.setAttribute('aria-label', '더 보기'); b.innerHTML = icon('<path d="M6 12h.01M12 12h.01M18 12h.01"/>'); b.onclick = () => more(r, title, del); return el('li', null, a, b);
     }
@@ -187,8 +187,8 @@
     const store = { get(k, d) { try { return localStorage.getItem(G.store + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(G.store + k, v); } catch { } } };
     const PREF = { outlook: 1, coord: 1 }; try { Object.assign(PREF, JSON.parse(localStorage.getItem('qqq-q-prefs') || '{}')); } catch { }
     const names = G.names || ['파랑', G.second], KEYS = Object.keys(G.foes), emptyLine = first => ({ codes: [], at: [G.start(first)] });
-    let level = store.get('level', 'normal'); if (!G.foes[level]) level = 'normal';
-    let mode = store.get('mode', 'ai') === 'local' ? 'local' : 'ai', aiFirst = +store.get('color', G.colors[0]) === G.colors[1], localBlue = 0;      // localBlue: the seat blue takes when two play
+    let level = store.get('level', 'normal'); level = G.was?.[level] || level; if (!G.foes[level]) level = 'normal';
+    let mode = store.get('mode', 'ai') === 'local' ? 'local' : 'ai', aiFirst = String(store.get('color', G.colors[0])) === String(G.colors[1]), localBlue = 0;      // localBlue: the seat blue takes when two play
     // a game: who sits where, the line of moves and positions, the time of each move (ms)
     const make = o => ({ mode, level, mySeat: mode === 'ai' && aiFirst ? 1 : 0, blue: mode === 'local' ? localBlue : 0, line: emptyLine(), times: [], t0: Date.now(), practice: false, saved: false, rec: null, ...o });
     let game = make(), live = false, view = null, tour = null;      // view: {g: a game or a saved one, n: after how many moves}; tour: {list, k, back}
@@ -266,7 +266,7 @@
     // a saved game with its own seats. In older records of two players the other side may have begun, and nothing says so
     function openRec(r) {
       const codes = G.codes ? G.codes(r) : r.moves || []; let L = lineOf(codes, G.from?.(r)); if (!G.from && L.codes.length < codes.length && r.mode === 'local') { const M = lineOf(codes, 1); if (M.codes.length > L.codes.length) L = M; }
-      return { mode: r.mode === 'ai' || r.mode === 'online' ? r.mode : 'local', level: r.level, mySeat: r.you == null ? 0 : Math.max(0, G.colors.indexOf(r.you)), blue: r.blue ? 1 : 0, line: L, times: (r.times || []).map(x => x == null ? null : x*100), rec: r };
+      return { mode: r.mode === 'ai' || r.mode === 'online' ? r.mode : 'local', level: G.was?.[r.level] || r.level, mySeat: r.you == null ? 0 : Math.max(0, G.colors.indexOf(r.you)), blue: r.blue ? 1 : 0, line: L, times: (r.times || []).map(x => x == null ? null : x*100), rec: r };
     }
     // positions following each other faster than a piece can travel (the slider, the curve, a key held down): the pieces run after them
     let stepAt = -1e9, fast = false;
@@ -426,7 +426,7 @@
         a.style.setProperty('--m', c); a.style.setProperty('--q', pct(m.after)); b.style.setProperty('--q', pct(m.before)); setLine($('trTo'), pct(m.after)); setLine($('trFrom'), pct(m.before)); $('trPrev').disabled = !tour.k; setLine($('trNext'), tour.k === tour.list.length - 1 ? '끝내기' : '다음 장면'); return;
       }
       const d = n && PREF.outlook ? swingAt(L, n - 1) : null, nag = d ? nagOf(L, n - 1) : ''; setLine($('vwMove'), n ? G.text(L.codes[n - 1], L.at[n - 1]) : '시작'); setLine($('vwN'), `${n} / ${N}`); $('vwMove').style.setProperty('--c', n ? colorOf(g, L.at[n - 1].turn) : 'var(--dim)');
-      setLine($('vwMark'), !nag ? '' : G.solved && rawAt(L.at[n])?.sure ? d.after < .4 ? d.before > .6 ? '이긴 판을 내줬어요' : '비길 판을 내줬어요' : '이긴 판을 놓쳤어요' : `${NAG[nag]} · ${pct(d.before)} → ${pct(d.after)}`); $('vwMark').className = 'vw-mark ' + (nag === '?!' ? 'odd' : 'bad');
+      setLine($('vwMark'), !nag ? small.matches && G.solved && PREF.outlook && rawAt(L.at[n])?.sure ? $('winVerdict').textContent : '' : G.solved && rawAt(L.at[n])?.sure ? d.after < .4 ? d.before > .6 ? '이긴 판을 내줬어요' : '비길 판을 내줬어요' : '이긴 판을 놓쳤어요' : `${NAG[nag]} · ${pct(d.before)} → ${pct(d.after)}`); $('vwMark').className = 'vw-mark ' + (!nag ? '' : nag === '?!' ? 'odd' : 'bad');
       const r = $('vwRange'); r.max = N; r.value = n; r.style.setProperty('--pct', (N ? 100*n/N : 100) + '%');
       for (const b of $('vwKeys').children) { const k = b.dataset.k; b.disabled = k === 'first' || k === 'prev' ? n === 0 : k === 'next' || k === 'last' ? n === N : !N; if (k === 'play') { b.classList.toggle('on', !!replayT); b.setAttribute('aria-label', replayT ? '정지' : '재생'); } }
       $('vwReview').hidden = !N || !!G.vague; $('vwGo').hidden = mode === 'online' || L.at[n].over !== null; if ($('vwGo').hidden && !$('vwPick').hidden) { $('vwPick').hidden = true; $('vwActs').hidden = false; }
@@ -464,7 +464,7 @@
     function rotate(jump) { const on = flipped(); if (svg.classList.contains('rotated') === on) return; if (jump) svg.style.transition = 'none'; svg.classList.toggle('rotated', on); if (jump) { svg.getBoundingClientRect(); svg.style.transition = ''; } }
     // a moment of the review: a name on both moves, and a line along the way of one that travels; the names keep off the moves and each other
     function sayMoves(s, m, best) {
-      if (!m) { if (says.firstChild) says.textContent = ''; return; }
+      if (m == null) { if (says.firstChild) says.textContent = ''; return; }
       const k = flipped() ? -1 : 1, list = [[m, '둔 수', side(cur().g, s.turn)], [best, '더 좋은 수', 'good']].filter(q => q[0] != null).map(([c, name, cls]) => ({ ...G.say(c, s), c, name, cls })).map(({ c, name, cls, ...q }) => ({ ...q, name: T(name) + (q.word ? ' · ' + T(q.word) : ''), cls: cls === 'good' ? cls : 'c' + cls })), taken = list.flatMap(q => [...q.at, ...(q.ways || []).flatMap(w => [.3, .55, .8].map(u => [w[0] + (w[2] - w[0])*u, w[1] + (w[3] - w[1])*u, 14]))]); let o = '';
       const over = (a, b) => Math.max(0, a[2]/2 + b[2]/2 - Math.abs(a[0] - b[0]))*Math.max(0, a[3]/2 + (b[3] ?? b[2])/2 - Math.abs(a[1] - b[1]));
       for (const q of list) {
@@ -524,8 +524,10 @@
       for (const k of KEYS) { const b = el('button', '', 'foe'), i = el('i'); b.type = 'button'; b.dataset.v = k; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', k === level); b.tabIndex = k === level ? 0 : -1; b.style.setProperty('--ico', G.foes[k].color); i.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${G.foes[k].sign}</svg>`; b.append(i, el('span', LV[k])); b.onclick = () => pickLevel(k); box.append(b); }
       if (had) box.querySelector('[aria-checked=true]').focus();
       box.onkeydown = e => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); pickLevel(KEYS[(KEYS.indexOf(level) + d + KEYS.length) % KEYS.length]); };
-      const f = G.foes[level], info = $('foeInfo'), bar = el('i', '', 'power'), p = (cls, ...kids) => { const e = el('p', '', cls); e.append(...kids); info.append(e); }; info.textContent = ''; bar.style.setProperty('--n', f.power); bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', `세기 5단계 중 ${f.power}`);
-      p('top', el('b', LV[level]), bar); p('good', el('span', '강점'), ' ', el('em', f.good)); p('bad', el('span', '약점'), ' ', el('em', f.bad));
+      $('foeInfo').replaceChildren(...KEYS.map(k => {
+        const f = G.foes[k], one = el('div', '', k === level ? 'on' : ''), bar = el('i', '', 'power'), p = (cls, ...kids) => { const e = el('p', '', cls); e.append(...kids); one.append(e); }; bar.style.setProperty('--n', f.power); bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', `세기 5단계 중 ${f.power}`);
+        p('top', el('b', LV[k]), bar); p('good', el('span', '강점'), ' ', el('em', f.good)); p('bad', el('span', '약점'), ' ', el('em', f.bad)); return one;
+      }));
     }
     function pickLevel(k) { level = k; store.set('level', k); if (!live) game.level = k; controls(); gate(); }
     // 새 게임 asks where to: the same opponent again at once, or the settings
@@ -563,7 +565,7 @@
       const gameEl = document.querySelector('.game'), bar = document.querySelector('.toolbar'), rail = document.querySelector('.rail'), evalP = $('evalPanel'), odds = $('odds'), gr = $('winGraph'), vw = $('viewer'), shown = () => document.body.classList.contains('sheet-open'); if (!bar) return;
       const log = document.createElement('button'); log.type = 'button'; log.className = 'btn tb'; log.id = 'logBtn'; log.textContent = '기보'; bar.append(log);
       const sheet = on => { document.body.classList.toggle('sheet-open', on); if (on) { const l = $('moveList'), c = l.querySelector('[aria-current]'); l.scrollTop = c ? c.offsetTop - l.clientHeight/2 : l.scrollHeight; } };
-      const put = () => { if (small.matches) for (const e of [odds, gr, vw]) gameEl.insertBefore(e, bar); else { evalP.append(odds, gr); rail.insertBefore(vw, rail.querySelector('.records')); sheet(false); } };
+      const said = $('winVerdict'), put = () => { if (small.matches) for (const e of G.solved ? [odds, said, gr, vw] : [odds, gr, vw]) gameEl.insertBefore(e, bar); else { evalP.firstElementChild.append(said); evalP.append(odds, gr); rail.insertBefore(vw, rail.querySelector('.records')); sheet(false); } };
       log.onclick = $('vwLog').onclick = $('resLog').onclick = () => sheet(true); $('sheetBg').onclick = () => sheet(false); rail.addEventListener('click', e => { if (shown() && e.target.closest('.mv')) sheet(false); });
       let y0 = null, dy = 0; rail.addEventListener('touchstart', e => { y0 = small.matches && shown() && rail.scrollTop <= 0 && !e.target.closest('.moves-list') ? e.touches[0].clientY : null; dy = 0; }, { passive: true });      // the sheet follows the finger down
       rail.addEventListener('touchmove', e => { if (y0 === null) return; dy = Math.max(0, e.touches[0].clientY - y0); rail.style.transform = dy ? `translateY(${dy}px)` : ''; rail.style.transition = 'none'; }, { passive: true });

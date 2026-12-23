@@ -1,0 +1,255 @@
+// Boards of squares with pieces that travel (checkers, breakthrough, loa, tablut, ataxx, chess): what stands on the table (see
+// stage-scene.js) and what the pages share. A piece is a low cut stone, blue or pale, with a sign inlaid in its top.
+//
+//   const M = MenScene.make({n, turned, tone, deco, glyphs, kinds, face, name, size, pace, lobby})
+//     n        squares a side; turned: square 0 lies at the lower right (the first player's men stand on row 0)
+//     tone     glsl: how much lighter a tile is than its neighbours, from `vec2 id` (column, row on the screen), e.g. 'mod(id.x + id.y, 2.)*.2 - .1'
+//     deco     glsl statements that may change `col`, the stone of a tile: `vec2 id`, `vec2 l` (from its middle), `float px` (a pixel)
+//     glyphs   [kind] -> null | an svg path in a 100 x 100 box | (ctx, colour 0 | 1) drawing in that box, white on black. size: how wide it is, of the piece's width
+//     kinds    [kind] -> {r, h}: radius and half height, 1 = a plain stone (a tall one is drawn as two on top of each other)
+//     face     'view' (signs always upright for the reader) | 'side' (each side's signs point away from it) | none
+//     two      true: a stone has the other side's colour underneath (it is turned over, ataxx)
+//     name     square -> its name
+//   M.art      for Stage.mount: art. The state:
+//     {b: [n*n] -1 empty | colour + 2*kind, last: null | {path: [squares], takes: [[square, which hop]], clone: the first square keeps its piece,
+//      jump: over other pieces, also: [from, to] of a second piece, fill: [squares that fill up after it]}, sel: square | -1, held: the square a selected piece has got to in a move half made, gone: [taken on the way],
+//      drag: {s, x, y}, dots: [squares to go to], hits: [squares to take], hot: square, able: [pieces that may move], warn: square | -1, turn, win, flip}
+//   M.at(k), M.point(p), M.coords, M.flat(g), M.picture(b, S, flip), M.say(path), M.hand(api, rules)
+//     rules    {from(state) -> [squares], to(state, path) -> Map(square -> move | null: the turn goes on from there | [moves]: ask choose(list, square, done)), why(state, square)}
+(() => {
+  'use strict';
+  const MAX = 64, COLS = 81, CELL = 192, HALF = 262, LET = 'abcdefghi';
+  function make(o) {
+    const n = o.n, N = n*n, PITCH = +(496/n).toFixed(3), TH = +(PITCH*.46).toFixed(3), kinds = o.kinds || [{ r: 1, h: 1 }], glyphs = o.glyphs || [], G = Math.max(1, glyphs.length), SIZE = o.size || .62;
+    const R0 = PITCH*.385, H0 = PITCH*.085, radius = k => R0*(kinds[k]?.r ?? 1), high = k => H0*(kinds[k]?.h ?? 1);
+    const both = `
+const float PITCH = ${PITCH.toFixed(3)}, TH = ${TH.toFixed(3)}, NC = ${n}.;
+/*GRID*/
+float tone(vec2 id){ return ${o.tone || '0.'}; }
+// D(i, 0) = a piece: x y z size | D(i, 1) = colour, glow, kind, which way its sign stands | D(i, 2) = angle, axis, half height, radius | D(i, 4) = how solid, light on its rim, colour of that light
+// D(k, 3) = a tile: strength, rim, colour, dot (+2: a ring around a piece to take)
+vec4 light(vec2 p){
+  vec4 s = vec4(0, 0, 1, 1); vec2 dn = -uKey.xy/uKey.z; float base = slabSd(p) < 0. ? 0. : -SLAB; vec2 q = floor(p/PITCH + NC*.5);
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 c = q + vec2(i, j); if (min(c.x, c.y) < 0. || max(c.x, c.y) > NC - 1.) continue; vec4 t = D(int(c.y*NC + c.x), 3); if (t.w > .01 && t.w < 1.5) { vec2 o = p - cellAt(c); s[t.z > .5 ? 1 : 0] += t.w*exp(-dot(o, o)/150.)*.2; } }
+  for (int i = 0; i < ${MAX}; i++) {
+    vec4 a = D(i, 0); if (a.w < .01) continue; vec2 l = p - a.xy; if (dot(l, l) > 14000.) continue;
+    vec4 b = D(i, 1), c = D(i, 2), e4 = D(i, 4); float R = c.w*a.w, tall = 2.*c.z, up = max(a.z, 0.) - base, in1 = clamp(1. + a.z/tall, 0., 1.)*e4.x, d = length(l), e = max(d - R, 0.), share = b.x + (1. - 2.*b.x)*(1. - cos(c.x))*.5;
+    float li = b.y*in1*a.w*(exp(-e/7.)*.42 + exp(-e/30.)*.15)/(1. + up*.03); s.x += li*(1. - share)*.8; s.y += li*share*.10;
+    s[e4.z > .5 ? 1 : 0] += e4.y*in1*exp(-e/9.)*(e4.z > .5 ? .22 : .5);
+    vec2 u = dn*up, v = dn*(up + tall); float m = clamp(dot(l - u, v - u)/max(dot(v - u, v - u), 1.), 0., 1.), w = 1.4 + up*.13;
+    s.z *= mix(1., mix(.10, 1., smoothstep(-w, w, length(l - mix(u, v, m)) - R)), in1);
+    s.w *= 1. - .55*exp(-e/5.)*exp(-up/14.)*in1;
+  }
+  return s;
+}
+`;
+    const view = `
+uniform sampler2D uAtlas;
+// a low cylinder with a rounded edge, turned by an angle about a level axis; q: the point in its own frame
+bool puck(vec3 ro, vec3 rd, vec4 a, vec4 c, out float t, out vec3 n, out vec3 q){
+  float cs = cos(c.x), sn = sin(c.x), R = c.w*a.w, H = c.z, r = min(2.4, H*.5); vec3 u = vec3(cos(c.y), sin(c.y), 0), v = vec3(-u.y, u.x, 0), e2 = v*cs + vec3(0, 0, sn), e3 = -v*sn + vec3(0, 0, cs);
+  vec3 p = ro - vec3(a.xy, H + a.z), o = vec3(dot(p, u), dot(p, e2), dot(p, e3)), d = vec3(dot(rd, u), dot(rd, e2), dot(rd, e3));
+  float A = dot(d.xy, d.xy), B = dot(o.xy, d.xy), C = dot(o.xy, o.xy) - R*R, h = B*B - A*C; if (h < 0.) return false;
+  h = sqrt(h); float t0 = (-B - h)/max(A, 1e-7), t1 = (-B + h)/max(A, 1e-7), z0 = (-sign(d.z)*H - o.z)/d.z, z1 = (sign(d.z)*H - o.z)/d.z;
+  t = max(t0, min(z0, z1)); float te = min(t1, max(z0, z1)); if (t > te || te < 0.) return false;
+  for (int i = 0; i < 7; i++) { q = o + d*t; vec2 w = vec2(length(q.xy) - R + r, abs(q.z) - H + r); float s = length(max(w, 0.)) + min(max(w.x, w.y), 0.) - r; if (s < .04) break; t += s; if (t > te) return false; }
+  vec2 w = max(vec2(length(q.xy) - R + r, abs(q.z) - H + r), 0.); w = w.x + w.y < 1e-4 ? vec2(0, 1) : normalize(w);
+  vec3 l = vec3(q.xy/max(length(q.xy), 1e-3)*w.x, sign(q.z)*w.y); n = u*l.x + e2*l.y + e3*l.z; vec2 g = u.xy*q.x + v.xy*q.y; q = vec3(g/a.w, q.z); return true;
+}
+void pieces(vec3 ro, vec3 rd, inout Hit h){
+  uint m = near(); while (m != 0u) { int b = low(m); for (int k = 0; k < 2; k++) {
+    int i = b + k*32; vec4 a = D(i, 0); if (a.w < .01) continue; float t; vec3 n, q;
+    if (puck(ro, rd, a, D(i, 2), t, n, q) && t < h.t) { h.t = t; h.n = n; h.m = 20; h.a = vec4(q, float(i)); h.b = D(i, 1); }
+  } }
+}
+vec3 top(vec3 P, vec3 rd, int m, vec3 N, float px){
+  vec2 id = clamp(floor(P.xy/PITCH + NC*.5), 0., NC - 1.), l = P.xy - cellAt(id); vec4 t = D(int(id.y*NC + id.x), 3); vec3 c = uPal[t.z > .5 ? 1 : 0], col = stone(P, rd, m, N, shine(P.xy), t, c); float d = length(l);
+  if (m != 11) return col;
+  ${o.deco || ''}
+  if (t.w > 1.5) return mark(col, c, (t.w - 2.)*(1. - smoothstep(.9, 1.9, abs(d - PITCH*.425)))*mix(.8, 1.1, uDark));
+  return t.w > .01 ? mark(col, c, t.w*smoothstep(PITCH*.113, PITCH*.087, d)*mix(.62, .85, uDark)) : col;
+}
+float ink(vec2 uv, float k, float one, float lod){ uv = clamp(uv, .01, .99); return textureLod(uAtlas, (vec2(k, one) + uv)/vec2(${G}., 2.), lod).r; }
+vec3 shade(vec3 ro, vec3 rd, Hit h){
+  vec3 P = ro + rd*h.t; float px = h.t/uF; if (h.m != 20) return top(P, rd, h.m, h.n, px);
+  int i = int(h.a.w + .5); vec3 q = h.a.xyz, N = h.n; vec4 a = D(i, 0), g = D(i, 2), e = D(i, 4); float R = g.w, H = g.z, rad = length(q.xy)/R; bool one = ${o.two ? '(q.z > 0.) == (h.b.x < .5)' : 'h.b.x < .5'}, upper = q.z > 0.;
+  float face = smoothstep(.90, .995, abs(q.z)/H), n = noise(P.xy*.5 + q.z)*.6 + noise(P.xy*1.9)*.4, k = 0., rim = 1. - face;
+  vec3 c = one ? uPal[0]*mix(.95, .80, uDark) : uPal[1]*mix(.95, .74, uDark), sign1 = one ? vec3(.93, .96, 1.) : mix(vec3(.93, .95, 1.), vec3(.035, .05, .085), uDark);
+  if (upper && face > .5) {                                  // the sign, let into the top
+    float span = R*2.*${SIZE.toFixed(3)}, lod = max(0., log2(${CELL}.*px/span)), w = max(px*.7, .5)/span; vec2 uv = q.xy*h.b.w/span + .5;
+    k = ink(uv, h.b.z, h.b.x, lod); vec2 s = vec2(ink(uv + vec2(w, 0), h.b.z, h.b.x, lod) - ink(uv - vec2(w, 0), h.b.z, h.b.x, lod), ink(uv + vec2(0, w), h.b.z, h.b.x, lod) - ink(uv - vec2(0, w), h.b.z, h.b.x, lod))*h.b.w;
+    N = normalize(N + vec3(s*.55, 0.)); c = mix(c, sign1, k*.94);
+  }
+  float dif = max(dot(N, uKey), 0.); vec3 col = c*(.95 + .10*n)*(amb()*1.05 + cLamp*dif*1.25);
+  col += c*(one ? .26 : .05)*h.b.y*uDark;                              // the blue ones carry a little light of their own
+  col += rim*pow(max(dot(N, uKey), 0.), 3.)*mix(.16, .30, uDark);      // the cut edge catches the lamp
+  if (H > ${(H0*1.45).toFixed(2)}) col *= 1. - smoothstep(1.2, .3, abs(q.z))*.6;      // two stones, one on the other
+  col *= mix(1., mix(.42, 1., clamp(h.b.y, 0., 1.)), .85);
+  col = mix(col, uPal[e.z > .5 ? 1 : 0]*1.15 + .12, e.y*max(rim, smoothstep(.86, .94, rad))*.85);
+  float sunk = smoothstep(.0, 1., -a.z/(2.*H)); col *= 1. - .5*sunk;
+  if (e.x < .99) { float t = -ro.z/rd.z; vec3 F = ro + rd*t; Hit u; u.t = 1e6; table(ro, rd, t, u); col = mix(top(F, rd, u.m, u.n, px), col, e.x*(.70 + .30*rim)); }
+  return col;
+}
+vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
+`;
+    function atlas() {
+      const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = CELL*G; c.height = CELL*2; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
+      for (let y = 0; y < 2; y++) glyphs.forEach((d, x) => { if (!d) return; g.save(); g.beginPath(); g.rect(x*CELL + 3, y*CELL + 3, CELL - 6, CELL - 6); g.clip(); g.translate(x*CELL + 4, y*CELL + 4); g.scale((CELL - 8)/100, (CELL - 8)/100); g.fillStyle = g.strokeStyle = '#fff'; if (typeof d === 'function') d(g, y); else g.fill(new Path2D(d), 'evenodd'); g.restore(); });
+      return c;
+    }
+
+    // ---------- the pieces ----------
+    const sg = o.turned ? -1 : 1, at = k => [((k % n) - (n - 1)/2)*PITCH*sg, (Math.floor(k/n) - (n - 1)/2)*PITCH*sg], spot = k => sg < 0 ? N - 1 - k : k;      // spot: the tile of a square as the shader counts them
+    const all = [], tile = Array.from({ length: N }, () => ({ a: 0, rim: 0, c: 0, dot: 0, ring: 0, want: 0, wrim: 0, wdot: 0, wait: 0 }));
+    let st = null, markT = 0, winT = 0;
+    const colour = v => v & 1, kind = v => v >> 1, same = (a, b) => a === b || !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
+    function born(v, x, y) { let m = all.find(q => q.cell < 0 && !q.out); if (!m) { if (all.length >= MAX) return null; all.push(m = {}); } return Object.assign(m, { c: colour(v), k: kind(v), h: high(kind(v)), r: radius(kind(v)), cell: -1, x, y, z: 0, s: 0, a: 0, ax: 0, up: 0, rim: 0, glow: 1, solid: 1, turn: null, go: null, come: null, out: null, hop: 0, later: null }); }
+    const drop = (m, t, up) => { m.cell = -1; m.go = m.come = m.turn = null; m.hop = 0; m.out = { t0: t, up }; };
+    // is this position one move further than the last: nothing changed but what the move touches
+    function follows(prev, g, L) {
+      const from = L.path[0], to = L.path[L.path.length - 1], a = prev.b[from], b = g.b[to]; if (a < 0 || b < 0 || colour(a) !== colour(b) || (to !== from && prev.b[to] >= 0 && colour(prev.b[to]) === colour(a))) return false;
+      const may = new Set([from, to, ...(L.takes || []).map(q => q[0]), ...(L.also || []), ...(L.fill || [])]); for (let k = 0; k < N; k++) if (prev.b[k] !== g.b[k] && !may.has(k) && !(prev.b[k] >= 0 && g.b[k] >= 0 && kind(prev.b[k]) === kind(g.b[k]))) return false;
+      return to === from || g.b[from] < 0 || !!L.clone || !!L.fill?.includes(from);
+    }
+    function apply(g, calm, t) {
+      const S = StageScene, prev = st, L = g.last, fast = !!g.fast && !S.still, moved = !prev || !same(prev.b, g.b); st = g; let end = t;
+      const by = new Map(all.filter(m => m.cell >= 0).map(m => [m.cell, m]));
+      if (fast) for (const m of all) { m.go = null; m.come = null; if (m.out && m.out.t0 > t) m.out.t0 = t; if (m.turn && m.turn.t0 > t) m.turn.t0 = t; if (m.later) { Object.assign(m, m.later, { later: null }); } }
+      const one = moved && prev && L && !calm && !fast && !S.still && by.has(L.path[0]) && follows(prev, g, L);
+      if (one) {
+        const from = L.path[0], to = L.path[L.path.length - 1], v = g.b[to], held = prev.drag && prev.drag.s === from, done = prev.held >= 0 ? Math.max(0, L.path.indexOf(prev.held)) : 0; let m = by.get(from);
+        if (L.clone) { const src = m; m = born(v, src.x, src.y); if (!m) return; m.s = 1; } const gone = new Map(L.takes || []); const hops = held ? [{ x: at(to)[0], y: at(to)[1], dur: 110, lift: 0 }] : L.path.slice(done + 1).map((k, i) => { const [x, y] = at(k), [px, py] = i ? at(L.path[done + i]) : [m.x, m.y], d = Math.hypot(x - px, y - py); return { x, y, dur: L.jump ? 190 + Math.min(150, d*.45) : 170 + Math.min(230, d*.55), lift: L.jump ? 30 + Math.min(16, d*.06) : 5 }; });
+        m.cell = to; m.come = null; m.go = { fx: m.x, fy: m.y, fz: m.z, t0: t, hops, i: 0 }; const T = hops.reduce((a, h) => a + h.dur, 0); end = t + T;
+        const landed = i => { let a = t; for (let j = 0; j <= i - done && j < hops.length; j++) a += hops[j].dur*(j === i - done ? .62 : 1); return a; };
+        for (const [k, i] of gone) { const c = by.get(k); if (c && c !== m) drop(c, i < done ? t : held ? t + 40 : landed(i)); }
+        if (L.also) { const c = by.get(L.also[0]); if (c) { const [x, y] = at(L.also[1]); c.cell = L.also[1]; c.go = { fx: c.x, fy: c.y, fz: c.z, t0: t + T*.35, hops: [{ x, y, dur: 300, lift: 34 }], i: 0 }; end = Math.max(end, t + T*.35 + 300); } }
+        if (kind(v) !== m.k) m.later = { k: kind(v), h: high(kind(v)), r: radius(kind(v)), at: t + T };      // crowned where it lands
+        const [fx, fy] = at(to), turned = []; for (let k = 0; k < N; k++) { const c = by.get(k); if (!c || c === m || c.cell !== k || g.b[k] < 0) continue; const want = colour(g.b[k]); if (c.turn && c.turn.to !== want) { c.turn = null; c.a = 0; c.c = want; } else if (!c.turn && c.c !== want) turned.push(c); }      // one still turning from the move before goes straight to its colour
+        turned.sort((a, b) => Math.atan2(a.y - fy, a.x - fx) - Math.atan2(b.y - fy, b.x - fx)).forEach((c, i) => { c.turn = { t0: end + 30 + i*55, dur: 300, ax: Math.atan2(c.y - fy, c.x - fx) + Math.PI/2, to: colour(g.b[c.cell]), i }; }); if (turned.length) end += 330 + turned.length*55;
+        // what fills up besides (the rest of the board, at the end of ataxx)
+        const have = new Set(all.filter(q => q.cell >= 0).map(q => q.cell)); let far = 0; for (let k = 0; k < N; k++) if (g.b[k] >= 0 && !have.has(k)) { const [x, y] = at(k), q = born(g.b[k], x, y); if (!q) continue; q.cell = k; const w = Math.hypot(x - fx, y - fy)*1.6; far = Math.max(far, w + 300); q.come = { t0: end + 120 + w, dur: 260, drop: 20 }; } end += far;
+        for (const [k, q] of by) if (g.b[k] < 0 && q.cell === k) drop(q, t);
+      } else if (moved) {
+        const need = new Map(); for (let k = 0; k < N; k++) if (g.b[k] >= 0) need.set(k, g.b[k]); const free = [];
+        for (const m of all) if (m.cell >= 0) { const v = need.get(m.cell); m.later = null; if (v !== undefined && kind(v) === m.k) { need.delete(m.cell); if (m.go) { const [x, y] = at(m.cell); m.go = { fx: m.x, fy: m.y, fz: m.z, t0: t, hops: [{ x, y, dur: 160, lift: 0 }], i: 0, quiet: true }; } const to = m.turn ? m.turn.to : m.c; if (to !== colour(v)) { if (S.still || m.turn) { m.a = 0; m.c = colour(v); m.turn = null; } else m.turn = { t0: t, dur: calm ? 420 : 240, ax: .8, to: colour(v), quiet: true }; } } else free.push(m); }
+        for (const [k, v] of need) {
+          const [x, y] = at(k); let best = -1; free.forEach((m, i) => { if (m.c === colour(v) && (m.k === kind(v) || kinds.length < 3) && (best < 0 || Math.hypot(m.x - x, m.y - y) < Math.hypot(free[best].x - x, free[best].y - y))) best = i; });
+          let m; if (best >= 0) { m = free.splice(best, 1)[0]; if (m.k !== kind(v)) Object.assign(m, { k: kind(v), h: high(kind(v)), r: radius(kind(v)) }); if (S.still) { m.x = x; m.y = y; m.go = null; } else m.go = { fx: m.x, fy: m.y, fz: m.z, t0: t, hops: [{ x, y, dur: fast ? 150 : calm ? 560 : 280, lift: fast ? 0 : 14 }], i: 0, quiet: true }; m.turn = null; m.come = null; m.cell = k; }
+          else { m = born(v, x, y); if (!m) continue; m.cell = k; if (S.still || fast) m.s = 1; else m.come = { t0: t + (prev && !calm ? 0 : Math.hypot(x, y)*.9), dur: prev && !calm ? 220 : 380, drop: prev && !calm ? 0 : 26 }; }
+        }
+        for (const m of free) drop(m, t);
+      }
+      if (moved) markT = end;
+      if (g.win === 0 || g.win === 1) { if (!prev || prev.win !== g.win) { winT = end; for (const m of all) m.hop = m.cell >= 0 && colour(g.b[m.cell]) === g.win ? end + 330 + Math.hypot(m.x, m.y)*1.3 : 0; } } else winT = 0;
+      const lead = g.held >= 0 ? g.held : -1, gone = new Set(g.gone || []), able = new Set(g.able || []);
+      for (const m of all) { const c = m.cell, on = c >= 0; m.wup = on && c === g.sel ? 1 : 0; m.to = on && c === g.sel && lead >= 0 ? at(lead) : null; m.wrim = on && c === g.warn ? 1.25 : on && c === g.sel ? .75 : on && able.has(c) ? .42 : 0; m.rc = on && c === g.warn ? 1 - m.c : m.c; m.wsolid = on && gone.has(c) ? .3 : 1; }
+      const dots = new Set(g.dots || []), hits = new Set(g.hits || []), put = (k, a, rim, c) => { if (k == null || k < 0) return; const q = tile[spot(k)]; q.want = a; q.wrim = rim; q.c = c; };
+      for (const q of tile) { q.want = q.wrim = 0; q.wdot = 0; q.wait = one ? markT + 60 : 0; }
+      const mover = L ? colour(g.b[L.path[L.path.length - 1]] ?? 0) : 0; if (L) { L.path.forEach((k, i) => put(k, i === L.path.length - 1 ? .13 : .06, i === L.path.length - 1 ? 1 : .5, mover)); }
+      if (g.sel >= 0) put(lead >= 0 ? lead : g.sel, .14, 1.6, g.turn);
+      for (const k of dots) { const q = tile[spot(k)]; q.wdot = k === g.hot ? 0 : 1; q.ring = 0; q.dc = g.turn; } for (const k of hits) { const q = tile[spot(k)]; q.wdot = 1; q.ring = 1; q.dc = g.turn; }
+      if (g.hot >= 0) put(g.hot, .2, 2, g.turn);
+    }
+    const clear = (r, h, a) => r*Math.abs(Math.sin(a)) + h*Math.abs(Math.cos(a)) - h, ease = u => u < .5 ? 4*u*u*u : 1 - Math.pow(-2*u + 2, 3)/2;
+    function step(t, dt, S) {
+      const side = S.side, low = (hi, lo) => hi + (lo - hi)*side; let busy = false; const go = (v, to, ms = 80) => { const d = to - v; if (Math.abs(d) < .004) return to; busy = true; return S.still ? to : v + d*(1 - Math.exp(-dt/ms)); };
+      for (const m of all) {
+        if (m.cell < 0 && !m.out) continue;
+        if (m.later && (t >= m.later.at || S.still)) { const { at: _, ...q } = m.later; m.later = null; m.k = q.k; m.wantH = q.h; m.wantR = q.r; }
+        if (m.wantH) { m.h = go(m.h, m.wantH, 120); m.r = go(m.r, m.wantR, 120); if (m.h === m.wantH && m.r === m.wantR) m.wantH = 0; }
+        const drag = st?.drag && m.cell >= 0 && st.drag.s === m.cell ? st.drag : null;
+        if (m.out) {                                         // taken: it goes down into the stone
+          const u = Math.max(0, (t - m.out.t0)/230); busy = true; if (u > 0) { const v = Math.min(1, u); m.z = Math.min(m.z, 0) - 0; m.z = -(2*m.h + 1)*v*v*(3 - 2*v); m.s = 1 - .22*v; } if (u >= 1 || S.still) { m.out = null; m.s = 0; m.z = 0; } continue;
+        }
+        if (m.come) {
+          const u = Math.max(0, Math.min(1, (t - m.come.t0)/m.come.dur)); busy = true; if (m.come.drop) { m.s = Math.min(1, u*2.4); m.z = low(m.come.drop, Math.min(18, m.come.drop))*(1 - u*u); } else { m.s = 1; m.z = -(2*m.h + 1)*(1 - u)*(1 - u); if (t < m.come.t0) m.s = 0; }
+          if (u >= 1 || S.still) { m.come = null; m.z = 0; m.s = 1; }
+        } else if (m.go) {
+          const g = m.go; busy = true; let h = g.hops[g.i], u = (t - g.t0)/h.dur;
+          while (u >= 1 && g.i < g.hops.length - 1) { land(m, h, g, S); g.fx = h.x; g.fy = h.y; g.fz = 0; g.t0 += h.dur; h = g.hops[++g.i]; u = (t - g.t0)/h.dur; }
+          const v = Math.max(0, Math.min(1, u)), flat = h.lift < 10, e = flat ? 1 - Math.pow(1 - Math.pow(v, 1.5), 2.6) : ease(Math.min(1, v/.94)); m.s = 1; m.x = g.fx + (h.x - g.fx)*e; m.y = g.fy + (h.y - g.fy)*e; m.z = g.fz*(1 - v) + low(h.lift, Math.min(h.lift, 20))*Math.sin(Math.PI*Math.pow(v, .9));
+          if (u >= 1 || S.still) { land(m, h, g, S); m.go = null; m.x = h.x; m.y = h.y; m.z = 0; }
+        } else {
+          const [x, y] = m.to || at(m.cell); m.s = go(m.s, 1); m.up = go(m.up, drag ? 1.7 : m.wup || 0); m.x = go(m.x, drag ? drag.x : x, drag ? 28 : 80); m.y = go(m.y, drag ? drag.y : y, drag ? 28 : 80); m.z = m.up*low(9, 5);
+          if (m.hop) { const v = (t - m.hop)/420; busy = true; if (v >= 1 || S.still) m.hop = 0; else if (v > 0) m.z += Math.sin(Math.PI*v)*low(24, 6); }
+        }
+        if (m.go) m.up = 0;
+        if (m.turn) { const v = (t - m.turn.t0)/m.turn.dur; busy = true; if (v >= 1 || S.still) { m.c = m.turn.to; m.a = 0; m.turn = null; m.z = 0; } else if (v > 0) { const e = 1 - Math.pow(1 - Math.pow(v, 1.5), 2.4); if (!m.turn.said) { m.turn.said = true; if (!m.turn.quiet) S.onland?.('turn', m.turn.i + 1); } m.ax = m.turn.ax; m.a = Math.PI*e; m.z = Math.max(clear(m.r, m.h, m.a) + 1, low(30, 0)*Math.sin(Math.PI*v)); } }
+        const w = st?.win, on = winT && t >= winT; if (winT && !on) busy = true; m.glow = go(m.glow, !on ? 1 : w === m.c ? 1.6 : .25, 260); m.rim = go(m.rim, t < markT ? 0 : m.wrim || 0, 90); if (m.wrim && t < markT) busy = true; m.solid = go(m.solid, m.wsolid ?? 1, 120);
+      }
+      for (const q of tile) { const late = t < q.wait; if (late) busy = true; q.a = go(q.a, q.want, 110); q.rim = go(q.rim, q.wrim, 110); q.dot = go(q.dot, late ? 0 : q.wdot, 90); if (q.dot > .01 && q.want === 0 && q.dc !== undefined) q.c = q.dc; }
+      return busy;
+    }
+    function land(m, h, g, S) { if (g.quiet || h.said) return; h.said = true; S.ring({ x: h.x, y: h.y, c: m.c, size: PITCH*2.6, amp: .42, dur: 720 }); S.onland?.('put', m.cell); }
+    function fill(data) {
+      data.fill(0); let top = 2*H0 + 1; const face = m => o.face === 'side' ? (m.c ? -1 : 1)*(st?.flip ? -1 : 1) : o.face === 'view' && st?.flip ? -1 : 1;
+      all.forEach((m, i) => { if (m.s < .01 || (m.cell < 0 && !m.out)) return; data.set([m.x, m.y, m.z, m.s], i*4); data.set([m.c, m.glow, m.k, face(m)], (COLS + i)*4); data.set([m.a, m.ax, m.h, m.r], (2*COLS + i)*4); data.set([m.solid, m.rim, m.rc || 0, 0], (4*COLS + i)*4); top = Math.max(top, m.z + m.h + Math.max(m.h, Math.abs(Math.sin(m.a))*m.r + m.h) + 1); });
+      tile.forEach((q, k) => data.set([q.a, q.rim, q.c, q.dot > .01 ? q.dot + 2*q.ring : 0], (3*COLS + k)*4));
+      return top;
+    }
+    const boxes = (d, put) => { for (let i = 0; i < MAX; i++) if (d[i*4 + 3] >= .01) { const a = Math.abs(Math.sin(d[(2*COLS + i)*4])), R = d[(2*COLS + i)*4 + 3], H = d[(2*COLS + i)*4 + 2], z = d[i*4 + 2]; put(i % 32, d[i*4], d[i*4 + 1], R + 1, z - a*R, z + 2*H + a*R); } };
+    function reach(a, b, add) {
+      const differ = (i, r) => { for (let k = (r*COLS + i)*4, e = k + 4; k < e; k++) if (a[k] !== b[k]) return true; return false; };
+      for (let i = 0; i < MAX; i++) if (differ(i, 0) || differ(i, 1) || differ(i, 2) || differ(i, 4)) for (const d of [a, b]) if (d[i*4 + 3] >= .01) add(d[i*4], d[i*4 + 1], 122, d[i*4 + 2] + 2*d[(2*COLS + i)*4 + 2] + R0);
+      for (let k = 0; k < N; k++) if (differ(k, 3)) add(((k % n) - (n - 1)/2)*PITCH, (Math.floor(k/n) - (n - 1)/2)*PITCH, a[(3*COLS + k)*4 + 3] === b[(3*COLS + k)*4 + 3] ? PITCH/2 + 2 : PITCH*2, 2*H0);
+    }
+    const art = { glsl: { both, view, grid: true }, n: COLS, rows: 5, apply, step, fill, boxes, reach, atlas, pace: o.pace || 1050, lobby: { roll: -.5, ...o.lobby } };
+
+    // ---------- the flat board, the pictures, the hand ----------
+    const svg = k => at(k).map(v => +(v + HALF).toFixed(2)), R = +(R0*1.02).toFixed(1), name = o.name || (k => LET[k % n] + (n - Math.floor(k/n))), odd = k => (k % n + Math.floor(k/n)) & 1;
+    const point = p => { const c = Math.floor(p.x*sg/PITCH + n/2), r = Math.floor(p.y*sg/PITCH + n/2); return c < 0 || r < 0 || c >= n || r >= n ? -1 : r*n + c; };
+    const sign = (k, c, w, up) => { const d = glyphs[k]; return !d ? '' : typeof d === 'string' ? `<path class="gl c${c}" fill-rule="evenodd" d="${d}" transform="${up < 0 ? 'rotate(180) ' : ''}scale(${(w/100).toFixed(4)}) translate(-50 -50)"/>` : o.draw ? `<g class="gl c${c}" transform="${up < 0 ? 'rotate(180) ' : ''}scale(${(w/100).toFixed(4)}) translate(-50 -50)">${o.draw(k, c)}</g>` : ''; };
+    const letters = (() => { let s = ''; for (let i = 0; i < n; i++) { const k = sg < 0 ? (n - 1 - i) : (n - 1)*n + i, q = sg < 0 ? N - 1 - i*n : i*n, nm = name(k), nq = name(q), x = HALF + (i - (n - 1)/2)*PITCH; if (o.numbers) continue; s += `<text x="${x.toFixed(1)}" y="521.500">${nm[0]}</text><text x="5" y="${(x + 4).toFixed(1)}">${nq.slice(1)}</text>`; } return s; })();
+    function flat(g) {
+      const w = PITCH*.93, last = g.last ? g.last.path[g.last.path.length - 1] : -1, been = new Set(g.last ? g.last.path : []), gone = new Set(g.gone || []), C = (k, r, cls) => { const [x, y] = svg(k); return `<circle class="${cls}" cx="${x}" cy="${y}" r="${r.toFixed(1)}"/>`; }; let s = '<rect class="bed" x="4" y="4" width="516" height="516" rx="16"/>';
+      for (let k = 0; k < N; k++) { const [x, y] = svg(k), c = last >= 0 && g.b[last] >= 0 ? colour(g.b[last]) : 0; s += `<rect class="${k === g.hot ? `was c${g.turn}` : been.has(k) ? `was c${c}` : 'cell' + (o.plain?.(k) ?? odd(k) ? ' odd' : '')}" x="${(x - w/2).toFixed(1)}" y="${(y - w/2).toFixed(1)}" width="${w.toFixed(1)}" height="${w.toFixed(1)}" rx="6"/>`; if (o.mark) s += o.mark(k, x, y, PITCH); }
+      for (let k = 0; k < N; k++) {
+        const v = g.b[k]; if (v < 0) continue; const c = colour(v), drag = g.drag && g.drag.s === k ? g.drag : null, [x, y] = drag ? [drag.x + HALF, drag.y + HALF] : svg(k === g.sel && g.held >= 0 ? g.held : k), r = R*(kinds[kind(v)]?.r ?? 1), up = o.face === 'side' ? (c ? -1 : 1)*(g.flip ? -1 : 1) : g.flip && o.face === 'view' ? -1 : 1;
+        s += `<g data-p="${v},${x},${y}"${gone.has(k) || (g.win >= 0 && g.win != null && c !== g.win) ? ' opacity=".35"' : ''}><g transform="translate(${x} ${y})"><circle class="pc c${c}" data-p2 r="${r.toFixed(1)}"/><circle class="rim c${c}" r="${(r - 1.2).toFixed(1)}"/>${(kinds[kind(v)]?.h ?? 1) > 1.4 ? `<circle class="rim c${c}" r="${(r*.8).toFixed(1)}"/>` : ''}${sign(kind(v), c, r*2*SIZE, up)}${k === g.sel || k === g.warn ? `<circle class="pick" r="${(r + 1).toFixed(1)}"/>` : ''}</g></g>`;
+      }
+      for (const k of g.dots || []) if (k !== g.hot) s += C(k, PITCH*.11, `can c${g.turn}`); for (const k of g.hits || []) s += C(k, PITCH*.43, `rim c${g.turn}`); for (const k of g.able || []) if (k !== g.sel) s += C(k, R + 1.5, `rim c${g.turn}`);
+      return s;
+    }
+    function picture(b, S, flip) {      // the end of a game, small; b as in the state
+      const u = S/(n + .3), e = (u*.93).toFixed(1); let sq = '', p = ''; const pos = k => { const [x, y] = at(k), f = flip ? -1 : 1; return [S/2 + f*x/PITCH*u, S/2 + f*y/PITCH*u]; };
+      for (let k = 0; k < N; k++) { const [x, y] = pos(k), v = b[k]; sq += `<rect class="sq${o.plain?.(k) ?? odd(k) ? ' odd' : ''}" x="${(x - e/2).toFixed(1)}" y="${(y - e/2).toFixed(1)}" width="${e}" height="${e}" rx="1.500"/>`; if (v >= 0) { const r = u*.4*(kinds[kind(v)]?.r ?? 1); p += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><circle class="pc c${colour(v)}" r="${r.toFixed(1)}"/>${sign(kind(v), colour(v), r*2*SIZE, o.face === 'side' ? (colour(v) ? -1 : 1) : 1)}</g>`; } }
+      return { under: sq, over: `<g class="pcs">${p}</g>` };
+    }
+    const say = path => { const p = path.map(at); return { at: [[...p[p.length - 1], PITCH]], ways: p.slice(1).map((q, i) => [...p[i], ...q]) }; };
+    // Tap a piece and a light, or drag the piece there. A turn that goes on (a chain of jumps) is made square by square; 무르기 takes the last one back
+    function hand(api, rules) {
+      let path = [], held = null, drag = null, hot = -1, wait = false; const s = () => api.state, ways = () => path.length ? rules.to(s(), path) : new Map(), tip = () => path[path.length - 1], reset = () => { path = []; held = drag = null; hot = -1; wait = false; };
+      function take(k) {
+        const m = ways().get(k); if (m === undefined) return false; hot = -1;
+        if (m === null) { path = [...path, k]; drag = null; api.sound('put'); return true; }
+        const run = code => { wait = false; if (!api.play(code)) { reset(); api.bad(); } };
+        if (Array.isArray(m)) { wait = true; drag = null; rules.choose(m, k, code => { if (code == null) reset(); else run(code); Stage.draw(); }); return true; }
+        run(m); return true;
+      }
+      return {
+        down(p) {
+          if (wait) return; const k = point(p), can = rules.from(s()); held = null; if (k < 0) return; if (path.length && ways().has(k)) { hot = k; return; }
+          if (path.length > 1) { if (k === tip()) held = { x: p.x, y: p.y, had: false }; return; }
+          if (can.includes(k)) { held = { x: p.x, y: p.y, had: path[0] === k }; path = [k]; hot = -1; api.sound('pick'); }
+        },
+        move(p, pressed) {
+          if (wait) return false; const k = point(p), was = hot, W = ways(); hot = W.has(k) ? k : -1;
+          if (pressed && held) { if (!drag && Math.hypot(p.x - held.x, p.y - held.y) < 9) return was !== hot; held.moved = true; drag = { s: path[0], x: p.x, y: p.y }; return true; }
+          return was !== hot;
+        },
+        up(p) {
+          if (wait) return; const k = point(p), h = held; held = null;
+          if (h && h.moved) { if (!take(k)) { drag = null; hot = -1; if (k !== tip()) api.bad(); } }
+          else if (h) { if (h.had) path = []; }
+          else if (!take(k)) { const why = k >= 0 && rules.why?.(s(), k); if (path.length < 2) path = []; if (why) { api.bad(); Stage.say(why); } }
+          if (p.touch) hot = -1;
+        },
+        leave() { hot = -1; drag = null; held = null; }, clear: reset, half: () => path.length > 1, back() { if (path.length < 2) return false; path = path.slice(0, -1); return true; },
+        hint: () => path.length > 1 ? '이어서 더 잡아야 해요' : '',
+        ui: () => { const to = wait ? [] : [...ways().keys()]; return { sel: path.length ? path[0] : -1, path, held: path.length > 1 ? tip() : -1, drag, to, hot }; },
+      };
+    }
+    return { art, at, point, name, PITCH, coords: letters, flat, picture, say, hand };
+  }
+  window.MenScene = { make };
+})();

@@ -5,8 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>헥스</title>
 <link rel="manifest" href="../manifest.webmanifest">
-<meta name="theme-color" content="#0b0d12">
+<meta name="theme-color" content="#0d0f12">
 <link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script>{ let t = 'dark'; try { t = localStorage.getItem('qqq-q-theme') || t; } catch {} if (t !== 'auto') document.documentElement.dataset.theme = t; }</script>
 <script src="../i18n.js" data-dict="hex"></script>
 <script src="../records.js"></script>
 <script src="../stats.js"></script>
@@ -15,135 +19,23 @@
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='q9zS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='q9zw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3ClinearGradient id='q9zk' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23535d70'/%3E%3Cstop offset='1' stop-color='%23434c5d'/%3E%3C/linearGradient%3E%3ClinearGradient id='q9zb' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%2386b6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23q9zS)'/%3E%3Cpath d='M21.6 30.5L30.69 35.75L30.69 46.25L21.6 51.5L12.51 46.25L12.51 35.75z' fill='url(%23q9zw)' stroke='url(%23q9zw)' stroke-width='3' stroke-linejoin='round'/%3E%3Cpath d='M42.4 30.5L51.49 35.75L51.49 46.25L42.4 51.5L33.31 46.25L33.31 35.75z' fill='url(%23q9zk)' stroke='url(%23q9zk)' stroke-width='3' stroke-linejoin='round'/%3E%3Cg%3E%3Cpath d='M32 12.5L41.09 17.75L41.09 28.25L32 33.5L22.91 28.25L22.91 17.75z' fill='url(%23q9zb)' stroke='url(%23q9zb)' stroke-width='3' stroke-linejoin='round'/%3E%3C/g%3E%3C/svg%3E">
 <style>
-/* board-specific only: generic chrome lives in ../common.css */
-/* game over: the board settles into a muted tone so the result reads first */
-.board-wrap svg { transition: filter .5s; }
-.board-wrap.over svg { filter: saturate(.6) brightness(.96); }
-.board-wrap { aspect-ratio: 554.26 / 340; }
-.seat-bar.red { --c: var(--p2); } .seat-bar.blue { --c: var(--p1); }
-.seat-bar.red.won .count { background: var(--p2); }
-.cell { fill: light-dark(#e7eaf0,#262c38); stroke: var(--line); stroke-width: 1; }
-.r-fill { fill: var(--p2); } .b-fill { fill: var(--p1); }
-.st { transform-box: fill-box; transform-origin: center; }
-.st.won { stroke: #fff; stroke-width: 3; }
-.st.put { animation: put .22s cubic-bezier(.23,1,.32,1) both; }
-@keyframes put { from { transform: scale(1.16); opacity: 0; } 60% { opacity: 1; } }
-.hl { fill: #fff; opacity: .2; pointer-events: none; }
-.ghost { opacity: .5; pointer-events: none; }
-.last { fill: #fff; pointer-events: none; }
-.edge { stroke-width: 4.5; stroke-linecap: round; pointer-events: none; }
-.edge-r { stroke: var(--p2); } .edge-b { stroke: var(--p1); }
-.check { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; font-size: 14px; cursor: pointer; }
-.check input { width: 20px; height: 20px; margin: 0; accent-color: var(--p1); }
-.demos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin: 8px 0 4px; }
-.demo { margin: 0; }
-.demo svg { width: 100%; height: auto; display: block; }
-.demo figcaption { font-size: 13px; color: var(--dim); margin-top: 6px; line-height: 1.4; }
-.demo .st { transform-box: fill-box; transform-origin: center; animation-duration: 5s; animation-iteration-count: infinite; }
-.demo .hq1 { animation-name: hq1; } .demo .hq2 { animation-name: hq2; } .demo .hq3 { animation-name: hq3; } .demo .hq4 { animation-name: hq4; }
-@keyframes hq1 { 0%, 6% { opacity: 0; transform: scale(.4); } 10%, 100% { opacity: 1; transform: scale(1); } }
-@keyframes hq2 { 0%, 26% { opacity: 0; transform: scale(.4); } 30%, 100% { opacity: 1; transform: scale(1); } }
-@keyframes hq3 { 0%, 46% { opacity: 0; transform: scale(.4); } 50%, 100% { opacity: 1; transform: scale(1); } }
-@keyframes hq4 { 0%, 66% { opacity: 0; transform: scale(.4); } 70%, 100% { opacity: 1; transform: scale(1); } }
-.demo .hs1 { animation: hs1 5s linear infinite; }
-@keyframes hs1 { 0% { opacity: 0; } 6%, 36% { opacity: 1; } 40%, 100% { opacity: 0; } }
-.demo .hs2 { animation: hs2 5s linear infinite; }
-@keyframes hs2 { 0%, 38% { opacity: 0; transform: scale(.4); } 44%, 100% { opacity: 1; transform: scale(1); } }
-@media (prefers-reduced-motion: reduce) { .demo * { animation: none !important; } }
-/* help-rules: illustrated rule cards (generated) */
-.rules { display: grid; gap: 14px; margin: 4px 0 2px; }
-.rule { margin: 0; display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 1fr); gap: 6px 14px; align-items: center; }
-.rule svg { width: 100%; height: auto; display: block; }
-.rule h4 { margin: 0 0 4px; font-size: 14px; color: var(--ink); }
-.rule p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--dim); }
-.rule p b { color: var(--ink); }
-.hl { stroke: var(--wood-line); stroke-width: 1.1; fill: none; }
-.hs-b, .hs-k { fill: var(--disc-b); } .hs-w, .hs-p { fill: var(--disc-w); }
-.hs-y { fill: var(--d1, #ffd23f); } .hs-c { fill: var(--d2, #3fb8c9); }
-.hs-r { fill: #e53e3e; } .hs-u { fill: #2f6fe0; }
-.hs-b, .hs-w, .hs-y, .hs-c, .hs-r, .hs-u, .hs-k, .hs-p { stroke: rgba(0,0,0,.25); stroke-width: 1; }
-.shade { fill: #000; fill-opacity: .22; }
-.hg { opacity: .45; }
-.hx { stroke: var(--p2); stroke-width: 2.6; stroke-linecap: round; fill: none; }
-.hr { stroke: var(--p2); stroke-width: 2.4; fill: none; }
-.hw { stroke: var(--p2); stroke-width: 4.5; stroke-linecap: round; opacity: .9; fill: none; }
-.ha { stroke: var(--p2); stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 4 3; fill: none; }
-.hdot { fill: var(--p1); opacity: .85; }
-.hd { opacity: .85; } .hd1 { fill: var(--p1); } .hd2 { fill: var(--p2); }
-.ht { font: 700 11px var(--font); fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
-.ht-on { fill: #fff; }
-.hcap { font: 600 11px var(--font); fill: var(--ink); }
-.hn { font: 700 11px var(--font); fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
-.tint-p1 { fill: var(--p1); opacity: .28; } .tint-p2 { fill: var(--p2); opacity: .22; } .tint-dim { fill: var(--dim); opacity: .14; }
-.hdim { fill: rgba(0,0,0,.35); }
-@media (max-width: 480px) { .rule { grid-template-columns: minmax(0, 118px) minmax(0, 1fr); gap: 4px 10px; } .rule h4 { font-size: 13px; } .rule p { font-size: 12.5px; } }
-/* touch: tap targets >= 44px on phones */
-@media (max-width: 600px) {
-  .tabs { min-height: 48px; }
-  .tabs button, .seg button, .btn, .chk { min-height: 46px; }
-  .hbtn, .logo { min-width: 44px; min-height: 46px; }
-}
-@media (max-width: 340px) { .rule { grid-template-columns: 1fr; } .rule svg { max-width: 200px; } }
-.hcell { fill: var(--wood); stroke: var(--wood-line); stroke-width: 1; }
-.hc-red, .hs-red { fill: #e0474f; } .hc-blue, .hs-blue { fill: #2f6fe0; }
-#help [data-gh="svg"] { background: var(--surface-2); border-radius: var(--r-lg); }
+/* only here: the six-sided cells of the flat board, the sides to join, the button of the swap */
+.flat .bed, .st-pic .sq { stroke: light-dark(#dfe3ea, #171a20); stroke-width: 70; stroke-linejoin: round; } .st-pic .sq { stroke: light-dark(#f6f7f9, #262a32); }
+.goal { fill: none; stroke: var(--k); stroke-width: 4; stroke-linecap: round; } .st-pic .goal { stroke-width: 7; } .flat path.aim { stroke-width: 2.5; } .flat .to { fill: none; stroke: var(--k); stroke-width: 2.5; opacity: .7; } .flat .row { stroke-linejoin: round; }
+.flat .over { animation: hex-over .46s cubic-bezier(.4,0,.2,1) backwards; } @keyframes hex-over { from { transform: translate(var(--dx), var(--dy)); } }
+#swapBtn { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 9h13.500M15 5.500 18.500 9M19 15H5.500M9 18.500 5.500 15'/%3E%3C/svg%3E"); }
+@media (max-width: 899px) { #swapBtn { order: 1; } }
 </style>
 </head>
-<body class="setup" data-first="빨강|파랑" style="--vt-icon: icon-hex; --vt-title: title-hex">
-<div class="app">
-  <header>
-    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q9zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q9zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q9zk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient><linearGradient id="q9zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q9zS)"/><path d="M21.6 30.5L30.69 35.75L30.69 46.25L21.6 51.5L12.51 46.25L12.51 35.75z" fill="url(#q9zw)" stroke="url(#q9zw)" stroke-width="3" stroke-linejoin="round"/><path d="M42.4 30.5L51.49 35.75L51.49 46.25L42.4 51.5L33.31 46.25L33.31 35.75z" fill="url(#q9zk)" stroke="url(#q9zk)" stroke-width="3" stroke-linejoin="round"/><g class="a1"><path d="M32 12.5L41.09 17.75L41.09 28.25L32 33.5L22.91 28.25L22.91 17.75z" fill="url(#q9zb)" stroke="url(#q9zb)" stroke-width="3" stroke-linejoin="round"/></g></svg></a>
-    <h1>헥스</h1>
-    <div class="tabs" role="tablist">
-      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
-      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
-    </div>
-  </header>
-
-  <div class="game">
-    <div class="seat-bar" id="barTop">
-      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-      <div class="who"><span class="name"><span id="nameTop">AI</span><span class="sub" id="subTop" hidden></span></span><span class="state" id="stateTop"></span></div>
-      <div class="count" id="cntTop" title="남은 거리 (연결까지 더 필요한 돌 수)">0</div>
-    </div>
-    <div class="board-wrap"><svg id="board" viewBox="0 0 554.26 340" role="img" aria-label="헥스 보드"></svg></div>
-    <div class="seat-bar" id="barBot">
-      <span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-      <div class="who"><span class="name"><span id="nameBot">나</span><span class="sub" id="subBot" hidden></span></span><span class="state" id="stateBot"></span></div>
-      <div class="count" id="cntBot" title="남은 거리 (연결까지 더 필요한 돌 수)">0</div>
-    </div>
-    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
-  </div>
-
-  <aside class="rail">
-    <section class="panel controls">
-      <div class="row play-only">
-        <button class="btn grow" id="undoBtn">무르기</button>
-        <button class="btn grow" id="newBtn">새 게임</button>
-      </div>
-      <div class="row setup-only" id="levelRow" style="flex-wrap:wrap"><span class="lbl">난이도</span>
-        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
-        <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
-      <div class="row setup-only" id="colorRow"><span class="lbl">내 돌</span>
-        <div class="seg" id="colorSeg"><button data-v="1">빨강 (먼저)</button><button data-v="-1">파랑 (나중)</button></div></div>
-      <label class="check setup-only"><input type="checkbox" id="swapChk"> 스왑 규칙</label>
-      <p class="setup-note setup-only" id="setupNote" hidden></p>
-      <button class="btn primary big setup-only" id="startBtn">시작</button>
-    </section>
-    <div id="onlineSlot"></div>
-    <section class="panel moves" aria-label="수 기록">
-      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
-      <ol class="moves-list" id="moveList"></ol>
-    </section>
-    <section class="panel records" aria-label="이 게임의 기록">
-      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
-      <div id="recList"></div>
-    </section>
-    <details class="panel help" id="help"><summary>도움말</summary></details>
-  </aside>
-</div>
-
-<script src="../help.js"></script>
+<body class="setup pale" style="--vt-title: title-hex">
+<script src="../odds.js"></script>
+<script src="../stage.js"></script>
+<script>Stage.page({ title: '헥스', label: '헥스 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q9zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q9zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q9zk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient><linearGradient id="q9zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q9zS)"/><path d="M21.6 30.5L30.69 35.75L30.69 46.25L21.6 51.5L12.51 46.25L12.51 35.75z" fill="url(#q9zw)" stroke="url(#q9zw)" stroke-width="3" stroke-linejoin="round"/><path d="M42.4 30.5L51.49 35.75L51.49 46.25L42.4 51.5L33.31 46.25L33.31 35.75z" fill="url(#q9zk)" stroke="url(#q9zk)" stroke-width="3" stroke-linejoin="round"/><g class="a1"><path d="M32 12.5L41.09 17.75L41.09 28.25L32 33.5L22.91 28.25L22.91 17.75z" fill="url(#q9zb)" stroke="url(#q9zb)" stroke-width="3" stroke-linejoin="round"/></g></svg>' });</script>
+<script src="../ai-kit.js"></script>
+<script src="../stage-scene.js"></script>
+<script src="../hex-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
 <script>
 // ---------- engine (also runs inside the worker) ----------
 function ENGINE() {
@@ -325,503 +217,69 @@ function replaySides(list) {
 // ---------- app ----------
 const E = ENGINE();
 const LEVELS = { easy: { time: 300, pick: 5 }, normal: { time: 1000 }, hard: { time: 2500 } };
-const LEVEL_NAME = { easy: '쉬움', normal: '보통', hard: '어려움' };
-const $ = id => document.getElementById(id);
-const store = { get(k, d) { try { return localStorage.getItem('hex-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('hex-' + k, v); } catch {} } };
+const LEVEL_NAME = Object.keys(LEVELS);      // tools/hex-arena.mjs reads the levels up to this line
+// a position: b[cell] = 1 for seat 0 (moves first, joins top and bottom), -1 for seat 1 (joins left and right). open: only the first stone
+// lies there, so it may be taken over (code -1). A position always allows that move, saved and online games need it; rule says whether it is offered
+const { mirror, name } = HexScene, ai = AIKit.host(ENGINE), eye = AIKit.host(ENGINE), sideOf = seat => seat ? -1 : 1;
+let swapRule = true; try { swapRule = localStorage.getItem('hex-swap') !== '0'; } catch { }
+const start = first => ({ b: new Int8Array(121), turn: first ? 1 : 0, over: null, last: -1, line: null, swap: null, n: 0, open: false, rule: swapRule });
+const may = (s, k) => s.over === null && (k === -1 ? s.open : Number.isInteger(k) && k >= 0 && k < 121 && !s.b[k]), offered = s => s.open && (s.rule || Stage.now?.game?.mode === 'online');
+function next(s, k) {
+  if (!may(s, k)) return null; const b = Int8Array.from(s.b), p = sideOf(s.turn), q = { ...s, b, turn: 1 - s.turn, n: s.n + 1, open: false, swap: null };
+  if (k === -1) { const from = s.last, to = mirror(from); b[from] = 0; b[to] = p; return { ...q, last: to, swap: { from, to } }; }
+  b[k] = p; const line = E.chainOf(b, p); return { ...q, last: k, open: s.n === 0 && s.turn === 0, line: line && line.reverse(), over: line ? s.turn : null };
+}
+Stage.field('스왑 규칙', [['1', '허용'], ['0', '없음']], () => swapRule ? '1' : '0', v => { swapRule = v === '1'; try { localStorage.setItem('hex-swap', v); } catch { } },
+  () => swapRule ? '나중에 두는 쪽이 첫 돌을 자기 돌로 바꿀 수 있어요' : '먼저 두는 쪽이 꽤 유리해요');
 
-let mode = store.get('mode', 'ai');
-let level = store.get('level', 'normal'); if (!LEVELS[level]) level = 'normal';
-let humanColor = +store.get('color', '1') === -1 ? -1 : 1;
-let swapRule = store.get('swap', '1') !== '0';
-let board, turn, hist, over, winner, winChain, lastMove, swapOpen, ghost, aiInfo, notice = '';
-let moves = [];   // every move from the start; -1 is the swap (online sync replays these)
-let savedColor = humanColor, savedSwap = swapRule;
-let asking = false, thinking = false, lastPtr = 'mouse';
-let started = false, gameStart = 0;   // gameStart: for the saved duration
-let view = null;      // history view: { moves, n, replay } while a past position is shown (move list tap, arrow keys, saved record)
-let liveSnap = null;  // the live game, parked while a history view is open
-let loading = false;  // true while an online sync replays moves: a re-sync must not save the game again
+// what the search thinks of a position, as log-odds of seat 0. It answers a forced move without a number, so that one is played and the next position asked.
+// Before the end its favourite wins only a little more often than not: enough for a bar, not for calling a move a mistake (vague)
+const look = [null, { time: 130 }, { time: 450 }];
+async function worth(b, p, o) {
+  b = Int8Array.from(b); let best = null;
+  for (let i = 0; i < 14; i++) {
+    const r = await eye.ask('search', Array.from(b), p, o); if (!r) return null; best ??= r.move;
+    if (r.winRate !== undefined) { const w = Math.max(.02, Math.min(.98, r.winRate)); return { x: p*Math.log(w/(1 - w)), best }; }
+    b[r.move] = p; if (E.chainOf(b, p)) return { x: p*6, best }; p = -p;
+  }
+  return { x: 0, best };
+}
+let take = null;      // the swap, played like any other move
+const colours = (s, c) => Array.from(s.b, v => v ? c[v > 0 ? 0 : 1] : -1);
 
-// AI worker: built from the engine source so the page never blocks
-let worker = null, reqId = 0, aiTimer = 0, onAiReply = () => {};
-function makeWorker() {
-  try {
-    const src = 'const E=(' + ENGINE.toString() + ')();onmessage=e=>{const d=e.data;const r=E.search(d.board,d.p,d.opt);r.id=d.id;postMessage(r);};';
-    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-    w.onmessage = e => onAiReply(e.data);
-    w.onerror = () => { worker = null; };
-    return w;
-  } catch { return null; }
-}
-worker = makeWorker();
+Stage.mount({
+  id: 'hex', title: '헥스', second: '회색', colors: [1, -1], store: 'hex-', turns: false, place: true, calm: 700, settle: 2100, pace: 620, knock: 'put', reason: 'connect', vague: true,
+  foes: {
+    easy: { power: 1, color: '#7fb48a', sign: '<path d="M12 5l6.100 3.500v7L12 19l-6.100-3.500v-7z"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '괜찮은 자리 몇 곳 중에 아무 데나 골라서 자주 새요' },
+    normal: { power: 3, color: '#5b9bff', sign: '<path d="M12 5l6.100 3.500v7L12 19l-6.100-3.500v-7z"/><path d="M12 5l6.100 3.500v7L12 19z" fill="currentColor"/>', good: '한 수로 이어지는 자리는 놓치지 않아요', bad: '짧게 생각해요. 멀리서 미리 놓아 둔 돌에 약해요' },
+    hard: { power: 4, color: '#a78bfa', sign: '<path d="M12 5l6.100 3.500v7L12 19l-6.100-3.500v-7z" fill="currentColor"/>', good: '한 수마다 끝까지 수없이 둬 보고 골라요', bad: '변을 따라 길게 쫓고 쫓기는 싸움은 늦게 알아채요' },
+  },
+  start, next, any(s) { const can = []; s.b.forEach((v, k) => { if (!v) can.push(k); }); return can[Math.floor(Math.random()*can.length)]; }, key: s => s.turn + (s.open ? '*' : '/') + s.b.join(''), text: k => k === -1 ? '스왑' : name(k),
+  tally(s, seat) {
+    if (s.over !== null) return { n: seat === s.over ? 0 : 99, text: seat === s.over ? '이음' : '끊김', title: seat === s.over ? '이음' : '끊김' };
+    const n = E.dist(s.b, sideOf(seat)); return { n, text: n + '칸', title: `이으려면 적어도 ${n}칸`, state: s.turn === seat && offered(s) ? '첫 돌을 바꿔 가져올 수 있어요' : '' };
+  },
+  // older records of two players: the second colour may have begun, and nothing says so but who joined their sides
+  from(r) { const run = first => (r.moves || []).reduce((s, k) => s && next(s, k), start(first)), s = r.mode === 'local' && run(0); return r.mode === 'local' && (!s || s.over !== (r.result === 'p1' ? 0 : 1)) && run(1) ? 1 : 0; },
 
-function cancelAi() { reqId++; thinking = false; clearTimeout(aiTimer); }
-function requestAi() {
-  if (over || view || mode !== 'ai' || turn === humanColor) return;   // a timer left over from AI mode must not move online or during a history view
-  const id = ++reqId, p = turn, opt = LEVELS[level];
-  thinking = true; render();
-  if (swapOpen && E.cdist(board.indexOf(1)) <= 2) {   // central first move: swap
-    setTimeout(() => {
-      if (id !== reqId) return;
-      thinking = false; aiInfo = '스왑';
-      if (!swap()) advance();
-    }, 550);
-    return;
-  }
-  const arr = Array.from(board), started = Date.now();
-  const deliver = r => { if (r.id !== reqId) return; setTimeout(() => { if (r.id === reqId) applyAi(r); }, Math.max(0, 550 - (Date.now() - started))); };
-  onAiReply = deliver;
-  if (worker) {
-    worker.postMessage({ id, board: arr, p, opt });
-    // a stuck or killed worker must not freeze the game: replace it and answer locally
-    aiTimer = setTimeout(() => {
-      if (id !== reqId) return;
-      try { worker.terminate(); } catch {}
-      worker = makeWorker();
-      const r = E.search(arr, p, { ...opt, time: 400 }); r.id = id; deliver(r);
-    }, opt.time + 4000);
-  } else {
-    setTimeout(() => { if (id !== reqId) return; const r = E.search(arr, p, opt); r.id = id; deliver(r); }, 30);
-  }
-}
-function applyAi(r) {
-  clearTimeout(aiTimer); thinking = false;
-  aiInfo = r.note || `승률 ${Math.round((r.winRate ?? 0.5) * 100)}% · ${r.sims}회`;
-  if (!place(r.move)) place(board.indexOf(0));
-}
-
-// ---------- rules flow ----------
-// settings card (body.setup): no game runs (no AI move, no timer) until 시작
-function isSetup() { return document.body.classList.contains('setup'); }
-function setSetupNote(t) { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
-function resetGame() {
-  view = null; liveSnap = null; started = false;
-  moves = []; notice = ''; cancelAi();
-  board = new Int8Array(121); turn = mode === 'local' && window.Fx?.firstPick() ? -1 : 1; hist = []; over = false; winner = 0; winChain = null;
-  lastMove = -1; swapOpen = false; ghost = -1; aiInfo = ''; asking = false;
-}
-function newGame() {
-  document.body.classList.remove('setup');
-  resetGame(); started = true; gameStart = Date.now();
-  render(); advance(true);
-}
-function toSetup() {
-  resetGame(); setSetupNote('');                        // state now; the card is drawn inside the transition
-  Setup.enter(() => { syncControls(); render(); });
-}
-function startNew() { setSetupNote(''); Setup.leave(newGame); }
-function place(s) {
-  if (over || view || !(s >= 0) || board[s] !== 0) return false;
-  hist.push({ board: board.slice(), turn, lastMove, swapOpen, nMoves: moves.length });
-  moves.push(s); notice = '';
-  const p = turn;
-  board[s] = p; lastMove = s; turn = -p; ghost = -1;
-  swapOpen = swapRule && hist.length === 1;   // red's first stone: blue may swap
-  const ch = E.chainOf(board, p);
-  if (ch) { over = true; winner = p; winChain = ch; if (!loading) saveRecord(); }
-  render(s);
-  advance();
-  return true;
-}
-// swap: the first red stone is mirrored across the long diagonal (r,c)->(c,r) and becomes blue; then red moves
-function swap() {
-  if (over || view || !swapOpen) return false;
-  hist.push({ board: board.slice(), turn, lastMove, swapOpen, nMoves: moves.length });
-  moves.push(-1); notice = '';
-  const s = board.indexOf(1), r = (s / 11) | 0, c = s % 11, t = c * 11 + r;
-  board[s] = 0; board[t] = -1;
-  lastMove = t; swapOpen = false; ghost = -1; turn = 1;
-  render(t);
-  advance();
-  return true;
-}
-// one move: a cell index, or -1 for the swap (goes through the same path online)
-function play(m) { if (!started) return false; return m === -1 ? swap() : place(m); }
-function advance(fresh) {
-  if (mode === 'ai' && !over && !view && turn !== humanColor) setTimeout(requestAi, fresh ? 350 : 0);
-}
-function undo() {
-  if (view) { if (view.replay) return; exitView(); }
-  if (!hist.length) return;
-  cancelAi(); asking = false; ghost = -1;
-  let h = hist.pop();
-  if (mode === 'ai') while (h.turn !== humanColor && hist.length) h = hist.pop();
-  if (mode === 'ai' && h.turn !== humanColor) { newGame(); return; }
-  moves.length = h.nMoves;
-  board = h.board; turn = h.turn; lastMove = h.lastMove; swapOpen = h.swapOpen;
-  over = false; winner = 0; winChain = null; aiInfo = '';
-  render();
-}
-const colorName = c => c === 1 ? '빨강' : '파랑';
-const isHumanTurn = () => !over && !view && (mode === 'local' || turn === humanColor) && (mode !== 'online' || window.Online?.connected);
-
-// ---------- play records ----------
-function saveRecord() {
-  const local = mode === 'local';
-  const result = local ? (winner === 1 ? 'p1' : 'p2') : (winner === humanColor ? 'win' : 'loss');
-  const rec = Records.save({
-    game: 'hex', mode, level: mode === 'ai' ? level : null, you: local ? null : humanColor,
-    result, reason: 'connect', moveCount: moves.length, moves: moves.slice(),
-    durationSec: Math.round((Date.now() - gameStart) / 1000),
-  });
-  if (mode === 'ai') { Stats.record('hex', level, winner === humanColor ? 'win' : 'loss'); $('levelStat').textContent = Stats.levelLine('hex', level); }
-  if (rec) renderRecords();
-}
-function renderRecords() {
-  const recs = Records.list('hex');
-  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
-  RecordList.render($('recList'), recs, {
-    href: r => `./#replay=${r.id}`,
-    onDelete: r => { Records.remove('hex', r.id); renderRecords(); },
-    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
-  });
-}
-
-// ---------- history view: move list taps, arrow keys, saved records ----------
-// Positions are rebuilt from the move list (a -1 entry is the swap), so no board state is stored per move.
-function stateAfter(list, n) {
-  const b = new Int8Array(121); let t = 1, last = -1, win = 0, chain = null;
-  for (let i = 0; i < n; i++) {
-    const m = list[i];
-    if (m === -1) { const s = b.indexOf(1), r = (s / 11) | 0, c = s % 11, to = c * 11 + r; b[s] = 0; b[to] = -1; last = to; }
-    else { b[m] = t; last = m; if (!win) { const ch = E.chainOf(b, t); if (ch) { win = t; chain = ch; } } }
-    t = -t;
-  }
-  return { board: b, turn: t, last, winner: win, winChain: chain };
-}
-const cellName = s => 'abcdefghijk'[s % 11] + (Math.floor(s / 11) + 1);
-function moveEntries(list) {   // { t: 'c3', side: 'b' | 'w' } per move; red is 'b', blue is 'w', the swap is blue's move
-  let t = 1; const out = [];
-  for (const s of list) {
-    out.push({ t: s === -1 ? '스왑' : cellName(s), side: t === 1 ? 'b' : 'w' });
-    t = -t;
-  }
-  return out;
-}
-function snap() {
-  return started ? { board: board.slice(), turn, hist: hist.slice(), over, winner, winChain, lastMove, swapOpen, aiInfo, asking, notice, moves: moves.slice() } : null;
-}
-// show the position after n moves of the viewed list; n = last move while live shows the live game
-function showAt(n) {
-  if (!view) {
-    if (n >= moves.length) return;
-    cancelAi();
-    liveSnap = snap();
-    view = { moves: moves.slice(), replay: null, n: moves.length };
-  }
-  n = Math.max(0, Math.min(n, view.moves.length));
-  if (!view.replay && n === view.moves.length) return exitView();
-  view.n = n;
-  const st = stateAfter(view.moves, n);
-  board = st.board; turn = st.turn; lastMove = st.last; over = !!st.winner; winner = st.winner; winChain = st.winChain;
-  swapOpen = false; ghost = -1;
-  render();
-}
-function openReplay(rec) {
-  if (!view) { cancelAi(); liveSnap = snap(); }        // snap() is null on the card
-  document.body.classList.remove('setup');             // a saved record skips the settings card
-  view = { replay: rec, moves: rec.moves.slice(), n: rec.moves.length };
-  notice = '';
-  showAt(view.n);
-}
-// leave a history view: a parked live game comes back as it was; a replay with no live game starts a new one
-function exitView() {
-  if (!view) return;
-  const was = view, s = liveSnap;
-  view = null; liveSnap = null;
-  if (was.replay && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
-  if (!s) return toSetup();                            // no game was parked: back to the settings card
-  ({ board, turn, hist, over, winner, winChain, lastMove, swapOpen, aiInfo, asking, notice } = s);
-  moves = s.moves; ghost = -1;
-  render();
-  if (mode === 'ai' && !over && turn !== humanColor) requestAi();
-}
-// #replay=<id> opens a saved record read-only; returns false when the hash is not a replay link
-function openFromHash() {
-  const m = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash);
-  if (!m) return false;
-  const rec = Records.find('hex', m[1]);
-  if (rec && Array.isArray(rec.moves)) { openReplay(rec); return true; }
-  if (isSetup()) setSetupNote('저장된 기록을 찾을 수 없어요');
-  else { notice = '저장된 기록을 찾을 수 없어요'; render(); }
-  return true;
-}
-
-// ---------- rendering ----------
-const NS = 'http://www.w3.org/2000/svg', svg = $('board');
-const HR = 20, HW = Math.sqrt(3) * HR, VW = 16 * HW, VH = 17 * HR, RC = HR - 1.5, N = 11, NN = 121;
-const CX = new Float64Array(NN), CY = new Float64Array(NN);
-for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { CX[r * N + c] = (c + r / 2) * HW + HW / 2; CY[r * N + c] = 1.5 * HR * r + HR; }
-svg.setAttribute('viewBox', `0 0 ${VW} ${VH}`);
-// [dr, dc, side index]: side k joins hex vertex k and k+1 (vertex 0 = top, clockwise)
-const SIDES = [[-1, 0, 5], [-1, 1, 0], [0, -1, 4], [0, 1, 1], [1, -1, 3], [1, 0, 2]];
-let layer = svg;   // where el() appends: one of the layers below
-function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || layer).appendChild(e); return e; }
-function vtx(x, y, rad, i) { const a = (-90 + 60 * i) * Math.PI / 180; return [x + rad * Math.cos(a), y + rad * Math.sin(a)]; }
-function hexPts(x, y, rad) { let s = ''; for (let i = 0; i < 6; i++) { const [px, py] = vtx(x, y, rad, i); s += px.toFixed(2) + ',' + py.toFixed(2) + ' '; } return s; }
-
-// three layers, bottom to top: the cells and the edge lines never change, so they are built once;
-// only the middle layer (stones, last-move dot, preview) is rebuilt by render()
-const gCells = el('g', {}, svg), gDyn = el('g', {}, svg), gEdges = el('g', {}, svg);
-layer = gCells;
-for (let s = 0; s < NN; s++) el('polygon', { points: hexPts(CX[s], CY[s], RC), class: 'cell' });
-// edge cells: a missing neighbour outside the top/bottom rows is a red side, otherwise a blue side
-layer = gEdges;
-for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
-  const s = r * N + c, x = CX[s], y = CY[s];
-  for (const [dr, dc, k] of SIDES) {
-    const nr = r + dr, nc = c + dc;
-    if (nr >= 0 && nr < N && nc >= 0 && nc < N) continue;
-    const [x1, y1] = vtx(x, y, RC, k), [x2, y2] = vtx(x, y, RC, (k + 1) % 6);
-    el('line', { x1: x1.toFixed(2), y1: y1.toFixed(2), x2: x2.toFixed(2), y2: y2.toFixed(2), class: 'edge ' + (nr < 0 || nr >= N ? 'edge-r' : 'edge-b') });
-  }
-}
-layer = svg;
-// the preview stone: one persistent element, moved, recoloured or hidden in place (no board rebuild on a preview tap)
-let ghostEl = null;
-function placeGhost() {
-  if (!ghostEl) return;
-  const show = ghost >= 0 && board[ghost] === 0 && isHumanTurn();
-  ghostEl.style.display = show ? '' : 'none';
-  if (!show) return;
-  ghostEl.setAttribute('points', hexPts(CX[ghost], CY[ghost], RC));
-  ghostEl.setAttribute('class', 'ghost ' + (turn === 1 ? 'r-fill' : 'b-fill'));
-}
-function render(justPlaced) {
-  gDyn.textContent = '';
-  layer = gDyn;
-  const won = winChain ? new Set(winChain) : null;
-  for (let s = 0; s < NN; s++) {
-    const v = board[s]; if (!v) continue;
-    const isWon = !!(won && won.has(s));
-    const cls = 'st ' + (v === 1 ? 'r-fill' : 'b-fill') + (justPlaced === s ? ' put' : '') + (isWon ? ' won' : '');
-    el('polygon', { points: hexPts(CX[s], CY[s], RC), class: cls, opacity: over && !isWon ? 0.55 : 1 });
-    el('circle', { cx: CX[s] - RC * 0.2, cy: CY[s] - RC * 0.25, r: RC * 0.42, class: 'hl' });
-  }
-  ghostEl = el('polygon', { points: '', class: 'ghost' });
-  if (lastMove >= 0) el('circle', { cx: CX[lastMove], cy: CY[lastMove], r: 4, class: 'last' });
-  layer = svg;
-  placeGhost();
-  updateBars(); updateStatus(); renderMoves();
-  $('undoBtn').disabled = mode === 'online' || !!(view && view.replay);
-}
-function renderMoves() {
-  const list = view ? view.moves : moves, cur = view ? view.n : moves.length;
-  $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}수`;
-  MoveList.render($('moveList'), moveEntries(list), e => e, cur, showAt);
-}
-function seatColors() { const bot = mode === 'local' ? 1 : humanColor; return { bot, top: -bot }; }
-function updateBars() {
-  const { bot, top } = seatColors();
-  const fin = over && !view;   // while reviewing, the bars show the reviewed position, not the result
-  for (const [key, c] of [['Top', top], ['Bot', bot]]) {
-    const bar = $('bar' + key), isAi = mode === 'ai' && c !== humanColor;
-    bar.className = 'seat-bar ' + (c === 1 ? 'red' : 'blue') + (!fin && turn === c ? ' active' : '') + (fin && winner === c ? ' won' : '')
-      + (thinking && turn === c && isAi && !view ? ' thinking' : '');
-    const d = E.dist(board, c);
-    $('cnt' + key).textContent = d >= 99 ? '–' : d;
-    $('name' + key).textContent = mode === 'local' ? colorName(c) : isAi ? 'AI' : mode === 'online' && c !== humanColor ? '상대' : '나';
-    const sub = $('sub' + key); sub.hidden = mode === 'local'; sub.textContent = isAi ? LEVEL_NAME[level] : colorName(c);
-    let st = '';
-    if (fin) st = winner === c ? '연결 완성' : '';
-    else if (!view && turn === c) st = isAi ? (thinking ? '생각 중' : '') : '둘 차례';
-    if (isAi && aiInfo && !fin && !view) st = st ? st + ' · ' + aiInfo : aiInfo;
-    $('state' + key).textContent = st;
-  }
-}
-function updateStatus() {
-  const box = $('status'), t = $('statusText'), b = $('statusBtns');
-  b.textContent = ''; box.classList.toggle('ask', !!asking);
-  document.querySelector('.board-wrap').classList.toggle('over', !!over && !view);
-  if (view) {
-    t.textContent = `${view.replay ? '기록 다시 보기' : '기록 보기'} · ${view.n} / ${view.moves.length}`;
-    addBtn(b, view.replay ? '되돌아가기' : '최신으로', exitView, true);
-    return;
-  }
-  if (asking) {
-    t.textContent = '진행 중인 판을 버리고 새로 시작할까요?';
-    addBtn(b, '취소', () => { asking = false; render(); });
-    addBtn(b, '새 게임', () => { const f = asking; asking = false; typeof f === 'function' ? f() : newGame(); }, true);
-    return;
-  }
-  if (over) {
-    t.textContent = mode === 'ai' ? (winner === humanColor ? '이겼어요! ' : 'AI 승리 · ') + `${colorName(winner)} 연결` : `${colorName(winner)} 승리`;
-    if (mode === 'online' && notice) t.textContent += ' · ' + notice;  // rematch asks stay visible after the game
-    addBtn(b, mode === 'online' ? '새 게임' : '다시 하기', () => mode === 'online' ? Online.requestRematch() : newGame(), true);
-    return;
-  }
-  if (mode === 'online' && !window.Online?.connected) { t.textContent = window.Online?.status || '방을 만들거나 코드로 참가하세요'; return; }
-  if (!isHumanTurn()) { t.textContent = notice || (mode === 'ai' ? (thinking ? 'AI가 생각 중' : 'AI 차례') : mode === 'online' ? '상대 차례' : `${colorName(turn)} 차례`); return; }
-  t.textContent = notice || (swapOpen ? '빨강이 첫 수를 뒀어요. 스왑하거나 돌을 두세요'
-    : ghost >= 0 ? '한 번 더 누르거나 "착수"를 누르세요' : mode === 'ai' || mode === 'online' ? '내 차례' : `${colorName(turn)} 차례`);
-  if (swapOpen) addBtn(b, '스왑', () => { if (play(-1) && mode === 'online') Online.sent(-1); }, true);
-  // the button reads the live preview cell: a preview tap moves the ghost without rebuilding this row
-  if (ghost >= 0) addBtn(b, '착수', () => { const g = ghost; if (g >= 0 && play(g) && mode === 'online') Online.sent(g); }, true);
-}
-function addBtn(parent, label, fn, primary) { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; parent.appendChild(b); }
-
-// ---------- input ----------
-function cellAt(e) {
-  const r = svg.getBoundingClientRect();
-  const x = (e.clientX - r.left) / r.width * VW, y = (e.clientY - r.top) / r.height * VH;
-  let best = -1, bd = Infinity;
-  for (let s = 0; s < NN; s++) { const dx = CX[s] - x, dy = CY[s] - y, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = s; } }
-  return bd <= (HR * 1.05) * (HR * 1.05) ? best : -1;
-}
-svg.addEventListener('pointerdown', e => { lastPtr = e.pointerType; });
-svg.addEventListener('click', e => {
-  if (!isHumanTurn() || asking) return;
-  const s = cellAt(e);
-  if (s < 0 || board[s] !== 0) return;
-  // mouse: place at once. touch (small cells): first tap shows a ghost, second tap on it places
-  if (lastPtr === 'mouse' || s === ghost) { if (play(s) && mode === 'online') Online.sent(s); }
-  else {
-    // preview only: no full render; the status row changes only when the first preview appears
-    const had = ghost >= 0;
-    ghost = s; placeGhost();
-    if (!had) updateStatus();
-  }
+  ask: async (s, level) => offered(s) && E.cdist(s.last) <= 2 ? -1 : (await ai.ask('search', Array.from(s.b), sideOf(s.turn), LEVELS[level]))?.move,
+  stop() { ai.cancel(); },
+  async judge(s, k) {
+    if (s.over !== null) return { x: s.over ? -6 : 6, sure: true }; if (!s.n) return { x: 0 };
+    const r = await worth(s.b, sideOf(s.turn), look[k]); if (!r || !offered(s)) return r;
+    return r.x > 0 ? { x: -r.x, best: -1 } : r;      // the stone is worth as much to whoever takes it over
+  },
+  scene(s, prev, k, ui) {
+    const c = [ui.color(0), ui.color(1)], hot = ui.hot ?? -1;
+    return { b: colours(s, c), goal: c, last: s.last, hot, cross: ui.cross, to: ui.can && offered(s) ? mirror(s.last) : -1, swap: s.swap && { ...s.swap, a: c[0], b: c[1] }, line: s.line };
+  },
+  flat: HexScene.flat, coords: HexScene.coords, picture: (s, home, S) => HexScene.picture(colours(s, [home, 1 - home]), S, [home, 1 - home]),
+  say(k, s) { const to = k === -1 ? mirror(s.last) : k, a = HexScene.at(to), b = HexScene.at(s.last < 0 ? to : s.last); return { at: [[...a, HexScene.PITCH]], ways: k === -1 && to !== s.last ? [[...b, ...a]] : [], word: k === -1 ? '스왑' : '' }; },
+  art: HexScene, demo: [14,72,41,81,80,91,90,101,100,38,70,58,60,110,111,19,48,49,59,37,50,28,20,10,9,30,31,40,51], demoFrom: 5,
+  hand(api) { take = () => api.play(-1); return HexScene.hand(api, { can: (s, k) => k >= 0 && may(s, k), look(s) { const h = Stage.now.home, c = [h, 1 - h]; return { b: colours(s, c), turn: c[s.turn], goal: c }; } }); },
+  keys: [{ id: 'swapBtn', label: () => '스왑', show: offered, on: s => s.open, run() { take(); } }],
+  sides: list => replaySides(list),
 });
-$('undoBtn').onclick = undo;
-$('undoBtn').addEventListener('click', e => { if (mode === 'online') e.stopImmediatePropagation(); }, true);
-function askNew(then) { exitView(); const go = then || toSetup; if (hist.length && !over) { asking = go; render(); } else go(); }
-$('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
-function syncControls() {
-  $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local');
-  $('levelRow').hidden = $('colorRow').hidden = mode !== 'ai';
-  $('startBtn').hidden = mode === 'online';            // online: the lobby is the setup
-  $('undoBtn').disabled = mode === 'online';
-  if (mode === 'online') { $('tabAi').setAttribute('aria-selected', false); $('tabLocal').setAttribute('aria-selected', false); }
-  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === level);
-  $('levelStat').textContent = Stats.levelLine('hex', level);
-  for (const b of $('colorSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === humanColor);
-  $('swapChk').checked = swapRule;
-  $('swapChk').disabled = mode === 'online';
-}
-function setMode(m) {
-  if (m === mode) return;
-  exitView();
-  const fromOnline = mode === 'online';
-  if (fromOnline) { humanColor = savedColor; swapRule = savedSwap; hist = []; }
-  askNew(() => { mode = m; store.set('mode', m); syncControls(); toSetup(); });
-}
-$('tabAi').onclick = () => setMode('ai');
-$('tabLocal').onclick = () => setMode('local');
-$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); updateBars(); };
-$('colorSeg').onclick = e => {                          // settings are read when 시작 starts the game
-  const v = +e.target.dataset?.v; if (!v) return;
-  humanColor = v; store.set('color', v); syncControls();
-};
-$('swapChk').onchange = e => { swapRule = e.target.checked; store.set('swap', swapRule ? '1' : '0'); syncControls(); };
-$('startBtn').onclick = startNew;
-// arrow keys step through the move list (Home / End jump); ignored while typing in a field
-addEventListener('keydown', e => {
-  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
-  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-  const L = (view ? view.moves : moves).length, cur = view ? view.n : L;
-  const n = e.key === 'ArrowLeft' ? cur - 1 : e.key === 'ArrowRight' ? cur + 1 : e.key === 'Home' ? 0 : L;
-  if (n < 0 || n > L || n === cur || (!view && n === L)) return;
-  e.preventDefault(); showAt(n);
-});
-addEventListener('hashchange', () => { if (!openFromHash() && view && view.replay) exitView(); });
-
-  // ---------- how to play: the shared 도움말 panel (help.js) with a 5x5 mini board ----------
-  (() => {
-    const N = 5, R = 18, HW = R * Math.sqrt(3), RC = R - 1.5, OX = 36, OY = 18;
-    const X = (r, c) => OX + (c + r / 2) * HW + HW / 2, Y = r => OY + 1.5 * R * r + R;
-    const SIDES = [[-1, 0, 5], [-1, 1, 0], [0, -1, 4], [0, 1, 1], [1, -1, 3], [1, 0, 2]];   // as on the main board
-    const vtx = (x, y, rad, i) => { const a = (-90 + 60 * i) * Math.PI / 180; return [x + rad * Math.cos(a), y + rad * Math.sin(a)]; };
-    const pts = (r, c) => { let s = ''; for (let i = 0; i < 6; i++) { const [px, py] = vtx(X(r, c), Y(r), RC, i); s += px.toFixed(2) + ',' + py.toFixed(2) + ' '; } return s; };
-    // Each frame: r / b = red / blue stones, last = newest stone, g = [row, col, colour] preview,
-    // tap = finger marker, win = winning chain, mir = mirror arrow, no = refused cell, dist = [red, blue] remaining distance.
-    const steps = [
-      {t:'목표', x:'빨강은 위쪽 줄과 아래쪽 줄을, 파랑은 왼쪽 줄과 오른쪽 줄을 끊기지 않게 자기 돌로 이으면 이겨요. 무승부는 없어요.',
-       f:[{c:'빈 판. 위·아래 줄은 빨강, 왼·오른쪽 줄은 파랑의 목표예요'},
-          {c:'빨강이 위에서 아래까지 이으면 승리', r:[[0,2],[1,2],[2,2],[3,2],[4,2]], b:[[1,0],[3,0],[0,4],[4,4]], win:[[0,2],[1,2],[2,2],[3,2],[4,2]]},
-          {c:'파랑이 왼쪽에서 오른쪽까지 이으면 승리', r:[[0,1],[0,3],[1,4],[4,0],[4,4]], b:[[2,0],[2,1],[2,2],[2,3],[2,4]], win:[[2,0],[2,1],[2,2],[2,3],[2,4]]}]},
-      {t:'차례', x:'빨강이 먼저 두고, 이후 번갈아 빈 칸에 돌을 한 개씩 둬요. 한 번 놓은 돌은 옮기거나 빼지 않아요.',
-       f:[{c:'빨강이 먼저 빈 칸에 한 개 둬요', r:[[1,1]], last:[1,1]},
-          {c:'파랑 차례. 빈 칸에 한 개 둬요', r:[[1,1]], b:[[3,2]], last:[3,2]},
-          {c:'빨강이 한 개 더 둬요', r:[[1,1],[2,1]], b:[[3,2]], last:[2,1]},
-          {c:'이미 돌이 있는 칸에는 둘 수 없어요', r:[[1,1],[2,1]], b:[[3,2]], no:[1,1]}]},
-      {t:'두는 법', x:'빈 칸을 누르면 돌이 놓여요. 마우스는 바로 놓이고, 터치 화면에서는 먼저 반투명 돌이 미리 보여요. 그다음 같은 칸을 다시 누르거나 "착수"를 누르면 확정돼요.',
-       f:[{c:'빨강 차례. 빈 칸을 골라요'},
-          {c:'터치: 칸을 누르면 반투명 돌이 미리 보여요', g:[2,2,'r'], tap:[2,2]},
-          {c:'같은 칸을 다시 누르거나 "착수"를 누르면 놓여요', g:[2,2,'r'], tap:[2,2]},
-          {c:'놓였어요. 이제 파랑 차례예요', r:[[2,2]], last:[2,2]}]},
-      {t:'남은 거리', x:'화면 위·아래 바의 숫자는 그 색이 연결되려면 더 둬야 할 돌 수예요. 작을수록 유리해요.',
-       f:[{c:'빈 판: 빨강 5, 파랑 5. 각 줄마다 한 칸씩 필요해요', dist:[5,5]},
-          {c:'빨강이 한 개 두면 빨강 숫자가 4가 돼요', r:[[0,2]], last:[0,2], dist:[4,5]},
-          {c:'파랑이 한 개 두면 파랑 숫자가 4가 돼요', r:[[0,2]], b:[[4,4]], last:[4,4], dist:[4,4]},
-          {c:'빨강이 두 개째를 두면 빨강 숫자가 3이 돼요', r:[[0,2],[1,2]], b:[[4,4]], last:[1,2], dist:[3,4]}]},
-      {t:'스왑 규칙', x:'스왑 규칙을 켜면, 파랑은 빨강의 첫 수 직후 한 번만 스왑할 수 있어요. 빨강 돌은 대칭 칸(행과 열을 바꾼 칸)의 파랑 돌이 되고, 빨강이 다시 둬요.',
-       f:[{c:'빨강이 첫 수를 둬요', r:[[1,3]], last:[1,3]},
-          {c:'파랑이 "스왑"을 누르면 돌이 대칭 칸으로 바뀌어요', r:[[1,3]], mir:[[1,3],[3,1]]},
-          {c:'대칭 칸에 파랑 돌이 놓였어요', b:[[3,1]], last:[3,1]},
-          {c:'스왑 후에는 빨강이 다음 수를 둬요', b:[[3,1]]}]},
-    ];
-    GameHelp.mount({
-      details: document.getElementById('help'),
-      title: '헥스 · 게임 방법',
-      main: '빨강은 위·아래 줄을, 파랑은 왼쪽·오른쪽 줄을 자기 돌로 먼저 이으면 이겨요. 무승부는 없어요.',
-      controls: [
-        {k: '두기', v: ': 빈 칸을 누르면 돌이 놓여요. 마우스는 바로 놓이고, 터치하면 반투명 돌이 먼저 보여요. 같은 칸을 다시 누르거나 "착수"를 누르면 확정돼요.'},
-        {k: '무르기 · 새 게임', v: ': 한 수 되돌리거나 새 판을 시작해요.'},
-        {k: '설정', v: ': AI 대전 또는 둘이서를 고르고, 난이도·내 돌·스왑 규칙을 정한 뒤 시작을 눌러요.'},
-      ],
-      steps,
-      view: '0 0 284 190',
-      draw(hsvg, fr, prev, ns) {
-        const el = (tag, a) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); hsvg.appendChild(e); return e; };
-        for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) el('polygon', {points: pts(r, c), class: 'cell'});
-        for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) for (const [dr, dc, k] of SIDES) {
-          const nr = r + dr, nc = c + dc;
-          if (nr >= 0 && nr < N && nc >= 0 && nc < N) continue;
-          const [x1, y1] = vtx(X(r, c), Y(r), RC, k), [x2, y2] = vtx(X(r, c), Y(r), RC, (k + 1) % 6);
-          el('line', {x1: x1.toFixed(2), y1: y1.toFixed(2), x2: x2.toFixed(2), y2: y2.toFixed(2), class: 'edge ' + (nr < 0 || nr >= N ? 'edge-r' : 'edge-b')});
-        }
-        const won = new Set((fr.win || []).map(([r, c]) => r * N + c));
-        const last = fr.last ? fr.last[0] * N + fr.last[1] : -1;
-        const stone = ([r, c], cls) => { const s = r * N + c; el('polygon', {points: pts(r, c), class: 'st ' + cls + (won.has(s) ? ' won' : '') + (s === last ? ' put' : '')}); };
-        for (const p of fr.r || []) stone(p, 'r-fill');
-        for (const p of fr.b || []) stone(p, 'b-fill');
-        if (fr.last) el('circle', {cx: X(...fr.last), cy: Y(fr.last[0]), r: 4, class: 'last'});
-        if (fr.g) el('polygon', {points: pts(fr.g[0], fr.g[1]), class: 'ghost ' + (fr.g[2] === 'b' ? 'b-fill' : 'r-fill')});
-        if (fr.mir) { const [a, b] = fr.mir; el('path', {d: `M${X(a[0], a[1])} ${Y(a[0])}L${X(b[0], b[1])} ${Y(b[0])}`, class: 'ha'}); }
-        if (fr.tap) { const x = X(fr.tap[0], fr.tap[1]), y = Y(fr.tap[0]);
-          el('circle', {cx: x, cy: y, r: 13, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5, opacity: .7});
-          el('circle', {cx: x, cy: y, r: 4, fill: 'var(--ink)', opacity: .7}); }
-        if (fr.no) { const x = X(fr.no[0], fr.no[1]), y = Y(fr.no[0]);
-          el('circle', {cx: x, cy: y, r: 12, fill: 'var(--surface)', stroke: 'var(--p2)', 'stroke-width': 3});
-          el('path', {d: `M${x - 5} ${y - 5}L${x + 5} ${y + 5}M${x + 5} ${y - 5}L${x - 5} ${y + 5}`, stroke: 'var(--p2)', 'stroke-width': 3, 'stroke-linecap': 'round'}); }
-        if (fr.dist) {
-          el('circle', {cx: 96, cy: 182, r: 6, class: 'r-fill'}); el('text', {x: 112, y: 182, class: 'ht'}).textContent = fr.dist[0];
-          el('circle', {cx: 150, cy: 182, r: 6, class: 'b-fill'}); el('text', {x: 166, y: 182, class: 'ht'}).textContent = fr.dist[1];
-        }
-      },
-    });
-  })();
-
-if (mode === 'online') mode = 'ai';
-syncControls();
-renderRecords();
-resetGame();   // the page opens on the settings card; a replay link skips it inside openFromHash
-openFromHash();
-if (document.body.classList.contains('setup')) render();   // show the starting position behind the settings card
-</script>
-<script src="../online.js"></script>
-<script>
-Online.mount({
-  turn: () => (over ? null : turn),
-  id: 'hex', colors: [1, -1], colorName, sides: list => replaySides(list),
-  enter(c, lobby) { if (mode !== 'online') { savedColor = humanColor; savedSwap = swapRule; } mode = 'online'; humanColor = c; swapRule = true; syncControls(); if (lobby) toSetup(); else newGame(); },
-  load(ms) { loading = true; try { newGame(); for (const m of ms) play(m); } finally { loading = false; } },
-  play: m => { exitView(); return play(m); },
-  moves: () => moves.slice(),
-  notice(t) { notice = t; render(); },
-});
-// keep the status line in step with the connection (not while a history view is open: its buttons must stay clickable)
-setInterval(() => { if (mode === 'online' && !view) updateStatus(); }, 1000);
 </script>
 <script src="../inapp.js"></script>
 </body>
