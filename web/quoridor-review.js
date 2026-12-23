@@ -6,7 +6,7 @@
 //            pos: [state before move 0, ..., after the last], moves: [{ type, pos | r, c, o }], label: [text of each move], code: ['e2', 'e3h'],
 //            time: [total thinking time of the first mover, of the second] as text, or undefined,
 //            curve: [1P win chance or null per position], swing: [{ before, after } of the mover, or null], best: [move or null], bestLabel: [text],
-//            good: [numbers of the good moves], flip }
+//            good: [numbers of the good moves], flip, rec: the game as a record, bestCode: [move code or null] }
 (function () {
   const T = s => (window.I18n && I18n.t ? I18n.t(s) : s);
   const pct = q => Math.round(100 * q), whose = n => (n === '나' ? '내' : n);
@@ -49,7 +49,9 @@
     });
     sv('line', { x1: 0, x2: 300, y1: 50, y2: 50, class: 'mid' }, v);
     [0, 1].forEach(c => { const l = el('span', 'qr-side ' + (c ? 'b' : 't'), T(`${g.names[c]} 유리`)); l.style.color = g.colors[c]; wrap.append(l); });
-    M.forEach((m, k) => { const b = el('button', 'qr-dot', k + 1); b.style.setProperty('--k', k); b.type = 'button'; b.style.cssText = `left:${X(m.i + 1) / 3}%;top:${Y(g.curve[m.i + 1] ?? .5)}%;background:${g.colors[m.by]}`; b.setAttribute('aria-label', T(`${m.i + 1}수`)); b.onclick = () => open(m); wrap.append(b); });
+    // dots that would lie on each other move apart, in order
+    const at = M.map(m => X(m.i + 1) / 3); for (let k = 1; k < at.length; k++) at[k] = Math.max(at[k], at[k - 1] + 9); for (let k = at.length - 1; k >= 0; k--) at[k] = Math.min(at[k], 95 - 9 * (at.length - 1 - k)); if (at.length) { at[0] = Math.max(5, at[0]); for (let k = 1; k < at.length; k++) at[k] = Math.max(at[k], at[k - 1] + 9); }
+    M.forEach((m, k) => { const b = el('button', 'qr-dot', k + 1); b.style.setProperty('--k', k); b.type = 'button'; b.style.cssText = `left:${at[k]}%;top:${Y(g.curve[m.i + 1] ?? .5)}%;background:${g.colors[m.by]}`; b.setAttribute('aria-label', T(`${m.i + 1}수`)); b.onclick = () => open(m); wrap.append(b); });
     return wrap;
   }
 
@@ -68,11 +70,11 @@
 .qr-dot::after{content:"";position:absolute;inset:-9px}
 @keyframes qrDot{from{opacity:0;transform:scale(0)}}
 .qr-list{display:grid;margin:10px 0 0}
-.qr-move{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;min-height:60px;padding:8px 0;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
-.qr-move>i{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;color:var(--on-p,#fff);font:750 13px/1 var(--font)}
-.qr-move b{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:720}.qr-move b svg{width:15px;height:15px;color:var(--dim)}.qr-move em{font-style:normal;color:var(--ok)}
-.qr-move small{display:block;margin-top:1px;font-size:13px;color:var(--dim)}
-.qr-drop{font-size:19px;font-weight:720;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--p2)}
+.qr-move{display:grid;grid-template-columns:76px minmax(0,1fr) auto;gap:14px;align-items:center;width:100%;padding:9px 0;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.qr-pic{position:relative;display:block}.qr-pic .rb-board{border-radius:14px}.qr-pic .rb-pawn{opacity:1}.qr-pic i{position:absolute;left:-5px;top:-5px;display:grid;place-items:center;width:24px;height:24px;border:3px solid var(--surface);border-radius:50%;color:var(--on-p,#fff);font:750 12px/1 var(--font)}
+.qr-move b{display:block;font-size:16px;font-weight:720}
+.qr-move small{display:block;margin-top:2px;font-size:14px;color:var(--dim)}
+.qr-drop{font-size:19px;font-weight:720;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .qr-none{margin:0;padding:18px 0;border-top:1px solid var(--line);color:var(--dim);font-size:14.5px}
 .qr-sum{display:grid;gap:0;margin-top:4px;border-top:1px solid var(--line);padding-top:12px;font-size:14.5px}
 .qr-sum>div{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;min-height:32px}
@@ -82,7 +84,6 @@
 .qr-go{position:sticky;bottom:0;width:100%;margin-top:16px;box-shadow:0 0 0 1px var(--surface),0 -14px 26px 14px var(--surface),0 24px 0 22px var(--surface)}
 @media (max-width:560px){.dlg-review .dlg-body{padding:0 18px 18px}.qr-graph{margin:0 -18px 8px;height:118px}.qr-side{left:18px}.qr-story{font-size:23px}}
 @media (prefers-reduced-motion:reduce){.qr-dot{animation:none}}`;
-  const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   let sig = '';
   function paint() {
     clearTimeout(timer);
@@ -92,8 +93,9 @@
       box.append(el('p', 'qr-story', ready ? story(g) : T(`분석 중 ${pct(g.done)}%`)), el('p', 'qr-sub', [`${g.names[g.first]} vs ${g.names[1 - g.first]}`, ...(g.winner === null ? [] : [T(`${g.names[g.winner]} 승리`)]), T(`${g.count}수`)].join(' · ')), graph(g, M, m => open(M.indexOf(m))));
       const list = el('div', 'qr-list');
       M.forEach((m, k) => {
-        const b = el('button', 'qr-move'), n = el('i', '', k + 1), t = el('span'), h = el('b', '', T(g.label[m.i])); b.type = 'button'; b.onclick = () => open(k); n.style.background = g.colors[m.by];
-        h.insertAdjacentHTML('beforeend', ARROW); h.append(el('em', '', T(g.bestLabel[m.i]))); t.append(h, el('small', '', `${T(`${m.i + 1}수`)} · ${g.names[m.by]}`)); b.append(n, t, el('span', 'qr-drop', `−${pct(m.loss)}%`)); list.append(b);
+        const b = el('button', 'qr-move'), t = el('span'), n = el('i', '', k + 1), pic = el('span', 'qr-pic'); b.type = 'button'; b.onclick = () => open(k); n.style.background = g.colors[m.by];
+        pic.innerHTML = QRecords.moment(g.rec, m.i, g.rec.moves[m.i], g.bestCode[m.i]); pic.append(n); t.append(el('b', '', `${T(`${m.i + 1}수`)} · ${g.names[m.by]}`), el('small', '', T(`${g.label[m.i]} 대신 ${g.bestLabel[m.i]}`)));
+        b.append(pic, t, el('span', 'qr-drop', `−${pct(m.loss)}%`)); list.append(b);
       });
       if (ready && !M.length) list.append(el('p', 'qr-none', '승부를 가른 큰 실수가 없었어요'));
       box.append(list);
