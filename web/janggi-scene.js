@@ -27,7 +27,7 @@ vec4 light(vec2 p){
 `;
   const view = `
 uniform sampler2D uAtlas;
-const float K = .05, CH = 2.1;
+const float K = .05, CH = 2.1, DEEP = 1.5;
 const vec2 DIR[8] = vec2[8](vec2(1, 0), vec2(.70710678, .70710678), vec2(0, 1), vec2(-.70710678, .70710678), vec2(-1, 0), vec2(-.70710678, -.70710678), vec2(0, -1), vec2(.70710678, -.70710678));
 // 21 the board; 20 a piece: h.a = the point in its own frame and its half width, h.b = type, side, glow, warning
 void table(vec3 ro, vec3 rd, float t0, inout Hit h){ h.t = t0; h.m = 21; h.n = vec3(0, 0, 1); }
@@ -71,16 +71,21 @@ vec3 board(vec3 P, vec3 N, float px){
 }
 vec3 shade(vec3 ro, vec3 rd, Hit h){
   vec3 P = ro + rd*h.t, N = h.n; float px = h.t/uF; if (h.m != 20) return board(P, N, px);
-  vec3 q = h.a.xyz; vec4 c = D(int(h.a.w + .5), 2); float r = c.x, cs = h.b.y > .5 ? -1. : 1., id = h.a.w*17.3, k = 0.; bool top = N.z > .99;
+  vec3 q = h.a.xyz; vec4 c = D(int(h.a.w + .5), 2); float r = c.x, cs = h.b.y > .5 ? -1. : 1., id = h.a.w*17.3, k = 0., dark = 0., edge = 0.; bool top = N.z > .99;
   if (top) {                                                 // the character, cut into the wood and painted
     float span = r*2.*(h.b.x < 2.5 ? .70 : .66)*${(CELL/INK).toFixed(4)}, lod = max(0., log2(${CELL}.*px/span)); vec2 uv = q.xy*cs/span + .5, cell = vec2(h.b.x - 1., h.b.y); float e = max(px*.7, .35)/span;
-    k = ink(uv, cell, lod); vec2 g = vec2(ink(uv + vec2(e, 0), cell, lod) - ink(uv - vec2(e, 0), cell, lod), ink(uv + vec2(0, e), cell, lod) - ink(uv - vec2(0, e), cell, lod))*cs;
-    N = normalize(vec3(g*.55, 1.));
+    float deep = DEEP*r/21.; uv += rd.xy/rd.z*-deep*ink(uv, cell, lod + 1.)*cs/span;                       // one looks down into the cut
+    k = ink(uv, cell, lod); e = max(e, .55/span); vec2 g = vec2(ink(uv + vec2(e, 0), cell, lod) - ink(uv - vec2(e, 0), cell, lod), ink(uv + vec2(0, e), cell, lod) - ink(uv - vec2(0, e), cell, lod))*cs;
+    vec2 to = uKey.xy/uKey.z*deep*2.4*cs/span;                // the wall on the lamp's side throws its shadow on the floor of the cut, the one across catches the light
+    for (int i = 1; i <= 4; i++) dark += (1. - ink(uv + to*float(i)*.25, cell, lod))*.25; dark *= k;
+    edge = clamp(ink(uv + to*.55, cell, lod) - k, 0., 1.);
+    N = normalize(vec3(g*1.5, 1.));
   }
   float n = grain(q.xy*vec2(1.6, 1.1) + id), dif = max(dot(N, uKey), 0.), foot = smoothstep(-1., 7., q.z);
   vec3 wood = mix(vec3(.86, .52, .20), vec3(1., .75, .38), n*.8)*mix(1., .88, uDark), paint = h.b.y > .5 ? vec3(.50, .018, .012) : vec3(.006, .17, .062);
   if (!top) wood *= N.z > .5 ? 1.02 : mix(.50, .78, foot);
   vec3 col = mix(wood, paint*mix(1., 1.05, uDark), k)*(amb()*mix(.55, 1., foot) + cLamp*dif*1.35);
+  col *= 1. - .72*dark; col += wood*edge*(amb()*.35 + cLamp*.75);
   if (top) col *= mix(.93, 1., smoothstep(0., 3., -oct(q.xy, r - CH - 1.5)));
   col += pow(max(dot(reflect(rd, N), uKey), 0.), 26.)*mix(.05, .07, uDark);
   float rim = top ? 0. : N.z > .5 ? 1. : .35; col = mix(col, markC(0.)*.9, c.z*rim*.9); col = mix(col, vec3(.85, .05, .03), h.b.w*rim*.85);
