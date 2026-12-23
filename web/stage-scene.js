@@ -21,6 +21,8 @@
 //   atlas       optional: () -> a canvas, read in glsl.view through `uniform sampler2D uAtlas`; theme: {dark, light} colours over THEME
 //   fill        writes n * rows * 4 numbers, read in the shader with D(i, row)
 //   lobby, end  optional: {roll, zoom, tilt, turn, right} how the camera stands there. turn: seen from beside, for a board that stands upright
+//   play        optional: {tilt, roll, zoom, H, y}: a game of heights is played leaning back (tower-scene.js). The SVG no longer matches the board then: the page
+//               asks art.pick(from, to) for the cell under the finger, and StageScene.spot(x, y, z) for where a point of the board shows
 //   boxes       optional: (data, put): put(i, x, y, r, z0, z1) = the space item i (0..31) stands in. The shader then asks `uint near()` which
 //               items a pixel can meet at all, and takes them one by one with `low(m)`, lowest first
 //   reach       optional: (was, data, add): add(x, y, r, top) = where the picture differs between two fills (a square of the table, up to a height).
@@ -245,6 +247,7 @@ void main(){
   const flip = () => !!(live && live.flip);
   function shot(which) {
     const W = innerWidth, H = innerHeight, r = board.getBoundingClientRect(), wide = W >= 900, S = board.offsetWidth/524;   // offsetWidth: the size without a running css animation
+    if (which === 'play' && art.play) { const q = art.play, z = wide ? q.zoom : q.small || q.zoom; return { S: S*(z || 1), H: q.H || 1400, tilt: q.tilt, turn: 0, roll: (flip() ? Math.PI : 0) + (q.roll || 0), x: r.left + r.width/2, y: r.top + r.height*(q.y ?? .5) }; }
     if (which === 'play') return { S, H: 1400, tilt: 0, turn: 0, roll: flip() ? Math.PI : 0, x: r.left + r.width/2, y: r.top + r.height/2 };
     if (which === 'end') return { S: S*(wide ? .88 : .83), H: 1050, tilt: art.end?.tilt ?? .74, turn: art.end?.turn || 0, roll: (flip() ? Math.PI : 0) + (art.end?.roll ?? .16), x: r.left + r.width*(wide ? .47 : .48), y: r.top + r.height*.47 };
     // the lobby: the free space beside (desktop) or above (phone) the settings
@@ -360,16 +363,20 @@ void main(){
     for (const [x, y, q] of [...rings, ...old]) { const a = Math.max(-HALF, x - q), b = Math.min(HALF, x + q), c = Math.max(-HALF, y - q), d = Math.min(HALF, y + q); if (a < b && c < d) r = join(r, span((a + b)/2, (c + d)/2, (b - a)/2, -SLAB, 0, (d - c)/2)); }
     return r && r[2] > r[0] && r[3] > r[1] ? r : null;
   }
+  // how the camera is turned: roll, turn, then tilt; its columns are its three axes on the board
+  const mul = (a, b) => { const m = []; for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) m[c*3 + r] = a[r]*b[c*3] + a[3 + r]*b[c*3 + 1] + a[6 + r]*b[c*3 + 2]; return m; };
+  const turned = (lr, ly, lt) => { const co = Math.cos, si = Math.sin; return mul(mul([co(lr), si(lr), 0, -si(lr), co(lr), 0, 0, 0, 1], [co(ly), 0, -si(ly), 0, 1, 0, si(ly), 0, co(ly)]), [1, 0, 0, 0, co(lt), -si(lt), 0, si(lt), co(lt)]); };
+  // a point of the screen -> the line of sight through it, on the board: [from, direction]
+  function ray(u, v) { const c = cam || shot('play'), m = turned(c.roll, c.turn, c.tilt), a = (u - c.x)/(c.S*c.H), b = (v - c.y)/(c.S*c.H); return [[m[6]*c.H, m[7]*c.H, m[8]*c.H], [0, 1, 2].map(i => m[i]*a + m[3 + i]*b - m[6 + i])]; }
+  // a point of the board -> where it shows during play, in the units of the SVG from its middle
+  function spot(x, y, z = 0) { const c = shot('play'), m = turned(c.roll, c.turn, c.tilt), k = c.S*c.H/(c.H - (m[6]*x + m[7]*y + m[8]*z)), r = board.getBoundingClientRect(), q = 524/r.width; return [(c.x + (m[0]*x + m[1]*y + m[2]*z)*k - r.left - r.width/2)*q, (c.y + (m[3]*x + m[4]*y + m[5]*z)*k - r.top - r.height/2)*q]; }
   function draw(s, busy) {
     const sway = name === 'lobby' && !still.matches ? Math.sin((last - lobbySince)/9000)*.22 : 0;
     const up = art.lobby?.turn ? cam.turn/art.lobby.turn : 0, swing = sway*Math.min(1, Math.max(0, (last - camT - camDur*.4)/3000 || 1)), roll = cam.roll + (up ? 0 : swing);
     const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + pointer.sx*.13*face, lt = cam.tilt - pointer.sy*.07*(up || face), ly = up ? cam.turn + swing*.15 + pointer.sx*.08*up : 0;   // full in the lobby, gone by the time the camera is overhead
     // the lamp hangs at the upper left of the screen, whichever way the board is turned
     const kx = -.42, ky = -.52, kc = Math.cos(lr), ks = Math.sin(lr), kl = Math.hypot(kx, ky, 1), key = [(kx*kc - ky*ks)/kl, (kx*ks + ky*kc)/kl, 1/kl];
-    // roll, turn, then tilt
-    const co = Math.cos, si = Math.sin;
-    const mul = (a, b) => { const m = []; for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) m[c*3 + r] = a[r]*b[c*3] + a[3 + r]*b[c*3 + 1] + a[6 + r]*b[c*3 + 2]; return m; };
-    const mat = mul(mul([co(lr), si(lr), 0, -si(lr), co(lr), 0, 0, 0, 1], [co(ly), 0, -si(ly), 0, 1, 0, si(ly), 0, co(ly)]), [1, 0, 0, 0, co(lt), -si(lt), 0, si(lt), co(lt)]);
+    const mat = turned(lr, ly, lt);
     Object.assign(eye, { m: mat, x: cam.x*s, y: cam.y*s, f: cam.S*cam.H*s, h: cam.H });
     top = art.fill(data, T); let moved = false; for (let i = 0; i < data.length && !moved; i++) moved = data[i] !== was[i];
     const seen = [mat, eye.x, eye.y, eye.f, eye.h, hush, shade, cv.width, cv.height].join(), full = seen !== look, rect = changed(full, moved); look = seen;
@@ -398,7 +405,7 @@ void main(){
 
   const StageScene = {
     hush(v) { hushTo = still.matches ? 0 : v; if (on && hushTo !== hush) wake(); }, slow(r, ms) { if (still.matches) return; rate = r; slowTill = now() + ms; }, get clock() { return T; },
-    mount, view, sync, repaint, enable, ring, wake, lift,
+    mount, view, sync, repaint, enable, ring, wake, lift, ray, spot,
     demo(list, from) { demo = list; demoFrom = from || 0; demoAt = demoFrom; if (on && name === 'lobby') wake(); },
     refit() { if (!on || name === 'lobby') return; const to = shot(name); if (!camTo || Math.abs(to.x - camTo.x) + Math.abs(to.y - camTo.y) + Math.abs(to.S - camTo.S)*300 < .6) return; if (now() - camT > camDur) place(true); else camTo = to; wake(); },
     get on() { return on; }, get active() { return on || !!waiting; }, get side() { return cam ? Math.min(1, Math.max(0, cam.tilt/.5)) : 0; }, get at() { return name; }, get wanted() { return wanted; }, get still() { return still.matches; }, get soft() { return soft; }, again() { look = ''; wake(); },

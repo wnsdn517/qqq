@@ -10,7 +10,7 @@
        why(position): how it ended; room {head(position), read(entry)}: the first entry of an online list, the host's settings;
        steps: one side may move several times in a row (connect6), which is no pass; place: pieces are only ever set down, none travels;
        keys [{id, label(position), on(position), run(), show(position)?}]: more buttons beside 무르기; vague: the judge is too rough
-       to call a move a mistake, so there is no review; solved: a sure judgement is the truth and may say `left`, the moves until the end
+       to call a move a mistake, so there is no review; long: a move takes a wide line in the record; solved: a sure judgement is the truth and may say `left`, the moves until the end
        (minus: seat 1 wins), so only a move that changes the result is a mistake. Stage.field(name, options, get, set) adds a choice to the lobby */
 (() => {
   'use strict';
@@ -112,6 +112,9 @@
       load: on((a, b, t) => { tone(a, b, t, 240, { to: 980, up: .19, vol: .07, len: .05, type: 'triangle', cut: 1800 }); }),
       shot: on((a, b, t) => { rub(a, b, t, { f: 4200, to: 900, vol: .2, len: .12, q: .7 }); tone(a, b, t, 1320, { to: 330, vol: .1, len: .12 }); }),
       stone: on((a, b, t) => { tone(a, b, t, 96, { to: 44, vol: .5, len: .34 }); rub(a, b, t, { type: 'lowpass', f: 900, to: 180, vol: .3, len: .16 }); rub(a, b, t + .02, { f: 2600, vol: .06, len: .05, q: 1 }); }),
+      // a figure sets foot, a storey comes down on the last one, a dome closes it
+      step: on((a, b, t) => { rub(a, b, t, { type: 'lowpass', f: 620, to: 240, vol: .16, len: .07 }); tone(a, b, t, 210, { to: 130, vol: .14, len: .07 }); }),
+      ...Object.fromEntries([['block', 0], ['dome', 1]].map(([k, dome]) => [k, on((a, b, t) => { tone(a, b, t, 128, { to: 52, vol: .46, len: .26 }); rub(a, b, t, { type: 'lowpass', f: 1100, to: 200, vol: .28, len: .13 }); rub(a, b, t + .015, { f: 3000, vol: .07, len: .04, q: 1 }); if (dome) { glass(a, b, t + .05, 392, .10, .9); glass(a, b, t + .13, 587.33, .07, .8); } })])),
     };
   }
 
@@ -442,7 +445,7 @@
     const clock = ms => { if (ms == null) return ''; const x = Math.round(ms/1000); return ms < 9950 ? Math.max(.1, ms/1000).toFixed(1) + '초' : x < 60 ? x + '초' : Math.floor(x/60) + ':' + String(x % 60).padStart(2, '0'); };
     function moves() {
       const { g, n } = cur(), L = g.line, N = L.codes.length; $('copyMoves').disabled = !N; setLine($('moveCount'), view ? `${n} / ${N}` : `${N}수`);
-      $('moveList').classList.toggle('long', G.id === 'amazons'); MoveList.render($('moveList'), L.codes, (code, i) => { const nag = PREF.outlook ? nagOf(L, i) : ''; return { t: G.text(code, L.at[i]), nag, label: NAG[nag], time: clock(g.times[i]), side: L.at[i].turn ? 'w' : 'b' }; }, n, k => { tour = null; stopReplay(); showAt(k); });
+      $('moveList').classList.toggle('long', G.id === 'amazons' || !!G.long); MoveList.render($('moveList'), L.codes, (code, i) => { const nag = PREF.outlook ? nagOf(L, i) : ''; return { t: G.text(code, L.at[i]), nag, label: NAG[nag], time: clock(g.times[i]), side: L.at[i].turn ? 'w' : 'b' }; }, n, k => { tour = null; stopReplay(); showAt(k); });
       // how long each side has thought in all, over its column
       const sum = $('moveSum'), known = N && g.times.some(x => x != null); sum.hidden = !known; if (known) [0, 1].forEach(c => { const e = sum.children[c + 1]; setLine(e, clock(g.times.slice(0, N).reduce((a, x, i) => a + (L.at[i].turn === c && x || 0), 0))); e.style.setProperty('--c', colorOf(g, c)); });
     }
@@ -507,7 +510,7 @@
       const to = setup() ? 'lobby' : end && !laid && performance.now() >= endAt ? 'end' : 'play'; if (StageScene.at !== to) StageScene.view(to); else StageScene.refit();
     }
     function refresh() { bars(); status(); board(); sceneView(); moves(); queueEval(); }
-    const point = e => { const r = svg.getBoundingClientRect(), k = 524/r.width, f = flipped() ? -1 : 1; return { x: (e.clientX - r.left - r.width/2)*k*f, y: (e.clientY - r.top - r.height/2)*k*f, touch: e.pointerType !== 'mouse' }; };
+    const point = e => { const r = svg.getBoundingClientRect(), k = 524/r.width, f = flipped() ? -1 : 1; return { x: (e.clientX - r.left - r.width/2)*k*f, y: (e.clientY - r.top - r.height/2)*k*f, touch: e.pointerType !== 'mouse', ...(StageScene.on && G.art.pick ? G.art.pick(...StageScene.ray(e.clientX, e.clientY)) : {}) }; };
     svg.addEventListener('pointerdown', e => { touch = e.pointerType !== 'mouse'; if (e.button || !myTurn()) return; try { svg.setPointerCapture(e.pointerId); } catch { } hand.down(point(e)); board(); });
     svg.addEventListener('pointermove', e => { if (myTurn() && (e.buttons || e.pointerType === 'mouse') && hand.move(point(e), !!e.buttons) !== false) board(); });
     svg.addEventListener('pointerup', e => { if (e.button || !myTurn()) return; hand.up(point(e)); board(); });

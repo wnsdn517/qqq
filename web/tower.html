@@ -5,8 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>산토리니</title>
 <link rel="manifest" href="../manifest.webmanifest">
-<meta name="theme-color" content="#0b0d12">
+<meta name="theme-color" content="#0b0f16">
 <link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script>{ let t = 'dark'; try { t = localStorage.getItem('qqq-q-theme') || t; } catch {} if (t !== 'auto') document.documentElement.dataset.theme = t; }</script>
 <script src="../i18n.js" data-dict="tower"></script>
 <script src="../records.js"></script>
 <script src="../stats.js"></script>
@@ -15,115 +19,20 @@
 <script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='q1azS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='q1azw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3ClinearGradient id='q1azb' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%2386b6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23q1azS)'/%3E%3Crect x='12' y='41' width='40' height='10' rx='3' fill='url(%23q1azw)'/%3E%3Crect x='18' y='29' width='28' height='10' rx='3' fill='url(%23q1azw)'/%3E%3Cg%3E%3Cpath d='M22.5 27a9.5 11.5 0 0 1 19 0z' fill='url(%23q1azb)' stroke='url(%23q1azb)' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/g%3E%3C/svg%3E">
 <style>
-/* board-specific only: generic chrome lives in ../common.css */
-.board-wrap { position: relative; }
-.tw-board { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; width: min(100%, 360px); aspect-ratio: 1; margin: 0 auto; padding: 6px; box-sizing: border-box; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
-.tw-cell { position: relative; padding: 0; margin: 0; border: 0; border-radius: 10px; background: var(--surface-2); color: var(--ink); cursor: pointer; overflow: hidden; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: box-shadow .12s, background .12s; }
-/* outlines are reset inside #board by common.css, so markers are box-shadows or pseudo-element borders */
-.tw-cell:focus-visible { box-shadow: inset 0 0 0 2px var(--p1); }
-.tw-cell.last { box-shadow: inset 0 0 0 2px var(--p2); }
-.tw-cell.win { box-shadow: inset 0 0 0 4px #009e73; background: color-mix(in srgb, #009e73 18%, var(--surface-2)); }
-.tw-cell.sel { box-shadow: inset 0 0 0 3px var(--ink); }
-.tw-cell.dest::before, .tw-cell.bld::before { content: ""; position: absolute; inset: 5px; border-radius: 7px; pointer-events: none; }
-.tw-cell.dest::before { border: 2px dashed #0072b2; }
-.tw-cell.bld::before { border: 2px dotted var(--ink); }
-.tw-cell.prev { box-shadow: inset 0 0 0 4px #0072b2; }
-.tw-t { position: absolute; inset: 9%; border-radius: 8px; transition: transform .14s; }
-.tw-t[data-l="1"] { background: #d5dce8; }
-.tw-t[data-l="2"] { background: #aeb9cc; }
-.tw-t[data-l="3"] { background: #8c99b2; }
-.tw-t[data-l="2"]::after, .tw-t[data-l="3"]::after { content: ""; position: absolute; inset: 18%; border-radius: 6px; background: #d5dce8; }
-.tw-t[data-l="3"]::after { background: #aeb9cc; }
-.tw-t[data-l="3"]::before { content: ""; position: absolute; inset: 36%; border-radius: 4px; background: #d5dce8; }
-.tw-t[data-l="d"] { background: #3a4152; border-radius: 50% 50% 10px 10px / 60% 60% 10px 10px; }
-.tw-t[data-l="d"]::after { content: ""; position: absolute; inset: 28%; border-radius: 50%; background: #5a6378; }
-.tw-num { position: absolute; left: 5px; top: 3px; font-size: 11px; font-weight: 800; line-height: 1; color: #0f1218; pointer-events: none; }
-.tw-cell.dome .tw-num { color: #fff; }
-.tw-w { position: absolute; left: 50%; top: 50%; width: 46%; height: 46%; transform: translate(-50%, -50%); display: grid; place-items: center; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); background: #0072b2; color: #fff; pointer-events: none; }
-.tw-w b { font-size: 12px; font-weight: 800; line-height: 1; }
-.tw-w.p1 { background: #e69f00; color: #111; border-radius: 4px; transform: translate(-50%, -50%) rotate(45deg); width: 42%; height: 42%; }
-.tw-w.p1 b { transform: rotate(-45deg); }
-.tw-w.can { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink); }
-.tw-w.in { animation: twIn .14s ease-out both; }
-.tw-t.up { animation: twUp .14s ease-out both; }
-@keyframes twIn { from { scale: .6; opacity: 0; } to { scale: 1; opacity: 1; } }
-@keyframes twUp { from { scale: .8; opacity: .5; } to { scale: 1; opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .tw-w.in, .tw-t.up { animation: none; } .tw-cell, .tw-t { transition: none; } }
-.toast { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: rgba(15,18,24,.82); color: #fff; font-weight: 800; font-size: var(--fs-sm); white-space: nowrap; pointer-events: none; z-index: 5; }
-.toast[hidden] { display: none; }
-.tw-seat { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 6px 12px; box-sizing: border-box; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); }
-.tw-seat.on { box-shadow: inset 0 0 0 2px var(--ink); }
-.tw-seat .who { display: flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; }
-.tw-seat .name { font-weight: 800; font-size: var(--fs-md); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tw-seat .state { margin-left: auto; font-size: var(--fs-sm); font-weight: 700; color: var(--dim); white-space: nowrap; }
-.tw-sg { width: 14px; height: 14px; flex: none; border-radius: 50%; background: var(--c); }
-.tw-sg.p1 { border-radius: 3px; background: #e69f00; transform: rotate(45deg) scale(.9); }
-.tw-sg.p0 { background: #0072b2; }
-.tw-seat[data-p="0"] { --c: #0072b2; }
-.tw-seat[data-p="1"] { --c: #e69f00; }
-.status { min-height: 46px; align-items: center; }
-.status #statusText { font-weight: 800; font-size: var(--fs-md); line-height: 1.35; }
-#seatRow[hidden], #levelRow[hidden] { display: none !important; }
-#levelRow { flex-wrap: wrap; }
-.tw-note { margin: 0; font-size: var(--fs-sm); line-height: 1.5; color: var(--dim); }
-body.setup .tw-seat, body.setup .game > .status { display: none; }
-.help summary { font-weight: 700; }
-.tw-key { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 0; font-size: 12.5px; color: var(--dim); }
-@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+/* phones: the card takes what it needs, the island the rest */
+@media (max-width: 899px) { :root:has(body.tower) { --hero: clamp(96px, 100svh - 438px, 52svh); } :root:has(body.tower #tabLocal[aria-selected="true"]) { --hero: clamp(96px, 100svh - 222px, 62svh); } }
+body.tower.setup .ginfo p { color: color-mix(in srgb, var(--ink) 78%, transparent); }
+/* the flat board and the little pictures of the records: storeys by shade, a dome in blue */
+.flat, .st-pic { --s1: light-dark(#d3d9e3, #4b5361); --s2: light-dark(#bcc4d1, #79828f); --s3: light-dark(#a3adbd, #b4bbc7); --dome: light-dark(#2f6f9f, #2f6da0); }
+.flat .lv1 { fill: var(--s1); } .flat .lv2 { fill: var(--s2); } .flat .lv3 { fill: var(--s3); } .flat .dome { fill: var(--dome); } .flat .up { fill: none; stroke: var(--k); stroke-width: 2.5; stroke-dasharray: 5 5; opacity: .8; }
+.st-pic .isle { fill: light-dark(#e8ebf0, #232831); } .st-pic .ln { stroke: light-dark(#c9cfd9, #343b47); } .st-pic .tp { fill: light-dark(#fbfcfd, #dfe4ec); } .st-pic .lf { fill: light-dark(#cfd6e0, #98a1b0); } .st-pic .rt { fill: light-dark(#b2bbc9, #667080); } .st-pic .dome { fill: var(--dome); }
 </style>
 </head>
-<body class="setup" data-first="파랑|주황" style="--vt-icon: icon-tower; --vt-title: title-tower">
-<div class="app">
-  <header>
-    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q1azS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q1azw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q1azb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q1azS)"/><rect x="12" y="41" width="40" height="10" rx="3" fill="url(#q1azw)"/><rect x="18" y="29" width="28" height="10" rx="3" fill="url(#q1azw)"/><g class="a1"><path d="M22.5 27a9.5 11.5 0 0 1 19 0z" fill="url(#q1azb)" stroke="url(#q1azb)" stroke-width="1.5" stroke-linejoin="round"/></g></svg></a>
-    <h1>산토리니</h1>
-    <div class="tabs" role="tablist">
-      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
-      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 두 사람이 번갈아 두기">둘이서</button>
-    </div>
-  </header>
-
-  <div class="game">
-    <div class="tw-seat" id="seatTop" data-p="1"><i class="tw-sg p1" aria-hidden="true"></i><div class="who"><span class="name" id="nameTop"></span><span class="state" id="stateTop"></span></div></div>
-    <div class="board-wrap">
-      <div id="board"><div class="tw-board" id="twBoard" role="grid" aria-label="탑 보드"></div></div>
-      <div class="toast" id="toast" role="status" hidden></div>
-    </div>
-    <div class="tw-seat" id="seatBot" data-p="0"><i class="tw-sg p0" aria-hidden="true"></i><div class="who"><span class="name" id="nameBot"></span><span class="state" id="stateBot"></span></div></div>
-    <div class="status" id="status" role="status"><span id="statusText"></span></div>
-  </div>
-
-  <aside class="rail">
-    <section class="panel controls">
-      <div class="row play-only">
-        <button class="btn grow" id="undoBtn">무르기</button>
-        <button class="btn grow" id="newBtn">새 게임</button>
-      </div>
-      <div class="row setup-only" id="levelRow"><span class="lbl">난이도</span>
-        <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
-        <small id="levelStat" style="flex-basis:100%;opacity:.8"></small></div>
-      <div class="row setup-only" id="seatRow"><span class="lbl">순서</span>
-        <div class="seg" id="seatSeg"><button data-v="0">먼저 두기</button><button data-v="1">나중 두기</button></div></div>
-      <p class="tw-note setup-only" id="setupNote"></p>
-      <button class="btn primary big setup-only" id="startBtn">시작</button>
-    </section>
-    <div id="onlineSlot"></div>
-    <section class="panel moves" aria-label="수 기록">
-      <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
-      <ol class="moves-list" id="moveList"></ol>
-    </section>
-    <section class="panel records" aria-label="이 게임의 기록">
-      <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
-      <div id="recList"></div>
-    </section>
-    <details class="panel help" id="help"><summary>도움말</summary>
-      <template id="helpExtra">
-        <p class="tw-key"><span>● 파랑 일꾼</span><span>◆ 주황 일꾼</span><span>점선 칸: 갈 수 있는 칸</span><span>점 테두리: 블록을 올릴 수 있는 칸</span></p>
-      </template>
-    </details>
-  </aside>
-</div>
-
+<body class="setup tower" style="--vt-icon: icon-tower; --vt-title: title-tower">
+<script src="../odds.js"></script>
+<script src="../stage.js"></script>
+<script>Stage.page({ title: '산토리니', label: '산토리니 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q1azS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q1azw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q1azb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q1azS)"/><rect x="12" y="41" width="40" height="10" rx="3" fill="url(#q1azw)"/><rect x="18" y="29" width="28" height="10" rx="3" fill="url(#q1azw)"/><g class="a1"><path d="M22.5 27a9.5 11.5 0 0 1 19 0z" fill="url(#q1azb)" stroke="url(#q1azb)" stroke-width="1.5" stroke-linejoin="round"/></g></svg>' });
+document.querySelector('.rail').insertAdjacentHTML('beforeend', '<details class="panel help" id="help"><summary>도움말</summary></details>');</script>
 <script type="text/plain" id="tw-engine">
 /* BEGIN ENGINE */
 // Tower Climb rules and AI. Pure JS, no DOM: run by the page, by the AI worker and by tools/test-tower.mjs.
@@ -393,310 +302,14 @@ const TOWER = (() => {
 })();
 /* END ENGINE */
 </script>
-
 <script src="../help.js"></script>
+<script src="../stage-scene.js"></script>
+<script src="../tower-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
 <script>
-// ---------- page ----------
-const ENG_SRC = document.getElementById('tw-engine').textContent;
-const TOWER = new Function(ENG_SRC + '\nreturn TOWER;')();
-const $ = id => document.getElementById(id);
-const store = { get(k, d) { try { return localStorage.getItem('tower-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('tower-' + k, v); } catch {} } };
-const LEVEL_OPT = { easy: { kind: 'easy' }, normal: { kind: 'ab', depth: 3 }, hard: { kind: 'id', time: 1000, maxDepth: 12 } };
-const COL = ['파랑', '주황'];
-const CELL = c => 'ABCDE'[c % 5] + ((c / 5 | 0) + 1);
-const LV = ['바닥', '1층', '2층', '3층'];
-
-let mode = store.get('mode', 'ai') === 'local' ? 'local' : 'ai';
-let level = store.get('level', 'normal'); if (!LEVEL_OPT[level]) level = 'normal';
-let seat = store.get('seat', '0') === '1' ? 1 : 0;   // 0: I move first (blue), 1: I move second (orange); AI mode only
-let st = TOWER.newState();
-let hist = [], moves = [], last = null, pend = null, sel = -1, pDest = -1, pBuild = -1, human = 0;
-let started = false, over = false, aiBusy = false, reqId = 0, aiPending = null, aiTimer = 0, worker = null, gameStart = 0;
-let prevL = null, prevW = null, cellEls = null;
-let remote = false, syncing = false;   // online: a move or a sync from the other side is applied (never sent back, no record)
-
-const isHuman = p => mode === 'local' || p === human;
-const aiTurn = () => mode === 'ai' && started && !over && !isHuman(st.turn);
-const ownWorkerAt = c => { for (let wi = 2 * st.turn; wi < 2 * st.turn + 2; wi++) if (st.w[wi] === c) return wi; return -1; };
-const canUndo = () => mode !== 'online' && started && !over && !aiBusy && isHuman(st.turn) &&
-  (st.phase === 'place' ? hist.some(h => isHuman(h.turn)) : (pend !== null || sel >= 0));
-
-// ---------- AI worker: the engine source runs in a Blob worker so the page never blocks ----------
-function makeWorker() {
-  try {
-    const src = ENG_SRC + '\nonmessage = e => { const r = TOWER.search(e.data.st, e.data.opt); r.id = e.data.id; postMessage(r); };';
-    const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-    w.onmessage = e => {
-      if (!aiPending || e.data.id !== aiPending.id) return;
-      const p = aiPending; aiPending = null; clearTimeout(aiTimer); p.finish(e.data);
-    };
-    w.onerror = () => { worker = null; };
-    return w;
-  } catch { return null; }
-}
-worker = makeWorker();
-
-function cancelAi() { reqId++; aiBusy = false; aiPending = null; clearTimeout(aiTimer); }
-function requestAi() {
-  if (!aiTurn() || aiBusy) return;
-  const id = ++reqId, opt = LEVEL_OPT[level], t0 = Date.now(), snap = st;
-  aiBusy = true; render();
-  const finish = r => {
-    const wait = Math.max(0, 420 - (Date.now() - t0));
-    setTimeout(() => { if (id !== reqId) return; aiBusy = false; applyAi(r); }, wait);
-  };
-  if (snap.phase === 'place') { finish({ c: TOWER.placeAI(snap, { kind: opt.kind === 'easy' ? 'easy' : opt.kind === 'ab' ? 'normal' : 'hard' }) }); return; }
-  if (worker) {
-    aiPending = { id, finish };
-    worker.postMessage({ id, st: { h: snap.h, d: snap.d, w: snap.w, turn: snap.turn }, opt });
-    aiTimer = setTimeout(() => {
-      if (!aiPending || aiPending.id !== id) return;
-      aiPending = null;
-      try { worker.terminate(); } catch {}
-      worker = makeWorker();
-      finish(TOWER.search(snap, { kind: 'ab', depth: 2 }));
-    }, (opt.time || 400) + 4000);
-  } else setTimeout(() => finish(TOWER.search(snap, opt)), 20);
-}
-function applyAi(r) {
-  if (!started || over || !aiTurn()) return;
-  if (r.c !== undefined) { if (!placeCell(r.c)) placeCell(TOWER.places(st)[0]); return; }
-  const legal = TOWER.turns(st);
-  const mv = r.mv && legal.find(m => m.wi === r.mv.wi && m.to === r.mv.to && m.build === r.mv.build) || legal[0];
-  if (mv) commitTurn(mv);
-}
-
-// ---------- flow ----------
-function newGame() {
-  cancelAi();
-  if (mode !== 'online') human = mode === 'ai' ? seat : 0;   // online: enter() sets my side
-  st = TOWER.newState(); hist = []; moves = []; last = null; pend = null; sel = -1; pDest = pBuild = -1;
-  if (mode === 'local' && window.Fx?.firstPick()) st.turn = 1;
-  over = false; started = true; gameStart = Date.now(); prevL = null; prevW = null;
-  document.body.classList.remove('setup');
-  afterChange(true);
-}
-function toSetup() {
-  cancelAi(); started = false; over = false; st = TOWER.newState(); hist = []; moves = []; last = null;
-  pend = null; sel = -1; pDest = pBuild = -1; prevL = null; prevW = null;
-  Setup.enter(render);
-}
-function startNew() { Setup.leave(newGame); }
-function inPlay() { return started && !over && moves.length > 0; }
-function askFirst(then) {
-  if (!inPlay()) return then();
-  if (window.Fx?.ask) window.Fx.ask({ title: '이 판을 그만둘까요?', body: '끝나지 않은 판은 기록되지 않아요.', cancel: '계속 두기', ok: '그만두기', confirm: then });
-  else if (confirm('이 판을 그만둘까요?')) then();
-}
-
-function placeCell(c) {
-  const who = st.turn, n = TOWER.place(st, c);
-  if (!n) return false;
-  hist.push(st);
-  const wire = { p: c };
-  moves.push({ t: `${COL[who]} · ${CELL(c)} 배치`, rec: 'P' + c, wire });
-  st = n; pend = null; sel = -1; pDest = pBuild = -1;
-  sentOnline(wire);
-  afterChange(false);
-  return true;
-}
-function commitTurn(mv) {
-  const who = st.turn;
-  const wire = { w: mv.wi, t: mv.to, b: mv.build };
-  moves.push({ t: `${COL[who]} · ${CELL(mv.from)}→${CELL(mv.to)}` + (mv.win ? ' · 승리' : ` · ${CELL(mv.build)} 올림`), rec: `${mv.wi}:${mv.from}>${mv.to}>${mv.build}`, wire });
-  last = { from: mv.from, to: mv.to, build: mv.build };
-  st = TOWER.settle(TOWER.apply(st, mv));
-  pend = null; sel = -1; pDest = pBuild = -1;
-  sentOnline(wire);
-  afterChange(false);
-}
-function doMove(wi, to) {
-  const from = st.w[wi];
-  pend = { wi, from, to, after: TOWER.moveOnly(st, wi, to) };
-  sel = -1; pDest = -1; pBuild = -1;
-  if (st.h[to] === 3 && st.h[from] === 2) { commitTurn({ wi, from, to, build: -1, win: true }); return; }
-  render();
-}
-function tap(c) {
-  if (!started || over || aiBusy || !isHuman(st.turn) || (mode === 'online' && !window.Online?.connected)) return;
-  if (st.phase === 'place') {
-    if (st.w.indexOf(c) >= 0) return toast('이미 일꾼이 있는 칸이에요');
-    placeCell(c);
-    return;
-  }
-  if (pend) {
-    const opts = TOWER.builds(pend.after, pend.wi, pend.to);
-    if (!opts.includes(c)) return toast('그 칸에는 블록을 올릴 수 없어요');
-    if (opts.length === 1 || pBuild === c) return commitTurn({ wi: pend.wi, from: pend.from, to: pend.to, build: c, win: false });
-    pBuild = c; render(); return;
-  }
-  const own = ownWorkerAt(c);
-  if (own >= 0) {
-    if (!TOWER.dests(st, own).length) return toast('이 일꾼은 움직일 수 없어요');
-    sel = sel === own ? -1 : own; pDest = -1; render(); return;
-  }
-  if (sel >= 0) {
-    const ds = TOWER.dests(st, sel);
-    if (!ds.some(d => d.to === c)) return toast('그 칸으로는 갈 수 없어요');
-    if (ds.length === 1 || pDest === c) return doMove(sel, c);
-    pDest = c; render(); return;
-  }
-  toast('먼저 움직일 일꾼을 누르세요');
-}
-function undo() {
-  if (!canUndo()) return;
-  if (st.phase === 'place') {
-    let k = hist.length - 1;
-    while (k >= 0 && !isHuman(hist[k].turn)) k--;
-    if (k < 0) return;
-    st = hist[k]; hist.length = k; moves.length = k;
-  }
-  pend = null; sel = -1; pDest = pBuild = -1;
-  render();
-}
-
-// the one place after every change of state: result, AI turn, redraw
-function afterChange(fresh) {
-  if (st.over) over = true;
-  render();
-  if (over) { if (!syncing) endGame(); return; }   // a sync replays a finished game without saving it again
-  if (aiTurn()) setTimeout(requestAi, fresh ? 350 : 60);
-}
-function endGame() {
-  const w = st.winner, local = mode === 'local';
-  const result = local ? (w === 0 ? 'p1' : 'p2') : (w === human ? 'win' : 'loss');
-  const rec = Records.save({
-    game: 'tower', mode, level: mode === 'ai' ? level : null, you: local ? null : human,
-    result, reason: st.reason, moveCount: moves.length, moves: moves.map(m => m.rec),
-    durationSec: Math.round((Date.now() - gameStart) / 1000),
-  });
-  if (mode === 'ai') { Stats.record('tower', level, result === 'win' ? 'win' : 'loss'); $('levelStat').textContent = Stats.levelLine('tower', level); }
-  if (rec) renderRecords();
-  render();
-}
-function toast(t) {
-  const el = $('toast');
-  el.textContent = t; el.hidden = false;
-  clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 1400);
-}
-
-// ---------- drawing ----------
-function renderBoard() {
-  if (!cellEls) {
-    cellEls = [];
-    const b = $('twBoard');
-    for (let c = 0; c < 25; c++) {
-      const e = document.createElement('button');
-      e.type = 'button'; e.className = 'tw-cell'; e.dataset.c = c;
-      e.innerHTML = '<span class="tw-t"></span><b class="tw-num"></b><i class="tw-w"><b></b></i>';
-      b.append(e); cellEls.push(e);
-    }
-    b.onclick = ev => { const t = ev.target.closest && ev.target.closest('.tw-cell'); if (t) tap(+t.dataset.c); };
-  }
-  const view = pend ? pend.after : st;
-  const playing = started && !over && st.phase === 'play' && isHuman(st.turn);
-  const dsTo = sel >= 0 && !pend && playing ? new Set(TOWER.dests(st, sel).map(d => d.to)) : null;
-  const bsTo = pend && playing ? new Set(TOWER.builds(pend.after, pend.wi, pend.to)) : null;
-  const movable = new Set();
-  if (playing && !pend && sel < 0) for (let wi = 2 * st.turn; wi < 2 * st.turn + 2; wi++) if (st.w[wi] >= 0 && TOWER.dests(st, wi).length) movable.add(st.w[wi]);
-  const wpos = Array.from(view.w);
-  const nowL = Array.from({ length: 25 }, (_, c) => (view.d[c] ? 'd' : String(view.h[c])));
-  for (let c = 0; c < 25; c++) {
-    const e = cellEls[c], tw = e.firstChild, num = tw.nextSibling, wk = num.nextSibling;
-    const lv = nowL[c];
-    if (tw.dataset.l !== lv) {
-      tw.dataset.l = lv;
-      if (prevL) { tw.classList.remove('up'); void tw.offsetWidth; tw.classList.add('up'); }
-    }
-    num.textContent = lv === 'd' ? '돔' : lv === '0' ? '' : lv;
-    const wi = wpos.indexOf(c);
-    if (wi >= 0) {
-      wk.hidden = false;
-      const moved = prevW && prevW[wi] !== c;
-      wk.className = 'tw-w p' + (wi >> 1) + (movable.has(c) ? ' can' : '') + (moved ? ' in' : '');
-      wk.firstChild.textContent = String((wi & 1) + 1);
-    } else wk.hidden = true;
-    const cls = ['tw-cell'];
-    if (view.d[c]) cls.push('dome');
-    if (last && (c === last.from || c === last.to || (last.build >= 0 && c === last.build))) cls.push('last');
-    if (over && st.reason === 'win' && last && c === last.to) cls.push('win');
-    if (sel >= 0 && !pend && st.w[sel] === c) cls.push('sel');
-    if (pend && c === pend.to) cls.push('sel');
-    if (dsTo && dsTo.has(c)) cls.push('dest');
-    if (dsTo && c === pDest) cls.push('prev');
-    if (bsTo && bsTo.has(c)) cls.push('bld');
-    if (bsTo && c === pBuild) cls.push('prev');
-    e.className = cls.join(' ');
-    const label = [CELL(c), view.d[c] ? '돔' : LV[view.h[c]]];
-    if (wi >= 0) label.push(`${COL[wi >> 1]} 일꾼`);
-    if (bsTo && bsTo.has(c)) label.push('올릴 칸');
-    else if (dsTo && dsTo.has(c)) label.push('이동할 칸');
-    e.setAttribute('aria-label', label.join(' · '));
-  }
-  prevL = nowL; prevW = wpos;
-}
-function renderSeats() {
-  for (const p of [1, 0]) {
-    const el = $(p === 1 ? 'seatTop' : 'seatBot');
-    const on = started && !over && st.turn === p;
-    el.classList.toggle('on', on);
-    $(p === 1 ? 'nameTop' : 'nameBot').textContent = mode === 'ai' ? (isHuman(p) ? '나' : 'AI') + ' · ' + COL[p]
-      : mode === 'online' ? (p === human ? '나' : '상대') + ' · ' + COL[p] : COL[p];
-    let state = '';
-    if (started && over) state = st.winner === p ? '승리' : '패배';
-    else if (on) state = '차례';
-    $(p === 1 ? 'stateTop' : 'stateBot').textContent = state;
-  }
-}
-function captionText() {
-  if (!started) return '';
-  if (over) return st.reason === 'win' ? `${COL[st.winner]} 승리! 3층에 먼저 올랐어요` : `${COL[1 - st.winner]} 움직일 수 없어 ${COL[st.winner]} 승리`;
-  if (mode === 'online' && !window.Online?.connected) return window.Online?.status || '';
-  if (aiTurn()) return 'AI가 생각 중이에요…';
-  if (mode === 'online' && !isHuman(st.turn)) return '상대 차례';
-  const who = mode === 'local' ? COL[st.turn] + ' · ' : '';
-  if (st.phase === 'place') return `${who}일꾼 ${(st.placed & 1) + 1}/2 놓을 빈 칸을 누르세요`;
-  if (pend) {
-    const n = TOWER.builds(pend.after, pend.wi, pend.to).length;
-    return who + (n === 1 || pBuild < 0 ? '3단계 · 블록을 올릴 칸을 누르세요' : '3단계 · 한 번 더 누르면 턴 확정');
-  }
-  if (sel >= 0) {
-    const n = TOWER.dests(st, sel).length;
-    return who + (n === 1 || pDest < 0 ? '2단계 · 갈 칸을 누르세요' : '2단계 · 한 번 더 누르면 이동 확정');
-  }
-  return who + '1단계 · 움직일 일꾼을 누르세요';
-}
-function render() {
-  renderBoard();
-  renderSeats();
-  $('statusText').textContent = captionText();
-  $('undoBtn').disabled = !canUndo();
-  $('moveCount').textContent = moves.length ? `${moves.length}수` : '';
-  MoveList.render($('moveList'), moves, m => ({ t: m.t }), moves.length, null);
-}
-function renderRecords() {
-  const recs = Records.list('tower');
-  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
-  RecordList.render($('recList'), recs, {
-    onDelete: r => { Records.remove('tower', r.id); renderRecords(); },
-    empty: '이 게임의 기록이 아직 없어요. 한 판을 끝내면 여기 쌓여요.',
-  });
-}
-function syncControls() {
-  $('tabAi').setAttribute('aria-selected', mode === 'ai');
-  $('tabLocal').setAttribute('aria-selected', mode === 'local');
-  for (const b of $('levelSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === level));
-  for (const b of $('seatSeg').children) b.setAttribute('aria-pressed', String(b.dataset.v === String(seat)));
-  $('seatRow').hidden = mode !== 'ai';
-  $('levelRow').hidden = mode !== 'ai';
-  $('levelStat').textContent = mode === 'ai' ? Stats.levelLine('tower', level) : '';
-  $('setupNote').textContent = mode === 'ai' ? '나 1명과 AI 1명이 번갈아 둬요. 먼저 두기는 파랑 쪽이 먼저 일꾼을 놓고 먼저 움직여요.' : mode === 'local' ? '한 기기에서 두 사람이 번갈아 둬요.' : '';
-  $('startBtn').hidden = mode === 'online';   // online: the lobby below is the setup
-}
-// online: a move of mine is handed to the shared helper (it is kept in the move list and sent)
-function sentOnline(wire) { if (mode === 'online' && !remote) window.Online?.sent(wire); }
-
-// ---------- online (2 players, perfect information: no hidden state, so nothing to seed) ----------
+const ENG = '() => {' + document.getElementById('tw-engine').textContent + ';return TOWER;}', TOWER = new Function('return (' + ENG + ')()')();
+// ---------- online: a move as it travels is {p: cell} or {w: worker, t: to, b: build} (b = -1 for the step that wins) ----------
 // BEGIN ONLINE SIDES
 // Wire moves (JSON): placement {p: cell}; turn {w: worker, t: to, b: build} (b = -1 for the winning step up).
 // wireMove: the engine move that wire move m is in state s, or null if it is illegal there (the side to move only).
@@ -719,40 +332,111 @@ function onlineSides(list) {
   return out;
 }
 // END ONLINE SIDES
-// a wire move from the other side (or from a sync): applied like a local move, never sent back; false if illegal here
-function playWire(m) {
-  if (!started || over) return false;
-  const mv = wireMove(st, m);
-  if (!mv) return false;
-  remote = true;
-  try { if (mv.p !== undefined) placeCell(mv.p); else commitTurn(mv); } finally { remote = false; }
-  return true;
-}
 
-// ---------- controls ----------
-$('tabAi').onclick = () => setMode('ai');
-$('tabLocal').onclick = () => setMode('local');
-function setMode(m) {
-  if (m === mode) return;
-  if (mode === 'online' && window.Online?.active) return toast('방을 나간 뒤에 바꿀 수 있어요');
-  askFirst(() => { mode = m; store.set('mode', m); syncControls(); toSetup(); });
+// a position: {t: the engine's state, turn, over, reason}. A move is a string, as the records keep it: 'P12' puts a worker on cell 12,
+// '0:12>7>8' takes worker 0 from 12 to 7 and builds on 8 (-1: it stands on the third storey and has won)
+const { X, Y, headOf } = TowerScene, wrap = t => ({ t, turn: t.turn, over: t.over ? t.winner : null, reason: t.reason }), cellName = c => 'ABCDE'[c % 5] + (5 - Math.floor(c/5)), code = m => m.p !== undefined ? 'P' + m.p : `${m.wi}:${m.from}>${m.to}>${m.build}`;
+function parse(m) { const a = typeof m === 'string' && (/^P(\d+)$/.exec(m) || /^([0-3]):(\d+)>(\d+)>(-?\d+)$/.exec(m)); return !a ? null : a.length === 2 ? { p: +a[1] } : { wi: +a[1], from: +a[2], to: +a[3], build: +a[4] }; }
+function next(s, m) {
+  const a = parse(m); if (!a || s.over !== null) return null; if (a.p !== undefined) { const n = TOWER.place(s.t, a.p); return n && wrap(n); }
+  const mv = TOWER.turns(s.t).find(x => x.wi === a.wi && x.from === a.from && x.to === a.to && x.build === a.build); return mv ? wrap(TOWER.settle(TOWER.apply(s.t, mv))) : null;
 }
-$('levelSeg').onclick = e => { const v = e.target.dataset?.v; if (!v) return; level = v; store.set('level', v); syncControls(); };
-$('seatSeg').onclick = e => { const v = e.target.dataset?.v; if (v === undefined) return; seat = v === '1' ? 1 : 0; store.set('seat', String(seat)); syncControls(); };
-$('startBtn').onclick = () => startNew();
-$('undoBtn').onclick = () => undo();
-$('newBtn').onclick = () => mode === 'online' && started ? Online.requestRematch() : askFirst(() => toSetup());
-addEventListener('keydown', e => {
-  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
-  if (e.key === 'Escape') { e.preventDefault(); undo(); }
+const all = s => s.t.phase === 'place' ? TOWER.places(s.t).map(p => 'P' + p) : TOWER.turns(s.t).map(code), built = t => t.h.reduce((a, b) => a + b, 0) + t.d.reduce((a, b) => a + b, 0), tall = (t, c) => c < 0 ? 0 : t.h[c] + t.d[c];
+const LEVELS = { easy: { kind: 'easy' }, normal: { kind: 'ab', depth: 3 }, hard: { kind: 'id', time: 1000, maxDepth: 12 } };
+const ai = Stage.worker(ENG), eye = Stage.worker(ENG);
+
+Stage.mount({
+  id: 'tower', title: '산토리니', second: '주황', colors: [0, 1], store: 'tower-', turns: false, steps: true, long: true, calm: 900, settle: 1900, pace: 1500, knock: 'block',
+  foes: {
+    easy: { power: 1, color: '#7fb48a', sign: '<path d="M7 18h10"/>', good: '바로 이기는 수와 바로 지는 수는 알아봐요', bad: '그 밖에는 아무 데나 둬요. 처음 상대로 좋아요' },
+    normal: { power: 3, color: '#5b9bff', sign: '<path d="M7 18h10M8.500 13h7"/>', good: '세 수 앞까지 보고 높은 곳을 차지해요', bad: '두 갈래로 오를 길을 만들면 막지 못해요' },
+    hard: { power: 4, color: '#a78bfa', sign: '<path d="M7 18h10M8.500 13h7M9 8.500a3 3 0 0 1 6 0"/>', good: '1초 동안 깊이 읽고 오를 길을 미리 돔으로 막아요', bad: '일꾼이 가운데에서 밀려나면 약해져요' },
+  },
+
+  start: () => wrap(TOWER.newState()), next, key: s => s.turn + '' + s.t.placed + s.t.h.join('') + s.t.d.join('') + s.t.w.join(),
+  any(s, chance) { const l = all(s); return l[chance ? Math.floor(Math.random()*l.length) : 0]; },
+  text(m) { const a = parse(m); return a.p !== undefined ? cellName(a.p) : `${cellName(a.from)}-${cellName(a.to)}` + (a.build < 0 ? '#' : `+${cellName(a.build)}`); },
+  tally(s, seat) { const n = Math.max(0, ...[0, 1].map(i => s.t.w[2*seat + i]).map(c => c < 0 ? 0 : s.t.h[c])); return { n, of: 3, text: n + '층', title: `가장 높은 일꾼 ${n}층` }; },
+  why: s => s.reason === 'stuck' ? '두 일꾼이 모두 막혔어요' : '3층에 먼저 올랐어요', score: () => '',
+
+  ask(s, level) {
+    const o = LEVELS[level]; if (s.t.phase === 'place') return Promise.resolve('P' + TOWER.placeAI(s.t, { kind: level }));
+    return ai.ask((o.time || 600) + 4000, 'search', s.t, o).then(r => { const m = (r && r.mv) || TOWER.search(s.t, { kind: 'ab', depth: 2 }).mv; return m && code(m); });
+  },
+  stop() { },
+  // points worth one log-odd: from 90 games of the engine against itself; a threat counts hundreds, so it is cut off
+  async judge(s, k) {
+    if (s.t.phase === 'place') return { x: 0, best: null }; const r = await eye.ask(5000, 'search', s.t, { kind: 'id', time: k > 1 ? 320 : 80, maxDepth: 10 }); if (!r || !r.mv) return null;
+    const sure = Math.abs(r.score) >= TOWER.WIN/2, side = s.turn ? -1 : 1; return { x: side*(sure ? Math.sign(r.score)*6 : Math.max(-120, Math.min(120, r.score))/(built(s.t) < 20 ? 100 : 55)), best: code(r.mv), sure };
+  },
+
+  scene(s, prev, m, ui) {
+    const t = s.t, a = m == null ? null : parse(m), c = [0, 0, 1, 1].map(ui.color), w = Array.from(t.w); let last = !a ? null : a.p !== undefined ? { from: -1, to: a.p, build: -1 } : { from: a.from, to: a.to, build: a.build }, sel = -1, dots = [], shot = false; if (last) last.c = ui.color(prev.turn);
+    if (ui.better) { const b = parse(ui.better); if (b.p === undefined) { last = { from: b.from, to: b.to, build: b.build, c: ui.color(s.turn) }; sel = b.wi; dots = b.build < 0 ? [b.to] : [b.build]; shot = b.build >= 0; } }
+    else if (t.phase === 'place') { if (ui.can) dots = []; }
+    else if (ui.to >= 0) { w[ui.sel] = ui.to; sel = ui.sel; last = null; shot = true; dots = TOWER.builds(TOWER.moveOnly(t, ui.sel, ui.to), ui.sel, ui.to); }
+    else if (ui.sel >= 0) { sel = ui.sel; dots = TOWER.dests(t, sel).map(d => d.to); }
+    return { h: Array.from(t.h), d: Array.from(t.d), w, c, last, sel, dots, shot, hot: ui.hot ?? -1 };
+  },
+  flat(g) {
+    let o = '<rect class="bed" x="6" y="6" width="512" height="512" rx="16"/>'; const R = (k, r, cls, q = 6) => `<rect class="${cls}" x="${X(k) + 262 - r}" y="${Y(k) + 262 - r}" width="${2*r}" height="${2*r}" rx="${q}"/>`, C = (k, r, cls) => `<circle class="${cls}" cx="${X(k) + 262}" cy="${Y(k) + 262}" r="${r}"/>`;
+    for (let k = 0; k < 25; k++) { const L = g.last, on = L && (k === L.to || k === L.from || k === L.build); o += R(k, 47, on ? `was c${L.c}` : 'cell' + (k % 2 ? ' odd' : ''), 9); for (let l = 0; l < g.h[k]; l++) o += R(k, [40, 32, 24][l], 'lv' + (l + 1)); if (g.d[k]) o += C(k, 20, 'dome'); }
+    for (const k of g.dots) if (k !== g.hot) o += g.shot ? R(k, 15, `up c${g.turn}`, 4) : C(k, 9, `can c${g.turn}`);
+    g.w.forEach((k, i) => { if (k >= 0) o += C(k, 19, `pc c${g.c[i]}${g.win >= 0 && g.win !== null && g.c[i] !== g.win ? ' dim' : ''}`) + (i === g.sel ? C(k, 23.5, 'pick') : ''); }); if (g.hot >= 0) o += g.shot ? R(g.hot, 20, `rock c${g.turn}`) : C(g.hot, 19, `pc ghost c${g.turn}`); return o;
+  },
+  say(m, s) {
+    const a = parse(m), P = (c, z = 0) => StageScene.on ? StageScene.spot(X(c), Y(c), headOf(tall(s.t, c)) + z) : [X(c), Y(c)]; if (a.p !== undefined) return { at: [[...P(a.p), 60]] };
+    const u = P(a.from, 14), v = P(a.to, 14); if (a.build < 0) return { at: [[...v, 60]], ways: [[...u, ...v]] }; const b = P(a.build); return { at: [[...v, 60]], ways: [[...u, ...v], [...v, ...b, 1]] };
+  },
+  picture(s, home, S) {      // the island seen from a corner
+    const t = s.t, A = S*.092, B = S*.050, Z = S*.0026, f = v => v.toFixed(1), at = (x, y, z) => `${f(S/2 + (x - y)*A)} ${f(S*.56 + (x + y)*B - z*Z)}`, HALF = [.40, .325, .25], FOOT = [0, 27, 51], HEAD = [27, 51, 73]; let ln = '', o = '', lit = [S/2, S/2];
+    for (let i = 1; i < 5; i++) ln += `M${at(i - 2.5, -2.5, 0)}L${at(i - 2.5, 2.5, 0)}M${at(-2.5, i - 2.5, 0)}L${at(2.5, i - 2.5, 0)}`;
+    for (const c of [...Array(25).keys()].sort((p, q) => p % 5 + Math.floor(p/5) - q % 5 - Math.floor(q/5))) {
+      const x = c % 5 - 2, y = Math.floor(c/5) - 2, n = t.h[c]; let tp = '', lf = '', rt = '';
+      for (let l = 0; l < n; l++) { const r = HALF[l], a = FOOT[l], b = HEAD[l]; tp += `M${at(x - r, y - r, b)}L${at(x + r, y - r, b)}L${at(x + r, y + r, b)}L${at(x - r, y + r, b)}z`; lf += `M${at(x - r, y + r, b)}L${at(x + r, y + r, b)}L${at(x + r, y + r, a)}L${at(x - r, y + r, a)}z`; rt += `M${at(x + r, y - r, b)}L${at(x + r, y + r, b)}L${at(x + r, y + r, a)}L${at(x + r, y - r, a)}z`; }
+      if (n) o += `<path class="tp" d="${tp}"/><path class="lf" d="${lf}"/><path class="rt" d="${rt}"/>`; const [px, py] = at(x, y, headOf(n)).split(' ').map(Number);
+      if (t.d[c]) o += `<path class="dome" d="M${f(px - A*.24*1.35)} ${f(py)}a${f(A*.324)} ${f(A*.42)} 0 0 1 ${f(A*.648)} 0a${f(A*.324)} ${f(A*.17)} 0 0 1 -${f(A*.648)} 0z"/>`;
+      const i = Array.from(t.w).indexOf(c); if (i >= 0) { o += `<circle class="pc c${(i >> 1) === home ? 0 : 1}" cx="${f(px)}" cy="${f(py - A*.34)}" r="${f(A*.33)}"/>`; if (t.over && (i >> 1) === t.winner) lit = [px, py]; }
+    }
+    return { under: `<path class="isle" d="M${at(-2.6, -2.6, 0)}L${at(2.6, -2.6, 0)}L${at(2.6, 2.6, 0)}L${at(-2.6, 2.6, 0)}z"/><path class="ln" d="${ln}"/>`, over: `<g class="pcs">${o}</g>`, at: () => lit };
+  },
+  art: TowerScene, demo: ["P16","P18","P13","P12","0:16>11>5","2:13>7>1","0:11>16>10","2:7>1>5","0:16>11>5","2:1>7>2","0:11>6>2","2:7>13>9","0:6>10>15","2:13>9>3","0:10>15>10","3:12>16>10","1:18>19>24","3:16>12>6","0:15>11>5","2:9>3>9","0:11>6>10","2:3>2>3","1:19>13>7","2:2>3>9","1:13>14>9","2:3>2>1","0:6>1>6","3:12>8>3","0:1>7>3","2:2>6>12","1:14>18>12","3:8>13>12","1:18>17>12","3:13>14>18","1:17>18>17","3:14>8>2","0:7>1>2","3:8>13>19","1:18>17>18","3:13>14>18","1:17>13>19","3:14>8>14","1:13>17>18","3:8>14>8","1:17>23>19","3:14>13>17","1:23>24>23","3:13>8>14","1:24>23>19","3:8>14>8","1:23>17>13","3:14>8>7","0:1>7>11","2:6>11>15","1:17>16>15","2:11>6>0","1:16>11>16","2:6>1>0","1:11>6>11","3:8>14>13","0:7>13>17","2:1>7>1","0:13>17>-1"], demoFrom: 22,
+
+  // a worker, where it goes, where it builds: each a tap, or a drag from one to the other. The worker tapped again takes the step back
+  hand(api) {
+    let sel = -1, to = -1, hot = -1, from = -1; const under = p => p.cell ?? (Math.abs(p.x) > 250 || Math.abs(p.y) > 250 ? -1 : Math.floor(p.y/100 + 2.5)*5 + Math.floor(p.x/100 + 2.5)), T = () => api.state.t, putting = () => T().phase === 'place';
+    const can = () => putting() ? TOWER.places(T()) : to >= 0 ? TOWER.builds(TOWER.moveOnly(T(), sel, to), sel, to) : sel >= 0 ? TOWER.dests(T(), sel).map(d => d.to) : [], aim = p => { const k = under(p), was = hot; hot = can().includes(k) ? k : -1; return hot !== was; }, mine = k => { const t = T(), i = [2*t.turn, 2*t.turn + 1].find(i => t.w[i] === k); return i ?? -1; };
+    return {
+      down(p) {
+        const k = under(p); from = -1; if (putting()) return aim(p); if (to >= 0) { if (k === to) from = k; else aim(p); return; }
+        const i = k < 0 ? -1 : mine(k); if (i >= 0) { hot = -1; if (sel === i) from = k; else if (!TOWER.dests(T(), i).length) api.bad(); else { sel = i; api.sound('pick'); } return; } aim(p);
+      },
+      move: p => !putting() && sel < 0 ? false : aim(p),
+      up(p) {
+        const k = under(p); if (!putting() && sel < 0) return; aim(p);
+        if (putting()) { if (hot >= 0) { const c = hot; hot = -1; if (!api.play('P' + c)) api.bad(); } else if (k >= 0) api.bad(); return; }
+        const t = T(), at = t.w[sel];
+        if (hot >= 0) {
+          const c = hot; hot = -1; if (to >= 0) { if (!api.play(`${sel}:${at}>${to}>${c}`)) api.bad(); }
+          else if (t.h[c] === 3 && t.h[at] === 2) { if (!api.play(`${sel}:${at}>${c}>-1`)) api.bad(); } else to = c;
+        } else if (k === from && k >= 0) { if (to >= 0) { to = -1; api.sound('back'); } else sel = -1; }
+        else if (k >= 0 && k !== to && k !== at && p.touch) { api.bad(); if (to < 0) sel = -1; }
+        from = -1;
+      },
+      half: () => sel >= 0, leave() { hot = -1; }, clear() { sel = to = hot = -1; }, back() { if (to >= 0) to = -1; else if (sel >= 0) sel = -1; else return false; hot = -1; return true; },
+      hint: n => putting() ? '일꾼을 놓을 칸을 고르세요' : to >= 0 ? '블록을 올릴 칸을 고르세요' : n > 9 ? '' : sel >= 0 ? '갈 칸을 고르세요' : '움직일 일꾼을 고르세요', ui: () => ({ sel, to, hot }),
+    };
+  },
+  sides: list => onlineSides(list), wire: m => { const a = parse(m); return a.p !== undefined ? { p: a.p } : { w: a.wi, t: a.to, b: a.build }; },
+  unwire: m => typeof m === 'string' ? m : m && m.p !== undefined ? 'P' + m.p : m ? `${m.w}:${Stage.now.game.line.at.at(-1).t.w[m.w]}>${m.t}>${m.b}` : '',
 });
 
-// ---------- how to play: step-by-step animated walkthrough on a 5x5 mini board (shared panel: help.js) ----------
-const howto = (() => {
+// ---------- how to play: a walkthrough on a small board (help.js) ----------
+(() => {
   const N = 5, C = 44, G = 8, O = 22, S = C + G;
   const cx = c => O + c*S + C/2, cy = r => O + r*S + C/2;
   // level colours as in the board CSS (1 to 3); '.' empty, 'D' dome
-  const LVL = ['var(--surface-2)', '#d5dce8', '#aeb9cc', '#8c99b2'];
+  const LVL = ['var(--surface-2)', 'light-dark(#d9dee7, #59616f)', 'light-dark(#c3cad6, #7d8695)', 'light-dark(#aab3c2, #a9b1bf)'], DOME = 'light-dark(#2f6f9f, #2f6da0)';
   const E = ['.....', '.....', '.....', '.....', '.....'];
   const D8_32 = [[2,1],[2,2],[2,3],[3,1],[3,3],[4,1],[4,2],[4,3]];   // neighbours of (3,2)
   const B8_23 = [[1,2],[1,3],[1,4],[2,2],[2,4],[3,2],[3,3],[3,4]];   // neighbours of (2,3)
@@ -796,7 +480,7 @@ const howto = (() => {
      g:['.....','.....','.....','222..','..2..'], p:[[4,0],[4,1],[0,0],[0,4]],
      f:[{c:'파랑 일꾼은 둘 다 움직일 칸이 없어요'},
         {c:'움직일 칸이 없으면 그 쪽이 져요', win:1}]},
-    {t:'조작', x:'일꾼 → 갈 칸 → 블록 칸 순서로 눌러요. 갈 곳이나 올릴 곳이 하나뿐이면 한 번만 눌러도 확정돼요. 무르기는 지금 턴만 되돌려요.',
+    {t:'조작', x:'일꾼, 갈 칸, 블록을 올릴 칸 순서로 눌러요. 무르기를 누르면 한 단계씩 되돌아가요.',
      g:E, p:[[3,2],[4,0],[0,1],[0,4]],
      f:[{c:'움직일 일꾼을 누르면 갈 칸이 표시돼요', tap:[3,2]},
         {c:'갈 칸을 누르면 이동이 정해져요', d:D8_32, tap:[2,2]},
@@ -813,20 +497,20 @@ const howto = (() => {
     for(let r=0;r<N;r++) for(let c=0;c<N;c++){
       const v = g[r][c];
       if(v === '.') continue;
-      if(v === 'D'){ el('rect', {x:O+c*S+6, y:O+r*S+6, width:C-12, height:C-12, rx:9, fill:'#3a4152'}); el('circle', {cx:cx(c), cy:cy(r), r:6, fill:'#5a6378'}); continue; }
+      if(v === 'D'){ el('rect', {x:O+c*S+6, y:O+r*S+6, width:C-12, height:C-12, rx:9, fill:LVL[3]}); el('circle', {cx:cx(c), cy:cy(r), r:13, fill:DOME}); continue; }
       el('rect', {x:O+c*S+6, y:O+r*S+6, width:C-12, height:C-12, rx:8, fill:LVL[+v]});
-      el('text', {x:O+c*S+12, y:O+r*S+18, 'font-size':11, 'font-weight':800, fill:'#0f1218'}).textContent = v;
+      el('text', {x:O+c*S+12, y:O+r*S+18, 'font-size':11, 'font-weight':800, fill:'light-dark(#10141b, #f4f6fa)'}).textContent = v;
     }
     for(const [r,c] of fr.b||[]) el('rect', {x:O+c*S+3, y:O+r*S+3, width:C-6, height:C-6, rx:7, fill:'none', stroke:'var(--ink)', 'stroke-width':2, 'stroke-dasharray':'1 3', 'stroke-linecap':'round', opacity:.8});
-    for(const [r,c] of fr.d||[]) el('rect', {x:O+c*S+3, y:O+r*S+3, width:C-6, height:C-6, rx:7, fill:'none', stroke:'#0072b2', 'stroke-width':2.5, 'stroke-dasharray':'5 3'});
+    for(const [r,c] of fr.d||[]) el('rect', {x:O+c*S+3, y:O+r*S+3, width:C-6, height:C-6, rx:7, fill:'none', stroke:'var(--p1)', 'stroke-width':2.5, 'stroke-dasharray':'5 3'});
     // workers: first two blue (circle), last two orange (diamond); a worker glides from its spot in the previous frame
     const from = prev && fr.glide ? prev.p : null, moving = [];
     P.forEach(([r,c], i) => {
       const s0 = from && from[i];
       const gg = el('g', {style:`transform:translate(${cx(s0 ? s0[1] : c)}px,${cy(s0 ? s0[0] : r)}px)`});
       if(s0){ gg.style.transition = 'none'; moving.push([gg, r, c]); }
-      if(i < 2) el('circle', {r:15, fill:'#0072b2', stroke:'#fff', 'stroke-width':2.2}, gg);
-      else el('path', {d:'M0 -17L17 0L0 17L-17 0Z', fill:'#e69f00', stroke:'#fff', 'stroke-width':2.2}, gg);
+      if(i < 2) el('circle', {r:14, fill:'var(--p1)'}, gg);
+      else el('circle', {r:14, fill:'var(--p2)'}, gg);
     });
     if(moving.length){ svg.getBoundingClientRect(); for(const [gg,r,c] of moving){ gg.style.transition = 'transform .45s cubic-bezier(.2,.8,.2,1)'; gg.style.transform = `translate(${cx(c)}px,${cy(r)}px)`; } }
     if(fr.tap){ const [r,c] = fr.tap, x = cx(c), y = cy(r);
@@ -835,44 +519,21 @@ const howto = (() => {
     if(fr.no){ const [r,c] = fr.no, x = cx(c), y = cy(r);
       el('circle', {cx:x, cy:y, r:18, fill:'var(--surface)', stroke:'var(--danger)', 'stroke-width':3});
       el('path', {d:`M${x-7} ${y-7}L${x+7} ${y+7}M${x+7} ${y-7}L${x-7} ${y+7}`, stroke:'var(--danger)', 'stroke-width':3.5, 'stroke-linecap':'round'}); }
-    if(fr.win){ el('text', {x:142, y:270, 'text-anchor':'middle', 'font-size':22, 'font-weight':900, fill:'#009e73'}).textContent = '승리!'; }
+    if(fr.win){ el('text', {x:142, y:270, 'text-anchor':'middle', 'font-size':22, 'font-weight':900, fill:'var(--ink)'}).textContent = '승리!'; }
   }
   return GameHelp.mount({
     details: document.getElementById('help'),
     title: '산토리니 · 게임 방법',
     main: '일꾼을 움직이고 블록을 올려, 먼저 3층에 올라서면 이겨요.',
     controls: [
-      {k:'순서', v:': 일꾼 → 갈 칸 → 블록 칸 순서로 눌러요. 갈 곳이나 올릴 곳이 하나뿐이면 한 번만 눌러도 확정돼요.'},
-      {k:'무르기', v:': 지금 턴만 되돌려요.'},
-      {k:'새 게임', v:': 설정 화면으로 돌아가 다시 시작해요.'},
+      {k:'순서', v:': 일꾼, 갈 칸, 블록을 올릴 칸 순서로 눌러요. 일꾼을 갈 칸까지 끌어도 돼요.'},
+      {k:'무르기', v:': 한 단계씩 되돌려요.'},
     ],
-    extra: document.getElementById('helpExtra'),
     steps,
     view: '0 0 284 284',
     draw: drawFrame,
   });
 })();
-if(howto.firstVisit) howto.details.open = true;
-
-syncControls();
-renderRecords();
-render();
-</script>
-<script src="../online.js"></script>
-<script>
-Online.mount({
-  id: 'tower', colors: [0, 1], colorName: c => COL[c],
-  turn: () => (started && !over ? st.turn : null),
-  sides: list => onlineSides(list),
-  // lobby = the tab was opened and no room is joined yet: the lobby is the setup, the board waits for a connection
-  enter(c, lobby) { mode = 'online'; human = c; syncControls(); if (lobby) toSetup(); else newGame(); },
-  load(ms) { syncing = true; try { newGame(); for (const m of ms) playWire(m); } finally { syncing = false; } },
-  play: m => playWire(m),
-  moves: () => moves.map(m => m.wire),
-  notice: t => toast(t),
-});
-// keep the status line in step with the connection
-setInterval(() => { if (mode === 'online') $('statusText').textContent = captionText(); }, 1000);
 </script>
 <script src="../inapp.js"></script>
 </body>
