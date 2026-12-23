@@ -113,5 +113,5 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     for (let k = 0; k < N; k++) { const d = disc[k]; if (d.s > 0) { data.set([d.y, d.s, d.c, d.a], k*4); data.set([d.glow, d.last], (w + k)*4); } if (land[k] > 0) data.set([land[k], trayC], (2*w + k)*4); }
     data.set([trayX, tray, trayC], N*4); data.set(ends, (N + 1)*4); data.set([beam, beamC], (w + N + 1)*4); return 1;
   }
-  window.FourrowScene = { glsl: { both, view, grid: false }, n: N + 2, rows: 3, apply, step, fill, pace: 1000, lobby: { roll: -.28, zoom: .9 }, U, TRAY, HOLE, at };
+  window.FourrowScene = { glsl: { both, view, grid: false }, n: N + 2, rows: 3, apply, step, fill, pace: 1000, lobby: { roll: 0, tilt: .16, turn: .46, zoom: .84, right: .09 }, end: { roll: 0, tilt: .10, turn: .34 }, U, TRAY, HOLE, at };
 })();

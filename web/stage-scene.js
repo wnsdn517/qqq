@@ -20,6 +20,7 @@
 //               `vec3 shade(vec3 ro, vec3 rd, Hit h)`, `vec3 air(vec3 ro, vec3 rd, float T)`
 //   atlas       optional: () -> a canvas, read in glsl.view through `uniform sampler2D uAtlas`; theme: {dark, light} colours over THEME
 //   fill        writes n * rows * 4 numbers, read in the shader with D(i, row)
+//   lobby, end  optional: {roll, zoom, tilt, turn, right} how the camera stands there. turn: seen from beside, for a board that stands upright
 //   boxes       optional: (data, put): put(i, x, y, r, z0, z1) = the space item i (0..31) stands in. The shader then asks `uint near()` which
 //               items a pixel can meet at all, and takes them one by one with `low(m)`, lowest first
 //   reach       optional: (was, data, add): add(x, y, r, top) = where the picture differs between two fills (a square of the table, up to a height).
@@ -244,12 +245,12 @@ void main(){
   const flip = () => !!(live && live.flip);
   function shot(which) {
     const W = innerWidth, H = innerHeight, r = board.getBoundingClientRect(), wide = W >= 900, S = board.offsetWidth/524;   // offsetWidth: the size without a running css animation
-    if (which === 'play') return { S, H: 1400, tilt: 0, roll: flip() ? Math.PI : 0, x: r.left + r.width/2, y: r.top + r.height/2 };
-    if (which === 'end') return { S: S*(wide ? .88 : .83), H: 1050, tilt: .74, roll: (flip() ? Math.PI : 0) + .16, x: r.left + r.width*(wide ? .47 : .48), y: r.top + r.height*.47 };
+    if (which === 'play') return { S, H: 1400, tilt: 0, turn: 0, roll: flip() ? Math.PI : 0, x: r.left + r.width/2, y: r.top + r.height/2 };
+    if (which === 'end') return { S: S*(wide ? .88 : .83), H: 1050, tilt: art.end?.tilt ?? .74, turn: art.end?.turn || 0, roll: (flip() ? Math.PI : 0) + (art.end?.roll ?? .16), x: r.left + r.width*(wide ? .47 : .48), y: r.top + r.height*.47 };
     // the lobby: the free space beside (desktop) or above (phone) the settings
     const side = document.getElementById('lobbyFree')?.getBoundingClientRect(), fx = side && side.width ? side : { left: 0, top: 0, width: wide ? W - 440 : W, height: wide ? H : H*.42 };
-    const L = wide ? Math.min(fx.width/600, H/640) : Math.min(fx.width/540, fx.height/330);
-    return { S: L*(art.lobby?.zoom || 1), H: 1150, tilt: .93, roll: art.lobby?.roll ?? -.5, x: fx.left + fx.width/2, y: fx.top + fx.height*(wide ? .53 : .56) };
+    const L = wide ? Math.min(fx.width/600, H/640) : Math.min(fx.width/540, fx.height/(art.lobby?.turn ? 520 : 330));      // an upright board is as tall as it is wide
+    return { S: L*(art.lobby?.zoom || 1), H: 1150, tilt: art.lobby?.tilt ?? .93, turn: art.lobby?.turn || 0, roll: art.lobby?.roll ?? -.5, x: fx.left + fx.width*(.5 + (art.lobby?.right || 0)), y: fx.top + fx.height*(wide ? .53 : .56) };
   }
   function place(jump) {
     const to = shot(name);
@@ -353,7 +354,7 @@ void main(){
   // what is not as it was in the last picture: null, or a rectangle of the canvas
   function changed(full, moved) {
     const all = [0, 0, cv.width, cv.height], rings = waves.filter(w => T >= w.t0).map(w => { const z = w.size*(1 - Math.pow(1 - Math.max(0, (T - w.t0)/w.dur), 2.2)); return [w.x, w.y, z + 3.6*(15 + z*.06)]; }), old = ringWas; ringWas = rings;
-    if (full) return all; if (!moved && !rings.length && !old.length) return null; if (!art.reach || cam.tilt > .001) return all;
+    if (full) return all; if (!moved && !rings.length && !old.length) return null; if (!art.reach || cam.tilt > .001 || cam.turn) return all;
     let r = null; const add = (x, y, q, top = 0) => { r = join(r, span(x, y, q, -SLAB, top)); };
     if (moved) art.reach(was, data, add);
     for (const [x, y, q] of [...rings, ...old]) { const a = Math.max(-HALF, x - q), b = Math.min(HALF, x + q), c = Math.max(-HALF, y - q), d = Math.min(HALF, y + q); if (a < b && c < d) r = join(r, span((a + b)/2, (c + d)/2, (b - a)/2, -SLAB, 0, (d - c)/2)); }
@@ -361,14 +362,14 @@ void main(){
   }
   function draw(s, busy) {
     const sway = name === 'lobby' && !still.matches ? Math.sin((last - lobbySince)/9000)*.22 : 0;
-    const roll = cam.roll + sway*Math.min(1, Math.max(0, (last - camT - camDur*.4)/3000 || 1));
-    const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + pointer.sx*.13*face, lt = cam.tilt - pointer.sy*.07*face;   // full in the lobby, gone by the time the camera is overhead
+    const up = art.lobby?.turn ? cam.turn/art.lobby.turn : 0, swing = sway*Math.min(1, Math.max(0, (last - camT - camDur*.4)/3000 || 1)), roll = cam.roll + (up ? 0 : swing);
+    const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + pointer.sx*.13*face, lt = cam.tilt - pointer.sy*.07*(up || face), ly = up ? cam.turn + swing*.6 + pointer.sx*.13*up : 0;   // full in the lobby, gone by the time the camera is overhead
     // the lamp hangs at the upper left of the screen, whichever way the board is turned
     const kx = -.42, ky = -.52, kc = Math.cos(lr), ks = Math.sin(lr), kl = Math.hypot(kx, ky, 1), key = [(kx*kc - ky*ks)/kl, (kx*ks + ky*kc)/kl, 1/kl];
-    // roll, then tilt
+    // roll, turn, then tilt
     const co = Math.cos, si = Math.sin;
     const mul = (a, b) => { const m = []; for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) m[c*3 + r] = a[r]*b[c*3] + a[3 + r]*b[c*3 + 1] + a[6 + r]*b[c*3 + 2]; return m; };
-    const mat = mul([co(lr), si(lr), 0, -si(lr), co(lr), 0, 0, 0, 1], [1, 0, 0, 0, co(lt), -si(lt), 0, si(lt), co(lt)]);
+    const mat = mul(mul([co(lr), si(lr), 0, -si(lr), co(lr), 0, 0, 0, 1], [co(ly), 0, -si(ly), 0, 1, 0, si(ly), 0, co(ly)]), [1, 0, 0, 0, co(lt), -si(lt), 0, si(lt), co(lt)]);
     Object.assign(eye, { m: mat, x: cam.x*s, y: cam.y*s, f: cam.S*cam.H*s, h: cam.H });
     top = art.fill(data, T); let moved = false; for (let i = 0; i < data.length && !moved; i++) moved = data[i] !== was[i];
     const seen = [mat, eye.x, eye.y, eye.f, eye.h, hush, shade, cv.width, cv.height].join(), full = seen !== look, rect = changed(full, moved); look = seen;
