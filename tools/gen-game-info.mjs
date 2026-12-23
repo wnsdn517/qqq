@@ -18,7 +18,6 @@ const EXTRA = {
   clobber: { name: '클로버', desc: '상대 돌을 잡아 상대가 움직일 수 없게 만들면 이겨요.', tags: ['AI', '둘이서'] },
   dodgem: { name: '도지엠', desc: '차를 앞으로 빼내면 이겨요. 움직일 차가 없으면 져요.', tags: ['AI', '둘이서'] },
   domineering: { name: '도미니어링', desc: '세로와 가로로 도미노를 번갈아 놓아요. 둘 곳이 없으면 져요.', tags: ['AI', '둘이서'] },
-  pig: { name: '돼지 주사위', desc: '주사위를 굴려 먼저 100점에 닿으면 이겨요. 1이 나오면 그 차례 점수는 사라져요.', tags: ['AI', '둘이서'] },
   utictac: { name: '얼티밋 틱택토', desc: '작은 판 아홉 개에서 틱택토를 두고, 차지한 판 세 개를 먼저 이으면 이겨요.', tags: ['AI', '둘이서'] },
 };
 for (const [id, g] of Object.entries(EXTRA)) if (!info[id]) info[id] = g;

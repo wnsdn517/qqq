@@ -39,14 +39,14 @@
     reversi: '리버시', gomoku: '오목', loa: '라인스 오브 액션', tablut: '타블룻',
     breakthrough: '브레이크스루', ataxx: '아택스', boxes: '도트 앤 박스', mancala: '만칼라',
     morris: '모리스', checkers: '체커', konane: '코나네', domineering: '도미니어링', clobber: '클로버', fourrow: '커넥트 4', liars: '라이어스 다이스', yacht: '요트 다이스', bluff: '블러프',
-    hearts: '하트', marble: '구슬 뽑기',daifugo: '대부호', onecard: '원카드', oldmaid: '도둑잡기', sevens: '세븐스', blackjack: '블랙잭', holdem: '홀덤', liar: '라이어 게임', yut: '윷놀이', seabattle: '배틀쉽', janggi: '장기', backgammon: '백개먼', shards: '조각 영토', mirrors: '레이저 체스', traits: '큐윅클', blocks: '블로커스', quarto: '퀴아토', rings: '오트리오', bloom: '스컬', letters: '러브 레터', swordcards: '오니타마', davinci: '다빈치 코드', tower: '산토리니', 
+    hearts: '하트', marble: '구슬 뽑기',daifugo: '대부호', onecard: '원카드', blackjack: '블랙잭', holdem: '홀덤', liar: '라이어 게임', yut: '윷놀이', seabattle: '배틀쉽', janggi: '장기', backgammon: '백개먼', shards: '조각 영토', mirrors: '레이저 체스', traits: '큐윅클', blocks: '블로커스', quarto: '퀴아토', rings: '오트리오', bloom: '스컬', letters: '러브 레터', swordcards: '오니타마', davinci: '다빈치 코드', tower: '산토리니', 
   };
   const GAME_COLORS = {
     quoridor: '#f6c453', amazons: '#ff5d7a', hex: '#5b93ff', connect6: '#d9a85b',
     reversi: '#2f9e6b', gomoku: '#d9a85b', loa: '#ff5d7a', tablut: '#5b93ff',
     breakthrough: '#8b9bb4', ataxx: '#c084fc', boxes: '#5b93ff', mancala: '#e9c46a',
     morris: '#c9a06a', checkers: '#d7b98e', konane: '#e07a5f', domineering: '#e11d48', clobber: '#8fa86b', fourrow: '#2bb3a6', liars: '#b08cf0', yacht: '#9b7bd4', bluff: '#c2566b',
-    hearts: '#1f6b52', daifugo: '#d97706', onecard: '#c2410c', oldmaid: '#a3401f', sevens: '#8a6d12', blackjack: '#1d6b4f', holdem: '#4f7fd1', liar: '#2a9d8f', yut: '#a0522d', seabattle: '#4a9fd6', janggi: '#c98f3a', backgammon: '#9a3412', shards: '#6d4fc2', mirrors: '#0f3d4a', traits: '#3b5b2a', blocks: '#2f6fd6', quarto: '#e8a838', rings: '#0f766e', bloom: '#9d174d', letters: '#7c3aed', swordcards: '#b45309', davinci: '#324a6e', tower: '#2563eb', 
+    hearts: '#1f6b52', daifugo: '#d97706', onecard: '#c2410c', blackjack: '#1d6b4f', holdem: '#4f7fd1', liar: '#2a9d8f', yut: '#a0522d', seabattle: '#4a9fd6', janggi: '#c98f3a', backgammon: '#9a3412', shards: '#6d4fc2', mirrors: '#0f3d4a', traits: '#3b5b2a', blocks: '#2f6fd6', quarto: '#e8a838', rings: '#0f766e', bloom: '#9d174d', letters: '#7c3aed', swordcards: '#b45309', davinci: '#324a6e', tower: '#2563eb', 
   };
   const ADJ = ['빠른', '차분한', '용감한', '영리한', '조용한', '반짝이는', '느긋한', '단단한', '수줍은', '날랜', '엉뚱한', '든든한', '푸른', '붉은', '노란', '하얀', '검은', '졸린', '배고픈', '신나는', '당당한', '고요한', '명랑한', '꼼꼼한', '대담한', '새침한', '포근한', '쌩쌩한', '느린', '진지한', '장난꾸러기', '떠도는', '숨은', '웃는', '춤추는', '달리는', '잠든', '깜찍한', '듬직한', '날쌘'];
   const NOUN = ['말', '돌', '벽', '별', '숲', '강', '새', '달', '여우', '고래', '토끼', '호랑이', '다람쥐', '펭귄', '부엉이', '수달', '고양이', '너구리', '사슴', '두루미', '해달', '곰', '늑대', '거북', '나비', '파도', '구름', '바람', '노을', '도토리', '감자', '고구마', '밤하늘', '여행자', '탐험가', '기사', '마법사', '도깨비', '용', '유령'];
