@@ -130,7 +130,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
           }
         } else if (!d.come) {                      // the ones a move would turn lean towards it
           const w = will.has(k) ? 1 : 0; tilt[k] = go(tilt[k], w); if (w && hot >= 0) { const [x, y] = xy(k), [hx, hy] = xy(hot); d.ax = Math.atan2(y - hy, x - hx) + Math.PI/2; }
-          d.a = tilt[k]*.34; d.z = tilt[k]*7;
+          d.a = tilt[k]*.46; d.z = tilt[k]*10;
           if (d.hop) { const v = (t - d.hop.t0)/420; busy = true; if (v >= 1 || S.still) d.hop = null; else if (v > 0) { d.z = Math.sin(Math.PI*v)*low(26, 5); d.a = Math.sin(Math.PI*v)*low(.25, 0); } }
         }
         const win = st.win; d.glow = go(d.glow, win === undefined || win === null ? 1 : win === -1 ? .9 : d.c === win ? 1.75 : .12, S.still ? 1 : 1 - Math.exp(-dt/420));

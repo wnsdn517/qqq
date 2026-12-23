@@ -453,7 +453,8 @@ Stage.mount({
   stop() { },
   async judge(s, k) {
     if (!await wasm) return null; const p = P(s.turn), r = await eye.ask(5000, 'search', Array.from(s.b), p, { time: k > 1 ? 340 : 90, ev: LEVELS.normal.ev }); if (!r || !(r.move > 0)) return null; const only = r.score === undefined, sure = Math.abs(r.score) > 9e5;
-    return { x: only ? 0 : p*(sure ? Math.sign(r.score)*6 : r.score/scale(Object.keys(s.own).length)), best: r.move, sure };
+    if (only) { const t = next(s, r.move); if (!t) return null; if (t.over !== null) return { x: t.over === 2 ? 0 : t.over ? -6 : 6, best: r.move, sure: true }; const q = await this.judge(t, k); return q && { ...q, best: r.move }; }      // a forced move comes without a score: judge what it leads to
+    return { x: p*(sure ? Math.sign(r.score)*6 : r.score/scale(Object.keys(s.own).length)), best: r.move, sure };
   },
 
   scene(s, prev, m, ui) {

@@ -291,9 +291,12 @@ Stage.mount({
   // while the player thinks the hard AI goes on reading their position, so its own search starts warm
   ponder(s, level) { const o = LEVELS[level]; if (o.ponder && ai.wasm) ai.ponder(o.ponder, 60, 'search', Array.from(s.b), P(s.turn), { wtime: 500, wexactTime: 500, wexact: o.pexact, wwld: o.pwld }); },
   stop: () => ai.stop(),
-  async judge(s, k) {
-    if (!await wasm) return null; const p = P(s.turn), r = await eye.ask(6000, 'search', Array.from(s.b), p, LOOK[k]); if (!r || !(r.move > 0)) return null;
-    const sure = r.exact || r.wld, x = sure ? Math.sign(r.score)*(r.exact ? 3 + Math.min(3, Math.abs(r.score)/8) : 4) : r.score/scale(64 - E.count(s.b, 0)); return { x: p*x, best: r.move, sure };
+  async judge(s0, k) {
+    if (!await wasm) return null;
+    let s = s0, only = null; while (s.over === null && legal(s).length === 1) { const q = legal(s)[0]; only ??= q; s = next(s, q); }      // the search gives a forced move no score (0 would read as an even game): judge what it leads to
+    if (s.over !== null) return { x: s.over === 2 ? 0 : s.over ? -5 : 5, best: only, sure: true };
+    const p = P(s.turn), r = await eye.ask(6000, 'search', Array.from(s.b), p, LOOK[k]); if (!r || !(r.move > 0)) return null;
+    const sure = r.exact || r.wld, x = sure ? Math.sign(r.score)*(r.exact ? 3 + Math.min(3, Math.abs(r.score)/8) : 4) : r.score/scale(64 - E.count(s.b, 0)); return { x: p*x, best: only ?? r.move, sure };
   },
 
   scene(s, prev, q, ui) {

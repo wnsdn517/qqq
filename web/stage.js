@@ -18,7 +18,7 @@
 
   function page({ title, label, logo }) {
     const seat = (id, cls) => `<div class="seat-bar ${cls}" id="bar${id}"><span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-      <div class="who"><span class="name"><span id="name${id}"></span><span class="sub" id="sub${id}" hidden></span></span><span class="state" id="state${id}"></span></div>
+      <div class="who"><span class="name"><span id="name${id}"></span><span class="sub" id="sub${id}" hidden></span></span><span class="state" id="state${id}" aria-live="polite"></span></div>
       <button type="button" class="seat-ai" id="ai${id}" hidden title="이쪽을 AI에게 맡기기">AI에게</button><div class="count walls" id="cnt${id}"></div></div>`;
     const key = (k, name, tip, d) => `<button type="button" data-k="${k}"${k === 'play' ? ' class="play"' : ''} aria-label="${name}"${tip ? ` title="${tip}"` : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg></button>`;
     document.currentScript.insertAdjacentHTML('beforebegin', `<div id="lobbyFree" aria-hidden="true"></div>
@@ -228,16 +228,17 @@
       g.line.codes.push(code); g.line.at.push(t); g.times.push(loading ? null : spent ?? Math.max(0, Date.now() - turnAt)); spent = null; turnAt = Date.now(); notice = ''; hand.clear();
       if (loading) return true;
       buzz(g.mode === 'ai' && s.turn !== g.mySeat ? 18 : 8);
-      if (t.over !== null) { StageScene.slow(.5, 850); save(); } else if (t.turn === s.turn) say(`${nameOf(g, 1 - s.turn)} 패스`);
+      if (t.over !== null) { StageScene.slow(.5, 850); save(); }
       else if (t.cry) say(t.cry);      // 장군!
       if (!StageScene.on) sound(G.knock);
       refresh(); think();
       return true;
     }
+    const passedAt = (L, n) => n > 0 && L.at[n].over === null && L.at[n].turn === L.at[n - 1].turn;      // the other side had to pass before this position
     function halt() { tok++; thinking = false; G.stop(); StageScene.hush(0); }
     function think() {
       if (!aiTurn()) { if (live && !view && !over() && !setup() && game.mode === 'ai' && !document.hidden) G.ponder?.(tip(game), game.level); return; }
-      const my = ++tok, s = tip(game), t0 = Date.now(), least = game.line.codes.length ? G.calm : 1500; thinking = true; bars();
+      const my = ++tok, s = tip(game), t0 = Date.now(), L = game.line, least = passedAt(L, L.codes.length) ? 1600 : L.codes.length ? G.calm : 1500; thinking = true; bars();
       setTimeout(() => { if (my === tok && thinking) StageScene.hush(.85); }, least + 200);      // it takes its time: the lamp goes down
       G.ask(s, game.level).then(code => {
         const took = Date.now() - t0;
@@ -343,7 +344,9 @@
     const Tube = tube(still); let tubeKey = null, markSig = '';
     function outlook() {
       const { g, n } = cur(), L = g.line; if (!setup() && (PREF.outlook || view || over())) pump();
-      let i = n; while (i > 0 && shownAt(L, i) === null) i--; const p = PREF.outlook && !setup() ? shownAt(L, i) : null;
+      let i = n; while (i > 0 && shownAt(L, i) === null) i--;
+      if (i < n - 2 && PREF.outlook && !setup() && tubeKey === [g.t0, g.rec?.id, homeOf(g)].join('|')) { if (view) viewer(); return; }      // not judged yet: the bar waits rather than show what the start was worth
+      const p = i < n - 2 ? null : PREF.outlook && !setup() ? shownAt(L, i) : null;
       $('evalPanel').hidden = p === null; $('odds').hidden = !PREF.outlook; $('odds').classList.toggle('wait', p === null); if (p === null) { if (view) viewer(); return; }
       for (const e of [$('evalPanel'), $('odds'), $('winGraph'), $('viewer')]) { e.style.setProperty('--s0', colorOf(g, 0)); e.style.setProperty('--s1', colorOf(g, 1)); }
       const end = L.at[n].over !== null, label = q => { const a = end ? Math.round(100*q) : Math.max(1, Math.min(99, Math.round(100*q))); setLine($('winLab1'), a + '%'); setLine($('winLab2'), 100 - a + '%'); };
@@ -387,13 +390,14 @@
 
     // ---------- what the page shows ----------
     function bars() {
-      const { g } = cur(), s = now(), home = homeOf(g), w = s.over, playing = !view && live && w === null;
+      const { g, n } = cur(), s = now(), rest = passedAt(g.line, n) ? 1 - s.turn : -1, home = homeOf(g), w = s.over, playing = !view && live && w === null;
       for (const [key, c] of [['Top', 1 - home], ['Bot', home]]) {
         const act = w === null && s.turn === c, mine = g.mode === 'local' || c === g.mySeat, busy = playing && act && (mine ? g.mode !== 'online' || onlineOn() : g.mode === 'ai' ? thinking : onlineOn()), bar = $('bar' + key); bar.style.setProperty('--c', colorOf(g, c));
         const cls = `seat-bar ${c === home ? 'you' : 'opp'}${act ? ' active' : ''}${w === c ? ' won' : ''}${w === 1 - c ? ' lost' : ''}${playing && g.mode === 'online' && !mine && !onlineOn() ? ' away' : ''}${busy ? ' thinking' : ''}`; if (bar.className !== cls) bar.className = cls;
         setLine($('name' + key), nameOf(g, c)); const sub = $('sub' + key); sub.hidden = g.mode !== 'ai' || mine; if (!sub.hidden) setLine(sub, LV[g.level] || '');
         const ai = $('ai' + key); ai.hidden = g.mode !== 'local' || !playing || setup(); ai.onclick = () => takeOver(c);
-        const q = G.tally(s, c), cnt = $('cnt' + key), sig = q.n + '/' + (q.of || 0); setLine($('state' + key), w !== null ? '' : q.state || '');
+        const q = G.tally(s, c), cnt = $('cnt' + key), sig = q.n + '/' + (q.of || 0); const st = $('state' + key), again = rest === 1 - c && playing && mine;
+        setLine(st, w !== null ? '' : c === rest ? '패스 · 둘 곳이 없어요' : again ? '한 번 더 두세요' : q.state || ''); st.classList.toggle('told', w === null && (c === rest || again));      // a pass is told where the turn is told, and stays until the next move
         if (cnt.dataset.n !== sig) {
           const was = +(cnt.dataset.n || '').split('/')[0]; cnt.dataset.n = sig; cnt.innerHTML = (q.of ? '<span class="pips">' + Array.from({ length: q.of }, (_, i) => i < q.n ? '<i class="on"></i>' : i === q.n && was === q.n + 1 ? '<i class="spent"></i>' : '<i></i>').join('') + '</span>' : '') + `<b>${q.text ?? q.n}</b>`;
           if (was !== q.n && !still.matches && !setup()) cnt.lastChild.animate([{ transform: `translateY(${q.n > was ? 6 : -6}px)`, opacity: .2 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.16,1,.3,1)' });
@@ -482,7 +486,7 @@
       sayMoves(s, ui.played, ui.better);
       const p = { ...G.scene(s, n ? L.at[n - 1] : null, n ? L.codes[n - 1] : null, ui), flip: flipped(), win: s.over === null ? null : s.over === 2 ? -1 : side(g, s.over), turn: side(g, s.turn) };
       StageScene.sync(p); wrap.classList.toggle('over', s.over !== null); if (StageScene.on) { if (layer.firstChild) layer.textContent = ''; } else layer.innerHTML = G.flat(p);
-      const half = myTurn() && !!hand.half?.(); $('undoBtn').disabled = !half && (mode === 'online' || !game.line.codes.length || !!view?.g.rec); if (myTurn()) setLine($(s.turn === homeOf(g) ? 'stateBot' : 'stateTop'), hand.hint?.(n) || G.tally(s, s.turn).state || '');
+      const half = myTurn() && !!hand.half?.(); $('undoBtn').disabled = !half && (mode === 'online' || !game.line.codes.length || !!view?.g.rec); if (myTurn()) setLine($(s.turn === homeOf(g) ? 'stateBot' : 'stateTop'), passedAt(game.line, game.line.codes.length) ? '한 번 더 두세요' : hand.hint?.(n) || G.tally(s, s.turn).state || '');
     }
     // a finished game tilts back once its last move has come to rest; a tap lays it flat to study
     function sceneView() {
