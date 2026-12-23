@@ -252,7 +252,7 @@
     const g = el('div', 'rec-grid'); g.setAttribute('role', 'table'); box.append(g);
     const head = el('div', 'rec-gr'); head.setAttribute('role', 'row'); head.append(el('span')); for (const k of LV) { const h = el('span', 'rec-gh', M.levels[k]); h.setAttribute('role', 'columnheader'); head.append(h); } g.append(head);
     for (const m of M.list) {
-      const [name, letter, colour] = M.info(m) || [m, '?', 'var(--dim)'], row = el('div', 'rec-gr'), who = el('span', 'rec-gm'), ic = el('i', 'rec-ic', letter);
+      const [name, letter, colour] = M.info(m) || [m, '?', 'var(--dim)'], row = el('div', 'rec-gr'), who = el('span', 'rec-gm'), ic = el('i', 'rec-ic', letter); if (M.sign && M.sign(m)) ic.innerHTML = M.sign(m);
       row.setAttribute('role', 'row'); who.setAttribute('role', 'rowheader'); ic.style.background = colour; ic.setAttribute('aria-hidden', 'true'); who.append(ic, el('b', null, name)); row.append(who);
       for (const k of LV) {
         const c = cell[m + '|' + k], n = c ? c.w + c.l + c.d : 0, q = el('span', 'rec-gc' + (!n ? ' none' : c.w ? ' won' : ''));
@@ -390,7 +390,7 @@
         main.append(el('b', null, (opts.names ? (opts.names[r.game] || r.game) + ' · ' : '') + modeText(r)), el('small', null, meta.join(' · ')));
         if (Records.models && !opts.names) {
           const M = Records.models, id = r.engine || r.model, [name, letter, colour] = (r.mode === 'ai' && id && M.info(id)) || [r.mode === 'ai' ? 'AI' : MODE[r.mode], r.mode === 'ai' ? '?' : r.mode === 'online' ? '온' : '둘', 'var(--dim)'];
-          const ic = el('i', 'rec-ic', letter); ic.style.background = colour; ic.setAttribute('aria-hidden', 'true');
+          const ic = el('i', 'rec-ic', letter); if (r.mode === 'ai' && id && M.sign && M.sign(id)) ic.innerHTML = M.sign(id); ic.style.background = colour; ic.setAttribute('aria-hidden', 'true');
           main.firstChild.textContent = (r.watch ? 'AI끼리 · ' : '') + name + (r.mode === 'ai' && M.levels[r.level] ? ' · ' + M.levels[r.level] : '') + (r.custom ? ' · 이어 둔 판' : '');
           row.classList.add('by-model'); row.append(ic, main, el('span', 'rec-res ' + resClass(r), resText(r)));
         } else row.append(el('span', 'rec-res ' + resClass(r), resText(r)), main);
