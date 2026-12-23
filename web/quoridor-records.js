@@ -138,7 +138,7 @@
   }
 
   function card(rec, o) {
-    const M = Records.models, id = foeOf(rec), k = kindOf(rec), res = (rec.watch ? { win: '파랑 승', loss: '빨강 승' } : { win: '승리', loss: '패배', p1: '파랑 승', p2: '빨강 승' })[rec.result] || '';
+    const M = Records.models, id = foeOf(rec), k = kindOf(rec), res = (rec.watch ? { win: '파랑 승', loss: '주황 승' } : { win: '승리', loss: '패배', p1: '파랑 승', p2: '주황 승' })[rec.result] || '';
     const title = rec.mode === 'ai' ? (id ? nameOf(id) : 'AI') : KIND[k] ? KIND[k][0] : '', lv = rec.mode === 'ai' && M.levels[rec.level];
     const a = el('a', 'rb-game ' + (!rec.watch && { win: 'won', loss: 'lost' }[rec.result] || '')); a.href = o.href(rec); a.innerHTML = board(rec);
     const name = el('b', null, el('span', null, title)); if (lv) name.append(' ', el('span', 'lv', lv));
@@ -152,7 +152,7 @@
   const seen = window.IntersectionObserver && new IntersectionObserver(es => { let n = 0; for (const e of es) if (e.isIntersecting) { e.target.style.setProperty('--d', n++ * 60 + 'ms'); e.target.classList.add('in'); seen.unobserve(e.target); } }, { threshold: .15 });
 
   const QRecords = {
-    moment,
+    moment, picture: rec => board(rec).replace('<use href="#rbCells"/>', `<g class="rb-cells">${cells}</g>`),
     render(box, recs, o) {
       const again = focus => { const x = box.querySelector('.rb-foes')?.scrollLeft; QRecords.render(box, recs, o); const row = box.querySelector('.rb-foes'); if (!row) return; row.scrollLeft = x; if (focus) row.querySelector(`[data-k="${focus}"]`)?.focus({ preventScroll: true }); };
       box.className = 'rb'; box.textContent = ''; box.insertAdjacentHTML('beforeend', DEFS);

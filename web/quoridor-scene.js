@@ -374,7 +374,7 @@ void main(){
     wake();
   }
   const cell = v => -248 + v*STEP + 24, slot = w => { const x = -248 + w.c*STEP, y = -248 + w.r*STEP; return w.o === 'H' ? [x, y + 48, x + 104, y + 56] : [x + 48, y, x + 56, y + 104]; };
-  const RED = [.86, .07, .04], GREEN = [.06, .62, .20];
+  const RED = [.80, .10, .16], GREEN = [.06, .62, .20];
   // see-through walls: [{r, c, o, kind: 'stone' | 'bad' | 'good' | 0 | 1 (a player's colour), a: opacity}]
   function show(list) { const sig = JSON.stringify(list); if (sig === ghosts.sig) return; if (list.some(q => q.kind === 'bad') && !ghosts.some(q => q.kind === 'bad')) badAt = now(); ghosts = list.slice(0, 3); ghosts.sig = sig; if (on && name === 'play') wake(); }
   function sync(g) { live = g; if (on && name !== 'lobby') { const f = camTo && Math.abs(Math.cos(camTo.roll) - (g.flip ? -1 : 1)) > 1; apply(g); if (f) { camDur = still.matches ? 1 : 450; place(false); } } }

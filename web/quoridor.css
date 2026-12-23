@@ -10,9 +10,10 @@
   --ink: light-dark(#14171d, #f1f3f6);
   --dim: light-dark(#555c69, #a0a7b3);
   --p1: light-dark(#2360e6, #6ba0ff);
-  --p2: light-dark(#d02f55, #ff7b92);
+  --p2: light-dark(#c2570f, #ffad70);            /* the other side: a warm lamp against the blue one (red light on dark stone looked like blood) */
+  --bad: light-dark(#b93a52, #f08a9b);           /* a mistake, a refusal: text and small marks only */
   --p1-soft: light-dark(rgb(35 96 230 / .11), rgb(107 160 255 / .17));
-  --p2-soft: light-dark(rgb(208 47 85 / .10), rgb(255 123 146 / .15));
+  --p2-soft: light-dark(rgb(194 87 15 / .11), rgb(255 173 112 / .15));
   --stone: light-dark(#3a404b, #e6e9ef);          /* what the walls are made of */
   --go: light-dark(#2360e6, #2f6bff);              /* the one button to press */
   --on-stone: light-dark(#f6f7f9, #15171b);
@@ -45,6 +46,13 @@ body.scene .wall-ghost { display: none; }            /* previews stand in the sc
 body.scene .move-dot { opacity: .95; }
 body.scene .board-wrap.intro, body.scene .board-wrap.intro .pawn-g > g { animation: none; }
 body.scene .fx-confetti { display: none; }          /* the winner's light is the celebration */
+/* the flat board (quoridor.html, drawBoard): the room is dyed by the two pawns, their light lies on the tiles */
+body:not(.scene) { background: radial-gradient(90% 46% at 50% 14%, light-dark(color-mix(in srgb, var(--p2) 6%, transparent), color-mix(in srgb, var(--p2) 13%, transparent)), transparent), radial-gradient(90% 50% at 50% 74%, light-dark(color-mix(in srgb, var(--p1) 7%, transparent), color-mix(in srgb, var(--p1) 14%, transparent)), transparent), var(--bg); background-attachment: fixed; }
+#flatDefs stop.p1 { stop-color: var(--p1); } #flatDefs stop.p2 { stop-color: var(--p2); }
+#fl-p1 stop.p1 { stop-color: light-dark(color-mix(in srgb, var(--p1) 50%, transparent), var(--p1)); } #fl-p2 stop.p2 { stop-color: light-dark(color-mix(in srgb, var(--p2) 50%, transparent), var(--p2)); }
+.wall-edge { opacity: .5; }
+body:not(.scene) .pawn-g .ring { opacity: 0; } body:not(.scene) .pawn-g:is(.thinking, .pondering) .ring { opacity: 1; }
+body:not(.scene) .halo { stroke-width: 2.5; }
 body.no-coord .coord { display: none; }
 .loupe { isolation: isolate; background: var(--bg); } .loupe canvas { position: absolute; inset: 0; width: 100%; height: 100%; } .loupe svg { position: relative; }
 body:not(.scene) .loupe canvas { display: none; }
@@ -146,7 +154,7 @@ body.setup .controls .field-h .lbl::before { display: none; }
 .foe-info .top { align-items: center; justify-content: space-between; margin-bottom: 9px; }
 .foe-info .top b { font-size: 17px; font-weight: 750; color: var(--ink); }
 .foe-info em { font-style: normal; color: var(--ink); }
-.foe-info span { flex: none; font-size: 13px; font-weight: 700; line-height: 1.55; } .foe-info .good span { color: var(--ok); } .foe-info .bad span { color: var(--p2); }
+.foe-info span { flex: none; font-size: 13px; font-weight: 700; line-height: 1.55; } .foe-info .good span { color: var(--ok); } .foe-info .bad span { color: var(--bad); }
 .power { width: 58px; height: 14px; --bars: linear-gradient(90deg, #000 0 8px, transparent 8px 12.5px); -webkit-mask: var(--bars) 0 0/12.5px 100%; mask: var(--bars) 0 0/12.5px 100%;
   background: linear-gradient(90deg, var(--stone) calc(var(--n)*12.5px - 2px), light-dark(rgb(20 26 38 / .16), rgb(255 255 255 / .14)) 0); }
 #levelSeg button::before { content: ''; display: inline-block; width: calc(var(--n)*6px - 2px); height: 11px; margin-right: 8px; vertical-align: -1px; background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 6px); }
@@ -156,7 +164,7 @@ body.setup .controls .field-h .lbl::before { display: none; }
 .prep-more { align-self: center; margin: -10px 0 0; padding: 8px 16px; border: 0; background: none; color: var(--dim); font: 600 14px var(--font); cursor: pointer; border-radius: 10px; }
 .prep-more::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 7px; border: solid currentColor; border-width: 1.8px 1.8px 0 0; transform: rotate(45deg); vertical-align: 1px; }
 .prep-more:hover, .prep-reset:hover { color: var(--ink); }
-.setup-note { margin: -8px 0; text-align: left; font-size: 13.5px; line-height: 1.5; color: var(--p2); }
+.setup-note { margin: -8px 0; text-align: left; font-size: 13.5px; line-height: 1.5; color: var(--bad); }
 .prep-top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .prep-top h2 { flex: 1; margin: 0; font-size: 17px; font-weight: 750; }
 .prep-back { display: grid; place-items: center; width: 40px; height: 40px; margin-left: -10px; border: 0; border-radius: 12px; background: none; color: var(--ink); cursor: pointer; }
@@ -234,7 +242,7 @@ body.shell .seat-bar::before { display: none; }
 .moves-sum b::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
 /* the judge's mark of the last move, on the board */
 .mark circle { fill: var(--m); stroke: var(--bg); stroke-width: 2; } .mark text { font: 800 12.5px var(--font); fill: #fff; letter-spacing: -.04em; }
-.mark.good { --m: light-dark(#15803d, #1f9d55); } .mark.odd { --m: #b9791a; } .mark.bad { --m: light-dark(#c2331a, #d8432a); }
+.mark.good { --m: light-dark(#15803d, #1f9d55); } .mark.odd { --m: light-dark(#6b7382, #7b8494); } .mark.bad { --m: light-dark(#b93a52, #d0526a); }
 .mark-in { animation: markIn .5s cubic-bezier(.16,1,.3,1) both; }
 @keyframes markIn { from { transform: scale(0) rotate(-40deg); opacity: 0; } }
 .moves-list .mv[aria-current="step"] { background: var(--surface-2); color: var(--ink); }
@@ -298,7 +306,7 @@ body:not(.setup) .rail > .viewer { flex: none; padding: 16px 18px 18px; border-r
 .vw-now b { display: flex; align-items: center; gap: 9px; font-size: 24px; font-weight: 750; letter-spacing: -.02em; line-height: 1; }
 .vw-now b::before { content: ''; width: 11px; height: 11px; border-radius: 50%; background: var(--c); }
 .vw-mark { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.vw-mark.good { color: var(--ok); } .vw-mark.odd { color: light-dark(#8f5c0c, #e0a63c); } .vw-mark.bad { color: var(--p2); }
+.vw-mark.good { color: var(--ok); } .vw-mark.odd { color: var(--dim); } .vw-mark.bad { color: var(--bad); }
 .vw-n { margin-left: auto; flex: none; font-size: 13px; font-weight: 600; color: var(--dim); font-variant-numeric: tabular-nums; }
 .vw-x { display: grid; place-items: center; flex: none; width: 34px; height: 34px; margin-right: -8px; padding: 0; border: 0; border-radius: 11px; background: none; color: var(--dim); cursor: pointer; }
 .vw-x + .vw-x { margin-left: -4px; } .vw-x:not(#vwX) { margin-right: 0; } .vw-now .vw-n + .vw-x { margin-left: -2px; } .vw-log { display: none; }
@@ -327,13 +335,27 @@ body:not(.setup) .rail > .viewer { flex: none; padding: 16px 18px 18px; border-r
 .tr-line.better { --m: var(--ok); } .tr-line.better b { color: var(--ok); }
 /* the same two moves on the board */
 .say rect { fill: var(--m); } .say text { font: 750 17px var(--font); fill: var(--on-p); } .say-way { fill: none; stroke: var(--m); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; } .say.good, .say-way.good { --m: var(--ok); }
-.say, .say-way { animation: sayIn .45s cubic-bezier(.16,1,.3,1) both; } .say.good, .say-way.good { animation-delay: .18s; } @keyframes sayIn { from { opacity: 0; } }
+.say, .say-way { animation: sayIn .45s cubic-bezier(.16,1,.3,1) both; } .say.good, .say-way.good { animation-delay: .18s; } @keyframes sayIn { from { opacity: 0; } } .marks.kept :is(.say, .say-way) { animation: none; }
+/* analysis: the judge's favourite moves here, each with the chance it leaves */
+.vw-best { display: flex; align-items: center; gap: 8px; min-height: 48px; margin: 6px 0 4px; } .vw-best[hidden] { display: none; }
+.vw-best button { flex: 1 1 0; display: flex; align-items: baseline; justify-content: center; gap: 7px; min-width: 0; min-height: 46px; padding: 0 6px; border: 0; border-radius: 13px; background: var(--surface-2); color: var(--ink); font: 600 14px var(--font); font-variant-numeric: tabular-nums; cursor: pointer; align-content: center; flex-wrap: wrap; }
+.vw-best button b { font-size: 16px; font-weight: 750; } .vw-best button span { color: var(--dim); } .vw-best button:first-child { box-shadow: inset 0 0 0 2px var(--ok); } .vw-best button:first-child span { color: var(--ok); }
+.vw-best button:hover { background: var(--line); } .vw-best small { margin: 0 auto; font-size: 14px; color: var(--dim); }
+.viewer.touring > .vw-best { display: none; }
+.dlg-code .dlg-card { width: min(440px, 100%); }
+.cd-box { position: relative; } .cd-box textarea { display: block; width: 100%; min-height: 96px; padding: 14px 16px 44px; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--surface-2); color: var(--ink); font: 500 15px/1.45 var(--font); resize: none; } .cd-box textarea::placeholder { color: var(--dim); }
+.cd-box textarea:focus-visible { outline: 2px solid var(--p1); outline-offset: 1px; } .cd-paste { position: absolute; right: 8px; bottom: 8px; min-height: 36px; padding: 0 14px; border: 0; border-radius: 11px; background: var(--surface); color: var(--ink); font: 650 13.5px var(--font); cursor: pointer; }
+.cd-out { display: none; align-items: center; gap: 16px; margin-top: 14px; } .cd-out.on { display: flex; } .cd-pic { flex: none; width: 104px; } .cd-pic:empty { display: none; } .cd-pic .rb-board { border-radius: 16px; } .cd-pic :is(.rb-way) { stroke-dashoffset: 0; } .cd-pic .rb-pawn { opacity: 1; }
+.cd-say { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.45; } .cd-empty { display: block; margin: 12px auto 0; padding: 10px 16px; border: 0; border-radius: 12px; background: none; color: var(--dim); font: 600 14px var(--font); cursor: pointer; } .cd-empty:hover { color: var(--ink); }
+.rb-code { margin-left: auto; min-height: 36px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--surface-2); color: var(--ink); font: 650 13.5px var(--font); cursor: pointer; } .rb-code:hover { background: var(--line); }
 .vw-acts { display: flex; gap: 8px; margin-top: 14px; } .vw-acts[hidden] { display: none; }
 .vw-tour .vw-acts { margin-top: 6px; } .vw-tour .vw-acts .primary { flex: 1.6 1 0; }
 .vw-acts .btn { flex: 1 1 0; min-height: 44px; padding: 0 8px; font-size: 14px; font-weight: 650; white-space: nowrap; }
 
 /* ---------- phones ---------- */
 @media (max-width: 899px) {
+  body:has(.viewer.lab:not([hidden])) { --board-max: min(calc(100vw - 16px), calc(100svh - 330px)); }
+  .viewer.lab > .vw-range { display: none; } .vw-best { min-height: 44px; margin: 4px 0 2px; } .vw-best button { min-height: 42px; }
   :root { --bar: 44px; --board-max: min(calc(100vw - 16px), calc(100svh - 304px)); --hero: clamp(96px, 100svh - 572px, 46svh); }   /* the card gets the height it needs, the maze the rest */
   .logo { left: 12px; top: max(8px, env(safe-area-inset-top)); width: 34px; height: 34px; }
   .hdr-acts { right: 12px; top: max(8px, env(safe-area-inset-top)); gap: 6px; }
@@ -348,7 +370,7 @@ body:not(.setup) .rail > .viewer { flex: none; padding: 16px 18px 18px; border-r
   body.setup .rail > #onlineSlot:has(> .panel:not([hidden])) { flex: 1; min-height: 0; }
   body.setup #onlineSlot > .panel { height: 100%; max-height: none; padding: 10px 16px 20px; border-radius: 0; }
   body.setup .rail > .panel, body.setup #onlineSlot > .panel { background: var(--surface); }
-  body.setup:not(.scene) .game { left: 50%; top: calc(var(--hero)/2); width: 60vw; }
+  body.setup:not(.scene) .game { left: 50%; top: calc(var(--hero)/2); width: 56vw; } body.setup:not(.scene) .game > .board-wrap { width: 100%; transform: translate(6%, 2%) perspective(620px) rotateX(50deg) rotateZ(28deg) scale(.92); }
   .prep-page { gap: 14px; padding-top: 10px; min-height: 100%; }
   .field-h { margin-bottom: 6px; }
   .foes { margin: 0 -10px; gap: 0; } .foe { flex-basis: 60px; } .foe i { width: 46px; height: 46px; font-size: 23px; } .foe span { max-width: 62px; }
@@ -490,7 +512,7 @@ body:not(.setup) .rail > .viewer { flex: none; padding: 16px 18px 18px; border-r
 .rb-game .res { font-weight: 700; } .won .res { color: var(--p1); }
 .rb-more { position: absolute; right: -6px; bottom: -2px; display: grid; place-items: center; width: 40px; height: 44px; border: 0; border-radius: 12px; background: none; color: var(--dim); cursor: pointer; }
 .rb-more svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; } .rb-more:hover { color: var(--ink); }
-.new-way:is([data-k=link], [data-k=del]) svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; } .new-way[data-k=del] i { color: var(--p2); }
+.new-way:is([data-k=link], [data-k=del]) svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; } .new-way[data-k=del] i { color: var(--bad); }
 .rb-note { margin: 28px 4px 0; font-size: 12.5px; line-height: 1.5; color: var(--dim); }
 .rb-empty { margin: 60px 0; text-align: center; color: var(--dim); font-size: 15px; }
 .rb-none { grid-column: 1 / -1; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 24px; text-align: center; }
