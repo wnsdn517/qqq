@@ -238,7 +238,7 @@
     function halt() { tok++; thinking = false; G.stop(); StageScene.hush(0); }
     function think() {
       if (!aiTurn()) { if (live && !view && !over() && !setup() && game.mode === 'ai' && !document.hidden) G.ponder?.(tip(game), game.level); return; }
-      const my = ++tok, s = tip(game), t0 = Date.now(), L = game.line, least = passedAt(L, L.codes.length) ? 1600 : L.codes.length ? G.calm : 1500; thinking = true; bars();
+      const my = ++tok, s = tip(game), t0 = Date.now(), L = game.line, least = passedAt(L, L.codes.length) ? 2200 : L.codes.length ? G.calm : 1500; thinking = true; bars();
       setTimeout(() => { if (my === tok && thinking) StageScene.hush(.85); }, least + 200);      // it takes its time: the lamp goes down
       G.ask(s, game.level).then(code => {
         const took = Date.now() - t0;
@@ -389,11 +389,20 @@
     }
 
     // ---------- what the page shows ----------
+    // a pass, once the stones have settled: the light of the turn runs to the side that cannot move, finds nothing to do there, and comes back
+    let passKey = '';
+    function passRun(rest, mover) {
+      if (still.matches) return; const at = 600, go = (e, kf, delay, duration, pseudoElement) => { try { e.animate(kf, { delay, duration, fill: 'backwards', easing: 'cubic-bezier(.3,.7,.3,1)', pseudoElement }); } catch { } };
+      go($('bar' + mover), [{ transform: 'none', opacity: .9 }, { transform: 'scaleX(0)', opacity: .9, offset: .2 }, { transform: 'scaleX(0)', opacity: 0, offset: .7 }, { transform: 'none', opacity: .9 }], at, 1200, '::after');
+      go($('bar' + rest), [{ transform: 'scaleX(0)', opacity: .9 }, { transform: 'none', opacity: .9, offset: .4 }, { transform: 'none', opacity: .9, offset: .6 }, { transform: 'scaleX(0)', opacity: .9 }], at + 150, 800, '::after');
+      go($('bar' + rest).querySelector('.chip'), [{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'none' }], at + 400, 320, '::before'); for (const e of $('bar' + rest).querySelectorAll('.cd')) go(e, [{ transform: 'none' }, { transform: 'scale(0)' }], at + 300, 220);
+      const word = (key, delay) => go($('state' + key), [{ opacity: 0, transform: 'translateX(-6px)' }, { opacity: 1, transform: 'none' }], delay, 320); word(rest, at + 400); word(mover, at + 950);
+    }
     function bars() {
       const { g, n } = cur(), s = now(), rest = passedAt(g.line, n) ? 1 - s.turn : -1, home = homeOf(g), w = s.over, playing = !view && live && w === null;
       for (const [key, c] of [['Top', 1 - home], ['Bot', home]]) {
         const act = w === null && s.turn === c, mine = g.mode === 'local' || c === g.mySeat, busy = playing && act && (mine ? g.mode !== 'online' || onlineOn() : g.mode === 'ai' ? thinking : onlineOn()), bar = $('bar' + key); bar.style.setProperty('--c', colorOf(g, c));
-        const cls = `seat-bar ${c === home ? 'you' : 'opp'}${act ? ' active' : ''}${w === c ? ' won' : ''}${w === 1 - c ? ' lost' : ''}${playing && g.mode === 'online' && !mine && !onlineOn() ? ' away' : ''}${busy ? ' thinking' : ''}`; if (bar.className !== cls) bar.className = cls;
+        const cls = `seat-bar ${c === home ? 'you' : 'opp'}${act ? ' active' : ''}${w === c ? ' won' : ''}${w === 1 - c ? ' lost' : ''}${playing && g.mode === 'online' && !mine && !onlineOn() ? ' away' : ''}${busy ? ' thinking' : ''}${w === null && c === rest ? ' rest' : ''}`; if (bar.className !== cls) bar.className = cls;
         setLine($('name' + key), nameOf(g, c)); const sub = $('sub' + key); sub.hidden = g.mode !== 'ai' || mine; if (!sub.hidden) setLine(sub, LV[g.level] || '');
         const ai = $('ai' + key); ai.hidden = g.mode !== 'local' || !playing || setup(); ai.onclick = () => takeOver(c);
         const q = G.tally(s, c), cnt = $('cnt' + key), sig = q.n + '/' + (q.of || 0); const st = $('state' + key), again = rest === 1 - c && playing && mine;
@@ -404,6 +413,7 @@
         }
         cnt.title = q.title; cnt.setAttribute('aria-label', q.title);
       }
+      const pk = playing && !setup() && rest >= 0 ? g.t0 + '/' + n : ''; if (pk !== passKey) { passKey = pk; if (pk) passRun(rest === home ? 'Bot' : 'Top', rest === home ? 'Top' : 'Bot'); }
     }
     const result = (g, s) => { const w = s.over; return [w === 2 ? '무승부' : g.mode === 'local' ? `${names[side(g, w)]} 승리` : w === g.mySeat ? '이겼어요!' : g.mode === 'ai' ? 'AI 승리' : '패배', G.why?.(s), G.score?.(s, homeOf(g)), `${g.line.codes.length}수`, g.practice && '이어 둔 판은 저장하지 않아요'].filter(Boolean).join(' · '); };
     function status() {
