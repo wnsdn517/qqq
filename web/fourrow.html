@@ -261,6 +261,8 @@ Stage.mount({
   tally: (s, seat) => { const n = s.b.filter(v => v === sideOf(seat)).length; return { n: 21 - n, title: `남은 말 ${21 - n}개` }; }, why: s => s.over === 2 ? '빈칸이 없어요' : '',
   codes: r => (r.moves || []).map(bare), wire: c => [c], unwire: bare,
 
+  // the table takes a few seconds to unpack: begun when the solved opponent is picked, nobody waits for it
+  gate(level) { if (level === 'max') wasm.then(m => { if (m) ai.ask(60000, 'exact', Array.from(newBoard()), 1, 9000); }); },
   async ask(s, level) {
     const max = level === 'max', o = LEVELS[max ? 'hard' : level], b = Array.from(s.b), p = sideOf(s.turn);
     if (max && await wasm) { const r = await ai.ask(20000, 'exact', b, p, 9000); if (r) return r.moves[Math.floor(Math.random()*r.moves.length)]; }
