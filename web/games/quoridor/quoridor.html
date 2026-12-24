@@ -2195,7 +2195,7 @@ body.recording #status { order: 2; }
     const side = 2*Z*wr.width/524, lens = loupe.firstChild; if(QScene.on) requestAnimationFrame(() => QScene.peek(lens, e.clientX, e.clientY, side, side));
   }
   // the magnifier and label show only while the finger is held (0.2s) or sliding; a quick tap just aims
-  let touching = false, holdOn = false, holdTimer = 0, holdX = 0, holdY = 0, lastEv = null;
+  let touching = false, holdOn = false, slid = false, downAt = 0, holdTimer = 0, holdX = 0, holdY = 0, lastEv = null;
   // charge: a hold that stays still long enough arms the aimed wall; lifting it then installs the wall
   const CHARGE_MS = 700;
   let charged = false, heldCharged = false, chargeTimer = 0, chargeX = 0, chargeY = 0;
@@ -2218,14 +2218,14 @@ body.recording #status { order: 2; }
   svg.addEventListener('pointerdown', (e) => {
     lastPointerType = e.pointerType || 'mouse';
     if(e.pointerType === 'mouse') return;
-    holdOn = false; holdX = e.clientX; holdY = e.clientY; lastEv = e;
+    holdOn = slid = false; downAt = e.timeStamp; holdX = e.clientX; holdY = e.clientY; lastEv = e;
     clearTimeout(holdTimer); touching = true;
     holdTimer = setTimeout(() => { if(!touching) return; holdOn = true; if(lastEv) tipShow(lastEv); placeWallLabel(pendingWall); }, 200);
   }, true);
   svg.addEventListener('pointermove', (e) => {
     if(e.pointerType === 'mouse' || !e.buttons || !touching) return;
     lastEv = e;
-    if(!holdOn && Math.hypot(e.clientX - holdX, e.clientY - holdY) > 8){ holdOn = true; placeWallLabel(pendingWall); }
+    if(!holdOn && Math.hypot(e.clientX - holdX, e.clientY - holdY) > 8){ holdOn = slid = true; placeWallLabel(pendingWall); }
     if(holdOn){
       // moving the finger re-aims, so the charge starts over from where it stopped
       tipShow(e);
@@ -2236,7 +2236,7 @@ body.recording #status { order: 2; }
   let heldAim = false;
   for(const ev of ['pointerup', 'pointercancel']) svg.addEventListener(ev, (e) => {
     clearTimeout(holdTimer); clearTimeout(chargeTimer);
-    heldAim = holdOn;
+    heldAim = holdOn && (slid || e.timeStamp - downAt >= 200);      // by the finger's own time: a page that stood still for a moment makes no hold of a tap
     heldCharged = false; touching = false;
     holdOn = false; charged = false; tipHide();
     if(loupe) loupe.classList.remove('ready');
