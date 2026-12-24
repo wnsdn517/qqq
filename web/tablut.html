@@ -499,15 +499,17 @@ function ENGINE() {
   const MV = new Int32Array(MAXP * STR), SCR = new Int32Array(MAXP * STR);
   const KIL = new Int32Array(MAXP * 2), HIS = new Int32Array(2 * 81 * 128);
   const PATH1 = new Int32Array(MAXP + 2), PATH2 = new Int32Array(MAXP + 2);
-  let fnodes = 0, fdead = 0, fab = false, repHits = 0, histSet = null, startN = 0;
+  let fnodes = 0, fdead = 0, fab = false, repHits = 0, histSet = null, histKey = '', startN = 0;
+  // was this position on the way here? Whoever can bring it back once can do so again
   function isRep(ply) {
     for (let i = ply - 2; i >= 0; i -= 2) if (PATH1[i] === H1 && PATH2[i] === H2) return true;
-    return histSet !== null && histSet.has(keyOf(H1, H2));
+    return false;
   }
   function pvs(side, depth, alpha, beta, ply) {
     if ((++fnodes & 1023) === 0 && Date.now() > fdead) fab = true;
     if (fab) return 0;
     PATH1[ply] = H1; PATH2[ply] = H2;
+    if (ply > 0 && histSet !== null && histSet.has(keyOf(H1, H2))) { repHits++; return OLD ? 0 : side === ATT ? MATE - ply : ply - MATE; }      // here for the third time: the game is over
     if (ply > 0 && isRep(ply)) { repHits++; return OLD ? 0 : side === ATT ? REP : -REP; }
     // the king sees the edge: defenders to move win at once; attackers must block (or take the king)
     let lineMask = 0;
@@ -609,7 +611,9 @@ function ENGINE() {
     NOPRUNE = !!opt.noPrune;
     const t0 = Date.now(); fdead = t0 + opt.time; fnodes = 0; fab = false;
     setup(b, side);
-    histSet = opt.history && opt.history.length ? new Set(opt.history) : null;
+    // a position the game has seen twice ends it when it comes back; one seen once can still be left another way. What was found before a position became one of these no longer holds
+    const once = new Set(), twice = new Set(); for (const k of opt.history || []) (once.has(k) ? twice : once).add(k);
+    histSet = twice.size ? twice : null; if (histKey !== [...twice].join()) { histKey = [...twice].join(); TK.fill(0); TD.fill(0); }
     startN = opt.history && opt.history.length ? opt.history.length - 1 : 0;
     repHits = 0; capTop = 0;
     KIL.fill(0); for (let j = 0; j < HIS.length; j++) HIS[j] >>= 2;

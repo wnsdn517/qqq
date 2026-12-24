@@ -241,7 +241,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
   // what of the picture changes with the data: a stone's light ends about three stones away
   function reach(a, b, add) {
     const R = radius(n), H = height(n), wide = 4.6*R + 6, differ = (i, r) => { for (let k = (r*COLS + i)*4, e = k + 4; k < e; k++) if (a[k] !== b[k]) return true; return false; };
-    if (differ(HEAD, 0) || differ(HEAD, 1)) return add(0, 0, HALF + 2, 60);
+    if (differ(HEAD, 0) || differ(HEAD, 1)) add(0, 0, HALF + 2, 60);      // the whole table; what flies past its edge and the light on the floor come on top
     for (let k = 0; k < n*n; k++) { const [x, y] = xy(k); if (differ(k, 0) || differ(k, 1)) { const z = Math.max(a[k*4], b[k*4]); add(x, y, wide + z*.9, z + 3*H); } else if (differ(k, 2)) add(x, y, P*.7, 0); }
     for (let i = 0; i < FREE; i++) if (differ(MEN + i, 0) || differ(MEN + i, 1) || differ(MEN + i, 2)) for (const d of [a, b]) if (i < d[(2*COLS + HEAD)*4]) { const p = (MEN + i)*4; add(d[p], d[p + 1], wide + Math.max(0, d[p + 2])*.9, d[p + 2] + 3*H); }
     for (let i = 0; i < BEAMS; i++) if (differ(BEAM + i, 0) || differ(BEAM + i, 1)) for (const d of [a, b]) if (d[(COLS + BEAM + i)*4] > 0) { const p = (BEAM + i)*4; add((d[p] + d[p + 2])/2, (d[p + 1] + d[p + 3])/2, Math.max(Math.abs(d[p] - d[p + 2]), Math.abs(d[p + 1] - d[p + 3]))/2 + 96, 2*H); }
