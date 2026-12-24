@@ -255,11 +255,11 @@ Stage.mount({
   },
   start, next, any(s) { const can = []; s.b.forEach((v, k) => { if (!v) can.push(k); }); return can[Math.floor(Math.random()*can.length)]; }, key: s => s.turn + (s.open ? '*' : '/') + s.b.join(''), text: k => k === -1 ? '스왑' : name(k),
   tally(s, seat) {
-    if (s.over !== null) return { n: seat === s.over ? 0 : 99, text: seat === s.over ? '이음' : '끊김', title: seat === s.over ? '이음' : '끊김' };
+    if (s.over !== null && s.reason !== 'resign') return { n: seat === s.over ? 0 : 99, text: seat === s.over ? '이음' : '끊김', title: seat === s.over ? '이음' : '끊김' };
     const n = E.dist(s.b, sideOf(seat)); return { n, text: n + '칸', title: `이으려면 적어도 ${n}칸`, state: s.turn === seat && offered(s) ? '첫 돌을 바꿔 가져올 수 있어요' : '' };
   },
   // older records of two players: the second colour may have begun, and nothing says so but who joined their sides
-  from(r) { const run = first => (r.moves || []).reduce((s, k) => s && next(s, k), start(first)), s = r.mode === 'local' && run(0); return r.mode === 'local' && (!s || s.over !== (r.result === 'p1' ? 0 : 1)) && run(1) ? 1 : 0; },
+  from(r) { const run = first => (r.moves || []).reduce((s, k) => s && next(s, k), start(first)), s = r.mode === 'local' && run(0); return r.mode === 'local' && (!s || r.reason !== 'resign' && s.over !== (r.result === 'p1' ? 0 : 1)) && run(1) ? 1 : 0; },
 
   ask: async (s, level) => offered(s) && E.cdist(s.last) <= 2 ? -1 : (await ai.ask('search', Array.from(s.b), sideOf(s.turn), LEVELS[level]))?.move,
   stop() { ai.cancel(); },

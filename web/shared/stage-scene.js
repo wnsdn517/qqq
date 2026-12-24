@@ -101,6 +101,7 @@ void main(){ vec2 p = (gl_FragCoord.xy/${LM}. - .5)*2.*EXT; o = sqrt(clamp(light
   const ROOM = (both, view, grid) => HEAD + `
 uniform vec2 uRes, uC, uJit;                     // canvas px, board centre px, sub-pixel shift
 uniform mat3 uCam;                               // how the camera is turned
+uniform float uCut;                              // 1: what is not the board gets one colour, to be taken out (StageScene.cut)
 uniform float uF, uH, uTop, uHush;               // focal length px, camera distance, the highest point on the table, how far the lamp is down
 uniform vec3 uPal[2], cTile, cGroove, cWall, cFloor, uLamp, cSky, uWaveC[4];
 uniform vec3 uOn;                                // coming on: the picture out of the dark, the pieces' own light, the lamp
@@ -159,6 +160,7 @@ void main(){
     vec3 e = seats(P.xy, 150.)*smoothstep(-4., 26., s); col = mix(col*(1. - .30*min(max(e.r, max(e.g, e.b)), 1.)) + e*.16, col + e*cFloor*4.5, uDark);      // by day a tint, at night a glow
     col = mix(col, cSky, far);
   } else if (h.m > 2) col = shade(ro, rd, h);
+  if (uCut > .5 && (${own ? 'h.m >= 22' : 'h.m == 0 || h.m == 2 || h.m == 30 && P.z < .5 - SLAB'})) { o = vec4(1, 0, 1, 1); return; }
   o = film(col + air(ro, rd, h.t));
 }`;
   // solid pieces: the same camera as above, for corners. They are drawn twice, first only how near they are (uDeep), then each pixel once
@@ -434,6 +436,13 @@ void main(){
   // a point of the board -> where it shows during play, in the units of the SVG from its middle
   function spot(x, y, z = 0) { const c = shot('play'), m = turned(c.roll, c.turn, c.tilt), k = c.S*c.H/(c.H - (m[6]*x + m[7]*y + m[8]*z)), r = board.getBoundingClientRect(), q = 524/r.width; return [(c.x + (m[0]*x + m[1]*y + m[2]*z)*k - r.left - r.width/2)*q, (c.y + (m[3]*x + m[4]*y + m[5]*z)*k - r.top - r.height/2)*q]; }
   const WAKE = 1900, coming = () => UI.dawn((last - woke)/WAKE, night);
+  // the board alone, out of its room and seen from the side: use(canvas) takes the picture, in which magenta is nothing
+  let cutting = 0;
+  function cut(use) {
+    if (!on || !live || !cam) return false; const was = cam, again = () => { look = ''; soft = null; sample = 0; };
+    if (!art.play) cam = { ...cam, tilt: .62, S: cam.S*.88 }; cutting = 1; again();
+    try { draw(fit(), true); use(cv); } finally { cam = was; cutting = 0; again(); wake(); } return true;
+  }
   function draw(s, busy) {
     const calm = still.matches, sway = calm ? 0 : name === 'lobby' ? Math.sin((last - lobbySince)/9000)*.22 : name === 'end' ? hand.drift : 0;
     const up = art.lobby?.turn ? 1 : 0, swing = sway*(name === 'lobby' ? Math.min(1, Math.max(0, (last - camT - camDur*.4)/3000 || 1)) : 1), roll = cam.roll + (up ? 0 : swing + hand.yaw);
@@ -462,7 +471,7 @@ void main(){
     for (const { p, u: U } of picture()) {
       gl.useProgram(p); gl.uniformMatrix3fv(U.uCam, false, mat); gl.uniform1f(U.uHush, hush); gl.uniform3fv(U.uKey, key); gl.uniform2f(U.uRes, cv.width, cv.height); gl.uniform2f(U.uJit, jx, jy); gl.uniform1f(U.uTop, top);
       gl.uniform2f(U.uC, cam.x*s, cam.y*s); gl.uniform1f(U.uF, cam.S*cam.H*s); gl.uniform1f(U.uH, cam.H); gl.uniform4fv(U['uWave[0]'], wv); gl.uniform3fv(U['uWaveC[0]'], wc);
-      gl.uniform3fv(U.uOn, lit); gl.uniform4fv(U.uTouch, touch); gl.uniform3fv(U.uTouchC, glowC); gl.uniform4f(U.uSeat, 0, name !== 'lobby' && flip() ? -1 : 1, seat[0], seat[1]); gl.uniform3fv(U['uSeatC[0]'], seatC); gl.uniform2fv(U.uRun, go); gl.uniform3fv(U.uRunC, run ? mix(colors[run.c] || [1, 1, 1]) : [1, 1, 1]);
+      gl.uniform1f(U.uCut, cutting); gl.uniform3fv(U.uOn, lit); gl.uniform4fv(U.uTouch, touch); gl.uniform3fv(U.uTouchC, glowC); gl.uniform4f(U.uSeat, 0, name !== 'lobby' && flip() ? -1 : 1, seat[0], seat[1]); gl.uniform3fv(U['uSeatC[0]'], seatC); gl.uniform2fv(U.uRun, go); gl.uniform3fv(U.uRunC, run ? mix(colors[run.c] || [1, 1, 1]) : [1, 1, 1]);
     }
     // a still picture is the mean of several, each shifted by part of a pixel
     if (sample) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 1/(sample + 1)); } else gl.disable(gl.BLEND);
@@ -484,7 +493,7 @@ void main(){
     hush(v, ms) { hushTo = still.matches ? 0 : v; hushMs = ms || 900; if (on && hushTo !== hush) wake(); }, slow(r, ms) { if (still.matches) return; rate = r; slowTill = now() + ms; }, get clock() { return T; },
     lead(v) { if (v === share) return; share = v; if (on && name === 'play' && !run) { seats(); wake(); } }, refuse() { if (on) hand.refuse(); },
     get onland() { return land; }, set onland(f) { landed = f; }, from: 0, ontap: null,
-    mount, view, sync, repaint, enable, ring, wake, lift, ray, spot,
+    cut, mount, view, sync, repaint, enable, ring, wake, lift, ray, spot,
     use(a) { if (a === art) return; const was = on || !!waiting; if (was) stop(); art = a; pace = a.pace || pace; if (was && start() && on && live) { shown = null; sync(live); } },
     demo(list, from) { demo = list; demoFrom = from || 0; demoAt = demoFrom; if (on && name === 'lobby') wake(); },
     weight(v) { heft = v; },

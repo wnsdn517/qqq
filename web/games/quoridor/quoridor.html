@@ -1893,7 +1893,8 @@ body.recording #status { order: 2; }
   const colorName = c => (c === 0 ? '파랑' : '주황');
   const homeSeat = () => view && view.lab ? view.lab.home : mode === 'local' ? 0 : (mySeat === 1 ? 1 : 0);   // the seat drawn at the bottom
   const seatColor = seat => seat === homeSeat() ? 'var(--p1)' : 'var(--p2)';
-  const resultWinner = () => winner(state);
+  let resigned = null;      // the seat that gave this game up
+  const resultWinner = () => resigned !== null && !view ? 1 - resigned : winner(state);
   function wallKey(r,c,o){ return r+','+c+','+o; }
   // the board takes no moves: a past position (unless it is being analysed), a finished game, the settings
   const shut = () => isSetup() || (view ? !view.lab : gameOver), closed = () => shut() || !!asking;
@@ -2474,7 +2475,7 @@ body.recording #status { order: 2; }
   }
   // settings: the tilted maze; a finished game: the camera leans back over the last position (a tap flattens it again)
   function sceneView(){
-    const over = gameOver && !view && winner(state) !== null;
+    const over = gameOver && !view && resultWinner() !== null;
     if(!over){ endAt = 0; endFlat = false; }
     else if(!endAt){ endAt = performance.now() + 1150; setTimeout(sceneView, 1200); }
     const to = isSetup() ? 'lobby' : over && !endFlat && performance.now() >= endAt ? 'end' : 'play';
@@ -2837,7 +2838,7 @@ body.recording #status { order: 2; }
       }, true);
     } else if(over){
       const w = resultWinner();
-      text = (mode === 'local' ? `${colorName(w)} 승리` : mode === 'ai' && watch ? `${nameOf(w)} 승리` : w === mySeat ? '이겼어요!' : mode === 'ai' ? `${engineName(oppEngine)} 승리` : '패배') + ` · ${moveList.length}수`;
+      text = (mode === 'local' ? `${colorName(w)} 승리` : mode === 'ai' && watch ? `${nameOf(w)} 승리` : w === mySeat ? '이겼어요!' : mode === 'ai' ? `${engineName(oppEngine)} 승리` : '패배') + (resigned !== null ? ' · 기권' : '') + ` · ${moveList.length}수`;
       if(custom) text += ' · 이어 둔 판은 저장하지 않아요';
       else if(mode === 'ai' && lastEloChange) text += lastEloChange.unrated ? ' · 레이팅 미반영'
         : ` · 레이팅 ${lastEloChange.from} → ${lastEloChange.to} (${lastEloChange.delta >= 0 ? '+' : ''}${lastEloChange.delta})`;
@@ -3017,6 +3018,7 @@ body.recording #status { order: 2; }
   }
   addEventListener('resize', () => { if(wallOv && !wallOv.hidden) syncWallOv(); });
   function refreshAll(){
+    const nb = $('newBtn'), on = running(); if(!nb.classList.contains('ol-resign')){ setLine(nb, on ? '기권' : '새 게임'); nb.classList.toggle('give', on); }      // while a game runs, the button for a new one is the one to give up with, as online
     if(isMyTurn() && pendingMove && !legalPawnMoves(state, mySeat).some(d => d.r===pendingMove.r && d.c===pendingMove.c)) pendingMove = null;
     // revalidated after every move: the opponent's wall may have made this spot illegal
     if(pendingWall) pendingWall.bad = !legalWallSet.has(wallKey(pendingWall.r, pendingWall.c, pendingWall.o));
@@ -3308,7 +3310,7 @@ body.recording #status { order: 2; }
     const result = local ? (w === 0 ? 'p1' : 'p2') : (w === mySeat ? 'win' : 'loss');
     const rec = Records.save({
       game: 'quoridor', mode, level: mode === 'ai' ? aiLevelKey : null, you: local ? null : mySeat,
-      result, reason: 'goal', moveCount: moveList.length, moves: codes(), first: window.__qFirst | 0,
+      result, reason: resigned !== null ? 'resign' : 'goal', moveCount: moveList.length, moves: codes(), first: window.__qFirst | 0,
       // engine / watch: another engine, AI-vs-AI (kept apart in stats)
       ...(mode === 'ai' && !fair ? {helped: true} : {}), ...(mode === 'ai' && oppEngine !== 'ours' ? {engine: oppEngine, engineName: engineName(oppEngine)} : mode === 'ai' ? {model: ourModel === 'cnn' ? 'ariadne' : 'teichos'} : {}), ...(mode === 'ai' && watch ? {watch: true} : {}),
       durationSec: Math.round((Date.now() - gameStart) / 1000), times: Array.from({length: moveList.length}, (_, i) => times[i] == null ? null : Math.round(times[i] / 100)),   // tenths of a second
@@ -3322,7 +3324,7 @@ body.recording #status { order: 2; }
     aiTok++; aiThinking = false; stopPonder(); askTake = false;
     // undo passes the game's first mover: after a takeover the mode is 'ai', which would otherwise read as seat 0
     window.__qFirst = first !== undefined ? first : (mode === 'local' ? localFirst : 0);
-    state = newState(); gameOver = false; pendingWall = null; pendingMove = null; posHistory = []; lastMove = null;
+    state = newState(); gameOver = false; resigned = null; pendingWall = null; pendingMove = null; posHistory = []; lastMove = null;
     moveList = []; times = []; turnAt = Date.now(); badWall = null; asking = null;
     // animation clocks are keyed by move count, which repeats after an undo or a new game: start them over
     for(const k in animClock) delete animClock[k];
@@ -3824,9 +3826,15 @@ body.recording #status { order: 2; }
     if(aiMoves(state.turn)) scheduleAiTurn();
   };
   $('status').addEventListener('click', e => { const box = $('status'); if(e.target.closest('button') || !box.classList.contains('plain')) return; statusGone = $('statusText').textContent; box.classList.add('gone'); });
+  // 기권: the player, or the side to move of two at one board, gives the game up
+  const running = () => !isSetup() && (mode === 'local' || mode === 'ai' && !watch) && !(view && (view.replay || view.lab)) && moveList.length > 0 && !gameOver;
+  function resign(){
+    if(!running()) return; exitView(); aiTok++; aiThinking = false; stopPonder(); pendingWall = null; pendingMove = null; asking = null; setToast('');
+    resigned = mode === 'ai' ? mySeat : state.turn; gameOver = true; applyRating(); saveRecord(); refreshLegalWalls(); refreshAll();
+  }
   function askWhichNew(){
     const T = x => window.I18n && I18n.t ? I18n.t(x) : x;
-    UI.newGame({foe: mode === 'ai' && !watch && `${T(engineName(oppEngine))} ${T(LEVEL_NAME[aiLevelKey])}`, lost: moveList.length && !gameOver, again(){ exitView(); startNew(); }, other(){ exitView(); toSetup(); }});
+    UI.newGame({foe: mode === 'ai' && !watch && `${T(engineName(oppEngine))} ${T(LEVEL_NAME[aiLevelKey])}`, lost: moveList.length && !gameOver, quit: running() && {run: resign, small: mode === 'local' && `${colorName(1 - state.turn)} 승리`}, again(){ exitView(); startNew(); }, other(){ exitView(); toSetup(); }});
   }
   $('newBtn').onclick = () => mode === 'online' ? window.Online.requestRematch() : askWhichNew();
   $('tabAi').onclick = () => setMode('ai');

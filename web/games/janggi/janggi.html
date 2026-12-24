@@ -698,6 +698,10 @@ Stage.mount({
   // 말, from and to as two digits: 열 1-9 from the left, 행 1-9 and 0 from the side of 초; × for a capture
   text(m, s) { const v = s.b[from(m)]; return `${GLYPH[sideOf(v)][Math.abs(v)]} ${sqText(from(m))}${s.b[to(m)] ? '×' : '→'}${sqText(to(m))}`; },
   tally(s, seat) { const n = E.score(s.b)[seat ? 'han' : 'cho']; return { n, text: pts(n), title: `남은 말 ${pts(n)}점`, state: s.over === null && s.check >= 0 && s.turn === seat ? '장군이에요' : '' }; },
+  took(s, seat) {
+    const side = seat ? 'cho' : 'han', sign = seat ? 1 : -1, all = { 6: 2, 5: 2, 4: 2, 3: 2, 2: 2, 1: 5 }, got = Object.keys(all).reverse().map(Number).map(t => [t, all[t] - s.b.reduce((n, v) => n + (v === sign*t), 0)]).filter(q => q[1] > 0);
+    return { is: got.map(([t, n]) => GLYPH[side][t] + n).join(' '), html: got.map(([t, n]) => `<span data-is="${GLYPH[side][t] + n}"><svg viewBox="-17 -17 34 36" aria-hidden="true">${pieceSvg(side, t, 0, 0, 31, false)}</svg>${n > 1 ? `<b>${n}</b>` : ''}</span>`).join('') };
+  },
   why: s => ({ mate: '외통', bikjang: '빅장', pass: '둘 다 둘 수 없음', limit: `${E.LIMIT}수 경과` })[s.reason], score(s, home) { if (s.reason !== 'pass' && s.reason !== 'limit') return ''; const c = E.score(s.b), p = [pts(c.cho), pts(c.han)]; return `${p[home]} : ${p[1 - home]}`; },
 
   ask: (s, level) => level === 'max' && window.JanggiRemote ? strongest(s) : search(s, level === 'max' ? 'hard' : level), stop() {},

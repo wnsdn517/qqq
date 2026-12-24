@@ -170,11 +170,12 @@
     }
     d.open(); return d;
   }
-  // 새 게임 asks where to: the same opponent again at once, or the settings. foe: its name; lost: a game is still running
-  const newGame = ({ foe, lost, again, other }) => menu('새 게임', [
-    { blue: true, icon: '<path d="M4.5 12a7.5 7.5 0 1 1 2.3 5.4"/><path d="M4 20v-4.5h4.5"/>', head: foe ? `${foe}, 한 판 더` : '같은 설정으로 다시', small: '바로 시작해요', run: again },
+  // 새 게임 asks where to: the same opponent again at once, or the settings. foe: its name; lost: a game is still running; quit: {run, small: who wins then} when it can be given up
+  const newGame = ({ foe, lost, quit, again, other }) => menu(quit ? '기권할까요?' : '새 게임', [
+    ...(quit ? [{ bad: true, icon: '<path d="M5.500 21V4"/><path d="M5.500 4.500c4-2.200 6.500 1.800 13 0v9c-6.500 1.800-9-2.200-13 0"/>', head: '기권', small: quit.small || '이 판은 상대의 승리로 끝나요.', run: quit.run }] : []),
+    { blue: !quit, icon: '<path d="M4.5 12a7.5 7.5 0 1 1 2.3 5.4"/><path d="M4 20v-4.5h4.5"/>', head: foe ? `${foe}, 한 판 더` : '같은 설정으로 다시', small: quit ? '지금 두던 판은 사라져요.' : '바로 시작해요', run: again },
     { icon: '<circle cx="9" cy="8.5" r="3.3"/><path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5"/><path d="M15.500 5.500a3.200 3.200 0 0 1 0 6M17.500 14.300c1.900.7 3.100 2.200 3.500 4.700"/>', head: foe ? '상대나 난이도 바꾸기' : '설정 바꾸기', small: '로비로 나가요', run: other },
-  ], lost && '지금 두던 판은 사라져요.');
+  ], lost && !quit && '지금 두던 판은 사라져요.');
   // what can be done with a saved game
   const record = (title, rec, del) => menu(title, [
     { icon: '<path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/>', head: '링크 보내기', small: '링크를 받은 사람은 이 판을 볼 수 있어요', wait: true, run: () => RecordList.share(rec) },
@@ -252,11 +253,15 @@
   function float(id, open = true) {
     try {
       const old = JSON.parse(localStorage.getItem('qqq-float') || 'null'); if (!open) { if (old?.id === id) localStorage.removeItem('qqq-float'); return; }
-      let img = ''; const cv = document.getElementById('scene'), w = document.querySelector('.board-wrap');
-      if (cv && w && document.body.classList.contains('scene')) {
-        const r = w.getBoundingClientRect(), k = cv.width/innerWidth, m = r.width*.03, c = document.createElement('canvas'), x = c.getContext('2d'); c.width = c.height = 320;
-        x.drawImage(cv, (r.left - m)*k, (r.top - m)*k, (r.width + 2*m)*k, (r.height + 2*m)*k, 0, 0, 320, 320); img = c.toDataURL('image/jpeg', .85);
-      }
+      let img = ''; const w = document.querySelector('.board-wrap');
+      if (w && document.body.classList.contains('scene')) (window.StageScene || window.QScene)?.cut(cv => {
+        const r = w.getBoundingClientRect(), k = cv.width/innerWidth, m = r.width*.1, x0 = Math.max(0, Math.round((r.left - m)*k)), y0 = Math.max(0, Math.round((r.top - m)*k)), W = Math.min(cv.width, Math.round((r.right + m)*k)) - x0, H = Math.min(cv.height, Math.round((r.bottom + m)*k)) - y0;
+        const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }); c.width = W; c.height = H; x.drawImage(cv, x0, y0, W, H, 0, 0, W, H);
+        const px = x.getImageData(0, 0, W, H), d = px.data; let a = W, b = H, e = 0, f = 0;
+        for (let i = 0, q = 0; q < H; q++) for (let p = 0; p < W; p++, i += 4) if (d[i] > 250 && d[i + 1] < 5 && d[i + 2] > 250) d[i] = d[i + 1] = d[i + 2] = d[i + 3] = 0; else { if (p < a) a = p; if (p > e) e = p; if (q < b) b = q; if (q > f) f = q; }
+        if (e <= a || f <= b) return; x.putImageData(px, 0, 0); const o = document.createElement('canvas'), y = o.getContext('2d'), z = 400/Math.max(e - a + 1, f - b + 1); o.width = Math.round((e - a + 1)*z); o.height = Math.round((f - b + 1)*z);
+        y.imageSmoothingQuality = 'high'; y.drawImage(c, a, b, e - a + 1, f - b + 1, 0, 0, o.width, o.height); img = o.toDataURL('image/webp', .88);
+      });
       localStorage.setItem('qqq-float', JSON.stringify({ id, img }));
     } catch { }
   }
