@@ -31,11 +31,29 @@
   const SCALE = [1046.5, 932.3, 783.99, 698.46, 622.25, 523.25, 466.16, 392, 349.23];
   // what a sound goes into: the hall, or for one with a place of its own that side of it
   function spot(a, out) { const h = room(a, out); if (Math.abs(side) < .04 || !a.createStereoPanner) return h; const p = a.createStereoPanner(); p.pan.value = side*.6; p.connect(h); return p; }
-  const on = play => (a, t, out) => play(a, spot(a, out), t);
+  // Every sound is worked out beforehand, beside the page, and then only played: building its oscillators and filters at the moment a piece lands made the device stumble.
+  // o.takes: how many versions of a sound that never falls quite alike; o.key: () -> what it depends on just now (made ready after its first use)
+  const done = new Map(), todo = []; let count = 0, making = false;
+  function make(a) {
+    if (making || !todo.length || !noise || !window.OfflineAudioContext) return; making = true;
+    const [name, play, m] = todo.shift(), rate = a.sampleRate, o = new OfflineAudioContext(1, Math.ceil(rate*3.6), rate), next = () => { making = false; (window.requestIdleCallback || setTimeout)(() => make(a)); };
+    try { play(o, o.destination, .002, m); } catch { return next(); }
+    o.startRendering().then(r => {
+      const d = r.getChannelData(0); let n = d.length; while (n > 64 && Math.abs(d[n - 1]) < 2e-4) n -= 32; const b = a.createBuffer(1, n, rate); b.copyToChannel(d.subarray(0, n), 0); done.set(name, b);
+    }).catch(() => { }).then(next);
+  }
+  const on = (play, o = {}) => {
+    const me = ++count, takes = o.takes || 1; if (!o.key) for (let i = 0; i < takes; i++) todo.push([me + '/' + i, play]);
+    return (a, t, out) => {
+      const m = o.key?.(), name = me + '/' + (m ? JSON.stringify(m) : Math.floor(Math.random()*takes)), b = done.get(name), bus = spot(a, out);
+      if (!b) { if (m && !todo.some(q => q[0] === name)) todo.push([name, play, m]); play(a, bus, t, m); make(a); return; }
+      const s = a.createBufferSource(); s.buffer = b; s.connect(bus); s.start(t);
+    };
+  };
   function voices(info) {
     return {
       move: () => {},                                          // the page says itself what moved (pawn / wall)
-      pawn: on((a, b, t) => { const m = info(), f = SCALE[Math.max(0, Math.min(8, m.near))] * (m.mine ? 1 : 0.5); glass(a, b, t, f, m.mine ? 0.34 : 0.4, 0.75); rub(a, b, t, { f: 1300, vol: 0.16, len: 0.035, q: 0.7 }); tone(a, b, t, 150, { to: 90, vol: 0.2, len: 0.09 }); }),
+      pawn: on((a, b, t, m) => { const f = SCALE[Math.max(0, Math.min(8, m.near))] * (m.mine ? 1 : 0.5); glass(a, b, t, f, m.mine ? 0.34 : 0.4, 0.75); rub(a, b, t, { f: 1300, vol: 0.16, len: 0.035, q: 0.7 }); tone(a, b, t, 150, { to: 90, vol: 0.2, len: 0.09 }); }, { key: info }),
       wall: on((a, b, t) => {
         rub(a, b, t, { f: 5200, to: 1700, up: 0.22, len: 0.2, vol: 0.022, q: 1.4 }); tone(a, b, t + 0.05, 1864.7, { up: 0.16, vol: 0.016, len: 0.5 });   // glass, barely there
         const h = t + 0.385; tone(a, b, h, 82, { to: 49, vol: 0.34, len: 0.5 }); tone(a, b, h, 164, { to: 104, vol: 0.12, len: 0.16, type: 'triangle' });   // a heavy block set down with care
@@ -59,5 +77,5 @@
   }
   const after = (v, wait) => { const late = k => (a, t, out) => v[k](a, t + wait(), out); return { ...v, late: wait, win: late('win'), loss: late('loss'), draw: late('draw') }; };
   window.QSound = { voices, after, at(x, play) { side = x; try { play(); } finally { side = 0; } }, kit: { on, tone, rub, glass } };   // kit: for the other pages with this hall (stage.js)
-  if (window.Fx) Fx.sound.warm = room;      // the echo is worked out before the first sound needs it
+  if (window.Fx) Fx.sound.warm = (a, out) => { room(a, out); make(a); };      // the echo and the sounds are worked out before the first one is needed
 })();

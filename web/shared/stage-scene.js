@@ -25,10 +25,11 @@
 //               at a point of the table top; it is painted into a small picture first, so one lookup lights a pixel
 //   glsl.view   `void table(vec3 ro, vec3 rd, float t0, inout Hit h)`, `void pieces(vec3 ro, vec3 rd, inout Hit h)`,
 //               `vec3 shade(vec3 ro, vec3 rd, Hit h)`, `vec3 air(vec3 ro, vec3 rd, float T)`
+//   glsl.own    optional: true: pieces() finds everything a line of sight can meet, the room too, from any side (an upright board one can walk around)
 //   atlas       optional: () -> a canvas, read in glsl.view through `uniform sampler2D uAtlas`; lamp: how bright it is, [by night, by day]
 //   fill        writes n * rows * 4 numbers, read in the shader with D(i, row)
 //   lobby, end  optional: {roll, zoom, tilt, turn, right} how the camera stands there (end: zoom and small are its size on a wide screen and on a phone). turn: seen from beside, for a board that stands upright
-//   play        optional: {tilt, roll, zoom, H, y}: a game of heights is played leaning back (tower-scene.js). The SVG no longer matches the board then: the page
+//   play        optional: {tilt, turn, roll, zoom, H, y}: a game of heights is played leaning back (tower-scene.js). The SVG no longer matches the board then: the page
 //               asks art.pick(from, to) for the cell under the finger, and StageScene.spot(x, y, z) for where a point of the board shows
 //   boxes       optional: (data, put): put(i, x, y, r, z0, z1) = the space item i (0..31) stands in. The shader then asks `uint near()` which
 //               items a pixel can meet at all, and takes them one by one with `low(m)`, lowest first
@@ -126,25 +127,25 @@ vec3 waves(vec2 p, vec2 g, float edge, bool tile){
     s += mix(uWaveC[k], vec3(.92, .96, 1.), .35)*exp(-r*r*(d < uWave[k].z ? .35 : 1.))*uWave[k].w*(edge*face*.95 + .035);
   }
   if (uTouch.w > .001) { vec2 to = uTouch.xy - p; float d = length(to), face = tile ? max(dot(g, to/max(d, .01)), 0.)*.8 + .35 : 1.; s += uTouchC*exp(-d*d/(uTouch.z*uTouch.z))*uTouch.w*(edge*face*.8 + .05); }
-  if (uRun.y > .001) { float r = (dot(p, uSeat.xy) - uRun.x)/30.; s += uRunC*exp(-r*r)*uRun.y*(edge*.7 + .02); }
+  if (uRun.y > .001) { float r = (dot(p, uSeat.xy) - uRun.x)/95.; s += uRunC*exp(-r*r)*uRun.y*(edge*.7 + .02); }
   return s + seats(p, 74.)*(edge*.30 + .012);
 }
 vec4 film(vec3 col){ return vec4(pow(1. - exp(-mix(cSky, col, uOn.x)*1.25), vec3(1./2.2)) + (hash(gl_FragCoord.xy + uJit*17.) - .5)/200., 1.); }
 ` + both + (grid ? GRIDVIEW : '') + view;
-  const FS = (...g) => ROOM(...g) + `
+  const FS = (both, view, grid, own) => ROOM(both, view, grid) + `
 void main(){
   vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) + uJit;
   vec3 ro = uCam*vec3(0, 0, uH), rd = normalize(uCam*vec3((px - uC)/uF, -1.));
   Hit h; h.t = 1e6; h.m = 0; h.n = vec3(0, 0, 1); h.a = h.b = vec4(0.); vec3 col = cSky;
   // the floor, the side of the table, its top
-  if (rd.z < -.001) {
+  if (${own ? 'false' : 'rd.z < -.001'}) {
     float t0 = -ro.z/rd.z; vec3 A = ro + rd*t0;
     float tf = -(ro.z + SLAB)/rd.z; vec3 F = ro + rd*tf;
     if (slabSd(A.xy) < 0.) table(ro, rd, t0, h);
     else {
       vec3 Q = A; float len = length(F - A), run = 0.; bool side = false; vec3 dir = (F - A)/max(len, 1e-3);
       for (int i = 0; i < 12; i++) { float s = slabSd(Q.xy); if (s < .15) { side = true; break; } run += s/max(length(dir.xy), .05); if (run > len) break; Q = A + dir*run; }
-      if (side) { h.t = t0 + run; h.m = 1; vec2 e = vec2(.5, 0); h.n = normalize(vec3(slabSd(Q.xy + e.xy) - slabSd(Q.xy - e.xy), slabSd(Q.xy + e.yx) - slabSd(Q.xy - e.yx), 0.)); }
+      if (side) { vec2 e = vec2(.5, 0); vec3 n = normalize(vec3(slabSd(Q.xy + e.xy) - slabSd(Q.xy - e.xy), slabSd(Q.xy + e.yx) - slabSd(Q.xy - e.yx), 0.)); if (dot(n.xy, dir.xy) < 0.) { h.t = t0 + run; h.m = 1; h.n = n; } }
       else { h.t = tf; h.m = 2; }
     }
   }
@@ -202,8 +203,8 @@ void main(){
     return { p, check() { if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(all.map(s => gl.getShaderInfoLog(s)).join('') || gl.getProgramInfoLog(p) || 'link'); }, u: new Proxy({}, { get: (t, k) => k in t ? t[k] : (t[k] = gl.getUniformLocation(p, k)) }) };   // looked up once by name
   }
   function compile() {
-    const { both, view, grid } = art.glsl, all = grid ? both.replace('/*GRID*/', GRID) : both;
-    lamp = program(LFS(all)); main = program(FS(all, view, grid)); solid = art.mesh ? program(MESHF(all, view, grid, art.mesh), MESHV(art.mesh)) : null;
+    const { both, view, grid, own } = art.glsl, all = grid ? both.replace('/*GRID*/', GRID) : both;
+    lamp = program(LFS(all)); main = program(FS(all, view, grid, own)); solid = art.mesh ? program(MESHF(all, view, grid, art.mesh), MESHV(art.mesh)) : null;
   }
   function build() {
     lamp.check(); main.check(); solid?.check();
@@ -227,7 +228,7 @@ void main(){
 
   function mount(o) {
     board = o.board; tint = o.tint; onLost = o.lost || null; art = o.art; pace = o.art.pace || pace;
-    hand = UI.hand({ board, wake, at: () => ({ on, name, tilt: cam?.tilt, eye: on && eye.m && !cam.turn ? eye : null, px: on ? cv.width/innerWidth : 1, mine: !!live?.mine }),
+    hand = UI.hand({ board, wake, at: () => ({ on, name, tilt: cam?.tilt, up: !!art.lobby?.turn, eye: on && eye.m ? eye : null, px: on ? cv.width/innerWidth : 1, mine: !!live?.mine }),
       tap(p, x) { ring({ x: p[0], y: p[1], c: shown?.turn ?? 0, size: 330, amp: .85, dur: 1300 }); StageScene.ontap?.(x); } });
     try { wanted = localStorage.getItem('qqq-q-scene') !== '0'; } catch { }
     if (wanted) start();
@@ -285,7 +286,7 @@ void main(){
   const flip = () => !!(live && live.flip);
   function shot(which) {
     const W = innerWidth, H = innerHeight, r = board.getBoundingClientRect(), wide = W >= 900, S = board.offsetWidth/524;   // offsetWidth: the size without a running css animation
-    if (which === 'play' && art.play) { const q = art.play, z = wide ? q.zoom : q.small || q.zoom; return { S: S*(z || 1), H: q.H || 1400, tilt: q.tilt, turn: 0, roll: (flip() ? Math.PI : 0) + (q.roll || 0), x: r.left + r.width/2, y: r.top + r.height*(q.y ?? .5) }; }
+    if (which === 'play' && art.play) { const q = art.play, z = wide ? q.zoom : q.small || q.zoom; return { S: S*(z || 1), H: q.H || 1400, tilt: q.tilt, turn: q.turn || 0, roll: (flip() ? Math.PI : 0) + (q.roll || 0), x: r.left + r.width/2, y: r.top + r.height*(q.y ?? .5) }; }
     if (which === 'play') return { S, H: 1400, tilt: 0, turn: 0, roll: flip() ? Math.PI : 0, x: r.left + r.width/2, y: r.top + r.height/2 };
     if (which === 'end') return { S: S*(wide ? art.end?.zoom || .88 : art.end?.small || .83), H: 1050, tilt: art.end?.tilt ?? .74, turn: art.end?.turn || 0, roll: (flip() ? Math.PI : 0) + (art.end?.roll ?? .16), x: r.left + r.width*(wide ? .47 : .48), y: r.top + r.height*.47 };
     // the lobby: the free space beside (desktop) or above (phone) the settings
@@ -326,11 +327,13 @@ void main(){
     const g = name === 'lobby' ? shown : live, near = g?.near ?? 0, w = g?.win ?? null, l = name === 'lobby' ? .5 : share ?? .5, k = i => ((g.turn === near) === (i === 0) ? .85 : .16)*(.5 + (i ? 1 - l : l));
     seatTo = !g || g.turn == null ? [0, 0] : w === null ? [k(0), k(1)] : w === -1 ? [.4, .4] : w === near ? [1.9, 0] : [0, 1.9];
   }
-  // the turn goes over to the other side once the piece has come down; the winner's light takes the whole table
+  // the turn comes to the near side once the piece has come down: a wide, faint light goes over the table, slowly enough to be followed, and is never cut off on its way.
+  // To the other side it goes unseen. The winner's light takes the whole table
   function pass(was, g) {
     const end = g.win ?? null, before = was?.win ?? null, near = g.near ?? 0;
-    if (still.matches || g.fast || !was || was.turn == null || (end === null ? before !== null || was.turn === g.turn : before !== null || end === -1)) { if (!run || g.fast || (end === null) !== !run.win) { run = null; seats(); } return; }
-    run = end === null ? { at: now() + 620, dur: 640, from: g.turn === near ? -300 : 300, c: g.turn, amp: .5 } : { at: now() + (g.settle || 700), dur: 1500, from: end === near ? 320 : -320, c: end, amp: 1.5, win: true }; wake();
+    if (still.matches || g.fast || !was || was.turn == null || (end === null ? before !== null || was.turn === g.turn : before !== null || end === -1)) { if (!run?.t0 || g.fast || (end === null) !== !run.win) { run = null; seats(); } return; }
+    if (end === null && g.turn !== near) { if (!run?.t0) run = null; seats(); wake(); return; }
+    run = end === null ? { at: now() + 620, dur: 1250, from: -380, c: g.turn, amp: .2 } : { at: now() + (g.settle || 700), dur: 1500, from: end === near ? 320 : -320, c: end, amp: 1.5, win: true }; wake();
   }
   let spotAt = { x: 0, f: -1 }, drawn = 0, landed = null;      // where the last ring began: the sound of a landing comes from there
   function land(kind, i) { if (run && !run.t0 && !run.win) run.at = Math.min(run.at, now() + 60); StageScene.from = spotAt.f === drawn ? Math.max(-1, Math.min(1, spotAt.x/HALF*(flip() ? -1 : 1))) : 0; landed?.(kind, i); }
@@ -433,15 +436,15 @@ void main(){
   const WAKE = 1900, coming = () => UI.dawn((last - woke)/WAKE, night);
   function draw(s, busy) {
     const calm = still.matches, sway = calm ? 0 : name === 'lobby' ? Math.sin((last - lobbySince)/9000)*.22 : name === 'end' ? hand.drift : 0;
-    const up = art.lobby?.turn ? cam.turn/art.lobby.turn : 0, swing = sway*(name === 'lobby' ? Math.min(1, Math.max(0, (last - camT - camDur*.4)/3000 || 1)) : 1), roll = cam.roll + (up ? 0 : swing + hand.yaw);
-    const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + hand.sx*.13*face, lt = cam.tilt + hand.lean - hand.sy*.07*(up || face), ly = up ? cam.turn + swing*.15 + hand.yaw + hand.sx*.08*up : 0;   // full in the lobby, gone by the time the camera is overhead
+    const up = art.lobby?.turn ? 1 : 0, swing = sway*(name === 'lobby' ? Math.min(1, Math.max(0, (last - camT - camDur*.4)/3000 || 1)) : 1), roll = cam.roll + (up ? 0 : swing + hand.yaw);
+    const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + hand.sx*.13*face, lt = cam.tilt + hand.lean - hand.sy*.07*(up || face), ly = up ? cam.turn + swing*(name === 'end' ? .4 : .7) + hand.yaw - hand.sx*.10 : 0;   // full in the lobby, gone by the time the camera is overhead
     att = { roll: lr, tilt: lt, turn: ly }; drawn++;
     // the lamp hangs at the upper left of the screen, whichever way the board is turned
     const kx = -.42, ky = -.52, kc = Math.cos(lr), ks = Math.sin(lr), kl = Math.hypot(kx, ky, 1), key = [(kx*kc - ky*ks)/kl, (kx*ks + ky*kc)/kl, 1/kl];
     const mat = turned(lr, ly, lt);
     Object.assign(eye, { m: mat, x: cam.x*s, y: cam.y*s, f: cam.S*cam.H*s, h: cam.H });
     top = art.fill(data, T, key); let moved = false; for (let i = 0; i < data.length && !moved; i++) moved = data[i] !== was[i];
-    const lit = coming(), over = run?.t0 ? (T - run.t0)/run.dur : 0, go = over ? [run.from*(1 - 2*(over < .5 ? 2*over*over : 1 - 2*(1 - over)*(1 - over))), run.amp*Math.sin(Math.PI*Math.min(1, over))] : [0, 0];
+    const lit = coming(), over = run?.t0 ? (T - run.t0)/run.dur : 0, go = over ? [run.from*(run.win ? 1 - 2*(over < .5 ? 2*over*over : 1 - 2*(1 - over)*(1 - over)) : 1 - 2*over), run.amp*Math.sin(Math.PI*Math.min(1, over))] : [0, 0];
     const seen = [mat, eye.x, eye.y, eye.f, eye.h, hush, shade, cv.width, cv.height, lit, seat, go].join(), full = seen !== look, rect = changed(full, moved); look = seen;
     if (!rect && (busy || !soft)) { if (moved) was.set(data); return; }
     const box = rect ? sample > 1 ? join(soft, rect) : rect : soft; if (rect) { soft = join(soft, rect); sample = 0; } const [jx, jy] = JIT[sample];
