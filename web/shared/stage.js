@@ -104,11 +104,11 @@
     const any = f => f*(.965 + Math.random()*.07);      // no two stones sound quite alike
     return {
       ...QSound.after(QSound.voices(() => ({ near: 4, mine: true })), delay),
-      // a stone set down: a short hard click and a dull floor under it. No note that falls and no echo: with those it was a temple block
-      put: on((a, b, t) => { const k = any(1); rub(a, b, t, { type: 'highpass', f: 4600*k, vol: .2, len: .012, up: .001 }); for (const [f, vol, len] of [[2380, .07, .024], [3710, .05, .018], [5530, .03, .012]]) tone(a, b, t, f*k, { up: .001, vol, len }); rub(a, b, t, { type: 'lowpass', f: 1100*k, to: 320, vol: .5, len: .045 }); tone(a, b, t, 118*k, { vol: .26, len: .05 }); rub(a, b, t + .021*k, { f: 3300, vol: .06, len: .01, up: .001 }); }, { takes: 4, dry: true }),
+      // a stone set down: a short hard click and a dull floor under it. No note that falls: in the echo of the hall that was a temple block
+      put: on((a, b, t) => { const k = any(1); rub(a, b, t, { type: 'highpass', f: 4600*k, vol: .2, len: .012, up: .001 }); for (const [f, vol, len] of [[2380, .07, .024], [3710, .05, .018], [5530, .03, .012]]) tone(a, b, t, f*k, { up: .001, vol, len }); rub(a, b, t, { type: 'lowpass', f: 1100*k, to: 320, vol: .5, len: .045 }); tone(a, b, t, 118*k, { vol: .26, len: .05 }); rub(a, b, t + .021*k, { f: 3300, vol: .06, len: .01, up: .001 }); }, { takes: 4 }),
       // a marble: the click of glass on stone, rolling, and the long way down
-      hit: on((a, b, t) => { const f = any(2150); tone(a, b, t, f, { vol: .16, len: .05 }); tone(a, b, t, f*1.619, { vol: .07, len: .03 }); rub(a, b, t, { f: 3600, vol: .16, len: .02, q: .9 }); tone(a, b, t, 150, { vol: .2, len: .05 }); }, { takes: 3, dry: true }),
-      roll: on((a, b, t) => { rub(a, b, t, { f: 700, to: 340, up: .03, len: .12, vol: .45, q: 1.4 }); }, { dry: true }),
+      hit: on((a, b, t) => { const f = any(2150); tone(a, b, t, f, { vol: .16, len: .05 }); tone(a, b, t, f*1.619, { vol: .07, len: .03 }); rub(a, b, t, { f: 3600, vol: .16, len: .02, q: .9 }); tone(a, b, t, 150, { vol: .2, len: .05 }); }, { takes: 3 }),
+      roll: on((a, b, t) => { rub(a, b, t, { f: 700, to: 340, up: .03, len: .12, vol: .45, q: 1.4 }); }),
       fall: on((a, b, t) => { tone(a, b, t, 760, { to: 130, up: .02, vol: .12, len: .5 }); tone(a, b, t + .36, 62, { to: 40, vol: .42, len: .5 }); rub(a, b, t + .36, { type: 'lowpass', f: 700, to: 140, vol: .26, len: .2 }); }),
       tray: on((a, b, t) => { tone(a, b, t, 1500, { vol: .06, len: .06 }); tone(a, b, t + .07, 1350, { vol: .03, len: .05 }); }),
       // an orb rushes off, light gathers, the arrow leaves, a stone breaks through the floor
@@ -117,7 +117,7 @@
       shot: on((a, b, t) => { rub(a, b, t, { f: 4200, to: 900, vol: .2, len: .12, q: .7 }); tone(a, b, t, 1320, { to: 330, vol: .1, len: .12 }); }),
       stone: on((a, b, t) => { tone(a, b, t, 96, { to: 44, vol: .5, len: .34 }); rub(a, b, t, { type: 'lowpass', f: 900, to: 180, vol: .3, len: .16 }); rub(a, b, t + .02, { f: 2600, vol: .06, len: .05, q: 1 }); }),
       // a figure sets foot, a storey comes down on the last one, a dome closes it
-      step: on((a, b, t) => { const k = any(1); rub(a, b, t, { type: 'lowpass', f: 900*k, to: 300, vol: .7, len: .045 }); rub(a, b, t, { f: 2800*k, vol: .05, len: .014, up: .001 }); }, { takes: 3, dry: true }),
+      step: on((a, b, t) => { const k = any(1); rub(a, b, t, { type: 'lowpass', f: 900*k, to: 300, vol: .7, len: .045 }); rub(a, b, t, { f: 2800*k, vol: .05, len: .014, up: .001 }); }, { takes: 3 }),
       ...Object.fromEntries([['block', 0], ['dome', 1]].map(([k, dome]) => [k, on((a, b, t) => { tone(a, b, t, 128, { to: 52, vol: .46, len: .26 }); rub(a, b, t, { type: 'lowpass', f: 1100, to: 200, vol: .28, len: .13 }); rub(a, b, t + .015, { f: 3000, vol: .07, len: .04, q: 1 }); if (dome) { glass(a, b, t + .05, 392, .10, .9); glass(a, b, t + .13, 587.33, .07, .8); } })])),
     };
   }

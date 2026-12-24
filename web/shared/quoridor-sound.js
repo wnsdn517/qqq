@@ -30,9 +30,9 @@
   // steps left (8 ... 0) -> a pentatonic scale going up
   const SCALE = [1046.5, 932.3, 783.99, 698.46, 622.25, 523.25, 466.16, 392, 349.23];
   // what a sound goes into: the hall, or for one with a place of its own that side of it
-  function spot(a, out, dry) { const h = dry ? out : room(a, out); if (Math.abs(side) < .04 || !a.createStereoPanner) return h; const p = a.createStereoPanner(); p.pan.value = side*.6; p.connect(h); return p; }
+  function spot(a, out) { const h = room(a, out); if (Math.abs(side) < .04 || !a.createStereoPanner) return h; const p = a.createStereoPanner(); p.pan.value = side*.6; p.connect(h); return p; }
   // Every sound is worked out beforehand, beside the page, and then only played: building its oscillators and filters at the moment a piece lands made the device stumble.
-  // o.dry: without the echo of the hall; o.takes: how many versions of a sound that never falls quite alike; o.key: () -> what it depends on just now (made ready after its first use)
+  // o.takes: how many versions of a sound that never falls quite alike; o.key: () -> what it depends on just now (made ready after its first use)
   const done = new Map(), todo = []; let count = 0, making = false;
   function make(a) {
     if (making || !todo.length || !noise || !window.OfflineAudioContext) return; making = true;
@@ -45,7 +45,7 @@
   const on = (play, o = {}) => {
     const me = ++count, takes = o.takes || 1; if (!o.key) for (let i = 0; i < takes; i++) todo.push([me + '/' + i, play]);
     return (a, t, out) => {
-      const m = o.key?.(), name = me + '/' + (m ? JSON.stringify(m) : Math.floor(Math.random()*takes)), b = done.get(name), bus = spot(a, out, o.dry);
+      const m = o.key?.(), name = me + '/' + (m ? JSON.stringify(m) : Math.floor(Math.random()*takes)), b = done.get(name), bus = spot(a, out);
       if (!b) { if (m && !todo.some(q => q[0] === name)) todo.push([name, play, m]); play(a, bus, t, m); make(a); return; }
       const s = a.createBufferSource(); s.buffer = b; s.connect(bus); s.start(t);
     };
@@ -64,7 +64,7 @@
       win: on((a, b, t) => { [130.81, 196, 261.63].forEach(f => tone(a, b, t, f, { type: 'triangle', cut: 900, up: 0.25, vol: 0.09, len: 2.2 })); [523.25, 659.25, 783.99, 987.77, 1174.66, 1567.98].forEach((f, i) => glass(a, b, t + 0.08 + i * 0.11, f, 0.16, 1.5)); }),
       loss: on((a, b, t) => { tone(a, b, t, 220, { to: 110, type: 'triangle', cut: 700, up: 0.05, vol: 0.14, len: 1.3 }); tone(a, b, t + 0.05, 55, { up: 0.1, vol: 0.24, len: 1.6 }); rub(a, b, t, { type: 'lowpass', f: 1400, to: 120, up: 0.04, len: 1.1, vol: 0.09 }); glass(a, b, t + 0.35, 311.13, 0.05, 1.4); }),
       draw: on((a, b, t) => { glass(a, b, t, 392, 0.2, 1); glass(a, b, t + 0.2, 392, 0.16, 1.2); }),
-      bad: on((a, b, t) => { for (const d of [0, 0.09]) { tone(a, b, t + d, 118, { to: 82, vol: 0.34, len: 0.08, type: 'triangle' }); rub(a, b, t + d, { type: 'lowpass', f: 520, vol: 0.2, len: 0.05 }); } }, { dry: true }),
+      bad: on((a, b, t) => { for (const d of [0, 0.09]) { tone(a, b, t + d, 118, { to: 82, vol: 0.34, len: 0.08, type: 'triangle' }); rub(a, b, t + d, { type: 'lowpass', f: 520, vol: 0.2, len: 0.05 }); } }),
       pick: on((a, b, t) => { tone(a, b, t, 660, { vol: 0.11, len: 0.09 }); rub(a, b, t, { f: 2600, vol: 0.02, len: 0.02 }); }),
       back: on((a, b, t) => { rub(a, b, t, { f: 900, to: 260, up: 0.02, len: 0.16, vol: 0.24 }); tone(a, b, t, 180, { to: 110, vol: 0.24, len: 0.12 }); }),
       // a ladder: one thing after another, each a step higher (stones turned, wins in a row)
