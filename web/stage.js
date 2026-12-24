@@ -11,7 +11,8 @@
        steps: one side may move several times in a row (connect6), which is no pass; place: pieces are only ever set down, none travels;
        keys [{id, label(position), on(position), run(), show(position)?}]: more buttons beside 무르기; vague: the judge is too rough
        to call a move a mistake, so there is no review; long: a move takes a wide line in the record; was {old: new}: levels that once had another name; solved: a sure judgement is the truth and may say `left`, the moves until the end
-       (minus: seat 1 wins), so only a move that changes the result is a mistake. Stage.field(name, options, get, set) adds a choice to the lobby */
+       (minus: seat 1 wins), so only a move that changes the result is a mistake; above: another art of the same game, seen from straight above (위에서 보기 in the settings).
+       Stage.field(name, options, get, set) adds a choice to the lobby */
 (() => {
   'use strict';
   const T = x => window.I18n && I18n.t ? I18n.t(x) : x;
@@ -185,7 +186,8 @@
     const $ = id => document.getElementById(id), svg = $('board'), wrap = svg.parentElement, still = matchMedia('(prefers-reduced-motion: reduce)'), small = matchMedia('(max-width: 899px)');
     const part = cls => { const e = document.createElementNS('http://www.w3.org/2000/svg', 'g'); e.setAttribute('class', cls); svg.append(e); return e; }, layer = part('flat'), coord = part('coord'), says = part('says');
     const store = { get(k, d) { try { return localStorage.getItem(G.store + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(G.store + k, v); } catch { } } };
-    const PREF = { outlook: 1, coord: 1 }; try { Object.assign(PREF, JSON.parse(localStorage.getItem('qqq-q-prefs') || '{}')); } catch { }
+    const PREF = { outlook: 1, coord: 1, above: 0 }; try { Object.assign(PREF, JSON.parse(localStorage.getItem('qqq-q-prefs') || '{}')); } catch { }
+    const slanted = G.art, artNow = () => G.above && PREF.above ? G.above : slanted, leans = () => StageScene.leans; G.art = artNow();
     const names = G.names || ['파랑', G.second], KEYS = Object.keys(G.foes), emptyLine = first => ({ codes: [], at: [G.start(first)] });
     let level = store.get('level', 'normal'); level = G.was?.[level] || level; if (!G.foes[level]) level = 'normal';
     let mode = store.get('mode', 'ai') === 'local' ? 'local' : 'ai', aiFirst = String(store.get('color', G.colors[0])) === String(G.colors[1]), localBlue = 0;      // localBlue: the seat blue takes when two play
@@ -461,11 +463,17 @@
 
     // ---------- the board ----------
     const hand = G.hand({ play(code) { if (!myTurn() || !play(code)) return false; if (mode === 'online') Online.sent(G.wire ? G.wire(code) : code); return true; }, get state() { return tip(game); }, sound, bad() { sound('bad'); buzz([12, 40, 12]); } });
-    function rotate(jump) { const on = flipped(); if (svg.classList.contains('rotated') === on) return; if (jump) svg.style.transition = 'none'; svg.classList.toggle('rotated', on); if (jump) { svg.getBoundingClientRect(); svg.style.transition = ''; } }
+    function rotate(jump) { const on = flipped() && !leans(); if (svg.classList.contains('rotated') === on) return; if (jump) svg.style.transition = 'none'; svg.classList.toggle('rotated', on); if (jump) { svg.getBoundingClientRect(); svg.style.transition = ''; } }
+    // the letters and numbers lie along the near edge and the left one; at a slant they go where these edges show
+    let coordKey = null;
+    function letters() {
+      const key = leans() ? flipped() + '/' + wrap.offsetWidth : ''; if (key === coordKey) return; coordKey = key; coord.innerHTML = G.coords || ''; if (!key) return; const f = flipped() ? -1 : 1;
+      for (const e of coord.children) { const x = e.getAttribute('x') - 262, y = e.getAttribute('y') - 262, [u, v] = y > 250 ? StageScene.spot(x, 256*f) : StageScene.spot(-256*f, y - 4); e.setAttribute('x', (262 + u).toFixed(1)); e.setAttribute('y', (266 + v).toFixed(1)); }
+    }
     // a moment of the review: a name on both moves, and a line along the way of one that travels; the names keep off the moves and each other
     function sayMoves(s, m, best) {
       if (m == null) { if (says.firstChild) says.textContent = ''; return; }
-      const k = flipped() ? -1 : 1, list = [[m, '둔 수', side(cur().g, s.turn)], [best, '더 좋은 수', 'good']].filter(q => q[0] != null).map(([c, name, cls]) => ({ ...G.say(c, s), c, name, cls })).map(({ c, name, cls, ...q }) => ({ ...q, name: T(name) + (q.word ? ' · ' + T(q.word) : ''), cls: cls === 'good' ? cls : 'c' + cls })), taken = list.flatMap(q => [...q.at, ...(q.ways || []).flatMap(w => [.3, .55, .8].map(u => [w[0] + (w[2] - w[0])*u, w[1] + (w[3] - w[1])*u, 14]))]); let o = '';
+      const k = flipped() && !leans() ? -1 : 1, list = [[m, '둔 수', side(cur().g, s.turn)], [best, '더 좋은 수', 'good']].filter(q => q[0] != null).map(([c, name, cls]) => ({ ...G.say(c, s), c, name, cls })).map(({ c, name, cls, ...q }) => ({ ...q, name: T(name) + (q.word ? ' · ' + T(q.word) : ''), cls: cls === 'good' ? cls : 'c' + cls })), taken = list.flatMap(q => [...q.at, ...(q.ways || []).flatMap(w => [.3, .55, .8].map(u => [w[0] + (w[2] - w[0])*u, w[1] + (w[3] - w[1])*u, 14]))]); let o = '';
       const over = (a, b) => Math.max(0, a[2]/2 + b[2]/2 - Math.abs(a[0] - b[0]))*Math.max(0, a[3]/2 + (b[3] ?? b[2])/2 - Math.abs(a[1] - b[1]));
       for (const q of list) {
         for (const [x1, y1, x2, y2, shot] of q.ways || []) { const d = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1)/d, uy = (y2 - y1)/d; o += shot ? `<path class="say-way shot ${q.cls}" d="M${x1 + ux*26} ${y1 + uy*26}L${x2 - ux*14} ${y2 - uy*14}"/><rect class="say-way end ${q.cls}" x="${x2 - 10}" y="${y2 - 10}" width="20" height="20" rx="4"/>` : `<path class="say-way ${q.cls}" d="M${x1 + ux*20} ${y1 + uy*20}L${x2} ${y2}M${x2 - ux*11 - uy*11} ${y2 - uy*11 + ux*11}L${x2} ${y2}L${x2 - ux*11 + uy*11} ${y2 - uy*11 - ux*11}"/>`; }
@@ -496,11 +504,10 @@
     }
     let pose = null;      // the lobby's position when the scene is off
     function board() {
-      if (setup()) { says.textContent = ''; if (StageScene.on || !pose) layer.innerHTML = ''; else flat(pose); return; }
+      if (setup()) { letters(); says.textContent = ''; if (StageScene.on || !pose) layer.innerHTML = ''; else flat(pose); return; }
       const { g, n } = cur(), s = now(), L = g.line, m = tour && tour.list[tour.k], ui = { ...(myTurn() ? hand.ui() : {}), can: myTurn(), past: !!view, color: seat => side(g, seat), better: m ? rawAt(L.at[m.i])?.best : null, played: m ? L.codes[m.i] : null };
-      sayMoves(s, ui.played, ui.better);
       const p = { ...G.scene(s, n ? L.at[n - 1] : null, n ? L.codes[n - 1] : null, ui), flip: flipped(), win: s.over === null ? null : s.over === 2 ? -1 : side(g, s.over), turn: side(g, s.turn), fast };
-      StageScene.sync(p); wrap.classList.toggle('over', s.over !== null); if (StageScene.on) { if (layer.firstChild) layer.textContent = ''; } else flat(p);
+      StageScene.sync(p); letters(); sayMoves(s, ui.played, ui.better); wrap.classList.toggle('over', s.over !== null); if (StageScene.on) { if (layer.firstChild) layer.textContent = ''; } else flat(p);
       for (const q of G.keys || []) { const b = $(q.id); if (b) { setLine(b, q.label(s)); b.hidden = !!q.show && !q.show(s); b.disabled = !(myTurn() && q.on(s)); } }
       const half = myTurn() && !!hand.half?.(); $('undoBtn').disabled = !half && (mode === 'online' || !game.line.codes.length || !!view?.g.rec); if (myTurn()) setLine($(s.turn === homeOf(g) ? 'stateBot' : 'stateTop'), passedAt(game.line, game.line.codes.length) ? '한 번 더 두세요' : hand.hint?.(n) || G.tally(s, s.turn).state || '');
     }
@@ -581,8 +588,9 @@
         const b = document.createElement('button'); b.type = 'button'; b.textContent = t; seg.append(b); marks.push(() => b.setAttribute('aria-pressed', (root.dataset.theme || 'auto') === v));
         b.onclick = () => { try { localStorage.setItem('qqq-q-theme', v); } catch { } if (v === 'auto') delete root.dataset.theme; else root.dataset.theme = v; StageScene.repaint(); refresh(); setTimeout(Tube.recolor, 30); paint(); };
       }
-      row('화면', '', seg); sw('입체 효과', '빛과 그림자로 판을 그려요. 화면이 느리면 끄세요', () => StageScene.active, v => { StageScene.enable(v); refresh(); });
+      row('화면', '', seg); sw('입체 효과', '빛과 그림자로 판을 그려요. 화면이 느리면 끄세요', () => StageScene.active, v => { StageScene.enable(v); rotate(true); refresh(); });
       const pref = (k, v) => { PREF[k] = v ? 1 : 0; try { localStorage.setItem('qqq-q-prefs', JSON.stringify(PREF)); } catch { } document.body.classList.toggle('no-coord', !PREF.coord); refresh(); };
+      if (G.above) sw('위에서 보기', '말이 서로 가리지 않게 똑바로 내려다봐요', () => !!PREF.above, v => { pref('above', v); G.art = artNow(); StageScene.use(G.art); rotate(true); refresh(); });
       sw('형세 보기', '지금 누가 앞서는지와 실수를 보여줘요', () => !!PREF.outlook, v => pref('outlook', v)); if (G.coords) sw('좌표 보기', '', () => !!PREF.coord, v => pref('coord', v)); sw('소리', '', () => Fx.sound.on, v => { Fx.sound.set(v); if (v) sound('pick'); });
       const lang = document.createElement('select'); lang.dataset.noI18n = ''; lang.setAttribute('aria-label', '언어'); for (const [k, n] of Object.entries(I18n.names)) lang.add(new Option(n, k, false, k === I18n.lang)); lang.onchange = () => I18n.set(lang.value); row('언어', '', lang);
       // the sounds come from the scene, when things land; the result waits for the last of them
@@ -591,8 +599,8 @@
     }
 
     // ---------- start ----------
-    coord.innerHTML = G.coords || ''; document.body.classList.toggle('no-coord', !PREF.coord);
-    StageScene.mount({ board: wrap, tint: () => ({ p1: 'var(--p1)', p2: 'var(--p2)', bg: 'var(--bg)' }), lost: () => refresh(), art: G.art });
+    document.body.classList.toggle('no-coord', !PREF.coord);
+    StageScene.mount({ board: wrap, tint: () => ({ p1: 'var(--p1)', p2: 'var(--p2)', bg: 'var(--bg)' }), lost: () => { rotate(true); refresh(); }, art: G.art });
     { const L = lineOf(G.demo, G.demoStart), ui = { color: c => c }; const D = L.at.map((s, i) => ({ ...G.scene(s, i ? L.at[i - 1] : null, i ? L.codes[i - 1] : null, ui), win: s.over === null ? null : s.over === 2 ? -1 : s.over, turn: s.turn, flip: false })), from = G.demoFrom || 0; StageScene.demo(D, from); pose = D[from + Math.round((D.length - from)*.4)]; }
     wrap.addEventListener('click', e => { if (view && replayT) { stopReplay(); refresh(); return; } if (!StageScene.on || !live || view || !over() || e.target.closest('button') || performance.now() < endAt + 200) return; laid = !laid; sceneView(); });
     if (document.readyState === 'loading') addEventListener('DOMContentLoaded', prefs, { once: true }); else prefs();

@@ -108,10 +108,17 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
 
   // ---------- the stones ----------
   const blank = () => ({ on: false, c: 0, z: 0, s: 0, glow: 1, last: 0, come: null, gone: null, hop: null });
-  const disc = Array.from({ length: NN }, blank), tile = Array.from({ length: NN }, () => ({ a: 0, want: 0, c: 0, kind: 0 })), goal = [{ a: .5, c: 0 }, { a: .5, c: 1 }];
+  const disc = Array.from({ length: NN }, blank), tile = Array.from({ length: NN }, () => ({ a: 0, want: 0, c: 0, kind: 0, run: 0, p: 0, pc: 0 })), goal = [{ a: .5, c: 0, run: 0 }, { a: .5, c: 1, run: 0 }];
   let st = null, last = -1, row = new Set(), lit = 0, trip = null;
   const mirror = k => (k % N)*N + Math.floor(k/N), ease = u => u < .5 ? 2*u*u : 1 - (2 - 2*u)*(2 - 2*u)/2;
 
+  // a light runs from the stone just laid through all that is joined with it, and into the side they reach
+  function run(k, t0) {
+    const c = st.b[k], far = new Map([[k, 0]]), list = [k];
+    for (const q of list) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]]) { const x = q % N + a, y = Math.floor(q/N) + b, n = y*N + x; if (x >= 0 && y >= 0 && x < N && y < N && st.b[n] === c && !far.has(n)) { far.set(n, far.get(q) + 1); list.push(n); } }
+    if (list.length > 1) for (const q of list) Object.assign(tile[q], { run: t0 + far.get(q)*45, pc: c });
+    goal.forEach((q, i) => { const ends = st.goal[i] === c ? list.filter(k => [0, N - 1].includes(i ? k % N : Math.floor(k/N))) : []; if (ends.length) q.run = t0 + 40 + Math.min(...ends.map(k => far.get(k)))*45; });
+  }
   function apply(g, calm, t) {
     const S = window.StageScene, fast = !!g.fast && !S.still, prev = st, fresh = [], gone = []; st = g;
     for (let k = 0; k < NN; k++) { const d = disc[k], c = g.b[k]; if (c >= 0 && (!d.on || d.c !== c)) fresh.push(k); else if (c < 0 && d.on) gone.push(k); }
@@ -131,7 +138,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     last = g.last ?? -1; row = new Set(g.line || []);
     // the chain that wins lights up cell by cell, from one side to the other
     if (g.line) { if (!prev || !prev.line) { const pace = Math.min(75, 1000/g.line.length); g.line.forEach((k, i) => { disc[k].hop = { t0: t + hit + 240 + i*pace, i: i*6/g.line.length }; }); lit = t + hit + 240 + g.line.length*pace; } } else for (const d of disc) d.hop = null;
-    for (const q of tile) q.want = 0;
+    if (one && !calm && !S.still && !g.line) run(fresh[0], t + hit); for (const q of tile) q.want = 0;
     if (g.to >= 0) Object.assign(tile[g.to], { want: 1, c: g.turn, kind: 1 });
     if (g.cross && g.hot >= 0) Object.assign(tile[g.hot], { want: 1, c: g.turn, kind: 0 });
     goal.forEach((q, i) => { q.c = g.goal[i]; });
@@ -145,7 +152,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       if (u >= 1 || S.still) { const d = disc[trip.to]; d.wait = false; d.s = 1; d.z = 0; const [x, y] = at(trip.to); S.ring({ x, y, c: d.c, size: 145, amp: .36, dur: 700 }); S.onland?.('put', trip.to); trip = null; }
     }
     disc.forEach((d, k) => {
-      const q = tile[k]; q.a = go(q.a, q.want, 90);
+      const q = tile[k]; q.a = go(q.a, q.want, 90); q.p = 0; if (q.run) { const v = (t - q.run)/560; busy = true; if (v >= 1 || S.still || !d.on) q.run = 0; else if (v > 0) q.p = v < .16 ? v/.16 : Math.pow(1 - (v - .16)/.84, 1.7); }
       if (d.on && !d.wait) {
         if (d.come) {
           const c = d.come, age = t - c.t0, u = Math.max(0, Math.min(1, (age - c.hold)/c.dur)); busy = true; d.s = Math.max(d.s, Math.max(0, Math.min(1, age/(c.one ? 90 : 160)))); d.z = low(c.drop, Math.min(c.drop, 22))*(1 - u*u*u);
@@ -156,12 +163,12 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       } else if (d.gone) { const u = (t - d.gone.t0)/130; busy = true; d.s = Math.max(0, 1 - u); if (u >= 1 || S.still) Object.assign(d, blank()); }
     });
     if (told && t < lit) busy = true;
-    goal.forEach(q => { const c = st ? q.c : 0; q.a = go(q.a, !st ? .5 : told ? c === win ? t >= lit ? 1.35 : .7 : .16 : c === st.turn ? .85 : .42, 220); });
+    goal.forEach(q => { const c = st ? q.c : 0, on = q.run && t >= q.run; if (q.run) { busy = true; if (t > q.run + 260) q.run = 0; } q.a = go(q.a, !st ? .5 : on && !told ? 1.3 : told ? c === win ? t >= lit ? 1.35 : .7 : .16 : c === st.turn ? .85 : .42, 220); });
     return busy;
   }
   function fill(data) {
     let top = H + 1; data.fill(0);
-    disc.forEach((d, k) => { const q = tile[k]; if (d.s > 0 && !d.wait) { data.set([d.z, d.s, 1, d.c], k*4); data.set([d.glow, d.last], (W + k)*4); top = Math.max(top, d.z + H + 1); } if (q.a > 0) data.set([q.a, q.c, q.kind], (2*W + k)*4); });
+    disc.forEach((d, k) => { const q = tile[k]; if (d.s > 0 && !d.wait) { data.set([d.z, d.s, 1, d.c], k*4); data.set([d.glow, d.last], (W + k)*4); top = Math.max(top, d.z + H + 1); } const p = q.p*.95; if (q.a > 0 || p > 0) data.set(p > q.a ? [p, q.pc, 0] : [q.a, q.c, q.kind], (2*W + k)*4); });
     if (st && st.hot >= 0 && st.b[st.hot] < 0 && !disc[st.hot].on) { data.set([0, 1, .55, st.turn], st.hot*4); data.set([.9, 0], (W + st.hot)*4); }      // where the hand is: a stone not laid yet
     data.set([goal[0].a, goal[0].c, goal[1].a, goal[1].c], HEAD*4);
     if (trip) { const a = trip.a1 || 0, s = trip.off < 0 ? -1 : 1, v = trip.off*Math.cos(a), z = trip.z || H/2; data.set([.8660254*trip.along - .5*v, .5*trip.along + .8660254*v, z, 1], (W + HEAD)*4); data.set([Math.cos(a), Math.sin(a)*s, trip.a, trip.b], (2*W + HEAD)*4); top = Math.max(top, z + A + 2); }

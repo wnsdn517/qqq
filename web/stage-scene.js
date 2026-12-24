@@ -8,25 +8,31 @@
 //   StageScene.view(name)                        'lobby' (tilted, the demo plays by itself) | 'play' (straight above, matches the SVG) | 'end'
 //   StageScene.demo(states, from)                the positions the lobby walks through, starting again from number `from`
 //   StageScene.enable(bool)                      the 입체 효과 setting (shared with Quoridor)
+//   StageScene.use(art)                          the same game drawn another way; .leans: play is seen at a slant, so the SVG lies over another picture
 //   StageScene.ring({x, y, c, size, amp, dur})   a ring of light running out over the board
 //   StageScene.side                              0 seen from straight above .. 1 seen from the side. During play the camera never moves: a board that heaves at every move is tiring
 //   StageScene.hush(0..1)                        the lamp goes down (somebody is thinking); .slow(rate, ms): time runs slower for a while
 // Pieces move on the table's own clock (the t of apply / step / fill), which slow() stretches.
 //
-// The art: {glsl: {both, view}, n, rows, apply(state, calm, t), step(t, dt, scene) -> busy, fill(data, t) -> highest point}
+// The art: {glsl: {both, view}, n, rows, apply(state, calm, t), step(t, dt, scene) -> busy, fill(data, t, key) -> highest point}      key: the way to the lamp
 //   glsl.both   `float slabSd(vec2)` the outline of the table, `vec4 light(vec2 p)` = (light of player 1, of player 2, lamp, corners)
 //               at a point of the table top; it is painted into a small picture first, so one lookup lights a pixel
 //   glsl.view   `void table(vec3 ro, vec3 rd, float t0, inout Hit h)`, `void pieces(vec3 ro, vec3 rd, inout Hit h)`,
 //               `vec3 shade(vec3 ro, vec3 rd, Hit h)`, `vec3 air(vec3 ro, vec3 rd, float T)`
 //   atlas       optional: () -> a canvas, read in glsl.view through `uniform sampler2D uAtlas`; theme: {dark, light} colours over THEME
 //   fill        writes n * rows * 4 numbers, read in the shader with D(i, row)
-//   lobby, end  optional: {roll, zoom, tilt, turn, right} how the camera stands there. turn: seen from beside, for a board that stands upright
+//   lobby, end  optional: {roll, zoom, tilt, turn, right} how the camera stands there (end: zoom and small are its size on a wide screen and on a phone). turn: seen from beside, for a board that stands upright
 //   play        optional: {tilt, roll, zoom, H, y}: a game of heights is played leaning back (tower-scene.js). The SVG no longer matches the board then: the page
 //               asks art.pick(from, to) for the cell under the finger, and StageScene.spot(x, y, z) for where a point of the board shows
 //   boxes       optional: (data, put): put(i, x, y, r, z0, z1) = the space item i (0..31) stands in. The shader then asks `uint near()` which
 //               items a pixel can meet at all, and takes them one by one with `low(m)`, lowest first
 //   reach       optional: (was, data, add): add(x, y, r, top) = where the picture differs between two fills (a square of the table, up to a height).
-//               Seen from straight above only that is drawn again
+//               While the camera stands still only that is drawn again (seen from straight above, or in a game with a `play` view)
+//   mesh        optional: pieces made of triangles: {vert, frag, build(), list(data, put)}
+//               build -> {at: Float32Array [x y z shade, nx ny nz -] a corner, index, parts: [[first, count]]}; list calls put(part, i) for each item i on the table
+//               vert  `void pose(int i, vec3 p, vec3 n, out vec3 P, out vec3 N, out mat3 M)`: where a corner of item i stands, M: how the item is turned
+//               frag  `vec3 body(int i, vec3 q, float shade, mat3 M, vec3 P, vec3 N, vec3 ro, vec3 rd)`: its colour there, q: the corner before pose
+//               What lies below the table top is not drawn
 // It draws only what changed, while something moves, then sharpens it over a few frames and stops.
 (() => {
   'use strict';
@@ -34,7 +40,7 @@
   const still = matchMedia('(prefers-reduced-motion: reduce)');
 
   const VS = `#version 300 es
-in vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }`;
+in vec2 a; void main(){ gl_Position = vec4(a, 1., 1.); }`;      // as far away as can be: behind every solid piece
   const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 uniform sampler2D uData; uniform float uDark; uniform vec3 uKey;
@@ -85,7 +91,7 @@ vec3 stone(vec3 P, vec3 rd, int m, vec3 N, vec3 lit, vec4 hi, vec3 hiC){
 `;
   const LFS = both => HEAD + both + `
 void main(){ vec2 p = (gl_FragCoord.xy/${LM}. - .5)*2.*EXT; o = sqrt(clamp(light(p), 0., 4.)/4.) + (hash(gl_FragCoord.xy) - .5)/255.; }`;
-  const FS = (both, view, grid) => HEAD + `
+  const ROOM = (both, view, grid) => HEAD + `
 uniform vec2 uRes, uC, uJit;                     // canvas px, board centre px, sub-pixel shift
 uniform mat3 uCam;                               // how the camera is turned
 uniform float uF, uH, uTop, uHush;               // focal length px, camera distance, the highest point on the table, how far the lamp is down
@@ -110,7 +116,9 @@ vec3 waves(vec2 p, vec2 g, float edge, bool tile){
   }
   return s;
 }
-` + both + (grid ? GRIDVIEW : '') + view + `
+vec4 film(vec3 col){ return vec4(pow(1. - exp(-col*1.25), vec3(1./2.2)) + (hash(gl_FragCoord.xy + uJit*17.) - .5)/200., 1.); }
+` + both + (grid ? GRIDVIEW : '') + view;
+  const FS = (...g) => ROOM(...g) + `
 void main(){
   vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) + uJit;
   vec3 ro = uCam*vec3(0, 0, uH), rd = normalize(uCam*vec3((px - uC)/uF, -1.));
@@ -136,14 +144,30 @@ void main(){
     col = cFloor*((amb()*1.05 + cLamp*.5*L.z)*drop*L.w + (uPal[0]*L.x + uPal[1]*L.y)*mix(.9, 4.2, uDark));
     col = mix(col, cSky, far);
   } else if (h.m > 2) col = shade(ro, rd, h);
-  col += air(ro, rd, h.t);
-  col = 1. - exp(-col*1.25);
-  col = pow(col, vec3(1./2.2));
-  col += (hash(gl_FragCoord.xy + uJit*17.) - .5)/200.;
-  o = vec4(col, 1.);
+  o = film(col + air(ro, rd, h.t));
+}`;
+  // solid pieces: the same camera as above, for corners. They are drawn twice, first only how near they are (uDeep), then each pixel once
+  const MESHV = mesh => `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+layout(location = 0) in vec4 a; layout(location = 1) in vec4 b;
+uniform sampler2D uData; uniform int uI; uniform mat3 uCam; uniform vec2 uRes, uC, uJit; uniform float uF, uH;
+out vec3 vP, vN, vQ; out float vS; flat out mat3 vM;
+vec4 D(int i, int row){ return texelFetch(uData, ivec2(i, row), 0); }
+` + mesh.vert + `
+void main(){
+  pose(uI, a.xyz, b.xyz, vP, vN, vM); vQ = a.xyz; vS = a.w;
+  vec3 v = vP*uCam; float w = uH - v.z, n = uH - 700., f = uH + 700.; vec2 px = uC + uF*v.xy/w - uJit;
+  gl_Position = vec4((px/uRes*2. - 1.)*vec2(1., -1.)*w, ((f + n)*w - 2.*f*n)/(f - n), w);
+}`;
+  const MESHF = (both, view, grid, mesh) => ROOM(both, view, grid) + `
+uniform int uI; uniform bool uDeep; in vec3 vP, vN, vQ; in float vS; flat in mat3 vM;
+` + mesh.frag + `
+void main(){
+  if (vP.z < 0.) discard; if (uDeep) { o = vec4(0.); return; }
+  vec3 ro = uCam*vec3(0, 0, uH); o = film(body(uI, vQ, vS, vM, vP, normalize(vN), ro, normalize(vP - ro)));
 }`;
 
-  let cv = null, gl = null, main = null, lamp = null, tex = null, lmTex = null, lmBuf = null;
+  let cv = null, gl = null, main = null, lamp = null, solid = null, men = null, tex = null, lmTex = null, lmBuf = null;
   let board = null, tint = null, art = null, on = false, wanted = true, name = 'lobby', onLost = null;
   let cam = null, camFrom = null, camTo = null, camT = -1e9, camDur = 1;
   let colors = null, live = null, shown = null, demo = [], demoAt = 0, demoFrom = 0, demoNext = 0, pace = 1150, lobbySince = 0;
@@ -163,17 +187,17 @@ void main(){
   };
 
   // handed to the driver, which works on it beside the page; asking how it went would wait for it
-  function program(fs) {
+  function program(fs, vs = VS) {
     const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
-    const p = gl.createProgram(), all = [sh(gl.VERTEX_SHADER, VS), sh(gl.FRAGMENT_SHADER, fs)]; for (const s of all) gl.attachShader(p, s); gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p);
+    const p = gl.createProgram(), all = [sh(gl.VERTEX_SHADER, vs), sh(gl.FRAGMENT_SHADER, fs)]; for (const s of all) gl.attachShader(p, s); gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p);
     return { p, check() { if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(all.map(s => gl.getShaderInfoLog(s)).join('') || gl.getProgramInfoLog(p) || 'link'); }, u: new Proxy({}, { get: (t, k) => k in t ? t[k] : (t[k] = gl.getUniformLocation(p, k)) }) };   // looked up once by name
   }
   function compile() {
     const { both, view, grid } = art.glsl, all = grid ? both.replace('/*GRID*/', GRID) : both;
-    lamp = program(LFS(all)); main = program(FS(all, view, grid));
+    lamp = program(LFS(all)); main = program(FS(all, view, grid)); solid = art.mesh ? program(MESHF(all, view, grid, art.mesh), MESHV(art.mesh)) : null;
   }
   function build() {
-    lamp.check(); main.check();
+    lamp.check(); main.check(); solid?.check();
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     const texture = (w, h, inner, type, filter) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, inner, w, h, 0, gl.RGBA, type, null); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
@@ -181,6 +205,11 @@ void main(){
     if (art.atlas) {
       gl.activeTexture(gl.TEXTURE2); const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, art.atlas()); gl.generateMipmap(gl.TEXTURE_2D);
       for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); gl.activeTexture(gl.TEXTURE0);
+    }
+    if (solid) {
+      const { at, index, parts } = art.mesh.build(), vao = gl.createVertexArray(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, at, gl.STATIC_DRAW);
+      for (const k of [0, 1]) { gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, 4, gl.FLOAT, false, 32, k*16); }
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW); gl.bindVertexArray(null); men = { vao, parts, type: index.BYTES_PER_ELEMENT === 4 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, size: index.BYTES_PER_ELEMENT };
     }
     lmTex = texture(LM, LM, gl.RGBA8, gl.UNSIGNED_BYTE, gl.LINEAR);
     lmBuf = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, lmBuf); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, lmTex, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -203,18 +232,18 @@ void main(){
   function start() {
     try {
       cv = document.createElement('canvas'); cv.id = 'scene'; cv.setAttribute('aria-hidden', 'true');
-      gl = cv.getContext('webgl2', { alpha: false, antialias: false, depth: false, preserveDrawingBuffer: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: !/[?&]scene=1/.test(location.search) });
+      gl = cv.getContext('webgl2', { alpha: false, antialias: !!art.mesh && devicePixelRatio < 1.6, depth: !!art.mesh, preserveDrawingBuffer: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: !/[?&]scene=1/.test(location.search) });
       if (!gl) throw Error('no webgl2');
       cv.addEventListener('webglcontextlost', e => { e.preventDefault(); stop(); onLost?.(); });
       compile();
     } catch (e) { return fail(e); }
     // the first time on a device the shaders take the driver seconds: the page goes on with the flat board and changes over when they are ready
-    const ext = gl.getExtension('KHR_parallel_shader_compile'), ready = () => !ext || gl.isContextLost() || passed() && [lamp, main].every(q => gl.getProgramParameter(q.p, ext.COMPLETION_STATUS_KHR));
+    const ext = gl.getExtension('KHR_parallel_shader_compile'), ready = () => !ext || gl.isContextLost() || passed() && [lamp, main, solid].every(q => !q || gl.getProgramParameter(q.p, ext.COMPLETION_STATUS_KHR));
     // asking how a shader is getting on waits for everything handed over before it; the state of a fence does not, so that comes first
     let fence = ext && gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
     const passed = () => { if (!fence || gl.isContextLost()) return true; if (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) return false; gl.deleteSync(fence); fence = null; return true; };
     if (!ext) return open();
-    const my = ++waits; waiting = my; document.body.classList.add('scene-wait');
+    const my = ++waits; waiting = my; document.body.classList.add('scene-wait'); if (art.mesh) setTimeout(art.mesh.build, 20);      // the shapes, while the driver is busy
     const look4 = () => { if (waiting !== my) return; if (!ready()) return setTimeout(look4, fence ? 16 : 60); waiting = 0; document.body.classList.remove('scene-wait'); if (open()) { shown = null; if (live) sync(live); } onLost?.(); }; setTimeout(look4, 16);
     return true;
   }
@@ -232,14 +261,14 @@ void main(){
     if (v && !on && !waiting) { if (start() && on && live) { shown = null; sync(live); } } else if (!v && (on || waiting)) stop();
     return on;
   }
+  const picture = () => solid ? [main, solid] : [main];      // the programs that draw what is seen
   // the theme or the players' colours changed
   function repaint() {
     if (!on) return;
     const t = tint(), night = rgb(t.bg).reduce((x, y) => x + y) < 1, th = { ...THEME[night ? 'dark' : 'light'], ...art.theme?.[night ? 'dark' : 'light'] };
-    colors = [rgb(t.p1), rgb(t.p2)]; gl.useProgram(main.p); const U = main.u;
-    for (const k of ['cTile', 'cGroove', 'cWall', 'cFloor', 'cSky']) gl.uniform3fv(U[k], hex(th[k]));
-    if (art.atlas) gl.uniform1i(U.uAtlas, 2); gl.uniform3fv(U.uLamp, th.cLamp); gl.uniform3fv(U['uPal[0]'], colors.flat());
-    for (const q of [main, lamp]) { gl.useProgram(q.p); gl.uniform1f(q.u.uDark, night ? 1 : 0); gl.uniform1i(q.u.uData, 0); gl.uniform1i(q.u.uLight, 1); gl.uniform1i(q.u.uTiles, 3); }
+    colors = [rgb(t.p1), rgb(t.p2)];
+    for (const { p, u: U } of picture()) { gl.useProgram(p); for (const k of ['cTile', 'cGroove', 'cWall', 'cFloor', 'cSky']) gl.uniform3fv(U[k], hex(th[k])); if (art.atlas) gl.uniform1i(U.uAtlas, 2); gl.uniform3fv(U.uLamp, th.cLamp); gl.uniform3fv(U['uPal[0]'], colors.flat()); }
+    for (const q of [...picture(), lamp]) { gl.useProgram(q.p); gl.uniform1f(q.u.uDark, night ? 1 : 0); gl.uniform1i(q.u.uData, 0); gl.uniform1i(q.u.uLight, 1); gl.uniform1i(q.u.uTiles, 3); }
     shade++; wake();
   }
 
@@ -249,7 +278,7 @@ void main(){
     const W = innerWidth, H = innerHeight, r = board.getBoundingClientRect(), wide = W >= 900, S = board.offsetWidth/524;   // offsetWidth: the size without a running css animation
     if (which === 'play' && art.play) { const q = art.play, z = wide ? q.zoom : q.small || q.zoom; return { S: S*(z || 1), H: q.H || 1400, tilt: q.tilt, turn: 0, roll: (flip() ? Math.PI : 0) + (q.roll || 0), x: r.left + r.width/2, y: r.top + r.height*(q.y ?? .5) }; }
     if (which === 'play') return { S, H: 1400, tilt: 0, turn: 0, roll: flip() ? Math.PI : 0, x: r.left + r.width/2, y: r.top + r.height/2 };
-    if (which === 'end') return { S: S*(wide ? .88 : .83), H: 1050, tilt: art.end?.tilt ?? .74, turn: art.end?.turn || 0, roll: (flip() ? Math.PI : 0) + (art.end?.roll ?? .16), x: r.left + r.width*(wide ? .47 : .48), y: r.top + r.height*.47 };
+    if (which === 'end') return { S: S*(wide ? art.end?.zoom || .88 : art.end?.small || .83), H: 1050, tilt: art.end?.tilt ?? .74, turn: art.end?.turn || 0, roll: (flip() ? Math.PI : 0) + (art.end?.roll ?? .16), x: r.left + r.width*(wide ? .47 : .48), y: r.top + r.height*.47 };
     // the lobby: the free space beside (desktop) or above (phone) the settings
     const side = document.getElementById('lobbyFree')?.getBoundingClientRect(), fx = side && side.width ? side : { left: 0, top: 0, width: wide ? W - 440 : W, height: wide ? H : H*.42 };
     const L = wide ? Math.min(fx.width/600, H/640) : Math.min(fx.width/(art.lobby?.turn ? 595 : 540), fx.height/(art.lobby?.turn ? 520 : 330));      // an upright board is as tall as it is wide, and stands to the right
@@ -357,7 +386,7 @@ void main(){
   // what is not as it was in the last picture: null, or a rectangle of the canvas
   function changed(full, moved) {
     const all = [0, 0, cv.width, cv.height], rings = waves.filter(w => T >= w.t0).map(w => { const z = w.size*(1 - Math.pow(1 - Math.max(0, (T - w.t0)/w.dur), 2.2)); return [w.x, w.y, z + 3.6*(15 + z*.06)]; }), old = ringWas; ringWas = rings;
-    if (full) return all; if (!moved && !rings.length && !old.length) return null; if (!art.reach || cam.tilt > .001 || cam.turn) return all;
+    if (full) return all; if (!moved && !rings.length && !old.length) return null; if (!art.reach || !art.play && (cam.tilt > .001 || cam.turn)) return all;
     let r = null; const add = (x, y, q, top = 0) => { r = join(r, span(x, y, q, -SLAB, top)); };
     if (moved) art.reach(was, data, add);
     for (const [x, y, q] of [...rings, ...old]) { const a = Math.max(-HALF, x - q), b = Math.min(HALF, x + q), c = Math.max(-HALF, y - q), d = Math.min(HALF, y + q); if (a < b && c < d) r = join(r, span((a + b)/2, (c + d)/2, (b - a)/2, -SLAB, 0, (d - c)/2)); }
@@ -378,27 +407,36 @@ void main(){
     const kx = -.42, ky = -.52, kc = Math.cos(lr), ks = Math.sin(lr), kl = Math.hypot(kx, ky, 1), key = [(kx*kc - ky*ks)/kl, (kx*ks + ky*kc)/kl, 1/kl];
     const mat = turned(lr, ly, lt);
     Object.assign(eye, { m: mat, x: cam.x*s, y: cam.y*s, f: cam.S*cam.H*s, h: cam.H });
-    top = art.fill(data, T); let moved = false; for (let i = 0; i < data.length && !moved; i++) moved = data[i] !== was[i];
+    top = art.fill(data, T, key); let moved = false; for (let i = 0; i < data.length && !moved; i++) moved = data[i] !== was[i];
     const seen = [mat, eye.x, eye.y, eye.f, eye.h, hush, shade, cv.width, cv.height].join(), full = seen !== look, rect = changed(full, moved); look = seen;
     if (!rect && (busy || !soft)) { if (moved) was.set(data); return; }
     const box = rect ? sample > 1 ? join(soft, rect) : rect : soft; if (rect) { soft = join(soft, rect); sample = 0; } const [jx, jy] = JIT[sample];
     if (rect) {                                          // what stands on the table, and the light it gives
       const k = key.join() + shade; if (moved || k !== keyWas) {
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, art.n, art.rows, gl.RGBA, gl.FLOAT, data);
-        gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, lmBuf); gl.viewport(0, 0, LM, LM); gl.useProgram(lamp.p); gl.uniform3fv(lamp.u.uKey, key); gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, lmBuf); gl.viewport(0, 0, LM, LM); gl.useProgram(lamp.p); gl.uniform3fv(lamp.u.uKey, key); gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, lmTex); keyWas = k;
       }
       was.set(data); if (art.boxes) sort();
     }
-    const U = main.u; gl.useProgram(main.p); gl.uniformMatrix3fv(U.uCam, false, mat); gl.uniform1f(U.uHush, hush); gl.viewport(0, 0, cv.width, cv.height);
-    gl.uniform3fv(U.uKey, key); gl.uniform2f(U.uRes, cv.width, cv.height); gl.uniform2f(U.uJit, jx, jy); gl.uniform1f(U.uTop, top);
-    gl.uniform2f(U.uC, cam.x*s, cam.y*s); gl.uniform1f(U.uF, cam.S*cam.H*s); gl.uniform1f(U.uH, cam.H);
+    gl.viewport(0, 0, cv.width, cv.height);
     wv.fill(0); waves.forEach((w, i) => { const q = Math.max(0, (T - w.t0)/w.dur); wv.set([w.x, w.y, w.size*(1 - Math.pow(1 - q, 2.2)), T < w.t0 ? 0 : w.amp*Math.pow(1 - q, 1.6)*Math.min(1, q*9)], i*4); wc.set(colors[w.c] || [1, 1, 1], i*3); });
-    gl.uniform4fv(U['uWave[0]'], wv); gl.uniform3fv(U['uWaveC[0]'], wc);
+    for (const { p, u: U } of picture()) {
+      gl.useProgram(p); gl.uniformMatrix3fv(U.uCam, false, mat); gl.uniform1f(U.uHush, hush); gl.uniform3fv(U.uKey, key); gl.uniform2f(U.uRes, cv.width, cv.height); gl.uniform2f(U.uJit, jx, jy); gl.uniform1f(U.uTop, top);
+      gl.uniform2f(U.uC, cam.x*s, cam.y*s); gl.uniform1f(U.uF, cam.S*cam.H*s); gl.uniform1f(U.uH, cam.H); gl.uniform4fv(U['uWave[0]'], wv); gl.uniform3fv(U['uWaveC[0]'], wc);
+    }
     // a still picture is the mean of several, each shifted by part of a pixel
     if (sample) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 1/(sample + 1)); } else gl.disable(gl.BLEND);
-    gl.enable(gl.SCISSOR_TEST); gl.scissor(box[0], cv.height - box[3], box[2] - box[0], box[3] - box[1]); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.SCISSOR_TEST);
+    gl.enable(gl.SCISSOR_TEST); gl.scissor(box[0], cv.height - box[3], box[2] - box[0], box[3] - box[1]); if (solid) stand(); gl.useProgram(main.p); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.SCISSOR_TEST);
     if (++sample >= SAMPLES) { soft = null; sample = 0; }
+  }
+  // the solid pieces; in a picture that is mixed into the mean of the last ones each pixel of them once. The table then fills only what is left
+  function stand() {
+    const { u: U, p } = solid, all = () => art.mesh.list(data, (k, i) => { const [first, count] = men.parts[k]; gl.uniform1i(U.uI, i); gl.drawElements(gl.TRIANGLES, count, men.type, first*men.size); });
+    gl.useProgram(p); gl.bindVertexArray(men.vao); gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.depthFunc(gl.LESS);
+    if (sample) { gl.colorMask(false, false, false, false); gl.uniform1i(U.uDeep, 1); all(); gl.colorMask(true, true, true, true); gl.depthFunc(gl.EQUAL); gl.depthMask(false); }
+    gl.uniform1i(U.uDeep, 0); all();
+    gl.bindVertexArray(null); gl.disable(gl.CULL_FACE); gl.depthFunc(gl.LEQUAL);
   }
   // a point of the board at height z, where the camera above sees it (for marks the SVG lays over a raised piece)
   const lift = (v, z) => (v - HALF)*(1400/(1400 - z)) + HALF;
@@ -406,9 +444,10 @@ void main(){
   const StageScene = {
     hush(v) { hushTo = still.matches ? 0 : v; if (on && hushTo !== hush) wake(); }, slow(r, ms) { if (still.matches) return; rate = r; slowTill = now() + ms; }, get clock() { return T; },
     mount, view, sync, repaint, enable, ring, wake, lift, ray, spot,
+    use(a) { if (a === art) return; const was = on || !!waiting; if (was) stop(); art = a; pace = a.pace || pace; if (was && start() && on && live) { shown = null; sync(live); } },
     demo(list, from) { demo = list; demoFrom = from || 0; demoAt = demoFrom; if (on && name === 'lobby') wake(); },
     refit() { if (!on) return; const to = shot(name); if (!camTo || Math.abs(to.x - camTo.x) + Math.abs(to.y - camTo.y) + Math.abs(to.S - camTo.S)*300 < .6) return; if (now() - camT <= camDur) camTo = to; else if (name === 'lobby') { camDur = still.matches ? 1 : 420; place(false); } else place(true); wake(); },
-    get on() { return on; }, get active() { return on || !!waiting; }, get side() { return cam ? Math.min(1, Math.max(0, cam.tilt/.5)) : 0; }, get at() { return name; }, get wanted() { return wanted; }, get still() { return still.matches; }, get soft() { return soft; }, again() { look = ''; wake(); },
+    get on() { return on; }, get leans() { return on && !!art.play; }, get active() { return on || !!waiting; }, get side() { return cam ? Math.min(1, Math.max(0, cam.tilt/.5)) : 0; }, get at() { return name; }, get wanted() { return wanted; }, get still() { return still.matches; }, get soft() { return soft; }, again() { look = ''; wake(); },
   };
   window.StageScene = StageScene;
 })();
