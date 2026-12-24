@@ -182,8 +182,9 @@
   ]);
 
   // ---------- the hand over the lit table (stage-scene.js, quoridor-scene.js) ----------
-  // at(): {on, name: 'lobby' | 'play' | 'end', tilt: the camera's, eye: {m: its turn, x y f h} or null, px: canvas pixels to one of css, mine: may the player move}
+  // at(): {on, name: 'lobby' | 'play' | 'end', tilt: the camera's, up: the board stands upright, eye: {m: its turn, x y f h} or null, px: canvas pixels to one of css, mine: may the player move}
   // tap([x, y], side): the table was tapped before a game, side: -1 left .. 1 right; wake(): there is something to draw
+  // The place that was taken goes with the finger: beyond the middle of a lying table, and on the front of an upright one, that is the other way round
   // What comes back: yaw, lean, drift: how far the table is turned by hand and turns on after the end; sx, sy: the mouse, softly; a: how strong the light is
   function hand({ board, at, tap, wake }) {
     const H = { x: 0, y: 0, r: 74, a: 0, yaw: 0, lean: 0, v: 0, drift: 0, held: null, sx: 0, sy: 0 }, now = () => performance.now(), free = $('lobbyFree'), HALF = 262;
@@ -197,13 +198,13 @@
       mx = e.clientX/innerWidth*2 - 1; my = e.clientY/innerHeight*2 - 1; const q = at(), h = H.held; if (!q.on) return;
       if (h && h.id === e.pointerId) {
         const dx = e.clientX - h.x, dy = e.clientY - h.y, k = 2.5/Math.min(innerWidth, 620), t = now(); h.way += Math.hypot(dx, dy); h.x = e.clientX; h.y = e.clientY; if (h.way < 7) return;
-        if (!moved) { moved = true; document.body.classList.add('scene-held'); } H.yaw += dx*k; H.v = H.v*.6 + dx*k/Math.max(6, t - h.t)*.4; h.t = freed = t; H.lean = Math.max(.30 - q.tilt, Math.min(1.24 - q.tilt, H.lean - dy*k*.55)); to = 0; wake(); return;
+        if (!moved) { moved = true; document.body.classList.add('scene-held'); } H.yaw += dx*k*h.dir; H.v = H.v*.6 + dx*k*h.dir/Math.max(6, t - h.t)*.4; if (q.up) H.yaw = Math.max(-.7, Math.min(.7, H.yaw)); h.t = freed = t; H.lean = Math.max((q.up ? -.5 : .30) - q.tilt, Math.min((q.up ? .3 : 1.24) - q.tilt, H.lean - dy*k*.55)); to = 0; wake(); return;
       }
       if (!q.eye || (!board.contains(e.target) && e.target !== free) || (e.pointerType !== 'mouse' && !down)) { to = 0; return; } light(e, down ? 1 : q.name !== 'play' || q.mine ? .55 : .3);
     }, { passive: true });
     addEventListener('pointerdown', e => {
-      const { on, name } = at(); if (!on || e.button || !e.isPrimary) return; const mine = name === 'end' ? board.contains(e.target) : name === 'lobby' && e.target === free; if (!mine && !board.contains(e.target)) return; down = true; light(e, 1);
-      if (mine) { H.held = { id: e.pointerId, x: e.clientX, y: e.clientY, way: 0, t: now() }; moved = false; H.v = 0; try { e.target.setPointerCapture(e.pointerId); } catch { } }
+      const { on, name, up, eye, px } = at(); if (!on || e.button || !e.isPrimary) return; const mine = name === 'end' ? board.contains(e.target) : name === 'lobby' && e.target === free; if (!mine && !board.contains(e.target)) return; down = true; light(e, 1);
+      if (mine) { H.held = { id: e.pointerId, x: e.clientX, y: e.clientY, way: 0, t: now(), dir: up || eye && e.clientY*px < eye.y ? -1 : 1 }; moved = false; H.v = 0; try { e.target.setPointerCapture(e.pointerId); } catch { } }
     });
     const up = e => {
       down = false; seen = now(); if (e.pointerType !== 'mouse' || e.type === 'pointercancel') to = 0; const h = H.held; if (!h || h.id !== e.pointerId) return; H.held = null; freed = now(); document.body.classList.remove('scene-held'); if (now() - h.t > 60) H.v = 0; wake();
@@ -221,7 +222,7 @@
           H.a += (q - H.a)*(1 - Math.exp(-dt/(q > H.a ? 70 : 230))); if (!q && H.a < .006) H.a = to = 0; busy = true;
         }
         if (name === 'play') return busy; if (H.held) return true;      // turned by hand it runs on a little; the lobby finds back by itself
-        if (Math.abs(H.v) > 2e-5) { H.yaw += H.v*dt; H.v *= Math.exp(-dt/620); busy = true; } else H.v = 0;
+        if (Math.abs(H.v) > 2e-5) { H.yaw += H.v*dt; if (at().up) H.yaw = Math.max(-.7, Math.min(.7, H.yaw)); H.v *= Math.exp(-dt/620); busy = true; } else H.v = 0;
         if (name === 'lobby' && t - freed > 3200 && (H.yaw || H.lean)) { H.yaw -= Math.round(H.yaw/(2*Math.PI))*2*Math.PI; const b = Math.exp(-dt/1500); H.yaw *= b; H.lean *= b; if (Math.abs(H.yaw) + Math.abs(H.lean) < .002) H.yaw = H.lean = 0; busy = true; }
         if (name === 'end' && rest && !still.matches && H.drift < .19) { H.drift += (.2 - H.drift)*(1 - Math.exp(-dt/5200)); busy = true; }      // slower and slower
         return busy;

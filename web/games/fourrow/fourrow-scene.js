@@ -113,5 +113,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     for (let k = 0; k < N; k++) { const d = disc[k]; if (d.s > 0) { data.set([d.y, d.s, d.c, d.a], k*4); data.set([d.glow, d.last], (w + k)*4); } if (land[k] > 0) data.set([land[k], trayC], (2*w + k)*4); }
     data.set([trayX, tray, trayC], N*4); data.set(ends, (N + 1)*4); data.set([beam, beamC], (w + N + 1)*4); return 1;
   }
-  window.FourrowScene = { glsl: { both, view, grid: false }, n: N + 2, rows: 3, apply, step, fill, pace: 1000, lobby: { roll: 0, tilt: .06, turn: .09, zoom: .79, right: .13 }, end: { roll: 0, tilt: .05, turn: .09 }, U, TRAY, HOLE, at };
+  window.FourrowScene = { glsl: { both, view, grid: false }, n: N + 2, rows: 3, apply, step, fill, pace: 1000, lobby: { roll: 0, tilt: -.20, turn: .46, zoom: .79, right: .10 }, play: { tilt: -.15, turn: .30, zoom: .93, small: .93 }, end: { roll: 0, tilt: -.18, turn: .44 },
+    // the place on the front of the board that a line of sight meets
+    pick(from, to) { const t = -from[2]/to[2]; return { x: from[0] + to[0]*t, y: from[1] + to[1]*t }; }, U, TRAY, HOLE, at };
 })();

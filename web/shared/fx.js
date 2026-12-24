@@ -124,7 +124,7 @@
   const Sound = (() => {
     let ac = null, on = true, voices = null;
     try { on = localStorage.getItem('qqq-sound') !== '0'; } catch {}
-    const device = () => { if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (A) ac = new A(); } return ac; };
+    const device = () => { if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (A) ac = new A({ latencyHint: 'balanced' }); } return ac; };
     const ctx = () => { if (device() && ac.state === 'suspended') ac.resume(); return ac; };
     // opening the sound device takes up to 0.5 s, and everything waits for it: done as soon as the page stands (boot), while only what the browser moves by itself moves, not inside the first tap
     const open = () => { const a = on && !document.hidden && document.getElementById('board') && device(); if (a) { chain(a); warm?.(a, bus); } }; let warm = null;
@@ -170,7 +170,8 @@
     function play(kind) {
       if (!on || document.hidden) return;
       const a = ctx(); if (!a) return;
-      const t = a.currentTime + 0.005, r = 0.94 + Math.random() * 0.12;
+      const t = a.currentTime + Math.min(.06, Math.max(.012, (a.baseLatency || 0) + .006)), r = 0.94 + Math.random() * 0.12;
+      // t: later than the piece of sound the device is working on; one that starts late begins in the middle of its attack, and cracks
       // a page can bring its own sounds: voices[kind](context, start time, where to connect)
       if (voices && voices[kind]) { voices[kind](a, t, chain(a)); if (kind === 'win') setTimeout(buzz, 1000 * (voices.late?.() || 0), [20, 40, 20]); return; }
       if (kind === 'move') {          // a piece set down on a wooden board: dull knock + short click
