@@ -3329,9 +3329,28 @@ body.recording #status { order: 2; }
     clearThreads(); threadKey = '';
     setToast(''); notice = ''; remoteLost = null;
     ratedDone = false; lastEloChange = null; rated = true; fair = true; custom = false; prize = null; tookBack = false;
-    gameStart = Date.now();
+    gameStart = Date.now(); waits = false;
     if(!quiet){ refreshLegalWalls(); refreshAll(); }
   }
+  // a game that is left in the middle waits, and goes on when the page opens again (as on the other pages, stage.js). waits: one from before is still kept
+  let waits = false;
+  function park(){
+    if(waits) return; const c = liveCtx || {mode, mySeat, first: window.__qFirst | 0}; if(c.mode === 'online') return;
+    try {
+      if(isSetup() || !moveList.length || gameOver || view && !liveState){ localStorage.removeItem('qq-open'); return UI.float('quoridor', false); }
+      if(c.mode === 'ai' && mode === 'ai') keepLast();
+      localStorage.setItem('qq-open', JSON.stringify({...c, moves: codes(), times, rated, fair, custom, tookBack, sec: Math.round((Date.now() - gameStart)/1000)})); UI.float('quoridor');
+    } catch {}
+  }
+  function resume(){
+    let r = null; try { r = JSON.parse(localStorage.getItem('qq-open')); } catch {}
+    if(!r || !['ai', 'local'].includes(r.mode) || !Array.isArray(r.moves) || !r.moves.length || !playable(r.moves, r.first | 0)) return;
+    mode = r.mode; mySeat = r.mySeat ? 1 : 0; if(mode === 'local') localFirst = r.first | 0;
+    Setup.leave(); syncControls(); applyRotation(true); rebuild(r.moves, r.first | 0);
+    times = r.times || []; rated = !!r.rated; fair = !!r.fair; custom = !!r.custom; tookBack = !!r.tookBack; gameStart = Date.now() - (r.sec || 0)*1000; turnAt = Date.now();
+    refreshAll(); setToast('두던 판을 이어서 해요'); if(aiMoves(state.turn)) scheduleAiTurn();
+  }
+  addEventListener('pagehide', park); document.addEventListener('visibilitychange', () => { if(document.hidden) park(); });
   // Replays a move list onto a fresh board (undo, online sync): no AI, no record.
   function rebuild(list, first){
     // the moves that stay keep their times (an undo, a synced list)
@@ -4069,7 +4088,7 @@ body.recording #status { order: 2; }
     // rooms made before the shared module used another code format cannot be joined
     const room = new URLSearchParams(location.search).get('room');
     if(room && !/^[A-Z0-9]{4}$/i.test(room)){ notice = '예전 방 링크는 열 수 없어요 · 온라인 탭에서 새 방을 만들어 주세요'; refreshAll(); }
-    openFromHash();
+    if(openFromHash() || room) waits = true; else resume();
     loadBridge();
     // online.js changes the connection without telling the board: when it flips, redraw (moves and walls
     // depend on it); otherwise keep the status line in step (not while a history view is open)

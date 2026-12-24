@@ -247,5 +247,19 @@
   }
 
   const begin = () => { thumbs(); lobby(); sky(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', sky); }; if (document.readyState === 'loading') addEventListener('DOMContentLoaded', begin, { once: true }); else begin();
-  window.UI = { phone, prefs, menu, newGame, record, rgb, prize, hand, dawn };
+  // ---------- a game left in the middle floats, small, over the home page (home/index.html) ----------
+  // float(id): keeps a picture of its board; float(id, false): this game does not float any more
+  function float(id, open = true) {
+    try {
+      const old = JSON.parse(localStorage.getItem('qqq-float') || 'null'); if (!open) { if (old?.id === id) localStorage.removeItem('qqq-float'); return; }
+      let img = ''; const cv = document.getElementById('scene'), w = document.querySelector('.board-wrap');
+      if (cv && w && document.body.classList.contains('scene')) {
+        const r = w.getBoundingClientRect(), k = cv.width/innerWidth, m = r.width*.03, c = document.createElement('canvas'), x = c.getContext('2d'); c.width = c.height = 320;
+        x.drawImage(cv, (r.left - m)*k, (r.top - m)*k, (r.width + 2*m)*k, (r.height + 2*m)*k, 0, 0, 320, 320); img = c.toDataURL('image/jpeg', .85);
+      }
+      localStorage.setItem('qqq-float', JSON.stringify({ id, img }));
+    } catch { }
+  }
+
+  window.UI = { float, phone, prefs, menu, newGame, record, rgb, prize, hand, dawn };
 })();

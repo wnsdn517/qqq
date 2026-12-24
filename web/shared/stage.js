@@ -195,7 +195,7 @@
     const tip = g => g.line.at[g.line.at.length - 1], cur = () => view || { g: game, n: game.line.codes.length }, now = () => { const c = cur(); return c.g.line.at[c.n]; };
     const homeOf = g => g.mode === 'local' ? g.blue : g.mySeat, side = (g, seat) => G.names ? seat : seat === homeOf(g) ? 0 : 1, colorOf = (g, seat) => side(g, seat) ? 'var(--p2)' : 'var(--p1)';
     const nameOf = (g, seat) => g.mode === 'local' ? names[side(g, seat)] : seat === g.mySeat ? '나' : g.mode === 'ai' ? 'AI' : '상대';
-    const over = () => tip(game).over !== null, flipped = () => !!G.turns && homeOf(cur().g) === 1;
+    const over = (g = game) => tip(g).over !== null, flipped = () => !!G.turns && homeOf(cur().g) === 1;
     const myTurn = () => live && !view && !over() && !setup() && (game.mode === 'local' || tip(game).turn === game.mySeat) && (game.mode !== 'online' || onlineOn() && (!G.room || agreed));
     const aiTurn = () => live && !view && !over() && !setup() && game.mode === 'ai' && tip(game).turn !== game.mySeat;
     const setLine = (e, t) => { if (e.textContent !== t) e.textContent = t; }, sound = k => { try { Fx.sound.play(k); } catch { } }, buzz = p => { if (touch && navigator.vibrate) try { navigator.vibrate(p); } catch { } };
@@ -247,7 +247,20 @@
         moveCount: g.line.codes.length, moves: g.line.codes.slice(), durationSec: Math.round((Date.now() - g.t0)/1000), times: g.times.map(x => x == null ? null : Math.round(x/100)) });      // times in tenths of a second
       if (r) { g.prize = g.again ? null : Records.prize(r); if (g.mode === 'ai') window.Stats?.record(G.id, g.level, result); renderRecords(); }
     }
-    function begin(o) { halt(); view = tour = null; stopReplay(); game = make(o); live = true; notice = toast = ''; spent = null; turnAt = Date.now() + (StageScene.on && !still.matches ? 1300 : 0); hand.clear(); rotate(true); }
+    // a game that is left in the middle (the back key, the home button, a closed page) waits, and goes on when the page opens again. waits: one from before is still kept
+    let waits = false;
+    function park() {
+      if (mode === 'online' || waits) return; const g = game, n = g.line.codes.length; if (!live || !n || over()) { try { localStorage.removeItem(G.store + 'open'); } catch { } UI.float(G.id, false); return; }
+      store.set('open', JSON.stringify({ mode: g.mode, level: g.level, you: g.mode === 'local' ? null : G.colors[g.mySeat], ...(g.mode === 'local' && g.blue ? { blue: 1 } : {}), ...G.keep?.(tip(g)), begun: { turn: g.line.at[0].turn, free: g.line.at[0].free }, moves: g.line.codes, times: g.times.map(x => x == null ? null : Math.round(x/100)), sec: Math.round((Date.now() - g.t0)/1000), practice: g.practice, again: !!g.again })); UI.float(G.id);
+    }
+    function resume() {
+      let r = null; try { r = JSON.parse(store.get('open', 'null')); } catch { } if (!r || !Array.isArray(r.moves) || !r.moves.length) return false;
+      let g = null; try { g = openRec(r); const b = r.begun; if (b && !G.keep) g.line = lineOf(r.moves, b.free === undefined ? b.turn || undefined : { first: b.turn, free: b.free }); } catch { }      // who began and by which rule: a record leaves that to be worked out, a game in the middle cannot if (!g || g.line.codes.length !== r.moves.length || over(g) || g.mode === 'ai' && !G.foes[g.level]) return false;
+      const go = () => { if (!setup() || live || mode === 'online') return; mode = g.mode; if (mode === 'ai') level = g.level; Setup.leave(); begin({ ...g, rec: null, level, t0: Date.now() - (r.sec || 0)*1000, practice: !!r.practice, again: !!r.again }); controls(); refresh(); say('두던 판을 이어서 해요'); think(); };
+      waits = true; if (g.mode === 'ai' && G.gate?.(g.level)) { mode = 'ai'; level = g.level; controls(); gate().then(ok => { if (ok) go(); }); } else go();
+      return true;
+    }
+    function begin(o) { waits = false; halt(); view = tour = null; stopReplay(); game = make(o); live = true; notice = toast = ''; spent = null; turnAt = Date.now() + (StageScene.on && !still.matches ? 1300 : 0); hand.clear(); rotate(true); }
     function startNew() {
       note(''); if (mode === 'online') return; const go = () => { StageScene.hush(.5, 90); Setup.leave(() => { begin(); refresh(); think(); }); }, at = level;
       if (mode === 'ai' && G.gate?.(level)) gate().then(ok => { if (ok && setup() && !view && mode === 'ai' && level === at) go(); }); else go();
@@ -565,6 +578,7 @@
       if (setup() || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return; const N = cur().g.line.codes.length, c = cur().n, n = e.key === 'ArrowLeft' ? c - 1 : e.key === 'ArrowRight' ? c + 1 : e.key === 'Home' ? 0 : N;
       if (tour) { if (e.key.startsWith('Arrow')) { e.preventDefault(); if (e.key === 'ArrowRight' || tour.k) tourGo(tour.k + (e.key === 'ArrowRight' ? 1 : -1)); } return; } if (n < 0 || n > N || n === c) return; e.preventDefault(); stopReplay(); showAt(n);
     });
+    addEventListener('pagehide', park); document.addEventListener('visibilitychange', () => { if (document.hidden) park(); });
     addEventListener('hashchange', () => { if (!fromHash() && view?.g.rec) closeReplay(); });
     document.addEventListener('records:open', renderRecords); $('recList').addEventListener('click', e => { if (e.target.closest('a[href*="#replay="]')) fromRecs = recScroll().map(x => x?.scrollTop || 0); });
     { let hid = 0; document.addEventListener('visibilitychange', () => { if (document.hidden) { hid = Date.now(); G.stop(); return; } if (hid && mode !== 'online') turnAt += Date.now() - Math.max(hid, turnAt); hid = 0; queueEval(); if (!aiTurn()) think(); }); }      // a hidden tab stops the clock
@@ -611,7 +625,7 @@
       play: m => { if (view) leave(); return play(G.unwire ? G.unwire(m) : m); },
       moves: () => list(), notice(t) { notice = t; refresh(); },
     });
-    fromHash(); if (setup() && mode === 'ai' && G.gate?.(level)) gate(); let was = false; setInterval(() => { if (mode === 'online') askRoom(); if (mode !== 'online' || view) return; if (onlineOn() !== was) { was = onlineOn(); refresh(); } else status(); }, 700);
+    let held = false; if (fromHash() || /[?&]room=/.test(location.search)) waits = true; else held = resume(); if (setup() && !held && mode === 'ai' && G.gate?.(level)) gate(); let was = false; setInterval(() => { if (mode === 'online') askRoom(); if (mode !== 'online' || view) return; if (onlineOn() !== was) { was = onlineOn(); refresh(); } else status(); }, 700);
     Stage.say = say; Stage.redo = () => { if (!live) { game = make(); refresh(); } };
     Stage.draw = refresh; Stage.now = { get game() { return game; }, get home() { return homeOf(cur().g); }, get view() { return view; }, get done() { return done; }, any: chance => G.any(tip(game), chance), play, showAt, swingAt };      // for the checks
   }
