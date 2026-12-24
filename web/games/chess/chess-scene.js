@@ -285,6 +285,7 @@ vec3 body(int i, vec3 q, float ao, mat3 M, vec3 P, vec3 N, vec3 ro, vec3 rd){
         if (king && g.mate) lay(king, one ? winT - 120 : t - 5000, (g.from || [])[0]);
       } else if (king && g.mate && !king.fall) lay(king, t - 5000, (g.from || [])[0]);
     } else winT = 0;
+    if (g.quit === 0 || g.quit === 1) { const k = all.find(m => m.cell >= 0 && m.c === g.quit && m.k === KING); if (k && !k.fall) lay(k, prev && prev.quit == null && !calm ? t + 120 : t - 5000, -1); }      // given up: the king is laid down
     const lead = new Set(g.able || []);
     for (const m of all) { const c = m.cell, on = c >= 0; m.wup = on && c === g.sel ? 1 : 0; m.wrim = on && c === g.warn ? g.mate ? 0 : .7 : on && c === g.sel ? .8 : on && lead.has(c) ? .4 : 0; m.rc = on && c === g.warn ? 1 - m.c : m.c; }
     const put = (k, a, rim, c) => { if (k == null || k < 0) return; const q = tile[k]; q.want = a; q.wrim = rim; q.c = c; }; for (const q of tile) { q.want = q.wrim = 0; q.wdot = 0; q.wait = one ? markT + 60 : 0; }
@@ -306,6 +307,7 @@ vec3 body(int i, vec3 q, float ao, mat3 M, vec3 P, vec3 N, vec3 ro, vec3 rd){
         const o = m.out, v = (t - o.t0)/(o.kind === 'sink' ? 260 : 520); busy = true;
         if (v >= 1 || S.still) { m.out = null; m.s = 0; m.z = m.tip = 0; continue; }
         if (v > 0) {
+          if (!o.asked) { o.asked = true; S.ontake?.(o.x, o.y); }      // its sign flies off to who took it (stage.js)
           if (o.kind === 'sink') m.z = -deep*v*v;
           else {      // struck: pushed off, tipping over the far edge of his foot, and down into the stone
             if (!o.said) { o.said = true; if (o.hard) S.onland?.('hit', 0); } const p = 1 - (1 - v)*(1 - v); m.way = o.way; m.edge = FOOT[m.k]; m.tip = 1.36*Math.pow(v, 1.35); m.x = o.x + Math.cos(o.way)*17*p; m.y = o.y + Math.sin(o.way)*17*p; m.z = -(2*FOOT[m.k] + 8)*Math.pow(cl((v - .30)/.70), 1.6); m.glow = 1 - .8*v;
@@ -330,7 +332,7 @@ vec3 body(int i, vec3 q, float ao, mat3 M, vec3 P, vec3 N, vec3 ro, vec3 rd){
         else { if (m.nod) busy = true; if (drag) { m.way = 0; m.edge = 0; m.tip = go(m.tip, cl((m.x - px)*.03, -.2, .2), 70); } else m.tip = go(m.tip, 0, m.rise ? 150 : 90); if (!m.tip) m.rise = false; }
         if (m.hop) { const v = (t - m.hop)/460; busy = true; if (v >= 1 || S.still) m.hop = 0; else if (v > 0) m.z += Math.sin(Math.PI*v)*8; }
       }
-      const w = st?.win, on = winT && t >= winT; if (winT && !on) busy = true; m.glow = go(m.glow, !on ? 1 : w === m.c ? 1.5 : .2, 300); m.rim = go(m.rim, t < markT ? 0 : m.wrim || 0, 90); if (m.wrim && t < markT) busy = true;
+      const w = st?.win, on = winT && t >= winT; if (winT && !on) busy = true; m.glow = go(m.glow, st?.quit === m.c ? .4 : !on ? 1 : w === m.c ? 1.5 : .2, 300); m.rim = go(m.rim, t < markT ? 0 : m.wrim || 0, 90); if (m.wrim && t < markT) busy = true;
     }
     for (const q of tile) {
       const late = t < q.wait, soon = late && q.want > .15 ? 0 : 1; if (late) busy = true; q.a = go(q.a, q.want*soon, 110); q.rim = go(q.rim, q.wrim*soon, 110); q.dot = go(q.dot, late ? 0 : q.wdot, 90); if (q.dot > .01 && (q.wdot || !q.want) && q.dc !== undefined) q.c = q.dc;

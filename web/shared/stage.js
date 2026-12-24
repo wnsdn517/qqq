@@ -13,7 +13,9 @@
        keys [{id, label(position), on(position), run(), show(position)?}]: more buttons beside 무르기; vague: the judge is too rough
        to call a move a mistake, so there is no review; long: a move takes a wide line in the record; was {old: new}: levels that once had another name; solved: a sure judgement is the truth and may say `left`, the moves until the end
        (minus: seat 1 wins), so only a move that changes the result is a mistake; above: another art of the same game, seen from straight above (위에서 보기 in the settings).
-       took(position, seat) -> {is, html}: the pieces this side has taken, beside its name (each child with data-is)
+       took(position, seat) -> {is, html}: the pieces this side has taken, beside its name (each child with data-k, its kind); the last one taken in the game is ringed
+       takes(position, move, next) -> [{at: [x, y], w, k, html, turned}]: the pieces this move takes, which fly there. Stage.spoils makes both for boards of men
+       note(move, position, next) -> {pic, t, cap, tag}: how the move reads in the list, with small pictures
        tally(position, seat) -> {n, title}: the number beside a name; state, tell: a line under it, tell in full ink for what this side must not miss
        Stage.field(name, options, get, set) adds a choice to the lobby */
 (() => {
@@ -122,6 +124,20 @@
     };
   }
 
+  // ---------- what each side has taken, on a board of men ----------
+  // men(position) -> for each cell -1 | seat + 2*kind; start: that of the first position; at(cell) -> its middle; w: how wide a man is; signs: a picture for each kind (100 x 100); bare: no disc under it; one: all kinds count as one
+  function spoils({ men, start, at, w, signs = [], bare, one }) {
+    const count = (b, seat) => { const n = []; for (const v of b) if (v >= 0 && v % 2 === seat) { const k = one ? 0 : v >> 1; n[k] = (n[k] || 0) + 1; } return n; }, full = [0, 1].map(c => count(start, c));
+    const html = k => bare ? `<svg viewBox="0 0 100 100" aria-hidden="true"><path class="spoil" fill-rule="evenodd" d="${signs[k]}"/></svg>` : `<svg viewBox="-17 -17 34 34" aria-hidden="true"><circle class="spoil" r="14.500"/>${signs[k] ? `<path class="spoil-sign" fill-rule="evenodd" d="${signs[k]}" transform="scale(.19) translate(-50 -50)"/>` : ''}</svg>`;
+    return {
+      took(s, seat) {
+        const now = count(men(s), 1 - seat), lost = Array.from(full[1 - seat], (n, k) => (n || 0) - (now[k] || 0)); for (let k = 1; k < lost.length; k++) if (lost[k] < 0) { lost[0] += lost[k]; lost[k] = 0; }      // a man that became more was not taken
+        const got = lost.map((n, k) => [k, n]).filter(q => q[1] > 0).reverse(); return { is: got.map(([k, n]) => k + ':' + n).join(' '), html: got.map(([k, n]) => `<span data-k="m${k}">${html(k)}${n > 1 ? `<b>${n}</b>` : ''}</span>`).join('') };
+      },
+      takes(s, m, q) { const a = men(s), b = men(q), foe = 1 - s.turn, got = []; a.forEach((v, c) => { if (v >= 0 && v % 2 === foe && (b[c] < 0 || b[c] % 2 !== foe)) { const k = one ? 0 : v >> 1; got.push({ at: at(c), w, k: 'm' + k, html: html(k), turned: false }); } }); return got; },
+    };
+  }
+
   // ---------- the records: every game as the picture of its end ----------
   function gallery(G, names, open) {
     const KEYS = Object.keys(G.foes);
@@ -222,7 +238,21 @@
       if (t.over !== null) { finale(); save(); }
       else if (t.cry) say(t.cry);      // 장군!
       if (!StageScene.on) sound(G.knock);
+      const got = still.matches ? [] : G.takes?.(s, code, t) || []; if (got.length) { allOff(); const key = s.turn === homeOf(g) ? 'Bot' : 'Top'; flights = got.map(q => ({ ...q, key, hue: hue(g, 1 - s.turn) })); for (const q of flights) air.add(key + q.k); late = setTimeout(allOff, StageScene.on ? 1100 + 300*got.length : 30); }
       refresh(); think();
+      return true;
+    }
+    // a taken piece flies from the board to its place beside the name of who took it. air: the kinds on their way
+    const air = new Set(), hue = (g, seat) => side(g, seat) ? 'var(--sc-p2, var(--p2))' : 'var(--sc-p1, var(--p1))'; let flights = [], late = 0;
+    const allOff = () => { clearTimeout(late); while (flights.length) takeOff(...flights[0].at); };
+    function takeOff(px, py) {      // the one that stood nearest to there
+      if (!flights.length) return false; const far = q => Math.hypot(q.at[0] - px, q.at[1] - py), q = flights.reduce((a, b) => far(b) < far(a) ? b : a); flights.splice(flights.indexOf(q), 1); const slot = () => [...$('took' + q.key).children].find(e => e.dataset.k === q.k), to = slot()?.firstElementChild?.getBoundingClientRect(), r = wrap.querySelector('#board').getBoundingClientRect(), f = r.width/524;
+      const land = () => { air.delete(q.key + q.k); const e = slot(); if (!e) return; e.classList.remove('coming'); if (!still.matches) e.animate([{ transform: 'scale(1.35)' }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.9,.3,1)' }); };
+      if (!to || !to.width || document.hidden) { land(); return false; }
+      const [x, y] = StageScene.on ? StageScene.spot(...q.at, 12) : q.at.map(v => flipped() ? -v : v), a = [r.left + r.width/2 + x*f, r.top + r.height/2 + y*f], b = [to.left + to.width/2, to.top + to.height/2], w = q.w*f*1.1, end = to.width/w, turn = q.turned !== flipped() ? 180 : 0, e = document.createElement('div');
+      e.className = 'flown'; e.style.setProperty('--m', q.hue); e.innerHTML = q.html; e.style.width = e.style.height = w + 'px'; document.body.append(e);
+      const pose = (u, lift, s, d) => `translate(${(a[0] + (b[0] - a[0])*u - w/2).toFixed(1)}px, ${(a[1] + (b[1] - a[1])*u - w/2 - lift).toFixed(1)}px) rotate(${d}deg) scale(${s.toFixed(3)})`;
+      e.animate([{ transform: pose(0, 0, q.html.includes('spoil" f') ? .5 : 1, turn), opacity: q.html.includes('spoil" f') ? 0 : 1, easing: 'cubic-bezier(.2,.7,.4,1)' }, { transform: pose(.06, 12, 1.22, turn*.85), offset: .3, easing: 'cubic-bezier(.5,0,.25,1)' }, { transform: pose(1, 0, end, 0) }], { duration: 680, fill: 'both' }).finished.catch(() => { }).then(() => { e.remove(); land(); sound('tray'); });
       return true;
     }
     const passedAt = (L, n) => !G.steps && n > 0 && L.at[n].over === null && L.at[n].turn === L.at[n - 1].turn;      // the other side had to pass before this position
@@ -421,7 +451,7 @@
         const cls = `seat-bar ${c === home ? 'you' : 'opp'}${act ? ' active' : ''}${w === c ? ' won' : ''}${w === 1 - c ? ' lost' : ''}${playing && g.mode === 'online' && !mine && !onlineOn() ? ' away' : ''}${busy ? ' thinking' : ''}${w === null && c === rest ? ' rest' : ''}`; if (bar.className !== cls) bar.className = cls;
         setLine($('name' + key), nameOf(g, c)); const sub = $('sub' + key); sub.hidden = g.mode !== 'ai' || mine; if (!sub.hidden) setLine(sub, LV[g.level] || '');
         const ai = $('ai' + key); ai.hidden = g.mode !== 'local' || !playing || setup(); ai.onclick = () => takeOver(c);
-        if (G.took) { const t = $('took' + key), now = G.took(s, c), old = t.dataset.is || ''; if (now.is !== old) { t.dataset.is = now.is; t.innerHTML = now.html; t.setAttribute('aria-label', now.is); if (n && playing && !still.matches) for (const e of t.children) if (!old.split(' ').includes(e.dataset.is)) e.animate([{ transform: 'scale(1.9)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'cubic-bezier(.2,.9,.3,1)' }); } }      // what this side has taken
+        if (G.took) { const t = $('took' + key), now = G.took(s, c), old = t.dataset.is || ''; let j = n - 1, just = ''; while (j >= 0 && !(just = G.takes(g.line.at[j], g.line.codes[j], g.line.at[j + 1])[0]?.k)) j--; if (j >= 0 && g.line.at[j].turn !== c) just = ''; t.style.setProperty('--m', hue(g, 1 - c)); for (const e of t.children) e.classList.toggle('just', e.dataset.k === just); if (now.is !== old) { t.dataset.is = now.is; t.innerHTML = now.html; t.setAttribute('aria-label', now.is); for (const e of t.children) { e.classList.toggle('coming', air.has(key + e.dataset.k)); e.classList.toggle('just', e.dataset.k === just); } } }      // what this side has taken
         const q = G.tally(s, c), cnt = $('cnt' + key), sig = q.n + '/' + (q.of || 0); const st = $('state' + key), again = rest === 1 - c && playing && mine, tell = w === null && c !== rest && !again && q.tell || '';
         setLine(st, w !== null ? '' : c === rest ? '패스 · 둘 곳이 없어요' : again ? '한 번 더 두세요' : tell || q.state || ''); st.classList.toggle('told', w === null && (c === rest || again || !!tell));      // a pass is told where the turn is told, and stays until the next move
         if ((st.dataset.tell || '') !== tell) { st.dataset.tell = tell; if (tell && playing && !still.matches) st.animate([{ opacity: 0, transform: 'translateX(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.3,.7,.3,1)' }); }
@@ -475,11 +505,12 @@
       const n = tour.back; tour = null; if (!view.g.rec && n === view.g.line.codes.length) return leave(); view.n = n; refresh();
     }
     const clock = ms => { if (ms == null) return ''; const x = Math.round(ms/1000); return ms < 9950 ? Math.max(.1, ms/1000).toFixed(1) + '초' : x < 60 ? x + '초' : Math.floor(x/60) + ':' + String(x % 60).padStart(2, '0'); };
+    const spentOn = ms => ms == null || ms < 1000 ? '' : ms < 59500 ? Math.round(ms/1000) + '초' : clock(ms);      // a move made at once needs no time beside it
     function moves() {
       const { g, n } = cur(), L = g.line, N = L.codes.length; $('copyMoves').disabled = !N; setLine($('moveCount'), view ? `${n} / ${N}` : `${N}수`);
-      $('moveList').classList.toggle('long', G.id === 'amazons' || !!G.long); MoveList.render($('moveList'), L.codes, (code, i) => { const nag = PREF.outlook ? nagOf(L, i) : ''; return { t: G.text(code, L.at[i]), nag, label: NAG[nag], time: clock(g.times[i]), side: L.at[i].turn ? 'w' : 'b' }; }, n, k => { tour = null; stopReplay(); showAt(k); });
+      $('moveList').classList.toggle('long', G.id === 'amazons' || !!G.long); MoveList.render($('moveList'), L.codes, (code, i) => { const nag = PREF.outlook ? nagOf(L, i) : ''; return { t: G.text(code, L.at[i]), ...G.note?.(code, L.at[i], L.at[i + 1]), nag, label: NAG[nag], time: spentOn(g.times[i]), side: L.at[i].turn ? 'w' : 'b' }; }, n, k => { tour = null; stopReplay(); showAt(k); });
       // how long each side has thought in all, over its column
-      const sum = $('moveSum'), known = N && g.times.some(x => x != null); sum.hidden = !known; if (known) [0, 1].forEach(c => { const e = sum.children[c + 1]; setLine(e, clock(g.times.slice(0, N).reduce((a, x, i) => a + (L.at[i].turn === c && x || 0), 0))); e.style.setProperty('--c', colorOf(g, c)); });
+      const sum = $('moveSum'), known = N && g.times.some(x => x != null); sum.hidden = !N; if (N) [0, 1].forEach(c => { const e = sum.children[c + 1]; if (!e.firstChild) e.append(document.createElement('span'), document.createElement('small')); setLine(e.firstChild, nameOf(g, c)); setLine(e.lastChild, !known ? '' : clock(g.times.slice(0, N).reduce((a, x, i) => a + (L.at[i].turn === c && x || 0), 0))); e.style.setProperty('--c', colorOf(g, c)); });
     }
     async function copy(e) {
       const { g } = cur(), L = g.line, by = e.currentTarget, w = tip(g).over, who = [0, 1].map(c => T(nameOf(g, c)) + (g.mode === 'ai' && c !== g.mySeat && LV[g.level] ? ' ' + T(LV[g.level]) : ''));
@@ -537,6 +568,7 @@
       if (setup()) { letters(); says.textContent = ''; if (StageScene.on || !pose) layer.innerHTML = ''; else flat(pose); return; }
       const { g, n } = cur(), s = now(), L = g.line, m = tour && tour.list[tour.k], ui = { ...(myTurn() ? hand.ui() : {}), can: myTurn(), past: !!view, color: seat => side(g, seat), better: m ? rawAt(L.at[m.i])?.best : null, played: m ? L.codes[m.i] : null };
       const p = { ...G.scene(s, n ? L.at[n - 1] : null, n ? L.codes[n - 1] : null, ui), flip: flipped(), win: s.over === null ? null : s.over === 2 ? -1 : side(g, s.over), turn: side(g, s.turn), near: side(g, homeOf(g)), mine: myTurn(), settle: G.settle, fast, made: n };
+      if (s.reason === 'resign') Object.assign(p, { win: null, quit: side(g, 1 - s.over), turn: side(g, s.over), sweep: false });      // given up: no feast on the board, the light goes to the other side and the men of this one go dark
       StageScene.sync(p); letters(); sayMoves(s, ui.played, ui.better); wrap.classList.toggle('over', s.over !== null && !closing()); if (StageScene.on) { if (layer.firstChild) layer.textContent = ''; } else flat(p);
       const rule = G.rule?.(s); $('ruleTag').hidden = !rule; if (rule) setLine($('ruleTag'), rule);      // the rule of the game on the board, not the one picked in the lobby
       for (const q of G.keys || []) { const b = $(q.id); if (b) { setLine(b, q.label(s)); b.hidden = !!q.show && !q.show(s); b.disabled = !(myTurn() && q.on(s)); } }
@@ -545,7 +577,7 @@
     // a finished game tilts back once its last move has come to rest; a tap lays it flat to study
     function sceneView() {
       const end = ended(); if (!end) { endAt = 0; laid = false; } else if (!endAt) { endAt = performance.now() + G.settle; setTimeout(sceneView, G.settle + 50); }
-      const to = setup() ? 'lobby' : end && !laid && performance.now() >= endAt ? 'end' : 'play'; if (StageScene.at !== to) StageScene.view(to); else StageScene.refit();
+      const to = setup() ? 'lobby' : end && tip(game).reason !== 'resign' && !laid && performance.now() >= endAt ? 'end' : 'play'; if (StageScene.at !== to) StageScene.view(to); else StageScene.refit();
     }
     // while a game runs, the button for a new one is the one to give up with, as online (online.js sets it there)
     function endButton() { const b = $('newBtn'), on = running(); if (b.classList.contains('ol-resign')) return; setLine(b, on ? '기권' : '새 게임'); b.classList.toggle('give', on); }
@@ -605,6 +637,7 @@
         const t = performance.now(); if (StageScene.at === 'lobby' || (k === 'roll' && t - heard < 60)) return; if (k === 'roll') heard = t; if (!/^(roll|orb|load|shot|tray)$/.test(k)) felt();
         QSound.at(StageScene.from, () => sound(k === 'turn' ? k + Math.max(0, Math.min(6, Math.round(i || 1) - 1)) : k));
       };
+      StageScene.ontake = takeOff;      // the scene says when it is struck
       StageScene.ontap = x => { touch = true; buzz(6); QSound.at(x, () => sound('step')); };      // the table before a game answers a tap
     }
 
@@ -639,5 +672,5 @@
     Stage.say = say; Stage.redo = () => { if (!live) { game = make(); refresh(); } };
     Stage.draw = refresh; Stage.now = { get game() { return game; }, get home() { return homeOf(cur().g); }, get view() { return view; }, get done() { return done; }, any: chance => G.any(tip(game), chance), play, showAt, swingAt };      // for the checks
   }
-  window.Stage = { page, field, worker, mount, voices };
+  window.Stage = { spoils, page, field, worker, mount, voices };
 })();

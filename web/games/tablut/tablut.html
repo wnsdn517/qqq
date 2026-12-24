@@ -735,6 +735,7 @@ Stage.mount({
   },
   start, next, any(s, chance = Math.random()) { const l = ways(s); return l[Math.floor(chance*l.length)].join('-'); }, key: s => s.turn + '/' + (s.old || '') + (s.n > 180 ? s.n : '') + '/' + s.keys.filter(k => k === s.keys[s.keys.length - 1]).length + '/' + s.b.join(''),
   text(code, s) { const mv = parse(code), b = Int8Array.from(s.b), caps = E.applyMove(b, mv, sideOf(s.turn)); return mv.map(M.name).join('-') + (caps.length ? '×' + (caps.length > 1 ? caps.length : '') : ''); },
+  ...Stage.spoils({ men: s => Array.from(s.b, v => v ? seatOf(v) + (v === 3 ? 2 : 0) : -1), start: Array.from(start().b, v => v ? seatOf(v) + (v === 3 ? 2 : 0) : -1), at: M.at, w: M.PITCH*.8, signs: [null, CROWN] }),
   tally: (s, seat) => ({ n: men(s, seat), title: `남은 말 ${men(s, seat)}개`, tell: s.tell[seat] }),
   why: s => ({ 'king-captured': '왕을 잡았어요', enclosed: '모두 둘러싸여 나갈 길이 없어요', 'king-escaped': '왕이 빠져나갔어요', repetition: s.old ? '같은 모양이 세 번 나왔어요' : '같은 모양이 세 번 나와 수비가 졌어요', 'move-limit': '200수가 되어 비겼어요', 'no-moves': '움직일 말이 없어요' })[s.reason] || '', score: s => s.reason === 'enclosed' || s.reason === 'repetition' ? '' : `공격 ${men(s, 0)} : 수비 ${men(s, 1)}`,      // these two need the whole line of a phone
   codes: r => (r.moves || []).map(m => Array.isArray(m) ? m.join('-') : m), keep: s => ({ rules: s.old || RULES }),

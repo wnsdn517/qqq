@@ -178,6 +178,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
         const drag = st?.drag && m.cell >= 0 && st.drag.s === m.cell ? st.drag : null;
         if (m.out) {                                         // taken
           const o = m.out, q = t - o.t0, u = q/(o.to ? 400 : 230), v = Math.min(1, u); busy = true;
+          if (u >= 0 && !o.asked) { o.asked = true; if (S.ontake?.(m.x, m.y)) { if (o.hit) S.onland?.('hit', 0); m.out = null; m.s = m.z = m.a = 0; continue; } }      // it flies off to who took it (stage.js)
           if (u > 0 && o.to) {                               // struck: over to the groove, up on its edge, and down like a coin into a slot
             if (!o.said) { o.said = true; if (o.hit) S.onland?.('hit', 0); } const e = PITCH*.5*(1 - Math.pow(1 - Math.min(1, q/160), 3)), d = Math.max(0, (v - .32)/.68);
             m.a = 1.42*(1 - Math.pow(1 - Math.min(1, q/230), 1.7)); m.ax = Math.atan2(o.to.u, -o.to.v); m.x = o.x + o.to.u*e; m.y = o.y + o.to.v*e; m.z = clear(m.r, m.h, m.a) - 2*(m.r + m.h)*Math.pow(d, 1.7); if (d > .3 && !o.down) { o.down = true; S.onland?.('tray', 0); }
@@ -200,7 +201,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
         if (m.go) m.up = 0;
         if (m.turn) { const v = (t - m.turn.t0)/m.turn.dur; busy = true; if (v >= 1 || S.still) { m.c = m.turn.to; m.a = 0; m.turn = null; m.z = 0; } else if (v > 0) { const e = 1 - Math.pow(1 - Math.pow(v, 1.5), 2.4); if (!m.turn.said) { m.turn.said = true; if (!m.turn.quiet) S.onland?.('turn', m.turn.i + 1); } m.ax = m.turn.ax; m.a = Math.PI*e; m.z = Math.max(clear(m.r, m.h, m.a) + 1, low(30, 0)*Math.sin(Math.PI*v)); } }
         m.lit = 0; if (m.run) { const v = (t - m.run)/600; busy = true; if (v >= 1 || S.still) m.run = 0; else if (v > 0) m.lit = v < .18 ? v/.18 : Math.pow(1 - (v - .18)/.82, 1.7); }
-        const w = st?.win, on = winT && t >= winT; if (winT && !on) busy = true; m.glow = go(m.glow, !on ? 1 : w === m.c ? 1.6 : .25, 260); m.rim = go(m.rim, t < markT ? 0 : m.wrim || 0, 90); if (m.wrim && t < markT) busy = true; m.solid = go(m.solid, m.wsolid ?? 1, 120);
+        const w = st?.win, on = winT && t >= winT; if (winT && !on) busy = true; m.glow = go(m.glow, st?.quit === m.c ? .35 : !on ? 1 : w === m.c ? 1.6 : .25, 260); m.rim = go(m.rim, t < markT ? 0 : m.wrim || 0, 90); if (m.wrim && t < markT) busy = true; m.solid = go(m.solid, m.wsolid ?? 1, 120);
       }
       for (const q of tile) { const late = t < q.wait; if (late) busy = true; q.a = go(q.a, q.want, 110); q.rim = go(q.rim, q.wrim, 110); q.dot = go(q.dot, late ? 0 : q.wdot, 90); if (q.dot > .01 && (q.wdot || !q.want) && q.dc !== undefined) q.c = q.dc; }
       return busy;

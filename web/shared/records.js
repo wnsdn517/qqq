@@ -164,7 +164,7 @@
       const entries = moves.map((m, i) => { const f = fmt ? fmt(m, i) : m; return typeof f === 'object' && f ? f : { t: String(f) }; });
       const rows = []; let cur = null;
       entries.forEach((e, i) => {
-        const item = { t: e.t, n: i + 1, nag: e.nag || '', label: e.label, time: e.time };
+        const item = { t: e.t, n: i + 1, nag: e.nag || '', label: e.label, time: e.time, pic: e.pic, cap: e.cap, tag: e.tag };
         if (!e.side) { rows.push({ a: item }); cur = null; return; }
         if (!cur || cur[e.side] || e.side === 'b' && cur.w) { cur = {}; rows.push(cur); }
         cur[e.side] = item;
@@ -189,6 +189,8 @@
           if (!it) { const ph = document.createElement('span'); ph.className = 'mv-empty'; ph.textContent = '·'; li.append(ph); continue; }
           const btn = document.createElement('button');
           btn.type = 'button'; btn.className = 'mv'; btn.dataset.n = String(it.n); btn.textContent = it.t;
+          for (const [k, where] of [['pic', 'prepend'], ['cap', 'append']]) if (it[k]) { const i = document.createElement('i'); i.className = 'mv-' + k; i.innerHTML = it[k]; btn[where](i); }      // the piece that moves, and the one it takes
+          if (it.tag) { const g = document.createElement('span'); g.className = 'mv-tag'; g.textContent = it.tag; btn.append(g); }
           // an analysis mark (!!, !, !?, ?!, ?, ??) as a coloured badge after the move
           if (it.nag) { const g = document.createElement('span'); g.className = 'nag ' + (/^!+$/.test(it.nag) ? 'good' : /^\?+$/.test(it.nag) ? 'bad' : 'odd'); g.textContent = it.nag; if (it.label) g.title = it.label; btn.append(g); }
           if (it.time) { const m = document.createElement('small'); m.className = 'tm'; m.textContent = it.time; btn.append(m); }   // how long the move took
