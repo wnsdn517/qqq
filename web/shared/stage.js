@@ -251,11 +251,11 @@
     let waits = false;
     function park() {
       if (mode === 'online' || waits) return; const g = game, n = g.line.codes.length; if (!live || !n || over()) { try { localStorage.removeItem(G.store + 'open'); } catch { } UI.float(G.id, false); return; }
-      store.set('open', JSON.stringify({ mode: g.mode, level: g.level, you: g.mode === 'local' ? null : G.colors[g.mySeat], ...(g.mode === 'local' && g.blue ? { blue: 1 } : {}), ...G.keep?.(tip(g)), moves: g.line.codes, times: g.times.map(x => x == null ? null : Math.round(x/100)), sec: Math.round((Date.now() - g.t0)/1000), practice: g.practice, again: !!g.again })); UI.float(G.id);
+      store.set('open', JSON.stringify({ mode: g.mode, level: g.level, you: g.mode === 'local' ? null : G.colors[g.mySeat], ...(g.mode === 'local' && g.blue ? { blue: 1 } : {}), ...G.keep?.(tip(g)), begun: { turn: g.line.at[0].turn, free: g.line.at[0].free }, moves: g.line.codes, times: g.times.map(x => x == null ? null : Math.round(x/100)), sec: Math.round((Date.now() - g.t0)/1000), practice: g.practice, again: !!g.again })); UI.float(G.id);
     }
     function resume() {
       let r = null; try { r = JSON.parse(store.get('open', 'null')); } catch { } if (!r || !Array.isArray(r.moves) || !r.moves.length) return false;
-      let g = null; try { g = openRec(r); } catch { } if (!g || g.line.codes.length !== r.moves.length || over(g) || g.mode === 'ai' && !G.foes[g.level]) return false;
+      let g = null; try { g = openRec(r); const b = r.begun; if (b && !G.keep) g.line = lineOf(r.moves, b.free === undefined ? b.turn || undefined : { first: b.turn, free: b.free }); } catch { }      // who began and by which rule: a record leaves that to be worked out, a game in the middle cannot if (!g || g.line.codes.length !== r.moves.length || over(g) || g.mode === 'ai' && !G.foes[g.level]) return false;
       const go = () => { if (!setup() || live || mode === 'online') return; mode = g.mode; if (mode === 'ai') level = g.level; Setup.leave(); begin({ ...g, rec: null, level, t0: Date.now() - (r.sec || 0)*1000, practice: !!r.practice, again: !!r.again }); controls(); refresh(); say('두던 판을 이어서 해요'); think(); };
       waits = true; if (g.mode === 'ai' && G.gate?.(g.level)) { mode = 'ai'; level = g.level; controls(); gate().then(ok => { if (ok) go(); }); } else go();
       return true;
