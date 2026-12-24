@@ -40,8 +40,15 @@ const NB = CELLS.map(([q, r]) => DIRS.map(([dq, dr]) => IDX.get((q + dq) + ',' +
 const HD = CELLS.map(([q, r]) => Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)));
 const CELL_NAME = CELLS.map(([q, r]) => 'abcdefghi'[q + 4] + (r + 5));
 const WIN_OUT = 6, DRAW_PLIES = 250;
-function initState() {
+// The two ways to begin. classic: the two sides face each other. modern: the Belgian daisy of the tournaments, where each side
+// has two flowers of seven marbles in opposite corners. Everything after that is the same
+const LAYOUTS = ['classic', 'modern'], DAISY = [[-4, '11022'], [-3, '111222'], [-2, '0110220'], [2, '0220110'], [3, '222111'], [4, '22011']];
+function initState(rule) {
   const b = Array(61).fill(0);
+  if (rule === 'modern') {
+    for (const [y, row] of DAISY) CELLS.filter(c => c[1] === y).forEach(([q, r], k) => { b[IDX.get(q + ',' + r)] = +row[k]; });
+    return { b, t: 1, out: [0, 0, 0], w: null, plies: 0 };
+  }
   for (const [q, r] of CELLS) {
     if (r === -4 && q >= 0 && q <= 4) b[IDX.get(q + ',' + r)] = 1;
     if (r === -3 && q >= -1 && q <= 4) b[IDX.get(q + ',' + r)] = 1;
@@ -113,10 +120,13 @@ function play(s, m) {
 // adapter.sides: replay a move list ({L, d}: the marbles (cell numbers) and the direction) from the start with this page's rules.
 // Returns the colour that made each move, or null if a move is illegal or a move follows the end of the game.
 const sameMove = (a, b) => a.d === b.d && a.L.length === b.L.length && [...a.L].sort((x, y) => x - y).join(',') === [...b.L].sort((x, y) => x - y).join(',');
+// An online list begins with the room's rule, {rule}, chosen by the host (0 for it)
+const roomRule = h => h && typeof h === 'object' && LAYOUTS.includes(h.rule) ? { rule: h.rule } : null;
 function replayColours(list) {
-  let s = initState();
-  const out = [];
-  for (const mv of list) {
+  if (!Array.isArray(list)) return null; if (!list.length) return []; const h = roomRule(list[0]); if (!h) return null;
+  let s = initState(h.rule);
+  const out = [0];
+  for (const mv of list.slice(1)) {
     if (s.w !== null || !mv || !Array.isArray(mv.L) || !Number.isInteger(mv.d)) return null;
     const m = genMoves(s).find(x => sameMove(x, mv));
     if (!m) return null;
@@ -252,11 +262,26 @@ function abaloneEngine(K) {
   }
   return { look, choose: (st, opts) => look(st, opts).move };
 }
-// the levels: easy reads 2 plies with some noise, normal ~0.7 s, hard 2.5 s (LMR, thinking on the player's time)
+// The Rust engine compiled to WebAssembly (wasm/abalone-ai): it learned from games against itself what the rows of the board and
+// the marbles around each cell are worth. Runs in a Stage.worker; the search above stays only for where WebAssembly fails.
+// look -> {move, score in 1/1024 log-odds for the side to move, depth}; a won or lost game is worth more than 2 ** 25
+function abaloneFast() {
+  let X = null;
+  return {
+    useWasm(mod) { try { const x = new WebAssembly.Instance(mod, { env: { now: () => Date.now() } }).exports; X = x.init(20, Math.random()*2 ** 32 >>> 0) ? x : null; } catch { X = null; } },
+    look(s, o) {
+      if (!X) return null; const sets = b => { const w = [0, 0, 0, 0]; b.forEach((v, i) => { if (v) w[(v - 1)*2 + (i >> 5)] |= 1 << (i & 31); }); return w; };
+      for (const p of s.before || []) X.before(...sets(p.b), p.t - 1, s.out[1], s.out[2]);
+      const move = X.search(...sets(s.b), s.t - 1, s.out[1], s.out[2], s.plies, o.time, o.depth || 0, o.noise || 0, s.plies < 6 ? o.variety || 0 : 0, o.keep ? 1 : 0, o.dislike || 0), score = X.res_score(); return { move, score, depth: X.res_depth(), exact: Math.abs(score) > 2 ** 25 };
+    },
+  };
+}
+// the levels for the JavaScript search
 const LEVELS = { easy: { time: 300, maxDepth: 2, noise: 60 }, normal: { time: 700, maxDepth: 64 }, hard: { time: 2500, maxDepth: 64, lmr: true, ponder: true } };
+const FAST = { easy: { time: 300, depth: 2, noise: 800 }, normal: { time: 700, depth: 3, noise: 200 }, hard: { time: 8000, variety: 50, dislike: 150 } };      // the same for the WebAssembly engine
 
 // ---------- app ----------
-const ai = AIKit.host(abaloneEngine), eye = AIKit.host(abaloneEngine), { at, way, PITCH } = AbaloneScene;
+const ai = AIKit.host(abaloneEngine), eye = AIKit.host(abaloneEngine), wasm = AIKit.wasm('abalone-ai', 'ABALONE_AI_WASM'), fast = Stage.worker(abaloneFast, wasm), sight = Stage.worker(abaloneFast, wasm), { at, way, PITCH } = AbaloneScene;
 // a move is written "a5-b5:0": the marbles of the line and the direction; the engine packs the same into one number
 function order(L) {      // the marbles of a straight line from its first one on, or null
   if (L.length === 1) return L; if (!L.length || L.length > 3) return null;
@@ -266,16 +291,20 @@ const write = (L, d) => { const row = order(L); return row && row.map(i => CELL_
 function read(code) { const m = /^([a-i]\d(?:-[a-i]\d){0,2}):([0-5])$/.exec(code), L = m && m[1].split('-').map(n => NAMED.get(n) ?? -1); return L && !L.includes(-1) && order(L) ? { L, d: +m[2] } : null; }
 const unpack = c => { const r = c % 72, k = Math.floor(r/18) + 1, a = Math.floor(r % 18/6), L = [Math.floor(c/72)]; while (L.length < k) L.push(NB[L[L.length - 1]][a]); return write(L, r % 6); };
 
-// a position: the rules' own {b: 0 | 1 | 2 per cell, t, out: pushed off by each, w, plies} with the seats 0 and 1 beside it
-const seated = s => ({ ...s, turn: s.t - 1, over: s.w === null ? null : s.w === 0 ? 2 : s.w - 1 }), plain = s => ({ b: s.b, t: s.t, out: s.out, plies: s.plies }), inline = (L, d) => L.length === 1 || d % 3 === lineAxis(L), front = (L, d) => L.find(i => !L.includes(NB[i][d]));
+const ruleOf = o => o && LAYOUTS.includes(o.rule) ? o.rule : 'classic'; let rule = 'modern'; try { const k = localStorage.getItem('abalone-rule'); if (LAYOUTS.includes(k)) rule = k; } catch { }
+Stage.field('규칙', [['classic', '고전'], ['modern', '현대']], () => rule, v => { rule = v; try { localStorage.setItem('abalone-rule', v); } catch { } },
+  () => ({ classic: '기본 배치 · 두 편이 마주 보고 시작해요', modern: '벨기에 데이지 · 구슬이 섞여 있어 바로 부딪혀요' })[rule]);
+// a position: the rules' own {b: 0 | 1 | 2 per cell, t, out: pushed off by each, w, plies} with rule (how it began), before (the positions since a marble was last pushed off) and the seats 0 and 1 beside it
+const seated = s => ({ ...s, turn: s.t - 1, over: s.w === null ? null : s.w === 0 ? 2 : s.w - 1 }), plain = s => ({ b: s.b, t: s.t, out: s.out, plies: s.plies, before: s.before }), inline = (L, d) => L.length === 1 || d % 3 === lineAxis(L), front = (L, d) => L.find(i => !L.includes(NB[i][d]));
 function shove(s, L, d) {      // the line L pushed towards d: with the marbles in its way, or null
   if (!L.every(i => s.b[i] === s.t)) return null; const m = tryMove(s, L, d); if (!m) return null; const run = []; if (inline(L, d)) for (let i = NB[front(L, d)][d]; i >= 0 && s.b[i] === 3 - s.t; i = NB[i][d]) run.push(i); return { L, d, run, ...m };
 }
-function next(s, code) { const c = s.over === null && read(code), m = c && shove(s, c.L, c.d); return m ? seated(play(s, m)) : null; }
+function next(s, code) { const c = s.over === null && read(code), m = c && shove(s, c.L, c.d); return m ? { ...seated(play(s, m)), rule: s.rule, before: m.cap ? [] : [...s.before || [], { b: s.b, t: s.t }] } : null; }
 // points of the search (1000 a marble) worth one log-odd, by the number of moves: from 90 games of the engine against itself, softened for people
 const scale = n => n < 20 ? 420 : n < 50 ? 420 + (n - 20)*28 : n < 90 ? 1260 - (n - 50)*10 : 860;
 // where a push ends: the free place its last marble comes to, or just beyond the rim
 function landing(m) { if (!inline(m.L, m.d)) { const f = m.L.map(i => at(NB[i][m.d])); return [f.reduce((a, p) => a + p[0], 0)/f.length, f.reduce((a, p) => a + p[1], 0)/f.length]; } const last = m.run.length ? m.run[m.run.length - 1] : front(m.L, m.d), n = NB[last][m.d], [x, y] = at(last), [u, v] = way(m.d); return n >= 0 ? at(n) : [x + u*PITCH*.8, y + v*PITCH*.8]; }
+const CALM = .6;      // the engine's log-odds are those of its own play; people turn games round more often
 const shown = i => 'abcdefghi'[CELLS[i][1] + 4] + (5 - CELLS[i][0]);      // as on the board: rows a to i from the bottom, slanting files 1 to 9
 
 Stage.mount({
@@ -286,13 +315,19 @@ Stage.mount({
     hard: { power: 5, color: '#a78bfa', sign: '<circle cx="12" cy="7.500" r="3.800"/><circle cx="7.500" cy="15.500" r="3.800"/><circle cx="16.500" cy="15.500" r="3.800"/>', good: '내 차례에도 미리 읽고, 빈틈을 바로 밀어요', bad: '초반. 흩어지기 전에 가운데를 잡으세요' },
   },
 
-  start: () => seated(initState()), next, any(s, chance) { const all = genMoves(s), m = all[chance ? Math.floor(Math.random()*all.length) : 0]; return write(m.L, m.d); }, key: s => s.t + s.b.join('') + s.out[1] + s.out[2],
+  from: r => ({ rule: ruleOf(r) }), keep: s => ({ rule: s.rule }), room: { head: s => ({ rule: s.rule }), read: roomRule }, demoStart: { rule: 'classic' },
+  start: o => { const r = o ? ruleOf(o) : rule; return { ...seated(initState(r)), rule: r }; }, next, any(s, chance) { const all = genMoves(s), m = all[chance ? Math.floor(Math.random()*all.length) : 0]; return write(m.L, m.d); }, key: s => s.t + s.rule + s.b.join('') + s.out[1] + s.out[2],
   text(code) { const { L, d } = read(code), f = L.map(i => NB[i][d]); if (inline(L, d)) return `${shown(L.find(i => !f.includes(i)))}→${NB[front(L, d)][d] < 0 ? '' : shown(NB[front(L, d)][d])}`; return `${shown(L[0])}-${shown(L[L.length - 1])}→${shown(f[0])}`; },
   tally(s, seat) { const n = s.out[seat + 1]; return { n, of: WIN_OUT, title: `밀어낸 구슬 ${n}개`, state: n === WIN_OUT - 1 ? '하나만 더 밀면 끝나요' : '' }; }, score: (s, home) => s.out[home + 1] + ' : ' + s.out[2 - home],
 
-  ask: (s, level) => ai.ask('choose', plain(s), LEVELS[level]).then(c => c == null || c < 0 ? null : unpack(c)),
-  ponder(s, level) { if (LEVELS[level].ponder) ai.ponder('choose', plain(s), LEVELS[level], 120000); }, stop: () => ai.stopPonder(),
-  async judge(s, k) { const r = await eye.ask('look', plain(s), { time: k > 1 ? 220 : 80, maxDepth: 64 }); if (!r || r.move == null || r.move < 0) return null; const sure = Math.abs(r.score) > 9e6; return { x: (s.turn ? -1 : 1)*(sure ? Math.sign(r.score)*6 : r.score/scale(s.plies)), best: unpack(r.move), sure }; },
+  async ask(s, level) {
+    const o = FAST[level], r = o && await wasm && fast.wasm ? await fast.ask(o.time*2 + 4000, 'look', plain(s), o) : null; if (r && r.move >= 0) return unpack(r.move);
+    const c = await ai.ask('choose', plain(s), LEVELS[level]); return c == null || c < 0 ? null : unpack(c);
+  },
+  ponder(s, level) { if (!LEVELS[level].ponder) return; if (fast.wasm) fast.ponder(600000, 40, 'look', plain(s), { time: 500, keep: true }); else ai.ponder('choose', plain(s), LEVELS[level], 120000); }, stop() { ai.stopPonder(); fast.stop(); },
+  async judge(s, k) {
+    if (await wasm && sight.wasm) { const r = await sight.ask(4000, 'look', plain(s), { time: k > 1 ? 220 : 80 }); if (r && r.move >= 0) return { x: (s.turn ? -1 : 1)*(r.exact ? Math.sign(r.score)*6 : r.score/1024*CALM), best: unpack(r.move), sure: r.exact }; }
+    const r = await eye.ask('look', plain(s), { time: k > 1 ? 220 : 80, maxDepth: 64 }); if (!r || r.move == null || r.move < 0) return null; const sure = Math.abs(r.score) > 9e6; return { x: (s.turn ? -1 : 1)*(sure ? Math.sign(r.score)*6 : r.score/scale(s.plies)), best: unpack(r.move), sure }; },
 
   scene(s, prev, code, ui) {
     const g = { b: s.b.map(v => v ? ui.color(v - 1) : -1), last: null, sel: ui.sel || [], push: ui.push || null, marks: ui.marks || [], hits: ui.hits || [] };
