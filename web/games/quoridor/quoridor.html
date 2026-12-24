@@ -2427,8 +2427,9 @@ body.recording #status { order: 2; }
   function sceneSync(){
     if(!QScene.on) return;
     const c = homeSeat() === 0 ? [0, 1] : [1, 0], own = wallOwners(); for(const k in own) own[k] = c[own[k]];
+    if(!aiThinking && !closing()) QScene.hush(0);
     QScene.sync({own, fast: stepFast, pawns: state.pawns.map(p => ({r: p.r, c: p.c})), h: state.hWall.map(a => a.slice()), v: state.vWall.map(a => a.slice()),
-      flip: svg.classList.contains('rotated'), colors: c, lead: PREF.outlook || view && view.lab ? outNow : 0.5, winner: winner(state), ...sceneMarks(c)});
+      flip: svg.classList.contains('rotated'), colors: c, turn: state.turn, mine: isMyTurn(), lead: PREF.outlook || view && view.lab ? outNow : 0.5, winner: winner(state), ...sceneMarks(c)});
   }
   // what the scene lights up: the wall just placed, the tiles of the last step, a step aimed at
   function sceneMarks(c){
@@ -2475,7 +2476,7 @@ body.recording #status { order: 2; }
   function sceneView(){
     const over = gameOver && !view && winner(state) !== null;
     if(!over){ endAt = 0; endFlat = false; }
-    else if(!endAt){ endAt = performance.now() + 900; setTimeout(sceneView, 950); }
+    else if(!endAt){ endAt = performance.now() + 1150; setTimeout(sceneView, 1200); }
     const to = isSetup() ? 'lobby' : over && !endFlat && performance.now() >= endAt ? 'end' : 'play';
     if(QScene.at !== to) QScene.view(to); else QScene.refit();
   }
@@ -2717,7 +2718,7 @@ body.recording #status { order: 2; }
   function engineIniting(id){ return id === 'ours' ? !(aiWasm && performance.now() > 900) : !!(id && bridgeWarming[id.replace(/^br:/, '')]); }
   setTimeout(() => { try { refreshAll(); } catch {} }, 950);
   function updateBars(){
-    const bot = homeSeat(), top = 1 - bot, w = resultWinner();
+    const bot = homeSeat(), top = 1 - bot, w = closing() ? null : resultWinner();
     for(const [key, c] of [['Top', top], ['Bot', bot]]){
       const bar = $('bar' + key), you = c === bot;
       // a person to move shows the thinking dots too (the player's own turn, either side of a local game)
@@ -2808,7 +2809,8 @@ body.recording #status { order: 2; }
     const add = (label, fn, primary) => btns.push([label, fn, primary]);
     // the buttons read the globals at click time, so a button built earlier stays correct
     const pw = null;   // the wall is confirmed on the board (wall-ov), not in the status card
-    document.body.classList.toggle('recording', !!(view && view.replay)); document.body.classList.toggle('viewing', !!view);
+    const wait = closing(), over = gameOver && !wait;      // the last step is still on its way: nothing is said about the end yet
+    document.body.classList.toggle('closing', wait); document.body.classList.toggle('recording', !!(view && view.replay)); document.body.classList.toggle('viewing', !!view);
     renderViewer();
     if(view){      // shown by the player (renderViewer); the line itself stays for fx.js, which steps on by a tap on the board
       text = `기록 보기 · ${view.n} / ${view.codes.length}`; add('닫기', closeReplay);
@@ -2833,7 +2835,7 @@ body.recording #status { order: 2; }
         if(p.bad) return rejectWall(p, '여긴 벽을 놓을 수 없어요');
         pendingWall = null; placeWall(p.r, p.c, p.o);
       }, true);
-    } else if(gameOver){
+    } else if(over){
       const w = resultWinner();
       text = (mode === 'local' ? `${colorName(w)} 승리` : mode === 'ai' && watch ? `${nameOf(w)} 승리` : w === mySeat ? '이겼어요!' : mode === 'ai' ? `${engineName(oppEngine)} 승리` : '패배') + ` · ${moveList.length}수`;
       if(custom) text += ' · 이어 둔 판은 저장하지 않아요';
@@ -2842,7 +2844,7 @@ body.recording #status { order: 2; }
       if(mode === 'online' && notice) text += ' · ' + notice;
       if(CNN || NN) add('돌아보기', reviewGame);
       add('새 게임', () => mode === 'online' ? window.Online.requestRematch() : askWhichNew(), true);      // the same question as during a game
-    } else if(mode === 'online' && onlineOn() && document.body.classList.contains('ol-over')){   // resigned / timed out: the same result card as a win by the goal
+    } else if(!wait && mode === 'online' && onlineOn() && document.body.classList.contains('ol-over')){   // resigned / timed out: the same result card as a win by the goal
       text = notice || '게임이 끝났어요';
       olResult = true;
       add('새 게임', () => window.Online.requestRematch(), true);
@@ -2863,18 +2865,18 @@ body.recording #status { order: 2; }
     // the card floats over the board: keep it off the half where a wall is being placed, centre it for the result
     const rot = svg.classList.contains('rotated');
     box.classList.toggle('top', !!pw && (rot ? pw.r <= 3 : pw.r >= 4));
-    box.classList.toggle('result', (gameOver || olResult) && !view && !asking && !pw);
+    box.classList.toggle('result', (over || olResult) && !view && !asking && !pw);
     // plain messages (turn, hints, notices) are small and see-through; a tap dismisses them until the text changes
-    const plain = !btns.length && !gameOver && !olResult;
+    const plain = !btns.length && !over && !olResult;
     box.classList.toggle('plain', plain);
     if(!plain || statusGone !== text) statusGone = '';
     box.classList.toggle('gone', plain && !!text && statusGone === text);
-    const done = (gameOver || olResult) && !view && !asking && !pw;
+    const done = (over || olResult) && !view && !asking && !pw;
     box.dataset.res = !done ? '' : olResult || mode === 'local' || mode === 'ai' && watch ? 'end' : resultWinner() === mySeat ? 'win' : 'loss';
     if(done){
       if(t.dataset.t !== text){
         const [head, ...rest] = text.split(' · '), b = document.createElement('b'), sm = document.createElement('small');
-        t.dataset.t = text; b.textContent = head; sm.textContent = rest.join(' · '); t.replaceChildren(b, ' ', sm); if(prize && gameOver && mode === 'ai') UI.prize(t, prize, engineName(oppEngine));
+        t.dataset.t = text; b.textContent = head; sm.textContent = rest.join(' · '); t.replaceChildren(b, ' ', sm); if(prize && over && mode === 'ai') UI.prize(t, prize, engineName(oppEngine));
       }
     } else { delete t.dataset.t; t.textContent = text; }
     const key = btns.map(x => x[0]).join('|');
@@ -3019,7 +3021,7 @@ body.recording #status { order: 2; }
     // revalidated after every move: the opponent's wall may have made this spot illegal
     if(pendingWall) pendingWall.bad = !legalWallSet.has(wallKey(pendingWall.r, pendingWall.c, pendingWall.o));
     updateBars(); updateStatus(); render(); sceneView(); renderMoves(); syncWallOv();
-    svg.parentElement.classList.toggle('over', gameOver);
+    svg.parentElement.classList.toggle('over', gameOver && !closing());
     undoBtn.disabled = mode === 'online' || !moveList.length || !!(view && view.replay) || (mode === 'ai' && oppEngine === 'qrun');
     undoBtn.title = mode === 'ai' && oppEngine === 'qrun' ? '쿼리도 런 서버는 수를 물릴 수 없어요' : '';
     queueEval();
@@ -3203,6 +3205,7 @@ body.recording #status { order: 2; }
   function oddsTo(p){ const key = gameStart + '|' + (view ? view.replay ? view.replay.id : 'v' : ''); Tube.to(p, key !== tubeKey, seatColor(0) + document.documentElement.dataset.theme, gameOver || !!view); tubeKey = key; }
   function renderEval(){
     const panel = $('evalPanel'), can = (CNN || NN) && AI.wasmReady() && aiUrl && outFails <= 3, on = (PREF.outlook || view && view.lab) && can;
+    if(closing()) return;
     if(on || can && (gameOver || view)) outPump();      // 돌아보기 needs the numbers even with 형세 보기 off
     const at = on ? lineNow().at : [], cur = Math.min(view ? view.n : at.length - 1, at.length - 1);
     // until the position on the board is judged, the last number stays
@@ -3243,21 +3246,28 @@ body.recording #status { order: 2; }
   }
   function rejectWall(w, text){
     badWall = w ? {...w, key: performance.now()} : null; sound('bad');
-    setToast(text);
-    if(navigator.vibrate && lastPointerType !== 'mouse') try { navigator.vibrate([12, 40, 12]); } catch {}
+    setToast(text); buzz([12, 40, 12]); QScene.refuse();
     refreshAll(); setTimeout(sceneGhosts, 540);
   }
 
   // ---------- game flow ----------
   // The one entry point for a move: taps, the AI's reply, a move from the
   // network and a stored record all come through here. Takes a move code.
-  const sound = k => { try { Fx.sound.play(k); } catch {} };
+  const sound = k => { try { Fx.sound.play(k); } catch {} }, buzz = p => { if(lastPointerType !== 'mouse' && navigator.vibrate) try { navigator.vibrate(p); } catch {} };
+  // a move is felt when it comes down (quoridor-scene.js says when); a flat board has no such moment.  heavy: how far a wall sends the other side round, 0 to 1
+  let knock = 0, heavy = 0; const felt = () => { if(knock){ buzz(knock); knock = 0; } if(heavy > 0.3) sound(heavy > 0.65 ? 'deep1' : 'deep0'); heavy = 0; };
+  // the last step is played out before anything is said about it, as on the other pages (stage.js): until then the rows around the board step back, and the table's time runs slower
+  let closeTill = 0; const closing = () => gameOver && !view && performance.now() < closeTill;
+  function finale(){
+    const rest = still.matches || document.hidden ? 0 : QScene.on ? 970 : 420; if(!rest) return;
+    closeTill = performance.now() + rest; QScene.slow(0.5, 850); QScene.hush(0.4, 200); setTimeout(() => { if(performance.now() >= closeTill - 4){ closeTill = 0; refreshAll(); } }, rest + 8);
+  }
   function play(code){
     if(view && view.lab) return labMove(code);
     if(view || gameOver || isSetup()) return false;
     const mv = decodeMove(code);
     if(!mv || !isLegal(state, mv)) return false;
-    const seat = state.turn, from = {...state.pawns[seat]};
+    const seat = state.turn, from = {...state.pawns[seat]}, way = mv.type === 'wall' && !loading ? shortestDist(state, 1 - seat) : 0;
     moveList.push([seat, mv]);
     if(!loading) times[moveList.length - 1] = mode === 'ai' && aiMoves(seat) && aiSpent !== null ? aiSpent : Math.max(0, Date.now() - turnAt); aiSpent = null;
     turnAt = Date.now();
@@ -3266,8 +3276,10 @@ body.recording #status { order: 2; }
     lastMove = {seat, mv, from};
     notice = '';
     if(seat === mySeat) pendingWall = null;   // the opponent's move keeps my previewed wall; it is revalidated on my turn
-    if(!loading) sound(mv.type === 'wall' ? 'wall' : 'pawn');
-    if(!loading && lastPointerType !== 'mouse' && navigator.vibrate) try { navigator.vibrate(seat === mySeat ? 8 : 18); } catch {}
+    if(!loading){
+      sound(mv.type === 'wall' ? 'wall' : 'pawn'); heavy = way ? clamp((shortestDist(state, 1 - seat) - way - 1)/6, 0, 1) : 0; QScene.weight(heavy);
+      knock = winner(state) !== null ? 30 : (seat === mySeat ? 8 : 18) + Math.round(18*heavy); if(QScene.on && !still.matches) setTimeout(felt, 1400); else felt();
+    }
     checkWinner();          // gameOver, the record and the rating (not while loading)
     refreshLegalWalls();
     if(!loading){
@@ -3286,7 +3298,7 @@ body.recording #status { order: 2; }
   function checkWinner(){
     if(winner(state) !== null && !gameOver){
       gameOver = true; applyRating();
-      if(!loading) saveRecord();
+      if(!loading){ finale(); saveRecord(); }
     }
     return winner(state);
   }
@@ -3435,14 +3447,19 @@ body.recording #status { order: 2; }
     const bo = eng === 'ours' || eng.startsWith('vs:') ? bookOpen() : null;
     pace(bo ? Promise.resolve(bo) : eng === 'ours' ? requestAiMove(cloneState(state), lv, posHistory.slice()) : eng.startsWith('vs:') ? vsMove(eng)
       : eng.startsWith('br:') ? bridgeMove(eng.slice(3), lv.time, myLevelKey) : bridgeMove(eng, lv.time)).then(({mv, info, lost}) => {
-      if(tok !== aiTok || mode !== 'ai' || state !== gameAtStart || posHistory.length !== histLen) return;
-      aiThinking = false;
-      if(lost) return remoteWait(lost);
-      expectedReply = info && info.reply || null;
-      if(mv) play(encodeMove(mv)); else refreshAll();
-      // think on the player's time: the next answer starts from what was read meanwhile
-      startPonder();
+      const go = () => {
+        if(tok !== aiTok || mode !== 'ai' || state !== gameAtStart || posHistory.length !== histLen) return;
+        aiThinking = false;
+        if(lost) return remoteWait(lost);
+        expectedReply = info && info.reply || null;
+        if(mv) play(encodeMove(mv)); else refreshAll();
+        // think on the player's time: the next answer starts from what was read meanwhile
+        startPonder();
+      };
+      // a short hold before the step that ends the game: the lamp goes down, then it is taken
+      if(tok !== aiTok || mv?.type !== 'step' || mv.pos.r !== goalRow(seat) || !QScene.on || still.matches || document.hidden) go(); else { QScene.hush(0.85, 130); setTimeout(go, 420); }
     });
+    setTimeout(() => { if(tok === aiTok && aiThinking) QScene.hush(0.85); }, beat + 500);      // it takes its time: the lamp goes down
   }
   // a move from a bridge engine (engine notation is the board's own r, c: e2 = column 4, row 1); null on failure
   var bridgeWarm = {}, bridgeWarming = {};
@@ -3561,7 +3578,7 @@ body.recording #status { order: 2; }
   }
   function startNew(){
     if(remoteIn() && !remoteUp){ checkRemote().then(ok => ok ? startNew() : isSetup() ? setSetupNote(REMOTE_OFF) : setToast(REMOTE_OFF)); return; }
-    setSetupNote(''); Setup.leave(mode === 'local' ? startLocalGame : startAiGame);
+    setSetupNote(''); QScene.hush(0.5, 90); Setup.leave(mode === 'local' ? startLocalGame : startAiGame);
   }
   // opening animation (CSS-driven; the class is dropped when it ends)
   function playIntro(){
@@ -3994,7 +4011,9 @@ body.recording #status { order: 2; }
     const set = (k, v) => { PREF[k] = v ? 1 : 0; try { localStorage.setItem('qqq-q-prefs', JSON.stringify(PREF)); } catch {} document.body.classList.toggle('no-coord', !PREF.coord); refreshAll(); };
     const ui = UI.prefs({scene: QScene, draw: () => refreshAll(), recolor: Tube.recolor, pref: k => !!PREF[k], set, coords: true}); if(!ui) return;
     if(CNN || NN) ui.button('분석', '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.4 15.4 4.600 4.600M7.600 12.200l2-2.600 1.900 1.600 2-2.900"/>', askCode); ui.gear();
-    Fx.sound.voices = QSound.voices(() => { const m = moveList[moveList.length - 1]; return {near: m ? shortestDist(state, m[0]) ?? 8 : 8, mine: !m || m[0] === homeSeat()}; });
+    Fx.sound.voices = QSound.after(QSound.voices(() => { const m = moveList[moveList.length - 1]; return {near: m ? shortestDist(state, m[0]) ?? 8 : 8, mine: !m || m[0] === homeSeat()}; }), () => QScene.on && !still.matches ? 0.95 : 0);
+    QScene.onland = () => { if(QScene.at !== 'lobby') felt(); };
+    QScene.ontap = x => { buzz(6); QSound.at(x, () => sound('pick')); };      // the table before a game answers a tap
     document.body.classList.toggle('no-coord', !PREF.coord);
   }
 

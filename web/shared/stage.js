@@ -99,10 +99,10 @@
 
   // ---------- sounds: the hall of the Quoridor page, with other things falling in it ----------
   function voices(delay) {
-    const base = QSound.voices(() => ({ near: 4, mine: true })), { on, tone, rub, glass } = QSound.kit, late = k => (a, t, out) => base[k](a, t + delay(), out);
+    const { on, tone, rub, glass } = QSound.kit;
     const any = f => f*(.965 + Math.random()*.07);      // no two stones sound quite alike
     return {
-      ...base, late: delay, win: late('win'), loss: late('loss'), draw: late('draw'),
+      ...QSound.after(QSound.voices(() => ({ near: 4, mine: true })), delay),
       // a flat stone set down hard
       put: on((a, b, t) => { const f = any(190); tone(a, b, t, f, { to: f*.463, vol: .42, len: .16 }); rub(a, b, t, { f: 1900, vol: .22, len: .035, q: .8 }); rub(a, b, t, { type: 'lowpass', f: 420, to: 160, vol: .2, len: .12 }); }),
       // a marble: the click of glass on stone, rolling, and the long way down

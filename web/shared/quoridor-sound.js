@@ -2,6 +2,7 @@
 // heavy blocks, pawns ring like glass and climb the scale as they near their goal, so the race can be heard.
 //   QSound.voices(info)   the kinds fx.js plays on this page (Fx.sound.voices); info() -> {near: 0..8 steps left, mine: bool} of the last move
 //   QSound.at(x, play)    plays a sound from that side of the hall: -1 left .. 1 right
+//   QSound.after(v, wait) those voices, with the sounds of a result wait() seconds later: the last move comes down first
 (() => {
   'use strict';
   let hall = null, noise = null, side = 0;
@@ -56,6 +57,7 @@
       beat: on((a, b, t) => { for (const [d, v] of [[0, .34], [.21, .22]]) tone(a, b, t + d, 64, { to: 42, up: .012, vol: v, len: .2 }); }),
     };
   }
-  window.QSound = { voices, at(x, play) { side = x; try { play(); } finally { side = 0; } }, kit: { on, tone, rub, glass } };   // kit: for the other pages with this hall (stage.js)
+  const after = (v, wait) => { const late = k => (a, t, out) => v[k](a, t + wait(), out); return { ...v, late: wait, win: late('win'), loss: late('loss'), draw: late('draw') }; };
+  window.QSound = { voices, after, at(x, play) { side = x; try { play(); } finally { side = 0; } }, kit: { on, tone, rub, glass } };   // kit: for the other pages with this hall (stage.js)
   if (window.Fx) Fx.sound.warm = room;      // the echo is worked out before the first sound needs it
 })();

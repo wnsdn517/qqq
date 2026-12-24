@@ -5,7 +5,9 @@
      UI.prefs({scene, draw, ...})                환경 설정, opened from the header by gear(); -> {button(name, icon, run), gear()}
      UI.menu(title, ways, text)                  a question with a few big answers; UI.newGame / UI.record: the two of them every page has
      UI.prize(text, prize, name)                 under the words of a result: the wins in a row (Records.prize); name: who was beaten
-     UI.rgb(css)                                 a colour as [r, g, b] from 0 to 1 */
+     UI.rgb(css)                                 a colour as [r, g, b] from 0 to 1
+     UI.hand({board, at, tap, wake})             the hand over the lit table: its light, and the turning of the table before and after a game
+     UI.dawn(w, night)                           the lamp is lit, w from 0 to 1 */
 (() => {
   'use strict';
   const $ = id => document.getElementById(id), root = document.documentElement, still = matchMedia('(prefers-reduced-motion: reduce)'), small = matchMedia('(max-width: 899px)');
@@ -179,6 +181,60 @@
     { icon: '<path d="M5 7.500h14M9.500 7.500V5h5v2.500M7 7.500l.800 11.500h8.400L17 7.500"/>', head: '이 기록 지우기', small: '지운 기록은 되돌릴 수 없어요', bad: true, run: del },
   ]);
 
+  // ---------- the hand over the lit table (stage-scene.js, quoridor-scene.js) ----------
+  // at(): {on, name: 'lobby' | 'play' | 'end', tilt: the camera's, eye: {m: its turn, x y f h} or null, px: canvas pixels to one of css, mine: may the player move}
+  // tap([x, y], side): the table was tapped before a game, side: -1 left .. 1 right; wake(): there is something to draw
+  // What comes back: yaw, lean, drift: how far the table is turned by hand and turns on after the end; sx, sy: the mouse, softly; a: how strong the light is
+  function hand({ board, at, tap, wake }) {
+    const H = { x: 0, y: 0, r: 74, a: 0, yaw: 0, lean: 0, v: 0, drift: 0, held: null, sx: 0, sy: 0 }, now = () => performance.now(), free = $('lobbyFree'), HALF = 262;
+    let mx = 0, my = 0, tx = 0, ty = 0, to = 0, down = false, touch = false, seen = 0, no = -1e9, moved = false, freed = 0;
+    function under(e) {      // the spot of the table under the pointer
+      const { eye, px } = at(); if (!eye) return null; const { m, x, y, f, h } = eye, a = (e.clientX*px - x)/f, b = (e.clientY*px - y)/f;
+      const d = [0, 1, 2].map(i => m[i]*a + m[3 + i]*b - m[6 + i]), k = -m[8]*h/d[2], X = m[6]*h + d[0]*k, Y = m[7]*h + d[1]*k; return k > 0 && Math.max(Math.abs(X), Math.abs(Y)) < HALF + 8 ? [X, Y] : null;
+    }
+    const light = (e, a) => { const p = still.matches ? null : under(e); if (!p) { to = 0; return; } if (H.a < .02) [H.x, H.y] = p; [tx, ty] = p; to = a; touch = e.pointerType !== 'mouse'; seen = now(); wake(); };
+    addEventListener('pointermove', e => {
+      mx = e.clientX/innerWidth*2 - 1; my = e.clientY/innerHeight*2 - 1; const q = at(), h = H.held; if (!q.on) return;
+      if (h && h.id === e.pointerId) {
+        const dx = e.clientX - h.x, dy = e.clientY - h.y, k = 2.5/Math.min(innerWidth, 620), t = now(); h.way += Math.hypot(dx, dy); h.x = e.clientX; h.y = e.clientY; if (h.way < 7) return;
+        if (!moved) { moved = true; document.body.classList.add('scene-held'); } H.yaw += dx*k; H.v = H.v*.6 + dx*k/Math.max(6, t - h.t)*.4; h.t = freed = t; H.lean = Math.max(.30 - q.tilt, Math.min(1.24 - q.tilt, H.lean - dy*k*.55)); to = 0; wake(); return;
+      }
+      if (!q.eye || (!board.contains(e.target) && e.target !== free) || (e.pointerType !== 'mouse' && !down)) { to = 0; return; } light(e, down ? 1 : q.name !== 'play' || q.mine ? .55 : .3);
+    }, { passive: true });
+    addEventListener('pointerdown', e => {
+      const { on, name } = at(); if (!on || e.button || !e.isPrimary) return; const mine = name === 'end' ? board.contains(e.target) : name === 'lobby' && e.target === free; if (!mine && !board.contains(e.target)) return; down = true; light(e, 1);
+      if (mine) { H.held = { id: e.pointerId, x: e.clientX, y: e.clientY, way: 0, t: now() }; moved = false; H.v = 0; try { e.target.setPointerCapture(e.pointerId); } catch { } }
+    });
+    const up = e => {
+      down = false; seen = now(); if (e.pointerType !== 'mouse' || e.type === 'pointercancel') to = 0; const h = H.held; if (!h || h.id !== e.pointerId) return; H.held = null; freed = now(); document.body.classList.remove('scene-held'); if (now() - h.t > 60) H.v = 0; wake();
+      if (h.way < 7 && at().name === 'lobby' && e.type === 'pointerup') { const p = under(e); if (p) { tap(p, e.clientX/innerWidth*2 - 1); wake(); } }
+    };
+    for (const t of ['pointerup', 'pointercancel']) addEventListener(t, up);
+    document.documentElement.addEventListener('pointerleave', () => { to = 0; });
+    board.addEventListener('click', e => { if (moved) { moved = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);      // the end of a turn by hand is no tap
+    return Object.assign(H, {
+      // one step on in time; rest: the camera has come to its place, so after a game the table may turn on a little. true: there is more to come
+      step(t, dt, rest) {
+        const { name } = at(), k = 1 - Math.exp(-dt/420), lean = name === 'lobby' && !still.matches ? 1 : 0; let busy = false; H.sx += (mx*lean - H.sx)*k; H.sy += (my*lean - H.sy)*k;
+        if (H.a || to) {      // the light under the finger follows it softly, draws together when it presses, and goes out when the mouse rests
+          const q = !touch && !down && t - seen > 1500 ? 0 : to, f = 1 - Math.exp(-dt/42), wide = touch ? 96 : down ? 52 : 78; H.x += (tx - H.x)*f; H.y += (ty - H.y)*f; H.r += (wide - H.r)*(1 - Math.exp(-dt/70));
+          H.a += (q - H.a)*(1 - Math.exp(-dt/(q > H.a ? 70 : 230))); if (!q && H.a < .006) H.a = to = 0; busy = true;
+        }
+        if (name === 'play') return busy; if (H.held) return true;      // turned by hand it runs on a little; the lobby finds back by itself
+        if (Math.abs(H.v) > 2e-5) { H.yaw += H.v*dt; H.v *= Math.exp(-dt/620); busy = true; } else H.v = 0;
+        if (name === 'lobby' && t - freed > 3200 && (H.yaw || H.lean)) { H.yaw -= Math.round(H.yaw/(2*Math.PI))*2*Math.PI; const b = Math.exp(-dt/1500); H.yaw *= b; H.lean *= b; if (Math.abs(H.yaw) + Math.abs(H.lean) < .002) H.yaw = H.lean = 0; busy = true; }
+        if (name === 'end' && rest && !still.matches && H.drift < .19) { H.drift += (.2 - H.drift)*(1 - Math.exp(-dt/5200)); busy = true; }      // slower and slower
+        return busy;
+      },
+      shakes: t => t - no < 480,
+      glow(t) { const a = t - no, k = a < 480 ? Math.exp(-a/150) : 0; return [H.x + 9*k*Math.sin(a/21), H.y, H.r, Math.max(H.a, k > .02 ? .9*k : 0)]; },      // the light: x y radius strength; where nothing can be done it shakes its head
+      refuse() { if (still.matches) return; no = now(); wake(); },
+      rest(dark) { Object.assign(H, { yaw: 0, lean: 0, v: 0, drift: 0, sx: 0, sy: 0, held: null }); to = 0; if (dark) H.a = 0; },
+    });
+  }
+  // the lamp is lit: first the picture out of the dark, then the pieces that shine by themselves, then the light above
+  function dawn(w, night) { const q = (a, b) => { const x = Math.min(1, Math.max(0, (w - a)/(b - a))); return x*x*(3 - 2*x); }; return w >= 1 ? [1, 1, 1] : night ? [q(0, .16), q(0, .36), .05 + .95*q(.20, 1)] : [1, q(0, .5), .72 + .28*q(.05, .8)]; }
+
   // ---------- a win ----------
   // a bar for every win in a row comes up after the words, each a step higher in tone, and behind them what is new about this one
   function prize(t, p, name) {
@@ -190,5 +246,5 @@
   }
 
   const begin = () => { thumbs(); lobby(); sky(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', sky); }; if (document.readyState === 'loading') addEventListener('DOMContentLoaded', begin, { once: true }); else begin();
-  window.UI = { phone, prefs, menu, newGame, record, rgb, prize };
+  window.UI = { phone, prefs, menu, newGame, record, rgb, prize, hand, dawn };
 })();

@@ -185,11 +185,10 @@ void main(){
   let board = null, tint = null, art = null, on = false, wanted = true, name = 'lobby', onLost = null;
   let cam = null, camFrom = null, camTo = null, camT = -1e9, camDur = 1, camWay = t => ease(t);      // camWay: how a flight goes on in time
   let colors = null, live = null, shown = null, demo = [], demoAt = 0, demoFrom = 0, demoNext = 0, pace = 1150, lobbySince = 0;
-  let pointer = { x: 0, y: 0, sx: 0, sy: 0 }, waves = [], data = null, top = 12;
+  let waves = [], data = null, top = 12, hand = null, handWas = { sig: '', q: null };      // hand: its light, and how far it has turned the table (UI.hand)
   let T = 1000, rate = 1, slowTill = 0, hush = 0, hushTo = 0, hushMs = 900;      // the table's clock; the lamp
-  let pace1 = 1, night = true, woke = -1e9, att = null, drift = 0;      // when the lamp was lit; how the table stood in the last picture, with sway and hand; how far it has turned on after the end
+  let pace1 = 1, night = true, woke = -1e9, att = null;      // when the lamp was lit; how the table stood in the last picture, with sway and hand
   let seat = [0, 0], seatTo = [0, 0], share = null, run = null;      // the players' lights, near and far; how the game stands; the turn on its way across the table
-  const hand = { x: 0, y: 0, tx: 0, ty: 0, r: 74, a: 0, to: 0, down: false, touch: false, at: 0, no: -1e9 }, spin = { yaw: 0, lean: 0, v: 0, at: 0, held: null, moved: false }; let handWas = { sig: '', q: null };
   let raf = 0, soft = null, sample = 0, look = '', shade = 0, keyWas = '', was = null, ringWas = [], tiles = null, tilesTex = null, waiting = 0, last = 0, scale = 1, slow = 0, seenFrames = 0, skip = false, drawing = false, sharp = false, quick = 0, backs = 0, stuck = 0;      // sharp: nothing moves, so even a slow device draws every pixel
 
   const now = () => performance.now();
@@ -228,6 +227,8 @@ void main(){
 
   function mount(o) {
     board = o.board; tint = o.tint; onLost = o.lost || null; art = o.art; pace = o.art.pace || pace;
+    hand = UI.hand({ board, wake, at: () => ({ on, name, tilt: cam?.tilt, eye: on && eye.m && !cam.turn ? eye : null, px: on ? cv.width/innerWidth : 1, mine: !!live?.mine }),
+      tap(p, x) { ring({ x: p[0], y: p[1], c: shown?.turn ?? 0, size: 330, amp: .85, dur: 1300 }); StageScene.ontap?.(x); } });
     try { wanted = localStorage.getItem('qqq-q-scene') !== '0'; } catch { }
     if (wanted) start();
     addEventListener('resize', () => { if (on) { place(true); wake(); } });
@@ -235,37 +236,7 @@ void main(){
     new ResizeObserver(() => { if (on) { place(name === 'play' && now() - camT > camDur); wake(); } }).observe(board);
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => repaint());
     document.addEventListener('visibilitychange', () => { if (!document.hidden && on) { look = ''; wake(); } });
-    hands(); return on;
-  }
-  // ---------- the hand: its light on the table, and before and after a game the table turns with it ----------
-  function under(e) {      // the spot of the table under the pointer
-    const m = eye.m, s = cv.width/innerWidth, a = (e.clientX*s - eye.x)/eye.f, b = (e.clientY*s - eye.y)/eye.f; if (!m || cam.turn) return null;
-    const d = [0, 1, 2].map(i => m[i]*a + m[3 + i]*b - m[6 + i]), k = -m[8]*eye.h/d[2], x = m[6]*eye.h + d[0]*k, y = m[7]*eye.h + d[1]*k; return k > 0 && Math.max(Math.abs(x), Math.abs(y)) < HALF + 8 ? [x, y] : null;
-  }
-  function hands() {
-    const free = document.getElementById('lobbyFree'), light = (e, to) => {
-      const p = still.matches ? null : under(e); if (!p) { hand.to = 0; return; }
-      if (hand.a < .02) { hand.x = p[0]; hand.y = p[1]; } [hand.tx, hand.ty] = p; hand.to = to; hand.touch = e.pointerType !== 'mouse'; hand.at = now(); wake();
-    };
-    addEventListener('pointermove', e => {
-      pointer.x = e.clientX/innerWidth*2 - 1; pointer.y = e.clientY/innerHeight*2 - 1; if (!on) return; const h = spin.held;
-      if (h && h.id === e.pointerId) {
-        const dx = e.clientX - h.x, dy = e.clientY - h.y, k = 2.5/Math.min(innerWidth, 620), t = now(); h.way += Math.hypot(dx, dy); h.x = e.clientX; h.y = e.clientY; if (h.way < 7) return;
-        if (!spin.moved) { spin.moved = true; document.body.classList.add('scene-held'); } spin.yaw += dx*k; spin.v = spin.v*.6 + dx*k/Math.max(6, t - h.t)*.4; h.t = t; spin.at = t; const to = spin.lean - dy*k*.55, a = cam.tilt; spin.lean = Math.max(.30 - a, Math.min(1.24 - a, to)); hand.to = 0; wake(); return;
-      }
-      if (!eye.m || (!board.contains(e.target) && e.target !== free) || (e.pointerType !== 'mouse' && !hand.down)) { hand.to = 0; return; } light(e, hand.down ? 1 : name !== 'play' || live?.mine ? .55 : .3);
-    }, { passive: true });
-    addEventListener('pointerdown', e => {
-      if (!on || e.button || !e.isPrimary) return; const mine = name === 'end' ? board.contains(e.target) : name === 'lobby' && e.target === free; if (!mine && !board.contains(e.target)) return; hand.down = true; light(e, 1);
-      if (mine) { spin.held = { id: e.pointerId, x: e.clientX, y: e.clientY, way: 0, t: now(), t0: now() }; spin.moved = false; spin.v = 0; try { e.target.setPointerCapture(e.pointerId); } catch { } }
-    });
-    const up = e => {
-      hand.down = false; hand.at = now(); if (e.pointerType !== 'mouse' || e.type === 'pointercancel') hand.to = 0; const h = spin.held; if (!h || h.id !== e.pointerId) return; spin.held = null; spin.at = now(); document.body.classList.remove('scene-held'); if (now() - h.t > 60) spin.v = 0; wake();
-      if (h.way < 7 && name === 'lobby' && e.type === 'pointerup') { const p = under(e); if (p) { ring({ x: p[0], y: p[1], c: shown?.turn ?? 0, size: 330, amp: .85, dur: 1300 }); StageScene.ontap?.(e.clientX/innerWidth*2 - 1); wake(); } }
-    };
-    for (const t of ['pointerup', 'pointercancel']) addEventListener(t, up);
-    document.documentElement.addEventListener('pointerleave', () => { hand.to = 0; });
-    board.addEventListener('click', e => { if (spin.moved) { spin.moved = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);      // the end of a turn by hand is no tap
+    return on;
   }
   function start() {
     try {
@@ -290,7 +261,7 @@ void main(){
   function open() {
     try { build(); } catch (e) { return fail(e); }
     document.body.prepend(cv); on = true; document.body.classList.add('scene');
-    repaint(); cam = null; place(true); lobbySince = woke = now(); if (still.matches) woke = -1e9; seat = [0, 0]; Object.assign(spin, { yaw: 0, lean: 0, v: 0, held: null }); hand.a = hand.to = 0; wake();
+    repaint(); cam = null; place(true); lobbySince = woke = now(); if (still.matches) woke = -1e9; seat = [0, 0]; hand.rest(true); wake();
     return true;
   }
   function stop() { on = false; waiting = 0; document.body.classList.remove('scene-wait'); cancelAnimationFrame(raf); raf = 0; cv?.remove(); cv = gl = null; eye.m = null; document.body.classList.remove('scene', 'scene-fly', 'scene-held'); }
@@ -336,7 +307,7 @@ void main(){
     if (!on) return;
     camWay = v === 'play' && from === 'lobby' ? dive : ease; camDur = still.matches ? 1 : camWay === dive ? 1280 : 1000;
     document.body.classList.toggle('scene-fly', true); document.body.classList.remove('scene-held');
-    if (cam && att) Object.assign(cam, att); Object.assign(spin, { yaw: 0, lean: 0, v: 0, held: null }); drift = hand.to = 0; run = null;      // on from the way the table stands now, turned by hand or swaying
+    if (cam && att) Object.assign(cam, att); hand.rest(); run = null;      // on from the way the table stands now, turned by hand or swaying
     if (v === 'lobby') { lobbySince = now(); demoNext = now() + 900; } else if (live) show(live, from === 'lobby');
     seats(); place(false); wake();
   }
@@ -374,19 +345,11 @@ void main(){
     if (t - woke < WAKE) busy = true;
     if (run) { if (!run.t0 && t >= run.at) { run.t0 = T; seats(); } if (run.t0 && T > run.t0 + run.dur) run = null; else busy = true; }
     for (const i of [0, 1]) { const d = seatTo[i] - seat[i]; if (Math.abs(d) > .004) { seat[i] += still.matches ? d : d*(1 - Math.exp(-dt/(d > 0 ? 240 : 420))); busy = true; } else seat[i] = seatTo[i]; }
-    if (hand.a || hand.to) {      // the light under the finger follows it softly, draws together when it presses, and goes out when the mouse rests
-      const to = !hand.touch && !hand.down && t - hand.at > 1500 ? 0 : hand.to, f = 1 - Math.exp(-dt/42), wide = hand.touch ? 96 : hand.down ? 52 : 78; hand.x += (hand.tx - hand.x)*f; hand.y += (hand.ty - hand.y)*f; hand.r += (wide - hand.r)*(1 - Math.exp(-dt/70));
-      hand.a += (to - hand.a)*(1 - Math.exp(-dt/(to > hand.a ? 70 : 230))); if (!to && hand.a < .006) hand.a = hand.to = 0; busy = true;
-    }
-    if (name !== 'play') {        // turned by hand it runs on a little; the lobby finds back by itself
-      const out = Math.PI*2; if (!spin.held) { if (Math.abs(spin.v) > 2e-5) { spin.yaw += spin.v*dt; spin.v *= Math.exp(-dt/620); busy = true; } else spin.v = 0; if (name === 'lobby' && t - spin.at > 3200 && (spin.yaw || spin.lean)) { spin.yaw -= Math.round(spin.yaw/out)*out; const b = Math.exp(-dt/1500); spin.yaw *= b; spin.lean *= b; if (Math.abs(spin.yaw) + Math.abs(spin.lean) < .002) spin.yaw = spin.lean = 0; busy = true; } } else busy = true;
-      if (name === 'end' && !still.matches && !spin.held && scale === 1 && drift < .19 && t - camT > camDur*.6) { drift += (.2 - drift)*(1 - Math.exp(-dt/5200)); busy = true; }      // after the end the table turns on a little, slower and slower; a slow device draws it sharp instead
-    }
+    if (hand.step(t, dt, scale === 1 && t - camT > camDur*.6)) busy = true;      // a slow device draws the end sharp instead of turning on
     const k = Math.min(1, (t - camT)/camDur);
     if (k < 1 && camFrom) { const e = camWay(Math.max(0, k)); for (const f in camTo) cam[f] = camFrom[f] + (camTo[f] - camFrom[f])*e; busy = true; }
     else if (camTo) { Object.assign(cam, camTo); if (name !== 'lobby') document.body.classList.toggle('scene-fly', name === 'end'); }
     if (k > .72 && name === 'play') document.body.classList.remove('scene-fly');
-    const e2 = 1 - Math.exp(-dt/420), lean = name === 'lobby' && !still.matches ? 1 : 0; pointer.sx += (pointer.x*lean - pointer.sx)*e2; pointer.sy += (pointer.y*lean - pointer.sy)*e2;
     waves = waves.filter(w => T < w.t0 + w.dur); if (waves.length) busy = true;
     if (name === 'lobby' && demo.length) {
       const idle = still.matches || t - lobbySince > 240000;   // after four minutes the lobby rests
@@ -410,7 +373,7 @@ void main(){
   function frame(t) {
     raf = 0; if (!on || document.hidden) return;
     // 30 pictures a second are enough for the slow lobby, and for the board turning on slowly after the end
-    const lazy = name !== 'play' && t - camT > camDur && t - woke > WAKE && !spin.held && !spin.v && !hand.a; skip = lazy && !skip;
+    const lazy = name !== 'play' && t - camT > camDur && t - woke > WAKE && !hand.held && !hand.v && !hand.a; skip = lazy && !skip;
     if (skip) { raf = requestAnimationFrame(frame); return; }
     const dt = Math.min(100, t - last); last = t; drawing = true;
     const busy = step(t, dt); drawing = false;
@@ -453,7 +416,7 @@ void main(){
   // what is not as it was in the last picture: null, or a rectangle of the canvas
   function changed(full, moved) {
     const all = [0, 0, cv.width, cv.height], rings = waves.filter(w => T >= w.t0).map(w => { const z = w.size*(1 - Math.pow(1 - Math.max(0, (T - w.t0)/w.dur), 2.2)); return [w.x, w.y, z + 3.6*(15 + z*.06)]; }), old = ringWas; ringWas = rings;
-    const g = glow(), sig = g.map(v => v.toFixed(2)).join(), lights = sig === handWas.sig ? [] : [handWas.q, g].filter(q => q && q[3] > .004).map(q => [q[0], q[1], q[2]*2.2]); handWas = { sig, q: g };
+    const g = hand.glow(last), sig = g.map(v => v.toFixed(2)).join(), lights = sig === handWas.sig ? [] : [handWas.q, g].filter(q => q && q[3] > .004).map(q => [q[0], q[1], q[2]*2.2]); handWas = { sig, q: g };
     if (full) return all; if (!moved && !rings.length && !old.length && !lights.length) return null; if (!art.reach || !art.play && (cam.tilt > .001 || cam.turn)) return all;
     let r = null; const add = (x, y, q, top = 0) => { r = join(r, span(x, y, q, -SLAB, top)); };
     if (moved) art.reach(was, data, add);
@@ -467,14 +430,11 @@ void main(){
   function ray(u, v) { const c = cam || shot('play'), m = turned(c.roll, c.turn, c.tilt), a = (u - c.x)/(c.S*c.H), b = (v - c.y)/(c.S*c.H); return [[m[6]*c.H, m[7]*c.H, m[8]*c.H], [0, 1, 2].map(i => m[i]*a + m[3 + i]*b - m[6 + i])]; }
   // a point of the board -> where it shows during play, in the units of the SVG from its middle
   function spot(x, y, z = 0) { const c = shot('play'), m = turned(c.roll, c.turn, c.tilt), k = c.S*c.H/(c.H - (m[6]*x + m[7]*y + m[8]*z)), r = board.getBoundingClientRect(), q = 524/r.width; return [(c.x + (m[0]*x + m[1]*y + m[2]*z)*k - r.left - r.width/2)*q, (c.y + (m[3]*x + m[4]*y + m[5]*z)*k - r.top - r.height/2)*q]; }
-  // the light under the finger: x y radius strength; where nothing can be done it shakes its head
-  function glow() { const a = last - hand.no, k = a < 480 ? Math.exp(-a/150) : 0; return [hand.x + 9*k*Math.sin(a/21), hand.y, hand.r, Math.max(hand.a, k > .02 ? .9*k : 0)]; }
-  // the lamp is lit: first the picture out of the dark, then the pieces that shine by themselves, then the light above
-  const WAKE = 1900; function coming() { const w = (last - woke)/WAKE, q = (a, b) => { const x = Math.min(1, Math.max(0, (w - a)/(b - a))); return x*x*(3 - 2*x); }; return w >= 1 ? [1, 1, 1] : night ? [q(0, .16), q(0, .36), .05 + .95*q(.20, 1)] : [1, q(0, .5), .72 + .28*q(.05, .8)]; }
+  const WAKE = 1900, coming = () => UI.dawn((last - woke)/WAKE, night);
   function draw(s, busy) {
-    const calm = still.matches, sway = calm ? 0 : name === 'lobby' ? Math.sin((last - lobbySince)/9000)*.22 : name === 'end' ? drift : 0;
-    const up = art.lobby?.turn ? cam.turn/art.lobby.turn : 0, swing = sway*(name === 'lobby' ? Math.min(1, Math.max(0, (last - camT - camDur*.4)/3000 || 1)) : 1), roll = cam.roll + (up ? 0 : swing + spin.yaw);
-    const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + pointer.sx*.13*face, lt = cam.tilt + spin.lean - pointer.sy*.07*(up || face), ly = up ? cam.turn + swing*.15 + spin.yaw + pointer.sx*.08*up : 0;   // full in the lobby, gone by the time the camera is overhead
+    const calm = still.matches, sway = calm ? 0 : name === 'lobby' ? Math.sin((last - lobbySince)/9000)*.22 : name === 'end' ? hand.drift : 0;
+    const up = art.lobby?.turn ? cam.turn/art.lobby.turn : 0, swing = sway*(name === 'lobby' ? Math.min(1, Math.max(0, (last - camT - camDur*.4)/3000 || 1)) : 1), roll = cam.roll + (up ? 0 : swing + hand.yaw);
+    const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + hand.sx*.13*face, lt = cam.tilt + hand.lean - hand.sy*.07*(up || face), ly = up ? cam.turn + swing*.15 + hand.yaw + hand.sx*.08*up : 0;   // full in the lobby, gone by the time the camera is overhead
     att = { roll: lr, tilt: lt, turn: ly }; drawn++;
     // the lamp hangs at the upper left of the screen, whichever way the board is turned
     const kx = -.42, ky = -.52, kc = Math.cos(lr), ks = Math.sin(lr), kl = Math.hypot(kx, ky, 1), key = [(kx*kc - ky*ks)/kl, (kx*ks + ky*kc)/kl, 1/kl];
@@ -495,7 +455,7 @@ void main(){
     }
     gl.viewport(0, 0, cv.width, cv.height);
     wv.fill(0); waves.forEach((w, i) => { const q = Math.max(0, (T - w.t0)/w.dur); wv.set([w.x, w.y, w.size*(1 - Math.pow(1 - q, 2.2)), T < w.t0 ? 0 : w.amp*Math.pow(1 - q, 1.6)*Math.min(1, q*9)], i*4); wc.set(colors[w.c] || [1, 1, 1], i*3); });
-    const st = name === 'lobby' ? shown : live, near = st?.near ?? 0, seatC = [...colors[near], ...colors[1 - near]], mix = c => c.map((v, i) => v*.6 + [.92, .96, 1][i]*.4), glowC = name === 'play' && live?.mine && last - hand.no > 480 ? mix(colors[live.turn] || [1, 1, 1]) : [.70, .76, .88], touch = glow(); if (touch[3] < .004) touch[3] = 0;
+    const st = name === 'lobby' ? shown : live, near = st?.near ?? 0, seatC = [...colors[near], ...colors[1 - near]], mix = c => c.map((v, i) => v*.6 + [.92, .96, 1][i]*.4), glowC = name === 'play' && live?.mine && !hand.shakes(last) ? mix(colors[live.turn] || [1, 1, 1]) : [.70, .76, .88], touch = hand.glow(last); if (touch[3] < .004) touch[3] = 0;
     for (const { p, u: U } of picture()) {
       gl.useProgram(p); gl.uniformMatrix3fv(U.uCam, false, mat); gl.uniform1f(U.uHush, hush); gl.uniform3fv(U.uKey, key); gl.uniform2f(U.uRes, cv.width, cv.height); gl.uniform2f(U.uJit, jx, jy); gl.uniform1f(U.uTop, top);
       gl.uniform2f(U.uC, cam.x*s, cam.y*s); gl.uniform1f(U.uF, cam.S*cam.H*s); gl.uniform1f(U.uH, cam.H); gl.uniform4fv(U['uWave[0]'], wv); gl.uniform3fv(U['uWaveC[0]'], wc);
@@ -519,7 +479,7 @@ void main(){
 
   const StageScene = {
     hush(v, ms) { hushTo = still.matches ? 0 : v; hushMs = ms || 900; if (on && hushTo !== hush) wake(); }, slow(r, ms) { if (still.matches) return; rate = r; slowTill = now() + ms; }, get clock() { return T; },
-    lead(v) { if (v === share) return; share = v; if (on && name === 'play' && !run) { seats(); wake(); } }, refuse() { if (!on || still.matches) return; hand.no = now(); wake(); },
+    lead(v) { if (v === share) return; share = v; if (on && name === 'play' && !run) { seats(); wake(); } }, refuse() { if (on) hand.refuse(); },
     get onland() { return land; }, set onland(f) { landed = f; }, from: 0, ontap: null,
     mount, view, sync, repaint, enable, ring, wake, lift, ray, spot,
     use(a) { if (a === art) return; const was = on || !!waiting; if (was) stop(); art = a; pace = a.pace || pace; if (was && start() && on && live) { shown = null; sync(live); } },
