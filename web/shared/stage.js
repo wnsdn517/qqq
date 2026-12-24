@@ -104,11 +104,11 @@
     const any = f => f*(.965 + Math.random()*.07);      // no two stones sound quite alike
     return {
       ...QSound.after(QSound.voices(() => ({ near: 4, mine: true })), delay),
-      // a flat stone set down hard
-      put: on((a, b, t) => { const f = any(190); tone(a, b, t, f, { to: f*.463, vol: .42, len: .16 }); rub(a, b, t, { f: 1900, vol: .22, len: .035, q: .8 }); rub(a, b, t, { type: 'lowpass', f: 420, to: 160, vol: .2, len: .12 }); }, { takes: 3 }),
+      // a stone set down: a short hard click and a dull floor under it. No note that falls and no echo: with those it was a temple block
+      put: on((a, b, t) => { const k = any(1); rub(a, b, t, { type: 'highpass', f: 4600*k, vol: .2, len: .012, up: .001 }); for (const [f, vol, len] of [[2380, .07, .024], [3710, .05, .018], [5530, .03, .012]]) tone(a, b, t, f*k, { up: .001, vol, len }); rub(a, b, t, { type: 'lowpass', f: 1100*k, to: 320, vol: .5, len: .045 }); tone(a, b, t, 118*k, { vol: .26, len: .05 }); rub(a, b, t + .021*k, { f: 3300, vol: .06, len: .01, up: .001 }); }, { takes: 4, dry: true }),
       // a marble: the click of glass on stone, rolling, and the long way down
-      hit: on((a, b, t) => { const f = any(2150); tone(a, b, t, f, { vol: .16, len: .05 }); tone(a, b, t, f*1.619, { vol: .07, len: .03 }); rub(a, b, t, { f: 3600, vol: .16, len: .02, q: .9 }); tone(a, b, t, 240, { to: 120, vol: .3, len: .1 }); }, { takes: 3 }),
-      roll: on((a, b, t) => { rub(a, b, t, { f: 700, to: 340, up: .03, len: .12, vol: .16, q: 1.4 }); tone(a, b, t + .02, 170, { to: 110, vol: .16, len: .08 }); }),
+      hit: on((a, b, t) => { const f = any(2150); tone(a, b, t, f, { vol: .16, len: .05 }); tone(a, b, t, f*1.619, { vol: .07, len: .03 }); rub(a, b, t, { f: 3600, vol: .16, len: .02, q: .9 }); tone(a, b, t, 150, { vol: .2, len: .05 }); }, { takes: 3, dry: true }),
+      roll: on((a, b, t) => { rub(a, b, t, { f: 700, to: 340, up: .03, len: .12, vol: .45, q: 1.4 }); }, { dry: true }),
       fall: on((a, b, t) => { tone(a, b, t, 760, { to: 130, up: .02, vol: .12, len: .5 }); tone(a, b, t + .36, 62, { to: 40, vol: .42, len: .5 }); rub(a, b, t + .36, { type: 'lowpass', f: 700, to: 140, vol: .26, len: .2 }); }),
       tray: on((a, b, t) => { tone(a, b, t, 1500, { vol: .06, len: .06 }); tone(a, b, t + .07, 1350, { vol: .03, len: .05 }); }),
       // an orb rushes off, light gathers, the arrow leaves, a stone breaks through the floor
@@ -117,7 +117,7 @@
       shot: on((a, b, t) => { rub(a, b, t, { f: 4200, to: 900, vol: .2, len: .12, q: .7 }); tone(a, b, t, 1320, { to: 330, vol: .1, len: .12 }); }),
       stone: on((a, b, t) => { tone(a, b, t, 96, { to: 44, vol: .5, len: .34 }); rub(a, b, t, { type: 'lowpass', f: 900, to: 180, vol: .3, len: .16 }); rub(a, b, t + .02, { f: 2600, vol: .06, len: .05, q: 1 }); }),
       // a figure sets foot, a storey comes down on the last one, a dome closes it
-      step: on((a, b, t) => { const f = any(210); rub(a, b, t, { type: 'lowpass', f: 620, to: 240, vol: .16, len: .07 }); tone(a, b, t, f, { to: f*.62, vol: .14, len: .07 }); }, { takes: 3 }),
+      step: on((a, b, t) => { const k = any(1); rub(a, b, t, { type: 'lowpass', f: 900*k, to: 300, vol: .7, len: .045 }); rub(a, b, t, { f: 2800*k, vol: .05, len: .014, up: .001 }); }, { takes: 3, dry: true }),
       ...Object.fromEntries([['block', 0], ['dome', 1]].map(([k, dome]) => [k, on((a, b, t) => { tone(a, b, t, 128, { to: 52, vol: .46, len: .26 }); rub(a, b, t, { type: 'lowpass', f: 1100, to: 200, vol: .28, len: .13 }); rub(a, b, t + .015, { f: 3000, vol: .07, len: .04, q: 1 }); if (dome) { glass(a, b, t + .05, 392, .10, .9); glass(a, b, t + .13, 587.33, .07, .8); } })])),
     };
   }
@@ -573,7 +573,7 @@
       box.onkeydown = e => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); pickLevel(KEYS[(KEYS.indexOf(level) + d + KEYS.length) % KEYS.length]); };
     }
     function pickLevel(k) { level = k; store.set('level', k); if (!live) game.level = k; controls(); gate(); }
-    const askNew = () => UI.newGame({ foe: mode === 'ai' && `AI ${T(LV[level])}`, lost: game.line.codes.length && !over(), quit: running() && { run: resign, small: game.mode === 'local' && `${names[side(game, 1 - loser())]} 승리` }, again() { begin(); controls(); refresh(); sound('start'); think(); }, other: toSetup });
+    const askNew = () => running() ? UI.giveUp(resign, game.mode === 'local' && names[side(game, 1 - loser())]) : UI.newGame({ foe: mode === 'ai' && `AI ${T(LV[level])}`, again() { begin(); controls(); refresh(); sound('start'); think(); }, other: toSetup });
     $('colorSeg').onclick = e => { const v = e.target.dataset?.v; if (v === undefined) return; if (mode === 'local') localBlue = +v; else { aiFirst = v === '1'; store.set('color', G.colors[+v]); } if (!live) game = make(); controls(); };
     $('tabAi').onclick = () => setMode('ai'); $('tabLocal').onclick = () => setMode('local'); $('startBtn').onclick = startNew; $('undoBtn').onclick = undo; $('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
     $('status').addEventListener('click', e => { if (e.target.closest('button') || !$('status').classList.contains('plain')) return; stay = $('statusText').textContent; $('status').classList.add('gone'); });

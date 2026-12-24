@@ -174,10 +174,10 @@
       // t: later than the piece of sound the device is working on; one that starts late begins in the middle of its attack, and cracks
       // a page can bring its own sounds: voices[kind](context, start time, where to connect)
       if (voices && voices[kind]) { voices[kind](a, t, chain(a)); if (kind === 'win') setTimeout(buzz, 1000 * (voices.late?.() || 0), [20, 40, 20]); return; }
-      if (kind === 'move') {          // a piece set down on a wooden board: dull knock + short click
-        tone(a, t, 210 * r, 0.11, 0.3, 'sine', 120 * r);
-        puff(a, t, 0.05, 0.24, 1700 * r, 1.2);
-        puff(a, t, 0.02, 0.12, 4200, 0.8, 0, 'highpass');
+      if (kind === 'move') {          // a piece set down: a short click and a dull floor, without a note that falls
+        tone(a, t, 118 * r, 0.05, 0.22);
+        puff(a, t, 0.045, 0.4, 1000 * r, 0.7, 320, 'lowpass');
+        puff(a, t, 0.014, 0.2, 4600, 0.8, 0, 'highpass');
         buzz(8);
       } else if (kind === 'capture') {
         tone(a, t, 150, 0.16, 0.34, 'sine', 80);

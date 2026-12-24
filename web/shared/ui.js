@@ -170,12 +170,13 @@
     }
     d.open(); return d;
   }
-  // 새 게임 asks where to: the same opponent again at once, or the settings. foe: its name; lost: a game is still running; quit: {run, small: who wins then} when it can be given up
-  const newGame = ({ foe, lost, quit, again, other }) => menu(quit ? '기권할까요?' : '새 게임', [
-    ...(quit ? [{ bad: true, icon: '<path d="M5.500 21V4"/><path d="M5.500 4.500c4-2.200 6.500 1.800 13 0v9c-6.500 1.800-9-2.200-13 0"/>', head: '기권', small: quit.small || '이 판은 상대의 승리로 끝나요.', run: quit.run }] : []),
-    { blue: !quit, icon: '<path d="M4.5 12a7.5 7.5 0 1 1 2.3 5.4"/><path d="M4 20v-4.5h4.5"/>', head: foe ? `${foe}, 한 판 더` : '같은 설정으로 다시', small: quit ? '지금 두던 판은 사라져요.' : '바로 시작해요', run: again },
+  // 새 게임 asks where to: the same opponent again at once, or the settings. foe: its name; lost: a game is still running
+  const newGame = ({ foe, lost, again, other }) => menu('새 게임', [
+    { blue: true, icon: '<path d="M4.5 12a7.5 7.5 0 1 1 2.3 5.4"/><path d="M4 20v-4.5h4.5"/>', head: foe ? `${foe}, 한 판 더` : '같은 설정으로 다시', small: '바로 시작해요', run: again },
     { icon: '<circle cx="9" cy="8.5" r="3.3"/><path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5"/><path d="M15.500 5.500a3.200 3.200 0 0 1 0 6M17.500 14.300c1.900.7 3.100 2.200 3.500 4.700"/>', head: foe ? '상대나 난이도 바꾸기' : '설정 바꾸기', small: '로비로 나가요', run: other },
-  ], lost && !quit && '지금 두던 판은 사라져요.');
+  ], lost && '지금 두던 판은 사라져요.');
+  // a running game has to be given up before a new one; winner: its name, for two at one board
+  const giveUp = (run, winner) => Fx.ask({ title: '기권할까요?', body: winner ? `${winner} 승리` : '이 판은 상대의 승리로 끝나요.', cancel: '계속 두기', ok: '기권', confirm: run });
   // what can be done with a saved game
   const record = (title, rec, del) => menu(title, [
     { icon: '<path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/>', head: '링크 보내기', small: '링크를 받은 사람은 이 판을 볼 수 있어요', wait: true, run: () => RecordList.share(rec) },
@@ -266,5 +267,5 @@
     } catch { }
   }
 
-  window.UI = { float, phone, prefs, menu, newGame, record, rgb, prize, hand, dawn };
+  window.UI = { float, phone, prefs, menu, newGame, giveUp, record, rgb, prize, hand, dawn };
 })();
