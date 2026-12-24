@@ -1,14 +1,15 @@
 // The sounds of the Quoridor page, made on the spot (no audio files): a stone hall. Walls are set down like
 // heavy blocks, pawns ring like glass and climb the scale as they near their goal, so the race can be heard.
 //   QSound.voices(info)   the kinds fx.js plays on this page (Fx.sound.voices); info() -> {near: 0..8 steps left, mine: bool} of the last move
+//   QSound.at(x, play)    plays a sound from that side of the hall: -1 left .. 1 right
 (() => {
   'use strict';
-  let hall = null, noise = null;
+  let hall = null, noise = null, side = 0;
   // everything goes through one long, quiet echo
   function room(a, out) {
     if (hall && hall.context === a) return hall;
     const len = Math.floor(a.sampleRate * 1.5), ir = a.createBuffer(2, len, a.sampleRate);
-    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let low = 0; for (let i = 0; i < len; i++) { const k = i / len; low += (Math.random() * 2 - 1 - low) * (0.55 - 0.42 * k); d[i] = low * Math.pow(1 - k, 2.6) * (i < 400 ? i / 400 : 1); } }
+    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0, low = 0; i < len;) { const k = i / len, vol = Math.pow(1 - k, 2.6), dull = 0.55 - 0.42 * k; for (const end = Math.min(len, i + 50); i < end; i++) { low += (Math.random() * 2 - 1 - low) * dull; d[i] = low * (i < 400 ? vol * i / 400 : vol); } } }      // in small steps: it dies away slowly
     const conv = a.createConvolver(), wet = a.createGain(); conv.buffer = ir; wet.gain.value = 0.55; hall = a.createGain(); hall.connect(out); hall.connect(conv); conv.connect(wet).connect(out);
     const n = Math.floor(a.sampleRate); noise = a.createBuffer(1, n, a.sampleRate); const nd = noise.getChannelData(0); for (let i = 0; i < n; i++) nd[i] = Math.random() * 2 - 1;
     return hall;
@@ -27,8 +28,10 @@
   const glass = (a, bus, t, f, vol, len) => { tone(a, bus, t, f, { vol, len }); tone(a, bus, t, f * 2.005, { vol: vol * 0.32, len: len * 0.6 }); tone(a, bus, t, f * 3.93, { vol: vol * 0.16, len: len * 0.22 }); };
   // steps left (8 ... 0) -> a pentatonic scale going up
   const SCALE = [1046.5, 932.3, 783.99, 698.46, 622.25, 523.25, 466.16, 392, 349.23];
+  // what a sound goes into: the hall, or for one with a place of its own that side of it
+  function spot(a, out) { const h = room(a, out); if (Math.abs(side) < .04 || !a.createStereoPanner) return h; const p = a.createStereoPanner(); p.pan.value = side*.6; p.connect(h); return p; }
+  const on = play => (a, t, out) => play(a, spot(a, out), t);
   function voices(info) {
-    const on = play => (a, t, out) => play(a, room(a, out), t);
     return {
       move: () => {},                                          // the page says itself what moved (pawn / wall)
       pawn: on((a, b, t) => { const m = info(), f = SCALE[Math.max(0, Math.min(8, m.near))] * (m.mine ? 1 : 0.5); glass(a, b, t, f, m.mine ? 0.34 : 0.4, 0.75); rub(a, b, t, { f: 1300, vol: 0.16, len: 0.035, q: 0.7 }); tone(a, b, t, 150, { to: 90, vol: 0.2, len: 0.09 }); }),
@@ -45,7 +48,14 @@
       bad: on((a, b, t) => { for (const d of [0, 0.09]) { tone(a, b, t + d, 118, { to: 82, vol: 0.34, len: 0.08, type: 'triangle' }); rub(a, b, t + d, { type: 'lowpass', f: 520, vol: 0.2, len: 0.05 }); } }),
       pick: on((a, b, t) => { tone(a, b, t, 660, { vol: 0.11, len: 0.09 }); rub(a, b, t, { f: 2600, vol: 0.02, len: 0.02 }); }),
       back: on((a, b, t) => { rub(a, b, t, { f: 900, to: 260, up: 0.02, len: 0.16, vol: 0.24 }); tone(a, b, t, 180, { to: 110, vol: 0.24, len: 0.12 }); }),
+      // a ladder: one thing after another, each a step higher (stones turned, wins in a row)
+      ...Object.fromEntries([523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66].map((f, i) => ['turn' + i, on((a, b, t) => { glass(a, b, t, f, .075, .32); rub(a, b, t + .12, { f: 2200, vol: .07, len: .02, q: 1 }); })])),
+      // the floor under a move that takes much, and under one that takes very much; two heartbeats: the game tips over
+      deep0: on((a, b, t) => { tone(a, b, t, 84, { to: 44, vol: .26, len: .34 }); }),
+      deep1: on((a, b, t) => { tone(a, b, t, 74, { to: 36, vol: .46, len: .6 }); rub(a, b, t, { type: 'lowpass', f: 420, to: 90, vol: .16, len: .3 }); }),
+      beat: on((a, b, t) => { for (const [d, v] of [[0, .34], [.21, .22]]) tone(a, b, t + d, 64, { to: 42, up: .012, vol: v, len: .2 }); }),
     };
   }
-  window.QSound = { voices, kit: { room, tone, rub, glass } };   // kit: for the other pages with this hall (stage.js)
+  window.QSound = { voices, at(x, play) { side = x; try { play(); } finally { side = 0; } }, kit: { on, tone, rub, glass } };   // kit: for the other pages with this hall (stage.js)
+  if (window.Fx) Fx.sound.warm = room;      // the echo is worked out before the first sound needs it
 })();

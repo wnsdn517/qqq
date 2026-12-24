@@ -1,52 +1,47 @@
 // The outlook as two liquids in a tube (형세 막대), for the Quoridor page and the stage games: the border swings to the new balance, slops
 // about and never lies quite still. Stirred with the pointer, drops of the one liquid get into the other, run together, and find their way home.
-//   Odds({box, cv, left, right, still}) -> {to(p, jump, key), recolor()}
-//   box: the tube, cv: its canvas, left / right: elements whose css colour is that liquid's; to: p = the left one's share (0..1), key: changes with the colours
-// Every pixel knows how far it is from the border (a field, into which each drop is melted), so a drop hangs on by a neck and lets go as a liquid does.
+// The further the game leans, the faster it flows, and where it tips over (nine to one) the heart beats twice: in the tube, heard and felt.
+//   Odds({box, cv, left, right, still}) -> {to(p, jump, key, calm), recolor()}
+//   box: the tube, cv: its canvas, left / right: elements whose css colour is that liquid's; to: p = the left one's share (0..1), key: changes with the colours,
+//   calm: no game is running at this position
+// Drawn on the graphics card. Every pixel knows how far it is from the border (a field, into which each drop is melted), so a drop hangs on by a neck
+// and lets go as a liquid does. Without WebGL the tube shows its two colours side by side.
 window.Odds = ({ box, cv, left, right, still }) => {
-  const g2 = cv.getContext('2d'), WHITE = [255, 255, 255], DARK = [6, 10, 20], REST = 240000, NECK = 7, GLOW = 11;
-  let w = 0, h = 0, d = 1, W = 0, H = 0, img = null, colA = null, colB = null, gloss = null, at = null, slope = null, F = null, colX = NaN, prev = null;
-  let x = .5, v = 0, lag = .5, amp = 0, ph = 0, to = .5, raf = 0, last = 0, col = null, sig = '', since = 0, odd = false, drops = [], px = null, py = 0, way = 0;
-  const mix = (a, b, k) => a.map((q, i) => q + (b[i] - q)*k), read = e => getComputedStyle(e).color.match(/[\d.]+/g).slice(0, 3).map(Number), lerp = (a, b, k) => a + (b - a)*k;
-  // the light where the two meet: fourteen strokes of white, one on the other
-  const glow = Float32Array.from({ length: GLOW*8 + 1 }, (_, i) => { let left = 1; for (let k = 0; k < 14; k++) { const half = (1 + (13 - k)*1.45)/2, a = .012 + .0046*k + (k === 13 ? .42 : 0); left *= 1 - a*Math.max(0, Math.min(1, half - i/8 + .5)); } return 1 - left; });
-  function size() {
-    w = box.clientWidth; h = box.clientHeight; d = Math.min(3, devicePixelRatio || 1); const a = Math.round(w*d), b = Math.round(h*d); if (!a || !b) { W = 0; return; }
-    if (a === W && b === H) return; W = cv.width = a; H = cv.height = b; img = g2.createImageData(W, H); colA = new Float32Array(W*3); colB = new Float32Array(W*3); F = new Float32Array(W); at = new Float32Array(H); slope = new Float32Array(H); colX = NaN; prev = null;
-    gloss = new Float32Array(H*2); for (let i = 0; i < H; i++) { const k = (i + .5)/H; gloss[i*2] = k < .42 ? lerp(.26, .03, k/.42) : lerp(.03, .16, (k - .42)/.58); gloss[i*2 + 1] = k < .42 ? 255 : lerp(255, 10, (k - .42)/.58); }
+  const WHITE = [1, 1, 1], DARK = [.024, .039, .078], REST = 240000, NECK = 7, MOST = 16;
+  let w = 0, h = 0, d = 1, W = 0, H = 0, gl = null, prog = null, U = null; const spots = new Float32Array(MOST*4);
+  let x = .5, v = 0, lag = .5, amp = 0, ph = 0, to = .5, raf = 0, last = 0, col = null, sig = '', since = 0, odd = false, drops = [], px = null, py = 0, way = 0, hot = 0, heat = 0, tipped = false;
+  const swell = () => h*(.10 + .08*heat + amp*.55);
+  const mix = (a, b, k) => a.map((q, i) => q + (b[i] - q)*k);
+  // each liquid in three shades: darker towards its end, paler towards the other one
+  const read = () => { const css = [left, right].map(e => getComputedStyle(e).color), [A, B] = css.map(UI.rgb); return { css, a: [...mix(A, DARK, .26), ...A, ...mix(A, WHITE, .10)], b: [...mix(B, WHITE, .10), ...B, ...mix(B, DARK, .26)] }; };
+  // uS the size, uD pixels to one of css, uX the border, uPh uAmp its waves, uV its speed, uL how far it still has to go, uA uB the colours, uQ the drops (x y radius side)
+  const FS = `precision highp float;
+uniform vec2 uS; uniform float uD, uX, uPh, uAmp, uV, uL; uniform vec3 uA[3], uB[3]; uniform vec4 uQ[${MOST}];
+vec3 three(vec3 a, vec3 b, vec3 c, float m, float k){ return k < m ? mix(a, b, max(k, 0.)/m) : mix(b, c, min((k - m)/(1. - m), 1.)); }
+void main(){
+  vec2 p = vec2(gl_FragCoord.x, uS.y*uD - gl_FragCoord.y)/uD; float y = p.y/uS.y, a = uPh + y*3.6, b = uPh*1.7 + 2. + y*6.4, z = y*3.14159, R = uV*uS.y*1.1;
+  float e = uX + sin(a)*uAmp + sin(b)*uAmp*.28 - R*cos(z), k = (cos(a)*3.6*uAmp + cos(b)*6.4*uAmp*.28 + R*sin(z)*3.14159)/uS.y, f = (e - p.x)/sqrt(1. + k*k);      // how deep in the left liquid
+  for (int i = 0; i < ${MOST}; i++) { vec4 q = uQ[i]; if (q.z <= 0.) break; float g = f*q.w, u = length(p - q.xy) - q.z, m = max(0., ${NECK}. - abs(g - u))/${NECK}.; f = (min(g, u) - m*m*${NECK}.*.25)*q.w; }
+  vec3 c = mix(three(uB[0], uB[1], uB[2], .35, (p.x - uX)/max(1., uS.x - uX)), three(uA[0], uA[1], uA[2], .65, p.x/max(1., uX)), clamp(f*uD + .5, 0., 1.));
+  float l = min(0., uL) + e, r = max(0., uL) + e;      // the part that changed hands
+  if (abs(uL) > 1. && p.x > l && p.x < r) c = mix(c, vec3(1.), (.62 - .46*min(1., abs(p.x - e)/abs(uL)))*min(min(1., abs(uL)/10.), min((p.x - l)*uD, (r - p.x)*uD)));
+  float n = abs(f); c = mix(c, vec3(1.), 1. - (1. - .455*pow(max(0., 1. - n/10.4), 1.4))*(1. - .45*clamp(1. - n, 0., 1.)));      // the light where the two meet
+  float t = y < .42 ? y/.42 : (y - .42)/.58; gl_FragColor = vec4(y < .42 ? mix(c, vec3(1.), mix(.26, .03, t)) : mix(c, vec3(mix(1., .04, t)), mix(.03, .16, t)), 1.);      // the glass
+}`;
+  function open() {
+    U = null; try { gl = cv.getContext('webgl', { antialias: false, depth: false, powerPreference: 'low-power' }); } catch { gl = null; } if (!gl) return;
+    prog = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }'], [gl.FRAGMENT_SHADER, FS]]) { const q = gl.createShader(t); gl.shaderSource(q, s); gl.compileShader(q); gl.attachShader(prog, q); }
+    gl.bindAttribLocation(prog, 0, 'a'); gl.linkProgram(prog); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    setTimeout(ready, 3000);      // asking the driver for the names waits for its compiler, so not while the page is loading
   }
-  const stops = (list, k) => { for (let i = 1; i < list.length; i++) if (k <= list[i][0]) return mix(list[i - 1][1], list[i][1], Math.max(0, (k - list[i - 1][0])/(list[i][0] - list[i - 1][0]))); return list[list.length - 1][1]; };
-  function colours(X) {
-    const [A, B] = col, a = [[0, mix(A, DARK, .26)], [.65, A], [1, mix(A, WHITE, .10)]], b = [[0, mix(B, WHITE, .10)], [.35, B], [1, mix(B, DARK, .26)]];
-    for (let i = 0; i < W; i++) { const c = (i + .5)/d; colA.set(stops(a, c/Math.max(1, X)), i*3); colB.set(stops(b, (c - X)/Math.max(1, w - X)), i*3); } colX = X;
-  }
+  function ready() { if (!gl || U) return !!gl; if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { gl = null; return false; } gl.useProgram(prog); U = {}; for (const k of ['uS', 'uD', 'uX', 'uPh', 'uAmp', 'uV', 'uL', 'uA', 'uB', 'uQ']) U[k] = gl.getUniformLocation(prog, k); return true; }
+  function size() { w = box.clientWidth; h = box.clientHeight; d = Math.min(3, devicePixelRatio || 1); const a = Math.round(w*d), b = Math.round(h*d); if (!a || !b) { W = 0; return; } if (a === W && b === H) return; W = cv.width = a; H = cv.height = b; }
   function paint() {
-    if (!W || !col) return; const X = x*w, L = (lag - x)*w, pale = Math.abs(L) > 1, s = h*.10 + amp*h*.55, all = !(Math.abs(X - colX) < .02) || pale || prev?.pale; if (!(Math.abs(X - colX) < .02)) colours(X);
-    let lo = 1e9, hi = -1e9; for (let j = 0; j < H; j++) { const y = (j + .5)/d; at[j] = Math.sin(ph + y/h*3.6)*s + Math.sin(ph*1.7 + 2 + y/h*6.4)*s*.28 - v*h*1.1*Math.cos(y/h*Math.PI); lo = Math.min(lo, at[j]); hi = Math.max(hi, at[j]); }
-    for (let j = 0; j < H; j++) { const k = (at[Math.min(H - 1, j + 1)] - at[Math.max(0, j - 1)])*d/2; slope[j] = 1/Math.sqrt(1 + k*k); }
-    // only the columns the border or a drop can have touched
-    lo = X + lo - GLOW - 2; hi = X + hi + GLOW + 2; for (const q of drops) { lo = Math.min(lo, q.x - q.r - NECK - GLOW - 1); hi = Math.max(hi, q.x + q.r + NECK + GLOW + 1); }
-    let i0 = Math.max(0, Math.floor(lo*d)), i1 = Math.min(W, Math.ceil(hi*d)); const own = [i0, i1]; if (all || !prev) { i0 = 0; i1 = W; } else { i0 = Math.min(i0, prev.a); i1 = Math.max(i1, prev.b); } prev = { a: own[0], b: own[1], pale };
-    const out = img.data;
-    for (let j = 0; j < H; j++) {
-      const y = (j + .5)/d, e = X + at[j], sl = slope[j], ga = gloss[j*2], gc = gloss[j*2 + 1];
-      for (let i = i0; i < i1; i++) F[i] = (e - (i + .5)/d)*sl;      // how deep in the left liquid
-      for (const q of drops) {
-        const r = q.r + NECK + GLOW, dy = y - q.y; if (Math.abs(dy) > r) continue; const half = Math.sqrt(r*r - dy*dy), a = Math.max(i0, Math.floor((q.x - half)*d)), b = Math.min(i1, Math.ceil((q.x + half)*d)), sg = q.c ? 1 : -1;
-        for (let i = a; i < b; i++) { const dx = (i + .5)/d - q.x, f = F[i]*sg, u = Math.sqrt(dx*dx + dy*dy) - q.r, k = Math.max(0, NECK - Math.abs(f - u))/NECK; F[i] = (Math.min(f, u) - k*k*NECK*.25)*sg; }
-      }
-      const p0 = Math.min(0, L) + e, p1 = Math.max(0, L) + e;
-      for (let i = i0, o = (j*W + i0)*4, c = i0*3; i < i1; i++, o += 4, c += 3) {
-        const f = F[i], t = f*d + .5; let r, g, b;
-        if (t >= 1) { r = colA[c]; g = colA[c + 1]; b = colA[c + 2]; } else if (t <= 0) { r = colB[c]; g = colB[c + 1]; b = colB[c + 2]; } else { r = colB[c] + (colA[c] - colB[c])*t; g = colB[c + 1] + (colA[c + 1] - colB[c + 1])*t; b = colB[c + 2] + (colA[c + 2] - colB[c + 2])*t; }
-        if (pale) { const q = (i + .5)/d; if (q > p0 && q < p1) { const k = (.62 - .46*Math.min(1, Math.abs(q - e)/Math.abs(L)))*Math.min(1, Math.abs(L)/10, (q - p0)*d, (p1 - q)*d); r += (255 - r)*k; g += (255 - g)*k; b += (255 - b)*k; } }      // the part that changed hands
-        const n = f < 0 ? -f : f; if (n < GLOW) { const k = glow[n*8 + .5 | 0]; r += (255 - r)*k; g += (255 - g)*k; b += (255 - b)*k; }
-        out[o] = r + (gc - r)*ga; out[o + 1] = g + (gc - g)*ga; out[o + 2] = b + (gc - b)*ga; out[o + 3] = 255;
-      }
-    }
-    g2.putImageData(img, 0, 0, i0, 0, i1 - i0, H);
+    if (!W || !col) return; if (!ready()) { box.style.background = `linear-gradient(90deg, ${col.css[0]} ${(to*100).toFixed(1)}%, ${col.css[1]} 0)`; return; }
+    drops.forEach((q, i) => spots.set([q.x, q.y, q.r, q.c ? 1 : -1], i*4)); if (drops.length < MOST) spots[drops.length*4 + 2] = 0;
+    gl.viewport(0, 0, W, H); gl.uniform2f(U.uS, w, h); gl.uniform1f(U.uD, d); gl.uniform1f(U.uX, x*w); gl.uniform1f(U.uPh, ph); gl.uniform1f(U.uAmp, swell()); gl.uniform1f(U.uV, v); gl.uniform1f(U.uL, (lag - x)*w); gl.uniform3fv(U.uA, col.a); gl.uniform3fv(U.uB, col.b); gl.uniform4fv(U.uQ, spots); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
-  const edge = y => x*w + Math.sin(ph + y/h*3.6)*(h*.10 + amp*h*.55);
+  const edge = y => x*w + Math.sin(ph + y/h*3.6)*swell();
   function swim(dt) {
     drops = drops.filter(q => {
       const e = edge(q.y), side = q.c ? 1 : -1, home = (q.x - e)*side; q.age += dt; q.r += ((q.age > 7 ? 0 : q.R) - q.r)*(1 - Math.exp(-dt*7));      // home > 0: back among its own
@@ -57,13 +52,19 @@ window.Odds = ({ box, cv, left, right, still }) => {
   }
   function frame(t) {
     raf = 0; const lively = Math.abs(to - x) + Math.abs(v) + Math.abs(lag - x) > .0015 || amp > .01 || drops.length; odd = !odd; if (!W) return;
-    if (!lively && odd) { raf = requestAnimationFrame(frame); return; }                    // at rest it only breathes: every other frame will do
+    if (!lively && odd && heat < .1) { raf = requestAnimationFrame(frame); return; }       // at rest it only breathes: every other frame will do
     const dt = Math.min(.04, Math.max(.001, (t - last)/1000)); last = t;
     if (lively) { v += (70*(to - x) - 9.5*v)*dt; x += v*dt; lag += (x - lag)*(1 - Math.exp(-dt/(drops.length ? .04 : .55))); amp *= Math.exp(-dt/.7); swim(dt); } else { x = lag = to; v = amp = 0; }
-    ph += dt*(1.2 + amp*9); paint(); if (t - since < REST) raf = requestAnimationFrame(frame);      // nobody has done anything for minutes: it lies still
+    heat += (hot - heat)*(1 - Math.exp(-dt/.6)); ph += dt*(1.2 + amp*9 + heat*4.6); paint(); if (gl && t - since < REST) raf = requestAnimationFrame(frame);      // nobody has done anything for minutes: it lies still
   }
   const go = () => { since = performance.now(); if (!raf && W && col && !still.matches && !document.hidden) { last = since; raf = requestAnimationFrame(frame); } };
-  const drop = (X, Y, c, R, vx, vy) => { if (drops.length < 16) drops.push({ x: X, y: Y, c, R, r: .5, vx, vy, age: 0, s: Math.random()*6.3 }); };
+  function beat(a) {
+    const n = box.querySelector(a ? '.od-n.a' : '.od-n.b');
+    for (const [at, k] of [[0, 1], [210, .7]]) setTimeout(() => {
+      if (k === 1) { window.Fx?.sound.play('beat'); try { if (matchMedia('(pointer: coarse)').matches) navigator.vibrate?.([16, 190, 12]); } catch { } } amp = Math.min(.62, amp + .34*k); go(); n?.animate([{ scale: 1 }, { scale: 1 + .24*k, offset: .25 }, { scale: 1 }], { duration: 320, easing: 'ease-out' });
+    }, 480 + at);      // once the piece is down
+  }
+  const drop = (X, Y, c, R, vx, vy) => { if (drops.length < MOST) drops.push({ x: X, y: Y, c, R, r: .5, vx, vy, age: 0, s: Math.random()*6.3 }); };
   const where = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left)*w/r.width, (e.clientY - r.top)*h/r.height]; };
   box.addEventListener('pointermove', e => {
     if (still.matches || !W || !col) return; const [X, Y] = where(e); if (px === null) { px = X; py = Y; return; } const dx = X - px, dy = Y - py, run = Math.hypot(dx, dy); px = X; py = Y; if (!run) return;
@@ -75,13 +76,16 @@ window.Odds = ({ box, cv, left, right, still }) => {
   box.addEventListener('pointerdown', e => {
     if (still.matches || !W || !col) return; const [X, Y] = where(e), c = X < edge(Y) ? 1 : 0; for (let i = 0; i < 6; i++) { const a = i*1.05 + Math.random()*.7, f = 60 + Math.random()*130; drop(X, Y, c, h*(.07 + Math.random()*.15), Math.cos(a)*f*1.6, Math.sin(a)*f*.7); } amp = Math.min(.45, amp + .12); go();
   });
-  new ResizeObserver(() => { size(); paint(); go(); }).observe(box); document.addEventListener('visibilitychange', () => { if (!document.hidden) go(); });
+  cv.addEventListener('webglcontextlost', e => { e.preventDefault(); gl = null; paint(); }); cv.addEventListener('webglcontextrestored', () => { box.style.background = ''; open(); paint(); go(); });
+  open(); new ResizeObserver(() => { size(); paint(); go(); }).observe(box); document.addEventListener('visibilitychange', () => { if (!document.hidden) go(); });
   return {
-    to(p, jump, key) {
-      if (key !== sig || !col) { sig = key; col = [read(left), read(right)]; colX = NaN; }
+    to(p, jump, key, calm) {
+      if (key !== sig || !col) { sig = key; col = read(); }
+      const lean = Math.abs(p - .5)*2; hot = calm ? 0 : Math.max(0, Math.min(1, (lean - .6)/.36));
+      if (!calm) { if (lean >= .8 && !tipped && !jump && !still.matches && !document.hidden) beat(p > .5); tipped = lean >= .8 || tipped && !jump && lean > .6; }
       if (jump || still.matches || document.hidden) { x = lag = to = p; v = amp = 0; drops = []; paint(); go(); return; }
       const k = Math.abs(p - to); if (k < .001) return; to = p; amp = Math.min(.62, amp + k*2.6); go();
     },
-    recolor() { col = [read(left), read(right)]; colX = NaN; paint(); },
+    recolor() { col = read(); paint(); },
   };
 };

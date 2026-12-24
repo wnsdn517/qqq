@@ -285,6 +285,6 @@ vec3 air(vec3 ro, vec3 rd, float T){
     const t = -o[2]/d[2]; if (t < best) { const c = Math.floor(o[0]/100 + t*d[0]/100 + 2.5), r = Math.floor(o[1]/100 + t*d[1]/100 + 2.5); k = c < 0 || r < 0 || c > 4 || r > 4 ? -1 : r*5 + c; } return { cell: k, x: k < 0 ? 999 : X(k), y: k < 0 ? 999 : Y(k) };
   }
   window.TowerScene = { glsl: { both, view, grid: true }, n: N, rows: 5, apply, step, fill, boxes, pick, X, Y, headOf, pace: 1700,
-    theme: { dark: { cTile: '#4b515c', cGroove: '#191d24', cWall: '#f1f3f7', cSky: '#0b0f16', cLamp: [.60, .62, .68] }, light: { cTile: '#eceae4', cGroove: '#b3aea3', cWall: '#f4f5f7', cSky: '#dfe8ee', cLamp: [.80, .77, .70] } },
+    lamp: [.68, .80],
     play: { tilt: .66, roll: -.07, zoom: .92, small: .885, H: 1250, y: .54 }, lobby: { roll: -.62, tilt: 1.13, zoom: .92, right: .03 }, end: { tilt: 1.0, roll: -.42 } };
 })();

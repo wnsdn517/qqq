@@ -127,15 +127,6 @@
     return row;
   }
 
-  function more(r, o) {
-    const d = Fx.dialog(r.title, { cls: 'dlg-small dlg-new' });
-    const way = (k, path, head, small, run) => { const b = el('button', 'new-way'), i = el('i'); b.type = 'button'; b.dataset.k = k; i.innerHTML = icon(path); b.append(i, el('span', null, el('b', null, head), el('small', null, small))); b.onclick = () => run(b); return b; };
-    d.body.append(
-      way('link', '<path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/>', '링크 보내기', '링크를 받은 사람은 이 판을 볼 수 있어요', b => { b.disabled = true; RecordList.share(r.rec).finally(() => d.close()); }),
-      way('del', '<path d="M5 7.500h14M9.500 7.500V5h5v2.500M7 7.500l.800 11.500h8.400L17 7.500"/>', '지우기', '지운 기록은 되돌릴 수 없어요', () => { d.close(); o.onDelete(r.rec); }));
-    d.onclose = () => setTimeout(() => d.el.remove(), 0);
-    d.open();
-  }
 
   function card(rec, o) {
     const M = Records.models, id = foeOf(rec), k = kindOf(rec), res = (rec.watch ? { win: '파랑 승', loss: '주황 승' } : { win: '승리', loss: '패배', p1: '파랑 승', p2: '주황 승' })[rec.result] || '';
@@ -144,7 +135,7 @@
     const name = el('b', null, el('span', null, title)); if (lv) name.append(' ', el('span', 'lv', lv));
     a.append(name, el('small', null, el('span', 'res', res), ' ', el('span', null, `${rec.moveCount ?? (rec.moves || []).length}수`), ' ', el('span', null, clock(rec.date))));
     const li = el('li', null, a), b = el('button', 'rb-more'); b.type = 'button'; b.setAttribute('aria-label', '더 보기'); b.innerHTML = icon('<path d="M6 12h.01M12 12h.01M18 12h.01"/>');
-    b.onclick = () => more({ rec, title }, o); li.append(b);
+    b.onclick = () => UI.record(title, rec, () => o.onDelete(rec)); li.append(b);
     return li;
   }
 
