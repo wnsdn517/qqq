@@ -1,26 +1,25 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" data-look="navy">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>체스</title>
 <link rel="manifest" href="../manifest.webmanifest">
-<meta name="theme-color" content="#0d0f12">
+<meta name="theme-color" content="#0d0f15">
 <link rel="stylesheet" href="../common.css">
 <link rel="stylesheet" href="../quoridor.css">
 <link rel="stylesheet" href="../stage.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
-<script>{ let t = 'dark'; try { t = localStorage.getItem('qqq-q-theme') || t; } catch {} if (t !== 'auto') document.documentElement.dataset.theme = t; }</script>
+<script src="../boot.js"></script>
 <script src="../i18n.js" data-dict="chess"></script>
 <script src="../records.js"></script>
 <script src="../stats.js"></script>
 <script src="../fx.js"></script>
-<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
-<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<script src="../ui.js"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='qazS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='qazw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23qazS)'/%3E%3Cg%3E%3Cpath d='M19 51h27c.4-13.5-.8-20.5-4.6-26.5-2.8-4.5-7.3-7.2-12.2-7.8L25.8 11.5l-2.6 6.6c-3.7 2.8-6.2 7-8.5 12.4-.9 2.2-1.7 4.2-1.2 5.6.8 2.2 3.6 3 5.8 2l4.4-2.5c1.7.3 3.4-.1 4.7-1.1.3 5.4-8.4 8.3-9.4 16.5z' fill='url(%23qazw)' stroke='url(%23qazw)' stroke-width='2' stroke-linejoin='round'/%3E%3Ccircle cx='25' cy='25.5' r='1.9' fill='%231b2029'/%3E%3C/g%3E%3C/svg%3E">
 <style>
 /* the four pieces a pawn can become, beside its square */
-.promo { position: absolute; z-index: 7; display: flex; gap: 2px; padding: 4px; border-radius: 14px; background: light-dark(#fff, #262a32); box-shadow: 0 0 0 1px var(--line-strong), 0 10px 28px rgb(0 0 0 / .4); }
+.promo { position: absolute; z-index: 7; display: flex; gap: 2px; padding: 4px; border-radius: 14px; background: light-dark(#fff, var(--surface-2)); box-shadow: 0 0 0 1px var(--line-strong), 0 10px 28px rgb(0 0 0 / .4); }
 .promo button { width: 48px; height: 48px; padding: 4px; border: 0; border-radius: 10px; background: none; cursor: pointer; }
 .promo button:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--k) 22%, transparent); outline: none; }
 .promo svg { display: block; width: 100%; height: 100%; fill: var(--k); }
@@ -680,12 +679,12 @@ const rules = {
 };
 
 Stage.mount({
-  id: 'chess', title: '체스', second: '회색', colors: ['w', 'b'], store: 'chess-', turns: true, calm: 700, settle: 2300, pace: 800, knock: 'put', reason: 'mate', was: { online: 'max' },
+  id: 'chess', title: '체스', hues: ['파랑', '회색'], colors: ['w', 'b'], store: 'chess-', turns: true, calm: 700, settle: 2300, big: [1, 9], pace: 800, knock: 'put', reason: 'mate', was: { online: 'max' },
   foes: {
-    easy: { power: 1, color: '#7fb48a', sign: '<circle cx="12" cy="12" r="6.500"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '두 수 앞까지만 보고 가끔 손해 보는 수를 둬요' },
-    normal: { power: 3, color: '#5b9bff', sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '그냥 내준 기물은 거의 놓치지 않아요', bad: '1초쯤만 생각해요. 여러 수 이어지는 작전에 약해요' },
-    hard: { power: 4, color: '#a78bfa', sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '내 차례에도 생각해요. 이어지는 공격을 깊이 읽어요', bad: '기물 점수를 크게 봐요. 천천히 조여 오는 압박은 늦게 알아채요' },
-    max: { power: 5, color: '#f0b45b', sign: '<path d="M4.500 17.500 6 8l4 4 2-6 2 6 4-4 1.500 9.500z" fill="currentColor"/>', good: '세계 정상급 엔진 스톡피시 19예요. 실수가 거의 없어요', bad: '빈틈이 거의 없어요. 처음 부를 때는 잠깐 기다려야 해요' },
+    easy: { power: 1, sign: '<circle cx="12" cy="12" r="6.500"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '두 수 앞까지만 보고 가끔 손해 보는 수를 둬요' },
+    normal: { power: 3, sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '그냥 내준 기물은 거의 놓치지 않아요', bad: '1초쯤만 생각해요. 여러 수 이어지는 작전에 약해요' },
+    hard: { power: 4, sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '내 차례에도 생각해요. 이어지는 공격을 깊이 읽어요', bad: '기물 점수를 크게 봐요. 천천히 조여 오는 압박은 늦게 알아채요' },
+    max: { power: 5, sign: '<path d="M4.500 17.500 6 8l4 4 2-6 2 6 4-4 1.500 9.500z" fill="currentColor"/>', good: '세계 정상급 엔진 스톡피시 19예요. 실수가 거의 없어요', bad: '빈틈이 거의 없어요. 처음 부를 때는 잠깐 기다려야 해요' },
   },
   gate: level => level === 'max' ? Promise.race([sfStart(), new Promise(ok => setTimeout(ok, 15000))]).then(() => true, () => true) : null,      // it can always start: where the engine does not load, the ones on the net or the page's own answer
   start, next, any(s, chance = Math.random()) { const l = moves(s); return uci(l[Math.floor(chance*l.length)]); }, key: s => s.keys[s.keys.length - 1] + '/' + s.st.hm + '/' + s.keys.filter(k => k === s.keys[s.keys.length - 1]).length,

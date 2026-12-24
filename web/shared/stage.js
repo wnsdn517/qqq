@@ -4,7 +4,8 @@
      Stage.worker(source, wasm)         an engine in a worker of its own: ask(limit, fn, ...args) -> promise, ponder(...), stop()
      Stage.mount(G)                     G: the game (see reversi.html). Seats are 0 and 1 and seat 0 always moves first; a position
                                         is a plain object {turn, over: null | 0 | 1 | 2 (draw), ...} that is never changed; a move is a
-                                        number or a string. The player's own side is blue and sits at the bottom.
+                                        number or a string. The player's own side sits at the bottom and has the first of the game's two colours;
+                                        hues [mine, the other's]: what they are called (they are set by data-look, see quoridor.css).
        a game may also have (janggi.html): names [seat 0, seat 1]: sides with a name and a colour of their own, whoever plays them;
        from(record) -> what start() takes, codes(record), keep(position) -> more to save; gate(level) -> promise: may it start?;
        why(position): how it ended; room {head(position), read(entry)}: the first entry of an online list, the host's settings;
@@ -98,14 +99,14 @@
 
   // ---------- sounds: the hall of the Quoridor page, with other things falling in it ----------
   function voices(delay) {
-    const K = QSound.kit, base = QSound.voices(() => ({ near: 4, mine: true })), on = play => (a, t, out) => play(a, K.room(a, out), t), late = k => (a, t, out) => base[k](a, t + delay(), out), { tone, rub, glass } = K;
+    const { on, tone, rub, glass } = QSound.kit;
+    const any = f => f*(.965 + Math.random()*.07);      // no two stones sound quite alike
     return {
-      ...base, win: late('win'), loss: late('loss'), draw: late('draw'),
-      // a flat stone set down hard, and the ones it turns, each a step higher
-      put: on((a, b, t) => { tone(a, b, t, 190, { to: 88, vol: .42, len: .16 }); rub(a, b, t, { f: 1900, vol: .22, len: .035, q: .8 }); rub(a, b, t, { type: 'lowpass', f: 420, to: 160, vol: .2, len: .12 }); }),
-      ...Object.fromEntries([523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66].map((f, i) => ['turn' + i, on((a, b, t) => { glass(a, b, t, f, .075, .32); rub(a, b, t + .12, { f: 2200, vol: .07, len: .02, q: 1 }); })])),
+      ...QSound.after(QSound.voices(() => ({ near: 4, mine: true })), delay),
+      // a flat stone set down hard
+      put: on((a, b, t) => { const f = any(190); tone(a, b, t, f, { to: f*.463, vol: .42, len: .16 }); rub(a, b, t, { f: 1900, vol: .22, len: .035, q: .8 }); rub(a, b, t, { type: 'lowpass', f: 420, to: 160, vol: .2, len: .12 }); }),
       // a marble: the click of glass on stone, rolling, and the long way down
-      hit: on((a, b, t) => { tone(a, b, t, 2150, { vol: .16, len: .05 }); tone(a, b, t, 3480, { vol: .07, len: .03 }); rub(a, b, t, { f: 3600, vol: .16, len: .02, q: .9 }); tone(a, b, t, 240, { to: 120, vol: .3, len: .1 }); }),
+      hit: on((a, b, t) => { const f = any(2150); tone(a, b, t, f, { vol: .16, len: .05 }); tone(a, b, t, f*1.619, { vol: .07, len: .03 }); rub(a, b, t, { f: 3600, vol: .16, len: .02, q: .9 }); tone(a, b, t, 240, { to: 120, vol: .3, len: .1 }); }),
       roll: on((a, b, t) => { rub(a, b, t, { f: 700, to: 340, up: .03, len: .12, vol: .16, q: 1.4 }); tone(a, b, t + .02, 170, { to: 110, vol: .16, len: .08 }); }),
       fall: on((a, b, t) => { tone(a, b, t, 760, { to: 130, up: .02, vol: .12, len: .5 }); tone(a, b, t + .36, 62, { to: 40, vol: .42, len: .5 }); rub(a, b, t + .36, { type: 'lowpass', f: 700, to: 140, vol: .26, len: .2 }); }),
       tray: on((a, b, t) => { tone(a, b, t, 1500, { vol: .06, len: .06 }); tone(a, b, t + .07, 1350, { vol: .03, len: .05 }); }),
@@ -115,7 +116,7 @@
       shot: on((a, b, t) => { rub(a, b, t, { f: 4200, to: 900, vol: .2, len: .12, q: .7 }); tone(a, b, t, 1320, { to: 330, vol: .1, len: .12 }); }),
       stone: on((a, b, t) => { tone(a, b, t, 96, { to: 44, vol: .5, len: .34 }); rub(a, b, t, { type: 'lowpass', f: 900, to: 180, vol: .3, len: .16 }); rub(a, b, t + .02, { f: 2600, vol: .06, len: .05, q: 1 }); }),
       // a figure sets foot, a storey comes down on the last one, a dome closes it
-      step: on((a, b, t) => { rub(a, b, t, { type: 'lowpass', f: 620, to: 240, vol: .16, len: .07 }); tone(a, b, t, 210, { to: 130, vol: .14, len: .07 }); }),
+      step: on((a, b, t) => { const f = any(210); rub(a, b, t, { type: 'lowpass', f: 620, to: 240, vol: .16, len: .07 }); tone(a, b, t, f, { to: f*.62, vol: .14, len: .07 }); }),
       ...Object.fromEntries([['block', 0], ['dome', 1]].map(([k, dome]) => [k, on((a, b, t) => { tone(a, b, t, 128, { to: 52, vol: .46, len: .26 }); rub(a, b, t, { type: 'lowpass', f: 1100, to: 200, vol: .28, len: .13 }); rub(a, b, t + .015, { f: 3000, vol: .07, len: .04, q: 1 }); if (dome) { glass(a, b, t + .05, 392, .10, .9); glass(a, b, t + .13, 587.33, .07, .8); } })])),
     };
   }
@@ -152,18 +153,12 @@
       }
       return box;
     }
-    function more(r, title, del) {
-      const d = Fx.dialog(title, { cls: 'dlg-small dlg-new' });
-      const way = (k, path, head, small, run) => { const b = el('button', 'new-way'), i = el('i'); b.type = 'button'; b.dataset.k = k; i.innerHTML = icon(path); b.append(i, el('span', null, el('b', null, head), el('small', null, small))); b.onclick = () => run(b); return b; };
-      d.body.append(way('link', '<path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/>', '링크 보내기', '링크를 받은 사람은 이 판을 볼 수 있어요', b => { b.disabled = true; RecordList.share(r).finally(() => d.close()); }),
-        way('del', '<path d="M5 7.500h14M9.500 7.500V5h5v2.500M7 7.500l.800 11.500h8.400L17 7.500"/>', '이 기록 지우기', '지운 기록은 되돌릴 수 없어요', () => { d.close(); del(r); }));
-      d.onclose = () => setTimeout(() => d.el.remove(), 0); d.open();
-    }
+
     function card(r, del) {
       const k = kindOf(r), title = r.mode === 'ai' ? 'AI' : (KIND[k] || [''])[0], blue = r.blue ? 1 : 0, res = ({ win: '승리', loss: '패배', draw: '무승부', p1: names[blue] + ' 승', p2: names[1 - blue] + ' 승' })[r.result] || '';
       const a = el('a', 'rb-game ' + ({ win: 'won', loss: 'lost' }[r.result] || '')), name = el('b', null, el('span', null, title)); a.href = '#replay=' + r.id; a.innerHTML = picture(r); if (r.mode === 'ai' && LV[levelOf(r)]) name.append(' ', el('span', 'lv', LV[levelOf(r)]));
       a.append(name, el('small', null, el('span', 'res', res), ' ', el('span', null, `${r.moveCount ?? (r.moves || []).length}수`), ' ', el('span', null, day(r.date))));
-      const b = el('button', 'rb-more'); b.type = 'button'; b.setAttribute('aria-label', '더 보기'); b.innerHTML = icon('<path d="M6 12h.01M12 12h.01M18 12h.01"/>'); b.onclick = () => more(r, title, del); return el('li', null, a, b);
+      const b = el('button', 'rb-more'); b.type = 'button'; b.setAttribute('aria-label', '더 보기'); b.innerHTML = icon('<path d="M6 12h.01M12 12h.01M18 12h.01"/>'); b.onclick = () => UI.record(title, r, () => del(r)); return el('li', null, a, b);
     }
     const seen = window.IntersectionObserver && new IntersectionObserver(es => { let n = 0; for (const e of es) if (e.isIntersecting) { e.target.style.setProperty('--d', n++*60 + 'ms'); e.target.classList.add('in'); seen.unobserve(e.target); } }, { threshold: .15 });
     return function render(box, recs, del) {
@@ -174,7 +169,7 @@
       const mine = pick === 'all' ? recs : recs.filter(r => kindOf(r) === pick), list = el('ul', 'rb-games'), row = el('div', 'foes rb-foes'); row.setAttribute('role', 'radiogroup'); row.setAttribute('aria-label', '상대');
       for (const k of ['all', ...KEYS, ...['local', 'online'].filter(k => recs.some(r => kindOf(r) === k))]) {
         const b = el('button', 'foe'), i = el('i'); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(k === pick)); b.dataset.k = k;
-        i.innerHTML = icon(KIND[k] ? KIND[k][1] : G.foes[k].sign); if (LV[k]) b.style.setProperty('--ico', G.foes[k].color); b.append(i, el('span', null, KIND[k] ? KIND[k][0] : LV[k])); b.onclick = () => { pick = k; again(k); }; row.append(b);
+        i.innerHTML = icon(KIND[k] ? KIND[k][1] : G.foes[k].sign); b.append(i, el('span', null, KIND[k] ? KIND[k][0] : LV[k])); b.onclick = () => { pick = k; again(k); }; row.append(b);
       }
       box.append(el('div', 'rb-side', hero(mine), row));
       for (const r of mine) { const li = card(r, del); list.append(li); if (seen) seen.observe(li); else li.classList.add('in'); }
@@ -189,7 +184,7 @@
     const store = { get(k, d) { try { return localStorage.getItem(G.store + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(G.store + k, v); } catch { } } };
     const PREF = { outlook: 1, coord: 1, above: 0 }; try { Object.assign(PREF, JSON.parse(localStorage.getItem('qqq-q-prefs') || '{}')); } catch { }
     const slanted = G.art, artNow = () => G.above && PREF.above ? G.above : slanted, leans = () => StageScene.leans; G.art = artNow();
-    const names = G.names || ['파랑', G.second], KEYS = Object.keys(G.foes), emptyLine = first => ({ codes: [], at: [G.start(first)] });
+    const names = G.names || G.hues, ga = w => w + ((w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? '이' : '가'), KEYS = Object.keys(G.foes), emptyLine = first => ({ codes: [], at: [G.start(first)] });
     let level = store.get('level', 'normal'); level = G.was?.[level] || level; if (!G.foes[level]) level = 'normal';
     let mode = store.get('mode', 'ai') === 'local' ? 'local' : 'ai', aiFirst = String(store.get('color', G.colors[0])) === String(G.colors[1]), localBlue = 0;      // localBlue: the seat blue takes when two play
     // a game: who sits where, the line of moves and positions, the time of each move (ms)
@@ -206,14 +201,24 @@
     const setLine = (e, t) => { if (e.textContent !== t) e.textContent = t; }, sound = k => { try { Fx.sound.play(k); } catch { } }, buzz = p => { if (touch && navigator.vibrate) try { navigator.vibrate(p); } catch { } };
 
     // ---------- playing ----------
+    // a move is felt when its piece comes down (stage-scene.js says when); a flat board has no such moment
+    let knock = 0, heavy = 0; const felt = () => { if (knock) { buzz(knock); knock = 0; } if (heavy > .3) sound(heavy > .65 ? 'deep1' : 'deep0'); heavy = 0; };
+    // how much a move takes, from 0 to 1: what the counts beside the two names shift by; G.big: [an ordinary move, a very big one]
+    const weigh = (s, t) => { if (!G.big) return 0; const n = q => G.tally(q, s.turn).n - G.tally(q, 1 - s.turn).n, [a, b] = G.big; return Math.max(0, Math.min(1, (Math.abs(n(t) - n(s)) - a)/(b - a))); };
+    // the last move is played out before anything is said about it: until then the rows around the board step back, and the table's time runs slower
+    let closeTill = 0; const ended = () => live && !view && !setup() && over(), closing = () => ended() && performance.now() < closeTill;
+    function finale() {
+      const rest = still.matches || document.hidden ? 0 : StageScene.on ? Math.max(0, G.settle - 180) : 420; if (!rest) return;
+      closeTill = performance.now() + rest; StageScene.slow(.5, 850); StageScene.hush(.4, 200); setTimeout(() => { if (performance.now() < closeTill - 4) return; StageScene.hush(0); refresh(); }, rest + 8);
+    }
     // the one way a move enters the game: the player's, the AI's, one from the other side
     function play(code) {
       if (!live || view || over() || (setup() && !loading)) return false;
       const g = game, s = tip(g), t = G.next(s, code); if (!t) return false;
       g.line.codes.push(code); g.line.at.push(t); g.times.push(loading ? null : spent ?? Math.max(0, Date.now() - turnAt)); spent = null; turnAt = Date.now(); notice = ''; hand.clear();
       if (loading) return true;
-      buzz(g.mode === 'ai' && s.turn !== g.mySeat ? 18 : 8);
-      if (t.over !== null) { StageScene.slow(.5, 850); save(); }
+      heavy = weigh(s, t); StageScene.weight(heavy); knock = t.over !== null ? 30 : (g.mode !== 'local' && s.turn !== g.mySeat ? 18 : 8) + Math.round(18*heavy); if (StageScene.on && !still.matches) setTimeout(felt, 900); else felt();
+      if (t.over !== null) { finale(); save(); }
       else if (t.cry) say(t.cry);      // 장군!
       if (!StageScene.on) sound(G.knock);
       refresh(); think();
@@ -228,8 +233,10 @@
       G.ask(s, game.level).then(code => {
         const took = Date.now() - t0;
         setTimeout(() => {
-          if (my !== tok || !aiTurn()) return;
-          thinking = false; StageScene.hush(0); spent = took; if (code == null || !play(code)) { spent = took; play(G.any(s)); }
+          // a short hold before a move that ends the game or takes much: the lamp goes down, then it falls
+          const t = code == null || still.matches || !StageScene.on || document.hidden ? null : G.next(s, code), hold = !t ? 0 : t.over !== null ? 420 : weigh(s, t) > .6 ? 200 : 0;
+          const go = () => { if (my !== tok || !aiTurn()) return; thinking = false; StageScene.hush(0); spent = took; if (code == null || !play(code)) { spent = took; play(G.any(s)); } };
+          if (my !== tok || !hold) go(); else { StageScene.hush(.85, 130); setTimeout(go, hold); }
         }, Math.max(0, least - took));
       });
     }
@@ -238,11 +245,11 @@
       const result = w === 2 ? 'draw' : g.mode === 'local' ? (w === 0 ? 'p1' : 'p2') : w === g.mySeat ? 'win' : 'loss';
       const r = Records.save({ game: G.id, mode: g.mode, level: g.mode === 'ai' ? g.level : null, you: g.mode === 'local' ? null : G.colors[g.mySeat], ...(g.mode === 'local' && g.blue ? { blue: 1 } : {}), result, reason: G.why ? tip(g).reason : w === 2 ? 'draw' : G.reason, ...G.keep?.(tip(g)),
         moveCount: g.line.codes.length, moves: g.line.codes.slice(), durationSec: Math.round((Date.now() - g.t0)/1000), times: g.times.map(x => x == null ? null : Math.round(x/100)) });      // times in tenths of a second
-      if (r) { if (g.mode === 'ai') window.Stats?.record(G.id, g.level, result); renderRecords(); }
+      if (r) { g.prize = g.again ? null : Records.prize(r); if (g.mode === 'ai') window.Stats?.record(G.id, g.level, result); renderRecords(); }
     }
     function begin(o) { halt(); view = tour = null; stopReplay(); game = make(o); live = true; notice = toast = ''; spent = null; turnAt = Date.now() + (StageScene.on && !still.matches ? 1300 : 0); hand.clear(); rotate(true); }
     function startNew() {
-      note(''); if (mode === 'online') return; const go = () => Setup.leave(() => { begin(); refresh(); think(); }), at = level;
+      note(''); if (mode === 'online') return; const go = () => { StageScene.hush(.5, 90); Setup.leave(() => { begin(); refresh(); think(); }); }, at = level;
       if (mode === 'ai' && G.gate?.(level)) gate().then(ok => { if (ok && setup() && !view && mode === 'ai' && level === at) go(); }); else go();
     }
     // an opponent that is not always there: asked when it is picked and before a game with it starts
@@ -259,7 +266,7 @@
       if (mode === 'online' || view?.g.rec) return; if (view) { view = tour = null; stopReplay(); }
       const g = game, L = g.line; if (!L.codes.length) return; halt();
       let n = L.codes.length - 1; if (g.mode === 'ai') { while (n > 0 && L.at[n].turn !== g.mySeat) n--; }
-      L.codes.length = n; L.at.length = n + 1; g.times.length = Math.min(g.times.length, n); if (over() === false) g.saved = false; hand.clear(); turnAt = Date.now(); sound('back'); refresh(); think();
+      L.codes.length = n; L.at.length = n + 1; g.times.length = Math.min(g.times.length, n); if (over() === false) { if (g.saved) g.again = true; g.saved = false; } hand.clear(); turnAt = Date.now(); sound('back'); refresh(); think();
     }
     // the AI takes over one side of a game two were playing
     function takeOver(seat) { if (game.mode !== 'local' || over() || view) return; mode = 'ai'; Object.assign(game, { mode, level, mySeat: 1 - seat, practice: true }); controls(); rotate(); refresh(); think(); }
@@ -279,7 +286,7 @@
       n = Math.max(0, Math.min(n, view.g.line.codes.length)); if (!view.g.rec && n === view.g.line.codes.length) return leave();
       view.n = n; halt(); hand.clear(); refresh(); fast = false;
     }
-    function openReplay(r) { halt(); tour = null; stopReplay(); const g = openRec(r); document.body.classList.remove('setup'); view = { g, n: g.line.codes.length }; hand.clear(); rotate(); refresh(); }
+    function openReplay(r) { halt(); tour = null; stopReplay(); const g = openRec(r); Setup.leave(); view = { g, n: g.line.codes.length }; hand.clear(); rotate(); refresh(); }
     function leave() {
       stopReplay(); tour = null; if (!view) return; const was = view; view = null;
       if (was.g.rec && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
@@ -291,7 +298,7 @@
     // go on from the position shown: practice, kept nowhere. seat: the one the person plays, or 2 for two people
     function playOn(seat) {
       const { g, n } = view, two = seat === 2; fromRecs = null; if (g.rec) history.replaceState(null, '', location.pathname + location.search);
-      mode = two ? 'local' : 'ai'; const L = { codes: g.line.codes.slice(0, n), at: g.line.at.slice(0, n + 1) }; document.body.classList.remove('setup');
+      mode = two ? 'local' : 'ai'; const L = { codes: g.line.codes.slice(0, n), at: g.line.at.slice(0, n + 1) }; Setup.leave();
       begin({ mode, level: LV[g.level] ? g.level : level, mySeat: two ? 0 : seat, blue: homeOf(g), line: L, times: g.times.slice(0, n), practice: true }); controls(); refresh(); think();
     }
     function stopReplay() { clearInterval(replayT); replayT = 0; }
@@ -332,14 +339,14 @@
     let queued = false; const queueEval = () => { if (queued) return; queued = true; setTimeout(() => { queued = false; outlook(); }, 0); };
     const Tube = Odds({ box: $('odds'), cv: $('oddsCv'), left: $('winL'), right: $('winR'), still }); let tubeKey = null, markSig = '';
     function outlook() {
-      const { g, n } = cur(), L = g.line; if (!setup() && (PREF.outlook || view || over())) pump();
+      const { g, n } = cur(), L = g.line; if (!setup() && (PREF.outlook || view || over())) pump(); if (closing()) return;
       let i = n; while (i > 0 && shownAt(L, i) === null) i--;
       if (i < n - 2 && PREF.outlook && !setup() && tubeKey === [g.t0, g.rec?.id, homeOf(g)].join('|')) { if (view) viewer(); return; }      // not judged yet: the bar waits rather than show what the start was worth
-      const p = i < n - 2 ? null : PREF.outlook && !setup() ? shownAt(L, i) : null;
+      const p = i < n - 2 ? null : PREF.outlook && !setup() ? shownAt(L, i) : null; StageScene.lead(p === null ? null : homeOf(g) ? 1 - p : p);
       $('evalPanel').hidden = p === null; $('odds').hidden = !PREF.outlook; $('odds').classList.toggle('wait', p === null); if (p === null) { if (view) viewer(); return; }
       for (const e of [$('evalPanel'), $('odds'), $('winGraph'), $('viewer')]) { e.style.setProperty('--s0', colorOf(g, 0)); e.style.setProperty('--s1', colorOf(g, 1)); }
       const end = L.at[n].over !== null, label = q => { const a = end ? Math.round(100*q) : Math.max(1, Math.min(99, Math.round(100*q))); setLine($('winLab1'), a + '%'); setLine($('winLab2'), 100 - a + '%'); };
-      const key = [g.t0, g.rec?.id, homeOf(g)].join('|'); Tube.to(p, key !== tubeKey, homeOf(g) + (document.documentElement.dataset.theme || '')); if (key !== tubeKey) drawn = null; tubeKey = key;
+      const key = [g.t0, g.rec?.id, homeOf(g)].join('|'); Tube.to(p, key !== tubeKey, homeOf(g) + (document.documentElement.dataset.theme || ''), end || !!view || setup()); if (key !== tubeKey) drawn = null; tubeKey = key;
       const lead = Math.abs(p - .5), who = nameOf(g, p > .5 ? 0 : 1), n0 = Math.round(100*p); $('odds').setAttribute('aria-label', `${T(nameOf(g, 0))} ${n0}%, ${T(nameOf(g, 1))} ${100 - n0}%`);
       const sure = G.solved && i === n && rawAt(L.at[n]); setLine($('winVerdict'), end ? '대국 종료' : sure && sure.sure ? sure.left ? `${who} ${Math.abs(sure.left)}수 뒤 이김` : '비기는 판' : lead < .08 ? '팽팽함' : lead < .2 ? `${who} 조금 유리` : lead < .38 ? `${who} 유리` : `${who} 크게 유리`);
       setLine($('evalSrc'), view && !done ? '분석 중' : ''); graph(L, n, p, label);
@@ -382,15 +389,15 @@
     let passKey = '';
     function passRun(rest, mover) {
       if (still.matches) return; const at = 600, go = (e, kf, delay, duration, pseudoElement) => { try { e.animate(kf, { delay, duration, fill: 'backwards', easing: 'cubic-bezier(.3,.7,.3,1)', pseudoElement }); } catch { } };
-      go($('bar' + mover), [{ transform: 'none', opacity: .9 }, { transform: 'scaleX(0)', opacity: .9, offset: .2 }, { transform: 'scaleX(0)', opacity: 0, offset: .7 }, { transform: 'none', opacity: .9 }], at, 1200, '::after');
-      go($('bar' + rest), [{ transform: 'scaleX(0)', opacity: .9 }, { transform: 'none', opacity: .9, offset: .4 }, { transform: 'none', opacity: .9, offset: .6 }, { transform: 'scaleX(0)', opacity: .9 }], at + 150, 800, '::after');
+      go($('bar' + mover), [{ transform: 'none', opacity: 1 }, { transform: 'scaleX(0)', opacity: 1, offset: .2 }, { transform: 'scaleX(0)', opacity: 0, offset: .7 }, { transform: 'none', opacity: 1 }], at, 1200, '::after');
+      go($('bar' + rest), [{ transform: 'scaleX(0)', opacity: 1 }, { transform: 'none', opacity: 1, offset: .4 }, { transform: 'none', opacity: 1, offset: .6 }, { transform: 'scaleX(0)', opacity: 1 }], at + 150, 800, '::after');
       go($('bar' + rest).querySelector('.chip'), [{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'none' }], at + 400, 320, '::before'); for (const e of $('bar' + rest).querySelectorAll('.cd')) go(e, [{ transform: 'none' }, { transform: 'scale(0)' }], at + 300, 220);
       const word = (key, delay) => go($('state' + key), [{ opacity: 0, transform: 'translateX(-6px)' }, { opacity: 1, transform: 'none' }], delay, 320); word(rest, at + 400); word(mover, at + 950);
     }
     function bars() {
-      const { g, n } = cur(), s = now(), rest = passedAt(g.line, n) ? 1 - s.turn : -1, home = homeOf(g), w = s.over, playing = !view && live && w === null;
+      const { g, n } = cur(), s = now(), rest = passedAt(g.line, n) ? 1 - s.turn : -1, home = homeOf(g), w = closing() ? null : s.over, playing = !view && live && s.over === null;
       for (const [key, c] of [['Top', 1 - home], ['Bot', home]]) {
-        const act = w === null && s.turn === c, mine = g.mode === 'local' || c === g.mySeat, busy = playing && act && (mine ? g.mode !== 'online' || onlineOn() : g.mode === 'ai' ? thinking : onlineOn()), bar = $('bar' + key); bar.style.setProperty('--c', colorOf(g, c));
+        const act = s.over === null && s.turn === c, mine = g.mode === 'local' || c === g.mySeat, busy = playing && act && (mine ? g.mode !== 'online' || onlineOn() : g.mode === 'ai' ? thinking : onlineOn()), bar = $('bar' + key); bar.style.setProperty('--c', colorOf(g, c));
         const cls = `seat-bar ${c === home ? 'you' : 'opp'}${act ? ' active' : ''}${w === c ? ' won' : ''}${w === 1 - c ? ' lost' : ''}${playing && g.mode === 'online' && !mine && !onlineOn() ? ' away' : ''}${busy ? ' thinking' : ''}${w === null && c === rest ? ' rest' : ''}`; if (bar.className !== cls) bar.className = cls;
         setLine($('name' + key), nameOf(g, c)); const sub = $('sub' + key); sub.hidden = g.mode !== 'ai' || mine; if (!sub.hidden) setLine(sub, LV[g.level] || '');
         const ai = $('ai' + key); ai.hidden = g.mode !== 'local' || !playing || setup(); ai.onclick = () => takeOver(c);
@@ -407,16 +414,16 @@
     }
     const result = (g, s) => { const w = s.over; return [w === 2 ? '무승부' : g.mode === 'local' ? `${names[side(g, w)]} 승리` : w === g.mySeat ? '이겼어요!' : g.mode === 'ai' ? 'AI 승리' : '패배', G.why?.(s), G.score?.(s, homeOf(g)), `${g.line.codes.length}수`, g.practice && '이어 둔 판은 저장하지 않아요'].filter(Boolean).join(' · '); };
     function status() {
-      const box = $('status'), t = $('statusText'), b = $('statusBtns'), btns = [], end = live && !view && !setup() && over(), gone = mode === 'online' && onlineOn() && document.body.classList.contains('ol-over') && !end && !view; let text = '';
-      document.body.classList.toggle('recording', !!view?.g.rec); document.body.classList.toggle('viewing', !!view); viewer();
+      const box = $('status'), t = $('statusText'), b = $('statusBtns'), btns = [], wait = closing(), end = ended() && !wait, gone = mode === 'online' && onlineOn() && document.body.classList.contains('ol-over') && !end && !wait && !view; let text = '';
+      document.body.classList.toggle('closing', wait); document.body.classList.toggle('recording', !!view?.g.rec); document.body.classList.toggle('viewing', !!view); viewer();
       if (view) { text = `기록 보기 · ${view.n} / ${view.g.line.codes.length}`; btns.push(['닫기', closeReplay]); }
       else if (end) { text = result(game, tip(game)) + (mode === 'online' && notice ? ' · ' + notice : ''); btns.push(...(G.vague ? [['기록 보기', () => showAt(game.line.codes.length - 1)]] : [['돌아보기', openTour]]), ['새 게임', () => mode === 'online' ? Online.requestRematch() : askNew(), true]); }
       else if (gone) { text = notice || '게임이 끝났어요'; btns.push(['새 게임', () => Online.requestRematch(), true]); }
       else if (mode === 'online' && !onlineOn()) text = window.Online?.status || '방을 만들거나 코드로 참가하세요';
-      else text = toast || notice;
+      else if (!wait) text = toast || notice;
       const plain = !btns.length, res = end || gone; box.classList.toggle('result', res); box.classList.toggle('plain', plain); if (!plain || stay !== text) stay = ''; box.classList.toggle('gone', plain && !!text && stay === text);
       box.dataset.res = !res ? '' : gone || game.mode === 'local' || tip(game).over === 2 ? 'end' : tip(game).over === game.mySeat ? 'win' : 'loss';
-      if (res) { if (t.dataset.t !== text) { const [head, ...rest] = text.split(' · '), h = document.createElement('b'), sm = document.createElement('small'); t.dataset.t = text; h.textContent = head; sm.textContent = rest.join(' · '); t.replaceChildren(h, ' ', sm); } }
+      if (res) { if (t.dataset.t !== text) { const [head, ...rest] = text.split(' · '), h = document.createElement('b'), sm = document.createElement('small'); t.dataset.t = text; h.textContent = head; sm.textContent = rest.join(' · '); t.replaceChildren(h, ' ', sm); if (end && game.prize) UI.prize(t, game.prize, 'AI ' + LV[game.level]); } }
       else { delete t.dataset.t; setLine(t, text); }
       const key = btns.map(x => x[0]).join('|'); if (key !== statusKey) { statusKey = key; b.textContent = ''; for (const [label, fn, primary] of btns) { const e = document.createElement('button'); e.className = 'btn' + (primary ? ' primary' : ''); e.textContent = label; e.onclick = fn; b.append(e); } }
       const title = mode === 'online' && myTurn() ? '내 차례 · ' + G.title : G.title; if (document.title !== title) document.title = title;
@@ -464,7 +471,7 @@
     function renderRecords() { if (!window.Fx?.records || Fx.records.el.hidden) return; gal($('recList'), Records.list(G.id), r => { Records.remove(G.id, r.id); renderRecords(); }); }
 
     // ---------- the board ----------
-    const hand = G.hand({ play(code) { if (!myTurn() || !play(code)) return false; if (mode === 'online') Online.sent(G.wire ? G.wire(code) : code); return true; }, get state() { return tip(game); }, sound, bad() { sound('bad'); buzz([12, 40, 12]); } });
+    const hand = G.hand({ play(code) { if (!myTurn() || !play(code)) return false; if (mode === 'online') Online.sent(G.wire ? G.wire(code) : code); return true; }, get state() { return tip(game); }, sound, bad() { sound('bad'); buzz([12, 40, 12]); StageScene.refuse(); } });
     function rotate(jump) { const on = flipped() && !leans(); if (svg.classList.contains('rotated') === on) return; if (jump) svg.style.transition = 'none'; svg.classList.toggle('rotated', on); if (jump) { svg.getBoundingClientRect(); svg.style.transition = ''; } }
     // the letters and numbers lie along the near edge and the left one; at a slant they go where these edges show
     let coordKey = null;
@@ -508,14 +515,14 @@
     function board() {
       if (setup()) { letters(); says.textContent = ''; if (StageScene.on || !pose) layer.innerHTML = ''; else flat(pose); return; }
       const { g, n } = cur(), s = now(), L = g.line, m = tour && tour.list[tour.k], ui = { ...(myTurn() ? hand.ui() : {}), can: myTurn(), past: !!view, color: seat => side(g, seat), better: m ? rawAt(L.at[m.i])?.best : null, played: m ? L.codes[m.i] : null };
-      const p = { ...G.scene(s, n ? L.at[n - 1] : null, n ? L.codes[n - 1] : null, ui), flip: flipped(), win: s.over === null ? null : s.over === 2 ? -1 : side(g, s.over), turn: side(g, s.turn), fast, made: n };
-      StageScene.sync(p); letters(); sayMoves(s, ui.played, ui.better); wrap.classList.toggle('over', s.over !== null); if (StageScene.on) { if (layer.firstChild) layer.textContent = ''; } else flat(p);
+      const p = { ...G.scene(s, n ? L.at[n - 1] : null, n ? L.codes[n - 1] : null, ui), flip: flipped(), win: s.over === null ? null : s.over === 2 ? -1 : side(g, s.over), turn: side(g, s.turn), near: side(g, homeOf(g)), mine: myTurn(), settle: G.settle, fast, made: n };
+      StageScene.sync(p); letters(); sayMoves(s, ui.played, ui.better); wrap.classList.toggle('over', s.over !== null && !closing()); if (StageScene.on) { if (layer.firstChild) layer.textContent = ''; } else flat(p);
       for (const q of G.keys || []) { const b = $(q.id); if (b) { setLine(b, q.label(s)); b.hidden = !!q.show && !q.show(s); b.disabled = !(myTurn() && q.on(s)); } }
       const half = myTurn() && !!hand.half?.(); $('undoBtn').disabled = !half && (mode === 'online' || !game.line.codes.length || !!view?.g.rec); if (myTurn()) { const q = G.tally(s, s.turn); setLine($(s.turn === homeOf(g) ? 'stateBot' : 'stateTop'), passedAt(game.line, game.line.codes.length) ? '한 번 더 두세요' : hand.hint?.(n) || q.tell || q.state || ''); }
     }
     // a finished game tilts back once its last move has come to rest; a tap lays it flat to study
     function sceneView() {
-      const end = live && !view && over() && !setup(); if (!end) { endAt = 0; laid = false; } else if (!endAt) { endAt = performance.now() + G.settle; setTimeout(sceneView, G.settle + 50); }
+      const end = ended(); if (!end) { endAt = 0; laid = false; } else if (!endAt) { endAt = performance.now() + G.settle; setTimeout(sceneView, G.settle + 50); }
       const to = setup() ? 'lobby' : end && !laid && performance.now() >= endAt ? 'end' : 'play'; if (StageScene.at !== to) StageScene.view(to); else StageScene.refit();
     }
     function refresh() { bars(); status(); board(); sceneView(); moves(); queueEval(); }
@@ -528,28 +535,21 @@
     // ---------- the lobby ----------
     function controls() {
       $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local'); $('engineRow').hidden = mode !== 'ai'; $('startBtn').hidden = mode === 'online'; $('colorRow').hidden = mode === 'online' || !!G.names && mode === 'local'; for (const e of document.querySelectorAll('.field.extra')) e.hidden = mode === 'online';
-      const seg = $('colorSeg').children; if (G.names) { setLine(document.querySelector('#colorRow .lbl'), '내 편'); setLine(seg[0], names[0] + ' (먼저)'); setLine(seg[1], names[1] + ' (나중)'); } else { setLine(seg[0], mode === 'local' ? names[0] + '이 먼저' : '내가 먼저'); setLine(seg[1], mode === 'local' ? names[1] + '이 먼저' : 'AI가 먼저'); } for (const b of seg) b.setAttribute('aria-pressed', (+b.dataset.v === 1) === (mode === 'local' ? localBlue === 1 : aiFirst));
-      const box = $('foes'); if (box.dataset.sig === level) return; box.dataset.sig = level; const had = box.contains(document.activeElement), el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }; box.textContent = '';
-      for (const k of KEYS) { const b = el('button', '', 'foe'), i = el('i'); b.type = 'button'; b.dataset.v = k; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', k === level); b.tabIndex = k === level ? 0 : -1; b.style.setProperty('--ico', G.foes[k].color); i.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${G.foes[k].sign}</svg>`; b.append(i, el('span', LV[k])); b.onclick = () => pickLevel(k); box.append(b); }
-      if (had) box.querySelector('[aria-checked=true]').focus();
+      const seg = $('colorSeg').children; if (G.names) { setLine(document.querySelector('#colorRow .lbl'), '내 편'); setLine(seg[0], names[0] + ' (먼저)'); setLine(seg[1], names[1] + ' (나중)'); } else { setLine(seg[0], mode === 'local' ? ga(names[0]) + ' 먼저' : '내가 먼저'); setLine(seg[1], mode === 'local' ? ga(names[1]) + ' 먼저' : 'AI가 먼저'); } for (const b of seg) b.setAttribute('aria-pressed', (+b.dataset.v === 1) === (mode === 'local' ? localBlue === 1 : aiFirst));
+      const box = $('foes'), info = $('foeInfo'); if (!box.firstChild) opponents(box, info);
+      KEYS.forEach((k, i) => { const b = box.children[i], on = k === level; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; info.children[i].classList.toggle('on', on); if (on && box.contains(document.activeElement)) b.focus({ preventScroll: true }); });
+    }
+    function opponents(box, info) {
+      const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+      for (const k of KEYS) {
+        const f = G.foes[k], b = el('button', '', 'foe'), i = el('i'); b.type = 'button'; b.dataset.v = k; b.setAttribute('role', 'radio'); i.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${f.sign}</svg>`; b.append(i, el('span', LV[k])); b.onclick = () => pickLevel(k); box.append(b);
+        const one = el('div'), bar = el('i', '', 'power'), p = (cls, ...kids) => { const e = el('p', '', cls); e.append(...kids); one.append(e); }; bar.style.setProperty('--n', f.power); bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', `세기 5단계 중 ${f.power}`);
+        p('top', el('b', LV[k]), bar); p('good', el('span', '강점'), ' ', el('em', f.good)); p('bad', el('span', '약점'), ' ', el('em', f.bad)); info.append(one);
+      }
       box.onkeydown = e => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); pickLevel(KEYS[(KEYS.indexOf(level) + d + KEYS.length) % KEYS.length]); };
-      $('foeInfo').replaceChildren(...KEYS.map(k => {
-        const f = G.foes[k], one = el('div', '', k === level ? 'on' : ''), bar = el('i', '', 'power'), p = (cls, ...kids) => { const e = el('p', '', cls); e.append(...kids); one.append(e); }; bar.style.setProperty('--n', f.power); bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', `세기 5단계 중 ${f.power}`);
-        p('top', el('b', LV[k]), bar); p('good', el('span', '강점'), ' ', el('em', f.good)); p('bad', el('span', '약점'), ' ', el('em', f.bad)); return one;
-      }));
     }
     function pickLevel(k) { level = k; store.set('level', k); if (!live) game.level = k; controls(); gate(); }
-    // 새 게임 asks where to: the same opponent again at once, or the settings
-    let newDlg = null;
-    function askNew() {
-      if (!newDlg) {
-        newDlg = Fx.dialog('새 게임', { cls: 'dlg-small dlg-new' }); const p = document.createElement('p'), row = (id, d) => { const b = document.createElement('button'), i = document.createElement('i'), t = document.createElement('span'); t.append(document.createElement('b'), document.createElement('small')); b.type = 'button'; b.className = 'new-way'; b.dataset.k = id; i.innerHTML = ic(d, 2.1); b.append(i, t); return b; };
-        p.className = 'dlg-text'; newDlg.body.append(p, row('again', '<path d="M4.5 12a7.5 7.5 0 1 1 2.3 5.4"/><path d="M4 20v-4.5h4.5"/>'), row('other', '<circle cx="9" cy="8.5" r="3.3"/><path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5"/><path d="M15.500 5.500a3.200 3.200 0 0 1 0 6M17.500 14.300c1.900.7 3.100 2.200 3.500 4.700"/>'));
-        newDlg.body.onclick = e => { const k = e.target.closest('.new-way')?.dataset.k; if (!k) return; newDlg.close(); if (k === 'again') { begin(); controls(); refresh(); sound('start'); think(); } else toSetup(); };
-      }
-      const [p, again, other] = newDlg.body.children, ai = mode === 'ai', put = (b, head, where) => { b.lastChild.firstChild.textContent = T(head); b.lastChild.lastChild.textContent = T(where); }; p.hidden = !game.line.codes.length || over(); p.textContent = T('지금 두던 판은 사라져요.');
-      put(again, ai ? `AI ${T(LV[level])}, 한 판 더` : '같은 설정으로 다시', '바로 시작해요'); put(other, ai ? '상대나 난이도 바꾸기' : '설정 바꾸기', '로비로 나가요'); newDlg.open();
-    }
+    const askNew = () => UI.newGame({ foe: mode === 'ai' && `AI ${T(LV[level])}`, lost: game.line.codes.length && !over(), again() { begin(); controls(); refresh(); sound('start'); think(); }, other: toSetup });
     $('colorSeg').onclick = e => { const v = e.target.dataset?.v; if (v === undefined) return; if (mode === 'local') localBlue = +v; else { aiFirst = v === '1'; store.set('color', G.colors[+v]); } if (!live) game = make(); controls(); };
     $('tabAi').onclick = () => setMode('ai'); $('tabLocal').onclick = () => setMode('local'); $('startBtn').onclick = startNew; $('undoBtn').onclick = undo; $('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
     $('status').addEventListener('click', e => { if (e.target.closest('button') || !$('status').classList.contains('plain')) return; stay = $('statusText').textContent; $('status').classList.add('gone'); });
@@ -568,42 +568,25 @@
     document.addEventListener('records:open', renderRecords); $('recList').addEventListener('click', e => { if (e.target.closest('a[href*="#replay="]')) fromRecs = recScroll().map(x => x?.scrollTop || 0); });
     { let hid = 0; document.addEventListener('visibilitychange', () => { if (document.hidden) { hid = Date.now(); G.stop(); return; } if (hid && mode !== 'online') turnAt += Date.now() - Math.max(hid, turnAt); hid = 0; queueEval(); if (!aiTurn()) think(); }); }      // a hidden tab stops the clock
 
-    // ---------- phones: the record as a sheet, the outlook under the board ----------
-    function phone() {
-      for (const q of G.keys || []) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn tb'; b.id = q.id; b.onclick = () => { if (myTurn()) { q.run(); board(); } }; $('undoBtn').after(b); }
-      const gameEl = document.querySelector('.game'), bar = document.querySelector('.toolbar'), rail = document.querySelector('.rail'), evalP = $('evalPanel'), odds = $('odds'), gr = $('winGraph'), vw = $('viewer'), shown = () => document.body.classList.contains('sheet-open'); if (!bar) return;
-      const log = document.createElement('button'); log.type = 'button'; log.className = 'btn tb'; log.id = 'logBtn'; log.textContent = '기보'; bar.append(log);
-      const sheet = on => { document.body.classList.toggle('sheet-open', on); if (on) { const l = $('moveList'), c = l.querySelector('[aria-current]'); l.scrollTop = c ? c.offsetTop - l.clientHeight/2 : l.scrollHeight; } };
-      const said = $('winVerdict'), put = () => { if (small.matches) for (const e of G.solved ? [odds, said, gr, vw] : [odds, gr, vw]) gameEl.insertBefore(e, bar); else { evalP.firstElementChild.append(said); evalP.append(odds, gr); rail.insertBefore(vw, rail.querySelector('.records')); sheet(false); } };
-      log.onclick = $('vwLog').onclick = $('resLog').onclick = () => sheet(true); $('sheetBg').onclick = () => sheet(false); rail.addEventListener('click', e => { if (shown() && e.target.closest('.mv')) sheet(false); });
-      let y0 = null, dy = 0; rail.addEventListener('touchstart', e => { y0 = small.matches && shown() && rail.scrollTop <= 0 && !e.target.closest('.moves-list') ? e.touches[0].clientY : null; dy = 0; }, { passive: true });      // the sheet follows the finger down
-      rail.addEventListener('touchmove', e => { if (y0 === null) return; dy = Math.max(0, e.touches[0].clientY - y0); rail.style.transform = dy ? `translateY(${dy}px)` : ''; rail.style.transition = 'none'; }, { passive: true });
-      rail.addEventListener('touchend', () => { if (y0 === null) return; rail.style.transform = rail.style.transition = ''; if (dy > 70) sheet(false); y0 = null; });
-      addEventListener('keydown', e => { if (e.key === 'Escape') sheet(false); }); small.addEventListener('change', put); put(); const ro = new ResizeObserver(() => StageScene.refit()); for (const e of gameEl.children) ro.observe(e);
-    }
+    // ---------- phones and settings (ui.js), the sounds ----------
     function prefs() {
-      phone(); const acts = document.querySelector('.hdr-acts'); if (!acts || !window.Fx) return; const dlg = Fx.dialog('환경 설정', { cls: 'dlg-prefs' }), root = document.documentElement, btn = document.createElement('button'), marks = [], paint = () => { for (const f of marks) f(); };
-      btn.type = 'button'; btn.className = 'hbtn'; btn.title = '환경 설정'; btn.setAttribute('aria-label', '환경 설정'); btn.innerHTML = ic('<path d="M4 7.5h9M18.5 7.5H20M4 16.5h1.5M11 16.5h9"/><circle cx="15.7" cy="7.5" r="2.6"/><circle cx="8.2" cy="16.5" r="2.6"/>', 1.9); btn.onclick = () => { paint(); dlg.open(); }; acts.append(btn);
-      const row = (label, sm, ctl) => { const r = document.createElement(ctl.type === 'checkbox' ? 'label' : 'div'), t = document.createElement('span'); r.className = 'knob sw'; t.textContent = label; if (sm) { const m = document.createElement('small'); m.textContent = sm; t.append(m); } r.append(t, ctl); dlg.body.append(r); };
-      const sw = (label, sm, get, set) => { const c = document.createElement('input'); c.type = 'checkbox'; c.setAttribute('role', 'switch'); c.onchange = () => { set(c.checked); paint(); }; marks.push(() => { c.checked = get(); }); row(label, sm, c); }, seg = document.createElement('div'); seg.className = 'seg';
-      for (const [v, t] of [['dark', '밤'], ['light', '낮'], ['auto', '자동']]) {
-        const b = document.createElement('button'); b.type = 'button'; b.textContent = t; seg.append(b); marks.push(() => b.setAttribute('aria-pressed', (root.dataset.theme || 'auto') === v));
-        b.onclick = () => { try { localStorage.setItem('qqq-q-theme', v); } catch { } if (v === 'auto') delete root.dataset.theme; else root.dataset.theme = v; StageScene.repaint(); refresh(); setTimeout(Tube.recolor, 30); paint(); };
-      }
-      row('화면', '', seg); sw('입체 효과', '빛과 그림자로 판을 그려요. 화면이 느리면 끄세요', () => StageScene.active, v => { StageScene.enable(v); rotate(true); refresh(); });
-      const pref = (k, v) => { PREF[k] = v ? 1 : 0; try { localStorage.setItem('qqq-q-prefs', JSON.stringify(PREF)); } catch { } document.body.classList.toggle('no-coord', !PREF.coord); refresh(); };
-      if (G.above) sw('위에서 보기', '말이 서로 가리지 않게 똑바로 내려다봐요', () => !!PREF.above, v => { pref('above', v); G.art = artNow(); StageScene.use(G.art); rotate(true); refresh(); });
-      sw('형세 보기', '지금 누가 앞서는지와 실수를 보여줘요', () => !!PREF.outlook, v => pref('outlook', v)); if (G.coords) sw('좌표 보기', '', () => !!PREF.coord, v => pref('coord', v)); sw('소리', '', () => Fx.sound.on, v => { Fx.sound.set(v); if (v) sound('pick'); });
-      const lang = document.createElement('select'); lang.dataset.noI18n = ''; lang.setAttribute('aria-label', '언어'); for (const [k, n] of Object.entries(I18n.names)) lang.add(new Option(n, k, false, k === I18n.lang)); lang.onchange = () => I18n.set(lang.value); row('언어', '', lang);
+      for (const q of G.keys || []) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn tb'; b.id = q.id; b.onclick = () => { if (myTurn()) { q.run(); board(); } }; $('undoBtn').after(b); }
+      UI.phone({ verdict: G.solved, refit: () => StageScene.refit() });
+      const set = (k, v) => { PREF[k] = v ? 1 : 0; try { localStorage.setItem('qqq-q-prefs', JSON.stringify(PREF)); } catch { } document.body.classList.toggle('no-coord', !PREF.coord); if (k === 'above') { G.art = artNow(); StageScene.use(G.art); rotate(true); } refresh(); };
+      UI.prefs({ scene: StageScene, draw() { rotate(true); refresh(); }, recolor: Tube.recolor, pref: k => !!PREF[k], set, coords: !!G.coords, above: !!G.above })?.gear();
       // the sounds come from the scene, when things land; the result waits for the last of them
-      Fx.sound.voices = voices(() => still.matches || !StageScene.on ? 0 : G.settle/1000 - .2); let heard = 0; StageScene.onland = (k, i) => { const t = performance.now(); if (StageScene.at === 'lobby' || (k === 'roll' && t - heard < 60)) return; if (k === 'roll') heard = t; sound(k === 'turn' ? k + Math.max(0, Math.min(6, Math.round(i || 1) - 1)) : k); };
-      document.querySelector('.rail').addEventListener('click', e => { if (setup() && e.target.closest('.foe, .seg button, .tabs button')) sound('pick'); }); $('undoBtn').dataset.key = 'Z'; $('newBtn').dataset.key = 'N';
+      Fx.sound.voices = voices(() => still.matches || !StageScene.on ? 0 : G.settle/1000 - .2); let heard = 0;
+      StageScene.onland = (k, i) => {
+        const t = performance.now(); if (StageScene.at === 'lobby' || (k === 'roll' && t - heard < 60)) return; if (k === 'roll') heard = t; if (!/^(roll|orb|load|shot|tray)$/.test(k)) felt();
+        QSound.at(StageScene.from, () => sound(k === 'turn' ? k + Math.max(0, Math.min(6, Math.round(i || 1) - 1)) : k));
+      };
+      StageScene.ontap = x => { touch = true; buzz(6); QSound.at(x, () => sound('step')); };      // the table before a game answers a tap
     }
 
     // ---------- start ----------
     document.body.classList.toggle('no-coord', !PREF.coord);
-    StageScene.mount({ board: wrap, tint: () => ({ p1: 'var(--p1)', p2: 'var(--p2)', bg: 'var(--bg)' }), lost: () => { rotate(true); refresh(); }, art: G.art });
-    { const L = lineOf(G.demo, G.demoStart), ui = { color: c => c }; const D = L.at.map((s, i) => ({ ...G.scene(s, i ? L.at[i - 1] : null, i ? L.codes[i - 1] : null, ui), win: s.over === null ? null : s.over === 2 ? -1 : s.over, turn: s.turn, flip: false })), from = G.demoFrom || 0; StageScene.demo(D, from); pose = D[from + Math.round((D.length - from)*.4)]; }
+    StageScene.mount({ board: wrap, tint: () => ({ p1: 'var(--sc-p1, var(--p1))', p2: 'var(--sc-p2, var(--p2))', bg: 'var(--bg)' }), lost: () => { rotate(true); refresh(); }, art: G.art });
+    { const L = lineOf(G.demo, G.demoStart), ui = { color: c => c }; const D = L.at.map((s, i) => ({ ...G.scene(s, i ? L.at[i - 1] : null, i ? L.codes[i - 1] : null, ui), win: s.over === null ? null : s.over === 2 ? -1 : s.over, turn: s.turn, near: 0, flip: false })), from = G.demoFrom || 0; StageScene.demo(D, from); pose = D[from + Math.round((D.length - from)*.4)]; }
     wrap.addEventListener('click', e => { if (view && replayT) { stopReplay(); refresh(); return; } if (!StageScene.on || !live || view || !over() || e.target.closest('button') || performance.now() < endAt + 200) return; laid = !laid; sceneView(); });
     if (document.readyState === 'loading') addEventListener('DOMContentLoaded', prefs, { once: true }); else prefs();
     controls(); refresh();

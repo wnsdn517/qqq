@@ -247,8 +247,8 @@ details p { margin: 6px 0 0; line-height: 1.55; text-wrap: pretty; }
 }
 
 /* ---------- setup state (body.setup): settings card first, the game appears after 시작 ---------- */
-body:not(.setup) .setup-only { display: none !important; }
-body.setup .play-only { display: none !important; }
+body:not(.setup, .setup-out) .setup-only { display: none !important; }      /* setup-out: the card is on its way out, the game already on (Setup in records.js) */
+body:is(.setup, .setup-out) .play-only { display: none !important; }
 body.setup .panel.moves, body.setup .status, body.setup .game > .seat-bar { display: none; }
 body.setup .board-wrap { opacity: .5; pointer-events: none; filter: saturate(.7); }
 @media (max-width: 899px) {
@@ -336,17 +336,17 @@ body.setup .board-wrap { opacity: .5; pointer-events: none; filter: saturate(.7)
 #rotateBtn { --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20.5 13a8.5 8.5 0 0 1-14.6 5L3.5 15.5'/%3E%3Cpath d='M3.5 20.5v-5h5'/%3E%3Cpath d='M3.5 11a8.5 8.5 0 0 1 14.6-5l2.4 2.5'/%3E%3Cpath d='M20.5 3.5v5h-5'/%3E%3C/svg%3E"); }
 
 /* ---------- setup: one compact card, no secondary panels behind it ---------- */
-body.setup .rail > :not(.controls):not(#onlineSlot):not(.mode-pick) { display: none; }
-body.setup.online-mode .rail > .panel.controls { display: none; }
+body:is(.setup, .setup-out) .rail > :not(.controls):not(#onlineSlot):not(.mode-pick) { display: none; }
+body:is(.setup, .setup-out).online-mode .rail > .panel.controls { display: none; }
 body.setup.online-mode .rail { max-width: 480px; }
 body.setup .rail > .controls { animation: setupIn .34s var(--ease-out) both; }
-body.setup .panel.controls { padding: 0; border: 0; }
-body.setup .controls .lbl {
+body:is(.setup, .setup-out) .panel.controls { padding: 0; border: 0; }
+body:is(.setup, .setup-out) .controls .lbl {
   --lbl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='9' cy='8' r='3.5' fill='none' stroke='%23000' stroke-width='2.2'/%3E%3Cpath d='M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15 4.5a3.5 3.5 0 0 1 0 7M18.5 20c0-2.5-1.5-4.6-3.5-5.5' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");   /* default icon (players); a row can set its own */
   width: 22px; font-size: 0; color: var(--dim);
   display: inline-flex; align-items: center; justify-content: center;
 }
-body.setup .controls .lbl::before {
+body:is(.setup, .setup-out) .controls .lbl::before {
   content: ""; width: 16px; height: 16px; background: currentColor;
   -webkit-mask: var(--lbl-ico) center / contain no-repeat; mask: var(--lbl-ico) center / contain no-repeat;
 }
@@ -485,8 +485,8 @@ body.shell .seat-bar.active .count { color: var(--ink); }
 .mode-pick { padding: 4px; }
 .mode-pick .tabs { background: none; padding: 0; }
 .mode-pick .tabs button { flex: 1; min-height: 42px; }
-body:not(.setup) .mode-pick { display: none; }
-body:not(.setup) .rail > .panel.controls { display: none; }
+body:not(.setup, .setup-out) .mode-pick { display: none; }
+body:not(.setup, .setup-out) .rail > .panel.controls { display: none; }
 
 /* toolbar under the board: same buttons, same place, every game */
 .toolbar { display: flex; gap: 6px; }
@@ -504,7 +504,7 @@ body.setup .toolbar { display: none; }
 
 /* one dialog for rules, records, mode and confirmations: centered card, bottom sheet on phones */
 .dlg { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 16px; }
-.dlg[hidden] { display: none !important; }
+.dlg[hidden]:not(.off) { display: none !important; } .dlg.off { pointer-events: none; }      /* .off: closed, on its way out */
 .dlg-bg { position: absolute; inset: 0; background: rgb(4 6 12 / .62); opacity: 0; transition: opacity .18s; }
 .dlg.on .dlg-bg { opacity: 1; }
 .dlg-card {
@@ -512,7 +512,7 @@ body.setup .toolbar { display: none; }
   background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 30px 80px -24px rgb(0 0 0 / .65);
   transform: translateY(10px) scale(.985); opacity: 0; transition: transform .2s var(--ease-out), opacity .16s;
 }
-.dlg.on .dlg-card { transform: none; opacity: 1; }
+.dlg.on .dlg-card { transform: none; opacity: 1; } .dlg.off .dlg-card { transition-duration: .16s, .16s; }
 .dlg-small .dlg-card { width: min(400px, 100%); }
 .dlg-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 14px 8px 20px; }
 .dlg-head h2 { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: -.01em; }
@@ -527,7 +527,9 @@ body.setup .toolbar { display: none; }
 body.dlg-open { overflow: hidden; }
 @media (max-width: 560px) {
   .dlg { align-items: flex-end; padding: 0; }
-  .dlg-card, .dlg-small .dlg-card { width: 100%; max-height: 90vh; border-radius: 20px 20px 0 0; border-bottom: 0; padding-bottom: env(safe-area-inset-bottom); transform: translateY(40px); }
+  .dlg-card, .dlg-small .dlg-card { width: 100%; max-height: 90vh; border-radius: 20px 20px 0 0; border-bottom: 0; padding-bottom: env(safe-area-inset-bottom); transform: translateY(102%); opacity: 1; transition: transform .34s cubic-bezier(.16,1,.3,1); }
+  .dlg.off .dlg-card { transition: transform .22s cubic-bezier(.5,0,.9,.6); }
+  .dlg-card::before { content: ''; position: absolute; z-index: 1; left: 50%; top: 7px; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--line-strong); opacity: .55; pointer-events: none; }      /* it can be pulled down */
 }
 
 .status.mirrored { display: none !important; }   /* the question is shown in the dialog */
@@ -779,7 +781,7 @@ body:not(.setup) .status.dock:not(.quiet) { animation: dockIn .22s var(--ease-ou
 @supports (backdrop-filter: blur(1px)) {
   .dlg-bg { backdrop-filter: blur(4px) saturate(1.05); -webkit-backdrop-filter: blur(4px) saturate(1.05); }
 }
-body:not(.setup) .rail > .panel { animation: riseIn .42s var(--ease-out) .06s both; }
+body:not(.setup, .setup-out) .rail > .panel { animation: riseIn .42s var(--ease-out) .06s both; }
 /* the side to move breathes gently; the reduced-motion rule above turns it off */
 @keyframes seatPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
 body.shell .seat-bar.active .chip { animation: seatPulse 2.4s ease-in-out infinite; }

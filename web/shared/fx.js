@@ -22,6 +22,26 @@
     mute: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   };
   const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
+  // A sheet from below follows the finger down; let go low enough, or with a flick, it goes: close(). when(): may it be pulled now?
+  // bg: what darkens the page behind it. What can still be scrolled up inside the sheet is scrolled first
+  function pull(card, { when, bg, close }) {
+    let from = null, y = 0, v = 0, at = 0;
+    const put = (to, how) => { card.style.transition = how; card.style.transform = to ? `translateY(${to}px)` : ''; if (bg) { bg.style.transition = how; bg.style.opacity = to ? String(Math.max(0, 1 - to/card.offsetHeight)) : ''; } };
+    card.addEventListener('touchstart', e => {
+      from = null; if (e.touches.length > 1 || !when()) return;
+      for (let q = e.target; q && q !== card.parentElement; q = q.parentElement) if (q.scrollTop > 0 || q.matches('input[type=range]')) return;
+      from = [e.touches[0].clientX, e.touches[0].clientY]; y = v = 0; at = e.timeStamp;
+    }, { passive: true });
+    card.addEventListener('touchmove', e => {
+      if (!from) return; const dx = e.touches[0].clientX - from[0], dy = e.touches[0].clientY - from[1]; if (!y && (Math.abs(dx) > Math.max(8, dy) || dy < -8)) { from = null; return; }
+      const to = Math.max(0, dy - 6), dt = Math.max(1, e.timeStamp - at); v = v*.5 + (to - y)/dt*.5; y = to; at = e.timeStamp; if (y) put(y, 'none');
+    }, { passive: true });
+    const end = e => {
+      if (!from) return; from = null; if (!y) return; const go = e.type === 'touchend' && (v > .5 || y > Math.min(150, card.offsetHeight*.33));
+      if (go && !still()) { put(card.offsetHeight + 20, 'transform .2s cubic-bezier(.3,.2,.7,1), opacity .2s'); setTimeout(() => { put(0, 'none'); close(); void card.offsetWidth; put(0, ''); }, 190); } else { if (go) close(); put(0, ''); }
+    };
+    for (const t of ['touchend', 'touchcancel']) card.addEventListener(t, end);
+  }
   let openCount = 0;
   function makeDialog(title, opts) {
     opts = opts || {};
@@ -35,11 +55,13 @@
       </div>`;
     d.querySelector('h2').textContent = title;
     document.body.appendChild(d);
+    let back = null, leaving = 0;      // what had the focus before; the way out: hidden for the page at once, seen going for a moment (.off)
     const api = {
       el: d, body: d.querySelector('.dlg-body'), foot: d.querySelector('.dlg-foot'),
       isOpen: () => !d.hidden && d.classList.contains('on'),
       open() {
         if (!d.hidden) return;
+        clearTimeout(leaving); d.classList.remove('off'); back = document.activeElement;
         d.hidden = false; openCount++;
         document.body.classList.add('dlg-open');
         requestAnimationFrame(() => d.classList.add('on'));
@@ -48,9 +70,12 @@
       },
       close() {
         if (d.hidden) return;
+        if (d.contains(document.activeElement)) back?.isConnected ? back.focus({ preventScroll: true }) : document.activeElement.blur();
+        if (!still()) d.classList.add('off');
         d.classList.remove('on');
         d.hidden = true; openCount = Math.max(0, openCount - 1);
         if (!openCount) document.body.classList.remove('dlg-open');
+        leaving = setTimeout(() => { d.classList.remove('off'); if (opts.once) d.remove(); }, 260);
         api.onclose?.();
       },
       actions(list) {
@@ -67,17 +92,19 @@
     };
     d.querySelector('.dlg-bg').addEventListener('click', () => api.close());
     d.querySelector('.dlg-x').addEventListener('click', () => api.close());
+    const phone = matchMedia('(max-width: 560px)'); pull(d.querySelector('.dlg-card'), { when: () => phone.matches && !d.hidden, bg: d.querySelector('.dlg-bg'), close: () => d.querySelector('.dlg-x').click() });
     return api;
   }
   addEventListener('keydown', e => {
-    if (e.key !== 'Escape') return;
-    const open = [...document.querySelectorAll('.dlg:not([hidden])')].pop();
-    if (open) { e.preventDefault(); open.querySelector('.dlg-x').click(); }
+    if (e.key !== 'Escape' && e.key !== 'Tab') return;
+    const open = [...document.querySelectorAll('.dlg:not([hidden])')].pop(); if (!open) return;
+    if (e.key === 'Escape') { e.preventDefault(); open.querySelector('.dlg-x').click(); return; }
+    const list = [...open.querySelectorAll('button, a[href], input, select, textarea, [tabindex]')].filter(x => !x.disabled && x.tabIndex >= 0 && x.offsetParent), end = e.shiftKey ? list[0] : list[list.length - 1];      // the tab key stays inside
+    if (list.length && (document.activeElement === end || !open.contains(document.activeElement))) { e.preventDefault(); (e.shiftKey ? list[list.length - 1] : list[0]).focus(); }
   });
   function ask(o) {
-    const d = makeDialog(o.title, { alert: true, cls: 'dlg-small' });
+    const d = makeDialog(o.title, { alert: true, cls: 'dlg-small', once: true });
     if (o.body) { const p = document.createElement('p'); p.className = 'dlg-text'; p.textContent = o.body; d.body.appendChild(p); }
-    d.onclose = () => setTimeout(() => d.el.remove(), 0);
     d.actions([{ label: o.cancel || '취소', run: o.onCancel }, { label: o.ok || '확인', primary: true, run: o.confirm }]);
     d.open();
     return d;
@@ -97,13 +124,11 @@
   const Sound = (() => {
     let ac = null, on = true, voices = null;
     try { on = localStorage.getItem('qqq-sound') !== '0'; } catch {}
-    const ctx = () => {
-      if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ac = new A(); }
-      if (ac.state === 'suspended') ac.resume();
-      return ac;
-    };
-    // opening the sound device takes up to 0.3 s: done on the first sign of a mouse, not inside the first click
-    for (const t of ['pointermove', 'pointerdown']) addEventListener(t, () => { const a = on && ctx(); if (a) chain(a); }, { passive: true, once: true });
+    const device = () => { if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (A) ac = new A(); } return ac; };
+    const ctx = () => { if (device() && ac.state === 'suspended') ac.resume(); return ac; };
+    // opening the sound device takes up to 0.5 s, and everything waits for it: done as soon as the page stands (boot), while only what the browser moves by itself moves, not inside the first tap
+    const open = () => { const a = on && !document.hidden && document.getElementById('board') && device(); if (a) { chain(a); warm?.(a, bus); } }; let warm = null;
+    for (const t of ['pointermove', 'pointerdown']) addEventListener(t, open, { passive: true, once: true });
     // master chain: compressor (no clipping when cues stack) + a short, quiet room for body
     let bus = null, noise = null;
     function chain(a) {
@@ -111,7 +136,7 @@
       const comp = a.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.15;
       const out = a.createGain(); out.gain.value = 0.9; comp.connect(out).connect(a.destination);
       const len = Math.floor(a.sampleRate * 0.28), ir = a.createBuffer(1, len, a.sampleRate), d = ir.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+      for (let i = 0; i < len; i++) { const k = 1 - i / len; d[i] = (Math.random() * 2 - 1) * k * k * k; }
       const conv = a.createConvolver(); conv.buffer = ir;
       const wet = a.createGain(); wet.gain.value = 0.16; conv.connect(wet).connect(comp);
       const dry = a.createGain(); dry.connect(comp); dry.connect(conv);
@@ -147,7 +172,7 @@
       const a = ctx(); if (!a) return;
       const t = a.currentTime + 0.005, r = 0.94 + Math.random() * 0.12;
       // a page can bring its own sounds: voices[kind](context, start time, where to connect)
-      if (voices && voices[kind]) { voices[kind](a, t, chain(a)); if (kind === 'win') buzz([20, 40, 20]); return; }
+      if (voices && voices[kind]) { voices[kind](a, t, chain(a)); if (kind === 'win') setTimeout(buzz, 1000 * (voices.late?.() || 0), [20, 40, 20]); return; }
       if (kind === 'move') {          // a piece set down on a wooden board: dull knock + short click
         tone(a, t, 210 * r, 0.11, 0.3, 'sine', 120 * r);
         puff(a, t, 0.05, 0.24, 1700 * r, 1.2);
@@ -178,8 +203,9 @@
     return {
       get on() { return on; },
       set(v) { on = v; try { localStorage.setItem('qqq-sound', v ? '1' : '0'); } catch {} },
-      play,
+      play, open,
       set voices(v) { voices = v; },
+      set warm(f) { warm = f; if (bus) f(ac, bus); },      // something to make ready as soon as the device is open: the echo of the hall
     };
   })();
 
@@ -237,7 +263,7 @@
     let wasSetup = document.body.classList.contains('setup');
     new MutationObserver(() => {
       const now = document.body.classList.contains('setup');
-      if (wasSetup && !now) { setTimeout(() => requestAnimationFrame(assemble), 30); Sound.play('start'); }   // after the game's first render
+      if (wasSetup && !now) { if (!document.body.classList.contains('scene')) setTimeout(() => requestAnimationFrame(assemble), 30); Sound.play('start'); }   // after the game's first render
       wasSetup = now;
     }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   }
@@ -284,7 +310,8 @@
         a.unshift(id); localStorage.setItem('qqq-last-games', JSON.stringify(a.slice(0, 8)));
       }
     } catch {}
-    hookMoves(); hookWake(); hookAssemble(); hookIcons();
+    if (!window.UI) hookMoves();      // the lit tables say themselves what falls (stage.js)
+    hookWake(); hookAssemble(); hookIcons();
     const app = document.querySelector('.app'), header = app?.querySelector(':scope > header');
     const game = app?.querySelector(':scope > .game'), rail = app?.querySelector(':scope > .rail');
     if (!header || !game || !rail || !document.getElementById('board')) return;
@@ -297,7 +324,7 @@
     acts.className = 'hdr-acts';
     const hbtn = (k, label) => {
       const b = document.createElement('button');
-      b.type = 'button'; b.className = 'hbtn'; b.title = label; b.setAttribute('aria-label', label);
+      b.type = 'button'; b.className = 'hbtn'; b.dataset.k = k; b.title = label; b.setAttribute('aria-label', label);
       b.innerHTML = svg(k) + `<span>${label}</span>`;
       acts.appendChild(b);
       return b;
@@ -421,8 +448,8 @@
             cancel: btns[0].textContent, ok: btns[btns.length - 1].textContent,
             onCancel: () => btns[0].click(), confirm: () => btns[btns.length - 1].click(),
           });
-          const end = cur.onclose; cur.onclose = () => { end?.(); if (cur && isNewQ(st.textContent.trim())) btns[0].click(); cur = null; };
-        } else if (!q && cur) { const c = cur; cur = null; c.onclose = () => setTimeout(() => c.el.remove(), 0); c.close(); }
+          cur.onclose = () => { if (cur && isNewQ(st.textContent.trim())) btns[0].click(); cur = null; };
+        } else if (!q && cur) { const c = cur; cur = null; c.onclose = null; c.close(); }
       };
       // The status line only shows when it offers something to press (a
       // result, a wall to confirm, a record being viewed). The turn line is
@@ -453,7 +480,7 @@
           if (t && TURN(t) && !THINK(t)) s.textContent = '';
         }
       };
-      new MutationObserver(seatTidy).observe(document.body, { childList: true, subtree: true, characterData: true });
+      if (!window.UI) new MutationObserver(seatTidy).observe(document.body, { childList: true, subtree: true, characterData: true });
       // a pass: the player's seat bar gets a short stamp (PASS) instead of a line of text
       const passed = t => {
         let best = null, len = 0;
@@ -626,16 +653,21 @@
     h.appendChild(lb);
   }
   const FX_SRC = (document.currentScript && document.currentScript.src) || location.href;
-  // the shared online pop-up on every game page (online.js shares the same load promise)
+  // run once the page has come to rest: loaded, its lit table on and the lamp up. For what is no part of the game itself
+  function calm(run) {
+    const look = n => document.body.classList.contains('scene-wait') && n < 60 ? setTimeout(look, 300, n + 1) : setTimeout(() => window.requestIdleCallback ? requestIdleCallback(run, { timeout: 3000 }) : run(), 2200);
+    if (document.readyState === 'complete') look(0); else addEventListener('load', () => look(0), { once: true });
+  }
+  // the shared online pop-up on every game page (online.js shares the same load promise, and brings it itself where it only shows with somebody online)
   function popAll() {
-    if (!document.querySelector('#board, .game, .app')) return;
+    if (window.UI || !document.querySelector('#board, .game, .app')) return;
     if (!window.__olPopP) window.__olPopP = window.OlPop ? Promise.resolve(window.OlPop) : new Promise(ok => {
       const s = document.createElement('script'); s.src = new URL('ol-pop.js', FX_SRC).href;
       s.onload = () => ok(window.OlPop || null); s.onerror = () => ok(null); document.head.appendChild(s);
     });
     window.__olPopP.then(P => { if (P) P.mount(); });
   }
-  const boot = () => { shell(); firstPicker(); homeLang(); setTimeout(popAll, 300); };
+  const boot = () => { shell(); firstPicker(); homeLang(); setTimeout(popAll, 300); requestAnimationFrame(() => { document.body.classList.add('ready'); requestAnimationFrame(() => setTimeout(Sound.open, 0)); }); };
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', boot, { once: true });
   else boot();
 
@@ -684,7 +716,7 @@
   // (width follows the cosine of its spin), so it reads as paper rather than sparks
   function spawn(n) {
     const w = innerWidth, css = getComputedStyle(document.documentElement);
-    const pal = [css.getPropertyValue('--p1').trim() || '#5b93ff', css.getPropertyValue('--p2').trim() || '#ff5d7a', '#efe6d2', '#d9b26a'];
+    const own = (v, or) => window.UI ? `rgb(${UI.rgb(`var(${v})`).map(x => Math.round(x*255)).join()})` : css.getPropertyValue(v).trim() || or, pal = [own('--p1', '#5b93ff'), own('--p2', '#ffad70'), '#e6e9ef', '#9fb6dc'];
     for (let i = 0; i < n; i++) {
       parts.push({
         x: Math.random() * w, y: -20 - Math.random() * innerHeight * 0.55,
@@ -727,7 +759,7 @@
     parts = [];
   }
   function celebrate() {
-    if (still()) return;
+    if (still() || document.body.classList.contains('scene')) return;      // on the lit table the winner's light is the celebration
     if (!canvas) {
       canvas = document.createElement('canvas');
       canvas.className = 'fx-confetti';
@@ -759,7 +791,7 @@
   if (!hookRecords()) addEventListener('load', hookRecords, { once: true });
   addEventListener('pagehide', stop);
 
-  window.Fx = { celebrate, ask, dialog: makeDialog, sound: Sound, firstPick: () => { try { return localStorage.getItem('qqq-first-' + ((location.pathname.split('/').filter(Boolean).pop() || '').replace(/\.html$/, ''))) === '1' ? 1 : 0; } catch { return 0; } } };
+  window.Fx = { celebrate, ask, dialog: makeDialog, pull, calm, sound: Sound, firstPick: () => { try { return localStorage.getItem('qqq-first-' + ((location.pathname.split('/').filter(Boolean).pop() || '').replace(/\.html$/, ''))) === '1' ? 1 : 0; } catch { return 0; } } };
 })();
 
 // win-rate line under each difficulty: when a game sets it (Stats.levelLine), it eases in instead of just appearing

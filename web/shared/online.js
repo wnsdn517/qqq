@@ -118,6 +118,9 @@
       }
     } catch { }
   }
+  // the pop-up with its chat, and the way to other people. Pages that show nothing of them before somebody turns to 온라인 (ui.js) get them then
+  let extra = null;
+  const extras = () => extra ||= (warmUp(), loadPop().then(P => { if (P) { P.mount(); render(); } return loadChatLib(); }).then(setupChat));
   function loadPeer() {
     if (window.Peer) return Promise.resolve();
     return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = PEERJS_URL; s.onload = ok; s.onerror = () => bad(new Error('peerjs')); document.head.appendChild(s); });
@@ -448,7 +451,7 @@
   // quick: going straight into a room (reload or invite link); skip the lobby
   // setup, whose view transition would land after the game was restored
   function open(quick) {
-    closed = false; tab.setAttribute('aria-selected', 'true');
+    extras(); closed = false; tab.setAttribute('aria-selected', 'true');
     document.body.classList.add('online-mode');
     for (const b of document.querySelectorAll('.tabs button')) if (b !== tab) b.setAttribute('aria-selected', 'false');
     panel.hidden = false; gid = 0; cheat = -1; restored = false;
@@ -507,7 +510,7 @@
   }
   // ses: a saved session of this tab (reload): same side, same game, same moves
   async function start(asHost, c, ses, watch) {
-    teardown();
+    extras(); teardown();
     host = asHost; code = c;
     // multi-seat room: the host fixes the seat count now (a saved room keeps its own count)
     seatsN = asHost ? (ses && ses.seats > 2 ? ses.seats : seatNow()) : 2;
@@ -1309,10 +1312,9 @@
     fair: FAIR,
     mount(adapter) {
       A = adapter; ui(); render(); hookButtons();
-      warmUp();
-    loadPop().then(P => { if (P) { P.mount(); render(); } return loadChatLib(); }).then(setupChat);
+      if (!window.UI) extras();
       // Count this tab as online even when it is playing the AI, without delaying the board.
-      setTimeout(() => loadLobby().then(L => { if (L) L.auto(A.id); }), 700);
+      (window.Fx?.calm || (f => setTimeout(f, 700)))(() => loadLobby().then(L => { if (L) L.auto(A.id); }));
       document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
       addEventListener('online', () => { attempts = 0; failed = false; wake(); });
       addEventListener('offline', () => dropLink());

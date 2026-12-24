@@ -123,6 +123,13 @@
         return r;
       } catch { return null; }   // quota or private mode: fail quietly, the game keeps working
     },
+    // what a win against the AI is worth telling: how many in a row by now, whether that is more than ever, and whether it is the first one at this level
+    prize(r) {
+      if (!r || r.mode !== 'ai' || r.result !== 'win' || r.watch) return null;
+      const all = this.list(r.game).filter(x => x.mode === 'ai' && !x.watch), k = all.findIndex(x => x.id === r.id); if (k < 0) return null;
+      const run = summary(all.slice(k)).cur, first = !all.slice(k + 1).some(x => x.result === 'win' && x.level === r.level && x.engine === r.engine) && (!!r.engine || (this.stats(r.game)?.[r.level]?.w ?? 1) <= 1);
+      return run > 1 || first ? { run, first, best: run > 1 && run > summary(all.slice(k + 1)).best } : null;
+    },
     remove(game, id) {
       try {
         const db = this.all();
@@ -172,7 +179,7 @@
       // a row that reads as it did stays in the page: the list is drawn again at every move and every mark, and building it all takes long in a long game
       const old = container._rows || [], keep = old.length === container.children.length && old.every((r, k) => r.li === container.children[k]) ? old : (container.textContent = '', []), now = container._rows = [];
       while (keep.length > rows.length) keep.pop().li.remove();
-      let fresh = !keep.length;
+      let fresh = !keep.length; const last = container._last ?? moves.length, one = moves.length === last + 1 && !matchMedia('(prefers-reduced-motion: reduce)').matches; container._last = moves.length;
       rows.forEach((row, k) => {
         const sig = JSON.stringify(row); if (keep[k]?.sig === sig) { now.push(keep[k]); return; } fresh = true;
         const li = document.createElement('li');
@@ -185,7 +192,7 @@
           // an analysis mark (!!, !, !?, ?!, ?, ??) as a coloured badge after the move
           if (it.nag) { const g = document.createElement('span'); g.className = 'nag ' + (/^!+$/.test(it.nag) ? 'good' : /^\?+$/.test(it.nag) ? 'bad' : 'odd'); g.textContent = it.nag; if (it.label) g.title = it.label; btn.append(g); }
           if (it.time) { const m = document.createElement('small'); m.className = 'tm'; m.textContent = it.time; btn.append(m); }   // how long the move took
-          li.append(btn);
+          li.append(btn); if (one && it.n === moves.length) btn.animate?.([{ opacity: 0, transform: 'translateY(9px)' }, { opacity: 1, transform: 'none' }], { duration: 340, easing: 'cubic-bezier(.16,1,.3,1)' });      // the move just made comes in
         }
         if (keep[k]) keep[k].li.replaceWith(li); else container.append(li); now.push({ li, sig });
       });
@@ -392,16 +399,24 @@
   // (an online room restored right at load) must not be compared with a stale class.
   // A transition that never runs its callback (page still busy with the navigation
   // transition, hidden tab) is applied by the fallback timer instead.
-  let target = null;
+  let target = null, coming = 0, going = 0;
   const Setup = {
     on() { return target ?? document.body.classList.contains('setup'); },
+    // a game comes onto the lit table: what stands around the board appears once the camera has come down (body.arrive, quoridor.css)
+    arrive() { document.body.classList.add('arrive'); clearTimeout(coming); coming = setTimeout(() => document.body.classList.remove('arrive'), 2200); },
     set(on, done) {
       if (on === Setup.on()) { if (done) done(); return; }
       target = on;
-      let ran = false;
-      const apply = () => { if (ran) return; ran = true; if (target !== null) document.body.classList.toggle('setup', target); target = null; if (done) done(); };
-      // (the Quoridor scene flies its camera instead: body.scene)
-      if (document.startViewTransition && !document.body.classList.contains('scene') && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      let ran = false; const body = document.body, calm = document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches || !!window.UI && !body.classList.contains('ready');
+      const apply = () => { if (ran) return; ran = true; if (target !== null) { body.classList.toggle('setup', target); if (!target) Setup.arrive(); } target = null; if (done) done(); };
+      // the pages of ui.js: the card leaves in front of the game (setup-out) or comes back up (setup-in, quoridor.css). Leaving, it is already on its way
+      // when the page has the most to do: a new game (done) is laid out one frame later
+      if (window.UI) {
+        clearTimeout(going); body.classList.toggle('setup-in', on && !calm); body.classList.toggle('setup-out', !on && !calm);
+        if (on || calm || !done) apply(); else { requestAnimationFrame(() => setTimeout(apply)); setTimeout(apply, 150); }
+        if (!on) going = setTimeout(() => body.classList.remove('setup-out'), 560); return;
+      }
+      if (document.startViewTransition && !calm) {
         try {
           const vt = document.startViewTransition(apply);
           // a transition superseded by a newer one rejects with "Transition was skipped": the newer one still applies the state
@@ -413,33 +428,6 @@
     enter(done) { Setup.set(true, done); },
     leave(done) { Setup.set(false, done); },
   };
-
-  // The lobby on a phone: the card at the bottom is as tall as what is in it, and the board gets the rest (--hero).
-  // Where that would leave the board too little, the text about the opponent folds to its first line; a tap opens it.
-  function fitLobby() {
-    const free = document.getElementById('lobbyFree'), rail = document.querySelector('.rail'), info = document.getElementById('foeInfo'), body = document.body; if (!free || !rail) return;
-    const small = matchMedia('(max-width: 899px)'), side = matchMedia('(max-height: 520px) and (orientation: landscape)'), still = matchMedia('(prefers-reduced-motion: reduce)');
-    let hero = null, open = false, touched = false;
-    const fold = on => info && info.classList.toggle('fold', on);
-    function fit() {
-      if (!body.classList.contains('setup')) return;
-      const box = rail.querySelector('.controls'); fold(false);
-      const need = small.matches && !!info && !!info.offsetParent && (side.matches ? box.scrollHeight > box.clientHeight + 1 : rail.offsetTop < innerHeight*.36);
-      if (info) {
-        info.classList.toggle('tap', need); fold(need && !open);
-        if (need) { info.setAttribute('role', 'button'); info.tabIndex = 0; info.setAttribute('aria-expanded', open); } else for (const a of ['role', 'tabindex', 'aria-expanded']) info.removeAttribute(a);
-      }
-      if (!small.matches || side.matches) { body.style.removeProperty('--hero'); hero = null; return; }
-      const top = rail.offsetTop, by = hero === null ? 0 : hero - top; if (top === hero) return;
-      hero = top; body.style.setProperty('--hero', top + 'px'); (window.StageScene || window.QScene)?.refit();
-      if (by && touched && !still.matches) rail.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: 340, easing: 'cubic-bezier(.23,1,.32,1)' });
-    }
-    const turn = () => { if (info.classList.contains('tap')) { open = !open; fit(); } };
-    if (info) { info.addEventListener('click', turn); info.addEventListener('keydown', e => { if (e.target === info && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); turn(); } }); }
-    for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { touched = true; }, { once: true, capture: true });
-    addEventListener('resize', fit); const ro = new ResizeObserver(fit); ro.observe(rail); const prep = document.getElementById('prep'); if (prep) ro.observe(prep);
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fitLobby); else fitLobby();
 
   window.Records = Records;
   window.Cloud = Cloud;

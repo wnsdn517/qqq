@@ -11,6 +11,9 @@
 //   QScene.demo(states, from)     the positions the lobby walks through from number `from` on, same shape as sync's game
 //   QScene.foe(level)             0..1: how bright the opponent's light burns in the lobby
 //   QScene.enable(bool)           the 입체 효과 setting
+//   QScene.hush(0..1, ms)         the lamp goes down (somebody is thinking), within about ms; .slow(rate, ms): the table's time runs slower for a while
+//   QScene.ontap = f(x)           the table was tapped before a game; x: where, -1 left .. 1 right
+//   QScene.weight(0..1)           how far the wall about to stand sends the other side round: the light of its landing runs further; .refuse(): the light under the finger shakes its head
 //
 //   QScene.onland = f(kind)       called when a wall lands ('wall') or a pawn does ('pawn'); QScene.onpawn = f(seat, x, y, z): where a pawn is, every frame it moves
 // It draws only while something moves, then sharpens the still picture over a few frames and stops.
@@ -34,6 +37,8 @@ uniform vec3 cTile, cGroove, cWall, cFloor, cLamp, cSky, uWaveC[4];
 uniform vec4 uMk[2], uHi[6], uGh[3], uGhC[3];    // outlines of the last walls; lit tiles (x y strength rim); see-through walls and their colours (rgb, opacity)
 uniform vec3 uMkC[2], uHiC[6];
 uniform vec4 uWave[4];                           // rings of light running out from landings: x y radius strength
+uniform vec4 uTouch; uniform vec3 uTouchC;       // the light under the finger: x y radius strength
+uniform float uHush, uOn;                        // how far the lamp is down; the picture coming out of the dark
 uniform highp usampler2D uTiles, uNear;          // the walls a square of the screen can show | a square of the table: whose shadow reaches it, which stand between it and the one orb, the other
 out vec4 o;
 int low(inout uint m){ uint b = m & (0u - m); m ^= b; return int(floatBitsToUint(float(b)) >> 23) - 127; }      // the lowest bit, taken out
@@ -141,7 +146,7 @@ void main(){
     if (h > 0. && -b - sqrt(h) < T) { T = -b - sqrt(h); orb = k; P = ro + rd*T; N = (P - uL[k])/15.; }
   }
 
-  vec3 amb = mix(vec3(.82, .86, .95), vec3(.17, .185, .22), uDark), under = vec3(0.);
+  vec3 amb = mix(vec3(.82, .86, .95), vec3(.17, .185, .22), uDark)*(1. - mix(.16, .34, uDark)*uHush), under = vec3(0.);
   bool glass = orb < 0 && mat == 7 && uX[wi].w*(1. - uX[wi].z) < .995; vec2 id0, g0; float s0 = 0.;
   if (mat == 1 || mat == 2 || mat == 4) { s0 = tileSd(P.xy, id0, g0); if (orb < 0 && mat == 1) N = normalize(vec3(g0*smoothstep(-4., 0., s0)*.75, 1.)); }
   // the orbs' light on what is seen, and through glass on the stone below as well. One place in the program for all of them: every other copy costs the driver seconds to compile
@@ -221,6 +226,7 @@ void main(){
       vec2 to = uWave[k].xy - P.xy; float d = length(to), r = (d - uWave[k].z)/(15. + uWave[k].z*.06), face = mat == 1 ? max(dot(g, to/max(d, .01)), 0.)*.8 + .35 : 1.;   // the side turned to the source shines more
       col += mix(uWaveC[k], vec3(1., .97, .95), .35)*exp(-r*r*(d < uWave[k].z ? .35 : 1.))*uWave[k].w*(edge*face*.95 + .035);
     }
+    if (uTouch.w > .001) { vec2 to = uTouch.xy - P.xy; float d = length(to), face = mat == 1 ? max(dot(g, to/max(d, .01)), 0.)*.8 + .35 : 1.; col += uTouchC*exp(-d*d/(uTouch.z*uTouch.z))*uTouch.w*(edge*face*.8 + .05); }
   }
   // previews: walls of coloured glass, hidden by whatever stands in front of them
   for (int k = 0; k < 3; k++) {
@@ -237,7 +243,7 @@ void main(){
     vec3 D = uL[k] - ro; float t = clamp(dot(D, rd), 0., T + 12.), b = length(D - rd*t);
     col += uCol[k]*uI[k]*(exp(-b/15.)*.34 + exp(-b/62.)*.07)*mix(.55, 1., uDark)*(orb == k ? .2 : 1.);
   }
-  col = 1. - exp(-col*1.25);
+  col = 1. - exp(-mix(cSky, col, uOn)*1.25);
   col = pow(col, vec3(1./2.2));
   col += (hash(gl_FragCoord.xy + uJit*17.) - .5)/200.;
   o = vec4(col, 1.);
@@ -246,9 +252,10 @@ void main(){
   let cv = null, gl = null, prog = null, U = {}, board = null, tint = null, on = false, wanted = true, name = 'lobby';
   let walls = new Map();                                // key -> {rect, z, from, to, t0, dur}
   const orb = [0, 1].map(() => ({ x: 0, y: 0, z: 17, i: 0, fx: 0, fy: 0, tx: 0, ty: 0, t0: -1e9, dur: 1, ti: 1, hop: 0, set: false }));
-  let cam = null, camFrom = null, camTo = null, camT = -1e9, camDur = 1;
+  let cam = null, camFrom = null, camTo = null, camT = -1e9, camDur = 1, camWay = t => ease(t);
   let colors = null, game = null, live = null, demo = [], demoAt = 0, demoFrom = 0, demoNext = 0, foe = .5, lobbySince = 0;
-  let ghosts = [], pointer = { x: 0, y: 0, sx: 0, sy: 0 };
+  let ghosts = [], hand = null; const eye = { m: null, x: 0, y: 0, f: 1, h: 1 };      // hand: its light, and how far it has turned the table (UI.hand); eye: the camera of the last picture
+  let heft = 0, T = 1000, rate = 1, slowTill = 0, pace = 1, hush = 0, hushTo = 0, hushMs = 900, lamp = [0, 0, 0], woke = -1e9, att = null;      // the table's clock; the lamp, when it was lit; how the table stood in the last picture, with sway and hand
   let waves = [];                                       // {x, y, t0, dur, size, amp, c}
   const ring = w => { waves.push(w); if (waves.length > 4) waves.shift(); };
   let raf = 0, sample = 0, waiting = 0, waits = 0, tiles = null, tilesTex = null, nearTex = null, shade = 0, was = '', nearWas = '', last = 0, scale = 1, slow = 0, seenFrames = 0, onLost = null;
@@ -256,18 +263,9 @@ void main(){
   const now = () => performance.now(), FALL = 560, DROP = 120;   // a wall is lowered for this long (ms) from this height
   let trails = [], badAt = -1e9;
   const lit = new Map(), rims = new Map();               // tiles and wall outlines, easing in and out
-  const ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3)/2, out = t => 1 - Math.pow(1 - t, 3);
-  // a css colour as linear light
-  const probe = document.createElement('i');
-  function rgb(css) {
-    probe.style.color = css; const m = getComputedStyle(probe).color.match(/[\d.]+/g).map(Number);
-    return m.slice(0, 3).map(v => Math.pow(v/255, 2.2));
-  }
-  const hex = h => [1, 3, 5].map(i => Math.pow(parseInt(h.slice(i, i + 2), 16)/255, 2.2));
-  const THEME = {
-    dark: { cTile: '#4d535e', cGroove: '#15181d', cWall: '#e4e8ef', cFloor: '#1c1f25', cSky: '#0d0f12', cLamp: [.42, .42, .43] },
-    light: { cTile: '#eef0f3', cGroove: '#a9b0bd', cWall: '#39404f', cFloor: '#dfe3ea', cSky: '#eceef2', cLamp: [.70, .70, .69] },
-  };
+  const ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3)/2, out = t => 1 - Math.pow(1 - t, 3), dive = t => ease(Math.pow(t, .74));      // dive: down to the table, quick off the mark
+  // a css colour as linear light; the stone and the room are --sc-tile … of quoridor.css
+  const rgb = css => UI.rgb(css).map(v => Math.pow(v, 2.2)), TABLE = { cTile: 'tile', cGroove: 'groove', cWall: 'wall', cFloor: 'floor', cSky: 'sky' }; let stone = [0, 0, 0];
 
   // handed to the driver, which works on it beside the page; asking how it went would wait for it
   let shaders = [];
@@ -289,7 +287,7 @@ void main(){
 
   function mount(o) {
     board = o.board; tint = o.tint; onLost = o.lost || null;
-    probe.style.cssText = 'position:absolute;visibility:hidden'; document.body.appendChild(probe);
+    hand = UI.hand({ board, wake, at: () => ({ on, name, tilt: cam?.tilt, eye: on && eye.m ? eye : null, px: on ? cv.width/innerWidth : 1, mine: !!live?.mine }), tap(p, x) { ring({ x: p[0], y: p[1], t0: T, dur: 1300, size: 330, amp: .85, c: 0 }); window.QScene.ontap?.(x); } });
     try { wanted = localStorage.getItem('qqq-q-scene') !== '0'; } catch { }
     if (wanted) start();
     addEventListener('resize', () => { if (on) { place(true); wake(); } });
@@ -297,7 +295,6 @@ void main(){
     new ResizeObserver(() => { if (on) { place(name === 'play' && now() - camT > camDur); wake(); } }).observe(board);
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => repaint());
     document.addEventListener('visibilitychange', () => { if (!document.hidden && on) { was = ''; wake(); } });
-    addEventListener('pointermove', e => { pointer.x = e.clientX/innerWidth*2 - 1; pointer.y = e.clientY/innerHeight*2 - 1; }, { passive: true });
     return on;
   }
   function start() {
@@ -322,11 +319,11 @@ void main(){
   function open() {
     try { program(); } catch (e) { return fail(e); }
     document.body.prepend(cv); on = true; document.body.classList.add('scene');
-    repaint(); cam = null; place(true); lobbySince = now(); wake();
+    repaint(); cam = null; place(true); lobbySince = woke = now(); if (still.matches) woke = -1e9; hand.rest(true); wake();
     return true;
   }
   function stop() {
-    on = false; waiting = 0; document.body.classList.remove('scene-wait'); cancelAnimationFrame(raf); raf = 0; cv?.remove(); cv = gl = null; document.body.classList.remove('scene', 'scene-fly');
+    on = false; waiting = 0; document.body.classList.remove('scene-wait'); cancelAnimationFrame(raf); raf = 0; cv?.remove(); cv = gl = null; eye.m = null; document.body.classList.remove('scene', 'scene-fly', 'scene-held');
   }
   function enable(v) {
     wanted = v; try { localStorage.setItem('qqq-q-scene', v ? '1' : '0'); } catch { }
@@ -336,10 +333,9 @@ void main(){
   // the theme or the players' colours changed
   function repaint() {
     if (!on) return;
-    const t = tint(), night = rgb(t.bg).reduce((x, y) => x + y) < 1, th = THEME[night ? 'dark' : 'light'];
-    colors = { p: [rgb(t.p1), rgb(t.p2)], dark: night ? 1 : 0 };
-    for (const k of ['cTile', 'cGroove', 'cWall', 'cFloor', 'cSky']) gl.uniform3fv(U[k], hex(th[k]));
-    gl.uniform3fv(U.cLamp, th.cLamp); gl.uniform1f(U.uDark, colors.dark);
+    const t = tint(), night = rgb(t.bg).reduce((x, y) => x + y) < 1;
+    colors = { p: [rgb(t.p1), rgb(t.p2)], dark: night ? 1 : 0 }; stone = rgb('var(--sc-wall)'); lamp = night ? [.42, .42, .43] : [.70, .70, .69];
+    for (const k in TABLE) gl.uniform3fv(U[k], rgb(`var(--sc-${TABLE[k]})`)); gl.uniform1f(U.uDark, colors.dark);
     shade++; wake();
   }
 
@@ -366,8 +362,9 @@ void main(){
     if (v === name) return;
     const from = name; name = v;
     if (!on) return;
-    camDur = still.matches ? 1 : v === 'play' && from === 'lobby' ? 1500 : v === 'lobby' ? 1100 : 1000;
-    document.body.classList.toggle('scene-fly', true);
+    camDur = still.matches ? 1 : v === 'play' && from === 'lobby' ? 1280 : 1000; camWay = v === 'play' && from === 'lobby' ? dive : ease;
+    document.body.classList.toggle('scene-fly', true); document.body.classList.remove('scene-held');
+    if (cam && att) Object.assign(cam, att); hand.rest();      // on from the way the table stands now, turned by hand or swaying
     if (v === 'lobby') { lobbySince = now(); demoNext = now() + 900; } else if (live) apply(live, from === 'lobby');
     place(false); wake();
   }
@@ -375,7 +372,7 @@ void main(){
   // ---------- what stands on the board ----------
   function apply(g, calm) {
     game = g;
-    const t = now(), keep = new Set(), fast = !!g.fast && !still.matches, rise = calm ? 700 : fast ? 170 : 420, fresh = [];
+    const t = T, keep = new Set(), fast = !!g.fast && !still.matches, rise = calm ? 700 : fast ? 170 : 420, fresh = [];
     if (fast) { trails = []; for (const q of orb) if (t < q.t0 + q.dur) q.chase = q.landed = true; for (const w of walls.values()) if (w.fall) { w.fall = false; w.from = Math.min(w.z, 26); w.t0 = t; w.dur = rise; } }      // stepped through quickly: whatever is on its way goes straight to its place
     for (const [grid, o] of [[g.h, 'H'], [g.v, 'V']]) for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if (grid[r][c]) {
       const k = r + ',' + c + o; keep.add(k);
@@ -406,7 +403,7 @@ void main(){
   const RED = [.80, .10, .16], GREEN = [.06, .62, .20];
   // see-through walls: [{r, c, o, kind: 'stone' | 'bad' | 'good' | 0 | 1 (a player's colour), a: opacity}]
   function show(list) { const sig = JSON.stringify(list); if (sig === ghosts.sig) return; if (list.some(q => q.kind === 'bad') && !ghosts.some(q => q.kind === 'bad')) badAt = now(); ghosts = list.slice(0, 3); ghosts.sig = sig; if (on && name === 'play') wake(); }
-  function sync(g) { live = g; if (on && name !== 'lobby') { const f = camTo && Math.abs(Math.cos(camTo.roll) - (g.flip ? -1 : 1)) > 1; apply(g); if (f) { camDur = still.matches ? 1 : 450; place(false); } } }
+  function sync(g) { live = g; if (on && name !== 'lobby') { const f = camTo && Math.abs(Math.cos(camTo.roll) - (g.flip ? -1 : 1)) > 1; apply(g); if (f) { camWay = ease; camDur = still.matches ? 1 : 450; place(false); } } }
 
   // ---------- drawing ----------
   // one loop only: a wake-up during a frame (inside step) is picked up by that frame's own end
@@ -418,13 +415,15 @@ void main(){
     for (const [key, l] of lit) { if (!want.has(key)) l.to = 0; const d = l.to - l.a; if (Math.abs(d) > .003) { l.a += d*k; busy = true; } else l.a = l.to; if (!l.a && !l.to) lit.delete(key); }
     const L = G.last, id = L && String(slot(L)), wall = L && walls.get(L.r + ',' + L.c + L.o);
     if (id && !rims.has(id)) rims.set(id, { rect: slot(L), a: 0 }); if (id) rims.get(id).col = P[L.color];
-    for (const [key, m] of rims) { const w = key === id ? wall : null, to = key !== id || w && w.fall && !w.landed ? 0 : 1 + (w?.glint ? 1.3*Math.pow(Math.max(0, 1 - (last - w.glint)/900), 2) : 0), d = to - m.a; if (Math.abs(d) > .004) { m.a += d*(still.matches ? 1 : 1 - Math.exp(-dt/(d > 0 ? 60 : 260))); busy = true; } else m.a = to; if (key !== id && m.a < .01) rims.delete(key); }
+    for (const [key, m] of rims) { const w = key === id ? wall : null, to = key !== id || w && w.fall && !w.landed ? 0 : 1 + (w?.glint ? 1.3*Math.pow(Math.max(0, 1 - (T - w.glint)/900), 2) : 0), d = to - m.a; if (Math.abs(d) > .004) { m.a += d*(still.matches ? 1 : 1 - Math.exp(-dt/(d > 0 ? 60 : 260))); busy = true; } else m.a = to; if (key !== id && m.a < .01) rims.delete(key); }
     return busy;
   }
-  function step(t, dt) {
-    let busy = false;
-    const k = Math.min(1, (t - camT)/camDur);
-    if (k < 1 && camFrom) { const e = ease(Math.max(0, k)); for (const f in camTo) cam[f] = camFrom[f] + (camTo[f] - camFrom[f])*e; busy = true; }
+  function step(t0, dt) {
+    let busy = hand.step(t0, dt, scale === 1 && t0 - camT > camDur*.6); const want = t0 < slowTill ? rate : 1; pace += (want - pace)*(1 - Math.exp(-dt/(want < pace ? 40 : 260))); if (Math.abs(1 - pace) < .004) pace = 1; else busy = true; const t = T += dt*pace;
+    if (Math.abs(hushTo - hush) > .004) { hush += (hushTo - hush)*(1 - Math.exp(-dt/(hushTo > hush ? hushMs : 160))); busy = true; } else hush = hushTo;
+    if (t0 - woke < WAKE) busy = true;
+    const k = Math.min(1, (t0 - camT)/camDur);
+    if (k < 1 && camFrom) { const e = camWay(Math.max(0, k)); for (const f in camTo) cam[f] = camFrom[f] + (camTo[f] - camFrom[f])*e; busy = true; }
     else if (camTo) { Object.assign(cam, camTo); if (name !== 'lobby') document.body.classList.toggle('scene-fly', name === 'end'); }
     if (k > .72 && name === 'play') document.body.classList.remove('scene-fly');
     for (const [key, w] of walls) {
@@ -435,7 +434,7 @@ void main(){
         const u = Math.min(1, (t - w.t0)/FALL), e = 1 - Math.pow(1 - u, 3.2), lift = w.drop*(1 - e);
         w.b = lift - 8; w.z = lift + 26; w.glass = 1 - Math.min(1, Math.max(0, (u - .28)/.62)); w.seen = w.shown ? 1 : Math.min(1, u/.22);
         if (u > .7 && !w.landed) {
-          w.landed = true; w.glint = t; ring({ x: (w.rect[0] + w.rect[2])/2, y: (w.rect[1] + w.rect[3])/2, t0: t, dur: 1250, size: 300, amp: 1, c: w.color }); window.QScene.onland?.('wall');
+          w.landed = true; w.glint = t; ring({ x: (w.rect[0] + w.rect[2])/2, y: (w.rect[1] + w.rect[3])/2, t0: t, dur: 1250*(1 + .35*heft), size: 300*(1 + .8*heft), amp: 1 + .3*heft, c: w.color }); window.QScene.onland?.('wall');
         }
         busy = true; if (u >= 1) w.fall = false;
         continue;
@@ -453,16 +452,15 @@ void main(){
       o.glow = 1 + .45*Math.pow(Math.max(0, 1 - (t - (o.flash ?? -1e9))/700), 2); if (o.glow > 1.001) busy = true;
       const d = o.ti - o.i; if (Math.abs(d) > .004) { o.i += still.matches ? d : d*(1 - Math.exp(-dt/260)); busy = true; } else o.i = o.ti;
     }
-    const ease2 = 1 - Math.exp(-dt/420), lean = name === 'lobby' && !still.matches ? 1 : 0; pointer.sx += (pointer.x*lean - pointer.sx)*ease2; pointer.sy += (pointer.y*lean - pointer.sy)*ease2;
     waves = still.matches ? [] : waves.filter(w => t < w.t0 + w.dur); trails = trails.filter(z => t - z.t0 < z.dur);
     for (const w of walls.values()) if (w.glint) { if (t - w.glint > 1100) w.glint = null; else busy = true; }
-    if (waves.length || trails.length || t - badAt < 460) busy = true;
+    if (waves.length || trails.length || t0 - badAt < 460) busy = true;
     if (settle(dt)) busy = true;
     if (name === 'lobby' && demo.length) {
-      const idle = still.matches || t - lobbySince > 240000;   // after four minutes the lobby rests
-      if (!game || !demo.includes(game) || (!idle && t > demoNext)) {
+      const idle = still.matches || t0 - lobbySince > 240000;   // after four minutes the lobby rests
+      if (!game || !demo.includes(game) || (!idle && t0 > demoNext)) {
         if (demo.includes(game)) demoAt = demoAt + 1 < demo.length ? demoAt + 1 : demoFrom;
-        apply(demo[demoAt], demoAt === demoFrom); demoNext = t + (demoAt === demo.length - 1 ? 4200 : demoAt === demoFrom ? 2400 : 1150);
+        apply(demo[demoAt], demoAt === demoFrom); demoNext = t0 + (demoAt === demo.length - 1 ? 4200 : demoAt === demoFrom ? 2400 : 1150);
         orb[1].ti *= .6 + .9*foe;
         busy = true;
       }
@@ -482,9 +480,9 @@ void main(){
   function frame(t) {
     raf = 0; if (!on || document.hidden) return;
     // 30 pictures a second are enough for the slow lobby
-    const lazy = name === 'lobby' && t - camT > camDur; skip = lazy && !skip;
+    const lazy = name !== 'play' && t - camT > camDur && t - woke > WAKE && !hand.held && !hand.v && !hand.a; skip = lazy && !skip;
     if (skip) { raf = requestAnimationFrame(frame); return; }
-    const dt = Math.min(100, t - last); last = t; drawing = true;
+    const dt = Math.max(0, Math.min(100, t - last)); last = t; drawing = true;
     const busy = step(t, dt); drawing = false;
     if (busy) {
       // a device that cannot keep up gets fewer pixels, and in the end the plain board
@@ -529,30 +527,33 @@ void main(){
   }
   // the numbers the picture is made of: the same ones again need no new picture
   let seen = []; const V = (f, at, v) => { if (typeof v === 'number') seen.push(v); else for (const x of v) seen.push(x); gl[f](at, v); };
+  const WAKE = 1900;
   function draw(s, busy) {
-    const sway = name === 'lobby' && !still.matches ? Math.sin((last - lobbySince)/9000)*.22 : 0;
-    const roll = cam.roll + sway*Math.min(1, Math.max(0, (last - camT - camDur*.4)/3000 || 1));
-    const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + pointer.sx*.13*face, lt = cam.tilt - pointer.sy*.07*face;   // full in the lobby, gone by the time the camera is overhead
+    const sway = name === 'lobby' && !still.matches ? Math.sin((last - lobbySince)/9000)*.22*Math.min(1, Math.max(0, (last - camT - camDur*.4)/3000 || 1)) : name === 'end' ? hand.drift : 0, roll = cam.roll + sway + hand.yaw, lit3 = UI.dawn((last - woke)/WAKE, !!colors.dark);
+    const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + hand.sx*.13*face, lt = cam.tilt + hand.lean - hand.sy*.07*face;   // full in the lobby, gone by the time the camera is overhead
     let n = 0; for (const w of walls.values()) {
       if (n === MAXW) break;
-      buf.set(w.rect, n*4); wx.set([w.z, w.b, w.fall ? w.glass : 0, w.fall ? w.seen : 1], n*4); wy.set([w.glint ? ease(Math.min(1, (last - w.glint)/1100)) : -1, w.color || 0, w.tone || 0, w.own || 0], n*4); n++;
+      buf.set(w.rect, n*4); wx.set([w.z, w.b, w.fall ? w.glass : 0, w.fall ? w.seen : 1], n*4); wy.set([w.glint ? ease(Math.min(1, (T - w.glint)/1100)) : -1, w.color || 0, w.tone || 0, w.own || 0], n*4); n++;
     }
     seen = [cv.width, cv.height, shade]; gl.uniform2f(U.uRes, cv.width, cv.height);
     V('uniform2fv', U.uC, [cam.x*s, cam.y*s]); V('uniform1f', U.uF, cam.S*cam.H*s); V('uniform1f', U.uH, cam.H);
+    { const p = Math.cos(lr), q = Math.sin(lr), c = Math.cos(lt), z = Math.sin(lt); Object.assign(eye, { m: [p, q, 0, -q*c, p*c, -z, -q*z, p*z, c], x: cam.x*s, y: cam.y*s, f: cam.S*cam.H*s, h: cam.H }); att = { roll: lr, tilt: lt }; }
+    V('uniform1f', U.uHush, hush); V('uniform1f', U.uOn, lit3[0]); V('uniform3fv', U.cLamp, lamp.map(v => v*(1 - .5*hush)*lit3[2]));
+    { const g = hand.glow(last), c = name === 'play' && live?.mine && !hand.shakes(last) ? colors.p[live.colors[live.turn]] : null; if (g[3] < .004) g.fill(0); V('uniform4fv', U.uTouch, g); V('uniform3fv', U.uTouchC, c ? c.map((v, i) => v*.6 + [.92, .96, 1][i]*.4) : [.70, .76, .88]); }
     V('uniform2fv', U.uTilt, [Math.cos(lt), Math.sin(lt)]); V('uniform2fv', U.uRoll, [Math.cos(lr), Math.sin(lr)]);
     buf.fill(0, n*4); wx.fill(0, n*4); wy.fill(0, n*4); V('uniform4fv', U.uW, buf); V('uniform4fv', U.uX, wx); V('uniform4fv', U.uY, wy);
     const [a, b] = game ? game.colors : [0, 1], P = colors.p, C = [P[a], P[b]];
     V('uniform3fv', U.uL, [orb[0].x, orb[0].y, orb[0].z, orb[1].x, orb[1].y, orb[1].z]);
-    V('uniform3fv', U.uCol, [...C[0], ...C[1]]); gl.uniform3fv(U.uGoal, [...C[0], ...C[1]]); V('uniform1fv', U.uI, orb.map(o => o.i*(o.glow || 1)));
+    V('uniform3fv', U.uCol, [...C[0], ...C[1]]); gl.uniform3fv(U.uGoal, [...C[0], ...C[1]]); V('uniform1fv', U.uI, orb.map(o => o.i*(o.glow || 1)*lit3[1]));
     gl.uniform3fv(U.uPal, [...P[0], ...P[1]]);
-    const tr = new Float32Array(8), tc = new Float32Array(6); trails.slice(-2).forEach((z, i) => { const k = 1 - (last - z.t0)/z.dur; tr.set([z.x0, z.y0, z.q.x, z.q.y], i*4); tc.set(P[z.c].map(v => v*.95*k*k), i*3); }); V('uniform4fv', U.uTrail, tr); V('uniform3fv', U.uTrailC, tc);
+    const tr = new Float32Array(8), tc = new Float32Array(6); trails.slice(-2).forEach((z, i) => { const k = 1 - (T - z.t0)/z.dur; tr.set([z.x0, z.y0, z.q.x, z.q.y], i*4); tc.set(P[z.c].map(v => v*.95*k*k), i*3); }); V('uniform4fv', U.uTrail, tr); V('uniform3fv', U.uTrailC, tc);
     // the lamp hangs at the upper left of the screen, whichever way the board is turned
     const kx = -.42, ky = -.52, c = Math.cos(lr), q = Math.sin(lr), l = Math.hypot(kx, ky, 1); const key = [(kx*c - ky*q)/l, (kx*q + ky*c)/l, 1/l]; V('uniform3fv', U.uKey, key);
-    const wa = new Float32Array(16), wc = new Float32Array(12); waves.forEach((w, i) => { const u = (last - w.t0)/w.dur; if (u > 0 && u < 1) { wa.set([w.x, w.y, w.size*out(u), w.amp*Math.pow(1 - u, 1.6)*Math.min(1, u*9)], i*4); wc.set(P[w.c], i*3); } }); V('uniform4fv', U.uWave, wa); V('uniform3fv', U.uWaveC, wc);
+    const wa = new Float32Array(16), wc = new Float32Array(12); waves.forEach((w, i) => { const u = (T - w.t0)/w.dur; if (u > 0 && u < 1) { wa.set([w.x, w.y, w.size*out(u), w.amp*Math.pow(1 - u, 1.6)*Math.min(1, u*9)], i*4); wc.set(P[w.c], i*3); } }); V('uniform4fv', U.uWave, wa); V('uniform3fv', U.uWaveC, wc);
     const hi = new Float32Array(24), hc = new Float32Array(18), gh = new Float32Array(12), gc = new Float32Array(12), mk = new Float32Array(8), mc = new Float32Array(6);
     [...lit.values()].sort((x, y) => y.a - x.a).slice(0, 6).forEach((l, i) => { hi.set([cell(l.c), cell(l.r), l.a, l.rim], i*4); hc.set(l.col, i*3); });
     [...rims.values()].slice(-2).forEach((m, i) => { mk.set(m.rect, i*4); mc.set(m.col.map(v => v*m.a), i*3); }); V('uniform4fv', U.uMk, mk); V('uniform3fv', U.uMkC, mc);
-    if (name === 'play') ghosts.forEach((q, i) => { const r = slot(q); if (q.kind === 'bad') { const a = last - badAt, k = a < 460 ? 5*Math.exp(-a/140)*Math.sin(a/20) : 0, v = q.o === 'V' ? 0 : 1; r[v] += k; r[v + 2] += k; } gh.set(r, i*4); gc.set([...(q.kind === 'bad' ? RED : q.kind === 'good' ? GREEN : q.kind === 'stone' ? hex(THEME[colors.dark ? 'dark' : 'light'].cWall) : P[q.kind]), q.a], i*4); });
+    if (name === 'play') ghosts.forEach((q, i) => { const r = slot(q); if (q.kind === 'bad') { const a = last - badAt, k = a < 460 ? 5*Math.exp(-a/140)*Math.sin(a/20) : 0, v = q.o === 'V' ? 0 : 1; r[v] += k; r[v + 2] += k; } gh.set(r, i*4); gc.set([...(q.kind === 'bad' ? RED : q.kind === 'good' ? GREEN : q.kind === 'stone' ? stone : P[q.kind]), q.a], i*4); });
     V('uniform4fv', U.uHi, hi); V('uniform3fv', U.uHiC, hc); V('uniform4fv', U.uGh, gh); V('uniform4fv', U.uGhC, gc);
     const now1 = seen.join(); if (now1 !== was) { was = now1; sample = 0; sort(s, n, lr, lt); } else if (busy || sample >= SAMPLES) return;
     const [jx, jy] = JIT[sample]; gl.uniform2f(U.uJit, jx, jy);
@@ -563,12 +564,13 @@ void main(){
 
   window.QScene = {
     mount, sync, view, enable, repaint, show,
-    refit() { if (!on) return; const to = shot(name); if (!camTo || Math.abs(to.x - camTo.x) + Math.abs(to.y - camTo.y) + Math.abs(to.S - camTo.S)*300 < .6) return; if (now() - camT <= camDur) camTo = to; else if (name === 'lobby') { camDur = still.matches ? 1 : 420; place(false); } else place(true); wake(); },
+    refit() { if (!on) return; const to = shot(name); if (!camTo || Math.abs(to.x - camTo.x) + Math.abs(to.y - camTo.y) + Math.abs(to.S - camTo.S)*300 < .6) return; if (now() - camT <= camDur) camTo = to; else if (name === 'lobby') { camWay = ease; camDur = still.matches ? 1 : 420; place(false); } else place(true); wake(); },
     // the picture around a screen point, w x h css pixels of it, into a 2d canvas (the touch magnifier)
     peek(to, x, y, w, h) { if (!on) return; const s = cv.width/innerWidth, c = to.getContext('2d'); c.fillStyle = '#0d0f12'; c.fillRect(0, 0, to.width, to.height); c.drawImage(cv, (x - w/2)*s, (y - h/2)*s, w*s, h*s, 0, 0, to.width, to.height); },
     get on() { return on; }, get active() { return on || !!waiting; }, get sample() { return sample; }, again() { was = nearWas = ''; wake(); }, get wanted() { return wanted; }, get at() { return name; },
     demo(list, from = 0) { demo = list; demoFrom = demoAt = from; if (on && name === 'lobby') wake(); },
     get info() { return { cam, scale, px: cv && [cv.width, cv.height], frames: seenFrames }; },
+    hush(v, ms) { hushTo = still.matches ? 0 : v; hushMs = ms || 900; if (on && hushTo !== hush) wake(); }, slow(r, ms) { if (still.matches) return; rate = r; slowTill = now() + ms; }, ontap: null, weight(v) { heft = v; }, refuse() { if (on) hand.refuse(); },
     foe(v) { foe = v; if (name === 'lobby' && game) { orb[1].ti = 1.02*(.6 + .9*v); wake(); } },
     // where a point `z` above the board shows, in board units (the SVG draws pawn rings there)
     lift: (v, z) => HALF + (v - HALF)*1400/(1400 - z),

@@ -174,7 +174,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     let n = 0; for (const q of dust) { const u = (clock - q.t0)/q.dur; if (u <= 0 || u >= 1) continue; const e = 1 - Math.exp(-u*5); data.set([q.x + q.dx*e, q.y + q.dy*e, q.r*(1 + (q.to - 1)*e), q.a*Math.min(1, u*10)*Math.pow(1 - u, 1.5)], (5*N + n++)*4); }
     return top;
   }
-  const theme = { dark: { cTile: '#c08f52', cGroove: '#7a5228' }, light: { cTile: '#e4c088', cGroove: '#a87a44' } };
+
   // for the renderer: where a piece stands, and what of the picture changes with it (its shadow ends 118.3 away, a mark's glow 51)
   const boxes = (d, put) => { for (let i = 0; i < N; i++) if (d[i*4 + 3] >= .01) put(i, d[i*4], d[i*4 + 1], d[(2*N + i)*4]*1.09, d[i*4 + 2], d[i*4 + 2] + d[(2*N + i)*4 + 1]); };
   function reach(a, b, add) {
@@ -185,5 +185,5 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       if (differ(i, 5)) for (const d of [a, b]) if (d[(5*N + i)*4 + 3] > 0) add(d[(5*N + i)*4], d[(5*N + i)*4 + 1], d[(5*N + i)*4 + 2] + 1);
     }
   }
-  window.JanggiScene = { glsl: { both, view, grid: false }, n: N, rows: 6, apply, step, fill, boxes, reach, atlas, theme, pace: 1250, lobby: { roll: -.42, zoom: .9 }, at, PX, PY, W };
+  window.JanggiScene = { glsl: { both, view, grid: false }, n: N, rows: 6, apply, step, fill, boxes, reach, atlas, pace: 1250, lobby: { roll: -.42, zoom: .9 }, at, PX, PY, W };
 })();

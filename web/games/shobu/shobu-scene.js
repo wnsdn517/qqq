@@ -188,6 +188,6 @@ vec3 air(vec3 ro, vec3 rd, float T){
   // a line of sight meets the top of the stones' layer: the cell under it
   function pick(o, d) { const at = z => { const t = (z - o[2])/d[2]; return [o[0] + d[0]*t, o[1] + d[1]*t]; }, cell = ([x, y]) => { const c = Math.floor((x - (x < 0 ? -BX : BX))/P + 2), r = Math.floor((y - (y < 0 ? -BY : BY))/P + 2); return c < 0 || r < 0 || c > 3 || r > 3 ? -1 : (y < 0 ? 0 : 32) + (x < 0 ? 0 : 16) + r*4 + c; }; const a = cell(at(8)), k = a >= 0 && st && st.b[a] ? a : cell(at(0)); return { cell: k, x: k < 0 ? 999 : X(k), y: k < 0 ? 999 : Y(k) }; }
   window.ShobuScene = { glsl: { both, view, grid: false }, n: N, rows: 6, apply, step, fill, boxes, pick, X, Y, P, pace: 1900,
-    theme: { dark: { cSky: '#07090d', cLamp: [.62, .64, .69] }, light: { cSky: '#d6dee6', cLamp: [.74, .73, .70] } },
+    lamp: [.69, .74],
     play: { tilt: .50, roll: 0, zoom: .93, small: .95, H: 1200, y: .51 }, lobby: { roll: -.52, tilt: 1.0, zoom: .95, right: .02 }, end: { tilt: .92, roll: .34 } };
 })();
