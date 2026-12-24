@@ -375,7 +375,7 @@ void main(){
     // 30 pictures a second are enough for the slow lobby, and for the board turning on slowly after the end
     const lazy = name !== 'play' && t - camT > camDur && t - woke > WAKE && !hand.held && !hand.v && !hand.a; skip = lazy && !skip;
     if (skip) { raf = requestAnimationFrame(frame); return; }
-    const dt = Math.min(100, t - last); last = t; drawing = true;
+    const dt = Math.max(0, Math.min(100, t - last)); last = t; drawing = true;
     const busy = step(t, dt); drawing = false;
     if (!busy && scale < 1) sharp = true;
     if (busy) {

@@ -482,7 +482,7 @@ void main(){
     // 30 pictures a second are enough for the slow lobby
     const lazy = name !== 'play' && t - camT > camDur && t - woke > WAKE && !hand.held && !hand.v && !hand.a; skip = lazy && !skip;
     if (skip) { raf = requestAnimationFrame(frame); return; }
-    const dt = Math.min(100, t - last); last = t; drawing = true;
+    const dt = Math.max(0, Math.min(100, t - last)); last = t; drawing = true;
     const busy = step(t, dt); drawing = false;
     if (busy) {
       // a device that cannot keep up gets fewer pixels, and in the end the plain board
