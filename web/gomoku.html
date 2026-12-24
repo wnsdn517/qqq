@@ -398,6 +398,8 @@ function next(s, k) {
 }
 // the points the first player may not play now (3-3, 4-4, six in a row)
 const banned = s => s.bans ||= s.free || s.turn || s.over !== null ? [] : Array.from(s.b.keys()).filter(k => !s.b[k] && !E.legal(s.b, k, 1, true));
+// the rows that need one more stone
+const fours = s => s.fours ||= s.over !== null ? [] : StonesScene.threats(s.b, (k, p) => { if (!E.legal(s.b, k, p, !s.free)) return null; s.b[k] = p; const w = E.wins(s.b, k, p, !s.free) && E.winLine(s.b, k, p, !s.free); s.b[k] = 0; return w || null; }, s.last);
 const SCALE = 900, look = [null, { time: 110, maxDepth: 4, vcf: 8 }, { time: 380, maxDepth: 6, vcf: 12 }];
 
 Stage.mount({
@@ -428,7 +430,7 @@ Stage.mount({
   },
   scene(s, prev, k, ui) {
     const c = [ui.color(0), ui.color(1)], hot = ui.better ?? ui.hot ?? -1, b = Array.from(s.b, v => v ? c[v > 0 ? 0 : 1] : -1);
-    return { size: 15, b, last: ui.better != null ? [] : s.last >= 0 ? [s.last] : [], hot, cross: ui.cross, ban: ui.can ? banned(s) : [], line: s.line };
+    return { size: 15, b, last: ui.better != null ? [] : s.last >= 0 ? [s.last] : [], hot, cross: ui.cross, ban: ui.can ? banned(s) : [], line: s.line, rows: ui.better != null ? [] : fours(s).map(r => ({ ...r, c: c[r.c] })) };
   },
   flat: B.flat, say: B.say, coords: B.coords, picture: (s, home, S) => B.picture(Array.from(s.b, v => v ? (v > 0 ? 0 : 1) ^ home : -1), S),
   art: StonesScene, demo: [141,112,144,129,114,157,143,142,127,172,113,155,159,111,158,128,116,130,175,191,131,187,202,115,146,101,85,99,145,147,117,103,173], demoFrom: 0,

@@ -471,6 +471,8 @@ async function guess(s) {
   return out.sort((a, b) => a - b);
 }
 const scoreWith = (s, dead) => { const d = new Uint8Array(s.n*s.n); for (const k of dead) d[k] = 1; return scoreOf({ n: s.n, b: s.st.b, dead: d }); };
+// the stones the last move left one breath
+const atari = s => s.atari ||= s.st.phase !== 'play' || s.st.last < 0 ? [] : [...new Set(nbrs(s.st.last, s.n).flatMap(k => { if (s.st.b[k] !== s.st.turn) return []; const g = group(s.st.b, s.n, k); return g.libs === 1 ? g.pts : []; }))];
 const send = (s, level) => ({ n: s.n, b: s.st.b, turn: s.st.turn, passes: s.st.passes, last: s.st.last, hist: s.st.hist.slice(-40) }), WHY = { suicide: '둘 수 없는 자리예요 · 놓자마자 잡혀요', ko: '패예요 · 다른 곳에 먼저 두세요' };
 let shownSize = 0, go = () => {};
 
@@ -506,7 +508,8 @@ Stage.mount({
   scene(s, prev, m, ui) {
     if (s.n !== shownSize && ui.can !== undefined) { shownSize = s.n; document.querySelector('#board .coord').innerHTML = BOARDS[s.n].coords; }
     const c = [ui.color(0), ui.color(1)], end = s.st.phase !== 'play', dead = !end ? [] : s.over !== null ? deadOf(s) : ui.can ? marked(s).dead : deadOf(s), own = end ? scoreWith(s, dead).owner : null, hot = end ? -1 : ui.hot ?? -1;
-    return { size: s.n, b: Array.from(s.st.b, v => v ? c[v > 0 ? 0 : 1] : -1), last: !end && s.st.last >= 0 ? [s.st.last] : [], hot, cross: ui.cross, will: hot >= 0 ? takes(s, hot) : [], dead, own: own && Array.from(own, v => v ? c[v > 0 ? 0 : 1] : -1), line: null };
+    const gone = new Set(s.over !== null ? dead : []);      // the game is counted: the dead stones leave the board
+    return { size: s.n, b: Array.from(s.st.b, (v, k) => v && !gone.has(k) ? c[v > 0 ? 0 : 1] : -1), last: !end && s.st.last >= 0 ? [s.st.last] : [], hot, cross: ui.cross, will: hot >= 0 ? takes(s, hot) : [], dead: s.over !== null ? [] : dead, own: own && Array.from(own, v => v ? c[v > 0 ? 0 : 1] : -1), line: null, alarm: atari(s), sweep: s.over !== null };
   },
   flat: g => BOARDS[g.size].flat(g), say: (m, s) => typeof m === 'number' && m >= 0 && m < s.n*s.n ? BOARDS[s.n].say(m) : { at: [[0, 0, 0]] }, coords: BOARDS[19].coords,
   picture: (s, home, S) => BOARDS[s.n].picture(Array.from(s.st.b, (v, k) => v && !s.st.dead[k] ? (v > 0 ? 0 : 1) ^ home : -1), S),

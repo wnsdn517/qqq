@@ -181,6 +181,13 @@ function next(s, k) {
 }
 function sidesOf(list) { if (!Array.isArray(list)) return null; let s = start(0); const out = []; for (const k of list) { out.push(s.turn ? -1 : 1); s = next(s, k); if (!s) return null; } return out; }
 /* END RULES */
+// the rows that need one more stone, and the pairs that the stone just laid could take next
+const fours = s => s.fours ||= s.over !== null ? [] : StonesScene.threats(s.b, (k, p) => { s.b[k] = p; const w = rowOf(s.b, k, p); s.b[k] = 0; return w; }, s.last);
+function open2(s) {
+  const out = [], k = s.last, p = s.b[k], r = k/19 | 0, c = k % 19; if (k < 0 || s.over !== null) return out;
+  for (const [y, x] of WAYS) for (const d of [1, -1]) { const at = n => (r + n*d*y)*19 + c + n*d*x; if (inside(r + 3*d*y, c + 3*d*x) && s.b[at(1)] === -p && s.b[at(2)] === -p && !s.b[at(3)]) out.push(at(1), at(2)); }
+  return out;
+}
 const SCALE = 11000, look = [null, { time: 130, maxDepth: 6, full: true }, { time: 450, maxDepth: 12, full: true }];
 
 Stage.mount({
@@ -205,10 +212,10 @@ Stage.mount({
   },
   scene(s, prev, k, ui) {
     const c = [ui.color(0), ui.color(1)], hot = ui.better ?? ui.hot ?? -1;
-    return { size: N, b: Array.from(s.b, v => v ? c[v > 0 ? 0 : 1] : -1), last: ui.better != null ? [] : s.last >= 0 ? [s.last] : [], hot, cross: ui.cross, will: hot >= 0 && !s.b[hot] ? taken(s.b, hot, sideOf(s.turn)) : [], line: s.line };
+    return { size: N, b: Array.from(s.b, v => v ? c[v > 0 ? 0 : 1] : -1), last: ui.better != null ? [] : s.last >= 0 ? [s.last] : [], hot, cross: ui.cross, will: hot >= 0 && !s.b[hot] ? taken(s.b, hot, sideOf(s.turn)) : [], line: s.line, rows: ui.better != null ? [] : fours(s).map(r => ({ ...r, c: c[r.c] })), alarm: open2(s) };
   },
   flat: B.flat, say: B.say, coords: B.coords, picture: (s, home, S) => B.picture(Array.from(s.b, v => v ? (v > 0 ? 0 : 1) ^ home : -1), S),
-  art: StonesScene, demo: [162,178,180,160,220,142,124,144,143,181,198,216,196,197,159,157,123,177,217,117,137,176,179,138,119,195,214,175,174,235,254,215,139,155], demoFrom: 0,
+  art: StonesScene, demo: [180,178,220,217,200,160,196,240,142,160,104,236,161,123,199,218,198,197,215,201,234,177,253,272,216,214,216,176,216,215,234,157,162], demoFrom: 0,
   hand: api => B.hand(api, { can: may, look: s => ({ b: Array.from(s.b, v => v ? (v > 0 ? 0 : 1) ^ Stage.now.home : -1), turn: s.turn ^ Stage.now.home }) }),
   sides: sidesOf,
 });
