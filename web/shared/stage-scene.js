@@ -25,6 +25,7 @@
 //               at a point of the table top; it is painted into a small picture first, so one lookup lights a pixel
 //   glsl.view   `void table(vec3 ro, vec3 rd, float t0, inout Hit h)`, `void pieces(vec3 ro, vec3 rd, inout Hit h)`,
 //               `vec3 shade(vec3 ro, vec3 rd, Hit h)`, `vec3 air(vec3 ro, vec3 rd, float T)`
+//   glsl.own    optional: true: pieces() finds everything a line of sight can meet, the room too, from any side (an upright board one can walk around)
 //   atlas       optional: () -> a canvas, read in glsl.view through `uniform sampler2D uAtlas`; lamp: how bright it is, [by night, by day]
 //   fill        writes n * rows * 4 numbers, read in the shader with D(i, row)
 //   lobby, end  optional: {roll, zoom, tilt, turn, right} how the camera stands there (end: zoom and small are its size on a wide screen and on a phone). turn: seen from beside, for a board that stands upright
@@ -126,18 +127,18 @@ vec3 waves(vec2 p, vec2 g, float edge, bool tile){
     s += mix(uWaveC[k], vec3(.92, .96, 1.), .35)*exp(-r*r*(d < uWave[k].z ? .35 : 1.))*uWave[k].w*(edge*face*.95 + .035);
   }
   if (uTouch.w > .001) { vec2 to = uTouch.xy - p; float d = length(to), face = tile ? max(dot(g, to/max(d, .01)), 0.)*.8 + .35 : 1.; s += uTouchC*exp(-d*d/(uTouch.z*uTouch.z))*uTouch.w*(edge*face*.8 + .05); }
-  if (uRun.y > .001) { float r = (dot(p, uSeat.xy) - uRun.x)/30.; s += uRunC*exp(-r*r)*uRun.y*(edge*.7 + .02); }
+  if (uRun.y > .001) { float r = (dot(p, uSeat.xy) - uRun.x)/95.; s += uRunC*exp(-r*r)*uRun.y*(edge*.7 + .02); }
   return s + seats(p, 74.)*(edge*.30 + .012);
 }
 vec4 film(vec3 col){ return vec4(pow(1. - exp(-mix(cSky, col, uOn.x)*1.25), vec3(1./2.2)) + (hash(gl_FragCoord.xy + uJit*17.) - .5)/200., 1.); }
 ` + both + (grid ? GRIDVIEW : '') + view;
-  const FS = (...g) => ROOM(...g) + `
+  const FS = (both, view, grid, own) => ROOM(both, view, grid) + `
 void main(){
   vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) + uJit;
   vec3 ro = uCam*vec3(0, 0, uH), rd = normalize(uCam*vec3((px - uC)/uF, -1.));
   Hit h; h.t = 1e6; h.m = 0; h.n = vec3(0, 0, 1); h.a = h.b = vec4(0.); vec3 col = cSky;
   // the floor, the side of the table, its top
-  if (rd.z < -.001) {
+  if (${own ? 'false' : 'rd.z < -.001'}) {
     float t0 = -ro.z/rd.z; vec3 A = ro + rd*t0;
     float tf = -(ro.z + SLAB)/rd.z; vec3 F = ro + rd*tf;
     if (slabSd(A.xy) < 0.) table(ro, rd, t0, h);
@@ -202,8 +203,8 @@ void main(){
     return { p, check() { if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(all.map(s => gl.getShaderInfoLog(s)).join('') || gl.getProgramInfoLog(p) || 'link'); }, u: new Proxy({}, { get: (t, k) => k in t ? t[k] : (t[k] = gl.getUniformLocation(p, k)) }) };   // looked up once by name
   }
   function compile() {
-    const { both, view, grid } = art.glsl, all = grid ? both.replace('/*GRID*/', GRID) : both;
-    lamp = program(LFS(all)); main = program(FS(all, view, grid)); solid = art.mesh ? program(MESHF(all, view, grid, art.mesh), MESHV(art.mesh)) : null;
+    const { both, view, grid, own } = art.glsl, all = grid ? both.replace('/*GRID*/', GRID) : both;
+    lamp = program(LFS(all)); main = program(FS(all, view, grid, own)); solid = art.mesh ? program(MESHF(all, view, grid, art.mesh), MESHV(art.mesh)) : null;
   }
   function build() {
     lamp.check(); main.check(); solid?.check();
@@ -326,11 +327,13 @@ void main(){
     const g = name === 'lobby' ? shown : live, near = g?.near ?? 0, w = g?.win ?? null, l = name === 'lobby' ? .5 : share ?? .5, k = i => ((g.turn === near) === (i === 0) ? .85 : .16)*(.5 + (i ? 1 - l : l));
     seatTo = !g || g.turn == null ? [0, 0] : w === null ? [k(0), k(1)] : w === -1 ? [.4, .4] : w === near ? [1.9, 0] : [0, 1.9];
   }
-  // the turn goes over to the other side once the piece has come down; the winner's light takes the whole table
+  // the turn comes to the near side once the piece has come down: a wide, faint light goes over the table, slowly enough to be followed, and is never cut off on its way.
+  // To the other side it goes unseen. The winner's light takes the whole table
   function pass(was, g) {
     const end = g.win ?? null, before = was?.win ?? null, near = g.near ?? 0;
-    if (still.matches || g.fast || !was || was.turn == null || (end === null ? before !== null || was.turn === g.turn : before !== null || end === -1)) { if (!run || g.fast || (end === null) !== !run.win) { run = null; seats(); } return; }
-    run = end === null ? { at: now() + 620, dur: 640, from: g.turn === near ? -300 : 300, c: g.turn, amp: .5 } : { at: now() + (g.settle || 700), dur: 1500, from: end === near ? 320 : -320, c: end, amp: 1.5, win: true }; wake();
+    if (still.matches || g.fast || !was || was.turn == null || (end === null ? before !== null || was.turn === g.turn : before !== null || end === -1)) { if (!run?.t0 || g.fast || (end === null) !== !run.win) { run = null; seats(); } return; }
+    if (end === null && g.turn !== near) { if (!run?.t0) run = null; seats(); wake(); return; }
+    run = end === null ? { at: now() + 620, dur: 1250, from: -380, c: g.turn, amp: .2 } : { at: now() + (g.settle || 700), dur: 1500, from: end === near ? 320 : -320, c: end, amp: 1.5, win: true }; wake();
   }
   let spotAt = { x: 0, f: -1 }, drawn = 0, landed = null;      // where the last ring began: the sound of a landing comes from there
   function land(kind, i) { if (run && !run.t0 && !run.win) run.at = Math.min(run.at, now() + 60); StageScene.from = spotAt.f === drawn ? Math.max(-1, Math.min(1, spotAt.x/HALF*(flip() ? -1 : 1))) : 0; landed?.(kind, i); }
@@ -441,7 +444,7 @@ void main(){
     const mat = turned(lr, ly, lt);
     Object.assign(eye, { m: mat, x: cam.x*s, y: cam.y*s, f: cam.S*cam.H*s, h: cam.H });
     top = art.fill(data, T, key); let moved = false; for (let i = 0; i < data.length && !moved; i++) moved = data[i] !== was[i];
-    const lit = coming(), over = run?.t0 ? (T - run.t0)/run.dur : 0, go = over ? [run.from*(1 - 2*(over < .5 ? 2*over*over : 1 - 2*(1 - over)*(1 - over))), run.amp*Math.sin(Math.PI*Math.min(1, over))] : [0, 0];
+    const lit = coming(), over = run?.t0 ? (T - run.t0)/run.dur : 0, go = over ? [run.from*(run.win ? 1 - 2*(over < .5 ? 2*over*over : 1 - 2*(1 - over)*(1 - over)) : 1 - 2*over), run.amp*Math.sin(Math.PI*Math.min(1, over))] : [0, 0];
     const seen = [mat, eye.x, eye.y, eye.f, eye.h, hush, shade, cv.width, cv.height, lit, seat, go].join(), full = seen !== look, rect = changed(full, moved); look = seen;
     if (!rect && (busy || !soft)) { if (moved) was.set(data); return; }
     const box = rect ? sample > 1 ? join(soft, rect) : rect : soft; if (rect) { soft = join(soft, rect); sample = 0; } const [jx, jy] = JIT[sample];

@@ -104,9 +104,9 @@
     return {
       ...QSound.after(QSound.voices(() => ({ near: 4, mine: true })), delay),
       // a flat stone set down hard
-      put: on((a, b, t) => { const f = any(190); tone(a, b, t, f, { to: f*.463, vol: .42, len: .16 }); rub(a, b, t, { f: 1900, vol: .22, len: .035, q: .8 }); rub(a, b, t, { type: 'lowpass', f: 420, to: 160, vol: .2, len: .12 }); }),
+      put: on((a, b, t) => { const f = any(190); tone(a, b, t, f, { to: f*.463, vol: .42, len: .16 }); rub(a, b, t, { f: 1900, vol: .22, len: .035, q: .8 }); rub(a, b, t, { type: 'lowpass', f: 420, to: 160, vol: .2, len: .12 }); }, { takes: 3 }),
       // a marble: the click of glass on stone, rolling, and the long way down
-      hit: on((a, b, t) => { const f = any(2150); tone(a, b, t, f, { vol: .16, len: .05 }); tone(a, b, t, f*1.619, { vol: .07, len: .03 }); rub(a, b, t, { f: 3600, vol: .16, len: .02, q: .9 }); tone(a, b, t, 240, { to: 120, vol: .3, len: .1 }); }),
+      hit: on((a, b, t) => { const f = any(2150); tone(a, b, t, f, { vol: .16, len: .05 }); tone(a, b, t, f*1.619, { vol: .07, len: .03 }); rub(a, b, t, { f: 3600, vol: .16, len: .02, q: .9 }); tone(a, b, t, 240, { to: 120, vol: .3, len: .1 }); }, { takes: 3 }),
       roll: on((a, b, t) => { rub(a, b, t, { f: 700, to: 340, up: .03, len: .12, vol: .16, q: 1.4 }); tone(a, b, t + .02, 170, { to: 110, vol: .16, len: .08 }); }),
       fall: on((a, b, t) => { tone(a, b, t, 760, { to: 130, up: .02, vol: .12, len: .5 }); tone(a, b, t + .36, 62, { to: 40, vol: .42, len: .5 }); rub(a, b, t + .36, { type: 'lowpass', f: 700, to: 140, vol: .26, len: .2 }); }),
       tray: on((a, b, t) => { tone(a, b, t, 1500, { vol: .06, len: .06 }); tone(a, b, t + .07, 1350, { vol: .03, len: .05 }); }),
@@ -116,7 +116,7 @@
       shot: on((a, b, t) => { rub(a, b, t, { f: 4200, to: 900, vol: .2, len: .12, q: .7 }); tone(a, b, t, 1320, { to: 330, vol: .1, len: .12 }); }),
       stone: on((a, b, t) => { tone(a, b, t, 96, { to: 44, vol: .5, len: .34 }); rub(a, b, t, { type: 'lowpass', f: 900, to: 180, vol: .3, len: .16 }); rub(a, b, t + .02, { f: 2600, vol: .06, len: .05, q: 1 }); }),
       // a figure sets foot, a storey comes down on the last one, a dome closes it
-      step: on((a, b, t) => { const f = any(210); rub(a, b, t, { type: 'lowpass', f: 620, to: 240, vol: .16, len: .07 }); tone(a, b, t, f, { to: f*.62, vol: .14, len: .07 }); }),
+      step: on((a, b, t) => { const f = any(210); rub(a, b, t, { type: 'lowpass', f: 620, to: 240, vol: .16, len: .07 }); tone(a, b, t, f, { to: f*.62, vol: .14, len: .07 }); }, { takes: 3 }),
       ...Object.fromEntries([['block', 0], ['dome', 1]].map(([k, dome]) => [k, on((a, b, t) => { tone(a, b, t, 128, { to: 52, vol: .46, len: .26 }); rub(a, b, t, { type: 'lowpass', f: 1100, to: 200, vol: .28, len: .13 }); rub(a, b, t + .015, { f: 3000, vol: .07, len: .04, q: 1 }); if (dome) { glass(a, b, t + .05, 392, .10, .9); glass(a, b, t + .13, 587.33, .07, .8); } })])),
     };
   }
@@ -228,7 +228,7 @@
     function halt() { tok++; thinking = false; G.stop(); StageScene.hush(0); }
     function think() {
       if (!aiTurn()) { if (live && !view && !over() && !setup() && game.mode === 'ai' && !document.hidden) G.ponder?.(tip(game), game.level); return; }
-      const my = ++tok, s = tip(game), t0 = Date.now(), L = game.line, least = passedAt(L, L.codes.length) ? 2200 : G.steps && L.codes.length && L.at[L.codes.length - 1].turn === s.turn ? 420 : L.codes.length ? G.calm : 1500; thinking = true; bars();
+      const my = ++tok, s = tip(game), t0 = Date.now(), L = game.line, least = passedAt(L, L.codes.length) ? Math.max(G.calm, 1150) : G.steps && L.codes.length && L.at[L.codes.length - 1].turn === s.turn ? 420 : L.codes.length ? G.calm : 1500; thinking = true; bars();
       setTimeout(() => { if (my === tok && thinking) StageScene.hush(.85); }, least + 200);      // it takes its time: the lamp goes down
       G.ask(s, game.level).then(code => {
         const took = Date.now() - t0;
@@ -388,11 +388,11 @@
     // a pass, once the stones have settled: the light of the turn runs to the side that cannot move, finds nothing to do there, and comes back
     let passKey = '';
     function passRun(rest, mover) {
-      if (still.matches) return; const at = 600, go = (e, kf, delay, duration, pseudoElement) => { try { e.animate(kf, { delay, duration, fill: 'backwards', easing: 'cubic-bezier(.3,.7,.3,1)', pseudoElement }); } catch { } };
-      go($('bar' + mover), [{ transform: 'none', opacity: 1 }, { transform: 'scaleX(0)', opacity: 1, offset: .2 }, { transform: 'scaleX(0)', opacity: 0, offset: .7 }, { transform: 'none', opacity: 1 }], at, 1200, '::after');
-      go($('bar' + rest), [{ transform: 'scaleX(0)', opacity: 1 }, { transform: 'none', opacity: 1, offset: .4 }, { transform: 'none', opacity: 1, offset: .6 }, { transform: 'scaleX(0)', opacity: 1 }], at + 150, 800, '::after');
+      if (still.matches) return; const at = 260, go = (e, kf, delay, duration, pseudoElement) => { try { e.animate(kf, { delay, duration, fill: 'backwards', easing: 'cubic-bezier(.3,.7,.3,1)', pseudoElement }); } catch { } };
+      go($('bar' + mover), [{ transform: 'none', opacity: 1 }, { transform: 'scaleX(0)', opacity: 1, offset: .2 }, { transform: 'scaleX(0)', opacity: 0, offset: .7 }, { transform: 'none', opacity: 1 }], at, 880, '::after');
+      go($('bar' + rest), [{ transform: 'scaleX(0)', opacity: 1 }, { transform: 'none', opacity: 1, offset: .4 }, { transform: 'none', opacity: 1, offset: .6 }, { transform: 'scaleX(0)', opacity: 1 }], at + 100, 620, '::after');
       go($('bar' + rest).querySelector('.chip'), [{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'none' }], at + 400, 320, '::before'); for (const e of $('bar' + rest).querySelectorAll('.cd')) go(e, [{ transform: 'none' }, { transform: 'scale(0)' }], at + 300, 220);
-      const word = (key, delay) => go($('state' + key), [{ opacity: 0, transform: 'translateX(-6px)' }, { opacity: 1, transform: 'none' }], delay, 320); word(rest, at + 400); word(mover, at + 950);
+      const word = (key, delay) => go($('state' + key), [{ opacity: 0, transform: 'translateX(-6px)' }, { opacity: 1, transform: 'none' }], delay, 320); word(rest, at + 260); word(mover, at + 620);
     }
     function bars() {
       const { g, n } = cur(), s = now(), rest = passedAt(g.line, n) ? 1 - s.turn : -1, home = homeOf(g), w = closing() ? null : s.over, playing = !view && live && s.over === null;

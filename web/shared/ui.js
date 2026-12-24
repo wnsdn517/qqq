@@ -198,7 +198,7 @@
       mx = e.clientX/innerWidth*2 - 1; my = e.clientY/innerHeight*2 - 1; const q = at(), h = H.held; if (!q.on) return;
       if (h && h.id === e.pointerId) {
         const dx = e.clientX - h.x, dy = e.clientY - h.y, k = 2.5/Math.min(innerWidth, 620), t = now(); h.way += Math.hypot(dx, dy); h.x = e.clientX; h.y = e.clientY; if (h.way < 7) return;
-        if (!moved) { moved = true; document.body.classList.add('scene-held'); } H.yaw += dx*k*h.dir; H.v = H.v*.6 + dx*k*h.dir/Math.max(6, t - h.t)*.4; if (q.up) H.yaw = Math.max(-.7, Math.min(.7, H.yaw)); h.t = freed = t; H.lean = Math.max((q.up ? -.5 : .30) - q.tilt, Math.min((q.up ? .3 : 1.24) - q.tilt, H.lean - dy*k*.55)); to = 0; wake(); return;
+        if (!moved) { moved = true; document.body.classList.add('scene-held'); } H.yaw += dx*k*h.dir; H.v = H.v*.6 + dx*k*h.dir/Math.max(6, t - h.t)*.4; h.t = freed = t; H.lean = Math.max((q.up ? -.5 : .30) - q.tilt, Math.min((q.up ? -.05 : 1.24) - q.tilt, H.lean - dy*k*.55)); to = 0; wake(); return;
       }
       if (!q.eye || (!board.contains(e.target) && e.target !== free) || (e.pointerType !== 'mouse' && !down)) { to = 0; return; } light(e, down ? 1 : q.name !== 'play' || q.mine ? .55 : .3);
     }, { passive: true });
@@ -222,7 +222,7 @@
           H.a += (q - H.a)*(1 - Math.exp(-dt/(q > H.a ? 70 : 230))); if (!q && H.a < .006) H.a = to = 0; busy = true;
         }
         if (name === 'play') return busy; if (H.held) return true;      // turned by hand it runs on a little; the lobby finds back by itself
-        if (Math.abs(H.v) > 2e-5) { H.yaw += H.v*dt; if (at().up) H.yaw = Math.max(-.7, Math.min(.7, H.yaw)); H.v *= Math.exp(-dt/620); busy = true; } else H.v = 0;
+        if (Math.abs(H.v) > 2e-5) { H.yaw += H.v*dt; H.v *= Math.exp(-dt/620); busy = true; } else H.v = 0;
         if (name === 'lobby' && t - freed > 3200 && (H.yaw || H.lean)) { H.yaw -= Math.round(H.yaw/(2*Math.PI))*2*Math.PI; const b = Math.exp(-dt/1500); H.yaw *= b; H.lean *= b; if (Math.abs(H.yaw) + Math.abs(H.lean) < .002) H.yaw = H.lean = 0; busy = true; }
         if (name === 'end' && rest && !still.matches && H.drift < .19) { H.drift += (.2 - H.drift)*(1 - Math.exp(-dt/5200)); busy = true; }      // slower and slower
         return busy;
