@@ -271,13 +271,15 @@ function abaloneFast() {
     look(s, o) {
       if (!X) return null; const sets = b => { const w = [0, 0, 0, 0]; b.forEach((v, i) => { if (v) w[(v - 1)*2 + (i >> 5)] |= 1 << (i & 31); }); return w; };
       for (const p of s.before || []) X.before(...sets(p.b), p.t - 1, s.out[1], s.out[2]);
-      const move = X.search(...sets(s.b), s.t - 1, s.out[1], s.out[2], s.plies, o.time, o.depth || 0, o.noise || 0, s.plies < 6 ? o.variety || 0 : 0, o.keep ? 1 : 0, o.dislike || 0), score = X.res_score(); return { move, score, depth: X.res_depth(), exact: Math.abs(score) > 2 ** 25 };
+      const move = X.search(...sets(s.b), s.t - 1, s.out[1], s.out[2], s.plies, o.time, o.depth || 0, o.noise || 0, s.plies < 6 ? o.variety || 0 : 0, o.keep ? 1 : 0, o.dislike || 0, 0, o.apart || 0), score = X.res_score(); return { move, score, depth: X.res_depth(), exact: Math.abs(score) > 2 ** 25 };
     },
   };
 }
 // the levels for the JavaScript search
 const LEVELS = { easy: { time: 300, maxDepth: 2, noise: 60 }, normal: { time: 700, maxDepth: 64 }, hard: { time: 2500, maxDepth: 64, lmr: true, ponder: true } };
-const FAST = { easy: { time: 300, depth: 2, noise: 800 }, normal: { time: 700, depth: 3, noise: 200 }, hard: { time: 8000, variety: 50, dislike: 150 } };      // the same for the WebAssembly engine
+const FAST = { easy: { time: 300, depth: 2, noise: 1000 }, normal: { time: 700, depth: 3, noise: 240 }, hard: { time: 8000, variety: 50, dislike: 150 } };      // the same for the WebAssembly engine
+// from the classic start two closed ranks only end drawn: the strong level likes to see the other side's marbles apart
+const tuned = (s, level) => level === 'hard' && s.rule === 'classic' ? { ...FAST.hard, apart: 12 } : FAST[level];
 
 // ---------- app ----------
 const ai = AIKit.host(abaloneEngine), eye = AIKit.host(abaloneEngine), wasm = AIKit.wasm('abalone-ai', 'ABALONE_AI_WASM'), fast = Stage.worker(abaloneFast, wasm), sight = Stage.worker(abaloneFast, wasm), { at, way, PITCH } = AbaloneScene;
@@ -320,10 +322,10 @@ Stage.mount({
   tally(s, seat) { const n = s.out[seat + 1]; return { n, of: WIN_OUT, title: `밀어낸 구슬 ${n}개`, state: n === WIN_OUT - 1 ? '하나만 더 밀면 끝나요' : '' }; }, score: (s, home) => s.out[home + 1] + ' : ' + s.out[2 - home],
 
   async ask(s, level) {
-    const o = FAST[level], r = o && await wasm && fast.wasm ? await fast.ask(o.time*2 + 4000, 'look', plain(s), o) : null; if (r && r.move >= 0) return unpack(r.move);
+    const o = tuned(s, level), r = o && await wasm && fast.wasm ? await fast.ask(o.time*2 + 4000, 'look', plain(s), o) : null; if (r && r.move >= 0) return unpack(r.move);
     const c = await ai.ask('choose', plain(s), LEVELS[level]); return c == null || c < 0 ? null : unpack(c);
   },
-  ponder(s, level) { if (!LEVELS[level].ponder) return; if (fast.wasm) fast.ponder(600000, 40, 'look', plain(s), { time: 500, keep: true }); else ai.ponder('choose', plain(s), LEVELS[level], 120000); }, stop() { ai.stopPonder(); fast.stop(); },
+  ponder(s, level) { if (!LEVELS[level].ponder) return; if (fast.wasm) fast.ponder(600000, 40, 'look', plain(s), { ...tuned(s, level), time: 500, variety: 0, keep: true }); else ai.ponder('choose', plain(s), LEVELS[level], 120000); }, stop() { ai.stopPonder(); fast.stop(); },
   async judge(s, k) {
     if (await wasm && sight.wasm) { const r = await sight.ask(4000, 'look', plain(s), { time: k > 1 ? 220 : 80 }); if (r && r.move >= 0) return { x: (s.turn ? -1 : 1)*(r.exact ? Math.sign(r.score)*6 : r.score/1024*CALM), best: unpack(r.move), sure: r.exact }; }
     const r = await eye.ask('look', plain(s), { time: k > 1 ? 220 : 80, maxDepth: 64 }); if (!r || r.move == null || r.move < 0) return null; const sure = Math.abs(r.score) > 9e6; return { x: (s.turn ? -1 : 1)*(sure ? Math.sign(r.score)*6 : r.score/scale(s.plies)), best: unpack(r.move), sure }; },
