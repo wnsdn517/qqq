@@ -12,6 +12,7 @@
        keys [{id, label(position), on(position), run(), show(position)?}]: more buttons beside 무르기; vague: the judge is too rough
        to call a move a mistake, so there is no review; long: a move takes a wide line in the record; was {old: new}: levels that once had another name; solved: a sure judgement is the truth and may say `left`, the moves until the end
        (minus: seat 1 wins), so only a move that changes the result is a mistake; above: another art of the same game, seen from straight above (위에서 보기 in the settings).
+       tally(position, seat) -> {n, title}: the number beside a name; state, tell: a line under it, tell in full ink for what this side must not miss
        Stage.field(name, options, get, set) adds a choice to the lobby */
 (() => {
   'use strict';
@@ -393,8 +394,9 @@
         const cls = `seat-bar ${c === home ? 'you' : 'opp'}${act ? ' active' : ''}${w === c ? ' won' : ''}${w === 1 - c ? ' lost' : ''}${playing && g.mode === 'online' && !mine && !onlineOn() ? ' away' : ''}${busy ? ' thinking' : ''}${w === null && c === rest ? ' rest' : ''}`; if (bar.className !== cls) bar.className = cls;
         setLine($('name' + key), nameOf(g, c)); const sub = $('sub' + key); sub.hidden = g.mode !== 'ai' || mine; if (!sub.hidden) setLine(sub, LV[g.level] || '');
         const ai = $('ai' + key); ai.hidden = g.mode !== 'local' || !playing || setup(); ai.onclick = () => takeOver(c);
-        const q = G.tally(s, c), cnt = $('cnt' + key), sig = q.n + '/' + (q.of || 0); const st = $('state' + key), again = rest === 1 - c && playing && mine;
-        setLine(st, w !== null ? '' : c === rest ? '패스 · 둘 곳이 없어요' : again ? '한 번 더 두세요' : q.state || ''); st.classList.toggle('told', w === null && (c === rest || again));      // a pass is told where the turn is told, and stays until the next move
+        const q = G.tally(s, c), cnt = $('cnt' + key), sig = q.n + '/' + (q.of || 0); const st = $('state' + key), again = rest === 1 - c && playing && mine, tell = w === null && c !== rest && !again && q.tell || '';
+        setLine(st, w !== null ? '' : c === rest ? '패스 · 둘 곳이 없어요' : again ? '한 번 더 두세요' : tell || q.state || ''); st.classList.toggle('told', w === null && (c === rest || again || !!tell));      // a pass is told where the turn is told, and stays until the next move
+        if ((st.dataset.tell || '') !== tell) { st.dataset.tell = tell; if (tell && playing && !still.matches) st.animate([{ opacity: 0, transform: 'translateX(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.3,.7,.3,1)' }); }
         if (cnt.dataset.n !== sig) {
           const was = +(cnt.dataset.n || '').split('/')[0]; cnt.dataset.n = sig; cnt.innerHTML = (q.of ? '<span class="pips">' + Array.from({ length: q.of }, (_, i) => i < q.n ? '<i class="on"></i>' : i === q.n && was === q.n + 1 ? '<i class="spent"></i>' : '<i></i>').join('') + '</span>' : '') + `<b>${q.text ?? q.n}</b>`;
           if (was !== q.n && !still.matches && !setup()) cnt.lastChild.animate([{ transform: `translateY(${q.n > was ? 6 : -6}px)`, opacity: .2 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.16,1,.3,1)' });
@@ -509,7 +511,7 @@
       const p = { ...G.scene(s, n ? L.at[n - 1] : null, n ? L.codes[n - 1] : null, ui), flip: flipped(), win: s.over === null ? null : s.over === 2 ? -1 : side(g, s.over), turn: side(g, s.turn), fast, made: n };
       StageScene.sync(p); letters(); sayMoves(s, ui.played, ui.better); wrap.classList.toggle('over', s.over !== null); if (StageScene.on) { if (layer.firstChild) layer.textContent = ''; } else flat(p);
       for (const q of G.keys || []) { const b = $(q.id); if (b) { setLine(b, q.label(s)); b.hidden = !!q.show && !q.show(s); b.disabled = !(myTurn() && q.on(s)); } }
-      const half = myTurn() && !!hand.half?.(); $('undoBtn').disabled = !half && (mode === 'online' || !game.line.codes.length || !!view?.g.rec); if (myTurn()) setLine($(s.turn === homeOf(g) ? 'stateBot' : 'stateTop'), passedAt(game.line, game.line.codes.length) ? '한 번 더 두세요' : hand.hint?.(n) || G.tally(s, s.turn).state || '');
+      const half = myTurn() && !!hand.half?.(); $('undoBtn').disabled = !half && (mode === 'online' || !game.line.codes.length || !!view?.g.rec); if (myTurn()) { const q = G.tally(s, s.turn); setLine($(s.turn === homeOf(g) ? 'stateBot' : 'stateTop'), passedAt(game.line, game.line.codes.length) ? '한 번 더 두세요' : hand.hint?.(n) || q.tell || q.state || ''); }
     }
     // a finished game tilts back once its last move has come to rest; a tap lays it flat to study
     function sceneView() {
