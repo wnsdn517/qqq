@@ -38,6 +38,7 @@ uniform vec4 uMk[2], uHi[6], uGh[3], uGhC[3];    // outlines of the last walls; 
 uniform vec3 uMkC[2], uHiC[6];
 uniform vec4 uWave[4];                           // rings of light running out from landings: x y radius strength
 uniform vec4 uTouch; uniform vec3 uTouchC;       // the light under the finger: x y radius strength
+uniform float uCut;                              // 1: what is not the board gets one colour (cut)
 uniform float uHush, uOn;                        // how far the lamp is down; the picture coming out of the dark
 uniform highp usampler2D uTiles, uNear;          // the walls a square of the screen can show | a square of the table: whose shadow reaches it, which stand between it and the one orb, the other
 out vec4 o;
@@ -246,6 +247,7 @@ void main(){
   col = 1. - exp(-mix(cSky, col, uOn)*1.25);
   col = pow(col, vec3(1./2.2));
   col += (hash(gl_FragCoord.xy + uJit*17.) - .5)/200.;
+  if (uCut > .5 && orb < 0 && (mat == 0 || mat == 6)) { o = vec4(1, 0, 1, 1); return; }
   o = vec4(col, 1.);
 }`;
 
@@ -528,6 +530,11 @@ void main(){
   // the numbers the picture is made of: the same ones again need no new picture
   let seen = []; const V = (f, at, v) => { if (typeof v === 'number') seen.push(v); else for (const x of v) seen.push(x); gl[f](at, v); };
   const WAKE = 1900;
+  // the board alone, out of its room and seen from the side, as in stage-scene.js
+  function cut(use) {
+    if (!on || !live || !cam) return false; const old = cam; cam = { ...cam, tilt: .62, S: cam.S*.88 }; was = ''; gl.uniform1f(U.uCut, 1);
+    try { draw(fit(), true); use(cv); } finally { cam = old; was = ''; gl.uniform1f(U.uCut, 0); wake(); } return true;
+  }
   function draw(s, busy) {
     const sway = name === 'lobby' && !still.matches ? Math.sin((last - lobbySince)/9000)*.22*Math.min(1, Math.max(0, (last - camT - camDur*.4)/3000 || 1)) : name === 'end' ? hand.drift : 0, roll = cam.roll + sway + hand.yaw, lit3 = UI.dawn((last - woke)/WAKE, !!colors.dark);
     const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + hand.sx*.13*face, lt = cam.tilt + hand.lean - hand.sy*.07*face;   // full in the lobby, gone by the time the camera is overhead
@@ -563,7 +570,7 @@ void main(){
   }
 
   window.QScene = {
-    mount, sync, view, enable, repaint, show,
+    cut, mount, sync, view, enable, repaint, show,
     refit() { if (!on) return; const to = shot(name); if (!camTo || Math.abs(to.x - camTo.x) + Math.abs(to.y - camTo.y) + Math.abs(to.S - camTo.S)*300 < .6) return; if (now() - camT <= camDur) camTo = to; else if (name === 'lobby') { camWay = ease; camDur = still.matches ? 1 : 420; place(false); } else place(true); wake(); },
     // the picture around a screen point, w x h css pixels of it, into a 2d canvas (the touch magnifier)
     peek(to, x, y, w, h) { if (!on) return; const s = cv.width/innerWidth, c = to.getContext('2d'); c.fillStyle = '#0d0f12'; c.fillRect(0, 0, to.width, to.height); c.drawImage(cv, (x - w/2)*s, (y - h/2)*s, w*s, h*s, 0, 0, to.width, to.height); },

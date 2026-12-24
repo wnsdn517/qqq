@@ -252,11 +252,15 @@
   function float(id, open = true) {
     try {
       const old = JSON.parse(localStorage.getItem('qqq-float') || 'null'); if (!open) { if (old?.id === id) localStorage.removeItem('qqq-float'); return; }
-      let img = ''; const cv = document.getElementById('scene'), w = document.querySelector('.board-wrap');
-      if (cv && w && document.body.classList.contains('scene')) {
-        const r = w.getBoundingClientRect(), k = cv.width/innerWidth, m = r.width*.03, c = document.createElement('canvas'), x = c.getContext('2d'); c.width = c.height = 320;
-        x.drawImage(cv, (r.left - m)*k, (r.top - m)*k, (r.width + 2*m)*k, (r.height + 2*m)*k, 0, 0, 320, 320); img = c.toDataURL('image/jpeg', .85);
-      }
+      let img = ''; const w = document.querySelector('.board-wrap');
+      if (w && document.body.classList.contains('scene')) (window.StageScene || window.QScene)?.cut(cv => {
+        const r = w.getBoundingClientRect(), k = cv.width/innerWidth, m = r.width*.1, x0 = Math.max(0, Math.round((r.left - m)*k)), y0 = Math.max(0, Math.round((r.top - m)*k)), W = Math.min(cv.width, Math.round((r.right + m)*k)) - x0, H = Math.min(cv.height, Math.round((r.bottom + m)*k)) - y0;
+        const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }); c.width = W; c.height = H; x.drawImage(cv, x0, y0, W, H, 0, 0, W, H);
+        const px = x.getImageData(0, 0, W, H), d = px.data; let a = W, b = H, e = 0, f = 0;
+        for (let i = 0, q = 0; q < H; q++) for (let p = 0; p < W; p++, i += 4) if (d[i] > 250 && d[i + 1] < 5 && d[i + 2] > 250) d[i] = d[i + 1] = d[i + 2] = d[i + 3] = 0; else { if (p < a) a = p; if (p > e) e = p; if (q < b) b = q; if (q > f) f = q; }
+        if (e <= a || f <= b) return; x.putImageData(px, 0, 0); const o = document.createElement('canvas'), y = o.getContext('2d'), z = 400/Math.max(e - a + 1, f - b + 1); o.width = Math.round((e - a + 1)*z); o.height = Math.round((f - b + 1)*z);
+        y.imageSmoothingQuality = 'high'; y.drawImage(c, a, b, e - a + 1, f - b + 1, 0, 0, o.width, o.height); img = o.toDataURL('image/webp', .88);
+      });
       localStorage.setItem('qqq-float', JSON.stringify({ id, img }));
     } catch { }
   }

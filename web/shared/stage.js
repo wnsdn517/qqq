@@ -13,6 +13,7 @@
        keys [{id, label(position), on(position), run(), show(position)?}]: more buttons beside 무르기; vague: the judge is too rough
        to call a move a mistake, so there is no review; long: a move takes a wide line in the record; was {old: new}: levels that once had another name; solved: a sure judgement is the truth and may say `left`, the moves until the end
        (minus: seat 1 wins), so only a move that changes the result is a mistake; above: another art of the same game, seen from straight above (위에서 보기 in the settings).
+       took(position, seat) -> {is, html}: the pieces this side has taken, beside its name (each child with data-is)
        tally(position, seat) -> {n, title}: the number beside a name; state, tell: a line under it, tell in full ink for what this side must not miss
        Stage.field(name, options, get, set) adds a choice to the lobby */
 (() => {
@@ -25,7 +26,7 @@
 
   function page({ title, label, logo }) {
     const seat = (id, cls) => `<div class="seat-bar ${cls}" id="bar${id}"><span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
-      <div class="who"><span class="name"><span id="name${id}"></span><span class="sub" id="sub${id}" hidden></span></span><span class="state" id="state${id}" aria-live="polite"></span></div>
+      <div class="who"><span class="name"><span id="name${id}"></span><span class="sub" id="sub${id}" hidden></span></span><span class="state" id="state${id}" aria-live="polite"></span></div><div class="took" id="took${id}"></div>
       <button type="button" class="seat-ai" id="ai${id}" hidden title="이쪽을 AI에게 맡기기">AI에게</button><div class="count walls" id="cnt${id}"></div></div>`;
     const key = (k, name, tip, d) => `<button type="button" data-k="${k}"${k === 'play' ? ' class="play"' : ''} aria-label="${name}"${tip ? ` title="${tip}"` : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg></button>`;
     document.currentScript.insertAdjacentHTML('beforebegin', `<div id="lobbyFree" aria-hidden="true"></div>
@@ -414,6 +415,7 @@
         const cls = `seat-bar ${c === home ? 'you' : 'opp'}${act ? ' active' : ''}${w === c ? ' won' : ''}${w === 1 - c ? ' lost' : ''}${playing && g.mode === 'online' && !mine && !onlineOn() ? ' away' : ''}${busy ? ' thinking' : ''}${w === null && c === rest ? ' rest' : ''}`; if (bar.className !== cls) bar.className = cls;
         setLine($('name' + key), nameOf(g, c)); const sub = $('sub' + key); sub.hidden = g.mode !== 'ai' || mine; if (!sub.hidden) setLine(sub, LV[g.level] || '');
         const ai = $('ai' + key); ai.hidden = g.mode !== 'local' || !playing || setup(); ai.onclick = () => takeOver(c);
+        if (G.took) { const t = $('took' + key), now = G.took(s, c), old = t.dataset.is || ''; if (now.is !== old) { t.dataset.is = now.is; t.innerHTML = now.html; t.setAttribute('aria-label', now.is); if (n && playing && !still.matches) for (const e of t.children) if (!old.split(' ').includes(e.dataset.is)) e.animate([{ transform: 'scale(1.9)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'cubic-bezier(.2,.9,.3,1)' }); } }      // what this side has taken
         const q = G.tally(s, c), cnt = $('cnt' + key), sig = q.n + '/' + (q.of || 0); const st = $('state' + key), again = rest === 1 - c && playing && mine, tell = w === null && c !== rest && !again && q.tell || '';
         setLine(st, w !== null ? '' : c === rest ? '패스 · 둘 곳이 없어요' : again ? '한 번 더 두세요' : tell || q.state || ''); st.classList.toggle('told', w === null && (c === rest || again || !!tell));      // a pass is told where the turn is told, and stays until the next move
         if ((st.dataset.tell || '') !== tell) { st.dataset.tell = tell; if (tell && playing && !still.matches) st.animate([{ opacity: 0, transform: 'translateX(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.3,.7,.3,1)' }); }
