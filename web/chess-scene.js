@@ -306,7 +306,7 @@ vec3 body(int i, vec3 q, float ao, mat3 M, vec3 P, vec3 N, vec3 ro, vec3 rd){
         const o = m.out, v = (t - o.t0)/(o.kind === 'sink' ? 260 : 520); busy = true;
         if (v >= 1 || S.still) { m.out = null; m.s = 0; m.z = m.tip = 0; continue; }
         if (v > 0) {
-          if (o.kind === 'sink') m.z = Math.min(m.z, 0) - 0, m.z = -deep*v*v;
+          if (o.kind === 'sink') m.z = -deep*v*v;
           else {      // struck: pushed off, tipping over the far edge of his foot, and down into the stone
             if (!o.said) { o.said = true; if (o.hard) S.onland?.('hit', 0); } const p = 1 - (1 - v)*(1 - v); m.way = o.way; m.edge = FOOT[m.k]; m.tip = 1.36*Math.pow(v, 1.35); m.x = o.x + Math.cos(o.way)*17*p; m.y = o.y + Math.sin(o.way)*17*p; m.z = -(2*FOOT[m.k] + 8)*Math.pow(cl((v - .30)/.70), 1.6); m.glow = 1 - .8*v;
             if (v > .5 && !o.down) { o.down = true; S.onland?.('tray', 0); }

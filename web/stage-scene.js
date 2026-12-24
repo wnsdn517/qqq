@@ -174,7 +174,7 @@ void main(){
   let pointer = { x: 0, y: 0, sx: 0, sy: 0 }, waves = [], data = null, top = 12;
   let T = 1000, rate = 1, slowTill = 0, hush = 0, hushTo = 0;      // the table's clock; the lamp
   let pace1 = 1;
-  let raf = 0, soft = null, sample = 0, look = '', shade = 0, keyWas = '', was = null, ringWas = [], tiles = null, tilesTex = null, waiting = 0, last = 0, scale = 1, slow = 0, seenFrames = 0, skip = false, drawing = false, sharp = false, quick = 0, backs = 0;      // sharp: nothing moves, so even a slow device draws every pixel
+  let raf = 0, soft = null, sample = 0, look = '', shade = 0, keyWas = '', was = null, ringWas = [], tiles = null, tilesTex = null, waiting = 0, last = 0, scale = 1, slow = 0, seenFrames = 0, skip = false, drawing = false, sharp = false, quick = 0, backs = 0, stuck = 0;      // sharp: nothing moves, so even a slow device draws every pixel
 
   const now = () => performance.now();
   const ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3)/2;
@@ -350,9 +350,9 @@ void main(){
     if (!busy && scale < 1) sharp = true;
     if (busy) {
       sharp = false;
-      // a device that cannot keep up gets fewer pixels, and in the end the plain board
-      if (++seenFrames > 6 && dt > (lazy ? 62 : 42)) { quick = 0; if (++slow > 7) { slow = 0; if (scale > .5) scale *= .78; else if (dt > 90) { stop(); onLost?.(); return; } } } else {
-        if (slow) slow -= .25;
+      // a device that cannot keep up gets fewer pixels, and in the end the plain board; not at once, for it may only be busy for a while
+      if (++seenFrames > 6 && dt > (lazy ? 62 : 42)) { quick = 0; if (++slow > 7) { slow = 0; if (scale > .5) scale *= .78; else if (dt > 90 && ++stuck > 3) { stop(); onLost?.(); return; } } } else {
+        if (slow) slow -= .25; else stuck = 0;
         if (scale < 1 && backs < 2 && dt < 22 && ++quick > 100) { quick = 0; backs++; scale = Math.min(1, scale/.78); }      // it was only busy with something else
       }
     }
