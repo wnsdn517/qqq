@@ -244,7 +244,7 @@
     function save() {
       const g = game, w = tip(g).over; if (g.practice || g.saved) return; g.saved = true;
       const result = w === 2 ? 'draw' : g.mode === 'local' ? (w === 0 ? 'p1' : 'p2') : w === g.mySeat ? 'win' : 'loss';
-      const r = Records.save({ game: G.id, mode: g.mode, level: g.mode === 'ai' ? g.level : null, you: g.mode === 'local' ? null : G.colors[g.mySeat], ...(g.mode === 'local' && g.blue ? { blue: 1 } : {}), result, reason: G.why ? tip(g).reason : w === 2 ? 'draw' : G.reason, ...G.keep?.(tip(g)),
+      const r = Records.save({ game: G.id, mode: g.mode, level: g.mode === 'ai' ? g.level : null, you: g.mode === 'local' ? null : G.colors[g.mySeat], ...(g.mode === 'local' && g.blue ? { blue: 1 } : {}), result, reason: tip(g).reason === 'resign' ? 'resign' : G.why ? tip(g).reason : w === 2 ? 'draw' : G.reason, ...G.keep?.(tip(g)),
         moveCount: g.line.codes.length, moves: g.line.codes.slice(), durationSec: Math.round((Date.now() - g.t0)/1000), times: g.times.map(x => x == null ? null : Math.round(x/100)) });      // times in tenths of a second
       if (r) { g.prize = g.again ? null : Records.prize(r); if (g.mode === 'ai') window.Stats?.record(G.id, g.level, result); renderRecords(); }
     }
@@ -256,7 +256,8 @@
     }
     function resume() {
       let r = null; try { r = JSON.parse(store.get('open', 'null')); } catch { } if (!r || !Array.isArray(r.moves) || !r.moves.length) return false;
-      let g = null; try { g = openRec(r); const b = r.begun; if (b && !G.keep) g.line = lineOf(r.moves, b.free === undefined ? b.turn || undefined : { first: b.turn, free: b.free }); } catch { }      // who began and by which rule: a record leaves that to be worked out, a game in the middle cannot if (!g || g.line.codes.length !== r.moves.length || over(g) || g.mode === 'ai' && !G.foes[g.level]) return false;
+      let g = null; try { g = openRec(r); const b = r.begun; if (b && !G.keep) g.line = lineOf(r.moves, b.free === undefined ? b.turn || undefined : { first: b.turn, free: b.free }); } catch { }      // who began and by which rule: a record leaves that to be worked out, a game in the middle cannot
+      if (!g || g.line.codes.length !== r.moves.length || over(g) || g.mode === 'ai' && !G.foes[g.level]) return false;
       const go = () => { if (!setup() || live || mode === 'online') return; mode = g.mode; if (mode === 'ai') level = g.level; Setup.leave(); begin({ ...g, rec: null, level, t0: Date.now() - (r.sec || 0)*1000, practice: !!r.practice, again: !!r.again }); controls(); refresh(); say('두던 판을 이어서 해요'); think(); };
       waits = true; if (g.mode === 'ai' && G.gate?.(g.level)) { mode = 'ai'; level = g.level; controls(); gate().then(ok => { if (ok) go(); }); } else go();
       return true;
@@ -282,6 +283,10 @@
       let n = L.codes.length - 1; if (g.mode === 'ai') { while (n > 0 && L.at[n].turn !== g.mySeat) n--; }
       L.codes.length = n; L.at.length = n + 1; g.times.length = Math.min(g.times.length, n); if (over() === false) { if (g.saved) g.again = true; g.saved = false; } hand.clear(); turnAt = Date.now(); sound('back'); refresh(); think();
     }
+    // 기권: the player, or the side to move of two at one board, gives the game up. The last position then says who won
+    const running = () => live && !setup() && mode !== 'online' && !view?.g.rec && game.line.codes.length > 0 && !over(), loser = () => game.mode === 'ai' ? game.mySeat : tip(game).turn;
+    const giveUp = (L, w) => { L.at[L.at.length - 1] = { ...L.at[L.at.length - 1], over: w, reason: 'resign' }; };
+    function resign() { if (!running()) return; view = tour = null; stopReplay(); halt(); hand.clear(); toast = notice = ''; giveUp(game.line, 1 - loser()); save(); refresh(); }
     // the AI takes over one side of a game two were playing
     function takeOver(seat) { if (game.mode !== 'local' || over() || view) return; mode = 'ai'; Object.assign(game, { mode, level, mySeat: 1 - seat, practice: true }); controls(); rotate(); refresh(); think(); }
 
@@ -290,6 +295,7 @@
     // a saved game with its own seats. In older records of two players the other side may have begun, and nothing says so
     function openRec(r) {
       const codes = G.codes ? G.codes(r) : r.moves || []; let L = lineOf(codes, G.from?.(r)); if (!G.from && L.codes.length < codes.length && r.mode === 'local') { const M = lineOf(codes, 1); if (M.codes.length > L.codes.length) L = M; }
+      if (r.reason === 'resign' && codes.length && L.codes.length === codes.length && tip({ line: L }).over === null) { const me = Math.max(0, G.colors.indexOf(r.you)); giveUp(L, r.result === 'p1' ? 0 : r.result === 'p2' ? 1 : r.result === 'win' ? me : 1 - me); }
       return { mode: r.mode === 'ai' || r.mode === 'online' ? r.mode : 'local', level: G.was?.[r.level] || r.level, mySeat: r.you == null ? 0 : Math.max(0, G.colors.indexOf(r.you)), blue: r.blue ? 1 : 0, line: L, times: (r.times || []).map(x => x == null ? null : x*100), rec: r };
     }
     // positions following each other faster than a piece can travel (the slider, the curve, a key held down): the pieces run after them
@@ -427,7 +433,7 @@
       }
       const pk = playing && !setup() && rest >= 0 ? g.t0 + '/' + n : ''; if (pk !== passKey) { passKey = pk; if (pk) passRun(rest === home ? 'Bot' : 'Top', rest === home ? 'Top' : 'Bot'); }
     }
-    const result = (g, s) => { const w = s.over; return [w === 2 ? '무승부' : g.mode === 'local' ? `${names[side(g, w)]} 승리` : w === g.mySeat ? '이겼어요!' : g.mode === 'ai' ? 'AI 승리' : '패배', G.why?.(s), G.score?.(s, homeOf(g)), `${g.line.codes.length}수`, g.practice && '이어 둔 판은 저장하지 않아요'].filter(Boolean).join(' · '); };
+    const result = (g, s) => { const w = s.over; return [w === 2 ? '무승부' : g.mode === 'local' ? `${names[side(g, w)]} 승리` : w === g.mySeat ? '이겼어요!' : g.mode === 'ai' ? 'AI 승리' : '패배', ...(s.reason === 'resign' ? ['기권'] : [G.why?.(s), G.score?.(s, homeOf(g))]), `${g.line.codes.length}수`, g.practice && '이어 둔 판은 저장하지 않아요'].filter(Boolean).join(' · '); };
     function status() {
       const box = $('status'), t = $('statusText'), b = $('statusBtns'), btns = [], wait = closing(), end = ended() && !wait, gone = mode === 'online' && onlineOn() && document.body.classList.contains('ol-over') && !end && !wait && !view; let text = '';
       document.body.classList.toggle('closing', wait); document.body.classList.toggle('recording', !!view?.g.rec); document.body.classList.toggle('viewing', !!view); viewer();
@@ -541,7 +547,9 @@
       const end = ended(); if (!end) { endAt = 0; laid = false; } else if (!endAt) { endAt = performance.now() + G.settle; setTimeout(sceneView, G.settle + 50); }
       const to = setup() ? 'lobby' : end && !laid && performance.now() >= endAt ? 'end' : 'play'; if (StageScene.at !== to) StageScene.view(to); else StageScene.refit();
     }
-    function refresh() { bars(); status(); board(); sceneView(); moves(); queueEval(); }
+    // while a game runs, the button for a new one is the one to give up with, as online (online.js sets it there)
+    function endButton() { const b = $('newBtn'), on = running(); if (b.classList.contains('ol-resign')) return; setLine(b, on ? '기권' : '새 게임'); b.classList.toggle('give', on); }
+    function refresh() { endButton(); bars(); status(); board(); sceneView(); moves(); queueEval(); }
     const point = e => { const r = svg.getBoundingClientRect(), k = 524/r.width, f = flipped() ? -1 : 1; return { x: (e.clientX - r.left - r.width/2)*k*f, y: (e.clientY - r.top - r.height/2)*k*f, touch: e.pointerType !== 'mouse', ...(StageScene.on && G.art.pick ? G.art.pick(...StageScene.ray(e.clientX, e.clientY)) : {}) }; };
     svg.addEventListener('pointerdown', e => { touch = e.pointerType !== 'mouse'; if (e.button || !myTurn()) return; try { svg.setPointerCapture(e.pointerId); } catch { } hand.down(point(e)); board(); });
     svg.addEventListener('pointermove', e => { if (myTurn() && (e.buttons || e.pointerType === 'mouse') && hand.move(point(e), !!e.buttons) !== false) board(); });
@@ -565,7 +573,7 @@
       box.onkeydown = e => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); pickLevel(KEYS[(KEYS.indexOf(level) + d + KEYS.length) % KEYS.length]); };
     }
     function pickLevel(k) { level = k; store.set('level', k); if (!live) game.level = k; controls(); gate(); }
-    const askNew = () => UI.newGame({ foe: mode === 'ai' && `AI ${T(LV[level])}`, lost: game.line.codes.length && !over(), again() { begin(); controls(); refresh(); sound('start'); think(); }, other: toSetup });
+    const askNew = () => UI.newGame({ foe: mode === 'ai' && `AI ${T(LV[level])}`, lost: game.line.codes.length && !over(), quit: running() && { run: resign, small: game.mode === 'local' && `${names[side(game, 1 - loser())]} 승리` }, again() { begin(); controls(); refresh(); sound('start'); think(); }, other: toSetup });
     $('colorSeg').onclick = e => { const v = e.target.dataset?.v; if (v === undefined) return; if (mode === 'local') localBlue = +v; else { aiFirst = v === '1'; store.set('color', G.colors[+v]); } if (!live) game = make(); controls(); };
     $('tabAi').onclick = () => setMode('ai'); $('tabLocal').onclick = () => setMode('local'); $('startBtn').onclick = startNew; $('undoBtn').onclick = undo; $('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
     $('status').addEventListener('click', e => { if (e.target.closest('button') || !$('status').classList.contains('plain')) return; stay = $('statusText').textContent; $('status').classList.add('gone'); });
