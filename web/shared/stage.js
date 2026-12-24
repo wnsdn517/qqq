@@ -30,7 +30,7 @@
     const key = (k, name, tip, d) => `<button type="button" data-k="${k}"${k === 'play' ? ' class="play"' : ''} aria-label="${name}"${tip ? ` title="${tip}"` : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg></button>`;
     document.currentScript.insertAdjacentHTML('beforebegin', `<div id="lobbyFree" aria-hidden="true"></div>
 <div class="app">
-  <header><a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로">${logo}</a><h1>${title}</h1>
+  <header><a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로">${logo}</a><h1>${title}</h1><b class="rule-tag" id="ruleTag" hidden></b>
     <div class="tabs" role="tablist"><button role="tab" id="tabAi" aria-selected="true">AI 대전</button><button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button></div></header>
   <div class="game">${seat('Top', 'opp')}<div class="board-wrap"><svg id="board" viewBox="0 0 524 524" role="img" aria-label="${label}"></svg></div>${seat('Bot', 'you')}
     <div class="status" id="status" role="status"><span id="statusText"></span><button type="button" class="res-log" id="resLog" title="기보" aria-label="기보">${LOG}</button><span id="statusBtns" class="row"></span></div></div>
@@ -517,6 +517,7 @@
       const { g, n } = cur(), s = now(), L = g.line, m = tour && tour.list[tour.k], ui = { ...(myTurn() ? hand.ui() : {}), can: myTurn(), past: !!view, color: seat => side(g, seat), better: m ? rawAt(L.at[m.i])?.best : null, played: m ? L.codes[m.i] : null };
       const p = { ...G.scene(s, n ? L.at[n - 1] : null, n ? L.codes[n - 1] : null, ui), flip: flipped(), win: s.over === null ? null : s.over === 2 ? -1 : side(g, s.over), turn: side(g, s.turn), near: side(g, homeOf(g)), mine: myTurn(), settle: G.settle, fast, made: n };
       StageScene.sync(p); letters(); sayMoves(s, ui.played, ui.better); wrap.classList.toggle('over', s.over !== null && !closing()); if (StageScene.on) { if (layer.firstChild) layer.textContent = ''; } else flat(p);
+      const rule = G.rule?.(s); $('ruleTag').hidden = !rule; if (rule) setLine($('ruleTag'), rule);      // the rule of the game on the board, not the one picked in the lobby
       for (const q of G.keys || []) { const b = $(q.id); if (b) { setLine(b, q.label(s)); b.hidden = !!q.show && !q.show(s); b.disabled = !(myTurn() && q.on(s)); } }
       const half = myTurn() && !!hand.half?.(); $('undoBtn').disabled = !half && (mode === 'online' || !game.line.codes.length || !!view?.g.rec); if (myTurn()) { const q = G.tally(s, s.turn); setLine($(s.turn === homeOf(g) ? 'stateBot' : 'stateTop'), passedAt(game.line, game.line.codes.length) ? '한 번 더 두세요' : hand.hint?.(n) || q.tell || q.state || ''); }
     }
