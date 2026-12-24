@@ -537,6 +537,15 @@ function next(s, k) {
   return q;
 }
 const start = first => ({ b: E.newBoard(), turn: first ? 1 : 0, left: 1, over: null, last: [], laid: 0, line: null, reason: '' });
+// the rows that one more turn can finish: four or more stones of one side among six points in a row, with nothing of the other. Of the ways to finish a row, the closest
+const ready = s => s.ready ||= s.over !== null ? [] : (() => {
+  const all = [];
+  for (const [y, x] of [[0, 1], [1, 0], [1, 1], [1, -1]]) for (let r = 0; r + 5*y < N; r++) for (let c = x < 0 ? 5 : 0; c < N && c + 5*x < N; c++) {
+    const at = [0, 1, 2, 3, 4, 5].map(i => (r + i*y)*N + c + i*x), sum = at.reduce((a, k) => a + s.b[k], 0), own = at.filter(k => s.b[k]); if (Math.abs(sum) !== own.length || own.length < 4) continue;
+    const end = at.filter(k => !s.b[k]), i = k => at.indexOf(k); all.push({ p: Math.sign(sum), at, end, way: y*N + x, own: own.length, gap: end.reduce((a, k) => a + Math.min(...own.map(q => Math.abs(i(q) - i(k)))), 0), new: at.some(k => s.last.includes(k)) });
+  }
+  all.sort((a, b) => b.new - a.new || b.own - a.own || a.gap - b.gap); const out = []; for (const w of all) if (!out.some(q => q.p === w.p && q.way === w.way && q.at.some(k => w.at.includes(k)))) out.push(w); return out.map(w => ({ c: w.p > 0 ? 0 : 1, at: w.at, end: w.end }));
+})();
 // the AI answers with both stones of its turn: the second waits here until it is asked for
 let pair = null; const SCALE = 350, look = [null, { time: 160, depth: 2 }, { time: 520, depth: 3 }];
 
@@ -564,7 +573,7 @@ Stage.mount({
   },
   scene(s, prev, k, ui) {
     const c = [ui.color(0), ui.color(1)], hot = ui.better ?? ui.hot ?? -1;
-    return { size: 19, b: Array.from(s.b, v => v ? c[v > 0 ? 0 : 1] : -1), last: ui.better != null ? [] : s.last, hot, cross: ui.cross, line: s.line };
+    return { size: 19, b: Array.from(s.b, v => v ? c[v > 0 ? 0 : 1] : -1), last: ui.better != null ? [] : s.last, hot, cross: ui.cross, line: s.line, rows: ui.better != null ? [] : ready(s).map(r => ({ ...r, c: c[r.c] })) };
   },
   flat: B.flat, say: B.say, coords: B.coords, picture: (s, home, S) => B.picture(Array.from(s.b, v => v ? (v > 0 ? 0 : 1) ^ home : -1), S),
   art: StonesScene, demo: [180,161,219,144,199,201,181,162,198,126,216,141,122,221,220,241,218,258,239,163,277,237,183,147,255,202,240,145,259,184,238,166,256,235,236], demoFrom: 0,
