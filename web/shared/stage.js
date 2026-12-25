@@ -301,7 +301,7 @@
       let r = null; try { r = JSON.parse(store.get('open', 'null')); } catch { } if (!r || !Array.isArray(r.moves) || !r.moves.length) return false;
       let g = null; try { g = openRec(r); const b = r.begun; if (b && !G.keep) g.line = lineOf(r.moves, b.free === undefined ? b.turn || undefined : { first: b.turn, free: b.free }); } catch { }      // who began and by which rule: a record leaves that to be worked out, a game in the middle cannot
       if (!g || g.line.codes.length !== r.moves.length || over(g) || g.mode === 'ai' && !G.foes[g.level]) return false;
-      const go = () => { if (!setup() || live || mode === 'online') return; mode = g.mode; if (mode === 'ai') level = g.level; Setup.leave(); begin({ ...g, rec: null, level, t0: Date.now() - (r.sec || 0)*1000, practice: !!r.practice, again: !!r.again }); controls(); refresh(); say('두던 판을 이어서 해요'); think(); };
+      const go = () => { if (!setup() || live || mode === 'online') return; mode = g.mode; if (mode === 'ai') level = g.level; Setup.leave(); begin({ ...g, rec: null, level, t0: Date.now() - (r.sec || 0)*1000, practice: !!r.practice, again: !!r.again }); controls(); refresh(); UI.back(G.id); say('두던 판을 이어서 해요'); think(); };
       waits = true; if (g.mode === 'ai' && G.gate?.(g.level)) { mode = 'ai'; level = g.level; controls(); gate().then(ok => { if (ok) go(); }); } else go();
       return true;
     }
@@ -633,7 +633,7 @@
       if (setup() || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return; const N = cur().g.line.codes.length, c = cur().n, n = e.key === 'ArrowLeft' ? c - 1 : e.key === 'ArrowRight' ? c + 1 : e.key === 'Home' ? 0 : N;
       if (tour) { if (e.key.startsWith('Arrow')) { e.preventDefault(); if (e.key === 'ArrowRight' || tour.k) tourGo(tour.k + (e.key === 'ArrowRight' ? 1 : -1)); } return; } if (n < 0 || n > N || n === c) return; e.preventDefault(); stopReplay(); showAt(n);
     });
-    addEventListener('pagehide', park); document.addEventListener('visibilitychange', () => { if (document.hidden) park(); });
+    UI.park = park; addEventListener('pagehide', park); document.addEventListener('visibilitychange', () => { if (document.hidden) park(); });
     addEventListener('hashchange', () => { if (!fromHash() && view?.g.rec) closeReplay(); });
     document.addEventListener('records:open', renderRecords); $('recList').addEventListener('click', e => { if (e.target.closest('a[href*="#replay="]')) fromRecs = recScroll().map(x => x?.scrollTop || 0); });
     { let hid = 0; document.addEventListener('visibilitychange', () => { if (document.hidden) { hid = Date.now(); G.stop(); return; } if (hid && mode !== 'online') turnAt += Date.now() - Math.max(hid, turnAt); hid = 0; queueEval(); if (!aiTurn()) think(); }); }      // a hidden tab stops the clock

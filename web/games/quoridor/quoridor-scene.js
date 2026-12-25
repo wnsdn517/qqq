@@ -321,7 +321,7 @@ void main(){
   function open() {
     try { program(); } catch (e) { return fail(e); }
     document.body.prepend(cv); on = true; document.body.classList.add('scene');
-    repaint(); cam = null; place(true); lobbySince = woke = now(); if (still.matches) woke = -1e9; hand.rest(true); wake();
+    repaint(); cam = null; place(true); lobbySince = woke = now(); if (still.matches || document.querySelector('.board-wrap > .held')) woke = -1e9; hand.rest(true); wake();
     return true;
   }
   function stop() {

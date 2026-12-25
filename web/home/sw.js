@@ -1,7 +1,7 @@
-// Offline support: every page is cached the first time it loads and served
-// from the cache when the network is gone. Online, the network always wins
-// (so new versions show up right away); a slow network falls back after 4 s.
-const CACHE = 'qqq-v283';
+// Every page and file is kept on the device and comes from there, at once and without the network. A new version (CACHE, raised with
+// every change) is fetched in the background as one set and takes over when it is complete: the home page then loads itself again.
+// On localhost the network always wins, so a change shows right away.
+const CACHE = 'qqq-v284';
 // Everything a game needs offline, precached on install. tools/sw-files.test.mjs checks that every
 // file in web/ is listed here (add new pages, scripts and dictionaries).
 const GAMES = 'abalone amazons ataxx backgammon baghchal blackjack blocks bloom bluff boxes breakthrough checkers chess clobber connect6 daifugo davinci dodgem domineering fourrow ginrummy go gomoku halma hearts hex holdem janggi konane letters liar liars loa mancala marble mastermind mirrors morris onecard pentago pente quarto quoridor reversi rings seabattle shards shogi stats-overview swordcards tablut tower shobu traits utictac yacht yinsh yut'.split(' ');
@@ -14,7 +14,8 @@ const dictFiles = l => ['./' + l + '.json', ...DICTS.map(d => './' + d + '.' + l
 const PAGES = ['./', ...GAMES.map(g => './' + g + '/'), './manifest.webmanifest', ...ASSETS.map(a => './' + a), ...dictFiles('en'), './chess.ko.json'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => Promise.all(PAGES.map(u => c.add(u).catch(() => {})))));
+  // a few at a time: on the first visit the game itself comes first
+  const left = [...PAGES]; e.waitUntil(caches.open(CACHE).then(c => Promise.all(Array.from({ length: 8 }, async () => { for (let u; (u = left.shift());) await c.add(new Request(u, { cache: 'no-cache' })).catch(() => {}); }))));
   self.skipWaiting();
 });
 // a page in another language: keep that language's dictionaries too
@@ -35,7 +36,9 @@ self.addEventListener('fetch', e => {
   if (url.origin === location.origin) {
     // no-cache: always ask the server (a cheap 304 when nothing changed), never a stale HTTP-cache copy
     // saved without the query, so ?room= links do not pile up copies of the same page
-    const net = fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(res => save(url.origin + url.pathname, res));
+    const file = url.origin + url.pathname, load = () => fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(res => save(file, res));
+    if (location.hostname !== 'localhost') { e.respondWith(caches.open(CACHE).then(c => c.match(file)).then(m => m || load().catch(err => { if (req.mode === 'navigate') return caches.match('./').then(h => h || Promise.reject(err)); throw err; }))); return; }
+    const net = load();
     const fallback = () => caches.match(req, { ignoreSearch: true }).then(m => m || (req.mode === 'navigate' ? caches.match('./') : undefined));
     e.respondWith(Promise.race([net, new Promise((_, rej) => setTimeout(rej, 4000))])
       .catch(() => fallback().then(m => m || net)));

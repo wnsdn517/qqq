@@ -251,21 +251,48 @@
   const begin = () => { thumbs(); lobby(); sky(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', sky); }; if (document.readyState === 'loading') addEventListener('DOMContentLoaded', begin, { once: true }); else begin();
   // ---------- a game left in the middle floats, small, over the home page (home/index.html) ----------
   // float(id): keeps a picture of its board; float(id, false): this game does not float any more
+  let last = { t: -1e9 };      // the game put aside last, and how its board looked on the screen
   function float(id, open = true) {
     try {
-      const old = JSON.parse(localStorage.getItem('qqq-float') || 'null'); if (!open) { if (old?.id === id) localStorage.removeItem('qqq-float'); return; }
+      const old = JSON.parse(localStorage.getItem('qqq-float') || 'null'); if (!open) { last = { t: -1e9 }; if (old?.id === id) { localStorage.removeItem('qqq-float'); localStorage.removeItem('qqq-held'); } return; }
+      if (last.id === id && performance.now() - last.t < 900) return; last = { id, t: performance.now(), pic: seen() };      // leaving asks twice
       let img = ''; const w = document.querySelector('.board-wrap');
       if (w && document.body.classList.contains('scene')) (window.StageScene || window.QScene)?.cut(cv => {
         const r = w.getBoundingClientRect(), k = cv.width/innerWidth, m = r.width*.1, x0 = Math.max(0, Math.round((r.left - m)*k)), y0 = Math.max(0, Math.round((r.top - m)*k)), W = Math.min(cv.width, Math.round((r.right + m)*k)) - x0, H = Math.min(cv.height, Math.round((r.bottom + m)*k)) - y0;
         const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }); c.width = W; c.height = H; x.drawImage(cv, x0, y0, W, H, 0, 0, W, H);
         const px = x.getImageData(0, 0, W, H), d = px.data; let a = W, b = H, e = 0, f = 0;
         for (let i = 0, q = 0; q < H; q++) for (let p = 0; p < W; p++, i += 4) if (d[i] > 250 && d[i + 1] < 5 && d[i + 2] > 250) d[i] = d[i + 1] = d[i + 2] = d[i + 3] = 0; else { if (p < a) a = p; if (p > e) e = p; if (q < b) b = q; if (q > f) f = q; }
-        if (e <= a || f <= b) return; x.putImageData(px, 0, 0); const o = document.createElement('canvas'), y = o.getContext('2d'), z = 400/Math.max(e - a + 1, f - b + 1); o.width = Math.round((e - a + 1)*z); o.height = Math.round((f - b + 1)*z);
+        if (e <= a || f <= b) return; x.putImageData(px, 0, 0); const o = document.createElement('canvas'), y = o.getContext('2d'), z = 560/Math.max(e - a + 1, f - b + 1); o.width = Math.round((e - a + 1)*z); o.height = Math.round((f - b + 1)*z);
         y.imageSmoothingQuality = 'high'; y.drawImage(c, a, b, e - a + 1, f - b + 1, 0, 0, o.width, o.height); img = o.toDataURL('image/webp', .88);
       });
       localStorage.setItem('qqq-float', JSON.stringify({ id, img }));
+      const p = last.pic; if (p) { const c = document.createElement('canvas'), z = Math.min(1, 820/p.c.width); c.width = Math.round(p.c.width*z); c.height = Math.round(p.c.height*z); c.getContext('2d').drawImage(p.c, 0, 0, c.width, c.height); localStorage.setItem('qqq-held', JSON.stringify({ id, at: p.at, w: innerWidth, h: innerHeight, th: day(), img: c.toDataURL('image/webp', .86) })); } else localStorage.removeItem('qqq-held');
     } catch { }
   }
+  // the board as it stands on the screen: its picture, and where it lies, in parts of the board's own box
+  const wrap = () => document.querySelector('.board-wrap'), day = () => (document.documentElement.dataset.theme || '') + matchMedia('(prefers-color-scheme: dark)').matches;
+  function seen() {
+    const w = wrap(), cvs = [document.getElementById('scene-back'), document.getElementById('scene')].filter(Boolean); if (!w || !cvs.length || !document.body.classList.contains('scene')) return null;
+    const r = w.getBoundingClientRect(), m = r.width*.08, x = Math.max(0, r.left - m), y = Math.max(0, r.top - m), W = Math.min(innerWidth, r.right + m) - x, H = Math.min(innerHeight, r.bottom + m) - y; if (W < 40 || H < 40) return null;
+    const c = document.createElement('canvas'), g = c.getContext('2d'), k = cvs[cvs.length - 1].width/innerWidth; c.width = Math.round(W*k); c.height = Math.round(H*k);
+    for (const v of cvs) { const q = v.width/innerWidth, p = v.height/innerHeight; g.drawImage(v, x*q, y*p, W*q, H*p, 0, 0, c.width, c.height); }
+    return { c, box: [x, y, W, H], at: [(x - r.left)/r.width, (y - r.top)/r.height, W/r.width, H/r.height] };
+  }
+  // ---------- on the way home the board shrinks into its place there; on the way back it grows out of it, and its last picture stands in until the scene is lit ----------
+  const homely = u => { try { return new URL(u).pathname.replace(/index\.html$/, '') === new URL('../', location.href).pathname; } catch { return false; } }; let came = null;
+  addEventListener('pageswap', e => {
+    if (!e.viewTransition || !UI.park || still.matches || !homely(e.activation?.entry?.url)) return; last.t = -1e9; UI.park(); const p = last.pic; if (last.t < 0) return;      // nothing is being played
+    if (!p) { wrap().style.viewTransitionName = 'held'; return; }
+    const [x, y, w, h] = p.box; p.c.className = 'held'; p.c.style.cssText = `left: ${x}px; top: ${y}px; width: ${w}px; height: ${h}px; view-transition-name: held`; document.body.append(p.c); document.body.classList.add('leaving');
+  });
+  addEventListener('pageshow', e => { if (!e.persisted) return; document.body.classList.remove('leaving'); document.querySelector('canvas.held')?.remove(); const w = wrap(); if (w) w.style.viewTransitionName = ''; });
+  addEventListener('pagereveal', e => { const v = e.viewTransition; if (!v || !came || !homely(window.navigation?.activation?.from?.url)) return; const el = came; el.style.viewTransitionName = 'held'; v.finished.catch(() => { }).then(() => { el.style.viewTransitionName = ''; }); });
+  // the game put aside goes on (stage.js, quoridor.html: resume)
+  function back(id) {
+    const w = came = wrap(); let q = null; try { q = JSON.parse(localStorage.getItem('qqq-held') || 'null'); } catch { } if (!w || !document.body.classList.contains('scene-wait') || !q || q.id !== id || q.w !== innerWidth || Math.abs(q.h - innerHeight) > 90 || q.th !== day() || !/^data:image\/(webp|png);/.test(q.img)) return;
+    const i = came = new Image(); i.className = 'held'; i.alt = ''; i.decoding = 'sync'; i.src = q.img; ['left', 'top', 'width', 'height'].forEach((k, n) => { i.style[k] = q.at[n]*100 + '%'; }); w.append(i);
+    const look = () => { const c = document.body.classList; if (c.contains('scene-wait')) return setTimeout(look, 40); if (!c.contains('scene')) return i.remove(); setTimeout(() => { i.classList.add('gone'); setTimeout(() => i.remove(), 360); }, 520); }; setTimeout(look, 40);
+  }
 
-  window.UI = { float, phone, prefs, menu, newGame, giveUp, record, rgb, prize, hand, dawn };
+  window.UI = { float, back, park: null, phone, prefs, menu, newGame, giveUp, record, rgb, prize, hand, dawn };
 })();

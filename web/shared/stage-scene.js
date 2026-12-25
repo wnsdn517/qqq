@@ -290,7 +290,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
   function open() {
     try { build(); } catch (e) { return fail(e); }
     document.body.prepend(cv); on = true; if (art.sky) openBack(); document.body.classList.add('scene');
-    repaint(); cam = null; place(true); lobbySince = woke = now(); if (still.matches) woke = -1e9; seat = [0, 0]; hand.rest(true); wake();
+    repaint(); cam = null; place(true); lobbySince = woke = now(); if (still.matches || document.querySelector('.board-wrap > .held')) woke = -1e9; seat = [0, 0]; hand.rest(true); wake();
     return true;
   }
   function stop() { on = false; waiting = 0; document.body.classList.remove('scene-wait'); cancelAnimationFrame(raf); raf = 0; cv?.remove(); back?.c.remove(); back = null; cv = gl = null; eye.m = null; document.body.classList.remove('scene', 'scene-fly', 'scene-held'); }
