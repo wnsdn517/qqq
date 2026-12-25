@@ -234,5 +234,5 @@ vec3 sky(vec3 ro, vec3 rd){
   }
   // how long the seeds are still on their way, in ms of the clock on the wall
   const left = () => { const S = window.StageScene; return !S?.on || S.still ? 0 : Math.max(0, till - S.clock); };
-  window.MancalaScene = { glsl: { both, view, grid: false }, n: N, rows: 6, sky: { frag: sand, mood }, apply, step, fill, boxes, reach, atlas, pace: 2300, lobby: { roll: -.38, zoom: .82 }, play: { tilt: .50, zoom: .95, small: .955, H: 1250, y: .475 }, end: { tilt: .84, roll: .2 }, pick(o, d) { const t = -o[2]/d[2]; return { x: o[0] + d[0]*t, y: o[1] + d[1]*t }; }, pit, slot, label, left, R, W, PL, SL, PX };
+  window.MancalaScene = { glsl: { both, view, grid: false }, n: N, rows: 6, loose: { n: N, r: R + 3, most: 6 }, sky: { frag: sand, mood }, apply, step, fill, boxes, reach, atlas, pace: 2300, lobby: { roll: -.38, zoom: .82 }, play: { tilt: .50, zoom: .95, small: .955, H: 1250, y: .475 }, end: { tilt: .84, roll: .2 }, pick(o, d) { const t = -o[2]/d[2]; return { x: o[0] + d[0]*t, y: o[1] + d[1]*t }; }, pit, slot, label, left, R, W, PL, SL, PX };
 })();

@@ -8,7 +8,7 @@
 //           sweep: the stones that go are carried off, as after a taking move, made: how many moves were made (fewer than before: moves are taken back)}
 (() => {
   'use strict';
-  const MAX = 361, BEAMS = 3, FREE = 16, HEAD = MAX, BEAM = HEAD + 1, MEN = BEAM + BEAMS, COLS = MEN + FREE, ROWS = 3, HALF = 262;
+  const MAX = 361, BEAMS = 3, FREE = 32, HEAD = MAX, BEAM = HEAD + 1, MEN = BEAM + BEAMS, COLS = MEN + FREE, ROWS = 3, HALF = 262;
   const pitch = n => Math.min(54, 488/(n - .5)), radius = n => pitch(n)*.47, height = n => pitch(n)*.15;      // height: half of it
   const stars = n => { const a = n > 12 ? 3 : 2, m = (n - 1)/2, at = [a, m, n - 1 - a], out = []; for (const r of at) for (const c of at) if (n > 18 || (r === m) === (c === m)) out.push(r*n + c); return out; };
 
@@ -17,7 +17,7 @@ float slabSd(vec2 p){ return box2(p, vec2(262.), 20.); }
 // D(${HEAD}, 0) = pitch, lines, stone radius, half its height | D(${HEAD}, 1) = where the finger aims, how strongly, colour | D(${HEAD}, 2) = how many stones are on their way
 // D(k, 0) = lift, size, how solid, colour | D(k, 1) = glow, last move, slope | D(k, 2) = mark on the board: strength, colour, kind (1 ground, 2 forbidden, 3 wins here)
 // D(${BEAM} + i, 0) = a row of light from .. to | D(${BEAM} + i, 1) = strength, colour, has it won
-// D(${MEN} + i, 0) = a stone on its way: place, colour | D(${MEN} + i, 1) = size, glow | D(${MEN} + i, 2) = slope
+// D(${MEN} + i, 0) = a stone on its way: place, colour | D(${MEN} + i, 1) = size, glow | D(${MEN} + i, 2) = slope, last move. A stone pushed askew is one of these for a while
 float segD(vec2 p, vec2 a, vec2 b){ vec2 u = b - a; return length(p - a - u*clamp(dot(p - a, u)/max(dot(u, u), 1.), 0., 1.)); }
 // the light and the shadow of a stone at c; a = lift, size, how solid, colour
 void falls(inout vec4 s, vec2 p, vec2 c, vec4 B, vec4 a, float glow){
@@ -56,7 +56,7 @@ bool lens(vec3 ro, vec3 rd, vec3 c, float R, float H, vec2 v, out float t, out v
 void pieces(vec3 ro, vec3 rd, inout Hit h){
   if (rd.z > -.001) return;
   vec4 G = D(${HEAD}, 0); float N = G.y, t; int I = int(N); vec3 n;
-  uint m = near(); while (m != 0u) { int i = ${MEN} + low(m); vec4 a = D(i, 0), b = D(i, 1); vec3 at = vec3(a.xy, a.z + G.w*b.x); if (lens(ro, rd, at, G.z*b.x, G.w*b.x, D(i, 2).xy, t, n) && t < h.t) { h.t = t; h.n = n; h.m = 20; h.a = vec4((ro + rd*t - at)/(G.z*b.x), a.w); h.b = vec4(b.y, 0, 1, length(D(i, 2).xy)); } }
+  uint m = near(); while (m != 0u) { int i = ${MEN} + low(m); vec4 a = D(i, 0), b = D(i, 1); vec3 at = vec3(a.xy, a.z + G.w*b.x); if (lens(ro, rd, at, G.z*b.x, G.w*b.x, D(i, 2).xy, t, n) && t < h.t) { h.t = t; h.n = n; h.m = 20; h.a = vec4((ro + rd*t - at)/(G.z*b.x), a.w); h.b = vec4(b.y, D(i, 2).z, 1, length(D(i, 2).xy)); } }
   vec2 A = (ro + rd*((uTop - ro.z)/rd.z)).xy/G.x + N*.5, B = (ro + rd*(-ro.z/rd.z)).xy/G.x + N*.5, dir = B - A, c = floor(A), st = sign(dir), inv = 1./max(abs(dir), 1e-5), tm = mix(A - c, c + 1. - A, step(0., dir))*inv;
   for (int i = 0; i < 26; i++) {
     if (min(c.x, c.y) >= 0. && max(c.x, c.y) <= N - 1.) {
@@ -246,7 +246,8 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     for (let i = 0; i < FREE; i++) if (differ(MEN + i, 0) || differ(MEN + i, 1) || differ(MEN + i, 2)) for (const d of [a, b]) if (i < d[(2*COLS + HEAD)*4]) { const p = (MEN + i)*4; add(d[p], d[p + 1], wide + Math.max(0, d[p + 2])*.9, d[p + 2] + 3*H); }
     for (let i = 0; i < BEAMS; i++) if (differ(BEAM + i, 0) || differ(BEAM + i, 1)) for (const d of [a, b]) if (d[(COLS + BEAM + i)*4] > 0) { const p = (BEAM + i)*4; add((d[p] + d[p + 2])/2, (d[p + 1] + d[p + 3])/2, Math.max(Math.abs(d[p] - d[p + 2]), Math.abs(d[p + 1] - d[p + 3]))/2 + 96, 2*H); }
   }
-  const Table = window.StonesScene = { glsl: { both, view, grid: false }, n: COLS, rows: ROWS, apply, step, fill, boxes, reach, pace: 620, lobby: { roll: -.5, zoom: .88 } };
+  const Table = window.StonesScene = { glsl: { both, view, grid: false }, n: COLS, rows: ROWS, loose: { get most() { return Math.max(4.2, P*.16); }, each(put) { for (let k = 0; k < n*n; k++) if (disc[k].s > .9) put(k, ...xy(k), radius(n)); },
+    set(d, k, x, y) { const p = k*4, q = (COLS + k)*4, h = (2*COLS + HEAD)*4, i = d[h]; if (d[p + 1] < .5 || i >= FREE) return; const [u, v] = xy(k), m = MEN + i; d.set([u + x, v + y, d[p], d[p + 3]], m*4); d.set([d[p + 1], d[q]], (COLS + m)*4); d.set([d[q + 2] - x*.028, d[q + 3] - y*.028, d[q + 1]], (2*COLS + m)*4); d[p + 1] = 0; d[h] = i + 1; } }, apply, step, fill, boxes, reach, pace: 620, lobby: { roll: -.5, zoom: .88 } };
 
   // ---------- what the pages share: the rows about to win, the flat board, the pictures, the names of the points, the hand ----------
   // b[k] = 1 | -1 | 0, wins(k, p): the cells of the row that a stone of p at k would finish, or null. The rows of the last stone come first

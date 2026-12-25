@@ -6,7 +6,7 @@
      UI.menu(title, ways, text)                  a question with a few big answers; UI.newGame / UI.record: the two of them every page has
      UI.prize(text, prize, name)                 under the words of a result: the wins in a row (Records.prize); name: who was beaten
      UI.rgb(css)                                 a colour as [r, g, b] from 0 to 1
-     UI.hand({board, at, tap, wake})             the hand over the lit table: its light, and the turning of the table before and after a game
+     UI.hand({board, at, tap, wake, brush})             the hand over the lit table: its light, and the turning of the table before and after a game
      UI.dawn(w, night)                           the lamp is lit, w from 0 to 1 */
 (() => {
   'use strict';
@@ -185,11 +185,17 @@
   // at(): {on, name: 'lobby' | 'play' | 'end', tilt: the camera's, up: the board stands upright, eye: {m: its turn, x y f h} or null, px: canvas pixels to one of css, mine: may the player move}
   // tap([x, y], side): the table was tapped before a game, side: -1 left .. 1 right; wake(): there is something to draw
   // The near side of the table goes with the finger, wherever it was taken; on an upright one that is its front
-  // The table gives way a little under a finger and swings back when it is let go; turned by hand it leans into the turn. Never by itself at a move
-  // What comes back: px, py: that give (turned about the upright and the level axis of the screen); yaw, lean, drift: how far the table is turned by hand and turns on after the end; sx, sy: the mouse, softly; a: how strong the light is
-  function hand({ board, at, tap, wake }) {
+  // The table itself stands firm in play; turned by hand or turned round it leans into the turn. What a hard rub moves is the pieces (brush)
+  // What comes back: px, py: that lean (turned about the upright and the level axis of the screen); yaw, lean, drift: how far the table is turned by hand and turns on after the end; sx, sy: the mouse, softly; a: how strong the light is
+  function hand({ board, at, tap, wake, brush }) {
     const H = { x: 0, y: 0, r: 74, a: 0, yaw: 0, lean: 0, v: 0, drift: 0, held: null, sx: 0, sy: 0, px: 0, py: 0 }, now = () => performance.now(), free = $('lobbyFree'), HALF = 262;
-    const GIVE = .075, SWING = .0165; let gx = 0, gy = 0, qx = 0, qy = 0; const press = e => { const r = board.getBoundingClientRect(), c = v => Math.max(-1, Math.min(1, v)); if (still.matches || at().name !== 'play') return; gx = -GIVE*c((e.clientX - r.left - r.width/2)/r.width*2); gy = -GIVE*c((e.clientY - r.top - r.height/2)/r.height*2); wake(); };
+    const SWING = .0165, HARD = .0032; let qx = 0, qy = 0, rub = null, trail = [];
+    // a hard rub over the pieces: as fast as the whole board in a third of a second, and some way long. A tap, a drag, a light touch do nothing. brush(from, to, how hard) -> were there any
+    const rubs = (e, q) => {
+      const t = now(), w = board.getBoundingClientRect().width || 1, p = under(e), r = rub; if (!r || !p || !brush || q.grip || still.matches) { trail = p ? [[t, p]] : []; rub = { x: e.clientX, y: e.clientY, t, p, v: 0, way: r?.way || 0 }; return; }
+      const dt = t - r.t, d = Math.hypot(e.clientX - r.x, e.clientY - r.y)/w; if (dt < 7) return; const v = dt > 90 ? 0 : r.v*.4 + d/dt*.6, way = r.way + d; rub = { x: e.clientX, y: e.clientY, t, p, v, way }; trail = trail.filter(z => t - z[0] < 150); trail.push([t, p]);
+      if (v > HARD && way > .08 && r.p) { const k = Math.min(1, (v/HARD - 1)/1.4), way1 = H.rubbing || trail.length < 2 ? [r.p, p] : trail.map(z => z[1]); let any = false; for (let i = 1; i < way1.length; i++) if (brush(way1[i - 1], way1[i], k)) any = true; if (any) { H.rubbing = true; wake(); } }      // the first time from where it began
+    };
     let mx = 0, my = 0, tx = 0, ty = 0, to = 0, down = false, touch = false, seen = 0, no = -1e9, moved = false, freed = 0;
     function under(e) {      // the spot of the table under the pointer
       const { eye, px } = at(); if (!eye) return null; const { m, x, y, f, h } = eye, a = (e.clientX*px - x)/f, b = (e.clientY*px - y)/f;
@@ -197,7 +203,7 @@
     }
     const light = (e, a) => { const p = still.matches ? null : under(e); if (!p) { to = 0; return; } if (H.a < .02) [H.x, H.y] = p; [tx, ty] = p; to = a; touch = e.pointerType !== 'mouse'; seen = now(); wake(); };
     addEventListener('pointermove', e => {
-      mx = e.clientX/innerWidth*2 - 1; my = e.clientY/innerHeight*2 - 1; const q = at(), h = H.held; if (!q.on) return; if (down) press(e);
+      mx = e.clientX/innerWidth*2 - 1; my = e.clientY/innerHeight*2 - 1; const q = at(), h = H.held; if (!q.on) return; if (down && q.name === 'play') rubs(e, q);
       if (h && h.id === e.pointerId) {
         const dx = e.clientX - h.x, dy = e.clientY - h.y, k = 2.5/Math.min(innerWidth, 620), t = now(); h.way += Math.hypot(dx, dy); h.x = e.clientX; h.y = e.clientY; if (h.way < 7) return;
         if (!moved) { moved = true; document.body.classList.add('scene-held'); } H.yaw += dx*k*h.dir; H.v = H.v*.6 + dx*k*h.dir/Math.max(6, t - h.t)*.4; h.t = freed = t; H.lean = Math.max((q.up ? -.5 : .30) - q.tilt, Math.min((q.up ? -.05 : 1.24) - q.tilt, H.lean - dy*k*.55)); to = 0; wake(); return;
@@ -205,11 +211,11 @@
       if (!q.eye || (!board.contains(e.target) && e.target !== free) || (e.pointerType !== 'mouse' && !down)) { to = 0; return; } light(e, down ? 1 : q.name !== 'play' || q.mine ? .55 : .3);
     }, { passive: true });
     addEventListener('pointerdown', e => {
-      const { on, name, up } = at(); if (!on || e.button || !e.isPrimary) return; const mine = name === 'end' ? board.contains(e.target) : name === 'lobby' && e.target === free; if (!mine && !board.contains(e.target)) return; down = true; light(e, 1); press(e);
+      const { on, name, up } = at(); if (!on || e.button || !e.isPrimary) return; const mine = name === 'end' ? board.contains(e.target) : name === 'lobby' && e.target === free; if (!mine && !board.contains(e.target)) return; down = true; light(e, 1); H.rubbing = false; rub = null; if (name === 'play') rubs(e, at());
       if (mine) { H.held = { id: e.pointerId, x: e.clientX, y: e.clientY, way: 0, t: now(), dir: up ? -1 : 1 }; moved = false; H.v = 0; try { e.target.setPointerCapture(e.pointerId); } catch { } }
     });
     const up = e => {
-      down = false; gx = gy = 0; wake(); seen = now(); if (e.pointerType !== 'mouse' || e.type === 'pointercancel') to = 0; const h = H.held; if (!h || h.id !== e.pointerId) return; H.held = null; freed = now(); document.body.classList.remove('scene-held'); if (now() - h.t > 60) H.v = 0; wake();
+      down = false; H.rubbing = false; rub = null; seen = now(); if (e.pointerType !== 'mouse' || e.type === 'pointercancel') to = 0; const h = H.held; if (!h || h.id !== e.pointerId) return; H.held = null; freed = now(); document.body.classList.remove('scene-held'); if (now() - h.t > 60) H.v = 0; wake();
       if (h.way < 7 && at().name === 'lobby' && e.type === 'pointerup') { const p = under(e); if (p) { tap(p, e.clientX/innerWidth*2 - 1); wake(); } }
     };
     for (const t of ['pointerup', 'pointercancel']) addEventListener(t, up);
@@ -223,7 +229,7 @@
           const q = !touch && !down && t - seen > 1500 ? 0 : to, f = 1 - Math.exp(-dt/42), wide = touch ? 96 : down ? 52 : 78; H.x += (tx - H.x)*f; H.y += (ty - H.y)*f; H.r += (wide - H.r)*(1 - Math.exp(-dt/70));
           H.a += (q - H.a)*(1 - Math.exp(-dt/(q > H.a ? 70 : 230))); if (!q && H.a < .006) H.a = to = 0; busy = true;
         }
-        const bx = name === 'play' ? gx : Math.max(-.09, Math.min(.09, H.v*26)), by = name === 'play' ? gy : 0;
+        const bx = name === 'play' ? 0 : Math.max(-.09, Math.min(.09, H.v*26)), by = 0;
         if (bx || by || H.px || H.py || qx || qy) {
           for (let left = Math.min(dt, 100); left > 0; left -= 8) { const s = Math.min(8, left), w = SWING; qx += (w*w*(bx - H.px) - .62*w*qx)*s; qy += (w*w*(by - H.py) - .62*w*qy)*s; H.px += qx*s; H.py += qy*s; }
           if (Math.abs(bx - H.px) + Math.abs(by - H.py) < 4e-4 && Math.abs(qx) + Math.abs(qy) < 6e-6) { H.px = bx; H.py = by; qx = qy = 0; } else busy = true;
@@ -238,7 +244,7 @@
       shakes: t => t - no < 480,
       glow(t) { const a = t - no, k = a < 480 ? Math.exp(-a/150) : 0; return [H.x + 9*k*Math.sin(a/21), H.y, H.r, Math.max(H.a, k > .02 ? .9*k : 0)]; },      // the light: x y radius strength; where nothing can be done it shakes its head
       refuse() { if (still.matches) return; no = now(); wake(); },
-      rest(dark) { Object.assign(H, { yaw: 0, lean: 0, v: 0, drift: 0, sx: 0, sy: 0, px: 0, py: 0, held: null }); to = gx = gy = qx = qy = 0; if (dark) H.a = 0; },
+      rest(dark) { Object.assign(H, { yaw: 0, lean: 0, v: 0, drift: 0, sx: 0, sy: 0, px: 0, py: 0, held: null }); to = qx = qy = 0; H.rubbing = false; if (dark) H.a = 0; },
     });
   }
   // the lamp is lit: first the picture out of the dark, then the pieces that shine by themselves, then the light above

@@ -539,7 +539,7 @@
     function renderRecords() { if (!window.Fx?.records || Fx.records.el.hidden) return; gal($('recList'), Records.list(G.id), r => { Records.remove(G.id, r.id); renderRecords(); }); }
 
     // ---------- the board ----------
-    const hand = G.hand({ play(code) { if (!myTurn() || !play(code)) return false; if (mode === 'online') Online.sent(G.wire ? G.wire(code) : code); return true; }, get state() { return tip(game); }, sound, bad() { sound('bad'); buzz([12, 40, 12]); StageScene.refuse(); } });
+    const hand = G.hand({ play(code) { if (!myTurn() || !play(code)) return false; if (mode === 'online') Online.sent(G.wire ? G.wire(code) : code); return true; }, get state() { return tip(game); }, sound(k) { if (k === 'pick') took = true; sound(k); }, bad() { sound('bad'); buzz([12, 40, 12]); StageScene.refuse(); } });
     function rotate(jump) { const on = flipped() && !leans(); if (svg.classList.contains('rotated') === on) return; if (jump) svg.style.transition = 'none'; svg.classList.toggle('rotated', on); if (jump) { svg.getBoundingClientRect(); svg.style.transition = ''; } }
     // the letters and numbers lie along the near edge and the left one; at a slant they go where these edges show
     let coordKey = null;
@@ -599,9 +599,10 @@
     function endButton() { const b = $('newBtn'), on = running(); if (b.classList.contains('ol-resign')) return; setLine(b, on ? '기권' : '새 게임'); b.classList.toggle('give', on); }
     function refresh() { endButton(); bars(); status(); board(); sceneView(); moves(); queueEval(); }
     const point = e => { const r = svg.getBoundingClientRect(), k = 524/r.width, f = flipped() ? -1 : 1; return { x: (e.clientX - r.left - r.width/2)*k*f, y: (e.clientY - r.top - r.height/2)*k*f, touch: e.pointerType !== 'mouse', ...(StageScene.on && G.art.pick ? G.art.pick(...StageScene.ray(e.clientX, e.clientY)) : {}) }; };
-    svg.addEventListener('pointerdown', e => { touch = e.pointerType !== 'mouse'; if (e.button || !myTurn()) return; try { svg.setPointerCapture(e.pointerId); } catch { } hand.down(point(e)); board(); });
-    svg.addEventListener('pointermove', e => { if (myTurn() && (e.buttons || e.pointerType === 'mouse') && hand.move(point(e), !!e.buttons) !== false) board(); });
-    svg.addEventListener('pointerup', e => { if (e.button || !myTurn()) return; hand.up(point(e)); board(); });
+    let took = false, off = false;      // took: the finger has a piece; off: it rubs over the pieces (StageScene.rubbing), and what it began is no move any more
+    svg.addEventListener('pointerdown', e => { touch = e.pointerType !== 'mouse'; StageScene.grip = off = took = false; if (e.button) return; try { svg.setPointerCapture(e.pointerId); } catch { } if (!myTurn()) return; hand.down(point(e)); StageScene.grip = took && !!G.art.loose?.carry; board(); });
+    svg.addEventListener('pointermove', e => { if (StageScene.rubbing) { if (!off && myTurn()) { hand.leave(); board(); } off = true; return; } if (myTurn() && (e.buttons || e.pointerType === 'mouse') && hand.move(point(e), !!e.buttons) !== false) board(); });
+    svg.addEventListener('pointerup', e => { if (e.button || !myTurn()) return; if (off || StageScene.rubbing) { off = false; hand.leave(); } else hand.up(point(e)); board(); });
     for (const t of ['pointercancel', 'pointerleave']) svg.addEventListener(t, () => { if (myTurn()) { hand.leave(); board(); } });
 
     // ---------- the lobby ----------
@@ -654,6 +655,7 @@
         QSound.at(StageScene.from, () => sound(k === 'turn' ? k + Math.max(0, Math.min(6, Math.round(i || 1) - 1)) : k));
       };
       StageScene.ontake = takeOff;      // the scene says when it is struck
+      let rubbed = 0; StageScene.onbrush = () => { const t = performance.now(); if (t - rubbed < 110) return; rubbed = t; sound('roll'); buzz(7); };      // pieces pushed askew by a hard rub
       StageScene.ontap = x => { touch = true; buzz(6); QSound.at(x, () => sound('step')); };      // the table before a game answers a tap
     }
 
