@@ -433,10 +433,14 @@ circle.last { transform-box: fill-box; transform-origin: center; animation: last
 ::view-transition-new(*.board) { animation: vt-fade-in .3s ease .1s both; }
 @keyframes vt-fade-out { to { opacity: 0; } }
 @keyframes vt-fade-in { from { opacity: 0; } }
-::view-transition-old(root) { animation: vt-out .35s var(--ease-out) both; }
-::view-transition-new(root) { animation: vt-in .35s var(--ease-out) both; }
-@keyframes vt-out { to { opacity: 0; transform: translateY(-8px) scale(.985); } }
-@keyframes vt-in { from { opacity: 0; transform: translateY(14px) scale(.985); } }
+::view-transition-old(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { animation: vt-fade-in .3s ease both; mix-blend-mode: normal; }
+/* a game left in the middle takes its board along: it shrinks into its place on the home page and grows out of it again (ui.js, home/index.html) */
+::view-transition-group(held) { animation-duration: .56s; animation-timing-function: cubic-bezier(.32,.72,0,1); z-index: 9; }
+::view-transition-old(held), ::view-transition-new(held) { width: 100%; height: 100%; object-fit: contain; animation-duration: .3s; animation-delay: .06s; }
+.held { position: absolute; z-index: 3; pointer-events: none; border-radius: 14px; -webkit-mask: linear-gradient(90deg, transparent, #000 8px calc(100% - 8px), transparent), linear-gradient(transparent, #000 8px calc(100% - 8px), transparent); -webkit-mask-composite: source-in; mask: linear-gradient(90deg, transparent, #000 8px calc(100% - 8px), transparent), linear-gradient(transparent, #000 8px calc(100% - 8px), transparent); mask-composite: intersect; }
+.held.gone { opacity: 0; transition: opacity .32s ease; }
+canvas.held { position: fixed; z-index: 60; } body.leaving :is(#scene, #scene-back, .board-wrap) { visibility: hidden; }
 
 /* fallback for browsers without cross-document view transitions: fade the page in */
 @keyframes pageIn { from { opacity: 0; transform: translateY(6px); } }
@@ -479,6 +483,12 @@ body.shell .seat-bar.active .count { color: var(--ink); }
 .hbtn:hover { background: var(--surface-2); border-color: var(--dim); }
 .hbtn:active { background: var(--line); }
 .hbtn svg { width: 18px; height: 18px; flex: none; }
+/* under the mouse the picture begins what the press plays out (fx.js) */
+.hbtn svg, .hbtn[data-k=records] path, .dlg-x svg, .toolbar .tb::before { transition: transform .4s cubic-bezier(.2,.9,.3,1); } .hbtn[data-k=records] path { transform-origin: 50% 50%; transform-box: view-box; }
+@media (hover: hover) {
+  .hbtn[data-k=help]:hover svg { transform: rotate(-10deg) scale(1.08); } .hbtn[data-k=records]:hover path:first-child { transform: rotate(120deg); } .dlg-x:hover svg { transform: rotate(90deg); }
+  .toolbar #undoBtn:hover:not(:disabled)::before { transform: rotate(-14deg); } .toolbar :is(#rotateBtn, #newBtn:not(.give, .ol-resign)):hover:not(:disabled)::before { transform: rotate(28deg); } .toolbar :is(#hintBtn, .tb-mode):hover:not(:disabled)::before { transform: scale(1.12); }
+}
 @media (max-width: 560px) { .hbtn span { display: none; } .hbtn { width: 40px; padding: 0; justify-content: center; } }
 
 /* mode picker: only on the settings screen, right above the settings card */
@@ -896,9 +906,9 @@ a.rec-row:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
 .sc-mid b i { font-style: normal; font-size: 17px; margin-left: 1px; letter-spacing: 0; color: var(--dim); }
 .sc-mid small { margin-top: 4px; font-size: 12px; font-weight: 700; color: var(--dim); }
 .sc-side { flex: 1; display: grid; gap: 10px; }
-.sc-wdl { display: flex; gap: 16px; }
-.sc-wdl.many { gap: 12px; } .sc-wdl.many b { font-size: 19px; line-height: 1.3; }
-.sc-wdl div { display: grid; }
+.sc-wdl { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.sc-wdl.many { gap: 6px 12px; } .sc-wdl.many b { font-size: 19px; line-height: 1.3; }
+.sc-wdl div { display: grid; flex: none; }
 .sc-wdl b { white-space: nowrap; font-size: 25px; line-height: 1.1; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 .sc-wdl span { font-size: 12px; font-weight: 700; color: var(--dim); white-space: nowrap; }
 .sc-wdl .w b { color: var(--win); } .sc-wdl .l b { color: var(--lose); }
