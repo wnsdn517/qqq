@@ -226,11 +226,15 @@ function ENGINE() {
     return found;
   }
   function push(f, t, c, pr) { const k = gb + gn; if (gn < MAXM) { MF[k] = f; MT[k] = t; MC[k] = c; MP[k] = pr; gn++; } }
+  // all pieces of a side one step on, on the 32 squares: rows in turn begin at the second and at the first column
+  const EV = 0x0F0F0F0F, OD = 0xF0F0F0F0 | 0, L0 = ~0x10101010, R3 = ~0x08080808;
+  const dl = x => ((x & EV) << 4) | ((x & OD & L0) << 3), dr = x => ((x & EV & R3) << 5) | ((x & OD) << 4), ul = x => ((x & EV) >>> 4) | ((x & OD & L0) >>> 5), ur = x => ((x & EV & R3) >>> 3) | ((x & OD) >>> 4);
+  const canTake = (own, opp, free, p) => { const a = p === 1 ? own : own & KG, b = p === 1 ? own & KG : own; return (a && (dl(dl(a) & opp) & free || dr(dr(a) & opp) & free)) || (b && (ul(ul(b) & opp) & free || ur(ur(b) & opp) & free)); };
   // generates into the ply's slot; returns count (captures only when any exist)
   function genF(p, ply) {
     gb = ply * MAXM; gn = 0;
     const own = p === 1 ? P1 : P2, opp = p === 1 ? P2 : P1, occ = (P1 | P2);
-    for (let x = own; x; x &= x - 1) { const i = 31 - Math.clz32(x & -x), king = (KG >>> i) & 1; capF(i, !!king, p, 0, (occ & ~(1 << i)) | 0, opp, i, ply); }
+    if (canTake(own, opp, ~occ, p)) for (let x = own; x; x &= x - 1) { const i = 31 - Math.clz32(x & -x), king = (KG >>> i) & 1; capF(i, !!king, p, 0, (occ & ~(1 << i)) | 0, opp, i, ply); }
     if (gn) return -gn;   // negative = captures
     for (let x = own; x; x &= x - 1) {
       const i = 31 - Math.clz32(x & -x), king = (KG >>> i) & 1;
@@ -257,24 +261,30 @@ function ENGINE() {
     for (let x = P1 | P2; x; x &= x - 1) { const i = 31 - Math.clz32(x & -x), s = SQ[i], v = (P1 >>> i) & 1 ? ((KG >>> i) & 1 ? 2 : 1) : ((KG >>> i) & 1 ? -2 : -1); const z = s * 4 + kindOf(v); h1 ^= Z1[z]; h2 ^= Z2[z]; }
     return (h1 >>> 0) * 1048576 + ((h2 >>> 0) >>> 12);
   }
+  // what a position is worth to the side to move, in hundredths of a man: men and kings, the home row that keeps the other side from a king, men with an open
+  // way to theirs, kings that cannot move, men stuck at the side; and the side that is ahead gains by every trade
   function evalF(p) {
-    let sc = 0;
-    const occ = P1 | P2;
+    const occ = P1 | P2, n1 = popc(P1), n2 = popc(P2), all = n1 + n2, k1 = popc(P1 & KG), k2 = popc(P2 & KG), early = Math.min(1, all/18); let sc = 0;
     for (let x = occ; x; x &= x - 1) {
-      const i = 31 - Math.clz32(x & -x), side = (P1 >>> i) & 1 ? 1 : -1, king = (KG >>> i) & 1;
-      let v = king ? 150 : 100;
-      if (!king) { const adv = side === 1 ? ROW[i] : 7 - ROW[i]; v += adv * 4; if (adv === 0) v += 6; }
-      v += CEN[i] * 4;
-      let mob = 0;
-      for (let d = 0; d < 4; d++) { if (!king && ((side === 1) !== (d >= 2))) continue; const t = NI[i * 4 + d]; if (t >= 0 && !((occ >>> t) & 1)) mob++; }
-      v += mob * 2;
-      sc += side === p ? v : -v;
+      const i = 31 - Math.clz32(x & -x), side = (P1 >>> i) & 1 ? 1 : -1, opp = side === 1 ? P2 : P1, r = ROW[i], adv = side === 1 ? r : 7 - r; let v, mob = 0, safe = 0;
+      const king = (KG >>> i) & 1;
+      for (let d = king ? 0 : side === 1 ? 2 : 0, e = king ? 4 : d + 2; d < e; d++) { const t = NI[i * 4 + d]; if (t < 0 || (occ >>> t) & 1) continue; mob++; const b = NI[t * 4 + d]; if (b < 0 || !((opp >>> b) & 1)) safe++; }
+      if (king) v = 142 + CEN[i] * 8 + safe * 4 - (safe ? 0 : 22);
+      else {
+        v = 100 + adv * 3 * (1.35 - early * .8) + CEN[i] * 5 + mob * 2;
+        if (!adv) v += (side === 1 ? k2 : k1) ? 2 : 9;
+        if (adv >= 4 && OPEN[(side === 1 ? 0 : 32) + i] && !(OPEN[(side === 1 ? 0 : 32) + i] & occ)) v += 12 + (adv - 3) * 11;      // nobody can stop it
+        if (!mob && adv) v -= 4;
+      }
+      sc += side === 1 ? v : -v;
     }
-    // endgame: the side ahead wants pieces off and its kings close to the enemy
-    const n1 = popc(P1), n2 = popc(P2), me = p === 1 ? n1 : n2, op = p === 1 ? n2 : n1;
-    if (me + op <= 8 && me !== op) sc += (me > op ? 1 : -1) * (24 - 3 * (me + op));
-    return sc;
+    if (n1 + n2 > 10) { if (!k2 && (P1 & ~KG & 5) === 5) sc += 8; if (!k1 && (P2 & ~KG & HOME2) === HOME2) sc -= 8; }
+    const lead = n1 + k1 * .4 - n2 - k2 * .4; if (lead) sc += lead * (24 - all) * 3.2;
+    return Math.round(p === 1 ? sc : -sc) + 3;
   }
+  // the squares from which a man's way to the far row can be stopped
+  const HOME2 = (1 << 31 | 1 << 29) | 0, OPEN = new Int32Array(64);
+  SQ.forEach((s, i) => { for (const q of [0, 1]) { let m = 0; SQ.forEach((t, j) => { const f = q ? (s >> 3) - (t >> 3) : (t >> 3) - (s >> 3); if (f > 0 && Math.abs((t & 7) - (s & 7)) <= f + 1) m |= 1 << j; }); OPEN[q * 32 + i] = m; } });
   function popc(x) { x -= (x >>> 1) & 0x55555555; x = (x & 0x33333333) + ((x >>> 2) & 0x33333333); return (((x + (x >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24; }
   const FT_BITS = 20, FT_MASK = (1 << FT_BITS) - 1;
   const ftK = new Int32Array(1 << FT_BITS), ftV = new Int16Array(1 << FT_BITS), ftD = new Int8Array(1 << FT_BITS), ftF = new Uint8Array(1 << FT_BITS), ftM = new Int16Array(1 << FT_BITS);
@@ -319,11 +329,13 @@ function ENGINE() {
       const k = base + i, code = MF[k] * 32 + MT[k];
       const irrev = caps || !((KG >>> MF[k]) & 1);
       mkF(p, k, ply);
-      const nd = depth > 0 ? depth - 1 : 0, cnp = irrev ? 0 : np + 1;
+      // an only move costs no depth; late quiet moves are first read less far
+      const nd = n === 1 && depth > 0 && ply < 60 ? depth : depth > 0 ? depth - 1 : 0, cnp = irrev ? 0 : np + 1, less = !caps && !MP[k] && depth >= 3 && i >= 2 ? (i >= 5 && depth >= 6 ? 2 : 1) : 0;
       let v;
       if (i === 0) v = -nmF(-p, nd, -beta, -alpha, cnp, ply + 1);
       else {
-        v = -nmF(-p, nd, -alpha - 1, -alpha, cnp, ply + 1);
+        v = -nmF(-p, nd - less, -alpha - 1, -alpha, cnp, ply + 1);
+        if (less && !aborted && v > alpha) v = -nmF(-p, nd, -alpha - 1, -alpha, cnp, ply + 1);
         if (!aborted && v > alpha && v < beta) v = -nmF(-p, nd, -beta, -alpha, cnp, ply + 1);
       }
       umkF(ply);
@@ -342,7 +354,7 @@ function ENGINE() {
     if (!root.length) return { move: -1 };
     if (root.length === 1) return { move: root[0].path, forced: true, depth: 0 };
     const rootNp = opt.np | 0;
-    HISTF.fill(0); KILF.fill(-1); ftK.fill(0);
+    HISTF.fill(0); KILF.fill(-1);
     let items = root.map(x => ({ x, s: 0 })), fin = null, depthDone = 0;
     for (let d = 1; d <= opt.maxDepth; d++) {
       let alpha = -INF, first = true;
@@ -389,8 +401,7 @@ function replayColours(list) {
 /* END SIDES */
 const LEVELS = {
   easy:   { time: 300,  maxDepth: 2, noise: 90 },
-  normal: { time: 700,  maxDepth: 8 },
-  // bitboard search with make/unmake (2 plies deeper in the same time): 12.5/16 against the copying search
+  normal: { time: 700,  maxDepth: 8, fast: 1 },
   hard:   { time: 2500, maxDepth: 30, fast: 1 },
 };
 
