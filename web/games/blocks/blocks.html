@@ -498,6 +498,7 @@ const BLOCKS = (() => {
 <script src="../help.js"></script>
 <script src="../stage.js"></script>
 <script src="../stage-scene.js"></script>
+<script src="../rooms.js"></script>
 <script src="../blocks-scene.js"></script>
 <script src="../quoridor-sound.js"></script>
 <script src="../online.js"></script>
@@ -544,8 +545,8 @@ function sidesOf(list, np = cfg.np) { if (!Array.isArray(list)) return null; con
 const shapeAt = (id, o) => BK.PIECES[id].orients[o], findShape = (id, cs) => BK.PIECES[id].keyIdx.get(BK.norm(cs).map(p => p[0] + ',' + p[1]).join(';')), mid = cs => { const r = cs.map(q => q[0]), c = cs.map(q => q[1]); return [(Math.min(...r) + Math.max(...r))/2, (Math.min(...c) + Math.max(...c))/2]; };
 let movesKey = '', movesNow = []; const legal = () => { if (!G) return []; const k = G.gen + '/' + G.moves.length + '/' + G.st.cur; if (k !== movesKey) { movesKey = k; movesNow = BK.movesFor(G.st, G.st.cur).map(m => { const cs = BK.cellsOf(m); return { ...m, cs, at: mid(cs) }; }); } return movesNow; };
 function reasonOf(st, p, cells) {
-  const N = st.N, at = (r, c) => r >= 0 && c >= 0 && r < N && c < N ? st.board[r*N + c] : -1, me = p + 1; if (cells.some(([r, c]) => at(r, c) < 0)) return '판 밖으로 나가요'; if (cells.some(([r, c]) => at(r, c))) return '다른 조각과 겹쳐요';
-  if (cells.some(([r, c]) => at(r + 1, c) === me || at(r - 1, c) === me || at(r, c + 1) === me || at(r, c - 1) === me)) return '내 조각과 변이 닿아요'; return BK.isFirst(st, p) ? '시작 칸을 덮어야 해요' : '모서리가 닿아야 해요';
+  const N = st.N, at = (r, c) => r >= 0 && c >= 0 && r < N && c < N ? st.board[r*N + c] : -1, me = p + 1; if (cells.some(([r, c]) => at(r, c) < 0)) return '판 밖이에요'; if (cells.some(([r, c]) => at(r, c))) return '조각이 겹쳐요';
+  if (cells.some(([r, c]) => at(r + 1, c) === me || at(r - 1, c) === me || at(r, c + 1) === me || at(r, c - 1) === me)) return '변이 닿아요'; return BK.isFirst(st, p) ? '시작 칸을 덮으세요' : '모서리를 이으세요';
 }
 // shows the piece at the place nearest to the point (r, c) where it may lie, up to `far` cells away; else right there, unlit. turned: what it costs to turn it for that, null: not at all
 function show(r, c, far, turned = null) {

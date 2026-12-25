@@ -145,7 +145,7 @@ vec3 air(vec3 ro, vec3 rd, float T){
       if (m.hop) { const u = (t - m.hop)/360; busy = true; if (u >= 1) { m.hop = 0; m.z = 0; } else if (u > 0) m.z = 11*Math.sin(Math.PI*u)*low; }
       m.glow = go(m.glow, base, m.flash ? 55 : 190);
     }
-    if (ghost) { const q = ghost; q.x = go(q.x, q.tx, 38); q.y = go(q.y, q.ty, 38); q.yaw = go(q.yaw, 0, 62); q.over = go(q.over, 0, 72); q.z = go(q.z, q.ok ? 9 : 14, 70); q.glow = go(q.glow, q.ok ? .72 : 0, 70); q.lit = go(q.lit ?? 1, q.ok ? 1 : 0, 60); q.solid = go(q.solid, q.ok ? .90 : .66, 60); }
+    if (ghost) { const q = ghost; q.x = go(q.x, q.tx, 38); q.y = go(q.y, q.ty, 38); q.yaw = go(q.yaw, 0, 62); q.over = go(q.over, 0, 72); q.z = go(q.z, q.ok ? 9 : 14, 70); q.glow = go(q.glow, q.ok ? .95 : 0, 70); q.lit = go(q.lit ?? 1, q.ok ? 1 : 0, 60); q.solid = go(q.solid, q.ok ? .90 : .66, 60); }
     for (let k = 0; k < n*n; k++) { const q = cells[k]; if (t < since && !S.still) busy = true; else q.dot = go(q.dot, q.wd || 0, 130); q.start = go(q.start, q.ws || 0, 160); }
     if (over && t < over + 1600) busy = true; bits = bits.filter(b => t < b.t0 + b.life); if (bits.length) busy = true;
     return busy;

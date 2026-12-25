@@ -542,7 +542,7 @@
     let coordKey = null;
     function letters() {
       const key = leans() ? flipped() + '/' + wrap.offsetWidth : ''; if (key === coordKey) return; coordKey = key; coord.innerHTML = G.coords || ''; if (!key) return; const f = flipped() ? -1 : 1;
-      for (const e of coord.children) { const x = e.getAttribute('x') - 262, y = e.getAttribute('y') - 262, [u, v] = y > 250 ? StageScene.spot(x, 256*f) : StageScene.spot(-256*f, y - 4); e.setAttribute('x', (262 + u).toFixed(1)); e.setAttribute('y', (266 + v).toFixed(1)); }
+      for (const e of coord.children) { const x = e.getAttribute('x') - 262, y = e.getAttribute('y') - 262, [u, v] = e.dataset.in ? StageScene.spot(x, y) : y > 250 ? StageScene.spot(x, 256*f) : StageScene.spot(-256*f, y - 4); e.setAttribute('x', (262 + u).toFixed(1)); e.setAttribute('y', (266 + v).toFixed(1)); }
     }
     // a moment of the review: a name on both moves, and a line along the way of one that travels; the names keep off the moves and each other
     function sayMoves(s, m, best) {
