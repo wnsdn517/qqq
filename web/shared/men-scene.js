@@ -14,7 +14,7 @@
 //     chain    true: a light runs from the piece that has moved through all that is joined with it (loa)
 //     name     square -> its name
 //     world    a game with a place and materials of its own, seen at a slant that never changes: {ground, skin: glsl statements for `col` of the table and of a piece, bits: glsl colour of what flies up,
-//              sky: {frag, mood(state, struck: ms since the last blow)}, land: the sound of a piece set down, slam: jumps go up high and come down hard, puff(kind) -> how the bits fly}
+//              sky: {frag, mood(state, struck: ms since the last blow)}, land: the sound of a piece set down, slam: jumps go up high and come down hard, puff(kind) -> how the bits fly, above: seen from straight above after all}
 //   M.art      for Stage.mount: art. The state:
 //     {b: [n*n] -1 empty | colour + 2*kind, last: null | {path: [squares], takes: [[square, which hop]], clone: the first square keeps its piece,
 //      jump: over other pieces, also: [from, to] of a second piece, fill: [squares that fill up after it]}, sel: square | -1, held: the square a selected piece has got to in a move half made, gone: [taken on the way],
@@ -205,7 +205,7 @@ vec3 air(vec3 ro, vec3 rd, float T){
     }
     const clear = (r, h, a) => r*Math.abs(Math.sin(a)) + h*Math.abs(Math.cos(a)) - h, ease = u => u < .5 ? 4*u*u*u : 1 - Math.pow(-2*u + 2, 3)/2;
     function step(t, dt, S) {
-      const side = S.side, low = (hi, lo) => W ? hi : hi + (lo - hi)*side; let busy = false; const go = (v, to, ms = 80) => { const d = to - v; if (Math.abs(d) < .004) return to; busy = true; return S.still ? to : v + d*(1 - Math.exp(-dt/ms)); };
+      const side = S.side, low = (hi, lo) => W && !W.above ? hi : hi + (lo - hi)*side; let busy = false; const go = (v, to, ms = 80) => { const d = to - v; if (Math.abs(d) < .004) return to; busy = true; return S.still ? to : v + d*(1 - Math.exp(-dt/ms)); };
       for (const m of all) {
         if (m.cell < 0 && !m.out) continue;
         if (m.later && (t >= m.later.at || S.still)) { const { at: _, ...q } = m.later; m.later = null; m.k = q.k; m.wantH = q.h; m.wantR = q.r; }
@@ -268,7 +268,7 @@ vec3 air(vec3 ro, vec3 rd, float T){
       for (let k = 0; k < N; k++) if (differ(k, 3)) add(((k % n) - (n - 1)/2)*PITCH, (Math.floor(k/n) - (n - 1)/2)*PITCH, a[(3*COLS + k)*4 + 3] === b[(3*COLS + k)*4 + 3] ? PITCH/2 + 2 : PITCH*2, 2*H0);
     }
     const art = { glsl: { both, view, grid: true }, n: COLS, rows: 5, loose: { n: MAX, get r() { return R0; }, get most() { return PITCH*.11; }, carry: true, set(d, i, x, y) { const v = Math.hypot(x, y), p = i*4, q = (2*COLS + i)*4; d[p] += x; d[p + 1] += y; if (v > .05 && Math.abs(Math.sin(d[q])) < .02) { d[p + 2] += v*.35; d[q] += v*.022; d[q + 1] = Math.atan2(-x, y); } } }, apply, step, fill, boxes, reach, atlas, ...(o.sizes ? { grid: () => [n, PITCH, TH] } : {}), pace: o.pace || 1050, lobby: { roll: -.5, ...o.lobby } };
-    if (W) Object.assign(art, { sky: { frag: W.sky.frag, mood: () => W.sky.mood(st, performance.now() - struck) }, play: { tilt: .28, zoom: .98, small: .97, H: 1500, y: .49 }, end: { tilt: .84, roll: .2 }, pick(a, d) { const t = (4 - a[2])/d[2]; return { x: a[0] + d[0]*t, y: a[1] + d[1]*t }; } });
+    if (W) Object.assign(art, { sky: { frag: W.sky.frag, mood: () => W.sky.mood(st, performance.now() - struck) } }); if (W && !W.above) Object.assign(art, { play: { tilt: .28, zoom: .98, small: .97, H: 1500, y: .49 }, end: { tilt: .84, roll: .2 }, pick(a, d) { const t = (4 - a[2])/d[2]; return { x: a[0] + d[0]*t, y: a[1] + d[1]*t }; } });
 
     // ---------- the flat board, the pictures, the hand ----------
     const svg = k => at(k).map(v => +(v + HALF).toFixed(2)), R = +(R0*1.02).toFixed(1), name = o.name || (k => LET[k % n] + (n - Math.floor(k/n))), odd = k => (k % n + Math.floor(k/n)) & 1;
