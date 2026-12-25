@@ -9,15 +9,15 @@ const float PITCH = 62., TH = 28.5, NC = 8.;
 /*GRID*/
 const float DR = ${DR.toFixed(1)}, DH = ${DH};
 float tone(vec2 id){ return 0.; }                 // how much lighter a tile is than its neighbours
-// D(0, 3) = the ring on the water: x y, how far it has got, how strong
-// D(k, 0) = lift, angle, axis, size | D(k, 1) = colour of the upper face, glow, how solid, colour share of the light | D(k, 2) = tile: strength, rim, colour, dot
+// D(0, 4) = the ring on the water: x y, how far it has got, how strong
+// D(k, 0) = lift, angle, axis, size | D(k, 1) = colour of the upper face, glow, how solid, colour share of the light | D(k, 2) = tile: strength, rim, colour, dot | D(k, 3) = pushed askew: x y
 vec4 light(vec2 p){
   vec2 q = floor(p/PITCH + 4.); vec4 s = vec4(0, 0, 1, 1); vec2 dn = -uKey.xy/uKey.z;
   for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
     vec2 c = q + vec2(i, j); if (min(c.x, c.y) < 0. || max(c.x, c.y) > 7.) continue;
     int k = int(c.y*8. + c.x); vec2 at = (c - 3.5)*PITCH; vec4 a = D(k, 0), t = D(k, 2);
     if (t.w > .01) { float d = length(p - at); s[t.z > .5 ? 1 : 0] += t.w*exp(-d*d/150.)*.2; }
-    if (a.w < .01) continue;
+    if (a.w < .01) continue; at += D(k, 3).xy;
     vec4 b = D(k, 1); float up = max(a.x, 0.), d = length(p - at), R = DR*a.w, e = max(d - R, 0.);
     float li = b.y*b.z*a.w*(exp(-e/6.)*.20 + exp(-e/26.)*.05)/(1. + up*.03);
     s.x += li*(1. - b.w)*.8; s.y += li*b.w*.10;
@@ -47,7 +47,7 @@ void pieces(vec3 ro, vec3 rd, inout Hit h){
   for (int i = 0; i < 14; i++) {
     if (min(c.x, c.y) >= 0. && max(c.x, c.y) <= 7.) {
       int k = int(c.y*8. + c.x); vec4 a = D(k, 0);
-      if (a.w > .01) { float t; vec3 n, q; if (puck(ro, rd, (c - 3.5)*PITCH, a, t, n, q) && t < h.t) { h.t = t; h.n = n; h.m = 20; h.a = vec4(q, a.y); h.b = D(k, 1); return; } }
+      if (a.w > .01) { float t; vec3 n, q; if (puck(ro, rd, (c - 3.5)*PITCH + D(k, 3).xy, a, t, n, q) && t < h.t) { h.t = t; h.n = n; h.m = 20; h.a = vec4(q, a.y); h.b = D(k, 1); return; } }
     }
     if (min(tm.x, tm.y) > 1.) break;
     if (tm.x < tm.y) { c.x += st.x; tm.x += inv.x; } else { c.y += st.y; tm.y += inv.y; }
@@ -57,14 +57,14 @@ vec3 top(vec3 P, vec3 rd, int m, vec3 N){
   vec2 id = clamp(floor(P.xy/PITCH + 4.), 0., 7.); vec4 t = D(int(id.y*8. + id.x), 2);
   vec3 c = uPal[t.z > .5 ? 1 : 0], col = stone(P, rd, m, N, shine(P.xy), t, c); float d = length(P.xy - cellAt(id));
   if (m == 11) col *= mix(vec3(.95, 1.0, 1.005), vec3(.86, 1.06, 1.10), uDark)*(.965 + .07*noise(P.xy*.022 + 5.));
-  { vec4 w = D(0, 3); if (w.w > .004) { float u = length(P.xy - w.xy) - w.z, k = sin(u*.17)*exp(-u*u/900.)*w.w; col *= 1. + .34*k; } }
+  { vec4 w = D(0, 4); if (w.w > .004) { float u = length(P.xy - w.xy) - w.z, k = sin(u*.17)*exp(-u*u/900.)*w.w; col *= 1. + .34*k; } }
   return m == 11 && t.w > .01 ? mark(col, c, t.w*smoothstep(7., 5.4, d)*mix(.62, .85, uDark)) : col;      // a square to play on
 }
 vec3 shade(vec3 ro, vec3 rd, Hit h){
   vec3 P = ro + rd*h.t;
   if (h.m != 20) return top(P, rd, h.m, h.n);
   // a smooth, matt pebble: one plain colour a side, so the count can be read
-  vec3 q = h.a.xyz, N = h.n; float rad = length(q.xy)/DR; bool one = (q.z > (abs(sin(h.a.w)) < .12 ? -sign(cos(h.a.w))*3.*DH : 0.)) == (h.b.x < .5);      // lying flat, it shows one colour only
+  vec3 q = h.a.xyz, N = h.n; float rad = length(q.xy)/DR; bool one = (q.z > (abs(sin(h.a.w)) < .30 ? -sign(cos(h.a.w))*3.*DH : 0.)) == (h.b.x < .5);      // lying flat, it shows one colour only
   float top2 = smoothstep(.72, .98, abs(q.z)/DH), n = noise(P.xy*.5 + q.z)*.6 + noise(P.xy*1.9)*.4, dif = max(dot(N, uKey), 0.);
   vec3 c = one ? uPal[0]*mix(.95, .80, uDark) : uPal[1]*mix(.95, .98, uDark);
   vec3 col = c*(.95 + .10*n)*(amb()*1.05 + cLamp*dif*1.25);
@@ -148,26 +148,26 @@ vec3 air(vec3 ro, vec3 rd, float T){ if (uCut < .5 && gA > .999 && (ro + rd*T).z
   }
   let ghost = 0, ghostAt = -1;
   function fill(data) {
-    let top = 2*DH + 1;
+    let top = 2*DH + 1; data.fill(0, 3*N*4);
     for (let k = 0; k < N; k++) {
       const d = disc[k], q = tile[k], share = d.c ? 1 : 0, half = (1 - Math.cos(d.a))/2;
       data.set([d.z, d.a, d.ax, d.s], k*4); data.set([d.c, d.glow, 1, share + (1 - 2*share)*half], (N + k)*4); data.set([q.a, q.rim, q.c, q.dot], (2*N + k)*4);
       if (d.s > 0) top = Math.max(top, d.z + DH + Math.max(DH, Math.abs(Math.sin(d.a))*DR + DH) + 1);
     }
-    data.set(wave1 && wave1.a ? [wave1.x, wave1.y, wave1.r, wave1.a] : [0, 0, 0, 0], 3*N*4);
+    data.set(wave1 && wave1.a ? [wave1.x, wave1.y, wave1.r, wave1.a] : [0, 0, 0, 0], 4*N*4);
     if (st && hot >= 0 && st.b[hot] < 0) { data.set([0, 0, 0, 1], hot*4); data.set([st.turn, .9, .55, st.turn], (N + hot)*4); }   // where the finger is: a puck not laid yet
     return top;
   }
   // for the renderer: a disc gives light and shadow to the two tiles around its own, a tile only changes itself
   function reach(a, b, add) {
-    const w = 3*N*4; if (a[w + 2] !== b[w + 2] || a[w + 3] !== b[w + 3]) for (const d of [a, b]) if (d[w + 3] > 0) { const R = d[w + 2] + 80; add(d[w], d[w + 1], R, 1); }
+    const w = 4*N*4; if (a[w + 2] !== b[w + 2] || a[w + 3] !== b[w + 3]) for (const d of [a, b]) if (d[w + 3] > 0) { const R = d[w + 2] + 80; add(d[w], d[w + 1], R, 1); }
     for (let k = 0; k < N; k++) {
       const [x, y] = xy(k), p = k*4, q = (N + k)*4, r = (2*N + k)*4, d = i => a[i] !== b[i];
-      if (d(p) || d(p + 1) || d(p + 2) || d(p + 3) || d(q) || d(q + 1) || d(q + 2) || d(q + 3)) add(x, y, 2.5*PITCH + 3, Math.max(a[p], b[p]) + DR + 2*DH);
+      if (d(p) || d(p + 1) || d(p + 2) || d(p + 3) || d(q) || d(q + 1) || d(q + 2) || d(q + 3) || d(p + 3*N*4) || d(p + 3*N*4 + 1)) add(x, y, 2.5*PITCH + 3, Math.max(a[p], b[p]) + DR + 2*DH);
       else if (d(r + 3) || d(r + 2)) add(x, y, 2.5*PITCH + 3, 2*DH); else if (d(r) || d(r + 1)) add(x, y, PITCH/2 + 2);
     }
   }
-  window.ReversiScene = { glsl: { both, view, grid: true }, n: N, rows: 4, apply, step, fill, reach, pace: 1100, lobby: { roll: -.5 },
+  window.ReversiScene = { glsl: { both, view, grid: true }, n: N, rows: 5, loose: { most: 6.8, each(put) { disc.forEach((d, k) => { if (d.s > .5) put(k, ...xy(k), DR); }); }, set(d, k, x, y) { d[(3*N + k)*4] = x; d[(3*N + k)*4 + 1] = y; const v = Math.hypot(x, y); if (v > .05) { d[k*4] += v*.42; d[k*4 + 1] += v*.026; d[k*4 + 2] = Math.atan2(-x, y); } } }, apply, step, fill, reach, pace: 1100, lobby: { roll: -.5 },
     // the shallows around the board, plain and still; the ring of the last stone runs on over them. mood: how far it has got (0 = none), where it began
     sky: { mood() { const w = wave1; if (!w) return [0, 0]; const v = (performance.now() - w.at)/2600; return v >= 1 ? [0, 0] : [Math.max(.001, v), Math.round(w.x/PITCH + 3.5) + 8*Math.round(w.y/PITCH + 3.5)]; }, frag: `
 vec3 sky(vec3 ro, vec3 rd){

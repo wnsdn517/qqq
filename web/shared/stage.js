@@ -165,7 +165,7 @@
     const count = rs => ({ w: rs.filter(r => r.result === 'win').length, l: rs.filter(r => r.result === 'loss').length, d: rs.filter(r => r.result === 'draw').length }), wl = c => `${c.w}승 ${c.l}패` + (c.d ? ` ${c.d}무` : '');
     const day = d => { const t = new Date(d), z = x => new Date(x).setHours(0, 0, 0, 0), n = Math.round((z(Date.now()) - z(t))/864e5); return n === 0 ? '오늘' : n === 1 ? '어제' : `${t.getMonth() + 1}월 ${t.getDate()}일`; };
     const S = 116, glow = p => `<radialGradient id="rb-${p}"><stop class="${p}" offset="0" stop-opacity=".42"/><stop class="${p}" offset=".5" stop-opacity=".12"/><stop class="${p}" offset="1" stop-opacity="0"/></radialGradient>`;
-    let pick = 'all', all = null;
+    let pick = 'all', all = null; for (const k in G.kinds) KIND[k][0] = G.kinds[k];
     function picture(rec) {
       const g = open(rec), s = g.line.at[g.line.at.length - 1], home = g.mode === 'local' ? g.blue : g.mySeat, w = s.over, lit = (w === 0 || w === 1) && (w === home || g.mode === 'local'), p = G.picture(s, home, S), [x, y] = p.at?.(w) || [S/2, S/2];
       return `<svg class="rb-board st-pic" viewBox="0 0 ${S} ${S}" aria-hidden="true">${p.under}${lit ? `<circle class="rb-light" cx="${x}" cy="${y}" r="${S*.7}" fill="url(#rb-${(G.names ? w === 0 : w === home) ? 'p1' : 'p2'})"/>` : ''}${p.over}</svg>`;
@@ -190,7 +190,7 @@
     }
 
     function card(r, del) {
-      const k = kindOf(r), title = r.mode === 'ai' ? 'AI' : (KIND[k] || [''])[0], blue = r.blue ? 1 : 0, res = ({ win: '승리', loss: '패배', draw: '무승부', p1: names[blue] + ' 승', p2: names[1 - blue] + ' 승' })[r.result] || '';
+      const k = kindOf(r), title = r.mode === 'ai' ? 'AI' : (KIND[k] || [''])[0], blue = r.blue ? 1 : 0, res = G.outcome?.(r) || ({ win: '승리', loss: '패배', draw: '무승부', p1: names[blue] + ' 승', p2: names[1 - blue] + ' 승' })[r.result] || '';
       const a = el('a', 'rb-game ' + ({ win: 'won', loss: 'lost' }[r.result] || '')), name = el('b', null, el('span', null, title)); a.href = '#replay=' + r.id; a.innerHTML = picture(r); if (r.mode === 'ai' && LV[levelOf(r)]) name.append(' ', el('span', 'lv', LV[levelOf(r)]));
       a.append(name, el('small', null, el('span', 'res', res), ' ', el('span', null, `${r.moveCount ?? (r.moves || []).length}수`), ' ', el('span', null, day(r.date))));
       const b = el('button', 'rb-more'); b.type = 'button'; b.setAttribute('aria-label', '더 보기'); b.innerHTML = icon('<path d="M6 12h.01M12 12h.01M18 12h.01"/>'); b.onclick = () => UI.record(title, r, () => del(r)); return el('li', null, a, b);
@@ -307,7 +307,7 @@
       let r = null; try { r = JSON.parse(store.get('open', 'null')); } catch { } if (!r || !Array.isArray(r.moves) || !r.moves.length) return false;
       let g = null; try { g = openRec(r); const b = r.begun; if (b && !G.keep) g.line = lineOf(r.moves, b.free === undefined ? b.turn || undefined : { first: b.turn, free: b.free }); } catch { }      // who began and by which rule: a record leaves that to be worked out, a game in the middle cannot
       if (!g || g.line.codes.length !== r.moves.length || over(g) || g.mode === 'ai' && !G.foes[g.level]) return false;
-      const go = () => { if (!setup() || live || mode === 'online') return; mode = g.mode; if (mode === 'ai') level = g.level; Setup.leave(); begin({ ...g, rec: null, level, t0: Date.now() - (r.sec || 0)*1000, practice: !!r.practice, again: !!r.again }); controls(); refresh(); say('두던 판을 이어서 해요'); think(); };
+      const go = () => { if (!setup() || live || mode === 'online') return; mode = g.mode; if (mode === 'ai') level = g.level; Setup.leave(); begin({ ...g, rec: null, level, t0: Date.now() - (r.sec || 0)*1000, practice: !!r.practice, again: !!r.again }); controls(); refresh(); UI.back(G.id); say('두던 판을 이어서 해요'); think(); };
       waits = true; if (g.mode === 'ai' && G.gate?.(g.level)) { mode = 'ai'; level = g.level; controls(); gate().then(ok => { if (ok) go(); }); } else go();
       return true;
     }
@@ -542,7 +542,7 @@
     function renderRecords() { if (!window.Fx?.records || Fx.records.el.hidden) return; gal($('recList'), Records.list(G.id), r => { Records.remove(G.id, r.id); renderRecords(); }); }
 
     // ---------- the board ----------
-    const hand = G.hand({ play(code) { if (!myTurn() || !play(code)) return false; if (mode === 'online') Online.sent(G.wire ? G.wire(code) : code); return true; }, get state() { return tip(game); }, sound, bad() { sound('bad'); buzz([12, 40, 12]); StageScene.refuse(); } });
+    const hand = G.hand({ play(code) { if (!myTurn() || !play(code)) return false; if (mode === 'online') Online.sent(G.wire ? G.wire(code) : code); return true; }, get state() { return tip(game); }, sound(k) { if (k === 'pick') took = true; sound(k); }, bad() { sound('bad'); buzz([12, 40, 12]); StageScene.refuse(); } });
     function rotate(jump) { const on = flipped() && !leans(); if (svg.classList.contains('rotated') === on) return; if (jump) svg.style.transition = 'none'; svg.classList.toggle('rotated', on); if (jump) { svg.getBoundingClientRect(); svg.style.transition = ''; } }
     // the letters and numbers lie along the near edge and the left one; at a slant they go where these edges show
     let coordKey = null;
@@ -602,9 +602,10 @@
     function endButton() { const b = $('newBtn'), on = running(); if (b.classList.contains('ol-resign')) return; setLine(b, on ? '기권' : '새 게임'); b.classList.toggle('give', on); }
     function refresh() { endButton(); bars(); status(); board(); sceneView(); moves(); queueEval(); }
     const point = e => { const r = svg.getBoundingClientRect(), k = 524/r.width, f = flipped() ? -1 : 1; return { x: (e.clientX - r.left - r.width/2)*k*f, y: (e.clientY - r.top - r.height/2)*k*f, touch: e.pointerType !== 'mouse', ...(StageScene.on && G.art.pick ? G.art.pick(...StageScene.ray(e.clientX, e.clientY)) : {}) }; };
-    svg.addEventListener('pointerdown', e => { touch = e.pointerType !== 'mouse'; if (e.button || !myTurn()) return; try { svg.setPointerCapture(e.pointerId); } catch { } hand.down(point(e)); board(); });
-    svg.addEventListener('pointermove', e => { if (myTurn() && (e.buttons || e.pointerType === 'mouse') && hand.move(point(e), !!e.buttons) !== false) board(); });
-    svg.addEventListener('pointerup', e => { if (e.button || !myTurn()) return; hand.up(point(e)); board(); });
+    let took = false, off = false;      // took: the finger has a piece; off: it rubs over the pieces (StageScene.rubbing), and what it began is no move any more
+    svg.addEventListener('pointerdown', e => { touch = e.pointerType !== 'mouse'; StageScene.grip = off = took = false; if (e.button) return; try { svg.setPointerCapture(e.pointerId); } catch { } if (!myTurn()) return; hand.down(point(e)); StageScene.grip = took && !!G.art.loose?.carry; board(); });
+    svg.addEventListener('pointermove', e => { if (StageScene.rubbing) { if (!off && myTurn()) { hand.leave(); board(); } off = true; return; } if (myTurn() && (e.buttons || e.pointerType === 'mouse') && hand.move(point(e), !!e.buttons) !== false) board(); });
+    svg.addEventListener('pointerup', e => { if (e.button || !myTurn()) return; if (off || StageScene.rubbing) { off = false; hand.leave(); } else hand.up(point(e)); board(); });
     for (const t of ['pointercancel', 'pointerleave']) svg.addEventListener(t, () => { if (myTurn()) { hand.leave(); board(); } });
 
     // ---------- the lobby ----------
@@ -639,7 +640,7 @@
       if (setup() || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return; const N = cur().g.line.codes.length, c = cur().n, n = e.key === 'ArrowLeft' ? c - 1 : e.key === 'ArrowRight' ? c + 1 : e.key === 'Home' ? 0 : N;
       if (tour) { if (e.key.startsWith('Arrow')) { e.preventDefault(); if (e.key === 'ArrowRight' || tour.k) tourGo(tour.k + (e.key === 'ArrowRight' ? 1 : -1)); } return; } if (n < 0 || n > N || n === c) return; e.preventDefault(); stopReplay(); showAt(n);
     });
-    addEventListener('pagehide', park); document.addEventListener('visibilitychange', () => { if (document.hidden) park(); });
+    UI.park = park; addEventListener('pagehide', park); document.addEventListener('visibilitychange', () => { if (document.hidden) park(); });
     addEventListener('hashchange', () => { if (!fromHash() && view?.g.rec) closeReplay(); });
     document.addEventListener('records:open', renderRecords); $('recList').addEventListener('click', e => { if (e.target.closest('a[href*="#replay="]')) fromRecs = recScroll().map(x => x?.scrollTop || 0); });
     { let hid = 0; document.addEventListener('visibilitychange', () => { if (document.hidden) { hid = Date.now(); G.stop(); return; } if (hid && mode !== 'online') turnAt += Date.now() - Math.max(hid, turnAt); hid = 0; queueEval(); if (!aiTurn()) think(); }); }      // a hidden tab stops the clock
@@ -657,6 +658,7 @@
         QSound.at(StageScene.from, () => sound(k === 'turn' ? k + Math.max(0, Math.min(6, Math.round(i || 1) - 1)) : k));
       };
       StageScene.ontake = takeOff;      // the scene says when it is struck
+      let rubbed = 0; StageScene.onbrush = () => { const t = performance.now(); if (t - rubbed < 110) return; rubbed = t; sound('roll'); buzz(7); };      // pieces pushed askew by a hard rub
       StageScene.ontap = x => { touch = true; buzz(6); QSound.at(x, () => sound('step')); };      // the table before a game answers a tap
     }
 
@@ -691,5 +693,5 @@
     Stage.say = say; Stage.redo = () => { if (!live) { game = make(); refresh(); } };
     Stage.draw = refresh; Stage.now = { get game() { return game; }, get home() { return homeOf(cur().g); }, get view() { return view; }, get done() { return done; }, any: chance => G.any(tip(game), chance), play, showAt, swingAt };      // for the checks
   }
-  window.Stage = { spoils, page, field, worker, mount, voices };
+  window.Stage = { spoils, gallery, page, field, worker, mount, voices };
 })();

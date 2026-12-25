@@ -17,7 +17,7 @@
 //   M.art      for Stage.mount: art. The state:
 //     {b: [n*n] -1 empty | colour + 2*kind, last: null | {path: [squares], takes: [[square, which hop]], clone: the first square keeps its piece,
 //      jump: over other pieces, also: [from, to] of a second piece, fill: [squares that fill up after it]}, sel: square | -1, held: the square a selected piece has got to in a move half made, gone: [taken on the way],
-//      drag: {s, x, y}, dots: [squares to go to], hits: [squares to take], hot: square, able: [pieces that may move], warn: square | -1, turn, win, flip}
+//      drag: {s, x, y}, dots: [squares to go to], hits: [squares to take], hot: square, able: [pieces that may move], only: true: the others step back, warn: square | -1, turn, win, flip}
 //   M.at(k), M.point(p), M.coords, M.flat(g), M.picture(b, S, flip), M.say(path), M.hand(api, rules)
 //     rules    {from(state) -> [squares], to(state, path) -> Map(square -> move | null: the turn goes on from there | [moves]: ask choose(list, square, done)), why(state, square)}
 (() => {
@@ -125,7 +125,8 @@ vec3 air(vec3 ro, vec3 rd, float T){
     const all = [], tile = Array.from({ length: N }, () => ({ a: 0, rim: 0, c: 0, dot: 0, ring: 0, want: 0, wrim: 0, wdot: 0, wait: 0 })); let beams = [];
     let st = null, markT = 0, winT = 0, alarm = null, fell = 0;      // alarm: the man in danger beats like a heart for a while; fell: when the light of the last one goes out
     const colour = v => v & 1, kind = v => v >> 1, same = (a, b) => a === b || !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
-    function born(v, x, y) { let m = all.find(q => q.cell < 0 && !q.out); if (!m) { if (all.length >= MAX) return null; all.push(m = {}); } return Object.assign(m, { c: colour(v), k: kind(v), h: high(kind(v)), r: radius(kind(v)), cell: -1, x, y, z: 0, s: 0, a: 0, ax: 0, up: 0, rim: 0, glow: 1, solid: 1, turn: null, go: null, come: null, out: null, hop: 0, later: null, nudge: null, nx: 0, ny: 0, run: 0, lit: 0 }); }
+    function born(v, x, y) { let m = all.find(q => q.cell < 0 && !q.out); if (!m) { if (all.length < MAX) all.push(m = {}); else if (!(m = all.find(q => q.cell < 0))) return null; }      // on a full board one on its way out makes room
+      return Object.assign(m, { c: colour(v), k: kind(v), h: high(kind(v)), r: radius(kind(v)), cell: -1, x, y, z: 0, s: 0, a: 0, ax: 0, up: 0, rim: 0, glow: 1, solid: 1, turn: null, go: null, come: null, out: null, hop: 0, later: null, nudge: null, nx: 0, ny: 0, run: 0, lit: 0 }); }
     // to: the groove it is knocked into, else it goes down where it stands
     const drop = (m, t, to, hit) => { m.cell = -1; m.go = m.come = m.turn = m.nudge = null; m.hop = m.nx = m.ny = 0; m.out = { t0: t, to, hit, x: m.x, y: m.y }; };
     // the groove beside a piece that is pushed towards (px, py): that way, rather where nobody stands, else nearest the reader
@@ -182,7 +183,7 @@ vec3 air(vec3 ro, vec3 rd, float T){
       }
       if (g.win === 0 || g.win === 1) { if (!prev || prev.win !== g.win) { winT = end; for (const m of all) m.hop = m.cell >= 0 && colour(g.b[m.cell]) === g.win ? end + 330 + Math.hypot(m.x, m.y)*1.3 : 0; } } else winT = 0;
       const lead = g.held >= 0 ? g.held : -1, gone = new Set(g.gone || []), able = new Set(g.able || []);
-      for (const m of all) { const c = m.cell, on = c >= 0; m.wup = on && c === g.sel ? 1 : 0; m.to = on && c === g.sel && lead >= 0 ? at(lead) : null; m.wrim = on && c === g.warn ? 1.25 : on && c === g.sel ? .75 : on && able.has(c) ? .42 : 0; m.rc = on && c === g.warn ? 1 - m.c : m.c; m.wsolid = on && gone.has(c) ? .3 : 1; m.dim = on && c === g.dimmed ? g.dim : 1; m.fell = on && c === g.fell; }
+      for (const m of all) { const c = m.cell, on = c >= 0; m.wup = on && c === g.sel ? 1 : 0; m.to = on && c === g.sel && lead >= 0 ? at(lead) : null; m.wrim = on && c === g.warn ? 1.25 : on && c === g.sel ? .75 : on && able.has(c) ? g.only ? 1 : .42 : 0; m.rc = on && c === g.warn ? 1 - m.c : m.c; m.wsolid = on && gone.has(c) ? .3 : 1; m.dim = on && c === g.dimmed ? g.dim : on && g.only && !able.has(c) ? .42 : 1; m.fell = on && c === g.fell; }
       const dots = new Set(g.dots || []), hits = new Set(g.hits || []), put = (k, a, rim, c) => { if (k == null || k < 0) return; const q = tile[spot(k)]; q.want = a; q.wrim = rim; q.c = c; };
       for (const q of tile) { q.want = q.wrim = 0; q.wdot = 0; q.wait = one ? markT + 60 : 0; }
       // a way out: a beam of light runs along it from the one who may take it, and stays while it is open. g.beams: [[from, last square]]
@@ -257,7 +258,7 @@ vec3 air(vec3 ro, vec3 rd, float T){
       for (let k = 70; k < 80; k++) if (differ(k, 0) || differ(k, 1)) for (const d of [a, b]) if (d[(COLS + k)*4] > .002) add(d[k*4], d[k*4 + 1], d[k*4 + 3]*7, d[k*4 + 2] + d[k*4 + 3]*7);
       for (let k = 0; k < N; k++) if (differ(k, 3)) add(((k % n) - (n - 1)/2)*PITCH, (Math.floor(k/n) - (n - 1)/2)*PITCH, a[(3*COLS + k)*4 + 3] === b[(3*COLS + k)*4 + 3] ? PITCH/2 + 2 : PITCH*2, 2*H0);
     }
-    const art = { glsl: { both, view, grid: true }, n: COLS, rows: 5, apply, step, fill, boxes, reach, atlas, pace: o.pace || 1050, lobby: { roll: -.5, ...o.lobby } };
+    const art = { glsl: { both, view, grid: true }, n: COLS, rows: 5, loose: { n: MAX, r: R0, most: PITCH*.11, carry: true, set(d, i, x, y) { const v = Math.hypot(x, y), p = i*4, q = (2*COLS + i)*4; d[p] += x; d[p + 1] += y; if (v > .05 && Math.abs(Math.sin(d[q])) < .02) { d[p + 2] += v*.35; d[q] += v*.022; d[q + 1] = Math.atan2(-x, y); } } }, apply, step, fill, boxes, reach, atlas, pace: o.pace || 1050, lobby: { roll: -.5, ...o.lobby } };
     if (W) Object.assign(art, { sky: { frag: W.sky.frag, mood: () => W.sky.mood(st, performance.now() - struck) }, play: { tilt: .28, zoom: .98, small: .97, H: 1500, y: .49 }, end: { tilt: .84, roll: .2 }, pick(a, d) { const t = (4 - a[2])/d[2]; return { x: a[0] + d[0]*t, y: a[1] + d[1]*t }; } });
 
     // ---------- the flat board, the pictures, the hand ----------

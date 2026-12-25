@@ -6,7 +6,7 @@
      UI.menu(title, ways, text)                  a question with a few big answers; UI.newGame / UI.record: the two of them every page has
      UI.prize(text, prize, name)                 under the words of a result: the wins in a row (Records.prize); name: who was beaten
      UI.rgb(css)                                 a colour as [r, g, b] from 0 to 1
-     UI.hand({board, at, tap, wake})             the hand over the lit table: its light, and the turning of the table before and after a game
+     UI.hand({board, at, tap, wake, brush})             the hand over the lit table: its light, and the turning of the table before and after a game
      UI.dawn(w, night)                           the lamp is lit, w from 0 to 1 */
 (() => {
   'use strict';
@@ -149,7 +149,7 @@
     }
     row('화면', '', seg); sw('입체 효과', '빛과 그림자로 판을 그려요. 화면이 느리면 끄세요', () => scene.active, v => { scene.enable(v); draw(); });
     if (above) sw('위에서 보기', '말이 서로 가리지 않게 똑바로 내려다봐요', () => pref('above'), v => set('above', v));
-    sw('형세 보기', '지금 누가 앞서는지와 실수를 보여줘요', () => pref('outlook'), v => set('outlook', v)); if (coords) sw('좌표 보기', '', () => pref('coord'), v => set('coord', v)); sw('소리', '', () => Fx.sound.on, v => Fx.sound.set(v));
+    if (pref) sw('형세 보기', '지금 누가 앞서는지와 실수를 보여줘요', () => pref('outlook'), v => set('outlook', v)); if (coords) sw('좌표 보기', '', () => pref('coord'), v => set('coord', v)); sw('소리', '', () => Fx.sound.on, v => Fx.sound.set(v));
     const lang = document.createElement('select'); lang.dataset.noI18n = ''; lang.setAttribute('aria-label', '언어'); for (const [k, n] of Object.entries(I18n.names)) lang.add(new Option(n, k, false, k === I18n.lang)); lang.onchange = () => I18n.set(lang.value); row('언어', '', lang);
     document.querySelector('.rail').addEventListener('click', e => { if (document.body.classList.contains('setup') && e.target.closest('.foe, .seg button, .tabs button, .prep-more, .prep-back')) tick(); });
     for (const [id, k] of [['undoBtn', 'Z'], ['rotateBtn', 'R'], ['newBtn', 'N']]) if ($(id)) $(id).dataset.key = k;      // their keys, shown on hover
@@ -185,11 +185,17 @@
   // at(): {on, name: 'lobby' | 'play' | 'end', tilt: the camera's, up: the board stands upright, eye: {m: its turn, x y f h} or null, px: canvas pixels to one of css, mine: may the player move}
   // tap([x, y], side): the table was tapped before a game, side: -1 left .. 1 right; wake(): there is something to draw
   // The near side of the table goes with the finger, wherever it was taken; on an upright one that is its front
-  // The table gives way a little under a finger and swings back when it is let go; turned by hand it leans into the turn. Never by itself at a move
-  // What comes back: px, py: that give (turned about the upright and the level axis of the screen); yaw, lean, drift: how far the table is turned by hand and turns on after the end; sx, sy: the mouse, softly; a: how strong the light is
-  function hand({ board, at, tap, wake }) {
+  // The table itself stands firm in play; turned by hand or turned round it leans into the turn. What a hard rub moves is the pieces (brush)
+  // What comes back: px, py: that lean (turned about the upright and the level axis of the screen); yaw, lean, drift: how far the table is turned by hand and turns on after the end; sx, sy: the mouse, softly; a: how strong the light is
+  function hand({ board, at, tap, wake, brush }) {
     const H = { x: 0, y: 0, r: 74, a: 0, yaw: 0, lean: 0, v: 0, drift: 0, held: null, sx: 0, sy: 0, px: 0, py: 0 }, now = () => performance.now(), free = $('lobbyFree'), HALF = 262;
-    const GIVE = .075, SWING = .0165; let gx = 0, gy = 0, qx = 0, qy = 0; const press = e => { const r = board.getBoundingClientRect(), c = v => Math.max(-1, Math.min(1, v)); if (still.matches || at().name !== 'play') return; gx = -GIVE*c((e.clientX - r.left - r.width/2)/r.width*2); gy = -GIVE*c((e.clientY - r.top - r.height/2)/r.height*2); wake(); };
+    const SWING = .0165, HARD = .0032; let qx = 0, qy = 0, rub = null, trail = [];
+    // a hard rub over the pieces: as fast as the whole board in a third of a second, and some way long. A tap, a drag, a light touch do nothing. brush(from, to, how hard) -> were there any
+    const rubs = (e, q) => {
+      const t = now(), w = board.getBoundingClientRect().width || 1, p = under(e), r = rub; if (!r || !p || !brush || q.grip || still.matches) { trail = p ? [[t, p]] : []; rub = { x: e.clientX, y: e.clientY, t, p, v: 0, way: r?.way || 0 }; return; }
+      const dt = t - r.t, d = Math.hypot(e.clientX - r.x, e.clientY - r.y)/w; if (dt < 7) return; const v = dt > 90 ? 0 : r.v*.4 + d/dt*.6, way = r.way + d; rub = { x: e.clientX, y: e.clientY, t, p, v, way }; trail = trail.filter(z => t - z[0] < 150); trail.push([t, p]);
+      if (v > HARD && way > .08 && r.p) { const k = Math.min(1, (v/HARD - 1)/1.4), way1 = H.rubbing || trail.length < 2 ? [r.p, p] : trail.map(z => z[1]); let any = false; for (let i = 1; i < way1.length; i++) if (brush(way1[i - 1], way1[i], k)) any = true; if (any) { H.rubbing = true; wake(); } }      // the first time from where it began
+    };
     let mx = 0, my = 0, tx = 0, ty = 0, to = 0, down = false, touch = false, seen = 0, no = -1e9, moved = false, freed = 0;
     function under(e) {      // the spot of the table under the pointer
       const { eye, px } = at(); if (!eye) return null; const { m, x, y, f, h } = eye, a = (e.clientX*px - x)/f, b = (e.clientY*px - y)/f;
@@ -197,7 +203,7 @@
     }
     const light = (e, a) => { const p = still.matches ? null : under(e); if (!p) { to = 0; return; } if (H.a < .02) [H.x, H.y] = p; [tx, ty] = p; to = a; touch = e.pointerType !== 'mouse'; seen = now(); wake(); };
     addEventListener('pointermove', e => {
-      mx = e.clientX/innerWidth*2 - 1; my = e.clientY/innerHeight*2 - 1; const q = at(), h = H.held; if (!q.on) return; if (down) press(e);
+      mx = e.clientX/innerWidth*2 - 1; my = e.clientY/innerHeight*2 - 1; const q = at(), h = H.held; if (!q.on) return; if (down && q.name === 'play') rubs(e, q);
       if (h && h.id === e.pointerId) {
         const dx = e.clientX - h.x, dy = e.clientY - h.y, k = 2.5/Math.min(innerWidth, 620), t = now(); h.way += Math.hypot(dx, dy); h.x = e.clientX; h.y = e.clientY; if (h.way < 7) return;
         if (!moved) { moved = true; document.body.classList.add('scene-held'); } H.yaw += dx*k*h.dir; H.v = H.v*.6 + dx*k*h.dir/Math.max(6, t - h.t)*.4; h.t = freed = t; H.lean = Math.max((q.up ? -.5 : .30) - q.tilt, Math.min((q.up ? -.05 : 1.24) - q.tilt, H.lean - dy*k*.55)); to = 0; wake(); return;
@@ -205,11 +211,11 @@
       if (!q.eye || (!board.contains(e.target) && e.target !== free) || (e.pointerType !== 'mouse' && !down)) { to = 0; return; } light(e, down ? 1 : q.name !== 'play' || q.mine ? .55 : .3);
     }, { passive: true });
     addEventListener('pointerdown', e => {
-      const { on, name, up } = at(); if (!on || e.button || !e.isPrimary) return; const mine = name === 'end' ? board.contains(e.target) : name === 'lobby' && e.target === free; if (!mine && !board.contains(e.target)) return; down = true; light(e, 1); press(e);
+      const { on, name, up } = at(); if (!on || e.button || !e.isPrimary) return; const mine = name === 'end' ? board.contains(e.target) : name === 'lobby' && e.target === free; if (!mine && !board.contains(e.target)) return; down = true; light(e, 1); H.rubbing = false; rub = null; if (name === 'play') rubs(e, at());
       if (mine) { H.held = { id: e.pointerId, x: e.clientX, y: e.clientY, way: 0, t: now(), dir: up ? -1 : 1 }; moved = false; H.v = 0; try { e.target.setPointerCapture(e.pointerId); } catch { } }
     });
     const up = e => {
-      down = false; gx = gy = 0; wake(); seen = now(); if (e.pointerType !== 'mouse' || e.type === 'pointercancel') to = 0; const h = H.held; if (!h || h.id !== e.pointerId) return; H.held = null; freed = now(); document.body.classList.remove('scene-held'); if (now() - h.t > 60) H.v = 0; wake();
+      down = false; H.rubbing = false; rub = null; seen = now(); if (e.pointerType !== 'mouse' || e.type === 'pointercancel') to = 0; const h = H.held; if (!h || h.id !== e.pointerId) return; H.held = null; freed = now(); document.body.classList.remove('scene-held'); if (now() - h.t > 60) H.v = 0; wake();
       if (h.way < 7 && at().name === 'lobby' && e.type === 'pointerup') { const p = under(e); if (p) { tap(p, e.clientX/innerWidth*2 - 1); wake(); } }
     };
     for (const t of ['pointerup', 'pointercancel']) addEventListener(t, up);
@@ -223,7 +229,7 @@
           const q = !touch && !down && t - seen > 1500 ? 0 : to, f = 1 - Math.exp(-dt/42), wide = touch ? 96 : down ? 52 : 78; H.x += (tx - H.x)*f; H.y += (ty - H.y)*f; H.r += (wide - H.r)*(1 - Math.exp(-dt/70));
           H.a += (q - H.a)*(1 - Math.exp(-dt/(q > H.a ? 70 : 230))); if (!q && H.a < .006) H.a = to = 0; busy = true;
         }
-        const bx = name === 'play' ? gx : Math.max(-.09, Math.min(.09, H.v*26)), by = name === 'play' ? gy : 0;
+        const bx = name === 'play' ? 0 : Math.max(-.09, Math.min(.09, H.v*26)), by = 0;
         if (bx || by || H.px || H.py || qx || qy) {
           for (let left = Math.min(dt, 100); left > 0; left -= 8) { const s = Math.min(8, left), w = SWING; qx += (w*w*(bx - H.px) - .62*w*qx)*s; qy += (w*w*(by - H.py) - .62*w*qy)*s; H.px += qx*s; H.py += qy*s; }
           if (Math.abs(bx - H.px) + Math.abs(by - H.py) < 4e-4 && Math.abs(qx) + Math.abs(qy) < 6e-6) { H.px = bx; H.py = by; qx = qy = 0; } else busy = true;
@@ -238,7 +244,7 @@
       shakes: t => t - no < 480,
       glow(t) { const a = t - no, k = a < 480 ? Math.exp(-a/150) : 0; return [H.x + 9*k*Math.sin(a/21), H.y, H.r, Math.max(H.a, k > .02 ? .9*k : 0)]; },      // the light: x y radius strength; where nothing can be done it shakes its head
       refuse() { if (still.matches) return; no = now(); wake(); },
-      rest(dark) { Object.assign(H, { yaw: 0, lean: 0, v: 0, drift: 0, sx: 0, sy: 0, px: 0, py: 0, held: null }); to = gx = gy = qx = qy = 0; if (dark) H.a = 0; },
+      rest(dark) { Object.assign(H, { yaw: 0, lean: 0, v: 0, drift: 0, sx: 0, sy: 0, px: 0, py: 0, held: null }); to = qx = qy = 0; H.rubbing = false; if (dark) H.a = 0; },
     });
   }
   // the lamp is lit: first the picture out of the dark, then the pieces that shine by themselves, then the light above
@@ -257,21 +263,48 @@
   const begin = () => { thumbs(); lobby(); sky(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', sky); }; if (document.readyState === 'loading') addEventListener('DOMContentLoaded', begin, { once: true }); else begin();
   // ---------- a game left in the middle floats, small, over the home page (home/index.html) ----------
   // float(id): keeps a picture of its board; float(id, false): this game does not float any more
+  let last = { t: -1e9 };      // the game put aside last, and how its board looked on the screen
   function float(id, open = true) {
     try {
-      const old = JSON.parse(localStorage.getItem('qqq-float') || 'null'); if (!open) { if (old?.id === id) localStorage.removeItem('qqq-float'); return; }
+      const old = JSON.parse(localStorage.getItem('qqq-float') || 'null'); if (!open) { last = { t: -1e9 }; if (old?.id === id) { localStorage.removeItem('qqq-float'); localStorage.removeItem('qqq-held'); } return; }
+      if (last.id === id && performance.now() - last.t < 900) return; last = { id, t: performance.now(), pic: seen() };      // leaving asks twice
       let img = ''; const w = document.querySelector('.board-wrap');
       if (w && document.body.classList.contains('scene')) (window.StageScene || window.QScene)?.cut(cv => {
         const r = w.getBoundingClientRect(), k = cv.width/innerWidth, m = r.width*.1, x0 = Math.max(0, Math.round((r.left - m)*k)), y0 = Math.max(0, Math.round((r.top - m)*k)), W = Math.min(cv.width, Math.round((r.right + m)*k)) - x0, H = Math.min(cv.height, Math.round((r.bottom + m)*k)) - y0;
         const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }); c.width = W; c.height = H; x.drawImage(cv, x0, y0, W, H, 0, 0, W, H);
         const px = x.getImageData(0, 0, W, H), d = px.data; let a = W, b = H, e = 0, f = 0;
         for (let i = 0, q = 0; q < H; q++) for (let p = 0; p < W; p++, i += 4) if (d[i] > 250 && d[i + 1] < 5 && d[i + 2] > 250) d[i] = d[i + 1] = d[i + 2] = d[i + 3] = 0; else { if (p < a) a = p; if (p > e) e = p; if (q < b) b = q; if (q > f) f = q; }
-        if (e <= a || f <= b) return; x.putImageData(px, 0, 0); const o = document.createElement('canvas'), y = o.getContext('2d'), z = 400/Math.max(e - a + 1, f - b + 1); o.width = Math.round((e - a + 1)*z); o.height = Math.round((f - b + 1)*z);
+        if (e <= a || f <= b) return; x.putImageData(px, 0, 0); const o = document.createElement('canvas'), y = o.getContext('2d'), z = 560/Math.max(e - a + 1, f - b + 1); o.width = Math.round((e - a + 1)*z); o.height = Math.round((f - b + 1)*z);
         y.imageSmoothingQuality = 'high'; y.drawImage(c, a, b, e - a + 1, f - b + 1, 0, 0, o.width, o.height); img = o.toDataURL('image/webp', .88);
       });
       localStorage.setItem('qqq-float', JSON.stringify({ id, img }));
+      const p = last.pic; if (p) { const c = document.createElement('canvas'), z = Math.min(1, 820/p.c.width); c.width = Math.round(p.c.width*z); c.height = Math.round(p.c.height*z); c.getContext('2d').drawImage(p.c, 0, 0, c.width, c.height); localStorage.setItem('qqq-held', JSON.stringify({ id, at: p.at, w: innerWidth, h: innerHeight, th: day(), img: c.toDataURL('image/webp', .86) })); } else localStorage.removeItem('qqq-held');
     } catch { }
   }
+  // the board as it stands on the screen: its picture, and where it lies, in parts of the board's own box
+  const wrap = () => document.querySelector('.board-wrap'), day = () => (document.documentElement.dataset.theme || '') + matchMedia('(prefers-color-scheme: dark)').matches;
+  function seen() {
+    const w = wrap(), cvs = [document.getElementById('scene-back'), document.getElementById('scene')].filter(Boolean); if (!w || !cvs.length || !document.body.classList.contains('scene')) return null;
+    const r = w.getBoundingClientRect(), m = r.width*.08, x = Math.max(0, r.left - m), y = Math.max(0, r.top - m), W = Math.min(innerWidth, r.right + m) - x, H = Math.min(innerHeight, r.bottom + m) - y; if (W < 40 || H < 40) return null;
+    window.StageScene?.behind(); const c = document.createElement('canvas'), g = c.getContext('2d'), k = cvs[cvs.length - 1].width/innerWidth; c.width = Math.round(W*k); c.height = Math.round(H*k);
+    for (const v of cvs) { const q = v.width/innerWidth, p = v.height/innerHeight; g.drawImage(v, x*q, y*p, W*q, H*p, 0, 0, c.width, c.height); }
+    return { c, box: [x, y, W, H], at: [(x - r.left)/r.width, (y - r.top)/r.height, W/r.width, H/r.height] };
+  }
+  // ---------- on the way home the board shrinks into its place there; on the way back it grows out of it, and its last picture stands in until the scene is lit ----------
+  const homely = u => { try { return new URL(u).pathname.replace(/index\.html$/, '') === new URL('../', location.href).pathname; } catch { return false; } }; let came = null;
+  addEventListener('pageswap', e => {
+    if (!e.viewTransition || !UI.park || still.matches || !homely(e.activation?.entry?.url)) return; last.t = -1e9; UI.park(); const p = last.pic; if (last.t < 0) return;      // nothing is being played
+    if (!p) { wrap().style.viewTransitionName = 'held'; return; }
+    const [x, y, w, h] = p.box; p.c.className = 'held'; p.c.style.cssText = `left: ${x}px; top: ${y}px; width: ${w}px; height: ${h}px; view-transition-name: held`; document.body.append(p.c); document.body.classList.add('leaving');
+  });
+  addEventListener('pageshow', e => { if (!e.persisted) return; document.body.classList.remove('leaving'); document.querySelector('canvas.held')?.remove(); const w = wrap(); if (w) w.style.viewTransitionName = ''; });
+  addEventListener('pagereveal', e => { const v = e.viewTransition; if (!v || !came || !homely(window.navigation?.activation?.from?.url)) return; const el = came; el.style.viewTransitionName = 'held'; v.finished.catch(() => { }).then(() => { el.style.viewTransitionName = ''; }); });
+  // the game put aside goes on (stage.js, quoridor.html: resume)
+  function back(id) {
+    const w = came = wrap(); let q = null; try { q = JSON.parse(localStorage.getItem('qqq-held') || 'null'); } catch { } if (!w || !document.body.classList.contains('scene-wait') || !q || q.id !== id || q.w !== innerWidth || Math.abs(q.h - innerHeight) > 90 || q.th !== day() || !/^data:image\/(webp|png);/.test(q.img)) return;
+    const i = came = new Image(); i.className = 'held'; i.alt = ''; i.decoding = 'sync'; i.src = q.img; ['left', 'top', 'width', 'height'].forEach((k, n) => { i.style[k] = q.at[n]*100 + '%'; }); w.append(i);
+    const look = () => { const c = document.body.classList; if (c.contains('scene-wait')) return setTimeout(look, 40); if (!c.contains('scene')) return i.remove(); setTimeout(() => { i.classList.add('gone'); setTimeout(() => i.remove(), 360); }, 520); }; setTimeout(look, 40);
+  }
 
-  window.UI = { float, phone, prefs, menu, newGame, giveUp, record, rgb, prize, hand, dawn };
+  window.UI = { float, back, park: null, phone, prefs, menu, newGame, giveUp, record, rgb, prize, hand, dawn };
 })();

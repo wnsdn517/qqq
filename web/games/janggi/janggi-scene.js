@@ -9,7 +9,7 @@
   const at = s => [(s % 9 - 4)*PX, (Math.floor(s/9) - 4.5)*PY], CELL = 256, INK = 220, cry = CryLight(6, N, { grid: [7, 3], first: 2, set: ['jang', 'meong', 'mate'] });
   const both = `
 const float PX = ${PX}., PY = ${PY};
-// D(i, 0) = a piece: x y z size | D(i, 1) = type, side, glow, warning | D(i, 2) = half width, height, rim light, - | D(i, 3) = a mark: x y strength kind | D(i, 4) = its half width, colour | D(i, 5) = a puff of dust: x y radius strength | from 6 on: cry-light.js
+// D(i, 0) = a piece: x y z size | D(i, 1) = type, side, glow, warning | D(i, 2) = half width, height, rim light, turned askew by | D(i, 3) = a mark: x y strength kind | D(i, 4) = its half width, colour | D(i, 5) = a puff of dust: x y radius strength | from 6 on: cry-light.js
 float slabSd(vec2 p){ return box2(p, vec2(262.), 12.); }
 float oct(vec2 p, float r){ p = abs(p); return max(max(p.x, p.y), (p.x + p.y)*.70710678) - r; }
 vec4 light(vec2 p){
@@ -46,7 +46,7 @@ void pieces(vec3 ro, vec3 rd, inout Hit h){
   vec2 A = (ro + rd*((uTop - ro.z)/rd.z)).xy, B = (ro + rd*(-ro.z/rd.z)).xy, s = B - A; float ss = max(dot(s, s), 1e-4);
   uint m = near(); while (m != 0u) { int i = low(m);
     vec4 a = D(i, 0); if (a.w < .01) continue; vec4 c = D(i, 2); vec2 q = a.xy - A; q -= s*clamp(dot(q, s)/ss, 0., 1.); if (dot(q, q) > c.x*c.x*1.18) continue;
-    float t; vec3 n; if (piece(ro - a.xyz, rd, c.x, c.y, t, n) && t < h.t) { h.t = t; h.n = n; h.m = 20; h.a = vec4(ro + rd*t - a.xyz, float(i)); h.b = D(i, 1); }
+    float t, co = cos(c.w), si = sin(c.w); mat2 M = mat2(co, -si, si, co); vec3 n, o = ro - a.xyz, d = rd; o.xy = M*o.xy; d.xy = M*d.xy; if (piece(o, d, c.x, c.y, t, n) && t < h.t) { h.t = t; n.xy = n.xy*M; h.n = n; h.m = 20; h.a = vec4(o + d*t, float(i)); h.b = D(i, 1); }
   }
 }
 float grain(vec2 p){ return mix(.84, 1.10, noise(vec2(p.x*.011 + noise(p*.013)*1.6, p.y*.15)))*(.95 + .10*noise(vec2(p.x*.07, p.y*1.3))); }
@@ -197,5 +197,5 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       if (differ(i, 5)) for (const d of [a, b]) if (d[(5*N + i)*4 + 3] > 0) add(d[(5*N + i)*4], d[(5*N + i)*4 + 1], d[(5*N + i)*4 + 2] + 1);
     }
   }
-  window.JanggiScene = { glsl: { both, view, grid: false }, n: N, rows: 6 + cry.rows, cries: true, apply, step, fill, boxes, reach, atlas, pace: 1250, lobby: { roll: -.42, zoom: .9 }, at, PX, PY, W };
+  window.JanggiScene = { glsl: { both, view, grid: false }, n: N, rows: 6 + cry.rows, cries: true, loose: { n: 32, r: 24, most: 5, turn: .20, carry: true, set(d, i, x, y, a) { d[i*4] += x; d[i*4 + 1] += y; d[(2*N + i)*4 + 3] = a; } }, apply, step, fill, boxes, reach, atlas, pace: 1250, lobby: { roll: -.42, zoom: .9 }, at, PX, PY, W };
 })();
