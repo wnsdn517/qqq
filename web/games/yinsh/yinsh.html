@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="ko" data-look="eclipse">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>인쉬</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0c0b16">
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script src="../boot.js"></script>
+<script src="../i18n.js" data-dict="yinsh"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script src="../ui.js"></script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='q1ynS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23q1ynS)'/%3E%3Ccircle cx='32' cy='32' r='18' fill='none' stroke='%23f4f6fa' stroke-width='7'/%3E%3Ccircle cx='32' cy='32' r='8.500' fill='%232f6bff'/%3E%3C/svg%3E">
+<style>
+.yn-bg { fill: light-dark(#5b5f98, #2b2e55); } .yn-ln { fill: none; stroke: light-dark(#aeb4d8, #6a6fa0); stroke-width: 1.2; } .st-pic .yn-bg { opacity: .9; } .st-pic .yn-ln { opacity: .45; stroke-width: 2.4; }
+.yn-r { fill: none; stroke-width: 7; } .yn-r.c0, .st-pic .yn-r.c0 { stroke: #f0a83c; } .yn-r.c1, .st-pic .yn-r.c1 { stroke: #cddbff; } .yn-m { stroke: rgb(10 10 30 / .55); stroke-width: 1.5; } .yn-m.c0 { fill: #f0a83c; } .yn-m.c1 { fill: #cddbff; } .st-pic .yn-r { stroke-width: 1.8; } .st-pic .yn-m { stroke: none; }
+.yn-dot.c0 { fill: #ffc46a; } .yn-dot.c1 { fill: #e4ecff; } .yn-hit, .yn-pick { fill: none; stroke: #fff; stroke-width: 2.5; } .yn-way { fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; opacity: .5; } .yn-was { fill: rgb(255 255 255 / .16); } .yn-slot { fill: none; stroke: var(--line-strong); stroke-width: 1.5; opacity: .6; }
+.gh-stage svg { background: light-dark(#5b5f98, #2b2e55); border-radius: var(--r-lg); } .gh-stage .hp { transition: transform .6s ease; } .gh-stage .hw-tap { fill: none; stroke: #fff; stroke-width: 2; opacity: .8; } .gh-stage .hw-go { fill: #ffc46a; opacity: .9; }
+.help p { margin: 0 0 8px; font-size: 14px; line-height: 1.6; }
+@media (max-width: 899px) { :root:has(body.yinsh) { --hero: clamp(110px, 100svh - 508px, 46svh); } }
+</style>
+</head>
+<body class="setup yinsh" style="--vt-icon: icon-yinsh; --vt-title: title-yinsh">
+<script src="../odds.js"></script>
+<script src="../stage.js"></script>
+<script>Stage.page({ title: '인쉬', label: '인쉬 판', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q2ynS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q2ynS)"/><circle cx="32" cy="32" r="18" fill="none" stroke="#f4f6fa" stroke-width="7"/><g class="a1"><circle cx="32" cy="32" r="8.500" fill="#2f6bff"/></g></svg>' });
+document.querySelector('.rail').insertAdjacentHTML('beforeend', `<details class="panel help" id="help"><summary>도움말</summary>
+  <template id="helpExtra">
+    <p>고리는 다른 고리를 넘을 수 없어요. 상대 돌로 다섯 개를 이어 주면 상대가 그 줄을 가져가요. 움직일 수 있는 고리가 없으면 차례가 넘어가요.</p>
+    <p>돌은 모두 51개예요. 다 쓸 때까지 끝나지 않으면 고리를 더 많이 뺀 쪽이 이기고, 같으면 비겨요.</p>
+    <p><small>YINSH: Kris Burm (1950~), GIPF project</small></p>
+  </template></details>`);</script>
+<script type="text/plain" id="yn-engine">
+/* BEGIN ENGINE */
+// The rules of 인쉬, plain: no DOM, used by the page and by tools/test-yinsh.mjs. The opponent is the engine of wasm/yinsh-ai.
+// A cell is (q + 5)*11 + r + 5, |q|, |r|, |q + r| <= 5 without the six corners. b[121]: 0 empty, 1 2 a disc showing side 0 1, 3 4 a ring of side 0 1.
+// p: {b, out: [rings taken off by each], left: discs beside the board, turn, after: who moves once the fives are gone, phase: 0 putting the rings, 1 moving, 2 taking off, 3 over, goal, won}
+// A move: the cell a ring is put on | 1 << 14 | from | to << 7 | 2 << 14 | ring | first cell of the five << 7 | way << 16
+const YINSH = (() => {
+  const WAYS = [11, 1, 10], real = (q, r) => { const m = Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)); return m < 5 || m === 5 && q !== 0 && r !== 0 && q + r !== 0; };
+  const ON = Array.from({ length: 121 }, (_, k) => real((k/11 | 0) - 5, k % 11 - 5)), CELLS = ON.flatMap((v, k) => v ? [k] : []);
+  // the cells from k on in each of the six directions
+  const RAYS = ON.map((v, k) => v ? [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]].map(([a, c]) => { const l = []; for (let q = (k/11 | 0) - 5 + a, r = k % 11 - 5 + c; Math.abs(q) <= 5 && Math.abs(r) <= 5 && real(q, r); q += a, r += c) l.push((q + 5)*11 + r + 5); return l; }) : []);
+  const start = (goal = 3) => ({ b: new Array(121).fill(0), out: [0, 0], left: 51, turn: 0, after: 0, phase: 0, goal, won: null });
+  const open = m => ({ kind: m >> 14 & 3, a: m & 127, b: m >> 7 & 127, way: m >> 16 });
+  const fives = (b, side) => { const l = []; for (const k of CELLS) if (b[k] === side + 1) for (let w = 0; w < 3; w++) { const row = [k, ...RAYS[k][w*2].slice(0, 4)]; if (row.length === 5 && row.every(c => b[c] === side + 1)) l.push({ first: k, way: w, row }); } return l; };
+  function goes(b, k) { const l = []; for (const ray of RAYS[k]) { const jump = []; for (const c of ray) { if (b[c] > 2) break; if (b[c]) { jump.push(c); continue; } l.push({ to: c, jump: jump.slice() }); if (jump.length) break; } } return l; }
+  const rings = (b, side) => CELLS.filter(k => b[k] === side + 3), able = (b, side) => rings(b, side).some(k => goes(b, k).length);
+  function moves(p) { if (p.phase === 0) return CELLS.filter(k => !p.b[k]); if (p.phase === 1) return rings(p.b, p.turn).flatMap(k => goes(p.b, k).map(g => 1 << 14 | k | g.to << 7)); if (p.phase === 2) { const r = rings(p.b, p.turn); return fives(p.b, p.turn).flatMap(f => r.map(k => 2 << 14 | k | f.first << 7 | f.way << 16)); } return []; }
+  const end = p => Object.assign(p, { phase: 3, won: p.out[0] > p.out[1] ? 0 : p.out[1] > p.out[0] ? 1 : 2 });
+  // the fives go first, those of the side that moved before the others; then the next one moves, or whoever still can
+  function settle(p) {
+    const by = 1 - p.after; for (const s of [by, p.after]) if (fives(p.b, s).length) return Object.assign(p, { phase: 2, turn: s }); if (!p.left) return end(p);
+    p.phase = 1; p.turn = p.after; if (!able(p.b, p.turn)) { p.turn = p.after = by; if (!able(p.b, by)) return end(p); } return p;
+  }
+  function play(p, m) {
+    const { kind, a, b: t, way } = open(m), me = p.turn, n = { ...p, b: p.b.slice(), out: p.out.slice() }, b = n.b;
+    if (kind === 0) { b[a] = me + 3; n.turn = 1 - me; if (rings(b, 0).length + rings(b, 1).length === 10) Object.assign(n, { phase: 1, turn: 0, after: 0 }); return n; }
+    if (kind === 1) { for (const c of goes(b, a).find(g => g.to === t).jump) b[c] = 3 - b[c]; b[a] = me + 1; b[t] = me + 3; n.left--; n.after = 1 - me; return settle(n); }
+    for (const c of [t, ...RAYS[t][way*2].slice(0, 4)]) b[c] = 0; b[a] = 0; n.left += 5; n.out[me]++; return n.out[me] >= n.goal ? Object.assign(n, { phase: 3, won: me }) : settle(n);
+  }
+  return { CELLS, RAYS, start, open, fives, goes, rings, moves, play };
+})();
+/* END ENGINE */
+</script>
+<script src="../help.js"></script>
+<script src="../ai-kit.js"></script>
+<script src="../stage-scene.js"></script>
+<script src="../yinsh-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
+<script>
+// in the workers the engine of wasm/yinsh-ai joins the rules: deep(position, o) with o {ms} or {nodes, depth, spread} (any move within `spread` points of the best, by chance)
+const DEEP = `;let W = null; const put = p => { const m = new Uint8Array(W.memory.buffer, W.board(), 132); m.set(p.b); m.set([p.out[0], p.out[1], p.left, p.turn, p.after, p.phase, p.goal], 121); };
+  const deep = (p, o) => { if (!W) return null; put(p); const score = o.spread ? W.loose(o.nodes || 0, o.depth || 50, o.spread, Math.floor(Math.random()*4e9)) : W.search(o.ms || 0, o.nodes || 0, o.depth || 50); return { mv: W.result_move(), move: W.result_move(), score, depth: W.result_depth(), nodes: W.result_nodes() }; };
+  // without WebAssembly: the move after which most discs in short rows are mine
+  const plain = p => { const S = YINSH, worth = q => { let n = (q.out[p.turn] - q.out[1 - p.turn])*60; for (const k of S.CELLS) if (q.b[k] === 1 || q.b[k] === 2) for (let w = 0; w < 3; w++) { const c = S.RAYS[k][w*2]; let l = 1; while (q.b[c[l - 1]] === q.b[k]) l++; n += (q.b[k] - 1 === p.turn ? 1 : -1)*l*l; } return n; }; let best = -1e9, mv = null; for (const m of S.moves(p)) { const v = worth(S.play(p, m)) + Math.random()*2; if (v > best) { best = v; mv = m; } } return { mv }; };
+  return { ...YINSH, deep, plain, useWasm(m) { try { W = new WebAssembly.Instance(m, { env: { now: () => Date.now() } }).exports; W.init(20); } catch { W = null; } return !!W; } };`;
+const ENG = '() => {' + document.getElementById('yn-engine').textContent + DEEP + '}', S = new Function('return (' + ENG + ')()')(), { at, cellAt, CELLS, PITCH, COL, slotAt } = YinshScene;
+
+/* BEGIN SIDES */
+// a position of the page: that of the rules, with over: null | 0 | 1 | 2, reason, n
+const GOALS = [3, 1], legal = s => s.L ||= S.moves(s), begin = goal => ({ ...S.start(goal), over: null, reason: '', n: 0 }), keyOf = s => [s.b.join(''), s.out, s.left, s.turn, s.phase, s.goal].join();
+function next(s, m) { if (s.over !== null || !Number.isInteger(m) || !legal(s).includes(m)) return null; const t = S.play(s, m); delete t.L; delete t.C; return { ...t, over: t.won, reason: t.won === null ? '' : t.won < 2 && t.out[t.won] >= t.goal ? 'rings' : 'empty', n: s.n + 1 }; }
+// an online list begins with the room's rule, {goal}; who made each move, or null when one of them cannot be
+const roomRule = h => h && typeof h === 'object' && GOALS.includes(h.goal) ? { goal: h.goal } : null;
+function onlineSides(list) { if (!Array.isArray(list)) return null; if (!list.length) return []; const h = roomRule(list[0]); if (!h) return null; const out = [0]; let s = begin(h.goal); for (const m of list.slice(1)) { const t = next(s, m); if (!t) return null; out.push(s.turn); s = t; } return out; }
+/* END SIDES */
+const LEVELS = { easy: { nodes: 1500, depth: 1, spread: 260 }, normal: { nodes: 6000, depth: 2, spread: 70 }, hard: { ms: 3200 } };
+const wasm = AIKit.wasm('yinsh-ai', 'YINSH_AI_WASM'), ai = Stage.worker(ENG, wasm), eye = Stage.worker(ENG, wasm), bare = s => ({ b: s.b, out: s.out, left: s.left, turn: s.turn, after: s.after, phase: s.phase, goal: s.goal });
+const name = k => 'abcdefghijk'[k/11 | 0] + (11 - k % 11), goalOf = o => o && GOALS.includes(o.goal) ? o.goal : 3; let goal = 3; try { if (localStorage.getItem('yinsh-goal') === '1') goal = 1; } catch { }
+Stage.field('규칙', [[3, '보통'], [1, '빠르게']], () => goal, v => { goal = +v; try { localStorage.setItem('yinsh-goal', v); } catch { } }, () => goal === 1 ? '다섯 개를 한 번만 이으면 이겨요' : '다섯 개를 세 번 이으면 이겨요');
+const LINES = (() => { let d = ''; const HL = [4, 4.5, 4, 3.5, 3, 1.5]; for (const [u, v] of [[0, 1], [.8660254, .5], [.8660254, -.5]]) for (let k = -5; k <= 5; k++) { const x = 262 - v*k*COL, y = 262 + u*k*COL, h = HL[Math.abs(k)]*PITCH; d += `M${(x - u*h).toFixed(1)} ${(y - v*h).toFixed(1)}L${(x + u*h).toFixed(1)} ${(y + v*h).toFixed(1)}`; } return d; })();
+const shades = (s, color) => (s.C ||= {})[color(0)] ||= s.b.map(v => v ? color((v - 1) % 2) + (v > 2 ? 3 : 1) : 0), rowOf = (first, way) => [first, ...S.RAYS[first][way*2].slice(0, 4)];
+
+Stage.mount({
+  id: 'yinsh', title: '인쉬', hues: ['해', '달'], colors: [0, 1], store: 'yinsh-', turns: true, steps: true, calm: 700, settle: 2100, big: [1, 6], pace: 1050, knock: 'halo', reason: 'rings',
+  foes: {
+    easy: { power: 1, sign: '<circle cx="12" cy="12" r="6.500"/>', good: '바로 이을 수 있는 다섯 개는 놓치지 않아요', bad: '한 수 앞만 봐요. 처음 상대로 좋아요' },
+    normal: { power: 3, sign: '<circle cx="12" cy="12" r="6.500"/><circle cx="12" cy="12" r="1.500"/>', good: '내 줄을 끊으면서 자기 줄을 만들어요', bad: '여러 줄을 한꺼번에 노리면 다 막지 못해요' },
+    hard: { power: 5, sign: '<circle cx="12" cy="12" r="6.500"/><circle cx="12" cy="12" r="2.500" fill="currentColor"/>', good: '3초 동안 깊이 읽고, 뒤집힐 돌까지 계산해요', bad: '처음에 고리를 가운데 가까이 놓으면 버티기 쉬워요' },
+  },
+
+  from: r => ({ goal: goalOf(r) }), keep: s => ({ goal: s.goal }), room: { head: s => ({ goal: s.goal }), read: roomRule }, demoStart: { goal: 3 },
+  start: o => begin(o ? goalOf(o) : goal), next, key: keyOf, any(s, chance) { const l = legal(s); return l[chance ? Math.floor(Math.random()*l.length) : 0]; },
+  text(m) { const { kind, a, b, way } = S.open(m); return kind === 0 ? name(a) : kind === 1 ? `${name(a)}→${name(b)}` : `${name(b)}-${name(rowOf(b, way)[4])} × ${name(a)}`; },
+  tally(s, seat) { const n = s.out[seat], few = s.over === null && s.phase === 1 && s.left <= 8 ? `돌이 ${s.left}개 남았어요` : ''; return { n, of: s.goal, title: `뺀 고리 ${n}개`, state: s.over !== null ? '' : few || (s.goal > 1 && n === s.goal - 1 ? '한 번만 더 이으면 끝나요' : '') }; }, score: (s, home) => s.out[home] + ' : ' + s.out[1 - home],
+  why: s => ({ rings: s.goal === 1 ? '다섯 개를 이었어요' : '고리 세 개를 뺐어요', empty: '돌을 다 썼어요' })[s.reason], rule: s => s.goal === 1 ? '빠른 게임' : '',
+
+  async ask(s, level) {
+    await wasm; let o = LEVELS[level]; if (level === 'hard' && s.phase === 0) o = { nodes: 30000, depth: 4, spread: 25 };      // the rings are never put down twice the same
+    const r = await ai.ask((o.ms || 3000) + 5000, 'deep', bare(s), o); if (r && legal(s).includes(r.mv)) return r.mv; const p = await ai.ask(9000, 'plain', bare(s)); return p ? p.mv : null;
+  },
+  stop() { ai.stop(); }, ponder(s, level) { if (level === 'hard' && ai.wasm) ai.ponder(40000, 40, 'deep', bare(s), { ms: 250 }); },
+  async judge(s, k) {
+    if (!await wasm) return { x: 0, best: null }; const r = await eye.ask(5000, 'deep', bare(s), { ms: k > 1 ? 320 : 70 }); if (!r) return null;
+    const sure = Math.abs(r.score) > 29000; return { x: (s.turn ? -1 : 1)*(sure ? Math.sign(r.score)*6 : r.score/700), best: r.mv < 0 ? null : r.mv, sure };
+  },
+
+  scene(s, prev, m, ui) {
+    const g = { b: shades(s, ui.color), out: ui.color(0) ? [s.out[1], s.out[0]] : s.out, goal: s.goal, last: null, sel: ui.sel ?? -1, marks: ui.marks || [], hot: ui.hot ?? -1, hits: ui.hits || [], picks: ui.picks || [], drag: ui.drag || null, rows: s.phase === 2 ? ui.row || [...new Set(S.fives(s.b, s.turn).flatMap(f => f.row))] : [] };
+    if (m != null) { const { kind, a, b, way } = S.open(m); g.last = kind === 0 ? { k: 'put', to: a } : kind === 1 ? { k: 'move', from: a, to: b, jump: S.goes(prev.b, a).find(q => q.to === b).jump } : { k: 'take', ring: a, row: rowOf(b, way) }; }
+    if (ui.better != null) { const { kind, a, b, way } = S.open(ui.better); if (kind === 0) g.marks = [a]; else if (kind === 1) { g.sel = a; g.marks = [b]; g.hot = b; g.hits = S.goes(s.b, a).find(q => q.to === b).jump; } else { g.rows = rowOf(b, way); g.picks = [a]; } } return g;
+  },
+  flat(g) {
+    const P = k => at(k).map(v => (v + 262).toFixed(1)), C = (k, r, cls) => { const [x, y] = P(k); return `<circle class="${cls}" cx="${x}" cy="${y}" r="${r}"/>`; }, ring = (x, y, c, dim) => `<circle class="yn-r c${c}" cx="${x}" cy="${y}" r="18.500"${dim ? ' opacity=".4"' : ''}/>`; let o = `<circle class="yn-bg" cx="262" cy="262" r="260"/><path class="yn-ln" d="${LINES}"/>`;
+    for (const c of [0, 1]) for (let i = 0; i < g.goal; i++) { const [x, y] = slotAt(c, i, g).map(v => (v + 262).toFixed(1)); o += i < g.out[c] ? ring(x, y, c) : `<circle class="yn-slot" cx="${x}" cy="${y}" r="18.500"/>`; }
+    if (g.last?.k === 'move') { const [x, y] = P(g.last.from), [u, v] = P(g.last.to); o += `<path class="yn-way" d="M${x} ${y}L${u} ${v}"/>`; } else if (g.last?.k === 'put') o += C(g.last.to, 23, 'yn-was');
+    const dim = c => g.win != null && g.win >= 0 && c !== g.win; for (const k of CELLS) { const v = g.b[k]; if (v === 1 || v === 2) o += C(k, 13, `yn-m c${v - 1}`); else if (v) { const [x, y] = k === g.sel && g.drag ? [g.drag.x + 262, g.drag.y + 262] : P(k); o += ring(x, y, v - 3, dim(v - 3)); } }
+    for (const k of g.marks) o += C(k, k === g.hot ? 9 : 6, `yn-dot c${g.turn}`); for (const k of [...g.hits, ...g.rows]) o += C(k, 14.5, 'yn-hit'); for (const k of g.picks) o += C(k, 24, 'yn-pick'); if (g.sel >= 0 && !g.drag) o += C(g.sel, 24, 'yn-pick'); return o;
+  },
+  say(m) { const { kind, a, b, way } = S.open(m), [x, y] = at(a); if (kind === 0) return { at: [[x, y, 50]], ways: [] }; if (kind === 1) return { at: [[...at(b), 50]], ways: [[x, y, ...at(b)]] }; const l = rowOf(b, way); return { at: [[x, y, 50]], ways: [[...at(b), ...at(l[4])]] }; },
+  coords: CELLS.map(k => { const r = k % 11, low = S.RAYS[k][2].length === 0, left = S.RAYS[k][1].length === 0, [x, y] = at(k), T = (a, b, t) => `<text x="${(x + a + 262).toFixed(1)}" y="${(y + b + 266).toFixed(1)}">${t}</text>`; return (low ? T(0, 18, 'abcdefghijk'[k/11 | 0]) : '') + (left ? T(-15, -9, 11 - r) : ''); }).join(''),
+  picture(s, home, Z) {
+    const k = Z/540*(home ? -1 : 1), r = Z/540, d = ['', ''], e = ['', ''], dot = (x, y, r) => `M${(Z/2 + x*k - r).toFixed(1)} ${(Z/2 + y*k).toFixed(1)}a${r.toFixed(1)} ${r.toFixed(1)} 0 1 0 ${(2*r).toFixed(1)} 0a${r.toFixed(1)} ${r.toFixed(1)} 0 1 0 -${(2*r).toFixed(1)} 0`;
+    for (const c of CELLS) { const v = s.b[c]; if (!v) continue; const t = (v - 1) % 2 === home ? 0 : 1; (v > 2 ? e : d)[t] += dot(...at(c), (v > 2 ? 18.5 : 15)*r); } for (const c of [0, 1]) for (let i = 0; i < s.out[c]; i++) { const [x, y] = slotAt(c, i, { near: 0 }); e[c === home ? 0 : 1] += dot(x, y, 18.5*r); }
+    return { under: `<circle class="yn-bg" cx="${Z/2}" cy="${Z/2}" r="${(Z*.485).toFixed(1)}"/><path class="yn-ln" transform="translate(${Z/2} ${Z/2}) scale(${r}) translate(-262 -262)" d="${LINES}"/>`, over: [0, 1].map(c => `<path class="yn-m c${c}" d="${d[c]}"/><path class="yn-r c${c}" d="${e[c]}"/>`).join('') };
+  },
+  art: YinshScene, demo: [8,102,72,9,70,60,79,30,113,99,18824,26726,20115,21769,26822,25296,25553,21418,22856,22695,28145,29411,27995,24252,26959,29669,20018,28263,29274,27868,25757,24005,29796,27737,24680,111168,23896,109627,29641,23994,29287,21534,27090,27176,28371,27835,28004,27737,28253,25176,24412,25940,28606,173279,24509,105802,25799,28337,28122,24255,21276,18621,23003,24157,22579,22417,23241,22319,23093,24380,29734,170288], demoFrom: 10,
+
+  // the rings are put down by a tap; then a ring and a point, each a tap, or a drag from one to the other. With a five on the board: the ring that goes (and, of two fives, a tap on the one meant)
+  hand(api) {
+    let sel = -1, hot = -1, held = null, drag = null, five = 0; const s = () => api.state, cell = (p, d) => cellAt(p.x, p.y, d || 30), goes = () => sel < 0 || s().phase !== 1 ? [] : S.goes(s().b, sel), mine = k => k >= 0 && s().b[k] === s().turn + 3, fives = () => S.fives(s().b, s().turn), aim = p => { const k = cell(p, 34); return goes().some(g => g.to === k) ? k : -1; };
+    const drop = () => { sel = hot = -1; held = drag = null; }, send = m => { drop(); five = 0; if (!api.play(m)) api.bad(); };
+    return {
+      down(p) {
+        const k = cell(p), h = s().phase; held = null; if (h === 0) { hot = s().b[k] === 0 ? k : -1; return; }
+        if (h === 2) { const l = fives(); if (mine(k)) { hot = k; return; } hot = -1; const i = l.findIndex((f, i) => i !== five % l.length && f.row.includes(k)); if (i >= 0) { five = i; api.sound('pick'); } return; }
+        if (aim(p) >= 0) { hot = aim(p); return; } if (!mine(k)) { sel = -1; return; } held = { k, x: p.x, y: p.y, had: sel === k, moved: false }; sel = k; api.sound('pick'); if (!goes().length) api.bad();
+      },
+      move(p, pressed) {
+        const h = s().phase, k = cell(p); if (h !== 1) { const t = h === 0 ? k >= 0 && s().b[k] === 0 ? k : -1 : mine(k) ? k : -1; if (t === hot) return false; hot = t; return; }
+        if (pressed && held) { if (!held.moved && Math.hypot(p.x - held.x, p.y - held.y) < 13) return false; held.moved = true; drag = { x: p.x, y: p.y - (p.touch ? 14 : 0) }; hot = aim(p); return; } const t = aim(p); if (t === hot) return false; hot = t;
+      },
+      up(p) {
+        const h = s().phase, k = cell(p); if (h === 0) return k >= 0 && s().b[k] === 0 ? send(k) : void (hot = -1); if (h === 2) { const l = fives(), f = l[five % l.length]; if (mine(k) && k === hot) return send(2 << 14 | k | f.first << 7 | f.way << 16); hot = -1; return; }
+        const was = held, t = was && !was.moved ? -1 : aim(p); held = null; if (t >= 0) { const from = sel; sel = hot = -1; if (!api.play(1 << 14 | from | t << 7)) api.bad(); drag = null; return; } drag = null; if (was?.moved) hot = -1; else if (was?.had) drop();
+      },
+      leave() { held = drag = null; hot = -1; }, clear() { drop(); five = 0; },
+      hint() { const q = s(); return q.phase === 0 ? '고리를 놓을 곳을 누르세요' : q.phase === 2 ? fives().length > 1 ? '가져갈 줄을 고르고, 뺄 고리를 누르세요' : '뺄 고리를 누르세요' : q.n > 13 ? '' : sel >= 0 ? '빛나는 점을 누르세요' : '옮길 고리를 누르세요'; },
+      ui() { const q = s(), h = q.phase; if (h === 0) return { marks: hot >= 0 ? [hot] : [], hot }; if (h === 2) { const l = fives(); return { sel: hot, picks: S.rings(q.b, q.turn), row: l.length ? l[five % l.length].row : [] }; } const l = goes(); return { sel, hot, drag, marks: l.map(g => g.to), hits: l.find(g => g.to === hot)?.jump || [] }; },
+    };
+  },
+  sides: list => onlineSides(list),
+});
+
+// ---------- how to play: a walkthrough on a small board (help.js) ----------
+(() => {
+  const Z = 40, W = 300, X = (q, r) => W/2 + q*Z*.8660254, Y = (q, r) => W/2 + (r + q/2)*Z, A = 0, B = 1, small = []; for (let q = -3; q <= 3; q++) for (let r = -3; r <= 3; r++) if (Math.abs(q + r) <= 3) small.push([q, r]);
+  // m: discs [id, q, r, colour], g: rings [id, q, r, colour], d: places to go, tap: a finger, row: discs lit
+  const g1 = ['a', 0, 2, A], far = ['b', 2, -2, B];
+  const five = c => [-2, -1, 0, 1, 2].map((r, i) => ['m' + i, 0, r, c[i]]);
+  const steps = [
+    { t: '목표', x: '내 색 돌 다섯 개를 한 줄로 이으면 내 고리를 하나 빼요. 고리 세 개를 먼저 빼면 이겨요. 빠른 게임은 한 개만 빼면 돼요.', f: [{ c: '내 돌 다섯 개가 이어졌어요', m: five([A, A, A, A, A]), g: [['a', 2, 0, A], ['b', -2, 1, B]], row: 1 }, { c: '다섯 개와 고리 하나를 빼요', m: [], g: [['b', -2, 1, B]] }] },
+    { t: '시작', x: '먼저 번갈아 고리를 다섯 개씩 놓아요. 아무 점에나 놓을 수 있어요.', f: [{ c: '하나씩 번갈아 놓아요', m: [], g: [['a', 0, 1, A]] }, { c: '두 쪽 모두 다섯 개를 놓으면 시작해요', m: [], g: [['a', 0, 1, A], ['b', 1, -1, B], ['c', -2, 1, A], ['e', -1, -1, B]] }] },
+    { t: '고리 옮기기', x: '내 고리 안에 돌을 하나 놓고, 그 고리를 줄을 따라 옮겨요. 돌은 그 자리에 남아요.', f: [{ c: '줄을 따라 어디로든 갈 수 있어요', m: [], g: [g1, far], d: [[0, 1], [0, 0], [0, -1], [0, -2], [0, -3], [1, 1], [1, 2], [-1, 2], [2, 0], [3, -1], [-1, 3]], tap: [0, -1] }, { c: '고리가 있던 자리에 돌이 남아요', m: [['n', 0, 2, A]], g: [['a', 0, -1, A], far] }] },
+    { t: '뒤집기', x: '고리는 이어진 돌들을 뛰어넘을 수 있어요. 넘은 뒤에는 바로 다음 빈 점에 서요. 넘은 돌은 모두 뒤집혀 색이 바뀌어요.', f: [{ c: '돌 세 개를 넘어요', m: [['m1', 0, 1, B], ['m2', 0, 0, B], ['m3', 0, -1, A]], g: [g1, far], d: [[0, -2]], tap: [0, -2] }, { c: '넘은 돌의 색이 모두 바뀌었어요', m: [['n', 0, 2, A], ['m1', 0, 1, A], ['m2', 0, 0, A], ['m3', 0, -1, B]], g: [['a', 0, -2, A], far] }] },
+    { t: '다섯 개 잇기', x: '고리로 넘으면서 상대 돌을 내 돌로 바꿔 다섯 개를 이어요. 이은 다섯 개는 판에서 빠지고, 내 고리도 하나 빠져요. 고리가 줄수록 이길 날이 가깝지만 옮길 고리는 적어져요.', f: [{ c: '고리로 돌 네 개를 넘어요', m: [['m1', 0, 1, B], ['m2', 0, 0, B], ['m3', 0, -1, B], ['m4', 0, -2, B]], g: [g1, ['c', 2, 0, A], ['b', -2, 0, B]], d: [[0, -3]], tap: [0, -3] }, { c: '남긴 돌까지 다섯 개가 됐어요', m: [['n', 0, 2, A], ['m1', 0, 1, A], ['m2', 0, 0, A], ['m3', 0, -1, A], ['m4', 0, -2, A]], g: [['a', 0, -3, A], ['c', 2, 0, A], ['b', -2, 0, B]], row: 1 }, { c: '다섯 개와 고른 고리 하나가 빠져요', m: [], g: [['a', 0, -3, A], ['b', -2, 0, B]] }] },
+  ];
+  function draw(svg, fr, prev, NS) {
+    const el = (tag, a, up = svg) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); up.append(e); return e; }; let d = ''; for (const [q, r] of small) for (const [a, b] of [[1, 0], [0, 1], [1, -1]]) if (small.some(c => c[0] === q + a && c[1] === r + b)) d += `M${X(q, r)} ${Y(q, r)}L${X(q + a, r + b)} ${Y(q + a, r + b)}`; el('path', { class: 'yn-ln', d });
+    for (const [q, r] of fr.d || []) el('circle', { class: 'hw-go', cx: X(q, r), cy: Y(q, r), r: 5 }); for (const [, q, r, c] of fr.m) { el('circle', { class: 'yn-m c' + c, cx: X(q, r), cy: Y(q, r), r: 11.5 }); if (fr.row) el('circle', { class: 'yn-hit', cx: X(q, r), cy: Y(q, r), r: 13 }); }
+    const was = new Map((prev ? prev.g : []).map(p => [p[0], p])), run = []; for (const [id, q, r, c] of fr.g) { const o = was.get(id) || [id, q, r], e = el('g', { class: 'hp', style: `transition:none;transform:translate(${X(o[1], o[2])}px,${Y(o[1], o[2])}px)` }); el('circle', { class: 'yn-r c' + c, r: 16, style: 'stroke-width:6' }, e); run.push([e, q, r]); }
+    if (fr.tap) el('circle', { class: 'hw-tap', cx: X(...fr.tap), cy: Y(...fr.tap), r: 20 }); svg.getBoundingClientRect(); for (const [e, q, r] of run) { e.style.transition = ''; e.style.transform = `translate(${X(q, r)}px,${Y(q, r)}px)`; }
+  }
+  GameHelp.mount({ details: document.getElementById('help'), title: '인쉬 · 게임 방법', main: '고리를 옮기면 넘은 돌이 뒤집혀요. 내 색 돌 다섯 개를 이으면 고리를 하나 빼고, 고리 세 개를 먼저 빼면 이겨요.', controls: [{ k: '고리 놓기', v: ': 처음에 빈 점을 눌러 다섯 개를 놓아요.' }, { k: '고리 옮기기', v: ': 내 고리를 누르고 빛나는 점을 눌러요. 끌어다 놓아도 돼요.' }, { k: '고리 빼기', v: ': 다섯 개를 이으면 뺄 고리를 눌러요.' }], extra: document.getElementById('helpExtra'), steps, view: `0 0 ${W} ${W}`, draw });
+})();
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>

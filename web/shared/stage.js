@@ -113,6 +113,18 @@
       roll: on((a, b, t) => { rub(a, b, t, { f: 700, to: 340, up: .03, len: .12, vol: .45, q: 1.4 }); }),
       fall: on((a, b, t) => { tone(a, b, t, 760, { to: 130, up: .02, vol: .12, len: .5 }); tone(a, b, t + .36, 62, { to: 40, vol: .42, len: .5 }); rub(a, b, t + .36, { type: 'lowpass', f: 700, to: 140, vol: .26, len: .2 }); }),
       tray: on((a, b, t) => { tone(a, b, t, 1500, { vol: .06, len: .06 }); tone(a, b, t + .07, 1350, { vol: .03, len: .05 }); }),
+      // a wooden piece snapped down on a thick hollow board; one that turns over on its way
+      koma: on((a, b, t) => { const k = any(1); rub(a, b, t, { type: 'highpass', f: 3900*k, vol: .24, len: .010, up: .001 }); for (const [f, vol, len] of [[1240, .15, .034], [1930, .09, .024], [3080, .05, .015]]) tone(a, b, t, f*k, { up: .001, vol, len }); rub(a, b, t, { type: 'lowpass', f: 900*k, to: 300, vol: .5, len: .05 }); tone(a, b, t, 172*k, { vol: .28, len: .09 }); }, { takes: 4 }),
+      promote: on((a, b, t) => { glass(a, b, t + .01, 440, .08, .7); glass(a, b, t + .07, 659.26, .08, .9); glass(a, b, t + .13, 987.77, .05, 1); rub(a, b, t, { f: 1800, to: 4600, up: .08, vol: .05, len: .22, q: .8 }); }),
+      // check: one deep beat and the crackle of the ember; its answer: cold water on it; mate: two beats and the floor under them
+      check: on((a, b, t) => { tone(a, b, t, 104, { to: 46, vol: .5, len: .42 }); rub(a, b, t, { type: 'lowpass', f: 620, to: 120, vol: .34, len: .2 }); rub(a, b, t + .03, { f: 5200, to: 2400, up: .05, vol: .06, len: .5, q: .7 }); for (const d of [.09, .17, .22, .34, .47]) rub(a, b, t + d*any(1), { type: 'highpass', f: 4200, vol: .05, len: .012, up: .001 }); }),
+      parry: on((a, b, t) => { rub(a, b, t, { type: 'highpass', f: 2600, to: 5200, up: .02, vol: .09, len: .5 }); tone(a, b, t, 150, { to: 82, vol: .26, len: .2 }); glass(a, b, t + .02, 587.33, .09, .7); glass(a, b, t + .09, 880, .06, .8); }),
+      mate: on((a, b, t) => { for (const [d, v] of [[0, .5], [.24, .58]]) { tone(a, b, t + d, 88, { to: 38, vol: v, len: .6 }); rub(a, b, t + d, { type: 'lowpass', f: 700, to: 90, vol: .4, len: .26 }); } rub(a, b, t + .26, { f: 4600, to: 1400, up: .06, vol: .07, len: .9, q: .7 }); }),
+      // a metal ring set down on lacquer; five discs that rise and go out; the ring that is won, coming to rest beside the board
+      halo: on((a, b, t) => { const k = any(1); rub(a, b, t, { type: 'highpass', f: 4200*k, vol: .11, len: .010, up: .001 }); for (const [f, vol, len] of [[1860, .055, .30], [2790, .035, .20], [4470, .016, .12]]) tone(a, b, t, f*k, { up: .002, vol, len }); rub(a, b, t, { type: 'lowpass', f: 1000, to: 300, vol: .42, len: .045 }); tone(a, b, t, 138*k, { vol: .22, len: .07 }); }, { takes: 4 }),
+      five: on((a, b, t) => { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => glass(a, b, t + i*.055, f, .10, 1.1)); tone(a, b, t, 98, { up: .05, vol: .26, len: .7 }); }),
+      rise: on((a, b, t) => { rub(a, b, t, { f: 380, to: 3600, up: .42, len: .3, vol: .10, q: .8 }); [392, 493.88, 587.33, 783.99, 987.77].forEach((f, i) => glass(a, b, t + .05 + i*.055, f, .055, .8)); }),
+      won: on((a, b, t) => { for (const [f, vol, len] of [[930, .09, .9], [1395, .06, .7], [2350, .03, .4]]) tone(a, b, t, f, { up: .002, vol, len }); tone(a, b, t, 70, { to: 48, vol: .42, len: .5 }); glass(a, b, t + .04, 587.33, .09, 1.2); glass(a, b, t + .12, 880, .07, 1.4); }),
       // an orb rushes off, light gathers, the arrow leaves, a stone breaks through the floor
       orb: on((a, b, t) => { rub(a, b, t, { f: 500, to: 2600, up: .09, len: .13, vol: .1, q: .8 }); glass(a, b, t + .15, 392, .2, .6); }),
       load: on((a, b, t) => { tone(a, b, t, 240, { to: 980, up: .19, vol: .07, len: .05, type: 'triangle', cut: 1800 }); }),
@@ -237,7 +249,7 @@
       if (loading) return true;
       heavy = weigh(s, t); StageScene.weight(heavy); knock = t.over !== null ? 30 : (g.mode !== 'local' && s.turn !== g.mySeat ? 18 : 8) + Math.round(18*heavy); if (StageScene.on && !still.matches) setTimeout(felt, t.over !== null ? 1500 : 900); else felt();
       if (t.over !== null) { finale(); save(); }
-      else if (t.cry) say(t.cry);      // 장군!
+      else if (t.cry && !(G.art.cries && StageScene.on && !still.matches)) say(t.cry);      // 장군! Where the scene can, it is written into the board (cry-light.js)
       if (!StageScene.on) sound(G.knock);
       const got = still.matches ? [] : G.takes?.(s, code, t) || []; if (got.length) { allOff(); const key = s.turn === homeOf(g) ? 'Bot' : 'Top'; flights = got.map(q => ({ ...q, key, hue: hue(g, 1 - s.turn) })); for (const q of flights) air.add(key + q.k); late = setTimeout(allOff, StageScene.on ? 1100 + 300*got.length : 30); }
       refresh(); think();
