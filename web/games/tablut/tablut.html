@@ -20,6 +20,7 @@
 </head>
 <body class="setup pale" style="--vt-title: title-tablut">
 <script src="../odds.js"></script>
+<script src="../ai-kit.js"></script>
 <script src="../stage.js"></script>
 <script>Stage.page({ title: '타블룻', label: '타블룻 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qkzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qkzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#aceaf7"/><stop offset="1" stop-color="#5cc2e2"/></linearGradient><linearGradient id="qkzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qkzS)"/><rect x="26" y="8" width="12" height="12" rx="3.5" fill="url(#qkzb)"/><rect x="26" y="44" width="12" height="12" rx="3.5" fill="url(#qkzb)"/><rect x="8" y="26" width="12" height="12" rx="3.5" fill="url(#qkzb)"/><rect x="44" y="26" width="12" height="12" rx="3.5" fill="url(#qkzb)"/><g class="a1"><rect x="23" y="23" width="18" height="18" rx="5" fill="url(#qkzw)"/></g></svg>' });</script>
 <script src="../stage-scene.js"></script>
@@ -668,7 +669,16 @@ function ENGINE() {
     }
     return { move: [best >> 7, best & 127], score: bestV, depth: depthDone, nodes: fnodes };
   }
-  return { ATT, DEF, newBoard, legal, applyMove, ending, winnerAfter, danger, count, search, key };
+  // the same search compiled (wasm/tablut-ai), which reads further in the same time; without it, and for the easy level, the one above answers
+  let W8 = null;
+  function useWasm(m) { try { W8 = new WebAssembly.Instance(m, { env: { now: () => Date.now() } }).exports; W8.init(20); } catch { W8 = null; } return !!W8; }
+  function think(arr, side, opt) {
+    if (!W8 || opt.noise) return search(arr, side, opt);
+    const past = (opt.history || []).slice(-220); new Uint8Array(W8.memory.buffer, W8.board(), 81).set(arr); new Float64Array(W8.memory.buffer, W8.past(), 220).set(past);
+    const m = W8.search(side, opt.old ? 1 : 0, past.length, opt.time, opt.maxDepth || 40), depth = W8.result_depth(); if (m < 0) return { move: null, depth: 0 };
+    const move = [m >> 7, m & 127]; return W8.result_win() ? { move, depth, score: MATE, win: true } : depth ? { move, depth, score: W8.result_score(), nodes: W8.result_nodes() } : { move, depth, forced: true };
+  }
+  return { ATT, DEF, newBoard, legal, applyMove, ending, winnerAfter, danger, count, search, think, useWasm, key };
 }
 // ENGINE-END
 
@@ -697,7 +707,7 @@ function replayColours(list) {
 /* END SIDES */
 const LEVELS = {
   easy:   { time: 300,  maxDepth: 1, noise: 60 },
-  normal: { time: 1000, maxDepth: 40 },
+  normal: { time: 1000, maxDepth: 6 },
   hard:   { time: 3000, maxDepth: 40 },
 };
 
@@ -726,7 +736,7 @@ function next(s, code) {
     // what a side should know, beside its name until it moves again
     tell: reason ? ['', ''] : [side === 2 ? open(b) ? '왕 앞이 가장자리까지 열렸어요' : s.tell[0] : s.old || held(b, mv[1]) < 0 ? '' : b[40] === 3 ? '왕좌라서 네 면을 막아야 해요' : '왕좌 옆이라 세 면을 막아야 해요', risk ? '왕이 다음 수에 잡힐 수 있어요' : seen === 2 && !s.old ? '이 모양이 한 번 더 나오면 져요' : ''] };
 }
-const men = (s, seat) => E.count(s.b, sideOf(seat)), brain = Stage.worker(ENGINE), eye = Stage.worker(ENGINE), look = [null, { time: 130, maxDepth: 40 }, { time: 450, maxDepth: 40 }], SCALE = 400;      // points of the search worth one log-odd: twice what games of the engine against itself say, as people err more
+const men = (s, seat) => E.count(s.b, sideOf(seat)), fast = AIKit.wasm('tablut-ai', 'TABLUT_AI_WASM'), brain = Stage.worker(ENGINE, fast), eye = Stage.worker(ENGINE, fast), look = [null, { time: 130, maxDepth: 40 }, { time: 450, maxDepth: 40 }], SCALE = 400;      // points of the search worth one log-odd: twice what games of the engine against itself say, as people err more
 
 Stage.mount({
   id: 'tablut', title: '타블룻', names: ['공격', '수비'], colors: [1, 2], store: 'tbl-', turns: false, calm: 750, settle: 1500, big: [0, 2], pace: 760, knock: 'put', reason: 'king-captured',
@@ -744,12 +754,12 @@ Stage.mount({
   // games of the first weeks do not say their rules: the set-up by which more of the moves can be played
   from(r) { if (r.rules) return { old: r.rules === RULES ? 0 : r.rules }; const fit = old => { let s = start({ old }), n = 0; for (const c of this.codes(r)) { const q = next(s, c); if (!q) break; s = q; n++; } return n; }; return { old: fit(2) >= fit(1) ? 2 : 1 }; }, wire: parse, unwire: m => Array.isArray(m) ? m.join('-') : m,
 
-  ask(s, level) { const o = LEVELS[level]; return brain.ask(o.time + 4000, 'search', Array.from(s.b), sideOf(s.turn), { ...o, history: s.keys, old: s.old }).then(r => r && r.move ? r.move.join('-') : null); },
+  ask(s, level) { const o = LEVELS[level]; return fast.then(() => brain.ask(o.time + 4000, 'think', Array.from(s.b), sideOf(s.turn), { ...o, history: s.keys, old: s.old })).then(r => r && r.move ? r.move.join('-') : null); },
   stop() { brain.stop(); },
   async judge(s, k) {      // where only one move is possible, what comes after it counts
     let t = s, best = null; while (t.over === null && ways(t).length === 1) { const c = ways(t)[0].join('-'); best ??= c; t = next(t, c); }
     if (t.over !== null) return { x: t.over === 2 ? 0 : t.over ? -6 : 6, best, sure: t === s };
-    const p = t.turn ? -1 : 1, r = await eye.ask(look[k].time + 4000, 'search', Array.from(t.b), sideOf(t.turn), { ...look[k], history: t.keys, old: t.old }); if (!r || !r.move) return null;
+    const p = t.turn ? -1 : 1, r = await eye.ask(look[k].time + 4000, 'think', Array.from(t.b), sideOf(t.turn), { ...look[k], history: t.keys, old: t.old }); if (!r || !r.move) return null;
     return { x: p*(Math.abs(r.score) > 3e4 ? Math.sign(r.score)*5 : Math.max(-3.4, Math.min(3.4, r.score/SCALE))), best: best ?? r.move.join('-') };
   },
   scene(s, prev, code, ui) {
