@@ -106,7 +106,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
 
   // thirty-two pieces, each always the same one
   const all = []; for (const c of [1, -1]) for (const [t, n] of [[1, 5], [2, 2], [3, 2], [4, 2], [5, 2], [6, 2], [7, 1]]) for (let i = 0; i < n; i++) all.push({ v: c*t, t, c: c > 0 ? 0 : 1, cell: -1, x: 0, y: 0, z: 0, s: 0, up: 0, rim: 0, warn: 0, glow: 1, go: null, come: null, out: null });
-  let st = null, marks = [], hushT = 0, dust = [];
+  let st = null, marks = [], hushT = 0, dust = [], alarm = null;      // alarm: a 궁 in check beats like a heart for a while
   // more of it where the piece was heading, in gusts, never a ring; grains fly on alone
   function puff(x, y, r, ux, uy, k, t) {
     const gust = Math.random()*6.283; for (let i = 0; i < 24 && dust.length < N; i++) {
@@ -125,6 +125,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     if (one) {
       const m = by.get(L.f), cap = by.get(L.t) || null, [tx, ty] = at(L.t), d = Math.hypot(tx - m.x, ty - m.y), held = !!(prev.drag && prev.drag.s === L.f);
       m.cell = L.t; m.come = m.out = null; m.go = { fx: m.x, fy: m.y, fz: m.z, tx, ty, t0: t, dur: held ? 130 : 250 + Math.min(230, d*.62), lift: held ? 0 : cap ? 40 : 30, cap, ux: d ? (tx - m.x)/d : 0, uy: d ? (ty - m.y)/d : -1, hit: true }; if (cap) { cap.cell = -1; cap.go = cap.come = null; cap.out = { t0: t + Math.max(0, m.go.dur - (held ? 130 : 190)) }; }
+      if (g.mate) { const go = m.go; Object.assign(go, { lift: 58, dur: Math.max(230, go.dur) + 300 + 95, over: Math.max(230, go.dur) }); if (cap) cap.out.t0 = t + go.dur - 60; }      // the move that ends it: held over the place for a breath, then struck down
       hushT = t + m.go.dur + 130;
     } else if (!prev || g.b !== prev.b) {
       const need = new Map(); for (let s = 0; s < 90; s++) if (g.b[s]) need.set(s, g.b[s]);
@@ -135,7 +136,8 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       }
       for (const m of all) if (m.cell === -2) { m.cell = -1; m.go = m.come = null; m.out = { t0: t }; }
     }
-    const win = g.win; if (win != null && (!prev || prev.win !== win)) for (const m of all) m.hop = m.cell >= 0 && m.c === win ? t + (one ? 900 : 200) + Math.hypot(m.x, m.y)*1.3 : 0;
+    if (!prev || g.b !== prev.b) alarm = one && g.check >= 0 && g.win == null ? { from: hushT, till: hushT + 1040*4, beat: 0 } : null;
+    const win = g.win; if (win != null && (!prev || prev.win !== win)) for (const m of all) m.hop = m.cell >= 0 && m.c === win ? t + (one ? Math.max(900, hushT - t + 320) : 200) + Math.hypot(m.x, m.y)*1.3 : 0;
     // the marks on the board: where the piece may go, what it may take, the last move, a 궁 in check
     const next = [], put = (id, s, kind, r, c, a) => { const [x, y] = at(s); next.push({ id, x, y, kind, r, c, want: a }); };
     if (L) { put('f' + L.f, L.f, 2, 17, 2, .75); if (g.b[L.t]) put('t' + L.t, L.t, 2, W[Math.abs(g.b[L.t])]/2 + 2.6, 2, .9); }
@@ -154,23 +156,26 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       } else if (m.go) {
         const g = m.go, u = Math.min(1, (t - g.t0)/g.dur), e = ease(Math.min(1, u/.84)), fall = Math.max(0, (u - .74)/.26); busy = true;
         m.x = g.fx + (g.tx - g.fx)*e; m.y = g.fy + (g.ty - g.fy)*e; m.z = (g.fz + (g.lift + 2 - g.fz*.5)*Math.sin(Math.PI/2*Math.min(1, u/.4)))*(1 - fall*fall);
-        if (u >= 1) { m.go = null; m.x = g.tx; m.y = g.ty; m.z = 0; m.up = 0; if (g.hit) { S.onland?.('put', 0); if (!S.still) puff(m.x, m.y, W[m.t]/2, g.ux, g.uy, (g.cap ? 1.25 : .85)*(m.t === 7 || m.t === 6 ? 1.15 : m.t < 3 ? .8 : 1), t); } }
+        if (g.over) { const q = t - g.t0, r = Math.min(1, q/g.over), v = Math.max(0, Math.min(1, (q - g.dur + 95)/95)), k = ease(r); m.x = g.fx + (g.tx - g.fx)*k; m.y = g.fy + (g.ty - g.fy)*k; m.z = (g.fz*(1 - r) + g.lift*Math.sin(Math.PI/2*r) + 7*Math.max(0, Math.min(1, (q - g.over)/300)))*(1 - v*v); }
+        if (u >= 1) { m.go = null; m.x = g.tx; m.y = g.ty; m.z = 0; m.up = 0; if (g.hit) { S.onland?.('put', 0); if (!S.still) puff(m.x, m.y, W[m.t]/2, g.ux, g.uy, (g.over ? 2 : g.cap ? 1.25 : .85)*(m.t === 7 || m.t === 6 ? 1.15 : m.t < 3 ? .8 : 1), t); if (g.over && !S.still) for (const q of all) { const d = Math.hypot(q.x - m.x, q.y - m.y); if (q !== m && q.cell >= 0 && d < 190) q.jolt = { t0: t + d*.45, a: 11*(1 - d/190) }; } } }
       } else if (m.out) {                                    // taken: it goes down into the wood as the other comes to stand there
         if (t >= m.out.t0 && !m.out.asked) { m.out.asked = true; if (S.ontake?.(m.x, m.y)) { m.out = null; m.s = m.z = 0; busy = true; continue; } }      // or it flies off to who took it (stage.js)
         const u = Math.max(0, (t - m.out.t0)/200); busy = true; m.s = 1; m.z = Math.min(m.z, 0); m.z = Math.min(m.z, -(H[m.t] + 1)*u*u*(3 - 2*u)); if (u >= 1 || S.still) { m.out = null; m.s = 0; m.z = 0; }
       } else if (m.cell >= 0) {
         const [x, y] = at(m.cell); m.s = go(m.s, 1); m.up = go(m.up, drag ? 2.2 : m.wup); m.x = go(m.x, drag ? drag.x : x, drag ? 1 - Math.exp(-dt/28) : k1); m.y = go(m.y, drag ? drag.y : y, drag ? 1 - Math.exp(-dt/28) : k1); const z = 13*m.up; m.z = !m.hop && m.z > z + .5 ? go(m.z, z) : z;
         if (m.hop) { const v = (t - m.hop)/440; busy = true; if (v >= 1 || S.still) m.hop = 0; else if (v > 0) m.z += Math.sin(Math.PI*v)*30; }
+        if (m.jolt) { const v = (t - m.jolt.t0)/190; busy = true; if (v >= 1 || S.still) m.jolt = null; else if (v > 0) m.z += Math.sin(Math.PI*v)*m.jolt.a; }
       } else m.s = 0;
-      m.rim = go(m.rim, m.wup || 0); m.warn = go(m.warn, t < hushT ? 0 : m.wwarn || 0, k2); if (m.wwarn && t < hushT) busy = true; const w = st?.win; m.glow = go(m.glow, st?.quit === m.c ? .4 : w == null || w === -1 ? 1 : w === m.c ? 1.5 : .3, k2);
+      m.rim = go(m.rim, m.wup || 0); m.warn = go(m.warn, t < hushT ? 0 : m.wwarn || 0, k2); if (m.wwarn && t < hushT) busy = true; const w = st?.mate && t < hushT - 130 ? null : st?.win; if (w !== st?.win) busy = true; m.glow = go(m.glow, st?.quit === m.c ? .4 : w == null || w === -1 ? 1 : w === m.c ? 1.5 : .3, k2);
     }
     for (const m of marks) { const late = t < m.t0; if (late) busy = true; m.a = go(m.a, late ? 0 : m.want); } marks = marks.filter(m => m.want || m.a > .01);
+    if (alarm && t < alarm.till) { busy = true; if (t >= alarm.from && Math.floor((t - alarm.from)/1040) >= alarm.beat && alarm.beat < 3) { alarm.beat++; S.onland?.('beat', 0); } } else alarm = null;
     dust = dust.filter(q => t < q.t0 + q.dur); if (dust.length) busy = true;
     return busy;
   }
   function fill(data, clock) {
-    data.fill(0); let top = 16;
-    all.forEach((m, i) => { const s = m.s, h = H[m.t]*s; data.set([m.x, m.y, m.z, s], i*4); data.set([m.t, m.c, m.glow, m.warn], (N + i)*4); data.set([W[m.t]/2*s, h, m.rim, 0], (2*N + i)*4); if (s > .01) top = Math.max(top, m.z + h + 1); });
+    data.fill(0); let top = 16; const a = alarm && clock > alarm.from ? (clock - alarm.from)/1040*2*Math.PI : 0, beat = a ? .62*Math.pow(Math.max(0, Math.sin(a)), 3) + .38*Math.pow(Math.max(0, Math.sin(a - 1.1)), 5) : 0;
+    all.forEach((m, i) => { const p = m.wwarn ? beat : 0, s = m.s, h = H[m.t]*s; data.set([m.x, m.y, m.z, s], i*4); data.set([m.t, m.c, m.glow, m.warn*(1 + (m.wwarn && a ? Math.min(1, (alarm.till - clock)/400)*(.65*p - .5) : 0))], (N + i)*4); data.set([W[m.t]/2*s*(1 + .075*p), h, m.rim, 0], (2*N + i)*4); if (s > .01) top = Math.max(top, m.z + h + 1); });
     marks.slice(0, N - 1).forEach((m, i) => { data.set([m.x, m.y, m.a, m.kind], (3*N + i)*4); data.set([m.r, m.c, 0, 0], (4*N + i)*4); }); data[(3*N + Math.min(marks.length, N - 1))*4 + 3] = -1;
     let n = 0; for (const q of dust) { const u = (clock - q.t0)/q.dur; if (u <= 0 || u >= 1) continue; const e = 1 - Math.exp(-u*5); data.set([q.x + q.dx*e, q.y + q.dy*e, q.r*(1 + (q.to - 1)*e), q.a*Math.min(1, u*10)*Math.pow(1 - u, 1.5)], (5*N + n++)*4); }
     return top;

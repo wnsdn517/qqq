@@ -223,9 +223,10 @@
     // how much a move takes, from 0 to 1: what the counts beside the two names shift by; G.big: [an ordinary move, a very big one]
     const weigh = (s, t) => { if (!G.big) return 0; const n = q => G.tally(q, s.turn).n - G.tally(q, 1 - s.turn).n, [a, b] = G.big; return Math.max(0, Math.min(1, (Math.abs(n(t) - n(s)) - a)/(b - a))); };
     // the last move is played out before anything is said about it: until then the rows around the board step back, and the table's time runs slower
+    const settle = () => G.settle + (live && over() && G.longer?.(tip(game)) || 0);      // longer: an end that takes more time to play out
     let closeTill = 0; const ended = () => live && !view && !setup() && over(), closing = () => ended() && performance.now() < closeTill;
     function finale() {
-      const rest = still.matches || document.hidden ? 0 : StageScene.on ? Math.max(0, G.settle - 180) : 420; if (!rest) return;
+      const rest = still.matches || document.hidden ? 0 : StageScene.on ? Math.max(0, settle() - 180) : 420; if (!rest) return;
       closeTill = performance.now() + rest; StageScene.slow(.5, 850); StageScene.hush(.4, 200); setTimeout(() => { if (performance.now() < closeTill - 4) return; StageScene.hush(0); refresh(); }, rest + 8);
     }
     // the one way a move enters the game: the player's, the AI's, one from the other side
@@ -234,7 +235,7 @@
       const g = game, s = tip(g), t = G.next(s, code); if (!t) return false;
       g.line.codes.push(code); g.line.at.push(t); g.times.push(loading ? null : spent ?? Math.max(0, Date.now() - turnAt)); spent = null; turnAt = Date.now(); notice = ''; hand.clear();
       if (loading) return true;
-      heavy = weigh(s, t); StageScene.weight(heavy); knock = t.over !== null ? 30 : (g.mode !== 'local' && s.turn !== g.mySeat ? 18 : 8) + Math.round(18*heavy); if (StageScene.on && !still.matches) setTimeout(felt, 900); else felt();
+      heavy = weigh(s, t); StageScene.weight(heavy); knock = t.over !== null ? 30 : (g.mode !== 'local' && s.turn !== g.mySeat ? 18 : 8) + Math.round(18*heavy); if (StageScene.on && !still.matches) setTimeout(felt, t.over !== null ? 1500 : 900); else felt();
       if (t.over !== null) { finale(); save(); }
       else if (t.cry) say(t.cry);      // 장군!
       if (!StageScene.on) sound(G.knock);
@@ -567,7 +568,7 @@
     function board() {
       if (setup()) { letters(); says.textContent = ''; if (StageScene.on || !pose) layer.innerHTML = ''; else flat(pose); return; }
       const { g, n } = cur(), s = now(), L = g.line, m = tour && tour.list[tour.k], ui = { ...(myTurn() ? hand.ui() : {}), can: myTurn(), past: !!view, color: seat => side(g, seat), better: m ? rawAt(L.at[m.i])?.best : null, played: m ? L.codes[m.i] : null };
-      const p = { ...G.scene(s, n ? L.at[n - 1] : null, n ? L.codes[n - 1] : null, ui), flip: flipped(), win: s.over === null ? null : s.over === 2 ? -1 : side(g, s.over), turn: side(g, s.turn), near: side(g, homeOf(g)), mine: myTurn(), settle: G.settle, fast, made: n };
+      const p = { ...G.scene(s, n ? L.at[n - 1] : null, n ? L.codes[n - 1] : null, ui), flip: flipped(), win: s.over === null ? null : s.over === 2 ? -1 : side(g, s.over), turn: side(g, s.turn), near: side(g, homeOf(g)), mine: myTurn(), settle: settle(), fast, made: n };
       if (s.reason === 'resign') Object.assign(p, { win: null, quit: side(g, 1 - s.over), turn: side(g, s.over), sweep: false });      // given up: no feast on the board, the light goes to the other side and the men of this one go dark
       StageScene.sync(p); letters(); sayMoves(s, ui.played, ui.better); wrap.classList.toggle('over', s.over !== null && !closing()); if (StageScene.on) { if (layer.firstChild) layer.textContent = ''; } else flat(p);
       const rule = G.rule?.(s); $('ruleTag').hidden = !rule; if (rule) setLine($('ruleTag'), rule);      // the rule of the game on the board, not the one picked in the lobby
@@ -576,7 +577,7 @@
     }
     // a finished game tilts back once its last move has come to rest; a tap lays it flat to study
     function sceneView() {
-      const end = ended(); if (!end) { endAt = 0; laid = false; } else if (!endAt) { endAt = performance.now() + G.settle; setTimeout(sceneView, G.settle + 50); }
+      const end = ended(); if (!end) { endAt = 0; laid = false; } else if (!endAt) { endAt = performance.now() + settle(); setTimeout(sceneView, settle() + 50); }
       const to = setup() ? 'lobby' : end && tip(game).reason !== 'resign' && !laid && performance.now() >= endAt ? 'end' : 'play'; if (StageScene.at !== to) StageScene.view(to); else StageScene.refit();
     }
     // while a game runs, the button for a new one is the one to give up with, as online (online.js sets it there)
@@ -632,7 +633,7 @@
       const set = (k, v) => { PREF[k] = v ? 1 : 0; try { localStorage.setItem('qqq-q-prefs', JSON.stringify(PREF)); } catch { } document.body.classList.toggle('no-coord', !PREF.coord); if (k === 'above') { G.art = artNow(); StageScene.use(G.art); rotate(true); } refresh(); };
       UI.prefs({ scene: StageScene, draw() { rotate(true); refresh(); }, recolor: Tube.recolor, pref: k => !!PREF[k], set, coords: !!G.coords, above: !!G.above })?.gear();
       // the sounds come from the scene, when things land; the result waits for the last of them
-      Fx.sound.voices = voices(() => still.matches || !StageScene.on ? 0 : G.settle/1000 - .2); let heard = 0;
+      Fx.sound.voices = voices(() => still.matches || !StageScene.on ? 0 : settle()/1000 - .2); let heard = 0;
       StageScene.onland = (k, i) => {
         const t = performance.now(); if (StageScene.at === 'lobby' || (k === 'roll' && t - heard < 60)) return; if (k === 'roll') heard = t; if (!/^(roll|orb|load|shot|tray)$/.test(k)) felt();
         QSound.at(StageScene.from, () => sound(k === 'turn' ? k + Math.max(0, Math.min(6, Math.round(i || 1) - 1)) : k));

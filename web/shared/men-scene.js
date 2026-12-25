@@ -103,7 +103,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     // ---------- the pieces ----------
     const sg = o.turned ? -1 : 1, at = k => [((k % n) - (n - 1)/2)*PITCH*sg, (Math.floor(k/n) - (n - 1)/2)*PITCH*sg], spot = k => sg < 0 ? N - 1 - k : k;      // spot: the tile of a square as the shader counts them
     const all = [], tile = Array.from({ length: N }, () => ({ a: 0, rim: 0, c: 0, dot: 0, ring: 0, want: 0, wrim: 0, wdot: 0, wait: 0 }));
-    let st = null, markT = 0, winT = 0;
+    let st = null, markT = 0, winT = 0, alarm = null, fell = 0;      // alarm: the man in danger beats like a heart for a while; fell: when the light of the last one goes out
     const colour = v => v & 1, kind = v => v >> 1, same = (a, b) => a === b || !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
     function born(v, x, y) { let m = all.find(q => q.cell < 0 && !q.out); if (!m) { if (all.length >= MAX) return null; all.push(m = {}); } return Object.assign(m, { c: colour(v), k: kind(v), h: high(kind(v)), r: radius(kind(v)), cell: -1, x, y, z: 0, s: 0, a: 0, ax: 0, up: 0, rim: 0, glow: 1, solid: 1, turn: null, go: null, come: null, out: null, hop: 0, later: null, nudge: null, nx: 0, ny: 0, run: 0, lit: 0 }); }
     // to: the groove it is knocked into, else it goes down where it stands
@@ -154,15 +154,19 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
         for (const m of free) drop(m, t);
       }
       if (moved) markT = end;
+      if (moved) alarm = g.alarm >= 0 && g.win == null && !calm && !fast && !S.still ? { cell: g.alarm, from: end + 120, till: end + 120 + 1040*4, beat: 0 } : null;
+      if (g.fell >= 0) { if (!prev || !(prev.fell >= 0)) fell = moved && !calm && !fast && !S.still ? end + 60 : -1e9; } else fell = 0;
       if (one && o.chain && g.win !== 0 && g.win !== 1) {
         const to = L.path[L.path.length - 1], c = colour(g.b[to]), far = new Map([[to, 0]]), list = [to]; for (const k of list) for (let y = -1; y < 2; y++) for (let x = -1; x < 2; x++) { const a = k % n + x, b = Math.floor(k/n) + y, q = b*n + a; if (a >= 0 && b >= 0 && a < n && b < n && g.b[q] >= 0 && colour(g.b[q]) === c && !far.has(q)) { far.set(q, far.get(k) + 1); list.push(q); } }
         if (list.length > 1) for (const m of all) if (far.has(m.cell)) m.run = end - 30 + far.get(m.cell)*70;
       }
       if (g.win === 0 || g.win === 1) { if (!prev || prev.win !== g.win) { winT = end; for (const m of all) m.hop = m.cell >= 0 && colour(g.b[m.cell]) === g.win ? end + 330 + Math.hypot(m.x, m.y)*1.3 : 0; } } else winT = 0;
       const lead = g.held >= 0 ? g.held : -1, gone = new Set(g.gone || []), able = new Set(g.able || []);
-      for (const m of all) { const c = m.cell, on = c >= 0; m.wup = on && c === g.sel ? 1 : 0; m.to = on && c === g.sel && lead >= 0 ? at(lead) : null; m.wrim = on && c === g.warn ? 1.25 : on && c === g.sel ? .75 : on && able.has(c) ? .42 : 0; m.rc = on && c === g.warn ? 1 - m.c : m.c; m.wsolid = on && gone.has(c) ? .3 : 1; }
+      for (const m of all) { const c = m.cell, on = c >= 0; m.wup = on && c === g.sel ? 1 : 0; m.to = on && c === g.sel && lead >= 0 ? at(lead) : null; m.wrim = on && c === g.warn ? 1.25 : on && c === g.sel ? .75 : on && able.has(c) ? .42 : 0; m.rc = on && c === g.warn ? 1 - m.c : m.c; m.wsolid = on && gone.has(c) ? .3 : 1; m.dim = on && c === g.dimmed ? g.dim : 1; m.fell = on && c === g.fell; }
       const dots = new Set(g.dots || []), hits = new Set(g.hits || []), put = (k, a, rim, c) => { if (k == null || k < 0) return; const q = tile[spot(k)]; q.want = a; q.wrim = rim; q.c = c; };
       for (const q of tile) { q.want = q.wrim = 0; q.wdot = 0; q.wait = one ? markT + 60 : 0; }
+      // a way out: light runs along it from the one who may take it, and stays while it is open
+      const was = new Set(prev?.way?.flat() || []); for (const w of g.way || []) w.forEach((k, i) => { const q = tile[spot(k)]; put(k, .17, 1.15, g.wayc); if (!was.has(k)) q.from = calm || fast || S.still ? 0 : markT + (g.fast ? 0 : 40) + i*85; }); for (const q of tile) if (!q.want) q.from = 0;
       const mover = L ? colour(g.b[L.path[L.path.length - 1]] ?? 0) : 0; if (L) { L.path.forEach((k, i) => put(k, i === L.path.length - 1 ? .13 : .06, i === L.path.length - 1 ? 1 : .5, mover)); }
       if (g.sel >= 0) put(lead >= 0 ? lead : g.sel, .14, 1.6, g.turn);
       for (const k of dots) { const q = tile[spot(k)]; q.wdot = k === g.hot ? 0 : 1; q.ring = 0; q.dc = g.turn; } for (const k of hits) { const q = tile[spot(k)]; q.wdot = 1; q.ring = 1; q.dc = g.turn; }
@@ -201,16 +205,21 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
         if (m.go) m.up = 0;
         if (m.turn) { const v = (t - m.turn.t0)/m.turn.dur; busy = true; if (v >= 1 || S.still) { m.c = m.turn.to; m.a = 0; m.turn = null; m.z = 0; } else if (v > 0) { const e = 1 - Math.pow(1 - Math.pow(v, 1.5), 2.4); if (!m.turn.said) { m.turn.said = true; if (!m.turn.quiet) S.onland?.('turn', m.turn.i + 1); } m.ax = m.turn.ax; m.a = Math.PI*e; m.z = Math.max(clear(m.r, m.h, m.a) + 1, low(30, 0)*Math.sin(Math.PI*v)); } }
         m.lit = 0; if (m.run) { const v = (t - m.run)/600; busy = true; if (v >= 1 || S.still) m.run = 0; else if (v > 0) m.lit = v < .18 ? v/.18 : Math.pow(1 - (v - .18)/.82, 1.7); }
-        const w = st?.win, on = winT && t >= winT; if (winT && !on) busy = true; m.glow = go(m.glow, st?.quit === m.c ? .35 : !on ? 1 : w === m.c ? 1.6 : .25, 260); m.rim = go(m.rim, t < markT ? 0 : m.wrim || 0, 90); if (m.wrim && t < markT) busy = true; m.solid = go(m.solid, m.wsolid ?? 1, 120);
+        const w = st?.win, on = winT && t >= winT; if (winT && !on) busy = true; m.glow = go(m.glow, st?.quit === m.c ? .35 : !on ? m.fell ? .8 : m.dim ?? 1 : w === m.c ? 1.6 : .25, 260); m.rim = go(m.rim, t < markT ? 0 : m.wrim || 0, 90); if (m.wrim && t < markT) busy = true; m.solid = go(m.solid, m.wsolid ?? 1, 120);
       }
-      for (const q of tile) { const late = t < q.wait; if (late) busy = true; q.a = go(q.a, q.want, 110); q.rim = go(q.rim, q.wrim, 110); q.dot = go(q.dot, late ? 0 : q.wdot, 90); if (q.dot > .01 && (q.wdot || !q.want) && q.dc !== undefined) q.c = q.dc; }
+      if (alarm && t < alarm.till) { busy = true; if (t >= alarm.from && Math.floor((t - alarm.from)/1040) >= alarm.beat && alarm.beat < 3) { alarm.beat++; S.onland?.('beat', 0); } } else alarm = null;
+      if (fell > 0 && t < fell + 1100) busy = true;
+      for (const q of tile) { const late = t < q.wait, dark = t < q.from, v = q.from ? (t - q.from)/420 : 1; if (late || dark || v < 1) busy = true; q.run = v > 0 && v < 1 ? Math.sin(Math.PI*v) : 0; q.a = go(q.a, dark ? 0 : q.want, 110); q.rim = go(q.rim, dark ? 0 : q.wrim, 110); q.dot = go(q.dot, late ? 0 : q.wdot, 90); if (q.dot > .01 && (q.wdot || !q.want) && q.dc !== undefined) q.c = q.dc; }
       return busy;
     }
     function land(m, h, g, S) { if (g.quiet || h.said) return; h.said = true; S.ring({ x: h.x, y: h.y, c: m.c, size: PITCH*(h.run ? 3.4 : 2.6), amp: h.run ? .6 : .42, dur: 720 }); S.onland?.('put', m.cell); }
-    function fill(data) {
+    const pulse = (t, from) => { const a = (t - from)/1040*2*Math.PI; return t < from ? 0 : .62*Math.pow(Math.max(0, Math.sin(a)), 3) + .38*Math.pow(Math.max(0, Math.sin(a - 1.1)), 5); };
+    function fill(data, clock) {
       data.fill(0); let top = 2*H0 + 1; const face = m => o.face === 'side' ? (m.c ? -1 : 1)*(st?.flip ? -1 : 1) : o.face === 'view' && st?.flip ? -1 : 1;
-      all.forEach((m, i) => { if (m.s < .01 || (m.cell < 0 && !m.out)) return; data.set([m.x + m.nx, m.y + m.ny, m.z, m.s], i*4); data.set([m.c, m.glow, m.k, face(m)], (COLS + i)*4); data.set([m.a, m.ax, m.h, m.r], (2*COLS + i)*4); data.set([m.solid, Math.max(m.rim, m.lit*.9), m.lit*.9 > m.rim ? m.c : m.rc || 0, 0], (4*COLS + i)*4); top = Math.max(top, m.z + m.h + Math.max(m.h, Math.abs(Math.sin(m.a))*m.r + m.h) + 1); });
-      tile.forEach((q, k) => data.set([q.a, q.rim, q.c, q.dot > .01 ? q.dot + 2*q.ring : 0], (3*COLS + k)*4));
+      all.forEach((m, i) => { if (m.s < .01 || (m.cell < 0 && !m.out)) return; let glow = m.glow, rim = m.rim, r = m.r; if (alarm && m.cell === alarm.cell && clock < alarm.till) { const p = pulse(clock, alarm.from); glow += .75*p; rim += 1.1*p; r *= 1 + .07*p; }
+        if (m.fell && fell) { const v = Math.max(0, Math.min(1, (clock - fell)/1000)), e = v < 1 && clock > fell ? Math.max(0, Math.sin(v*v*22 + 1.5))*(1 - v) : 0; glow = (m.glow*(1 - v) + .1*v) + 1.1*e; rim *= 1 - v; }      // it flares, flickers and goes out
+        data.set([m.x + m.nx, m.y + m.ny, m.z, m.s], i*4); data.set([m.c, glow, m.k, face(m)], (COLS + i)*4); data.set([m.a, m.ax, m.h, r], (2*COLS + i)*4); data.set([m.solid, Math.max(rim, m.lit*.9), m.lit*.9 > rim ? m.c : m.rc || 0, 0], (4*COLS + i)*4); top = Math.max(top, m.z + m.h + Math.max(m.h, Math.abs(Math.sin(m.a))*m.r + m.h) + 1); });
+      tile.forEach((q, k) => data.set([q.a + .3*(q.run || 0), q.rim + 1.6*(q.run || 0), q.c, q.dot > .01 ? q.dot + 2*q.ring : 0], (3*COLS + k)*4));
       return top;
     }
     const boxes = (d, put) => { for (let i = 0; i < MAX; i++) if (d[i*4 + 3] >= .01) { const a = Math.abs(Math.sin(d[(2*COLS + i)*4])), R = d[(2*COLS + i)*4 + 3], H = d[(2*COLS + i)*4 + 2], z = d[i*4 + 2]; put(i % 32, d[i*4], d[i*4 + 1], R + 1, z - a*R, z + 2*H + a*R); } };
