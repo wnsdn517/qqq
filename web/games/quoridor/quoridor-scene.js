@@ -20,7 +20,7 @@
 (() => {
   'use strict';
   const HALF = 262, STEP = 56, MAXW = 24, SAMPLES = 8, TILE = 5, CELLS = 20, SPAN = 28;      // 2^TILE pixels: the squares of the screen, SPAN units: the squares of the table, that know which walls matter to them
-  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const less = matchMedia('(prefers-reduced-motion: reduce)'), still = { get matches() { return less.matches || !!window.Boot?.back; } };      // Boot.back: a game goes on, so everything is in its place at once
 
   const VS = `#version 300 es
 in vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }`;

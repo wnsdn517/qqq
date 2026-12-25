@@ -298,9 +298,10 @@
     const [x, y, w, h] = p.box; p.c.className = 'held'; p.c.style.cssText = `left: ${x}px; top: ${y}px; width: ${w}px; height: ${h}px; view-transition-name: held`; document.body.append(p.c); document.body.classList.add('leaving');
   });
   addEventListener('pageshow', e => { if (!e.persisted) return; document.body.classList.remove('leaving'); document.querySelector('canvas.held')?.remove(); const w = wrap(); if (w) w.style.viewTransitionName = ''; });
-  addEventListener('pagereveal', e => { const v = e.viewTransition; if (!v || !came || !homely(window.navigation?.activation?.from?.url)) return; const el = came; el.style.viewTransitionName = 'held'; v.finished.catch(() => { }).then(() => { el.style.viewTransitionName = ''; }); });
+  addEventListener('pagereveal', e => { const v = e.viewTransition; if (!v || !came || document.querySelector('#skel > .held') || !homely(window.navigation?.activation?.from?.url)) return; const el = came; el.style.viewTransitionName = 'held'; v.finished.catch(() => { }).then(() => { el.style.viewTransitionName = ''; }); });
   // the game put aside goes on (stage.js, quoridor.html: resume)
   function back(id) {
+    const stands = () => { if (document.body.classList.contains('scene-wait')) return setTimeout(stands, 40); setTimeout(() => { if (window.Boot) window.Boot.back = false; }, 120); }; stands();
     const w = came = wrap(); let q = null; try { q = JSON.parse(localStorage.getItem('qqq-held') || 'null'); } catch { } if (!w || !document.body.classList.contains('scene-wait') || !q || q.id !== id || q.w !== innerWidth || Math.abs(q.h - innerHeight) > 90 || q.th !== day() || !/^data:image\/(webp|png);/.test(q.img)) return;
     const i = came = new Image(); i.className = 'held'; i.alt = ''; i.decoding = 'sync'; i.src = q.img; ['left', 'top', 'width', 'height'].forEach((k, n) => { i.style[k] = q.at[n]*100 + '%'; }); w.append(i);
     const look = () => { const c = document.body.classList; if (c.contains('scene-wait')) return setTimeout(look, 40); if (!c.contains('scene')) return i.remove(); setTimeout(() => { i.classList.add('gone'); setTimeout(() => i.remove(), 360); }, 520); }; setTimeout(look, 40);

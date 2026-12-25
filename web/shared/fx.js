@@ -264,7 +264,7 @@
     let wasSetup = document.body.classList.contains('setup');
     new MutationObserver(() => {
       const now = document.body.classList.contains('setup');
-      if (wasSetup && !now) { if (!document.body.classList.contains('scene')) setTimeout(() => requestAnimationFrame(assemble), 30); Sound.play('start'); }   // after the game's first render
+      if (wasSetup && !now) { if (!document.body.classList.contains('scene') && !window.Boot?.back) setTimeout(() => requestAnimationFrame(assemble), 30); Sound.play('start'); }   // after the game's first render
       wasSetup = now;
     }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   }
