@@ -1,7 +1,7 @@
 // Every page and file is kept on the device and comes from there, at once and without the network. A new version (CACHE, raised with
 // every change) is fetched in the background as one set and takes over when it is complete: the home page then loads itself again.
 // On localhost the network always wins, so a change shows right away.
-const CACHE = 'qqq-v297';
+const CACHE = 'qqq-v298';
 // Everything a game needs offline, precached on install. tools/sw-files.test.mjs checks that every
 // file in web/ is listed here (add new pages, scripts and dictionaries).
 const GAMES = 'abalone amazons ataxx backgammon baghchal blackjack blocks bloom bluff boxes breakthrough checkers chess clobber connect6 daifugo davinci dodgem domineering fourrow ginrummy go gomoku halma hearts hex holdem janggi konane letters liar liars loa mancala marble mastermind mirrors morris onecard pentago pente quarto quoridor reversi rings seabattle shards shogi stats-overview swordcards tablut tower shobu traits utictac yacht yinsh yut'.split(' ');
