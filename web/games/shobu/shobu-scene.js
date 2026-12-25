@@ -77,19 +77,19 @@ vec3 top(vec3 P, vec3 rd){
 vec3 shade(vec3 ro, vec3 rd, Hit h){
   vec3 P = ro + rd*h.t, N = h.n;
   if (h.m == 11) return top(P, rd);
-  if (h.m == 30) return mist(P, rd);
+  if (h.m == 30) { gA = 0.; return uCut > .5 ? mist(P, rd) : vec3(0.); }
   if (h.m == 31) {
     vec2 a = vec2(abs(N.x) > abs(N.y) ? P.y : P.x, P.z); float n = noise(vec2(a.x*.035, a.y*.012))*.5 + noise(a*vec2(.10, .05))*.3 + noise(a*.33)*.2, crack = smoothstep(.22, .0, abs(fract(a.x*.031 + noise(vec2(a.x*.02, a.y*.006) + 4.)*1.6) - .5))*.8, deep = exp(P.z/170.)*spotlight(P.xy); bool pale = P.x > 0.; vec4 B = D(40 + boardAt(P.xy), 0);
     vec3 base = mix(mix(vec3(.085, .096, .115), vec3(.150, .170, .200), 1. - uDark), mix(vec3(.30, .32, .35), vec3(.80, .81, .83), 1. - uDark), pale ? 1. : 0.)*(.62 + .62*n)*(1. - .38*crack);
     N = normalize(N + vec3((n - .5)*.5, (noise(a*.12 + 3.) - .5)*.5, .12)); vec3 col = base*(amb()*(.35 + .65*deep) + cLamp*max(dot(N, uKey), 0.)*1.2*deep*mix(.4, 1., B.x) + shine2(P, h.n)*mix(.5, 1.6, uDark)*exp(P.z/26.)) + base*smoothstep(-3., 0., P.z)*cLamp*.35*mix(.4, 1., B.x);
-    vec3 fog = mist(ro + rd*((${FLOOR}. - ro.z)/min(rd.z, -.02)), rd); return mix(fog, col, exp(P.z/mix(250., 210., uDark))*smoothstep(${FLOOR + 60}., ${FLOOR + 420}., P.z));
+    gA = exp(P.z/mix(190., 170., uDark))*smoothstep(${FLOOR + 60}., ${FLOOR + 420}., P.z); return uCut > .5 ? mix(mist(ro + rd*((${FLOOR}. - ro.z)/min(rd.z, -.02)), rd), col, gA) : col;
   }
   if (h.m == 25) { float w = sin(P.x*.55 + atan(N.z, N.y)*2.)*.5 + .5; vec3 c = mix(vec3(.30, .27, .235), vec3(.52, .48, .43), w)*mix(.55, 1., 1. - uDark); return c*(amb() + cLamp*max(dot(N, uKey), 0.)*1.1 + shine(P.xy)*1.4)*(.55 + .45*w); }
   // a polished stone with a light in it
   vec3 c = pow(uPal[h.a.x > .5 ? 1 : 0], vec3(mix(1.0, 1.28, uDark))); float f = max(dot(N, -rd), 0.), on = h.a.y, k = max(dot(N, uKey), 0.), deep = smoothstep(-300., 0., P.z), n = noise(h.b.xy*2.6 + h.a.z*7.)*.6 + noise(h.b.xy*7. + h.a.z*3.)*.4; vec4 B = D(40 + boardAt(P.xy), 0); float lamp = (P.z > -5. ? mix(.45, 1., B.x) : deep)*spotlight(P.xy);
   vec3 R1 = reflect(rd, N), col = c*(mix(.34, .10, uDark) + cLamp*k*mix(.95, .62, uDark)*lamp)*(.86 + .26*n) + c*on*(.14 + 1.25*pow(f, 3.))*(.70 + .60*n)*mix(.35, 1., uDark) + vec3(1., .985, .96)*on*on*pow(f, 9.)*mix(.08, .50, uDark);
   col += (pow(max(dot(R1, uKey), 0.), 260.)*1.5 + pow(max(dot(R1, uKey), 0.), 22.)*.10)*lamp + mix(vec3(.80, .86, .92), vec3(.16, .20, .26), uDark)*pow(1. - f, 3.5)*.55; col *= .60 + .40*smoothstep(-1., .4, h.b.z);
-  return P.z < -20. ? mix(mist(ro + rd*((${FLOOR}. - ro.z)/min(rd.z, -.02)), rd), col, exp((P.z + 20.)/190.)) : col;
+  if (P.z < -20.) gA = exp((P.z + 20.)/190.); return col;
 }
 vec3 air(vec3 ro, vec3 rd, float T){
   vec3 s = vec3(0.); int n = int(D(45, 0).y + .5);
@@ -98,10 +98,30 @@ vec3 air(vec3 ro, vec3 rd, float T){
 }
 `;
 
+  // the drop: banks of mist at every depth, that drift, curl round the pillars and thin out where the lamp reaches down. A line of sight is followed through them
+  const drop = `
+float n3(vec3 p){ float i = floor(p.z), f = p.z - i; f = f*f*(3. - 2.*f); return mix(noise(p.xy + i*vec2(37.2, 17.7)), noise(p.xy + (i + 1.)*vec2(37.2, 17.7)), f); }
+float pillar(vec2 p){ return box2(vec2(abs(p.x) - ${BX}., abs(p.y) - ${BY}.), vec2(122.), 7.); }
+float dens(vec3 p){
+  float s = pillar(p.xy), deep = smoothstep(-60., -560., p.z), a0 = uT*.05 + p.z*.004; vec2 v = p.xy + vec2(-p.y, p.x)*.22*sin(a0), wind = vec2(uT*.30, -uT*.17)*(1. + .7*sin(p.z*.011));
+  vec3 q = vec3(v*.0034 + wind*.55, p.z*.0062 + uT*.05); float a = n3(q), b = n3(q*vec3(2.3, 3.1, 2.) + vec3(wind*.8, a*2.6));
+  float n = a*.68 + b*.32 + .10*exp(-max(s, 0.)/60.); return smoothstep(.52 - .10*deep, .78 - .06*deep, n)*(.45 + .55*deep)*smoothstep(-24., -150., p.z);
+}
+vec3 sky(vec3 ro, vec3 rd){
+  float dz = min(rd.z, -.09), t = -(ro.z + 24.)/dz, step1 = 36./-dz, see = 1.; vec3 sum = vec3(0.), pal = uPal[uPool.y > .5 ? 1 : 0];
+  for (int i = 0; i < 22; i++) {
+    vec3 p = ro + rd*t; t += step1; float d = dens(p); if (d < .004) continue;
+    float up = clamp((d - dens(p + vec3(-46., -58., 52.)))*1.15 + .42, 0., 1.), high = exp(p.z/230.), r = exp(-dot(p.xy, p.xy)/420000.), a = 1. - exp(-d*.42);
+    vec3 dark = mix(vec3(.0022, .0036, .0075), vec3(.230, .310, .420), up*up*high)*(.22 + 1.05*r)*(1. - .35*uHush), day = mix(vec3(.40, .51, .62), vec3(.98, .99, 1.), up*.8 + .2*high);
+    sum += see*a*(mix(day, dark, uDark) + pal*uPool.x*mix(.22, .30, uDark)*r*(.4 + up)); see *= 1. - a; if (see < .03) break;
+  }
+  return sum + see*mix(vec3(.38, .48, .59), vec3(.0008, .0012, .0026), uDark);
+}`;
+
   const X = k => ((k >> 4 & 1) ? BX : -BX) + ((k & 3) - 1.5)*P, Y = k => ((k >> 5) ? BY : -BY) + ((k >> 2 & 3) - 1.5)*P, rnd = (a, b) => a + Math.random()*(b - a);
   // a push from a to b that meets the stone on h and drives it out: the cells it still slides over, and the side (or corner) of the board it leaves by
   const brink = (a, b, h) => { const dx = Math.sign((b & 3) - (a & 3)), dy = Math.sign((b >> 2 & 3) - (a >> 2 & 3)), off = v => v < 0 || v > 3; let c = (h & 3) + dx, r = (h >> 2 & 3) + dy, room = 0; while (!off(c) && !off(r)) { room++; c += dx; r += dy; } const ox = off(c) ? dx : 0, oy = off(r) ? dy : 0, d = Math.hypot(ox, oy); return { dx, dy, room, gx: ox/d, gy: oy/d, inX: ox && ox > 0 === !(h >> 4 & 1), inY: oy && oy > 0 === !(h >> 5) }; };
-  let stones = [], st = null, bits = [], arrows = [], haze = 0, flow = 1, pool = 0, poolC = 0, over = 0, clockT = 0, alarmed = 0; const cells = Array.from({ length: 64 }, () => ({ a: 0, rim: 0, c: 0, dot: 0, want: 0, wrim: 0, wdot: 0, pop: 0 })), boards = Array.from({ length: 4 }, () => ({ on: 1, alarm: 0, flash: 0, c: 0 }));
+  let stones = [], st = null, bits = [], arrows = [], haze = 0, pool = 0, poolC = 0, over = 0, clockT = 0, alarmed = 0; const cells = Array.from({ length: 64 }, () => ({ a: 0, rim: 0, c: 0, dot: 0, want: 0, wrim: 0, wdot: 0, pop: 0 })), boards = Array.from({ length: 4 }, () => ({ on: 1, alarm: 0, flash: 0, c: 0 }));
   const ease = t => t < .5 ? 2*t*t : 1 - Math.pow(-2*t + 2, 2)/2, out = t => 1 - Math.pow(1 - t, 3), back = t => t >= 1 ? 1 : 1 + 2.6*Math.pow(t - 1, 3) + 1.6*Math.pow(t - 1, 2);
   const puff = (t, o) => { if (bits.length < 32) bits.push({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, drag: 3, fall: 0, r0: 4, r1: 12, a: 1, kind: 0, born: t, life: 600, ...o }); };
   // a pushed stone on its way: the one behind it never gets closer than touching
@@ -174,7 +194,7 @@ vec3 air(vec3 ro, vec3 rd, float T){
     boards.forEach((q, b) => { q.on = go(q.on, q.want ?? 1, S.still ? 1 : 1 - Math.exp(-dt/200)); q.alarm = go(q.alarm, q.risk >= 0 && !won ? (alarmed.till > t && t > alarmed.from ? .45 + .55*Math.pow(Math.max(0, Math.sin((t - alarmed.from)/1040*2*Math.PI)), 3) : .45) : 0, 1 - Math.exp(-dt/90)); q.flash = go(q.flash, q.burst && won && t < q.burst + 260 ? 1.4 : 0, 1 - Math.exp(-dt/(q.burst && t < q.burst + 260 ? 60 : 620))); if (!over) q.burst = 0; });
     pool = go(pool, won ? .9 : 0, S.still ? 1 : 1 - Math.exp(-dt/600));
     bits = bits.filter(b => t < b.born + b.life); for (const b of bits) { busy = true; const q = dt/1000, f = Math.exp(-b.drag*q); b.vx *= f; b.vy *= f; b.vz = b.vz*f - b.fall*q; b.x += b.vx*q; b.y += b.vy*q; b.z += b.vz*q; }
-    const run = S.still ? 0 : S.at === 'lobby' || busy ? 1 : 0; flow += (run - flow)*(1 - Math.exp(-dt/(run ? 240 : 800))); if (flow > .03) busy = true; else flow = 0; haze += dt*flow*.001; clockT = t; return busy;
+    clockT = t; return busy;
   }
   function fill(data) {
     data.fill(0); const row = r => r*N*4, t = clockT; let top = 12;
@@ -188,6 +208,6 @@ vec3 air(vec3 ro, vec3 rd, float T){
   // a line of sight meets the top of the stones' layer: the cell under it
   function pick(o, d) { const at = z => { const t = (z - o[2])/d[2]; return [o[0] + d[0]*t, o[1] + d[1]*t]; }, cell = ([x, y]) => { const c = Math.floor((x - (x < 0 ? -BX : BX))/P + 2), r = Math.floor((y - (y < 0 ? -BY : BY))/P + 2); return c < 0 || r < 0 || c > 3 || r > 3 ? -1 : (y < 0 ? 0 : 32) + (x < 0 ? 0 : 16) + r*4 + c; }; const a = cell(at(8)), k = a >= 0 && st && st.b[a] ? a : cell(at(0)); return { cell: k, x: k < 0 ? 999 : X(k), y: k < 0 ? 999 : Y(k) }; }
   window.ShobuScene = { glsl: { both, view, grid: false }, n: N, rows: 6, apply, step, fill, boxes, pick, X, Y, P, pace: 1900,
-    lamp: [.69, .74],
+    lamp: [.69, .74], sky: { frag: drop, mood: () => [pool, poolC] },
     play: { tilt: .50, roll: 0, zoom: .93, small: .95, H: 1200, y: .51 }, lobby: { roll: -.52, tilt: 1.0, zoom: .95, right: .02 }, end: { tilt: .92, roll: .34 } };
 })();

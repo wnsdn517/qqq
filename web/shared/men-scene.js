@@ -29,7 +29,15 @@ const float PITCH = ${PITCH.toFixed(3)}, TH = ${TH.toFixed(3)}, NC = ${n}.;
 /*GRID*/
 float tone(vec2 id){ return ${o.tone || '0.'}; }
 // D(i, 0) = a piece: x y z size | D(i, 1) = colour, glow, kind, which way its sign stands | D(i, 2) = angle, axis, half height, radius | D(i, 4) = how solid, light on its rim, colour of that light
+// D(64 + k, 0) = a beam of light over the stone: from x y, the way it goes; D(64 + k, 1) = how far it has got, strength, colour, its time
 // D(k, 3) = a tile: strength, rim, colour, dot (+2: a ring around a piece to take)
+const int BEAMS = ${o.beams ? 6 : 0};
+// how bright a beam is at p: soft, weaker the further it gets, with streaks that run outwards
+vec2 beam(int k, vec2 p){
+  vec4 a = D(64 + k, 0), b = D(64 + k, 1); if (b.y < .004) return vec2(0.); vec2 q = p - a.xy; float u = dot(q, a.zw), v = abs(dot(q, vec2(-a.w, a.z))), on = smoothstep(-6., 26., u)*smoothstep(b.x + 8., b.x - 34., u); if (on <= 0. || v > 60.) return vec2(0.);
+  float run = noise(vec2(u*.030 - b.w*3.2, v*.05 + float(k)*7.))*.65 + noise(vec2(u*.075 - b.w*6.4, v*.16 + 3.))*.35, tip = exp(-pow((u - b.x + 24.)/26., 2.))*exp(-v*v/260.);
+  return vec2((exp(-v*v/210.)*(.07 + .24*run*run) + tip*.22)*on*mix(1., .55, smoothstep(0., 420., u)), exp(-v*v/900.)*on*.4)*b.y;
+}
 vec4 light(vec2 p){
   vec4 s = vec4(0, 0, 1, 1); vec2 dn = -uKey.xy/uKey.z; float base = slabSd(p) < 0. ? 0. : -SLAB; vec2 q = floor(p/PITCH + NC*.5);
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 c = q + vec2(i, j); if (min(c.x, c.y) < 0. || max(c.x, c.y) > NC - 1.) continue; vec4 t = D(int(c.y*NC + c.x), 3); if (t.w > .01 && t.w < 1.5) { vec2 o = p - cellAt(c); s[t.z > .5 ? 1 : 0] += t.w*exp(-dot(o, o)/150.)*.2; } }
@@ -42,6 +50,7 @@ vec4 light(vec2 p){
     s.z *= mix(1., mix(.10, 1., smoothstep(-w, w, length(l - mix(u, v, m)) - R)), in1);
     s.w *= 1. - .55*exp(-e/5.)*exp(-up/14.)*in1;
   }
+  for (int k = 0; k < BEAMS; k++) s[D(64 + k, 1).z > .5 ? 1 : 0] += beam(k, p).y*.16;
   return s;
 }
 `;
@@ -66,6 +75,7 @@ void pieces(vec3 ro, vec3 rd, inout Hit h){
 }
 vec3 top(vec3 P, vec3 rd, int m, vec3 N, float px){
   vec2 id = clamp(floor(P.xy/PITCH + NC*.5), 0., NC - 1.), l = P.xy - cellAt(id); vec4 t = D(int(id.y*NC + id.x), 3); vec3 c = uPal[t.z > .5 ? 1 : 0], col = stone(P, rd, m, N, shine(P.xy), t, c); float d = length(l);
+  for (int k = 0; k < BEAMS; k++) { float b = beam(k, P.xy).x; if (b > .002) { vec3 w = uPal[D(64 + k, 1).z > .5 ? 1 : 0]; col = mix(mix(col, vec3(1.), min(b*.8, .85)), col*(1. + b*.6) + mix(w, vec3(.80, .90, 1.), .35)*b*.62, uDark); } }
   if (m != 11) return col;
   ${o.deco || ''}
   if (t.w > 1.5) return mark(col, c, (t.w - 2.)*(1. - smoothstep(.9, 1.9, abs(d - PITCH*.425)))*mix(.8, 1.1, uDark));
@@ -102,7 +112,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
 
     // ---------- the pieces ----------
     const sg = o.turned ? -1 : 1, at = k => [((k % n) - (n - 1)/2)*PITCH*sg, (Math.floor(k/n) - (n - 1)/2)*PITCH*sg], spot = k => sg < 0 ? N - 1 - k : k;      // spot: the tile of a square as the shader counts them
-    const all = [], tile = Array.from({ length: N }, () => ({ a: 0, rim: 0, c: 0, dot: 0, ring: 0, want: 0, wrim: 0, wdot: 0, wait: 0 }));
+    const all = [], tile = Array.from({ length: N }, () => ({ a: 0, rim: 0, c: 0, dot: 0, ring: 0, want: 0, wrim: 0, wdot: 0, wait: 0 })); let beams = [];
     let st = null, markT = 0, winT = 0, alarm = null, fell = 0;      // alarm: the man in danger beats like a heart for a while; fell: when the light of the last one goes out
     const colour = v => v & 1, kind = v => v >> 1, same = (a, b) => a === b || !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
     function born(v, x, y) { let m = all.find(q => q.cell < 0 && !q.out); if (!m) { if (all.length >= MAX) return null; all.push(m = {}); } return Object.assign(m, { c: colour(v), k: kind(v), h: high(kind(v)), r: radius(kind(v)), cell: -1, x, y, z: 0, s: 0, a: 0, ax: 0, up: 0, rim: 0, glow: 1, solid: 1, turn: null, go: null, come: null, out: null, hop: 0, later: null, nudge: null, nx: 0, ny: 0, run: 0, lit: 0 }); }
@@ -165,8 +175,9 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       for (const m of all) { const c = m.cell, on = c >= 0; m.wup = on && c === g.sel ? 1 : 0; m.to = on && c === g.sel && lead >= 0 ? at(lead) : null; m.wrim = on && c === g.warn ? 1.25 : on && c === g.sel ? .75 : on && able.has(c) ? .42 : 0; m.rc = on && c === g.warn ? 1 - m.c : m.c; m.wsolid = on && gone.has(c) ? .3 : 1; m.dim = on && c === g.dimmed ? g.dim : 1; m.fell = on && c === g.fell; }
       const dots = new Set(g.dots || []), hits = new Set(g.hits || []), put = (k, a, rim, c) => { if (k == null || k < 0) return; const q = tile[spot(k)]; q.want = a; q.wrim = rim; q.c = c; };
       for (const q of tile) { q.want = q.wrim = 0; q.wdot = 0; q.wait = one ? markT + 60 : 0; }
-      // a way out: light runs along it from the one who may take it, and stays while it is open
-      const was = new Set(prev?.way?.flat() || []); for (const w of g.way || []) w.forEach((k, i) => { const q = tile[spot(k)]; put(k, .17, 1.15, g.wayc); if (!was.has(k)) q.from = calm || fast || S.still ? 0 : markT + (g.fast ? 0 : 40) + i*85; }); for (const q of tile) if (!q.want) q.from = 0;
+      // a way out: a beam of light runs along it from the one who may take it, and stays while it is open. g.beams: [[from, last square]]
+      for (const q of beams) q.want = 0;
+      for (const [f, e] of g.beams || []) { let q = beams.find(q => q.f === f && q.e === e); if (!q) { const [x, y] = at(f), [u, v] = at(e), d = Math.hypot(u - x, v - y) || 1; q = { f, e, x, y, dx: (u - x)/d, dy: (v - y)/d, len: d + PITCH*.5 + 40, a: 0, head: 0, t0: calm || fast || S.still ? t - 5000 : markT + 40 }; if (beams.length >= 6) beams.shift(); beams.push(q); } q.want = 1; q.c = g.wayc; }
       const mover = L ? colour(g.b[L.path[L.path.length - 1]] ?? 0) : 0; if (L) { L.path.forEach((k, i) => put(k, i === L.path.length - 1 ? .13 : .06, i === L.path.length - 1 ? 1 : .5, mover)); }
       if (g.sel >= 0) put(lead >= 0 ? lead : g.sel, .14, 1.6, g.turn);
       for (const k of dots) { const q = tile[spot(k)]; q.wdot = k === g.hot ? 0 : 1; q.ring = 0; q.dc = g.turn; } for (const k of hits) { const q = tile[spot(k)]; q.wdot = 1; q.ring = 1; q.dc = g.turn; }
@@ -209,7 +220,9 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       }
       if (alarm && t < alarm.till) { busy = true; if (t >= alarm.from && Math.floor((t - alarm.from)/1040) >= alarm.beat && alarm.beat < 3) { alarm.beat++; S.onland?.('beat', 0); } } else alarm = null;
       if (fell > 0 && t < fell + 1100) busy = true;
-      for (const q of tile) { const late = t < q.wait, dark = t < q.from, v = q.from ? (t - q.from)/420 : 1; if (late || dark || v < 1) busy = true; q.run = v > 0 && v < 1 ? Math.sin(Math.PI*v) : 0; q.a = go(q.a, dark ? 0 : q.want, 110); q.rim = go(q.rim, dark ? 0 : q.wrim, 110); q.dot = go(q.dot, late ? 0 : q.wdot, 90); if (q.dot > .01 && (q.wdot || !q.want) && q.dc !== undefined) q.c = q.dc; }
+      for (const q of beams) { if (q.want && t < q.t0 + 7000) busy = true; if (t < q.t0) { if (!q.want) q.a = 0; continue; } q.a = go(q.a, q.want, q.want ? 60 : 150); const u = Math.min(1, (t - q.t0)/(200 + q.len*1.3)); q.head = q.len*(S.still ? 1 : 1 - Math.pow(1 - u, 2.2)); q.run = S.still ? 0 : Math.min(7000, t - q.t0)/1000; q.run -= Math.max(0, q.run - 5)*Math.max(0, q.run - 5)/4; }      // the streaks slow down and rest
+      beams = beams.filter(q => q.want || q.a > .01);
+      for (const q of tile) { const late = t < q.wait; if (late) busy = true; q.a = go(q.a, q.want, 110); q.rim = go(q.rim, q.wrim, 110); q.dot = go(q.dot, late ? 0 : q.wdot, 90); if (q.dot > .01 && (q.wdot || !q.want) && q.dc !== undefined) q.c = q.dc; }
       return busy;
     }
     function land(m, h, g, S) { if (g.quiet || h.said) return; h.said = true; S.ring({ x: h.x, y: h.y, c: m.c, size: PITCH*(h.run ? 3.4 : 2.6), amp: h.run ? .6 : .42, dur: 720 }); S.onland?.('put', m.cell); }
@@ -219,13 +232,15 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       all.forEach((m, i) => { if (m.s < .01 || (m.cell < 0 && !m.out)) return; let glow = m.glow, rim = m.rim, r = m.r; if (alarm && m.cell === alarm.cell && clock < alarm.till) { const p = pulse(clock, alarm.from); glow += .75*p; rim += 1.1*p; r *= 1 + .07*p; }
         if (m.fell && fell) { const v = Math.max(0, Math.min(1, (clock - fell)/1000)), e = v < 1 && clock > fell ? Math.max(0, Math.sin(v*v*22 + 1.5))*(1 - v) : 0; glow = (m.glow*(1 - v) + .1*v) + 1.1*e; rim *= 1 - v; }      // it flares, flickers and goes out
         data.set([m.x + m.nx, m.y + m.ny, m.z, m.s], i*4); data.set([m.c, glow, m.k, face(m)], (COLS + i)*4); data.set([m.a, m.ax, m.h, r], (2*COLS + i)*4); data.set([m.solid, Math.max(rim, m.lit*.9), m.lit*.9 > rim ? m.c : m.rc || 0, 0], (4*COLS + i)*4); top = Math.max(top, m.z + m.h + Math.max(m.h, Math.abs(Math.sin(m.a))*m.r + m.h) + 1); });
-      tile.forEach((q, k) => data.set([q.a + .3*(q.run || 0), q.rim + 1.6*(q.run || 0), q.c, q.dot > .01 ? q.dot + 2*q.ring : 0], (3*COLS + k)*4));
+      tile.forEach((q, k) => data.set([q.a, q.rim, q.c, q.dot > .01 ? q.dot + 2*q.ring : 0], (3*COLS + k)*4));
+      beams.forEach((q, k) => { data.set([q.x, q.y, q.dx, q.dy], (64 + k)*4); data.set([q.head, q.a, q.c, q.run || 0], (COLS + 64 + k)*4); });
       return top;
     }
     const boxes = (d, put) => { for (let i = 0; i < MAX; i++) if (d[i*4 + 3] >= .01) { const a = Math.abs(Math.sin(d[(2*COLS + i)*4])), R = d[(2*COLS + i)*4 + 3], H = d[(2*COLS + i)*4 + 2], z = d[i*4 + 2]; put(i % 32, d[i*4], d[i*4 + 1], R + 1, z - a*R, z + 2*H + a*R); } };
     function reach(a, b, add) {
       const differ = (i, r) => { for (let k = (r*COLS + i)*4, e = k + 4; k < e; k++) if (a[k] !== b[k]) return true; return false; };
       for (let i = 0; i < MAX; i++) if (differ(i, 0) || differ(i, 1) || differ(i, 2) || differ(i, 4)) for (const d of [a, b]) if (d[i*4 + 3] >= .01) add(d[i*4], d[i*4 + 1], 122, d[i*4 + 2] + 2*d[(2*COLS + i)*4 + 2] + R0);
+      for (let k = 64; k < 70; k++) if (differ(k, 0) || differ(k, 1)) for (const d of [a, b]) if (d[(COLS + k)*4 + 1] > .004) for (let u = 0; u <= d[(COLS + k)*4] + 40; u += 60) add(d[k*4] + d[k*4 + 2]*u, d[k*4 + 1] + d[k*4 + 3]*u, 74, 2*H0);
       for (let k = 0; k < N; k++) if (differ(k, 3)) add(((k % n) - (n - 1)/2)*PITCH, (Math.floor(k/n) - (n - 1)/2)*PITCH, a[(3*COLS + k)*4 + 3] === b[(3*COLS + k)*4 + 3] ? PITCH/2 + 2 : PITCH*2, 2*H0);
     }
     const art = { glsl: { both, view, grid: true }, n: COLS, rows: 5, apply, step, fill, boxes, reach, atlas, pace: o.pace || 1050, lobby: { roll: -.5, ...o.lobby } };
