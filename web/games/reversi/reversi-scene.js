@@ -63,8 +63,8 @@ vec3 top(vec3 P, vec3 rd, int m, vec3 N){
 vec3 shade(vec3 ro, vec3 rd, Hit h){
   vec3 P = ro + rd*h.t;
   if (h.m != 20) return top(P, rd, h.m, h.n);
-  // a smooth, matt pebble: one plain colour a side, so the count can be read
-  vec3 q = h.a.xyz, N = h.n; float rad = length(q.xy)/DR; bool one = (q.z > (abs(sin(h.a.w)) < .30 ? -sign(cos(h.a.w))*3.*DH : 0.)) == (h.b.x < .5);      // lying flat, it shows one colour only
+  // a smooth, matt pebble: one plain colour a side
+  vec3 q = h.a.xyz, N = h.n; float rad = length(q.xy)/DR; bool one = (q.z > 0.) == (h.b.x < .5);      // the upper half in one colour, the lower half in the other, lying flat too
   float top2 = smoothstep(.72, .98, abs(q.z)/DH), n = noise(P.xy*.5 + q.z)*.6 + noise(P.xy*1.9)*.4, dif = max(dot(N, uKey), 0.);
   vec3 c = one ? uPal[0]*mix(.95, .80, uDark) : uPal[1]*mix(.95, .98, uDark);
   vec3 col = c*(.95 + .10*n)*(amb()*1.05 + cLamp*dif*1.25);
