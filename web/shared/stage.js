@@ -17,13 +17,17 @@
        takes(position, move, next) -> [{at: [x, y], w, k, html, turned}]: the pieces this move takes, which fly there. Stage.spoils makes both for boards of men
        note(move, position, next) -> {pic, t, cap, way, tag}: how the move reads in the list, with small pictures
        tally(position, seat) -> {n, title}: the number beside a name; state, tell: a line under it, tell in full ink for what this side must not miss
-       Stage.field(name, options, get, set) adds a choice to the lobby */
+       Stage.field(name, options, get, set, tell, key) adds a choice to the lobby; key: its name in a link
+     A link may set the lobby (the button beside 시작 makes one): ?with=ai | local | online, level=easy | normal | hard | max, first=1 | 2 (which of the two
+     buttons of 선공) and the keys of the game's own choices, e.g. konane/?with=ai&level=hard&size=10 */
 (() => {
   'use strict';
   const T = x => window.I18n && I18n.t ? I18n.t(x) : x;
   const ic = (d, w = 2) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const LOG = '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="4.8" y="3.5" width="14.4" height="17" rx="3.2" fill="currentColor" fill-opacity=".18"/><path d="M8.7 8.3h6.6M8.7 12h6.6M8.7 15.7h3.6"/></g></svg>';
   const COPY = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>';
+  const SEND = '<path d="M9.5 14.5l5-5M8 11l-2.300 2.300a3.530 3.530 0 0 0 5 5L13 16M16 13l2.300-2.300a3.530 3.530 0 0 0-5-5L11 8"/>';
+  const FIELDS = [];      // the choices with a key: {key, box, options, get, set}
   const LV = { easy: '쉬움', normal: '보통', hard: '강함', max: '최강' };
 
   function page({ title, label, logo }) {
@@ -44,7 +48,7 @@
         <div class="field" id="engineRow"><div class="field-h"><span class="lbl">상대</span></div><div class="foes" id="foes" role="radiogroup" aria-label="상대 AI"></div><div class="foe-info" id="foeInfo"></div></div>
         <div class="field" id="colorRow"><div class="field-h"><span class="lbl">선공</span></div><div class="seg" id="colorSeg"><button type="button" data-v="0"></button><button type="button" data-v="1"></button></div></div>
         <p class="setup-note" id="setupNote" hidden></p>
-        <button type="button" class="btn primary big" id="startBtn">시작</button></div></div>
+        <div class="start-row" id="startRow"><button type="button" class="btn primary big" id="startBtn">시작</button><button type="button" class="btn big" id="linkBtn" title="이 설정으로 링크 보내기" aria-label="이 설정으로 링크 보내기">${ic(SEND)}</button></div></div></div>
     </section>
     <section class="panel eval play-only" id="evalPanel" aria-label="형세 분석과 승률" hidden>
       <div class="panel-head"><h3>형세</h3><span class="moves-count" id="evalSrc"></span><span class="verdict" id="winVerdict"></span></div>
@@ -69,11 +73,11 @@
   }
 
   // one more choice in the lobby: options [[value, name]]; tell() -> a line about the one picked
-  function field(name, options, get, set, tell) {
+  function field(name, options, get, set, tell, key) {
     const box = document.createElement('div'), seg = document.createElement('div'), paint = () => { for (const b of seg.children) b.setAttribute('aria-pressed', b.dataset.v === String(get())); if (tell) told.textContent = tell(); }, told = document.createElement('p');
     box.className = 'field extra'; box.innerHTML = '<div class="field-h"><span class="lbl"></span></div>'; box.querySelector('.lbl').textContent = name; seg.className = 'seg'; box.append(seg); if (tell) { told.className = 'field-told'; box.append(told); }
     for (const [v, t] of options) { const b = document.createElement('button'); b.type = 'button'; b.dataset.v = v; b.textContent = t; b.onclick = () => { set(v); paint(); Stage.redo?.(); }; seg.append(b); }
-    paint(); document.getElementById('setupNote').before(box);
+    paint(); document.getElementById('setupNote').before(box); if (key) FIELDS.push({ key, box, get, set(v) { if (options.some(q => String(q[0]) === v)) { set(v); paint(); } } });
   }
 
   // ---------- an engine in a worker of its own ----------
@@ -124,6 +128,8 @@
       halo: on((a, b, t) => { const k = any(1); rub(a, b, t, { type: 'highpass', f: 4200*k, vol: .11, len: .010, up: .001 }); for (const [f, vol, len] of [[1860, .055, .30], [2790, .035, .20], [4470, .016, .12]]) tone(a, b, t, f*k, { up: .002, vol, len }); rub(a, b, t, { type: 'lowpass', f: 1000, to: 300, vol: .42, len: .045 }); tone(a, b, t, 138*k, { vol: .22, len: .07 }); }, { takes: 4 }),
       // a stone snapped down on a thick board of wood: a short click, and the hollow under it answers
       goban: on((a, b, t) => { const k = any(1); rub(a, b, t, { type: 'highpass', f: 4200*k, vol: .20, len: .010, up: .001 }); for (const [f, vol, len] of [[2050, .10, .022], [3240, .05, .014], [610, .11, .06]]) tone(a, b, t, f*k, { up: .001, vol, len }); rub(a, b, t, { type: 'lowpass', f: 820*k, to: 200, vol: .56, len: .07 }); tone(a, b, t, 164*k, { vol: .30, len: .15 }); tone(a, b, t, 92*k, { vol: .24, len: .20 }); }, { takes: 5 }),
+      // a drop that falls into a shallow well
+      drop: on((a, b, t) => { const k = any(1); tone(a, b, t, 520*k, { to: 980*k, up: .004, vol: .13, len: .07 }); tone(a, b, t + .035, 760*k, { to: 1240*k, up: .004, vol: .05, len: .06 }); rub(a, b, t, { type: 'lowpass', f: 700*k, to: 240, vol: .40, len: .05 }); tone(a, b, t, 120*k, { vol: .20, len: .06 }); }, { takes: 5 }),
       // thick glass set down on glass
       pane: on((a, b, t) => { const k = any(1); rub(a, b, t, { type: 'highpass', f: 5000*k, vol: .12, len: .008, up: .001 }); for (const [f, vol, len] of [[1420, .085, .13], [2310, .045, .09], [3890, .018, .05]]) tone(a, b, t, f*k, { up: .001, vol, len }); rub(a, b, t, { type: 'lowpass', f: 900*k, to: 280, vol: .42, len: .045 }); tone(a, b, t, 126*k, { vol: .22, len: .06 }); }, { takes: 4 }),
       // ice that breaks over deep water; a pebble set down in shallow water
@@ -226,6 +232,21 @@
     const names = G.names || G.hues, ga = w => w + ((w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? '이' : '가'), KEYS = Object.keys(G.foes), emptyLine = first => ({ codes: [], at: [G.start(first)] });
     let level = store.get('level', 'normal'); level = G.was?.[level] || level; if (!G.foes[level]) level = 'normal';
     let mode = store.get('mode', 'ai') === 'local' ? 'local' : 'ai', aiFirst = String(store.get('color', G.colors[0])) === String(G.colors[1]), localBlue = 0;      // localBlue: the seat blue takes when two play
+    // what a link asks for; it is only for this visit, so the player's own opponent and side stay as they were
+    const linked = (() => {
+      const q = new URLSearchParams(location.search), w = q.get('with'), l = q.get('level'), f = q.get('first'), keys = ['with', 'level', 'first', ...FIELDS.map(x => x.key)]; if (q.has('room') || !keys.some(k => q.has(k))) return null;
+      if (w === 'ai' || w === 'local') mode = w; else if (l && w !== 'online') mode = 'ai'; if (Object.hasOwn(G.foes, l || '')) level = l; if (f === '1' || f === '2') { if (mode === 'local') localBlue = f - 1; else aiFirst = f === '2'; }
+      for (const x of FIELDS) if (q.has(x.key)) x.set(q.get(x.key)); return { online: w === 'online', drop() { for (const k of keys) q.delete(k); const s = q.toString(); history.replaceState(null, '', location.pathname + (s ? '?' + s : '') + location.hash); } };
+    })();
+    function linkOf() {
+      const q = new URLSearchParams({ with: mode }); if (mode === 'ai') q.set('level', level); if (!$('colorRow').hidden) q.set('first', (mode === 'local' ? localBlue : aiFirst) ? 2 : 1);
+      for (const x of FIELDS) q.set(x.key, x.get()); return location.origin + location.pathname + '?' + q;
+    }
+    async function sendLink() {
+      const url = linkOf(), b = $('linkBtn'); if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: document.title, url }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+      try { await navigator.clipboard.writeText(url); } catch { return void prompt(T('링크 복사'), url); }
+      const was = b.innerHTML; if (b.classList.contains('done')) return; b.classList.add('done'); b.innerHTML = ic('<path d="M5 12.500l4.500 4.500L19 7.500"/>', 2.4); b.setAttribute('aria-label', T('링크를 복사했어요')); setTimeout(() => { b.classList.remove('done'); b.innerHTML = was; b.setAttribute('aria-label', T('이 설정으로 링크 보내기')); }, 1600);
+    }
     // a game: who sits where, the line of moves and positions, the time of each move (ms)
     const make = o => ({ mode, level, mySeat: mode === 'ai' && aiFirst ? 1 : 0, blue: mode === 'local' ? localBlue : 0, line: emptyLine(), times: [], t0: Date.now(), practice: false, saved: false, rec: null, ...o });
     let game = make(), live = false, view = null, tour = null;      // view: {g: a game or a saved one, n: after how many moves}; tour: {list, k, back}
@@ -315,7 +336,7 @@
       waits = true; if (g.mode === 'ai' && G.gate?.(g.level)) { mode = 'ai'; level = g.level; controls(); gate().then(ok => { if (ok) go(); }); } else go();
       return true;
     }
-    function begin(o) { waits = false; halt(); view = tour = null; stopReplay(); game = make(o); live = true; notice = toast = ''; spent = null; turnAt = Date.now() + (StageScene.on && !still.matches ? 1300 : 0); hand.clear(); rotate(true); }
+    function begin(o) { waits = false; linked?.drop(); halt(); view = tour = null; stopReplay(); game = make(o); live = true; notice = toast = ''; spent = null; turnAt = Date.now() + (StageScene.on && !still.matches ? 1300 : 0); hand.clear(); rotate(true); }
     function startNew() {
       note(''); if (mode === 'online') return; const go = () => { StageScene.hush(.5, 90); Setup.leave(() => { begin(); refresh(); think(); }); }, at = level;
       if (mode === 'ai' && G.gate?.(level)) gate().then(ok => { if (ok && setup() && !view && mode === 'ai' && level === at) go(); }); else go();
@@ -614,7 +635,9 @@
 
     // ---------- the lobby ----------
     function controls() {
-      $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local'); $('engineRow').hidden = mode !== 'ai'; $('startBtn').hidden = mode === 'online'; $('colorRow').hidden = mode === 'online' || !!G.names && mode === 'local'; for (const e of document.querySelectorAll('.field.extra')) e.hidden = mode === 'online';
+      $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local'); $('engineRow').hidden = mode !== 'ai'; $('startRow').hidden = mode === 'online'; $('colorRow').hidden = mode === 'online' || !!G.names && mode === 'local'; for (const e of document.querySelectorAll('.field.extra')) e.hidden = mode === 'online';
+      // where the host's settings hold for the room, they are chosen above 방 만들기
+      if (G.room) for (const x of FIELDS) { x.box.hidden = false; const at = mode === 'online' && $('olIdle'); if (at) { if (x.box.parentNode !== at) at.insertBefore(x.box, at.firstChild); } else if (x.box.parentNode !== $('prepMain')) $('setupNote').before(x.box); }
       const seg = $('colorSeg').children; if (G.names) { setLine(document.querySelector('#colorRow .lbl'), '내 편'); setLine(seg[0], names[0] + ' (먼저)'); setLine(seg[1], names[1] + ' (나중)'); } else { setLine(seg[0], mode === 'local' ? ga(names[0]) + ' 먼저' : '내가 먼저'); setLine(seg[1], mode === 'local' ? ga(names[1]) + ' 먼저' : 'AI가 먼저'); } for (const b of seg) b.setAttribute('aria-pressed', (+b.dataset.v === 1) === (mode === 'local' ? localBlue === 1 : aiFirst));
       const box = $('foes'), info = $('foeInfo'); if (!box.firstChild) opponents(box, info);
       KEYS.forEach((k, i) => { const b = box.children[i], on = k === level; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; info.children[i].classList.toggle('on', on); if (on && box.contains(document.activeElement)) b.focus({ preventScroll: true }); });
@@ -631,7 +654,7 @@
     function pickLevel(k) { level = k; store.set('level', k); if (!live) game.level = k; controls(); gate(); }
     const askNew = () => running() ? UI.giveUp(resign, game.mode === 'local' && names[side(game, 1 - loser())]) : UI.newGame({ foe: mode === 'ai' && `AI ${T(LV[level])}`, again() { begin(); controls(); refresh(); sound('start'); think(); }, other: toSetup });
     $('colorSeg').onclick = e => { const v = e.target.dataset?.v; if (v === undefined) return; if (mode === 'local') localBlue = +v; else { aiFirst = v === '1'; store.set('color', G.colors[+v]); } if (!live) game = make(); controls(); };
-    $('tabAi').onclick = () => setMode('ai'); $('tabLocal').onclick = () => setMode('local'); $('startBtn').onclick = startNew; $('undoBtn').onclick = undo; $('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
+    $('tabAi').onclick = () => setMode('ai'); $('tabLocal').onclick = () => setMode('local'); $('startBtn').onclick = startNew; $('linkBtn').onclick = sendLink; $('undoBtn').onclick = undo; $('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
     $('status').addEventListener('click', e => { if (e.target.closest('button') || !$('status').classList.contains('plain')) return; stay = $('statusText').textContent; $('status').classList.add('gone'); });
     $('copyMoves').onclick = $('vwCopy').onclick = copy; $('vwX').onclick = () => tour ? tourGo(-1) : closeReplay(); $('trPrev').onclick = () => tourGo(tour.k - 1); $('trNext').onclick = () => tourGo(tour.k + 1); $('vwReview').onclick = openTour;
     $('vwRange').oninput = e => { stopReplay(); showAt(+e.target.value); }; $('vwGo').onclick = () => { stopReplay(); $('vwActs').hidden = true; $('vwPick').hidden = false; refresh(); };
@@ -693,7 +716,7 @@
       play: m => { if (view) leave(); return play(G.unwire ? G.unwire(m) : m); },
       moves: () => list(), notice(t) { notice = t; refresh(); },
     });
-    let held = false; if (fromHash() || /[?&]room=/.test(location.search)) waits = true; else held = resume(); if (setup() && !held && mode === 'ai' && G.gate?.(level)) gate(); let was = false; setInterval(() => { if (mode === 'online') askRoom(); if (mode !== 'online' || view) return; if (onlineOn() !== was) { was = onlineOn(); refresh(); } else status(); }, 700);
+    let held = false; if (fromHash() || linked || /[?&]room=/.test(location.search)) waits = true; else held = resume(); if (linked?.online && $('tabOnline')?.getAttribute('aria-selected') === 'false') $('tabOnline').click(); if (setup() && !held && mode === 'ai' && G.gate?.(level)) gate(); let was = false; setInterval(() => { if (mode === 'online') askRoom(); if (mode !== 'online' || view) return; if (onlineOn() !== was) { was = onlineOn(); refresh(); } else status(); }, 700);
     Stage.say = say; Stage.redo = () => { if (!live) { game = make(); refresh(); } };
     Stage.draw = refresh; Stage.now = { get game() { return game; }, get home() { return homeOf(cur().g); }, get view() { return view; }, get done() { return done; }, any: chance => G.any(tip(game), chance), play, showAt, swingAt };      // for the checks
   }
