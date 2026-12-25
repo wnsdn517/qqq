@@ -17,6 +17,7 @@
 <script src="../fx.js"></script>
 <script src="../ui.js"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='q3zS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='q3zw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3ClinearGradient id='q3zb' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%2370e1d5'/%3E%3Cstop offset='1' stop-color='%2310b6af'/%3E%3C/linearGradient%3E%3ClinearGradient id='q3zk' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23535d70'/%3E%3Cstop offset='1' stop-color='%23434c5d'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23q3zS)'/%3E%3Ccircle cx='24' cy='19.5' r='6.8' fill='url(%23q3zw)'/%3E%3Ccircle cx='40' cy='19.5' r='6.8' fill='url(%23q3zw)'/%3E%3Cg%3E%3Ccircle cx='16' cy='32' r='6.8' fill='url(%23q3zb)'/%3E%3C/g%3E%3Cg%3E%3Ccircle cx='32' cy='32' r='6.8' fill='url(%23q3zb)'/%3E%3C/g%3E%3Cg%3E%3Ccircle cx='48' cy='32' r='6.8' fill='url(%23q3zb)'/%3E%3C/g%3E%3Ccircle cx='24' cy='44.5' r='6.8' fill='url(%23q3zk)'/%3E%3Ccircle cx='40' cy='44.5' r='6.8' fill='url(%23q3zk)'/%3E%3C/svg%3E">
+<style>body.scene #board .coord { display: none; }</style>
 </head>
 <body class="setup pale" style="--vt-title: title-abalone">
 <script src="../odds.js"></script>
@@ -24,7 +25,6 @@
 <script>Stage.page({ title: '아발론', label: '아발론 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q3zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q3zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q3zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#70e1d5"/><stop offset="1" stop-color="#10b6af"/></linearGradient><linearGradient id="q3zk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q3zS)"/><circle cx="24" cy="19.5" r="6.8" fill="url(#q3zw)"/><circle cx="40" cy="19.5" r="6.8" fill="url(#q3zw)"/><g class="a1"><circle cx="16" cy="32" r="6.8" fill="url(#q3zb)"/></g><g class="a1"><circle cx="32" cy="32" r="6.8" fill="url(#q3zb)"/></g><g class="a1"><circle cx="48" cy="32" r="6.8" fill="url(#q3zb)"/></g><circle cx="24" cy="44.5" r="6.8" fill="url(#q3zk)"/><circle cx="40" cy="44.5" r="6.8" fill="url(#q3zk)"/></svg>' });</script>
 <script src="../ai-kit.js"></script>
 <script src="../stage-scene.js"></script>
-<script src="../rooms.js"></script>
 <script src="../abalone-scene.js"></script>
 <script src="../quoridor-sound.js"></script>
 <script src="../online.js"></script>
@@ -280,6 +280,7 @@ function abaloneFast() {
 const LEVELS = { easy: { time: 300, maxDepth: 2, noise: 60 }, normal: { time: 700, maxDepth: 64 }, hard: { time: 2500, maxDepth: 64, lmr: true, ponder: true } };
 const FAST = { easy: { time: 300, depth: 2, noise: 1000 }, normal: { time: 700, depth: 3, noise: 240 }, hard: { time: 8000, variety: 50, dislike: 150 } };      // the same for the WebAssembly engine
 // from the classic start two closed ranks only end drawn: the strong level likes to see the other side's marbles apart
+function told(code, s) { const { L, d } = read(code), m = shove(s, L, d), [u, v] = way(d); if (!inline(L, d)) { const [x, y] = landing(m); return { at: [[x, y, 50]], ways: [[x - u*PITCH, y - v*PITCH, x, y]] }; } const [x, y] = at(L.find(i => !L.some(j => NB[j][d] === i))), n = L.length*PITCH; return { at: [[x + u*n, y + v*n, 50]], ways: [[x, y, x + u*n, y + v*n]] }; }      // a move as the review draws it, seen from straight above
 const tuned = (s, level) => level === 'hard' && s.rule === 'classic' ? { ...FAST.hard, apart: 12 } : FAST[level];
 
 // ---------- app ----------
@@ -341,7 +342,7 @@ Stage.mount({
     for (let i = 0; i < 61; i++) { const [x, y] = at(i); o += C(x + 262, y + 262, 24, was.has(i) ? `was c${g.last.c}` : 'cell'); } for (let i = 0; i < 61; i++) if (g.b[i] >= 0) { const [x, y] = p(i); o += C(x, y, 21, `pc c${g.b[i]}${g.win >= 0 && g.win !== null && g.b[i] !== g.win ? ' dim' : ''}`) + (g.sel.includes(i) || g.hits.includes(i) ? C(x, y, 23, 'pick') : ''); }
     for (const m of g.marks) o += C(m.x + 262, m.y + 262, m.hot ? 9 : 6.5, `can c${g.turn}`); return o;
   },
-  say(code, s) { const { L, d } = read(code), m = shove(s, L, d), [u, v] = way(d); if (!inline(L, d)) { const [x, y] = landing(m); return { at: [[x, y, 50]], ways: [[x - u*PITCH, y - v*PITCH, x, y]] }; } const [x, y] = at(L.find(i => !L.some(j => NB[j][d] === i))), n = L.length*PITCH; return { at: [[x + u*n, y + v*n, 50]], ways: [[x, y, x + u*n, y + v*n]] }; },
+  say(code, s) { const q = told(code, s), P = StageScene.spot; return !StageScene.leans ? q : { at: q.at.map(([x, y, w]) => [...P(x, y, 16), w]), ways: q.ways.map(([a, b, c, e]) => [...P(a, b, 16), ...P(c, e, 16)]) }; },
   coords: CELLS.map(([q, r], i) => { const [x, y] = at(i), left = q === Math.min(4, 4 - r), low = r === Math.max(-4, -4 - q), T = (a, b, t) => `<text x="${(x + a + 262).toFixed(1)}" y="${(y + b + 266).toFixed(1)}">${t}</text>`; return (left ? T(-37, 0, 'abcdefghi'[r + 4]) : '') + (low ? T(18, 32, 5 - q) : ''); }).join(''),
   picture(s, home, S) {
     const k = S/520*(home ? -1 : 1), r = (S/520*20).toFixed(1), dot = (i, r) => { const [x, y] = at(i); return `M${(S/2 + x*k - r).toFixed(1)} ${(S/2 + y*k).toFixed(1)}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 -${2*r} 0`; }, d = ['', '']; let sq = '';
