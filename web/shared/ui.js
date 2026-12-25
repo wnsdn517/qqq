@@ -282,7 +282,7 @@
   function seen() {
     const w = wrap(), cvs = [document.getElementById('scene-back'), document.getElementById('scene')].filter(Boolean); if (!w || !cvs.length || !document.body.classList.contains('scene')) return null;
     const r = w.getBoundingClientRect(), m = r.width*.08, x = Math.max(0, r.left - m), y = Math.max(0, r.top - m), W = Math.min(innerWidth, r.right + m) - x, H = Math.min(innerHeight, r.bottom + m) - y; if (W < 40 || H < 40) return null;
-    const c = document.createElement('canvas'), g = c.getContext('2d'), k = cvs[cvs.length - 1].width/innerWidth; c.width = Math.round(W*k); c.height = Math.round(H*k);
+    window.StageScene?.behind(); const c = document.createElement('canvas'), g = c.getContext('2d'), k = cvs[cvs.length - 1].width/innerWidth; c.width = Math.round(W*k); c.height = Math.round(H*k);
     for (const v of cvs) { const q = v.width/innerWidth, p = v.height/innerHeight; g.drawImage(v, x*q, y*p, W*q, H*p, 0, 0, c.width, c.height); }
     return { c, box: [x, y, W, H], at: [(x - r.left)/r.width, (y - r.top)/r.height, W/r.width, H/r.height] };
   }
