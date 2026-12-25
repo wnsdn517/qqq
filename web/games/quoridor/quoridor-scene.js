@@ -541,7 +541,7 @@ void main(){
   }
   function draw(s, busy) {
     const sway = name === 'lobby' && !still.matches ? Math.sin((last - lobbySince)/9000)*.22*Math.min(1, Math.max(0, (last - camT - camDur*.4)/3000 || 1)) : name === 'end' ? hand.drift : 0, roll = cam.roll + sway + hand.yaw, lit3 = UI.dawn((last - woke)/WAKE, !!colors.dark);
-    const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + hand.sx*.13*face, lt = cam.tilt + hand.lean - hand.sy*.07*face;   // full in the lobby, gone by the time the camera is overhead
+    const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + hand.sx*.13*face + hand.px*.3, lt = cam.tilt + hand.lean - hand.sy*.07*face + hand.py;   // full in the lobby, gone by the time the camera is overhead
     let n = 0; for (const w of walls.values()) {
       if (n === MAXW) break;
       buf.set(w.rect, n*4); wx.set([w.z, w.b, w.fall ? w.glass : 0, w.fall ? w.seen : 1], n*4); wy.set([w.glint ? ease(Math.min(1, (T - w.glint)/1100)) : -1, w.color || 0, w.tone || 0, w.own || 0], n*4); n++;
