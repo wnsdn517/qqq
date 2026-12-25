@@ -189,12 +189,12 @@
   // What comes back: px, py: that lean (turned about the upright and the level axis of the screen); yaw, lean, drift: how far the table is turned by hand and turns on after the end; sx, sy: the mouse, softly; a: how strong the light is
   function hand({ board, at, tap, wake, brush }) {
     const H = { x: 0, y: 0, r: 74, a: 0, yaw: 0, lean: 0, v: 0, drift: 0, held: null, sx: 0, sy: 0, px: 0, py: 0 }, now = () => performance.now(), free = $('lobbyFree'), HALF = 262;
-    const SWING = .0165, HARD = .0032; let qx = 0, qy = 0, rub = null, trail = [];
-    // a hard rub over the pieces: as fast as the whole board in a third of a second, and some way long. A tap, a drag, a light touch do nothing. brush(from, to, how hard) -> were there any
+    const SWING = .0165, HARD = .0048; let qx = 0, qy = 0, rub = null, trail = [];
+    // a hard rub over the pieces: as fast as the whole board in a fifth of a second, and a third of it long at least. A tap, a drag, a light touch do nothing. brush(from, to, how hard) -> were there any
     const rubs = (e, q) => {
       const t = now(), w = board.getBoundingClientRect().width || 1, p = under(e), r = rub; if (!r || !p || !brush || q.grip || still.matches) { trail = p ? [[t, p]] : []; rub = { x: e.clientX, y: e.clientY, t, p, v: 0, way: r?.way || 0 }; return; }
       const dt = t - r.t, d = Math.hypot(e.clientX - r.x, e.clientY - r.y)/w; if (dt < 7) return; const v = dt > 90 ? 0 : r.v*.4 + d/dt*.6, way = r.way + d; rub = { x: e.clientX, y: e.clientY, t, p, v, way }; trail = trail.filter(z => t - z[0] < 150); trail.push([t, p]);
-      if (v > HARD && way > .08 && r.p) { const k = Math.min(1, (v/HARD - 1)/1.4), way1 = H.rubbing || trail.length < 2 ? [r.p, p] : trail.map(z => z[1]); let any = false; for (let i = 1; i < way1.length; i++) if (brush(way1[i - 1], way1[i], k)) any = true; if (any) { H.rubbing = true; wake(); } }      // the first time from where it began
+      if (v > HARD && way > .32 && r.p) { const k = Math.min(1, (v/HARD - 1)/1.4), way1 = H.rubbing || trail.length < 2 ? [r.p, p] : trail.map(z => z[1]); let any = false; for (let i = 1; i < way1.length; i++) if (brush(way1[i - 1], way1[i], k)) any = true; if (any) { H.rubbing = true; wake(); } }      // the first time from where it began
     };
     let mx = 0, my = 0, tx = 0, ty = 0, to = 0, down = false, touch = false, seen = 0, no = -1e9, moved = false, freed = 0;
     function under(e) {      // the spot of the table under the pointer
@@ -298,9 +298,10 @@
     const [x, y, w, h] = p.box; p.c.className = 'held'; p.c.style.cssText = `left: ${x}px; top: ${y}px; width: ${w}px; height: ${h}px; view-transition-name: held`; document.body.append(p.c); document.body.classList.add('leaving');
   });
   addEventListener('pageshow', e => { if (!e.persisted) return; document.body.classList.remove('leaving'); document.querySelector('canvas.held')?.remove(); const w = wrap(); if (w) w.style.viewTransitionName = ''; });
-  addEventListener('pagereveal', e => { const v = e.viewTransition; if (!v || !came || !homely(window.navigation?.activation?.from?.url)) return; const el = came; el.style.viewTransitionName = 'held'; v.finished.catch(() => { }).then(() => { el.style.viewTransitionName = ''; }); });
+  addEventListener('pagereveal', e => { const v = e.viewTransition; if (!v || !came || document.querySelector('#skel > .held') || !homely(window.navigation?.activation?.from?.url)) return; const el = came; el.style.viewTransitionName = 'held'; v.finished.catch(() => { }).then(() => { el.style.viewTransitionName = ''; }); });
   // the game put aside goes on (stage.js, quoridor.html: resume)
   function back(id) {
+    const stands = () => { if (document.body.classList.contains('scene-wait')) return setTimeout(stands, 40); setTimeout(() => { if (window.Boot) window.Boot.back = false; }, 120); }; stands();
     const w = came = wrap(); let q = null; try { q = JSON.parse(localStorage.getItem('qqq-held') || 'null'); } catch { } if (!w || !document.body.classList.contains('scene-wait') || !q || q.id !== id || q.w !== innerWidth || Math.abs(q.h - innerHeight) > 90 || q.th !== day() || !/^data:image\/(webp|png);/.test(q.img)) return;
     const i = came = new Image(); i.className = 'held'; i.alt = ''; i.decoding = 'sync'; i.src = q.img; ['left', 'top', 'width', 'height'].forEach((k, n) => { i.style[k] = q.at[n]*100 + '%'; }); w.append(i);
     const look = () => { const c = document.body.classList; if (c.contains('scene-wait')) return setTimeout(look, 40); if (!c.contains('scene')) return i.remove(); setTimeout(() => { i.classList.add('gone'); setTimeout(() => i.remove(), 360); }, 520); }; setTimeout(look, 40);

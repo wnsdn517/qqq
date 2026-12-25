@@ -50,7 +50,7 @@
 (() => {
   'use strict';
   const HALF = 262, SLAB = 30, LM = 384, EXT = 400, SAMPLES = 8, TILE = 5;      // 2^TILE pixels a side: the squares of the screen that know which pieces they can show
-  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const less = matchMedia('(prefers-reduced-motion: reduce)'), still = { get matches() { return less.matches || !!window.Boot?.back; } };      // Boot.back: a game goes on, so everything is in its place at once
 
   const VS = `#version 300 es
 in vec2 a; void main(){ gl_Position = vec4(a, 1., 1.); }`;      // as far away as can be: behind every solid piece
@@ -205,11 +205,11 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
     g.useProgram(p); g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
     const U = {}; for (const k of ['uRes', 'uC', 'uPool', 'uCam', 'uF', 'uH', 'uT', 'uHush', 'uPal[0]', 'cSky', 'uOn', 'uDark', 'uKey']) U[k] = g.getUniformLocation(p, k);
     const my = back = { c, g, U, T: 40, last: now(), was: 0 }; cv.before(c);
-    const turn = t => { if (back !== my) return; if (!still.matches) requestAnimationFrame(turn); if (t - my.last < 31 || document.hidden) return; paintBack(t); }; requestAnimationFrame(turn);
+    const turn = t => { if (back !== my) return; if (!less.matches) requestAnimationFrame(turn); if (t - my.last < 31 || document.hidden) return; paintBack(t); }; requestAnimationFrame(turn);
   }
   function paintBack(t) {
     const q = back; if (!q || !eye.m || !colors || cutting) return; const { g, U, c } = q, W = innerWidth, H = innerHeight, s = Math.min(1, 150/Math.min(W, H)), w = Math.round(W*s), h = Math.round(H*s), k = w/cv.width; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-    if (!still.matches) q.T += Math.max(0, Math.min(60, t - q.last))*.001; q.last = t; g.viewport(0, 0, w, h);
+    if (!less.matches) q.T += Math.max(0, Math.min(60, t - q.last))*.001; q.last = t; g.viewport(0, 0, w, h);
     g.uniform2f(U.uRes, w, h); g.uniform2f(U.uC, eye.x*k, eye.y*k); g.uniform1f(U.uF, eye.f*k); g.uniform1f(U.uH, eye.h); g.uniformMatrix3fv(U.uCam, false, eye.m); g.uniform1f(U.uT, q.T); g.uniform1f(U.uHush, hush); g.uniform1f(U.uDark, night ? 1 : 0); g.uniform3fv(U['uPal[0]'], colors.flat()); g.uniform3fv(U.cSky, rgb('var(--sc-sky)')); g.uniform3fv(U.uOn, coming()); g.uniform2fv(U.uPool, art.sky.mood()); g.uniform3f(U.uKey, 0, 0, 1);
     g.drawArrays(g.TRIANGLES, 0, 3);
   }
@@ -370,19 +370,19 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
   let spotAt = { x: 0, f: -1 }, drawn = 0, landed = null;      // where the last ring began: the sound of a landing comes from there
   function land(kind, i) { if (run && !run.t0 && !run.win) run.at = Math.min(run.at, now() + 60); StageScene.from = spotAt.f === drawn ? Math.max(-1, Math.min(1, spotAt.x/HALF*(flip() ? -1 : 1))) : 0; landed?.(kind, i); }
 
-  // ---------- a hard rub: the pieces under it are pushed askew and slide back ----------
+  // ---------- a hard rub: the pieces under it are scattered, each its own way, and slide back one by one; the board stands still ----------
   let loose = new Map();
   function brush(a, b, k) {
     const L = art.loose; if (!L || !data || name !== 'play') return false; const x = b[0] - a[0], y = b[1] - a[1], len = Math.hypot(x, y) || 1, ux = x/len, uy = y/len; let hit = 0, any = false;
     const put = (i, px, py, r) => {
-      const at = Math.max(0, Math.min(len, (px - a[0])*ux + (py - a[1])*uy)), ox = px - a[0] - ux*at, oy = py - a[1] - uy*at, d = Math.hypot(ox, oy); if (d > r*.92) return; any = true;
+      const at = Math.max(0, Math.min(len, (px - a[0])*ux + (py - a[1])*uy)), ox = px - a[0] - ux*at, oy = py - a[1] - uy*at, d = Math.hypot(ox, oy); if (d > r*(.92 + .5*k)) return; any = true;
       let q = loose.get(i); if (q && T < q.till - 90) return; if (!q) loose.set(i, q = { x: 0, y: 0, a: 0 });
-      const vx = ux*.85 + ox/r*.6, vy = uy*.85 + oy/r*.6, v = Math.hypot(vx, vy) || 1, m = L.most*(.8 + .2*k); q.tx = vx/v*m; q.ty = vy/v*m; q.ta = (L.turn || 0)*(ux*oy - uy*ox > 0 ? -1 : 1)*(.75 + .25*k)*(.6 + .5*Math.min(1, d/r*1.6)); q.till = T + 290 + Math.random()*130; hit++;
+      const w = Math.atan2(uy*.55 + oy/r*.8, ux*.55 + ox/r*.8) + (Math.random() - .5)*2.2, m = L.most*(.45 + .55*Math.random())*(.8 + .2*k); q.tx = Math.cos(w)*m; q.ty = Math.sin(w)*m; q.ta = (L.turn || 0)*(ux*oy - uy*ox > 0 ? -1 : 1)*(.75 + .25*k)*(.6 + .5*Math.min(1, d/r*1.6)); q.till = T + 300 + Math.random()*420; hit++;
     };
     if (L.each) L.each(put); else for (let i = 0; i < L.n; i++) { const p = ((L.row || 0)*art.n + (L.from || 0) + i)*4; if (data[p + 3] > .5) put(i, data[p], data[p + 1], L.r); }
     if (hit) StageScene.onbrush?.(hit); return any;
   }
-  function settling(dt) { for (const [i, q] of loose) { const out = T < q.till, k = 1 - Math.exp(-dt/(out ? 26 : 95)); q.x += ((out ? q.tx : 0) - q.x)*k; q.y += ((out ? q.ty : 0) - q.y)*k; q.a += ((out ? q.ta : 0) - q.a)*k; if (!out && Math.abs(q.x) + Math.abs(q.y) < .06 && Math.abs(q.a) < .003) loose.delete(i); } }
+  function settling(dt) { for (const [i, q] of loose) { const out = T < q.till, k = 1 - Math.exp(-dt/(out ? 30 : 120)); q.x += ((out ? q.tx : 0) - q.x)*k; q.y += ((out ? q.ty : 0) - q.y)*k; q.a += ((out ? q.ta : 0) - q.a)*k; if (!out && Math.abs(q.x) + Math.abs(q.y) < .06 && Math.abs(q.a) < .003) loose.delete(i); } }
   function askew() { const L = art.loose; for (const [i, q] of loose) if (L.set) L.set(data, i, q.x, q.y, q.a); else { const p = ((L.row || 0)*art.n + (L.from || 0) + i)*4; data[p] += q.x; data[p + 1] += q.y; } }
 
   // ---------- drawing ----------

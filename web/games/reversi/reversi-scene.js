@@ -44,8 +44,17 @@ bool puck(vec3 ro, vec3 rd, vec2 at, vec4 a, out float t, out vec3 n, out vec3 q
 void pieces(vec3 ro, vec3 rd, inout Hit h){
   if (rd.z > -.001) return;
   vec2 A = (ro + rd*((uTop - ro.z)/rd.z)).xy/PITCH + 4., B = (ro + rd*(-ro.z/rd.z)).xy/PITCH + 4., dir = B - A, c = floor(A), st = sign(dir), inv = 1./max(abs(dir), 1e-5), tm = mix(A - c, c + 1. - A, step(0., dir))*inv;
+  bool free = D(1, 4).x > .5; vec2 mid = (A + B)*.5;      // scattered by a hard rub, a puck reaches over into the next squares
   for (int i = 0; i < 14; i++) {
-    if (min(c.x, c.y) >= 0. && max(c.x, c.y) <= 7.) {
+    if (free) {
+      vec2 f = mid - c - .5, s = sign(f), far = step(.36, abs(f)); bool any = false;
+      for (int j = 0; j < 4; j++) {
+        vec2 o = vec2(j & 1, j >> 1); if (o.x > far.x || o.y > far.y) continue; vec2 e = c + o*s; if (min(e.x, e.y) < 0. || max(e.x, e.y) > 7.) continue;
+        int k = int(e.y*8. + e.x); vec4 a = D(k, 0); if (a.w < .01) continue; float t; vec3 n, q;
+        if (puck(ro, rd, (e - 3.5)*PITCH + D(k, 3).xy, a, t, n, q) && t < h.t) { h.t = t; h.n = n; h.m = 20; h.a = vec4(q, a.y); h.b = D(k, 1); any = true; }
+      }
+      if (any) return;
+    } else if (min(c.x, c.y) >= 0. && max(c.x, c.y) <= 7.) {
       int k = int(c.y*8. + c.x); vec4 a = D(k, 0);
       if (a.w > .01) { float t; vec3 n, q; if (puck(ro, rd, (c - 3.5)*PITCH + D(k, 3).xy, a, t, n, q) && t < h.t) { h.t = t; h.n = n; h.m = 20; h.a = vec4(q, a.y); h.b = D(k, 1); return; } }
     }
@@ -63,8 +72,8 @@ vec3 top(vec3 P, vec3 rd, int m, vec3 N){
 vec3 shade(vec3 ro, vec3 rd, Hit h){
   vec3 P = ro + rd*h.t;
   if (h.m != 20) return top(P, rd, h.m, h.n);
-  // a smooth, matt pebble: one plain colour a side, so the count can be read
-  vec3 q = h.a.xyz, N = h.n; float rad = length(q.xy)/DR; bool one = (q.z > (abs(sin(h.a.w)) < .30 ? -sign(cos(h.a.w))*3.*DH : 0.)) == (h.b.x < .5);      // lying flat, it shows one colour only
+  // a smooth, matt pebble: one plain colour a side
+  vec3 q = h.a.xyz, N = h.n; float rad = length(q.xy)/DR; bool one = (q.z > 0.) == (h.b.x < .5);      // the upper half in one colour, the lower half in the other, lying flat too
   float top2 = smoothstep(.72, .98, abs(q.z)/DH), n = noise(P.xy*.5 + q.z)*.6 + noise(P.xy*1.9)*.4, dif = max(dot(N, uKey), 0.);
   vec3 c = one ? uPal[0]*mix(.95, .80, uDark) : uPal[1]*mix(.95, .98, uDark);
   vec3 col = c*(.95 + .10*n)*(amb()*1.05 + cLamp*dif*1.25);
@@ -167,7 +176,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ if (uCut < .5 && gA > .999 && (ro + rd*T).z
       else if (d(r + 3) || d(r + 2)) add(x, y, 2.5*PITCH + 3, 2*DH); else if (d(r) || d(r + 1)) add(x, y, PITCH/2 + 2);
     }
   }
-  window.ReversiScene = { glsl: { both, view, grid: true }, n: N, rows: 5, loose: { most: 6.8, each(put) { disc.forEach((d, k) => { if (d.s > .5) put(k, ...xy(k), DR); }); }, set(d, k, x, y) { d[(3*N + k)*4] = x; d[(3*N + k)*4 + 1] = y; const v = Math.hypot(x, y); if (v > .05) { d[k*4] += v*.42; d[k*4 + 1] += v*.026; d[k*4 + 2] = Math.atan2(-x, y); } } }, apply, step, fill, reach, pace: 1100, lobby: { roll: -.5 },
+  window.ReversiScene = { glsl: { both, view, grid: true }, n: N, rows: 5, loose: { most: 11, each(put) { disc.forEach((d, k) => { if (d.s > .5) put(k, ...xy(k), DR); }); }, set(d, k, x, y) { d[(3*N + k)*4] = x; d[(3*N + k)*4 + 1] = y; const v = Math.hypot(x, y); if (v > .05) { d[(4*N + 1)*4] = 1; d[k*4] += v*.5; d[k*4 + 1] += v*.026; d[k*4 + 2] = Math.atan2(-x, y); } } }, apply, step, fill, reach, pace: 1100, lobby: { roll: -.5 },
     // the shallows around the board, plain and still; the ring of the last stone runs on over them. mood: how far it has got (0 = none), where it began
     sky: { mood() { const w = wave1; if (!w) return [0, 0]; const v = (performance.now() - w.at)/2600; return v >= 1 ? [0, 0] : [Math.max(.001, v), Math.round(w.x/PITCH + 3.5) + 8*Math.round(w.y/PITCH + 3.5)]; }, frag: `
 vec3 sky(vec3 ro, vec3 rd){
