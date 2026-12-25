@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0b0d12">
 <link rel="stylesheet" href="../common.css">
 <style>
-.app { max-width: 620px; gap: 0; }
+.app { display: flex; flex-direction: column; max-width: 620px; gap: 0; }
 header { margin-bottom: 14px; }
 .who-seg { display: flex; position: sticky; top: 8px; z-index: 3; padding: 4px; border-radius: 16px; background: color-mix(in srgb, color-mix(in srgb, var(--ink) 9%, var(--bg)) 90%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 .who-seg::before { content: ""; position: absolute; inset: 4px 50% 4px 4px; border-radius: 12px; background: var(--ink); transition: transform .34s var(--ease-out); }
@@ -72,6 +72,26 @@ header { margin-bottom: 14px; }
 footer { color: var(--dim); font-size: 12px; line-height: 1.6; text-align: center; text-wrap: balance; padding: 0 0 16px; }
 @keyframes vIn { from { opacity: 0; transform: translateY(8px); } }
 @keyframes dUp { from { transform: scaleY(0); } }
+/* phone: one column, in reading order. computer: the score on the left, the games on the right */
+.view { display: flex; flex-direction: column; } .side { display: contents; } .view .last { order: 1; }
+@media (min-width: 900px) {
+  body { padding-top: 28px; }
+  .app { display: flex; align-items: stretch; max-width: 1160px; }
+  header { margin-bottom: 0; min-height: 52px; } h1 { font-size: 24px; }
+  .who-seg { position: absolute; top: 28px; left: 50%; width: 340px; margin-left: -170px; } .app { position: relative; } .who-seg { top: 2px; }
+  .view { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: 0 72px; align-items: start; padding-top: 40px; } .view[hidden] { display: none; }
+  .side { display: block; } .none { grid-column: 1 / -1; padding: 110px 0; }
+  .view section { margin-bottom: 44px; } .view h2 { font-size: 19px; margin-bottom: 16px; }
+  .view .sc { gap: 28px; } .view .sc-top { gap: 36px; } .view .sc-ring { width: 196px; height: 196px; } .view .sc-mid b { font-size: 60px; } .view .sc-mid b i { font-size: 24px; } .view .sc-mid small { font-size: 14px; }
+  .view .sc-wdl { gap: 28px; } .view .sc-wdl b { font-size: 36px; } .view .sc-wdl.many b { font-size: 28px; } .view .sc-wdl span { font-size: 13.5px; }
+  .view .sc-form i { height: 24px; max-width: 15px; } .view .sc-facts b { font-size: 20px; } .view .sc-lv { font-size: 14px; gap: 14px; } .view .sc-levels { gap: 12px; } .view .sc-lv .sc-bar { height: 10px; }
+  .pick { padding: 18px; transition: transform .2s var(--ease-out); } .pick em { right: 18px; top: 18px; font-size: 30px; }
+  .days { height: 160px; gap: 8px; } .days span { font-size: 12px; }
+  .g summary { margin: 0 -12px; padding: 12px; border-radius: 14px; transition: background .15s; }
+  .yet { grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); }
+  .today .big b { font-size: 84px; } .today b { font-size: 32px; } .today > div { padding: 20px; }
+}
+@media (hover: hover) { .g summary:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); } .pick:hover { transform: translateY(-2px); } .sorts button:hover, .who-seg button:not([aria-selected=true]):hover { color: var(--ink); } .wide:hover { background: color-mix(in srgb, var(--ink) 13%, var(--bg)); } }
 @media (max-width: 345px) { .view .sc-ring { width: 118px; height: 118px; } .view .sc-mid b { font-size: 34px; } .sc-top { gap: 14px; } }
 @media (prefers-reduced-motion: reduce) { .view, .days .col i { animation: none; } .who-seg::before { transition: none; } }
 </style>
@@ -113,7 +133,7 @@ const pic = g => { const i = el('img'); i.src = g.icon; i.alt = ''; i.width = i.
 
 // rows of games. list: [{ g, lv: { level: { w, l, d } }, t, mine }]
 function gameList(list) {
-  const box = part('게임별'), sorts = el('div', 'sorts'), rows = el('div'), SHOW = 7; let by = 'n', open = false;
+  const box = part('게임별'), sorts = el('div', 'sorts'), rows = el('div'), SHOW = matchMedia('(min-width: 900px)').matches ? 10 : 7; let by = 'n', open = false;
   const most = (a, b) => count(b.t) - count(a.t), order = { n: most, up: (a, b) => (Score.rate(b.t) ?? -1) - (Score.rate(a.t) ?? -1) || most(a, b), down: (a, b) => (Score.rate(a.t) ?? 101) - (Score.rate(b.t) ?? 101) || most(a, b) };
   const more = el('button', 'wide'); more.type = 'button'; more.onclick = () => { open = !open; draw(); };
   function draw() {
@@ -149,15 +169,16 @@ function mine(G) {
 function drawMe(G, my) {
   const v = $('me'), recs = Records.recent(1e5).filter(r => G.has(r.game)), list = [...my.values()];
   if (!recs.length && !list.length) { const n = el('div', 'none'), a = el('a', null, '게임 하러 가기'); a.href = '../'; n.append(el('b', null, '아직 둔 판이 없어요'), el('div', null, '한 판 끝내면 승률과 기록이 여기 쌓여요.'), a); v.append(n); return; }
+  const left = el('div', 'side'), right = el('div', 'side'); v.append(left, right);
   const sided = recs.filter(r => ['win', 'loss', 'draw'].includes(r.result) && !r.watch), u = Score.summary(sided), t = Score.add(list.map(x => x.t)), time = recs.reduce((a, r) => a + (+r.durationSec || 0), 0), facts = [];
   if (u.cur) facts.push([u.cur + (u.curKind === 'win' ? '연승' : '연패'), '지금']); if (u.best > 1) facts.push([u.best + '연승', '최고']); if (time) facts.push([Score.dur(Math.round(time)), '플레이 시간']);
-  const top = part(); top.append(Score.card({ t, note: `${count(t).toLocaleString()}판`, form: sided, facts, levels: Object.keys(LEVELS).map(k => [LEVELS[k], Score.add(list.map(x => x.lv[k]))]) })); v.append(top);
+  const top = part(); top.append(Score.card({ t, note: `${count(t).toLocaleString()}판`, form: sided, facts, levels: Object.keys(LEVELS).map(k => [LEVELS[k], Score.add(list.map(x => x.lv[k]))]) })); left.append(top);
   // the games that go best and worst, of those played three times or more
   const rated = list.filter(x => x.t.w + x.t.l >= 3).sort((a, b) => Score.rate(b.t) - Score.rate(a.t) || count(b.t) - count(a.t));
   if (rated.length > 1 && Score.rate(rated[0].t) > Score.rate(rated.at(-1).t)) {
     const s = part(), p = el('div', 'picks');
     for (const [x, name] of [[rated[0], '가장 잘하는 게임'], [rated.at(-1), '가장 어려운 게임']]) { const a = el('a', 'pick'); a.href = '../' + x.g.id + '/'; a.style.setProperty('--gc', x.g.color); a.append(pic(x.g), el('b', null, x.g.name), el('small', null, name), el('em', null, Score.rate(x.t) + '%')); p.append(a); }
-    s.append(p); v.append(s);
+    s.append(p); left.append(s);
   }
   const day = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }, now = day(Date.now()), days = Array.from({ length: 14 }, () => ({ w: 0, d: 0, l: 0 })); let sum = 0;
   for (const r of recs) { const k = Math.round((now - day(r.date)) / 864e5); if (k >= 0 && k < 14) { days[13 - k][r.result === 'win' ? 'w' : r.result === 'loss' ? 'l' : 'd']++; sum++; } }
@@ -169,12 +190,12 @@ function drawMe(G, my) {
       for (const k of ['l', 'd', 'w']) if (x[k]) { const b = el('i', k); b.style.height = x[k] / top * 100 + '%'; b.style.animationDelay = i * 22 + 'ms'; col.append(b); }
       d.append(col, el('span', null, at.toLocaleDateString(I18n.lang, { weekday: 'narrow' }))); c.append(d);
     });
-    s.append(c); v.append(s);
+    s.append(c); left.append(s);
   }
-  if (list.length) v.append(gameList(list));
-  if (recs.length) { const s = part('최근 기록'), b = el('div'); RecordList.render(b, recs.slice(0, 5), { names: Object.fromEntries([...G].map(([k, g]) => [k, g.name])), href: r => '../' + r.game + '/#replay=' + r.id }); s.append(b); v.append(s); }
+  if (list.length) right.append(gameList(list));
+  if (recs.length) { const s = part('최근 기록'), b = el('div'); RecordList.render(b, recs.slice(0, 5), { names: Object.fromEntries([...G].map(([k, g]) => [k, g.name])), href: r => '../' + r.game + '/#replay=' + r.id }); s.append(b); right.append(s); }
   const been = new Set(recs.map(r => r.game)), yet = [...G.values()].filter(g => !my.has(g.id) && !been.has(g.id));
-  if (yet.length) { const s = part('아직 안 해 본 게임', `${yet.length}개`), b = el('div', 'yet'); for (const g of yet) { const a = el('a'); a.href = '../' + g.id + '/'; a.title = g.name; a.setAttribute('aria-label', g.name); a.append(pic(g)); b.append(a); } s.append(b); v.append(s); }
+  if (yet.length) { const s = part('아직 안 해 본 게임', `${yet.length}개`), b = el('div', 'yet'); for (const g of yet) { const a = el('a'); a.href = '../' + g.id + '/'; a.title = g.name; a.setAttribute('aria-label', g.name); a.append(pic(g)); b.append(a); } s.classList.add('last'); s.append(b); left.append(s); }
 }
 
 // ---- everyone's (the shared server, after this visit is counted) ----
@@ -184,14 +205,15 @@ function drawAll(G, my) {
   Cloud.visited.then(() => Promise.all([Cloud.site(), Cloud.stats()])).then(([site, st]) => {
     wait.remove();
     if (!site && !st) { const n = el('div', 'none'); n.append(el('b', null, '지금은 볼 수 없어요'), el('div', null, '인터넷 연결을 확인해 주세요.')); v.append(n); return; }
+    const left = el('div', 'side'), right = el('div', 'side'); v.append(left, right);
     if (site) {
       const num = k => +site[k] || 0, s = part(), box = el('div', 'today'), so = el('div', 'sc-facts sofar');
       for (const [k, name, cls] of [['today_plays', '오늘 플레이', 'big'], ['today_visitors', '오늘 접속자'], ['today_visits', '오늘 방문']]) { const d = el('div', cls), b = el('b', null, num(k).toLocaleString()); d.append(b, el('small', null, name)); box.append(d); up(b, num(k)); }
       for (const [k, name] of [['total_plays', '누적 플레이'], ['total_visitors', '누적 접속자'], ['total_visits', '총 방문']]) { const d = el('div'); d.append(el('b', null, num(k).toLocaleString()), el('small', null, name)); so.append(d); }
-      s.append(box, so); v.append(s);
+      s.append(box, so); left.append(s);
     }
     const list = Object.entries(st || {}).filter(([id]) => G.has(id)).map(([id, lv]) => ({ g: G.get(id), lv, t: Score.add(AI.map(k => lv[k])), mine: my.get(id)?.t })).filter(x => count(x.t)); if (!list.length) return;
-    const t = Score.add(list.map(x => x.t)), s = part('AI와 둔 결과'); s.append(Score.card({ t, note: `${count(t).toLocaleString()}판`, levels: AI.map(k => [LEVELS[k], Score.add(list.map(x => x.lv[k]))]) })); v.append(s, gameList(list));
+    const t = Score.add(list.map(x => x.t)), s = part('AI와 둔 결과'); s.append(Score.card({ t, note: `${count(t).toLocaleString()}판`, levels: AI.map(k => [LEVELS[k], Score.add(list.map(x => x.lv[k]))]) })); left.append(s); right.append(gameList(list));
   });
 }
 
