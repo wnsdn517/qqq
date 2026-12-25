@@ -1,7 +1,7 @@
 // What lies on the Blokus tray (see stage-scene.js): blocks of clear resin with a light in them, in four colours, on a dark tray of small pockets.
 // A piece hangs over its place, drops in, and where it meets its own kind corner to corner a spark jumps over and the light runs on from piece to piece.
 //   state: {n: cells a side, home: my colour, foe: the colour of the other light, pieces: [{p, cells: [[row, col]]}] in the order they were laid,
-//           ghost: {p, cells, ok, turned: a count, way: 1 | -1 a turn, 0 turned over} | null, dots: [cells], starts: [[cell, colour]], out: [bool], won: colour | -1 | null}
+//           ghost: {p, cells, ok, turned: a count, way: 1 | -1 a turn, 0 turned over} | null, dots: [cells], starts: [[cell, colour]], recent: how many of the last pieces stand out, out: [bool], won: colour | -1 | null}
 (() => {
   'use strict';
   const MAX = 400, HEAD = MAX, COLS = 408, ROWS = 8, ITEMS = 32, BITS = 24, SPAN = 504, pitch = n => SPAN/n, tall = n => 6 + pitch(n)*.16;
@@ -69,7 +69,7 @@ vec3 top(vec3 P, vec3 rd, vec3 N0){
   return col + waves(p, g, wall + rib*.3, in1);
 }
 vec3 resin(vec3 P, vec3 rd, vec3 N, vec4 a, vec4 b){
-  float W = D(${HEAD}, 0).x, H = D(${HEAD}, 0).z; int m = int(b.x + .5); vec3 C = tint(a.z); float on = a.w, dead = 1. - b.y; vec2 q = a.xy; C = mix(C, vec3(dot(C, vec3(.3, .5, .2)))*.55 + cTile*.2, dead); on *= b.y;
+  float W = D(${HEAD}, 0).x, H = D(${HEAD}, 0).z; int m = int(b.x + .5); vec3 C = tint(a.z); float on = a.w, dead = 1. - b.y; vec2 q = a.xy; C = mix(C, mix(vec3(dot(C, vec3(.3, .5, .2))), C, .35)*1.1 + cTile*.35, dead); on = on*b.y + dead*.34;
   vec2 g0; float in1 = max(-edge(q, m, W, g0), 0.), line = 9.; if ((m & 1) != 0) line = min(line, W*.5 - q.x); if ((m & 2) != 0) line = min(line, W*.5 + q.x); if ((m & 4) != 0) line = min(line, W*.5 - q.y); if ((m & 8) != 0) line = min(line, W*.5 + q.y);
   float cut = 1. - smoothstep(.25, W*.05, line), flat1 = smoothstep(.6, .95, N.z), n = noise(P.xy*.045 + a.z*9.); vec3 M = normalize(N + vec3(q/W*.10*flat1, 0.)), deep = C*mix(vec3(1.), C, .55); float dif = max(dot(M, uKey), 0.), shade1 = mix(.7, 1., smoothstep(-H*.5, H*.3, b.w));
   // lamp on the skin, light in the body: brightest along the rim, as in a sheet of acrylic lit from its edge
@@ -120,6 +120,7 @@ vec3 air(vec3 ro, vec3 rd, float T){
         since = t + m.fly.near + m.fly.hang + m.fly.drop;
       } else if (S.still) m.glow = .6; else { m.z = -H - 1; m.rise = { t0: t + (add.length > 1 ? Math.min(i*(calm ? 22 : 8), 900) : 0), dur: calm ? 420 : 200 }; }
     });
+    const late = new Set(want.slice(want.length - (g.recent || 0)).map(q => q[0])); for (const m of men) m.late = late.has(m.key);
     const h = g.ghost; if (!h) ghost = null; else {
       const [x, y] = middle(h.cells), had = ghost && ghost.p === h.p && ghost.id === h.id; if (!had) ghost = { x, y: y + (S.still ? 0 : 26), z: S.still ? 9 : 34, yaw: 0, over: 0, glow: .2, solid: 0, turned: h.turned }; const q = ghost;
       if (q.turned !== h.turned) { q.turned = h.turned; if (!S.still) { if (h.way) { q.yaw -= h.way*Math.PI/2; } else q.over = Math.PI; } } Object.assign(q, { id: h.id, p: h.p, ok: h.ok, tx: x, ty: y, off: h.cells.map(([r, c]) => [X(c) - x, X(r) - y]), mask: sides(h.cells) });
@@ -133,7 +134,7 @@ vec3 air(vec3 ro, vec3 rd, float T){
     let busy = false; const low = 1 - .35*S.side, go = (v, to, ms = 120) => { const d = to - v; if (Math.abs(d) < .003) return to; busy = true; return S.still ? to : v + d*(1 - Math.exp(-dt/ms)); };
     const won = st && st.won != null && t >= (over || 0) ? st.won : null;
     for (const m of men.slice()) {
-      let base = won !== null && won >= 0 ? (m.p === won ? 1.0 : .14) : out[m.p] ? .20 : .56; if (m.flash) { const a = t - m.flash; busy = true; if (a >= 0) { if (m.say) { if (st && m.p === st.home && S.at !== 'lobby') S.onland?.('turn', m.say + 1); m.say = 0; } base += m.amp*Math.exp(-a/300); } if (a > 1700) m.flash = 0; }
+      let base = won !== null && won >= 0 ? (m.p === won ? 1.0 : .14) : m.late ? 1.05 : out[m.p] ? .20 : .50; if (m.flash) { const a = t - m.flash; busy = true; if (a >= 0) { if (m.say) { if (st && m.p === st.home && S.at !== 'lobby') S.onland?.('turn', m.say + 1); m.say = 0; } base += m.amp*Math.exp(-a/300); } if (a > 1700) m.flash = 0; }
       if (m.sink) { const u = clamp((t - m.sink.t0)/m.sink.dur); busy = true; m.z = -(H + 1)*u*u; if (u >= 1) men.splice(men.indexOf(m), 1); continue; }
       if (m.rise) { const u = clamp((t - m.rise.t0)/m.rise.dur); busy = true; m.z = -(H + 1)*Math.pow(1 - u, 3); if (u >= 1) { m.rise = null; m.z = 0; } }
       if (m.fly) {
@@ -145,7 +146,7 @@ vec3 air(vec3 ro, vec3 rd, float T){
       if (m.hop) { const u = (t - m.hop)/360; busy = true; if (u >= 1) { m.hop = 0; m.z = 0; } else if (u > 0) m.z = 11*Math.sin(Math.PI*u)*low; }
       m.glow = go(m.glow, base, m.flash ? 55 : 190);
     }
-    if (ghost) { const q = ghost; q.x = go(q.x, q.tx, 38); q.y = go(q.y, q.ty, 38); q.yaw = go(q.yaw, 0, 62); q.over = go(q.over, 0, 72); q.z = go(q.z, q.ok ? 9 : 14, 70); q.glow = go(q.glow, q.ok ? .95 : 0, 70); q.lit = go(q.lit ?? 1, q.ok ? 1 : 0, 60); q.solid = go(q.solid, q.ok ? .90 : .66, 60); }
+    if (ghost) { const q = ghost; q.x = go(q.x, q.tx, 38); q.y = go(q.y, q.ty, 38); q.yaw = go(q.yaw, 0, 62); q.over = go(q.over, 0, 72); q.z = go(q.z, q.ok ? 9 : 14, 70); q.glow = go(q.glow, q.ok ? .95 : 0, 70); q.lit = go(q.lit ?? 1, q.ok ? 1 : 0, 60); q.solid = go(q.solid, q.ok ? .92 : .82, 60); }
     for (let k = 0; k < n*n; k++) { const q = cells[k]; if (t < since && !S.still) busy = true; else q.dot = go(q.dot, q.wd || 0, 130); q.start = go(q.start, q.ws || 0, 160); }
     if (over && t < over + 1600) busy = true; bits = bits.filter(b => t < b.t0 + b.life); if (bits.length) busy = true;
     return busy;

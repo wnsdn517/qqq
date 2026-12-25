@@ -38,13 +38,15 @@ document.querySelector('.rail').insertAdjacentHTML('beforeend', '<details class=
 // ---------- rules: the page's own board and moves (the AI's engine below has its own copy) ----------
 // Squares: (row+1)*10 + col+1, row 0 = rank 8 (top), col 0 = file a. Board value: 1 black, -1 white, 0 empty, 3 border.
 // Move code: from*100 + to (to = 0 means an opening removal of one stone at from).
-function ENGINE() {
-  const SQ = []; for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) SQ.push((r + 1) * 10 + c + 1);
-  const D = [1, -1, 10, -10];
-  const OPEN = [81, 18, 54, 45];   // a1, h8 (black corners), d4, e5 (black centre)
+// N: squares a side (6, 8, 10). A square is (row + 1)*S + column + 1, a move from*F + to; up to 8 a side S is 10 and F 100, as in every saved game.
+function ENGINE(N = 8) {
+  const S = Math.max(10, N + 2), F = S > 10 ? 1000 : 100, H = N/2;
+  const SQ = []; for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) SQ.push((r + 1) * S + c + 1);
+  const D = [1, -1, S, -S];
+  const OPEN = [N*S + 1, S + N, (H + 1)*S + H, H*S + H + 1];   // a1, h8 (black corners), d4, e5 (black centre) of the 8 x 8 board, and the same places of the others
   function newBoard() {
-    const b = new Int8Array(100).fill(3);
-    for (const s of SQ) { const r = Math.floor(s / 10) - 1, c = s % 10 - 1, rank = 8 - r; b[s] = (c + rank - 1) % 2 === 0 ? 1 : -1; }
+    const b = new Int8Array((N + 2)*S).fill(3);
+    for (const s of SQ) { const r = Math.floor(s / S) - 1, c = s % S - 1, rank = N - r; b[s] = (c + rank - 1) % 2 === 0 ? 1 : -1; }
     return b;
   }
   function empties(b) { let n = 0; for (const s of SQ) if (b[s] === 0) n++; return n; }
@@ -57,40 +59,43 @@ function ENGINE() {
   // legal move codes for side p (empties 0: black opening, 1: white opening, else jumps)
   function moves(b, p) {
     const e = empties(b), out = [];
-    if (e === 0) { if (p === 1) for (const s of OPEN) out.push(s * 100); return out; }
+    if (e === 0) { if (p === 1) for (const s of OPEN) out.push(s * F); return out; }
     if (e === 1) {
       if (p !== -1) return out;
       let h = 0; for (const s of SQ) if (b[s] === 0) { h = s; break; }
-      for (const d of D) if (b[h + d] === -1) out.push((h + d) * 100);
+      for (const d of D) if (b[h + d] === -1) out.push((h + d) * F);
       return out;
     }
-    for (const s of SQ) if (b[s] === p) for (const t of targets(b, s, p)) out.push(s * 100 + t);
+    for (const s of SQ) if (b[s] === p) for (const t of targets(b, s, p)) out.push(s * F + t);
     return out;
   }
   // applies a move in place (the page keeps no undo: the board is copied where needed)
   function make(b, c, p) {
-    const from = Math.floor(c / 100), to = c % 100;
+    const from = Math.floor(c / F), to = c % F;
     b[from] = 0;
     if (!to) return;
-    const d = (to - from) % 10 === 0 ? (to > from ? 10 : -10) : (to > from ? 1 : -1);
+    const d = (to - from) % S === 0 ? (to > from ? S : -S) : (to > from ? 1 : -1);
     let x = from;
     while (x !== to) { x += d; b[x] = 0; x += d; }
     b[to] = p;
   }
-  return { SQ, newBoard, empties, targets, moves, make, toArr: c => { const f = Math.floor(c / 100), t = c % 100; return t ? [f, t] : [f]; } };
+  return { N, S, F, SQ, newBoard, empties, targets, moves, make, toArr: c => { const f = Math.floor(c / F), t = c % F; return t ? [f, t] : [f]; } };
 }
 // The AI's search engine, run by ai-kit.js in a worker, so it may use nothing from this page: the rules are
 // copied in (the page's own rules above are the ones the board is drawn and played with), and the position is
 // kept in place (play / undo). A move is from*100+to (to 0: an opening removal); a straight run of jumps is one
 // move. A side that cannot move has lost (no passing).
 function konaneEngine(K) {
-  const SQ = []; for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) SQ.push((r + 1) * 10 + c + 1);
-  const D = [1, -1, 10, -10];
-  const OPEN = [81, 18, 54, 45];
-  const [Z1, Z2] = K.zobrist(201);
-  const SIDE = 200;
+  const made = {};
+  function sized(N) {
+  const S = Math.max(10, N + 2), F = S > 10 ? 1000 : 100, H = N/2;
+  const SQ = []; for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) SQ.push((r + 1) * S + c + 1);
+  const D = [1, -1, S, -S];
+  const OPEN = [N*S + 1, S + N, (H + 1)*S + H, H*S + H + 1];
+  const [Z1, Z2] = K.zobrist(2*(N + 2)*S + 1);
+  const SIDE = 2*(N + 2)*S;
   const key = (s, v) => s * 2 + (v === 1 ? 0 : 1);
-  // s: { b (100 cells), p (side to move), h1, h2 (hash, lock), cap (captured squares, stacked), n (stack of counts) }
+  // s: { b (the cells of the board and its border), p (side to move), h1, h2 (hash, lock), cap (captured squares, stacked), n (stack of counts) }
   function newState(arr, p) {
     const s = { b: Int8Array.from(arr), p, h1: 0, h2: 0, cap: [] };
     for (const sq of SQ) { const v = s.b[sq]; if (v) { const k = key(sq, v); s.h1 ^= Z1[k]; s.h2 ^= Z2[k]; } }
@@ -112,29 +117,29 @@ function konaneEngine(K) {
   function empties(b) { let n = 0; for (const s of SQ) if (b[s] === 0) n++; return n; }
   function moveList(b, p) {
     const e = empties(b), out = [];
-    if (e === 0) { if (p === 1) for (const s of OPEN) out.push(s * 100); return out; }
+    if (e === 0) { if (p === 1) for (const s of OPEN) out.push(s * F); return out; }
     if (e === 1) {
       if (p !== -1) return out;
       let h = 0; for (const s of SQ) if (b[s] === 0) { h = s; break; }
-      for (const d of D) if (b[h + d] === -1) out.push((h + d) * 100);
+      for (const d of D) if (b[h + d] === -1) out.push((h + d) * F);
       return out;
     }
-    for (const s of SQ) if (b[s] === p) for (const t of targets(b, s, p)) out.push(s * 100 + t);
+    for (const s of SQ) if (b[s] === p) for (const t of targets(b, s, p)) out.push(s * F + t);
     return out;
   }
   // applies move c for side p; returns how many stones were jumped (the removal of an opening stone: 0)
   function doMove(s, c, p) {
-    const from = Math.floor(c / 100), to = c % 100;
+    const from = Math.floor(c / F), to = c % F;
     put(s, from, 0);
     if (!to) return 0;
-    const d = (to - from) % 10 === 0 ? (to > from ? 10 : -10) : (to > from ? 1 : -1);
+    const d = (to - from) % S === 0 ? (to > from ? S : -S) : (to > from ? 1 : -1);
     let x = from, n = 0;
     while (x !== to) { x += d; s.cap.push(x); put(s, x, 0); x += d; n++; }
     put(s, to, p);
     return n;
   }
   function undoMove(s, c, p, n) {
-    const from = Math.floor(c / 100), to = c % 100;
+    const from = Math.floor(c / F), to = c % F;
     if (to) {
       put(s, to, 0);
       for (let i = 0; i < n; i++) put(s, s.cap.pop(), -p);
@@ -187,13 +192,13 @@ function konaneEngine(K) {
     memo.set(k, w);
     return w;
   }
-  const toArr = c => { const f = Math.floor(c / 100), t = c % 100; return t ? [f, t] : [f]; };
+  const toArr = c => { const f = Math.floor(c / F), t = c % F; return t ? [f, t] : [f]; };
   return {
     choose(st, opts) {
       const s = newState(st.board, st.p);
       const t0 = Date.now();
       if (opts.exact) {
-        const pieces = 64 - empties(s.b);
+        const pieces = N*N - empties(s.b);
         if (pieces <= opts.exact) {
           xDeadline = t0 + opts.time * 0.75; xAbort = false; xNodes = 0; memo.clear();
           const ms = moveList(s.b, s.p);
@@ -213,6 +218,8 @@ function konaneEngine(K) {
       return { move: r.move == null ? null : toArr(r.move), depth: r.depth, win, score: r.score };
     },
   };
+  }
+  return { choose: (st, opts) => (made[st.size] ||= sized(st.size)).choose(st, opts) };
 }
 const ai = AIKit.host(konaneEngine);
 const eye = AIKit.host(konaneEngine);
@@ -233,23 +240,27 @@ function replaySides(list) {
   return out;
 }
 /* END SIDES */
-const E = ENGINE(), LEVELS = { easy: { time: 300, maxDepth: 2, noise: 40 }, normal: { time: 700, maxDepth: 64 }, hard: { time: 1600, maxDepth: 64, lmr: true, exact: 30 } }, look = [null, { time: 110, maxDepth: 30, exact: 14 }, { time: 380, maxDepth: 30, lmr: true, exact: 24 }];
+const SIZES = [6, 8, 10], ENG = Object.fromEntries(SIZES.map(n => [n, ENGINE(n)])), E = ENG[8], LEVELS = { easy: { time: 300, maxDepth: 2, noise: 40 }, normal: { time: 700, maxDepth: 64 }, hard: { time: 1600, maxDepth: 64, lmr: true, exact: 30 } }, look = [null, { time: 110, maxDepth: 30, exact: 14 }, { time: 380, maxDepth: 30, lmr: true, exact: 24 }];
 
 // ---------- the page ----------
-// a position: b as in ENGINE (1: seat 0, who begins; -1: seat 1). The first turn of each side lifts a stone, after that every turn is a run of jumps. A move is from*100 + to, to 0: a stone lifted
-const sideOf = seat => seat ? -1 : 1, seatOf = v => v > 0 ? 0 : 1, toK = s => (Math.floor(s/10) - 1)*8 + s % 10 - 1, toS = k => (Math.floor(k/8) + 1)*10 + k % 8 + 1, code = m => Array.isArray(m) ? m[0]*100 + (m[1] || 0) : m, flatB = b => E.SQ.map(s => b[s]);
-const M = MenScene.make({ n: 8, tone: '(noise(id*3.7) - .5)*.10', deco: 'float pit = length(l)/PITCH; col *= 1. - .34*smoothstep(.36, .20, pit); col += col*.35*smoothstep(.05, .0, abs(pit - .37));', pace: 760 });
-const start = first => ({ b: E.newBoard(), turn: first ? 1 : 0, n: 0, over: null, last: null, reason: '' }), ways = s => s.gen ||= E.moves(s.b, sideOf(s.turn)), opening = s => s.n < 2;
+// a position: b as in ENGINE (1: seat 0, who begins; -1: seat 1). The first turn of each side lifts a stone, after that every turn is a run of jumps. A move is from*F + to, to 0: a stone lifted. size: squares a side; online it is always 8
+const sideOf = seat => seat ? -1 : 1, seatOf = v => v > 0 ? 0 : 1, code = m => Array.isArray(m) ? m[0]*100 + (m[1] || 0) : m, engOf = s => ENG[s.size],
+  toK = (s, q) => { const { N, S } = engOf(s); return (Math.floor(q/S) - 1)*N + q % S - 1; }, toS = (s, k) => { const { N, S } = engOf(s); return (Math.floor(k/N) + 1)*S + k % N + 1; }, fromK = (s, c) => toK(s, Math.floor(c/engOf(s).F)), landK = (s, c) => { const to = c % engOf(s).F; return to ? toK(s, to) : -1; }, flatB = s => engOf(s).SQ.map(q => s.b[q]);
+const setting = { get size() { try { const n = +localStorage.getItem('kon-size'); return SIZES.includes(n) ? n : 8; } catch { return 8; } }, set size(v) { try { localStorage.setItem('kon-size', v); } catch { } } };
+Stage.field('판 크기', [['6', '6줄 · 짧게'], ['8', '8줄 · 기본'], ['10', '10줄 · 길게']], () => setting.size, v => { setting.size = v; });
+// what stands on the table is one scene for every size; the squares, the flat board and the hand belong to a size
+const LOOK = { tone: '(noise(id*3.7) - .5)*.10', deco: 'float pit = length(l)/PITCH; col *= 1. - .34*smoothstep(.36, .20, pit); col += col*.35*smoothstep(.05, .0, abs(pit - .37));', pace: 760 }, BOARDS = Object.fromEntries(SIZES.map(n => [n, MenScene.make({ ...LOOK, n })])), Table = MenScene.make({ ...LOOK, n: 10, sizes: true }).art; let shownSize = 8;
+const start = o => { const size = o ? o.size : window.Online?.connected ? 8 : setting.size; return { size, b: ENG[size].newBoard(), turn: 0, n: 0, over: null, last: null, reason: '' }; }, ways = s => s.gen ||= engOf(s).moves(s.b, sideOf(s.turn)), opening = s => s.n < 2;
 function next(s, c) {
-  if (s.over !== null || !ways(s).includes(c)) return null; const b = Int8Array.from(s.b), p = sideOf(s.turn), from = Math.floor(c/100), to = c % 100; E.make(b, c, p); let last = null;
-  if (to) { const d = Math.sign(to - from)*((to - from) % 10 ? 1 : 10), path = [toK(from)], takes = []; for (let x = from; x !== to; x += 2*d) { takes.push([toK(x + d), path.length - 1]); path.push(toK(x + 2*d)); } last = { path, takes, jump: true }; }
-  const stuck = !E.moves(b, -p).length; return { b, turn: 1 - s.turn, n: s.n + 1, over: stuck ? s.turn : null, last, reason: stuck ? 'no-moves' : '' };
+  if (s.over !== null || !ways(s).includes(c)) return null; const E = engOf(s), { S, F } = E, b = Int8Array.from(s.b), p = sideOf(s.turn), from = Math.floor(c/F), to = c % F; E.make(b, c, p); let last = null;
+  if (to) { const d = Math.sign(to - from)*((to - from) % S ? 1 : S), path = [toK(s, from)], takes = []; for (let x = from; x !== to; x += 2*d) { takes.push([toK(s, x + d), path.length - 1]); path.push(toK(s, x + 2*d)); } last = { path, takes, jump: true }; }
+  const stuck = !E.moves(b, -p).length; return { size: s.size, b, turn: 1 - s.turn, n: s.n + 1, over: stuck ? s.turn : null, last, reason: stuck ? 'no-moves' : '' };
 }
 // the stones of a side that can jump; before the jumping starts all of them count
-const free = (s, seat) => { const p = sideOf(seat); let n = 0; for (const q of E.SQ) if (s.b[q] === p && E.targets(s.b, q, p).length) n++; return n; };
+const free = (s, seat) => { const p = sideOf(seat), E = engOf(s); let n = 0; for (const q of E.SQ) if (s.b[q] === p && E.targets(s.b, q, p).length) n++; return n; };
 const rules = {
-  from: s => opening(s) ? [] : [...new Set(ways(s).map(c => toK(Math.floor(c/100))))], to: (s, path) => path.length > 1 ? new Map() : new Map(ways(s).filter(c => toK(Math.floor(c/100)) === path[0] && c % 100).map(c => [toK(c % 100), c])),
-  why: (s, k) => s.b[toS(k)] === sideOf(s.turn) ? '뛰어넘을 돌과 그 너머의 빈칸이 있어야 해요' : '',
+  from: s => opening(s) ? [] : [...new Set(ways(s).map(c => fromK(s, c)))], to: (s, path) => path.length > 1 ? new Map() : new Map(ways(s).filter(c => fromK(s, c) === path[0] && landK(s, c) >= 0).map(c => [landK(s, c), c])),
+  why: (s, k) => s.b[toS(s, k)] === sideOf(s.turn) ? '뛰어넘을 돌과 그 너머의 빈칸이 있어야 해요' : '',
 };
 
 Stage.mount({
@@ -259,29 +270,30 @@ Stage.mount({
     normal: { power: 3, sign: '<circle cx="6.500" cy="15" r="3.500"/><path d="M8 9.500c2-5 8-5 10 0M18.500 5.500v4.500H14"/>', good: '내가 뛸 자리를 줄이고 제 자리는 남겨 둬요', bad: '1초도 생각하지 않아요. 끝까지 세어 보세요' },
     hard: { power: 4, sign: '<circle cx="5.500" cy="15.500" r="3"/><path d="M6.500 10c1.500-4 5.500-4 6.500 0 1-4 5-4 6.500 0M20 6.500V11h-4.500"/>', good: '돌이 서른 개 남으면 끝까지 읽어요', bad: '판이 꽉 찬 처음에는 멀리 보지 못해요' },
   },
-  start, next, any(s, chance = Math.random()) { const l = ways(s); return l[Math.floor(chance*l.length)]; }, key: s => s.turn + '/' + flatB(s.b).join(''), text: c => c % 100 ? M.name(toK(Math.floor(c/100))) + '-' + M.name(toK(c % 100)) : '−' + M.name(toK(Math.floor(c/100))),
+  start, next, from: r => ({ size: SIZES.includes(r.size) ? r.size : 8 }), keep: s => ({ size: s.size }), any(s, chance = Math.random()) { const l = ways(s); return l[Math.floor(chance*l.length)]; }, key: s => s.turn + '/' + flatB(s).join(''), text(c, s) { const { name } = BOARDS[s.size], to = landK(s, c), from = name(fromK(s, c)); return to < 0 ? '−' + from : from + '-' + name(to); },
   tally(s, seat) { const n = opening(s) ? 0 : free(s, seat); return { n, text: opening(s) ? '' : n + '개', title: `뛸 수 있는 돌 ${n}개` }; },
   why: () => '뛸 수 있는 돌이 없어요', score: () => '', codes: r => (r.moves || []).map(code), wire: E.toArr, unwire: code,
 
-  ask: (s, level) => ai.ask('choose', { board: Array.from(s.b), p: sideOf(s.turn) }, LEVELS[level]).then(r => r && r.move ? code(r.move) : null),
-  ponder(s, level) { if (level === 'hard') ai.ponder('choose', { board: Array.from(s.b), p: sideOf(s.turn) }, LEVELS.hard, 60000); }, stop() { ai.cancel(); ai.stopPonder(); },
+  ask: (s, level) => ai.ask('choose', { size: s.size, board: Array.from(s.b), p: sideOf(s.turn) }, LEVELS[level]).then(r => r && r.move ? code(r.move) : null),
+  ponder(s, level) { if (level === 'hard') ai.ponder('choose', { size: s.size, board: Array.from(s.b), p: sideOf(s.turn) }, LEVELS.hard, 60000); }, stop() { ai.cancel(); ai.stopPonder(); },
   async judge(s, k) {
-    if (s.over !== null) return { x: s.over ? -6 : 6, sure: true }; const p = sideOf(s.turn), r = await eye.ask('choose', { board: Array.from(s.b), p }, look[k]); if (!r || !r.move) return null;
+    if (s.over !== null) return { x: s.over ? -6 : 6, sure: true }; const p = sideOf(s.turn), r = await eye.ask('choose', { size: s.size, board: Array.from(s.b), p }, look[k]); if (!r || !r.move) return null;
     return { x: p*(r.win ? r.win*6 : Math.max(-3.2, Math.min(3.2, (r.score || 0)/70))), best: code(r.move), sure: !!r.exact };
   },
   scene(s, prev, c, ui) {
-    const col = [ui.color(0), ui.color(1)], able = !ui.can || ui.sel >= 0 ? [] : opening(s) ? ways(s).map(c => toK(Math.floor(c/100))) : rules.from(s);
-    return { b: flatB(s.b).map(v => v ? col[seatOf(v)] : -1), last: ui.better ? null : s.last, sel: ui.sel ?? -1, held: -1, drag: ui.drag, dots: ui.to || [], hits: [], hot: ui.hot ?? -1, able, only: opening(s) && !!ui.can, warn: -1 };
+    if (s.size !== shownSize && ui.can !== undefined) { shownSize = s.size; document.querySelector('#board .coord').innerHTML = BOARDS[shownSize].coords; }
+    const col = [ui.color(0), ui.color(1)], able = !ui.can || ui.sel >= 0 ? [] : opening(s) ? ways(s).map(c => fromK(s, c)) : rules.from(s);
+    return { size: s.size, b: flatB(s).map(v => v ? col[seatOf(v)] : -1), last: ui.better ? null : s.last, sel: ui.sel ?? -1, held: -1, drag: ui.drag, dots: ui.to || [], hits: [], hot: ui.hot ?? -1, able, only: opening(s) && !!ui.can, warn: -1 };
   },
-  flat: M.flat, coords: M.coords, picture: (s, home, S) => M.picture(flatB(s.b).map(v => v ? seatOf(v) ^ home : -1), S, !!home),
-  say(c) { const f = Math.floor(c/100), t = c % 100; return M.say(t ? [toK(f), toK(t)] : [toK(f)]); },
-  art: M.art, demo: [8100,8200,6181,8482,6383,6484,4161,5351,7674,5171,8161,5575,8381,3353,5452,7573,8583,6282,8363,4262,8183,3555,8785,6264,5654,2242,2141,1333,3432,4222,1232,1513,2523,3735,2725,5737,7876,6686,2545,8684,5878,8482,3836,8868,1838,4828,1618,4626,5434,1333,1838,3331,4121,6866], demoFrom: 2,
+  flat: g => BOARDS[g.size].flat(g), get coords() { return BOARDS[shownSize].coords; }, picture: (s, home, S) => BOARDS[s.size].picture(flatB(s).map(v => v ? seatOf(v) ^ home : -1), S, !!home),
+  say(c, s) { const f = fromK(s, c), t = landK(s, c); return BOARDS[s.size].say(t < 0 ? [f] : [f, t]); },
+  art: Table, demo: [8100,8200,6181,8482,6383,6484,4161,5351,7674,5171,8161,5575,8381,3353,5452,7573,8583,6282,8363,4262,8183,3555,8785,6264,5654,2242,2141,1333,3432,4222,1232,1513,2523,3735,2725,5737,7876,6686,2545,8684,5878,8482,3836,8868,1838,4828,1618,4626,5434,1333,1838,3331,4121,6866], demoFrom: 2, demoStart: { size: 8 },
   // the first turn is one tap on a stone that may be lifted; then a stone and its landing place
   hand(api) {
-    const h = M.hand(api, rules), first = () => opening(api.state), stone = p => { const k = M.point(p); return ways(api.state).includes(toS(Math.max(0, k))*100) && k >= 0 ? k : -1; }; let hot = -1;
-    return { ...h, down(p) { if (first()) hot = stone(p); else h.down(p); }, move(p, pressed) { if (!first()) return h.move(p, pressed); const was = hot; hot = stone(p); return was !== hot; },
-      up(p) { if (!first()) return h.up(p); const k = stone(p); hot = -1; if (k < 0 || !api.play(toS(k)*100)) api.bad(); }, leave() { hot = -1; h.leave(); }, clear() { hot = -1; h.clear(); },
-      hint: n => first() ? n ? '빈칸 옆의 내 돌을 하나 들어내세요' : '빛나는 돌 중 하나를 들어내세요' : n < 6 ? '상대 돌을 뛰어넘으세요' : h.hint(n), ui: () => first() ? { sel: -1, to: [], hot } : h.ui() };
+    const H = Object.fromEntries(SIZES.map(n => [n, BOARDS[n].hand(api, rules)])), h = () => H[api.state.size], first = () => opening(api.state), lift = k => toS(api.state, k)*engOf(api.state).F, stone = p => { const k = BOARDS[api.state.size].point(p); return k >= 0 && ways(api.state).includes(lift(k)) ? k : -1; }; let hot = -1;
+    return { half: () => h().half(), back: () => h().back(), down(p) { if (first()) hot = stone(p); else h().down(p); }, move(p, pressed) { if (!first()) return h().move(p, pressed); const was = hot; hot = stone(p); return was !== hot; },
+      up(p) { if (!first()) return h().up(p); const k = stone(p); hot = -1; if (k < 0 || !api.play(lift(k))) api.bad(); }, leave() { hot = -1; h().leave(); }, clear() { hot = -1; for (const n of SIZES) H[n].clear(); },
+      hint: n => first() ? n ? '빈칸 옆의 내 돌을 하나 들어내세요' : '빛나는 돌 중 하나를 들어내세요' : n < 6 ? '상대 돌을 뛰어넘으세요' : h().hint(n), ui: () => first() ? { sel: -1, to: [], hot } : h().ui() };
   },
   sides: list => replaySides(list),
 });

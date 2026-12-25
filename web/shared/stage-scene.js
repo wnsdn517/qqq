@@ -32,6 +32,7 @@
 //   atlas       optional: () -> a canvas, read in glsl.view through `uniform sampler2D uAtlas`; lamp: how bright it is, [by night, by day]
 //   fill        writes n * rows * 4 numbers, read in the shader with D(i, row)
 //   lobby, end  optional: {roll, zoom, tilt, turn, right} how the camera stands there (end: zoom and small are its size on a wide screen and on a phone). turn: seen from beside, for a board that stands upright
+//   grid        optional: () -> [cells a side, pitch, half a tile]: one table for boards of several sizes; the shader reads it as `uGrid`
 //   play        optional: {tilt, turn, roll, zoom, H, y}: a game of heights is played leaning back (tower-scene.js). The SVG no longer matches the board then: the page
 //               asks art.pick(from, to) for the cell under the finger, and StageScene.spot(x, y, z) for where a point of the board shows
 //   boxes       optional: (data, put): put(i, x, y, r, z0, z1) = the space item i (0..31) stands in. The shader then asks `uint near()` which
@@ -55,7 +56,7 @@
 in vec2 a; void main(){ gl_Position = vec4(a, 1., 1.); }`;      // as far away as can be: behind every solid piece
   const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
-uniform sampler2D uData; uniform float uDark; uniform vec3 uKey;
+uniform sampler2D uData; uniform float uDark; uniform vec3 uKey, uGrid;      // uGrid: art.grid()
 out vec4 o;
 const float SLAB = 30., GD = 7., EXT = ${EXT}.;
 vec4 D(int i, int row){ return texelFetch(uData, ivec2(i, row), 0); }
@@ -498,13 +499,13 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
     Object.assign(eye, { m: mat, x: cam.x*s, y: cam.y*s, f: cam.S*cam.H*s, h: cam.H });
     top = art.fill(data, T, key); if (loose.size) askew(); let moved = false; for (let i = 0; i < data.length && !moved; i++) moved = data[i] !== was[i];
     const lit = coming(), over = run?.t0 ? (T - run.t0)/run.dur : 0, go = over ? [run.from*(run.win ? 1 - 2*(over < .5 ? 2*over*over : 1 - 2*(1 - over)*(1 - over)) : 1 - 2*over), run.amp*Math.sin(Math.PI*Math.min(1, over))] : [0, 0];
-    const seen = [mat, eye.x, eye.y, eye.f, eye.h, hush, shade, cv.width, cv.height, lit, seat, go].join(), full = seen !== look, rect = changed(full, moved); look = seen; if (full && back) paintBack(last);
+    const net = art.grid?.(), seen = [net, mat, eye.x, eye.y, eye.f, eye.h, hush, shade, cv.width, cv.height, lit, seat, go].join(), full = seen !== look, rect = changed(full, moved); look = seen; if (full && back) paintBack(last);
     if (!rect && (busy || !soft)) { if (moved) was.set(data); return; }
     const box = rect ? sample > 1 ? join(soft, rect) : rect : soft; if (rect) { soft = join(soft, rect); sample = 0; } const [jx, jy] = JIT[sample];
     if (rect) {                                          // what stands on the table, and the light it gives
       const k = key.join() + shade; if (moved || k !== keyWas) {
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, art.n, art.rows, gl.RGBA, gl.FLOAT, data);
-        gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, lmBuf); gl.viewport(0, 0, LM, LM); gl.useProgram(lamp.p); gl.uniform3fv(lamp.u.uKey, key); gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, lmBuf); gl.viewport(0, 0, LM, LM); gl.useProgram(lamp.p); gl.uniform3fv(lamp.u.uKey, key); if (net) gl.uniform3fv(lamp.u.uGrid, net); gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, lmTex); keyWas = k;
       }
       was.set(data); if (art.boxes) sort();
@@ -513,7 +514,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
     wv.fill(0); waves.forEach((w, i) => { const q = Math.max(0, (T - w.t0)/w.dur); wv.set([w.x, w.y, w.size*(1 - Math.pow(1 - q, 2.2)), T < w.t0 ? 0 : w.amp*Math.pow(1 - q, 1.6)*Math.min(1, q*9)], i*4); wc.set(colors[w.c] || [1, 1, 1], i*3); });
     const st = name === 'lobby' ? shown : live, near = st?.near ?? 0, seatC = [...colors[near], ...colors[1 - near]], mix = c => c.map((v, i) => v*.6 + [.92, .96, 1][i]*.4), glowC = name === 'play' && live?.mine && !hand.shakes(last) ? mix(colors[live.turn] || [1, 1, 1]) : [.70, .76, .88], touch = hand.glow(last); if (touch[3] < .004) touch[3] = 0;
     for (const { p, u: U } of picture()) {
-      gl.useProgram(p); gl.uniformMatrix3fv(U.uCam, false, mat); gl.uniform1f(U.uHush, hush); gl.uniform3fv(U.uKey, key); gl.uniform2f(U.uRes, cv.width, cv.height); gl.uniform2f(U.uJit, jx, jy); gl.uniform1f(U.uTop, top);
+      gl.useProgram(p); if (net) gl.uniform3fv(U.uGrid, net); gl.uniformMatrix3fv(U.uCam, false, mat); gl.uniform1f(U.uHush, hush); gl.uniform3fv(U.uKey, key); gl.uniform2f(U.uRes, cv.width, cv.height); gl.uniform2f(U.uJit, jx, jy); gl.uniform1f(U.uTop, top);
       gl.uniform2f(U.uC, cam.x*s, cam.y*s); gl.uniform1f(U.uF, cam.S*cam.H*s); gl.uniform1f(U.uH, cam.H); gl.uniform4fv(U['uWave[0]'], wv); gl.uniform3fv(U['uWaveC[0]'], wc);
       gl.uniform1f(U.uCut, cutting); gl.uniform3fv(U.uOn, lit); gl.uniform4fv(U.uTouch, touch); gl.uniform3fv(U.uTouchC, glowC); gl.uniform4f(U.uSeat, 0, name !== 'lobby' && flip() ? -1 : 1, seat[0], seat[1]); gl.uniform3fv(U['uSeatC[0]'], seatC); gl.uniform2fv(U.uRun, go); gl.uniform3fv(U.uRunC, run ? mix(colors[run.c] || [1, 1, 1]) : [1, 1, 1]);
     }
