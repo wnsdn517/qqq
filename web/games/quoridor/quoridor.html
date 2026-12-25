@@ -20,6 +20,7 @@
 #board, #board * { -webkit-tap-highlight-color: transparent; outline: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 #board { transition: transform .45s cubic-bezier(.2,.8,.2,1); touch-action: none; }
 #board.rotated { transform: rotate(180deg); }
+body.scene #board { transition: opacity .28s ease; }   /* turned by the scene, frame by frame (QScene.onturn) */
 .board-wrap.over #board { filter: saturate(.55); transition: filter .5s; }
 .seat-bar.you { --c: var(--p1); } .seat-bar.opp { --c: var(--p2); }
 @property --ia { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
@@ -3613,7 +3614,7 @@ body.recording #status { order: 2; }
   function startAiGame(){
     mode = 'ai'; keepLast();
     mySeat = aiFirst ? 1 : 0;
-    applyRotation(true);
+    userFlipped = false; applyRotation(true);
     resetBoard();
     if(!eloKnown()) rated = false;
     syncControls(); landed();
@@ -4051,6 +4052,7 @@ body.recording #status { order: 2; }
     QScene.demo(DEMO.concat(-1).map((_, i) => { const s = stateAfter(DEMO, i, 0).state; return {pawns: s.pawns.map(p => ({...p})), h: s.hWall.map(a => a.slice()), v: s.vWall.map(a => a.slice()), flip: true, colors: [0, 1], lead: 0.5 + i/DEMO.length*0.35, winner: winner(s)}; }), 22);
     QScene.foe(0.5);
     QScene.onpawn = (seat, x, y, z) => { const g = pawnLayer?.children[seat]; if(g) g.style.transform = `translate(${QScene.lift(x, z)}px, ${QScene.lift(y, z)}px)`; };
+    QScene.onturn = roll => { svg.style.transform = roll === null ? '' : `rotate(${-roll}rad)`; };
     // a finished game: a tap on the tilted board lays it flat to study, another tilts it back
     wrap.addEventListener('click', e => { if(!QScene.on || !gameOver || view || e.target.closest('button') || performance.now() < endAt) return;   // not the very click that won the game
       endFlat = !endFlat; endAt = 1; sceneView(); });
@@ -4084,7 +4086,7 @@ body.recording #status { order: 2; }
         return out;
       },
       enter(c, lobby){
-        mode = 'online'; mySeat = c; applyRotation();
+        mode = 'online'; mySeat = c; userFlipped = false; applyRotation();
         if(lobby) return toSetup();
         resetBoard(true);
         Setup.leave(() => { syncControls(); refreshLegalWalls(); refreshAll(); });

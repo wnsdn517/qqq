@@ -10,7 +10,7 @@
 //   StageScene.enable(bool)                      the 입체 효과 setting (shared with Quoridor)
 //   StageScene.use(art)                          the same game drawn another way; .leans: play is seen at a slant, so the SVG lies over another picture
 //   StageScene.ring({x, y, c, size, amp, dur})   a ring of light running out over the board
-//   StageScene.side                              0 seen from straight above .. 1 seen from the side. During play the camera never moves: a board that heaves at every move is tiring
+//   StageScene.side                              0 seen from straight above .. 1 seen from the side. During play the table gives way under a finger (UI.hand) and swings when it is turned round, but never moves by itself at a move: a board that heaves at every move is tiring
 //   StageScene.hush(0..1, ms)                    the lamp goes down (somebody is thinking), within about ms; .slow(rate, ms): time runs slower for a while
 //   StageScene.weight(0..1)                      how much the move about to be shown takes: the light of its landing runs further
 //   StageScene.lead(0..1)                        how the game stands for the near player: the players' lights on the floor at their ends of the table follow it
@@ -221,7 +221,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
   let raf = 0, soft = null, sample = 0, look = '', shade = 0, keyWas = '', was = null, ringWas = [], tiles = null, tilesTex = null, waiting = 0, last = 0, scale = 1, slow = 0, seenFrames = 0, skip = false, drawing = false, sharp = false, quick = 0, backs = 0, stuck = 0;      // sharp: nothing moves, so even a slow device draws every pixel
 
   const now = () => performance.now();
-  const ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3)/2, dive = t => ease(Math.pow(t, .74)), glide = t => 1 - Math.pow(1 - t, 5);      // dive: down to the table, quick off the mark; glide: along with the lobby's card (ui.js)
+  const ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3)/2, dive = t => ease(Math.pow(t, .74)), glide = t => 1 - Math.pow(1 - t, 5), settle = t => ease(Math.min(1, t*1.35)) + (t > .5 ? .035*Math.sin((t - .5)*4*Math.PI)*(1 - t)*2 : 0);      // dive: down to the table, quick off the mark; glide: along with the lobby's card (ui.js)
   const rgb = css => UI.rgb(css).map(v => Math.pow(v, 2.2)), TABLE = { cTile: 'tile', cGroove: 'groove', cWall: 'wall', cFloor: 'floor', cSky: 'sky' };      // the stone and the room: --sc-tile … of quoridor.css
 
   // handed to the driver, which works on it beside the page; asking how it went would wait for it
@@ -343,7 +343,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
   function show(g, calm) { shown = g; art.apply(g, calm || still.matches, T); if (name === 'lobby') seats(); wake(); }
   function sync(g) {
     const turn = live && !!live.flip !== !!g.flip, was = live; live = g;
-    if (on && name !== 'lobby') { show(g); pass(was, g); if (turn) { camWay = ease; camDur = still.matches ? 1 : 450; place(false); } }
+    if (on && name !== 'lobby') { show(g); pass(was, g); if (turn) { camWay = settle; camDur = still.matches ? 1 : 820; hand.kick(.10, .05); place(false); } }
   }
   let heft = 0;      // how much the last move took: its rings run further
   const ring = w => {
@@ -448,7 +448,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
   function changed(full, moved) {
     const all = [0, 0, cv.width, cv.height], rings = waves.filter(w => T >= w.t0).map(w => { const z = w.size*(1 - Math.pow(1 - Math.max(0, (T - w.t0)/w.dur), 2.2)); return [w.x, w.y, z + 3.6*(15 + z*.06)]; }), old = ringWas; ringWas = rings;
     const g = hand.glow(last), sig = g.map(v => v.toFixed(2)).join(), lights = sig === handWas.sig ? [] : [handWas.q, g].filter(q => q && q[3] > .004).map(q => [q[0], q[1], q[2]*2.2]); handWas = { sig, q: g };
-    if (full) return all; if (!moved && !rings.length && !old.length && !lights.length) return null; if (!art.reach || !art.play && (cam.tilt > .001 || cam.turn)) return all;
+    if (full) return all; if (!moved && !rings.length && !old.length && !lights.length) return null; if (!art.reach || !art.play && (cam.tilt > .001 || cam.turn || hand.px || hand.py)) return all;
     let r = null; const add = (x, y, q, top = 0) => { r = join(r, span(x, y, q, -SLAB, top)); };
     if (moved) art.reach(was, data, add);
     for (const [x, y, q] of [...rings, ...old, ...lights]) { const a = Math.max(-HALF, x - q), b = Math.min(HALF, x + q), c = Math.max(-HALF, y - q), d = Math.min(HALF, y + q); if (a < b && c < d) r = join(r, span((a + b)/2, (c + d)/2, (b - a)/2, -SLAB, 0, (d - c)/2)); }
@@ -472,7 +472,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
   function draw(s, busy) {
     const calm = still.matches, sway = calm ? 0 : name === 'lobby' ? Math.sin((last - lobbySince)/9000)*.22 : name === 'end' ? hand.drift : 0;
     const up = art.lobby?.turn ? 1 : 0, swing = sway*(name === 'lobby' ? Math.min(1, Math.max(0, (last - camT - camDur*.4)/3000 || 1)) : 1), roll = cam.roll + (up ? 0 : swing + hand.yaw);
-    const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + hand.sx*.13*face, lt = cam.tilt + hand.lean - hand.sy*.07*(up || face), ly = up ? cam.turn + swing*(name === 'end' ? .4 : .7) + hand.yaw - hand.sx*.10 : 0;   // full in the lobby, gone by the time the camera is overhead
+    const face = Math.max(0, 1 - Math.abs(cam.tilt - .93)*3), lr = roll + hand.sx*.13*face, lt = cam.tilt + hand.lean - hand.sy*.07*(up || face) + hand.py, ly = up ? cam.turn + swing*(name === 'end' ? .4 : .7) + hand.yaw - hand.sx*.10 + hand.px : hand.px;   // full in the lobby, gone by the time the camera is overhead
     att = { roll: lr, tilt: lt, turn: ly }; drawn++;
     // the lamp hangs at the upper left of the screen, whichever way the board is turned
     const kx = -.42, ky = -.52, kc = Math.cos(lr), ks = Math.sin(lr), kl = Math.hypot(kx, ky, 1), key = [(kx*kc - ky*ks)/kl, (kx*ks + ky*kc)/kl, 1/kl];
