@@ -325,6 +325,7 @@ void main(){
     return true;
   }
   function stop() {
+    tell(false);
     on = false; waiting = 0; document.body.classList.remove('scene-wait'); cancelAnimationFrame(raf); raf = 0; cv?.remove(); cv = gl = null; eye.m = null; document.body.classList.remove('scene', 'scene-fly', 'scene-held');
   }
   function enable(v) {
@@ -405,7 +406,7 @@ void main(){
   const RED = [.80, .10, .16], GREEN = [.06, .62, .20];
   // see-through walls: [{r, c, o, kind: 'stone' | 'bad' | 'good' | 0 | 1 (a player's colour), a: opacity}]
   function show(list) { const sig = JSON.stringify(list); if (sig === ghosts.sig) return; if (list.some(q => q.kind === 'bad') && !ghosts.some(q => q.kind === 'bad')) badAt = now(); ghosts = list.slice(0, 3); ghosts.sig = sig; if (on && name === 'play') wake(); }
-  function sync(g) { live = g; if (on && name !== 'lobby') { const f = camTo && Math.abs(Math.cos(camTo.roll) - (g.flip ? -1 : 1)) > 1; apply(g); if (f) { camWay = ease; camDur = still.matches ? 1 : 450; place(false); } } }
+  function sync(g) { live = g; if (on && name !== 'lobby') { const f = camTo && Math.abs(Math.cos(camTo.roll) - (g.flip ? -1 : 1)) > 1; apply(g); if (f) { camWay = ease; camDur = still.matches ? 1 : 450; place(false); tell(name === 'play'); } } }
 
   // ---------- drawing ----------
   // one loop only: a wake-up during a frame (inside step) is picked up by that frame's own end
@@ -420,13 +421,16 @@ void main(){
     for (const [key, m] of rims) { const w = key === id ? wall : null, to = key !== id || w && w.fall && !w.landed ? 0 : 1 + (w?.glint ? 1.3*Math.pow(Math.max(0, 1 - (T - w.glint)/900), 2) : 0), d = to - m.a; if (Math.abs(d) > .004) { m.a += d*(still.matches ? 1 : 1 - Math.exp(-dt/(d > 0 ? 60 : 260))); busy = true; } else m.a = to; if (key !== id && m.a < .01) rims.delete(key); }
     return busy;
   }
+  // the page's own layer (letters, dots, taps) turns with the table: its angle on every frame of a turn, then null
+  let turning = false;
+  function tell(on) { if (!on && !turning) return; turning = on; window.QScene.onturn?.(on ? cam.roll : null); }
   function step(t0, dt) {
     let busy = hand.step(t0, dt, scale === 1 && t0 - camT > camDur*.6); const want = t0 < slowTill ? rate : 1; pace += (want - pace)*(1 - Math.exp(-dt/(want < pace ? 40 : 260))); if (Math.abs(1 - pace) < .004) pace = 1; else busy = true; const t = T += dt*pace;
     if (Math.abs(hushTo - hush) > .004) { hush += (hushTo - hush)*(1 - Math.exp(-dt/(hushTo > hush ? hushMs : 160))); busy = true; } else hush = hushTo;
     if (t0 - woke < WAKE) busy = true;
     const k = Math.min(1, (t0 - camT)/camDur);
-    if (k < 1 && camFrom) { const e = camWay(Math.max(0, k)); for (const f in camTo) cam[f] = camFrom[f] + (camTo[f] - camFrom[f])*e; busy = true; }
-    else if (camTo) { Object.assign(cam, camTo); if (name !== 'lobby') document.body.classList.toggle('scene-fly', name === 'end'); }
+    if (k < 1 && camFrom) { const e = camWay(Math.max(0, k)); for (const f in camTo) cam[f] = camFrom[f] + (camTo[f] - camFrom[f])*e; busy = true; tell(name === 'play'); }
+    else if (camTo) { Object.assign(cam, camTo); tell(false); if (name !== 'lobby') document.body.classList.toggle('scene-fly', name === 'end'); }
     if (k > .72 && name === 'play') document.body.classList.remove('scene-fly');
     for (const [key, w] of walls) {
       const own = name === 'play' ? game?.own?.[key] : undefined, tone = own === undefined ? 0 : 1; if (own !== undefined) w.own = own;
