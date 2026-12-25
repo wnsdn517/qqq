@@ -15,7 +15,7 @@
        (minus: seat 1 wins), so only a move that changes the result is a mistake; above: another art of the same game, seen from straight above (위에서 보기 in the settings).
        took(position, seat) -> {is, html}: the pieces this side has taken, beside its name (each child with data-k, its kind); the last one taken in the game is ringed
        takes(position, move, next) -> [{at: [x, y], w, k, html, turned}]: the pieces this move takes, which fly there. Stage.spoils makes both for boards of men
-       note(move, position, next) -> {pic, t, cap, tag}: how the move reads in the list, with small pictures
+       note(move, position, next) -> {pic, t, cap, way, tag}: how the move reads in the list, with small pictures
        tally(position, seat) -> {n, title}: the number beside a name; state, tell: a line under it, tell in full ink for what this side must not miss
        Stage.field(name, options, get, set) adds a choice to the lobby */
 (() => {

@@ -22,7 +22,7 @@
 body.shogi { --sg-wood: light-dark(#ecc987, #d2a458); --sg-line: #2c1c0c; --sg-rim: #8a6230; }
 .sg-bg, .sg-mini { fill: var(--sg-wood); } .st-pic .sg-mini { opacity: .85; } .sg-ln { fill: none; stroke: var(--sg-line); stroke-width: 1.4; } .st-pic .sg-ln { stroke-width: 3; opacity: .35; } .sg-star { fill: var(--sg-line); }
 .sg-shade { fill: #2a1804; opacity: .3; } .sg-top { fill: #f9e6bd; stroke: var(--sg-rim); stroke-width: 1.2; stroke-linejoin: round; } .c1 > .sg-top { fill: #ecd0a0; }
-.sg-ink { fill: #1c1510; } .sg-ink.up { fill: #b8231a; } .sg-ink.brush { stroke: #1c1510; stroke-width: 2.4; } .sg-ink.brush.up { stroke: #b8231a; }
+.sg-ink { fill: #1c1510; } .sg-ink.up { fill: #b8231a; } .sg-ink.brush { stroke: #1c1510; stroke-width: 1.8; } .sg-ink.brush.up { stroke: #b8231a; }
 .sg-last { fill: rgb(214 92 20 / .28); } .sg-sel { fill: rgb(40 60 200 / .35); } .sg-cap { fill: none; stroke: #d9352b; stroke-width: 4; } .sg-tgt { fill: #2336b8; opacity: .85; }
 /* the pieces in the hand: beside the name, large enough to be taken up and carried to the board */
 .shogi .count { display: none; }
@@ -48,7 +48,7 @@ body.shogi.setup h1 { text-shadow: 0 0 22px var(--bg), 0 0 5px var(--bg); }
 document.querySelector('.rail').insertAdjacentHTML('beforeend', `<details class="panel help" id="help"><summary>도움말</summary>
   <template id="helpExtra">
     <p>둘 수 있는 수가 하나도 없으면 져요. 같은 모양이 네 번 나오면 비기고, 그동안 한쪽이 장군만 계속 불렀다면 그쪽이 져요. 400수가 되면 비겨요.</p>
-    <p><small>말과 장군 글씨: Yuji Boku (Kinuta Font Factory), Hahmlet (Hypertype), East Sea Dokdo, Dokdo (YoonDesign) · <a href="https://openfontlicense.org" target="_blank" rel="noopener">SIL OFL 1.1</a></small></p>
+    <p><small>말과 장군 글씨: Yuji Boku (Kinuta Font Factory), Song Myung (JIKJI), East Sea Dokdo, Dokdo (YoonDesign) · <a href="https://openfontlicense.org" target="_blank" rel="noopener">SIL OFL 1.1</a></small></p>
   </template></details>`);</script>
 <script type="text/plain" id="sg-engine">
 /* BEGIN ENGINE */
@@ -118,7 +118,7 @@ const GLYPH = { hanja: '玉歩香桂銀金角飛王と杏圭全 馬龍', hangul:
 const store = { get: () => { try { return localStorage.getItem('shogi-letters') === 'hangul' ? 'hangul' : 'hanja'; } catch { return 'hanja'; } }, set(v) { try { localStorage.setItem('shogi-letters', v); } catch { } } };
 let letters = store.get(); const setLetters = v => { letters = v; ShogiScene.set = v === 'hangul' ? 1 : 0; }; setLetters(letters);
 const pent = (x, y, l, turned) => { const k = turned ? -1 : 1, p = [[-.86, 1], [-.72, -.5], [0, -1], [.72, -.5], [.86, 1]]; return 'M' + p.map(([a, b]) => `${(x + a*l*k).toFixed(1)} ${(y + b*l*k).toFixed(1)}`).join('L') + 'Z'; }, letter = v => v === 24 ? 0 : v & 15;
-function pieceSvg(v, x, y, l, turned) { const t = letter(v), d = window.SHOGI_GLYPHS?.[letters]?.[t]; return `<g class="c${v >> 4}"><path class="sg-shade" d="${pent(x + l*.07, y + l*.13, l, turned)}"/><path class="sg-top" d="${pent(x, y, l, turned)}"/>${d ? `<path class="sg-ink${letters === 'hanja' ? ' brush' : ''}${t > 8 ? ' up' : ''}" d="${d}" transform="translate(${x} ${y})${turned ? ' rotate(180)' : ''} translate(0 ${(l*.12).toFixed(1)}) scale(${(l*.0128).toFixed(4)})"/>` : `<text class="sg-ink" text-anchor="middle" dominant-baseline="central" transform="translate(${x} ${y})${turned ? ' rotate(180)' : ''}" font-size="${l}">${GLYPH[letters][t]}</text>`}</g>`; }
+function pieceSvg(v, x, y, l, turned) { const t = letter(v), d = window.SHOGI_GLYPHS?.[letters]?.[t]; return `<g class="c${v >> 4}"><path class="sg-shade" d="${pent(x + l*.07, y + l*.13, l, turned)}"/><path class="sg-top" d="${pent(x, y, l, turned)}"/>${d ? `<path class="sg-ink${letters === 'hanja' ? ' brush' : ''}${t > 8 ? ' up' : ''}" d="${d}" transform="translate(${x} ${y})${turned ? ' rotate(180)' : ''} translate(0 ${(l*.12).toFixed(1)}) scale(${(l*.0110).toFixed(4)})"/>` : `<text class="sg-ink" text-anchor="middle" dominant-baseline="central" transform="translate(${x} ${y})${turned ? ' rotate(180)' : ''}" font-size="${l}">${GLYPH[letters][t]}</text>`}</g>`; }
 const small = v => `<svg viewBox="-17 -18.500 34 37" aria-hidden="true">${pieceSvg(v, 0, 0, 16.5, false)}</svg>`, sq = s => `${9 - s % 9}${(s/9 | 0) + 1}`;
 const LINES = (() => { let d = ''; for (let i = 0; i < 10; i++) d += `M${262 - 4.5*PX} ${262 + (i - 4.5)*PY}h${9*PX}M${262 + (i - 4.5)*PX} ${262 - 4.5*PY}v${9*PY}`; return d; })();
 const waysOf = s => s.check < 0 ? [] : s.W ||= S.givers(s.b, s.turn).map(g => { const l = [at(g)]; if ((s.b[g] & 15) === 3) l.push(at(g + (s.turn ? -9 : 9))); return [...l, at(s.check)]; });      // a 계 jumps: one step ahead, then across
@@ -148,7 +148,7 @@ Stage.mount({
   tally(s, seat) { const n = points(s, seat), told = s.over === null && s.check >= 0 && s.turn === seat ? '장군이에요' : ''; return { n, title: `가진 말 ${n}점`, state: told, tell: told }; },
   took(s, seat) { const l = [7, 6, 5, 4, 3, 2, 1].filter(k => s.h[seat][k]); return { is: letters + seat + l.map(k => FULL[k] + ' ' + s.h[seat][k]).join(', '), html: l.map(k => `<span data-k="h${k}" title="${FULL[k]}">${small(k + 16*seat)}${s.h[seat][k] > 1 ? `<b>${s.h[seat][k]}</b>` : ''}</span>`).join('') }; },
   takes(s, m) { const { t } = S.open(m), v = s.b[t]; if (!v) return []; return [{ at: at(t), w: LEN[v & 7]*2, k: 'h' + (v & 7), turned: v > 16, html: small((v & 7) + 16*(v >> 4)) }]; },
-  note(m, s, q) { const { f, t, up } = S.open(m), c = s.b[t]; return { pic: small(f > 81 ? f - 81 + 16*s.turn : s.b[f]), t: (f > 81 ? '↓ ' : sq(f) + ' → ') + sq(t) + (up ? '+' : ''), cap: c ? small(c) : '', tag: q && q.over === null && q.check >= 0 ? '장군!' : '' }; },
+  note(m, s, q) { const { f, t, up } = S.open(m), c = s.b[t]; return { pic: small(f > 81 ? f - 81 + 16*s.turn : s.b[f]), t: (f > 81 ? '' : sq(f) + ' → ') + sq(t), way: f > 81 ? '놓기' : up ? '승격' : '', cap: c ? small(c) : '', tag: q && q.over === null && q.check >= 0 ? '장군!' : '' }; },
   why: s => ({ mate: '외통', stuck: '둘 수 있는 수가 없었어요', repeat: '같은 모양이 네 번 나왔어요', chase: '장군만 계속 불렀어요', limit: '400수 경과' })[s.reason], score: () => '',
 
   async ask(s, level) {
