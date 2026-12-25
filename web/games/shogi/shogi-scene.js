@@ -80,7 +80,7 @@ vec3 shade(vec3 ro, vec3 rd, Hit h){
   vec3 q = h.a.xyz, n0 = h.n; vec4 c = D(i, 2); float r = c.x, cs = h.b.y > .5 ? -1. : 1., id = h.a.w*17.3, k = 0., dark = 0., edge = 0., both2 = floor(h.b.x/32. + .001), type = h.b.x - both2*32.; bool top = n0.z > .985, back = n0.z < -.985; vec3 d0 = own(rd, cs, c.w), key = own(uKey, cs, c.w);
   if (back) type = both2; bool face = (top || back) && type < 31.;
   if (face) {                                                // the character, cut into the wood and filled
-    float mir = back ? -1. : 1., span = r*1.36*${(CELL/INK).toFixed(4)}, lod = max(0., log2(${CELL}.*px/span)); vec2 uv = vec2(q.x*mir, q.y - r*.10)/span + .5, cell = vec2(mod(type, 8.), floor(type/8.) + D(39, ${CR}).x*2.); float e = max(max(px*.7, .35), .5)/span;
+    float mir = back ? -1. : 1., span = r*1.08*${(CELL/INK).toFixed(4)}, lod = max(0., log2(${CELL}.*px/span)); vec2 uv = vec2(q.x*mir, q.y - r*.10)/span + .5, cell = vec2(mod(type, 8.), floor(type/8.) + D(39, ${CR}).x*2.); float e = max(max(px*.7, .35), .5)/span;
     float deep = DEEP*r/24.; vec2 see = vec2(d0.x*mir, d0.y)/min(d0.z*mir, -.15); uv += see*-deep*ink(uv, cell, lod + 1.)/span;
     k = ink(uv, cell, lod); vec2 g = vec2(ink(uv + vec2(e, 0), cell, lod) - ink(uv - vec2(e, 0), cell, lod), ink(uv + vec2(0, e), cell, lod) - ink(uv - vec2(0, e), cell, lod));
     vec2 to = vec2(key.x*mir, key.y)/max(abs(key.z), .3)*deep*2.4/span; for (int j = 1; j <= 4; j++) dark += (1. - ink(uv + to*float(j)*.25, cell, lod))*.25; dark *= k;
@@ -99,7 +99,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
 `;
   function atlas() {
     const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = CELL*8; c.height = CELL*6; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = g.strokeStyle = '#fff'; g.lineJoin = 'round';
-    ['hanja', 'hangul'].forEach((set, k) => { for (const [t, d] of Object.entries(window.SHOGI_GLYPHS?.[set] || {})) { g.setTransform(INK/100, 0, 0, INK/100, (t % 8 + .5)*CELL, (k*2 + Math.floor(t/8) + .5)*CELL); const p = new Path2D(d); g.fill(p); if (!k) { g.lineWidth = 2.6; g.stroke(p); } } });
+    ['hanja', 'hangul'].forEach((set, k) => { for (const [t, d] of Object.entries(window.SHOGI_GLYPHS?.[set] || {})) { g.setTransform(INK/100, 0, 0, INK/100, (t % 8 + .5)*CELL, (k*2 + Math.floor(t/8) + .5)*CELL); const p = new Path2D(d); g.fill(p); g.lineWidth = k ? 2.4 : 1.8; g.stroke(p); } });
     cry.paint(g, CELL); return c;
   }
 
