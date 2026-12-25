@@ -225,32 +225,31 @@ const ai = AIKit.host(konaneEngine);
 const eye = AIKit.host(konaneEngine);
 
 /* BEGIN SIDES */
-// online fair play (adapter.sides): replays a full move list from the start with E.moves/E.make (the page's own rules).
+const roomSize = h => h && typeof h === 'object' && SIZES.includes(h.size) ? { size: h.size } : null;
+// online fair play (adapter.sides): replays a full list from the start with the page's own rules; its first entry is the host's setting, {size}.
 // Returns the colour that made each move, or null if a move is illegal or follows the end of the game.
 // Uses only local variables: page state is not touched.
 function replaySides(list) {
-  const b = E.newBoard(); let t = 1; const out = [];
-  for (const m of list) {
-    if (!Array.isArray(m) || m.length < 1 || m.length > 2 || !m.every(Number.isInteger)) return null;
-    if (!E.moves(b, t).length) return null;   // the side to move cannot move: the game is over
-    const code = m.length === 1 ? m[0] * 100 : m[0] * 100 + m[1];
-    if (!E.moves(b, t).includes(code)) return null;
+  if (!Array.isArray(list)) return null; if (!list.length) return []; const h = roomSize(list[0]); if (!h) return null;
+  const E = ENG[h.size], b = E.newBoard(); let t = 1; const out = [0];
+  for (const code of list.slice(1)) {
+    if (!Number.isInteger(code) || !E.moves(b, t).includes(code)) return null;      // no moves left: the game is over
     out.push(t); E.make(b, code, t); t = -t;
   }
   return out;
 }
 /* END SIDES */
-const SIZES = [6, 8, 10], ENG = Object.fromEntries(SIZES.map(n => [n, ENGINE(n)])), E = ENG[8], LEVELS = { easy: { time: 300, maxDepth: 2, noise: 40 }, normal: { time: 700, maxDepth: 64 }, hard: { time: 1600, maxDepth: 64, lmr: true, exact: 30 } }, look = [null, { time: 110, maxDepth: 30, exact: 14 }, { time: 380, maxDepth: 30, lmr: true, exact: 24 }];
+const SIZES = [6, 8, 10], ENG = Object.fromEntries(SIZES.map(n => [n, ENGINE(n)])), LEVELS = { easy: { time: 300, maxDepth: 2, noise: 40 }, normal: { time: 700, maxDepth: 64 }, hard: { time: 1600, maxDepth: 64, lmr: true, exact: 30 } }, look = [null, { time: 110, maxDepth: 30, exact: 14 }, { time: 380, maxDepth: 30, lmr: true, exact: 24 }];
 
 // ---------- the page ----------
-// a position: b as in ENGINE (1: seat 0, who begins; -1: seat 1). The first turn of each side lifts a stone, after that every turn is a run of jumps. A move is from*F + to, to 0: a stone lifted. size: squares a side; online it is always 8
+// a position: b as in ENGINE (1: seat 0, who begins; -1: seat 1). The first turn of each side lifts a stone, after that every turn is a run of jumps. A move is from*F + to, to 0: a stone lifted. size: squares a side
 const sideOf = seat => seat ? -1 : 1, seatOf = v => v > 0 ? 0 : 1, code = m => Array.isArray(m) ? m[0]*100 + (m[1] || 0) : m, engOf = s => ENG[s.size],
   toK = (s, q) => { const { N, S } = engOf(s); return (Math.floor(q/S) - 1)*N + q % S - 1; }, toS = (s, k) => { const { N, S } = engOf(s); return (Math.floor(k/N) + 1)*S + k % N + 1; }, fromK = (s, c) => toK(s, Math.floor(c/engOf(s).F)), landK = (s, c) => { const to = c % engOf(s).F; return to ? toK(s, to) : -1; }, flatB = s => engOf(s).SQ.map(q => s.b[q]);
 const setting = { get size() { try { const n = +localStorage.getItem('kon-size'); return SIZES.includes(n) ? n : 8; } catch { return 8; } }, set size(v) { try { localStorage.setItem('kon-size', v); } catch { } } };
-Stage.field('판 크기', [['6', '6줄 · 짧게'], ['8', '8줄 · 기본'], ['10', '10줄 · 길게']], () => setting.size, v => { setting.size = v; });
+Stage.field('판 크기', [['6', '6줄 · 짧게'], ['8', '8줄 · 기본'], ['10', '10줄 · 길게']], () => setting.size, v => { setting.size = v; }, null, 'size');
 // what stands on the table is one scene for every size; the squares, the flat board and the hand belong to a size
 const LOOK = { tone: '(noise(id*3.7) - .5)*.10', deco: 'float pit = length(l)/PITCH; col *= 1. - .34*smoothstep(.36, .20, pit); col += col*.35*smoothstep(.05, .0, abs(pit - .37));', pace: 760 }, BOARDS = Object.fromEntries(SIZES.map(n => [n, MenScene.make({ ...LOOK, n })])), Table = MenScene.make({ ...LOOK, n: 10, sizes: true }).art; let shownSize = 8;
-const start = o => { const size = o ? o.size : window.Online?.connected ? 8 : setting.size; return { size, b: ENG[size].newBoard(), turn: 0, n: 0, over: null, last: null, reason: '' }; }, ways = s => s.gen ||= engOf(s).moves(s.b, sideOf(s.turn)), opening = s => s.n < 2;
+const start = o => { const size = o ? o.size : setting.size; return { size, b: ENG[size].newBoard(), turn: 0, n: 0, over: null, last: null, reason: '' }; }, ways = s => s.gen ||= engOf(s).moves(s.b, sideOf(s.turn)), opening = s => s.n < 2;
 function next(s, c) {
   if (s.over !== null || !ways(s).includes(c)) return null; const E = engOf(s), { S, F } = E, b = Int8Array.from(s.b), p = sideOf(s.turn), from = Math.floor(c/F), to = c % F; E.make(b, c, p); let last = null;
   if (to) { const d = Math.sign(to - from)*((to - from) % S ? 1 : S), path = [toK(s, from)], takes = []; for (let x = from; x !== to; x += 2*d) { takes.push([toK(s, x + d), path.length - 1]); path.push(toK(s, x + 2*d)); } last = { path, takes, jump: true }; }
@@ -270,9 +269,9 @@ Stage.mount({
     normal: { power: 3, sign: '<circle cx="6.500" cy="15" r="3.500"/><path d="M8 9.500c2-5 8-5 10 0M18.500 5.500v4.500H14"/>', good: '내가 뛸 자리를 줄이고 제 자리는 남겨 둬요', bad: '1초도 생각하지 않아요. 끝까지 세어 보세요' },
     hard: { power: 4, sign: '<circle cx="5.500" cy="15.500" r="3"/><path d="M6.500 10c1.500-4 5.500-4 6.500 0 1-4 5-4 6.500 0M20 6.500V11h-4.500"/>', good: '돌이 서른 개 남으면 끝까지 읽어요', bad: '판이 꽉 찬 처음에는 멀리 보지 못해요' },
   },
-  start, next, from: r => ({ size: SIZES.includes(r.size) ? r.size : 8 }), keep: s => ({ size: s.size }), any(s, chance = Math.random()) { const l = ways(s); return l[Math.floor(chance*l.length)]; }, key: s => s.turn + '/' + flatB(s).join(''), text(c, s) { const { name } = BOARDS[s.size], to = landK(s, c), from = name(fromK(s, c)); return to < 0 ? '−' + from : from + '-' + name(to); },
+  start, next, from: r => ({ size: SIZES.includes(r.size) ? r.size : 8 }), keep: s => ({ size: s.size }), room: { head: s => ({ size: s.size }), read: roomSize }, any(s, chance = Math.random()) { const l = ways(s); return l[Math.floor(chance*l.length)]; }, key: s => s.turn + '/' + flatB(s).join(''), text(c, s) { const { name } = BOARDS[s.size], to = landK(s, c), from = name(fromK(s, c)); return to < 0 ? '−' + from : from + '-' + name(to); },
   tally(s, seat) { const n = opening(s) ? 0 : free(s, seat); return { n, text: opening(s) ? '' : n + '개', title: `뛸 수 있는 돌 ${n}개` }; },
-  why: () => '뛸 수 있는 돌이 없어요', score: () => '', codes: r => (r.moves || []).map(code), wire: E.toArr, unwire: code,
+  why: () => '뛸 수 있는 돌이 없어요', score: () => '', codes: r => (r.moves || []).map(code),
 
   ask: (s, level) => ai.ask('choose', { size: s.size, board: Array.from(s.b), p: sideOf(s.turn) }, LEVELS[level]).then(r => r && r.move ? code(r.move) : null),
   ponder(s, level) { if (level === 'hard') ai.ponder('choose', { size: s.size, board: Array.from(s.b), p: sideOf(s.turn) }, LEVELS.hard, 60000); }, stop() { ai.cancel(); ai.stopPonder(); },

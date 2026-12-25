@@ -414,7 +414,7 @@
         pend = setTimeout(() => {
           if (!document.body.classList.contains('setup') || start.hidden || !start.offsetParent) return;
           const opts = [...rail.querySelectorAll('.panel.controls button, .panel.controls input, .panel.controls select')]
-            .filter(el => el !== start && el.offsetParent);
+            .filter(el => el !== start && el.id !== 'linkBtn' && el.offsetParent);
           if (!opts.length) start.click();
         }, 60);
       };
