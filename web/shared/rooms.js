@@ -1,6 +1,6 @@
 // A place of its own for the games on the shared table (stage-scene.js, art.sky): the board stands over a deep room that drifts by itself, far below.
 // The floor stays near the table, where taken pieces lie, and thins out into the drop. A landing sends a soft light through the depth in its colour, and when a game is nearly
-// decided the depth beats slowly in the colour of the side in danger. The table and the camera never move for it. Shobu, Santorini, YINSH, mancala and abalone bring their own place.
+// decided the depth beats slowly in the colour of the side in danger. The table and the camera never move for it. Shobu, Santorini, YINSH, mancala, abalone, checkers and tablut bring their own place.
 // Loaded after stage-scene.js; the game is known by its address.
 (() => {
   'use strict';
@@ -13,7 +13,6 @@
     blocks: { kind: 7, night: [[.002, .003, .008], [.050, .060, .105]], day: [[.50, .55, .64], [.95, .96, .99]], wind: .6 },
     boxes: { kind: 4, night: [[.002, .003, .008], [.040, .055, .110]], day: [[.50, .55, .62], [.95, .96, .98]], wind: .5, spark: [1., .74, .40] },
     breakthrough: { kind: 6, night: [[.002, .003, .007], [.070, .090, .150]], day: [[.42, .48, .57], [.93, .95, .98]], wind: 1.5 },
-    checkers: { kind: 3, night: [[.006, .004, .002], [.120, .075, .035]], day: [[.60, .53, .45], [.99, .95, .89]], wind: 1, spark: [1., .62, .24] },
     chess: { kind: 6, night: [[.002, .002, .006], [.075, .080, .130]], day: [[.44, .47, .54], [.94, .95, .98]], wind: 1.1 },
     connect6: { kind: 3, night: [[.001, .005, .004], [.030, .100, .070]], day: [[.42, .54, .48], [.92, .98, .93]], wind: .6, spark: [.72, 1., .45] },
     go: { kind: 0, night: [[.002, .005, .005], [.090, .140, .130]], day: [[.46, .56, .54], [.95, .98, .97]], wind: .6 },
@@ -24,7 +23,6 @@
     loa: { kind: 4, night: [[.001, .004, .007], [.025, .080, .110]], day: [[.44, .54, .60], [.93, .97, .99]], wind: .6, spark: [.55, .90, 1.] },
     pente: { kind: 2, night: [[.005, .003, .006], [.110, .070, .100]], day: [[.60, .51, .56], [1., .95, .97]], wind: .9, spark: [1., .72, .82] },
     shogi: { kind: 3, night: [[.005, .003, .005], [.105, .065, .085]], day: [[.58, .51, .53], [.99, .95, .95]], wind: .7, spark: [1., .76, .50] },
-    tablut: { kind: 2, night: [[.002, .004, .008], [.055, .090, .125]], day: [[.48, .57, .64], [.94, .97, 1.]], wind: 1.7, spark: [.86, .93, 1.] },
   };
   const frag = p => `
 const int KIND = ${p.kind}; const float WIND = ${(p.wind || 1).toFixed(3)};

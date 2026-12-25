@@ -9,5 +9,7 @@
   let seen = {}; try { seen = JSON.parse(get('qqq-hero') || '{}'); } catch { } if (seen[at]) root.style.setProperty('--hero', seen[at] + 'px'); else if (innerWidth < 900) root.classList.add('first');
   window.Boot = { hero(px) { if (seen[at] === px) return; delete seen[at]; seen[at] = px; const ks = Object.keys(seen); for (const k of ks.slice(0, Math.max(0, ks.length - 60))) delete seen[k]; try { localStorage.setItem('qqq-hero', JSON.stringify(seen)); } catch { } } };
   addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });
+  // the files lie on this device (sw.js): the page shows once it is put together, not piece by piece
+  if (navigator.serviceWorker?.controller) { const l = document.createElement('link'); l.rel = 'expect'; l.setAttribute('href', '#put-together'); l.setAttribute('blocking', 'render'); document.head.append(l); }
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => { }));
 })();

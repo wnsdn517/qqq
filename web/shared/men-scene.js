@@ -12,6 +12,8 @@
 //     press    true: a piece is taken between two others, which close in on it (tablut)
 //     chain    true: a light runs from the piece that has moved through all that is joined with it (loa)
 //     name     square -> its name
+//     world    a game with a place and materials of its own, seen at a slant that never changes: {ground, skin: glsl statements for `col` of the table and of a piece, bits: glsl colour of what flies up,
+//              sky: {frag, mood(state, struck: ms since the last blow)}, land: the sound of a piece set down, slam: jumps go up high and come down hard, puff(kind) -> how the bits fly}
 //   M.art      for Stage.mount: art. The state:
 //     {b: [n*n] -1 empty | colour + 2*kind, last: null | {path: [squares], takes: [[square, which hop]], clone: the first square keeps its piece,
 //      jump: over other pieces, also: [from, to] of a second piece, fill: [squares that fill up after it]}, sel: square | -1, held: the square a selected piece has got to in a move half made, gone: [taken on the way],
@@ -22,7 +24,7 @@
   'use strict';
   const MAX = 64, COLS = 81, CELL = 192, HALF = 262, LET = 'abcdefghi';
   function make(o) {
-    const n = o.n, N = n*n, PITCH = +(496/n).toFixed(3), TH = +(PITCH*.46).toFixed(3), kinds = o.kinds || [{ r: 1, h: 1 }], glyphs = o.glyphs || [], G = Math.max(1, glyphs.length), SIZE = o.size || .62;
+    const W = o.world || null, n = o.n, N = n*n, PITCH = +(496/n).toFixed(3), TH = +(PITCH*.46).toFixed(3), kinds = o.kinds || [{ r: 1, h: 1 }], glyphs = o.glyphs || [], G = Math.max(1, glyphs.length), SIZE = o.size || .62;
     const R0 = PITCH*.385, H0 = PITCH*.085, radius = k => R0*(kinds[k]?.r ?? 1), high = k => H0*(kinds[k]?.h ?? 1);
     const both = `
 const float PITCH = ${PITCH.toFixed(3)}, TH = ${TH.toFixed(3)}, NC = ${n}.;
@@ -75,6 +77,7 @@ void pieces(vec3 ro, vec3 rd, inout Hit h){
 }
 vec3 top(vec3 P, vec3 rd, int m, vec3 N, float px){
   vec2 id = clamp(floor(P.xy/PITCH + NC*.5), 0., NC - 1.), l = P.xy - cellAt(id); vec4 t = D(int(id.y*NC + id.x), 3); vec3 c = uPal[t.z > .5 ? 1 : 0], col = stone(P, rd, m, N, shine(P.xy), t, c); float d = length(l);
+  ${W?.ground || ''}
   for (int k = 0; k < BEAMS; k++) { float b = beam(k, P.xy).x; if (b > .002) { vec3 w = uPal[D(64 + k, 1).z > .5 ? 1 : 0]; col = mix(mix(col, vec3(1.), min(b*.8, .85)), col*(1. + b*.6) + mix(w, vec3(.80, .90, 1.), .35)*b*.62, uDark); } }
   if (m != 11) return col;
   ${o.deco || ''}
@@ -95,6 +98,7 @@ vec3 shade(vec3 ro, vec3 rd, Hit h){
   float dif = max(dot(N, uKey), 0.); vec3 col = c*(.95 + .10*n)*(amb()*1.05 + cLamp*dif*1.25);
   col += c*(one ? .26 : .05)*h.b.y*uDark;                              // the blue ones carry a little light of their own
   col += rim*pow(max(dot(N, uKey), 0.), 3.)*mix(.16, .30, uDark);      // the cut edge catches the lamp
+  ${W?.skin || ''}
   if (H > ${(H0*1.45).toFixed(2)}) col *= 1. - smoothstep(1.2, .3, abs(q.z))*.6;      // two stones, one on the other
   col *= mix(1., mix(.42, 1., clamp(h.b.y, 0., 1.)), .85);
   col = mix(col, uPal[e.z > .5 ? 1 : 0]*1.15 + .12, e.y*max(rim, smoothstep(.86, .94, rad))*.85);
@@ -102,7 +106,12 @@ vec3 shade(vec3 ro, vec3 rd, Hit h){
   if (e.x < .99) { float t = -ro.z/rd.z; vec3 F = ro + rd*t; Hit u; u.t = 1e6; table(ro, rd, t, u); col = mix(top(F, rd, u.m, u.n, px), col, e.x*(.70 + .30*rim)); }
   return col;
 }
-vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
+vec3 air(vec3 ro, vec3 rd, float T){
+  vec3 s = vec3(0.);${!W ? '' : `
+  if (uCut < .5 && gA > .999 && (ro + rd*T).z < .6 - SLAB) gA = 0.;
+  int n = int(D(80, 0).x + .5); for (int i = 70; i < 70 + n; i++) { vec4 q = D(i, 0); float a = D(i, 1).x; vec3 d = q.xyz - ro; float t = clamp(dot(d, rd), 0., T + q.w), b = dot(d - rd*t, d - rd*t)/(q.w*q.w); if (b < 14.) s += a*(${W.bits})*(exp(-b) + .22*exp(-b*.28)); }`}
+  return s;
+}
 `;
     function atlas() {
       const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = CELL*G; c.height = CELL*2; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
@@ -112,6 +121,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
 
     // ---------- the pieces ----------
     const sg = o.turned ? -1 : 1, at = k => [((k % n) - (n - 1)/2)*PITCH*sg, (Math.floor(k/n) - (n - 1)/2)*PITCH*sg], spot = k => sg < 0 ? N - 1 - k : k;      // spot: the tile of a square as the shader counts them
+    let bits = [], struck = -1e9; const puff = (t, x, y, hard) => { if (!W?.puff || StageScene.still) return; for (let i = 0; i < (hard ? 10 : 4); i++) { const b = W.puff(hard), a = Math.random()*6.283; if (bits.length > 9) bits.shift(); bits.push({ x: x + Math.cos(a)*R0*.9, y: y + Math.sin(a)*R0*.9, z: 3, vx: Math.cos(a)*b.out, vy: Math.sin(a)*b.out, vz: b.up, fall: b.fall, drag: b.drag, r0: b.r0, r1: b.r1, a: b.a, t0: t, life: b.life }); } };
     const all = [], tile = Array.from({ length: N }, () => ({ a: 0, rim: 0, c: 0, dot: 0, ring: 0, want: 0, wrim: 0, wdot: 0, wait: 0 })); let beams = [];
     let st = null, markT = 0, winT = 0, alarm = null, fell = 0;      // alarm: the man in danger beats like a heart for a while; fell: when the light of the last one goes out
     const colour = v => v & 1, kind = v => v >> 1, same = (a, b) => a === b || !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
@@ -139,9 +149,9 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       const one = moved && prev && L && !calm && !fast && !S.still && by.has(L.path[0]) && follows(prev, g, L);
       if (one) {
         const from = L.path[0], to = L.path[L.path.length - 1], v = g.b[to], held = prev.drag && prev.drag.s === from, done = prev.held >= 0 ? Math.max(0, L.path.indexOf(prev.held)) : 0; let m = by.get(from);
-        if (L.clone) { const src = m; m = born(v, src.x, src.y); if (!m) return; m.s = 1; } const gone = new Map(L.takes || []), foe = !L.jump && gone.has(to) && by.get(to); const hops = held ? [{ x: at(to)[0], y: at(to)[1], dur: 110, lift: 0 }] : L.path.slice(done + 1).map((k, i) => { const [x, y] = at(k), [px, py] = i ? at(L.path[done + i]) : [m.x, m.y], d = Math.max(1, Math.hypot(x - px, y - py)); return foe && k === to ? { x, y, lift: 7, ...stroke(d, (m.r + foe.r)*.98) } : { x, y, dur: L.jump ? 190 + Math.min(150, d*.45) : 170 + Math.min(230, d*.55), lift: L.jump ? 30 + Math.min(16, d*.06) : 5 }; });
+        if (L.clone) { const src = m; m = born(v, src.x, src.y); if (!m) return; m.s = 1; } const gone = new Map(L.takes || []), foe = !L.jump && gone.has(to) && by.get(to); const hops = held ? [{ x: at(to)[0], y: at(to)[1], dur: 110, lift: 0 }] : L.path.slice(done + 1).map((k, i) => { const [x, y] = at(k), [px, py] = i ? at(L.path[done + i]) : [m.x, m.y], d = Math.max(1, Math.hypot(x - px, y - py)); return foe && k === to ? { x, y, lift: 7, ...stroke(d, (m.r + foe.r)*.98) } : { x, y, slam: !!(L.jump && W?.slam), dur: L.jump && W?.slam ? 330 + Math.min(150, d*.45) : L.jump ? 190 + Math.min(150, d*.45) : 170 + Math.min(230, d*.55), lift: L.jump && W?.slam ? 58 : L.jump ? 30 + Math.min(16, d*.06) : 5 }; });
         m.cell = to; m.come = null; m.go = { fx: m.x, fy: m.y, fz: m.z, t0: t, hops, i: 0 }; const T = hops.reduce((a, h) => a + h.dur, 0); end = t + T;
-        const landed = i => { let a = t; for (let j = 0; j <= i - done && j < hops.length; j++) a += j < i - done ? hops[j].dur : hops[j].hit ?? hops[j].dur*.62; return a; };
+        const landed = i => { let a = t; for (let j = 0; j <= i - done && j < hops.length; j++) a += j < i - done ? hops[j].dur : hops[j].hit ?? hops[j].dur*(hops[j].slam ? .98 : .62); return a; };
         for (const [k, i] of gone) {
           const c = by.get(k); if (!c || c === m) continue; const [x0, y0] = at(L.path[i] ?? from), [x1, y1] = at(L.path[i + 1] ?? to), d = Math.hypot(x1 - x0, y1 - y0) || 1, between = !L.jump && k !== to, near = between ? end - 30 : i < done ? t : held ? t + 40 : landed(i);
           drop(c, near, between ? groove(c.x, c.y, 0, 0) : groove(c.x, c.y, (x1 - x0)/d, (y1 - y0)/d), k === to || between);
@@ -186,7 +196,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     }
     const clear = (r, h, a) => r*Math.abs(Math.sin(a)) + h*Math.abs(Math.cos(a)) - h, ease = u => u < .5 ? 4*u*u*u : 1 - Math.pow(-2*u + 2, 3)/2;
     function step(t, dt, S) {
-      const side = S.side, low = (hi, lo) => hi + (lo - hi)*side; let busy = false; const go = (v, to, ms = 80) => { const d = to - v; if (Math.abs(d) < .004) return to; busy = true; return S.still ? to : v + d*(1 - Math.exp(-dt/ms)); };
+      const side = S.side, low = (hi, lo) => W ? hi : hi + (lo - hi)*side; let busy = false; const go = (v, to, ms = 80) => { const d = to - v; if (Math.abs(d) < .004) return to; busy = true; return S.still ? to : v + d*(1 - Math.exp(-dt/ms)); };
       for (const m of all) {
         if (m.cell < 0 && !m.out) continue;
         if (m.later && (t >= m.later.at || S.still)) { const { at: _, ...q } = m.later; m.later = null; m.k = q.k; m.wantH = q.h; m.wantR = q.r; }
@@ -194,7 +204,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
         const drag = st?.drag && m.cell >= 0 && st.drag.s === m.cell ? st.drag : null;
         if (m.out) {                                         // taken
           const o = m.out, q = t - o.t0, u = q/(o.to ? 400 : 230), v = Math.min(1, u); busy = true;
-          if (u >= 0 && !o.asked) { o.asked = true; if (S.ontake?.(m.x, m.y)) { if (o.hit) S.onland?.('hit', 0); m.out = null; m.s = m.z = m.a = 0; continue; } }      // it flies off to who took it (stage.js)
+          if (u >= 0 && !o.asked) { o.asked = true; if (S.ontake?.(m.x, m.y)) { if (o.hit) S.onland?.('hit', 0); if (o.hit && !W?.slam) { struck = performance.now(); puff(t, m.x, m.y, true); } m.out = null; m.s = m.z = m.a = 0; continue; } }      // it flies off to who took it (stage.js)
           if (u > 0 && o.to) {                               // struck: over to the groove, up on its edge, and down like a coin into a slot
             if (!o.said) { o.said = true; if (o.hit) S.onland?.('hit', 0); } const e = PITCH*.5*(1 - Math.pow(1 - Math.min(1, q/160), 3)), d = Math.max(0, (v - .32)/.68);
             m.a = 1.42*(1 - Math.pow(1 - Math.min(1, q/230), 1.7)); m.ax = Math.atan2(o.to.u, -o.to.v); m.x = o.x + o.to.u*e; m.y = o.y + o.to.v*e; m.z = clear(m.r, m.h, m.a) - 2*(m.r + m.h)*Math.pow(d, 1.7); if (d > .3 && !o.down) { o.down = true; S.onland?.('tray', 0); }
@@ -209,6 +219,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
           const g = m.go; busy = true; let h = g.hops[g.i], u = (t - g.t0)/h.dur;
           while (u >= 1 && g.i < g.hops.length - 1) { land(m, h, g, S); g.fx = h.x; g.fy = h.y; g.fz = 0; g.t0 += h.dur; h = g.hops[++g.i]; u = (t - g.t0)/h.dur; }
           const v = Math.max(0, Math.min(1, u)), flat = h.lift < 10, hit = h.run?.(Math.max(0, t - g.t0)), e = hit ? hit[0] : flat ? 1 - Math.pow(1 - Math.pow(v, 1.5), 2.6) : ease(Math.min(1, v/.94)); m.s = 1; m.x = g.fx + (h.x - g.fx)*e; m.y = g.fy + (h.y - g.fy)*e; m.z = g.fz*(1 - v) + (hit ? hit[1] : low(h.lift, Math.min(h.lift, 20))*Math.sin(Math.PI*Math.pow(v, .9)));
+          if (h.slam) { const a = Math.min(1, v/.62), e2 = 1 - Math.pow(1 - a, 2.2), f = Math.max(0, (v - .72)/.28), c = 1 - Math.pow(1 - Math.min(1, v/.8), 2); m.x = g.fx + (h.x - g.fx)*c; m.y = g.fy + (h.y - g.fy)*c; m.z = h.lift*e2*(1 - f*f*f); }      // up, it hangs over the square, and comes down
           if (u >= 1 || S.still) { land(m, h, g, S); m.go = null; m.x = h.x; m.y = h.y; m.z = 0; }
         } else {
           const [x, y] = m.to || at(m.cell); m.s = go(m.s, 1); m.up = go(m.up, drag ? 1.7 : m.wup || 0); m.x = go(m.x, drag ? drag.x : x, drag ? 28 : 80); m.y = go(m.y, drag ? drag.y : y, drag ? 28 : 80); m.z = m.up*low(9, 5);
@@ -223,10 +234,11 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       if (fell > 0 && t < fell + 1100) busy = true;
       for (const q of beams) { if (q.want && t < q.t0 + 7000) busy = true; if (t < q.t0) { if (!q.want) q.a = 0; continue; } q.a = go(q.a, q.want, q.want ? 60 : 150); const u = Math.min(1, (t - q.t0)/(200 + q.len*1.3)); q.head = q.len*(S.still ? 1 : 1 - Math.pow(1 - u, 2.2)); q.run = S.still ? 0 : Math.min(7000, t - q.t0)/1000; q.run -= Math.max(0, q.run - 5)*Math.max(0, q.run - 5)/4; }      // the streaks slow down and rest
       beams = beams.filter(q => q.want || q.a > .01);
+      if (bits.length) { busy = true; const q = Math.min(dt, 50)/1000; bits = bits.filter(b => t < b.t0 + b.life); for (const b of bits) { const f = Math.exp(-b.drag*q); b.vx *= f; b.vy *= f; b.vz = b.vz*f - b.fall*q; b.x += b.vx*q; b.y += b.vy*q; b.z = Math.max(1, b.z + b.vz*q); } }
       for (const q of tile) { const late = t < q.wait; if (late) busy = true; q.a = go(q.a, q.want, 110); q.rim = go(q.rim, q.wrim, 110); q.dot = go(q.dot, late ? 0 : q.wdot, 90); if (q.dot > .01 && (q.wdot || !q.want) && q.dc !== undefined) q.c = q.dc; }
       return busy;
     }
-    function land(m, h, g, S) { if (g.quiet || h.said) return; h.said = true; S.ring({ x: h.x, y: h.y, c: m.c, size: PITCH*(h.run ? 3.4 : 2.6), amp: h.run ? .6 : .42, dur: 720 }); S.onland?.('put', m.cell); }
+    function land(m, h, g, S) { if (g.quiet || h.said) return; h.said = true; const hard = !!(h.run || h.slam); S.ring({ x: h.x, y: h.y, c: m.c, size: PITCH*(hard ? 3.4 : 2.6), amp: hard ? .6 : .42, dur: 720 }); S.onland?.(W?.land || 'put', m.cell); if (hard) struck = performance.now(); puff(g.t0 + h.dur, h.x, h.y, hard); }
     const pulse = (t, from) => { const a = (t - from)/1040*2*Math.PI; return t < from ? 0 : .62*Math.pow(Math.max(0, Math.sin(a)), 3) + .38*Math.pow(Math.max(0, Math.sin(a - 1.1)), 5); };
     function fill(data, clock) {
       data.fill(0); let top = 2*H0 + 1; const face = m => o.face === 'side' ? (m.c ? -1 : 1)*(st?.flip ? -1 : 1) : o.face === 'view' && st?.flip ? -1 : 1;
@@ -235,6 +247,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
         data.set([m.x + m.nx, m.y + m.ny, m.z, m.s], i*4); data.set([m.c, glow, m.k, face(m)], (COLS + i)*4); data.set([m.a, m.ax, m.h, r], (2*COLS + i)*4); data.set([m.solid, Math.max(rim, m.lit*.9), m.lit*.9 > rim ? m.c : m.rc || 0, 0], (4*COLS + i)*4); top = Math.max(top, m.z + m.h + Math.max(m.h, Math.abs(Math.sin(m.a))*m.r + m.h) + 1); });
       tile.forEach((q, k) => data.set([q.a, q.rim, q.c, q.dot > .01 ? q.dot + 2*q.ring : 0], (3*COLS + k)*4));
       beams.forEach((q, k) => { data.set([q.x, q.y, q.dx, q.dy], (64 + k)*4); data.set([q.head, q.a, q.c, q.run || 0], (COLS + 64 + k)*4); });
+      bits.forEach((b, i) => { const u = Math.max(0, Math.min(1, (clock - b.t0)/b.life)); data.set([b.x, b.y, b.z, b.r0 + (b.r1 - b.r0)*u], (70 + i)*4); data.set([b.a*(1 - u)*(1 - u), 0], (COLS + 70 + i)*4); }); data[80*4] = bits.length;
       return top;
     }
     const boxes = (d, put) => { for (let i = 0; i < MAX; i++) if (d[i*4 + 3] >= .01) { const a = Math.abs(Math.sin(d[(2*COLS + i)*4])), R = d[(2*COLS + i)*4 + 3], H = d[(2*COLS + i)*4 + 2], z = d[i*4 + 2]; put(i % 32, d[i*4], d[i*4 + 1], R + 1, z - a*R, z + 2*H + a*R); } };
@@ -242,9 +255,11 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       const differ = (i, r) => { for (let k = (r*COLS + i)*4, e = k + 4; k < e; k++) if (a[k] !== b[k]) return true; return false; };
       for (let i = 0; i < MAX; i++) if (differ(i, 0) || differ(i, 1) || differ(i, 2) || differ(i, 4)) for (const d of [a, b]) if (d[i*4 + 3] >= .01) add(d[i*4], d[i*4 + 1], 122, d[i*4 + 2] + 2*d[(2*COLS + i)*4 + 2] + R0);
       for (let k = 64; k < 70; k++) if (differ(k, 0) || differ(k, 1)) for (const d of [a, b]) if (d[(COLS + k)*4 + 1] > .004) for (let u = 0; u <= d[(COLS + k)*4] + 40; u += 60) add(d[k*4] + d[k*4 + 2]*u, d[k*4 + 1] + d[k*4 + 3]*u, 74, 2*H0);
+      for (let k = 70; k < 80; k++) if (differ(k, 0) || differ(k, 1)) for (const d of [a, b]) if (d[(COLS + k)*4] > .002) add(d[k*4], d[k*4 + 1], d[k*4 + 3]*7, d[k*4 + 2] + d[k*4 + 3]*7);
       for (let k = 0; k < N; k++) if (differ(k, 3)) add(((k % n) - (n - 1)/2)*PITCH, (Math.floor(k/n) - (n - 1)/2)*PITCH, a[(3*COLS + k)*4 + 3] === b[(3*COLS + k)*4 + 3] ? PITCH/2 + 2 : PITCH*2, 2*H0);
     }
     const art = { glsl: { both, view, grid: true }, n: COLS, rows: 5, apply, step, fill, boxes, reach, atlas, pace: o.pace || 1050, lobby: { roll: -.5, ...o.lobby } };
+    if (W) Object.assign(art, { sky: { frag: W.sky.frag, mood: () => W.sky.mood(st, performance.now() - struck) }, play: { tilt: .48, zoom: .93, small: .93, H: 1350, y: .485 }, end: { tilt: .84, roll: .2 }, pick(a, d) { const t = (4 - a[2])/d[2]; return { x: a[0] + d[0]*t, y: a[1] + d[1]*t }; } });
 
     // ---------- the flat board, the pictures, the hand ----------
     const svg = k => at(k).map(v => +(v + HALF).toFixed(2)), R = +(R0*1.02).toFixed(1), name = o.name || (k => LET[k % n] + (n - Math.floor(k/n))), odd = k => (k % n + Math.floor(k/n)) & 1;
@@ -266,7 +281,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       for (let k = 0; k < N; k++) { const [x, y] = pos(k), v = b[k]; sq += `<rect class="sq${o.plain?.(k) ?? odd(k) ? ' odd' : ''}" x="${(x - e/2).toFixed(1)}" y="${(y - e/2).toFixed(1)}" width="${e}" height="${e}" rx="1.500"/>`; if (v >= 0) { const r = u*.4*(kinds[kind(v)]?.r ?? 1); p += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><circle class="pc c${colour(v)}" r="${r.toFixed(1)}"/>${sign(kind(v), colour(v), r*2*SIZE, o.face === 'side' ? (colour(v) ? -1 : 1) : 1)}</g>`; } }
       return { under: sq, over: `<g class="pcs">${p}</g>` };
     }
-    const say = path => { const p = path.map(at); return { at: [[...p[p.length - 1], PITCH]], ways: p.slice(1).map((q, i) => [...p[i], ...q]) }; };
+    const say = path => { const p = path.map(at).map(q => W && StageScene.leans ? StageScene.spot(...q, 8) : q); return { at: [[...p[p.length - 1], PITCH]], ways: p.slice(1).map((q, i) => [...p[i], ...q]) }; };
     // Tap a piece and a light, or drag the piece there. A turn that goes on (a chain of jumps) is made square by square; 무르기 takes the last one back
     function hand(api, rules) {
       let path = [], held = null, drag = null, hot = -1, wait = false; const s = () => api.state, ways = () => path.length ? rules.to(s(), path) : new Map(), tip = () => path[path.length - 1], reset = () => { path = []; held = drag = null; hot = -1; wait = false; };

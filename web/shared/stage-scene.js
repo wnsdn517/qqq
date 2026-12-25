@@ -290,7 +290,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
   function open() {
     try { build(); } catch (e) { return fail(e); }
     document.body.prepend(cv); on = true; if (art.sky) openBack(); document.body.classList.add('scene');
-    repaint(); cam = null; place(true); lobbySince = woke = now(); if (still.matches) woke = -1e9; seat = [0, 0]; hand.rest(true); wake();
+    repaint(); cam = null; place(true); lobbySince = woke = now(); if (still.matches || document.querySelector('.board-wrap > .held')) woke = -1e9; seat = [0, 0]; hand.rest(true); wake();
     return true;
   }
   function stop() { on = false; waiting = 0; document.body.classList.remove('scene-wait'); cancelAnimationFrame(raf); raf = 0; cv?.remove(); back?.c.remove(); back = null; cv = gl = null; eye.m = null; document.body.classList.remove('scene', 'scene-fly', 'scene-held'); }
@@ -519,7 +519,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
     hush(v, ms) { hushTo = still.matches ? 0 : v; hushMs = ms || 900; if (on && hushTo !== hush) wake(); }, slow(r, ms) { if (still.matches) return; rate = r; slowTill = now() + ms; }, get clock() { return T; },
     lead(v) { if (v === share) return; share = v; if (on && name === 'play' && !run) { seats(); wake(); } }, refuse() { if (on) hand.refuse(); },
     get onland() { return land; }, set onland(f) { landed = f; }, from: 0, ontap: null, ontake: null,
-    cut, mount, view, sync, repaint, enable, ring, wake, lift, ray, spot,
+    behind() { if (on && back) paintBack(last); }, cut, mount, view, sync, repaint, enable, ring, wake, lift, ray, spot,
     use(a) { if (a === art) return; const was = on || !!waiting; if (was) stop(); art = a; pace = a.pace || pace; if (was && start() && on && live) { shown = null; sync(live); } },
     demo(list, from) { demo = list; demoFrom = from || 0; demoAt = demoFrom; if (on && name === 'lobby') wake(); },
     weight(v) { heft = v; },

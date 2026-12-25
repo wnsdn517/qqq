@@ -122,6 +122,9 @@
       mate: on((a, b, t) => { for (const [d, v] of [[0, .5], [.24, .58]]) { tone(a, b, t + d, 88, { to: 38, vol: v, len: .6 }); rub(a, b, t + d, { type: 'lowpass', f: 700, to: 90, vol: .4, len: .26 }); } rub(a, b, t + .26, { f: 4600, to: 1400, up: .06, vol: .07, len: .9, q: .7 }); }),
       // a metal ring set down on lacquer; five discs that rise and go out; the ring that is won, coming to rest beside the board
       halo: on((a, b, t) => { const k = any(1); rub(a, b, t, { type: 'highpass', f: 4200*k, vol: .11, len: .010, up: .001 }); for (const [f, vol, len] of [[1860, .055, .30], [2790, .035, .20], [4470, .016, .12]]) tone(a, b, t, f*k, { up: .002, vol, len }); rub(a, b, t, { type: 'lowpass', f: 1000, to: 300, vol: .42, len: .045 }); tone(a, b, t, 138*k, { vol: .22, len: .07 }); }, { takes: 4 }),
+      // hot iron on an anvil; a carved bone set down in snow on planks
+      anvil: on((a, b, t) => { const k = any(1); rub(a, b, t, { type: 'highpass', f: 3600*k, vol: .16, len: .012, up: .001 }); for (const [f, vol, len] of [[1180, .075, .34], [1905, .055, .24], [3120, .030, .15], [4730, .014, .08]]) tone(a, b, t, f*k, { up: .001, vol, len }); rub(a, b, t, { type: 'lowpass', f: 760, to: 180, vol: .5, len: .07 }); tone(a, b, t, 92*k, { vol: .32, len: .10 }); }, { takes: 4 }),
+      bone: on((a, b, t) => { const k = any(1); for (const [f, vol, len] of [[820, .13, .038], [1370, .07, .024]]) tone(a, b, t, f*k, { up: .001, vol, len }); rub(a, b, t, { type: 'lowpass', f: 700*k, to: 220, vol: .46, len: .06 }); tone(a, b, t, 128*k, { vol: .26, len: .09 }); rub(a, b, t + .015, { f: 5200, to: 3000, up: .02, vol: .05, len: .10, q: .6 }); }, { takes: 4 }),
       five: on((a, b, t) => { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => glass(a, b, t + i*.055, f, .10, 1.1)); tone(a, b, t, 98, { up: .05, vol: .26, len: .7 }); }),
       rise: on((a, b, t) => { rub(a, b, t, { f: 380, to: 3600, up: .42, len: .3, vol: .10, q: .8 }); [392, 493.88, 587.33, 783.99, 987.77].forEach((f, i) => glass(a, b, t + .05 + i*.055, f, .055, .8)); }),
       won: on((a, b, t) => { for (const [f, vol, len] of [[930, .09, .9], [1395, .06, .7], [2350, .03, .4]]) tone(a, b, t, f, { up: .002, vol, len }); tone(a, b, t, 70, { to: 48, vol: .42, len: .5 }); glass(a, b, t + .04, 587.33, .09, 1.2); glass(a, b, t + .12, 880, .07, 1.4); }),
@@ -301,7 +304,7 @@
       let r = null; try { r = JSON.parse(store.get('open', 'null')); } catch { } if (!r || !Array.isArray(r.moves) || !r.moves.length) return false;
       let g = null; try { g = openRec(r); const b = r.begun; if (b && !G.keep) g.line = lineOf(r.moves, b.free === undefined ? b.turn || undefined : { first: b.turn, free: b.free }); } catch { }      // who began and by which rule: a record leaves that to be worked out, a game in the middle cannot
       if (!g || g.line.codes.length !== r.moves.length || over(g) || g.mode === 'ai' && !G.foes[g.level]) return false;
-      const go = () => { if (!setup() || live || mode === 'online') return; mode = g.mode; if (mode === 'ai') level = g.level; Setup.leave(); begin({ ...g, rec: null, level, t0: Date.now() - (r.sec || 0)*1000, practice: !!r.practice, again: !!r.again }); controls(); refresh(); say('두던 판을 이어서 해요'); think(); };
+      const go = () => { if (!setup() || live || mode === 'online') return; mode = g.mode; if (mode === 'ai') level = g.level; Setup.leave(); begin({ ...g, rec: null, level, t0: Date.now() - (r.sec || 0)*1000, practice: !!r.practice, again: !!r.again }); controls(); refresh(); UI.back(G.id); say('두던 판을 이어서 해요'); think(); };
       waits = true; if (g.mode === 'ai' && G.gate?.(g.level)) { mode = 'ai'; level = g.level; controls(); gate().then(ok => { if (ok) go(); }); } else go();
       return true;
     }
@@ -633,7 +636,7 @@
       if (setup() || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return; const N = cur().g.line.codes.length, c = cur().n, n = e.key === 'ArrowLeft' ? c - 1 : e.key === 'ArrowRight' ? c + 1 : e.key === 'Home' ? 0 : N;
       if (tour) { if (e.key.startsWith('Arrow')) { e.preventDefault(); if (e.key === 'ArrowRight' || tour.k) tourGo(tour.k + (e.key === 'ArrowRight' ? 1 : -1)); } return; } if (n < 0 || n > N || n === c) return; e.preventDefault(); stopReplay(); showAt(n);
     });
-    addEventListener('pagehide', park); document.addEventListener('visibilitychange', () => { if (document.hidden) park(); });
+    UI.park = park; addEventListener('pagehide', park); document.addEventListener('visibilitychange', () => { if (document.hidden) park(); });
     addEventListener('hashchange', () => { if (!fromHash() && view?.g.rec) closeReplay(); });
     document.addEventListener('records:open', renderRecords); $('recList').addEventListener('click', e => { if (e.target.closest('a[href*="#replay="]')) fromRecs = recScroll().map(x => x?.scrollTop || 0); });
     { let hid = 0; document.addEventListener('visibilitychange', () => { if (document.hidden) { hid = Date.now(); G.stop(); return; } if (hid && mode !== 'online') turnAt += Date.now() - Math.max(hid, turnAt); hid = 0; queueEval(); if (!aiTurn()) think(); }); }      // a hidden tab stops the clock

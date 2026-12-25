@@ -88,7 +88,11 @@
 ::selection { background: color-mix(in srgb, var(--p1) 40%, transparent); }
 
 /* ---------- the room ---------- */
-body.scene-wait #board { animation: fadeIn .3s .5s backwards; } body.setup.scene-wait #board { animation: fadeIn .9s 2.6s backwards; }      /* the scene is nearly always ready before the flat board shows */
+/* until the lit table is there: a faint light where it will stand, never the flat board first (only if it takes longer than anyone waits) */
+body.scene-wait #board { animation: fadeIn .9s 12s backwards; }
+body.scene-wait::before { content: ''; position: fixed; z-index: 0; left: 50%; top: 40%; width: min(88vw, 560px); aspect-ratio: 1.5; translate: -50% -50%; border-radius: 50%; pointer-events: none; background: radial-gradient(closest-side, light-dark(rgb(255 255 255 / .75), rgb(214 226 255 / .10)), transparent); animation: fadeIn .5s .25s backwards, lampWaits 1.5s .25s ease-in-out infinite alternate; }
+body.setup.scene-wait::before { top: calc(var(--hero, 80svh)*.5); } @media (min-width: 900px) { body.setup.scene-wait::before { left: calc((100vw - 440px)*.5); top: 50%; } }
+@keyframes lampWaits { from { scale: .92; filter: opacity(.55); } to { scale: 1.04; } }
 #scene, #scene-back { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; display: block; pointer-events: none; animation: fadeIn .45s ease both; }
 /* before a game the table can be turned by hand (stage-scene.js): what lies over it lets the finger through */
 body.scene.setup #lobbyFree { pointer-events: auto; z-index: 1; touch-action: none; cursor: grab; }
@@ -96,8 +100,6 @@ body.scene.setup .app { pointer-events: none; } body.scene.setup .app :is(.logo,
 body.scene.scene-fly:not(.setup) .board-wrap { cursor: grab; } body.scene.scene-held, body.scene.scene-held * { cursor: grabbing !important; }
 body { padding: 0; }
 body.shell .app { position: relative; z-index: 1; max-width: none; }
-::view-transition-old(root) { animation: none; opacity: 0; }
-::view-transition-new(root) { animation: none; }
 #board { transition: opacity .28s ease, transform .45s cubic-bezier(.2,.8,.2,1); }
 body.scene.setup #board, body.scene.scene-fly #board { opacity: 0; }
 body.scene .board-wrap.over #board { filter: none; }
