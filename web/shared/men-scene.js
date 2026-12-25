@@ -3,6 +3,7 @@
 //
 //   const M = MenScene.make({n, turned, tone, deco, glyphs, kinds, face, press, chain, name, size, pace, lobby})
 //     n        squares a side; turned: square 0 lies at the lower right (the first player's men stand on row 0)
+//     sizes    true: n is the largest of several boards; the one on the table is `size` in the state. at, point, flat … then come from a make() of each size
 //     tone     glsl: how much lighter a tile is than its neighbours, from `vec2 id` (column, row on the screen), e.g. 'mod(id.x + id.y, 2.)*.2 - .1'
 //     deco     glsl statements that may change `col`, the stone of a tile: `vec2 id`, `vec2 l` (from its middle), `float px` (a pixel)
 //     glyphs   [kind] -> null | an svg path in a 100 x 100 box | (ctx, colour 0 | 1) drawing in that box, white on black. size: how wide it is, of the piece's width
@@ -22,21 +23,26 @@
 //     rules    {from(state) -> [squares], to(state, path) -> Map(square -> move | null: the turn goes on from there | [moves]: ask choose(list, square, done)), why(state, square)}
 (() => {
   'use strict';
-  const MAX = 64, COLS = 81, CELL = 192, HALF = 262, LET = 'abcdefghi';
+  const CELL = 192, HALF = 262, LET = 'abcdefghijkl';
   function make(o) {
-    const W = o.world || null, n = o.n, N = n*n, PITCH = +(496/n).toFixed(3), TH = +(PITCH*.46).toFixed(3), kinds = o.kinds || [{ r: 1, h: 1 }], glyphs = o.glyphs || [], G = Math.max(1, glyphs.length), SIZE = o.size || .62;
-    const R0 = PITCH*.385, H0 = PITCH*.085, radius = k => R0*(kinds[k]?.r ?? 1), high = k => H0*(kinds[k]?.h ?? 1);
+    const W = o.world || null, MAX = o.sizes ? Math.max(64, o.n*o.n) : 64, BEAM = MAX, BIT = MAX + 6, COLS = MAX + 17; let n, N, PITCH, TH, R0, H0; const fit = v => { n = v; N = n*n; PITCH = +(496/n).toFixed(3); TH = +(PITCH*.46).toFixed(3); R0 = PITCH*.385; H0 = PITCH*.085; }; fit(o.n);
+    const kinds = o.kinds || [{ r: 1, h: 1 }], glyphs = o.glyphs || [], G = Math.max(1, glyphs.length), SIZE = o.size || .62;
+    const radius = k => R0*(kinds[k]?.r ?? 1), high = k => H0*(kinds[k]?.h ?? 1);
     const both = `
-const float PITCH = ${PITCH.toFixed(3)}, TH = ${TH.toFixed(3)}, NC = ${n}.;
+${!o.sizes ? `const float PITCH = ${PITCH.toFixed(3)}, TH = ${TH.toFixed(3)}, NC = ${n}.;` : `
+#define NC uGrid.x
+#define PITCH uGrid.y
+#define TH uGrid.z
+`}
 /*GRID*/
 float tone(vec2 id){ return ${o.tone || '0.'}; }
 // D(i, 0) = a piece: x y z size | D(i, 1) = colour, glow, kind, which way its sign stands | D(i, 2) = angle, axis, half height, radius | D(i, 4) = how solid, light on its rim, colour of that light
-// D(64 + k, 0) = a beam of light over the stone: from x y, the way it goes; D(64 + k, 1) = how far it has got, strength, colour, its time
+// D(${BEAM} + k, 0) = a beam of light over the stone: from x y, the way it goes; D(${BEAM} + k, 1) = how far it has got, strength, colour, its time
 // D(k, 3) = a tile: strength, rim, colour, dot (+2: a ring around a piece to take)
 const int BEAMS = ${o.beams ? 6 : 0};
 // how bright a beam is at p: soft, weaker the further it gets, with streaks that run outwards
 vec2 beam(int k, vec2 p){
-  vec4 a = D(64 + k, 0), b = D(64 + k, 1); if (b.y < .004) return vec2(0.); vec2 q = p - a.xy; float u = dot(q, a.zw), v = abs(dot(q, vec2(-a.w, a.z))), on = smoothstep(-6., 26., u)*smoothstep(b.x + 8., b.x - 34., u); if (on <= 0. || v > 60.) return vec2(0.);
+  vec4 a = D(${BEAM} + k, 0), b = D(${BEAM} + k, 1); if (b.y < .004) return vec2(0.); vec2 q = p - a.xy; float u = dot(q, a.zw), v = abs(dot(q, vec2(-a.w, a.z))), on = smoothstep(-6., 26., u)*smoothstep(b.x + 8., b.x - 34., u); if (on <= 0. || v > 60.) return vec2(0.);
   float run = noise(vec2(u*.030 - b.w*3.2, v*.05 + float(k)*7.))*.65 + noise(vec2(u*.075 - b.w*6.4, v*.16 + 3.))*.35, tip = exp(-pow((u - b.x + 24.)/26., 2.))*exp(-v*v/260.);
   return vec2((exp(-v*v/210.)*(.07 + .24*run*run) + tip*.22)*on*mix(1., .55, smoothstep(0., 420., u)), exp(-v*v/900.)*on*.4)*b.y;
 }
@@ -52,7 +58,7 @@ vec4 light(vec2 p){
     s.z *= mix(1., mix(.10, 1., smoothstep(-w, w, length(l - mix(u, v, m)) - R)), in1);
     s.w *= 1. - .55*exp(-e/5.)*exp(-up/14.)*in1;
   }
-  for (int k = 0; k < BEAMS; k++) s[D(64 + k, 1).z > .5 ? 1 : 0] += beam(k, p).y*.16;
+  for (int k = 0; k < BEAMS; k++) s[D(${BEAM} + k, 1).z > .5 ? 1 : 0] += beam(k, p).y*.16;
   return s;
 }
 `;
@@ -70,15 +76,15 @@ bool puck(vec3 ro, vec3 rd, vec4 a, vec4 c, out float t, out vec3 n, out vec3 q)
   vec3 l = vec3(q.xy/max(length(q.xy), 1e-3)*w.x, sign(q.z)*w.y); n = u*l.x + e2*l.y + e3*l.z; vec2 g = u.xy*q.x + v.xy*q.y; q = vec3(g/a.w, q.z); return true;
 }
 void pieces(vec3 ro, vec3 rd, inout Hit h){
-  uint m = near(); while (m != 0u) { int b = low(m); for (int k = 0; k < 2; k++) {
-    int i = b + k*32; vec4 a = D(i, 0); if (a.w < .01) continue; float t; vec3 n, q;
+  uint m = near(); while (m != 0u) { int b = low(m); for (int k = 0; k < ${Math.ceil(MAX/32)}; k++) {
+    int i = b + k*32; ${MAX % 32 ? `if (i >= ${MAX}) break;` : ''} vec4 a = D(i, 0); if (a.w < .01) continue; float t; vec3 n, q;
     if (puck(ro, rd, a, D(i, 2), t, n, q) && t < h.t) { h.t = t; h.n = n; h.m = 20; h.a = vec4(q, float(i)); h.b = D(i, 1); }
   } }
 }
 vec3 top(vec3 P, vec3 rd, int m, vec3 N, float px){
   vec2 id = clamp(floor(P.xy/PITCH + NC*.5), 0., NC - 1.), l = P.xy - cellAt(id); vec4 t = D(int(id.y*NC + id.x), 3); vec3 c = uPal[t.z > .5 ? 1 : 0], col = stone(P, rd, m, N, shine(P.xy), t, c); float d = length(l);
   ${W?.ground || ''}
-  for (int k = 0; k < BEAMS; k++) { float b = beam(k, P.xy).x; if (b > .002) { vec3 w = uPal[D(64 + k, 1).z > .5 ? 1 : 0]; col = mix(mix(col, vec3(1.), min(b*.8, .85)), col*(1. + b*.6) + mix(w, vec3(.80, .90, 1.), .35)*b*.62, uDark); } }
+  for (int k = 0; k < BEAMS; k++) { float b = beam(k, P.xy).x; if (b > .002) { vec3 w = uPal[D(${BEAM} + k, 1).z > .5 ? 1 : 0]; col = mix(mix(col, vec3(1.), min(b*.8, .85)), col*(1. + b*.6) + mix(w, vec3(.80, .90, 1.), .35)*b*.62, uDark); } }
   if (m != 11) return col;
   ${o.deco || ''}
   if (t.w > 1.5) return mark(col, c, (t.w - 2.)*(1. - smoothstep(.9, 1.9, abs(d - PITCH*.425)))*mix(.8, 1.1, uDark));
@@ -99,7 +105,7 @@ vec3 shade(vec3 ro, vec3 rd, Hit h){
   col += c*(one ? .26 : .05)*h.b.y*uDark;                              // the blue ones carry a little light of their own
   col += rim*pow(max(dot(N, uKey), 0.), 3.)*mix(.16, .30, uDark);      // the cut edge catches the lamp
   ${W?.skin || ''}
-  if (H > ${(H0*1.45).toFixed(2)}) col *= 1. - smoothstep(1.2, .3, abs(q.z))*.6;      // two stones, one on the other
+  if (H > ${o.sizes ? 'PITCH*.12325' : (H0*1.45).toFixed(2)}) col *= 1. - smoothstep(1.2, .3, abs(q.z))*.6;      // two stones, one on the other
   col *= mix(1., mix(.42, 1., clamp(h.b.y, 0., 1.)), .85);
   col = mix(col, uPal[e.z > .5 ? 1 : 0]*1.15 + .12, e.y*max(rim, smoothstep(.86, .94, rad))*.85);
   float sunk = smoothstep(.0, 1., -a.z/(2.*H)); col *= 1. - .5*sunk;
@@ -109,7 +115,7 @@ vec3 shade(vec3 ro, vec3 rd, Hit h){
 vec3 air(vec3 ro, vec3 rd, float T){
   vec3 s = vec3(0.);${!W ? '' : `
   if (uCut < .5 && gA > .999 && (ro + rd*T).z < .6 - SLAB) gA = 0.;
-  int n = int(D(80, 0).x + .5); for (int i = 70; i < 70 + n; i++) { vec4 q = D(i, 0); float a = D(i, 1).x; vec3 d = q.xyz - ro; float t = clamp(dot(d, rd), 0., T + q.w), b = dot(d - rd*t, d - rd*t)/(q.w*q.w); if (b < 14.) s += a*(${W.bits})*(exp(-b) + .22*exp(-b*.28)); }`}
+  int n = int(D(${BIT + 10}, 0).x + .5); for (int i = ${BIT}; i < ${BIT} + n; i++) { vec4 q = D(i, 0); float a = D(i, 1).x; vec3 d = q.xyz - ro; float t = clamp(dot(d, rd), 0., T + q.w), b = dot(d - rd*t, d - rd*t)/(q.w*q.w); if (b < 14.) s += a*(${W.bits})*(exp(-b) + .22*exp(-b*.28)); }`}
   return s;
 }
 `;
@@ -142,7 +148,10 @@ vec3 air(vec3 ro, vec3 rd, float T){
       const may = new Set([from, to, ...(L.takes || []).map(q => q[0]), ...(L.also || []), ...(L.fill || [])]); for (let k = 0; k < N; k++) if (prev.b[k] !== g.b[k] && !may.has(k) && !(prev.b[k] >= 0 && g.b[k] >= 0 && kind(prev.b[k]) === kind(g.b[k]))) return false;
       return to === from || g.b[from] < 0 || !!L.clone || !!L.fill?.includes(from);
     }
+    // another size of board: what stood on the old one is gone
+    function resize(v) { fit(v); st = null; all.length = 0; beams = []; bits = []; alarm = null; winT = fell = 0; for (const q of tile) Object.assign(q, { a: 0, rim: 0, dot: 0, want: 0, wrim: 0, wdot: 0, wait: 0 }); }
     function apply(g, calm, t) {
+      if (o.sizes && g.size && g.size !== n) resize(g.size);
       const S = StageScene, prev = st, L = g.last, fast = !!g.fast && !S.still, moved = !prev || !same(prev.b, g.b); st = g; let end = t;
       const by = new Map(all.filter(m => m.cell >= 0).map(m => [m.cell, m]));
       if (fast) for (const m of all) { m.go = null; m.come = null; if (m.out && m.out.t0 > t) m.out.t0 = t; if (m.turn && m.turn.t0 > t) m.turn.t0 = t; if (m.later) { Object.assign(m, m.later, { later: null }); } }
@@ -246,19 +255,19 @@ vec3 air(vec3 ro, vec3 rd, float T){
         if (m.fell && fell) { const v = Math.max(0, Math.min(1, (clock - fell)/1000)), e = v < 1 && clock > fell ? Math.max(0, Math.sin(v*v*22 + 1.5))*(1 - v) : 0; glow = (m.glow*(1 - v) + .1*v) + 1.1*e; rim *= 1 - v; }      // it flares, flickers and goes out
         data.set([m.x + m.nx, m.y + m.ny, m.z, m.s], i*4); data.set([m.c, glow, m.k, face(m)], (COLS + i)*4); data.set([m.a, m.ax, m.h, r], (2*COLS + i)*4); data.set([m.solid, Math.max(rim, m.lit*.9), m.lit*.9 > rim ? m.c : m.rc || 0, 0], (4*COLS + i)*4); top = Math.max(top, m.z + m.h + Math.max(m.h, Math.abs(Math.sin(m.a))*m.r + m.h) + 1); });
       tile.forEach((q, k) => data.set([q.a, q.rim, q.c, q.dot > .01 ? q.dot + 2*q.ring : 0], (3*COLS + k)*4));
-      beams.forEach((q, k) => { data.set([q.x, q.y, q.dx, q.dy], (64 + k)*4); data.set([q.head, q.a, q.c, q.run || 0], (COLS + 64 + k)*4); });
-      bits.forEach((b, i) => { const u = Math.max(0, Math.min(1, (clock - b.t0)/b.life)); data.set([b.x, b.y, b.z, b.r0 + (b.r1 - b.r0)*u], (70 + i)*4); data.set([b.a*(1 - u)*(1 - u), 0], (COLS + 70 + i)*4); }); data[80*4] = bits.length;
+      beams.forEach((q, k) => { data.set([q.x, q.y, q.dx, q.dy], (BEAM + k)*4); data.set([q.head, q.a, q.c, q.run || 0], (COLS + BEAM + k)*4); });
+      bits.forEach((b, i) => { const u = Math.max(0, Math.min(1, (clock - b.t0)/b.life)); data.set([b.x, b.y, b.z, b.r0 + (b.r1 - b.r0)*u], (BIT + i)*4); data.set([b.a*(1 - u)*(1 - u), 0], (COLS + BIT + i)*4); }); data[(BIT + 10)*4] = bits.length;
       return top;
     }
     const boxes = (d, put) => { for (let i = 0; i < MAX; i++) if (d[i*4 + 3] >= .01) { const a = Math.abs(Math.sin(d[(2*COLS + i)*4])), R = d[(2*COLS + i)*4 + 3], H = d[(2*COLS + i)*4 + 2], z = d[i*4 + 2]; put(i % 32, d[i*4], d[i*4 + 1], R + 1, z - a*R, z + 2*H + a*R); } };
     function reach(a, b, add) {
       const differ = (i, r) => { for (let k = (r*COLS + i)*4, e = k + 4; k < e; k++) if (a[k] !== b[k]) return true; return false; };
       for (let i = 0; i < MAX; i++) if (differ(i, 0) || differ(i, 1) || differ(i, 2) || differ(i, 4)) for (const d of [a, b]) if (d[i*4 + 3] >= .01) add(d[i*4], d[i*4 + 1], 122, d[i*4 + 2] + 2*d[(2*COLS + i)*4 + 2] + R0);
-      for (let k = 64; k < 70; k++) if (differ(k, 0) || differ(k, 1)) for (const d of [a, b]) if (d[(COLS + k)*4 + 1] > .004) for (let u = 0; u <= d[(COLS + k)*4] + 40; u += 60) add(d[k*4] + d[k*4 + 2]*u, d[k*4 + 1] + d[k*4 + 3]*u, 74, 2*H0);
-      for (let k = 70; k < 80; k++) if (differ(k, 0) || differ(k, 1)) for (const d of [a, b]) if (d[(COLS + k)*4] > .002) add(d[k*4], d[k*4 + 1], d[k*4 + 3]*7, d[k*4 + 2] + d[k*4 + 3]*7);
+      for (let k = BEAM; k < BIT; k++) if (differ(k, 0) || differ(k, 1)) for (const d of [a, b]) if (d[(COLS + k)*4 + 1] > .004) for (let u = 0; u <= d[(COLS + k)*4] + 40; u += 60) add(d[k*4] + d[k*4 + 2]*u, d[k*4 + 1] + d[k*4 + 3]*u, 74, 2*H0);
+      for (let k = BIT; k < BIT + 10; k++) if (differ(k, 0) || differ(k, 1)) for (const d of [a, b]) if (d[(COLS + k)*4] > .002) add(d[k*4], d[k*4 + 1], d[k*4 + 3]*7, d[k*4 + 2] + d[k*4 + 3]*7);
       for (let k = 0; k < N; k++) if (differ(k, 3)) add(((k % n) - (n - 1)/2)*PITCH, (Math.floor(k/n) - (n - 1)/2)*PITCH, a[(3*COLS + k)*4 + 3] === b[(3*COLS + k)*4 + 3] ? PITCH/2 + 2 : PITCH*2, 2*H0);
     }
-    const art = { glsl: { both, view, grid: true }, n: COLS, rows: 5, loose: { n: MAX, r: R0, most: PITCH*.11, carry: true, set(d, i, x, y) { const v = Math.hypot(x, y), p = i*4, q = (2*COLS + i)*4; d[p] += x; d[p + 1] += y; if (v > .05 && Math.abs(Math.sin(d[q])) < .02) { d[p + 2] += v*.35; d[q] += v*.022; d[q + 1] = Math.atan2(-x, y); } } }, apply, step, fill, boxes, reach, atlas, pace: o.pace || 1050, lobby: { roll: -.5, ...o.lobby } };
+    const art = { glsl: { both, view, grid: true }, n: COLS, rows: 5, loose: { n: MAX, get r() { return R0; }, get most() { return PITCH*.11; }, carry: true, set(d, i, x, y) { const v = Math.hypot(x, y), p = i*4, q = (2*COLS + i)*4; d[p] += x; d[p + 1] += y; if (v > .05 && Math.abs(Math.sin(d[q])) < .02) { d[p + 2] += v*.35; d[q] += v*.022; d[q + 1] = Math.atan2(-x, y); } } }, apply, step, fill, boxes, reach, atlas, ...(o.sizes ? { grid: () => [n, PITCH, TH] } : {}), pace: o.pace || 1050, lobby: { roll: -.5, ...o.lobby } };
     if (W) Object.assign(art, { sky: { frag: W.sky.frag, mood: () => W.sky.mood(st, performance.now() - struck) }, play: { tilt: .28, zoom: .98, small: .97, H: 1500, y: .49 }, end: { tilt: .84, roll: .2 }, pick(a, d) { const t = (4 - a[2])/d[2]; return { x: a[0] + d[0]*t, y: a[1] + d[1]*t }; } });
 
     // ---------- the flat board, the pictures, the hand ----------
