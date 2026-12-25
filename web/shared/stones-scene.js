@@ -6,8 +6,10 @@
 //           will: [cells the hot stone would take], ban: [cells], own: [size*size] -1 | 0 | 1 (whose ground), dead: [cells], line: [cells of the winning row], win: 0 | 1 | -1,
 //           rows: [{c, at: [cells of a row one move short of winning, in order], end: [the points that finish it]}], alarm: [stones the last move threatens],
 //           sweep: the stones that go are carried off, as after a taking move, made: how many moves were made (fewer than before: moves are taken back)}
+//   window.StonesWorld, set before this file: a page with a board and a place of its own: {wood: glsl of a colour from `vec2 p`, line: glsl colour of the engraving, sky: {frag, mood(state)}, land: the sound of a stone}
 (() => {
   'use strict';
+  const W = window.StonesWorld || null;
   const MAX = 361, BEAMS = 3, FREE = 32, HEAD = MAX, BEAM = HEAD + 1, MEN = BEAM + BEAMS, COLS = MEN + FREE, ROWS = 3, HALF = 262;
   const pitch = n => Math.min(54, 488/(n - .5)), radius = n => pitch(n)*.47, height = n => pitch(n)*.15;      // height: half of it
   const stars = n => { const a = n > 12 ? 3 : 2, m = (n - 1)/2, at = [a, m, n - 1 - a], out = []; for (const r of at) for (const c of at) if (n > 18 || (r === m) === (c === m)) out.push(r*n + c); return out; };
@@ -67,20 +69,22 @@ void pieces(vec3 ro, vec3 rd, inout Hit h){
     if (tm.x < tm.y) { c.x += st.x; tm.x += inv.x; } else { c.y += st.y; tm.y += inv.y; }
   }
 }
-// how deep the engraving is at p: the lines and the star points
+// how deep the engraving is at p: the lines and the star points. gPx: how wide a pixel is on the board; a line is never thinner than that, else some of them vanish in a coarse picture
+float gPx = .7;
 float cut(vec2 p, vec4 G){
-  float N = G.y, w = max(.62, G.x*.021); vec2 q = p/G.x + (N - 1.)*.5, i = clamp(floor(q + .5), 0., N - 1.), d = abs(q - i)*G.x, over = max(abs(q - (N - 1.)*.5) - (N - 1.)*.5, 0.)*G.x;
-  float l = max(1. - smoothstep(w - .45, w + .45, max(d.x, over.y)), 1. - smoothstep(w - .45, w + .45, max(d.y, over.x)));
+  float N = G.y, w = max(max(.62, G.x*.021), gPx*.52), so = max(.45, gPx*.5); vec2 q = p/G.x + (N - 1.)*.5, i = clamp(floor(q + .5), 0., N - 1.), d = abs(q - i)*G.x, over = max(abs(q - (N - 1.)*.5) - (N - 1.)*.5, 0.)*G.x;
+  float l = max(1. - smoothstep(w - so, w + so, max(d.x, over.y)), 1. - smoothstep(w - so, w + so, max(d.y, over.x)));
   float m = (N - 1.)*.5, a = N > 12. ? 3. : 2.; vec2 f = abs(i - m); bool X = f.x < .1 || abs(f.x - m + a) < .1, Y = f.y < .1 || abs(f.y - m + a) < .1;
   if (X && Y && (N > 18. || (f.x < .1) == (f.y < .1))) l = max(l, 1. - smoothstep(-.5, .5, length(d) - max(2.5, G.x*.095)));
   return l;
 }
+${W ? `vec3 wood(vec2 p){ ${W.wood} }` : ''}
 vec3 top(vec3 P, vec3 rd, vec3 N){
   vec4 G = D(${HEAD}, 0), F = D(${HEAD}, 1), L = lm(P.xy); vec2 p = P.xy, id = clamp(floor(p/G.x + G.y*.5), 0., G.y - 1.), c = (id - (G.y - 1.)*.5)*G.x, l = p - c;
   vec4 t = D(int(id.y)*int(G.y) + int(id.x), 2); float n = noise(p*.05)*.5 + noise(p*.33)*.3 + noise(p*1.5)*.2, g = cut(p, G), lip = max(cut(p + normalize(uKey.xy)*.9, G) - g, 0.);
-  vec3 lit = shine(p), base = mix(cTile*(.88 + .22*n), cGroove*.9, g*.86);
-  vec3 col = base*(amb()*L.w + cLamp*max(dot(N, uKey), 0.)*L.z*L.w + lit*mix(1.5, 4.2, uDark)*(.6 + .4*L.w)); col += cTile*lip*.16*L.z;
-  vec3 R = reflect(rd, normalize(N + vec3((n - .5)*.05))); col += shine(p + R.xy/max(R.z, .25)*9.)*mix(.03, .05, uDark)*L.w;
+  vec3 lit = shine(p), base = ${W ? `mix(wood(p), ${W.line}, g*.92)` : 'mix(cTile*(.88 + .22*n), cGroove*.9, g*.86)'};
+  vec3 col = base*(amb()*L.w + cLamp*max(dot(N, uKey), 0.)*L.z*L.w + lit*mix(1.5, ${W ? '1.0' : '4.2'}, uDark)*(.6 + .4*L.w)); col += cTile*lip*.16*L.z;
+  vec3 R = reflect(rd, normalize(N + vec3((n - .5)*.05))); col += shine(p + R.xy/max(R.z, .25)*9.)*mix(.03, .05, uDark)*L.w${W ? '*.3' : ''};
   if (F.z > .01) { vec2 d = abs(p - F.xy); float e = (G.y - 1.)*.5*G.x + 1.; if (max(abs(p.x), abs(p.y)) < e) col = mark(col, uPal[F.w > .5 ? 1 : 0], F.z*(1. - smoothstep(.7, 1.7, min(d.x, d.y)))*.8); }
   // by day light does not show on the pale stone: the row is drawn in the player's colour
   if (uDark < .5) for (int i = ${BEAM}; i < ${MEN}; i++) { vec4 W = D(i, 0), w = D(i, 1); if (w.x > .01) { float b = max(1.1, G.x*(.05 + .06*w.z)); col = mark(col, uPal[w.y > .5 ? 1 : 0], w.x*(1. - smoothstep(b - .6, b + .6, segD(p, W.xy, W.zw)))*.75); } }
@@ -94,9 +98,10 @@ vec3 top(vec3 P, vec3 rd, vec3 N){
   return col + waves(p, vec2(0.), g, false);
 }
 vec3 shade(vec3 ro, vec3 rd, Hit h){
-  vec3 P = ro + rd*h.t; if (h.m != 20) return top(P, rd, h.n);
+  vec3 P = ro + rd*h.t; gPx = h.t/uF; if (h.m != 20) return top(P, rd, h.n);
   vec3 N = h.n; bool one = h.a.w < .5; float n = noise(P.xy*.6)*.6 + noise(P.xy*2.1)*.4, dif = max(dot(N, uKey), 0.), r = length(h.a.xy);
-  vec3 c = one ? uPal[0]*mix(.95, .80, uDark) : uPal[1]*mix(.95, .74, uDark), col = c*(.96 + .08*n)*(amb()*1.05 + cLamp*dif*1.25);
+  vec3 c = one ? uPal[0]*mix(.95, .80, uDark) : uPal[1]*mix(.95, ${W ? '.98' : '.74'}, uDark), col = c*(.96 + .08*n)*(amb()*1.05 + cLamp*dif*1.25);
+  ${W ? 'if (!one) { float a = h.a.x*.6 + h.a.y*.8; col *= 1. - .05*uDark*smoothstep(.35, .5, abs(fract(a*4.5 + noise(h.a.xy*2.)*.5) - .5)); }' : ''}      // the growth lines of shell
   col += c*(one ? .24 : .04)*h.b.x*uDark;
   col += pow(max(dot(reflect(rd, N), uKey), 0.), 14.)*(mix(.05, .07, uDark) + h.b.w*1.3);      // a rocking stone catches the lamp
   col *= mix(.62, 1., smoothstep(-.1, .75, N.z)); col = mix(mix(cTile*(amb() + cLamp*uKey.z), col, .36), col, mix(clamp(h.b.x, 0., 1.), 1., uDark)); col *= mix(1., mix(.507, 1., clamp(h.b.x, 0., 1.)), uDark);      // without its light it sinks into the table: paler by day, darker by night
@@ -104,7 +109,7 @@ vec3 shade(vec3 ro, vec3 rd, Hit h){
   if (h.b.z < .99) { float t = -ro.z/rd.z; vec3 G = ro + rd*t; col = mix(top(G, rd, vec3(0, 0, 1)), col, h.b.z*(.66 + .34*smoothstep(.72, .98, r))); }
   return col;
 }
-vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
+vec3 air(vec3 ro, vec3 rd, float T){ ${W ? 'if (uCut < .5 && gA > .999 && (ro + rd*T).z < .6 - SLAB) gA = 0.;' : ''} return vec3(0.); }
 `;
 
   // ---------- the stones ----------
@@ -174,7 +179,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     return out.map(v => Math.max(0, v));
   }
   function land(k, t, S) {
-    const d = disc[k], [x, y] = xy(k); S.ring({ x, y, c: d.c, size: 40 + P*3, amp: .36, dur: 700 }); S.onland?.('put', k);
+    const d = disc[k], [x, y] = xy(k); S.ring({ x, y, c: d.c, size: 40 + P*3, amp: W ? .16 : .36, dur: 700 }); S.onland?.(W?.land || 'put', k);
     for (const [q, i, j] of around(k)) if (disc[q].on && !disc[q].rock) rock(q, t + 12, i && j ? .035 : .06, i, j);      // the ones beside it feel it
   }
   function step(t, dt, S) {
@@ -248,6 +253,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
   }
   const Table = window.StonesScene = { glsl: { both, view, grid: false }, n: COLS, rows: ROWS, loose: { get most() { return Math.max(4.2, P*.16); }, each(put) { for (let k = 0; k < n*n; k++) if (disc[k].s > .9) put(k, ...xy(k), radius(n)); },
     set(d, k, x, y) { const p = k*4, q = (COLS + k)*4, h = (2*COLS + HEAD)*4, i = d[h]; if (d[p + 1] < .5 || i >= FREE) return; const [u, v] = xy(k), m = MEN + i; d.set([u + x, v + y, d[p], d[p + 3]], m*4); d.set([d[p + 1], d[q]], (COLS + m)*4); d.set([d[q + 2] - x*.028, d[q + 3] - y*.028, d[q + 1]], (2*COLS + m)*4); d[p + 1] = 0; d[h] = i + 1; } }, apply, step, fill, boxes, reach, pace: 620, lobby: { roll: -.5, zoom: .88 } };
+  if (W) Table.sky = { frag: W.sky.frag, mood: () => W.sky.mood(st) };
 
   // ---------- what the pages share: the rows about to win, the flat board, the pictures, the names of the points, the hand ----------
   // b[k] = 1 | -1 | 0, wins(k, p): the cells of the row that a stone of p at k would finish, or null. The rows of the last stone come first

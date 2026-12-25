@@ -1,6 +1,6 @@
 // A place of its own for the games on the shared table (stage-scene.js, art.sky): the board stands over a deep room that drifts by itself, far below.
 // The floor stays near the table, where taken pieces lie, and thins out into the drop. A landing sends a soft light through the depth in its colour, and when a game is nearly
-// decided the depth beats slowly in the colour of the side in danger. The table and the camera never move for it. Shobu, Santorini, YINSH, mancala, abalone, checkers, tablut, amazons and reversi bring their own place.
+// decided the depth beats slowly in the colour of the side in danger. The table and the camera never move for it. Shobu, Santorini, YINSH, mancala, abalone, checkers, tablut, amazons, reversi, go and gomoku bring their own place.
 // Loaded after stage-scene.js; the game is known by its address.
 (() => {
   'use strict';
@@ -13,8 +13,6 @@
     breakthrough: { kind: 6, night: [[.002, .003, .007], [.070, .090, .150]], day: [[.42, .48, .57], [.93, .95, .98]], wind: 1.5 },
     chess: { kind: 6, night: [[.002, .002, .006], [.075, .080, .130]], day: [[.44, .47, .54], [.94, .95, .98]], wind: 1.1 },
     connect6: { kind: 3, night: [[.001, .005, .004], [.030, .100, .070]], day: [[.42, .54, .48], [.92, .98, .93]], wind: .6, spark: [.72, 1., .45] },
-    go: { kind: 0, night: [[.002, .005, .005], [.090, .140, .130]], day: [[.46, .56, .54], [.95, .98, .97]], wind: .6 },
-    gomoku: { kind: 2, night: [[.002, .004, .009], [.060, .085, .130]], day: [[.50, .58, .67], [.95, .97, 1.]], wind: .7, spark: [.80, .88, 1.] },
     hex: { kind: 5, night: [[.002, .002, .010], [.110, .070, .230]], day: [[.50, .48, .64], [.95, .93, 1.]], wind: 1 },
     janggi: { kind: 0, night: [[.004, .004, .004], [.130, .125, .110]], day: [[.55, .55, .50], [.98, .97, .93]], wind: 1 },
     konane: { kind: 1, night: [[.001, .003, .010], [.022, .095, .175]], day: [[.34, .50, .60], [.86, .95, .97]], wind: 1.2 },
