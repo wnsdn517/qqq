@@ -25,36 +25,17 @@
 <script src="../ai-kit.js"></script>
 <script src="../stage-scene.js"></script>
 <script src="../stones-scene.js"></script>
+<script src="../five-ai.js"></script>
 <script src="../quoridor-sound.js"></script>
 <script src="../online.js"></script>
 <script>
-// ---------- engine (also runs inside the worker) ----------
+// ---------- the rules (the engine is wasm/five-ai) ----------
 /* BEGIN ENGINE */
 function ENGINE() {
   const N = 15, NN = 225, CEN = 112;
   const DIRS = [[0, 1], [1, 0], [1, 1], [1, -1]];
-  const WIN = 1e9;
   const ok = (r, c) => r >= 0 && r < N && c >= 0 && c < N;
-  const SCORE = (n, oLo, oHi) => {
-    if (n >= 5) return 1e7;
-    const o = (oLo ? 1 : 0) + (oHi ? 1 : 0);
-    if (n === 4) return o === 2 ? 1e6 : o === 1 ? 1e5 : 0;
-    if (n === 3) return o === 2 ? 1e4 : o === 1 ? 1e3 : 0;
-    if (n === 2) return o === 2 ? 500 : o === 1 ? 50 : 0;
-    return 0;
-  };
-  let restrict = true, nodes = 0, deadline = 0, aborted = false;
-  // every run of 5 points on the board; a window with no enemy stone is "live"
-  // and worth more the more own stones it holds (this sees split shapes like X_XX too)
-  const WINS = [], PW = Array.from({ length: NN }, () => []);
-  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) for (const [dr, dc] of DIRS) {
-    const er = r + 4 * dr, ec = c + 4 * dc; if (!ok(er, ec)) continue;
-    const w = []; for (let k = 0; k < 5; k++) w.push((r + k * dr) * N + c + k * dc);
-    const id = WINS.length; WINS.push(w); for (const x of w) PW[x].push(id);
-  }
-  const WV = [0, 1, 14, 180, 3000, 1e7];
-  function wcount(b, w, p) { let n = 0; for (let k = 0; k < 5; k++) { const v = b[w[k]]; if (v === p) n++; else if (v === -p) return -1; } return n; }
-
+  let restrict = true;
   // consecutive stones of colour p through i (b[i] must be p), along one direction pair
   function scan(b, i, p, dr, dc) {
     const r0 = (i / N) | 0, c0 = i % N;
@@ -146,226 +127,19 @@ function ENGINE() {
     b[i] = 0;
     return res;
   }
-  // candidate points: empty within distance 2 of any stone (centre on an empty board)
-  function cands(b) {
-    const mark = new Uint8Array(NN); let any = false;
-    for (let i = 0; i < NN; i++) {
-      if (!b[i]) continue;
-      any = true;
-      const r = (i / N) | 0, c = i % N;
-      for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
-        const rr = r + dr, cc = c + dc;
-        if (ok(rr, cc) && !b[rr * N + cc]) mark[rr * N + cc] = 1;
-      }
-    }
-    if (!any) return [CEN];
-    const out = []; for (let i = 0; i < NN; i++) if (mark[i]) out.push(i);
-    return out;
-  }
-  // pattern score of the lines through empty i if p were placed there
-  function pat(b, i, p) {
-    let s = 0, fours = 0, threes = 0;
-    for (const id of PW[i]) { const n = wcount(b, WINS[id], p); if (n < 0) continue; s += WV[n + 1] - WV[n]; if (n === 3) fours++; else if (n === 2) threes++; }
-    // two separate threats at once (4-3, 3-3) are worth more than their sum
-    if (fours >= 2 || (fours && threes >= 3)) s += 20000; else if (threes >= 5) s += 2500;
-    return s;
-  }
-  const mscore = (b, i, p) => pat(b, i, p) + 0.9 * pat(b, i, -p);
-  // static evaluation: every run of colour p counted once
-  function evalFor(b, p) {
-    let s = 0;
-    for (const w of WINS) {
-      let a = 0, o = 0;
-      for (let k = 0; k < 5; k++) { const v = b[w[k]]; if (v === p) a++; else if (v) o++; }
-      if (!o) s += WV[a] * 1.15; else if (!a) s -= WV[o] * 1.3;   // side to move gets the tempo bonus
-    }
-    return s;
-  }
-  // VCF: can p win by playing fours only (each one forces a single block)?
-  function fourPts(b, p, C) {
-    const out = [];
-    for (const i of C) {
-      if (b[i]) continue;
-      for (const id of PW[i]) if (wcount(b, WINS[id], p) === 3) { out.push(i); break; }
-    }
-    return out;
-  }
-  function vcf(b, p, depth, C) {
-    if (depth <= 0 || aborted) return -1;
-    if ((++nodes & 255) === 0 && Date.now() > deadline) { aborted = true; return -1; }
-    for (const i of fourPts(b, p, C)) {
-      if (!legal(b, i, p)) continue;
-      b[i] = p;
-      if (wins(b, i, p)) { b[i] = 0; return i; }
-      const blocks = winPts(b, p, C);
-      let ok2 = -1;
-      if (blocks.length >= 2) ok2 = i;                               // double threat: cannot block both
-      else if (blocks.length === 1) {
-        const j = blocks[0];
-        b[j] = -p;
-        // the block must not make five for the defender
-        if (!wins(b, j, -p) && vcf(b, p, depth - 1, C) >= 0) ok2 = i;
-        b[j] = 0;
-      }
-      b[i] = 0;
-      if (ok2 >= 0) return ok2;
-    }
-    return -1;
-  }
-  // empty points where p wins by one stone (all are legal for p)
-  function winPts(b, p, C) {
-    const out = [];
-    for (const i of C) { if (b[i]) continue; b[i] = p; if (wins(b, i, p)) out.push(i); b[i] = 0; }
-    return out;
-  }
-  // empty i where p would make an open four
-  function openFourAt(b, i, p) {
-    b[i] = p; let f = false;
-    for (const [dr, dc] of DIRS) { const L = scan(b, i, p, dr, dc); if (L.n === 4 && L.oLo && L.oHi) { f = true; break; } }
-    b[i] = 0; return f;
-  }
-  function best(b, list, p) {
-    let bi = list[0], bv = -Infinity;
-    for (const i of list) { const v = mscore(b, i, p); if (v > bv) { bv = v; bi = i; } }
-    return bi;
-  }
-  function ordered(b, p, C) {
-    return C.filter(i => legal(b, i, p)).map(i => [mscore(b, i, p), i]).sort((x, y) => y[0] - x[0]);
-  }
-  // a stone of p at empty i makes a four (4 of some live window), so it forces a reply
-  function makesFour(b, i, p) {
-    b[i] = p; let f = false;
-    for (const id of PW[i]) if (wcount(b, WINS[id], p) >= 4) { f = true; break; }
-    b[i] = 0; return f;
-  }
-  // leaf search: stand pat, then only forcing moves (own fours, forced blocks) for qd more plies
-  function qsearch(b, p, alpha, beta, ply, qd) {
-    if ((++nodes & 31) === 0 && Date.now() > deadline) { aborted = true; return 0; }
-    const C = cands(b);
-    if (winPts(b, p, C).length) return WIN - ply;
-    const th = winPts(b, -p, C);
-    let best, list;
-    if (th.length) {
-      if (qd <= 0) return evalFor(b, p);
-      list = th.filter(i => legal(b, i, p));
-      if (!list.length) return -(WIN - ply - 1);
-      best = -Infinity;
-    } else {
-      best = evalFor(b, p);
-      if (best >= beta || qd <= 0) return best;
-      if (best > alpha) alpha = best;
-      list = C.filter(i => legal(b, i, p) && makesFour(b, i, p));
-    }
-    for (const i of list) {
-      b[i] = p;
-      const v = -qsearch(b, -p, -beta, -alpha, ply + 1, qd - 1);
-      b[i] = 0;
-      if (aborted) return 0;
-      if (v > best) { best = v; if (v > alpha) { alpha = v; if (alpha >= beta) break; } }
-    }
-    return best;
-  }
-  function negamax(b, p, depth, alpha, beta, ply) {
-    if ((++nodes & 31) === 0 && Date.now() > deadline) { aborted = true; return 0; }
-    if (depth <= 0) return qsearch(b, p, alpha, beta, ply, 4);
-    const opp = -p, C = cands(b);
-    if (winPts(b, p, C).length) return WIN - ply;
-    const th = winPts(b, opp, C);
-    let list;
-    if (th.length) {   // must block the opponent's five
-      list = th.filter(i => legal(b, i, p)).map(i => [mscore(b, i, p), i]);
-      if (!list.length) return -(WIN - ply - 1);
-    } else list = ordered(b, p, C).slice(0, 8);
-    if (!list.length) return 0;
-    let bestV = -Infinity;
-    for (const [, i] of list) {
-      b[i] = p;
-      const v = -negamax(b, opp, depth - 1, -beta, -alpha, ply + 1);
-      b[i] = 0;
-      if (aborted) return 0;
-      if (v > bestV) { bestV = v; if (v > alpha) { alpha = v; if (alpha >= beta) break; } }
-    }
-    return bestV;
-  }
-  function search(arr, p, opt) {
-    const b = Int8Array.from(arr);
-    restrict = !!opt.restrict; nodes = 0; aborted = false;
-    const t0 = Date.now(); deadline = t0 + opt.time;
-    const opp = -p, C = cands(b);
-    const all = C.filter(i => legal(b, i, p));
-    if (!all.length) return { move: -1 };
-    // 1. make five
-    const mine = winPts(b, p, C);
-    if (mine.length) return { move: mine[0], depth: 0, why: 'five' };
-    // 2. block opponent's five
-    const th = winPts(b, opp, C);
-    if (th.length) {
-      const bl = th.filter(i => legal(b, i, p));
-      if (bl.length) return { move: best(b, bl, p), depth: 0, why: 'block5' };
-    }
-    // 3. make open four
-    const ofr = all.filter(i => openFourAt(b, i, p));
-    if (ofr.length) return { move: best(b, ofr, p), depth: 0, why: 'open4' };
-    // 3b. a forced win by continuous fours
-    if (opt.vcf) {
-      const v = vcf(b, p, opt.vcf, C);
-      if (v >= 0) return { move: v, depth: 0, why: 'vcf' };
-      aborted = false;
-    }
-    // 4. block opponent's open-four point
-    const oo = C.filter(j => legal(b, j, opp) && openFourAt(b, j, opp));
-    const bl4 = oo.filter(j => legal(b, j, p));
-    if (bl4.length) return { move: best(b, bl4, p), depth: 0, why: 'block4' };
-    // weak level: no search, noisy pick among the top 8
-    if (opt.noise) {
-      const top = all.map(i => [mscore(b, i, p), i]).sort((x, y) => y[0] - x[0]).slice(0, 8);
-      let bi = top[0][1], bv = -Infinity;
-      for (const [s, i] of top) { const v = s * (0.3 + 0.7 * Math.random()); if (v > bv) { bv = v; bi = i; } }
-      return { move: bi, depth: 0 };
-    }
-    // alpha-beta over the top 10 root candidates, iterative deepening
-    let root = all.map(i => [mscore(b, i, p), i]).sort((x, y) => y[0] - x[0]).slice(0, 10).map(x => x[1]);
-    let bestMove = root[0], bestV = 0, depthDone = 0;
-    for (let d = 1; d <= opt.maxDepth; d++) {
-      let alpha = -Infinity, cur = -1, curV = -Infinity;
-      for (const i of root) {
-        b[i] = p;
-        let v;
-        if (d === 1 && opt.vcf) {   // a move that lets the opponent force a win by fours is out
-          const sv = deadline; deadline = Math.min(deadline, Date.now() + 120);
-          const w = vcf(b, opp, 10, cands(b)); aborted = false; deadline = sv;
-          v = w >= 0 ? -(WIN / 2) - 1 : -negamax(b, opp, d - 1, -Infinity, -alpha, 1);
-        } else v = -negamax(b, opp, d - 1, -Infinity, -alpha, 1);
-        b[i] = 0;
-        if (aborted) break;
-        if (v > curV) { curV = v; cur = i; if (v > alpha) alpha = v; }
-      }
-      if (aborted) break;
-      bestMove = cur; bestV = curV; depthDone = d;
-      root = [cur, ...root.filter(x => x !== cur)];
-      if (Math.abs(bestV) > WIN / 2) break;
-    }
-    return { move: bestMove, score: bestV, depth: depthDone, nodes };
-  }
   return {
     newBoard: () => new Int8Array(NN),
     wins: (b, i, p, rs) => { restrict = !!rs; return wins(b, i, p); },
     winLine: (b, i, p, rs) => { restrict = !!rs; return winLine(b, i, p); },
     legal: (b, i, p, rs) => { restrict = !!rs; return legal(b, i, p); },
-    moves: (b, p, rs) => { restrict = !!rs; return cands(b).filter(i => legal(b, i, p)); },
     anyLegal: (b, p, rs) => { restrict = !!rs; for (let i = 0; i < NN; i++) if (!b[i] && legal(b, i, p)) return true; return false; },
     count: (b, p) => { let n = 0; for (let i = 0; i < NN; i++) if (b[i] === p) n++; return n; },
-    search: (arr, p, opt) => search(arr, p, opt),
   };
 }
 
 // ---------- app ----------
 const E = ENGINE();
-const LEVELS = {
-  easy:   { time: 300,  noise: 1 },
-  normal: { time: 900,  maxDepth: 4 },
-  hard:   { time: 2500, maxDepth: 8, vcf: 14 },
-};
+const LEVELS = { easy: { nodes: 1500, depth: 1, spread: 90, fours: 1 }, normal: { nodes: 12000, depth: 4, spread: 30, fours: 4 }, hard: { ms: 3000 } }, FIRST = { nodes: 40000, depth: 7, spread: 25, fours: 12 };
 const N = 15, NN = 225, P = 16, S = 32, R = 13.5;
 const COLS = 'abcdefghijklmno';
 // Online fair play: replay a full move list from the empty board with the engine's own rules (online games always use restrict = true).
@@ -386,7 +160,7 @@ function sidesOf(list) {
 
 // ---------- the page ----------
 // a position: b[cell] = 1 for seat 0 (blue, moves first), -1 for seat 1; free: no forbidden points for the first player
-const B = StonesScene.board(15), ai = Stage.worker(ENGINE), eye = Stage.worker(ENGINE), sideOf = seat => seat ? -1 : 1;
+const B = StonesScene.board(15), ai = FiveAI.open(), eye = FiveAI.open(), sideOf = seat => seat ? -1 : 1;
 const setting = { get rule() { try { return localStorage.getItem('gmk-restrict') !== '0'; } catch { return true; } }, set rule(v) { try { localStorage.setItem('gmk-restrict', v ? '1' : '0'); } catch { } } };
 Stage.field('규칙', [['1', '금수 있음'], ['0', '금수 없음']], () => setting.rule ? '1' : '0', v => { setting.rule = v === '1'; });
 const may = (s, k) => s.over === null && Number.isInteger(k) && k >= 0 && k < NN && !s.b[k] && E.legal(s.b, k, sideOf(s.turn), !s.free);
@@ -399,14 +173,14 @@ function next(s, k) {
 const banned = s => s.bans ||= s.free || s.turn || s.over !== null ? [] : Array.from(s.b.keys()).filter(k => !s.b[k] && !E.legal(s.b, k, 1, true));
 // the rows that need one more stone
 const fours = s => s.fours ||= s.over !== null ? [] : StonesScene.threats(s.b, (k, p) => { if (!E.legal(s.b, k, p, !s.free)) return null; s.b[k] = p; const w = E.wins(s.b, k, p, !s.free) && E.winLine(s.b, k, p, !s.free); s.b[k] = 0; return w || null; }, s.last);
-const SCALE = 900, look = [null, { time: 110, maxDepth: 4, vcf: 8 }, { time: 380, maxDepth: 6, vcf: 12 }];
+const bare = s => ({ b: Array.from(s.b), p: sideOf(s.turn), rule: s.free ? 'free' : 'renju' }), all = s => Array.from(s.b.keys()).filter(k => may(s, k));
 
 Stage.mount({
   id: 'gomoku', title: '오목', hues: ['주황', '회색'], colors: [1, -1], store: 'gmk-', turns: false, place: true, calm: 700, settle: 1700, pace: 620, knock: 'put', reason: 'five',
   foes: {
     easy: { power: 1, sign: '<circle cx="12" cy="12" r="6.500"/>', good: '바로 앞의 위험은 막아요. 처음 상대로 좋아요', bad: '앞을 읽지 않아요. 두 곳을 한꺼번에 노리면 이겨요' },
     normal: { power: 3, sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '네 수 앞을 보고 막을 곳을 잘 찾아요', bad: '길게 이어지는 공격은 끝까지 못 봐요' },
-    hard: { power: 4, sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '4를 계속 두어 이기는 길을 열 수 넘게 읽어요', bad: '4 없이 천천히 조여 오는 공격은 놓칠 때가 있어요' },
+    hard: { power: 5, sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '3초 동안 깊이 읽고, 이기는 길을 끝까지 찾아요', bad: '먼저 두는 쪽이 유리해요. 먼저 두면 버티기 쉬워요' },
   },
   start: o => ({ b: E.newBoard(), turn: o && o.first ? 1 : 0, over: null, free: o ? !!o.free : !window.Online?.connected && !setting.rule, last: -1, line: null, reason: '' }), next,
   any: s => { const can = []; for (let k = 0; k < NN; k++) if (may(s, k)) can.push(k); return can[Math.floor(Math.random()*can.length)]; }, key: s => s.turn + (s.free ? 'f' : '') + s.b.join(''), text: k => B.name(k),
@@ -415,18 +189,9 @@ Stage.mount({
   // older records do not say which rule they were played by, nor who began: the reading that fits the whole game
   from(r) { const fit = o => { let s = this.start(o); for (const k of r.moves || []) { const q = next(s, k); if (!q) return -1; s = q; } return r.result === 'draw' ? +(s.over === 2) : r.mode !== 'local' ? 1 : +(s.over === (r.result === 'p1' ? 0 : 1)); }; const all = [{ first: 0, free: false }, { first: 0, free: true }, { first: 1, free: false }, { first: 1, free: true }]; return all.sort((a, b) => fit(b) - fit(a))[0]; },
 
-  ask(s, level) { const o = { ...LEVELS[level], restrict: !s.free }, b = Array.from(s.b), p = sideOf(s.turn); return ai.ask(o.time + 4000, 'search', b, p, o).then(r => (r || E.search(b, p, { ...o, time: 400 })).move); },
-  stop: () => ai.stop(),
-  async judge(s0, k) {
-    let s = s0, only = null; for (let i = 0; i < 6; i++) {      // a forced answer gets no score from the search: judge what it leads to
-      if (s.over !== null) return { x: s.over === 2 ? 0 : s.over ? -6 : 6, best: only, sure: true };
-      const p = sideOf(s.turn), r = await eye.ask(4000, 'search', Array.from(s.b), p, { ...look[k], restrict: !s.free }); if (!r || !(r.move >= 0)) return null; only ??= r.move;
-      if (['five', 'open4', 'vcf'].includes(r.why)) return { x: p*5, best: only, sure: r.why === 'five' };
-      if (r.score !== undefined) return { x: p*(Math.abs(r.score) > 1e8 ? Math.sign(r.score)*4.5 : Math.max(-3.2, Math.min(3.2, r.score/SCALE))), best: only };
-      s = next(s, r.move); if (!s) return null;
-    }
-    return { x: 0, best: only };
-  },
+  ask: (s, level) => FiveAI.ask(ai, bare(s), level === 'hard' && E.count(s.b, 1) < 3 ? FIRST : LEVELS[level], all(s)),      // the strong level does not begin every game alike
+  stop() { ai.stop(); }, ponder(s, level) { if (level === 'hard' && ai.wasm) ai.ponder(40000, 40, 'deep', bare(s), { ms: 250 }); },
+  judge: (s, k) => s.over !== null ? { x: s.over === 2 ? 0 : s.over ? -6 : 6, sure: true } : FiveAI.judge(eye, bare(s), k),
   rule: s => s.free ? '금수 없음' : '금수 있음',
   scene(s, prev, k, ui) {
     const c = [ui.color(0), ui.color(1)], hot = ui.better ?? ui.hot ?? -1, b = Array.from(s.b, v => v ? c[v > 0 ? 0 : 1] : -1);
