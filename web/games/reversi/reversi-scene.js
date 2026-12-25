@@ -9,14 +9,14 @@ const float PITCH = 62., TH = 28.5, NC = 8.;
 /*GRID*/
 const float DR = ${DR}., DH = ${DH};
 float tone(vec2 id){ return 0.; }                 // how much lighter a tile is than its neighbours
-// D(k, 0) = lift, angle, axis, size | D(k, 1) = colour of the upper face, glow, how solid, colour share of the light | D(k, 2) = tile: strength, rim, colour, dot
+// D(k, 0) = lift, angle, axis, size | D(k, 1) = colour of the upper face, glow, how solid, colour share of the light | D(k, 2) = tile: strength, rim, colour, dot | D(k, 3) = pushed askew: x y
 vec4 light(vec2 p){
   vec2 q = floor(p/PITCH + 4.); vec4 s = vec4(0, 0, 1, 1); vec2 dn = -uKey.xy/uKey.z;
   for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
     vec2 c = q + vec2(i, j); if (min(c.x, c.y) < 0. || max(c.x, c.y) > 7.) continue;
     int k = int(c.y*8. + c.x); vec2 at = (c - 3.5)*PITCH; vec4 a = D(k, 0), t = D(k, 2);
     if (t.w > .01) { float d = length(p - at); s[t.z > .5 ? 1 : 0] += t.w*exp(-d*d/150.)*.2; }
-    if (a.w < .01) continue;
+    if (a.w < .01) continue; at += D(k, 3).xy;
     vec4 b = D(k, 1); float up = max(a.x, 0.), d = length(p - at), R = DR*a.w, e = max(d - R, 0.);
     float li = b.y*b.z*a.w*(exp(-e/7.)*.42 + exp(-e/30.)*.17)/(1. + up*.03);
     s.x += li*(1. - b.w)*.8; s.y += li*b.w*.10;
@@ -46,7 +46,7 @@ void pieces(vec3 ro, vec3 rd, inout Hit h){
   for (int i = 0; i < 14; i++) {
     if (min(c.x, c.y) >= 0. && max(c.x, c.y) <= 7.) {
       int k = int(c.y*8. + c.x); vec4 a = D(k, 0);
-      if (a.w > .01) { float t; vec3 n, q; if (puck(ro, rd, (c - 3.5)*PITCH, a, t, n, q) && t < h.t) { h.t = t; h.n = n; h.m = 20; h.a = vec4(q, 0); h.b = D(k, 1); return; } }
+      if (a.w > .01) { float t; vec3 n, q; if (puck(ro, rd, (c - 3.5)*PITCH + D(k, 3).xy, a, t, n, q) && t < h.t) { h.t = t; h.n = n; h.m = 20; h.a = vec4(q, 0); h.b = D(k, 1); return; } }
     }
     if (min(tm.x, tm.y) > 1.) break;
     if (tm.x < tm.y) { c.x += st.x; tm.x += inv.x; } else { c.y += st.y; tm.y += inv.y; }
@@ -144,7 +144,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
   }
   let ghost = 0, ghostAt = -1;
   function fill(data) {
-    let top = 2*DH + 1;
+    let top = 2*DH + 1; data.fill(0, 3*N*4);
     for (let k = 0; k < N; k++) {
       const d = disc[k], q = tile[k], share = d.c ? 1 : 0, half = (1 - Math.cos(d.a))/2;
       data.set([d.z, d.a, d.ax, d.s], k*4); data.set([d.c, d.glow, 1, share + (1 - 2*share)*half], (N + k)*4); data.set([q.a, q.rim, q.c, q.dot], (2*N + k)*4);
@@ -157,9 +157,9 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
   function reach(a, b, add) {
     for (let k = 0; k < N; k++) {
       const [x, y] = xy(k), p = k*4, q = (N + k)*4, r = (2*N + k)*4, d = i => a[i] !== b[i];
-      if (d(p) || d(p + 1) || d(p + 2) || d(p + 3) || d(q) || d(q + 1) || d(q + 2) || d(q + 3)) add(x, y, 2.5*PITCH + 3, Math.max(a[p], b[p]) + DR + 2*DH);
+      if (d(p) || d(p + 1) || d(p + 2) || d(p + 3) || d(q) || d(q + 1) || d(q + 2) || d(q + 3) || d(p + 3*N*4) || d(p + 3*N*4 + 1)) add(x, y, 2.5*PITCH + 3, Math.max(a[p], b[p]) + DR + 2*DH);
       else if (d(r + 3) || d(r + 2)) add(x, y, 2.5*PITCH + 3, 2*DH); else if (d(r) || d(r + 1)) add(x, y, PITCH/2 + 2);
     }
   }
-  window.ReversiScene = { glsl: { both, view, grid: true }, n: N, rows: 3, apply, step, fill, reach, pace: 1100, lobby: { roll: -.5 } };
+  window.ReversiScene = { glsl: { both, view, grid: true }, n: N, rows: 4, loose: { most: 6.8, each(put) { disc.forEach((d, k) => { if (d.s > .5) put(k, ...xy(k), DR); }); }, set(d, k, x, y) { d[(3*N + k)*4] = x; d[(3*N + k)*4 + 1] = y; const v = Math.hypot(x, y); if (v > .05) { d[k*4] += v*.42; d[k*4 + 1] += v*.026; d[k*4 + 2] = Math.atan2(-x, y); } } }, apply, step, fill, reach, pace: 1100, lobby: { roll: -.5 } };
 })();

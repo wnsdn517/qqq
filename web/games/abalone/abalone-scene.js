@@ -218,6 +218,6 @@ vec3 sky(vec3 ro, vec3 rd){
     for (let k = 0; k < 81; k++) if (differ(k, 0)) { const [x, y] = spot(k % 9 - 4, Math.floor(k/9) - 4); add(x, y, 33); }
     for (let i = 0; i < 6; i++) if (differ(i, 4)) for (const d of [a, b]) { const k = (324 + i)*4; if (d[k + 2] > .01) add(d[k], d[k + 1], 78, 2*R); }
   }
-  window.AbaloneScene = { glsl: { both, view, grid: false }, n: 81, rows: 5, apply, step, fill, boxes, reach, pace: 1350, sky: { frag: sea, mood }, lobby: { roll: -.35, zoom: 1.02 },
+  window.AbaloneScene = { glsl: { both, view, grid: false }, n: 81, rows: 5, loose: { row: 1, n: 28, r: 20, most: 5, carry: true }, apply, step, fill, boxes, reach, pace: 1350, sky: { frag: sea, mood }, lobby: { roll: -.35, zoom: 1.02 },
     play: { tilt: .50, zoom: .96, small: .955, H: 1300, y: .485 }, end: { tilt: .84, roll: .2 }, pick(o, d) { const t = (6 - o[2])/d[2]; return { x: o[0] + d[0]*t, y: o[1] + d[1]*t }; }, at, way, NB, CELLS, PITCH };
 })();

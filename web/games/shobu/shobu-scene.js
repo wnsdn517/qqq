@@ -207,7 +207,7 @@ vec3 sky(vec3 ro, vec3 rd){
   const boxes = (d, put) => { for (let i = 0; i < 32; i++) if (d[i*4 + 3] > .05) { const tip = Math.abs(d[(N + i)*4 + 2]) > .02, r = 22.5*Math.max(1, d[i*4 + 3]); put(i, d[i*4], d[i*4 + 1], r, d[i*4 + 2] - (tip ? r : 9.5), d[i*4 + 2] + (tip ? r : 9.5)); } };
   // a line of sight meets the top of the stones' layer: the cell under it
   function pick(o, d) { const at = z => { const t = (z - o[2])/d[2]; return [o[0] + d[0]*t, o[1] + d[1]*t]; }, cell = ([x, y]) => { const c = Math.floor((x - (x < 0 ? -BX : BX))/P + 2), r = Math.floor((y - (y < 0 ? -BY : BY))/P + 2); return c < 0 || r < 0 || c > 3 || r > 3 ? -1 : (y < 0 ? 0 : 32) + (x < 0 ? 0 : 16) + r*4 + c; }; const a = cell(at(8)), k = a >= 0 && st && st.b[a] ? a : cell(at(0)); return { cell: k, x: k < 0 ? 999 : X(k), y: k < 0 ? 999 : Y(k) }; }
-  window.ShobuScene = { glsl: { both, view, grid: false }, n: N, rows: 6, apply, step, fill, boxes, pick, X, Y, P, pace: 1900,
+  window.ShobuScene = { glsl: { both, view, grid: false }, n: N, rows: 6, loose: { n: 32, r: R, most: 5.5, turn: .5, carry: true, set(d, i, x, y, a) { d[i*4] += x; d[i*4 + 1] += y; d[(N + i)*4 + 3] += a; } }, apply, step, fill, boxes, pick, X, Y, P, pace: 1900,
     lamp: [.69, .74], sky: { frag: drop, mood: () => [pool, poolC] },
     play: { tilt: .50, roll: 0, zoom: .93, small: .95, H: 1200, y: .51 }, lobby: { roll: -.52, tilt: 1.0, zoom: .95, right: .02 }, end: { tilt: .92, roll: .34 } };
 })();

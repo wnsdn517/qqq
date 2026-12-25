@@ -13,7 +13,7 @@
 
   const both = `
 const float HW = ${f(HW)}, HR = ${f(HR)}, A = ${f(A)}, H = ${f(H)};
-// D(k, 0) = a stone: lift, size, how solid, colour | D(k, 1) = glow, last move | D(k, 2) = a mark on the tile: strength, colour
+// D(k, 0) = a stone: lift, size, how solid, colour | D(k, 1) = glow, last move | D(k, 2) = a mark on the tile: strength, colour | D(k, 3) = pushed askew: x y (board's axes), turn
 // D(${HEAD}, 0) = the sides: strength and colour of the first pair, of the second | D(${HEAD}, 1) = the stone being swapped: x y z size | D(${HEAD}, 2) = its turn (cos, sin), colour above, colour below
 vec2 cn(vec2 p){ return vec2(p.x*${f(CO)} + p.y*${f(SI)}, p.y*${f(CO)} - p.x*${f(SI)}); }      // from the room to the board's own axes, and back
 vec2 wd(vec2 p){ return vec2(p.x*${f(CO)} - p.y*${f(SI)}, p.y*${f(CO)} + p.x*${f(SI)}); }
@@ -35,7 +35,7 @@ vec4 light(vec2 w){
   vec4 s = vec4(0, 0, 1, 1), E = D(${HEAD}, 0), T = D(${HEAD}, 1); vec2 p = cn(w), dn = cn(-uKey.xy/uKey.z); ivec2 q = cellOf(p);
   for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
     ivec2 c = q + ivec2(i, j); if (!real(c)) continue; int k = c.y*${N} + c.x; vec4 a = D(k, 0); if (a.y < .01) continue;
-    vec2 l = p - mid(c); float up = max(a.x, 0.), R = A*a.y, e = max(hexSd(l, R), 0.), g = D(k, 1).x;
+    vec2 l = p - mid(c) - D(k, 3).xy; float up = max(a.x, 0.), R = A*a.y, e = max(hexSd(l, R), 0.), g = D(k, 1).x;
     float li = g*a.z*a.y*(exp(-e/4.6)*.34 + exp(-e/17.)*.09)/(1. + up*.03); s.x += li*(1. - a.w)*.8; s.y += li*a.w*.09;
     vec2 u = dn*(up + H*.9); float m = clamp(dot(l - dn*up, u - dn*up)/max(dot(u - dn*up, u - dn*up), .5), 0., 1.), soft = 1.2 + up*.16;
     s.z *= mix(1., mix(.10, 1., smoothstep(-soft, soft, hexSd(l - mix(dn*up, u, m), R*.97))), a.z); s.w *= 1. - .5*exp(-e/3.6)*exp(-up/12.)*a.z*a.y;
@@ -68,7 +68,7 @@ void pieces(vec3 ro, vec3 rd, inout Hit h){
   vec3 o = vec3(cn(ro.xy), ro.z), d = vec3(cn(rd.xy), rd.z), n; float t = (uTop - o.z)/d.z, end = -o.z/d.z, u; ivec2 c = cellOf((o + d*t).xy);
   for (int i = 0; i < 28; i++) {
     vec2 C = mid(c);
-    if (real(c)) { int k = c.y*${N} + c.x; vec4 a = D(k, 0); if (a.y > .01 && gem(o - vec3(C, a.x), d, A*a.y, false, u, n) && u < h.t) { h.t = u; h.n = vec3(wd(n.xy), n.z); h.n = normalize(h.n); h.m = 20; h.a = vec4((o.xy + d.xy*u - C)/a.y, n.z > .99 && n.x == 0. ? 1. : 0., a.w); h.b = vec4(D(k, 1).xy, a.z, 0); break; } }
+    if (real(c)) { int k = c.y*${N} + c.x; vec4 a = D(k, 0); vec4 w = D(k, 3); mat2 M = mat2(cos(w.z), -sin(w.z), sin(w.z), cos(w.z)); vec3 e = o - vec3(C + w.xy, a.x), f = d; e.xy = M*e.xy; f.xy = M*f.xy; if (a.y > .01 && gem(e, f, A*a.y, false, u, n) && u < h.t) { h.t = u; vec2 n1 = n.xy; n.xy = n.xy*M; h.n = vec3(wd(n.xy), n.z); h.n = normalize(h.n); h.m = 20; h.a = vec4((e.xy + f.xy*u)/a.y, n.z > .99 && n1.x == 0. ? 1. : 0., a.w); h.b = vec4(D(k, 1).xy, a.z, 0); break; } }
     float far = 1e9; ivec2 go = ivec2(0);
     for (int j = 0; j < 3; j++) { float v = dot(d.xy, WAY[j]), s = v < 0. ? -1. : 1.; if (abs(v) < 1e-6) continue; float w = (HW*.5 - s*dot(o.xy - C, WAY[j]))/abs(v); if (w < far) { far = w; go = (j == 0 ? ivec2(1, 0) : j == 1 ? ivec2(0, 1) : ivec2(-1, 1))*int(s); } }
     if (far > end) break; c += go;
@@ -178,7 +178,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
   // what of the picture changes with the data: a stone's light ends two cells away
   function reach(a, b, add) {
     if (differ(a, b, HEAD)) return add(0, 0, HALF + 60, H);
-    for (let k = 0; k < NN; k++) if (differ(a, b, k) || differ(a, b, W + k) || differ(a, b, 2*W + k)) { const [x, y] = at(k), z = Math.max(a[k*4], b[k*4]); add(x, y, 92 + z*.8, z + H); }
+    for (let k = 0; k < NN; k++) if (differ(a, b, k) || differ(a, b, W + k) || differ(a, b, 2*W + k) || differ(a, b, 3*W + k)) { const [x, y] = at(k), z = Math.max(a[k*4], b[k*4]); add(x, y, 92 + z*.8, z + H); }
     if (differ(a, b, W + HEAD) || differ(a, b, 2*W + HEAD)) for (const d of [a, b]) { const i = (W + HEAD)*4; if (d[i + 3] > .01) add(...wd(d[i], d[i + 1]), 110 + d[i + 2]*.8, d[i + 2] + A); }
   }
 
@@ -244,5 +244,5 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       ui: () => ({ hot, cross: pin >= 0 || !!(down && hot >= 0 && dense()) }), hint: () => pin >= 0 ? '한 번 더 누르면 놓아요' : '',
     };
   }
-  window.HexScene = { glsl: { both, view, grid: false }, n: W, rows: 3, apply, step, fill, reach, pace: 620, lobby: { roll: .62, zoom: .9 }, at, mirror, name, flat, picture, coords, hand, PITCH: HW };
+  window.HexScene = { glsl: { both, view, grid: false }, n: W, rows: 4, loose: { most: 2.6, turn: .20, each(put) { disc.forEach((d, k) => { if (d.s > .5 && !d.wait) put(k, ...at(k), A); }); }, set(d, k, x, y, a) { d.set([x*CO + y*SI, y*CO - x*SI, a], (3*W + k)*4); } }, apply, step, fill, reach, pace: 620, lobby: { roll: .62, zoom: .9 }, at, mirror, name, flat, picture, coords, hand, PITCH: HW };
 })();

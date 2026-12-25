@@ -368,5 +368,5 @@ vec3 body(int i, vec3 q, float ao, mat3 M, vec3 P, vec3 N, vec3 ro, vec3 rd){
   }
 
   const glsl = { get both() { return both(); }, view, grid: true };
-  window.ChessScene = { tall: TALL, hand, art: { glsl, mesh, atlas, n: COLS, rows: ROWS, apply, step, fill, reach, pick, pace: 1250, lamp: [.84, 1.12], play: { tilt: .67, zoom: .97, small: .925, H: 2500, y: .515 }, lobby: { roll: -.5, tilt: 1.0, zoom: .9 }, end: { tilt: 1.02, roll: .30, zoom: .83, small: .74 } } };
+  window.ChessScene = { tall: TALL, hand, art: { glsl, mesh, atlas, n: COLS, rows: ROWS, loose: { n: MAX, r: 25, most: 6, turn: .30, carry: true, set(d, i, x, y, a) { d[i*4] += x; d[i*4 + 1] += y; d[(COLS + i)*4 + 3] += a; } }, apply, step, fill, reach, pick, pace: 1250, lamp: [.84, 1.12], play: { tilt: .67, zoom: .97, small: .925, H: 2500, y: .515 }, lobby: { roll: -.5, tilt: 1.0, zoom: .9 }, end: { tilt: 1.02, roll: .30, zoom: .83, small: .74 } } };
 })();

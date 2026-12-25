@@ -33,6 +33,7 @@ const vec3 SIDE[5] = vec3[5](vec3(.9957, -.0929, .7634), vec3(-.9957, -.0929, .7
 // 21 the board; 20 a piece: h.a = the point in its own frame and its number, h.n: the way out of it there, in its own frame too
 void table(vec3 ro, vec3 rd, float t0, inout Hit h){ h.t = t0; h.m = 21; h.n = vec3(0, 0, 1); }
 vec3 own(vec3 v, float cs, float a){ v.xy *= cs; if (a > .001) { float c = cos(a), s = sin(a); v.xz = vec2(c*v.x - s*v.z, s*v.x + c*v.z); } return v; }
+vec3 tw(vec3 v, int i, float k){ float a = D(i, ${CR + cry.rows}).x*k, c = cos(a), s = sin(a); return vec3(c*v.x + s*v.y, c*v.y - s*v.x, v.z); }      // askew: into the piece's own way, and out of it
 vec3 out3(vec3 v, float cs, float a){ if (a > .001) { float c = cos(a), s = sin(a); v.xz = vec2(c*v.x + s*v.z, c*v.z - s*v.x); } v.xy *= cs; return v; }
 bool cut(vec3 o, vec3 d, vec3 n, float k, inout float t, inout float far, inout vec3 N){ float den = dot(d, n), num = k - dot(o, n); if (den < -1e-6) { float x = num/den; if (x > t) { t = x; N = n; } } else if (den > 1e-6) far = min(far, num/den); else if (num < 0.) return false; return t <= far; }
 bool piece(vec3 o, vec3 d, float r, float H, out float t, out vec3 n){
@@ -43,7 +44,7 @@ bool piece(vec3 o, vec3 d, float r, float H, out float t, out vec3 n){
 }
 void one(int i, vec2 A, vec2 s, float ss, vec3 ro, vec3 rd, inout Hit h){
   vec4 a = D(i, 0); if (a.w < .01) return; vec4 c = D(i, 2); vec2 q = a.xy - A; q -= s*clamp(dot(q, s)/ss, 0., 1.); if (dot(q, q) > c.x*c.x*1.75) return;
-  float cs = D(i, 1).y > .5 ? -1. : 1., t; vec3 n, up = vec3(0, 0, c.y*.5), o = own(ro - a.xyz - up, cs, c.w) + up, d = own(rd, cs, c.w); if (piece(o, d, c.x, c.y, t, n) && t < h.t) { h.t = t; h.n = n; h.m = 20; h.a = vec4(o + d*t, float(i)); h.b = D(i, 1); }
+  float cs = D(i, 1).y > .5 ? -1. : 1., t; vec3 n, up = vec3(0, 0, c.y*.5), o = own(tw(ro - a.xyz - up, i, 1.), cs, c.w) + up, d = own(tw(rd, i, 1.), cs, c.w); if (piece(o, d, c.x, c.y, t, n) && t < h.t) { h.t = t; h.n = n; h.m = 20; h.a = vec4(o + d*t, float(i)); h.b = D(i, 1); }
 }
 void pieces(vec3 ro, vec3 rd, inout Hit h){
   if (rd.z > -.001) return;
@@ -77,7 +78,7 @@ vec3 board(vec3 P, vec3 N, float px){
 vec3 shade(vec3 ro, vec3 rd, Hit h){
   vec3 P = ro + rd*h.t; float px = h.t/uF, sunk = 0.; int i = int(h.a.w + .5); if (h.m == 20) sunk = smoothstep(.35, 1., -D(i, 0).z/D(i, 2).y);
   vec3 ground = vec3(0.); if (h.m != 20 || sunk > 0.) { float t0 = -ro.z/rd.z; ground = slabSd((ro + rd*t0).xy) < 0. ? board(ro + rd*t0, vec3(0, 0, 1), t0/uF) : cGroove*.3; } if (h.m != 20) return ground;
-  vec3 q = h.a.xyz, n0 = h.n; vec4 c = D(i, 2); float r = c.x, cs = h.b.y > .5 ? -1. : 1., id = h.a.w*17.3, k = 0., dark = 0., edge = 0., both2 = floor(h.b.x/32. + .001), type = h.b.x - both2*32.; bool top = n0.z > .985, back = n0.z < -.985; vec3 d0 = own(rd, cs, c.w), key = own(uKey, cs, c.w);
+  vec3 q = h.a.xyz, n0 = h.n; vec4 c = D(i, 2); float r = c.x, cs = h.b.y > .5 ? -1. : 1., id = h.a.w*17.3, k = 0., dark = 0., edge = 0., both2 = floor(h.b.x/32. + .001), type = h.b.x - both2*32.; bool top = n0.z > .985, back = n0.z < -.985; vec3 d0 = own(tw(rd, i, 1.), cs, c.w), key = own(tw(uKey, i, 1.), cs, c.w);
   if (back) type = both2; bool face = (top || back) && type < 31.;
   if (face) {                                                // the character, cut into the wood and filled
     float mir = back ? -1. : 1., span = r*1.08*${(CELL/INK).toFixed(4)}, lod = max(0., log2(${CELL}.*px/span)); vec2 uv = vec2(q.x*mir, q.y - r*.10)/span + .5, cell = vec2(mod(type, 8.), floor(type/8.) + D(39, ${CR}).x*2.); float e = max(max(px*.7, .35), .5)/span;
@@ -86,7 +87,7 @@ vec3 shade(vec3 ro, vec3 rd, Hit h){
     vec2 to = vec2(key.x*mir, key.y)/max(abs(key.z), .3)*deep*2.4/span; for (int j = 1; j <= 4; j++) dark += (1. - ink(uv + to*float(j)*.25, cell, lod))*.25; dark *= k;
     edge = clamp(ink(uv + to*.55, cell, lod) - k, 0., 1.); n0 = normalize(n0 + vec3(g.x*mir, g.y, 0.)*1.3);
   }
-  vec3 N = out3(n0, cs, c.w); float n = tsuge(q.xy + id), dif = max(dot(N, uKey), 0.), foot = smoothstep(-1., 6., P.z);
+  vec3 N = tw(out3(n0, cs, c.w), i, -1.); float n = tsuge(q.xy + id), dif = max(dot(N, uKey), 0.), foot = smoothstep(-1., 6., P.z);
   vec3 wood = mix(vec3(.88, .56, .22), vec3(1., .78, .42), n*.85 + .1)*(h.b.y > .5 ? vec3(.90, .80, .68) : vec3(1.02, 1.02, 1.))*mix(1., .86, uDark), paint = type > 8.5 ? vec3(.60, .022, .010) : vec3(.016, .012, .010);
   if (!top && !back) wood *= n0.z > .5 ? 1.03 : mix(.52, .80, foot);
   vec3 col = mix(wood, paint, k)*(amb()*mix(.55, 1., foot) + cLamp*dif*1.35); col *= 1. - .62*dark; col += wood*edge*(amb()*.35 + cLamp*.75);
@@ -171,5 +172,5 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     for (let i = 0; i < N; i++) if (differ(i*4) || differ((N + i)*4) || differ((2*N + i)*4)) for (const d of [a, b]) if (d[i*4 + 3] >= .01) add(d[i*4], d[i*4 + 1], 122, d[i*4 + 2] + d[(2*N + i)*4 + 1] + (d[(2*N + i)*4 + 3] ? 30 : 0));
     for (let s = 0; s < 81; s++) if (differ(((3 + Math.floor(s/N))*N + s % N)*4)) add(...at(s), 34);
   }
-  window.ShogiScene = Object.assign(art, { glsl: { both, view, grid: false }, n: N, rows: CR + cry.rows, cries: true, apply, step, fill, boxes, reach, atlas, pace: 1250, lobby: { roll: -.42, zoom: .92 }, at, PX, PY, L });
+  window.ShogiScene = Object.assign(art, { glsl: { both, view, grid: false }, n: N, rows: CR + cry.rows + 1, cries: true, loose: { n: N, r: 24, most: 4.5, turn: .20, carry: true, set(d, i, x, y, a) { d[i*4] += x; d[i*4 + 1] += y; d[((CR + cry.rows)*N + i)*4] = a; } }, apply, step, fill, boxes, reach, atlas, pace: 1250, lobby: { roll: -.42, zoom: .92 }, at, PX, PY, L });
 })();

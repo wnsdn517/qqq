@@ -10,7 +10,7 @@
 //   StageScene.enable(bool)                      the 입체 효과 setting (shared with Quoridor)
 //   StageScene.use(art)                          the same game drawn another way; .leans: play is seen at a slant, so the SVG lies over another picture
 //   StageScene.ring({x, y, c, size, amp, dur})   a ring of light running out over the board
-//   StageScene.side                              0 seen from straight above .. 1 seen from the side. During play the table gives way under a finger (UI.hand) and swings when it is turned round, but never moves by itself at a move: a board that heaves at every move is tiring
+//   StageScene.side                              0 seen from straight above .. 1 seen from the side. During play the table stands firm and only swings when it is turned round: a board that heaves at every move is tiring
 //   StageScene.hush(0..1, ms)                    the lamp goes down (somebody is thinking), within about ms; .slow(rate, ms): time runs slower for a while
 //   StageScene.weight(0..1)                      how much the move about to be shown takes: the light of its landing runs further
 //   StageScene.lead(0..1)                        how the game stands for the near player: the players' lights on the floor at their ends of the table follow it
@@ -26,6 +26,9 @@
 //   glsl.view   `void table(vec3 ro, vec3 rd, float t0, inout Hit h)`, `void pieces(vec3 ro, vec3 rd, inout Hit h)`,
 //               `vec3 shade(vec3 ro, vec3 rd, Hit h)`, `vec3 air(vec3 ro, vec3 rd, float T)`
 //   glsl.own    optional: true: pieces() finds everything a line of sight can meet, the room too, from any side (an upright board one can walk around)
+//   loose       optional: what a hard rub of the finger can push a little out of its place; it lies askew for a moment and slides back.
+//               {most: how far, turn: how much it turns, r, row, from, n: items i with x y - size at D(from + i, row)}, or each(put): put(i, x, y, r), and set(data, i, dx, dy, turn) if there is more to it
+//               carry: pieces are dragged in this game, so a rub that begins on one's own piece is a move
 //   atlas       optional: () -> a canvas, read in glsl.view through `uniform sampler2D uAtlas`; lamp: how bright it is, [by night, by day]
 //   fill        writes n * rows * 4 numbers, read in the shader with D(i, row)
 //   lobby, end  optional: {roll, zoom, tilt, turn, right} how the camera stands there (end: zoom and small are its size on a wide screen and on a phone). turn: seen from beside, for a board that stands upright
@@ -239,7 +242,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     const texture = (w, h, inner, type, filter) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, inner, w, h, 0, gl.RGBA, type, null); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
-    tex = texture(art.n, art.rows, gl.RGBA32F, gl.FLOAT, gl.NEAREST); data = new Float32Array(art.n*art.rows*4); was = new Float32Array(data.length); tilesTex = gl.createTexture(); tiles = null; look = keyWas = ''; soft = null; ringWas = [];
+    tex = texture(art.n, art.rows, gl.RGBA32F, gl.FLOAT, gl.NEAREST); data = new Float32Array(art.n*art.rows*4); was = new Float32Array(data.length); tilesTex = gl.createTexture(); tiles = null; loose.clear(); look = keyWas = ''; soft = null; ringWas = [];
     if (art.atlas) {
       gl.activeTexture(gl.TEXTURE2); const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, art.atlas()); gl.generateMipmap(gl.TEXTURE_2D);
       for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); gl.activeTexture(gl.TEXTURE0);
@@ -256,7 +259,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
 
   function mount(o) {
     board = o.board; tint = o.tint; onLost = o.lost || null; art = o.art; pace = o.art.pace || pace;
-    hand = UI.hand({ board, wake, at: () => ({ on, name, tilt: cam?.tilt, up: !!art.lobby?.turn, eye: on && eye.m ? eye : null, px: on ? cv.width/innerWidth : 1, mine: !!live?.mine }),
+    hand = UI.hand({ board, wake, brush, at: () => ({ on, grip: StageScene.grip, name, tilt: cam?.tilt, up: !!art.lobby?.turn, eye: on && eye.m ? eye : null, px: on ? cv.width/innerWidth : 1, mine: !!live?.mine }),
       tap(p, x) { ring({ x: p[0], y: p[1], c: shown?.turn ?? 0, size: 330, amp: .85, dur: 1300 }); StageScene.ontap?.(x); } });
     try { wanted = localStorage.getItem('qqq-q-scene') !== '0'; } catch { }
     if (wanted) start();
@@ -366,6 +369,21 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
   let spotAt = { x: 0, f: -1 }, drawn = 0, landed = null;      // where the last ring began: the sound of a landing comes from there
   function land(kind, i) { if (run && !run.t0 && !run.win) run.at = Math.min(run.at, now() + 60); StageScene.from = spotAt.f === drawn ? Math.max(-1, Math.min(1, spotAt.x/HALF*(flip() ? -1 : 1))) : 0; landed?.(kind, i); }
 
+  // ---------- a hard rub: the pieces under it are pushed askew and slide back ----------
+  let loose = new Map();
+  function brush(a, b, k) {
+    const L = art.loose; if (!L || !data || name !== 'play') return false; const x = b[0] - a[0], y = b[1] - a[1], len = Math.hypot(x, y) || 1, ux = x/len, uy = y/len; let hit = 0, any = false;
+    const put = (i, px, py, r) => {
+      const at = Math.max(0, Math.min(len, (px - a[0])*ux + (py - a[1])*uy)), ox = px - a[0] - ux*at, oy = py - a[1] - uy*at, d = Math.hypot(ox, oy); if (d > r*.92) return; any = true;
+      let q = loose.get(i); if (q && T < q.till - 90) return; if (!q) loose.set(i, q = { x: 0, y: 0, a: 0 });
+      const vx = ux*.85 + ox/r*.6, vy = uy*.85 + oy/r*.6, v = Math.hypot(vx, vy) || 1, m = L.most*(.8 + .2*k); q.tx = vx/v*m; q.ty = vy/v*m; q.ta = (L.turn || 0)*(ux*oy - uy*ox > 0 ? -1 : 1)*(.75 + .25*k)*(.6 + .5*Math.min(1, d/r*1.6)); q.till = T + 290 + Math.random()*130; hit++;
+    };
+    if (L.each) L.each(put); else for (let i = 0; i < L.n; i++) { const p = ((L.row || 0)*art.n + (L.from || 0) + i)*4; if (data[p + 3] > .5) put(i, data[p], data[p + 1], L.r); }
+    if (hit) StageScene.onbrush?.(hit); return any;
+  }
+  function settling(dt) { for (const [i, q] of loose) { const out = T < q.till, k = 1 - Math.exp(-dt/(out ? 26 : 95)); q.x += ((out ? q.tx : 0) - q.x)*k; q.y += ((out ? q.ty : 0) - q.y)*k; q.a += ((out ? q.ta : 0) - q.a)*k; if (!out && Math.abs(q.x) + Math.abs(q.y) < .06 && Math.abs(q.a) < .003) loose.delete(i); } }
+  function askew() { const L = art.loose; for (const [i, q] of loose) if (L.set) L.set(data, i, q.x, q.y, q.a); else { const p = ((L.row || 0)*art.n + (L.from || 0) + i)*4; data[p] += q.x; data[p + 1] += q.y; } }
+
   // ---------- drawing ----------
   // one loop only: a wake-up during a frame (inside step) is picked up by that frame's own end
   function wake() { if (!raf && !drawing && on && !document.hidden) { last = now(); raf = requestAnimationFrame(frame); } }
@@ -390,7 +408,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
       }
       if (!idle) busy = true;
     }
-    if (art.step(T, dt*pace1, StageScene)) busy = true;
+    if (art.step(T, dt*pace1, StageScene)) busy = true; if (loose.size) { settling(dt*pace1); busy = true; }
     return busy;
   }
   function fit() {
@@ -436,7 +454,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
   function sort() {
     const w = (cv.width >> TILE) + 1, h = (cv.height >> TILE) + 1, fresh = !tiles || tiles.w !== w || tiles.h !== h; if (fresh) tiles = Object.assign(new Uint32Array(w*h), { w, h }); else tiles.fill(0);
     art.boxes?.(data, (i, x, y, r, z0, z1) => {
-      const [a, b, c, d] = span(x, y, r, z0, z1); if (c <= a || d <= b) return;
+      const [a, b, c, d] = span(x, y, loose.size ? r + 8 : r, z0, z1); if (c <= a || d <= b) return;
       for (let v = (cv.height - d) >> TILE, e = (cv.height - b) >> TILE; v <= e; v++) for (let u = a >> TILE, f = c >> TILE; u <= f; u++) tiles[v*w + u] |= 1 << i;
     });
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, tilesTex);
@@ -478,7 +496,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
     const kx = -.42, ky = -.52, kc = Math.cos(lr), ks = Math.sin(lr), kl = Math.hypot(kx, ky, 1), key = [(kx*kc - ky*ks)/kl, (kx*ks + ky*kc)/kl, 1/kl];
     const mat = turned(lr, ly, lt);
     Object.assign(eye, { m: mat, x: cam.x*s, y: cam.y*s, f: cam.S*cam.H*s, h: cam.H });
-    top = art.fill(data, T, key); let moved = false; for (let i = 0; i < data.length && !moved; i++) moved = data[i] !== was[i];
+    top = art.fill(data, T, key); if (loose.size) askew(); let moved = false; for (let i = 0; i < data.length && !moved; i++) moved = data[i] !== was[i];
     const lit = coming(), over = run?.t0 ? (T - run.t0)/run.dur : 0, go = over ? [run.from*(run.win ? 1 - 2*(over < .5 ? 2*over*over : 1 - 2*(1 - over)*(1 - over)) : 1 - 2*over), run.amp*Math.sin(Math.PI*Math.min(1, over))] : [0, 0];
     const seen = [mat, eye.x, eye.y, eye.f, eye.h, hush, shade, cv.width, cv.height, lit, seat, go].join(), full = seen !== look, rect = changed(full, moved); look = seen; if (full && back) paintBack(last);
     if (!rect && (busy || !soft)) { if (moved) was.set(data); return; }
@@ -518,7 +536,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
   const StageScene = {
     hush(v, ms) { hushTo = still.matches ? 0 : v; hushMs = ms || 900; if (on && hushTo !== hush) wake(); }, slow(r, ms) { if (still.matches) return; rate = r; slowTill = now() + ms; }, get clock() { return T; },
     lead(v) { if (v === share) return; share = v; if (on && name === 'play' && !run) { seats(); wake(); } }, refuse() { if (on) hand.refuse(); },
-    get onland() { return land; }, set onland(f) { landed = f; }, from: 0, ontap: null, ontake: null,
+    get onland() { return land; }, set onland(f) { landed = f; }, from: 0, ontap: null, ontake: null, onbrush: null, grip: false, get rubbing() { return on && !!hand.rubbing; },
     behind() { if (on && back) paintBack(last); }, cut, mount, view, sync, repaint, enable, ring, wake, lift, ray, spot,
     use(a) { if (a === art) return; const was = on || !!waiting; if (was) stop(); art = a; pace = a.pace || pace; if (was && start() && on && live) { shown = null; sync(live); } },
     demo(list, from) { demo = list; demoFrom = from || 0; demoAt = demoFrom; if (on && name === 'lobby') wake(); },

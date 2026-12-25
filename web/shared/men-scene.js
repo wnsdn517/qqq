@@ -258,7 +258,7 @@ vec3 air(vec3 ro, vec3 rd, float T){
       for (let k = 70; k < 80; k++) if (differ(k, 0) || differ(k, 1)) for (const d of [a, b]) if (d[(COLS + k)*4] > .002) add(d[k*4], d[k*4 + 1], d[k*4 + 3]*7, d[k*4 + 2] + d[k*4 + 3]*7);
       for (let k = 0; k < N; k++) if (differ(k, 3)) add(((k % n) - (n - 1)/2)*PITCH, (Math.floor(k/n) - (n - 1)/2)*PITCH, a[(3*COLS + k)*4 + 3] === b[(3*COLS + k)*4 + 3] ? PITCH/2 + 2 : PITCH*2, 2*H0);
     }
-    const art = { glsl: { both, view, grid: true }, n: COLS, rows: 5, apply, step, fill, boxes, reach, atlas, pace: o.pace || 1050, lobby: { roll: -.5, ...o.lobby } };
+    const art = { glsl: { both, view, grid: true }, n: COLS, rows: 5, loose: { n: MAX, r: R0, most: PITCH*.11, carry: true, set(d, i, x, y) { const v = Math.hypot(x, y), p = i*4, q = (2*COLS + i)*4; d[p] += x; d[p + 1] += y; if (v > .05 && Math.abs(Math.sin(d[q])) < .02) { d[p + 2] += v*.35; d[q] += v*.022; d[q + 1] = Math.atan2(-x, y); } } }, apply, step, fill, boxes, reach, atlas, pace: o.pace || 1050, lobby: { roll: -.5, ...o.lobby } };
     if (W) Object.assign(art, { sky: { frag: W.sky.frag, mood: () => W.sky.mood(st, performance.now() - struck) }, play: { tilt: .48, zoom: .93, small: .93, H: 1350, y: .485 }, end: { tilt: .84, roll: .2 }, pick(a, d) { const t = (4 - a[2])/d[2]; return { x: a[0] + d[0]*t, y: a[1] + d[1]*t }; } });
 
     // ---------- the flat board, the pictures, the hand ----------

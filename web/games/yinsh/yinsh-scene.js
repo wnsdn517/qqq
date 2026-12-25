@@ -15,7 +15,7 @@
   const both = `
 const float PITCH = ${PITCH}., COL = ${COL.toFixed(6)}, R = ${R}, MR = ${MR}, MH = ${MH}.;
 const vec3 SUN = vec3(1., .50, .075), MOON = vec3(.50, .70, 1.);
-// a cell k: D(k, 0) = its disc: height, size, turned over by, colour on top | D(k, 1) = way of its axis, glow, rim, brightness | D(k, 2) = the point: dot, hot, last move, colour
+// a cell k: D(k, 0) = its disc: height, size, turned over by, colour on top | D(k, 1) = way of its axis, glow, rim, brightness | D(k, 2) = the point: dot, hot, last move, colour | D(k, 5) = the disc pushed askew: x y
 // D(i, 3) = a ring: x y z size, D(i, 4) = colour, rim, glow, brightness (i < 10) | D(10 + i, 3) = a line of light: from, to, D(10 + i, 4) = strength, colour, how far | D(120, 0) = how high discs are, rings to win
 float slabSd(vec2 p){ return length(p) - 262.; }
 ivec2 cellOf(vec2 p){ float q = p.x/COL, r = p.y/PITCH - q*.5; vec3 c = vec3(q, -q - r, r), f = floor(c + .5), d = abs(f - c); if (d.x > d.y && d.x > d.z) f.x = -f.y - f.z; else if (d.y <= d.z) f.z = -f.x - f.y; return ivec2(int(f.x), int(f.z)); }
@@ -28,7 +28,7 @@ vec4 light(vec2 p){
   for (int i = 0; i < 7; i++) {
     ivec2 k = c + NB[i]; if (!real(k)) continue; vec4 a = D(num(k), 0), b = D(num(k), 1), m = D(num(k), 2); vec2 l = p - spot(k);
     if (m.x > .01) s[m.w > .5 ? 1 : 0] += m.x*(1. + m.y)*exp(-dot(l, l)/170.)*.16;
-    if (a.y < .01) continue; float r = MR*a.y, z = a.x + MH*.5, w = 1.2 + z*.10; vec2 q = l - dn*z; float ca = abs(cos(a.z)); vec2 u = vec2(cos(b.x), sin(b.x)); q = vec2(dot(q, u), dot(q, vec2(-u.y, u.x))/max(ca, .22));
+    if (a.y < .01) continue; l -= D(num(k), 5).xy; float r = MR*a.y, z = a.x + MH*.5, w = 1.2 + z*.10; vec2 q = l - dn*z; float ca = abs(cos(a.z)); vec2 u = vec2(cos(b.x), sin(b.x)); q = vec2(dot(q, u), dot(q, vec2(-u.y, u.x))/max(ca, .22));
     s.z *= 1. - .80*a.y*smoothstep(w, -w, length(q) - r); s.w *= 1. - .42*a.y*exp(-max(length(l) - r, 0.)/4.)*exp(-a.x/9.);
     s[a.w > .5 ? 1 : 0] += b.y*a.y*exp(-max(length(l) - r, 0.)/15.)*.55;
   }
@@ -46,7 +46,7 @@ void table(vec3 ro, vec3 rd, float t0, inout Hit h){ h.t = t0; h.m = 21; h.n = v
 vec3 about(vec3 v, vec2 u, float a){ vec3 w = vec3(u, 0.); float c = cos(a); return v*c + cross(w, v)*sin(a) + w*dot(w, v)*(1. - c); }
 void disc(ivec2 c, vec3 ro, vec3 rd, inout Hit h){
   if (!real(c)) return; int k = num(c); vec4 a = D(k, 0); if (a.y < .01) return; vec4 b = D(k, 1); vec2 u = vec2(cos(b.x), sin(b.x));
-  vec3 o = ro - vec3(spot(c), a.x + MH*.5), d = rd; if (a.z > .001) { o = about(o, u, -a.z); d = about(d, u, -a.z); } float r = MR*a.y, H = MH*.5*a.y, t = -1.; vec3 n = vec3(0.);
+  vec3 o = ro - vec3(spot(c) + D(k, 5).xy, a.x + MH*.5), d = rd; if (a.z > .001) { o = about(o, u, -a.z); d = about(d, u, -a.z); } float r = MR*a.y, H = MH*.5*a.y, t = -1.; vec3 n = vec3(0.);
   float zs = d.z < 0. ? 1. : -1., t1 = (zs*H - o.z)/(abs(d.z) < 1e-4 ? 1e-4 : d.z); vec2 q = o.xy + d.xy*t1; if (dot(q, q) < r*r) { t = t1; n = vec3(0, 0, zs); }
   else { float A = dot(d.xy, d.xy), B = dot(o.xy, d.xy), C = dot(o.xy, o.xy) - r*r, G = B*B - A*C; if (G > 0. && A > 1e-7) { float t2 = (-B - sqrt(G))/A; vec3 e = o + d*t2; if (abs(e.z) < H) { t = t2; n = vec3(e.xy/r, 0.); } } }
   if (t > 0. && t < h.t) { h.t = t; h.m = 22; vec3 e = o + d*t; float g = length(e.xy)/a.y; if (n.z != 0.) n = normalize(vec3(e.xy/max(length(e.xy), .01)*smoothstep(MR - 1.7, MR, g)*.9, n.z)); h.n = a.z > .001 ? about(n, u, a.z) : n; h.a = vec4(e/a.y, float(k)); h.b = vec4(n, a.z); }
@@ -200,9 +200,9 @@ vec3 sky(vec3 ro, vec3 rd){
   const boxes = (d, put) => { for (let i = 0; i < 10; i++) { const k = (3*N + i)*4; if (d[k + 3] > .01) put(i, d[k], d[k + 1], 23*d[k + 3], d[k + 2] - 4, d[k + 2] + 4); } };
   function reach(a, b, add) {
     const differ = k => { for (let e = k + 4; k < e; k++) if (a[k] !== b[k]) return true; return false; };
-    for (const k of CELLS) { const [x, y] = at(k); if (differ(k*4) || differ((N + k)*4)) add(x, y, 74, Math.max(a[k*4], b[k*4]) + 20); if (differ((2*N + k)*4)) add(x, y, 52); }
+    for (const k of CELLS) { const [x, y] = at(k); if (differ(k*4) || differ((N + k)*4) || differ((5*N + k)*4)) add(x, y, 74, Math.max(a[k*4], b[k*4]) + 20); if (differ((2*N + k)*4)) add(x, y, 52); }
     for (let i = 0; i < 10; i++) if (differ((3*N + i)*4) || differ((4*N + i)*4)) for (const d of [a, b]) { const k = (3*N + i)*4; if (d[k + 3] > .01) add(d[k], d[k + 1], 96, d[k + 2] + 5); }
     for (let i = 10; i < 14; i++) if (differ((3*N + i)*4) || differ((4*N + i)*4)) for (const d of [a, b]) { const k = (3*N + i)*4; if (d[(4*N + i)*4] > .004) add((d[k] + d[k + 2])/2, (d[k + 1] + d[k + 3])/2, Math.max(Math.abs(d[k] - d[k + 2]), Math.abs(d[k + 1] - d[k + 3]))/2 + 26); }
   }
-  window.YinshScene = { glsl: { both, view, grid: false }, n: N, rows: 5, apply, step, fill, boxes, reach, pace: 1250, lobby: { roll: -.3, zoom: 1 }, sky: { frag: heaven, mood: () => [pool, (st?.win === 1 ? 1 : 0) + ((((st?.near ?? 0) === 1) !== !!st?.flip) ? 2 : 0)] }, at, cellAt, CELLS, PITCH, COL, slotAt };
+  window.YinshScene = { glsl: { both, view, grid: false }, n: N, rows: 6, loose: { most: 4.5, carry: true, each(put) { for (const k of CELLS) if (disc[k].s > .5) put(k, ...at(k), MR); ring.forEach((r, i) => { if (r.s > .5 && r.cell >= 0) put(1000 + i, r.x, r.y, R); }); }, set(d, k, x, y) { const p = (k < 1000 ? 5*N + k : 3*N + k - 1000)*4; d[p] += x; d[p + 1] += y; } }, apply, step, fill, boxes, reach, pace: 1250, lobby: { roll: -.3, zoom: 1 }, sky: { frag: heaven, mood: () => [pool, (st?.win === 1 ? 1 : 0) + ((((st?.near ?? 0) === 1) !== !!st?.flip) ? 2 : 0)] }, at, cellAt, CELLS, PITCH, COL, slotAt };
 })();

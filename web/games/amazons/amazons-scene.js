@@ -199,5 +199,5 @@ vec3 air(vec3 ro, vec3 rd, float T){
     }
     for (let k = 0; k < N; k++) { const [x, y] = at(k); if (a[k*4] !== b[k*4]) add(x, y, 300, TOP + 12); else if (differ(k, 0)) add(x, y, 82, TOP + 12); if (differ(k, 1)) add(x, y, 27); }
   }
-  window.AmazonsScene = { glsl: { both, view, grid: true }, n: N, rows: 4, apply, step, fill, boxes, reach, pace: 1500, lobby: { roll: -.5 } };
+  window.AmazonsScene = { glsl: { both, view, grid: true }, n: N, rows: 4, loose: { carry: true, most: 5, each(put) { orbs.slice(0, 8).forEach((o, i) => { if (o) put(i, o.x, o.y, 18); }); }, set(d, i, x, y) { d[(2*N + i)*4] += x; d[(2*N + i)*4 + 1] += y; } }, apply, step, fill, boxes, reach, pace: 1500, lobby: { roll: -.5 } };
 })();
