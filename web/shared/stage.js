@@ -685,7 +685,7 @@
         QSound.at(StageScene.from, () => sound(k === 'turn' ? k + Math.max(0, Math.min(6, Math.round(i || 1) - 1)) : k));
       };
       StageScene.ontake = takeOff;      // the scene says when it is struck
-      let rubbed = 0; StageScene.onbrush = () => { const t = performance.now(); if (t - rubbed < 110) return; rubbed = t; sound('roll'); buzz(7); };      // pieces pushed askew by a hard rub
+      let rubbed = 0; StageScene.onbrush = () => { const t = performance.now(); if (t - rubbed < 110) return; rubbed = t; sound('roll'); };      // pieces scattered by a hard rub; no buzz: it feels as if the board shook
       StageScene.ontap = x => { touch = true; buzz(6); QSound.at(x, () => sound('step')); };      // the table before a game answers a tap
     }
 
