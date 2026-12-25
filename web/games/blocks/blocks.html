@@ -33,6 +33,10 @@
 body.shell .tops .seat-bar::after { width: calc(100% - 8px); max-width: 104px; }
 .tops .seat-bar.peek { background: var(--surface-2); } .tops .seat-bar:hover .name { color: var(--ink); }
 
+/* what they still have to lay, small, under their names */
+:root { --opp: 18px; } :root.many { --opp: 38px; } .tops .seat-bar { flex-wrap: wrap; row-gap: 0; align-content: flex-start; min-height: calc(var(--bar) + var(--opp)); } .left-in { flex: 0 0 100%; display: flex; flex-wrap: wrap; align-content: flex-start; align-items: flex-end; gap: 2px 3px; height: var(--opp); padding: 0 4px; box-sizing: border-box; --u: 4px; color: var(--c); }
+.left-in svg { flex: none; width: calc(var(--w)*var(--u)); height: calc(var(--h)*var(--u)); fill: currentColor; } .tops.many .left-in { gap: 2px 3px; padding: 0 2px; --u: 3px; } .tops .seat-bar.out .left-in { opacity: .45; }
+
 /* below the board: my name, or what can be done with the piece in the hand. Both have the same height, so the board stays where it is */
 .near { order: 2; position: relative; height: var(--bar); } .near > * { position: absolute; inset: 0; transition: opacity .18s ease, visibility .18s; }
 body:not(.holding) .grip, body.holding #mine { visibility: hidden; opacity: 0; pointer-events: none; }
@@ -60,14 +64,15 @@ body.setup .controls #aiSeg { gap: 6px; padding: 0; background: none; } #aiSeg b
 @media (min-width: 900px) {
   body.scene.given .status.dock.result { padding: 6px 4px 8px; } body.given .status.dock.result #statusText b { font-size: 30px; }      /* the board does not lean back then: the result keeps off its last row */
   .rail > .tray { flex: none; margin-top: auto; } .tray { grid-auto-rows: 48px; } .near { margin-top: 4px; }
+  :root { --board-max: min(980px, max(300px, calc(100svh - 174px - var(--opp))), calc(100vw - 300px - 96px - 116px)); } .tops:not(.many) .left-in { --u: 6px; gap: 3px 7px; } :root { --opp: 20px; } :root.many { --opp: 34px; }
   body:not(.setup, .setup-out) .rail { gap: 18px; } body:not(.setup, .setup-out) .rail > .moves { min-height: 90px; }
 }
 @media (max-width: 899px) {
-  :root { --bar: 42px; --board-max: min(calc(100vw - 16px), calc(100svh - 342px)); } body.viewing { --board-max: min(calc(100vw - 16px), calc(100svh - 300px)); }
+  :root { --bar: 42px; --board-max: min(calc(100vw - 16px), calc(100svh - 334px - var(--opp))); } body.viewing { --board-max: min(calc(100vw - 16px), calc(100svh - 300px - var(--opp))); } .tray { grid-auto-rows: 43px; }
   .toolbar .tb { min-height: 46px; } .game > .tray { flex: none; }
   .field.row1 { display: flex; align-items: center; gap: 14px; } .field.row1[hidden] { display: none; } .field.row1 .field-h { margin: 0; } .field.row1 .seg { flex: 1; }
 }
-@media (max-width: 899px) and (min-height: 730px) { .tray { grid-auto-rows: 51px; } :root { --board-max: min(calc(100vw - 16px), calc(100svh - 362px)); } }
+@media (max-width: 899px) and (min-height: 730px) { .tray { grid-auto-rows: 51px; } :root { --board-max: min(calc(100vw - 16px), calc(100svh - 362px - var(--opp))); } }
 @media (max-width: 899px) and (max-height: 520px) and (orientation: landscape) { .game > .tray { position: absolute; left: calc(100% + 14px); top: 0; width: 330px; } :root { --board-max: calc(100svh - 100px); } }
 @media (prefers-reduced-motion: reduce) { .near > *, .pc-btn svg { transition: none; } }
 /* 조작법: a pointer that plays (Tour) */
@@ -558,25 +563,21 @@ function reasonOf(st, p, cells) {
   const N = st.N, at = (r, c) => r >= 0 && c >= 0 && r < N && c < N ? st.board[r*N + c] : -1, me = p + 1; if (cells.some(([r, c]) => at(r, c) < 0)) return '판 밖이에요'; if (cells.some(([r, c]) => at(r, c))) return '조각이 겹쳐요';
   if (cells.some(([r, c]) => at(r + 1, c) === me || at(r - 1, c) === me || at(r, c + 1) === me || at(r, c - 1) === me)) return '변이 닿아요'; return BK.isFirst(st, p) ? '시작 칸을 덮으세요' : '모서리를 이으세요';
 }
-// shows the piece at the place nearest to the point (r, c) where it may lie, up to `far` cells away; else right there, unlit. turned: what it costs to turn it for that, null: not at all
-function show(r, c, far, turned = null) {
-  if (!sel) return; aim = [r, c]; let best = null; for (const m of legal()) { if (m.id !== sel.id || m.o !== sel.o && turned === null) continue; const d = Math.hypot(m.at[0] - r, m.at[1] - c) + (m.o === sel.o ? 0 : turned); if (d <= far && (!best || d < best.d)) best = { m, d }; }
-  const was = ghost && ghost.cells.join(';');
-  if (best) { const m = best.m; sel.o = m.o; ghost = { cells: m.cs, legal: true, reason: '', move: { p: m.p, id: m.id, o: m.o, r: m.r, c: m.c } }; }
-  else { const cs = shapeAt(sel.id, sel.o), [a, b] = mid(cs), dr = Math.round(r - a), dc = Math.round(c - b), cells = cs.map(([i, j]) => [i + dr, j + dc]); ghost = { cells, legal: false, reason: reasonOf(G.st, G.st.cur, cells), move: null }; }
-  if (ghost.cells.join(';') !== was) paint(); hands();
+// shows the piece in the hand with its middle at the point (r, c), wherever that is on the board: finding a place where it may lie is the player's part
+function show(r, c) {
+  if (!sel) return; aim = [r, c]; const N = G.st.N, p = G.st.cur, cs = shapeAt(sel.id, sel.o), [a, b] = mid(cs), at = (v, m) => Math.max(0, Math.min(N - 1 - 2*m, Math.round(v - m))), r0 = at(r, a), c0 = at(c, b), cells = cs.map(([i, j]) => [i + r0, j + c0]), was = ghost && ghost.cells.join(';'), ok = BK.fits(G.st, p, cells, BK.isFirst(G.st, p));
+  ghost = { cells, legal: ok, reason: ok ? '' : reasonOf(G.st, p, cells), move: ok ? { p, id: sel.id, o: sel.o, r: r0, c: c0 } : null }; if (ghost.cells.join(';') !== was) paint(); hands();
 }
-function take(id) {
-  if (!myTurn()) return; peek = -1; const st = G.st, p = st.cur, own = G.moves.filter(m => m.p === p).pop(), s = st.starts[p]; if (!aim) aim = own ? mid(BK.cellsOf(own)) : [Math.floor(s/st.N), s % st.N];
-  sel = { id, o: findShape(id, wide(id)), at: ++spin.n }; ghost = null; pinned = true; sound('pick'); show(aim[0], aim[1], 99, .4); seats(); tray(); tools();
-}
+function away() { if (ghost) { ghost = null; paint(); } hands(); }
+// a piece is taken: it comes onto the board where the player brings it
+function take(id) { if (!myTurn()) return; peek = -1; sel = { id, o: findShape(id, wide(id)), at: ++spin.n }; ghost = null; pinned = false; sound('pick'); seats(); tray(); tools(); paint(); hands(); }
 function letGo() { if (!sel) return false; sel = ghost = hold = null; pinned = false; refresh(); return true; }
-function change(f, way) { if (!sel || !myTurn()) return; const [r, c] = ghost ? mid(ghost.cells) : aim, key = ghost?.cells.join(';'); sel.o = findShape(sel.id, shapeAt(sel.id, sel.o).map(f)); spin = { n: spin.n + 1, way }; sound('back'); show(r, c, 2.6); if (ghost.cells.join(';') === key) paint(); }
+function change(f, way) { if (!sel || !myTurn()) return; const key = ghost?.cells.join(';'); sel.o = findShape(sel.id, shapeAt(sel.id, sel.o).map(f)); spin = { n: spin.n + 1, way }; sound('back'); tray(); if (!ghost) return; show(...aim); if (ghost.cells.join(';') === key) paint(); }
 const turn = d => change(([r, c]) => d > 0 ? [c, -r] : [-c, r], d), flip = () => change(([r, c]) => [r, -c], 0);
-// where it may not lie, 놓기 says why and brings it to the nearest place where it may
+// where it may not lie, 놓기 says why and leaves it there
 let whyT = 0; function put() {
-  if (!sel || !ghost || !myTurn()) return; if (ghost.legal) return doMove(ghost.move); const why = ghost.reason, [r, c] = mid(ghost.cells); sound('bad'); buzz([12, 40, 12]); StageScene.refuse(); pinned = true; show(r, c, 99); if (!ghost.legal) show(r, c, 99, .4);
-  setText($('why'), why); clearTimeout(whyT); whyT = setTimeout(() => { whyT = 0; hands(); }, 1500);
+  if (!sel || !myTurn()) return; if (ghost?.legal) return doMove(ghost.move); sound('bad'); buzz([12, 40, 12]); StageScene.refuse(); if (!ghost) return; pinned = true;
+  const e = $('why'); setText(e, ghost.reason); e.animate?.([{ transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'none' }], { duration: 220 }); clearTimeout(whyT); whyT = setTimeout(() => { whyT = 0; hands(); }, 1800);
 }
 
 const cellOf = (x, y) => { const r = wrap.getBoundingClientRect(), P = 504/(shown() || { N: 14 }).N, k = 524/r.width; return [((y - r.top)*k - 10)/P - .5, ((x - r.left)*k - 10)/P - .5]; }, inside = (x, y, m) => { const r = wrap.getBoundingClientRect(); return x > r.left - m && x < r.right + m && y > r.top - m && y < r.bottom + m; };
@@ -588,21 +589,21 @@ $('tray').addEventListener('pointerdown', e => {
 });
 svg.addEventListener('pointerdown', e => {
   if (e.button || !sel || !myTurn()) return; const [r, c] = cellOf(e.clientX, e.clientY), on = !!ghost && ghost.cells.some(([a, b]) => Math.abs(a - r) < .8 && Math.abs(b - c) < .8);
-  hold = { id: e.pointerId, x: e.clientX, y: e.clientY, lift: lifted(e), on }; try { svg.setPointerCapture(e.pointerId); } catch { } if (on) { const g = mid(ghost.cells); hold.off = [g[0] - r, g[1] - c]; } else show(r, c, 2.8, 2); pinned = true;
+  hold = { id: e.pointerId, x: e.clientX, y: e.clientY, lift: lifted(e), on }; try { svg.setPointerCapture(e.pointerId); } catch { } if (on) { const g = mid(ghost.cells); hold.off = [g[0] - r, g[1] - c]; } else show(r, c); pinned = true;
 });
 for (const box of [svg, $('tray')]) {
   box.addEventListener('pointermove', e => {
-    if (!hold) { if (box === svg && sel && !pinned && e.pointerType === 'mouse' && myTurn()) { const [r, c] = cellOf(e.clientX, e.clientY); show(r, c, 2.6); } return; }
-    if (e.pointerId !== hold.id || !sel || !hold.moved && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) < 7) return; hold.moved = true; const y = hold.off ? e.clientY : e.clientY - hold.lift; if (hold.tray && !inside(e.clientX, y, 40)) return;
-    const [r, c] = cellOf(e.clientX, y), [a, b] = hold.off || [0, 0]; show(r + a, c + b, 1.6);
+    if (!hold) { if (box === svg && sel && !pinned && e.pointerType === 'mouse' && myTurn()) { const [r, c] = cellOf(e.clientX, e.clientY); show(r, c); } return; }
+    if (e.pointerId !== hold.id || !sel || !hold.moved && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) < 7) return; hold.moved = true; const y = hold.off ? e.clientY : e.clientY - hold.lift; if (hold.tray && !inside(e.clientX, y, 30)) return away();
+    const [r, c] = cellOf(e.clientX, y), [a, b] = hold.off || [0, 0]; show(r + a, c + b); pinned = true;
   });
   box.addEventListener('pointerup', e => {
     const h = hold; if (!h || e.pointerId !== h.id) return; hold = null; if (!sel) return;
-    if (h.moved) { if (ghost && !ghost.legal) { const [r, c] = mid(ghost.cells); show(r, c, 2.6); } } else if (h.on) put(); else if (h.again) turn(1); else if (h.tray && e.pointerType === 'mouse') pinned = false;
+    if (h.moved) return; if (h.on) put(); else if (h.again) turn(1);
   });
   box.addEventListener('pointercancel', () => { hold = null; });
 }
-svg.addEventListener('pointerleave', () => { if (sel && !hold && !pinned && ghost && myTurn()) { const [r, c] = mid(ghost.cells); show(r, c, 99); } });      // the mouse goes on to the buttons: the piece waits where it may lie
+svg.addEventListener('pointerleave', () => { if (sel && !hold && !pinned) away(); });      // it follows the mouse until a press leaves it somewhere
 $('tray').addEventListener('click', e => { const b = e.target.closest('.pc-btn'); if (b && !e.detail && !b.disabled) if (sel?.id === +b.dataset.id) turn(1); else take(+b.dataset.id); });      // the keyboard
 $('turnBtn').onclick = () => turn(1); $('flipBtn').onclick = flip; $('dropBtn').onclick = letGo; $('putBtn').onclick = put;
 let wheelAt = 0; wrap.addEventListener('wheel', e => { if (!sel || !myTurn()) return; e.preventDefault(); if (Math.abs(e.deltaY) > 3 && performance.now() - wheelAt > 140) { wheelAt = performance.now(); turn(e.deltaY > 0 ? 1 : -1); } }, { passive: false });
@@ -620,22 +621,23 @@ function pic(cs, u) {
   while (next.size) { const first = next.keys().next().value, way = []; let k = first; do { way.push(k.split(',').map(v => v*u).join(' ')); const l = next.get(k), q = l.pop(); if (!l.length) next.delete(k); k = q; } while (k !== first && next.has(k)); d += 'M' + way.join('L') + 'Z'; }
   return `<svg viewBox="-1 -1 ${w*u + 2} ${h*u + 2}" width="${w*u + 2}" height="${h*u + 2}" aria-hidden="true"><path class="in" d="${d}"/><path class="cut" d="${cut}"/><path class="hi" d="${d}"/></svg>`;
 }
+const tinies = [], tiny = id => tinies[id] ||= (() => { const cs = BK.norm(wide(id)), h = Math.max(...cs.map(q => q[0])) + 1, w = Math.max(...cs.map(q => q[1])) + 1; return `<svg viewBox="0 0 ${w} ${h}" style="--w:${w};--h:${h}"><path d="${cs.map(([r, c]) => `M${c + .06} ${r + .06}h.88v.88h-.88z`).join('')}"/></svg>`; })();
 const ORDER = BK.PIECES.map((_, i) => i).sort((a, b) => BK.PIECES[b].size - BK.PIECES[a].size || a - b); let trayKey = '';
 function tray() {
   const box = $('tray'), on = !!G && !RV && !setup() && !G.over; box.hidden = !on; if (!on) { trayKey = ''; return; } const st = G.st, who = peek >= 0 ? peek : home(), mine = peek < 0 && myTurn(), can = mine ? new Set(legal().map(m => m.id)) : null;
   if (box.children.length !== PER) { box.textContent = ''; for (const id of ORDER) { const b = el('button', 'pc-btn'); b.type = 'button'; b.dataset.id = id; b.innerHTML = pic(wide(id), 8.6); b.setAttribute('aria-label', `${BK.PIECES[id].name} · ${BK.PIECES[id].size}칸`); box.append(b); } }
-  const key = [who, st.left.slice(who*PER, who*PER + PER).join(''), mine, sel?.id, peek, G.gen, G.moves.length].join(); if (key === trayKey) return; trayKey = key; box.style.setProperty('--c', `var(--b${who})`); box.className = 'tray' + (peek >= 0 ? ' theirs' : mine ? '' : ' rest');
-  for (const b of box.children) { const id = +b.dataset.id, used = !st.left[who*PER + id], stuck = !!can && !can.has(id); b.className = 'pc-btn' + (used ? ' used' : stuck ? ' stuck' : ''); b.disabled = used || !mine || stuck; b.setAttribute('aria-pressed', String(sel?.id === id)); }
+  const key = [who, st.left.slice(who*PER, who*PER + PER).join(''), mine, sel?.id, sel?.o, peek, G.gen, G.moves.length].join(); if (key === trayKey) return; trayKey = key; box.style.setProperty('--c', `var(--b${who})`); box.className = 'tray' + (peek >= 0 ? ' theirs' : mine ? '' : ' rest');
+  for (const b of box.children) { const id = +b.dataset.id, used = !st.left[who*PER + id], stuck = !!can && !can.has(id); b.className = 'pc-btn' + (used ? ' used' : stuck ? ' stuck' : ''); b.disabled = used || !mine || stuck; b.setAttribute('aria-pressed', String(sel?.id === id)); const o = sel?.id === id ? sel.o : -1; if ((b._o ?? -1) !== o) { b._o = o; b.innerHTML = pic(o < 0 ? wide(id) : shapeAt(id, o), 8.6); } }
 }
 
 // ---------- the board ----------
-// the corners that can be built on: those the piece in the hand reaches, or all
-function dots() { if (!myTurn()) return []; const st = G.st, all = BK.cornerSpots(st, st.cur); if (!sel) return all; const on = new Set(); for (const m of legal()) if (m.id === sel.id) for (const [r, c] of m.cs) on.add(r*st.N + c); return all.filter(k => on.has(k)); }
+// what the others have laid since the last piece of the one below the board: it stands out until the next move
+const recent = (list, h) => { let n = 0; while (n < list.length && list[list.length - 1 - n].p !== h) n++; return list.length === n && n > 3 ? 0 : n; };
 const piecesOf = list => list.map(m => ({ p: m.p, cells: BK.cellsOf(m) }));
 let foeNow = 1; const foe = () => { const st = shown(), h = home(); if (!st) return 1; if (st.cur !== h && !st.over) foeNow = st.cur; return foeNow === h || foeNow >= st.np ? h ? 0 : 1 : foeNow; };
 function scene() {
   const st = shown(), list = RV ? RV.rec.moves.slice(0, RV.k) : G.moves, h = home(), res = st.over || !RV && G.over ? winners() : null, won = res ? res.length === 1 ? res[0] : -1 : null, starts = []; for (let p = 0; p < st.np; p++) if (!st.board[st.starts[p]] && BK.isFirst(st, p)) starts.push([st.starts[p], p]);
-  return { n: st.N, home: h, foe: foe(), pieces: piecesOf(list), ghost: sel && ghost && myTurn() ? { id: sel.at, p: st.cur, cells: ghost.cells, ok: ghost.legal, turned: spin.n, way: spin.way } : null, dots: dots(), starts, out: won !== null ? [] : Array.from(st.out, Boolean), won, win: won === null ? null : won < 0 ? -1 : won === h ? 0 : 1, turn: st.cur === h ? 0 : 1, near: 0, flip: false, mine: myTurn(), can: myTurn(), fast, settle: 900 };
+  return { n: st.N, home: h, foe: foe(), pieces: piecesOf(list), ghost: sel && ghost && myTurn() ? { id: sel.at, p: st.cur, cells: ghost.cells, ok: ghost.legal, turned: spin.n, way: spin.way } : null, starts, recent: recent(list, h), out: won !== null ? [] : Array.from(st.out, Boolean), won, win: won === null ? null : won < 0 ? -1 : won === h ? 0 : 1, turn: st.cur === h ? 0 : 1, near: 0, flip: false, mine: myTurn(), can: myTurn(), fast, settle: 900 };
 }
 let drawn = '', dyed = ''; const layer = document.createElementNS('http://www.w3.org/2000/svg', 'g'); layer.setAttribute('class', 'flat'); svg.append(layer); const tints = () => ({ p1: `var(--b${home()})`, p2: `var(--b${foe()})`, bg: 'var(--bg)' });
 function flat(g) {      // where the lit table is off
@@ -658,14 +660,15 @@ function seat(box, p) {
   // the score runs up once the piece has come down
   const n = b.querySelector('.pts b'), was = +n.dataset.n || 0; if (was !== s.total || !n.textContent) { n.dataset.n = s.total; if (still.matches || RV || s.total <= was) n.textContent = s.total; else { const t0 = performance.now(), go = t => { if (+n.dataset.n !== s.total) return; const k = Math.min(1, Math.max(0, t - t0 - 330)/420); n.textContent = Math.round(was + (s.total - was)*(1 - (1 - k)**3)); if (k < 1) requestAnimationFrame(go); }; n.textContent = was; requestAnimationFrame(go); } }
   b.title = near ? '' : T('남은 조각 보기');
+  if (!near) { let e = b.querySelector('.left-in'); if (!e) { e = el('div', 'left-in'); e.setAttribute('aria-hidden', 'true'); b.append(e); } const k = st.left.slice(p*PER, p*PER + PER).join(''); if (e.dataset.k !== k) { e.dataset.k = k; e.innerHTML = ORDER.filter(id => st.left[p*PER + id]).map(id => tiny(id)).join(''); } }
 }
 function seats() {
-  const st = shown(); if (!st || setup()) return; const h = home(), top = $('tops'), box = $('mine'), ps = Array.from({ length: st.np - 1 }, (_, i) => (h + 1 + i) % st.np); top.classList.toggle('many', st.np > 2);
+  const st = shown(); if (!st || setup()) return; const h = home(), top = $('tops'), box = $('mine'), ps = Array.from({ length: st.np - 1 }, (_, i) => (h + 1 + i) % st.np); top.classList.toggle('many', st.np > 2); document.documentElement.classList.toggle('many', st.np > 2);
   for (const b of [...top.children]) if (!ps.includes(+b.dataset.p)) b.remove(); for (const p of ps) seat(top, p); ps.forEach((p, i) => { const b = top.querySelector(`[data-p="${p}"]`); if (top.children[i] !== b) top.insertBefore(b, top.children[i]); }); for (const b of [...box.children]) if (+b.dataset.p !== h) b.remove(); seat(box, h);
 }
 $('tops').onclick = e => { const b = e.target.closest('.seat-bar'); if (!b || !G || RV || G.over) return; const p = +b.dataset.p, was = peek; letGo(); peek = was === p ? -1 : p; seats(); tray(); };      // an opponent's pieces, in the place of mine
 document.addEventListener('pointerdown', e => { if (peek >= 0 && !e.target.closest?.('.tops')) { peek = -1; seats(); tray(); } });
-function hands() { const on = !!sel && myTurn(); document.body.classList.toggle('holding', on); if (!on) return; if (!whyT) setText($('why'), ghost && !ghost.legal ? ghost.reason : ''); $('putBtn').classList.toggle('off', !(ghost && ghost.legal)); }
+function hands() { const on = !!sel && myTurn(); document.body.classList.toggle('holding', on); if (!on) return; if (!whyT) setText($('why'), ghost ? '' : '판에 놓아 보세요'); $('putBtn').classList.toggle('off', !(ghost && ghost.legal)); }
 // given up: the other side has won, among several the one with most
 const winners = () => { if (RV || G.quit == null) return BK.results(shown()).winners; const n = p => BK.scoreOf(G.st, p).total; return [Array.from({ length: G.st.np }, (_, p) => p).filter(p => p !== G.quit).sort((a, b) => n(b) - n(a))[0]]; }, closing = () => performance.now() < closeTill;
 function say(t) { toastText = t; clearTimeout(toastT); if (t) toastT = setTimeout(() => { toastText = ''; status(); }, 2600); status(); }
@@ -754,8 +757,8 @@ const Tour = (() => {
   async function tap(e) { await go(...over(e), 620); press(true); e.classList.add('tapped'); await wait(130); press(false); e.classList.remove('tapped'); }
   // takes piece `id` and drags it to the point (r, c) of the board; touch holds it above the finger
   async function bring(id, r, c) {
-    const lift = coarse.matches ? 52 : 0, b = $('tray').querySelector(`[data-id="${id}"]`); await go(...over(b), 760); press(true); await wait(200); const o = findShape(id, wide(id)); take(id); sel.o = o; await wait(220);
-    const [a, d] = onBoard(r, c); await go(a, d + lift, 1050, () => { if (inside(x, y - lift, 30)) show(...cellOf(x, y - lift), 1.6); }); if (!ghost?.legal) show(r, c, 99); await wait(160); press(false); await wait(420);
+    const lift = coarse.matches ? 52 : 0, b = $('tray').querySelector(`[data-id="${id}"]`); await go(...over(b), 760); press(true); await wait(200); take(id); await wait(220);
+    const [a, d] = onBoard(r, c); await go(a, d + lift, 1050, () => { if (inside(x, y - lift, 30)) show(...cellOf(x, y - lift)); }); show(r, c); pinned = true; await wait(160); press(false); await wait(420);
   }
   const mine = async () => { for (let i = 0; i < 80 && !myTurn(); i++) await wait(100); if (!myTurn()) throw STOP; };
   async function play() {
@@ -763,7 +766,7 @@ const Tour = (() => {
     box = el('div', 'tour' + (coarse.matches ? ' finger' : '')); box.setAttribute('aria-hidden', 'true'); box.innerHTML = '<i></i><svg viewBox="0 0 24 24"><path d="M5 2.500v16.200l4.300-3.900 2.700 6.300 3.200-1.400-2.700-6.100 5.900-.4z"/></svg><b></b>'; document.body.append(box); const hint = el('p', 'tour-tip', '조작법 · 아무 데나 누르면 바로 시작해요'); box._tip = hint; document.body.append(hint); [x, y] = [innerWidth*.62, innerHeight*.66]; place();
     try {
       const st = G.st, s = st.starts[0], r0 = Math.floor(s/st.N), c0 = s % st.N; await wait(420);
-      tell('조각을 잡아 판 위로 끌어요'); await bring(11, r0 + .5, c0 + 1.5); await wait(250);
+      tell('조각을 잡아 판 위로 끌어요'); await bring(9, r0, c0); await wait(250);
       tell(coarse.matches ? '돌리기' : '돌리기 · R 키나 휠'); await tap($('turnBtn')); await wait(900);
       tell(coarse.matches ? '뒤집기' : '뒤집기 · F 키나 오른쪽 버튼'); await tap($('flipBtn')); await wait(900);
       tell('놓기를 누르면 놓여요'); await tap($('putBtn')); put(); await wait(700); tell('이제 상대 차례예요'); await mine(); await wait(500);
@@ -816,7 +819,7 @@ $('aiSeg').onclick = e => { const i = e.target.dataset?.v; if (i === undefined) 
 $('startBtn').onclick = startNew; $('undoBtn').onclick = undo; $('newBtn').onclick = () => G?.mode === 'online' ? Online.requestRematch() : askNew();
 addEventListener('keydown', e => {      // R F turn the piece, the arrows move it, Enter lays it, Esc puts it back; the arrows go through a game looked at
   if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]') || document.body.classList.contains('dlg-open') || setup()) return; const k = e.key.toLowerCase(), run = f => { e.preventDefault(); f(); };
-  if (sel && myTurn()) { const d = { arrowup: [-1, 0], arrowdown: [1, 0], arrowleft: [0, -1], arrowright: [0, 1] }[k]; if (e.code === 'KeyR') return run(() => turn(e.shiftKey ? -1 : 1)); if (e.code === 'KeyF') return run(flip); if (k === 'escape') return run(letGo); if (k === 'enter' && !e.target.closest?.('.grip, .toolbar, .hdr-acts')) return run(put); if (d && ghost) return run(() => { pinned = true; const [r, c] = mid(ghost.cells); show(r + d[0], c + d[1], .4); }); }
+  if (sel && myTurn()) { const d = { arrowup: [-1, 0], arrowdown: [1, 0], arrowleft: [0, -1], arrowright: [0, 1] }[k]; if (e.code === 'KeyR') return run(() => turn(e.shiftKey ? -1 : 1)); if (e.code === 'KeyF') return run(flip); if (k === 'escape') return run(letGo); if (k === 'enter' && !e.target.closest?.('.grip, .toolbar, .hdr-acts')) return run(put); if (d && !ghost) return run(() => { pinned = true; const m = (G.st.N - 1)/2; show(m, m); }); if (d) return run(() => { pinned = true; const [r, c] = mid(ghost.cells); show(r + d[0], c + d[1]); }); }
   if (RV && ['arrowleft', 'arrowright', 'home', 'end'].includes(k)) return run(() => { stopReplay(); lookAt(k === 'arrowleft' ? RV.k - 1 : k === 'arrowright' ? RV.k + 1 : k === 'home' ? 0 : RV.total); });
   const b = { KeyZ: $('undoBtn'), KeyN: $('newBtn') }[e.code]; if (b && !e.repeat && b.offsetParent && !b.disabled) run(() => b.click());
 });
@@ -928,7 +931,7 @@ const howto = (() => {
       {k:'돌리기 · 뒤집기', v:': 판 아래 버튼을 쓰거나 고른 조각을 다시 눌러요. R과 F 키, 마우스 휠과 오른쪽 버튼도 돼요.'},
       {k:'놓기', v:': 놓기 버튼이나 판 위의 조각을 눌러요. Enter 키도 돼요.'},
       {k:'상대 조각', v:': 위쪽의 상대 이름을 누르면 남은 조각이 보여요.'},
-      {k:'모서리 불빛', v:': 다음 조각을 이을 수 있는 모서리예요. 조각을 고르면 그 조각이 닿는 곳만 남아요.'},
+      {k:'다음 조각', v:': 내 조각과 모서리끼리 닿고 변은 닿지 않는 자리를 찾아 놓아요.'},
     ],
     steps,
     view: '0 0 284 284',
