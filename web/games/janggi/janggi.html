@@ -679,6 +679,7 @@ function pieceSvg(side, t, x, y, w, turned) {
     + (d ? `<path class="jg-cut" d="${d}" transform="translate(${(x + w*.018).toFixed(2)} ${(y + w*.024).toFixed(2)})${rot} scale(${(size / 100).toFixed(4)})"/><path class="jg-ink" d="${d}" transform="translate(${x} ${y})${rot} scale(${(size / 100).toFixed(4)})"/>` : `<text class="jg-glyph" y="1" font-size="${size}" transform="translate(${x} ${y})${rot}">${GLYPH[side][t]}</text>`) + '</g>';
 }
 function drawPiece(parent, side, t, x, y, w, turned) { parent.insertAdjacentHTML('beforeend', pieceSvg(side, t, x, y, w, turned)); }
+const small = (side, t) => `<svg viewBox="-17 -17 34 36" aria-hidden="true">${pieceSvg(side, t, 0, 0, 31, false)}</svg>`;
 const LINES = (() => { let d = ''; for (let r = 0; r < 10; r++) { const y = 262 + (r - 4.5)*PY; d += `M${262 - 4*PX} ${y}h${8*PX}`; } for (let c = 0; c < 9; c++) d += `M${262 + (c - 4)*PX} ${262 - 4.5*PY}v${9*PY}`; for (const y of [262 - 4.5*PY, 262 + 2.5*PY]) d += `M${262 - PX} ${y}l${2*PX} ${2*PY}M${262 + PX} ${y}l${-2*PX} ${2*PY}`; return d; })();
 const spot = s => at(s).map(v => v + 262);
 
@@ -700,8 +701,10 @@ Stage.mount({
   tally(s, seat) { const n = E.score(s.b)[seat ? 'han' : 'cho']; return { n, text: pts(n), title: `남은 말 ${pts(n)}점`, state: s.over === null && s.check >= 0 && s.turn === seat ? '장군이에요' : '' }; },
   took(s, seat) {
     const side = seat ? 'cho' : 'han', sign = seat ? 1 : -1, all = { 6: 2, 5: 2, 4: 2, 3: 2, 2: 2, 1: 5 }, got = Object.keys(all).reverse().map(Number).map(t => [t, all[t] - s.b.reduce((n, v) => n + (v === sign*t), 0)]).filter(q => q[1] > 0);
-    return { is: got.map(([t, n]) => GLYPH[side][t] + n).join(' '), html: got.map(([t, n]) => `<span data-is="${GLYPH[side][t] + n}"><svg viewBox="-17 -17 34 36" aria-hidden="true">${pieceSvg(side, t, 0, 0, 31, false)}</svg>${n > 1 ? `<b>${n}</b>` : ''}</span>`).join('') };
+    return { is: got.map(([t, n]) => GLYPH[side][t] + n).join(' '), html: got.map(([t, n]) => `<span data-k="${side + t}">${small(side, t)}${n > 1 ? `<b>${n}</b>` : ''}</span>`).join('') };
   },
+  takes(s, m) { const v = s.b[to(m)]; if (!v) return []; const t = Math.abs(v), side = sideOf(v); return [{ at: at(to(m)), w: W[t], k: side + t, turned: v < 0, html: small(side, t) }]; },
+  note(m, s, q) { const v = s.b[from(m)], c = s.b[to(m)]; return { pic: small(sideOf(v), Math.abs(v)), t: `${sqText(from(m))} → ${sqText(to(m))}`, cap: c ? small(sideOf(c), Math.abs(c)) : '', tag: q && q.over === null && q.check >= 0 ? '장군!' : '' }; },
   why: s => ({ mate: '외통', bikjang: '빅장', pass: '둘 다 둘 수 없음', limit: `${E.LIMIT}수 경과` })[s.reason], score(s, home) { if (s.reason !== 'pass' && s.reason !== 'limit') return ''; const c = E.score(s.b), p = [pts(c.cho), pts(c.han)]; return `${p[home]} : ${p[1 - home]}`; },
 
   ask: (s, level) => level === 'max' && window.JanggiRemote ? strongest(s) : search(s, level === 'max' ? 'hard' : level), stop() {},

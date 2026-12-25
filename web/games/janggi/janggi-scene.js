@@ -156,12 +156,13 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
         m.x = g.fx + (g.tx - g.fx)*e; m.y = g.fy + (g.ty - g.fy)*e; m.z = (g.fz + (g.lift + 2 - g.fz*.5)*Math.sin(Math.PI/2*Math.min(1, u/.4)))*(1 - fall*fall);
         if (u >= 1) { m.go = null; m.x = g.tx; m.y = g.ty; m.z = 0; m.up = 0; if (g.hit) { S.onland?.('put', 0); if (!S.still) puff(m.x, m.y, W[m.t]/2, g.ux, g.uy, (g.cap ? 1.25 : .85)*(m.t === 7 || m.t === 6 ? 1.15 : m.t < 3 ? .8 : 1), t); } }
       } else if (m.out) {                                    // taken: it goes down into the wood as the other comes to stand there
+        if (t >= m.out.t0 && !m.out.asked) { m.out.asked = true; if (S.ontake?.(m.x, m.y)) { m.out = null; m.s = m.z = 0; busy = true; continue; } }      // or it flies off to who took it (stage.js)
         const u = Math.max(0, (t - m.out.t0)/200); busy = true; m.s = 1; m.z = Math.min(m.z, 0); m.z = Math.min(m.z, -(H[m.t] + 1)*u*u*(3 - 2*u)); if (u >= 1 || S.still) { m.out = null; m.s = 0; m.z = 0; }
       } else if (m.cell >= 0) {
         const [x, y] = at(m.cell); m.s = go(m.s, 1); m.up = go(m.up, drag ? 2.2 : m.wup); m.x = go(m.x, drag ? drag.x : x, drag ? 1 - Math.exp(-dt/28) : k1); m.y = go(m.y, drag ? drag.y : y, drag ? 1 - Math.exp(-dt/28) : k1); const z = 13*m.up; m.z = !m.hop && m.z > z + .5 ? go(m.z, z) : z;
         if (m.hop) { const v = (t - m.hop)/440; busy = true; if (v >= 1 || S.still) m.hop = 0; else if (v > 0) m.z += Math.sin(Math.PI*v)*30; }
       } else m.s = 0;
-      m.rim = go(m.rim, m.wup || 0); m.warn = go(m.warn, t < hushT ? 0 : m.wwarn || 0, k2); if (m.wwarn && t < hushT) busy = true; const w = st?.win; m.glow = go(m.glow, w == null || w === -1 ? 1 : w === m.c ? 1.5 : .3, k2);
+      m.rim = go(m.rim, m.wup || 0); m.warn = go(m.warn, t < hushT ? 0 : m.wwarn || 0, k2); if (m.wwarn && t < hushT) busy = true; const w = st?.win; m.glow = go(m.glow, st?.quit === m.c ? .4 : w == null || w === -1 ? 1 : w === m.c ? 1.5 : .3, k2);
     }
     for (const m of marks) { const late = t < m.t0; if (late) busy = true; m.a = go(m.a, late ? 0 : m.want); } marks = marks.filter(m => m.want || m.a > .01);
     dust = dust.filter(q => t < q.t0 + q.dur); if (dust.length) busy = true;
