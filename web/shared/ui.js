@@ -151,7 +151,7 @@
     }
     row('화면', '', seg); sw('입체 효과', '빛과 그림자로 판을 그려요. 화면이 느리면 끄세요', () => scene.active, v => { scene.enable(v); draw(); });
     if (above) sw('위에서 보기', '말이 서로 가리지 않게 똑바로 내려다봐요', () => pref('above'), v => set('above', v));
-    sw('형세 보기', '지금 누가 앞서는지와 실수를 보여줘요', () => pref('outlook'), v => set('outlook', v)); if (coords) sw('좌표 보기', '', () => pref('coord'), v => set('coord', v)); sw('소리', '', () => Fx.sound.on, v => Fx.sound.set(v));
+    if (pref) sw('형세 보기', '지금 누가 앞서는지와 실수를 보여줘요', () => pref('outlook'), v => set('outlook', v)); if (coords) sw('좌표 보기', '', () => pref('coord'), v => set('coord', v)); sw('소리', '', () => Fx.sound.on, v => Fx.sound.set(v));
     const lang = document.createElement('select'); lang.dataset.noI18n = ''; lang.setAttribute('aria-label', '언어'); for (const [k, n] of Object.entries(I18n.names)) lang.add(new Option(n, k, false, k === I18n.lang)); lang.onchange = () => I18n.set(lang.value); row('언어', '', lang);
     document.querySelector('.rail').addEventListener('click', e => { if (document.body.classList.contains('setup') && e.target.closest('.foe, .seg button, .tabs button, .prep-more, .prep-back')) tick(); });
     for (const [id, k] of [['undoBtn', 'Z'], ['rotateBtn', 'R'], ['newBtn', 'N']]) if ($(id)) $(id).dataset.key = k;      // their keys, shown on hover
