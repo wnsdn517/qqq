@@ -40,6 +40,8 @@
 //               vert  `void pose(int i, vec3 p, vec3 n, out vec3 P, out vec3 N, out mat3 M)`: where a corner of item i stands, M: how the item is turned
 //               frag  `vec3 body(int i, vec3 q, float shade, mat3 M, vec3 P, vec3 N, vec3 ro, vec3 rd)`: its colour there, q: the corner before pose
 //               What lies below the table top is not drawn
+//   sky         optional: {frag, mood()}: a soft room that never stands still (mist), painted small on a canvas of its own behind the table, so the table can rest.
+//               frag `vec3 sky(vec3 ro, vec3 rd)` with uT (seconds), uDark, uPool (mood(): strength, whose light), uPal. shade() lets it through with `gA` < 1
 // It draws only what changed, while something moves, then sharpens it over a few frames and stops.
 (() => {
   'use strict';
@@ -54,6 +56,7 @@ uniform sampler2D uData; uniform float uDark; uniform vec3 uKey;
 out vec4 o;
 const float SLAB = 30., GD = 7., EXT = ${EXT}.;
 vec4 D(int i, int row){ return texelFetch(uData, ivec2(i, row), 0); }
+float gA = 1.;                                   // how much of the room behind a pixel hides (art.sky)
 float hash(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x*p.y); }
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3. - 2.*f); return mix(mix(hash(i), hash(i + vec2(1,0)), f.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y); }
 float box2(vec2 p, vec2 b, float r){ vec2 d = abs(p) - b + r; return length(max(d, 0.)) + min(max(d.x, d.y), 0.) - r; }
@@ -161,7 +164,7 @@ void main(){
     col = mix(col, cSky, far);
   } else if (h.m > 2) col = shade(ro, rd, h);
   if (uCut > .5 && (${own ? 'h.m >= 22' : 'h.m == 0 || h.m == 2 || h.m == 30 && P.z < .5 - SLAB'})) { o = vec4(1, 0, 1, 1); return; }
-  o = film(col + air(ro, rd, h.t));
+  vec3 glow = air(ro, rd, h.t); o = film(col + glow); if (gA < .999 && uCut < .5) { o = vec4(o.rgb*gA, gA); if (glow.r + glow.g + glow.b > .001) o.rgb += max(film(glow).rgb - film(vec3(0.)).rgb, 0.)*(1. - gA); }
 }`;
   // solid pieces: the same camera as above, for corners. They are drawn twice, first only how near they are (uDeep), then each pixel once
   const MESHV = mesh => `#version 300 es
@@ -183,6 +186,29 @@ void main(){
   if (vP.z < 0.) discard; if (uDeep) { o = vec4(0.); return; }
   vec3 ro = uCam*vec3(0, 0, uH); o = film(body(uI, vQ, vS, vM, vP, normalize(vN), ro, normalize(vP - ro)));
 }`;
+
+  // ---------- the room behind (art.sky) ----------
+  let back = null;
+  const SKYFS = frag => HEAD.replace('uniform sampler2D uData;', '') .replace('vec4 D(int i, int row){ return texelFetch(uData, ivec2(i, row), 0); }', '') + `
+uniform vec2 uRes, uC, uPool; uniform mat3 uCam; uniform float uF, uH, uT, uHush; uniform vec3 uPal[2], cSky, uOn;
+` + frag + `
+void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = uCam*vec3(0, 0, uH), rd = normalize(uCam*vec3((px - uC)/uF, -1.));
+  o = vec4(pow(1. - exp(-mix(cSky, sky(ro, rd), uOn.x)*1.25), vec3(1./2.2)) + (hash(gl_FragCoord.xy + fract(uT)*61.) - .5)/160., 1.); }`;
+  function openBack() {
+    const c = document.createElement('canvas'), g = c.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'low-power' }); if (!g) return;
+    c.id = 'scene-back'; c.setAttribute('aria-hidden', 'true'); const p = g.createProgram(), all = [[g.VERTEX_SHADER, VS], [g.FRAGMENT_SHADER, SKYFS(art.sky.frag)]].map(([k, src]) => { const s = g.createShader(k); g.shaderSource(s, src); g.compileShader(s); g.attachShader(p, s); return s; });
+    g.bindAttribLocation(p, 0, 'a'); g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) { console.error(all.map(s => g.getShaderInfoLog(s)).join('')); return; }
+    g.useProgram(p); g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+    const U = {}; for (const k of ['uRes', 'uC', 'uPool', 'uCam', 'uF', 'uH', 'uT', 'uHush', 'uPal[0]', 'cSky', 'uOn', 'uDark', 'uKey']) U[k] = g.getUniformLocation(p, k);
+    const my = back = { c, g, U, T: 40, last: now(), was: 0 }; cv.before(c);
+    const turn = t => { if (back !== my) return; if (!still.matches) requestAnimationFrame(turn); if (t - my.last < 31 || document.hidden) return; paintBack(t); }; requestAnimationFrame(turn);
+  }
+  function paintBack(t) {
+    const q = back; if (!q || !eye.m || !colors || cutting) return; const { g, U, c } = q, W = innerWidth, H = innerHeight, s = Math.min(1, 150/Math.min(W, H)), w = Math.round(W*s), h = Math.round(H*s), k = w/cv.width; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    if (!still.matches) q.T += Math.max(0, Math.min(60, t - q.last))*.001; q.last = t; g.viewport(0, 0, w, h);
+    g.uniform2f(U.uRes, w, h); g.uniform2f(U.uC, eye.x*k, eye.y*k); g.uniform1f(U.uF, eye.f*k); g.uniform1f(U.uH, eye.h); g.uniformMatrix3fv(U.uCam, false, eye.m); g.uniform1f(U.uT, q.T); g.uniform1f(U.uHush, hush); g.uniform1f(U.uDark, night ? 1 : 0); g.uniform3fv(U['uPal[0]'], colors.flat()); g.uniform3fv(U.cSky, rgb('var(--sc-sky)')); g.uniform3fv(U.uOn, coming()); g.uniform2fv(U.uPool, art.sky.mood()); g.uniform3f(U.uKey, 0, 0, 1);
+    g.drawArrays(g.TRIANGLES, 0, 3);
+  }
 
   let cv = null, gl = null, main = null, lamp = null, solid = null, men = null, tex = null, lmTex = null, lmBuf = null;
   let board = null, tint = null, art = null, on = false, wanted = true, name = 'lobby', onLost = null;
@@ -244,7 +270,7 @@ void main(){
   function start() {
     try {
       cv = document.createElement('canvas'); cv.id = 'scene'; cv.setAttribute('aria-hidden', 'true');
-      gl = cv.getContext('webgl2', { alpha: false, antialias: !!art.mesh && devicePixelRatio < 1.6, depth: !!art.mesh, preserveDrawingBuffer: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: !/[?&]scene=1/.test(location.search) });
+      gl = cv.getContext('webgl2', { alpha: !!art.sky, antialias: !!art.mesh && devicePixelRatio < 1.6, depth: !!art.mesh, preserveDrawingBuffer: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: !/[?&]scene=1/.test(location.search) });
       if (!gl) throw Error('no webgl2');
       cv.addEventListener('webglcontextlost', e => { e.preventDefault(); stop(); onLost?.(); });
       compile();
@@ -263,11 +289,11 @@ void main(){
   function fail(e) { cv = gl = null; on = false; window.StageSceneError = String(e && e.message || e); return false; }
   function open() {
     try { build(); } catch (e) { return fail(e); }
-    document.body.prepend(cv); on = true; document.body.classList.add('scene');
+    document.body.prepend(cv); on = true; if (art.sky) openBack(); document.body.classList.add('scene');
     repaint(); cam = null; place(true); lobbySince = woke = now(); if (still.matches) woke = -1e9; seat = [0, 0]; hand.rest(true); wake();
     return true;
   }
-  function stop() { on = false; waiting = 0; document.body.classList.remove('scene-wait'); cancelAnimationFrame(raf); raf = 0; cv?.remove(); cv = gl = null; eye.m = null; document.body.classList.remove('scene', 'scene-fly', 'scene-held'); }
+  function stop() { on = false; waiting = 0; document.body.classList.remove('scene-wait'); cancelAnimationFrame(raf); raf = 0; cv?.remove(); back?.c.remove(); back = null; cv = gl = null; eye.m = null; document.body.classList.remove('scene', 'scene-fly', 'scene-held'); }
   function enable(v) {
     wanted = v; try { localStorage.setItem('qqq-q-scene', v ? '1' : '0'); } catch { }
     if (v && !on && !waiting) { if (start() && on && live) { shown = null; sync(live); } } else if (!v && (on || waiting)) stop();
@@ -454,7 +480,7 @@ void main(){
     Object.assign(eye, { m: mat, x: cam.x*s, y: cam.y*s, f: cam.S*cam.H*s, h: cam.H });
     top = art.fill(data, T, key); let moved = false; for (let i = 0; i < data.length && !moved; i++) moved = data[i] !== was[i];
     const lit = coming(), over = run?.t0 ? (T - run.t0)/run.dur : 0, go = over ? [run.from*(run.win ? 1 - 2*(over < .5 ? 2*over*over : 1 - 2*(1 - over)*(1 - over)) : 1 - 2*over), run.amp*Math.sin(Math.PI*Math.min(1, over))] : [0, 0];
-    const seen = [mat, eye.x, eye.y, eye.f, eye.h, hush, shade, cv.width, cv.height, lit, seat, go].join(), full = seen !== look, rect = changed(full, moved); look = seen;
+    const seen = [mat, eye.x, eye.y, eye.f, eye.h, hush, shade, cv.width, cv.height, lit, seat, go].join(), full = seen !== look, rect = changed(full, moved); look = seen; if (full && back) paintBack(last);
     if (!rect && (busy || !soft)) { if (moved) was.set(data); return; }
     const box = rect ? sample > 1 ? join(soft, rect) : rect : soft; if (rect) { soft = join(soft, rect); sample = 0; } const [jx, jy] = JIT[sample];
     if (rect) {                                          // what stands on the table, and the light it gives
