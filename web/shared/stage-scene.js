@@ -370,19 +370,19 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
   let spotAt = { x: 0, f: -1 }, drawn = 0, landed = null;      // where the last ring began: the sound of a landing comes from there
   function land(kind, i) { if (run && !run.t0 && !run.win) run.at = Math.min(run.at, now() + 60); StageScene.from = spotAt.f === drawn ? Math.max(-1, Math.min(1, spotAt.x/HALF*(flip() ? -1 : 1))) : 0; landed?.(kind, i); }
 
-  // ---------- a hard rub: the pieces under it are pushed askew and slide back ----------
+  // ---------- a hard rub: the pieces under it are scattered, each its own way, and slide back one by one; the board stands still ----------
   let loose = new Map();
   function brush(a, b, k) {
     const L = art.loose; if (!L || !data || name !== 'play') return false; const x = b[0] - a[0], y = b[1] - a[1], len = Math.hypot(x, y) || 1, ux = x/len, uy = y/len; let hit = 0, any = false;
     const put = (i, px, py, r) => {
-      const at = Math.max(0, Math.min(len, (px - a[0])*ux + (py - a[1])*uy)), ox = px - a[0] - ux*at, oy = py - a[1] - uy*at, d = Math.hypot(ox, oy); if (d > r*.92) return; any = true;
+      const at = Math.max(0, Math.min(len, (px - a[0])*ux + (py - a[1])*uy)), ox = px - a[0] - ux*at, oy = py - a[1] - uy*at, d = Math.hypot(ox, oy); if (d > r*(.92 + .5*k)) return; any = true;
       let q = loose.get(i); if (q && T < q.till - 90) return; if (!q) loose.set(i, q = { x: 0, y: 0, a: 0 });
-      const vx = ux*.85 + ox/r*.6, vy = uy*.85 + oy/r*.6, v = Math.hypot(vx, vy) || 1, m = L.most*(.8 + .2*k); q.tx = vx/v*m; q.ty = vy/v*m; q.ta = (L.turn || 0)*(ux*oy - uy*ox > 0 ? -1 : 1)*(.75 + .25*k)*(.6 + .5*Math.min(1, d/r*1.6)); q.till = T + 290 + Math.random()*130; hit++;
+      const w = Math.atan2(uy*.55 + oy/r*.8, ux*.55 + ox/r*.8) + (Math.random() - .5)*2.2, m = L.most*(.45 + .55*Math.random())*(.8 + .2*k); q.tx = Math.cos(w)*m; q.ty = Math.sin(w)*m; q.ta = (L.turn || 0)*(ux*oy - uy*ox > 0 ? -1 : 1)*(.75 + .25*k)*(.6 + .5*Math.min(1, d/r*1.6)); q.till = T + 300 + Math.random()*420; hit++;
     };
     if (L.each) L.each(put); else for (let i = 0; i < L.n; i++) { const p = ((L.row || 0)*art.n + (L.from || 0) + i)*4; if (data[p + 3] > .5) put(i, data[p], data[p + 1], L.r); }
     if (hit) StageScene.onbrush?.(hit); return any;
   }
-  function settling(dt) { for (const [i, q] of loose) { const out = T < q.till, k = 1 - Math.exp(-dt/(out ? 26 : 95)); q.x += ((out ? q.tx : 0) - q.x)*k; q.y += ((out ? q.ty : 0) - q.y)*k; q.a += ((out ? q.ta : 0) - q.a)*k; if (!out && Math.abs(q.x) + Math.abs(q.y) < .06 && Math.abs(q.a) < .003) loose.delete(i); } }
+  function settling(dt) { for (const [i, q] of loose) { const out = T < q.till, k = 1 - Math.exp(-dt/(out ? 30 : 120)); q.x += ((out ? q.tx : 0) - q.x)*k; q.y += ((out ? q.ty : 0) - q.y)*k; q.a += ((out ? q.ta : 0) - q.a)*k; if (!out && Math.abs(q.x) + Math.abs(q.y) < .06 && Math.abs(q.a) < .003) loose.delete(i); } }
   function askew() { const L = art.loose; for (const [i, q] of loose) if (L.set) L.set(data, i, q.x, q.y, q.a); else { const p = ((L.row || 0)*art.n + (L.from || 0) + i)*4; data[p] += q.x; data[p + 1] += q.y; } }
 
   // ---------- drawing ----------
