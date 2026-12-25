@@ -255,6 +255,35 @@
   let recFilter = 'all';
   const resClass = r => (['win', 'loss', 'p1', 'p2'].includes(r.result) ? r.result : 'draw');
 
+  // the score at a glance: a ring of wins, draws and losses with the rate in it (draws left out of the rate), the last results, a bar for each level.
+  // o: { t: { w, l, d }, note, facts: [[number, label]], form: [record], levels: [[label, { w, l, d }]] }
+  const rateOf = t => t.w + t.l ? Math.round(t.w / (t.w + t.l) * 100) : null;
+  const wdlBar = t => { const b = el('span', 'sc-bar'); b.setAttribute('aria-hidden', 'true'); for (const k of ['w', 'd', 'l']) if (t[k]) { const i = el('i', k); i.style.flexGrow = t[k]; b.append(i); } return b; };
+  function scoreCard(o) {
+    const card = el('div', 'sc'), t = o.t, n = t ? t.w + t.l + t.d : 0;
+    if (n) {
+      const top = el('div', 'sc-top'), ring = el('div', 'sc-ring'), C = 263.9, parts = ['w', 'd', 'l'].filter(k => t[k]), gap = parts.length > 1 ? 7 : 0; let at = 0, arcs = '';
+      for (const k of parts) { const len = t[k] / n * C; arcs += `<circle class="${k}" cx="50" cy="50" r="42" stroke-dasharray="${Math.max(.1, len - gap).toFixed(1)} ${C}" stroke-dashoffset="${(-at - gap / 2).toFixed(1)}"/>`; at += len; }
+      ring.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true"><circle class="bg" cx="50" cy="50" r="42"/>${arcs}</svg>`;
+      const mid = el('div', 'sc-mid'), rate = rateOf(t); const big = el('b', null, rate == null ? '–' : String(rate)); if (rate != null) big.append(el('i', null, '%')); mid.append(big, el('small', null, '승률')); ring.append(mid);
+      const side = el('div', 'sc-side'), wdl = el('div', 'sc-wdl');
+      for (const [k, name] of [['w', '승'], ['d', '무'], ['l', '패']]) { if (t[k] > 999) wdl.classList.add('many'); const c = el('div', k); c.append(el('b', null, t[k].toLocaleString()), el('span', null, name)); wdl.append(c); }
+      side.append(wdl); if (o.note) side.append(el('p', 'sc-note', o.note));
+      if (o.form?.length > 1) { const f = el('div', 'sc-form'); f.setAttribute('role', 'img'); f.setAttribute('aria-label', '최근 결과'); for (const x of o.form.slice(0, 12).reverse()) { const i = el('i', resClass(x)); i.title = resText(x); f.append(i); } side.append(f); }
+      top.append(ring, side); card.append(top);
+    }
+    if (o.facts?.length) { const f = el('div', 'sc-facts'); for (const [b, small] of o.facts) { const d = el('div'); d.append(el('b', null, b), el('small', null, small)); f.append(d); } card.append(f); }
+    const lv = (o.levels || []).filter(([, x]) => x && x.w + x.l + x.d);
+    if (lv.length) card.append(levelRows(lv));
+    return card;
+  }
+  function levelRows(lv) {
+    const box = el('div', 'sc-levels');
+    for (const [name, x] of lv) { const row = el('div', 'sc-lv'), rate = rateOf(x); row.append(el('span', null, name), wdlBar(x), el('b', null, rate == null ? '–' : rate + '%'), el('small', null, (x.w + x.l + x.d).toLocaleString() + '판')); box.append(row); }
+    return box;
+  }
+  const add = list => list.reduce((a, x) => x ? { w: a.w + (x.w || 0), l: a.l + (x.l || 0), d: a.d + (x.d || 0) } : a, { w: 0, l: 0, d: 0 });
+
   // 전체 기록: everyone's results per level (shared server), filled in when it answers
   let recTab = 'mine';
   function allStats(container, game) {
@@ -266,20 +295,9 @@
       const g = v && v[game];
       note.textContent = '';
       if (!g) { note.textContent = '서버에 연결할 수 없어요 · 인터넷 연결을 확인해 주세요.'; return; }
-      const cards = el('div', 'rec-stats');
-      for (const k of Object.keys(LEVEL)) {
-        const { w = 0, l = 0, d = 0 } = g[k] || {}, n = w + l + d;
-        if (!n) continue;
-        const pct = w + l ? Math.round(w / (w + l) * 100) : 0;
-        const card = el('div', 'rec-stat');
-        const ring = el('span', 'rec-ring'); ring.style.setProperty('--p', pct);
-        ring.append(el('b', null, pct + '%'));
-        const txt = el('span', 'rec-stat-txt');
-        txt.append(el('b', null, 'AI ' + LEVEL[k]), el('small', null, `${n}판 · 승률 ${pct}%`));
-        card.append(ring, txt); cards.append(card);
-      }
-      if (cards.children.length) box.prepend(cards);
-      note.textContent = (cards.children.length ? '' : '아직 모두의 기록이 없어요. ') + '모든 플레이어의 AI 대전 결과예요. 끝난 판의 결과는 IP 주소와 함께 서버에 저장돼요.';
+      const t = add(Object.keys(LEVEL).map(k => g[k])), n = t.w + t.l + t.d;
+      if (n) box.prepend(scoreCard({ t, note: `모두 합쳐 ${n.toLocaleString()}판`, levels: Object.keys(LEVEL).map(k => [LEVEL[k], g[k] && add([g[k]])]) }));
+      note.textContent = (n ? '' : '아직 모두의 기록이 없어요. ') + '모든 플레이어의 AI 대전 결과예요. 끝난 판의 결과는 IP 주소와 함께 서버에 저장돼요.';
     });
   }
 
@@ -308,19 +326,14 @@
         container.append(tabs);
         if (recTab === 'all') { allStats(container, game); return; }
         const st = game ? Records.stats(game) : {};
-        const lv = Object.keys(LEVEL).filter(k => st[k] && st[k].w + st[k].l + st[k].d);
-        if (lv.length) {
-          const box = el('div', 'rec-stats');
-          for (const k of lv) {
-            const { w, l, d } = st[k], n = w + l + d, pct = Math.round(w / n * 100);
-            const card = el('div', 'rec-stat');
-            const ring = el('span', 'rec-ring'); ring.style.setProperty('--p', pct);
-            ring.append(el('b', null, pct + '%'));
-            const txt = el('span', 'rec-stat-txt');
-            txt.append(el('b', null, 'AI ' + LEVEL[k]), el('small', null, `${w}승 ${l}패` + (d ? ` ${d}무` : '')));
-            card.append(ring, txt); box.append(card);
-          }
-          container.append(box);
+        // the tally of games against the AI, and with it the games online
+        const online = add([summary(recs.filter(r => modeKey(r) === 'online'))]), t = add([...Object.keys(LEVEL).map(k => st[k]), online]), n = t.w + t.l + t.d;
+        if (recs.length || n) {
+          const sided = recs.filter(r => ['win', 'loss', 'draw'].includes(r.result) && !r.watch), u = summary(sided), all = summary(recs), facts = [];
+          if (u.cur) facts.push([u.cur + (u.curKind === 'win' ? '연승' : '연패'), '지금']);
+          if (u.best > 1) facts.push([u.best + '연승', '최고']);
+          if (all.n) { facts.push([Math.round(all.moves / all.n) + '수', '평균 수']); if (all.durN) facts.push([fmtDur(Math.round(all.dur / all.durN)), '평균 시간']); }
+          container.append(scoreCard({ t, note: `${n.toLocaleString()}판`, facts, form: sided, levels: [...Object.keys(LEVEL).map(k => [LEVEL[k], st[k]]), ['온라인', online]] }));
         }
         // mode filter (only when this game has records in more than one mode)
         const modes = [...new Set(recs.map(modeKey))].filter(k => MODEF[k]);
@@ -336,20 +349,6 @@
           container.append(f);
         }
         if (recFilter !== 'all') recs = recs.filter(r => modeKey(r) === recFilter);
-        if (recs.length) {
-          const t = summary(recs), wl = t.w + t.l;
-          const k = el('div', 'rec-kpis');
-          const kpi = (b, small) => { const d = el('div', 'rec-kpi'); d.append(el('b', null, b), el('small', null, small)); k.append(d); };
-          kpi(`${t.n}판`, recs.length >= MAX ? `최근 ${MAX}판` : '저장된 판');
-          if (wl || t.d) kpi(wl ? Math.round(t.w / wl * 100) + '%' : '–', `${t.w}승 ${t.l}패` + (t.d ? ` ${t.d}무` : ''));
-          if (t.cur) kpi(t.cur + (t.curKind === 'win' ? '연승' : '연패'), t.best ? `최다 ${t.best}연승` : '현재');
-          kpi(Math.round(t.moves / t.n) + '수', t.durN ? '평균 ' + fmtDur(Math.round(t.dur / t.durN)) : '평균 수');
-          container.append(k);
-          // last results, newest on the right
-          const form = el('div', 'rec-form'); form.setAttribute('aria-label', '최근 결과');
-          for (const r of recs.slice(0, 15).reverse()) { const i = el('i', resClass(r)); i.title = resText(r); form.append(i); }
-          container.append(form);
-        }
         const note = el('p', 'rec-note', '내 기록은 이 기기에만 저장돼요. 다른 사람과 합친 기록은 “전체 기록” 탭에서 볼 수 있어요.');
         container.append(note);
       }
@@ -443,5 +442,6 @@
   addEventListener('hashchange', Cloud.open);
   window.MoveList = MoveList;
   window.RecordList = RecordList;
+  window.Score = { card: scoreCard, levels: levelRows, bar: wdlBar, rate: rateOf, add, summary, dur: fmtDur, modeKey };
   window.Setup = Setup;
 })();
