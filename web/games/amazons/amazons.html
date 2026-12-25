@@ -23,6 +23,7 @@
 <script src="../stage.js"></script>
 <script>Stage.page({ title: '아마존', label: '아마존 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q1zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q1zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q1zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#c9adfd"/><stop offset="1" stop-color="#a277ef"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q1zS)"/><path d="M29 36L36 29" fill="none" stroke="#434c5d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><rect x="35" y="12" width="17" height="17" rx="5" fill="url(#q1zw)"/><g class="a1"><circle cx="22" cy="42" r="10" fill="url(#q1zb)"/></g></svg>' });</script>
 <script src="../ai-kit.js"></script>
+<script src="../amazons-net.js"></script>
 <script src="../stage-scene.js"></script>
 <script src="../amazons-scene.js"></script>
 <script src="../quoridor-sound.js"></script>
@@ -414,9 +415,9 @@ function replayColours(list) {
 const LEVELS = {
   easy:   { time: 300,  noise: 3 },
   normal: { time: 1100, ev: { rn: 20, wn: 10, qn: 8 } },
-  hard:   { time: 3800, ev: { qn: 14, wn: 16, rn: 40 } },
+  hard:   { time: 3800, ev: { qn: 14, wn: 16, rn: 40 } },      // plays the end, once all is walled off; before that the net does
 };
-const wasm = AIKit.wasm('amazons-ai', 'AMAZONS_AI_WASM'), ai = Stage.worker(ENGINE, wasm), eye = Stage.worker(ENGINE, wasm);
+const wasm = AIKit.wasm('amazons-ai', 'AMAZONS_AI_WASM'), ai = Stage.worker(ENGINE, wasm), eye = Stage.worker(ENGINE, wasm), net = AmazonsNet();
 
 // a position: b[rank*10 + file] = 1 for seat 0 (blue, always first), -1 for seat 1, 2 a stone; own: whose arrow made it.
 // A move is from*10000 + to*100 + arrow; who cannot move has lost
@@ -441,7 +442,7 @@ Stage.mount({
   foes: {
     easy: { power: 1, sign: '<path d="M6 12h12"/>', good: '한 수 앞의 넓은 자리를 봐요', bad: '가끔 엉뚱한 수를 둬요. 처음 상대로 좋아요' },
     normal: { power: 3, sign: '<path d="M5 12h14M12 5v14"/>', good: '1초쯤 생각하고, 내 길을 막는 자리에 쏴요', bad: '초반. 가운데를 먼저 차지하면 해볼 만해요' },
-    hard: { power: 5, sign: '<path d="M5 12h14M12 5v14M7 7l10 10M17 7 7 17"/>', good: '4초 동안 깊이 읽고 넓은 땅을 가둬요', bad: '갇히기 전에 먼저 벽을 세우세요' },
+    hard: { power: 5, sign: '<path d="M5 12h14M12 5v14M7 7l10 10M17 7 7 17"/>', good: '혼자 수없이 두며 배웠어요. 판 전체를 봐요', bad: '거의 없어요. 초반부터 말을 넓게 벌려 보세요' },
   },
 
   start: () => ({ b: Int8Array.from(E.newBoard()), own: {}, turn: 0, over: null }), next, key: s => s.turn + s.b.map(v => v < 0 ? 3 : v).join(''),
@@ -449,10 +450,16 @@ Stage.mount({
   text(m) { const [a, b, c] = split(m); return `${name(a)}-${name(b)}/${name(c)}`; },
   tally(s, seat) { const n = ground(s)[seat]; return { n, text: n + '칸', title: `먼저 닿는 칸 ${n}칸` }; }, score: () => '갈 곳이 없어 끝났어요',
 
-  ask(s, level) { const o = LEVELS[level], b = Array.from(s.b), p = P(s.turn); return ai.ask(o.time + 4000, 'search', b, p, o).then(r => (r || E.search(b, p, { ...o, time: 400 })).move); },
-  stop() { },
+  async ask(s, level) {
+    const o = LEVELS[level], b = Array.from(s.b), p = P(s.turn), n = Object.keys(s.own).length;
+    if (level === 'hard') { const r = await net.think(b, p, { ms: 3000, min: 8, luck: n < 6 ? .4 : 0, drop: true }); if (r?.dropped) return null; if (r?.move > 0) return r.move; }
+    return ai.ask(o.time + 4000, 'search', b, p, o).then(r => (r || E.search(b, p, { ...o, time: 400 })).move);
+  },
+  stop() { net.stop(); },
   async judge(s, k) {
-    if (!await wasm) return null; const p = P(s.turn), r = await eye.ask(5000, 'search', Array.from(s.b), p, { time: k > 1 ? 340 : 90, ev: LEVELS.normal.ev }); if (!r || !(r.move > 0)) return null; const only = r.score === undefined, sure = Math.abs(r.score) > 9e5;
+    const p = P(s.turn), w = await net.think(s.b, p, k > 1 ? { ms: 340, min: 8, max: 64 } : { ms: 1, max: 1 });
+    if (w?.worth !== undefined) return { x: p*Math.max(-6, Math.min(6, .8*Math.log((1.0005 + w.worth)/(1.0005 - w.worth)))), best: w.move, sure: false };
+    if (!await wasm) return null; const r = await eye.ask(5000, 'search', Array.from(s.b), p, { time: k > 1 ? 340 : 90, ev: LEVELS.normal.ev }); if (!r || !(r.move > 0)) return null; const only = r.score === undefined, sure = Math.abs(r.score) > 9e5;
     if (only) { const t = next(s, r.move); if (!t) return null; if (t.over !== null) return { x: t.over === 2 ? 0 : t.over ? -6 : 6, best: r.move, sure: true }; const q = await this.judge(t, k); return q && { ...q, best: r.move }; }      // a forced move comes without a score: judge what it leads to
     return { x: p*(sure ? Math.sign(r.score)*6 : r.score/scale(Object.keys(s.own).length)), best: r.move, sure };
   },
