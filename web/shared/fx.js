@@ -806,3 +806,37 @@
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show); else show();
 })();
+
+// The small picture on a button does what the button does, on every game page: 무르기 goes back, 돌리기 turns, a new game starts afresh.
+// A picture is the button's ::before (the toolbar) or its svg; parts of an svg may move one by one. Every other line picture is drawn anew, stroke after stroke.
+(() => {
+  const still = matchMedia('(prefers-reduced-motion: reduce)'), OUT = 'cubic-bezier(.2,.85,.25,1)', to = (...frames) => [...frames, { transform: 'none' }];
+  const wide = (el, frames, ms, wait = 0) => { if (!el) return; el.style.transformBox = 'view-box'; el.style.transformOrigin = '50% 50%'; el.animate(frames, { duration: ms, delay: wait, easing: OUT }); };
+  const lines = svg => { let n = 0; for (const e of svg.querySelectorAll('path, circle, rect, line, polyline')) {
+    if (getComputedStyle(e).stroke === 'none') { wide(e, to({ transform: 'scale(.8)' }, { transform: 'scale(1.1)', offset: .55 }), 380); continue; }
+    if (e.hasAttribute('stroke-dasharray')) continue; e.setAttribute('pathLength', '1');
+    e.animate([{ strokeDasharray: '1 1', strokeDashoffset: 1 }, { strokeDasharray: '1 1', strokeDashoffset: 0 }], { duration: 420, delay: n++*80, easing: 'cubic-bezier(.5,0,.2,1)', fill: 'backwards' });
+  } svg.animate(to({ transform: 'scale(.86)' }, { transform: 'scale(1.1)', offset: .55 }), { duration: 460, easing: OUT }); };
+  const PICS = [
+    ['.tb.give, .tb.ol-resign', to({ transform: 'none' }, { transform: 'rotate(12deg) skewY(-8deg)', offset: .3 }, { transform: 'rotate(-5deg) skewY(4deg)', offset: .65 }), 560],
+    ['#undoBtn', to({ transform: 'none' }, { transform: 'translateX(-6px) rotate(-24deg)', offset: .35 }, { transform: 'translateX(1px) rotate(3deg)', offset: .75 }), 460],
+    ['#newBtn', to({ transform: 'rotate(-180deg) scale(.7)' }, { transform: 'rotate(8deg) scale(1.08)', offset: .7 }), 540],
+    ['#rotateBtn', to({ transform: 'rotate(-180deg)' }, { transform: 'rotate(9deg)', offset: .75 }), 560],
+    ['#hintBtn', to({ transform: 'none' }, { transform: 'scale(1.28)', offset: .3 }, { transform: 'scale(.95)', offset: .65 }), 480],
+    ['#logBtn', to({ transform: 'none' }, { transform: 'translateY(-5px)', offset: .35 }, { transform: 'translateY(1px)', offset: .75 }), 420],
+    ['.tb-mode', to({ transform: 'rotate(-90deg) scale(.8)' }, { transform: 'rotate(5deg) scale(1.05)', offset: .7 }), 460],
+    ['.vw-keys [data-k=first], .vw-keys [data-k=prev]', to({ transform: 'none' }, { transform: 'translateX(-4px)', offset: .35 }), 300],
+    ['.vw-keys [data-k=next], .vw-keys [data-k=last]', to({ transform: 'none' }, { transform: 'translateX(4px)', offset: .35 }), 300],
+    ['.vw-keys [data-k=play]', to({ transform: 'scale(.7)' }, { transform: 'scale(1.12)', offset: .6 }), 340],
+    ['.wall-ov [data-a=rot]', to({ transform: 'rotate(-180deg)' }, { transform: 'rotate(8deg)', offset: .75 }), 420],
+    ['.hbtn[data-k=help]', s => { const [mark, ring] = s.children; wide(mark, to({ transform: 'none' }, { transform: 'translateY(-3px) rotate(-10deg)', offset: .35 }, { transform: 'translateY(.5px) rotate(4deg)', offset: .7 }), 520); wide(ring, to({ transform: 'none' }, { transform: 'scale(1.1)', offset: .3 }), 420); }],
+    ['.hbtn[data-k=records]', s => { const [hand, ring] = s.children; wide(hand, to({ transform: 'rotate(-360deg)' }), 720); wide(ring, to({ transform: 'none' }, { transform: 'rotate(-28deg)', offset: .4 }), 620); }],
+    ['.hbtn[data-k=gear]', to({ transform: 'rotate(-120deg)' }, { transform: 'rotate(6deg)', offset: .75 }), 600],
+    ['.hbtn[data-k=snd], .hbtn[data-k=mute]', s => { const [horn, air] = s.children; wide(horn, to({ transform: 'none' }, { transform: 'scale(.88)', offset: .3 }), 300); wide(air, [{ opacity: 0, transform: 'translateX(-3px)' }, { opacity: 1, transform: 'none' }], 360, 60); }],
+  ];
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('button, a.ibtn, summary'); if (!b || still.matches || !b.animate) return; const q = PICS.find(p => b.matches(p[0])), s = b.querySelector('svg'); if (!q) { if (s?.getAttribute('viewBox') === '0 0 24 24') lines(s); return; }
+    if (typeof q[1] === 'function') { if (s) q[1](s); return; }
+    const how = { duration: q[2], easing: OUT }; if (b.matches('.tb')) b.animate(q[1], { ...how, pseudoElement: '::before' }); else s?.animate(q[1], how);
+  });
+})();
