@@ -49,7 +49,7 @@ void pieces(vec3 ro, vec3 rd, inout Hit h){
     float t, co = cos(c.w), si = sin(c.w); mat2 M = mat2(co, -si, si, co); vec3 n, o = ro - a.xyz, d = rd; o.xy = M*o.xy; d.xy = M*d.xy; if (piece(o, d, c.x, c.y, t, n) && t < h.t) { h.t = t; n.xy = n.xy*M; h.n = n; h.m = 20; h.a = vec4(o + d*t, float(i)); h.b = D(i, 1); }
   }
 }
-float grain(vec2 p){ return mix(.84, 1.10, noise(vec2(p.x*.011 + noise(p*.013)*1.6, p.y*.15)))*(.95 + .10*noise(vec2(p.x*.07, p.y*1.3))); }
+float grain(vec2 p){ return mix(.89, 1.07, noise(vec2(p.x*.011 + noise(p*.013)*1.6, p.y*.15)))*(.95 + .10*noise(vec2(p.x*.07, p.y*1.3))); }
 float ink(vec2 uv, vec2 cell, float lod){ uv = clamp(uv, .01, .99); return textureLod(uAtlas, (cell + uv)/vec2(7., 3.), lod).r; }
 float seg(vec2 p, vec2 a, vec2 b){ vec2 u = b - a; p -= a; return length(p - u*clamp(dot(p, u)/dot(u, u), 0., 1.)); }
 vec3 markC(float k){ return k < .5 ? mix(vec3(.02, .13, .80), vec3(.03, .20, 1.), uDark) : k < 1.5 ? vec3(.80, .05, .03) : mix(vec3(.50, .24, .05), vec3(1., .84, .56), uDark); }
@@ -100,7 +100,7 @@ vec3 shade(vec3 ro, vec3 rd, Hit h){
   float rim = top ? 0. : N.z > .5 ? 1. : .35; col = mix(col, markC(0.)*.9, c.z*rim*.9); col = mix(col, vec3(.85, .05, .03), h.b.w*rim*.85);
   return mix(call(col*mix(1., 1.14, uDark)*mix(.38, 1., clamp(h.b.z, 0., 1.))*(1. + .18*max(h.b.z - 1., 0.))*(1. - .45*sunk), P.xy, px), ground, sunk*sunk);      // a taken piece goes down into the wood
 }
-vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
+vec3 air(vec3 ro, vec3 rd, float T){ if (uCut < .5 && gA > .999 && (ro + rd*T).z < .6 - SLAB) gA = 0.; return vec3(0.); }
 `;
   // the fourteen characters, white on black
   function atlas() {
@@ -197,5 +197,14 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       if (differ(i, 5)) for (const d of [a, b]) if (d[(5*N + i)*4 + 3] > 0) add(d[(5*N + i)*4], d[(5*N + i)*4 + 1], d[(5*N + i)*4 + 2] + 1);
     }
   }
-  window.JanggiScene = { glsl: { both, view, grid: false }, n: N, rows: 6 + cry.rows, cries: true, loose: { n: 32, r: 24, most: 5, turn: .20, carry: true, set(d, i, x, y, a) { d[i*4] += x; d[i*4 + 1] += y; d[(2*N + i)*4 + 3] = a; } }, apply, step, fill, boxes, reach, atlas, pace: 1250, lobby: { roll: -.42, zoom: .9 }, at, PX, PY, W };
+  // far below the board: wooded hills before sunrise with mist lying in the valleys. While a 궁 is in check the mist closes in
+  let near = 0, when = 0;
+  const sky = { mood() { const now = performance.now(), dt = Math.min(100, now - when); when = now; near += ((st && st.check >= 0 && st.win == null ? 1 : 0) - near)*(1 - Math.exp(-dt/900)); return [near, 0]; }, frag: `
+float hills(vec2 q){ return noise(q)*.60 + noise(q*2.1 + 7.)*.28 + noise(q*4.6 + 3.)*.12; }
+vec3 sky(vec3 ro, vec3 rd){
+  vec2 p = (ro + rd*((-260. - ro.z)/min(rd.z, -.08))).xy, q = p*.0030 + 4.; float h = hills(q), side = clamp((hills(q + vec2(.10, .08)) - h)*2.6 + .5, 0., 1.), mist = noise(p*.0024 + vec2(uT*.030, -uT*.012))*.6 + noise(p*.0058 - vec2(uT*.024, 0.) + 5.)*.4;
+  float a = smoothstep(.30, .74, mist + .52 - h + .16*uPool.x); vec3 night = mix(mix(vec3(.014, .023, .023), vec3(.024, .036, .033), side), mix(vec3(.034, .046, .052), vec3(.062, .054, .050), smoothstep(300., -500., p.y)), a), day = mix(mix(vec3(.50, .58, .55), vec3(.64, .70, .65), side), vec3(.86, .87, .85), a);
+  return mix(day, night, uDark)*(1. - .16*uPool.x)*(1. - .25*uHush);
+}` };
+  window.JanggiScene = { sky, glsl: { both, view, grid: false }, n: N, rows: 6 + cry.rows, cries: true, loose: { n: 32, r: 24, most: 5, turn: .20, carry: true, set(d, i, x, y, a) { d[i*4] += x; d[i*4 + 1] += y; d[(2*N + i)*4 + 3] = a; } }, apply, step, fill, boxes, reach, atlas, pace: 1250, lobby: { roll: -.42, zoom: .9 }, at, PX, PY, W };
 })();

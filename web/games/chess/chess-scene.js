@@ -161,10 +161,13 @@ void pieces(vec3 ro, vec3 rd, inout Hit h){}
 float sign3(vec4 t, float d){ return t.w > 1.5 ? (t.w - 2.)*(1. - smoothstep(1., 2.1, abs(d - 26.2)))*mix(.8, 1.1, uDark) : t.w > .01 ? t.w*smoothstep(7.6, 6., d)*mix(.62, .85, uDark) : 0.; }
 vec3 top(vec3 P, vec3 rd, int m, vec3 N){
   vec2 id = clamp(floor(P.xy/PITCH + NC*.5), 0., NC - 1.); vec4 t = D(int(id.y*NC + id.x), 3); vec3 c = uPal[t.z > .5 ? 1 : 0], col = stone(P, rd, m, N, shine(P.xy), t, c);
+  if (m == 11 || m == 12) {                                 // marble: cream and slate, every slab cut from another place, with a few faint veins
+    float lt = m == 11 && mod(id.x + id.y, 2.) < .5 ? 1. : 0.; vec2 q = P.xy*.020 + id*5.3; float v = abs(noise(q + .8*noise(q*2.1)) - .5), vein = smoothstep(.045, .0, v)*.8 + smoothstep(.14, .0, v)*.2;
+    vec3 tint = mix(mix(vec3(.93, .96, 1.02), vec3(.74, .80, .92), uDark), mix(vec3(1.03, 1.0, .95), vec3(1.20, 1.08, .92), uDark), lt); col = mix(col, dot(col, vec3(.30, .45, .25))*tint, .72)*(1. + vein*mix(.10, -.10, lt)); }
   return m == 11 ? mark(col, c, sign3(t, length(P.xy - cellAt(id)))) : col;
 }
 vec3 shade(vec3 ro, vec3 rd, Hit h){ return top(ro + rd*h.t, rd, h.m, h.n); }
-vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
+vec3 air(vec3 ro, vec3 rd, float T){ if (uCut < .5 && gA > .999 && (ro + rd*T).z < .6 - SLAB) gA = 0.; return vec3(0.); }
 `;
   const mesh = {
     vert: `
@@ -273,7 +276,7 @@ vec3 body(int i, vec3 q, float ao, mat3 M, vec3 P, vec3 N, vec3 ro, vec3 rd){
     }
     if (moved) markT = end;
     // the check: a light runs over the board from who gives it to the king
-    const king = g.warn >= 0 ? all.find(m => m.cell === g.warn) : null;
+    warned = g.warn >= 0 && g.win == null; const king = g.warn >= 0 ? all.find(m => m.cell === g.warn) : null;
     if (one && king) for (const a of g.from || []) {
       const [r0, c0, r1, c1] = [a >> 3, a & 7, g.warn >> 3, g.warn & 7], n = Math.max(Math.abs(r1 - r0), Math.abs(c1 - c0)), line = r0 === r1 || c0 === c1 || Math.abs(r1 - r0) === Math.abs(c1 - c0), run = []; if (line) for (let i = 0; i <= n; i++) run.push((r0 + Math.sign(r1 - r0)*i)*8 + c0 + Math.sign(c1 - c0)*i); else run.push(a, g.warn);
       run.forEach((k, i) => { const q = tile[k]; q.run = end - 40 + i*(line ? 46 : 130); q.gc = 1 - king.c; }); const [ax, ay] = at(a); king.nod = { t0: end - 20 + run.length*(line ? 46 : 130), way: Math.atan2(king.y - ay, king.x - ax) }; markT = Math.max(markT, king.nod.t0);
@@ -368,5 +371,15 @@ vec3 body(int i, vec3 q, float ao, mat3 M, vec3 P, vec3 N, vec3 ro, vec3 rd){
   }
 
   const glsl = { get both() { return both(); }, view, grid: true };
-  window.ChessScene = { tall: TALL, hand, art: { glsl, mesh, atlas, n: COLS, rows: ROWS, loose: { n: MAX, r: 25, most: 6, turn: .30, carry: true, set(d, i, x, y, a) { d[i*4] += x; d[i*4 + 1] += y; d[(COLS + i)*4 + 3] += a; } }, apply, step, fill, reach, pick, pace: 1250, lamp: [.84, 1.12], play: { tilt: .67, zoom: .97, small: .925, H: 2500, y: .515 }, lobby: { roll: -.5, tilt: 1.0, zoom: .9 }, end: { tilt: 1.02, roll: .30, zoom: .83, small: .74 } } };
+  // the room of both views: a desk of dark wood at night in the light of a candle that stands out of sight. While a king is in check the flame shivers
+  let near = 0, when = 0, warned = false;
+  const sky = { mood() { const now = performance.now(), dt = Math.min(100, now - when); when = now; near += ((warned ? 1 : 0) - near)*(1 - Math.exp(-dt/500)); return [near, 0]; }, frag: `
+vec3 sky(vec3 ro, vec3 rd){
+  vec2 p = (ro + rd*((-90. - ro.z)/min(rd.z, -.08))).xy; float row = floor(p.x/150. + 40.), g = noise(vec2(p.x*.050 + row*7., p.y*.0030))*.65 + noise(vec2(p.x*.22, p.y*.009))*.35, gap = smoothstep(.0, .022, abs(fract(p.x/150.) - .5) - .478 + .022);
+  float quick = noise(vec2(uT*5.5, 2.)) - .5, slow = noise(vec2(uT*.7, 6.)) - .5; vec2 o = p - vec2(-250., -330.) - 14.*vec2(slow, quick*uPool.x); float d2 = dot(o, o), flame = 1. + .10*slow + .34*quick*uPool.x - .10*uPool.x;
+  vec3 wood = vec3(.115, .066, .036)*(.82 + .30*g)*(1. - .35*gap), night = wood*(.10 + flame*(.62*exp(-d2/150000.) + .20*exp(-d2/900000.))), day = vec3(.70, .62, .54)*(.92 + .12*g)*(1. - .10*gap)*(.96 + .10*exp(-d2/500000.));
+  return mix(day, night, uDark)*(1. - .25*uHush);
+}` };
+  const study = art => Object.assign(art, { sky, glsl: { ...art.glsl, view: art.glsl.view.replace('vec3 air(vec3 ro, vec3 rd, float T){', '$& if (uCut < .5 && gA > .999 && (ro + rd*T).z < .6 - SLAB) gA = 0.;') } });
+  window.ChessScene = { study, tall: TALL, hand, art: { sky, glsl, mesh, atlas, n: COLS, rows: ROWS, loose: { n: MAX, r: 25, most: 6, turn: .30, carry: true, set(d, i, x, y, a) { d[i*4] += x; d[i*4 + 1] += y; d[(COLS + i)*4 + 3] += a; } }, apply, step, fill, reach, pick, pace: 1250, lamp: [.84, 1.12], play: { tilt: .67, zoom: .97, small: .925, H: 2500, y: .515 }, lobby: { roll: -.5, tilt: 1.0, zoom: .9 }, end: { tilt: 1.02, roll: .30, zoom: .83, small: .74 } } };
 })();
