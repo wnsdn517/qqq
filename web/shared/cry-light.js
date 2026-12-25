@@ -7,7 +7,7 @@
 //                    game's own shape around the king shines, vec2 kingAt(); vec3 call(vec3 col, vec2 p, float px): any surface with the call on it. Needs uAtlas
 //     .paint(g, cell) draws the calls into the atlas (each two cells wide)
 //     .apply(state, t, land, flip)   state.ways: [[[x, y], ...], ...] from each piece that gives check to the king | none; state.king: [x, y]; state.cry: which calls (0 장군,
-//                    1 멍군, 2 외통), one after another; state.to: where the last move went. land: when that move comes down, null when no move is being played (nothing is called then)
+//                    1 멍군, 2 외통), one after another; state.to: where the last move went. land: when that move comes down, null when no move is being played (nothing is called then, and on another board what was called is gone)
 //     .step(t, S) -> busy, .fill(data, t) -> true while a call is seen, .reach(a, b, add)
 (() => {
   'use strict';
@@ -47,9 +47,9 @@ vec3 call(vec3 col, vec2 p, float px){
     const LONG = pts => pts.reduce((n, p, i) => i ? n + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0, 0), near = (pts, [x, y]) => {      // how far along the way the nearest point of it is, and how near
       let best = [0, 1e9], s = 0; for (let i = 1; i < pts.length; i++) { const [a, b] = pts[i - 1], u = pts[i][0] - a, v = pts[i][1] - b, L = Math.hypot(u, v), m = Math.max(0, Math.min(1, ((x - a)*u + (y - b)*v)/(L*L))), d = Math.hypot(x - a - u*m, y - b - v*m); if (d < best[1]) best = [s + L*m, d]; s += L; } return best;
     };
-    let ways = [], calls = [], king = null, sign = 1, sig = '', heard = [];
+    let ways = [], calls = [], king = null, sign = 1, sig = '', heard = [], on = null;
     function apply(g, t, land, flip) {
-      const now = (g.ways || []), id = JSON.stringify([now, g.king]), one = land != null; sign = flip ? -1 : 1; if (id === sig && !one) return; sig = id; calls = []; heard = [];
+      const now = (g.ways || []), id = JSON.stringify([now, g.king]), one = land != null; sign = flip ? -1 : 1; if (id === sig && !one && g.b === on) return; sig = id; on = g.b; calls = []; heard = [];
       if (!one) ways = [], king = null;
       // what burnt so far goes out from where the answer came down: on the way, where the piece stood that is gone, or where the king left
       for (const w of ways) if (!w.out) { const [s, d] = near(w.pts, g.to || w.pts[0]); w.out = { t: land, s: d < 12 ? s : w.long }; }
