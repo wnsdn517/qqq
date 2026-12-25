@@ -578,7 +578,7 @@ function ENGINE() {
 
   return {
     PASS, LIMIT, MATE, ARR, LEVELS, PVAL,
-    newBoard, legal, apply, inCheck, facing, outcome, score, key, search, evaluate,
+    newBoard, legal, apply, pseudo, inCheck, facing, outcome, score, key, search, evaluate,
     gen: (b, p) => legal(b, p, 'draw'),
     count: (b, p) => { let n = 0; for (let s = 0; s < 90; s++) if (b[s] && (b[s] > 0) === (p > 0)) n++; return n; },
   };
@@ -601,11 +601,13 @@ document.querySelector('.rail').insertAdjacentHTML('beforeend', `<details class=
         <p>패스와 끝: 둘 수 있는 수가 없고 장군도 아니면 차례를 넘겨요(패스). 둘 다 연달아 패스하면 판을 끝내요. 200수가 되면 점수로 이겨요.</p>
         <p>점수: 판에 남은 말로 계산해요. 차 13, 포 7, 마 5, 상·사 3, 졸·병 2점이고, 궁은 점수가 없어요. 처음 말을 다 가진 편은 72점이고, 한은 덤 1.5점을 더해 73.5점이에요. 점수가 높은 쪽이 이기고, 같으면 무승부예요.</p>
         <p>말을 누르면 갈 수 있는 자리가 점으로 보이고, 점을 누르면 옮겨요.</p>
-        <p><small>말 글씨: <a href="https://commons.wikimedia.org/wiki/File:Janggi.svg" target="_blank" rel="noopener">Yeo123, Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a></small></p>
+        <p><small>말 글씨: <a href="https://commons.wikimedia.org/wiki/File:Janggi.svg" target="_blank" rel="noopener">Yeo123, Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a> · 장군, 멍군, 외통 글씨: East Sea Dokdo, Dokdo (YoonDesign) · <a href="https://openfontlicense.org" target="_blank" rel="noopener">SIL OFL 1.1</a></small></p>
       </template>
     </details>`);
 </script>
 <script src="../stage-scene.js"></script>
+<script src="../cry-glyphs.js"></script>
+<script src="../cry-light.js"></script>
 <script src="../janggi-scene.js"></script>
 <script src="../quoridor-sound.js"></script>
 <script src="../online.js"></script>
@@ -636,7 +638,14 @@ const start = o => { const l = (o || { lay }).lay.slice(), b = E.newBoard(l[0], 
 const legal = s => s.L ||= E.legal(s.b, s.p, s.bik);
 function next(s, m) {
   if (s.over !== null || !Number.isInteger(m) || !legal(s).includes(m)) return null; const b = E.apply(s.b, m), p = -s.p;
-  const t = settle({ b, p, ply: s.ply + 1, passes: 0, keys: [...s.keys, E.key(b, p)], log: [...s.log, uci(m)], lay: s.lay, bik: s.bik }); t.cry = t.check >= 0 ? '장군!' : s.check >= 0 ? '멍군!' : ''; return t;
+  const t = settle({ b, p, ply: s.ply + 1, passes: 0, keys: [...s.keys, E.key(b, p)], log: [...s.log, uci(m)], lay: s.lay, bik: s.bik }); t.cry = t.check >= 0 ? '장군!' : s.check >= 0 ? '멍군!' : ''; t.calls = t.reason === 'mate' ? [2] : [...(s.check >= 0 ? [1] : []), ...(t.check >= 0 ? [0] : [])]; return t;
+}
+// the ways a check comes along: from each piece that gives it to the 궁, a 마 and a 상 by the points they pass
+function waysOf(s) {
+  if (s.check < 0) return []; return s.W ||= E.pseudo(s.b, s.b[s.check] > 0 ? -1 : 1).filter(m => to(m) === s.check).map(m => {
+    const f = from(m), t = Math.abs(s.b[f]), y = rowOf(f), x = colOf(f), v = rowOf(s.check) - y, u = colOf(s.check) - x, l = [at(f)];
+    if (t === 4 || t === 3) { const tall = Math.abs(v) > Math.abs(u), sy = Math.sign(v), sx = Math.sign(u); l.push(at((y + (tall ? sy : 0))*9 + x + (tall ? 0 : sx))); } return [...l, at(s.check)];
+  });
 }
 const pts = x => Number.isInteger(x) ? String(x) : x.toFixed(1), sqText = s => `${colOf(s) + 1}${(10 - rowOf(s)) % 10}`;
 
@@ -698,7 +707,7 @@ Stage.mount({
   room: { head: s => ({ setup: s.lay.slice(), bik: s.bik }), read: h => validSetup(h) ? { lay: h.setup, bik: h.bik } : null },
   // 말, from and to as two digits: 열 1-9 from the left, 행 1-9 and 0 from the side of 초; × for a capture
   text(m, s) { const v = s.b[from(m)]; return `${GLYPH[sideOf(v)][Math.abs(v)]} ${sqText(from(m))}${s.b[to(m)] ? '×' : '→'}${sqText(to(m))}`; },
-  tally(s, seat) { const n = E.score(s.b)[seat ? 'han' : 'cho']; return { n, text: pts(n), title: `남은 말 ${pts(n)}점`, state: s.over === null && s.check >= 0 && s.turn === seat ? '장군이에요' : '' }; },
+  tally(s, seat) { const n = E.score(s.b)[seat ? 'han' : 'cho']; return { n, text: pts(n), title: `남은 말 ${pts(n)}점`, state: s.over === null && s.check >= 0 && s.turn === seat ? '장군이에요' : '', tell: s.over === null && s.check >= 0 && s.turn === seat ? '장군이에요' : '' }; },
   took(s, seat) {
     const side = seat ? 'cho' : 'han', sign = seat ? 1 : -1, all = { 6: 2, 5: 2, 4: 2, 3: 2, 2: 2, 1: 5 }, got = Object.keys(all).reverse().map(Number).map(t => [t, all[t] - s.b.reduce((n, v) => n + (v === sign*t), 0)]).filter(q => q[1] > 0);
     return { is: got.map(([t, n]) => GLYPH[side][t] + n).join(' '), html: got.map(([t, n]) => `<span data-k="${side + t}">${small(side, t)}${n > 1 ? `<b>${n}</b>` : ''}</span>`).join('') };
@@ -712,7 +721,7 @@ Stage.mount({
 
   longer: s => s.reason === 'mate' ? 700 : 0,
   scene(s, prev, m, ui) {
-    const g = { b: s.b, last: m == null ? null : { f: from(m), t: to(m) }, sel: ui.sel ?? -1, marks: ui.marks || [], hits: ui.hits || [], hot: ui.hot ?? -1, drag: ui.drag || null, check: s.check, mate: s.reason === 'mate' };
+    const g = { b: s.b, last: m == null ? null : { f: from(m), t: to(m) }, sel: ui.sel ?? -1, marks: ui.marks || [], hits: ui.hits || [], hot: ui.hot ?? -1, drag: ui.drag || null, check: s.check, mate: s.reason === 'mate', ways: waysOf(s), king: s.check < 0 ? null : at(s.check), cry: m == null ? null : s.calls, to: m == null ? null : at(to(m)) };
     if (ui.better != null) { g.sel = from(ui.better); (s.b[to(ui.better)] ? g.hits : g.marks).push(to(ui.better)); } return g;
   },
   flat(g) {

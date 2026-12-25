@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="ko" data-look="kaya">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>쇼기</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0d0e14">
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script src="../boot.js"></script>
+<script src="../i18n.js" data-dict="shogi"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script src="../ui.js"></script>
+<script src="../shogi-glyphs.js"></script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='q1sgS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='q1sgw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23q1sgS)'/%3E%3Cpath d='M32 11 46.500 21 51 52H13L17.500 21z' fill='url(%23q1sgw)' stroke='url(%23q1sgw)' stroke-width='3' stroke-linejoin='round'/%3E%3Cpath d='M24 25.500H40M25.500 34H38.500M22.500 43.500H41.500M32 25.500V43.500' fill='none' stroke='%232f6bff' stroke-width='4.500' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+body.shogi { --sg-wood: light-dark(#ecc987, #d2a458); --sg-line: #2c1c0c; --sg-rim: #8a6230; }
+.sg-bg, .sg-mini { fill: var(--sg-wood); } .st-pic .sg-mini { opacity: .85; } .sg-ln { fill: none; stroke: var(--sg-line); stroke-width: 1.4; } .st-pic .sg-ln { stroke-width: 3; opacity: .35; } .sg-star { fill: var(--sg-line); }
+.sg-shade { fill: #2a1804; opacity: .3; } .sg-top { fill: #f9e6bd; stroke: var(--sg-rim); stroke-width: 1.2; stroke-linejoin: round; } .c1 > .sg-top { fill: #ecd0a0; }
+.sg-ink { fill: #1c1510; } .sg-ink.up { fill: #b8231a; } .sg-ink.brush { stroke: #1c1510; stroke-width: 2.4; } .sg-ink.brush.up { stroke: #b8231a; }
+.sg-last { fill: rgb(214 92 20 / .28); } .sg-sel { fill: rgb(40 60 200 / .35); } .sg-cap { fill: none; stroke: #d9352b; stroke-width: 4; } .sg-tgt { fill: #2336b8; opacity: .85; }
+/* the pieces in the hand: beside the name, large enough to be taken up and carried to the board */
+.shogi .count { display: none; }
+.shogi .took { flex: 0 1 auto; margin: 0 0 0 10px; gap: 2px; touch-action: none; justify-content: flex-end; } .shogi .seat-bar .who { flex: 1 1 auto; }
+.shogi .took span { flex: 0 1 35px; min-width: 23px; padding: 5px 0; } .shogi .took svg { width: 34px; height: 37px; } .shogi .took span:last-child { min-width: 34px; }
+.shogi .took b { left: auto; right: -1px; bottom: 1px; min-width: 17px; height: 17px; border-radius: 9px; font-size: 12px; line-height: 17px; }
+.shogi .took .just::before { left: 1px; top: 4px; width: 33px; height: 39px; border-radius: 9px; border-width: 2px; opacity: .55; }
+.shogi .took.mine span { cursor: grab; } .shogi .took span svg { transition: transform .16s cubic-bezier(.2,.8,.3,1), filter .16s; } .shogi .took .up svg { transform: translateY(-5px) scale(1.12); filter: drop-shadow(0 0 5px color-mix(in srgb, var(--p1) 80%, transparent)) drop-shadow(0 5px 4px rgb(0 0 0 / .5)); } .shogi .took .gone svg { opacity: .3; transform: none; filter: none; }
+@media (max-width: 899px) { .shogi .seat-bar:has(.took > :nth-child(5)) .seat-ai { display: none; } }
+/* does it promote? the two faces of the piece, beside the square */
+.promo { position: absolute; z-index: 7; display: flex; gap: 4px; padding: 6px; border-radius: 16px; background: light-dark(#fff, var(--surface-2)); box-shadow: 0 0 0 1px var(--line-strong), 0 10px 28px rgb(0 0 0 / .45); }
+.promo button { width: 66px; padding: 5px 4px 6px; border: 0; border-radius: 11px; background: none; color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; } .promo button:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--p1) 20%, transparent); outline: none; } .promo svg { display: block; width: 44px; height: 48px; margin: 0 auto 3px; }
+.gh-stage svg { background: var(--sg-wood); border-radius: var(--r-lg); } .gh-stage .hp { transition: transform .5s ease; } .gh-stage .hw-dot { fill: #2336b8; opacity: .85; } .gh-stage .hw-ring, .gh-stage .hw-x { fill: none; stroke: #d9352b; stroke-width: 3; stroke-linecap: round; } .gh-stage .hw-tap { fill: none; stroke: var(--sg-line); stroke-width: 2.5; opacity: .7; }
+.help p { margin: 0 0 8px; font-size: 14px; line-height: 1.6; }
+@media (max-width: 899px) { :root:has(body.shogi) { --hero: clamp(96px, 100svh - 512px, 46svh); } }
+body.shogi.setup h1 { text-shadow: 0 0 22px var(--bg), 0 0 5px var(--bg); }
+</style>
+</head>
+<body class="setup shogi" style="--vt-icon: icon-shogi; --vt-title: title-shogi">
+<script src="../odds.js"></script>
+<script src="../stage.js"></script>
+<script>Stage.page({ title: '쇼기', label: '쇼기 판', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q2sgS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q2sgw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q2sgS)"/><g class="a1"><path d="M32 11 46.500 21 51 52H13L17.500 21z" fill="url(#q2sgw)" stroke="url(#q2sgw)" stroke-width="3" stroke-linejoin="round"/><path d="M24 25.500H40M25.500 34H38.500M22.500 43.500H41.500M32 25.500V43.500" fill="none" stroke="#2f6bff" stroke-width="4.500" stroke-linecap="round"/></g></svg>' });
+document.querySelector('.rail').insertAdjacentHTML('beforeend', `<details class="panel help" id="help"><summary>도움말</summary>
+  <template id="helpExtra">
+    <p>둘 수 있는 수가 하나도 없으면 져요. 같은 모양이 네 번 나오면 비기고, 그동안 한쪽이 장군만 계속 불렀다면 그쪽이 져요. 400수가 되면 비겨요.</p>
+    <p><small>말과 장군 글씨: Yuji Boku (Kinuta Font Factory), Hahmlet (Hypertype), East Sea Dokdo, Dokdo (YoonDesign) · <a href="https://openfontlicense.org" target="_blank" rel="noopener">SIL OFL 1.1</a></small></p>
+  </template></details>`);</script>
+<script type="text/plain" id="sg-engine">
+/* BEGIN ENGINE */
+// The rules of 쇼기, plain: no DOM, used by the page and by tools/test-shogi.mjs. The opponent is the engine of wasm/shogi-ai.
+// b[81]: row * 9 + column, row 0 at the far side; side 0 moves towards row 0. 0 empty, else type 1 보, 2 향, 3 계, 4 은, 5 금, 6 각, 7 비, 8 왕, + 8 promoted, + 16 for side 1.
+// h[side][type]: the pieces in the hand. A move: to | from << 7 | promotes << 14; a piece dropped comes from 81 + type.
+const SHOGI = (() => {
+  const G = [[-1, 0], [-1, 1], [0, 1], [1, 0], [0, -1], [-1, -1]], O = [[-1, 0], [0, 1], [1, 0], [0, -1]], X = [[-1, 1], [1, 1], [1, -1], [-1, -1]];
+  const STEP = { 1: [[-1, 0]], 3: [[-2, -1], [-2, 1]], 4: [[-1, 0], ...X], 5: G, 8: [...O, ...X], 9: G, 10: G, 11: G, 12: G, 14: O, 15: X }, RUN = { 2: [[-1, 0]], 6: X, 7: O, 14: X, 15: O };
+  const start = () => { const b = new Array(81).fill(0), back = [2, 3, 4, 5, 8, 5, 4, 3, 2]; for (let c = 0; c < 9; c++) { b[c] = back[c] + 16; b[72 + c] = back[c]; b[18 + c] = 17; b[54 + c] = 1; } b[10] = 23; b[16] = 22; b[64] = 6; b[70] = 7; return { b, h: [new Array(8).fill(0), new Array(8).fill(0)], turn: 0 }; };
+  const open = m => ({ f: m >> 7 & 127, t: m & 127, up: !!(m >> 14 & 1) }), zone = (side, s) => side ? s >= 54 : s < 27, dead = (side, k, s) => { const r = side ? 8 - (s/9 | 0) : s/9 | 0; return k <= 2 ? r === 0 : k === 3 && r < 2; };
+  // every square a piece on s reaches
+  function reach(b, s, see) { const v = b[s], k = v & 15, d = v > 16 ? -1 : 1, r = s/9 | 0, c = s % 9; for (const [y, x] of STEP[k] || []) { const p = r + d*y, q = c + d*x; if (p >= 0 && p < 9 && q >= 0 && q < 9) see(p*9 + q); } for (const [y, x] of RUN[k] || []) for (let p = r + d*y, q = c + d*x; p >= 0 && p < 9 && q >= 0 && q < 9; p += d*y, q += d*x) { see(p*9 + q); if (b[p*9 + q]) break; } }
+  const king = (b, side) => b.indexOf(side ? 24 : 8);
+  function givers(b, side) { const k = king(b, side), out = []; if (k < 0) return out; for (let s = 0; s < 81; s++) if (b[s] && b[s] >> 4 !== side) reach(b, s, t => { if (t === k) out.push(s); }); return out; }
+  const checked = (b, side) => givers(b, side).length > 0;
+  function play(p, m) {
+    const { f, t, up } = open(m), b = p.b.slice(), h = [p.h[0].slice(), p.h[1].slice()], me = p.turn;
+    if (f > 81) { h[me][f - 81]--; b[t] = f - 81 + 16*me; } else { const w = b[t]; if (w && (w & 7)) h[me][w & 7]++; b[t] = b[f] + (up ? 8 : 0); b[f] = 0; } return { b, h, turn: 1 - me };
+  }
+  function moves(p, plain) {
+    const { b, h, turn: me } = p, out = [], add = (m, f) => { const q = play(p, m); if (checked(q.b, me)) return; if (f === 82 && !plain && checked(q.b, 1 - me) && !moves(q, true).length) return; out.push(m); };      // a pawn may not be dropped to give mate
+    for (let s = 0; s < 81; s++) { const v = b[s]; if (!v || v >> 4 !== me) continue; const k = v & 15; reach(b, s, t => { if (b[t] && b[t] >> 4 === me) return; const can = k < 8 && k !== 5 && (zone(me, s) || zone(me, t)); if (!(k < 4 && dead(me, k, t))) add(t | s << 7, s); if (can) add(t | s << 7 | 1 << 14, s); }); }
+    for (let k = 1; k < 8; k++) if (h[me][k]) for (let c = 0; c < 9; c++) { if (k === 1) { let two = false; for (let r = 0; r < 9; r++) if (b[r*9 + c] === 1 + 16*me) two = true; if (two) continue; } for (let r = 0; r < 9; r++) { const t = r*9 + c; if (!b[t] && !(k < 4 && dead(me, k, t))) add(t | 81 + k << 7, 81 + k); } }
+    return out;
+  }
+  return { start, open, play, moves, reach, king, givers, checked, zone };
+})();
+/* END ENGINE */
+</script>
+<script src="../help.js"></script>
+<script src="../ai-kit.js"></script>
+<script src="../stage-scene.js"></script>
+<script src="../cry-glyphs.js"></script>
+<script src="../cry-light.js"></script>
+<script src="../shogi-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
+<script>
+// in the workers the engine of wasm/shogi-ai joins the rules: deep(position, the ones before it, o) with o {ms} or {nodes, depth, spread} (any move within `spread` points of the best, by chance)
+const DEEP = `;let W = null; const put = p => { const m = new Uint8Array(W.memory.buffer, W.board(), 98); m.set(p.b); m.set(p.h[0], 81); m.set(p.h[1], 89); m[97] = p.turn; };
+  const deep = (p, past, o) => { if (!W) return null; W.fresh(); for (const q of past) { put(q); W.seen(); } put(p); const score = o.spread ? W.loose(o.nodes || 0, o.depth || 60, o.spread, Math.floor(Math.random()*4e9)) : W.search(o.ms || 0, o.nodes || 0, o.depth || 60); return { mv: W.result_move(), move: W.result_move(), score, depth: W.result_depth(), nodes: W.result_nodes() }; };
+  // without WebAssembly: the move that takes most and gives least, one answer deep
+  const plain = p => { const S = SHOGI, V = [0, 1, 3, 4, 5, 6, 9, 11, 0, 4, 4, 5, 6, 0, 12, 14], worth = q => q.b.reduce((n, v) => n + (v ? (v >> 4 === p.turn ? 1 : -1)*V[v & 15] : 0), 0) + [1, 2, 3, 4, 5, 6, 7].reduce((n, k) => n + V[k]*1.1*(q.h[p.turn][k] - q.h[1 - p.turn][k]), 0); let best = -1e9, mv = 0; for (const m of S.moves(p)) { const q = S.play(p, m), l = S.moves(q, true); if (!l.length) return { mv: m }; let low = 1e9; for (const n of l) low = Math.min(low, worth(S.play(q, n))); low += Math.random()*.6; if (low > best) { best = low; mv = m; } } return { mv }; };
+  return { ...SHOGI, deep, plain, useWasm(m) { try { W = new WebAssembly.Instance(m, { env: { now: () => Date.now() } }).exports; W.init(20); } catch { W = null; } return !!W; } };`;
+const ENG = '() => {' + document.getElementById('sg-engine').textContent + DEEP + '}', S = new Function('return (' + ENG + ')()')(), { at, PX, PY, L: LEN } = ShogiScene;
+
+/* BEGIN SIDES */
+// a position: {b, h, turn, over: null | 0 | 1 | 2, reason, check: the king in check | -1, calls, n, prev}; a move is the number of S.open
+const keyOf = s => s.turn + String.fromCharCode(...s.b.map(v => v + 48)) + s.h.map(h => h.join('')).join('/'), LIMIT = 400;
+const legal = s => s.L ||= S.moves(s), begin = () => ({ ...S.start(), over: null, reason: '', check: -1, calls: [], n: 0, prev: null });
+function next(s, m) {
+  if (s.over !== null || !Number.isInteger(m) || !legal(s).includes(m)) return null; const t = { ...S.play(s, m), over: null, reason: '', check: -1, calls: [], n: s.n + 1, prev: s };
+  if (S.checked(t.b, t.turn)) { t.check = S.king(t.b, t.turn); t.calls = [0]; } if (!legal(t).length) return Object.assign(t, { over: s.turn, reason: t.check >= 0 ? 'mate' : 'stuck', calls: t.check >= 0 ? [2] : [] });
+  // the same position for the fourth time: a draw, but who has given check all the way since the first time loses
+  const k = keyOf(t); let same = 1; const all = [t.check >= 0, true]; for (let q = s, i = 1; q; q = q.prev, i++) { if (i % 2 === 0 && keyOf(q) === k) { if (++same === 4) return Object.assign(t, { over: all[0] ? t.turn : all[1] ? 1 - t.turn : 2, reason: all[0] || all[1] ? 'chase' : 'repeat' }); } all[i % 2] &&= q.check >= 0; }
+  if (t.n >= LIMIT) Object.assign(t, { over: 2, reason: 'limit' }); return t;
+}
+// who made each move of an online list, or null when one of them cannot be
+function onlineSides(list) { const out = []; let s = begin(); for (const m of list) { const t = next(s, m); if (!t) return null; out.push(s.turn); s = t; } return out; }
+/* END SIDES */
+const LEVELS = { easy: { nodes: 3000, depth: 1, spread: 160 }, normal: { nodes: 9000, depth: 4, spread: 45 }, hard: { ms: 3500 } };
+const wasm = AIKit.wasm('shogi-ai', 'SHOGI_AI_WASM'), ai = Stage.worker(ENG, wasm), eye = Stage.worker(ENG, wasm), bare = s => ({ b: s.b, h: s.h, turn: s.turn }), past = s => { const l = []; for (let q = s.prev; q && l.length < 60; q = q.prev) l.unshift(bare(q)); return l; };
+
+// ---------- the pieces as flat pictures ----------
+const GLYPH = { hanja: '玉歩香桂銀金角飛王と杏圭全 馬龍', hangul: '옥보향계은금각비왕토향계은 마용' }, FULL = ['옥장', '보병', '향차', '계마', '은장', '금장', '각행', '비차', '왕장', '토금', '성향', '성계', '성은', '', '용마', '용왕'], POINT = [0, 1, 3, 4, 5, 6, 8, 10, 0, 5, 5, 5, 6, 0, 10, 12];
+const store = { get: () => { try { return localStorage.getItem('shogi-letters') === 'hangul' ? 'hangul' : 'hanja'; } catch { return 'hanja'; } }, set(v) { try { localStorage.setItem('shogi-letters', v); } catch { } } };
+let letters = store.get(); const setLetters = v => { letters = v; ShogiScene.set = v === 'hangul' ? 1 : 0; }; setLetters(letters);
+const pent = (x, y, l, turned) => { const k = turned ? -1 : 1, p = [[-.86, 1], [-.72, -.5], [0, -1], [.72, -.5], [.86, 1]]; return 'M' + p.map(([a, b]) => `${(x + a*l*k).toFixed(1)} ${(y + b*l*k).toFixed(1)}`).join('L') + 'Z'; }, letter = v => v === 24 ? 0 : v & 15;
+function pieceSvg(v, x, y, l, turned) { const t = letter(v), d = window.SHOGI_GLYPHS?.[letters]?.[t]; return `<g class="c${v >> 4}"><path class="sg-shade" d="${pent(x + l*.07, y + l*.13, l, turned)}"/><path class="sg-top" d="${pent(x, y, l, turned)}"/>${d ? `<path class="sg-ink${letters === 'hanja' ? ' brush' : ''}${t > 8 ? ' up' : ''}" d="${d}" transform="translate(${x} ${y})${turned ? ' rotate(180)' : ''} translate(0 ${(l*.12).toFixed(1)}) scale(${(l*.0128).toFixed(4)})"/>` : `<text class="sg-ink" text-anchor="middle" dominant-baseline="central" transform="translate(${x} ${y})${turned ? ' rotate(180)' : ''}" font-size="${l}">${GLYPH[letters][t]}</text>`}</g>`; }
+const small = v => `<svg viewBox="-17 -18.500 34 37" aria-hidden="true">${pieceSvg(v, 0, 0, 16.5, false)}</svg>`, sq = s => `${9 - s % 9}${(s/9 | 0) + 1}`;
+const LINES = (() => { let d = ''; for (let i = 0; i < 10; i++) d += `M${262 - 4.5*PX} ${262 + (i - 4.5)*PY}h${9*PX}M${262 + (i - 4.5)*PX} ${262 - 4.5*PY}v${9*PY}`; return d; })();
+const waysOf = s => s.check < 0 ? [] : s.W ||= S.givers(s.b, s.turn).map(g => { const l = [at(g)]; if ((s.b[g] & 15) === 3) l.push(at(g + (s.turn ? -9 : 9))); return [...l, at(s.check)]; });      // a 계 jumps: one step ahead, then across
+const points = (s, seat) => s.b.reduce((n, v) => n + (v && v >> 4 === seat ? POINT[v & 15] : 0), 0) + s.h[seat].reduce((n, k, i) => n + k*POINT[i], 0);
+
+// does it promote? both faces beside the square; a tap anywhere else takes the move back
+let pick = null;
+function choose(v, t, done) {
+  pick?.(); const z = document.getElementById('board').classList.contains('rotated') ? -1 : 1, [u, w] = at(t).map(q => q*z), low = w < 0, box = document.createElement('div'), wrap = document.querySelector('.board-wrap');
+  box.className = 'promo'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', '승격할까요?');
+  const end = k => { pick = null; box.remove(); removeEventListener('pointerdown', off, true); removeEventListener('keydown', key, true); done(k); }, off = e => { if (!box.contains(e.target)) { e.stopPropagation(); e.preventDefault(); end(null); } }, key = e => { if (e.key === 'Escape') { e.stopPropagation(); end(null); } };
+  for (const [k, name] of [[true, '승격'], [false, '그대로']]) { const b = document.createElement('button'), s = document.createElement('span'); b.type = 'button'; b.innerHTML = small(k ? v + 8 : v); s.textContent = name; b.append(s); b.onclick = () => end(k); box.append(b); }
+  wrap.append(box); const W = box.offsetWidth/wrap.offsetWidth*524, H = box.offsetHeight/wrap.offsetHeight*524; box.style.left = Math.max(6, Math.min(518 - W, 262 + u - W/2))/5.24 + '%'; box.style.top = (low ? 262 + w + 38 : 262 + w - 38 - H)/5.24 + '%';
+  addEventListener('pointerdown', off, true); addEventListener('keydown', key, true); pick = () => end(null); box.firstChild.focus({ preventScroll: true });
+}
+
+Stage.mount({
+  id: 'shogi', title: '쇼기', names: ['선수', '후수'], colors: [0, 1], store: 'shogi-', turns: true, calm: 700, settle: 1800, big: [1, 16], pace: 1150, knock: 'put', long: true,
+  foes: {
+    easy: { power: 1, sign: '<path d="M12 5 17 8.500 18.500 19h-13L7 8.500z"/>', good: '바로 잡을 수 있는 말은 놓치지 않아요', bad: '한 수 앞만 봐요. 처음 상대로 좋아요' },
+    normal: { power: 3, sign: '<path d="M12 5 17 8.500 18.500 19h-13L7 8.500z"/><path d="M9.500 14.500h5"/>', good: '공짜로 내주는 말이 거의 없고, 잡은 말을 잘 써요', bad: '몇 수만 읽어요. 길게 노리면 걸려들어요' },
+    hard: { power: 5, sign: '<path d="M12 5 17 8.500 18.500 19h-13L7 8.500z"/><path d="M12 11v6M9 14h6"/>', good: '3초 넘게 깊이 읽고, 외통을 놓치지 않아요', bad: '왕을 천천히 단단하게 지키면 조금 덜 날카로워요' },
+  },
+
+  start: begin, next, key: keyOf, any(s, chance) { const l = legal(s); return l[chance ? Math.floor(Math.random()*l.length) : 0]; },
+  text(m, s) { const { f, t, up } = S.open(m), k = f > 81 ? f - 81 : letter(s.b[f]); return `${GLYPH[letters][k]} ${f > 81 ? '↓' : sq(f) + (s.b[t] ? '×' : '→')}${sq(t)}${up ? '+' : ''}`; },
+  tally(s, seat) { const n = points(s, seat), told = s.over === null && s.check >= 0 && s.turn === seat ? '장군이에요' : ''; return { n, title: `가진 말 ${n}점`, state: told, tell: told }; },
+  took(s, seat) { const l = [7, 6, 5, 4, 3, 2, 1].filter(k => s.h[seat][k]); return { is: letters + seat + l.map(k => FULL[k] + ' ' + s.h[seat][k]).join(', '), html: l.map(k => `<span data-k="h${k}" title="${FULL[k]}">${small(k + 16*seat)}${s.h[seat][k] > 1 ? `<b>${s.h[seat][k]}</b>` : ''}</span>`).join('') }; },
+  takes(s, m) { const { t } = S.open(m), v = s.b[t]; if (!v) return []; return [{ at: at(t), w: LEN[v & 7]*2, k: 'h' + (v & 7), turned: v > 16, html: small((v & 7) + 16*(v >> 4)) }]; },
+  note(m, s, q) { const { f, t, up } = S.open(m), c = s.b[t]; return { pic: small(f > 81 ? f - 81 + 16*s.turn : s.b[f]), t: (f > 81 ? '↓ ' : sq(f) + ' → ') + sq(t) + (up ? '+' : ''), cap: c ? small(c) : '', tag: q && q.over === null && q.check >= 0 ? '장군!' : '' }; },
+  why: s => ({ mate: '외통', stuck: '둘 수 있는 수가 없었어요', repeat: '같은 모양이 네 번 나왔어요', chase: '장군만 계속 불렀어요', limit: '400수 경과' })[s.reason], score: () => '',
+
+  async ask(s, level) {
+    await wasm; let o = LEVELS[level]; if (level === 'hard' && s.n < 8) o = { nodes: 60000, depth: 8, spread: 22 };      // the first moves are never twice the same
+    const r = await ai.ask((o.ms || 3000) + 5000, 'deep', bare(s), past(s), o); if (r && legal(s).includes(r.mv)) return r.mv; const p = await ai.ask(9000, 'plain', bare(s)); return p ? p.mv : null;
+  },
+  stop() { ai.stop(); }, ponder(s, level) { if (level === 'hard' && ai.wasm) ai.ponder(40000, 40, 'deep', bare(s), past(s), { ms: 250 }); },
+  async judge(s, k) {
+    if (!await wasm) return { x: 0, best: null }; const r = await eye.ask(5000, 'deep', bare(s), past(s), { ms: k > 1 ? 320 : 70 }); if (!r) return null;
+    const side = s.turn ? -1 : 1, sure = Math.abs(r.score) > 29000; return { x: side*(sure ? Math.sign(r.score)*6 : r.score/430), best: r.mv || null, sure };
+  },
+
+  scene(s, prev, m, ui) {
+    const q = m == null ? null : S.open(m), g = { b: s.b, seat: s.turn, last: q && { f: q.f < 81 ? q.f : -1, t: q.t, k: q.f - 81, up: q.up }, sel: ui.sel ?? -1, dots: ui.dots || [], hits: ui.hits || [], hot: ui.hot ?? -1, drag: ui.drag || null, check: s.check, ways: waysOf(s), king: s.check < 0 ? null : at(s.check), cry: q ? s.calls : null, to: q ? at(q.t) : null };
+    if (ui.better != null) { const w = S.open(ui.better); if (w.f < 81) g.sel = w.f; (s.b[w.t] ? g.hits : g.dots).push(w.t); } return g;
+  },
+  flat(g) {
+    const box = (s, cls) => { const [x, y] = at(s); return `<rect class="${cls}" x="${262 + x - PX/2 + 1}" y="${262 + y - PY/2 + 1}" width="${PX - 2}" height="${PY - 2}"/>`; }; let o = '<rect class="sg-bg" width="524" height="524" rx="8"/>', late = '';
+    if (g.last) o += box(g.last.t, 'sg-last') + (g.last.f >= 0 ? box(g.last.f, 'sg-last') : ''); if (g.sel >= 0) o += box(g.sel, 'sg-sel'); o += `<path class="sg-ln" d="${LINES}"/>` + [-1, 1].flatMap(a => [-1, 1].map(b => `<circle class="sg-star" cx="${262 + a*1.5*PX}" cy="${262 + b*1.5*PY}" r="3.500"/>`)).join('');
+    g.b.forEach((v, s) => { if (!v) return; const drag = g.drag?.s === s, [x, y] = drag ? [g.drag.x + 262, g.drag.y + 262] : at(s).map(q => q + 262), p = `<g data-p="${v},${x},${y}"${g.win >= 0 && g.win != null && v >> 4 !== g.win ? ' opacity=".45"' : ''}>${pieceSvg(v, x, y, LEN[v === 24 ? 8 : v & 7 || 8], v > 16)}</g>`; if (drag) late = p; else o += p; });
+    if (g.drag?.k) late = pieceSvg(g.drag.k + 16*g.seat, g.drag.x + 262, g.drag.y + 262, LEN[g.drag.k], !!g.seat); if (g.check >= 0) o += box(g.check, 'sg-cap');
+    for (const s of g.dots) { const [x, y] = at(s); o += `<circle class="sg-tgt" cx="${x + 262}" cy="${y + 262}" r="${g.hot === s ? 10 : 7}"/>`; } for (const s of g.hits) o += box(s, 'sg-cap'); return o + late;
+  },
+  say(m) { const { f, t } = S.open(m), [x, y] = at(t); return { at: [[x, y, 50]], ways: f < 81 ? [[...at(f), x, y]] : [] }; },
+  picture(s, home, Z) {
+    const k = Z/540, f = home ? -1 : 1, d = ['', '']; s.b.forEach((v, c) => { if (v) { const [x, y] = at(c); d[v >> 4] += pent(Z/2 + f*x*k, Z/2 + f*y*k, (LEN[v & 7 || 8] + 1)*k, (v > 16) !== !!home); } });
+    return { under: `<rect class="sg-mini" x="${Z*.02}" y="${Z*.02}" width="${Z*.96}" height="${Z*.96}" rx="3"/><path class="sg-ln" transform="translate(${Z/2} ${Z/2}) scale(${k}) translate(-262 -262)" d="${LINES}"/>`, over: `<g class="pcs"><path class="pc c0" d="${d[0]}"/><path class="pc c1" d="${d[1]}"/></g>` };
+  },
+  art: ShogiScene, demo: [9795,1293,9676,1678,8644,2976,9923,1041,9805,2589,6957,395,7215,4137,8232,3105,21520,784,11176,1428,9537,11167,10053,4015,7860,2590,5176,524,6699,2072,9012,3750,5796,6055,7989,267,7473,653,7216,1797,8782,3104,5538,4138,6717,3234,22544,654,2054,1824,7731,5427,7842,10566,10054,10557,8893,22973,4413,5298,775,22843,935,7619,5022,2718,9923,11213,10781,1557,11187,11049,7867,5299,11020,1676,20108,2700,10882,1538,11068,20539,8635,11069,9038,10949,10052,11331], demoFrom: 0,
+
+  // a piece and then a square, each a tap, or a drag from one to the other; a piece in the hand the same way, from beside the name
+  hand(api) {
+    let sel = -1, hk = 0, held = null, hot = -1, drag = null, wait = false; const s = () => api.state, src = () => hk ? 81 + hk : sel, list = () => src() < 0 ? [] : legal(s()).filter(m => S.open(m).f === src()), goes = () => [...new Set(list().map(m => m & 127))];
+    const cellAt = p => { const c = Math.floor(p.x/PX + 4.5), r = Math.floor(p.y/PY + 4.5); return c < 0 || c > 8 || r < 0 || r > 8 ? -1 : r*9 + c; }, mine = c => c >= 0 && s().b[c] && s().b[c] >> 4 === s().turn, aim = p => { const c = cellAt(p); return goes().includes(c) ? c : -1; }, drop = () => { sel = hot = -1; hk = 0; held = drag = null; };
+    function go(t) {
+      const l = list().filter(m => (m & 127) === t), send = m => { sel = hot = -1; hk = 0; wait = false; if (!api.play(m)) api.bad(); drag = null; }; if (l.length < 2) return send(l[0]);
+      const v = s().b[sel], was = s(); wait = true; if (drag) { const [x, y] = at(t); drag = { s: sel, x, y }; } choose(v, t, k => { wait = false; if (k === null || api.state !== was) { drop(); return Stage.draw(); } send(l.find(m => !!(m >> 14) === k)); Stage.draw(); });
+    }
+    const bars = ['Top', 'Bot'].map(k => document.getElementById('took' + k)), own = () => !Stage.now || Stage.now.view || s().over !== null ? null : bars[s().turn === Stage.now.home ? 1 : 0], free = () => own() && document.body.classList.contains('setup') === false && (Stage.now.game.mode === 'local' || s().turn === Stage.now.game.mySeat);
+    const board = document.getElementById('board'), pass = (type, e, o = {}) => board.dispatchEvent(new PointerEvent(type, { clientX: e.clientX, clientY: e.clientY, pointerType: e.pointerType, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, ...o }));
+    for (const bar of bars) {
+      bar.addEventListener('pointerdown', e => { const k = +(e.target.closest('span')?.dataset.k || '').slice(1); if (e.button || !k || bar !== own() || !free()) return; e.preventDefault(); try { bar.setPointerCapture(e.pointerId); } catch { } pick?.(); const had = hk === k; drop(); hk = k; held = { hand: true, had, x0: e.clientX, y0: e.clientY, moved: false }; api.sound('pick'); if (!goes().length) api.bad(); pass('pointermove', e); });
+      bar.addEventListener('pointermove', e => { if (!held?.hand) return; if (!held.moved && Math.hypot(e.clientX - held.x0, e.clientY - held.y0) < 9) return; held.moved = true; pass('pointermove', e); });
+      bar.addEventListener('pointerup', e => { if (held?.hand) pass('pointerup', e); }); bar.addEventListener('pointercancel', () => { if (held?.hand) { drop(); Stage.draw(); } });
+    }
+    return {
+      down(p) { if (wait) return; const c = cellAt(p); held = null; if (aim(p) >= 0) { hot = c; return; } hk = 0; if (!mine(c)) { sel = -1; return; } held = { c, x: p.x, y: p.y, had: sel === c, moved: false }; sel = c; api.sound('pick'); if (!goes().length) api.bad(); },
+      move(p, pressed) {
+        if (wait) return false; if (pressed && held) { if (held.hand) { if (!held.moved) return; } else { if (!held.moved && Math.hypot(p.x - held.x, p.y - held.y) < 13) return false; held.moved = true; } drag = { s: held.hand ? -1 : held.c, k: held.hand ? hk : 0, x: p.x, y: p.y - (p.touch ? 16 : 0) }; hot = aim(p); return; }
+        const h = aim(p); if (h === hot) return false; hot = h;
+      },
+      up(p) { if (wait) return; const h = held, t = h && !h.moved ? -1 : aim(p); held = null; if (t >= 0) return go(t); if (h?.moved) { drag = null; hot = -1; if (h.hand) hk = 0; } else if (h?.had) drop(); else if (!h) hot = -1; },
+      leave() { if (held?.hand || wait) return; held = drag = null; hot = -1; }, clear() { wait = false; pick?.(); drop(); },
+      hint: n => n > 1 || s().check >= 0 ? '' : src() >= 0 ? '빛나는 점을 누르세요' : '옮길 말을 누르세요',
+      ui() { const t = goes(), b = s().b, o = own(); for (const x of bars) { x.classList.toggle('mine', x === o && !!free()); for (const e of x.children) { const on = x === o && hk > 0 && e.dataset.k === 'h' + hk; e.classList.toggle('up', on); e.classList.toggle('gone', on && !!drag && s().h[s().turn][hk] === 1); } } return { sel, hot, drag, dots: t.filter(c => !b[c]), hits: t.filter(c => b[c]) }; },
+    };
+  },
+  sides: list => onlineSides(list),
+});
+Stage.field('말 글씨', [['hanja', '한자'], ['hangul', '한글']], () => letters, v => { setLetters(v); store.set(v); StageScene.wake(); });
+
+// ---------- how to play: a walkthrough on a small board (help.js) ----------
+(() => {
+  const C = 7, Z = 38, O = 12, X = c => O + (c + .5)*Z, Y = r => O + (r + .5)*Z*1.04, me = v => v, foe = v => v + 16;
+  // p: pieces [id, row, column, code], d: places to go, cap: to take, bl: not allowed, tap: a finger, hand: codes beside the board
+  const king = ['K', 6, 3, me(8)], other = ['k', 0, 3, foe(8)], gold = (r, c) => [[r - 1, c - 1], [r - 1, c], [r - 1, c + 1], [r, c - 1], [r, c + 1], [r + 1, c]];
+  const steps = [
+    { t: '목표', x: '상대 왕을 공격하면 장군이에요. 어떻게 해도 피할 수 없게 만들면 이겨요(외통). 내 왕이 잡히는 수는 둘 수 없어요.', f: [{ c: '비가 왕을 노려요. 장군!', p: [king, other, ['r', 3, 3, me(7)]], cap: [[0, 3]] }, { c: '왕은 옆으로 피할 수 있어요', p: [king, ['k', 0, 4, foe(8)], ['r', 3, 3, me(7)]] }, { c: '피할 곳이 없으면 외통이에요', p: [king, other, ['r', 0, 0, me(15)], ['g', 2, 3, me(5)]], cap: [[0, 3]] }] },
+    { t: '보와 향', x: '보는 앞으로 한 칸만 가요. 향은 앞으로 끝까지 가요. 둘 다 뒤로는 못 가요. 바로 앞에 있는 상대 말을 잡아요.', f: [{ c: '보는 앞으로 한 칸', p: [['p', 4, 1, me(1)], ['l', 5, 4, me(2)]], d: [[3, 1]] }, { c: '향은 앞으로 끝까지', p: [['p', 4, 1, me(1)], ['l', 5, 4, me(2)], ['x', 1, 4, foe(1)]], d: [[4, 4], [3, 4], [2, 4]], cap: [[1, 4]] }] },
+    { t: '계, 은, 금', x: '계는 두 칸 앞의 양옆으로 뛰어요. 은은 앞쪽 세 칸과 뒤쪽 대각선, 금은 앞쪽 세 칸과 옆, 바로 뒤로 한 칸 가요.', f: [{ c: '계는 말을 뛰어넘을 수 있어요', p: [['n', 5, 3, me(3)], ['a', 4, 3, me(1)]], d: [[3, 2], [3, 4]] }, { c: '은은 옆과 바로 뒤로는 못 가요', p: [['s', 3, 3, me(4)]], d: [[2, 2], [2, 3], [2, 4], [4, 2], [4, 4]] }, { c: '금은 뒤쪽 대각선으로 못 가요', p: [['g', 3, 3, me(5)]], d: gold(3, 3) }] },
+    { t: '각과 비', x: '각은 대각선으로, 비는 가로와 세로로 끝까지 가요. 판에 하나씩만 있는 큰 말이에요. 왕은 어느 쪽으로든 한 칸 가요.', f: [{ c: '각은 대각선으로 끝까지', p: [['b', 3, 3, me(6)]], d: [[2, 2], [1, 1], [0, 0], [2, 4], [1, 5], [0, 6], [4, 2], [5, 1], [6, 0], [4, 4], [5, 5], [6, 6]] }, { c: '비는 가로와 세로로 끝까지', p: [['r', 3, 3, me(7)]], d: [[0, 3], [1, 3], [2, 3], [4, 3], [5, 3], [6, 3], [3, 0], [3, 1], [3, 2], [3, 4], [3, 5], [3, 6]] }] },
+    { t: '승격', x: '상대 쪽 세 줄에 들어가거나, 그 안에서 움직이거나, 나올 때 말을 뒤집어 더 세게 만들 수 있어요. 보, 향, 계, 은은 금처럼 움직이고, 각과 비는 한 칸씩 더 갈 수 있어요. 왕과 금은 승격하지 않아요.', f: [{ c: '세 번째 줄에 들어가요', p: [['p', 3, 3, me(1)]], d: [[2, 3]], zone: 1, tap: [2, 3] }, { c: '붉은 글씨로 뒤집혔어요', p: [['p', 2, 3, me(9)]], zone: 1 }, { c: '이제 금처럼 움직여요', p: [['p', 2, 3, me(9)]], d: gold(2, 3), zone: 1 }] },
+    { t: '잡은 말 쓰기', x: '잡은 말은 이름 옆에 모여요. 내 차례에 말을 옮기는 대신, 그 말을 빈 칸에 놓아 내 편으로 쓸 수 있어요. 놓을 때는 승격하지 않은 모습이에요.', f: [{ c: '은으로 상대 금을 잡아요', p: [['s', 4, 2, me(4)], ['g', 3, 3, foe(5)]], cap: [[3, 3]], tap: [3, 3] }, { c: '잡은 금은 이제 내 말이에요', p: [['s', 3, 3, me(4)], ['g', 6, 6, me(5)]] }, { c: '빈 칸 어디에나 놓을 수 있어요', p: [['s', 3, 3, me(4)], ['g', 1, 3, me(5)], other], cap: [[0, 3]] }] },
+    { t: '놓을 수 없는 곳', x: '내 보가 이미 있는 세로줄에는 보를 또 놓을 수 없어요. 보를 놓아 바로 외통을 만들 수도 없어요. 더는 움직일 수 없는 자리에도 놓을 수 없어요.', f: [{ c: '같은 세로줄에 보 두 개는 안 돼요', p: [['p', 4, 2, me(1)]], bl: [[1, 2], [2, 2], [3, 2], [5, 2], [6, 2]], d: [[1, 4], [2, 4], [3, 4], [4, 4], [5, 4], [6, 4]] }, { c: '맨 윗줄에는 보를 놓을 수 없어요', p: [], bl: [0, 1, 2, 3, 4, 5, 6].map(c => [0, c]) }] },
+  ];
+  function draw(svg, fr, prev, NS) {
+    const el = (tag, a, up = svg) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); up.append(e); return e; }; if (fr.zone) el('rect', { x: O, y: O, width: C*Z, height: 3*Z*1.04, fill: 'rgb(214 92 20 / .22)' });
+    let d = ''; for (let i = 0; i <= C; i++) d += `M${O} ${O + i*Z*1.04}h${C*Z}M${O + i*Z} ${O}v${C*Z*1.04}`; el('path', { class: 'sg-ln', d });
+    for (const [r, c] of fr.d || []) el('circle', { class: 'hw-dot', cx: X(c), cy: Y(r), r: 5 }); for (const [r, c] of fr.bl || []) el('path', { class: 'hw-x', d: `M${X(c) - 6} ${Y(r) - 6}l12 12m0 -12l-12 12` });
+    const was = new Map((prev ? prev.p : []).map(p => [p[0], p])), run = []; for (const [id, r, c, v] of fr.p) { const o = was.get(id) || [id, r, c], g = el('g', { class: 'hp', style: `transition:none;transform:translate(${X(o[2])}px,${Y(o[1])}px)` }); g.innerHTML = pieceSvg(v, 0, 0, 16.5, v > 16); run.push([g, r, c]); }
+    for (const [r, c] of fr.cap || []) el('rect', { class: 'hw-ring', x: X(c) - Z/2 + 2, y: Y(r) - Z/2 + 1, width: Z - 4, height: Z - 2, rx: 4 }); if (fr.tap) el('circle', { class: 'hw-tap', cx: X(fr.tap[1]), cy: Y(fr.tap[0]), r: 17 });
+    svg.getBoundingClientRect(); for (const [g, r, c] of run) { g.style.transition = ''; g.style.transform = `translate(${X(c)}px,${Y(r)}px)`; }
+  }
+  GameHelp.mount({ details: document.getElementById('help'), title: '쇼기 · 게임 방법', main: '상대 왕을 피할 수 없게 공격하면 이겨요. 잡은 말은 내 말로 다시 놓을 수 있어요.', controls: [{ k: '말 옮기기', v: ': 내 말을 누르고 빛나는 점을 눌러요. 끌어다 놓아도 돼요.' }, { k: '잡은 말 놓기', v: ': 이름 옆의 말을 누르고 빈 칸을 누르거나, 판으로 끌어다 놓아요.' }, { k: '말 글씨', v: ': 시작하기 전에 한자와 한글 중에 고를 수 있어요.' }], extra: document.getElementById('helpExtra'), steps, view: `0 0 ${2*O + C*Z} ${2*O + C*Z*1.04}`, draw });
+})();
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>

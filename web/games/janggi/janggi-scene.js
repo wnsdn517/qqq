@@ -1,15 +1,15 @@
 // What stands on the 장기 board (see stage-scene.js): a wooden board with inked lines and octagonal wooden pieces of three sizes, their
 // characters cut into the top. A piece is lifted, carried over and set down; what stood there is gone under it.
 //   state: {b: [90] +type 초 | -type 한 (types as in janggi.html), last: {f, t} | null, sel: cell, marks: [cells to go to], hits: [cells to take],
-//           drag: {s, x, y} (under the finger), check: cell of a 궁 in check | -1, turn, win, flip}
+//           drag: {s, x, y} (under the finger), check: cell of a 궁 in check | -1, ways, king, cry, to: the check itself (cry-light.js), turn, win, flip}
 //   cells as the page numbers them: row * 9 + column, row 0 = 한's back row at the top
 (() => {
   'use strict';
   const PX = 58, PY = 51.5, N = 32, W = [0, 34, 34, 42, 42, 42, 42, 53], H = [0, 10, 10, 12, 12, 12, 12, 15];      // widths as on a real set, 사 and 졸 a little larger
-  const at = s => [(s % 9 - 4)*PX, (Math.floor(s/9) - 4.5)*PY], CELL = 256, INK = 220;
+  const at = s => [(s % 9 - 4)*PX, (Math.floor(s/9) - 4.5)*PY], CELL = 256, INK = 220, cry = CryLight(6, N, { grid: [7, 3], first: 2, set: ['jang', 'meong', 'mate'] });
   const both = `
 const float PX = ${PX}., PY = ${PY};
-// D(i, 0) = a piece: x y z size | D(i, 1) = type, side, glow, warning | D(i, 2) = half width, height, rim light, - | D(i, 3) = a mark: x y strength kind | D(i, 4) = its half width, colour | D(i, 5) = a puff of dust: x y radius strength
+// D(i, 0) = a piece: x y z size | D(i, 1) = type, side, glow, warning | D(i, 2) = half width, height, rim light, - | D(i, 3) = a mark: x y strength kind | D(i, 4) = its half width, colour | D(i, 5) = a puff of dust: x y radius strength | from 6 on: cry-light.js
 float slabSd(vec2 p){ return box2(p, vec2(262.), 12.); }
 float oct(vec2 p, float r){ p = abs(p); return max(max(p.x, p.y), (p.x + p.y)*.70710678) - r; }
 vec4 light(vec2 p){
@@ -27,6 +27,7 @@ vec4 light(vec2 p){
 `;
   const view = `
 uniform sampler2D uAtlas;
+${cry.glsl}
 const float K = .05, CH = 2.1, DEEP = 1.5;
 const vec2 DIR[8] = vec2[8](vec2(1, 0), vec2(.70710678, .70710678), vec2(0, 1), vec2(-.70710678, .70710678), vec2(-1, 0), vec2(-.70710678, -.70710678), vec2(0, -1), vec2(.70710678, -.70710678));
 // 21 the board; 20 a piece: h.a = the point in its own frame and its half width, h.b = type, side, glow, warning
@@ -49,7 +50,7 @@ void pieces(vec3 ro, vec3 rd, inout Hit h){
   }
 }
 float grain(vec2 p){ return mix(.84, 1.10, noise(vec2(p.x*.011 + noise(p*.013)*1.6, p.y*.15)))*(.95 + .10*noise(vec2(p.x*.07, p.y*1.3))); }
-float ink(vec2 uv, vec2 cell, float lod){ uv = clamp(uv, .01, .99); return textureLod(uAtlas, (cell + uv)/vec2(7., 2.), lod).r; }
+float ink(vec2 uv, vec2 cell, float lod){ uv = clamp(uv, .01, .99); return textureLod(uAtlas, (cell + uv)/vec2(7., 3.), lod).r; }
 float seg(vec2 p, vec2 a, vec2 b){ vec2 u = b - a; p -= a; return length(p - u*clamp(dot(p, u)/dot(u, u), 0., 1.)); }
 vec3 markC(float k){ return k < .5 ? mix(vec3(.02, .13, .80), vec3(.03, .20, 1.), uDark) : k < 1.5 ? vec3(.80, .05, .03) : mix(vec3(.50, .24, .05), vec3(1., .84, .56), uDark); }
 vec3 board(vec3 P, vec3 N, float px){
@@ -62,6 +63,10 @@ vec3 board(vec3 P, vec3 N, float px){
   l = min(l, min(seg(q, vec2(-PX, -PY), vec2(PX, PY)), seg(q, vec2(PX, -PY), vec2(-PX, PY))) - .55);
   float line = smoothstep(w, -w, l);
   vec3 col = cTile*n*(1. - .80*line); col *= amb()*L.w + cLamp*max(dot(N, uKey), 0.)*L.z*mix(L.w, 1., .3)*1.15; col += cTile*shine(p)*mix(.8, 2.2, uDark);
+  col = embers(col, p, px); if (kingGlow() > .003) {      // the palace of a 궁 in check glows along its lines
+    vec2 k = p - vec2(0., sign(kingAt().y)*PY*3.5), b = abs(k) - vec2(PX, PY); float e = max(b.x, b.y), d = e < 0. ? min(min(-e, min(abs(k.x), abs(k.y))), min(seg(k, vec2(-PX, -PY), vec2(PX, PY)), seg(k, vec2(PX, -PY), vec2(-PX, PY)))) : length(max(b, 0.)), g = kingGlow(), nn = noise(p*.19)*.6 + noise(p*.7)*.4;
+    col = mix(col, kingC()*(1.1 + nn), smoothstep(w, -w, d - .9 - nn)*min(1., g*1.3)*(.55 + .45*nn)); col += kingC()*g*(exp(-d/5.)*.30 + (e < 0. ? .07 : .07*exp(-d/16.)))*mix(.75, 1., uDark);
+  }
   for (int i = 0; i < ${N}; i++) {
     vec4 m = D(i, 3); if (m.z < .004) { if (m.w < 0.) break; continue; } vec4 c = D(i, 4); vec2 o = p - m.xy; if (dot(o, o) > 2600.) continue; float d;
     if (m.w < .5) d = length(o) - c.x; else d = abs(oct(o, c.x)) - (m.w < 1.5 ? 1.7 : .9);
@@ -70,7 +75,7 @@ vec3 board(vec3 P, vec3 N, float px){
   // the dust a piece knocks out of the wood: puffs with torn edges, lit by the lamp
   float dust = 0.; for (int i = 0; i < ${N}; i++) { vec4 m = D(i, 5); if (m.w <= 0.) break; vec2 o = p - m.xy; float d = dot(o, o)/(m.z*m.z); if (d < 1.) dust += m.w*(1. - d)*(1. - d)*(m.z < 2.6 ? 1. : smoothstep(.18, .75, noise(o*(1.6/sqrt(m.z)) + float(i)*7.3) + .35*(1. - d))); }
   if (dust > .002) col = mix(col, vec3(.90, .74, .50)*(amb()*L.w*1.2 + cLamp*mix(.55, 1., L.z)*1.15), 1. - exp(-dust));
-  return col;
+  return call(col, p, px);
 }
 vec3 shade(vec3 ro, vec3 rd, Hit h){
   vec3 P = ro + rd*h.t, N = h.n; float px = h.t/uF, sunk = 0.; if (h.m == 20) { vec4 a = D(int(h.a.w + .5), 0); sunk = smoothstep(.35, 1., -a.z/D(int(h.a.w + .5), 2).y); }
@@ -93,15 +98,15 @@ vec3 shade(vec3 ro, vec3 rd, Hit h){
   if (top) col *= mix(.93, 1., smoothstep(0., 3., -oct(q.xy, r - CH - 1.5)));
   col += pow(max(dot(reflect(rd, N), uKey), 0.), 26.)*mix(.05, .07, uDark);
   float rim = top ? 0. : N.z > .5 ? 1. : .35; col = mix(col, markC(0.)*.9, c.z*rim*.9); col = mix(col, vec3(.85, .05, .03), h.b.w*rim*.85);
-  return mix(col*mix(1., 1.14, uDark)*mix(.38, 1., clamp(h.b.z, 0., 1.))*(1. + .18*max(h.b.z - 1., 0.))*(1. - .45*sunk), ground, sunk*sunk);      // a taken piece goes down into the wood
+  return mix(call(col*mix(1., 1.14, uDark)*mix(.38, 1., clamp(h.b.z, 0., 1.))*(1. + .18*max(h.b.z - 1., 0.))*(1. - .45*sunk), P.xy, px), ground, sunk*sunk);      // a taken piece goes down into the wood
 }
 vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
 `;
   // the fourteen characters, white on black
   function atlas() {
-    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = CELL*7; c.height = CELL*2; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 ${INK*.9}px 'Noto Serif KR', Batang, serif`;
+    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = CELL*7; c.height = CELL*3; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 ${INK*.9}px 'Noto Serif KR', Batang, serif`;
     ['cho', 'han'].forEach((side, y) => { for (let t = 1; t <= 7; t++) { const d = window.JG_GLYPHS?.[side]?.[t]; g.setTransform(1, 0, 0, 1, (t - .5)*CELL, (y + .5)*CELL); if (d) { g.scale(INK/100, INK/100); g.fill(new Path2D(d)); } else g.fillText((y ? '兵士象馬包車漢' : '卒士象馬包車楚')[t - 1], 0, 0); } });
-    return c;
+    cry.paint(g, CELL); return c;
   }
 
   // thirty-two pieces, each always the same one
@@ -122,11 +127,11 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     const fast = !!g.fast && !S.still;
     if (fast) { hushT = 0; dust = []; for (const m of all) { if (m.out && m.out.t0 > t) m.out.t0 = t; m.go = m.come = null; } }      // stepped through quickly: whatever is on its way runs straight to its place
     let one = !!(prev && L && !calm && !fast && !S.still && g.b !== prev.b && by.has(L.f) && !g.b[L.f]); if (one) for (let s = 0; s < 90 && one; s++) one = g.b[s] === (s === L.f ? 0 : s === L.t ? prev.b[L.f] : prev.b[s]);
-    if (one) {
+    let land = null; if (one) {
       const m = by.get(L.f), cap = by.get(L.t) || null, [tx, ty] = at(L.t), d = Math.hypot(tx - m.x, ty - m.y), held = !!(prev.drag && prev.drag.s === L.f);
       m.cell = L.t; m.come = m.out = null; m.go = { fx: m.x, fy: m.y, fz: m.z, tx, ty, t0: t, dur: held ? 130 : 250 + Math.min(230, d*.62), lift: held ? 0 : cap ? 40 : 30, cap, ux: d ? (tx - m.x)/d : 0, uy: d ? (ty - m.y)/d : -1, hit: true }; if (cap) { cap.cell = -1; cap.go = cap.come = null; cap.out = { t0: t + Math.max(0, m.go.dur - (held ? 130 : 190)) }; }
       if (g.mate) { const go = m.go; Object.assign(go, { lift: 58, dur: Math.max(230, go.dur) + 300 + 95, over: Math.max(230, go.dur) }); if (cap) cap.out.t0 = t + go.dur - 60; }      // the move that ends it: held over the place for a breath, then struck down
-      hushT = t + m.go.dur + 130;
+      land = t + m.go.dur; hushT = land + 130;
     } else if (!prev || g.b !== prev.b) {
       const need = new Map(); for (let s = 0; s < 90; s++) if (g.b[s]) need.set(s, g.b[s]);
       for (const m of all) if (m.cell >= 0 && need.get(m.cell) === m.v) need.delete(m.cell); else if (m.cell >= 0) m.was = m.cell, m.cell = -2;
@@ -136,12 +141,12 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       }
       for (const m of all) if (m.cell === -2) { m.cell = -1; m.go = m.come = null; m.out = { t0: t }; }
     }
+    cry.apply(g, t, land, g.flip);
     if (!prev || g.b !== prev.b) alarm = one && g.check >= 0 && g.win == null ? { from: hushT, till: hushT + 1040*4, beat: 0 } : null;
     const win = g.win; if (win != null && (!prev || prev.win !== win)) for (const m of all) m.hop = m.cell >= 0 && m.c === win ? t + (one ? Math.max(900, hushT - t + 320) : 200) + Math.hypot(m.x, m.y)*1.3 : 0;
-    // the marks on the board: where the piece may go, what it may take, the last move, a 궁 in check
+    // the marks on the board: where the piece may go, what it may take, the last move
     const next = [], put = (id, s, kind, r, c, a) => { const [x, y] = at(s); next.push({ id, x, y, kind, r, c, want: a }); };
     if (L) { put('f' + L.f, L.f, 2, 17, 2, .75); if (g.b[L.t]) put('t' + L.t, L.t, 2, W[Math.abs(g.b[L.t])]/2 + 2.6, 2, .9); }
-    if (g.check >= 0) put('k' + g.check, g.check, 1, W[7]/2 + 4, 1, .95);
     for (const s of g.marks || []) put('d' + s, s, 0, g.hot === s ? 9.5 : 6.6, 0, .95); for (const s of g.hits || []) put('h' + s, s, 1, W[Math.abs(g.b[s])]/2 + (g.hot === s ? 5 : 4), 1, .95);
     if (g.sel >= 0) put('s' + g.sel, g.sel, 1, W[Math.abs(g.b[g.sel])]/2 + 3.4, 0, .9);
     for (const m of marks) m.want = 0; for (const n of next) { const o = marks.find(m => m.id === n.id); if (o) Object.assign(o, n); else marks.push({ ...n, a: 0, t0: one && !/^[dhs]/.test(n.id) ? hushT - 90 : 0 }); }
@@ -170,7 +175,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     }
     for (const m of marks) { const late = t < m.t0; if (late) busy = true; m.a = go(m.a, late ? 0 : m.want); } marks = marks.filter(m => m.want || m.a > .01);
     if (alarm && t < alarm.till) { busy = true; if (t >= alarm.from && Math.floor((t - alarm.from)/1040) >= alarm.beat && alarm.beat < 3) { alarm.beat++; S.onland?.('beat', 0); } } else alarm = null;
-    dust = dust.filter(q => t < q.t0 + q.dur); if (dust.length) busy = true;
+    dust = dust.filter(q => t < q.t0 + q.dur); if (cry.step(t, S) || dust.length) busy = true;
     return busy;
   }
   function fill(data, clock) {
@@ -178,12 +183,13 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     all.forEach((m, i) => { const p = m.wwarn ? beat : 0, s = m.s, h = H[m.t]*s; data.set([m.x, m.y, m.z, s], i*4); data.set([m.t, m.c, m.glow, m.warn*(1 + (m.wwarn && a ? Math.min(1, (alarm.till - clock)/400)*(.65*p - .5) : 0))], (N + i)*4); data.set([W[m.t]/2*s*(1 + .075*p), h, m.rim, 0], (2*N + i)*4); if (s > .01) top = Math.max(top, m.z + h + 1); });
     marks.slice(0, N - 1).forEach((m, i) => { data.set([m.x, m.y, m.a, m.kind], (3*N + i)*4); data.set([m.r, m.c, 0, 0], (4*N + i)*4); }); data[(3*N + Math.min(marks.length, N - 1))*4 + 3] = -1;
     let n = 0; for (const q of dust) { const u = (clock - q.t0)/q.dur; if (u <= 0 || u >= 1) continue; const e = 1 - Math.exp(-u*5); data.set([q.x + q.dx*e, q.y + q.dy*e, q.r*(1 + (q.to - 1)*e), q.a*Math.min(1, u*10)*Math.pow(1 - u, 1.5)], (5*N + n++)*4); }
-    return top;
+    if (cry.fill(data, clock)) top = Math.max(top, 17); return top;
   }
 
   // for the renderer: where a piece stands, and what of the picture changes with it (its shadow ends 118.3 away, a mark's glow 51)
   const boxes = (d, put) => { for (let i = 0; i < N; i++) if (d[i*4 + 3] >= .01) put(i, d[i*4], d[i*4 + 1], d[(2*N + i)*4]*1.09, d[i*4 + 2], d[i*4 + 2] + d[(2*N + i)*4 + 1]); };
   function reach(a, b, add) {
+    cry.reach(a, b, add);
     const differ = (i, r) => { for (let k = (r*N + i)*4, e = k + 4; k < e; k++) if (a[k] !== b[k]) return true; return false; };
     for (let i = 0; i < N; i++) {
       if (differ(i, 0) || differ(i, 1) || differ(i, 2)) for (const d of [a, b]) if (d[i*4 + 3] >= .01) add(d[i*4], d[i*4 + 1], 122, d[i*4 + 2] + d[(2*N + i)*4 + 1]);
@@ -191,5 +197,5 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       if (differ(i, 5)) for (const d of [a, b]) if (d[(5*N + i)*4 + 3] > 0) add(d[(5*N + i)*4], d[(5*N + i)*4 + 1], d[(5*N + i)*4 + 2] + 1);
     }
   }
-  window.JanggiScene = { glsl: { both, view, grid: false }, n: N, rows: 6, apply, step, fill, boxes, reach, atlas, pace: 1250, lobby: { roll: -.42, zoom: .9 }, at, PX, PY, W };
+  window.JanggiScene = { glsl: { both, view, grid: false }, n: N, rows: 6 + cry.rows, cries: true, apply, step, fill, boxes, reach, atlas, pace: 1250, lobby: { roll: -.42, zoom: .9 }, at, PX, PY, W };
 })();
