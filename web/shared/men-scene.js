@@ -258,7 +258,7 @@ vec3 air(vec3 ro, vec3 rd, float T){
       for (let k = 0; k < N; k++) if (differ(k, 3)) add(((k % n) - (n - 1)/2)*PITCH, (Math.floor(k/n) - (n - 1)/2)*PITCH, a[(3*COLS + k)*4 + 3] === b[(3*COLS + k)*4 + 3] ? PITCH/2 + 2 : PITCH*2, 2*H0);
     }
     const art = { glsl: { both, view, grid: true }, n: COLS, rows: 5, apply, step, fill, boxes, reach, atlas, pace: o.pace || 1050, lobby: { roll: -.5, ...o.lobby } };
-    if (W) Object.assign(art, { sky: { frag: W.sky.frag, mood: () => W.sky.mood(st, performance.now() - struck) }, play: { tilt: .48, zoom: .93, small: .93, H: 1350, y: .485 }, end: { tilt: .84, roll: .2 }, pick(a, d) { const t = (4 - a[2])/d[2]; return { x: a[0] + d[0]*t, y: a[1] + d[1]*t }; } });
+    if (W) Object.assign(art, { sky: { frag: W.sky.frag, mood: () => W.sky.mood(st, performance.now() - struck) }, play: { tilt: .28, zoom: .98, small: .97, H: 1500, y: .49 }, end: { tilt: .84, roll: .2 }, pick(a, d) { const t = (4 - a[2])/d[2]; return { x: a[0] + d[0]*t, y: a[1] + d[1]*t }; } });
 
     // ---------- the flat board, the pictures, the hand ----------
     const svg = k => at(k).map(v => +(v + HALF).toFixed(2)), R = +(R0*1.02).toFixed(1), name = o.name || (k => LET[k % n] + (n - Math.floor(k/n))), odd = k => (k % n + Math.floor(k/n)) & 1;

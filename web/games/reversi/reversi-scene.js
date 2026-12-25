@@ -1,14 +1,15 @@
-// What stands on the reversi board (see stage-scene.js): flat cut stones with two faces, blue and pale. A new stone
-// hangs for a moment, drops, and the rows it closes snap over one after another, quicker and quicker, away from where it hit.
+// What stands on the reversi board (see stage-scene.js): smooth pebbles with two faces, blue and pale, on shallow still water. A new stone
+// sends one ring over the water, on past the board. It hangs for a moment, drops, and the rows it closes snap over one after another, quicker and quicker, away from where it hit.
 //   state: {b: [64] -1 empty | 0 | 1 (the player's colour), last: cell, dots: [cells], hot: cell, turn: 0 | 1, will: [cells], win: 0 | 1 | -1, flip}
 (() => {
   'use strict';
-  const N = 64, PITCH = 62, DR = 24, DH = 5.6;
+  const N = 64, PITCH = 62, DR = 24.5, DH = 6.2;
   const both = `
 const float PITCH = 62., TH = 28.5, NC = 8.;
 /*GRID*/
-const float DR = ${DR}., DH = ${DH};
+const float DR = ${DR.toFixed(1)}, DH = ${DH};
 float tone(vec2 id){ return 0.; }                 // how much lighter a tile is than its neighbours
+// D(0, 3) = the ring on the water: x y, how far it has got, how strong
 // D(k, 0) = lift, angle, axis, size | D(k, 1) = colour of the upper face, glow, how solid, colour share of the light | D(k, 2) = tile: strength, rim, colour, dot
 vec4 light(vec2 p){
   vec2 q = floor(p/PITCH + 4.); vec4 s = vec4(0, 0, 1, 1); vec2 dn = -uKey.xy/uKey.z;
@@ -18,7 +19,7 @@ vec4 light(vec2 p){
     if (t.w > .01) { float d = length(p - at); s[t.z > .5 ? 1 : 0] += t.w*exp(-d*d/150.)*.2; }
     if (a.w < .01) continue;
     vec4 b = D(k, 1); float up = max(a.x, 0.), d = length(p - at), R = DR*a.w, e = max(d - R, 0.);
-    float li = b.y*b.z*a.w*(exp(-e/7.)*.42 + exp(-e/30.)*.17)/(1. + up*.03);
+    float li = b.y*b.z*a.w*(exp(-e/6.)*.20 + exp(-e/26.)*.05)/(1. + up*.03);
     s.x += li*(1. - b.w)*.8; s.y += li*b.w*.10;
     vec2 u = dn*(up + DH*2.); float m = clamp(dot(p - at - dn*up, u - dn*up)/max(dot(u - dn*up, u - dn*up), 1.), 0., 1.), w = 1.4 + up*.16;
     s.z *= mix(1., mix(.08, 1., smoothstep(-w, w, length(p - at - mix(dn*up, u, m)) - R)), b.z);
@@ -31,12 +32,12 @@ vec4 light(vec2 p){
 
 // a puck: a short cylinder with a rounded edge, turned by an angle about a level axis; q: the point in its own frame
 bool puck(vec3 ro, vec3 rd, vec2 at, vec4 a, out float t, out vec3 n, out vec3 q){
-  float cs = cos(a.y), sn = sin(a.y), R = DR*a.w, H = DH*a.w, r = 2.3*a.w; vec3 u = vec3(cos(a.z), sin(a.z), 0), v = vec3(-u.y, u.x, 0), e2 = v*cs + vec3(0, 0, sn), e3 = -v*sn + vec3(0, 0, cs);
+  float cs = cos(a.y), sn = sin(a.y), R = DR*a.w, H = DH*a.w, r = 3.2*a.w; vec3 u = vec3(cos(a.z), sin(a.z), 0), v = vec3(-u.y, u.x, 0), e2 = v*cs + vec3(0, 0, sn), e3 = -v*sn + vec3(0, 0, cs);
   vec3 p = ro - vec3(at, DH*a.w + a.x), o = vec3(dot(p, u), dot(p, e2), dot(p, e3)), d = vec3(dot(rd, u), dot(rd, e2), dot(rd, e3));
   float A = dot(d.xy, d.xy), B = dot(o.xy, d.xy), C = dot(o.xy, o.xy) - R*R, h = B*B - A*C; if (h < 0.) return false;
   h = sqrt(h); float t0 = (-B - h)/max(A, 1e-7), t1 = (-B + h)/max(A, 1e-7), z0 = (-sign(d.z)*H - o.z)/d.z, z1 = (sign(d.z)*H - o.z)/d.z;
   t = max(t0, min(z0, z1)); float te = min(t1, max(z0, z1)); if (t > te || te < 0.) return false;
-  for (int i = 0; i < 7; i++) { q = o + d*t; vec2 w = vec2(length(q.xy) - R + r, abs(q.z) - H + r); float s = length(max(w, 0.)) + min(max(w.x, w.y), 0.) - r; if (s < .04) break; t += s; if (t > te) return false; }
+  for (int i = 0; i < 12; i++) { q = o + d*t; vec2 w = vec2(length(q.xy) - R + r, abs(q.z) - H + r); float s = length(max(w, 0.)) + min(max(w.x, w.y), 0.) - r; if (s < .04) break; t += s; if (t > te) return false; }
   vec2 w = max(vec2(length(q.xy) - R + r, abs(q.z) - H + r), 0.); w = w.x + w.y < 1e-4 ? vec2(0, 1) : normalize(w);
   vec3 l = vec3(q.xy/max(length(q.xy), 1e-3)*w.x, sign(q.z)*w.y); n = u*l.x + e2*l.y + e3*l.z; q /= a.w; return true;
 }
@@ -46,7 +47,7 @@ void pieces(vec3 ro, vec3 rd, inout Hit h){
   for (int i = 0; i < 14; i++) {
     if (min(c.x, c.y) >= 0. && max(c.x, c.y) <= 7.) {
       int k = int(c.y*8. + c.x); vec4 a = D(k, 0);
-      if (a.w > .01) { float t; vec3 n, q; if (puck(ro, rd, (c - 3.5)*PITCH, a, t, n, q) && t < h.t) { h.t = t; h.n = n; h.m = 20; h.a = vec4(q, 0); h.b = D(k, 1); return; } }
+      if (a.w > .01) { float t; vec3 n, q; if (puck(ro, rd, (c - 3.5)*PITCH, a, t, n, q) && t < h.t) { h.t = t; h.n = n; h.m = 20; h.a = vec4(q, a.y); h.b = D(k, 1); return; } }
     }
     if (min(tm.x, tm.y) > 1.) break;
     if (tm.x < tm.y) { c.x += st.x; tm.x += inv.x; } else { c.y += st.y; tm.y += inv.y; }
@@ -55,15 +56,17 @@ void pieces(vec3 ro, vec3 rd, inout Hit h){
 vec3 top(vec3 P, vec3 rd, int m, vec3 N){
   vec2 id = clamp(floor(P.xy/PITCH + 4.), 0., 7.); vec4 t = D(int(id.y*8. + id.x), 2);
   vec3 c = uPal[t.z > .5 ? 1 : 0], col = stone(P, rd, m, N, shine(P.xy), t, c); float d = length(P.xy - cellAt(id));
+  if (m == 11) col *= mix(vec3(.95, 1.0, 1.005), vec3(.86, 1.06, 1.10), uDark)*(.965 + .07*noise(P.xy*.022 + 5.));
+  { vec4 w = D(0, 3); if (w.w > .004) { float u = length(P.xy - w.xy) - w.z, k = sin(u*.17)*exp(-u*u/900.)*w.w; col *= 1. + .34*k; } }
   return m == 11 && t.w > .01 ? mark(col, c, t.w*smoothstep(7., 5.4, d)*mix(.62, .85, uDark)) : col;      // a square to play on
 }
 vec3 shade(vec3 ro, vec3 rd, Hit h){
   vec3 P = ro + rd*h.t;
   if (h.m != 20) return top(P, rd, h.m, h.n);
-  // a flat, matt face with a hard cut edge: no hollow, no gloss
-  vec3 q = h.a.xyz, N = h.n; float rad = length(q.xy)/DR; bool one = (q.z > 0.) == (h.b.x < .5);
-  float top2 = smoothstep(.90, .995, abs(q.z)/DH), n = noise(P.xy*.5 + q.z)*.6 + noise(P.xy*1.9)*.4, dif = max(dot(N, uKey), 0.);
-  vec3 c = one ? uPal[0]*mix(.95, .80, uDark) : uPal[1]*mix(.95, .74, uDark);
+  // a smooth, matt pebble: one plain colour a side, so the count can be read
+  vec3 q = h.a.xyz, N = h.n; float rad = length(q.xy)/DR; bool one = (q.z > (abs(sin(h.a.w)) < .12 ? -sign(cos(h.a.w))*3.*DH : 0.)) == (h.b.x < .5);      // lying flat, it shows one colour only
+  float top2 = smoothstep(.72, .98, abs(q.z)/DH), n = noise(P.xy*.5 + q.z)*.6 + noise(P.xy*1.9)*.4, dif = max(dot(N, uKey), 0.);
+  vec3 c = one ? uPal[0]*mix(.95, .80, uDark) : uPal[1]*mix(.95, .98, uDark);
   vec3 col = c*(.95 + .10*n)*(amb()*1.05 + cLamp*dif*1.25);
   col += c*(one ? .26 : .05)*h.b.y*uDark;                              // the blue ones carry a little light of their own
   col += (1. - top2)*pow(max(dot(N, uKey), 0.), 3.)*mix(.16, .30, uDark);   // the cut edge catches the lamp
@@ -73,13 +76,13 @@ vec3 shade(vec3 ro, vec3 rd, Hit h){
   if (h.b.z < .99) { float t = -ro.z/rd.z; vec3 G = ro + rd*t; Hit g; g.t = 1e6; table(ro, rd, t, g); col = mix(top(G, rd, g.m, g.n), col, h.b.z*(.62 + .38*rim)); }   // a puck that is only shown: the stone shines through
   return col;
 }
-vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
+vec3 air(vec3 ro, vec3 rd, float T){ if (uCut < .5 && gA > .999 && (ro + rd*T).z < .6 - SLAB) gA = 0.; return vec3(0.); }
 `;
 
   const disc = Array.from({ length: N }, () => ({ on: false, c: 0, z: 0, a: 0, ax: 0, s: 0, glow: 1, solid: 1, share: 0 }));
   const tile = Array.from({ length: N }, () => ({ a: 0, rim: 0, c: 0, dot: 0, want: 0, wrim: 0, wdot: 0 }));
   const xy = k => [((k % 8) - 3.5)*PITCH, (Math.floor(k/8) - 3.5)*PITCH];
-  let st = null, will = new Set(), hot = -1, tilt = new Float32Array(N), born = -1e9;
+  let st = null, will = new Set(), hot = -1, tilt = new Float32Array(N), born = -1e9, wave1 = null;      // wave1: the ring on the water
   const out = (q, p = 3) => 1 - Math.pow(1 - q, p), inout = q => q < .5 ? 2*q*q : 1 - Math.pow(-2*q + 2, 2)/2;
 
   const aim = d => d.next ? d.next.to : d.turn ? d.turn.to : d.c;      // the colour it will show when it lies still
@@ -120,7 +123,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
         if (d.come) {
           const age = t - d.come.t0, u = S.still ? 1 : Math.max(0, Math.min(1, (age - d.come.hold)/d.come.dur)); busy = true;
           d.s = Math.max(d.s, S.still ? 1 : Math.max(0, Math.min(1, age/(d.come.one ? 90 : 160)))); d.z = low(d.come.drop, Math.min(d.come.drop, 34))*(d.come.one ? (1 + .10*Math.sin(Math.min(1, age/(d.come.hold || 1))*Math.PI))*(1 - u*u*u) : 1 - out(u, 3.2));
-          if (u >= 1 && d.come.one) { const [x, y] = xy(k); S.ring({ x, y, c: d.c, size: 250, amp: .8, dur: 900 }); S.onland?.('put', k); }
+          if (u >= 1 && d.come.one) { const [x, y] = xy(k); S.ring({ x, y, c: d.c, size: 160, amp: .2, dur: 700 }); S.onland?.('pebble', k); if (!S.still) wave1 = { x, y, t0: t, at: performance.now() }; }
           if (u >= 1) { d.come = null; d.z = 0; d.s = 1; }
         }
         if (d.turn) {
@@ -140,6 +143,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       const late = q.wait && t < q.wait; if (late) busy = true;
       q.a = go(q.a, q.want); q.rim = go(q.rim, q.wrim); q.dot = go(q.dot, late ? 0 : q.wdot);
     }
+    if (wave1) { const v = (t - wave1.t0)/1500; if (v >= 1) wave1 = null; else { busy = true; wave1.r = 640*v; wave1.a = Math.min(1, v*12)*(1 - v)*(1 - v); } }
     return busy;
   }
   let ghost = 0, ghostAt = -1;
@@ -150,16 +154,27 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       data.set([d.z, d.a, d.ax, d.s], k*4); data.set([d.c, d.glow, 1, share + (1 - 2*share)*half], (N + k)*4); data.set([q.a, q.rim, q.c, q.dot], (2*N + k)*4);
       if (d.s > 0) top = Math.max(top, d.z + DH + Math.max(DH, Math.abs(Math.sin(d.a))*DR + DH) + 1);
     }
+    data.set(wave1 && wave1.a ? [wave1.x, wave1.y, wave1.r, wave1.a] : [0, 0, 0, 0], 3*N*4);
     if (st && hot >= 0 && st.b[hot] < 0) { data.set([0, 0, 0, 1], hot*4); data.set([st.turn, .9, .55, st.turn], (N + hot)*4); }   // where the finger is: a puck not laid yet
     return top;
   }
   // for the renderer: a disc gives light and shadow to the two tiles around its own, a tile only changes itself
   function reach(a, b, add) {
+    const w = 3*N*4; if (a[w + 2] !== b[w + 2] || a[w + 3] !== b[w + 3]) for (const d of [a, b]) if (d[w + 3] > 0) { const R = d[w + 2] + 80; add(d[w], d[w + 1], R, 1); }
     for (let k = 0; k < N; k++) {
       const [x, y] = xy(k), p = k*4, q = (N + k)*4, r = (2*N + k)*4, d = i => a[i] !== b[i];
       if (d(p) || d(p + 1) || d(p + 2) || d(p + 3) || d(q) || d(q + 1) || d(q + 2) || d(q + 3)) add(x, y, 2.5*PITCH + 3, Math.max(a[p], b[p]) + DR + 2*DH);
       else if (d(r + 3) || d(r + 2)) add(x, y, 2.5*PITCH + 3, 2*DH); else if (d(r) || d(r + 1)) add(x, y, PITCH/2 + 2);
     }
   }
-  window.ReversiScene = { glsl: { both, view, grid: true }, n: N, rows: 3, apply, step, fill, reach, pace: 1100, lobby: { roll: -.5 } };
+  window.ReversiScene = { glsl: { both, view, grid: true }, n: N, rows: 4, apply, step, fill, reach, pace: 1100, lobby: { roll: -.5 },
+    // the shallows around the board, plain and still; the ring of the last stone runs on over them. mood: how far it has got (0 = none), where it began
+    sky: { mood() { const w = wave1; if (!w) return [0, 0]; const v = (performance.now() - w.at)/2600; return v >= 1 ? [0, 0] : [Math.max(.001, v), Math.round(w.x/PITCH + 3.5) + 8*Math.round(w.y/PITCH + 3.5)]; }, frag: `
+vec3 sky(vec3 ro, vec3 rd){
+  vec2 p = (ro + rd*((-60. - ro.z)/min(rd.z, -.08))).xy, w = vec2(0.); float lit = 0.;
+  if (uPool.x > 0.) { vec2 c = (vec2(mod(uPool.y, 8.), floor(uPool.y/8.)) - 3.5)*62., o = p - c; float u = length(o) - uPool.x*1100., k = exp(-u*u/2600.)*(1. - uPool.x); lit = sin(u*.075)*k; w = normalize(o + .01)*lit*9.; }
+  vec2 q = p + w; float s = noise(q*.011 + vec2(uT*.02, 4.))*.6 + noise(q*.027 - vec2(uT*.03, 0.))*.4, near = exp(-dot(p, p)/700000.); s = smoothstep(.2, .8, s);
+  vec3 night = mix(vec3(.009, .027, .032), vec3(.014, .038, .044), s)*(.55 + .45*near), day = mix(vec3(.74, .835, .835), vec3(.80, .885, .88), s);
+  return mix(day + .05*lit, night*(1. + .9*lit), uDark)*(1. - .25*uHush);
+}` } };
 })();

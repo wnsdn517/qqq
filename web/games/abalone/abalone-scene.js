@@ -84,11 +84,11 @@ vec3 shade(vec3 ro, vec3 rd, Hit h){
   if (h.m == 31 || h.m == 32 || h.m == 34) {
     vec3 base = (h.m == 32 ? cGroove*1.25 : cTile*(1. + (hash(vec2(id) + 7.) - .5)*.10))*(.9 + .2*n);
     if (h.m == 31) N = normalize(vec3(g*smoothstep(-4., 0., s)*.75 - normalize(l + 1e-4)*smoothstep(CUP + 3., CUP, length(l))*.5, 1.));
-    float inlay = h.m == 32 ? smoothstep(1.1, .3, abs(slabSd(P.xy) + 9.) - 1.6) : 0.; if (h.m == 34) base = nacre(P.xy, rd, N)*mix(.80, .30, uDark); else if (inlay > 0.) base = mix(base, nacre(P.xy, rd, N)*mix(.85, .55, uDark), inlay);
+    float inlay = h.m == 32 ? smoothstep(1.1, .3, abs(slabSd(P.xy) + 9.) - 1.6) : 0.; if (h.m == 34) base = mix(base, nacre(P.xy, rd, N)*mix(.80, .30, uDark), .22)*mix(.94, .72, uDark); else if (inlay > 0.) base = mix(base, nacre(P.xy, rd, N)*mix(.85, .55, uDark), inlay);
     if (h.m == 32) { float e = slabSd(P.xy); vec2 q = vec2(.5, 0); if (e > -5.) N = normalize(vec3(vec2(slabSd(P.xy + q.xy) - slabSd(P.xy - q.xy), slabSd(P.xy + q.yx) - slabSd(P.xy - q.yx))*smoothstep(-5., 0., e)*1.1, 1.)); }
     float cup = h.m == 34 ? .62 + .38*smoothstep(0., -2., -P.z - DEEP + 2.) : 1.;
     col = base*(amb()*L.w*cup + cLamp*max(dot(N, uKey), 0.)*L.z*mix(L.w, 1., .3) + lit*mix(1.6, 4.6, uDark)*(.6 + .4*L.w));
-    if (h.m == 34 || inlay > 0.) { vec3 Rf = reflect(rd, N); col += cLamp*nacre(P.xy, rd, N)*pow(max(dot(Rf, uKey), 0.), 10.)*L.z*.45*(h.m == 34 ? 1. : inlay); }
+    if (h.m == 34 || inlay > 0.) { vec3 Rf = reflect(rd, N); col += cLamp*nacre(P.xy, rd, N)*pow(max(dot(Rf, uKey), 0.), 10.)*L.z*.45*(h.m == 34 ? .12 : inlay); }
     if (hi.x > .002 && h.m != 32) col = mark(col, hc, hi.x*(.42 + hi.y*smoothstep(-5.4, -2.6, s)*mix(3., 1.6, uDark)));
     if (h.m != 32) for (int i = 0; i < 6; i++) { vec4 m = D(i, 4); if (m.z > .01) col = mark(col, uPal[m.w > .5 ? 1 : 0], m.z*smoothstep(7.4, 5.6, length(P.xy - m.xy))*mix(.66, .95, uDark)); }
   } else if (h.m == 33) col = cTile*.42*(amb() + lit*1.6);

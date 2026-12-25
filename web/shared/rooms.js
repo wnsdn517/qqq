@@ -1,14 +1,12 @@
 // A place of its own for the games on the shared table (stage-scene.js, art.sky): the board stands over a deep room that drifts by itself, far below.
 // The floor stays near the table, where taken pieces lie, and thins out into the drop. A landing sends a soft light through the depth in its colour, and when a game is nearly
-// decided the depth beats slowly in the colour of the side in danger. The table and the camera never move for it. Shobu, Santorini, YINSH, mancala, abalone, checkers and tablut bring their own place.
+// decided the depth beats slowly in the colour of the side in danger. The table and the camera never move for it. Shobu, Santorini, YINSH, mancala, abalone, checkers, tablut, amazons and reversi bring their own place.
 // Loaded after stage-scene.js; the game is known by its address.
 (() => {
   'use strict';
   // kind: 0 mist, 1 water, 2 snow, 3 sparks, 4 lights of a town, 5 northern lights, 6 a far storm. night / day: [the deep, the bright]; wind: how fast it goes by
   const v = (...a) => `vec3(${a.map(x => x.toFixed(4)).join(', ')})`;
   const PLACE = {
-    reversi: { kind: 1, night: [[.001, .006, .010], [.030, .150, .170]], day: [[.30, .50, .54], [.80, .95, .95]], wind: 1 },
-    amazons: { kind: 5, night: [[.001, .003, .009], [.030, .170, .130]], day: [[.46, .56, .66], [.92, .98, .97]], wind: .8 },
     ataxx: { kind: 3, night: [[.004, .003, .011], [.080, .060, .190]], day: [[.50, .47, .62], [.95, .93, 1.]], wind: .9, spark: [.55, .60, 1.] },
     boxes: { kind: 4, night: [[.002, .003, .008], [.040, .055, .110]], day: [[.50, .55, .62], [.95, .96, .98]], wind: .5, spark: [1., .74, .40] },
     breakthrough: { kind: 6, night: [[.002, .003, .007], [.070, .090, .150]], day: [[.42, .48, .57], [.93, .95, .98]], wind: 1.5 },
