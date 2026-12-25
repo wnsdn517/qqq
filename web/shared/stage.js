@@ -333,7 +333,7 @@
       let g = null; try { g = openRec(r); const b = r.begun; if (b && !G.keep) g.line = lineOf(r.moves, b.free === undefined ? b.turn || undefined : { first: b.turn, free: b.free }); } catch { }      // who began and by which rule: a record leaves that to be worked out, a game in the middle cannot
       if (!g || g.line.codes.length !== r.moves.length || over(g) || g.mode === 'ai' && !G.foes[g.level]) return false;
       const go = () => { if (!setup() || live || mode === 'online') return; mode = g.mode; if (mode === 'ai') level = g.level; Setup.leave(); begin({ ...g, rec: null, level, t0: Date.now() - (r.sec || 0)*1000, practice: !!r.practice, again: !!r.again }); controls(); refresh(); UI.back(G.id); say('두던 판을 이어서 해요'); think(); };
-      waits = true; if (g.mode === 'ai' && G.gate?.(g.level)) { mode = 'ai'; level = g.level; controls(); gate().then(ok => { if (ok) go(); }); } else go();
+      if (g.mode === 'ai') G.gate?.(g.level); go();      // the opponent is called, but the board does not wait for it: ask() has an answer of its own until it is there
       return true;
     }
     function begin(o) { waits = false; linked?.drop(); halt(); view = tour = null; stopReplay(); game = make(o); live = true; notice = toast = ''; spent = null; turnAt = Date.now() + (StageScene.on && !still.matches ? 1300 : 0); hand.clear(); rotate(true); }
