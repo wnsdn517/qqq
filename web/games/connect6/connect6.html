@@ -28,77 +28,11 @@
 <script src="../quoridor-sound.js"></script>
 <script src="../online.js"></script>
 <script>
-// ---------- engine (also runs inside the worker) ----------
+// ---------- the rules (the engine is wasm/six-ai) ----------
 /* BEGIN ENGINE */
 function ENGINE() {
-  const N = 19, NN = 361, CENTER = 180;
-  const VAL = [0, 1, 8, 60, 1000, 1000, 100000];
+  const N = 19, NN = 361;
   const DIRS = [[0, 1], [1, 0], [1, 1], [1, -1]];
-  // every run of 6 consecutive points on a line
-  const WIN = [];
-  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) for (const [dr, dc] of DIRS) {
-    const er = r + dr * 5, ec = c + dc * 5;
-    if (er < 0 || er >= N || ec < 0 || ec >= N) continue;
-    const w = []; for (let k = 0; k < 6; k++) w.push((r + dr * k) * N + c + dc * k);
-    WIN.push(w);
-  }
-  const NW = WIN.length;
-  const PW = Array.from({ length: NN }, () => []);
-  WIN.forEach((w, i) => w.forEach(s => PW[s].push(i)));
-  // flat copies for the search
-  const WS = new Int16Array(NW * 6); WIN.forEach((w, i) => w.forEach((s, k) => { WS[i * 6 + k] = s; }));
-  const PWO = new Int32Array(NN + 1); for (let s = 0; s < NN; s++) PWO[s + 1] = PWO[s] + PW[s].length;
-  const PWL = new Int16Array(PWO[NN]); for (let s = 0; s < NN; s++) PW[s].forEach((w, k) => { PWL[PWO[s] + k] = w; });
-  // points within distance 2 (candidate neighbourhood)
-  const NHO = new Int32Array(NN + 1), NHT = [];
-  for (let s = 0; s < NN; s++) {
-    const r = (s / N) | 0, c = s % N;
-    for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
-      const rr = r + dr, cc = c + dc;
-      if ((dr || dc) && rr >= 0 && rr < N && cc >= 0 && cc < N) NHT.push(rr * N + cc);
-    }
-    NHO[s + 1] = NHT.length;
-  }
-  const NHL = Int16Array.from(NHT);
-  // per-window stone counts (index 0 = black cnt, 1 = white cnt), kept in step with the search board
-  const cntB = new Int8Array(NW), cntW = new Int8Array(NW);
-  const arr = p => (p === 1 ? cntB : cntW);
-  let board = new Int8Array(NN), deadline = 0;
-  // search state: live-window value sums per colour and the neighbourhood stone count
-  let WV = [0, 1, 7, 34, 160, 170, 0], OF = 0.9, DW = 0.85;
-  const NBR = new Int16Array(NN);
-  let sumB = 0, sumW = 0;
-  // Zobrist keys (two independent 32-bit hashes) for the transposition table
-  const ZK = new Int32Array(NN * 2), ZC = new Int32Array(NN * 2);
-  let seed = 0x2545F491;
-  const rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return seed | 0; };
-  for (let i = 0; i < NN * 2; i++) { ZK[i] = rnd(); ZC[i] = rnd(); }
-  let h1 = 0, h2 = 0;
-
-  function contrib(i) {
-    const b = cntB[i], w = cntW[i];
-    if (b && !w) sumB += WV[b]; else if (w && !b) sumW += WV[w];
-  }
-  function uncontrib(i) {
-    const b = cntB[i], w = cntW[i];
-    if (b && !w) sumB -= WV[b]; else if (w && !b) sumW -= WV[w];
-  }
-  function load(b) {
-    board = new Int8Array(NN); cntB.fill(0); cntW.fill(0); NBR.fill(0); sumB = sumW = 0; h1 = h2 = 0;
-    for (let s = 0; s < NN; s++) if (b[s]) put(s, b[s]);
-  }
-  function put(s, p) {
-    board[s] = p; const a = arr(p), z = s * 2 + (p === 1 ? 0 : 1); h1 ^= ZK[z]; h2 ^= ZC[z];
-    for (let k = PWO[s], e = PWO[s + 1]; k < e; k++) { const i = PWL[k]; uncontrib(i); a[i]++; contrib(i); }
-    for (let k = NHO[s], e = NHO[s + 1]; k < e; k++) NBR[NHL[k]]++;
-  }
-  function take(s) {
-    const a = arr(board[s]), z = s * 2 + (board[s] === 1 ? 0 : 1); h1 ^= ZK[z]; h2 ^= ZC[z];
-    for (let k = PWO[s], e = PWO[s + 1]; k < e; k++) { const i = PWL[k]; uncontrib(i); a[i]--; contrib(i); }
-    board[s] = 0;
-    for (let k = NHO[s], e = NHO[s + 1]; k < e; k++) NBR[NHL[k]]--;
-  }
-
   function newBoard() { return new Int8Array(NN); }
   function empties(b) { let n = 0; for (let s = 0; s < NN; s++) if (!b[s]) n++; return n; }
   function count(b, p) { let n = 0; for (let s = 0; s < NN; s++) if (b[s] === p) n++; return n; }
@@ -115,398 +49,12 @@ function ENGINE() {
     return null;
   }
 
-  // ---- 쉬움 (unchanged greedy player) ----
-  function side(mine, opp, s) { let v = 0; for (const i of PW[s]) if (opp[i] === 0) v += VAL[mine[i] + 1] - VAL[mine[i]]; return v; }
-  function single(p, s) { return side(arr(p), arr(-p), s) + 0.8 * side(arr(-p), arr(p), s); }
-  function cands() {
-    const seen = new Uint8Array(NN), out = [];
-    let any = false;
-    for (let s = 0; s < NN; s++) if (board[s]) {
-      any = true; const r = (s / N) | 0, c = s % N;
-      for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
-        const rr = r + dr, cc = c + dc;
-        if (rr < 0 || rr >= N || cc < 0 || cc >= N) continue;
-        const t = rr * N + cc;
-        if (!board[t] && !seen[t]) { seen[t] = 1; out.push(t); }
-      }
-    }
-    if (!any) out.push(CENTER);
-    return out;
-  }
-  function ranked(p, list) { return list.map(s => [single(p, s), s]).sort((x, y) => y[0] - x[0]); }
-  function greedy(p, need) {
-    const out = [];
-    for (let k = 0; k < need; k++) {
-      const rk = ranked(p, cands()); if (!rk.length) break;
-      const noisy = rk.map(([v, s]) => [v * (0.4 + 0.6 * Math.random()), s]).sort((x, y) => y[0] - x[0]);
-      const pick = noisy[Math.floor(Math.random() * Math.min(6, noisy.length))][1];
-      put(pick, p); out.push(pick);
-    }
-    for (let i = out.length - 1; i >= 0; i--) take(out[i]);
-    return out;
-  }
-
-  // ---- threat-space alpha-beta (보통 / 어려움) ----
-  const WINV = 10000000;
-  let nodes = 0, aborted = false;
-  function timeUp() {
-    if (aborted) return true;
-    if ((++nodes & 63) === 0 && Date.now() > deadline) aborted = true;
-    return aborted;
-  }
-  // a live window for p that p fills this turn (`need` stones), as its empty points, or null
-  function winNow(p, need) {
-    const m = arr(p), o = arr(-p);
-    for (let i = 0; i < NW; i++) if (!o[i] && m[i] >= 6 - need) {
-      const out = []; for (let k = 0; k < 6; k++) { const s = WS[i * 6 + k]; if (!board[s]) out.push(s); }
-      return out;
-    }
-    return null;
-  }
-  // threat windows of q (live, >= 4 stones): how many stones the opponent needs to stop them all (0..3, 3 = cannot)
-  const TW = new Int32Array(NW), TL = new Int16Array(NN), TMARK = new Uint8Array(NN);
-  let ntw = 0, ntl = 0;
-  function collectThreats(q) {
-    const m = arr(q), o = arr(-q); ntw = 0;
-    for (let i = 0; i < NW; i++) if (m[i] >= 4 && !o[i]) TW[ntw++] = i;
-    gatherEmpties();
-  }
-  // threats created by stones at a, b only (q had no threat windows before)
-  function collectThreatsAt(q, a, b) {
-    const m = arr(q), o = arr(-q); ntw = 0;
-    for (let k = PWO[a], e = PWO[a + 1]; k < e; k++) { const i = PWL[k]; if (m[i] >= 4 && !o[i]) TW[ntw++] = i; }
-    if (b >= 0) for (let k = PWO[b], e = PWO[b + 1]; k < e; k++) {
-      const i = PWL[k]; if (m[i] >= 4 && !o[i]) { let dup = false; for (let j = 0; j < ntw; j++) if (TW[j] === i) { dup = true; break; } if (!dup) TW[ntw++] = i; }
-    }
-    gatherEmpties();
-  }
-  function gatherEmpties() {
-    ntl = 0;
-    for (let j = 0; j < ntw; j++) for (let k = 0; k < 6; k++) { const s = WS[TW[j] * 6 + k]; if (!board[s] && !TMARK[s]) { TMARK[s] = 1; TL[ntl++] = s; } }
-    for (let j = 0; j < ntl; j++) TMARK[TL[j]] = 0;
-  }
-  function inWin(s, i) { const o = i * 6; for (let k = 0; k < 6; k++) if (WS[o + k] === s) return true; return false; }
-  function coversAll(s, t) { for (let j = 0; j < ntw; j++) if (!inWin(s, TW[j]) && (t < 0 || !inWin(t, TW[j]))) return false; return true; }
-  function coverCount() {
-    if (!ntw) return 0;
-    for (let j = 0; j < ntl; j++) if (coversAll(TL[j], -1)) return 1;
-    for (let j = 0; j < ntl; j++) for (let k = j + 1; k < ntl; k++) if (coversAll(TL[j], TL[k])) return 2;
-    return 3;
-  }
-  // after collectThreats: single blocking points and blocking pairs
-  function coverSingles() { const out = []; for (let j = 0; j < ntl; j++) if (coversAll(TL[j], -1)) out.push(TL[j]); return out; }
-  function coverPairs() {
-    const out = [];
-    for (let j = 0; j < ntl; j++) for (let k = j + 1; k < ntl; k++) if (coversAll(TL[j], TL[k])) out.push(TL[j], TL[k]);
-    return out;
-  }
-  function hasFour(q) { const m = arr(q), o = arr(-q); for (let i = 0; i < NW; i++) if (m[i] >= 4 && !o[i]) return true; return false; }
-  // move-ordering value of point s for p: own window growth + opponent windows broken
-  function pointVal(p, s) {
-    const m = arr(p), o = arr(-p); let v = 0;
-    for (let k = PWO[s], e = PWO[s + 1]; k < e; k++) {
-      const i = PWL[k], a = m[i], b = o[i];
-      if (!b) v += WV[a + 1] - WV[a]; else if (!a) v += DW * WV[b];
-    }
-    return v;
-  }
-  function evalFor(p) { return p === 1 ? sumB - OF * sumW : sumW - OF * sumB; }
-  const CL = new Int16Array(NN), CV = new Float64Array(NN);
-  // the k best candidate points for p (empty, near stones), excluding x
-  function topPoints(p, k, x) {
-    let n = 0;
-    for (let s = 0; s < NN; s++) if (!board[s] && NBR[s] && s !== x) { CL[n] = s; CV[n] = pointVal(p, s); n++; }
-    if (!n) { for (let s = 0; s < NN; s++) if (!board[s] && s !== x) return [s]; return []; }
-    const out = [];
-    for (let t = 0; t < k && t < n; t++) {
-      let bi = t; for (let j = t + 1; j < n; j++) if (CV[j] > CV[bi]) bi = j;
-      const ts = CL[t], tv = CV[t]; CL[t] = CL[bi]; CV[t] = CV[bi]; CL[bi] = ts; CV[bi] = tv;
-      out.push(CL[t]);
-    }
-    return out;
-  }
-  // points sharing a window with s (same line, distance <= 5)
-  const LNO = new Int32Array(NN + 1), LNT = [];
-  for (let s = 0; s < NN; s++) {
-    const r = (s / N) | 0, c = s % N;
-    for (const [dr, dc] of DIRS) for (let k = -5; k <= 5; k++) {
-      const rr = r + dr * k, cc = c + dc * k;
-      if (k && rr >= 0 && rr < N && cc >= 0 && cc < N) LNT.push(rr * N + cc);
-    }
-    LNO[s + 1] = LNT.length;
-  }
-  const LNL = Int16Array.from(LNT), BV = new Float64Array(NN), AV = new Float64Array(NN), AM = new Uint8Array(NN), GL = new Int16Array(NN);
-  // ordered list of pairs [a0,b0,a1,b1,...] for p: firsts (or the top k1 points), seconds re-ranked after the first
-  function genPairs(p, firsts, k2, m, k1) {
-    let n = 0;
-    for (let s = 0; s < NN; s++) if (!board[s] && NBR[s]) { GL[n++] = s; BV[s] = pointVal(p, s); }
-    if (!n) { for (let s = 0; s < NN; s++) if (!board[s]) GL[n++] = s; for (let j = 0; j < n; j++) BV[GL[j]] = 0; }
-    if (!firsts) {
-      firsts = [];
-      for (let t = 0; t < k1 && t < n; t++) {
-        let bi = t; for (let j = t + 1; j < n; j++) if (BV[GL[j]] > BV[GL[bi]]) bi = j;
-        const x = GL[t]; GL[t] = GL[bi]; GL[bi] = x; firsts.push(GL[t]);
-      }
-    }
-    const seen = new Set(), list = [], pick = [], pv = [];
-    for (const a of firsts) {
-      put(a, p);
-      for (let k = LNO[a], e = LNO[a + 1]; k < e; k++) { const t = LNL[k]; if (!board[t]) { AM[t] = 1; AV[t] = pointVal(p, t); } }
-      // top k2 seconds
-      pick.length = 0; pv.length = 0;
-      for (let j = 0; j < n; j++) {
-        const t = GL[j]; if (t === a) continue;
-        const v = AM[t] ? AV[t] : BV[t];
-        if (pick.length < k2) { pick.push(t); pv.push(v); }
-        else { let mi = 0; for (let q = 1; q < k2; q++) if (pv[q] < pv[mi]) mi = q; if (v > pv[mi]) { pick[mi] = t; pv[mi] = v; } }
-      }
-      for (let k = LNO[a], e = LNO[a + 1]; k < e; k++) AM[LNL[k]] = 0;
-      for (const b of pick) {
-        const key = a < b ? a * NN + b : b * NN + a;
-        if (seen.has(key)) continue; seen.add(key);
-        put(b, p); list.push([evalFor(p), a, b]); take(b);
-      }
-      take(a);
-    }
-    list.sort((x, y) => y[0] - x[0]);
-    const out = []; for (let i = 0; i < list.length && i < m; i++) out.push(list[i][1], list[i][2]);
-    return out;
-  }
-  // pairs for p that create at least two threats (opponent must spend both stones); returns [a,b,threats,...]
-  // (p has no threat window now). Cheap bound first: windows with 3 stones through a or b, plus 2-stone windows holding both.
-  const FA = new Int16Array(NN), FM = new Uint8Array(NN), T3 = new Int8Array(NN), SH = new Int8Array(NN), DONE = new Uint8Array(NN), TCH = new Int16Array(NN * 4);
-  const A3 = new Int16Array(NN), BM = new Uint8Array(NN);
-  // cover count of the threats p would have after stones at a and b (p has no threat window now), without moving
-  function pairThreats(p, a, b) {
-    const m = arr(p), o = arr(-p); ntw = 0;
-    for (let k = PWO[a], e = PWO[a + 1]; k < e; k++) { const i = PWL[k]; if (!o[i] && m[i] + 1 + (inWin(b, i) ? 1 : 0) >= 4) TW[ntw++] = i; }
-    for (let k = PWO[b], e = PWO[b + 1]; k < e; k++) { const i = PWL[k]; if (!o[i] && m[i] >= 3 && !inWin(a, i)) TW[ntw++] = i; }
-    if (ntw < 2) return ntw;
-    board[a] = p; board[b] = p;
-    gatherEmpties();
-    const c = coverCount();
-    board[a] = 0; board[b] = 0;
-    return c;
-  }
-  function forcingPairs(p, minC) {
-    const m = arr(p), o = arr(-p);
-    let na = 0, n3 = 0;
-    for (let i = 0; i < NW; i++) if (!o[i] && m[i] >= 2) {
-      const three = m[i] >= 3;
-      for (let k = 0; k < 6; k++) { const s = WS[i * 6 + k]; if (!board[s]) { if (!FM[s]) { FM[s] = 1; FA[na++] = s; } if (three) { if (!T3[s]) A3[n3++] = s; T3[s]++; } } }
-    }
-    const out = [];
-    for (let x = 0; x < na; x++) {
-      const a = FA[x];
-      let nt = 0;
-      for (let k = PWO[a], e = PWO[a + 1]; k < e; k++) {
-        const i = PWL[k]; if (o[i] || m[i] !== 2) continue;
-        for (let q = 0; q < 6; q++) { const s = WS[i * 6 + q]; if (!board[s] && s !== a) { if (!SH[s]) TCH[nt++] = s; SH[s]++; } }
-      }
-      if (T3[a] || nt) {
-        // partners: points with a 3-window, and points sharing a 2-window with a
-        let nb = 0;
-        for (let j = 0; j < n3; j++) { const b = A3[j]; if (!BM[b]) { BM[b] = 1; TCH[NN + nb++] = b; } }
-        for (let j = 0; j < nt; j++) { const b = TCH[j]; if (!BM[b]) { BM[b] = 1; TCH[NN + nb++] = b; } }
-        for (let j = 0; j < nb; j++) {
-          const b = TCH[NN + j]; BM[b] = 0;
-          if (b === a || DONE[b] || T3[a] + T3[b] + SH[b] < minC) continue;
-          const c = pairThreats(p, a, b);
-          if (c >= minC) out.push(a, b, c);
-        }
-      }
-      for (let j = 0; j < nt; j++) SH[TCH[j]] = 0;
-      DONE[a] = 1;
-    }
-    for (let j = 0; j < na; j++) { const s = FA[j]; FM[s] = 0; T3[s] = 0; DONE[s] = 0; }
-    return out;
-  }
-  // victory by continuous forcing: p to move, neither side has a threat window. Returns the first pair or null.
-  function vcf(p, d) {
-    if (d <= 0 || timeUp()) return null;
-    const vi = (h1 ^ (p === 1 ? 0 : SIDE)) & (VSZ - 1);
-    if (VK[vi] === h2 && VR[vi]) {
-      if (VR[vi] === 2 && VD[vi] <= d) return [VA[vi], VB[vi]];
-      if (VR[vi] === 1 && VD[vi] >= d) return null;
-    }
-    const r = vcfRun(p, d);
-    if (!aborted) { VK[vi] = h2; VD[vi] = d; VR[vi] = r ? 2 : 1; if (r) { VA[vi] = r[0]; VB[vi] = r[1]; } }
-    return r;
-  }
-  function vcfRun(p, d) {
-    const F = forcingPairs(p, d <= 1 ? 3 : 2);
-    for (let i = 0; i < F.length; i += 3) if (F[i + 2] >= 3) return [F[i], F[i + 1]];
-    if (d <= 1) return null;
-    for (let i = 0; i < F.length; i += 3) {
-      const a = F[i], b = F[i + 1];
-      put(a, p); put(b, p);
-      collectThreatsAt(p, a, b);
-      const D = coverPairs();
-      let ok = D.length > 0;
-      for (let j = 0; ok && j < D.length; j += 2) {
-        put(D[j], -p); put(D[j + 1], -p);
-        if (hasFour(-p) || !vcf(p, d - 1)) ok = false;
-        take(D[j + 1]); take(D[j]);
-      }
-      take(b); take(a);
-      if (aborted) return null;
-      if (ok) return [a, b];
-    }
-    return null;
-  }
-  const TSZ = 1 << 20, VSZ = 1 << 18, SIDE = 0x5bd1e995 | 0;
-  let TK = null, TV, TD, TF, TA, TB, VK, VD, VR, VA, VB;
-  function allocTT() {
-    TK = new Int32Array(TSZ); TV = new Float32Array(TSZ); TD = new Int8Array(TSZ); TF = new Uint8Array(TSZ); TA = new Int16Array(TSZ); TB = new Int16Array(TSZ);
-    VK = new Int32Array(VSZ); VD = new Int8Array(VSZ); VR = new Uint8Array(VSZ); VA = new Int16Array(VSZ); VB = new Int16Array(VSZ);
-  }
-  let K1 = 10, K2 = 8, KM = 16, QV = 1, QV1 = 3, MAXPLY = 14, QK2 = 2, QKM = 3;
-  // negamax over whole turns (2 stones); p to move, value for p
-  function negamax(p, depth, alpha, beta, ply) {
-    if (timeUp()) return 0;
-    if (winNow(p, 2)) return WINV - ply;
-    collectThreats(-p);
-    const tc = coverCount();
-    if (tc >= 3) return -(WINV - ply - 1);
-    const ti = (h1 ^ (p === 1 ? 0 : SIDE)) & (TSZ - 1), hk2 = h2;
-    const ttHit = TK[ti] === hk2;
-    if (ttHit && TD[ti] >= depth && depth > 0) {
-      const v = TV[ti], f = TF[ti];
-      if (f === 0) return v;
-      if (f === 1 && v >= beta) return v;
-      if (f === 2 && v <= alpha) return v;
-    }
-    let moves;
-    if (tc === 0) {
-      // right after the root move, look deeper for the opponent's forcing win
-      if (ply === 1 && QV1 && vcf(p, QV1)) return WINV - ply - 2;
-      if (depth <= 0 || ply >= MAXPLY) {
-        if (ply !== 1 && QV && vcf(p, QV)) return WINV - ply - 2;
-        return evalFor(p);
-      }
-      moves = genPairs(p, null, K2, KM, K1);
-    } else if (tc === 2) {
-      const P = coverPairs(); const L = [];
-      for (let i = 0; i < P.length; i += 2) { put(P[i], p); put(P[i + 1], p); L.push([evalFor(p), P[i], P[i + 1]]); take(P[i + 1]); take(P[i]); }
-      L.sort((x, y) => y[0] - x[0]); moves = []; for (const x of L) moves.push(x[1], x[2]);
-    } else {
-      if (ply >= MAXPLY + 4) return evalFor(p) - 500;
-      moves = genPairs(p, coverSingles(), depth <= 0 ? QK2 : K2, depth <= 0 ? QKM : KM);
-    }
-    if (!moves.length) return evalFor(p);
-    if (ttHit && TA[ti] !== TB[ti] && !board[TA[ti]] && !board[TB[ti]]) {
-      const x = TA[ti], y = TB[ti];
-      for (let i = 0; i < moves.length; i += 2) if ((moves[i] === x && moves[i + 1] === y) || (moves[i] === y && moves[i + 1] === x)) {
-        moves[i] = moves[0]; moves[i + 1] = moves[1]; moves[0] = x; moves[1] = y; break;
-      }
-    }
-    const nd = depth - (tc === 0 ? 2 : tc === 1 ? 1 : 0), alpha0 = alpha;
-    let best = -Infinity, ba = moves[0], bb = moves[1];
-    for (let i = 0; i < moves.length; i += 2) {
-      const a = moves[i], b = moves[i + 1];
-      put(a, p); put(b, p);
-      const v = -negamax(-p, nd, -beta, -alpha, ply + 1);
-      take(b); take(a);
-      if (aborted) return 0;
-      if (v > best) { best = v; ba = a; bb = b; }
-      if (v > alpha) alpha = v;
-      if (alpha >= beta) break;
-    }
-    TK[ti] = hk2; TV[ti] = best; TD[ti] = depth; TF[ti] = best <= alpha0 ? 2 : best >= beta ? 1 : 0; TA[ti] = ba; TB[ti] = bb;
-    return best;
-  }
-  // DEFEND fallback when the opponent has more threats than we can stop: cover as many windows as possible
-  function partial(p, need) {
-    const out = [];
-    for (let k = 0; k < need; k++) {
-      collectThreats(-p); if (!ntw) break;
-      let bs = -1, bc = -1;
-      for (let j = 0; j < ntl; j++) { let c = 0; for (let t = 0; t < ntw; t++) if (inWin(TL[j], TW[t])) c++; if (c > bc) { bc = c; bs = TL[j]; } }
-      if (bs < 0) break;
-      put(bs, p); out.push(bs);
-    }
-    for (let i = out.length - 1; i >= 0; i--) take(out[i]);
-    return out;
-  }
-  // guarantee legal, distinct, empty points (last resort fill)
-  function sanitize(list, need) {
-    const out = [];
-    for (const s of list || []) if (Number.isInteger(s) && s >= 0 && s < NN && !board[s] && !out.includes(s) && out.length < need) out.push(s);
-    for (let s = 0; s < NN && out.length < need; s++) if (!board[s] && !out.includes(s)) out.push(s);
-    return out;
-  }
-  function think(p, need, opt) {
-    const wm = winNow(p, need);
-    if (wm) return { moves: wm, why: 'win' };
-    collectThreats(-p);
-    const tc = coverCount();
-    if (need === 1) {
-      let n = 0; for (let s = 0; s < NN; s++) if (board[s]) n++;
-      if (!n) return { moves: [CENTER], why: '' };
-      if (tc) return { moves: coverSingles().slice(0, 1).concat(partial(p, 1)).slice(0, 1), why: 'defend' };
-      return { moves: topPoints(p, 1, -1), why: '' };
-    }
-    if (tc >= 3) return { moves: partial(p, 2), why: 'defend' };
-    K1 = opt.k1 || 10; K2 = opt.k2 || 8; KM = opt.km || 16; QV = opt.qv ?? 1; QV1 = opt.qv1 ?? 3; QK2 = opt.qk2 || 2; QKM = opt.qkm || 3; MAXPLY = 12;
-    let root;
-    if (tc === 0) {
-      const v = vcf(p, opt.vcf || 3);
-      if (v) return { moves: v, why: 'look' };
-      root = genPairs(p, null, K2 + 2, KM + 8, K1 + 2);
-    } else if (tc === 2) root = coverPairs();
-    else root = genPairs(p, coverSingles(), K2 + 2, KM + 8);
-    if (root.length <= 2) return { moves: root, why: tc ? 'defend' : '' };
-    let bestA = root[0], bestB = root[1], depthDone = 0, score = 0;
-    const order = []; for (let i = 0; i < root.length; i += 2) order.push([root[i], root[i + 1], 0]);
-    for (let d = 1; d <= (opt.depth || 3); d++) {
-      let alpha = -Infinity, ba = -1, bb = -1;
-      for (const mv of order) {
-        put(mv[0], p); put(mv[1], p);
-        const v = -negamax(-p, 2 * d - (tc === 0 ? 2 : tc === 1 ? 1 : 0), -Infinity, -alpha, 1);
-        take(mv[1]); take(mv[0]);
-        if (aborted) break;
-        mv[2] = v;
-        if (v > alpha) { alpha = v; ba = mv[0]; bb = mv[1]; }
-      }
-      if (ba >= 0) { bestA = ba; bestB = bb; score = alpha; }
-      if (aborted) break;
-      depthDone = d;
-      order.sort((x, y) => y[2] - x[2]);
-      if (alpha >= WINV - 100 || alpha <= -(WINV - 100)) break;
-    }
-    return { moves: [bestA, bestB], why: tc ? 'defend' : 'look', depth: depthDone, score };
-  }
-  function search(src, p, opt) {
-    if (opt.wv) WV = opt.wv; if (opt.of) OF = opt.of; if (opt.dw) DW = opt.dw;
-    load(src);
-    const t0 = Date.now(); deadline = t0 + (opt.time || 2500);
-    nodes = 0; aborted = false;
-    const need = opt.need || 2;
-    let r;
-    if (opt.greedy) r = { moves: greedy(p, need), why: '' };
-    else if (!TK) { allocTT(); r = think(p, need, opt); }
-    else r = think(p, need, opt);
-    return { moves: sanitize(r.moves, need), why: r.why, depth: r.depth || 0, score: r.score, nodes, ms: Date.now() - t0 };
-  }
-  // how the position stands for the outlook: p has `need` stones left this turn. The score is for p; win: 1 won, -1 lost
-  function look(src, p, need, opt) {
-    load(src); deadline = Date.now() + opt.time; nodes = 0; aborted = false; if (!TK) allocTT();
-    if (need === 2) { const r = think(p, 2, opt); if (r.why === 'win' || r.why === 'look' && r.score === undefined) return { move: r.moves[0], win: 1 }; if (r.score === undefined && r.why === 'defend') { collectThreats(-p); if (coverCount() >= 3) return { move: sanitize(r.moves, 2)[0], win: -1 }; } return { move: sanitize(r.moves, 2)[0], score: r.score || 0, win: Math.abs(r.score || 0) > WINV - 200 ? Math.sign(r.score) : 0 }; }
-    const w = winNow(p, 1); if (w) return { move: w[0], win: 1 }; K1 = 10; K2 = 8; KM = 16; QV = 1; QV1 = 3; QK2 = 2; QKM = 3; MAXPLY = 12;
-    collectThreats(-p); const tc = coverCount(); if (tc > 1) return { move: TL[0], win: -1 }; const list = (tc ? coverSingles() : topPoints(p, 14, -1)).map(s => [s, 0]); let best = list[0][0], score = 0;
-    for (let d = 1; d <= (opt.depth || 3); d++) { let a = -Infinity, m = -1; for (const c of list) { put(c[0], p); const v = -negamax(-p, 2 * d - 1, -Infinity, -a, 1); take(c[0]); if (aborted) break; c[1] = v; if (v > a) { a = v; m = c[0]; } } if (m >= 0) { best = m; score = a; } if (aborted || Math.abs(a) > WINV - 200) break; list.sort((x, y) => y[1] - x[1]); }
-    return { move: best, score, win: Math.abs(score) > WINV - 200 ? Math.sign(score) : 0 };
-  }
-  return { newBoard, empties, count, win, search, look };
+  return { newBoard, empties, count, win };
 }
 
 // ---------- app ----------
 const E = ENGINE();
-const LEVELS = {
-  easy:   { time: 300,  greedy: true },
-  normal: { time: 1000 },
-  hard:   { time: 3500 },
-};
+const LEVELS = { easy: { nodes: 3000, depth: 1, spread: 120, turns: 0 }, normal: { nodes: 20000, depth: 3, spread: 30, turns: 1 }, hard: { ms: 2000 } }, FIRST = { nodes: 60000, depth: 5, spread: 25, turns: 2 };
 const N = 19, NN = 361, S = 20, M = 20;
 // Online fair play: replay a full stone list from the empty board with the page's turn rules
 // (1 stone for black's first turn, then 2 per turn). Returns the colour of each stone, or null if a stone is illegal or follows the end.
@@ -527,7 +75,14 @@ function sidesOf(list) {
 // ---------- the page ----------
 // a position: b[cell] = 1 for seat 0 (blue, moves first), -1 for seat 1; left: stones the side to move still lays this turn.
 // A move is one stone, so a side moves twice in a row (G.steps); the first turn of the game is a single stone
-const B = StonesScene.board(19), ai = Stage.worker(ENGINE), eye = Stage.worker(ENGINE), sideOf = seat => seat ? -1 : 1;
+// in the workers: deep(position, o) answers {move, score, depth, nodes}; o: {ms} or {nodes, depth, spread, turns} (any stone at most `spread` behind the best, by chance; turns: how many turns of attack it follows)
+const BRAIN = `() => { let W = null; return {
+  useWasm(m) { try { W = new WebAssembly.Instance(m, { env: { now: () => performance.now() } }).exports; W.init(20); } catch { W = null; } return !!W; },
+  deep(s, o) {
+    if (!W) return null; const m = new Uint8Array(W.memory.buffer, W.board(), 364); s.b.forEach((v, i) => { m[i] = v ? v > 0 ? 1 : 2 : 0; }); m[361] = s.turn; m[362] = s.left;
+    const score = o.spread ? W.loose(o.nodes, o.depth, o.spread, o.turns, Math.floor(Math.random()*4e9)) : W.search(o.ms || 0, o.nodes || 0, o.depth || 50); return { move: W.result_move(), score, depth: W.result_depth(), nodes: W.result_nodes() };
+  } }; }`;
+const wasm = AIKit.wasm('six-ai', 'SIX_AI_WASM'), B = StonesScene.board(19), ai = Stage.worker(BRAIN, wasm), eye = Stage.worker(BRAIN, wasm), sideOf = seat => seat ? -1 : 1;
 const may = (s, k) => s.over === null && Number.isInteger(k) && k >= 0 && k < NN && !s.b[k];
 function next(s, k) {
   if (!may(s, k)) return null; const b = Int8Array.from(s.b), p = sideOf(s.turn), done = s.left === 1; b[k] = p;
@@ -545,15 +100,20 @@ const ready = s => s.ready ||= s.over !== null ? [] : (() => {
   }
   all.sort((a, b) => b.new - a.new || b.own - a.own || a.gap - b.gap); const out = []; for (const w of all) if (!out.some(q => q.p === w.p && q.way === w.way && q.at.some(k => w.at.includes(k)))) out.push(w); return out.map(w => ({ c: w.p > 0 ? 0 : 1, at: w.at, end: w.end }));
 })();
-// the AI answers with both stones of its turn: the second waits here until it is asked for
-let pair = null; const SCALE = 350, look = [null, { time: 160, depth: 2 }, { time: 520, depth: 3 }];
+const bare = s => ({ b: Array.from(s.b), turn: s.turn, left: s.left });
+// without WebAssembly: the point with the most in the rows of six through it, mine or the other side's
+function plain(s) {
+  let best = -1, at = null; const p = sideOf(s.turn), V = [1, 6, 30, 120, 3000, 9000]; for (let k = 0; k < NN; k++) { if (s.b[k]) continue; let v = Math.random() - Math.hypot((k/N | 0) - 9, k % N - 9)/9;
+    for (const [y, x] of [[0, 1], [1, 0], [1, 1], [1, -1]]) for (let o = -5; o <= 0; o++) { let a = 0, z = 0, ok = true; for (let i = o; i < o + 6; i++) { const r = (k/N | 0) + i*y, c = k % N + i*x; if (r < 0 || c < 0 || r >= N || c >= N) { ok = false; break; } const q = s.b[r*N + c]; if (q === p) a++; else if (q) z++; } if (ok && !z) v += V[a]*1.2; else if (ok && !a) v += V[z]; }
+    if (v > best) { best = v; at = k; } } return at;
+}
 
 Stage.mount({
   id: 'connect6', title: '육목', hues: ['보라', '회색'], colors: [1, -1], store: 'c6-', turns: false, place: true, steps: true, calm: 700, settle: 1900, pace: 520, knock: 'put', reason: 'six',
   foes: {
     easy: { power: 1, sign: '<circle cx="12" cy="12" r="6.500"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '지금 모양만 보고 둬요. 네 개를 이어 두면 이겨요' },
     normal: { power: 3, sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '위협을 막고, 이길 기회를 놓치지 않아요', bad: '짧게 생각해요. 여러 곳에 미리 놓아 두면 흔들려요' },
-    hard: { power: 4, sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '막을 수밖에 없는 수를 이어 이기는 길을 찾아요', bad: '아직 조용한 초반. 넓게 벌려 두면 해볼 만해요' },
+    hard: { power: 5, sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '막을 수밖에 없는 수를 이어 이기는 길을 찾아요', bad: '네 개가 모이기 전에 미리 끊어야 버틸 수 있어요' },
   },
   start, next, any: s => { const can = []; for (let k = 0; k < NN; k++) if (!s.b[k]) can.push(k); return can[Math.floor(Math.random()*can.length)]; }, key: s => s.turn + '' + s.left + s.b.join(''), text: k => B.name(k),
   // the pips: the stones left in this turn
@@ -561,14 +121,11 @@ Stage.mount({
   why: s => s.over === 2 ? '빈칸이 없어요' : '',
   from: r => r.mode === 'local' && (() => { let s = start(0); for (const k of r.moves || []) { const q = next(s, k); if (!q) break; s = q; } return s.over !== null && s.over !== 2 && s.over !== (r.result === 'p1' ? 0 : 1); })() ? 1 : 0,
 
-  ask(s, level) {
-    const o = { ...LEVELS[level], need: s.left }, b = Array.from(s.b), p = sideOf(s.turn), key = this.key(s); if (pair && pair.key === key && may(s, pair.k)) { const k = pair.k; pair = null; return Promise.resolve(k); }
-    return ai.ask(o.time + 4000, 'search', b, p, o).then(r => { const m = (r || E.search(b, p, { ...o, time: 400 })).moves; if (m.length > 1) { const q = next(s, m[0]); pair = q && q.over === null ? { key: this.key(q), k: m[1] } : null; } return m[0]; });
-  },
-  stop: () => ai.stop(),
+  async ask(s, level) { await wasm; const o = level !== 'hard' ? LEVELS[level] : E.count(s.b, 1) < 3 ? FIRST : { ms: s.left === 2 ? LEVELS.hard.ms : 1300 }, r = await ai.ask((o.ms || 3000) + 5000, 'deep', bare(s), o); return r && may(s, r.move) ? r.move : plain(s); },      // the strong level does not begin every game alike
+  stop() { ai.stop(); }, ponder(s, level) { if (level === 'hard' && ai.wasm) ai.ponder(40000, 40, 'deep', bare(s), { ms: 250 }); },
   async judge(s, k) {
-    if (s.over !== null) return { x: s.over === 2 ? 0 : s.over ? -6 : 6, sure: true }; if (!s.b.some(v => v)) return { x: .1, best: 180 };
-    const p = sideOf(s.turn), r = await eye.ask(5000, 'look', Array.from(s.b), p, s.left, look[k]); return r && r.move >= 0 ? { x: p*(r.win ? r.win*5 : Math.max(-3.2, Math.min(3.2, r.score/SCALE))), best: r.move } : null;
+    if (s.over !== null) return { x: s.over === 2 ? 0 : s.over ? -6 : 6, sure: true }; if (!await wasm) return null; const r = await eye.ask(5000, 'deep', bare(s), { ms: k > 1 ? 320 : 70 }); if (!r || r.move < 0) return null;
+    const sure = Math.abs(r.score) > 29000; return { x: sideOf(s.turn)*(sure ? Math.sign(r.score)*6 : r.score/200), best: r.move, sure };
   },
   scene(s, prev, k, ui) {
     const c = [ui.color(0), ui.color(1)], hot = ui.better ?? ui.hot ?? -1;
