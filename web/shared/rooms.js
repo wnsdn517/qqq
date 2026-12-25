@@ -1,6 +1,6 @@
 // A place of its own for the games on the shared table (stage-scene.js, art.sky): the board stands over a deep room that drifts by itself, far below.
 // The floor stays near the table, where taken pieces lie, and thins out into the drop. A landing sends a soft light through the depth in its colour, and when a game is nearly
-// decided the depth beats slowly in the colour of the side in danger. The table and the camera never move for it. Shobu, Santorini and YINSH bring their own place.
+// decided the depth beats slowly in the colour of the side in danger. The table and the camera never move for it. Shobu, Santorini, YINSH, mancala and abalone bring their own place.
 // Loaded after stage-scene.js; the game is known by its address.
 (() => {
   'use strict';
@@ -9,7 +9,6 @@
   const PLACE = {
     reversi: { kind: 1, night: [[.001, .006, .010], [.030, .150, .170]], day: [[.30, .50, .54], [.80, .95, .95]], wind: 1 },
     amazons: { kind: 5, night: [[.001, .003, .009], [.030, .170, .130]], day: [[.46, .56, .66], [.92, .98, .97]], wind: .8 },
-    abalone: { kind: 1, night: [[.001, .003, .012], [.030, .085, .210]], day: [[.32, .44, .62], [.84, .92, 1.]], wind: .7 },
     ataxx: { kind: 3, night: [[.004, .003, .011], [.080, .060, .190]], day: [[.50, .47, .62], [.95, .93, 1.]], wind: .9, spark: [.55, .60, 1.] },
     boxes: { kind: 4, night: [[.002, .003, .008], [.040, .055, .110]], day: [[.50, .55, .62], [.95, .96, .98]], wind: .5, spark: [1., .74, .40] },
     breakthrough: { kind: 6, night: [[.002, .003, .007], [.070, .090, .150]], day: [[.42, .48, .57], [.93, .95, .98]], wind: 1.5 },
@@ -71,5 +70,5 @@ vec3 air(vec3 ro, vec3 rd, float T){
   const { mount, use, sync, lead, ring } = S;
   S.mount = o => { give(o.art); return mount.call(S, o); }; S.use = a => use.call(S, give(a));
   S.sync = g => { if (g) { near = g.near ?? 0; over = (g.win ?? null) !== null; } return sync.call(S, g); }; S.lead = x => { share = x ?? .5; return lead.call(S, x); };
-  S.ring = w => { if (S.at === 'play' || S.at === 'end') { light = Math.min(1.5, Math.max(light, (w.amp ?? .8)*1.15)); whose = w.c ? 1 : 0; } return ring.call(S, w); };
+  S.ring = w => { if (S.at === 'play' || S.at === 'end') { light = Math.min(1.5, Math.max(light, (w.amp ?? .8)*.5)); whose = w.c ? 1 : 0; } return ring.call(S, w); };
 })();

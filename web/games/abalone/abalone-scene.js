@@ -1,12 +1,13 @@
 // What stands on the abalone board (see stage-scene.js): twenty-eight marbles in the hollows of a six-sided table, blue glass
 // against pale stone. A push is drawn back, let go, and runs through the row; a marble with nothing behind it hangs on the rim
-// for a moment and falls.
+// for a moment, tips and drops into the sea the board stands in, and comes up beside it as a float. The hollows are lined with mother-of-pearl.
+// The board is seen at a slant that never changes during play.
 //   state: {b: [61] -1 empty | 0 | 1, last: {L: cells moved, run: cells pushed, d, off: bool, c}, sel: [cells], push: {L, run, d} (about to be moved),
 //           marks: [{x, y, hot}], hits: [cells], turn: 0 | 1, win, flip}
 //   cells as the page numbers them: rows r = -4..4, q from left to right; the first player's side is at the bottom
 (() => {
   'use strict';
-  const PITCH = 55, ROW = PITCH*Math.sqrt(3)/2, R = 23, REST = 16, FLOOR = -7;
+  const PITCH = 55, ROW = PITCH*Math.sqrt(3)/2, R = 23, REST = 16, FLOOR = -24, SEA = -34;
   const CELLS = []; for (let r = -4; r <= 4; r++) for (let q = Math.max(-4, -4 - r); q <= Math.min(4, 4 - r); q++) CELLS.push([q, r]);
   const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]], IDX = new Map(CELLS.map(([q, r], i) => [q + ',' + r, i]));
   const NB = CELLS.map(([q, r]) => DIRS.map(([a, b]) => IDX.get((q + a) + ',' + (r + b)) ?? -1));
@@ -55,6 +56,8 @@ void pieces(vec3 ro, vec3 rd, inout Hit h){
   if (k >= 0) { vec4 m = D(k, 1); h.m = 40; h.a = m; h.b = vec4(D(k, 2).xyz, float(k)); h.n = normalize(ro + rd*h.t - m.xyz); }
 }
 float sq(float x){ return x*x; }
+// mother-of-pearl: its colour goes with where one looks from
+vec3 nacre(vec2 p, vec3 rd, vec3 N){ float w = noise(p*.045)*2.2 + noise(p*.13 + 5.)*.9, a = w*2.6 + dot(rd.xy, vec2(3.2, 4.1)) + dot(N.xy, vec2(2.4, -1.8)); return mix(vec3(.80, .82, .80), .60 + .34*cos(vec3(.2, 2.0, 3.7) + a), .46)*(.86 + .22*noise(p*vec2(.05, .30) + w)); }
 vec3 turn(vec3 v, vec4 q){ return v + 2.*cross(q.xyz, cross(q.xyz, v) + q.w*v); }
 vec3 shade(vec3 ro, vec3 rd, Hit h){
   vec3 P = ro + rd*h.t, N = h.n;
@@ -73,6 +76,7 @@ vec3 shade(vec3 ro, vec3 rd, Hit h){
       col += pow(1. - f, 3.)*mix(.05, .06, uDark);
     }
     col += pow(sp, 90.)*(blue ? .85 : .22) + pow(sp, 14.)*(blue ? .05 : .05);
+    gA = min(.998, smoothstep(${SEA - 26}., ${SEA}., P.z));                  // what is under water fades
     return col*(blue ? 1. : mix(.55, 1., clamp(h.b.y, 0., 1.)));
   }
   vec2 l, g; ivec2 id = cellOf(P.xy, l); vec4 L = lm(P.xy), hi = real(id) ? D((id.y + 4)*9 + id.x + 4, 0) : vec4(0.); float s = real(id) ? tileSd(l, g) : 8.; vec3 lit = shine(P.xy), col, hc = uPal[hi.z > .5 ? 1 : 0];
@@ -80,8 +84,11 @@ vec3 shade(vec3 ro, vec3 rd, Hit h){
   if (h.m == 31 || h.m == 32 || h.m == 34) {
     vec3 base = (h.m == 32 ? cGroove*1.25 : cTile*(1. + (hash(vec2(id) + 7.) - .5)*.10))*(.9 + .2*n);
     if (h.m == 31) N = normalize(vec3(g*smoothstep(-4., 0., s)*.75 - normalize(l + 1e-4)*smoothstep(CUP + 3., CUP, length(l))*.5, 1.));
+    float inlay = h.m == 32 ? smoothstep(1.1, .3, abs(slabSd(P.xy) + 9.) - 1.6) : 0.; if (h.m == 34) base = nacre(P.xy, rd, N)*mix(.80, .30, uDark); else if (inlay > 0.) base = mix(base, nacre(P.xy, rd, N)*mix(.85, .55, uDark), inlay);
+    if (h.m == 32) { float e = slabSd(P.xy); vec2 q = vec2(.5, 0); if (e > -5.) N = normalize(vec3(vec2(slabSd(P.xy + q.xy) - slabSd(P.xy - q.xy), slabSd(P.xy + q.yx) - slabSd(P.xy - q.yx))*smoothstep(-5., 0., e)*1.1, 1.)); }
     float cup = h.m == 34 ? .62 + .38*smoothstep(0., -2., -P.z - DEEP + 2.) : 1.;
     col = base*(amb()*L.w*cup + cLamp*max(dot(N, uKey), 0.)*L.z*mix(L.w, 1., .3) + lit*mix(1.6, 4.6, uDark)*(.6 + .4*L.w));
+    if (h.m == 34 || inlay > 0.) { vec3 Rf = reflect(rd, N); col += cLamp*nacre(P.xy, rd, N)*pow(max(dot(Rf, uKey), 0.), 10.)*L.z*.45*(h.m == 34 ? 1. : inlay); }
     if (hi.x > .002 && h.m != 32) col = mark(col, hc, hi.x*(.42 + hi.y*smoothstep(-5.4, -2.6, s)*mix(3., 1.6, uDark)));
     if (h.m != 32) for (int i = 0; i < 6; i++) { vec4 m = D(i, 4); if (m.z > .01) col = mark(col, uPal[m.w > .5 ? 1 : 0], m.z*smoothstep(7.4, 5.6, length(P.xy - m.xy))*mix(.66, .95, uDark)); }
   } else if (h.m == 33) col = cTile*.42*(amb() + lit*1.6);
@@ -89,13 +96,30 @@ vec3 shade(vec3 ro, vec3 rd, Hit h){
   float edge = h.m == 31 ? smoothstep(-3.4, -.4, s) : h.m == 34 ? smoothstep(CUP - 3., CUP, length(l))*.6 : h.m == 32 ? .04 : h.m == 33 ? .9 : .24;
   return col + waves(P.xy, h.m == 34 ? normalize(l + 1e-4) : g, edge, h.m == 31);
 }
-vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
+vec3 air(vec3 ro, vec3 rd, float T){ if (uCut < .5 && gA > .999 && (ro + rd*T).z < .6 - SLAB) gA = 0.; return vec3(0.); }
 `;
+  // the sea: a slow swell with the lamp in it, light that wanders over what lies below, and the rings a fallen marble leaves. uPool: how fresh they are, whose + 2 * where
+  const sea = `
+float swell(vec2 p){ float t = uT; return noise(p*.0075 + vec2(t*.10, -t*.06))*1.1 + noise(p*.017 - vec2(t*.13, t*.09) + 7.)*.55 + noise(p*.032 + vec2(-t*.17, t*.21))*.10; }
+vec3 sky(vec3 ro, vec3 rd){
+  float dz = min(rd.z, -.05); vec2 p = (ro + rd*((${SEA}. - ro.z)/dz)).xy; float e = 9., h = swell(p); vec2 g = vec2(swell(p + vec2(e, 0)) - h, swell(p + vec2(0, e)) - h)/e*7.;
+  float shore = max(length(p*vec2(.97, 1.)) - 225., 0.), ring = 0.; vec3 pal = uPal[mod(uPool.y, 2.) > .5 ? 1 : 0];
+  if (uPool.x > .002) { float a = floor(uPool.y*.5)/64.*6.2831853, age = 1. - uPool.x; vec2 v = p - vec2(cos(a), sin(a))*272.; float d = length(v), r = 20. + 520.*age, w = exp(-sq2((d - r)/(26. + 60.*age)))*uPool.x; ring = w; g += v/max(d, 1.)*sin((d - r)*.11)*w*.9; }
+  g += normalize(p + .01)*sin(shore*.10 - uT*1.1)*exp(-shore/60.)*.10;
+  vec3 N = normalize(vec3(-g, 1.)), R = reflect(rd, N), key = normalize(vec3(-.35, -.62, .70)); float f = pow(1. - max(dot(N, -rd), 0.), 3.), far = exp(-dot(p, p)/900000.);
+  vec2 q = p + rd.xy/dz*-190. + g*60.; float c1 = noise(q*.011 + uT*.09), c2 = noise(q*.015 - uT*.07 + 4.), net = pow(max(1. - abs(c1 - c2)*1.7, 0.), 6.);
+  vec3 deep = mix(vec3(.16, .46, .50), vec3(.0015, .011, .017), uDark), lit = mix(vec3(.52, .84, .82), vec3(.008, .052, .062), uDark);
+  vec3 col = mix(deep, lit, .30 + .32*net + .25*(h - .9))*mix(1., .35 + .85*far, uDark); col += mix(vec3(.50, .56, .58), vec3(.012, .022, .030), uDark)*f*1.4;
+  col += mix(vec3(.55), vec3(.045, .075, .085), uDark)*pow(max(dot(R, key), 0.), 9.)*(.35 + .65*far)*(1. - .4*uHush); col *= 1. - mix(.22, .45, uDark)*exp(-shore/26.);
+  return col + pal*ring*mix(.10, .16, uDark);
+}`.replace('float swell', 'float sq2(float x){ return x*x; }\nfloat swell');
+
 
   const SLOT = [[236, 236], [-236, 236], [188, 237], [-188, 237], [236, 188], [-236, 188]];
   const all = Array.from({ length: 28 }, (_, i) => ({ c: i < 14 ? 0 : 1, cell: -1, slot: -1, x: 0, y: 0, z: REST, s: 0, q: [0, 0, 0, 1], glow: .5, up: 0, lx: 0, ly: 0, go: null }));
   const tile = Array.from({ length: 81 }, () => ({ a: 0, rim: 0, c: 0, want: 0, wrim: 0 }));
-  let marks = [], st = null, marksAt = 0;
+  let marks = [], st = null, marksAt = 0, splash = null;
+  const mood = () => { const u = splash ? (performance.now() - splash.t)/2600 : 1; return u >= 1 ? [0, 0] : [1 - u, splash.c + 2*splash.a]; };
   const ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3)/2, slotAt = (c, i, flip) => { const k = (c === 1 ? 1 : -1)*(flip ? -1 : 1); return SLOT[i].map(v => v*k); };
 
   function roll(m, x, y) {      // it turns as far as it has come
@@ -146,7 +170,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     let busy = false; const k1 = S.still ? 1 : 1 - Math.exp(-dt/80), go = (v, to, k = k1) => { const d = to - v; if (Math.abs(d) < .004) return to; busy = true; return v + d*k; };
     for (const m of all) {
       if (m.come !== undefined && m.come !== null) {        // set down in its place
-        busy = true; const u = (t - m.come)/260; if (u >= 0) { m.s = Math.min(1, u*2.2); const out = m.slot >= 0, [x, y] = out ? slotAt(m.c, m.slot, st?.flip) : [m.x, m.y]; if (out) { m.x = x; m.y = y; } const v = Math.min(1, u); m.z = (out ? FLOOR : REST) + (1 - v*v)*(out ? 70 : 40); if (v >= 1) { m.come = null; if (out) S.onland?.('tray', m.slot); } }
+        busy = true; const u = (t - m.come)/260; if (u >= 0) { m.s = Math.min(1, u*2.2); const out = m.slot >= 0, [x, y] = out ? slotAt(m.c, m.slot, st?.flip) : [m.x, m.y]; if (out) { m.x = x; m.y = y; } const v = Math.min(1, u); m.z = out ? FLOOR - (1 - v)*(1 - v)*46 : REST + (1 - v*v)*40; if (v >= 1) { m.come = null; if (out) S.onland?.('tray', m.slot); } }
         if (S.still) { m.s = 1; m.come = null; }
       } else if (m.go) {
         const g = m.go, age = t - g.t0; busy = true;
@@ -158,9 +182,13 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
           if (u >= 1) { m.go = null; if (g.off) { m.drop = { t0: t, x: m.x, y: m.y, ux: g.ux, uy: g.uy }; } else { if (g.hit === undefined && !g.quiet) S.onland?.('roll', 0); } }
         }
       } else if (m.drop) {                                   // on the rim: it rocks, tips over and is gone
-        const g = m.drop, age = t - g.t0, hang = 130; busy = true;
-        if (age < hang) { const u = age/hang; roll(m, g.x + g.ux*(5*Math.sin(Math.PI*u) + 2*u), g.y + g.uy*(5*Math.sin(Math.PI*u) + 2*u)); }
-        else { const u = (age - hang)/330; if (!g.said) { g.said = true; S.onland?.('fall', 0); const e = [g.x, g.y]; S.ring({ x: e[0], y: e[1], c: 1 - m.c, size: 300, amp: .9, dur: 1100 }); } roll(m, g.x + g.ux*(2 + 74*u), g.y + g.uy*(2 + 74*u)); m.z = REST + 7 + 10*u - 62*u*u; m.s = Math.max(0, 1 - Math.max(0, u - .45)*1.9); if (u >= 1) { m.drop = null; m.s = 0; m.come = t + 60; } }
+        const g = m.drop, age = t - g.t0, hang = 300; busy = true;
+        if (age < hang) { const u = age/hang, k = 6*Math.sin(Math.PI*u*2)*(1 - u) + 5*u*u; roll(m, g.x + g.ux*k, g.y + g.uy*k); m.z = REST + 7 - 3*u*u; }
+        else {      // over: down past the edge, into the water
+          const v = (age - hang)/1000, k = 5 + 95*v; roll(m, g.x + g.ux*k, g.y + g.uy*k); m.z = REST + 4 - 620*v*v; if (!g.said) { g.said = true; S.onland?.('fall', 0); }
+          if (!g.wet && m.z < SEA + 8) { g.wet = true; splash = { t: performance.now(), a: Math.round(((Math.atan2(m.y, m.x)/(2*Math.PI)) % 1 + 1)*64) % 64, c: m.c }; S.ring({ x: g.x, y: g.y, c: 1 - m.c, size: 300, amp: .7, dur: 1200 }); }
+          if (m.z < SEA - 60) { m.drop = null; m.s = 0; m.come = t + 380; }
+        }
       } else if (m.slot >= 0) { const [x, y] = slotAt(m.c, m.slot, st?.flip); m.x = x; m.y = y; m.z = FLOOR; }
       else if (m.cell >= 0) {
         m.lx = go(m.lx, m.wx || 0); m.ly = go(m.ly, m.wy || 0); m.up = go(m.up, m.wup || 0); const [x, y] = at(m.cell); m.s = go(m.s, 1);
@@ -190,5 +218,6 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     for (let k = 0; k < 81; k++) if (differ(k, 0)) { const [x, y] = spot(k % 9 - 4, Math.floor(k/9) - 4); add(x, y, 33); }
     for (let i = 0; i < 6; i++) if (differ(i, 4)) for (const d of [a, b]) { const k = (324 + i)*4; if (d[k + 2] > .01) add(d[k], d[k + 1], 78, 2*R); }
   }
-  window.AbaloneScene = { glsl: { both, view, grid: false }, n: 81, rows: 5, apply, step, fill, boxes, reach, pace: 1350, lobby: { roll: -.35, zoom: 1.02 }, at, way, NB, CELLS, PITCH };
+  window.AbaloneScene = { glsl: { both, view, grid: false }, n: 81, rows: 5, apply, step, fill, boxes, reach, pace: 1350, sky: { frag: sea, mood }, lobby: { roll: -.35, zoom: 1.02 },
+    play: { tilt: .50, zoom: .96, small: .955, H: 1300, y: .485 }, end: { tilt: .84, roll: .2 }, pick(o, d) { const t = (6 - o[2])/d[2]; return { x: o[0] + d[0]*t, y: o[1] + d[1]*t }; }, at, way, NB, CELLS, PITCH };
 })();
