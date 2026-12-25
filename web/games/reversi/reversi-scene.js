@@ -44,17 +44,16 @@ bool puck(vec3 ro, vec3 rd, vec2 at, vec4 a, out float t, out vec3 n, out vec3 q
 void pieces(vec3 ro, vec3 rd, inout Hit h){
   if (rd.z > -.001) return;
   vec2 A = (ro + rd*((uTop - ro.z)/rd.z)).xy/PITCH + 4., B = (ro + rd*(-ro.z/rd.z)).xy/PITCH + 4., dir = B - A, c = floor(A), st = sign(dir), inv = 1./max(abs(dir), 1e-5), tm = mix(A - c, c + 1. - A, step(0., dir))*inv;
-  bool free = D(1, 4).x > .5; vec2 mid = (A + B)*.5;      // scattered by a hard rub, a puck reaches over into the next squares
+  if (D(1, 4).x > .5) {      // scattered: a puck reaches over the edge of its square, so all those along the ray are looked at
+    ivec2 lo = ivec2(clamp(floor(min(A, B) - .12), 0., 7.)), hi = ivec2(clamp(floor(max(A, B) + .12), 0., 7.));
+    for (int y = lo.y; y <= hi.y; y++) for (int x = lo.x; x <= hi.x; x++) {
+      int k = y*8 + x; vec4 a = D(k, 0); if (a.w < .01) continue; float t; vec3 n, q;
+      if (puck(ro, rd, (vec2(x, y) - 3.5)*PITCH + D(k, 3).xy, a, t, n, q) && t < h.t) { h.t = t; h.n = n; h.m = 20; h.a = vec4(q, a.y); h.b = D(k, 1); }
+    }
+    return;
+  }
   for (int i = 0; i < 14; i++) {
-    if (free) {
-      vec2 f = mid - c - .5, s = sign(f), far = step(.36, abs(f)); bool any = false;
-      for (int j = 0; j < 4; j++) {
-        vec2 o = vec2(j & 1, j >> 1); if (o.x > far.x || o.y > far.y) continue; vec2 e = c + o*s; if (min(e.x, e.y) < 0. || max(e.x, e.y) > 7.) continue;
-        int k = int(e.y*8. + e.x); vec4 a = D(k, 0); if (a.w < .01) continue; float t; vec3 n, q;
-        if (puck(ro, rd, (e - 3.5)*PITCH + D(k, 3).xy, a, t, n, q) && t < h.t) { h.t = t; h.n = n; h.m = 20; h.a = vec4(q, a.y); h.b = D(k, 1); any = true; }
-      }
-      if (any) return;
-    } else if (min(c.x, c.y) >= 0. && max(c.x, c.y) <= 7.) {
+    if (min(c.x, c.y) >= 0. && max(c.x, c.y) <= 7.) {
       int k = int(c.y*8. + c.x); vec4 a = D(k, 0);
       if (a.w > .01) { float t; vec3 n, q; if (puck(ro, rd, (c - 3.5)*PITCH + D(k, 3).xy, a, t, n, q) && t < h.t) { h.t = t; h.n = n; h.m = 20; h.a = vec4(q, a.y); h.b = D(k, 1); return; } }
     }
