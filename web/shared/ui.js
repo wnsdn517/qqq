@@ -278,7 +278,7 @@
         y.imageSmoothingQuality = 'high'; y.drawImage(c, a, b, e - a + 1, f - b + 1, 0, 0, o.width, o.height); img = o.toDataURL('image/webp', .88);
       });
       localStorage.setItem('qqq-float', JSON.stringify({ id, img }));
-      const p = last.pic; if (p) { const c = document.createElement('canvas'), z = Math.min(1, 820/p.c.width); c.width = Math.round(p.c.width*z); c.height = Math.round(p.c.height*z); c.getContext('2d').drawImage(p.c, 0, 0, c.width, c.height); localStorage.setItem('qqq-held', JSON.stringify({ id, at: p.at, w: innerWidth, h: innerHeight, th: day(), img: c.toDataURL('image/webp', .86) })); } else localStorage.removeItem('qqq-held');
+      const p = last.pic; if (p) { const c = document.createElement('canvas'), z = Math.min(1, 820/p.c.width); c.width = Math.round(p.c.width*z); c.height = Math.round(p.c.height*z); c.getContext('2d').drawImage(p.c, 0, 0, c.width, c.height); localStorage.setItem('qqq-held', JSON.stringify({ id, at: p.at, box: p.box.map(Math.round), w: innerWidth, h: innerHeight, th: day(), img: c.toDataURL('image/webp', .86) })); } else localStorage.removeItem('qqq-held');
     } catch { }
   }
   // the board as it stands on the screen: its picture, and where it lies, in parts of the board's own box

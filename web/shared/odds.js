@@ -7,8 +7,8 @@
 // Drawn on the graphics card. Every pixel knows how far it is from the border (a field, into which each drop is melted), so a drop hangs on by a neck
 // and lets go as a liquid does. Without WebGL the tube shows its two colours side by side.
 window.Odds = ({ box, cv, left, right, still }) => {
-  const WHITE = [1, 1, 1], DARK = [.024, .039, .078], REST = 240000, NECK = 7, MOST = 16;
-  let w = 0, h = 0, d = 1, W = 0, H = 0, gl = null, prog = null, U = null; const spots = new Float32Array(MOST*4);
+  const WHITE = [1, 1, 1], DARK = [.024, .039, .078], REST = 240000, WARM = 1500, NECK = 7, MOST = 16;
+  let asked = 0, w = 0, h = 0, d = 1, W = 0, H = 0, gl = null, prog = null, U = null; const spots = new Float32Array(MOST*4);
   let x = .5, v = 0, lag = .5, amp = 0, ph = 0, to = .5, raf = 0, last = 0, col = null, sig = '', since = 0, odd = false, drops = [], px = null, py = 0, way = 0, hot = 0, heat = 0, tipped = false;
   const swell = () => h*(.10 + .08*heat + amp*.55);
   const mix = (a, b, k) => a.map((q, i) => q + (b[i] - q)*k);
@@ -32,9 +32,9 @@ void main(){
     U = null; try { gl = cv.getContext('webgl', { antialias: false, depth: false, powerPreference: 'low-power' }); } catch { gl = null; } if (!gl) return;
     prog = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }'], [gl.FRAGMENT_SHADER, FS]]) { const q = gl.createShader(t); gl.shaderSource(q, s); gl.compileShader(q); gl.attachShader(prog, q); }
     gl.bindAttribLocation(prog, 0, 'a'); gl.linkProgram(prog); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    setTimeout(ready, 3000);      // asking the driver for the names waits for its compiler, so not while the page is loading
+    asked = performance.now(); setTimeout(() => { if (ready()) { box.style.background = ''; paint(); go(); } }, WARM);      // asking the driver for the names waits for its compiler: it gets the time, and the tube shows its two plain colours until then
   }
-  function ready() { if (!gl || U) return !!gl; if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { gl = null; return false; } gl.useProgram(prog); U = {}; for (const k of ['uS', 'uD', 'uX', 'uPh', 'uAmp', 'uV', 'uL', 'uA', 'uB', 'uQ']) U[k] = gl.getUniformLocation(prog, k); return true; }
+  function ready() { if (!gl || U) return !!gl; if (performance.now() - asked < WARM - 20) return false; if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { gl = null; return false; } gl.useProgram(prog); U = {}; for (const k of ['uS', 'uD', 'uX', 'uPh', 'uAmp', 'uV', 'uL', 'uA', 'uB', 'uQ']) U[k] = gl.getUniformLocation(prog, k); return true; }
   function size() { w = box.clientWidth; h = box.clientHeight; d = Math.min(3, devicePixelRatio || 1); const a = Math.round(w*d), b = Math.round(h*d); if (!a || !b) { W = 0; return; } if (a === W && b === H) return; W = cv.width = a; H = cv.height = b; }
   function paint() {
     if (!W || !col) return; if (!ready()) { box.style.background = `linear-gradient(90deg, ${col.css[0]} ${(to*100).toFixed(1)}%, ${col.css[1]} 0)`; return; }
@@ -77,7 +77,8 @@ void main(){
     if (still.matches || !W || !col) return; const [X, Y] = where(e), c = X < edge(Y) ? 1 : 0; for (let i = 0; i < 6; i++) { const a = i*1.05 + Math.random()*.7, f = 60 + Math.random()*130; drop(X, Y, c, h*(.07 + Math.random()*.15), Math.cos(a)*f*1.6, Math.sin(a)*f*.7); } amp = Math.min(.45, amp + .12); go();
   });
   cv.addEventListener('webglcontextlost', e => { e.preventDefault(); gl = null; paint(); }); cv.addEventListener('webglcontextrestored', () => { box.style.background = ''; open(); paint(); go(); });
-  open(); new ResizeObserver(() => { size(); paint(); go(); }).observe(box); document.addEventListener('visibilitychange', () => { if (!document.hidden) go(); });
+  // nobody sees the tube in the lobby, and opening a second drawing context holds up the page: once the table is lit
+  if (window.Fx?.calm) Fx.calm(open); else setTimeout(open, 4000); new ResizeObserver(() => { size(); paint(); go(); }).observe(box); document.addEventListener('visibilitychange', () => { if (!document.hidden) go(); });
   return {
     to(p, jump, key, calm) {
       if (key !== sig || !col) { sig = key; col = read(); }

@@ -668,7 +668,7 @@
     });
     window.__olPopP.then(P => { if (P) P.mount(); });
   }
-  const boot = () => { shell(); firstPicker(); homeLang(); setTimeout(popAll, 300); requestAnimationFrame(() => { document.body.classList.add('ready'); requestAnimationFrame(() => setTimeout(Sound.open, 0)); }); };
+  const boot = () => { shell(); firstPicker(); homeLang(); setTimeout(popAll, 300); requestAnimationFrame(() => { document.body.classList.add('ready'); window.Boot?.done?.(); requestAnimationFrame(() => setTimeout(Sound.open, 0)); }); };
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', boot, { once: true });
   else boot();
 

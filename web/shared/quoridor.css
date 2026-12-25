@@ -653,3 +653,16 @@ body.setup-out :is(.rail, .rail > *, #lobbyFree) { pointer-events: none !importa
   .rb-games { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 14px; }
 }
 @media (prefers-reduced-motion: reduce) { .rb-form i { animation: none; } .rb-way { stroke-dashoffset: 0; } .rb-pawn, .rb-light { opacity: 1; } .in :is(.rb-way, .rb-pawn, .rb-light), .rb-board { transition: none; } }
+/* the skeleton (boot.js): the board as it will lie on the table, 524 units a side seen from 1150 as in StageScene's lobby, and the card. It is there before the page is */
+#skel { --sk: min((100vw - 440px)*.873, 81.9vh); --sk-x: calc((100vw - 440px)/2); --sk-y: 53vh; display: contents; } #skel > * { pointer-events: none; } #skel > .held { position: fixed; z-index: 5; } #skel i { display: block; }
+#skel :is(.sk-board, .sk-card i) { background: linear-gradient(120deg, transparent 20%, light-dark(rgb(255 255 255 / .5), rgb(255 255 255 / .06)) 50%, transparent 80%) var(--surface-2); } #skel .sk-card > * { animation: skWait .9s ease-in-out infinite alternate; }      /* opacity alone: it goes on while the page's scripts keep the main thread busy, and takes nothing from them */
+#skel .sk-board { position: fixed; z-index: 0; left: var(--sk-x); top: var(--sk-y); width: var(--sk); aspect-ratio: 1; border-radius: 4%; view-transition-name: var(--vt-icon, none); view-transition-class: board; transform: translate(-50%, -50%) perspective(calc(var(--sk)*2.195)) rotateX(53deg) rotateZ(29deg); transition: opacity .5s ease; opacity: .8; }
+#skel .sk-card { position: fixed; z-index: 5; right: 20px; top: 76px; width: var(--card-w); box-sizing: border-box; padding: 26px 26px 22px; border-radius: 26px; background: var(--glass); display: flex; flex-direction: column; gap: 22px; transition: opacity .2s ease; }
+.sk-tabs { height: 50px; border-radius: 15px; } .sk-foes { height: 104px; margin-top: 6px; fill: var(--surface-2); }      /* a drawing, for a browser does not hurry to show a page of mere backgrounds */ .sk-info { height: 92px; border-radius: 18px; } .sk-row { height: 46px; border-radius: 14px; } .sk-go { height: 60px; margin-top: auto; border-radius: 17px; }
+#skel.set .sk-card, #skel.lit .sk-board { opacity: 0; } #skel.game-on > * { transition: opacity .25s ease; } #skel.game-on.set > * { opacity: 0; }
+.skel .board-wrap { view-transition-name: none; } .skel body.setup.ready:not(.setup-out) .rail { animation: none; } .skel body:has(> .game-on) .app > header > h1 { visibility: hidden; }
+body.scene-wait:has(> #skel .sk-board)::before { display: none; }
+@keyframes skWait { to { opacity: .55; } }
+@media (max-width: 899px) { #skel { --sk: min(97vw, var(--hero)*1.588); --sk-x: 50vw; --sk-y: calc(var(--hero)*.56); } #skel .sk-card { left: 0; right: 0; top: var(--hero); bottom: 0; width: auto; padding: 14px 16px 12px; border-radius: 26px 26px 0 0; gap: 14px; } .sk-go { height: 52px; } }
+@media (max-width: 899px) and (max-height: 520px) and (orientation: landscape) { #skel { --sk: min(41vw, 81.9vh); --sk-x: 23vw; --sk-y: 50vh; } #skel .sk-card { left: 46%; top: 0; border-radius: 0; } }
+@media (prefers-reduced-motion: reduce) { #skel * { animation: none !important; } }
