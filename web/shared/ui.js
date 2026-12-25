@@ -186,7 +186,7 @@
   // ---------- the hand over the lit table (stage-scene.js, quoridor-scene.js) ----------
   // at(): {on, name: 'lobby' | 'play' | 'end', tilt: the camera's, up: the board stands upright, eye: {m: its turn, x y f h} or null, px: canvas pixels to one of css, mine: may the player move}
   // tap([x, y], side): the table was tapped before a game, side: -1 left .. 1 right; wake(): there is something to draw
-  // The place that was taken goes with the finger: beyond the middle of a lying table, and on the front of an upright one, that is the other way round
+  // The near side of the table goes with the finger, wherever it was taken; on an upright one that is its front
   // What comes back: yaw, lean, drift: how far the table is turned by hand and turns on after the end; sx, sy: the mouse, softly; a: how strong the light is
   function hand({ board, at, tap, wake }) {
     const H = { x: 0, y: 0, r: 74, a: 0, yaw: 0, lean: 0, v: 0, drift: 0, held: null, sx: 0, sy: 0 }, now = () => performance.now(), free = $('lobbyFree'), HALF = 262;
@@ -205,8 +205,8 @@
       if (!q.eye || (!board.contains(e.target) && e.target !== free) || (e.pointerType !== 'mouse' && !down)) { to = 0; return; } light(e, down ? 1 : q.name !== 'play' || q.mine ? .55 : .3);
     }, { passive: true });
     addEventListener('pointerdown', e => {
-      const { on, name, up, eye, px } = at(); if (!on || e.button || !e.isPrimary) return; const mine = name === 'end' ? board.contains(e.target) : name === 'lobby' && e.target === free; if (!mine && !board.contains(e.target)) return; down = true; light(e, 1);
-      if (mine) { H.held = { id: e.pointerId, x: e.clientX, y: e.clientY, way: 0, t: now(), dir: up || eye && e.clientY*px < eye.y ? -1 : 1 }; moved = false; H.v = 0; try { e.target.setPointerCapture(e.pointerId); } catch { } }
+      const { on, name, up } = at(); if (!on || e.button || !e.isPrimary) return; const mine = name === 'end' ? board.contains(e.target) : name === 'lobby' && e.target === free; if (!mine && !board.contains(e.target)) return; down = true; light(e, 1);
+      if (mine) { H.held = { id: e.pointerId, x: e.clientX, y: e.clientY, way: 0, t: now(), dir: up ? -1 : 1 }; moved = false; H.v = 0; try { e.target.setPointerCapture(e.pointerId); } catch { } }
     });
     const up = e => {
       down = false; seen = now(); if (e.pointerType !== 'mouse' || e.type === 'pointercancel') to = 0; const h = H.held; if (!h || h.id !== e.pointerId) return; H.held = null; freed = now(); document.body.classList.remove('scene-held'); if (now() - h.t > 60) H.v = 0; wake();
