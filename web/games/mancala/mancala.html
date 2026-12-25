@@ -234,12 +234,12 @@ Stage.mount({
       const [x, y] = Board.pit(k), L = isStore(k) ? SL : PL, [lx, ly] = Board.label(k), box = (r, cls) => `<rect class="${cls}" x="${f(x - r)}" y="${f(y - L - r)}" width="${2*r}" height="${2*(L + r)}" rx="${r}"/>`, lost = g.win != null && g.win >= 0 && hue(k) !== g.win;
       o += box(W, 'hole'); if (g.hot === k || k === g.end) o += box(W + 2, `rim c${g.turn}`); else if (g.hot < 0 && k === last) o += box(W + 2, `rim c${g.by}`); else if (g.can.includes(k)) o += box(W + 2, `rim soft c${hue(k)}`);
       o += `<text class="n c${hue(k)}${isStore(k) ? ' big' : g.b[k] ? '' : ' none'}" x="${f(lx)}" y="${f(ly)}"${g.flip ? ` transform="rotate(180 ${f(lx)} ${f(ly)})"` : ''}>${g.b[k]}</text>`;
-      for (let i = 0; i < g.b[k]; i++) { const [a, b] = Board.slot(k, i); seeds += `<circle class="pc seed${isStore(k) ? ' c' + hue(k) : ''}${lost ? ' dim' : ''}" data-p="0,${f(a)},${f(b)}" cx="${f(a)}" cy="${f(b)}" r="${g.hot === k ? 10.8 : 9.6}"/>`; }
+      for (let i = 0; i < g.b[k]; i++) { const [a, b] = Board.slot(k, i); seeds += `<circle class="pc seed${isStore(k) ? ' c' + hue(k) : ''}${lost ? ' dim' : ''}" data-p="0,${f(a)},${f(b)}" cx="${f(a)}" cy="${f(b)}" r="${g.hot === k ? 12 : 11}"/>`; }
     }
     return o + seeds;
   },
-  say(q) { const [x, y] = Board.pit(q); return { at: [[x, y, 56, 2*(Board.PL + Board.W)]] }; },
-  coords: Array.from({ length: 6 }, (_, k) => `<text x="${Board.pit(k)[0] + 262}" y="266">${'ABCDEF'[k]}</text>`).join(''),
+  say(q) { const [x, y] = Board.pit(q); return { at: [[...(StageScene.leans ? StageScene.spot(x, y) : [x, y]), 56, 2*(Board.PL + Board.W)]] }; },
+  coords: Array.from({ length: 6 }, (_, k) => `<text x="${Board.pit(k)[0] + 262}" y="266" data-in="1">${'ABCDEF'[k]}</text>`).join(''),
   picture(s, home, S) {
     const u = S/524, f = v => ((home ? -v : v)*u + S/2).toFixed(1), d = ['', '', '']; let holes = '';
     for (let k = 0; k < 14; k++) {
@@ -248,7 +248,7 @@ Stage.mount({
     }
     return { under: `<path class="hole" d="${holes}"/>`, over: `<g class="pcs"><path class="pc c0" d="${d[0]}"/><path class="pc c1" d="${d[1]}"/><path class="rock" d="${d[2]}"/></g>` };
   },
-  art: Board, demo: [5,7,2,1,9,2,10,0,3,8,1,10,0,7,5,8,2,9,12,5,4,5,1,10,2,11,12,7,3], demoFrom: 2,
+  art: Board, above: { ...Board, play: null, pick: null }, demo: [5,7,2,1,9,2,10,0,3,8,1,10,0,7,5,8,2,9,12,5,4,5,1,10,2,11,12,7,3], demoFrom: 2,
 
   // press: the seeds of the pit rise and the hollows they would reach light up; let go: they are sown. Sliding off takes it back
   hand(api) {
