@@ -263,18 +263,20 @@ const brain = rule => brains[rule = OWN.includes(rule) ? rule : 'must'] ||= (() 
 
 // a position: b[square 11..88] = 1 for seat 0 (blue, always first), -1 for seat 1; a move is the square, or PASS where passes are free.
 // rule, what a side without a move does: must: it is skipped, and nobody else passes. free: a side may also pass with moves at hand
-// (gave: who just did), and two passes in a row (passed: one so far) end the game. count: the game ends there, and more discs win.
+// (gave: who just did), and two passes in a row (passed: one so far) end the game; with equal discs whoever ended it by choice has lost
+// (old: a game saved before that, where it was a draw). count: the game ends there, and more discs win.
 // none: it has lost, unless the board is full; no longer offered, saved and online games may still have it.
 // A skip is not in the list of moves; a pass by choice is
 const PASS = 99, RULES = { free: 1, must: 0, none: 2, count: 3 }, ruleOf = o => o && Object.hasOwn(RULES, o.rule) ? o.rule : 'must';
 let rule = 'must'; try { const k = localStorage.getItem('oth-rule'); rule = k === 'none' ? 'count' : ruleOf({ rule: k }); } catch { }
-const start = o => ({ b: Int8Array.from(E.newBoard()), turn: 0, over: null, rule: o ? ruleOf(o) : rule, passed: false, gave: -1 });
+const start = o => ({ b: Int8Array.from(E.newBoard()), turn: 0, over: null, rule: o ? ruleOf(o) : rule, old: !!(o && o.old), passed: false, gave: -1 });
 const P = seat => seat ? -1 : 1, legal = s => s.over === null ? s.can ||= E.moves(s.b, P(s.turn)) : [], cell = q => (Math.floor(q/10) - 1)*8 + q % 10 - 1, square = k => (k >> 3)*10 + 11 + (k & 7);
 function next(s, q) {
   if (s.over !== null || !Number.isInteger(q)) return null;
-  const by = s.turn, turn = 1 - by, can = (b, seat) => E.moves(b, P(seat)).length > 0, at = (b, turn, passed, gave = -1) => ({ b, turn, over: null, rule: s.rule, passed, gave });
+  const by = s.turn, turn = 1 - by, can = (b, seat) => E.moves(b, P(seat)).length > 0, at = (b, turn, passed, gave = -1) => ({ b, turn, over: null, rule: s.rule, old: s.old, passed, gave });
   const end = b => { const d = E.count(b, 1) - E.count(b, -1), over = d > 0 ? 0 : d < 0 ? 1 : 2; return { ...at(b, turn, false), over, reason: over === 2 ? 'draw' : 'no-moves' }; };
-  if (q === PASS) return s.rule !== 'free' ? null : s.passed || !can(s.b, turn) ? end(s.b) : at(s.b, turn, true, by);
+  if (q === PASS && s.rule === 'free' && (s.passed || !can(s.b, turn))) { const t = end(s.b); return t.over === 2 && !s.old ? { ...t, over: turn, reason: 'closed' } : t; }
+  if (q === PASS) return s.rule !== 'free' ? null : at(s.b, turn, true, by);
   if (!legal(s).includes(q)) return null;
   const b = Int8Array.from(s.b); E.make(b, q, P(by));
   if (can(b, turn)) return at(b, turn, false);
@@ -298,11 +300,11 @@ const scale = n => { let i = 1; while (i < SCALE.length - 1 && n > SCALE[i][0]) 
 const LOOK = [null, { wtime: 90, wdepth: 6, wexact: 10, wwld: 12, wexactTime: 300, free: { wexact: 9, wwld: 10 } }, { wtime: 320, wdepth: 10, wexact: 14, wwld: 16, wexactTime: 1200, free: { wexact: 11, wwld: 12 } }];
 
 Stage.field('패스', [['free', '허용'], ['must', '강제'], ['count', '막히면 끝']], () => rule, v => { rule = v; try { localStorage.setItem('oth-rule', v); } catch { } },
-  () => ({ free: '아마추어룰 · 둘 곳이 있어도 패스할 수 있고, 둘 다 패스하면 끝나요', must: '현대룰 · 둘 곳이 없을 때만 차례가 넘어가요', count: '한쪽이 둘 곳이 없으면 바로 끝나고, 돌이 많은 쪽이 이겨요' })[rule]);
+  () => ({ free: '아마추어룰 · 둘 곳이 있어도 패스할 수 있고, 둘 다 패스하면 끝나요. 돌 수가 같으면 끝낸 쪽이 져요', must: '현대룰 · 둘 곳이 없을 때만 차례가 넘어가요', count: '한쪽이 둘 곳이 없으면 바로 끝나고, 돌이 많은 쪽이 이겨요' })[rule]);
 let pass = () => {};
 Stage.mount({
   id: 'reversi', title: '리버시', hues: ['초록', '회색'], colors: [1, -1], store: 'oth-', turns: false, calm: 850, settle: 1400, big: [3, 17], pace: 950, knock: 'put', reason: 'no-moves',
-  why: s => s.reason === 'stuck' ? '둘 곳이 없어져 끝났어요' : '', from: r => ({ rule: ruleOf(r) }), keep: s => ({ rule: s.rule }), room: { head: s => ({ rule: s.rule }), read: roomRule }, demoStart: { rule: 'must' },
+  why: s => s.reason === 'stuck' ? '둘 곳이 없어져 끝났어요' : s.reason === 'closed' ? '동점에서 끝낸 쪽이 졌어요' : '', from: r => ({ rule: ruleOf(r), old: !r.v }), keep: s => ({ rule: s.rule, ...(s.old ? {} : { v: 2 }) }), room: { head: s => ({ rule: s.rule }), read: roomRule }, demoStart: { rule: 'must' },
   foes: {
     easy: { power: 1, sign: '<circle cx="12" cy="12" r="6.500"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '두 수 앞까지만 봐요. 모서리를 노리면 이겨요' },
     normal: { power: 3, sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '여덟 수 앞을 보고, 끝내기를 잘해요', bad: '중반. 멀리 보고 모서리를 잡으면 해볼 만해요' },
@@ -310,7 +312,7 @@ Stage.mount({
   },
 
   start, next, any: (s, chance) => legal(s)[chance ? Math.floor(Math.random()*legal(s).length) : 0], key: s => s.turn + s.rule + (s.passed ? 'p' : '') + E.SQ.map(q => s.b[q] + 1).join(''), text: q => q === PASS ? '패스' : 'abcdefgh'[q % 10 - 1] + Math.floor(q/10),
-  tally(s, seat) { const n = E.count(s.b, P(seat)); return { n, title: `돌 ${n}개`, state: s.gave === seat ? '패스했어요' : s.gave === 1 - seat ? '패스하면 끝나요' : s.rule === 'none' && s.turn === seat && E.count(s.b, 0) === 60 ? '둘 곳이 없으면 바로 져요' : s.rule === 'count' && s.turn === seat && E.count(s.b, 0) === 60 ? '한쪽이 막히면 바로 끝나요' : '' }; },
+  tally(s, seat) { const n = E.count(s.b, P(seat)); return { n, title: `돌 ${n}개`, state: s.gave === seat ? '패스했어요' : s.over === null && s.rule === 'free' && !s.old && s.passed && s.turn === seat && n*2 === 64 - E.count(s.b, 0) ? '지금 패스하면 져요' : s.gave === 1 - seat ? '패스하면 끝나요' : s.rule === 'none' && s.turn === seat && E.count(s.b, 0) === 60 ? '둘 곳이 없으면 바로 져요' : s.rule === 'count' && s.turn === seat && E.count(s.b, 0) === 60 ? '한쪽이 막히면 바로 끝나요' : '' }; },
   keys: [{ id: 'passBtn', show: s => s.rule === 'free', label: s => s.passed ? '끝내기' : '패스', on: s => s.over === null, run() { pass(); } }],
   score: (s, home) => E.count(s.b, P(home)) + ' : ' + E.count(s.b, -P(home)),
 
