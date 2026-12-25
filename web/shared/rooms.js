@@ -4,12 +4,13 @@
 // Loaded after stage-scene.js; the game is known by its address.
 (() => {
   'use strict';
-  // kind: 0 mist, 1 water, 2 snow, 3 sparks, 4 lights of a town, 5 northern lights, 6 a far storm. night / day: [the deep, the bright]; wind: how fast it goes by
+  // kind: 0 mist, 1 water, 2 snow, 3 sparks, 4 lights of a town, 5 northern lights, 6 a far storm, 7 panes of coloured glass. night / day: [the deep, the bright]; wind: how fast it goes by
   const v = (...a) => `vec3(${a.map(x => x.toFixed(4)).join(', ')})`;
   const PLACE = {
     reversi: { kind: 1, night: [[.001, .006, .010], [.030, .150, .170]], day: [[.30, .50, .54], [.80, .95, .95]], wind: 1 },
     amazons: { kind: 5, night: [[.001, .003, .009], [.030, .170, .130]], day: [[.46, .56, .66], [.92, .98, .97]], wind: .8 },
     ataxx: { kind: 3, night: [[.004, .003, .011], [.080, .060, .190]], day: [[.50, .47, .62], [.95, .93, 1.]], wind: .9, spark: [.55, .60, 1.] },
+    blocks: { kind: 7, night: [[.002, .003, .008], [.050, .060, .105]], day: [[.50, .55, .64], [.95, .96, .99]], wind: .6 },
     boxes: { kind: 4, night: [[.002, .003, .008], [.040, .055, .110]], day: [[.50, .55, .62], [.95, .96, .98]], wind: .5, spark: [1., .74, .40] },
     breakthrough: { kind: 6, night: [[.002, .003, .007], [.070, .090, .150]], day: [[.42, .48, .57], [.93, .95, .98]], wind: 1.5 },
     chess: { kind: 6, night: [[.002, .002, .006], [.075, .080, .130]], day: [[.44, .47, .54], [.94, .95, .98]], wind: 1.1 },
@@ -18,6 +19,7 @@
     gomoku: { kind: 2, night: [[.002, .004, .009], [.060, .085, .130]], day: [[.50, .58, .67], [.95, .97, 1.]], wind: .7, spark: [.80, .88, 1.] },
     hex: { kind: 5, night: [[.002, .002, .010], [.110, .070, .230]], day: [[.50, .48, .64], [.95, .93, 1.]], wind: 1 },
     janggi: { kind: 0, night: [[.004, .004, .004], [.130, .125, .110]], day: [[.55, .55, .50], [.98, .97, .93]], wind: 1 },
+    konane: { kind: 1, night: [[.001, .003, .010], [.022, .095, .175]], day: [[.34, .50, .60], [.86, .95, .97]], wind: 1.2 },
     loa: { kind: 4, night: [[.001, .004, .007], [.025, .080, .110]], day: [[.44, .54, .60], [.93, .97, .99]], wind: .6, spark: [.55, .90, 1.] },
     pente: { kind: 2, night: [[.005, .003, .006], [.110, .070, .100]], day: [[.60, .51, .56], [1., .95, .97]], wind: .9, spark: [1., .72, .82] },
     shogi: { kind: 3, night: [[.005, .003, .005], [.105, .065, .085]], day: [[.58, .51, .53], [.99, .95, .95]], wind: .7, spark: [1., .76, .50] },
@@ -31,6 +33,11 @@ float dots(vec2 q, float cell, float size, float part, vec2 go){
   q += go*uT; vec2 i = floor(q/cell), f = q/cell - i; float h = hash(i + cell); if (h > part) return 0.;
   vec2 o = vec2(hash(i + 7.1), hash(i + 3.7))*.5 + .25 + .10*vec2(sin(uT*.5 + h*90.), cos(uT*.4 + h*70.)); float d = length(f - o)*cell/size;
   return exp(-d*d)*(.55 + .45*sin(uT*(.6 + h*4.) + h*400.));
+}
+// a square of glass here and there, far out of focus, turning slowly
+vec4 pane(vec2 q, float cell, vec2 go){
+  q += go*uT; vec2 i = floor(q/cell), f = q/cell - i - .5; float h = hash(i + 3.3); if (h > .46) return vec4(0.); float a = h*40. + uT*(h - .23)*.10, c = cos(a), s = sin(a); f = vec2(c*f.x + s*f.y, -s*f.x + c*f.y); float e = max(abs(f.x), abs(f.y)), u = fract(h*37.);
+  return vec4(u < .25 ? vec3(.22, .42, 1.) : u < .5 ? vec3(1., .56, .16) : u < .75 ? vec3(.16, .82, .50) : vec3(.60, .36, 1.), (1. - smoothstep(.16, .30, e))*(.55 + .45*sin(uT*(.25 + h) + h*300.)));
 }
 vec3 sky(vec3 ro, vec3 rd){
   float dz = min(rd.z, -.10), t = uT*WIND, near = 0.; vec3 sum = vec3(0.), pal = uPal[uPool.y > .5 ? 1 : 0]; float see = 1.;
@@ -47,6 +54,7 @@ vec3 sky(vec3 ro, vec3 rd){
     if (KIND == 2) p = dots(q + 24.*sin(uT*.3 + fk), 92. + 14.*fk, 7. + 1.5*fk, .55, vec2(9. + 3.*fk, -22. + 3.*fk)*WIND);
     else if (KIND == 3) p = dots(q, 150. + 20.*fk, 8. + 2.*fk, .42, vec2(5. - 3.*fk, 8.)*WIND);
     else if (KIND == 4 && k > 1) p = dots(q, 58. + 9.*fk, 7., .50, vec2(1.2, .5)*WIND)*1.2;
+    if (KIND == 7) { vec4 g = pane(q + fk*340., 190. + 46.*fk, vec2(6. - 3.*fk, 4. + fk)*WIND); sum += see*g.rgb*g.a*mix(.16, .085, uDark)*(1. - .55*deep)*(.35 + .65*r); }
     sum += see*a*c; if (p > .003) sum += see*p*mix(SP*.10 + (KIND == 2 ? .10 : 0.), SP*(KIND == 2 ? .10 : .20), uDark)*(1. - .4*deep)*(.4 + .6*r); see *= 1. - a;
   }
   return sum + see*mix(D0*.96, N0, uDark);
