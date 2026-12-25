@@ -82,7 +82,7 @@ vec3 ground(vec3 P, vec3 rd, int m, vec3 N){
   vec2 p = cn(P.xy), g = vec2(0.); ivec2 id = cellOf(p); bool in1 = real(id); vec2 l = p - mid(id); float s = in1 ? tileSd(l, g) : 8.; vec4 L = lm(P.xy), hi = in1 ? D(id.y*${N} + id.x, 2) : vec4(0.); vec3 lit = shine(P.xy), col;
   float n = noise(P.xy*.11)*.6 + noise(P.xy*.45)*.3 + noise(P.xy*1.7)*.1;
   if (m == 31 || m == 32) {
-    vec3 base = (m == 32 ? cGroove*1.25 : cTile*(1. + (hash(vec2(id) + 5.) - .5)*.10))*(.9 + .2*n); if (m == 31) N = normalize(vec3(g*smoothstep(-3.4, 0., s)*.75, 1.));
+    vec3 base = m == 32 ? cGroove*1.25*(.96 + .08*n) : cTile*(1. + (hash(vec2(id) + 5.) - .5)*.06)*mix(1.12, .90, smoothstep(0., -HW*.45, s));      // panes of thick glass: clear and dark in the middle, lighter where the edge is ground if (m == 31) N = normalize(vec3(g*smoothstep(-3.4, 0., s)*.75, 1.));
     col = base*(amb()*L.w + cLamp*max(dot(N, uKey), 0.)*L.z*L.w + lit*mix(1.6, 4.2, uDark)*(.6 + .4*L.w));
     vec3 R = reflect(rd, normalize(N + vec3((n - .5)*.05))); col += shine(P.xy + R.xy/max(R.z, .25)*9.)*mix(.03, .05, uDark)*L.w;
     if (m == 31 && hi.x > .002) col = mark(col, uPal[hi.y > .5 ? 1 : 0], hi.x*(hi.z > .5 ? smoothstep(.7, -.7, abs(hexSd(l, 7.)) - 1.)*.75 : .10 + smoothstep(-3.6, -1.6, s)*.55));
@@ -94,7 +94,7 @@ vec3 ground(vec3 P, vec3 rd, int m, vec3 N){
 vec3 shade(vec3 ro, vec3 rd, Hit h){
   vec3 P = ro + rd*h.t; if (h.m != 20) return ground(P, rd, h.m, h.n);
   vec3 N = h.n; bool one = h.a.w < .5; float n = noise(P.xy*.35)*.6 + noise(P.xy*1.6)*.4, dif = max(dot(N, uKey), 0.), r = hexSd(h.a.xy, A);
-  vec3 c = one ? uPal[0]*mix(.95, .80, uDark) : uPal[1]*mix(.95, .74, uDark), col = c*(.94 + .12*n)*(amb()*(.75 + .30*N.z) + cLamp*dif*1.25);
+  vec3 c = one ? uPal[0]*mix(.95, .80, uDark) : uPal[1]*mix(.95, .98, uDark), col = c*(.98 + .04*n)*(amb()*(.75 + .30*N.z) + cLamp*dif*1.25);
   col += c*(one ? .24 : .04)*h.b.x*uDark*(one ? .75 + .5*smoothstep(0., -A, r) : 1.);      // the light inside a blue one gathers in the middle
   col += pow(max(dot(reflect(rd, N), uKey), 0.), 22.)*mix(.10, .12, uDark);
   if (h.a.z > .5) col += c*smoothstep(-4.6, -3.3, r)*.10;
@@ -103,7 +103,7 @@ vec3 shade(vec3 ro, vec3 rd, Hit h){
   if (h.b.z < .99) { vec3 G = ro - rd*(ro.z/rd.z); vec2 g; vec2 q = cn(G.xy); ivec2 id = cellOf(q); col = mix(ground(G, rd, !real(id) ? 32 : tileSd(q - mid(id), g) < 0. ? 31 : 35, vec3(0, 0, 1)), col, h.b.z*(.72 + .28*smoothstep(-3., -.6, r))); }
   return col;
 }
-vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
+vec3 air(vec3 ro, vec3 rd, float T){ if (uCut < .5 && gA > .999 && (ro + rd*T).z < .6 - SLAB) gA = 0.; return vec3(0.); }
 `;
 
   // ---------- the stones ----------
@@ -149,14 +149,14 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     const win = st ? st.win : null, told = win === 0 || win === 1;
     if (trip) {
       const u = Math.max(0, Math.min(1, (t - trip.t0)/trip.dur)), a = Math.PI*ease(u); busy = true; trip.a1 = a; trip.z = H/2 + low(Math.min(22 + Math.abs(trip.off)*.45, 62), 20)*Math.sin(a);
-      if (u >= 1 || S.still) { const d = disc[trip.to]; d.wait = false; d.s = 1; d.z = 0; const [x, y] = at(trip.to); S.ring({ x, y, c: d.c, size: 145, amp: .36, dur: 700 }); S.onland?.('put', trip.to); trip = null; }
+      if (u >= 1 || S.still) { const d = disc[trip.to]; d.wait = false; d.s = 1; d.z = 0; const [x, y] = at(trip.to); S.ring({ x, y, c: d.c, size: 145, amp: .36, dur: 700 }); S.onland?.('pane', trip.to); trip = null; }
     }
     disc.forEach((d, k) => {
       const q = tile[k]; q.a = go(q.a, q.want, 90); q.p = 0; if (q.run) { const v = (t - q.run)/560; busy = true; if (v >= 1 || S.still || !d.on) q.run = 0; else if (v > 0) q.p = v < .16 ? v/.16 : Math.pow(1 - (v - .16)/.84, 1.7); }
       if (d.on && !d.wait) {
         if (d.come) {
           const c = d.come, age = t - c.t0, u = Math.max(0, Math.min(1, (age - c.hold)/c.dur)); busy = true; d.s = Math.max(d.s, Math.max(0, Math.min(1, age/(c.one ? 90 : 160)))); d.z = low(c.drop, Math.min(c.drop, 22))*(1 - u*u*u);
-          if (u >= 1) { d.come = null; d.z = 0; d.s = 1; if (c.one) { const [x, y] = at(k); S.ring({ x, y, c: d.c, size: 145, amp: .36, dur: 700 }); S.onland?.('put', k); } }
+          if (u >= 1) { d.come = null; d.z = 0; d.s = 1; if (c.one) { const [x, y] = at(k); S.ring({ x, y, c: d.c, size: 145, amp: .36, dur: 700 }); S.onland?.('pane', k); } }
         } else if (d.hop) { const v = (t - d.hop.t0)/320; busy = true; if (v >= 0 && !d.hop.said) { d.hop.said = true; if (d.hop.i - Math.floor(d.hop.i) < 6/row.size + 1e-6) S.onland?.('turn', Math.floor(d.hop.i) + 1); } if (v >= 1 || S.still) { d.hop = null; d.z = 0; } else if (v > 0) d.z = Math.sin(Math.PI*v)*low(12, 4); }
         else d.z = 0;
         d.glow = go(d.glow, row.size ? row.has(k) ? d.hop && t < d.hop.t0 ? .8 : 1.8 : .3 : 1, row.has(k) ? 110 : 300); d.last = go(d.last, k === last && !row.size && !d.come ? 1 : 0, 90);
@@ -244,5 +244,14 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
       ui: () => ({ hot, cross: pin >= 0 || !!(down && hot >= 0 && dense()) }), hint: () => pin >= 0 ? '한 번 더 누르면 놓아요' : '',
     };
   }
-  window.HexScene = { glsl: { both, view, grid: false }, n: W, rows: 4, loose: { most: 2.6, turn: .20, each(put) { disc.forEach((d, k) => { if (d.s > .5 && !d.wait) put(k, ...at(k), A); }); }, set(d, k, x, y, a) { d.set([x*CO + y*SI, y*CO - x*SI, a], (3*W + k)*4); } }, apply, step, fill, reach, pace: 620, lobby: { roll: .62, zoom: .9 }, at, mirror, name, flat, picture, coords, hand, PITCH: HW };
+  // a glasshouse late at night: large leaves out of focus under the table, the moon coming through the roof in broad soft bands
+  const sky = { mood: () => [0, 0], frag: `
+vec3 sky(vec3 ro, vec3 rd){
+  vec2 p = (ro + rd*((-120. - ro.z)/min(rd.z, -.08))).xy; float leaf = 0., near = exp(-dot(p, p)/800000.);
+  for (int i = 0; i < 2; i++) { float f = float(i), cell = 330. - 90.*f; vec2 q = p/cell + f*4.3, c = floor(q); for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = c + vec2(x, y), o = q - g - .5 - .3*vec2(hash(g + f) - .5, hash(g + 7.) - .5); float a = hash(g + 13.)*6.28 + .05*sin(uT*.4 + hash(g)*20.); o = vec2(cos(a)*o.x + sin(a)*o.y, cos(a)*o.y - sin(a)*o.x); float w = .20*(1. - o.x*o.x*2.6), e = abs(o.y) - w; leaf = max(leaf, smoothstep(.10, -.12, e)*smoothstep(.62, .40, abs(o.x))*(.55 + .45*hash(g + 21.))*(1. - .25*f)); } }
+  float moon = .5 + .5*sin((p.x*.8 + p.y*.6)*.0085 + uT*.03); moon = smoothstep(.35, .95, moon);
+  vec3 night = vec3(.010, .010, .021) + vec3(.008, .030, .026)*leaf + vec3(.018, .019, .036)*moon*(.6 + .4*leaf), day = vec3(.86, .87, .91) - vec3(.13, .07, .11)*leaf + .05*moon;
+  return mix(day, night*(.6 + .4*near), uDark)*(1. - .25*uHush);
+}` };
+  window.HexScene = { sky, glsl: { both, view, grid: false }, n: W, rows: 4, loose: { most: 2.6, turn: .20, each(put) { disc.forEach((d, k) => { if (d.s > .5 && !d.wait) put(k, ...at(k), A); }); }, set(d, k, x, y, a) { d.set([x*CO + y*SI, y*CO - x*SI, a], (3*W + k)*4); } }, apply, step, fill, reach, pace: 620, lobby: { roll: .62, zoom: .9 }, at, mirror, name, flat, picture, coords, hand, PITCH: HW };
 })();

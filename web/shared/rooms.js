@@ -1,6 +1,6 @@
 // A place of its own for the games on the shared table (stage-scene.js, art.sky): the board stands over a deep room that drifts by itself, far below.
 // The floor stays near the table, where taken pieces lie, and thins out into the drop. A landing sends a soft light through the depth in its colour, and when a game is nearly
-// decided the depth beats slowly in the colour of the side in danger. The table and the camera never move for it. Shobu, Santorini, YINSH, mancala, abalone, checkers, tablut, amazons, reversi, go, gomoku, chess and janggi bring their own place.
+// decided the depth beats slowly in the colour of the side in danger. The table and the camera never move for it. Shobu, Santorini, YINSH, mancala, abalone, checkers, tablut, amazons, reversi, go, gomoku, chess, janggi, shogi and hex bring their own place.
 // Loaded after stage-scene.js; the game is known by its address.
 (() => {
   'use strict';
@@ -12,11 +12,9 @@
     boxes: { kind: 4, night: [[.002, .003, .008], [.040, .055, .110]], day: [[.50, .55, .62], [.95, .96, .98]], wind: .5, spark: [1., .74, .40] },
     breakthrough: { kind: 6, night: [[.002, .003, .007], [.070, .090, .150]], day: [[.42, .48, .57], [.93, .95, .98]], wind: 1.5 },
     connect6: { kind: 3, night: [[.001, .005, .004], [.030, .100, .070]], day: [[.42, .54, .48], [.92, .98, .93]], wind: .6, spark: [.72, 1., .45] },
-    hex: { kind: 5, night: [[.002, .002, .010], [.110, .070, .230]], day: [[.50, .48, .64], [.95, .93, 1.]], wind: 1 },
     konane: { kind: 1, night: [[.001, .003, .010], [.022, .095, .175]], day: [[.34, .50, .60], [.86, .95, .97]], wind: 1.2 },
     loa: { kind: 4, night: [[.001, .004, .007], [.025, .080, .110]], day: [[.44, .54, .60], [.93, .97, .99]], wind: .6, spark: [.55, .90, 1.] },
     pente: { kind: 2, night: [[.005, .003, .006], [.110, .070, .100]], day: [[.60, .51, .56], [1., .95, .97]], wind: .9, spark: [1., .72, .82] },
-    shogi: { kind: 3, night: [[.005, .003, .005], [.105, .065, .085]], day: [[.58, .51, .53], [.99, .95, .95]], wind: .7, spark: [1., .76, .50] },
   };
   const frag = p => `
 const int KIND = ${p.kind}; const float WIND = ${(p.wind || 1).toFixed(3)};

@@ -62,7 +62,7 @@ vec3 board(vec3 P, vec3 N, float px){
   if (s > -4.) { vec2 e = vec2(.6, 0); N = normalize(vec3(vec2(slabSd(p + e.xy) - slabSd(p - e.xy), slabSd(p + e.yx) - slabSd(p - e.yx))*smoothstep(-4., 0., s)*.8, 1.)); }
   vec2 E = vec2(PX, PY)*4.5, g = p/vec2(PX, PY) + 4.5, f = abs(g - floor(g + .5))*vec2(PX, PY), a = abs(p) - E; float w = max(px*.55, .35), l = 1e3;
   if (a.y < .8) l = min(l, f.x + max(a.x, 0.)*9.); if (a.x < .8) l = min(l, f.y + max(a.y, 0.)*9.); l = min(l - .55, abs(max(a.x, a.y)) - 1.1); l = min(l, length(abs(p) - vec2(PX, PY)*1.5) - 3.1);      // the lacquered lines and the four points
-  float line = smoothstep(w, -w, l); vec3 wood = cTile*kaya(p), col = mix(wood, vec3(.012, .009, .007), line*.90); vec4 c = vec4(0.); vec2 id = floor(g), o = (g - id - .5)*vec2(PX, PY);
+  float line = smoothstep(w, -w, l); vec3 wood = cTile*mix(1., kaya(p), .6)*mix(vec3(1.02, 1.0, .97), vec3(.94, 1.06, 1.55), uDark), col = mix(wood, vec3(.012, .009, .007), line*.90); vec4 c = vec4(0.); vec2 id = floor(g), o = (g - id - .5)*vec2(PX, PY);
   if (max(a.x, a.y) < 0.) { c = cellAt(id); float in1 = smoothstep(w, -w, box2(o, vec2(PX, PY)*.5 - 2.2, 3.)); col = mix(col, col*vec3(1.22, .78, .42) + vec3(.045, .012, 0.), c.z*in1*.85); col = mix(col, mix(wood, markC(), .55), c.w*in1*.62); }
   col *= amb()*Lm.w + cLamp*max(dot(N, uKey), 0.)*Lm.z*mix(Lm.w, 1., .3)*1.15; col += cTile*shine(p)*mix(.8, 2.0, uDark);
   { vec3 R = reflect(normalize(vec3(p*.0007, -1.)), N); col += cLamp*pow(max(dot(R, uKey), 0.), 9.)*.035*(1. - line*.2); }      // a rubbed surface
@@ -96,7 +96,7 @@ vec3 shade(vec3 ro, vec3 rd, Hit h){
   float rim = top || back ? 0. : n0.z > .5 ? 1. : .35; col = mix(col, markC()*1.3, c.z*rim*.9); col = mix(col, vec3(.85, .05, .03), h.b.w*rim*.85);
   return mix(call(col*mix(1., 1.14, uDark)*mix(.38, 1., clamp(h.b.z, 0., 1.))*(1. + .18*max(h.b.z - 1., 0.))*(1. - .45*sunk), P.xy, px), ground, sunk*sunk);
 }
-vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
+vec3 air(vec3 ro, vec3 rd, float T){ if (uCut < .5 && gA > .999 && (ro + rd*T).z < .6 - SLAB) gA = 0.; return vec3(0.); }
 `;
   function atlas() {
     const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = CELL*8; c.height = CELL*6; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = g.strokeStyle = '#fff'; g.lineJoin = 'round';
@@ -172,5 +172,17 @@ vec3 air(vec3 ro, vec3 rd, float T){ return vec3(0.); }
     for (let i = 0; i < N; i++) if (differ(i*4) || differ((N + i)*4) || differ((2*N + i)*4)) for (const d of [a, b]) if (d[i*4 + 3] >= .01) add(d[i*4], d[i*4 + 1], 122, d[i*4 + 2] + d[(2*N + i)*4 + 1] + (d[(2*N + i)*4 + 3] ? 30 : 0));
     for (let s = 0; s < 81; s++) if (differ(((3 + Math.floor(s/N))*N + s % N)*4)) add(...at(s), 34);
   }
-  window.ShogiScene = Object.assign(art, { glsl: { both, view, grid: false }, n: N, rows: CR + cry.rows + 1, cries: true, loose: { n: N, r: 24, most: 4.5, turn: .20, carry: true, set(d, i, x, y, a) { d[i*4] += x; d[i*4 + 1] += y; d[((CR + cry.rows)*N + i)*4] = a; } }, apply, step, fill, boxes, reach, atlas, pace: 1250, lobby: { roll: -.42, zoom: .92 }, at, PX, PY, L });
+  // a still yard under snow at dusk, a lantern somewhere at its edge. While a king is in check the snow comes down thicker
+  let near = 0, when = 0, fall = 0;
+  const sky = { mood() { const now = performance.now(), dt = Math.min(100, now - when); when = now; near += ((st && st.check >= 0 && st.win == null ? 1 : 0) - near)*(1 - Math.exp(-dt/900)); fall = (fall + dt/1000*(1 + 1.4*near)) % 4000; return [near, fall]; }, frag: `
+vec3 sky(vec3 ro, vec3 rd){
+  float dz = min(rd.z, -.08); vec2 p = (ro + rd*((-160. - ro.z)/dz)).xy; float d = noise(p*.0032 + 6.)*.7 + noise(p*.0085)*.3, lamp = exp(-dot(p - vec2(330., -430.), p - vec2(330., -430.))/190000.);
+  vec3 night = mix(vec3(.024, .027, .042), vec3(.046, .050, .070), d) + vec3(.075, .040, .014)*lamp, day = mix(vec3(.80, .82, .86), vec3(.91, .92, .95), d) + vec3(.05, .02, -.02)*lamp, col = mix(day, night*(1. - .18*uPool.x), uDark);
+  for (int i = 0; i < 3; i++) {                              // flakes, large and soft, straight down
+    float f = float(i), cell = 118. - 18.*f; vec2 q = (ro + rd*((-60. - 60.*f - ro.z)/dz)).xy; q += vec2(12.*sin(uT*.35 + q.y*.008 + f*2.), -uPool.y*(24. - 5.*f)); vec2 c = floor(q/cell), u = q/cell - c; float h1 = hash(c + f*19.); if (h1 > .30 + .34*uPool.x) continue;
+    float r = length(u - .3 - .4*vec2(hash(c + 3.), hash(c + 8.)))*cell/(4.6 - .7*f); col += exp(-r*r)*mix(vec3(.10), vec3(.085, .088, .105), uDark)*(1. - .22*f);
+  }
+  return col*(1. - .25*uHush);
+}` };
+  window.ShogiScene = Object.assign(art, { sky, glsl: { both, view, grid: false }, n: N, rows: CR + cry.rows + 1, cries: true, loose: { n: N, r: 24, most: 4.5, turn: .20, carry: true, set(d, i, x, y, a) { d[i*4] += x; d[i*4 + 1] += y; d[((CR + cry.rows)*N + i)*4] = a; } }, apply, step, fill, boxes, reach, atlas, pace: 1250, lobby: { roll: -.42, zoom: .92 }, at, PX, PY, L });
 })();
