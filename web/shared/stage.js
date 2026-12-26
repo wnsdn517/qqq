@@ -260,13 +260,14 @@
     const tip = g => g.line.at[g.line.at.length - 1], cur = () => view || { g: game, n: game.line.codes.length }, now = () => { const c = cur(); return c.g.line.at[c.n]; };
     const homeOf = g => g.mode === 'local' ? g.blue : g.mySeat, side = (g, seat) => G.names ? seat : seat === homeOf(g) ? 0 : 1, colorOf = (g, seat) => side(g, seat) ? 'var(--p2)' : 'var(--p1)';
     const nameOf = (g, seat) => g.mode === 'local' ? names[side(g, seat)] : seat === g.mySeat ? '나' : g.mode === 'ai' ? 'AI' : '상대';
-    const over = (g = game) => tip(g).over !== null, flipped = () => !!G.turns && homeOf(cur().g) === 1;
+    const over = (g = game) => tip(g).over !== null, flipped = () => !film && !!G.turns && homeOf(cur().g) === 1;
     const myTurn = () => live && !view && !over() && !setup() && (game.mode === 'local' || tip(game).turn === game.mySeat) && (game.mode !== 'online' || onlineOn() && (!G.room || agreed));
     const aiTurn = () => live && !view && !over() && !setup() && game.mode === 'ai' && tip(game).turn !== game.mySeat;
     const setLine = (e, t) => { if (e.textContent !== t) e.textContent = t; }, sound = k => { try { Fx.sound.play(k); } catch { } }, buzz = p => { if (touch && navigator.vibrate) try { navigator.vibrate(p); } catch { } };
 
     // ---------- playing ----------
     // a move is felt when its piece comes down (stage-scene.js says when); a flat board has no such moment
+    let film = null;      // the showing of how it is played (G.film)
     let knock = 0, heavy = 0; const felt = () => { if (knock) { buzz(knock); knock = 0; } if (heavy > .3) sound(heavy > .65 ? 'deep1' : 'deep0'); heavy = 0; };
     // how much a move takes, from 0 to 1: what the counts beside the two names shift by; G.big: [an ordinary move, a very big one]
     const weigh = (s, t) => { if (!G.big) return 0; const n = q => G.tally(q, s.turn).n - G.tally(q, 1 - s.turn).n, [a, b] = G.big; return Math.max(0, Math.min(1, (Math.abs(n(t) - n(s)) - a)/(b - a))); };
@@ -614,6 +615,7 @@
     }
     let pose = null;      // the lobby's position when the scene is off
     function board() {
+      if (film) return film.draw();
       if (setup()) { letters(); says.textContent = ''; if (StageScene.on || !pose) layer.innerHTML = ''; else flat(pose); return; }
       const { g, n } = cur(), s = now(), L = g.line, m = tour && tour.list[tour.k], ui = { ...(myTurn() ? hand.ui() : {}), can: myTurn(), past: !!view, color: seat => side(g, seat), better: m ? rawAt(L.at[m.i])?.best : null, played: m ? L.codes[m.i] : null };
       const p = { ...G.scene(s, n ? L.at[n - 1] : null, n ? L.codes[n - 1] : null, ui), flip: flipped(), win: s.over === null ? null : s.over === 2 ? -1 : side(g, s.over), turn: side(g, s.turn), near: side(g, homeOf(g)), mine: myTurn(), settle: settle(), fast, made: n };
@@ -623,8 +625,38 @@
       for (const q of G.keys || []) { const b = $(q.id); if (b) { setLine(b, q.label(s)); b.hidden = !!q.show && !q.show(s); b.disabled = !(myTurn() && q.on(s)); } }
       const half = myTurn() && !!hand.half?.(); $('undoBtn').disabled = !half && (mode === 'online' || !game.line.codes.length || !!view?.g.rec); if (myTurn()) { const q = G.tally(s, s.turn); setLine($(s.turn === homeOf(g) ? 'stateBot' : 'stateTop'), passedAt(game.line, game.line.codes.length) ? '한 번 더 두세요' : hand.hint?.(n) || q.tell || q.state || ''); }
     }
+    // ---------- how it is played: a short showing on the board itself, over and over until it is pressed away ----------
+    // G.film(f) plays it with f.set(state), f.say(words), f.to(x, y, ms, each) and f.tap() for the pointer (in units of the board), f.ui({..}) for what a hand would show, f.play(code), f.wait(ms).
+    // Seat 0 is the near side. The game underneath goes on standing as it was
+    function showFilm() {
+      if (film) return; const STOP = {}, t0 = Date.now(), body = document.body, el = (tag, cls) => { const e = document.createElement(tag); e.className = cls; return e; };
+      const box = el('div', 'film' + (matchMedia('(pointer: coarse)').matches ? ' finger' : '')), dot = el('div', 'film-dot'), words = el('p', 'film-say'), x = el('button', 'film-x'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', '게임 방법'); words.setAttribute('aria-live', 'polite');
+      dot.innerHTML = '<i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.500v16.200l4.300-3.900 2.700 6.300 3.200-1.400-2.700-6.100 5.900-.4z"/></svg>'; x.type = 'button'; x.setAttribute('aria-label', '닫기'); x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'; box.append(words, dot, x);
+      let s = null, prev = null, n = null, ui = {}, made = 1000, at = [120, 330], dead = false; const back = document.activeElement;
+      const wait = ms => new Promise((ok, no) => setTimeout(() => dead ? no(STOP) : ok(), ms));
+      const place = () => { const [u, v] = leans() ? StageScene.spot(at[0], at[1], 0) : at, r = svg.getBoundingClientRect(), k = r.width/524; dot.style.transform = `translate(${(r.left + r.width/2 + u*k).toFixed(1)}px, ${(r.top + r.height/2 + v*k).toFixed(1)}px)`; };
+      const draw = () => {
+        if (!s) return; const over = s.over, p = { ...G.scene(s, prev, n, { color: c => c, can: over === null, ...ui }), flip: false, win: over === null ? null : over === 2 ? -1 : over, turn: s.turn, near: 0, mine: true, settle: G.settle + (over !== null && G.longer?.(s) || 0), fast: false, made };
+        StageScene.sync(p); letters(); says.textContent = ''; if (StageScene.on) { if (layer.firstChild) layer.textContent = ''; } else flat(p); place();
+      };
+      const f = {
+        wait, get touch() { return box.classList.contains('finger'); }, set(q) { s = q; prev = n = null; ui = {}; made += 10; draw(); }, ui(o) { ui = { ...ui, ...o }; draw(); }, get state() { return s; },
+        play(code) { const t = G.next(s, code); if (!t) throw Error('film: no such move ' + code); prev = s; s = t; n = code; ui = {}; made++; draw(); },
+        say(t) { t = t && T(t); if (words.textContent === t) return; words.textContent = t; if (t && !still.matches) words.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.3,1)' }); },
+        to: (a, b, ms = 700, each) => new Promise((ok, no) => { const [x0, y0] = at, from = performance.now(), go = t => { if (dead) return no(STOP); const u = Math.min(1, Math.max(0, (t - from)/ms)), e = u < .5 ? 4*u*u*u : 1 - Math.pow(2 - 2*u, 3)/2, q = each?.(e); at = q || [x0 + (a - x0)*e, y0 + (b - y0)*e]; place(); if (u < 1) requestAnimationFrame(go); else ok(); }; dot.classList.add('on'); requestAnimationFrame(go); }),
+        press(on) { dot.classList.toggle('down', on); }, async tap() { f.press(true); await wait(150); f.press(false); }, hide() { dot.classList.remove('on'); },
+      };
+      const end = () => { if (dead) return; dead = true; film = null; removeEventListener('keydown', key, true); removeEventListener('resize', fit); box.remove(); body.classList.remove('filming'); layer.textContent = ''; if (mode !== 'online') turnAt += Math.max(0, Date.now() - Math.max(t0, turnAt)); rotate(true); refresh(); StageScene.refit(); back?.focus?.({ preventScroll: true }); };
+      const key = e => { if (e.key === 'Tab') { e.preventDefault(); return; } e.stopPropagation(); if (['Escape', 'Enter', ' '].includes(e.key)) { e.preventDefault(); if (!e.repeat) end(); } }, fit = () => { StageScene.refit(); draw(); };
+      if (replayT) stopReplay(); hand.leave(); film = { draw, end }; addEventListener('keydown', key, true); addEventListener('resize', fit); box.onclick = end; body.append(box); body.classList.add('filming'); rotate(true); x.focus({ preventScroll: true });
+      (async () => {
+        try { const far = StageScene.on && StageScene.at !== 'play'; for (let first = true; ; first = false) { await G.film(f, () => { if (first && far) StageScene.view('play'); StageScene.refit(); return wait(first && far && !still.matches ? 1350 : 600); }); f.say(''); f.hide(); } }
+        catch (e) { if (e !== STOP) { console.error(e); end(); } }
+      })();
+    }
     // a finished game tilts back once its last move has come to rest; a tap lays it flat to study
     function sceneView() {
+      if (film) return;
       const end = ended(); if (!end) { endAt = 0; laid = false; } else if (!endAt) { endAt = performance.now() + settle(); setTimeout(sceneView, settle() + 50); }
       const to = setup() ? 'lobby' : end && tip(game).reason !== 'resign' && !laid && performance.now() >= endAt ? 'end' : 'play'; if (StageScene.at !== to) StageScene.view(to); else StageScene.refit();
     }
@@ -683,10 +715,11 @@
       UI.phone({ verdict: G.solved, refit: () => StageScene.refit() });
       const set = (k, v) => { PREF[k] = v ? 1 : 0; try { localStorage.setItem('qqq-q-prefs', JSON.stringify(PREF)); } catch { } document.body.classList.toggle('no-coord', !PREF.coord); if (k === 'above') { G.art = artNow(); StageScene.use(G.art); rotate(true); } refresh(); };
       UI.prefs({ scene: StageScene, draw() { rotate(true); refresh(); }, recolor: Tube.recolor, pref: k => !!PREF[k], set, coords: !!G.coords, above: !!G.above })?.gear();
+      const acts = document.querySelector('.hdr-acts'); if (G.film && acts) { const b = document.createElement('button'); b.type = 'button'; b.className = 'hbtn'; b.dataset.k = 'help'; b.title = '게임 방법'; b.setAttribute('aria-label', '게임 방법'); b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 9.3a2.9 2.9 0 1 1 4.3 2.5c-.9.5-1.5 1.1-1.5 2.1v.4M12 17.6h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>'; b.onclick = showFilm; acts.prepend(b); }
       // the sounds come from the scene, when things land; the result waits for the last of them
       Fx.sound.voices = voices(() => still.matches || !StageScene.on ? 0 : settle()/1000 - .2); let heard = 0;
       StageScene.onland = (k, i) => {
-        const t = performance.now(); if (StageScene.at === 'lobby' || (k === 'roll' && t - heard < 60)) return; if (k === 'roll') heard = t; if (!/^(roll|orb|load|shot|tray)$/.test(k)) felt();
+        const t = performance.now(); if (StageScene.at === 'lobby' || (k === 'roll' && t - heard < 60)) return; if (k === 'roll') heard = t; if (!/^(roll|orb|load|shot|tray)$/.test(k) && !film) felt();
         QSound.at(StageScene.from, () => sound(k === 'turn' ? k + Math.max(0, Math.min(6, Math.round(i || 1) - 1)) : k));
       };
       StageScene.ontake = takeOff;      // the scene says when it is struck
