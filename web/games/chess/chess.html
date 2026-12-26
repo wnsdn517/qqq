@@ -714,8 +714,25 @@ Stage.mount({
   picture: (s, home, S) => M.picture(s.st.b.map(p => p ? (seatOf(colOf(p)) ^ home) + 2*KINDS.indexOf(p.toLowerCase()) : -1), S, !!home),
   art: ChessScene.art, above: ChessScene.study(M.art), demo: 'e2e4 e7e5 g1f3 d7d6 d2d4 c8g4 d4e5 g4f3 d1f3 d6e5 f1c4 g8f6 f3b3 d8e7 b1c3 c7c6 c1g5 b7b5 c3b5 c6b5 c4b5 b8d7 e1c1 a8d8 d1d7 d8d7 h1d1 e7e6 b5d7 f6d7 b3b8 d7b8 d1d8'.split(' '), demoFrom: 0,      // Morphy at the opera, 1858
   // how it is played: shown on the board (stage.js, showFilm)
-  film: { at: k => M.at(k), codes: ['e2e4', 'e7e5', 'd1h5', 'b8c6', 'f1c4', 'g8f6', 'h5f7'], taps: c => [c.slice(0, 2), c.slice(2, 4)].map(q => (8 - q[1])*8 + 'abcdefgh'.indexOf(q[0])), async run(f) {
-    await f.from(0); await f.me('말마다 가는 길이 달라요', 900); await f.foe(); await f.me('', 900); await f.foe(); await f.me('왕을 함께 노리고', 900); await f.foe(); await f.me('왕이 피할 수 없으면 이겨요', 4200); } },
+  film: { at: k => M.at(k), codes: ['e2e4', 'e7e5', 'd1h5', 'b8c6', 'f1c4', 'g8f6', 'h5f7'], taps: c => [c.slice(0, 2), c.slice(2, 4)].map(q => (8 - q[1])*8 + 'abcdefgh'.indexOf(q[0])),
+    parts: () => [...'pnbrqk'].map(p => ({ html: sign(p), name: NAMES[p] || (p === 'p' ? '폰' : '킹') })), async run(f) {
+    // men: 'Ke1 pd5', capitals the near side
+    const set = (men, t = 'w', c = '') => { const b = Array(64).fill(''); for (const q of men.split(' ')) b[(8 - q[2])*8 + 'abcdefgh'.indexOf(q[1])] = q[0]; const st = { b, t, c, ep: -1, hm: 0 }; return from1(st, [keyOf(st)], 0, null, null); };
+    await f.part(0, async () => {
+      await f.way(set('Kg1 kg8 Pe2'), '폰은 앞으로 한 칸, 처음에는 두 칸도 가요', 'e2e4');
+      await f.way(set('Kg1 kg8 Pe4 pe5 nd5'), '잡을 때만 앞쪽 대각선으로 가요', 'e4d5');
+      f.say('상대 폰이 옆으로 두 칸 지나가면'); await f.set(set('Kg1 kg8 Pe5 pd7', 'b')); await f.foe('d7d5', 1300); await f.way(null, '바로 다음 수에 뒤로 돌아가 잡아요 (앙파상)', 'e5d6');
+      await f.way(set('Kg1 kg6 Pb7'), '맨 끝줄에 닿으면 다른 말로 바뀌어요', 'b7b8q', { force: true }); });
+    await f.part(1, () => f.way(set('Kg1 kg8 Nd4 Pd5 Pe4 pe6'), '나이트는 두 칸 가서 옆으로 한 칸, 말도 뛰어넘어요', 'd4e6'));
+    await f.part(2, () => f.way(set('Kg1 kg8 Bc1 ng5'), '비숍은 대각선으로 원하는 만큼 가요', 'c1g5'));
+    await f.part(3, () => f.way(set('Kg1 kg8 Rd3 bd7'), '룩은 곧게 원하는 만큼 가요', 'd3d7'));
+    await f.part(4, () => f.way(set('Kg1 kg8 Qd4 ra7'), '퀸은 곧게도 대각선으로도 원하는 만큼 가요', 'd4a7'));
+    await f.part(5, async () => {
+      await f.way(set('Ke4 kg8'), '킹은 어느 쪽으로든 한 칸 가요', 'e4d5');
+      await f.way(set('Ke1 Rh1 kg8', 'w', 'K'), '아직 안 움직인 킹과 룩은 함께 움직여요 (캐슬링)', 'e1g1');
+      f.say('킹을 노리면 체크예요'); await f.set(set('Kg1 Pf2 Pg2 Ph2 Rd4 kg8 ra8', 'b')); await f.foe('a8a1', 1600); await f.way(null, '체크는 꼭 막거나 피해야 해요', 'd4d1');
+      await f.way(set('Kg1 Qf3 kh8'), '체크가 아닌데 둘 곳이 없으면 비겨요', 'f3f7', { rest: 2400 });
+      f.say(''); await f.from(6); await f.me('킹이 피할 수 없으면 이겨요', 4000); }); } },
   hand(api) { const h = ChessScene.hand(M.hand(api, rules), () => rules.from(api.state)), clear = h.clear; return { ...h, clear() { pick?.(); clear(); } }; },
   sides: sidesOf,
 });

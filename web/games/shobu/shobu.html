@@ -146,8 +146,14 @@ Stage.mount({
 
   // how it is played: shown on the board (stage.js, showFilm)
   film: { at: k => [ShobuScene.X(k), ShobuScene.Y(k)], taps(m) { const { way, qb, qc, pb, pc } = S.open(m); return [qb*16 + qc, dest(qb, qc, way), pb*16 + pc]; }, async run(f) {
-    await f.from(0); await f.me(['내 쪽 판에서 돌을 옮기면', '', '색이 다른 판에서도 똑같이 움직여요'], 2300); await f.foe(undefined, 2400);
-    await f.me(['', '', '이때는 상대 돌도 밀어내요'], 2600); await f.from(46); await f.me(['', '', '한 판에서 모두 떨어뜨리면 이겨요'], 4600); } },
+    // a turn: from board qb the step d (0 up, then clockwise) n far, and the stone pc of board pb that follows; men: [board, cell, side + 1]
+    const go = (d, n, qb, qc, pb, pc) => S.pack({ way: d*2 + n - 1, qb, qc, pb, pc }), set = men => { const b = new Uint8Array(64); for (const [k, c, v] of men) b[k*16 + c] = v; return { ...begin(), b }; };
+    await f.from(0); await f.way(null, ['내 쪽 두 판 중 하나에서 돌을 골라', '곧게나 대각선으로 한두 칸 가요', '색이 다른 판의 돌도 똑같이 움직여요'], 61358, { rest: 2000 }); await f.foe(3142, 2200);
+    await f.way(set([[0, 0, 2], [0, 2, 2], [0, 14, 1], [1, 1, 2], [1, 3, 2], [1, 9, 1], [2, 13, 1], [2, 15, 1], [2, 9, 2], [2, 3, 2], [3, 1, 2], [3, 12, 1]]), '처음 고른 돌은 아무것도 밀 수 없어요', go(2, 1, 2, 13, 1, 9), { stay: 1, look: 2600, rest: 200 });
+    await f.way(set([[0, 0, 2], [0, 2, 2], [0, 14, 1], [1, 5, 2], [1, 3, 2], [1, 9, 1], [2, 13, 1], [2, 3, 2], [3, 1, 2], [3, 12, 1]]), '따라가는 돌은 상대 돌 하나를 밀어내요', go(0, 1, 2, 13, 1, 9), { rest: 2400 });
+    await f.way(set([[0, 0, 2], [0, 2, 2], [0, 14, 1], [1, 5, 2], [1, 9, 2], [1, 13, 1], [2, 13, 1], [2, 3, 2], [3, 1, 2], [3, 10, 1], [3, 14, 1]]), '두 개는 못 밀고, 내 돌도 못 밀어요', go(0, 1, 2, 13, 3, 10), { stay: 2, look: 2300, rest: 200 });
+    await f.way(set([[0, 0, 2], [0, 2, 2], [0, 14, 1], [1, 1, 2], [1, 3, 2], [1, 5, 1], [2, 13, 1], [2, 3, 2], [3, 0, 2], [3, 12, 1]]), '판 밖으로 밀린 돌은 없어져요', go(0, 1, 2, 13, 1, 5), { rest: 2600 });
+    f.say(''); await f.from(46); await f.me(['', '', '한 판에서 모두 떨어뜨리면 이겨요'], 4600); } },
   // a stone at home, where it goes, then the stone that makes the same step on a board of the other colour: each a tap, or a drag from one to the other
   hand(api) {
     let sel = -1, to = -1, way = -1, hot = -1, from = -1, list = [], ends = []; const s = () => api.state, cellOf = p => { if (p.cell !== undefined) return p.cell; const x = p.x - (p.x < 0 ? -130 : 130), y = p.y - (p.y < 0 ? -136 : 136), c = Math.floor(x/P + 2), r = Math.floor(y/P + 2); return c < 0 || r < 0 || c > 3 || r > 3 ? -1 : (p.y < 0 ? 0 : 32) + (p.x < 0 ? 0 : 16) + r*4 + c; };
