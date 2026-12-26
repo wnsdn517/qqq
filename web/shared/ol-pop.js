@@ -1,6 +1,6 @@
 // Online pop-up shared by the home page and every game page: a small pill (live count / opponent state) that opens a
 // bottom sheet with chat, public rooms, who is online, and - inside a game room - the opponent.
-//   OlPop.mount({ fab })           once per page (home and games); fab: the big button of the home pages, where new rooms are announced too
+//   OlPop.mount({ home, bar })     once per page (home and games); home: new rooms are announced too, and nothing floats: bar = the place for the line with who is here
 //   OlPop.call(msg)                lobby.js: a line of the public chat calls me (@name): shown wherever I am
 //   OlPop.setRoom(info | null)     online.js: {code, connected, status} while a game room is joined
 //   OlPop.roomChat(opts)           online.js: mounts the room chat (QChat opts: model, send, canSend, getName) into the sheet; returns its ui
@@ -123,17 +123,27 @@
 /* what the other side says hangs from that button */
 .op-toast[data-pos=btn]{left:auto;right:max(12px,env(safe-area-inset-right));max-width:min(280px,calc(100vw - 40px));border-radius:18px 5px 18px 18px;transform-origin:100% 0;animation-name:opSay}
 @keyframes opSay{from{opacity:0;transform:scale(.7)}}
-/* the home pages: one big bubble; at the top of the page it also says how many are here */
-.op-pill.op-fab{left:auto;width:auto;height:56px;min-width:56px;padding:0 15px;gap:0;border:0;border-radius:28px;background:#2f6bff;color:#fff;font-size:15px;box-shadow:0 14px 30px -10px rgb(20 50 140 / .75)}
-.op-fab>svg{width:26px;height:26px;flex:none}
-.op-fab .op-dot{display:none}
-.op-fab .op-label{position:static;width:auto;height:auto;clip:auto;max-width:0;opacity:0;transition:max-width .32s cubic-bezier(.2,.8,.2,1),margin .32s cubic-bezier(.2,.8,.2,1),opacity .2s}
-.op-fab.wide .op-label{max-width:210px;margin:0 4px 0 9px;opacity:1}
-.op-fab .op-badge{position:absolute;right:-3px;top:-3px;min-width:22px;height:22px;border-radius:11px;font-size:12px;box-shadow:0 0 0 3px var(--bg)}
-.op-fab .op-badge:not([hidden]){animation:opPop .34s cubic-bezier(.2,1.5,.4,1)}
-.op-fab.say>svg{animation:opNod .5s cubic-bezier(.2,.8,.2,1)}
-@keyframes opNod{30%{transform:translateY(-4px) rotate(-8deg) scale(1.1)}65%{transform:translateY(1px) rotate(3deg)}}
-.op-toast[data-pos=fab]{left:auto;right:max(14px,env(safe-area-inset-right));top:auto;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 66px);max-width:min(300px,calc(100vw - 28px));border-radius:18px 18px 6px 18px;transform-origin:calc(100% - 28px) 100%;animation-name:opSay}
+/* the home page: no button that floats, but a line of the page: who is here, and what was said last */
+.op-pill.op-bar{position:relative;right:auto;bottom:auto;z-index:auto;display:flex;width:100%;height:52px;gap:12px;padding:0 14px 0 10px;border:0;border-radius:16px;background:var(--surface);box-shadow:none;font-weight:600;font-size:14.5px;text-align:left;transition:background .2s}
+.op-pill.op-bar:active{transform:scale(.99)}
+@media (hover:hover){.op-pill.op-bar:hover{transform:none;background:var(--surface-2)}}
+.op-pill.op-bare{display:none}
+.op-bar .op-dot,.op-bar .op-label{display:none}
+.op-faces{display:flex;flex:none;padding-left:6px}
+.op-faces .op-av{width:32px;height:32px;margin-left:-6px;font-style:normal;font-size:13.5px;box-shadow:0 0 0 2.5px var(--surface);transition:box-shadow .2s}
+.op-faces .op-av.in{animation:opPop .34s cubic-bezier(.2,1.5,.4,1)}
+.op-last{flex:1;min-width:0;height:22px;line-height:22px;overflow:hidden}
+.op-last>div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim)}
+.op-last b{margin-right:7px;color:var(--ink,inherit);font-weight:750}
+.op-last.new>div{animation:opLine .42s cubic-bezier(.2,.8,.2,1)}
+@keyframes opLine{from{transform:translateY(100%);opacity:0}}
+.op-here{display:flex;align-items:center;gap:7px;flex:none;color:var(--dim);font-size:13.5px;font-weight:700;font-variant-numeric:tabular-nums}
+.op-here::before{content:'';width:8px;height:8px;border-radius:50%;background:#22c55e}
+.op-here:empty,.op-bar .op-badge:not([hidden])~.op-here{display:none}
+.op-bar .op-badge{min-width:22px;height:22px;border-radius:11px;font-size:12px}
+.op-bar .op-badge:not([hidden]){animation:opPop .34s cubic-bezier(.2,1.5,.4,1)}
+/* what pops up hangs from that line, or from the top of the screen when it is out of sight */
+.op-toast[data-pos=bar]{left:18px;right:18px;margin:0 auto;width:fit-content;min-width:min(260px,100%);max-width:420px;border-radius:18px}
 /* a room to go into: the picture of its game beside the words */
 .op-toast:not([hidden]):has(.game-ic){display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:11px;align-items:center;width:max-content;padding-left:11px}.op-toast .game-ic{grid-row:span 2}
 .game-ic{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:11px;overflow:hidden;color:#fff;font-size:17px;font-style:normal;font-weight:800;background:var(--dim)}
@@ -160,11 +170,11 @@
 .op-sheet[data-dual="1"] .op-chat .qchat-msg:not(.mine) b{display:none}
 .op-sheet[data-dual="1"][data-scope="chat"] .op-chat .qchat-msg:not(.mine) b{display:block}
 @media (max-width:640px){.op-sheet{left:0;right:0;bottom:0;width:100%;height:82svh;border-radius:24px 24px 0 0}.op-sheet[data-dual="1"]{height:min(560px,66svh)}}
-@media (prefers-reduced-motion:reduce){.op-sheet,.op-toast,.op-fab.say>svg{animation:none}.op-fab .op-label{transition:none}}`;
+@media (prefers-reduced-motion:reduce){.op-sheet,.op-toast,.op-last.new>div,.op-faces .op-av.in{animation:none}}`;
 
   let editing = false;
   let built = false, el = {}, lobby = null, mounted = false;
-  const S = { open: false, tab: 'chat', room: null, turnMine: false, unread: { chat: 0, room: 0 }, me: false, call: '', fab: false, rooms: new Set(), since: 0, lobbyUi: null, roomUi: null, toastTimer: 0, snap: null };
+  const S = { open: false, tab: 'chat', room: null, turnMine: false, unread: { chat: 0, room: 0 }, me: false, call: '', home: false, bar: null, rooms: new Set(), since: 0, lobbyUi: null, roomUi: null, toastTimer: 0, snap: null };
   const XICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>';
   const hue = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) >>> 0; return `hsl(${h % 360} 58% 52%)`; };
   const first = s => Array.from(String(s || '?').trim())[0] || '?';
@@ -201,11 +211,11 @@
       el.pill.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.500 5h13A2.500 2.500 0 0 1 21 7.500v7a2.500 2.500 0 0 1-2.500 2.500H12l-4.500 3.500V17h-2A2.500 2.500 0 0 1 3 14.500v-7A2.500 2.500 0 0 1 5.500 5Z"/><path d="M8 9.500h8M8 12.700h5"/></svg>');
       acts.prepend(el.pill);
     }
-    if (S.fab) {
-      el.pill.classList.add('op-fab'); el.pill.title = T('채팅');
-      el.pill.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.500h12A3.500 3.500 0 0 1 21.500 7v7a3.500 3.500 0 0 1-3.500 3.500h-5.500L7.600 21.300a.7.7 0 0 1-1.100-.6V17.500H6A3.500 3.500 0 0 1 2.500 14V7A3.500 3.500 0 0 1 6 3.500Z" fill="currentColor"/><g fill="#2f6bff"><circle cx="8" cy="10.500" r="1.350"/><circle cx="12" cy="10.500" r="1.350"/><circle cx="16" cy="10.500" r="1.350"/></g></svg>');
-      addEventListener('scroll', wide, { passive: true });
-    }
+    if (S.bar) {
+      el.pill.classList.add('op-bar'); el.pill.title = T('전체 채팅');
+      el.pill.insertAdjacentHTML('afterbegin', '<span class="op-faces" aria-hidden="true"></span><span class="op-last"><div></div></span>'); el.pill.insertAdjacentHTML('beforeend', '<span class="op-here"></span>');
+      el.faces = el.pill.querySelector('.op-faces'); el.last = el.pill.querySelector('.op-last'); el.here = el.pill.querySelector('.op-here'); S.bar.append(el.pill);
+    } else if (S.home) el.pill.classList.add('op-bare');
     el.pill.onclick = () => open(!S.open || !acts);
     // on a phone the sheet stands on the keyboard, and a tap on the board puts it away
     const vv = window.visualViewport, small = matchMedia('(max-width:640px)'), stand = () => {
@@ -295,9 +305,19 @@
   // a wide screen (PC) tries right above the chat pill first: its top-left is far from the board, at the screen's
   // edge, and easy to miss; a phone keeps top-left first
   const SPOTS = ['tl', 'bl', 'br', 'tr'], SPOTS_WIDE = ['br', 'tr', 'bl', 'tl'];
-  const wide = () => el.pill.classList.toggle('wide', S.fab && !!S.snap && S.snap.connected && S.snap.count > 1 && scrollY < 60);
+  const inSight = () => { if (!S.bar) return 0; const r = el.pill.getBoundingClientRect(); return r.top >= 0 && r.bottom < innerHeight - 80 ? r.bottom : 0; };
+  // the line of the home page: the faces of who is here, and the last thing said (or how many there are)
+  function drawBar(snap) {
+    if (!S.bar) return;
+    const who = [...(snap.people || []).map(p => p.n), snap.me].filter(Boolean).slice(0, 4), was = el.faces.dataset.k ? el.faces.dataset.k.split('\n') : null, k = snap.connected ? who.join('\n') : '';
+    if (el.faces.dataset.k !== k) { el.faces.dataset.k = k; el.faces.innerHTML = k ? who.map(n => `<i class="op-av${was && !was.includes(n) ? ' in' : ''}" style="background:${hue(n)}">${esc(first(nickOf(n)))}</i>`).join('') : ''; el.faces.hidden = !k; }
+    const m = S.lobbyUi && S.lobbyUi.model.list().filter(m => m.s !== 'sys').pop(), inv = m && lobby.invite ? lobby.invite(m.x) : null;
+    const say = !snap.connected ? `<b>${esc(T('전체 채팅'))}</b>${esc(T(snap.failed ? '연결 안 됨' : '연결 중'))}` : m ? `<b>${esc(m.n === '익명' ? T('익명') : nickOf(m.n))}</b>${esc(inv ? inv.name + ' · ' + T('한 판 할 사람을 찾아요') : m.x)}` : `<b>${esc(T('전체 채팅'))}</b>${esc(T(snap.count + '명 접속 중'))}`;
+    if (el.last.dataset.k !== say) { const first = !el.last.dataset.k; el.last.dataset.k = say; el.last.firstChild.innerHTML = say; el.last.classList.remove('new'); if (!first) { void el.last.offsetWidth; el.last.classList.add('new'); } }
+    el.here.textContent = snap.connected && m ? snap.count : '';
+  }
   function placeToast() {
-    if (S.fab) { el.toast.dataset.pos = 'fab'; return; }
+    if (S.home) { el.toast.dataset.pos = 'bar'; const y = inSight(); el.toast.style.top = y ? Math.round(y + 8) + 'px' : ''; return; }
     if (el.pill.classList.contains('op-btn')) { el.toast.dataset.pos = 'btn'; el.toast.style.top = Math.round(el.pill.getBoundingClientRect().bottom + 8) + 'px'; return; }
     // measured without the entrance animation (its first frame is shifted and scaled), with a 4 px margin
     el.toast.style.animation = 'none';
@@ -324,7 +344,6 @@
     el.toast.dataset.tab = tab; el.toast.hidden = false;
     placeToast();
     el.toast.style.animation = 'none'; void el.toast.offsetWidth; el.toast.style.animation = '';
-    if (S.fab) { el.pill.classList.remove('say'); void el.pill.offsetWidth; el.pill.classList.add('say'); }
     clearTimeout(S.toastTimer);
     const away = () => { S.toastTimer = setTimeout(hideToast, me ? 9000 : href ? 6500 : 4200); };
     if (me && document.hidden) document.addEventListener('visibilitychange', away, { once: true }); else away();      // it waits for somebody to look
@@ -335,14 +354,16 @@
     if (me) { if (S.call === m.id) return; S.call = m.id; }      // it comes here by two ways
     const showing = S.open && S.tab === kind, who = m.n === '익명' ? T('익명') : nickOf(m.n);
     if (!showing) { S.unread[kind]++; if (me) S.me = true; badge(); }
+    if (S.bar && kind === 'chat') drawBar(S.snap || lobby.snapshot());
     const inv = kind === 'chat' && lobby && lobby.invite ? lobby.invite(m.x) : null; if (inv) S.rooms.add(inv.code);
     if (inv && !me) { if (!S.open) toast(who, inv.name + ' · ' + T('한 판 할 사람을 찾아요'), kind, { href: inv.href, g: inv.g }); return; }
+    if (S.bar && !me && inSight()) return;      // the line itself says it
     if (!S.open) toast(me ? who + ' · ' + T('나를 불렀어요') : (kind === 'room' ? T('상대 채팅') + ' · ' : S.room ? T('전체 채팅') + ' · ' : '') + who, m.x, kind, { me });
   }
   const roomHref = r => new URL(r.g + '/?room=' + r.c + (r.w ? '&watch=1' : ''), SELF).href;
   // the home pages say when a room opens; those that were there before the page only stand in the list
   function newRooms(snap) {
-    if (!S.fab || !snap.connected) return;
+    if (!S.home || !snap.connected) return;
     S.since ||= Date.now();
     for (const r of snap.rooms || []) {
       if (S.rooms.has(r.c)) continue;
@@ -372,9 +393,9 @@
       el.label.textContent = rs.text;
     } else {
       el.dot.className = 'op-dot' + (snap.connected ? ' on' : '');
-      el.label.textContent = snap.connected && snap.count ? (S.fab ? T(snap.count + '명 접속 중') : T('온라인') + ' ' + snap.count) : T('온라인');
+      el.label.textContent = snap.connected && snap.count ? T('온라인') + ' ' + snap.count : T('온라인');
     }
-    wide(); newRooms(snap);
+    drawBar(snap); newRooms(snap);
     drawTabs();
     if (el.inv) el.inv.hidden = !(room && room.invite && room.copy);
     // rooms
@@ -388,7 +409,7 @@
   }
 
   async function mount(o) {
-    if (mounted) return; mounted = true; S.fab = !!(o && o.fab);
+    if (mounted) return; mounted = true; S.home = !!(o && o.home); S.bar = (o && o.bar) || null;
     build(); drawTabs(); badge();
     if (!window.Lobby) await load('lobby.js');
     lobby = window.Lobby;
