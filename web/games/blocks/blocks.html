@@ -543,7 +543,7 @@ const setup = () => document.body.classList.contains('setup'), shown = () => RV 
 // p is a colour, a player has one of them or two (st.two); a player's own number is that of the first one
 const own = (p, st = shown()) => st ? BK.ownerOf(st, p) : p, seatsOf = st => st.two ? 2 : st.np, totals = st => BK.results(st).scores, HUES = ['파랑', '주황', '초록', '보라'];
 const nextOf = (w, st) => { if (st.two) for (let k = 0; k < 4; k++) { const p = (st.cur + k) % 4; if (own(p, st) === w && !st.out[p]) return p; } return w; };      // the colour a player lays next
-const isHuman = p => !G || (G.mode === 'local' ? !G.aiSeats[own(p, G.st)] : own(p, G.st) === G.mySeat), myTurn = () => !!(G && !RV && !G.over && !G.busy && !setup() && isHuman(G.st.cur));
+const isHuman = p => !G || (G.mode === 'local' ? !G.aiSeats[own(p, G.st)] : own(p, G.st) === G.mySeat), myTurn = () => !!(G && !RV && !G.over && !G.busy && !setup() && isHuman(G.st.cur) && !(G.mode === 'online' && document.body.classList.contains('ol-over')));
 // who sits below the board: at one device the last person to move while the AI thinks
 let seatNear = 0; const home = () => RV ? nextOf(RV.home, RV.st) : !G ? 0 : G.mode !== 'local' ? nextOf(G.mySeat, G.st) : isHuman(G.st.cur) && !G.st.over && !G.over ? seatNear = G.st.cur : nextOf(own(seatNear), G.st);
 const nameOf = c => { const m = modeNow(), st = shown(), p = own(c), np = st ? seatsOf(st) : cfg.np; return m === 'ai' ? p === 0 ? '나' : np === 2 ? 'AI' : 'AI ' + p : m === 'online' && p === home() ? '나' : (p + 1) + 'P'; };
@@ -683,17 +683,19 @@ function hands() { const on = !!sel && myTurn(); document.body.classList.toggle(
 const winners = () => { if (RV || G.quit == null) return BK.results(shown()).winners; if (G.st.two) return [1 - G.quit]; const n = p => BK.scoreOf(G.st, p).total; return [Array.from({ length: G.st.np }, (_, p) => p).filter(p => p !== G.quit).sort((a, b) => n(b) - n(a))[0]]; }, closing = () => performance.now() < closeTill;
 function say(t) { toastText = t; clearTimeout(toastT); if (t) toastT = setTimeout(() => { toastText = ''; status(); }, 2600); status(); }
 const lookLive = k => look({ rec: { moves: G.moves, level: G.level }, live: true, np: seatsOf(G.st), mode: G.mode, home: own(home()) }, k); let btnKey = '';
+let roomNote = ''; const roomBtns = () => [['나가기', () => Online.leave(), Online.alone], ...(Online.alone ? [] : [['새 게임', () => Online.requestRematch(), true]])];      // the end of a game in a room; one given up or out of time (body.ol-over) has no result of its own
 function status() {
-  const box = $('status'), t = $('statusText'), body = document.body, end = !!G && G.over && !RV && !closing() && !setup(), btns = []; let text = setup() ? '' : toastText;
+  const box = $('status'), t = $('statusText'), body = document.body, end = !!G && G.over && !RV && !closing() && !setup(), gone = !!G && G.mode === 'online' && !end && !RV && !closing() && !setup() && body.classList.contains('ol-over'), btns = []; let text = setup() ? '' : toastText;
   body.classList.toggle('viewing', !!RV); body.classList.toggle('given', !!G && G.quit != null); body.classList.toggle('recording', !!RV && !RV.live); body.classList.toggle('closing', !!G && !RV && G.st.over && closing());
   if (RV) { text = `기록 보기 · ${RV.k} / ${RV.total}`; btns.push(['닫기', closeReplay]); }
   else if (end) {
     const w = winners(), sc = totals(G.st).map((n, p) => [p, n]).sort((a, b) => b[1] - a[1]);
     text = [w.length > 1 ? '무승부' : G.mode === 'local' ? `${nameOf(w[0])} 승리` : w[0] === G.mySeat ? '이겼어요!' : G.mode === 'ai' ? 'AI 승리' : '패배', ...(G.quit != null ? ['기권'] : []), ...(seatsOf(G.st) === 2 ? [sc.map(([p, n]) => `${T(nameOf(p))} ${n}`).join(' : ')] : sc.map(([p, n]) => `${T(nameOf(p))} ${n}`))].join(' · ');
-    btns.push(['기록 보기', () => lookLive(G.moves.length)], ['새 게임', () => G.mode === 'online' ? Online.requestRematch() : askNew(), true]);
+    btns.push(['기록 보기', () => lookLive(G.moves.length)], ...(G.mode !== 'online' ? [['새 게임', askNew, true]] : roomBtns()));
   }
-  const plain = !btns.length; box.classList.toggle('result', end); box.classList.toggle('plain', plain); box.classList.toggle('gone', plain && !text); box.dataset.res = !end ? '' : G.mode === 'local' || winners().length > 1 ? 'end' : winners()[0] === G.mySeat ? 'win' : 'loss';
-  if (end) { if (t.dataset.t !== text) { const [a, ...b] = text.split(' · '); t.dataset.t = text; t.replaceChildren(el('b', '', a), ' ', el('small', '', b.join(' · '))); if (G.prize) UI.prize(t, G.prize, 'AI ' + LV[G.level]); } } else { delete t.dataset.t; setText(t, text); }
+  else if (gone) { text = roomNote || '게임이 끝났어요'; btns.push(...roomBtns()); }
+  const plain = !btns.length; box.classList.toggle('result', end || gone); box.classList.toggle('plain', plain); box.classList.toggle('gone', plain && !text); box.dataset.res = !end ? gone ? 'end' : '' : G.mode === 'local' || winners().length > 1 ? 'end' : winners()[0] === G.mySeat ? 'win' : 'loss';
+  if (end || gone) { if (t.dataset.t !== text) { const [a, ...b] = text.split(' · '); t.dataset.t = text; t.replaceChildren(el('b', '', a), ' ', el('small', '', b.join(' · '))); if (end && G.prize) UI.prize(t, G.prize, 'AI ' + LV[G.level]); } } else { delete t.dataset.t; setText(t, text); }
   const key = btns.map(b => b[0]).join('|'); if (key !== btnKey) { btnKey = key; $('statusBtns').textContent = ''; for (const [label, run, blue] of btns) { const b = el('button', 'btn' + (blue ? ' primary' : ''), label); b.onclick = run; $('statusBtns').append(b); } }
 }
 function moves() {
@@ -824,7 +826,7 @@ document.addEventListener('records:open', records);
 // ---------- the lobby ----------
 function controls() {
   const n = cfg.np, local = cfg.mode === 'local', online = document.body.classList.contains('online-mode'); if (!online) { $('tabAi').setAttribute('aria-selected', !local); $('tabLocal').setAttribute('aria-selected', local); } if (cfg.aiSeats.slice(0, n).every(Boolean)) cfg.aiSeats[0] = false;      // at least one person
-  const row = $('playerRow'), at = online && $('olIdle') || $('prepMain'); if (row.parentElement !== at) at.prepend(row);      // how many play is asked for a room as well
+  const row = $('playerRow'), at = online && $('olIdle') || $('prepMain'); if (row.parentElement !== at) online ? at.insertBefore(row, $('olFirst')) : at.prepend(row);      // how many play is asked for a room as well
   $('sizeRow').hidden = online || n !== 2; for (const b of $('sizeSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === cfg.size));      // on the large one two players have two colours each
   $('aiRow').hidden = !local; $('levelRow').hidden = local && !cfg.aiSeats.slice(0, n).some(Boolean); const seg = $('aiSeg'); while (seg.children.length > n) seg.lastChild.remove(); for (let i = 0; i < n; i++) { const b = seg.children[i] || seg.appendChild(el('button')); b.type = 'button'; b.dataset.v = i; setText(b, `${i + 1}P ${cfg.aiSeats[i] ? 'AI' : '사람'}`); b.setAttribute('aria-pressed', String(!cfg.aiSeats[i])); }
   for (const b of $('playerSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === n)); const box = $('foes'), info = $('foeInfo');
@@ -835,7 +837,7 @@ function controls() {
   Object.keys(FOES).forEach((k, i) => { const on = k === cfg.level; box.children[i].setAttribute('aria-checked', on); box.children[i].tabIndex = on ? 0 : -1; info.children[i].classList.toggle('on', on); });
 }
 $('foes').onkeydown = e => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); const ks = Object.keys(FOES); cfg.level = ks[(ks.indexOf(cfg.level) + d + ks.length) % ks.length]; saveCfg(); controls(); $('foes').querySelector('[aria-checked=true]').focus({ preventScroll: true }); };
-const setMode = v => { const go = () => { cfg.mode = v; saveCfg(); if (G || RV) toSetup(); else { controls(); refresh(); } }; if (running() && v !== cfg.mode) Fx.ask({ title: '새 게임을 시작할까요?', body: '진행 중인 판은 사라져요.', cancel: '계속하기', ok: '새 게임', confirm: go }); else go(); };
+const setMode = v => { const go = () => { cfg.mode = v; saveCfg(); if (G || RV) toSetup(); else { controls(); refresh(); } }; if (running() && v !== cfg.mode) UI.dropGame(go); else go(); };
 $('tabAi').onclick = () => setMode('ai'); $('tabLocal').onclick = () => setMode('local'); $('playerSeg').onclick = e => { const v = +e.target.dataset?.v; if (v) { cfg.np = v; saveCfg(); controls(); } };
 $('sizeSeg').onclick = e => { const v = +e.target.dataset?.v; if (v) { cfg.size = v; saveCfg(); controls(); } };
 $('aiSeg').onclick = e => { const i = e.target.dataset?.v; if (i === undefined) return; const next = cfg.aiSeats.slice(0, cfg.np); next[i] = !next[i]; if (next.every(Boolean)) return; cfg.aiSeats[i] = next[i]; saveCfg(); controls(); };
@@ -881,12 +883,12 @@ controls(); refresh();
 const leaveRoom = () => { onlineSeat = -1; toSetup(); };
 Online.mount({
   id: 'blocks', colors: [0, 1, 2, 3], colorName: c => (c + 1) + 'P', seats: () => cfg.np, sides: list => sidesOf(list), turn: () => !G || G.over || G.st.over ? null : G.st.cur,
-  enter(c, lobby) { if (lobby) return leaveRoom(); onlineSeat = c; if (window.Online?.seatCount) cfg.np = Online.seatCount; Setup.leave(() => beginGame()); }, leave: leaveRoom,
+  enter(c, lobby) { if (lobby) return leaveRoom(); onlineSeat = c; if (window.Online?.seatCount) cfg.np = Online.seatCount; roomNote = ''; Setup.leave(); beginGame(); }, leave: leaveRoom,
   load(ms) { if (!G || G.mode !== 'online') return; const st = BK.newState(seatsOf(G.st), G.st.N), list = []; BK.settle(st); for (const n of ms) { const m = decMove(n, st.cur); if (!m || !isLegal(st, m)) break; BK.play(st, m); list.push(m); } rebuildFrom(list); },
   play(n) { if (!G || G.mode !== 'online' || G.over) return false; const m = decMove(n, G.st.cur); if (!m || !isLegal(G.st, m)) return false; if (RV) closeReplay(); doMove(m); return true; },
   // a seat without a person: this page plays it, then the move goes to the room
   aiPlay(p, done) { if (!G || G.mode !== 'online' || G.over || G.st.cur !== p) return done(-1); const my = G.gen; pick(p, m => { if (!G || G.gen !== my || !m || !isLegal(G.st, m)) return done(-1); doMove(m); done(encMove(m)); }); },
-  moves: () => G ? G.moves.map(encMove) : [], notice: t => say(t),
+  moves: () => G ? G.moves.map(encMove) : [], notice: t => { roomNote = t; if (document.body.classList.contains('ol-over')) refresh(); say(t); },
 });
 if (!fromHash() && !/[?&]room=/.test(location.search)) resume();
 </script>

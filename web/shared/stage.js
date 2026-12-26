@@ -352,7 +352,7 @@
     function toSetup() { halt(); view = tour = null; stopReplay(); live = false; game = make(); note(''); toast = notice = ''; hand.clear(); Setup.enter(() => { controls(); rotate(true); refresh(); }); }
     function setMode(m) {
       if (m === mode) return; const go = () => { mode = m; store.set('mode', m); toSetup(); };
-      if (live && !setup() && game.line.codes.length && !over() && mode !== 'online') Fx.ask({ title: '새 게임을 시작할까요?', body: '진행 중인 판은 사라져요.', cancel: '계속하기', ok: '새 게임', confirm: go }); else go();
+      if (live && !setup() && game.line.codes.length && !over() && mode !== 'online') UI.dropGame(go); else go();
     }
     const note = t => { const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; };
     function say(t) { toast = t; clearTimeout(toastT); if (t) toastT = setTimeout(() => { toast = ''; status(); }, 2600); status(); }
@@ -497,7 +497,7 @@
     function bars() {
       const { g, n } = cur(), s = now(), rest = passedAt(g.line, n) ? 1 - s.turn : -1, home = homeOf(g), w = closing() ? null : s.over, playing = !view && live && s.over === null;
       for (const [key, c] of [['Top', 1 - home], ['Bot', home]]) {
-        const act = s.over === null && s.turn === c, mine = g.mode === 'local' || c === g.mySeat, busy = playing && act && (mine ? g.mode !== 'online' || onlineOn() : g.mode === 'ai' ? thinking : onlineOn()), bar = $('bar' + key); bar.style.setProperty('--c', colorOf(g, c));
+        const act = s.over === null && s.turn === c && !(playing && g.mode === 'online' && document.body.classList.contains('ol-over')), mine = g.mode === 'local' || c === g.mySeat, busy = playing && act && (mine ? g.mode !== 'online' || onlineOn() : g.mode === 'ai' ? thinking : onlineOn()), bar = $('bar' + key); bar.style.setProperty('--c', colorOf(g, c));
         const cls = `seat-bar ${c === home ? 'you' : 'opp'}${act ? ' active' : ''}${w === c ? ' won' : ''}${w === 1 - c ? ' lost' : ''}${playing && g.mode === 'online' && !mine && !onlineOn() ? ' away' : ''}${busy ? ' thinking' : ''}${w === null && c === rest ? ' rest' : ''}`; if (bar.className !== cls) bar.className = cls;
         setLine($('name' + key), nameOf(g, c)); const sub = $('sub' + key); sub.hidden = g.mode !== 'ai' || mine; if (!sub.hidden) setLine(sub, LV[g.level] || '');
         const ai = $('ai' + key); ai.hidden = g.mode !== 'local' || !playing || setup(); ai.onclick = () => takeOver(c);
@@ -514,12 +514,14 @@
       const pk = playing && !setup() && rest >= 0 ? g.t0 + '/' + n : ''; if (pk !== passKey) { passKey = pk; if (pk) passRun(rest === home ? 'Bot' : 'Top', rest === home ? 'Top' : 'Bot'); }
     }
     const result = (g, s) => { const w = s.over; return [w === 2 ? '무승부' : g.mode === 'local' ? `${names[side(g, w)]} 승리` : w === g.mySeat ? '이겼어요!' : g.mode === 'ai' ? 'AI 승리' : '패배', ...(s.reason === 'resign' ? ['기권'] : [G.why?.(s), G.score?.(s, homeOf(g))]), `${g.line.codes.length}수`, g.practice && '이어 둔 판은 저장하지 않아요'].filter(Boolean).join(' · '); };
+    // the end of a game in a room: another one, or out of the room
+    const roomBtns = away => [['나가기', () => Online.leave(), away], ...(away ? [] : [['새 게임', () => Online.requestRematch(), true]])];
     function status() {
-      const box = $('status'), t = $('statusText'), b = $('statusBtns'), btns = [], wait = closing(), end = ended() && !wait, gone = mode === 'online' && onlineOn() && document.body.classList.contains('ol-over') && !end && !wait && !view; let text = '';
+      const box = $('status'), t = $('statusText'), b = $('statusBtns'), btns = [], wait = closing(), end = ended() && !wait, away = !!window.Online?.alone, gone = mode === 'online' && (onlineOn() || away) && document.body.classList.contains('ol-over') && !end && !wait && !view; let text = '';
       document.body.classList.toggle('closing', wait); document.body.classList.toggle('recording', !!view?.g.rec); document.body.classList.toggle('viewing', !!view); viewer();
       if (view) { text = `기록 보기 · ${view.n} / ${view.g.line.codes.length}`; btns.push(['닫기', closeReplay]); }
-      else if (end) { text = result(game, tip(game)) + (mode === 'online' && notice ? ' · ' + notice : ''); btns.push(...(G.vague ? [['기록 보기', () => showAt(game.line.codes.length - 1)]] : [['돌아보기', openTour]]), ['새 게임', () => mode === 'online' ? Online.requestRematch() : askNew(), true]); }
-      else if (gone) { text = notice || '게임이 끝났어요'; btns.push(['새 게임', () => Online.requestRematch(), true]); }
+      else if (end) { text = result(game, tip(game)) + (mode === 'online' && notice ? ' · ' + notice : ''); btns.push(...(G.vague ? [['기록 보기', () => showAt(game.line.codes.length - 1)]] : [['돌아보기', openTour]]), ...(mode === 'online' ? roomBtns(away) : [['새 게임', askNew, true]])); }
+      else if (gone) { text = notice || '게임이 끝났어요'; btns.push(...roomBtns(away)); }
       else if (mode === 'online' && !onlineOn()) text = window.Online?.status || '방을 만들거나 코드로 참가하세요';
       else if (!wait) text = toast || notice;
       const plain = !btns.length, res = end || gone; box.classList.toggle('result', res); box.classList.toggle('plain', plain); if (!plain || stay !== text) stay = ''; box.classList.toggle('gone', plain && !!text && stay === text);
@@ -679,8 +681,8 @@
     // ---------- the lobby ----------
     function controls() {
       $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local'); $('engineRow').hidden = mode !== 'ai'; $('startRow').hidden = mode === 'online'; $('colorRow').hidden = mode === 'online' || !!G.names && mode === 'local'; for (const e of document.querySelectorAll('.field.extra')) e.hidden = mode === 'online';
-      // where the host's settings hold for the room, they are chosen above 방 만들기
-      if (G.room) for (const x of FIELDS) { x.box.hidden = false; const at = mode === 'online' && $('olIdle'); if (at) { if (x.box.parentNode !== at) at.insertBefore(x.box, at.firstChild); } else if (x.box.parentNode !== $('prepMain')) $('setupNote').before(x.box); }
+      // where the host's settings hold for the room, they stand with the other choice of a room, who begins
+      if (G.room) for (const x of FIELDS) { x.box.hidden = false; const at = mode === 'online' && $('olIdle'); if (at) { if (x.box.parentNode !== at) at.insertBefore(x.box, $('olFirst')); } else if (x.box.parentNode !== $('prepMain')) $('setupNote').before(x.box); }
       const seg = $('colorSeg').children; if (G.names) { setLine(document.querySelector('#colorRow .lbl'), '내 편'); setLine(seg[0], names[0] + ' (먼저)'); setLine(seg[1], names[1] + ' (나중)'); } else { setLine(seg[0], mode === 'local' ? ga(names[0]) + ' 먼저' : '내가 먼저'); setLine(seg[1], mode === 'local' ? ga(names[1]) + ' 먼저' : 'AI가 먼저'); } for (const b of seg) b.setAttribute('aria-pressed', (+b.dataset.v === 1) === (mode === 'local' ? localBlue === 1 : aiFirst));
       const box = $('foes'), info = $('foeInfo'); if (!box.firstChild) opponents(box, info);
       KEYS.forEach((k, i) => { const b = box.children[i], on = k === level; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; info.children[i].classList.toggle('on', on); if (on && box.contains(document.activeElement)) b.focus({ preventScroll: true }); });

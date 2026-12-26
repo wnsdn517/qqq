@@ -2844,6 +2844,7 @@ body.recording #status { order: 2; }
     let text = '', olResult = false;
     const btns = [];
     const add = (label, fn, primary) => btns.push([label, fn, primary]);
+    const roomBtns = () => { const away = window.Online.alone; add('나가기', () => window.Online.leave(), away); if(!away) add('새 게임', () => window.Online.requestRematch(), true); };      // the end of a game in a room
     // the buttons read the globals at click time, so a button built earlier stays correct
     const pw = null;   // the wall is confirmed on the board (wall-ov), not in the status card
     const wait = closing(), over = gameOver && !wait;      // the last step is still on its way: nothing is said about the end yet
@@ -2880,11 +2881,11 @@ body.recording #status { order: 2; }
         : ` · 레이팅 ${lastEloChange.from} → ${lastEloChange.to} (${lastEloChange.delta >= 0 ? '+' : ''}${lastEloChange.delta})`;
       if(mode === 'online' && notice) text += ' · ' + notice;
       if(CNN || NN) add('돌아보기', reviewGame);
-      add('새 게임', () => mode === 'online' ? window.Online.requestRematch() : askWhichNew(), true);      // the same question as during a game
-    } else if(!wait && mode === 'online' && onlineOn() && document.body.classList.contains('ol-over')){   // resigned / timed out: the same result card as a win by the goal
+      if(mode === 'online') roomBtns(); else add('새 게임', askWhichNew, true);      // the same question as during a game
+    } else if(!wait && mode === 'online' && (onlineOn() || window.Online.alone) && document.body.classList.contains('ol-over')){   // resigned / timed out: the same result card as a win by the goal
       text = notice || '게임이 끝났어요';
       olResult = true;
-      add('새 게임', () => window.Online.requestRematch(), true);
+      roomBtns();
     } else if(mode === 'online' && !onlineOn()){
       text = window.Online?.status || '방을 만들거나 코드로 참가하세요';
     } else if(remoteLost){

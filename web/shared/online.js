@@ -48,19 +48,22 @@
     // PeerJS's default relay, kept as a fallback for networks where direct UDP fails
     { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
   ];
-  const OPTS = { config: { iceServers: ICE, iceCandidatePoolSize: 4 } };   // candidates gathered before the first dial
+  // no iceCandidatePoolSize: with candidates gathered ahead, Chrome's first link often stood at ICE "connected" without ever opening (20-35 s until the next try)
+  const OPTS = { config: { iceServers: ICE } };
   // DEAD_MS is long on purpose: Chrome throttles a hidden tab's timers to ~1/min, so the other side's pings can arrive that slowly.
   // Real network loss is detected by ICE (data channel closes) regardless of timers.
-  const BEAT_MS = 5000, BEAT_WAIT_MS = 4000, DEAD_MS = 90000, DIAL_MAX_MS = 30000, BUSY_MS = 20000, PROBE_MS = 8000;
+  const BEAT_MS = 5000, BEAT_WAIT_MS = 4000, DEAD_MS = 90000, DIAL_MAX_MS = 30000, OPEN_MAX_MS = 6000, BUSY_MS = 20000, PROBE_MS = 8000;
   const ACK_MS = 1500, ACK2_MS = 2500;   // a sent move unanswered for 1.5 s gets a probe; 2.5 s more of silence drops the link
   const MAX_TRIES = 60, MISS_MS = 500, MISS_MAX = 600;   // generic failures: backoff up to 3 s; "host not there yet": fixed 1 s
-  const TXT = { connecting: '연결 중…', waiting: '상대를 기다리는 중 · 들어오면 바로 시작해요', connected: '연결됨', reconnecting: '재연결 중…', full: '이미 두 명이 들어간 방이에요', failed: '연결하지 못했어요' };
+  const TXT = { connecting: '연결 중…', waiting: '상대를 기다리는 중 · 들어오면 바로 시작해요', seats: '사람을 기다리는 중 · 모이면 게임 시작을 누르세요', host: '방장이 시작하기를 기다리는 중', connected: '연결됨', reconnecting: '재연결 중…', full: '이미 두 명이 들어간 방이에요', failed: '연결하지 못했어요' };
   const TXT_DROP = '상대 연결이 끊겼어요 · 다시 연결하는 중';
   const $ = id => document.getElementById(id);
   // translated UI text (Korean when no dictionary is loaded)
   const T = s => (window.I18n && I18n.t ? I18n.t(s) : s);
   let A = null, peer = null, conn = null, code = '', host = false, gid = 0, closed = true, epoch = 0;
   let st = 'idle', statusText = '', hint = '', refused = false, failed = false, attempts = 0;
+  let alone = false;                // the other side left after the end: the board stays, nothing is connected any more
+  let opened = false;               // this room's code was registered by this tab before: a refusal is only the old registration dying
   let lastSeen = 0, lastRecon = 0, misses = 0, wantRematch = false, theyRematch = false, share = false;
   let beatTimer = 0, retryTimer = 0, dialTimer = 0, probeTimer = 0, dialAt = 0;
   let isPublic = true, lobbyLoaded = null;
@@ -93,10 +96,10 @@
   // Room session of this tab: a reload rejoins the same room as the same side.
   const SKEY = 'qqq-ol-room', SESSION_MS = 3 * 3600e3, HELD_KEY = 'qqq-ol-held', HELD_MS = 14 * 86400e3;
   function saveSession() {
-    if (!code || closed || !A || spec) return;
+    if (!code || closed || !A || spec || alone) return;
     try {
       sessionStorage.setItem(SKEY, JSON.stringify({ g: A.id, code, host, gid, first: firstSide, pair: pairTok, paired: wasPaired,
-        pub: isPublic, moves: A.moves(), who, res: resignedGid === gid ? resignedBy : '', t: Date.now(), seats: seatsN, started,
+        pub: isPublic, moves: A.moves(), who, res: resignedGid === gid ? resignedBy : '', over: isOver(), t: Date.now(), seats: seatsN, started,
         clk: clk ? { key: clkKey, left: Math.max(0, clk.end - Date.now()) } : clkSaved }));
     } catch { }
   }
@@ -121,9 +124,10 @@
   // the pop-up with its chat, and the way to other people. Pages that show nothing of them before somebody turns to 온라인 (ui.js) get them then
   let extra = null;
   const extras = () => extra ||= (warmUp(), loadPop().then(P => { if (P) { P.mount(); render(); } return loadChatLib(); }).then(setupChat));
+  let peerLib = null;
   function loadPeer() {
     if (window.Peer) return Promise.resolve();
-    return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = PEERJS_URL; s.onload = ok; s.onerror = () => bad(new Error('peerjs')); document.head.appendChild(s); });
+    return peerLib ||= new Promise((ok, bad) => { const s = document.createElement('script'); s.src = PEERJS_URL; s.onload = ok; s.onerror = () => { peerLib = null; bad(new Error('peerjs')); }; document.head.appendChild(s); });
   }
   const rnd = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
   const newCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
@@ -184,7 +188,7 @@
     if (!C || chatUi) return;
     const model = C.createModel({ persist: { key: 'qqq-chat-room', store: 'session', ttl: 3 * 3600e3 } });
     const o = {
-      model, title: '대화', placeholder: '상대에게 메시지 · Enter', open: false,
+      model, title: '대화', placeholder: matchMedia('(pointer: coarse)').matches ? '상대에게 메시지' : '상대에게 메시지 · Enter', open: false,
       getName: () => (window.Lobby && window.Lobby.nickname) || '',
       from: () => '',
       canSend: () => (conn?.open ? '' : '상대가 연결되면 보낼 수 있어요'),
@@ -365,7 +369,9 @@
     }
     $('olCopy').onclick = copy;
     $('olShare').onclick = shareToChat;
-    $('olLeave').onclick = () => { if (inGame()) return; forfeitWin(); tx({ t: 'bye' }); leave(''); };
+    $('olLeave').onclick = leaveRoom;
+    // home from a finished game: the room is given up, so the page does not go back into it later
+    document.querySelector('.logo')?.addEventListener('click', () => { if (code && !closed && isOver()) { tx({ t: 'bye' }); clearSession(); code = ''; } });
     $('olStart').onclick = startMulti;
     $('olPublic').onchange = () => { try { localStorage.setItem('qqq-online-public', $('olPublic').checked ? '1' : '0'); } catch { } };
     try { const p = localStorage.getItem('qqq-online-public'); if (p === '0') $('olPublic').checked = false; } catch { }
@@ -443,7 +449,7 @@
     else if (conn?.open) st = 'connected';
     else if (host && peer?.open) st = 'waiting';
     else st = attempts ? 'reconnecting' : 'connecting';
-    statusText = hint || (spec && st === 'connected' ? '관전 중' : wasPaired && st !== 'connected' && st !== 'failed' && st !== 'full' ? TXT_DROP : TXT[st]);
+    statusText = hint || (spec && st === 'connected' ? '관전 중' : wasPaired && st !== 'connected' && st !== 'failed' && st !== 'full' ? TXT_DROP : multi && host && !started && (st === 'waiting' || st === 'connected') ? TXT.seats : multi && !host && !started && st === 'connected' ? TXT.host : TXT[st]);
     // A public room is listed only while it can accept a guest: never again once someone took the seat.
     if (host && window.Lobby) window.Lobby.setRoomBusy(!!pairTok || !(!failed && !refused && peer?.open && !conn?.open));
     render();
@@ -451,7 +457,7 @@
   // quick: going straight into a room (reload or invite link); skip the lobby
   // setup, whose view transition would land after the game was restored
   function open(quick) {
-    extras(); closed = false; tab.setAttribute('aria-selected', 'true');
+    extras(); loadPeer().catch(() => { }); closed = false; tab.setAttribute('aria-selected', 'true');
     document.body.classList.add('online-mode');
     for (const b of document.querySelectorAll('.tabs button')) if (b !== tab) b.setAttribute('aria-selected', 'false');
     panel.hidden = false; gid = 0; cheat = -1; restored = false;
@@ -484,17 +490,33 @@
     if (location.search.includes('room=')) history.replaceState(null, '', location.pathname);
     render();
   }
+  // 방 나가기: from the end of a game, a waiting room or a broken link, never out of a running game (기권 ends that)
+  function leaveRoom() {
+    if (closed || !code) return;
+    if (inGame()) { A.notice?.(NO_LEAVE); return; }
+    forfeitWin(); tx({ t: 'bye' }); leave('');
+  }
+  // the other side left once the game was over: its end stays on the board until this side leaves too
+  function stayAlone(msg) {
+    closePending(false); clearSession(); shut(); hint = msg; alone = failed = true; refresh();
+    A.notice?.(msg);
+  }
   function fail(msg) { failed = true; statusText = msg; st = 'failed'; render(); }
 
   // ---------- connection ----------
   // Drops every timer, link and peer of the current room; stale callbacks see conn/peer changed and ignore themselves.
-  function teardown() {
-    epoch++;
+  function shut() {
+    epoch++; hideAsk();
     clearInterval(beatTimer); clearTimeout(retryTimer); clearTimeout(dialTimer); clearTimeout(probeTimer); clearTimeout(ackTimer);
     const c = conn, p = peer;
     if (window.Lobby) window.Lobby.leaveRoom();
-    chatUi?.clear();
-    conn = null; peer = null; code = ''; host = false; gid = 0; cheat = -1; restored = false;
+    conn = null; peer = null;
+    // a last message (bye) still has to go out
+    setTimeout(() => { try { c?.close(); } catch {} try { p?.destroy(); } catch {} }, c?.open ? 300 : 0);
+  }
+  function teardown() {
+    shut(); chatUi?.clear(); alone = opened = false;
+    code = ''; host = false; gid = 0; cheat = -1; restored = false;
     refused = failed = false; attempts = 0; misses = 0; hint = ''; wantRematch = theyRematch = false;
     pairTok = ''; wasPaired = false; who = []; undoAsk = -1; resignedGid = -1; resignedBy = '';
     clearClock();
@@ -503,10 +525,8 @@
     spec = false; specSig = ''; clearInterval(specTimer);
     for (const sc of specs) { try { sc.close(); } catch { } }
     specs.clear();
-    for (const s of mconns) { try { s?.close(); } catch { } }
+    for (const s of mconns) if (s) setTimeout(() => { try { s.close(); } catch { } }, 300);
     mconns.length = 0; seatTok = []; aiSeats.clear(); aiBusy = false; started = false; multi = false; seatsN = 2; mySeat = 0;
-    try { c?.close(); } catch {}
-    try { p?.destroy(); } catch {}
   }
   // ses: a saved session of this tab (reload): same side, same game, same moves
   async function start(asHost, c, ses, watch) {
@@ -547,7 +567,7 @@
     if (typeof window.Peer !== 'function') return;   // a wake-up can arrive while PeerJS is still loading; start() builds once it is in
     const p = new window.Peer(host ? hostId(code) : undefined, OPTS);
     peer = p;
-    p.on('open', () => { if (p !== peer) return; hint = ''; if (!host) link(); refresh(); });
+    p.on('open', () => { if (p !== peer) return; hint = ''; opened = true; if (!host) link(); refresh(); });
     p.on('connection', c => { if (p !== peer) { try { c.close(); } catch {} return; } accept(c); });
     p.on('disconnected', () => { if (p === peer) { refresh(); retryIn(); } });
     p.on('error', e => { if (p === peer) onPeerError(e); });
@@ -555,7 +575,7 @@
   function onPeerError(e) {
     switch (e.type) {
       case 'unavailable-id':    // our room code is still registered somewhere: host retries a few times
-        if (host && (wasPaired || restored || gid > 0) && attempts < 30) { hint = '방을 다시 여는 중…'; retryIn(); }
+        if (host && (opened || wasPaired || restored || gid > 0) && attempts < 30) { hint = '방을 다시 여는 중…'; retryIn(); }
         else if (host && attempts < 5) { hint = '이미 쓰는 코드예요 · 다시 시도 중'; retryIn(); }
         else leave('이미 쓰는 코드예요 · 다른 코드로 만들어 주세요');
         return;
@@ -649,6 +669,15 @@
   // and the move would sit in the dead link until then. The other side answers every move (new clients) or a probe (any
   // client), so silence after a move means the link is dead: drop it, reconnect, and the sync on reconnect delivers the move.
   let ackTimer = 0;
+  // A side that sets up its board (or a slow phone) answers late although nothing is wrong. The browser itself keeps checking
+  // the path (ICE), page busy or not: while that says connected the silence is given BUSY_WAIT_MS before the link counts as dead.
+  const BUSY_WAIT_MS = 15000;
+  function dropSilent(c, since) {
+    if (conn !== c || !c?.open || lastSeen >= since || document.hidden) return;
+    const ice = c.peerConnection?.iceConnectionState;
+    if ((ice === 'connected' || ice === 'completed') && Date.now() - since < BUSY_WAIT_MS) { setTimeout(() => dropSilent(c, since), 1000); return; }
+    dropLink();
+  }
   function watchAck() {
     if (multi) return;
     const t = Date.now(), c = conn;
@@ -656,7 +685,7 @@
     ackTimer = setTimeout(() => {
       if (conn !== c || !c?.open || lastSeen >= t) return;
       tx({ t: 'p', q: 1 });
-      ackTimer = setTimeout(() => { if (conn === c && c.open && lastSeen < t) dropLink(); }, ACK2_MS);
+      ackTimer = setTimeout(() => dropSilent(c, t), ACK2_MS);
     }, ACK_MS);
   }
   // host: the game starts (seats without a human are played by the AI)
@@ -697,8 +726,8 @@
     clearTimeout(dialTimer);
     dialTimer = setTimeout(() => {
       if (conn !== c || c.open) return;
-      const ice = c.peerConnection?.iceConnectionState;
-      if ((ice === 'new' || ice === 'checking') && Date.now() - dialAt < DIAL_MAX_MS) return armDial(c);
+      const ice = c.peerConnection?.iceConnectionState;      // connected: the path stands, only the channel on it is still opening
+      if (Date.now() - dialAt < (ice === 'new' || ice === 'checking' ? DIAL_MAX_MS : ice === 'connected' || ice === 'completed' ? OPEN_MAX_MS : 0)) return armDial(c);
       conn = null; try { c.close(); } catch {} onLost();
     }, 1000);
   }
@@ -752,7 +781,7 @@
   }
   // bring peer and link back to a usable state; idempotent
   function resume() {
-    if (closed || !code) return;
+    if (closed || !code || alone) return;
     if (!peer || peer.destroyed) { build(); refresh(); return; }
     if (peer.disconnected) {
       if (Date.now() - lastRecon > 3000) { lastRecon = Date.now(); try { peer.reconnect(); } catch {} }
@@ -773,11 +802,11 @@
     // hidden tab (only its timers are throttled), so silence means the link is dead: drop it and reconnect.
     const c = conn, t = Date.now();
     tx({ t: 'p', q: 1 });
-    setTimeout(() => { if (conn === c && c.open && lastSeen < t && !document.hidden) dropLink(); }, BEAT_WAIT_MS);
+    setTimeout(() => dropSilent(c, t), BEAT_WAIT_MS);
   }
   // back in the foreground / network back: probe a link that may have died while suspended
   function wake() {
-    if (closed || !code) return;
+    if (closed || !code || alone) return;
     if (conn?.open) {
       const t = Date.now();
       tx({ t: 'p', q: 1 });
@@ -803,11 +832,11 @@
     if (d.t === 'typing') { chatUi?.typing?.(); return; }   // the other side is typing a line (chat only, no game state)
     if (d.t === 'sync') return onSync(d);
     if (d.t === 'move') return onMove(d);
-    if (d.t === 'rematch') { theyRematch = true; if (wantRematch) rematch(); else A.notice?.('상대가 새 게임을 원해요 · 새 게임을 누르면 시작'); }
+    if (d.t === 'rematch') { theyRematch = true; if (wantRematch) rematch(); else { A.notice?.('상대가 새 게임을 원해요 · 새 게임을 누르면 시작'); if (isOver()) askRematch(); } return; }
     if (d.t === 'undo') return onUndo(d);
     if (d.t === 'undo-r') return onUndoReply(d);
     if (d.t === 'resign') { if (d.gid === gid && !isOver()) { markResigned('t', 'resign'); A.notice?.('상대가 기권했어요 · 승리'); saveSession(); } return; }
-    if (d.t === 'bye') { forfeitWin(); leave('상대가 방을 나갔어요'); return; }
+    if (d.t === 'bye') { forfeitWin(); if (isOver() && !multi) stayAlone('상대가 방을 나갔어요'); else leave('상대가 방을 나갔어요'); return; }
     if (d.t === 'clock') return onClock(d);
     if (d.t === 'clock-r') return onClockR(d);
     if (d.t === 'timeout') return onTimeout(d);
@@ -818,7 +847,12 @@
   }
 
   // ---------- undo (both sides agree) and resign ----------
-  const isOver = () => resignedGid === gid || !!document.querySelector('.seat-bar.won');
+  // a draw has no winner's bar, and a record being looked at hides it: the game's own turn() says it as well (null: nobody moves any more)
+  const isOver = () => {
+    if (resignedGid === gid || document.querySelector('.seat-bar.won')) return true;
+    if (!A.turn || !A.moves) return false;
+    try { return A.moves().length > 0 && A.turn() == null; } catch { return false; }
+  };
   // the game ends here: by = 'm' (this side lost) or 't' (this side won); the result is saved once, from this side's view
   function markResigned(by, why, quiet) {
     const first = resignedGid !== gid;
@@ -933,9 +967,6 @@
         e.stopImmediatePropagation(); e.preventDefault();
         if (window.Fx?.ask) window.Fx.ask({ title: '기권할까요?', body: '이 판은 상대의 승리로 끝나요.', cancel: '계속 두기', ok: '기권', confirm: resign });
         else if (confirm('기권할까요?')) resign();
-      } else if (nb && e.target.closest('#newBtn')) {
-        // the other side dropped mid-game and this side starts a new game: that game goes to this side
-        forfeitWin();
       }
     }, true);
     if (ub) {
@@ -992,7 +1023,7 @@
     }
     const fresh = !restored && !mine.length;
     if (d.gid > gid) {
-      gid = d.gid; who = []; undoAsk = -1; document.body.classList.remove('ol-over');
+      hideAsk(); wantRematch = theyRematch = false; gid = d.gid; who = []; undoAsk = -1; document.body.classList.remove('ol-over');
       A.enter(myColor());   // gid first: our colour depends on it
       render();
       const r = check(theirs, [], fresh);
@@ -1028,13 +1059,36 @@
     tx({ t: 'sync', gid, moves: ms, q: 1 });    // missing or diverged: ask for / send the full list
   }
   function rematch() {
-    gid++; wantRematch = theyRematch = false; who = []; undoAsk = -1;
+    hideAsk(); gid++; wantRematch = theyRematch = false; who = []; undoAsk = -1;
     document.body.classList.remove('ol-over');
     A.enter(myColor());
     saveSession();
     tx({ t: 'sync', gid, moves: [], first: firstSide });
     render();
     aiTick();   // multi-seat: the AI seats start the new game (no-op in 2-seat rooms)
+  }
+
+  // ---------- the questions about a new game: always the same big card (ui.js), a plain dialog on pages without it ----------
+  const ICO = { again: '<path d="M4.5 12a7.5 7.5 0 1 1 2.3 5.4"/><path d="M4 20v-4.5h4.5"/>', wait: '<circle cx="12" cy="12" r="8"/><path d="M12 7.500V12l3 2"/>', out: '<path d="M10 4.500H6.500a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H10M14.500 8l4 4-4 4M18 12H9.500"/>' };
+  let askDlg = null;
+  function hideAsk() { const d = askDlg; askDlg = null; try { d?.close(); } catch { } }
+  function bigAsk(title, first, second, text) {
+    hideAsk();
+    if (window.UI?.menu) askDlg = window.UI.menu(title, [{ blue: true, ...first }, second], text);
+    else if (window.Fx?.ask) askDlg = window.Fx.ask({ title: T(title), body: T(first.small), cancel: T(second.head), ok: T(first.head), confirm: first.run, onCancel: second.run });
+  }
+  const OUT = { icon: ICO.out, head: '방 나가기', small: '온라인 첫 화면으로 가요', run: () => leaveRoom() };
+  const askRematch = () => bigAsk('상대가 한 판 더 하자고 해요', { icon: ICO.again, head: '새 게임', small: '바로 시작해요', run: () => requestRematch() }, OUT);
+  // the page's 새 게임 button in online mode
+  function requestRematch() {
+    if (multi && host) { if (!started) startMulti(); else rematch(); return; }
+    if (alone) return leaveRoom();
+    if (!conn?.open) return bigAsk('상대와 연결이 끊겼어요', { icon: ICO.wait, head: '기다리기', small: '다시 연결되면 이어서 해요', run() { } }, OUT);
+    if (inGame()) return;
+    wantRematch = true; tx({ t: 'rematch' });
+    if (theyRematch) return rematch();
+    A.notice?.('새 게임 요청을 보냈어요 · 상대가 수락하면 시작');
+    bigAsk('새 게임을 요청했어요', { icon: ICO.wait, head: '기다리기', small: '상대가 수락하면 바로 시작해요', run() { } }, OUT);
   }
 
   // ---------- spectators ----------
@@ -1318,7 +1372,9 @@
       document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
       addEventListener('online', () => { attempts = 0; failed = false; wake(); });
       addEventListener('offline', () => dropLink());
-      const ses = loadSession(), r = new URLSearchParams(location.search).get('room');
+      let ses = loadSession(); const r = new URLSearchParams(location.search).get('room');
+      // a finished game is not gone back into, only a reload stays with it
+      if (ses?.over && performance.getEntriesByType?.('navigation')[0]?.type !== 'reload') { clearSession(); ses = null; }
       let held = null; try { held = JSON.parse(localStorage.getItem(HELD_KEY) || 'null'); } catch { }
       if (held && (held.g !== A.id || Date.now() - held.t > HELD_MS)) held = null;
       if (held && !ses && !r) setTimeout(() => { if (!code) offerHeld(held); }, 900);
@@ -1337,18 +1393,14 @@
     get watching() { return spec; },
     get gid() { return gid; },
     get active() { return !closed; },
+    get alone() { return alone; },      // the game is over and the other side has left
+    leave: leaveRoom,
     get connected() { return !!conn?.open || (multi && host && started); },
     get status() { return statusText; },
     sent(m) { sendMove(m); },   // not connected: kept in the move list, sent by sync on reconnect
     get seatCount() { return seatsN; },
     get multi() { return multi; },
     get inRoom() { return !!code && !closed; },
-    // the page's 새 게임 button in online mode
-    requestRematch() {
-      if (multi && host) { if (!started) startMulti(); else rematch(); return; }
-      if (!conn?.open) { A.enter(myColor()); return; }
-      wantRematch = true; tx({ t: 'rematch' });
-      if (theyRematch) rematch(); else A.notice?.('새 게임 요청을 보냈어요 · 상대가 수락하면 시작');
-    },
+    requestRematch,
   };
 })();
