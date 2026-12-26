@@ -387,7 +387,7 @@
     const b = $('olShare'), L = window.Lobby;
     const url = location.origin + location.pathname + '?room=' + code;
     const name = (L && L.names && L.names[A.id]) || document.title;
-    const err = L && L.sendText ? L.sendText(`🎮 ${name} 한 판 하실 분! ${url}`) : '로비에 연결되지 않았어요';
+    const err = L && L.sendText ? L.sendText(`${name} 한 판 하실 분! ${url}`)      /* shown as a card: Lobby.invite */ : '로비에 연결되지 않았어요';
     const label = '채팅에 공유';
     b.textContent = err ? err : '공유됨'; setTimeout(() => { b.textContent = label; }, 1800);
     if (!err && window.OlPop) window.OlPop.open('chat');

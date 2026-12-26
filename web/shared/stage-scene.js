@@ -286,7 +286,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
     const passed = () => { if (!fence || gl.isContextLost()) return true; if (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) return false; gl.deleteSync(fence); fence = null; return true; };
     if (!ext) return open();
     const my = ++waits; waiting = my; document.body.classList.add('scene-wait'); if (art.mesh) setTimeout(art.mesh.build, 20);      // the shapes, while the driver is busy
-    const look4 = () => { if (waiting !== my) return; if (!ready()) return setTimeout(look4, fence ? 16 : 60); waiting = 0; document.body.classList.remove('scene-wait'); if (open()) { shown = null; if (live) sync(live); } onLost?.(); }; setTimeout(look4, 16);
+    const look4 = () => { if (waiting !== my) return; if (!ready() || window.Fx && document.readyState !== 'complete' && !document.body.classList.contains('shell')) return setTimeout(look4, fence ? 16 : 60);      /* not before the page has its frame (fx.js): the board would light up in another place */ waiting = 0; document.body.classList.remove('scene-wait'); if (open()) { shown = null; if (live) sync(live); } onLost?.(); }; setTimeout(look4, 16);
     return true;
   }
   let waits = 0;
@@ -492,12 +492,12 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
   // a point of the board -> where it shows during play, in the units of the SVG from its middle
   function spot(x, y, z = 0) { const c = shot('play'), m = turned(c.roll, c.turn, c.tilt), k = c.S*c.H/(c.H - (m[6]*x + m[7]*y + m[8]*z)), r = board.getBoundingClientRect(), q = 524/r.width; return [(c.x + (m[0]*x + m[1]*y + m[2]*z)*k - r.left - r.width/2)*q, (c.y + (m[3]*x + m[4]*y + m[5]*z)*k - r.top - r.height/2)*q]; }
   const WAKE = 1900, coming = () => UI.dawn((last - woke)/WAKE, night);
-  // the board alone, out of its room and seen from the side: use(canvas) takes the picture, in which magenta is nothing
+  // the board alone, out of its room and seen from the side (asIs: as it stands on the screen now): use(canvas) takes the picture, in which magenta is nothing
   let cutting = 0;
-  function cut(use) {
+  function cut(use, asIs) {
     if (!on || !live || !cam) return false; const was = cam, again = () => { look = ''; soft = null; sample = 0; };
-    if (!art.play) cam = { ...cam, tilt: .62, S: cam.S*.88 }; cutting = 1; again();
-    try { draw(fit(), true); use(cv); } finally { cam = was; cutting = 0; again(); wake(); } return true;
+    if (!asIs && !art.play) cam = { ...cam, tilt: .62, S: cam.S*.88 }; cutting = 1; again();
+    try { draw(fit(), true); use(cv); } finally { cam = was; cutting = 0; again(); draw(fit(), true); again(); wake(); } return true;      // the screen gets its picture back at once: the page may be left right now
   }
   function draw(s, busy) {
     const calm = still.matches, sway = calm ? 0 : name === 'lobby' ? Math.sin((last - lobbySince)/9000)*.22 : name === 'end' ? hand.drift : 0;

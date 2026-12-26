@@ -429,7 +429,7 @@
       if (window.UI) {
         clearTimeout(going); body.classList.toggle('setup-in', on && !calm); body.classList.toggle('setup-out', !on && !calm);
         if (on || calm || !done) apply(); else { requestAnimationFrame(() => setTimeout(apply)); setTimeout(apply, 150); }
-        if (!on) going = setTimeout(() => body.classList.remove('setup-out'), 560); return;
+        if (!on) going = setTimeout(() => body.classList.remove('setup-out'), 560); else window.UI.homeTip?.(true); return;
       }
       if (document.startViewTransition && !calm) {
         try {

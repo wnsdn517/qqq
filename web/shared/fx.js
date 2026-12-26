@@ -653,6 +653,18 @@
     I18n.picker(lb);
     h.appendChild(lb);
   }
+  // The board flies between a game and the home page. flew(box): where it takes off, said by the page that is left; fly(transition, el): the page that comes
+  // moves it by its transform alone, at the size of the larger of the two. So it goes on, and comes to stand rightly, while scripts keep a slow computer busy
+  function flew(box) { try { sessionStorage.setItem('qqq-fly', JSON.stringify(box)); } catch { } }
+  function fly(v, el) {
+    let f = null; try { f = JSON.parse(sessionStorage.getItem('qqq-fly')); sessionStorage.removeItem('qqq-fly'); } catch { }
+    if (!v || !el || !f || f.length !== 4 || !f.every(Number.isFinite) || still()) return;
+    const r = el.getBoundingClientRect(), t = [r.left, r.top, r.width, r.height]; if (t[2] < 8 || f[2] < 8) return;
+    const [, , W, H] = t[2]*t[3] > f[2]*f[3] ? t : f, way = ([x, y, w, h]) => { const s = Math.min(w/W, h/H); return `translate(${x + (w - W*s)/2}px, ${y + (h - H*s)/2}px) scale(${s})`; };
+    const st = document.createElement('style'); st.textContent = `@keyframes heldFly { from { transform: ${way(f)}; } to { transform: ${way(t)}; } }
+::view-transition-group(held) { width: ${W}px !important; height: ${H}px !important; transform-origin: 0 0 !important; animation-name: heldFly !important; animation-fill-mode: both !important; }`;
+    document.head.append(st); v.finished.catch(() => { }).then(() => st.remove());
+  }
   const FX_SRC = (document.currentScript && document.currentScript.src) || location.href;
   // run once the page has come to rest: loaded, its lit table on and the lamp up. For what is no part of the game itself
   function calm(run) {
@@ -792,7 +804,7 @@
   if (!hookRecords()) addEventListener('load', hookRecords, { once: true });
   addEventListener('pagehide', stop);
 
-  window.Fx = { celebrate, ask, dialog: makeDialog, pull, calm, sound: Sound, firstPick: () => { try { return localStorage.getItem('qqq-first-' + ((location.pathname.split('/').filter(Boolean).pop() || '').replace(/\.html$/, ''))) === '1' ? 1 : 0; } catch { return 0; } } };
+  window.Fx = { celebrate, ask, dialog: makeDialog, pull, calm, flew, fly, sound: Sound, firstPick: () => { try { return localStorage.getItem('qqq-first-' + ((location.pathname.split('/').filter(Boolean).pop() || '').replace(/\.html$/, ''))) === '1' ? 1 : 0; } catch { return 0; } } };
 })();
 
 // win-rate line under each difficulty: when a game sets it (Stats.levelLine), it eases in instead of just appearing

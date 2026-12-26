@@ -293,6 +293,13 @@
     const r = w.getBoundingClientRect(), m = r.width*.08, x = Math.max(0, r.left - m), y = Math.max(0, r.top - m), W = Math.min(innerWidth, r.right + m) - x, H = Math.min(innerHeight, r.bottom + m) - y; if (W < 40 || H < 40) return null;
     window.StageScene?.behind(); const c = document.createElement('canvas'), g = c.getContext('2d'), k = cvs[cvs.length - 1].width/innerWidth; c.width = Math.round(W*k); c.height = Math.round(H*k);
     for (const v of cvs) { const q = v.width/innerWidth, p = v.height/innerHeight; g.drawImage(v, x*q, y*p, W*q, H*p, 0, 0, c.width, c.height); }
+    // only the board itself comes along, not a square of the sea or the floor around it
+    window.StageScene?.cut?.(cv => {
+      const z = Math.min(1, 900/c.width), o = document.createElement('canvas'), q = o.getContext('2d', { willReadFrequently: true }), n = cv.width/innerWidth; o.width = Math.round(c.width*z); o.height = Math.round(c.height*z);
+      q.imageSmoothingEnabled = false; q.drawImage(cv, x*n, y*n, W*n, H*n, 0, 0, o.width, o.height); const px = q.getImageData(0, 0, o.width, o.height), d = px.data; let left = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i] > 250 && d[i + 1] < 5 && d[i + 2] > 250) d[i + 3] = 0; else { d[i + 3] = 255; left++; }
+      if (left < d.length/4*.1) return; q.putImageData(px, 0, 0); g.globalCompositeOperation = 'destination-in'; g.drawImage(o, 0, 0, c.width, c.height); g.globalCompositeOperation = 'source-over';
+    }, true);
     return { c, box: [x, y, W, H], at: [(x - r.left)/r.width, (y - r.top)/r.height, W/r.width, H/r.height] };
   }
   // ---------- on the way home the board shrinks into its place there; on the way back it grows out of it, and its last picture stands in until the scene is lit ----------
@@ -300,9 +307,9 @@
   addEventListener('pageswap', e => {
     if (!e.viewTransition || !UI.park || still.matches || !homely(e.activation?.entry?.url)) return; last.t = -1e9; UI.park(); const p = last.pic; if (last.t < 0) return;      // nothing is being played
     if (!p) { wrap().style.viewTransitionName = 'held'; return; }
-    const [x, y, w, h] = p.box; p.c.className = 'held'; p.c.style.cssText = `left: ${x}px; top: ${y}px; width: ${w}px; height: ${h}px; view-transition-name: held`; document.body.append(p.c); document.body.classList.add('leaving');
+    const [x, y, w, h] = p.box; p.c.className = 'held'; p.c.style.cssText = `left: ${x}px; top: ${y}px; width: ${w}px; height: ${h}px; view-transition-name: held`; const veil = document.createElement('div'); veil.className = 'veil'; document.body.append(veil, p.c); Fx.flew?.(p.box);
   });
-  addEventListener('pageshow', e => { if (!e.persisted) return; document.body.classList.remove('leaving'); document.querySelector('canvas.held')?.remove(); const w = wrap(); if (w) w.style.viewTransitionName = ''; });
+  addEventListener('pageshow', e => { if (!e.persisted) return; document.querySelectorAll('canvas.held, .veil').forEach(n => n.remove()); const w = wrap(); if (w) w.style.viewTransitionName = ''; });
   addEventListener('pagereveal', e => { const v = e.viewTransition; if (!v || !came || document.querySelector('#skel > .held') || !homely(window.navigation?.activation?.from?.url)) return; const el = came; el.style.viewTransitionName = 'held'; v.finished.catch(() => { }).then(() => { el.style.viewTransitionName = ''; }); });
   // the game put aside goes on (stage.js, quoridor.html: resume)
   function back(id) {
@@ -345,5 +352,20 @@
     b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${FILM}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`; b.onclick = run; acts.prepend(b);
   }
 
-  window.UI = { film, filmButton, float, back, park: null, phone, prefs, menu, newGame, dropGame, giveUp, record, rgb, prize, hand, dawn };
+  // The mark at the top leads home: it says so the first time on a device, and at every third return from a game to the lobby
+  let homeLook = 0;
+  function homeTip(after) {
+    const KEY = 'qqq-home-told'; let n = 0; try { n = +localStorage.getItem(KEY) || 0; } catch { return; }
+    if (n && !after) return; if (n && (n + 1)%3) { try { localStorage.setItem(KEY, n + 1); } catch { } return; }
+    const body = document.body, logo = document.querySelector('.app > header > .logo'), t0 = performance.now(); clearTimeout(homeLook); if (!logo) return;
+    const look = () => {      // once the lobby stands and nothing lies over it
+      const free = body.classList.contains('setup') && !body.classList.contains('filming') && !document.hidden && ![...document.querySelectorAll('dialog[open], [role=dialog]')].some(e => e.checkVisibility());
+      if (!free) { if (performance.now() - t0 < 30000) homeLook = setTimeout(look, 700); return; }
+      try { localStorage.setItem(KEY, n + 1); } catch { } document.querySelector('.home-tip')?.remove();
+      const e = document.createElement('span'); e.className = 'home-tip'; e.setAttribute('aria-hidden', 'true'); e.textContent = '누르면 홈으로'; logo.after(e); setTimeout(() => e.remove(), 3800);
+    }; homeLook = setTimeout(look, after ? 900 : 1600);
+  }
+  const greet = () => document.body?.classList.contains('ready') ? homeTip(false) : setTimeout(greet, 300); setTimeout(greet, 300);
+
+  window.UI = { homeTip, film, filmButton, float, back, park: null, phone, prefs, menu, newGame, dropGame, giveUp, record, rgb, prize, hand, dawn };
 })();

@@ -16,12 +16,14 @@
   // back: a game goes on. The board only grows out of the small one of the home page: no camera flight, no pieces set down (stage-scene.js); until it stands
   // there (UI.back), or the player chooses something in the lobby after all
   window.Boot.back = goesOn; if (goesOn) for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { if (document.body?.classList.contains('setup')) window.Boot.back = false; }, true);
-  addEventListener('pagereveal', e => { const v = e.viewTransition, i = skel?.querySelector('.held'); if (!v || !i) return; i.style.viewTransitionName = 'held'; v.finished.catch(() => { }).then(() => { i.style.viewTransitionName = ''; }); });
+  addEventListener('pagereveal', e => { const v = e.viewTransition, i = skel?.querySelector('.held'); if (!v || !i) return; i.style.viewTransitionName = 'held'; window.Fx?.fly?.(v, i); v.finished.catch(() => { }).then(() => { i.style.viewTransitionName = ''; }); });
   function sketch() {
     const s = skel = document.createElement('div'), q = goesOn ? json('qqq-held') : null; s.id = 'skel'; s.setAttribute('aria-hidden', 'true');
     if (inGame || goesOn) {
       s.className = 'game-on'; const day = (root.dataset.theme || '') + matchMedia('(prefers-color-scheme: dark)').matches;
       if (q && q.id === id && q.box && q.w === innerWidth && Math.abs(q.h - innerHeight) <= 90 && q.th === day && /^data:image\/(webp|png);/.test(q.img)) { const i = new Image(); i.className = 'held'; i.alt = ''; i.decoding = 'sync'; i.src = q.img; ['left', 'top', 'width', 'height'].forEach((k, n) => { i.style[k] = q.box[n] + 'px'; }); s.append(i); }
+      // a game that takes its time says so: a light runs along under the board
+      const b = s.querySelector('.held'), w = document.createElement('i'); w.className = 'sk-wait'; if (b) { w.style.left = q.box[0] + q.box[2]/2 + 'px'; w.style.top = Math.min(innerHeight - 40, q.box[1] + q.box[3] + 6) + 'px'; } s.append(w);
     } else s.innerHTML = '<i class="sk-board"></i><div class="sk-card"><i class="sk-tabs"></i><svg class="sk-foes" viewBox="0 0 300 98"><circle cx="50" cy="49" r="23"/><circle cx="150" cy="49" r="23"/><circle cx="250" cy="49" r="23"/></svg><i class="sk-info"></i><i class="sk-row"></i><i class="sk-go"></i></div>';
     root.classList.add('skel'); document.body.prepend(s); setTimeout(window.Boot.done, 15000);
   }
