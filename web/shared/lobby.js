@@ -197,7 +197,7 @@
   function publishChat(msg) {
     if (!client || !client.connected) return false;
     try {
-      const body = JSON.stringify(Object.assign({ v: 1 }, msg));
+      const body = JSON.stringify(Object.assign({ v: 1 }, msg)); scheduleRender();
       client.publish(T_CHAT, body, { qos: 0, retain: false });
       let h = 0; for (const ch of String(msg.id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
       client.publish(T_CHATH + (h % CHAT_SLOTS), body, { qos: 0, retain: true });
@@ -311,7 +311,7 @@
       initChat();
       clearTimeout(handing); handing = 0;      // somebody else hands them over
       const old = chatModel && chatModel.restore(raw, Date.now());
-      if (old) { if (chatUi) chatUi.refresh(); for (const u of popUis) u.refresh(); calls(old); }
+      if (old) { if (chatUi) chatUi.refresh(); for (const u of popUis) u.refresh(); scheduleRender(); calls(old); }
       return;
     }
     if (topic === T_CHAT) {
