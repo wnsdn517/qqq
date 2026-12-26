@@ -1,108 +1,47 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" data-look="alloy">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>펜타고</title>
 <link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b0d11">
 <link rel="stylesheet" href="../common.css">
-<script>addEventListener('pagereveal', e => { if (e.viewTransition && matchMedia('(prefers-reduced-motion: reduce)').matches) e.viewTransition.skipTransition(); });</script>
-<script>if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) addEventListener('load', () => navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {}));</script>
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<script src="../boot.js"></script>
+<script src="../i18n.js" data-dict="pentago"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script src="../ui.js"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='qfzS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='qfzk' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23535d70'/%3E%3Cstop offset='1' stop-color='%23434c5d'/%3E%3C/linearGradient%3E%3ClinearGradient id='qfzb' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%2386b6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23qfzS)'/%3E%3Crect x='11' y='11' width='19.5' height='19.5' rx='5' fill='url(%23qfzk)'/%3E%3Crect x='11' y='33.5' width='19.5' height='19.5' rx='5' fill='url(%23qfzk)'/%3E%3Crect x='33.5' y='33.5' width='19.5' height='19.5' rx='5' fill='url(%23qfzk)'/%3E%3Cg%3E%3Cg transform='rotate(18 44.3 19.7)'%3E%3Crect x='34.5' y='10' width='19.5' height='19.5' rx='5' fill='url(%23qfzb)'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E">
 <style>
-/* board-specific only: generic chrome lives in ../common.css */
-#board [data-k] { cursor: pointer; }
-/* the shell hides .panel.controls while playing; level and quadrant turns are needed during play */
-#ctlPanel, #rotPanel { display: block; }
-.rot { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.rot .qg { display: grid; grid-template-columns: auto 1fr 1fr; gap: 6px; align-items: center; }
-.rot .qg > b { font-variant-numeric: tabular-nums; color: var(--dim); font-size: 13px; text-align: center; min-width: 14px; }
-.rot .btn { min-height: 44px; font-size: 18px; padding: 0; }
-.rot .btn:disabled { opacity: .45; }
-@media (max-width: 600px) {
-  .tabs { min-height: 48px; }
-  .tabs button, .seg button, .btn { min-height: 46px; }
-}
+/* anodised titanium, amber glass and white */
+:root[data-look=alloy] { --h: 272; --h1: 62; --c: 1.7; --t: 1.6; --c1: .155; --l1: .78; --d1: .60; --go: light-dark(#2360e6, #2f6bff); --on-go: #fff; --p2: light-dark(#6d7687, #eef2f8); --p2-soft: light-dark(rgb(109 118 135 / .13), rgb(238 242 248 / .13)); --sc-tile: light-dark(#a3aede, #4a4f8a); --sc-groove: light-dark(#8088b4, #14142a); --sc-sky: light-dark(#d6dbea, #0a0a14); --sc-lamp: light-dark(#fffefb, #f3f6ff); --sc-p1: light-dark(#ff7a12, #ff9226); --sc-p2: light-dark(#ffffff, #f2f5fa); }
+.pt-plate { fill: light-dark(#a9b3e0, #343a72); } .pt-hole { fill: light-dark(#8791c6, #1d2046); }
+/* a pill beside each plate: turn it left, turn it right */
+.arrows .turn { cursor: pointer; } .arrows .bg { fill: light-dark(#fff, #262b34); transition: fill .15s; } .arrows .ic { fill: none; stroke: var(--ink); stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; } .arrows .mid { stroke: var(--line-strong); stroke-width: 1.2; opacity: .45; pointer-events: none; } .arrows .pill { filter: drop-shadow(0 4px 10px rgb(0 0 0 / .28)); }
+.arrows .hot .bg { fill: var(--go); } .arrows .hot .ic { stroke: #fff; }
+.arrows.in .pill { animation: pillIn .36s cubic-bezier(.16,1,.3,1) calc(var(--i)*35ms) backwards; } @keyframes pillIn { from { opacity: 0; transform: scale(.7); } } body:is(.setup, .viewing) .arrows { display: none; } @media (prefers-reduced-motion: reduce) { .arrows.in .pill { animation: none; } }
 </style>
 </head>
-<body data-first="검정|흰색">
-<div class="app">
-  <header>
-    <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qfzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qfzk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient><linearGradient id="qfzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qfzS)"/><rect x="11" y="11" width="19.5" height="19.5" rx="5" fill="url(#qfzk)"/><rect x="11" y="33.5" width="19.5" height="19.5" rx="5" fill="url(#qfzk)"/><rect x="33.5" y="33.5" width="19.5" height="19.5" rx="5" fill="url(#qfzk)"/><g class="a1"><g transform="rotate(18 44.3 19.7)"><rect x="34.5" y="10" width="19.5" height="19.5" rx="5" fill="url(#qfzb)"/></g></g></svg></a>
-    <h1>펜타고</h1>
-    <div class="tabs" role="tablist">
-      <button role="tab" id="tabAi" aria-selected="true">AI 대전</button>
-      <button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button>
-    </div>
-  </header>
-
-  <div class="game">
-    <div class="board-wrap"><svg id="board" viewBox="0 0 356 356" role="img" aria-label="펜타고 보드"></svg></div>
-    <div class="status" id="status" role="status"><span id="statusText"></span><span id="statusBtns" class="row"></span></div>
-  </div>
-
-  <aside class="rail">
-      <section class="panel controls" id="ctlPanel">
-        <div class="row play-only"><button class="btn grow" id="undoBtn">무르기</button><button class="btn grow" id="newBtn">새 게임</button></div>
-        <div class="row" id="levelRow"><span class="lbl">난이도</span>
-          <div class="seg" id="levelSeg"><button data-v="easy">쉬움</button><button data-v="normal">보통</button><button data-v="hard">어려움</button></div>
-        </div>
-      </section>
-      <section class="panel controls" id="rotPanel">
-        <div class="rot" id="rotRow">
-          <div class="qg"><b>1</b><button class="btn" id="q0cw" data-rot="0-cw" disabled>↻</button><button class="btn" data-rot="0-ccw" disabled>↺</button></div>
-          <div class="qg"><b>2</b><button class="btn" data-rot="1-cw" disabled>↻</button><button class="btn" data-rot="1-ccw" disabled>↺</button></div>
-          <div class="qg"><b>3</b><button class="btn" data-rot="2-cw" disabled>↻</button><button class="btn" data-rot="2-ccw" disabled>↺</button></div>
-          <div class="qg"><b>4</b><button class="btn" data-rot="3-cw" disabled>↻</button><button class="btn" data-rot="3-ccw" disabled>↺</button></div>
-        </div>
-      </section>
-      <section class="panel moves" aria-label="수 기록">
-        <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span></div>
-        <ol class="moves-list" id="moveList"></ol>
-      </section>
-      <section class="panel records" aria-label="이 게임의 기록">
-        <div class="panel-head"><h3>기록</h3><span class="moves-count" id="recCount"></span></div>
-        <div id="recList"></div>
-      </section>
-      <details class="panel help" id="help"><summary>도움말</summary></details>
-  </aside>
-</div>
-
-<script src="../i18n.js" data-dict="pentago"></script>
-<script src="../fx.js"></script>
-<script src="../records.js"></script>
-<script src="../help.js"></script>
+<body class="setup" style="--vt-icon: icon-pentago; --vt-title: title-pentago">
+<script src="../odds.js"></script>
+<script src="../stage.js"></script>
+<script>Stage.page({ title: '펜타고', label: '펜타고 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qfzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qfzk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient><linearGradient id="qfzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qfzS)"/><rect x="11" y="11" width="19.5" height="19.5" rx="5" fill="url(#qfzk)"/><rect x="11" y="33.5" width="19.5" height="19.5" rx="5" fill="url(#qfzk)"/><rect x="33.5" y="33.5" width="19.5" height="19.5" rx="5" fill="url(#qfzk)"/><g class="a1"><g transform="rotate(18 44.3 19.7)"><rect x="34.5" y="10" width="19.5" height="19.5" rx="5" fill="url(#qfzb)"/></g></g></svg>' });
+document.querySelector('.rail').insertAdjacentHTML('beforeend', '<details class="panel help" id="help"><summary>도움말</summary></details>');</script>
 <script src="../ai-kit.js"></script>
-<script>
-  GameHelp.mount({
-    details: document.getElementById('help'),
-    title: '펜타고 · 게임 방법',
-    main: '6×6 판을 3×3 사분면 네 개로 나눠요. 1은 왼쪽 위, 2는 오른쪽 위, 3은 왼쪽 아래, 4는 오른쪽 아래예요.',
-    controls: [
-      { k: '돌 놓기', v: ': 빈 칸을 탭해 돌을 놓아요. 같은 칸을 다시 누르면 취소돼요.' },
-      { k: '사분면 돌리기', v: ': ↻ 또는 ↺ 버튼으로 사분면 하나를 돌려요.' },
-    ],
-    steps: [
-      { t: '한 수', x: '빈 칸에 돌을 한 개 놓은 뒤, 사분면 하나를 시계 방향(↻) 또는 반시계 방향(↺)으로 돌려요. 한 수는 이 두 가지가 합쳐진 것이에요.', f: [{ c: '' }] },
-      { t: '이기기', x: '같은 색 돌 다섯 개를 가로, 세로, 대각선으로 한 줄로 만들면 이겨요.', f: [{ c: '' }] },
-      { t: '무승부', x: '한 번의 회전으로 양쪽이 동시에 다섯을 만들면 무승부예요.', f: [{ c: '' }] },
-    ],
-    view: '0 0 356 356',
-    draw(svg, frame, prev, NS) {
-      for (let q = 0; q < 4; q++) {
-        const r = document.createElementNS(NS, 'rect');
-        r.setAttribute('x', (q & 1) ? 184 : 16); r.setAttribute('y', (q >> 1) ? 184 : 16);
-        r.setAttribute('width', 148); r.setAttribute('height', 148); r.setAttribute('rx', 12);
-        r.setAttribute('fill', '#d9c49c'); r.setAttribute('stroke', '#a88f5f'); r.setAttribute('stroke-width', 2);
-        svg.appendChild(r);
-      }
-    },
-  });
-</script>
+<script src="../help.js"></script>
+<script src="../stage-scene.js"></script>
+<script src="../pentago-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../online.js"></script>
 <script>
 // ---------- engine: 6x6 board of four 3x3 quadrants; place one marble, then turn one quadrant 90 degrees ----------
 // cell index = row * 6 + col. quadrant q: 0 = top-left, 1 = top-right, 2 = bottom-left, 3 = bottom-right.
-// After the turn, five in a row (any direction) wins. If the turn gives five to both sides, it is a draw.
+// Five in a row (any direction) wins: at once when the marble makes it (no plate is turned then), else after the turn. If the turn gives five to both sides, it is a draw.
 const WINS = [];
 for (let r = 0; r < 6; r++) for (let c = 0; c < 6; c++) for (const [dr, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
   const er = r + 4 * dr, ec = c + 4 * dc;
@@ -125,7 +64,7 @@ function genMoves(s) {
   return out;
 }
 function play(s, m) {
-  const b1 = s.b.slice(); b1[m.cell] = s.t;
+  const b1 = s.b.slice(); b1[m.cell] = s.t; if (hasFive(b1, s.t)) return { b: b1, t: 3 - s.t, w: s.t, plies: s.plies + 1, still: true };
   const b2 = rotate(b1, m.q, m.dir);
   const f1 = hasFive(b2, 1), f2 = hasFive(b2, 2);
   let w = null;
@@ -170,6 +109,7 @@ function pentagoEngine(K) {
       const R0 = (q >> 1) * 3, C0 = (q & 1) * 3;
       const cellOf = k => (R0 + ((k / 3) | 0)) * 6 + C0 + (k % 3);   // k = 3 * row + column inside the quadrant
       b[cell] = t; s.h1 ^= ZC1[zi(cell, t)]; s.h2 ^= ZC2[zi(cell, t)];
+      if (five(b, t)) { s.w = t; s.t = 3 - t; s.h1 ^= ZT1[0]; s.h2 ^= ZT2[0]; return u; }      // the marble alone wins
       const old = [];
       for (let k = 0; k < 9; k++) {
         const v = b[cellOf(k)];
@@ -211,176 +151,126 @@ function pentagoEngine(K) {
       const s = { b, t: p, w: null, h1: 0, h2: 0 };
       for (let i = 0; i < 36; i++) if (b[i]) { s.h1 ^= ZC1[zi(i, b[i])]; s.h2 ^= ZC2[zi(i, b[i])]; }
       if (p === 2) { s.h1 ^= ZT1[0]; s.h2 ^= ZT2[0]; }
-      return K.search(s, G, opts).move;
+      const r = K.search(s, G, opts); return opts.full ? { move: r.move, score: r.score } : r.move;
     },
   };
 }
-const AI = AIKit.host(pentagoEngine);
+const ai = AIKit.host(pentagoEngine);
+const eye = AIKit.host(pentagoEngine);
 
-// ---------- app ----------
-// AI (ai-kit.js, in a worker): easy reads 2 plies with noise, normal ~0.7 s, hard 2.5 s with the
-// transposition table kept across moves and thinking on the player's time
-const LEVELS = { easy: { time: 300, maxDepth: 2, noise: 120 }, normal: { time: 700, maxDepth: 64 }, hard: { time: 2500, maxDepth: 64, lmr: true, ponder: true } };
-const $ = id => document.getElementById(id);
-const svg = $('board'), NS = 'http://www.w3.org/2000/svg';
-const store = { get(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
-let mode = store.get('pentago-mode', 'ai'), level = store.get('pentago-level', 'normal');
-let S, hist = [], moves = [], mints = [], myC = 1, pend = -1, thinking = false, aiToken = 0, gameStart = Date.now();
-if (!LEVELS[level]) level = 'normal';
-const over = () => S.w !== null;
-const canHuman = () => !over() && !thinking && (mode === 'local' || (mode === 'online' ? !!window.Online?.connected && S.t === myC : S.t === 1));
-const pos = i => 16 + (i % 6) * 52 + ((i % 6) >= 3 ? 12 : 0) + 26;
-const posY = i => 16 + ((i / 6) | 0) * 52 + (((i / 6) | 0) >= 3 ? 12 : 0) + 26;
-const cname = i => 'abcdef'[i % 6] + (((i / 6) | 0) + 1);
-function el(tag, a, parent) { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); (parent || svg).appendChild(e); return e; }
-function sideName(p) { if (mode === 'online') return p === myC ? '나' : '상대'; return mode === 'ai' ? (p === 1 ? '나' : 'AI') : (p === 1 ? '검정' : '흰색'); }
+/* BEGIN SIDES */
+// a position: {b: [36] 0 | 1 | 2, turn, over: null | 0 | 1 | 2, last: {cell, q, dir, still}, line}. A move is cell * 8 + plate * 2 + (1: clockwise)
+const dec = n => ({ cell: n >> 3, q: n >> 1 & 3, dir: n & 1 ? 1 : -1 }), start = first => ({ b: Array(36).fill(0), turn: first ? 1 : 0, over: null, last: null, line: null, n: 0 });
+function next(s, n) {
+  if (s.over !== null || !Number.isInteger(n) || n < 0 || n >= 288 || s.b[n >> 3]) return null; const m = dec(n), t = play({ b: s.b, t: s.turn + 1, w: null, plies: s.n }, m);
+  return { b: t.b, turn: 1 - s.turn, over: t.w === null ? null : t.w === 0 ? 2 : t.w - 1, last: { ...m, still: !!t.still }, line: t.w ? WINS.find(w => w.every(i => t.b[i] === t.w)) : null, n: s.n + 1 };
+}
+function sidesOf(list) { if (!Array.isArray(list)) return null; let s = start(0); const out = []; for (const n of list) { const t = next(s, n); if (!t) return null; out.push(s.turn + 1); s = t; } return out; }
+/* END SIDES */
+const LEVELS = { easy: { time: 300, maxDepth: 2, noise: 120 }, normal: { time: 700, maxDepth: 64 }, hard: { time: 2500, maxDepth: 64, lmr: true } }, look = [null, { time: 110, maxDepth: 6, full: true }, { time: 420, maxDepth: 12, full: true }];
 
-function newGame() {
-  aiToken++; AI.cancel();
-  S = initState(); if (mode === 'local' && window.Fx?.firstPick()) S.t = 2; hist = []; moves = []; mints = []; pend = -1; thinking = false; gameStart = Date.now();
-  refresh(); maybeAi();
-}
-const enc = m => m.cell * 8 + m.q * 2 + (m.dir > 0 ? 1 : 0);   // the move as one integer (also the online wire form)
-const dec = n => ({ cell: n >> 3, q: (n >> 1) & 3, dir: n & 1 ? 1 : -1 });
-function sidesOf(list) {   // replay a list with the rules: the side that made each move, or null if illegal
-  if (!Array.isArray(list)) return null;
-  let st = initState(); const out = [];
-  for (const n of list) {
-    if (!Number.isInteger(n) || n < 0 || n >= 288 || st.w != null || st.b[n >> 3]) return null;
-    out.push(st.t); st = play(st, dec(n));
-  }
-  return out;
-}
-// one move from the other side (or a saved list): false if it is not legal now
-function applyNet(n, quiet) {
-  if (!Number.isInteger(n) || n < 0 || n >= 288 || over() || S.b[n >> 3]) return false;
-  const m = dec(n);
-  moves.push(cname(m.cell) + (m.q + 1) + (m.dir > 0 ? '↻' : '↺')); mints.push(n);
-  S = play(S, m); pend = -1;
-  if (over() && !quiet) saveRecord();
-  return true;
-}
-function commit(m) {
-  hist.push({ S, n: moves.length });
-  moves.push(cname(m.cell) + (m.q + 1) + (m.dir > 0 ? '↻' : '↺')); mints.push(enc(m));
-  S = play(S, m); pend = -1;
-  if (over()) saveRecord();
-  refresh(); maybeAi();
-}
-function maybeAi() {
-  if (mode !== 'ai' || over() || S.t !== 2) return;
-  const token = aiToken, lv = level, t0 = Date.now();
-  thinking = true; refresh();
-  AI.ask('choose', S, 2, LEVELS[lv]).then(m => {
-    // a short pause even for an instant answer, so the move is seen as the AI's
-    setTimeout(() => {
-      if (token !== aiToken) return;
-      thinking = false;
-      if (m == null) { refresh(); return; }
-      commit({ cell: m >> 3, q: (m >> 1) & 3, dir: m & 1 ? 1 : -1 });
-      // hard: keep reading the player's position while they think
-      if (LEVELS[lv].ponder && !over() && S.t === 1) AI.ponder('choose', { b: S.b.slice(), t: S.t, w: null, side: 1 }, LEVELS[lv], 120000);
-    }, Math.max(0, 350 - (Date.now() - t0)));
-  });
-}
-function undo() {
-  if (thinking || over() || !hist.length || mode === 'online') return;
-  aiToken++; AI.cancel();
-  let h = hist.pop(); S = h.S; moves.length = h.n;
-  if (mode === 'ai' && S.t === 2 && hist.length) { h = hist.pop(); S = h.S; moves.length = h.n; }
-  pend = -1; refresh();
-}
-function tap(c) {
-  if (!canHuman() || S.b[c]) return;
-  pend = pend === c ? -1 : c;
-  refresh();
-}
-function rot(q, dir) {
-  if (!canHuman() || pend < 0) return;
-  const m = { cell: pend, q, dir };
-  commit(m);
-  if (mode === 'online') window.Online?.sent(enc(m));
-}
-function draw() {
-  svg.textContent = '';
-  for (let q = 0; q < 4; q++) {
-    const x = (q & 1) ? 16 + 3 * 52 + 12 : 16, y = (q >> 1) ? 16 + 3 * 52 + 12 : 16;
-    el('rect', { x, y, width: 3 * 52 - 4, height: 3 * 52 - 4, rx: 12, fill: '#d9c49c', stroke: '#a88f5f', 'stroke-width': 2, 'pointer-events': 'none' });
-  }
-  const win = over() && S.w ? WINS.find(w => w.every(i => S.b[i] === S.w)) : null;
-  if (win) for (const i of win) el('circle', { cx: pos(i), cy: posY(i), r: 24, fill: 'none', stroke: '#ffd23f', 'stroke-width': 4, 'pointer-events': 'none' });
-  for (let i = 0; i < 36; i++) el('circle', { cx: pos(i), cy: posY(i), r: 22, fill: 'transparent', 'data-k': i });
-  S.b.forEach((v, i) => { if (v) el('circle', { cx: pos(i), cy: posY(i), r: 19, fill: v === 1 ? '#23262e' : '#f6f3ea', stroke: v === 1 ? '#000' : '#9b9488', 'stroke-width': 1.2, 'pointer-events': 'none' }); });
-  if (pend >= 0) el('circle', { cx: pos(pend), cy: posY(pend), r: 19, fill: S.t === 1 ? '#23262e' : '#f6f3ea', stroke: '#2f6fe0', 'stroke-width': 3, opacity: 0.6, 'pointer-events': 'none' });
-}
-function renderStatus() {
-  let text;
-  if (mode === 'online' && !over() && !window.Online?.connected) text = window.Online?.status || '방을 만들거나 코드로 참가하세요';
-  else if (over()) text = S.w === 0 ? '무승부' : `${sideName(S.w)} 승리`;
-  else if (thinking) text = 'AI 생각 중…';
-  else if (pend >= 0 && canHuman()) text = '사분면을 돌려 주세요';
-  else text = `${sideName(S.t)} 차례`;
-  $('statusText').textContent = text;
-}
-function renderControls() {
-  const can = canHuman() && pend >= 0;
-  for (const b of document.querySelectorAll('#rotRow button')) b.disabled = !can;
-  $('undoBtn').disabled = over() || thinking || !hist.length || mode === 'online';
-  $('levelRow').hidden = mode !== 'ai';
-  $('tabAi').setAttribute('aria-selected', String(mode === 'ai'));
-  $('tabLocal').setAttribute('aria-selected', String(mode === 'local'));
-  for (const b of $('levelSeg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === level));
-}
-function renderMoves() {
-  $('moveCount').textContent = `${moves.length}수`;
-  MoveList.render($('moveList'), moves.slice(), null, moves.length, null);
-}
-function renderRecords() {
-  const recs = Records.list('pentago');
-  $('recCount').textContent = recs.length ? `${recs.length}판` : '';
-  RecordList.render($('recList'), recs, {
-    onDelete: r => { Records.remove('pentago', r.id); renderRecords(); },
-    empty: '아직 저장된 기록이 없어요',
-  });
-}
-function saveRecord() {
-  const local = mode === 'local', online = mode === 'online', w = S.w, me = online ? myC : 1;
-  const result = w === 0 ? 'draw' : local ? (w === 1 ? 'p1' : 'p2') : (w === me ? 'win' : 'loss');
-  Records.save({
-    game: 'pentago', mode, level: local || online ? null : level, you: local ? null : me, result,
-    reason: w === 0 ? 'draw' : 'five', moveCount: moves.length, moves: moves.slice(),
-    durationSec: Math.round((Date.now() - gameStart) / 1000),
-  });
-  renderRecords();
-}
-function refresh() { draw(); renderStatus(); renderMoves(); renderControls(); }
-function setMode(m) { if (m === mode) return; mode = m; store.set('pentago-mode', m); newGame(); }
-svg.addEventListener('click', e => {
-  const t = e.target.closest && e.target.closest('[data-k]');
-  if (t) tap(+t.dataset.k);
+// ---------- the page ----------
+const A = PentagoScene, cname = k => 'abcdef'[k % 6] + ((k/6 | 0) + 1), ARROW = d => d > 0 ? '↻' : '↺', code = (cell, q, dir) => cell*8 + q*2 + (dir > 0 ? 1 : 0), wins = (b, cell, v) => { const c = b.slice(); c[cell] = v; return hasFive(c, v); };
+// the longest row a side can still fill: its marbles among five cells without one of the other side
+const best = (s, seat) => { const me = seat + 1; let n = 0; for (const w of WINS) { let a = 0; for (const i of w) if (s.b[i] === me) a++; else if (s.b[i]) { a = -1; break; } if (a > n) n = a; } return n; };
+// could the side that has just moved win with one more turn?
+const danger = s => s.danger ??= s.over === null && s.n > 4 && (() => { const me = 2 - s.turn; for (let k = 0; k < 36; k++) if (!s.b[k]) { if (wins(s.b, k, me)) return true; const b = s.b.slice(); b[k] = me; for (let q = 0; q < 4; q++) for (const d of [1, -1]) if (hasFive(rotate(b, q, d), me)) return true; } return false; })();
+
+// after the marble: a button at each plate, drawn over the scene. The plate can also be turned by the finger
+const NS = 'http://www.w3.org/2000/svg', arrows = (() => {
+  // one pill at each plate: left half to the left, right half to the right
+  const W = 66, H = 29, ICON = 'M9 0A9 9 0 1 1 0 -9C2.520 -9 4.930 -8 6.740 -6.260L9 -4M9 -9V-4H4', spots = []; for (let q = 0; q < 4; q++) for (const dir of [-1, 1]) { const [x, y] = A.hub(q), up = y < 0 ? 1 : -1; spots.push({ q, dir, x, y: y - up*(A.HQ + 50) }); }
+  let g = null, sig = '';
+  return { spots, at: p => spots.findIndex(a => Math.abs(p.y - a.y) < 44 && (p.x - a.x)*a.dir > 0 && (p.x - a.x)*a.dir < W + 14), show(on, hot, turn) {
+    if (!g) { g = document.createElementNS(NS, 'g'); g.setAttribute('class', 'arrows'); document.getElementById('board').append(g); } const w = document.getElementById('board').getBoundingClientRect(), key = on ? [hot, turn, StageScene.leans, Math.round(w.width), Math.round(w.top)].join() : ''; if (key === sig) return; const fresh = !sig; sig = key; g.classList.toggle('in', fresh && !!key); if (!on) { g.textContent = ''; return; }
+    g.innerHTML = [0, 1, 2, 3].map(q => {
+      const a = spots[q*2], [x, y] = StageScene.leans ? StageScene.spot(a.x, a.y, 0) : [a.x, a.y*.955], half = (i, d) => `<g class="turn c${turn}${spots[i].q*2 + (d > 0 ? 1 : 0) === hot ? ' hot' : ''}"><path class="bg" d="M0 ${-H}H${d*(W - H)}A${H} ${H} 0 0 ${d > 0 ? 1 : 0} ${d*(W - H)} ${H}H0Z"/><path class="ic" transform="translate(${d*32} 0) scale(${d*1.38} 1.38)" d="${ICON}"/></g>`;
+      return `<g transform="translate(${(x + 262).toFixed(1)} ${(y + 262).toFixed(1)})"><g class="pill" style="--i:${q}">${half(q*2, -1)}${half(q*2 + 1, 1)}<path class="mid" d="M0 -13V13"/></g></g>`; }).join('');
+  } };
+})();
+
+Stage.mount({
+  id: 'pentago', title: '펜타고', hues: ['주황', '흰색'], colors: [1, 2], store: 'pentago-', turns: false, place: true, calm: 650, settle: 2700, longer: s => s.line ? 700 : 0, pace: 1750, knock: 'hit', reason: 'five',
+  foes: {
+    easy: { power: 1, sign: '<circle cx="12" cy="12" r="6.500"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '돌린 뒤의 모양을 가끔 놓쳐요' },
+    normal: { power: 3, sign: '<rect x="5" y="5" width="6" height="6" rx="1.500"/><rect x="5" y="13" width="6" height="6" rx="1.500"/><rect x="13" y="13" width="6" height="6" rx="1.500"/><path d="M14 9.500a4 4 0 1 1 4 1.500"/>', good: '다음 회전까지 내다보고 줄을 이어요', bad: '1초도 생각하지 않아요. 두 줄을 함께 노려 보세요' },
+    hard: { power: 4, sign: '<circle cx="12" cy="12" r="3.500"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3M6.300 6.300l2.200 2.200M15.500 15.500l2.200 2.200M17.700 6.300l-2.200 2.200M8.500 15.500l-2.200 2.200"/>', good: '내 차례에도 생각하고, 세 개가 모이면 바로 막아요', bad: '멀리 떨어진 두 판이 이어지는 건 늦게 봐요' },
+  },
+  start, next, key: s => s.turn + s.b.join(''), any(s, chance = Math.random()) { const l = []; for (let k = 0; k < 36; k++) if (!s.b[k]) for (let i = 0; i < 8; i++) l.push(k*8 + i); return l[Math.floor(chance*l.length)]; },
+  text(n, s) { const m = dec(n); return cname(m.cell) + (s && wins(s.b, m.cell, s.turn + 1) ? '' : ` ${m.q + 1}${ARROW(m.dir)}`); },
+  codes: r => (r.moves || []).map(m => { if (typeof m === 'number') return m; const q = /^([a-f])([1-6])([1-4])(.)$/.exec(m); return q ? code((q[2] - 1)*6 + 'abcdef'.indexOf(q[1]), q[3] - 1, q[4] === '↻' ? 1 : -1) : -1; }),
+  tally(s, seat) { const n = best(s, seat); return { n, of: 5, title: `한 줄에 모은 구슬 ${n}개` }; }, why: s => s.over === 2 ? s.b.includes(0) ? '양쪽이 함께 다섯 개를 이었어요' : '빈칸이 없어요' : '다섯 개를 이었어요', score: () => '',
+
+  // the first marbles are not always laid the same way
+  ask(s, level) { const o = LEVELS[level]; return ai.ask('choose', { b: s.b.slice() }, s.turn + 1, s.n < 3 && level !== 'easy' ? { ...o, time: 400, noise: 6 } : o); },
+  ponder(s, level) { if (level === 'hard') ai.ponder('choose', { b: s.b.slice(), side: s.turn + 1 }, LEVELS.hard, 60000); }, stop() { ai.cancel(); ai.stopPonder(); },
+  async judge(s, k) { if (s.over !== null) return { x: s.over === 2 ? 0 : s.over ? -6 : 6, sure: true }; const r = await eye.ask('choose', { b: s.b.slice() }, s.turn + 1, look[k]); if (!r || r.move == null) return null; const v = r.score || 0; return { x: (s.turn ? -1 : 1)*(Math.abs(v) > 1e5 ? Math.sign(v)*5 : Math.max(-3, Math.min(3, v/420))), best: r.move }; },
+
+  scene(s, prev, n, ui) {
+    const c = [ui.color(0), ui.color(1)], b = s.b.map(v => v ? c[v - 1] : -1), pend = ui.can && ui.pend >= 0 ? ui.pend : -1; if (pend >= 0) b[pend] = c[s.turn]; if (ui.can !== undefined) arrows.show(pend >= 0 && !ui.grip, ui.arrow ?? -1, c[s.turn]);
+    return { b, pend, last: n == null ? null : { ...dec(n), still: s.last.still, c: ui.color(prev.turn) }, grip: ui.can ? ui.grip || null : null, hot: ui.can && pend < 0 ? ui.hot ?? -1 : -1, line: s.line, danger: danger(s) };
+  },
+  flat(g) {
+    let o = ''; const men = g.b.map((v, k) => [v, k]);
+    for (let q = 0; q < 4; q++) {
+      const [x, y] = A.hub(q).map(v => v + 262), a = g.grip?.q === q ? g.grip.ang*180/Math.PI : 0; let t = `<rect class="pt-plate" x="${x - A.HQ}" y="${y - A.HQ}" width="${2*A.HQ}" height="${2*A.HQ}" rx="26"/>`;
+      for (const [v, k] of men) if (A.plateOf(k) === q) { const [u, w] = A.at(k).map(v => v + 262); t += `<circle class="pt-hole" cx="${u}" cy="${w}" r="27"/>`; if (v >= 0) t += `<circle class="pc c${v}${g.win >= 0 && g.win != null && !(g.line || []).includes(k) ? ' dim' : ''}" cx="${u}" cy="${w}" r="28"/>` + (k === g.pend || g.last && !g.last.still && 0 ? `<circle class="pick" cx="${u}" cy="${w}" r="31"/>` : ''); else if (k === g.hot) t += `<circle class="pc c${g.turn} ghost" cx="${u}" cy="${w}" r="28"/>`; } o += `<g transform="rotate(${a} ${x} ${y})">${t}</g>`;
+    }
+    return '<rect class="bed" width="524" height="524" rx="34"/>' + o;
+  },
+  say(n, s) { const m = dec(n), [x, y] = A.at(m.cell), q = StageScene.leans ? StageScene.spot(x, y, 14) : [x, y]; return { at: [[...q, 62]], word: wins(s.b, m.cell, s.turn + 1) ? '' : `${m.q + 1} ${ARROW(m.dir)}` }; },
+  picture(s, home, Z) {
+    const u = Z/530, f = v => v.toFixed(1), pc = ['', '']; let under = '', holes = ''; for (let q = 0; q < 4; q++) { const [x, y] = A.hub(q); under += `<rect class="pt-plate" x="${f(Z/2 + (x - A.HQ)*u)}" y="${f(Z/2 + (y - A.HQ)*u)}" width="${f(2*A.HQ*u)}" height="${f(2*A.HQ*u)}" rx="${f(24*u)}"/>`; }
+    s.b.forEach((v, k) => { const [x, y] = A.at(k), r = (v ? 29 : 20)*u, d = `M${f(Z/2 + x*u - r)} ${f(Z/2 + y*u)}a${f(r)} ${f(r)} 0 1 0 ${f(2*r)} 0a${f(r)} ${f(r)} 0 1 0 -${f(2*r)} 0`; if (v) pc[v - 1 === home ? 0 : 1] += d; else holes += d; }); return { under: under + `<path class="pt-hole" d="${holes}"/>`, over: `<g class="pcs"><path class="pc c0" d="${pc[0]}"/><path class="pc c1" d="${pc[1]}"/></g>` };
+  },
+  art: PentagoScene, demo: [115,169,55,6,246,151,253,244,152,224,57,204,80,153,72,178,34], demoFrom: 4,
+
+  // a marble, then a plate: by its button, or turned with the finger until it is let go. The marble can still be laid elsewhere before that
+  hand(api) {
+    let pend = -1, grip = null, hold = null, hot = -1, arrow = -1; const s = () => api.state, turnOf = (p, q) => { const [x, y] = A.hub(q); return Math.hypot(p.x - x, p.y - y) < 14 ? null : Math.atan2(p.y - y, p.x - x); }, near = v => Math.atan2(Math.sin(v), Math.cos(v)), locOf = p => p.cell !== undefined ? p : A.loc(p.x, p.y), drop = () => { pend = hot = arrow = -1; grip = hold = null; };
+    const turn = (q, dir) => { const n = code(pend, q, dir); if (!api.play(n)) { api.bad(); drop(); } }, lay = k => { if (wins(s().b, k, s().turn + 1)) { if (!api.play(k*8)) api.bad(); return; } pend = k; hot = -1; };
+    return {
+      down(p) { const l = locOf(p); arrow = pend >= 0 ? arrows.at(p) : -1; hold = arrow >= 0 ? { arrow } : { q: l.q, cell: l.cell, a: l.q >= 0 ? turnOf(p, l.q) : null, sum: 0 }; if (pend < 0) hot = l.cell; },
+      move(p, pressed) {
+        const l = locOf(p);
+        if (pressed && hold?.arrow !== undefined) { const on = arrows.at(p) === hold.arrow ? hold.arrow : -1, was = arrow; arrow = on; return was !== on; }
+        if (pressed && hold && pend >= 0 && hold.q >= 0) { const a = turnOf(p, hold.q); if (a === null) return false; if (hold.a === null) { hold.a = a; return false; } hold.sum += near(a - hold.a); hold.a = a; if (!grip && Math.abs(hold.sum) < .10) return false; if (!grip) api.sound('unlatch'); grip = { q: hold.q, ang: Math.max(-1.62, Math.min(1.62, hold.sum)) }; return true; }
+        const h = pend < 0 && l.cell >= 0 && !s().b[l.cell] ? l.cell : -1, w = pend >= 0 ? arrows.at(p) : -1, was = hot + '/' + arrow; hot = h; arrow = w; return was !== hot + '/' + arrow;
+      },
+      up(p) {
+        const h = hold, l = locOf(p); hold = null; if (!h) return; if (h.arrow !== undefined) { if (arrows.at(p) === h.arrow) { const a = arrows.spots[h.arrow]; turn(a.q, a.dir); } arrow = -1; return; }
+        if (grip) { const g = grip; if (Math.abs(g.ang) > .5) { turn(g.q, Math.sign(g.ang)); grip = null; } else { grip = null; api.sound('back'); } return; }
+        const k = l.cell; hot = -1; if (k < 0 || k !== h.cell) return; if (k === pend) { pend = -1; api.sound('back'); } else if (s().b[k]) api.bad(); else lay(k); if (p.touch) hot = -1;
+      },
+      half: () => pend >= 0, leave() { hot = arrow = -1; hold = grip = null; }, clear: drop, back() { if (pend < 0) return false; drop(); return true; },
+      hint: n => pend >= 0 ? '판 하나를 돌리세요 · 끌어도 돼요' : n > 3 ? '' : '빈 홈에 구슬을 놓으세요', ui: () => ({ pend, grip, hot, arrow }),
+    };
+  },
+  sides: list => sidesOf(list),
 });
-for (const b of document.querySelectorAll('#rotRow button')) {
-  b.onclick = () => { const [q, d] = b.dataset.rot.split('-'); rot(+q, d === 'cw' ? 1 : -1); };
-}
-$('tabAi').onclick = () => setMode('ai');
-$('tabLocal').onclick = () => setMode('local');
-$('undoBtn').onclick = undo;
-$('newBtn').onclick = newGame;
-for (const b of $('levelSeg').querySelectorAll('button')) b.onclick = () => { if (b.dataset.v === level) return; level = b.dataset.v; store.set('pentago-level', level); newGame(); };
-newGame();
-renderRecords();
-</script>
-<script src="../online.js"></script>
-<script>
-Online.mount({
-  turn: () => (over() ? null : S.t),
-  id: 'pentago', colors: [1, 2], colorName: c => (c === 1 ? '검정' : '흰색'), sides: sidesOf,
-  enter(c) { mode = 'online'; myC = c; newGame(); },
-  load(ms) { newGame(); for (const n of ms) if (!applyNet(n, true)) break; refresh(); },
-  play(n) { if (!applyNet(n, false)) return false; refresh(); return true; },
-  moves: () => mints.slice(),
-  notice(t) { $('statusText').textContent = t; },
-});
+
+// ---------- how to play ----------
+(() => {
+  const V = 284, z = V/530, X = v => V/2 + v*z, set = o => { const b = Array(36).fill(0); for (const k in o) b[k] = o[k]; return b; }, a0 = { 7: 1, 14: 1, 28: 1, 9: 2, 16: 2, 25: 2 }, row = { 6: 1, 7: 1, 8: 1, 9: 1 };
+  const two = { 0: 1, 1: 1, 2: 1, 3: 1, 11: 1, 24: 2, 25: 2, 26: 2, 27: 2, 22: 2 };
+  GameHelp.mount({
+    details: document.getElementById('help'), title: '펜타고 · 게임 방법', main: '구슬을 하나 놓고, 판 네 개 중 하나를 돌려요. 같은 색 다섯 개를 먼저 이으면 이겨요.',
+    controls: [{ k: '구슬', v: ': 빈 홈을 눌러 놓아요. 돌리기 전에는 다른 홈을 눌러 옮기거나, 다시 눌러 거둘 수 있어요.' }, { k: '돌리기', v: ': 판 옆의 회전 버튼을 누르거나, 판을 손가락으로 돌려요.' }],
+    steps: [
+      { t: '한 수', x: '한 차례에 두 가지를 해요. 먼저 빈 홈에 구슬을 놓고, 그다음 판 하나를 오른쪽이나 왼쪽으로 한 번(90도) 돌려요. 방금 놓은 판이 아니어도 돼요.', f: [{ c: '빈 홈에 구슬을 놓아요', b: set({ ...a0, 21: 1 }), tap: 21 }, { c: '판 하나를 골라 돌려요', b: set({ ...a0, 21: 1 }), turn: [1, 1] }, { c: '구슬도 함께 돌아가요', b: rotate(set({ ...a0, 21: 1 }), 1, 1), glow: 1 }] },
+      { t: '이기기', x: '가로, 세로, 대각선 어디로든 다섯 개를 이으면 이겨요. 구슬을 놓자마자 다섯 개가 되면 돌리지 않고 바로 이겨요.', f: [{ c: '네 개가 이어져 있어요', b: set({ ...row, 20: 2, 27: 2, 33: 2, 31: 2 }) }, { c: '하나를 더 놓으면 바로 승리', b: set({ ...row, 10: 1, 20: 2, 27: 2, 33: 2, 31: 2 }), line: [6, 7, 8, 9, 10] }] },
+      { t: '돌려서 잇기', x: '판을 돌리면 떨어져 있던 구슬이 한 줄이 되기도 해요. 상대의 줄도 이어질 수 있으니 조심하세요.', f: [{ c: '오른쪽 위 판의 두 개가 세로로 있어요', b: set({ 6: 1, 7: 1, 8: 1, 4: 1, 10: 1, 26: 2, 27: 2, 33: 2, 21: 2 }), turn: [1, 1] }, { c: '돌리면 가로로 이어져요', b: rotate(set({ 6: 1, 7: 1, 8: 1, 4: 1, 10: 1, 26: 2, 27: 2, 33: 2, 21: 2 }), 1, 1), line: [6, 7, 8, 10, 11] }] },
+      { t: '무승부', x: '한 번 돌려서 양쪽이 함께 다섯 개를 이으면 비겨요. 홈이 모두 찰 때까지 아무도 못 이어도 비겨요.', f: [{ c: '양쪽이 함께 이었어요', b: set({ 6: 1, 7: 1, 8: 1, 9: 1, 10: 1, 25: 2, 26: 2, 27: 2, 28: 2, 29: 2 }) }] },
+    ],
+    view: `0 0 ${V} ${V}`,
+    draw(svg, fr, prev, NS) {
+      const el = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); svg.append(e); return e; }; el('rect', { width: V, height: V, rx: 18, fill: 'var(--bed)' });
+      for (let q = 0; q < 4; q++) { const [x, y] = A.hub(q); el('rect', { x: X(x - A.HQ), y: X(y - A.HQ), width: 2*A.HQ*z, height: 2*A.HQ*z, rx: 13, class: 'pt-plate', stroke: fr.glow === q ? 'var(--p1)' : 'none', 'stroke-width': 3 }); }
+      fr.b.forEach((v, k) => { const [x, y] = A.at(k); el('circle', { cx: X(x), cy: X(y), r: v ? 15 : 11, class: v ? '' : 'pt-hole', ...(v ? { fill: v === 1 ? 'var(--p1)' : 'var(--p2)' } : {}) }); if (fr.line && v === 1 && fr.line.includes(k) || k === fr.tap) el('circle', { cx: X(x), cy: X(y), r: 18, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5 }); });
+      if (fr.turn) { const [x, y] = A.hub(fr.turn[0]), d = fr.turn[1]; el('path', { d: 'M-40 14A43 43 0 0 1 36 -22M38 -40V-20H18', transform: `translate(${X(x)} ${X(y)}) scale(${d} 1)`, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }); }
+    },
+  });
+})();
 </script>
 <script src="../inapp.js"></script>
 </body>

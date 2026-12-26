@@ -37,7 +37,7 @@ bool cell(vec3 o, vec3 d, int m, float P, float H, inout float t, out vec3 n, ou
   d += vec3(lessThan(abs(d), vec3(1e-5)))*1e-5; vec3 k = 1./d, x = (lo - o)*k, y = (hi - o)*k, u = min(x, y), v = max(x, y); float t0 = max(max(u.x, u.y), u.z), t1 = min(min(v.x, v.y), v.z); if (t0 >= t1 || t0 < 0. || t0 > t) return false;
   bool flat1 = u.z >= max(u.x, u.y); q = o + d*t0; vec2 g; float s = edge(q.xy, m, P, g);
   if (s > .02) {      // past a rounded corner: on to its curve
-    vec2 c = vec2(q.x > 0. ? hi.x - r : lo.x + r, q.y > 0. ? hi.y - r : lo.y + r), w = o.xy - c; float A = dot(d.xy, d.xy), B = dot(w, d.xy), K = B*B - A*(dot(w, w) - r*r); if (K < 0.) return false; t0 = (-B - sqrt(K))/A; if (t0 > t1 || t0 > t) return false; q = o + d*t0; edge(q.xy, m, P, g); flat1 = false;
+    vec2 c = vec2(q.x > 0. ? hi.x - r : lo.x + r, q.y > 0. ? hi.y - r : lo.y + r), w = o.xy - c; float A = dot(d.xy, d.xy), B = dot(w, d.xy), K = B*B - A*(dot(w, w) - r*r); if (K < 0.) return false; float t2 = (-B - sqrt(K))/A; if (t2 < t0 || t2 > t1 || t2 > t) return false; t0 = t2; q = o + d*t0; edge(q.xy, m, P, g); flat1 = false;
   }
   float e = P*.10, z = sign(q.z); n = flat1 ? normalize(vec3(g*smoothstep(-e, 0., s)*1.25, z)) : normalize(vec3(g, z*smoothstep(H*.5 - e*.7, H*.5, abs(q.z))*.8)); t = t0; return true;
 }

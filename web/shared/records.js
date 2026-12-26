@@ -413,7 +413,7 @@
       if (on === Setup.on()) { if (done) done(); return; }
       target = on;
       let ran = false; const body = document.body, calm = document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches || !!window.UI && !body.classList.contains('ready');
-      const apply = () => { if (ran) return; ran = true; if (target !== null) { body.classList.toggle('setup', target); if (!target) Setup.arrive(); } target = null; if (done) done(); };
+      const apply = () => { if (ran) return; ran = true; if (target !== null) { body.classList.toggle('setup', target); if (!target && !window.Boot?.back) Setup.arrive(); } target = null; if (done) done(); };
       // the pages of ui.js: the card leaves in front of the game (setup-out) or comes back up (setup-in, quoridor.css). Leaving, it is already on its way
       // when the page has the most to do: a new game (done) is laid out one frame later
       if (window.UI) {

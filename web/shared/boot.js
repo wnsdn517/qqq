@@ -13,6 +13,10 @@
   // goes on, the last picture of its board (ui.js). fx.js calls Boot.done() when the card is there; the board's shape stays until the scene is lit
   const id = at.split(' ')[0].replace(/\.html$/, ''), json = k => { try { return JSON.parse(get(k) || 'null'); } catch { return null; } }; let skel = null;
   const inGame = /^#./.test(location.hash) || /[?&]room=/.test(location.search), goesOn = !inGame && !/[?&](with|level|first)=/.test(location.search) && json('qqq-float')?.id === id;
+  // back: a game goes on. The board only grows out of the small one of the home page: no camera flight, no pieces set down (stage-scene.js); until it stands
+  // there (UI.back), or the player chooses something in the lobby after all
+  window.Boot.back = goesOn; if (goesOn) for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { if (document.body?.classList.contains('setup')) window.Boot.back = false; }, true);
+  addEventListener('pagereveal', e => { const v = e.viewTransition, i = skel?.querySelector('.held'); if (!v || !i) return; i.style.viewTransitionName = 'held'; v.finished.catch(() => { }).then(() => { i.style.viewTransitionName = ''; }); });
   function sketch() {
     const s = skel = document.createElement('div'), q = goesOn ? json('qqq-held') : null; s.id = 'skel'; s.setAttribute('aria-hidden', 'true');
     if (inGame || goesOn) {
