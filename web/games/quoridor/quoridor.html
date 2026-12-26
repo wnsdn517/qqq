@@ -1898,11 +1898,11 @@ body.recording #status { order: 2; }
   const resultWinner = () => resigned !== null && !view ? 1 - resigned : winner(state);
   function wallKey(r,c,o){ return r+','+c+','+o; }
   // the board takes no moves: a past position (unless it is being analysed), a finished game, the settings
-  const shut = () => isSetup() || (view ? !view.lab : gameOver), closed = () => shut() || !!asking;
+  const shut = () => (!film && isSetup()) || (view ? !view.lab : gameOver), closed = () => shut() || !!asking;
   function isMyTurn(){
     if(view && view.lab) return !isSetup() && !tour && winner(state) === null;
     if(mode === 'ai' && watch) return false;
-    if(isSetup() || view || asking || gameOver || aiThinking || state.turn !== mySeat) return false;
+    if(!film && isSetup() || view || asking || gameOver || aiThinking || state.turn !== mySeat) return false;
     return mode === 'ai' || mode === 'local' || (mode === 'online' && onlineOn());
   }
   function refreshLegalWalls(){
@@ -2476,6 +2476,7 @@ body.recording #status { order: 2; }
   }
   // settings: the tilted maze; a finished game: the camera leans back over the last position (a tap flattens it again)
   function sceneView(){
+    if(film) return;
     const over = gameOver && !view && winner(state) !== null;
     if(!over){ endAt = 0; endFlat = false; }
     else if(!endAt){ endAt = performance.now() + 1150; setTimeout(sceneView, 1200); }
@@ -2504,9 +2505,43 @@ body.recording #status { order: 2; }
     const from = flat.at.slice(), t0 = performance.now(), go = now => { const k = Math.min(1, (now - t0)/360), e = 1 - (1 - k)**3; set(from.map((v, i) => v + (to[i] - v)*e)); if(k < 1) flat.raf = requestAnimationFrame(go); };
     set(from); if(from.some((v, i) => v !== to[i])) flat.raf = requestAnimationFrame(go);
   }
+  // ---------- 게임 방법: how it is played, shown on the board (UI.film in ui.js) ----------
+  // The page's own drawing shows the positions of the showing: they take the place of the game's for as long as a drawing lasts
+  let film = null;
+  function showFilm(){
+    if(film) return; const t0 = Date.now(), OUT = 2*OFF + BOARD*CELL + (BOARD - 1)*GAP; let s = null, last = null, aim = null, made = 1000;
+    stopReplay(); pendingMove = pendingWall = null; hoverWall = aimWall = null;
+    const cell = (r, c) => cellCenter(r, c), corner = (r, c) => cornerCenter(r, c);
+    const show = UI.film({
+      at: cell(4, 1).concat(0), px([x, y]){ const r = svg.getBoundingClientRect(), k = r.width/OUT; return [r.right - x*k, r.bottom - y*k]; }, fit(){ QScene.refit(); draw(); },
+      closed(){ film = null; if(mode !== 'online') turnAt += Math.max(0, Date.now() - Math.max(t0, turnAt)); applyRotation(true); refreshAll(); },
+    }), {f} = show;
+    function draw(){
+      if(!s) return; const keep = [state, lastMove, mode, mySeat, view, tour, gameOver, aiThinking, asking, moveList, pendingMove, pendingWall, badWall, PREF.outlook];
+      [state, lastMove, mode, mySeat, view, tour, gameOver, aiThinking, asking, moveList, pendingMove, pendingWall, badWall, PREF.outlook] = [s, last, 'local', 0, null, null, winner(s) !== null, false, null, {length: made}, null, aim, null, 0];
+      try { drawBoard(); } finally { [state, lastMove, mode, mySeat, view, tour, gameOver, aiThinking, asking, moveList, pendingMove, pendingWall, badWall, PREF.outlook] = keep; }
+      show.place();
+    }
+    let fall = QScene.on && QScene.at !== 'play' ? still.matches ? 100 : 1350 : 600;
+    // a position: the two pawns, the walls [r, c, 'H' | 'V'], whose turn
+    const set = async (me, foe, walls = [], turn = 0) => { s = newState(); s.pawns = [me, foe].map(([r, c]) => ({r, c})); for(const w of walls) setWall(s, ...w, true); s.turn = turn; last = aim = null; made += 10; f.hide(); draw(); if(fall > 700) QScene.view('play'); QScene.refit(); const ms = fall; fall = 700; await f.wait(ms); };
+    const play = mv => { if(!isLegal(s, mv)) return console.error('film: no such move', JSON.stringify(mv)); const seat = s.turn, from = {...s.pawns[seat]}; s = cloneState(s); applyMove(s, mv); last = {seat, mv, from}; aim = null; made++; sound(mv.type === 'wall' ? 'wall' : 'pawn'); draw(); };
+    const step = (r, c) => ({type: 'step', pos: {r, c}}), wall = (r, c, o) => ({type: 'wall', r, c, o});
+    const go = async (r, c, rest = 1100) => { await f.tap(cell(r, c), 850); play(step(r, c)); await f.wait(200); f.hide(); await f.wait(rest); }, foe = async (mv, rest = 1300) => { play(mv); await f.wait(rest); };
+    film = {draw, end: show.end}; svg.classList.add('rotated');
+    show.go(async () => {
+      await set([0, 4], [8, 4]); f.say('한 칸씩 움직이거나'); await go(1, 4); await foe(step(7, 4));
+      f.say('벽을 놓아 길을 막아요'); await f.to(corner(6, 3), 900); aim = {r: 6, c: 3, o: 'H', bad: false}; draw(); await f.wait(700); await f.tap(corner(6, 3), 60); play(wall(6, 3, 'H')); await f.wait(200); f.hide(); await f.wait(2300);
+      f.say('상대는 돌아가야 해요'); await foe(step(7, 5), 900); await go(2, 4, 700); await foe(step(6, 5), 1400);
+      await set([3, 4], [8, 0], [[7, 0, 'H'], [2, 4, 'H'], [5, 6, 'V']]); f.say('길을 완전히 막을 수는 없어요'); await f.to(corner(7, 1), 900); aim = {r: 7, c: 1, o: 'V', bad: true}; draw(); await f.wait(1900); aim = null; draw(); f.hide(); await f.wait(500);
+      await set([4, 4], [5, 4], [[2, 5, 'V'], [6, 1, 'H']]); f.say('마주 보면 뛰어넘어요'); await go(6, 4, 1500);
+      await set([7, 4], [2, 6], [[6, 4, 'H'], [3, 5, 'V'], [1, 6, 'H'], [5, 2, 'V']]); f.say('맞은편 끝줄에 먼저 닿으면 이겨요'); await go(8, 4, 3600);
+    });
+  }
   let marksKey = '';
   let flatLobby = null;                 // the flat lobby shows a game under way, as the lit one does
   function render(){
+    if(film) return film.draw();
     if(QScene.on || !isSetup()) return drawBoard();
     const real = state; state = flatLobby ||= stateAfter(DEMO, 23, 0).state; try { drawBoard(); } finally { state = real; }
   }
@@ -4038,7 +4073,7 @@ body.recording #status { order: 2; }
   function mountPrefs(){
     UI.phone({refit: () => QScene.refit()});
     const set = (k, v) => { PREF[k] = v ? 1 : 0; try { localStorage.setItem('qqq-q-prefs', JSON.stringify(PREF)); } catch {} document.body.classList.toggle('no-coord', !PREF.coord); refreshAll(); };
-    const ui = UI.prefs({scene: QScene, draw: () => refreshAll(), recolor: Tube.recolor, pref: k => !!PREF[k], set, coords: true}); if(!ui) return;
+    const ui = UI.prefs({scene: QScene, draw: () => refreshAll(), recolor: Tube.recolor, pref: k => !!PREF[k], set, coords: true}); if(!ui) return; UI.filmButton(showFilm);
     if(CNN || NN) ui.button('분석', '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.4 15.4 4.600 4.600M7.600 12.200l2-2.600 1.900 1.600 2-2.900"/>', askCode); ui.gear();
     Fx.sound.voices = QSound.after(QSound.voices(() => { const m = moveList[moveList.length - 1]; return {near: m ? shortestDist(state, m[0]) ?? 8 : 8, mine: !m || m[0] === homeSeat()}; }), () => QScene.on && !still.matches ? 0.95 : 0);
     QScene.onland = () => { if(QScene.at !== 'lobby') felt(); };

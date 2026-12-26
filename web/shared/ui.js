@@ -307,5 +307,32 @@
     const look = () => { const c = document.body.classList; if (c.contains('scene-wait')) return setTimeout(look, 40); if (!c.contains('scene')) return i.remove(); setTimeout(() => { i.classList.add('gone'); setTimeout(() => i.remove(), 360); }, 520); }; setTimeout(look, 40);
   }
 
-  window.UI = { float, back, park: null, phone, prefs, menu, newGame, giveUp, record, rgb, prize, hand, dawn };
+  // ---------- 게임 방법: a showing on the board itself, over and over until it is pressed away ----------
+  // at: where the pointer begins, [x, y, z] of the board; px(at) -> its place on the screen; spot(where) -> [x, y, z]; move(at, held), press(on, at): what the pointer does; fit(): the window changed; closed(): it is over.
+  // -> {f, place(), end(), go(run)}. f.say(words)  f.wait(ms)  f.to(where, ms)  f.tap(where, ms)  f.drag(from, to, ms, way)  f.hide(); run(f) plays it once
+  const FILM = 'M9.2 9.3a2.9 2.9 0 1 1 4.3 2.5c-.9.5-1.5 1.1-1.5 2.1v.4M12 17.6h.01';
+  function film({ at, px, spot = v => v, move, press, fit, closed }) {
+    const STOP = {}, calm = matchMedia('(prefers-reduced-motion: reduce)'), el = (tag, cls) => { const e = document.createElement(tag); e.className = cls; return e; }; let held = false, dead = false; const back = document.activeElement;
+    const box = el('div', 'film' + (matchMedia('(pointer: coarse)').matches ? ' finger' : '')), dot = el('div', 'film-dot'), words = el('p', 'film-say'), x = el('button', 'film-x'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', '게임 방법'); words.setAttribute('aria-live', 'polite');
+    dot.innerHTML = '<i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.500v16.200l4.300-3.900 2.700 6.300 3.200-1.400-2.700-6.100 5.900-.4z"/></svg>'; x.type = 'button'; x.setAttribute('aria-label', '닫기'); x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'; box.append(words, dot, x);
+    const wait = ms => new Promise((ok, no) => setTimeout(() => dead ? no(STOP) : ok(), ms)), place = () => { const [u, v] = px(at); dot.style.transform = `translate(${u.toFixed(1)}px, ${v.toFixed(1)}px)`; };
+    const glide = (to, ms, way) => new Promise((ok, no) => { const a = at, from = performance.now(), go = t => { if (dead) return no(STOP); const u = Math.min(1, Math.max(0, (t - from)/ms)), e = u < .5 ? 4*u*u*u : 1 - Math.pow(2 - 2*u, 3)/2, q = way?.(e); at = q ? [q[0], q[1], q[2] || 0] : a.map((v, i) => v + ((to[i] || 0) - v)*e); place(); move?.(at, held); if (u < 1) requestAnimationFrame(go); else ok(); }; dot.classList.add('on'); requestAnimationFrame(go); });
+    const push = on => { held = on; dot.classList.toggle('down', on); press?.(on, at); };
+    const f = {
+      wait, hide() { dot.classList.remove('on'); }, to: (k, ms = 750) => glide(spot(k), ms), async tap(k, ms) { await f.to(k, ms); push(true); await wait(150); push(false); },
+      async drag(a, b, ms = 900, way) { await f.to(a, 700); push(true); await wait(220); await glide(spot(b), ms, way); await wait(200); push(false); },
+      say(t) { t = t && window.I18n?.t ? I18n.t(t) : t; if (words.textContent === t) return; words.textContent = t; if (t && !calm.matches) words.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.3,1)' }); },
+    };
+    const end = () => { if (dead) return; dead = true; removeEventListener('keydown', key, true); removeEventListener('resize', fit); box.remove(); document.body.classList.remove('filming'); closed(); back?.focus?.({ preventScroll: true }); };
+    const key = e => { if (e.key === 'Tab') { e.preventDefault(); return; } e.stopPropagation(); if (['Escape', 'Enter', ' '].includes(e.key)) { e.preventDefault(); if (!e.repeat) end(); } };
+    addEventListener('keydown', key, true); addEventListener('resize', fit); box.onclick = end; document.body.append(box); document.body.classList.add('filming'); x.focus({ preventScroll: true });
+    return { f, place, end, async go(run) { try { for (;;) { await run(f); f.say(''); f.hide(); } } catch (e) { if (e !== STOP) { console.error(e); end(); } } } };
+  }
+  // its button, the first of those in the header
+  function filmButton(run) {
+    const acts = document.querySelector('.hdr-acts'); if (!acts) return; const b = document.createElement('button'); b.type = 'button'; b.className = 'hbtn'; b.dataset.k = 'help'; b.title = '게임 방법'; b.setAttribute('aria-label', '게임 방법');
+    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${FILM}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`; b.onclick = run; acts.prepend(b);
+  }
+
+  window.UI = { film, filmButton, float, back, park: null, phone, prefs, menu, newGame, giveUp, record, rgb, prize, hand, dawn };
 })();
