@@ -203,7 +203,11 @@ Stage.mount({
   // how it is played: shown on the board (stage.js, showFilm)
   film: { at: k => B.at(k), async run(f) {
     const s = { turn: 0, over: null, free: true, last: -1, line: null, reason: '' }, b = E.newBoard(); b[110] = b[111] = 1; b[96] = b[128] = -1; await f.set({ ...s, b }); const go = async k => { await f.tap(k); f.hide(); await f.wait(900); };
-    f.say('번갈아 하나씩 놓아요'); await go(112); await f.foe(97); await go(113); await f.foe(109); f.say('다섯 개를 먼저 이으면 이겨요'); await go(114); await f.wait(2800); } },
+    f.say('번갈아 하나씩 놓아요'); await go(112); await f.foe(97); await go(113); await f.foe(109); f.say('다섯 개를 먼저 이으면 이겨요'); await go(114); await f.wait(2800);
+    if (setting.rule) {      // the points the first player may not take
+      const no = async (men, k, words) => { const b = E.newBoard(); for (const q of men) b[q] = 1; for (const q of [32, 48, 176, 190]) b[q] = -1; await f.set({ ...s, free: false, b }); f.say(words); await f.tap(k); await f.wait(2600); };
+      await no([110, 111, 82, 97], 112, '먼저 두는 쪽은 열린 셋을 한꺼번에 둘 만들 수 없어요'); await no([107, 108, 109, 111, 112], 110, '넷을 한꺼번에 둘, 여섯 개도 안 돼요 (금수)');
+    } } },
   hand: api => B.hand(api, { can: may, look: s => ({ b: Array.from(s.b, v => v ? (v > 0 ? 0 : 1) ^ (Stage.now.home) : -1), turn: s.turn ^ Stage.now.home }), why: (s, k) => s.b[k] ? '' : '금수예요. 다른 곳에 두세요' }),
   sides: sidesOf,
 });

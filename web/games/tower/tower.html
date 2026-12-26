@@ -419,7 +419,12 @@ Stage.mount({
   // how it is played: shown on the board (stage.js, showFilm)
   film: { at: k => [X(k), Y(k)], taps(m) { const q = parse(m); return q.build < 0 ? [q.from, q.to] : [q.from, q.to, q.build]; }, async run(f) {
     await f.from(4); await f.me(['일꾼을 한 칸 옮기고', '', '옆 칸에 블록을 하나 쌓아요']); await f.foe(undefined, 2000);
-    await f.from(60); await f.me('한 번에 한 층씩만 올라가요'); await f.foe(undefined, 1800); await f.me('3층에 먼저 올라서면 이겨요', 3800); } },
+    await f.from(60); await f.me('한 번에 한 층씩만 올라가요'); await f.foe(undefined, 1800);
+    const set = (w, h, d = []) => { const t = TOWER.newState(); Object.assign(t, { phase: 'play', placed: 4 }); w.forEach((c, i) => { t.w[i] = c; }); for (const [c, n] of h) t.h[c] = n; for (const c of d) { t.h[c] = 3; t.d[c] = 1; } return wrap(t); };
+    await f.way(set([12, 20, 2, 24], [[12, 1], [7, 2], [11, 3], [13, 0], [17, 1]]), '두 층은 못 올라가고, 내려갈 때는 마음대로예요', '0:12>13>18', { stay: 1, look: 2600, rest: 200 });
+    await f.way(set([17, 20, 2, 24], [[2, 2], [7, 3], [12, 1]]), '3층 위에 지붕을 얹으면 아무도 못 올라가요', '0:17>12>7', { rest: 2600 });
+    await f.way(set([17, 14, 0, 24], [[6, 3]], [1, 5, 18, 19, 23]), '상대가 움직일 수 없게 막아도 이겨요', '0:17>12>6', { rest: 3000 });
+    await f.from(62); await f.me('3층에 먼저 올라서면 이겨요', 3800); } },
   // a worker, where it goes, where it builds: each a tap, or a drag from one to the other. The worker tapped again takes the step back
   hand(api) {
     let sel = -1, to = -1, hot = -1, from = -1; const under = p => p.cell ?? (Math.abs(p.x) > 250 || Math.abs(p.y) > 250 ? -1 : Math.floor(p.y/100 + 2.5)*5 + Math.floor(p.x/100 + 2.5)), T = () => api.state.t, putting = () => T().phase === 'place';
