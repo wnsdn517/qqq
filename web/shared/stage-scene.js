@@ -260,7 +260,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
 
   function mount(o) {
     board = o.board; tint = o.tint; onLost = o.lost || null; art = o.art; pace = o.art.pace || pace;
-    hand = UI.hand({ board, wake, brush, at: () => ({ on, grip: StageScene.grip, name, tilt: cam?.tilt, up: !!art.lobby?.turn, eye: on && eye.m ? eye : null, px: on ? cv.width/innerWidth : 1, mine: !!live?.mine }),
+    hand = UI.hand({ board, wake, brush, fling, at: () => ({ on, grip: StageScene.grip, name, tilt: cam?.tilt, up: !!art.lobby?.turn, eye: on && eye.m ? eye : null, px: on ? cv.width/innerWidth : 1, mine: !!live?.mine }),
       tap(p, x) { ring({ x: p[0], y: p[1], c: shown?.turn ?? 0, size: 330, amp: .85, dur: 1300 }); StageScene.ontap?.(x); } });
     try { wanted = localStorage.getItem('qqq-q-scene') !== '0'; } catch { }
     if (wanted) start();
@@ -381,6 +381,17 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
     };
     if (L.each) L.each(put); else for (let i = 0; i < L.n; i++) { const p = ((L.row || 0)*art.n + (L.from || 0) + i)*4; if (data[p + 3] > .5) put(i, data[p], data[p + 1], L.r); }
     if (hit) StageScene.onbrush?.(hit); return any;
+  }
+  // the table is whirled round by hand: the pieces lag behind the turn and slide outwards, those far from the middle most. way: 1 | -1, the sense of the turn; k: how hard, 0..1
+  function fling(way, k) {
+    const L = art.loose; if (!L || !data || art.lobby?.turn) return; let hit = 0;
+    const put = (i, x, y) => {
+      let q = loose.get(i); if (q && T < q.till) { q.till = Math.max(q.till, T + 120 + 160*q.w); return; } if (!q) loose.set(i, q = { x: 0, y: 0, a: 0 });
+      q.w = Math.random(); const far = Math.min(1, Math.hypot(x, y)/HALF), w = Math.atan2(way*x + y*.45, -way*y + x*.45) + (Math.random() - .5)*1.5, m = L.most*(.45 + .55*far)*(.6 + .4*Math.random())*(.8 + .2*k);
+      q.tx = Math.cos(w)*m; q.ty = Math.sin(w)*m; q.ta = -way*(L.turn || 0)*(.4 + .6*Math.random()); q.till = T + 160 + 320*q.w; hit++;
+    };
+    if (L.each) L.each(put); else for (let i = 0; i < L.n; i++) { const p = ((L.row || 0)*art.n + (L.from || 0) + i)*4; if (data[p + 3] > .5) put(i, data[p], data[p + 1]); }
+    if (hit) { StageScene.onbrush?.(hit); wake(); }
   }
   function settling(dt) { for (const [i, q] of loose) { const out = T < q.till, k = 1 - Math.exp(-dt/(out ? 30 : 120)); q.x += ((out ? q.tx : 0) - q.x)*k; q.y += ((out ? q.ty : 0) - q.y)*k; q.a += ((out ? q.ta : 0) - q.a)*k; if (!out && Math.abs(q.x) + Math.abs(q.y) < .06 && Math.abs(q.a) < .003) loose.delete(i); } }
   function askew() { const L = art.loose; for (const [i, q] of loose) if (L.set) L.set(data, i, q.x, q.y, q.a); else { const p = ((L.row || 0)*art.n + (L.from || 0) + i)*4; data[p] += q.x; data[p + 1] += q.y; } }

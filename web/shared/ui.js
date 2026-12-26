@@ -185,11 +185,11 @@
   // at(): {on, name: 'lobby' | 'play' | 'end', tilt: the camera's, up: the board stands upright, eye: {m: its turn, x y f h} or null, px: canvas pixels to one of css, mine: may the player move}
   // tap([x, y], side): the table was tapped before a game, side: -1 left .. 1 right; wake(): there is something to draw
   // The near side of the table goes with the finger, wherever it was taken; on an upright one that is its front
-  // The table itself stands firm in play; turned by hand or turned round it leans into the turn. What a hard rub moves is the pieces (brush)
+  // The table itself stands firm in play; turned by hand it goes with the finger and never leans or swings back: what gives way to a hard turn (fling) or a hard rub (brush) is the pieces
   // What comes back: px, py: that lean (turned about the upright and the level axis of the screen); yaw, lean, drift: how far the table is turned by hand and turns on after the end; sx, sy: the mouse, softly; a: how strong the light is
-  function hand({ board, at, tap, wake, brush }) {
+  function hand({ board, at, tap, wake, brush, fling }) {
     const H = { x: 0, y: 0, r: 74, a: 0, yaw: 0, lean: 0, v: 0, drift: 0, held: null, sx: 0, sy: 0, px: 0, py: 0 }, now = () => performance.now(), free = $('lobbyFree'), HALF = 262;
-    const SWING = .0165, HARD = .0048; let qx = 0, qy = 0, rub = null, trail = [];
+    const SWING = .0165, HARD = .0048, WHIRL = .0065; let qx = 0, qy = 0, rub = null, trail = [];
     // a hard rub over the pieces: as fast as the whole board in a fifth of a second, and a third of it long at least. A tap, a drag, a light touch do nothing. brush(from, to, how hard) -> were there any
     const rubs = (e, q) => {
       const t = now(), w = board.getBoundingClientRect().width || 1, p = under(e), r = rub; if (!r || !p || !brush || q.grip || still.matches) { trail = p ? [[t, p]] : []; rub = { x: e.clientX, y: e.clientY, t, p, v: 0, way: r?.way || 0 }; return; }
@@ -206,7 +206,7 @@
       mx = e.clientX/innerWidth*2 - 1; my = e.clientY/innerHeight*2 - 1; const q = at(), h = H.held; if (!q.on) return; if (down && q.name === 'play') rubs(e, q);
       if (h && h.id === e.pointerId) {
         const dx = e.clientX - h.x, dy = e.clientY - h.y, k = 2.5/Math.min(innerWidth, 620), t = now(); h.way += Math.hypot(dx, dy); h.x = e.clientX; h.y = e.clientY; if (h.way < 7) return;
-        if (!moved) { moved = true; document.body.classList.add('scene-held'); } H.yaw += dx*k*h.dir; H.v = H.v*.6 + dx*k*h.dir/Math.max(6, t - h.t)*.4; h.t = freed = t; H.lean = Math.max((q.up ? -.5 : .30) - q.tilt, Math.min((q.up ? -.05 : 1.24) - q.tilt, H.lean - dy*k*.55)); to = 0; wake(); return;
+        if (!moved) { moved = true; document.body.classList.add('scene-held'); } H.yaw += dx*k*h.dir; H.v = H.v*.6 + dx*k*h.dir/Math.max(6, t - h.t)*.4; h.t = freed = t; if (fling && !still.matches && Math.abs(H.v) > WHIRL) fling(Math.sign(H.v), Math.min(1, Math.abs(H.v)/WHIRL - 1)); H.lean = Math.max((q.up ? -.5 : .30) - q.tilt, Math.min((q.up ? -.05 : 1.24) - q.tilt, H.lean - dy*k*.55)); to = 0; wake(); return;
       }
       if (!q.eye || (!board.contains(e.target) && e.target !== free) || (e.pointerType !== 'mouse' && !down)) { to = 0; return; } light(e, down ? 1 : q.name !== 'play' || q.mine ? .55 : .3);
     }, { passive: true });
@@ -229,7 +229,7 @@
           const q = !touch && !down && t - seen > 1500 ? 0 : to, f = 1 - Math.exp(-dt/42), wide = touch ? 96 : down ? 52 : 78; H.x += (tx - H.x)*f; H.y += (ty - H.y)*f; H.r += (wide - H.r)*(1 - Math.exp(-dt/70));
           H.a += (q - H.a)*(1 - Math.exp(-dt/(q > H.a ? 70 : 230))); if (!q && H.a < .006) H.a = to = 0; busy = true;
         }
-        const bx = name === 'play' ? 0 : Math.max(-.09, Math.min(.09, H.v*26)), by = 0;
+        const bx = 0, by = 0;      // only a kick swings it
         if (bx || by || H.px || H.py || qx || qy) {
           for (let left = Math.min(dt, 100); left > 0; left -= 8) { const s = Math.min(8, left), w = SWING; qx += (w*w*(bx - H.px) - .62*w*qx)*s; qy += (w*w*(by - H.py) - .62*w*qy)*s; H.px += qx*s; H.py += qy*s; }
           if (Math.abs(bx - H.px) + Math.abs(by - H.py) < 4e-4 && Math.abs(qx) + Math.abs(qy) < 6e-6) { H.px = bx; H.py = by; qx = qy = 0; } else busy = true;
