@@ -632,35 +632,25 @@
     //   f.to(where, ms)  f.tap(where, ms)  f.drag(from, to, ms, way)  where: a cell or [x, y, z]; way(0 .. 1) -> [x, y]: along what the drag runs
     // The game underneath goes on standing as it was
     function showFilm() {
-      if (film) return; const STOP = {}, t0 = Date.now(), body = document.body, el = (tag, cls) => { const e = document.createElement(tag); e.className = cls; return e; };
-      const box = el('div', 'film' + (matchMedia('(pointer: coarse)').matches ? ' finger' : '')), dot = el('div', 'film-dot'), words = el('p', 'film-say'), x = el('button', 'film-x'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', '게임 방법'); words.setAttribute('aria-live', 'polite');
-      dot.innerHTML = '<i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.500v16.200l4.300-3.900 2.700 6.300 3.200-1.400-2.700-6.100 5.900-.4z"/></svg>'; x.type = 'button'; x.setAttribute('aria-label', '닫기'); x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'; box.append(words, dot, x);
-      let s = null, prev = null, n = null, made = 1000, at = [130, 300, 0], held = false, dead = false, i = 0; const codes = G.film.codes || G.demo, first = () => G.film.start ? G.film.start() : G.start(G.demoStart), back = document.activeElement;
-      const wait = ms => new Promise((ok, no) => setTimeout(() => dead ? no(STOP) : ok(), ms)), spot = k => Array.isArray(k) ? [k[0], k[1], k[2] || 0] : (([a, b, c = 0]) => [a, b, c])(G.film.at(k, s)), finger = () => ({ x: at[0], y: at[1], touch: false }), mine = () => s && s.over === null && s.turn === 0;
-      const place = () => { const [u, v] = leans() ? StageScene.spot(...at) : at, r = svg.getBoundingClientRect(), k = r.width/524; dot.style.transform = `translate(${(r.left + r.width/2 + u*k).toFixed(1)}px, ${(r.top + r.height/2 + v*k).toFixed(1)}px)`; };
-      const draw = () => {
+      if (film) return; const t0 = Date.now(); let s = null, prev = null, n = null, made = 1000, i = 0; const codes = G.film.codes || G.demo, first = () => G.film.start ? G.film.start() : G.start(G.demoStart), mine = () => s && s.over === null && s.turn === 0, finger = at => ({ x: at[0], y: at[1], touch: false });
+      if (replayT) stopReplay(); hand.leave(); hand.clear();
+      const show = UI.film({
+        at: [130, 300, 0], spot: k => Array.isArray(k) ? [k[0], k[1], k[2] || 0] : G.film.at(k, s), px(at) { const [u, v] = leans() ? StageScene.spot(...at) : at, r = svg.getBoundingClientRect(), k = r.width/524; return [r.left + r.width/2 + u*k, r.top + r.height/2 + v*k]; },
+        move(at, held) { if (mine() && hand.move(finger(at), held) !== false) draw(); }, press(on, at) { if (mine()) { hand[on ? 'down' : 'up'](finger(at)); draw(); } }, fit() { StageScene.refit(); draw(); },
+        closed() { film = null; hand.clear(); layer.textContent = ''; if (mode !== 'online') turnAt += Math.max(0, Date.now() - Math.max(t0, turnAt)); rotate(true); refresh(); StageScene.refit(); },
+      }), { f } = show;
+      function draw() {
         if (!s) return; const over = s.over, p = { ...G.scene(s, prev, n, { ...(mine() ? hand.ui() : {}), color: c => c, can: mine() }), flip: false, win: over === null ? null : over === 2 ? -1 : over, turn: s.turn, near: 0, mine: mine(), settle: G.settle + (over !== null && G.longer?.(s) || 0), fast: false, made };
-        StageScene.sync(p); letters(); says.textContent = ''; if (StageScene.on) { if (layer.firstChild) layer.textContent = ''; } else flat(p); place();
-      };
+        StageScene.sync(p); letters(); says.textContent = ''; if (StageScene.on) { if (layer.firstChild) layer.textContent = ''; } else flat(p); show.place();
+      }
       const play = code => { const t = G.next(s, code); if (!t) { console.error('film: no such move', code); return false; } prev = s; s = t; n = code; made++; hand.clear(); draw(); return true; };
-      const glide = (to, ms, way) => new Promise((ok, no) => { const a = at, from = performance.now(), go = t => { if (dead) return no(STOP); const u = Math.min(1, Math.max(0, (t - from)/ms)), e = u < .5 ? 4*u*u*u : 1 - Math.pow(2 - 2*u, 3)/2, q = way?.(e); at = q ? [q[0], q[1], q[2] || 0] : a.map((v, i) => v + (to[i] - v)*e); place(); if (mine() && hand.move(finger(), held) !== false) draw(); if (u < 1) requestAnimationFrame(go); else ok(); }; dot.classList.add('on'); requestAnimationFrame(go); });
-      const press = on => { held = on; dot.classList.toggle('down', on); if (mine()) { hand[on ? 'down' : 'up'](finger()); draw(); } };
-      const f = {
-        wait, get state() { return s; }, set(q) { s = q; prev = n = null; made += 10; hand.clear(); draw(); }, after: (from, codes) => codes.reduce((q, m) => G.next(q, m), from),
-        done: () => f.after(first(), codes), async from(k) { i = k; await f.set(f.after(first(), codes.slice(0, k))); }, foe: async (code = codes[i++], rest = 1500) => { f.hide(); play(code); await wait(rest); },
-        async me(words = [], rest = 1700) { const code = codes[i++], was = s, l = G.film.taps(code, s), t = [words].flat(); for (let j = 0; j < l.length; j++) { if (t[j]) { f.say(t[j]); if (j) await wait(500); } if (l[j].drag) await f.drag(...l[j].drag); else await f.tap(l[j], j ? 700 : 850); if (j < l.length - 1) await wait(420); } if (s === was) console.error('film: not played', code); await wait(260); f.hide(); await wait(rest); },
-        say(t) { t = t && T(t); if (words.textContent === t) return; words.textContent = t; if (t && !still.matches) words.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.3,1)' }); },
-        to: (k, ms = 750) => glide(spot(k), ms), async tap(k, ms) { await f.to(k, ms); press(true); await wait(150); press(false); }, hide() { dot.classList.remove('on'); },
-        async drag(a, b, ms = 900, way) { await f.to(a, 700); press(true); await wait(220); await glide(spot(b), ms, way); await wait(200); press(false); },
-      };
-      const end = () => { if (dead) return; dead = true; film = null; hand.clear(); removeEventListener('keydown', key, true); removeEventListener('resize', fit); box.remove(); body.classList.remove('filming'); layer.textContent = ''; if (mode !== 'online') turnAt += Math.max(0, Date.now() - Math.max(t0, turnAt)); rotate(true); refresh(); StageScene.refit(); back?.focus?.({ preventScroll: true }); };
-      const key = e => { if (e.key === 'Tab') { e.preventDefault(); return; } e.stopPropagation(); if (['Escape', 'Enter', ' '].includes(e.key)) { e.preventDefault(); if (!e.repeat) end(); } }, fit = () => { StageScene.refit(); draw(); };
-      if (replayT) stopReplay(); hand.leave(); hand.clear(); film = { draw, end, play, get state() { return s; } }; addEventListener('keydown', key, true); addEventListener('resize', fit); box.onclick = end; body.append(box); body.classList.add('filming'); rotate(true); x.focus({ preventScroll: true });
-      (async () => {
-        // the first position is shown once the camera has come down to the board
-        let fall = StageScene.on && StageScene.at !== 'play' ? still.matches ? 100 : 1350 : 600; const set = f.set; f.set = async q => { set(q); if (fall > 700) StageScene.view('play'); StageScene.refit(); f.hide(); const ms = fall; fall = 700; await wait(ms); };
-        try { for (;;) { await G.film.run(f); f.say(''); f.hide(); } } catch (e) { if (e !== STOP) { console.error(e); end(); } }
-      })();
+      let fall = StageScene.on && StageScene.at !== 'play' ? still.matches ? 100 : 1350 : 600;      // the first position is shown once the camera has come down to the board
+      Object.assign(f, {
+        async set(q) { s = q; prev = n = null; made += 10; hand.clear(); draw(); if (fall > 700) StageScene.view('play'); StageScene.refit(); f.hide(); const ms = fall; fall = 700; await f.wait(ms); },
+        after: (from, codes) => codes.reduce((q, m) => G.next(q, m), from), done: () => f.after(first(), codes), async from(k) { i = k; await f.set(f.after(first(), codes.slice(0, k))); }, foe: async (code = codes[i++], rest = 1500) => { f.hide(); play(code); await f.wait(rest); },
+        async me(words = [], rest = 1700) { const code = codes[i++], was = s, l = G.film.taps(code, s), t = [words].flat(); for (let j = 0; j < l.length; j++) { if (t[j]) { f.say(t[j]); if (j) await f.wait(500); } if (l[j].drag) await f.drag(...l[j].drag); else await f.tap(l[j], j ? 700 : 850); if (j < l.length - 1) await f.wait(420); } if (s === was) console.error('film: not played', code); await f.wait(260); f.hide(); await f.wait(rest); },
+      });
+      film = { draw, end: show.end, play, get state() { return s; } }; rotate(true); show.go(f => G.film.run(f));
     }
     // a finished game tilts back once its last move has come to rest; a tap lays it flat to study
     function sceneView() {
@@ -723,7 +713,7 @@
       UI.phone({ verdict: G.solved, refit: () => StageScene.refit() });
       const set = (k, v) => { PREF[k] = v ? 1 : 0; try { localStorage.setItem('qqq-q-prefs', JSON.stringify(PREF)); } catch { } document.body.classList.toggle('no-coord', !PREF.coord); if (k === 'above') { G.art = artNow(); StageScene.use(G.art); rotate(true); } refresh(); };
       UI.prefs({ scene: StageScene, draw() { rotate(true); refresh(); }, recolor: Tube.recolor, pref: k => !!PREF[k], set, coords: !!G.coords, above: !!G.above })?.gear();
-      const acts = document.querySelector('.hdr-acts'); if (G.film && acts) { const b = document.createElement('button'); b.type = 'button'; b.className = 'hbtn'; b.dataset.k = 'help'; b.title = '게임 방법'; b.setAttribute('aria-label', '게임 방법'); b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 9.3a2.9 2.9 0 1 1 4.3 2.5c-.9.5-1.5 1.1-1.5 2.1v.4M12 17.6h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>'; b.onclick = showFilm; acts.prepend(b); }
+      if (G.film) UI.filmButton(showFilm);
       // the sounds come from the scene, when things land; the result waits for the last of them
       Fx.sound.voices = voices(() => still.matches || !StageScene.on ? 0 : settle()/1000 - .2); let heard = 0;
       StageScene.onland = (k, i) => {
