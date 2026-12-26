@@ -511,6 +511,7 @@ const BLOCKS = (() => {
 /* END ENGINE */
 </script>
 <script src="../help.js"></script>
+<script src="../ai-kit.js"></script>
 <script src="../stage.js"></script>
 <script src="../stage-scene.js"></script>
 <script src="../rooms.js"></script>
@@ -524,9 +525,9 @@ const BLOCKS = (() => {
 const BK = new Function(document.getElementById('bk-engine').textContent + '\nreturn BLOCKS;')(), PER = BK.PER, $ = id => document.getElementById(id), T = x => window.I18n && I18n.t ? I18n.t(x) : x;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }, svg = $('board'), wrap = $('boardWrap'), still = matchMedia('(prefers-reduced-motion: reduce)'), small = matchMedia('(max-width: 899px)');
 const LV = { easy: '쉬움', normal: '보통', hard: '강함' }, FOES = {
-  easy: { power: 1, sign: '<rect x="8" y="8" width="8" height="8" rx="2"/>', good: '큰 조각부터 놓아요. 처음 상대로 좋아요', bad: '자리를 보지 않아서 길이 금방 막혀요' },
-  normal: { power: 3, sign: '<path d="M5 5h7v7h7v7H5z"/>', good: '제 길은 남기고 내 모서리를 막아요', bad: '바로 다음 수는 읽지 않아요' },
-  hard: { power: 4, sign: '<path d="M9 4h6v5h5v6h-5v5H9v-5H4V9h5z"/>', good: '내 답까지 읽고 길목을 먼저 막아요', bad: '먼 뒤까지는 못 봐요. 작은 조각을 아껴 두세요' } };
+  easy: { power: 1, sign: '<rect x="8" y="8" width="8" height="8" rx="2"/>', good: '가볍게 두지만 빈틈은 놓치지 않아요', bad: '가끔 엉뚱한 곳에 놓아요. 그때 길을 넓히세요' },
+  normal: { power: 3, sign: '<path d="M5 5h7v7h7v7H5z"/>', good: '한 수마다 천 판 넘게 끝까지 두어 보고 골라요', bad: '깊은 수싸움에서는 가끔 길을 잃어요' },
+  hard: { power: 5, sign: '<path d="M9 4h6v5h5v6h-5v5H9v-5H4V9h5z"/>', good: '3초 동안 수만 판을 두어 보고 길목을 먼저 막아요', bad: '틈이 거의 없어요. 초반에 가운데를 내주지 마세요' } };
 let cfg = { mode: 'ai', level: 'normal', np: 2, aiSeats: [false, false, false, false] };
 try { const s = JSON.parse(localStorage.getItem('blocks-cfg') || '{}'); if (['ai', 'local'].includes(s.mode)) cfg.mode = s.mode; if (LV[s.level]) cfg.level = s.level; if ([2, 3, 4].includes(s.np)) cfg.np = s.np; if (Array.isArray(s.aiSeats)) cfg.aiSeats = [0, 1, 2, 3].map(i => !!s.aiSeats[i]); } catch { }
 const saveCfg = () => { try { localStorage.setItem('blocks-cfg', JSON.stringify(cfg)); } catch { } };
@@ -718,14 +719,25 @@ function doMove(m) {
   const left = G.st.out.findIndex((v, p) => v && !had[p]); if (left >= 0 && !G.st.over) setTimeout(() => { if (G?.gen === my && !G.over) say(`${nameOf(left)} · ${BK.scoreOf(G.st, left).left ? '둘 곳이 없어요' : '다 놓았어요'}`); }, 800);
   setTimeout(() => { if (G?.gen === my) turnStart(); }, mine ? 330 : StageScene.on && !still.matches ? 700 : 260);
 }
-function worker() {      // the engine beside the page; where there are no workers, in the page itself
+// The opponent is the engine of wasm/blocks-ai: from the position on the board it plays thousands of games to the end and takes the move that came out best. How many is the level: sims, or as long as ms allows; heat: how
+// freely it picks among good moves. Without WebAssembly the page's own small player (BK.aiPick) stands in
+const LEVELS = { easy: () => ({ ms: 0, sims: 60, heat: 5 }), normal: np => ({ ms: 0, sims: np > 2 ? 1000 : 1500, heat: .35 }), hard: np => ({ ms: np > 2 ? 2200 : 3000, sims: 120000, heat: 0 }) };
+const BRAIN = `
+let W = null; const deep = d => { const s = d.st, m = new Uint8Array(W.memory.buffer, W.board(), 491), L = d.how; m.fill(0); m[0] = s.np; m[1] = d.p; m[2] = s.out.reduce((a, v, i) => a | (v ? 1 << i : 0), 0); for (let q = 0; q < 4; q++) m[3 + q] = q < s.np ? s.lastId[q] & 255 : 255; m.set(s.left, 7); m.set(s.board, 91);
+  W.init(d.seed); W.search(L.ms, L.sims, L.heat); const n = W.result_move(); return n < 0 ? null : { p: d.p, id: n & 31, o: n >> 5 & 7, r: n >> 8 & 31, c: n >> 13 }; };
+onmessage = e => { const d = e.data; if (d.wasm) { try { W = new WebAssembly.Instance(d.wasm, { env: { now: () => performance.now() } }).exports; } catch { W = null; } return; } let m = null; try { if (W) m = deep(d); } catch { W = null; } if (!m) try { m = BLOCKS.aiPick(d.st, d.p, d.level, d.seed, 1200); } catch { } postMessage({ id: d.id, move: m }); };`;
+let loaded = null; const load = () => loaded ||= AIKit.wasm('blocks-ai', 'BLOCKS_AI_WASM').catch(() => null);
+function worker() {      // beside the page; where there are no workers, in the page itself
   if (wk !== null) return wk || null;
   try {
-    wk = new Worker(URL.createObjectURL(new Blob([document.getElementById('bk-engine').textContent + '\nonmessage = e => { const d = e.data; let m = null; try { m = BLOCKS.aiPick(d.st, d.p, d.level, d.seed, d.budget); } catch (err) {} postMessage({ id: d.id, move: m }); };'], { type: 'text/javascript' })));
+    wk = new Worker(URL.createObjectURL(new Blob([document.getElementById('bk-engine').textContent + BRAIN], { type: 'text/javascript' }))); const w = wk; w.ready = load().then(m => { if (m) w.postMessage({ wasm: m }); });
     wk.onmessage = e => { const f = pending; if (f && f.id === e.data.id) { pending = null; f.fn(e.data.move); } }; wk.onerror = () => { wk = false; const f = pending; if (f) { pending = null; f.fn(BK.aiPick(f.st, f.p, f.level, f.seed, 1200)); } };
   } catch { wk = false; } return wk || null;
 }
-function pick(p, fn) { const st = BK.cloneState(G.st), level = G.level, seed = G.moves.length*7919 + p*31 + 1 + G.t0 % 9973, w = worker(); if (w) { const id = ++reqSeq; pending = { id, fn, st, p, level, seed }; w.postMessage({ id, st, p, level, seed, budget: 1200 }); } else fn(BK.aiPick(st, p, level, seed, 1200)); }
+function pick(p, fn) {
+  const st = BK.cloneState(G.st), level = G.level, seed = G.moves.length*7919 + p*31 + 1 + G.t0 % 99991, w = worker(); if (!w) return fn(BK.aiPick(st, p, level, seed, 1200));
+  const id = ++reqSeq; pending = { id, fn, st, p, level, seed }; w.ready.then(() => { if (pending?.id === id) w.postMessage({ id, st, p, level, seed, how: LEVELS[level](st.np) }); });
+}
 function askAI(p) {
   G.busy = G.ai = true; const my = G.gen, n = G.moves.length, t0 = performance.now(), least = !n ? 1500 : G.st.out[home()] ? 200 : 520; setTimeout(() => { if (G?.gen === my && G.ai && G.moves.length === n) StageScene.hush(.7); }, least + 250);
   pick(p, m => setTimeout(() => { if (G?.gen !== my) return; StageScene.hush(0); if (RV) closeReplay(); if (!m) { G.st.out[p] = 1; BK.settle(G.st); return turnStart(); } doMove(m); }, Math.max(0, least - performance.now() + t0)));
