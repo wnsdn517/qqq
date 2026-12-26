@@ -16,6 +16,8 @@
 <script>
   // a game in the middle: the page shows together with its small board, which the board of the game shrinks into (showFloat below)
   try { if (localStorage.getItem('qqq-float')) { const l = document.createElement('link'); l.rel = 'expect'; l.setAttribute('href', '#float'); l.setAttribute('blocking', 'render'); document.head.append(l); } } catch {}
+  // coming from a game: not half a shelf that is still being put together, but all of it at once
+  try { if (document.referrer.startsWith(location.origin)) { const l = document.createElement('link'); l.rel = 'expect'; l.setAttribute('href', '#games'); l.setAttribute('blocking', 'render'); document.head.append(l); } } catch {}
   // a game is made ready behind this page as soon as a finger comes down on it
   if (HTMLScriptElement.supports?.('speculationrules')) { const s = document.createElement('script'); s.type = 'speculationrules'; s.textContent = JSON.stringify({ prerender: [{ where: { selector_matches: 'a.card, #float a' }, eagerness: 'conservative' }] }); document.head.append(s); }
   // a new version has come in behind an untouched page (sw.js): show it
@@ -36,7 +38,7 @@
   --ink: light-dark(#14171d, #f1f3f6); --dim: light-dark(#555c69, #a0a7b3); --p1: light-dark(#2360e6, #6ba0ff); --go: light-dark(#2360e6, #2f6bff);
 }
 html { color-scheme: dark light; background: var(--bg); scroll-behavior: smooth; }
-body { padding: max(16px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) 60px max(18px, env(safe-area-inset-left)); -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+body { padding: max(16px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) 92px max(18px, env(safe-area-inset-left)); -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 input, textarea { -webkit-user-select: text; user-select: text; }
 a, button { -webkit-tap-highlight-color: transparent; } ::selection { background: color-mix(in srgb, var(--p1) 40%, transparent); }
 :is(a, button):focus-visible { outline: 2px solid var(--p1); outline-offset: 3px; }
@@ -78,7 +80,14 @@ h1 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -.03em; line-
 .card[hidden] { display: none; }
 .card > svg { display: block; width: 100%; height: auto; aspect-ratio: 1; border-radius: 27%; transition: transform .3s cubic-bezier(.2,.8,.2,1); }
 .card h2 { margin: 10px 0 0; font-size: 15px; font-weight: 700; line-height: 1.25; letter-spacing: -.02em; word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; } .card p, .card .tags { display: none; }
-.card[aria-busy] > svg { opacity: .6; } a.card.holding > svg { transform: scale(.92); transition-duration: .5s; }
+/* pressed: a ring turns on the game that comes, the others step back */
+@keyframes turn { to { transform: rotate(1turn); } }
+:is(.card, #float)[aria-busy]::before { content: ''; position: absolute; z-index: 1; left: 0; top: 0; width: 100%; aspect-ratio: 1; border-radius: 27%; background: rgb(8 10 14 / .58); } #float[aria-busy]::before { border-radius: 20px; pointer-events: none; }
+:is(.card, #float)[aria-busy]::after, .feature[aria-busy] .f-go::before, #shPlay[aria-busy]::before { content: ''; box-sizing: border-box; border: 4px solid rgb(255 255 255 / .28); border-top-color: #fff; border-radius: 50%; animation: turn .8s linear infinite; }
+:is(.card, #float)[aria-busy]::after { position: absolute; z-index: 2; left: calc(50% - 18px); top: 0; margin-top: calc(50% - 18px); width: 36px; height: 36px; }
+.feature[aria-busy] .f-go::before, #shPlay[aria-busy]::before { flex: none; width: 20px; height: 20px; border-width: 3px; border-color: rgb(128 128 128 / .35); border-top-color: currentColor; } .feature[aria-busy] .f-go > svg { display: none; }
+body.nav-busy .grid .card:not([aria-busy]) { opacity: .38; }
+a.card.holding > svg { transform: scale(.92); transition-duration: .5s; }
 .empty-note { padding: 40px 0; text-align: center; font-size: 15px; color: var(--dim); }
 /* games still being worked on: playable, but folded away */
 .later { margin-top: 38px; border-top: 1px solid var(--line); } .later[hidden] { display: none; }
@@ -157,7 +166,7 @@ footer { margin: 26px 0 60px; font-size: 13px; text-align: center; color: var(--
   a.card:is(:hover, :focus-visible) .icon-clobber .cw { animation: ic-pop .4s ease-out .35s both; }
 }
 
-#float { position: fixed; z-index: 55; right: 14px; bottom: calc(62px + env(safe-area-inset-bottom)); width: 84px; height: 84px; touch-action: none; animation: floatIn .34s cubic-bezier(.2,.9,.3,1) backwards; transition: opacity .2s, scale .2s; }
+#float { position: fixed; z-index: 55; right: 14px; bottom: calc(86px + env(safe-area-inset-bottom)); width: 84px; height: 84px; touch-action: none; animation: floatIn .34s cubic-bezier(.2,.9,.3,1) backwards; transition: opacity .2s, scale .2s; }
 #float.left { right: auto; left: 14px; } #float.top { bottom: auto; top: calc(74px + env(safe-area-inset-top)); }
 #float a { display: grid; width: 100%; height: 100%; border-radius: 20px; overflow: hidden; background: #14171d; box-shadow: 0 0 0 1px rgb(255 255 255 / .14), 0 12px 34px rgb(0 0 0 / .45); -webkit-touch-callout: none; user-select: none; } #float a > * { width: 100%; height: 100%; display: block; }
 #float.cut { width: 104px; height: 104px; } #float.cut a { border-radius: 0; background: none; box-shadow: none; overflow: visible; filter: drop-shadow(0 10px 14px rgb(0 0 0 / .5)); } #float.cut img { object-fit: contain; }
@@ -483,11 +492,13 @@ window.GENRES = [
 // navigation feedback: the top bar runs from a card click until the game page paints (or the timeout clears it)
 {
   let timer;
-  const clear = () => { clearTimeout(timer); document.body.classList.remove('nav-busy'); document.querySelectorAll('a.card[aria-busy]').forEach(c => c.removeAttribute('aria-busy')); };
-  document.querySelectorAll('.grid a.card').forEach(c => c.addEventListener('click', e => {
-    if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;   // new-tab clicks keep this page
-    clear(); timer = setTimeout(() => { c.setAttribute('aria-busy', 'true'); document.body.classList.add('nav-busy'); timer = setTimeout(clear, 15000); }, 500);      // nearly always the game is there before   // safety net if the navigation never happens
-  }));
+  const clear = () => { clearTimeout(timer); document.body.classList.remove('nav-busy'); document.querySelectorAll(':is(a, #float)[aria-busy]').forEach(c => c.removeAttribute('aria-busy')); };
+  // At once, not after a while: on a slow device this page stands still from here until the game has drawn itself, and must not look dead
+  document.addEventListener('click', e => {
+    const c = e.target.closest?.('a.card, a.feature, #float a, #shPlay');
+    if (!c || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;   // new-tab clicks keep this page
+    clear(); (c.closest('#float') || c).setAttribute('aria-busy', 'true'); document.body.classList.add('nav-busy'); timer = setTimeout(clear, 15000);      // safety net if the navigation never happens
+  });
   addEventListener('pageshow', clear);   // back/forward from the bfcache
 }
 I18n.picker(document.getElementById("langBtn"));
@@ -695,7 +706,7 @@ I18n.picker(document.getElementById("langBtn"));
     };
     el.lastChild.onclick = () => away();
     let d = null, slid = false;
-    el.onpointerdown = e => { if (e.target.closest('button')) return; d = { x: e.clientX, y: e.clientY, way: [[e.clientX, e.clientY, e.timeStamp]] }; slid = false; };
+    el.onpointerdown = e => { if (e.target.closest('button')) return; d = { x: e.clientX, y: e.clientY, way: [[e.clientX, e.clientY, e.timeStamp]] }; slid = false; const r = a.getBoundingClientRect(); Fx.flew([r.left, r.top, r.width, r.height]); };
     el.onpointermove = e => { if (!d) return; const x = e.clientX - d.x, y = e.clientY - d.y; d.way.push([e.clientX, e.clientY, e.timeStamp]); while (d.way.length > 2 && e.timeStamp - d.way[0][2] > 90) d.way.shift(); if (!slid && Math.hypot(x, y) < 8) return; if (!slid) { slid = true; el.setPointerCapture(e.pointerId); } el.style.transition = 'none'; el.style.transform = `translate(${x}px, ${y}px)`; };
     el.onpointerup = el.onpointercancel = e => {
       if (d && slid) {
@@ -711,9 +722,9 @@ I18n.picker(document.getElementById("langBtn"));
   const same = (a, b) => { try { return new URL(a, location.href).pathname === new URL(b, location.href).pathname; } catch { return false; } };
   addEventListener('pagereveal', e => {
     const v = e.viewTransition, from = window.navigation?.activation?.from?.url; if (!v || !from) return; showFloat(); const el = document.getElementById('float'), a = el?.firstChild; if (!a || !same(a.href, from)) return;
-    el.style.animation = 'none'; a.style.viewTransitionName = 'held'; v.finished.catch(() => {}).then(() => { a.style.viewTransitionName = ''; });
+    el.style.animation = 'none'; a.style.viewTransitionName = 'held'; Fx.fly(v, a); v.finished.catch(() => {}).then(() => { a.style.viewTransitionName = ''; });
   });
-  addEventListener('pageswap', e => { const a = document.querySelector('#float a'); if (a) a.style.viewTransitionName = e.viewTransition && !a.parentNode.classList.contains('small') && same(a.href, e.activation?.entry?.url) ? 'held' : ''; });
+  addEventListener('pageswap', e => { const a = document.querySelector('#float a'); if (a && same(a.href, e.activation?.entry?.url)) { const r = a.getBoundingClientRect(); Fx.flew([r.left, r.top, r.width, r.height]); } if (a) a.style.viewTransitionName = e.viewTransition && !a.parentNode.classList.contains('small') && same(a.href, e.activation?.entry?.url) ? 'held' : ''; });
   // press and hold (touch/mouse, 450 ms) or the "i" key / right click opens the sheet; a normal tap still opens the game
   let timer = 0, held = false, sx = 0, sy = 0;
   const cancel = c => { clearTimeout(timer); c?.classList.remove('holding'); };
@@ -729,7 +740,7 @@ I18n.picker(document.getElementById("langBtn"));
 }
 // live presence + public rooms (best effort; works without a backend)
 
-OlPop.mount();
+OlPop.mount({ fab: true });
 </script>
 </main>
 <script src="./inapp.js"></script>

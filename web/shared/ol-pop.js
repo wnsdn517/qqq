@@ -1,6 +1,7 @@
 // Online pop-up shared by the home page and every game page: a small pill (live count / opponent state) that opens a
 // bottom sheet with chat, public rooms, who is online, and - inside a game room - the opponent.
-//   OlPop.mount()                  once per page (home and games)
+//   OlPop.mount({ fab })           once per page (home and games); fab: the big button of the home pages, where new rooms are announced too
+//   OlPop.call(msg)                lobby.js: a line of the public chat calls me (@name): shown wherever I am
 //   OlPop.setRoom(info | null)     online.js: {code, connected, status} while a game room is joined
 //   OlPop.roomChat(opts)           online.js: mounts the room chat (QChat opts: model, send, canSend, getName) into the sheet; returns its ui
 //   OlPop.incoming(msg)            online.js: a room chat line arrived (pops up a toast when the sheet is closed)
@@ -122,6 +123,25 @@
 /* what the other side says hangs from that button */
 .op-toast[data-pos=btn]{left:auto;right:max(12px,env(safe-area-inset-right));max-width:min(280px,calc(100vw - 40px));border-radius:18px 5px 18px 18px;transform-origin:100% 0;animation-name:opSay}
 @keyframes opSay{from{opacity:0;transform:scale(.7)}}
+/* the home pages: one big bubble; at the top of the page it also says how many are here */
+.op-pill.op-fab{left:auto;width:auto;height:56px;min-width:56px;padding:0 15px;gap:0;border:0;border-radius:28px;background:#2f6bff;color:#fff;font-size:15px;box-shadow:0 14px 30px -10px rgb(20 50 140 / .75)}
+.op-fab>svg{width:26px;height:26px;flex:none}
+.op-fab .op-dot{display:none}
+.op-fab .op-label{position:static;width:auto;height:auto;clip:auto;max-width:0;opacity:0;transition:max-width .32s cubic-bezier(.2,.8,.2,1),margin .32s cubic-bezier(.2,.8,.2,1),opacity .2s}
+.op-fab.wide .op-label{max-width:210px;margin:0 4px 0 9px;opacity:1}
+.op-fab .op-badge{position:absolute;right:-3px;top:-3px;min-width:22px;height:22px;border-radius:11px;font-size:12px;box-shadow:0 0 0 3px var(--bg)}
+.op-fab .op-badge:not([hidden]){animation:opPop .34s cubic-bezier(.2,1.5,.4,1)}
+.op-fab.say>svg{animation:opNod .5s cubic-bezier(.2,.8,.2,1)}
+@keyframes opNod{30%{transform:translateY(-4px) rotate(-8deg) scale(1.1)}65%{transform:translateY(1px) rotate(3deg)}}
+.op-toast[data-pos=fab]{left:auto;right:max(14px,env(safe-area-inset-right));top:auto;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 66px);max-width:min(300px,calc(100vw - 28px));border-radius:18px 18px 6px 18px;transform-origin:calc(100% - 28px) 100%;animation-name:opSay}
+/* a room to go into: the picture of its game beside the words */
+.op-toast:not([hidden]):has(.game-ic){display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:11px;align-items:center;width:max-content;padding-left:11px}.op-toast .game-ic{grid-row:span 2}
+.game-ic{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:11px;overflow:hidden;color:#fff;font-size:17px;font-style:normal;font-weight:800;background:var(--dim)}
+.game-ic svg{display:block;width:100%;height:100%}
+/* somebody calls me */
+.op-toast.me{border-color:var(--p1);box-shadow:0 0 0 1px var(--p1),0 18px 40px -14px rgb(0 0 0 / .7)}
+.op-toast.me b{color:var(--p1)}
+.op-list .op-who[data-at]{cursor:pointer}
 /* in a room the head of the sheet is the other side: who it is, and how things stand */
 .op-sheet[data-dual="1"] .op-head{padding:14px 14px 10px 16px;gap:12px}
 .op-sheet[data-dual="1"] .op-head>:is(b,.op-live){display:none}
@@ -140,11 +160,11 @@
 .op-sheet[data-dual="1"] .op-chat .qchat-msg:not(.mine) b{display:none}
 .op-sheet[data-dual="1"][data-scope="chat"] .op-chat .qchat-msg:not(.mine) b{display:block}
 @media (max-width:640px){.op-sheet{left:0;right:0;bottom:0;width:100%;height:82svh;border-radius:24px 24px 0 0}.op-sheet[data-dual="1"]{height:min(560px,66svh)}}
-@media (prefers-reduced-motion:reduce){.op-sheet,.op-toast{animation:none}}`;
+@media (prefers-reduced-motion:reduce){.op-sheet,.op-toast,.op-fab.say>svg{animation:none}.op-fab .op-label{transition:none}}`;
 
   let editing = false;
   let built = false, el = {}, lobby = null, mounted = false;
-  const S = { open: false, tab: 'chat', room: null, turnMine: false, unread: { chat: 0, room: 0 }, lobbyUi: null, roomUi: null, toastTimer: 0, snap: null };
+  const S = { open: false, tab: 'chat', room: null, turnMine: false, unread: { chat: 0, room: 0 }, me: false, call: '', fab: false, rooms: new Set(), since: 0, lobbyUi: null, roomUi: null, toastTimer: 0, snap: null };
   const XICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>';
   const hue = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) >>> 0; return `hsl(${h % 360} 58% 52%)`; };
   const first = s => Array.from(String(s || '?').trim())[0] || '?';
@@ -181,6 +201,11 @@
       el.pill.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.500 5h13A2.500 2.500 0 0 1 21 7.500v7a2.500 2.500 0 0 1-2.500 2.500H12l-4.500 3.500V17h-2A2.500 2.500 0 0 1 3 14.500v-7A2.500 2.500 0 0 1 5.500 5Z"/><path d="M8 9.500h8M8 12.700h5"/></svg>');
       acts.prepend(el.pill);
     }
+    if (S.fab) {
+      el.pill.classList.add('op-fab'); el.pill.title = T('채팅');
+      el.pill.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.500h12A3.500 3.500 0 0 1 21.500 7v7a3.500 3.500 0 0 1-3.500 3.500h-5.500L7.600 21.300a.7.7 0 0 1-1.100-.6V17.500H6A3.500 3.500 0 0 1 2.500 14V7A3.500 3.500 0 0 1 6 3.500Z" fill="currentColor"/><g fill="#2f6bff"><circle cx="8" cy="10.500" r="1.350"/><circle cx="12" cy="10.500" r="1.350"/><circle cx="16" cy="10.500" r="1.350"/></g></svg>');
+      addEventListener('scroll', wide, { passive: true });
+    }
     el.pill.onclick = () => open(!S.open || !acts);
     // on a phone the sheet stands on the keyboard, and a tap on the board puts it away
     const vv = window.visualViewport, small = matchMedia('(max-width:640px)'), stand = () => {
@@ -192,12 +217,15 @@
     el.sheet.querySelector('.op-x').onclick = () => open(false);
     el.toast.onclick = e => {
       if (e.target.closest('.op-toast-x')) { hideToast(); return; }   // the × only closes it
-      const t = el.toast.dataset.tab || 'chat'; hideToast(); setTab(t); open(true);
+      const t = el.toast.dataset.tab || 'chat', to = el.toast.dataset.href; hideToast();
+      if (to) { location.href = to; return; }      // a new room: straight into it
+      setTab(t); open(true);
     };
     el.tabs.onclick = e => { const b = e.target.closest('button[data-t]'); if (b) setTab(b.dataset.t); };
     addEventListener('keydown', e => { if (e.key === 'Escape' && S.open) open(false); });
     // my own row carries a pencil: tap it to edit the name in place
     el.list.addEventListener('click', e => {
+      const one = e.target.closest('.op-who[data-at]'); if (one && S.lobbyUi) { setTab('chat'); S.lobbyUi.at(one.dataset.at); return; }      // a line to that person
       const pb = e.target.closest('.op-pencil'); if (!pb || editing) return;
       const row = pb.closest('.op-who'), span = row.querySelector('span');
       editing = true;
@@ -244,7 +272,7 @@
     drawScope(); drawFace();
   }
   function setTab(t) {
-    S.tab = t; if (t === 'chat') S.unread.chat = 0; if (t === 'room') S.unread.room = 0;
+    S.tab = t; if (t === 'chat') { S.unread.chat = 0; S.me = false; } if (t === 'room') S.unread.room = 0;
     drawTabs(); badge();
     if (t === 'chat') S.lobbyUi && S.lobbyUi.setOpen(true);
     if (t === 'room') S.roomUi && S.roomUi.setOpen(true);
@@ -260,13 +288,16 @@
   function badge() {
     const n = (S.unread.chat || 0) + (S.unread.room || 0);
     el.badge.hidden = !n || S.open; el.badge.textContent = n > 9 ? '9+' : n;
+    el.pill.classList.toggle('me', S.me);      // a call not read yet keeps the button there in a game with the AI
     drawTabs();
   }
   // the first candidate spot whose box covers no visible control (links, buttons, fields, the pill) is used
   // a wide screen (PC) tries right above the chat pill first: its top-left is far from the board, at the screen's
   // edge, and easy to miss; a phone keeps top-left first
   const SPOTS = ['tl', 'bl', 'br', 'tr'], SPOTS_WIDE = ['br', 'tr', 'bl', 'tl'];
+  const wide = () => el.pill.classList.toggle('wide', S.fab && !!S.snap && S.snap.connected && S.snap.count > 1 && scrollY < 60);
   function placeToast() {
+    if (S.fab) { el.toast.dataset.pos = 'fab'; return; }
     if (el.pill.classList.contains('op-btn')) { el.toast.dataset.pos = 'btn'; el.toast.style.top = Math.round(el.pill.getBoundingClientRect().bottom + 8) + 'px'; return; }
     // measured without the entrance animation (its first frame is shifted and scaled), with a 4 px margin
     el.toast.style.animation = 'none';
@@ -285,18 +316,39 @@
     el.toast.style.animation = '';
   }
   function hideToast() { clearTimeout(S.toastTimer); el.toast.hidden = true; }
-  function toast(name, text, tab) {
+  function toast(name, text, tab, { me = false, href = '', g = '' } = {}) {
+    if (!me && !el.toast.hidden && el.toast.classList.contains('me')) return;      // a call stays until its time is over
+    el.toast.classList.toggle('me', me); el.toast.dataset.href = href;
     el.toast.innerHTML = `<b>${esc(name)}</b><span>${esc(text)}</span><button type="button" class="op-toast-x" aria-label="${esc(T('닫기'))}">${XICON}</button>`;
+    if (g && lobby && lobby.icon) el.toast.prepend(lobby.icon(g));
     el.toast.dataset.tab = tab; el.toast.hidden = false;
     placeToast();
     el.toast.style.animation = 'none'; void el.toast.offsetWidth; el.toast.style.animation = '';
-    clearTimeout(S.toastTimer); S.toastTimer = setTimeout(hideToast, 4200);
+    if (S.fab) { el.pill.classList.remove('say'); void el.pill.offsetWidth; el.pill.classList.add('say'); }
+    clearTimeout(S.toastTimer);
+    const away = () => { S.toastTimer = setTimeout(hideToast, me ? 9000 : href ? 6500 : 4200); };
+    if (me && document.hidden) document.addEventListener('visibilitychange', away, { once: true }); else away();      // it waits for somebody to look
   }
-  function incoming(kind, m) {
+  function incoming(kind, m, me) {
     if (!m || m.mine) return;
-    const showing = S.open && S.tab === kind;
-    if (!showing) { S.unread[kind]++; badge(); }
-    if (!S.open) toast((kind === 'room' ? T('상대 채팅') + ' · ' : S.room ? T('전체 채팅') + ' · ' : '') + (m.n === '익명' ? T('익명') : nickOf(m.n)), m.x, kind);
+    me = !!me || (kind === 'chat' && !!lobby && !!lobby.called && lobby.called(m));
+    if (me) { if (S.call === m.id) return; S.call = m.id; }      // it comes here by two ways
+    const showing = S.open && S.tab === kind, who = m.n === '익명' ? T('익명') : nickOf(m.n);
+    if (!showing) { S.unread[kind]++; if (me) S.me = true; badge(); }
+    const inv = kind === 'chat' && lobby && lobby.invite ? lobby.invite(m.x) : null; if (inv) S.rooms.add(inv.code);
+    if (inv && !me) { if (!S.open) toast(who, inv.name + ' · ' + T('한 판 할 사람을 찾아요'), kind, { href: inv.href, g: inv.g }); return; }
+    if (!S.open) toast(me ? who + ' · ' + T('나를 불렀어요') : (kind === 'room' ? T('상대 채팅') + ' · ' : S.room ? T('전체 채팅') + ' · ' : '') + who, m.x, kind, { me });
+  }
+  const roomHref = r => new URL(r.g + '/?room=' + r.c + (r.w ? '&watch=1' : ''), SELF).href;
+  // the home pages say when a room opens; those that were there before the page only stand in the list
+  function newRooms(snap) {
+    if (!S.fab || !snap.connected) return;
+    S.since ||= Date.now();
+    for (const r of snap.rooms || []) {
+      if (S.rooms.has(r.c)) continue;
+      S.rooms.add(r.c);
+      if (!r.w && !S.open && Date.now() - S.since > 4000) toast(T('새 공개 방'), T(r.name) + ' · ' + (nickOf(r.n) || T('익명')), 'rooms', { href: roomHref(r), g: r.g });
+    }
   }
 
   // one source for the room's connection state: the head and the pill read it
@@ -320,21 +372,23 @@
       el.label.textContent = rs.text;
     } else {
       el.dot.className = 'op-dot' + (snap.connected ? ' on' : '');
-      el.label.textContent = snap.connected && snap.count ? T('온라인') + ' ' + snap.count : T('온라인');
+      el.label.textContent = snap.connected && snap.count ? (S.fab ? T(snap.count + '명 접속 중') : T('온라인') + ' ' + snap.count) : T('온라인');
     }
+    wide(); newRooms(snap);
     drawTabs();
     if (el.inv) el.inv.hidden = !(room && room.invite && room.copy);
     // rooms
     const rooms = snap.rooms || [];
-    el.panes.rooms.innerHTML = rooms.length ? rooms.map(r => `<a class="op-room" href="${esc(new URL(r.g + '/?room=' + r.c + (r.w ? '&watch=1' : ''), SELF).href)}" style="--gc:${esc(r.color || '')}"><i class="g">${esc(first(T(r.name)))}</i><div><b>${esc(T(r.name))}</b><small>${esc(r.n || T('익명'))}${r.w ? ' · ' + esc(T('관전 가능')) : ''}</small></div><span class="c">${esc(r.c)}</span></a>`).join('')
+    const roomsHtml = rooms.length ? rooms.map(r => `<a class="op-room" href="${esc(roomHref(r))}" style="--gc:${esc(r.color || '')}"><i class="g" data-g="${esc(r.g)}"></i><div><b>${esc(T(r.name))}</b><small>${esc(r.n || T('익명'))}${r.w ? ' · ' + esc(T('관전 가능')) : ''}</small></div><span class="c">${esc(r.c)}</span></a>`).join('')
       : `<div class="op-empty">${snap.connected ? esc(T('지금 열린 공개 방이 없어요')) + '<br>' + esc(T('게임에서 방을 만들면 여기에 보여요')) : esc(T('로비에 연결하는 중…'))}</div>`;
+    if (el.panes.rooms.dataset.k !== roomsHtml) { el.panes.rooms.dataset.k = roomsHtml; el.panes.rooms.innerHTML = roomsHtml; for (const i of el.panes.rooms.querySelectorAll('i.g')) i.replaceWith(lobby.icon(i.dataset.g)); }
     // people
     const all = [{ n: snap.me, me: true, g: '' }, ...(snap.people || [])].filter(p => p.n);
-    if (!editing) el.list.innerHTML = all.map(p => `<div class="op-who"><i class="op-av" style="background:${hue(p.n)}">${esc(first(nickOf(p.n)))}</i><span>${esc(nickOf(p.n))}</span>${p.me ? `<em>${esc(T('나'))}</em><button type="button" class="op-pencil" aria-label="${esc(T('이름 변경'))}" title="${esc(T('이름 변경'))}"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m5 16-.8 3.8L8 19l10-10-3-3L5 16Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="m14 7 3 3" stroke="currentColor" stroke-width="1.9"/></svg></button>` : (p.gname ? `<small>${esc(T(p.gname))}</small>` : '')}</div>`).join('') || `<div class="op-empty">${esc(T('연결 중…'))}</div>`;
+    if (!editing) el.list.innerHTML = all.map(p => `<div class="op-who"${p.me ? '' : ` data-at="${esc(p.n)}" title="${esc(T('사람 부르기'))}"`}><i class="op-av" style="background:${hue(p.n)}">${esc(first(nickOf(p.n)))}</i><span>${esc(nickOf(p.n))}</span>${p.me ? `<em>${esc(T('나'))}</em><button type="button" class="op-pencil" aria-label="${esc(T('이름 변경'))}" title="${esc(T('이름 변경'))}"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m5 16-.8 3.8L8 19l10-10-3-3L5 16Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="m14 7 3 3" stroke="currentColor" stroke-width="1.9"/></svg></button>` : (p.gname ? `<small>${esc(T(p.gname))}</small>` : '')}</div>`).join('') || `<div class="op-empty">${esc(T('연결 중…'))}</div>`;
   }
 
-  async function mount() {
-    if (mounted) return; mounted = true;
+  async function mount(o) {
+    if (mounted) return; mounted = true; S.fab = !!(o && o.fab);
     build(); drawTabs(); badge();
     if (!window.Lobby) await load('lobby.js');
     lobby = window.Lobby;
@@ -367,6 +421,7 @@
       return S.roomUi;
     },
     incoming(m) { build(); incoming('room', m); },
+    call(m) { build(); incoming('chat', m, true); },
     // online.js: whether it is this side's turn (said in the head of the sheet; nothing is added to the chat)
     setTurn(v) { build(); S.turnMine = !!v; drawFace(); },
     open(tab) { build(); if (tab) S.tab = tab; open(true); },

@@ -143,6 +143,47 @@
   function initChat() {
     if (!chatModel && window.QChat) chatModel = window.QChat.createModel({ persist: { key: 'qqq-chat-lobby', store: 'local', ttl: CHAT_TTL } });
   }
+  // @name in a line: [from, to, me], the longest name wins; spaces and case do not matter, and a Korean ending may follow (@철수야)
+  function marks(text) {
+    const x = String(text || ''), out = [], mine = nickKey(nick);
+    if (!x.includes('@')) return out;
+    const keys = [...new Set([mine, ...[...people.values()].map(p => nickKey(p.n)), ...(chatModel ? chatModel.list().map(m => nickKey(m.n)) : [])])].filter(Boolean).sort((a, b) => b.length - a.length);
+    for (let i = x.indexOf('@'); i >= 0; i = x.indexOf('@', i + 1)) {
+      if (i && /[a-z0-9]/i.test(x[i - 1])) continue;      // an address, not a call
+      for (const k of keys) {
+        let j = i + 1, n = 0;
+        while (j < x.length && n < k.length) { if (n && /\s/.test(x[j])) { j++; continue; } if (x[j].toLowerCase() !== k[n]) break; j++; n++; }
+        if (n < k.length || (/[a-z0-9]$/.test(k) && /[a-z0-9]/i.test(x[j] || ''))) continue;
+        out.push([i, j, k === mine]); i = j - 1; break;
+      }
+    }
+    return out;
+  }
+  // an invitation to a room: the line holds its address -> {g, code, href, name, icon(), words}: words = what else was written
+  function invite(text) {
+    const m = /https?:\/\/\S+/.exec(String(text || '')); if (!m) return null;
+    let u; try { u = new URL(m[0]); } catch { return null; }
+    const g = u.pathname.split('/').filter(Boolean).pop() || '', code = (u.searchParams.get('room') || '').toUpperCase();
+    if (u.origin !== location.origin || !isGame(g) || !/^[A-Z0-9]{4}$/.test(code)) return null;
+    const words = clean(text.replace(m[0], ' '), 200);
+    return { g, code, href: u.href, name: tr(GAME_NAMES[g]), icon: () => icon(g), words: /한 판 하실 분!?$/.test(words) ? '' : words };
+  }
+  // the picture of a game where this page has it (the shelf at home, the logo of the game itself), else its first letter on its colour
+  function icon(g) {
+    const i = document.createElement('i'), s = document.querySelector('a.card svg.icon-' + g) || (location.pathname.split('/').filter(Boolean).pop() === g && document.querySelector('a.logo svg')); i.className = 'game-ic';
+    if (s) { const c = s.cloneNode(true); c.removeAttribute('style'); i.append(c); } else { i.textContent = first(tr(GAME_NAMES[g] || g)); i.style.background = GAME_COLORS[g] || ''; }
+    return i;
+  }
+  const called = m => !!m && !m.mine && m.s !== sid && marks(m.x).some(k => k[2]);
+  // somebody calls me: shown on every page, also where the pop-up is not there yet (a game with the AI)
+  function calls(m) {
+    if (!called(m)) return;
+    const P = window.OlPop ? Promise.resolve(window.OlPop) : window.__olPopP ||= new Promise(ok => {
+      const s = document.createElement('script'); s.src = new URL('ol-pop.js', SELF_SRC).href;
+      s.onload = () => ok(window.OlPop || null); s.onerror = () => ok(null); document.head.appendChild(s);
+    });
+    P.then(p => { if (p) { p.mount(); p.call(m); } });
+  }
   function mountChat() {
     const box = mounted && (mounted.opts.chatHost || mounted.el.querySelector('[data-lobby-chat]'));
     if (!box || !chatModel || !window.QChat || box.childElementCount) return;
@@ -163,6 +204,16 @@
       return true;
     }
     catch { return false; }
+  }
+  // The broker does not keep lines for those who come later, so somebody who is here says the last ones again: one is enough, and who has the most is first
+  let handing = 0;
+  function handOver() {
+    const now = Date.now(), list = chatModel ? chatModel.list().filter(m => m.s !== 'sys' && now - m.t < CHAT_TTL).slice(-20) : [];
+    if (!list.length || handing) return;
+    handing = setTimeout(() => {
+      handing = 0; if (!client || !client.connected) return;
+      list.forEach((m, i) => { try { client.publish(T_CHATH + i, JSON.stringify({ v: 1, id: m.id, n: m.n, x: m.x, t: m.t, s: m.s }), { qos: 0, retain: false }); } catch { } });
+    }, 200 + (20 - list.length)*60 + Math.random()*400);
   }
   function publishPresence(bye) {
     if (!client || !client.connected) return;
@@ -256,9 +307,11 @@
   }
   function onMessage(topic, payload) {
     const raw = payload && payload.toString ? payload.toString() : '';
-    if (topic.startsWith(T_CHATH)) {                      // history from the broker: no toast, no unread count
+    if (topic.startsWith(T_CHATH)) {                      // history from the broker: no toast, no unread count, unless it calls me (said while I was between two pages)
       initChat();
-      if (chatModel && chatModel.restore(raw, Date.now())) { if (chatUi) chatUi.refresh(); for (const u of popUis) u.refresh(); }
+      clearTimeout(handing); handing = 0;      // somebody else hands them over
+      const old = chatModel && chatModel.restore(raw, Date.now());
+      if (old) { if (chatUi) chatUi.refresh(); for (const u of popUis) u.refresh(); calls(old); }
       return;
     }
     if (topic === T_CHAT) {
@@ -268,6 +321,7 @@
         const list = chatModel.list(), last = list[list.length - 1];
         if (mounted && mounted.opts.onChat) mounted.opts.onChat();
         for (const cb of chatListeners) { try { cb(last); } catch { } }
+        calls(last);
       }
       return;
     }
@@ -277,7 +331,7 @@
       const now = Date.now();
       if (now - lastHelloReply < 1500) return;   // several tabs opening at once: one reply is enough
       lastHelloReply = now;
-      publishPresence(); publishRoom();
+      publishPresence(); publishRoom(); handOver();
       return;
     }
     if (topic.startsWith(T_PRESENCE)) {
@@ -494,6 +548,7 @@
       return '';
     },
     start() { ensure(); },
+    called, invite, icon,
     async chatMount(host) {
       try { await loadChat(); } catch { return null; }
       initChat();
@@ -502,7 +557,8 @@
         model: chatModel, title: '로비 채팅', placeholder: '메시지 입력', open: true, quick: true,
         getName: () => nick, from: () => sid,
         canSend: () => (client && client.connected ? '' : '로비에 연결되면 보낼 수 있어요'),
-        send: publishChat,
+        send: publishChat, marks, invite,
+        people: () => [...new Set([...people.values()].map(p => p.n).filter(n => n && nickKey(n) !== nickKey(nick)))],
       });
       popUis.push(ui);
       return ui;
