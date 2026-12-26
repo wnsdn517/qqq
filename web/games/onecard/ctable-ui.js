@@ -21,7 +21,7 @@
   .ct-row{display:flex;gap:8px;align-items:center}
   .ct-row .grow{flex:1}
   .ct-in input{min-width:0;flex:1;padding:10px 12px;border-radius:10px;border:1px solid var(--line,#2b3140);background:transparent;color:inherit;font:inherit;text-transform:uppercase;letter-spacing:.2em;text-align:center}
-  .ct-step{display:flex;align-items:center;gap:10px}
+  .ct-step{display:flex;align-items:center;gap:10px} .ct-step>span:first-child{white-space:nowrap}
   .ct-step b{min-width:2ch;text-align:center;font-variant-numeric:tabular-nums}
   .ct-step button{width:34px;height:34px;border-radius:10px}
   .ct-code{font-size:34px;font-weight:800;letter-spacing:.22em;text-align:center;font-variant-numeric:tabular-nums}

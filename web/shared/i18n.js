@@ -144,10 +144,10 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
         const src = esc(k).replace(/\\{(\d+)\\}/g, (m, n, i, str) => {
           order.push(+n);
           const glued = /[가-힣]/.test(str[i + m.length] || '') || /[가-힣]/.test(str[i - 1] || '');
-          return glued ? '([^\s\uac00-\ud7a3]+?)' : '(.+?)';
+          return glued ? '([^\\s\uac00-\ud7a3]+?)' : '(.+?)';
         });
         // the chosen language comes after English and takes its place, as in `exact`
-        const p = { k, re: new RegExp('^' + src + '$'), order, v, len: lit.length, dot: k.includes(' · ') }, was = tpls.findIndex(x => x.k === k);
+        const p = { k, re: new RegExp('^' + src + '$'), order, v, len: lit.length, parts: k.split(' · ').length }, was = tpls.findIndex(x => x.k === k);
         if (was < 0) tpls.push(p); else tpls[was] = p;
       } else {
         exact.set(k, v);
@@ -156,9 +156,10 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
     }
     tpls.sort((a, b) => b.len - a.len);   // most specific first
   }
-  function tpl(core, dotOnly) {
+  // n: 0 any template, 1 any with ' · ', else only one with that many parts
+  function tpl(core, n) {
     for (const p of tpls) {
-      if (dotOnly && !p.dot) continue;
+      if (n && (p.parts < 2 || (n > 1 && p.parts !== n))) continue;
       const m = core.match(p.re);
       if (!m) continue;
       const vals = {}; p.order.forEach((n, i) => { vals[n] = t(m[i + 1]); });
@@ -171,10 +172,14 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
     let r = exact.get(core);
     if (r === undefined && core.includes(' · ')) {
       // a line of parts joined by ' · ': a template made for the whole line, else part by part
-      r = tpl(core, true);
-      if (r === undefined) { const src = core.split(' · '), parts = src.map(t); if (parts.some((x, i) => x !== src[i])) r = parts.join(' · '); }
+      // (one with fewer parts would swallow the rest in a slot: only when the parts alone leave Korean)
+      const src = core.split(' · '); r = tpl(core, src.length);
+      if (r === undefined) { const parts = src.map(t), line = parts.join(' · '); r = HANGUL.test(line) ? tpl(core, 1) ?? (line !== core ? line : undefined) : line; }
     }
-    if (r === undefined) r = tpl(core, false) ?? pieces.get(core);
+    // '· hint' or 'result ·' written as a piece of its own: the words without the dot
+    const dot = r === undefined && core.match(/^(·\s*)?(.*?)(\s*·)?$/s);
+    if (dot && (dot[1] || dot[3])) { const w = t(dot[2]); if (w !== dot[2]) r = (dot[1] || '') + w + (dot[3] || ''); }
+    if (r === undefined) r = tpl(core, 0) ?? pieces.get(core);
     return r === undefined ? s : lead + r + trail;
   }
   api.t = t;
