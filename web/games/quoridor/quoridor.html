@@ -100,7 +100,9 @@ body.scene #board { transition: opacity .28s ease; }   /* turned by the scene, f
 @keyframes trailIn { from { opacity: 0; } }
 .wall-ghost { fill: var(--wall); pointer-events: none; }
 .wall-ghost.pending { fill: var(--seat, var(--p1)); opacity: .9; }
-.wall-ghost.pending.illegal { fill: var(--danger); }
+.wall-ghost.illegal, .wall-ghost.pending.illegal { fill: var(--danger); }
+/* a wall cannot go there: why, beside the place */
+.wall-no rect { fill: #d8324c; } .wall-no text { font: 750 17px var(--font); fill: #fff; } .wall-no > g { animation: noIn .28s cubic-bezier(.16,1,.3,1) both; } @keyframes noIn { from { opacity: 0; transform: translateY(6px) scale(.92); } } @media (prefers-reduced-motion: reduce) { .wall-no > g { animation: none; } }
 @keyframes pend { from { opacity: .45; } to { opacity: .95; } }
 .land { fill: none; stroke-width: 2.5; animation: land .55s ease-out both; transform-box: fill-box; transform-origin: center; pointer-events: none; }
 @keyframes land { from { transform: scale(.55); opacity: .75; } to { transform: scale(1.35); opacity: 0; } }
@@ -2065,7 +2067,7 @@ body.recording #status { order: 2; }
       const [r, c, o] = k.split(','), d = Math.hypot(crossing(+c) - p.x, crossing(+r) - p.y);
       if(d < bd){ bd = d; best = {kind:'wall', r:+r, c:+c, o, legal:true}; }
     }
-    return best || t;
+    return best ? {...best, meant: {r: t.r, c: t.c, o: t.o}} : t;
   }
   function classifyTouch(p, wallOnly){ return snapLegal(classifyTouch0(p, wallOnly), p); }
   function classifyTouch0(p, wallOnly){
@@ -2127,6 +2129,7 @@ body.recording #status { order: 2; }
     if(gy.d <= GAP/2 + 2 && gx.d <= GAP/2 + 2) return pickAtCrossing(gy.k-1, gx.k-1);
     return null;
   }
+  const stands = w => (w.o === 'H' ? state.hWall : state.vWall)[w.r][w.c];
   const inRect = (p, R, pad) => p.x >= R.x-pad && p.x <= R.x+R.width+pad && p.y >= R.y-pad && p.y <= R.y+R.height+pad;
   const sameWall = (a,b) => a && b && a.r===b.r && a.c===b.c && a.o===b.o;
 
@@ -2280,13 +2283,13 @@ body.recording #status { order: 2; }
   svg.addEventListener('pointermove', (e) => {
     if(e.pointerType !== 'mouse' || !isMyTurn()) return;
     const t = classify(svgPoint(e));
-    const wall = t && t.kind==='wall' && t.legal ? t : null;
+    const wall = t && t.kind==='wall' && t.legal ? t : null, no = t && t.kind==='wall' && !t.legal && !stands(t) ? t : null;      // no: a wall cannot go there
     const cell = t && t.kind==='cell' && legalPawnMoves(state, mySeat).some(d => d.r===t.r && d.c===t.c);
-    svg.style.cursor = wall || cell ? 'pointer' : '';
-    if(!hoverGhost) return;
-    if(wall){ const R = ghostRectFor(wall.r, wall.c, wall.o); for(const k in R) hoverGhost.setAttribute(k, R[k]); hoverGhost.setAttribute('opacity', QScene.on ? '0' : '0.5'); }
+    svg.style.cursor = wall || cell ? 'pointer' : no ? 'not-allowed' : '';
+    if(!hoverGhost) return; hoverGhost.classList.toggle('illegal', !!no);
+    if(wall || no){ const w = wall || no, R = ghostRectFor(w.r, w.c, w.o); for(const k in R) hoverGhost.setAttribute(k, R[k]); hoverGhost.setAttribute('opacity', QScene.on ? '0' : '0.5'); }
     else hoverGhost.setAttribute('opacity', '0');
-    hoverWall = wall ? {r: wall.r, c: wall.c, o: wall.o} : null; sceneGhosts();
+    hoverWall = wall || no ? {r: t.r, c: t.c, o: t.o, bad: !wall} : null; sceneGhosts();
   });
   svg.addEventListener('pointerleave', () => { if(hoverGhost) hoverGhost.setAttribute('opacity', '0'); hoverWall = null; sceneGhosts(); svg.style.cursor = ''; });
   // Browsers drop the click when a finger slid more than a few px, so a touch acts on lift instead
@@ -2302,7 +2305,7 @@ body.recording #status { order: 2; }
       const w = t && t.kind === 'wall' ? t : pendingWall;
       pendingWall = null; pendingMove = null;
       if(!w || !isMyTurn() || closed()) { refreshAll(); return; }
-      if(state.wallsLeft[mySeat] <= 0) return rejectWall(null, '남은 벽이 없어요');
+      if(state.wallsLeft[mySeat] <= 0) return rejectWall(w, '남은 벽이 없어요');
       const legal = t && t.kind === 'wall' ? t.legal : !w.bad;
       if(!legal) return rejectWall({r:w.r, c:w.c, o:w.o}, '여긴 벽을 놓을 수 없어요');
       return placeWall(w.r, w.c, w.o);
@@ -2349,10 +2352,11 @@ body.recording #status { order: 2; }
         return makeMove({type:'step', pos:{r:t.r, c:t.c}});
       }
     } else if(t && t.kind==='wall'){
-      if(state.wallsLeft[mySeat] <= 0) return rejectWall(null, '남은 벽이 없어요');
+      if(state.wallsLeft[mySeat] <= 0) return rejectWall(t, '남은 벽이 없어요');
       if(!t.legal) return rejectWall(t, '여긴 벽을 놓을 수 없어요');
       if(!touch) return placeWall(t.r, t.c, t.o);
       pendingMove = null; pendingWall = {r:t.r, c:t.c, o:t.o};
+      if(t.meant && !stands(t.meant)) return rejectWall(t.meant, '여긴 벽을 놓을 수 없어요');
       setToast('');
       return refreshAll();
     }
@@ -2470,8 +2474,8 @@ body.recording #status { order: 2; }
     if(!QScene.on) return;
     const list = [], add = (w, kind, a) => { if(w) list.push({r: w.r, c: w.c, o: w.o, kind, a}); }, me = seatColor(mySeat) === 'var(--p1)' ? 0 : 1, T = tourNow();
     if(T){ if(T.better?.type === 'wall') add(T.better, 'good', 0.9); if(T.played.type === 'wall') add(T.played, seatColor(T.by) === 'var(--p1)' ? 0 : 1, 0.75); return QScene.show(list); }
-    if(badWall && performance.now() - badWall.key < 520) add(badWall, 'bad', 0.85);
-    if(aimWall) add(aimWall, aimWall.ok ? me : 'bad', 0.7); else if(pendingWall && !shut()) add(pendingWall, pendingWall.bad ? 'bad' : me, 0.85); else add(hoverWall, me, 0.42);
+    if(refused()) add(badWall, 'bad', 0.9);
+    if(aimWall) add(aimWall, aimWall.ok ? me : 'bad', 0.7); else if(pendingWall && !shut()) add(pendingWall, pendingWall.bad ? 'bad' : me, 0.85); else add(hoverWall, hoverWall?.bad ? 'no' : me, hoverWall?.bad ? 0.5 : 0.42);
     QScene.show(list);
   }
   // settings: the tilted maze; a finished game: the camera leans back over the last position (a tap flattens it again)
@@ -2650,7 +2654,7 @@ body.recording #status { order: 2; }
       if(!lit && pendingMove && !shut() && !(mode==='ai' && watch)){ const g = svgEl('rect', {x:cellX(pendingMove.c)+2, y:cellY(pendingMove.r)+2, width:CELL-4, height:CELL-4, rx:6, fill:'none', 'stroke-width':3.5, class:'wall-ghost pending'}); g.style.stroke = seatColor(mySeat); g.style.animationDelay = `-${Math.round(performance.now() % 2000)}ms`; layer.appendChild(g); }
       if(supportsHover){
         hoverGhost = svgEl('rect', {opacity:0, rx:3, class:'wall-ghost'});
-        layer.appendChild(hoverGhost);
+        layer.appendChild(hoverGhost); if(!lit && hoverWall){ const R = ghostRectFor(hoverWall.r, hoverWall.c, hoverWall.o); for(const k in R) hoverGhost.setAttribute(k, R[k]); hoverGhost.setAttribute('opacity', '0.5'); hoverGhost.classList.toggle('illegal', !!hoverWall.bad); }
       }
     }
 
@@ -2723,10 +2727,12 @@ body.recording #status { order: 2; }
         layer.appendChild(ring);
       }
     }
+    if(refused()) marks.push(refusal());
     svg.querySelector('.marks')?.remove(); if(marks.length){ const g = svgEl('g', {class: 'marks'}); g.append(...marks); svg.appendChild(g); const key = g.textContent + [...g.querySelectorAll('.say-way, rect.say')].map(e => e.getAttribute('d') || e.getAttribute('x') + e.getAttribute('y')); g.classList.toggle('kept', key === marksKey); marksKey = key; } else marksKey = '';   // above the pawns; the same marks drawn again do not fade in again
     if(badWall && !lit){
       const age = animAge('bad', badWall.key);
-      if(age < 500) layer.appendChild(animate(svgEl('rect', {...ghostRectFor(badWall.r, badWall.c, badWall.o), rx:3, class:''}), 'wall-bad', age, 500));
+      if(refused() && age >= 500) layer.appendChild(svgEl('rect', {...ghostRectFor(badWall.r, badWall.c, badWall.o), rx:3, class:'wall-ghost illegal'}));
+      else if(age < 500) layer.appendChild(animate(svgEl('rect', {...ghostRectFor(badWall.r, badWall.c, badWall.o), rx:3, class:''}), 'wall-bad', age, 500));
     }
   }
 
@@ -3283,10 +3289,17 @@ body.recording #status { order: 2; }
     if(!legalWallSet.has(wallKey(r,c,o))) return rejectWall({r,c,o}, '여긴 벽을 놓을 수 없어요');
     makeMove({type:'wall', r, c, o});
   }
+  const REFUSED = 1500, refused = () => badWall && performance.now() - badWall.key < REFUSED;
   function rejectWall(w, text){
-    badWall = w ? {...w, key: performance.now()} : null; sound('bad');
-    setToast(text); buzz([12, 40, 12]); QScene.refuse();
-    refreshAll(); setTimeout(sceneGhosts, 540);
+    badWall = {r: w.r, c: w.c, o: w.o, text, key: performance.now()}; sound('bad');
+    setToast(''); buzz([12, 40, 12]); QScene.refuse(); if(state.wallsLeft[mySeat] <= 0) $(mySeat === homeSeat() ? 'cntBot' : 'cntTop').animate?.([{transform: 'none', color: '#ff5d7a'}, {transform: 'scale(1.18)', color: '#ff5d7a', offset: .3}, {}], {duration: 700, easing: 'ease-out'});
+    const mine = badWall; refreshAll(); setTimeout(() => { if(badWall === mine){ badWall = null; refreshAll(); } }, REFUSED);
+  }
+  // why a wall cannot stand there, in a label beside the place; on the board it goes above the wall, or below it near the upper edge and where the buttons of a previewed wall stand
+  function refusal(){
+    const R = ghostRectFor(badWall.r, badWall.c, badWall.o), k = svg.classList.contains('rotated') ? -1 : 1, all = 2*OFF + BOARD*CELL + (BOARD - 1)*GAP, text = window.I18n && I18n.t ? I18n.t(badWall.text) : badWall.text, w = 26 + [...text].reduce((n, ch) => n + (/[ᄀ-ￜ]/.test(ch) ? 17 : ch === ' ' ? 5 : 10), 0), half = R.height/2 + 24;
+    const cx = R.x + R.width/2, cy = R.y + R.height/2, up = cy - k*half, y = pendingWall || up < 18 || up > all - 18 ? cy + k*half : up, x = Math.max(w/2 + 4, Math.min(all - w/2 - 4, cx)), g = svgEl('g', {class: 'wall-no', transform: `translate(${x} ${y})` + (k < 0 ? ' rotate(180)' : ''), 'pointer-events': 'none', role: 'status'}), t = svgEl('text', {'text-anchor': 'middle', 'dominant-baseline': 'central', y: 1}), i = svgEl('g', {});
+    t.textContent = text; i.append(svgEl('rect', {x: -w/2, y: -17, width: w, height: 34, rx: 11}), t); if(performance.now() - badWall.key > 250) i.style.animation = 'none'; g.append(i); return g;
   }
 
   // ---------- game flow ----------
