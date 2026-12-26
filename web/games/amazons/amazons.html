@@ -416,10 +416,12 @@ function replayColours(list) {
   return out;
 }
 /* END SIDES */
+// net: how the net looks for a move; luck is how far it strays from what it finds best. The rest is for the old search,
+// which plays the end once all is walled off, and everything where the net cannot run
 const LEVELS = {
-  easy:   { time: 300,  noise: 3 },
-  normal: { time: 1100, ev: { rn: 20, wn: 10, qn: 8 } },
-  hard:   { time: 3800, ev: { qn: 14, wn: 16, rn: 40 } },      // plays the end, once all is walled off; before that the net does
+  easy:   { net: { ms: 3000, min: 8, max: 8, luck: 12 }, time: 300,  ev: { rn: 20, wn: 10, qn: 8 } },
+  normal: { net: { ms: 3000, min: 8, max: 8, luck: 2 },  time: 1100, ev: { rn: 20, wn: 10, qn: 8 } },
+  hard:   { net: { ms: 3000, min: 8 },                   time: 3800, ev: { qn: 14, wn: 16, rn: 40 } },
 };
 const wasm = AIKit.wasm('amazons-ai', 'AMAZONS_AI_WASM'), ai = Stage.worker(ENGINE, wasm), eye = Stage.worker(ENGINE, wasm), net = AmazonsNet();
 
@@ -456,7 +458,7 @@ Stage.mount({
 
   async ask(s, level) {
     const o = LEVELS[level], b = Array.from(s.b), p = P(s.turn), n = Object.keys(s.own).length;
-    if (level === 'hard') { const r = await net.think(b, p, { ms: 3000, min: 8, luck: n < 6 ? .4 : 0, drop: true }); if (r?.dropped) return null; if (r?.move > 0) return r.move; }
+    const r = await net.think(b, p, { luck: n < 6 ? .4 : 0, ...o.net, drop: true }); if (r?.dropped) return null; if (r?.move > 0) return r.move;
     return ai.ask(o.time + 4000, 'search', b, p, o).then(r => (r || E.search(b, p, { ...o, time: 400 })).move);
   },
   stop() { net.stop(); },
