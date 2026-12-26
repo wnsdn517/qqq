@@ -134,18 +134,16 @@ body.shell .hbtn:hover { background: var(--surface-2); border-color: var(--line-
 .hdr-acts .hbtn[aria-pressed] { display: none; }     /* the sound switch lives in 환경 설정 */
 .ginfo-tags { display: none; }
 body:not(.setup, .setup-out) .ginfo { display: none; }
-/* in a game the name stands small over the mark: it springs out of it as the board lands, and the mark gives a little */
-body { --nm-left: max(20px, env(safe-area-inset-left)); --nm-top: max(9px, env(safe-area-inset-top)); --nm-line: 18px; --nm-mark: 40px; }
-body:not(.setup, .setup-out) .app > header > h1 { position: fixed; z-index: 6; left: var(--nm-left); top: var(--nm-top); flex: none; max-width: min(48vw, 280px); margin: 0; font-size: 13.5px; font-weight: 750; letter-spacing: -.02em; line-height: var(--nm-line); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; transform-origin: 14px 100%; }
-body:not(.setup, .setup-out) .logo { top: calc(var(--nm-top) + var(--nm-line) + 3px); width: var(--nm-mark); height: var(--nm-mark); }
-body:not(.setup, .setup-out) .rule-tag { top: calc(var(--nm-top) + var(--nm-line) + 3px); left: calc(var(--nm-left) + var(--nm-mark) + 9px); line-height: var(--nm-mark); }
+/* in a game the name stands beside the mark, and the rule of the game under it. The big name of the lobby flies there (Setup in records.js), so the mark stays where it was */
+body { --nm-left: max(20px, env(safe-area-inset-left)); --nm-top: max(18px, env(safe-area-inset-top)); --nm-mark: 40px; --nm-room: 280px; --nm-size: 17px; }
+body:not(.setup) .app > header > h1, .rule-tag { position: fixed; left: calc(var(--nm-left) + var(--nm-mark) + 10px); max-width: var(--nm-room); margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+body:not(.setup) .app > header > h1 { z-index: 6; top: var(--nm-top); flex: none; font-size: var(--nm-size); font-weight: 750; letter-spacing: -.02em; line-height: var(--nm-mark); color: var(--ink); transform-origin: 0 50%; }
+body:not(.setup) .app > header:has(> .rule-tag:not([hidden])) > h1 { line-height: calc(var(--nm-mark)*.56); }
+.rule-tag { z-index: 4; top: calc(var(--nm-top) + var(--nm-mark)*.56); font-size: 13px; font-weight: 600; line-height: calc(var(--nm-mark)*.44); color: var(--dim); } body.setup .rule-tag { display: none; }
 @media (prefers-reduced-motion: no-preference) {
-  body:not(.setup, .setup-out) .app > header > h1 { animation: nameUp .72s cubic-bezier(.2,.8,.25,1) .55s backwards; }
-  body:not(.setup, .setup-out) .logo { animation: markGive .72s cubic-bezier(.3,.7,.3,1) .5s backwards; }
+  body:not(.setup) .app > header > h1 { animation: fadeIn .4s ease backwards; }
+  body:not(.setup) .rule-tag { animation: tellIn .4s cubic-bezier(.16,1,.3,1) .12s backwards; }
 }
-@keyframes nameUp { 0% { opacity: 0; transform: translateY(26px) scale(.3); letter-spacing: -.3em; } 35% { opacity: 1; } 58% { transform: translateY(-3px) scale(1.1); letter-spacing: .05em; } 80% { transform: translateY(1px) scale(.985); } 100% { transform: none; letter-spacing: -.02em; } }
-@keyframes markGive { 0% { transform: translateY(-9px); } 26% { transform: translateY(2px) scale(1.06, .86); } 58% { transform: translateY(-1px) scale(.97, 1.05); } 100% { transform: none; } }
-.rule-tag { position: fixed; z-index: 4; left: calc(max(20px, env(safe-area-inset-left)) + 52px); top: max(18px, env(safe-area-inset-top)); font-size: 14px; font-weight: 600; line-height: 40px; color: var(--dim); white-space: nowrap; pointer-events: none; } body:is(.setup, .setup-out) .rule-tag { display: none; }
 
 /* ---------- controls ---------- */
 .btn { border-radius: 14px; background: var(--surface-2); border: 1px solid transparent; }
@@ -198,7 +196,7 @@ body.setup .game > :is(.odds, .wingraph, .viewer, .verdict) { display: none; }
 body.setup .game { position: fixed; left: 50%; top: 50%; width: var(--board-max); transform: translate(-50%, -50%); pointer-events: none; }
 body.setup:not(.scene) .game { left: calc((100% - var(--card-w) - 40px)/2); width: min(var(--board-max), 100vw - var(--card-w) - 120px); }
 body.setup:not(.scene) .board-wrap { transform: translateY(-7%) perspective(1300px) rotateX(48deg) rotateZ(24deg) scale(.86); }
-body:is(.setup, .setup-out) .app > header > h1 { position: fixed; z-index: 2; left: 44px; bottom: 74px; flex: none; font-size: clamp(56px, 7.2vw, 104px); font-weight: 800; letter-spacing: -.045em; line-height: 1; color: var(--ink); }
+body.setup .app > header > h1 { position: fixed; z-index: 2; left: 44px; bottom: 74px; flex: none; font-size: clamp(56px, 7.2vw, 104px); font-weight: 800; letter-spacing: -.045em; line-height: 1; color: var(--ink); }
 body:is(.setup, .setup-out) .ginfo { position: fixed; z-index: 2; left: 50px; right: calc(var(--card-w) + 48px); top: calc(100% - 64px); margin: 0; }      /* up to the card, and longer texts go on below */
 body:is(.setup, .setup-out) .ginfo p { margin: 0; line-height: 1.35; text-wrap: pretty; font-size: 16px; font-weight: 500; color: var(--dim); }
 /* the card: one plate (::before) and the rows on it. ui.js glides both when a row comes or goes; --card-top keeps the tabs under the pointer then */
@@ -453,12 +451,13 @@ body:not(.setup, .setup-out) .rail > .viewer { flex: none; padding: 16px 18px 18
   :root { --bar: 44px; --board-max: min(calc(100vw - 16px), calc(100svh - 304px)); --hero: clamp(96px, 100svh - 572px, 46svh); }   /* the card gets the height it needs, the maze the rest: fitLobby of records.js measures it */
   .logo { left: 12px; top: max(8px, env(safe-area-inset-top)); width: 34px; height: 34px; }
   .hdr-acts { right: 12px; top: max(8px, env(safe-area-inset-top)); gap: 6px; }
-  body { --nm-left: 12px; --nm-top: max(3px, env(safe-area-inset-top)); --nm-line: 14px; --nm-mark: 27px; } body:not(.setup, .setup-out) .app > header > h1 { font-size: 11.5px; } body:not(.setup, .setup-out) .logo { border-radius: 8px; }
-  .rule-tag { font-size: 13px; }
+  body { --nm-left: 12px; --nm-top: max(8px, env(safe-area-inset-top)); --nm-mark: 34px; --nm-room: calc(100vw - 238px); --nm-size: 15.5px; }      /* up to the four buttons on the right */
+  .rule-tag { font-size: 12px; }
+  body.shell .app { overflow-x: clip; }      /* the flat board, tilted and unseen under the lit one, would widen the page while it lands */
   body.shell .hbtn { width: 36px; height: 36px; border-color: transparent; }
   #lobbyFree { right: 0; bottom: auto; height: var(--hero); }
   body.setup .app { min-height: 0; }
-  body:is(.setup, .setup-out) .app > header > h1 { left: 18px; bottom: auto; top: calc(var(--hero) - 50px); font-size: 40px; }
+  body.setup .app > header > h1 { left: 18px; bottom: auto; top: calc(var(--hero) - 50px); font-size: 40px; }
   body:is(.setup, .setup-out) .ginfo { display: none; }
   body:is(.setup, .setup-out) .rail { left: 0; right: 0; top: auto; bottom: 0; max-height: calc(100svh - 96px); width: auto; order: 0; }
   body:is(.setup, .setup-out) .rail::before { bottom: -100svh; border-radius: 24px 24px 0 0; background: var(--surface); }      /* it goes on below the screen */
@@ -477,7 +476,7 @@ body:not(.setup, .setup-out) .rail > .viewer { flex: none; padding: 16px 18px 18
   .foe-info.fold .top { margin: 0; } .foe-info.fold .top::after { margin-top: -4px; transform: rotate(225deg); } .foe-info.fold p:not(.top) { display: none; }
   .seg button, body.setup .controls .seg button { min-height: 38px; }
   /* who starts: label and choice on one line */
-  #colorRow { display: flex; align-items: center; gap: 14px; } #colorRow .field-h { margin: 0; } #colorRow .seg { flex: 1; }
+  #colorRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; } #colorRow .field-h { margin: 0; } #colorRow .seg { flex: 1 1 auto; }
   .btn.big { min-height: 52px; }
   #startBtn, .start-row { position: sticky; bottom: 0; z-index: 1; }
   .prep-more { margin: -8px 0 -4px; }
@@ -530,7 +529,7 @@ body:not(.setup, .setup-out) .rail > .viewer { flex: none; padding: 16px 18px 18
 @media (max-width: 899px) and (min-height: 800px) {
   :root { --bar: 50px; }
   .game > .wingraph { display: block; flex: none; height: clamp(44px, 100svh - 100vw - 330px, 110px); margin: 0; }
-  body.viewing .game > .wingraph { display: none; }
+  body.viewing .game > .wingraph { display: none; } .game > .wingraph:is(:not([data-n]), [data-n="0"]) { opacity: 0; }      /* no line before the first move */
   .game > .odds { height: 40px; } .toolbar .tb { min-height: 56px; }
 }
 /* a phone on its side, or a very low window: board left, the rest right */
@@ -539,7 +538,7 @@ body:not(.setup, .setup-out) .rail > .viewer { flex: none; padding: 16px 18px 18
   body.shell:not(.setup) .app { flex-direction: row; align-items: center; justify-content: center; gap: 18px; padding: 6px 10px 6px 58px; }
   body:not(.setup, .setup-out) .rail { height: 100%; padding-top: 52px; }
   body:is(.setup, .setup-out) .rail { left: 46%; top: 0; max-height: none; } body:is(.setup, .setup-out) .rail::before { border-radius: 0; } body:is(.setup, .setup-out) .rail > :is(.controls, #onlineSlot:has(> .panel:not([hidden]))) { flex: 1; } body:is(.setup, .setup-out) #onlineSlot > .panel { flex: 1; } #lobbyFree { right: 54%; height: 100%; } body:not(.setup) .game { width: auto; }
-  body:is(.setup, .setup-out) .app > header > h1 { top: auto; bottom: 14px; font-size: 34px; } body:not(.setup, .setup-out) .app > header > h1 { left: 4px; width: 50px; font-size: 10px; text-align: center; white-space: normal; line-height: 11px; } body { --nm-line: 22px; }
+  body.setup .app > header > h1 { top: auto; bottom: 14px; font-size: 34px; }
   body:is(.setup, .setup-out) .rail > .mode-pick { padding-top: 56px; }
   .game > .toolbar { position: absolute; right: calc(100% + 6px); bottom: 0; flex-direction: column; } .toolbar .tb { font-size: 0; min-height: 40px; width: 40px; }
 }
@@ -558,7 +557,7 @@ body:not(.setup, .setup-out) .rail > .viewer { flex: none; padding: 16px 18px 18
   /* 시작: the card drops out of the screen, on a wide one to the side, while the table already flies in behind it; on the way back it rises again (Setup in records.js) */
   body.setup.setup-in.ready .rail { animation: cardBack .56s cubic-bezier(.22,1,.36,1) backwards; }
   body.setup-out .rail { transform: var(--away); animation: cardOut .44s cubic-bezier(.4,.06,.75,.5); }
-  body.setup-out :is(.app > header > h1, .ginfo) { opacity: 0; transform: var(--away-title); animation: cardOut .3s cubic-bezier(.4,0,.9,.6); }
+  body.setup-out .ginfo { opacity: 0; transform: var(--away-title); animation: cardOut .3s cubic-bezier(.4,0,.9,.6); }
   body.scene.arrive:not(.setup, .setup-out) .rail > .panel { animation: fadeIn .45s ease .5s backwards; }
   /* behind the falling card the tools come up from below, one after another; the other side's name last, once the table is there */
   body.scene.arrive .game > :is(.seat-bar, .odds, .verdict, .wingraph, .toolbar) { animation: comeUp .56s cubic-bezier(.22,1,.36,1) .4s backwards; }

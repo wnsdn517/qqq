@@ -59,7 +59,7 @@ body:not(.holding) .grip, body.holding #mine { visibility: hidden; opacity: 0; p
 body.setup :is(.tops, .near, .tray) { display: none; } body.viewing .tray { display: none; } .game:has(> .status.result) > :is(.near, .tray) { visibility: hidden; }
 .game > :is(.tops, .near, .tray) { transition: opacity .4s ease; } body.closing .game > :is(.tops, .near, .tray) { opacity: .25; pointer-events: none; }
 body.setup .controls #aiSeg { gap: 6px; padding: 0; background: none; } #aiSeg button { padding-inline: 4px; white-space: nowrap; background: var(--surface-2); }
-#olIdle .field.row1 { display: flex; align-items: center; gap: 14px; } #olIdle .field.row1 .field-h { margin: 0; } #olIdle .field.row1 .seg { flex: 1; } #olIdle .field-h .lbl { width: auto; font-size: 14px; font-weight: 700; color: var(--ink); } #olIdle .field-h .lbl::before { display: none; }
+#olIdle .field.row1 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; } #olIdle .field.row1 .field-h { margin: 0; } #olIdle .field.row1 .seg { flex: 1 1 auto; } #olIdle .field-h .lbl { width: auto; font-size: 14px; font-weight: 700; color: var(--ink); } #olIdle .field-h .lbl::before { display: none; }
 .moves-list .mv-pic svg { width: auto; height: auto; max-width: 27px; max-height: 24px; } .moves-list .mv-pic .in { fill: currentColor; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; } .moves-list .mv-pic :is(.hi, .cut) { display: none; } .moves-list .mv-pic { width: 28px; justify-content: center; } #moveList li { grid-template-columns: 1.9em minmax(0, 1fr); }
 :is(.st-pic, .flat) .k0 { fill: var(--b0); } :is(.st-pic, .flat) .k1 { fill: var(--b1); } :is(.st-pic, .flat) .k2 { fill: var(--b2); } :is(.st-pic, .flat) .k3 { fill: var(--b3); }
 .flat .gh { opacity: .75; } .flat .gh.no { fill: var(--dim); opacity: .6; } .flat .dt { opacity: .7; } .flat .sq { fill: var(--cell); } .flat .ring { fill: none; stroke-width: 2.5; } .flat .lost { opacity: .4; }
@@ -72,7 +72,7 @@ body.setup .controls #aiSeg { gap: 6px; padding: 0; background: none; } #aiSeg b
 @media (max-width: 899px) {
   :root { --bar: 42px; --board-max: min(calc(100vw - 16px), calc(100svh - 334px - var(--opp))); } body.viewing { --board-max: min(calc(100vw - 16px), calc(100svh - 300px - var(--opp))); } .tray { grid-auto-rows: 43px; }
   .toolbar .tb { min-height: 46px; } .game > .tray { flex: none; }
-  .field.row1 { display: flex; align-items: center; gap: 14px; } .field.row1[hidden] { display: none; } .field.row1 .field-h { margin: 0; } .field.row1 .seg { flex: 1; }
+  .field.row1 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; } .field.row1[hidden] { display: none; } .field.row1 .field-h { margin: 0; } .field.row1 .seg { flex: 1 1 auto; }
 }
 @media (max-width: 899px) and (min-height: 730px) { .tray { grid-auto-rows: 51px; } :root { --board-max: min(calc(100vw - 16px), calc(100svh - 362px - var(--opp))); } }
 @media (max-width: 899px) and (max-height: 520px) and (orientation: landscape) { .game > .tray { position: absolute; left: calc(100% + 14px); top: 0; width: 330px; } :root { --board-max: calc(100svh - 100px); } }
@@ -662,7 +662,7 @@ function paint() {
 // ---------- what stands around it ----------
 function seat(box, p) {
   let b = box.querySelector(`[data-p="${p}"]`); if (!b) { b = el('div'); b.dataset.p = p; b.innerHTML = '<span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span><div class="who"><span class="name"><span class="nm"></span><span class="sub" hidden></span></span><span class="state" aria-live="polite"></span></div><div class="pts"><small></small><b></b></div>'; box.append(b); }
-  const st = shown(), s = BK.scoreOf(st, p), near = own(p) === own(home()), first = !st.two || p < 2, over = st.over || !RV && !!G?.over, win = over && !closing() ? winners() : null, act = !over && st.cur === p, think = act && !!G && !RV && (G.ai && !isHuman(p) || G.mode === 'online' && !near), m = modeNow();
+  const st = shown(), s = BK.scoreOf(st, p), near = own(p) === own(home()), first = !st.two || p < 2, over = st.over || !RV && !!G?.over, win = over && !closing() ? winners() : null, act = !over && st.cur === p, think = act && !!G && !RV && (G.ai || isHuman(p) || G.mode === 'online'), m = modeNow();
   const cls = `seat-bar ${near ? 'you' : 'opp'}${act ? ' active' : ''}${think ? ' thinking' : ''}${st.out[p] ? ' out' : ''}${peek === p ? ' peek' : ''}${win && win.length === 1 ? win[0] === own(p) ? ' won' : ' lost' : ''}`; if (b.className !== cls) b.className = cls; b.style.setProperty('--c', `var(--b${p})`);
   // two colours: the name and all the points stand with the first
   setText(b.querySelector('.nm'), first ? nameOf(p) : ''); const sub = b.querySelector('.sub'), ai = m === 'ai' ? !near : m === 'local' && !RV && !!G?.aiSeats[own(p)], sum = st.two ? totals(st)[own(p)] : s.total; sub.hidden = !ai || !first; if (ai) setText(sub, m === 'local' ? 'AI' : LV[RV ? RV.rec.level : G.level] || '');
@@ -785,7 +785,7 @@ const Tour = (() => {
   }
   const mine = async () => { for (let i = 0; i < 80 && !myTurn(); i++) await wait(100); if (!myTurn()) throw STOP; };
   async function play() {
-    if (!myTurn() || G.mode === 'online' || real) return; letGo(); peek = -1; run++; real = G; const np = G.st.np; G = { gen: ++gen, demo: true, mode: 'ai', mySeat: 0, level: 'easy', aiSeats: [], st: BK.newState(np), moves: [], t0: 1, busy: false, ai: false, over: false, quit: null }; BK.settle(G.st); aim = null; document.body.classList.add('touring'); refresh();
+    if (!myTurn() || G.mode === 'online' || real) return; letGo(); peek = -1; run++; real = G; const np = G.st.np; G = { gen: ++gen, demo: true, mode: 'ai', mySeat: 0, level: cfg.level, aiSeats: [], st: BK.newState(np), moves: [], t0: 1, busy: false, ai: false, over: false, quit: null }; BK.settle(G.st); aim = null; document.body.classList.add('touring'); refresh();
     box = el('div', 'tour' + (coarse.matches ? ' finger' : '')); box.setAttribute('aria-hidden', 'true'); box.innerHTML = '<i></i><svg viewBox="0 0 24 24"><path d="M5 2.500v16.200l4.300-3.900 2.700 6.300 3.200-1.400-2.700-6.100 5.900-.4z"/></svg><b></b>'; document.body.append(box); const hint = el('p', 'tour-tip', '조작법 · 아무 데나 누르면 바로 시작해요'); box._tip = hint; document.body.append(hint); [x, y] = [innerWidth*.62, innerHeight*.66]; place();
     try {
       const st = G.st, s = st.starts[0], r0 = Math.floor(s/st.N), c0 = s % st.N; await wait(420);
