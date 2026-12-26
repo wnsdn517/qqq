@@ -127,7 +127,7 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
   document.documentElement.lang = lang;
 
   const HANGUL = /[가-힣]/;
-  let exact = new Map(), tpls = [];
+  let exact = new Map(), tpls = [], pieces = new Map();   // pieces: halves of an 'A · B' line, for a page that shows them apart
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   function load(dict) {
     // fragments written as ' · hint' or 'result ·' also stand alone once a line is split at ' · '
@@ -149,7 +149,10 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
         // the chosen language comes after English and takes its place, as in `exact`
         const p = { k, re: new RegExp('^' + src + '$'), order, v, len: lit.length, dot: k.includes(' · ') }, was = tpls.findIndex(x => x.k === k);
         if (was < 0) tpls.push(p); else tpls[was] = p;
-      } else exact.set(k, v);
+      } else {
+        exact.set(k, v);
+        const ks = k.split(' · '), vs = v.split(' · '); if (ks.length > 1 && ks.length === vs.length) ks.forEach((x, i) => pieces.set(x, vs[i]));
+      }
     }
     tpls.sort((a, b) => b.len - a.len);   // most specific first
   }
@@ -171,7 +174,7 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
       r = tpl(core, true);
       if (r === undefined) { const src = core.split(' · '), parts = src.map(t); if (parts.some((x, i) => x !== src[i])) r = parts.join(' · '); }
     }
-    if (r === undefined) r = tpl(core, false);
+    if (r === undefined) r = tpl(core, false) ?? pieces.get(core);
     return r === undefined ? s : lead + r + trail;
   }
   api.t = t;

@@ -53,17 +53,8 @@
 .op-tabs{display:flex;gap:4px;margin:0 14px 10px;padding:4px;border-radius:14px;background:var(--surface)}
 .op-tabs button{flex:1;height:36px;border:0;border-radius:10px;background:none;color:var(--dim);font:inherit;font-size:13.5px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px}
 .op-tabs button[aria-selected="true"]{background:var(--surface-2);color:inherit}
-.op-scope{display:flex;align-items:center;gap:7px;margin:0 14px 8px;padding:7px 11px;border-radius:12px;font-size:12.5px;font-weight:700;line-height:1.3;border:1px solid transparent}
-.op-scope[hidden]{display:none}
-.op-scope svg{width:15px;height:15px;flex:none}
-.op-scope[data-k="room"]{background:color-mix(in srgb,var(--p1) 14%,transparent);border-color:color-mix(in srgb,var(--p1) 40%,transparent);color:var(--p1)}
-.op-scope[data-k="chat"]{background:color-mix(in srgb,#d97706 14%,transparent);border-color:color-mix(in srgb,#d97706 40%,transparent);color:light-dark(#b45309,#fbbf24)}
-/* while a game room is open there are two chats: the lobby one wears an amber accent so the two never look alike */
 .op-sheet[data-dual="1"][data-scope="chat"] .op-chat .qchat-msg.mine span,.op-sheet[data-dual="1"][data-scope="chat"] .op-chat .qchat-send{background:#d97706}
 .op-sheet[data-dual="1"][data-scope="chat"] .op-chat .qchat-form input:focus{border-color:#d97706}
-.op-turn{display:flex;align-items:center;gap:8px;margin:0 14px 8px;padding:6px 11px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:12.5px;font-weight:800}
-.op-turn[hidden]{display:none}
-.op-turn i{width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px color-mix(in srgb,#22c55e 25%,transparent)}
 .op-tabs em{font-style:normal;font-size:11px;padding:1px 6px;border-radius:999px;background:rgb(127 127 127 / .2)}
 .op-tabs em:empty{display:none}
 .op-tabs i{width:7px;height:7px;border-radius:50%;background:#ef4444}
@@ -97,11 +88,7 @@
 .op-chat .qchat-typing{padding:0 6px;font-size:12px}
 .op-chat .qchat-quick{padding:0 2px}
 .op-chat .qchat-chip{background:var(--surface);border-color:var(--line);font-size:13px;min-height:32px}
-.op-opp{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:var(--surface);flex:none}
 .op-av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:800;font-size:16px;flex:none;background:var(--dim)}
-.op-opp b{display:block;font-size:15px}
-.op-opp small{color:var(--dim);font-size:12.5px;font-weight:600}
-.op-opp .op-code{margin-left:auto;font-weight:800;letter-spacing:.2em;font-size:15px;color:var(--dim)}
 .op-room{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;background:var(--surface);color:inherit;text-decoration:none}
 .op-room .g{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;color:#fff;font-weight:800;flex:none;background:var(--gc,var(--p1))}
 .op-room b{display:block;font-size:14px}.op-room small{color:var(--dim);font-size:12px}
@@ -123,7 +110,36 @@
 .op-nick button{height:42px;padding:0 16px;border-radius:12px;border:0;background:var(--p1);color:#fff;font:inherit;font-weight:800;cursor:pointer}
 .op-nick-msg{min-height:0;color:var(--p2,#ef4444);font-size:12px;flex:none}
 .op-nick-msg:empty{display:none}
-@media (max-width:640px){.op-sheet{left:0;right:0;bottom:0;width:100%;height:82svh;border-radius:24px 24px 0 0}}
+/* the pages of ui.js: a speech bubble among the buttons of the header, never over them */
+.op-pill.op-btn{position:relative;right:auto;bottom:auto;z-index:auto;display:grid;place-items:center;gap:0;padding:0;box-shadow:none}
+.op-pill.op-btn[aria-expanded="true"]{display:grid;color:var(--p1)}
+.op-btn>svg{width:20px;height:20px}
+.op-btn .op-dot{position:absolute;right:7px;bottom:7px;width:9px;height:9px;border:2px solid var(--bg);box-sizing:content-box;box-shadow:none;margin:-2px}
+.op-btn .op-dot:not(.on,.wait){display:none}
+.op-btn .op-badge{position:absolute;right:-4px;top:-4px;box-shadow:0 0 0 2px var(--bg)}
+.op-btn .op-badge:not([hidden]){animation:opPop .34s cubic-bezier(.2,1.5,.4,1)}
+@keyframes opPop{from{transform:scale(0)}}
+/* what the other side says hangs from that button */
+.op-toast[data-pos=btn]{left:auto;right:max(12px,env(safe-area-inset-right));max-width:min(280px,calc(100vw - 40px));border-radius:18px 5px 18px 18px;transform-origin:100% 0;animation-name:opSay}
+@keyframes opSay{from{opacity:0;transform:scale(.7)}}
+/* in a room the head of the sheet is the other side: who it is, and how things stand */
+.op-sheet[data-dual="1"] .op-head{padding:14px 14px 10px 16px;gap:12px}
+.op-sheet[data-dual="1"] .op-head>:is(b,.op-live){display:none}
+.op-sheet:not([data-dual="1"]) .op-face{display:none}
+.op-face{display:flex;align-items:center;gap:11px;flex:1;min-width:0}
+.op-face .op-av{width:38px;height:38px}
+.op-face span{display:grid;min-width:0}
+.op-face b{font-size:16.5px;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.op-face small{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:12.5px;font-weight:600}
+.op-face small::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--dim)}
+.op-face small.on::before{background:#22c55e}.op-face small.wait::before{background:#f5a524}
+.op-face small.turn{color:var(--p1);font-weight:750}.op-face small.turn::before{background:var(--p1)}
+.op-sheet[data-dual="1"] .op-x{border:0}
+.op-sheet[data-dual="1"] .op-tabs{margin:0 14px 8px;padding:3px;border-radius:12px}
+.op-sheet[data-dual="1"] .op-tabs button{height:32px;border-radius:9px;font-size:13px}
+.op-sheet[data-dual="1"] .op-chat .qchat-msg:not(.mine) b{display:none}
+.op-sheet[data-dual="1"][data-scope="chat"] .op-chat .qchat-msg:not(.mine) b{display:block}
+@media (max-width:640px){.op-sheet{left:0;right:0;bottom:0;width:100%;height:82svh;border-radius:24px 24px 0 0}.op-sheet[data-dual="1"]{height:min(560px,66svh)}}
 @media (prefers-reduced-motion:reduce){.op-sheet,.op-toast{animation:none}}`;
 
   let editing = false;
@@ -143,13 +159,11 @@
       <button type="button" class="op-pill" aria-expanded="false" aria-controls="opSheet"><i class="op-dot"></i><b class="op-label">온라인</b><span class="op-badge" hidden></span></button>
       <div class="op-toast" role="status" hidden></div>
       <aside class="op-sheet" id="opSheet" hidden aria-label="온라인">
-        <div class="op-head"><b>온라인</b><span class="op-live off"><i class="op-dot"></i><span class="op-count">연결 중</span></span><button type="button" class="op-x" aria-label="닫기">${XICON}</button></div>
+        <div class="op-head"><div class="op-face"></div><b>온라인</b><span class="op-live off"><i class="op-dot"></i><span class="op-count">연결 중</span></span><button type="button" class="op-x" aria-label="닫기">${XICON}</button></div>
         <div class="op-tabs" role="tablist"></div>
-        <div class="op-scope" hidden></div>
-        <div class="op-turn" role="status" hidden><i></i><span>내 차례예요</span></div>
         <div class="op-body">
           <div class="op-pane" data-pane="chat"><div class="op-chat" data-host="lobby"></div></div>
-          <div class="op-pane" data-pane="room"><div class="op-opp"></div><div class="op-inv" hidden><button type="button" data-a="copy">링크 복사</button><button type="button" data-a="chat">채팅에 공유</button></div><div class="op-chat" data-host="room"></div></div>
+          <div class="op-pane" data-pane="room"><div class="op-inv" hidden><button type="button" data-a="copy">링크 복사</button><button type="button" data-a="chat">채팅에 공유</button></div><div class="op-chat" data-host="room"></div></div>
           <div class="op-pane" data-pane="rooms"></div>
           <div class="op-pane" data-pane="people"><div class="op-nick-msg"></div><div class="op-list"></div></div>
         </div>
@@ -159,9 +173,22 @@
     el.tabs = el.sheet.querySelector('.op-tabs'); el.count = el.sheet.querySelector('.op-count'); el.live = el.sheet.querySelector('.op-live');
     el.badge = el.pill.querySelector('.op-badge'); el.label = el.pill.querySelector('.op-label'); el.dot = el.pill.querySelector('.op-dot');
     el.panes = Object.fromEntries([...el.sheet.querySelectorAll('.op-pane')].map(p => [p.dataset.pane, p]));
-    el.scope = el.sheet.querySelector('.op-scope'); el.turn = el.sheet.querySelector('.op-turn'); el.opp = el.sheet.querySelector('.op-opp'); el.inv = el.sheet.querySelector('.op-inv');
+    el.face = el.sheet.querySelector('.op-face'); el.inv = el.sheet.querySelector('.op-inv');
     el.inv.onclick = e => { const b = e.target.closest('button[data-a]'); if (!b || !S.room) return; if (b.dataset.a === 'copy') S.room.copy && S.room.copy(); else S.room.shareChat && S.room.shareChat(); }; el.list = el.sheet.querySelector('.op-list'); el.nick = el.sheet.querySelector('.op-nick input'); el.nickMsg = el.sheet.querySelector('.op-nick-msg');
-    el.pill.onclick = () => open(true);
+    const acts = window.UI && document.querySelector('.hdr-acts');
+    if (acts) {
+      el.pill.classList.add('hbtn', 'op-btn'); el.pill.title = T('채팅');
+      el.pill.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.500 5h13A2.500 2.500 0 0 1 21 7.500v7a2.500 2.500 0 0 1-2.500 2.500H12l-4.500 3.500V17h-2A2.500 2.500 0 0 1 3 14.500v-7A2.500 2.500 0 0 1 5.500 5Z"/><path d="M8 9.500h8M8 12.700h5"/></svg>');
+      acts.prepend(el.pill);
+    }
+    el.pill.onclick = () => open(!S.open || !acts);
+    // on a phone the sheet stands on the keyboard, and a tap on the board puts it away
+    const vv = window.visualViewport, small = matchMedia('(max-width:640px)'), stand = () => {
+      const up = S.open && small.matches ? Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) : 0;
+      el.sheet.style.bottom = up > 60 ? up + 'px' : ''; el.sheet.style.maxHeight = up > 60 ? Math.round(vv.height - 8) + 'px' : '';
+    };
+    if (vv) for (const t of ['resize', 'scroll']) vv.addEventListener(t, stand);
+    document.addEventListener('pointerdown', e => { if (S.open && small.matches && acts && e.target instanceof Element && !e.target.closest('.op-sheet, .op-pill')) open(false); });
     el.sheet.querySelector('.op-x').onclick = () => open(false);
     el.toast.onclick = e => {
       if (e.target.closest('.op-toast-x')) { hideToast(); return; }   // the × only closes it
@@ -193,17 +220,17 @@
   const tabList = () => S.room
     ? [['room', T('상대 채팅')], ['chat', T('전체 채팅')], ['people', T('접속자')]]
     : [['chat', T('전체 채팅')], ['rooms', T('공개 방')], ['people', T('접속자')]];
-  const LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
-  const GLOBE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></svg>';
-  // which chat is on screen: only inside a game room are there two, so only then does the bar say who can read it
+  // which chat is on screen: inside a game room there are two, and the lobby's is drawn in amber then
   function drawScope() {
-    const dual = !!S.room;
-    el.sheet.dataset.dual = dual ? '1' : '0'; el.sheet.dataset.scope = S.tab;
-    if (!dual || (S.tab !== 'room' && S.tab !== 'chat')) { el.scope.hidden = true; return; }
-    el.scope.hidden = false; el.scope.dataset.k = S.tab;
-    el.scope.innerHTML = (S.tab === 'room' ? LOCK : GLOBE) + '<span>' + esc(S.tab === 'room' ? T('상대와 나만 보는 대화') : T('접속한 모두에게 보이는 채팅')) + '</span>';
+    el.sheet.dataset.dual = S.room ? '1' : '0'; el.sheet.dataset.scope = S.tab;
   }
-  function drawTurn() { el.turn.hidden = !(S.turnMine && S.room); }
+  // the head in a room: the other side, and whose turn it is or how the link stands
+  function drawFace() {
+    if (!S.room) { el.face.textContent = ''; el.face.dataset.k = ''; return; }
+    const rs = roomState(S.room), turn = S.turnMine && S.room.connected, opp = ((S.snap || {}).people || []).find(p => p.r && p.r === S.room.code), said = S.roomUi && S.roomUi.model.list().filter(m => !m.mine && m.s !== 'sys').pop(), name = opp ? opp.n : said && said.n !== '익명' ? said.n : '';
+    const html = `<i class="op-av" style="background:${name ? hue(name) : 'var(--dim)'}">${name ? esc(first(nickOf(name))) : '?'}</i><span><b>${name ? esc(nickOf(name)) : esc(T('상대'))}</b><small class="${turn ? 'turn' : rs.cls}">${esc(turn ? T('내 차례예요') : rs.text)}</small></span>`;
+    if (el.face.dataset.k !== html) { el.face.dataset.k = html; el.face.innerHTML = html; }
+  }
   function drawTabs() {
     const list = tabList();
     if (!list.some(t => t[0] === S.tab)) S.tab = list[0][0];
@@ -214,7 +241,7 @@
       return `<button type="button" role="tab" data-t="${k}" aria-selected="${k === S.tab}">${t}${n ? `<em>${n}</em>` : ''}${dot ? '<i></i>' : ''}</button>`;
     }).join('');
     for (const [k, p] of Object.entries(el.panes)) p.classList.toggle('on', k === S.tab);
-    drawScope(); drawTurn();
+    drawScope(); drawFace();
   }
   function setTab(t) {
     S.tab = t; if (t === 'chat') S.unread.chat = 0; if (t === 'room') S.unread.room = 0;
@@ -222,7 +249,8 @@
     if (t === 'chat') S.lobbyUi && S.lobbyUi.setOpen(true);
     if (t === 'room') S.roomUi && S.roomUi.setOpen(true);
     if (t === 'people') paint();
-    if (S.open && (t === 'chat' || t === 'room')) setTimeout(() => el.panes[t].querySelector('.qchat-form input')?.focus({ preventScroll: true }), 30);
+    if (S.open && (t === 'chat' || t === 'room') && !matchMedia('(pointer: coarse)').matches) setTimeout(      // on a phone the keyboard waits for a tap
+      () => el.panes[t].querySelector('.qchat-form input')?.focus({ preventScroll: true }), 30);
   }
   function open(v) {
     S.open = !!v; el.sheet.hidden = !S.open; el.pill.setAttribute('aria-expanded', String(S.open));
@@ -239,6 +267,7 @@
   // edge, and easy to miss; a phone keeps top-left first
   const SPOTS = ['tl', 'bl', 'br', 'tr'], SPOTS_WIDE = ['br', 'tr', 'bl', 'tl'];
   function placeToast() {
+    if (el.pill.classList.contains('op-btn')) { el.toast.dataset.pos = 'btn'; el.toast.style.top = Math.round(el.pill.getBoundingClientRect().bottom + 8) + 'px'; return; }
     // measured without the entrance animation (its first frame is shifted and scaled), with a 4 px margin
     el.toast.style.animation = 'none';
     for (const p of (innerWidth >= 900 ? SPOTS_WIDE : SPOTS)) {
@@ -270,7 +299,7 @@
     if (!S.open) toast((kind === 'room' ? T('상대 채팅') + ' · ' : S.room ? T('전체 채팅') + ' · ' : '') + (m.n === '익명' ? T('익명') : nickOf(m.n)), m.x, kind);
   }
 
-  // one source for the room's connection state: the header, the pill and the opponent card all read it
+  // one source for the room's connection state: the head and the pill read it
   // (room.state comes from online.js: connecting | waiting | connected | reconnecting | full | failed)
   function roomState(room) {
     if (room.connected) return { cls: 'on', text: T('상대 연결됨') };
@@ -294,12 +323,6 @@
       el.label.textContent = snap.connected && snap.count ? T('온라인') + ' ' + snap.count : T('온라인');
     }
     drawTabs();
-    // opponent card: the same state text as the header
-    if (room) {
-      const opp = (snap.people || []).find(p => p.r && p.r === room.code);
-      const name = opp ? opp.n : '';
-      el.opp.innerHTML = `<i class="op-av" style="background:${name ? hue(name) : 'var(--dim)'}">${name ? esc(first(nickOf(name))) : '?'}</i><div><b>${name ? esc(nickOf(name)) : esc(T('상대'))}</b><small>${esc(rs.text)}</small></div><span class="op-code">${esc(room.code || '')}</span>`;
-    }
     if (el.inv) el.inv.hidden = !(room && room.invite && room.copy);
     // rooms
     const rooms = snap.rooms || [];
@@ -344,8 +367,8 @@
       return S.roomUi;
     },
     incoming(m) { build(); incoming('room', m); },
-    // online.js: whether it is this side's turn (one pill in the sheet; nothing is added to the chat)
-    setTurn(v) { build(); S.turnMine = !!v; drawTurn(); },
+    // online.js: whether it is this side's turn (said in the head of the sheet; nothing is added to the chat)
+    setTurn(v) { build(); S.turnMine = !!v; drawFace(); },
     open(tab) { build(); if (tab) S.tab = tab; open(true); },
   };
 })();
