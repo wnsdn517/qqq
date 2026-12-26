@@ -245,16 +245,14 @@ Stage.mount({
     };
   },
   // how it is played: a marble, a plate; the other side does the same; a turn by the finger brings five into a row; then five by the marble alone
-  async film(f, open) {
-    const put = (mine, foe) => { const s = start(0); for (const k of mine) s.b[k] = 1; for (const k of foe) s.b[k] = 2; return s; }, lay = async (k, ms) => { await f.to(...A.at(k), ms); await f.tap(); };
-    f.set(put([6, 8, 10, 29], [2, 15, 22, 27])); await open();
-    f.say('구슬을 하나 놓고'); await lay(7, 900); f.ui({ pend: 7 }); await f.wait(950);
-    const i = arrows.spots.findIndex(a => a.q === 3 && a.dir > 0), a = arrows.spots[i]; f.say('판 하나를 돌려요'); await f.to(a.x + 32, a.y, 800); f.ui({ arrow: i }); await f.wait(200); await f.tap(); f.play(code(7, 3, 1)); f.hide(); await f.wait(1900);
-    f.say('상대도 똑같이'); await f.wait(350); f.play(code(25, 2, -1)); await f.wait(2300);
-    f.say('끌어서 돌려도 돼요'); await lay(16, 800); f.ui({ pend: 16 }); await f.wait(500);
-    const [x, y] = A.hub(1), r = 88, at = v => [x + r*Math.cos(v), y + r*Math.sin(v)], from = -2.2; await f.to(...at(from), 600); f.press(true); await f.wait(160); await f.to(0, 0, 1500, e => { f.ui({ grip: { q: 1, ang: 1.5*e } }); return at(from + 1.5*e); }); await f.wait(250); f.press(false); f.play(code(16, 1, 1)); f.hide(); f.say('다섯 개를 이으면 이겨요'); await f.wait(4600);
-    f.set(put([0, 7, 14, 21], [9, 16, 26, 24])); f.say(''); await f.wait(900); f.say('놓자마자 이어도 이겨요'); await lay(28, 900); f.play(code(28, 0, 1)); f.hide(); await f.wait(4200);
-  },
+  film: { at: k => A.at(k), async run(f) {
+    const put = (mine, foe) => { const s = start(0); for (const k of mine) s.b[k] = 1; for (const k of foe) s.b[k] = 2; return s; };
+    await f.set(put([6, 8, 10, 29], [2, 15, 22, 27])); f.say('구슬을 하나 놓고'); await f.tap(7, 900); await f.wait(900);
+    const a = arrows.spots.find(a => a.q === 3 && a.dir > 0); f.say('판 하나를 돌려요'); await f.tap([a.x + 32, a.y], 800); f.hide(); await f.wait(1900);
+    f.say('상대도 똑같이'); await f.wait(350); f.foe(code(25, 2, -1)); await f.wait(2300);
+    f.say('끌어서 돌려도 돼요'); await f.tap(16, 800); await f.wait(500); const [x, y] = A.hub(1), way = e => [x + 88*Math.cos(1.5*e - 2.2), y + 88*Math.sin(1.5*e - 2.2)]; await f.drag(way(0), way(1), 1500, way); f.hide(); f.say('다섯 개를 이으면 이겨요'); await f.wait(4600);
+    f.say(''); await f.set(put([0, 7, 14, 21], [9, 16, 26, 24])); f.say('놓자마자 이어도 이겨요'); await f.tap(28, 900); f.hide(); await f.wait(4200);
+  } },
   sides: list => sidesOf(list),
 });
 </script>

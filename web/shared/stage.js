@@ -282,7 +282,7 @@
     function play(code) {
       if (!live || view || over() || (setup() && !loading)) return false;
       const g = game, s = tip(g), t = G.next(s, code); if (!t) return false;
-      g.line.codes.push(code); g.line.at.push(t); g.times.push(loading ? null : spent ?? Math.max(0, Date.now() - turnAt)); spent = null; turnAt = Date.now(); notice = ''; hand.clear();
+      g.line.codes.push(code); g.line.at.push(t); g.times.push(loading ? null : spent ?? Math.max(0, Date.now() - turnAt)); spent = null; turnAt = Date.now(); notice = ''; if (!film) hand.clear();
       if (loading) return true;
       heavy = weigh(s, t); StageScene.weight(heavy); knock = t.over !== null ? 30 : (g.mode !== 'local' && s.turn !== g.mySeat ? 18 : 8) + Math.round(18*heavy); if (StageScene.on && !still.matches) setTimeout(felt, t.over !== null ? 1500 : 900); else felt();
       if (t.over !== null) { finale(); save(); }
@@ -342,7 +342,7 @@
       if (g.mode === 'ai') G.gate?.(g.level); go();      // the opponent is called, but the board does not wait for it: ask() has an answer of its own until it is there
       return true;
     }
-    function begin(o) { waits = false; linked?.drop(); halt(); view = tour = null; stopReplay(); game = make(o); live = true; notice = toast = ''; spent = null; turnAt = Date.now() + (StageScene.on && !still.matches ? 1300 : 0); hand.clear(); rotate(true); }
+    function begin(o) { film?.end(); waits = false; linked?.drop(); halt(); view = tour = null; stopReplay(); game = make(o); live = true; notice = toast = ''; spent = null; turnAt = Date.now() + (StageScene.on && !still.matches ? 1300 : 0); hand.clear(); rotate(true); }
     function startNew() {
       note(''); if (mode === 'online') return; const go = () => { StageScene.hush(.5, 90); Setup.leave(() => { begin(); refresh(); think(); }); }, at = level;
       if (mode === 'ai' && G.gate?.(level)) gate().then(ok => { if (ok && setup() && !view && mode === 'ai' && level === at) go(); }); else go();
@@ -573,7 +573,7 @@
     function renderRecords() { if (!window.Fx?.records || Fx.records.el.hidden) return; gal($('recList'), Records.list(G.id), r => { Records.remove(G.id, r.id); renderRecords(); }); }
 
     // ---------- the board ----------
-    const hand = G.hand({ play(code) { if (!myTurn() || !play(code)) return false; if (mode === 'online') Online.sent(G.wire ? G.wire(code) : code); return true; }, get state() { return tip(game); }, sound(k) { if (k === 'pick') took = true; sound(k); }, bad() { sound('bad'); buzz([12, 40, 12]); StageScene.refuse(); } });
+    const hand = G.hand({ play(code) { if (film) return film.play(code); if (!myTurn() || !play(code)) return false; if (mode === 'online') Online.sent(G.wire ? G.wire(code) : code); return true; }, get state() { return film ? film.state : tip(game); }, sound(k) { if (k === 'pick') took = true; sound(k); }, bad() { if (film) return console.error('film: refused'); sound('bad'); buzz([12, 40, 12]); StageScene.refuse(); } });
     function rotate(jump) { const on = flipped() && !leans(); if (svg.classList.contains('rotated') === on) return; if (jump) svg.style.transition = 'none'; svg.classList.toggle('rotated', on); if (jump) { svg.getBoundingClientRect(); svg.style.transition = ''; } }
     // the letters and numbers lie along the near edge and the left one; at a slant they go where these edges show
     let coordKey = null;
@@ -626,32 +626,40 @@
       const half = myTurn() && !!hand.half?.(); $('undoBtn').disabled = !half && (mode === 'online' || !game.line.codes.length || !!view?.g.rec); if (myTurn()) { const q = G.tally(s, s.turn); setLine($(s.turn === homeOf(g) ? 'stateBot' : 'stateTop'), passedAt(game.line, game.line.codes.length) ? '한 번 더 두세요' : hand.hint?.(n) || q.tell || q.state || ''); }
     }
     // ---------- how it is played: a short showing on the board itself, over and over until it is pressed away ----------
-    // G.film(f) plays it with f.set(state), f.say(words), f.to(x, y, ms, each) and f.tap() for the pointer (in units of the board), f.ui({..}) for what a hand would show, f.play(code), f.wait(ms).
-    // Seat 0 is the near side. The game underneath goes on standing as it was
+    // G.film: {at(k) -> [x, y, z] the middle of a cell, async run(f)}. The pointer works the page's own hand, so all it shows is what the player will see. Seat 0 is the near side.
+    //   f.set(state)  f.after(start, codes) -> a state  f.say(words)  f.wait(ms)  f.foe(code) a move of the other side
+    //   f.from(k): the demo game (or film.codes from film.start) after k moves; f.me(words, rest): its next move by the pointer, words: one for each place it presses (taps(code, state) -> places); f.foe(): its next move by the other side
+    //   f.to(where, ms)  f.tap(where, ms)  f.drag(from, to, ms, way)  where: a cell or [x, y, z]; way(0 .. 1) -> [x, y]: along what the drag runs
+    // The game underneath goes on standing as it was
     function showFilm() {
       if (film) return; const STOP = {}, t0 = Date.now(), body = document.body, el = (tag, cls) => { const e = document.createElement(tag); e.className = cls; return e; };
       const box = el('div', 'film' + (matchMedia('(pointer: coarse)').matches ? ' finger' : '')), dot = el('div', 'film-dot'), words = el('p', 'film-say'), x = el('button', 'film-x'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', '게임 방법'); words.setAttribute('aria-live', 'polite');
       dot.innerHTML = '<i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.500v16.200l4.300-3.900 2.700 6.300 3.200-1.400-2.700-6.100 5.900-.4z"/></svg>'; x.type = 'button'; x.setAttribute('aria-label', '닫기'); x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'; box.append(words, dot, x);
-      let s = null, prev = null, n = null, ui = {}, made = 1000, at = [120, 330], dead = false; const back = document.activeElement;
-      const wait = ms => new Promise((ok, no) => setTimeout(() => dead ? no(STOP) : ok(), ms));
-      const place = () => { const [u, v] = leans() ? StageScene.spot(at[0], at[1], 0) : at, r = svg.getBoundingClientRect(), k = r.width/524; dot.style.transform = `translate(${(r.left + r.width/2 + u*k).toFixed(1)}px, ${(r.top + r.height/2 + v*k).toFixed(1)}px)`; };
+      let s = null, prev = null, n = null, made = 1000, at = [130, 300, 0], held = false, dead = false, i = 0; const codes = G.film.codes || G.demo, first = () => G.film.start ? G.film.start() : G.start(G.demoStart), back = document.activeElement;
+      const wait = ms => new Promise((ok, no) => setTimeout(() => dead ? no(STOP) : ok(), ms)), spot = k => Array.isArray(k) ? [k[0], k[1], k[2] || 0] : (([a, b, c = 0]) => [a, b, c])(G.film.at(k, s)), finger = () => ({ x: at[0], y: at[1], touch: false }), mine = () => s && s.over === null && s.turn === 0;
+      const place = () => { const [u, v] = leans() ? StageScene.spot(...at) : at, r = svg.getBoundingClientRect(), k = r.width/524; dot.style.transform = `translate(${(r.left + r.width/2 + u*k).toFixed(1)}px, ${(r.top + r.height/2 + v*k).toFixed(1)}px)`; };
       const draw = () => {
-        if (!s) return; const over = s.over, p = { ...G.scene(s, prev, n, { color: c => c, can: over === null, ...ui }), flip: false, win: over === null ? null : over === 2 ? -1 : over, turn: s.turn, near: 0, mine: true, settle: G.settle + (over !== null && G.longer?.(s) || 0), fast: false, made };
+        if (!s) return; const over = s.over, p = { ...G.scene(s, prev, n, { ...(mine() ? hand.ui() : {}), color: c => c, can: mine() }), flip: false, win: over === null ? null : over === 2 ? -1 : over, turn: s.turn, near: 0, mine: mine(), settle: G.settle + (over !== null && G.longer?.(s) || 0), fast: false, made };
         StageScene.sync(p); letters(); says.textContent = ''; if (StageScene.on) { if (layer.firstChild) layer.textContent = ''; } else flat(p); place();
       };
+      const play = code => { const t = G.next(s, code); if (!t) { console.error('film: no such move', code); return false; } prev = s; s = t; n = code; made++; hand.clear(); draw(); return true; };
+      const glide = (to, ms, way) => new Promise((ok, no) => { const a = at, from = performance.now(), go = t => { if (dead) return no(STOP); const u = Math.min(1, Math.max(0, (t - from)/ms)), e = u < .5 ? 4*u*u*u : 1 - Math.pow(2 - 2*u, 3)/2, q = way?.(e); at = q ? [q[0], q[1], q[2] || 0] : a.map((v, i) => v + (to[i] - v)*e); place(); if (mine() && hand.move(finger(), held) !== false) draw(); if (u < 1) requestAnimationFrame(go); else ok(); }; dot.classList.add('on'); requestAnimationFrame(go); });
+      const press = on => { held = on; dot.classList.toggle('down', on); if (mine()) { hand[on ? 'down' : 'up'](finger()); draw(); } };
       const f = {
-        wait, get touch() { return box.classList.contains('finger'); }, set(q) { s = q; prev = n = null; ui = {}; made += 10; draw(); }, ui(o) { ui = { ...ui, ...o }; draw(); }, get state() { return s; },
-        play(code) { const t = G.next(s, code); if (!t) throw Error('film: no such move ' + code); prev = s; s = t; n = code; ui = {}; made++; draw(); },
+        wait, get state() { return s; }, set(q) { s = q; prev = n = null; made += 10; hand.clear(); draw(); }, after: (from, codes) => codes.reduce((q, m) => G.next(q, m), from),
+        done: () => f.after(first(), codes), async from(k) { i = k; await f.set(f.after(first(), codes.slice(0, k))); }, foe: async (code = codes[i++], rest = 1500) => { f.hide(); play(code); await wait(rest); },
+        async me(words = [], rest = 1700) { const code = codes[i++], was = s, l = G.film.taps(code, s), t = [words].flat(); for (let j = 0; j < l.length; j++) { if (t[j]) { f.say(t[j]); if (j) await wait(500); } if (l[j].drag) await f.drag(...l[j].drag); else await f.tap(l[j], j ? 700 : 850); if (j < l.length - 1) await wait(420); } if (s === was) console.error('film: not played', code); await wait(260); f.hide(); await wait(rest); },
         say(t) { t = t && T(t); if (words.textContent === t) return; words.textContent = t; if (t && !still.matches) words.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.3,1)' }); },
-        to: (a, b, ms = 700, each) => new Promise((ok, no) => { const [x0, y0] = at, from = performance.now(), go = t => { if (dead) return no(STOP); const u = Math.min(1, Math.max(0, (t - from)/ms)), e = u < .5 ? 4*u*u*u : 1 - Math.pow(2 - 2*u, 3)/2, q = each?.(e); at = q || [x0 + (a - x0)*e, y0 + (b - y0)*e]; place(); if (u < 1) requestAnimationFrame(go); else ok(); }; dot.classList.add('on'); requestAnimationFrame(go); }),
-        press(on) { dot.classList.toggle('down', on); }, async tap() { f.press(true); await wait(150); f.press(false); }, hide() { dot.classList.remove('on'); },
+        to: (k, ms = 750) => glide(spot(k), ms), async tap(k, ms) { await f.to(k, ms); press(true); await wait(150); press(false); }, hide() { dot.classList.remove('on'); },
+        async drag(a, b, ms = 900, way) { await f.to(a, 700); press(true); await wait(220); await glide(spot(b), ms, way); await wait(200); press(false); },
       };
-      const end = () => { if (dead) return; dead = true; film = null; removeEventListener('keydown', key, true); removeEventListener('resize', fit); box.remove(); body.classList.remove('filming'); layer.textContent = ''; if (mode !== 'online') turnAt += Math.max(0, Date.now() - Math.max(t0, turnAt)); rotate(true); refresh(); StageScene.refit(); back?.focus?.({ preventScroll: true }); };
+      const end = () => { if (dead) return; dead = true; film = null; hand.clear(); removeEventListener('keydown', key, true); removeEventListener('resize', fit); box.remove(); body.classList.remove('filming'); layer.textContent = ''; if (mode !== 'online') turnAt += Math.max(0, Date.now() - Math.max(t0, turnAt)); rotate(true); refresh(); StageScene.refit(); back?.focus?.({ preventScroll: true }); };
       const key = e => { if (e.key === 'Tab') { e.preventDefault(); return; } e.stopPropagation(); if (['Escape', 'Enter', ' '].includes(e.key)) { e.preventDefault(); if (!e.repeat) end(); } }, fit = () => { StageScene.refit(); draw(); };
-      if (replayT) stopReplay(); hand.leave(); film = { draw, end }; addEventListener('keydown', key, true); addEventListener('resize', fit); box.onclick = end; body.append(box); body.classList.add('filming'); rotate(true); x.focus({ preventScroll: true });
+      if (replayT) stopReplay(); hand.leave(); hand.clear(); film = { draw, end, play, get state() { return s; } }; addEventListener('keydown', key, true); addEventListener('resize', fit); box.onclick = end; body.append(box); body.classList.add('filming'); rotate(true); x.focus({ preventScroll: true });
       (async () => {
-        try { const far = StageScene.on && StageScene.at !== 'play'; for (let first = true; ; first = false) { await G.film(f, () => { if (first && far) StageScene.view('play'); StageScene.refit(); return wait(first && far && !still.matches ? 1350 : 600); }); f.say(''); f.hide(); } }
-        catch (e) { if (e !== STOP) { console.error(e); end(); } }
+        // the first position is shown once the camera has come down to the board
+        let fall = StageScene.on && StageScene.at !== 'play' ? still.matches ? 100 : 1350 : 600; const set = f.set; f.set = async q => { set(q); if (fall > 700) StageScene.view('play'); StageScene.refit(); f.hide(); const ms = fall; fall = 700; await wait(ms); };
+        try { for (;;) { await G.film.run(f); f.say(''); f.hide(); } } catch (e) { if (e !== STOP) { console.error(e); end(); } }
       })();
     }
     // a finished game tilts back once its last move has come to rest; a tap lays it flat to study
@@ -722,7 +730,7 @@
         const t = performance.now(); if (StageScene.at === 'lobby' || (k === 'roll' && t - heard < 60)) return; if (k === 'roll') heard = t; if (!/^(roll|orb|load|shot|tray)$/.test(k) && !film) felt();
         QSound.at(StageScene.from, () => sound(k === 'turn' ? k + Math.max(0, Math.min(6, Math.round(i || 1) - 1)) : k));
       };
-      StageScene.ontake = takeOff;      // the scene says when it is struck
+      StageScene.ontake = (x, y) => !film && takeOff(x, y);      // the scene says when it is struck
       let rubbed = 0; StageScene.onbrush = () => { const t = performance.now(); if (t - rubbed < 110) return; rubbed = t; sound('roll'); };      // pieces scattered by a hard rub; no buzz: it feels as if the board shook
       StageScene.ontap = x => { touch = true; buzz(6); QSound.at(x, () => sound('step')); };      // the table before a game answers a tap
     }
@@ -756,7 +764,7 @@
     });
     let held = false; if (fromHash() || linked || /[?&]room=/.test(location.search)) waits = true; else held = resume(); if (linked?.online && $('tabOnline')?.getAttribute('aria-selected') === 'false') $('tabOnline').click(); if (setup() && !held && mode === 'ai' && G.gate?.(level)) gate(); let was = false; setInterval(() => { if (mode === 'online') askRoom(); if (mode !== 'online' || view) return; if (onlineOn() !== was) { was = onlineOn(); refresh(); } else status(); }, 700);
     Stage.say = say; Stage.redo = () => { if (!live) { game = make(); refresh(); } };
-    Stage.draw = refresh; Stage.now = { get game() { return game; }, get home() { return homeOf(cur().g); }, get view() { return view; }, get done() { return done; }, any: chance => G.any(tip(game), chance), play, showAt, swingAt };      // for the checks
+    Stage.draw = refresh; Stage.now = { get game() { return game; }, get home() { return film ? 0 : homeOf(cur().g); }, get view() { return view; }, get done() { return done; }, any: chance => G.any(tip(game), chance), play, showAt, swingAt };      // for the checks
   }
   window.Stage = { spoils, gallery, page, field, worker, mount, voices };
 })();

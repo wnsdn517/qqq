@@ -592,18 +592,6 @@ function ENGINE() {
 <script>
 Stage.page({ title: '장기', label: '장기 판', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qbzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qbzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qbzS)"/><g class="a1"><path d="M39.65 13.52L50.48 24.35L50.48 39.65L39.65 50.48L24.35 50.48L13.52 39.65L13.52 24.35L24.35 13.52z" fill="url(#qbzw)" stroke="url(#qbzw)" stroke-width="3" stroke-linejoin="round"/><path d="M23.5 23.5H40.5M24.5 32H39.5M22 41H42M32 23.5V41" fill="none" stroke="#25975b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g></svg>' });
 document.getElementById('colorRow').insertAdjacentHTML('afterend', '<button type="button" class="prep-more" id="extraRow">차림과 빅장</button>');
-document.querySelector('.rail').insertAdjacentHTML('beforeend', `<details class="panel help" id="help"><summary>도움말</summary>
-      <template id="helpExtra">
-        <p>초와 한이 번갈아 한 수씩 둬요. 장군은 상대 궁을 바로 공격하는 상태예요. 장군을 받으면 막거나, 공격하는 말을 잡거나, 궁을 옮겨 피해야 해요. 내 궁이 장군 상태로 남는 수는 둘 수 없어요.</p>
-        <p>외통: 장군을 받을 수 있는 수가 하나도 없으면 진 거예요.</p>
-        <p>빅장: 두 궁이 사이에 말 없이 한 줄에 마주 보면 빅장이에요. 설정에서 무승부로 하면 그 순간 무승부로 끝나고, 금지로 하면 빅장이 되는 수는 둘 수 없어요.</p>
-        <p>차림: 각자 왼쪽부터 마·상을 어떻게 놓을지 골라요. 마상마상, 상마상마, 마상상마, 상마마상 중 하나예요. 궁은 항상 궁성 가운데 칸(두 번째 줄 가운데)에서 시작하고, 사는 뒷줄 궁성 모서리에 놓여요.</p>
-        <p>패스와 끝: 둘 수 있는 수가 없고 장군도 아니면 차례를 넘겨요(패스). 둘 다 연달아 패스하면 판을 끝내요. 200수가 되면 점수로 이겨요.</p>
-        <p>점수: 판에 남은 말로 계산해요. 차 13, 포 7, 마 5, 상·사 3, 졸·병 2점이고, 궁은 점수가 없어요. 처음 말을 다 가진 편은 72점이고, 한은 덤 1.5점을 더해 73.5점이에요. 점수가 높은 쪽이 이기고, 같으면 무승부예요.</p>
-        <p>말을 누르면 갈 수 있는 자리가 점으로 보이고, 점을 누르면 옮겨요.</p>
-        <p><small>말 글씨: <a href="https://commons.wikimedia.org/wiki/File:Janggi.svg" target="_blank" rel="noopener">Yeo123, Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a> · 장군, 멍군, 외통 글씨: East Sea Dokdo, Dokdo (YoonDesign) · <a href="https://openfontlicense.org" target="_blank" rel="noopener">SIL OFL 1.1</a></small></p>
-      </template>
-    </details>`);
 </script>
 <script src="../stage-scene.js"></script>
 <script src="../cry-glyphs.js"></script>
@@ -611,7 +599,6 @@ document.querySelector('.rail').insertAdjacentHTML('beforeend', `<details class=
 <script src="../janggi-scene.js"></script>
 <script src="../quoridor-sound.js"></script>
 <script src="../online.js"></script>
-<script src="../help.js"></script>
 <script>
 // ---------- 장기: what the game tells stage.js (rules and AI live in ENGINE above) ----------
 const E = ENGINE(), { at, PX, PY, W } = JanggiScene, ai = Stage.worker(ENGINE), eye = Stage.worker(ENGINE);
@@ -737,6 +724,11 @@ Stage.mount({
   },
   art: JanggiScene, demo: [7898,201,6367,1734,7979,1930,5269,1182,4450,2830,7528,3649,6079,2220,5641,5458,7455,5281,6181,18,8081,1642,6457,3184,5540,782,6088,2302,5087,2640,4533,3093,4915,565,7317,2282,4278,2931,5276,2729,2439,1101,5069,2029,4369,282,2643,4660,2994,1903,5344,1174,2183,5660,6906,6359,2129,1093,6007,652,821,7208,992,1173,5333,791,5831,4705,183], demoStart: { lay: [0,3], bik: 'draw' }, demoFrom: 10,
 
+  // how it is played: shown on the board (stage.js, showFilm)
+  film: { at: k => at(k), taps: m => [from(m), to(m)], async run(f) {
+    await f.from(0); await f.me('말마다 가는 길이 달라요', 900); await f.foe();
+    await f.from(30); await f.me('상대 말이 있는 곳으로 가면 잡아요'); await f.foe();
+    await f.from(68); await f.me('궁이 피할 수 없으면 이겨요', 4000); } },
   // tap a piece and then a point, or drag the piece there
   hand(api) {
     let sel = -1, held = null, hot = -1, drag = null; const goes = () => sel < 0 ? [] : legal(api.state).filter(m => from(m) === sel).map(to);
@@ -792,105 +784,6 @@ Stage.mount({
   };
 }
 
-// how to play: animated walkthrough on a 9 x 10 mini board (same structure as quoridor.html), shown by the shared GameHelp module
-const howto = (() => {
-  const R = 10, C = 9, S = 26, O = 18;                  // rows, files, point spacing, margin
-  const X = c => O + c * S, Y = r => O + r * S;         // point (row r, file c) in the viewBox
-  const ns = 'http://www.w3.org/2000/svg';
-  let hsvg = null;                                      // the stage svg of the frame being drawn
-  const el = (tag, a, parent = hsvg) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
-  // a piece is [id, row, col, glyph, side]: side 1 = 초 (bottom, row 9), -1 = 한 (top, row 0).
-  // Each frame lists the pieces that stand there; the same id glides between frames.
-  // Frame keys: c caption, p pieces, d move dots, cap capture rings, bl blocked marks, chk check ring, tap tapped point.
-  const steps = [
-    { t: '목표: 장군과 외통', x: '상대 궁을 직접 잡지 않아요. 장군을 받을 수 없게 만들면 이겨요(외통). 내 궁이 장군 상태로 남는 수는 둘 수 없어요.',
-      f: [
-        { c: '초가 차를 옮겨 한 궁을 장군해요', p: [['cK', 8, 4, '楚', 1], ['hK', 1, 4, '漢', -1], ['cC', 5, 4, '車', 1]] },
-        { c: '장군! 한 궁이 공격받고 있어요', p: [['cK', 8, 4, '楚', 1], ['hK', 1, 4, '漢', -1], ['cC', 5, 4, '車', 1]], chk: [1, 4] },
-        { c: '한은 궁을 옆 칸으로 옮겨 피해요', p: [['cK', 8, 4, '楚', 1], ['hK', 1, 3, '漢', -1], ['cC', 5, 4, '車', 1]] },
-      ] },
-    { t: '차: 끝까지 곧게', x: '막히기 전까지 가로·세로로 끝까지 가요. 처음 만난 적은 잡고, 내 말은 잡지 못해요.',
-      f: [
-        { c: '차는 빈 칸을 따라 가로·세로로 움직여요', p: [['cC', 7, 2, '車', 1], ['hP', 3, 2, '兵', -1], ['hQ', 7, 5, '兵', -1]], d: [[6, 2], [5, 2], [4, 2], [8, 2], [9, 2], [7, 0], [7, 1], [7, 3], [7, 4]] },
-        { c: '처음 만난 적 병은 잡을 수 있어요', p: [['cC', 7, 2, '車', 1], ['hP', 3, 2, '兵', -1], ['hQ', 7, 5, '兵', -1]], d: [[6, 2], [5, 2], [4, 2], [8, 2], [9, 2], [7, 0], [7, 1], [7, 3], [7, 4]], cap: [[3, 2], [7, 5]] },
-        { c: '차가 병을 잡고 그 자리에 섰어요', p: [['cC', 3, 2, '車', 1], ['hQ', 7, 5, '兵', -1]] },
-      ] },
-    { t: '마: 다리가 막히면 못 가요', x: '가로나 세로로 한 칸 간 뒤 대각선으로 한 칸 가요. 처음 간 칸이 막히면 그쪽 두 자리는 못 가요.',
-      f: [
-        { c: '마는 가로나 세로로 한 칸, 그다음 대각선으로 한 칸', p: [['cH', 5, 4, '馬', 1]], d: [[3, 3], [3, 5], [7, 3], [7, 5], [4, 2], [6, 2], [4, 6], [6, 6]] },
-        { c: '처음 가는 칸(다리)이 막혔어요', p: [['cH', 5, 4, '馬', 1], ['hB', 4, 4, '兵', -1]], d: [[7, 3], [7, 5], [4, 2], [6, 2], [4, 6], [6, 6]], bl: [[3, 3], [3, 5]] },
-        { c: '막히지 않은 칸을 탭해요', p: [['cH', 5, 4, '馬', 1], ['hB', 4, 4, '兵', -1]], d: [[7, 3], [7, 5], [4, 2], [6, 2], [4, 6], [6, 6]], bl: [[3, 3], [3, 5]], tap: [6, 6] },
-        { c: '이동 완료', p: [['cH', 6, 6, '馬', 1], ['hB', 4, 4, '兵', -1]] },
-      ] },
-    { t: '상: 대각선 두 칸, 다리가 둘', x: '가로나 세로로 한 칸 간 뒤 대각선으로 두 칸 가요. 가는 길의 칸 중 하나라도 막히면 그 자리로 못 가요.',
-      f: [
-        { c: '상은 가로나 세로로 한 칸, 그다음 대각선으로 두 칸', p: [['cE', 5, 4, '象', 1]], d: [[2, 2], [2, 6], [8, 2], [8, 6], [3, 1], [3, 7], [7, 1], [7, 7]] },
-        { c: '길 위 칸 중 하나가 막혔어요', p: [['cE', 5, 4, '象', 1], ['hB', 4, 4, '兵', -1]], d: [[8, 2], [8, 6], [3, 1], [3, 7], [7, 1], [7, 7]], bl: [[2, 2], [2, 6]] },
-        { c: '막히지 않은 자리를 탭해요', p: [['cE', 5, 4, '象', 1], ['hB', 4, 4, '兵', -1]], d: [[8, 2], [8, 6], [3, 1], [3, 7], [7, 1], [7, 7]], tap: [8, 6] },
-        { c: '이동 완료', p: [['cE', 8, 6, '象', 1], ['hB', 4, 4, '兵', -1]] },
-      ] },
-    { t: '포: 발판이 있어야 움직여요', x: '포는 말 하나를 발판 삼아 뛰어넘은 뒤, 빈 칸에 가거나 바로 다음 적을 잡아요. 발판이 없으면 못 움직여요. 포는 발판이 될 수도, 포를 잡을 수도 없어요.',
-      f: [
-        { c: '발판이 없으면 포는 움직일 수 없어요', p: [['cP', 4, 1, '包', 1]] },
-        { c: '포는 발판 너머의 적을 잡아요', p: [['cP', 4, 1, '包', 1], ['hS', 4, 3, '兵', -1], ['hR', 4, 6, '車', -1]], d: [[4, 4], [4, 5]], cap: [[4, 6]] },
-        { c: '발판 너머의 차를 탭해요', p: [['cP', 4, 1, '包', 1], ['hS', 4, 3, '兵', -1], ['hR', 4, 6, '車', -1]], cap: [[4, 6]], tap: [4, 6] },
-        { c: '차를 잡고 그 자리에 섰어요', p: [['cP', 4, 6, '包', 1], ['hS', 4, 3, '兵', -1]] },
-      ] },
-    { t: '궁·사: 궁성 안에서만', x: '궁과 사는 궁성 안에서 한 칸씩 움직여요. 궁성의 선을 따라가며, 대각선은 궁성 가운데 점을 지나는 선에서만 이어져요.',
-      f: [
-        { c: '궁은 궁성 안에서 선을 따라 한 칸씩', p: [['cK', 8, 4, '楚', 1]], d: [[7, 4], [9, 4], [8, 3], [8, 5], [7, 3], [7, 5], [9, 3], [9, 5]] },
-        { c: '가운데 점에서는 대각선으로도 한 칸', p: [['cK', 8, 4, '楚', 1]], d: [[7, 4], [9, 4], [8, 3], [8, 5], [7, 3], [7, 5], [9, 3], [9, 5]], tap: [7, 3] },
-        { c: '궁이 대각선 칸으로 옮겨 갔어요', p: [['cK', 7, 3, '楚', 1]] },
-        { c: '사도 같은 방식으로 궁성 안에서만', p: [['cK', 7, 3, '楚', 1], ['cG', 9, 3, '士', 1]], d: [[8, 3], [9, 4], [8, 4]] },
-      ] },
-    { t: '졸·병: 앞과 옆으로만', x: '졸·병은 앞이나 옆으로 한 칸 가요. 뒤로는 못 가요. 궁성 안에서는 대각선 앞으로도 한 칸 가요.',
-      f: [
-        { c: '졸은 앞이나 옆으로 한 칸', p: [['cJ', 8, 4, '卒', 1]], d: [[7, 4], [8, 3], [8, 5]] },
-        { c: '궁성 안에서는 대각선 앞으로도 한 칸', p: [['cJ', 8, 4, '卒', 1]], d: [[7, 4], [8, 3], [8, 5], [7, 3], [7, 5]], tap: [7, 3] },
-        { c: '뒤로는 갈 수 없어요', p: [['cJ', 7, 3, '卒', 1]], d: [[6, 3], [7, 2], [7, 4]], bl: [[8, 3]] },
-      ] },
-  ];
-  // one frame into the shared stage (GameHelp clears the svg first)
-  function draw(svg, fr, prev) {
-    hsvg = svg;
-    for (let r = 0; r < R; r++) el('line', { class: 'hw-ln', x1: X(0), y1: Y(r), x2: X(C - 1), y2: Y(r) });
-    for (let c = 0; c < C; c++) el('line', { class: 'hw-ln', x1: X(c), y1: Y(0), x2: X(c), y2: Y(R - 1) });
-    for (const [r1, c1, r2, c2] of [[0, 3, 2, 5], [0, 5, 2, 3], [7, 3, 9, 5], [7, 5, 9, 3]]) el('line', { class: 'hw-ln', x1: X(c1), y1: Y(r1), x2: X(c2), y2: Y(r2) });
-    for (const [r, c] of fr.d || []) el('circle', { class: 'hw-dot', cx: X(c), cy: Y(r), r: 4.5 });
-    for (const [r, c] of fr.bl || []) { const x = X(c), y = Y(r), k = 5; el('path', { class: 'hw-x', d: `M${x - k} ${y - k}L${x + k} ${y + k}M${x + k} ${y - k}L${x - k} ${y + k}` }); }
-    for (const [r, c] of fr.cap || []) el('circle', { class: 'hw-ring', cx: X(c), cy: Y(r), r: 12 });
-    if (fr.chk) { const [r, c] = fr.chk; el('circle', { class: 'hw-ring', cx: X(c), cy: Y(r), r: 13 }); }
-    if (fr.tap) { const [r, c] = fr.tap; el('circle', { class: 'hw-tap', cx: X(c), cy: Y(r), r: 14 }); }
-    // pieces glide from the previous frame's spots to this frame's spots
-    const was = new Map((prev ? prev.p : []).map(p => [p[0], p])), glide = [];
-    for (const [id, r, c, g, s] of fr.p) {
-      const p0 = was.get(id) || [id, r, c];
-      const grp = el('g', { class: 'hp', 'data-id': id, style: `transition:none;transform:translate(${X(p0[2])}px,${Y(p0[1])}px)` });
-      const t = { 楚: 7, 漢: 7, 車: 6, 包: 5, 馬: 4, 象: 3, 士: 2, 卒: 1, 兵: 1 }[g];
-      drawPiece(grp, s > 0 ? 'cho' : 'han', t, 0, 0, W[t] * S / 60, false);
-      glide.push([grp, r, c]);
-    }
-    svg.getBoundingClientRect();
-    for (const [grp, r, c] of glide) { grp.style.transition = ''; grp.style.transform = `translate(${X(c)}px,${Y(r)}px)`; }
-  }
-  return GameHelp.mount({
-    details: document.getElementById('help'),
-    title: '장기 · 게임 방법',
-    main: '초와 한이 번갈아 한 수씩 둬요. 상대 궁을 장군해서 받을 수 없게 만들면 이겨요.',
-    controls: [
-      { k: '말 고르기', v: ': 내 말을 탭하면 갈 수 있는 자리가 점으로 표시돼요.' },
-      { k: '말 옮기기', v: ': 점을 탭하거나, 말을 끌어다 놓아요.' },
-      { k: '무르기 · 새 게임', v: ': 아래 버튼으로 한 수 되돌리거나 새 판을 시작해요.' },
-      { k: '차림과 빅장', v: ': 시작하기 전에 마·상 차림과 빅장 규칙을 고를 수 있어요.' },
-    ],
-    extra: document.getElementById('helpExtra'),
-    steps,
-    view: '0 0 244 270',
-    draw,
-  });
-})();
-// the 게임 방법 panel is opened on the first visit
-if (howto.firstVisit) howto.details.open = true;
 </script>
 <script src="../inapp.js"></script>
 </body>

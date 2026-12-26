@@ -29,13 +29,7 @@
 <body class="setup yinsh" style="--vt-icon: icon-yinsh; --vt-title: title-yinsh">
 <script src="../odds.js"></script>
 <script src="../stage.js"></script>
-<script>Stage.page({ title: '인쉬', label: '인쉬 판', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q2ynS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q2ynS)"/><circle cx="32" cy="32" r="18" fill="none" stroke="#f4f6fa" stroke-width="7"/><g class="a1"><circle cx="32" cy="32" r="8.500" fill="#2f6bff"/></g></svg>' });
-document.querySelector('.rail').insertAdjacentHTML('beforeend', `<details class="panel help" id="help"><summary>도움말</summary>
-  <template id="helpExtra">
-    <p>고리는 다른 고리를 넘을 수 없어요. 상대 돌로 다섯 개를 이어 주면 상대가 그 줄을 가져가요. 움직일 수 있는 고리가 없으면 차례가 넘어가요.</p>
-    <p>돌은 모두 51개예요. 다 쓸 때까지 끝나지 않으면 고리를 더 많이 뺀 쪽이 이기고, 같으면 비겨요.</p>
-    <p><small>YINSH: Kris Burm (1950~), GIPF project</small></p>
-  </template></details>`);</script>
+<script>Stage.page({ title: '인쉬', label: '인쉬 판', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q2ynS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q2ynS)"/><circle cx="32" cy="32" r="18" fill="none" stroke="#f4f6fa" stroke-width="7"/><g class="a1"><circle cx="32" cy="32" r="8.500" fill="#2f6bff"/></g></svg>' });</script>
 <script type="text/plain" id="yn-engine">
 /* BEGIN ENGINE */
 // The rules of 인쉬, plain: no DOM, used by the page and by tools/test-yinsh.mjs. The opponent is the engine of wasm/yinsh-ai.
@@ -69,7 +63,6 @@ const YINSH = (() => {
 })();
 /* END ENGINE */
 </script>
-<script src="../help.js"></script>
 <script src="../ai-kit.js"></script>
 <script src="../stage-scene.js"></script>
 <script src="../yinsh-scene.js"></script>
@@ -144,6 +137,11 @@ Stage.mount({
   },
   art: YinshScene, demo: [8,102,72,9,70,60,79,30,113,99,18824,26726,20115,21769,26822,25296,25553,21418,22856,22695,28145,29411,27995,24252,26959,29669,20018,28263,29274,27868,25757,24005,29796,27737,24680,111168,23896,109627,29641,23994,29287,21534,27090,27176,28371,27835,28004,27737,28253,25176,24412,25940,28606,173279,24509,105802,25799,28337,28122,24255,21276,18621,23003,24157,22579,22417,23241,22319,23093,24380,29734,170288], demoFrom: 10,
 
+  // how it is played: shown on the board (stage.js, showFilm)
+  film: { at: k => at(k), taps(m) { const { kind, a, b } = S.open(m); return kind === 1 ? [a, b] : [a]; }, async run(f) {
+    await f.from(10); await f.me('고리를 옮기면 그 자리에 돌이 남아요'); await f.foe();
+    await f.from(32); await f.me('넘은 돌은 모두 뒤집혀요', 2200); await f.foe();
+    await f.from(70); await f.me('다섯 개를 이으면', 2200); await f.me('고리를 하나 빼요', 1500); f.say('고리 세 개를 먼저 빼면 이겨요'); await f.wait(3400); } },
   // the rings are put down by a tap; then a ring and a point, each a tap, or a drag from one to the other. With a five on the board: the ring that goes (and, of two fives, a tap on the one meant)
   hand(api) {
     let sel = -1, hot = -1, held = null, drag = null, five = 0; const s = () => api.state, cell = (p, d) => cellAt(p.x, p.y, d || 30), goes = () => sel < 0 || s().phase !== 1 ? [] : S.goes(s().b, sel), mine = k => k >= 0 && s().b[k] === s().turn + 3, fives = () => S.fives(s().b, s().turn), aim = p => { const k = cell(p, 34); return goes().some(g => g.to === k) ? k : -1; };
@@ -170,27 +168,6 @@ Stage.mount({
   sides: list => onlineSides(list),
 });
 
-// ---------- how to play: a walkthrough on a small board (help.js) ----------
-(() => {
-  const Z = 40, W = 300, X = (q, r) => W/2 + q*Z*.8660254, Y = (q, r) => W/2 + (r + q/2)*Z, A = 0, B = 1, small = []; for (let q = -3; q <= 3; q++) for (let r = -3; r <= 3; r++) if (Math.abs(q + r) <= 3) small.push([q, r]);
-  // m: discs [id, q, r, colour], g: rings [id, q, r, colour], d: places to go, tap: a finger, row: discs lit
-  const g1 = ['a', 0, 2, A], far = ['b', 2, -2, B];
-  const five = c => [-2, -1, 0, 1, 2].map((r, i) => ['m' + i, 0, r, c[i]]);
-  const steps = [
-    { t: '목표', x: '내 색 돌 다섯 개를 한 줄로 이으면 내 고리를 하나 빼요. 고리 세 개를 먼저 빼면 이겨요. 빠른 게임은 한 개만 빼면 돼요.', f: [{ c: '내 돌 다섯 개가 이어졌어요', m: five([A, A, A, A, A]), g: [['a', 2, 0, A], ['b', -2, 1, B]], row: 1 }, { c: '다섯 개와 고리 하나를 빼요', m: [], g: [['b', -2, 1, B]] }] },
-    { t: '시작', x: '먼저 번갈아 고리를 다섯 개씩 놓아요. 아무 점에나 놓을 수 있어요.', f: [{ c: '하나씩 번갈아 놓아요', m: [], g: [['a', 0, 1, A]] }, { c: '두 쪽 모두 다섯 개를 놓으면 시작해요', m: [], g: [['a', 0, 1, A], ['b', 1, -1, B], ['c', -2, 1, A], ['e', -1, -1, B]] }] },
-    { t: '고리 옮기기', x: '내 고리 안에 돌을 하나 놓고, 그 고리를 줄을 따라 옮겨요. 돌은 그 자리에 남아요.', f: [{ c: '줄을 따라 어디로든 갈 수 있어요', m: [], g: [g1, far], d: [[0, 1], [0, 0], [0, -1], [0, -2], [0, -3], [1, 1], [1, 2], [-1, 2], [2, 0], [3, -1], [-1, 3]], tap: [0, -1] }, { c: '고리가 있던 자리에 돌이 남아요', m: [['n', 0, 2, A]], g: [['a', 0, -1, A], far] }] },
-    { t: '뒤집기', x: '고리는 이어진 돌들을 뛰어넘을 수 있어요. 넘은 뒤에는 바로 다음 빈 점에 서요. 넘은 돌은 모두 뒤집혀 색이 바뀌어요.', f: [{ c: '돌 세 개를 넘어요', m: [['m1', 0, 1, B], ['m2', 0, 0, B], ['m3', 0, -1, A]], g: [g1, far], d: [[0, -2]], tap: [0, -2] }, { c: '넘은 돌의 색이 모두 바뀌었어요', m: [['n', 0, 2, A], ['m1', 0, 1, A], ['m2', 0, 0, A], ['m3', 0, -1, B]], g: [['a', 0, -2, A], far] }] },
-    { t: '다섯 개 잇기', x: '고리로 넘으면서 상대 돌을 내 돌로 바꿔 다섯 개를 이어요. 이은 다섯 개는 판에서 빠지고, 내 고리도 하나 빠져요. 고리가 줄수록 이길 날이 가깝지만 옮길 고리는 적어져요.', f: [{ c: '고리로 돌 네 개를 넘어요', m: [['m1', 0, 1, B], ['m2', 0, 0, B], ['m3', 0, -1, B], ['m4', 0, -2, B]], g: [g1, ['c', 2, 0, A], ['b', -2, 0, B]], d: [[0, -3]], tap: [0, -3] }, { c: '남긴 돌까지 다섯 개가 됐어요', m: [['n', 0, 2, A], ['m1', 0, 1, A], ['m2', 0, 0, A], ['m3', 0, -1, A], ['m4', 0, -2, A]], g: [['a', 0, -3, A], ['c', 2, 0, A], ['b', -2, 0, B]], row: 1 }, { c: '다섯 개와 고른 고리 하나가 빠져요', m: [], g: [['a', 0, -3, A], ['b', -2, 0, B]] }] },
-  ];
-  function draw(svg, fr, prev, NS) {
-    const el = (tag, a, up = svg) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); up.append(e); return e; }; let d = ''; for (const [q, r] of small) for (const [a, b] of [[1, 0], [0, 1], [1, -1]]) if (small.some(c => c[0] === q + a && c[1] === r + b)) d += `M${X(q, r)} ${Y(q, r)}L${X(q + a, r + b)} ${Y(q + a, r + b)}`; el('path', { class: 'yn-ln', d });
-    for (const [q, r] of fr.d || []) el('circle', { class: 'hw-go', cx: X(q, r), cy: Y(q, r), r: 5 }); for (const [, q, r, c] of fr.m) { el('circle', { class: 'yn-m c' + c, cx: X(q, r), cy: Y(q, r), r: 11.5 }); if (fr.row) el('circle', { class: 'yn-hit', cx: X(q, r), cy: Y(q, r), r: 13 }); }
-    const was = new Map((prev ? prev.g : []).map(p => [p[0], p])), run = []; for (const [id, q, r, c] of fr.g) { const o = was.get(id) || [id, q, r], e = el('g', { class: 'hp', style: `transition:none;transform:translate(${X(o[1], o[2])}px,${Y(o[1], o[2])}px)` }); el('circle', { class: 'yn-r c' + c, r: 16, style: 'stroke-width:6' }, e); run.push([e, q, r]); }
-    if (fr.tap) el('circle', { class: 'hw-tap', cx: X(...fr.tap), cy: Y(...fr.tap), r: 20 }); svg.getBoundingClientRect(); for (const [e, q, r] of run) { e.style.transition = ''; e.style.transform = `translate(${X(q, r)}px,${Y(q, r)}px)`; }
-  }
-  GameHelp.mount({ details: document.getElementById('help'), title: '인쉬 · 게임 방법', main: '고리를 옮기면 넘은 돌이 뒤집혀요. 내 색 돌 다섯 개를 이으면 고리를 하나 빼고, 고리 세 개를 먼저 빼면 이겨요.', controls: [{ k: '고리 놓기', v: ': 처음에 빈 점을 눌러 다섯 개를 놓아요.' }, { k: '고리 옮기기', v: ': 내 고리를 누르고 빛나는 점을 눌러요. 끌어다 놓아도 돼요.' }, { k: '고리 빼기', v: ': 다섯 개를 이으면 뺄 고리를 눌러요.' }], extra: document.getElementById('helpExtra'), steps, view: `0 0 ${W} ${W}`, draw });
-})();
 </script>
 <script src="../inapp.js"></script>
 </body>

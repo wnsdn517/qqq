@@ -44,12 +44,7 @@ body.shogi.setup h1 { text-shadow: 0 0 22px var(--bg), 0 0 5px var(--bg); }
 <body class="setup shogi" style="--vt-icon: icon-shogi; --vt-title: title-shogi">
 <script src="../odds.js"></script>
 <script src="../stage.js"></script>
-<script>Stage.page({ title: '쇼기', label: '쇼기 판', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q2sgS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q2sgw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q2sgS)"/><g class="a1"><path d="M32 11 46.500 21 51 52H13L17.500 21z" fill="url(#q2sgw)" stroke="url(#q2sgw)" stroke-width="3" stroke-linejoin="round"/><path d="M24 25.500H40M25.500 34H38.500M22.500 43.500H41.500M32 25.500V43.500" fill="none" stroke="#2f6bff" stroke-width="4.500" stroke-linecap="round"/></g></svg>' });
-document.querySelector('.rail').insertAdjacentHTML('beforeend', `<details class="panel help" id="help"><summary>도움말</summary>
-  <template id="helpExtra">
-    <p>둘 수 있는 수가 하나도 없으면 져요. 같은 모양이 네 번 나오면 비기고, 그동안 한쪽이 장군만 계속 불렀다면 그쪽이 져요. 400수가 되면 비겨요.</p>
-    <p><small>말과 장군 글씨: Yuji Boku (Kinuta Font Factory), Song Myung (JIKJI), East Sea Dokdo, Dokdo (YoonDesign) · <a href="https://openfontlicense.org" target="_blank" rel="noopener">SIL OFL 1.1</a></small></p>
-  </template></details>`);</script>
+<script>Stage.page({ title: '쇼기', label: '쇼기 판', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q2sgS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q2sgw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q2sgS)"/><g class="a1"><path d="M32 11 46.500 21 51 52H13L17.500 21z" fill="url(#q2sgw)" stroke="url(#q2sgw)" stroke-width="3" stroke-linejoin="round"/><path d="M24 25.500H40M25.500 34H38.500M22.500 43.500H41.500M32 25.500V43.500" fill="none" stroke="#2f6bff" stroke-width="4.500" stroke-linecap="round"/></g></svg>' });</script>
 <script type="text/plain" id="sg-engine">
 /* BEGIN ENGINE */
 // The rules of 쇼기, plain: no DOM, used by the page and by tools/test-shogi.mjs. The opponent is the engine of wasm/shogi-ai.
@@ -79,7 +74,6 @@ const SHOGI = (() => {
 })();
 /* END ENGINE */
 </script>
-<script src="../help.js"></script>
 <script src="../ai-kit.js"></script>
 <script src="../stage-scene.js"></script>
 <script src="../cry-glyphs.js"></script>
@@ -179,6 +173,11 @@ Stage.mount({
   },
   art: ShogiScene, demo: [9795,1293,9676,1678,8644,2976,9923,1041,9805,2589,6957,395,7215,4137,8232,3105,21520,784,11176,1428,9537,11167,10053,4015,7860,2590,5176,524,6699,2072,9012,3750,5796,6055,7989,267,7473,653,7216,1797,8782,3104,5538,4138,6717,3234,22544,654,2054,1824,7731,5427,7842,10566,10054,10557,8893,22973,4413,5298,775,22843,935,7619,5022,2718,9923,11213,10781,1557,11187,11049,7867,5299,11020,1676,20108,2700,10882,1538,11068,20539,8635,11069,9038,10949,10052,11331], demoFrom: 0,
 
+  // how it is played: shown on the board (stage.js, showFilm)
+  film: { at: k => at(k), taps: m => { const q = S.open(m); return [q.f, q.t]; }, async run(f) {
+    await f.from(0); await f.me('말마다 가는 길이 달라요', 900); await f.foe();
+    const s = begin(), b = s.b.map(() => 0); b[4] = 24; b[22] = 1; b[36] = 21; b[35] = 17; b[72] = 7; b[76] = 8; await f.set({ ...s, b }); f.say('잡은 말은'); await f.tap(72); await f.wait(350); await f.tap(36, 700); f.hide(); await f.wait(1300); await f.foe(35 << 7 | 44, 1300);
+    f.say('내 말로 다시 놓을 수 있어요'); await f.to(13, 800); await f.foe(86 << 7 | 13, 1300); f.say('왕이 피할 수 없으면 이겨요'); await f.wait(3400); } },
   // a piece and then a square, each a tap, or a drag from one to the other; a piece in the hand the same way, from beside the name
   hand(api) {
     let sel = -1, hk = 0, held = null, hot = -1, drag = null, wait = false; const s = () => api.state, src = () => hk ? 81 + hk : sel, list = () => src() < 0 ? [] : legal(s()).filter(m => S.open(m).f === src()), goes = () => [...new Set(list().map(m => m & 127))];
@@ -210,30 +209,6 @@ Stage.mount({
 });
 Stage.field('말 글씨', [['hanja', '한자'], ['hangul', '한글']], () => letters, v => { setLetters(v); store.set(v); StageScene.wake(); });
 
-// ---------- how to play: a walkthrough on a small board (help.js) ----------
-(() => {
-  const C = 7, Z = 38, O = 12, X = c => O + (c + .5)*Z, Y = r => O + (r + .5)*Z*1.04, me = v => v, foe = v => v + 16;
-  // p: pieces [id, row, column, code], d: places to go, cap: to take, bl: not allowed, tap: a finger, hand: codes beside the board
-  const king = ['K', 6, 3, me(8)], other = ['k', 0, 3, foe(8)], gold = (r, c) => [[r - 1, c - 1], [r - 1, c], [r - 1, c + 1], [r, c - 1], [r, c + 1], [r + 1, c]];
-  const steps = [
-    { t: '목표', x: '상대 왕을 공격하면 장군이에요. 어떻게 해도 피할 수 없게 만들면 이겨요(외통). 내 왕이 잡히는 수는 둘 수 없어요.', f: [{ c: '비가 왕을 노려요. 장군!', p: [king, other, ['r', 3, 3, me(7)]], cap: [[0, 3]] }, { c: '왕은 옆으로 피할 수 있어요', p: [king, ['k', 0, 4, foe(8)], ['r', 3, 3, me(7)]] }, { c: '피할 곳이 없으면 외통이에요', p: [king, other, ['r', 0, 0, me(15)], ['g', 2, 3, me(5)]], cap: [[0, 3]] }] },
-    { t: '보와 향', x: '보는 앞으로 한 칸만 가요. 향은 앞으로 끝까지 가요. 둘 다 뒤로는 못 가요. 바로 앞에 있는 상대 말을 잡아요.', f: [{ c: '보는 앞으로 한 칸', p: [['p', 4, 1, me(1)], ['l', 5, 4, me(2)]], d: [[3, 1]] }, { c: '향은 앞으로 끝까지', p: [['p', 4, 1, me(1)], ['l', 5, 4, me(2)], ['x', 1, 4, foe(1)]], d: [[4, 4], [3, 4], [2, 4]], cap: [[1, 4]] }] },
-    { t: '계, 은, 금', x: '계는 두 칸 앞의 양옆으로 뛰어요. 은은 앞쪽 세 칸과 뒤쪽 대각선, 금은 앞쪽 세 칸과 옆, 바로 뒤로 한 칸 가요.', f: [{ c: '계는 말을 뛰어넘을 수 있어요', p: [['n', 5, 3, me(3)], ['a', 4, 3, me(1)]], d: [[3, 2], [3, 4]] }, { c: '은은 옆과 바로 뒤로는 못 가요', p: [['s', 3, 3, me(4)]], d: [[2, 2], [2, 3], [2, 4], [4, 2], [4, 4]] }, { c: '금은 뒤쪽 대각선으로 못 가요', p: [['g', 3, 3, me(5)]], d: gold(3, 3) }] },
-    { t: '각과 비', x: '각은 대각선으로, 비는 가로와 세로로 끝까지 가요. 판에 하나씩만 있는 큰 말이에요. 왕은 어느 쪽으로든 한 칸 가요.', f: [{ c: '각은 대각선으로 끝까지', p: [['b', 3, 3, me(6)]], d: [[2, 2], [1, 1], [0, 0], [2, 4], [1, 5], [0, 6], [4, 2], [5, 1], [6, 0], [4, 4], [5, 5], [6, 6]] }, { c: '비는 가로와 세로로 끝까지', p: [['r', 3, 3, me(7)]], d: [[0, 3], [1, 3], [2, 3], [4, 3], [5, 3], [6, 3], [3, 0], [3, 1], [3, 2], [3, 4], [3, 5], [3, 6]] }] },
-    { t: '승격', x: '상대 쪽 세 줄에 들어가거나, 그 안에서 움직이거나, 나올 때 말을 뒤집어 더 세게 만들 수 있어요. 보, 향, 계, 은은 금처럼 움직이고, 각과 비는 한 칸씩 더 갈 수 있어요. 왕과 금은 승격하지 않아요.', f: [{ c: '세 번째 줄에 들어가요', p: [['p', 3, 3, me(1)]], d: [[2, 3]], zone: 1, tap: [2, 3] }, { c: '붉은 글씨로 뒤집혔어요', p: [['p', 2, 3, me(9)]], zone: 1 }, { c: '이제 금처럼 움직여요', p: [['p', 2, 3, me(9)]], d: gold(2, 3), zone: 1 }] },
-    { t: '잡은 말 쓰기', x: '잡은 말은 이름 옆에 모여요. 내 차례에 말을 옮기는 대신, 그 말을 빈 칸에 놓아 내 편으로 쓸 수 있어요. 놓을 때는 승격하지 않은 모습이에요.', f: [{ c: '은으로 상대 금을 잡아요', p: [['s', 4, 2, me(4)], ['g', 3, 3, foe(5)]], cap: [[3, 3]], tap: [3, 3] }, { c: '잡은 금은 이제 내 말이에요', p: [['s', 3, 3, me(4)], ['g', 6, 6, me(5)]] }, { c: '빈 칸 어디에나 놓을 수 있어요', p: [['s', 3, 3, me(4)], ['g', 1, 3, me(5)], other], cap: [[0, 3]] }] },
-    { t: '놓을 수 없는 곳', x: '내 보가 이미 있는 세로줄에는 보를 또 놓을 수 없어요. 보를 놓아 바로 외통을 만들 수도 없어요. 더는 움직일 수 없는 자리에도 놓을 수 없어요.', f: [{ c: '같은 세로줄에 보 두 개는 안 돼요', p: [['p', 4, 2, me(1)]], bl: [[1, 2], [2, 2], [3, 2], [5, 2], [6, 2]], d: [[1, 4], [2, 4], [3, 4], [4, 4], [5, 4], [6, 4]] }, { c: '맨 윗줄에는 보를 놓을 수 없어요', p: [], bl: [0, 1, 2, 3, 4, 5, 6].map(c => [0, c]) }] },
-  ];
-  function draw(svg, fr, prev, NS) {
-    const el = (tag, a, up = svg) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); up.append(e); return e; }; if (fr.zone) el('rect', { x: O, y: O, width: C*Z, height: 3*Z*1.04, fill: 'rgb(214 92 20 / .22)' });
-    let d = ''; for (let i = 0; i <= C; i++) d += `M${O} ${O + i*Z*1.04}h${C*Z}M${O + i*Z} ${O}v${C*Z*1.04}`; el('path', { class: 'sg-ln', d });
-    for (const [r, c] of fr.d || []) el('circle', { class: 'hw-dot', cx: X(c), cy: Y(r), r: 5 }); for (const [r, c] of fr.bl || []) el('path', { class: 'hw-x', d: `M${X(c) - 6} ${Y(r) - 6}l12 12m0 -12l-12 12` });
-    const was = new Map((prev ? prev.p : []).map(p => [p[0], p])), run = []; for (const [id, r, c, v] of fr.p) { const o = was.get(id) || [id, r, c], g = el('g', { class: 'hp', style: `transition:none;transform:translate(${X(o[2])}px,${Y(o[1])}px)` }); g.innerHTML = pieceSvg(v, 0, 0, 16.5, v > 16); run.push([g, r, c]); }
-    for (const [r, c] of fr.cap || []) el('rect', { class: 'hw-ring', x: X(c) - Z/2 + 2, y: Y(r) - Z/2 + 1, width: Z - 4, height: Z - 2, rx: 4 }); if (fr.tap) el('circle', { class: 'hw-tap', cx: X(fr.tap[1]), cy: Y(fr.tap[0]), r: 17 });
-    svg.getBoundingClientRect(); for (const [g, r, c] of run) { g.style.transition = ''; g.style.transform = `translate(${X(c)}px,${Y(r)}px)`; }
-  }
-  GameHelp.mount({ details: document.getElementById('help'), title: '쇼기 · 게임 방법', main: '상대 왕을 피할 수 없게 공격하면 이겨요. 잡은 말은 내 말로 다시 놓을 수 있어요.', controls: [{ k: '말 옮기기', v: ': 내 말을 누르고 빛나는 점을 눌러요. 끌어다 놓아도 돼요.' }, { k: '잡은 말 놓기', v: ': 이름 옆의 말을 누르고 빈 칸을 누르거나, 판으로 끌어다 놓아요.' }, { k: '말 글씨', v: ': 시작하기 전에 한자와 한글 중에 고를 수 있어요.' }], extra: document.getElementById('helpExtra'), steps, view: `0 0 ${2*O + C*Z} ${2*O + C*Z*1.04}`, draw });
-})();
 </script>
 <script src="../inapp.js"></script>
 </body>
