@@ -111,10 +111,14 @@
 .op-nick button{height:42px;padding:0 16px;border-radius:12px;border:0;background:var(--p1);color:#fff;font:inherit;font-weight:800;cursor:pointer}
 .op-nick-msg{min-height:0;color:var(--p2,#ef4444);font-size:12px;flex:none}
 .op-nick-msg:empty{display:none}
-/* the pages of ui.js: a speech bubble among the buttons of the header, never over them */
-.op-pill.op-btn{position:relative;right:auto;bottom:auto;z-index:auto;display:grid;place-items:center;gap:0;padding:0;box-shadow:none}
+/* a game: a speech bubble among the buttons of the header, never over them */
+.op-pill.op-btn{width:40px;height:auto;min-height:36px;align-self:stretch;border-radius:10px;border-color:var(--line-strong,var(--line));position:relative;right:auto;bottom:auto;z-index:auto;display:grid;place-items:center;gap:0;padding:0;box-shadow:none}
 .op-pill.op-btn[aria-expanded="true"]{display:grid;color:var(--p1)}
 .op-btn>svg{width:20px;height:20px}
+/* the plain headers: with one button more all of them are the same size, and on a phone small enough to leave the title its room */
+.hdr-acts.snug.snug>button,header:has(>.snug)>.lang-btn{box-sizing:border-box;width:40px;min-width:40px;height:40px;min-height:40px;padding:0;border-radius:12px}
+header:has(>.snug)>h1{word-break:keep-all;overflow-wrap:break-word}
+@media (max-width:560px){.hdr-acts.snug.snug{gap:4px}.hdr-acts.snug.snug>button,header:has(>.snug)>.lang-btn{width:36px;min-width:36px;height:36px;min-height:36px;border-radius:11px}header:has(>.snug>:nth-child(5))>h1{font-size:16px}}
 .op-btn .op-dot{position:absolute;right:7px;bottom:7px;width:9px;height:9px;border:2px solid var(--bg);box-sizing:content-box;box-shadow:none;margin:-2px}
 .op-btn .op-dot:not(.on,.wait){display:none}
 .op-btn .op-badge{position:absolute;right:-4px;top:-4px;box-shadow:0 0 0 2px var(--bg)}
@@ -181,6 +185,15 @@
   // auto-made names are shown in the chosen language (see I18n.nick); the stored name stays the key
   const nickOf = n => (window.I18n && I18n.nick ? I18n.nick(n) : n);
 
+  // in a game the button stands with the others in the header; only a page without them keeps it in the corner
+  let docked = false;
+  function dock() {
+    const acts = !docked && !S.home && document.querySelector('.hdr-acts'); if (!acts) return;
+    docked = true;
+    el.pill.classList.add('hbtn', 'op-btn'); el.pill.title = T('채팅');
+    el.pill.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.500 5h13A2.500 2.500 0 0 1 21 7.500v7a2.500 2.500 0 0 1-2.500 2.500H12l-4.500 3.500V17h-2A2.500 2.500 0 0 1 3 14.500v-7A2.500 2.500 0 0 1 5.500 5Z"/><path d="M8 9.500h8M8 12.700h5"/></svg>');
+    acts.prepend(el.pill); if (!window.UI) acts.classList.add('snug');
+  }
   function build() {
     if (built) return; built = true;
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
@@ -205,25 +218,20 @@
     el.panes = Object.fromEntries([...el.sheet.querySelectorAll('.op-pane')].map(p => [p.dataset.pane, p]));
     el.face = el.sheet.querySelector('.op-face'); el.inv = el.sheet.querySelector('.op-inv');
     el.inv.onclick = e => { const b = e.target.closest('button[data-a]'); if (!b || !S.room) return; if (b.dataset.a === 'copy') S.room.copy && S.room.copy(); else S.room.shareChat && S.room.shareChat(); }; el.list = el.sheet.querySelector('.op-list'); el.nick = el.sheet.querySelector('.op-nick input'); el.nickMsg = el.sheet.querySelector('.op-nick-msg');
-    const acts = window.UI && document.querySelector('.hdr-acts');
-    if (acts) {
-      el.pill.classList.add('hbtn', 'op-btn'); el.pill.title = T('채팅');
-      el.pill.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.500 5h13A2.500 2.500 0 0 1 21 7.500v7a2.500 2.500 0 0 1-2.500 2.500H12l-4.500 3.500V17h-2A2.500 2.500 0 0 1 3 14.500v-7A2.500 2.500 0 0 1 5.500 5Z"/><path d="M8 9.500h8M8 12.700h5"/></svg>');
-      acts.prepend(el.pill);
-    }
+    dock(); if (!docked && document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(dock));      // fx.js makes the header's buttons then
     if (S.bar) {
       el.pill.classList.add('op-bar'); el.pill.title = T('전체 채팅');
       el.pill.insertAdjacentHTML('afterbegin', '<span class="op-faces" aria-hidden="true"></span><span class="op-last"><div></div></span>'); el.pill.insertAdjacentHTML('beforeend', '<span class="op-here"></span>');
       el.faces = el.pill.querySelector('.op-faces'); el.last = el.pill.querySelector('.op-last'); el.here = el.pill.querySelector('.op-here'); S.bar.append(el.pill);
     } else if (S.home) el.pill.classList.add('op-bare');
-    el.pill.onclick = () => open(!S.open || !acts);
+    el.pill.onclick = () => open(!S.open || !docked);
     // on a phone the sheet stands on the keyboard, and a tap on the board puts it away
     const vv = window.visualViewport, small = matchMedia('(max-width:640px)'), stand = () => {
       const up = S.open && small.matches ? Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) : 0;
       el.sheet.style.bottom = up > 60 ? up + 'px' : ''; el.sheet.style.maxHeight = up > 60 ? Math.round(vv.height - 8) + 'px' : '';
     };
     if (vv) for (const t of ['resize', 'scroll']) vv.addEventListener(t, stand);
-    document.addEventListener('pointerdown', e => { if (S.open && small.matches && acts && e.target instanceof Element && !e.target.closest('.op-sheet, .op-pill')) open(false); });
+    document.addEventListener('pointerdown', e => { if (S.open && small.matches && docked && e.target instanceof Element && !e.target.closest('.op-sheet, .op-pill')) open(false); });
     el.sheet.querySelector('.op-x').onclick = () => open(false);
     el.toast.onclick = e => {
       if (e.target.closest('.op-toast-x')) { hideToast(); return; }   // the × only closes it
@@ -410,7 +418,7 @@
 
   async function mount(o) {
     if (mounted) return; mounted = true; S.home = !!(o && o.home); S.bar = (o && o.bar) || null;
-    build(); drawTabs(); badge();
+    build(); dock(); drawTabs(); badge();
     if (!window.Lobby) await load('lobby.js');
     lobby = window.Lobby;
     if (!lobby) return;
