@@ -629,12 +629,16 @@
     // G.film: {at(k) -> [x, y, z] the middle of a cell, async run(f)}. The pointer works the page's own hand, so all it shows is what the player will see. Seat 0 is the near side.
     //   f.set(state)  f.after(start, codes) -> a state  f.say(words)  f.wait(ms)  f.foe(code) a move of the other side
     //   f.from(k): the demo game (or film.codes from film.start) after k moves; f.me(words, rest): its next move by the pointer, words: one for each place it presses (taps(code, state) -> places); f.foe(): its next move by the other side
+    //   f.way(state, words, code, {look, rest, stay, force}): a position of its own (null: the one that stands), its piece is pressed and all its ways stay lit for a while, then the move; words: one for each place it presses,
+    //     stay: only so many presses and no move; force: the last place is not pressed, the move is just made (where a press would ask something)
+    //   f.part(k, async () => ...): the part under G.film.parts()[k], a row to jump by
     //   f.to(where, ms)  f.tap(where, ms)  f.drag(from, to, ms, way)  where: a cell or [x, y, z]; way(0 .. 1) -> [x, y]: along what the drag runs
     // The game underneath goes on standing as it was
     function showFilm() {
       if (film) return; const t0 = Date.now(); let s = null, prev = null, n = null, made = 1000, i = 0; const codes = G.film.codes || G.demo, first = () => G.film.start ? G.film.start() : G.start(G.demoStart), mine = () => s && s.over === null && s.turn === 0, finger = at => ({ x: at[0], y: at[1], touch: false });
       if (replayT) stopReplay(); hand.leave(); hand.clear();
       const show = UI.film({
+        parts: G.film.parts?.(),
         at: [130, 300, 0], spot: k => Array.isArray(k) ? [k[0], k[1], k[2] || 0] : G.film.at(k, s), px(at) { const [u, v] = leans() ? StageScene.spot(...at) : at, r = svg.getBoundingClientRect(), k = r.width/524; return [r.left + r.width/2 + u*k, r.top + r.height/2 + v*k]; },
         move(at, held) { if (mine() && hand.move(finger(at), held) !== false) draw(); }, press(on, at) { if (mine()) { hand[on ? 'down' : 'up'](finger(at)); draw(); } }, fit() { StageScene.refit(); draw(); },
         closed() { film = null; hand.clear(); layer.textContent = ''; if (mode !== 'online') turnAt += Math.max(0, Date.now() - Math.max(t0, turnAt)); rotate(true); refresh(); StageScene.refit(); },
@@ -644,9 +648,13 @@
         StageScene.sync(p); letters(); says.textContent = ''; if (StageScene.on) { if (layer.firstChild) layer.textContent = ''; } else flat(p); show.place();
       }
       const play = code => { const t = G.next(s, code); if (!t) { console.error('film: no such move', code); return false; } prev = s; s = t; n = code; made++; hand.clear(); draw(); return true; };
-      let fall = StageScene.on && StageScene.at !== 'play' ? still.matches ? 100 : 1350 : 600;      // the first position is shown once the camera has come down to the board
       Object.assign(f, {
-        async set(q) { s = q; prev = n = null; made += 10; hand.clear(); draw(); if (fall > 700) StageScene.view('play'); StageScene.refit(); f.hide(); const ms = fall; fall = 700; await f.wait(ms); },
+        async set(q) { for (let k = 0; StageScene.active && !StageScene.on && k < 150; k++) await f.wait(100); s = q; prev = n = null; made += 10; hand.clear(); draw(); const far = StageScene.on && StageScene.at !== 'play'; if (far) StageScene.view('play'); StageScene.refit(); f.hide(); await f.wait(far && !still.matches ? 1350 : 700); },      // the camera comes down to the board first
+        async way(q, words, code, { look = 1500, rest = 1100, stay = 0, force = false } = {}) {
+          const t = [words].flat(); f.say(t[0] || ''); if (q) await f.set(q); const l = G.film.taps(code, s), was = s, n = stay || l.length;
+          for (let j = 0; j < n; j++) { if (j && t[j]) f.say(t[j]); if (force && j === l.length - 1) { await f.to(l[j], 850); await f.wait(250); play(code); } else await f.tap(l[j], 800); if (j < l.length - 1) await f.wait(look); }
+          if (!stay && s === was) console.error('film: not played', code); f.hide(); await f.wait(rest);
+        },
         after: (from, codes) => codes.reduce((q, m) => G.next(q, m), from), done: () => f.after(first(), codes), async from(k) { i = k; await f.set(f.after(first(), codes.slice(0, k))); }, foe: async (code = codes[i++], rest = 1500) => { f.hide(); play(code); await f.wait(rest); },
         async me(words = [], rest = 1700) { const code = codes[i++], was = s, l = G.film.taps(code, s), t = [words].flat(); for (let j = 0; j < l.length; j++) { if (t[j]) { f.say(t[j]); if (j) await f.wait(500); } if (l[j].drag) await f.drag(...l[j].drag); else await f.tap(l[j], j ? 700 : 850); if (j < l.length - 1) await f.wait(420); } if (s === was) console.error('film: not played', code); await f.wait(260); f.hide(); await f.wait(rest); },
       });

@@ -174,10 +174,24 @@ Stage.mount({
   art: ShogiScene, demo: [9795,1293,9676,1678,8644,2976,9923,1041,9805,2589,6957,395,7215,4137,8232,3105,21520,784,11176,1428,9537,11167,10053,4015,7860,2590,5176,524,6699,2072,9012,3750,5796,6055,7989,267,7473,653,7216,1797,8782,3104,5538,4138,6717,3234,22544,654,2054,1824,7731,5427,7842,10566,10054,10557,8893,22973,4413,5298,775,22843,935,7619,5022,2718,9923,11213,10781,1557,11187,11049,7867,5299,11020,1676,20108,2700,10882,1538,11068,20539,8635,11069,9038,10949,10052,11331], demoFrom: 0,
 
   // how it is played: shown on the board (stage.js, showFilm)
-  film: { at: k => at(k), taps: m => { const q = S.open(m); return [q.f, q.t]; }, async run(f) {
-    await f.from(0); await f.me('말마다 가는 길이 달라요', 900); await f.foe();
-    const s = begin(), b = s.b.map(() => 0); b[4] = 24; b[22] = 1; b[36] = 21; b[35] = 17; b[72] = 7; b[76] = 8; await f.set({ ...s, b }); f.say('잡은 말은'); await f.tap(72); await f.wait(350); await f.tap(36, 700); f.hide(); await f.wait(1300); await f.foe(35 << 7 | 44, 1300);
-    f.say('내 말로 다시 놓을 수 있어요'); await f.to(13, 800); await f.foe(86 << 7 | 13, 1300); f.say('왕이 피할 수 없으면 이겨요'); await f.wait(3400); } },
+  film: { at: k => at(k), taps: m => { const q = S.open(m); return [q.f, q.t]; }, parts: () => [1, 2, 3, 4, 5, 6, 7, 8].map(k => ({ html: small(k), name: FULL[k] })), async run(f) {
+    // men: [square, piece]; both kings are there unless they are placed; up: with its promotion
+    const go = (a, b, up) => b | a << 7 | (up ? 1 << 14 : 0), set = (men, own = true) => { const s = begin(), b = s.b.map(() => 0); if (own) b[76] = 8; b[4] = 24; for (const [q, v] of men) b[q] = v; return { ...s, b }; }, only = { stay: 1, look: 2400, rest: 200 };
+    await f.part(0, async () => {
+      await f.way(set([[49, 1], [40, 17]]), '보는 앞으로 한 칸 가요', go(49, 40));
+      await f.way(set([[28, 1]]), '상대 쪽 세 줄에 들어가면 뒤집을 수 있어요', go(28, 19, true), { force: true });
+      await f.way(set([[19, 9]]), '뒤집힌 보, 향, 계, 은은 금처럼 가요', go(19, 10), only); });
+    await f.part(1, () => f.way(set([[64, 2], [28, 17]]), '향은 앞으로만 원하는 만큼 가요', go(64, 28)));
+    await f.part(2, () => f.way(set([[58, 3], [49, 1], [39, 17]]), '계는 앞으로 두 칸에 옆으로 한 칸, 말도 뛰어넘어요', go(58, 39)));
+    await f.part(3, () => f.way(set([[49, 4]]), '은은 앞쪽 세 곳과 뒤쪽 대각선으로 한 칸 가요', go(49, 41)));
+    await f.part(4, () => f.way(set([[49, 5]]), '금은 뒤쪽 대각선만 빼고 한 칸 가요', go(49, 48)));
+    await f.part(5, async () => { await f.way(set([[56, 6], [32, 17]]), '각은 대각선으로 원하는 만큼 가요', go(56, 32)); await f.way(set([[40, 14]]), '뒤집으면 곧게 한 칸도 갈 수 있어요', go(40, 31), only); });
+    await f.part(6, async () => { await f.way(set([[70, 7], [34, 17]]), '비는 곧게 원하는 만큼 가요', go(70, 34)); await f.way(set([[41, 15]]), '뒤집으면 대각선 한 칸도 갈 수 있어요', go(41, 31), only); });
+    await f.part(7, async () => {
+      await f.way(set([[49, 8]], false), '왕은 어느 쪽으로든 한 칸 가요', go(49, 39));
+      const s = set([[22, 1], [36, 21], [35, 17], [72, 7]]); await f.way(s, '잡은 말은', go(72, 36), { look: 700, rest: 900 }); await f.foe(35 << 7 | 44, 1100);
+      f.say('내 말로 다시 놓을 수 있어요'); await f.to(13, 800); await f.foe(86 << 7 | 13, 1300); f.say('왕이 피할 수 없으면 이겨요'); f.hide(); await f.wait(2800);
+      f.say('한 세로줄에 내 보를 두 개 놓을 수는 없어요'); await f.set(set([[58, 1]])); await f.to(40, 800); await f.wait(2200); }); } },
   // a piece and then a square, each a tap, or a drag from one to the other; a piece in the hand the same way, from beside the name
   hand(api) {
     let sel = -1, hk = 0, held = null, hot = -1, drag = null, wait = false; const s = () => api.state, src = () => hk ? 81 + hk : sel, list = () => src() < 0 ? [] : legal(s()).filter(m => S.open(m).f === src()), goes = () => [...new Set(list().map(m => m & 127))];
