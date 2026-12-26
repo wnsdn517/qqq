@@ -30,6 +30,8 @@
 .seat-bar.out .chip { opacity: .4; } .seat-bar.out:not(.won) .name { opacity: .6; }
 .pts { flex: none; display: flex; align-items: baseline; gap: 8px; margin-left: auto; font-variant-numeric: tabular-nums; } .pts small { font-size: 12.5px; font-weight: 600; color: var(--dim); } .pts b { min-width: 1.3em; text-align: right; font-size: 21px; font-weight: 750; letter-spacing: -.02em; }
 .tops.many :is(.pts small, .sub, .state) { display: none; } .tops.many .name { font-size: 14.5px; white-space: nowrap; } .tops.many .chip { margin-right: 0; } .tops.many .seat-bar { gap: 6px; } .tops.many .pts b { font-size: 18px; }
+/* two players with two colours each: a bar for every colour, the name and the points with the first */
+#mine.two { display: flex; gap: 10px; } #mine.two .seat-bar { flex: 1 1 0; min-width: 0; cursor: pointer; border-radius: 12px; } .two .state, .two [data-p='0'] .pts small, .two [data-p='1'] .pts small { display: none; } .two .name, .two .pts small { white-space: nowrap; } .pts b.no { visibility: hidden; width: 0; min-width: 0; margin-left: -8px; } #mine.two .seat-bar.peek { background: var(--surface-2); }
 body.shell .tops .seat-bar::after { width: calc(100% - 8px); max-width: 104px; }
 .tops .seat-bar.peek { background: var(--surface-2); } .tops .seat-bar:hover .name { color: var(--ink); }
 
@@ -110,6 +112,7 @@ body.touring .toolbar { visibility: hidden; } .grip button.tapped { transform: s
       <div class="row play-only"><button class="btn grow" id="undoBtn">무르기</button><button class="btn grow" id="newBtn">새 게임</button></div>
       <div class="prep setup-only"><div class="prep-page" id="prepMain">
         <div class="field row1" id="playerRow"><div class="field-h"><span class="lbl">인원</span></div><div class="seg" id="playerSeg"><button type="button" data-v="2">2명</button><button type="button" data-v="3">3명</button><button type="button" data-v="4">4명</button></div></div>
+        <div class="field row1" id="sizeRow"><div class="field-h"><span class="lbl">판 크기</span></div><div class="seg" id="sizeSeg"><button type="button" data-v="14">듀오 14×14</button><button type="button" data-v="20">두 색 20×20</button></div></div>
         <div class="field" id="aiRow"><div class="field-h"><span class="lbl">사람 / AI</span></div><div class="seg" id="aiSeg"></div></div>
         <div class="field" id="levelRow"><div class="field-h"><span class="lbl">상대</span></div><div class="foes" id="foes" role="radiogroup" aria-label="상대 AI"></div><div class="foe-info" id="foeInfo"></div></div>
         <button type="button" class="btn primary big" id="startBtn">시작</button></div></div>
@@ -128,7 +131,7 @@ body.touring .toolbar { visibility: hidden; } .grip button.tapped { transform: s
 <script type="text/plain" id="bk-engine">
 /* BEGIN ENGINE */
 // Blocks engine: DOM-free (tools/test-blocks.mjs loads this block; the worker reuses it).
-// Board N x N: 14 for 2 players (Blokus Duo), 20 for 3-4. Cell index r*N+c. owner 0 = empty, p+1 = player p.
+// Board N x N: 14 for 2 players (Blokus Duo), 20 for 3-4. Two players may also take the large board (st.two): four colours in turn, each player has two of them, 0 and 2 against 1 and 3. Cell index r*N+c. owner 0 = empty, p+1 = player p.
 // left[p*PER+id] = 1 while piece id of player p is unplaced. lastId[p] = id of p's latest piece (-1 = none).
 const BLOCKS = (() => {
   // the 21 pieces of one colour: 1 monomino, 1 domino, 2 trominoes, 5 tetrominoes, 12 pentominoes (all free pentominoes)
@@ -173,10 +176,12 @@ const BLOCKS = (() => {
   function mulberry32(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
   const boardN = np => (np === 2 ? 14 : 20);
+  const ownerOf = (st, p) => (st.two ? p % 2 : p), foes = (st, p, q) => ownerOf(st, p) !== ownerOf(st, q);      // whose a colour is
   const startCell = (np, p) => { const N = boardN(np); if (np === 2) return p === 0 ? 4 * N + 4 : 9 * N + 9; return [0, N - 1, N * N - 1, N * (N - 1)][p]; };
-  function newState(np) {
+  function newState(np, size) {
+    const two = np === 2 && size === 20; if (two) np = 4;      // size: what two players chose
     const N = boardN(np);
-    return { N, np, board: new Uint8Array(N * N), starts: Array.from({ length: np }, (_, p) => startCell(np, p)), left: new Uint8Array(np * PER).fill(1), lastId: new Int8Array(np).fill(-1), out: new Uint8Array(np), cur: 0, over: false, count: 0 };
+    return { N, np, two, board: new Uint8Array(N * N), starts: Array.from({ length: np }, (_, p) => startCell(np, p)), left: new Uint8Array(np * PER).fill(1), lastId: new Int8Array(np).fill(-1), out: new Uint8Array(np), cur: 0, over: false, count: 0 };
   }
   const isFirst = (st, p) => { for (let i = 0; i < PER; i++) if (!st.left[p * PER + i]) return false; return true; };
   const cellsOf = m => PIECES[m.id].orients[m.o].map(([dr, dc]) => [m.r + dr, m.c + dc]);
@@ -274,8 +279,8 @@ const BLOCKS = (() => {
     return { placed, left, leftCells, bonus, total: placed + bonus };
   }
   function results(st) {
-    const scores = [];
-    for (let p = 0; p < st.np; p++) scores.push(scoreOf(st, p).total);
+    const scores = [];      // by player, not by colour
+    for (let p = 0; p < st.np; p++) { const w = ownerOf(st, p); scores[w] = (scores[w] || 0) + scoreOf(st, p).total; }
     const best = Math.max(...scores), winners = [];
     scores.forEach((v, i) => { if (v === best) winners.push(i); });
     return { scores, winners };
@@ -305,9 +310,9 @@ const BLOCKS = (() => {
     for (const [r, c] of cs) { b[r * N + c] = me; sr += r; sc += c; }
     const n = cs.length;
     const after = spotsOf(b, N, me).length;
-    let lost = 0;
-    for (let q = 0; q < st.np; q++) if (q !== p && !st.out[q]) lost += cx.base[q] - spotsOf(b, N, q + 1).length;
-    let v = W.sq * n + W.mob * Math.min(after, W.mobCap) - W.low * Math.max(0, W.minSpots - after) - W.deny * lost;
+    let lost = 0;      // the player's own other colour is not to be shut in either
+    for (let q = 0; q < st.np; q++) if (q !== p && !st.out[q]) lost += (foes(st, p, q) ? 1 : -1) * (cx.base[q] - spotsOf(b, N, q + 1).length);
+    let v = W.sq * n + W.mob * Math.min(after, W.mobCap) - W.low * Math.max(0, W.minSpots - after) + W.deny * lost;
     if (cx.early) {
       v += W.big * n;
       const mid = (N - 1) / 2;
@@ -372,17 +377,17 @@ const BLOCKS = (() => {
   // static position value from p's view: own score minus the average opponent score (incl. bonus), plus own Voronoi area
   // minus the opponents' average, plus own open corner spots minus the opponents' average, with a penalty when spots run low.
   function posEval(st, p) {
-    const np = st.np, opps = np - 1, area = voronoi(st);
-    let myScore = 0, myArea = 0, mySpots = 0, oScore = 0, oArea = 0, oSpots = 0;
+    const np = st.np, opps = st.two ? 2 : np - 1, own = st.two ? 1 / 2 : 1, area = voronoi(st);
+    let myScore = 0, myArea = 0, mySpots = 0, oScore = 0, oArea = 0, oSpots = 0, spots = 0;
     for (let q = 0; q < np; q++) {
       const sc = scoreOf(st, q).total;
       const sp = st.out[q] ? 0 : Math.min(cornerSpots(st, q).length, W.mobCap);
-      if (q === p) { myScore = sc; myArea = area[q]; mySpots = sp; }
+      if (!foes(st, p, q)) { myScore += sc; myArea += area[q]; mySpots += sp; if (q === p) spots = sp; }
       else { oScore += sc; oArea += area[q]; oSpots += sp; }
     }
     const ov = opps ? 1 / opps : 0;
-    let v = W.hMat * (myScore - oScore * ov) + W.hTerr * (myArea - oArea * ov) + W.hSpot * (mySpots - oSpots * ov);
-    if (!st.out[p] && mySpots < W.minSpots) v -= W.hLow * (W.minSpots - mySpots);
+    let v = W.hMat * (myScore * own - oScore * ov) + W.hTerr * (myArea * own - oArea * ov) + W.hSpot * (mySpots * own - oSpots * ov);
+    if (!st.out[p] && spots < W.minSpots) v -= W.hLow * (W.minSpots - spots);
     return v;
   }
   // Voronoi area per player: every empty cell belongs to the player who reaches it first (fewest steps) by expanding
@@ -424,7 +429,7 @@ const BLOCKS = (() => {
     }
     return area;
   }
-  function nextActive(st, p) { for (let k = 1; k < st.np; k++) { const q = (p + k) % st.np; if (!st.out[q]) return q; } return -1; }
+  function nextActive(st, p) { for (let k = 1; k < st.np; k++) { const q = (p + k) % st.np; if (!st.out[q] && foes(st, p, q)) return q; } return -1; }
   // 1-ply ranking with the same eval as the hard AI: all legal moves (optionally of one piece), best first
   function rankMoves(st, p, id) {
     const cx = evalCtx(st);
@@ -499,14 +504,14 @@ const BLOCKS = (() => {
   }
   // why a player stopped: all pieces placed, or no legal placement left
   function stopReason(st, p) { return scoreOf(st, p).left === 0 ? '조각을 모두 놓음' : '둘 곳이 없어 탈락'; }
-  function replay(np, moves, upto) {
-    const st = newState(np);
+  function replay(np, moves, upto, size) {
+    const st = newState(np, size);
     settle(st);
     const k = upto == null ? moves.length : Math.min(upto, moves.length);
     for (let i = 0; i < k; i++) play(st, moves[i]);
     return st;
   }
-  return { W, BASE, PER, PIECES, BONUS_ALL, BONUS_MONO_LAST, boardN, startCell, newState, isFirst, fits, cornerSpots, spotsOf, movesFor, cellsOf, orientFor, xform, norm, applyMove, play, settle, scoreOf, results, evalMove, rankMoves, autoPlace, bestPiece, suggest, snapMove, elimBanner, stopReason, aiPick, cloneState, replay, mulberry32 };
+  return { W, BASE, PER, PIECES, BONUS_ALL, BONUS_MONO_LAST, boardN, startCell, ownerOf, newState, isFirst, fits, cornerSpots, spotsOf, movesFor, cellsOf, orientFor, xform, norm, applyMove, play, settle, scoreOf, results, evalMove, rankMoves, autoPlace, bestPiece, suggest, snapMove, elimBanner, stopReason, aiPick, cloneState, replay, mulberry32 };
 })();
 /* END ENGINE */
 </script>
@@ -527,17 +532,20 @@ const LV = { easy: '쉬움', normal: '보통', hard: '강함' }, FOES = {
   easy: { power: 1, sign: '<rect x="8" y="8" width="8" height="8" rx="2"/>', good: '큰 조각부터 놓아요. 처음 상대로 좋아요', bad: '자리를 보지 않아서 길이 금방 막혀요' },
   normal: { power: 3, sign: '<path d="M5 5h7v7h7v7H5z"/>', good: '제 길은 남기고 내 모서리를 막아요', bad: '바로 다음 수는 읽지 않아요' },
   hard: { power: 4, sign: '<path d="M9 4h6v5h5v6h-5v5H9v-5H4V9h5z"/>', good: '내 답까지 읽고 길목을 먼저 막아요', bad: '먼 뒤까지는 못 봐요. 작은 조각을 아껴 두세요' } };
-let cfg = { mode: 'ai', level: 'normal', np: 2, aiSeats: [false, false, false, false] };
-try { const s = JSON.parse(localStorage.getItem('blocks-cfg') || '{}'); if (['ai', 'local'].includes(s.mode)) cfg.mode = s.mode; if (LV[s.level]) cfg.level = s.level; if ([2, 3, 4].includes(s.np)) cfg.np = s.np; if (Array.isArray(s.aiSeats)) cfg.aiSeats = [0, 1, 2, 3].map(i => !!s.aiSeats[i]); } catch { }
+let cfg = { mode: 'ai', level: 'normal', np: 2, size: 14, aiSeats: [false, false, false, false] };
+try { const s = JSON.parse(localStorage.getItem('blocks-cfg') || '{}'); if (['ai', 'local'].includes(s.mode)) cfg.mode = s.mode; if (LV[s.level]) cfg.level = s.level; if ([2, 3, 4].includes(s.np)) cfg.np = s.np; if (s.size === 20) cfg.size = 20; if (Array.isArray(s.aiSeats)) cfg.aiSeats = [0, 1, 2, 3].map(i => !!s.aiSeats[i]); } catch { }
 const saveCfg = () => { try { localStorage.setItem('blocks-cfg', JSON.stringify(cfg)); } catch { } };
 let G = null, RV = null;                                  // G: the game {gen, mode, level, mySeat, aiSeats, st, moves, busy, ai, over, quit}; RV: a game looked at {rec, live, np, total, k, st, mode, home}
 let sel = null, ghost = null, aim = null, pinned = false, spin = { n: 0, way: 1 };      // sel {id, o, at}: the piece in the hand; ghost {cells, legal, reason, move}; aim: the cell it is held over; pinned: it stays there though the mouse moves
 let peek = -1, gen = 0, wk = null, pending = null, reqSeq = 0, fast = false, toastText = '', toastT = 0, closeTill = 0, laid = false, replayT = 0;
 const setup = () => document.body.classList.contains('setup'), shown = () => RV ? RV.st : G ? G.st : null, modeNow = () => RV ? RV.mode : G ? G.mode : cfg.mode;
-const isHuman = p => !G || (G.mode === 'local' ? !G.aiSeats[p] : p === G.mySeat), myTurn = () => !!(G && !RV && !G.over && !G.busy && !setup() && isHuman(G.st.cur));
+// p is a colour, a player has one of them or two (st.two); a player's own number is that of the first one
+const own = (p, st = shown()) => st ? BK.ownerOf(st, p) : p, seatsOf = st => st.two ? 2 : st.np, totals = st => BK.results(st).scores, HUES = ['파랑', '주황', '초록', '보라'];
+const nextOf = (w, st) => { if (st.two) for (let k = 0; k < 4; k++) { const p = (st.cur + k) % 4; if (own(p, st) === w && !st.out[p]) return p; } return w; };      // the colour a player lays next
+const isHuman = p => !G || (G.mode === 'local' ? !G.aiSeats[own(p, G.st)] : own(p, G.st) === G.mySeat), myTurn = () => !!(G && !RV && !G.over && !G.busy && !setup() && isHuman(G.st.cur));
 // who sits below the board: at one device the last person to move while the AI thinks
-let seatNear = 0; const home = () => RV ? RV.home : !G ? 0 : G.mode !== 'local' ? G.mySeat : isHuman(G.st.cur) && !G.st.over && !G.over ? seatNear = G.st.cur : seatNear;
-const nameOf = p => { const m = modeNow(), np = shown()?.np || cfg.np; return m === 'ai' ? p === 0 ? '나' : np === 2 ? 'AI' : 'AI ' + p : m === 'online' && p === home() ? '나' : (p + 1) + 'P'; };
+let seatNear = 0; const home = () => RV ? nextOf(RV.home, RV.st) : !G ? 0 : G.mode !== 'local' ? nextOf(G.mySeat, G.st) : isHuman(G.st.cur) && !G.st.over && !G.over ? seatNear = G.st.cur : nextOf(own(seatNear), G.st);
+const nameOf = c => { const m = modeNow(), st = shown(), p = own(c), np = st ? seatsOf(st) : cfg.np; return m === 'ai' ? p === 0 ? '나' : np === 2 ? 'AI' : 'AI ' + p : m === 'online' && p === home() ? '나' : (p + 1) + 'P'; };
 const sound = k => { try { Fx.sound.play(k); } catch { } }, buzz = p => { try { if (matchMedia('(pointer: coarse)').matches) navigator.vibrate?.(p); } catch { } };
 const setText = (e, t) => { if (e.textContent !== t) e.textContent = t; };
 
@@ -632,18 +640,18 @@ function tray() {
 
 // ---------- the board ----------
 // what the others have laid since the last piece of the one below the board: it stands out until the next move
-const recent = (list, h) => { let n = 0; while (n < list.length && list[list.length - 1 - n].p !== h) n++; return list.length === n && n > 3 ? 0 : n; };
+const recent = (list, h) => { let n = 0; while (n < list.length && own(list[list.length - 1 - n].p) !== own(h)) n++; return list.length === n && n > 3 ? 0 : n; };
 const piecesOf = list => list.map(m => ({ p: m.p, cells: BK.cellsOf(m) }));
-let foeNow = 1; const foe = () => { const st = shown(), h = home(); if (!st) return 1; if (st.cur !== h && !st.over) foeNow = st.cur; return foeNow === h || foeNow >= st.np ? h ? 0 : 1 : foeNow; };
+let foeNow = 1; const foe = () => { const st = shown(), h = home(); if (!st) return 1; if (own(st.cur) !== own(h) && !st.over) foeNow = st.cur; return foeNow >= st.np || own(foeNow) === own(h) ? own(h) ? 0 : 1 : foeNow; };
 function scene() {
   const st = shown(), list = RV ? RV.rec.moves.slice(0, RV.k) : G.moves, h = home(), res = st.over || !RV && G.over ? winners() : null, won = res ? res.length === 1 ? res[0] : -1 : null, starts = []; for (let p = 0; p < st.np; p++) if (!st.board[st.starts[p]] && BK.isFirst(st, p)) starts.push([st.starts[p], p]);
-  return { n: st.N, home: h, foe: foe(), pieces: piecesOf(list), ghost: sel && ghost && myTurn() ? { id: sel.at, p: st.cur, cells: ghost.cells, ok: ghost.legal, turned: spin.n, way: spin.way } : null, starts, recent: recent(list, h), out: won !== null ? [] : Array.from(st.out, Boolean), won, win: won === null ? null : won < 0 ? -1 : won === h ? 0 : 1, turn: st.cur === h ? 0 : 1, near: 0, flip: false, mine: myTurn(), can: myTurn(), fast, settle: 900 };
+  return { n: st.N, home: h, foe: foe(), pieces: piecesOf(list), ghost: sel && ghost && myTurn() ? { id: sel.at, p: st.cur, cells: ghost.cells, ok: ghost.legal, turned: spin.n, way: spin.way } : null, starts, recent: recent(list, h), out: won !== null ? [] : Array.from(st.out, Boolean), won, two: st.two, win: won === null ? null : won < 0 ? -1 : won === own(h) ? 0 : 1, turn: own(st.cur) === own(h) ? 0 : 1, near: 0, flip: false, mine: myTurn(), can: myTurn(), fast, settle: 900 };
 }
 let drawn = '', dyed = ''; const layer = document.createElementNS('http://www.w3.org/2000/svg', 'g'); layer.setAttribute('class', 'flat'); svg.append(layer); const tints = () => ({ p1: `var(--b${home()})`, p2: `var(--b${foe()})`, bg: 'var(--bg)' });
 function flat(g) {      // where the lit table is off
   const P = 504/g.n, at = k => [Math.floor(k/g.n), k % g.n], sq = ([r, c], cls, pad = 1.2) => `<rect class="${cls}" x="${(10 + c*P + pad).toFixed(1)}" y="${(10 + r*P + pad).toFixed(1)}" width="${(P - 2*pad).toFixed(1)}" height="${(P - 2*pad).toFixed(1)}" rx="${(P*.15).toFixed(1)}"/>`, dot = ([r, c], more) => `<circle cx="${10 + (c + .5)*P}" cy="${10 + (r + .5)*P}" r="${P*.1}" ${more}/>`; let o = '<rect class="bed" width="524" height="524" rx="20"/>';
   for (let k = 0; k < g.n*g.n; k++) o += sq(at(k), 'sq'); for (const [k, p] of g.starts || []) o += sq(at(k), 'ring" stroke="var(--b' + p + ')', 4); for (const k of g.dots || []) o += dot(at(k), `class="dt k${g.home}"`);
-  for (const q of g.pieces) for (const a of q.cells) o += sq(a, `k${q.p}${g.won != null && g.won >= 0 && g.won !== q.p ? ' lost' : ''}`); for (const a of g.pieces.at(-1)?.cells || []) o += dot(a, 'fill="rgb(255 255 255 / .8)"'); if (g.ghost) for (const a of g.ghost.cells) o += sq(a, `gh k${g.ghost.p}${g.ghost.ok ? '' : ' no'}`); return o;
+  for (const q of g.pieces) for (const a of q.cells) o += sq(a, `k${q.p}${g.won != null && g.won >= 0 && g.won !== (g.two ? q.p % 2 : q.p) ? ' lost' : ''}`); for (const a of g.pieces.at(-1)?.cells || []) o += dot(a, 'fill="rgb(255 255 255 / .8)"'); if (g.ghost) for (const a of g.ghost.cells) o += sq(a, `gh k${g.ghost.p}${g.ghost.ok ? '' : ' no'}`); return o;
 }
 const lay = g => { const o = g ? flat(g) : ''; if (o !== drawn) layer.innerHTML = drawn = o; };
 function paint() {
@@ -653,33 +661,34 @@ function paint() {
 // ---------- what stands around it ----------
 function seat(box, p) {
   let b = box.querySelector(`[data-p="${p}"]`); if (!b) { b = el('div'); b.dataset.p = p; b.innerHTML = '<span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span><div class="who"><span class="name"><span class="nm"></span><span class="sub" hidden></span></span><span class="state" aria-live="polite"></span></div><div class="pts"><small></small><b></b></div>'; box.append(b); }
-  const st = shown(), s = BK.scoreOf(st, p), near = p === home(), over = st.over || !RV && !!G?.over, win = over && !closing() ? winners() : null, act = !over && st.cur === p, think = act && !!G && !RV && (G.ai && !isHuman(p) || G.mode === 'online' && !near), m = modeNow();
-  const cls = `seat-bar ${near ? 'you' : 'opp'}${act ? ' active' : ''}${think ? ' thinking' : ''}${st.out[p] ? ' out' : ''}${peek === p ? ' peek' : ''}${win && win.length === 1 ? win[0] === p ? ' won' : ' lost' : ''}`; if (b.className !== cls) b.className = cls; b.style.setProperty('--c', `var(--b${p})`);
-  setText(b.querySelector('.nm'), nameOf(p)); const sub = b.querySelector('.sub'), ai = m === 'ai' ? !near : m === 'local' && !RV && !!G?.aiSeats[p]; sub.hidden = !ai; if (ai) setText(sub, m === 'local' ? 'AI' : LV[RV ? RV.rec.level : G.level] || '');
-  setText(b.querySelector('.state'), over ? '' : st.out[p] ? s.left ? '둘 곳이 없어요' : '다 놓았어요' : near && act && myTurn() && G.moves.length < st.np*2 ? BK.isFirst(st, p) ? '조각을 골라 시작 칸에 놓으세요' : '모서리가 닿게 이어 놓으세요' : ''); setText(b.querySelector('.pts small'), over ? '' : `조각 ${s.left}개`);
+  const st = shown(), s = BK.scoreOf(st, p), near = own(p) === own(home()), first = !st.two || p < 2, over = st.over || !RV && !!G?.over, win = over && !closing() ? winners() : null, act = !over && st.cur === p, think = act && !!G && !RV && (G.ai && !isHuman(p) || G.mode === 'online' && !near), m = modeNow();
+  const cls = `seat-bar ${near ? 'you' : 'opp'}${act ? ' active' : ''}${think ? ' thinking' : ''}${st.out[p] ? ' out' : ''}${peek === p ? ' peek' : ''}${win && win.length === 1 ? win[0] === own(p) ? ' won' : ' lost' : ''}`; if (b.className !== cls) b.className = cls; b.style.setProperty('--c', `var(--b${p})`);
+  // two colours: the name and all the points stand with the first
+  setText(b.querySelector('.nm'), first ? nameOf(p) : ''); const sub = b.querySelector('.sub'), ai = m === 'ai' ? !near : m === 'local' && !RV && !!G?.aiSeats[own(p)], sum = st.two ? totals(st)[own(p)] : s.total; sub.hidden = !ai || !first; if (ai) setText(sub, m === 'local' ? 'AI' : LV[RV ? RV.rec.level : G.level] || '');
+  setText(b.querySelector('.state'), over || st.two ? '' : st.out[p] ? s.left ? '둘 곳이 없어요' : '다 놓았어요' : near && act && myTurn() && G.moves.length < st.np*2 ? BK.isFirst(st, p) ? '조각을 골라 시작 칸에 놓으세요' : '모서리가 닿게 이어 놓으세요' : ''); setText(b.querySelector('.pts small'), over ? '' : st.two && st.out[p] ? s.left ? '둘 곳이 없어요' : '다 놓았어요' : `조각 ${s.left}개`);
   // the score runs up once the piece has come down
-  const n = b.querySelector('.pts b'), was = +n.dataset.n || 0; if (was !== s.total || !n.textContent) { n.dataset.n = s.total; if (still.matches || RV || s.total <= was) n.textContent = s.total; else { const t0 = performance.now(), go = t => { if (+n.dataset.n !== s.total) return; const k = Math.min(1, Math.max(0, t - t0 - 330)/420); n.textContent = Math.round(was + (s.total - was)*(1 - (1 - k)**3)); if (k < 1) requestAnimationFrame(go); }; n.textContent = was; requestAnimationFrame(go); } }
+  const n = b.querySelector('.pts b'), was = +n.dataset.n || 0; n.classList.toggle('no', !first); if (was !== sum || !n.textContent) { n.dataset.n = sum; if (still.matches || RV || sum <= was) n.textContent = sum; else { const t0 = performance.now(), go = t => { if (+n.dataset.n !== sum) return; const k = Math.min(1, Math.max(0, t - t0 - 330)/420); n.textContent = Math.round(was + (sum - was)*(1 - (1 - k)**3)); if (k < 1) requestAnimationFrame(go); }; n.textContent = was; requestAnimationFrame(go); } }
   b.title = near ? '' : T('남은 조각 보기');
   if (!near) { let e = b.querySelector('.left-in'); if (!e) { e = el('div', 'left-in'); e.setAttribute('aria-hidden', 'true'); b.append(e); } const k = st.left.slice(p*PER, p*PER + PER).join(''); if (e.dataset.k !== k) { e.dataset.k = k; e.innerHTML = ORDER.filter(id => st.left[p*PER + id]).map(id => tiny(id)).join(''); } }
 }
 function seats() {
-  const st = shown(); if (!st || setup()) return; const h = home(), top = $('tops'), box = $('mine'), ps = Array.from({ length: st.np - 1 }, (_, i) => (h + 1 + i) % st.np); top.classList.toggle('many', st.np > 2); document.documentElement.classList.toggle('many', st.np > 2);
-  for (const b of [...top.children]) if (!ps.includes(+b.dataset.p)) b.remove(); for (const p of ps) seat(top, p); ps.forEach((p, i) => { const b = top.querySelector(`[data-p="${p}"]`); if (top.children[i] !== b) top.insertBefore(b, top.children[i]); }); for (const b of [...box.children]) if (+b.dataset.p !== h) b.remove(); seat(box, h);
+  const st = shown(); if (!st || setup()) return; const h = home(), top = $('tops'), box = $('mine'), w = own(h), ps = st.two ? [1 - w, 3 - w] : Array.from({ length: st.np - 1 }, (_, i) => (h + 1 + i) % st.np), mine = st.two ? [w, w + 2] : [h]; top.classList.toggle('many', st.np > 2 && !st.two); for (const e of [top, box]) e.classList.toggle('two', st.two); document.documentElement.classList.toggle('many', st.np > 2);
+  for (const b of [...top.children]) if (!ps.includes(+b.dataset.p)) b.remove(); for (const p of ps) seat(top, p); ps.forEach((p, i) => { const b = top.querySelector(`[data-p="${p}"]`); if (top.children[i] !== b) top.insertBefore(b, top.children[i]); }); for (const b of [...box.children]) if (!mine.includes(+b.dataset.p)) b.remove(); for (const p of mine) seat(box, p);
 }
-$('tops').onclick = e => { const b = e.target.closest('.seat-bar'); if (!b || !G || RV || G.over) return; const p = +b.dataset.p, was = peek; letGo(); peek = was === p ? -1 : p; seats(); tray(); };      // an opponent's pieces, in the place of mine
-document.addEventListener('pointerdown', e => { if (peek >= 0 && !e.target.closest?.('.tops')) { peek = -1; seats(); tray(); } });
+$('tops').onclick = $('mine').onclick = e => { const b = e.target.closest('.seat-bar'); if (!b || !G || RV || G.over) return; const p = +b.dataset.p, was = peek; if (b.closest('#mine') && !G.st.two) return; letGo(); peek = was === p || p === home() ? -1 : p; seats(); tray(); };      // an opponent's pieces, in the place of mine
+document.addEventListener('pointerdown', e => { if (peek >= 0 && !e.target.closest?.('.tops, #mine.two')) { peek = -1; seats(); tray(); } });
 function hands() { const on = !!sel && myTurn(); document.body.classList.toggle('holding', on); if (!on) return; if (!whyT) setText($('why'), ghost ? '' : '판에 놓아 보세요'); $('putBtn').classList.toggle('off', !(ghost && ghost.legal)); }
 // given up: the other side has won, among several the one with most
-const winners = () => { if (RV || G.quit == null) return BK.results(shown()).winners; const n = p => BK.scoreOf(G.st, p).total; return [Array.from({ length: G.st.np }, (_, p) => p).filter(p => p !== G.quit).sort((a, b) => n(b) - n(a))[0]]; }, closing = () => performance.now() < closeTill;
+const winners = () => { if (RV || G.quit == null) return BK.results(shown()).winners; if (G.st.two) return [1 - G.quit]; const n = p => BK.scoreOf(G.st, p).total; return [Array.from({ length: G.st.np }, (_, p) => p).filter(p => p !== G.quit).sort((a, b) => n(b) - n(a))[0]]; }, closing = () => performance.now() < closeTill;
 function say(t) { toastText = t; clearTimeout(toastT); if (t) toastT = setTimeout(() => { toastText = ''; status(); }, 2600); status(); }
-const lookLive = k => look({ rec: { moves: G.moves, level: G.level }, live: true, np: G.st.np, mode: G.mode, home: home() }, k); let btnKey = '';
+const lookLive = k => look({ rec: { moves: G.moves, level: G.level }, live: true, np: seatsOf(G.st), mode: G.mode, home: own(home()) }, k); let btnKey = '';
 function status() {
   const box = $('status'), t = $('statusText'), body = document.body, end = !!G && G.over && !RV && !closing() && !setup(), btns = []; let text = setup() ? '' : toastText;
   body.classList.toggle('viewing', !!RV); body.classList.toggle('given', !!G && G.quit != null); body.classList.toggle('recording', !!RV && !RV.live); body.classList.toggle('closing', !!G && !RV && G.st.over && closing());
   if (RV) { text = `기록 보기 · ${RV.k} / ${RV.total}`; btns.push(['닫기', closeReplay]); }
   else if (end) {
-    const w = winners(), sc = Array.from({ length: G.st.np }, (_, p) => [p, BK.scoreOf(G.st, p).total]).sort((a, b) => b[1] - a[1]);
-    text = [w.length > 1 ? '무승부' : G.mode === 'local' ? `${nameOf(w[0])} 승리` : w[0] === G.mySeat ? '이겼어요!' : G.mode === 'ai' ? 'AI 승리' : '패배', ...(G.quit != null ? ['기권'] : []), ...(G.st.np === 2 ? [sc.map(([p, n]) => `${T(nameOf(p))} ${n}`).join(' : ')] : sc.map(([p, n]) => `${T(nameOf(p))} ${n}`))].join(' · ');
+    const w = winners(), sc = totals(G.st).map((n, p) => [p, n]).sort((a, b) => b[1] - a[1]);
+    text = [w.length > 1 ? '무승부' : G.mode === 'local' ? `${nameOf(w[0])} 승리` : w[0] === G.mySeat ? '이겼어요!' : G.mode === 'ai' ? 'AI 승리' : '패배', ...(G.quit != null ? ['기권'] : []), ...(seatsOf(G.st) === 2 ? [sc.map(([p, n]) => `${T(nameOf(p))} ${n}`).join(' : ')] : sc.map(([p, n]) => `${T(nameOf(p))} ${n}`))].join(' · ');
     btns.push(['기록 보기', () => lookLive(G.moves.length)], ['새 게임', () => G.mode === 'online' ? Online.requestRematch() : askNew(), true]);
   }
   const plain = !btns.length; box.classList.toggle('result', end); box.classList.toggle('plain', plain); box.classList.toggle('gone', plain && !text); box.dataset.res = !end ? '' : G.mode === 'local' || winners().length > 1 ? 'end' : winners()[0] === G.mySeat ? 'win' : 'loss';
@@ -701,12 +710,12 @@ function refresh() { hands(); seats(); tray(); status(); paint(); moves(); tools
 let onlineSeat = -1;      // my seat while a room is on
 // the game again from a list of moves, as far as they are allowed: taking back, a room that is synced, a game left in the middle
 function rebuildFrom(list) {
-  const st = BK.newState(G.st.np), kept = []; BK.settle(st); for (const m of list) { if (!isLegal(st, m)) break; BK.play(st, m); kept.push(m); }
+  const st = BK.newState(seatsOf(G.st), G.st.N), kept = []; BK.settle(st); for (const m of list) { if (!isLegal(st, m)) break; BK.play(st, m); kept.push(m); }
   Object.assign(G, { st, moves: kept, gen: ++gen, busy: false, ai: false, over: false, quit: null }); aim = null; StageScene.hush(0); turnStart();
 }
 function beginGame(from) {
   document.body.classList.remove('setup'); halt(); const on = onlineSeat >= 0, mode = on ? 'online' : cfg.mode; laid = false; closeTill = 0; toastText = ''; RV = null; peek = -1; aim = null; seatNear = 0;
-  G = { gen: ++gen, mode, mySeat: Math.max(0, onlineSeat), level: cfg.level, aiSeats: mode === 'local' ? cfg.aiSeats.slice(0, cfg.np) : [], st: BK.newState(cfg.np), moves: [], t0: Date.now(), busy: false, ai: false, over: false, quit: null }; BK.settle(G.st); if (from) rebuildFrom(from); else { turnStart(); if (mode !== 'online') Tour.first(); }
+  G = { gen: ++gen, mode, mySeat: Math.max(0, onlineSeat), level: cfg.level, aiSeats: mode === 'local' ? cfg.aiSeats.slice(0, cfg.np) : [], st: BK.newState(cfg.np, on ? 14 : cfg.size), moves: [], t0: Date.now(), busy: false, ai: false, over: false, quit: null }; BK.settle(G.st); if (from) rebuildFrom(from); else { turnStart(); if (mode !== 'online') Tour.first(); }
 }
 function halt() { Tour.end(); gen++; pending = null; sel = ghost = hold = null; pinned = false; StageScene.hush(0); stopReplay(); }
 function toSetup() { halt(); G = RV = null; toastText = ''; Setup.enter(() => { controls(); refresh(); }); }
@@ -714,8 +723,8 @@ const startNew = () => { StageScene.hush(.5, 90); Setup.leave(() => beginGame())
 function turnStart() { sel = ghost = hold = null; pinned = false; if (G.st.over) return endGame(); G.busy = G.ai = false; if (!isHuman(G.st.cur) && G.mode !== 'online') askAI(G.st.cur); refresh(); }
 function doMove(m) {
   const my = G.gen, had = G.st.out.slice(), mine = isHuman(m.p); G.busy = true; G.ai = false; G.moves.push(m); BK.play(G.st, m); if (G.mode === 'online' && m.p === G.mySeat && window.Online) Online.sent(encMove(m)); if (!StageScene.on) sound('resin');
-  if (G.st.over) { closeTill = performance.now() + (still.matches ? 0 : 1900); if (!still.matches) StageScene.slow(.6, 900); } StageScene.weight(m.p === home() ? .3 : .1); paint(); sel = ghost = hold = null; pinned = false; aim = null; refresh();
-  const left = G.st.out.findIndex((v, p) => v && !had[p]); if (left >= 0 && !G.st.over) setTimeout(() => { if (G?.gen === my && !G.over) say(`${nameOf(left)} · ${BK.scoreOf(G.st, left).left ? '둘 곳이 없어요' : '다 놓았어요'}`); }, 800);
+  if (G.st.over) { closeTill = performance.now() + (still.matches ? 0 : 1900); if (!still.matches) StageScene.slow(.6, 900); } StageScene.weight(own(m.p) === own(home()) ? .3 : .1); paint(); sel = ghost = hold = null; pinned = false; aim = null; refresh();
+  const left = G.st.out.findIndex((v, p) => v && !had[p]); if (left >= 0 && !G.st.over) setTimeout(() => { if (G?.gen === my && !G.over) say(`${G.st.two ? HUES[left] : nameOf(left)} · ${BK.scoreOf(G.st, left).left ? '둘 곳이 없어요' : '다 놓았어요'}`); }, 800);
   setTimeout(() => { if (G?.gen === my) turnStart(); }, mine ? 330 : StageScene.on && !still.matches ? 700 : 260);
 }
 function worker() {      // the engine beside the page; where there are no workers, in the page itself
@@ -731,8 +740,8 @@ function askAI(p) {
   pick(p, m => setTimeout(() => { if (G?.gen !== my) return; StageScene.hush(0); if (RV) closeReplay(); if (!m) { G.st.out[p] = 1; BK.settle(G.st); return turnStart(); } doMove(m); }, Math.max(0, least - performance.now() + t0)));
 }
 function endGame() {
-  Object.assign(G, { over: true, busy: false, ai: false }); const my = G.gen, w = winners(), draw = w.length > 1, result = draw ? 'draw' : G.mode === 'ai' ? w[0] === 0 ? 'win' : 'loss' : 'p' + (w[0] + 1), scores = Array.from({ length: G.st.np }, (_, p) => BK.scoreOf(G.st, p).total);
-  const rec = Records.save({ game: 'blocks', mode: G.mode, level: G.mode === 'ai' ? G.level : null, you: G.mode === 'ai' ? 0 : null, result, reason: G.quit != null ? 'resign' : 'nomoves', moveCount: G.moves.length, moves: G.moves.map(({ p, id, o, r, c }) => ({ p, id, o, r, c })), setup: { np: G.st.np }, scores, durationSec: Math.round((Date.now() - G.t0)/1000) });
+  Object.assign(G, { over: true, busy: false, ai: false }); const my = G.gen, w = winners(), draw = w.length > 1, result = draw ? 'draw' : G.mode === 'ai' ? w[0] === 0 ? 'win' : 'loss' : 'p' + (w[0] + 1), scores = totals(G.st);
+  const rec = Records.save({ game: 'blocks', mode: G.mode, level: G.mode === 'ai' ? G.level : null, you: G.mode === 'ai' ? 0 : null, result, reason: G.quit != null ? 'resign' : 'nomoves', moveCount: G.moves.length, moves: G.moves.map(({ p, id, o, r, c }) => ({ p, id, o, r, c })), setup: { np: seatsOf(G.st), size: G.st.N }, scores, durationSec: Math.round((Date.now() - G.t0)/1000) });
   if (rec) G.prize = Records.prize(rec); if (G.mode === 'ai') Stats.record('blocks', G.level, result); refresh(); records(); setTimeout(() => { if (G?.gen !== my) return; if (G.quit == null) sound(draw || G.mode === 'local' ? 'draw' : w[0] === G.mySeat ? 'win' : 'loss'); refresh(); }, Math.max(0, closeTill - performance.now()) + 20);
 }
 function undo() { if (sel) return letGo(); if (RV?.live) closeReplay(); if (!running() || G.busy) return; let k = G.moves.length - 1; while (k >= 0 && !isHuman(G.moves[k].p)) k--; if (k < 0) return; sound('back'); rebuildFrom(G.moves.slice(0, k)); }
@@ -783,7 +792,7 @@ const Tour = (() => {
 
 // ---------- games looked at again ----------
 function look(v, k) { sel = ghost = null; peek = -1; stopReplay(); RV = { ...v, total: v.rec.moves.length }; lookAt(k); }
-let lookedAt = -1e9; function lookAt(k) { if (!RV) return; const t = performance.now(); fast = t - lookedAt < 380; lookedAt = t; RV.k = Math.max(0, Math.min(k, RV.total)); RV.st = BK.replay(RV.np, RV.rec.moves, RV.k); refresh(); fast = false; }
+let lookedAt = -1e9; function lookAt(k) { if (!RV) return; const t = performance.now(); fast = t - lookedAt < 380; lookedAt = t; RV.k = Math.max(0, Math.min(k, RV.total)); RV.st = BK.replay(RV.np, RV.rec.moves, RV.k, RV.live ? G.st.N : RV.rec.setup.size); refresh(); fast = false; }
 function stopReplay() { clearInterval(replayT); replayT = 0; }
 function closeReplay() { stopReplay(); if (!RV) return; const saved = !RV.live; RV = null; if (saved && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search); if (!G) return toSetup(); refresh(); }
 function openReplay(rec) { if (!rec || !rec.setup || !Array.isArray(rec.moves)) return false; halt(); G = null; Setup.leave(); document.body.classList.remove('setup'); look({ rec, live: false, np: rec.setup.np, mode: rec.mode, home: rec.you || 0 }, rec.moves.length); return true; }
@@ -796,7 +805,7 @@ $('vwKeys').onclick = e => {
 const gal = Stage.gallery({
   id: 'blocks', foes: FOES, kinds: { local: '여럿이서' }, outcome: r => /^p\d$/.test(r.result) ? r.result[1] + 'P 승' : null,
   picture(s, home, S) { const N = s.N, u = S*.88/N, o = S*.06, d = ['', '', '', '']; let bed = ''; s.board.forEach((v, k) => { const w = (u - .6).toFixed(2), q = `M${(o + (k % N)*u + .3).toFixed(1)} ${(o + Math.floor(k/N)*u + .3).toFixed(1)}h${w}v${w}h-${w}z`; if (v) d[v - 1] += q; else bed += q; }); return { under: `<path class="sq" d="${bed}"/>`, over: `<g class="pcs">${d.map((q, i) => q && `<path class="k${i}" d="${q}"/>`).join('')}</g>` }; },
-}, ['1P', '2P'], r => { const st = BK.replay(r.setup?.np || 2, r.moves || []); st.over = r.result === 'win' ? 0 : r.result === 'loss' ? 1 : null; return { mode: 'ai', mySeat: 0, blue: 0, line: { at: [st] } }; });
+}, ['1P', '2P'], r => { const st = BK.replay(r.setup?.np || 2, r.moves || [], null, r.setup?.size); st.over = r.result === 'win' ? 0 : r.result === 'loss' ? 1 : null; return { mode: 'ai', mySeat: 0, blue: 0, line: { at: [st] } }; });
 function records() { if (!window.Fx?.records || Fx.records.el.hidden) return; gal($('recList'), Records.list('blocks').filter(r => r.setup), r => { Records.remove('blocks', r.id); records(); }); }
 document.addEventListener('records:open', records);
 
@@ -804,6 +813,7 @@ document.addEventListener('records:open', records);
 function controls() {
   const n = cfg.np, local = cfg.mode === 'local', online = document.body.classList.contains('online-mode'); if (!online) { $('tabAi').setAttribute('aria-selected', !local); $('tabLocal').setAttribute('aria-selected', local); } if (cfg.aiSeats.slice(0, n).every(Boolean)) cfg.aiSeats[0] = false;      // at least one person
   const row = $('playerRow'), at = online && $('olIdle') || $('prepMain'); if (row.parentElement !== at) at.prepend(row);      // how many play is asked for a room as well
+  $('sizeRow').hidden = online || n !== 2; for (const b of $('sizeSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === cfg.size));      // on the large one two players have two colours each
   $('aiRow').hidden = !local; $('levelRow').hidden = local && !cfg.aiSeats.slice(0, n).some(Boolean); const seg = $('aiSeg'); while (seg.children.length > n) seg.lastChild.remove(); for (let i = 0; i < n; i++) { const b = seg.children[i] || seg.appendChild(el('button')); b.type = 'button'; b.dataset.v = i; setText(b, `${i + 1}P ${cfg.aiSeats[i] ? 'AI' : '사람'}`); b.setAttribute('aria-pressed', String(!cfg.aiSeats[i])); }
   for (const b of $('playerSeg').children) b.setAttribute('aria-pressed', String(+b.dataset.v === n)); const box = $('foes'), info = $('foeInfo');
   if (!box.firstChild) for (const [k, f] of Object.entries(FOES)) {
@@ -815,6 +825,7 @@ function controls() {
 $('foes').onkeydown = e => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); const ks = Object.keys(FOES); cfg.level = ks[(ks.indexOf(cfg.level) + d + ks.length) % ks.length]; saveCfg(); controls(); $('foes').querySelector('[aria-checked=true]').focus({ preventScroll: true }); };
 const setMode = v => { const go = () => { cfg.mode = v; saveCfg(); if (G || RV) toSetup(); else { controls(); refresh(); } }; if (running() && v !== cfg.mode) Fx.ask({ title: '새 게임을 시작할까요?', body: '진행 중인 판은 사라져요.', cancel: '계속하기', ok: '새 게임', confirm: go }); else go(); };
 $('tabAi').onclick = () => setMode('ai'); $('tabLocal').onclick = () => setMode('local'); $('playerSeg').onclick = e => { const v = +e.target.dataset?.v; if (v) { cfg.np = v; saveCfg(); controls(); } };
+$('sizeSeg').onclick = e => { const v = +e.target.dataset?.v; if (v) { cfg.size = v; saveCfg(); controls(); } };
 $('aiSeg').onclick = e => { const i = e.target.dataset?.v; if (i === undefined) return; const next = cfg.aiSeats.slice(0, cfg.np); next[i] = !next[i]; if (next.every(Boolean)) return; cfg.aiSeats[i] = next[i]; saveCfg(); controls(); };
 $('startBtn').onclick = startNew; $('undoBtn').onclick = undo; $('newBtn').onclick = () => G?.mode === 'online' ? Online.requestRematch() : askNew();
 addEventListener('keydown', e => {      // R F turn the piece, the arrows move it, Enter lays it, Esc puts it back; the arrows go through a game looked at
@@ -829,12 +840,12 @@ wrap.addEventListener('click', e => { if (!G || !G.over || RV || closing() || G.
 function park() {
   Tour.end();
   if (!G || G.mode === 'online') return; if (!running()) { try { localStorage.removeItem('blocks-open'); } catch { } UI.float('blocks', false); return; }
-  try { localStorage.setItem('blocks-open', JSON.stringify({ mode: G.mode, level: G.level, np: G.st.np, aiSeats: G.aiSeats, moves: G.moves.map(encMove), sec: Math.round((Date.now() - G.t0)/1000) })); } catch { } UI.float('blocks');
+  try { localStorage.setItem('blocks-open', JSON.stringify({ mode: G.mode, level: G.level, np: seatsOf(G.st), size: G.st.N, aiSeats: G.aiSeats, moves: G.moves.map(encMove), sec: Math.round((Date.now() - G.t0)/1000) })); } catch { } UI.float('blocks');
 }
 function resume() {
   let r = null; try { r = JSON.parse(localStorage.getItem('blocks-open') || 'null'); } catch { } if (!r || !Array.isArray(r.moves) || !r.moves.length || ![2, 3, 4].includes(r.np) || !['ai', 'local'].includes(r.mode) || !LV[r.level]) return false;
-  const st = BK.newState(r.np), list = []; BK.settle(st); for (const n of r.moves) { const m = decMove(n, st.cur); if (!isLegal(st, m)) return false; BK.play(st, m); list.push(m); } if (st.over) return false;
-  Object.assign(cfg, { mode: r.mode, level: r.level, np: r.np }); if (r.mode === 'local' && Array.isArray(r.aiSeats)) cfg.aiSeats = [0, 1, 2, 3].map(i => !!r.aiSeats[i]); controls(); Setup.leave(() => { beginGame(list); G.t0 = Date.now() - (r.sec || 0)*1000; UI.back('blocks'); say('두던 판을 이어서 해요'); }); return true;
+  const st = BK.newState(r.np, r.size), list = []; BK.settle(st); for (const n of r.moves) { const m = decMove(n, st.cur); if (!isLegal(st, m)) return false; BK.play(st, m); list.push(m); } if (st.over) return false;
+  Object.assign(cfg, { mode: r.mode, level: r.level, np: r.np, ...(r.np === 2 ? { size: r.size === 20 ? 20 : 14 } : {}) }); if (r.mode === 'local' && Array.isArray(r.aiSeats)) cfg.aiSeats = [0, 1, 2, 3].map(i => !!r.aiSeats[i]); controls(); Setup.leave(() => { beginGame(list); G.t0 = Date.now() - (r.sec || 0)*1000; UI.back('blocks'); say('두던 판을 이어서 해요'); }); return true;
 }
 UI.park = park; addEventListener('pagehide', park); document.addEventListener('visibilitychange', () => { if (document.hidden) park(); }); addEventListener('hashchange', () => { if (!fromHash() && RV && !RV.live) closeReplay(); });
 
@@ -859,7 +870,7 @@ const leaveRoom = () => { onlineSeat = -1; toSetup(); };
 Online.mount({
   id: 'blocks', colors: [0, 1, 2, 3], colorName: c => (c + 1) + 'P', seats: () => cfg.np, sides: list => sidesOf(list), turn: () => !G || G.over || G.st.over ? null : G.st.cur,
   enter(c, lobby) { if (lobby) return leaveRoom(); onlineSeat = c; if (window.Online?.seatCount) cfg.np = Online.seatCount; Setup.leave(() => beginGame()); }, leave: leaveRoom,
-  load(ms) { if (!G || G.mode !== 'online') return; const st = BK.newState(G.st.np), list = []; BK.settle(st); for (const n of ms) { const m = decMove(n, st.cur); if (!m || !isLegal(st, m)) break; BK.play(st, m); list.push(m); } rebuildFrom(list); },
+  load(ms) { if (!G || G.mode !== 'online') return; const st = BK.newState(seatsOf(G.st), G.st.N), list = []; BK.settle(st); for (const n of ms) { const m = decMove(n, st.cur); if (!m || !isLegal(st, m)) break; BK.play(st, m); list.push(m); } rebuildFrom(list); },
   play(n) { if (!G || G.mode !== 'online' || G.over) return false; const m = decMove(n, G.st.cur); if (!m || !isLegal(G.st, m)) return false; if (RV) closeReplay(); doMove(m); return true; },
   // a seat without a person: this page plays it, then the move goes to the room
   aiPlay(p, done) { if (!G || G.mode !== 'online' || G.over || G.st.cur !== p) return done(-1); const my = G.gen; pick(p, m => { if (!G || G.gen !== my || !m || !isLegal(G.st, m)) return done(-1); doMove(m); done(encMove(m)); }); },
@@ -881,7 +892,7 @@ const howto = (() => {
   const STARTS = [[4, 4], [9, 9]];   // 2-player start squares
   // each step: t title, x text, base = pieces always on the board, f = frames (c caption, add = pieces placed in that frame, g = ghost, ov = overlay)
         const STEPS = [
-        {t:'목표', x:'두 사람이 번갈아 조각을 한 개씩 놓아요. 점수는 놓은 칸 수에 보너스를 더한 값이고, 점수가 가장 높은 사람이 이겨요. 2명은 14×14, 3~4명은 20×20 보드에서 해요.', base:[], f:[
+        {t:'목표', x:'두 사람이 번갈아 조각을 한 개씩 놓아요. 점수는 놓은 칸 수에 보너스를 더한 값이고, 점수가 가장 높은 사람이 이겨요. 2명은 14×14 듀오나, 두 색씩 번갈아 놓는 20×20을 골라요. 3~4명은 20×20 보드에서 해요.', base:[], f:[
           {c:'점선 칸이 각자의 시작 칸이에요'},
           {c:'파랑이 시작 칸에 첫 조각을 놓았어요', add:[P(0,4,4,['XXXX'])]},
           {c:'주황도 같은 방식으로 번갈아 놓아요', add:[P(1,9,9,['XX','XX'])]}]},

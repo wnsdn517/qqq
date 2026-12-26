@@ -127,14 +127,14 @@ vec3 air(vec3 ro, vec3 rd, float T){
     }
     const dots = new Set(g.dots || []), begin = new Map(g.starts || []); dyes();
     for (let k = 0; k < n*n; k++) { const q = cells[k]; q.wd = dots.has(k) ? 1 : 0; if (q.wd) q.dc = g.home; q.ws = begin.has(k) ? 1 : 0; if (q.ws) q.sc = begin.get(k); }
-    if (g.won != null && wonWas == null && !fresh && !calm) { over = since + 320; for (const m of men) if (m.p === g.won) m.hop = over + Math.hypot(m.x, m.y)*1.5; } else if (g.won == null) over = 0; wonWas = g.won ?? null; out = g.out || [];
+    if (g.won != null && wonWas == null && !fresh && !calm) { over = since + 320; for (const m of men) if ((g.two ? m.p % 2 : m.p) === g.won) m.hop = over + Math.hypot(m.x, m.y)*1.5; } else if (g.won == null) over = 0; wonWas = g.won ?? null; out = g.out || [];
   }
 
   function step(t, dt, S) {
     let busy = false; const low = 1 - .35*S.side, go = (v, to, ms = 120) => { const d = to - v; if (Math.abs(d) < .003) return to; busy = true; return S.still ? to : v + d*(1 - Math.exp(-dt/ms)); };
     const won = st && st.won != null && t >= (over || 0) ? st.won : null;
     for (const m of men.slice()) {
-      let base = won !== null && won >= 0 ? (m.p === won ? 1.0 : .14) : m.late ? 1.05 : out[m.p] ? .20 : .50; if (m.flash) { const a = t - m.flash; busy = true; if (a >= 0) { if (m.say) { if (st && m.p === st.home && S.at !== 'lobby') S.onland?.('turn', m.say + 1); m.say = 0; } base += m.amp*Math.exp(-a/300); } if (a > 1700) m.flash = 0; }
+      let base = won !== null && won >= 0 ? ((st?.two ? m.p % 2 : m.p) === won ? 1.0 : .14) : m.late ? 1.05 : out[m.p] ? .20 : .50; if (m.flash) { const a = t - m.flash; busy = true; if (a >= 0) { if (m.say) { if (st && (st.two ? m.p % 2 === st.home % 2 : m.p === st.home) && S.at !== 'lobby') S.onland?.('turn', m.say + 1); m.say = 0; } base += m.amp*Math.exp(-a/300); } if (a > 1700) m.flash = 0; }
       if (m.sink) { const u = clamp((t - m.sink.t0)/m.sink.dur); busy = true; m.z = -(H + 1)*u*u; if (u >= 1) men.splice(men.indexOf(m), 1); continue; }
       if (m.rise) { const u = clamp((t - m.rise.t0)/m.rise.dur); busy = true; m.z = -(H + 1)*Math.pow(1 - u, 3); if (u >= 1) { m.rise = null; m.z = 0; } }
       if (m.fly) {
