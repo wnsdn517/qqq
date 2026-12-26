@@ -387,7 +387,7 @@ void main(){
     }
     // one new wall is a move: it falls in from above and lands hard.  Many at once (another position) rise out of the floor
     if (fresh.length === 1 && !calm && !fast && !still.matches) {
-      const w = fresh[0], seen = ghosts.some(q => q.kind !== 'bad' && String(slot(q)) === String(w.rect));     // it was standing there as a preview: it only settles and turns to stone
+      const w = fresh[0], seen = ghosts.some(q => q.kind !== 'bad' && q.kind !== 'no' && String(slot(q)) === String(w.rect));     // it was standing there as a preview: it only settles and turns to stone
       w.fall = true; w.landed = false; w.color = g.last ? g.last.color : g.colors[g.by ?? 0]; w.drop = seen ? 30 : DROP; w.shown = seen;
     }
     for (const [k, w] of walls) if (!keep.has(k) && w.to === 26) { w.fall = false; w.glint = null; w.from = Math.min(w.z, 26); w.to = -8; w.t0 = t + (calm ? Math.random()*250 : 0); w.dur = still.matches ? 1 : rise*.8; }
@@ -404,7 +404,7 @@ void main(){
   }
   const cell = v => -248 + v*STEP + 24, slot = w => { const x = -248 + w.c*STEP, y = -248 + w.r*STEP; return w.o === 'H' ? [x, y + 48, x + 104, y + 56] : [x + 48, y, x + 56, y + 104]; };
   const RED = [.80, .10, .16], GREEN = [.06, .62, .20];
-  // see-through walls: [{r, c, o, kind: 'stone' | 'bad' | 'good' | 0 | 1 (a player's colour), a: opacity}]
+  // see-through walls: [{r, c, o, kind: 'stone' | 'bad' (it shakes) | 'no' | 'good' | 0 | 1 (a player's colour), a: opacity}]
   function show(list) { const sig = JSON.stringify(list); if (sig === ghosts.sig) return; if (list.some(q => q.kind === 'bad') && !ghosts.some(q => q.kind === 'bad')) badAt = now(); ghosts = list.slice(0, 3); ghosts.sig = sig; if (on && name === 'play') wake(); }
   function sync(g) { live = g; if (on && name !== 'lobby') { const f = camTo && Math.abs(Math.cos(camTo.roll) - (g.flip ? -1 : 1)) > 1; apply(g); if (f) { camWay = ease; camDur = still.matches ? 1 : 450; place(false); tell(name === 'play'); } } }
 
@@ -564,7 +564,7 @@ void main(){
     const hi = new Float32Array(24), hc = new Float32Array(18), gh = new Float32Array(12), gc = new Float32Array(12), mk = new Float32Array(8), mc = new Float32Array(6);
     [...lit.values()].sort((x, y) => y.a - x.a).slice(0, 6).forEach((l, i) => { hi.set([cell(l.c), cell(l.r), l.a, l.rim], i*4); hc.set(l.col, i*3); });
     [...rims.values()].slice(-2).forEach((m, i) => { mk.set(m.rect, i*4); mc.set(m.col.map(v => v*m.a), i*3); }); V('uniform4fv', U.uMk, mk); V('uniform3fv', U.uMkC, mc);
-    if (name === 'play') ghosts.forEach((q, i) => { const r = slot(q); if (q.kind === 'bad') { const a = last - badAt, k = a < 460 ? 5*Math.exp(-a/140)*Math.sin(a/20) : 0, v = q.o === 'V' ? 0 : 1; r[v] += k; r[v + 2] += k; } gh.set(r, i*4); gc.set([...(q.kind === 'bad' ? RED : q.kind === 'good' ? GREEN : q.kind === 'stone' ? stone : P[q.kind]), q.a], i*4); });
+    if (name === 'play') ghosts.forEach((q, i) => { const r = slot(q); if (q.kind === 'bad') { const a = last - badAt, k = a < 460 ? 5*Math.exp(-a/140)*Math.sin(a/20) : 0, v = q.o === 'V' ? 0 : 1; r[v] += k; r[v + 2] += k; } gh.set(r, i*4); gc.set([...(q.kind === 'bad' || q.kind === 'no' ? RED : q.kind === 'good' ? GREEN : q.kind === 'stone' ? stone : P[q.kind]), q.a], i*4); });
     V('uniform4fv', U.uHi, hi); V('uniform3fv', U.uHiC, hc); V('uniform4fv', U.uGh, gh); V('uniform4fv', U.uGhC, gc);
     const now1 = seen.join(); if (now1 !== was) { was = now1; sample = 0; sort(s, n, lr, lt); } else if (busy || sample >= SAMPLES) return;
     const [jx, jy] = JIT[sample]; gl.uniform2f(U.uJit, jx, jy);
