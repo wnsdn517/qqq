@@ -24,16 +24,14 @@
 /* a pill beside each plate: turn it left, turn it right */
 .arrows .turn { cursor: pointer; } .arrows .bg { fill: light-dark(#fff, #262b34); transition: fill .15s; } .arrows .ic { fill: none; stroke: var(--ink); stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; } .arrows .mid { stroke: var(--line-strong); stroke-width: 1.2; opacity: .45; pointer-events: none; } .arrows .pill { filter: drop-shadow(0 4px 10px rgb(0 0 0 / .28)); }
 .arrows .hot .bg { fill: var(--go); } .arrows .hot .ic { stroke: #fff; }
-.arrows.in .pill { animation: pillIn .36s cubic-bezier(.16,1,.3,1) calc(var(--i)*35ms) backwards; } @keyframes pillIn { from { opacity: 0; transform: scale(.7); } } body:is(.setup, .viewing) .arrows { display: none; } @media (prefers-reduced-motion: reduce) { .arrows.in .pill { animation: none; } }
+.arrows.in .pill { animation: pillIn .36s cubic-bezier(.16,1,.3,1) calc(var(--i)*35ms) backwards; } @keyframes pillIn { from { opacity: 0; transform: scale(.7); } } body:is(.setup, .viewing):not(.filming) .arrows { display: none; } @media (prefers-reduced-motion: reduce) { .arrows.in .pill { animation: none; } }
 </style>
 </head>
 <body class="setup" style="--vt-icon: icon-pentago; --vt-title: title-pentago">
 <script src="../odds.js"></script>
 <script src="../stage.js"></script>
-<script>Stage.page({ title: '펜타고', label: '펜타고 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qfzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qfzk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient><linearGradient id="qfzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qfzS)"/><rect x="11" y="11" width="19.5" height="19.5" rx="5" fill="url(#qfzk)"/><rect x="11" y="33.5" width="19.5" height="19.5" rx="5" fill="url(#qfzk)"/><rect x="33.5" y="33.5" width="19.5" height="19.5" rx="5" fill="url(#qfzk)"/><g class="a1"><g transform="rotate(18 44.3 19.7)"><rect x="34.5" y="10" width="19.5" height="19.5" rx="5" fill="url(#qfzb)"/></g></g></svg>' });
-document.querySelector('.rail').insertAdjacentHTML('beforeend', '<details class="panel help" id="help"><summary>도움말</summary></details>');</script>
+<script>Stage.page({ title: '펜타고', label: '펜타고 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qfzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qfzk" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#535d70"/><stop offset="1" stop-color="#434c5d"/></linearGradient><linearGradient id="qfzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qfzS)"/><rect x="11" y="11" width="19.5" height="19.5" rx="5" fill="url(#qfzk)"/><rect x="11" y="33.5" width="19.5" height="19.5" rx="5" fill="url(#qfzk)"/><rect x="33.5" y="33.5" width="19.5" height="19.5" rx="5" fill="url(#qfzk)"/><g class="a1"><g transform="rotate(18 44.3 19.7)"><rect x="34.5" y="10" width="19.5" height="19.5" rx="5" fill="url(#qfzb)"/></g></g></svg>' });</script>
 <script src="../ai-kit.js"></script>
-<script src="../help.js"></script>
 <script src="../stage-scene.js"></script>
 <script src="../pentago-scene.js"></script>
 <script src="../quoridor-sound.js"></script>
@@ -246,31 +244,17 @@ Stage.mount({
       hint: n => pend >= 0 ? '판 하나를 돌리세요 · 끌어도 돼요' : n > 3 ? '' : '빈 홈에 구슬을 놓으세요', ui: () => ({ pend, grip, hot, arrow }),
     };
   },
+  // how it is played: a marble, a plate; the other side does the same; a turn by the finger brings five into a row; then five by the marble alone
+  film: { at: k => A.at(k), async run(f) {
+    const put = (mine, foe) => { const s = start(0); for (const k of mine) s.b[k] = 1; for (const k of foe) s.b[k] = 2; return s; };
+    await f.set(put([6, 8, 10, 29], [2, 15, 22, 27])); f.say('구슬을 하나 놓고'); await f.tap(7, 900); await f.wait(900);
+    const a = arrows.spots.find(a => a.q === 3 && a.dir > 0); f.say('판 하나를 돌려요'); await f.tap([a.x + 32, a.y], 800); f.hide(); await f.wait(1900);
+    f.say('상대도 똑같이'); await f.wait(350); f.foe(code(25, 2, -1)); await f.wait(2300);
+    f.say('끌어서 돌려도 돼요'); await f.tap(16, 800); await f.wait(500); const [x, y] = A.hub(1), way = e => [x + 88*Math.cos(1.5*e - 2.2), y + 88*Math.sin(1.5*e - 2.2)]; await f.drag(way(0), way(1), 1500, way); f.hide(); f.say('다섯 개를 이으면 이겨요'); await f.wait(4600);
+    f.say(''); await f.set(put([0, 7, 14, 21], [9, 16, 26, 24])); f.say('놓자마자 이어도 이겨요'); await f.tap(28, 900); f.hide(); await f.wait(4200);
+  } },
   sides: list => sidesOf(list),
 });
-
-// ---------- how to play ----------
-(() => {
-  const V = 284, z = V/530, X = v => V/2 + v*z, set = o => { const b = Array(36).fill(0); for (const k in o) b[k] = o[k]; return b; }, a0 = { 7: 1, 14: 1, 28: 1, 9: 2, 16: 2, 25: 2 }, row = { 6: 1, 7: 1, 8: 1, 9: 1 };
-  const two = { 0: 1, 1: 1, 2: 1, 3: 1, 11: 1, 24: 2, 25: 2, 26: 2, 27: 2, 22: 2 };
-  GameHelp.mount({
-    details: document.getElementById('help'), title: '펜타고 · 게임 방법', main: '구슬을 하나 놓고, 판 네 개 중 하나를 돌려요. 같은 색 다섯 개를 먼저 이으면 이겨요.',
-    controls: [{ k: '구슬', v: ': 빈 홈을 눌러 놓아요. 돌리기 전에는 다른 홈을 눌러 옮기거나, 다시 눌러 거둘 수 있어요.' }, { k: '돌리기', v: ': 판 옆의 회전 버튼을 누르거나, 판을 손가락으로 돌려요.' }],
-    steps: [
-      { t: '한 수', x: '한 차례에 두 가지를 해요. 먼저 빈 홈에 구슬을 놓고, 그다음 판 하나를 오른쪽이나 왼쪽으로 한 번(90도) 돌려요. 방금 놓은 판이 아니어도 돼요.', f: [{ c: '빈 홈에 구슬을 놓아요', b: set({ ...a0, 21: 1 }), tap: 21 }, { c: '판 하나를 골라 돌려요', b: set({ ...a0, 21: 1 }), turn: [1, 1] }, { c: '구슬도 함께 돌아가요', b: rotate(set({ ...a0, 21: 1 }), 1, 1), glow: 1 }] },
-      { t: '이기기', x: '가로, 세로, 대각선 어디로든 다섯 개를 이으면 이겨요. 구슬을 놓자마자 다섯 개가 되면 돌리지 않고 바로 이겨요.', f: [{ c: '네 개가 이어져 있어요', b: set({ ...row, 20: 2, 27: 2, 33: 2, 31: 2 }) }, { c: '하나를 더 놓으면 바로 승리', b: set({ ...row, 10: 1, 20: 2, 27: 2, 33: 2, 31: 2 }), line: [6, 7, 8, 9, 10] }] },
-      { t: '돌려서 잇기', x: '판을 돌리면 떨어져 있던 구슬이 한 줄이 되기도 해요. 상대의 줄도 이어질 수 있으니 조심하세요.', f: [{ c: '오른쪽 위 판의 두 개가 세로로 있어요', b: set({ 6: 1, 7: 1, 8: 1, 4: 1, 10: 1, 26: 2, 27: 2, 33: 2, 21: 2 }), turn: [1, 1] }, { c: '돌리면 가로로 이어져요', b: rotate(set({ 6: 1, 7: 1, 8: 1, 4: 1, 10: 1, 26: 2, 27: 2, 33: 2, 21: 2 }), 1, 1), line: [6, 7, 8, 10, 11] }] },
-      { t: '무승부', x: '한 번 돌려서 양쪽이 함께 다섯 개를 이으면 비겨요. 홈이 모두 찰 때까지 아무도 못 이어도 비겨요.', f: [{ c: '양쪽이 함께 이었어요', b: set({ 6: 1, 7: 1, 8: 1, 9: 1, 10: 1, 25: 2, 26: 2, 27: 2, 28: 2, 29: 2 }) }] },
-    ],
-    view: `0 0 ${V} ${V}`,
-    draw(svg, fr, prev, NS) {
-      const el = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); svg.append(e); return e; }; el('rect', { width: V, height: V, rx: 18, fill: 'var(--bed)' });
-      for (let q = 0; q < 4; q++) { const [x, y] = A.hub(q); el('rect', { x: X(x - A.HQ), y: X(y - A.HQ), width: 2*A.HQ*z, height: 2*A.HQ*z, rx: 13, class: 'pt-plate', stroke: fr.glow === q ? 'var(--p1)' : 'none', 'stroke-width': 3 }); }
-      fr.b.forEach((v, k) => { const [x, y] = A.at(k); el('circle', { cx: X(x), cy: X(y), r: v ? 15 : 11, class: v ? '' : 'pt-hole', ...(v ? { fill: v === 1 ? 'var(--p1)' : 'var(--p2)' } : {}) }); if (fr.line && v === 1 && fr.line.includes(k) || k === fr.tap) el('circle', { cx: X(x), cy: X(y), r: 18, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5 }); });
-      if (fr.turn) { const [x, y] = A.hub(fr.turn[0]), d = fr.turn[1]; el('path', { d: 'M-40 14A43 43 0 0 1 36 -22M38 -40V-20H18', transform: `translate(${X(x)} ${X(y)}) scale(${d} 1)`, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }); }
-    },
-  });
-})();
 </script>
 <script src="../inapp.js"></script>
 </body>

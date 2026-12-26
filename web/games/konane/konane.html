@@ -25,10 +25,8 @@
 <body class="setup pale" style="--vt-icon: icon-konane; --vt-title: title-konane">
 <script src="../odds.js"></script>
 <script src="../stage.js"></script>
-<script>Stage.page({ title: '코나네', label: '코나네 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qqzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qqzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="qqzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qqzS)"/><path d="M14 31C16 11 48 11 50 31" fill="none" stroke="#434c5d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="14" cy="43" r="7" fill="#0d1015"/><circle cx="32" cy="43" r="7" fill="url(#qqzw)"/><g class="a1"><circle cx="50" cy="43" r="7" fill="url(#qqzb)"/></g></svg>' });
-document.querySelector('.rail').insertAdjacentHTML('beforeend', '<details class="panel help" id="help"><summary>도움말</summary></details>');</script>
+<script>Stage.page({ title: '코나네', label: '코나네 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="qqzS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="qqzw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="qqzb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#qqzS)"/><path d="M14 31C16 11 48 11 50 31" fill="none" stroke="#434c5d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="14" cy="43" r="7" fill="#0d1015"/><circle cx="32" cy="43" r="7" fill="url(#qqzw)"/><g class="a1"><circle cx="50" cy="43" r="7" fill="url(#qqzb)"/></g></svg>' });</script>
 <script src="../ai-kit.js"></script>
-<script src="../help.js"></script>
 <script src="../stage-scene.js"></script>
 <script src="../rooms.js"></script>
 <script src="../men-scene.js"></script>
@@ -287,6 +285,11 @@ Stage.mount({
   flat: g => BOARDS[g.size].flat(g), get coords() { return BOARDS[shownSize].coords; }, picture: (s, home, S) => BOARDS[s.size].picture(flatB(s).map(v => v ? seatOf(v) ^ home : -1), S, !!home),
   say(c, s) { const f = fromK(s, c), t = landK(s, c); return BOARDS[s.size].say(t < 0 ? [f] : [f, t]); },
   art: Table, demo: [8100,8200,6181,8482,6383,6484,4161,5351,7674,5171,8161,5575,8381,3353,5452,7573,8583,6282,8363,4262,8183,3555,8785,6264,5654,2242,2141,1333,3432,4222,1232,1513,2523,3735,2725,5737,7876,6686,2545,8684,5878,8482,3836,8868,1838,4828,1618,4626,5434,1333,1838,3331,4121,6866], demoFrom: 2, demoStart: { size: 8 },
+  // how it is played: shown on the board (stage.js, showFilm)
+  film: { at: k => BOARDS[6].at(k), start: () => start({ size: 6 }), codes: [3400,2400,5434,2624,4525,3335,3634,1333,5636,4244,2123,2426,4121,4424,5254,3313,1434,1131,1214,1513,6121,2646,5456],
+    taps: (c, s) => s.n < 1 ? [fromK(s, c)] : [fromK(s, c), landK(s, c)], async run(f) {
+    await f.from(0); await f.me('돌을 하나씩 들어내고', 900); await f.foe(); await f.me('상대 돌을 뛰어넘어 잡아요'); await f.foe();
+    await f.from(22); await f.me('상대가 뛸 수 없으면 이겨요', 3600); } },
   // the first turn is one tap on a stone that may be lifted; then a stone and its landing place
   hand(api) {
     const H = Object.fromEntries(SIZES.map(n => [n, BOARDS[n].hand(api, rules)])), h = () => H[api.state.size], first = () => opening(api.state), lift = k => toS(api.state, k)*engOf(api.state).F, stone = p => { const k = BOARDS[api.state.size].point(p); return k >= 0 && ways(api.state).includes(lift(k)) ? k : -1; }; let hot = -1;
@@ -297,28 +300,6 @@ Stage.mount({
   sides: list => replaySides(list),
 });
 
-// ---------- how to play ----------
-(() => {
-  const C = 31, O = 4, full = () => Array.from({ length: 64 }, (_, k) => (k % 8 + Math.floor(k/8)) % 2 ? 1 : 2), at = n => (8 - +n[1])*8 + 'abcdefgh'.indexOf(n[0]), but = (...gone) => { const b = full(); for (const n of gone) b[at(n)] = 0; return b; }, put = (b, o) => { for (const n in o) b[at(n)] = o[n]; return b; }, few = o => put(Array(64).fill(0), o);
-  const one = { b: but('d4', 'c4'), s: 'd6', d: ['d4'] }, row = { b2: 1, c2: 2, e2: 2, g5: 2 };
-  GameHelp.mount({
-    details: document.getElementById('help'), title: '코나네 · 게임 방법', main: '번갈아 상대 돌을 뛰어넘어 잡아요. 차례에 뛸 수 있는 돌이 없으면 져요.',
-    controls: [{ k: '두기', v: ': 빛나는 돌을 누르고 내려앉을 칸을 눌러요. 돌을 끌어도 돼요.' }, { k: '숫자', v: ': 이름 옆 숫자는 지금 뛸 수 있는 돌의 수예요. 이 수가 0이 되면 져요.' }],
-    steps: [
-      { t: '목표', x: '상대가 뛸 수 있는 돌을 없애면 이겨요. 순서를 넘길 수는 없어요.', f: [{ c: '돌이 꽉 찬 판에서 시작해요', b: full() }, { c: '뛸 곳이 없는 쪽이 져요', b: few({ a4: 1, h7: 1, d2: 1, e2: 2, f2: 1, c7: 2 }) }] },
-      { t: '첫 두 수', x: '먼저 두는 쪽이 가운데나 모서리의 자기 돌을 하나 들어내요. 다음 사람은 그 빈칸 옆의 자기 돌을 들어내요.', f: [{ c: '가운데의 돌을 하나 들어내요', b: full(), tap: 'd4' }, { c: '빈칸 옆의 돌을 들어내요', b: but('d4'), tap: 'c4' }, { c: '이제 뛸 자리가 생겼어요', b: but('d4', 'c4') }] },
-      { t: '뛰어넘기', x: '바로 옆의 상대 돌을 뛰어넘어 그 너머 빈칸에 내려앉아요. 뛰어넘은 돌은 잡혀요. 대각선으로는 뛸 수 없어요.', f: [{ c: '돌을 고르면 갈 칸이 보여요', ...one }, { c: '뛰어넘은 돌이 잡혔어요', b: put(but('d6', 'd5', 'c4'), { d4: 1 }), x: 'd5' }] },
-      { t: '이어 뛰기', x: '같은 방향으로는 한 번에 여러 개를 뛰어넘을 수 있어요. 중간에 멈춰도 돼요.', f: [{ c: '두 칸 중 어디든 갈 수 있어요', b: few(row), s: 'b2', d: ['d2', 'f2'] }, { c: '끝까지 뛰어 두 개를 잡았어요', b: few({ f2: 1, g5: 2 }) }] },
-    ],
-    view: '0 0 256 256',
-    draw(svg, fr, prev, NS) {
-      const el = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); svg.append(e); }, xy = k => [O + (k % 8 + .5)*C, O + (Math.floor(k/8) + .5)*C]; el('rect', { width: 256, height: 256, rx: 14, fill: 'var(--bed)' });
-      fr.b.forEach((v, k) => { const [x, y] = xy(k); el('circle', { cx: x, cy: y, r: 12.5, fill: 'var(--cell)' }); if (v) el('circle', { cx: x, cy: y, r: 11, fill: v === 1 ? 'var(--p1)' : 'var(--p2)' }); });
-      for (const n of fr.d || []) { const [x, y] = xy(at(n)); el('circle', { cx: x, cy: y, r: 5, fill: 'var(--p1)' }); } for (const n of [fr.s, fr.tap]) if (n) { const [x, y] = xy(at(n)); el('circle', { cx: x, cy: y, r: 14, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5 }); }
-      if (fr.x) { const [x, y] = xy(at(fr.x)); el('path', { d: `M${x - 6} ${y - 6}l12 12M${x + 6} ${y - 6}l-12 12`, stroke: 'var(--ink)', 'stroke-width': 3, 'stroke-linecap': 'round' }); }
-    },
-  });
-})();
 </script>
 <script src="../inapp.js"></script>
 </body>
