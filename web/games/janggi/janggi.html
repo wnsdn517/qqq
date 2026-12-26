@@ -725,10 +725,26 @@ Stage.mount({
   art: JanggiScene, demo: [7898,201,6367,1734,7979,1930,5269,1182,4450,2830,7528,3649,6079,2220,5641,5458,7455,5281,6181,18,8081,1642,6457,3184,5540,782,6088,2302,5087,2640,4533,3093,4915,565,7317,2282,4278,2931,5276,2729,2439,1101,5069,2029,4369,282,2643,4660,2994,1903,5344,1174,2183,5660,6906,6359,2129,1093,6007,652,821,7208,992,1173,5333,791,5831,4705,183], demoStart: { lay: [0,3], bik: 'draw' }, demoFrom: 10,
 
   // how it is played: shown on the board (stage.js, showFilm)
-  film: { at: k => at(k), taps: m => [from(m), to(m)], async run(f) {
-    await f.from(0); await f.me('말마다 가는 길이 달라요', 900); await f.foe();
-    await f.from(30); await f.me('상대 말이 있는 곳으로 가면 잡아요'); await f.foe();
-    await f.from(68); await f.me('궁이 피할 수 없으면 이겨요', 4000); } },
+  // each piece alone with all its ways lit, then what the 궁 must do. A place is written as row and column, 'rc', from the far left; v as on the board
+  film: { at: k => at(k), taps: m => [from(m), to(m)], parts: () => [[6, '차'], [5, '포'], [4, '마'], [3, '상'], [1, '졸'], [7, '궁']].map(([t, name]) => ({ html: small('cho', t), name })), async run(f) {
+    const c = q => Math.floor(q/10)*9 + q % 10, go = (a, b) => c(a)*90 + c(b), set = (men, o = {}) => { const b = new Int8Array(90), p = o.p || 1; for (const [q, v] of [[o.k ?? 93, 7], [o.K ?? 5, -7], ...men]) b[c(q)] = v; return settle({ b, p, ply: 0, passes: 0, keys: [E.key(b, p)], log: [], lay: [0, 0], bik: o.bik || 'draw' }); }, only = { stay: 1, look: 2600, rest: 200 };
+    await f.part(0, () => f.way(set([[62, 6], [32, -1]]), '차는 곧게, 원하는 만큼 가요', go(62, 32)));
+    await f.part(1, async () => {
+      await f.way(set([[71, 5], [51, 1], [21, -4]]), '포는 말 하나를 뛰어넘어야 가요', go(71, 21));
+      await f.way(set([[71, 5], [41, -5], [21, -6], [73, 1], [76, -5]]), '포끼리는 넘지도 잡지도 못해요', go(71, 74), only); });
+    await f.part(2, async () => {
+      await f.way(set([[64, 4], [45, -1]]), '마는 곧게 한 칸, 이어서 대각선 한 칸', go(64, 45));
+      await f.way(set([[64, 4], [54, 1]]), '길목에 말이 있으면 그쪽으로 못 가요', go(64, 56), only); });
+    await f.part(3, async () => {
+      await f.way(set([[64, 3], [36, -4]]), '상은 곧게 한 칸, 이어서 대각선 두 칸', go(64, 36));
+      await f.way(set([[64, 3], [54, 1]]), '길목에 말이 있으면 그쪽으로 못 가요', go(64, 47), only); });
+    await f.part(4, () => f.way(set([[54, 1], [44, -1]]), '졸은 앞이나 옆으로 한 칸, 뒤로는 못 가요', go(54, 44)));
+    await f.part(5, async () => {
+      await f.way(set([[93, 2], [95, 2]], { k: 84 }), '궁과 사는 궁성 안에서 선을 따라 한 칸', go(84, 74));
+      await f.way(set([[95, 6], [73, -1]], { k: 93, K: 4 }), '궁성의 대각선 길은 차, 포, 졸도 타요', go(95, 73));
+      f.say('궁을 노리면 장군이에요'); await f.set(set([[93, 2], [50, 6], [30, -6]], { k: 84, p: -1 })); await f.foe(go(30, 34), 1700); await f.way(null, '장군은 꼭 막거나 피해야 해요', go(50, 54));
+      if (bik === 'ban') await f.way(set([[54, 1]], { k: 84, K: 14, bik }), '두 궁이 마주 보게 되는 수는 둘 수 없어요', go(54, 44), only); else await f.way(set([[54, 1]], { k: 84, K: 14 }), '두 궁이 사이에 말 없이 마주 보면 비겨요', go(54, 53), { rest: 2600 });
+      f.say(''); await f.from(68); await f.me('궁이 피할 수 없으면 이겨요', 3600); }); } },
   // tap a piece and then a point, or drag the piece there
   hand(api) {
     let sel = -1, held = null, hot = -1, drag = null; const goes = () => sel < 0 ? [] : legal(api.state).filter(m => from(m) === sel).map(to);
