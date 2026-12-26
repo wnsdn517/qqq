@@ -26,8 +26,7 @@
 <body class="setup shobu" style="--vt-icon: icon-shobu; --vt-title: title-shobu">
 <script src="../odds.js"></script>
 <script src="../stage.js"></script>
-<script>Stage.page({ title: '쇼부', label: '쇼부 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q2shS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q2shw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q2shb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#70e1d5"/><stop offset="1" stop-color="#10b6af"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q2shS)"/><path d="M8 40h30a3 3 0 0 1 3 3v21H8z" fill="#535d70"/><path d="M8 40h30a3 3 0 0 1 3 3v2H8z" fill="#6b768a"/><ellipse cx="25" cy="31.500" rx="12" ry="8.500" fill="url(#q2shb)"/><g class="a1"><ellipse cx="48" cy="34" rx="10.500" ry="7.500" transform="rotate(38 48 34)" fill="url(#q2shw)"/></g></svg>' });
-document.querySelector('.rail').insertAdjacentHTML('beforeend', '<details class="panel help" id="help"><summary>도움말</summary></details>');</script>
+<script>Stage.page({ title: '쇼부', label: '쇼부 보드', logo: '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q2shS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q2shw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q2shb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#70e1d5"/><stop offset="1" stop-color="#10b6af"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q2shS)"/><path d="M8 40h30a3 3 0 0 1 3 3v21H8z" fill="#535d70"/><path d="M8 40h30a3 3 0 0 1 3 3v2H8z" fill="#6b768a"/><ellipse cx="25" cy="31.500" rx="12" ry="8.500" fill="url(#q2shb)"/><g class="a1"><ellipse cx="48" cy="34" rx="10.500" ry="7.500" transform="rotate(38 48 34)" fill="url(#q2shw)"/></g></svg>' });</script>
 <script type="text/plain" id="sh-engine">
 /* BEGIN ENGINE */
 // The rules of Shobu, plain: no DOM, used by the page and by tools/test-shobu.mjs. The opponent is the engine of wasm/shobu-ai.
@@ -62,7 +61,6 @@ const SHOBU = (() => {
 })();
 /* END ENGINE */
 </script>
-<script src="../help.js"></script>
 <script src="../ai-kit.js"></script>
 <script src="../stage-scene.js"></script>
 <script src="../shobu-scene.js"></script>
@@ -146,6 +144,10 @@ Stage.mount({
   },
   art: ShobuScene, demo: [61358,3142,39921,11398,57123,23557,6780,10394,54067,15499,29232,40334,49971,22869,63470,14813,28516,7240,25082,30810,44974,43229,2425,33109,42530,51477,57313,6167,23916,3401,52517,47775,30189,6230,58302,36676,45758,40578,37238,26058,58046,41564,24954,49426,33333,45080,41654], demoFrom: 6,
 
+  // how it is played: shown on the board (stage.js, showFilm)
+  film: { at: k => [ShobuScene.X(k), ShobuScene.Y(k)], taps(m) { const { way, qb, qc, pb, pc } = S.open(m); return [qb*16 + qc, dest(qb, qc, way), pb*16 + pc]; }, async run(f) {
+    await f.from(0); await f.me(['내 쪽 판에서 돌을 옮기면', '', '색이 다른 판에서도 똑같이 움직여요'], 2300); await f.foe(undefined, 2400);
+    await f.me(['', '', '이때는 상대 돌도 밀어내요'], 2600); await f.from(46); await f.me(['', '', '한 판에서 모두 떨어뜨리면 이겨요'], 4600); } },
   // a stone at home, where it goes, then the stone that makes the same step on a board of the other colour: each a tap, or a drag from one to the other
   hand(api) {
     let sel = -1, to = -1, way = -1, hot = -1, from = -1, list = [], ends = []; const s = () => api.state, cellOf = p => { if (p.cell !== undefined) return p.cell; const x = p.x - (p.x < 0 ? -130 : 130), y = p.y - (p.y < 0 ? -136 : 136), c = Math.floor(x/P + 2), r = Math.floor(y/P + 2); return c < 0 || r < 0 || c > 3 || r > 3 ? -1 : (p.y < 0 ? 0 : 32) + (p.x < 0 ? 0 : 16) + r*4 + c; };
@@ -168,28 +170,6 @@ Stage.mount({
   sides: list => onlineSides(list),
 });
 
-// ---------- how to play: a walkthrough on four small boards (help.js) ----------
-(() => {
-  const at = k => [142 + (k & 16 ? 70 : -70) + ((k & 3) - 1.5)*30, 142 + (k & 32 ? 70 : -70) + ((k >> 2 & 3) - 1.5)*30], A = [...S.start()].map((v, k) => [k, v]).filter(x => x[1]), set = (o = {}) => { const m = new Map(A); for (const [k, v] of Object.entries(o)) v ? m.set(+k, v) : m.delete(+k); return m; };
-  // stones by cell (1 mine, 2 the other's); d: places to go, w: arrows, tap: a finger, glow: boards that count, no: not allowed, win
-  const push0 = { 44: 0, 40: 1, 20: 2, 16: 0, 28: 0, 24: 1 }, push1 = { 44: 0, 36: 1, 20: 1, 16: 2, 28: 0 }, edge0 = { 45: 0, 41: 1, 29: 0, 21: 1, 17: 2 }, edge1 = { 45: 0, 37: 1, 29: 0, 21: 0, 17: 1 }, last = { 16: 0, 17: 0, 18: 0, 19: 2, 31: 0, 23: 1 };
-  const steps1 = [
-    { t: '목표', x: '네 판 중 어느 한 판에서라도 상대 돌을 모두 밀어내면 바로 이겨요.', f: [{ c: '네 판에 돌이 네 개씩 있어요', p: set() }, { c: '한 판에 상대 돌이 하나 남았어요', p: set(last), glow: [1] }, { c: '마지막 돌을 밀어내면 이겨요', p: set({ ...last, 19: 1, 23: 0 }), glow: [1], win: 1 }] },
-    { t: '조용한 수', x: '먼저 내 쪽 두 판 중 한 곳에서 돌 하나를 옮겨요. 여덟 방향으로 한 칸이나 두 칸, 빈 칸으로만 갈 수 있어요.', f: [{ c: '줄 아래 두 판이 내 쪽이에요', p: set(), glow: [2, 3] }, { c: '돌 하나를 골라요', p: set(), glow: [2], tap: 45 }, { c: '빈 칸으로만 갈 수 있어요', p: set(), glow: [2], d: [41, 37, 40, 42, 39] }, { c: '두 칸 앞으로 옮겼어요', p: set({ 45: 0, 37: 1 }), glow: [2], w: [[45, 37]] }] },
-    { t: '미는 수', x: '이어서 색이 다른 판에서 내 돌 하나를 같은 방향, 같은 거리로 움직여요. 이때는 상대 돌을 밀 수 있어요.', f: [{ c: '색이 다른 판은 두 곳이에요', p: set({ 44: 0, 36: 1 }), glow: [1, 3], w: [[44, 36]] }, { c: '똑같이 두 칸 앞으로 움직여요', p: set({ ...push0, 40: 0, 36: 1 }), glow: [1], w: [[24, 16]] }, { c: '길에 있던 상대 돌을 밀어내요', p: set({ 44: 0, 36: 1, 20: 0, 28: 0, 24: 0, 16: 1 }), glow: [1] }] },
-    { t: '떨어뜨리기', x: '판 밖으로 밀린 돌은 사라져요. 한 번에 상대 돌 하나만 밀 수 있고, 뒤가 막혀 있으면 밀 수 없어요. 내 돌은 밀 수 없어요.', f: [{ c: '가장자리의 돌을 노려요', p: set(edge0), glow: [1], w: [[21, 17]] }, { c: '밀린 돌이 판 밖으로 떨어져요', p: set({ 45: 0, 41: 1, 29: 0, 21: 0, 17: 1 }), glow: [1] }, { c: '바로 앞의 돌은 나와 똑같이 두 칸 밀려요', p: set({ 45: 0, 37: 1, 29: 0, 25: 1, 21: 2, 17: 0 }), glow: [1], w: [[25, 17]] }, { c: '뒤가 한 칸뿐이면 떨어져요', p: set({ 45: 0, 37: 1, 29: 0, 25: 0, 21: 0, 17: 1 }), glow: [1] }, { c: '두 개가 겹쳐 있으면 못 밀어요', p: set({ 45: 0, 41: 1, 29: 0, 25: 1, 21: 2 }), glow: [1], no: 21 }] },
-    { t: '짝이 있어야', x: '똑같이 따라 움직일 돌이 없으면 처음 수도 둘 수 없어요. 둘 수 있는 수가 하나도 없으면 져요.', f: [{ c: '갈 수 있는 칸만 표시돼요', p: set(), glow: [2], d: [41, 37, 40, 42, 39], tap: 45 }, { c: '같은 모양이 세 번 나오면 비겨요', p: set() }] },
-  ];
-  for (const s of steps1) for (const f of s.f) f.p = [...f.p];
-  function draw(svg, fr, prev, NS) {
-    const el = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); svg.append(e); return e; }; el('rect', { x: 0, y: 0, width: 284, height: 284, rx: 14, fill: 'var(--surface)' });
-    for (let k = 0; k < 4; k++) { const x = 142 + (k & 1 ? 70 : -70), y = 142 + (k >> 1 ? 70 : -70), on = !fr.glow || fr.glow.includes(k); el('rect', { x: x - 63, y: y - 63, width: 126, height: 126, rx: 6, fill: k & 1 ? 'light-dark(#e2e6ec, #4d5561)' : 'light-dark(#97a0ae, #232830)', opacity: on ? 1 : .4 }); for (let i = 1; i < 4; i++) for (const d of [`M${x - 60} ${y - 60 + i*30}h120`, `M${x - 60 + i*30} ${y - 60}v120`]) el('path', { d, stroke: 'light-dark(rgb(30 36 46 / .25), rgb(5 7 10 / .5))', 'stroke-width': 1, opacity: on ? 1 : .4 }); }
-    el('path', { d: 'M10 142h264', stroke: 'var(--dim)', 'stroke-width': 2, 'stroke-dasharray': '6 4' }); for (const [k, v] of fr.p) { const [x, y] = at(k), on = !fr.glow || fr.glow.includes(k >> 4); el('circle', { cx: x, cy: y, r: 11, fill: v === 1 ? 'var(--p1)' : 'var(--p2)', opacity: on ? 1 : .45 }); }
-    for (const k of fr.d || []) { const [x, y] = at(k); el('circle', { cx: x, cy: y, r: 5, fill: 'var(--p1)', opacity: .75 }); } for (const [a, b] of fr.w || []) { const [x1, y1] = at(a), [x2, y2] = at(b), d = Math.hypot(x2 - x1, y2 - y1), u = (x2 - x1)/d, v = (y2 - y1)/d; el('path', { d: `M${x1} ${y1}L${x2} ${y2}M${x2 - u*8 - v*7} ${y2 - v*8 + u*7}L${x2} ${y2}L${x2 - u*8 + v*7} ${y2 - v*8 - u*7}`, stroke: 'var(--ink)', 'stroke-width': 3, 'stroke-linecap': 'round', fill: 'none' }); }
-    if (fr.tap !== undefined) { const [x, y] = at(fr.tap); el('circle', { cx: x, cy: y, r: 15, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 2.5 }); } if (fr.no !== undefined) { const [x, y] = at(fr.no); el('path', { d: `M${x - 8} ${y - 8}L${x + 8} ${y + 8}M${x + 8} ${y - 8}L${x - 8} ${y + 8}`, stroke: 'var(--ink)', 'stroke-width': 3.5, 'stroke-linecap': 'round' }); } if (fr.win) el('text', { x: 142, y: 150, 'text-anchor': 'middle', 'font-size': 24, 'font-weight': 900, fill: 'var(--ink)' }).textContent = '승리!';
-  }
-  GameHelp.mount({ details: document.getElementById('help'), title: '쇼부 · 게임 방법', main: '한 번에 두 돌을 똑같이 움직여, 한 판에서 상대 돌을 모두 떨어뜨리면 이겨요.', controls: [{ k: '순서', v: ': 내 쪽 돌, 갈 칸, 따라 움직일 돌 순서로 눌러요. 돌을 갈 칸까지 끌어도 돼요.' }, { k: '무르기', v: ': 한 단계씩 되돌려요.' }], steps: steps1, view: '0 0 284 284', draw });
-})();
 </script>
 <script src="../inapp.js"></script>
 </body>
