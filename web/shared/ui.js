@@ -345,5 +345,20 @@
     b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${FILM}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`; b.onclick = run; acts.prepend(b);
   }
 
-  window.UI = { film, filmButton, float, back, park: null, phone, prefs, menu, newGame, dropGame, giveUp, record, rgb, prize, hand, dawn };
+  // The mark at the top leads home: it says so the first time on a device, and at every third return from a game to the lobby
+  let homeLook = 0;
+  function homeTip(after) {
+    const KEY = 'qqq-home-told'; let n = 0; try { n = +localStorage.getItem(KEY) || 0; } catch { return; }
+    if (n && !after) return; if (n && (n + 1)%3) { try { localStorage.setItem(KEY, n + 1); } catch { } return; }
+    const body = document.body, logo = document.querySelector('.app > header > .logo'), t0 = performance.now(); clearTimeout(homeLook); if (!logo) return;
+    const look = () => {      // once the lobby stands and nothing lies over it
+      const free = body.classList.contains('setup') && !body.classList.contains('filming') && !document.hidden && ![...document.querySelectorAll('dialog[open], [role=dialog]')].some(e => e.checkVisibility());
+      if (!free) { if (performance.now() - t0 < 30000) homeLook = setTimeout(look, 700); return; }
+      try { localStorage.setItem(KEY, n + 1); } catch { } document.querySelector('.home-tip')?.remove();
+      const e = document.createElement('span'); e.className = 'home-tip'; e.setAttribute('aria-hidden', 'true'); e.textContent = '누르면 홈으로'; logo.after(e); setTimeout(() => e.remove(), 3800);
+    }; homeLook = setTimeout(look, after ? 900 : 1600);
+  }
+  const greet = () => document.body?.classList.contains('ready') ? homeTip(false) : setTimeout(greet, 300); setTimeout(greet, 300);
+
+  window.UI = { homeTip, film, filmButton, float, back, park: null, phone, prefs, menu, newGame, dropGame, giveUp, record, rgb, prize, hand, dawn };
 })();
