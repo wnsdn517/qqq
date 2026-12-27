@@ -18,9 +18,18 @@
     records: '<path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.6 12a8.4 8.4 0 1 0 2.5-6M3.5 4.5v4h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
     mode: '<path d="M4 7h11M4 17h7M18 4l3 3-3 3M14 14l3 3-3 3M21 7h-3M21 17h-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
     close: '<path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    eye: '<path d="M2.8 12S6.300 5.800 12 5.800 21.200 12 21.200 12 17.700 18.200 12 18.200 2.800 12 2.800 12z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
+    eyeoff: '<path d="M2.8 12S6.300 5.800 12 5.800 21.200 12 21.200 12 17.700 18.200 12 18.200 2.800 12 2.800 12z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" opacity=".55"/><path d="M4.500 4.500l15 15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
     snd: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
     mute: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   };
+  // 힌트 보기, one choice for all games: where a piece may go, a row that threatens. Kept with the other settings of the table (UI.prefs)
+  const Hints = {
+    get on() { try { return (JSON.parse(localStorage.getItem('qqq-q-prefs') || '{}') || {}).hint !== 0; } catch { return true; } },
+    set(v) { try { localStorage.setItem('qqq-q-prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('qqq-q-prefs') || '{}'), hint: v ? 1 : 0 })); } catch { } this.paint(); },
+    paint() { document.documentElement.classList.toggle('no-hint', !this.on); },
+  };
+  Hints.paint();
   const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
   // A sheet from below follows the finger down; let go low enough, or with a flick, it goes: close(). when(): may it be pulled now?
   // bg: what darkens the page behind it. What can still be scrolled up inside the sheet is scrolled first
@@ -357,6 +366,11 @@
     const paint = () => { sb0.querySelector('svg').outerHTML = svg(Sound.on ? 'snd' : 'mute'); sb0.setAttribute('aria-pressed', String(Sound.on)); sb0.title = Sound.on ? '소리 끄기' : '소리 켜기'; };
     sb0.addEventListener('click', () => { Sound.set(!Sound.on); paint(); if (Sound.on) Sound.play('move'); });
     paint();
+    // the pages without 환경 설정 switch their hints here
+    if (document.body.dataset.hints !== undefined) {
+      const h = hbtn('eye', '힌트'), show = () => { h.querySelector('svg').outerHTML = svg(Hints.on ? 'eye' : 'eyeoff'); h.setAttribute('aria-pressed', String(Hints.on)); h.title = Hints.on ? '힌트 끄기' : '힌트 켜기'; };
+      h.addEventListener('click', () => { Hints.set(!Hints.on); show(); }); show();
+    }
     header.appendChild(acts);
 
     // mode: in setup a segmented picker on top of the settings card; while
@@ -804,7 +818,7 @@
   if (!hookRecords()) addEventListener('load', hookRecords, { once: true });
   addEventListener('pagehide', stop);
 
-  window.Fx = { celebrate, ask, dialog: makeDialog, pull, calm, flew, fly, sound: Sound, firstPick: () => { try { return localStorage.getItem('qqq-first-' + ((location.pathname.split('/').filter(Boolean).pop() || '').replace(/\.html$/, ''))) === '1' ? 1 : 0; } catch { return 0; } } };
+  window.Fx = { hints: Hints, celebrate, ask, dialog: makeDialog, pull, calm, flew, fly, sound: Sound, firstPick: () => { try { return localStorage.getItem('qqq-first-' + ((location.pathname.split('/').filter(Boolean).pop() || '').replace(/\.html$/, ''))) === '1' ? 1 : 0; } catch { return 0; } } };
 })();
 
 // win-rate line under each difficulty: when a game sets it (Stats.levelLine), it eases in instead of just appearing

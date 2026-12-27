@@ -241,7 +241,7 @@
     const $ = id => document.getElementById(id), svg = $('board'), wrap = svg.parentElement, still = matchMedia('(prefers-reduced-motion: reduce)'), small = matchMedia('(max-width: 899px)');
     const part = cls => { const e = document.createElementNS('http://www.w3.org/2000/svg', 'g'); e.setAttribute('class', cls); svg.append(e); return e; }, layer = part('flat'), coord = part('coord'), says = part('says');
     const store = { get(k, d) { try { return localStorage.getItem(G.store + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(G.store + k, v); } catch { } } };
-    const PREF = { outlook: 1, coord: 1, above: 0 }; try { Object.assign(PREF, JSON.parse(localStorage.getItem('qqq-q-prefs') || '{}')); } catch { }
+    const PREF = { outlook: 1, live: 0, coord: 1, above: 0, hint: 1 }; try { Object.assign(PREF, JSON.parse(localStorage.getItem('qqq-q-prefs') || '{}')); } catch { }
     const slanted = G.art, artNow = () => G.above && PREF.above ? G.above : slanted, leans = () => StageScene.leans; G.art = artNow();
     const names = G.names || G.hues, ga = w => w + ((w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? '이' : '가'), KEYS = Object.keys(G.foes), emptyLine = first => ({ codes: [], at: [G.start(first)] });
     let level = store.get('level', 'normal'); level = G.was?.[level] || level; if (!G.foes[level]) level = 'normal';
@@ -341,13 +341,13 @@
     let waits = false;
     function park() {
       if (mode === 'online' || waits) return; const g = game, n = g.line.codes.length; if (!live || !n || over()) { try { localStorage.removeItem(G.store + 'open'); } catch { } UI.float(G.id, false); return; }
-      store.set('open', JSON.stringify({ mode: g.mode, level: g.level, you: g.mode === 'local' ? null : G.colors[g.mySeat], ...(g.mode === 'local' && g.blue ? { blue: 1 } : {}), ...G.keep?.(tip(g)), undos: Records.undos, begun: { turn: g.line.at[0].turn, free: g.line.at[0].free }, moves: g.line.codes, times: g.times.map(x => x == null ? null : Math.round(x/100)), sec: Math.round((Date.now() - g.t0)/1000), practice: g.practice, again: !!g.again })); UI.float(G.id);
+      store.set('open', JSON.stringify({ mode: g.mode, level: g.level, you: g.mode === 'local' ? null : G.colors[g.mySeat], ...(g.mode === 'local' && g.blue ? { blue: 1 } : {}), ...G.keep?.(tip(g)), undos: Records.undos, told: g.told, due: g.due, begun: { turn: g.line.at[0].turn, free: g.line.at[0].free }, moves: g.line.codes, times: g.times.map(x => x == null ? null : Math.round(x/100)), sec: Math.round((Date.now() - g.t0)/1000), practice: g.practice, again: !!g.again })); UI.float(G.id);
     }
     function resume() {
       let r = null; try { r = JSON.parse(store.get('open', 'null')); } catch { } if (!r || !Array.isArray(r.moves) || !r.moves.length) return false;
       let g = null; try { g = openRec(r); const b = r.begun; if (b && !G.keep) g.line = lineOf(r.moves, b.free === undefined ? b.turn || undefined : { first: b.turn, free: b.free }); } catch { }      // who began and by which rule: a record leaves that to be worked out, a game in the middle cannot
       if (!g || g.line.codes.length !== r.moves.length || over(g) || g.mode === 'ai' && !G.foes[g.level]) return false;
-      const go = () => { if (!setup() || live || mode === 'online') return; mode = g.mode; if (mode === 'ai') level = g.level; Setup.leave(); begin({ ...g, rec: null, level, t0: Date.now() - (r.sec || 0)*1000, practice: !!r.practice, again: !!r.again, undos: Records.undosOf(r) }); controls(); refresh(); UI.back(G.id); say('두던 판을 이어서 해요'); think(); };
+      const go = () => { if (!setup() || live || mode === 'online') return; mode = g.mode; if (mode === 'ai') level = g.level; Setup.leave(); begin({ ...g, rec: null, level, t0: Date.now() - (r.sec || 0)*1000, practice: !!r.practice, again: !!r.again, undos: Records.undosOf(r), ...(Number.isInteger(r.due) ? { told: r.told | 0, due: r.due } : null) }); controls(); refresh(); UI.back(G.id); say('두던 판을 이어서 해요'); think(); };
       if (g.mode === 'ai') G.gate?.(g.level); go();      // the opponent is called, but the board does not wait for it: ask() has an answer of its own until it is there
       return true;
     }
@@ -368,7 +368,7 @@
     function undo() {
       if (!view && myTurn() && hand.back?.()) { sound('back'); return board(); }      // a move only half made
       if (mode === 'online' || view?.g.rec) return; if (view) { view = tour = null; stopReplay(); }
-      const g = game, L = g.line; if (!L.codes.length) return; halt();
+      const g = game, L = g.line; if (!L.codes.length || !UI.undos($('undoBtn'), g.mode === 'ai')) return; halt();
       let n = L.codes.length - 1; if (g.mode === 'ai') { while (n > 0 && L.at[n].turn !== g.mySeat) n--; }
       Records.cut(n); L.codes.length = n; L.at.length = n + 1; g.times.length = Math.min(g.times.length, n); if (over() === false) { if (g.saved) g.again = true; g.saved = false; } hand.clear(); turnAt = Date.now(); sound('back'); refresh(); think();
     }
@@ -445,21 +445,30 @@
       const [p, k] = j; job = p;
       G.judge(p, k).then(r => { job = null; if (!r) { fails++; return pump(); } fails = 0; if (raw.size > 3000) raw.clear(); raw.set(G.key(p), { n: r.sure ? 3 : k, x: Math.max(-9, Math.min(9, r.x)), sure: !!r.sure, best: r.best, left: r.left }); queueEval(); pump(); });
     }
+    // 형세 while a game is played: off unless asked for (PREF.live), and new only after three more moves of each side, so that it cannot be used to try moves out.
+    // told: up to which move the page may tell; due: the length of the line at which it tells again. Moves taken back bring no new number: due stays
+    const SPAN = 6, showOut = () => !!(PREF.live || view && PREF.outlook && (view.g.rec || over()));
+    function told(g) {
+      if (g.rec || over(g) || roomOver(g)) return Infinity; const n = g.line.codes.length; if (g.due == null) { g.told = n - n % SPAN; g.due = g.told + SPAN; }
+      while (n >= g.due) { g.told = g.due; g.due += SPAN; } return g.told = Math.min(g.told, n);
+    }
+    const markOf = (g, i) => (showOut() || PREF.outlook && over(g)) && i < told(g) ? nagOf(g.line, i) : '';
     let queued = false; const queueEval = () => { if (queued) return; queued = true; setTimeout(() => { queued = false; outlook(); }, 0); };
     const Tube = Odds({ box: $('odds'), cv: $('oddsCv'), left: $('winL'), right: $('winR'), still }); let tubeKey = null, markSig = '';
     function outlook() {
-      const { g, n } = cur(), L = g.line; if (!setup() && (PREF.outlook || view || over() || G.fair && roomOver(game))) pump(); if (closing()) return; alike();
-      let i = n; while (i > 0 && shownAt(L, i) === null) i--;
-      if (i < n - 2 && PREF.outlook && !setup() && tubeKey === [g.t0, g.rec?.id, homeOf(g)].join('|')) { if (view) viewer(); return; }      // not judged yet: the bar waits rather than show what the start was worth
-      const p = i < n - 2 ? null : PREF.outlook && !setup() ? shownAt(L, i) : null; StageScene.lead(p === null ? null : homeOf(g) ? 1 - p : p);
-      $('evalPanel').hidden = p === null; $('odds').hidden = !PREF.outlook; $('odds').classList.toggle('wait', p === null); if (p === null) { if (view) viewer(); return; }
+      const { g, n } = cur(), L = g.line; if (!setup() && (showOut() || view || over() || G.fair && roomOver(game))) pump(); if (closing()) return; alike();
+      const m = Math.min(n, told(g)), left = !view && told(g) < Infinity ? Math.max(1, Math.ceil((g.due - n)/2)) : 0; $('odds').dataset.k = left ? '●'.repeat(Math.max(0, 3 - left)) + '○'.repeat(Math.min(3, left)) : '';
+      let i = m; while (i > 0 && shownAt(L, i) === null) i--;
+      if (i < m - 2 && showOut() && !setup() && tubeKey === [g.t0, g.rec?.id, homeOf(g)].join('|')) { if (view) viewer(); return; }      // not judged yet: the bar waits rather than show what the start was worth
+      const p = i < m - 2 ? null : showOut() && !setup() ? shownAt(L, i) : null; StageScene.lead(p === null ? null : homeOf(g) ? 1 - p : p);
+      $('evalPanel').hidden = p === null; $('odds').hidden = !showOut(); $('odds').classList.toggle('wait', p === null); if (p === null) { if (view) viewer(); return; }
       for (const e of [$('evalPanel'), $('odds'), $('winGraph'), $('viewer')]) { e.style.setProperty('--s0', colorOf(g, 0)); e.style.setProperty('--s1', colorOf(g, 1)); }
       const end = L.at[n].over !== null, label = q => { const a = end ? Math.round(100*q) : Math.max(1, Math.min(99, Math.round(100*q))); setLine($('winLab1'), a + '%'); setLine($('winLab2'), 100 - a + '%'); };
       const key = [g.t0, g.rec?.id, homeOf(g)].join('|'); Tube.to(p, key !== tubeKey, homeOf(g) + (document.documentElement.dataset.theme || ''), end || !!view || setup()); if (key !== tubeKey) drawn = null; tubeKey = key;
       const lead = Math.abs(p - .5), who = nameOf(g, p > .5 ? 0 : 1), n0 = Math.round(100*p); $('odds').setAttribute('aria-label', `${T(nameOf(g, 0))} ${n0}%, ${T(nameOf(g, 1))} ${100 - n0}%`);
       const sure = G.solved && i === n && rawAt(L.at[n]); setLine($('winVerdict'), end ? '대국 종료' : sure && sure.sure ? sure.left ? `${who} ${Math.abs(sure.left)}수 뒤 이김` : '비기는 판' : lead < .08 ? '팽팽함' : lead < .2 ? `${who} 조금 유리` : lead < .38 ? `${who} 유리` : `${who} 크게 유리`);
-      setLine($('evalSrc'), view && !done ? '분석 중' : ''); graph(L, n, p, label);
-      const sig = L.codes.map((_, i) => nagOf(L, i)).join(); if (sig !== markSig) { markSig = sig; moves(); } if (view) viewer();
+      setLine($('evalSrc'), view && !done ? '분석 중' : left ? `${left}수 뒤에 새로 계산` : ''); graph(L, n, p, label, m);
+      const sig = L.codes.map((_, i) => markOf(g, i)).join(); if (sig !== markSig) { markSig = sig; moves(); } if (view) viewer();
     }
     // Online, once a game is over: how often each side played the very move the judge wanted, and whether the other side's moves look like an
     // engine's. G.fair: log-odds, engine against person, of a move that is the judge's own, as good, a little worse, bad (gomoku.html).
@@ -483,8 +492,8 @@
     }
     // the curve glides to its new values
     let drawn = null, goal = null, glide = 0, glideAt = 0;
-    function graph(L, at, p, label) {
-      const n = L.codes.length, v = L.at.map((_, i) => shownAt(L, i)); let last = v.find(x => x !== null) ?? .5; for (let i = 0; i <= n; i++) last = v[i] = v[i] ?? last;
+    function graph(L, at, p, label, m) {
+      const n = L.codes.length, v = L.at.map((_, i) => i > m ? null : shownAt(L, i)); let last = v.find(x => x !== null) ?? .5; for (let i = 0; i <= n; i++) last = v[i] = v[i] ?? last;
       $('winGraph').dataset.n = n; goal = { v, n, at, p, label }; if (!drawn || Math.abs(n - drawn.v.length + 1) > 2) drawn = { v: v.slice(), n, p };
       while (drawn.v.length > n + 1) drawn.v.pop(); while (drawn.v.length < n + 1) drawn.v.push(drawn.v[drawn.v.length - 1]);
       if (document.hidden || still.matches) { drawn = { v: v.slice(), n, p }; cancelAnimationFrame(glide); glide = 0; return curve(); }
@@ -568,8 +577,8 @@
         const c = colorOf(g, L.at[m.i].turn), [a, b] = $('vwTour').children; setLine($('vwMove'), `${m.i + 1}수`); $('vwMove').style.setProperty('--c', c); setLine($('vwN'), `${tour.k + 1} / ${tour.list.length}`); setLine($('vwMark'), nameOf(g, L.at[m.i].turn)); $('vwMark').className = 'vw-mark';
         a.style.setProperty('--m', c); a.style.setProperty('--q', pct(m.after)); b.style.setProperty('--q', pct(m.before)); setLine($('trTo'), pct(m.after)); setLine($('trFrom'), pct(m.before)); $('trPrev').disabled = !tour.k; setLine($('trNext'), tour.k === tour.list.length - 1 ? '끝내기' : '다음 장면'); return;
       }
-      const d = n && PREF.outlook ? swingAt(L, n - 1) : null, nag = d ? nagOf(L, n - 1) : ''; setLine($('vwMove'), n ? G.text(L.codes[n - 1], L.at[n - 1]) : '시작'); setLine($('vwN'), `${n} / ${N}`); $('vwMove').style.setProperty('--c', n ? colorOf(g, L.at[n - 1].turn) : 'var(--dim)');
-      setLine($('vwMark'), !nag ? small.matches && G.solved && PREF.outlook && rawAt(L.at[n])?.sure ? $('winVerdict').textContent : '' : G.solved && rawAt(L.at[n])?.sure ? d.after < .4 ? d.before > .6 ? '이긴 판을 내줬어요' : '비길 판을 내줬어요' : '이긴 판을 놓쳤어요' : `${NAG[nag]} · ${pct(d.before)} → ${pct(d.after)}`); $('vwMark').className = 'vw-mark ' + (!nag ? '' : nag === '?!' ? 'odd' : 'bad');
+      const d = n && showOut() && n <= told(g) ? swingAt(L, n - 1) : null, nag = d ? nagOf(L, n - 1) : ''; setLine($('vwMove'), n ? G.text(L.codes[n - 1], L.at[n - 1]) : '시작'); setLine($('vwN'), `${n} / ${N}`); $('vwMove').style.setProperty('--c', n ? colorOf(g, L.at[n - 1].turn) : 'var(--dim)');
+      setLine($('vwMark'), !nag ? small.matches && G.solved && showOut() && n <= told(g) && rawAt(L.at[n])?.sure ? $('winVerdict').textContent : '' : G.solved && rawAt(L.at[n])?.sure ? d.after < .4 ? d.before > .6 ? '이긴 판을 내줬어요' : '비길 판을 내줬어요' : '이긴 판을 놓쳤어요' : `${NAG[nag]} · ${pct(d.before)} → ${pct(d.after)}`); $('vwMark').className = 'vw-mark ' + (!nag ? '' : nag === '?!' ? 'odd' : 'bad');
       const r = $('vwRange'); r.max = N; r.value = n; r.style.setProperty('--pct', (N ? 100*n/N : 100) + '%');
       for (const b of $('vwKeys').children) { const k = b.dataset.k; b.disabled = k === 'first' || k === 'prev' ? n === 0 : k === 'next' || k === 'last' ? n === N : !N; if (k === 'play') { b.classList.toggle('on', !!replayT); b.setAttribute('aria-label', replayT ? '정지' : '재생'); } }
       $('vwReview').hidden = !N || !!G.vague; $('vwGo').hidden = mode === 'online' || L.at[n].over !== null; if ($('vwGo').hidden && !$('vwPick').hidden) { $('vwPick').hidden = true; $('vwActs').hidden = false; }
@@ -594,7 +603,7 @@
     }
     function moves() {
       const { g, n } = cur(), L = g.line, N = L.codes.length; $('copyMoves').disabled = !N; setLine($('moveCount'), view ? `${n} / ${N}` : `${N}수`);
-      $('moveList').classList.toggle('long', G.id === 'amazons' || !!G.long); MoveList.render($('moveList'), L.codes, (code, i) => { const nag = PREF.outlook ? nagOf(L, i) : ''; return { t: G.text(code, L.at[i]), ...G.note?.(code, L.at[i], L.at[i + 1]), nag, label: NAG[nag], time: spentOn(g.times[i]), side: L.at[i].turn ? 'w' : 'b' }; }, n, k => { tour = null; stopReplay(); showAt(k); }, g.rec ? Records.undosOf(g.rec) : Records.undos, ending(g));
+      $('moveList').classList.toggle('long', G.id === 'amazons' || !!G.long); MoveList.render($('moveList'), L.codes, (code, i) => { const nag = markOf(g, i); return { t: G.text(code, L.at[i]), ...G.note?.(code, L.at[i], L.at[i + 1]), nag, label: NAG[nag], time: spentOn(g.times[i]), side: L.at[i].turn ? 'w' : 'b' }; }, n, k => { tour = null; stopReplay(); showAt(k); }, g.rec ? Records.undosOf(g.rec) : Records.undos, ending(g));
       // how long each side has thought in all, over its column
       const sum = $('moveSum'), known = N && g.times.some(x => x != null); sum.hidden = !N; if (N) [0, 1].forEach(c => { const e = sum.children[c + 1]; if (!e.firstChild) e.append(document.createElement('span'), document.createElement('small')); setLine(e.firstChild, nameOf(g, c)); setLine(e.lastChild, !known ? '' : clock(g.times.slice(0, N).reduce((a, x, i) => a + (L.at[i].turn === c && x || 0), 0))); e.style.setProperty('--c', colorOf(g, c)); });
     }
@@ -649,17 +658,24 @@
         go(from, o ? 220 : 180);
       }
     }
+    // 힌트 보기 off: the board tells nothing but what is there (the men, the last move, a check, the one in the hand). king: ways are those of a check, not a hint; rows of numbers are to be chosen from
+    function plain(p) {
+      for (const k of ['dots', 'marks', 'hits', 'arms', 'able', 'will', 'ban', 'can']) if (p[k]) p[k] = [];
+      if (p.ways && !('king' in p)) { p.ways = []; p.end = -1; } if (typeof p.rows?.[0] === 'object') p.rows = []; if (Array.isArray(p.alarm)) p.alarm = []; if (p.beams && p.win === null) p.beams = [];
+      if (p.danger) p.danger = null; if (p.only) p.only = false; if (p.lit) p.lit = p.lit.map(() => 1); p.plain = true;
+    }
     let pose = null;      // the lobby's position when the scene is off
     function board() {
       if (film) return film.draw();
       if (setup()) { letters(); says.textContent = ''; if (StageScene.on || !pose) layer.innerHTML = ''; else flat(pose); return; }
       const { g, n } = cur(), s = now(), L = g.line, m = tour && tour.list[tour.k], ui = { ...(myTurn() ? hand.ui() : {}), can: myTurn(), past: !!view, color: seat => side(g, seat), better: m ? rawAt(L.at[m.i])?.best : null, played: m ? L.codes[m.i] : null };
       const p = { ...G.scene(s, n ? L.at[n - 1] : null, n ? L.codes[n - 1] : null, ui), flip: flipped(), win: s.over === null ? null : s.over === 2 ? -1 : side(g, s.over), turn: side(g, s.turn), near: side(g, homeOf(g)), mine: myTurn(), settle: settle(), fast, made: n };
+      if (!PREF.hint && ui.better == null) plain(p);
       if (Records.quit(s.reason)) Object.assign(p, { win: null, quit: side(g, 1 - s.over), turn: side(g, s.over), sweep: false });      // given up: no feast on the board, the light goes to the other side and the men of this one go dark
       StageScene.sync(p); letters(); sayMoves(s, ui.played, ui.better); wrap.classList.toggle('over', s.over !== null && !closing()); if (StageScene.on) { if (layer.firstChild) layer.textContent = ''; } else flat(p);
       const rule = G.rule?.(s); $('ruleTag').hidden = !rule; if (rule) setLine($('ruleTag'), rule);      // the rule of the game on the board, not the one picked in the lobby
       for (const q of G.keys || []) { const b = $(q.id); if (b) { setLine(b, q.label(s)); b.hidden = !!q.show && !q.show(s); b.disabled = !(myTurn() && q.on(s)); } }
-      const half = myTurn() && !!hand.half?.(); $('undoBtn').disabled = !half && (mode === 'online' || !game.line.codes.length || !!view?.g.rec); if (myTurn()) { const q = G.tally(s, s.turn); setLine($(s.turn === homeOf(g) ? 'stateBot' : 'stateTop'), passedAt(game.line, game.line.codes.length) ? '한 번 더 두세요' : hand.hint?.(n) || q.tell || q.state || ''); }
+      const half = myTurn() && !!hand.half?.(); const none = !UI.undos($('undoBtn'), mode !== 'online' && game.mode === 'ai'); $('undoBtn').disabled = !half && (none || mode === 'online' || !game.line.codes.length || !!view?.g.rec); $('undoBtn').title = none ? '이 판의 무르기를 다 썼어요' : ''; if (myTurn()) { const q = G.tally(s, s.turn); setLine($(s.turn === homeOf(g) ? 'stateBot' : 'stateTop'), passedAt(game.line, game.line.codes.length) ? '한 번 더 두세요' : PREF.hint && hand.hint?.(n) || q.tell || q.state || ''); }
     }
     // ---------- how it is played: a short showing on the board itself, over and over until it is pressed away ----------
     // G.film: {at(k) -> [x, y, z] the middle of a cell, async run(f)}. The pointer works the page's own hand, so all it shows is what the player will see. Seat 0 is the near side.
@@ -755,8 +771,8 @@
     function prefs() {
       for (const q of G.keys || []) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn tb'; b.id = q.id; b.onclick = () => { if (myTurn()) { q.run(); board(); } }; $('undoBtn').after(b); }
       UI.phone({ verdict: G.solved, refit: () => StageScene.refit() });
-      const set = (k, v) => { PREF[k] = v ? 1 : 0; try { localStorage.setItem('qqq-q-prefs', JSON.stringify(PREF)); } catch { } document.body.classList.toggle('no-coord', !PREF.coord); if (k === 'above') { G.art = artNow(); StageScene.use(G.art); rotate(true); } refresh(); };
-      UI.prefs({ scene: StageScene, draw() { rotate(true); refresh(); }, recolor: Tube.recolor, pref: k => !!PREF[k], set, coords: !!G.coords, above: !!G.above })?.gear();
+      const own = k => k === 'outlook' ? 'live' : k, set = (k, v) => { PREF[own(k)] = v ? 1 : 0; try { localStorage.setItem('qqq-q-prefs', JSON.stringify(PREF)); } catch { } document.body.classList.toggle('no-coord', !PREF.coord); if (k === 'above') { G.art = artNow(); StageScene.use(G.art); rotate(true); } refresh(); };
+      UI.prefs({ scene: StageScene, draw() { rotate(true); refresh(); }, recolor: Tube.recolor, pref: k => !!PREF[own(k)], set, coords: !!G.coords, above: !!G.above })?.gear();
       if (G.film) UI.filmButton(showFilm);
       // the sounds come from the scene, when things land; the result waits for the last of them
       Fx.sound.voices = voices(() => still.matches || !StageScene.on ? 0 : settle()/1000 - .2); let heard = 0;

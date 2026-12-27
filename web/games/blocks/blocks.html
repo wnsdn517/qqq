@@ -633,9 +633,9 @@ function pic(cs, u) {
 const tinies = [], tiny = id => tinies[id] ||= (() => { const cs = BK.norm(wide(id)), h = Math.max(...cs.map(q => q[0])) + 1, w = Math.max(...cs.map(q => q[1])) + 1; return `<svg viewBox="0 0 ${w} ${h}" style="--w:${w};--h:${h}"><path d="${cs.map(([r, c]) => `M${c + .06} ${r + .06}h.88v.88h-.88z`).join('')}"/></svg>`; })();
 const ORDER = BK.PIECES.map((_, i) => i).sort((a, b) => BK.PIECES[b].size - BK.PIECES[a].size || a - b); let trayKey = '';
 function tray() {
-  const box = $('tray'), on = !!G && !RV && !setup() && !G.over; box.hidden = !on; if (!on) { trayKey = ''; return; } const st = G.st, who = peek >= 0 ? peek : home(), mine = peek < 0 && myTurn(), can = mine ? new Set(legal().map(m => m.id)) : null;
+  const box = $('tray'), on = !!G && !RV && !setup() && !G.over; box.hidden = !on; if (!on) { trayKey = ''; return; } const st = G.st, who = peek >= 0 ? peek : home(), mine = peek < 0 && myTurn(), can = mine && Fx.hints.on ? new Set(legal().map(m => m.id)) : null;
   if (box.children.length !== PER) { box.textContent = ''; for (const id of ORDER) { const b = el('button', 'pc-btn'); b.type = 'button'; b.dataset.id = id; b.innerHTML = pic(wide(id), 8.6); b.setAttribute('aria-label', `${BK.PIECES[id].name} · ${BK.PIECES[id].size}칸`); box.append(b); } }
-  const key = [who, st.left.slice(who*PER, who*PER + PER).join(''), mine, sel?.id, sel?.o, peek, G.gen, G.moves.length].join(); if (key === trayKey) return; trayKey = key; box.style.setProperty('--c', `var(--b${who})`); box.className = 'tray' + (peek >= 0 ? ' theirs' : mine ? '' : ' rest');
+  const key = [who, st.left.slice(who*PER, who*PER + PER).join(''), mine, sel?.id, sel?.o, peek, G.gen, G.moves.length, Fx.hints.on].join(); if (key === trayKey) return; trayKey = key; box.style.setProperty('--c', `var(--b${who})`); box.className = 'tray' + (peek >= 0 ? ' theirs' : mine ? '' : ' rest');
   for (const b of box.children) { const id = +b.dataset.id, used = !st.left[who*PER + id], stuck = !!can && !can.has(id); b.className = 'pc-btn' + (used ? ' used' : stuck ? ' stuck' : ''); b.disabled = used || !mine || stuck; b.setAttribute('aria-pressed', String(sel?.id === id)); const o = sel?.id === id ? sel.o : -1; if ((b._o ?? -1) !== o) { b._o = o; b.innerHTML = pic(o < 0 ? wide(id) : shapeAt(id, o), 8.6); } }
 }
 
@@ -645,7 +645,7 @@ const recent = (list, h) => { let n = 0; while (n < list.length && own(list[list
 const piecesOf = list => list.map(m => ({ p: m.p, cells: BK.cellsOf(m) }));
 let foeNow = 1; const foe = () => { const st = shown(), h = home(); if (!st) return 1; if (own(st.cur) !== own(h) && !st.over) foeNow = st.cur; return foeNow >= st.np || own(foeNow) === own(h) ? own(h) ? 0 : 1 : foeNow; };
 function scene() {
-  const st = shown(), list = RV ? RV.rec.moves.slice(0, RV.k) : G.moves, h = home(), res = st.over || !RV && G.over ? winners() : null, won = res ? res.length === 1 ? res[0] : -1 : null, starts = []; for (let p = 0; p < st.np; p++) if (!st.board[st.starts[p]] && BK.isFirst(st, p)) starts.push([st.starts[p], p]);
+  const st = shown(), list = RV ? RV.rec.moves.slice(0, RV.k) : G.moves, h = home(), res = st.over || !RV && G.over ? winners() : null, won = res ? res.length === 1 ? res[0] : -1 : null, starts = []; if (Fx.hints.on) for (let p = 0; p < st.np; p++) if (!st.board[st.starts[p]] && BK.isFirst(st, p)) starts.push([st.starts[p], p]);
   return { n: st.N, home: h, foe: foe(), pieces: piecesOf(list), ghost: sel && ghost && myTurn() ? { id: sel.at, p: st.cur, cells: ghost.cells, ok: ghost.legal, turned: spin.n, way: spin.way } : null, starts, recent: recent(list, h), out: won !== null ? [] : Array.from(st.out, Boolean), won, two: st.two, win: won === null ? null : won < 0 ? -1 : won === own(h) ? 0 : 1, turn: own(st.cur) === own(h) ? 0 : 1, near: 0, flip: false, mine: myTurn(), can: myTurn(), fast, settle: 900 };
 }
 let drawn = '', dyed = ''; const layer = document.createElementNS('http://www.w3.org/2000/svg', 'g'); layer.setAttribute('class', 'flat'); svg.append(layer); const tints = () => ({ p1: `var(--b${home()})`, p2: `var(--b${foe()})`, bg: 'var(--bg)' });
