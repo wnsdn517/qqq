@@ -245,14 +245,15 @@ function ENGINE() {
     return { move: best, score: bestV, depth: depthDone, nodes };
   }
 
-  // 더러움: winning is not enough, the other side is to have nothing left. Among the moves that keep the win the engine takes the one that left the fewest discs and the most
-  // skipped turns when it played the game out many times against someone who errs (look: ms to find the safe moves; wtime: ms for those games); near the end it counts exactly
-  function plunder(arr, p, opt) {
-    const empties = count(arr, 0); if (!WX?.plunder || empties <= (opt.wexact || 0)) return search(arr, p, opt);
-    loadBits(arr); const me = p === 1 ? [BL, BH] : [WL, WH], op = p === 1 ? [WL, WH] : [BL, BH], mv = WX.plunder(me[0], me[1], op[0], op[1], opt.look, opt.wtime, opt.err, opt.wmpc ?? 1.4, opt.rule || 0, opt.passed ? 1 : 0);
-    return { move: mv < 0 ? -1 : mv === 64 ? 99 : ((mv >> 3) + 1)*10 + (mv & 7) + 1, games: WX.res_nodes(), score: WX.res_score(), depth: WX.res_depth() };
+  // 더러움: plays like 강함, but near the end it does not count discs: it takes the way that wins and makes the other side skip the most turns (skip: discs such a turn is worth).
+  // Where passes are free the other side may pass at will, so there only with a clear lead
+  function choke(arr, p, opt) {
+    const empties = count(arr, 0); if (!WX?.shut || empties > opt.wexact) return search(arr, p, { ...opt, wexact: 0, wwld: 0 });
+    let r = null; if (opt.rule === 1) { r = search(arr, p, opt); if (!(r.exact && r.score >= 16)) return r; }
+    loadBits(arr); const me = p === 1 ? [BL, BH] : [WL, WH], op = p === 1 ? [WL, WH] : [BL, BH], mv = WX.shut(me[0], me[1], op[0], op[1], opt.skip, 2500, opt.rule || 0);
+    return mv < 0 ? r || search(arr, p, opt) : { move: ((mv >> 3) + 1)*10 + (mv & 7) + 1 };
   }
-  return { SQ, newBoard, plunder, moves: (b, p) => { loadBits(b); return moves(b, p); }, legal, count, flipsOf, make: (b, s, p) => { const n = make(b, s, p); sp -= n; }, search, useWasm };
+  return { SQ, newBoard, choke, moves: (b, p) => { loadBits(b); return moves(b, p); }, legal, count, flipsOf, make: (b, s, p) => { const n = make(b, s, p); sp -= n; }, search, useWasm };
 }
 
 // ---------- app ----------
@@ -263,8 +264,8 @@ const LEVELS = {   // time / maxDepth / exact / exactTime / noise drive the JS f
   // ponder: the worker goes on searching through the human's turn, for as long as that lasts (pexact / pwld: how deep the endgame solver may reach there)
   // so the transposition table is warm when the AI's own search starts
   hard:   { time: 2500, maxDepth: 30, exact: 14, exactTime: 9000, wtime: 8000, wthrift: 1, wmpc: .8, wexact: 20, wwld: 22, wexactTime: 14000, wvariety: 24, ponder: true, pexact: 22, pwld: 24, free: { wexact: 16, wwld: 18, pexact: 18, pwld: 20 } },
-  // look: how long it searches for the moves that keep the win, err: how much it expects the player to err (see plunder)
-  dirty:  { time: 2500, maxDepth: 30, exact: 14, exactTime: 9000, look: 600, wtime: 2400, err: 600, wmpc: .8, wexact: 14, wexactTime: 6000, free: { wexact: 12 } },
+  // the end is counted for the turns that the player must skip (see choke)
+  dirty:  { time: 2500, maxDepth: 30, exact: 14, exactTime: 9000, wtime: 4000, wthrift: 1, wmpc: .8, wexact: 14, wexactTime: 6000, wvariety: 24, skip: 10, free: { wexact: 12 } },
 };
 // The search with its evaluation: what a position is worth depends on the pass rule, so a rule may have learned one of its own.
 // Each is fetched when its rule is first played: ai plays, eye judges
@@ -328,7 +329,7 @@ Stage.mount({
     easy: { power: 1, sign: '<circle cx="12" cy="12" r="6.500"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '두 수 앞까지만 봐요. 모서리를 노리면 이겨요' },
     normal: { power: 3, sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '여덟 수 앞을 보고, 끝내기를 잘해요', bad: '중반. 멀리 보고 모서리를 잡으면 해볼 만해요' },
     hard: { power: 5, sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '초반부터 깊이 읽고, 마지막 스무 칸은 실수 없이 둬요', bad: '생각이 오래 걸려요' },
-    dirty: { name: '더러움', power: 4, sign: '<rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/>', good: '모서리를 막고 패스를 시키면서, 판 전체를 자기 색으로 덮으려 해요', bad: '욕심이 많아요. 모서리 하나만 지켜도 다 덮지는 못해요' },
+    dirty: { name: '더러움', power: 4, sign: '<rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/>', good: '둘 곳을 막아서, 되도록 많이 패스하게 만들어요', bad: '모서리를 하나 잡으면 둘 곳이 남아서 숨통이 트여요' },
   },
 
   start, next, any: (s, chance) => legal(s)[chance ? Math.floor(Math.random()*legal(s).length) : 0], key: s => s.turn + s.rule + (s.passed ? 'p' : '') + E.SQ.map(q => s.b[q] + 1).join(''), text: q => q === PASS ? '패스' : 'abcdefgh'[q % 10 - 1] + Math.floor(q/10),
@@ -339,7 +340,7 @@ Stage.mount({
   async ask(s, level) {
     if (level === 'hard') { const q = await known(s); if (q) return q; }
     const { ai } = brain(s.rule), can = legal(s), free = s.rule === 'free', o = { ...LEVELS[level], ...(free ? LEVELS[level].free : null), ...how(s) }, p = P(s.turn); if (can.length === 1 && !free) return Promise.resolve(can[0]);
-    return ai.ask(Math.max(o.time, o.wtime) + Math.max(o.exactTime || 0, o.wexactTime || 0) + 4000, level === 'dirty' ? 'plunder' : 'search', Array.from(s.b), p, o).then(r => (r || E.search(s.b, p, { ...o, time: 400, exact: 0 })).move);
+    return ai.ask(Math.max(o.time, o.wtime) + Math.max(o.exactTime || 0, o.wexactTime || 0) + 4000, level === 'dirty' ? 'choke' : 'search', Array.from(s.b), p, o).then(r => (r || E.search(s.b, p, { ...o, time: 400, exact: 0 })).move);
   },
   // while the player thinks the hard AI goes on reading their position, so its own search starts warm
   ponder(s, level) { const o = { ...LEVELS[level], ...(s.rule === 'free' ? LEVELS[level].free : null) }; const { ai } = brain(s.rule); if (!o.ponder || !ai.wasm) return; while (s.rule !== 'free' && s.over === null && legal(s).length === 1) s = next(s, legal(s)[0]); if (s.over === null) ai.ponder(Infinity, 60, 'search', Array.from(s.b), P(s.turn), { wtime: 1000, wexactTime: 1000, wmpc: o.wmpc, wexact: o.pexact, wwld: o.pwld, ...how(s) }); },
