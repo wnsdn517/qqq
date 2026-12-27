@@ -25,7 +25,7 @@
   const VS = `#version 300 es
 in vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }`;
   const FS = `#version 300 es
-precision highp float;
+precision highp float; precision highp int; precision highp sampler2D;      // int: a wall is one bit of a number; without this a phone keeps 16 bits, and the 17th wall on was never seen
 uniform vec2 uRes, uC, uJit, uTilt, uRoll;      // canvas px, board centre px, sub-pixel shift, (cos, sin) pairs
 uniform float uF, uH, uDark;                     // focal length px, camera distance, 1 = dark theme
 uniform vec4 uW[${MAXW}];                        // wall rectangles x0 y0 x1 y1, board centre = 0
@@ -247,6 +247,7 @@ void main(){
   col = 1. - exp(-mix(cSky, col, uOn)*1.25);
   col = pow(col, vec3(1./2.2));
   col += (hash(gl_FragCoord.xy + uJit*17.) - .5)/200.;
+  if (uCut > 1.5) { o = vec4(mat == 7 ? float(wi + 1)/255. : 0., 0, 0, 1); return; }      // which wall is seen here (check)
   if (uCut > .5 && orb < 0 && (mat == 0 || mat == 6)) { o = vec4(1, 0, 1, 1); return; }
   o = vec4(col, 1.);
 }`;
@@ -446,7 +447,7 @@ void main(){
         continue;
       }
       const q = Math.max(0, Math.min(1, (t - w.t0)/w.dur)); w.b = -8; w.z = w.from + (w.to - w.from)*(w.to > w.from ? out(q)*(1 + .16*Math.sin(Math.PI*q)) : q*q);
-      if (q < 1) busy = true; else if (w.to < 0) walls.delete(key);
+      if (q < 1) busy = true; else if (w.to < 0) { walls.delete(key); proved.delete(key); }
     }
     for (const o of orb) {
       const q = Math.min(1, (t - o.t0)/o.dur), e = ease(q);
@@ -494,8 +495,17 @@ void main(){
       // a device that cannot keep up gets fewer pixels, and in the end the plain board
       if (++seenFrames > 6 && dt > (lazy ? 62 : 42)) { if (++slow > 7) { slow = 0; if (scale > .5) scale *= .78; else if (dt > 90) { stop(); onLost?.(); return; } } } else if (slow) slow -= .25;
     }
-    draw(fit(), busy);
+    draw(fit(), busy); if (!busy && sample >= SAMPLES) check();
     if (busy || sample < SAMPLES) raf = requestAnimationFrame(frame);
+  }
+  // Once a wall stands, one pixel in its middle is asked which wall it shows. Where a graphics chip leaves one out, the page draws the walls itself, over the scene (blind)
+  let blind = false; const proved = new Set();
+  function check() {
+    if (blind || name !== 'play' || !cam || cam !== camTo && Math.abs(cam.tilt) > .01 || hand.held || hand.v || hand.a > .01 || hand.yaw || hand.lean) return; let i = -1; const ask = [];
+    for (const [k, w] of walls) { i++; if (w.to !== 26 || w.fall || proved.has(k)) continue; const s = cv.width/innerWidth, x = (w.rect[0] + w.rect[2])/2, y = (w.rect[1] + w.rect[3])/2, c = Math.cos(cam.roll), q = Math.sin(cam.roll), m = cam.S*cam.H/(cam.H - 26); ask.push([k, i, Math.floor((cam.x + (x*c + y*q)*m)*s), cv.height - 1 - Math.floor((cam.y + (y*c - x*q)*m)*s)]); }
+    if (!ask.length) return; const px = new Uint8Array(4), each = f => { for (const a of ask) { gl.scissor(a[2], a[3], 1, 1); f(a); } }, one = () => gl.drawArrays(gl.TRIANGLES, 0, 3); let lost = 0;
+    gl.disable(gl.BLEND); gl.enable(gl.SCISSOR_TEST); gl.uniform1f(U.uCut, 2); each(one); each(a => { if (a[2] < 0 || a[3] < 0 || a[2] >= cv.width || a[3] >= cv.height) return; gl.readPixels(a[2], a[3], 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); if (px[0] === a[1] + 1) proved.add(a[0]); else lost++; }); gl.uniform1f(U.uCut, 0); each(one); gl.disable(gl.SCISSOR_TEST);
+    if (lost) { blind = true; window.QScene.onblind?.(); }
   }
   const buf = new Float32Array(MAXW*4), wx = new Float32Array(MAXW*4), wy = new Float32Array(MAXW*4);
   // the walls a square of the screen can show: each wall's corners as this camera sees them
@@ -578,6 +588,7 @@ void main(){
     refit() { if (!on) return; const to = shot(name); if (!camTo || Math.abs(to.x - camTo.x) + Math.abs(to.y - camTo.y) + Math.abs(to.S - camTo.S)*300 < .6) return; if (now() - camT <= camDur) camTo = to; else if (name === 'lobby') { camWay = ease; camDur = still.matches ? 1 : 420; place(false); } else place(true); wake(); },
     // the picture around a screen point, w x h css pixels of it, into a 2d canvas (the touch magnifier)
     peek(to, x, y, w, h) { if (!on) return; const s = cv.width/innerWidth, c = to.getContext('2d'); c.fillStyle = '#0d0f12'; c.fillRect(0, 0, to.width, to.height); c.drawImage(cv, (x - w/2)*s, (y - h/2)*s, w*s, h*s, 0, 0, to.width, to.height); },
+    get blind() { return on && blind; }, onblind: null,      // blind: the graphics chip leaves walls out
     get on() { return on; }, get active() { return on || !!waiting; }, get sample() { return sample; }, again() { was = nearWas = ''; wake(); }, get wanted() { return wanted; }, get at() { return name; },
     demo(list, from = 0) { demo = list; demoFrom = demoAt = from; if (on && name === 'lobby') wake(); },
     get info() { return { cam, scale, px: cv && [cv.width, cv.height], frames: seenFrames }; },
