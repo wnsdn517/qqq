@@ -224,13 +224,13 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
   document.head.appendChild(hide);
   const reveal = () => hide.remove();
   setTimeout(reveal, 1500);
-  // Offline: every page registers the service worker (it precaches all the pages on install), and a language
-  // other than ko / en has its dictionaries cached too, so the whole site keeps working without a network.
+  // Offline: every page registers the service worker (it keeps the site on the device) and tells it the files the page
+  // came with and the language, so that these are kept too and the page works without a network.
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     addEventListener('load', () => {
       navigator.serviceWorker.register(new URL('sw.js', base), { scope: new URL('./', base).pathname })
         .then(() => navigator.serviceWorker.ready)
-        .then(r => { if (lang !== 'ko' && lang !== 'en' && r.active) r.active.postMessage({ lang }); })
+        .then(r => { if (r.active) r.active.postMessage({ lang, used: [location.href, ...performance.getEntriesByType('resource').map(x => x.name)].filter(u => u.startsWith(location.origin)) }); })
         .catch(() => {});
     });
   }

@@ -36,6 +36,22 @@ jobs:
           done
           cp -r web/vendor/. _site/   # engines and assets in folders of their own (titanium, sigma, stockfish, chess-pieces)
           touch _site/.nojekyll
+      - name: Write into sw.js what every file holds (a visitor who comes back then fetches only what has changed)
+        run: |
+          python3 - <<'EOF'
+          import hashlib, json, pathlib
+          root, h = pathlib.Path('_site'), {}
+          for f in sorted(root.rglob('*')):
+              n = f.relative_to(root).as_posix()
+              if not f.is_file() or n in ('sw.js', '.nojekyll') or (n.endswith('.html') and '/' not in n and n != 'index.html'): continue
+              h[n[:-len('index.html')] if n == 'index.html' or n.endswith('/index.html') else n] = hashlib.sha256(f.read_bytes()).hexdigest()[:12]
+          text = json.dumps(h, separators=(',', ':'))
+          sw = root / 'sw.js'
+          old, src = "const CACHE = 'qqq-dev', HASH = {};", sw.read_text('utf8')
+          assert src.count(old) == 1, 'the line for the hashes is not in sw.js'
+          sw.write_text(src.replace(old, "const CACHE = 'qqq-%s', HASH = %s;" % (hashlib.sha256(text.encode()).hexdigest()[:12], text)), 'utf8')
+          print(len(h), 'files')
+          EOF
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
