@@ -279,6 +279,7 @@ function chooseAi(s, p, lv) { return AI.ask('choose', s, p, LEVELS[lv]); }
 // ---------- flow ----------
 function resetGame() { st = freshState(); turn = mode === 'local' && window.Fx?.firstPick() ? -1 : 1; hist = []; moves = []; lastMove = -1; over = false; winner = null; thinking = false; }
 function newGame() {
+  Records.undos = [];
   aiToken++; resetGame(); started = true; gameStart = Date.now();
   document.body.classList.remove('setup');
   render();
@@ -320,7 +321,7 @@ function undo() {
   let h = hist.pop();
   if (mode === 'ai') while (h.turn !== humanColor && hist.length) h = hist.pop();
   aiToken++; AI.cancel();
-  st = h.st; turn = h.turn; lastMove = h.lastMove; moves.length = h.n; over = false; winner = null;
+  st = h.st; turn = h.turn; lastMove = h.lastMove; Records.cut(h.n); moves.length = h.n; over = false; winner = null;
   render();
   if (mode === 'ai' && turn !== humanColor) requestAi();
 }

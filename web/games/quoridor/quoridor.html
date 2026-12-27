@@ -1869,7 +1869,9 @@ body.recording #status { order: 2; }
   let badWall = null;         // {r,c,o,key}: rejected wall tap, flashed red
   let toast = '', toastTimer = 0;   // short message in the status line
   // what this device shows (환경 설정)
-  const PREF = {outlook: 1, coord: 1};
+  // outlook: the numbers of a finished game; live: 형세 보기 while a game is played, off unless asked for
+  const PREF = {outlook: 1, coord: 1, hint: 1, live: 0};
+  const outlook = () => !!(PREF.live || view && (view.lab || PREF.outlook && (view.replay || gameOver))), hints = () => !!(PREF.hint || film);
   try { Object.assign(PREF, JSON.parse(localStorage.getItem('qqq-q-prefs') || '{}')); } catch {}
   let notice = '';            // persistent message in the status line (online)
   let asking = null;          // null, or the action to run once the game in progress is dropped
@@ -1974,6 +1976,7 @@ body.recording #status { order: 2; }
   const sameMove = (a, b) => a && b && a.type===b.type && (a.type==='step'
     ? a.pos.r===b.pos.r && a.pos.c===b.pos.c : a.r===b.r && a.c===b.c && a.o===b.o);
   function nagOf(i, mv){
+    if(!gameOver && !outlook()) return '';
     const d = swingAt(i); if(!d || !d.firm || !mv) return '';
     if(d.best){
       // good: every other move is clearly worse, and a first glance (a few playouts) does not find it. On 620 moves of games
@@ -2435,7 +2438,7 @@ body.recording #status { order: 2; }
     const c = homeSeat() === 0 ? [0, 1] : [1, 0], own = wallOwners(); for(const k in own) own[k] = c[own[k]];
     if(!aiThinking && !closing()) QScene.hush(0);
     QScene.sync({own, fast: stepFast, pawns: state.pawns.map(p => ({r: p.r, c: p.c})), h: state.hWall.map(a => a.slice()), v: state.vWall.map(a => a.slice()),
-      flip: svg.classList.contains('rotated'), colors: c, turn: state.turn, mine: isMyTurn(), lead: PREF.outlook || view && view.lab ? outNow : 0.5, winner: winner(state), ...sceneMarks(c)});
+      flip: svg.classList.contains('rotated'), colors: c, turn: state.turn, mine: isMyTurn(), lead: outlook() ? outNow : 0.5, winner: winner(state), ...sceneMarks(c)});
   }
   // what the scene lights up: the wall just placed, the tiles of the last step, a step aimed at
   function sceneMarks(c){
@@ -2521,9 +2524,9 @@ body.recording #status { order: 2; }
       closed(){ film = null; if(mode !== 'online') turnAt += Math.max(0, Date.now() - Math.max(t0, turnAt)); applyRotation(true); refreshAll(); },
     }), {f} = show;
     function draw(){
-      if(!s) return; const keep = [state, lastMove, mode, mySeat, view, tour, gameOver, aiThinking, asking, moveList, pendingMove, pendingWall, badWall, PREF.outlook];
-      [state, lastMove, mode, mySeat, view, tour, gameOver, aiThinking, asking, moveList, pendingMove, pendingWall, badWall, PREF.outlook] = [s, last, 'local', 0, null, null, winner(s) !== null, false, null, {length: made}, null, aim, null, 0];
-      try { drawBoard(); } finally { [state, lastMove, mode, mySeat, view, tour, gameOver, aiThinking, asking, moveList, pendingMove, pendingWall, badWall, PREF.outlook] = keep; }
+      if(!s) return; const keep = [state, lastMove, mode, mySeat, view, tour, gameOver, aiThinking, asking, moveList, pendingMove, pendingWall, badWall, PREF.live];
+      [state, lastMove, mode, mySeat, view, tour, gameOver, aiThinking, asking, moveList, pendingMove, pendingWall, badWall, PREF.live] = [s, last, 'local', 0, null, null, winner(s) !== null, false, null, {length: made}, null, aim, null, 0];
+      try { drawBoard(); } finally { [state, lastMove, mode, mySeat, view, tour, gameOver, aiThinking, asking, moveList, pendingMove, pendingWall, badWall, PREF.live] = keep; }
       show.place();
     }
     let fall = QScene.on && QScene.at !== 'play' ? still.matches ? 100 : 1350 : 600;
@@ -2565,7 +2568,7 @@ body.recording #status { order: 2; }
     // goal edges: each player's colour marks the side they must reach
     // goal edges: each one pulses once its player is 3 steps or fewer from it
     const w0 = winner(state);
-    const hot = seat => w0===null && (shortestDist(state, seat) ?? 99) <= 3;
+    const hot = seat => hints() && w0===null && (shortestDist(state, seat) ?? 99) <= 3;
     for(const [seat, y] of [[1, OFF-7], [0, OFF+boardSize+4]]){
       if(lit && !hot(seat)) continue;
       if(!lit) layer.appendChild(svgEl('rect', {x:OFF+2, y:y-3, width:boardSize-4, height:9, rx:4.5, fill:seatColor(seat), opacity:.22}));
@@ -2632,10 +2635,10 @@ body.recording #status { order: 2; }
       }
     }
 
-    if(gainArgs && !still.matches && pawnLayer) wallThread(...gainArgs);
+    if(gainArgs && hints() && !still.matches && pawnLayer) wallThread(...gainArgs);
     { const T = !lit && tourNow(); if(T) for(const [mv, fill] of [[T.played, seatColor(T.by)], [T.better, 'var(--ok)']]) if(mv) layer.appendChild(mv.type === 'wall' ? svgEl('rect', {...ghostRectFor(mv.r, mv.c, mv.o), rx:3, fill}) : svgEl('circle', {cx: cellCenter(mv.pos.r, mv.pos.c)[0], cy: cellCenter(mv.pos.r, mv.pos.c)[1], r: CELL*0.26, fill, opacity: .8})); }
     { const T = tourNow(), t = !T && interactive && view && view.lab && !pendingWall && !replayTimer ? topsAt(view.n)[0] : null; if(T) marks.push(...sayMoves(T)); else if(t) marks.push(...sayMoves({by: state.turn, better: t.m, word: '추천'})); }
-    { const i = (view ? view.n : moveList.length) - 1, nag = lastMove && i >= 0 && (PREF.outlook || view && view.lab) && !tourNow() ? nagOf(i, lastMove.mv) : '';
+    { const i = (view ? view.n : moveList.length) - 1, nag = lastMove && i >= 0 && outlook() && !tourNow() ? nagOf(i, lastMove.mv) : '';
       if(nag){
         const m = lastMove.mv, [mx, my] = m.type === 'step' ? cellCenter(m.pos.r, m.pos.c) : cornerCenter(m.r, m.c), k = svg.classList.contains('rotated') ? -1 : 1, x = mx + k*17, y = my - k*17;
         const g = svgEl('g', {transform: `translate(${x} ${y})` + (k < 0 ? ' rotate(180)' : ''), 'pointer-events': 'none'}), b = animate(svgEl('g', {class: 'mark ' + (nag[0] === '!' ? 'good' : nag === '?!' ? 'odd' : 'bad')}), 'mark-in', animAge('mark', animKey() + nag), 500);
@@ -2643,7 +2646,7 @@ body.recording #status { order: 2; }
       } }
     if(interactive){
       const dotAge = animAge('dots', animKey());
-      legalPawnMoves(state, mySeat).forEach((d, i) => {
+      if(hints()) legalPawnMoves(state, mySeat).forEach((d, i) => {
         const [cx,cy] = cellCenter(d.r,d.c);
         const dot = svgEl('circle', {cx, cy, r:CELL*0.16, class:'move-dot', fill:seatColor(mySeat)});
         const left = 250 + i*40 - dotAge;           // staggered pop-in
@@ -2790,7 +2793,7 @@ body.recording #status { order: 2; }
       }
       cnt.title = `남은 벽 ${n}개`; cnt.setAttribute('aria-label', `남은 벽 ${n}개`);
       const st = $('state' + key), left = shortestDist(state, c);
-      setLine(st, gameOver ? '' : off ? '오프라인' : cls.includes(' init') ? '초기화 중…' : `목표까지 ${left}칸`);
+      setLine(st, gameOver ? '' : off ? '오프라인' : cls.includes(' init') ? '초기화 중…' : !PREF.hint ? '' : `목표까지 ${left}칸`);
       // further away than a move ago: the line lights up for a moment
       if(+st.dataset.left < left && !loading && !view && !isSetup() && !still.matches) st.animate([{color: 'var(--stone)', transform: 'none'}, {color: 'var(--stone)', offset: .6}, {}], {duration: 1900, delay: 420, easing: 'ease-out'});
       st.dataset.left = left;
@@ -2821,7 +2824,7 @@ body.recording #status { order: 2; }
     if(!view){ tour = null; $('vwPick').hidden = true; $('vwActs').hidden = false; return; }
     if(tour && !tourNow()) tour = null;
     if(renderTour()){ const x = $('vwX'); x.title = '닫기'; x.setAttribute('aria-label', '닫기'); return; }
-    const N = view.codes.length, mv = view.n ? decodeMove(view.codes[view.n - 1]) : null, d = mv && (PREF.outlook || view.lab) ? swingAt(view.n - 1) : null, nag = d ? nagOf(view.n - 1, mv) : '';
+    const N = view.codes.length, mv = view.n ? decodeMove(view.codes[view.n - 1]) : null, d = mv && outlook() ? swingAt(view.n - 1) : null, nag = d ? nagOf(view.n - 1, mv) : '';
     setLine($('vwMove'), mv ? moveText(mv) : '시작'); setLine($('vwN'), `${view.n} / ${N}`);
     $('vwMove').style.setProperty('--c', mv ? seatColor((view.n - 1 + (view.first | 0)) % 2) : 'var(--dim)');
     const m = $('vwMark'), txt = !nag ? '' : nag[0] === '!' ? MARKS[nag] : `${MARKS[nag]} · ${Math.round(100*d.before)}% → ${Math.round(100*d.after)}%`;
@@ -2982,7 +2985,8 @@ body.recording #status { order: 2; }
       const mv = decodeMove(code);
       const nag = nagOf(i, mv);
       return { t: mv ? moveText(mv) : '?', nag, label: MARKS[nag], time: spent[i] >= 1000 ? spent[i] < 59500 ? Math.round(spent[i]/1000) + '초' : clock(spent[i]) : '', side: i % 2 ? 'w' : 'b' };
-    }, cur, showAt);
+    }, cur, showAt, view?.lab ? [] : view?.replay ? Records.undosOf(view.replay) : Records.undos,
+      view?.lab ? null : Records.quitLine(view?.replay || resigned !== null && {reason: 'resign', mode, result: mode === 'local' ? '' : resigned === mySeat ? 'loss' : 'win'}));
     // how long each side has thought in all, over its column
     const sum = $('moveSum'), tot = spentBy(list.length), first = firstOnScreen();
     sum.hidden = !tot;
@@ -3067,8 +3071,9 @@ body.recording #status { order: 2; }
     if(pendingWall) pendingWall.bad = !legalWallSet.has(wallKey(pendingWall.r, pendingWall.c, pendingWall.o));
     updateBars(); updateStatus(); render(); sceneView(); renderMoves(); syncWallOv();
     svg.parentElement.classList.toggle('over', gameOver && !closing());
-    undoBtn.disabled = mode === 'online' || !moveList.length || !!(view && view.replay) || (mode === 'ai' && oppEngine === 'qrun');
-    undoBtn.title = mode === 'ai' && oppEngine === 'qrun' ? '쿼리도 런 서버는 수를 물릴 수 없어요' : '';
+    const none = !UI.undos(undoBtn, mode === 'ai' && oppEngine !== 'qrun');
+    undoBtn.disabled = none || mode === 'online' || !moveList.length || !!(view && view.replay) || (mode === 'ai' && oppEngine === 'qrun');
+    undoBtn.title = mode === 'ai' && oppEngine === 'qrun' ? '쿼리도 런 서버는 수를 물릴 수 없어요' : none ? '이 판의 무르기를 다 썼어요' : '';
     queueEval();
   }
 
@@ -3249,14 +3254,14 @@ body.recording #status { order: 2; }
   let tubeKey = '';
   function oddsTo(p){ const key = gameStart + '|' + (view ? view.replay ? view.replay.id : 'v' : ''); Tube.to(p, key !== tubeKey, seatColor(0) + document.documentElement.dataset.theme, gameOver || !!view); tubeKey = key; }
   function renderEval(){
-    const panel = $('evalPanel'), can = (CNN || NN) && AI.wasmReady() && aiUrl && outFails <= 3, on = (PREF.outlook || view && view.lab) && can;
+    const panel = $('evalPanel'), can = (CNN || NN) && AI.wasmReady() && aiUrl && outFails <= 3, on = outlook() && can;
     if(closing()) return;
     if(on || can && (gameOver || view)) outPump();      // 돌아보기 needs the numbers even with 형세 보기 off
     const at = on ? lineNow().at : [], cur = Math.min(view ? view.n : at.length - 1, at.length - 1);
     // until the position on the board is judged, the last number stays
     let i = cur; while(i > 0 && shownAt(at, i) === null) i--;
     const p1 = on ? shownAt(at, i) : null;
-    panel.hidden = p1 === null; $('odds').hidden = !PREF.outlook && !(view && view.lab); $('odds').classList.toggle('wait', p1 === null);
+    panel.hidden = p1 === null; $('odds').hidden = !outlook(); $('odds').classList.toggle('wait', p1 === null);
     if(outNow !== (p1 ?? 0.5)){ outNow = p1 ?? 0.5; sceneSync(); }
     if(p1 === null) return;
     // each side by who plays it (나 / AI / 상대, or the colour in a local game) and in its own pawn colour
@@ -3380,7 +3385,7 @@ body.recording #status { order: 2; }
     for(const k in animClock) delete animClock[k];
     clearThreads(); threadKey = '';
     setToast(''); notice = ''; remoteLost = null;
-    ratedDone = false; lastEloChange = null; rated = true; fair = true; custom = false; prize = null; tookBack = false;
+    ratedDone = false; lastEloChange = null; rated = true; fair = true; custom = false; prize = null; tookBack = false; Records.undos = [];
     gameStart = Date.now(); waits = false;
     if(!quiet){ refreshLegalWalls(); refreshAll(); }
   }
@@ -3391,7 +3396,7 @@ body.recording #status { order: 2; }
     try {
       if(isSetup() || !moveList.length || gameOver || view && !liveState){ localStorage.removeItem('qq-open'); return UI.float('quoridor', false); }
       if(c.mode === 'ai' && mode === 'ai') keepLast();
-      localStorage.setItem('qq-open', JSON.stringify({...c, moves: codes(), times, rated, fair, custom, tookBack, sec: Math.round((Date.now() - gameStart)/1000)})); UI.float('quoridor');
+      localStorage.setItem('qq-open', JSON.stringify({...c, moves: codes(), times, undos: Records.undos, rated, fair, custom, tookBack, sec: Math.round((Date.now() - gameStart)/1000)})); UI.float('quoridor');
     } catch {}
   }
   function resume(){
@@ -3399,7 +3404,7 @@ body.recording #status { order: 2; }
     if(!r || !['ai', 'local'].includes(r.mode) || !Array.isArray(r.moves) || !r.moves.length || !playable(r.moves, r.first | 0)) return;
     mode = r.mode; mySeat = r.mySeat ? 1 : 0; if(mode === 'local') localFirst = r.first | 0;
     Setup.leave(); syncControls(); applyRotation(true); rebuild(r.moves, r.first | 0);
-    times = r.times || []; rated = !!r.rated; fair = !!r.fair; custom = !!r.custom; tookBack = !!r.tookBack; gameStart = Date.now() - (r.sec || 0)*1000; turnAt = Date.now();
+    times = r.times || []; Records.undos = Records.undosOf(r); rated = !!r.rated; fair = !!r.fair; custom = !!r.custom; tookBack = !!r.tookBack; gameStart = Date.now() - (r.sec || 0)*1000; turnAt = Date.now();
     refreshAll(); UI.back('quoridor'); setToast('두던 판을 이어서 해요'); if(aiMoves(state.turn)) scheduleAiTurn();
   }
   UI.park = park; addEventListener('pagehide', park); document.addEventListener('visibilitychange', () => { if(document.hidden) park(); });
@@ -3408,7 +3413,7 @@ body.recording #status { order: 2; }
     // the moves that stay keep their times (an undo, a synced list)
     const was = codes(); let k = 0; while(k < list.length && list[k] === was[k]) k++;
     const kept = times.slice(0, k);
-    resetBoard(undefined, first); times = kept;
+    const undos = Records.undos; resetBoard(undefined, first); times = kept; Records.undos = undos;
     loading = true;
     try { for(const c of list) play(c); checkWinner(); }
     finally { loading = false; }
@@ -3812,7 +3817,7 @@ body.recording #status { order: 2; }
     mode = 'local'; localFirst = first; window.__qFirst = first;   // rebuild() starts from the global first mover
     Setup.leave();
     syncControls(); applyRotation();
-    rebuild(codes);
+    Records.undos = []; rebuild(codes);
     rated = false; custom = true;
     askTake = !!withAi;
     refreshAll();
@@ -3863,7 +3868,7 @@ body.recording #status { order: 2; }
   undoBtn.onclick = () => {
     if(mode === 'online') return;
     if(view){ if(view.replay) return; exitView(); }
-    if(!moveList.length) return;
+    if(!moveList.length || !UI.undos(undoBtn, mode === 'ai')) return;
     const keep = moveList.slice();
     if(mode === 'local') keep.pop();          // two people: take back just the last move
     else {
@@ -3871,7 +3876,7 @@ body.recording #status { order: 2; }
       if(keep.length && keep[keep.length-1][0] === mySeat) keep.pop();
     }
     const practice = custom;
-    const twice = gameOver || tookBack; rebuild(keep.map(([, mv]) => encodeMove(mv)), window.__qFirst | 0); custom = practice; tookBack = twice; sound('back');
+    const twice = gameOver || tookBack; Records.cut(keep.length); rebuild(keep.map(([, mv]) => encodeMove(mv)), window.__qFirst | 0); custom = practice; tookBack = twice; sound('back');
     rated = fair = false;                       // an undo makes the game unrated (set after the rebuild, which resets it)
     if(aiMoves(state.turn)) scheduleAiTurn();
   };
@@ -4086,8 +4091,8 @@ body.recording #status { order: 2; }
   // ---------- 환경 설정 and the phone's sheet (ui.js), the sounds ----------
   function mountPrefs(){
     UI.phone({refit: () => QScene.refit()});
-    const set = (k, v) => { PREF[k] = v ? 1 : 0; try { localStorage.setItem('qqq-q-prefs', JSON.stringify(PREF)); } catch {} document.body.classList.toggle('no-coord', !PREF.coord); refreshAll(); };
-    const ui = UI.prefs({scene: QScene, draw: () => refreshAll(), recolor: Tube.recolor, pref: k => !!PREF[k], set, coords: true}); if(!ui) return; UI.filmButton(showFilm);
+    const mine = k => k === 'outlook' ? 'live' : k, set = (k, v) => { PREF[mine(k)] = v ? 1 : 0; try { localStorage.setItem('qqq-q-prefs', JSON.stringify(PREF)); } catch {} document.body.classList.toggle('no-coord', !PREF.coord); refreshAll(); };
+    const ui = UI.prefs({scene: QScene, draw: () => refreshAll(), recolor: Tube.recolor, pref: k => !!PREF[mine(k)], set, coords: true}); if(!ui) return; UI.filmButton(showFilm);
     if(CNN || NN) ui.button('분석', '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.4 15.4 4.600 4.600M7.600 12.200l2-2.600 1.900 1.600 2-2.900"/>', askCode); ui.gear();
     Fx.sound.voices = QSound.after(QSound.voices(() => { const m = moveList[moveList.length - 1]; return {near: m ? shortestDist(state, m[0]) ?? 8 : 8, mine: !m || m[0] === homeSeat()}; }), () => QScene.on && !still.matches ? 0.95 : 0);
     QScene.onland = () => { if(QScene.at !== 'lobby') felt(); };

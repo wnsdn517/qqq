@@ -133,7 +133,7 @@
     const title = rec.mode === 'ai' ? (id ? nameOf(id) : 'AI') : KIND[k] ? KIND[k][0] : '', lv = rec.mode === 'ai' && M.levels[rec.level];
     const a = el('a', 'rb-game ' + (!rec.watch && { win: 'won', loss: 'lost' }[rec.result] || '')); a.href = o.href(rec); a.innerHTML = board(rec);
     const name = el('b', null, el('span', null, title)); if (lv) name.append(' ', el('span', 'lv', lv));
-    a.append(name, el('small', null, el('span', 'res', res), ' ', el('span', null, `${rec.moveCount ?? (rec.moves || []).length}수`), ' ', el('span', null, clock(rec.date))));
+    a.append(name, el('small', null, el('span', 'res', res), ' ', el('span', null, `${rec.moveCount ?? (rec.moves || []).length}수`), ' ', el('span', null, clock(rec.date)), Records.tags(rec, 'goal')));
     const li = el('li', null, a), b = el('button', 'rb-more'); b.type = 'button'; b.setAttribute('aria-label', '더 보기'); b.innerHTML = icon('<path d="M6 12h.01M12 12h.01M18 12h.01"/>');
     b.onclick = () => UI.record(title, rec, () => o.onDelete(rec)); li.append(b);
     return li;

@@ -44,7 +44,7 @@
 //               vert  `void pose(int i, vec3 p, vec3 n, out vec3 P, out vec3 N, out mat3 M)`: where a corner of item i stands, M: how the item is turned
 //               frag  `vec3 body(int i, vec3 q, float shade, mat3 M, vec3 P, vec3 N, vec3 ro, vec3 rd)`: its colour there, q: the corner before pose
 //               What lies below the table top is not drawn
-//   sky         optional: {frag, mood()}: a soft room that never stands still (mist), painted small on a canvas of its own behind the table, so the table can rest.
+//   sky         optional: {frag, mood(), fine() -> true while it has something small to show}: a soft room that never stands still (mist), painted small on a canvas of its own behind the table, so the table can rest.
 //               frag `vec3 sky(vec3 ro, vec3 rd)` with uT (seconds), uDark, uPool (mood(): strength, whose light), uPal. shade() lets it through with `gA` < 1
 // It draws only what changed, while something moves, then sharpens it over a few frames and stops.
 (() => {
@@ -208,7 +208,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
     const turn = t => { if (back !== my) return; if (!less.matches) requestAnimationFrame(turn); if (t - my.last < 31 || document.hidden) return; paintBack(t); }; requestAnimationFrame(turn);
   }
   function paintBack(t) {
-    const q = back; if (!q || !eye.m || !colors || cutting) return; const { g, U, c } = q, W = innerWidth, H = innerHeight, s = Math.min(1, 150/Math.min(W, H)), w = Math.round(W*s), h = Math.round(H*s), k = w/cv.width; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const q = back; if (!q || !eye.m || !colors || cutting) return; const { g, U, c } = q, W = innerWidth, H = innerHeight, s = Math.min(1, (art.sky.fine?.() ? 360 : 150)/Math.min(W, H)), w = Math.round(W*s), h = Math.round(H*s), k = w/cv.width; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     if (!less.matches) q.T += Math.max(0, Math.min(60, t - q.last))*.001; q.last = t; g.viewport(0, 0, w, h);
     g.uniform2f(U.uRes, w, h); g.uniform2f(U.uC, eye.x*k, eye.y*k); g.uniform1f(U.uF, eye.f*k); g.uniform1f(U.uH, eye.h); g.uniformMatrix3fv(U.uCam, false, eye.m); g.uniform1f(U.uT, q.T); g.uniform1f(U.uHush, hush); g.uniform1f(U.uDark, night ? 1 : 0); g.uniform3fv(U['uPal[0]'], colors.flat()); g.uniform3fv(U.cSky, rgb('var(--sc-sky)')); g.uniform3fv(U.uOn, coming()); g.uniform2fv(U.uPool, art.sky.mood()); g.uniform3f(U.uKey, 0, 0, 1);
     g.drawArrays(g.TRIANGLES, 0, 3);

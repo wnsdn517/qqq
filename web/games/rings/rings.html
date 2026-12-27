@@ -90,7 +90,7 @@ body.over #board { cursor: default; }
 .sizes svg.out { opacity: .22; }
 </style>
 </head>
-<body class="setup fit">
+<body data-hints class="setup fit">
 <div class="app">
   <header>
     <a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="q15zS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient><linearGradient id="q15zw" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#d3d9e3"/></linearGradient><linearGradient id="q15zb" gradientUnits="userSpaceOnUse" x1="20" y1="8" x2="40" y2="58"><stop stop-color="#86b6ff"/><stop offset="1" stop-color="#4b8dff"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#q15zS)"/><circle cx="32" cy="32" r="18.5" fill="none" stroke="url(#q15zw)" stroke-width="5"/><g class="a1"><circle cx="32" cy="32" r="9.8" fill="none" stroke="url(#q15zb)" stroke-width="4.6"/></g><circle cx="32" cy="32" r="3.2" fill="url(#q15zw)"/></svg></a>
@@ -526,7 +526,7 @@ function drawBoard(svg, s, o) {
         svgEl('circle', { cx: x, cy: y, r: r + 4.2, class: 'rtip' + fresh }, g);
         continue;
       }
-      if (o.targets && o.targets.includes(sl)) svgEl('circle', { cx: x, cy: y, r, class: 'legal' }, g);
+      if (o.targets && o.targets.includes(sl)) svgEl('circle', { cx: x, cy: y, r, class: 'legal tip-mark' }, g);
       else svgEl('circle', { cx: x, cy: y, r, class: 'slot' }, g);
     }
   }
@@ -609,7 +609,7 @@ function undo() {
   let k = ms.length - 1;
   if (isAi()) while (k >= 0 && movers[k] !== 0) k--;
   if (k < 0) return;
-  gen++; busy = false; hinting = false; sel = -1; pend = null; hintSlot = -1; note = '';
+  Records.cut(k); gen++; busy = false; hinting = false; sel = -1; pend = null; hintSlot = -1; note = '';
   E = EN[n]; st = E.newGame(n); st.moves = [];
   for (const s of ms.slice(0, k)) { E.play(st, s); st.moves.push(s); }
   phase = st.over ? 'over' : 'play';
@@ -705,6 +705,7 @@ function toSetup() {
 }
 function startNew() { setSetupNote(''); Setup.leave(beginGame); }
 function beginGame() {
+  Records.undos = [];
   document.body.classList.remove('setup');
   const n = mode === 'online' ? Online.seatCount : count;
   E = EN[n];
@@ -816,9 +817,7 @@ function render(o) {
 function renderMoves() {
   const mv = view ? view.rec.moves.slice(0, view.i) : (st.moves || []);
   $('moveCount').textContent = mv.length ? `${mv.length}수` : '';
-  const list = $('moveList');
-  list.textContent = '';
-  for (const s of mv) list.append(el('li', null, `${cellOf(s) + 1}번 칸 · ${SIZE_NAME[sizeOf(s)]}`));
+  MoveList.render($('moveList'), mv, s => `${cellOf(s) + 1}번 칸 · ${SIZE_NAME[sizeOf(s)]}`, mv.length, null);
 }
 // remaining rings of each seat as pips (one per ring, total for the seat) with the number beside them
 function renderCounts() {

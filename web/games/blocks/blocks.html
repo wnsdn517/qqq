@@ -633,9 +633,9 @@ function pic(cs, u) {
 const tinies = [], tiny = id => tinies[id] ||= (() => { const cs = BK.norm(wide(id)), h = Math.max(...cs.map(q => q[0])) + 1, w = Math.max(...cs.map(q => q[1])) + 1; return `<svg viewBox="0 0 ${w} ${h}" style="--w:${w};--h:${h}"><path d="${cs.map(([r, c]) => `M${c + .06} ${r + .06}h.88v.88h-.88z`).join('')}"/></svg>`; })();
 const ORDER = BK.PIECES.map((_, i) => i).sort((a, b) => BK.PIECES[b].size - BK.PIECES[a].size || a - b); let trayKey = '';
 function tray() {
-  const box = $('tray'), on = !!G && !RV && !setup() && !G.over; box.hidden = !on; if (!on) { trayKey = ''; return; } const st = G.st, who = peek >= 0 ? peek : home(), mine = peek < 0 && myTurn(), can = mine ? new Set(legal().map(m => m.id)) : null;
+  const box = $('tray'), on = !!G && !RV && !setup() && !G.over; box.hidden = !on; if (!on) { trayKey = ''; return; } const st = G.st, who = peek >= 0 ? peek : home(), mine = peek < 0 && myTurn(), can = mine && Fx.hints.on ? new Set(legal().map(m => m.id)) : null;
   if (box.children.length !== PER) { box.textContent = ''; for (const id of ORDER) { const b = el('button', 'pc-btn'); b.type = 'button'; b.dataset.id = id; b.innerHTML = pic(wide(id), 8.6); b.setAttribute('aria-label', `${BK.PIECES[id].name} · ${BK.PIECES[id].size}칸`); box.append(b); } }
-  const key = [who, st.left.slice(who*PER, who*PER + PER).join(''), mine, sel?.id, sel?.o, peek, G.gen, G.moves.length].join(); if (key === trayKey) return; trayKey = key; box.style.setProperty('--c', `var(--b${who})`); box.className = 'tray' + (peek >= 0 ? ' theirs' : mine ? '' : ' rest');
+  const key = [who, st.left.slice(who*PER, who*PER + PER).join(''), mine, sel?.id, sel?.o, peek, G.gen, G.moves.length, Fx.hints.on].join(); if (key === trayKey) return; trayKey = key; box.style.setProperty('--c', `var(--b${who})`); box.className = 'tray' + (peek >= 0 ? ' theirs' : mine ? '' : ' rest');
   for (const b of box.children) { const id = +b.dataset.id, used = !st.left[who*PER + id], stuck = !!can && !can.has(id); b.className = 'pc-btn' + (used ? ' used' : stuck ? ' stuck' : ''); b.disabled = used || !mine || stuck; b.setAttribute('aria-pressed', String(sel?.id === id)); const o = sel?.id === id ? sel.o : -1; if ((b._o ?? -1) !== o) { b._o = o; b.innerHTML = pic(o < 0 ? wide(id) : shapeAt(id, o), 8.6); } }
 }
 
@@ -645,7 +645,7 @@ const recent = (list, h) => { let n = 0; while (n < list.length && own(list[list
 const piecesOf = list => list.map(m => ({ p: m.p, cells: BK.cellsOf(m) }));
 let foeNow = 1; const foe = () => { const st = shown(), h = home(); if (!st) return 1; if (own(st.cur) !== own(h) && !st.over) foeNow = st.cur; return foeNow >= st.np || own(foeNow) === own(h) ? own(h) ? 0 : 1 : foeNow; };
 function scene() {
-  const st = shown(), list = RV ? RV.rec.moves.slice(0, RV.k) : G.moves, h = home(), res = st.over || !RV && G.over ? winners() : null, won = res ? res.length === 1 ? res[0] : -1 : null, starts = []; for (let p = 0; p < st.np; p++) if (!st.board[st.starts[p]] && BK.isFirst(st, p)) starts.push([st.starts[p], p]);
+  const st = shown(), list = RV ? RV.rec.moves.slice(0, RV.k) : G.moves, h = home(), res = st.over || !RV && G.over ? winners() : null, won = res ? res.length === 1 ? res[0] : -1 : null, starts = []; if (Fx.hints.on) for (let p = 0; p < st.np; p++) if (!st.board[st.starts[p]] && BK.isFirst(st, p)) starts.push([st.starts[p], p]);
   return { n: st.N, home: h, foe: foe(), pieces: piecesOf(list), ghost: sel && ghost && myTurn() ? { id: sel.at, p: st.cur, cells: ghost.cells, ok: ghost.legal, turned: spin.n, way: spin.way } : null, starts, recent: recent(list, h), out: won !== null ? [] : Array.from(st.out, Boolean), won, two: st.two, win: won === null ? null : won < 0 ? -1 : won === own(h) ? 0 : 1, turn: own(st.cur) === own(h) ? 0 : 1, near: 0, flip: false, mine: myTurn(), can: myTurn(), fast, settle: 900 };
 }
 let drawn = '', dyed = ''; const layer = document.createElementNS('http://www.w3.org/2000/svg', 'g'); layer.setAttribute('class', 'flat'); svg.append(layer); const tints = () => ({ p1: `var(--b${home()})`, p2: `var(--b${foe()})`, bg: 'var(--bg)' });
@@ -716,7 +716,8 @@ function rebuildFrom(list) {
   const st = BK.newState(seatsOf(G.st), G.st.N), kept = []; BK.settle(st); for (const m of list) { if (!isLegal(st, m)) break; BK.play(st, m); kept.push(m); }
   Object.assign(G, { st, moves: kept, gen: ++gen, busy: false, ai: false, over: false, quit: null }); aim = null; StageScene.hush(0); turnStart();
 }
-function beginGame(from) {
+function beginGame(from, undos = []) {
+  Records.undos = undos;
   document.body.classList.remove('setup'); halt(); const on = onlineSeat >= 0, mode = on ? 'online' : cfg.mode; laid = false; closeTill = 0; toastText = ''; RV = null; peek = -1; aim = null; seatNear = 0;
   G = { gen: ++gen, mode, mySeat: Math.max(0, onlineSeat), level: cfg.level, aiSeats: mode === 'local' ? cfg.aiSeats.slice(0, cfg.np) : [], st: BK.newState(cfg.np, on ? 14 : cfg.size), moves: [], t0: Date.now(), busy: false, ai: false, over: false, quit: null }; BK.settle(G.st); if (from) rebuildFrom(from); else { turnStart(); if (mode !== 'online') Tour.first(); }
 }
@@ -758,7 +759,7 @@ function endGame() {
   const rec = Records.save({ game: 'blocks', mode: G.mode, level: G.mode === 'ai' ? G.level : null, you: G.mode === 'ai' ? 0 : null, result, reason: G.quit != null ? 'resign' : 'nomoves', moveCount: G.moves.length, moves: G.moves.map(({ p, id, o, r, c }) => ({ p, id, o, r, c })), setup: { np: seatsOf(G.st), size: G.st.N }, scores, durationSec: Math.round((Date.now() - G.t0)/1000) });
   if (rec) G.prize = Records.prize(rec); if (G.mode === 'ai') Stats.record('blocks', G.level, result); refresh(); records(); setTimeout(() => { if (G?.gen !== my) return; if (G.quit == null) sound(draw || G.mode === 'local' ? 'draw' : w[0] === G.mySeat ? 'win' : 'loss'); refresh(); }, Math.max(0, closeTill - performance.now()) + 20);
 }
-function undo() { if (sel) return letGo(); if (RV?.live) closeReplay(); if (!running() || G.busy) return; let k = G.moves.length - 1; while (k >= 0 && !isHuman(G.moves[k].p)) k--; if (k < 0) return; sound('back'); rebuildFrom(G.moves.slice(0, k)); }
+function undo() { if (sel) return letGo(); if (RV?.live) closeReplay(); if (!running() || G.busy) return; let k = G.moves.length - 1; while (k >= 0 && !isHuman(G.moves[k].p)) k--; if (k < 0) return; sound('back'); Records.cut(k); rebuildFrom(G.moves.slice(0, k)); }
 function askNew() {
   if (running() && G.mode === 'ai') return UI.giveUp(() => { if (!running()) return; if (RV) RV = null; halt(); G.gen = gen; G.quit = G.mySeat; endGame(); });
   UI.newGame({ foe: cfg.mode === 'ai' && `AI ${T(LV[cfg.level])}`, lost: running(), again() { beginGame(); sound('start'); }, other: toSetup });
@@ -854,12 +855,12 @@ wrap.addEventListener('click', e => { if (!G || !G.over || RV || closing() || G.
 function park() {
   Tour.end();
   if (!G || G.mode === 'online') return; if (!running()) { try { localStorage.removeItem('blocks-open'); } catch { } UI.float('blocks', false); return; }
-  try { localStorage.setItem('blocks-open', JSON.stringify({ mode: G.mode, level: G.level, np: seatsOf(G.st), size: G.st.N, aiSeats: G.aiSeats, moves: G.moves.map(encMove), sec: Math.round((Date.now() - G.t0)/1000) })); } catch { } UI.float('blocks');
+  try { localStorage.setItem('blocks-open', JSON.stringify({ mode: G.mode, level: G.level, np: seatsOf(G.st), size: G.st.N, aiSeats: G.aiSeats, moves: G.moves.map(encMove), undos: Records.undos, sec: Math.round((Date.now() - G.t0)/1000) })); } catch { } UI.float('blocks');
 }
 function resume() {
   let r = null; try { r = JSON.parse(localStorage.getItem('blocks-open') || 'null'); } catch { } if (!r || !Array.isArray(r.moves) || !r.moves.length || ![2, 3, 4].includes(r.np) || !['ai', 'local'].includes(r.mode) || !LV[r.level]) return false;
   const st = BK.newState(r.np, r.size), list = []; BK.settle(st); for (const n of r.moves) { const m = decMove(n, st.cur); if (!isLegal(st, m)) return false; BK.play(st, m); list.push(m); } if (st.over) return false;
-  Object.assign(cfg, { mode: r.mode, level: r.level, np: r.np, ...(r.np === 2 ? { size: r.size === 20 ? 20 : 14 } : {}) }); if (r.mode === 'local' && Array.isArray(r.aiSeats)) cfg.aiSeats = [0, 1, 2, 3].map(i => !!r.aiSeats[i]); controls(); Setup.leave(() => { beginGame(list); G.t0 = Date.now() - (r.sec || 0)*1000; UI.back('blocks'); say('두던 판을 이어서 해요'); }); return true;
+  Object.assign(cfg, { mode: r.mode, level: r.level, np: r.np, ...(r.np === 2 ? { size: r.size === 20 ? 20 : 14 } : {}) }); if (r.mode === 'local' && Array.isArray(r.aiSeats)) cfg.aiSeats = [0, 1, 2, 3].map(i => !!r.aiSeats[i]); controls(); Setup.leave(() => { beginGame(list, Records.undosOf(r)); G.t0 = Date.now() - (r.sec || 0)*1000; UI.back('blocks'); say('두던 판을 이어서 해요'); }); return true;
 }
 UI.park = park; addEventListener('pagehide', park); document.addEventListener('visibilitychange', () => { if (document.hidden) park(); }); addEventListener('hashchange', () => { if (!fromHash() && RV && !RV.live) closeReplay(); });
 

@@ -970,6 +970,7 @@ $('coverBtn').onclick = () => { cover = null; render(); if (phase === 'play') fo
 
 // ---------- play ----------
 function beginGame() {
+  Records.undos = [];
   document.body.classList.remove('setup');
   useTerrain(mode !== 'online' && terrain === 'rand' ? genRocks() : null);
   gen++; st = E.newGame(); if (mode === 'local' && window.Fx?.firstPick()) st.turn = 1; phase = 'play'; cover = null; note = ''; asking = false; aiBusy = false; view = null;
@@ -1062,7 +1063,7 @@ function canUndo() {
 // rebuild the position from the move list before my last placement (forced passes recorded in the list replay too)
 function undo() {
   if (!canUndo()) return;
-  const k = lastMine(), s = E.newGame();
+  const k = lastMine(), s = E.newGame(); Records.cut(k);
   for (let i = 0; i < k; i++) E.apply(s, st.moves[i]);
   gen++; aiBusy = false; st = s; ui = { sel: -1, rot: 0, mir: 0, hover: null };
   afterChange([]);
