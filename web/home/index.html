@@ -90,7 +90,14 @@ h1 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -.03em; line-
 :is(.card, #float)[aria-busy]::after { position: absolute; z-index: 2; left: calc(50% - 18px); top: 0; margin-top: calc(50% - 18px); width: 36px; height: 36px; }
 .feature[aria-busy] .f-go::before, #shPlay[aria-busy]::before { flex: none; width: 20px; height: 20px; border-width: 3px; border-color: rgb(128 128 128 / .35); border-top-color: currentColor; } .feature[aria-busy] .f-go > svg { display: none; }
 body.nav-busy .grid .card:not([aria-busy]) { opacity: .38; }
-a.card.holding > svg { transform: scale(.92); transition-duration: .5s; }
+/* no network, and the game is not on the device: a small mark; tapped, the tile itself grows and says so */
+.grid .card.gone > svg, .feature.gone .f-art svg { opacity: .42; }
+.card.gone:not([aria-busy])::after, .feature.gone .f-art::after, .gone-say u::after { content: '!'; position: absolute; z-index: 1; right: -5px; top: -5px; width: 22px; height: 22px; border-radius: 50%; background: #566176; color: #fff; box-shadow: 0 0 0 3px var(--bg); font-size: 14px; font-weight: 800; line-height: 22px; text-align: center; }
+.feature.gone .f-art { position: relative; } .feature.gone .f-art::after { box-shadow: none; }
+.gone-say { position: fixed; z-index: 70; inset: auto; box-sizing: border-box; margin: 0; padding: 24px 20px 22px; border: 0; border-radius: 30px; justify-items: center; background: linear-gradient(145deg, #363c48, #14171c); color: #f1f3f6; text-align: center; word-break: keep-all; text-wrap: balance; overflow: hidden; } .gone-say:popover-open { display: grid; }
+.gone-say::backdrop { background: rgb(8 10 14 / .62); transition: opacity .24s; } @starting-style { .gone-say::backdrop { opacity: 0; } } .gone-say.out::backdrop { opacity: 0; }
+.gone-say u { position: relative; display: block; text-decoration: none; } .gone-say svg { display: block; width: 100%; height: 100%; } .gone-say u::after { right: -4px; top: -4px; width: 32px; height: 32px; background: #f1f3f6; color: #14171c; box-shadow: none; font-size: 20px; line-height: 32px; }
+.gone-say h3 { margin: 14px 0 0; font-size: 20px; font-weight: 800; letter-spacing: -.03em; line-height: 1.25; } .gone-say b { margin-top: 5px; font-size: 15px; font-weight: 600; line-height: 1.35; } .gone-say span { margin-top: 3px; font-size: 13.5px; line-height: 1.4; color: #a0a7b3; }
 .empty-note { padding: 40px 0; text-align: center; font-size: 15px; color: var(--dim); }
 /* games still being worked on: playable, but folded away */
 .later { margin-top: 38px; border-top: 1px solid var(--line); } .later[hidden] { display: none; }
@@ -557,7 +564,7 @@ I18n.picker(document.getElementById("langBtn"));
     box.setAttribute('aria-label', `오늘 모두가 둔 판 ${to.toLocaleString()}, 지금까지 ${(+v.total_plays).toLocaleString()}판`); box.hidden = false;
     const t0 = performance.now(), run = t => { const k = reduce ? 1 : Math.max(0, Math.min(1, (t - t0) / 700)); n.textContent = Math.round(to * (1 - (1 - k) ** 3)).toLocaleString(); if (k < 1) requestAnimationFrame(run); }; run(t0);
   });
-  document.getElementById('playRandom').onclick = () => { const c = cards[Math.floor(Math.random() * cards.length)]; location.href = c.getAttribute('href'); };
+  document.getElementById('playRandom').onclick = () => { const own = cards.filter(c => !c.classList.contains('gone')), from = own.length ? own : cards, c = from[Math.floor(Math.random() * from.length)]; location.href = c.getAttribute('href'); };
   // filters + search
   let cat = 'all', q = '', onlineOnly = false;
   const chips = document.getElementById('chips');
@@ -741,6 +748,47 @@ I18n.picker(document.getElementById("langBtn"));
   document.querySelector('main').addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 10) { clearTimeout(timer); document.querySelectorAll('.card.holding').forEach(x => x.classList.remove('holding')); } });
   document.querySelector('main').addEventListener('click', e => { if (held) { e.preventDefault(); e.stopImmediatePropagation(); held = false; } }, true);
   document.querySelector('main').addEventListener('contextmenu', e => { const c = e.target.closest('a.card'); if (c) { e.preventDefault(); clearTimeout(timer); c.classList.remove('holding'); held = false; openSheet(c); } });
+  // without a network: which games are not on the device (their page and every file it names)
+  const gone = new Set(), feature = document.getElementById('feature'); let lost = new URLSearchParams(location.search).get('off');   // lost: sw.js sent us back from this game, whatever the browser says about the network
+  if (lost) history.replaceState(history.state, '', './');
+  const cardOf = a => cards.find(c => c.getAttribute('href') === a.getAttribute('href'));
+  const look = async () => {
+    const no = new Set();
+    if ((lost || !navigator.onLine) && window.caches) try {
+      const have = new Set(); for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) have.add(r.url);
+      await Promise.all(cards.map(async c => { const page = await caches.match(c.href); if (!page || [...(await page.text()).matchAll(/(?:src|href)="(\.\.\/[\w.-]+\.(?:js|css))"/g)].some(m => !have.has(new URL(m[1], c.href).href))) no.add(c); }));
+    } catch {}
+    gone.clear(); for (const c of no) gone.add(c);
+    for (const c of cards) c.classList.toggle('gone', gone.has(c)); feature.classList.toggle('gone', gone.has(cardOf(feature)));
+  };
+  // the tile `on` of game c grows into a card that says so, and goes back into its place
+  let shut = () => {};
+  const say = (c, on) => {
+    shut(); const el = document.createElement('div'), r = on.getBoundingClientRect(), line = (t, s) => { const n = document.createElement(t); n.textContent = s; el.append(n); }, size = Math.round(Math.max(116, Math.min(170, r.width*1.15)));
+    el.className = 'gone-say'; el.popover = 'manual'; el.setAttribute('role', 'status'); const pic = document.createElement('u'), ic = on.cloneNode(true); ic.removeAttribute('style'); ic.removeAttribute('class'); pic.append(ic); pic.style.width = pic.style.height = size + 'px'; el.append(pic);
+    if (c) line('h3', nameOf(c)); line('b', I18n.t('다운로드되어 있지 않아요')); line('span', I18n.t('인터넷에 연결되면 열려요'));
+    el.style.width = Math.min(innerWidth - 24, Math.max(248, size + 110)) + 'px'; document.body.append(el); el.showPopover();
+    const w = el.offsetWidth, h = el.offsetHeight, x = Math.max(12, Math.min(innerWidth - 12 - w, r.left + r.width/2 - w/2)), y = Math.max(12, Math.min(innerHeight - 12 - h, r.top + r.height/2 - 24 - size/2)); el.style.left = x + 'px'; el.style.top = y + 'px';
+    const tile = [{ clipPath: `inset(${r.top - y}px ${x + w - r.right}px ${y + h - r.bottom}px ${r.left - x}px round ${r.width*.27}px)` }, { clipPath: 'inset(0px 0px 0px 0px round 30px)' }];
+    const art = [{ transform: `translate(${r.left + r.width/2 - x - w/2}px, ${r.top + r.height/2 - y - 24 - size/2}px) scale(${r.width/size})` }, { transform: 'none' }];
+    if (!reduce) { const o = { duration: 440, easing: 'cubic-bezier(.3,.9,.25,1)' }; el.animate(tile, o); pic.animate(art, o); for (const n of [...el.children].slice(1)) n.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 260, delay: 130, easing: 'ease-out', fill: 'backwards' }); }
+    // a tap anywhere only puts it away
+    const end = e => {
+      if (shut !== end) return; shut = () => {}; clearTimeout(t); removeEventListener('pointerdown', end, true); removeEventListener('scroll', end, true);
+      if (e?.type === 'pointerdown') { e.stopPropagation(); const eat = e => { e.preventDefault(); e.stopPropagation(); }; addEventListener('click', eat, { once: true, capture: true }); addEventListener('pointerup', () => setTimeout(() => removeEventListener('click', eat, true), 60), { once: true, capture: true }); }
+      if (reduce) return el.remove(); el.classList.add('out'); const o = { duration: 260, easing: 'cubic-bezier(.4,0,.3,1)', fill: 'forwards' }; for (const n of [...el.children].slice(1)) n.animate([{ opacity: 0 }], { duration: 90, fill: 'forwards' }); pic.animate([...art].reverse(), o); el.animate([...tile].reverse(), o).finished.then(() => el.remove());
+    };
+    const t = setTimeout(end, 4000); shut = end; addEventListener('pointerdown', end, true); addEventListener('scroll', end, true);
+  };
+  document.querySelector('main').addEventListener('click', e => {
+    const a = e.target.closest('a.card, a.feature, #shPlay'); if (!a || navigator.onLine || !gone.has(cardOf(a))) return;   // with a network, sw.js tries
+    e.preventDefault(); say(cardOf(a), a.id === 'shPlay' ? art.querySelector('svg') : a.querySelector(':scope > svg, .f-art svg'));
+  });
+  addEventListener('offline', look); addEventListener('online', () => { lost = null; shut(); look(); }); addEventListener('pageshow', e => { if (e.persisted) look(); });
+  I18n.ready.then(look).then(() => {
+    const a = lost && (cards.find(c => idOf(c) === lost) || document.querySelector(`a[href^="${CSS.escape(lost)}"]`)); if (!a) return;
+    const d = a.closest('details'); if (d) d.open = true; a.scrollIntoView({ block: 'center', behavior: 'instant' }); requestAnimationFrame(() => requestAnimationFrame(() => say(cards.includes(a) ? a : null, a.querySelector('svg'))));
+  });
 }
 // live presence + public rooms (best effort; works without a backend)
 

@@ -1,7 +1,8 @@
-// Every page and file is kept on the device and comes from there, at once and without the network. A new version (CACHE, raised with
-// every change) is fetched in the background as one set and takes over when it is complete: the home page then loads itself again.
-// On localhost the network always wins, so a change shows right away.
-const CACHE = 'qqq-v324';
+// Every page and file is kept on the device and comes from there, at once and without the network. A new version is fetched in the
+// background and takes over when it is complete: the home page then loads itself again. Only the files that have changed are fetched.
+// The deploy (.github/workflows/pages.yml) writes the next line anew: HASH says what every file holds, CACHE is one name per state of
+// the site. Without it (localhost) everything is fetched, and there the network always wins, so a change shows right away.
+const CACHE = 'qqq-dev', HASH = {};
 // Everything a game needs offline, precached on install. tools/sw-files.test.mjs checks that every
 // file in web/ is listed here (add new pages, scripts and dictionaries).
 const GAMES = 'abalone amazons ataxx backgammon baghchal blackjack blocks bloom bluff boxes breakthrough checkers chess clobber connect6 daifugo davinci dodgem domineering fourrow ginrummy go gomoku halma hearts hex holdem janggi konane letters liar liars loa mancala marble mastermind mirrors morris onecard pentago pente quarto quoridor reversi rings seabattle shards shogi stats-overview swordcards tablut tower shobu traits utictac yacht yinsh yut'.split(' ');
@@ -13,21 +14,67 @@ const LANGS = ['en', 'ja', 'zh', 'es', 'fr', 'de', 'pt'];
 const dictFiles = l => ['./' + l + '.json', ...DICTS.map(d => './' + d + '.' + l + '.json')];
 const PAGES = ['./', ...GAMES.map(g => './' + g + '/'), './manifest.webmanifest', ...ASSETS.map(a => './' + a), ...dictFiles('en'), './chess.ko.json'];
 
+// on mobile data, with data saving on or on a very slow line only what is opened is kept; the rest follows later, on another line
+const thrifty = () => { const n = navigator.connection; return !!n && (n.saveData || n.type === 'cellular' || /2g/.test(n.effectiveType || '')); };
+const HOME = ['./', ...'manifest.webmanifest common.css i18n.js records.js lobby.js ol-pop.js fx.js inapp.js'.split(' ').map(f => './' + f)];
+
+const full = u => new URL(u, location.href).href.split(/[?#]/)[0];
+const name = u => { const root = full('./'), f = full(u); return f.startsWith(root) ? f.slice(root.length) : null; };   // as in HASH: '', 'gomoku/', 'ui.js'
+const sha = async body => [...new Uint8Array(await crypto.subtle.digest('SHA-256', body))].slice(0, 6).map(b => b.toString(16).padStart(2, '0')).join('');
+// keeps a file if it is the one of this version; false: it is another one
+async function put(c, u, res) {
+  const body = await res.arrayBuffer(), h = HASH[name(u)];
+  if (h && await sha(body) !== h) return false;
+  await c.put(full(u), new Response(body, { headers: res.headers })); return true;
+}
+// the browser's own copy will do if it is right; if the server still hands out the old file, ask past it
+async function get(c, u) {
+  const h = HASH[name(u)], res = await fetch(full(u), { cache: h ? 'default' : 'no-cache' });
+  if (!res.ok || await put(c, u, res) || !h) return;
+  const again = await fetch(full(u) + '?v=' + h, { cache: 'no-store' }); if (again.ok) await put(c, u, again);
+}
+// fetches what is not there yet, a few at a time: on the first visit the game itself comes first
+async function getAll(c, list) {
+  const have = new Set((await c.keys()).map(r => r.url)), left = [...new Set(list.map(full))].filter(u => !have.has(u));
+  await Promise.all(Array.from({ length: 8 }, async () => { for (let u; (u = left.shift());) await get(c, u).catch(() => {}); }));
+}
+// takes over from the version before whatever is still the same (and the fonts); returns what has changed
+async function takeOver(c) {
+  const changed = [];
+  for (const k of await caches.keys()) {
+    if (k === CACHE || !k.startsWith('qqq-')) continue;
+    const old = await caches.open(k);
+    for (const req of await old.keys()) {
+      const n = name(req.url), res = await old.match(req); if (!res) continue;
+      if (n === null) await c.put(req, res); else if (HASH[n] && !await put(c, req.url, res)) changed.push(req.url);
+    }
+  }
+  return changed;
+}
 self.addEventListener('install', e => {
-  // a few at a time: on the first visit the game itself comes first
-  const left = [...PAGES]; e.waitUntil(caches.open(CACHE).then(c => Promise.all(Array.from({ length: 8 }, async () => { for (let u; (u = left.shift());) await c.add(new Request(u, { cache: 'no-cache' })).catch(() => {}); }))));
+  e.waitUntil(caches.open(CACHE).then(async c => getAll(c, [...await takeOver(c).catch(() => []), ...(thrifty() ? HOME : PAGES)])));
   self.skipWaiting();
 });
-// a page in another language: keep that language's dictionaries too
+// what was left out on mobile data, or because the line broke off
+let filled = false;
+const fill = async () => { if (filled || thrifty()) return; filled = true; await getAll(await caches.open(CACHE), PAGES); };
+// from every page (i18n.js): the files it came with, which on a first visit did not pass through here, and its language
 self.addEventListener('message', e => {
-  const l = e.data && e.data.lang;
-  if (LANGS.includes(l)) e.waitUntil(caches.open(CACHE).then(c => Promise.all(dictFiles(l).map(u => c.match(u).then(m => m || c.add(u).catch(() => {}))))));
+  const { lang, used } = e.data || {};
+  const list = [...(Array.isArray(used) ? used.filter(u => HASH[name(u)]) : []), ...(LANGS.includes(lang) && !thrifty() ? dictFiles(lang) : [])];
+  e.waitUntil(caches.open(CACHE).then(c => getAll(c, list)));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 function save(req, res) { if (res && (res.ok || res.type === 'opaque')) { const cp = res.clone(); caches.open(CACHE).then(c => c.put(req, cp)); } return res; }
+// a page that cannot be fetched: an old address (<name>.html) leads to the new one, a page that is not on the device back to the home page, which says so
+const away = async (req, err) => {
+  const id = (name(req.url) || '').replace(/(\/|\.html)$/, ''); if (req.mode !== 'navigate' || !id) throw err;
+  if (req.url.split(/[?#]/)[0].endsWith('.html') && await caches.match(full('./' + id + '/'))) return Response.redirect(full('./' + id + '/') + new URL(req.url).search);
+  if (await caches.match(full('./'))) return Response.redirect(full('./') + '?off=' + encodeURIComponent(id)); throw err;
+};
 
 self.addEventListener('fetch', e => {
   const req = e.request;
@@ -36,8 +83,12 @@ self.addEventListener('fetch', e => {
   if (url.origin === location.origin) {
     // no-cache: always ask the server (a cheap 304 when nothing changed), never a stale HTTP-cache copy
     // saved without the query, so ?room= links do not pile up copies of the same page
-    const file = url.origin + url.pathname, load = () => fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(res => save(file, res));
-    if (location.hostname !== 'localhost') { e.respondWith(caches.open(CACHE).then(c => c.match(file)).then(m => m || load().catch(err => { if (req.mode === 'navigate') return caches.match('./').then(h => h || Promise.reject(err)); throw err; }))); return; }
+    const file = full(req.url), load = () => fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(res => { if (res.ok) { const cp = res.clone(), kept = caches.open(CACHE).then(c => put(c, file, cp)).catch(() => {}); try { e.waitUntil(kept); } catch { /* the page was answered long ago */ } } return res; });
+    if (location.hostname !== 'localhost') {
+      e.respondWith(caches.open(CACHE).then(c => c.match(file)).then(m => m || load().catch(err => away(req, err))));
+      if (req.mode === 'navigate') e.waitUntil(fill().catch(() => {}));
+      return;
+    }
     const net = load();
     const fallback = () => caches.match(req, { ignoreSearch: true }).then(m => m || (req.mode === 'navigate' ? caches.match('./') : undefined));
     e.respondWith(Promise.race([net, new Promise((_, rej) => setTimeout(rej, 4000))])
