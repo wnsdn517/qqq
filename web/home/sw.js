@@ -69,8 +69,12 @@ self.addEventListener('activate', e => {
 });
 
 function save(req, res) { if (res && (res.ok || res.type === 'opaque')) { const cp = res.clone(); caches.open(CACHE).then(c => c.put(req, cp)); } return res; }
-// a page that is not on the device and cannot be fetched: back to the home page, which says so
-const away = async (req, err) => { if (req.mode === 'navigate' && name(req.url) && await caches.match(full('./'))) return Response.redirect(full('./') + '?off'); throw err; };
+// a page that cannot be fetched: an old address (<name>.html) leads to the new one, a page that is not on the device back to the home page, which says so
+const away = async (req, err) => {
+  const id = (name(req.url) || '').replace(/(\/|\.html)$/, ''); if (req.mode !== 'navigate' || !id) throw err;
+  if (req.url.split(/[?#]/)[0].endsWith('.html') && await caches.match(full('./' + id + '/'))) return Response.redirect(full('./' + id + '/') + new URL(req.url).search);
+  if (await caches.match(full('./'))) return Response.redirect(full('./') + '?off=' + encodeURIComponent(id)); throw err;
+};
 
 self.addEventListener('fetch', e => {
   const req = e.request;
