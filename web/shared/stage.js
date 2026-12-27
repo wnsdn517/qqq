@@ -238,6 +238,7 @@
 
   // ---------- the game ----------
   function mount(G) {
+    for (const k in G.foes) if (G.foes[k].name) LV[k] = G.foes[k].name;      // an opponent of the game's own
     const $ = id => document.getElementById(id), svg = $('board'), wrap = svg.parentElement, still = matchMedia('(prefers-reduced-motion: reduce)'), small = matchMedia('(max-width: 899px)');
     const part = cls => { const e = document.createElementNS('http://www.w3.org/2000/svg', 'g'); e.setAttribute('class', cls); svg.append(e); return e; }, layer = part('flat'), coord = part('coord'), says = part('says');
     const store = { get(k, d) { try { return localStorage.getItem(G.store + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(G.store + k, v); } catch { } } };
