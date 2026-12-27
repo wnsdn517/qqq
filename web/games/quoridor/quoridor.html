@@ -2553,7 +2553,7 @@ body.recording #status { order: 2; }
     layer.innerHTML = '';
     const lit = QScene.on;
     if(lit){ hoverWall = null; sceneSync(); sceneGhosts(); }
-    let gainArgs = null; const marks = [], owners = lit ? null : wallOwners();
+    let gainArgs = null; const marks = [], owners = lit && !QScene.blind ? null : wallOwners();
     hoverGhost = null;
     const boardSize = BOARD*CELL + (BOARD-1)*GAP;
     const interactive = isMyTurn();
@@ -2624,7 +2624,7 @@ body.recording #status { order: 2; }
           for(const k of [-1, 1]) puff(horiz ? cx + k*len*0.45 : cx, horiz ? cy : cy + k*len*0.45, 4, CELL*0.35, 'var(--wall)', (lit ? 285 : 230) - age);
           if(age < 60 && !lit) thud();
         }
-        if(!lit){
+        if(!lit || QScene.blind){
           const g = svgEl('g', {}), c0 = owners ? `color-mix(in srgb, ${seatColor(owners[r + ',' + c + o])} 58%, var(--wall))` : 'var(--wall)', H = rect.width > rect.height;
           g.append(svgEl('rect', {x: rect.x - 0.5, y: rect.y - 0.5, width: rect.width + 1, height: rect.height + 1, rx: 2.5, fill: c0}), svgEl('rect', {x: rect.x + 0.8 + (!H && up < 0 ? rect.width - 3.4 : 0), y: rect.y + 0.6 + (H && up < 0 ? rect.height - 3 : 0), width: H ? rect.width - 1.6 : 1.8, height: H ? 1.8 : rect.height - 1.2, rx: .9, fill: '#fff', class: 'wall-edge'}));
           layer.appendChild(animate(g, 'wall-new', age, 420));
@@ -4099,7 +4099,7 @@ body.recording #status { order: 2; }
     const wrap = svg.parentElement;
     QScene.mount({board: wrap, tint: () => ({p1: 'var(--p1)', p2: 'var(--p2)', bg: 'var(--bg)'}), lost: () => refreshAll()});
     QScene.demo(DEMO.concat(-1).map((_, i) => { const s = stateAfter(DEMO, i, 0).state; return {pawns: s.pawns.map(p => ({...p})), h: s.hWall.map(a => a.slice()), v: s.vWall.map(a => a.slice()), flip: true, colors: [0, 1], lead: 0.5 + i/DEMO.length*0.35, winner: winner(s)}; }), 22);
-    QScene.foe(0.5);
+    QScene.foe(0.5); QScene.onblind = () => refreshAll();
     QScene.onpawn = (seat, x, y, z) => { const g = pawnLayer?.children[seat]; if(g) g.style.transform = `translate(${QScene.lift(x, z)}px, ${QScene.lift(y, z)}px)`; };
     QScene.onturn = roll => { svg.style.transform = roll === null ? '' : `rotate(${-roll}rad)`; };
     // a finished game: a tap on the tilted board lays it flat to study, another tilts it back
