@@ -245,14 +245,14 @@
     },
   };
   // ---------- real network: PeerJS data channels, star around the host ----------
-  const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
+  const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js?cors', PEERJS_SRI = 'sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR';   // run only if it is the known file (as in online.js)
   const ICE = [
     { urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' },
     { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
   ];
   function loadPeer() {
     if (root.Peer) return Promise.resolve();
-    return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = PEERJS_URL; s.onload = ok; s.onerror = () => bad(new Error('peerjs')); document.head.appendChild(s); });
+    return new Promise((ok, bad) => { const s = document.createElement('script'); s.crossOrigin = 'anonymous'; s.integrity = PEERJS_SRI; s.src = PEERJS_URL; s.onload = ok; s.onerror = () => bad(new Error('peerjs')); document.head.appendChild(s); });
   }
   const wrap = conn => {
     const l = { onmsg: null, onclose: null, send: m => { try { if (conn.open) conn.send(m); } catch { } }, close: () => { try { conn.close(); } catch { } } };

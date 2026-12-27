@@ -769,7 +769,7 @@
     const tellRoom = () => { if (onlineOn() && agreed) Online.relay('setup', roomEntry()); }; let asked = 0;
     function askRoom() { if (!G.room || !live || agreed || !onlineOn() || Online.host || Date.now() - asked < 2000) return; asked = Date.now(); Online.relay('setup?', 1); }
     Online.mount({
-      id: G.id, colors: G.colors, colorName: c => names[G.colors.indexOf(c)], turn: () => { const s = tip(game); return s.over !== null ? null : G.colors[s.turn]; }, sides: G.sides,
+      id: G.id, head: G.room ? 1 : 0, colors: G.colors, colorName: c => names[G.colors.indexOf(c)], turn: () => { const s = tip(game); return s.over !== null ? null : G.colors[s.turn]; }, sides: G.sides,
       enter(c, lobby) { mode = 'online'; agreed = null; if (lobby) { met.clear(); return toSetup(); } begin({ mode, mySeat: G.colors.indexOf(c) }); if (G.room && Online.host) { agreed = tip(game); tellRoom(); } Setup.leave(() => { controls(); refresh(); }); },
       onRelay(k, d) {
         if (!G.room) return; if (k === 'setup?' && Online.host) return tellRoom();
