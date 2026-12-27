@@ -100,7 +100,7 @@
     try {
       sessionStorage.setItem(SKEY, JSON.stringify({ g: A.id, code, host, gid, first: firstSide, pair: pairTok, paired: wasPaired,
         pub: isPublic, moves: A.moves(), who, res: resignedGid === gid ? resignedBy : '', over: isOver(), t: Date.now(), seats: seatsN, started,
-        clk: clk ? { key: clkKey, left: Math.max(0, clk.end - Date.now()) } : clkSaved }));
+        clk: clk ? { key: clkKey, left: Math.max(0, clk.end - Date.now()) } : clkSaved, turn: { key: turn.key, at: turn.at } }));
     } catch { }
   }
   function clearSession() { try { sessionStorage.removeItem(SKEY); } catch { } }
@@ -551,6 +551,7 @@
     }
     if (ses && ses.res) markResigned(ses.res, '', true);
     if (ses && ses.clk && typeof ses.clk.key === 'string' && ses.clk.left >= 0) clkSaved = { key: ses.clk.key, left: Math.min(TURN_MS, ses.clk.left | 0) };
+    turn = ses && ses.turn && ses.moves?.length ? { key: String(ses.turn.key), at: +ses.turn.at || 0, open: 0, seen: 0 } : { key: '', at: 0, open: 0, seen: 0 };
     saveSession();
     if (asHost) {
       loadLobby().then(L => {
@@ -1141,10 +1142,23 @@
     if (multi) return host && seatOf(t) === 0 ? 'h' : null;
     return (t === myColor()) === host ? 'h' : 'g';
   }
+  // Guest: its own count of the running turn, so that the host cannot call its time early nor stand still for ever. at: when the turn
+  // began here (0: not seen), open: how long the link has been up in it, last: how long my turn before this one took. The slack is for a slow link, and for a host in a hidden tab,
+  // whose timers run once a minute.
+  const EARLY_MS = 15000, LATE_MS = 75000;
+  let turn = { key: '', at: 0, open: 0, seen: 0 };
+  function watchTurn() {
+    if (host || multi || spec || closed || !code || !conn?.open) { turn.seen = 0; return; }
+    const who = turnWho(), key = who ? gid + ':' + A.moves().length + ':' + who : '', now = Date.now();
+    if (key !== turn.key) { turn = { key, at: now, open: 0, seen: now, last: turn.at && turn.key.endsWith(':g') ? now - turn.at : undefined }; return; }
+    if (who) { turn.open += Math.min(2000, turn.seen ? now - turn.seen : 0); turn.seen = now; }
+    if (who === 'h' && turn.open > TURN_MS + LATE_MS) { endTimeout('t'); A.notice?.('상대가 시간 초과로 졌어요 · 승리'); saveSession(); syncButtons(); }
+  }
   // the loser's side as markResigned names it on this page ('m' = me)
   const loserBy = who => (who === (host ? 'h' : 'g') ? 'm' : 't');
   function clearClock() { clk = null; clkKey = ''; view = null; tmo = { h: 0, g: 0 }; }
   function timerTick() {
+    watchTurn();
     if (!host || closed || !code) return;
     if (!conn?.open) { if (clk) clkSaved = { key: clkKey, left: Math.max(0, clk.end - Date.now()) }; clearClock(); return; }
     const who = turnWho();
@@ -1231,7 +1245,7 @@
   }
   // the game goes on: the turn clock restarts for the side to move (host sends a fresh clock on its next tick)
   function resumeGame() {
-    pendingTO = null; resignedGid = -1; resignedBy = ''; clk = null; clkKey = ''; view = null;
+    pendingTO = null; resignedGid = -1; resignedBy = ''; clk = null; clkKey = ''; view = null; turn = { key: '', at: 0, open: 0, seen: 0 };
     document.body.classList.remove('ol-over');
     saveSession(); syncButtons(); timerTick();
     A.notice?.('이어서 둬요');
@@ -1276,6 +1290,9 @@
   // guest: the host reports a timeout forfeit
   function onTimeout(d) {
     if (host || d.gid !== gid || isOver()) return;
+    // my time is up, although by my own count the turn (or the one I have just ended) was far shorter: not true
+    const took = turn.key === gid + ':' + A.moves().length + ':g' && turn.at ? Date.now() - turn.at : turn.last;
+    if (d.who === 'g' && !multi && took < TURN_MS - EARLY_MS) { cheat = gid; leave('방장이 시간을 속여서 방을 나왔어요'); return; }
     endTimeout(loserBy(d.who));
     A.notice?.(d.who === 'g' ? '시간 초과로 졌어요 · 패배' : '상대가 시간 초과로 졌어요 · 승리');
     saveSession(); syncButtons();

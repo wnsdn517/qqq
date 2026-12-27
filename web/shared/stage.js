@@ -15,6 +15,7 @@
        (minus: seat 1 wins), so only a move that changes the result is a mistake; above: another art of the same game, seen from straight above (위에서 보기 in the settings).
        took(position, seat) -> {is, html}: the pieces this side has taken, beside its name (each child with data-k, its kind); the last one taken in the game is ringed
        takes(position, move, next) -> [{at: [x, y], w, k, html, turned}]: the pieces this move takes, which fly there. Stage.spoils makes both for boards of men
+       fair: [4 weights]: after an online game, how much the moves look like an engine's (see likeness)
        note(move, position, next) -> {pic, t, cap, way, tag}: how the move reads in the list, with small pictures
        tally(position, seat) -> {n, title}: the number beside a name; state, tell: a line under it, tell in full ink for what this side must not miss
        Stage.field(name, options, get, set, tell, key) adds a choice to the lobby; key: its name in a link
@@ -57,7 +58,8 @@
     <div id="onlineSlot"></div>
     <section class="panel moves" aria-label="수 기록">
       <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span><button type="button" class="moves-copy" id="copyMoves" disabled title="기보 복사">${COPY}<span>복사</span></button></div>
-      <div class="moves-sum" id="moveSum" hidden><span></span><b></b><b></b></div><ol class="moves-list" id="moveList"></ol></section>
+      <div class="moves-sum" id="moveSum" hidden><span></span><b></b><b></b></div>
+      <div class="alike" id="alike" hidden><p><b>AI와 같은 수</b><small id="alikeN"></small></p><p class="al-row"><span>나</span><i></i><b></b></p><p class="al-row"><span>상대</span><i></i><b></b></p><p class="al-say" id="alikeSay"></p></div><ol class="moves-list" id="moveList"></ol></section>
     <section class="panel viewer" id="viewer" aria-label="기록 보기" hidden>
       <div class="vw-now"><b id="vwMove"></b><span class="vw-mark" id="vwMark"></span><span class="vw-n" id="vwN"></span><button type="button" class="vw-x vw-log" id="vwLog" title="기보" aria-label="기보">${LOG}</button><button type="button" class="vw-x" id="vwCopy" title="기보 복사" aria-label="기보 복사">${COPY}</button><button type="button" class="vw-x" id="vwX">${ic('<path d="M7 7l10 10M17 7 7 17"/>', 2.2)}</button></div>
       <input type="range" class="vw-range" id="vwRange" min="0" aria-label="수 위치">
@@ -439,7 +441,7 @@
     let queued = false; const queueEval = () => { if (queued) return; queued = true; setTimeout(() => { queued = false; outlook(); }, 0); };
     const Tube = Odds({ box: $('odds'), cv: $('oddsCv'), left: $('winL'), right: $('winR'), still }); let tubeKey = null, markSig = '';
     function outlook() {
-      const { g, n } = cur(), L = g.line; if (!setup() && (PREF.outlook || view || over())) pump(); if (closing()) return;
+      const { g, n } = cur(), L = g.line; if (!setup() && (PREF.outlook || view || over() || G.fair && roomOver(game))) pump(); if (closing()) return; alike();
       let i = n; while (i > 0 && shownAt(L, i) === null) i--;
       if (i < n - 2 && PREF.outlook && !setup() && tubeKey === [g.t0, g.rec?.id, homeOf(g)].join('|')) { if (view) viewer(); return; }      // not judged yet: the bar waits rather than show what the start was worth
       const p = i < n - 2 ? null : PREF.outlook && !setup() ? shownAt(L, i) : null; StageScene.lead(p === null ? null : homeOf(g) ? 1 - p : p);
@@ -451,6 +453,26 @@
       const sure = G.solved && i === n && rawAt(L.at[n]); setLine($('winVerdict'), end ? '대국 종료' : sure && sure.sure ? sure.left ? `${who} ${Math.abs(sure.left)}수 뒤 이김` : '비기는 판' : lead < .08 ? '팽팽함' : lead < .2 ? `${who} 조금 유리` : lead < .38 ? `${who} 유리` : `${who} 크게 유리`);
       setLine($('evalSrc'), view && !done ? '분석 중' : ''); graph(L, n, p, label);
       const sig = L.codes.map((_, i) => nagOf(L, i)).join(); if (sig !== markSig) { markSig = sig; moves(); } if (view) viewer();
+    }
+    // Online, once a game is over: how often each side played the very move the judge wanted, and whether the other side's moves look like an
+    // engine's. G.fair: log-odds, engine against person, of a move that is the judge's own, as good, a little worse, bad (gomoku.html).
+    // One game says little, so the games of a room are taken together
+    const met = new Map(); let foeAlike = false;      // t0 -> [mine, the other's]
+    function likeness(g) {      // open positions only: where all is decided anybody finds the move. null while the judge is at work
+      const L = g.line, out = [0, 1].map(() => ({ n: 0, same: 0, w: 0 })); if (!L.codes.length) return out;
+      for (let i = 5; i < L.codes.length; i++) {
+        const a = rawAt(L.at[i]); if (a?.sure) continue; const d = swingAt(L, i); if (!d) return null; if (d.before <= .1 || d.before >= .93) continue;
+        const by = d.before - d.after, same = a.best === L.codes[i], o = out[L.at[i].turn === g.mySeat ? 0 : 1]; o.n++; o.same += same; o.w += G.fair[same ? 0 : by < .03 ? 1 : by < .09 ? 2 : 3];
+      }
+      return out;
+    }
+    const roomOver = g => g.mode === 'online' && g === game && document.body.classList.contains('ol-over');
+    function alike() {
+      if (!G.fair) return; const { g } = cur(), on = g.mode === 'online' && !setup() && (!!g.rec || over(g) || roomOver(g)), box = $('alike'); box.hidden = !on; foeAlike = false; if (!on) return;
+      const one = likeness(g); if (one && !g.rec) met.set(g.t0, one); const list = g.rec ? one ? [one] : [] : [...met.values()], [me, foe] = [0, 1].map(k => list.reduce((s, x) => ({ n: s.n + x[k].n, same: s.same + x[k].same, w: s.w + x[k].w }), { n: 0, same: 0, w: 0 }));
+      [me, foe].forEach((s, k) => { const row = box.children[k + 1], p = s.n ? Math.round(100*s.same/s.n) : 0; row.style.setProperty('--q', p + '%'); row.style.setProperty('--c', colorOf(g, k ? 1 - g.mySeat : g.mySeat)); setLine(row.lastChild, s.n ? p + '%' : '–'); });
+      foeAlike = !!one && foe.n >= 8 && foe.w > 4; setLine($('alikeN'), !g.rec && met.size > 1 ? `이 방에서 둔 ${met.size}판` : '');
+      setLine($('alikeSay'), !one ? '분석 중' : foe.n < 8 ? '수가 적어서 아직 알 수 없어요' : foeAlike ? '상대 수가 AI와 아주 비슷해요' : foe.w > 2 ? '상대 수가 AI와 조금 비슷해요' : '상대가 AI를 쓴 것 같지 않아요');
     }
     // the curve glides to its new values
     let drawn = null, goal = null, glide = 0, glideAt = 0;
@@ -520,8 +542,8 @@
       const box = $('status'), t = $('statusText'), b = $('statusBtns'), btns = [], wait = closing(), end = ended() && !wait, away = !!window.Online?.alone, gone = mode === 'online' && (onlineOn() || away) && document.body.classList.contains('ol-over') && !end && !wait && !view; let text = '';
       document.body.classList.toggle('closing', wait); document.body.classList.toggle('recording', !!view?.g.rec); document.body.classList.toggle('viewing', !!view); viewer();
       if (view) { text = `기록 보기 · ${view.n} / ${view.g.line.codes.length}`; btns.push(['닫기', closeReplay]); }
-      else if (end) { text = result(game, tip(game)) + (mode === 'online' && notice ? ' · ' + notice : ''); btns.push(...(G.vague ? [['기록 보기', () => showAt(game.line.codes.length - 1)]] : [['돌아보기', openTour]]), ...(mode === 'online' ? roomBtns(away) : [['새 게임', askNew, true]])); }
-      else if (gone) { text = notice || '게임이 끝났어요'; btns.push(...roomBtns(away)); }
+      else if (end) { text = result(game, tip(game)) + (mode === 'online' && notice ? ' · ' + notice : '') + (foeAlike ? ' · 상대 수가 AI와 아주 비슷해요' : ''); btns.push(...(G.vague ? [['기록 보기', () => showAt(game.line.codes.length - 1)]] : [['돌아보기', openTour]]), ...(mode === 'online' ? roomBtns(away) : [['새 게임', askNew, true]])); }
+      else if (gone) { text = (notice || '게임이 끝났어요') + (foeAlike ? ' · 상대 수가 AI와 아주 비슷해요' : ''); btns.push(...roomBtns(away)); }
       else if (mode === 'online' && !onlineOn()) text = window.Online?.status || '방을 만들거나 코드로 참가하세요';
       else if (!wait) text = toast || notice;
       const plain = !btns.length, res = end || gone; box.classList.toggle('result', res); box.classList.toggle('plain', plain); if (!plain || stay !== text) stay = ''; box.classList.toggle('gone', plain && !!text && stay === text);
@@ -748,7 +770,7 @@
     function askRoom() { if (!G.room || !live || agreed || !onlineOn() || Online.host || Date.now() - asked < 2000) return; asked = Date.now(); Online.relay('setup?', 1); }
     Online.mount({
       id: G.id, colors: G.colors, colorName: c => names[G.colors.indexOf(c)], turn: () => { const s = tip(game); return s.over !== null ? null : G.colors[s.turn]; }, sides: G.sides,
-      enter(c, lobby) { mode = 'online'; agreed = null; if (lobby) return toSetup(); begin({ mode, mySeat: G.colors.indexOf(c) }); if (G.room && Online.host) { agreed = tip(game); tellRoom(); } Setup.leave(() => { controls(); refresh(); }); },
+      enter(c, lobby) { mode = 'online'; agreed = null; if (lobby) { met.clear(); return toSetup(); } begin({ mode, mySeat: G.colors.indexOf(c) }); if (G.room && Online.host) { agreed = tip(game); tellRoom(); } Setup.leave(() => { controls(); refresh(); }); },
       onRelay(k, d) {
         if (!G.room) return; if (k === 'setup?' && Online.host) return tellRoom();
         const s = k === 'setup' && !Online.host && !agreed && !game.line.codes.length && G.room.read(d); if (s) { agreed = G.start(s); begin({ mode, mySeat: game.mySeat, line: emptyLine(s) }); refresh(); }
