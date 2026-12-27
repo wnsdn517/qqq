@@ -84,9 +84,9 @@
         if (window.Fx?.ask) window.Fx.ask({ title: t, body: b, cancel: '닫기', ok: '확인' }); else alert(t);
       };
       rpc('get_shared_record', { p_id: m[1] }).then(x => {
-        const r = x && x.record;
-        if (!r || !r.id || !/^[A-Za-z0-9_-]+$/.test(r.id)) return fail();
-        const game = x.game;
+        // anybody can put a record on the server: only one for the game of this page is taken, and nothing in it that could be read as markup
+        const r = plain(x && x.record), game = x && x.game, here = (location.pathname.match(/([a-z0-9]+)(?:\.html|\/)?$/) || [])[1];
+        if (!r || typeof r.id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(r.id) || r.moves != null && !Array.isArray(r.moves) || game !== here) return fail();
         if (!Records.find(game, r.id)) {
           const db = Records.all();
           db[game] = [Object.assign({}, r, { game, shared: true }), ...Records.list(game)].slice(0, MAX);
@@ -99,6 +99,9 @@
     },
   };
 
+  // a record from somebody else: plain data only
+  const plain = (v, deep = 0) => typeof v === 'string' ? v.replace(/[<>&"'`]/g, '').slice(0, 2000) : !v || typeof v !== 'object' ? v : deep > 8 ? null : Array.isArray(v) ? v.slice(0, 5000).map(x => plain(x, deep + 1))
+    : Object.fromEntries(Object.entries(v).filter(([k]) => !/[<>&"'`]|^__proto__$/.test(k)).map(([k, x]) => [k, plain(x, deep + 1)]));
   const Records = {
     KEY, MAX, LEVEL, MODE, modelOf,
     all() {

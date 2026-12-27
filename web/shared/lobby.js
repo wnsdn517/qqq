@@ -22,7 +22,7 @@
   const SELF_SRC = (document.currentScript && document.currentScript.src) || location.href;
   const CHAT_URL = new URL('chat.js', SELF_SRC).href;
   const BROKER = 'wss://broker.emqx.io:8084/mqtt';
-  const MQTT_URL = 'https://cdn.jsdelivr.net/npm/mqtt@5.10.4/dist/mqtt.min.js';
+  const MQTT_URL = 'https://cdn.jsdelivr.net/npm/mqtt@5.10.4/dist/mqtt.min.js?cors', MQTT_SRI = 'sha384-Bi12oAdYr14AFkifhhBlMiJVpDvueq9uEXPV1B+vtGzvngGIdSIi/k4kDG+YDnyY';   // run only if it is the known file
   // One namespace per site, so a local test or a fork does not mix with production.
   const NS = 'qqq/lobby/v2/' + (location.host || 'local') + '/';
   const T_PRESENCE = NS + 'presence/';
@@ -59,6 +59,7 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   // translated UI text (Korean when no dictionary is loaded)
   const tr = s => (window.I18n && I18n.t ? I18n.t(s) : s);
+  const LIST_MAX = 500;   // anybody can write to the lobby: more people or rooms than this are not taken in
   const NAME_MAX = 16;   // nicknames: same limit as chat.js MAX_NAME and ol-pop.js
   const clean = (s, max) => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max || NAME_MAX);
   const rnd = () => Math.random().toString(36).slice(2, 8);
@@ -124,7 +125,7 @@
     if (mqttLoading) return mqttLoading;
     mqttLoading = new Promise((ok, bad) => {
       const s = document.createElement('script');
-      s.src = MQTT_URL; s.onload = ok; s.onerror = () => bad(new Error('mqtt'));
+      s.crossOrigin = 'anonymous'; s.integrity = MQTT_SRI; s.src = MQTT_URL; s.onload = ok; s.onerror = () => bad(new Error('mqtt'));
       document.head.appendChild(s);
     });
     return mqttLoading;
@@ -342,7 +343,8 @@
       const d = parse(raw);
       if (!d || d.v !== 2) return;
       const g = isGame(d.g) ? d.g : '';
-      const t = d.bye ? (Number(d.t) || 0) - TTL_PRESENCE + BYE_GRACE : (Number(d.t) || Date.now());   // a leaving page expires after the grace time
+      if (!people.has(id) && people.size >= LIST_MAX) return;
+      const t = Math.min(Date.now(), d.bye ? (Number(d.t) || 0) - TTL_PRESENCE + BYE_GRACE : (Number(d.t) || Date.now()));   // a leaving page expires after the grace time
       people.set(id, { n: clean(d.n, NAME_MAX), g, r: clean(d.r, 4), t });
       scheduleRender();
       return;
@@ -354,7 +356,8 @@
       if (room && code === room.code) return;
       const d = parse(raw);
       if (!d || d.v !== 2 || !isGame(d.g)) return;
-      rooms.set(code, { c: code, g: d.g, n: clean(d.n, NAME_MAX), t: Number(d.t) || Date.now(), w: d.w ? 1 : 0 });
+      if (!rooms.has(code) && rooms.size >= LIST_MAX) return;
+      rooms.set(code, { c: code, g: d.g, n: clean(d.n, NAME_MAX), t: Math.min(Date.now(), Number(d.t) || Date.now()), w: d.w ? 1 : 0 });
       scheduleRender();
     }
   }
