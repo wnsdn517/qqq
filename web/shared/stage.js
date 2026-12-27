@@ -341,13 +341,13 @@
     let waits = false;
     function park() {
       if (mode === 'online' || waits) return; const g = game, n = g.line.codes.length; if (!live || !n || over()) { try { localStorage.removeItem(G.store + 'open'); } catch { } UI.float(G.id, false); return; }
-      store.set('open', JSON.stringify({ mode: g.mode, level: g.level, you: g.mode === 'local' ? null : G.colors[g.mySeat], ...(g.mode === 'local' && g.blue ? { blue: 1 } : {}), ...G.keep?.(tip(g)), undos: Records.undos, told: g.told, due: g.due, begun: { turn: g.line.at[0].turn, free: g.line.at[0].free }, moves: g.line.codes, times: g.times.map(x => x == null ? null : Math.round(x/100)), sec: Math.round((Date.now() - g.t0)/1000), practice: g.practice, again: !!g.again })); UI.float(G.id);
+      store.set('open', JSON.stringify({ mode: g.mode, level: g.level, you: g.mode === 'local' ? null : G.colors[g.mySeat], ...(g.mode === 'local' && g.blue ? { blue: 1 } : {}), ...G.keep?.(tip(g)), undos: Records.undos, begun: { turn: g.line.at[0].turn, free: g.line.at[0].free }, moves: g.line.codes, times: g.times.map(x => x == null ? null : Math.round(x/100)), sec: Math.round((Date.now() - g.t0)/1000), practice: g.practice, again: !!g.again })); UI.float(G.id);
     }
     function resume() {
       let r = null; try { r = JSON.parse(store.get('open', 'null')); } catch { } if (!r || !Array.isArray(r.moves) || !r.moves.length) return false;
       let g = null; try { g = openRec(r); const b = r.begun; if (b && !G.keep) g.line = lineOf(r.moves, b.free === undefined ? b.turn || undefined : { first: b.turn, free: b.free }); } catch { }      // who began and by which rule: a record leaves that to be worked out, a game in the middle cannot
       if (!g || g.line.codes.length !== r.moves.length || over(g) || g.mode === 'ai' && !G.foes[g.level]) return false;
-      const go = () => { if (!setup() || live || mode === 'online') return; mode = g.mode; if (mode === 'ai') level = g.level; Setup.leave(); begin({ ...g, rec: null, level, t0: Date.now() - (r.sec || 0)*1000, practice: !!r.practice, again: !!r.again, undos: Records.undosOf(r), ...(Number.isInteger(r.due) ? { told: r.told | 0, due: r.due } : null) }); controls(); refresh(); UI.back(G.id); say('두던 판을 이어서 해요'); think(); };
+      const go = () => { if (!setup() || live || mode === 'online') return; mode = g.mode; if (mode === 'ai') level = g.level; Setup.leave(); begin({ ...g, rec: null, level, t0: Date.now() - (r.sec || 0)*1000, practice: !!r.practice, again: !!r.again, undos: Records.undosOf(r) }); controls(); refresh(); UI.back(G.id); say('두던 판을 이어서 해요'); think(); };
       if (g.mode === 'ai') G.gate?.(g.level); go();      // the opponent is called, but the board does not wait for it: ask() has an answer of its own until it is there
       return true;
     }
@@ -445,29 +445,23 @@
       const [p, k] = j; job = p;
       G.judge(p, k).then(r => { job = null; if (!r) { fails++; return pump(); } fails = 0; if (raw.size > 3000) raw.clear(); raw.set(G.key(p), { n: r.sure ? 3 : k, x: Math.max(-9, Math.min(9, r.x)), sure: !!r.sure, best: r.best, left: r.left }); queueEval(); pump(); });
     }
-    // 형세 while a game is played: off unless asked for (PREF.live), and new only after three more moves of each side, so that it cannot be used to try moves out.
-    // told: up to which move the page may tell; due: the length of the line at which it tells again. Moves taken back bring no new number: due stays
-    const SPAN = 6, showOut = () => !!(PREF.live || view && PREF.outlook && (view.g.rec || over()));
-    function told(g) {
-      if (g.rec || over(g) || roomOver(g)) return Infinity; const n = g.line.codes.length; if (g.due == null) { g.told = n - n % SPAN; g.due = g.told + SPAN; }
-      while (n >= g.due) { g.told = g.due; g.due += SPAN; } return g.told = Math.min(g.told, n);
-    }
-    const markOf = (g, i) => (showOut() || PREF.outlook && over(g)) && i < told(g) ? nagOf(g.line, i) : '';
+    // 형세: off while a game is played unless asked for (PREF.live); a finished game has it
+    const showOut = () => !!(PREF.live || view && PREF.outlook && (view.g.rec || over()));
+    const markOf = (g, i) => showOut() || PREF.outlook && over(g) ? nagOf(g.line, i) : '';
     let queued = false; const queueEval = () => { if (queued) return; queued = true; setTimeout(() => { queued = false; outlook(); }, 0); };
     const Tube = Odds({ box: $('odds'), cv: $('oddsCv'), left: $('winL'), right: $('winR'), still }); let tubeKey = null, markSig = '';
     function outlook() {
       const { g, n } = cur(), L = g.line; if (!setup() && (showOut() || view || over() || G.fair && roomOver(game))) pump(); if (closing()) return; alike();
-      const m = Math.min(n, told(g)), left = !view && told(g) < Infinity ? Math.max(1, Math.ceil((g.due - n)/2)) : 0; $('odds').dataset.k = left ? '●'.repeat(Math.max(0, 3 - left)) + '○'.repeat(Math.min(3, left)) : '';
-      let i = m; while (i > 0 && shownAt(L, i) === null) i--;
-      if (i < m - 2 && showOut() && !setup() && tubeKey === [g.t0, g.rec?.id, homeOf(g)].join('|')) { if (view) viewer(); return; }      // not judged yet: the bar waits rather than show what the start was worth
-      const p = i < m - 2 ? null : showOut() && !setup() ? shownAt(L, i) : null; StageScene.lead(p === null ? null : homeOf(g) ? 1 - p : p);
+      let i = n; while (i > 0 && shownAt(L, i) === null) i--;
+      if (i < n - 2 && showOut() && !setup() && tubeKey === [g.t0, g.rec?.id, homeOf(g)].join('|')) { if (view) viewer(); return; }      // not judged yet: the bar waits rather than show what the start was worth
+      const p = i < n - 2 ? null : showOut() && !setup() ? shownAt(L, i) : null; StageScene.lead(p === null ? null : homeOf(g) ? 1 - p : p);
       $('evalPanel').hidden = p === null; $('odds').hidden = !showOut(); $('odds').classList.toggle('wait', p === null); if (p === null) { if (view) viewer(); return; }
       for (const e of [$('evalPanel'), $('odds'), $('winGraph'), $('viewer')]) { e.style.setProperty('--s0', colorOf(g, 0)); e.style.setProperty('--s1', colorOf(g, 1)); }
       const end = L.at[n].over !== null, label = q => { const a = end ? Math.round(100*q) : Math.max(1, Math.min(99, Math.round(100*q))); setLine($('winLab1'), a + '%'); setLine($('winLab2'), 100 - a + '%'); };
       const key = [g.t0, g.rec?.id, homeOf(g)].join('|'); Tube.to(p, key !== tubeKey, homeOf(g) + (document.documentElement.dataset.theme || ''), end || !!view || setup()); if (key !== tubeKey) drawn = null; tubeKey = key;
       const lead = Math.abs(p - .5), who = nameOf(g, p > .5 ? 0 : 1), n0 = Math.round(100*p); $('odds').setAttribute('aria-label', `${T(nameOf(g, 0))} ${n0}%, ${T(nameOf(g, 1))} ${100 - n0}%`);
       const sure = G.solved && i === n && rawAt(L.at[n]); setLine($('winVerdict'), end ? '대국 종료' : sure && sure.sure ? sure.left ? `${who} ${Math.abs(sure.left)}수 뒤 이김` : '비기는 판' : lead < .08 ? '팽팽함' : lead < .2 ? `${who} 조금 유리` : lead < .38 ? `${who} 유리` : `${who} 크게 유리`);
-      setLine($('evalSrc'), view && !done ? '분석 중' : left ? `${left}수 뒤에 새로 계산` : ''); graph(L, n, p, label, m);
+      setLine($('evalSrc'), view && !done ? '분석 중' : ''); graph(L, n, p, label);
       const sig = L.codes.map((_, i) => markOf(g, i)).join(); if (sig !== markSig) { markSig = sig; moves(); } if (view) viewer();
     }
     // Online, once a game is over: how often each side played the very move the judge wanted, and whether the other side's moves look like an
@@ -492,8 +486,8 @@
     }
     // the curve glides to its new values
     let drawn = null, goal = null, glide = 0, glideAt = 0;
-    function graph(L, at, p, label, m) {
-      const n = L.codes.length, v = L.at.map((_, i) => i > m ? null : shownAt(L, i)); let last = v.find(x => x !== null) ?? .5; for (let i = 0; i <= n; i++) last = v[i] = v[i] ?? last;
+    function graph(L, at, p, label) {
+      const n = L.codes.length, v = L.at.map((_, i) => shownAt(L, i)); let last = v.find(x => x !== null) ?? .5; for (let i = 0; i <= n; i++) last = v[i] = v[i] ?? last;
       $('winGraph').dataset.n = n; goal = { v, n, at, p, label }; if (!drawn || Math.abs(n - drawn.v.length + 1) > 2) drawn = { v: v.slice(), n, p };
       while (drawn.v.length > n + 1) drawn.v.pop(); while (drawn.v.length < n + 1) drawn.v.push(drawn.v[drawn.v.length - 1]);
       if (document.hidden || still.matches) { drawn = { v: v.slice(), n, p }; cancelAnimationFrame(glide); glide = 0; return curve(); }
@@ -577,8 +571,8 @@
         const c = colorOf(g, L.at[m.i].turn), [a, b] = $('vwTour').children; setLine($('vwMove'), `${m.i + 1}수`); $('vwMove').style.setProperty('--c', c); setLine($('vwN'), `${tour.k + 1} / ${tour.list.length}`); setLine($('vwMark'), nameOf(g, L.at[m.i].turn)); $('vwMark').className = 'vw-mark';
         a.style.setProperty('--m', c); a.style.setProperty('--q', pct(m.after)); b.style.setProperty('--q', pct(m.before)); setLine($('trTo'), pct(m.after)); setLine($('trFrom'), pct(m.before)); $('trPrev').disabled = !tour.k; setLine($('trNext'), tour.k === tour.list.length - 1 ? '끝내기' : '다음 장면'); return;
       }
-      const d = n && showOut() && n <= told(g) ? swingAt(L, n - 1) : null, nag = d ? nagOf(L, n - 1) : ''; setLine($('vwMove'), n ? G.text(L.codes[n - 1], L.at[n - 1]) : '시작'); setLine($('vwN'), `${n} / ${N}`); $('vwMove').style.setProperty('--c', n ? colorOf(g, L.at[n - 1].turn) : 'var(--dim)');
-      setLine($('vwMark'), !nag ? small.matches && G.solved && showOut() && n <= told(g) && rawAt(L.at[n])?.sure ? $('winVerdict').textContent : '' : G.solved && rawAt(L.at[n])?.sure ? d.after < .4 ? d.before > .6 ? '이긴 판을 내줬어요' : '비길 판을 내줬어요' : '이긴 판을 놓쳤어요' : `${NAG[nag]} · ${pct(d.before)} → ${pct(d.after)}`); $('vwMark').className = 'vw-mark ' + (!nag ? '' : nag === '?!' ? 'odd' : 'bad');
+      const d = n && showOut() ? swingAt(L, n - 1) : null, nag = d ? nagOf(L, n - 1) : ''; setLine($('vwMove'), n ? G.text(L.codes[n - 1], L.at[n - 1]) : '시작'); setLine($('vwN'), `${n} / ${N}`); $('vwMove').style.setProperty('--c', n ? colorOf(g, L.at[n - 1].turn) : 'var(--dim)');
+      setLine($('vwMark'), !nag ? small.matches && G.solved && showOut() && rawAt(L.at[n])?.sure ? $('winVerdict').textContent : '' : G.solved && rawAt(L.at[n])?.sure ? d.after < .4 ? d.before > .6 ? '이긴 판을 내줬어요' : '비길 판을 내줬어요' : '이긴 판을 놓쳤어요' : `${NAG[nag]} · ${pct(d.before)} → ${pct(d.after)}`); $('vwMark').className = 'vw-mark ' + (!nag ? '' : nag === '?!' ? 'odd' : 'bad');
       const r = $('vwRange'); r.max = N; r.value = n; r.style.setProperty('--pct', (N ? 100*n/N : 100) + '%');
       for (const b of $('vwKeys').children) { const k = b.dataset.k; b.disabled = k === 'first' || k === 'prev' ? n === 0 : k === 'next' || k === 'last' ? n === N : !N; if (k === 'play') { b.classList.toggle('on', !!replayT); b.setAttribute('aria-label', replayT ? '정지' : '재생'); } }
       $('vwReview').hidden = !N || !!G.vague; $('vwGo').hidden = mode === 'online' || L.at[n].over !== null; if ($('vwGo').hidden && !$('vwPick').hidden) { $('vwPick').hidden = true; $('vwActs').hidden = false; }
