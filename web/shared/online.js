@@ -100,7 +100,7 @@
     if (!code || closed || !A || spec || alone) return;
     try {
       sessionStorage.setItem(SKEY, JSON.stringify({ g: A.id, code, host, gid, first: firstSide, pair: pairTok, paired: wasPaired,
-        pub: isPublic, moves: A.moves(), who, res: resignedGid === gid ? resignedBy : '', why: resignedWhy, over: isOver(), t: Date.now(), seats: seatsN, started,
+        pub: isPublic, moves: A.moves(), undos: window.Records?.undos, who, res: resignedGid === gid ? resignedBy : '', why: resignedWhy, over: isOver(), t: Date.now(), seats: seatsN, started,
         clk: clk ? { key: clkKey, left: Math.max(0, clk.end - Date.now()) } : clkSaved, turn: { key: turn.key, at: turn.at },
         key, keyed, tok, synced, away: { gid: away.gid, them: away.them, me: away.me, done: away.done } }));
     } catch { }
@@ -561,7 +561,7 @@
     if (spec) A.enter(A.colors[0]);
     else A.enter(myColor(), !wasPaired && !(ses && Array.isArray(ses.moves) && ses.moves.length));
     if (ses && Array.isArray(ses.moves) && ses.moves.length) {
-      try { A.load(ses.moves); who = Array.isArray(ses.who) ? ses.who.slice(0, ses.moves.length) : []; restored = true; } catch { }
+      try { if (window.Records) Records.undos = Records.undosOf(ses); A.load(ses.moves); who = Array.isArray(ses.who) ? ses.who.slice(0, ses.moves.length) : []; restored = true; } catch { }
     }
     if (ses && ses.res) markResigned(ses.res, ses.why || '', true);
     if (ses && ses.clk && typeof ses.clk.key === 'string' && ses.clk.left >= 0) clkSaved = { key: ses.clk.key, left: Math.min(TURN_MS, ses.clk.left | 0) };
@@ -1008,7 +1008,7 @@
   function applyUndo(n) {
     const ms = A.moves();
     if (n < 0 || n >= ms.length) return false;
-    A.load(ms.slice(0, n)); who = who.slice(0, n); restored = true;
+    window.Records?.cut(n); A.load(ms.slice(0, n)); who = who.slice(0, n); restored = true;
     saveSession(); syncButtons();
     return true;
   }
@@ -1056,10 +1056,10 @@
     syncButtons();
   }
   // The other side left or dropped out of a game in progress: the side still here wins, and the game is saved as that win.
-  function forfeitWin() {
+  function forfeitWin(why = 'forfeit') {
     if (!code || multi || isOver() || !A.moves) return false;
     if (!played()) return false;
-    markResigned('t', 'forfeit');
+    markResigned('t', why);
     saveSession();
     return true;
   }
@@ -1128,7 +1128,7 @@
     if (cheat === gid) return;
     cheat = gid;
     const what = why === '수' ? '수를' : '기록을';
-    if (!multi && forfeitWin()) { if (host) tx({ t: 'kick' }); stayAlone(`상대가 규칙에 맞지 않는 ${what} 보냈어요 · 승리`); return; }
+    if (!multi && forfeitWin('foul')) { if (host) tx({ t: 'kick' }); stayAlone(`상대가 규칙에 맞지 않는 ${what} 보냈어요 · 승리`); return; }
     if (host) return kick(`규칙에 맞지 않는 ${what} 보내서 상대를 내보냈어요`);
     leave(`방장이 규칙에 맞지 않는 ${what} 보내서 방을 나왔어요`);
   }
@@ -1180,6 +1180,7 @@
           const same = undone && undone.gid === gid && undone.n === mine.length && JSON.stringify(undone.list) === JSON.stringify(theirs); undone = null;
           const r = same ? 'ok' : check(theirs, mine, fresh);
           if (r !== 'ok') return foul(r);
+          if (same) window.Records?.undos.pop();
           A.load(theirs);
         }
         restored = true;
@@ -1371,7 +1372,7 @@
     if (!p || p.gid !== gid) return;
     try {
       localStorage.setItem(HELD_KEY, JSON.stringify({ g: A.id, code, host, gid, first: firstSide, pair: pairTok, paired: wasPaired, pub: isPublic,
-        moves: A.moves(), who, seats: seatsN, started, t: Date.now(), key, keyed, tok, synced }));
+        moves: A.moves(), undos: window.Records?.undos, who, seats: seatsN, started, t: Date.now(), key, keyed, tok, synced }));
     } catch { }
     if (!quiet) tx({ t: 'resume-r', gid, ok: 'hold' });
     leave('이어저장했어요 · 나중에 이어할 수 있어요');

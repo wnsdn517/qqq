@@ -609,7 +609,7 @@ function undo() {
   let k = ms.length - 1;
   if (isAi()) while (k >= 0 && movers[k] !== 0) k--;
   if (k < 0) return;
-  gen++; busy = false; hinting = false; sel = -1; pend = null; hintSlot = -1; note = '';
+  Records.cut(k); gen++; busy = false; hinting = false; sel = -1; pend = null; hintSlot = -1; note = '';
   E = EN[n]; st = E.newGame(n); st.moves = [];
   for (const s of ms.slice(0, k)) { E.play(st, s); st.moves.push(s); }
   phase = st.over ? 'over' : 'play';
@@ -705,6 +705,7 @@ function toSetup() {
 }
 function startNew() { setSetupNote(''); Setup.leave(beginGame); }
 function beginGame() {
+  Records.undos = [];
   document.body.classList.remove('setup');
   const n = mode === 'online' ? Online.seatCount : count;
   E = EN[n];
@@ -816,9 +817,7 @@ function render(o) {
 function renderMoves() {
   const mv = view ? view.rec.moves.slice(0, view.i) : (st.moves || []);
   $('moveCount').textContent = mv.length ? `${mv.length}수` : '';
-  const list = $('moveList');
-  list.textContent = '';
-  for (const s of mv) list.append(el('li', null, `${cellOf(s) + 1}번 칸 · ${SIZE_NAME[sizeOf(s)]}`));
+  MoveList.render($('moveList'), mv, s => `${cellOf(s) + 1}번 칸 · ${SIZE_NAME[sizeOf(s)]}`, mv.length, null);
 }
 // remaining rings of each seat as pips (one per ring, total for the seat) with the number beside them
 function renderCounts() {

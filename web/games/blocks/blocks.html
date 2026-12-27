@@ -716,7 +716,8 @@ function rebuildFrom(list) {
   const st = BK.newState(seatsOf(G.st), G.st.N), kept = []; BK.settle(st); for (const m of list) { if (!isLegal(st, m)) break; BK.play(st, m); kept.push(m); }
   Object.assign(G, { st, moves: kept, gen: ++gen, busy: false, ai: false, over: false, quit: null }); aim = null; StageScene.hush(0); turnStart();
 }
-function beginGame(from) {
+function beginGame(from, undos = []) {
+  Records.undos = undos;
   document.body.classList.remove('setup'); halt(); const on = onlineSeat >= 0, mode = on ? 'online' : cfg.mode; laid = false; closeTill = 0; toastText = ''; RV = null; peek = -1; aim = null; seatNear = 0;
   G = { gen: ++gen, mode, mySeat: Math.max(0, onlineSeat), level: cfg.level, aiSeats: mode === 'local' ? cfg.aiSeats.slice(0, cfg.np) : [], st: BK.newState(cfg.np, on ? 14 : cfg.size), moves: [], t0: Date.now(), busy: false, ai: false, over: false, quit: null }; BK.settle(G.st); if (from) rebuildFrom(from); else { turnStart(); if (mode !== 'online') Tour.first(); }
 }
@@ -758,7 +759,7 @@ function endGame() {
   const rec = Records.save({ game: 'blocks', mode: G.mode, level: G.mode === 'ai' ? G.level : null, you: G.mode === 'ai' ? 0 : null, result, reason: G.quit != null ? 'resign' : 'nomoves', moveCount: G.moves.length, moves: G.moves.map(({ p, id, o, r, c }) => ({ p, id, o, r, c })), setup: { np: seatsOf(G.st), size: G.st.N }, scores, durationSec: Math.round((Date.now() - G.t0)/1000) });
   if (rec) G.prize = Records.prize(rec); if (G.mode === 'ai') Stats.record('blocks', G.level, result); refresh(); records(); setTimeout(() => { if (G?.gen !== my) return; if (G.quit == null) sound(draw || G.mode === 'local' ? 'draw' : w[0] === G.mySeat ? 'win' : 'loss'); refresh(); }, Math.max(0, closeTill - performance.now()) + 20);
 }
-function undo() { if (sel) return letGo(); if (RV?.live) closeReplay(); if (!running() || G.busy) return; let k = G.moves.length - 1; while (k >= 0 && !isHuman(G.moves[k].p)) k--; if (k < 0) return; sound('back'); rebuildFrom(G.moves.slice(0, k)); }
+function undo() { if (sel) return letGo(); if (RV?.live) closeReplay(); if (!running() || G.busy) return; let k = G.moves.length - 1; while (k >= 0 && !isHuman(G.moves[k].p)) k--; if (k < 0) return; sound('back'); Records.cut(k); rebuildFrom(G.moves.slice(0, k)); }
 function askNew() {
   if (running() && G.mode === 'ai') return UI.giveUp(() => { if (!running()) return; if (RV) RV = null; halt(); G.gen = gen; G.quit = G.mySeat; endGame(); });
   UI.newGame({ foe: cfg.mode === 'ai' && `AI ${T(LV[cfg.level])}`, lost: running(), again() { beginGame(); sound('start'); }, other: toSetup });
@@ -854,12 +855,12 @@ wrap.addEventListener('click', e => { if (!G || !G.over || RV || closing() || G.
 function park() {
   Tour.end();
   if (!G || G.mode === 'online') return; if (!running()) { try { localStorage.removeItem('blocks-open'); } catch { } UI.float('blocks', false); return; }
-  try { localStorage.setItem('blocks-open', JSON.stringify({ mode: G.mode, level: G.level, np: seatsOf(G.st), size: G.st.N, aiSeats: G.aiSeats, moves: G.moves.map(encMove), sec: Math.round((Date.now() - G.t0)/1000) })); } catch { } UI.float('blocks');
+  try { localStorage.setItem('blocks-open', JSON.stringify({ mode: G.mode, level: G.level, np: seatsOf(G.st), size: G.st.N, aiSeats: G.aiSeats, moves: G.moves.map(encMove), undos: Records.undos, sec: Math.round((Date.now() - G.t0)/1000) })); } catch { } UI.float('blocks');
 }
 function resume() {
   let r = null; try { r = JSON.parse(localStorage.getItem('blocks-open') || 'null'); } catch { } if (!r || !Array.isArray(r.moves) || !r.moves.length || ![2, 3, 4].includes(r.np) || !['ai', 'local'].includes(r.mode) || !LV[r.level]) return false;
   const st = BK.newState(r.np, r.size), list = []; BK.settle(st); for (const n of r.moves) { const m = decMove(n, st.cur); if (!isLegal(st, m)) return false; BK.play(st, m); list.push(m); } if (st.over) return false;
-  Object.assign(cfg, { mode: r.mode, level: r.level, np: r.np, ...(r.np === 2 ? { size: r.size === 20 ? 20 : 14 } : {}) }); if (r.mode === 'local' && Array.isArray(r.aiSeats)) cfg.aiSeats = [0, 1, 2, 3].map(i => !!r.aiSeats[i]); controls(); Setup.leave(() => { beginGame(list); G.t0 = Date.now() - (r.sec || 0)*1000; UI.back('blocks'); say('두던 판을 이어서 해요'); }); return true;
+  Object.assign(cfg, { mode: r.mode, level: r.level, np: r.np, ...(r.np === 2 ? { size: r.size === 20 ? 20 : 14 } : {}) }); if (r.mode === 'local' && Array.isArray(r.aiSeats)) cfg.aiSeats = [0, 1, 2, 3].map(i => !!r.aiSeats[i]); controls(); Setup.leave(() => { beginGame(list, Records.undosOf(r)); G.t0 = Date.now() - (r.sec || 0)*1000; UI.back('blocks'); say('두던 판을 이어서 해요'); }); return true;
 }
 UI.park = park; addEventListener('pagehide', park); document.addEventListener('visibilitychange', () => { if (document.hidden) park(); }); addEventListener('hashchange', () => { if (!fromHash() && RV && !RV.live) closeReplay(); });
 

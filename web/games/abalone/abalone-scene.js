@@ -98,20 +98,42 @@ vec3 shade(vec3 ro, vec3 rd, Hit h){
 }
 vec3 air(vec3 ro, vec3 rd, float T){ if (uCut < .5 && gA > .999 && (ro + rd*T).z < .6 - SLAB) gA = 0.; return vec3(0.); }
 `;
-  // the sea: a slow swell with the lamp in it, light that wanders over what lies below, and the rings a fallen marble leaves. uPool: how fresh they are, whose + 2 * where
+  // the sea: a slow swell with the lamp in it, light that wanders over what lies below, and what a fallen marble does to it: a crown of water, drops, a jet where
+  // the hole closes, foam, and rings that run out. uPool: how fresh it is, whose + 2 * where (128 x 128 places, 6 apart)
   const sea = `
 float swell(vec2 p){ float t = uT; return noise(p*.0075 + vec2(t*.10, -t*.06))*1.1 + noise(p*.017 - vec2(t*.13, t*.09) + 7.)*.55 + noise(p*.032 + vec2(-t*.17, t*.21))*.10; }
+// the water that is thrown up, s seconds after a marble went in at c: how much of it this look meets
+float spray(vec3 ro, vec3 rd, vec2 c, float s){
+  float w = 0.; if (s > 1.05) return 0.;
+  for (int i = 0; i < 18; i++) {
+    float a = float(i)*2.39996 + 1.3*hash(vec2(i, 3.)), out1 = 34. + 74.*hash(vec2(i, 7.)), up = 105. + 120.*hash(vec2(i, 11.)); vec3 P = vec3(c + vec2(cos(a), sin(a))*(10. + out1*s), ${SEA}. + up*s - 235.*s*s); if (P.z < ${SEA}.) continue;
+    vec3 v = P - ro; float r = 1.3 + 2.5*hash(vec2(i, 5.))*hash(vec2(i, 13.)) + .5; w = max(w, smoothstep(r + .9, r - .9, length(v - rd*dot(v, rd)))*.9);
+  }
+  float e = sin(3.14159*clamp(s/.46, 0., 1.)); if (e > .01) for (int i = 0; i < 9; i++) {      // the crown, in nine heights
+    float u = float(i)/8., z = 27.*e*u; vec2 q = (ro + rd*((${SEA}. + z - ro.z)/min(rd.z, -.05))).xy - c; float tear = noise(vec2(atan(q.y, q.x)*2.6, 4.)) ; w = max(w, smoothstep(3.6, 1., abs(length(q) - 15. - 52.*s - 7.*u))*(.72 - .30*u)*smoothstep(u - .25, u + .1, tear*.9 + .35)); }
+  float h = 58.*sin(3.14159*clamp((s - .20)/.62, 0., 1.)); if (h > 1.) {
+    vec2 f = rd.xy, o = c - ro.xy; float t = dot(o, f)/max(dot(f, f), 1e-5), z = clamp(ro.z + rd.z*t, ${SEA}., ${SEA}. + h); vec3 v = vec3(c, z) - ro; float k = (z - ${SEA}.)/h, r = mix(6.5, 1.7, sqrt(k)), q = length(v - rd*dot(v, rd)); w = max(w, smoothstep(r + 1., r - 1., q)*(.42 + .40*smoothstep(0., r, q))*smoothstep(1., .97, k)); v = vec3(c, ${SEA}. + h + 5.) - ro; w = max(w, smoothstep(3.6, 2., length(v - rd*dot(v, rd)))*.85); }
+  return w*smoothstep(1.05, .75, s);
+}
 vec3 sky(vec3 ro, vec3 rd){
   float dz = min(rd.z, -.05); vec2 p = (ro + rd*((${SEA}. - ro.z)/dz)).xy; float e = 9., h = swell(p); vec2 g = vec2(swell(p + vec2(e, 0)) - h, swell(p + vec2(0, e)) - h)/e*7.;
-  float shore = max(length(p*vec2(.97, 1.)) - 225., 0.), ring = 0.; vec3 pal = uPal[mod(uPool.y, 2.) > .5 ? 1 : 0];
-  if (uPool.x > .002) { float a = floor(uPool.y*.5)/64.*6.2831853, age = 1. - uPool.x; vec2 v = p - vec2(cos(a), sin(a))*272.; float d = length(v), r = 20. + 520.*age, w = exp(-sq2((d - r)/(26. + 60.*age)))*uPool.x; ring = w; g += v/max(d, 1.)*sin((d - r)*.11)*w*.9; }
+  float shore = max(length(p*vec2(.97, 1.)) - 225., 0.), ring = 0., foam = 0., hole = 0., s = (1. - uPool.x)*2.6; vec2 c = vec2(0.);
+  if (uPool.x > .002) {
+    float k = floor(uPool.y*.5); c = (vec2(mod(k, 128.), floor(k/128.)) - 64.)*6.; vec2 v = p - c; float d = length(v), r = 16. + 165.*s, w = exp(-sq2((d - r*.70)/(12. + 52.*s)))*smoothstep(0., .10, s)*uPool.x*sqrt(uPool.x), a = (d - r)*.185;
+    ring = sin(a)*w; g += v/max(d, 1.)*cos(a)*w*1.25; hole = exp(-d*d/330.)*exp(-s*7.);
+    foam = smoothstep(0., .07, s)*exp(-s*1.9)*smoothstep(40. + 34.*s, 6., d + 26.*noise(v*.10 + s*1.5))*(.45 + .55*noise(v*.23 - s));
+  }
   g += normalize(p + .01)*sin(shore*.10 - uT*1.1)*exp(-shore/60.)*.10;
   vec3 N = normalize(vec3(-g, 1.)), R = reflect(rd, N), key = normalize(vec3(-.35, -.62, .70)); float f = pow(1. - max(dot(N, -rd), 0.), 3.), far = exp(-dot(p, p)/900000.);
   vec2 q = p + rd.xy/dz*-190. + g*60.; float c1 = noise(q*.011 + uT*.09), c2 = noise(q*.015 - uT*.07 + 4.), net = pow(max(1. - abs(c1 - c2)*1.7, 0.), 6.);
   vec3 deep = mix(vec3(.16, .46, .50), vec3(.0015, .011, .017), uDark), lit = mix(vec3(.52, .84, .82), vec3(.008, .052, .062), uDark);
   vec3 col = mix(deep, lit, .30 + .32*net + .25*(h - .9))*mix(1., .35 + .85*far, uDark); col += mix(vec3(.50, .56, .58), vec3(.012, .022, .030), uDark)*f*1.4;
   col += mix(vec3(.55), vec3(.045, .075, .085), uDark)*pow(max(dot(R, key), 0.), 9.)*(.35 + .65*far)*(1. - .4*uHush); col *= 1. - mix(.22, .45, uDark)*exp(-shore/26.);
-  return col + pal*ring*mix(.10, .16, uDark);
+  if (uPool.x > .002) {
+    vec3 white = mix(vec3(1.6, 1.9, 1.9), vec3(.34, .50, .53), uDark); col *= 1. - .75*hole - .30*max(-ring, 0.); col += white*pow(max(ring, 0.), 2.)*mix(.16, .22, uDark); col = mix(col, white*.62, foam*.8);
+    col = mix(col, white, spray(ro, rd, c, s)*.9);
+  }
+  return col;
 }`.replace('float swell', 'float sq2(float x){ return x*x; }\nfloat swell');
 
 
@@ -119,7 +141,8 @@ vec3 sky(vec3 ro, vec3 rd){
   const all = Array.from({ length: 28 }, (_, i) => ({ c: i < 14 ? 0 : 1, cell: -1, slot: -1, x: 0, y: 0, z: REST, s: 0, q: [0, 0, 0, 1], glow: .5, up: 0, lx: 0, ly: 0, go: null }));
   const tile = Array.from({ length: 81 }, () => ({ a: 0, rim: 0, c: 0, want: 0, wrim: 0 }));
   let marks = [], st = null, marksAt = 0, splash = null;
-  const mood = () => { const u = splash ? (performance.now() - splash.t)/2600 : 1; return u >= 1 ? [0, 0] : [1 - u, splash.c + 2*splash.a]; };
+  const mood = () => { const u = splash ? (performance.now() - splash.t)/2600 : 1; return u >= 1 ? [0, 0] : [1 - u, splash.c + 2*splash.at]; };
+  const fine = () => !!splash && performance.now() - splash.t < 1150;
   const ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3)/2, slotAt = (c, i, flip) => { const k = (c === 1 ? 1 : -1)*(flip ? -1 : 1); return SLOT[i].map(v => v*k); };
 
   function roll(m, x, y) {      // it turns as far as it has come
@@ -185,8 +208,9 @@ vec3 sky(vec3 ro, vec3 rd){
         const g = m.drop, age = t - g.t0, hang = 300; busy = true;
         if (age < hang) { const u = age/hang, k = 6*Math.sin(Math.PI*u*2)*(1 - u) + 5*u*u; roll(m, g.x + g.ux*k, g.y + g.uy*k); m.z = REST + 7 - 3*u*u; }
         else {      // over: down past the edge, into the water
-          const v = (age - hang)/1000, k = 5 + 95*v; roll(m, g.x + g.ux*k, g.y + g.uy*k); m.z = REST + 4 - 620*v*v; if (!g.said) { g.said = true; S.onland?.('fall', 0); }
-          if (!g.wet && m.z < SEA + 8) { g.wet = true; splash = { t: performance.now(), a: Math.round(((Math.atan2(m.y, m.x)/(2*Math.PI)) % 1 + 1)*64) % 64, c: m.c }; S.ring({ x: g.x, y: g.y, c: 1 - m.c, size: 300, amp: .7, dur: 1200 }); }
+          // the water takes its speed: it goes on down slowly, swaying, until it is out of sight
+          const v = (age - hang)/1000, sunk = g.wet ? (t - g.wet)/1000 : 0, k = g.wet ? g.k + 26*(1 - Math.exp(-4*sunk)) + 3*Math.sin(sunk*9)*sunk : 5 + 95*v; roll(m, g.x + g.ux*k, g.y + g.uy*k); m.z = g.wet ? SEA + 8 - 78*(1 - Math.exp(-2.6*sunk)) : REST + 4 - 620*v*v; if (!g.said) { g.said = true; S.onland?.('slip', 0); }
+          if (!g.wet && m.z < SEA + 8) { g.wet = t; g.k = k; const n = v => Math.max(0, Math.min(127, Math.round(v/6) + 64)); splash = { t: performance.now(), at: n(m.x) + 128*n(m.y), c: m.c }; S.onland?.('splash', 0); S.ring({ x: g.x, y: g.y, c: 1 - m.c, size: 300, amp: .7, dur: 1200 }); }
           if (m.z < SEA - 60) { m.drop = null; m.s = 0; m.come = t + 380; }
         }
       } else if (m.slot >= 0) { const [x, y] = slotAt(m.c, m.slot, st?.flip); m.x = x; m.y = y; m.z = FLOOR; }
@@ -218,6 +242,6 @@ vec3 sky(vec3 ro, vec3 rd){
     for (let k = 0; k < 81; k++) if (differ(k, 0)) { const [x, y] = spot(k % 9 - 4, Math.floor(k/9) - 4); add(x, y, 33); }
     for (let i = 0; i < 6; i++) if (differ(i, 4)) for (const d of [a, b]) { const k = (324 + i)*4; if (d[k + 2] > .01) add(d[k], d[k + 1], 78, 2*R); }
   }
-  window.AbaloneScene = { glsl: { both, view, grid: false }, n: 81, rows: 5, loose: { row: 1, n: 28, r: 20, most: 5, carry: true }, apply, step, fill, boxes, reach, pace: 1350, sky: { frag: sea, mood }, lobby: { roll: -.35, zoom: 1.02 },
+  window.AbaloneScene = { glsl: { both, view, grid: false }, n: 81, rows: 5, loose: { row: 1, n: 28, r: 20, most: 5, carry: true }, apply, step, fill, boxes, reach, pace: 1350, sky: { frag: sea, mood, fine }, lobby: { roll: -.35, zoom: 1.02 },
     play: { tilt: .50, zoom: .96, small: .955, H: 1300, y: .485 }, end: { tilt: .84, roll: .2 }, pick(o, d) { const t = (6 - o[2])/d[2]; return { x: o[0] + d[0]*t, y: o[1] + d[1]*t }; }, at, way, NB, CELLS, PITCH };
 })();

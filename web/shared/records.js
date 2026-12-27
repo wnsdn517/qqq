@@ -102,8 +102,35 @@
   // a record from somebody else: plain data only
   const plain = (v, deep = 0) => typeof v === 'string' ? v.replace(/[<>&"'`]/g, '').slice(0, 2000) : !v || typeof v !== 'object' ? v : deep > 8 ? null : Array.isArray(v) ? v.slice(0, 5000).map(x => plain(x, deep + 1))
     : Object.fromEntries(Object.entries(v).filter(([k]) => !/[<>&"'`]|^__proto__$/.test(k)).map(([k, x]) => [k, plain(x, deep + 1)]));
+  // the moves taken back that a record tells of: [{ n: after how many moves, t: [what the list said of each] }], whoever wrote it
+  const undosOf = r => (Array.isArray(r?.undos) ? r.undos : []).filter(u => u && Number.isInteger(u.n) && u.n >= 0 && Array.isArray(u.t));
+  // how a game ended (the reasons game pages save; others are left out)
+  const REASON = { goal: '도착', mate: '체크메이트', resign: '기권', timeout: '시간 초과', nomoves: '둘 곳 없음', 'no-moves': '둘 곳 없음', stuck: '둘 곳 없음', trapped: '둘 곳 없음', block: '둘 곳 없음', repeat: '반복', repetition: '반복', rep: '반복', noprogress: '진행 없음',
+    connect: '연결', allsunk: '모두 격침', bikjang: '빅장', score: '점수', rounds: '라운드 종료', foul: '규칙 위반', stale: '스테일메이트', fifty: '50수 규칙', material: '기물 부족', chase: '연속 장군', limit: '수 제한', 'move-limit': '수 제한', cap: '수 제한',
+    pass: '둘 다 둘 곳 없음', captures: '다섯 쌍 잡음', wipeout: '전멸', enclosed: '포위' };
+  // how a game of the older pages usually ends: not worth a word in its list
+  const USUAL = { clobber: 'no-moves', domineering: 'no-moves', shards: 'pass', baghchal: 'captures', yacht: 'rounds', seabattle: 'allsunk' };
+  // the board was not played to its end: somebody gave up, ran out of time, went away or broke the rules
+  const quit = reason => /^(resign|timeout|forfeit|foul)$/.test(reason);
+  // the words for an ending worth telling: any but the usual one of that game
+  const endOf = (r, usual) => !r?.reason || r.reason === usual ? '' : r.reason === 'forfeit' ? (r.result === 'win' ? '상대가 나감' : '자리 비움') : Object.hasOwn(REASON, r.reason) ? REASON[r.reason] : '';
+  // the last line of the move list: [what happened, who did it]
+  const quitLine = r => !r || !quit(r.reason) ? null : [endOf(r), r.reason === 'forfeit' ? '' : r.result === 'loss' ? '나' : r.result === 'win' ? r.mode === 'ai' ? 'AI' : '상대' : ''];
   const Records = {
-    KEY, MAX, LEVEL, MODE, modelOf,
+    KEY, MAX, LEVEL, MODE, modelOf, undosOf, quit, endOf, quitLine,
+    // what the card of a saved game tells besides: a special ending, moves taken back
+    tags(r, usual) {
+      const l = [endOf(r, usual), undosOf(r).length ? `무르기 ${undosOf(r).length}번` : ''].filter(Boolean); if (!l.length) return '';
+      const e = el('span', 'rb-tags'); for (const t of l) e.append(el('i', null, t)); return e;
+    },
+    // 무르기 in the game on the page, oldest first: save() puts them into the record. A page empties it when a game begins
+    undos: [],
+    // the game goes back to its first n moves: called while the list still shows the moves that go
+    cut(n) {
+      const t = MoveList.texts.slice(n).map(x => String(x).slice(0, 60)); if (!t.length) return;
+      // what was taken back later in the line than this happened before the move that comes here now
+      this.undos = [...this.undos.map(u => u.n > n ? { ...u, n } : u), { n, t }].slice(-200);
+    },
     all() {
       try { const v = JSON.parse(localStorage.getItem(KEY) || '{}'); return v && typeof v === 'object' ? v : {}; }
       catch { return {}; }
@@ -117,7 +144,7 @@
         const r = Object.assign({
           id: 'r_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
           date: new Date().toISOString(),
-        }, rec);
+        }, this.undos.length ? { undos: this.undos } : null, rec);
         this.stats(r.game);   // seed the totals from older records before this one is added
         db[r.game] = [r, ...this.list(r.game)].slice(0, MAX);
         localStorage.setItem(KEY, JSON.stringify(db));
@@ -162,16 +189,26 @@
   // Entries with side 'b'/'w' pair up into rows (black, white); entries without a side get one row each.
   // current = number of moves applied (0 = start); the button for that move is aria-current="step".
   // Tapping a move calls showAt(n) where n = moves applied after that move.
+  // undos: the moves taken back, a line of their own where the game went back to. Not given: those of the record in the address, or of the game on the page.
+  // end: [how the game ended, who], the last line, for an ending that the last move does not show
   const MoveList = {
-    render(container, moves, fmt, current, showAt) {
+    texts: [],
+    render(container, moves, fmt, current, showAt, undos, end) {
+      const at = !undos && /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash), saved = at && Records.find((location.pathname.match(/([a-z0-9]+)(?:\.html|\/)?$/) || [])[1], at[1]);
+      if (!undos) { undos = at ? undosOf(saved) : Records.undos; end = quitLine(saved); }
       const entries = moves.map((m, i) => { const f = fmt ? fmt(m, i) : m; return typeof f === 'object' && f ? f : { t: String(f) }; });
-      const rows = []; let cur = null;
+      MoveList.texts = entries.map(e => e.t);
+      const rows = []; let cur = null, nth = 0, half = false;
+      // the moves taken back before move n + 1: they part the row they fall into, and its second half keeps the number
+      const back = n => { const us = undos.filter(u => u.n === n); if (us.length) { rows.push({ undo: us.flatMap(u => u.t), times: us.length }); half = !!cur && !cur.w; cur = null; } };
       entries.forEach((e, i) => {
+        back(i);
         const item = { t: e.t, n: i + 1, nag: e.nag || '', label: e.label, time: e.time, pic: e.pic, cap: e.cap, way: e.way, tag: e.tag };
-        if (!e.side) { rows.push({ a: item }); cur = null; return; }
-        if (!cur || cur[e.side] || e.side === 'b' && cur.w) { cur = {}; rows.push(cur); }
-        cur[e.side] = item;
+        if (!e.side) { rows.push({ a: item, k: ++nth }); cur = null; return; }
+        if (!cur || cur[e.side] || e.side === 'b' && cur.w) { cur = { k: half && e.side === 'w' ? nth : ++nth }; rows.push(cur); }
+        cur[e.side] = item; half = false;
       });
+      back(entries.length); if (end) rows.push({ end });
       // the replay bar (fx.js) steps through the same positions as a tap here
       MoveList.nav = showAt ? { go: showAt, cur: current, total: moves.length } : null;
       document.dispatchEvent(new CustomEvent('movelist:render'));
@@ -186,9 +223,15 @@
       rows.forEach((row, k) => {
         const sig = JSON.stringify(row); if (keep[k]?.sig === sig) { now.push(keep[k]); return; } fresh = true;
         const li = document.createElement('li');
-        const num = document.createElement('span'); num.className = 'n'; num.textContent = String(k + 1);
+        const num = document.createElement('span'); num.className = 'n'; num.textContent = row.k ? String(row.k) : '';
         li.append(num);
-        for (const it of row.a ? [row.a] : [row.b, row.w]) {
+        if (row.undo) {
+          li.className = 'mv-undo'; num.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7l-5 5 5 5M4 12h10a5 5 0 0 1 0 10h-2" transform="translate(0 -2.500)"/></svg>';
+          const p = document.createElement('p'), b = document.createElement('b'); b.textContent = row.times > 1 ? `무르기 ${row.times}번` : '무르기'; p.append(b); for (const x of row.undo) { const s = document.createElement('s'); s.textContent = x; p.append(' ', s); } li.append(p);
+        } else if (row.end) {
+          li.className = 'mv-undo mv-end'; num.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4M6 5h11l-2.500 4L17 13H6"/></svg>';
+          const p = document.createElement('p'), b = document.createElement('b'); b.textContent = row.end[0]; p.append(b); if (row.end[1]) { const s = document.createElement('span'); s.textContent = row.end[1]; p.append(' ', s); } li.append(p);
+        } else for (const it of row.a ? [row.a] : [row.b, row.w]) {
           if (!it) { const ph = document.createElement('span'); ph.className = 'mv-empty'; ph.textContent = '·'; li.append(ph); continue; }
           const btn = document.createElement('button');
           btn.type = 'button'; btn.className = 'mv'; btn.dataset.n = String(it.n); btn.textContent = it.t;
@@ -232,9 +275,6 @@
     + (r.mode === 'ai' && (Records.models ? Records.models.levels : LEVEL)[r.level] && !(r.engine && !Records.models) ? ' · ' + (Records.models ? Records.models.levels : LEVEL)[r.level] : '')
     + (r.custom ? ' · 이어 둔 판' : '');
   const resText = r => ({ win: '승리', loss: '패배', draw: '무승부', p1: '선공 승', p2: '후공 승' })[r.result] || '';
-  // how a game ended (the reasons game pages save; others are left out)
-  const REASON = { goal: '도착', mate: '체크메이트', resign: '기권', timeout: '시간 초과', nomoves: '둘 곳 없음', repeat: '반복', noprogress: '진행 없음',
-    connect: '연결', allsunk: '모두 격침', bikjang: '빅장', score: '점수', rounds: '라운드 종료' };
   const modeKey = r => r.watch ? 'watch' : r.mode || '';
   const MODEF = { ai: 'AI 대전', local: '둘이서', online: '온라인', watch: 'AI끼리' };
   // summary of a record list: games, w/l/d (results with a side), streaks, averages
@@ -372,9 +412,10 @@
         if (opts.href) { row.href = opts.href(r); row.title = '다시 보기'; }
         const main = el('span', 'rec-main');
         const n = r.moveCount ?? (r.moves || []).length;
-        const meta = [fmtTime(r.date), n + '수'];
+        const meta = [fmtTime(r.date), n + '수'], took = undosOf(r).length;
+        if (took) meta.push(`무르기 ${took}번`);
         if (r.durationSec > 0) meta.push(fmtDur(r.durationSec));
-        if (REASON[r.reason]) meta.push(REASON[r.reason]);
+        if (endOf(r, USUAL[r.game])) meta.push(endOf(r, USUAL[r.game]));
         if ((r.you === 0 || r.you === 1) && (r.first === 0 || r.first === 1)) meta.push(r.you === r.first ? '선공' : '후공');
         if (r.shared) meta.push('공유받음');
         if (r.helped) meta.push('집계 제외');

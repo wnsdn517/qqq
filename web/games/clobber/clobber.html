@@ -328,6 +328,7 @@ function resetGame() {
   lastMove = null; aiInfo = ''; asking = false; sel = -1;
 }
 function newGame() {
+  if (!loading) Records.undos = [];
   view = null; liveSnap = null; started = true; gameStart = Date.now();
   cancelAi(); resetGame(); document.body.classList.remove('setup');
   render(); advance(true);
@@ -362,7 +363,8 @@ function undo() {
   cancelAi(); asking = false; sel = -1;
   let h = hist.pop();
   if (mode === 'ai') while (h.turn !== humanColor && hist.length) h = hist.pop();
-  if (mode === 'ai' && h.turn !== humanColor) { newGame(); return; }
+  Records.cut(hist.length);
+  if (mode === 'ai' && h.turn !== humanColor) { const u = Records.undos; newGame(); Records.undos = u; render(); return; }
   moves.length = hist.length;
   board = h.board; turn = h.turn; lastMove = h.lastMove; over = false; winner = 0; aiInfo = '';
   render();

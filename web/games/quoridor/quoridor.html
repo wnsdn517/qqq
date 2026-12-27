@@ -2982,7 +2982,8 @@ body.recording #status { order: 2; }
       const mv = decodeMove(code);
       const nag = nagOf(i, mv);
       return { t: mv ? moveText(mv) : '?', nag, label: MARKS[nag], time: spent[i] >= 1000 ? spent[i] < 59500 ? Math.round(spent[i]/1000) + '초' : clock(spent[i]) : '', side: i % 2 ? 'w' : 'b' };
-    }, cur, showAt);
+    }, cur, showAt, view?.lab ? [] : view?.replay ? Records.undosOf(view.replay) : Records.undos,
+      view?.lab ? null : Records.quitLine(view?.replay || resigned !== null && {reason: 'resign', mode, result: mode === 'local' ? '' : resigned === mySeat ? 'loss' : 'win'}));
     // how long each side has thought in all, over its column
     const sum = $('moveSum'), tot = spentBy(list.length), first = firstOnScreen();
     sum.hidden = !tot;
@@ -3380,7 +3381,7 @@ body.recording #status { order: 2; }
     for(const k in animClock) delete animClock[k];
     clearThreads(); threadKey = '';
     setToast(''); notice = ''; remoteLost = null;
-    ratedDone = false; lastEloChange = null; rated = true; fair = true; custom = false; prize = null; tookBack = false;
+    ratedDone = false; lastEloChange = null; rated = true; fair = true; custom = false; prize = null; tookBack = false; Records.undos = [];
     gameStart = Date.now(); waits = false;
     if(!quiet){ refreshLegalWalls(); refreshAll(); }
   }
@@ -3391,7 +3392,7 @@ body.recording #status { order: 2; }
     try {
       if(isSetup() || !moveList.length || gameOver || view && !liveState){ localStorage.removeItem('qq-open'); return UI.float('quoridor', false); }
       if(c.mode === 'ai' && mode === 'ai') keepLast();
-      localStorage.setItem('qq-open', JSON.stringify({...c, moves: codes(), times, rated, fair, custom, tookBack, sec: Math.round((Date.now() - gameStart)/1000)})); UI.float('quoridor');
+      localStorage.setItem('qq-open', JSON.stringify({...c, moves: codes(), times, undos: Records.undos, rated, fair, custom, tookBack, sec: Math.round((Date.now() - gameStart)/1000)})); UI.float('quoridor');
     } catch {}
   }
   function resume(){
@@ -3399,7 +3400,7 @@ body.recording #status { order: 2; }
     if(!r || !['ai', 'local'].includes(r.mode) || !Array.isArray(r.moves) || !r.moves.length || !playable(r.moves, r.first | 0)) return;
     mode = r.mode; mySeat = r.mySeat ? 1 : 0; if(mode === 'local') localFirst = r.first | 0;
     Setup.leave(); syncControls(); applyRotation(true); rebuild(r.moves, r.first | 0);
-    times = r.times || []; rated = !!r.rated; fair = !!r.fair; custom = !!r.custom; tookBack = !!r.tookBack; gameStart = Date.now() - (r.sec || 0)*1000; turnAt = Date.now();
+    times = r.times || []; Records.undos = Records.undosOf(r); rated = !!r.rated; fair = !!r.fair; custom = !!r.custom; tookBack = !!r.tookBack; gameStart = Date.now() - (r.sec || 0)*1000; turnAt = Date.now();
     refreshAll(); UI.back('quoridor'); setToast('두던 판을 이어서 해요'); if(aiMoves(state.turn)) scheduleAiTurn();
   }
   UI.park = park; addEventListener('pagehide', park); document.addEventListener('visibilitychange', () => { if(document.hidden) park(); });
@@ -3408,7 +3409,7 @@ body.recording #status { order: 2; }
     // the moves that stay keep their times (an undo, a synced list)
     const was = codes(); let k = 0; while(k < list.length && list[k] === was[k]) k++;
     const kept = times.slice(0, k);
-    resetBoard(undefined, first); times = kept;
+    const undos = Records.undos; resetBoard(undefined, first); times = kept; Records.undos = undos;
     loading = true;
     try { for(const c of list) play(c); checkWinner(); }
     finally { loading = false; }
@@ -3812,7 +3813,7 @@ body.recording #status { order: 2; }
     mode = 'local'; localFirst = first; window.__qFirst = first;   // rebuild() starts from the global first mover
     Setup.leave();
     syncControls(); applyRotation();
-    rebuild(codes);
+    Records.undos = []; rebuild(codes);
     rated = false; custom = true;
     askTake = !!withAi;
     refreshAll();
@@ -3871,7 +3872,7 @@ body.recording #status { order: 2; }
       if(keep.length && keep[keep.length-1][0] === mySeat) keep.pop();
     }
     const practice = custom;
-    const twice = gameOver || tookBack; rebuild(keep.map(([, mv]) => encodeMove(mv)), window.__qFirst | 0); custom = practice; tookBack = twice; sound('back');
+    const twice = gameOver || tookBack; Records.cut(keep.length); rebuild(keep.map(([, mv]) => encodeMove(mv)), window.__qFirst | 0); custom = practice; tookBack = twice; sound('back');
     rated = fair = false;                       // an undo makes the game unrated (set after the rebuild, which resets it)
     if(aiMoves(state.turn)) scheduleAiTurn();
   };

@@ -256,6 +256,7 @@ function sideName(p) {
 }
 
 function newGame() {
+  if (!loading) Records.undos = [];
   aiToken++; AI.cancel();
   S = initState(); if (mode === 'local' && window.Fx?.firstPick()) S.t = 2; hist = []; moves = []; sel = -1; thinking = false; notice = ''; gameStart = Date.now();
   refresh(); maybeAi();
@@ -294,8 +295,9 @@ function maybeAi() {
 function undo() {
   if (mode === 'online' || thinking || over() || !hist.length) return;   // online: a take-back is asked through the room (online.js)
   aiToken++; AI.cancel();
-  let h = hist.pop(); S = h.S; moves.length = h.n;
-  if (mode === 'ai' && S.t === 2 && hist.length) { h = hist.pop(); S = h.S; moves.length = h.n; }
+  let h = hist.pop(); S = h.S;
+  if (mode === 'ai' && S.t === 2 && hist.length) { h = hist.pop(); S = h.S; }
+  Records.cut(h.n); moves.length = h.n;
   sel = -1; refresh();
 }
 function tap(i) {
