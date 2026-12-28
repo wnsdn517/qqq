@@ -100,7 +100,7 @@
       try {
         const d = JSON.parse(st.getItem(per.key) || 'null'); if (!d || !Array.isArray(d.list) || (d.tag || '') !== wantTag) return;
         const now = Date.now(); at = Number(d.at) || 0; if (Array.isArray(d.own)) own = new Set(d.own.filter(i => typeof i === 'string'));
-        for (const r of d.list) { const m = normalize(r, now); if (m && now - m.t < per.ttl && !ids.has(m.id)) { m.mine = !!r.mine; if (r.a === 1) m.a = 1; if (m.mine && KEY_RE.test(r.q)) seeds.set(m.id, r.q); list.push(m); ids.add(m.id); } }
+        for (const r of d.list) { const m = normalize(r, now); if (m && now - m.t < per.ttl && !ids.has(m.id)) { m.mine = !!r.mine; if (r.a === 1) m.a = 1; if (r.far === 1) m.far = 1; if (m.mine && KEY_RE.test(r.q)) seeds.set(m.id, r.q); list.push(m); ids.add(m.id); } }
         list = list.slice(-cap);
       } catch { }
     }
@@ -132,15 +132,15 @@
         lastSent = msg.t;
         own.add(msg.id); return add(Object.assign({}, msg, { mine: true }));
       },
-      can(id, now) { const m = list.find(o => o.id === id); return !!m && m.mine && !m.d && !!m.k && seeds.has(id) && m.k !== seeds.get(id) && now - m.t < EDIT_MS; },
+      can(id, now) { const m = list.find(o => o.id === id); return !!m && m.mine && !m.d && (!!m.far || !!m.k && seeds.has(id) && m.k !== seeds.get(id)) && now - m.t < EDIT_MS; },
       change({ id, text, now, whom }) {
         if (!this.can(id, now)) return { ok: false, reason: 'late' };
         const m = list.find(o => o.id === id), x = text == null ? '' : sanitizeText(text); if (text != null && !x) return { ok: false, reason: 'empty' };
-        const seed = seeds.get(id); let n = 0; while (n < LINKS && chain(seed, n) !== m.k) n++;
-        const msg = { id, n: m.n, x, t: m.t, s: m.s, k: chain(seed, n - 1), e: Math.max(now, m.t) }; if (m.r) msg.r = m.r; if (text == null) msg.d = 1; const w = whom && x ? whom(x) : []; if (w.length) msg.w = w;
+        const seed = seeds.get(id); let n = 0; if (!m.far) while (n < LINKS && chain(seed, n) !== m.k) n++;      // written on another device: only the server can let it pass, there is no k for it here
+        const msg = { id, n: m.n, x, t: m.t, s: m.s, ...(m.far ? {} : { k: chain(seed, n - 1) }), e: Math.max(now, m.t) }; if (m.r) msg.r = m.r; if (text == null) msg.d = 1; const w = whom && x ? whom(x) : []; if (w.length) msg.w = w;
         return { ok: true, msg };
       },
-      apply: msg => renew(msg),
+      apply(msg) { const o = list.find(l => l.id === msg.id); if (!o || !o.far) return renew(msg); Object.assign(o, { x: msg.x, e: msg.e }); if (msg.w) o.w = msg.w; else delete o.w; if (msg.d) o.d = 1; version++; save(); return o; },
       receive(raw, now) {
         now = now == null ? Date.now() : now; const m = normalize(raw, now);
         if (!m) return null; if (ids.has(m.id)) { const o = list.find(q => q.id === m.id); return now - o.t < EDIT_MS + 60000 ? renew(m) : null; }
@@ -154,12 +154,24 @@
       },
       get at() { return at; },
       // lines from the server, oldest first: they come in at their place and are not counted as new. whole: there are more between them and the older ones here, which go
-      take(rows, now, whole, last) {
+      // theirs: which of them I wrote, on any of my devices (far: on another one)
+      take(rows, now, whole, last, theirs) {
+        const mine = new Set(theirs || []);
         const got = [], came = rows.map(r => { const m = normalize(r, now); if (m && r.a === 1) m.a = 1; return m; }).filter(Boolean); let moved = false;      // a: the owner of the site, never taken from the broker
         if (whole && came.length) { const n = list.length; list = list.filter(m => m.t >= came[0].t); moved = list.length !== n; ids = new Set(list.map(m => m.id)); }
-        for (const m of came) { if (ids.has(m.id)) { if (renew(m)) moved = true; if (m.a) { const o = list.find(l => l.id === m.id); if (!o.a) { o.a = 1; moved = true; } } continue; } m.mine = own.has(m.id); list.push(m); ids.add(m.id); got.push(m); }
+        for (const m of came) {
+          const here = own.has(m.id), far = !here && mine.has(m.id);
+          if (ids.has(m.id)) {      // what the server says of a line counts, also a change made on another device
+            const o = list.find(l => l.id === m.id); if (m.a && !o.a) { o.a = 1; moved = true; }
+            if (far !== !!o.far && !here) { o.mine = far; if (far) o.far = 1; else delete o.far; moved = true; }
+            if (m.e && m.e > (o.e || 0)) { Object.assign(o, { x: m.x, e: m.e, k: m.k || o.k }); if (m.w) o.w = m.w; else delete o.w; if (m.d) o.d = 1; moved = true; } continue;
+          }
+          m.mine = here || far; if (far) m.far = 1; list.push(m); ids.add(m.id); got.push(m);
+        }
         if (last > at) at = last; if (got.length) list.sort((a, b) => a.t - b.t); if (got.length || moved) version++; save(); return got;
       },
+      // it came from another device of mine, or not after all
+      claim(id, yes) { const o = list.find(l => l.id === id); if (!o || own.has(id) || !!o.far === yes) return; o.mine = yes; if (yes) o.far = 1; else delete o.far; version++; save(); },
       clear() { list = []; ids = new Set(); seeds.clear(); lastFrom.clear(); version++; save(); },
       // a room chat belongs to one room: switching to another code starts empty, coming back to the same code keeps its lines
       // another page of this browser has written since: its lines are taken

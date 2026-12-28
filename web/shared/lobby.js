@@ -32,7 +32,7 @@
   const T_CHATH = NS + 'chath/';   // the last lines, a ring of retained slots: people who join later (or reload) still see them
   const CHAT_SLOTS = 30, CHAT_TTL = 12 * 3600e3;
   const BYE_GRACE = 10000, TTL_PRESENCE = 80000, TTL_ROOM = 130000, BEAT_MS = 20000, PRUNE_MS = 10000;
-  const NICK_KEY = 'qqq-lobby-nick', SID_KEY = 'qqq-lobby-sid', ROOM_KEY = 'qqq-lobby-room';
+  const NICK_KEY = 'qqq-lobby-nick', SID_KEY = 'qqq-lobby-sid', WHO_KEY = 'qqq-lobby-who', ROOM_KEY = 'qqq-lobby-room';
 
   const GAME_NAMES = {
     quoridor: '쿼리도', amazons: '아마존', hex: '헥스', connect6: '육목',
@@ -109,7 +109,16 @@
   let mounted = null, contextGame = '', room = null;
   let beatTimer = 0, pruneTimer = 0, reconnectTimer = 0, renderTimer = 0, helloAt = 0;
   let lastHelloReply = 0;
-  const people = new Map();   // id -> { n, g, r, t }
+  const people = new Map();   // id -> { n, g, r, t, u }
+  // Devices that are joined (records.js, Sync) are one person: the server gives the player a public sign (u), and each device says it along with its name.
+  // It only decides how the list is drawn; whose a line is, the server says
+  let who = kept(WHO_KEY); if (!/^[0-9a-f]{16}$/.test(who)) who = '';
+  const mate = id => { const p = who && people.get(id); return !!p && p.u === who; };
+  function folk() {
+    const out = [], by = new Map(), rank = p => (p.r ? 2 : 0) + (p.g ? 1 : 0);
+    for (const p of people.values()) { if (!p || who && p.u === who) continue; const i = p.u ? by.get(p.u) : undefined; if (i === undefined) { if (p.u) by.set(p.u, out.length); out.push(p); } else if (rank(p) > rank(out[i])) out[i] = p; }
+    return out;
+  }
   const listeners = new Set(), chatListeners = new Set();
   const rooms = new Map();    // code -> { c, g, n, t }
 
@@ -117,7 +126,7 @@
   const nickKey = s => String(s || '').replace(/\s+/g, '').toLowerCase();
   function nickTaken(v) {
     const k = nickKey(v);
-    for (const p of people.values()) if (p && nickKey(p.n) === k) return true;
+    for (const p of people.values()) if (p && nickKey(p.n) === k && !(who && p.u === who)) return true;
     return false;
   }
   // returns '' when saved, or the reason it was refused
@@ -227,11 +236,17 @@
     });
   }
   // The chat is kept on the server: whoever comes gets the last lines from there, and those before when scrolling up. The broker brings the new ones at once
+  const claimed = new Set();      // lines taken for mine because of who sent them, until the server has said so
+  function claim(m) { if (!m || m.mine || !mate(m.s)) return; claimed.add(m.id); chatModel.claim(m.id, true); m.mine = true; clearTimeout(asked); asked = setTimeout(() => { asked = 0; pull(); }, 2500); }
   let asked = 0, pulling = false, again = false, pulled = -1e9;
   async function pull() {
-    initChat(); if (pulling) { again = true; return; } if (!chatModel || !window.Cloud || !Cloud.lines) return; pulling = true; pulled = Date.now(); const known = chatModel.at;
+    initChat(); if (pulling) { again = true; return; } if (!chatModel || !window.Cloud || !Cloud.lines) return; pulling = true; pulled = Date.now();
+    // joined with other devices or parted from them since: whose the lines are is read anew
+    const group = (() => { try { const s = Sync.read(); return (s.in || '') + '/' + (s.devices || 1); } catch { return ''; } })(), same = group === kept(WHO_KEY + '-in'), known = same ? chatModel.at : 0, checks = [...claimed];
     try {
-      const d = await Cloud.lines(Math.max(0, known - 30)), now = Date.now(), got = chatModel.take(d.lines || [], now, d.full, d.last);
+      const d = await Cloud.lines(Math.max(0, known - 30)), now = Date.now(), got = chatModel.take(d.lines || [], now, d.full, d.last, d.mine);
+      for (const id of checks) { claimed.delete(id); if (!(d.mine || []).includes(id)) chatModel.claim(id, false); } if (!same) keep(WHO_KEY + '-in', group);
+      const u = /^[0-9a-f]{16}$/.test(d.who) ? d.who : ''; if (u !== who) { who = u; keep(WHO_KEY, who); publishPresence(); }
       if (chatUi) chatUi.refresh(); for (const u of popUis) u.refresh(); scheduleRender();
       if (known) for (const m of got) if (!m.e && now - m.t < CHAT_TTL) calls(m);      // said to me while I was away
     } catch { } pulling = false; if (again) { again = false; pull(); }
@@ -239,15 +254,18 @@
   // false: there is nothing before
   async function older() {
     if (!window.Cloud || !Cloud.lines) return false; const first = chatModel.list().find(m => m.s !== 'sys'); if (!first) return false;
-    const got = chatModel.take((await Cloud.lines(0, first.t)).lines || [], Date.now()); setTimeout(() => { if (chatUi) chatUi.refresh(); for (const u of popUis) u.refresh(); }); return got.length > 0;
+    const d = await Cloud.lines(0, first.t), got = chatModel.take(d.lines || [], Date.now(), false, 0, d.mine); setTimeout(() => { if (chatUi) chatUi.refresh(); for (const u of popUis) u.refresh(); }); return got.length > 0;
   }
+  // to the server; where only its word counts, the others are told to look it up there
+  function tell(msg) { if (window.Cloud && Cloud.say) Cloud.say(msg).then(look => { if (look !== true) return; pull(); if (client && client.connected) client.publish(T_CHAT, JSON.stringify(Object.assign({ v: 1, a: 1 }, msg)), { qos: 0, retain: false }); }); }
   function publishChat(msg) {
     if (!client || !client.connected) return false;
+    if (msg.e && !msg.k) { tell(msg); return true; }      // a line of my other device: only the server can change it
     try {
       const body = JSON.stringify(Object.assign({ v: 1 }, msg)); scheduleRender();
       client.publish(T_CHAT, body, { qos: 0, retain: false });
       let h = 0; for (const ch of String(msg.id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-      client.publish(T_CHATH + (h % CHAT_SLOTS), body, { qos: 0, retain: true }); if (window.Cloud && Cloud.say) Cloud.say(msg).then(owner => { if (owner !== true) return; pull(); if (client && client.connected) client.publish(T_CHAT, JSON.stringify(Object.assign({ v: 1, a: 1 }, msg)), { qos: 0, retain: false }); });      // the others look it up then
+      client.publish(T_CHATH + (h % CHAT_SLOTS), body, { qos: 0, retain: true }); tell(msg);
       return true;
     }
     catch { return false; }
@@ -296,7 +314,7 @@
   }
   function publishPresence(bye) {
     if (!client || !client.connected) return;
-    const msg = { v: 2, n: nick, g: contextGame || '', r: room ? room.code : '', t: Date.now() };
+    const msg = { v: 2, n: nick, g: contextGame || '', r: room ? room.code : '', t: Date.now() }; if (who) msg.u = who;
     if (bye) msg.bye = 1;   // leaving this page: others keep the person for a few seconds, the next page (same sid) replaces it
     try { client.publish(T_PRESENCE + sid, JSON.stringify(msg), { qos: 0, retain: true }); } catch { }
   }
@@ -401,6 +419,7 @@
   }
   let joined = 0;      // since when the lines come here
   function said(m) {
+    if (m.mine) return;      // from my other device
     if (mounted && mounted.opts.onChat) mounted.opts.onChat();
     for (const cb of chatListeners) { try { cb(m); } catch { } }
     calls(m);
@@ -411,7 +430,7 @@
       initChat();
       clearTimeout(handing); handing = 0;      // somebody else hands them over
       const sent = parse(raw), old = chatModel && sent && Date.now() - sent.t < CHAT_TTL && chatModel.restore(raw, Date.now());
-      if (old) { if (chatUi) chatUi.refresh(); for (const u of popUis) u.refresh(); scheduleRender();
+      if (old) { if (!old.e) claim(old); if (chatUi) chatUi.refresh(); for (const u of popUis) u.refresh(); scheduleRender();
         // every line is sent two ways and this one may be the quicker: then it is new all the same, and not one of those handed over
         const now = Date.now(), fresh = !(packet && packet.retain) && joined && now - old.t < 120000 && (now - joined > 5000 || old.t > joined);
         if (!old.e) { if (fresh) said(old); else calls(old); } }
@@ -421,6 +440,7 @@
       if (raw.includes('"a":1') && (parse(raw) || {}).a === 1 && !asked) asked = setTimeout(() => { asked = 0; pull(); }, 200 + Math.random()*Math.min(4000, people.size*40));      // said to be the owner's: only the server's word counts
       const got = chatModel && chatModel.receive(raw, Date.now());
       if (got) {
+        if (!got.e) claim(got);
         if (chatUi) chatUi.refresh();
         for (const u of popUis) u.refresh();
         if (got.e) { scheduleRender(); return; }      // changed or taken back: nothing new was said
@@ -447,7 +467,7 @@
       const g = isGame(d.g) ? d.g : '';
       if (!people.has(id) && people.size >= LIST_MAX) return;
       const t = Math.min(Date.now(), d.bye ? (Number(d.t) || 0) - TTL_PRESENCE + BYE_GRACE : (Number(d.t) || Date.now()));   // a leaving page expires after the grace time
-      const was = nameOf(id); people.set(id, { n: clean(d.n, NAME_MAX), g, r: clean(d.r, 4), t }); if (was !== nameOf(id)) renamed(id);
+      const was = nameOf(id); people.set(id, { n: clean(d.n, NAME_MAX), g, r: clean(d.r, 4), t, u: /^[0-9a-f]{16}$/.test(d.u) ? d.u : '' }); if (was !== nameOf(id)) renamed(id);
       scheduleRender();
       return;
     }
@@ -501,8 +521,8 @@
     prune();
     const now = Date.now();
     return {
-      connected, failed, away, me: nick, count: connected ? people.size + 1 : 0,
-      people: [...people.values()].filter(p => p && p.n).map(p => ({ n: p.n, g: p.g, gname: GAME_NAMES[p.g] || '', r: p.r })),
+      connected, failed, away, me: nick, count: connected ? folk().length + 1 : 0,
+      people: folk().filter(p => p && p.n).map(p => ({ n: p.n, g: p.g, gname: GAME_NAMES[p.g] || '', r: p.r })),
       rooms: [...rooms.values()].filter(r => now - r.t < TTL_ROOM).sort((a, b) => b.t - a.t).slice(0, 20)
         .map(r => ({ c: r.c, g: r.g, n: r.n, w: r.w ? 1 : 0, name: GAME_NAMES[r.g] || r.g, color: GAME_COLORS[r.g] || '' })),
     };
@@ -515,7 +535,7 @@
     const now = Date.now();
     const live = el.querySelector('[data-lobby-count]');
     if (live) {
-      const next = connected ? String(people.size + 1) : '—';
+      const next = connected ? String(folk().length + 1) : '—';
       if (live.textContent !== next) {
         live.textContent = next;
         live.classList.remove('bump'); void live.offsetWidth; live.classList.add('bump');
@@ -528,7 +548,7 @@
     if (!opts.compact) {
       const box = el.querySelector('[data-lobby-people]');
       if (box) {
-        const all = [{ n: nick }, ...people.values()].filter(p => p && p.n);
+        const all = [{ n: nick }, ...folk()].filter(p => p && p.n);
         // Rebuild only when the people themselves change, so the pop-in
         // animation plays for arrivals instead of on every heartbeat.
         const SHOW = 10;
