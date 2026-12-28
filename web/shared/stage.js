@@ -189,13 +189,13 @@
     const count = rs => ({ w: rs.filter(r => r.result === 'win').length, l: rs.filter(r => r.result === 'loss').length, d: rs.filter(r => r.result === 'draw').length }), wl = c => `${c.w}승 ${c.l}패` + (c.d ? ` ${c.d}무` : '');
     const day = d => { const t = new Date(d), z = x => new Date(x).setHours(0, 0, 0, 0), n = Math.round((z(Date.now()) - z(t))/864e5); return n === 0 ? '오늘' : n === 1 ? '어제' : `${t.getMonth() + 1}월 ${t.getDate()}일`; };
     const S = 116, glow = p => `<radialGradient id="rb-${p}"><stop class="${p}" offset="0" stop-opacity=".42"/><stop class="${p}" offset=".5" stop-opacity=".12"/><stop class="${p}" offset="1" stop-opacity="0"/></radialGradient>`;
-    let pick = 'all', all = null; for (const k in G.kinds) KIND[k][0] = G.kinds[k];
+    let pick = 'all', all = null; const own = rs => rs.filter(r => !r.shared); for (const k in G.kinds) KIND[k][0] = G.kinds[k];
     function picture(rec) {
       const g = open(rec), s = g.line.at[g.line.at.length - 1], home = g.mode === 'local' ? g.blue : g.mySeat, w = s.over, lit = (w === 0 || w === 1) && (w === home || g.mode === 'local'), p = G.picture(s, home, S), [x, y] = p.at?.(w) || [S/2, S/2];
       return `<svg class="rb-board st-pic" viewBox="0 0 ${S} ${S}" aria-hidden="true">${p.under}${lit ? `<circle class="rb-light" cx="${x}" cy="${y}" r="${S*.7}" fill="url(#rb-${(G.names ? w === 0 : w === home) ? 'p1' : 'p2'})"/>` : ''}${p.over}</svg>`;
     }
     function hero(recs) {
-      const box = el('div', 'rb-hero'), c = count(recs);
+      recs = own(recs); const box = el('div', 'rb-hero'), c = count(recs);
       if (LV[pick]) {
         const e = all && all[pick], n = e ? e.w + e.l : 0;
         box.append(el('p', 'rb-big', el('b', null, LV[pick]), el('span', null, c.w + c.l + c.d ? wl(c) : '둔 적 없음')));
@@ -268,7 +268,7 @@
     const setup = () => document.body.classList.contains('setup'), onlineOn = () => !!window.Online?.connected;
     const tip = g => g.line.at[g.line.at.length - 1], cur = () => view || { g: game, n: game.line.codes.length }, now = () => { const c = cur(); return c.g.line.at[c.n]; };
     const homeOf = g => g.mode === 'local' ? g.blue : g.mySeat, side = (g, seat) => G.names ? seat : seat === homeOf(g) ? 0 : 1, colorOf = (g, seat) => side(g, seat) ? 'var(--p2)' : 'var(--p1)';
-    const nameOf = (g, seat) => g.mode === 'local' ? names[side(g, seat)] : seat === g.mySeat ? '나' : g.mode === 'ai' ? 'AI' : '상대';
+    const nameOf = (g, seat) => g.mode === 'local' ? names[side(g, seat)] : seat === g.mySeat ? g.rec?.shared ? names[side(g, seat)] : '나' : g.mode === 'ai' ? 'AI' : g.rec?.shared ? names[side(g, seat)] : '상대';
     const over = (g = game) => tip(g).over !== null, flipped = () => !film && !!G.turns && homeOf(cur().g) === 1;
     const myTurn = () => live && !view && !over() && !setup() && (game.mode === 'local' || tip(game).turn === game.mySeat) && (game.mode !== 'online' || onlineOn() && (!G.room || agreed));
     const aiTurn = () => live && !view && !over() && !setup() && game.mode === 'ai' && tip(game).turn !== game.mySeat;

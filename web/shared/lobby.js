@@ -73,9 +73,20 @@
   const nickOf = n => (window.I18n && I18n.nick ? I18n.nick(n) : n);
   const isGame = g => Object.prototype.hasOwnProperty.call(GAME_NAMES, g);
 
-  let sid = '';
-  try { sid = sessionStorage.getItem(SID_KEY) || ''; } catch { }
-  if (!sid) { sid = rnd() + Date.now().toString(36).slice(-4); try { sessionStorage.setItem(SID_KEY, sid); } catch { } }
+  // Who somebody is belongs to the browser, not to the page: the id and the name are kept in a cookie and in the storage, and either brings the other back
+  const HOME = new URL('./', SELF_SRC).pathname;
+  function kept(k) {
+    let v = ''; try { v = localStorage.getItem(k) || ''; } catch { }
+    if (!v) try { const m = document.cookie.split('; ').find(c => c.startsWith(k + '=')); v = m ? decodeURIComponent(m.slice(k.length + 1)) : ''; } catch { }
+    return v;
+  }
+  function keep(k, v) {
+    try { localStorage.setItem(k, v); } catch { }
+    try { document.cookie = `${k}=${encodeURIComponent(v)}; path=${HOME}; max-age=34560000; samesite=lax${location.protocol === 'https:' ? '; secure' : ''}`; } catch { }
+  }
+  let sid = kept(SID_KEY);
+  if (!/^[a-z0-9]{8,24}$/.test(sid)) sid = rnd() + rnd() + Date.now().toString(36).slice(-4);
+  keep(SID_KEY, sid);
 
   // an automatic name in the page language that fits NAME_MAX (some translated word pairs are long): draw again
   function freshNick(num) {
@@ -84,12 +95,12 @@
     return s;
   }
   let nick = '';
-  try { nick = localStorage.getItem(NICK_KEY) || ''; } catch { }
+  nick = clean(kept(NICK_KEY), NAME_MAX); if (nick) keep(NICK_KEY, nick);
   if (!nick) {
     const num = String(10 + Math.floor(Math.random() * 90)), ko = ADJ[Math.floor(Math.random() * ADJ.length)] + NOUN[Math.floor(Math.random() * NOUN.length)] + num;
-    nick = ko;
+    nick = ko; keep(NICK_KEY, nick);
     // once the dictionaries load, an automatic name is written in the page's language instead (and stored as is)
-    if (window.I18n && I18n.ready) I18n.ready.then(() => { if (nick === ko) nick = freshNick(num); });
+    if (window.I18n && I18n.ready) I18n.ready.then(() => { if (nick === ko) keep(NICK_KEY, nick = freshNick(num)); });
   }
 
   let client = null, mqttLoading = null, started = false, connected = false, failed = false;
@@ -116,7 +127,7 @@
     if (nickKey(next) === nickKey(nick)) { nick = next; }
     else if (nickTaken(next)) return tr('이미 접속 중인 사람이 쓰는 닉네임이에요');
     else nick = next;
-    try { localStorage.setItem(NICK_KEY, nick); } catch { }
+    keep(NICK_KEY, nick);
     publishPresence(); publishRoom();
     return '';
   }
@@ -160,13 +171,14 @@
     }
     return out;
   }
-  // an invitation to a room: the line holds its address -> {g, code, href, name, icon(), words}: words = what else was written
+  // an invitation to a room: the line holds its address -> {g, code, href, name, icon(), words, replay}: words = what else was written; replay: no room but a finished game, what is told of it
   function invite(text) {
     const m = /https?:\/\/\S+/.exec(String(text || '')); if (!m) return null;
     let u; try { u = new URL(m[0]); } catch { return null; }
     const g = u.pathname.split('/').filter(Boolean).pop() || '', code = (u.searchParams.get('room') || '').toUpperCase();
-    if (u.origin !== location.origin || !isGame(g) || !/^[A-Z0-9]{4}$/.test(code)) return null;
-    const words = clean(text.replace(m[0], ' '), 200);
+    if (u.origin !== location.origin || !isGame(g)) return null; const words = clean(text.replace(m[0], ' '), 200);
+    if (/^#s=[A-Za-z0-9]{4,16}$/.test(u.hash)) return { g, code: '', href: u.origin + u.pathname + u.hash, name: tr(GAME_NAMES[g]), icon: () => icon(g), words: '', replay: words.split(' · ').map(tr).join(' · ') || tr('다시 보기') };      // a finished game (RecordList.toChat)
+    if (!/^[A-Z0-9]{4}$/.test(code)) return null;
     return { g, code, href: u.href, name: tr(GAME_NAMES[g]), icon: () => icon(g), words: /한 판 하실 분!?$/.test(words) ? '' : words };
   }
   // the picture of a game where this page has it (the shelf at home, the logo of the game itself), else its first letter on its colour
@@ -218,6 +230,36 @@
       list.forEach((m, i) => { try { client.publish(T_CHATH + i, JSON.stringify({ v: 1, id: m.id, n: m.n, x: m.x, t: m.t, s: m.s, k: m.k, r: m.r, e: m.e, d: m.d }), { qos: 0, retain: false }); } catch { } });
     }, 200 + (20 - list.length)*60 + Math.random()*400);
   }
+  // One browser is here once: the page that is used holds the connection, and the others of the same browser let go of theirs. Going back to one of them takes it over again
+  const wire = 'BroadcastChannel' in window ? new BroadcastChannel(NS + 'one') : null, page = rnd() + rnd(); let away = false, asking = 0, held = -1e9;
+  function letGo() {
+    if (!started) return; away = true; clearTimeout(reconnectTimer); clearInterval(beatTimer); clearInterval(pruneTimer); clearTimeout(handing); handing = 0;
+    beatTimer = setInterval(publishRoom, BEAT_MS);      // a room that is open here still stands in the list
+    const c = client; client = null; connected = false; failed = false; if (c) try { c.end(); } catch { } renderAll();
+  }
+  function takeOver() {
+    if (!away || !started) return; away = false; clearInterval(beatTimer);
+    const n = clean(kept(NICK_KEY), NAME_MAX); if (n) nick = n; if (chatModel) { chatModel.reload(); if (chatUi) chatUi.refresh(); for (const u of popUis) u.refresh(); }
+    connect();
+  }
+  if (wire) {
+    wire.onmessage = e => {
+      const d = e.data || {}; if (d.from === page) return;
+      if (d.take) {
+        clearTimeout(asking); asking = 0; if (!away) letGo();
+        if (document.hasFocus() && Date.now() - held > 15000) { held = Date.now(); setTimeout(() => { if (document.hasFocus()) takeOver(); }, 700); }      // two opened at the same moment: the one in front
+      }
+      else if (d.ask) { if (started && !away && client) wire.postMessage({ from: page, take: 1 }); }
+      else if (d.free) { if (away && !document.hidden) takeOver(); }
+      else if (d.put && !away && client && client.connected && String(d.put[0]).startsWith(T_ROOM)) try { client.publish(d.put[0], d.put[1], { qos: 0, retain: true }); } catch { }
+    };
+    addEventListener('focus', takeOver); addEventListener('pointerdown', takeOver, true);
+  }
+  // what is said about a room goes out over the page that holds the connection
+  function tellRoom(topic, body) {
+    if (away && wire) { wire.postMessage({ from: page, put: [topic, body] }); return; }
+    if (client && client.connected) try { client.publish(topic, body, { qos: 0, retain: true }); } catch { }
+  }
   function publishPresence(bye) {
     if (!client || !client.connected) return;
     const msg = { v: 2, n: nick, g: contextGame || '', r: room ? room.code : '', t: Date.now() };
@@ -225,6 +267,7 @@
     try { client.publish(T_PRESENCE + sid, JSON.stringify(msg), { qos: 0, retain: true }); } catch { }
   }
   function clearTopic(topic) {
+    if (topic.startsWith(T_ROOM)) return tellRoom(topic, '');
     if (!client || !client.connected) return;
     try { client.publish(topic, '', { qos: 0, retain: true }); } catch { }
   }
@@ -238,10 +281,10 @@
     try { sessionStorage.removeItem(ROOM_KEY); } catch { }
   }
   function publishRoom() {
-    if (!client || !client.connected || !room || !room.public || (room.busy && !room.watch)) return;
+    if (!room || !room.public || (room.busy && !room.watch)) return;
     const msg = { v: 2, g: room.game, n: nick, t: Date.now() };
     if (room.busy) msg.w = 1;   // a game is running in it: others may watch
-    try { client.publish(T_ROOM + room.code, JSON.stringify(msg), { qos: 0, retain: true }); } catch { }
+    tellRoom(T_ROOM + room.code, JSON.stringify(msg));
   }
   // A newly opened tab asks everyone to announce themselves once. Retained
   // messages are not guaranteed on a public broker, and waiting for the next
@@ -259,12 +302,15 @@
     reconnectTimer = setTimeout(connect, 4500);
   }
   function connect() {
-    if (!started || !window.mqtt || (client && (client.connected || client.reconnecting))) return;
+    if (!started || away || !window.mqtt || (client && (client.connected || client.reconnecting))) return;
     clearTimeout(reconnectTimer);
+    // a page opened in the background asks first: the one that is being looked at keeps the connection
+    if (wire && document.hidden && !asking && !client) { asking = setTimeout(() => { connect(); asking = 0; }, 400); wire.postMessage({ from: page, ask: 1 }); return; }
+    if (wire) wire.postMessage({ from: page, take: 1 });
     const c = window.mqtt.connect(BROKER, {
-      // The presence topic key (sid) is shared by copied tabs (sessionStorage is
-      // cloned), so the broker id needs its own suffix or two pages would kick
-      // each other off the broker in a loop.
+      // The presence topic key (sid) is the same in every page of this browser, so
+      // the broker id needs its own suffix or two pages would kick each other off
+      // the broker in a loop: which of them stays is settled over `wire`.
       clientId: 'qqq-' + sid + '-' + rnd(),
       clean: true,
       connectTimeout: 8000,
@@ -304,6 +350,7 @@
     try {
       await Promise.all([loadMqtt(), loadChat().catch(() => { })]);
       initChat(); mountChat();
+      if (!document.hidden) away = false;      // the page opened last is the one that is used
       if (started) connect();
     }
     catch { failed = true; renderAll(); }
@@ -403,7 +450,7 @@
     prune();
     const now = Date.now();
     return {
-      connected, failed, me: nick, count: connected ? people.size + 1 : 0,
+      connected, failed, away, me: nick, count: connected ? people.size + 1 : 0,
       people: [...people.values()].filter(p => p && p.n).map(p => ({ n: p.n, g: p.g, gname: GAME_NAMES[p.g] || '', r: p.r })),
       rooms: [...rooms.values()].filter(r => now - r.t < TTL_ROOM).sort((a, b) => b.t - a.t).slice(0, 20)
         .map(r => ({ c: r.c, g: r.g, n: r.n, w: r.w ? 1 : 0, name: GAME_NAMES[r.g] || r.g, color: GAME_COLORS[r.g] || '' })),
@@ -525,7 +572,7 @@
       publishPresence();
     },
     stop() {
-      started = false; connected = false; failed = false;
+      started = false; connected = false; failed = false; away = false;
       clearInterval(beatTimer); clearInterval(pruneTimer);
       clearTimeout(reconnectTimer); clearTimeout(renderTimer);
       if (client) {
@@ -577,15 +624,17 @@
 
   // Best effort cleanup on navigation/close. A will message covers a crash too.
   addEventListener('pagehide', () => {
-    if (!client) return;
     if (room) clearTopic(T_ROOM + room.code);
+    if (!client) return;
     publishPresence(true);                      // not cleared: moving to another game page must not make the person vanish for others
     started = false;
     try { client.end(); } catch { }             // graceful end flushes the message above
+    client = null; if (wire) wire.postMessage({ from: page, free: 1 });
   });
-  addEventListener('pageshow', e => { if (e.persisted) { started = false; ensure(); } });
+  addEventListener('pageshow', e => { if (e.persisted) { started = away = false; ensure(); } });
   addEventListener('visibilitychange', () => {
     if (document.hidden || !started) return;
+    if (away) { takeOver(); return; }
     if (!client || !client.connected) { scheduleReconnect(); return; }
     publishPresence(); publishRoom();
   });
