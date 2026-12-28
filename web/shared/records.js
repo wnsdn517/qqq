@@ -2,6 +2,7 @@
 //   Cloud     : finished games go to the shared server (everyone's win rates), records shared by link (#s=<id>).
 //               Stored with the sender's IP (read on the server, never returned). Offline or server down: ignored.
 //   Records   : save / list / find / remove / recent. Key 'bg-records-v1' = { [game]: Record[] }, newest first, max 50 per game.
+//   Sync      : the same records on all devices of one player, joined by a code (all of them go to the server).
 //   MoveList  : renders a move list (two-colour games: one row per turn) with tap-to-review.
 //   RecordList: renders the 기록 rows (date, mode, result, move count, 다시 보기 / 삭제).
 (function () {
@@ -152,7 +153,7 @@
         db[r.game] = [r, ...this.list(r.game)].slice(0, MAX);
         localStorage.setItem(KEY, JSON.stringify(db));
         try { const s = readStats(); s[r.game] = tally(s[r.game] || {}, r); localStorage.setItem(SKEY, JSON.stringify(s)); } catch {}
-        Cloud.report(r); this.last = r;
+        Cloud.report(r); this.last = r; Sync.put(r.game, r.id);
         return r;
       } catch { return null; }   // quota or private mode: fail quietly, the game keeps working
     },
@@ -166,25 +167,131 @@
     remove(game, id) {
       try {
         const db = this.all();
-        db[game] = this.list(game).filter(r => r.id !== id);
-        localStorage.setItem(KEY, JSON.stringify(db));
+        this.stats(game); db[game] = this.list(game).filter(r => r.id !== id);
+        localStorage.setItem(KEY, JSON.stringify(db)); Sync.put(game, id, true);
         return true;
       } catch { return false; }
     },
     // results vs the AI per level, kept apart from the 50-record list so deleting a record does not change them:
     // { easy: { w, l, d }, normal: ..., hard: ... } (w/l = the player's wins/losses)
     stats(game) {
-      try {
-        const s = readStats();
-        if (!s[game]) { s[game] = this.list(game).reduce(tally, {}); localStorage.setItem(SKEY, JSON.stringify(s)); }
-        return s[game];
-      } catch { return {}; }
+      const o = Sync.read().others?.[game], a = Sync.own(game); return o ? plus(a, o) : a;      // with those of the player's other devices
     },
     // newest records across all games (home page)
     recent(limit) {
       const db = this.all(), out = [];
       for (const g of Object.keys(db)) if (Array.isArray(db[g])) for (const r of db[g]) if (r && r.game) out.push(r);
       return out.sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, limit || 10);
+    },
+  };
+
+  // ---- one player on several devices (supabase/records-sync.sql) ----
+  // No accounts: a random code made here is the key to this player's records on the server. A device that is given the code joins:
+  // the records of both come together, and from then on what is played, deleted or renamed on one shows on the other.
+  // Kept here: { k: code, dev: this device, seq: how far the server has been read, q: [[game, id, deleted]] still to be sent, others: wins and losses of the other devices }
+  const YKEY = 'qqq-sync-v1', SIGNS = '23456789ABCDEFGHJKMNPQRSTVWXYZ', AI3 = ['easy', 'normal', 'hard'];
+  const draw = (n, from) => { let s = ''; while (s.length < n) for (const b of crypto.getRandomValues(new Uint8Array(n*2))) if (b < 256 - 256 % from.length && s.length < n) s += from[b % from.length]; return s; };
+  const count3 = t => AI3.reduce((a, k) => a + (t?.[k] ? (+t[k].w || 0) + (+t[k].l || 0) + (+t[k].d || 0) : 0), 0);
+  const plus = (a, b) => { const o = {}; for (const k of AI3) if (a?.[k] || b?.[k]) o[k] = { w: (+a?.[k]?.w || 0) + (+b?.[k]?.w || 0), l: (+a?.[k]?.l || 0) + (+b?.[k]?.l || 0), d: (+a?.[k]?.d || 0) + (+b?.[k]?.d || 0) }; return o; };
+  const word = v => v && typeof v === 'object' ? v.r + '/' + v.n : v;      // to compare a name or a rating: the server gives the parts of a rating back in another order
+  let running = null, syncTimer = 0, blocked = 0;
+  const Sync = {
+    on: () => (!TEST && !/^(localhost|[\d.]+|\[.*\]|.*\.(local|test))$/.test(location.hostname)) || !!window.__syncTest,
+    read() { try { const s = JSON.parse(localStorage.getItem(YKEY) || 'null'); return s && typeof s === 'object' ? s : {}; } catch { return {}; } },
+    write(s) { try { localStorage.setItem(YKEY, JSON.stringify(s)); return true; } catch { return false; } },
+    clean: v => { const m = /#link=([^&]*)/.exec(String(v)); return (m ? m[1] : String(v || '')).toUpperCase().replace(/[^0-9A-Z]/g, ''); },
+    everything() { const db = Records.all(), q = []; for (const g of Object.keys(db)) if (Array.isArray(db[g])) for (const r of db[g]) if (r && r.id) q.push([g, r.id]); return q; },
+    // the code of this device, made when there is something to keep
+    begin() {
+      const s = this.read(); if (s.k || s.off) return s;
+      const n = Object.assign(s, { k: draw(12, SIGNS), dev: s.dev || draw(12, 'abcdefghijkmnpqrstuvwxyz23456789'), seq: 0, q: this.everything(), fresh: 1 });
+      return this.write(n) ? n : {};
+    },
+    put(game, id, gone) {
+      if (!this.on()) return; const s = this.read(); if (s.off) return;
+      if (!s.k) { if (gone) return; this.begin(); } else { s.q = (s.q || []).filter(x => x[0] !== game || x[1] !== id); s.q.push(gone ? [game, id, 1] : [game, id]); this.write(s); }
+      this.soon(gone ? 1200 : 200);
+    },
+    soon(ms) { clearTimeout(syncTimer); syncTimer = setTimeout(() => this.run(), ms); },
+    // this device's own tally of a game: the one of the records, or the one some games keep themselves when that has seen more
+    own(game) {
+      let a = {}, b = null;
+      try { const s = readStats(); if (!s[game]) { s[game] = Records.list(game).filter(r => !r.from).reduce(tally, {}); localStorage.setItem(SKEY, JSON.stringify(s)); } a = s[game]; } catch {}
+      try { b = JSON.parse(localStorage.getItem('qqq-stats') || '{}').games?.[game]; } catch {}
+      return count3(b) > count3(a) ? b : a;
+    },
+    totals() {
+      const o = {}, ids = new Set(Object.keys(Records.all())); try { for (const g of Object.keys(readStats())) ids.add(g); for (const g of Object.keys(JSON.parse(localStorage.getItem('qqq-stats') || '{}').games || {})) ids.add(g); } catch {}
+      for (const g of ids) { const t = this.own(g); if (count3(t)) o[g] = plus(t); } return o;
+    },
+    // name and rating: whoever changed it last is right
+    mine() {
+      const o = {}; try { const n = localStorage.getItem('qqq-lobby-nick'); if (n) o.nick = n; } catch {}
+      try { const e = JSON.parse(localStorage.getItem('qqq-elo') || 'null'); if (e && Number.isFinite(e.r) && Number.isFinite(e.n)) o.elo = { r: e.r, n: e.n }; } catch {}
+      return o;
+    },
+    take(p) {
+      const n = p?.nick?.v, e = p?.elo?.v, now = this.mine();
+      if (typeof n === 'string' && n && n.length <= 16 && !/[<>\u0000-\u001f]/.test(n) && n !== now.nick) { try { localStorage.setItem('qqq-lobby-nick', n); } catch {} try { window.Lobby?.adopt?.(n); } catch {} }
+      if (e && Number.isFinite(e.r) && Number.isFinite(e.n) && word(e) !== word(now.elo)) try { localStorage.setItem('qqq-elo', JSON.stringify({ r: e.r, n: e.n })); } catch {}
+    },
+    // what came from the server goes among the records of this device. True: something is different now
+    merge(items) {
+      const db = Records.all(); let news = false;
+      for (const it of items || []) {
+        if (!it || !/^[a-z0-9]{1,24}$/.test(it.g) || !/^[A-Za-z0-9_-]{1,40}$/.test(it.id)) continue;
+        const l = Array.isArray(db[it.g]) ? db[it.g] : [], has = l.some(r => r.id === it.id);
+        if (it.x) { if (has) { db[it.g] = l.filter(r => r.id !== it.id); news = true; } continue; }
+        const r = plain(it.r); if (has || !r || r.id !== it.id || r.moves != null && !Array.isArray(r.moves)) continue;
+        this.own(it.g);      // the tally of this device is made before the games of the others stand beside its own
+        db[it.g] = [Object.assign({}, r, { game: it.g, from: 1 }), ...l].sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, MAX); news = true;
+      }
+      if (news) try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { return false; }
+      return news;
+    },
+    run() { return running ||= (navigator.locks ? navigator.locks.request('qqq-sync', { ifAvailable: true }, l => l ? this.rounds() : (this.soon(3000), 'busy')) : this.rounds()).catch(() => 'fail').finally(() => { running = null; }); },
+    async rounds() {
+      if (!this.on() || Date.now() < blocked) return 'fail'; let news = false;
+      for (let i = 0; i < 80; i++) {
+        const s = this.read(); if (!s.k || s.off) return 'off';
+        const send = [], items = []; let size = 0;
+        for (const x of (s.q || []).slice(0, 50)) {
+          const r = x[2] ? null : Records.find(x[0], x[1]); if (!x[2] && !r) { send.push(x); continue; }
+          const it = x[2] ? { g: x[0], id: x[1], x: 1 } : { g: x[0], id: x[1], r }, n = JSON.stringify(it).length; if (items.length && size + n > 600000) break; size += n; items.push(it); send.push(x);
+        }
+        const now = this.mine(), was = s.prof || {}, prof = {}; if (!s.join) for (const k of Object.keys(now)) if (word(now[k]) !== word(was[k]?.v)) prof[k] = { v: now[k], t: Date.now() };
+        let a; try { a = await rpc('records_sync', { p_key: s.k, p_dev: s.dev, p_since: s.seq || 0, p_items: items, p_totals: this.totals(), p_profile: Object.keys(prof).length ? prof : null, p_make: !!s.fresh }, size < 12000); }
+        catch (e) { blocked = Date.now() + 2e4; if (/404/.test(e.message)) { const c = this.read(); c.none = Date.now(); this.write(c); return 'none yet'; } throw e; }
+        const c = this.read(); if (c.k !== s.k) return 'off';
+        if (!a) { this.write({ dev: c.dev, off: 1 }); this.tell(); return 'off'; }      // the player took it off the server on another device
+        const sent = new Set(send.map(x => x.join('/'))); c.q = (c.q || []).filter(x => !sent.has(x.join('/')));
+        if (this.merge(a.items)) news = true;
+        const others = {}; for (const t of Array.isArray(a.others) ? a.others : []) for (const g of Object.keys(t || {})) if (/^[a-z0-9]{1,24}$/.test(g)) others[g] = plus(others[g], t[g]);
+        if (JSON.stringify(others) !== JSON.stringify(c.others || {})) news = true;
+        const p = a.profile || {}, elo = c.join && now.elo && !(p.elo?.v?.n >= now.elo.n); if (elo) delete p.elo;      // joining: the name of the others, but the rating of whoever played more
+        this.take(p); Object.assign(c, { seq: a.seq, others, prof: p, devices: a.devices, n: a.n, full: a.full ? 1 : 0, at: Date.now() }); delete c.fresh; delete c.join; delete c.none;
+        if (!this.write(c)) return 'fail'; if (news) this.tell();
+        if (a.full || !c.q.length && !a.more && !elo) break;
+      }
+      this.tell(); return 'ok';
+    },
+    tell() { document.dispatchEvent(new CustomEvent('records:sync')); },
+    // this device joins the player with that code. 'ok' | 'none' (no such code) | 'same' | 'bad' | 'fail'
+    async join(v) {
+      const k = this.clean(v), s = this.read(); if (k.length !== 12 || [...k].some(c => !SIGNS.includes(c))) return 'bad'; if (k === s.k && !s.fresh) return 'same';
+      const dev = s.dev || draw(12, 'abcdefghijkmnpqrstuvwxyz23456789'); let a;
+      try { a = await rpc('records_sync', { p_key: k, p_dev: dev, p_since: 1e15 }); } catch { return 'fail'; } if (!a) return 'none';
+      if (running) await running; blocked = 0; this.write({ k, dev, seq: 0, q: this.everything(), join: 1 }); return await this.run() === 'ok' ? 'ok' : 'fail';
+    },
+    // nothing of this player on the server any more; the records of this device stay
+    async stop() { const s = this.read(); if (s.k && !s.fresh) await rpc('records_forget', { p_key: s.k }); this.write({ dev: s.dev, off: 1 }); this.tell(); },
+    start() { const s = this.read(); this.write({ dev: s.dev }); this.begin(); blocked = 0; return this.run(); },
+    // is the server made ready for this (supabase/records-sync.sql)?
+    ready() { if (!this.on()) return Promise.resolve(false); const s = this.read(); return s.at ? Promise.resolve(true) : rpc('records_sync', { p_key: draw(12, SIGNS), p_dev: draw(12, 'abcdefghijkmnpqrstuvwxyz23456789') }).then(() => { const c = this.read(); if (c.none) { delete c.none; this.write(c); blocked = 0; this.look(); } return true; }, () => false); },
+    look() {
+      if (!this.on() || document.hidden) return; let s = this.read(); if (s.off || Date.now() - (s.none || 0) < 3e5) return;
+      if (!s.k) { if (!this.everything().length) return; s = this.begin(); }
+      if ((s.q || []).length || Date.now() - (s.at || 0) > 20000) this.run();
     },
   };
 
@@ -506,7 +613,8 @@
   // counted first, so that the home page's totals (Cloud.visited, then Cloud.site) include this visit
   Cloud.visited = Cloud.visit();
   addEventListener('hashchange', Cloud.open);
-  window.MoveList = MoveList;
+  window.MoveList = MoveList; window.Sync = Sync;
+  setTimeout(() => Sync.look(), 1200); document.addEventListener('visibilitychange', () => Sync.look());
   window.RecordList = RecordList;
   window.Score = { card: scoreCard, levels: levelRows, bar: wdlBar, rate: rateOf, add, summary, dur: fmtDur, modeKey };
   window.Setup = Setup;

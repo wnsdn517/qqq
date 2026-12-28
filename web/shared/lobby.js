@@ -606,6 +606,7 @@
     onChange(cb) { listeners.add(cb); return () => listeners.delete(cb); },
     onChat(cb) { chatListeners.add(cb); return () => chatListeners.delete(cb); },
     rename: saveNick,
+    adopt(n) { nick = clean(n, NAME_MAX) || nick; keep(NICK_KEY, nick); publishPresence(); publishRoom(); renderAll(); },      // my name on my other device (Sync)
     // post a line to the lobby chat (room invites); returns '' when sent or the reason it was not
     sendText(text) {
       initChat();
