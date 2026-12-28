@@ -186,10 +186,10 @@
   };
 
   // ---- one player on several devices (supabase/records-sync.sql) ----
-  // No accounts: a random code made here is the key to this player's records on the server. A device that is given the code joins:
-  // the records of both come together, and from then on what is played, deleted or renamed on one shows on the other.
-  // Kept here: { k: code, dev: this device, seq: how far the server has been read, q: [[game, id, deleted]] still to be sent, others: wins and losses of the other devices }
-  const YKEY = 'qqq-sync-v1', SIGNS = '23456789ABCDEFGHJKMNPQRSTVWXYZ', AI3 = ['easy', 'normal', 'hard'];
+  // No accounts: each device makes a long key for itself that never leaves it. To join another one, a device asks the server for a code that
+  // is good for ten minutes and once; the records of both come together, and from then on what is played, deleted or renamed on one shows on the other.
+  // Kept here: { k: key, in: the player on the server, seq: how far the server has been read, q: [[game, id, deleted]] still to be sent, others: wins and losses of the other devices }
+  const YKEY = 'qqq-sync-v1', SIGNS = '23456789ABCDEFGHJKMNPQRSTVWXYZ', newKey = () => draw(24, 'abcdefghijklmnopqrstuvwxyz0123456789'), AI3 = ['easy', 'normal', 'hard'];
   const draw = (n, from) => { let s = ''; while (s.length < n) for (const b of crypto.getRandomValues(new Uint8Array(n*2))) if (b < 256 - 256 % from.length && s.length < n) s += from[b % from.length]; return s; };
   const count3 = t => AI3.reduce((a, k) => a + (t?.[k] ? (+t[k].w || 0) + (+t[k].l || 0) + (+t[k].d || 0) : 0), 0);
   const plus = (a, b) => { const o = {}; for (const k of AI3) if (a?.[k] || b?.[k]) o[k] = { w: (+a?.[k]?.w || 0) + (+b?.[k]?.w || 0), l: (+a?.[k]?.l || 0) + (+b?.[k]?.l || 0), d: (+a?.[k]?.d || 0) + (+b?.[k]?.d || 0) }; return o; };
@@ -197,14 +197,14 @@
   let running = null, syncTimer = 0, blocked = 0;
   const Sync = {
     on: () => (!TEST && !/^(localhost|[\d.]+|\[.*\]|.*\.(local|test))$/.test(location.hostname)) || !!window.__syncTest,
-    read() { try { const s = JSON.parse(localStorage.getItem(YKEY) || 'null'); return s && typeof s === 'object' ? s : {}; } catch { return {}; } },
+    read() { try { const s = JSON.parse(localStorage.getItem(YKEY) || 'null'); return s && typeof s === 'object' && (!s.k || s.k.length === 24) ? s : {}; } catch { return {}; } },
     write(s) { try { localStorage.setItem(YKEY, JSON.stringify(s)); return true; } catch { return false; } },
     clean: v => { const m = /#link=([^&]*)/.exec(String(v)); return (m ? m[1] : String(v || '')).toUpperCase().replace(/[^0-9A-Z]/g, ''); },
     everything() { const db = Records.all(), q = []; for (const g of Object.keys(db)) if (Array.isArray(db[g])) for (const r of db[g]) if (r && r.id) q.push([g, r.id]); return q; },
-    // the code of this device, made when there is something to keep
+    // the key of this device, made when there is something to keep
     begin() {
       const s = this.read(); if (s.k || s.off) return s;
-      const n = Object.assign(s, { k: draw(12, SIGNS), dev: s.dev || draw(12, 'abcdefghijkmnpqrstuvwxyz23456789'), seq: 0, q: this.everything(), fresh: 1 });
+      const n = Object.assign(s, { k: newKey(), seq: 0, q: this.everything(), fresh: 1 });
       return this.write(n) ? n : {};
     },
     put(game, id, gone) {
@@ -260,34 +260,43 @@
           const it = x[2] ? { g: x[0], id: x[1], x: 1 } : { g: x[0], id: x[1], r }, n = JSON.stringify(it).length; if (items.length && size + n > 600000) break; size += n; items.push(it); send.push(x);
         }
         const now = this.mine(), was = s.prof || {}, prof = {}; if (!s.join) for (const k of Object.keys(now)) if (word(now[k]) !== word(was[k]?.v)) prof[k] = { v: now[k], t: Date.now() };
-        let a; try { a = await rpc('records_sync', { p_key: s.k, p_dev: s.dev, p_since: s.seq || 0, p_items: items, p_totals: this.totals(), p_profile: Object.keys(prof).length ? prof : null, p_make: !!s.fresh }, size < 12000); }
+        let a; try { a = await rpc('records_sync', { p_key: s.k, p_in: s.in || null, p_since: s.seq || 0, p_items: items, p_totals: this.totals(), p_profile: Object.keys(prof).length ? prof : null, p_make: !!s.fresh }, size < 12000); }
         catch (e) { blocked = Date.now() + 2e4; if (/404/.test(e.message)) { const c = this.read(); c.none = Date.now(); this.write(c); return 'none yet'; } throw e; }
         const c = this.read(); if (c.k !== s.k) return 'off';
-        if (!a) { this.write({ dev: c.dev, off: 1 }); this.tell(); return 'off'; }      // the player took it off the server on another device
+        if (!a) { this.write({ off: 1 }); this.tell(); return 'off'; }      // parted on another device, or all taken off the server
         const sent = new Set(send.map(x => x.join('/'))); c.q = (c.q || []).filter(x => !sent.has(x.join('/')));
         if (this.merge(a.items)) news = true;
         const others = {}; for (const t of Array.isArray(a.others) ? a.others : []) for (const g of Object.keys(t || {})) if (/^[a-z0-9]{1,24}$/.test(g)) others[g] = plus(others[g], t[g]);
         if (JSON.stringify(others) !== JSON.stringify(c.others || {})) news = true;
         const p = a.profile || {}, elo = c.join && now.elo && !(p.elo?.v?.n >= now.elo.n); if (elo) delete p.elo;      // joining: the name of the others, but the rating of whoever played more
-        this.take(p); Object.assign(c, { seq: a.seq, others, prof: p, devices: a.devices, n: a.n, full: a.full ? 1 : 0, at: Date.now() }); delete c.fresh; delete c.join; delete c.none;
+        this.take(p); Object.assign(c, { in: a.in, seq: a.seq, others, prof: p, devices: a.devices, n: a.n, full: a.full ? 1 : 0, at: Date.now() }); delete c.fresh; delete c.join; delete c.none;
         if (!this.write(c)) return 'fail'; if (news) this.tell();
         if (a.full || !c.q.length && !a.more && !elo) break;
       }
       this.tell(); return 'ok';
     },
     tell() { document.dispatchEvent(new CustomEvent('records:sync')); },
-    // this device joins the player with that code. 'ok' | 'none' (no such code) | 'same' | 'bad' | 'fail'
+    // a code for another device: { code, secs }, or null
+    async open() { this.begin(); blocked = 0; if (await this.run() === 'fail') return null; const s = this.read(); return s.k && !s.fresh ? rpc('pair_open', { p_key: s.k }).catch(() => null) : null; },
+    // this device joins the one that shows the code. 'ok' | 'none' (no such code, or over) | 'same' | 'full' | 'wait' | 'bad' | 'fail'
     async join(v) {
-      const k = this.clean(v), s = this.read(); if (k.length !== 12 || [...k].some(c => !SIGNS.includes(c))) return 'bad'; if (k === s.k && !s.fresh) return 'same';
-      const dev = s.dev || draw(12, 'abcdefghijkmnpqrstuvwxyz23456789'); let a;
-      try { a = await rpc('records_sync', { p_key: k, p_dev: dev, p_since: 1e15 }); } catch { return 'fail'; } if (!a) return 'none';
-      if (running) await running; blocked = 0; this.write({ k, dev, seq: 0, q: this.everything(), join: 1 }); return await this.run() === 'ok' ? 'ok' : 'fail';
+      const code = this.clean(v); if (code.length !== 8 || [...code].some(c => !SIGNS.includes(c))) return 'bad';
+      if (running) await running; const s = this.read(), k = s.k || newKey(); let a; try { a = await rpc('pair_join', { p_code: code, p_key: k }); } catch { return 'fail'; } if (a !== 'ok') return a;
+      blocked = 0; this.write({ k, seq: 0, q: s.k && !s.fresh ? s.q || [] : this.everything(), join: 1 }); return await this.run() === 'ok' ? 'ok' : 'fail';
+    },
+    // others false: this device goes its own way again, with the games played on it. True: the others are parted from this one, which keeps everything
+    async leave(others) {
+      if (running) await running; const s = this.read(); if (!s.k) return; await rpc('pair_leave', { p_key: s.k, p_others: !!others });
+      if (!others) {
+        const db = Records.all(); for (const g of Object.keys(db)) if (Array.isArray(db[g])) db[g] = db[g].filter(r => !r?.from);
+        try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} this.write({ k: s.k, seq: 0, q: this.everything(), fresh: 1 }); }
+      blocked = 0; this.tell(); if (others || this.everything().length) await this.run();
     },
     // nothing of this player on the server any more; the records of this device stay
-    async stop() { const s = this.read(); if (s.k && !s.fresh) await rpc('records_forget', { p_key: s.k }); this.write({ dev: s.dev, off: 1 }); this.tell(); },
-    start() { const s = this.read(); this.write({ dev: s.dev }); this.begin(); blocked = 0; return this.run(); },
+    async stop() { if (running) await running; const s = this.read(); if (s.k && !s.fresh) await rpc('records_forget', { p_key: s.k }); this.write({ off: 1 }); this.tell(); },
+    start() { this.write({}); this.begin(); blocked = 0; return this.run(); },
     // is the server made ready for this (supabase/records-sync.sql)?
-    ready() { if (!this.on()) return Promise.resolve(false); const s = this.read(); return s.at ? Promise.resolve(true) : rpc('records_sync', { p_key: draw(12, SIGNS), p_dev: draw(12, 'abcdefghijkmnpqrstuvwxyz23456789') }).then(() => { const c = this.read(); if (c.none) { delete c.none; this.write(c); blocked = 0; this.look(); } return true; }, () => false); },
+    ready() { if (!this.on()) return Promise.resolve(false); const s = this.read(); return s.at ? Promise.resolve(true) : rpc('records_sync', { p_key: newKey() }).then(() => { const c = this.read(); if (c.none) { delete c.none; this.write(c); blocked = 0; this.look(); } return true; }, () => false); },
     look() {
       if (!this.on() || document.hidden) return; let s = this.read(); if (s.off || Date.now() - (s.none || 0) < 3e5) return;
       if (!s.k) { if (!this.everything().length) return; s = this.begin(); }

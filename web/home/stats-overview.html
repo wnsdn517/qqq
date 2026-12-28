@@ -102,11 +102,11 @@ footer { color: var(--dim); font-size: 12px; line-height: 1.6; text-align: cente
 #jn[open] { animation: jnIn .34s var(--ease-out); } #jn::backdrop { background: rgb(4 6 10 / .62); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); } @keyframes jnIn { from { opacity: 0; transform: translateY(44px); } }
 #jn h2 { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -.03em; } #jn p { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--dim); }
 #jn .x { position: absolute; right: 14px; top: 14px; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--dim); display: grid; place-items: center; cursor: pointer; } #jn .x svg { width: 18px; height: 18px; }
-.jn-qr { width: 190px; margin: 20px auto 14px; border-radius: 22px; overflow: hidden; background: #fff; } .jn-qr svg { display: block; width: 100%; }
+.jn-qr { width: 190px; margin: 20px auto 14px; border-radius: 22px; overflow: hidden; background: #fff; } .jn-qr { aspect-ratio: 1; transition: opacity .25s; } .jn-qr:not(.on) { opacity: .12; } .jn-qr svg { display: block; width: 100%; }
 .jn-code { display: block; width: 100%; padding: 6px 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 25px; font-weight: 800; letter-spacing: .06em; font-variant-numeric: tabular-nums; cursor: pointer; } .jn-code small { display: block; margin-top: 2px; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--dim); }
 .jn-in { display: flex; margin: 18px 0 0; padding: 5px; border-radius: 26px; background: color-mix(in srgb, var(--ink) 8%, transparent); } .jn-in input { flex: 1; min-width: 0; height: 42px; padding: 0 6px 0 16px; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; font-weight: 700; } .jn-in input::placeholder { color: var(--dim); font-weight: 500; }
 .jn-in button, .jn-go { border: 0; border-radius: 21px; background: #2f6bff; color: #fff; font: inherit; font-weight: 800; cursor: pointer; } .jn-in button { padding: 0 18px; font-size: 14.5px; } .jn-go { width: 100%; height: 50px; margin-top: 20px; font-size: 16px; border-radius: 25px; } #jn button[disabled] { opacity: .55; }
-.jn-say { min-height: 20px; margin-top: 10px !important; text-align: center; } .jn-say.bad { color: var(--lose) !important; } .jn-off { display: block; margin: 8px auto 0; min-height: 36px; padding: 0 10px; border: 0; background: none; color: var(--dim); font: inherit; font-size: 13px; cursor: pointer; }
+.jn-say { min-height: 20px; margin-top: 10px !important; text-align: center; } .jn-say.bad { color: var(--lose) !important; } .jn-acts { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 8px; } .jn-off.sure { color: var(--lose); font-weight: 700; } .jn-off { min-height: 36px; padding: 0 10px; border: 0; background: none; color: var(--dim); font: inherit; font-size: 13px; cursor: pointer; }
 @media (max-width: 640px) { #jn { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 28px 28px 0 0; padding-bottom: calc(20px + env(safe-area-inset-bottom)); } }
 @media (prefers-reduced-motion: reduce) { #jn[open] { animation: none; } .view, .days .col i { animation: none; } .who-seg::before { transition: none; } }
 </style>
@@ -240,25 +240,39 @@ const joinSub = () => { const s = Sync.read(); $('joinSub').textContent = s.off 
 function joinHead(title, text) {
   jn.textContent = ''; const h = el('h2', null, title), x = el('button', 'x'); h.id = 'jnT'; x.type = 'button'; x.setAttribute('aria-label', '닫기'); x.innerHTML = CLOSE; x.onclick = () => jn.close(); jn.append(h, x, el('p', null, text));
 }
-const SAID = { none: '그런 코드가 없어요', bad: '코드는 글자와 숫자 12개예요', same: '이미 이어져 있어요', fail: '연결하지 못했어요. 잠시 뒤 다시 해 주세요' };
+const SAID = { none: '코드가 틀렸거나 시간이 지났어요', bad: '코드는 글자와 숫자 8개예요', same: '이미 이어져 있어요', full: '더 이을 수 없어요', wait: '너무 여러 번 해 봤어요. 내일 다시 해 주세요', fail: '연결하지 못했어요. 잠시 뒤 다시 해 주세요' };
 async function joinDo(code, say, b) {
   b.disabled = true; say.className = 'jn-say'; say.textContent = '연결하는 중…'; const r = await Sync.join(code); b.disabled = false;
-  if (r === 'ok') { joinOpen('이어졌어요. 이제 기록이 똑같이 나와요'); return; } say.textContent = SAID[r] || SAID.fail; say.classList.add('bad');
+  if (r === 'ok') { joinDone(); return; } say.textContent = SAID[r] || SAID.fail; say.classList.add('bad');
 }
-function joinOpen(done) {
-  let s = Sync.read();
+let jnTimer = 0; const jnStop = () => clearInterval(jnTimer); jn.addEventListener('close', jnStop);
+function joinDone() {
+  jnStop(); joinHead('이어졌어요', '이제 기록과 승률, 이름이 똑같이 나와요.'); const b = el('button', 'jn-go', '확인'); b.type = 'button'; b.onclick = () => jn.close(); jn.append(b); joinSub(); if (!jn.open) jn.showModal();
+}
+// what cannot be taken back is asked once more in the button itself
+function joinAct(name, sure, run, say) {
+  const b = el('button', 'jn-off', name); let n = 0; b.type = 'button';
+  b.onclick = async () => { if (!n) { n = 1; b.textContent = sure; b.classList.add('sure'); setTimeout(() => { if (b.isConnected && n === 1) { n = 0; b.textContent = name; b.classList.remove('sure'); } }, 5000); return; } if (n > 1) return; n = 2; b.disabled = true; try { await run(); joinOpen(); } catch { n = 0; b.disabled = false; b.textContent = name; b.classList.remove('sure'); say.textContent = SAID.fail; } };
+  return b;
+}
+function joinOpen() {
+  jnStop(); const s = Sync.read();
   if (s.off) {
     joinHead('다른 기기와 연결', '지금은 이 기기에만 저장하고 있어요.'); const b = el('button', 'jn-go', '켜기'); b.type = 'button'; b.onclick = async () => { b.disabled = true; await Sync.start(); joinOpen(); }; jn.append(b);
   } else {
-    s = Sync.begin(); joinHead('다른 기기와 연결', '폰 카메라로 찍거나, 다른 기기에서 이 코드를 넣으세요. 기록과 승률, 이름이 똑같이 나와요.');
-    const qr = el('div', 'jn-qr'), code = el('button', 'jn-code'), num = el('span', null, s.k.replace(/(.{4})(?=.)/g, '$1-')), tip = el('small', null, '눌러서 복사 · 나만 알고 있어야 해요'), form = el('form', 'jn-in'), inp = el('input'), go = el('button', null, '연결'), say = el('p', 'jn-say', done || ''), off = el('button', 'jn-off', '서버에서 내 기록 지우기');
-    num.setAttribute('data-no-i18n', ''); code.type = off.type = 'button'; code.append(num, tip); say.setAttribute('role', 'status');
-    const draw = () => { qr.innerHTML = QR.svg(location.origin + location.pathname + '#link=' + s.k); }; if (window.QR) draw(); else { const t = el('script'); t.src = '../qr.js'; t.onload = draw; document.head.append(t); }
-    code.onclick = () => navigator.clipboard?.writeText(num.textContent).then(() => { tip.textContent = '복사했어요'; }, () => {});
+    joinHead('다른 기기와 연결', '폰 카메라로 찍거나, 다른 기기에서 이 코드를 넣으세요. 기록과 승률, 이름이 똑같이 나와요.');
+    const qr = el('div', 'jn-qr'), code = el('button', 'jn-code'), num = el('span', null, '····-····'), tip = el('small', null, '코드를 만드는 중…'), form = el('form', 'jn-in'), inp = el('input'), go = el('button', null, '연결'), say = el('p', 'jn-say'), acts = el('div', 'jn-acts'), many = s.devices > 1, had = s.devices || 1;
+    num.setAttribute('data-no-i18n', ''); code.type = 'button'; code.append(num, tip); say.setAttribute('role', 'status'); let now = '', end = 0, asking = false, tick = 0;
+    const draw = () => { if (window.QR && now) { qr.innerHTML = QR.svg(location.origin + location.pathname + '#link=' + now); qr.classList.add('on'); } }; if (!window.QR) { const t = el('script'); t.src = '../qr.js'; t.onload = draw; document.head.append(t); }
+    const ask = async () => { asking = true; const a = await Sync.open(); if (!num.isConnected) return; asking = false; if (!a) { now = ''; end = Date.now() + 15000; qr.classList.remove('on'); num.textContent = '····-····'; tip.textContent = '지금은 서버에 닿지 않아요'; return; } now = a.code; end = Date.now() + a.secs*1000 - 5000; num.textContent = now.slice(0, 4) + '-' + now.slice(4); draw(); left(); };
+    const left = () => { if (!now || Date.now() < copied) return; const t = Math.max(0, Math.round((end - Date.now())/1000)); tip.textContent = `${Math.floor(t/60)}:${String(t % 60).padStart(2, '0')} 뒤에 바뀌어요`; }; let copied = 0;
+    code.onclick = () => now && navigator.clipboard?.writeText(num.textContent).then(() => { copied = Date.now() + 1500; tip.textContent = '복사했어요'; }, () => {});
+    // a new code when this one is over; and every few seconds a look whether the other device has come
+    jnTimer = setInterval(async () => { if (!num.isConnected) return jnStop(); if (!asking && Date.now() > end) ask(); left(); if (now && !asking && !document.hidden && ++tick % 4 === 0) { await Sync.run(); if (num.isConnected && Sync.read().devices > had) joinDone(); } }, 1000); ask();
     inp.placeholder = '다른 기기의 코드'; inp.setAttribute('aria-label', '다른 기기의 코드'); inp.autocomplete = 'off'; inp.autocapitalize = 'characters'; inp.spellcheck = false; inp.maxLength = 90;
     form.append(inp, go); form.onsubmit = e => { e.preventDefault(); if (inp.value.trim()) joinDo(inp.value, say, go); };
-    let sure = 0; off.onclick = async () => { if (!sure) { sure = 1; off.textContent = '정말 지울까요? 이 기기의 기록은 남아요'; return; } off.disabled = true; try { await Sync.stop(); joinOpen(); } catch { off.disabled = false; sure = 0; say.textContent = SAID.fail; } };
-    jn.append(qr, code, form, say, off); if (s.fresh || (s.q || []).length) { if (!done) say.textContent = '올리는 중…'; Sync.run().then(r => { if (say.isConnected && !done) say.textContent = r === 'ok' ? '' : r === 'busy' ? '' : '지금은 서버에 닿지 않아요'; }); }
+    if (many) acts.append(joinAct('이 기기 연결 끊기', '끊을까요? 여기서 둔 판만 남아요', () => Sync.leave(false), say), joinAct('다른 기기 모두 끊기', '끊을까요? 기록은 여기 남아요', () => Sync.leave(true), say));
+    acts.append(joinAct('서버에서 내 기록 지우기', '정말 지울까요? 이 기기의 기록은 남아요', () => Sync.stop(), say)); jn.append(qr, code, form, say, acts);
   }
   joinSub(); if (!jn.open) jn.showModal();
 }
