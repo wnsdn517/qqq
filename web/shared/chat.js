@@ -225,6 +225,7 @@
 .qi-go{grid-column:1/-1;display:grid;place-items:center;min-height:40px;border-radius:12px;background:var(--p1,#2563eb);color:var(--bg,#fff);font-size:14.5px;font-weight:750;transition:transform .12s}
 .qchat-inv:active .qi-go{transform:scale(.97)}
 .qchat-msg[data-at] b{cursor:pointer}
+.qchat-foot{display:contents}
 .qchat-form{position:relative;margin:0;border-radius:23px;background:var(--surface-2,#f1f4f9);box-shadow:inset 0 0 0 1px var(--line,#d0d7e2)}
 .qchat-row{display:flex;align-items:flex-end;padding:4px}
 .qchat-row textarea{position:relative;display:block;width:100%;box-sizing:border-box;margin:0;height:38px;max-height:108px;padding:8px 6px 8px 14px;border:0;outline:0;background:none;color:inherit;font:inherit;font-size:16px;line-height:22px;resize:none;overflow-y:auto;scrollbar-width:none}
@@ -234,7 +235,7 @@
 .qchat-field{position:relative;display:grid;flex:1;min-width:0}
 /* the rest of the word that is being typed, faint behind it: a tap on it, Tab or the right arrow puts it in */
 .qchat-ghost{position:absolute;z-index:1;inset:0;padding:8px 6px 8px 14px;overflow:hidden;font-size:16px;line-height:22px;white-space:pre-wrap;overflow-wrap:break-word;color:transparent;pointer-events:none}
-.qchat-ghost b{color:var(--dim,#667085);font-weight:inherit;opacity:.75;pointer-events:auto;cursor:pointer;animation:qchatGhost .16s ease-out}.qchat-ghost b::after{content:'\\21E5';display:inline-block;margin-left:8px;padding:0 6px;border-radius:6px;background:color-mix(in srgb,currentColor 20%,transparent);font-size:12px;line-height:18px;vertical-align:1px}@media (pointer:coarse){.qchat-ghost b::after{display:none}}@keyframes qchatGhost{from{opacity:0}}
+.qchat-ghost b{color:var(--dim,#667085);font-weight:inherit;opacity:.75;pointer-events:auto;cursor:pointer}.qchat-ghost b::after{content:'\\21E5';display:inline-block;margin-left:8px;padding:0 6px;border-radius:6px;background:color-mix(in srgb,currentColor 20%,transparent);font-size:12px;line-height:18px;vertical-align:1px}@media (pointer:coarse){.qchat-ghost b::after{display:none}}
 .qchat-at,.qchat-send{flex:none;display:grid;place-items:center;width:38px;height:38px;padding:0;border:0;border-radius:50%;background:none;color:var(--dim,#667085);font:inherit;font-size:19px;font-weight:650;line-height:1;cursor:pointer;transition:background .15s,color .15s,transform .12s}
 .qchat-at:active,.qchat-send:active{transform:scale(.9)}.qchat-send{overflow:hidden}.qchat-send svg{width:20px;height:20px}
 .qchat-form.can .qchat-send{background:var(--qc,var(--p1,#2563eb));color:var(--qon,#fff)}
@@ -248,7 +249,7 @@
 .qchat-who button[aria-selected=true]{background:color-mix(in srgb,currentColor 9%,transparent);color:var(--ink,#1b2330);font-weight:700}
 .qchat-note{min-height:0;font-size:12px;color:var(--p2,#c2410c);text-align:center}
 .qchat-note:empty{display:none}
-@media (prefers-reduced-motion:reduce){.qchat-jump,.qchat-typing i,.qchat-ghost b,.qchat-msg.flash>span{animation:none}.qchat-draw path{animation:none;stroke-dashoffset:0}.qchat-msg.pending{transition:none}}`;
+@media (prefers-reduced-motion:reduce){.qchat-jump,.qchat-typing i,.qchat-msg.flash>span{animation:none}.qchat-draw path{animation:none;stroke-dashoffset:0}.qchat-msg.pending{transition:none}}`;
 
   // same-site links in a line become tappable (room invites); anything else stays plain text
   function names(el, x, marks) {
@@ -273,7 +274,7 @@
     }
   }
   const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-  const QUICK = ['안녕하세요', '안녕히 계세요', '잘 부탁해요', '잘 뒀어요', '좋은 수예요', '한 판 더 해요', '잠시만요', '수고하셨어요', '고마워요', '축하해요', 'GG'];      // offered while they are typed
+  const QUICK = ['안녕하세요', '안녕히 계세요', '잘 부탁해요', '잘 뒀어요', '좋은 수예요', '한 판 더 해요', '잠시만요', '수고하셨어요', '고마워요', '축하해요'];      // offered while they are typed
   const ICON = { re: svg('<path d="M9.500 6 4 11.500 9.500 17"/><path d="M4.500 11.500H14a6 6 0 0 1 6 6V19"/>'), pen: svg('<path d="m4.500 19.500 1-4.500L16 4.500 19.500 8 9 18.500z"/><path d="m13.500 7 3.500 3.500"/>'), bin: svg('<path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 12.500h9l1-12.500M10.500 11v5M13.500 11v5"/>'), x: svg('<path d="M7 7l10 10M17 7 7 17"/>'), down: svg('<path d="m6 9.500 6 6 6-6"/>'), send: svg('<path d="M12 19V5.500M6 11.500l6-6 6 6"/>') };
   for (const k in ICON) ICON[k] = ICON[k].replaceAll('<path ', '<path pathLength="1" ');
   let styled = false, seq = 0;
@@ -281,6 +282,10 @@
     const d = new Date(t);
     return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   }
+  // Korean as it is typed, key by key: 핫 is on the way to 하세, 안ㄴ to 안녕. What is being written is compared so, or it would seem wrong at every other key
+  const JAMO = [' ㄱ ㄲ ㄴ ㄷ ㄸ ㄹ ㅁ ㅂ ㅃ ㅅ ㅆ ㅇ ㅈ ㅉ ㅊ ㅋ ㅌ ㅍ ㅎ', ' ㅏ ㅐ ㅑ ㅒ ㅓ ㅔ ㅕ ㅖ ㅗ ㅗㅏ ㅗㅐ ㅗㅣ ㅛ ㅜ ㅜㅓ ㅜㅔ ㅜㅣ ㅠ ㅡ ㅡㅣ ㅣ', '  ㄱ ㄲ ㄱㅅ ㄴ ㄴㅈ ㄴㅎ ㄷ ㄹ ㄹㄱ ㄹㅁ ㄹㅂ ㄹㅅ ㄹㅌ ㄹㅍ ㄹㅎ ㅁ ㅂ ㅂㅅ ㅅ ㅆ ㅇ ㅈ ㅊ ㅋ ㅌ ㅍ ㅎ'].map(r => r.slice(1).split(' '));
+  const PAIR = { ㄳ: 'ㄱㅅ', ㄵ: 'ㄴㅈ', ㄶ: 'ㄴㅎ', ㄺ: 'ㄹㄱ', ㄻ: 'ㄹㅁ', ㄼ: 'ㄹㅂ', ㄽ: 'ㄹㅅ', ㄾ: 'ㄹㅌ', ㄿ: 'ㄹㅍ', ㅀ: 'ㄹㅎ', ㅄ: 'ㅂㅅ', ㅘ: 'ㅗㅏ', ㅙ: 'ㅗㅐ', ㅚ: 'ㅗㅣ', ㅝ: 'ㅜㅓ', ㅞ: 'ㅜㅔ', ㅟ: 'ㅜㅣ', ㅢ: 'ㅡㅣ' };
+  const keysOf = x => Array.from(String(x).toLowerCase(), ch => { const n = ch.charCodeAt(0) - 0xAC00; return n >= 0 && n < 11172 ? JAMO[0][n/588 | 0] + JAMO[1][(n%588)/28 | 0] + JAMO[2][n%28] : PAIR[ch] || ch; }).join('');
   const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
   function mount(container, o) {
     if (typeof document === 'undefined' || !container) return null;
@@ -299,7 +304,7 @@
           <ol class="qchat-list" role="log" aria-live="polite"></ol>
           <button type="button" class="qchat-jump" hidden></button>
         </div>
-        <div class="qchat-typing" hidden><i></i><i></i><i></i><span></span></div>
+        <div class="qchat-foot"><div class="qchat-typing" hidden><i></i><i></i><i></i><span></span></div>
         <form class="qchat-form" autocomplete="off">
           ${o.people ? `<div class="qchat-who" id="${uid}-who" role="listbox" aria-label="${esc(tr('사람 부르기'))}" hidden></div>` : ''}
           <div class="qchat-bar" hidden><i></i><div><b></b><p></p></div><button type="button" aria-label="${esc(tr('취소'))}">${ICON.x}</button></div>
@@ -309,7 +314,7 @@
             <button type="submit" class="qchat-send" aria-label="${esc(tr('보내기'))}" title="${esc(tr('보내기'))}">${ICON.send}</button>
           </div>
         </form>
-        <div class="qchat-note" role="status"></div>
+        <div class="qchat-note" role="status"></div></div>
       </div>`;
     const head = el.querySelector('.qchat-head'), body = el.querySelector('.qchat-body');
     const listEl = el.querySelector('.qchat-list'), form = el.querySelector('.qchat-form');
@@ -339,10 +344,14 @@
     }
     function setNote(text) { note.textContent = text ? tr(text) : ''; }
     // the field grows with its text and the list gives way: keep a list that was at its newest line there
+    const footEl = el.querySelector('.qchat-foot');
+    // where the field stands over the list, the list leaves room for it below its last line
+    function room() { const h = footEl.offsetHeight; if (h) body.style.setProperty('--foot', h + 'px'); if (pinned && open) listEl.scrollTop = listEl.scrollHeight; }
+    if (typeof ResizeObserver === 'function') new ResizeObserver(room).observe(footEl);
     function fit() {
       const was = pinned, has = !!sanitizeText(input.value); form.classList.toggle('can', has);
       input.style.height = 'auto'; input.style.height = Math.max(38, Math.min(108, input.scrollHeight)) + 'px';
-      if (was && open) listEl.scrollTop = listEl.scrollHeight;
+      room(); if (was && open) listEl.scrollTop = listEl.scrollHeight;
     }
     function updateJump() {
       jump.hidden = !(open && !pinned && model.list().length);
@@ -360,18 +369,19 @@
         else if (news.includes(l)) { l.style.transformOrigin = mine ? '100% 100%' : '0 100%'; l.animate([{ opacity: 0, transform: mine ? 'translateY(54px) scale(.8)' : 'translateY(16px) scale(.72)' }, { opacity: 1, offset: .45 }, { opacity: 1, transform: 'none' }], { duration: mine ? 400 : 440, easing: mine ? EASE : 'cubic-bezier(.2,1.35,.4,1)' }); }
       }
     }
+    let mark = null;      // where the lines stood before the field gave its text away
     function render(force) {
-      const before = moving() ? spots() : null;
+      const before = mark || (moving() ? spots() : null); mark = null;
       const real = model.list();
       const wasPinned = pinned, top = listEl.scrollTop;
       // lines from the other side that were not on screen before this draw
       const at = lastId ? real.findIndex(m => m.id === lastId) : -1;
       const arrived = at < 0 ? 0 : real.slice(at + 1).filter(m => !m.mine).length;
       const rows = real.concat(queue.map(q => ({ id: q.id, n: q.name, x: q.text, t: q.t, s: q.from, r: q.re, mine: true, pending: true })));
-      const frag = document.createDocumentFragment();
+      const frag = [], kept = new Map([...listEl.children].map(l => [l.dataset.k, l]));
       if (!rows.length) {
         const li = document.createElement('li'); li.className = 'qchat-empty'; li.textContent = tr('아직 메시지가 없어요');
-        frag.appendChild(li);
+        frag.push(li);
       }
       // a run = consecutive lines of one sender (close in time): the name sits above its first line, the time under its last
       const same = (x, y) => !!x && !!y && (x.mine ? y.mine : !y.mine && x.s === y.s && x.n === y.n) && Math.abs(x.t - y.t) < SAME_RUN_MS;
@@ -403,9 +413,10 @@
         if (!inv || inv.words) parts.push(text); if (card) parts.push(card);
         if (last) { const time = document.createElement('time'); time.textContent = m.pending ? tr('보내는 중') : hhmm(m.t); parts.push(time); }
         li.append(...parts);
-        frag.appendChild(li);
+        const sig = li.className + li.innerHTML + (li.dataset.id || ''), old = kept.get(m.id); if (old && old._sig === sig) { frag.push(old); return; }
+        li._sig = sig; frag.push(li);
       });
-      listEl.replaceChildren(frag); offer(picked);
+      if (frag.length !== listEl.children.length || frag.some((n, i) => n !== listEl.children[i])) listEl.replaceChildren(...frag); offer(picked);
       if (real.length) lastId = real[real.length - 1].id;
       if (!open) { newCount = 0; updateJump(); return; }
       if (force || wasPinned) { listEl.scrollTop = listEl.scrollHeight; pinned = true; newCount = 0; }
@@ -448,7 +459,7 @@
       if (reason) { setNote(reason); flushTimer = setTimeout(flush, 500); return; }   // waits for the connection
       const d = model.draft({ text: item.text, name: item.name, from: item.from, id: item.id, now: Date.now(), re: item.re });
       if (d.reason === 'empty') { queue.shift(); render(false); return; }
-      if (!d.ok) { flushTimer = setTimeout(flush, Math.max(0, d.wait || GAP_MS)); return; }
+      if (!d.ok) { flushTimer = setTimeout(flush,  Math.max(0, d.wait || GAP_MS)); return; }
       if (!o.send(d.msg)) {
         item.fails++;
         if (item.fails < 3) { flushTimer = setTimeout(flush, 800); return; }
@@ -466,18 +477,15 @@
       if (queue.length) flushTimer = setTimeout(flush, 0);
     }
     // a typed line: shown at once as pending, sent when the gap allows
-    function say(text) {
+    function say(text, re) {
       const x = sanitizeText(text);
       if (!x) return false;
       const reason = o.canSend ? o.canSend() : '';
       if (reason) { setNote(reason); return false; }
       if (queue.length >= QUEUE_MAX) { setNote('잠시만 기다려 주세요'); return false; }
-      queue.push({
-        id: newId(), text: x, name: o.getName ? o.getName() : '', from: o.from ? o.from() : '',
-        t: Date.now(), fails: 0, re: task && task.kind === 're' ? { i: task.id, n: task.n, x: cut(task.x, 60) } : undefined,
-      });
-      render(true);
-      flush();
+      const item = { id: newId(), text: x, name: o.getName ? o.getName() : '', from: o.from ? o.from() : '', t: Date.now(), fails: 0, re };
+      queue.push(item); if (queue.length === 1) flush();
+      if (queue.includes(item)) render(true);
       return true;
     }
     function typing() {
@@ -488,36 +496,38 @@
 
     // @: the names of who is here stand above the field while one is being typed; a tap (Tab, Enter) puts it in
     const squash = s => String(s).replace(/\s+/g, '').toLowerCase();
-    let hits = [], cur = 0, wantPick = false, pickedAt = -1e9;
+    let listed = '', hits = [], cur = 0, wantPick = false, pickedAt = -1e9;
     const typed = () => { const c = input.selectionStart ?? input.value.length, m = /(?:^|[^A-Za-z0-9])@([^@]{0,16})$/.exec(input.value.slice(0, c)); return m ? { from: c - m[1].length - 1, to: c, word: m[1] } : null; };
     const point = i => { cur = (i + hits.length) % hits.length; [...whoEl.children].forEach((b, k) => { b.setAttribute('aria-selected', k === cur); if (k === cur) { b.scrollIntoView({ block: 'nearest' }); input.setAttribute('aria-activedescendant', b.id); } }); };
     function seek() {
       if (!whoEl) return;
       const t = typed(), k = t && squash(t.word), was = hits[cur];
-      hits = t ? o.people().filter(n => squash(n).startsWith(k) && !(squash(n) === k && /\s$/.test(t.word))).slice(0, 30) : [];
+      hits = t ? o.people().filter(n => keysOf(squash(n)).startsWith(keysOf(k)) && !(squash(n) === k && /\s$/.test(t.word))).slice(0, 30) : [];
       if (hits.length === 1 && squash(hits[0]) === k) hits = [];      // it stands there whole
       // one name: the faint rest in the field is enough. More: the field opens upwards and shows them
       const show = hits.length > 1, turn = show === whoEl.hidden, before = turn && moving() ? spots() : null, tall = form.offsetHeight; whoEl.hidden = !show; input.removeAttribute('aria-activedescendant');
-      whoEl.replaceChildren(...(show ? hits : []).map((n, i) => { const b = document.createElement('button'), c = document.createElement('i'), name = document.createElement('span'); let h = 0; for (const ch of n) h = (h*31 + ch.codePointAt(0)) >>> 0; b.type = 'button'; b.id = uid + '-who' + i; b.tabIndex = -1; b.setAttribute('role', 'option'); c.style.background = `hsl(${h % 360} 58% 52%)`; name.textContent = n; b.append(c, name); b.onclick = () => put(n); b.onpointermove = e => { if (e.pointerType === 'mouse' && cur !== i) { point(i); hint(); } }; return b; }));
-      if (turn) { if (pinned && open) listEl.scrollTop = listEl.scrollHeight; if (before) unfold(tall, before, whoEl.children); }
+      const sig = show ? hits.join('\n') : ''; if (sig !== listed) { listed = sig;
+        whoEl.replaceChildren(...(show ? hits : []).map((n, i) => { const b = document.createElement('button'), c = document.createElement('i'), name = document.createElement('span'); let h = 0; for (const ch of n) h = (h*31 + ch.codePointAt(0)) >>> 0; b.type = 'button'; b.id = uid + '-who' + i; b.tabIndex = -1; b.setAttribute('role', 'option'); c.style.background = `hsl(${h % 360} 58% 52%)`; name.textContent = n; b.append(c, name); b.onclick = () => put(n); b.onpointermove = e => { if (e.pointerType === 'mouse' && cur !== i) { point(i); hint(); } }; return b; })); }
+      if (turn) { room(); if (before) unfold(tall, before, whoEl.children); }
       if (!hits.length) return;
       point(Math.max(0, hits.indexOf(was)));
     }
     // the rest of what is being typed: a name after @ (the marked one of the list), or a common phrase at the beginning of a line or after a call
-    let tail = '';
+    let tail = '', whole = null;      // whole: [where it begins, all of it]
+    const rest = document.createTextNode(''), faint = document.createElement('b'); ghost.append(rest, faint);
     function hint() {
-      const v = input.value, end = input.selectionStart === v.length && input.selectionEnd === v.length, t = typed(); tail = '';
+      const v = input.value, end = input.selectionStart === v.length && input.selectionEnd === v.length, t = typed(); tail = ''; whole = null;
       if (end && t && hits.length) { const n = hits[cur], k = squash(t.word).length; let i = 0, c = 0; while (i < n.length && c < k) { if (!/\s/.test(n[i])) c++; i++; } tail = n.slice(i); }
       else if (end && v && !(task && task.kind === 'pen')) {
-        const m = o.marks ? o.marks(v) : [], x = v.slice(m.length ? m[m.length - 1][1] : 0).replace(/^\s+/, '').toLowerCase();
-        const p = x && QUICK.map(tr).find(q => q.length > x.length && q.toLowerCase().startsWith(x)); if (p) tail = p.slice(x.length);
+        const m = o.marks ? o.marks(v) : [], from = m.length ? m[m.length - 1][1] : 0, at = from + /^\s*/.exec(v.slice(from))[0].length, x = v.slice(at), k = keysOf(x);
+        const p = x.length > 1 && QUICK.map(tr).find(q => q.length > x.length && keysOf(q).startsWith(k)); if (p) { tail = p.slice(x.length); whole = [at, p]; }
       }
-      if (v.length + tail.length > MAX_TEXT) tail = ''; ghost.hidden = !tail; if (!tail) { ghost.textContent = ''; return; }
-      const b = ghost.querySelector('b') || document.createElement('b'); b.textContent = tail; ghost.replaceChildren(v, b); ghost.scrollTop = input.scrollTop;
+      if (v.length + tail.length > MAX_TEXT) tail = '';
+      ghost.hidden = !tail; if (!tail) return; if (rest.data !== v) rest.data = v; if (faint.textContent !== tail) faint.textContent = tail; ghost.scrollTop = input.scrollTop;
     }
     // puts the rest in; a Korean letter still being put together is finished first
     let wantTail = false;
-    function take() { if (!tail) return; if (hits.length && typed()) return put(hits[cur]); input.value += tail; input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); fit(); seek(); hint(); }
+    function take() { if (!tail) return; if (hits.length && typed()) return put(hits[cur]); input.value = whole ? input.value.slice(0, whole[0]) + whole[1] : input.value + tail; input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); fit(); seek(); hint(); }
     ghost.addEventListener('mousedown', e => e.preventDefault()); ghost.addEventListener('click', take);
     input.addEventListener('keydown', e => {
       const k = e.code || e.key; if (!tail || e.shiftKey || hits.length || !(k === 'Tab' || k === 'ArrowRight' && input.selectionStart === input.value.length)) return;
@@ -540,9 +550,9 @@
       // up and down go through the names, Enter, Tab or the right arrow puts the marked one in; a Korean letter still being put together is finished first
       input.addEventListener('keydown', e => {
         if (!hits.length || e.shiftKey) return; const k = e.code || e.key;
-        if (k === 'ArrowDown' || k === 'ArrowUp') { e.preventDefault(); point(cur + (k === 'ArrowDown' ? 1 : -1)); return hint(); }
-        if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); hits = []; whoEl.hidden = true; whoEl.replaceChildren(); return hint(); }
-        if (!(k === 'Enter' || k === 'NumpadEnter' || k === 'Tab' || (k === 'ArrowRight' && input.selectionStart === input.value.length))) return;
+        if ((k === 'ArrowDown' || k === 'ArrowUp') && !whoEl.hidden) { e.preventDefault(); point(cur + (k === 'ArrowDown' ? 1 : -1)); return hint(); }
+        if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); hits = []; whoEl.hidden = true; return hint(); }
+        if (!((k === 'Enter' || k === 'NumpadEnter') && !whoEl.hidden || k === 'Tab' || (k === 'ArrowRight' && input.selectionStart === input.value.length))) return;
         e.preventDefault(); e.stopImmediatePropagation(); if (e.isComposing) wantPick = true; else put(hits[cur]);
       });
       input.addEventListener('compositionend', () => { if (wantPick) setTimeout(() => { wantPick = false; if (hits.length) put(hits[cur]); }, 0); });
@@ -625,25 +635,34 @@
     bar.querySelector('button').addEventListener('click', () => aim(null, task && task.kind === 'pen' ? '' : null));
     input.addEventListener('keydown', e => {
       if (e.isComposing) return;
-      if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) form.requestSubmit(); }
+      if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) enter(); }
       else if (e.key === 'Escape' && task) { e.preventDefault(); e.stopPropagation(); aim(null, task.kind === 'pen' ? '' : null); }
       else if (e.key === 'ArrowUp' && !input.value && !task) { const m = model.list().filter(m => m.mine && !m.d).pop(); if (m && model.can(m.id, Date.now()) && !(o.invite && o.invite(m.x))) { e.preventDefault(); rewrite(m); } }
     });
 
     head.addEventListener('click', () => setOpen(!open));
-    form.addEventListener('submit', e => {
-      e.preventDefault();
-      if (!sanitizeText(input.value)) { setNote(''); return; }
-      if (task && task.kind === 'pen') { if (sanitizeText(input.value) === task.x || alter(task.id, input.value)) aim(null, ''); }
-      else if (say(input.value)) {
-        input.value = ''; setNote(''); aim(null); hint();
-        if (moving()) form.querySelector('.qchat-send svg').animate([{ transform: 'none' }, { transform: 'translateY(-26px)', opacity: 0, offset: .45 }, { transform: 'translateY(22px)', opacity: 0, offset: .46 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'ease-in-out' });
-      }
-      input.focus({ preventScroll: true });   // keep the keyboard up for the next line
+    let composing = false, left = null;      // left: what was still being put together when the line went, some keyboards write it once more
+    input.addEventListener('compositionstart', () => { composing = true; }); input.addEventListener('compositionend', () => { composing = false; });
+    function send() {
+      const text = input.value, x = sanitizeText(text), was = task; setNote(''); wantPick = wantTail = false;
+      if (!x) return;
+      if (was && was.kind === 'pen') { if (x === was.x || alter(was.id, x)) aim(null, ''); return; }
+      left = composing ? { text, at: performance.now() } : null;
+      mark = moving() ? spots() : null; input.value = ''; task = null; bar.hidden = true; form.classList.remove('pen'); fit(); seek(); hint();
+      if (!say(x, was ? { i: was.id, n: was.n, x: cut(was.x, 60) } : undefined)) { mark = left = null; input.value = text; aim(was); hint(); return; }
+      if (moving()) form.querySelector('.qchat-send svg').animate([{ transform: 'none' }, { transform: 'translateY(-26px)', opacity: 0, offset: .45 }, { transform: 'translateY(22px)', opacity: 0, offset: .46 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'ease-in-out' });
+    }
+    form.addEventListener('submit', e => { e.preventDefault(); send(); if (document.activeElement !== input) input.focus({ preventScroll: true }); });      // the keyboard stays up for the next line
+    // Enter on a phone, and after a Korean letter, comes as a line break: it is taken before it gets into the field
+    input.addEventListener('beforeinput', e => {
+      if (e.inputType !== 'insertLineBreak' && e.inputType !== 'insertParagraph') return; e.preventDefault();
+      if (!wantPick && !wantTail && performance.now() - pickedAt > 150) enter();
     });
+    // Enter does one thing: with names on show it puts the marked one in, else it sends what stands there
+    function enter() { if (!whoEl?.hidden && hits.length && typed()) put(hits[cur]); else send(); }
     input.addEventListener('input', e => {
-      // one line only: on a phone, and after a Korean letter, Enter comes as a line break
-      if (/\n/.test(input.value)) { const c = input.selectionStart, brk = e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph'; input.value = input.value.replace(/\s*\n\s*/g, brk ? '' : ' '); input.setSelectionRange(Math.min(c, input.value.length), Math.min(c, input.value.length)); if (brk && !wantPick && performance.now() - pickedAt > 150) return form.requestSubmit(); }
+      if (left) { const l = left; if (performance.now() - l.at > 400) left = null; else if (input.value && l.text.endsWith(input.value)) { input.value = ''; fit(); seek(); hint(); return; } }
+      if (/\n/.test(input.value)) { const c = input.selectionStart; input.value = input.value.replace(/\s*\n\s*/g, ' '); input.setSelectionRange(Math.min(c, input.value.length), Math.min(c, input.value.length)); }      // pasted lines
       fit(); seek(); hint();
       // tell the other side we are typing: a tiny message that older clients ignore, at most one per 3 s
       if (!o.typing || !sanitizeText(input.value) || (o.canSend && o.canSend())) return;
@@ -668,7 +687,7 @@
     };
   }
 
-  const api = { CAP, MAX_TEXT, MAX_NAME, GAP_MS, EDIT_MS, hash, sanitizeText, sanitizeName, normalize, createModel, mount };
+  const api = { CAP, MAX_TEXT, MAX_NAME, GAP_MS, EDIT_MS, hash, keysOf, sanitizeText, sanitizeName, normalize, createModel, mount };
   if (typeof module === 'object' && module && module.exports) module.exports = api;
   root.QChat = api;
 })(typeof window !== 'undefined' ? window : globalThis);
