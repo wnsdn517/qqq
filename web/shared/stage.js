@@ -367,7 +367,7 @@
     function say(t) { toast = t; clearTimeout(toastT); if (t) toastT = setTimeout(() => { toast = ''; status(); }, 2600); status(); }
     function undo() {
       if (!view && myTurn() && hand.back?.()) { sound('back'); return board(); }      // a move only half made
-      if (mode === 'online' || view?.g.rec) return; if (view) { view = tour = null; stopReplay(); }
+      if (mode === 'online' || view) return;      // looking back never changes the game
       const g = game, L = g.line; if (!L.codes.length || !UI.undos($('undoBtn'), g.mode === 'ai')) return; halt();
       let n = L.codes.length - 1; if (g.mode === 'ai') { while (n > 0 && L.at[n].turn !== g.mySeat) n--; }
       Records.cut(n); L.codes.length = n; L.at.length = n + 1; g.times.length = Math.min(g.times.length, n); if (over() === false) { if (g.saved) g.again = true; g.saved = false; } hand.clear(); turnAt = Date.now(); sound('back'); refresh(); think();
@@ -751,7 +751,7 @@
     $('vwKeys').onclick = e => { const k = e.target.closest('button')?.dataset.k; if (!k || !view) return; if (k === 'play') { if (replayT) { stopReplay(); refresh(); } else playReplay(); return; } stopReplay(); showAt(k === 'first' ? 0 : k === 'prev' ? view.n - 1 : k === 'next' ? view.n + 1 : view.g.line.codes.length); };
     addEventListener('keydown', e => {      // Z undo, N new game, the arrows through the moves, the space bar plays them
       if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]') || document.body.classList.contains('dlg-open')) return;
-      const b = !setup() && { KeyZ: $('undoBtn'), KeyN: $('newBtn') }[e.code]; if (b) { if (!e.repeat && b.offsetParent && !b.disabled) { e.preventDefault(); b.click(); } return; }
+      const b = !setup() && { KeyZ: $('undoBtn'), KeyN: $('newBtn') }[e.code]; if (b) { if (!e.repeat && b.offsetParent && !b.disabled && getComputedStyle(b).visibility === 'visible') { e.preventDefault(); b.click(); } return; }
       if (e.key === ' ' && view && !tour && !e.target.closest?.('button, a')) { e.preventDefault(); $('vwKeys').querySelector('.play').click(); return; }
       if (setup() || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return; const N = cur().g.line.codes.length, c = cur().n, n = e.key === 'ArrowLeft' ? c - 1 : e.key === 'ArrowRight' ? c + 1 : e.key === 'Home' ? 0 : N;
       if (tour) { if (e.key.startsWith('Arrow')) { e.preventDefault(); if (e.key === 'ArrowRight' || tour.k) tourGo(tour.k + (e.key === 'ArrowRight' ? 1 : -1)); } return; } if (n < 0 || n > N || n === c) return; e.preventDefault(); stopReplay(); showAt(n);

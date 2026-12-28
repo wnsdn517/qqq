@@ -198,10 +198,14 @@ uniform vec2 uRes, uC, uPool; uniform mat3 uCam; uniform float uF, uH, uT, uHush
 ` + frag + `
 void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = uCam*vec3(0, 0, uH), rd = normalize(uCam*vec3((px - uC)/uF, -1.));
   o = vec4(pow(1. - exp(-mix(cSky, sky(ro, rd), uOn.x)*1.25), vec3(1./2.2)) + (hash(gl_FragCoord.xy + fract(uT)*61.) - .5)/160., 1.); }`;
-  function openBack() {
-    const c = document.createElement('canvas'), g = c.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'low-power' }); if (!g) return;
+  let early = null;      // the room behind the table, handed to the driver together with the table (begin)
+  function makeBack() {
+    const c = document.createElement('canvas'), g = c.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'low-power' }); if (!g) return null;
     c.id = 'scene-back'; c.setAttribute('aria-hidden', 'true'); const p = g.createProgram(), all = [[g.VERTEX_SHADER, VS], [g.FRAGMENT_SHADER, SKYFS(art.sky.frag)]].map(([k, src]) => { const s = g.createShader(k); g.shaderSource(s, src); g.compileShader(s); g.attachShader(p, s); return s; });
-    g.bindAttribLocation(p, 0, 'a'); g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) { console.error(all.map(s => g.getShaderInfoLog(s)).join('')); return; }
+    g.bindAttribLocation(p, 0, 'a'); g.linkProgram(p); const ext = g.getExtension('KHR_parallel_shader_compile'); g.flush(); return { c, g, p, all, done: () => !ext || g.isContextLost() || g.getProgramParameter(p, ext.COMPLETION_STATUS_KHR) };
+  }
+  function openBack() {
+    const made = early || makeBack(); early = null; if (!made) return; const { c, g, p, all } = made; if (!g.getProgramParameter(p, g.LINK_STATUS)) { console.error(all.map(s => g.getShaderInfoLog(s)).join('')); return; }
     g.useProgram(p); g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
     const U = {}; for (const k of ['uRes', 'uC', 'uPool', 'uCam', 'uF', 'uH', 'uT', 'uHush', 'uPal[0]', 'cSky', 'uOn', 'uDark', 'uKey']) U[k] = g.getUniformLocation(p, k);
     const my = back = { c, g, U, T: 40, last: now(), was: 0 }; cv.before(c);
@@ -277,10 +281,10 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
       gl = cv.getContext('webgl2', { alpha: !!art.sky, antialias: !!art.mesh && devicePixelRatio < 1.6, depth: !!art.mesh, preserveDrawingBuffer: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: !/[?&]scene=1/.test(location.search) });
       if (!gl) throw Error('no webgl2');
       cv.addEventListener('webglcontextlost', e => { e.preventDefault(); stop(); onLost?.(); });
-      compile();
+      compile(); if (art.sky) early = makeBack();
     } catch (e) { return fail(e); }
     // the first time on a device the shaders take the driver seconds: the page goes on with the flat board and changes over when they are ready
-    const ext = gl.getExtension('KHR_parallel_shader_compile'), ready = () => !ext || gl.isContextLost() || passed() && [lamp, main, solid].every(q => !q || gl.getProgramParameter(q.p, ext.COMPLETION_STATUS_KHR));
+    const ext = gl.getExtension('KHR_parallel_shader_compile'), ready = () => !ext || gl.isContextLost() || passed() && [lamp, main, solid].every(q => !q || gl.getProgramParameter(q.p, ext.COMPLETION_STATUS_KHR)) && (!early || early.done());
     // asking how a shader is getting on waits for everything handed over before it; the state of a fence does not, so that comes first
     let fence = ext && gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
     const passed = () => { if (!fence || gl.isContextLost()) return true; if (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) return false; gl.deleteSync(fence); fence = null; return true; };
@@ -297,7 +301,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
     repaint(); cam = null; place(true); lobbySince = woke = now(); if (still.matches || document.querySelector('.board-wrap > .held')) woke = -1e9; seat = [0, 0]; hand.rest(true); wake();
     return true;
   }
-  function stop() { on = false; waiting = 0; document.body.classList.remove('scene-wait'); cancelAnimationFrame(raf); raf = 0; cv?.remove(); back?.c.remove(); back = null; cv = gl = null; eye.m = null; document.body.classList.remove('scene', 'scene-fly', 'scene-held'); }
+  function stop() { on = false; waiting = 0; early = null; document.body.classList.remove('scene-wait'); cancelAnimationFrame(raf); raf = 0; cv?.remove(); back?.c.remove(); back = null; cv = gl = null; eye.m = null; document.body.classList.remove('scene', 'scene-fly', 'scene-held'); }
   function enable(v) {
     wanted = v; try { localStorage.setItem('qqq-q-scene', v ? '1' : '0'); } catch { }
     if (v && !on && !waiting) { if (start() && on && live) { shown = null; sync(live); } } else if (!v && (on || waiting)) stop();

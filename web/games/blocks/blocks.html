@@ -45,6 +45,7 @@ body:not(.holding) .grip, body.holding #mine { visibility: hidden; opacity: 0; p
 .grip { display: flex; align-items: center; gap: 6px; } .grip p { flex: 1; min-width: 0; margin: 0 4px; font-size: 13.5px; font-weight: 600; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .grip button { flex: none; display: grid; place-items: center; width: 44px; height: 40px; padding: 0; border: 0; border-radius: 13px; background: var(--surface-2); color: var(--ink); cursor: pointer; transition: transform .32s cubic-bezier(.2,.9,.3,1), background .18s, opacity .18s; }
 .grip button:hover { background: var(--line); } .grip button:active { transform: scale(.94); transition-duration: .06s; } .grip svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+@media (pointer: coarse) { .grip button { position: relative; width: 48px; height: 42px; } .grip button::after { content: ''; position: absolute; inset: -8px -3px; } }      /* a finger may miss them a little */
 .grip #dropBtn { background: none; width: 36px; color: var(--dim); } .grip #putBtn { width: 84px; background: var(--go); color: var(--on-go); font: 700 15px var(--font); } .grip #putBtn.off { background: var(--surface-2); color: var(--dim); }
 
 /* the pieces still in the hand: every one keeps its place, one that has been laid leaves it empty */
@@ -546,6 +547,8 @@ const nextOf = (w, st) => { if (st.two) for (let k = 0; k < 4; k++) { const p = 
 const isHuman = p => !G || (G.mode === 'local' ? !G.aiSeats[own(p, G.st)] : own(p, G.st) === G.mySeat), myTurn = () => !!(G && !RV && !G.over && !G.busy && !setup() && isHuman(G.st.cur) && !(G.mode === 'online' && document.body.classList.contains('ol-over')));
 // who sits below the board: at one device the last person to move while the AI thinks
 let seatNear = 0; const home = () => RV ? nextOf(RV.home, RV.st) : !G ? 0 : G.mode !== 'local' ? nextOf(G.mySeat, G.st) : isHuman(G.st.cur) && !G.st.over && !G.over ? seatNear = G.st.cur : nextOf(own(seatNear), G.st);
+// the piece in the hand may be tried on the board while the others think (planner: whose it is); only laying it waits for the turn
+const planner = () => myTurn() ? G.st.cur : home(), handy = () => !!(G && !RV && !G.over && !G.st.over && !setup() && !document.body.classList.contains('ol-over')) && (myTurn() || !G.demo && isHuman(planner()) && !G.st.out[planner()]);
 const nameOf = c => { const m = modeNow(), st = shown(), p = own(c), np = st ? seatsOf(st) : cfg.np; return m === 'ai' ? p === 0 ? '나' : np === 2 ? 'AI' : 'AI ' + p : m === 'online' && p === home() ? '나' : (p + 1) + 'P'; };
 const sound = k => { try { Fx.sound.play(k); } catch { } }, buzz = p => { try { if (matchMedia('(pointer: coarse)').matches) navigator.vibrate?.(p); } catch { } };
 const setText = (e, t) => { if (e.textContent !== t) e.textContent = t; };
@@ -567,55 +570,67 @@ function sidesOf(list, np = cfg.np) { if (!Array.isArray(list)) return null; con
 
 // ---------- the piece in the hand ----------
 const shapeAt = (id, o) => BK.PIECES[id].orients[o], findShape = (id, cs) => BK.PIECES[id].keyIdx.get(BK.norm(cs).map(p => p[0] + ',' + p[1]).join(';')), mid = cs => { const r = cs.map(q => q[0]), c = cs.map(q => q[1]); return [(Math.min(...r) + Math.max(...r))/2, (Math.min(...c) + Math.max(...c))/2]; };
-let movesKey = '', movesNow = []; const legal = () => { if (!G) return []; const k = G.gen + '/' + G.moves.length + '/' + G.st.cur; if (k !== movesKey) { movesKey = k; movesNow = BK.movesFor(G.st, G.st.cur).map(m => { const cs = BK.cellsOf(m); return { ...m, cs, at: mid(cs) }; }); } return movesNow; };
+let movesKey = '', movesNow = []; const legal = () => { if (!G) return []; const p = planner(), k = G.gen + '/' + G.moves.length + '/' + p; if (k !== movesKey) { movesKey = k; movesNow = BK.movesFor(G.st, p).map(m => { const cs = BK.cellsOf(m); return { ...m, cs, at: mid(cs) }; }); } return movesNow; };
 function reasonOf(st, p, cells) {
   const N = st.N, at = (r, c) => r >= 0 && c >= 0 && r < N && c < N ? st.board[r*N + c] : -1, me = p + 1; if (cells.some(([r, c]) => at(r, c) < 0)) return '판 밖이에요'; if (cells.some(([r, c]) => at(r, c))) return '조각이 겹쳐요';
   if (cells.some(([r, c]) => at(r + 1, c) === me || at(r - 1, c) === me || at(r, c + 1) === me || at(r, c - 1) === me)) return '변이 닿아요'; return BK.isFirst(st, p) ? '시작 칸을 덮으세요' : '모서리를 이으세요';
 }
 // shows the piece in the hand with its middle at the point (r, c), wherever that is on the board: finding a place where it may lie is the player's part
-function show(r, c) {
-  if (!sel) return; aim = [r, c]; const N = G.st.N, p = G.st.cur, cs = shapeAt(sel.id, sel.o), [a, b] = mid(cs), at = (v, m) => Math.max(0, Math.min(N - 1 - 2*m, Math.round(v - m))), r0 = at(r, a), c0 = at(c, b), cells = cs.map(([i, j]) => [i + r0, j + c0]), was = ghost && ghost.cells.join(';'), ok = BK.fits(G.st, p, cells, BK.isFirst(G.st, p));
-  ghost = { cells, legal: ok, reason: ok ? '' : reasonOf(G.st, p, cells), move: ok ? { p, id: sel.id, o: sel.o, r: r0, c: c0 } : null }; if (ghost.cells.join(';') !== was) paint(); hands();
+// It changes cells only when it is clearly over the next one, so a finger that trembles does not make it jump. turned: it stays on the cell it turns about
+function show(r, c, turned) {
+  if (!sel) return; aim = [r, c]; const N = G.st.N, p = sel.p, cs = shapeAt(sel.id, sel.o), [a, b] = mid(cs), had = ghost?.o === sel.o ? ghost : null, at = (v, m, old) => Math.max(0, Math.min(N - 1 - 2*m, Math.abs(v - m - old) < .62 ? old : Math.round(v - m))), r0 = at(r, a, had?.r0), c0 = at(c, b, had?.c0), cells = cs.map(([i, j]) => [i + r0, j + c0]), was = ghost && ghost.cells.join(';'), ok = BK.fits(G.st, p, cells, BK.isFirst(G.st, p));
+  if (!turned) sel.hub = [r0 + sel.pin[0], c0 + sel.pin[1]];
+  ghost = { cells, o: sel.o, r0, c0, legal: ok, reason: ok ? '' : reasonOf(G.st, p, cells), move: ok ? { p, id: sel.id, o: sel.o, r: r0, c: c0 } : null }; if (ghost.cells.join(';') !== was) paint(); hands();
 }
 function away() { if (ghost) { ghost = null; paint(); } hands(); }
 // a piece is taken: it comes onto the board where the player brings it
-function take(id) { if (!myTurn()) return; peek = -1; sel = { id, o: findShape(id, wide(id)), at: ++spin.n }; ghost = null; pinned = false; sound('pick'); seats(); tray(); tools(); paint(); hands(); }
+// pin: the cell of the piece it turns about, the one nearest to its middle; hub: where on the board that is
+function take(id) { if (!handy()) return; peek = -1; const o = findShape(id, wide(id)), cs = shapeAt(id, o), [a, b] = mid(cs); sel = { id, o, p: planner(), at: ++spin.n, hub: null, pin: cs.reduce((x, y) => Math.hypot(y[0] - a, y[1] - b) < Math.hypot(x[0] - a, x[1] - b) - .01 ? y : x) }; ghost = null; pinned = false; sound('pick'); seats(); tray(); tools(); paint(); hands(); }
 function letGo() { if (!sel) return false; sel = ghost = hold = null; pinned = false; refresh(); return true; }
-function change(f, way) { if (!sel || !myTurn()) return; const key = ghost?.cells.join(';'); sel.o = findShape(sel.id, shapeAt(sel.id, sel.o).map(f)); spin = { n: spin.n + 1, way }; sound('back'); tray(); if (!ghost) return; show(...aim); if (ghost.cells.join(';') === key) paint(); }
+// the others have laid something, or the turn has come: what is in the hand stays there if it still can
+function regrip() { if (!sel) return; if (!handy() || sel.p !== planner() || !G.st.left[sel.p*PER + sel.id]) { sel = ghost = hold = null; pinned = false; } else if (ghost) { const [r, c] = mid(ghost.cells); show(r, c, true); } }
+function change(f, way) {
+  if (!sel || !handy()) return; const key = ghost?.cells.join(';'), cs = shapeAt(sel.id, sel.o).map(f), o = findShape(sel.id, cs), [a, b] = f(sel.pin);
+  if (o !== sel.o) { sel.o = o; sel.pin = [a - Math.min(...cs.map(q => q[0])), b - Math.min(...cs.map(q => q[1]))]; }      // one that looks the same after it stays where it is
+  spin = { n: spin.n + 1, way }; sound('back'); tray(); if (!ghost) return; if (ghost.o !== o) { const m = mid(shapeAt(sel.id, o)); show(sel.hub[0] - sel.pin[0] + m[0], sel.hub[1] - sel.pin[1] + m[1], true); } if (ghost.cells.join(';') === key) paint();
+}
 const turn = d => change(([r, c]) => d > 0 ? [c, -r] : [-c, r], d), flip = () => change(([r, c]) => [r, -c], 0);
 // where it may not lie, 놓기 says why and leaves it there
 let whyT = 0; function put() {
-  if (!sel || !myTurn()) return; if (ghost?.legal) return doMove(ghost.move); sound('bad'); buzz([12, 40, 12]); StageScene.refuse(); if (!ghost) return; pinned = true;
+  if (!sel || !handy()) return; if (myTurn() && ghost?.legal) return doMove(ghost.move); if (!myTurn() && (!ghost || ghost.legal)) return hands(); sound('bad'); buzz([12, 40, 12]); StageScene.refuse(); if (!ghost) return; pinned = true;
   const e = $('why'); setText(e, ghost.reason); e.animate?.([{ transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'none' }], { duration: 220 }); clearTimeout(whyT); whyT = setTimeout(() => { whyT = 0; hands(); }, 1800);
 }
 
 const cellOf = (x, y) => { const r = wrap.getBoundingClientRect(), P = 504/(shown() || { N: 14 }).N, k = 524/r.width; return [((y - r.top)*k - 10)/P - .5, ((x - r.left)*k - 10)/P - .5]; }, inside = (x, y, m) => { const r = wrap.getBoundingClientRect(); return x > r.left - m && x < r.right + m && y > r.top - m && y < r.bottom + m; };
 let hold = null;                                          // the finger: {id, x, y, moved, tray: it began there, lift, on: it began on the piece, off: where on it, again: on the piece already taken}
-const lifted = e => e.pointerType === 'mouse' ? 0 : 52;      // a finger would hide the piece, so it is held above it
+const lifted = e => { if (e.pointerType === 'mouse' || !sel) return 0; const rows = shapeAt(sel.id, sel.o).map(q => q[0]); return 36 + (Math.max(...rows) + 1)/2*wrap.offsetWidth*504/524/G.st.N; };      // a finger would hide the piece, so all of it is held above the finger
 $('tray').addEventListener('pointerdown', e => {
-  const b = e.target.closest('.pc-btn'); if (!b || e.button || b.disabled || !myTurn()) return; e.preventDefault(); const id = +b.dataset.id, again = sel?.id === id; if (!again) take(id);
+  const b = e.target.closest('.pc-btn'); if (!b || e.button || b.disabled || !handy()) return; e.preventDefault(); if (hold) return; const id = +b.dataset.id, again = sel?.id === id; if (!again) take(id);
   hold = { id: e.pointerId, x: e.clientX, y: e.clientY, tray: true, lift: lifted(e), again }; try { $('tray').setPointerCapture(e.pointerId); } catch { }
 });
 svg.addEventListener('pointerdown', e => {
-  if (e.button || !sel || !myTurn()) return; const [r, c] = cellOf(e.clientX, e.clientY), on = !!ghost && ghost.cells.some(([a, b]) => Math.abs(a - r) < .8 && Math.abs(b - c) < .8);
-  hold = { id: e.pointerId, x: e.clientX, y: e.clientY, lift: lifted(e), on }; try { svg.setPointerCapture(e.pointerId); } catch { } if (on) { const g = mid(ghost.cells); hold.off = [g[0] - r, g[1] - c]; } else show(r, c); pinned = true;
+  if (e.button || !sel || !handy()) return; const touch = e.pointerType !== 'mouse'; if (hold) { if (touch) turn(1); return; }      // a second finger turns what the first one carries
+  const [r, c] = cellOf(e.clientX, e.clientY), near = touch ? 1.1 : .8, on = !!ghost && ghost.cells.some(([a, b]) => Math.abs(a - r) < near && Math.abs(b - c) < near);
+  hold = { id: e.pointerId, x: e.clientX, y: e.clientY, lift: lifted(e), on, touch, spin: spin.n }; try { svg.setPointerCapture(e.pointerId); } catch { }
+  // a finger pushes the piece from anywhere on the board, by as much as it moves itself; the mouse carries it
+  if (!ghost) show(...cellOf(e.clientX, e.clientY - hold.lift)); else if (!on && !touch) show(r, c); if (on || touch) { const g = mid(ghost.cells); hold.off = [g[0] - r, g[1] - c]; } pinned = true;
 });
 for (const box of [svg, $('tray')]) {
   box.addEventListener('pointermove', e => {
-    if (!hold) { if (box === svg && sel && !pinned && e.pointerType === 'mouse' && myTurn()) { const [r, c] = cellOf(e.clientX, e.clientY); show(r, c); } return; }
+    if (!hold) { if (box === svg && sel && !pinned && e.pointerType === 'mouse' && handy()) { const [r, c] = cellOf(e.clientX, e.clientY); show(r, c); } return; }
     if (e.pointerId !== hold.id || !sel || !hold.moved && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) < 7) return; hold.moved = true; const y = hold.off ? e.clientY : e.clientY - hold.lift; if (hold.tray && !inside(e.clientX, y, 30)) return away();
-    const [r, c] = cellOf(e.clientX, y), [a, b] = hold.off || [0, 0]; show(r + a, c + b); pinned = true;
+    const [r, c] = cellOf(e.clientX, y); if (hold.off && hold.spin !== spin.n) { const g = mid(ghost.cells); hold.off = [g[0] - r, g[1] - c]; hold.spin = spin.n; } const [a, b] = hold.off || [0, 0]; show(r + a, c + b); pinned = true;
   });
   box.addEventListener('pointerup', e => {
     const h = hold; if (!h || e.pointerId !== h.id) return; hold = null; if (!sel) return;
-    if (h.moved) return; if (h.on) put(); else if (h.again) turn(1);
+    if (h.moved) return; if (h.on) h.touch ? turn(1) : put(); else if (h.again) turn(1); else if (h.touch) show(...cellOf(e.clientX, e.clientY));      // a tap: on the piece it turns, elsewhere the piece comes there
   });
   box.addEventListener('pointercancel', () => { hold = null; });
 }
 svg.addEventListener('pointerleave', () => { if (sel && !hold && !pinned) away(); });      // it follows the mouse until a press leaves it somewhere
 $('tray').addEventListener('click', e => { const b = e.target.closest('.pc-btn'); if (b && !e.detail && !b.disabled) if (sel?.id === +b.dataset.id) turn(1); else take(+b.dataset.id); });      // the keyboard
 $('turnBtn').onclick = () => turn(1); $('flipBtn').onclick = flip; $('dropBtn').onclick = letGo; $('putBtn').onclick = put;
-let wheelAt = 0; wrap.addEventListener('wheel', e => { if (!sel || !myTurn()) return; e.preventDefault(); if (Math.abs(e.deltaY) > 3 && performance.now() - wheelAt > 140) { wheelAt = performance.now(); turn(e.deltaY > 0 ? 1 : -1); } }, { passive: false });
+let wheelAt = 0; wrap.addEventListener('wheel', e => { if (!sel || !handy()) return; e.preventDefault(); if (Math.abs(e.deltaY) > 3 && performance.now() - wheelAt > 140) { wheelAt = performance.now(); turn(e.deltaY > 0 ? 1 : -1); } }, { passive: false });
 wrap.addEventListener('contextmenu', e => { if (sel) { e.preventDefault(); if (!hold) flip(); } });
 
 // ---------- the small pictures of the pieces ----------
@@ -633,7 +648,7 @@ function pic(cs, u) {
 const tinies = [], tiny = id => tinies[id] ||= (() => { const cs = BK.norm(wide(id)), h = Math.max(...cs.map(q => q[0])) + 1, w = Math.max(...cs.map(q => q[1])) + 1; return `<svg viewBox="0 0 ${w} ${h}" style="--w:${w};--h:${h}"><path d="${cs.map(([r, c]) => `M${c + .06} ${r + .06}h.88v.88h-.88z`).join('')}"/></svg>`; })();
 const ORDER = BK.PIECES.map((_, i) => i).sort((a, b) => BK.PIECES[b].size - BK.PIECES[a].size || a - b); let trayKey = '';
 function tray() {
-  const box = $('tray'), on = !!G && !RV && !setup() && !G.over; box.hidden = !on; if (!on) { trayKey = ''; return; } const st = G.st, who = peek >= 0 ? peek : home(), mine = peek < 0 && myTurn(), can = mine && Fx.hints.on ? new Set(legal().map(m => m.id)) : null;
+  const box = $('tray'), on = !!G && !RV && !setup() && !G.over; box.hidden = !on; if (!on) { trayKey = ''; return; } const st = G.st, who = peek >= 0 ? peek : home(), mine = peek < 0 && handy(), can = mine && Fx.hints.on ? new Set(legal().map(m => m.id)) : null;
   if (box.children.length !== PER) { box.textContent = ''; for (const id of ORDER) { const b = el('button', 'pc-btn'); b.type = 'button'; b.dataset.id = id; b.innerHTML = pic(wide(id), 8.6); b.setAttribute('aria-label', `${BK.PIECES[id].name} · ${BK.PIECES[id].size}칸`); box.append(b); } }
   const key = [who, st.left.slice(who*PER, who*PER + PER).join(''), mine, sel?.id, sel?.o, peek, G.gen, G.moves.length, Fx.hints.on].join(); if (key === trayKey) return; trayKey = key; box.style.setProperty('--c', `var(--b${who})`); box.className = 'tray' + (peek >= 0 ? ' theirs' : mine ? '' : ' rest');
   for (const b of box.children) { const id = +b.dataset.id, used = !st.left[who*PER + id], stuck = !!can && !can.has(id); b.className = 'pc-btn' + (used ? ' used' : stuck ? ' stuck' : ''); b.disabled = used || !mine || stuck; b.setAttribute('aria-pressed', String(sel?.id === id)); const o = sel?.id === id ? sel.o : -1; if ((b._o ?? -1) !== o) { b._o = o; b.innerHTML = pic(o < 0 ? wide(id) : shapeAt(id, o), 8.6); } }
@@ -646,7 +661,7 @@ const piecesOf = list => list.map(m => ({ p: m.p, cells: BK.cellsOf(m) }));
 let foeNow = 1; const foe = () => { const st = shown(), h = home(); if (!st) return 1; if (own(st.cur) !== own(h) && !st.over) foeNow = st.cur; return foeNow >= st.np || own(foeNow) === own(h) ? own(h) ? 0 : 1 : foeNow; };
 function scene() {
   const st = shown(), list = RV ? RV.rec.moves.slice(0, RV.k) : G.moves, h = home(), res = st.over || !RV && G.over ? winners() : null, won = res ? res.length === 1 ? res[0] : -1 : null, starts = []; if (Fx.hints.on) for (let p = 0; p < st.np; p++) if (!st.board[st.starts[p]] && BK.isFirst(st, p)) starts.push([st.starts[p], p]);
-  return { n: st.N, home: h, foe: foe(), pieces: piecesOf(list), ghost: sel && ghost && myTurn() ? { id: sel.at, p: st.cur, cells: ghost.cells, ok: ghost.legal, turned: spin.n, way: spin.way } : null, starts, recent: recent(list, h), out: won !== null ? [] : Array.from(st.out, Boolean), won, two: st.two, win: won === null ? null : won < 0 ? -1 : won === own(h) ? 0 : 1, turn: own(st.cur) === own(h) ? 0 : 1, near: 0, flip: false, mine: myTurn(), can: myTurn(), fast, settle: 900 };
+  return { n: st.N, home: h, foe: foe(), pieces: piecesOf(list), ghost: sel && ghost && handy() ? { id: sel.at, p: sel.p, cells: ghost.cells, ok: ghost.legal, turned: spin.n, way: spin.way } : null, starts, recent: recent(list, h), out: won !== null ? [] : Array.from(st.out, Boolean), won, two: st.two, win: won === null ? null : won < 0 ? -1 : won === own(h) ? 0 : 1, turn: own(st.cur) === own(h) ? 0 : 1, near: 0, flip: false, mine: myTurn(), can: myTurn(), fast, settle: 900 };
 }
 let drawn = '', dyed = ''; const layer = document.createElementNS('http://www.w3.org/2000/svg', 'g'); layer.setAttribute('class', 'flat'); svg.append(layer); const tints = () => ({ p1: `var(--b${home()})`, p2: `var(--b${foe()})`, bg: 'var(--bg)' });
 function flat(g) {      // where the lit table is off
@@ -678,7 +693,7 @@ function seats() {
 }
 $('tops').onclick = $('mine').onclick = e => { const b = e.target.closest('.seat-bar'); if (!b || !G || RV || G.over) return; const p = +b.dataset.p, was = peek; if (b.closest('#mine') && !G.st.two) return; letGo(); peek = was === p || p === home() ? -1 : p; seats(); tray(); };      // an opponent's pieces, in the place of mine
 document.addEventListener('pointerdown', e => { if (peek >= 0 && !e.target.closest?.('.tops, #mine.two')) { peek = -1; seats(); tray(); } });
-function hands() { const on = !!sel && myTurn(); document.body.classList.toggle('holding', on); if (!on) return; if (!whyT) setText($('why'), ghost ? '' : '판에 놓아 보세요'); $('putBtn').classList.toggle('off', !(ghost && ghost.legal)); }
+function hands() { const on = !!sel && handy(), now = on && myTurn(); document.body.classList.toggle('holding', on); if (!on) return; if (!whyT) setText($('why'), !ghost ? '판에 놓아 보세요' : now ? '' : ghost.legal ? '상대 차례예요' : ghost.reason); $('putBtn').classList.toggle('off', !(now && ghost && ghost.legal)); }
 // given up: the other side has won, among several the one with most
 const winners = () => { if (RV || G.quit == null) return BK.results(shown()).winners; if (G.st.two) return [1 - G.quit]; const n = p => BK.scoreOf(G.st, p).total; return [Array.from({ length: G.st.np }, (_, p) => p).filter(p => p !== G.quit).sort((a, b) => n(b) - n(a))[0]]; }, closing = () => performance.now() < closeTill;
 function say(t) { toastText = t; clearTimeout(toastT); if (t) toastT = setTimeout(() => { toastText = ''; status(); }, 2600); status(); }
@@ -724,10 +739,10 @@ function beginGame(from, undos = []) {
 function halt() { Tour.end(); gen++; pending = null; sel = ghost = hold = null; pinned = false; StageScene.hush(0); stopReplay(); }
 function toSetup() { halt(); G = RV = null; toastText = ''; Setup.enter(() => { controls(); refresh(); }); }
 const startNew = () => { StageScene.hush(.5, 90); Setup.leave(() => beginGame()); };
-function turnStart() { sel = ghost = hold = null; pinned = false; if (G.st.over) return endGame(); G.busy = G.ai = false; if (!isHuman(G.st.cur) && G.mode !== 'online') askAI(G.st.cur); refresh(); }
+function turnStart() { if (G.st.over) { sel = ghost = hold = null; pinned = false; return endGame(); } G.busy = G.ai = false; regrip(); if (!isHuman(G.st.cur) && G.mode !== 'online') askAI(G.st.cur); refresh(); }
 function doMove(m) {
   const my = G.gen, had = G.st.out.slice(), mine = isHuman(m.p); G.busy = true; G.ai = false; G.moves.push(m); BK.play(G.st, m); if (G.mode === 'online' && m.p === G.mySeat && window.Online) Online.sent(encMove(m)); if (!StageScene.on) sound('resin');
-  if (G.st.over) { closeTill = performance.now() + (still.matches ? 0 : 1900); if (!still.matches) StageScene.slow(.6, 900); } StageScene.weight(own(m.p) === own(home()) ? .3 : .1); paint(); sel = ghost = hold = null; pinned = false; aim = null; refresh();
+  if (G.st.over) { closeTill = performance.now() + (still.matches ? 0 : 1900); if (!still.matches) StageScene.slow(.6, 900); } StageScene.weight(own(m.p) === own(home()) ? .3 : .1); paint(); if (!sel || sel.p === m.p || G.st.over) { sel = ghost = hold = null; pinned = false; aim = null; } else regrip(); refresh();
   const left = G.st.out.findIndex((v, p) => v && !had[p]); if (left >= 0 && !G.st.over) setTimeout(() => { if (G?.gen === my && !G.over) say(`${G.st.two ? HUES[left] : nameOf(left)} · ${BK.scoreOf(G.st, left).left ? '둘 곳이 없어요' : '다 놓았어요'}`); }, 800);
   setTimeout(() => { if (G?.gen === my) turnStart(); }, mine ? 330 : StageScene.on && !still.matches ? 700 : 260);
 }
@@ -796,7 +811,7 @@ const Tour = (() => {
       tell('놓기를 누르면 놓여요'); await tap($('putBtn')); put(); await wait(700); tell('이제 상대 차례예요'); await mine(); await wait(500);
       // the second piece: joined at a corner
       const o = findShape(17, wide(17)), at = mid(BK.cellsOf(G.moves[0])), to = legal().filter(m => m.id === 17 && m.o === o).sort((a, b) => Math.hypot(a.at[0] - at[0], a.at[1] - at[1]) - Math.hypot(b.at[0] - at[0], b.at[1] - at[1]))[0]; if (!to) throw STOP;
-      tell('다음부터는 내 조각과 모서리가 닿게'); await bring(17, ...to.at); tell('조각을 한 번 더 눌러도 놓여요'); await wait(900); const [a, b] = onBoard(...ghost.cells[1]); await go(a, b, 420); press(true); await wait(130); press(false); put(); await wait(350); tell('변끼리는 닿으면 안 돼요'); await wait(2300); seen(true);
+      tell('다음부터는 내 조각과 모서리가 닿게'); await bring(17, ...to.at); if (coarse.matches) { tell('놓기를 누르면 놓여요'); await tap($('putBtn')); put(); } else { tell('조각을 한 번 더 눌러도 놓여요'); await wait(900); const [a, b] = onBoard(...ghost.cells[1]); await go(a, b, 420); press(true); await wait(130); press(false); put(); } await wait(350); tell('변끼리는 닿으면 안 돼요'); await wait(2300); seen(true);
     } catch (e) { if (e !== STOP) console.error(e); }
     end();
   }
@@ -845,7 +860,7 @@ $('aiSeg').onclick = e => { const i = e.target.dataset?.v; if (i === undefined) 
 $('startBtn').onclick = startNew; $('undoBtn').onclick = undo; $('newBtn').onclick = () => G?.mode === 'online' ? Online.requestRematch() : askNew();
 addEventListener('keydown', e => {      // R F turn the piece, the arrows move it, Enter lays it, Esc puts it back; the arrows go through a game looked at
   if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]') || document.body.classList.contains('dlg-open') || setup()) return; const k = e.key.toLowerCase(), run = f => { e.preventDefault(); f(); };
-  if (sel && myTurn()) { const d = { arrowup: [-1, 0], arrowdown: [1, 0], arrowleft: [0, -1], arrowright: [0, 1] }[k]; if (e.code === 'KeyR') return run(() => turn(e.shiftKey ? -1 : 1)); if (e.code === 'KeyF') return run(flip); if (k === 'escape') return run(letGo); if (k === 'enter' && !e.target.closest?.('.grip, .toolbar, .hdr-acts')) return run(put); if (d && !ghost) return run(() => { pinned = true; const m = (G.st.N - 1)/2; show(m, m); }); if (d) return run(() => { pinned = true; const [r, c] = mid(ghost.cells); show(r + d[0], c + d[1]); }); }
+  if (sel && handy()) { const d = { arrowup: [-1, 0], arrowdown: [1, 0], arrowleft: [0, -1], arrowright: [0, 1] }[k]; if (e.code === 'KeyR') return run(() => turn(e.shiftKey ? -1 : 1)); if (e.code === 'KeyF') return run(flip); if (k === 'escape') return run(letGo); if (k === 'enter' && !e.target.closest?.('.grip, .toolbar, .hdr-acts')) return run(put); if (d && !ghost) return run(() => { pinned = true; const m = (G.st.N - 1)/2; show(m, m); }); if (d) return run(() => { pinned = true; const [r, c] = mid(ghost.cells); show(r + d[0], c + d[1]); }); }
   if (RV && ['arrowleft', 'arrowright', 'home', 'end'].includes(k)) return run(() => { stopReplay(); lookAt(k === 'arrowleft' ? RV.k - 1 : k === 'arrowright' ? RV.k + 1 : k === 'home' ? 0 : RV.total); });
   const b = { KeyZ: $('undoBtn'), KeyN: $('newBtn') }[e.code]; if (b && !e.repeat && b.offsetParent && !b.disabled) run(() => b.click());
 });
