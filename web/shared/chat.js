@@ -18,11 +18,10 @@
 // textContent. Chat never changes game state.
 //
 // Panel (browser only): QChat.mount(container, { model, title, placeholder, open, getName, from, canSend, send,
-//                                                quick, typing })
+//                                                typing })
 //   canSend() returns '' or the reason sending is not possible now.
 //   send(msg) returns true when the line went out on the wire.
 //   A line sent faster than the model's gap waits in the panel's queue (shown dimmed) and goes out when the gap has passed.
-//   quick: true adds a row of short replies above the input (hidden while the input has text).
 //   typing() is called (at most every 3 s) while this side types; ui.typing() shows the other side's "typing" line.
 //   people() (names online) adds an @ button and, while @… is typed, the names to choose from; marks(text) says which parts
 //   of a line call somebody: [from, to, me]; invite(text) an invitation to a room in it, drawn as a card. ui.at(name) starts a line to that person.
@@ -31,7 +30,6 @@
   'use strict';
   const CAP = 50, MAX_TEXT = 200, MAX_NAME = 16, GAP_MS = 1000, FUTURE_MS = 60000;
   const QUEUE_MAX = 5, SAME_RUN_MS = 5 * 60000, TYPING_SEND_MS = 3000, TYPING_SHOW_MS = 4000;
-  const QUICK = ['안녕하세요', '잘 부탁해요', '잘 뒀어요', 'GG', '잠시만요', '👍'];
   const CTRL = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]/g;
   const ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
   const EDIT_MS = 5 * 60000, LINKS = 8, KEY_RE = /^[0-9a-f]{32}$/;
@@ -190,7 +188,7 @@
 .qchat-empty{color:var(--dim,#667085);font-size:12.5px;text-align:center;margin:auto}
 .qchat-jump{position:absolute;right:6px;bottom:8px;display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:var(--surface,#fff);color:var(--ink,#1b2330);box-shadow:0 0 0 1px var(--line,#d0d7e2),0 6px 18px -4px rgba(0,0,0,.45);cursor:pointer;animation:qchatRise .18s ease-out}
 .qchat-jump svg{width:20px;height:20px}
-.qchat-jump i{position:absolute;right:-4px;top:-5px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--qc,var(--p1,#2563eb));color:#fff;font-size:11.5px;font-style:normal;font-weight:800;line-height:20px;text-align:center}
+.qchat-jump i{position:absolute;right:-4px;top:-5px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--qc,var(--p1,#2563eb));color:var(--qon,#fff);font-size:11.5px;font-style:normal;font-weight:800;line-height:20px;text-align:center}
 .qchat-jump[hidden]{display:none}
 @keyframes qchatRise{from{opacity:0;transform:translateY(6px)}}
 .qchat-typing{display:flex;align-items:center;gap:3px;font-size:12px;color:var(--dim,#667085)}
@@ -200,15 +198,10 @@
 .qchat-typing i:nth-child(3){animation-delay:.3s}
 .qchat-typing span{margin-left:5px}
 @keyframes qchatDot{0%,60%,100%{opacity:.3}30%{opacity:1}}
-.qchat-quick{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:0 1px}
-.qchat-quick::-webkit-scrollbar{display:none}
-.qchat-quick[hidden]{display:none}
-.qchat-chip{flex:none;min-height:30px;padding:0 11px;border-radius:999px;border:1px solid var(--line,#d0d7e2);background:var(--surface,#fff);color:inherit;font:inherit;font-size:12.5px;font-weight:700;white-space:nowrap;cursor:pointer;transition:transform .12s}
-.qchat-chip:active{transform:scale(.95)}
 .qchat-msg{position:relative}
 .qchat-msg strong{padding:0 4px;border-radius:5px;background:color-mix(in srgb,var(--qc,var(--p1,#2563eb)) 24%,transparent);color:color-mix(in srgb,var(--qc,var(--p1,#2563eb)) 62%,var(--ink,#1b2330));font-weight:750;-webkit-box-decoration-break:clone;box-decoration-break:clone}
-.qchat-msg.mine strong{background:rgb(255 255 255/.26);color:inherit}
-.qchat-msg.me strong{background:var(--qc,var(--p1,#2563eb));color:#fff}
+.qchat-msg.mine strong{background:color-mix(in srgb,currentColor 24%,transparent);color:inherit}
+.qchat-msg.me strong{background:var(--qc,var(--p1,#2563eb));color:var(--qon,#fff)}
 .qchat-msg.me>span{box-shadow:0 0 0 2px var(--qc,var(--p1,#2563eb))}
 .qchat-msg em{margin-left:6px;font-size:11px;font-style:normal;opacity:.65;white-space:nowrap}
 .qchat-msg.gone>span{background:none!important;color:var(--dim,#667085)!important;box-shadow:inset 0 0 0 1px var(--line,#d0d7e2)}
@@ -229,8 +222,7 @@
 .qi-go{grid-column:1/-1;display:grid;place-items:center;min-height:40px;border-radius:12px;background:var(--p1,#2563eb);color:var(--bg,#fff);font-size:14.5px;font-weight:750;transition:transform .12s}
 .qchat-inv:active .qi-go{transform:scale(.97)}
 .qchat-msg[data-at] b{cursor:pointer}
-.qchat-form{position:relative;margin:0;border-radius:23px;background:var(--surface-2,#f1f4f9);box-shadow:inset 0 0 0 1px var(--line,#d0d7e2);transition:box-shadow .15s}
-.qchat-form:focus-within{box-shadow:inset 0 0 0 1.5px var(--qc,var(--p1,#2563eb))}
+.qchat-form{position:relative;margin:0;border-radius:23px;background:var(--surface-2,#f1f4f9);box-shadow:inset 0 0 0 1px var(--line,#d0d7e2)}
 .qchat-row{display:flex;align-items:flex-end;padding:4px}
 .qchat-row textarea{flex:1;min-width:0;height:38px;max-height:108px;padding:8px 6px 8px 14px;border:0;outline:0;background:none;color:inherit;font:inherit;font-size:16px;line-height:22px;resize:none;overflow-y:auto;scrollbar-width:none}
 .qchat .qchat-row textarea:is(:focus,:focus-visible){outline:0;border:0;box-shadow:none}
@@ -238,7 +230,8 @@
 .qchat-at+textarea{padding-left:2px}
 .qchat-at,.qchat-send{flex:none;display:grid;place-items:center;width:38px;height:38px;padding:0;border:0;border-radius:50%;background:none;color:var(--dim,#667085);font:inherit;font-size:19px;font-weight:650;line-height:1;cursor:pointer;transition:background .15s,color .15s,transform .12s}
 .qchat-at:active,.qchat-send:active{transform:scale(.9)}.qchat-send svg{width:20px;height:20px}
-.qchat-form.can .qchat-send{background:var(--qc,var(--p1,#2563eb));color:#fff}
+.qchat-form.can .qchat-send{background:var(--qc,var(--p1,#2563eb));color:var(--qon,#fff)}
+@supports (color:oklch(from red l c h)){.qchat{--qon:oklch(from var(--qc,var(--p1,#2563eb)) clamp(0,(.78 - l)*1000,1) 0 0)}}
 .qchat-bar{display:flex;align-items:center;gap:9px;padding:8px 6px 3px 14px;font-size:13px}.qchat-bar[hidden]{display:none}
 .qchat-bar svg{flex:none;width:17px;height:17px;color:var(--qc,var(--p1,#2563eb))}.qchat-bar div{flex:1;min-width:0;line-height:1.35}.qchat-bar b,.qchat-bar p{display:block;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.qchat-bar p{color:var(--dim,#667085)}
 .qchat-bar button{flex:none;display:grid;place-items:center;width:38px;height:38px;padding:0;border:0;border-radius:50%;background:none;color:var(--dim,#667085);cursor:pointer}.qchat-bar button svg{color:inherit}
@@ -248,7 +241,7 @@
 .qchat-who button[aria-selected=true]{background:color-mix(in srgb,var(--qc,var(--p1,#2563eb)) 22%,transparent)}.qchat-who kbd{margin-left:auto;font:inherit;font-size:12px;color:var(--dim,#667085);visibility:hidden}.qchat-who button[aria-selected=true] kbd{visibility:visible}@media (pointer:coarse){.qchat-who kbd{display:none}}
 .qchat-note{min-height:0;font-size:12px;color:var(--p2,#c2410c);text-align:center}
 .qchat-note:empty{display:none}
-@media (prefers-reduced-motion:reduce){.qchat-jump,.qchat-typing i,.qchat-acts,.qchat-who,.qchat-msg.flash>span{animation:none}.qchat-msg.pending,.qchat-chip{transition:none}}`;
+@media (prefers-reduced-motion:reduce){.qchat-jump,.qchat-typing i,.qchat-acts,.qchat-who,.qchat-msg.flash>span{animation:none}.qchat-msg.pending{transition:none}}`;
 
   // same-site links in a line become tappable (room invites); anything else stays plain text
   function names(el, x, marks) {
@@ -287,7 +280,6 @@
     const uid = 'qchat' + (++seq);
     const el = document.createElement('section');
     el.className = 'qchat'; el.dataset.open = '0';
-    const chips = o.quick ? QUICK.map((q, i) => `<button type="button" class="qchat-chip" data-i="${i}">${esc(tr(q))}</button>`).join('') : '';
     el.innerHTML = `
       <button type="button" class="qchat-head" aria-expanded="false" aria-controls="${uid}-body">
         <span class="qchat-title"></span><span class="qchat-count" hidden></span>
@@ -299,7 +291,6 @@
           <button type="button" class="qchat-jump" hidden></button>
         </div>
         <div class="qchat-typing" hidden><i></i><i></i><i></i><span></span></div>
-        ${o.quick ? `<div class="qchat-quick" hidden>${chips}</div>` : ''}
         <form class="qchat-form" autocomplete="off">
           ${o.people ? `<div class="qchat-who" id="${uid}-who" role="listbox" aria-label="${esc(tr('사람 부르기'))}" hidden></div>` : ''}
           <div class="qchat-bar" hidden><i></i><div><b></b><p></p></div><button type="button" aria-label="${esc(tr('취소'))}">${ICON.x}</button></div>
@@ -314,7 +305,7 @@
     const head = el.querySelector('.qchat-head'), body = el.querySelector('.qchat-body');
     const listEl = el.querySelector('.qchat-list'), form = el.querySelector('.qchat-form');
     const input = form.querySelector('textarea'), note = el.querySelector('.qchat-note'), count = el.querySelector('.qchat-count');
-    const jump = el.querySelector('.qchat-jump'), typingEl = el.querySelector('.qchat-typing'), quickEl = o.quick ? el.querySelector('.qchat-quick') : null;
+    const jump = el.querySelector('.qchat-jump'), typingEl = el.querySelector('.qchat-typing');
     const whoEl = el.querySelector('.qchat-who'), atBtn = el.querySelector('.qchat-at'), bar = el.querySelector('.qchat-bar'), acts = document.createElement('div'); acts.className = 'qchat-acts';
     let task = null, picked = '';      // task: {kind: 're' | 'pen', id, n, x, was}: the line being answered or changed; picked: the line whose buttons are shown
     el.querySelector('.qchat-title').textContent = tr(o.title || '채팅');
@@ -331,19 +322,17 @@
     // keyboard: the panel stays in the page flow; when the field gets focus, bring the form into view
     // (the browser moves the view with the keyboard, so the input rises and falls with it)
     input.addEventListener('focus', () => setTimeout(() => form.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 250));
-    // tapping send or a chip must not steal focus from the field, otherwise the keyboard closes on every send
+    // tapping send must not steal focus from the field, otherwise the keyboard closes on every send
     form.querySelector('.qchat-send').addEventListener('mousedown', e => e.preventDefault());
-    if (quickEl) quickEl.addEventListener('mousedown', e => e.preventDefault());
     function updateCount() {
       count.hidden = !unread || open;
       count.textContent = unread > 9 ? '9+' : String(unread);
     }
     function setNote(text) { note.textContent = text ? tr(text) : ''; }
-    // showing or hiding the chip row changes the list height: keep a list that was at its newest line there
-    function syncChips() {
+    // the field grows with its text and the list gives way: keep a list that was at its newest line there
+    function fit() {
       const was = pinned, has = !!sanitizeText(input.value); form.classList.toggle('can', has);
       input.style.height = 'auto'; input.style.height = Math.max(38, Math.min(108, input.scrollHeight)) + 'px';
-      if (quickEl) quickEl.hidden = has || !!task;
       if (was && open) listEl.scrollTop = listEl.scrollHeight;
     }
     function updateJump() {
@@ -455,7 +444,7 @@
       render(true);
       if (queue.length) flushTimer = setTimeout(flush, 0);
     }
-    // a typed line or a quick reply: shown at once as pending, sent when the gap allows
+    // a typed line: shown at once as pending, sent when the gap allows
     function say(text) {
       const x = sanitizeText(text);
       if (!x) return false;
@@ -496,7 +485,7 @@
       if ((v.slice(0, t.from) + say + rest).length > MAX_TEXT) return; pickedAt = performance.now();
       input.value = v.slice(0, t.from) + say + rest;
       input.focus({ preventScroll: true }); const c = t.from + say.length; input.setSelectionRange(c, c);
-      syncChips(); seek();
+      fit(); seek();
     }
     if (whoEl) {
       for (const n of [whoEl, atBtn]) n.addEventListener('mousedown', e => e.preventDefault());
@@ -513,7 +502,7 @@
       atBtn.addEventListener('click', () => {
         if (!o.people().length) { setNote('지금 부를 사람이 없어요'); return; }
         setNote('');
-        if (!typed()) { const c = input.selectionStart ?? input.value.length, v = input.value, a = (c && !/\s$/.test(v.slice(0, c)) ? ' ' : '') + '@'; if (v.length + a.length > MAX_TEXT) return; input.value = v.slice(0, c) + a + v.slice(c); input.focus({ preventScroll: true }); input.setSelectionRange(c + a.length, c + a.length); syncChips(); }
+        if (!typed()) { const c = input.selectionStart ?? input.value.length, v = input.value, a = (c && !/\s$/.test(v.slice(0, c)) ? ' ' : '') + '@'; if (v.length + a.length > MAX_TEXT) return; input.value = v.slice(0, c) + a + v.slice(c); input.focus({ preventScroll: true }); input.setSelectionRange(c + a.length, c + a.length); fit(); }
         input.focus({ preventScroll: true }); seek();
       });
     }
@@ -522,7 +511,7 @@
     function aim(t, text) {
       task = t; bar.hidden = !t; form.classList.toggle('pen', !!t && t.kind === 'pen');
       if (t) { bar.querySelector('i').innerHTML = ICON[t.kind]; bar.querySelector('b').textContent = t.kind === 're' ? tr('답장') + ' · ' + tr(t.n) : tr('수정'); bar.querySelector('p').textContent = t.x; }
-      if (text != null) input.value = text; syncChips(); seek(); if (t) { input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); }
+      if (text != null) input.value = text; fit(); seek(); if (t) { input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); }
     }
     const lineOf = id => model.list().find(m => m.id === id);
     const answer = m => aim({ kind: 're', id: m.id, n: m.n, x: m.x }, task && task.kind === 'pen' ? '' : null), rewrite = m => aim({ kind: 'pen', id: m.id, n: m.n, x: m.x }, m.x);
@@ -576,20 +565,16 @@
     input.addEventListener('input', e => {
       // one line only: on a phone, and after a Korean letter, Enter comes as a line break
       if (/\n/.test(input.value)) { const c = input.selectionStart, brk = e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph'; input.value = input.value.replace(/\s*\n\s*/g, brk ? '' : ' '); input.setSelectionRange(Math.min(c, input.value.length), Math.min(c, input.value.length)); if (brk && !wantPick && performance.now() - pickedAt > 150) return form.requestSubmit(); }
-      syncChips(); seek();
+      fit(); seek();
       // tell the other side we are typing: a tiny message that older clients ignore, at most one per 3 s
       if (!o.typing || !sanitizeText(input.value) || (o.canSend && o.canSend())) return;
       const now = Date.now();
       if (now - lastTyping >= TYPING_SEND_MS) { lastTyping = now; o.typing(); }
     });
-    if (quickEl) quickEl.addEventListener('click', e => {
-      const b = e.target.closest('button[data-i]');
-      if (b) say(QUICK[+b.dataset.i]);
-    });
 
     container.replaceChildren(el);
     setOpen(!!o.open);
-    syncChips();
+    fit();
     return {
       el, model,
       refresh,
@@ -604,7 +589,7 @@
     };
   }
 
-  const api = { CAP, MAX_TEXT, MAX_NAME, GAP_MS, EDIT_MS, QUICK, hash, sanitizeText, sanitizeName, normalize, createModel, mount };
+  const api = { CAP, MAX_TEXT, MAX_NAME, GAP_MS, EDIT_MS, hash, sanitizeText, sanitizeName, normalize, createModel, mount };
   if (typeof module === 'object' && module && module.exports) module.exports = api;
   root.QChat = api;
 })(typeof window !== 'undefined' ? window : globalThis);

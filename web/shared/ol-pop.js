@@ -77,12 +77,10 @@
 .op-chat .qchat-msg:has(+ .qchat-msg.cont) time{display:none}
 .op-chat .qchat-msg.mine{align-self:flex-end;align-items:flex-end}
 .op-chat .qchat-msg.mine b{display:none}
-.op-chat .qchat-msg.mine span{background:var(--qc,var(--p1));color:#fff;border-radius:16px 16px 5px 16px}
+.op-chat .qchat-msg.mine span{background:var(--qc,var(--p1));color:var(--qon,#fff);border-radius:16px 16px 5px 16px}
 .op-chat .qchat-view{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
 .op-chat .qchat-msg.pending span{opacity:.75}
 .op-chat .qchat-typing{padding:0 6px;font-size:12px}
-.op-chat .qchat-quick{padding:0 2px}
-.op-chat .qchat-chip{background:var(--surface);border-color:var(--line);font-size:13px;min-height:32px}
 .op-av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:800;font-size:16px;flex:none;background:var(--dim)}
 .op-room{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;background:var(--surface);color:inherit;text-decoration:none}
 .op-room .g{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;color:#fff;font-weight:800;flex:none;background:var(--gc,var(--p1))}

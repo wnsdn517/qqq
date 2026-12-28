@@ -196,7 +196,6 @@
       canSend: () => (up() ? '' : '상대가 연결되면 보낼 수 있어요'),
       send: m => tx({ t: 'chat', m }),
       typing: () => tx({ t: 'typing' }),   // tiny message: older clients ignore unknown types
-      quick: true,
     };
     const pop = window.OlPop && window.OlPop.roomChat(o);
     if (pop) { chatUi = pop; const h = $('olChat'); if (h) h.hidden = true; }
