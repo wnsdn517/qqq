@@ -238,10 +238,12 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
     const p = gl.createProgram(), all = [sh(gl.VERTEX_SHADER, vs), sh(gl.FRAGMENT_SHADER, fs)]; for (const s of all) gl.attachShader(p, s); gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p);
     return { p, check() { if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(all.map(s => gl.getShaderInfoLog(s)).join('') || gl.getProgramInfoLog(p) || 'link'); }, u: new Proxy({}, { get: (t, k) => k in t ? t[k] : (t[k] = gl.getUniformLocation(p, k)) }) };   // looked up once by name
   }
-  function compile() {
+  // [vertex, fragment] of the lamp, the table, the pieces made of triangles and the room behind. The home page has the driver make them ready too (warm.js): only the very same text is found again
+  function sources(art) {
     const { both, view, grid, own } = art.glsl, all = grid ? both.replace('/*GRID*/', GRID) : both;
-    lamp = program(LFS(all)); main = program(FS(all, view, grid, own)); solid = art.mesh ? program(MESHF(all, view, grid, art.mesh), MESHV(art.mesh)) : null;
+    return [[VS, LFS(all)], [VS, FS(all, view, grid, own)], art.mesh ? [MESHV(art.mesh), MESHF(all, view, grid, art.mesh)] : null, art.sky ? [VS, SKYFS(art.sky.frag)] : null];
   }
+  function compile() { [lamp, main, solid] = sources(art).slice(0, 3).map(s => s && program(s[1], s[0])); }
   function build() {
     lamp.check(); main.check(); solid?.check();
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -553,7 +555,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
     hush(v, ms) { hushTo = still.matches ? 0 : v; hushMs = ms || 900; if (on && hushTo !== hush) wake(); }, slow(r, ms) { if (still.matches) return; rate = r; slowTill = now() + ms; }, get clock() { return T; },
     lead(v) { if (v === share) return; share = v; if (on && name === 'play' && !run) { seats(); wake(); } }, refuse() { if (on) hand.refuse(); },
     get onland() { return land; }, set onland(f) { landed = f; }, from: 0, ontap: null, ontake: null, onbrush: null, grip: false, get rubbing() { return on && !!hand.rubbing; },
-    behind() { if (on && back) paintBack(last); }, cut, mount, view, sync, repaint, enable, ring, wake, lift, ray, spot,
+    behind() { if (on && back) paintBack(last); }, cut, mount, sources, view, sync, repaint, enable, ring, wake, lift, ray, spot,
     use(a) { if (a === art) return; const was = on || !!waiting; if (was) stop(); art = a; pace = a.pace || pace; if (was && start() && on && live) { shown = null; sync(live); } },
     demo(list, from) { demo = list; demoFrom = from || 0; demoAt = demoFrom; if (on && name === 'lobby') wake(); },
     weight(v) { heft = v; },

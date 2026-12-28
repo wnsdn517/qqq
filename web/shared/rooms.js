@@ -61,7 +61,7 @@ vec3 air(vec3 ro, vec3 rd, float T){
     if (light > .06 || !edge) return [light, whose]; const u = t/1300*2*Math.PI, beat = Math.pow(Math.max(0, Math.sin(u)), 3) + .5*Math.pow(Math.max(0, Math.sin(u - 1.1)), 5); return [edge*beat*.42, share < .5 ? near : 1 - near];
   };
   const give = a => { if (a && a.glsl && !a.sky && !a.glsl.own && !done.has(a)) { done.add(a); a.glsl = { ...a.glsl, view: thin(a.glsl.view) }; a.sky = { frag: frag(p), mood }; } return a; };
-  const { mount, use, sync, lead, ring } = S;
+  const { mount, use, sync, lead, ring, sources } = S; S.sources = a => sources(give(a));
   S.mount = o => { give(o.art); return mount.call(S, o); }; S.use = a => use.call(S, give(a));
   S.sync = g => { if (g) { near = g.near ?? 0; over = (g.win ?? null) !== null; } return sync.call(S, g); }; S.lead = x => { share = x ?? .5; return lead.call(S, x); };
   S.ring = w => { if (S.at === 'play' || S.at === 'end') { light = Math.min(1.5, Math.max(light, (w.amp ?? .8)*.5)); whose = w.c ? 1 : 0; } return ring.call(S, w); };
