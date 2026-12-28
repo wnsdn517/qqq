@@ -32,6 +32,7 @@
   // the AI model a game counts for: played from start to end by a person alone, without undo or hint, at a set level.
   // null: AI vs AI, played on from a record, helped, a shared record, or a record from before the model was kept
   const modelOf = r => { const m = r.engine || r.model, M = Records.models; return r.mode === 'ai' && m && !r.custom && !r.watch && !r.helped && !r.shared && LEVEL[r.level] && (!M || M.list.includes(m)) ? m : null; };
+  const KEPT = () => window.__chatTest || !TEST && !/^(localhost|[\d.]+|\[.*\]|.*\.(local|test))$/.test(location.hostname); let saying = Promise.resolve();      // not from a copy of the site on this computer
   let statsP = null, sent = Promise.resolve();   // sent: the last result on its way, so the totals read after it include it
   const Cloud = {
     // a finished game -> everyone's win rates (shared records opened here are someone else's game)
@@ -47,6 +48,11 @@
     share(r) {
       return rpc('share_record', { p_game: r.game, p_record: r }).then(id => BASE.href + r.game + '/#s=' + id);
     },
+    // the lobby chat is kept on the server (supabase/chat.sql). A line goes there after it went out over the broker, one after the other: a change must
+    // not overtake its line. Lines: what is new since a number, or the lines before a time
+    // the answer is true for a line of the site's owner: the server knows them by the key of their device, and only what it says so counts
+    say(line) { if (!KEPT()) return Promise.resolve(false); const go = (n) => rpc('chat_say', { p_line: line, p_key: Sync.read().k || null }, true).catch(e => { if (!/cloud 4/.test(e.message) && n < 5) return new Promise(ok => setTimeout(ok, 3000*(n + 1))).then(() => go(n + 1)); }); return saying = saying.then(() => go(0)); },
+    lines(after, before) { return KEPT() ? rpc('chat_read', { p_after: after || 0, p_before: before || null }) : Promise.reject(new Error('not here')); },
     // everyone's results vs the AI: { [game]: { easy: { w, l, d }, ... } } (player's side), cached 5 min per tab
     stats() {
       if (statsP) return statsP;

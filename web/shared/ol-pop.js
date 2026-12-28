@@ -76,7 +76,7 @@
 .op-chat .qchat-msg.mine.cont span{border-radius:16px 5px 5px 16px}
 .op-chat .qchat-msg:has(+ .qchat-msg.cont) time{display:none}
 .op-chat .qchat-msg.mine{align-self:flex-end;align-items:flex-end;max-width:calc(100% - 110px)}.op-chat .qchat-msg.mine:has(.qchat-inv){max-width:calc(100% - 76px)}
-.op-chat .qchat-msg.mine b{display:none}
+.op-chat .qchat-msg.mine b{display:none}.op-chat .qchat-msg.mine b.own{display:block;margin-right:2px;font-size:0}
 .op-chat .qchat-msg.mine span{background:var(--qc,var(--p1));color:var(--qon,#fff);border-radius:16px 16px 5px 16px}
 .op-chat .qchat-view{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
 .op-chat .qchat-msg.pending span{opacity:.75}
