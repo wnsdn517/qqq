@@ -561,7 +561,7 @@
       initChat();
       if (!chatModel || !window.QChat || !host) return null;
       const ui = window.QChat.mount(host, {
-        model: chatModel, title: '로비 채팅', placeholder: '메시지 입력', open: true, quick: true,
+        model: chatModel, title: '로비 채팅', placeholder: '메시지 입력', open: true,
         getName: () => nick, from: () => sid,
         canSend: () => (client && client.connected ? '' : '로비에 연결되면 보낼 수 있어요'),
         send: publishChat, marks, invite,
