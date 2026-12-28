@@ -125,6 +125,9 @@
     },
     // 무르기 in the game on the page, oldest first: save() puts them into the record. A page empties it when a game begins
     undos: [],
+    // the saved game that is on the page now: the one of the address, or the one just finished (until the list of moves gets shorter: a new game)
+    last: null,
+    here() { const at = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash), g = (location.pathname.match(/([a-z0-9]+)(?:\.html|\/)?$/) || [])[1]; if (at) return this.find(g, at[1]); if (this.last && MoveList.texts.length < this.last.moveCount) this.last = null; return this.last; },
     // the game goes back to its first n moves: called while the list still shows the moves that go
     cut(n) {
       const t = MoveList.texts.slice(n).map(x => String(x).slice(0, 60)); if (!t.length) return;
@@ -149,7 +152,7 @@
         db[r.game] = [r, ...this.list(r.game)].slice(0, MAX);
         localStorage.setItem(KEY, JSON.stringify(db));
         try { const s = readStats(); s[r.game] = tally(s[r.game] || {}, r); localStorage.setItem(SKEY, JSON.stringify(s)); } catch {}
-        Cloud.report(r);
+        Cloud.report(r); this.last = r;
         return r;
       } catch { return null; }   // quota or private mode: fail quietly, the game keeps working
     },
@@ -346,6 +349,15 @@
 
   // Records rows. opts: { names: {game: title} (show game name), href(rec) -> link (다시 보기), onDelete(rec), empty: text }
   const RecordList = {
+    // the game goes into the chat (of the room, else the public one) as a card that opens it
+    toChat(r) {
+      const say = () => window.Fx?.ask ? window.Fx.ask({ title: '채팅에 보내지 못했어요', body: '인터넷 연결을 확인해 주세요.', cancel: '닫기', ok: '확인' }) : alert('채팅에 보내지 못했어요');
+      const pop = window.OlPop ? Promise.resolve(window.OlPop) : window.__olPopP ||= new Promise(ok => { const s = document.createElement('script'); s.src = new URL('ol-pop.js', BASE).href; s.onload = () => ok(window.OlPop || null); s.onerror = () => ok(null); document.head.append(s); });
+      const words = [modeText(r), resText(r), (r.moveCount ?? (r.moves || []).length) + '수'].filter(Boolean).join(' · ');
+      return Promise.all([Cloud.share(r), pop]).then(([url, P]) => P ? P.post(words + ' ' + url) : false).then(ok => { if (!ok) say(); }, say);
+    },
+    // the older pages have one button for both ways
+    send: r => window.Fx?.ask ? new Promise(ok => window.Fx.ask({ title: '이 판 보내기', body: '받은 사람은 이 판을 다시 볼 수 있어요.', cancel: '링크 복사', onCancel: () => RecordList.share(r).finally(ok), ok: '채팅에 보내기', confirm: () => RecordList.toChat(r).finally(ok) })) : RecordList.share(r),
     // a link that opens the record on any device: the phone's share sheet, or the clipboard
     share(r) {
       const say = (title, body) => window.Fx?.ask ? window.Fx.ask({ title, body, cancel: '닫기', ok: '확인' }) : alert(title + (body ? '\n' + body : ''));
@@ -425,7 +437,7 @@
         li.append(row);
         if (opts.onDelete) {
           const sh = el('button', 'rec-del rec-share'); sh.type = 'button'; sh.setAttribute('aria-label', '기록 링크 공유'); sh.title = '링크 공유';
-          sh.onclick = () => { sh.disabled = true; RecordList.share(r).finally(() => { sh.disabled = false; }); };
+          sh.onclick = () => { sh.disabled = true; RecordList.send(r); setTimeout(() => { sh.disabled = false; }, 600); };
           li.append(sh);
           const d = el('button', 'rec-del'); d.type = 'button'; d.setAttribute('aria-label', '기록 삭제'); d.title = '삭제';
           d.onclick = () => {

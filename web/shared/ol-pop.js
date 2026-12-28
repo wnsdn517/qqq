@@ -67,7 +67,7 @@
 .op-chat .qchat-body{flex:1;display:flex;flex-direction:column;min-height:0;padding:0;gap:10px}
 .op-chat .qchat-body[hidden]{display:none}
 .op-chat .qchat-list{flex:1;max-height:none;min-height:0;padding:4px 2px;background:none;gap:10px;border-radius:0}
-.op-chat .qchat-msg{display:flex;flex-direction:column;align-items:flex-start;max-width:84%;font-size:14px}
+.op-chat .qchat-msg{display:flex;flex-direction:column;align-items:flex-start;max-width:calc(100% - 44px);font-size:14px}
 .op-chat .qchat-msg b{font-size:11.5px;margin:0 0 3px 6px;color:var(--dim);font-weight:700}
 .op-chat .qchat-msg span{padding:8px 13px;border-radius:16px 16px 16px 5px;background:var(--surface-2);line-height:1.4}
 .op-chat .qchat-msg time{margin:3px 6px 0;font-size:10.5px;opacity:.8}
@@ -75,7 +75,7 @@
 .op-chat .qchat-msg.cont span{border-radius:5px 16px 16px 5px}
 .op-chat .qchat-msg.mine.cont span{border-radius:16px 5px 5px 16px}
 .op-chat .qchat-msg:has(+ .qchat-msg.cont) time{display:none}
-.op-chat .qchat-msg.mine{align-self:flex-end;align-items:flex-end}
+.op-chat .qchat-msg.mine{align-self:flex-end;align-items:flex-end;max-width:calc(100% - 110px)}.op-chat .qchat-msg.mine:has(.qchat-inv){max-width:calc(100% - 76px)}
 .op-chat .qchat-msg.mine b{display:none}
 .op-chat .qchat-msg.mine span{background:var(--qc,var(--p1));color:var(--qon,#fff);border-radius:16px 16px 5px 16px}
 .op-chat .qchat-view{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
@@ -319,7 +319,7 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
     const who = [...(snap.people || []).map(p => p.n), snap.me].filter(Boolean).slice(0, 4), was = el.faces.dataset.k ? el.faces.dataset.k.split('\n') : null, k = snap.connected ? who.join('\n') : '';
     if (el.faces.dataset.k !== k) { el.faces.dataset.k = k; el.faces.innerHTML = k ? who.map(n => `<i class="op-av${was && !was.includes(n) ? ' in' : ''}" style="background:${hue(n)}">${esc(first(nickOf(n)))}</i>`).join('') : ''; el.faces.hidden = !k; }
     const m = S.lobbyUi && S.lobbyUi.model.list().filter(m => m.s !== 'sys' && !m.d).pop(), inv = m && lobby.invite ? lobby.invite(m.x) : null;
-    const say = !snap.connected ? `<b>${esc(T('전체 채팅'))}</b>${esc(T(snap.failed ? '연결 안 됨' : '연결 중'))}` : m ? `<b>${esc(m.n === '익명' ? T('익명') : nickOf(m.n))}</b>${esc(inv ? inv.name + ' · ' + T('한 판 할 사람을 찾아요') : m.x)}` : `<b>${esc(T('전체 채팅'))}</b>${esc(T(snap.count + '명 접속 중'))}`;
+    const say = !snap.connected ? `<b>${esc(T('전체 채팅'))}</b>${esc(T(snap.away ? '다른 창에서 사용 중' : snap.failed ? '연결 안 됨' : '연결 중'))}` : m ? `<b>${esc(m.n === '익명' ? T('익명') : nickOf(m.n))}</b>${esc(inv ? inv.name + ' · ' + (inv.replay || T('한 판 할 사람을 찾아요')) : m.x)}` : `<b>${esc(T('전체 채팅'))}</b>${esc(T(snap.count + '명 접속 중'))}`;
     if (el.last.dataset.k !== say) { const first = !el.last.dataset.k; el.last.dataset.k = say; el.last.firstChild.innerHTML = say; el.last.classList.remove('new'); if (!first) { void el.last.offsetWidth; el.last.classList.add('new'); } }
     el.here.textContent = snap.connected && m ? snap.count : '';
   }
@@ -362,8 +362,8 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
     const showing = S.open && S.tab === kind, who = m.n === '익명' ? T('익명') : nickOf(m.n);
     if (!showing) { S.unread[kind]++; if (me) S.me = true; badge(); }
     if (S.bar && kind === 'chat') drawBar(S.snap || lobby.snapshot());
-    const inv = kind === 'chat' && lobby && lobby.invite ? lobby.invite(m.x) : null; if (inv) S.rooms.add(inv.code);
-    if (inv && !me) { if (!S.open) toast(who, inv.name + ' · ' + T('한 판 할 사람을 찾아요'), kind, { href: inv.href, g: inv.g }); return; }
+    const inv = kind === 'chat' && lobby && lobby.invite ? lobby.invite(m.x) : null; if (inv && inv.code) S.rooms.add(inv.code);
+    if (inv && !me) { if (!S.open) toast(who, inv.name + ' · ' + (inv.replay || T('한 판 할 사람을 찾아요')), kind, { href: inv.href, g: inv.g }); return; }
     if (S.bar && !me && inSight()) return;      // the line itself says it
     if (!S.open) toast(me ? who + ' · ' + T(lobby && lobby.answers && lobby.answers(m) ? '내 말에 답했어요' : '나를 불렀어요') : (kind === 'room' ? T('상대 채팅') + ' · ' : S.room ? T('전체 채팅') + ' · ' : '') + who, m.x, kind, { me });
   }
@@ -394,7 +394,7 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
     // pill + header: inside a room they show the room's state, otherwise the lobby's
     el.live.classList.toggle('off', rs ? rs.cls === 'off' : !snap.connected);
     el.live.classList.toggle('wait', !!rs && rs.cls === 'wait');
-    el.count.textContent = rs ? rs.text : snap.connected ? T(snap.count + '명 접속 중') : T(snap.failed ? '연결 안 됨' : '연결 중');
+    el.count.textContent = rs ? rs.text : snap.connected ? T(snap.count + '명 접속 중') : T(snap.away ? '다른 창에서 사용 중' : snap.failed ? '연결 안 됨' : '연결 중');
     if (rs) {
       el.dot.className = 'op-dot' + (rs.cls === 'off' ? '' : ' ' + rs.cls);
       el.label.textContent = rs.text;
@@ -445,8 +445,17 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
     roomChat(opts) {
       build();
       if (!window.QChat) return null;
-      S.roomUi = window.QChat.mount(el.panes.room.querySelector('[data-host=room]'), Object.assign({ open: true, title: '대화', placeholder: '상대에게 메시지' }, opts));
+      S.roomUi = window.QChat.mount(el.panes.room.querySelector('[data-host=room]'), Object.assign({ open: true, title: '대화', placeholder: '상대에게 메시지', invite: x => window.Lobby && Lobby.invite ? Lobby.invite(x) : null }, opts));
       return S.roomUi;
+    },
+    // puts a line into the chat of the room, or into the public one, and shows it there -> whether it went (RecordList.toChat)
+    async post(text) {
+      mount(); const room = () => S.room && S.room.connected && S.roomUi;
+      for (let i = 0; i < 60; i++) {
+        const ui = room() || (lobby && lobby.snapshot().connected && S.lobbyUi); if (ui) { this.open(ui === S.roomUi ? 'room' : 'chat'); await new Promise(ok => setTimeout(ok, 180)); return ui.say(text); }
+        await new Promise(ok => setTimeout(ok, 150));
+      }
+      return false;
     },
     incoming(m) { build(); incoming('room', m); },
     call(m) { build(); incoming('chat', m, true); },

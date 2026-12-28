@@ -134,7 +134,7 @@
       if (small.matches) for (const e of [odds, ...(verdict ? [said] : []), graph, viewer]) game.insertBefore(e, bar);
       else { if (verdict) panel.firstElementChild.append(said); panel.append(odds, graph); rail.insertBefore(viewer, rail.querySelector('.records')); sheet(false); }
     };
-    log.onclick = $('vwLog').onclick = $('resLog').onclick = () => sheet(true); $('sheetBg').onclick = () => sheet(false);
+    talk(); log.onclick = $('vwLog').onclick = $('resLog').onclick = () => sheet(true); $('sheetBg').onclick = () => sheet(false);
     rail.addEventListener('click', e => { if (body.classList.contains('sheet-open') && e.target.closest('.mv')) sheet(false); });
     Fx.pull(rail, { when: () => small.matches && body.classList.contains('sheet-open'), bg: $('sheetBg'), close: () => sheet(false) });
     addEventListener('keydown', e => { if (e.key === 'Escape') sheet(false); }); small.addEventListener('change', put); put();
@@ -190,10 +190,21 @@
   // a running game has to be given up before a new one; winner: its name, for two at one board
   const giveUp = (run, winner) => Fx.ask({ title: '기권할까요?', body: winner ? `${winner} 승리` : '이 판은 상대의 승리로 끝나요.', cancel: '계속 두기', ok: '기권', confirm: run });
   // what can be done with a saved game
+  const TALK = '<path d="M12 4.500c-4.700 0-8 2.900-8 6.700 0 2.200 1.100 4.100 2.900 5.300L6.500 20l3.700-2.200c.600.100 1.200.100 1.800.100 4.700 0 8-2.900 8-6.700s-3.300-6.700-8-6.700z"/>';
   const record = (title, rec, del) => menu(title, [
+    { blue: true, icon: TALK, head: '채팅에 보내기', small: '채팅에서 바로 이 판을 볼 수 있어요', wait: true, run: () => RecordList.toChat(rec) },
     { icon: '<path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/>', head: '링크 보내기', small: '링크를 받은 사람은 이 판을 볼 수 있어요', wait: true, run: () => RecordList.share(rec) },
     { icon: '<path d="M5 7.500h14M9.500 7.500V5h5v2.500M7 7.500l.800 11.500h8.400L17 7.500"/>', head: '이 기록 지우기', small: '지운 기록은 되돌릴 수 없어요', bad: true, run: del },
   ]);
+
+  // a finished game on the page can go into the chat: over the list of moves, in the bar of the viewer and on the card of the result
+  function talk() {
+    const all = [['copyMoves', 'moves-copy', 'beforebegin'], ['vwX', 'vw-x', 'beforebegin'], ['resLog', 'res-log', 'afterend']].flatMap(([at, cls, where]) => {
+      const n = $(at); if (!n) return []; const b = document.createElement('button'); b.type = 'button'; b.className = cls + ' to-chat'; b.title = '채팅에 보내기'; b.setAttribute('aria-label', '채팅에 보내기'); b.innerHTML = icon(TALK, 1.9); b.hidden = true; n.insertAdjacentElement(where, b);
+      b.onclick = () => { const r = Records.here(); if (!r) return; for (const x of all) x.disabled = true; RecordList.toChat(r).finally(() => { for (const x of all) x.disabled = false; }); }; return [b];
+    });
+    const look = () => { const on = !!Records.here(); for (const b of all) b.hidden = !on; }; document.addEventListener('movelist:render', look); addEventListener('hashchange', look); look();
+  }
 
   // ---------- the hand over the lit table (stage-scene.js, quoridor-scene.js) ----------
   // at(): {on, name: 'lobby' | 'play' | 'end', tilt: the camera's, up: the board stands upright, eye: {m: its turn, x y f h} or null, px: canvas pixels to one of css, mine: may the player move}

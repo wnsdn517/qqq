@@ -150,6 +150,8 @@
       },
       clear() { list = []; ids = new Set(); seeds.clear(); lastFrom.clear(); version++; save(); },
       // a room chat belongs to one room: switching to another code starts empty, coming back to the same code keeps its lines
+      // another page of this browser has written since: its lines are taken
+      reload() { if (!per) return; list = []; ids = new Set(); seeds.clear(); load(tag); version++; },
       bind(t) { t = String(t || ''); if (t === tag) return; tag = t; load(t); version++; },
       // history lines from the broker (older than what we saw live): no rate limit, kept in time order
       restore(raw, now) {
@@ -207,12 +209,13 @@
 .qchat-msg.gone>span{background:none!important;color:var(--dim,#667085)!important;box-shadow:inset 0 0 0 1px var(--line,#d0d7e2)}
 .qchat-re{display:flex;align-items:center;gap:6px;max-width:100%;min-height:28px;margin:0 0 3px;padding:2px 8px;border:0;background:none;color:var(--dim,#667085);font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
 .qchat-re svg{flex:none;width:14px;height:14px}.qchat-re u{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;text-decoration:none;font-weight:750;white-space:nowrap}.qchat-re q{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;quotes:none}
-.qchat-acts{position:absolute;z-index:3;top:-34px;left:0;display:flex;gap:2px;padding:3px;border-radius:13px;background:var(--surface,#fff);color:var(--ink,#1b2330);box-shadow:0 0 0 1px var(--line,#d0d7e2),0 8px 22px -6px rgba(0,0,0,.5);animation:qchatRise .12s ease-out}
-.qchat-msg.mine .qchat-acts{left:auto;right:0}.qchat-acts.low{top:calc(100% - 4px)}
-.qchat-acts::before{content:'';position:absolute;z-index:-1;inset:-10px}.qchat-msg .qchat-acts.side{left:calc(100% + 6px);right:auto}.qchat-msg.mine .qchat-acts.side{left:auto;right:calc(100% + 6px)}
-.qchat-acts button{display:grid;place-items:center;min-width:36px;height:34px;padding:0;border:0;border-radius:10px;background:none;color:inherit;font:inherit;font-size:13px;font-weight:700;white-space:nowrap;cursor:pointer}.qchat-acts svg{width:19px;height:19px}
-@media (hover:hover){.qchat-acts button:hover{background:var(--surface-2,#f1f4f9)}}@media (pointer:coarse){.qchat-acts{top:-42px}.qchat-acts button{min-width:46px;height:42px}}
-.qchat-acts button.sure{padding:0 12px;background:#d92d20!important;color:#fff}
+/* what can be done with a line: signs on the bare ground beside it, each drawn stroke by stroke as it comes */
+.qchat-acts{position:absolute;display:flex;color:var(--dim,#667085)}.qchat-acts::before{content:'';position:absolute;inset:-8px -6px}
+.qchat-acts button{position:relative;display:grid;place-items:center;width:34px;height:34px;padding:0;border:0;background:none;color:inherit;font:inherit;font-size:13px;font-weight:750;white-space:nowrap;cursor:pointer;transition:color .15s,transform .2s cubic-bezier(.2,.9,.3,1)}
+.qchat-acts svg{width:20px;height:20px}.qchat-acts button:active{transform:scale(.82)}@media (hover:hover){.qchat-acts button:hover{color:var(--ink,#1b2330)}}
+.qchat-acts button.sure{width:auto;padding:0 8px;color:#e5484d!important}
+.qchat-draw path{stroke-dasharray:1 1.2;stroke-dashoffset:1.1;animation:qchatDraw .42s cubic-bezier(.4,0,.2,1) var(--d,0s) forwards}.qchat-draw path+path{animation-delay:calc(var(--d,0s) + .16s)}@keyframes qchatDraw{to{stroke-dashoffset:0}}
+.qchat-msg{touch-action:pan-y}.qchat-swipe{position:absolute;display:grid;place-items:center;width:40px;height:40px;color:var(--dim,#667085);font-style:normal;pointer-events:none;transition:color .12s}.qchat-swipe svg{width:25px;height:25px}.qchat-swipe path{stroke-dasharray:1 1.2}.qchat-swipe.on{color:var(--qc,var(--p1,#2563eb))}
 .qchat-msg.flash>span{animation:qchatFlash 1.1s ease-out}@keyframes qchatFlash{0%,40%{box-shadow:0 0 0 3px var(--qc,var(--p1,#2563eb))}100%{box-shadow:0 0 0 3px transparent}}
 .qchat-msg .qchat-inv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center;width:236px;max-width:100%;margin:0;padding:12px;border-radius:18px;background:var(--surface-2,#f1f4f9);color:var(--ink,#1b2330);font-weight:400;text-align:left;text-decoration:none;box-sizing:border-box}
 .qchat-inv .game-ic{display:grid;place-items:center;width:46px;height:46px;border-radius:13px;overflow:hidden;color:#fff;font-size:20px;font-style:normal;font-weight:800;background:var(--dim,#667085)}
@@ -224,24 +227,28 @@
 .qchat-msg[data-at] b{cursor:pointer}
 .qchat-form{position:relative;margin:0;border-radius:23px;background:var(--surface-2,#f1f4f9);box-shadow:inset 0 0 0 1px var(--line,#d0d7e2)}
 .qchat-row{display:flex;align-items:flex-end;padding:4px}
-.qchat-row textarea{flex:1;min-width:0;height:38px;max-height:108px;padding:8px 6px 8px 14px;border:0;outline:0;background:none;color:inherit;font:inherit;font-size:16px;line-height:22px;resize:none;overflow-y:auto;scrollbar-width:none}
+.qchat-row textarea{position:relative;display:block;width:100%;box-sizing:border-box;margin:0;height:38px;max-height:108px;padding:8px 6px 8px 14px;border:0;outline:0;background:none;color:inherit;font:inherit;font-size:16px;line-height:22px;resize:none;overflow-y:auto;scrollbar-width:none}
 .qchat .qchat-row textarea:is(:focus,:focus-visible){outline:0;border:0;box-shadow:none}
 .qchat-row textarea::placeholder{color:var(--dim,#667085);opacity:1;white-space:nowrap}
-.qchat-at+textarea{padding-left:2px}
+.qchat-at+.qchat-field>*{padding-left:2px}
+.qchat-field{position:relative;display:grid;flex:1;min-width:0}
+/* the rest of the word that is being typed, faint behind it: a tap on it, Tab or the right arrow puts it in */
+.qchat-ghost{position:absolute;z-index:1;inset:0;padding:8px 6px 8px 14px;overflow:hidden;font-size:16px;line-height:22px;white-space:pre-wrap;overflow-wrap:break-word;color:transparent;pointer-events:none}
+.qchat-ghost b{color:var(--dim,#667085);font-weight:inherit;opacity:.75;pointer-events:auto;cursor:pointer;animation:qchatGhost .16s ease-out}.qchat-ghost b::after{content:'\\21E5';display:inline-block;margin-left:8px;padding:0 6px;border-radius:6px;background:color-mix(in srgb,currentColor 20%,transparent);font-size:12px;line-height:18px;vertical-align:1px}@media (pointer:coarse){.qchat-ghost b::after{display:none}}@keyframes qchatGhost{from{opacity:0}}
 .qchat-at,.qchat-send{flex:none;display:grid;place-items:center;width:38px;height:38px;padding:0;border:0;border-radius:50%;background:none;color:var(--dim,#667085);font:inherit;font-size:19px;font-weight:650;line-height:1;cursor:pointer;transition:background .15s,color .15s,transform .12s}
-.qchat-at:active,.qchat-send:active{transform:scale(.9)}.qchat-send svg{width:20px;height:20px}
+.qchat-at:active,.qchat-send:active{transform:scale(.9)}.qchat-send{overflow:hidden}.qchat-send svg{width:20px;height:20px}
 .qchat-form.can .qchat-send{background:var(--qc,var(--p1,#2563eb));color:var(--qon,#fff)}
 @supports (color:oklch(from red l c h)){.qchat{--qon:oklch(from var(--qc,var(--p1,#2563eb)) clamp(0,(.78 - l)*1000,1) 0 0)}}
 .qchat-bar{display:flex;align-items:center;gap:9px;padding:8px 6px 3px 14px;font-size:13px}.qchat-bar[hidden]{display:none}
 .qchat-bar svg{flex:none;width:17px;height:17px;color:var(--qc,var(--p1,#2563eb))}.qchat-bar div{flex:1;min-width:0;line-height:1.35}.qchat-bar b,.qchat-bar p{display:block;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.qchat-bar p{color:var(--dim,#667085)}
 .qchat-bar button{flex:none;display:grid;place-items:center;width:38px;height:38px;padding:0;border:0;border-radius:50%;background:none;color:var(--dim,#667085);cursor:pointer}.qchat-bar button svg{color:inherit}
-.qchat-who{position:absolute;z-index:4;left:0;right:0;bottom:calc(100% + 8px);display:flex;flex-direction:column;max-height:228px;padding:5px;border-radius:18px;background:var(--surface,#fff);box-shadow:0 0 0 1px var(--line,#d0d7e2),0 14px 34px -8px rgba(0,0,0,.55);overflow-y:auto;overscroll-behavior:contain;animation:qchatRise .14s ease-out}.qchat-who[hidden]{display:none}
-.qchat-who button{flex:none;display:flex;align-items:center;gap:10px;min-height:42px;padding:4px 10px;border:0;border-radius:13px;background:none;color:inherit;font:inherit;font-size:14.5px;font-weight:650;text-align:left;cursor:pointer}
-.qchat-who button i{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:color-mix(in srgb,var(--qc,var(--p1,#2563eb)) 24%,transparent);font-size:13px;font-style:normal;font-weight:800}
-.qchat-who button[aria-selected=true]{background:color-mix(in srgb,var(--qc,var(--p1,#2563eb)) 22%,transparent)}.qchat-who kbd{margin-left:auto;font:inherit;font-size:12px;color:var(--dim,#667085);visibility:hidden}.qchat-who button[aria-selected=true] kbd{visibility:visible}@media (pointer:coarse){.qchat-who kbd{display:none}}
+.qchat-who{display:flex;flex-direction:column;max-height:152px;padding:6px 6px 0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}.qchat-who[hidden]{display:none}
+.qchat-who button{flex:none;display:flex;align-items:center;gap:9px;height:36px;padding:0 9px;border:0;border-radius:18px;background:none;color:var(--dim,#667085);font:inherit;font-size:14.5px;text-align:left;cursor:pointer;transition:background .12s,color .12s}@media (pointer:coarse){.qchat-who button{height:42px}}
+.qchat-who button i{flex:none;width:9px;height:9px;border-radius:50%}
+.qchat-who button[aria-selected=true]{background:color-mix(in srgb,currentColor 9%,transparent);color:var(--ink,#1b2330);font-weight:700}
 .qchat-note{min-height:0;font-size:12px;color:var(--p2,#c2410c);text-align:center}
 .qchat-note:empty{display:none}
-@media (prefers-reduced-motion:reduce){.qchat-jump,.qchat-typing i,.qchat-acts,.qchat-who,.qchat-msg.flash>span{animation:none}.qchat-msg.pending{transition:none}}`;
+@media (prefers-reduced-motion:reduce){.qchat-jump,.qchat-typing i,.qchat-ghost b,.qchat-msg.flash>span{animation:none}.qchat-draw path{animation:none;stroke-dashoffset:0}.qchat-msg.pending{transition:none}}`;
 
   // same-site links in a line become tappable (room invites); anything else stays plain text
   function names(el, x, marks) {
@@ -266,7 +273,9 @@
     }
   }
   const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const QUICK = ['안녕하세요', '안녕히 계세요', '잘 부탁해요', '잘 뒀어요', '좋은 수예요', '한 판 더 해요', '잠시만요', '수고하셨어요', '고마워요', '축하해요', 'GG'];      // offered while they are typed
   const ICON = { re: svg('<path d="M9.500 6 4 11.500 9.500 17"/><path d="M4.500 11.500H14a6 6 0 0 1 6 6V19"/>'), pen: svg('<path d="m4.500 19.500 1-4.500L16 4.500 19.500 8 9 18.500z"/><path d="m13.500 7 3.500 3.500"/>'), bin: svg('<path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 12.500h9l1-12.500M10.500 11v5M13.500 11v5"/>'), x: svg('<path d="M7 7l10 10M17 7 7 17"/>'), down: svg('<path d="m6 9.500 6 6 6-6"/>'), send: svg('<path d="M12 19V5.500M6 11.500l6-6 6 6"/>') };
+  for (const k in ICON) ICON[k] = ICON[k].replaceAll('<path ', '<path pathLength="1" ');
   let styled = false, seq = 0;
   function hhmm(t) {
     const d = new Date(t);
@@ -296,7 +305,7 @@
           <div class="qchat-bar" hidden><i></i><div><b></b><p></p></div><button type="button" aria-label="${esc(tr('취소'))}">${ICON.x}</button></div>
           <div class="qchat-row">
             ${o.people ? `<button type="button" class="qchat-at" aria-label="${esc(tr('사람 부르기'))}" title="${esc(tr('사람 부르기'))}">@</button>` : ''}
-            <textarea rows="1" maxlength="${MAX_TEXT}" enterkeyhint="send" spellcheck="false" autocomplete="off" autocorrect="off" aria-label="${esc(tr('메시지'))}"></textarea>
+            <div class="qchat-field"><div class="qchat-ghost" aria-hidden="true" hidden></div><textarea rows="1" maxlength="${MAX_TEXT}" enterkeyhint="send" spellcheck="false" autocomplete="off" autocorrect="off" aria-label="${esc(tr('메시지'))}"></textarea></div>
             <button type="submit" class="qchat-send" aria-label="${esc(tr('보내기'))}" title="${esc(tr('보내기'))}">${ICON.send}</button>
           </div>
         </form>
@@ -306,7 +315,7 @@
     const listEl = el.querySelector('.qchat-list'), form = el.querySelector('.qchat-form');
     const input = form.querySelector('textarea'), note = el.querySelector('.qchat-note'), count = el.querySelector('.qchat-count');
     const jump = el.querySelector('.qchat-jump'), typingEl = el.querySelector('.qchat-typing');
-    const whoEl = el.querySelector('.qchat-who'), atBtn = el.querySelector('.qchat-at'), bar = el.querySelector('.qchat-bar'), acts = document.createElement('div'); acts.className = 'qchat-acts';
+    const whoEl = el.querySelector('.qchat-who'), atBtn = el.querySelector('.qchat-at'), bar = el.querySelector('.qchat-bar'), acts = document.createElement('div'), ghost = el.querySelector('.qchat-ghost'); acts.className = 'qchat-acts qchat-draw';
     let task = null, picked = '';      // task: {kind: 're' | 'pen', id, n, x, was}: the line being answered or changed; picked: the line whose buttons are shown
     el.querySelector('.qchat-title').textContent = tr(o.title || '채팅');
     input.placeholder = tr(o.placeholder || '메시지 입력');
@@ -340,7 +349,19 @@
       jump.innerHTML = ICON.down + (newCount ? `<i>${newCount > 99 ? '99+' : newCount}</i>` : ''); jump.setAttribute('aria-label', newCount ? tr(newCount + '개 새 메시지') : tr('최신 메시지로 이동'));
     }
     function hideTyping() { clearTimeout(typingTimer); typingTimer = 0; typingEl.hidden = true; }
+    // the lines that stay glide to where they belong, a new one comes in: ours rises out of the field, the others' unfold from their corner
+    const EASE = 'cubic-bezier(.2,.9,.25,1)', moving = () => open && !reduce() && !document.hidden && listEl.clientHeight > 0;
+    const spots = () => new Map([...listEl.children].filter(l => l.dataset.k).map(l => [l.dataset.k, [l.getBoundingClientRect().top, l.dataset.v]]));
+    function glide(was) {
+      if (!was || !moving()) return; const box = listEl.getBoundingClientRect(), rows = [...listEl.children].filter(l => l.dataset.k), fresh = rows.filter(l => !was.has(l.dataset.k)), news = was.size && fresh.length <= 3 || rows.length === 1 && !was.size ? fresh : [];
+      for (const [l, y] of rows.map(l => [l, l.getBoundingClientRect().top])) {
+        const old = was.get(l.dataset.k), mine = l.classList.contains('mine'); if (y > box.bottom + 200 || y < box.top - 300) continue;
+        if (old) { const d = old[0] - y; if (Math.abs(d) > 1 && Math.abs(d) < 400) l.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 340, easing: EASE }); if (old[1] !== l.dataset.v) l.querySelector(':scope>span')?.animate([{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: EASE }); }
+        else if (news.includes(l)) { l.style.transformOrigin = mine ? '100% 100%' : '0 100%'; l.animate([{ opacity: 0, transform: mine ? 'translateY(54px) scale(.8)' : 'translateY(16px) scale(.72)' }, { opacity: 1, offset: .45 }, { opacity: 1, transform: 'none' }], { duration: mine ? 400 : 440, easing: mine ? EASE : 'cubic-bezier(.2,1.35,.4,1)' }); }
+      }
+    }
     function render(force) {
+      const before = moving() ? spots() : null;
       const real = model.list();
       const wasPinned = pinned, top = listEl.scrollTop;
       // lines from the other side that were not on screen before this draw
@@ -363,14 +384,14 @@
         if (m.d) li.classList.add('gone'); if (!sys && !m.pending && !m.d) li.dataset.id = m.id;
         if (o.marks && !m.mine && !sys && o.marks(m.x).some(k => k[2])) li.classList.add('me');
         if (o.people && !m.mine && !sys && m.n !== '익명') li.dataset.at = m.n;
-        const text = document.createElement('span'); if (m.d) text.textContent = tr('지운 메시지예요'); else fill(text, sys ? tr(m.x) : m.x, sys ? null : o.marks);
+        li.dataset.k = m.id; li.dataset.v = (m.d ? 1 : 0) + '/' + (m.e || 0); const text = document.createElement('span'); if (m.d) text.textContent = tr('지운 메시지예요'); else fill(text, sys ? tr(m.x) : m.x, sys ? null : o.marks);
         if (m.e && !m.d) { const em = document.createElement('em'); em.textContent = tr('수정됨'); text.append(em); }
         // an invitation: which game it is and one button; the address itself says nothing to anybody
         const inv = o.invite && !sys ? o.invite(m.x) : null; let card = null;
         if (inv) {
           const box = (cls, s) => { const d = document.createElement('div'); d.className = cls; d.textContent = s; return d; }, t = document.createElement('div');
-          card = document.createElement(m.mine ? 'div' : 'a'); card.className = 'qchat-inv'; if (!m.mine) card.href = inv.href;
-          t.append(box('qi-name', inv.name), box('qi-say', tr(m.mine ? '초대를 올렸어요' : '한 판 할 사람을 찾아요'))); card.append(inv.icon(), t); if (!m.mine) card.append(box('qi-go', tr('방 입장')));
+          card = document.createElement(m.mine && !inv.replay ? 'div' : 'a'); card.className = 'qchat-inv'; if (card.tagName === 'A') { card.href = inv.href; card.draggable = false; } if (inv.replay) card.dataset.replay = '';
+          t.append(box('qi-name', inv.name), box('qi-say', inv.replay || tr(m.mine ? '초대를 올렸어요' : '한 판 할 사람을 찾아요'))); card.append(inv.icon(), t); if (!m.mine || inv.replay) card.append(box('qi-go', tr(inv.replay ? '다시 보기' : '방 입장')));
           if (inv.words) { text.textContent = ''; names(text, inv.words, o.marks); }
         }
         const parts = [];
@@ -389,7 +410,7 @@
       if (!open) { newCount = 0; updateJump(); return; }
       if (force || wasPinned) { listEl.scrollTop = listEl.scrollHeight; pinned = true; newCount = 0; }
       else { listEl.scrollTop = top; newCount += arrived; }
-      updateJump();
+      updateJump(); glide(before);
     }
     listEl.addEventListener('scroll', () => {
       pinned = listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight < 24;
@@ -474,10 +495,36 @@
       if (!whoEl) return;
       const t = typed(), k = t && squash(t.word), was = hits[cur];
       hits = t ? o.people().filter(n => squash(n).startsWith(k) && !(squash(n) === k && /\s$/.test(t.word))).slice(0, 30) : [];
-      whoEl.hidden = !hits.length; if (!hits.length) { whoEl.replaceChildren(); input.removeAttribute('aria-activedescendant'); return; }
-      whoEl.replaceChildren(...hits.map((n, i) => { const b = document.createElement('button'), c = document.createElement('i'), name = document.createElement('div'), key = document.createElement('kbd'); b.type = 'button'; b.id = uid + '-who' + i; b.tabIndex = -1; b.setAttribute('role', 'option'); c.textContent = Array.from(n)[0]; name.textContent = n; key.textContent = 'Enter'; b.append(c, name, key); b.onclick = () => put(n); b.onpointermove = e => { if (e.pointerType === 'mouse' && cur !== i) point(i); }; return b; }));
+      if (hits.length === 1 && squash(hits[0]) === k) hits = [];      // it stands there whole
+      // one name: the faint rest in the field is enough. More: the field opens upwards and shows them
+      const show = hits.length > 1, turn = show === whoEl.hidden, before = turn && moving() ? spots() : null, tall = form.offsetHeight; whoEl.hidden = !show; input.removeAttribute('aria-activedescendant');
+      whoEl.replaceChildren(...(show ? hits : []).map((n, i) => { const b = document.createElement('button'), c = document.createElement('i'), name = document.createElement('span'); let h = 0; for (const ch of n) h = (h*31 + ch.codePointAt(0)) >>> 0; b.type = 'button'; b.id = uid + '-who' + i; b.tabIndex = -1; b.setAttribute('role', 'option'); c.style.background = `hsl(${h % 360} 58% 52%)`; name.textContent = n; b.append(c, name); b.onclick = () => put(n); b.onpointermove = e => { if (e.pointerType === 'mouse' && cur !== i) { point(i); hint(); } }; return b; }));
+      if (turn) { if (pinned && open) listEl.scrollTop = listEl.scrollHeight; if (before) unfold(tall, before, whoEl.children); }
+      if (!hits.length) return;
       point(Math.max(0, hits.indexOf(was)));
     }
+    // the rest of what is being typed: a name after @ (the marked one of the list), or a common phrase at the beginning of a line or after a call
+    let tail = '';
+    function hint() {
+      const v = input.value, end = input.selectionStart === v.length && input.selectionEnd === v.length, t = typed(); tail = '';
+      if (end && t && hits.length) { const n = hits[cur], k = squash(t.word).length; let i = 0, c = 0; while (i < n.length && c < k) { if (!/\s/.test(n[i])) c++; i++; } tail = n.slice(i); }
+      else if (end && v && !(task && task.kind === 'pen')) {
+        const m = o.marks ? o.marks(v) : [], x = v.slice(m.length ? m[m.length - 1][1] : 0).replace(/^\s+/, '').toLowerCase();
+        const p = x && QUICK.map(tr).find(q => q.length > x.length && q.toLowerCase().startsWith(x)); if (p) tail = p.slice(x.length);
+      }
+      if (v.length + tail.length > MAX_TEXT) tail = ''; ghost.hidden = !tail; if (!tail) { ghost.textContent = ''; return; }
+      const b = ghost.querySelector('b') || document.createElement('b'); b.textContent = tail; ghost.replaceChildren(v, b); ghost.scrollTop = input.scrollTop;
+    }
+    // puts the rest in; a Korean letter still being put together is finished first
+    let wantTail = false;
+    function take() { if (!tail) return; if (hits.length && typed()) return put(hits[cur]); input.value += tail; input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); fit(); seek(); hint(); }
+    ghost.addEventListener('mousedown', e => e.preventDefault()); ghost.addEventListener('click', take);
+    input.addEventListener('keydown', e => {
+      const k = e.code || e.key; if (!tail || e.shiftKey || hits.length || !(k === 'Tab' || k === 'ArrowRight' && input.selectionStart === input.value.length)) return;
+      e.preventDefault(); if (e.isComposing) wantTail = true; else take();
+    });
+    input.addEventListener('compositionend', () => { if (wantTail) setTimeout(() => { wantTail = false; hint(); take(); }, 0); });
+    for (const n of ['keyup', 'click', 'blur']) input.addEventListener(n, () => { if (n === 'blur') { ghost.hidden = true; tail = ''; } else hint(); });
     function put(name) {
       const t = typed() || { from: input.selectionStart ?? input.value.length, to: input.selectionStart ?? input.value.length }, v = input.value;
       const gap = t.from && !/\s$/.test(v.slice(0, t.from)) ? ' ' : '', say = gap + '@' + name + ' ';
@@ -485,33 +532,39 @@
       if ((v.slice(0, t.from) + say + rest).length > MAX_TEXT) return; pickedAt = performance.now();
       input.value = v.slice(0, t.from) + say + rest;
       input.focus({ preventScroll: true }); const c = t.from + say.length; input.setSelectionRange(c, c);
-      fit(); seek();
+      fit(); seek(); hint();
     }
     if (whoEl) {
       for (const n of [whoEl, atBtn]) n.addEventListener('mousedown', e => e.preventDefault());
       input.addEventListener('click', seek);
       // up and down go through the names, Enter, Tab or the right arrow puts the marked one in; a Korean letter still being put together is finished first
       input.addEventListener('keydown', e => {
-        if (whoEl.hidden) return; const k = e.code || e.key;
-        if (k === 'ArrowDown' || k === 'ArrowUp') { e.preventDefault(); return point(cur + (k === 'ArrowDown' ? 1 : -1)); }
-        if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); hits = []; whoEl.hidden = true; return; }
+        if (!hits.length || e.shiftKey) return; const k = e.code || e.key;
+        if (k === 'ArrowDown' || k === 'ArrowUp') { e.preventDefault(); point(cur + (k === 'ArrowDown' ? 1 : -1)); return hint(); }
+        if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); hits = []; whoEl.hidden = true; whoEl.replaceChildren(); return hint(); }
         if (!(k === 'Enter' || k === 'NumpadEnter' || k === 'Tab' || (k === 'ArrowRight' && input.selectionStart === input.value.length))) return;
         e.preventDefault(); e.stopImmediatePropagation(); if (e.isComposing) wantPick = true; else put(hits[cur]);
       });
       input.addEventListener('compositionend', () => { if (wantPick) setTimeout(() => { wantPick = false; if (hits.length) put(hits[cur]); }, 0); });
       atBtn.addEventListener('click', () => {
         if (!o.people().length) { setNote('지금 부를 사람이 없어요'); return; }
-        setNote('');
+        setNote(''); const only = o.people(); if (only.length === 1 && !typed()) return put(only[0]);
         if (!typed()) { const c = input.selectionStart ?? input.value.length, v = input.value, a = (c && !/\s$/.test(v.slice(0, c)) ? ' ' : '') + '@'; if (v.length + a.length > MAX_TEXT) return; input.value = v.slice(0, c) + a + v.slice(c); input.focus({ preventScroll: true }); input.setSelectionRange(c + a.length, c + a.length); fit(); }
-        input.focus({ preventScroll: true }); seek();
+        input.focus({ preventScroll: true }); seek(); hint();
       });
     }
 
     // ---------- answering, changing and taking back ----------
+    function unfold(tall, was, rows) {
+      const d = form.offsetHeight - tall; glide(was); if (d <= 0) return;
+      form.animate([{ clipPath: `inset(${d}px 0 0 0 round 23px)` }, { clipPath: 'inset(0 0 0 0 round 23px)' }], { duration: 300, easing: EASE }); let k = 0;
+      for (const n of rows) n.animate([{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { duration: 300, delay: Math.min(k++, 4)*25, fill: 'backwards', easing: EASE });
+    }
     function aim(t, text) {
-      task = t; bar.hidden = !t; form.classList.toggle('pen', !!t && t.kind === 'pen');
-      if (t) { bar.querySelector('i').innerHTML = ICON[t.kind]; bar.querySelector('b').textContent = t.kind === 're' ? tr('답장') + ' · ' + tr(t.n) : tr('수정'); bar.querySelector('p').textContent = t.x; }
-      if (text != null) input.value = text; fit(); seek(); if (t) { input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); }
+      const was = moving() && !!t !== !!task ? spots() : null, tall = form.offsetHeight; task = t; bar.hidden = !t; form.classList.toggle('pen', !!t && t.kind === 'pen');
+      if (t) { bar.querySelector('i').className = 'qchat-draw'; bar.querySelector('i').innerHTML = ICON[t.kind]; bar.querySelector('b').textContent = t.kind === 're' ? tr('답장') + ' · ' + tr(t.n) : tr('수정'); bar.querySelector('p').textContent = t.x; }
+      if (text != null) input.value = text; fit(); seek(); hint(); if (was) unfold(tall, was, bar.children);
+      if (t) { input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); }
     }
     const lineOf = id => model.list().find(m => m.id === id);
     const answer = m => aim({ kind: 're', id: m.id, n: m.n, x: m.x }, task && task.kind === 'pen' ? '' : null), rewrite = m => aim({ kind: 'pen', id: m.id, n: m.n, x: m.x }, m.x);
@@ -526,19 +579,42 @@
     function offer(id) {
       const li = id && [...listEl.children].find(n => n.dataset.id === id), m = li && lineOf(id); picked = li && m ? id : ''; if (!picked) { acts.remove(); return; }
       if (acts.parentNode === li) return; const can = model.can(id, Date.now()), b = (k, word) => `<button type="button" data-do="${k}" aria-label="${esc(tr(word))}" title="${esc(tr(word))}">${ICON[k]}</button>`;
-      acts.innerHTML = b('re', '답장') + (can ? (o.invite && o.invite(m.x) ? '' : b('pen', '수정')) + b('bin', '삭제') : ''); acts.className = 'qchat-acts'; acts.style.top = ''; li.append(acts);
-      // beside the line where there is room for them, else over it, and under the topmost one
-      const say = li.querySelector(':scope > span') || li.querySelector('.qchat-inv'); acts.style.left = ''; if (say && listEl.clientWidth - say.offsetWidth > acts.offsetWidth + 18) { acts.classList.add('side'); if (!m.mine) acts.style.left = say.offsetLeft + say.offsetWidth + 6 + 'px'; acts.style.top = say.offsetTop + (say.offsetHeight - acts.offsetHeight)/2 + 'px'; } else acts.classList.toggle('low', li.offsetTop - listEl.scrollTop < 40);
+      acts.innerHTML = (m.mine ? '' : b('re', '답장')) + (can ? b('bin', '삭제') + (o.invite && o.invite(m.x) ? '' : b('pen', '수정')) : '') + (m.mine ? b('re', '답장') : ''); acts.style.minWidth = ''; li.append(acts);      // the answer stands next to the line
+      [...acts.children].forEach((n, i, l) => n.style.setProperty('--d', (m.mine ? l.length - 1 - i : i)*.06 + 's'));
+      const say = li.querySelector(':scope > span') || li.querySelector('.qchat-inv'); acts.style.top = say.offsetTop + (say.offsetHeight - 34)/2 + 'px'; acts.style.left = m.mine ? 'auto' : say.offsetLeft + say.offsetWidth + 6 + 'px'; acts.style.right = m.mine ? li.offsetWidth - say.offsetLeft + 6 + 'px' : 'auto';
     }
     acts.addEventListener('mousedown', e => e.preventDefault());
     acts.addEventListener('click', e => {
       const b = e.target.closest('button'), m = b && lineOf(picked); e.stopPropagation(); if (!m) return;
-      if (b.dataset.do === 'bin' && !b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = tr('지울까요?'); return; }
+      if (b.dataset.do === 'bin' && !b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = tr('지울까요?'); acts.style.minWidth = acts.offsetWidth + 'px'; acts.replaceChildren(b); return; }      // the question stands where the finger or the mouse is
       acts.remove(); picked = ''; if (b.dataset.do === 're') answer(m); else if (b.dataset.do === 'pen') rewrite(m); else { if (task && task.id === m.id) aim(null, task.kind === 'pen' ? '' : null); alter(m.id, null); }
     });
     listEl.addEventListener('pointerover', e => { if (e.pointerType !== 'mouse') return; const li = e.target.closest('.qchat-msg'); offer(li ? li.dataset.id : ''); });
     listEl.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') offer(''); });
-    let touch = false; listEl.addEventListener('pointerdown', e => { touch = e.pointerType !== 'mouse'; });
+    // a finger draws the line aside: the sign of an answer is drawn on the ground it leaves, as far as it has gone; let go when it is whole, and the answer begins
+    let touch = false, drag = null, slid = 0; const FAR = 58;
+    const shift = (li, x) => { for (const n of li.children) if (n !== drag?.sign && n !== acts) n.style.transform = x ? `translateX(${x}px)` : ''; };
+    listEl.addEventListener('pointerdown', e => { touch = e.pointerType !== 'mouse'; const li = e.target.closest('.qchat-msg'); drag = touch && e.isPrimary && li?.dataset.id ? { li, id: li.dataset.id, x: e.clientX, y: e.clientY } : null; });
+    listEl.addEventListener('pointermove', e => {
+      if (!drag || !e.isPrimary) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.sign) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { drag = null; return; } if (Math.abs(dx) < 9 || Math.abs(dx) < Math.abs(dy)*1.3) return;
+        if (!drag.li.isConnected) { drag = null; return; } offer(''); const say = drag.li.querySelector(':scope > span') || drag.li.querySelector('.qchat-inv'), s = drag.sign = document.createElement('i'), left = dx > 0; drag.way = left ? 1 : -1; s.className = 'qchat-swipe'; s.innerHTML = ICON.re; s.style[left ? 'left' : 'right'] = (left ? say.offsetLeft : drag.li.offsetWidth - say.offsetLeft - say.offsetWidth) + 6 + 'px'; s.style.top = say.offsetTop + (say.offsetHeight - 40)/2 + 'px'; drag.li.prepend(s); try { listEl.setPointerCapture(e.pointerId); } catch { }
+      }
+      const go = Math.max(0, (dx*drag.way - 9)*.8), x = go < FAR ? go : FAR + (go - FAR)*.2, p = Math.min(1, go/FAR); shift(drag.li, x*drag.way);
+      const [a, b] = drag.sign.querySelectorAll('path'); b.style.strokeDashoffset = 1.1*(1 - Math.min(1, p/.65)); a.style.strokeDashoffset = 1.1*(1 - Math.max(0, (p - .6)/.4));
+      if (p === 1 !== !!drag.on) { drag.on = p === 1; drag.sign.classList.toggle('on', drag.on); if (drag.on) { if (navigator.vibrate) try { navigator.vibrate(8); } catch { } if (!reduce()) drag.sign.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: 240, easing: 'ease-out' }); } }
+    });
+    const letGo = e => {
+      const d = drag; if (!d || !d.sign) { drag = null; return; } slid = performance.now(); const from = d.li.lastElementChild.style.transform; shift(d.li, 0); drag = null;
+      if (!reduce()) { for (const n of d.li.children) if (n !== d.sign) n.animate([{ transform: from }, { transform: 'none' }], { duration: 300, easing: 'cubic-bezier(.2,1.2,.4,1)' }); d.sign.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' }).finished.then(() => d.sign.remove(), () => { }); } else d.sign.remove();
+      const m = d.on && e.type === 'pointerup' && lineOf(d.id); if (m) answer(m);
+    };
+    for (const n of ['pointerup', 'pointercancel']) listEl.addEventListener(n, letGo);
+    listEl.addEventListener('click', e => {
+      if (performance.now() - slid < 350) { e.preventDefault(); e.stopImmediatePropagation(); return; }      // the end of a drag is no tap
+      const a = e.target.closest('a[data-replay]'); if (a && window.Online?.connected) { e.preventDefault(); window.open(a.href, '_blank', 'noopener'); }      // a running game stays where it is
+    }, true);
     listEl.addEventListener('click', e => {
       const re = e.target.closest('.qchat-re'), b = e.target.closest('b'), li = e.target.closest('.qchat-msg');
       if (re) { const at = [...listEl.children].find(n => n.dataset.id === re.dataset.to); if (at) { at.scrollIntoView({ block: 'center', behavior: reduce() ? 'auto' : 'smooth' }); at.classList.remove('flash'); void at.offsetWidth; at.classList.add('flash'); } return; }
@@ -559,13 +635,16 @@
       e.preventDefault();
       if (!sanitizeText(input.value)) { setNote(''); return; }
       if (task && task.kind === 'pen') { if (sanitizeText(input.value) === task.x || alter(task.id, input.value)) aim(null, ''); }
-      else if (say(input.value)) { input.value = ''; setNote(''); aim(null); }
+      else if (say(input.value)) {
+        input.value = ''; setNote(''); aim(null); hint();
+        if (moving()) form.querySelector('.qchat-send svg').animate([{ transform: 'none' }, { transform: 'translateY(-26px)', opacity: 0, offset: .45 }, { transform: 'translateY(22px)', opacity: 0, offset: .46 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'ease-in-out' });
+      }
       input.focus({ preventScroll: true });   // keep the keyboard up for the next line
     });
     input.addEventListener('input', e => {
       // one line only: on a phone, and after a Korean letter, Enter comes as a line break
       if (/\n/.test(input.value)) { const c = input.selectionStart, brk = e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph'; input.value = input.value.replace(/\s*\n\s*/g, brk ? '' : ' '); input.setSelectionRange(Math.min(c, input.value.length), Math.min(c, input.value.length)); if (brk && !wantPick && performance.now() - pickedAt > 150) return form.requestSubmit(); }
-      fit(); seek();
+      fit(); seek(); hint();
       // tell the other side we are typing: a tiny message that older clients ignore, at most one per 3 s
       if (!o.typing || !sanitizeText(input.value) || (o.canSend && o.canSend())) return;
       const now = Date.now();
@@ -579,7 +658,7 @@
       el, model,
       refresh,
       setOpen,
-      at: put,
+      at: put, say,
       typing,
       clear() {
         model.clear(); shown = model.version; seen = model.count; unread = 0; aim(null);
