@@ -52,7 +52,10 @@
     // not overtake its line. Lines: what is new since a number, or the lines before a time
     // the answer is true for a line of the site's owner: the server knows them by the key of their device, and only what it says so counts
     say(line) { if (!KEPT()) return Promise.resolve(false); const go = (n) => rpc('chat_say', { p_line: line, p_key: Sync.read().k || null }, true).catch(e => { if (!/cloud 4/.test(e.message) && n < 5) return new Promise(ok => setTimeout(ok, 3000*(n + 1))).then(() => go(n + 1)); }); return saying = saying.then(() => go(0)); },
-    lines(after, before) { return KEPT() ? rpc('chat_read', { p_after: after || 0, p_before: before || null }) : Promise.reject(new Error('not here')); },
+    lines(after, before) {
+      if (!KEPT()) return Promise.reject(new Error('not here')); const at = { p_after: after || 0, p_before: before || null }, s = Sync.read();
+      return s.k && !s.fresh ? rpc('chat_look', { p_key: s.k, ...at }).catch(e => { if (/cloud 404/.test(e.message)) return rpc('chat_read', at); throw e; }) : rpc('chat_read', at);
+    },
     // everyone's results vs the AI: { [game]: { easy: { w, l, d }, ... } } (player's side), cached 5 min per tab
     stats() {
       if (statsP) return statsP;
