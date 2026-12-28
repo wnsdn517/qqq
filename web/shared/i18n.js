@@ -8,8 +8,15 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
   let lang = 'ko';
   try { lang = localStorage.getItem('qqq-lang') || ''; } catch {}
   if (!LANG_CODES.includes(lang)) {
-    const nav = (navigator.language || '').toLowerCase();
-    lang = LANG_CODES.find(l => l !== 'ko' && nav.startsWith(l)) || (/^ko/.test(nav) ? 'ko' : 'en');
+    // the first visit. Some browsers put English first though the person reads something else ("en-US, ko-KR, ko, en"), so English is
+    // taken only if nothing speaks for another language: the language of the browser itself, then in Korea Korean (the site's own), then where the clock is
+    const code = v => LANG_CODES.find(l => String(v || '').toLowerCase().split('-')[0] === l), list = [...(navigator.languages || []), navigator.language].map(code).filter(Boolean);
+    lang = list[0] || 'en';
+    if (lang === 'en') {
+      let o = {}; try { o = Intl.DateTimeFormat().resolvedOptions(); } catch {}
+      const own = code(o.locale), zone = o.timeZone || '', near = { 'Asia/Tokyo': 'ja', 'Asia/Shanghai': 'zh', 'Asia/Taipei': 'zh', 'Asia/Hong_Kong': 'zh', 'Europe/Madrid': 'es', 'Europe/Paris': 'fr', 'Europe/Berlin': 'de', 'Europe/Vienna': 'de', 'Europe/Lisbon': 'pt', 'America/Sao_Paulo': 'pt', 'America/Mexico_City': 'es' }[zone];
+      if (own && own !== 'en') lang = own; else if (zone === 'Asia/Seoul') lang = 'ko'; else if (near && list.includes(near)) lang = near;
+    }
   }
   const set = l => { try { localStorage.setItem('qqq-lang', l); } catch {} location.reload(); };
   const next = () => set(LANG_CODES[(LANG_CODES.indexOf(lang) + 1) % LANG_CODES.length]);
