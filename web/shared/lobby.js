@@ -325,13 +325,13 @@
       c.subscribe([T_PRESENCE + '+', T_ROOM + '+', T_HELLO, T_CHAT, T_CHATH + '+'], { qos: 0 }, () => {
         if (client !== c) return;
         clearStaleRoom();
-        publishPresence(); publishRoom(); sayHello();
+        joined = Date.now(); publishPresence(); publishRoom(); sayHello();
       });
       clearInterval(beatTimer); beatTimer = setInterval(() => { publishPresence(); publishRoom(); }, BEAT_MS);
       clearInterval(pruneTimer); pruneTimer = setInterval(() => { prune(); scheduleRender(); }, PRUNE_MS);
       renderAll();
     });
-    c.on('message', (topic, payload) => onMessage(topic, payload));
+    c.on('message', (topic, payload, packet) => onMessage(topic, payload, packet));
     c.on('close', () => {
       if (client !== c) return;
       connected = false; renderAll(); scheduleReconnect();
@@ -355,13 +355,22 @@
     }
     catch { failed = true; renderAll(); }
   }
-  function onMessage(topic, payload) {
+  let joined = 0;      // since when the lines come here
+  function said(m) {
+    if (mounted && mounted.opts.onChat) mounted.opts.onChat();
+    for (const cb of chatListeners) { try { cb(m); } catch { } }
+    calls(m);
+  }
+  function onMessage(topic, payload, packet) {
     const raw = payload && payload.toString ? payload.toString() : '';
     if (topic.startsWith(T_CHATH)) {                      // history from the broker: no toast, no unread count, unless it calls me (said while I was between two pages)
       initChat();
       clearTimeout(handing); handing = 0;      // somebody else hands them over
       const old = chatModel && chatModel.restore(raw, Date.now());
-      if (old) { if (chatUi) chatUi.refresh(); for (const u of popUis) u.refresh(); scheduleRender(); if (!old.e) calls(old); }
+      if (old) { if (chatUi) chatUi.refresh(); for (const u of popUis) u.refresh(); scheduleRender();
+        // every line is sent two ways and this one may be the quicker: then it is new all the same, and not one of those handed over
+        const now = Date.now(), fresh = !(packet && packet.retain) && joined && now - old.t < 120000 && (now - joined > 5000 || old.t > joined);
+        if (!old.e) { if (fresh) said(old); else calls(old); } }
       return;
     }
     if (topic === T_CHAT) {
@@ -370,10 +379,7 @@
         if (chatUi) chatUi.refresh();
         for (const u of popUis) u.refresh();
         if (got.e) { scheduleRender(); return; }      // changed or taken back: nothing new was said
-        const list = chatModel.list(), last = list[list.length - 1];
-        if (mounted && mounted.opts.onChat) mounted.opts.onChat();
-        for (const cb of chatListeners) { try { cb(last); } catch { } }
-        calls(last);
+        said(got);
       }
       return;
     }

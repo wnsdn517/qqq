@@ -116,10 +116,13 @@
 .hdr-acts.snug.snug>button,header:has(>.snug)>.lang-btn{box-sizing:border-box;width:40px;min-width:40px;height:40px;min-height:40px;padding:0;border-radius:12px}
 header:has(>.snug)>h1{word-break:keep-all;overflow-wrap:break-word}
 @media (max-width:560px){.hdr-acts.snug.snug{gap:4px}.hdr-acts.snug.snug>button,header:has(>.snug)>.lang-btn{width:36px;min-width:36px;height:36px;min-height:36px;border-radius:11px}header:has(>.snug>:nth-child(5))>h1{font-size:16px}}
-.op-btn .op-dot{position:absolute;right:7px;bottom:7px;width:9px;height:9px;border:2px solid var(--bg);box-sizing:content-box;box-shadow:none;margin:-2px}
+.op-talk{overflow:visible}.op-talk path{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linejoin:round}.op-talk circle{fill:currentColor;stroke:none;transform-box:fill-box;transform-origin:center}
+.op-fab .op-talk path{fill:currentColor;stroke:none}.op-fab .op-talk circle{fill:#2f6bff}
+.op-btn:has(.op-badge:not([hidden])) .op-dot{display:none}
+.op-btn .op-dot{position:absolute;right:7px;top:7px;width:9px;height:9px;border:2px solid var(--bg);box-sizing:content-box;box-shadow:none;margin:-2px}
 .op-btn .op-dot:not(.on,.wait){display:none}
 .op-btn .op-badge{position:absolute;right:-4px;top:-4px;box-shadow:0 0 0 2px var(--bg)}
-.op-btn .op-badge:not([hidden]){animation:opPop .34s cubic-bezier(.2,1.5,.4,1)}
+.op-pill.op-btn .op-badge:not([hidden]){display:grid;animation:opPop .34s cubic-bezier(.2,1.5,.4,1)}
 @keyframes opPop{from{transform:scale(0)}}
 /* what the other side says hangs from that button */
 .op-toast[data-pos=btn]{left:auto;right:max(12px,env(safe-area-inset-right));max-width:min(280px,calc(100vw - 40px));border-radius:18px 5px 18px 18px;transform-origin:100% 0;animation-name:opSay}
@@ -146,21 +149,23 @@ header:has(>.snug)>h1{word-break:keep-all;overflow-wrap:break-word}
 /* what pops up hangs from that line, or from the top of the screen when it is out of sight */
 .op-toast[data-pos=bar]{left:18px;right:18px;margin:0 auto;width:fit-content;min-width:min(260px,100%);max-width:420px;border-radius:18px}
 /* a room to go into: the picture of its game beside the words */
-.op-toast:not([hidden]):has(.game-ic){display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:11px;align-items:center;width:max-content;padding-left:11px}.op-toast .game-ic{grid-row:span 2}
+.op-say:has(.game-ic){display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:11px;align-items:center}.op-say .game-ic{grid-row:span 2}
+/* the lines that came lately, the newest below */
+.op-say{overflow:hidden}.op-say>:is(b,span){transition:opacity .25s}.op-say+.op-say:not(.same){margin-top:9px}.op-say+.op-say.same{margin-top:3px}.op-say.same>b{display:none}.op-say:has(~.op-say):not(.me)>:is(b,span){opacity:.6}
 .game-ic{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:11px;overflow:hidden;color:#fff;font-size:17px;font-style:normal;font-weight:800;background:var(--dim)}
 .game-ic svg{display:block;width:100%;height:100%}
 /* a phone: at home a round button at the thumb, and what is said comes out of it; in a game what is said stands under the board. A tap anywhere on it opens the chat */
 @media (max-width:640px){
-.op-pill.op-bar.op-fab{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));z-index:60;width:56px;height:56px;padding:0;gap:0;justify-content:center;border-radius:50%;background:var(--p1);color:var(--bg);box-shadow:0 14px 30px -10px rgb(0 0 0 / .7);animation:opPop .36s cubic-bezier(.2,1.4,.4,1);-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.op-pill.op-bar.op-fab{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));z-index:60;width:56px;height:56px;padding:0;gap:0;justify-content:center;border-radius:50%;background:#2f6bff;color:#fff;box-shadow:0 14px 30px -10px rgb(0 0 0 / .7);animation:opPop .36s cubic-bezier(.2,1.4,.4,1);-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .op-pill.op-bar.op-fab[aria-expanded="true"]{display:none}.op-pill.op-bar.op-fab:active{transform:scale(.92)}
-.op-fab>svg{width:27px;height:27px}.op-fab :is(.op-faces,.op-last,.op-here){display:none}.op-fab .op-badge{position:absolute;right:-2px;top:-2px;box-shadow:0 0 0 2.5px var(--bg)}
+.op-fab>svg{width:31px;height:31px}.op-fab :is(.op-faces,.op-last,.op-here){display:none}.op-fab .op-badge{position:absolute;right:-2px;top:-2px;box-shadow:0 0 0 2.5px var(--bg)}
 #lounge:not(:has(.op-pill)){display:none}
 .op-toast[data-pos=low]{left:auto;right:12px;top:auto;max-width:min(320px,calc(100vw - 24px));padding:11px 15px;border-radius:20px 20px 6px 20px;transform-origin:100% 100%;animation-name:opSay;touch-action:manipulation}.op-toast[data-pos=low].fab{right:82px;max-width:calc(100vw - 98px)}
 .op-toast-x{display:none}}
 .op-bar:not(.op-fab)>svg{display:none}
 /* somebody calls me */
 .op-toast.me{border-color:var(--p1);box-shadow:0 0 0 1px var(--p1),0 18px 40px -14px rgb(0 0 0 / .7)}
-.op-toast.me b{color:var(--p1)}
+.op-say.me b{color:var(--p1)}
 .op-list .op-who[data-at]{cursor:pointer}
 /* in a room the head of the sheet is the other side: who it is, and how things stand */
 .op-sheet[data-dual="1"] .op-head{padding:14px 14px 10px 16px;gap:12px}
@@ -195,7 +200,7 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
   const nickOf = n => (window.I18n && I18n.nick ? I18n.nick(n) : n);
 
   // in a game the button stands with the others in the header; only a page without them keeps it in the corner
-  const TALK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.500 5h13A2.500 2.500 0 0 1 21 7.500v7a2.500 2.500 0 0 1-2.500 2.500H12l-4.500 3.500V17h-2A2.500 2.500 0 0 1 3 14.500v-7A2.500 2.500 0 0 1 5.500 5Z"/><path d="M8 9.500h8M8 12.700h5"/></svg>';
+  const TALK = '<svg class="op-talk" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.600c5.100 0 9.200 3.400 9.200 7.800s-4.100 7.800-9.200 7.800c-1 0-2-.100-2.900-.400l-3.700 1.900c-.6.300-1.200-.200-1.100-.800l.500-3.100C3.500 15.400 2.800 13.500 2.800 11.400 2.800 7 6.900 3.600 12 3.600Z"/><circle cx="8" cy="11.400" r="1.250"/><circle cx="12" cy="11.400" r="1.250"/><circle cx="16" cy="11.400" r="1.250"/></svg>';
   let docked = false; const small = matchMedia('(max-width:640px)');
   function dock() {
     const acts = !docked && !S.home && document.querySelector('.hdr-acts'); if (!acts) return;
@@ -244,9 +249,10 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
     if (vv) for (const t of ['resize', 'scroll']) vv.addEventListener(t, stand);
     document.addEventListener('pointerdown', e => { if (S.open && small.matches && docked && e.target instanceof Element && !e.target.closest('.op-sheet, .op-pill')) open(false); });
     el.sheet.querySelector('.op-x').onclick = () => open(false);
+    el.toast.innerHTML = `<button type="button" class="op-toast-x" aria-label="${esc(T('닫기'))}">${XICON}</button>`;
     el.toast.onclick = e => {
       if (e.target.closest('.op-toast-x')) { hideToast(); return; }   // the × only closes it
-      const t = el.toast.dataset.tab || 'chat', to = el.toast.dataset.href; hideToast();
+      const row = e.target.closest('.op-say') || rows().pop(), t = row && row.dataset.tab || 'chat', to = row && row.dataset.href; hideToast();
       if (to) { location.href = to; return; }      // a new room: straight into it
       setTab(t); open(true);
     };
@@ -321,6 +327,7 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
   }
   function stay() { clearTimeout(leaving); leaving = 0; el.sheet.inert = false; if (going) { going.cancel(); going = null; } }
   function open(v, done) {
+    if (v) for (const c of Object.values(talk)) { c.at = []; c.quiet = false; }
     if (v) { stay(); el.sheet.hidden = false; } else if (!leaving) leave(done);
     S.open = !!v; el.pill.setAttribute('aria-expanded', String(S.open));
     if (S.open) {
@@ -374,30 +381,53 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
     el.toast.dataset.pos = innerWidth >= 900 ? 'br' : 'tl';
     el.toast.style.animation = '';
   }
-  function hideToast() { clearTimeout(S.toastTimer); el.toast.hidden = true; }
+  const rows = () => [...el.toast.querySelectorAll('.op-say:not(.gone)')], lively = () => !document.hidden && !matchMedia('(prefers-reduced-motion:reduce)').matches;
+  function hideToast() { for (const r of el.toast.querySelectorAll('.op-say')) { clearTimeout(r._t); r.remove(); } el.toast.hidden = true; el.toast.classList.remove('me'); }
+  function drop(r) {
+    clearTimeout(r._t); if (r.classList.contains('gone')) return; r.classList.add('gone');
+    const left = rows(); if (!left.length) { hideToast(); return; }
+    left[0].classList.remove('same'); el.toast.classList.toggle('me', left.some(n => n.classList.contains('me')));
+    if (lively()) r.animate([{ height: r.offsetHeight + 'px' }, { height: 0, margin: 0, opacity: 0 }], { duration: 200, easing: 'ease-in-out' }).onfinish = () => r.remove(); else r.remove();
+  }
+  // a line that comes while others still stand there joins them below; each goes when its own time is over
   function toast(name, text, tab, { me = false, href = '', g = '' } = {}) {
-    if (!me && !el.toast.hidden && el.toast.classList.contains('me')) return;      // a call stays until its time is over
-    el.toast.classList.toggle('me', me); el.toast.dataset.href = href;
-    el.toast.innerHTML = `<b>${esc(name)}</b><span>${esc(text)}</span><button type="button" class="op-toast-x" aria-label="${esc(T('닫기'))}">${XICON}</button>`;
-    if (g && lobby && lobby.icon) el.toast.prepend(lobby.icon(g));
-    el.toast.dataset.tab = tab; el.toast.hidden = false;
-    placeToast();
-    el.toast.style.animation = 'none'; void el.toast.offsetWidth; el.toast.style.animation = '';
-    clearTimeout(S.toastTimer);
-    const away = () => { S.toastTimer = setTimeout(hideToast, me ? 9000 : href ? 6500 : small.matches ? 5500 : 4200); };
+    const was = rows(), up = !el.toast.hidden && was.length, before = was[was.length - 1], r = document.createElement('div');
+    r.className = 'op-say' + (me ? ' me' : '') + (up && !me && !g && before.dataset.n === name && !before.classList.contains('me') ? ' same' : ''); r.dataset.tab = tab; r.dataset.href = href; r.dataset.n = name;
+    r.innerHTML = `<b>${esc(name)}</b><span>${esc(text)}</span>`;
+    if (g && lobby && lobby.icon) r.prepend(lobby.icon(g));
+    el.toast.append(r); el.toast.hidden = false;
+    if (was.length > 2) drop(was.find(n => !n.classList.contains('me')) || was[0]);
+    el.toast.classList.toggle('me', rows().some(n => n.classList.contains('me')));
+    if (!up) { placeToast(); el.toast.style.animation = 'none'; void el.toast.offsetWidth; el.toast.style.animation = ''; }
+    else if (lively()) r.animate([{ height: 0, opacity: 0 }, { height: r.offsetHeight + 'px', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    const away = () => { r._t = setTimeout(() => drop(r), me ? 9000 : href ? 6500 : small.matches ? 5500 : 4200); };
     if (me && document.hidden) document.addEventListener('visibilitychange', away, { once: true }); else away();      // it waits for somebody to look
+  }
+  // much talk: after a few lines in half a minute only the number goes on, until nobody has said anything for a while or the chat was opened. A call always comes through
+  const LOUD = { chat: 3, room: 5 }, talk = { chat: { at: [], last: 0, quiet: false }, room: { at: [], last: 0, quiet: false } };
+  function loud(kind) {
+    const c = talk[kind], now = Date.now(); if (now - c.last > 20000) { c.at = []; c.quiet = false; } c.last = now;
+    c.at = c.at.filter(t => now - t < 30000); if (c.at.length >= LOUD[kind]) c.quiet = true; if (c.quiet) return false;
+    c.at.push(now); return true;
+  }
+  // the sign itself stirs at each line
+  function stir() {
+    if (!lively()) return;
+    el.pill.querySelectorAll('.op-talk circle').forEach((n, i) => n.animate([{ transform: 'none' }, { transform: 'translateY(-3px)' }, { transform: 'none' }], { duration: 340, delay: i*90, easing: 'ease-in-out' }));
+    if (!el.badge.hidden) el.badge.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: 300, easing: 'ease-out' });
   }
   function incoming(kind, m, me) {
     if (!m || m.mine) return;
     me = !!me || (kind === 'chat' && !!lobby && !!lobby.called && lobby.called(m));
     if (me) { if (S.call === m.id) return; S.call = m.id; }      // it comes here by two ways
     const showing = S.open && S.tab === kind, who = m.n === '익명' ? T('익명') : nickOf(m.n);
-    if (!showing) { S.unread[kind]++; if (me) S.me = true; badge(); }
+    if (!showing) { S.unread[kind]++; if (me) S.me = true; badge(); stir(); }
     if (S.bar && kind === 'chat') drawBar(S.snap || lobby.snapshot());
     const inv = kind === 'chat' && lobby && lobby.invite ? lobby.invite(m.x) : null; if (inv && inv.code) S.rooms.add(inv.code);
-    if (inv && !me) { if (!S.open) toast(who, inv.name + ' · ' + (inv.replay || T('한 판 할 사람을 찾아요')), kind, { href: inv.href, g: inv.g }); return; }
+    if (S.open || !me && !(S.bar && !inv && inSight()) && !loud(kind)) return;
+    if (inv && !me) { toast(who, inv.name + ' · ' + (inv.replay || T('한 판 할 사람을 찾아요')), kind, { href: inv.href, g: inv.g }); return; }
     if (S.bar && !me && inSight()) return;      // the line itself says it
-    if (!S.open) toast(me ? who + ' · ' + T(lobby && lobby.answers && lobby.answers(m) ? '내 말에 답했어요' : '나를 불렀어요') : (kind === 'room' ? T('상대 채팅') + ' · ' : S.room ? T('전체 채팅') + ' · ' : '') + who, m.x, kind, { me });
+    toast(me ? who + ' · ' + T(lobby && lobby.answers && lobby.answers(m) ? '내 말에 답했어요' : '나를 불렀어요') : (kind === 'room' ? T('상대 채팅') + ' · ' : S.room ? T('전체 채팅') + ' · ' : '') + who, m.x, kind, { me });
   }
   const roomHref = r => new URL(r.g + '/?room=' + r.c + (r.w ? '&watch=1' : ''), SELF).href;
   // the home pages say when a room opens; those that were there before the page only stand in the list
