@@ -196,7 +196,7 @@ function ENGINE() {
       if (arr[s] === 1) bl |= bit; else if (arr[s] === -1) wh |= bit; else empties++;
     }
     const lo = x => Number(x & 0xffffffffn) >>> 0, hi = x => Number((x >> 32n) & 0xffffffffn) >>> 0;
-    const solving = empties <= (opt.wwld || 0); WX.thrift?.(opt.wthrift || 0);      // wthrift: how readily the midgame stops when the choice is clear; wmpc: how sure a cut must be
+    const solving = empties <= (opt.wwld || 0); WX.thrift?.(opt.wthrift || 0); WX.quick?.(opt.wquick ? 1 : 0);      // wquick: a won game is ended as soon as it can be; not when moves are judged; wthrift: how readily the midgame stops when the choice is clear; wmpc: how sure a cut must be
     const mv = WX.search(lo(bl), hi(bl), lo(wh), hi(wh), p === 1 ? 1 : 0, solving ? (opt.wexactTime || opt.wtime) : opt.wtime, opt.wdepth || 60, opt.wexact || 0, opt.wwld || 0, opt.wnoise || 0, opt.wvariety || 0, opt.wmpc ?? 1.4, opt.rule || 0, opt.passed ? 1 : 0);
     if (mv < 0) return { move: -1 };
     const kind = WX.res_kind();
@@ -327,7 +327,7 @@ Stage.mount({
 
   async ask(s, level) {
     if (level === 'hard') { const q = await known(s); if (q) return q; }
-    const { ai } = brain(s.rule), can = legal(s), free = s.rule === 'free', o = { ...LEVELS[level], ...(free ? LEVELS[level].free : null), ...how(s) }, p = P(s.turn); if (can.length === 1 && !free) return Promise.resolve(can[0]);
+    const { ai } = brain(s.rule), can = legal(s), free = s.rule === 'free', o = { ...LEVELS[level], ...(free ? LEVELS[level].free : null), ...how(s), wquick: true }, p = P(s.turn); if (can.length === 1 && !free) return Promise.resolve(can[0]);
     return ai.ask(Math.max(o.time, o.wtime) + Math.max(o.exactTime || 0, o.wexactTime || 0) + 4000, 'search', Array.from(s.b), p, o).then(r => (r || E.search(s.b, p, { ...o, time: 400, exact: 0 })).move);
   },
   // while the player thinks the hard AI goes on reading their position, so its own search starts warm
@@ -341,7 +341,7 @@ Stage.mount({
     const sure = r.exact || r.wld, x = sure ? Math.sign(r.score)*(r.exact ? 3 + Math.min(3, Math.abs(r.score)/8) : 4) : r.score/scale(64 - E.count(s.b, 0)); return { x: p*x, best: only ?? r.move, sure };
   },
 
-  rule: s => ({ free: '패스 허용', must: '패스 강제', none: '패스 없음', count: '막히면 끝' })[s.rule],
+  rule: s => ({ free: '패스 허용', must: '패스 강제', none: '패스 없음', count: '막히면 끝 규칙' })[s.rule],
   scene(s, prev, q, ui) {
     const at = q => q && q !== PASS ? q : 0, show = at(ui.better) || ui.hot || 0; return { b: colours(s, ui.color), last: at(q) ? cell(q) : -1, dots: ui.better ? [at(ui.played)].filter(Boolean).map(cell) : ui.can ? legal(s).map(cell) : [], hot: show ? cell(show) : -1, will: show ? flips(s, show) : [] };
   },
