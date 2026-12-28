@@ -175,7 +175,9 @@
     if (s) { const c = s.cloneNode(true); c.removeAttribute('style'); i.append(c); } else { i.textContent = first(tr(GAME_NAMES[g] || g)); i.style.background = GAME_COLORS[g] || ''; }
     return i;
   }
-  const called = m => !!m && !m.mine && m.s !== sid && marks(m.x).some(k => k[2]);
+  // somebody answers a line of mine; called: my name is in it, or it is such an answer
+  const answers = m => !!(m && m.r && !m.mine && m.s !== sid && chatModel && chatModel.list().some(o => o.mine && o.id === m.r.i));
+  const called = m => !!m && !m.mine && !m.d && m.s !== sid && (answers(m) || marks(m.x).some(k => k[2]));
   // somebody calls me: shown on every page, also where the pop-up is not there yet (a game with the AI)
   function calls(m) {
     if (!called(m)) return;
@@ -213,7 +215,7 @@
     if (!list.length || handing) return;
     handing = setTimeout(() => {
       handing = 0; if (!client || !client.connected) return;
-      list.forEach((m, i) => { try { client.publish(T_CHATH + i, JSON.stringify({ v: 1, id: m.id, n: m.n, x: m.x, t: m.t, s: m.s }), { qos: 0, retain: false }); } catch { } });
+      list.forEach((m, i) => { try { client.publish(T_CHATH + i, JSON.stringify({ v: 1, id: m.id, n: m.n, x: m.x, t: m.t, s: m.s, k: m.k, r: m.r, e: m.e, d: m.d }), { qos: 0, retain: false }); } catch { } });
     }, 200 + (20 - list.length)*60 + Math.random()*400);
   }
   function publishPresence(bye) {
@@ -312,13 +314,15 @@
       initChat();
       clearTimeout(handing); handing = 0;      // somebody else hands them over
       const old = chatModel && chatModel.restore(raw, Date.now());
-      if (old) { if (chatUi) chatUi.refresh(); for (const u of popUis) u.refresh(); scheduleRender(); calls(old); }
+      if (old) { if (chatUi) chatUi.refresh(); for (const u of popUis) u.refresh(); scheduleRender(); if (!old.e) calls(old); }
       return;
     }
     if (topic === T_CHAT) {
-      if (chatModel && chatModel.receive(raw, Date.now())) {
+      const got = chatModel && chatModel.receive(raw, Date.now());
+      if (got) {
         if (chatUi) chatUi.refresh();
         for (const u of popUis) u.refresh();
+        if (got.e) { scheduleRender(); return; }      // changed or taken back: nothing new was said
         const list = chatModel.list(), last = list[list.length - 1];
         if (mounted && mounted.opts.onChat) mounted.opts.onChat();
         for (const cb of chatListeners) { try { cb(last); } catch { } }
@@ -551,7 +555,7 @@
       return '';
     },
     start() { ensure(); },
-    called, invite, icon,
+    called, answers, invite, icon,
     async chatMount(host) {
       try { await loadChat(); } catch { return null; }
       initChat();
