@@ -948,9 +948,10 @@
     if (d.t === 'key-ok') { if (host && key && !multi) { keyed = true; saveSession(); } return; }
     if (d.t === 'seats') return onSeats(d);
     if (d.t === 'chat') {
-      if (chatUi && chatUi.model.receive(d.m, Date.now())) {
+      const got = chatUi && chatUi.model.receive(d.m, Date.now());
+      if (got) {
         chatUi.refresh();
-        if (window.OlPop) { const l = chatUi.model.list(); window.OlPop.incoming(l[l.length - 1]); }
+        if (window.OlPop && !got.e) { const l = chatUi.model.list(); window.OlPop.incoming(l[l.length - 1]); }
       }
       return;
     }

@@ -6,7 +6,12 @@
 //   model.commit(msg)                store a message after it was really sent
 //   model.receive(raw, now)          accept a message from the network (string or object), or null
 //   model.list() / model.version / model.clear()
-// Message: { id, n: name, x: text, t: sender time (ms), s: sender key, mine }
+//   model.can(id, now) / model.change({id, text, now}) / model.apply(msg)   a line of one's own, within EDIT_MS: text null takes it back
+// Message: { id, n: name, x: text, t: sender time (ms), s: sender key, mine, r: {i, n, x} what it answers, e: when it was changed, d: 1 taken back, k: lock }
+//
+// Anybody can write to the public lobby, so a changed line has to prove that it comes from whoever wrote the first one: k is the end of a chain
+// of hashes whose beginning (the seed) never leaves this browser. Each change shows the link before the last; only the writer knows it, everybody
+// can check it. A change is the whole line again with a new k, so programs of before take it for a line they have and leave it alone.
 //
 // Everything from the network is data. Text is plain text (< and > are removed,
 // control characters become spaces, 200 characters at most) and is written with
@@ -29,6 +34,20 @@
   const QUICK = ['안녕하세요', '잘 부탁해요', '잘 뒀어요', 'GG', '잠시만요', '👍'];
   const CTRL = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]/g;
   const ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+  const EDIT_MS = 5 * 60000, LINKS = 8, KEY_RE = /^[0-9a-f]{32}$/;
+  // SHA-256 of a short ASCII string, the first 32 hex digits (at once: crypto.subtle would make every line wait)
+  const K = [], H0 = []; { const frac = v => ((v - Math.floor(v)) * 4294967296) >>> 0; for (let n = 2; K.length < 64; n++) { let p = true; for (let i = 2; i * i <= n; i++) if (n % i === 0) { p = false; break; } if (p) { if (H0.length < 8) H0.push(frac(Math.sqrt(n))); K.push(frac(Math.cbrt(n))); } } }
+  function hash(s) {
+    const w = new Uint32Array(64), h = H0.slice(), len = s.length, rot = (x, n) => (x >>> n) | (x << (32 - n));      // up to 55 characters: one block
+    for (let i = 0; i < len; i++) w[i >> 2] |= s.charCodeAt(i) << (24 - (i & 3) * 8); w[len >> 2] |= 128 << (24 - (len & 3) * 8); w[15] = len * 8;
+    for (let i = 16; i < 64; i++) { const a = w[i - 15], b = w[i - 2]; w[i] = w[i - 16] + (rot(a, 7) ^ rot(a, 18) ^ (a >>> 3)) + w[i - 7] + (rot(b, 17) ^ rot(b, 19) ^ (b >>> 10)); }
+    let [a, b, c, d, e, f, g, z] = h;
+    for (let i = 0; i < 64; i++) { const x = (z + (rot(e, 6) ^ rot(e, 11) ^ rot(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0, y = ((rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0; z = g; g = f; f = e; e = (d + x) | 0; d = c; c = b; b = a; a = (x + y) | 0; }
+    return [a, b, c, d].map((v, i) => ((v + h[i]) >>> 0).toString(16).padStart(8, '0')).join('');
+  }
+  const chain = (seed, n) => { let k = seed; while (n-- > 0) k = hash(k); return k; };
+  const follows = (k, old) => { for (let i = 0; i < LINKS; i++) { k = hash(k); if (k === old) return true; } return false; };
+  const seedOf = () => { const c = root.crypto; if (!c || !c.getRandomValues) return ''; return Array.from(c.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join(''); };
   const cut = (s, n) => Array.from(s).slice(0, n).join('');
   const plain = v => String(v == null ? '' : v).replace(/<[^>]*>/g, '').replace(/[<>]/g, '').replace(CTRL, ' ').replace(/\s+/g, ' ').trim();
   // translated UI text (Korean when no dictionary is loaded)
@@ -47,63 +66,83 @@
     if (typeof d.id !== 'string' || !ID_RE.test(d.id)) return null;
     if (typeof d.x !== 'string') return null;
     const x = sanitizeText(d.x);
-    if (!x) return null;
-    const t = Number(d.t);
+    const gone = d.d === 1; if (!x && !gone) return null;
+    const t = Number(d.t), e = Number(d.e), r = d.r && typeof d.r === 'object' && typeof d.r.i === 'string' && ID_RE.test(d.r.i) ? { i: d.r.i, n: sanitizeName(d.r.n), x: cut(plain(d.r.x), 60) } : null, more = {};
+    if (typeof d.k === 'string' && KEY_RE.test(d.k)) more.k = d.k; if (r) more.r = r;
+    if (d.e != null || gone) { if (!(e >= t && e - t <= EDIT_MS + 5000 && e <= now + FUTURE_MS)) return null; more.e = e; if (gone) more.d = 1; }
     return {
       id: d.id,
       n: sanitizeName(typeof d.n === 'string' ? d.n : ''),
-      x,
+      x: gone ? '' : x,
       t: Number.isFinite(t) && t > 0 && t <= now + FUTURE_MS ? t : now,
       s: typeof d.s === 'string' ? cut(d.s, 40) : '',
       mine: false,
+      ...more,
     };
   }
 
   function createModel(opts) {
     const cap = (opts && opts.cap) || CAP;
     const gap = opts && opts.gapMs != null ? opts.gapMs : GAP_MS;
-    let list = [], ids = new Set(), version = 0, lastSent = -Infinity, tag = '';
+    let list = [], ids = new Set(), version = 0, count = 0, lastSent = -Infinity, tag = '';
+    const seeds = new Map();      // id -> the beginning of the chain of a line of mine
     const lastFrom = new Map();   // sender key -> time of its last accepted message
     // persistence: { key, store: 'local' | 'session', ttl } keeps the lines across reloads (this browser only)
     const per = opts && opts.persist || null;
     const store = () => { try { return per.store === 'session' ? sessionStorage : localStorage; } catch { return null; } };
     function save() {
       if (!per) return; const st = store(); if (!st) return;
-      try { st.setItem(per.key, JSON.stringify({ tag, list })); } catch { }
+      try { st.setItem(per.key, JSON.stringify({ tag, list: list.map(m => seeds.has(m.id) ? { ...m, q: seeds.get(m.id) } : m) })); } catch { }
     }
     function load(wantTag) {
       list = []; ids = new Set(); const st = per && store(); if (!st) return;
       try {
         const d = JSON.parse(st.getItem(per.key) || 'null'); if (!d || !Array.isArray(d.list) || (d.tag || '') !== wantTag) return;
         const now = Date.now();
-        for (const r of d.list) { const m = normalize(r, now); if (m && now - m.t < per.ttl && !ids.has(m.id)) { m.mine = !!r.mine; list.push(m); ids.add(m.id); } }
+        for (const r of d.list) { const m = normalize(r, now); if (m && now - m.t < per.ttl && !ids.has(m.id)) { m.mine = !!r.mine; if (m.mine && KEY_RE.test(r.q)) seeds.set(m.id, r.q); list.push(m); ids.add(m.id); } }
         list = list.slice(-cap);
       } catch { }
     }
+    const trim = () => { while (list.length > cap) { const o = list.shift(); ids.delete(o.id); seeds.delete(o.id); } };
+    // a line that is here already, said anew by its writer
+    function renew(m) {
+      const i = list.findIndex(o => o.id === m.id), o = list[i]; if (!o || o.d || !m.e || !m.k || !o.k || !follows(m.k, o.k)) return null;
+      const next = Object.assign({}, o, { x: m.x, k: m.k, e: m.e }); if (m.d) next.d = 1; list[i] = next; version++; save(); return next;
+    }
     function add(m) {
-      list.push(m); ids.add(m.id);
-      while (list.length > cap) ids.delete(list.shift().id);
-      version++; save();
+      list.push(m); ids.add(m.id); trim();
+      count++; version++; save();
       return m;
     }
     load('');
     return {
-      get version() { return version; },
+      get version() { return version; }, get count() { return count; },      // count: lines that came, without the changes
       list() { return list.slice(); },
-      draft({ text, name, from, id, now }) {
+      draft({ text, name, from, id, now, re }) {
         const x = sanitizeText(text);
         if (!x) return { ok: false, reason: 'empty' };
         if (now - lastSent < gap) return { ok: false, reason: 'rate', wait: gap - (now - lastSent) };
-        return { ok: true, msg: { id, n: sanitizeName(name), x, t: now, s: from || '' } };
+        const seed = seedOf(), msg = { id, n: sanitizeName(name), x, t: now, s: from || '' }; if (seed) { seeds.set(id, seed); msg.k = chain(seed, LINKS); } if (re) msg.r = re;
+        return { ok: true, msg };
       },
       commit(msg) {
         if (ids.has(msg.id)) return null;
         lastSent = msg.t;
         return add(Object.assign({}, msg, { mine: true }));
       },
+      can(id, now) { const m = list.find(o => o.id === id); return !!m && m.mine && !m.d && !!m.k && seeds.has(id) && m.k !== seeds.get(id) && now - m.t < EDIT_MS; },
+      change({ id, text, now }) {
+        if (!this.can(id, now)) return { ok: false, reason: 'late' };
+        const m = list.find(o => o.id === id), x = text == null ? '' : sanitizeText(text); if (text != null && !x) return { ok: false, reason: 'empty' };
+        const seed = seeds.get(id); let n = 0; while (n < LINKS && chain(seed, n) !== m.k) n++;
+        const msg = { id, n: m.n, x, t: m.t, s: m.s, k: chain(seed, n - 1), e: Math.max(now, m.t) }; if (m.r) msg.r = m.r; if (text == null) msg.d = 1;
+        return { ok: true, msg };
+      },
+      apply: msg => renew(msg),
       receive(raw, now) {
-        const m = normalize(raw, now == null ? Date.now() : now);
-        if (!m || ids.has(m.id)) return null;
+        now = now == null ? Date.now() : now; const m = normalize(raw, now);
+        if (!m) return null; if (ids.has(m.id)) { const o = list.find(q => q.id === m.id); return now - o.t < EDIT_MS + 60000 ? renew(m) : null; }
+        if (m.e) return null;      // a change of a line that is not here
         // one line per sender per gap: a flooding peer cannot push out the history
         const last = lastFrom.get(m.s);
         if (last !== undefined && Math.abs(m.t - last) < gap) return null;
@@ -111,17 +150,16 @@
         lastFrom.set(m.s, m.t);
         return add(m);
       },
-      clear() { list = []; ids = new Set(); lastFrom.clear(); version++; save(); },
+      clear() { list = []; ids = new Set(); seeds.clear(); lastFrom.clear(); version++; save(); },
       // a room chat belongs to one room: switching to another code starts empty, coming back to the same code keeps its lines
       bind(t) { t = String(t || ''); if (t === tag) return; tag = t; load(t); version++; },
       // history lines from the broker (older than what we saw live): no rate limit, kept in time order
       restore(raw, now) {
         now = now == null ? Date.now() : now;
         const m = normalize(raw, now);
-        if (!m || ids.has(m.id) || (per && now - m.t > per.ttl)) return null;
-        list.push(m); ids.add(m.id); list.sort((a, b) => a.t - b.t);
-        while (list.length > cap) ids.delete(list.shift().id);
-        version++; save(); return m;
+        if (!m || (per && now - m.t > per.ttl)) return null; if (ids.has(m.id)) return renew(m);
+        list.push(m); ids.add(m.id); list.sort((a, b) => a.t - b.t); trim();
+        count++; version++; save(); return m;
       },
     };
   }
@@ -138,7 +176,7 @@
 .qchat-body{display:flex;flex-direction:column;gap:8px;padding:0 10px 10px}
 .qchat-body[hidden]{display:none}
 .qchat-view{position:relative;display:flex;flex-direction:column;min-height:0}
-.qchat-list{list-style:none;margin:0;padding:8px;min-height:96px;max-height:220px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:6px;border-radius:10px;background:var(--surface-2,#f1f4f9)}
+.qchat-list{list-style:none;margin:0;padding:8px;min-height:96px;max-height:220px;overflow:hidden auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:6px;border-radius:10px;background:var(--surface-2,#f1f4f9)}
 .qchat-msg{margin:0;font-size:13px;line-height:1.4;overflow-wrap:anywhere;word-break:break-word}
 .qchat-msg b{font-weight:800;margin-right:5px}
 .qchat-msg.cont{margin-top:-4px}
@@ -150,9 +188,11 @@
 .qchat-msg time{margin-left:6px;color:var(--dim,#667085);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .qchat-msg.pending time{font-style:italic}
 .qchat-empty{color:var(--dim,#667085);font-size:12.5px;text-align:center;margin:auto}
-.qchat-jump{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);height:28px;padding:0 12px;border:0;border-radius:999px;background:var(--p1,#2563eb);color:#fff;font:inherit;font-size:12px;font-weight:800;white-space:nowrap;box-shadow:0 6px 16px -6px rgba(0,0,0,.45);cursor:pointer;animation:qchatRise .2s ease-out}
+.qchat-jump{position:absolute;right:6px;bottom:8px;display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:var(--surface,#fff);color:var(--ink,#1b2330);box-shadow:0 0 0 1px var(--line,#d0d7e2),0 6px 18px -4px rgba(0,0,0,.45);cursor:pointer;animation:qchatRise .18s ease-out}
+.qchat-jump svg{width:20px;height:20px}
+.qchat-jump i{position:absolute;right:-4px;top:-5px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--qc,var(--p1,#2563eb));color:#fff;font-size:11.5px;font-style:normal;font-weight:800;line-height:20px;text-align:center}
 .qchat-jump[hidden]{display:none}
-@keyframes qchatRise{from{opacity:0;transform:translate(-50%,6px)}}
+@keyframes qchatRise{from{opacity:0;transform:translateY(6px)}}
 .qchat-typing{display:flex;align-items:center;gap:3px;font-size:12px;color:var(--dim,#667085)}
 .qchat-typing[hidden]{display:none}
 .qchat-typing i{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.3;animation:qchatDot 1.2s ease-in-out infinite}
@@ -165,11 +205,22 @@
 .qchat-quick[hidden]{display:none}
 .qchat-chip{flex:none;min-height:30px;padding:0 11px;border-radius:999px;border:1px solid var(--line,#d0d7e2);background:var(--surface,#fff);color:inherit;font:inherit;font-size:12.5px;font-weight:700;white-space:nowrap;cursor:pointer;transition:transform .12s}
 .qchat-chip:active{transform:scale(.95)}
-.qchat-at{flex:none;width:40px;min-height:40px;padding:0;border:0;border-radius:50%;background:none;color:var(--dim,#667085);font:inherit;font-size:20px;font-weight:700;line-height:1;cursor:pointer}
-.qchat-at:active{transform:scale(.9)}
-.qchat-msg strong{font-weight:800;color:var(--p1,#2563eb)}
-.qchat-msg.mine strong{color:inherit}
-.qchat-msg.me strong{padding:1px 5px;border-radius:6px;background:var(--p1,#2563eb);color:var(--bg,#fff)}
+.qchat-msg{position:relative}
+.qchat-msg strong{padding:0 4px;border-radius:5px;background:color-mix(in srgb,var(--qc,var(--p1,#2563eb)) 24%,transparent);color:color-mix(in srgb,var(--qc,var(--p1,#2563eb)) 62%,var(--ink,#1b2330));font-weight:750;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.qchat-msg.mine strong{background:rgb(255 255 255/.26);color:inherit}
+.qchat-msg.me strong{background:var(--qc,var(--p1,#2563eb));color:#fff}
+.qchat-msg.me>span{box-shadow:0 0 0 2px var(--qc,var(--p1,#2563eb))}
+.qchat-msg em{margin-left:6px;font-size:11px;font-style:normal;opacity:.65;white-space:nowrap}
+.qchat-msg.gone>span{background:none!important;color:var(--dim,#667085)!important;box-shadow:inset 0 0 0 1px var(--line,#d0d7e2)}
+.qchat-re{display:flex;align-items:center;gap:6px;max-width:100%;min-height:28px;margin:0 0 3px;padding:2px 8px;border:0;background:none;color:var(--dim,#667085);font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+.qchat-re svg{flex:none;width:14px;height:14px}.qchat-re u{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;text-decoration:none;font-weight:750;white-space:nowrap}.qchat-re q{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;quotes:none}
+.qchat-acts{position:absolute;z-index:3;top:-34px;left:0;display:flex;gap:2px;padding:3px;border-radius:13px;background:var(--surface,#fff);color:var(--ink,#1b2330);box-shadow:0 0 0 1px var(--line,#d0d7e2),0 8px 22px -6px rgba(0,0,0,.5);animation:qchatRise .12s ease-out}
+.qchat-msg.mine .qchat-acts{left:auto;right:0}.qchat-acts.low{top:calc(100% - 4px)}
+.qchat-acts::before{content:'';position:absolute;z-index:-1;inset:-10px}.qchat-msg .qchat-acts.side{left:calc(100% + 6px);right:auto}.qchat-msg.mine .qchat-acts.side{left:auto;right:calc(100% + 6px)}
+.qchat-acts button{display:grid;place-items:center;min-width:36px;height:34px;padding:0;border:0;border-radius:10px;background:none;color:inherit;font:inherit;font-size:13px;font-weight:700;white-space:nowrap;cursor:pointer}.qchat-acts svg{width:19px;height:19px}
+@media (hover:hover){.qchat-acts button:hover{background:var(--surface-2,#f1f4f9)}}@media (pointer:coarse){.qchat-acts{top:-42px}.qchat-acts button{min-width:46px;height:42px}}
+.qchat-acts button.sure{padding:0 12px;background:#d92d20!important;color:#fff}
+.qchat-msg.flash>span{animation:qchatFlash 1.1s ease-out}@keyframes qchatFlash{0%,40%{box-shadow:0 0 0 3px var(--qc,var(--p1,#2563eb))}100%{box-shadow:0 0 0 3px transparent}}
 .qchat-msg .qchat-inv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center;width:236px;max-width:100%;margin:0;padding:12px;border-radius:18px;background:var(--surface-2,#f1f4f9);color:var(--ink,#1b2330);font-weight:400;text-align:left;text-decoration:none;box-sizing:border-box}
 .qchat-inv .game-ic{display:grid;place-items:center;width:46px;height:46px;border-radius:13px;overflow:hidden;color:#fff;font-size:20px;font-style:normal;font-weight:800;background:var(--dim,#667085)}
 .qchat-inv .game-ic svg{display:block;width:100%;height:100%}
@@ -178,14 +229,26 @@
 .qi-go{grid-column:1/-1;display:grid;place-items:center;min-height:40px;border-radius:12px;background:var(--p1,#2563eb);color:var(--bg,#fff);font-size:14.5px;font-weight:750;transition:transform .12s}
 .qchat-inv:active .qi-go{transform:scale(.97)}
 .qchat-msg[data-at] b{cursor:pointer}
-.qchat-form{display:flex;gap:6px;margin:0}
-.qchat-form input{flex:1;min-width:0;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line,#d0d7e2);background:var(--surface-2,#f1f4f9);color:inherit;font:inherit;font-size:16px}
-.qchat-send{flex:none;width:44px;min-height:44px;padding:0;display:grid;place-items:center;border-radius:12px;border:0;background:var(--p1,#2563eb);color:#fff;cursor:pointer}
-.qchat-send:disabled{opacity:.45;cursor:default}
-.qchat-send svg{width:18px;height:18px}
+.qchat-form{position:relative;margin:0;border-radius:23px;background:var(--surface-2,#f1f4f9);box-shadow:inset 0 0 0 1px var(--line,#d0d7e2);transition:box-shadow .15s}
+.qchat-form:focus-within{box-shadow:inset 0 0 0 1.5px var(--qc,var(--p1,#2563eb))}
+.qchat-row{display:flex;align-items:flex-end;padding:4px}
+.qchat-row textarea{flex:1;min-width:0;height:38px;max-height:108px;padding:8px 6px 8px 14px;border:0;outline:0;background:none;color:inherit;font:inherit;font-size:16px;line-height:22px;resize:none;overflow-y:auto;scrollbar-width:none}
+.qchat .qchat-row textarea:is(:focus,:focus-visible){outline:0;border:0;box-shadow:none}
+.qchat-row textarea::placeholder{color:var(--dim,#667085);opacity:1;white-space:nowrap}
+.qchat-at+textarea{padding-left:2px}
+.qchat-at,.qchat-send{flex:none;display:grid;place-items:center;width:38px;height:38px;padding:0;border:0;border-radius:50%;background:none;color:var(--dim,#667085);font:inherit;font-size:19px;font-weight:650;line-height:1;cursor:pointer;transition:background .15s,color .15s,transform .12s}
+.qchat-at:active,.qchat-send:active{transform:scale(.9)}.qchat-send svg{width:20px;height:20px}
+.qchat-form.can .qchat-send{background:var(--qc,var(--p1,#2563eb));color:#fff}
+.qchat-bar{display:flex;align-items:center;gap:9px;padding:8px 6px 3px 14px;font-size:13px}.qchat-bar[hidden]{display:none}
+.qchat-bar svg{flex:none;width:17px;height:17px;color:var(--qc,var(--p1,#2563eb))}.qchat-bar div{flex:1;min-width:0;line-height:1.35}.qchat-bar b,.qchat-bar p{display:block;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.qchat-bar p{color:var(--dim,#667085)}
+.qchat-bar button{flex:none;display:grid;place-items:center;width:38px;height:38px;padding:0;border:0;border-radius:50%;background:none;color:var(--dim,#667085);cursor:pointer}.qchat-bar button svg{color:inherit}
+.qchat-who{position:absolute;z-index:4;left:0;right:0;bottom:calc(100% + 8px);display:flex;flex-direction:column;max-height:228px;padding:5px;border-radius:18px;background:var(--surface,#fff);box-shadow:0 0 0 1px var(--line,#d0d7e2),0 14px 34px -8px rgba(0,0,0,.55);overflow-y:auto;overscroll-behavior:contain;animation:qchatRise .14s ease-out}.qchat-who[hidden]{display:none}
+.qchat-who button{flex:none;display:flex;align-items:center;gap:10px;min-height:42px;padding:4px 10px;border:0;border-radius:13px;background:none;color:inherit;font:inherit;font-size:14.5px;font-weight:650;text-align:left;cursor:pointer}
+.qchat-who button i{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:color-mix(in srgb,var(--qc,var(--p1,#2563eb)) 24%,transparent);font-size:13px;font-style:normal;font-weight:800}
+.qchat-who button[aria-selected=true]{background:color-mix(in srgb,var(--qc,var(--p1,#2563eb)) 22%,transparent)}.qchat-who kbd{margin-left:auto;font:inherit;font-size:12px;color:var(--dim,#667085);visibility:hidden}.qchat-who button[aria-selected=true] kbd{visibility:visible}@media (pointer:coarse){.qchat-who kbd{display:none}}
 .qchat-note{min-height:0;font-size:12px;color:var(--p2,#c2410c);text-align:center}
 .qchat-note:empty{display:none}
-@media (prefers-reduced-motion:reduce){.qchat-jump,.qchat-typing i{animation:none}.qchat-msg.pending,.qchat-chip{transition:none}}`;
+@media (prefers-reduced-motion:reduce){.qchat-jump,.qchat-typing i,.qchat-acts,.qchat-who,.qchat-msg.flash>span{animation:none}.qchat-msg.pending,.qchat-chip{transition:none}}`;
 
   // same-site links in a line become tappable (room invites); anything else stays plain text
   function names(el, x, marks) {
@@ -209,6 +272,8 @@
       } else if (part) names(el, part, marks);
     }
   }
+  const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ICON = { re: svg('<path d="M9.500 6 4 11.500 9.500 17"/><path d="M4.500 11.500H14a6 6 0 0 1 6 6V19"/>'), pen: svg('<path d="m4.500 19.500 1-4.500L16 4.500 19.500 8 9 18.500z"/><path d="m13.500 7 3.500 3.500"/>'), bin: svg('<path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 12.500h9l1-12.500M10.500 11v5M13.500 11v5"/>'), x: svg('<path d="M7 7l10 10M17 7 7 17"/>'), down: svg('<path d="m6 9.500 6 6 6-6"/>'), send: svg('<path d="M12 19V5.500M6 11.500l6-6 6 6"/>') };
   let styled = false, seq = 0;
   function hhmm(t) {
     const d = new Date(t);
@@ -235,24 +300,28 @@
         </div>
         <div class="qchat-typing" hidden><i></i><i></i><i></i><span></span></div>
         ${o.quick ? `<div class="qchat-quick" hidden>${chips}</div>` : ''}
-        ${o.people ? '<div class="qchat-quick qchat-who" hidden></div>' : ''}
         <form class="qchat-form" autocomplete="off">
-          ${o.people ? `<button type="button" class="qchat-at" aria-label="${esc(tr('사람 부르기'))}" title="${esc(tr('사람 부르기'))}">@</button>` : ''}
-          <input type="text" maxlength="${MAX_TEXT}" enterkeyhint="send" spellcheck="false" aria-label="${esc(tr('메시지'))}">
-          <button type="submit" class="qchat-send" aria-label="${esc(tr('보내기'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6l-.1 6.6 12.5 1.8-12.5 1.9z" fill="currentColor"/></svg></button>
+          ${o.people ? `<div class="qchat-who" id="${uid}-who" role="listbox" aria-label="${esc(tr('사람 부르기'))}" hidden></div>` : ''}
+          <div class="qchat-bar" hidden><i></i><div><b></b><p></p></div><button type="button" aria-label="${esc(tr('취소'))}">${ICON.x}</button></div>
+          <div class="qchat-row">
+            ${o.people ? `<button type="button" class="qchat-at" aria-label="${esc(tr('사람 부르기'))}" title="${esc(tr('사람 부르기'))}">@</button>` : ''}
+            <textarea rows="1" maxlength="${MAX_TEXT}" enterkeyhint="send" spellcheck="false" autocomplete="off" autocorrect="off" aria-label="${esc(tr('메시지'))}"></textarea>
+            <button type="submit" class="qchat-send" aria-label="${esc(tr('보내기'))}" title="${esc(tr('보내기'))}">${ICON.send}</button>
+          </div>
         </form>
         <div class="qchat-note" role="status"></div>
       </div>`;
     const head = el.querySelector('.qchat-head'), body = el.querySelector('.qchat-body');
     const listEl = el.querySelector('.qchat-list'), form = el.querySelector('.qchat-form');
-    const input = form.querySelector('input'), note = el.querySelector('.qchat-note'), count = el.querySelector('.qchat-count');
+    const input = form.querySelector('textarea'), note = el.querySelector('.qchat-note'), count = el.querySelector('.qchat-count');
     const jump = el.querySelector('.qchat-jump'), typingEl = el.querySelector('.qchat-typing'), quickEl = o.quick ? el.querySelector('.qchat-quick') : null;
-    const whoEl = el.querySelector('.qchat-who'), atBtn = el.querySelector('.qchat-at');
+    const whoEl = el.querySelector('.qchat-who'), atBtn = el.querySelector('.qchat-at'), bar = el.querySelector('.qchat-bar'), acts = document.createElement('div'); acts.className = 'qchat-acts';
+    let task = null, picked = '';      // task: {kind: 're' | 'pen', id, n, x, was}: the line being answered or changed; picked: the line whose buttons are shown
     el.querySelector('.qchat-title').textContent = tr(o.title || '채팅');
     input.placeholder = tr(o.placeholder || '메시지 입력');
     jump.setAttribute('aria-label', tr('최신 메시지로 이동'));
     typingEl.querySelector('span').textContent = tr('상대가 입력 중…');
-    let open = false, unread = 0, shown = model.version;
+    let open = false, unread = 0, shown = model.version, seen = model.count;
     let pinned = true;      // the list is scrolled to its newest line
     let newCount = 0;       // lines from the other side that arrived while scrolled up
     let lastId = '';        // newest line already drawn (to count what arrived since)
@@ -272,14 +341,14 @@
     function setNote(text) { note.textContent = text ? tr(text) : ''; }
     // showing or hiding the chip row changes the list height: keep a list that was at its newest line there
     function syncChips() {
-      if (!quickEl) return;
-      const was = pinned;
-      quickEl.hidden = !!sanitizeText(input.value);
+      const was = pinned, has = !!sanitizeText(input.value); form.classList.toggle('can', has);
+      input.style.height = 'auto'; input.style.height = Math.max(38, Math.min(108, input.scrollHeight)) + 'px';
+      if (quickEl) quickEl.hidden = has || !!task;
       if (was && open) listEl.scrollTop = listEl.scrollHeight;
     }
     function updateJump() {
       jump.hidden = !(open && !pinned && model.list().length);
-      jump.textContent = newCount ? tr(newCount + '개 새 메시지') + ' ↓' : '↓';
+      jump.innerHTML = ICON.down + (newCount ? `<i>${newCount > 99 ? '99+' : newCount}</i>` : ''); jump.setAttribute('aria-label', newCount ? tr(newCount + '개 새 메시지') : tr('최신 메시지로 이동'));
     }
     function hideTyping() { clearTimeout(typingTimer); typingTimer = 0; typingEl.hidden = true; }
     function render(force) {
@@ -288,7 +357,7 @@
       // lines from the other side that were not on screen before this draw
       const at = lastId ? real.findIndex(m => m.id === lastId) : -1;
       const arrived = at < 0 ? 0 : real.slice(at + 1).filter(m => !m.mine).length;
-      const rows = real.concat(queue.map(q => ({ id: q.id, n: q.name, x: q.text, t: q.t, s: q.from, mine: true, pending: true })));
+      const rows = real.concat(queue.map(q => ({ id: q.id, n: q.name, x: q.text, t: q.t, s: q.from, r: q.re, mine: true, pending: true })));
       const frag = document.createDocumentFragment();
       if (!rows.length) {
         const li = document.createElement('li'); li.className = 'qchat-empty'; li.textContent = tr('아직 메시지가 없어요');
@@ -302,9 +371,11 @@
         const li = document.createElement('li');
         const sys = m.s === 'sys';   // local lines (turn notice): their stored text is Korean, shown in the page language
         li.className = 'qchat-msg' + (m.mine ? ' mine' : '') + (sys ? ' system' : '') + (cont ? ' cont' : '') + (m.pending ? ' pending' : '');
+        if (m.d) li.classList.add('gone'); if (!sys && !m.pending && !m.d) li.dataset.id = m.id;
         if (o.marks && !m.mine && !sys && o.marks(m.x).some(k => k[2])) li.classList.add('me');
         if (o.people && !m.mine && !sys && m.n !== '익명') li.dataset.at = m.n;
-        const text = document.createElement('span'); fill(text, sys ? tr(m.x) : m.x, sys ? null : o.marks);
+        const text = document.createElement('span'); if (m.d) text.textContent = tr('지운 메시지예요'); else fill(text, sys ? tr(m.x) : m.x, sys ? null : o.marks);
+        if (m.e && !m.d) { const em = document.createElement('em'); em.textContent = tr('수정됨'); text.append(em); }
         // an invitation: which game it is and one button; the address itself says nothing to anybody
         const inv = o.invite && !sys ? o.invite(m.x) : null; let card = null;
         if (inv) {
@@ -315,12 +386,16 @@
         }
         const parts = [];
         if (!cont) { const name = document.createElement('b'); name.textContent = sys || m.n === '익명' ? tr(m.n) : m.n; parts.push(name); }
+        if (m.r && !m.d) {      // what it answers: the line as it stands here, or as it was sent along
+          const at = real.find(k => k.id === m.r.i), b = document.createElement('button'), u = document.createElement('u'), q = document.createElement('q'); b.type = 'button'; b.className = 'qchat-re'; b.dataset.to = m.r.i; b.innerHTML = ICON.re;
+          u.textContent = tr(at ? at.n : m.r.n); q.textContent = at ? (at.d ? tr('지운 메시지예요') : at.x) : m.r.x; b.append(u, q); parts.push(b); if (at && at.mine && !m.mine) li.classList.add('me');
+        }
         if (!inv || inv.words) parts.push(text); if (card) parts.push(card);
         if (last) { const time = document.createElement('time'); time.textContent = m.pending ? tr('보내는 중') : hhmm(m.t); parts.push(time); }
         li.append(...parts);
         frag.appendChild(li);
       });
-      listEl.replaceChildren(frag);
+      listEl.replaceChildren(frag); offer(picked);
       if (real.length) lastId = real[real.length - 1].id;
       if (!open) { newCount = 0; updateJump(); return; }
       if (force || wasPinned) { listEl.scrollTop = listEl.scrollHeight; pinned = true; newCount = 0; }
@@ -346,11 +421,11 @@
     }
     function refresh() {
       if (model.version === shown) return;
-      if (!open) unread = Math.min(unread + Math.max(0, model.version - shown), 99);
-      shown = model.version;
-      hideTyping();
+      const came = model.count - seen; seen = model.count;
+      if (!open) unread = Math.min(unread + Math.max(0, came), 99);
+      shown = model.version; if (came) hideTyping(); if (task && task.kind === 'pen' && !model.can(task.id, Date.now())) aim(null);
       const last = model.list().slice(-1)[0];
-      render(!!(last && last.mine));   // a line of ours always brings the newest into view
+      render(!!(came && last && last.mine));   // a line of ours always brings the newest into view
       updateCount();
     }
 
@@ -361,7 +436,7 @@
       const item = queue[0];
       const reason = o.canSend ? o.canSend() : '';
       if (reason) { setNote(reason); flushTimer = setTimeout(flush, 500); return; }   // waits for the connection
-      const d = model.draft({ text: item.text, name: item.name, from: item.from, id: item.id, now: Date.now() });
+      const d = model.draft({ text: item.text, name: item.name, from: item.from, id: item.id, now: Date.now(), re: item.re });
       if (d.reason === 'empty') { queue.shift(); render(false); return; }
       if (!d.ok) { flushTimer = setTimeout(flush, Math.max(0, d.wait || GAP_MS)); return; }
       if (!o.send(d.msg)) {
@@ -375,7 +450,7 @@
       }
       queue.shift();
       model.commit(d.msg);
-      shown = model.version;
+      shown = model.version; seen = model.count;
       setNote('');
       render(true);
       if (queue.length) flushTimer = setTimeout(flush, 0);
@@ -389,7 +464,7 @@
       if (queue.length >= QUEUE_MAX) { setNote('잠시만 기다려 주세요'); return false; }
       queue.push({
         id: newId(), text: x, name: o.getName ? o.getName() : '', from: o.from ? o.from() : '',
-        t: Date.now(), fails: 0,
+        t: Date.now(), fails: 0, re: task && task.kind === 're' ? { i: task.id, n: task.n, x: cut(task.x, 60) } : undefined,
       });
       render(true);
       flush();
@@ -403,21 +478,22 @@
 
     // @: the names of who is here stand above the field while one is being typed; a tap (Tab, Enter) puts it in
     const squash = s => String(s).replace(/\s+/g, '').toLowerCase();
-    let hits = [];
+    let hits = [], cur = 0, wantPick = false, pickedAt = -1e9;
     const typed = () => { const c = input.selectionStart ?? input.value.length, m = /(?:^|[^A-Za-z0-9])@([^@]{0,16})$/.exec(input.value.slice(0, c)); return m ? { from: c - m[1].length - 1, to: c, word: m[1] } : null; };
+    const point = i => { cur = (i + hits.length) % hits.length; [...whoEl.children].forEach((b, k) => { b.setAttribute('aria-selected', k === cur); if (k === cur) { b.scrollIntoView({ block: 'nearest' }); input.setAttribute('aria-activedescendant', b.id); } }); };
     function seek() {
       if (!whoEl) return;
-      const t = typed(), k = t && squash(t.word);
+      const t = typed(), k = t && squash(t.word), was = hits[cur];
       hits = t ? o.people().filter(n => squash(n).startsWith(k) && !(squash(n) === k && /\s$/.test(t.word))).slice(0, 30) : [];
-      whoEl.hidden = !hits.length;
-      whoEl.replaceChildren(...hits.map(n => { const b = document.createElement('button'); b.type = 'button'; b.className = 'qchat-chip'; b.textContent = '@' + n; b.onclick = () => put(n); return b; }));
-      whoEl.scrollLeft = 0;
+      whoEl.hidden = !hits.length; if (!hits.length) { whoEl.replaceChildren(); input.removeAttribute('aria-activedescendant'); return; }
+      whoEl.replaceChildren(...hits.map((n, i) => { const b = document.createElement('button'), c = document.createElement('i'), name = document.createElement('div'), key = document.createElement('kbd'); b.type = 'button'; b.id = uid + '-who' + i; b.tabIndex = -1; b.setAttribute('role', 'option'); c.textContent = Array.from(n)[0]; name.textContent = n; key.textContent = 'Enter'; b.append(c, name, key); b.onclick = () => put(n); b.onpointermove = e => { if (e.pointerType === 'mouse' && cur !== i) point(i); }; return b; }));
+      point(Math.max(0, hits.indexOf(was)));
     }
     function put(name) {
       const t = typed() || { from: input.selectionStart ?? input.value.length, to: input.selectionStart ?? input.value.length }, v = input.value;
       const gap = t.from && !/\s$/.test(v.slice(0, t.from)) ? ' ' : '', say = gap + '@' + name + ' ';
       const rest = v.slice(t.to).replace(/^\s+/, '');
-      if ((v.slice(0, t.from) + say + rest).length > MAX_TEXT) return;
+      if ((v.slice(0, t.from) + say + rest).length > MAX_TEXT) return; pickedAt = performance.now();
       input.value = v.slice(0, t.from) + say + rest;
       input.focus({ preventScroll: true }); const c = t.from + say.length; input.setSelectionRange(c, c);
       syncChips(); seek();
@@ -425,27 +501,81 @@
     if (whoEl) {
       for (const n of [whoEl, atBtn]) n.addEventListener('mousedown', e => e.preventDefault());
       input.addEventListener('click', seek);
+      // up and down go through the names, Enter, Tab or the right arrow puts the marked one in; a Korean letter still being put together is finished first
       input.addEventListener('keydown', e => {
-        if (whoEl.hidden || e.isComposing || !(e.key === 'Tab' || (e.key === 'Enter' && typed()?.word && squash(typed().word) !== squash(hits[0])))) return;
-        e.preventDefault(); put(hits[0]);
+        if (whoEl.hidden) return; const k = e.code || e.key;
+        if (k === 'ArrowDown' || k === 'ArrowUp') { e.preventDefault(); return point(cur + (k === 'ArrowDown' ? 1 : -1)); }
+        if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); hits = []; whoEl.hidden = true; return; }
+        if (!(k === 'Enter' || k === 'NumpadEnter' || k === 'Tab' || (k === 'ArrowRight' && input.selectionStart === input.value.length))) return;
+        e.preventDefault(); e.stopImmediatePropagation(); if (e.isComposing) wantPick = true; else put(hits[cur]);
       });
+      input.addEventListener('compositionend', () => { if (wantPick) setTimeout(() => { wantPick = false; if (hits.length) put(hits[cur]); }, 0); });
       atBtn.addEventListener('click', () => {
         if (!o.people().length) { setNote('지금 부를 사람이 없어요'); return; }
         setNote('');
         if (!typed()) { const c = input.selectionStart ?? input.value.length, v = input.value, a = (c && !/\s$/.test(v.slice(0, c)) ? ' ' : '') + '@'; if (v.length + a.length > MAX_TEXT) return; input.value = v.slice(0, c) + a + v.slice(c); input.focus({ preventScroll: true }); input.setSelectionRange(c + a.length, c + a.length); syncChips(); }
         input.focus({ preventScroll: true }); seek();
       });
-      listEl.addEventListener('click', e => { const b = e.target.closest('b'), li = b && b.closest('[data-at]'); if (li) put(li.dataset.at); });
     }
+
+    // ---------- answering, changing and taking back ----------
+    function aim(t, text) {
+      task = t; bar.hidden = !t; form.classList.toggle('pen', !!t && t.kind === 'pen');
+      if (t) { bar.querySelector('i').innerHTML = ICON[t.kind]; bar.querySelector('b').textContent = t.kind === 're' ? tr('답장') + ' · ' + tr(t.n) : tr('수정'); bar.querySelector('p').textContent = t.x; }
+      if (text != null) input.value = text; syncChips(); seek(); if (t) { input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); }
+    }
+    const lineOf = id => model.list().find(m => m.id === id);
+    const answer = m => aim({ kind: 're', id: m.id, n: m.n, x: m.x }, task && task.kind === 'pen' ? '' : null), rewrite = m => aim({ kind: 'pen', id: m.id, n: m.n, x: m.x }, m.x);
+    // sends the new state of a line of ours; text null: it is taken back
+    function alter(id, text) {
+      const reason = o.canSend ? o.canSend() : ''; if (reason) { setNote(reason); return false; }
+      const d = model.change({ id, text, now: Date.now() }); if (!d.ok) { setNote('보낸 지 5분이 지나 바꿀 수 없어요'); return true; }
+      if (!o.send(d.msg)) { setNote('보내지 못했어요 · 다시 시도해 주세요'); return false; }
+      model.apply(d.msg); shown = model.version; setNote(''); render(false); return true;
+    }
+    // the buttons of one line float at its corner
+    function offer(id) {
+      const li = id && [...listEl.children].find(n => n.dataset.id === id), m = li && lineOf(id); picked = li && m ? id : ''; if (!picked) { acts.remove(); return; }
+      if (acts.parentNode === li) return; const can = model.can(id, Date.now()), b = (k, word) => `<button type="button" data-do="${k}" aria-label="${esc(tr(word))}" title="${esc(tr(word))}">${ICON[k]}</button>`;
+      acts.innerHTML = b('re', '답장') + (can ? (o.invite && o.invite(m.x) ? '' : b('pen', '수정')) + b('bin', '삭제') : ''); acts.className = 'qchat-acts'; acts.style.top = ''; li.append(acts);
+      // beside the line where there is room for them, else over it, and under the topmost one
+      const say = li.querySelector(':scope > span') || li.querySelector('.qchat-inv'); acts.style.left = ''; if (say && listEl.clientWidth - say.offsetWidth > acts.offsetWidth + 18) { acts.classList.add('side'); if (!m.mine) acts.style.left = say.offsetLeft + say.offsetWidth + 6 + 'px'; acts.style.top = say.offsetTop + (say.offsetHeight - acts.offsetHeight)/2 + 'px'; } else acts.classList.toggle('low', li.offsetTop - listEl.scrollTop < 40);
+    }
+    acts.addEventListener('mousedown', e => e.preventDefault());
+    acts.addEventListener('click', e => {
+      const b = e.target.closest('button'), m = b && lineOf(picked); e.stopPropagation(); if (!m) return;
+      if (b.dataset.do === 'bin' && !b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = tr('지울까요?'); return; }
+      acts.remove(); picked = ''; if (b.dataset.do === 're') answer(m); else if (b.dataset.do === 'pen') rewrite(m); else { if (task && task.id === m.id) aim(null, task.kind === 'pen' ? '' : null); alter(m.id, null); }
+    });
+    listEl.addEventListener('pointerover', e => { if (e.pointerType !== 'mouse') return; const li = e.target.closest('.qchat-msg'); offer(li ? li.dataset.id : ''); });
+    listEl.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') offer(''); });
+    let touch = false; listEl.addEventListener('pointerdown', e => { touch = e.pointerType !== 'mouse'; });
+    listEl.addEventListener('click', e => {
+      const re = e.target.closest('.qchat-re'), b = e.target.closest('b'), li = e.target.closest('.qchat-msg');
+      if (re) { const at = [...listEl.children].find(n => n.dataset.id === re.dataset.to); if (at) { at.scrollIntoView({ block: 'center', behavior: reduce() ? 'auto' : 'smooth' }); at.classList.remove('flash'); void at.offsetWidth; at.classList.add('flash'); } return; }
+      if (b && whoEl && li?.dataset.at) return put(li.dataset.at);
+      if (touch && !e.target.closest('a')) offer(li && picked !== li.dataset.id ? li.dataset.id : '');
+    });
+    bar.querySelector('button').addEventListener('mousedown', e => e.preventDefault());
+    bar.querySelector('button').addEventListener('click', () => aim(null, task && task.kind === 'pen' ? '' : null));
+    input.addEventListener('keydown', e => {
+      if (e.isComposing) return;
+      if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) form.requestSubmit(); }
+      else if (e.key === 'Escape' && task) { e.preventDefault(); e.stopPropagation(); aim(null, task.kind === 'pen' ? '' : null); }
+      else if (e.key === 'ArrowUp' && !input.value && !task) { const m = model.list().filter(m => m.mine && !m.d).pop(); if (m && model.can(m.id, Date.now()) && !(o.invite && o.invite(m.x))) { e.preventDefault(); rewrite(m); } }
+    });
 
     head.addEventListener('click', () => setOpen(!open));
     form.addEventListener('submit', e => {
       e.preventDefault();
       if (!sanitizeText(input.value)) { setNote(''); return; }
-      if (say(input.value)) { input.value = ''; setNote(''); syncChips(); seek(); }
+      if (task && task.kind === 'pen') { if (sanitizeText(input.value) === task.x || alter(task.id, input.value)) aim(null, ''); }
+      else if (say(input.value)) { input.value = ''; setNote(''); aim(null); }
       input.focus({ preventScroll: true });   // keep the keyboard up for the next line
     });
-    input.addEventListener('input', () => {
+    input.addEventListener('input', e => {
+      // one line only: on a phone, and after a Korean letter, Enter comes as a line break
+      if (/\n/.test(input.value)) { const c = input.selectionStart, brk = e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph'; input.value = input.value.replace(/\s*\n\s*/g, brk ? '' : ' '); input.setSelectionRange(Math.min(c, input.value.length), Math.min(c, input.value.length)); if (brk && !wantPick && performance.now() - pickedAt > 150) return form.requestSubmit(); }
       syncChips(); seek();
       // tell the other side we are typing: a tiny message that older clients ignore, at most one per 3 s
       if (!o.typing || !sanitizeText(input.value) || (o.canSend && o.canSend())) return;
@@ -467,14 +597,14 @@
       at: put,
       typing,
       clear() {
-        model.clear(); shown = model.version; unread = 0;
+        model.clear(); shown = model.version; seen = model.count; unread = 0; aim(null);
         queue.length = 0; clearTimeout(flushTimer); flushTimer = 0; hideTyping();
         render(false); updateCount();
       },
     };
   }
 
-  const api = { CAP, MAX_TEXT, MAX_NAME, GAP_MS, QUICK, sanitizeText, sanitizeName, normalize, createModel, mount };
+  const api = { CAP, MAX_TEXT, MAX_NAME, GAP_MS, EDIT_MS, QUICK, hash, sanitizeText, sanitizeName, normalize, createModel, mount };
   if (typeof module === 'object' && module && module.exports) module.exports = api;
   root.QChat = api;
 })(typeof window !== 'undefined' ? window : globalThis);

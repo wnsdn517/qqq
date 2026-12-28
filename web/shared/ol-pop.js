@@ -54,8 +54,7 @@
 .op-tabs{display:flex;gap:4px;margin:0 14px 10px;padding:4px;border-radius:14px;background:var(--surface)}
 .op-tabs button{flex:1;height:36px;border:0;border-radius:10px;background:none;color:var(--dim);font:inherit;font-size:13.5px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px}
 .op-tabs button[aria-selected="true"]{background:var(--surface-2);color:inherit}
-.op-sheet[data-dual="1"][data-scope="chat"] .op-chat .qchat-msg.mine span,.op-sheet[data-dual="1"][data-scope="chat"] .op-chat .qchat-send{background:#d97706}
-.op-sheet[data-dual="1"][data-scope="chat"] .op-chat .qchat-form input:focus{border-color:#d97706}
+.op-sheet[data-dual="1"][data-scope="chat"] .op-chat .qchat{--qc:#d97706}
 .op-tabs em{font-style:normal;font-size:11px;padding:1px 6px;border-radius:999px;background:rgb(127 127 127 / .2)}
 .op-tabs em:empty{display:none}
 .op-tabs i{width:7px;height:7px;border-radius:50%;background:#ef4444}
@@ -78,12 +77,7 @@
 .op-chat .qchat-msg:has(+ .qchat-msg.cont) time{display:none}
 .op-chat .qchat-msg.mine{align-self:flex-end;align-items:flex-end}
 .op-chat .qchat-msg.mine b{display:none}
-.op-chat .qchat-msg.mine span{background:var(--p1);color:#fff;border-radius:16px 16px 5px 16px}
-.op-chat .qchat-form{gap:8px}
-.op-chat .qchat-form input{min-height:46px;border-radius:999px;padding:0 18px;background:var(--surface);border:1px solid var(--line)}
-.op-chat .qchat-form input:focus{outline:0;border-color:var(--p1)}
-.op-chat .qchat-send{width:40px;min-width:40px;height:40px;min-height:40px;padding:0;border-radius:12px;border:0;background:var(--p1);color:#fff}
-.op-chat .qchat-send svg{width:16px;height:16px}
+.op-chat .qchat-msg.mine span{background:var(--qc,var(--p1));color:#fff;border-radius:16px 16px 5px 16px}
 .op-chat .qchat-view{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
 .op-chat .qchat-msg.pending span{opacity:.75}
 .op-chat .qchat-typing{padding:0 6px;font-size:12px}
@@ -299,7 +293,7 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
     if (t === 'room') S.roomUi && S.roomUi.setOpen(true);
     if (t === 'people') paint();
     if (S.open && (t === 'chat' || t === 'room') && !matchMedia('(pointer: coarse)').matches) setTimeout(      // on a phone the keyboard waits for a tap
-      () => el.panes[t].querySelector('.qchat-form input')?.focus({ preventScroll: true }), 30);
+      () => el.panes[t].querySelector('.qchat-form textarea')?.focus({ preventScroll: true }), 30);
   }
   let pulls = false;      // fx.js comes after this file, so the finger is taught at the first opening
   function open(v) {
@@ -326,7 +320,7 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
     if (!S.bar) return;
     const who = [...(snap.people || []).map(p => p.n), snap.me].filter(Boolean).slice(0, 4), was = el.faces.dataset.k ? el.faces.dataset.k.split('\n') : null, k = snap.connected ? who.join('\n') : '';
     if (el.faces.dataset.k !== k) { el.faces.dataset.k = k; el.faces.innerHTML = k ? who.map(n => `<i class="op-av${was && !was.includes(n) ? ' in' : ''}" style="background:${hue(n)}">${esc(first(nickOf(n)))}</i>`).join('') : ''; el.faces.hidden = !k; }
-    const m = S.lobbyUi && S.lobbyUi.model.list().filter(m => m.s !== 'sys').pop(), inv = m && lobby.invite ? lobby.invite(m.x) : null;
+    const m = S.lobbyUi && S.lobbyUi.model.list().filter(m => m.s !== 'sys' && !m.d).pop(), inv = m && lobby.invite ? lobby.invite(m.x) : null;
     const say = !snap.connected ? `<b>${esc(T('전체 채팅'))}</b>${esc(T(snap.failed ? '연결 안 됨' : '연결 중'))}` : m ? `<b>${esc(m.n === '익명' ? T('익명') : nickOf(m.n))}</b>${esc(inv ? inv.name + ' · ' + T('한 판 할 사람을 찾아요') : m.x)}` : `<b>${esc(T('전체 채팅'))}</b>${esc(T(snap.count + '명 접속 중'))}`;
     if (el.last.dataset.k !== say) { const first = !el.last.dataset.k; el.last.dataset.k = say; el.last.firstChild.innerHTML = say; el.last.classList.remove('new'); if (!first) { void el.last.offsetWidth; el.last.classList.add('new'); } }
     el.here.textContent = snap.connected && m ? snap.count : '';
@@ -373,7 +367,7 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
     const inv = kind === 'chat' && lobby && lobby.invite ? lobby.invite(m.x) : null; if (inv) S.rooms.add(inv.code);
     if (inv && !me) { if (!S.open) toast(who, inv.name + ' · ' + T('한 판 할 사람을 찾아요'), kind, { href: inv.href, g: inv.g }); return; }
     if (S.bar && !me && inSight()) return;      // the line itself says it
-    if (!S.open) toast(me ? who + ' · ' + T('나를 불렀어요') : (kind === 'room' ? T('상대 채팅') + ' · ' : S.room ? T('전체 채팅') + ' · ' : '') + who, m.x, kind, { me });
+    if (!S.open) toast(me ? who + ' · ' + T(lobby && lobby.answers && lobby.answers(m) ? '내 말에 답했어요' : '나를 불렀어요') : (kind === 'room' ? T('상대 채팅') + ' · ' : S.room ? T('전체 채팅') + ' · ' : '') + who, m.x, kind, { me });
   }
   const roomHref = r => new URL(r.g + '/?room=' + r.c + (r.w ? '&watch=1' : ''), SELF).href;
   // the home pages say when a room opens; those that were there before the page only stand in the list
