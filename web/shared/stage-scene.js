@@ -277,7 +277,13 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
     document.addEventListener('visibilitychange', () => { if (!document.hidden && on) { look = ''; wake(); } });
     return on;
   }
+  // Waking the graphics card holds the whole page up for a second or so: the settings are shown first, then it begins (UI.shown). Until then it counts as waiting
   function start() {
+    const my = ++waits; waiting = my; document.body.classList.add('scene-wait'); const gone = () => { waiting = 0; document.body.classList.remove('scene-wait'); };
+    if (!UI.shown(() => { if (waiting === my && !begin()) { gone(); onLost?.(); } })) return true;
+    if (begin()) return true; gone(); return false;
+  }
+  function begin() {
     try {
       cv = document.createElement('canvas'); cv.id = 'scene'; cv.setAttribute('aria-hidden', 'true');
       gl = cv.getContext('webgl2', { alpha: !!art.sky, antialias: !!art.mesh && devicePixelRatio < 1.6, depth: !!art.mesh, preserveDrawingBuffer: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: !/[?&]scene=1/.test(location.search) });
@@ -290,8 +296,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
     // asking how a shader is getting on waits for everything handed over before it; the state of a fence does not, so that comes first
     let fence = ext && gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
     const passed = () => { if (!fence || gl.isContextLost()) return true; if (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) return false; gl.deleteSync(fence); fence = null; return true; };
-    if (!ext) return open();
-    const my = ++waits; waiting = my; document.body.classList.add('scene-wait'); if (art.mesh) setTimeout(art.mesh.build, 20);      // the shapes, while the driver is busy
+    const my = waiting; if (art.mesh) setTimeout(art.mesh.build, 20);      // the shapes, while the driver is busy
     const look4 = () => { if (waiting !== my) return; if (!ready() || window.Fx && document.readyState !== 'complete' && !document.body.classList.contains('shell')) return setTimeout(look4, fence ? 16 : 60);      /* not before the page has its frame (fx.js): the board would light up in another place */ waiting = 0; document.body.classList.remove('scene-wait'); if (open()) { shown = null; if (live) sync(live); } onLost?.(); }; setTimeout(look4, 16);
     return true;
   }

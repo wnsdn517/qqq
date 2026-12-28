@@ -36,6 +36,16 @@ jobs:
           done
           cp -r web/vendor/. _site/   # engines and assets in folders of their own (titanium, sigma, stockfish, chess-pieces)
           touch _site/.nojekyll
+      - name: Read from every game's page what it can be played as (AI, two players, online) and write it into the home page
+        run: |
+          node - <<'EOF'
+          const fs = require('fs'), f = '_site/index.html', home = fs.readFileSync(f, 'utf8'), line = 'const MODES = null;', rule = /const modesOf = ([\s\S]*?);\s*\/\/ end of the rule/.exec(home);
+          if (!rule || home.split(line).length !== 2) throw Error('the rule or the line for the modes is not in index.html');
+          const modesOf = new Function('return ' + rule[1])(), modes = {};
+          for (const [, id] of home.matchAll(/<a class="card[^"]*" href="([\w-]+)\/"/g)) modes[id] = modesOf(fs.readFileSync(`_site/${id}/index.html`, 'utf8'));
+          fs.writeFileSync(f, home.replace(line, () => 'const MODES = ' + JSON.stringify(modes) + ';'));
+          console.log(Object.keys(modes).length, 'games, online:', Object.keys(modes).filter(k => modes[k].online).join(' '));
+          EOF
       - name: Write into sw.js what every file holds (a visitor who comes back then fetches only what has changed)
         run: |
           python3 - <<'EOF'
