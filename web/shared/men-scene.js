@@ -9,6 +9,7 @@
 //     glyphs   [kind] -> null | an svg path in a 100 x 100 box | (ctx, colour 0 | 1) drawing in that box, white on black. size: how wide it is, of the piece's width
 //     kinds    [kind] -> {r, h}: radius and half height, 1 = a plain stone (a tall one is drawn as two on top of each other)
 //     face     'view' (signs always upright for the reader) | 'side' (each side's signs point away from it) | none
+//     bare     true: no stone under a sign, the signs themselves are the pieces: white with a dark edge, black with a pale one (chess from above)
 //     two      true: a stone has the other side's colour underneath (it is turned over, ataxx)
 //     press    true: a piece is taken between two others, which close in on it (tablut)
 //     chain    true: a light runs from the piece that has moved through all that is joined with it (loa)
@@ -51,11 +52,11 @@ vec4 light(vec2 p){
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 c = q + vec2(i, j); if (min(c.x, c.y) < 0. || max(c.x, c.y) > NC - 1.) continue; vec4 t = D(int(c.y*NC + c.x), 3); if (t.w > .01 && t.w < 1.5) { vec2 o = p - cellAt(c); s[t.z > .5 ? 1 : 0] += t.w*exp(-dot(o, o)/150.)*.2; } }
   for (int i = 0; i < ${MAX}; i++) {
     vec4 a = D(i, 0); if (a.w < .01) continue; vec2 l = p - a.xy; if (dot(l, l) > 14000.) continue;
-    vec4 b = D(i, 1), c = D(i, 2), e4 = D(i, 4); vec2 g = vec2(-sin(c.y), cos(c.y)); g *= c.w/(c.w*abs(cos(c.x)) + c.z*abs(sin(c.x))) - 1.; l += g*dot(l, vec2(-sin(c.y), cos(c.y))); float R = c.w*a.w, tall = 2.*c.z, up = max(a.z, 0.) - base, in1 = clamp(1. + a.z/tall, 0., 1.)*e4.x, d = length(l), e = max(d - R, 0.), share = b.x + (1. - 2.*b.x)*(1. - cos(c.x))*.5;
-    float li = b.y*in1*a.w*(exp(-e/7.)*.42 + exp(-e/30.)*.15)/(1. + up*.03); s.x += li*(1. - share)*.8; s.y += li*share*.10;
+    vec4 b = D(i, 1), c = D(i, 2), e4 = D(i, 4); vec2 g = vec2(-sin(c.y), cos(c.y)); g *= c.w/(c.w*abs(cos(c.x)) + c.z*abs(sin(c.x))) - 1.; l += g*dot(l, vec2(-sin(c.y), cos(c.y))); float R = c.w*a.w${o.bare ? '*.62' : ''}, tall = 2.*c.z, up = max(a.z, 0.) - base, in1 = clamp(1. + a.z/tall, 0., 1.)*e4.x, d = length(l), e = max(d - R, 0.), share = b.x + (1. - 2.*b.x)*(1. - cos(c.x))*.5;
+    float li = ${o.bare ? '0.*' : ''}b.y*in1*a.w*(exp(-e/7.)*.42 + exp(-e/30.)*.15)/(1. + up*.03); s.x += li*(1. - share)*.8; s.y += li*share*.10;
     s[e4.z > .5 ? 1 : 0] += e4.y*in1*exp(-e/9.)*(e4.z > .5 ? .22 : .5);
     vec2 u = dn*up, v = dn*(up + tall); float m = clamp(dot(l - u, v - u)/max(dot(v - u, v - u), 1.), 0., 1.), w = 1.4 + up*.13;
-    s.z *= mix(1., mix(.10, 1., smoothstep(-w, w, length(l - mix(u, v, m)) - R)), in1);
+    ${o.bare ? 'in1 *= smoothstep(1., 12., a.z);      // lying flat a sign throws no shadow, only while it is carried\n    ' : ''}s.z *= mix(1., mix(.10, 1., smoothstep(-w, w, length(l - mix(u, v, m)) - R)), in1);
     s.w *= 1. - .55*exp(-e/5.)*exp(-up/14.)*in1;
   }
   for (int k = 0; k < BEAMS; k++) s[D(${BEAM} + k, 1).z > .5 ? 1 : 0] += beam(k, p).y*.16;
@@ -91,6 +92,7 @@ vec3 top(vec3 P, vec3 rd, int m, vec3 N, float px){
   return t.w > .01 ? mark(col, c, t.w*smoothstep(PITCH*.113, PITCH*.087, d)*mix(.62, .85, uDark)) : col;
 }
 float ink(vec2 uv, float k, float one, float lod){ uv = clamp(uv, .01, .99); return textureLod(uAtlas, (vec2(k, one) + uv)/vec2(${G}., 2.), lod).r; }
+${o.bare ? `vec2 cutout(vec2 uv, float k, float lod){ uv = clamp(uv, .01, .99); return textureLod(uAtlas, (vec2(k, 0.) + uv)/vec2(${G}., 2.), lod).rg; }` : ''}
 vec3 shade(vec3 ro, vec3 rd, Hit h){
   vec3 P = ro + rd*h.t; float px = h.t/uF; if (h.m != 20) return top(P, rd, h.m, h.n, px);
   int i = int(h.a.w + .5); vec3 q = h.a.xyz, N = h.n; vec4 a = D(i, 0), g = D(i, 2), e = D(i, 4); float R = g.w, H = g.z, rad = length(q.xy)/R; bool one = ${o.two ? '(q.z > 0.) == (h.b.x < .5)' : 'h.b.x < .5'}, upper = q.z > 0.;
@@ -101,6 +103,13 @@ vec3 shade(vec3 ro, vec3 rd, Hit h){
     k = ink(uv, h.b.z, h.b.x, lod); vec2 s = vec2(ink(uv + vec2(w, 0), h.b.z, h.b.x, lod) - ink(uv - vec2(w, 0), h.b.z, h.b.x, lod), ink(uv + vec2(0, w), h.b.z, h.b.x, lod) - ink(uv - vec2(0, w), h.b.z, h.b.x, lod))*h.b.w;
     N = normalize(N + vec3(s*.55, 0.)); c = mix(c, sign1, k*.94);
   }
+${!o.bare ? '' : `  {                                                          // no stone at all: the ground, and the sign on it
+    float t = -ro.z/rd.z; vec3 F = ro + rd*t; Hit u; u.t = 1e6; table(ro, rd, t, u); vec3 under = top(F, rd, u.m, u.n, px); if (!upper || face < .5) return under;
+    float span = R*2.*${SIZE.toFixed(3)}; vec2 s = cutout(q.xy*h.b.w/span + .5, h.b.z, max(0., log2(${CELL}.*px/span)));
+    vec3 body = one ? vec3(.90, .89, .86) : vec3(.022, .024, .030), edge = one ? vec3(.018, .020, .026) : vec3(.56, .60, .68);
+    vec3 up = mix(edge, body, s.x)*mix(1.05, .92, uDark)*(1. - .35*uHush*uDark)*mix(.45, 1., clamp(h.b.y, 0., 1.)) + uPal[e.z > .5 ? 1 : 0]*e.y*.35;
+    return mix(under, up, s.y*e.x*(1. - smoothstep(.0, 1., -a.z/(2.*H))));
+  }`}
   float dif = max(dot(N, uKey), 0.); vec3 col = c*(.95 + .10*n)*(amb()*1.05 + cLamp*dif*1.25);
   col += c*(one ? .26 : .05)*h.b.y*uDark;                              // the blue ones carry a little light of their own
   col += rim*pow(max(dot(N, uKey), 0.), 3.)*mix(.16, .30, uDark);      // the cut edge catches the lamp
@@ -121,7 +130,7 @@ vec3 air(vec3 ro, vec3 rd, float T){
 `;
     function atlas() {
       const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = CELL*G; c.height = CELL*2; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
-      for (let y = 0; y < 2; y++) glyphs.forEach((d, x) => { if (!d) return; g.save(); g.beginPath(); g.rect(x*CELL + 3, y*CELL + 3, CELL - 6, CELL - 6); g.clip(); g.translate(x*CELL + 4, y*CELL + 4); g.scale((CELL - 8)/100, (CELL - 8)/100); g.fillStyle = g.strokeStyle = '#fff'; if (typeof d === 'function') d(g, y); else g.fill(new Path2D(d), 'evenodd'); g.restore(); });
+      for (let y = 0; y < 2; y++) glyphs.forEach((d, x) => { if (!d) return; g.save(); g.beginPath(); g.rect(x*CELL + 3, y*CELL + 3, CELL - 6, CELL - 6); g.clip(); g.translate(x*CELL + 4, y*CELL + 4); g.scale((CELL - 8)/100, (CELL - 8)/100); g.fillStyle = g.strokeStyle = '#fff'; if (typeof d === 'function') d(g, y); else if (o.bare) { g.lineJoin = 'round'; g.lineWidth = 7; g.fillStyle = g.strokeStyle = '#0f0'; for (const q of d.match(/M[^M]*/g)) g.fill(new Path2D(q)); g.stroke(new Path2D(d)); g.fillStyle = '#ff0'; g.fill(new Path2D(d), 'evenodd'); } else g.fill(new Path2D(d), 'evenodd'); g.restore(); });
       return c;
     }
 
@@ -280,14 +289,14 @@ vec3 air(vec3 ro, vec3 rd, float T){
       for (let k = 0; k < N; k++) { const [x, y] = svg(k), c = last >= 0 && g.b[last] >= 0 ? colour(g.b[last]) : 0; s += `<rect class="${k === g.hot ? `was c${g.turn}` : been.has(k) ? `was c${c}` : 'cell' + (o.plain?.(k) ?? odd(k) ? ' odd' : '')}" x="${(x - w/2).toFixed(1)}" y="${(y - w/2).toFixed(1)}" width="${w.toFixed(1)}" height="${w.toFixed(1)}" rx="6"/>`; if (o.mark) s += o.mark(k, x, y, PITCH); }
       for (let k = 0; k < N; k++) {
         const v = g.b[k]; if (v < 0) continue; const c = colour(v), drag = g.drag && g.drag.s === k ? g.drag : null, [x, y] = drag ? [drag.x + HALF, drag.y + HALF] : svg(k === g.sel && g.held >= 0 ? g.held : k), r = R*(kinds[kind(v)]?.r ?? 1), up = o.face === 'side' ? (c ? -1 : 1)*(g.flip ? -1 : 1) : g.flip && o.face === 'view' ? -1 : 1;
-        s += `<g data-p="${v},${x},${y}"${gone.has(k) || (g.win >= 0 && g.win != null && c !== g.win) ? ' opacity=".35"' : ''}><g transform="translate(${x} ${y})"><circle class="pc c${c}" data-p2 r="${r.toFixed(1)}"/><circle class="rim c${c}" r="${(r - 1.2).toFixed(1)}"/>${(kinds[kind(v)]?.h ?? 1) > 1.4 ? `<circle class="rim c${c}" r="${(r*.8).toFixed(1)}"/>` : ''}${sign(kind(v), c, r*2*SIZE, up)}${k === g.sel || k === g.warn ? `<circle class="pick" r="${(r + 1).toFixed(1)}"/>` : ''}</g></g>`;
+        s += `<g data-p="${v},${x},${y}"${gone.has(k) || (g.win >= 0 && g.win != null && c !== g.win) ? ' opacity=".35"' : ''}><g transform="translate(${x} ${y})">${o.bare ? '' : `<circle class="pc c${c}" data-p2 r="${r.toFixed(1)}"/><circle class="rim c${c}" r="${(r - 1.2).toFixed(1)}"/>`}${!o.bare && (kinds[kind(v)]?.h ?? 1) > 1.4 ? `<circle class="rim c${c}" r="${(r*.8).toFixed(1)}"/>` : ''}${sign(kind(v), c, r*2*SIZE, up)}${k === g.sel || k === g.warn ? `<circle class="pick" r="${(r + 1).toFixed(1)}"/>` : ''}</g></g>`;
       }
       for (const k of g.dots || []) if (k !== g.hot) s += C(k, PITCH*.11, `can c${g.turn}`); for (const k of g.hits || []) s += C(k, PITCH*.43, `rim c${g.turn}`); for (const k of g.able || []) if (k !== g.sel) s += C(k, R + 1.5, `rim c${g.turn}`);
       return s;
     }
     function picture(b, S, flip) {      // the end of a game, small; b as in the state
       const u = S/(n + .3), e = (u*.93).toFixed(1); let sq = '', p = ''; const pos = k => { const [x, y] = at(k), f = flip ? -1 : 1; return [S/2 + f*x/PITCH*u, S/2 + f*y/PITCH*u]; };
-      for (let k = 0; k < N; k++) { const [x, y] = pos(k), v = b[k]; sq += `<rect class="sq${o.plain?.(k) ?? odd(k) ? ' odd' : ''}" x="${(x - e/2).toFixed(1)}" y="${(y - e/2).toFixed(1)}" width="${e}" height="${e}" rx="1.500"/>`; if (v >= 0) { const r = u*.4*(kinds[kind(v)]?.r ?? 1); p += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><circle class="pc c${colour(v)}" r="${r.toFixed(1)}"/>${sign(kind(v), colour(v), r*2*SIZE, o.face === 'side' ? (colour(v) ? -1 : 1) : 1)}</g>`; } }
+      for (let k = 0; k < N; k++) { const [x, y] = pos(k), v = b[k]; sq += `<rect class="sq${o.plain?.(k) ?? odd(k) ? ' odd' : ''}" x="${(x - e/2).toFixed(1)}" y="${(y - e/2).toFixed(1)}" width="${e}" height="${e}" rx="1.500"/>`; if (v >= 0) { const r = u*.4*(kinds[kind(v)]?.r ?? 1); p += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})">${o.bare ? '' : `<circle class="pc c${colour(v)}" r="${r.toFixed(1)}"/>`}${sign(kind(v), colour(v), r*2*SIZE, o.face === 'side' ? (colour(v) ? -1 : 1) : 1)}</g>`; } }
       return { under: sq, over: `<g class="pcs">${p}</g>` };
     }
     const say = path => { const p = path.map(at).map(q => W && StageScene.leans ? StageScene.spot(...q, 8) : q); return { at: [[...p[p.length - 1], PITCH]], ways: p.slice(1).map((q, i) => [...p[i], ...q]) }; };
