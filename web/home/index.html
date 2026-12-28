@@ -551,6 +551,15 @@ I18n.picker(document.getElementById("langBtn"));
       f.querySelector('.f-kicker').textContent = again ? '지난번에 한 게임' : '오늘의 추천'; f.querySelector('h2').textContent = nameOf(c); f.querySelector('.f-go b').textContent = again ? '한 판 더' : '바로 플레이';
     }
   }
+  // the drawing code of the 3D games is made ready while one is being chosen (warm.js): the games played last first. A phone does only the first few and the one that is touched
+  (() => {
+    let made = [], last = [], want = true; try { want = localStorage.getItem('qqq-q-scene') !== '0'; last = JSON.parse(localStorage.getItem('qqq-last-games') || '[]'); made = JSON.parse(sessionStorage.getItem('qqq-warm') || '[]'); } catch {}
+    if (!want || !window.OffscreenCanvas || navigator.connection?.saveData) return;
+    const desk = matchMedia('(hover: hover)').matches, idOf = a => new URL(a.href).pathname.split('/').filter(Boolean).pop(), all = [...new Set([...last, idOf(document.getElementById('feature')), ...DONE])].filter(id => DONE.includes(id)), games = (desk ? all : all.slice(0, 6)).filter(id => !made.includes(id)); let w = null;
+    const tell = m => { if (!w) { w = new Worker('./warm.js'); w.onmessage = e => { made.push(e.data.done); try { sessionStorage.setItem('qqq-warm', JSON.stringify(made)); } catch {} }; } w.postMessage({ ...m, soft: /[?&]scene=1/.test(location.search) }); };
+    if (games.length) { const go = () => setTimeout(() => { if (!document.hidden) tell({ games }); }, 500); document.readyState === 'complete' ? go() : addEventListener('load', go); }
+    addEventListener('pointerdown', e => { const a = e.target.closest?.('a.card, #float a, #feature'), id = a && idOf(a); if (id && DONE.includes(id) && !made.includes(id)) tell({ next: id }); }, { capture: true, passive: true });
+  })();
   // what everyone has played: today's games, all games so far, and which games they were (games against the AI)
   Cloud.visited.then(() => Promise.all([Cloud.site(), Cloud.stats()])).then(([v, s]) => {
     if (!v || !+v.total_plays) return;
