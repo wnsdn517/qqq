@@ -630,7 +630,12 @@
         getName: () => nick, from: () => sid,
         canSend: () => (client && client.connected ? '' : '로비에 연결되면 보낼 수 있어요'),
         send: publishChat, marks, invite,
-        people: () => [...new Set([...people.values()].map(p => p.n).filter(n => n && nickKey(n) !== nickKey(nick)))],
+        // whom one would call comes first: who spoke last, then who is at the same game, then the others by name
+        people: () => {
+          const said = new Map(); if (chatModel) chatModel.list().forEach((m, i) => said.set(m.n, i + 1));
+          const all = new Map(); for (const p of people.values()) if (p.n && nickKey(p.n) !== nickKey(nick)) all.set(p.n, Math.max(all.get(p.n) || 0, said.get(p.n) || 0, contextGame && p.g === contextGame ? .5 : 0));
+          return [...all].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(p => p[0]);
+        },
       });
       popUis.push(ui);
       return ui;
