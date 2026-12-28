@@ -132,6 +132,9 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
   window.I18n = api;
   if (lang === 'ko') return;
   document.documentElement.lang = lang;
+  // The page's own list names Korean fonts first: they draw kanji in the Korean shape and lack some, so signs from two fonts stood side by side.
+  const FONTS = { ja: "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Noto Sans CJK JP', 'Yu Gothic', Meiryo, sans-serif", zh: "'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif" };
+  if (FONTS[lang]) { document.documentElement.style.setProperty('--font', FONTS[lang]); document.documentElement.style.lineBreak = 'strict'; }   // strict: no line begins with a lone 'ー'
 
   const HANGUL = /[가-힣]/;
   let exact = new Map(), tpls = [], pieces = new Map();   // pieces: halves of an 'A · B' line, for a page that shows them apart
