@@ -42,9 +42,9 @@
 .op-toast span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .op-toast[hidden]{display:none}
 @keyframes opToast{from{opacity:0;transform:translateY(-10px) scale(.96)}}
-.op-sheet{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:70;width:min(360px,calc(100vw - 24px));height:min(520px,70svh);display:flex;flex-direction:column;border-radius:24px;border:1px solid var(--line);background:var(--bg);color:var(--ink,inherit);box-shadow:0 30px 70px -20px rgb(0 0 0 / .65);overflow:hidden;animation:opSheet .28s cubic-bezier(.2,.8,.2,1)}
+.op-sheet{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:70;width:min(360px,calc(100vw - 24px));height:min(520px,70svh);display:flex;flex-direction:column;border-radius:24px;border:1px solid var(--line);background:var(--bg);color:var(--ink,inherit);box-shadow:0 30px 70px -20px rgb(0 0 0 / .65);overflow:hidden;transform-origin:100% 100%;animation:opSheet .28s cubic-bezier(.2,.8,.2,1)}
 .op-sheet[hidden]{display:none}
-@keyframes opSheet{from{opacity:0;transform:translateY(40px) scale(.96)}}
+@keyframes opSheet{from{opacity:0;transform:translateY(40px) scale(.96)}}@keyframes opSheetUp{from{transform:translateY(100%)}}
 .op-head{display:flex;align-items:center;gap:10px;padding:14px 12px 8px 18px}
 .op-head b{font-size:17px;letter-spacing:-.02em}
 .op-live{display:inline-flex;align-items:center;gap:7px;margin-right:auto;padding:4px 10px;border-radius:999px;background:color-mix(in srgb,#22c55e 14%,transparent);color:#4ade80;font-size:12px;font-weight:800}
@@ -165,7 +165,7 @@ header:has(>.snug)>h1{word-break:keep-all;overflow-wrap:break-word}
 .op-sheet[data-dual="1"] .op-tabs button{height:32px;border-radius:9px;font-size:13px}
 .op-sheet[data-dual="1"] .op-chat .qchat-msg:not(.mine) b{display:none}
 .op-sheet[data-dual="1"][data-scope="chat"] .op-chat .qchat-msg:not(.mine) b{display:block}
-@media (max-width:640px){.op-sheet{left:0;right:0;bottom:0;width:100%;height:82svh;border-radius:24px 24px 0 0}.op-sheet[data-dual="1"]{height:min(560px,66svh)}
+@media (max-width:640px){.op-sheet{left:0;right:0;bottom:0;width:100%;height:82svh;border-radius:24px 24px 0 0;animation-name:opSheetUp}.op-sheet[data-dual="1"]{height:min(560px,66svh)}
 /* it can be pulled down like the other sheets; the page behind it keeps still */
 .op-sheet::before{content:'';position:absolute;z-index:1;left:50%;top:6px;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--line-strong,var(--dim));opacity:.55;pointer-events:none}
 body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list{overscroll-behavior:contain}}
@@ -294,10 +294,21 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
       () => el.panes[t].querySelector('.qchat-form textarea')?.focus({ preventScroll: true }), 30);
   }
   let pulls = false;      // fx.js comes after this file, so the finger is taught at the first opening
-  function open(v) {
-    S.open = !!v; el.sheet.hidden = !S.open; el.pill.setAttribute('aria-expanded', String(S.open));
+  // Closing, the sheet goes the way it came: down off a phone, back into its corner on a wide screen. For the page it is closed at once; done: it has gone already (pulled down)
+  let leaving = 0, going = null;
+  function leave(done) {
+    if (el.sheet.contains(document.activeElement)) document.activeElement.blur();
+    if (done || el.sheet.hidden || document.hidden || matchMedia('(prefers-reduced-motion:reduce)').matches) { el.sheet.hidden = true; return; }
+    const low = matchMedia('(max-width:640px)').matches, ms = low ? 240 : 190; el.sheet.inert = true;
+    going = el.sheet.animate(low ? [{ transform: 'none' }, { transform: 'translateY(100%)' }] : [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(28px) scale(.94)' }], { duration: ms, easing: 'cubic-bezier(.4,0,.8,.4)', fill: 'forwards' });
+    leaving = setTimeout(() => { el.sheet.hidden = true; stay(); }, ms);
+  }
+  function stay() { clearTimeout(leaving); leaving = 0; el.sheet.inert = false; if (going) { going.cancel(); going = null; } }
+  function open(v, done) {
+    if (v) { stay(); el.sheet.hidden = false; } else if (!leaving) leave(done);
+    S.open = !!v; el.pill.setAttribute('aria-expanded', String(S.open));
     if (S.open) {
-      if (!pulls && window.Fx && Fx.pull) { pulls = true; const small = matchMedia('(max-width:640px)'); Fx.pull(el.sheet, { when: () => small.matches && S.open, close: () => open(false) }); }
+      if (!pulls && window.Fx && Fx.pull) { pulls = true; const small = matchMedia('(max-width:640px)'); Fx.pull(el.sheet, { when: () => small.matches && S.open, close: () => open(false, true) }); }
       hideToast(); setTab(S.tab);
     }
     badge();
