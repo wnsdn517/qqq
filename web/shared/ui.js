@@ -376,5 +376,11 @@
   }
   const greet = () => document.body?.classList.contains('ready') ? homeTip(false) : setTimeout(greet, 300); setTimeout(greet, 300);
 
-  window.UI = { homeTip, film, filmButton, float, back, park: null, phone, prefs, menu, newGame, dropGame, giveUp, undos, record, rgb, prize, hand, dawn };
+  // f runs once the page can be seen; true: it can already (or nobody is looking), so go ahead
+  function shown(f) {
+    const c = document.body.classList, t0 = performance.now(); if (!window.Fx || c.contains('ready') || document.hidden || document.prerendering) return true;
+    let ran = false; const go = () => { if (!ran) { ran = true; f(); } }, look = () => { if (document.hidden || performance.now() - t0 > 3000) return go(); if (!c.contains('ready') || !performance.getEntriesByName('first-paint').length) return setTimeout(look, 16); requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(go, 40))); setTimeout(go, 400); };      // first-paint: a card that is still waking up shows nothing at all meanwhile
+    look(); return false;
+  }
+  window.UI = { shown, homeTip, film, filmButton, float, back, park: null, phone, prefs, menu, newGame, dropGame, giveUp, undos, record, rgb, prize, hand, dawn };
 })();

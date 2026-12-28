@@ -300,7 +300,13 @@ void main(){
     document.addEventListener('visibilitychange', () => { if (!document.hidden && on) { was = ''; wake(); } });
     return on;
   }
+  // Waking the graphics card holds the whole page up for a second or so: the settings are shown first, then it begins (UI.shown). Until then it counts as waiting
   function start() {
+    const my = ++waits; waiting = my; document.body.classList.add('scene-wait'); const gone = () => { waiting = 0; document.body.classList.remove('scene-wait'); };
+    if (!UI.shown(() => { if (waiting === my && !begin()) { gone(); onLost?.(); } })) return true;
+    if (begin()) return true; gone(); return false;
+  }
+  function begin() {
     try {
       cv = document.createElement('canvas'); cv.id = 'scene'; cv.setAttribute('aria-hidden', 'true');
       gl = cv.getContext('webgl2', { alpha: false, antialias: false, depth: false, preserveDrawingBuffer: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: !/[?&]scene=1/.test(location.search) });
@@ -313,8 +319,7 @@ void main(){
     // asking how a shader is getting on waits for everything handed over before it; the state of a fence does not, so that comes first
     let fence = ext && gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
     const passed = () => { if (!fence || gl.isContextLost()) return true; if (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) return false; gl.deleteSync(fence); fence = null; return true; };
-    if (!ext) return open();
-    const my = ++waits; waiting = my; document.body.classList.add('scene-wait');
+    const my = waiting;
     const again = () => { if (waiting !== my) return; if (!ready()) return setTimeout(again, fence ? 16 : 60); waiting = 0; document.body.classList.remove('scene-wait'); if (open() && live) sync(live); onLost?.(); }; setTimeout(again, 16);
     return true;
   }

@@ -698,6 +698,16 @@
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', boot, { once: true });
   else boot();
 
+  // ---------- ?with=ai | local | online: the home page's window has asked already ----------
+  // stage.js reads it itself; every other page has its tab pressed as soon as that is there (online.js adds one)
+  { const q = new URLSearchParams(location.search), id = { ai: 'tabAi', local: 'tabLocal', online: 'tabOnline' }[q.get('with')], word = { ai: /^AI 대전$/, local: /^(둘이서|여럿이서)$/, online: /^온라인$/ }[q.get('with')], till = performance.now() + 5000;
+    const press = () => {
+      const b = document.getElementById(id) || [...document.querySelectorAll('.tabs [role="tab"]')].find(t => word.test((t.dataset.ko || t.textContent).trim()));
+      if (!b || !document.body.classList.contains('ready')) return performance.now() < till && setTimeout(press, 50);
+      if (b.getAttribute('aria-selected') !== 'true') b.click();
+      if (![...q.keys()].some(k => k === 'level' || k === 'first')) { q.delete('with'); history.replaceState(history.state, '', location.pathname + (q.size ? '?' + q : '') + location.hash); }
+    }; if (id) press(); }
+
   // ---------- mode switch gate ----------
   // Entering or leaving an online room throws away the current board before
   // the page's own mode handler runs. Ask first (the games already ask for
