@@ -520,7 +520,7 @@
           container.append(f);
         }
         if (recFilter !== 'all') recs = recs.filter(r => modeKey(r) === recFilter);
-        const note = el('p', 'rec-note', '내 기록은 이 기기에만 저장돼요. 다른 사람과 합친 기록은 “전체 기록” 탭에서 볼 수 있어요.');
+        const note = el('p', 'rec-note', Sync.read().off ? '내 기록은 이 기기에만 저장돼요. 다른 사람과 합친 기록은 “전체 기록” 탭에서 볼 수 있어요.' : '내 기록은 서버에도 저장돼요. 홈의 통계에서 다른 기기와 이으면 똑같이 나와요.');
         container.append(note);
       }
       if (!recs.length) { container.append(el('p', 'rec-empty', opts.empty || '아직 저장된 기록이 없어요')); return; }
