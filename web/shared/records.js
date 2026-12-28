@@ -250,7 +250,7 @@
         if (it.x) { if (has) { db[it.g] = l.filter(r => r.id !== it.id); news = true; } continue; }
         const r = plain(it.r); if (has || !r || r.id !== it.id || r.moves != null && !Array.isArray(r.moves)) continue;
         this.own(it.g);      // the tally of this device is made before the games of the others stand beside its own
-        db[it.g] = [Object.assign({}, r, { game: it.g, from: 1 }), ...l].sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, MAX); news = true;
+        db[it.g] = [Object.assign({}, r, { game: it.g }, it.m ? { from: undefined } : { from: 1 }), ...l].sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, MAX); news = true;
       }
       if (news) try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { return false; }
       return news;
@@ -261,7 +261,7 @@
       for (let i = 0; i < 80; i++) {
         const s = this.read(); if (!s.k || s.off) return 'off';
         const send = [], items = []; let size = 0;
-        for (const x of (s.q || []).slice(0, 50)) {
+        for (const x of s.wait > Date.now() ? [] : (s.q || []).slice(0, 50)) {
           const r = x[2] ? null : Records.find(x[0], x[1]); if (!x[2] && !r) { send.push(x); continue; }
           const it = x[2] ? { g: x[0], id: x[1], x: 1 } : { g: x[0], id: x[1], r }, n = JSON.stringify(it).length; if (items.length && size + n > 600000) break; size += n; items.push(it); send.push(x);
         }
@@ -270,14 +270,17 @@
         catch (e) { blocked = Date.now() + 2e4; if (/404/.test(e.message)) { const c = this.read(); c.none = Date.now(); this.write(c); return 'none yet'; } throw e; }
         const c = this.read(); if (c.k !== s.k) return 'off';
         if (!a) { this.write({ off: 1 }); this.tell(); return 'off'; }      // parted on another device, or all taken off the server
-        const sent = new Set(send.map(x => x.join('/'))); c.q = (c.q || []).filter(x => !sent.has(x.join('/')));
+        if (a.parted) this.alone();
+        // no room today: what was not taken stays in the queue, and is tried again in an hour
+        const left = a.full && Number.isInteger(a.took) ? new Set(items.slice(a.took).map(x => x.g + '/' + x.id)) : new Set(); if (a.full) c.wait = Date.now() + 36e5; else if (!(c.wait > Date.now())) delete c.wait;
+        const sent = new Set(send.filter(x => !left.has(x[0] + '/' + x[1])).map(x => x.join('/'))); c.q = (c.q || []).filter(x => !sent.has(x.join('/')));
         if (this.merge(a.items)) news = true;
         const others = {}; for (const t of Array.isArray(a.others) ? a.others : []) for (const g of Object.keys(t || {})) if (/^[a-z0-9]{1,24}$/.test(g)) others[g] = plus(others[g], t[g]);
         if (JSON.stringify(others) !== JSON.stringify(c.others || {})) news = true;
         const p = a.profile || {}, elo = c.join && now.elo && !(p.elo?.v?.n >= now.elo.n); if (elo) delete p.elo;      // joining: the name of the others, but the rating of whoever played more
         this.take(p); Object.assign(c, { in: a.in, seq: a.seq, others, prof: p, devices: a.devices, n: a.n, full: a.full ? 1 : 0, at: Date.now() }); delete c.fresh; delete c.join; delete c.none;
         if (!this.write(c)) return 'fail'; if (news) this.tell();
-        if (a.full || !c.q.length && !a.more && !elo) break;
+        if (a.full || (!c.q.length || c.wait) && !a.more && !elo) break;
       }
       this.tell(); return 'ok';
     },
@@ -290,12 +293,14 @@
       if (running) await running; const s = this.read(), k = s.k || newKey(); let a; try { a = await rpc('pair_join', { p_code: code, p_key: k }); } catch { return 'fail'; } if (a !== 'ok') return a;
       blocked = 0; this.write({ k, seq: 0, q: s.k && !s.fresh ? s.q || [] : this.everything(), join: 1 }); return await this.run() === 'ok' ? 'ok' : 'fail';
     },
+    // only the games played on this device stay on it
+    alone() { const db = Records.all(); for (const g of Object.keys(db)) if (Array.isArray(db[g])) db[g] = db[g].filter(r => !r?.from); try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} },
     // others false: this device goes its own way again, with the games played on it. True: the others are parted from this one, which keeps everything
     async leave(others) {
-      if (running) await running; const s = this.read(); if (!s.k) return; await rpc('pair_leave', { p_key: s.k, p_others: !!others });
+      if (running) await running; blocked = 0; if (await this.run() === 'fail') throw new Error('offline');      // what was played last goes to the others first
+      const s = this.read(); if (!s.k) return; await rpc('pair_leave', { p_key: s.k, p_others: !!others });
       if (!others) {
-        const db = Records.all(); for (const g of Object.keys(db)) if (Array.isArray(db[g])) db[g] = db[g].filter(r => !r?.from);
-        try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} this.write({ k: s.k, seq: 0, q: this.everything(), fresh: 1 }); }
+        this.alone(); this.write({ k: s.k, seq: 0, q: this.everything(), fresh: 1 }); }
       blocked = 0; this.tell(); if (others || this.everything().length) await this.run();
     },
     // nothing of this player on the server any more; the records of this device stay

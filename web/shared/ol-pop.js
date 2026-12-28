@@ -164,7 +164,7 @@ header:has(>.snug)>h1{word-break:keep-all;overflow-wrap:break-word}
 .op-toast-x{display:none}}
 .op-bar:not(.op-fab)>svg{display:none}
 /* somebody calls me */
-.op-toast.me{border-color:var(--p1);box-shadow:0 0 0 1px var(--p1),0 18px 40px -14px rgb(0 0 0 / .7)}
+.op-toast.me{border-color:color-mix(in srgb,var(--p1) 45%,var(--line));box-shadow:0 18px 40px -14px rgb(0 0 0 / .7)}
 .op-say.me b{color:var(--p1)}
 .op-list .op-who[data-at]{cursor:pointer}
 /* in a room the head of the sheet is the other side: who it is, and how things stand */
@@ -354,7 +354,7 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
     const who = [...(snap.people || []).map(p => p.n), snap.me].filter(Boolean).slice(0, 4), was = el.faces.dataset.k ? el.faces.dataset.k.split('\n') : null, k = snap.connected ? who.join('\n') : '';
     if (el.faces.dataset.k !== k) { el.faces.dataset.k = k; el.faces.innerHTML = k ? who.map(n => `<i class="op-av${was && !was.includes(n) ? ' in' : ''}" style="background:${hue(n)}">${esc(first(nickOf(n)))}</i>`).join('') : ''; el.faces.hidden = !k; }
     const m = S.lobbyUi && S.lobbyUi.model.list().filter(m => m.s !== 'sys' && !m.d).pop(), inv = m && lobby.invite ? lobby.invite(m.x) : null;
-    const say = !snap.connected ? `<b>${esc(T('전체 채팅'))}</b>${esc(T(snap.away ? '다른 창에서 사용 중' : snap.failed ? '연결 안 됨' : '연결 중'))}` : m ? `<b>${esc(m.n === '익명' ? T('익명') : nickOf(m.n))}</b>${esc(inv ? inv.name + ' · ' + (inv.replay || T('한 판 할 사람을 찾아요')) : m.x)}` : `<b>${esc(T('전체 채팅'))}</b>${esc(T(snap.count + '명 접속 중'))}`;
+    const say = !snap.connected ? `<b>${esc(T('전체 채팅'))}</b>${esc(T(snap.away ? '다른 창에서 사용 중' : snap.failed ? '연결 안 됨' : '연결 중'))}` : m ? `<b>${esc(m.n === '익명' ? T('익명') : nickOf(m.n))}</b>${esc(inv ? inv.name + ' · ' + (inv.replay || T('한 판 할 사람을 찾아요')) : lobby.now ? lobby.now(m) : m.x)}` : `<b>${esc(T('전체 채팅'))}</b>${esc(T(snap.count + '명 접속 중'))}`;
     if (el.last.dataset.k !== say) { const first = !el.last.dataset.k; el.last.dataset.k = say; el.last.firstChild.innerHTML = say; el.last.classList.remove('new'); if (!first) { void el.last.offsetWidth; el.last.classList.add('new'); } }
     el.here.textContent = snap.connected && m ? snap.count : '';
   }

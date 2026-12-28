@@ -127,7 +127,7 @@
     if (nickKey(next) === nickKey(nick)) { nick = next; }
     else if (nickTaken(next)) return tr('이미 접속 중인 사람이 쓰는 닉네임이에요');
     else nick = next;
-    keep(NICK_KEY, nick);
+    keep(NICK_KEY, nick); renamed(sid);
     publishPresence(); publishRoom();
     return '';
   }
@@ -171,6 +171,23 @@
     }
     return out;
   }
+  // who goes by which name now: those here, then those who wrote (their last line), then the name as it was written
+  let nameV = -1, wrote = new Map();
+  function nameOf(id) {
+    if (id === sid) return nick; const p = people.get(id); if (p && p.n) return p.n;
+    if (chatModel && nameV !== chatModel.version) { nameV = chatModel.version; wrote = new Map(chatModel.list().map(m => [m.s, m.n])); } return wrote.get(id) || '';
+  }
+  // whom a line calls, by their key and not only by the name: [from, to, key]. Two of the same name are both called (the name is theirs both); the line follows the one who spoke last
+  function whom(text) {
+    return marks(text).map(([i, j]) => {
+      const k = nickKey(text.slice(i + 1, j)); nameOf(''); const ids = new Set([...people].filter(p => nickKey(p[1].n) === k).map(p => p[0])); if (nickKey(nick) === k) ids.add(sid);
+      if (!ids.size) for (const [id, n] of wrote) if (nickKey(n) === k && !people.has(id)) ids.add(id);
+      const last = [...ids].filter(id => wrote.has(id)).pop() || [...ids][0]; return last ? [i, j, last] : null;
+    }).filter(Boolean).slice(0, 5);
+  }
+  const told = m => { let x = m.x; for (const [i, j, id] of (m.w || []).slice().sort((a, b) => b[0] - a[0])) { const n = nameOf(id); if (n) x = x.slice(0, i) + '@' + n + x.slice(j); } return x; };
+  // somebody goes by another name now: the lines that call them say so
+  function renamed(id) { if (!chatModel || !chatModel.list().some(m => m.w && m.w.some(k => k[2] === id))) return; chatModel.touch(); if (chatUi) chatUi.refresh(); for (const u of popUis) u.refresh(); }
   // an invitation to a room: the line holds its address -> {g, code, href, name, icon(), words, replay}: words = what else was written; replay: no room but a finished game, what is told of it
   function invite(text) {
     const m = /https?:\/\/\S+/.exec(String(text || '')); if (!m) return null;
@@ -189,7 +206,7 @@
   }
   // somebody answers a line of mine; called: my name is in it, or it is such an answer
   const answers = m => !!(m && m.r && !m.mine && m.s !== sid && chatModel && chatModel.list().some(o => o.mine && o.id === m.r.i));
-  const called = m => !!m && !m.mine && !m.d && m.s !== sid && (answers(m) || marks(m.x).some(k => k[2]));
+  const called = m => !!m && !m.mine && !m.d && m.s !== sid && (answers(m) || marks(told(m)).some(k => k[2]));
   // somebody calls me: shown on every page, also where the pop-up is not there yet (a game with the AI)
   function calls(m) {
     if (!called(m)) return;
@@ -244,7 +261,7 @@
     if (!list.length || handing) return;
     handing = setTimeout(() => {
       handing = 0; if (!client || !client.connected) return;
-      list.forEach((m, i) => { try { client.publish(T_CHATH + i, JSON.stringify({ v: 1, id: m.id, n: m.n, x: m.x, t: m.t, s: m.s, k: m.k, r: m.r, e: m.e, d: m.d }), { qos: 0, retain: false }); } catch { } });
+      list.forEach((m, i) => { try { client.publish(T_CHATH + i, JSON.stringify({ v: 1, id: m.id, n: m.n, x: m.x, t: m.t, s: m.s, k: m.k, r: m.r, w: m.w, e: m.e, d: m.d }), { qos: 0, retain: false }); } catch { } });
     }, 200 + (20 - list.length)*60 + lot());
   }
   // One browser is here once: the page that is used holds the connection, and the others of the same browser let go of theirs. Going back to one of them takes it over again
@@ -430,7 +447,7 @@
       const g = isGame(d.g) ? d.g : '';
       if (!people.has(id) && people.size >= LIST_MAX) return;
       const t = Math.min(Date.now(), d.bye ? (Number(d.t) || 0) - TTL_PRESENCE + BYE_GRACE : (Number(d.t) || Date.now()));   // a leaving page expires after the grace time
-      people.set(id, { n: clean(d.n, NAME_MAX), g, r: clean(d.r, 4), t });
+      const was = nameOf(id); people.set(id, { n: clean(d.n, NAME_MAX), g, r: clean(d.r, 4), t }); if (was !== nameOf(id)) renamed(id);
       scheduleRender();
       return;
     }
@@ -622,13 +639,13 @@
     onChange(cb) { listeners.add(cb); return () => listeners.delete(cb); },
     onChat(cb) { chatListeners.add(cb); return () => chatListeners.delete(cb); },
     rename: saveNick,
-    adopt(n) { nick = clean(n, NAME_MAX) || nick; keep(NICK_KEY, nick); publishPresence(); publishRoom(); renderAll(); },      // my name on my other device (Sync)
+    adopt(n) { nick = clean(n, NAME_MAX) || nick; keep(NICK_KEY, nick); renamed(sid); publishPresence(); publishRoom(); renderAll(); },      // my name on my other device (Sync)
     // post a line to the lobby chat (room invites); returns '' when sent or the reason it was not
     sendText(text) {
       initChat();
       if (!chatModel) return tr('채팅을 불러오지 못했어요');
       if (!client || !client.connected) return tr('로비에 연결되면 보낼 수 있어요');
-      const d = chatModel.draft({ text, name: nick, from: sid, id: Math.random().toString(36).slice(2, 10) + Date.now().toString(36), now: Date.now() });
+      const d = chatModel.draft({ text, name: nick, from: sid, id: Math.random().toString(36).slice(2, 10) + Date.now().toString(36), now: Date.now(), whom });
       if (!d.ok) return tr(d.reason === 'rate' ? '잠시 후에 다시 보내 주세요' : '보낼 내용이 없어요');
       if (!publishChat(d.msg)) return tr('보내지 못했어요');
       chatModel.commit(d.msg);
@@ -637,7 +654,7 @@
       return '';
     },
     start() { ensure(); },
-    called, answers, invite, icon,
+    called, answers, invite, icon, now: told,
     async chatMount(host) {
       try { await loadChat(); } catch { return null; }
       initChat();
@@ -646,7 +663,7 @@
         model: chatModel, title: '로비 채팅', placeholder: '메시지 입력', open: true,
         getName: () => nick, from: () => sid,
         canSend: () => (client && client.connected ? '' : '로비에 연결되면 보낼 수 있어요'),
-        send: publishChat, older, marks, invite,
+        send: publishChat, older, marks, whom, now: told, invite,
         // whom one would call comes first: who spoke last, then who is at the same game, then the others by name
         people: () => {
           const said = new Map(); if (chatModel) chatModel.list().forEach((m, i) => said.set(m.n, i + 1));
