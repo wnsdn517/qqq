@@ -7,7 +7,8 @@
 //   model.receive(raw, now)          accept a message from the network (string or object), or null
 //   model.list() / model.version / model.clear()
 //   model.can(id, now) / model.change({id, text, now}) / model.apply(msg)   a line of one's own, within EDIT_MS: text null takes it back
-// Message: { id, n: name, x: text, t: sender time (ms), s: sender key, mine, r: {i, n, x} what it answers, e: when it was changed, d: 1 taken back, k: lock }
+// Message: { id, n: name, x: text, t: sender time (ms), s: sender key, mine, r: {i, n, x} what it answers, e: when it was changed, d: 1 taken back, k: lock,
+//            w: [[from, to, sender key]] who is called where: the name shown there is the one they go by now }
 //
 // Anybody can write to the public lobby, so a changed line has to prove that it comes from whoever wrote the first one: k is the end of a chain
 // of hashes whose beginning (the seed) never leaves this browser. Each change shows the link before the last; only the writer knows it, everybody
@@ -67,6 +68,7 @@
     const gone = d.d === 1; if (!x && !gone) return null;
     const t = Number(d.t), e = Number(d.e), r = d.r && typeof d.r === 'object' && typeof d.r.i === 'string' && ID_RE.test(d.r.i) ? { i: d.r.i, n: sanitizeName(d.r.n), x: cut(plain(d.r.x), 60) } : null, more = {};
     if (typeof d.k === 'string' && KEY_RE.test(d.k)) more.k = d.k; if (r) more.r = r;
+    if (Array.isArray(d.w)) { const w = d.w.slice(0, 5).filter(k => Array.isArray(k) && Number.isInteger(k[0]) && Number.isInteger(k[1]) && k[0] >= 0 && k[1] > k[0] + 1 && k[1] <= x.length && x[k[0]] === '@' && typeof k[2] === 'string' && /^[a-z0-9]{8,24}$/.test(k[2])).map(k => k.slice(0, 3)); if (w.length) more.w = w; }
     if (d.e != null || gone) { if (!(e >= t && e - t <= EDIT_MS + 5000 && e <= now + FUTURE_MS)) return null; more.e = e; if (gone) more.d = 1; }
     return {
       id: d.id,
@@ -106,7 +108,7 @@
     // a line that is here already, said anew by its writer
     function renew(m) {
       const i = list.findIndex(o => o.id === m.id), o = list[i]; if (!o || o.d || !m.e || !m.k || !o.k || !follows(m.k, o.k)) return null;
-      const next = Object.assign({}, o, { x: m.x, k: m.k, e: m.e }); if (m.d) next.d = 1; list[i] = next; version++; save(); return next;
+      const next = Object.assign({}, o, { x: m.x, k: m.k, e: m.e }); if (m.w) next.w = m.w; else delete next.w; if (m.d) next.d = 1; list[i] = next; version++; save(); return next;
     }
     function add(m) {
       list.push(m); ids.add(m.id); trim();
@@ -117,11 +119,12 @@
     return {
       get version() { return version; }, get count() { return count; },      // count: lines that came, without the changes
       list() { return list.slice(); },
-      draft({ text, name, from, id, now, re }) {
+      touch() { version++; },      // a name has changed: to be drawn anew
+      draft({ text, name, from, id, now, re, whom }) {
         const x = sanitizeText(text);
         if (!x) return { ok: false, reason: 'empty' };
         if (now - lastSent < gap) return { ok: false, reason: 'rate', wait: gap - (now - lastSent) };
-        const seed = seedOf(), msg = { id, n: sanitizeName(name), x, t: now, s: from || '' }; if (seed) { seeds.set(id, seed); msg.k = chain(seed, LINKS); } if (re) msg.r = re;
+        const seed = seedOf(), msg = { id, n: sanitizeName(name), x, t: now, s: from || '' }; if (seed) { seeds.set(id, seed); msg.k = chain(seed, LINKS); } if (re) msg.r = re; const w = whom ? whom(x) : []; if (w.length) msg.w = w;
         return { ok: true, msg };
       },
       commit(msg) {
@@ -130,11 +133,11 @@
         own.add(msg.id); return add(Object.assign({}, msg, { mine: true }));
       },
       can(id, now) { const m = list.find(o => o.id === id); return !!m && m.mine && !m.d && !!m.k && seeds.has(id) && m.k !== seeds.get(id) && now - m.t < EDIT_MS; },
-      change({ id, text, now }) {
+      change({ id, text, now, whom }) {
         if (!this.can(id, now)) return { ok: false, reason: 'late' };
         const m = list.find(o => o.id === id), x = text == null ? '' : sanitizeText(text); if (text != null && !x) return { ok: false, reason: 'empty' };
         const seed = seeds.get(id); let n = 0; while (n < LINKS && chain(seed, n) !== m.k) n++;
-        const msg = { id, n: m.n, x, t: m.t, s: m.s, k: chain(seed, n - 1), e: Math.max(now, m.t) }; if (m.r) msg.r = m.r; if (text == null) msg.d = 1;
+        const msg = { id, n: m.n, x, t: m.t, s: m.s, k: chain(seed, n - 1), e: Math.max(now, m.t) }; if (m.r) msg.r = m.r; if (text == null) msg.d = 1; const w = whom && x ? whom(x) : []; if (w.length) msg.w = w;
         return { ok: true, msg };
       },
       apply: msg => renew(msg),
@@ -212,10 +215,11 @@
 .qchat-typing span{margin-left:5px}
 @keyframes qchatDot{0%,60%,100%{opacity:.3}30%{opacity:1}}
 .qchat-msg{position:relative}
-.qchat-msg strong{padding:0 4px;border-radius:5px;background:color-mix(in srgb,var(--qc,var(--p1,#2563eb)) 24%,transparent);color:color-mix(in srgb,var(--qc,var(--p1,#2563eb)) 62%,var(--ink,#1b2330));font-weight:750;-webkit-box-decoration-break:clone;box-decoration-break:clone}
-.qchat-msg.mine strong{background:color-mix(in srgb,currentColor 24%,transparent);color:inherit}
-.qchat-msg.me strong{background:var(--qc,var(--p1,#2563eb));color:var(--qon,#fff)}
-.qchat-msg.me>span{box-shadow:0 0 0 2px var(--qc,var(--p1,#2563eb))}
+.qchat{--hl:light-dark(rgb(255 214 0 / .5),rgb(255 221 87 / .3))}
+.qchat-msg strong{color:color-mix(in srgb,var(--qc,var(--p1,#2563eb)) 62%,var(--ink,#1b2330));font-weight:700}
+.qchat-msg.mine strong{color:inherit;font-weight:800}
+/* somebody calls me: my name as if a highlighter had gone over it, the rest of the line stays quiet */
+.qchat-msg.me :is(strong,.qchat-re u){margin:0 -2px;padding:0 3px;border-radius:3px 6px 4px 7px;background:linear-gradient(transparent 10%,var(--hl) 10% 92%,transparent 92%);color:inherit;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .qchat-msg em{margin-left:6px;font-size:11px;font-style:normal;opacity:.65;white-space:nowrap}
 .qchat-msg.gone>span{background:none!important;color:var(--dim,#667085)!important;box-shadow:inset 0 0 0 1px var(--line,#d0d7e2)}
 .qchat-re{display:flex;align-items:center;gap:6px;max-width:100%;min-height:28px;margin:0 0 3px;padding:2px 8px;border:0;background:none;color:var(--dim,#667085);font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
@@ -227,7 +231,7 @@
 .qchat-acts button.sure{width:auto;padding:0 8px;color:#e5484d!important}
 .qchat-draw path{stroke-dasharray:1 1.2;stroke-dashoffset:1.1;animation:qchatDraw .42s cubic-bezier(.4,0,.2,1) var(--d,0s) forwards}.qchat-draw path+path{animation-delay:calc(var(--d,0s) + .16s)}@keyframes qchatDraw{to{stroke-dashoffset:0}}
 .qchat-msg{touch-action:pan-y}.qchat-swipe{position:absolute;display:grid;place-items:center;width:40px;height:40px;color:var(--dim,#667085);font-style:normal;pointer-events:none;transition:color .12s}.qchat-swipe svg{width:25px;height:25px}.qchat-swipe path{stroke-dasharray:1 1.2}.qchat-swipe.on{color:var(--qc,var(--p1,#2563eb))}
-.qchat-msg.flash>span{animation:qchatFlash 1.1s ease-out}@keyframes qchatFlash{0%,40%{box-shadow:0 0 0 3px var(--qc,var(--p1,#2563eb))}100%{box-shadow:0 0 0 3px transparent}}
+.qchat-msg.flash>span{animation:qchatFlash 1.1s ease-out}@keyframes qchatFlash{0%,45%{box-shadow:inset 0 0 0 99px color-mix(in srgb,var(--ink,#1b2330) 13%,transparent)}100%{box-shadow:inset 0 0 0 99px transparent}}
 .qchat-msg .qchat-inv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center;width:236px;max-width:100%;margin:0;padding:12px;border-radius:18px;background:var(--surface-2,#f1f4f9);color:var(--ink,#1b2330);font-weight:400;text-align:left;text-decoration:none;box-sizing:border-box}
 .qchat-inv .game-ic{display:grid;place-items:center;width:46px;height:46px;border-radius:13px;overflow:hidden;color:#fff;font-size:20px;font-style:normal;font-weight:800;background:var(--dim,#667085)}
 .qchat-inv .game-ic svg{display:block;width:100%;height:100%}
@@ -386,6 +390,7 @@
         else if (news.includes(l)) { l.style.transformOrigin = mine ? '100% 100%' : '0 100%'; l.animate([{ opacity: 0, transform: mine ? 'translateY(54px) scale(.8)' : 'translateY(16px) scale(.72)' }, { opacity: 1, offset: .45 }, { opacity: 1, transform: 'none' }], { duration: mine ? 400 : 440, easing: mine ? EASE : 'cubic-bezier(.2,1.35,.4,1)' }); }
       }
     }
+    const told = m => o.now ? o.now(m) : m.x;      // the line with the names as they are now
     const days = new Map();
     let mark = null;      // where the lines stood before the field gave its text away
     function render(force) {
@@ -412,9 +417,9 @@
         const sys = m.s === 'sys';   // local lines (turn notice): their stored text is Korean, shown in the page language
         li.className = 'qchat-msg' + (m.mine ? ' mine' : '') + (sys ? ' system' : '') + (cont ? ' cont' : '') + (m.pending ? ' pending' : '');
         if (m.d) li.classList.add('gone'); if (!sys && !m.pending && !m.d) li.dataset.id = m.id;
-        if (o.marks && !m.mine && !sys && o.marks(m.x).some(k => k[2])) li.classList.add('me');
+        if (o.marks && !m.mine && !sys && o.marks(told(m)).some(k => k[2])) li.classList.add('me');
         if (o.people && !m.mine && !sys && m.n !== '익명') li.dataset.at = m.n;
-        li.dataset.k = m.id; li.dataset.v = (m.d ? 1 : 0) + '/' + (m.e || 0); const text = document.createElement('span'); if (m.d) text.textContent = tr('지운 메시지예요'); else fill(text, sys ? tr(m.x) : m.x, sys ? null : o.marks);
+        li.dataset.k = m.id; li.dataset.v = (m.d ? 1 : 0) + '/' + (m.e || 0); const text = document.createElement('span'); if (m.d) text.textContent = tr('지운 메시지예요'); else fill(text, sys ? tr(m.x) : told(m), sys ? null : o.marks);
         if (m.e && !m.d) { const em = document.createElement('em'); em.textContent = tr('수정됨'); text.append(em); }
         // an invitation: which game it is and one button; the address itself says nothing to anybody
         const inv = o.invite && !sys ? o.invite(m.x) : null, over = inv && !inv.replay && Date.now() - m.t > 3 * 3600e3; let card = null;      // over: the room of an old invitation is gone
@@ -428,7 +433,7 @@
         if (!cont) { const name = document.createElement('b'); name.textContent = sys || m.n === '익명' ? tr(m.n) : m.n; if (m.a) { const a = document.createElement('i'); a.className = 'qchat-own'; a.textContent = tr('관리자'); name.append(a); name.className = 'own'; } parts.push(name); }
         if (m.r && !m.d) {      // what it answers: the line as it stands here, or as it was sent along
           const at = real.find(k => k.id === m.r.i), b = document.createElement('button'), u = document.createElement('u'), q = document.createElement('q'); b.type = 'button'; b.className = 'qchat-re'; b.dataset.to = m.r.i; b.innerHTML = ICON.re;
-          u.textContent = tr(at ? at.n : m.r.n); q.textContent = at ? (at.d ? tr('지운 메시지예요') : at.x) : m.r.x; b.append(u, q); parts.push(b); if (at && at.mine && !m.mine) li.classList.add('me');
+          u.textContent = tr(at ? at.n : m.r.n); q.textContent = at ? (at.d ? tr('지운 메시지예요') : told(at)) : m.r.x; b.append(u, q); parts.push(b); if (at && at.mine && !m.mine) li.classList.add('me');
         }
         if (!inv || inv.words) parts.push(text); if (card) parts.push(card);
         if (last) { const time = document.createElement('time'); time.textContent = m.pending ? tr('보내는 중') : hhmm(m.t); parts.push(time); }
@@ -484,7 +489,7 @@
       const item = queue[0];
       const reason = o.canSend ? o.canSend() : '';
       if (reason) { setNote(reason); flushTimer = setTimeout(flush, 500); return; }   // waits for the connection
-      const d = model.draft({ text: item.text, name: item.name, from: item.from, id: item.id, now: Date.now(), re: item.re });
+      const d = model.draft({ text: item.text, name: item.name, from: item.from, id: item.id, now: Date.now(), re: item.re, whom: o.whom });
       if (d.reason === 'empty') { queue.shift(); render(false); return; }
       if (!d.ok) { flushTimer = setTimeout(flush,  Math.max(0, d.wait || GAP_MS)); return; }
       if (!o.send(d.msg)) {
@@ -606,11 +611,11 @@
       if (t) { input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); }
     }
     const lineOf = id => model.list().find(m => m.id === id);
-    const answer = m => aim({ kind: 're', id: m.id, n: m.n, x: m.x }, task && task.kind === 'pen' ? '' : null), rewrite = m => aim({ kind: 'pen', id: m.id, n: m.n, x: m.x }, m.x);
+    const answer = m => aim({ kind: 're', id: m.id, n: m.n, x: m.x }, task && task.kind === 'pen' ? '' : null), rewrite = m => aim({ kind: 'pen', id: m.id, n: m.n, x: told(m) }, told(m));
     // sends the new state of a line of ours; text null: it is taken back
     function alter(id, text) {
       const reason = o.canSend ? o.canSend() : ''; if (reason) { setNote(reason); return false; }
-      const d = model.change({ id, text, now: Date.now() }); if (!d.ok) { setNote('보낸 지 5분이 지나 바꿀 수 없어요'); return true; }
+      const d = model.change({ id, text, now: Date.now(), whom: o.whom }); if (!d.ok) { setNote('보낸 지 5분이 지나 바꿀 수 없어요'); return true; }
       if (!o.send(d.msg)) { setNote('보내지 못했어요 · 다시 시도해 주세요'); return false; }
       model.apply(d.msg); shown = model.version; setNote(''); render(false); return true;
     }
