@@ -153,7 +153,7 @@
   }
   // The chat model lives for the whole page; the panel can be redrawn on every mount.
   function initChat() {
-    if (!chatModel && window.QChat) chatModel = window.QChat.createModel({ persist: { key: 'qqq-chat-lobby', store: 'local', ttl: CHAT_TTL } });
+    if (!chatModel && window.QChat) chatModel = window.QChat.createModel({ cap: 2000, persist: { key: 'qqq-chat-lobby', store: 'local', ttl: Infinity, keep: 100 } });
   }
   // @name in a line: [from, to, me], the longest name wins; spaces and case do not matter, and a Korean ending may follow (@철수야)
   function marks(text) {
@@ -206,8 +206,23 @@
       model: chatModel, title: '로비 채팅', placeholder: '메시지 입력', open: !!mounted.opts.chatHost,
       getName: () => nick, from: () => sid,
       canSend: () => (client && client.connected ? '' : '로비에 연결되면 보낼 수 있어요'),
-      send: publishChat,
+      send: publishChat, older,
     });
+  }
+  // The chat is kept on the server: whoever comes gets the last lines from there, and those before when scrolling up. The broker brings the new ones at once
+  let asked = 0, pulling = false, again = false, pulled = -1e9;
+  async function pull() {
+    initChat(); if (pulling) { again = true; return; } if (!chatModel || !window.Cloud || !Cloud.lines) return; pulling = true; pulled = Date.now(); const known = chatModel.at;
+    try {
+      const d = await Cloud.lines(Math.max(0, known - 30)), now = Date.now(), got = chatModel.take(d.lines || [], now, d.full, d.last);
+      if (chatUi) chatUi.refresh(); for (const u of popUis) u.refresh(); scheduleRender();
+      if (known) for (const m of got) if (!m.e && now - m.t < CHAT_TTL) calls(m);      // said to me while I was away
+    } catch { } pulling = false; if (again) { again = false; pull(); }
+  }
+  // false: there is nothing before
+  async function older() {
+    if (!window.Cloud || !Cloud.lines) return false; const first = chatModel.list().find(m => m.s !== 'sys'); if (!first) return false;
+    const got = chatModel.take((await Cloud.lines(0, first.t)).lines || [], Date.now()); setTimeout(() => { if (chatUi) chatUi.refresh(); for (const u of popUis) u.refresh(); }); return got.length > 0;
   }
   function publishChat(msg) {
     if (!client || !client.connected) return false;
@@ -215,7 +230,7 @@
       const body = JSON.stringify(Object.assign({ v: 1 }, msg)); scheduleRender();
       client.publish(T_CHAT, body, { qos: 0, retain: false });
       let h = 0; for (const ch of String(msg.id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-      client.publish(T_CHATH + (h % CHAT_SLOTS), body, { qos: 0, retain: true });
+      client.publish(T_CHATH + (h % CHAT_SLOTS), body, { qos: 0, retain: true }); if (window.Cloud && Cloud.say) Cloud.say(msg).then(owner => { if (owner !== true) return; pull(); if (client && client.connected) client.publish(T_CHAT, JSON.stringify(Object.assign({ v: 1, a: 1 }, msg)), { qos: 0, retain: false }); });      // the others look it up then
       return true;
     }
     catch { return false; }
@@ -337,7 +352,7 @@
       c.subscribe([T_PRESENCE + '+', T_ROOM + '+', T_HELLO, T_CHAT, T_CHATH + '+'], { qos: 0 }, () => {
         if (client !== c) return;
         clearStaleRoom();
-        joined = Date.now(); publishPresence(); publishRoom(); sayHello();
+        joined = Date.now(); publishPresence(); publishRoom(); sayHello(); pull();
       });
       clearTimeout(beatTimer); beatTimer = setTimeout(beat, BEAT_MS);
       clearInterval(pruneTimer); pruneTimer = setInterval(() => { prune(); scheduleRender(); }, PRUNE_MS);
@@ -361,7 +376,7 @@
     started = true;
     try {
       await Promise.all([loadMqtt(), loadChat().catch(() => { })]);
-      initChat(); mountChat();
+      initChat(); mountChat(); pull();
       if (!document.hidden) away = false;      // the page opened last is the one that is used
       if (started) connect();
     }
@@ -378,7 +393,7 @@
     if (topic.startsWith(T_CHATH)) {                      // history from the broker: no toast, no unread count, unless it calls me (said while I was between two pages)
       initChat();
       clearTimeout(handing); handing = 0;      // somebody else hands them over
-      const old = chatModel && chatModel.restore(raw, Date.now());
+      const sent = parse(raw), old = chatModel && sent && Date.now() - sent.t < CHAT_TTL && chatModel.restore(raw, Date.now());
       if (old) { if (chatUi) chatUi.refresh(); for (const u of popUis) u.refresh(); scheduleRender();
         // every line is sent two ways and this one may be the quicker: then it is new all the same, and not one of those handed over
         const now = Date.now(), fresh = !(packet && packet.retain) && joined && now - old.t < 120000 && (now - joined > 5000 || old.t > joined);
@@ -386,6 +401,7 @@
       return;
     }
     if (topic === T_CHAT) {
+      if (raw.includes('"a":1') && (parse(raw) || {}).a === 1 && !asked) asked = setTimeout(() => { asked = 0; pull(); }, 200 + Math.random()*Math.min(4000, people.size*40));      // said to be the owner's: only the server's word counts
       const got = chatModel && chatModel.receive(raw, Date.now());
       if (got) {
         if (chatUi) chatUi.refresh();
@@ -630,7 +646,7 @@
         model: chatModel, title: '로비 채팅', placeholder: '메시지 입력', open: true,
         getName: () => nick, from: () => sid,
         canSend: () => (client && client.connected ? '' : '로비에 연결되면 보낼 수 있어요'),
-        send: publishChat, marks, invite,
+        send: publishChat, older, marks, invite,
         // whom one would call comes first: who spoke last, then who is at the same game, then the others by name
         people: () => {
           const said = new Map(); if (chatModel) chatModel.list().forEach((m, i) => said.set(m.n, i + 1));
@@ -660,7 +676,7 @@
     if (document.hidden || !started) return;
     if (away) { takeOver(); return; }
     if (!client || !client.connected) { scheduleReconnect(); return; }
-    publishPresence(); publishRoom();
+    publishPresence(); publishRoom(); if (Date.now() - pulled > 30000) pull();
   });
   addEventListener('online', () => { if (started && (!client || !client.connected)) scheduleReconnect(); });
 

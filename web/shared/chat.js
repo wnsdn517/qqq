@@ -84,20 +84,21 @@
     const gap = opts && opts.gapMs != null ? opts.gapMs : GAP_MS;
     let list = [], ids = new Set(), version = 0, count = 0, lastSent = -Infinity, tag = '';
     const seeds = new Map();      // id -> the beginning of the chain of a line of mine
+    let own = new Set(), at = 0;  // ids of my lines, also of those no longer kept here; the number of the last change taken from the server
     const lastFrom = new Map();   // sender key -> time of its last accepted message
     // persistence: { key, store: 'local' | 'session', ttl } keeps the lines across reloads (this browser only)
     const per = opts && opts.persist || null;
     const store = () => { try { return per.store === 'session' ? sessionStorage : localStorage; } catch { return null; } };
     function save() {
       if (!per) return; const st = store(); if (!st) return;
-      try { st.setItem(per.key, JSON.stringify({ tag, list: list.map(m => seeds.has(m.id) ? { ...m, q: seeds.get(m.id) } : m) })); } catch { }
+      try { st.setItem(per.key, JSON.stringify({ tag, at, own: [...own].slice(-500), list: list.slice(-(per.keep || cap)).map(m => seeds.has(m.id) ? { ...m, q: seeds.get(m.id) } : m) })); } catch { }
     }
     function load(wantTag) {
-      list = []; ids = new Set(); const st = per && store(); if (!st) return;
+      list = []; ids = new Set(); own = new Set(); at = 0; const st = per && store(); if (!st) return;
       try {
         const d = JSON.parse(st.getItem(per.key) || 'null'); if (!d || !Array.isArray(d.list) || (d.tag || '') !== wantTag) return;
-        const now = Date.now();
-        for (const r of d.list) { const m = normalize(r, now); if (m && now - m.t < per.ttl && !ids.has(m.id)) { m.mine = !!r.mine; if (m.mine && KEY_RE.test(r.q)) seeds.set(m.id, r.q); list.push(m); ids.add(m.id); } }
+        const now = Date.now(); at = Number(d.at) || 0; if (Array.isArray(d.own)) own = new Set(d.own.filter(i => typeof i === 'string'));
+        for (const r of d.list) { const m = normalize(r, now); if (m && now - m.t < per.ttl && !ids.has(m.id)) { m.mine = !!r.mine; if (r.a === 1) m.a = 1; if (m.mine && KEY_RE.test(r.q)) seeds.set(m.id, r.q); list.push(m); ids.add(m.id); } }
         list = list.slice(-cap);
       } catch { }
     }
@@ -126,7 +127,7 @@
       commit(msg) {
         if (ids.has(msg.id)) return null;
         lastSent = msg.t;
-        return add(Object.assign({}, msg, { mine: true }));
+        own.add(msg.id); return add(Object.assign({}, msg, { mine: true }));
       },
       can(id, now) { const m = list.find(o => o.id === id); return !!m && m.mine && !m.d && !!m.k && seeds.has(id) && m.k !== seeds.get(id) && now - m.t < EDIT_MS; },
       change({ id, text, now }) {
@@ -147,6 +148,14 @@
         if (lastFrom.size > 200) lastFrom.clear();
         lastFrom.set(m.s, m.t);
         return add(m);
+      },
+      get at() { return at; },
+      // lines from the server, oldest first: they come in at their place and are not counted as new. whole: there are more between them and the older ones here, which go
+      take(rows, now, whole, last) {
+        const got = [], came = rows.map(r => { const m = normalize(r, now); if (m && r.a === 1) m.a = 1; return m; }).filter(Boolean); let moved = false;      // a: the owner of the site, never taken from the broker
+        if (whole && came.length) { const n = list.length; list = list.filter(m => m.t >= came[0].t); moved = list.length !== n; ids = new Set(list.map(m => m.id)); }
+        for (const m of came) { if (ids.has(m.id)) { if (renew(m)) moved = true; if (m.a) { const o = list.find(l => l.id === m.id); if (!o.a) { o.a = 1; moved = true; } } continue; } m.mine = own.has(m.id); list.push(m); ids.add(m.id); got.push(m); }
+        if (last > at) at = last; if (got.length) list.sort((a, b) => a.t - b.t); if (got.length || moved) version++; save(); return got;
       },
       clear() { list = []; ids = new Set(); seeds.clear(); lastFrom.clear(); version++; save(); },
       // a room chat belongs to one room: switching to another code starts empty, coming back to the same code keeps its lines
@@ -187,6 +196,8 @@
 .qchat-msg.pending{opacity:.5;transition:opacity .2s}
 .qchat-msg time{margin-left:6px;color:var(--dim,#667085);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .qchat-msg.pending time{font-style:italic}
+.qchat-own{display:inline-block;margin-left:5px;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--qc,var(--p1,#2563eb)) 26%,transparent);color:color-mix(in srgb,var(--qc,var(--p1,#2563eb)) 45%,var(--ink,#1b2330));font-size:10.5px;font-style:normal;font-weight:750;line-height:16px;vertical-align:1px}
+.qchat-day{align-self:center;margin:10px 0 2px;color:var(--dim,#667085);font-size:11.5px;font-weight:600;list-style:none}
 .qchat-empty{color:var(--dim,#667085);font-size:12.5px;text-align:center;margin:auto}
 .qchat-jump{position:absolute;right:6px;bottom:8px;display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:var(--surface,#fff);color:var(--ink,#1b2330);box-shadow:0 0 0 1px var(--line,#d0d7e2),0 6px 18px -4px rgba(0,0,0,.45);cursor:pointer;animation:qchatRise .18s ease-out}
 .qchat-jump svg{width:20px;height:20px}
@@ -279,6 +290,11 @@
   const ICON = { re: svg('<path d="M9.500 6 4 11.500 9.500 17"/><path d="M4.500 11.500H14a6 6 0 0 1 6 6V19"/>'), pen: svg('<path d="m4.500 19.500 1-4.500L16 4.500 19.500 8 9 18.500z"/><path d="m13.500 7 3.500 3.500"/>'), bin: svg('<path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 12.500h9l1-12.500M10.500 11v5M13.500 11v5"/>'), x: svg('<path d="M7 7l10 10M17 7 7 17"/>'), down: svg('<path d="m6 9.500 6 6 6-6"/>'), send: svg('<path d="M12 19V5.500M6 11.500l6-6 6 6"/>') };
   for (const k in ICON) ICON[k] = ICON[k].replaceAll('<path ', '<path pathLength="1" ');
   let styled = false, seq = 0;
+  // over the first line of a day: today, yesterday, or its date, in the language of the page
+  function dayOf(t) {
+    const d = new Date(t), n = new Date(), lang = document.documentElement.lang || 'ko', back = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+    try { return back === 0 || back === 1 ? new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }).format(-back, 'day') : new Intl.DateTimeFormat(lang, { month: 'long', day: 'numeric', ...(d.getFullYear() === n.getFullYear() ? {} : { year: 'numeric' }) }).format(d); } catch { return d.toLocaleDateString(); }
+  }
   function hhmm(t) {
     const d = new Date(t);
     return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
@@ -370,6 +386,7 @@
         else if (news.includes(l)) { l.style.transformOrigin = mine ? '100% 100%' : '0 100%'; l.animate([{ opacity: 0, transform: mine ? 'translateY(54px) scale(.8)' : 'translateY(16px) scale(.72)' }, { opacity: 1, offset: .45 }, { opacity: 1, transform: 'none' }], { duration: mine ? 400 : 440, easing: mine ? EASE : 'cubic-bezier(.2,1.35,.4,1)' }); }
       }
     }
+    const days = new Map();
     let mark = null;      // where the lines stood before the field gave its text away
     function render(force) {
       const before = mark || (moving() ? spots() : null); mark = null;
@@ -384,11 +401,13 @@
         const li = document.createElement('li'); li.className = 'qchat-empty'; li.textContent = tr('아직 메시지가 없어요');
         frag.push(li);
       }
+      const turns = (x, y) => new Date(x.t).toDateString() !== new Date(y.t).toDateString(), dated = rows.length && turns(rows[0], { t: Date.now() });
       // a run = consecutive lines of one sender (close in time): the name sits above its first line, the time under its last
-      const same = (x, y) => !!x && !!y && (x.mine ? y.mine : !y.mine && x.s === y.s && x.n === y.n) && Math.abs(x.t - y.t) < SAME_RUN_MS;
+      const same = (x, y) => !!x && !!y && (x.mine ? y.mine : !y.mine && x.s === y.s && x.n === y.n) && x.a === y.a && Math.abs(x.t - y.t) < SAME_RUN_MS && !turns(x, y);
       rows.forEach((m, i) => {
         const prev = rows[i - 1], next = rows[i + 1];
         const cont = same(prev, m), last = !same(m, next);
+        if (dated && m.s !== 'sys' && (!prev || turns(prev, m))) { const key = new Date(m.t).toDateString(), old = days.get(key), b = old || document.createElement('li'), say = dayOf(m.t); if (!old) { b.className = 'qchat-day'; days.set(key, b); } if (b.textContent !== say) b.textContent = say; frag.push(b); }
         const li = document.createElement('li');
         const sys = m.s === 'sys';   // local lines (turn notice): their stored text is Korean, shown in the page language
         li.className = 'qchat-msg' + (m.mine ? ' mine' : '') + (sys ? ' system' : '') + (cont ? ' cont' : '') + (m.pending ? ' pending' : '');
@@ -398,15 +417,15 @@
         li.dataset.k = m.id; li.dataset.v = (m.d ? 1 : 0) + '/' + (m.e || 0); const text = document.createElement('span'); if (m.d) text.textContent = tr('지운 메시지예요'); else fill(text, sys ? tr(m.x) : m.x, sys ? null : o.marks);
         if (m.e && !m.d) { const em = document.createElement('em'); em.textContent = tr('수정됨'); text.append(em); }
         // an invitation: which game it is and one button; the address itself says nothing to anybody
-        const inv = o.invite && !sys ? o.invite(m.x) : null; let card = null;
+        const inv = o.invite && !sys ? o.invite(m.x) : null, over = inv && !inv.replay && Date.now() - m.t > 3 * 3600e3; let card = null;      // over: the room of an old invitation is gone
         if (inv) {
           const box = (cls, s) => { const d = document.createElement('div'); d.className = cls; d.textContent = s; return d; }, t = document.createElement('div');
-          card = document.createElement(m.mine && !inv.replay ? 'div' : 'a'); card.className = 'qchat-inv'; if (card.tagName === 'A') { card.href = inv.href; card.draggable = false; } if (inv.replay) card.dataset.replay = '';
-          t.append(box('qi-name', inv.name), box('qi-say', inv.replay || tr(m.mine ? '초대를 올렸어요' : '한 판 할 사람을 찾아요'))); card.append(inv.icon(), t); if (!m.mine || inv.replay) card.append(box('qi-go', tr(inv.replay ? '다시 보기' : '방 입장')));
+          card = document.createElement(over || m.mine && !inv.replay ? 'div' : 'a'); card.className = 'qchat-inv'; if (card.tagName === 'A') { card.href = inv.href; card.draggable = false; } if (inv.replay) card.dataset.replay = '';
+          t.append(box('qi-name', inv.name), box('qi-say', inv.replay || tr(over ? '지난 초대예요' : m.mine ? '초대를 올렸어요' : '한 판 할 사람을 찾아요'))); card.append(inv.icon(), t); if (!over && !m.mine || inv.replay) card.append(box('qi-go', tr(inv.replay ? '다시 보기' : '방 입장')));
           if (inv.words) { text.textContent = ''; names(text, inv.words, o.marks); }
         }
         const parts = [];
-        if (!cont) { const name = document.createElement('b'); name.textContent = sys || m.n === '익명' ? tr(m.n) : m.n; parts.push(name); }
+        if (!cont) { const name = document.createElement('b'); name.textContent = sys || m.n === '익명' ? tr(m.n) : m.n; if (m.a) { const a = document.createElement('i'); a.className = 'qchat-own'; a.textContent = tr('관리자'); name.append(a); name.className = 'own'; } parts.push(name); }
         if (m.r && !m.d) {      // what it answers: the line as it stands here, or as it was sent along
           const at = real.find(k => k.id === m.r.i), b = document.createElement('button'), u = document.createElement('u'), q = document.createElement('q'); b.type = 'button'; b.className = 'qchat-re'; b.dataset.to = m.r.i; b.innerHTML = ICON.re;
           u.textContent = tr(at ? at.n : m.r.n); q.textContent = at ? (at.d ? tr('지운 메시지예요') : at.x) : m.r.x; b.append(u, q); parts.push(b); if (at && at.mine && !m.mine) li.classList.add('me');
@@ -427,8 +446,15 @@
     listEl.addEventListener('scroll', () => {
       pinned = listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight < 24;
       if (pinned) newCount = 0;
-      updateJump();
+      updateJump(); if (listEl.scrollTop < 240) back();
     }, { passive: true });
+    // near the top the lines before come in, and what one is reading stays where it is
+    let going = false, begun = false;
+    async function back() {
+      if (!o.older || going || begun || !open || pinned && listEl.scrollTop > 0) return; going = true;
+      try { begun = !(await o.older()); } catch { setTimeout(() => { going = false; }, 4000); return; }
+      const h = listEl.scrollHeight, y = listEl.scrollTop; if (model.version !== shown) { shown = model.version; mark = new Map(); pinned = false; render(false); listEl.scrollTop = y + listEl.scrollHeight - h; } going = false;
+    }
     jump.addEventListener('click', () => {
       listEl.scrollTo({ top: listEl.scrollHeight, behavior: reduce() ? 'auto' : 'smooth' });
       pinned = true; newCount = 0; updateJump();
