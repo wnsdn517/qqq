@@ -262,10 +262,25 @@ const LEVELS = {   // time / maxDepth / exact / exactTime / noise drive the JS f
 // the way of the eight that gives the smallest number. Not for free passes, where a position is worth something else
 let book = null; const lay = (s, k) => { let r = s >> 3, c = s & 7; if (k & 1) r = 7 - r; if (k & 2) c = 7 - c; if (k & 4) [r, c] = [c, r]; return r*8 + c; };
 const pages = () => book ||= new Promise(ok => { const e = document.createElement('script'); e.src = '../reversi-book.js'; e.onerror = () => ok(new Map()); e.onload = () => { const b = Uint8Array.from(atob(self.REVERSI_BOOK || ''), c => c.charCodeAt(0)), v = new DataView(b.buffer), m = new Map(); for (let i = 0; i + 17 <= b.length; i += 17) { const k = v.getBigUint64(i, true) + '/' + v.getBigUint64(i + 8, true), l = m.get(k); if (l) l.push(b[i + 16]); else m.set(k, [b[i + 16]]); } ok(m); }; document.head.append(e); });
-async function known(s) {
-  if (s.rule === 'free' || E.count(s.b, 0) < 48) return 0; const m = await pages(), me = P(s.turn), at = E.SQ.map(q => s.b[q]); let best = null;
+// a position laid the way the table has it: its key and the way (k)
+function laid(s) {
+  const me = P(s.turn), at = E.SQ.map(q => s.b[q]); let best = null;
   for (let k = 0; k < 8; k++) { let p = 0n, o = 0n; at.forEach((v, i) => { if (v) { const b = 1n << BigInt(lay(i, k)); if (v === me) p |= b; else o |= b; } }); if (!best || p < best.p || p === best.p && o < best.o) best = { p, o, k }; }
-  const l = m.get(best.p + '/' + best.o); if (!l) return 0; const to = l[Math.floor(Math.random()*l.length)], i = at.findIndex((_, i) => lay(i, best.k) === to), q = E.SQ[i]; return legal(s).includes(q) ? q : 0;
+  return { key: best.p + '/' + best.o, k: best.k };
+}
+// The strong level shall not lose the same game twice: what it answered here in the kept games that it did not win (turned or mirrored ones too), as squares of the table
+function failed(s) {
+  const out = new Set(); if (E.count(s.b, 0) < 48) return out; const here = laid(s).key;
+  try {
+    for (const r of Records.list('reversi')) {
+      if (r.mode !== 'ai' || r.level !== 'hard' || r.result === 'loss' || !Array.isArray(r.moves) || ruleOf(r) !== s.rule) continue; let t = start({ rule: ruleOf(r), old: !r.v });
+      for (const q of r.moves.slice(0, 13)) { const n = next(t, q); if (!n) break; if (q !== PASS && E.count(t.b, 0) === E.count(s.b, 0) && t.turn === s.turn) { const l = laid(t); if (l.key === here) out.add(lay(E.SQ.indexOf(q), l.k)); } t = n; }
+    }
+  } catch { } return out;
+}
+async function known(s, not) {
+  if (s.rule === 'free' || E.count(s.b, 0) < 48) return 0; const m = await pages(), { key, k } = laid(s);
+  const l = (m.get(key) || []).filter(q => !not.has(q)); if (!l.length) return 0; const to = l[Math.floor(Math.random()*l.length)], i = E.SQ.findIndex((_, i) => lay(i, k) === to), q = E.SQ[i]; return legal(s).includes(q) ? q : 0;
 }
 const OWN = ['free'], brains = {};
 const brain = rule => brains[rule = OWN.includes(rule) ? rule : 'must'] ||= (() => { const wasm = rule === 'must' ? AIKit.wasm('reversi-ai', 'REVERSI_AI_WASM') : AIKit.wasm('reversi-ai-' + rule, 'REVERSI_AI_' + rule.toUpperCase() + '_WASM'); return { wasm, ai: Stage.worker(ENGINE, wasm), eye: Stage.worker(ENGINE, wasm) }; })();
@@ -326,8 +341,9 @@ Stage.mount({
   score: (s, home) => E.count(s.b, P(home)) + ' : ' + E.count(s.b, -P(home)),
 
   async ask(s, level) {
-    if (level === 'hard') { const q = await known(s); if (q) return q; }
-    const { ai } = brain(s.rule), can = legal(s), free = s.rule === 'free', o = { ...LEVELS[level], ...(free ? LEVELS[level].free : null), ...how(s), wquick: true }, p = P(s.turn); if (can.length === 1 && !free) return Promise.resolve(can[0]);
+    // a line in which it was beaten: another move, anything within one stone (64) of the best
+    const not = level === 'hard' ? failed(s) : new Set(); if (level === 'hard') { const q = await known(s, not); if (q) return q; }
+    const { ai } = brain(s.rule), can = legal(s), free = s.rule === 'free', o = { ...LEVELS[level], ...(free ? LEVELS[level].free : null), ...how(s), wquick: true, ...(not.size ? { wvariety: 64, wtime: 4000 } : null) }, p = P(s.turn); if (can.length === 1 && !free) return Promise.resolve(can[0]);
     return ai.ask(Math.max(o.time, o.wtime) + Math.max(o.exactTime || 0, o.wexactTime || 0) + 4000, 'search', Array.from(s.b), p, o).then(r => (r || E.search(s.b, p, { ...o, time: 400, exact: 0 })).move);
   },
   // while the player thinks the hard AI goes on reading their position, so its own search starts warm
