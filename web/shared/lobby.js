@@ -222,18 +222,20 @@
   }
   // The broker does not keep lines for those who come later, so somebody who is here says the last ones again: one is enough, and who has the most is first
   let handing = 0;
+  // who is first: among many a few draw a short time and nearly all a long one, so that the others hear it before their turn comes
+  const lot = () => { const n = people.size; if (n < 4) return Math.random()*400; const l = Math.log(n) + 1; return Math.min(5000, 1200 + n*40)*Math.log(1 + Math.random()*(Math.exp(l) - 1))/l; };
   function handOver() {
     const now = Date.now(), list = chatModel ? chatModel.list().filter(m => m.s !== 'sys' && now - m.t < CHAT_TTL).slice(-20) : [];
     if (!list.length || handing) return;
     handing = setTimeout(() => {
       handing = 0; if (!client || !client.connected) return;
       list.forEach((m, i) => { try { client.publish(T_CHATH + i, JSON.stringify({ v: 1, id: m.id, n: m.n, x: m.x, t: m.t, s: m.s, k: m.k, r: m.r, e: m.e, d: m.d }), { qos: 0, retain: false }); } catch { } });
-    }, 200 + (20 - list.length)*60 + Math.random()*400);
+    }, 200 + (20 - list.length)*60 + lot());
   }
   // One browser is here once: the page that is used holds the connection, and the others of the same browser let go of theirs. Going back to one of them takes it over again
   const wire = 'BroadcastChannel' in window ? new BroadcastChannel(NS + 'one') : null, page = rnd() + rnd(); let away = false, asking = 0, held = -1e9;
   function letGo() {
-    if (!started) return; away = true; clearTimeout(reconnectTimer); clearInterval(beatTimer); clearInterval(pruneTimer); clearTimeout(handing); handing = 0;
+    if (!started) return; away = true; clearTimeout(reconnectTimer); clearInterval(beatTimer); clearTimeout(answering); answering = 0; clearInterval(pruneTimer); clearTimeout(handing); handing = 0;
     beatTimer = setInterval(publishRoom, BEAT_MS);      // a room that is open here still stands in the list
     const c = client; client = null; connected = false; failed = false; if (c) try { c.end(); } catch { } renderAll();
   }
@@ -289,6 +291,16 @@
   // A newly opened tab asks everyone to announce themselves once. Retained
   // messages are not guaranteed on a public broker, and waiting for the next
   // heartbeat would leave the lobby empty for up to 20 s.
+  // With many people here nobody may shout at once: each says who it is at its own moment, spread over a time that grows with their number,
+  // and that stands for its next beat too. So a page gets some 15 to 30 short messages a second, whether 100 or 500 are here and however often they change pages
+  const FEW = 20, spread = () => people.size <= FEW ? 0 : Math.min(25000, people.size*80);
+  let answering = 0;
+  function beat() {
+    clearTimeout(beatTimer); clearTimeout(answering); answering = 0;
+    publishPresence(); publishRoom();
+    beatTimer = setTimeout(beat, people.size <= FEW ? BEAT_MS : 25000 + Math.random()*8000);
+  }
+  function answer() { if (answering) return; const s = spread(); if (!s) return beat(); answering = setTimeout(beat, s*(.5 + Math.random()*.5)); }
   function sayHello() {
     if (!client || !client.connected) return;
     const now = Date.now();
@@ -327,7 +339,7 @@
         clearStaleRoom();
         joined = Date.now(); publishPresence(); publishRoom(); sayHello();
       });
-      clearInterval(beatTimer); beatTimer = setInterval(() => { publishPresence(); publishRoom(); }, BEAT_MS);
+      clearTimeout(beatTimer); beatTimer = setTimeout(beat, BEAT_MS);
       clearInterval(pruneTimer); pruneTimer = setInterval(() => { prune(); scheduleRender(); }, PRUNE_MS);
       renderAll();
     });
@@ -389,7 +401,7 @@
       const now = Date.now();
       if (now - lastHelloReply < 1500) return;   // several tabs opening at once: one reply is enough
       lastHelloReply = now;
-      publishPresence(); publishRoom(); handOver();
+      answer(); handOver();
       return;
     }
     if (topic.startsWith(T_PRESENCE)) {
@@ -425,7 +437,7 @@
   }
   function scheduleRender() {
     if ((!mounted && !listeners.size) || renderTimer) return;
-    renderTimer = setTimeout(() => { renderTimer = 0; renderAll(); }, 60);
+    renderTimer = setTimeout(() => { renderTimer = 0; renderAll(); }, people.size <= FEW ? 60 : 400);
   }
 
   function skeleton(el, opts) {
