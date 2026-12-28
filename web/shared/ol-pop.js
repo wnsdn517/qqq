@@ -310,6 +310,7 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
     S.tab = t; if (t === 'chat') { S.unread.chat = 0; S.me = false; } if (t === 'room') S.unread.room = 0;
     drawTabs(); badge();
     if (t === 'chat') S.lobbyUi && S.lobbyUi.setOpen(true);
+    if (t === 'chat' && S.open && S.seek && S.lobbyUi) { const id = S.seek; S.seek = ''; setTimeout(() => S.lobbyUi.show(id), 280); }      // much may have been said since somebody called me: there it is
     if (t === 'room') S.roomUi && S.roomUi.setOpen(true);
     if (t === 'people') paint();
     if (S.open && (t === 'chat' || t === 'room') && !matchMedia('(pointer: coarse)').matches) setTimeout(      // on a phone the keyboard waits for a tap
@@ -410,6 +411,12 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
     c.at = c.at.filter(t => now - t < 30000); if (c.at.length >= LOUD[kind]) c.quiet = true; if (c.quiet) return false;
     c.at.push(now); return true;
   }
+  // a call comes through always, but nobody can fill the screen with calls: two a minute from one person, four from all together, then only the number goes on
+  let calls = [];
+  function rings(m) {
+    const now = Date.now(); calls = calls.filter(c => now - c.t < 60000);
+    if (calls.length >= 4 || calls.filter(c => c.s === m.s).length >= 2) return false; calls.push({ t: now, s: m.s }); return true;
+  }
   // the sign itself stirs at each line
   function stir() {
     if (!lively()) return;
@@ -421,10 +428,10 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
     me = !!me || (kind === 'chat' && !!lobby && !!lobby.called && lobby.called(m));
     if (me) { if (S.call === m.id) return; S.call = m.id; }      // it comes here by two ways
     const showing = S.open && S.tab === kind, who = m.n === '익명' ? T('익명') : nickOf(m.n);
-    if (!showing) { S.unread[kind]++; if (me) S.me = true; badge(); stir(); }
+    if (!showing) { S.unread[kind]++; if (me) { S.me = true; if (kind === 'chat') S.seek = m.id; } badge(); stir(); }
     if (S.bar && kind === 'chat') drawBar(S.snap || lobby.snapshot());
     const inv = kind === 'chat' && lobby && lobby.invite ? lobby.invite(m.x) : null; if (inv && inv.code) S.rooms.add(inv.code);
-    if (S.open || !me && !(S.bar && !inv && inSight()) && !loud(kind)) return;
+    if (S.open || me && !rings(m) || !me && !(S.bar && !inv && inSight()) && !loud(kind)) return;
     if (inv && !me) { toast(who, inv.name + ' · ' + (inv.replay || T('한 판 할 사람을 찾아요')), kind, { href: inv.href, g: inv.g }); return; }
     if (S.bar && !me && inSight()) return;      // the line itself says it
     toast(me ? who + ' · ' + T(lobby && lobby.answers && lobby.answers(m) ? '내 말에 답했어요' : '나를 불렀어요') : (kind === 'room' ? T('상대 채팅') + ' · ' : S.room ? T('전체 채팅') + ' · ' : '') + who, m.x, kind, { me });

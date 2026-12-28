@@ -494,6 +494,8 @@
       typingTimer = setTimeout(hideTyping, TYPING_SHOW_MS);
     }
 
+    // brings a line into sight and lights it up
+    function show(id) { const at = [...listEl.children].find(n => n.dataset.k === id); if (at) { const a = at.getBoundingClientRect(), l = listEl.getBoundingClientRect(); listEl.scrollBy({ top: a.top + a.height/2 - l.top - l.height/2, behavior: reduce() ? 'auto' : 'smooth' }); at.classList.remove('flash'); void at.offsetWidth; at.classList.add('flash'); } }
     // @: the names of who is here stand above the field while one is being typed; a tap (Tab, Enter) puts it in
     const squash = s => String(s).replace(/\s+/g, '').toLowerCase();
     let listed = '', hits = [], cur = 0, wantPick = false, pickedAt = -1e9;
@@ -627,7 +629,7 @@
     }, true);
     listEl.addEventListener('click', e => {
       const re = e.target.closest('.qchat-re'), b = e.target.closest('b'), li = e.target.closest('.qchat-msg');
-      if (re) { const at = [...listEl.children].find(n => n.dataset.id === re.dataset.to); if (at) { at.scrollIntoView({ block: 'center', behavior: reduce() ? 'auto' : 'smooth' }); at.classList.remove('flash'); void at.offsetWidth; at.classList.add('flash'); } return; }
+      if (re) { show(re.dataset.to); return; }
       if (b && whoEl && li?.dataset.at) return put(li.dataset.at);
       if (touch && !e.target.closest('a')) offer(li && picked !== li.dataset.id ? li.dataset.id : '');
     });
@@ -677,7 +679,7 @@
       el, model,
       refresh,
       setOpen,
-      at: put, say,
+      at: put, say, show,
       typing,
       clear() {
         model.clear(); shown = model.version; seen = model.count; unread = 0; aim(null);
