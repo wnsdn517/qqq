@@ -173,7 +173,10 @@ header:has(>.snug)>h1{word-break:keep-all;overflow-wrap:break-word}
 .op-sheet[data-dual="1"] .op-tabs button{height:32px;border-radius:9px;font-size:13px}
 .op-sheet[data-dual="1"] .op-chat .qchat-msg:not(.mine) b{display:none}
 .op-sheet[data-dual="1"][data-scope="chat"] .op-chat .qchat-msg:not(.mine) b{display:block}
-@media (max-width:640px){.op-sheet{left:0;right:0;bottom:0;width:100%;height:82svh;border-radius:24px 24px 0 0}.op-sheet[data-dual="1"]{height:min(560px,66svh)}}
+@media (max-width:640px){.op-sheet{left:0;right:0;bottom:0;width:100%;height:82svh;border-radius:24px 24px 0 0}.op-sheet[data-dual="1"]{height:min(560px,66svh)}
+/* it can be pulled down like the other sheets; the page behind it keeps still */
+.op-sheet::before{content:'';position:absolute;z-index:1;left:50%;top:6px;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--line-strong,var(--dim));opacity:.55;pointer-events:none}
+body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list{overscroll-behavior:contain}}
 @media (prefers-reduced-motion:reduce){.op-sheet,.op-toast,.op-last.new>div,.op-faces .op-av.in{animation:none}}`;
 
   let editing = false;
@@ -298,9 +301,13 @@ header:has(>.snug)>h1{word-break:keep-all;overflow-wrap:break-word}
     if (S.open && (t === 'chat' || t === 'room') && !matchMedia('(pointer: coarse)').matches) setTimeout(      // on a phone the keyboard waits for a tap
       () => el.panes[t].querySelector('.qchat-form input')?.focus({ preventScroll: true }), 30);
   }
+  let pulls = false;      // fx.js comes after this file, so the finger is taught at the first opening
   function open(v) {
     S.open = !!v; el.sheet.hidden = !S.open; el.pill.setAttribute('aria-expanded', String(S.open));
-    if (S.open) { hideToast(); setTab(S.tab); }
+    if (S.open) {
+      if (!pulls && window.Fx && Fx.pull) { pulls = true; const small = matchMedia('(max-width:640px)'); Fx.pull(el.sheet, { when: () => small.matches && S.open, close: () => open(false) }); }
+      hideToast(); setTab(S.tab);
+    }
     badge();
   }
   function badge() {
