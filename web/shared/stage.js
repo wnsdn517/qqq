@@ -302,7 +302,7 @@
       return true;
     }
     // a taken piece flies from the board to its place beside the name of who took it. air: the kinds on their way
-    const air = new Set(), hue = (g, seat) => side(g, seat) ? 'var(--sc-p2, var(--p2))' : 'var(--sc-p1, var(--p1))'; let flights = [], late = 0;
+    const air = new Set(), hue = (g, seat) => side(g, seat) ? 'var(--men2, var(--sc-p2, var(--p2)))' : 'var(--men1, var(--sc-p1, var(--p1)))'; let flights = [], late = 0;
     const allOff = () => { clearTimeout(late); while (flights.length) takeOff(...flights[0].at); };
     function takeOff(px, py) {      // the one that stood nearest to there
       if (!flights.length) return false; const far = q => Math.hypot(q.at[0] - px, q.at[1] - py), q = flights.reduce((a, b) => far(b) < far(a) ? b : a); flights.splice(flights.indexOf(q), 1); const slot = () => [...$('took' + q.key).children].find(e => e.dataset.k === q.k), to = slot()?.firstElementChild?.getBoundingClientRect(), r = wrap.querySelector('#board').getBoundingClientRect(), f = r.width/524;

@@ -146,7 +146,7 @@ vec4 light(vec2 p){
   for (int i = 0; i < ${MAX}; i++) {
     vec4 a = D(i, 0); if (a.w < .01) continue; vec2 l = p - a.xy; if (dot(l, l) > 24000.) continue;
     vec4 b = D(i, 1), c = D(i, 2); int k = int(b.z + .5)*8; float R = DISC[k].x*a.w, in1 = clamp(1. + a.z/36., 0., 1.), e = max(length(l) - R, 0.), up = max(a.z, 0.) - base;
-    float li = b.y*in1*(exp(-e/7.)*.42 + exp(-e/30.)*.15)/(1. + up*.03); s.x += li*(1. - b.x)*.24; s.y += li*b.x*.03;
+    float li = b.y*in1*(exp(-e/7.)*.42 + exp(-e/30.)*.15)/(1. + up*.03); s.x += li*(1. - b.x)*.07; s.y += li*b.x*.03;
     s[D(i, 4).x > .5 ? 1 : 0] += c.w*in1*exp(-e/10.)*.42;
     vec2 f = vec2(cos(c.y), sin(c.y)); float ca = cos(c.x), sa = sin(c.x), dark = 0.; vec3 A = vec3(f*sa, ca), F = a.xyz + vec3(f*c.z*(1. - ca), c.z*sa)*a.w, B = vec3(cos(b.w), sin(b.w), 0.);
     for (int j = 0; j < 8; j++) { vec3 g = DISC[k + j], o = F + (A*g.y + B*g.z)*a.w; if (o.z < 0.) continue; float h = o.z - base, w = 1.2 + h*.15; dark = max(dark, smoothstep(w, -w, length(p - o.xy - dn*h) - g.x*a.w)); }
@@ -206,13 +206,12 @@ vec3 body(int i, vec3 q, float ao, mat3 M, vec3 P, vec3 N, vec3 ro, vec3 rd){
     vec3 h = normalize(vec3(-.66, 0., .75)); float s = dot(q - vec3(3.2, 0., 45.4), h), w = 1.35; dent = smoothstep(w + px*.6, w*.45, abs(s))*smoothstep(-3.4, -1.6, q.x); N = normalize(mix(N, M*h*-sign(s), dent*.55));
   }
   float n = noise(q.xz*.21 + q.y*.13 + b.x*7.)*.6 + noise(q.yz*.55 + q.x*.4)*.4, vein = smoothstep(.055, .0, abs(n - .5))*.10;
-  vec3 V = -rd, s1 = one ? uPal[0]*(uPal[0]*.62 + .30)*mix(.95, 1.05, uDark) : uPal[1]*mix(1., .74, uDark), base = s1*(.93 + .14*n)*(1. - .72*dent) + vein*mix(vec3(.10, .12, .16), vec3(.28, .31, .36), uDark);
+  vec3 V = -rd, s1 = one ? mix(vec3(.90, .87, .80), vec3(.88, .85, .78), uDark) : vec3(.020, .022, .028), base = s1*(.93 + .14*n)*(1. - .72*dent) + vein*(one ? vec3(-.10, -.10, -.09) : vec3(.05, .055, .065));      // white and black, whoever plays them
   float s = lit(i, P), lamp = max(dot(N, uKey), 0.)*s; vec4 L = lm(P.xy); vec3 sky = amb(), low = cTile*(sky*.55 + cLamp*.40*L.z) + (uPal[0]*L.x + uPal[1]*L.y)*mix(.35, 1.2, uDark)*exp(-max(P.z, 0.)/16.);
   float shut = ao*ao*(1.5 - .5*ao);
   vec3 col = base*(mix(low, sky*1.1, N.z*.5 + .5)*shut + cLamp*1.25*lamp*mix(.35, 1., ao));
-  if (one) col += base*.10*b.y*uDark*shut;         // the blue ones carry a little light of their own
   float nv = max(dot(N, V), 0.); vec3 R = reflect(rd, N); col += mirror(P + N*.3, R, s)*(.036 + .9*pow(1. - nv, 5.))*mix(.3, 1., ao)*(1. - .8*dent);
-  col += vec3(.80, .88, 1.)*pow(1. - nv, 3.5)*max(dot(N, normalize(vec3(-uKey.xy, .25))), 0.)*mix(.10, .34, uDark)*ao;      // a faint light from behind draws his edge
+  col += vec3(.80, .88, 1.)*pow(1. - nv, 3.5)*max(dot(N, normalize(vec3(-uKey.xy, .25))), 0.)*(one ? mix(.10, .34, uDark) : .55)*ao;      // a faint light from behind draws his edge
   col *= mix(1., mix(.38, 1., clamp(b.y, 0., 1.)), .88);
   col += (uPal[e.x > .5 ? 1 : 0]*mix(.9, 1.5, uDark) + .05)*c.w*(pow(1. - nv, 2.)*1.1 + smoothstep(9., 0., q.z)*.30)*shut;      // chosen, or in check: his edge lights up
   // a light on the board shines through whoever stands before it
