@@ -230,6 +230,7 @@
 .qchat-row{display:flex;align-items:flex-end;padding:4px}
 .qchat-row textarea{position:relative;display:block;width:100%;box-sizing:border-box;margin:0;height:38px;max-height:108px;padding:8px 6px 8px 14px;border:0;outline:0;background:none;color:inherit;font:inherit;font-size:16px;line-height:22px;resize:none;overflow-y:auto;scrollbar-width:none}
 .qchat .qchat-row textarea:is(:focus,:focus-visible){outline:0;border:0;box-shadow:none}
+.qchat .qchat-row textarea{appearance:none;border-radius:19px;-webkit-tap-highlight-color:transparent}
 .qchat-row textarea::placeholder{color:var(--dim,#667085);opacity:1;white-space:nowrap}
 .qchat-at+.qchat-field>*{padding-left:2px}
 .qchat-field{position:relative;display:grid;flex:1;min-width:0}
