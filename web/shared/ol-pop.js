@@ -58,15 +58,15 @@
 .op-tabs em{font-style:normal;font-size:11px;padding:1px 6px;border-radius:999px;background:rgb(127 127 127 / .2)}
 .op-tabs em:empty{display:none}
 .op-tabs i{width:7px;height:7px;border-radius:50%;background:#ef4444}
-.op-body{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 14px 14px}
+.op-body{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 14px}.op-pane:not(:has(.op-chat)){padding-bottom:14px}
 .op-pane{flex:1;min-height:0;display:none;flex-direction:column;gap:10px;overflow-y:auto}
 .op-pane.on{display:flex}
 .op-chat{flex:1;min-height:0;display:flex;flex-direction:column}
-.op-chat .qchat{flex:1;display:flex;flex-direction:column;min-height:0;border:0;border-radius:0;background:none}
+.op-chat .qchat{box-shadow:none;flex:1;display:flex;flex-direction:column;min-height:0;border:0;border-radius:0;background:none}
 .op-chat .qchat-head{display:none}
-.op-chat .qchat-body{flex:1;display:flex;flex-direction:column;min-height:0;padding:0;gap:10px}
+.op-chat .qchat-body{position:relative;flex:1;display:flex;flex-direction:column;min-height:0;padding:0;gap:10px}
 .op-chat .qchat-body[hidden]{display:none}
-.op-chat .qchat-list{flex:1;max-height:none;min-height:0;padding:4px 2px;background:none;gap:10px;border-radius:0}
+.op-chat .qchat-list{flex:1;max-height:none;min-height:0;padding:4px 2px calc(var(--foot,46px) + 26px);-webkit-mask-image:linear-gradient(#000 calc(100% - var(--foot,46px) - 18px),transparent calc(100% - 22px));mask-image:linear-gradient(#000 calc(100% - var(--foot,46px) - 18px),transparent calc(100% - 22px));background:none;gap:10px;border-radius:0}
 .op-chat .qchat-msg{display:flex;flex-direction:column;align-items:flex-start;max-width:calc(100% - 44px);font-size:14px}
 .op-chat .qchat-msg b{font-size:11.5px;margin:0 0 3px 6px;color:var(--dim);font-weight:700}
 .op-chat .qchat-msg span{padding:8px 13px;border-radius:16px 16px 16px 5px;background:var(--surface-2);line-height:1.4}
@@ -81,6 +81,11 @@
 .op-chat .qchat-view{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
 .op-chat .qchat-msg.pending span{opacity:.75}
 .op-chat .qchat-typing{padding:0 6px;font-size:12px}
+/* the field floats over the lines, which fade away behind it: no band of its own */
+.op-chat .qchat-foot{position:absolute;z-index:2;left:0;right:0;bottom:max(14px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:7px;pointer-events:none}.op-chat .qchat-foot>*{pointer-events:auto}
+.op-chat .qchat-form{background:color-mix(in srgb,var(--ink,#888) 7%,transparent);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+.op-chat .qchat-list{scrollbar-width:none}.op-chat .qchat-list::-webkit-scrollbar{display:none}
+.op-chat .qchat-jump{z-index:3;bottom:calc(var(--foot,46px) + 24px)}
 .op-av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:800;font-size:16px;flex:none;background:var(--dim)}
 .op-room{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;background:var(--surface);color:inherit;text-decoration:none}
 .op-room .g{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;color:#fff;font-weight:800;flex:none;background:var(--gc,var(--p1))}
@@ -144,6 +149,15 @@ header:has(>.snug)>h1{word-break:keep-all;overflow-wrap:break-word}
 .op-toast:not([hidden]):has(.game-ic){display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:11px;align-items:center;width:max-content;padding-left:11px}.op-toast .game-ic{grid-row:span 2}
 .game-ic{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:11px;overflow:hidden;color:#fff;font-size:17px;font-style:normal;font-weight:800;background:var(--dim)}
 .game-ic svg{display:block;width:100%;height:100%}
+/* a phone: at home a round button at the thumb, and what is said comes out of it; in a game what is said stands under the board. A tap anywhere on it opens the chat */
+@media (max-width:640px){
+.op-pill.op-bar.op-fab{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));z-index:60;width:56px;height:56px;padding:0;gap:0;justify-content:center;border-radius:50%;background:var(--p1);color:var(--bg);box-shadow:0 14px 30px -10px rgb(0 0 0 / .7);animation:opPop .36s cubic-bezier(.2,1.4,.4,1);-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.op-pill.op-bar.op-fab[aria-expanded="true"]{display:none}.op-pill.op-bar.op-fab:active{transform:scale(.92)}
+.op-fab>svg{width:27px;height:27px}.op-fab :is(.op-faces,.op-last,.op-here){display:none}.op-fab .op-badge{position:absolute;right:-2px;top:-2px;box-shadow:0 0 0 2.5px var(--bg)}
+#lounge:not(:has(.op-pill)){display:none}
+.op-toast[data-pos=low]{left:auto;right:12px;top:auto;max-width:min(320px,calc(100vw - 24px));padding:11px 15px;border-radius:20px 20px 6px 20px;transform-origin:100% 100%;animation-name:opSay;touch-action:manipulation}.op-toast[data-pos=low].fab{right:82px;max-width:calc(100vw - 98px)}
+.op-toast-x{display:none}}
+.op-bar:not(.op-fab)>svg{display:none}
 /* somebody calls me */
 .op-toast.me{border-color:var(--p1);box-shadow:0 0 0 1px var(--p1),0 18px 40px -14px rgb(0 0 0 / .7)}
 .op-toast.me b{color:var(--p1)}
@@ -181,12 +195,13 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
   const nickOf = n => (window.I18n && I18n.nick ? I18n.nick(n) : n);
 
   // in a game the button stands with the others in the header; only a page without them keeps it in the corner
-  let docked = false;
+  const TALK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.500 5h13A2.500 2.500 0 0 1 21 7.500v7a2.500 2.500 0 0 1-2.500 2.500H12l-4.500 3.500V17h-2A2.500 2.500 0 0 1 3 14.500v-7A2.500 2.500 0 0 1 5.500 5Z"/><path d="M8 9.500h8M8 12.700h5"/></svg>';
+  let docked = false; const small = matchMedia('(max-width:640px)');
   function dock() {
     const acts = !docked && !S.home && document.querySelector('.hdr-acts'); if (!acts) return;
     docked = true;
     el.pill.classList.add('hbtn', 'op-btn'); el.pill.title = T('채팅');
-    el.pill.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.500 5h13A2.500 2.500 0 0 1 21 7.500v7a2.500 2.500 0 0 1-2.500 2.500H12l-4.500 3.500V17h-2A2.500 2.500 0 0 1 3 14.500v-7A2.500 2.500 0 0 1 5.500 5Z"/><path d="M8 9.500h8M8 12.700h5"/></svg>');
+    el.pill.insertAdjacentHTML('afterbegin', TALK);
     acts.prepend(el.pill); if (!window.UI) acts.classList.add('snug');
   }
   function build() {
@@ -217,11 +232,12 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
     if (S.bar) {
       el.pill.classList.add('op-bar'); el.pill.title = T('전체 채팅');
       el.pill.insertAdjacentHTML('afterbegin', '<span class="op-faces" aria-hidden="true"></span><span class="op-last"><div></div></span>'); el.pill.insertAdjacentHTML('beforeend', '<span class="op-here"></span>');
-      el.faces = el.pill.querySelector('.op-faces'); el.last = el.pill.querySelector('.op-last'); el.here = el.pill.querySelector('.op-here'); S.bar.append(el.pill);
+      el.faces = el.pill.querySelector('.op-faces'); el.last = el.pill.querySelector('.op-last'); el.here = el.pill.querySelector('.op-here'); el.pill.insertAdjacentHTML('afterbegin', TALK); const seat = () => { const low = small.matches; el.pill.classList.toggle('op-fab', low); (low ? document.body : S.bar).append(el.pill); if (S.snap) drawBar(S.snap); };
+      small.addEventListener('change', seat); seat();
     } else if (S.home) el.pill.classList.add('op-bare');
     el.pill.onclick = () => open(!S.open || !docked);
     // on a phone the sheet stands on the keyboard, and a tap on the board puts it away
-    const vv = window.visualViewport, small = matchMedia('(max-width:640px)'), stand = () => {
+    const vv = window.visualViewport, stand = () => {
       const up = S.open && small.matches ? Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) : 0;
       el.sheet.style.bottom = up > 60 ? up + 'px' : ''; el.sheet.style.maxHeight = up > 60 ? Math.round(vv.height - 8) + 'px' : '';
     };
@@ -323,7 +339,7 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
   // a wide screen (PC) tries right above the chat pill first: its top-left is far from the board, at the screen's
   // edge, and easy to miss; a phone keeps top-left first
   const SPOTS = ['tl', 'bl', 'br', 'tr'], SPOTS_WIDE = ['br', 'tr', 'bl', 'tl'];
-  const inSight = () => { if (!S.bar) return 0; const r = el.pill.getBoundingClientRect(); return r.top >= 0 && r.bottom < innerHeight - 80 ? r.bottom : 0; };
+  const inSight = () => { if (!S.bar || small.matches) return 0; const r = el.pill.getBoundingClientRect(); return r.top >= 0 && r.bottom < innerHeight - 80 ? r.bottom : 0; };
   // the line of the home page: the faces of who is here, and the last thing said (or how many there are)
   function drawBar(snap) {
     if (!S.bar) return;
@@ -335,6 +351,11 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
     el.here.textContent = snap.connected && m ? snap.count : '';
   }
   function placeToast() {
+    el.toast.style.bottom = el.toast.style.top = ''; el.toast.classList.toggle('fab', !!S.bar);
+    if (small.matches) {      // beside the round button, or over the row of buttons under the board
+      const over = [...document.querySelectorAll('.game > .status.result, .toolbar')].map(n => [n, n.getBoundingClientRect()]).find(([n, r]) => r.height && r.top > innerHeight*.5 && r.top < innerHeight && getComputedStyle(n).visibility !== 'hidden');
+      el.toast.dataset.pos = 'low'; el.toast.style.bottom = S.bar ? 'max(20px,env(safe-area-inset-bottom))' : over ? Math.round(innerHeight - over[1].top + 6) + 'px' : 'max(14px,env(safe-area-inset-bottom))'; return;
+    }
     if (S.home) { el.toast.dataset.pos = 'bar'; const y = inSight(); el.toast.style.top = y ? Math.round(y + 8) + 'px' : ''; return; }
     if (el.pill.classList.contains('op-btn')) { el.toast.dataset.pos = 'btn'; el.toast.style.top = Math.round(el.pill.getBoundingClientRect().bottom + 8) + 'px'; return; }
     // measured without the entrance animation (its first frame is shifted and scaled), with a 4 px margin
@@ -363,7 +384,7 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
     placeToast();
     el.toast.style.animation = 'none'; void el.toast.offsetWidth; el.toast.style.animation = '';
     clearTimeout(S.toastTimer);
-    const away = () => { S.toastTimer = setTimeout(hideToast, me ? 9000 : href ? 6500 : 4200); };
+    const away = () => { S.toastTimer = setTimeout(hideToast, me ? 9000 : href ? 6500 : small.matches ? 5500 : 4200); };
     if (me && document.hidden) document.addEventListener('visibilitychange', away, { once: true }); else away();      // it waits for somebody to look
   }
   function incoming(kind, m, me) {
