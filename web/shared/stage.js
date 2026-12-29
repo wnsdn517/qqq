@@ -53,8 +53,8 @@
         <div class="field" id="engineRow"><div class="field-h"><span class="lbl">상대</span></div><div class="foes" id="foes" role="radiogroup" aria-label="상대 AI"></div><div class="foe-info" id="foeInfo"></div></div>${rows}
         <button type="button" class="prep-sum" id="prepSum" aria-expanded="false" hidden></button>
         <div class="field" id="colorRow"><div class="field-h"><span class="lbl">선공</span></div><div class="seg" id="colorSeg"><button type="button" data-v="0"></button><button type="button" data-v="1"></button></div></div>
-        <p class="setup-note" id="setupNote" hidden></p>
-        <div class="start-row" id="startRow"><button type="button" class="btn primary big" id="startBtn">시작</button><button type="button" class="btn big" id="linkBtn" title="이 설정으로 링크 보내기" aria-label="이 설정으로 링크 보내기">${ic(SEND)}</button></div>${more}</div>${pages}</div>${tools}
+        ${more}<p class="setup-note" id="setupNote" hidden></p>
+        <div class="start-row" id="startRow"><button type="button" class="btn primary big" id="startBtn">시작</button><button type="button" class="btn big" id="linkBtn" title="이 설정으로 링크 보내기" aria-label="이 설정으로 링크 보내기">${ic(SEND)}</button></div></div>${pages}</div>${tools}
     </section>
     ${judge ? `<section class="panel eval play-only" id="evalPanel" aria-label="형세 분석과 승률" hidden>
       <div class="panel-head"><h3>형세</h3><span class="moves-count" id="evalSrc"></span><span class="verdict" id="winVerdict"></span></div>
@@ -309,19 +309,39 @@
     try { await navigator.clipboard.writeText(url); } catch { return void prompt(T('링크 복사'), url); }
     const was = b.innerHTML; if (b.classList.contains('done')) return; b.classList.add('done'); b.innerHTML = ic('<path d="M5 12.500l4.500 4.500L19 7.500"/>', 2.4); b.setAttribute('aria-label', T('링크를 복사했어요')); setTimeout(() => { b.classList.remove('done'); b.innerHTML = was; b.setAttribute('aria-label', T('이 설정으로 링크 보내기')); }, 1600);
   }
-  // the opponents side by side, and what is said of the one picked. o: { foes: { level: { sign, about | power, good, bad } }, elo(level) -> a number or null, pick(level) }; gives draw(level)
-  function foeRow({ foes, elo = () => null, pick }) {
-    const KEYS = Object.keys(foes), box = $('foes'), info = $('foeInfo'), notes = {}; let now = KEYS[0];
-    const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
-    for (const k of KEYS) {
-      const f = foes[k], b = el('button', '', 'foe'), i = el('i'); b.type = 'button'; b.dataset.v = k; b.setAttribute('role', 'radio'); i.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${f.sign}</svg>`; b.append(i, el('span', LV[k])); b.onclick = () => pick(k); box.append(b);
-      const one = el('div'), p = (cls, ...kids) => { const e = el('p', '', cls); e.append(...kids); one.append(e); }, note = elo(k) == null ? [] : [notes[k] = el('small')]; info.append(one);
-      if (f.about) { p('top', el('b', LV[k]), ...note); p('', el('em', f.about)); continue; }
-      const bar = el('i', '', 'power'); bar.style.setProperty('--n', f.power); bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', `세기 5단계 중 ${f.power}`);
-      p('top', el('b', LV[k]), ...note, bar); p('good', el('span', '강점'), ' ', el('em', f.good)); p('bad', el('span', '약점'), ' ', el('em', f.bad));
+  // the opponents side by side, and what is said of the one picked. o: { foes: { level: { sign, about | power, good, bad } } or a function giving such, where who can be played changes; besides name, tint, letter
+  // (for want of a sign), more (one line below), off (not to be had now); elo(key) -> a number or null, pick(key) }; gives draw(key). box, info: another place than the lobby's own
+  function foeRow({ foes, elo = () => null, pick, box = $('foes'), info = $('foeInfo') }) {
+    let KEYS = [], now = null, sig = null; const notes = {}, says = {};
+    const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }, nameOf = (f, k) => f.name || LV[k];
+    function build(all) {
+      const had = box.contains(document.activeElement); box.textContent = ''; if (info) info.textContent = '';
+      for (const k of KEYS) {
+        const f = all[k], b = el('button', '', 'foe'), i = el('i'); b.type = 'button'; b.dataset.v = k; b.setAttribute('role', 'radio'); if (f.tint) b.style.setProperty('--ico', f.tint); if (f.off) b.classList.add('off');
+        if (f.sign) i.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${f.sign}</svg>`; else i.textContent = f.letter || '?'; b.append(i, el('span', f.short || nameOf(f, k))); b.onclick = () => pick(k); box.append(b);
+        if (!info) continue; const one = says[k] = el('div'), p = (cls, ...kids) => { const e = el('p', '', cls); e.append(...kids); one.append(e); }, note = notes[k] = el('small'); info.append(one);
+        if (!f.power) { p('top', el('b', nameOf(f, k)), note); if (f.about) p('', el('em', f.about)); continue; }
+        const bar = el('i', '', 'power'); bar.style.setProperty('--n', f.power); bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', `세기 5단계 중 ${f.power}`);
+        p('top', el('b', nameOf(f, k)), note, bar); p('good', el('span', '강점'), ' ', el('em', f.good)); p('bad', el('span', '약점'), ' ', el('em', f.bad)); if (f.more) p('', f.more);
+      }
+      return had;
     }
     box.onkeydown = e => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); pick(KEYS[(KEYS.indexOf(now) + d + KEYS.length) % KEYS.length]); };
-    return level => { now = level; KEYS.forEach((k, i) => { const b = box.children[i], on = k === level; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; info.children[i].classList.toggle('on', on); if (notes[k]) setLine(notes[k], 'Elo ' + elo(k)); if (on && box.contains(document.activeElement)) b.focus({ preventScroll: true }); }); };
+    return key => {
+      const all = typeof foes === 'function' ? foes() : foes, s = Object.keys(all).map(k => k + (all[k].off ? '-' : '') + (all[k].tint || '')).join('|'); let had = false, moved = now !== key; now = key; if (s !== sig) { sig = s; KEYS = Object.keys(all); had = build(all); moved = true; }
+      KEYS.forEach((k, i) => { const b = box.children[i], on = k === key; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; if (info) { says[k].classList.toggle('on', on); const n = on || typeof foes !== 'function' ? elo(k) : null; setLine(notes[k], n == null ? '' : 'Elo ' + n); } if (on && (had || box.contains(document.activeElement))) b.focus({ preventScroll: true }); });
+      const on = box.children[KEYS.indexOf(key)]; if (moved && on && box.scrollWidth > box.clientWidth) box.scrollTo({ left: on.offsetLeft - (box.clientWidth - on.offsetWidth)/2, behavior: still.matches ? 'auto' : 'smooth' });
+    };
+  }
+  // where a game has choices of its own, they and the first move stand in one line that opens them: most people just begin
+  function foldRows() {
+    const main = $('prepMain'), b = $('prepSum'), first = $('colorRow'); let may = false;
+    const draw = (on = may) => {
+      may = on; const more = main.querySelector(':scope > .prep-more:not([hidden])'), rows = [first, ...main.querySelectorAll(':scope > .field.extra')].filter(x => !x.hidden), show = on && rows.length + !!more > 1; main.classList.toggle('brief', show); b.hidden = !show; if (!show) return;
+      const say = rows.map(x => [x === first ? '' : x.querySelector('.lbl').textContent, x.querySelector('[aria-pressed="true"]')?.textContent || '']), key = JSON.stringify(say); if (b.dataset.is === key) return; b.dataset.is = key;
+      b.replaceChildren(...say.map(([l, v]) => { const s = document.createElement('span'); for (const [tag, t] of [['small', l], ['b', v]]) if (t) { const e = document.createElement(tag); e.textContent = t; s.append(e); } return s; }));
+    };
+    b.onclick = () => b.setAttribute('aria-expanded', main.classList.toggle('open')); main.addEventListener('click', () => draw()); return draw;
   }
 
   // the records in their window: drawn when it opens, and the place in the list is kept while a game out of it is looked at
@@ -866,13 +886,7 @@
     for (const t of ['pointercancel', 'pointerleave']) svg.addEventListener(t, () => { if (myTurn()) { hand.leave(); board(); } });
 
     // ---------- the lobby ----------
-    // where a game has choices of its own, they and the first move stand in one line that opens them: most people just begin
-    function brief() {
-      const main = $('prepMain'), b = $('prepSum'), rows = [$('colorRow'), ...main.querySelectorAll(':scope > .field.extra')].filter(x => !x.hidden), on = mode !== 'online' && rows.length > 1; main.classList.toggle('brief', on); b.hidden = !on; if (!on) return;
-      const say = rows.map(x => [x === $('colorRow') ? '' : x.querySelector('.lbl').textContent, x.querySelector('[aria-pressed="true"]')?.textContent || '']), key = JSON.stringify(say); if (b.dataset.is === key) return; b.dataset.is = key;
-      b.replaceChildren(...say.map(([l, v]) => { const s = document.createElement('span'); for (const [tag, t] of [['small', l], ['b', v]]) if (t) { const e = document.createElement(tag); e.textContent = t; s.append(e); } return s; }));
-    }
-    $('prepSum').onclick = () => $('prepSum').setAttribute('aria-expanded', $('prepMain').classList.toggle('open')); $('prepMain').addEventListener('click', brief);
+    const brief = foldRows();
     let drawFoe = null;
     function controls() {
       kept = null;
@@ -881,7 +895,7 @@
       if (G.room) for (const x of FIELDS) { x.box.hidden = false; const at = mode === 'online' && $('olIdle'); if (at) { if (x.box.parentNode !== at) at.insertBefore(x.box, $('olFirst')); } else if (x.box.parentNode !== $('prepMain')) $('setupNote').before(x.box); }
       const seg = $('colorSeg').children; if (G.names) { setLine(document.querySelector('#colorRow .lbl'), '내 편'); setLine(seg[0], names[0] + ' (먼저)'); setLine(seg[1], names[1] + ' (나중)'); } else { setLine(seg[0], mode === 'local' ? ga(names[0]) + ' 먼저' : '내가 먼저'); setLine(seg[1], mode === 'local' ? ga(names[1]) + ' 먼저' : 'AI가 먼저'); } for (const b of seg) b.setAttribute('aria-pressed', (+b.dataset.v === 1) === (mode === 'local' ? localBlue === 1 : aiFirst));
       drawFoe ||= foeRow({ foes: G.foes, elo: k => G.foes[k].about ? foeAt(k, rating().r) : G.foes[k].elo || G.elo?.of?.[k], pick: pickLevel });
-      brief(); drawFoe(level);
+      brief(mode !== 'online'); drawFoe(level);
     }
     function pickLevel(k) { level = k; store.set('level', k); if (!live) game.level = k; controls(); gate(); }
     const askNew = () => running() ? UI.giveUp(resign, game.mode === 'local' && names[side(game, 1 - loser())]) : UI.newGame({ foe: mode === 'ai' && `AI ${T(LV[level])}`, again() { begin(); controls(); refresh(); sound('start'); think(); }, other: toSetup });
@@ -951,5 +965,5 @@
     Stage.say = say; Stage.redo = () => { if (!live) { game = make(); refresh(); } };
     Stage.draw = refresh; Stage.now = { get game() { return game; }, get home() { return film ? 0 : homeOf(cur().g); }, get view() { return view; }, get done() { return done; }, any: chance => G.any(tip(game), chance), play, showAt, swingAt };      // for the checks
   }
-  window.Stage = { spoils, gallery, page, field, worker, mount, voices, parts: { still, setLine, eloAfter, sendLink, clock, spentOn, eloLine, leads, roomBtns, finish, statusLine, smooth, curve, player, closeWord, scene, tallyOf, sums, copyText, recordBook, foeRow, parking } };
+  window.Stage = { spoils, gallery, page, field, worker, mount, voices, parts: { still, setLine, eloAfter, sendLink, clock, spentOn, eloLine, leads, roomBtns, finish, statusLine, smooth, curve, player, closeWord, scene, tallyOf, sums, copyText, recordBook, foeRow, foldRows, parking } };
 })();
