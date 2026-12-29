@@ -7,6 +7,7 @@
 //   RecordList: renders the 기록 rows (date, mode, result, move count, 다시 보기 / 삭제).
 (function () {
   'use strict';
+  (window.I18N_NEED ||= []).push('records');      // its texts (i18n.js)
   const KEY = 'bg-records-v1', MAX = 50;
   // 어려움 stands between 보통 and 강함 where a game has both; the pages still in the old look call their strongest level 어려움
   const LEVEL = { auto: '자동', easy: '쉬움', normal: '보통', skilled: '어려움', get hard() { return !window.Stage && /^[a-z0-9]+(\/|\.html)/.test(location.pathname.slice(BASE.pathname.length)) ? '어려움' : '강함'; } };
@@ -36,7 +37,7 @@
 
   // ---- shared server (Supabase, supabase/schema.sql): only the publishable key here; the tables are closed and
   // the rpc functions never return the IP the server stores with each result / shared record ----
-  const SB = 'https://tdbdfnkenqjdenjcvjrw.supabase.co/rest/v1/rpc/', SBKEY = 'sb_publishable_wr__WzeFMkA9bduKSbVSlw_TF4-72S-';
+  const HOST = 'tdbdfnkenqjdenjcvjrw.supabase.co', SB = `https://${HOST}/rest/v1/rpc/`, SBKEY = 'sb_publishable_wr__WzeFMkA9bduKSbVSlw_TF4-72S-';
   const TEST = navigator.webdriver || /Headless/.test(navigator.userAgent);   // a browser driven by a test: not a player, not a visitor
   const BASE = new URL('./', document.currentScript?.src || location.href);   // site root (records.js sits there)
   const rpc = (fn, body, keepalive) => fetch(SB + fn, {
@@ -139,7 +140,16 @@
   const endOf = (r, usual) => !r?.reason || r.reason === usual ? '' : r.reason === 'forfeit' ? (r.result === 'win' ? '상대가 나감' : '자리 비움') : Object.hasOwn(REASON, r.reason) ? REASON[r.reason] : '';
   // the last line of the move list: [what happened, who did it]
   const quitLine = r => !r || !quit(r.reason) ? null : [endOf(r), r.reason === 'forfeit' ? '' : r.result === 'loss' ? '나' : r.result === 'win' ? r.mode === 'ai' ? 'AI' : '상대' : ''];
+  // The rating of a game (stage.js, G.elo) goes along in its records: the newest one holds. When two devices that both played alone are joined, that would throw
+  // away the longer row of games for a shorter one, so then it is worked out again from the games of both (v: 1, as stage.js does with an old rating)
+  function parted(g, r) {
+    try {
+      const k = 'qqq-elo-' + g, e = JSON.parse(localStorage.getItem(k) || 'null'); if (e?.v !== 2 || r.elo?.v !== 2) return;
+      const more = r.elo.n - e.n; if (String(r.date) > String(e.at || '') ? more <= -3 : more >= 3) localStorage.setItem(k, JSON.stringify({ ...e, v: 1 }));
+    } catch {}
+  }
   const Records = {
+    server: { host: HOST, key: SBKEY },      // for ai-remote.js: the address stands here only
     KEY, MAX, LEVEL, levelOf, MODE, modelOf, undosOf, quit, endOf, quitLine,
     // what the card of a saved game tells besides: a special ending, moves taken back
     tags(r, usual) {
@@ -282,7 +292,7 @@
         const l = Array.isArray(db[it.g]) ? db[it.g] : [], has = l.some(r => r.id === it.id);
         if (it.x) { if (has) { db[it.g] = l.filter(r => r.id !== it.id); news = true; } continue; }
         const r = plain(it.r); if (has || !r || r.id !== it.id || r.moves != null && !Array.isArray(r.moves)) continue;
-        this.own(it.g);      // the tally of this device is made before the games of the others stand beside its own
+        parted(it.g, r); this.own(it.g);      // the tally of this device is made before the games of the others stand beside its own
         db[it.g] = [Object.assign({}, r, { game: it.g }, it.m ? { from: undefined } : { from: 1 }), ...l].sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, MAX); news = true;
       }
       if (news) try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { return false; }

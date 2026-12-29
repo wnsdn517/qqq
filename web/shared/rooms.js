@@ -4,6 +4,7 @@
 // Loaded after stage-scene.js; the game is known by its address.
 (() => {
   'use strict';
+  (window.I18N_NEED ||= []).push('online');      // its texts (i18n.js)
   // kind: 0 mist, 1 water, 2 snow, 3 sparks, 4 lights of a town, 5 northern lights, 6 a far storm, 7 panes of coloured glass. night / day: [the deep, the bright]; wind: how fast it goes by
   const v = (...a) => `vec3(${a.map(x => x.toFixed(4)).join(', ')})`;
   const PLACE = {

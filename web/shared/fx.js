@@ -306,7 +306,7 @@
     };
     if (window.GameInfo) return put();
     const s = document.createElement('script');
-    s.src = new URL('game-info.js', FX_SRC).href;
+    (window.I18N_NEED ||= []).push('games'); s.src = new URL('game-info.js', FX_SRC).href;
     s.onload = put; s.onerror = () => {};
     document.head.appendChild(s);
   }

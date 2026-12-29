@@ -39,6 +39,7 @@
 // (star). The host starts the game (olStart); seats without a human play AI through adapter.aiPlay(colour, done).
 // A move that cannot be sent stays in the page's move list and goes out with the full sync on reconnect.
 (function () {
+  (window.I18N_NEED ||= []).push('online');      // its texts (i18n.js)
   const SELF_SRC = (document.currentScript && document.currentScript.src) || location.href;
   // the file is run only if it is the known one. ?cors: another address than the copy without this check that a device may have kept
   const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js?cors', PEERJS_SRI = 'sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR';
