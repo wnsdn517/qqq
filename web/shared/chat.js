@@ -156,12 +156,13 @@
       get at() { return at; },
       // lines from the server, oldest first: they come in at their place and are not counted as new. whole: there are more between them and the older ones here, which go
       // theirs: which of them I wrote, on any of my devices (far: on another one)
-      take(rows, now, whole, last, theirs) {
-        const mine = new Set(theirs || []);
+      // anew: the devices that are joined have changed since. Lines of the site's owner are all one person's, also those from before the server noted the device
+      take(rows, now, whole, last, theirs, anew) {
+        const mine = new Set(theirs || []), boss = rows.some(r => r.a === 1 && mine.has(r.id)) || !!theirs && !anew && list.some(m => m.a && m.mine);
         const got = [], came = rows.map(r => { const m = normalize(r, now); if (m && r.a === 1) m.a = 1; return m; }).filter(Boolean); let moved = false;      // a: the owner of the site, never taken from the broker
         if (whole && came.length) { const n = list.length; list = list.filter(m => m.t >= came[0].t); moved = list.length !== n; ids = new Set(list.map(m => m.id)); }
         for (const m of came) {
-          const here = own.has(m.id), far = !here && mine.has(m.id);
+          const here = own.has(m.id), far = !here && (mine.has(m.id) || !!m.a && boss);
           if (ids.has(m.id)) {      // what the server says of a line counts, also a change made on another device
             const o = list.find(l => l.id === m.id); if (m.a && !o.a) { o.a = 1; moved = true; }
             if (far !== !!o.far && !here) { o.mine = far; if (far) o.far = 1; else delete o.far; moved = true; }
@@ -237,13 +238,13 @@
 .qchat-msg.gone>span{background:none!important;color:var(--dim,#667085)!important;box-shadow:inset 0 0 0 1px var(--line,#d0d7e2)}
 .qchat-re{display:flex;align-items:center;gap:6px;max-width:100%;min-height:28px;margin:0 0 3px;padding:2px 8px;border:0;background:none;color:var(--dim,#667085);font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
 .qchat-re svg{flex:none;width:14px;height:14px}.qchat-re u{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;text-decoration:none;font-weight:750;white-space:nowrap}.qchat-re q{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;quotes:none}
-/* what can be done with a line: signs on the bare ground beside it, each drawn stroke by stroke as it comes */
+/* what can be done with a line: signs on the bare ground beside it, they come in softly */
 .qchat-acts{position:absolute;display:flex;color:var(--dim,#667085)}.qchat-acts::before{content:'';position:absolute;inset:-8px -6px}
 .qchat-acts button{position:relative;display:grid;place-items:center;width:34px;height:34px;padding:0;border:0;background:none;color:inherit;font:inherit;font-size:13px;font-weight:750;white-space:nowrap;cursor:pointer;transition:color .15s,transform .2s cubic-bezier(.2,.9,.3,1)}
 .qchat-acts svg{width:20px;height:20px}.qchat-acts button:active{transform:scale(.82)}@media (hover:hover){.qchat-acts button:hover{color:var(--ink,#1b2330)}}
 .qchat-acts button.sure{width:auto;padding:0 8px;color:#e5484d!important}
-.qchat-draw path{stroke-dasharray:1 1.2;stroke-dashoffset:1.1;animation:qchatDraw .42s cubic-bezier(.4,0,.2,1) var(--d,0s) forwards}.qchat-draw path+path{animation-delay:calc(var(--d,0s) + .16s)}@keyframes qchatDraw{to{stroke-dashoffset:0}}
-.qchat-msg{touch-action:pan-y}.qchat-swipe{position:absolute;display:grid;place-items:center;width:40px;height:40px;color:var(--dim,#667085);font-style:normal;pointer-events:none;transition:color .12s}.qchat-swipe svg{width:25px;height:25px}.qchat-swipe path{stroke-dasharray:1 1.2}.qchat-swipe.on{color:var(--qc,var(--p1,#2563eb))}
+.qchat-acts{animation:qchatSoft .16s ease-out}@keyframes qchatSoft{from{opacity:0}}
+.qchat-msg{touch-action:pan-y}.qchat-swipe{position:absolute;display:grid;place-items:center;width:40px;height:40px;color:var(--dim,#667085);font-style:normal;pointer-events:none;transition:color .12s}.qchat-swipe svg{width:25px;height:25px}.qchat-swipe.on{color:var(--qc,var(--p1,#2563eb))}
 .qchat-msg.flash>span{animation:qchatFlash 1.1s ease-out}@keyframes qchatFlash{0%,45%{box-shadow:inset 0 0 0 99px color-mix(in srgb,var(--ink,#1b2330) 13%,transparent)}100%{box-shadow:inset 0 0 0 99px transparent}}
 .qchat-msg .qchat-inv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center;width:236px;max-width:100%;margin:0;padding:12px;border-radius:18px;background:var(--surface-2,#f1f4f9);color:var(--ink,#1b2330);font-weight:400;text-align:left;text-decoration:none;box-sizing:border-box}
 .qchat-inv .game-ic{display:grid;place-items:center;width:46px;height:46px;border-radius:13px;overflow:hidden;color:#fff;font-size:20px;font-style:normal;font-weight:800;background:var(--dim,#667085)}
@@ -278,7 +279,7 @@
 .qchat-who button[aria-selected=true]{background:color-mix(in srgb,currentColor 9%,transparent);color:var(--ink,#1b2330);font-weight:700}
 .qchat-note{min-height:0;font-size:12px;color:var(--p2,#c2410c);text-align:center}
 .qchat-note:empty{display:none}
-@media (prefers-reduced-motion:reduce){.qchat-jump,.qchat-typing i,.qchat-msg.flash>span{animation:none}.qchat-draw path{animation:none;stroke-dashoffset:0}.qchat-msg.pending{transition:none}}`;
+@media (prefers-reduced-motion:reduce){.qchat-jump,.qchat-typing i,.qchat-msg.flash>span,.qchat-acts{animation:none}.qchat-msg.pending{transition:none}}`;
 
   // same-site links in a line become tappable (room invites); anything else stays plain text
   function names(el, x, marks) {
@@ -305,7 +306,6 @@
   const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const QUICK = ['안녕하세요', '안녕히 계세요', '잘 부탁해요', '잘 뒀어요', '좋은 수예요', '한 판 더 해요', '잠시만요', '수고하셨어요', '고마워요', '축하해요'];      // offered while they are typed
   const ICON = { re: svg('<path d="M9.500 6 4 11.500 9.500 17"/><path d="M4.500 11.500H14a6 6 0 0 1 6 6V19"/>'), pen: svg('<path d="m4.500 19.500 1-4.500L16 4.500 19.500 8 9 18.500z"/><path d="m13.500 7 3.500 3.500"/>'), bin: svg('<path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 12.500h9l1-12.500M10.500 11v5M13.500 11v5"/>'), x: svg('<path d="M7 7l10 10M17 7 7 17"/>'), down: svg('<path d="m6 9.500 6 6 6-6"/>'), send: svg('<path d="M12 19V5.500M6 11.500l6-6 6 6"/>') };
-  for (const k in ICON) ICON[k] = ICON[k].replaceAll('<path ', '<path pathLength="1" ');
   let styled = false, seq = 0;
   // over the first line of a day: today, yesterday, or its date, in the language of the page
   function dayOf(t) {
@@ -354,7 +354,7 @@
     const listEl = el.querySelector('.qchat-list'), form = el.querySelector('.qchat-form');
     const input = form.querySelector('textarea'), note = el.querySelector('.qchat-note'), count = el.querySelector('.qchat-count');
     const jump = el.querySelector('.qchat-jump'), typingEl = el.querySelector('.qchat-typing');
-    const whoEl = el.querySelector('.qchat-who'), atBtn = el.querySelector('.qchat-at'), bar = el.querySelector('.qchat-bar'), acts = document.createElement('div'), ghost = el.querySelector('.qchat-ghost'); acts.className = 'qchat-acts qchat-draw';
+    const whoEl = el.querySelector('.qchat-who'), atBtn = el.querySelector('.qchat-at'), bar = el.querySelector('.qchat-bar'), acts = document.createElement('div'), ghost = el.querySelector('.qchat-ghost'); acts.className = 'qchat-acts';
     let task = null, picked = '';      // task: {kind: 're' | 'pen', id, n, x, was}: the line being answered or changed; picked: the line whose buttons are shown
     el.querySelector('.qchat-title').textContent = tr(o.title || '채팅');
     input.placeholder = tr(o.placeholder || '메시지 입력');
@@ -619,7 +619,7 @@
     }
     function aim(t, text) {
       const was = moving() && !!t !== !!task ? spots() : null, tall = form.offsetHeight; task = t; bar.hidden = !t; form.classList.toggle('pen', !!t && t.kind === 'pen');
-      if (t) { bar.querySelector('i').className = 'qchat-draw'; bar.querySelector('i').innerHTML = ICON[t.kind]; bar.querySelector('b').textContent = t.kind === 're' ? tr('답장') + ' · ' + tr(t.n) : tr('수정'); bar.querySelector('p').textContent = t.x; }
+      if (t) { bar.querySelector('i').innerHTML = ICON[t.kind]; bar.querySelector('b').textContent = t.kind === 're' ? tr('답장') + ' · ' + tr(t.n) : tr('수정'); bar.querySelector('p').textContent = t.x; }
       if (text != null) input.value = text; fit(); seek(); hint(); if (was) unfold(tall, was, bar.children);
       if (t) { input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); }
     }
@@ -637,7 +637,6 @@
       const li = id && [...listEl.children].find(n => n.dataset.id === id), m = li && lineOf(id); picked = li && m ? id : ''; if (!picked) { acts.remove(); return; }
       if (acts.parentNode === li) return; const can = model.can(id, Date.now()), b = (k, word) => `<button type="button" data-do="${k}" aria-label="${esc(tr(word))}" title="${esc(tr(word))}">${ICON[k]}</button>`;
       acts.innerHTML = (m.mine ? '' : b('re', '답장')) + (can ? b('bin', '삭제') + (o.invite && o.invite(m.x) ? '' : b('pen', '수정')) : '') + (m.mine ? b('re', '답장') : ''); acts.style.minWidth = ''; li.append(acts);      // the answer stands next to the line
-      [...acts.children].forEach((n, i, l) => n.style.setProperty('--d', (m.mine ? l.length - 1 - i : i)*.06 + 's'));
       const say = li.querySelector(':scope > span') || li.querySelector('.qchat-inv'); acts.style.top = say.offsetTop + (say.offsetHeight - 34)/2 + 'px'; acts.style.left = m.mine ? 'auto' : say.offsetLeft + say.offsetWidth + 6 + 'px'; acts.style.right = m.mine ? li.offsetWidth - say.offsetLeft + 6 + 'px' : 'auto';
     }
     acts.addEventListener('mousedown', e => e.preventDefault());
@@ -648,7 +647,7 @@
     });
     listEl.addEventListener('pointerover', e => { if (e.pointerType !== 'mouse') return; const li = e.target.closest('.qchat-msg'); offer(li ? li.dataset.id : ''); });
     listEl.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') offer(''); });
-    // a finger draws the line aside: the sign of an answer is drawn on the ground it leaves, as far as it has gone; let go when it is whole, and the answer begins
+    // a finger draws the line aside: the sign of an answer comes up on the ground it leaves; let go when it has its colour, and the answer begins
     let touch = false, drag = null, slid = 0; const FAR = 58;
     const shift = (li, x) => { for (const n of li.children) if (n !== drag?.sign && n !== acts) n.style.transform = x ? `translateX(${x}px)` : ''; };
     listEl.addEventListener('pointerdown', e => { touch = e.pointerType !== 'mouse'; const li = e.target.closest('.qchat-msg'); drag = touch && e.isPrimary && li?.dataset.id ? { li, id: li.dataset.id, x: e.clientX, y: e.clientY } : null; });
@@ -659,12 +658,12 @@
         if (!drag.li.isConnected) { drag = null; return; } offer(''); const say = drag.li.querySelector(':scope > span') || drag.li.querySelector('.qchat-inv'), s = drag.sign = document.createElement('i'), left = dx > 0; drag.way = left ? 1 : -1; s.className = 'qchat-swipe'; s.innerHTML = ICON.re; s.style[left ? 'left' : 'right'] = (left ? say.offsetLeft : drag.li.offsetWidth - say.offsetLeft - say.offsetWidth) + 6 + 'px'; s.style.top = say.offsetTop + (say.offsetHeight - 40)/2 + 'px'; drag.li.prepend(s); try { listEl.setPointerCapture(e.pointerId); } catch { }
       }
       const go = Math.max(0, (dx*drag.way - 9)*.8), x = go < FAR ? go : FAR + (go - FAR)*.2, p = Math.min(1, go/FAR); shift(drag.li, x*drag.way);
-      const [a, b] = drag.sign.querySelectorAll('path'); b.style.strokeDashoffset = 1.1*(1 - Math.min(1, p/.65)); a.style.strokeDashoffset = 1.1*(1 - Math.max(0, (p - .6)/.4));
-      if (p === 1 !== !!drag.on) { drag.on = p === 1; drag.sign.classList.toggle('on', drag.on); if (drag.on) { if (navigator.vibrate) try { navigator.vibrate(8); } catch { } if (!reduce()) drag.sign.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: 240, easing: 'ease-out' }); } }
+      drag.sign.style.opacity = p; drag.sign.style.scale = .7 + .3*p;
+      if (p === 1 !== !!drag.on) { drag.on = p === 1; drag.sign.classList.toggle('on', drag.on); if (drag.on) { if (navigator.vibrate) try { navigator.vibrate(8); } catch { } if (!reduce()) drag.sign.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { duration: 240, easing: 'ease-out' }); } }
     });
     const letGo = e => {
       const d = drag; if (!d || !d.sign) { drag = null; return; } slid = performance.now(); const from = d.li.lastElementChild.style.transform; shift(d.li, 0); drag = null;
-      if (!reduce()) { for (const n of d.li.children) if (n !== d.sign) n.animate([{ transform: from }, { transform: 'none' }], { duration: 300, easing: 'cubic-bezier(.2,1.2,.4,1)' }); d.sign.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' }).finished.then(() => d.sign.remove(), () => { }); } else d.sign.remove();
+      if (!reduce()) { for (const n of d.li.children) if (n !== d.sign) n.animate([{ transform: from }, { transform: 'none' }], { duration: 300, easing: 'cubic-bezier(.2,1.2,.4,1)' }); d.sign.animate([{ opacity: d.sign.style.opacity }, { opacity: 0 }], { duration: 220, fill: 'forwards' }).finished.then(() => d.sign.remove(), () => { }); } else d.sign.remove();
       const m = d.on && e.type === 'pointerup' && lineOf(d.id); if (m) answer(m);
     };
     for (const n of ['pointerup', 'pointercancel']) listEl.addEventListener(n, letGo);

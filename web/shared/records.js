@@ -66,6 +66,11 @@
     // not overtake its line. Lines: what is new since a number, or the lines before a time
     // the answer is true for a line of the site's owner: the server knows them by the key of their device, and only what it says so counts
     say(line) { if (!KEPT()) return Promise.resolve(false); const go = (n) => rpc('chat_say', { p_line: line, p_key: Sync.read().k || null }, true).catch(e => { if (!/cloud 4/.test(e.message) && n < 5) return new Promise(ok => setTimeout(ok, 3000*(n + 1))).then(() => go(n + 1)); }); return saying = saying.then(() => go(0)); },
+    // may I go by this name, and is it mine now (supabase/names.sql)? null: the server did not say. here: only when this device is known there already
+    name(n, here) {
+      if (!KEPT()) return Promise.resolve(null); let s = Sync.read(); if (!s.k && !s.off && !here) s = Sync.begin(); if (here && (!s.k || s.fresh)) return Promise.resolve(null);
+      return Promise.race([(s.k && s.fresh && Sync.on() ? Sync.run() : Promise.resolve()).then(() => rpc('name_take', { p_key: Sync.read().k || null, p_name: n })).catch(() => null), new Promise(ok => setTimeout(ok, 5000, null))]);
+    },
     lines(after, before) {
       if (!KEPT()) return Promise.reject(new Error('not here')); const at = { p_after: after || 0, p_before: before || null }, s = Sync.read();
       return s.k && !s.fresh ? rpc('chat_look', { p_key: s.k, ...at }).catch(e => { if (/cloud 404/.test(e.message)) return rpc('chat_read', at); throw e; }) : rpc('chat_read', at);
