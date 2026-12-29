@@ -258,6 +258,16 @@ const LEVELS = {   // time / maxDepth / exact / exactTime / noise drive the JS f
   // so the transposition table is warm when the AI's own search starts
   hard:   { time: 2500, maxDepth: 30, exact: 14, exactTime: 9000, wtime: 8000, wthrift: 1, wmpc: .8, wexact: 20, wwld: 22, wexactTime: 14000, wvariety: 24, ponder: true, pexact: 22, pwld: 24, free: { wexact: 16, wwld: 18, pexact: 18, pwld: 20 } },
 };
+// The Elo of the levels (the difference won between them, 20 to 600 games a pair, tools/reversi-levels.mjs; 쉬움 set to 1000), and the opponents between them for the level auto
+const ELO = { easy: 1000, normal: 1600, skilled: 2400, hard: 2800 };
+const NOISE = [[100, 20000], [300, 5000], [620, 2500], [800, 1500], [1000, 1000], [1230, 600], [1325, 500], [1420, 400], [1490, 300], [1600, 200]];
+const RUNGS = [[1775, { wdepth: 3, wnoise: 200 }], [1890, { wdepth: 3, wnoise: 100 }], [2100, { wdepth: 4, wexact: 8, wwld: 8, wvariety: 64 }], [2260, { wdepth: 5, wexact: 10, wwld: 10, wvariety: 64 }], [2400, 'skilled'], [2650, { ...LEVELS.hard, wtime: 400, wexactTime: 1500, ponder: false }], [2800, 'hard']];
+const nearElo = e => e <= 1600 ? Math.max(100, Math.round(e)) : [1600, ...RUNGS.map(r => r[0])].reduce((a, b) => Math.abs(b - e) < Math.abs(a - e) ? b : a);
+function autoLevel(e) {      // what the opponent of that Elo plays with
+  const r = RUNGS.find(r => r[0] === e); if (r) return typeof r[1] === 'string' ? LEVELS[r[1]] : { ...LEVELS.normal, noise: 0, maxDepth: 3, wtime: 700, wnoise: 0, wexactTime: 2500, ...r[1] };
+  const k = Math.max(1, NOISE.findIndex(n => n[0] >= e)), [a, x] = NOISE[k - 1], [b, y] = NOISE[k], n = x*(y/x) ** Math.max(0, Math.min(1, (e - a)/(b - a))); return { ...LEVELS.easy, noise: n*.07, wnoise: Math.round(n) };
+}
+const kit = (level, elo) => level === 'auto' ? autoLevel(nearElo(elo || 1000)) : LEVELS[level];
 // The search with its evaluation: what a position is worth depends on the pass rule, so a rule may have learned one of its own.
 // Each is fetched when its rule is first played: ai plays, eye judges
 // The first moves of the strong level were thought out beforehand (reversi-book.js, made by wasm/reversi-ai/src/bin/book.rs): 17 bytes for a position and one good move in it, the side to move and the other as eight bytes each, laid
@@ -349,8 +359,9 @@ const NEWS = (() => {
 Stage.mount({
   id: 'reversi', title: '리버시', hues: ['초록', '회색'], colors: [1, -1], store: 'oth-', turns: false, calm: 850, settle: 1400, big: [3, 17], pace: 950, knock: 'put', reason: 'no-moves',
   why: s => s.reason === 'stuck' ? '둘 곳이 없어져 끝났어요' : s.reason === 'closed' ? '동점에서 끝낸 쪽이 졌어요' : '', from: r => ({ rule: ruleOf(r), old: !r.v }), keep: s => ({ rule: s.rule, ...(s.old ? {} : { v: 2 }) }), room: { head: s => ({ rule: s.rule }), read: roomRule }, demoStart: { rule: 'must' },
-  levels: { skilled: '어려움' }, news: { at: '2026-12-29T06:39:00.001Z', title: '리버시 난이도가 조절되었습니다', text: '쉬움은 새로 만든 더 쉬운 상대예요. 강함은 그대로예요', picture: NEWS },
+  levels: { auto: '자동', skilled: '어려움' }, elo: { of: ELO, near: nearElo }, news: { at: '2026-12-29T06:39:00.001Z', title: '리버시 난이도가 조절되었습니다', text: '쉬움은 새로 만든 더 쉬운 상대예요. 강함은 그대로예요', picture: NEWS },
   foes: {
+    auto: { sign: '<circle cx="12" cy="12" r="6.500"/><circle cx="12" cy="12" r="2.600" fill="currentColor"/>', about: '나보다 조금 강한 상대가 나와요. 이기면 더 강해지고, 지면 약해져요' },
     easy: { power: 1, sign: '<circle cx="12" cy="12" r="6.500"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '두 수 앞까지만 봐요. 모서리를 노리면 이겨요' },
     normal: { power: 3, sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '쉽게 실수하지 않고, 모서리를 잘 안 내줘요', bad: '두 수 앞까지만 봐요. 긴 싸움과 끝내기에 약해요' },
     skilled: { power: 4, sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 1 1-6.500 6.500H12z" fill="currentColor"/>', good: '여덟 수 앞을 보고, 끝내기를 잘해요', bad: '중반. 멀리 보고 모서리를 잡으면 해볼 만해요' },
@@ -362,16 +373,17 @@ Stage.mount({
   keys: [{ id: 'passBtn', show: s => s.rule === 'free', label: s => s.passed ? '끝내기' : '패스', on: s => s.over === null, run() { pass(); } }],
   score: (s, home) => E.count(s.b, P(home)) + ' : ' + E.count(s.b, -P(home)),
 
-  async ask(s, level) {
+  async ask(s, level, elo) {
+    const L = kit(level, elo); if (L === LEVELS.hard) level = 'hard';
     // a line in which it was beaten: another move, anything within one stone (64) of the best
     const not = level === 'hard' ? failed(s) : new Set(); if (level === 'hard') { const q = await known(s, not); if (q) return q; }
-    const can = legal(s), free = s.rule === 'free', weak = free && !!LEVELS[level].wnoise;      // by chance it must not pass (that may end the game): it plays on as if it had to
+    const can = legal(s), free = s.rule === 'free', weak = free && !!L.wnoise;      // by chance it must not pass (that may end the game): it plays on as if it had to
     if (weak && can.length < 2) return can.length ? can[0] : PASS;
-    const { ai } = brain(weak ? 'must' : s.rule), o = { ...LEVELS[level], ...(free ? LEVELS[level].free : null), ...how(s), ...(weak ? { rule: 0, passed: false } : null), wquick: true, ...(not.size ? { wvariety: 64, wtime: 4000 } : null) }, p = P(s.turn); if (can.length === 1 && !free) return Promise.resolve(can[0]);
+    const { ai } = brain(weak ? 'must' : s.rule), o = { ...L, ...(free ? L.free : null), ...how(s), ...(weak ? { rule: 0, passed: false } : null), wquick: true, ...(not.size ? { wvariety: 64, wtime: 4000 } : null) }, p = P(s.turn); if (can.length === 1 && !free) return Promise.resolve(can[0]);
     return ai.ask(Math.max(o.time, o.wtime) + Math.max(o.exactTime || 0, o.wexactTime || 0) + 4000, 'search', Array.from(s.b), p, o).then(r => (r || E.search(s.b, p, { ...o, time: 400, exact: 0 })).move);
   },
   // while the player thinks the hard AI goes on reading their position, so its own search starts warm
-  ponder(s, level) { const o = { ...LEVELS[level], ...(s.rule === 'free' ? LEVELS[level].free : null) }; const { ai } = brain(s.rule); if (!o.ponder || !ai.wasm) return; while (s.rule !== 'free' && s.over === null && legal(s).length === 1) s = next(s, legal(s)[0]); if (s.over === null) ai.ponder(Infinity, 60, 'search', Array.from(s.b), P(s.turn), { wtime: 1000, wexactTime: 1000, wmpc: o.wmpc, wexact: o.pexact, wwld: o.pwld, ...how(s) }); },
+  ponder(s, level, elo) { const L = kit(level, elo), o = { ...L, ...(s.rule === 'free' ? L.free : null) }; const { ai } = brain(s.rule); if (!o.ponder || !ai.wasm) return; while (s.rule !== 'free' && s.over === null && legal(s).length === 1) s = next(s, legal(s)[0]); if (s.over === null) ai.ponder(Infinity, 60, 'search', Array.from(s.b), P(s.turn), { wtime: 1000, wexactTime: 1000, wmpc: o.wmpc, wexact: o.pexact, wwld: o.pwld, ...how(s) }); },
   stop: () => { for (const b of Object.values(brains)) b.ai.stop(); },
   async judge(s0, k) {
     const { wasm, eye } = brain(s0.rule); if (!await wasm) return null;
