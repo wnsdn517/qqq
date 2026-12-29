@@ -175,6 +175,9 @@
     estimate(games) {
       let best = 1000, top = -1e9; for (let r = 100; r <= 3000; r += 5) { let l = -((r - 1000) ** 2)/(2*350 ** 2); for (const [f, s] of games) { const p = 1/(1 + 10 ** ((f - r)/400)); l += s*Math.log(p) + (1 - s)*Math.log(1 - p); } if (l > top) { top = l; best = r; } } return best;
     },
+    // how far one game moves a rating after n others: much while little is known, 20 once it is settled (as Glicko does). Within about 150 points after ten games
+    // and 80 after thirty, against opponents 120 above
+    step: n => Math.max(20, Math.min(200, Math.LN10/400/(1/350 ** 2 + 7.5e-6*(n + 1)))), SETTLED: 10,
     // what a win against the AI is worth telling: how many in a row by now, whether that is more than ever, and whether it is the first one at this level
     prize(r) {
       if (!r || r.mode !== 'ai' || r.result !== 'win' || r.watch) return null;

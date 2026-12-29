@@ -258,11 +258,11 @@ const LEVELS = {   // time / maxDepth / exact / exactTime / noise drive the JS f
   // so the transposition table is warm when the AI's own search starts
   hard:   { time: 2500, maxDepth: 30, exact: 14, exactTime: 9000, wtime: 8000, wthrift: 1, wmpc: .8, wexact: 20, wwld: 22, wexactTime: 14000, wvariety: 24, ponder: true, pexact: 22, pwld: 24, free: { wexact: 16, wwld: 18, pexact: 18, pwld: 20 } },
 };
-// The Elo of the levels (the difference won between them, 20 to 600 games a pair, tools/reversi-levels.mjs; 쉬움 set to 1000), and the opponents between them for the level auto
-const ELO = { easy: 1000, normal: 1330, skilled: 2100, hard: 2800 }, WAS = { easy: 1000, normal: 1600, skilled: 2400, hard: 2800 };      // WAS: until the evening of 29 December 2026
-const NOISE = [[100, 20000], [300, 5000], [620, 2500], [800, 1500], [1000, 1000], [1230, 600], [1325, 500], [1420, 400], [1490, 300], [1600, 200]];
-const RUNGS = [[1775, { wdepth: 3, wnoise: 200 }], [1890, { wdepth: 3, wnoise: 100 }], [2100, 'skilled'], [2260, { wdepth: 5, wexact: 10, wwld: 10, wvariety: 64 }], [2400, { wtime: 900, wdepth: 8, wexact: 14, wwld: 16, wvariety: 64, free: { wexact: 12, wwld: 12 } }], [2650, { ...LEVELS.hard, wtime: 400, wexactTime: 1500, ponder: false }], [2800, 'hard']];
-const nearElo = e => e <= 1600 ? Math.max(100, Math.round(e)) : [1600, ...RUNGS.map(r => r[0])].reduce((a, b) => Math.abs(b - e) < Math.abs(a - e) ? b : a);
+// The Elo of the levels (38,000 games between neighbours, fitted all at once: tools/reversi-levels.mjs, tools/elo-fit.mjs; within 15 to 50, the two strongest within 100; 쉬움 set to 1000), and the opponents between them for the level auto
+const ELO = { easy: 1000, normal: 1330, skilled: 2140, hard: 2800 }, WAS = { easy: 1000, normal: 1600, skilled: 2500, hard: 2800 };      // WAS: until the evening of 29 December 2026
+const NOISE = [[225, 20000], [415, 5000], [610, 2500], [800, 1500], [1000, 1000], [1255, 600], [1330, 500], [1420, 400], [1515, 300], [1600, 200]];
+const RUNGS = [[1805, { wdepth: 3, wnoise: 200 }], [1895, { wdepth: 3, wnoise: 100 }], [2140, 'skilled'], [2310, { wdepth: 5, wexact: 10, wwld: 10, wvariety: 64 }], [2500, { wtime: 900, wdepth: 8, wexact: 14, wwld: 16, wvariety: 64, free: { wexact: 12, wwld: 12 } }], [2700, { ...LEVELS.hard, wtime: 400, wexactTime: 1500, ponder: false }], [2800, 'hard']];
+const nearElo = e => e <= 1600 ? Math.max(225, Math.round(e)) : [1600, ...RUNGS.map(r => r[0])].reduce((a, b) => Math.abs(b - e) < Math.abs(a - e) ? b : a);
 function autoLevel(e) {      // what the opponent of that Elo plays with
   const r = RUNGS.find(r => r[0] === e); if (r) return typeof r[1] === 'string' ? LEVELS[r[1]] : { ...LEVELS.normal, noise: 0, maxDepth: 3, wtime: 700, wnoise: 0, wexactTime: 2500, ...r[1] };
   const k = Math.max(1, NOISE.findIndex(n => n[0] >= e)), [a, x] = NOISE[k - 1], [b, y] = NOISE[k], n = x*(y/x) ** Math.max(0, Math.min(1, (e - a)/(b - a))); return { ...LEVELS.easy, noise: n*.07, wnoise: Math.round(n) };
@@ -356,7 +356,7 @@ const NEWS = (() => {
 .nw p { position: relative; margin: 20px 0 0; display: grid; gap: 3px; } .nw strong { font-size: 16px; font-weight: 800; color: #fff; } .nw small { font-size: 12px; font-weight: 650; letter-spacing: -.02em; white-space: nowrap; font-variant-numeric: tabular-nums; color: rgb(222 240 230 / .74); }
 .nw-turn small, .nw-new p { animation: nwSay .4s ease-out calc(var(--late) + .55s) backwards; } .nw-new small { color: #7ff0b0; } @keyframes nwSay { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .nw::before, .nw-stone, .nw p, .nw small { animation: none !important; } }
-</style><div class="nw">${one('쉬움', 1600, 1000, '1600 → 1000', 'nw-turn', .9)}${one('보통', 2400, 1330, '2400 → 1330', 'nw-turn', 1.7)}${one('어려움', '', 2100, '새로 생김', 'nw-new', 2.7)}${one('강함', 2800, '', '그대로', 'nw-same', 0)}</div>`;
+</style><div class="nw">${one('쉬움', 1600, 1000, '1600 → 1000', 'nw-turn', .9)}${one('보통', 2500, 1330, '2500 → 1330', 'nw-turn', 1.7)}${one('어려움', '', 2140, '새로 생김', 'nw-new', 2.7)}${one('강함', 2800, '', '그대로', 'nw-same', 0)}</div>`;
 })();
 Stage.mount({
   id: 'reversi', title: '리버시', hues: ['초록', '회색'], colors: [1, -1], store: 'oth-', turns: false, calm: 850, settle: 1400, big: [3, 17], pace: 950, knock: 'put', reason: 'no-moves',
