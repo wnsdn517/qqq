@@ -165,6 +165,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
 <script src="../online.js"></script>
 <script src="../ai-remote.js"></script>
 <script src="../theseus-remote.js"></script>
+<script src="../review.js"></script>
 <script src="../quoridor-review.js"></script>
 <script src="../quoridor-records.js"></script>
 <script src="../nets-local/index.js" onerror="this.remove()"></script>
@@ -2696,12 +2697,12 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   // the player under the move list while a past position is on the board: the move and what it was worth, the transport
   // keys, and what can be done from here
   let tour = null;            // {list: [{i, by, before, after}], k}: the position before move i, with the move played and the better one
-  function openTour(k){ stopReplay(); tour = {list: QuoridorReview.moments(gameReader()()), k}; if(!tour.list.length){ tour = null; return; } tourGo(k); }
+  function openTour(i){ stopReplay(); const list = Review.moments(toldGame()); if(!list.length) return; tour = {list, k: 0}; tourGo(Math.max(0, list.findIndex(m => m.i === i))); }
   function tourGo(k){ const t = tour; if(!t) return; if(k < 0 || k >= t.list.length){ tour = null; refreshAll(); return reviewGame(); } showAt(t.list[k].i); tour = t; t.k = k; refreshAll(); }
   const tourNow = () => { const m = view && tour && tour.list[tour.k]; return m && m.i === view.n ? {...m, played: decodeMove(view.codes[m.i]), better: rawAt(lineNow().at[m.i])?.best} : null; };
   function renderTour(){
     const m = tourNow(); $('vwTour').hidden = !m; $('viewer').classList.toggle('touring', !!m); if(!m) return false;
-    P.scene(m, tour.k, tour.list.length, seatColor(m.by), nameOf(m.by), '요약으로');
+    P.scene(m, tour.k, tour.list.length, seatColor(m.by), nameOf(m.by));
     return true;
   }
   function renderViewer(){
@@ -2782,7 +2783,13 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
         pos: at.map(p => p.s), moves, label: moves.map(moveText), code: moves.map(code), curve: at.map((p, i) => shownAt(at, i)), swing: moves.map((m, i) => swingAt(i)), best, bestLabel: best.map(m => m ? moveText(m) : ''), bestCode: best.map(m => m ? encodeMove(m) : null), rec: {moves: list, first, you: homeSeat()}, good: moves.map((m, i) => i).filter(i => nagOf(i, moves[i])[0] === '!')};
     };
   }
-  const reviewGame = () => QuoridorReview.open(gameReader(), openTour);
+  // the same game as review.js wants it
+  function toldGame(){
+    const g = gameReader()(), ms = spentBy(g.count), left = g.pos[g.pos.length - 1].wallsLeft, by = i => g.pos[i].turn;
+    return {...g, home: homeSeat(), time: ms ? [ms[g.first], ms[1 - g.first]] : null, extra: [['좋은 수', [0, 1].map(c => g.good.filter(i => by(i) === c).length)], ['쓴 벽', [10 - left[0], 10 - left[1]]]],
+      moves: g.label.map((label, i) => ({by: by(i), label, better: g.best[i] ? g.bestLabel[i] : '', before: g.swing[i]?.before ?? null, after: g.swing[i]?.after ?? null})), pic: i => QRecords.moment(g.rec, i, g.rec.moves[i], g.bestCode[i])};
+  }
+  const reviewGame = () => Review.open(toldGame, openTour);
   const copyCodeOnly = e => copyRecord(e, recordCode(lineNow().list, firstOnScreen()));
   async function copyRecord(e, code){
     const by = e?.currentTarget, ok = await P.copyText(code || QuoridorReview.text(gameReader()()), by);
@@ -3011,7 +3018,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     // until the position on the board is judged, the last number stays
     let i = cur; while(i > 0 && shownAt(at, i) === null) i--;
     const p1 = on ? shownAt(at, i) : null;
-    panel.hidden = p1 === null; $('odds').hidden = !outlook(); $('odds').classList.toggle('wait', p1 === null);
+    panel.hidden = p1 === null; $('odds').hidden = !outlook(); $('odds').classList.toggle('wait', p1 === null); $('viewer').classList.toggle('curved', p1 !== null);
     if(outNow !== (p1 ?? 0.5)){ outNow = p1 ?? 0.5; sceneSync(); }
     if(p1 === null) return;
     // each side by who plays it (나 / AI / 상대, or the colour in a local game) and in its own pawn colour
@@ -3024,7 +3031,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     oddsTo(p1); $('odds').setAttribute('aria-label', `${n0} ${Math.round(100*p1)}%, ${n1} ${100 - Math.round(100*p1)}%`);
     setLine($('winVerdict'), winner(state) !== null ? '대국 종료' : P.leads(p1, nameOf));
     setLine($('evalSrc'), winner(state) === null && view && i === cur && rawAt(at[cur]).n < OUT_FULL ? '분석 중' : '');
-    graph.draw({v: at.map((x, i) => shownAt(at, i)), at: cur, p: p1, label});
+    graph.draw({v: at.map((x, i) => shownAt(at, i)), at: cur, p: p1, label, bad: outLine.list.map((m, i) => i).filter(i => /^\?\??$/.test(nagOf(i, decodeMove(outLine.list[i]))))});
     // the marks follow the outlook as it fills in
     const sig = at.map((p, i) => i ? nagOf(i - 1, decodeMove(outLine.list[i - 1])) : '').join();
     if(sig !== markSig){ markSig = sig; renderMoves(); render(); if(view) updateStatus(); }
