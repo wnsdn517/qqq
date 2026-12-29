@@ -18,7 +18,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='q0zS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='q0zo' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffc08a'/%3E%3Cstop offset='1' stop-color='%23ff9450'/%3E%3C/linearGradient%3E%3ClinearGradient id='q0zw' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3ClinearGradient id='q0zb' gradientUnits='userSpaceOnUse' x1='20' y1='8' x2='40' y2='58'%3E%3Cstop stop-color='%2386b6ff'/%3E%3Cstop offset='1' stop-color='%234b8dff'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23q0zS)'/%3E%3Cg%3E%3Ccircle cx='43' cy='17.5' r='8' fill='url(%23q0zo)'/%3E%3C/g%3E%3Crect x='11' y='29' width='42' height='7' rx='3.5' fill='url(%23q0zw)'/%3E%3Cg%3E%3Ccircle cx='21' cy='47.5' r='8' fill='url(%23q0zb)'/%3E%3C/g%3E%3C/svg%3E">
 <style>
 /* the board's own only: the page around it is ../common.css, ../quoridor.css and ../stage.css */
-body.scene #board { transition: opacity .28s ease; }   /* turned by the scene, frame by frame (QScene.onturn) */
+body.scene #board { transition: opacity .28s ease; }   /* turned by the scene, frame by frame (StageScene.onturn) */
 .count.walls .pips i.on { background: var(--stone); }      /* walls are pale, whoever has them */
 .seat-bar.you { --c: var(--p1); } .seat-bar.opp { --c: var(--p2); }
 @property --ia { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
@@ -159,6 +159,7 @@ document.getElementById('copyMoves').insertAdjacentHTML('beforebegin', '<button 
 document.getElementById('vwActs').insertAdjacentHTML('beforebegin', '<div class="vw-best" id="vwBest" role="group" aria-label="추천 수" hidden></div>');
 document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type="button" class="btn" id="vwLab">분석</button>'); document.getElementById('vwGo').textContent = '이어 두기';
 </script>
+<script src="../stage-scene.js"></script>
 <script src="../quoridor-scene.js"></script>
 <script src="../quoridor-sound.js"></script>
 <script src="../online.js"></script>
@@ -2080,7 +2081,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     if(charged && !t.moving && t.kind==='wall') txt += ' · 떼면 설치';
     const R = t.kind==='cell' ? {x:cellX(t.c), y:cellY(t.r), width:CELL, height:CELL} : ghostRectFor(t.r, t.c, t.o);
     for(const k in R) tipShape.setAttribute(k, R[k]);
-    tipShape.setAttribute('stroke', ok ? '#bcd2ff' : '#ff5d7a'); tipShape.setAttribute('opacity', QScene.on && t.kind === 'wall' ? '0' : '0.95');
+    tipShape.setAttribute('stroke', ok ? '#bcd2ff' : '#ff5d7a'); tipShape.setAttribute('opacity', StageScene.on && t.kind === 'wall' ? '0' : '0.95');
     aimWall = t.kind === 'wall' ? {r: t.r, c: t.c, o: t.o, ok} : null; sceneGhosts();
     // a wall that can go there: the green charge ring runs over the yellow outline
     const ring = ok && t.kind==='wall' && !t.moving;
@@ -2106,7 +2107,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     lsvg.textContent = '';
     for(const ch of svg.children) lsvg.appendChild(ch.cloneNode(true));
     // the stone and the walls come from the scene (drawn one frame later, with the wall under the finger in it)
-    const side = 2*Z*wr.width/524, lens = loupe.firstChild; if(QScene.on) requestAnimationFrame(() => QScene.peek(lens, e.clientX, e.clientY, side, side));
+    const side = 2*Z*wr.width/524, lens = loupe.firstChild; if(StageScene.on) requestAnimationFrame(() => StageScene.peek(lens, e.clientX, e.clientY, side, side));
   }
   // the magnifier and label show only while the finger is held (0.2s) or sliding; a quick tap just aims
   let touching = false, holdOn = false, slid = false, downAt = 0, holdTimer = 0, holdX = 0, holdY = 0, lastEv = null;
@@ -2196,7 +2197,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     const cell = t && t.kind==='cell' && legalPawnMoves(state, mySeat).some(d => d.r===t.r && d.c===t.c);
     svg.style.cursor = wall || cell ? 'pointer' : no ? 'not-allowed' : '';
     if(!hoverGhost) return; hoverGhost.classList.toggle('illegal', !!no);
-    if(wall || no){ const w = wall || no, R = ghostRectFor(w.r, w.c, w.o); for(const k in R) hoverGhost.setAttribute(k, R[k]); hoverGhost.setAttribute('opacity', QScene.on ? '0' : '0.5'); }
+    if(wall || no){ const w = wall || no, R = ghostRectFor(w.r, w.c, w.o); for(const k in R) hoverGhost.setAttribute(k, R[k]); hoverGhost.setAttribute('opacity', StageScene.on ? '0' : '0.5'); }
     else hoverGhost.setAttribute('opacity', '0');
     hoverWall = wall || no ? {r: t.r, c: t.c, o: t.o, bad: !wall} : null; sceneGhosts();
   });
@@ -2331,7 +2332,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     threads.appendChild(g); g.lastChild.addEventListener('animationend', () => g.remove());
   }
 
-  // the lit scene (web/quoridor-scene.js) draws the stone, the walls and the pawns; the SVG keeps input, dots and previews
+  // the lit scene (stage-scene.js, quoridor-scene.js) draws the stone, the walls and the pawns; the SVG keeps input, dots and previews
   let outNow = 0.5, endAt = 0, endFlat = false;
   // who placed each wall of the past position on the board: 'r,cH' -> seat (a game being played shows plain walls)
   function wallOwners(){
@@ -2340,11 +2341,11 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     return by;
   }
   function sceneSync(){
-    if(!QScene.on) return;
+    if(!StageScene.on) return;
     const c = homeSeat() === 0 ? [0, 1] : [1, 0], own = wallOwners(); for(const k in own) own[k] = c[own[k]];
-    if(!aiThinking && !closing()) QScene.hush(0);
-    QScene.sync({own, fast: stepFast, pawns: state.pawns.map(p => ({r: p.r, c: p.c})), h: state.hWall.map(a => a.slice()), v: state.vWall.map(a => a.slice()),
-      flip: svg.classList.contains('rotated'), colors: c, turn: state.turn, mine: isMyTurn(), lead: outlook() ? outNow : 0.5, winner: winner(state), ...sceneMarks(c)});
+    if(!aiThinking && !closing()) StageScene.hush(0);
+    StageScene.sync({own, fast: stepFast, pawns: state.pawns.map(p => ({r: p.r, c: p.c})), h: state.hWall.map(a => a.slice()), v: state.vWall.map(a => a.slice()),
+      flip: svg.classList.contains('rotated'), colors: c, turn: c[state.turn], mine: isMyTurn(), lead: outlook() ? outNow : 0.5, winner: winner(state), ...sceneMarks(c)});
   }
   // what the scene lights up: the wall just placed, the tiles of the last step, a step aimed at
   function sceneMarks(c){
@@ -2380,12 +2381,12 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   // previews as see-through walls: under the mouse, under the finger, waiting for 설치, refused
   let hoverWall = null, aimWall = null;
   function sceneGhosts(){
-    if(!QScene.on) return;
+    if(!StageScene.on) return;
     const list = [], add = (w, kind, a) => { if(w) list.push({r: w.r, c: w.c, o: w.o, kind, a}); }, me = seatColor(mySeat) === 'var(--p1)' ? 0 : 1, T = tourNow();
-    if(T){ if(T.better?.type === 'wall') add(T.better, 'good', 0.9); if(T.played.type === 'wall') add(T.played, seatColor(T.by) === 'var(--p1)' ? 0 : 1, 0.75); return QScene.show(list); }
+    if(T){ if(T.better?.type === 'wall') add(T.better, 'good', 0.9); if(T.played.type === 'wall') add(T.played, seatColor(T.by) === 'var(--p1)' ? 0 : 1, 0.75); return QuoridorScene.show(list); }
     if(refused()) add(badWall, 'bad', 0.9);
     if(aimWall) add(aimWall, aimWall.ok ? me : 'bad', 0.7); else if(pendingWall && !shut()) add(pendingWall, pendingWall.bad ? 'bad' : me, 0.85); else add(hoverWall, hoverWall?.bad ? 'no' : me, hoverWall?.bad ? 0.5 : 0.42);
-    QScene.show(list);
+    QuoridorScene.show(list);
   }
   // settings: the tilted maze; a finished game: the camera leans back over the last position (a tap flattens it again)
   function sceneView(){
@@ -2394,7 +2395,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     if(!over){ endAt = 0; endFlat = false; }
     else if(!endAt){ endAt = performance.now() + 1150; setTimeout(sceneView, 1200); }
     const to = isSetup() ? 'lobby' : over && !endFlat && performance.now() >= endAt ? 'end' : 'play';
-    if(QScene.at !== to) QScene.view(to); else QScene.refit();
+    if(StageScene.at !== to) StageScene.view(to); else StageScene.refit();
   }
 
   // ---------- the flat board (the lit scene off): the same materials, drawn plainly ----------
@@ -2426,7 +2427,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     stopReplay(); pendingMove = pendingWall = null; hoverWall = aimWall = null;
     const cell = (r, c) => cellCenter(r, c), corner = (r, c) => cornerCenter(r, c);
     const show = UI.film({
-      at: cell(4, 1).concat(0), px([x, y]){ const r = svg.getBoundingClientRect(), k = r.width/OUT; return [r.right - x*k, r.bottom - y*k]; }, fit(){ QScene.refit(); draw(); },
+      at: cell(4, 1).concat(0), px([x, y]){ const r = svg.getBoundingClientRect(), k = r.width/OUT; return [r.right - x*k, r.bottom - y*k]; }, fit(){ StageScene.refit(); draw(); },
       closed(){ film = null; if(mode !== 'online') turnAt += Math.max(0, Date.now() - Math.max(t0, turnAt)); applyRotation(true); refreshAll(); },
     }), {f} = show;
     function draw(){
@@ -2435,9 +2436,9 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
       try { drawBoard(); } finally { [state, lastMove, mode, mySeat, view, tour, gameOver, aiThinking, moveList, pendingMove, pendingWall, badWall, PREF.live] = keep; }
       show.place();
     }
-    let fall = QScene.on && QScene.at !== 'play' ? still.matches ? 100 : 1350 : 600;
+    let fall = StageScene.on && StageScene.at !== 'play' ? still.matches ? 100 : 1350 : 600;
     // a position: the two pawns, the walls [r, c, 'H' | 'V'], whose turn
-    const set = async (me, foe, walls = [], turn = 0) => { s = newState(); s.pawns = [me, foe].map(([r, c]) => ({r, c})); for(const w of walls) setWall(s, ...w, true); s.turn = turn; last = aim = null; made += 10; f.hide(); draw(); if(fall > 700) QScene.view('play'); QScene.refit(); const ms = fall; fall = 700; await f.wait(ms); };
+    const set = async (me, foe, walls = [], turn = 0) => { s = newState(); s.pawns = [me, foe].map(([r, c]) => ({r, c})); for(const w of walls) setWall(s, ...w, true); s.turn = turn; last = aim = null; made += 10; f.hide(); draw(); if(fall > 700) StageScene.view('play'); StageScene.refit(); const ms = fall; fall = 700; await f.wait(ms); };
     const play = mv => { if(!isLegal(s, mv)) return console.error('film: no such move', JSON.stringify(mv)); const seat = s.turn, from = {...s.pawns[seat]}; s = cloneState(s); applyMove(s, mv); last = {seat, mv, from}; aim = null; made++; sound(mv.type === 'wall' ? 'wall' : 'pawn'); draw(); };
     const step = (r, c) => ({type: 'step', pos: {r, c}}), wall = (r, c, o) => ({type: 'wall', r, c, o});
     const go = async (r, c, rest = 1100) => { await f.tap(cell(r, c), 850); play(step(r, c)); await f.wait(200); f.hide(); await f.wait(rest); }, foe = async (mv, rest = 1300) => { play(mv); await f.wait(rest); };
@@ -2455,14 +2456,14 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   let flatLobby = null;                 // the flat lobby shows a game under way, as the lit one does
   function render(){
     if(film) return film.draw();
-    if(QScene.on || !isSetup()) return drawBoard();
+    if(StageScene.on || !isSetup()) return drawBoard();
     const real = state; state = flatLobby ||= stateAfter(DEMO, 23, 0).state; try { drawBoard(); } finally { state = real; }
   }
   function drawBoard(){
     layer.innerHTML = '';
-    const lit = QScene.on;
+    const lit = StageScene.on;
     if(lit){ hoverWall = null; sceneSync(); sceneGhosts(); }
-    let gainArgs = null; const marks = [], owners = lit && !QScene.blind ? null : wallOwners();
+    let gainArgs = null; const marks = [], owners = lit ? null : wallOwners();
     hoverGhost = null;
     const boardSize = BOARD*CELL + (BOARD-1)*GAP;
     const interactive = isMyTurn();
@@ -2533,7 +2534,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
           for(const k of [-1, 1]) puff(horiz ? cx + k*len*0.45 : cx, horiz ? cy : cy + k*len*0.45, 4, CELL*0.35, 'var(--wall)', (lit ? 285 : 230) - age);
           if(age < 60 && !lit) thud();
         }
-        if(!lit || QScene.blind){
+        if(!lit){
           const g = svgEl('g', {}), c0 = owners ? `color-mix(in srgb, ${seatColor(owners[r + ',' + c + o])} 58%, var(--wall))` : 'var(--wall)', H = rect.width > rect.height;
           g.append(svgEl('rect', {x: rect.x - 0.5, y: rect.y - 0.5, width: rect.width + 1, height: rect.height + 1, rx: 2.5, fill: c0}), svgEl('rect', {x: rect.x + 0.8 + (!H && up < 0 ? rect.width - 3.4 : 0), y: rect.y + 0.6 + (H && up < 0 ? rect.height - 3 : 0), width: H ? rect.width - 1.6 : 1.8, height: H ? 1.8 : rect.height - 1.2, rx: .9, fill: '#fff', class: 'wall-edge'}));
           layer.appendChild(animate(g, 'wall-new', age, 420));
@@ -2596,8 +2597,8 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     }
     const w = winner(state);
     [...pawnLayer.children].forEach((g, seat) => {
-      const at = cellCenter(state.pawns[seat].r, state.pawns[seat].c), [px,py] = lit ? at.map(v => QScene.lift(v, 17)) : at;
-      if(lit){ g.style.transition = 'none'; if(!g.dataset.placed) g.style.transform = `translate(${px}px, ${py}px)`; g.dataset.placed = '1'; }      // moved by QScene.onpawn
+      const at = cellCenter(state.pawns[seat].r, state.pawns[seat].c), [px,py] = lit ? at.map(v => StageScene.lift(v, 17)) : at;
+      if(lit){ g.style.transition = 'none'; if(!g.dataset.placed) g.style.transform = `translate(${px}px, ${py}px)`; g.dataset.placed = '1'; }      // moved by QuoridorScene.onpawn
       else if(!g.dataset.placed){ g.style.transition = 'none'; g.style.transform = `translate(${px}px, ${py}px)`; g.getBoundingClientRect(); g.style.transition = ''; g.dataset.placed = '1'; }
       else { g.style.transition = ''; g.style.transform = `translate(${px}px, ${py}px)`; }
       { const p = seatColor(seat) === 'var(--p1)' ? 'p1' : 'p2'; g.querySelector('.body').setAttribute('fill', `url(#orb-${p})`); g.querySelector('.shadow').setAttribute('fill', `url(#air-${p})`); }
@@ -3045,7 +3046,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   const REFUSED = 1500, refused = () => badWall && performance.now() - badWall.key < REFUSED;
   function rejectWall(w, text){
     badWall = {r: w.r, c: w.c, o: w.o, text, key: performance.now()}; sound('bad');
-    setToast(''); buzz([12, 40, 12]); QScene.refuse(); if(state.wallsLeft[mySeat] <= 0) $(mySeat === homeSeat() ? 'cntBot' : 'cntTop').animate?.([{transform: 'none', color: '#ff5d7a'}, {transform: 'scale(1.18)', color: '#ff5d7a', offset: .3}, {}], {duration: 700, easing: 'ease-out'});
+    setToast(''); buzz([12, 40, 12]); StageScene.refuse(); if(state.wallsLeft[mySeat] <= 0) $(mySeat === homeSeat() ? 'cntBot' : 'cntTop').animate?.([{transform: 'none', color: '#ff5d7a'}, {transform: 'scale(1.18)', color: '#ff5d7a', offset: .3}, {}], {duration: 700, easing: 'ease-out'});
     const mine = badWall; refreshAll(); setTimeout(() => { if(badWall === mine){ badWall = null; refreshAll(); } }, REFUSED);
   }
   // why a wall cannot stand there, in a label beside the place; on the board it goes above the wall, or below it near the upper edge and where the buttons of a previewed wall stand
@@ -3062,7 +3063,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   // a move is felt when it comes down (quoridor-scene.js says when); a flat board has no such moment.  heavy: how far a wall sends the other side round, 0 to 1
   let knock = 0, heavy = 0; const felt = () => { if(knock){ buzz(knock); knock = 0; } if(heavy > 0.3) sound(heavy > 0.65 ? 'deep1' : 'deep0'); heavy = 0; };
   // the last step is played out before anything is said about it, as on the other pages (stage.js): until then the rows around the board step back, and the table's time runs slower
-  const last = P.finish(QScene, () => refreshAll()), closing = () => gameOver && !view && last.on(), finale = () => last.start(still.matches || document.hidden ? 0 : QScene.on ? 970 : 420);
+  const last = P.finish(StageScene, () => refreshAll()), closing = () => gameOver && !view && last.on(), finale = () => last.start(still.matches || document.hidden ? 0 : StageScene.on ? 970 : 420);
   function play(code){
     if(view && view.lab) return labMove(code);
     if(view || gameOver || isSetup()) return false;
@@ -3078,8 +3079,8 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     notice = '';
     if(seat === mySeat) pendingWall = null;   // the opponent's move keeps my previewed wall; it is revalidated on my turn
     if(!loading){
-      sound(mv.type === 'wall' ? 'wall' : 'pawn'); heavy = way ? clamp((shortestDist(state, 1 - seat) - way - 1)/6, 0, 1) : 0; QScene.weight(heavy);
-      knock = winner(state) !== null ? 30 : (seat === mySeat ? 8 : 18) + Math.round(18*heavy); if(QScene.on && !still.matches) setTimeout(felt, 1400); else felt();
+      sound(mv.type === 'wall' ? 'wall' : 'pawn'); heavy = way ? clamp((shortestDist(state, 1 - seat) - way - 1)/6, 0, 1) : 0; StageScene.weight(heavy);
+      knock = winner(state) !== null ? 30 : (seat === mySeat ? 8 : 18) + Math.round(18*heavy); if(StageScene.on && !still.matches) setTimeout(felt, 1400); else felt();
     }
     checkWinner();          // gameOver, the record and the rating (not while loading)
     refreshLegalWalls();
@@ -3260,7 +3261,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     const lv = varied({...aiLevel, opts: {...aiLevel.opts, trail: pawnTrail(seat), ...noBook}}, aiLevelKey, seat);
     const eng = seat === mySeat ? (watch ? myEngine : 'ours') : oppEngine;
     // watching: a short pause between moves so they can be followed
-    const beat = watch ? 900 : QScene.on && !still.matches ? 560 : 250;
+    const beat = watch ? 900 : StageScene.on && !still.matches ? 560 : 250;
     const pace = p => { const t0 = Date.now(); return Promise.all([p.then(r => { aiSpent = Date.now() - t0; return r; }), new Promise(z => setTimeout(z, beat))]).then(([r]) => r); };
     const vsMove = id => loadVs(id).then(net => { const L = vsLevel(id, net); return requestAiMove(cloneState(state), varied({...L, opts: {...L.opts, trail: pawnTrail(seat), ...noBook}}, myLevelKey, seat), posHistory.slice()); });
     // our AIs only: another engine (quoridor.run, Sugiyama ...) keeps its own game and must play its own moves
@@ -3277,9 +3278,9 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
         startPonder();
       };
       // a short hold before the step that ends the game: the lamp goes down, then it is taken
-      if(tok !== aiTok || mv?.type !== 'step' || mv.pos.r !== goalRow(seat) || !QScene.on || still.matches || document.hidden) go(); else { QScene.hush(0.85, 130); setTimeout(go, 420); }
+      if(tok !== aiTok || mv?.type !== 'step' || mv.pos.r !== goalRow(seat) || !StageScene.on || still.matches || document.hidden) go(); else { StageScene.hush(0.85, 130); setTimeout(go, 420); }
     });
-    setTimeout(() => { if(tok === aiTok && aiThinking) QScene.hush(0.85); }, beat + 500);      // it takes its time: the lamp goes down
+    setTimeout(() => { if(tok === aiTok && aiThinking) StageScene.hush(0.85); }, beat + 500);      // it takes its time: the lamp goes down
   }
   // a move from a bridge engine (engine notation is the board's own r, c: e2 = column 4, row 1); null on failure
   var bridgeWarm = {}, bridgeWarming = {};
@@ -3398,7 +3399,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   }
   function startNew(){
     if(remoteIn() && !remoteUp){ checkRemote().then(ok => ok ? startNew() : isSetup() ? setSetupNote(REMOTE_OFF) : setToast(REMOTE_OFF)); return; }
-    setSetupNote(''); QScene.hush(0.5, 90); Setup.leave(mode === 'local' ? startLocalGame : startAiGame);
+    setSetupNote(''); StageScene.hush(0.5, 90); Setup.leave(mode === 'local' ? startLocalGame : startAiGame);
   }
   // opening animation (CSS-driven; the class is dropped when it ends)
   function playIntro(){
@@ -3408,7 +3409,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     setTimeout(() => bw.classList.remove('intro'), 2200);
   }
   // the clock of the first move starts once the camera has landed
-  const landed = () => { if(QScene.on && !still.matches) turnAt = Date.now() + 1300; };
+  const landed = () => { if(StageScene.on && !still.matches) turnAt = Date.now() + 1300; };
   function startAiGame(){
     mode = 'ai'; if(/[?&](foe|level|first)=/.test(location.search)) dropLink(); else keepLast();
     mySeat = aiFirst ? 1 : 0;
@@ -3752,7 +3753,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     const v = e.target.dataset?.v; if(!v || !LEVEL_NAME[v]) return;
     if(v !== aiLevelKey && moveList.length) rated = fair = false;
     aiLevelKey = v; aiLevel = levelFor(v);
-    QScene.foe({easy: 0.15, normal: 0.5, hard: 1}[v] ?? 0.7);   // the opponent's light in the lobby
+    QuoridorScene.foe({easy: 0.15, normal: 0.5, hard: 1}[v] ?? 0.7);   // the opponent's light in the lobby
     syncControls(); refreshAll();
   };
   $('colorSeg').onclick = e => {
@@ -3774,7 +3775,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     if(['easy', 'normal', 'hard', 'custom'].includes(q.level)) aiLevelKey = q.level; aiFirst = q.first === 1;
     if(q.foe === 'ab' || q.foe === 'cnn' && CNN) ourModel = q.foe; else if(isLocalEngine(q.foe)) oppEngine = q.foe;
     else if(q.foe === 'theseus' && window.TheseusRemote) TheseusRemote.ready().then(ok => { if(ok && isSetup() && oppEngine === 'ours' && bridgeEngines.some(e => e.id === 'theseus')){ remoteUp = true; choosePick('theseus'); } }).catch(() => {});
-    aiLevel = levelFor(aiLevelKey); QScene.foe({easy: 0.15, normal: 0.5, hard: 1}[aiLevelKey] ?? 0.7);
+    aiLevel = levelFor(aiLevelKey); QuoridorScene.foe({easy: 0.15, normal: 0.5, hard: 1}[aiLevelKey] ?? 0.7);
   }
   // the AI takes seat aiSeat (the engine and level chosen in the settings), the person the other
   function takeOver(aiSeat){
@@ -3804,25 +3805,25 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
 
   // ---------- 환경 설정 and the phone's sheet (ui.js), the sounds ----------
   function mountPrefs(){
-    UI.phone({refit: () => QScene.refit()});
+    UI.phone({refit: () => StageScene.refit()});
     const mine = k => k === 'outlook' ? 'live' : k, set = (k, v) => { PREF[mine(k)] = v ? 1 : 0; try { localStorage.setItem('qqq-q-prefs', JSON.stringify(PREF)); } catch {} document.body.classList.toggle('no-coord', !PREF.coord); refreshAll(); };
-    const ui = UI.prefs({scene: QScene, draw: () => refreshAll(), recolor: Tube.recolor, pref: k => !!PREF[mine(k)], set, coords: true}); if(!ui) return; UI.filmButton(showFilm);
+    const ui = UI.prefs({scene: StageScene, draw: () => refreshAll(), recolor: Tube.recolor, pref: k => !!PREF[mine(k)], set, coords: true}); if(!ui) return; UI.filmButton(showFilm);
     if(CNN || NN) ui.button('분석', '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.4 15.4 4.600 4.600M7.600 12.200l2-2.600 1.900 1.600 2-2.900"/>', askCode); ui.gear();
-    Fx.sound.voices = QSound.after(QSound.voices(() => { const m = moveList[moveList.length - 1]; return {near: m ? shortestDist(state, m[0]) ?? 8 : 8, mine: !m || m[0] === homeSeat()}; }), () => QScene.on && !still.matches ? 0.95 : 0);
-    QScene.onland = () => { if(QScene.at !== 'lobby') felt(); };
-    QScene.ontap = x => { buzz(6); QSound.at(x, () => sound('pick')); };      // the table before a game answers a tap
+    Fx.sound.voices = QSound.after(QSound.voices(() => { const m = moveList[moveList.length - 1]; return {near: m ? shortestDist(state, m[0]) ?? 8 : 8, mine: !m || m[0] === homeSeat()}; }), () => StageScene.on && !still.matches ? 0.95 : 0);
+    StageScene.onland = () => { if(StageScene.at !== 'lobby') felt(); };
+    StageScene.ontap = x => { buzz(6); QSound.at(x, () => sound('pick')); };      // the table before a game answers a tap
     document.body.classList.toggle('no-coord', !PREF.coord);
   }
 
   function mountScene(){
     const wrap = svg.parentElement;
-    QScene.mount({board: wrap, tint: () => ({p1: 'var(--p1)', p2: 'var(--p2)', bg: 'var(--bg)'}), lost: () => refreshAll()});
-    QScene.demo(DEMO.concat(-1).map((_, i) => { const s = stateAfter(DEMO, i, 0).state; return {pawns: s.pawns.map(p => ({...p})), h: s.hWall.map(a => a.slice()), v: s.vWall.map(a => a.slice()), flip: true, colors: [0, 1], lead: 0.5 + i/DEMO.length*0.35, winner: winner(s)}; }), 22);
-    QScene.foe(0.5); QScene.onblind = () => refreshAll();
-    QScene.onpawn = (seat, x, y, z) => { const g = pawnLayer?.children[seat]; if(g) g.style.transform = `translate(${QScene.lift(x, z)}px, ${QScene.lift(y, z)}px)`; };
-    QScene.onturn = roll => { svg.style.transform = roll === null ? '' : `rotate(${-roll}rad)`; };
+    StageScene.mount({board: wrap, tint: () => ({p1: 'var(--p1)', p2: 'var(--p2)', bg: 'var(--bg)'}), art: QuoridorScene, lost: () => refreshAll()});
+    StageScene.demo(DEMO.concat(-1).map((_, i) => { const s = stateAfter(DEMO, i, 0).state; return {pawns: s.pawns.map(p => ({...p})), h: s.hWall.map(a => a.slice()), v: s.vWall.map(a => a.slice()), flip: true, colors: [0, 1], lead: 0.5 + i/DEMO.length*0.35, winner: winner(s)}; }), 22);
+    QuoridorScene.foe(0.5);
+    QuoridorScene.onpawn = (seat, x, y, z) => { const g = pawnLayer?.children[seat]; if(g) g.style.transform = `translate(${StageScene.lift(x, z)}px, ${StageScene.lift(y, z)}px)`; };
+    StageScene.onturn = roll => { svg.style.transform = roll === null ? '' : `rotate(${-roll}rad)`; };
     // a finished game: a tap on the tilted board lays it flat to study, another tilts it back
-    wrap.addEventListener('click', e => { if(!QScene.on || !gameOver || view || e.target.closest('button') || performance.now() < endAt) return;   // not the very click that won the game
+    wrap.addEventListener('click', e => { if(!StageScene.on || !gameOver || view || e.target.closest('button') || performance.now() < endAt) return;   // not the very click that won the game
       endFlat = !endFlat; endAt = 1; sceneView(); });
   }
 

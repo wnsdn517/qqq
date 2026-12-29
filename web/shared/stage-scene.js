@@ -1,5 +1,4 @@
-// A lit board game table (WebGL2, no library): the room, the camera and the light of the Quoridor page (quoridor-scene.js)
-// for boards with other pieces. What stands on the table comes from the game's own file (reversi-scene.js, amazons-scene.js,
+// A lit board game table (WebGL2, no library): the room, the camera and the light of every game. What stands on the table comes from the game's own file (reversi-scene.js, amazons-scene.js,
 // abalone-scene.js), called the `art` here. The page's SVG stays on top for input and draws everything where this is off.
 //
 //   StageScene.mount({board, tint, lost, art})   board: the element the SVG fills; tint(): {p1, p2, bg} as css colours
@@ -7,7 +6,7 @@
 //   StageScene.sync(state)                       what to show; read by art.apply(state, calm, t)
 //   StageScene.view(name)                        'lobby' (tilted, the demo plays by itself) | 'play' (straight above, matches the SVG) | 'end'
 //   StageScene.demo(states, from)                the positions the lobby walks through, starting again from number `from`
-//   StageScene.enable(bool)                      the 입체 효과 setting (shared with Quoridor)
+//   StageScene.enable(bool)                      the 입체 효과 setting
 //   StageScene.use(art)                          the same game drawn another way; .leans: play is seen at a slant, so the SVG lies over another picture
 //   StageScene.ring({x, y, c, size, amp, dur})   a ring of light running out over the board
 //   StageScene.side                              0 seen from straight above .. 1 seen from the side. During play the table stands firm and only swings when it is turned round: a board that heaves at every move is tiring
@@ -16,6 +15,8 @@
 //   StageScene.lead(0..1)                        how the game stands for the near player: the players' lights on the floor at their ends of the table follow it
 //   StageScene.refuse()                          the light under the finger shakes its head: nothing can be done there
 //   StageScene.onland = f(kind, i)               called by the art when something lands; .from: where that was, -1 left .. 1 right
+//   StageScene.onturn = f(roll | null)           the table is being turned round: its angle on every frame, then null, so the page's own layer turns with it
+//   StageScene.peek(canvas, x, y, w, h)          the picture around a screen point, w x h css pixels of it (the touch magnifier)
 //   StageScene.ontap = f(x)                      the table was tapped before a game (it can also be turned by hand then, and after one); x: where, -1 left .. 1 right
 // A state may say: near (whose colour, 0 | 1, sits at the near end), turn, can (the person at the screen may move), win.
 // Pieces move on the table's own clock (the t of apply / step / fill), which slow() stretches.
@@ -35,7 +36,10 @@
 //   grid        optional: () -> [cells a side, pitch, half a tile]: one table for boards of several sizes; the shader reads it as `uGrid`
 //   play        optional: {tilt, turn, roll, zoom, H, y}: a game of heights is played leaning back (tower-scene.js). The SVG no longer matches the board then: the page
 //               asks art.pick(from, to) for the cell under the finger, and StageScene.spot(x, y, z) for where a point of the board shows
-//   boxes       optional: (data, put): put(i, x, y, r, z0, z1) = the space item i (0..31) stands in. The shader then asks `uint near()` which
+//   lm          optional: how fine the picture of the light is, in pixels a side (thin things that throw shadows)
+//   seats       optional: false: no lights at the players' ends and none crossing the table with the turn (the table has lights of its own)
+//   flip        optional: how long the table takes to turn round, where the page's own layer turns with it
+//   boxes       optional: (data, put): put(i, x, y, r, z0, z1, r2 = r) = the space item i (0..31) stands in. The shader then asks `uint near()` which
 //               items a pixel can meet at all, and takes them one by one with `low(m)`, lowest first
 //   reach       optional: (was, data, add): add(x, y, r, top) = where the picture differs between two fills (a square of the table, up to a height).
 //               While the camera stands still only that is drawn again (seen from straight above, or in a game with a `play` view)
@@ -103,8 +107,8 @@ vec3 stone(vec3 P, vec3 rd, int m, vec3 N, vec3 lit, vec4 hi, vec3 hiC){
   return col + waves(P.xy, g, edge, m == 11);
 }
 `;
-  const LFS = both => HEAD + both + `
-void main(){ vec2 p = (gl_FragCoord.xy/${LM}. - .5)*2.*EXT; o = sqrt(clamp(light(p), 0., 4.)/4.) + (hash(gl_FragCoord.xy) - .5)/255.; }`;
+  const LFS = (both, lm) => HEAD + both + `
+void main(){ vec2 p = (gl_FragCoord.xy/${lm}. - .5)*2.*EXT; o = sqrt(clamp(light(p), 0., 4.)/4.) + (hash(gl_FragCoord.xy) - .5)/255.; }`;
   const ROOM = (both, view, grid) => HEAD + `
 uniform vec2 uRes, uC, uJit;                     // canvas px, board centre px, sub-pixel shift
 uniform mat3 uCam;                               // how the camera is turned
@@ -241,7 +245,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
   // [vertex, fragment] of the lamp, the table, the pieces made of triangles and the room behind. The home page has the driver make them ready too (warm.js): only the very same text is found again
   function sources(art) {
     const { both, view, grid, own } = art.glsl, all = grid ? both.replace('/*GRID*/', GRID) : both;
-    return [[VS, LFS(all)], [VS, FS(all, view, grid, own)], art.mesh ? [MESHV(art.mesh), MESHF(all, view, grid, art.mesh)] : null, art.sky ? [VS, SKYFS(art.sky.frag)] : null];
+    return [[VS, LFS(all, art.lm || LM)], [VS, FS(all, view, grid, own)], art.mesh ? [MESHV(art.mesh), MESHF(all, view, grid, art.mesh)] : null, art.sky ? [VS, SKYFS(art.sky.frag)] : null];
   }
   function compile() { [lamp, main, solid] = sources(art).slice(0, 3).map(s => s && program(s[1], s[0])); }
   function build() {
@@ -259,7 +263,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
       for (const k of [0, 1]) { gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, 4, gl.FLOAT, false, 32, k*16); }
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW); gl.bindVertexArray(null); men = { vao, parts, type: index.BYTES_PER_ELEMENT === 4 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, size: index.BYTES_PER_ELEMENT };
     }
-    lmTex = texture(LM, LM, gl.RGBA8, gl.UNSIGNED_BYTE, gl.LINEAR);
+    const fine = art.lm || LM; lmTex = texture(fine, fine, gl.RGBA8, gl.UNSIGNED_BYTE, gl.LINEAR);
     lmBuf = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, lmBuf); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, lmTex, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
   }
@@ -308,7 +312,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
     repaint(); cam = null; place(true); lobbySince = woke = now(); if (still.matches || document.querySelector('.board-wrap > .held')) woke = -1e9; seat = [0, 0]; hand.rest(true); wake();
     return true;
   }
-  function stop() { on = false; waiting = 0; early = null; document.body.classList.remove('scene-wait'); cancelAnimationFrame(raf); raf = 0; cv?.remove(); back?.c.remove(); back = null; cv = gl = null; eye.m = null; document.body.classList.remove('scene', 'scene-fly', 'scene-held'); }
+  function stop() { tell(false); on = false; waiting = 0; early = null; document.body.classList.remove('scene-wait'); cancelAnimationFrame(raf); raf = 0; cv?.remove(); back?.c.remove(); back = null; cv = gl = null; eye.m = null; document.body.classList.remove('scene', 'scene-fly', 'scene-held'); }
   function enable(v) {
     wanted = v; try { localStorage.setItem('qqq-q-scene', v ? '1' : '0'); } catch { }
     if (v && !on && !waiting) { if (start() && on && live) { shown = null; sync(live); } } else if (!v && (on || waiting)) stop();
@@ -364,7 +368,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
   function show(g, calm) { shown = g; art.apply(g, calm || still.matches, T); if (name === 'lobby') seats(); wake(); }
   function sync(g) {
     const turn = live && !!live.flip !== !!g.flip, was = live; live = g;
-    if (on && name !== 'lobby') { show(g); pass(was, g); if (turn) { camWay = settle; camDur = still.matches ? 1 : 820; hand.kick(.10, .05); place(false); } }
+    if (on && name !== 'lobby') { show(g); pass(was, g); if (turn) { camWay = art.flip ? ease : settle; camDur = still.matches ? 1 : art.flip || 820; if (!art.flip) hand.kick(.10, .05); place(false); tell(name === 'play'); } }
   }
   let heft = 0;      // how much the last move took: its rings run further
   const ring = w => {
@@ -374,13 +378,13 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
   // the players' lights: brighter for the side to move and for the one that stands better; at the end there is only the winner's
   function seats() {
     const g = name === 'lobby' ? shown : live, near = g?.near ?? 0, w = g?.win ?? null, l = name === 'lobby' ? .5 : share ?? .5, k = i => ((g.turn === near) === (i === 0) ? .85 : .16)*(.5 + (i ? 1 - l : l));
-    seatTo = !g || g.turn == null ? [0, 0] : w === null ? [k(0), k(1)] : w === -1 ? [.4, .4] : w === near ? [1.9, 0] : [0, 1.9];
+    seatTo = !g || g.turn == null || art.seats === false ? [0, 0] : w === null ? [k(0), k(1)] : w === -1 ? [.4, .4] : w === near ? [1.9, 0] : [0, 1.9];
   }
   // the turn comes to the near side once the piece has come down: a wide, faint light goes over the table, slowly enough to be followed, and is never cut off on its way.
   // To the other side it goes unseen. The winner's light takes the whole table
   function pass(was, g) {
     const end = g.win ?? null, before = was?.win ?? null, near = g.near ?? 0;
-    if (still.matches || g.fast || !was || was.turn == null || (end === null ? before !== null || was.turn === g.turn : before !== null || end === -1)) { if (!run?.t0 || g.fast || (end === null) !== !run.win) { run = null; seats(); } return; }
+    if (still.matches || g.fast || !was || was.turn == null || art.seats === false || (end === null ? before !== null || was.turn === g.turn : before !== null || end === -1)) { if (!run?.t0 || g.fast || (end === null) !== !run.win) { run = null; seats(); } return; }
     if (end === null && g.turn !== near) { if (!run?.t0) run = null; seats(); wake(); return; }
     run = end === null ? { at: now() + 620, dur: 1250, from: -380, c: g.turn, amp: .2 } : { at: now() + (g.settle || 700), dur: 1500, from: end === near ? 320 : -320, c: end, amp: 1.5, win: true }; wake();
   }
@@ -416,6 +420,8 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
   // ---------- drawing ----------
   // one loop only: a wake-up during a frame (inside step) is picked up by that frame's own end
   function wake() { if (!raf && !drawing && on && !document.hidden) { last = now(); raf = requestAnimationFrame(frame); } }
+  let turning = false;
+  function tell(on) { if (!on && !turning) return; turning = on; StageScene.onturn?.(on ? cam.roll : null); }
   function step(t, dt) {
     let busy = false;
     const want = t < slowTill ? rate : 1; pace1 += (want - pace1)*(1 - Math.exp(-dt/(want < pace1 ? 40 : 260))); if (Math.abs(1 - pace1) < .004) pace1 = 1; else busy = true; T += dt*pace1;
@@ -425,8 +431,8 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
     for (const i of [0, 1]) { const d = seatTo[i] - seat[i]; if (Math.abs(d) > .004) { seat[i] += still.matches ? d : d*(1 - Math.exp(-dt/(d > 0 ? 240 : 420))); busy = true; } else seat[i] = seatTo[i]; }
     if (hand.step(t, dt, scale === 1 && t - camT > camDur*.6)) busy = true;      // a slow device draws the end sharp instead of turning on
     const k = Math.min(1, (t - camT)/camDur);
-    if (k < 1 && camFrom) { const e = camWay(Math.max(0, k)); for (const f in camTo) cam[f] = camFrom[f] + (camTo[f] - camFrom[f])*e; busy = true; }
-    else if (camTo) { Object.assign(cam, camTo); if (name !== 'lobby') document.body.classList.toggle('scene-fly', name === 'end'); }
+    if (k < 1 && camFrom) { const e = camWay(Math.max(0, k)); for (const f in camTo) cam[f] = camFrom[f] + (camTo[f] - camFrom[f])*e; busy = true; tell(name === 'play'); }
+    else if (camTo) { Object.assign(cam, camTo); tell(false); if (name !== 'lobby') document.body.classList.toggle('scene-fly', name === 'end'); }
     if (k > .72 && name === 'play') document.body.classList.remove('scene-fly');
     waves = waves.filter(w => T < w.t0 + w.dur); if (waves.length) busy = true;
     if (name === 'lobby' && demo.length) {
@@ -482,8 +488,8 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
   // which pieces each square of the screen can show
   function sort() {
     const w = (cv.width >> TILE) + 1, h = (cv.height >> TILE) + 1, fresh = !tiles || tiles.w !== w || tiles.h !== h; if (fresh) tiles = Object.assign(new Uint32Array(w*h), { w, h }); else tiles.fill(0);
-    art.boxes?.(data, (i, x, y, r, z0, z1) => {
-      const [a, b, c, d] = span(x, y, loose.size ? r + 8 : r, z0, z1); if (c <= a || d <= b) return;
+    art.boxes?.(data, (i, x, y, r, z0, z1, r2 = r) => {
+      const q = loose.size ? 8 : 0, [a, b, c, d] = span(x, y, r + q, z0, z1, r2 + q); if (c <= a || d <= b) return;
       for (let v = (cv.height - d) >> TILE, e = (cv.height - b) >> TILE; v <= e; v++) for (let u = a >> TILE, f = c >> TILE; u <= f; u++) tiles[v*w + u] |= 1 << i;
     });
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, tilesTex);
@@ -533,7 +539,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
     if (rect) {                                          // what stands on the table, and the light it gives
       const k = key.join() + shade; if (moved || k !== keyWas) {
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, art.n, art.rows, gl.RGBA, gl.FLOAT, data);
-        gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, lmBuf); gl.viewport(0, 0, LM, LM); gl.useProgram(lamp.p); gl.uniform3fv(lamp.u.uKey, key); if (net) gl.uniform3fv(lamp.u.uGrid, net); gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, lmBuf); gl.viewport(0, 0, art.lm || LM, art.lm || LM); gl.useProgram(lamp.p); gl.uniform3fv(lamp.u.uKey, key); if (net) gl.uniform3fv(lamp.u.uGrid, net); gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, lmTex); keyWas = k;
       }
       was.set(data); if (art.boxes) sort();
@@ -565,7 +571,8 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
   const StageScene = {
     hush(v, ms) { hushTo = still.matches ? 0 : v; hushMs = ms || 900; if (on && hushTo !== hush) wake(); }, slow(r, ms) { if (still.matches) return; rate = r; slowTill = now() + ms; }, get clock() { return T; },
     lead(v) { if (v === share) return; share = v; if (on && name === 'play' && !run) { seats(); wake(); } }, refuse() { if (on) hand.refuse(); },
-    get onland() { return land; }, set onland(f) { landed = f; }, from: 0, ontap: null, ontake: null, onbrush: null, grip: false, get rubbing() { return on && !!hand.rubbing; },
+    get onland() { return land; }, set onland(f) { landed = f; }, from: 0, ontap: null, onturn: null, ontake: null, onbrush: null, grip: false, get rubbing() { return on && !!hand.rubbing; },
+    peek(to, x, y, w, h) { if (!on) return; const s = cv.width/innerWidth, c = to.getContext('2d'); c.fillStyle = '#0d0f12'; c.fillRect(0, 0, to.width, to.height); c.drawImage(cv, (x - w/2)*s, (y - h/2)*s, w*s, h*s, 0, 0, to.width, to.height); },
     behind() { if (on && back) paintBack(last); }, cut, mount, sources, view, sync, repaint, enable, ring, wake, lift, ray, spot,
     use(a) { if (a === art) return; const was = on || !!waiting; if (was) stop(); art = a; pace = a.pace || pace; if (was && start() && on && live) { shown = null; sync(live); } },
     demo(list, from) { demo = list; demoFrom = from || 0; demoAt = demoFrom; if (on && name === 'lobby') wake(); },

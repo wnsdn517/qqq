@@ -1,6 +1,6 @@
 // A worker of the home page: has the graphics driver make the drawing code of the 3D games ready, one after another, while somebody is still
 // choosing. The driver takes seconds for it the first time and keeps the result, so the game finds it done. It is found by its text, so nothing
-// is listed here: the scene files of the game's own page are run and asked for it (sources() of stage-scene.js and quoridor-scene.js).
+// is listed here: the scene files of the game's own page are run and asked for it (sources() of stage-scene.js).
 //   in   {games: [ids, first ones first], soft: also without a graphics card}   {next: id}: this one now, the others rest
 //   out  {done: id, ok} after each
 'use strict';
@@ -14,15 +14,14 @@ async function sources(id) {
   const url = new URL(`./${id}/`, location.href).href, page = await text(url), names = [...page.matchAll(SCENE)].map(m => m[1]), code = await Promise.all(names.map(n => text(new URL('./' + n, location.href).href)));
   for (const k of Object.keys(self)) if (/(Scene|World)$/.test(k)) delete self[k];
   code.forEach(c => new Function('location', c)({ pathname: `/${id}/`, search: '' }));
-  if (self.QScene) return self.QScene.sources();
   const own = Object.keys(self).filter(k => /Scene$/.test(k) && k !== 'StageScene' && k !== 'MenScene').map(k => self[k].art || self[k]).find(a => a.glsl); if (own) return self.StageScene.sources(own);
   // a game of plain men says in its page how they look; what it names of its own page plays no part in the drawing code
   const at = page.lastIndexOf('MenScene.make({'), say = block(page, at + 14), more = say.match(/\.\.\.(\w+)/), look = more ? `const ${more[1]} = ${block(page, page.indexOf(more[1] + ' = {') + more[1].length + 3)};` : '';
   return self.StageScene.sources(new Function('page', `with (page) { ${look} return MenScene.make(${say}).art; }`)(new Proxy({}, { has: (t, k) => typeof k === 'string' && !(k in self), get: () => undefined })));
 }
-async function make([vs, fs, plain]) {
+async function make([vs, fs]) {
   const p = gl.createProgram(), parts = [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]].map(([k, s]) => { const h = gl.createShader(k); gl.shaderSource(h, s); gl.compileShader(h); gl.attachShader(p, h); return h; });
-  if (!plain) gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p); gl.flush();
+  gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p); gl.flush();
   while (!gl.isContextLost() && !gl.getProgramParameter(p, ext.COMPLETION_STATUS_KHR)) await wait(30);
   const ok = gl.getProgramParameter(p, gl.LINK_STATUS); parts.forEach(h => gl.deleteShader(h)); gl.deleteProgram(p); return ok;
 }
