@@ -131,8 +131,8 @@
     const log = document.createElement('button'); log.type = 'button'; log.className = 'btn tb'; log.id = 'logBtn'; log.textContent = '기보'; bar.append(log);
     const sheet = on => { body.classList.toggle('sheet-open', on); if (on) { const l = $('moveList'), c = l.querySelector('[aria-current]'); l.scrollTop = c ? c.offsetTop - l.clientHeight/2 : l.scrollHeight; } };
     const put = () => {
-      if (small.matches) for (const e of [odds, ...(verdict ? [said] : []), graph, viewer]) game.insertBefore(e, bar);
-      else { if (verdict) panel.firstElementChild.append(said); panel.append(odds, graph); rail.insertBefore(viewer, rail.querySelector('.records')); sheet(false); }
+      if (small.matches) for (const e of [odds, verdict && said, graph, viewer]) if (e) game.insertBefore(e, bar);
+      else { if (panel) { if (verdict) panel.firstElementChild.append(said); panel.append(odds, graph); } rail.insertBefore(viewer, rail.querySelector('.records')); sheet(false); }
     };
     fit(); talk(); log.onclick = $('vwLog').onclick = $('resLog').onclick = () => sheet(true); $('sheetBg').onclick = () => sheet(false);
     rail.addEventListener('click', e => { if (body.classList.contains('sheet-open') && e.target.closest('.mv')) sheet(false); });

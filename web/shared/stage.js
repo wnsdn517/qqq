@@ -32,8 +32,9 @@
   const FIELDS = [];      // the choices with a key: {key, box, options, get, set}
   const LV = { easy: '쉬움', normal: '보통', hard: '강함', max: '최강' };
 
-  // rows, more, pages, tools: markup of a game's own in the lobby (after the opponents, after 시작, beside the first page, under 무르기)
-  function page({ title, label, logo, rows = '', more = '', pages = '', tools = '' }) {
+  // first, rows, more, pages, tools: markup of a game's own in the lobby (before the opponents, after them, after 시작, beside the first page, under 무르기)
+  // above, below: around the board, in the place of the two seats; end: last in the rail; local [name, title] of the second tab; judge false: a game without chances (these for Blokus, which two to four play)
+  function page({ title, label, logo, first = '', rows = '', more = '', pages = '', tools = '', above, below, end = '', local = ['둘이서', '한 기기로 친구와 번갈아 두기'], judge = true }) {
     const seat = (id, cls) => `<div class="seat-bar ${cls}" id="bar${id}"><span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
       <div class="who"><span class="name"><span id="name${id}"></span><span class="sub" id="sub${id}" hidden></span></span><span class="state" id="state${id}" aria-live="polite"></span></div><div class="took" id="took${id}"></div>
       <button type="button" class="seat-ai" id="ai${id}" hidden title="이쪽을 AI에게 맡기기">AI에게</button><div class="count walls" id="cnt${id}"></div></div>`;
@@ -41,23 +42,23 @@
     document.currentScript.insertAdjacentHTML('beforebegin', `<div id="lobbyFree" aria-hidden="true"></div>
 <div class="app">
   <header><a class="logo" href="../" title="홈 · 모든 게임" aria-label="홈으로">${logo}</a><h1>${title}</h1><b class="rule-tag" id="ruleTag" hidden></b>
-    <div class="tabs" role="tablist"><button role="tab" id="tabAi" aria-selected="true">AI 대전</button><button role="tab" id="tabLocal" aria-selected="false" title="한 기기로 친구와 번갈아 두기">둘이서</button></div></header>
-  <div class="game">${seat('Top', 'opp')}<div class="board-wrap"><svg id="board" viewBox="0 0 524 524" role="img" aria-label="${label}"></svg></div>${seat('Bot', 'you')}
+    <div class="tabs" role="tablist"><button role="tab" id="tabAi" aria-selected="true">AI 대전</button><button role="tab" id="tabLocal" aria-selected="false" title="${local[1]}">${local[0]}</button></div></header>
+  <div class="game">${above ?? seat('Top', 'opp')}<div class="board-wrap"><svg id="board" viewBox="0 0 524 524" role="img" aria-label="${label}"></svg></div>${below ?? seat('Bot', 'you')}
     <div class="status" id="status" role="status"><span id="statusText"></span><button type="button" class="res-log" id="resLog" title="기보" aria-label="기보">${LOG}</button><span id="statusBtns" class="row"></span></div></div>
   <aside class="rail">
     <section class="panel controls">
       <div class="row play-only"><button class="btn grow" id="undoBtn">무르기</button><button class="btn grow" id="newBtn">새 게임</button></div>
-      <div class="prep setup-only" id="prep"><div class="prep-page" id="prepMain">
+      <div class="prep setup-only" id="prep"><div class="prep-page" id="prepMain">${first}
         <div class="field" id="engineRow"><div class="field-h"><span class="lbl">상대</span></div><div class="foes" id="foes" role="radiogroup" aria-label="상대 AI"></div><div class="foe-info" id="foeInfo"></div></div>${rows}
         <button type="button" class="prep-sum" id="prepSum" aria-expanded="false" hidden></button>
         <div class="field" id="colorRow"><div class="field-h"><span class="lbl">선공</span></div><div class="seg" id="colorSeg"><button type="button" data-v="0"></button><button type="button" data-v="1"></button></div></div>
         <p class="setup-note" id="setupNote" hidden></p>
         <div class="start-row" id="startRow"><button type="button" class="btn primary big" id="startBtn">시작</button><button type="button" class="btn big" id="linkBtn" title="이 설정으로 링크 보내기" aria-label="이 설정으로 링크 보내기">${ic(SEND)}</button></div>${more}</div>${pages}</div>${tools}
     </section>
-    <section class="panel eval play-only" id="evalPanel" aria-label="형세 분석과 승률" hidden>
+    ${judge ? `<section class="panel eval play-only" id="evalPanel" aria-label="형세 분석과 승률" hidden>
       <div class="panel-head"><h3>형세</h3><span class="moves-count" id="evalSrc"></span><span class="verdict" id="winVerdict"></span></div>
       <div class="odds" id="odds" role="img"><canvas id="oddsCv"></canvas><i class="od-a" id="winL"></i><i class="od-b" id="winR"></i><b class="od-n a" id="winLab1"></b><b class="od-n b" id="winLab2"></b></div>
-      <svg class="wingraph" id="winGraph" viewBox="0 0 300 64" preserveAspectRatio="none" role="img" aria-label="수마다 승률 변화 (누르면 그 수로)"></svg></section>
+      <svg class="wingraph" id="winGraph" viewBox="0 0 300 64" preserveAspectRatio="none" role="img" aria-label="수마다 승률 변화 (누르면 그 수로)"></svg></section>` : ''}
     <div id="onlineSlot"></div>
     <section class="panel moves" aria-label="수 기록">
       <div class="moves-head"><h3>수 기록</h3><span class="moves-count" id="moveCount"></span><button type="button" class="moves-copy" id="copyMoves" disabled title="기보 복사">${COPY}<span>복사</span></button></div>
@@ -72,7 +73,7 @@
       <div class="vw-acts" id="vwActs"><button type="button" class="btn" id="vwReview">돌아보기</button><button type="button" class="btn" id="vwGo">여기서 이어 두기</button></div>
       <div class="vw-acts vw-pick" id="vwPick" hidden><button type="button" class="btn" data-k="0"></button><button type="button" class="btn" data-k="1"></button><button type="button" class="btn" data-k="2">둘이서</button></div>
     </section>
-    <section class="panel records" aria-label="이 게임의 기록"><div id="recList"></div></section>
+    <section class="panel records" aria-label="이 게임의 기록"><div id="recList"></div></section>${end}
   </aside>
 </div><div class="sheet-bg" id="sheetBg"></div>`);
   }
@@ -205,7 +206,7 @@
     const box = $('status'), t = $('statusText'), b = $('statusBtns'); let key = '', stay = '';
     box.addEventListener('click', e => { if (e.target.closest('button') || !box.classList.contains('plain')) return; stay = t.textContent; box.classList.add('gone'); });
     return ({ text, btns = [], end = false, res = '', prize }) => {
-      const plain = !btns.length && !end; box.classList.toggle('result', end); box.classList.toggle('plain', plain); if (!plain || stay !== text) stay = ''; box.classList.toggle('gone', plain && !!text && stay === text); box.dataset.res = end ? res : '';
+      const plain = !btns.length && !end; box.classList.toggle('result', end); box.classList.toggle('plain', plain); if (!plain || stay !== text) stay = ''; box.classList.toggle('gone', plain && stay === text); box.dataset.res = end ? res : '';
       if (!end) { delete t.dataset.t; setLine(t, text); }
       else if (t.dataset.t !== text) {
         const [head, ...rest] = text.split(' · '), h = document.createElement('b'), sm = document.createElement('small'), l = text.includes('→') ? rest.filter(x => !/^\d+수$/.test(x)) : rest, long = x => /요$/.test(x); t.dataset.t = text; h.textContent = head;      // a sentence has a line of its own
@@ -302,6 +303,21 @@
     try { await navigator.clipboard.writeText(url); } catch { return void prompt(T('링크 복사'), url); }
     const was = b.innerHTML; if (b.classList.contains('done')) return; b.classList.add('done'); b.innerHTML = ic('<path d="M5 12.500l4.500 4.500L19 7.500"/>', 2.4); b.setAttribute('aria-label', T('링크를 복사했어요')); setTimeout(() => { b.classList.remove('done'); b.innerHTML = was; b.setAttribute('aria-label', T('이 설정으로 링크 보내기')); }, 1600);
   }
+  // the opponents side by side, and what is said of the one picked. o: { foes: { level: { sign, about | power, good, bad } }, elo(level) -> a number or null, pick(level) }; gives draw(level)
+  function foeRow({ foes, elo = () => null, pick }) {
+    const KEYS = Object.keys(foes), box = $('foes'), info = $('foeInfo'), notes = {}; let now = KEYS[0];
+    const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+    for (const k of KEYS) {
+      const f = foes[k], b = el('button', '', 'foe'), i = el('i'); b.type = 'button'; b.dataset.v = k; b.setAttribute('role', 'radio'); i.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${f.sign}</svg>`; b.append(i, el('span', LV[k])); b.onclick = () => pick(k); box.append(b);
+      const one = el('div'), p = (cls, ...kids) => { const e = el('p', '', cls); e.append(...kids); one.append(e); }, note = elo(k) == null ? [] : [notes[k] = el('small')]; info.append(one);
+      if (f.about) { p('top', el('b', LV[k]), ...note); p('', el('em', f.about)); continue; }
+      const bar = el('i', '', 'power'); bar.style.setProperty('--n', f.power); bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', `세기 5단계 중 ${f.power}`);
+      p('top', el('b', LV[k]), ...note, bar); p('good', el('span', '강점'), ' ', el('em', f.good)); p('bad', el('span', '약점'), ' ', el('em', f.bad));
+    }
+    box.onkeydown = e => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); pick(KEYS[(KEYS.indexOf(now) + d + KEYS.length) % KEYS.length]); };
+    return level => { now = level; KEYS.forEach((k, i) => { const b = box.children[i], on = k === level; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; info.children[i].classList.toggle('on', on); if (notes[k]) setLine(notes[k], 'Elo ' + elo(k)); if (on && box.contains(document.activeElement)) b.focus({ preventScroll: true }); }); };
+  }
+
   // the records in their window: drawn when it opens, and the place in the list is kept while a game out of it is looked at
   function recordBook(id, gal) {
     let from = null; const scroll = () => [$('recList').querySelector('.rb-main'), $('recList').closest('.dlg-body')];
@@ -833,24 +849,15 @@
       b.replaceChildren(...say.map(([l, v]) => { const s = document.createElement('span'); for (const [tag, t] of [['small', l], ['b', v]]) if (t) { const e = document.createElement(tag); e.textContent = t; s.append(e); } return s; }));
     }
     $('prepSum').onclick = () => $('prepSum').setAttribute('aria-expanded', $('prepMain').classList.toggle('open')); $('prepMain').addEventListener('click', brief);
+    let drawFoe = null;
     function controls() {
       kept = null;
       $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local'); $('engineRow').hidden = mode !== 'ai'; $('startRow').hidden = mode === 'online'; $('colorRow').hidden = mode === 'online' || !!G.names && mode === 'local'; for (const e of document.querySelectorAll('.field.extra')) e.hidden = mode === 'online';
       // where the host's settings hold for the room, they stand with the other choice of a room, who begins
       if (G.room) for (const x of FIELDS) { x.box.hidden = false; const at = mode === 'online' && $('olIdle'); if (at) { if (x.box.parentNode !== at) at.insertBefore(x.box, $('olFirst')); } else if (x.box.parentNode !== $('prepMain')) $('setupNote').before(x.box); }
       const seg = $('colorSeg').children; if (G.names) { setLine(document.querySelector('#colorRow .lbl'), '내 편'); setLine(seg[0], names[0] + ' (먼저)'); setLine(seg[1], names[1] + ' (나중)'); } else { setLine(seg[0], mode === 'local' ? ga(names[0]) + ' 먼저' : '내가 먼저'); setLine(seg[1], mode === 'local' ? ga(names[1]) + ' 먼저' : 'AI가 먼저'); } for (const b of seg) b.setAttribute('aria-pressed', (+b.dataset.v === 1) === (mode === 'local' ? localBlue === 1 : aiFirst));
-      const box = $('foes'), info = $('foeInfo'); if (!box.firstChild) opponents(box, info);
-      brief(); KEYS.forEach((k, i) => { const b = box.children[i], on = k === level; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; info.children[i].classList.toggle('on', on); info.children[i].fresh?.(); if (on && box.contains(document.activeElement)) b.focus({ preventScroll: true }); });
-    }
-    function opponents(box, info) {
-      const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
-      for (const k of KEYS) {
-        const f = G.foes[k], b = el('button', '', 'foe'), i = el('i'); b.type = 'button'; b.dataset.v = k; b.setAttribute('role', 'radio'); i.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${f.sign}</svg>`; b.append(i, el('span', LV[k])); b.onclick = () => pickLevel(k); box.append(b);
-        const one = el('div'); if (f.about) { const t = el('p', '', 'top'), a = el('small'); t.append(el('b', LV[k]), a); const p = el('p'); p.append(el('em', f.about)); one.append(t, p); info.append(one); one.fresh = () => { setLine(a, 'Elo ' + foeAt(k, rating().r)); }; continue; }
-        const bar = el('i', '', 'power'), p = (cls, ...kids) => { const e = el('p', '', cls); e.append(...kids); one.append(e); }; bar.style.setProperty('--n', f.power); bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', `세기 5단계 중 ${f.power}`);
-        p('top', el('b', LV[k]), ...(f.elo || G.elo ? [el('small', 'Elo ' + (f.elo || G.elo.of[k]))] : []), bar); p('good', el('span', '강점'), ' ', el('em', f.good)); p('bad', el('span', '약점'), ' ', el('em', f.bad)); info.append(one);
-      }
-      box.onkeydown = e => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); pickLevel(KEYS[(KEYS.indexOf(level) + d + KEYS.length) % KEYS.length]); };
+      drawFoe ||= foeRow({ foes: G.foes, elo: k => G.foes[k].about ? foeAt(k, rating().r) : G.foes[k].elo || G.elo?.of?.[k], pick: pickLevel });
+      brief(); drawFoe(level);
     }
     function pickLevel(k) { level = k; store.set('level', k); if (!live) game.level = k; controls(); gate(); }
     const askNew = () => running() ? UI.giveUp(resign, game.mode === 'local' && names[side(game, 1 - loser())]) : UI.newGame({ foe: mode === 'ai' && `AI ${T(LV[level])}`, again() { begin(); controls(); refresh(); sound('start'); think(); }, other: toSetup });
@@ -920,5 +927,5 @@
     Stage.say = say; Stage.redo = () => { if (!live) { game = make(); refresh(); } };
     Stage.draw = refresh; Stage.now = { get game() { return game; }, get home() { return film ? 0 : homeOf(cur().g); }, get view() { return view; }, get done() { return done; }, any: chance => G.any(tip(game), chance), play, showAt, swingAt };      // for the checks
   }
-  window.Stage = { spoils, gallery, page, field, worker, mount, voices, parts: { still, setLine, eloAfter, sendLink, clock, spentOn, eloLine, leads, roomBtns, finish, statusLine, curve, player, closeWord, scene, tallyOf, sums, copyText, recordBook, parking } };
+  window.Stage = { spoils, gallery, page, field, worker, mount, voices, parts: { still, setLine, eloAfter, sendLink, clock, spentOn, eloLine, leads, roomBtns, finish, statusLine, curve, player, closeWord, scene, tallyOf, sums, copyText, recordBook, foeRow, parking } };
 })();
