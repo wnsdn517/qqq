@@ -1725,9 +1725,9 @@ body.recording #status { order: 2; }
   const LEVEL_NAME = {easy:'쉬움', normal:'보통', hard:'강함', custom:'직접'};
   // Elo against the AI: yours starts at 1000 and moves like chess Elo. A game with an undo, a level changed on the
   // way or one played on from a position does not count.
-  // Ratings of the levels, from matches between them (110 games, _scratch/outlook/ladder.mjs, about +-80 each, Teichos 쉬움
-  // set to 900). Theseus is an estimate: Ariadne's at about the same reading, plus the 220 it is ahead of her at equal playouts.
-  const AI_ELO = {ab: {easy: 900, normal: 1150, hard: 1300}, cnn: {easy: 1100, normal: 1550, hard: 1800}, theseus: {easy: 1750, normal: 1950, hard: 2050}};
+  // Ratings of the levels, from 930 games between them as they play here, fitted all at once (tools/quoridor-elo.mjs, tools/elo-fit.mjs; Teichos 쉬움 set to 900,
+  // the others within about 150 of it and 60 of their neighbours). Theseus 강함 is an estimate: as much above 보통 as that is above 쉬움.
+  const AI_ELO = {ab: {easy: 900, normal: 1400, hard: 1530}, cnn: {easy: 1590, normal: 1710, hard: 1860}, theseus: {easy: 1930, normal: 2090, hard: 2250}};
   // moving first is worth about 70 points here (strong engines win 60% with it)
   const FIRST_EDGE = 70;
   const aiElo = () => watch || oppEngine === 'ours' && ourModel !== 'ab' && window.QNET_CUR ? null : AI_ELO[oppEngine === 'ours' ? (ourModel === 'ab' || !CNN ? 'ab' : 'cnn') : oppEngine]?.[aiLevelKey] || null;
@@ -1800,13 +1800,15 @@ body.recording #status { order: 2; }
       return key === 'hard' ? AB_HARD : AI_LEVELS[key];
     }
     const cnn = (time, min, trap, vary) => ({...H, time, opts: {...H.opts, mcts: {...H.opts.mcts, min}, trap: trap ? H.opts.trap : false, vary: vary ? H.opts.vary : false}});
+    // easy and normal read a fixed number of playouts on one worker, so they are as strong on a phone as on a fast computer: their Elo holds on both
+    const fixed = (nodes, min, trap) => ({...H, time: 6000, rootPar: false, opts: {...H.opts, mcts: {nodes, min}, trap: trap ? H.opts.trap : false}});
     if(key === 'custom'){
       // net pondering. (An endgame switch to the alpha-beta was tried and dropped: with it at 6 walls,
       // gen 43 at 800 playouts lost 5 of 6 to gen 44 at 25; without it, won 4 of 4.)
       const L = cnn(knob('cnn', 'ms'), knob('cnn', 'min'), knob('cnn', 'trap'), knob('cnn', 'vary'));
       return {...L, mponder: !!knob('cnn', 'ponder')};
     }
-    return key === 'hard' ? H : key === 'normal' ? cnn(1500, 100, true, true) : cnn(500, 25, false, true);
+    return key === 'hard' ? H : key === 'normal' ? fixed(150, 100, true) : fixed(40, 25, false);
   }
   let aiLevelKey = 'normal', aiLevel = levelFor('normal'), askTake = false;
   // AI vs AI (watch): an AI added in the player's seat (myEngine: 'vs:cur' the page's net, 'vs:deploy', 'vs:44' a
@@ -1989,12 +1991,12 @@ body.recording #status { order: 2; }
   // Elo (local storage): applied once per AI game that is rated.
   function loadElo(){ try { const e = JSON.parse(localStorage.getItem('qqq-elo') || 'null'); if(e && Number.isFinite(e.r)) return e; } catch {} return {r: 1000, n: 0}; }
   function saveElo(e){ try { localStorage.setItem('qqq-elo', JSON.stringify(e)); } catch {} }
-  // once on a device, while the rating is still finding its place: what the games kept here say (Records.estimate), against the opponents rated above
+  // once on a device, since the opponents were rated anew (some stood 500 too low): what the games kept here say (Records.estimate). A settled rating needs ten of them
   try {
-    if(!localStorage.getItem('qqq-elo-est')){
-      localStorage.setItem('qqq-elo-est', '1'); const e = loadElo(), M = {ariadne: 'cnn', teichos: 'ab', theseus: 'theseus'};
-      const old = Records.list('quoridor').map(r => [AI_ELO[M[r.engine || r.model]]?.[r.level], r]).filter(([f, r]) => f && r.mode === 'ai' && (r.result === 'win' || r.result === 'loss') && !r.watch && !r.shared && !r.custom && !r.helped && !r.undos?.length && (r.moves || []).length >= 4);
-      if(old.length && e.n < 20) saveElo({r: Records.estimate(old.map(([f, r]) => [f + ((r.first | 0) === r.you ? -FIRST_EDGE : FIRST_EDGE), r.result === 'win' ? 1 : 0])), n: Math.max(e.n, old.length)});
+    if(!localStorage.getItem('qqq-elo-est2')){
+      localStorage.setItem('qqq-elo-est2', '1'); const e = loadElo(), M = {ariadne: 'cnn', teichos: 'ab', theseus: 'theseus'};
+      const old = Records.list('quoridor').map(r => [r.foe || AI_ELO[M[r.engine || r.model]]?.[r.level], r]).filter(([f, r]) => f && r.mode === 'ai' && (r.result === 'win' || r.result === 'loss') && !r.watch && !r.shared && !r.custom && !r.helped && !r.undos?.length && (r.moves || []).length >= 4);
+      if(old.length && (e.n < 20 || old.length >= 10)) saveElo({r: Records.estimate(old.map(([f, r]) => [f + ((r.first | 0) === r.you ? -FIRST_EDGE : FIRST_EDGE), r.result === 'win' ? 1 : 0])), n: Math.max(e.n, old.length)});
     }
   } catch {}
   function applyRating(){
@@ -2004,7 +2006,7 @@ body.recording #status { order: 2; }
     const e = loadElo(), opp = aiElo() + ((window.__qFirst | 0) === mySeat ? -FIRST_EDGE : FIRST_EDGE);
     const score = resultWinner()===mySeat ? 1 : 0;
     const exp = 1 / (1 + Math.pow(10, (opp - e.r) / 400));
-    const K = e.n < 5 ? 48 : e.n < 20 ? 32 : 20;      // quick to find your level, then steady
+    const K = Records.step(e.n);
     const delta = Math.round(K * (score - exp));
     lastEloChange = {from: e.r, to: e.r + delta, delta};
     saveElo({r: e.r + delta, n: e.n + 1});
@@ -2790,8 +2792,8 @@ body.recording #status { order: 2; }
       if(mode === 'ai'){
         const e = loadElo();
         // AI vs AI: each seat its own level (our side's above, the other side's from 상대 난이도)
-        setLine(sub, you && !watch ? (e.n < 5 ? `${e.r}?` : String(e.r)) : LEVEL_NAME[view && view.replay ? view.replay.level : watch && c === mySeat ? myLevelKey : aiLevelKey] || '');
-        sub.title = you ? (e.n < 5 ? `레이팅 (배치 ${e.n}/5판)` : '레이팅') : eloKnown() ? `AI 레이팅 ${aiElo()}` : '';
+        setLine(sub, you && !watch ? (e.n < Records.SETTLED ? `${e.r}?` : String(e.r)) : LEVEL_NAME[view && view.replay ? view.replay.level : watch && c === mySeat ? myLevelKey : aiLevelKey] || '');
+        sub.title = you ? (e.n < Records.SETTLED ? `레이팅 (배치 ${e.n}/10판)` : '레이팅') : eloKnown() ? `AI 레이팅 ${aiElo()}` : '';
       }
       const n = state.wallsLeft[c], cnt = $('cnt' + key);
       // walls left as pips (one per wall) with the number beside them
@@ -3372,7 +3374,7 @@ body.recording #status { order: 2; }
     const w = resultWinner(), local = mode === 'local';
     const result = local ? (w === 0 ? 'p1' : 'p2') : (w === mySeat ? 'win' : 'loss');
     const rec = Records.save({
-      game: 'quoridor', mode, level: mode === 'ai' ? aiLevelKey : null, you: local ? null : mySeat,
+      game: 'quoridor', mode, level: mode === 'ai' ? aiLevelKey : null, ...(mode === 'ai' && eloKnown() ? {foe: aiElo()} : {}), you: local ? null : mySeat,
       result, reason: resigned !== null ? 'resign' : 'goal', moveCount: moveList.length, moves: codes(), first: window.__qFirst | 0,
       // engine / watch: another engine, AI-vs-AI (kept apart in stats)
       ...(mode === 'ai' && !fair ? {helped: true} : {}), ...(mode === 'ai' && oppEngine !== 'ours' ? {engine: oppEngine, engineName: engineName(oppEngine)} : mode === 'ai' ? {model: ourModel === 'cnn' ? 'ariadne' : 'teichos'} : {}), ...(mode === 'ai' && watch ? {watch: true} : {}),
@@ -3717,7 +3719,7 @@ body.recording #status { order: 2; }
     // one short line about the chosen level only
     const LS = !ext ? 0 : oppEngine === 'titanium' ? L[aiLevelKey] : oppEngine === 'sigma' ? ext.secs[aiLevelKey] : 0;
     setLine($('levelHint'), aiLevelKey === 'custom' ? '직접 정한 대로 둬요 · 레이팅 미반영'
-      : !ext ? (ourModel === 'cnn' ? {easy: '0.5초 생각해요', normal: '1.5초 생각해요', hard: '3.5초 생각하고 함정도 살펴요'} : {easy: '2수 앞까지 읽어요', normal: '6수 앞까지 읽어요', hard: '3.5초 생각해요'})[aiLevelKey]
+      : !ext ? (ourModel === 'cnn' ? {easy: '가볍게 읽고 바로 둬요', normal: '몇 배 더 읽고 함정도 살펴요', hard: '3.5초 생각하고 함정도 살펴요'} : {easy: '2수 앞까지 읽어요', normal: '6수 앞까지 읽어요', hard: '3.5초 생각해요'})[aiLevelKey]
       : LS ? (oppEngine === 'sigma' ? `${LS}초까지 생각해요` : `${LS}초 생각해요`)
       : ONLINE.includes(oppEngine) ? '두는 수를 그 서버로 보내요' : '');
     if(eloKnown()) setLine($('levelHint'), [$('levelHint').textContent, `레이팅 ${aiElo()}`].filter(Boolean).join(' · '));
