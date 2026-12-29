@@ -47,6 +47,7 @@
       <div class="row play-only"><button class="btn grow" id="undoBtn">무르기</button><button class="btn grow" id="newBtn">새 게임</button></div>
       <div class="prep setup-only" id="prep"><div class="prep-page" id="prepMain">
         <div class="field" id="engineRow"><div class="field-h"><span class="lbl">상대</span></div><div class="foes" id="foes" role="radiogroup" aria-label="상대 AI"></div><div class="foe-info" id="foeInfo"></div></div>
+        <button type="button" class="prep-sum" id="prepSum" aria-expanded="false" hidden></button>
         <div class="field" id="colorRow"><div class="field-h"><span class="lbl">선공</span></div><div class="seg" id="colorSeg"><button type="button" data-v="0"></button><button type="button" data-v="1"></button></div></div>
         <p class="setup-note" id="setupNote" hidden></p>
         <div class="start-row" id="startRow"><button type="button" class="btn primary big" id="startBtn">시작</button><button type="button" class="btn big" id="linkBtn" title="이 설정으로 링크 보내기" aria-label="이 설정으로 링크 보내기">${ic(SEND)}</button></div></div></div>
@@ -334,16 +335,17 @@
         }, Math.max(0, least - took));
       });
     }
-    // Elo against the AI (G.elo), as in Quoridor: it starts at 1000 and counts whole games without an undo. G.elo { of: { level: Elo }, near(elo) -> the Elo of
-    // the opponent there is closest to it }. The level auto stands EDGE over the player: they win about one game in three.
-    // The rating goes along in the records, so another device of the same player has it too. Games from before there was one count once, in their order
+    // Elo against the AI (G.elo), as in Quoridor: whole games without an undo count. G.elo { of: { level: Elo }, was: the same for games kept without the Elo of their
+    // opponent, near(elo) -> the Elo of the opponent there is closest to it }. The level auto stands EDGE over the player: they win about one game in three.
+    // It begins with what the games in the list say (Records.estimate), and goes along in the records, so another device of the same player has it too
     const EDGE = 120, RKEY = 'qqq-elo-' + G.id, foeAt = (lv, r) => lv === 'auto' ? G.elo.near(r + EDGE) : G.elo.of[lv];
-    const moved = (e, foe, result) => ({ r: Math.max(100, Math.round(e.r + (e.n < 5 ? 48 : e.n < 20 ? 32 : 20)*((result === 'win' ? 1 : result === 'draw' ? .5 : 0) - 1/(1 + 10 ** ((foe - e.r)/400))))), n: e.n + 1 });
+    const moved = (e, foe, result) => ({ r: Math.max(100, Math.round(e.r + (e.n < 5 ? 48 : e.n < 20 ? 32 : 20)*((result === 'win' ? 1 : result === 'draw' ? .5 : 0) - 1/(1 + 10 ** ((foe - e.r)/400))))), n: e.n + 1, v: 2 });
     let kept = null; const rating = () => kept ||= count();      // kept: until a game is saved or the lobby is shown again
     function count() {
       let e = null; try { e = JSON.parse(localStorage.getItem(RKEY) || 'null'); } catch { } const rs = Records.list(G.id).filter(r => r.mode === 'ai' && !r.shared && !r.watch);
-      if (!Number.isFinite(e?.r)) { e = { r: 1000, n: 0, at: '' }; for (const r of rs.slice().reverse()) { const f = G.elo.of[Records.levelOf(r)]; if (!r.elo && f && !r.undos?.length && !r.helped && (r.moves || []).length >= 4) e = { ...moved(e, f, r.result), at: r.date }; } }
-      const last = rs.find(r => Number.isFinite(r.elo?.r)); return last && String(last.date) > String(e.at || '') ? { r: last.elo.r, n: last.elo.n || 0, at: last.date } : e;
+      const sum = { win: 1, draw: .5, loss: 0 };
+      if (!Number.isFinite(e?.r) || e.v !== 2) { const old = rs.map(r => [r.foe || G.elo.was[Records.levelOf(r)], sum[r.result], r]).filter(([f, s, r]) => f && s !== undefined && !r.undos?.length && !r.helped && (r.moves || []).length >= 4); e = { r: Records.estimate(old), n: old.length, at: rs[0]?.date || '', v: 2 }; }
+      const last = rs.find(r => r.elo?.v === 2); return last && String(last.date) > String(e.at || '') ? { r: last.elo.r, n: last.elo.n || 0, at: last.date, v: 2 } : e;
     }
     if (G.elo) G.rated = rating; const foeOf = g => g.foe ||= g.rec ? g.rec.foe : foeAt(g.level, rating().r);
     function save() {
@@ -742,6 +744,13 @@
     for (const t of ['pointercancel', 'pointerleave']) svg.addEventListener(t, () => { if (myTurn()) { hand.leave(); board(); } });
 
     // ---------- the lobby ----------
+    // where a game has choices of its own, they and the first move stand in one line that opens them: most people just begin
+    function brief() {
+      const main = $('prepMain'), b = $('prepSum'), rows = [$('colorRow'), ...main.querySelectorAll(':scope > .field.extra')].filter(x => !x.hidden), on = mode !== 'online' && rows.length > 1; main.classList.toggle('brief', on); b.hidden = !on; if (!on) return;
+      const say = rows.map(x => [x === $('colorRow') ? '' : x.querySelector('.lbl').textContent, x.querySelector('[aria-pressed="true"]')?.textContent || '']), key = JSON.stringify(say); if (b.dataset.is === key) return; b.dataset.is = key;
+      b.replaceChildren(...say.map(([l, v]) => { const s = document.createElement('span'); for (const [tag, t] of [['small', l], ['b', v]]) if (t) { const e = document.createElement(tag); e.textContent = t; s.append(e); } return s; }));
+    }
+    $('prepSum').onclick = () => $('prepSum').setAttribute('aria-expanded', $('prepMain').classList.toggle('open')); $('prepMain').addEventListener('click', brief);
     function controls() {
       kept = null;
       $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local'); $('engineRow').hidden = mode !== 'ai'; $('startRow').hidden = mode === 'online'; $('colorRow').hidden = mode === 'online' || !!G.names && mode === 'local'; for (const e of document.querySelectorAll('.field.extra')) e.hidden = mode === 'online';
@@ -749,13 +758,13 @@
       if (G.room) for (const x of FIELDS) { x.box.hidden = false; const at = mode === 'online' && $('olIdle'); if (at) { if (x.box.parentNode !== at) at.insertBefore(x.box, $('olFirst')); } else if (x.box.parentNode !== $('prepMain')) $('setupNote').before(x.box); }
       const seg = $('colorSeg').children; if (G.names) { setLine(document.querySelector('#colorRow .lbl'), '내 편'); setLine(seg[0], names[0] + ' (먼저)'); setLine(seg[1], names[1] + ' (나중)'); } else { setLine(seg[0], mode === 'local' ? ga(names[0]) + ' 먼저' : '내가 먼저'); setLine(seg[1], mode === 'local' ? ga(names[1]) + ' 먼저' : 'AI가 먼저'); } for (const b of seg) b.setAttribute('aria-pressed', (+b.dataset.v === 1) === (mode === 'local' ? localBlue === 1 : aiFirst));
       const box = $('foes'), info = $('foeInfo'); if (!box.firstChild) opponents(box, info);
-      KEYS.forEach((k, i) => { const b = box.children[i], on = k === level; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; info.children[i].classList.toggle('on', on); info.children[i].fresh?.(); if (on && box.contains(document.activeElement)) b.focus({ preventScroll: true }); });
+      brief(); KEYS.forEach((k, i) => { const b = box.children[i], on = k === level; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; info.children[i].classList.toggle('on', on); info.children[i].fresh?.(); if (on && box.contains(document.activeElement)) b.focus({ preventScroll: true }); });
     }
     function opponents(box, info) {
       const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
       for (const k of KEYS) {
         const f = G.foes[k], b = el('button', '', 'foe'), i = el('i'); b.type = 'button'; b.dataset.v = k; b.setAttribute('role', 'radio'); i.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${f.sign}</svg>`; b.append(i, el('span', LV[k])); b.onclick = () => pickLevel(k); box.append(b);
-        const one = el('div'); if (f.about) { const t = el('p', '', 'top'), a = el('small'), n = el('em'); t.append(el('b', LV[k]), a, n); const p = el('p'); p.append(el('em', f.about)); one.append(t, p); info.append(one); one.fresh = () => { const r = rating().r; setLine(a, 'Elo ' + foeAt(k, r)); setLine(n, '내 Elo ' + r); }; continue; }
+        const one = el('div'); if (f.about) { const t = el('p', '', 'top'), a = el('small'); t.append(el('b', LV[k]), a); const p = el('p'); p.append(el('em', f.about)); one.append(t, p); info.append(one); one.fresh = () => { setLine(a, 'Elo ' + foeAt(k, rating().r)); }; continue; }
         const bar = el('i', '', 'power'), p = (cls, ...kids) => { const e = el('p', '', cls); e.append(...kids); one.append(e); }; bar.style.setProperty('--n', f.power); bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', `세기 5단계 중 ${f.power}`);
         p('top', el('b', LV[k]), ...(f.elo || G.elo ? [el('small', 'Elo ' + (f.elo || G.elo.of[k]))] : []), bar); p('good', el('span', '강점'), ' ', el('em', f.good)); p('bad', el('span', '약점'), ' ', el('em', f.bad)); info.append(one);
       }
