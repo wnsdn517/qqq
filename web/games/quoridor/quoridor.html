@@ -1989,6 +1989,14 @@ body.recording #status { order: 2; }
   // Elo (local storage): applied once per AI game that is rated.
   function loadElo(){ try { const e = JSON.parse(localStorage.getItem('qqq-elo') || 'null'); if(e && Number.isFinite(e.r)) return e; } catch {} return {r: 1000, n: 0}; }
   function saveElo(e){ try { localStorage.setItem('qqq-elo', JSON.stringify(e)); } catch {} }
+  // once on a device, while the rating is still finding its place: what the games kept here say (Records.estimate), against the opponents rated above
+  try {
+    if(!localStorage.getItem('qqq-elo-est')){
+      localStorage.setItem('qqq-elo-est', '1'); const e = loadElo(), M = {ariadne: 'cnn', teichos: 'ab', theseus: 'theseus'};
+      const old = Records.list('quoridor').map(r => [AI_ELO[M[r.engine || r.model]]?.[r.level], r]).filter(([f, r]) => f && r.mode === 'ai' && (r.result === 'win' || r.result === 'loss') && !r.watch && !r.shared && !r.custom && !r.helped && !r.undos?.length && (r.moves || []).length >= 4);
+      if(old.length && e.n < 20) saveElo({r: Records.estimate(old.map(([f, r]) => [f + ((r.first | 0) === r.you ? -FIRST_EDGE : FIRST_EDGE), r.result === 'win' ? 1 : 0])), n: Math.max(e.n, old.length)});
+    }
+  } catch {}
   function applyRating(){
     if(mode!=='ai' || ratedDone || moveList.length < 4) return;
     ratedDone = true;

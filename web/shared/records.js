@@ -171,6 +171,10 @@
         return r;
       } catch { return null; }   // quota or private mode: fail quietly, the game keeps working
     },
+    // the rating that fits games already played best: [[the opponent's Elo, 1 | .5 | 0]], held a little to the 1000 everyone starts with (few games say little)
+    estimate(games) {
+      let best = 1000, top = -1e9; for (let r = 100; r <= 3000; r += 5) { let l = -((r - 1000) ** 2)/(2*350 ** 2); for (const [f, s] of games) { const p = 1/(1 + 10 ** ((f - r)/400)); l += s*Math.log(p) + (1 - s)*Math.log(1 - p); } if (l > top) { top = l; best = r; } } return best;
+    },
     // what a win against the AI is worth telling: how many in a row by now, whether that is more than ever, and whether it is the first one at this level
     prize(r) {
       if (!r || r.mode !== 'ai' || r.result !== 'win' || r.watch) return null;

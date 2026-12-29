@@ -252,16 +252,16 @@ const E = ENGINE();
 const LEVELS = {   // time / maxDepth / exact / exactTime / noise drive the JS fallback, the w* fields the WebAssembly search
   // easy plays like a regular visitor, by their stored games (each move graded, tools/reversi-levels.mjs)
   easy:   { time: 300,  maxDepth: 2, noise: 70, wtime: 300, wdepth: 2, wnoise: 1000 },
-  normal: { time: 300,  maxDepth: 2, noise: 35, wtime: 300, wdepth: 2, wnoise: 200 },
-  skilled: { time: 700, maxDepth: 5, wtime: 900, wdepth: 8, wexact: 14, wwld: 16, wexactTime: 2500, wvariety: 64, free: { wexact: 12, wwld: 12 } },
+  normal: { time: 300,  maxDepth: 2, noise: 35, wtime: 300, wdepth: 2, wnoise: 500 },
+  skilled: { time: 700, maxDepth: 3, wtime: 700, wdepth: 4, wexact: 8, wwld: 8, wexactTime: 2500, wvariety: 64 },
   // ponder: the worker goes on searching through the human's turn, for as long as that lasts (pexact / pwld: how deep the endgame solver may reach there)
   // so the transposition table is warm when the AI's own search starts
   hard:   { time: 2500, maxDepth: 30, exact: 14, exactTime: 9000, wtime: 8000, wthrift: 1, wmpc: .8, wexact: 20, wwld: 22, wexactTime: 14000, wvariety: 24, ponder: true, pexact: 22, pwld: 24, free: { wexact: 16, wwld: 18, pexact: 18, pwld: 20 } },
 };
 // The Elo of the levels (the difference won between them, 20 to 600 games a pair, tools/reversi-levels.mjs; 쉬움 set to 1000), and the opponents between them for the level auto
-const ELO = { easy: 1000, normal: 1600, skilled: 2400, hard: 2800 };
+const ELO = { easy: 1000, normal: 1330, skilled: 2100, hard: 2800 }, WAS = { easy: 1000, normal: 1600, skilled: 2400, hard: 2800 };      // WAS: until the evening of 29 December 2026
 const NOISE = [[100, 20000], [300, 5000], [620, 2500], [800, 1500], [1000, 1000], [1230, 600], [1325, 500], [1420, 400], [1490, 300], [1600, 200]];
-const RUNGS = [[1775, { wdepth: 3, wnoise: 200 }], [1890, { wdepth: 3, wnoise: 100 }], [2100, { wdepth: 4, wexact: 8, wwld: 8, wvariety: 64 }], [2260, { wdepth: 5, wexact: 10, wwld: 10, wvariety: 64 }], [2400, 'skilled'], [2650, { ...LEVELS.hard, wtime: 400, wexactTime: 1500, ponder: false }], [2800, 'hard']];
+const RUNGS = [[1775, { wdepth: 3, wnoise: 200 }], [1890, { wdepth: 3, wnoise: 100 }], [2100, 'skilled'], [2260, { wdepth: 5, wexact: 10, wwld: 10, wvariety: 64 }], [2400, { wtime: 900, wdepth: 8, wexact: 14, wwld: 16, wvariety: 64, free: { wexact: 12, wwld: 12 } }], [2650, { ...LEVELS.hard, wtime: 400, wexactTime: 1500, ponder: false }], [2800, 'hard']];
 const nearElo = e => e <= 1600 ? Math.max(100, Math.round(e)) : [1600, ...RUNGS.map(r => r[0])].reduce((a, b) => Math.abs(b - e) < Math.abs(a - e) ? b : a);
 function autoLevel(e) {      // what the opponent of that Elo plays with
   const r = RUNGS.find(r => r[0] === e); if (r) return typeof r[1] === 'string' ? LEVELS[r[1]] : { ...LEVELS.normal, noise: 0, maxDepth: 3, wtime: 700, wnoise: 0, wexactTime: 2500, ...r[1] };
@@ -338,33 +338,32 @@ const LOOK = [null, { wtime: 90, wdepth: 6, wexact: 10, wwld: 12, wexactTime: 30
 Stage.field('패스', [['free', '허용'], ['must', '강제'], ['count', '막히면 끝']], () => rule, v => { rule = v; try { localStorage.setItem('oth-rule', v); } catch { } },
   () => ({ free: '아마추어룰 · 둘 곳이 있어도 패스할 수 있고, 둘 다 패스하면 끝나요. 돌 수가 같으면 끝낸 쪽이 져요', must: '현대룰 · 둘 곳이 없을 때만 차례가 넘어가요', count: '한쪽이 둘 곳이 없으면 바로 끝나고, 돌이 많은 쪽이 이겨요' })[rule], 'pass');
 let pass = () => {};
-// the picture of the notice: two stones turn over, and the old name becomes the new one
+// the picture of the notice: two stones turn over, from the Elo of before to the new one
 const NEWS = (() => {
-  const ring = '<circle cx="12" cy="12" r="6.500"/>', half = ring + '<path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', most = ring + '<path d="M12 5.500a6.500 6.500 0 1 1-6.500 6.500H12z" fill="currentColor"/>';
-  const sign = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.900">${p}</svg>`, edge = Array.from({ length: 11 }, (_, i) => `<i style="transform:translateZ(${i - 5}px);background:${i < 5 ? '#2b9a62' : '#c3ccc6'}"></i>`).join('');
-  const one = (a, b, was, now) => `<div class="nw-one"><div class="nw-cell"><div class="nw-stone">${edge}<b class="nw-a">${sign(a)}</b><b class="nw-b">${sign(b)}</b></div></div><p><small>${was}</small><strong>${now}</strong></p></div>`;
+  const edge = Array.from({ length: 11 }, (_, i) => `<i style="transform:translateZ(${i - 5}px);background:${i < 5 ? '#2b9a62' : '#c3ccc6'}"></i>`).join('');
+  const one = (a, b, name) => `<div class="nw-one"><div class="nw-cell"><div class="nw-stone">${edge}<b class="nw-a">${a}</b><b class="nw-b">${b}</b></div></div><p><strong>${name}</strong><small>${a} → ${b}</small></p></div>`;
   return `<style>
 .nw { position: relative; display: flex; justify-content: center; gap: 26px; padding: 48px 0 18px; background: radial-gradient(120% 90% at 50% 0, #1f5a3f, #0f2a1f 62%, #0b1a14); }
 .nw::before { content: ''; position: absolute; inset: 0; background: radial-gradient(40% 60% at 50% 30%, rgb(170 255 210 / .16), transparent); animation: nwLight 7s ease-in-out infinite alternate; } @keyframes nwLight { from { transform: translateX(-24%); } to { transform: translateX(24%); } }
 .nw-one { position: relative; width: 126px; text-align: center; perspective: 620px; } .nw-one:nth-child(2) { --late: .38s; }
 .nw-cell { width: 116px; height: 116px; margin: -6px auto -8px; border-radius: 12px; display: grid; place-items: center; background: linear-gradient(160deg, #2f7a55, #235f42); box-shadow: inset 0 2px 0 rgb(255 255 255 / .1), 0 9px 0 #123626, 0 20px 26px rgb(0 0 0 / .4); transform: rotateX(38deg); transform-style: preserve-3d; }
 .nw-stone { position: relative; top: 7px; width: 88px; height: 88px; transform-style: preserve-3d; transform: translateZ(7px) rotateY(180deg); animation: nwTurn .95s cubic-bezier(.45,.05,.3,1) calc(.75s + var(--late, 0s)) backwards; }
-.nw-stone > * { position: absolute; inset: 0; border-radius: 50%; } .nw-stone b { display: grid; place-items: center; backface-visibility: hidden; -webkit-backface-visibility: hidden; } .nw-stone svg { width: 58px; height: 58px; }
+.nw-stone > * { position: absolute; inset: 0; border-radius: 50%; } .nw-stone b { display: grid; place-items: center; backface-visibility: hidden; -webkit-backface-visibility: hidden; } .nw-stone b { font-size: 27px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 .nw-a { transform: translateZ(6px); background: radial-gradient(circle at 36% 28%, #fff, #e3e9e5 70%); color: #26332c; } .nw-b { transform: rotateY(180deg) translateZ(6px); background: radial-gradient(circle at 36% 28%, #7ff0b0, #43c481 72%); color: #07281a; }
 @keyframes nwTurn { from { transform: translateZ(7px); } 45% { transform: translateZ(50px) rotateY(80deg); } to { transform: translateZ(7px) rotateY(180deg); } }
-.nw p { position: relative; margin: 26px 0 0; display: grid; gap: 1px; } .nw small { font-size: 13px; font-weight: 600; color: rgb(222 240 230 / .66); } .nw strong { font-size: 20px; font-weight: 800; color: #fff; animation: nwName .4s cubic-bezier(.16,1,.3,1) calc(1.35s + var(--late, 0s)) backwards; } @keyframes nwName { from { opacity: 0; transform: translateY(7px); } }
-@media (prefers-reduced-motion: reduce) { .nw::before, .nw-stone, .nw strong { animation: none; } }
-</style><div class="nw">${one(ring, half, '예전 쉬움', '보통')}${one(half, most, '예전 보통', '어려움')}</div>`;
+.nw p { position: relative; margin: 26px 0 0; display: grid; gap: 1px; } .nw small { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; color: rgb(222 240 230 / .72); } .nw strong { font-size: 20px; font-weight: 800; color: #fff; }
+@media (prefers-reduced-motion: reduce) { .nw::before, .nw-stone { animation: none; } }
+</style><div class="nw">${one(1600, 1330, '보통')}${one(2400, 2100, '어려움')}</div>`;
 })();
 Stage.mount({
   id: 'reversi', title: '리버시', hues: ['초록', '회색'], colors: [1, -1], store: 'oth-', turns: false, calm: 850, settle: 1400, big: [3, 17], pace: 950, knock: 'put', reason: 'no-moves',
   why: s => s.reason === 'stuck' ? '둘 곳이 없어져 끝났어요' : s.reason === 'closed' ? '동점에서 끝낸 쪽이 졌어요' : '', from: r => ({ rule: ruleOf(r), old: !r.v }), keep: s => ({ rule: s.rule, ...(s.old ? {} : { v: 2 }) }), room: { head: s => ({ rule: s.rule }), read: roomRule }, demoStart: { rule: 'must' },
-  levels: { auto: '자동', skilled: '어려움' }, elo: { of: ELO, near: nearElo }, news: { at: '2026-12-29T06:39:00.001Z', title: '리버시 난이도가 조절되었습니다', text: '쉬움은 새로 만든 더 쉬운 상대예요. 강함은 그대로예요', picture: NEWS },
+  levels: { auto: '자동', skilled: '어려움' }, elo: { of: ELO, was: WAS, near: nearElo }, news: { at: '2026-12-29T08:19:00.000Z', title: '리버시 난이도가 하향 조절되었습니다', text: '숫자는 세기를 나타내는 Elo예요. 내 실력에 맞는 상대를 원하면 “자동”을 골라 보세요', picture: NEWS },
   foes: {
     auto: { sign: '<circle cx="12" cy="12" r="6.500"/><circle cx="12" cy="12" r="2.600" fill="currentColor"/>', about: '나보다 조금 강한 상대가 나와요. 이기면 더 강해지고, 지면 약해져요' },
     easy: { power: 1, sign: '<circle cx="12" cy="12" r="6.500"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '두 수 앞까지만 봐요. 모서리를 노리면 이겨요' },
-    normal: { power: 3, sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '쉽게 실수하지 않고, 모서리를 잘 안 내줘요', bad: '두 수 앞까지만 봐요. 긴 싸움과 끝내기에 약해요' },
-    skilled: { power: 4, sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 1 1-6.500 6.500H12z" fill="currentColor"/>', good: '여덟 수 앞을 보고, 끝내기를 잘해요', bad: '중반. 멀리 보고 모서리를 잡으면 해볼 만해요' },
+    normal: { power: 2, sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '가끔 실수하지만, 모서리는 쉽게 안 내줘요', bad: '두 수 앞까지만 봐요. 긴 싸움과 끝내기에 약해요' },
+    skilled: { power: 4, sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 1 1-6.500 6.500H12z" fill="currentColor"/>', good: '네 수 앞을 보고, 실수가 거의 없어요', bad: '중반. 멀리 보고 모서리를 잡으면 해볼 만해요' },
     hard: { power: 5, sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '초반부터 깊이 읽고, 마지막 스무 칸은 실수 없이 둬요', bad: '생각이 오래 걸려요' },
   },
 
