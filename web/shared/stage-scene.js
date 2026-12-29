@@ -327,11 +327,17 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
 
   // ---------- where the camera stands ----------
   const flip = () => !!(live && live.flip);
+  // the finished board turns on by .2 (ui.js, drift): it stays whole on a narrow screen all the way, corners and frame
+  function whole(q, W) {
+    if (art.lobby?.turn) return q; let a = 0, b = 0; const Y = 272*(board.offsetHeight/board.offsetWidth || 1);
+    for (const d of [0, .1, .2]) for (const x of [-272, 272]) for (const y of [-Y, Y]) { const m = turned(q.roll + d, q.turn, q.tilt), X = (m[0]*x + m[1]*y)*q.S*q.H/(q.H - m[6]*x - m[7]*y); a = Math.min(a, X); b = Math.max(b, X); }
+    const k = Math.min(1, (W - 20)/(b - a)); return { ...q, S: q.S*k, x: Math.max(10 - a*k, Math.min(W - 10 - b*k, q.x)) };
+  }
   function shot(which) {
     const W = innerWidth, H = innerHeight, r = board.getBoundingClientRect(), wide = W >= 900, S = board.offsetWidth/524;   // offsetWidth: the size without a running css animation
     if (which === 'play' && art.play) { const q = art.play, z = wide ? q.zoom : q.small || q.zoom; return { S: S*(z || 1), H: q.H || 1400, tilt: q.tilt, turn: q.turn || 0, roll: (flip() ? Math.PI : 0) + (q.roll || 0), x: r.left + r.width/2, y: r.top + r.height*(q.y ?? .5) }; }
     if (which === 'play') return { S, H: 1400, tilt: 0, turn: 0, roll: flip() ? Math.PI : 0, x: r.left + r.width/2, y: r.top + r.height/2 };
-    if (which === 'end') return { S: S*(wide ? art.end?.zoom || .88 : art.end?.small || .83), H: 1050, tilt: art.end?.tilt ?? .74, turn: art.end?.turn || 0, roll: (flip() ? Math.PI : 0) + (art.end?.roll ?? .16), x: r.left + r.width*(wide ? .47 : .48), y: r.top + r.height*.47 };
+    if (which === 'end') return whole({ S: S*(wide ? art.end?.zoom || .88 : art.end?.small || .83), H: 1050, tilt: art.end?.tilt ?? .74, turn: art.end?.turn || 0, roll: (flip() ? Math.PI : 0) + (art.end?.roll ?? .16), x: r.left + r.width*(wide ? .47 : .48), y: r.top + r.height*.47 }, W);
     // the lobby: the free space beside (desktop) or above (phone) the settings
     const side = document.getElementById('lobbyFree')?.getBoundingClientRect(), fx = side && side.width ? side : { left: 0, top: 0, width: wide ? W - 440 : W, height: wide ? H : H*.42 };
     const L = wide ? Math.min(fx.width/600, H/640) : Math.min(fx.width/(art.lobby?.turn ? 595 : 540), fx.height/(art.lobby?.turn ? 520 : 330));      // an upright board is as tall as it is wide, and stands to the right

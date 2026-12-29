@@ -204,7 +204,7 @@
         if (!all) Cloud.stats().then(v => { all = v && v[G.id] || {}; if (box.isConnected) box.replaceWith(hero(recs)); });
         return box;
       }
-      { const e = G.elo && pick === 'all' && G.rated(); box.append(el('p', 'rb-big', el('b', null, `${recs.length}판`), c.w + c.l ? el('span', null, wl(c), e ? ` · Elo ${e.r}${e.n < Records.SETTLED ? '?' : ''}` : null) : null)); }
+      { const e = G.elo && pick === 'all' && G.rated(); box.append(el('p', 'rb-big', el('b', null, `${recs.length}판`), c.w + c.l ? el('span', 'rb-wl', el('span', null, wl(c)), e ? el('span', 'rb-elo', `Elo ${e.r}${e.n < Records.SETTLED ? '?' : ''}`) : null) : null)); }
       const last = recs.filter(r => r.result === 'win' || r.result === 'loss').slice(0, 16).reverse();
       if (last.length > 1) {
         const k = count(last), row = el('div', 'rb-form'); row.setAttribute('role', 'img'); row.setAttribute('aria-label', `${k.w}승 ${k.l}패`);
@@ -572,13 +572,13 @@
       const box = $('status'), t = $('statusText'), b = $('statusBtns'), btns = [], wait = closing(), end = ended() && !wait, away = !!window.Online?.alone, gone = mode === 'online' && (onlineOn() || away) && document.body.classList.contains('ol-over') && !end && !wait && !view; let text = '';
       document.body.classList.toggle('closing', wait); document.body.classList.toggle('recording', !!view?.g.rec); document.body.classList.toggle('viewing', !!view); viewer();
       if (view) { text = `기록 보기 · ${view.n} / ${view.g.line.codes.length}`; btns.push(['닫기', closeReplay]); }
-      else if (end) { text = result(game, tip(game)) + (game.elo && mode === 'ai' ? game.elo[1] ? ` · Elo\u00a0${game.elo[0]}\u00a0→\u00a0${game.elo[1]}\u00a0(${game.elo[1] < game.elo[0] ? '' : '+'}${game.elo[1] - game.elo[0]})` : Records.undos.length ? ' · 무르기를 써서 Elo는 그대로예요' : '' : '') + (mode === 'online' && notice ? ' · ' + notice : '') + (foeAlike ? ' · 상대 수가 AI와 아주 비슷해요' : ''); btns.push(...(G.vague ? [['기록 보기', () => showAt(game.line.codes.length - 1)]] : [['돌아보기', openTour]]), ...(mode === 'online' ? roomBtns(away) : [['새 게임', askNew, true]])); }
+      else if (end) { text = result(game, tip(game)) + (game.elo && mode === 'ai' ? game.elo[1] ? ` · Elo\u00a0${game.elo[0]}\u00a0→\u00a0${game.elo[1]}\u00a0(${game.elo[1] < game.elo[0] ? '' : '+'}${game.elo[1] - game.elo[0]})` : Records.undos.length ? ' · Elo 미반영' : '' : '') + (mode === 'online' && notice ? ' · ' + notice : '') + (foeAlike ? ' · 상대 수가 AI와 아주 비슷해요' : ''); btns.push(...(G.vague ? [['기록 보기', () => showAt(game.line.codes.length - 1)]] : [['돌아보기', openTour]]), ...(mode === 'online' ? roomBtns(away) : [['새 게임', askNew, true]])); }
       else if (gone) { text = (notice || '게임이 끝났어요') + (foeAlike ? ' · 상대 수가 AI와 아주 비슷해요' : ''); btns.push(...roomBtns(away)); }
       else if (mode === 'online' && !onlineOn()) text = window.Online?.status || '방을 만들거나 코드로 참가하세요';
       else if (!wait) text = toast || notice;
       const plain = !btns.length, res = end || gone; box.classList.toggle('result', res); box.classList.toggle('plain', plain); if (!plain || stay !== text) stay = ''; box.classList.toggle('gone', plain && !!text && stay === text);
       box.dataset.res = !res ? '' : gone || game.mode === 'local' || tip(game).over === 2 ? 'end' : tip(game).over === game.mySeat ? 'win' : 'loss';
-      if (res) { if (t.dataset.t !== text) { const [head, ...rest] = text.split(' · '), h = document.createElement('b'), sm = document.createElement('small'); t.dataset.t = text; h.textContent = head; sm.textContent = (end && game.elo?.[1] ? rest.filter(x => !/^\d+수$/.test(x)) : rest).join(' · '); t.replaceChildren(h, ' ', sm); if (end && game.prize) UI.prize(t, game.prize, 'AI ' + LV[game.level]); } }
+      if (res) { if (t.dataset.t !== text) { const [head, ...rest] = text.split(' · '), h = document.createElement('b'), sm = document.createElement('small'); t.dataset.t = text; h.textContent = head; const l = end && game.elo?.[1] ? rest.filter(x => !/^\d+수$/.test(x)) : rest, long = x => /요$/.test(x); sm.textContent = l.filter(x => !long(x)).join(' · '); for (const x of l.filter(long)) { const e = document.createElement('span'); e.textContent = x; sm.append(e); } t.replaceChildren(h, ' ', sm); if (end && game.prize) UI.prize(t, game.prize, 'AI ' + LV[game.level]); } }
       else { delete t.dataset.t; setLine(t, text); }
       const key = btns.map(x => x[0]).join('|'); if (key !== statusKey) { statusKey = key; b.textContent = ''; for (const [label, fn, primary] of btns) { const e = document.createElement('button'); e.className = 'btn' + (primary ? ' primary' : ''); e.textContent = label; e.onclick = fn; b.append(e); } }
       const title = mode === 'online' && myTurn() ? '내 차례 · ' + G.title : G.title; if (document.title !== title) document.title = title;
