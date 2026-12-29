@@ -146,7 +146,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ if (uCut < .5 && gA > .999 && (ro + rd*T).z
       if (m === guest) { m.s = go(m.s, 1); m.up = go(m.up, 2.2); m.x = go(m.x, drag.x, kd); m.y = go(m.y, drag.y, kd); m.z = 13*m.up; }
       else if (m.come != null) { busy = true; const u = (t - m.come)/300; if (u >= 0) { const v = Math.min(1, u); m.s = m.rise ? 1 : Math.min(1, u*2.5); m.z = m.rise ? -(H[m.base] + 1)*Math.pow(1 - v, 2) : (1 - v*v)*46; if (v >= 1) { m.come = null; m.z = 0; m.s = 1; } } }
       else if (m.go) {
-        const g = m.go, u = Math.min(1, (t - g.t0)/g.dur), e = ease(Math.min(1, u/.84)), fall = Math.max(0, (u - .74)/.26); busy = true;
+        const g = m.go, u = Math.min(1, (t - g.t0)/g.dur), e = 1 - Math.pow(1 - Math.pow(Math.min(1, u/.84), 1.6), 2.6), fall = Math.max(0, (u - .74)/.26); busy = true;
         m.x = g.fx + (g.tx - g.fx)*e; m.y = g.fy + (g.ty - g.fy)*e; m.z = (g.fz + (g.lift + 2 - g.fz*.5)*Math.sin(Math.PI/2*Math.min(1, u/.4)))*(1 - fall*fall); if (g.up) m.turn = Math.PI*ease(Math.max(0, Math.min(1, (u - .16)/.62)));
         if (u >= 1) { m.go = null; m.x = g.tx; m.y = g.ty; m.z = 0; m.up = 0; if (m.turn) { set(m, m.v); m.turn = 0; m.next = 31; } if (!g.soft) { S.onland?.('koma', 0); if (g.up) S.onland?.('promote', 0); } }
       } else if (m.out) {

@@ -198,7 +198,7 @@ vec3 air(vec3 ro, vec3 rd, float T){
       if (q < 1) busy = true; else if (w.to < 0) walls.delete(key);
     }
     orb.forEach((o, k) => {
-      const q = Math.min(1, (t - o.t0)/o.dur), e = ease(q);
+      const q = Math.min(1, (t - o.t0)/o.dur), e = 1 - Math.pow(1 - Math.pow(q, 1.6), 2.6);      // off with a push, and it rolls out
       if (o.chase) { const f = 1 - Math.exp(-dt/70); o.x += (o.tx - o.x)*f; o.y += (o.ty - o.y)*f; busy = true; if (Math.hypot(o.tx - o.x, o.ty - o.y) < .2) { o.chase = false; o.t0 = -1; } }
       else { o.x = o.fx + (o.tx - o.fx)*e; o.y = o.fy + (o.ty - o.fy)*e; } if (o.t0 < 0) { o.x = o.tx; o.y = o.ty; }
       o.z = 17 + o.hop*Math.sin(Math.PI*q)*(q < 1 && !o.chase ? 1 : 0); if (q < 1) busy = true;
