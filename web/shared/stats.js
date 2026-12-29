@@ -12,7 +12,7 @@
 (function (root) {
   'use strict';
   const KEY = 'qqq-stats', VERSION = 1;
-  const OVERVIEW_LEVELS = ['easy', 'normal', 'hard'];
+  const OVERVIEW_LEVELS = ['easy', 'normal', 'skilled', 'hard'];
   const RESULTS = { win: 'w', loss: 'l', draw: 'd' };
   let mem = null;   // in-memory fallback: { v, games }
 
