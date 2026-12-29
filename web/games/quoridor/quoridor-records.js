@@ -1,10 +1,8 @@
-/* The records of the Quoridor page: every game as the board it ended on.
-   QRecords.render(box, recs, { rating: {r, n}, href(rec), onDelete(rec) }); the opponents come from Records.models. */
+/* The pictures of Quoridor games: QRecords.board(rec) the whole game as the board it ended on (both ways and the walls; the cells are QRecords.defs, once in the page),
+   .picture(rec) the same on its own, .moment(rec, n, played, better) the part around one move. The list of records itself is Stage.gallery (stage.js). */
 (function () {
   'use strict';
   const PITCH = 12, CELL = 9.6, GAP = PITCH - CELL, EDGE = 4, SIZE = 2 * EDGE + 9 * PITCH - GAP;
-  const LV = ['easy', 'normal', 'hard'];
-  const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null)); return e; };
   const at = k => EDGE + k * PITCH;
 
   // Both ways as smooth lines that keep apart: where they share a stretch (or one of them comes back over it) each gets
@@ -69,94 +67,6 @@
     return `<svg class="rb-board" viewBox="${box.map(v => v.toFixed(1)).join(' ')} ${V} ${V}" aria-hidden="true"><g class="rb-cells">${cells}</g>${wallsOf(R, 0)}${wallsOf(R, 1)}${mark(played, R.cls(s))}${mark(better, 'good')}${pawnOf(R, 0)}${pawnOf(R, 1)}</svg>`;
   }
   const cells = Array.from({ length: 81 }, (_, i) => `<rect x="${at(i % 9)}" y="${at(Math.floor(i / 9))}" width="${CELL}" height="${CELL}" rx="2.2"/>`).join('');
-  const glow = p => `<radialGradient id="rb-${p}"><stop class="${p}" offset="0" stop-opacity=".42"/><stop class="${p}" offset=".5" stop-opacity=".12"/><stop class="${p}" offset="1" stop-opacity="0"/></radialGradient>`;
-  const DEFS = `<svg class="rb-defs" aria-hidden="true"><defs>${glow('p1')}${glow('p2')}<g id="rbCells">${cells}</g></defs></svg>`;
-
-  const KIND = {
-    all: ['전체', '<path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z"/>'],
-    local: ['둘이서', '<circle cx="8.500" cy="12" r="3.800"/><circle cx="16.500" cy="12" r="3.800"/>'],
-    online: ['온라인', '<circle cx="12" cy="12" r="7.500"/><path d="M4.500 12h15M12 4.500c4.500 4.500 4.500 10.500 0 15M12 4.500c-4.500 4.500-4.500 10.500 0 15"/>'],
-    watch: ['AI끼리', '<rect x="4" y="7" width="16" height="11" rx="3"/><path d="M12 7V4M9 11.500v2M15 11.500v2"/>'],
-  };
-  const icon = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
-  const foeOf = r => r.engine || r.model, kindOf = r => r.watch ? 'watch' : r.mode === 'ai' ? foeOf(r) : r.mode;
-  const count = recs => ({ w: recs.filter(r => r.result === 'win').length, l: recs.filter(r => r.result === 'loss').length });
-  const nameOf = id => (Records.models.info(id) || [id])[0].replace('SigmaQuoridor', 'Sigma');
-  const clock = d => { const t = new Date(d), a = new Date(), day = x => new Date(x).setHours(0, 0, 0, 0), n = Math.round((day(a) - day(t)) / 864e5); return n === 0 ? '오늘' : n === 1 ? '어제' : `${t.getMonth() + 1}월 ${t.getDate()}일`; };
-
-  let pick = 'all', people = null;     // people: everyone's results per opponent and level, asked for once (shown from ten games on)
-
-  function hero(recs, fair, o) {
-    const box = el('div', 'rb-hero');
-    if (Records.models.list.includes(pick)) {
-      const { w, l } = count(fair), lv = el('div', 'rb-lvs');
-      box.append(el('p', 'rb-big', el('b', null, nameOf(pick)), el('span', null, w + l ? `${w}승 ${l}패` : '둔 적 없음')), lv);
-      for (const k of LV) {
-        const c = count(fair.filter(r => r.level === k)), all = people && people.find(x => x.model === pick && x.level === k), n = all ? all.w + all.l : 0;
-        const it = el('div', 'rb-lv' + (c.w ? ' won' : ''), el('b', null, Records.models.levels[k]), el('span', null, c.w + c.l ? `${c.w}승 ${c.l}패` : '–'), n < 10 ? null : el('small', null, `모두 ${Math.round(all.w / n * 100)}%`));
-        if (c.w) it.style.setProperty('--q', c.w / (c.w + c.l) * 100 + '%');
-        lv.append(it);
-      }
-      if (!people) Cloud.models('quoridor').then(rows => { if (!rows) return; people = rows; if (box.isConnected) box.replaceWith(hero(recs, fair, o)); });
-      return box;
-    }
-    const mine = recs.filter(r => !r.watch), { w, l } = count(mine), e = o.rating || { n: 0 };
-    box.append(el('p', 'rb-big', el('b', null, `${recs.length}판`), w + l ? el('span', 'rb-wl', el('span', null, `${w}승 ${l}패`), pick === 'all' && e.n ? el('span', 'rb-elo', `Elo ${e.r}${e.n < Records.SETTLED ? '?' : ''}`) : null) : null));
-    // the last results as walls, the newest on the right: a win stands tall
-    const last = mine.filter(r => r.result === 'win' || r.result === 'loss').slice(0, 16).reverse();
-    if (last.length > 1) {
-      const c = count(last), row = el('div', 'rb-form');
-      row.setAttribute('role', 'img'); row.setAttribute('aria-label', `${c.w}승 ${c.l}패`);
-      for (const r of last) row.append(el('i', r.result));
-      box.append(el('div', 'rb-last', row, el('small', null, `최근 ${last.length}판 중 ${c.w}승`)));
-    }
-    return box;
-  }
-
-  function picker(recs, fair, redraw) {
-    const M = Records.models, has = new Set(recs.map(kindOf)), row = el('div', 'foes rb-foes'); row.setAttribute('role', 'radiogroup'); row.setAttribute('aria-label', '상대');
-    for (const id of ['all', ...M.list, ...['local', 'online', 'watch'].filter(k => has.has(k))]) {
-      const b = el('button', 'foe'), i = el('i'), info = M.info(id); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(id === pick)); b.dataset.k = id;
-      i.innerHTML = KIND[id] ? icon(KIND[id][1]) : M.sign(id); if (!KIND[id]) b.style.setProperty('--ico', info ? info[2] : 'var(--dim)');
-      b.append(i, el('span', null, KIND[id] ? KIND[id][0] : nameOf(id)));
-      if (!KIND[id]) { const p = el('em', 'rb-pips'); for (const k of LV) p.append(el('u', fair.some(r => foeOf(r) === id && r.level === k && r.result === 'win') ? 'on' : '')); b.append(p); }
-      b.onclick = () => { pick = id; redraw(id); };
-      row.append(b);
-    }
-    return row;
-  }
-
-
-  function card(rec, o) {
-    const M = Records.models, id = foeOf(rec), k = kindOf(rec), res = (rec.watch ? { win: '파랑 승', loss: '주황 승' } : { win: '승리', loss: '패배', p1: '파랑 승', p2: '주황 승' })[rec.result] || '';
-    const title = rec.mode === 'ai' ? (id ? nameOf(id) : 'AI') : KIND[k] ? KIND[k][0] : '', lv = rec.mode === 'ai' && M.levels[rec.level];
-    const a = el('a', 'rb-game ' + (!rec.watch && { win: 'won', loss: 'lost' }[rec.result] || '')); a.href = o.href(rec); a.innerHTML = board(rec);
-    const name = el('b', null, el('span', null, title)); if (lv) name.append(' ', el('span', 'lv', rec.foe ? (window.I18n && I18n.t ? I18n.t(lv) : lv) + ' ' + rec.foe : lv));
-    a.append(name, el('small', null, el('span', 'res', res), ' ', el('span', null, `${rec.moveCount ?? (rec.moves || []).length}수`), ' ', el('span', null, clock(rec.date)), Records.tags(rec, 'goal')));
-    const li = el('li', null, a), b = el('button', 'rb-more'); b.type = 'button'; b.setAttribute('aria-label', '더 보기'); b.innerHTML = icon('<path d="M6 12h.01M12 12h.01M18 12h.01"/>');
-    b.onclick = () => UI.record(title, rec, () => o.onDelete(rec)); li.append(b);
-    return li;
-  }
-
-  // a card draws its ways and lights up when it comes into view
-  const seen = window.IntersectionObserver && new IntersectionObserver(es => { let n = 0; for (const e of es) if (e.isIntersecting) { e.target.style.setProperty('--d', n++ * 60 + 'ms'); e.target.classList.add('in'); seen.unobserve(e.target); } }, { threshold: .15 });
-
-  const QRecords = {
-    moment, picture: rec => board(rec).replace('<use href="#rbCells"/>', `<g class="rb-cells">${cells}</g>`),
-    render(box, recs, o) {
-      const again = focus => { const x = box.querySelector('.rb-foes')?.scrollLeft; QRecords.render(box, recs, o); const row = box.querySelector('.rb-foes'); if (!row) return; row.scrollLeft = x; if (focus) row.querySelector(`[data-k="${focus}"]`)?.focus({ preventScroll: true }); };
-      box.className = 'rb'; box.textContent = ''; box.insertAdjacentHTML('beforeend', DEFS);
-      if (!recs.length) {
-        const e = el('div', 'rb-none'); e.innerHTML = board({ moves: [] }); e.append(el('b', null, '아직 둔 판이 없어요'), el('small', null, '한 판을 끝내면 그 모습이 여기에 남아요')); box.append(e); return;
-      }
-      // counted: whole games played alone; the pictures show every game
-      const fair = recs.filter(r => Records.modelOf(r));
-      if (pick !== 'all' && !Records.models.list.includes(pick) && !recs.some(r => kindOf(r) === pick)) pick = 'all';
-      const mine = pick === 'all' ? recs : recs.filter(r => kindOf(r) === pick), list = el('ul', 'rb-games');
-      box.append(el('div', 'rb-side', hero(mine, fair.filter(r => foeOf(r) === pick), o), picker(recs, fair, again)));
-      for (const r of mine) { const li = card(r, o); list.append(li); if (seen) seen.observe(li); else li.classList.add('in'); }
-      box.append(el('div', 'rb-main', mine.length ? list : el('p', 'rb-empty', '아직 이 상대와 둔 판이 없어요'), el('p', 'rb-note', '승패는 무르기 없이 끝까지 둔 판만 세요 · 결과는 IP 주소와 함께 서버에 저장돼요')));
-    },
-  };
+  const QRecords = { moment, board, defs: `<g id="rbCells">${cells}</g>`, picture: rec => board(rec).replace('<use href="#rbCells"/>', `<g class="rb-cells">${cells}</g>`) };
   window.QRecords = QRecords;
 })();
