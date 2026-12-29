@@ -73,7 +73,7 @@
       }
       if (!small.matches || side.matches) { body.style.removeProperty('--hero'); hero = null; return; }
       const top = rail.offsetTop; if (top === hero) return;
-      hero = top; body.style.setProperty('--hero', top + 'px'); window.Boot?.hero(top); (window.StageScene || window.QScene)?.refit();
+      hero = top; body.style.setProperty('--hero', top + 'px'); window.Boot?.hero(top); window.StageScene?.refit();
     }
     function settle() {
       if (!body.classList.contains('setup')) { was = null; return; }
@@ -215,7 +215,7 @@
     const look = () => { const on = !!Records.here(); for (const b of all) b.hidden = !on; }; document.addEventListener('movelist:render', look); addEventListener('hashchange', look); look();
   }
 
-  // ---------- the hand over the lit table (stage-scene.js, quoridor-scene.js) ----------
+  // ---------- the hand over the lit table (stage-scene.js) ----------
   // at(): {on, name: 'lobby' | 'play' | 'end', tilt: the camera's, up: the board stands upright, eye: {m: its turn, x y f h} or null, px: canvas pixels to one of css, mine: may the player move}
   // tap([x, y], side): the table was tapped before a game, side: -1 left .. 1 right; wake(): there is something to draw
   // The near side of the table goes with the finger, wherever it was taken; on an upright one that is its front
@@ -303,7 +303,7 @@
       const old = JSON.parse(localStorage.getItem('qqq-float') || 'null'); if (!open) { last = { t: -1e9 }; if (old?.id === id) { localStorage.removeItem('qqq-float'); localStorage.removeItem('qqq-held'); } return; }
       if (last.id === id && performance.now() - last.t < 900) return; last = { id, t: performance.now(), pic: seen() };      // leaving asks twice
       let img = ''; const w = document.querySelector('.board-wrap');
-      if (w && document.body.classList.contains('scene')) (window.StageScene || window.QScene)?.cut(cv => {
+      if (w && document.body.classList.contains('scene')) window.StageScene?.cut(cv => {
         const r = w.getBoundingClientRect(), k = cv.width/innerWidth, m = r.width*.1, x0 = Math.max(0, Math.round((r.left - m)*k)), y0 = Math.max(0, Math.round((r.top - m)*k)), W = Math.min(cv.width, Math.round((r.right + m)*k)) - x0, H = Math.min(cv.height, Math.round((r.bottom + m)*k)) - y0;
         const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true }); c.width = W; c.height = H; x.drawImage(cv, x0, y0, W, H, 0, 0, W, H);
         const px = x.getImageData(0, 0, W, H), d = px.data; let a = W, b = H, e = 0, f = 0;
