@@ -17,6 +17,14 @@
   const MODE = { ai: 'AI 대전', local: '둘이서', online: '온라인' };
   const SKEY = 'bg-stats-v1';
   const readStats = () => { const v = JSON.parse(localStorage.getItem(SKEY) || '{}'); return v && typeof v === 'object' ? v : {}; };
+  // two games an AI played on the player's side (Reversi, 10 and 23 December 2026): kept as AI against AI, out of the totals, and the rating is worked out anew without them
+  try {
+    const db = JSON.parse(localStorage.getItem(KEY) || '{}'), l = (db.reversi || []).filter(r => (r.id === 'r_mxgb39wfarol' || r.id === 'r_my002vajil5b') && !r.watch);
+    if (l.length) {
+      const s = readStats(), t = s.reversi?.hard, e = JSON.parse(localStorage.getItem('qqq-elo-reversi') || 'null'); for (const r of l) { r.watch = true; if (t?.w > 0) t.w--; }
+      localStorage.setItem(KEY, JSON.stringify(db)); if (t) localStorage.setItem(SKEY, JSON.stringify(s)); if (e) localStorage.setItem('qqq-elo-reversi', JSON.stringify({ ...e, v: 1 }));
+    }
+  } catch { }
   const tally = (acc, r) => {
     // games played on from a record, against another engine or watched AI-vs-AI are not the player's results
     if (!r || r.mode !== 'ai' || !LEVEL[r.level] || r.custom || r.engine || r.watch || r.shared) return acc;
