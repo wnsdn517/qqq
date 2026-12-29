@@ -159,7 +159,7 @@ vec3 air(vec3 ro, vec3 rd, float T){ if (uCut < .5 && gA > .999 && (ro + rd*T).z
       if (m.come != null) {                                  // set down in its place
         busy = true; const u = (t - m.come)/300; if (u >= 0) { const v = Math.min(1, u); m.s = m.rise ? 1 : Math.min(1, u*2.5); m.z = m.rise ? -(H[m.t] + 1)*Math.pow(1 - v, 2) : (1 - v*v)*46; if (v >= 1) { m.come = null; m.z = 0; m.s = 1; } }
       } else if (m.go) {
-        const g = m.go, u = Math.min(1, (t - g.t0)/g.dur), e = ease(Math.min(1, u/.84)), fall = Math.max(0, (u - .74)/.26); busy = true;
+        const g = m.go, u = Math.min(1, (t - g.t0)/g.dur), e = 1 - Math.pow(1 - Math.pow(Math.min(1, u/.84), 1.6), 2.6), fall = Math.max(0, (u - .74)/.26); busy = true;
         m.x = g.fx + (g.tx - g.fx)*e; m.y = g.fy + (g.ty - g.fy)*e; m.z = (g.fz + (g.lift + 2 - g.fz*.5)*Math.sin(Math.PI/2*Math.min(1, u/.4)))*(1 - fall*fall);
         if (g.over) { const q = t - g.t0, r = Math.min(1, q/g.over), v = Math.max(0, Math.min(1, (q - g.dur + 95)/95)), k = ease(r); m.x = g.fx + (g.tx - g.fx)*k; m.y = g.fy + (g.ty - g.fy)*k; m.z = (g.fz*(1 - r) + g.lift*Math.sin(Math.PI/2*r) + 7*Math.max(0, Math.min(1, (q - g.over)/300)))*(1 - v*v); }
         if (u >= 1) { m.go = null; m.x = g.tx; m.y = g.ty; m.z = 0; m.up = 0; if (g.hit) { S.onland?.('put', 0); if (!S.still) puff(m.x, m.y, W[m.t]/2, g.ux, g.uy, (g.over ? 2 : g.cap ? 1.25 : .85)*(m.t === 7 || m.t === 6 ? 1.15 : m.t < 3 ? .8 : 1), t); if (g.over && !S.still) for (const q of all) { const d = Math.hypot(q.x - m.x, q.y - m.y); if (q !== m && q.cell >= 0 && d < 190) q.jolt = { t0: t + d*.45, a: 11*(1 - d/190) }; } } }

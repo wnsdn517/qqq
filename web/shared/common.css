@@ -70,6 +70,8 @@
   /* motion */
   --ease-out: cubic-bezier(.23,1,.32,1);
   --ease-io: cubic-bezier(.77,0,.175,1);
+  /* how things move: swift comes in fast and settles, leave gathers speed on its way out, spring goes a little too far. Steady (linear) is only what counts time or turns without end, plain ease only what fades */
+  --swift: cubic-bezier(.16,1,.3,1); --leave: cubic-bezier(.5,0,.9,.6); --spring: cubic-bezier(.3,1.45,.5,1);
 }
 :root[data-theme=light] { color-scheme: light; }
 :root[data-theme=dark] { color-scheme: dark; }
@@ -547,6 +549,13 @@ body.dlg-open { overflow: hidden; }
   .dlg.off .dlg-card { transition: transform .22s cubic-bezier(.5,0,.9,.6); }
   .dlg-card::before { content: ''; position: absolute; z-index: 1; left: 50%; top: 7px; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--line-strong); opacity: .55; pointer-events: none; }      /* it can be pulled down */
 }
+/* on a wide screen there is room to travel: a window rises from below and what is in it follows, a window that closes falls away again */
+@media (min-width: 561px) and (prefers-reduced-motion: no-preference) {
+  .dlg-card { transform: translateY(64px) scale(.94); transition: transform .5s var(--swift), opacity .18s; }
+  .dlg.off .dlg-card { transform: translateY(36px) scale(.965); transition: transform .2s var(--leave), opacity .18s .02s; }
+  .dlg.on .dlg-head { animation: dlgIn .5s var(--swift) .05s backwards; } .dlg.on .dlg-body { animation: dlgIn .55s var(--swift) .1s backwards; } .dlg.on .dlg-foot { animation: dlgIn .55s var(--swift) .16s backwards; }
+  @keyframes dlgIn { from { opacity: 0; transform: translateY(26px); } }
+}
 
 .status.mirrored { display: none !important; }   /* the question is shown in the dialog */
 
@@ -793,7 +802,7 @@ body.shell .seat-bar.passed::after {
   background: var(--surface); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent), 0 10px 26px -10px rgb(0 0 0 / .5); pointer-events: none; white-space: nowrap;
   animation: passNote 1.9s ease both;
 }
-@keyframes passNote { 0%, 100% { opacity: 0; } 14%, 84% { opacity: 1; } }
+@keyframes passNote { 0% { opacity: 0; scale: .8; animation-timing-function: var(--spring); } 16%, 84% { opacity: 1; scale: 1; animation-timing-function: var(--leave); } 100% { opacity: 0; scale: .94; } }
 @media (prefers-reduced-motion: reduce) { body.shell .seat-bar.passed::after { animation: none; } }
 
 /* ---------- fit: card games on a phone fill the screen, nothing to scroll (opponents on top, table in the middle, hand at the bottom) ---------- */
@@ -822,7 +831,7 @@ body.shell .seat-bar.passed::after {
 /* 형세 · 승률 panel (web/eval-kit.js): the win chance of side A as a bar and a curve; a page sets --eval-a / --eval-b */
 .eval { --eval-a: #3b82f6; --eval-b: #ef4444; }
 .eval .winbar { position: relative; display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--eval-b); margin: 8px 0 6px; box-shadow: inset 0 0 0 1px var(--line); }
-.eval .winbar i { display: block; height: 100%; transition: width .4s ease; }
+.eval .winbar i { display: block; height: 100%; transition: width .6s var(--swift); }
 .eval .winbar i:first-child { width: 50%; background: var(--eval-a); }
 .eval .winbar i:last-child { flex: 1; }
 .eval .winbar::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #e0475b; opacity: .8; }
