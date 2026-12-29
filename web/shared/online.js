@@ -6,6 +6,7 @@
 //     colors:    [first, second]               // the two side values used by the game
 //     colorName: c => '흑'                      // label for a side
 //     enter(myColor)  // switch the page into online mode with me playing myColor and start a fresh game
+//     mine()          // optional: the colour the page plays now, compared with the room's (align)
 //     leave()         // optional: back to the normal (AI) mode
 //     load(moves)     // reset to the start and replay these moves without animation
 //     play(move)      // apply one move (returns true if legal)
@@ -140,8 +141,19 @@
   const seatOf = c => { for (let s = 0; s < seatsN; s++) if (colourOf(s) === c) return s; return -1; };
   const myColor = () => multi ? A.colors[colourOf(mySeat)] : A.colors[((host ? 0 : 1) ^ firstSide ^ (gid & 1)) & 1];
   const resolveFirst = () => {
-    firstSide = firstPref === 'guest' ? 1 : firstPref === 'random' ? (Math.random() < 0.5 ? 0 : 1) : 0;
+    firstSide = (firstPref === 'guest' ? 1 : firstPref === 'random' ? (Math.random() < 0.5 ? 0 : 1) : 0) ^ (gid & 1);
   };
+  // The only place that seats this page. Who plays what is worked out from the room (firstSide, gid), which the host alone decides, and never kept beside it:
+  // align() compares the side the page really plays (adapter.mine) with it after every message and twice a second, and seats the page again where they
+  // differ. Without it both sides once waited for the other one to begin: the rule of the room had come before the word who begins.
+  let sits = null;      // the colour the page was given for the board; null: on the setup card
+  function sit(lobby, c = myColor()) { sits = lobby ? null : c; A.enter(c, lobby); }
+  function align() {
+    if (closed || !code || spec || sits === null || (A.mine?.() ?? sits) === myColor()) return;
+    const ms = A.moves(); sit(); if (ms.length) A.load(ms); render();
+  }
+  // both sides say which colour they play (me): the same one twice cannot be. Before the first move the host's word holds
+  const clash = d => !multi && !spec && d.gid === gid && Number.isInteger(d.me) && d.me === A.colors.indexOf(myColor()) && !played();
   // who moves first in the current game (colours swap every rematch)
   const firstLabel = () => { const hostFirst = ((firstSide ^ (gid & 1)) & 1) === 0; return hostFirst === host ? '나' : '상대'; };
   // The public directory is optional: load it after the game page is interactive,
@@ -366,7 +378,7 @@
         try { localStorage.setItem('qqq-online-first', firstPref); } catch { }
         if (host && code && !up() && !wasPaired) {   // still choosing: apply now
           resolveFirst();
-          if (!A.moves().length) A.enter(myColor(), true);
+          if (!A.moves().length) sit(true);
         }
         render();
       };
@@ -466,7 +478,7 @@
     document.body.classList.add('online-mode');
     for (const b of document.querySelectorAll('.tabs button')) if (b !== tab) b.setAttribute('aria-selected', 'false');
     panel.hidden = false; gid = 0; cheat = -1; restored = false;
-    if (!quick) A.enter(A.colors[0], true);
+    if (!quick) sit(true, A.colors[0]);
     loadLobby().then(L => {
       if (!L || closed) return;
       L.mount($('olRooms'), {
@@ -491,7 +503,7 @@
     closePending(true);
     clearSession();
     teardown(); st = 'idle'; statusText = msg || '';
-    A.enter(A.colors[0], true);   // back to the online setup card, not a dead board
+    sit(true, A.colors[0]);   // back to the online setup card, not a dead board
     if (location.search.includes('room=')) history.replaceState(null, '', location.pathname);
     render();
   }
@@ -548,7 +560,7 @@
     if (watch && !asHost) { spec = true; ses = null; document.body.classList.add('ol-spec'); }
     document.body.classList.add('online-mode');
     if (ses) { firstSide = ses.first ? 1 : 0; gid = ses.gid | 0; pairTok = ses.pair || ''; wasPaired = !!ses.paired; isPublic = ses.pub !== false;
-      if (/^[0-9a-f]{64}$/.test(ses.key)) { key = ses.key; keyed = !!ses.keyed; } if (!asHost && typeof ses.tok === 'string') tok = ses.tok; synced = !!ses.synced || !!ses.moves?.length; handBack = !!ses.moves?.length;
+      if (/^[0-9a-f]{64}$/.test(ses.key)) { key = ses.key; keyed = !!ses.keyed; } if (!asHost && typeof ses.tok === 'string') tok = ses.tok; synced = !!ses.synced || (ses.moves?.length || 0) > (A.head || 0); handBack = !!ses.moves?.length;
       // the time this page was gone is my own absence
       const w = ses.away?.gid === gid ? ses.away : {}; away = { ...newAway(), them: +w.them || 0, me: (+w.me || 0) + Math.max(0, Date.now() - ses.t || 0), done: !!w.done }; }
     else { if (asHost) resolveFirst(); else firstSide = 0; isPublic = asHost ? $('olPublic')?.checked !== false : true; }
@@ -558,7 +570,7 @@
     if (e !== epoch) return;
     // a new room waits on the setup card until the other player is in
     if (spec) A.enter(A.colors[0]);
-    else A.enter(myColor(), !wasPaired && !(ses && Array.isArray(ses.moves) && ses.moves.length));
+    else sit(!wasPaired && !(ses && Array.isArray(ses.moves) && ses.moves.length));
     if (ses && Array.isArray(ses.moves) && ses.moves.length) {
       try { if (window.Records) Records.undos = Records.undosOf(ses); A.load(ses.moves); who = Array.isArray(ses.who) ? ses.who.slice(0, ses.moves.length) : []; restored = true; } catch { }
     }
@@ -677,7 +689,7 @@
     if (host || !A.seats || !Number.isInteger(d.n) || !Number.isInteger(d.seat) || d.n < 3 || d.n > 4 || d.seat < 1 || d.seat >= d.n || !multi && played()) return;
     seatsN = d.n | 0; mySeat = d.seat | 0; multi = true;
     started = !!d.started;
-    if (!started) A.enter(myColor(), true);   // not started yet: the setup card (the sync brings the board when the game starts)
+    if (!started) sit(true);   // not started yet: the setup card (the sync brings the board when the game starts)
     render();
   }
   // a move of this tab (or of an AI seat) is played: send it to the other side
@@ -701,7 +713,7 @@
     clearTimeout(ackTimer);
     ackTimer = setTimeout(() => {
       if (conn !== c || !c?.open || lastSeen >= t) return;
-      tx({ t: 'p', q: 1 });
+      tx({ t: 'p', q: 1, ...myPlace() });
       ackTimer = setTimeout(() => dropSilent(c, t), ACK2_MS);
     }, ACK_MS);
   }
@@ -711,7 +723,7 @@
     started = true; closePending(false); gid++; who = []; undoAsk = -1; resignedGid = -1; resignedBy = '';
     document.body.classList.remove('ol-over');
     for (let s = 1; s < seatsN; s++) if (!mconns[s]?.open) aiSeats.add(s);
-    A.enter(myColor());
+    sit();
     for (let s = 1; s < seatsN; s++) if (mconns[s]?.open) { try { mconns[s].send({ t: 'seats', n: seatsN, seat: s, started: 1 }); } catch { } }
     tx({ t: 'sync', gid, moves: [], first: 0 });
     saveSession(); render(); syncButtons(); aiTick();
@@ -817,7 +829,7 @@
     try {
       c.peerConnection?.addEventListener('iceconnectionstatechange', () => {
         if (conn !== c || multi || c.peerConnection.iceConnectionState !== 'disconnected') return;
-        const t = Date.now(); tx({ t: 'p', q: 1 });
+        const t = Date.now(); tx({ t: 'p', q: 1, ...myPlace() });
         setTimeout(() => { if (conn === c && lastSeen < t && c.peerConnection?.iceConnectionState !== 'connected' && c.peerConnection?.iceConnectionState !== 'completed') dropLink(); }, ACK2_MS);
       });
     } catch {}
@@ -830,7 +842,7 @@
     away.asked = away.done = false; away.them = Math.min(away.them, AWAY_MS*3/4);      // back: some time is left for another break
     if (host && !pairTok && c.metadata?.k) pairTok = c.metadata.k;
     wasPaired = true; saveSession();
-    if (document.body.classList.contains('setup') && (!multi || started)) A.enter(myColor());   // the other player is in: to the board
+    if (document.body.classList.contains('setup') && (!multi || started)) sit();   // the other player is in: to the board
     refresh();
     if (host && !multi && !keyed && crypto.subtle) { key ||= rnd(32); saveSession(); tx({ t: 'key', k: key }); }
     tx(syncMsg());
@@ -844,7 +856,8 @@
     }
   }
   // the whole game as this side has it; res: I have lost it in the meantime (the message about it may have got lost with the link)
-  const syncMsg = more => ({ t: 'sync', gid, moves: A.moves(), first: firstSide, ...(resignedGid === gid && resignedBy === 'm' ? { res: resignedWhy || 'resign' } : {}), ...more });
+  const myPlace = () => multi || sits === null ? {} : { gid, me: A.colors.indexOf(myColor()) };
+  const syncMsg = more => ({ t: 'sync', gid, moves: A.moves(), first: firstSide, ...myPlace(), ...(resignedGid === gid && resignedBy === 'm' ? { res: resignedWhy || 'resign' } : {}), ...more });
 
   // ---------- the other side is gone in the middle of a game ----------
   // Both sides count, over the whole game and not per break, so that cutting the line buys nobody time to think. them: the other one was missing although my
@@ -923,7 +936,7 @@
     // Visible tab: ask for an answer. The other side answers from its message handler, which runs even in a
     // hidden tab (only its timers are throttled), so silence means the link is dead: drop it and reconnect.
     const c = conn, t = Date.now();
-    tx({ t: 'p', q: 1 });
+    tx({ t: 'p', q: 1, ...myPlace() });
     setTimeout(() => dropSilent(c, t), BEAT_WAIT_MS);
   }
   // back in the foreground / network back: probe a link that may have died while suspended
@@ -931,7 +944,7 @@
     if (closed || !code || alone) return;
     if (up()) {
       const t = Date.now();
-      tx({ t: 'p', q: 1 });
+      tx({ t: 'p', q: 1, ...myPlace() });
       clearTimeout(probeTimer);
       probeTimer = setTimeout(() => { if (!document.hidden && up() && lastSeen < t && !(multi && host)) dropLink(); }, PROBE_MS);
     } else { attempts = 0; misses = 0; failed = false; }
@@ -939,9 +952,10 @@
   }
 
   // ---------- game messages ----------
-  function onData(d) {
+  function onData(d) { try { return take(d); } finally { align(); } }
+  function take(d) {
     if (spec) return onSpecData(d);
-    if (d.t === 'p') { if (d.q) tx({ t: 'p' }); return; }
+    if (d.t === 'p') { if (d.q) tx({ t: 'p' }); if (clash(d)) tx(syncMsg({ q: 1 })); return; }
     if (d.t === 'full') { if (host || played()) dropLink(); else { refused = true; refresh(); } return; }
     if (d.t === 'key') { if (!host && !multi && /^[0-9a-f]{64}$/.test(d.k)) { key ||= d.k; if (key === d.k) { saveSession(); tx({ t: 'key-ok' }); } } return; }
     if (d.t === 'key-ok') { if (host && key && !multi) { keyed = true; saveSession(); } return; }
@@ -1105,7 +1119,7 @@
       // the page disables 무르기 in online mode on every render: keep our state
       new MutationObserver(() => { if (!closed && code) syncButtons(); }).observe(ub, { attributes: true, attributeFilter: ['disabled'] });
     }
-    setInterval(() => { if (!closed && code) { syncButtons(); turnNotice(); } }, 500);
+    setInterval(() => { if (!closed && code) { align(); syncButtons(); turnNotice(); } }, 500);
   }
   // the turn is shown as one pill in the online sheet (OlPop.setTurn), never as lines in the chat history
   let turnMine = false;
@@ -1150,14 +1164,14 @@
   let synced = false, handBack = false;   // synced: this room's first sync was taken; handBack: a saved game came with this page: if it could not be laid out, the other side may hand me my own moves
   function onSync(d) {
     if (!Number.isInteger(d.gid) || d.gid < 0 || d.gid > 1e6 || !Array.isArray(d.moves)) return;
-    const mine = A.moves(), theirs = d.moves, first = !host && (multi || !synced && !played());
+    let mine = A.moves(); const theirs = d.moves, first = !host && (multi || !synced && !played());
     // who begins, and which game of the room this is, comes from the host once: later it would turn the sides round
     if (first && (d.first === 0 || d.first === 1) && d.first !== firstSide) {
       firstSide = d.first;
-      // The host's choice changes which colour we play: re-enter the fresh board.
-      if (gid === 0 && !mine.length) A.enter(myColor());
+      if (d.gid <= gid) align();      // the host's choice changes which colour we play (a newer game seats us below)
       render();
-    }
+    } else if (clash(d) && d.moves.length <= (A.head || 0)) { if (host) { tx(syncMsg()); return; } firstSide = d.first ? 1 : 0; align(); }
+    mine = A.moves();
     const fresh = !restored && !mine.length && (multi || handBack);
     // a new game needs both sides; one that is running cannot be swept off the board
     if (d.gid > gid && !first && !(isOver() && wantRematch && d.gid === gid + 1)) {
@@ -1168,7 +1182,7 @@
     synced = true;
     if (d.gid > gid) {
       hideAsk(); wantRematch = theyRematch = false; gid = d.gid; who = []; undoAsk = -1; undone = null; document.body.classList.remove('ol-over');
-      A.enter(myColor());   // gid first: our colour depends on it
+      sit();   // gid first: our colour depends on it
       render();
       const r = check(theirs, [], fresh);
       if (r !== 'ok') { foul(r); return; }
@@ -1214,9 +1228,9 @@
     const q = ahead ? { q: 1 } : {};
     hideAsk(); gid = Math.max(gid + 1, ahead); ahead = 0; wantRematch = theyRematch = false; who = []; undoAsk = -1; undone = null;
     document.body.classList.remove('ol-over');
-    A.enter(myColor());
+    sit();
     saveSession();
-    tx({ t: 'sync', gid, moves: [], first: firstSide, ...q });
+    tx({ t: 'sync', gid, moves: [], first: firstSide, ...myPlace(), ...q });
     render();
     aiTick();   // multi-seat: the AI seats start the new game (no-op in 2-seat rooms)
   }
@@ -1438,9 +1452,9 @@
     conn = null; pairTok = ''; wasPaired = false; key = ''; keyed = false;
     setTimeout(() => { try { c?.close(); } catch { } }, 300);
     closePending(false);
-    gid++; wantRematch = theyRematch = false; who = []; undoAsk = -1; resignedGid = -1; resignedBy = '';
+    gid++; resolveFirst(); wantRematch = theyRematch = false; who = []; undoAsk = -1; resignedGid = -1; resignedBy = '';
     document.body.classList.remove('ol-over');
-    A.enter(myColor(), true);
+    sit(true);
     clearClock();
     A.notice?.(msg || '시간 초과가 3번 쌓여 상대를 방에서 내보냈어요');
     refresh(); saveSession(); syncButtons();
