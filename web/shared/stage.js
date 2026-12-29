@@ -810,6 +810,14 @@
       moves: () => list(), notice(t) { notice = t; refresh(); },
     });
     let held = false; if (fromHash() || linked || /[?&]room=/.test(location.search)) waits = true; else held = resume(); if (linked?.online && $('tabOnline')?.getAttribute('aria-selected') === 'false') $('tabOnline').click(); if (setup() && !held && mode === 'ai' && G.gate?.(level)) gate(); let was = false; setInterval(() => { if (mode === 'online') askRoom(); if (mode !== 'online' || view) return; if (onlineOn() !== was) { was = onlineOn(); refresh(); } else status(); }, 700);
+    // G.news { at, title, text }: something changed at that time. Told once in the lobby, to those who played against the AI before
+    if (G.news && setup()) try {
+      const key = 'qqq-news-' + G.id, seen = () => { try { localStorage.setItem(key, G.news.at); } catch {} };
+      if (localStorage.getItem(key) !== G.news.at) {
+        if (!Records.list(G.id).some(r => r.mode === 'ai' && !r.watch && r.date < G.news.at)) seen();
+        else { const box = document.createElement('div'), t = document.createElement('b'), p = document.createElement('p'), x = document.createElement('button'), end = () => { seen(); box.classList.add('off'); setTimeout(() => box.remove(), 260); }; box.className = 'news'; box.setAttribute('role', 'status'); t.textContent = G.news.title; p.textContent = G.news.text; x.type = 'button'; x.textContent = '확인'; x.onclick = end; $('startBtn').addEventListener('click', end, { once: true }); box.append(t, p, x); document.body.append(box); }
+      }
+    } catch {}
     Stage.say = say; Stage.redo = () => { if (!live) { game = make(); refresh(); } };
     Stage.draw = refresh; Stage.now = { get game() { return game; }, get home() { return film ? 0 : homeOf(cur().g); }, get view() { return view; }, get done() { return done; }, any: chance => G.any(tip(game), chance), play, showAt, swingAt };      // for the checks
   }
