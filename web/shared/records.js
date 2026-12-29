@@ -46,6 +46,7 @@
   // the AI model a game counts for: played from start to end by a person alone, without undo or hint, at a set level.
   // null: AI vs AI, played on from a record, helped, a shared record, or a record from before the model was kept
   const modelOf = r => { const m = r.engine || r.model, M = Records.models; return r.mode === 'ai' && m && !r.custom && !r.watch && !r.helped && !r.shared && LEVEL[r.level] && (!M || M.list.includes(m)) ? m : null; };
+  const tenth = x => x == null ? null : Math.round(x/100);
   const KEPT = () => window.__chatTest || !TEST && !/^(localhost|[\d.]+|\[.*\]|.*\.(local|test))$/.test(location.hostname); let saying = Promise.resolve();      // not from a copy of the site on this computer
   let statsP = null, sent = Promise.resolve();   // sent: the last result on its way, so the totals read after it include it
   const Cloud = {
@@ -166,6 +167,21 @@
     // the saved game that is on the page now: the one of the address, or the one just finished (until the list of moves gets shorter: a new game)
     last: null,
     here() { const at = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash), g = (location.pathname.match(/([a-z0-9]+)(?:\.html|\/)?$/) || [])[1]; if (at) return this.find(g, at[1]); if (this.last && MoveList.texts.length < this.last.moveCount) this.last = null; return this.last; },
+    // a game against an AI of this site that is going on in this browser, kept for twin(): { you, first, moves, times (tenths of a second), t0 }
+    going(game, g) {
+      if (g.moves.length < 10) return; try { localStorage.setItem('qqq-going', JSON.stringify({ game, at: Date.now(), rec: { mode: 'ai', you: g.you, ...(g.first == null ? null : { first: g.first }), moves: g.moves, times: g.times.map(tenth), date: new Date().toISOString(), durationSec: Math.round((Date.now() - g.t0)/1000) } })); } catch {}
+    },
+    // did the other side of an online game take its moves from an AI here? The same moves in the same order at the same time as a game against an AI, asked of the server
+    // (supabase/same-game.sql) after the end, and again later: that other game may end a little after this one. done(n): n moves are the same.
+    // g: { lines: [moves, the same on a turned board], you, first: I began, foe: [this move is the other's], times (ms), t0 }
+    twin(game, g, done) {
+      if (g.foe.length < 10 || Records.noTwin || !(window.__sameTest || KEPT())) return; let own = null;
+      try { const o = JSON.parse(localStorage.getItem('qqq-going') || 'null'), m = o?.rec?.moves; if (o && o.game === game && o.at > g.t0 && Array.isArray(m) && g.lines.some(l => l.slice(0, 10).every((x, i) => JSON.stringify(x) === JSON.stringify(m[i])))) own = o.rec; } catch {}
+      const ask = { p_game: game, p_lines: g.lines, p_you: g.you, p_first: g.first, p_foe: g.foe, p_times: g.times.map(tenth), p_start: g.t0/1000 };
+      const go = k => setTimeout(() => rpc('same_game', { ...ask, p_own: k ? null : own }).then(n => n > 0 ? done(n) : k < 2 && go(k + 1)).catch(e => { if (/cloud 404/.test(e.message)) Records.noTwin = true; }), [2500, 20000, 90000][k]); go(0);
+    },
+    // found out after it was saved: this device keeps it with the record
+    mark({ game, id }, twin) { try { const db = this.all(), r = (db[game] || []).find(x => x.id === id); if (r) { r.twin = twin; localStorage.setItem(KEY, JSON.stringify(db)); } } catch {} },
     // the game goes back to its first n moves: called while the list still shows the moves that go
     cut(n) {
       const t = MoveList.texts.slice(n).map(x => String(x).slice(0, 60)); if (!t.length) return;

@@ -450,7 +450,7 @@
     function play(code) {
       if (!live || view || over() || (setup() && !loading)) return false;
       const g = game, s = tip(g), t = G.next(s, code); if (!t) return false;
-      g.line.codes.push(code); g.line.at.push(t); g.times.push(loading ? null : spent ?? Math.max(0, Date.now() - turnAt)); spent = null; turnAt = Date.now(); notice = ''; if (!film) hand.clear();
+      g.line.codes.push(code); g.line.at.push(t); g.times.push(loading ? null : spent ?? Math.max(0, Date.now() - turnAt)); spent = null; turnAt = Date.now(); notice = ''; if (!film) hand.clear(); if (g.mode === 'ai' && !loading && !film && !g.practice) Records.going(G.id, { you: G.colors[g.mySeat], moves: g.line.codes, times: g.times, t0: g.t0 });
       if (loading) return true;
       heavy = weigh(s, t); StageScene.weight(heavy); knock = t.over !== null ? 30 : (g.mode !== 'local' && s.turn !== g.mySeat ? 18 : 8) + Math.round(18*heavy); if (StageScene.on && !still.matches) setTimeout(felt, t.over !== null ? 1500 : 900); else felt();
       if (t.over !== null) { finale(); save(); }
@@ -510,7 +510,7 @@
       const E = G.elo && g.mode === 'ai' && !g.again, was = E && rating(), now = E && !Records.undos.length && g.line.codes.length >= 4 ? moved(was, foeOf(g), result) : null; g.elo = E ? [was.r, now?.r] : null;
       const r = Records.save({ game: G.id, mode: g.mode, level: g.mode === 'ai' ? g.level : null, ...(G.elo && g.mode === 'ai' ? { foe: foeOf(g) } : null), ...(now ? { elo: now } : null), you: g.mode === 'local' ? null : G.colors[g.mySeat], ...(g.mode === 'local' && g.blue ? { blue: 1 } : {}), result, reason: tip(g).reason === 'resign' ? 'resign' : G.why ? tip(g).reason : w === 2 ? 'draw' : G.reason, ...G.keep?.(tip(g)),
         moveCount: g.line.codes.length, moves: g.line.codes.slice(), durationSec: Math.round((Date.now() - g.t0)/1000), times: g.times.map(x => x == null ? null : Math.round(x/100)) });      // times in tenths of a second
-      kept = null; if (now) try { localStorage.setItem(RKEY, JSON.stringify({ ...now, at: r?.date || new Date().toISOString() })); } catch { }
+      g.kept = r && { game: r.game, id: r.id }; kept = null; if (now) try { localStorage.setItem(RKEY, JSON.stringify({ ...now, at: r?.date || new Date().toISOString() })); } catch { }
       if (r) { g.prize = g.again ? null : Records.prize(r); if (g.mode === 'ai') window.Stats?.record(G.id, g.level, result); renderRecords(); }
     }
     // a game that is left in the middle (the back key, the home button, a closed page) waits, and goes on when the page opens again. waits: one from before is still kept
@@ -649,8 +649,12 @@
       return out;
     }
     const roomOver = g => g.mode === 'online' && g === game && document.body.classList.contains('ol-over');
+    const foeSays = () => game.twin ? TWIN : foeAlike ? '상대 수가 AI와 아주 비슷해요' : '', TWIN = '상대가 이 판을 AI와 똑같이 뒀어요';
     function alike() {
-      if (!G.fair) return; const { g } = cur(), on = g.mode === 'online' && !setup() && (!!g.rec || over(g) || roomOver(g)), box = $('alike'); box.hidden = !on; foeAlike = false; if (!on) return;
+      const { g } = cur(), box = $('alike'), on = g.mode === 'online' && !setup() && (!!g.rec || over(g) || roomOver(g)); foeAlike = false;
+      // the same game against an AI at the same time (records.js): asked once, right after the game
+      if (on && !g.rec && g.twin === undefined) { g.twin = 0; Records.twin(G.id, { lines: [g.line.codes], you: G.colors[g.mySeat], first: g.line.at[0].turn === g.mySeat, foe: g.line.codes.map((_, i) => g.line.at[i].turn !== g.mySeat), times: g.times, t0: g.t0 }, n => { g.twin = n; if (g.kept) Records.mark(g.kept, n); if (g === game) refresh(); }); }
+      if (g.rec) g.twin = g.rec.twin; box.hidden = !on || !G.fair && !g.twin; box.classList.toggle('sure', !!g.twin); if (box.hidden) return; if (g.twin) return setLine($('alikeSay'), TWIN);
       const one = likeness(g); if (one && !g.rec) met.set(g.t0, one); const list = g.rec ? one ? [one] : [] : [...met.values()], [me, foe] = [0, 1].map(k => list.reduce((s, x) => ({ n: s.n + x[k].n, same: s.same + x[k].same, w: s.w + x[k].w }), { n: 0, same: 0, w: 0 }));
       [me, foe].forEach((s, k) => { const row = box.children[k + 1], p = s.n ? Math.round(100*s.same/s.n) : 0; row.style.setProperty('--q', p + '%'); row.style.setProperty('--c', colorOf(g, k ? 1 - g.mySeat : g.mySeat)); setLine(row.lastChild, s.n ? p + '%' : '–'); });
       foeAlike = !!one && foe.n >= 8 && foe.w > 4; setLine($('alikeN'), !g.rec && met.size > 1 ? `이 방에서 둔 ${met.size}판` : '');
@@ -690,8 +694,8 @@
       const btns = [], wait = closing(), end = ended() && !wait, away = !!window.Online?.alone, gone = mode === 'online' && (onlineOn() || away) && document.body.classList.contains('ol-over') && !end && !wait && !view; let text = '';
       document.body.classList.toggle('closing', wait); document.body.classList.toggle('recording', !!view?.g.rec); document.body.classList.toggle('viewing', !!view); viewer();
       if (view) { text = `기록 보기 · ${view.n} / ${view.g.line.codes.length}`; btns.push(['닫기', closeReplay]); }
-      else if (end) { text = result(game, tip(game)) + (game.elo && mode === 'ai' ? game.elo[1] ? ' · ' + eloLine(...game.elo) : Records.undos.length ? ' · Elo 미반영' : '' : '') + (mode === 'online' && notice ? ' · ' + notice : '') + (foeAlike ? ' · 상대 수가 AI와 아주 비슷해요' : ''); btns.push(...(G.vague ? [['기록 보기', () => showAt(game.line.codes.length - 1)]] : [['돌아보기', review]]), ...(mode === 'online' ? roomBtns(away) : [['새 게임', askNew, true]])); }
-      else if (gone) { text = (notice || '게임이 끝났어요') + (foeAlike ? ' · 상대 수가 AI와 아주 비슷해요' : ''); btns.push(...roomBtns(away)); }
+      else if (end) { text = result(game, tip(game)) + (game.elo && mode === 'ai' ? game.elo[1] ? ' · ' + eloLine(...game.elo) : Records.undos.length ? ' · Elo 미반영' : '' : '') + (mode === 'online' && notice ? ' · ' + notice : '') + (foeSays() && ' · ' + foeSays()); btns.push(...(G.vague ? [['기록 보기', () => showAt(game.line.codes.length - 1)]] : [['돌아보기', review]]), ...(mode === 'online' ? roomBtns(away) : [['새 게임', askNew, true]])); }
+      else if (gone) { text = (notice || '게임이 끝났어요') + (foeSays() && ' · ' + foeSays()); btns.push(...roomBtns(away)); }
       else if (mode === 'online' && !onlineOn()) text = window.Online?.status || '방을 만들거나 코드로 참가하세요';
       else if (!wait) text = toast || notice;
       line({ text, btns, end: end || gone, res: gone || game.mode === 'local' || tip(game).over === 2 ? 'end' : tip(game).over === game.mySeat ? 'win' : 'loss', prize: end && [game.prize, 'AI ' + LV[game.level]] });
