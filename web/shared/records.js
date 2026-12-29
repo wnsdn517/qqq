@@ -159,7 +159,7 @@
     KEY, MAX, LEVEL, levelOf, MODE, modelOf, undosOf, quit, endOf, quitLine,
     // what the card of a saved game tells besides: a special ending, moves taken back
     tags(r, usual) {
-      const l = [endOf(r, usual), undosOf(r).length ? `무르기 ${undosOf(r).length}번` : '', r.twin ? 'AI와 같은 판 · 통계 제외' : ''].filter(Boolean); if (!l.length) return '';
+      const l = [endOf(r, usual), undosOf(r).length ? `무르기 ${undosOf(r).length}번` : '', r.twin ? 'AI와 같은 판 · 통계 제외' : '', ...(r.hr || [])].filter(Boolean); if (!l.length) return '';
       const e = el('span', 'rb-tags'); for (const t of l) e.append(el('i', null, t)); return e;
     },
     // 무르기 in the game on the page, oldest first: save() puts them into the record. A page empties it when a game begins
@@ -206,7 +206,7 @@
         db[r.game] = [r, ...this.list(r.game)].slice(0, MAX);
         localStorage.setItem(KEY, JSON.stringify(db));
         try { const s = readStats(); s[r.game] = tally(s[r.game] || {}, r); localStorage.setItem(SKEY, JSON.stringify(s)); } catch {}
-        Cloud.report(r); this.last = r; Sync.put(r.game, r.id);
+        if (!r.house) Cloud.report(r); this.last = r; Sync.put(r.game, r.id);
         return r;
       } catch { return null; }   // quota or private mode: fail quietly, the game keeps working
     },
@@ -466,13 +466,13 @@
   };
   const modeText = r => (r.watch ? 'AI끼리' : MODE[r.mode] || r.mode || '') + (r.engine ? ' · ' + (r.engineName || r.engine) : r.model && Records.models ? ' · ' + (Records.models.info(r.model) || [r.model])[0] : '')
     + (r.mode === 'ai' && (Records.models ? Records.models.levels[r.level] : levelName(r)) && !(r.engine && !Records.models) ? ' · ' + (Records.models ? Records.models.levels[r.level] : levelName(r)) : '')
-    + (r.custom ? ' · 이어 둔 판' : '');
+    + (r.house ? ' · 하우스룰' + (r.hr || []).map(x => ' · ' + x).join('') : '') + (r.custom ? ' · 이어 둔 판' : '');
   const resText = r => ({ win: '승리', loss: '패배', draw: '무승부', p1: '선공 승', p2: '후공 승' })[r.result] || '';
   const modeKey = r => r.watch ? 'watch' : r.mode || '';
   const MODEF = { ai: 'AI 대전', local: '둘이서', online: '온라인', watch: 'AI끼리' };
   // summary of a record list: games, w/l/d (results with a side), streaks, averages
   function summary(recs) {
-    recs = recs.filter(r => !r.twin);
+    recs = recs.filter(r => !r.twin && !r.house);      // house rules have numbers of their own
     const t = { n: recs.length, w: 0, l: 0, d: 0, moves: 0, dur: 0, durN: 0, best: 0, cur: 0, curKind: '' };
     let run = 0, runKind = '';
     for (const r of recs) {
@@ -605,7 +605,7 @@
         const dl = dayLabel(r.date);
         if (dl !== day) {
           day = dl;
-          const same = recs.filter(x => dayLabel(x.date) === dl), w = same.filter(x => !x.twin && x.result === 'win').length, l = same.filter(x => !x.twin && x.result === 'loss').length;
+          const same = recs.filter(x => dayLabel(x.date) === dl), w = same.filter(x => !x.twin && !x.house && x.result === 'win').length, l = same.filter(x => !x.twin && !x.house && x.result === 'loss').length;
           const h = el('li', 'rec-day', dl);
           h.append(el('span', null, `${same.length}판` + (w + l ? ` · ${w}승 ${l}패` : '')));
           ul.append(h);

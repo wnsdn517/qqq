@@ -72,13 +72,13 @@ float box2(vec2 p, vec2 b, float r){ vec2 d = abs(p) - b + r; return length(max(
   // square tables: NC cells a side, PITCH apart, tiles 2*TH wide (the art defines the three before this)
   const GRID = `
 float slabSd(vec2 p){ return box2(p, vec2(262.), 20.); }
-float rimSd(vec2 p){ return max(slabSd(p), -box2(p, vec2(251.), 9.)); }
+float rimSd(vec2 p){ float in2 = box2(p, vec2(251.), 9.); /*RIM*/ return max(slabSd(p), -in2); }
 // distance to the nearest tile (< 0 inside), with the direction out of it
 float tileSd(vec2 p, out vec2 id, out vec2 g){
   vec2 q = p/PITCH + NC*.5; id = clamp(floor(q), 0., NC - 1.);
   vec2 l = (q - id - .5)*PITCH, d = abs(l) - TH + 7.5, m = max(d, 0.);
   g = sign(l)*(d.x > 0. && d.y > 0. ? normalize(m) : d.x > d.y ? vec2(1,0) : vec2(0,1));
-  return length(m) + min(max(d.x, d.y), 0.) - 7.5;
+  /*HOLE*/ return length(m) + min(max(d.x, d.y), 0.) - 7.5;
 }
 vec2 cellAt(vec2 id){ return (id - NC*.5 + .5)*PITCH; }
 `;
@@ -244,7 +244,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
   }
   // [vertex, fragment] of the lamp, the table, the pieces made of triangles and the room behind. The home page has the driver make them ready too (warm.js): only the very same text is found again
   function sources(art) {
-    const { both, view, grid, own } = art.glsl, all = grid ? both.replace('/*GRID*/', GRID) : both;
+    const { both, view, grid, own } = art.glsl, all = grid ? both.replace('/*GRID*/', GRID.replace('/*RIM*/', art.glsl.rim || '').replace('/*HOLE*/', art.glsl.hole || '')) : both;
     return [[VS, LFS(all, art.lm || LM)], [VS, FS(all, view, grid, own)], art.mesh ? [MESHV(art.mesh), MESHF(all, view, grid, art.mesh)] : null, art.sky ? [VS, SKYFS(art.sky.frag)] : null];
   }
   function compile() { [lamp, main, solid] = sources(art).slice(0, 3).map(s => s && program(s[1], s[0])); }

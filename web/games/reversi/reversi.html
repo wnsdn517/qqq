@@ -25,6 +25,8 @@
 <script src="../ai-kit.js"></script>
 <script src="../stage-scene.js"></script>
 <script src="../reversi-scene.js"></script>
+<script src="../reversi-house.js"></script>
+<script src="../house.js"></script>
 <script src="../quoridor-sound.js"></script>
 <script src="../online.js"></script>
 <script>
@@ -305,9 +307,23 @@ const brain = rule => brains[rule = OWN.includes(rule) ? rule : 'must'] ||= (() 
 // A skip is not in the list of moves; a pass by choice is
 const PASS = 99, RULES = { free: 1, must: 0, none: 2, count: 3 }, ruleOf = o => o && Object.hasOwn(RULES, o.rule) ? o.rule : 'must';
 let rule = 'must'; try { const k = localStorage.getItem('oth-rule'); rule = k === 'none' ? 'count' : ruleOf({ rule: k }); } catch { }
-const start = o => ({ b: Int8Array.from(E.newBoard()), turn: 0, over: null, rule: o ? ruleOf(o) : rule, old: !!(o && o.old), passed: false, gave: -1 });
-const P = seat => seat ? -1 : 1, legal = s => s.over === null ? s.can ||= E.moves(s.b, P(s.turn)) : [], cell = q => (Math.floor(q/10) - 1)*8 + q % 10 - 1, square = k => (k >> 3)*10 + 11 + (k & 7);
+// A game under house rules (house.js) lives in s.h, a position of reversi-house.js; its moves are 100 + the square there, so nothing meant for the board of 8 mistakes them for its own
+const RH = window.ReversiHouse, inHouse = h => ({ h, b: h.b, turn: h.turn, over: h.over, rule: 'must', old: false, passed: false, gave: -1, ...(h.over === null ? null : { reason: h.over === 2 ? 'draw' : 'no-moves' }) });
+const wide = s => s.h ? s.h.n : 8, cellOf = (s, q) => s.h ? q - 100 : cell(q), codeOf = (s, k) => s.h ? k + 100 : square(k), stones = (s, seat) => s.h ? RH.count(s.h, seat) : E.count(s.b, P(seat));
+const HOUSE = House({ id: 'reversi', store: 'oth-', rules: [
+  { key: 'size', name: '판 크기', about: '88칸은 10×10에서 네 귀퉁이를 세 칸씩 잘라낸 판이에요', sign: '<rect x="4.500" y="4.500" width="15" height="15" rx="2.500"/><path d="M12 4.500v15M4.500 12h15"/>', options: [['8', '8×8'], ['6', '6×6'], ['10', '10×10'], ['88', '88칸']] },
+  { key: 'goal', name: '안티 리버시', about: '돌이 적은 쪽이 이겨요', sign: '<circle cx="8.500" cy="12" r="4" fill="currentColor"/><path d="M15.500 7v10M12.500 14l3 3 3-3"/>', options: [['most', '많은 쪽'], ['least', '안티']] },
+  { key: 'open', name: 'XOT', about: '비슷한 형세로 짜 둔 첫 8수를 아무거나 뽑아, 그 뒤부터 둬요. 8×8에서만', sign: '<rect x="4.500" y="4.500" width="15" height="15" rx="3.500"/><path d="M9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01" stroke-width="2.600"/>', options: [['none', '없음'], ['xot', 'XOT']] },
+  { key: 'hand', name: '핸디캡', about: '나중에 두는 쪽이 모서리에 돌을 놓고 시작해요', sign: '<path d="M4.500 9.500v-5h5M19.500 14.500v5h-5"/><circle cx="6.800" cy="17.200" r="1.800" fill="currentColor"/><circle cx="17.200" cy="6.800" r="1.800" fill="currentColor"/>', options: [['0', '없음'], ['1', '1개', '핸디캡 1개'], ['2', '2개', '핸디캡 2개'], ['3', '3개', '핸디캡 3개'], ['4', '4개', '핸디캡 4개']] },
+], fix(v, key) {      // the drawn openings are for the bare board of 8; a cut corner holds no stone
+  if (v.open === 'xot' && (v.size !== '8' || v.hand !== '0')) key === 'open' ? Object.assign(v, { size: '8', hand: '0' }) : v.open = 'none'; if (v.size === '88' && v.hand !== '0') key === 'hand' ? v.size = '10' : v.hand = '0'; return v;
+}, start: v => ({ house: houseOf(v, v.open === 'xot' ? RH.balanced(Math.random) : []) }), picture(v) { const p = drawn(start({ house: houseOf(v, v.open === 'xot' ? RH.balanced(() => .3) : []) }), 0, 150); return `<svg class="rb-board st-pic" viewBox="0 0 150 150" aria-hidden="true">${p.under}${p.over}</svg>`; } });
+const houseOf = (v, open) => ({ size: v.size === '88' ? 10 : +v.size, cut: v.size === '88', least: v.goal === 'least', hand: +v.hand, open });
+const tagsOf = o => HOUSE.tags({ size: o.cut ? '88' : String(o.size), goal: o.least ? 'least' : 'most', open: o.open.length ? 'xot' : 'none', hand: String(o.hand) });
+const start = o => { const h = o && o.house && RH.start(o.house); return h ? inHouse(h) : usual(o); }, usual = o => ({ b: Int8Array.from(E.newBoard()), turn: 0, over: null, rule: o ? ruleOf(o) : rule, old: !!(o && o.old), passed: false, gave: -1 });
+const P = seat => seat ? -1 : 1, legal = s => s.over === null ? s.can ||= s.h ? RH.moves(s.h).map(k => k + 100) : E.moves(s.b, P(s.turn)) : [], cell = q => (Math.floor(q/10) - 1)*8 + q % 10 - 1, square = k => (k >> 3)*10 + 11 + (k & 7);
 function next(s, q) {
+  if (s.h) { const h = RH.next(s.h, q - 100); return h && inHouse(h); }
   if (s.over !== null || !Number.isInteger(q)) return null;
   const by = s.turn, turn = 1 - by, can = (b, seat) => E.moves(b, P(seat)).length > 0, at = (b, turn, passed, gave = -1) => ({ b, turn, over: null, rule: s.rule, old: s.old, passed, gave });
   const end = b => { const d = E.count(b, 1) - E.count(b, -1), over = d > 0 ? 0 : d < 0 ? 1 : 2; return { ...at(b, turn, false), over, reason: over === 2 ? 'draw' : 'no-moves' }; };
@@ -322,21 +338,27 @@ function next(s, q) {
 }
 // An online list begins with the room's rule, {rule}, chosen by the host; every later entry is a move.
 // Who made each entry (0 for the rule), or null where one is not valid
-const roomRule = h => h && typeof h === 'object' && Object.hasOwn(RULES, h.rule) ? { rule: h.rule } : null;
+const roomRule = h => !h || typeof h !== 'object' ? null : h.rule === 'house' ? h.house && RH.start(h.house) ? { house: RH.clean(h.house) } : null : Object.hasOwn(RULES, h.rule) ? { rule: h.rule } : null;
 function sidesOf(list) {
   if (!Array.isArray(list)) return null; if (!list.length) return []; const h = roomRule(list[0]); if (!h) return null;
   let s = start(h); const out = [0]; for (const q of list.slice(1)) { const t = next(s, q); if (!t) return null; out.push(P(s.turn)); s = t; }
   return out;
 }
 const how = s => ({ rule: RULES[s.rule], passed: s.passed });      // what the search must know besides the board
-const colours = (s, color) => E.SQ.map(q => s.b[q] ? color(s.b[q] === 1 ? 0 : 1) : -1), flips = (s, q) => E.flipsOf(s.b, q, P(s.turn)).map(cell);
+const colours = (s, color) => (s.h ? Array.from(s.b) : E.SQ.map(q => s.b[q])).map(v => v === 1 || v === -1 ? color(v === 1 ? 0 : 1) : v ? -2 : -1), flips = (s, q) => s.h ? RH.next(s.h, q - 100)?.flipped || [] : E.flipsOf(s.b, q, P(s.turn)).map(cell);      // -2: no square there
+// a small picture of a position
+function drawn(s, home, S) {
+  const n = wide(s), u = S/(n + .6), m = (S - n*u)/2, d = [['', ''], ['', '']]; let sq = '';
+  colours(s, c => c).forEach((c, k) => { if (c === -2) return; const x = m + (k % n)*u, y = m + Math.floor(k/n)*u; sq += `M${(x + .7).toFixed(1)} ${(y + .7).toFixed(1)}h${(u - 1.4).toFixed(1)}v${(u - 1.4).toFixed(1)}h-${(u - 1.4).toFixed(1)}z`; if (c >= 0) { const r = +(u*.36).toFixed(1); d[c === home ? 0 : 1][0] += `M${(x + u/2 - r).toFixed(1)} ${(y + u/2).toFixed(1)}a${r.toFixed(1)} ${r.toFixed(1)} 0 1 0 ${(2*r).toFixed(1)} 0a${r.toFixed(1)} ${r.toFixed(1)} 0 1 0 -${(2*r).toFixed(1)} 0`; } });
+  return { under: `<path class="sq" d="${sq}"/>`, over: `<g class="pcs"><path class="pc c0" d="${d[0][0]}"/><path class="pc c1" d="${d[1][0]}"/></g>` };
+}
 // points of the search worth one log-odd, by how many squares are filled: from 200 games of the engine against itself, softened for people
 const SCALE = [[4, 780], [15, 750], [24, 640], [32, 540], [39, 430], [45, 310], [54, 220], [64, 200]];
 const scale = n => { let i = 1; while (i < SCALE.length - 1 && n > SCALE[i][0]) i++; const [a, x] = SCALE[i - 1], [b, y] = SCALE[i]; return x + (y - x)*Math.max(0, Math.min(1, (n - a)/(b - a))); };
 const LOOK = [null, { wtime: 90, wdepth: 6, wexact: 10, wwld: 12, wexactTime: 300, free: { wexact: 9, wwld: 10 } }, { wtime: 320, wdepth: 10, wexact: 14, wwld: 16, wexactTime: 1200, free: { wexact: 11, wwld: 12 } }];
 
 Stage.field('패스', [['free', '허용'], ['must', '강제'], ['count', '막히면 끝']], () => rule, v => { rule = v; try { localStorage.setItem('oth-rule', v); } catch { } },
-  () => ({ free: '아마추어룰 · 둘 곳이 있어도 패스할 수 있고, 둘 다 패스하면 끝나요. 돌 수가 같으면 끝낸 쪽이 져요', must: '현대룰 · 둘 곳이 없을 때만 차례가 넘어가요', count: '한쪽이 둘 곳이 없으면 바로 끝나고, 돌이 많은 쪽이 이겨요' })[rule], 'pass');
+  () => ({ free: '하우스룰 · 둘 곳이 있어도 패스할 수 있어요. 둘 다 패스하면 끝나고, 돌 수가 같으면 마지막에 패스한 쪽이 져요', must: '공식 룰 · 둘 곳이 없을 때만 차례가 넘어가요', count: '한쪽이 둘 곳이 없으면 바로 끝나고, 돌이 많은 쪽이 이겨요' })[rule], 'pass');
 let pass = () => {};
 // the picture of the notice, from the levels people knew: 쉬움 and 보통 turn over to a lower Elo, then the new 어려움 drops in between, and 강함 stays
 const NEWS = (() => {
@@ -360,7 +382,8 @@ const NEWS = (() => {
 })();
 Stage.mount({
   id: 'reversi', title: '리버시', hues: ['초록', '회색'], colors: [1, -1], store: 'oth-', turns: false, calm: 850, settle: 1400, big: [3, 17], pace: 950, knock: 'put', reason: 'no-moves',
-  why: s => s.reason === 'stuck' ? '둘 곳이 없어져 끝났어요' : s.reason === 'closed' ? '동점에서 끝낸 쪽이 졌어요' : '', from: r => ({ rule: ruleOf(r), old: !r.v }), keep: s => ({ rule: s.rule, ...(s.old ? {} : { v: 2 }) }), room: { head: s => ({ rule: s.rule }), read: roomRule }, demoStart: { rule: 'must' },
+  why: s => s.reason === 'stuck' ? '둘 곳이 없어져 끝났어요' : s.reason === 'closed' ? '동점에서 끝낸 쪽이 졌어요' : '', house: HOUSE, blind: s => !!s.h, artOf: s => s.h ? ReversiScene.of(s.h.n, s.h.opt.cut) : null,
+  from: r => ({ rule: ruleOf(r), old: !r.v, house: r.house }), keep: s => s.h ? { house: s.h.opt, hr: tagsOf(s.h.opt), v: 2 } : { rule: s.rule, ...(s.old ? {} : { v: 2 }) }, room: { head: s => s.h ? { rule: 'house', house: s.h.opt } : { rule: s.rule }, read: roomRule }, demoStart: { rule: 'must' },
   levels: { auto: '자동', skilled: '어려움' }, elo: { of: ELO, was: WAS, near: nearElo }, news: { at: '2026-12-29T08:22:00.000Z', title: '리버시 난이도가 바뀌고 낮아졌습니다', text: '쉬움과 보통은 더 쉬워졌고, 어려움이 새로 생겼어요. 숫자는 세기를 나타내는 Elo예요', picture: NEWS },
   foes: {
     auto: { sign: '<circle cx="12" cy="12" r="6.500"/><circle cx="12" cy="12" r="2.600" fill="currentColor"/>', about: '나보다 조금 강한 상대가 나와요. 이기면 더 강해지고, 지면 약해져요' },
@@ -370,10 +393,10 @@ Stage.mount({
     hard: { power: 5, sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '초반부터 깊이 읽고, 마지막 스무 칸은 실수 없이 둬요', bad: '생각이 오래 걸려요' },
   },
 
-  start, next, any: (s, chance) => legal(s)[chance ? Math.floor(Math.random()*legal(s).length) : 0], key: s => s.turn + s.rule + (s.passed ? 'p' : '') + E.SQ.map(q => s.b[q] + 1).join(''), text: q => q === PASS ? '패스' : 'abcdefgh'[q % 10 - 1] + Math.floor(q/10),
-  tally(s, seat) { const n = E.count(s.b, P(seat)); return { n, title: `돌 ${n}개`, state: s.gave === seat ? '패스했어요' : s.over === null && s.rule === 'free' && !s.old && s.passed && s.turn === seat && n*2 === 64 - E.count(s.b, 0) ? '지금 패스하면 져요' : s.gave === 1 - seat ? '패스하면 끝나요' : s.rule === 'none' && s.turn === seat && E.count(s.b, 0) === 60 ? '둘 곳이 없으면 바로 져요' : s.rule === 'count' && s.turn === seat && E.count(s.b, 0) === 60 ? '한쪽이 막히면 바로 끝나요' : '' }; },
+  start, next, any: (s, chance) => legal(s)[chance ? Math.floor(Math.random()*legal(s).length) : 0], key: s => s.h ? 'h' + s.turn + JSON.stringify(s.h.opt) + s.b.join('') : s.turn + s.rule + (s.passed ? 'p' : '') + E.SQ.map(q => s.b[q] + 1).join(''), text: (q, s) => s && s.h ? RH.name(s.h, q - 100) : q === PASS ? '패스' : 'abcdefgh'[q % 10 - 1] + Math.floor(q/10),
+  tally(s, seat) { const n = stones(s, seat); if (s.h) return { n, title: `돌 ${n}개`, state: '' }; return { n, title: `돌 ${n}개`, state: s.gave === seat ? '패스했어요' : s.over === null && s.rule === 'free' && !s.old && s.passed && s.turn === seat && n*2 === 64 - E.count(s.b, 0) ? '지금 패스하면 져요' : s.gave === 1 - seat ? '패스하면 끝나요' : s.rule === 'none' && s.turn === seat && E.count(s.b, 0) === 60 ? '둘 곳이 없으면 바로 져요' : s.rule === 'count' && s.turn === seat && E.count(s.b, 0) === 60 ? '한쪽이 막히면 바로 끝나요' : '' }; },
   keys: [{ id: 'passBtn', show: s => s.rule === 'free', label: s => s.passed ? '끝내기' : '패스', on: s => s.over === null, run() { pass(); } }],
-  score: (s, home) => E.count(s.b, P(home)) + ' : ' + E.count(s.b, -P(home)),
+  score: (s, home) => stones(s, home) + ' : ' + stones(s, 1 - home),
 
   async ask(s, level, elo) {
     const L = kit(level, elo); if (L === LEVELS.hard) level = 'hard';
@@ -388,6 +411,7 @@ Stage.mount({
   ponder(s, level, elo) { const L = kit(level, elo), o = { ...L, ...(s.rule === 'free' ? L.free : null) }; const { ai } = brain(s.rule); if (!o.ponder || !ai.wasm) return; while (s.rule !== 'free' && s.over === null && legal(s).length === 1) s = next(s, legal(s)[0]); if (s.over === null) ai.ponder(Infinity, 60, 'search', Array.from(s.b), P(s.turn), { wtime: 1000, wexactTime: 1000, wmpc: o.wmpc, wexact: o.pexact, wwld: o.pwld, ...how(s) }); },
   stop: () => { for (const b of Object.values(brains)) b.ai.stop(); },
   async judge(s0, k) {
+    if (s0.h) return null;
     const { wasm, eye } = brain(s0.rule); if (!await wasm) return null;
     let s = s0, only = null; while (s.over === null && s.rule !== 'free' && legal(s).length === 1) { const q = legal(s)[0]; only ??= q; s = next(s, q); }      // the search gives a forced move no score (0 would read as an even game): judge what it leads to
     if (s.over !== null) return { x: s.over === 2 ? 0 : s.over ? -5 : 5, best: only, sure: true };
@@ -395,22 +419,18 @@ Stage.mount({
     const sure = r.exact || r.wld, x = sure ? Math.sign(r.score)*(r.exact ? 3 + Math.min(3, Math.abs(r.score)/8) : 4) : r.score/scale(64 - E.count(s.b, 0)); return { x: p*x, best: only ?? r.move, sure };
   },
 
-  rule: s => ({ free: '패스 허용', must: '패스 강제', none: '패스 없음', count: '막히면 끝 규칙' })[s.rule],
+  rule: s => s.h ? tagsOf(s.h.opt).join(' · ') : ({ free: '패스 허용', must: '패스 강제', none: '패스 없음', count: '막히면 끝 규칙' })[s.rule],
   scene(s, prev, q, ui) {
-    const at = q => q && q !== PASS ? q : 0, show = at(ui.better) || ui.hot || 0; return { b: colours(s, ui.color), last: at(q) ? cell(q) : -1, dots: ui.better ? [at(ui.played)].filter(Boolean).map(cell) : ui.can ? legal(s).map(cell) : [], hot: show ? cell(show) : -1, will: show ? flips(s, show) : [] };
+    const at = q => q && q !== PASS ? q : 0, show = at(ui.better) || ui.hot || 0; const cell = q => cellOf(s, q); return { size: wide(s), b: colours(s, ui.color), last: at(q) ? cell(q) : -1, dots: ui.better ? [at(ui.played)].filter(Boolean).map(cell) : ui.can ? legal(s).map(cell) : [], hot: show ? cell(show) : -1, will: show ? flips(s, show) : [] };
   },
   flat(g) {
-    const at = k => [((k & 7) - 3.5)*62 + 262, ((k >> 3) - 3.5)*62 + 262], C = (k, r, cls) => { const [x, y] = at(k); return `<circle class="${cls}" cx="${x}" cy="${y}" r="${r}"/>`; }; let o = '<rect class="bed" x="8" y="8" width="508" height="508" rx="16"/>';
-    for (let k = 0; k < 64; k++) { const [x, y] = at(k), last = k === g.last; o += `<rect class="${last ? `was c${g.b[k]}` : 'cell'}" x="${x - 29}" y="${y - 29}" width="58" height="58" rx="6"/>`; if (g.b[k] >= 0) o += C(k, 23.5, `pc c${g.b[k]}${g.win >= 0 && g.win !== null && g.b[k] !== g.win ? ' dim' : ''}`) + C(k, 22.5, `rim c${g.b[k]}`); if (g.will.includes(k)) o += C(k, 26, `rim c${g.turn}`); }
+    const N = g.size || 8, u = 496/N, z = u/62, at = k => [(k % N - N/2 + .5)*u + 262, (Math.floor(k/N) - N/2 + .5)*u + 262], C = (k, r, cls) => { const [x, y] = at(k); return `<circle class="${cls}" cx="${x}" cy="${y}" r="${r*z}"/>`; }; let o = '<rect class="bed" x="8" y="8" width="508" height="508" rx="16"/>';
+    for (let k = 0; k < N*N; k++) { if (g.b[k] === -2) continue; const [x, y] = at(k), last = k === g.last; o += `<rect class="${last ? `was c${g.b[k]}` : 'cell'}" x="${x - 29*z}" y="${y - 29*z}" width="${58*z}" height="${58*z}" rx="6"/>`; if (g.b[k] >= 0) o += C(k, 23.5, `pc c${g.b[k]}${g.win >= 0 && g.win !== null && g.b[k] !== g.win ? ' dim' : ''}`) + C(k, 22.5, `rim c${g.b[k]}`); if (g.will.includes(k)) o += C(k, 26, `rim c${g.turn}`); }
     for (const k of g.dots) if (k !== g.hot) o += C(k, 7, `can c${g.turn}`); if (g.hot >= 0) o += C(g.hot, 23.5, `pc ghost c${g.turn}`); return o;
   },
-  say: q => q === PASS ? { at: [[0, 236, 24]], word: '패스' } : ({ at: [[(q % 10 - 4.5)*62, (Math.floor(q/10) - 4.5)*62, 60]] }),
-  coords: Array.from({ length: 8 }, (_, i) => `<text x="${45 + i*62}" y="521">${'abcdefgh'[i]}</text><text x="5" y="${49 + i*62}">${i + 1}</text>`).join(''),
-  picture(s, home, S) {
-    const u = S/8.6, m = (S - 8*u)/2, d = [['', ''], ['', '']]; let sq = '';
-    for (let k = 0; k < 64; k++) { const x = m + (k & 7)*u, y = m + (k >> 3)*u, v = s.b[square(k)]; sq += `M${(x + .7).toFixed(1)} ${(y + .7).toFixed(1)}h${(u - 1.4).toFixed(1)}v${(u - 1.4).toFixed(1)}h-${(u - 1.4).toFixed(1)}z`; if (v) { const r = +(u*.36).toFixed(1); d[(v === 1 ? 0 : 1) === home ? 0 : 1][0] += `M${(x + u/2 - r).toFixed(1)} ${(y + u/2).toFixed(1)}a${r.toFixed(1)} ${r.toFixed(1)} 0 1 0 ${(2*r).toFixed(1)} 0a${r.toFixed(1)} ${r.toFixed(1)} 0 1 0 -${(2*r).toFixed(1)} 0`; } }
-    return { under: `<path class="sq" d="${sq}"/>`, over: `<g class="pcs"><path class="pc c0" d="${d[0][0]}"/><path class="pc c1" d="${d[1][0]}"/></g>` };
-  },
+  say: (q, s) => s && s.h ? { at: [[((q - 100) % s.h.n - s.h.n/2 + .5)*496/s.h.n, (Math.floor((q - 100)/s.h.n) - s.h.n/2 + .5)*496/s.h.n, 480/s.h.n]] } : q === PASS ? { at: [[0, 236, 24]], word: '패스' } : ({ at: [[(q % 10 - 4.5)*62, (Math.floor(q/10) - 4.5)*62, 60]] }),
+  coords: s => Array.from({ length: wide(s) }, (_, i) => `<text x="${14 + (i + .5)*496/wide(s)}" y="521">${'abcdefghij'[i]}</text><text x="5" y="${18 + (i + .5)*496/wide(s)}">${i + 1}</text>`).join(''),
+  picture: drawn,
   art: window.ReversiScene, demo: [34,35,46,33,56,47,36,37,43,57,24,13,25,14,58,63,48,65,23,52,42,53,74,66,64,75,26,16,32,62,73,85,86,76,67,84,83,21,31,41,87,22,11,12,15,72,27,68,17,38,81,18,82,71,51,61,78,88,77,28], demoFrom: 8,
 
   // how it is played: shown on the board (stage.js, showFilm)
@@ -422,8 +442,8 @@ Stage.mount({
   // press: the stone is shown where it would go and the ones it turns lean over; let go: it drops. Sliding off takes it back
   hand(api) {
     pass = () => { if (api.play(PASS)) api.sound('pick'); };
-    let hot = 0; const under = p => { const c = Math.floor(p.x/62 + 4), r = Math.floor(p.y/62 + 4); return c < 0 || r < 0 || c > 7 || r > 7 ? 0 : square(r*8 + c); }, aim = p => { const q = under(p), was = hot; hot = legal(api.state).includes(q) ? q : 0; return was !== hot; };
-    return { down(p) { if (aim(p) && hot) api.sound('pick'); }, move: aim, up(p) { const q = under(p); aim(p); if (hot) { const k = hot; if (api.play(k)) hot = 0; } else if (q && !api.state.b[q] && p.touch) api.bad(); if (p.touch) hot = 0; }, leave() { hot = 0; }, clear() { hot = 0; }, ui: () => ({ hot }) };
+    let hot = 0; const under = p => { const n = wide(api.state), c = Math.floor(p.x*n/496 + n/2), r = Math.floor(p.y*n/496 + n/2); return c < 0 || r < 0 || c >= n || r >= n ? 0 : codeOf(api.state, r*n + c); }, aim = p => { const q = under(p), was = hot; hot = legal(api.state).includes(q) ? q : 0; return was !== hot; };
+    return { down(p) { if (aim(p) && hot) api.sound('pick'); }, move: aim, up(p) { const q = under(p); aim(p); if (hot) { const k = hot; if (api.play(k)) hot = 0; } else if (q && !api.state.b[api.state.h ? q - 100 : q] && p.touch) api.bad(); if (p.touch) hot = 0; }, leave() { hot = 0; }, clear() { hot = 0; }, ui: () => ({ hot }) };
   },
 
   sides: sidesOf,
