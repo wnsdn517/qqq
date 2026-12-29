@@ -510,7 +510,7 @@
       const E = G.elo && g.mode === 'ai' && !g.again, was = E && rating(), now = E && !Records.undos.length && g.line.codes.length >= 4 ? moved(was, foeOf(g), result) : null; g.elo = E ? [was.r, now?.r] : null;
       const r = Records.save({ game: G.id, mode: g.mode, level: g.mode === 'ai' ? g.level : null, ...(G.elo && g.mode === 'ai' ? { foe: foeOf(g) } : null), ...(now ? { elo: now } : null), you: g.mode === 'local' ? null : G.colors[g.mySeat], ...(g.mode === 'local' && g.blue ? { blue: 1 } : {}), result, reason: tip(g).reason === 'resign' ? 'resign' : G.why ? tip(g).reason : w === 2 ? 'draw' : G.reason, ...G.keep?.(tip(g)),
         moveCount: g.line.codes.length, moves: g.line.codes.slice(), durationSec: Math.round((Date.now() - g.t0)/1000), times: g.times.map(x => x == null ? null : Math.round(x/100)) });      // times in tenths of a second
-      g.kept = r && { game: r.game, id: r.id }; kept = null; if (now) try { localStorage.setItem(RKEY, JSON.stringify({ ...now, at: r?.date || new Date().toISOString() })); } catch { }
+      kept = null; if (now) try { localStorage.setItem(RKEY, JSON.stringify({ ...now, at: r?.date || new Date().toISOString() })); } catch { }
       if (r) { g.prize = g.again ? null : Records.prize(r); if (g.mode === 'ai') window.Stats?.record(G.id, g.level, result); renderRecords(); }
     }
     // a game that is left in the middle (the back key, the home button, a closed page) waits, and goes on when the page opens again. waits: one from before is still kept
@@ -653,7 +653,7 @@
     function alike() {
       const { g } = cur(), box = $('alike'), on = g.mode === 'online' && !setup() && (!!g.rec || over(g) || roomOver(g)); foeAlike = false;
       // the same game against an AI at the same time (records.js): asked once, right after the game
-      if (on && !g.rec && g.twin === undefined) { g.twin = 0; Records.twin(G.id, { lines: [g.line.codes], you: G.colors[g.mySeat], first: g.line.at[0].turn === g.mySeat, foe: g.line.codes.map((_, i) => g.line.at[i].turn !== g.mySeat), times: g.times, t0: g.t0 }, n => { g.twin = n; if (g.kept) Records.mark(g.kept, n); if (g === game) refresh(); }); }
+      if (on && !g.rec && g.twin === undefined) { g.twin = 0; Records.twin(G.id, { lines: [g.line.codes], you: G.colors[g.mySeat], first: g.line.at[0].turn === g.mySeat, foe: g.line.codes.map((_, i) => g.line.at[i].turn !== g.mySeat), times: g.times, t0: g.t0 }, n => { g.twin = n; renderRecords(); if (g === game) refresh(); }); }
       if (g.rec) g.twin = g.rec.twin; box.hidden = !on || !G.fair && !g.twin; box.classList.toggle('sure', !!g.twin); if (box.hidden) return; if (g.twin) return setLine($('alikeSay'), TWIN);
       const one = likeness(g); if (one && !g.rec) met.set(g.t0, one); const list = g.rec ? one ? [one] : [] : [...met.values()], [me, foe] = [0, 1].map(k => list.reduce((s, x) => ({ n: s.n + x[k].n, same: s.same + x[k].same, w: s.w + x[k].w }), { n: 0, same: 0, w: 0 }));
       [me, foe].forEach((s, k) => { const row = box.children[k + 1], p = s.n ? Math.round(100*s.same/s.n) : 0; row.style.setProperty('--q', p + '%'); row.style.setProperty('--c', colorOf(g, k ? 1 - g.mySeat : g.mySeat)); setLine(row.lastChild, s.n ? p + '%' : '–'); });

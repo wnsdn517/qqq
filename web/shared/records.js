@@ -159,7 +159,7 @@
     KEY, MAX, LEVEL, levelOf, MODE, modelOf, undosOf, quit, endOf, quitLine,
     // what the card of a saved game tells besides: a special ending, moves taken back
     tags(r, usual) {
-      const l = [endOf(r, usual), undosOf(r).length ? `무르기 ${undosOf(r).length}번` : ''].filter(Boolean); if (!l.length) return '';
+      const l = [endOf(r, usual), undosOf(r).length ? `무르기 ${undosOf(r).length}번` : '', r.twin ? 'AI와 같은 판 · 통계 제외' : ''].filter(Boolean); if (!l.length) return '';
       const e = el('span', 'rb-tags'); for (const t of l) e.append(el('i', null, t)); return e;
     },
     // 무르기 in the game on the page, oldest first: save() puts them into the record. A page empties it when a game begins
@@ -178,10 +178,10 @@
       if (g.foe.length < 10 || Records.noTwin || !(window.__sameTest || KEPT())) return; let own = null;
       try { const o = JSON.parse(localStorage.getItem('qqq-going') || 'null'), m = o?.rec?.moves; if (o && o.game === game && o.at > g.t0 && Array.isArray(m) && g.lines.some(l => l.slice(0, 10).every((x, i) => JSON.stringify(x) === JSON.stringify(m[i])))) own = o.rec; } catch {}
       const ask = { p_game: game, p_lines: g.lines, p_you: g.you, p_first: g.first, p_foe: g.foe, p_times: g.times.map(tenth), p_start: g.t0/1000 };
-      const go = k => setTimeout(() => rpc('same_game', { ...ask, p_own: k ? null : own }).then(n => n > 0 ? done(n) : k < 2 && go(k + 1)).catch(e => { if (/cloud 404/.test(e.message)) Records.noTwin = true; }), [2500, 20000, 90000][k]); go(0);
+      const go = k => setTimeout(() => rpc('same_game', { ...ask, p_own: k ? null : own }).then(n => n > 0 ? (this.mark(game, g.lines, n), done(n)) : k < 2 && go(k + 1)).catch(e => { if (/cloud 404/.test(e.message)) Records.noTwin = true; }), [2500, 20000, 90000][k]); go(0);
     },
-    // found out after it was saved: this device keeps it with the record
-    mark({ game, id }, twin) { try { const db = this.all(), r = (db[game] || []).find(x => x.id === id); if (r) { r.twin = twin; localStorage.setItem(KEY, JSON.stringify(db)); } } catch {} },
+    // a game found to be copied from an AI counts in nobody's statistics here (summary): the mark stays with the record on this device
+    mark(game, lines, twin) { try { const is = lines.map(l => JSON.stringify(l)), db = this.all(), r = (db[game] || []).find(x => x.mode === 'online' && is.includes(JSON.stringify(x.moves))); if (r) { r.twin = twin; localStorage.setItem(KEY, JSON.stringify(db)); } } catch {} },
     // the game goes back to its first n moves: called while the list still shows the moves that go
     cut(n) {
       const t = MoveList.texts.slice(n).map(x => String(x).slice(0, 60)); if (!t.length) return;
@@ -368,7 +368,6 @@
       blocked = 0; this.tell(); if (others || this.everything().length) await this.run();
     },
     // nothing of this player on the server any more; the records of this device stay
-    async stop() { if (running) await running; const s = this.read(); if (s.k && !s.fresh) await rpc('records_forget', { p_key: s.k }); this.write({ off: 1 }); this.tell(); },
     start() { this.write({}); this.begin(); blocked = 0; return this.run(); },
     // is the server made ready for this (supabase/records-sync.sql)?
     ready() { if (!this.on()) return Promise.resolve(false); const s = this.read(); return s.at ? Promise.resolve(true) : rpc('records_sync', { p_key: newKey() }).then(() => { const c = this.read(); if (c.none) { delete c.none; this.write(c); blocked = 0; this.look(); } return true; }, () => false); },
@@ -473,6 +472,7 @@
   const MODEF = { ai: 'AI 대전', local: '둘이서', online: '온라인', watch: 'AI끼리' };
   // summary of a record list: games, w/l/d (results with a side), streaks, averages
   function summary(recs) {
+    recs = recs.filter(r => !r.twin);
     const t = { n: recs.length, w: 0, l: 0, d: 0, moves: 0, dur: 0, durN: 0, best: 0, cur: 0, curKind: '' };
     let run = 0, runKind = '';
     for (const r of recs) {
@@ -605,7 +605,7 @@
         const dl = dayLabel(r.date);
         if (dl !== day) {
           day = dl;
-          const same = recs.filter(x => dayLabel(x.date) === dl), w = same.filter(x => x.result === 'win').length, l = same.filter(x => x.result === 'loss').length;
+          const same = recs.filter(x => dayLabel(x.date) === dl), w = same.filter(x => !x.twin && x.result === 'win').length, l = same.filter(x => !x.twin && x.result === 'loss').length;
           const h = el('li', 'rec-day', dl);
           h.append(el('span', null, `${same.length}판` + (w + l ? ` · ${w}승 ${l}패` : '')));
           ul.append(h);
