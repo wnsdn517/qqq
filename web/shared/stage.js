@@ -29,7 +29,7 @@
   const COPY = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>';
   const SEND = '<path d="M9.5 14.5l5-5M8 11l-2.300 2.300a3.530 3.530 0 0 0 5 5L13 16M16 13l2.300-2.300a3.530 3.530 0 0 0-5-5L11 8"/>';
   const FIELDS = [];      // the choices with a key: {key, box, options, get, set}
-  const LV = { easy: '쉬움', normal: '보통', skilled: '어려움', hard: '강함', max: '최강' };
+  const LV = { easy: '쉬움', normal: '보통', hard: '강함', max: '최강' };
 
   function page({ title, label, logo }) {
     const seat = (id, cls) => `<div class="seat-bar ${cls}" id="bar${id}"><span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
@@ -238,6 +238,7 @@
 
   // ---------- the game ----------
   function mount(G) {
+    if (G.levels) Object.assign(LV, G.levels);      // a game may call a level by another name (chess)
     const $ = id => document.getElementById(id), svg = $('board'), wrap = svg.parentElement, still = matchMedia('(prefers-reduced-motion: reduce)'), small = matchMedia('(max-width: 899px)');
     const part = cls => { const e = document.createElementNS('http://www.w3.org/2000/svg', 'g'); e.setAttribute('class', cls); svg.append(e); return e; }, layer = part('flat'), coord = part('coord'), says = part('says');
     const store = { get(k, d) { try { return localStorage.getItem(G.store + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(G.store + k, v); } catch { } } };
