@@ -898,7 +898,7 @@ controls(); refresh();
 // ---------- rooms: two to four seats. The host sits first; every page plays the shared list by the same rules, so a move that breaks them is refused ----------
 const leaveRoom = () => { onlineSeat = -1; toSetup(); };
 Online.mount({
-  id: 'blocks', colors: [0, 1, 2, 3], colorName: c => (c + 1) + 'P', seats: () => cfg.np, sides: list => sidesOf(list), turn: () => !G || G.over || G.st.over ? null : G.st.cur,
+  id: 'blocks', colors: [0, 1, 2, 3], mine: () => G && G.mode === 'online' ? G.mySeat : null, colorName: c => (c + 1) + 'P', seats: () => cfg.np, sides: list => sidesOf(list), turn: () => !G || G.over || G.st.over ? null : G.st.cur,
   enter(c, lobby) { if (lobby) return leaveRoom(); onlineSeat = c; if (window.Online?.seatCount) cfg.np = Online.seatCount; roomNote = ''; Setup.leave(); beginGame(); }, leave: leaveRoom,
   load(ms) { if (!G || G.mode !== 'online') return; const st = BK.newState(seatsOf(G.st), G.st.N), list = []; BK.settle(st); for (const n of ms) { const m = decMove(n, st.cur); if (!m || !isLegal(st, m)) break; BK.play(st, m); list.push(m); } rebuildFrom(list); },
   play(n) { if (!G || G.mode !== 'online' || G.over) return false; const m = decMove(n, G.st.cur); if (!m || !isLegal(G.st, m)) return false; if (RV) closeReplay(); doMove(m); return true; },
