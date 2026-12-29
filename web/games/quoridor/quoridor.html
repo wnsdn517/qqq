@@ -3445,6 +3445,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     if(m === mode) return; exitView(); const go = () => { mode = m; toSetup(); };
     if(!isSetup() && moveList.length && !gameOver && mode !== 'online') UI.dropGame(go); else go();
   }
+  const fold = Stage.parts.foldRows();
   function syncControls(){
     $('tabAi').setAttribute('aria-selected', mode === 'ai');
     $('tabLocal').setAttribute('aria-selected', mode === 'local');
@@ -3464,7 +3465,6 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
       : !ext ? (ourModel === 'cnn' ? {easy: '가볍게 읽고 바로 둬요', normal: '몇 배 더 읽고 함정도 살펴요', hard: '3.5초 생각하고 함정도 살펴요'} : {easy: '2수 앞까지 읽어요', normal: '6수 앞까지 읽어요', hard: '3.5초 생각해요'})[aiLevelKey]
       : LS ? (oppEngine === 'sigma' ? `${LS}초까지 생각해요` : `${LS}초 생각해요`)
       : ONLINE.includes(oppEngine) ? '두는 수를 그 서버로 보내요' : '');
-    if(eloKnown()) setLine($('levelHint'), [$('levelHint').textContent, `Elo ${aiElo()}`].filter(Boolean).join(' · '));
     $('advBox').hidden = noCustom || !(KNOBS[custModel()] || []).length;
     if(!$('advBox').hidden) renderAdv();
     // AI vs AI: the AI in the player's seat, its model and level (세부 설정)
@@ -3478,6 +3478,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     for(const b of $('levelSeg').children){ b.setAttribute('aria-pressed', b.dataset.v === aiLevelKey); setLine(b, LN[b.dataset.v]); if(b.dataset.v === 'custom') b.hidden = aiLevelKey !== 'custom'; }
     setLine(levelRow.querySelector('.lbl'), oppEngine === 'qrun' ? '생각 길이' : watch ? '상대 난이도' : '난이도');
     for(const b of $('colorSeg').children) b.setAttribute('aria-pressed', (+b.dataset.v === 1) === (mode === 'local' ? localFirst === 1 : aiFirst));
+    fold(mode !== 'online');
   }
 
   // ---------- history view: move list taps, arrow keys, saved records ----------
@@ -3700,44 +3701,19 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     titanium: '<path d="m12 3.400 7.500 4.300v8.600L12 20.600l-7.500-4.300V7.700z"/><circle cx="12" cy="12" r="3.400"/>',
     sigma: '<path d="M17.300 8V5H6.700l6.300 7-6.300 7h10.600v-3"/>',
   };
-  const signOf = v => { const p = SIGN[v] || (/^(br:)?(theseus|th:)/.test(v) ? SIGN.theseus : /^(vs|net):/.test(v) ? v === 'vs:ab' ? SIGN.ab : SIGN.cnn : ''); return p ? `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>` : ''; };
-  // the opponents as a row of seals: one tap (or the arrow keys) picks one
-  const SHORT = {sigma: 'Sigma'};
-  function renderFoes(box, ids, cur, pick){
-    const sig = [cur, remoteUp, ...ids].join('|');
-    if(box.dataset.sig === sig) return;
-    box.dataset.sig = sig;
-    const had = box.contains(document.activeElement), family = ids.filter(v => /^Theseus /.test(engineName(v))).length > 1;      // several of one name: what tells them apart
-    box.textContent = '';
-    for(const v of ids){
-      const [name,, ico, col] = MODELS[v] || [engineName(v), '', '?', '#59606e'], b = document.createElement('button');
-      const i = document.createElement('i'), t = document.createElement('span');
-      b.type = 'button'; b.className = 'foe'; b.dataset.v = v; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', v === cur); b.tabIndex = v === cur ? 0 : -1;
-      b.style.setProperty('--ico', col); const sign = signOf(v); if(sign) i.innerHTML = sign; else i.textContent = ico; t.textContent = SHORT[v] || (family ? name.replace(/^Theseus /, '') : name); b.append(i, t);
-      if(/^(br:)?theseus$/.test(v) && remoteTheseus && !remoteUp) b.classList.add('off');
-      b.onclick = () => pick(v); box.appendChild(b);
-    }
-    const on = box.querySelector('[aria-checked=true]');
-    if(had) on?.focus();
-    if(on && box.scrollWidth > box.clientWidth) box.scrollLeft = on.offsetLeft - (box.clientWidth - on.offsetWidth)/2;
-    box.onkeydown = e => {
-      const d = {ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1}[e.key]; if(!d) return;
-      e.preventDefault(); e.stopPropagation(); const k = ids.indexOf(cur); pick(ids[(k + d + ids.length) % ids.length]);
-    };
-  }
+  const signOf = v => { const p = SIGN[v] || (/^(br:)?(theseus|th:)/.test(v) ? SIGN.theseus : /^(vs|net):/.test(v) ? v === 'vs:ab' ? SIGN.ab : SIGN.cnn : ''); return p; };
+  // the opponents (foeRow in stage.js): who they are changes with what is within reach
+  const SHORT = {sigma: 'Sigma'}, tr = id => TRAITS[id] || (/^(theseus|th:)/.test(id) ? TRAITS.theseus : null);
+  const foesOf = ids => {
+    const family = ids.filter(v => /^Theseus /.test(engineName(v))).length > 1;      // several of one name: what tells them apart
+    return Object.fromEntries(ids.map(v => { const [name, about, letter, tint] = MODELS[v] || [engineName(v), '', '?', '#59606e'], q = tr(v);
+      return [v, {name, about, letter, tint, sign: signOf(v), short: SHORT[v] || (family ? name.replace(/^Theseus /, '') : ''), off: /^(br:)?theseus$/.test(v) && remoteTheseus && !remoteUp, ...(q ? {power: q[0], good: q[1], bad: q[2]} : {}), ...(v === 'sigma' ? {more: '처음 한 번 24MB를 받아요'} : {})}]; }));
+  };
+  let drawFoe = null, drawFoe2 = null;
   function renderPick(){
-    const id = pickId(), has = v => bridgeEngines.some(e => e.id === v);
-    renderFoes($('foes'), [...(CNN ? ['cnn', 'ab'] : ['ab']), ...OURS_BRIDGE.filter(has), ...bridgeEngines.map(e => e.id).filter(v => !ONLINE.includes(v) && !OURS_BRIDGE.includes(v)), ...ONLINE.filter(has)], id, choosePick);
-    const box = $('foeInfo'), tr = TRAITS[id] || (/^(theseus|th:)/.test(id) ? TRAITS.theseus : null);
-    if(box.dataset.id !== id){
-      box.dataset.id = id; box.textContent = '';
-      const add = (cls, ...kids) => { const p = document.createElement('p'); if(cls) p.className = cls; p.append(...kids); box.append(p); }, el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
-      if(tr){
-        const m = document.createElement('i'); m.className = 'power'; m.style.setProperty('--n', tr[0]); m.setAttribute('role', 'img'); m.setAttribute('aria-label', `세기 5단계 중 ${tr[0]}`);
-        add('top', el('b', (MODELS[id] || [])[0] || ''), m); add('good', el('span', '강점'), ' ', el('em', tr[1])); add('bad', el('span', '약점'), ' ', el('em', tr[2]));
-        if(id === 'sigma') add('', '처음 한 번 24MB를 받아요');
-      } else add('', (MODELS[id] || [])[1] || '');
-    }
+    const id = pickId();
+    const has = v => bridgeEngines.some(e => e.id === v);
+    (drawFoe ||= Stage.parts.foeRow({pick: choosePick, elo: () => aiElo(), foes: () => foesOf([...(CNN ? ['cnn', 'ab'] : ['ab']), ...OURS_BRIDGE.filter(has), ...bridgeEngines.map(e => e.id).filter(v => !ONLINE.includes(v) && !OURS_BRIDGE.includes(v)), ...ONLINE.filter(has)])}))(id);
     // local only: the self-play generations in web/nets-local (choosing one reloads the page with ?net=N)
     const g = $('genPick'); $('genBox').hidden = !window.QNETS;
     if(window.QNETS && !g.options.length){
@@ -3758,7 +3734,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   // AI vs AI: the AI in the player's own seat
   function renderPick2(){
     if(!MODELS[myEngine]) myEngine = myOptions()[0] || 'vs:ab';
-    renderFoes($('foes2'), myOptions(), myEngine, v => { myEngine = v; loadVs(v).catch(() => {}); syncControls(); refreshAll(); });
+    (drawFoe2 ||= Stage.parts.foeRow({box: $('foes2'), info: null, foes: () => foesOf(myOptions()), pick: v => { myEngine = v; loadVs(v).catch(() => {}); syncControls(); refreshAll(); }}))(myEngine);
   }
   $('watchSw').onchange = e => { watch = e.target.checked; if(watch) loadVs(myEngine).catch(() => {}); syncControls(); refreshAll(); };
   $('myLevelSeg').onclick = e => { const v = e.target.dataset?.v; if(!v) return; myLevelKey = v; syncControls(); refreshAll(); };
