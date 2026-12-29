@@ -1854,6 +1854,9 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     return null;
   }
   const codes = () => moveList.map(([, mv]) => encodeMove(mv));
+  // a move on the board upside down (up) or seen in a mirror (side)
+  const turnedCode = (k, up, side) => { const w = k >= 100, n = w ? 8 : 9, h = w && k >= 164 ? 164 : w ? 100 : 0, r = Math.floor((k - h)/n), c = (k - h) % n; return h + (up ? n - 1 - r : r)*n + (side ? n - 1 - c : c); };
+  let twin = {of: 0, n: 0};      // the online game asked about last
   // position after the first n codes of a list (for history views and saved records)
   // the position after n moves; first = the seat that moved first in that game (a record keeps its own)
   function stateAfter(list, n, first){
@@ -2741,16 +2744,19 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     let text = '';
     document.body.classList.toggle('closing', wait); document.body.classList.toggle('recording', !!(view && view.replay)); document.body.classList.toggle('viewing', !!view);
     renderViewer();
+    // did the other side copy an AI's game? (records.js); the board may be turned or mirrored there
+    if((over || gone) && mode === 'online' && twin.of !== gameStart){ const at = gameStart, l = moveList.slice(), f = l[0]?.[0]; twin = {of: at, n: 0}; if(l.length) Records.twin('quoridor', {lines: [[0, 0], [1, 1], [0, 1], [1, 0]].map(([a, b]) => l.map(([, m]) => turnedCode(encodeMove(m), a, b))), you: mySeat, first: f === mySeat, foe: l.map(([s]) => s !== mySeat), times: times.slice(0, l.length), t0: at}, n => { if(twin.of === at){ twin.n = n; updateStatus(); } }); }
+    const copied = mode === 'online' && twin.of === gameStart && twin.n > 0 ? ' · 상대가 이 판을 AI와 똑같이 뒀어요' : '';
     if(view){      // shown by the player (renderViewer); the line itself stays for fx.js, which steps on by a tap on the board
       text = `기록 보기 · ${view.n} / ${view.codes.length}`; add('닫기', closeReplay);
     } else if(over){
       text = (mode === 'local' ? `${colorName(w)} 승리` : mode === 'ai' && watch ? `${nameOf(w)} 승리` : w === mySeat ? '이겼어요!' : mode === 'ai' ? `${engineName(oppEngine)} 승리` : '패배') + (resigned !== null ? ' · 기권' : '') + ` · ${moveList.length}수`;
       if(custom) text += ' · 이어 둔 판은 저장하지 않아요';
       else if(mode === 'ai' && lastEloChange) text += ' · ' + (lastEloChange.unrated ? 'Elo 미반영' : P.eloLine(lastEloChange.from, lastEloChange.to));
-      if(mode === 'online' && notice) text += ' · ' + notice;
+      if(mode === 'online' && notice) text += ' · ' + notice; text += copied;
       if(CNN || NN) add('돌아보기', reviewGame);
       if(mode === 'online') btns.push(...P.roomBtns(away)); else add('새 게임', askWhichNew, true);      // the same question as during a game
-    } else if(gone){ text = notice || '게임이 끝났어요'; btns.push(...P.roomBtns(away)); }
+    } else if(gone){ text = (notice || '게임이 끝났어요') + copied; btns.push(...P.roomBtns(away)); }
     else if(mode === 'online' && !onlineOn()) text = window.Online?.status || '방을 만들거나 코드로 참가하세요';
     else if(remoteLost && !wait){
       text = remoteLost === 'busy' ? 'Theseus가 다른 판을 두느라 바빠요 · 곧 다시 물어볼게요' : 'Theseus가 오프라인이에요 · 다시 켜지면 이어서 둬요';
@@ -3079,7 +3085,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     const seat = state.turn, from = {...state.pawns[seat]}, way = mv.type === 'wall' && !loading ? shortestDist(state, 1 - seat) : 0;
     moveList.push([seat, mv]);
     if(!loading) times[moveList.length - 1] = mode === 'ai' && aiMoves(seat) && aiSpent !== null ? aiSpent : Math.max(0, Date.now() - turnAt); aiSpent = null;
-    turnAt = Date.now();
+    turnAt = Date.now(); if(mode === 'ai' && !loading && !watch && !custom) Records.going('quoridor', {you: mySeat, first: window.__qFirst | 0, moves: codes(), times, t0: gameStart});
     posHistory.push(AI.positionKey(state));
     applyMove(state, mv);
     lastMove = {seat, mv, from};
