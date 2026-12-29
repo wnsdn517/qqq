@@ -101,7 +101,7 @@
       return box;
     }
     const mine = recs.filter(r => !r.watch), { w, l } = count(mine), e = o.rating || { n: 0 };
-    box.append(el('p', 'rb-big', el('b', null, `${recs.length}판`), w + l ? el('span', null, `${w}승 ${l}패`, pick === 'all' && e.n ? ` · Elo ${e.r}${e.n < Records.SETTLED ? '?' : ''}` : null) : null));
+    box.append(el('p', 'rb-big', el('b', null, `${recs.length}판`), w + l ? el('span', 'rb-wl', el('span', null, `${w}승 ${l}패`), pick === 'all' && e.n ? el('span', 'rb-elo', `Elo ${e.r}${e.n < Records.SETTLED ? '?' : ''}`) : null) : null));
     // the last results as walls, the newest on the right: a win stands tall
     const last = mine.filter(r => r.result === 'win' || r.result === 'loss').slice(0, 16).reverse();
     if (last.length > 1) {
