@@ -730,12 +730,6 @@
         fxBypass = true;
         next.click();
         fxBypass = false;
-        // quoridor asks once more inside the board after leaving online: we already answered.
-        setTimeout(() => {
-          if (window.Setup?.on()) return;
-          const b = document.querySelector('#statusBtns .btn.primary');
-          if (b) b.click();
-        }, 80);
       },
     });
   }, true);

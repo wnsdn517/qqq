@@ -32,7 +32,8 @@
   const FIELDS = [];      // the choices with a key: {key, box, options, get, set}
   const LV = { easy: '쉬움', normal: '보통', hard: '강함', max: '최강' };
 
-  function page({ title, label, logo }) {
+  // rows, more, pages, tools: markup of a game's own in the lobby (after the opponents, after 시작, beside the first page, under 무르기)
+  function page({ title, label, logo, rows = '', more = '', pages = '', tools = '' }) {
     const seat = (id, cls) => `<div class="seat-bar ${cls}" id="bar${id}"><span class="chip" aria-hidden="true"><i class="cd"><i></i></i><i class="cd"><i></i></i><i class="cd"><i></i></i></span>
       <div class="who"><span class="name"><span id="name${id}"></span><span class="sub" id="sub${id}" hidden></span></span><span class="state" id="state${id}" aria-live="polite"></span></div><div class="took" id="took${id}"></div>
       <button type="button" class="seat-ai" id="ai${id}" hidden title="이쪽을 AI에게 맡기기">AI에게</button><div class="count walls" id="cnt${id}"></div></div>`;
@@ -47,11 +48,11 @@
     <section class="panel controls">
       <div class="row play-only"><button class="btn grow" id="undoBtn">무르기</button><button class="btn grow" id="newBtn">새 게임</button></div>
       <div class="prep setup-only" id="prep"><div class="prep-page" id="prepMain">
-        <div class="field" id="engineRow"><div class="field-h"><span class="lbl">상대</span></div><div class="foes" id="foes" role="radiogroup" aria-label="상대 AI"></div><div class="foe-info" id="foeInfo"></div></div>
+        <div class="field" id="engineRow"><div class="field-h"><span class="lbl">상대</span></div><div class="foes" id="foes" role="radiogroup" aria-label="상대 AI"></div><div class="foe-info" id="foeInfo"></div></div>${rows}
         <button type="button" class="prep-sum" id="prepSum" aria-expanded="false" hidden></button>
         <div class="field" id="colorRow"><div class="field-h"><span class="lbl">선공</span></div><div class="seg" id="colorSeg"><button type="button" data-v="0"></button><button type="button" data-v="1"></button></div></div>
         <p class="setup-note" id="setupNote" hidden></p>
-        <div class="start-row" id="startRow"><button type="button" class="btn primary big" id="startBtn">시작</button><button type="button" class="btn big" id="linkBtn" title="이 설정으로 링크 보내기" aria-label="이 설정으로 링크 보내기">${ic(SEND)}</button></div></div></div>
+        <div class="start-row" id="startRow"><button type="button" class="btn primary big" id="startBtn">시작</button><button type="button" class="btn big" id="linkBtn" title="이 설정으로 링크 보내기" aria-label="이 설정으로 링크 보내기">${ic(SEND)}</button></div>${more}</div>${pages}</div>${tools}
     </section>
     <section class="panel eval play-only" id="evalPanel" aria-label="형세 분석과 승률" hidden>
       <div class="panel-head"><h3>형세</h3><span class="moves-count" id="evalSrc"></span><span class="verdict" id="winVerdict"></span></div>
@@ -182,30 +183,169 @@
     };
   }
 
+  // ---------- parts of a board page that do not ask how its game flows: mount below is made of them, and so is the Quoridor page, whose game is its own ----------
+  const $ = id => document.getElementById(id), still = matchMedia('(prefers-reduced-motion: reduce)');
+  const setLine = (e, t) => { if (e.textContent !== t) e.textContent = t; };
+  const clock = ms => { if (ms == null) return ''; const x = Math.round(ms/1000); return ms < 9950 ? Math.max(.1, ms/1000).toFixed(1) + '초' : x < 60 ? x + '초' : Math.floor(x/60) + ':' + String(x % 60).padStart(2, '0'); };
+  const spentOn = ms => ms == null || ms < 1000 ? '' : ms < 59500 ? Math.round(ms/1000) + '초' : clock(ms);      // a move made at once needs no time beside it
+  const eloAfter = (e, foe, score) => ({ r: Math.max(100, Math.round(e.r + Records.step(e.n)*(score - 1/(1 + 10 ** ((foe - e.r)/400))))), n: e.n + 1 });      // a rating { r, n } after one more game
+  const eloLine = (from, to) => `Elo\u00a0${from}\u00a0→\u00a0${to}\u00a0(${to < from ? '' : '+'}${to - from})`;
+  const leads = (p, name) => { const lead = Math.abs(p - .5), who = name(p > .5 ? 0 : 1); return lead < .08 ? '팽팽함' : lead < .2 ? `${who} 조금 유리` : lead < .38 ? `${who} 유리` : `${who} 크게 유리`; };
+  // the end of a game in a room: another one, or out of the room
+  const roomBtns = away => [['나가기', () => Online.leave(), away], ...(away ? [] : [['새 게임', () => Online.requestRematch(), true]])];
+
+  // the last move is played out before anything is said about it: until then the rows around the board step back, and the table's time runs slower
+  function finish(scene, again) {
+    let till = 0; return { on: () => performance.now() < till, start(rest) { if (!rest) return; till = performance.now() + rest; scene.slow(.5, 850); scene.hush(.4, 200); setTimeout(() => { if (performance.now() < till - 4) return; till = 0; scene.hush(0); again(); }, rest + 8); } };
+  }
+
+  // the line under the board: say({ text, btns: [[label, run, primary]], end: the game is over, res: win | loss | end, prize: [Records.prize, whose] }).
+  // A plain message is small, and a tap takes it away until there is another
+  function statusLine() {
+    const box = $('status'), t = $('statusText'), b = $('statusBtns'); let key = '', stay = '';
+    box.addEventListener('click', e => { if (e.target.closest('button') || !box.classList.contains('plain')) return; stay = t.textContent; box.classList.add('gone'); });
+    return ({ text, btns = [], end = false, res = '', prize }) => {
+      const plain = !btns.length && !end; box.classList.toggle('result', end); box.classList.toggle('plain', plain); if (!plain || stay !== text) stay = ''; box.classList.toggle('gone', plain && !!text && stay === text); box.dataset.res = end ? res : '';
+      if (!end) { delete t.dataset.t; setLine(t, text); }
+      else if (t.dataset.t !== text) {
+        const [head, ...rest] = text.split(' · '), h = document.createElement('b'), sm = document.createElement('small'), l = text.includes('→') ? rest.filter(x => !/^\d+수$/.test(x)) : rest, long = x => /요$/.test(x); t.dataset.t = text; h.textContent = head;      // a sentence has a line of its own
+        sm.textContent = l.filter(x => !long(x)).join(' · '); for (const x of l.filter(long)) { const e = document.createElement('span'); e.textContent = x; sm.append(e); } t.replaceChildren(h, ' ', sm); if (prize?.[0]) UI.prize(t, ...prize);
+      }
+      const k = btns.map(x => x[0]).join('|'); if (k !== key) { key = k; b.textContent = ''; for (const [label, fn, primary] of btns) { const e = document.createElement('button'); e.className = 'btn' + (primary ? ' primary' : ''); e.textContent = label; e.onclick = fn; b.append(e); } }
+    };
+  }
+
+  // the curve of the chances: draw({ v: the chance of seat 0 after each move or null, at, p, label(p) }) glides to its new values, a press or a drag on it goes to that move
+  function curve(seek) {
+    const g = $('winGraph'); let drawn = null, goal = null, glide = 0, glideAt = 0, down = false, last = -1;
+    const smooth = (y, dx) => {      // through every point, never past it (monotone cubic)
+      const n = y.length - 1, d = [], m = [], f = x => x.toFixed(2); for (let i = 0; i < n; i++) d.push(y[i + 1] - y[i]);
+      for (let i = 0; i <= n; i++) m.push(i === 0 ? d[0] || 0 : i === n ? d[n - 1] : d[i - 1]*d[i] <= 0 ? 0 : 2*d[i - 1]*d[i]/(d[i - 1] + d[i]));
+      let s = `M0,${f(y[0])}`; for (let i = 0; i < n; i++) s += `C${f((i + 1/3)*dx)},${f(y[i] + m[i]/3)} ${f((i + 2/3)*dx)},${f(y[i + 1] - m[i + 1]/3)} ${f((i + 1)*dx)},${f(y[i + 1])}`; return s;
+    };
+    function paint() {
+      if (!g.firstChild) g.innerHTML = '<line class="mid" x1="0" y1="32" x2="300" y2="32"/><path class="area"/><path class="ln"/><line class="now" y1="0" y2="64"/>';
+      const [, area, ln, at] = g.children, dx = 300/Math.max(1, drawn.n), end = (drawn.v.length - 1)*dx, d = drawn.v.length > 1 ? smooth(drawn.v.map(q => 2 + (1 - q)*60), dx) : '', x = (goal.at*dx).toFixed(1);
+      ln.setAttribute('d', d); area.setAttribute('d', d && d + `L${end.toFixed(2)},64L0,64Z`); at.setAttribute('visibility', goal.n ? 'visible' : 'hidden'); at.setAttribute('x1', x); at.setAttribute('x2', x); goal.label(drawn.p);
+    }
+    function step(t) {
+      const k = 1 - Math.exp(-Math.min(100, Math.max(1, t - glideAt))/90); glideAt = t; if (!drawn || drawn.v.length !== goal.v.length) drawn = { v: goal.v.slice(), n: goal.n, p: goal.p };
+      let far = Math.abs(goal.n - drawn.n)/Math.max(1, goal.n) + Math.abs(goal.p - drawn.p); drawn.n += (goal.n - drawn.n)*k; drawn.p += (goal.p - drawn.p)*k;
+      drawn.v.forEach((x, i) => { const d = goal.v[i] - x; far = Math.max(far, Math.abs(d)); drawn.v[i] = x + d*k; });
+      if (far < .002) { drawn = { v: goal.v.slice(), n: goal.n, p: goal.p }; glide = 0; } else glide = requestAnimationFrame(step); paint();
+    }
+    const to = e => { const n = +g.dataset.n || 0; if (!n) return; const r = g.getBoundingClientRect(), i = Math.max(0, Math.min(n, Math.round((e.clientX - r.left)/r.width*n))); if (i !== last) { last = i; seek(i); } };
+    g.addEventListener('pointerdown', e => { if (e.button) return; down = true; last = -1; g.setPointerCapture(e.pointerId); to(e); e.preventDefault(); }); g.addEventListener('pointermove', e => { if (down) to(e); }); for (const t of ['pointerup', 'pointercancel']) g.addEventListener(t, () => { down = false; });
+    return {
+      fresh() { drawn = null; },
+      draw({ v, at, p, label }) {
+        const n = v.length - 1; let last = v.find(x => x !== null) ?? .5; for (let i = 0; i <= n; i++) last = v[i] = v[i] ?? last;      // a move not judged yet holds the last value
+        g.dataset.n = n; goal = { v, n, at, p, label }; if (!drawn || Math.abs(n - drawn.v.length + 1) > 2) drawn = { v: v.slice(), n, p };
+        while (drawn.v.length > n + 1) drawn.v.pop(); while (drawn.v.length < n + 1) drawn.v.push(drawn.v[drawn.v.length - 1]);
+        if (document.hidden || still.matches) { drawn = { v: v.slice(), n, p }; cancelAnimationFrame(glide); glide = 0; return paint(); }
+        if (!glide) { glideAt = performance.now(); glide = requestAnimationFrame(step); }
+      },
+    };
+  }
+
+  // the player of past positions: its slider, its keys, the arrows and the space bar, and Z, N ... for the buttons of the page.
+  // o: { at() -> { n, of, view: a past position is shown, own: of the game that is still on }, show(n), draw(), keys: { KeyZ: button }, pace, off() -> no arrows now, tour() -> null or step(±1) }
+  function player(o) {
+    let timer = 0; const setup = () => document.body.classList.contains('setup');
+    const stop = () => { clearInterval(timer); timer = 0; }, end = a => a.of - (a.own ? 1 : 0), go = n => { stop(); o.show(n); };
+    function play() { stop(); if (o.at().n >= o.at().of) o.show(0); timer = setInterval(() => { const a = o.at(); if (!a.view || a.n >= end(a)) { stop(); o.draw(); } else o.show(a.n + 1); }, o.pace || 900); o.draw(); }
+    const flip = () => { if (timer) { stop(); o.draw(); } else play(); };
+    $('vwRange').oninput = e => go(+e.target.value);
+    $('vwKeys').onclick = e => { const k = e.target.closest('button')?.dataset.k, a = o.at(); if (!k || !a.view) return; if (k === 'play') return flip(); go(k === 'first' ? 0 : k === 'prev' ? a.n - 1 : k === 'next' ? a.n + 1 : a.of); };
+    $('board').parentElement.addEventListener('click', () => { if (timer && o.at().view) { stop(); o.draw(); } });
+    addEventListener('keydown', e => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]') || document.body.classList.contains('dlg-open')) return;
+      const b = !setup() && o.keys[e.code]; if (b) { if (!e.repeat && b.offsetParent && !b.disabled && getComputedStyle(b).visibility === 'visible') { e.preventDefault(); b.click(); } return; }
+      const a = o.at(), tour = o.tour(); if (e.key === ' ' && a.view && !tour && !e.target.closest?.('button, a')) { e.preventDefault(); flip(); return; }
+      if (setup() || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return; const n = e.key === 'ArrowLeft' ? a.n - 1 : e.key === 'ArrowRight' ? a.n + 1 : e.key === 'Home' ? 0 : a.of;
+      if (tour) { if (e.key.startsWith('Arrow')) { e.preventDefault(); tour(e.key === 'ArrowRight' ? 1 : -1); } return; } if (n < 0 || n > a.of || n === a.n) return; e.preventDefault(); go(n);
+    });
+    return {
+      stop, get on() { return !!timer; },
+      draw(n, N) {
+        const r = $('vwRange'); r.max = N; r.value = n; r.style.setProperty('--pct', (N ? 100*n/N : 100) + '%');
+        for (const b of $('vwKeys').children) { const k = b.dataset.k; b.disabled = k === 'first' || k === 'prev' ? n === 0 : k === 'next' || k === 'last' ? n === N : !N; if (k === 'play') { b.classList.toggle('on', !!timer); b.setAttribute('aria-label', timer ? '정지' : '재생'); } }
+      },
+    };
+  }
+  const closeWord = t => { const x = $('vwX'); x.title = t; x.setAttribute('aria-label', t); };
+  // one scene of 돌아보기: the move played and the better one, with what each was worth. m: { i, before, after }
+  const pct = x => Math.round(100*Math.max(.01, Math.min(.99, x))) + '%';
+  function scene(m, k, of, color, name, last = '끝내기') {
+    const [a, b] = $('vwTour').children; setLine($('vwMove'), `${m.i + 1}수`); $('vwMove').style.setProperty('--c', color); setLine($('vwN'), `${k + 1} / ${of}`); setLine($('vwMark'), name); $('vwMark').className = 'vw-mark';
+    a.style.setProperty('--m', color); a.style.setProperty('--q', pct(m.after)); b.style.setProperty('--q', pct(m.before)); setLine($('trTo'), pct(m.after)); setLine($('trFrom'), pct(m.before)); $('trPrev').disabled = !k; setLine($('trNext'), k === of - 1 ? last : '다음 장면');
+  }
+
+  // what a side has left or holds, beside its name: q { n, of: so many in all, text, title }; quiet: no motion
+  function tallyOf(cnt, q, quiet) {
+    const sig = q.n + '/' + (q.of || 0); cnt.title = q.title; cnt.setAttribute('aria-label', q.title); if (cnt.dataset.n === sig) return;
+    const was = +(cnt.dataset.n || '').split('/')[0]; cnt.dataset.n = sig; cnt.innerHTML = (q.of ? '<span class="pips">' + Array.from({ length: q.of }, (_, i) => i < q.n ? '<i class="on"></i>' : i === q.n && was === q.n + 1 ? '<i class="spent"></i>' : '<i></i>').join('') + '</span>' : '') + `<b>${q.text ?? q.n}</b>`;
+    if (was !== q.n && !still.matches && !quiet) cnt.lastChild.animate([{ transform: `translateY(${q.n > was ? 6 : -6}px)`, opacity: .2 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.16,1,.3,1)' });
+  }
+  // how long each side has thought in all, over its column: two times { name, ms, color }; none: no moves yet
+  function sums(two) {
+    const sum = $('moveSum'); sum.hidden = !two; if (two) two.forEach((q, c) => { const e = sum.children[c + 1]; if (!e.firstChild) e.append(document.createElement('span'), document.createElement('small')); setLine(e.firstChild, q.name); setLine(e.lastChild, clock(q.ms)); e.style.setProperty('--c', q.color); });
+  }
+  // the text goes to the clipboard, and the button says so: a message over the board would not show beside a result
+  async function copyText(text, by) {
+    let ok = false; try { await navigator.clipboard.writeText(text); ok = true; } catch { const ta = document.createElement('textarea'); ta.value = text; ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; document.body.append(ta); ta.select(); try { ok = document.execCommand('copy'); } catch { } ta.remove(); }
+    if (!ok || !by) return ok; const s = by.querySelector('span') || (by.childElementCount ? null : by); clearTimeout(by._t); if (!by.classList.contains('done')) by._was = s?.textContent; by.classList.add('done'); if (s) s.textContent = '복사됨'; by._t = setTimeout(() => { by.classList.remove('done'); if (s) s.textContent = by._was; }, 1600); return true;
+  }
+  // the button beside 시작: a link that opens the lobby as it stands
+  async function sendLink(url) {
+    const b = $('linkBtn'); if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: document.title, url }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(url); } catch { return void prompt(T('링크 복사'), url); }
+    const was = b.innerHTML; if (b.classList.contains('done')) return; b.classList.add('done'); b.innerHTML = ic('<path d="M5 12.500l4.500 4.500L19 7.500"/>', 2.4); b.setAttribute('aria-label', T('링크를 복사했어요')); setTimeout(() => { b.classList.remove('done'); b.innerHTML = was; b.setAttribute('aria-label', T('이 설정으로 링크 보내기')); }, 1600);
+  }
+  // the records in their window: drawn when it opens, and the place in the list is kept while a game out of it is looked at
+  function recordBook(id, gal) {
+    let from = null; const scroll = () => [$('recList').querySelector('.rb-main'), $('recList').closest('.dlg-body')];
+    const draw = () => { if (window.Fx?.records && !Fx.records.el.hidden) gal($('recList'), Records.list(id), r => { Records.remove(id, r.id); draw(); }); };
+    document.addEventListener('records:open', draw); $('recList').addEventListener('click', e => { if (e.target.closest('a[href*="#replay="]')) from = scroll().map(x => x?.scrollTop || 0); });
+    return { draw, forget() { from = null; }, back(rec) { const at = rec && from; from = null; return () => { if (at) { Fx.records.open(); scroll().forEach((x, i) => { if (x) x.scrollTop = at[i]; }); } }; } };      // back(is it a record): call what it gives once the record is closed
+  }
+  // a game left in the middle is kept when the page goes away
+  const parking = park => { UI.park = park; addEventListener('pagehide', park); document.addEventListener('visibilitychange', () => { if (document.hidden) park(); }); };
+
   // ---------- the records: every game as the picture of its end ----------
+  // A game whose opponents are several AIs, each with levels of its own (Quoridor), gives besides: who(rec) -> a key of foes, foes[k] { name, tint, icon }, grades { level: name },
+  // counts(rec): is it one of the player's own results against an AI; watch: AIs among themselves have a place of their own; board(rec), defs: its own picture; note, reason
   function gallery(G, names, open) {
     const KEYS = Object.keys(G.foes);
     const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null)); return e; };
-    const KIND = { all: ['전체', '<path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z"/>'], local: ['둘이서', '<circle cx="8.500" cy="12" r="3.800"/><circle cx="16.500" cy="12" r="3.800"/>'], online: ['온라인', '<circle cx="12" cy="12" r="7.500"/><path d="M4.500 12h15M12 4.500c4.500 4.500 4.500 10.500 0 15M12 4.500c-4.500 4.500-4.500 10.500 0 15"/>'] };
-    const icon = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`, levelOf = r => { const l = Records.levelOf(r); return G.was?.[l] || l; }, kindOf = r => r.mode === 'ai' ? levelOf(r) : r.mode;
+    const KIND = { all: ['전체', '<path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z"/>'], local: ['둘이서', '<circle cx="8.500" cy="12" r="3.800"/><circle cx="16.500" cy="12" r="3.800"/>'], online: ['온라인', '<circle cx="12" cy="12" r="7.500"/><path d="M4.500 12h15M12 4.500c4.500 4.500 4.500 10.500 0 15M12 4.500c-4.500 4.500-4.500 10.500 0 15"/>'], ...(G.watch ? { watch: ['AI끼리', '<rect x="4" y="7" width="16" height="11" rx="3"/><path d="M12 7V4M9 11.500v2M15 11.500v2"/>'] } : {}) };
+    const isFoe = k => KEYS.includes(k), nameOf = k => G.foes[k]?.name || LV[k], apart = r => G.watch && r.watch;
+    const icon = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`, levelOf = r => { const l = Records.levelOf(r); return G.was?.[l] || l; }, kindOf = r => apart(r) ? 'watch' : r.mode !== 'ai' ? r.mode : G.who ? G.who(r) : levelOf(r);
     const count = rs => ({ w: rs.filter(r => r.result === 'win').length, l: rs.filter(r => r.result === 'loss').length, d: rs.filter(r => r.result === 'draw').length }), wl = c => `${c.w}승 ${c.l}패` + (c.d ? ` ${c.d}무` : '');
     const day = d => { const t = new Date(d), z = x => new Date(x).setHours(0, 0, 0, 0), n = Math.round((z(Date.now()) - z(t))/864e5); return n === 0 ? '오늘' : n === 1 ? '어제' : `${t.getMonth() + 1}월 ${t.getDate()}일`; };
     const S = 116, glow = p => `<radialGradient id="rb-${p}"><stop class="${p}" offset="0" stop-opacity=".42"/><stop class="${p}" offset=".5" stop-opacity=".12"/><stop class="${p}" offset="1" stop-opacity="0"/></radialGradient>`;
-    let pick = 'all', all = null; const own = rs => rs.filter(r => !r.shared); for (const k in G.kinds) KIND[k][0] = G.kinds[k];
+    let pick = 'all', all = null; const own = rs => rs.filter(r => !r.shared && !apart(r)); for (const k in G.kinds) KIND[k][0] = G.kinds[k];
     function picture(rec) {
+      if (G.board) return G.board(rec);
       const g = open(rec), s = g.line.at[g.line.at.length - 1], home = g.mode === 'local' ? g.blue : g.mySeat, w = s.over, lit = (w === 0 || w === 1) && (w === home || g.mode === 'local'), p = G.picture(s, home, S), [x, y] = p.at?.(w) || [S/2, S/2];
       return `<svg class="rb-board st-pic" viewBox="0 0 ${S} ${S}" aria-hidden="true">${p.under}${lit ? `<circle class="rb-light" cx="${x}" cy="${y}" r="${S*.7}" fill="url(#rb-${(G.names ? w === 0 : w === home) ? 'p1' : 'p2'})"/>` : ''}${p.over}</svg>`;
     }
     function hero(recs) {
-      recs = own(recs); const box = el('div', 'rb-hero'), c = count(recs);
-      if (LV[pick]) {
+      const box = el('div', 'rb-hero'), c = count(own(recs)), many = recs.length; recs = own(recs);
+      if (G.grades && isFoe(pick)) {      // one line for each of its levels
+        const mine = recs.filter(G.counts), c = count(mine), lv = el('div', 'rb-lvs'); box.append(el('p', 'rb-big', el('b', null, nameOf(pick)), el('span', null, c.w + c.l ? wl(c) : '둔 적 없음')), lv);
+        for (const k in G.grades) { const c = count(mine.filter(r => r.level === k)), e = all && all.find?.(x => x.model === pick && x.level === k), n = e ? e.w + e.l : 0, it = el('div', 'rb-lv' + (c.w ? ' won' : ''), el('b', null, G.grades[k]), el('span', null, c.w + c.l ? wl(c) : '–'), n < 10 ? null : el('small', null, `모두 ${Math.round(e.w/n*100)}%`)); if (c.w) it.style.setProperty('--q', c.w/(c.w + c.l)*100 + '%'); lv.append(it); }
+        if (!all) Cloud.models(G.id).then(v => { all = v || []; if (box.isConnected) box.replaceWith(hero(recs)); });
+        return box;
+      }
+      if (isFoe(pick)) {
         const e = all && all[pick], n = e ? e.w + e.l : 0;
-        box.append(el('p', 'rb-big', el('b', null, LV[pick]), el('span', null, c.w + c.l + c.d ? wl(c) : '둔 적 없음')));
+        box.append(el('p', 'rb-big', el('b', null, nameOf(pick)), el('span', null, c.w + c.l + c.d ? wl(c) : '둔 적 없음')));
         if (n >= 10) box.append(el('p', 'st-all', `모두 ${Math.round(e.w/n*100)}%`));
         if (!all) Cloud.stats().then(v => { all = v && v[G.id] || {}; if (box.isConnected) box.replaceWith(hero(recs)); });
         return box;
       }
-      { const e = G.elo && pick === 'all' && G.rated(); box.append(el('p', 'rb-big', el('b', null, `${recs.length}판`), c.w + c.l ? el('span', 'rb-wl', el('span', null, wl(c)), e ? el('span', 'rb-elo', `Elo ${e.r}${e.n < Records.SETTLED ? '?' : ''}`) : null) : null)); }
+      { const e = pick === 'all' && G.rated?.(); box.append(el('p', 'rb-big', el('b', null, `${G.watch ? many : recs.length}판`), c.w + c.l ? el('span', 'rb-wl', el('span', null, wl(c)), e ? el('span', 'rb-elo', `Elo ${e.r}${e.n < Records.SETTLED ? '?' : ''}`) : null) : null)); }
       const last = recs.filter(r => r.result === 'win' || r.result === 'loss').slice(0, 16).reverse();
       if (last.length > 1) {
         const k = count(last), row = el('div', 'rb-form'); row.setAttribute('role', 'img'); row.setAttribute('aria-label', `${k.w}승 ${k.l}패`);
@@ -216,32 +356,34 @@
     }
 
     function card(r, del) {
-      const k = kindOf(r), title = r.mode === 'ai' ? 'AI' : (KIND[k] || [''])[0], blue = r.blue ? 1 : 0, res = G.outcome?.(r) || ({ win: '승리', loss: '패배', draw: '무승부', p1: names[blue] + ' 승', p2: names[1 - blue] + ' 승' })[r.result] || '';
-      const a = el('a', 'rb-game ' + ({ win: 'won', loss: 'lost' }[r.result] || '')), name = el('b', null, el('span', null, title)); a.href = '#replay=' + r.id; a.innerHTML = picture(r); if (r.mode === 'ai' && LV[levelOf(r)]) name.append(' ', el('span', 'lv', T(LV[levelOf(r)]) + (r.foe ? ' ' + r.foe : '')));
+      const k = kindOf(r), title = r.mode !== 'ai' ? (KIND[k] || [''])[0] : G.who && nameOf(G.who(r)) || 'AI', lv = r.mode === 'ai' && (G.grades ? G.grades[r.level] || r.level === 'custom' && '직접' : LV[levelOf(r)]), blue = r.blue ? 1 : 0, res = G.outcome?.(r) || ({ win: '승리', loss: '패배', draw: '무승부', p1: names[blue] + ' 승', p2: names[1 - blue] + ' 승' })[r.result] || '';
+      const a = el('a', 'rb-game ' + (!apart(r) && { win: 'won', loss: 'lost' }[r.result] || '')), name = el('b', null, el('span', null, title)); a.href = '#replay=' + r.id; a.innerHTML = picture(r); if (lv) name.append(' ', el('span', 'lv', T(lv) + (r.foe ? ' ' + r.foe : '')));
       a.append(name, el('small', null, el('span', 'res', res), ' ', el('span', null, `${r.moveCount ?? (r.moves || []).length}수`), ' ', el('span', null, day(r.date)), Records.tags(r, G.reason)));
       const b = el('button', 'rb-more'); b.type = 'button'; b.setAttribute('aria-label', '더 보기'); b.innerHTML = icon('<path d="M6 12h.01M12 12h.01M18 12h.01"/>'); b.onclick = () => UI.record(title, r, () => del(r)); return el('li', null, a, b);
     }
     const seen = window.IntersectionObserver && new IntersectionObserver(es => { let n = 0; for (const e of es) if (e.isIntersecting) { e.target.style.setProperty('--d', n++*60 + 'ms'); e.target.classList.add('in'); seen.unobserve(e.target); } }, { threshold: .15 });
     return function render(box, recs, del) {
       const again = k => { const x = box.querySelector('.rb-foes')?.scrollLeft; render(box, recs, del); const row = box.querySelector('.rb-foes'); if (!row) return; row.scrollLeft = x; row.querySelector(`[data-k="${k}"]`)?.focus({ preventScroll: true }); };
-      box.className = 'rb'; box.textContent = ''; box.insertAdjacentHTML('beforeend', `<svg class="rb-defs" aria-hidden="true"><defs>${glow('p1')}${glow('p2')}</defs></svg>`);
+      box.className = 'rb'; box.textContent = ''; box.insertAdjacentHTML('beforeend', `<svg class="rb-defs" aria-hidden="true"><defs>${glow('p1')}${glow('p2')}${G.defs || ''}</defs></svg>`);
       if (!recs.length) { const e = el('div', 'rb-none'); e.innerHTML = picture({ mode: 'local', moves: [] }); e.append(el('b', null, '아직 둔 판이 없어요'), el('small', null, '한 판을 끝내면 그 모습이 여기에 남아요')); box.append(e); return; }
-      if (!LV[pick] && pick !== 'all' && !recs.some(r => kindOf(r) === pick)) pick = 'all';
+      if (!isFoe(pick) && pick !== 'all' && !recs.some(r => kindOf(r) === pick)) pick = 'all';
       const mine = pick === 'all' ? recs : recs.filter(r => kindOf(r) === pick), list = el('ul', 'rb-games'), row = el('div', 'foes rb-foes'); row.setAttribute('role', 'radiogroup'); row.setAttribute('aria-label', '상대');
-      for (const k of ['all', ...KEYS, ...['local', 'online'].filter(k => recs.some(r => kindOf(r) === k))]) {
+      for (const k of ['all', ...KEYS, ...['local', 'online', 'watch'].filter(k => recs.some(r => kindOf(r) === k))]) {
         const b = el('button', 'foe'), i = el('i'); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(k === pick)); b.dataset.k = k;
-        i.innerHTML = icon(KIND[k] ? KIND[k][1] : G.foes[k].sign); b.append(i, el('span', null, KIND[k] ? KIND[k][0] : LV[k])); b.onclick = () => { pick = k; again(k); }; row.append(b);
+        i.innerHTML = KIND[k] ? icon(KIND[k][1]) : G.foes[k].icon || icon(G.foes[k].sign); b.append(i, el('span', null, KIND[k] ? KIND[k][0] : nameOf(k))); if (G.foes[k]?.tint) b.style.setProperty('--ico', G.foes[k].tint);
+        if (G.grades && !KIND[k]) { const p = el('em', 'rb-pips'); for (const l in G.grades) p.append(el('u', recs.some(r => r.result === 'win' && r.level === l && kindOf(r) === k && G.counts(r)) ? 'on' : '')); b.append(p); }      // which levels were beaten
+        b.onclick = () => { pick = k; again(k); }; row.append(b);
       }
       box.append(el('div', 'rb-side', hero(mine), row));
       for (const r of mine) { const li = card(r, del); list.append(li); if (seen) seen.observe(li); else li.classList.add('in'); }
-      box.append(el('div', 'rb-main', mine.length ? list : el('p', 'rb-empty', '아직 이 상대와 둔 판이 없어요'), el('p', 'rb-note', '끝난 판의 결과는 IP 주소와 함께 서버에 저장돼요')));
+      box.append(el('div', 'rb-main', mine.length ? list : el('p', 'rb-empty', '아직 이 상대와 둔 판이 없어요'), el('p', 'rb-note', G.note || '끝난 판의 결과는 IP 주소와 함께 서버에 저장돼요')));
     };
   }
 
   // ---------- the game ----------
   function mount(G) {
     if (G.levels) Object.assign(LV, G.levels);      // a game may call a level by another name (chess)
-    const $ = id => document.getElementById(id), svg = $('board'), wrap = svg.parentElement, still = matchMedia('(prefers-reduced-motion: reduce)'), small = matchMedia('(max-width: 899px)');
+    const svg = $('board'), wrap = svg.parentElement, small = matchMedia('(max-width: 899px)');
     const part = cls => { const e = document.createElementNS('http://www.w3.org/2000/svg', 'g'); e.setAttribute('class', cls); svg.append(e); return e; }, layer = part('flat'), coord = part('coord'), says = part('says');
     const store = { get(k, d) { try { return localStorage.getItem(G.store + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(G.store + k, v); } catch { } } };
     const PREF = { outlook: 1, live: 0, coord: 1, above: 0, above2: 1, hint: 1 }; try { Object.assign(PREF, JSON.parse(localStorage.getItem('qqq-q-prefs') || '{}')); } catch { }
@@ -261,15 +403,10 @@
       const q = new URLSearchParams({ with: mode }); if (mode === 'ai') q.set('level', level); if (!$('colorRow').hidden) q.set('first', (mode === 'local' ? localBlue : aiFirst) ? 2 : 1);
       for (const x of FIELDS) q.set(x.key, x.get()); return location.origin + location.pathname + '?' + q;
     }
-    async function sendLink() {
-      const url = linkOf(), b = $('linkBtn'); if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: document.title, url }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
-      try { await navigator.clipboard.writeText(url); } catch { return void prompt(T('링크 복사'), url); }
-      const was = b.innerHTML; if (b.classList.contains('done')) return; b.classList.add('done'); b.innerHTML = ic('<path d="M5 12.500l4.500 4.500L19 7.500"/>', 2.4); b.setAttribute('aria-label', T('링크를 복사했어요')); setTimeout(() => { b.classList.remove('done'); b.innerHTML = was; b.setAttribute('aria-label', T('이 설정으로 링크 보내기')); }, 1600);
-    }
     // a game: who sits where, the line of moves and positions, the time of each move (ms)
     const make = o => ({ mode, level, mySeat: mode === 'ai' && aiFirst ? 1 : 0, blue: mode === 'local' ? localBlue : 0, line: emptyLine(), times: [], t0: Date.now(), practice: false, saved: false, rec: null, ...o });
     let game = make(), live = false, view = null, tour = null;      // view: {g: a game or a saved one, n: after how many moves}; tour: {list, k, back}
-    let turnAt = Date.now(), spent = null, thinking = false, tok = 0, loading = false, toast = '', toastT = 0, notice = '', replayT = 0, stay = '', statusKey = '', agreed = null, touch = false, endAt = 0, laid = false, fromRecs = null;
+    let turnAt = Date.now(), spent = null, thinking = false, tok = 0, loading = false, toast = '', toastT = 0, notice = '', agreed = null, touch = false, endAt = 0, laid = false;
     const setup = () => document.body.classList.contains('setup'), onlineOn = () => !!window.Online?.connected;
     const tip = g => g.line.at[g.line.at.length - 1], cur = () => view || { g: game, n: game.line.codes.length }, now = () => { const c = cur(); return c.g.line.at[c.n]; };
     const homeOf = g => g.mode === 'local' ? g.blue : g.mySeat, side = (g, seat) => G.names ? seat : seat === homeOf(g) ? 0 : 1, colorOf = (g, seat) => side(g, seat) ? 'var(--p2)' : 'var(--p1)';
@@ -277,7 +414,7 @@
     const over = (g = game) => tip(g).over !== null, flipped = () => !film && !!G.turns && homeOf(cur().g) === 1;
     const myTurn = () => live && !view && !over() && !setup() && (game.mode === 'local' || tip(game).turn === game.mySeat) && (game.mode !== 'online' || onlineOn() && (!G.room || agreed));
     const aiTurn = () => live && !view && !over() && !setup() && game.mode === 'ai' && tip(game).turn !== game.mySeat;
-    const setLine = (e, t) => { if (e.textContent !== t) e.textContent = t; }, sound = k => { try { Fx.sound.play(k); } catch { } }, buzz = p => { if (touch && navigator.vibrate) try { navigator.vibrate(p); } catch { } };
+    const sound = k => { try { Fx.sound.play(k); } catch { } }, buzz = p => { if (touch && navigator.vibrate) try { navigator.vibrate(p); } catch { } };
 
     // ---------- playing ----------
     // a move is felt when its piece comes down (stage-scene.js says when); a flat board has no such moment
@@ -285,13 +422,8 @@
     let knock = 0, heavy = 0; const felt = () => { if (knock) { buzz(knock); knock = 0; } if (heavy > .3) sound(heavy > .65 ? 'deep1' : 'deep0'); heavy = 0; };
     // how much a move takes, from 0 to 1: what the counts beside the two names shift by; G.big: [an ordinary move, a very big one]
     const weigh = (s, t) => { if (!G.big) return 0; const n = q => G.tally(q, s.turn).n - G.tally(q, 1 - s.turn).n, [a, b] = G.big; return Math.max(0, Math.min(1, (Math.abs(n(t) - n(s)) - a)/(b - a))); };
-    // the last move is played out before anything is said about it: until then the rows around the board step back, and the table's time runs slower
     const settle = () => G.settle + (live && over() && G.longer?.(tip(game)) || 0);      // longer: an end that takes more time to play out
-    let closeTill = 0; const ended = () => live && !view && !setup() && over(), closing = () => ended() && performance.now() < closeTill;
-    function finale() {
-      const rest = still.matches || document.hidden ? 0 : StageScene.on ? Math.max(0, settle() - 180) : 420; if (!rest) return;
-      closeTill = performance.now() + rest; StageScene.slow(.5, 850); StageScene.hush(.4, 200); setTimeout(() => { if (performance.now() < closeTill - 4) return; StageScene.hush(0); refresh(); }, rest + 8);
-    }
+    const last = finish(StageScene, () => refresh()), ended = () => live && !view && !setup() && over(), closing = () => ended() && last.on(), finale = () => last.start(still.matches || document.hidden ? 0 : StageScene.on ? Math.max(0, settle() - 180) : 420);
     // the one way a move enters the game: the player's, the AI's, one from the other side
     function play(code) {
       if (!live || view || over() || (setup() && !loading)) return false;
@@ -339,7 +471,7 @@
     // opponent, near(elo) -> the Elo of the opponent there is closest to it }. The level auto stands EDGE over the player: they win about one game in three.
     // It begins with what the games in the list say (Records.estimate), and goes along in the records, so another device of the same player has it too
     const EDGE = 120, RKEY = 'qqq-elo-' + G.id, foeAt = (lv, r) => lv === 'auto' ? G.elo.near(r + EDGE) : G.elo.of[lv];
-    const moved = (e, foe, result) => ({ r: Math.max(100, Math.round(e.r + Records.step(e.n)*((result === 'win' ? 1 : result === 'draw' ? .5 : 0) - 1/(1 + 10 ** ((foe - e.r)/400))))), n: e.n + 1, v: 2 });
+    const moved = (e, foe, result) => ({ ...eloAfter(e, foe, result === 'win' ? 1 : result === 'draw' ? .5 : 0), v: 2 });
     let kept = null; const rating = () => kept ||= count();      // kept: until a game is saved or the lobby is shown again
     document.addEventListener('records:sync', () => { kept = null; });
     window.I18n?.ready?.then(() => bars());      // the names over the board are put together here: again when the language has arrived
@@ -423,17 +555,15 @@
       if (was.g.rec && /^#replay=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
       if (!live) return toSetup(); rotate(); refresh(); think();
     }
-    // a game opened from the records goes back to them, at the same place
-    const recScroll = () => [$('recList').querySelector('.rb-main'), $('recList').closest('.dlg-body')];
-    function closeReplay() { const back = view?.g.rec && fromRecs; fromRecs = null; leave(); if (back) { Fx.records.open(); recScroll().forEach((x, i) => { if (x) x.scrollTop = back[i]; }); } }
+    const book = recordBook(G.id, gallery(G, names, openRec)), renderRecords = book.draw;
+    function closeReplay() { const back = book.back(view?.g.rec); leave(); back(); }
     // go on from the position shown: practice, kept nowhere. seat: the one the person plays, or 2 for two people
     function playOn(seat) {
-      const { g, n } = view, two = seat === 2; fromRecs = null; if (g.rec) history.replaceState(null, '', location.pathname + location.search);
+      const { g, n } = view, two = seat === 2; book.forget(); if (g.rec) history.replaceState(null, '', location.pathname + location.search);
       mode = two ? 'local' : 'ai'; const L = { codes: g.line.codes.slice(0, n), at: g.line.at.slice(0, n + 1) }; Setup.leave();
       begin({ mode, level: LV[g.level] ? g.level : level, mySeat: two ? 0 : seat, blue: homeOf(g), line: L, times: g.times.slice(0, n), practice: true }); controls(); refresh(); think();
     }
-    function stopReplay() { clearInterval(replayT); replayT = 0; }
-    function playReplay() { stopReplay(); if (view.n >= view.g.line.codes.length) { view.n = 0; } replayT = setInterval(() => { if (!view || view.n >= view.g.line.codes.length - (view.g.rec ? 0 : 1)) { stopReplay(); refresh(); return; } showAt(view.n + 1); }, G.pace); refresh(); }
+    const replay = player({ at: () => ({ n: cur().n, of: cur().g.line.codes.length, view: !!view, own: !cur().g.rec }), show: n => { tour = null; showAt(n); }, draw: () => refresh(), pace: G.pace, keys: { KeyZ: $('undoBtn'), KeyN: $('newBtn') }, tour: () => tour && (d => { if (d > 0 || tour.k) tourGo(tour.k + d); }) }), stopReplay = replay.stop;
     function fromHash() {
       const m = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash); if (!m) return false;
       const r = Records.find(G.id, m[1]); if (r && Array.isArray(r.moves)) { openReplay(r); return true; }
@@ -480,10 +610,10 @@
       $('evalPanel').hidden = p === null; $('odds').hidden = !showOut(); $('odds').classList.toggle('wait', p === null); if (p === null) { if (view) viewer(); return; }
       for (const e of [$('evalPanel'), $('odds'), $('winGraph'), $('viewer')]) { e.style.setProperty('--s0', colorOf(g, 0)); e.style.setProperty('--s1', colorOf(g, 1)); }
       const end = L.at[n].over !== null, label = q => { const a = end ? Math.round(100*q) : Math.max(1, Math.min(99, Math.round(100*q))); setLine($('winLab1'), a + '%'); setLine($('winLab2'), 100 - a + '%'); };
-      const key = [g.t0, g.rec?.id, homeOf(g)].join('|'); Tube.to(p, key !== tubeKey, homeOf(g) + (document.documentElement.dataset.theme || ''), end || !!view || setup()); if (key !== tubeKey) drawn = null; tubeKey = key;
-      const lead = Math.abs(p - .5), who = nameOf(g, p > .5 ? 0 : 1), n0 = Math.round(100*p); $('odds').setAttribute('aria-label', `${T(nameOf(g, 0))} ${n0}%, ${T(nameOf(g, 1))} ${100 - n0}%`);
-      const sure = G.solved && i === n && rawAt(L.at[n]); setLine($('winVerdict'), end ? '대국 종료' : sure && sure.sure ? sure.left ? `${who} ${Math.abs(sure.left)}수 뒤 이김` : '비기는 판' : lead < .08 ? '팽팽함' : lead < .2 ? `${who} 조금 유리` : lead < .38 ? `${who} 유리` : `${who} 크게 유리`);
-      setLine($('evalSrc'), view && !done ? '분석 중' : ''); graph(L, n, p, label);
+      const key = [g.t0, g.rec?.id, homeOf(g)].join('|'); Tube.to(p, key !== tubeKey, homeOf(g) + (document.documentElement.dataset.theme || ''), end || !!view || setup()); if (key !== tubeKey) graph.fresh(); tubeKey = key;
+      const who = nameOf(g, p > .5 ? 0 : 1), n0 = Math.round(100*p); $('odds').setAttribute('aria-label', `${T(nameOf(g, 0))} ${n0}%, ${T(nameOf(g, 1))} ${100 - n0}%`);
+      const sure = G.solved && i === n && rawAt(L.at[n]); setLine($('winVerdict'), end ? '대국 종료' : sure && sure.sure ? sure.left ? `${who} ${Math.abs(sure.left)}수 뒤 이김` : '비기는 판' : leads(p, c => nameOf(g, c)));
+      setLine($('evalSrc'), view && !done ? '분석 중' : ''); graph.draw({ v: L.at.map((_, i) => shownAt(L, i)), at: n, p, label });
       const sig = L.codes.map((_, i) => markOf(g, i)).join(); if (sig !== markSig) { markSig = sig; moves(); } if (view) viewer();
     }
     // Online, once a game is over: how often each side played the very move the judge wanted, and whether the other side's moves look like an
@@ -506,37 +636,7 @@
       foeAlike = !!one && foe.n >= 8 && foe.w > 4; setLine($('alikeN'), !g.rec && met.size > 1 ? `이 방에서 둔 ${met.size}판` : '');
       setLine($('alikeSay'), !one ? '분석 중' : foe.n < 8 ? '수가 적어서 아직 알 수 없어요' : foeAlike ? '상대 수가 AI와 아주 비슷해요' : foe.w > 2 ? '상대 수가 AI와 조금 비슷해요' : '상대가 AI를 쓴 것 같지 않아요');
     }
-    // the curve glides to its new values
-    let drawn = null, goal = null, glide = 0, glideAt = 0;
-    function graph(L, at, p, label) {
-      const n = L.codes.length, v = L.at.map((_, i) => shownAt(L, i)); let last = v.find(x => x !== null) ?? .5; for (let i = 0; i <= n; i++) last = v[i] = v[i] ?? last;
-      $('winGraph').dataset.n = n; goal = { v, n, at, p, label }; if (!drawn || Math.abs(n - drawn.v.length + 1) > 2) drawn = { v: v.slice(), n, p };
-      while (drawn.v.length > n + 1) drawn.v.pop(); while (drawn.v.length < n + 1) drawn.v.push(drawn.v[drawn.v.length - 1]);
-      if (document.hidden || still.matches) { drawn = { v: v.slice(), n, p }; cancelAnimationFrame(glide); glide = 0; return curve(); }
-      if (!glide) { glideAt = performance.now(); glide = requestAnimationFrame(glideStep); }
-    }
-    function glideStep(t) {
-      const k = 1 - Math.exp(-Math.min(100, Math.max(1, t - glideAt))/90); glideAt = t; if (!drawn || drawn.v.length !== goal.v.length) drawn = { v: goal.v.slice(), n: goal.n, p: goal.p };
-      let far = Math.abs(goal.n - drawn.n)/Math.max(1, goal.n) + Math.abs(goal.p - drawn.p); drawn.n += (goal.n - drawn.n)*k; drawn.p += (goal.p - drawn.p)*k;
-      drawn.v.forEach((x, i) => { const d = goal.v[i] - x; far = Math.max(far, Math.abs(d)); drawn.v[i] = x + d*k; });
-      if (far < .002) { drawn = { v: goal.v.slice(), n: goal.n, p: goal.p }; glide = 0; } else glide = requestAnimationFrame(glideStep); curve();
-    }
-    function smooth(y, dx) {      // through every point, never past it (monotone cubic)
-      const n = y.length - 1, d = [], m = [], f = x => x.toFixed(2); for (let i = 0; i < n; i++) d.push(y[i + 1] - y[i]);
-      for (let i = 0; i <= n; i++) m.push(i === 0 ? d[0] || 0 : i === n ? d[n - 1] : d[i - 1]*d[i] <= 0 ? 0 : 2*d[i - 1]*d[i]/(d[i - 1] + d[i]));
-      let s = `M0,${f(y[0])}`; for (let i = 0; i < n; i++) s += `C${f((i + 1/3)*dx)},${f(y[i] + m[i]/3)} ${f((i + 2/3)*dx)},${f(y[i + 1] - m[i + 1]/3)} ${f((i + 1)*dx)},${f(y[i + 1])}`; return s;
-    }
-    function curve() {
-      const g = $('winGraph'); if (!g.firstChild) g.innerHTML = '<line class="mid" x1="0" y1="32" x2="300" y2="32"/><path class="area"/><path class="ln"/><line class="now" y1="0" y2="64"/>';
-      const [, area, ln, at] = g.children, dx = 300/Math.max(1, drawn.n), end = (drawn.v.length - 1)*dx, d = drawn.v.length > 1 ? smooth(drawn.v.map(q => 2 + (1 - q)*60), dx) : '', x = (goal.at*dx).toFixed(1);
-      ln.setAttribute('d', d); area.setAttribute('d', d && d + `L${end.toFixed(2)},64L0,64Z`); at.setAttribute('visibility', goal.n ? 'visible' : 'hidden'); at.setAttribute('x1', x); at.setAttribute('x2', x); goal.label(drawn.p);
-    }
-    {
-      const g = $('winGraph'); let down = false, last = -1;
-      const seek = e => { const n = +g.dataset.n || 0; if (!n) return; const r = g.getBoundingClientRect(), i = Math.max(0, Math.min(n, Math.round((e.clientX - r.left)/r.width*n))); if (i !== last) { last = i; tour = null; stopReplay(); showAt(i); } };
-      g.addEventListener('pointerdown', e => { if (e.button) return; down = true; last = -1; g.setPointerCapture(e.pointerId); seek(e); e.preventDefault(); }); g.addEventListener('pointermove', e => { if (down) seek(e); });
-      for (const t of ['pointerup', 'pointercancel']) g.addEventListener(t, () => { down = false; });
-    }
+    const graph = curve(i => { tour = null; stopReplay(); showAt(i); });
 
     // ---------- what the page shows ----------
     // a pass, once the stones have settled: the light of the turn runs to the side that cannot move, finds nothing to do there, and comes back
@@ -557,47 +657,33 @@
         if (G.elo && g.mode === 'ai') { const e = !mine ? null : g.rec ? g.rec.elo : rating(), f = mine ? 0 : foeOf(g); setLine(sub, mine ? e ? e.r + (e.n < Records.SETTLED ? '?' : '') : '' : T(LV[g.level] || '') + (f ? ' ' + f : '')); sub.title = mine ? 'Elo' : ''; } else if (!sub.hidden) setLine(sub, LV[g.level] || '');
         const ai = $('ai' + key); ai.hidden = g.mode !== 'local' || !playing || setup(); ai.onclick = () => takeOver(c);
         if (G.took) { const t = $('took' + key), now = G.took(s, c), old = t.dataset.is || ''; let j = n - 1, just = ''; while (j >= 0 && !(just = G.takes(g.line.at[j], g.line.codes[j], g.line.at[j + 1])[0]?.k)) j--; if (j >= 0 && g.line.at[j].turn !== c) just = ''; t.style.setProperty('--m', hue(g, 1 - c)); for (const e of t.children) e.classList.toggle('just', e.dataset.k === just); if (now.is !== old) { t.dataset.is = now.is; t.innerHTML = now.html; t.setAttribute('aria-label', now.is); for (const e of t.children) { e.classList.toggle('coming', air.has(key + e.dataset.k)); e.classList.toggle('just', e.dataset.k === just); } } }      // what this side has taken
-        const q = G.tally(s, c), cnt = $('cnt' + key), sig = q.n + '/' + (q.of || 0); const st = $('state' + key), again = rest === 1 - c && playing && mine, tell = w === null && c !== rest && !again && q.tell || '';
+        const q = G.tally(s, c), st = $('state' + key), again = rest === 1 - c && playing && mine, tell = w === null && c !== rest && !again && q.tell || '';
         setLine(st, w !== null ? '' : c === rest ? '패스 · 둘 곳이 없어요' : again ? '한 번 더 두세요' : tell || q.state || ''); st.classList.toggle('told', w === null && (c === rest || again || !!tell));      // a pass is told where the turn is told, and stays until the next move
         if ((st.dataset.tell || '') !== tell) { st.dataset.tell = tell; if (tell && playing && !still.matches) st.animate([{ opacity: 0, transform: 'translateX(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.3,.7,.3,1)' }); }
-        if (cnt.dataset.n !== sig) {
-          const was = +(cnt.dataset.n || '').split('/')[0]; cnt.dataset.n = sig; cnt.innerHTML = (q.of ? '<span class="pips">' + Array.from({ length: q.of }, (_, i) => i < q.n ? '<i class="on"></i>' : i === q.n && was === q.n + 1 ? '<i class="spent"></i>' : '<i></i>').join('') + '</span>' : '') + `<b>${q.text ?? q.n}</b>`;
-          if (was !== q.n && !still.matches && !setup()) cnt.lastChild.animate([{ transform: `translateY(${q.n > was ? 6 : -6}px)`, opacity: .2 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.16,1,.3,1)' });
-        }
-        cnt.title = q.title; cnt.setAttribute('aria-label', q.title);
+        tallyOf($('cnt' + key), q, setup());
       }
       const pk = playing && !setup() && rest >= 0 ? g.t0 + '/' + n : ''; if (pk !== passKey) { passKey = pk; if (pk) passRun(rest === home ? 'Bot' : 'Top', rest === home ? 'Top' : 'Bot'); }
     }
     const result = (g, s) => { const w = s.over; return [w === 2 ? '무승부' : g.mode === 'local' ? `${names[side(g, w)]} 승리` : w === g.mySeat ? '이겼어요!' : g.mode === 'ai' ? 'AI 승리' : '패배', ...(Records.quit(s.reason) ? [Records.endOf({ reason: s.reason, result: w === g.mySeat ? 'win' : 'loss' })] : [G.why?.(s), G.score?.(s, homeOf(g))]), `${g.line.codes.length}수`, g.practice && '이어 둔 판은 저장하지 않아요'].filter(Boolean).join(' · '); };
-    // the end of a game in a room: another one, or out of the room
-    const roomBtns = away => [['나가기', () => Online.leave(), away], ...(away ? [] : [['새 게임', () => Online.requestRematch(), true]])];
+    const line = statusLine();
     function status() {
-      const box = $('status'), t = $('statusText'), b = $('statusBtns'), btns = [], wait = closing(), end = ended() && !wait, away = !!window.Online?.alone, gone = mode === 'online' && (onlineOn() || away) && document.body.classList.contains('ol-over') && !end && !wait && !view; let text = '';
+      const btns = [], wait = closing(), end = ended() && !wait, away = !!window.Online?.alone, gone = mode === 'online' && (onlineOn() || away) && document.body.classList.contains('ol-over') && !end && !wait && !view; let text = '';
       document.body.classList.toggle('closing', wait); document.body.classList.toggle('recording', !!view?.g.rec); document.body.classList.toggle('viewing', !!view); viewer();
       if (view) { text = `기록 보기 · ${view.n} / ${view.g.line.codes.length}`; btns.push(['닫기', closeReplay]); }
-      else if (end) { text = result(game, tip(game)) + (game.elo && mode === 'ai' ? game.elo[1] ? ` · Elo\u00a0${game.elo[0]}\u00a0→\u00a0${game.elo[1]}\u00a0(${game.elo[1] < game.elo[0] ? '' : '+'}${game.elo[1] - game.elo[0]})` : Records.undos.length ? ' · Elo 미반영' : '' : '') + (mode === 'online' && notice ? ' · ' + notice : '') + (foeAlike ? ' · 상대 수가 AI와 아주 비슷해요' : ''); btns.push(...(G.vague ? [['기록 보기', () => showAt(game.line.codes.length - 1)]] : [['돌아보기', openTour]]), ...(mode === 'online' ? roomBtns(away) : [['새 게임', askNew, true]])); }
+      else if (end) { text = result(game, tip(game)) + (game.elo && mode === 'ai' ? game.elo[1] ? ' · ' + eloLine(...game.elo) : Records.undos.length ? ' · Elo 미반영' : '' : '') + (mode === 'online' && notice ? ' · ' + notice : '') + (foeAlike ? ' · 상대 수가 AI와 아주 비슷해요' : ''); btns.push(...(G.vague ? [['기록 보기', () => showAt(game.line.codes.length - 1)]] : [['돌아보기', openTour]]), ...(mode === 'online' ? roomBtns(away) : [['새 게임', askNew, true]])); }
       else if (gone) { text = (notice || '게임이 끝났어요') + (foeAlike ? ' · 상대 수가 AI와 아주 비슷해요' : ''); btns.push(...roomBtns(away)); }
       else if (mode === 'online' && !onlineOn()) text = window.Online?.status || '방을 만들거나 코드로 참가하세요';
       else if (!wait) text = toast || notice;
-      const plain = !btns.length, res = end || gone; box.classList.toggle('result', res); box.classList.toggle('plain', plain); if (!plain || stay !== text) stay = ''; box.classList.toggle('gone', plain && !!text && stay === text);
-      box.dataset.res = !res ? '' : gone || game.mode === 'local' || tip(game).over === 2 ? 'end' : tip(game).over === game.mySeat ? 'win' : 'loss';
-      if (res) { if (t.dataset.t !== text) { const [head, ...rest] = text.split(' · '), h = document.createElement('b'), sm = document.createElement('small'); t.dataset.t = text; h.textContent = head; const l = end && game.elo?.[1] ? rest.filter(x => !/^\d+수$/.test(x)) : rest, long = x => /요$/.test(x); sm.textContent = l.filter(x => !long(x)).join(' · '); for (const x of l.filter(long)) { const e = document.createElement('span'); e.textContent = x; sm.append(e); } t.replaceChildren(h, ' ', sm); if (end && game.prize) UI.prize(t, game.prize, 'AI ' + LV[game.level]); } }
-      else { delete t.dataset.t; setLine(t, text); }
-      const key = btns.map(x => x[0]).join('|'); if (key !== statusKey) { statusKey = key; b.textContent = ''; for (const [label, fn, primary] of btns) { const e = document.createElement('button'); e.className = 'btn' + (primary ? ' primary' : ''); e.textContent = label; e.onclick = fn; b.append(e); } }
+      line({ text, btns, end: end || gone, res: gone || game.mode === 'local' || tip(game).over === 2 ? 'end' : tip(game).over === game.mySeat ? 'win' : 'loss', prize: end && [game.prize, 'AI ' + LV[game.level]] });
       const title = mode === 'online' && myTurn() ? '내 차례 · ' + G.title : G.title; if (document.title !== title) document.title = title;
     }
-    const pct = x => Math.round(100*Math.max(.01, Math.min(.99, x))) + '%';
     function viewer() {
       const box = $('viewer'); box.hidden = !view; if (!view) { $('vwPick').hidden = true; $('vwActs').hidden = false; return; }
-      const { g, n } = view, L = g.line, N = L.codes.length, m = tour && tour.list[tour.k], X = $('vwX'), xt = m || g.rec ? '닫기' : '지금 판으로'; $('vwTour').hidden = !m; box.classList.toggle('touring', !!m); X.title = xt; X.setAttribute('aria-label', xt);
-      if (m) {
-        const c = colorOf(g, L.at[m.i].turn), [a, b] = $('vwTour').children; setLine($('vwMove'), `${m.i + 1}수`); $('vwMove').style.setProperty('--c', c); setLine($('vwN'), `${tour.k + 1} / ${tour.list.length}`); setLine($('vwMark'), nameOf(g, L.at[m.i].turn)); $('vwMark').className = 'vw-mark';
-        a.style.setProperty('--m', c); a.style.setProperty('--q', pct(m.after)); b.style.setProperty('--q', pct(m.before)); setLine($('trTo'), pct(m.after)); setLine($('trFrom'), pct(m.before)); $('trPrev').disabled = !tour.k; setLine($('trNext'), tour.k === tour.list.length - 1 ? '끝내기' : '다음 장면'); return;
-      }
+      const { g, n } = view, L = g.line, N = L.codes.length, m = tour && tour.list[tour.k]; $('vwTour').hidden = !m; box.classList.toggle('touring', !!m); closeWord(m || g.rec ? '닫기' : '지금 판으로');
+      if (m) return scene(m, tour.k, tour.list.length, colorOf(g, L.at[m.i].turn), nameOf(g, L.at[m.i].turn));
       const d = n && showOut() ? swingAt(L, n - 1) : null, nag = d ? nagOf(L, n - 1) : ''; setLine($('vwMove'), n ? G.text(L.codes[n - 1], L.at[n - 1]) : '시작'); setLine($('vwN'), `${n} / ${N}`); $('vwMove').style.setProperty('--c', n ? colorOf(g, L.at[n - 1].turn) : 'var(--dim)');
       setLine($('vwMark'), !nag ? small.matches && G.solved && showOut() && rawAt(L.at[n])?.sure ? $('winVerdict').textContent : '' : G.solved && rawAt(L.at[n])?.sure ? d.after < .4 ? d.before > .6 ? '이긴 판을 내줬어요' : '비길 판을 내줬어요' : '이긴 판을 놓쳤어요' : `${NAG[nag]} · ${pct(d.before)} → ${pct(d.after)}`); $('vwMark').className = 'vw-mark ' + (!nag ? '' : nag === '?!' ? 'odd' : 'bad');
-      const r = $('vwRange'); r.max = N; r.value = n; r.style.setProperty('--pct', (N ? 100*n/N : 100) + '%');
-      for (const b of $('vwKeys').children) { const k = b.dataset.k; b.disabled = k === 'first' || k === 'prev' ? n === 0 : k === 'next' || k === 'last' ? n === N : !N; if (k === 'play') { b.classList.toggle('on', !!replayT); b.setAttribute('aria-label', replayT ? '정지' : '재생'); } }
+      replay.draw(n, N);
       $('vwReview').hidden = !N || !!G.vague; $('vwGo').hidden = mode === 'online' || L.at[n].over !== null; if ($('vwGo').hidden && !$('vwPick').hidden) { $('vwPick').hidden = true; $('vwActs').hidden = false; }
       const [a, b] = $('vwPick').children; const h = G.names ? homeOf(g) : 0; setLine(a, '내가 ' + names[h]); setLine(b, '내가 ' + names[1 - h]);
     }
@@ -611,8 +697,6 @@
       if (!tour) return; if (k >= 0 && k < tour.list.length) { tour.k = k; view.n = tour.list[k].i; halt(); return refresh(); }
       const n = tour.back; tour = null; if (!view.g.rec && n === view.g.line.codes.length) return leave(); view.n = n; refresh();
     }
-    const clock = ms => { if (ms == null) return ''; const x = Math.round(ms/1000); return ms < 9950 ? Math.max(.1, ms/1000).toFixed(1) + '초' : x < 60 ? x + '초' : Math.floor(x/60) + ':' + String(x % 60).padStart(2, '0'); };
-    const spentOn = ms => ms == null || ms < 1000 ? '' : ms < 59500 ? Math.round(ms/1000) + '초' : clock(ms);      // a move made at once needs no time beside it
     // the last line of the list: who gave up or ran out of time, or an ending the game seldom has
     function ending(g) {
       const s = tip(g), w = s.over; if (w === null) return null; const out = Records.quit(s.reason), t = Records.endOf({ reason: out || G.why ? s.reason : '', result: w === g.mySeat ? 'win' : 'loss' }, G.reason);
@@ -622,17 +706,13 @@
       const { g, n } = cur(), L = g.line, N = L.codes.length; $('copyMoves').disabled = !N; setLine($('moveCount'), view ? `${n} / ${N}` : `${N}수`);
       $('moveList').classList.toggle('long', G.id === 'amazons' || !!G.long); MoveList.render($('moveList'), L.codes, (code, i) => { const nag = markOf(g, i); return { t: G.text(code, L.at[i]), ...G.note?.(code, L.at[i], L.at[i + 1]), nag, label: NAG[nag], time: spentOn(g.times[i]), side: L.at[i].turn ? 'w' : 'b' }; }, n, k => { tour = null; stopReplay(); showAt(k); }, g.rec ? Records.undosOf(g.rec) : Records.undos, ending(g));
       // how long each side has thought in all, over its column
-      const sum = $('moveSum'), known = N && g.times.some(x => x != null); sum.hidden = !N; if (N) [0, 1].forEach(c => { const e = sum.children[c + 1]; if (!e.firstChild) e.append(document.createElement('span'), document.createElement('small')); setLine(e.firstChild, nameOf(g, c)); setLine(e.lastChild, !known ? '' : clock(g.times.slice(0, N).reduce((a, x, i) => a + (L.at[i].turn === c && x || 0), 0))); e.style.setProperty('--c', colorOf(g, c)); });
+      const known = g.times.some(x => x != null); sums(N && [0, 1].map(c => ({ name: nameOf(g, c), ms: known ? g.times.slice(0, N).reduce((a, x, i) => a + (L.at[i].turn === c && x || 0), 0) : null, color: colorOf(g, c) })));
     }
     async function copy(e) {
       const { g } = cur(), L = g.line, by = e.currentTarget, w = tip(g).over, who = [0, 1].map(c => T(nameOf(g, c)) + (g.mode === 'ai' && c !== g.mySeat && LV[g.level] ? ' ' + T(LV[g.level]) : ''));
-      const out = [`${T(G.title)} · ${who.join(' vs ')}`, w === null ? '' : w === 2 ? T('무승부') : T(`${who[w]} 승리`), L.codes.map((c, i) => `${i + 1}. ${G.text(c, L.at[i])}`).join(' ')].filter(Boolean).join('\n'); let ok = false;
-      try { await navigator.clipboard.writeText(out); ok = true; } catch { const ta = document.createElement('textarea'); ta.value = out; ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; document.body.append(ta); ta.select(); try { ok = document.execCommand('copy'); } catch { } ta.remove(); }
-      if (!ok) return say('복사하지 못했어요 · 브라우저 설정을 확인해 주세요');
-      const s = by.querySelector('span'); by.classList.add('done'); if (s) s.textContent = '복사됨'; clearTimeout(by._t); by._t = setTimeout(() => { by.classList.remove('done'); if (s) s.textContent = '복사'; }, 1600);
+      const out = [`${T(G.title)} · ${who.join(' vs ')}`, w === null ? '' : w === 2 ? T('무승부') : T(`${who[w]} 승리`), L.codes.map((c, i) => `${i + 1}. ${G.text(c, L.at[i])}`).join(' ')].filter(Boolean).join('\n');
+      if (!await copyText(out, by)) say('복사하지 못했어요 · 브라우저 설정을 확인해 주세요');
     }
-    const gal = gallery(G, names, openRec);
-    function renderRecords() { if (!window.Fx?.records || Fx.records.el.hidden) return; gal($('recList'), Records.list(G.id), r => { Records.remove(G.id, r.id); renderRecords(); }); }
 
     // ---------- the board ----------
     const hand = G.hand({ play(code) { if (film) return film.play(code); if (!myTurn() || !play(code)) return false; if (mode === 'online') Online.sent(G.wire ? G.wire(code) : code); return true; }, get state() { return film ? film.state : tip(game); }, sound(k) { if (k === 'pick') took = true; sound(k); }, bad() { if (film) return console.error('film: refused'); sound('bad'); buzz([12, 40, 12]); StageScene.refuse(); } });
@@ -705,7 +785,7 @@
     // The game underneath goes on standing as it was
     function showFilm() {
       if (film) return; const t0 = Date.now(); let s = null, prev = null, n = null, made = 1000, i = 0; const codes = G.film.codes || G.demo, first = () => G.film.start ? G.film.start() : G.start(G.demoStart), mine = () => s && s.over === null && s.turn === 0, finger = at => ({ x: at[0], y: at[1], touch: false });
-      if (replayT) stopReplay(); hand.leave(); hand.clear();
+      stopReplay(); hand.leave(); hand.clear();
       const show = UI.film({
         parts: G.film.parts?.(),
         at: [130, 300, 0], spot: k => Array.isArray(k) ? [k[0], k[1], k[2] || 0] : G.film.at(k, s), px(at) { const [u, v] = leans() ? StageScene.spot(...at) : at, r = svg.getBoundingClientRect(), k = r.width/524; return [r.left + r.width/2 + u*k, r.top + r.height/2 + v*k]; },
@@ -775,22 +855,12 @@
     function pickLevel(k) { level = k; store.set('level', k); if (!live) game.level = k; controls(); gate(); }
     const askNew = () => running() ? UI.giveUp(resign, game.mode === 'local' && names[side(game, 1 - loser())]) : UI.newGame({ foe: mode === 'ai' && `AI ${T(LV[level])}`, again() { begin(); controls(); refresh(); sound('start'); think(); }, other: toSetup });
     $('colorSeg').onclick = e => { const v = e.target.dataset?.v; if (v === undefined) return; if (mode === 'local') localBlue = +v; else { aiFirst = v === '1'; store.set('color', G.colors[+v]); } if (!live) game = make(); controls(); };
-    $('tabAi').onclick = () => setMode('ai'); $('tabLocal').onclick = () => setMode('local'); $('startBtn').onclick = startNew; $('linkBtn').onclick = sendLink; $('undoBtn').onclick = undo; $('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
-    $('status').addEventListener('click', e => { if (e.target.closest('button') || !$('status').classList.contains('plain')) return; stay = $('statusText').textContent; $('status').classList.add('gone'); });
+    $('tabAi').onclick = () => setMode('ai'); $('tabLocal').onclick = () => setMode('local'); $('startBtn').onclick = startNew; $('linkBtn').onclick = () => sendLink(linkOf()); $('undoBtn').onclick = undo; $('newBtn').onclick = () => mode === 'online' ? Online.requestRematch() : askNew();
     $('copyMoves').onclick = $('vwCopy').onclick = copy; $('vwX').onclick = () => tour ? tourGo(-1) : closeReplay(); $('trPrev').onclick = () => tourGo(tour.k - 1); $('trNext').onclick = () => tourGo(tour.k + 1); $('vwReview').onclick = openTour;
-    $('vwRange').oninput = e => { stopReplay(); showAt(+e.target.value); }; $('vwGo').onclick = () => { stopReplay(); $('vwActs').hidden = true; $('vwPick').hidden = false; refresh(); };
+    $('vwGo').onclick = () => { stopReplay(); $('vwActs').hidden = true; $('vwPick').hidden = false; refresh(); };
     $('vwPick').onclick = e => { const k = e.target.closest('[data-k]')?.dataset.k; if (k === undefined || !view) return; const home = homeOf(view.g); playOn(k === '2' ? 2 : k === '0' ? home : 1 - home); };
-    $('vwKeys').onclick = e => { const k = e.target.closest('button')?.dataset.k; if (!k || !view) return; if (k === 'play') { if (replayT) { stopReplay(); refresh(); } else playReplay(); return; } stopReplay(); showAt(k === 'first' ? 0 : k === 'prev' ? view.n - 1 : k === 'next' ? view.n + 1 : view.g.line.codes.length); };
-    addEventListener('keydown', e => {      // Z undo, N new game, the arrows through the moves, the space bar plays them
-      if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, [contenteditable]') || document.body.classList.contains('dlg-open')) return;
-      const b = !setup() && { KeyZ: $('undoBtn'), KeyN: $('newBtn') }[e.code]; if (b) { if (!e.repeat && b.offsetParent && !b.disabled && getComputedStyle(b).visibility === 'visible') { e.preventDefault(); b.click(); } return; }
-      if (e.key === ' ' && view && !tour && !e.target.closest?.('button, a')) { e.preventDefault(); $('vwKeys').querySelector('.play').click(); return; }
-      if (setup() || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return; const N = cur().g.line.codes.length, c = cur().n, n = e.key === 'ArrowLeft' ? c - 1 : e.key === 'ArrowRight' ? c + 1 : e.key === 'Home' ? 0 : N;
-      if (tour) { if (e.key.startsWith('Arrow')) { e.preventDefault(); if (e.key === 'ArrowRight' || tour.k) tourGo(tour.k + (e.key === 'ArrowRight' ? 1 : -1)); } return; } if (n < 0 || n > N || n === c) return; e.preventDefault(); stopReplay(); showAt(n);
-    });
-    UI.park = park; addEventListener('pagehide', park); document.addEventListener('visibilitychange', () => { if (document.hidden) park(); });
+    parking(park);
     addEventListener('hashchange', () => { if (!fromHash() && view?.g.rec) closeReplay(); });
-    document.addEventListener('records:open', renderRecords); $('recList').addEventListener('click', e => { if (e.target.closest('a[href*="#replay="]')) fromRecs = recScroll().map(x => x?.scrollTop || 0); });
     { let hid = 0; document.addEventListener('visibilitychange', () => { if (document.hidden) { hid = Date.now(); G.stop(); return; } if (hid && mode !== 'online') turnAt += Date.now() - Math.max(hid, turnAt); hid = 0; queueEval(); if (!aiTurn()) think(); }); }      // a hidden tab stops the clock
 
     // ---------- phones and settings (ui.js), the sounds ----------
@@ -815,7 +885,7 @@
     document.body.classList.toggle('no-coord', !PREF.coord);
     G.art = artNow(); StageScene.mount({ board: wrap, tint: () => ({ p1: 'var(--sc-p1, var(--p1))', p2: 'var(--sc-p2, var(--p2))', bg: 'var(--bg)' }), lost: () => { rotate(true); refresh(); }, art: G.art });
     { const L = lineOf(G.demo, G.demoStart), ui = { color: c => c }; const D = L.at.map((s, i) => ({ ...G.scene(s, i ? L.at[i - 1] : null, i ? L.codes[i - 1] : null, ui), win: s.over === null ? null : s.over === 2 ? -1 : s.over, turn: s.turn, near: 0, flip: false })), from = G.demoFrom || 0; StageScene.demo(D, from); pose = D[from + Math.round((D.length - from)*.4)]; }
-    wrap.addEventListener('click', e => { if (view && replayT) { stopReplay(); refresh(); return; } if (!StageScene.on || !live || view || !over() || e.target.closest('button') || performance.now() < endAt + 200) return; laid = !laid; sceneView(); });
+    wrap.addEventListener('click', e => { if (!StageScene.on || !live || view || !over() || e.target.closest('button') || performance.now() < endAt + 200) return; laid = !laid; sceneView(); });
     if (document.readyState === 'loading') addEventListener('DOMContentLoaded', prefs, { once: true }); else prefs();
     controls(); refresh();
     // a room with settings: the host's stand first in the list; a guest without them asks for them
@@ -850,5 +920,5 @@
     Stage.say = say; Stage.redo = () => { if (!live) { game = make(); refresh(); } };
     Stage.draw = refresh; Stage.now = { get game() { return game; }, get home() { return film ? 0 : homeOf(cur().g); }, get view() { return view; }, get done() { return done; }, any: chance => G.any(tip(game), chance), play, showAt, swingAt };      // for the checks
   }
-  window.Stage = { spoils, gallery, page, field, worker, mount, voices };
+  window.Stage = { spoils, gallery, page, field, worker, mount, voices, parts: { still, setLine, eloAfter, sendLink, clock, spentOn, eloLine, leads, roomBtns, finish, statusLine, curve, player, closeWord, scene, tallyOf, sums, copyText, recordBook, parking } };
 })();
