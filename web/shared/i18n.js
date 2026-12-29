@@ -1,6 +1,9 @@
-// Languages: ko is the source text. Each language has a shared dictionary <lang>.json and, per game page,
-// <game>.<lang>.json (the page names it with data-dict on its i18n.js script). A key missing in the chosen
-// language falls back to English, then to the Korean source.
+// Languages: ko is the source text. Each language has a common dictionary <lang>.json, per game page <game>.<lang>.json (the page names it
+// with data-dict on its i18n.js script), and parts <part>.<lang>.json that belong to shared code: online, board, records, games (the lines
+// of the home cards). The code that shows the texts of a part asks for it itself, before or after this file has loaded:
+//   (window.I18N_NEED ||= []).push('online');
+// So a page gets only what it uses, and a changed text brings only its own small file. tools/split-lang.py sorts texts into the parts.
+// A key missing in the chosen language falls back to English, then to the Korean source.
 const LANG_CODES = ['ko', 'en', 'ja', 'zh', 'es', 'fr', 'de', 'pt'];
 const LANG_NAMES = { ko: '한국어', en: 'English', ja: '日本語', zh: '中文', es: 'Español', fr: 'Français', de: 'Deutsch', pt: 'Português' };
 const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'FR', de: 'DE', pt: 'PT' };
@@ -226,8 +229,17 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
   const base = (script && script.src) || location.href;
   const game = script && script.dataset.dict;
   const files = lang === 'en' ? [lang] : ['en', lang];   // English first, the chosen language overrides it
-  const urls = [];
-  for (const l of files) { urls.push(new URL(l + '.json', base)); if (game) urls.push(new URL(game + '.' + l + '.json', base)); }
+  // what is on the page, in the order it counts: common, parts, the game's own; a later one takes the place of an earlier one
+  const dicts = new Map(), RANK = k => k === '' ? 0 : k === game ? 2 : 1, waiting = new Set(); let shown = false;
+  const fetchAll = name => { if (dicts.has(name)) return; dicts.set(name, null);
+    const p = Promise.all(files.map(l => fetch(new URL((name ? name + '.' : '') + l + '.json', base)).then(r => (r.ok ? r.json() : {})).catch(() => ({}))))
+      .then(ds => { dicts.set(name, ds); waiting.delete(p); if (shown) { build(); node(document.body); } }); waiting.add(p); };
+  function build() { exact = new Map(); tpls = []; pieces = new Map(); const l = [...dicts].filter(x => x[1]).sort((a, b) => RANK(a[0]) - RANK(b[0])); for (let i = 0; i < files.length; i++) for (const [, ds] of l) load(ds[i]); }
+  // the parts asked for on this page last time are fetched at once, before the code that wants them has loaded
+  const NKEY = 'qqq-i18n-parts', here = game || '-'; let past = {}; try { past = JSON.parse(localStorage.getItem(NKEY) || '{}') || {}; } catch {}
+  const known = Array.isArray(past[here]) ? past[here].filter(x => /^[a-z]{1,16}$/.test(x)) : null, asked = new Set();
+  const need = name => { if (!/^[a-z]{1,16}$/.test(name) || asked.has(name)) return; asked.add(name); fetchAll(name); if (!known?.includes(name)) try { past = JSON.parse(localStorage.getItem(NKEY) || '{}') || {}; past[here] = [...new Set([...(past[here] || []), ...asked])]; localStorage.setItem(NKEY, JSON.stringify(past)); } catch {} };
+  fetchAll(''); if (game) fetchAll(game); known?.forEach(fetchAll); (window.I18N_NEED || []).forEach(need); window.I18N_NEED = { push: need };
   // hide Korean flashes until the dictionaries arrive (at most 1.5 s)
   const hide = document.createElement('style');
   hide.textContent = 'body{visibility:hidden}';
@@ -244,8 +256,12 @@ const LANG_SHORT = { ko: '한', en: 'EN', ja: '日', zh: '中', es: 'ES', fr: 'F
         .catch(() => {});
     });
   }
-  api.ready = Promise.all(urls.map(u => fetch(u).then(r => (r.ok ? r.json() : {})).catch(() => ({})))).then(ds => ds.forEach(load)).then(() => {
-    const go = () => { run(); reveal(); };
+  // the first time on a page nobody knows its parts yet: wait until its code has loaded and has asked for them
+  const parsed = new Promise(ok => document.readyState === 'loading' ? addEventListener('DOMContentLoaded', ok, { once: true }) : ok());
+  const settled = async () => { while (waiting.size) await Promise.all(waiting); };
+  api.ready = (known ? settled() : parsed.then(settled)).then(() => {
+    build();
+    const go = () => { shown = true; run(); reveal(); };
     if (document.body) go(); else addEventListener('DOMContentLoaded', go, { once: true });
   });
 })();

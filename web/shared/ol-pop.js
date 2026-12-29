@@ -8,6 +8,7 @@
 // Lobby data comes from lobby.js (Lobby.snapshot / onChange / chatMount / onChat), the chat widget from chat.js.
 (function () {
   'use strict';
+  (window.I18N_NEED ||= []).push('online');      // its texts (i18n.js)
   if (window.OlPop) return;
   const SELF = (document.currentScript && document.currentScript.src) || location.href;
   const url = f => new URL(f, SELF).href;

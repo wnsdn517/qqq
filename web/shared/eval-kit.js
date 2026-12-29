@@ -17,6 +17,7 @@
 // Styles: .eval in common.css; a page sets --eval-a / --eval-b to its two colours.
 (function (root) {
   'use strict';
+  (window.I18N_NEED ||= []).push('board');      // its texts (i18n.js)
   const winChance = cp => 1 / (1 + Math.exp(-0.00368208 * cp));
   const fromScore = (score, aToMove, mateAbove) => {
     const p = Math.abs(score) > (mateAbove || 5e6) ? (score > 0 ? 1 : 0) : winChance(score);

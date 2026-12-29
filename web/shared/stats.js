@@ -11,6 +11,7 @@
 // When localStorage is missing or throws, the tally lives in memory for the page's lifetime.
 (function (root) {
   'use strict';
+  (window.I18N_NEED ||= []).push('records');      // its texts (i18n.js)
   const KEY = 'qqq-stats', VERSION = 1;
   const OVERVIEW_LEVELS = ['auto', 'easy', 'normal', 'skilled', 'hard'];
   const RESULTS = { win: 'w', loss: 'l', draw: 'd' };

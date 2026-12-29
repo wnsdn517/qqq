@@ -18,6 +18,7 @@
 // the UI even if the broker never received a clean disconnect.
 (function () {
   'use strict';
+  (window.I18N_NEED ||= []).push('online');      // its texts (i18n.js)
 
   const SELF_SRC = (document.currentScript && document.currentScript.src) || location.href;
   const CHAT_URL = new URL('chat.js', SELF_SRC).href;

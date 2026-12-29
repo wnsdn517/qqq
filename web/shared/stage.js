@@ -23,6 +23,7 @@
      buttons of 선공) and the keys of the game's own choices, e.g. konane/?with=ai&level=hard&size=10 */
 (() => {
   'use strict';
+  (window.I18N_NEED ||= []).push('board');      // its texts (i18n.js)
   const T = x => window.I18n && I18n.t ? I18n.t(x) : x;
   const ic = (d, w = 2) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const LOG = '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="4.8" y="3.5" width="14.4" height="17" rx="3.2" fill="currentColor" fill-opacity=".18"/><path d="M8.7 8.3h6.6M8.7 12h6.6M8.7 15.7h3.6"/></g></svg>';
@@ -340,6 +341,8 @@
     const EDGE = 120, RKEY = 'qqq-elo-' + G.id, foeAt = (lv, r) => lv === 'auto' ? G.elo.near(r + EDGE) : G.elo.of[lv];
     const moved = (e, foe, result) => ({ r: Math.max(100, Math.round(e.r + Records.step(e.n)*((result === 'win' ? 1 : result === 'draw' ? .5 : 0) - 1/(1 + 10 ** ((foe - e.r)/400))))), n: e.n + 1, v: 2 });
     let kept = null; const rating = () => kept ||= count();      // kept: until a game is saved or the lobby is shown again
+    document.addEventListener('records:sync', () => { kept = null; });
+    window.I18n?.ready?.then(() => bars());      // the names over the board are put together here: again when the language has arrived
     function count() {
       let e = null; try { e = JSON.parse(localStorage.getItem(RKEY) || 'null'); } catch { } const rs = Records.list(G.id).filter(r => r.mode === 'ai' && !r.shared && !r.watch);
       const sum = { win: 1, draw: .5, loss: 0 };

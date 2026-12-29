@@ -29,6 +29,7 @@
 //   UI strings go through I18n.t (the page's dictionaries); Korean is the source text.
 (function (root) {
   'use strict';
+  (window.I18N_NEED ||= []).push('online');      // its texts (i18n.js)
   const CAP = 50, MAX_TEXT = 200, MAX_NAME = 16, GAP_MS = 1000, FUTURE_MS = 60000;
   const QUEUE_MAX = 5, SAME_RUN_MS = 5 * 60000, TYPING_SEND_MS = 3000, TYPING_SHOW_MS = 4000;
   const CTRL = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]/g;
