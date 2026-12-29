@@ -368,7 +368,7 @@ void main(){ vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y); vec3 ro = 
   function show(g, calm) { shown = g; art.apply(g, calm || still.matches, T); if (name === 'lobby') seats(); wake(); }
   function sync(g) {
     const turn = live && !!live.flip !== !!g.flip, was = live; live = g;
-    if (on && name !== 'lobby') { show(g); pass(was, g); if (turn) { camWay = art.flip ? ease : settle; camDur = still.matches ? 1 : art.flip || 820; if (!art.flip) hand.kick(.10, .05); place(false); tell(name === 'play'); } }
+    if (on && name !== 'lobby') { if (!was && g.flip) place(true);      /* the page opened in the middle of a game: the table did not know yet which way round it lies */ show(g); pass(was, g); if (turn) { camWay = art.flip ? ease : settle; camDur = still.matches ? 1 : art.flip || 820; if (!art.flip) hand.kick(.10, .05); place(false); tell(name === 'play'); } }
   }
   let heft = 0;      // how much the last move took: its rings run further
   const ring = w => {

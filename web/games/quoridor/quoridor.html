@@ -21,6 +21,11 @@
 body.scene #board { transition: opacity .28s ease; }   /* turned by the scene, frame by frame (StageScene.onturn) */
 .count.walls .pips i.on { background: var(--stone); }      /* walls are pale, whoever has them */
 .seat-bar.you { --c: var(--p1); } .seat-bar.opp { --c: var(--p2); }
+:root { --p3: light-dark(#17935a, #2fc07c); --p4: light-dark(#7c3fe0, #a277ff); }
+/* three or four players: the others above the board, side by side */
+.tops { order: 0; display: flex; gap: 10px; min-height: var(--bar); } .tops[hidden], body.setup .tops { display: none; } .tops .seat-bar { flex: 1 1 0; min-width: 0; gap: 6px; } .tops .state, .tops .sub { display: none; } .tops .name { font-size: 15px; white-space: nowrap; } body.shell .tops .seat-bar::after { width: calc(100% - 8px); max-width: 104px; }
+body.closing .tops { opacity: .18; } #ruleTag { max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#flatDefs stop.p3 { stop-color: var(--p3); } #flatDefs stop.p4 { stop-color: var(--p4); }
 @property --ia { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 @property --ib { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 .seat-bar.init .chip::after { content: ''; position: absolute; inset: -4px; border-radius: 50%;
@@ -161,6 +166,8 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
 </script>
 <script src="../stage-scene.js"></script>
 <script src="../quoridor-scene.js"></script>
+<script src="../house.js"></script>
+<script src="../quoridor-house.js"></script>
 <script src="../quoridor-sound.js"></script>
 <script src="../online.js"></script>
 <script src="../ai-remote.js"></script>
@@ -184,12 +191,16 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
 (() => {
   "use strict";
   // <engine>
-  const BOARD = 9, WALL = 8, CELL = 48, GAP = 8, OFF = 14;
-  const STEP = CELL + GAP; // one cell plus the groove to its right/below
+  let BOARD = 9, WALL = 8, CELL = 48, GAP = 8; const OFF = 14;      // set by setRule: another size fills the same picture
+  let STEP = CELL + GAP; // one cell plus the groove to its right/below
   const DIRS = [[0,1],[0,-1],[1,0],[-1,0]];
 
   // ---------- rules engine (mirrors engine/src/lib.rs + mcts.rs) ----------
+  // Three or four players and house rules are played by quoridor-house.js: H is what is played (null: the usual game of two), a state keeps the engine's own
+  // position in s.h, and the rest of it is that position as this page sees boards (turned round: the first player starts in row 0)
+  let H = null, NP = 2;
   function newState() {
+    if(H) return fromHouse(QuoridorHouse.start(H));
     return {
       pawns: [{r:0,c:4},{r:8,c:4}],
       wallsLeft: [10,10],
@@ -198,7 +209,16 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
       turn: (typeof window !== "undefined" ? window.__qFirst | 0 : 0),   // who moves first (two on one device can pick); 0 elsewhere
     };
   }
+  const cellAt = (h, r, c) => ({r: h.n - 1 - r, c: h.n - 1 - c}), wallAt = (h, w) => ({r: h.n - 2 - w.r, c: h.n - 2 - w.c, o: w.o, p: w.p});
+  // off the board, over the edge the seat goes to
+  const outside = (h, p) => { const [r, c] = h.pawns[p]; return cellAt(h, r + [-1, 1, 0, 0][p], c + [0, 0, 1, -1][p]); };
+  function fromHouse(h) {
+    const grid = () => Array.from({length: h.n - 1}, () => Array(h.n - 1).fill(false)), hWall = grid(), vWall = grid();
+    for(const w of h.walls){ const q = wallAt(h, w); (q.o === 'H' ? hWall : vWall)[q.r][q.c] = true; }
+    return {pawns: h.pawns.map((q, p) => h.last === 900 && h.over === p ? outside(h, p) : cellAt(h, ...q)), wallsLeft: h.left.slice(), hWall, vWall, turn: h.turn, h};
+  }
   function cloneState(s) {
+    if(s.h) return fromHouse(s.h);
     return {
       pawns: [{...s.pawns[0]},{...s.pawns[1]}],
       wallsLeft: s.wallsLeft.slice(),
@@ -208,7 +228,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     };
   }
   const goalRow = p => p===0 ? BOARD-1 : 0;
-  function winner(s){ for(let p=0;p<2;p++) if(s.pawns[p].r===goalRow(p)) return p; return null; }
+  function winner(s){ if(s.h) return s.h.over; for(let p=0;p<2;p++) if(s.pawns[p].r===goalRow(p)) return p; return null; }
   const inBounds = (r,c) => r>=0 && r<BOARD && c>=0 && c<BOARD;
   function blockedRight(s,r,c){
     let b=false;
@@ -232,6 +252,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     return false;
   }
   function legalPawnMoves(s,player){
+    if(s.h) return QuoridorHouse.steps({...s.h, turn: player}).map(k => k === 900 ? {...cellAt(s.h, ...s.h.pawns[player]), exit: true} : cellAt(s.h, Math.floor(k/s.h.n), k % s.h.n));
     const me=s.pawns[player], opp=s.pawns[1-player];
     const moves=[];
     for(const [dr,dc] of DIRS){
@@ -282,7 +303,14 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     }
     return false;
   }
+  let lifted = null;      // the wall of mine that is on its way to another place (house rule)
   function legalWallMoves(s,player){
+    if(s.h){
+      if(s.wallsLeft[player] <= 0 && (!lifted || player !== s.h.turn)) return [];
+      const h = {...s.h, turn: player}, from = s.wallsLeft[player] <= 0 ? lifted : undefined, out = [];
+      for(let r=0;r<s.h.n-1;r++) for(let c=0;c<s.h.n-1;c++) for(const o of ['H','V']){ const k = encodeMove({type: 'wall', r, c, o, from}); if(from ? QuoridorHouse.next(h, k) : QuoridorHouse.canWall(h, k)) out.push({r,c,o}); }
+      return out;
+    }
     if(s.wallsLeft[player]<=0) return [];
     const out=[];
     for(let r=0;r<WALL;r++) for(let c=0;c<WALL;c++) for(const o of ['H','V']){
@@ -300,6 +328,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     return moves;
   }
   function applyMove(s,mv){
+    if(s.h){ if(mv.exit) mv.pos = outside(s.h, s.turn); Object.assign(s, fromHouse(QuoridorHouse.next(s.h, encodeMove(mv)))); return; }
     if(mv.type==='step') s.pawns[s.turn]={r:mv.pos.r,c:mv.pos.c};
     else { setWall(s,mv.r,mv.c,mv.o,true); s.wallsLeft[s.turn]--; }
     s.turn = 1-s.turn;
@@ -1783,7 +1812,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   // what this device shows (환경 설정)
   // outlook: the numbers of a finished game; live: 형세 보기 while a game is played, off unless asked for
   const PREF = {outlook: 1, coord: 1, hint: 1, live: 0};
-  const outlook = () => !!(PREF.live || view && (view.lab || PREF.outlook && (view.replay || gameOver))), hints = () => !!(PREF.hint || film);
+  const outlook = () => !H && !!(PREF.live || view && (view.lab || PREF.outlook && (view.replay || gameOver))), hints = () => !!(PREF.hint || film);
   try { Object.assign(PREF, JSON.parse(localStorage.getItem('qqq-q-prefs') || '{}')); } catch {}
   let notice = '';            // persistent message in the status line (online)
 
@@ -1800,11 +1829,13 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     keys: {KeyZ: undoBtn, KeyR: rotateBtn, KeyN: $('newBtn')}, tour: () => tourNow() && (d => { if(d > 0 || tour.k) tourGo(tour.k + d); })}), stopReplay = replay.stop;
 
   const aiSeat = () => 1 - mySeat;
-  const colorName = c => (c === 0 ? '파랑' : '주황');
-  const homeSeat = () => view && view.lab ? view.lab.home : mode === 'local' ? 0 : (mySeat === 1 ? 1 : 0);   // the seat drawn at the bottom
-  const seatColor = seat => seat === homeSeat() ? 'var(--p1)' : 'var(--p2)';
+  const colorName = c => ['파랑', '주황', '초록', '보라'][c];
+  const homeSeat = () => view && view.lab ? view.lab.home : mode === 'local' ? 0 : NP > 2 ? mySeat : (mySeat === 1 ? 1 : 0);   // the seat drawn at the bottom
+  const seatColor = seat => NP > 2 ? `var(--p${seat + 1})` : seat === homeSeat() ? 'var(--p1)' : 'var(--p2)';      // three or four: every seat keeps its colour
+  const inks = () => NP > 2 ? [0, 1, 5, 6] : homeSeat() === 0 ? [0, 1] : [1, 0];                                  // the same for the scene
+  const seatsNow = () => Array.from({length: NP}, (_, i) => i), stock = () => state.wallsLeft[mySeat] > 0 || !!lifted, away1 = s => H ? Math.min(...seatsNow().filter(p => p !== s).map(p => shortestDist(state, p) ?? 99)) : shortestDist(state, 1 - s);
   let resigned = null;      // the seat that gave this game up
-  const resultWinner = () => resigned !== null && !view ? 1 - resigned : winner(state);
+  const resultWinner = () => resigned !== null && !view && NP === 2 ? 1 - resigned : winner(state);
   function wallKey(r,c,o){ return r+','+c+','+o; }
   // the board takes no moves: a past position (unless it is being analysed), a finished game, the settings
   const shut = () => (!film && isSetup()) || (view ? !view.lab : gameOver), closed = shut;
@@ -1812,9 +1843,10 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     if(view && view.lab) return !isSetup() && !tour && winner(state) === null;
     if(mode === 'ai' && watch) return false;
     if(!film && isSetup() || view || gameOver || aiThinking || state.turn !== mySeat) return false;
-    return mode === 'ai' || mode === 'local' || (mode === 'online' && onlineOn());
+    return mode === 'ai' || mode === 'local' || (mode === 'online' && onlineOn() && ruled());
   }
   function refreshLegalWalls(){
+    if(lifted && (gameOver || view || state.wallsLeft[state.turn] > 0 || !state.h?.walls.some(w => w.p === state.turn && String([wallAt(state.h, w).r, wallAt(state.h, w).c, w.o]) === String([lifted.r, lifted.c, lifted.o])))) lifted = null;
     if(mode === 'local' || view && view.lab) mySeat = state.turn;   // the board is passed to whoever moves next
     // computed on the opponent's turn too: a wall can be previewed then; isMyTurn() still gates placing it
     legalWallSet = new Set();
@@ -1828,6 +1860,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     updateStatus();
   }
   function shortestDist(s, player){
+    if(s.h){ const d = QuoridorHouse.dist(s.h, player); return Number.isFinite(d) ? d : null; }
     const goal = goalRow(player), seen = Array.from({length:BOARD},()=>Array(BOARD).fill(-1));
     const q = [s.pawns[player]]; seen[q[0].r][q[0].c] = 0;
     for(let h=0; h<q.length; h++){
@@ -1845,10 +1878,17 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   // step = cell index r*9+c (0..80); wall = 100 + o*64 + r*8+c (o: 0 horizontal, 1 vertical),
   // the same numbers the AI uses internally.
   function encodeMove(mv){
+    if(H){ const n = H.n, w = q => (q.o === 'V' ? 400 : 200) + (n - 2 - q.r)*(n - 1) + n - 2 - q.c; return mv.exit ? 900 : mv.type === 'step' ? (n - 1 - mv.pos.r)*n + n - 1 - mv.pos.c : (mv.from ? 1000*w(mv.from) : 0) + w(mv); }
     return mv.type === 'step' ? mv.pos.r * 9 + mv.pos.c : 100 + (mv.o === 'V' ? 64 : 0) + mv.r * 8 + mv.c;
   }
   function decodeMove(code){
     if(!Number.isInteger(code)) return null;
+    if(H){
+      const n = H.n, w = k => { const v = k >= 400 ? 400 : 200, i = k - v; return i < 0 || i >= (n - 1)*(n - 1) ? null : {r: n - 2 - Math.floor(i/(n - 1)), c: n - 2 - i % (n - 1), o: v === 400 ? 'V' : 'H'}; };
+      if(code === 900) return {type: 'step', pos: {r: -1, c: -1}, exit: true};      // where that is: applyMove
+      if(code < 200) return code >= 0 && code < n*n ? {type: 'step', pos: {r: n - 1 - Math.floor(code/n), c: n - 1 - code % n}} : null;
+      const to = w(code % 1000), from = code >= 1000 ? w(Math.floor(code/1000)) : null; return to && (code < 1000 || from) ? {type: 'wall', ...to, ...(from && {from})} : null;
+    }
     if(code >= 0 && code < 81) return {type:'step', pos:{r:Math.floor(code/9), c:code%9}};
     if(code >= 100 && code < 228){ const k = code - 100; return {type:'wall', r:(k&63)>>3, c:k&7, o:k>>6 ? 'V' : 'H'}; }
     return null;
@@ -1870,10 +1910,11 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   }
   // the seat that moved first in the game on screen: a history view or a saved record keeps its own
   const firstOnScreen = () => ((view ? view.first : window.__qFirst) | 0);
-  const COLS = 'abcdefghi';
+  const COLS = 'abcdefghijk';
   function moveText(mv){
     // Coordinates as seen from the first player's side (a1 = their start corner).
-    return mv.type === 'step' ? `${COLS[8-mv.pos.c]}${mv.pos.r+1}` : `${COLS[7-mv.c]}${mv.r+1}${mv.o==='H'?'h':'v'}`;
+    const wall = w => `${COLS[WALL-1-w.c]}${w.r+1}${w.o==='H'?'h':'v'}`;
+    return mv.exit ? '탈출' : mv.type === 'step' ? `${COLS[BOARD-1-mv.pos.c]}${mv.pos.r+1}` : (mv.from ? wall(mv.from) + '→' : '') + wall(mv);
   }
 
   // ---------- chess-style marks ----------
@@ -1884,7 +1925,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   const sameMove = (a, b) => a && b && a.type===b.type && (a.type==='step'
     ? a.pos.r===b.pos.r && a.pos.c===b.pos.c : a.r===b.r && a.c===b.c && a.o===b.o);
   function nagOf(i, mv){
-    if(!gameOver && !outlook()) return '';
+    if(H || !gameOver && !outlook()) return '';
     const d = swingAt(i); if(!d || !d.firm || !mv) return '';
     if(d.best){
       // good: every other move is clearly worse, and a first glance (a few playouts) does not find it. On 620 moves of games
@@ -1956,6 +1997,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   // How good a wall is for the player placing it: the opponent's detour
   // minus your own (used only to pick the orientation of an ambiguous tap).
   function wallGain(w){
+    if(H){ const h = QuoridorHouse.next({...state.h, turn: mySeat}, encodeMove({type: 'wall', ...w, from: lifted || undefined})); return h ? Math.min(...seatsNow().filter(p => p !== mySeat).map(p => QuoridorHouse.dist(h, p))) - away1(mySeat) - QuoridorHouse.dist(h, mySeat) + shortestDist(state, mySeat) : -99; }
     const t = cloneState(state); setWall(t, w.r, w.c, w.o, true);
     const me = mySeat, op = 1-mySeat;
     return (shortestDist(t, op) - shortestDist(state, op)) - (shortestDist(t, me) - shortestDist(state, me));
@@ -1975,7 +2017,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   // wallOnly (a held finger, under the magnifier): always the nearest groove's wall, never a move: moving is a tap
   // magnet: an illegal wall aimed by touch jumps to the nearest legal wall within about one tile
   function snapLegal(t, p){
-    if(!t || t.kind !== 'wall' || t.legal || state.wallsLeft[mySeat] <= 0) return t;
+    if(!t || t.kind !== 'wall' || t.legal || !stock()) return t;
     let best = null, bd = STEP * 1.1;
     for(const k of legalWallSet){
       const [r, c, o] = k.split(','), d = Math.hypot(crossing(+c) - p.x, crossing(+r) - p.y);
@@ -2079,7 +2121,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     if(!t) { tipHide(); return; }
     if(t.kind==='cell'){ txt = '이동'; }
     else if(t.moving){ txt = '벽 옮기는 중'; ok = t.legal; if(!ok) txt = '여긴 안 돼요'; }
-    else if(state.wallsLeft[mySeat] <= 0){ txt = '남은 벽이 없어요'; ok = false; }
+    else if(!stock()){ txt = noWalls(); ok = false; }
     else if(!t.legal){ txt = '여긴 벽을 못 놓아요'; ok = false; }
     else txt = (t.o==='H' ? '가로 벽' : '세로 벽');
     if(charged && !t.moving && t.kind==='wall') txt += ' · 떼면 설치';
@@ -2219,7 +2261,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
       const w = t && t.kind === 'wall' ? t : pendingWall;
       pendingWall = null; pendingMove = null;
       if(!w || !isMyTurn() || closed()) { refreshAll(); return; }
-      if(state.wallsLeft[mySeat] <= 0) return rejectWall(w, '남은 벽이 없어요');
+      if(!stock()) return rejectWall(w, noWalls());
       const legal = t && t.kind === 'wall' ? t.legal : !w.bad;
       if(!legal) return rejectWall({r:w.r, c:w.c, o:w.o}, '여긴 벽을 놓을 수 없어요');
       return placeWall(w.r, w.c, w.o);
@@ -2233,6 +2275,13 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     if(swallowClick){ swallowClick = false; return; }
     tapAt(e);
   });
+  const noWalls = () => H?.recycle && state.h.walls.some(w => w.p === mySeat) ? '옮길 내 벽을 먼저 누르세요' : '남은 벽이 없어요';
+  // house rule: with no wall left, a tap on one of mine picks it up; the next place is where it goes, a second tap leaves it where it was
+  function liftAt(p){
+    if(!H?.recycle || state.wallsLeft[mySeat] > 0) return false;
+    const w = state.h.walls.filter(w => w.p === mySeat).map(w => wallAt(state.h, w)).find(w => inRect(p, ghostRectFor(w.r, w.c, w.o), 7)); if(!w) return false;
+    lifted = lifted && sameWall(w, lifted) ? null : {r: w.r, c: w.c, o: w.o}; pendingWall = pendingMove = null; sound('pick'); refreshLegalWalls(); setToast(lifted ? '이 벽을 놓을 자리를 고르세요' : ''); refreshAll(); return true;
+  }
   function tapAt(e){
     if(mode === 'ai' && watch && !view) return;   // AI vs AI: nothing to aim
     if(!isMyTurn()){
@@ -2251,7 +2300,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
       }
       setToast(''); return refreshAll();
     }
-    const p = svgPoint(e), touch = lastPointerType !== 'mouse';
+    const p = svgPoint(e), touch = lastPointerType !== 'mouse'; if(liftAt(p)) return;
     const t = touch ? classifyTouch(p, heldAim) : classify(p);
     // touch: a second tap on the previewed wall confirms it — but a tap that
     // lands on a move tile is a move, even right next to the preview.
@@ -2262,11 +2311,10 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     const hadPending = !!pendingWall || !!pendingMove;
     pendingWall = null; if(!(t && t.kind==='cell')) pendingMove = null;
     if(t && t.kind==='cell'){
-      if(legalPawnMoves(state, mySeat).some(d => d.r===t.r && d.c===t.c)){
-        return makeMove({type:'step', pos:{r:t.r, c:t.c}});
-      }
+      const to = legalPawnMoves(state, mySeat).find(d => d.r===t.r && d.c===t.c);
+      if(to) return makeMove({type:'step', pos:{r:t.r, c:t.c}, ...(to.exit && {exit: true})});
     } else if(t && t.kind==='wall'){
-      if(state.wallsLeft[mySeat] <= 0) return rejectWall(t, '남은 벽이 없어요');
+      if(!stock()) return rejectWall(t, noWalls());
       if(!t.legal) return rejectWall(t, '여긴 벽을 놓을 수 없어요');
       if(!touch) return placeWall(t.r, t.c, t.o);
       pendingMove = null; pendingWall = {r:t.r, c:t.c, o:t.o};
@@ -2315,6 +2363,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   }
   // one shortest way of a pawn to its goal, as cells
   function shortestPath(s, player){
+    if(s.h) return null;
     const goal = goalRow(player), from = new Map(), q = [s.pawns[player]], k = p => p.r*9 + p.c; from.set(k(q[0]), null);
     for(let h = 0; h < q.length; h++){
       const cur = q[h]; if(cur.r === goal){ const out = []; for(let p = cur; p; p = from.get(k(p))) out.push(p); return out.reverse(); }
@@ -2340,16 +2389,23 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   let outNow = 0.5, endAt = 0, endFlat = false;
   // who placed each wall of the past position on the board: 'r,cH' -> seat (a game being played shows plain walls)
   function wallOwners(){
+    if(state.h) return view || NP > 2 || H.recycle ? Object.fromEntries(state.h.walls.map(w => { const q = wallAt(state.h, w); return [q.r + ',' + q.c + q.o, w.p]; })) : null;
     if(!view) return null;
     const by = {}; for(let i = 0; i < view.n; i++){ const m = decodeMove(view.codes[i]); if(m?.type === 'wall') by[m.r + ',' + m.c + m.o] = (i + (view.first | 0)) % 2; }
     return by;
   }
+  // where each seat has to get, as a rectangle around the middle of the board: a line at its edge, or a cell
+  function goalsOf(s){
+    const e = 255, w = 244, side = [[-w, e, w, e], [-w, -e, w, -e], [-e, -w, -e, w], [e, -w, e, w]], back = [1, 0, 3, 2];
+    if(!s.h) return side.slice(0, 2); const n = s.h.n, cell = (r, c) => { const x = cellX(c) - 262, y = cellY(r) - 262; return [x, y, x + CELL, y + CELL]; };
+    return seatsNow().map(p => H.race === 'corner' ? cell(...[[n - 1, 0], [0, n - 1], [0, 0], [n - 1, n - 1]][p]) : side[H.race === 'round' && s.h.far[p] ? back[p] : p]);
+  }
   function sceneSync(){
     if(!StageScene.on) return;
-    const c = homeSeat() === 0 ? [0, 1] : [1, 0], own = wallOwners(); for(const k in own) own[k] = c[own[k]];
+    const c = inks(), own = wallOwners(); for(const k in own) own[k] = c[own[k]];
     if(!aiThinking && !closing()) StageScene.hush(0);
-    StageScene.sync({own, fast: stepFast, pawns: state.pawns.map(p => ({r: p.r, c: p.c})), h: state.hWall.map(a => a.slice()), v: state.vWall.map(a => a.slice()),
-      flip: svg.classList.contains('rotated'), colors: c, turn: c[state.turn], mine: isMyTurn(), lead: outlook() ? outNow : 0.5, winner: winner(state), ...sceneMarks(c)});
+    StageScene.sync({own, fast: stepFast, pawns: state.pawns.map(p => ({r: p.r, c: p.c})), h: state.hWall.map((a, r) => a.map((x, k) => x && !(lifted && lifted.o === 'H' && lifted.r === r && lifted.c === k))), v: state.vWall.map((a, r) => a.map((x, k) => x && !(lifted && lifted.o === 'V' && lifted.r === r && lifted.c === k))),
+      ...(state.h && {n: H.n, wrap: H.wrap, goals: goalsOf(state)}), flip: svg.classList.contains('rotated'), colors: c, turn: c[state.turn], mine: isMyTurn(), lead: outlook() ? outNow : 0.5, winner: winner(state), ...sceneMarks(c)});
   }
   // what the scene lights up: the wall just placed, the tiles of the last step, a step aimed at
   function sceneMarks(c){
@@ -2386,11 +2442,11 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   let hoverWall = null, aimWall = null;
   function sceneGhosts(){
     if(!StageScene.on) return;
-    const list = [], add = (w, kind, a) => { if(w) list.push({r: w.r, c: w.c, o: w.o, kind, a}); }, me = seatColor(mySeat) === 'var(--p1)' ? 0 : 1, T = tourNow();
-    if(T){ if(T.better?.type === 'wall') add(T.better, 'good', 0.9); if(T.played.type === 'wall') add(T.played, seatColor(T.by) === 'var(--p1)' ? 0 : 1, 0.75); return QuoridorScene.show(list); }
+    const list = [], add = (w, kind, a) => { if(w) list.push({r: w.r, c: w.c, o: w.o, kind, a}); }, me = inks()[mySeat], T = tourNow();
+    if(T){ if(T.better?.type === 'wall') add(T.better, 'good', 0.9); if(T.played.type === 'wall') add(T.played, seatColor(T.by) === 'var(--p1)' ? 0 : 1, 0.75); return QuoridorScene.of(NP).show(list); }
     if(refused()) add(badWall, 'bad', 0.9);
     if(aimWall) add(aimWall, aimWall.ok ? me : 'bad', 0.7); else if(pendingWall && !shut()) add(pendingWall, pendingWall.bad ? 'bad' : me, 0.85); else add(hoverWall, hoverWall?.bad ? 'no' : me, hoverWall?.bad ? 0.5 : 0.42);
-    QuoridorScene.show(list);
+    QuoridorScene.of(NP).show(list);
   }
   // settings: the tilted maze; a finished game: the camera leans back over the last position (a tap flattens it again)
   function sceneView(){
@@ -2405,12 +2461,12 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   // ---------- the flat board (the lit scene off): the same materials, drawn plainly ----------
   // Both pawns are lamps here too: each lights the tiles around it. One path holds all tiles, so the light is two more
   // fills with a gradient that follows the pawn, and costs a slow phone next to nothing.
-  const TILES = (() => { let d = ''; const n = CELL - 16; for(let r = 0; r < BOARD; r++) for(let c = 0; c < BOARD; c++) d += `M${cellX(c) + 8} ${cellY(r)}h${n}q8 0 8 8v${n}q0 8-8 8h${-n}q-8 0-8-8v${-n}q0-8 8-8z`; return d; })();
+  let TILES = ''; const tilesOf = () => { let d = ''; const n = CELL - 16; for(let r = 0; r < BOARD; r++) for(let c = 0; c < BOARD; c++) d += `M${cellX(c) + 8} ${cellY(r)}h${n}q8 0 8 8v${n}q0 8-8 8h${-n}q-8 0-8-8v${-n}q0-8 8-8z`; return d; }; TILES = tilesOf();
   const flat = {at: null, raf: 0};
   function flatDefs(){
     let g = svg.querySelector('#flatDefs'); if(g) return g;
     g = svgEl('defs', {id: 'flatDefs'});
-    g.innerHTML = ['p1', 'p2'].map(p => `<radialGradient id="fl-${p}" gradientUnits="userSpaceOnUse" r="250"><stop offset="0" class="${p}" stop-opacity=".78"/><stop offset=".15" class="${p}" stop-opacity=".5"/><stop offset=".42" class="${p}" stop-opacity=".19"/><stop offset="1" class="${p}" stop-opacity="0"/></radialGradient>`
+    g.innerHTML = ['p1', 'p2', 'p3', 'p4'].map(p => `<radialGradient id="fl-${p}" gradientUnits="userSpaceOnUse" r="250"><stop offset="0" class="${p}" stop-opacity=".78"/><stop offset=".15" class="${p}" stop-opacity=".5"/><stop offset=".42" class="${p}" stop-opacity=".19"/><stop offset="1" class="${p}" stop-opacity="0"/></radialGradient>`
       + `<radialGradient id="orb-${p}"><stop offset="0" stop-color="#fff"/><stop offset=".42" stop-color="#fff" stop-opacity=".94"/><stop offset=".8" class="${p}"/><stop offset="1" class="${p}"/></radialGradient>`
       + `<radialGradient id="air-${p}"><stop offset=".3" class="${p}" stop-opacity=".55"/><stop offset=".62" class="${p}" stop-opacity=".16"/><stop offset="1" class="${p}" stop-opacity="0"/></radialGradient>`).join('')
       + '<linearGradient id="fl-tile" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".07"/><stop offset="1" stop-color="#000" stop-opacity=".12"/></linearGradient>';
@@ -2418,7 +2474,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   }
   // the light goes where the pawns are, as fast as they glide there
   function flatLight(){
-    const to = state.pawns.flatMap(p => cellCenter(p.r, p.c)), g = flatDefs(), set = v => { flat.at = v; [0, 1].forEach(s => { const e = g.querySelector('#fl-' + (s === homeSeat() ? 'p1' : 'p2')); e.setAttribute('cx', v[2*s]); e.setAttribute('cy', v[2*s + 1]); }); };
+    const to = state.pawns.flatMap(p => cellCenter(p.r, p.c)), g = flatDefs(), set = v => { flat.at = v; [0, 1].forEach(s => { const e = g.querySelector('#fl-' + seatColor(s).slice(6, 8)); e.setAttribute('cx', v[2*s]); e.setAttribute('cy', v[2*s + 1]); }); };
     cancelAnimationFrame(flat.raf); if(!flat.at || still.matches || document.hidden) return set(to);
     const from = flat.at.slice(), t0 = performance.now(), go = now => { const k = Math.min(1, (now - t0)/360), e = 1 - (1 - k)**3; set(from.map((v, i) => v + (to[i] - v)*e)); if(k < 1) flat.raf = requestAnimationFrame(go); };
     set(from); if(from.some((v, i) => v !== to[i])) flat.raf = requestAnimationFrame(go);
@@ -2427,12 +2483,12 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   // The page's own drawing shows the positions of the showing: they take the place of the game's for as long as a drawing lasts
   let film = null;
   function showFilm(){
-    if(film) return; const t0 = Date.now(), OUT = 2*OFF + BOARD*CELL + (BOARD - 1)*GAP; let s = null, last = null, aim = null, made = 1000;
+    if(film) return; const rule = H; if(H) setRule(null); const t0 = Date.now(), OUT = 2*OFF + BOARD*CELL + (BOARD - 1)*GAP; let s = null, last = null, aim = null, made = 1000;
     stopReplay(); pendingMove = pendingWall = null; hoverWall = aimWall = null;
     const cell = (r, c) => cellCenter(r, c), corner = (r, c) => cornerCenter(r, c);
     const show = UI.film({
       at: cell(4, 1).concat(0), px([x, y]){ const r = svg.getBoundingClientRect(), k = r.width/OUT; return [r.right - x*k, r.bottom - y*k]; }, fit(){ StageScene.refit(); draw(); },
-      closed(){ film = null; if(mode !== 'online') turnAt += Math.max(0, Date.now() - Math.max(t0, turnAt)); applyRotation(true); refreshAll(); },
+      closed(){ film = null; if(rule) setRule(rule); if(mode !== 'online') turnAt += Math.max(0, Date.now() - Math.max(t0, turnAt)); applyRotation(true); refreshAll(); },
     }), {f} = show;
     function draw(){
       if(!s) return; const keep = [state, lastMove, mode, mySeat, view, tour, gameOver, aiThinking, moveList, pendingMove, pendingWall, badWall, PREF.live];
@@ -2457,10 +2513,17 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     });
   }
   let marksKey = '';
+  // what is played from now on: the options of quoridor-house.js, or null for the usual game of two
+  function setRule(o){
+    H = o ? QuoridorHouse.clean(o) : null; NP = H ? H.np : 2; BOARD = H ? H.n : 9; WALL = BOARD - 1; STEP = 496/(BOARD - 1/7); CELL = STEP*6/7; GAP = STEP/7; lifted = null; TILES = tilesOf();
+    if(mounted) StageScene.use(QuoridorScene.of(NP));
+    $('ruleTag').hidden = !H; setLine($('ruleTag'), H ? tagsOf(H).join(' · ') : ''); $('copyCode').hidden = !!H; document.body.classList.toggle('many', NP > 2); seatBars();
+  }
+  let mounted = false;
   let flatLobby = null;                 // the flat lobby shows a game under way, as the lit one does
   function render(){
     if(film) return film.draw();
-    if(StageScene.on || !isSetup()) return drawBoard();
+    if(StageScene.on || !isSetup() || H) return drawBoard();
     const real = state; state = flatLobby ||= stateAfter(DEMO, 23, 0).state; try { drawBoard(); } finally { state = real; }
   }
   function drawBoard(){
@@ -2478,9 +2541,14 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     if(!lit) layer.appendChild(svgEl('rect', {x:OFF-10, y:OFF-10, width:boardSize+20, height:boardSize+20, rx:18, fill:'var(--groove)'}));
     // goal edges: each player's colour marks the side they must reach
     // goal edges: each one pulses once its player is 3 steps or fewer from it
-    const w0 = winner(state);
+    const w0 = winner(state), late = svgEl('g', {});
     const hot = seat => hints() && w0===null && (shortestDist(state, seat) ?? 99) <= 3;
-    for(const [seat, y] of [[1, OFF-7], [0, OFF+boardSize+4]]){
+    for(const [seat, w] of H ? goalsOf(state).entries() : []){
+      if(lit && !hot(seat)) continue; const [x0, y0, x1, y1] = w.map(v => v + 262), cell = x1 - x0 > 4 && y1 - y0 > 4;
+      const e = svgEl('rect', cell ? {x: x0 + 2, y: y0 + 2, width: x1 - x0 - 4, height: y1 - y0 - 4, rx: 8, fill: seatColor(seat), 'fill-opacity': .22, stroke: seatColor(seat), 'stroke-width': 2, class: 'goal-edge' + (hot(seat) ? ' hot' : '')} : {x: Math.min(518, x0) - (x0 === x1 && x0 > 262 ? 3 : 0), y: y0 - (y0 === y1 && y0 > 262 ? 3 : 0), width: Math.max(3, x1 - x0), height: Math.max(3, y1 - y0), rx: 1.5, fill: seatColor(seat), class: 'goal-edge' + (hot(seat) ? ' hot' : '')});
+      e.style.color = seatColor(seat); e.style.animationDelay = `-${Math.round(performance.now() % 1200)}ms`; (cell && !lit ? late : layer).appendChild(e);
+    }
+    for(const [seat, y] of H ? [] : [[1, OFF-7], [0, OFF+boardSize+4]]){
       if(lit && !hot(seat)) continue;
       if(!lit) layer.appendChild(svgEl('rect', {x:OFF+2, y:y-3, width:boardSize-4, height:9, rx:4.5, fill:seatColor(seat), opacity:.22}));
       const e = svgEl('rect', {x:OFF+4, y, width:boardSize-8, height:3, rx:1.5, fill:seatColor(seat), class:'goal-edge' + (hot(seat) ? ' hot' : '')});
@@ -2495,6 +2563,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
       flatLight();
       layer.append(svgEl('path', {d: TILES, fill: 'var(--tile-edge)', transform: `translate(0 ${1.8*up})`}), svgEl('path', {d: TILES, fill: 'var(--tile)'}), svgEl('path', {d: TILES, fill: 'url(#fl-tile)'}), svgEl('path', {d: TILES, fill: 'url(#fl-p1)'}), svgEl('path', {d: TILES, fill: 'url(#fl-p2)'}));
     }
+    layer.appendChild(late);
     // coordinates, as the move list writes them (moveText: COLS[8-c], rank r+1 from the first player's side):
     // files a-i in the bottom row's tiles, ranks 1-9 in the left column's, read upright either way up
     {
@@ -2505,7 +2574,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
         t.textContent = txt; g.appendChild(t); layer.appendChild(g);
       };
       const rb = rot ? 0 : BOARD-1, cl = rot ? BOARD-1 : 0;
-      for(let c=0;c<BOARD;c++){ const x = cellX(c), y = cellY(rb); label(COLS[8-c], rot ? x+5 : x+CELL-5, rot ? y+5 : y+CELL-5, 'end', 'alphabetic'); }
+      for(let c=0;c<BOARD;c++){ const x = cellX(c), y = cellY(rb); label(COLS[BOARD-1-c], rot ? x+5 : x+CELL-5, rot ? y+5 : y+CELL-5, 'end', 'alphabetic'); }
       for(let r=0;r<BOARD;r++){ const x = cellX(cl), y = cellY(r); label(String(r+1), rot ? x+CELL-5 : x+5, rot ? y+CELL-5 : y+5, 'start', 'hanging'); }
     }
 
@@ -2558,8 +2627,8 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     if(interactive){
       const dotAge = animAge('dots', animKey());
       if(hints()) legalPawnMoves(state, mySeat).forEach((d, i) => {
-        const [cx,cy] = cellCenter(d.r,d.c);
-        const dot = svgEl('circle', {cx, cy, r:CELL*0.16, class:'move-dot', fill:seatColor(mySeat)});
+        const [cx,cy] = cellCenter(d.r,d.c), [ox, oy] = d.exit ? (q => cellCenter(q.r, q.c))(outside(state.h, mySeat)).map((v, k) => Math.sign(v - [cx, cy][k])) : [0, 0], k = CELL*0.12, tx = cx + ox*CELL*0.46, ty = cy + oy*CELL*0.46;
+        const dot = d.exit ? svgEl('path', {d: `M${tx - k*(ox + oy)} ${ty - k*(oy + ox)}L${tx} ${ty}L${tx - k*(ox - oy)} ${ty - k*(oy - ox)}`, class: 'move-dot', fill: 'none', stroke: seatColor(mySeat), 'stroke-width': 4.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'}) : svgEl('circle', {cx, cy, r:CELL*0.16, class:'move-dot', fill:seatColor(mySeat)});
         const left = 250 + i*40 - dotAge;           // staggered pop-in
         if(left <= 0) dot.style.animation = 'none'; else dot.style.animationDelay = `${i*40 - dotAge}ms`;
         layer.appendChild(dot);
@@ -2587,7 +2656,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     // transition (slides smoothly, even across back-to-back re-renders).
     if(!pawnLayer){
       pawnLayer = svgEl('g', {});
-      for(const seat of [0,1]){
+      for(const seat of [0,1,2,3]){
         const g = svgEl('g', {class:'pawn-g'});
         const inner = svgEl('g', {});
         inner.appendChild(svgEl('circle', {r:CELL*0.44, class:'halo'}));
@@ -2601,11 +2670,12 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     }
     const w = winner(state);
     [...pawnLayer.children].forEach((g, seat) => {
+      g.style.display = seat < NP ? '' : 'none'; if(seat >= NP){ delete g.dataset.placed; return; }
       const at = cellCenter(state.pawns[seat].r, state.pawns[seat].c), [px,py] = lit ? at.map(v => StageScene.lift(v, 17)) : at;
       if(lit){ g.style.transition = 'none'; if(!g.dataset.placed) g.style.transform = `translate(${px}px, ${py}px)`; g.dataset.placed = '1'; }      // moved by QuoridorScene.onpawn
       else if(!g.dataset.placed){ g.style.transition = 'none'; g.style.transform = `translate(${px}px, ${py}px)`; g.getBoundingClientRect(); g.style.transition = ''; g.dataset.placed = '1'; }
       else { g.style.transition = ''; g.style.transform = `translate(${px}px, ${py}px)`; }
-      { const p = seatColor(seat) === 'var(--p1)' ? 'p1' : 'p2'; g.querySelector('.body').setAttribute('fill', `url(#orb-${p})`); g.querySelector('.shadow').setAttribute('fill', `url(#air-${p})`); }
+      { const p = seatColor(seat).slice(6, 8); g.querySelector('.body').setAttribute('fill', `url(#orb-${p})`); g.querySelector('.shadow').setAttribute('fill', `url(#air-${p})`); }
       g.querySelector('.halo').setAttribute('stroke', seatColor(seat));
       g.firstChild.classList.toggle('pawn-win', w===seat);
       g.classList.toggle('turn', interactive && seat===mySeat);
@@ -2620,7 +2690,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
         body.classList.remove('hop'); sh.classList.remove('hop-sh'); void body.getBoundingClientRect(); body.classList.add('hop'); sh.classList.add('hop-sh');
       }
     });
-    if(w!==null && !lit){
+    if(w!==null && w < NP && !lit){
       const [px,py] = cellCenter(state.pawns[w].r, state.pawns[w].c);
       const ca = animAge('confetti', animKey());
       if(ca < 1600){
@@ -2658,16 +2728,24 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     if(mode === 'local') return colorName(c);
     if(mode === 'ai' && view && view.replay && c !== mySeat) return recFoe(view.replay);
     if(mode === 'ai' && watch) return c === mySeat ? engineName(myEngine) : engineName(oppEngine);
-    if(c === mySeat) return '나';
+    if(c === mySeat) return '나'; if(NP > 2) return colorName(c);
     return mode === 'ai' ? engineName(oppEngine) : '상대';
   }
   // the engine on a seat in an AI game (null = a person) and whether it is still starting up
   function seatEngine(c){ return mode !== 'ai' ? null : c === mySeat ? (watch ? myEngine : null) : oppEngine; }
   function engineIniting(id){ return id === 'ours' ? !(aiWasm && performance.now() > 900) : !!(id && bridgeWarming[id.replace(/^br:/, '')]); }
   setTimeout(() => { try { refreshAll(); } catch {} }, 950);
+  // three or four players: the others side by side above the board, from the left to the right as they sit there
+  function seatBars(){
+    let box = $('tops'); if(NP > 2 && !box){
+      box = document.createElement('div'); box.id = 'tops'; box.className = 'tops'; $('barTop').before(box);
+      for(const k of ['X1', 'X2']){ const b = $('barTop').cloneNode(true); for(const e of [b, ...b.querySelectorAll('[id]')]) e.id = e.id.replace(/Top$/, k); b.querySelector('.count').removeAttribute('data-n'); box.append(b); }
+    }
+    if(!box) return; const top = $('barTop'); if(NP > 2 && top.parentNode !== box) box.prepend(top); else if(NP === 2 && top.parentNode === box) box.before(top); box.hidden = NP === 2; $('barX2').hidden = NP < 4;
+  }
   function updateBars(){
-    const bot = homeSeat(), top = 1 - bot, w = closing() ? null : resultWinner();
-    for(const [key, c] of [['Top', top], ['Bot', bot]]){
+    const bot = homeSeat(), top = 1 - bot, w = closing() ? null : resultWinner(), keys = ['Top', 'X1', 'X2'], others = NP > 2 ? [[2, 1, 3], [3, 0, 2], [1, 3, 0], [0, 2, 1]][bot].filter(c => c < NP) : [top];
+    for(const [key, c] of [...others.map((c, i) => [keys[i], c]), ['Bot', bot]]){
       const bar = $('bar' + key), you = c === bot;
       // a person to move shows the thinking dots too (the player's own turn, either side of a local game)
       const person = seatEngine(c) === null && (mode !== 'online' || c === mySeat);
@@ -2676,8 +2754,9 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
       const cls = 'seat-bar ' + (you ? 'you' : 'opp') + (!gameOver && state.turn === c ? ' active' : '')
         + (gameOver && w === c ? ' won' : '') + (gameOver && w !== null && w !== c ? ' lost' : '') + (!gameOver && mode === 'online' && c !== mySeat && !onlineOn() || off ? ' away' : '') + (thinks ? ' thinking' : '') + (!gameOver && engineIniting(seatEngine(c)) ? ' init' : '');
       if(bar.className !== cls) bar.className = cls;
+      if(NP > 2) bar.style.setProperty('--c', seatColor(c)); else bar.style.removeProperty('--c');
       setLine($('name' + key), nameOf(c));
-      const ai = $('ai' + key); ai.hidden = mode !== 'local' || gameOver || !!view || isSetup(); ai.onclick = () => takeOver(c);
+      const ai = $('ai' + key); ai.hidden = !!H || mode !== 'local' || gameOver || !!view || isSetup(); ai.onclick = () => takeOver(c);
       const sub = $('sub' + key);
       // another engine has no level and an AI-vs-AI game no player rating: the label only shows our AI's level then
       sub.hidden = mode !== 'ai';
@@ -2688,9 +2767,9 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
         sub.title = you && !watch ? 'Elo' : '';
       }
       const n = state.wallsLeft[c], cnt = $('cnt' + key);
-      P.tallyOf(cnt, {n, of: 10, title: `남은 벽 ${n}개`}, isSetup());
+      P.tallyOf(cnt, {n, of: H ? NP > 2 ? 0 : H.walls[c] : 10, title: `남은 벽 ${n}개`}, isSetup());
       const st = $('state' + key), left = shortestDist(state, c);
-      setLine(st, gameOver ? '' : off ? '오프라인' : cls.includes(' init') ? '초기화 중…' : !PREF.hint ? '' : `목표까지 ${left}칸`);
+      setLine(st, gameOver ? '' : off ? '오프라인' : cls.includes(' init') ? '초기화 중…' : !PREF.hint ? '' : H?.race === 'round' && !state.h.far[c] ? `갔다 돌아오기까지 ${left}칸` : `목표까지 ${left}칸`);
       // further away than a move ago: the line lights up for a moment
       if(+st.dataset.left < left && !loading && !view && !isSetup() && !still.matches) st.animate([{color: 'var(--stone)', transform: 'none'}, {color: 'var(--stone)', offset: .6}, {}], {duration: 1900, delay: 420, easing: 'ease-out'});
       st.dataset.left = left;
@@ -2715,13 +2794,13 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     if(renderTour())return P.closeWord('닫기');
     const N = view.codes.length, mv = view.n ? decodeMove(view.codes[view.n - 1]) : null, d = mv && outlook() ? swingAt(view.n - 1) : null, nag = d ? nagOf(view.n - 1, mv) : '';
     setLine($('vwMove'), mv ? moveText(mv) : '시작'); setLine($('vwN'), `${view.n} / ${N}`);
-    $('vwMove').style.setProperty('--c', mv ? seatColor((view.n - 1 + (view.first | 0)) % 2) : 'var(--dim)');
+    $('vwMove').style.setProperty('--c', mv ? seatColor(lastMove.seat) : 'var(--dim)');
     const m = $('vwMark'), txt = !nag ? '' : nag[0] === '!' ? MARKS[nag] : `${MARKS[nag]} · ${Math.round(100*d.before)}% → ${Math.round(100*d.after)}%`;
     setLine(m, txt); m.className = 'vw-mark ' + (nag[0] === '!' ? 'good' : nag === '?!' ? 'odd' : 'bad');
     replay.draw(view.n, N); P.closeWord(view.replay ? '닫기' : '지금 판으로');
     const lab = view.lab, off = lab && String(view.codes) !== String(lab.main); box.classList.toggle('lab', !!lab);
-    $('vwReview').hidden = !(view.replay && (CNN || NN)) || !!lab && !N; $('vwGo').hidden = mode === 'online' || view.n === N && winner(state) !== null;
-    $('vwLab').hidden = !view.replay || !(CNN || NN); setLine($('vwLab'), lab ? '원래 기보로' : '분석'); $('vwLab').disabled = !!lab && !off;
+    $('vwReview').hidden = !!H || !(view.replay && (CNN || NN)) || !!lab && !N; $('vwGo').hidden = !!H || mode === 'online' || view.n === N && winner(state) !== null;
+    $('vwLab').hidden = !!H || !view.replay || !(CNN || NN); setLine($('vwLab'), lab ? '원래 기보로' : '분석'); $('vwLab').disabled = !!lab && !off;
     const [mine, other] = $('vwPick').children, h = homeSeat(); setLine(mine, '내가 파랑'); setLine(other, '내가 주황'); mine.dataset.k = h; other.dataset.k = 1 - h;      // the side below is the blue one
     const best = $('vwBest'); best.hidden = !lab;
     if(lab){
@@ -2745,16 +2824,16 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     document.body.classList.toggle('closing', wait); document.body.classList.toggle('recording', !!(view && view.replay)); document.body.classList.toggle('viewing', !!view);
     renderViewer();
     // did the other side copy an AI's game? (records.js); the board may be turned or mirrored there
-    if((over || gone) && mode === 'online' && twin.of !== gameStart){ const at = gameStart, l = moveList.slice(), f = l[0]?.[0]; twin = {of: at, n: 0}; if(l.length) Records.twin('quoridor', {lines: [[0, 0], [1, 1], [0, 1], [1, 0]].map(([a, b]) => l.map(([, m]) => turnedCode(encodeMove(m), a, b))), you: mySeat, first: f === mySeat, foe: l.map(([s]) => s !== mySeat), times: times.slice(0, l.length), t0: at}, n => { if(twin.of === at){ twin.n = n; updateStatus(); } renderRecords(); }); }
+    if((over || gone) && !H && mode === 'online' && twin.of !== gameStart){ const at = gameStart, l = moveList.slice(), f = l[0]?.[0]; twin = {of: at, n: 0}; if(l.length) Records.twin('quoridor', {lines: [[0, 0], [1, 1], [0, 1], [1, 0]].map(([a, b]) => l.map(([, m]) => turnedCode(encodeMove(m), a, b))), you: mySeat, first: f === mySeat, foe: l.map(([s]) => s !== mySeat), times: times.slice(0, l.length), t0: at}, n => { if(twin.of === at){ twin.n = n; updateStatus(); } renderRecords(); }); }
     const copied = mode === 'online' && twin.of === gameStart && twin.n > 0 ? ' · 상대가 이 판을 AI와 똑같이 뒀어요' : '';
     if(view){      // shown by the player (renderViewer); the line itself stays for fx.js, which steps on by a tap on the board
       text = `기록 보기 · ${view.n} / ${view.codes.length}`; add('닫기', closeReplay);
     } else if(over){
-      text = (mode === 'local' ? `${colorName(w)} 승리` : mode === 'ai' && watch ? `${nameOf(w)} 승리` : w === mySeat ? '이겼어요!' : mode === 'ai' ? `${engineName(oppEngine)} 승리` : '패배') + (resigned !== null ? ' · 기권' : '') + ` · ${moveList.length}수`;
+      text = (w === 9 ? '무승부' + ({repeat: ' · 같은 자리가 세 번 나왔어요', long: ' · 판이 너무 길어졌어요', stuck: ' · 아무도 움직일 수 없어요'}[state.h?.reason] || '') : NP > 2 && w !== mySeat || mode === 'local' ? `${colorName(w)} 승리` : mode === 'ai' && watch ? `${nameOf(w)} 승리` : w === mySeat ? '이겼어요!' : mode === 'ai' ? `${engineName(oppEngine)} 승리` : '패배') + (resigned !== null ? ' · 기권' : '') + ` · ${moveList.length}수`;
       if(custom) text += ' · 이어 둔 판은 저장하지 않아요';
       else if(mode === 'ai' && lastEloChange) text += ' · ' + (lastEloChange.unrated ? 'Elo 미반영' : P.eloLine(lastEloChange.from, lastEloChange.to));
       if(mode === 'online' && notice) text += ' · ' + notice; text += copied;
-      if(CNN || NN) add('돌아보기', reviewGame);
+      if((CNN || NN) && !H) add('돌아보기', reviewGame);
       if(mode === 'online') btns.push(...P.roomBtns(away)); else add('새 게임', askWhichNew, true);      // the same question as during a game
     } else if(gone){ text = (notice || '게임이 끝났어요') + copied; btns.push(...P.roomBtns(away)); }
     else if(mode === 'online' && !onlineOn()) text = window.Online?.status || '방을 만들거나 코드로 참가하세요';
@@ -2762,8 +2841,8 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
       text = remoteLost === 'busy' ? 'Theseus가 다른 판을 두느라 바빠요 · 곧 다시 물어볼게요' : 'Theseus가 오프라인이에요 · 다시 켜지면 이어서 둬요';
       if(!watch && CNN) add('Ariadne와 이어 두기', remoteHandOver);
     } else if(!wait) text = toast || notice;
-    $('status').classList.toggle('foe', mode === 'local' && state.turn === 1 && !gameOver && !view);
-    line({text, btns, end: over || gone, res: gone || mode === 'local' || mode === 'ai' && watch ? 'end' : w === mySeat ? 'win' : 'loss', prize: over && mode === 'ai' && [prize, engineName(oppEngine)]});
+    $('status').classList.toggle('foe', mode === 'local' && NP === 2 && state.turn === 1 && !gameOver && !view);
+    line({text, btns, end: over || gone, res: gone || w === 9 || mode === 'local' || mode === 'ai' && watch ? 'end' : w === mySeat ? 'win' : 'loss', prize: over && mode === 'ai' && [prize, engineName(oppEngine)]});
     const title = mode === 'online' && isMyTurn() ? '내 차례 · 쿼리도' : '쿼리도'; if(document.title !== title) document.title = title;
   }
   // Move list: one row per turn; a tap on a move shows the position after it.
@@ -2797,33 +2876,34 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   }
   const reviewGame = () => Review.open(toldGame, openTour);
   const copyCodeOnly = e => copyRecord(e, recordCode(lineNow().list, firstOnScreen()));
+  const houseText = () => { const T = x => window.I18n && I18n.t ? I18n.t(x) : x, list = view ? view.codes : codes(); return `${T('쿼리도')} · ${tagsOf(H).map(T).join(' · ')}\n` + list.map((k, i) => { const at = stateAfter(list, i + 1, 0).last; return `${i + 1}. ${T(colorName(at.seat))} ${moveText(at.mv)}`; }).join('\n'); };
   async function copyRecord(e, code){
-    const by = e?.currentTarget, ok = await P.copyText(code || QuoridorReview.text(gameReader()()), by);
+    const by = e?.currentTarget, ok = await P.copyText(code || (H ? houseText() : QuoridorReview.text(gameReader()())), by);
     if(!ok || !by) setToast(ok ? '기보를 복사했어요' : '복사하지 못했어요 · 브라우저 설정을 확인해 주세요');
   }
   // milliseconds per move of the game on the screen, and the two sides' totals (first mover, second), or null when not known
   const spentNow = () => view && view.replay ? (view.replay.times || []).map((x, i) => x == null || view.lab && view.codes[i] !== view.lab.main[i] ? null : x * 100) : times;
-  const spentBy = n => { const t = spentNow(); return n && t.some(x => x != null) ? [0, 1].map(c => t.slice(0, n).reduce((a, x, i) => a + (i % 2 === c && x || 0), 0)) : null; };
+  const spentBy = n => { if(H) return null; const t = spentNow(); return n && t.some(x => x != null) ? [0, 1].map(c => t.slice(0, n).reduce((a, x, i) => a + (i % 2 === c && x || 0), 0)) : null; };
   // a hidden tab stops the clock of a game on this device
   { let hid = 0; document.addEventListener('visibilitychange', () => { if(document.hidden) hid = Date.now(); else if(hid && mode !== 'online'){ turnAt += Date.now() - Math.max(hid, turnAt); hid = 0; } }); }
   function renderMoves(){
     const list = view ? view.codes : codes(), cur = view ? view.n : list.length;
     const cb = $('copyMoves'); if(cb){ cb.disabled = $('copyCode').disabled = !list.length; if(!cb.onclick){ cb.onclick = copyRecord; $('copyCode').onclick = copyCodeOnly; } }
     $('moveCount').textContent = view ? `${view.n} / ${list.length}` : `${list.length}수`;
-    const spent = spentNow();
+    const spent = spentNow(), by = H && (() => { const s = newState(), out = []; for(const k of list){ out.push(s.turn); applyMove(s, decodeMove(k)); if(winner(s) !== null) break; } return out; })();
     MoveList.render($('moveList'), list, (code, i) => {
       const mv = decodeMove(code);
       const nag = nagOf(i, mv);
-      return { t: mv ? moveText(mv) : '?', nag, label: MARKS[nag], time: P.spentOn(spent[i]), side: i % 2 ? 'w' : 'b' };
+      return { t: (NP > 2 && by ? (window.I18n && I18n.t ? I18n.t(colorName(by[i])) : colorName(by[i])) + ' ' : '') + (mv ? moveText(mv) : '?'), nag, label: MARKS[nag], time: P.spentOn(spent[i]), side: by ? NP > 2 ? undefined : by[i] ? 'w' : 'b' : i % 2 ? 'w' : 'b' };
     }, cur, showAt, view?.lab ? [] : view?.replay ? Records.undosOf(view.replay) : Records.undos,
       view?.lab ? null : Records.quitLine(view?.replay || resigned !== null && {reason: 'resign', mode, result: mode === 'local' ? '' : resigned === mySeat ? 'loss' : 'win'}));
     // how long each side has thought in all, over its column
-    const tot = spentBy(list.length), first = firstOnScreen(); P.sums(list.length ? [0, 1].map(c => { const s = c ? 1 - first : first; return {name: nameOf(s), ms: tot && tot[c], color: seatColor(s)}; }) : null);
+    const tot = spentBy(list.length), first = firstOnScreen(); P.sums(list.length && NP === 2 ? [0, 1].map(c => { const s = c ? 1 - first : first; return {name: nameOf(s), ms: tot && tot[c], color: seatColor(s)}; }) : null);
   }
   // the records: the list of every page (stage.js), with the opponents of this one and its own pictures
   const M = Records.models, foeOf = r => r.engine || r.model, book = P.recordBook('quoridor', Stage.gallery({
     id: 'quoridor', foes: Object.fromEntries(M.list.map(id => [id, {name: (M.info(id) || [id])[0].replace('SigmaQuoridor', 'Sigma'), get icon(){ return M.sign(id); }, tint: M.info(id)?.[2] || 'var(--dim)'}])), grades: {easy: '쉬움', normal: '보통', hard: '강함'}, watch: true,
-    who: r => foeOf(r) || 'AI', counts: r => !!Records.modelOf(r), rated: () => { const e = loadElo(); return e.n ? e : null; }, reason: 'goal', outcome: r => r.watch && {win: '파랑 승', loss: '주황 승'}[r.result],
+    who: r => foeOf(r) || 'AI', counts: r => !!Records.modelOf(r), rated: () => { const e = loadElo(); return e.n ? e : null; }, reason: 'goal', outcome: r => r.house && /^p\d$/.test(r.result) ? colorName(r.result[1] - 1) + ' 승' : r.watch && {win: '파랑 승', loss: '주황 승'}[r.result],
     board: QRecords.board, defs: QRecords.defs, note: '승패는 무르기 없이 끝까지 둔 판만 세요 · 결과는 IP 주소와 함께 서버에 저장돼요',
   }, ['파랑', '주황'])), renderRecords = book.draw;
   // the records can also open a game from its code
@@ -2834,7 +2914,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   let wallOv = null;
   function syncWallOv(){
     // no walls left: the previewed wall may still show, but there is nothing to place, so no buttons
-    if(!pendingWall || closed() || state.wallsLeft[mySeat] <= 0){ if(wallOv) wallOv.hidden = true; return; }
+    if(!pendingWall || closed() || !stock()){ if(wallOv) wallOv.hidden = true; return; }
     if(!wallOv){
       wallOv = document.createElement('div'); wallOv.className = 'wall-ov';
       const ic = d => `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -3017,7 +3097,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   let tubeKey = '';
   function oddsTo(p){ const key = gameStart + '|' + (view ? view.replay ? view.replay.id : 'v' : ''); Tube.to(p, key !== tubeKey, seatColor(0) + document.documentElement.dataset.theme, gameOver || !!view); if(key !== tubeKey) graph.fresh(); tubeKey = key; }
   function renderEval(){
-    const panel = $('evalPanel'), can = (CNN || NN) && AI.wasmReady() && aiUrl && outFails <= 3, on = outlook() && can;
+    const panel = $('evalPanel'), can = !H && (CNN || NN) && AI.wasmReady() && aiUrl && outFails <= 3, on = outlook() && can;
     if(closing()) return;
     if(on || can && (gameOver || view)) outPump();      // 돌아보기 needs the numbers even with 형세 보기 off
     const at = on ? lineNow().at : [], cur = Math.min(view ? view.n : at.length - 1, at.length - 1);
@@ -3054,12 +3134,12 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   function placeWall(r,c,o){
     if(!isMyTurn()) return;
     if(!legalWallSet.has(wallKey(r,c,o))) return rejectWall({r,c,o}, '여긴 벽을 놓을 수 없어요');
-    makeMove({type:'wall', r, c, o});
+    makeMove({type:'wall', r, c, o, ...(H && lifted && state.wallsLeft[mySeat] <= 0 && {from: lifted})});
   }
   const REFUSED = 1500, refused = () => badWall && performance.now() - badWall.key < REFUSED;
   function rejectWall(w, text){
     badWall = {r: w.r, c: w.c, o: w.o, text, key: performance.now()}; sound('bad');
-    setToast(''); buzz([12, 40, 12]); StageScene.refuse(); if(state.wallsLeft[mySeat] <= 0) $(mySeat === homeSeat() ? 'cntBot' : 'cntTop').animate?.([{transform: 'none', color: '#ff5d7a'}, {transform: 'scale(1.18)', color: '#ff5d7a', offset: .3}, {}], {duration: 700, easing: 'ease-out'});
+    setToast(''); buzz([12, 40, 12]); StageScene.refuse(); if(!stock()) $(mySeat === homeSeat() ? 'cntBot' : 'cntTop').animate?.([{transform: 'none', color: '#ff5d7a'}, {transform: 'scale(1.18)', color: '#ff5d7a', offset: .3}, {}], {duration: 700, easing: 'ease-out'});
     const mine = badWall; refreshAll(); setTimeout(() => { if(badWall === mine){ badWall = null; refreshAll(); } }, REFUSED);
   }
   // why a wall cannot stand there, in a label beside the place; on the board it goes above the wall, or below it near the upper edge and where the buttons of a previewed wall stand
@@ -3079,20 +3159,20 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   const last = P.finish(StageScene, () => refreshAll()), closing = () => gameOver && !view && last.on(), finale = () => last.start(still.matches || document.hidden ? 0 : StageScene.on ? 970 : 420);
   function play(code){
     if(view && view.lab) return labMove(code);
-    if(view || gameOver || isSetup()) return false;
+    if(view || gameOver || isSetup() && !loading) return false;      // a list handed over is laid out even while the start card is still leaving
     const mv = decodeMove(code);
     if(!mv || !isLegal(state, mv)) return false;
-    const seat = state.turn, from = {...state.pawns[seat]}, way = mv.type === 'wall' && !loading ? shortestDist(state, 1 - seat) : 0;
+    const seat = state.turn, from = {...state.pawns[seat]}, way = mv.type === 'wall' && !loading ? away1(seat) : 0;
     moveList.push([seat, mv]);
     if(!loading) times[moveList.length - 1] = mode === 'ai' && aiMoves(seat) && aiSpent !== null ? aiSpent : Math.max(0, Date.now() - turnAt); aiSpent = null;
     turnAt = Date.now(); if(mode === 'ai' && !loading && !watch && !custom) Records.going('quoridor', {you: mySeat, first: window.__qFirst | 0, moves: codes(), times, t0: gameStart});
-    posHistory.push(AI.positionKey(state));
+    if(!H) posHistory.push(AI.positionKey(state)); else if(lifted){ lifted = null; toast = ''; }
     applyMove(state, mv);
     lastMove = {seat, mv, from};
     notice = '';
     if(seat === mySeat) pendingWall = null;   // the opponent's move keeps my previewed wall; it is revalidated on my turn
     if(!loading){
-      sound(mv.type === 'wall' ? 'wall' : 'pawn'); heavy = way ? clamp((shortestDist(state, 1 - seat) - way - 1)/6, 0, 1) : 0; StageScene.weight(heavy);
+      sound(mv.type === 'wall' ? 'wall' : 'pawn'); heavy = way ? clamp((away1(seat) - way - 1)/6, 0, 1) : 0; StageScene.weight(heavy);
       knock = winner(state) !== null ? 30 : (seat === mySeat ? 8 : 18) + Math.round(18*heavy); if(StageScene.on && !still.matches) setTimeout(felt, 1400); else felt();
     }
     checkWinner();          // gameOver, the record and the rating (not while loading)
@@ -3104,6 +3184,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     return true;
   }
   function isLegal(s, mv){
+    if(s.h) return !!QuoridorHouse.next(s.h, encodeMove(mv));
     if(winner(s) !== null) return false;
     if(mv.type === 'step') return legalPawnMoves(s, s.turn).some(p => p.r === mv.pos.r && p.c === mv.pos.c);
     if(s.wallsLeft[s.turn] <= 0 || wallOverlaps(s, mv.r, mv.c, mv.o)) return false;
@@ -3120,10 +3201,10 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   function saveRecord(){
     if(custom) return;      // played on from a record, or a side handed over: practice, kept nowhere
     const w = resultWinner(), local = mode === 'local';
-    const result = local ? (w === 0 ? 'p1' : 'p2') : (w === mySeat ? 'win' : 'loss');
+    const result = w === 9 ? 'draw' : local ? 'p' + (w + 1) : (w === mySeat ? 'win' : 'loss');
     const rec = Records.save({
       game: 'quoridor', mode, level: mode === 'ai' ? aiLevelKey : null, ...(mode === 'ai' && eloKnown() ? {foe: aiElo()} : {}), you: local ? null : mySeat,
-      result, reason: resigned !== null ? 'resign' : 'goal', moveCount: moveList.length, moves: codes(), first: window.__qFirst | 0,
+      result, reason: resigned !== null ? 'resign' : state.h && state.h.reason || 'goal', moveCount: moveList.length, moves: codes(), first: window.__qFirst | 0, ...(H && {house: H, hr: tagsOf(H)}),
       // engine / watch: another engine, AI-vs-AI (kept apart in stats)
       ...(mode === 'ai' && !fair ? {helped: true} : {}), ...(mode === 'ai' && oppEngine !== 'ours' ? {engine: oppEngine, engineName: engineName(oppEngine)} : mode === 'ai' ? {model: ourModel === 'cnn' ? 'ariadne' : 'teichos'} : {}), ...(mode === 'ai' && watch ? {watch: true} : {}),
       durationSec: Math.round((Date.now() - gameStart) / 1000), times: Array.from({length: moveList.length}, (_, i) => times[i] == null ? null : Math.round(times[i] / 100)),   // tenths of a second
@@ -3136,9 +3217,9 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     view = null; liveState = null; liveCtx = null;   // a new board starts with no parked seats (openReplay's liveCtx goes with it)
     aiTok++; aiThinking = false; stopPonder();
     // undo passes the game's first mover: after a takeover the mode is 'ai', which would otherwise read as seat 0
-    window.__qFirst = first !== undefined ? first : (mode === 'local' ? localFirst : 0);
+    window.__qFirst = H ? 0 : first !== undefined ? first : (mode === 'local' ? localFirst : 0);
     state = newState(); gameOver = false; resigned = null; pendingWall = null; pendingMove = null; posHistory = []; lastMove = null;
-    moveList = []; times = []; turnAt = Date.now(); badWall = null;
+    moveList = []; times = []; turnAt = Date.now(); badWall = lifted = null;
     // animation clocks are keyed by move count, which repeats after an undo or a new game: start them over
     for(const k in animClock) delete animClock[k];
     clearThreads(); threadKey = '';
@@ -3150,7 +3231,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   // a game that is left in the middle waits, and goes on when the page opens again (as on the other pages, stage.js). waits: one from before is still kept
   let waits = false;
   function park(){
-    if(waits) return; const c = liveCtx || {mode, mySeat, first: window.__qFirst | 0}; if(c.mode === 'online') return;
+    if(waits) return; const c = liveCtx || {mode, mySeat, first: window.__qFirst | 0, house: H}; if(c.mode === 'online') return;
     try {
       if(isSetup() || !moveList.length || gameOver || view && !liveState){ localStorage.removeItem('qq-open'); return UI.float('quoridor', false); }
       if(c.mode === 'ai' && mode === 'ai') keepLast();
@@ -3159,7 +3240,8 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   }
   function resume(){
     let r = null; try { r = JSON.parse(localStorage.getItem('qq-open')); } catch {}
-    if(!r || !['ai', 'local'].includes(r.mode) || !Array.isArray(r.moves) || !r.moves.length || !playable(r.moves, r.first | 0)) return;
+    if(r?.house && r.mode === 'local') setRule(r.house);
+    if(!r || !['ai', 'local'].includes(r.mode) || !Array.isArray(r.moves) || !r.moves.length || !playable(r.moves, r.first | 0)) return setRule(null);
     mode = r.mode; mySeat = r.mySeat ? 1 : 0; if(mode === 'local') localFirst = r.first | 0;
     Setup.leave(); syncControls(); applyRotation(true); rebuild(r.moves, r.first | 0);
     times = r.times || []; Records.undos = Records.undosOf(r); rated = !!r.rated; fair = !!r.fair; custom = !!r.custom; tookBack = !!r.tookBack; gameStart = Date.now() - (r.sec || 0)*1000; turnAt = Date.now();
@@ -3406,6 +3488,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   function isSetup(){ return document.body.classList.contains('setup'); }
   function setSetupNote(t){ const n = $('setupNote'); n.textContent = t || ''; n.hidden = !t; }
   function toSetup(){
+    setRule(null);
     aiTok++; aiThinking = false; stopPonder(); setSetupNote(''); prepPage(false);
     resetBoard(true);                                   // state now; the board is drawn inside the transition
     Setup.enter(() => { syncControls(); applyRotation(true); refreshLegalWalls(); refreshAll(); });
@@ -3424,7 +3507,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   // the clock of the first move starts once the camera has landed
   const landed = () => { if(StageScene.on && !still.matches) turnAt = Date.now() + 1300; };
   function startAiGame(){
-    mode = 'ai'; if(/[?&](foe|level|first)=/.test(location.search)) dropLink(); else keepLast();
+    setRule(null); mode = 'ai'; if(/[?&](foe|level|first)=/.test(location.search)) dropLink(); else keepLast();
     mySeat = aiFirst ? 1 : 0;
     userFlipped = false; applyRotation(true);
     resetBoard();
@@ -3434,7 +3517,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     if(mySeat === 1){ const t = aiTok; setTimeout(() => { if(t === aiTok) scheduleAiTurn(); }, 1500); } else scheduleAiTurn();
   }
   function startLocalGame(){
-    mode = 'local'; dropLink();
+    mode = 'local'; dropLink(); setRule(chosen(players));
     userFlipped = false; applyRotation(true);
     resetBoard();
     syncControls(); landed();
@@ -3445,12 +3528,43 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     if(m === mode) return; exitView(); const go = () => { mode = m; toSetup(); };
     if(!isSetup() && moveList.length && !gameOver && mode !== 'online') UI.dropGame(go); else go();
   }
+  // how many play, and by which rules (house.js). Three or four play by the rules of the box: five walls each, seats in the middle of their side
+  let players = 2; try { const n = +localStorage.getItem('qqq-q-np'); if([3, 4].includes(n)) players = n; } catch {}
+  const optsOf = (v, np, rand = Math.random) => { const n = +v.size, full = {5: 4, 7: 8, 9: 10, 11: 12}[n], each = np === 2 ? full : Math.ceil(full/2); return QuoridorHouse.clean({n, np, race: v.race, wrap: v.wrap === 'on', acts: +v.acts, recycle: v.recycle === 'on', walls: Array.from({length: np}, (_, p) => Math.max(0, each - (p ? 0 : +v.walls))), col: v.start === 'random' && v.race !== 'corner' ? Math.floor(rand()*n) : -1}); };
+  const HOUSE = House({id: 'quoridor', store: 'quo-', rules: [
+    {key: 'size', name: '판 크기', about: '작은 판은 벽도 적어요 · 5칸 4개, 7칸 8개, 11칸 12개', sign: '<rect x="4.500" y="4.500" width="15" height="15" rx="2.500"/><path d="M12 4.500v15M4.500 12h15"/>', options: [['9', '9×9'], ['5', '5×5'], ['7', '7×7'], ['11', '11×11']]},
+    {key: 'race', name: '도착하는 곳', about: '대각선은 맞은편 모서리까지, 탈출은 끝줄에서 한 번 더 움직여 판 밖으로, 왕복은 끝줄을 찍고 돌아와야 이겨요', sign: '<path d="M7 20V5M7 5.500h10l-2.500 3.500L17 12.500H7"/>', options: [['across', '맞은편'], ['corner', '대각선'], ['exit', '완전탈출'], ['round', '왕복']]},
+    {key: 'wrap', name: '팩맨', about: '왼쪽 끝과 오른쪽 끝이 이어져요. 둘이 둘 때만, 대각선과는 같이 쓸 수 없어요', sign: '<path d="M19 8a8 8 0 1 0 0 8l-7-4z"/>', options: [['off', '없음'], ['on', '팩맨']]},
+    {key: 'acts', name: '투액션', about: '한 차례에 두 번 해요. 두 번 움직여도, 벽을 두 개 놓아도 돼요', sign: '<path d="m5.500 6 6 6-6 6M12.500 6l6 6-6 6"/>', options: [['1', '한 번'], ['2', '투액션']]},
+    {key: 'recycle', name: '벽 재활용', about: '벽을 다 쓰면 놓아 둔 내 벽을 옮길 수 있어요', sign: '<path d="M5 9.500h11.500M13.500 6l3.500 3.500-3.500 3.500M19 14.500H7.500M10.500 11 7 14.500l3.500 3.500"/>', options: [['off', '없음'], ['on', '벽 재활용']]},
+    {key: 'walls', name: '핸디캡 벽', about: '먼저 두는 파랑이 벽을 적게 가져요', sign: '<path d="M5 8.500h14M5 15.500h7"/>', options: [['0', '없음'], ['3', '3개 적게', '벽 3개 적게'], ['5', '5개 적게', '벽 5개 적게'], ['7', '7개 적게', '벽 7개 적게']]},
+    {key: 'start', name: '시작 자리 뽑기', about: '시작 줄의 어느 칸에서 출발할지 뽑아요. 서로 같은 조건이에요', sign: '<rect x="4.500" y="4.500" width="15" height="15" rx="3.500"/><path d="M9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01" stroke-width="2.600"/>', options: [['middle', '가운데'], ['random', '랜덤 시작']]},
+  ], fix(v, key){      // corners are where they are, and the way round the side would end that race at once
+    if(v.race === 'corner'){ if(v.wrap === 'on') key === 'wrap' ? v.race = 'across' : v.wrap = 'off'; if(v.start === 'random') key === 'start' ? v.race = 'across' : v.start = 'middle'; } return v;
+  }, start: v => v, picture: v => QRecords.house(QuoridorHouse.start(optsOf(v, players, () => .24)))});
+  const chosen = np => np > 2 || HOUSE.on ? optsOf(HOUSE.value, np) : null;
+  const tagsOf = o => { const each = o.walls[o.np - 1]; return [...(o.np > 2 ? [o.np + '인'] : []), ...HOUSE.tags({size: String(o.n), race: o.race, wrap: o.wrap ? 'on' : 'off', acts: String(o.acts), recycle: o.recycle ? 'on' : 'off', walls: '0', start: o.col < 0 ? 'middle' : 'random'}), ...(o.walls[0] < each ? [`벽 ${each - o.walls[0]}개 적게`] : [])]; };
+  HOUSE.onchange = () => syncControls();
+  { const row = document.createElement('div'); row.className = 'field row1'; row.id = 'playerRow'; row.innerHTML = '<div class="field-h"><span class="lbl">인원</span></div><div class="seg" id="playerSeg"><button type="button" data-v="2">2명</button><button type="button" data-v="3">3명</button><button type="button" data-v="4">4명</button></div>'; $('prepSum').before(row, HOUSE.row);
+    $('playerSeg').onclick = e => { const v = +e.target.dataset?.v; if(!v) return; players = v; try { localStorage.setItem('qqq-q-np', v); } catch {} syncControls(); }; }
+  // a room: the host's rules reach the guest before the first move (as in stage.js); until they are known the guest waits a little
+  let told = true, askedAt = 0, satAt = 0;
+  const ruled = () => told || !!Online.host || moveList.length > 0 || Date.now() - satAt > 5000;
+  const tellRoom = () => { if(mode === 'online' && onlineOn() && Online.host) Online.relay('setup', {house: H}); };
+  function askRoom(){ if(mode !== 'online' || isSetup() || told || Online.host || moveList.length || !onlineOn() || Date.now() - askedAt < 1200) return; askedAt = Date.now(); Online.relay('setup?', 1); }
+  // a seat nobody sits on walks the shortest way: the others can finish their game
+  function walk(seat){
+    const h = state.h; if(!h || h.over !== null || h.turn !== seat) return -1; let best = -1, d = Infinity;
+    for(const k of QuoridorHouse.steps(h)){ const t = QuoridorHouse.next(h, k), v = !t ? Infinity : t.over === seat ? -1 : QuoridorHouse.dist(t, seat) + Math.random()*.4; if(v < d){ d = v; best = k; } }
+    return best >= 0 ? best : QuoridorHouse.moves(h)[0] ?? -1;
+  }
   const fold = Stage.parts.foldRows();
   function syncControls(){
     $('tabAi').setAttribute('aria-selected', mode === 'ai');
     $('tabLocal').setAttribute('aria-selected', mode === 'local');
     if(mode === 'online'){ $('tabAi').setAttribute('aria-selected', 'false'); $('tabLocal').setAttribute('aria-selected', 'false'); }
-    levelRow.hidden = mode !== 'ai'; colorRow.hidden = mode === 'online';
+    levelRow.hidden = mode !== 'ai'; colorRow.hidden = mode === 'online' || mode === 'local' && (players > 2 || HOUSE.on);
+    { const idle = mode === 'online' && $('olIdle'), row = $('playerRow'); for(const e of [row, HOUSE.row]){ e.hidden = mode === 'ai'; if(idle ? e.parentNode !== idle : e.parentNode !== $('prepMain')) idle ? idle.insertBefore(e, $('olFirst')) : $('prepSum').before(e); } for(const b of $('playerSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === players); }
     const cb = $('colorSeg').children; cb[0].textContent = mode === 'local' ? '파랑이 먼저' : watch ? `${engineName(myEngine)} 먼저` : '내가 먼저'; cb[1].textContent = mode === 'local' ? '주황이 먼저' : watch ? `${engineName(oppEngine)} 먼저` : 'AI가 먼저';
     // the opponent first; the level is our AI's (hidden when another engine plays you); watching only against another engine
     $('engineRow').hidden = mode !== 'ai';
@@ -3489,7 +3603,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     const now = performance.now(); stepFast = now - stepAt < 420; stepAt = now;
     if(!view){
       if(n >= moveList.length) return;
-      liveState = {state, lastMove};
+      liveState = {state, lastMove}; lifted = null;
       view = {codes: codes(), replay: null, n: moveList.length, first: window.__qFirst | 0};
     }
     n = Math.max(0, Math.min(n, view.codes.length));
@@ -3505,10 +3619,11 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     // the parked live game comes back on exit: its state when no view is open, and its seats and first mover
     // (kept once: a second record opened from a history view must not overwrite them)
     if(!view) liveState = isSetup() ? null : {state, lastMove};
-    if(!liveCtx) liveCtx = {mode, mySeat, first: window.__qFirst | 0};
+    if(!liveCtx) liveCtx = {mode, mySeat, first: window.__qFirst | 0, house: H};
+    setRule(rec.house);
     window.__qFirst = rec.first === 1 ? 1 : 0;
     if(['ai', 'local', 'online'].includes(rec.mode)) mode = rec.mode;
-    if(rec.you === 0 || rec.you === 1) mySeat = rec.you;
+    if(rec.you >= 0 && rec.you < NP && rec.you !== null) mySeat = rec.you;
     applyRotation();
     Setup.leave();            // a saved record skips the settings card
     view = {codes: rec.moves.slice(), replay: rec, n: rec.moves.length, first: rec.first === 1 ? 1 : 0};
@@ -3578,7 +3693,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     const was = view;
     view = null;
     if(was.replay && /^#(replay|moves|tq|lab)=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
-    if(liveCtx){ mode = liveCtx.mode; mySeat = liveCtx.mySeat; window.__qFirst = liveCtx.first | 0; liveCtx = null; applyRotation(); }
+    if(liveCtx){ setRule(liveCtx.house); mode = liveCtx.mode; mySeat = liveCtx.mySeat; window.__qFirst = liveCtx.first | 0; liveCtx = null; applyRotation(); }
     if(!liveState) return toSetup();                    // no game was parked: back to the settings card
     state = liveState.state; lastMove = liveState.lastMove;
     liveState = null;
@@ -3631,7 +3746,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     if(aiMoves(state.turn)) scheduleAiTurn();
   };
   // 기권: the player, or the side to move of two at one board, gives the game up
-  const running = () => !isSetup() && (mode === 'local' || mode === 'ai' && !watch) && !(view && (view.replay || view.lab)) && moveList.length > 0 && !gameOver;
+  const running = () => !isSetup() && NP === 2 && (mode === 'local' || mode === 'ai' && !watch) && !(view && (view.replay || view.lab)) && moveList.length > 0 && !gameOver;
   function resign(){
     if(!running()) return; exitView(); aiTok++; aiThinking = false; stopPonder(); pendingWall = null; pendingMove = null; setToast('');
     resigned = mode === 'ai' ? mySeat : state.turn; gameOver = true; applyRating(); saveRecord(); refreshLegalWalls(); refreshAll();
@@ -3779,7 +3894,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   // Your own pawn starts at the bottom; the rotate button flips the board.
   function applyRotation(instant){
     if(instant){ svg.style.transition = 'none'; }
-    svg.classList.toggle('rotated', (homeSeat() === 0) !== userFlipped);
+    svg.classList.toggle('rotated', (homeSeat() !== 1) !== userFlipped);
     if(instant){ svg.getBoundingClientRect(); svg.style.transition = ''; }
   }
   $('vwX').onclick = () => { stopReplay(); if(tour){ tour = null; return refreshAll(); } closeReplay(); };
@@ -3798,7 +3913,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     const mine = k => k === 'outlook' ? 'live' : k, set = (k, v) => { PREF[mine(k)] = v ? 1 : 0; try { localStorage.setItem('qqq-q-prefs', JSON.stringify(PREF)); } catch {} document.body.classList.toggle('no-coord', !PREF.coord); refreshAll(); };
     const ui = UI.prefs({scene: StageScene, draw: () => refreshAll(), recolor: Tube.recolor, pref: k => !!PREF[mine(k)], set, coords: true}); if(!ui) return; UI.filmButton(showFilm);
     if(CNN || NN) ui.button('분석', '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.4 15.4 4.600 4.600M7.600 12.200l2-2.600 1.900 1.600 2-2.900"/>', askCode); ui.gear();
-    Fx.sound.voices = QSound.after(QSound.voices(() => { const m = moveList[moveList.length - 1]; return {near: m ? shortestDist(state, m[0]) ?? 8 : 8, mine: !m || m[0] === homeSeat()}; }), () => StageScene.on && !still.matches ? 0.95 : 0);
+    Fx.sound.voices = QSound.after(QSound.voices(() => { const m = moveList[moveList.length - 1]; return {near: m && m[0] < NP ? shortestDist(state, m[0]) ?? 8 : 8, mine: !m || m[0] === homeSeat()}; }), () => StageScene.on && !still.matches ? 0.95 : 0);
     StageScene.onland = () => { if(StageScene.at !== 'lobby') felt(); };
     StageScene.ontap = x => { buzz(6); QSound.at(x, () => sound('pick')); };      // the table before a game answers a tap
     document.body.classList.toggle('no-coord', !PREF.coord);
@@ -3806,7 +3921,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
 
   function mountScene(){
     const wrap = svg.parentElement;
-    StageScene.mount({board: wrap, tint: () => ({p1: 'var(--p1)', p2: 'var(--p2)', bg: 'var(--bg)'}), art: QuoridorScene, lost: () => refreshAll()});
+    StageScene.mount({board: wrap, tint: () => ({p1: 'var(--p1)', p2: 'var(--p2)', bg: 'var(--bg)'}), art: QuoridorScene.of(NP), lost: () => refreshAll()}); mounted = true;
     StageScene.demo(DEMO.concat(-1).map((_, i) => { const s = stateAfter(DEMO, i, 0).state; return {pawns: s.pawns.map(p => ({...p})), h: s.hWall.map(a => a.slice()), v: s.vWall.map(a => a.slice()), flip: true, colors: [0, 1], lead: 0.5 + i/DEMO.length*0.35, winner: winner(s)}; }), 22);
     QuoridorScene.foe(0.5);
     QuoridorScene.onpawn = (seat, x, y, z) => { const g = pawnLayer?.children[seat]; if(g) g.style.transform = `translate(${StageScene.lift(x, z)}px, ${StageScene.lift(y, z)}px)`; };
@@ -3829,10 +3944,12 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     // online play: the shared module draws its own tab and panel (rail slot)
     Online.mount({
   turn: () => (gameOver ? null : state.turn),
-      id: 'quoridor', colors: [0, 1], colorName, mine: () => { const l = liveCtx || {mode, mySeat}; return l.mode === 'online' ? l.mySeat : null; },
+      id: 'quoridor', get head(){ return H ? 1 : 0; }, seats: () => players, colors: [0, 1, 2, 3], colorName, mine: () => { const l = liveCtx || {mode, mySeat}; return l.mode === 'online' ? l.mySeat : null; },
       // replay the code list on a fresh rules state (the page's state, history and records stay untouched);
       // isLegal() is the page's own check, so walls, pawn jumps and the win stop are the same as in play()
       sides(list){
+        if(list[0]?.house){ let h = QuoridorHouse.start(list[0].house); const out = [-1]; if(!h) return null; for(const k of list.slice(1)){ out.push(h.turn); h = QuoridorHouse.next(h, k); if(!h) return null; } return out; }
+        if(H) return list.length ? null : [];
         const s = newState(), out = [];
         s.turn = 0;   // online games always start with seat 0 (not the global first mover of a record viewed earlier)
         for(const code of list){
@@ -3846,12 +3963,20 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
       enter(c, lobby){
         mode = 'online'; mySeat = c; userFlipped = false; applyRotation();
         if(lobby) return toSetup();
-        resetBoard(true);
+        told = !!Online.host; satAt = Date.now(); setRule(Online.host ? chosen(Online.seatCount) : null); if(Online.seatCount > 2 && !Online.host) setRule({np: Online.seatCount}); applyRotation();
+        resetBoard(true); setTimeout(tellRoom, 0);
         Setup.leave(() => { syncControls(); refreshLegalWalls(); refreshAll(); });
       },
-      load(ms){ rebuild(ms); },
+      onRelay(k, d){
+        if(k === 'setup?') return tellRoom(); if(k !== 'setup' || Online.host) return; told = true;
+        if(!moveList.length && JSON.stringify(d?.house ?? null) !== JSON.stringify(H)){ setRule(d?.house ?? null); applyRotation(); resetBoard(); }
+        refreshLegalWalls(); refreshAll();
+      },
+      aiPlay(seat, done){ const at = gameStart, n = moveList.length; setTimeout(() => { const k = gameStart === at && moveList.length === n && !gameOver ? walk(seat) : -1; if(k < 0) return done(-1); exitView(); done(play(k) ? k : -1); }, 750); },
+      load(ms){ if(ms[0]?.house){ told = true; setRule(ms[0].house); applyRotation(); ms = ms.slice(1); } else if(ms.length && H) setRule(null); rebuild(ms); },
       play: m => { exitView(); return play(m); },
-      moves: () => codes(),
+      moves: () => H ? [{house: H}, ...codes()] : codes(),
+      record: () => ({moves: codes(), first: 0, ...(H && {house: H, hr: tagsOf(H)}), durationSec: Math.round((Date.now() - gameStart)/1000)}),
       notice(t){ notice = t; refreshAll(); },
     });
     // rooms made before the shared module used another code format cannot be joined
@@ -3863,7 +3988,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     // depend on it); otherwise keep the status line in step (not while a history view is open)
     let wasOn = false;
     setInterval(() => {
-      if(mode !== 'online' || view) return;
+      askRoom(); if(mode !== 'online' || view) return;
       if(onlineOn() !== wasOn){ wasOn = onlineOn(); refreshLegalWalls(); refreshAll(); }
       else updateStatus();
     }, 500);

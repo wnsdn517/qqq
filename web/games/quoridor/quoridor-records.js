@@ -52,7 +52,18 @@
   const pawnOf = (R, s) => `<circle class="rb-pawn ${R.cls(s)}" cx="${R.end(s)[0]}" cy="${R.end(s)[1]}" r="3.4"/>`;
 
   // a whole game: the walls in their owners' colours, both ways, and the winner's light where it ended (a lost game stays unlit)
+  // a game under house rules (quoridor-house.js) as it stands: any size, up to four players
+  function house(h, home = 0, win = null) {
+    const n = h.n, P = 106.8/(n - .2), C = P*.8, G = P - C, turn = home === 1, x = c => EDGE + (turn ? n - 1 - c : c)*P, y = r => EDGE + (turn ? n - 1 - r : r)*P, cls = p => 'p' + (h.np > 2 ? p + 1 : p === home ? 1 : 2); let o = '';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) o += `<rect x="${x(c).toFixed(2)}" y="${y(r).toFixed(2)}" width="${C.toFixed(2)}" height="${C.toFixed(2)}" rx="${(C*.23).toFixed(2)}"/>`;
+    o = `<g class="rb-cells">${o}</g>`; const mid = p => [x(h.pawns[p][1]) + C/2, y(h.pawns[p][0]) + C/2];
+    if (win !== null && win < h.np) o += `<circle class="rb-light" cx="${mid(win)[0]}" cy="${mid(win)[1]}" r="${SIZE*.7}" fill="url(#rb-p${win === home ? 1 : 2})"/>`;
+    for (const w of h.walls) { const v = w.o === 'V', L = P + C - 2, X = v ? (turn ? x(w.c) - G/2 : x(w.c) + C + G/2) : Math.min(x(w.c), x(w.c + 1)) + 1, Y = v ? Math.min(y(w.r), y(w.r + 1)) + 1 : (turn ? y(w.r) - G/2 : y(w.r) + C + G/2); o += `<path class="rb-walls ${cls(w.p)}" d="M${X.toFixed(1)} ${Y.toFixed(1)}${v ? 'v' : 'h'}${L.toFixed(1)}"/>`; }
+    for (let p = 0; p < h.np; p++) o += `<circle class="rb-pawn ${cls(p)}" cx="${mid(p)[0].toFixed(1)}" cy="${mid(p)[1].toFixed(1)}" r="${Math.min(4.6, C*.36).toFixed(1)}"/>`;
+    return `<svg class="rb-board" viewBox="0 0 ${SIZE} ${SIZE}" aria-hidden="true">${o}</svg>`;
+  }
   function board(rec) {
+    if (rec.house && window.QuoridorHouse) { let h = QuoridorHouse.start(rec.house); for (const k of rec.moves || []) { const t = h && QuoridorHouse.next(h, k); if (!t) break; h = t; } if (h) return house(h, rec.mode === 'local' ? 0 : rec.you | 0, rec.mode === 'local' || h.over === rec.you ? h.over : null); }
     const R = replay(rec), { home } = R, win = { win: home, loss: 1 - home, p1: 0, p2: 1 }[rec.result], order = [1 - home, home], d = threads([R.ways[home], R.ways[1 - home]], R.mid);
     const lit = win !== undefined && (win === home || rec.mode === 'local' || rec.watch), [lx, ly] = lit ? R.end(win) : [0, 0];
     return `<svg class="rb-board" viewBox="0 0 ${SIZE} ${SIZE}" aria-hidden="true"><use href="#rbCells"/>`
@@ -67,6 +78,6 @@
     return `<svg class="rb-board" viewBox="${box.map(v => v.toFixed(1)).join(' ')} ${V} ${V}" aria-hidden="true"><g class="rb-cells">${cells}</g>${wallsOf(R, 0)}${wallsOf(R, 1)}${mark(played, R.cls(s))}${mark(better, 'good')}${pawnOf(R, 0)}${pawnOf(R, 1)}</svg>`;
   }
   const cells = Array.from({ length: 81 }, (_, i) => `<rect x="${at(i % 9)}" y="${at(Math.floor(i / 9))}" width="${CELL}" height="${CELL}" rx="2.2"/>`).join('');
-  const QRecords = { moment, board, defs: `<g id="rbCells">${cells}</g>`, picture: rec => board(rec).replace('<use href="#rbCells"/>', `<g class="rb-cells">${cells}</g>`) };
+  const QRecords = { moment, board, house, defs: `<g id="rbCells">${cells}</g>`, picture: rec => board(rec).replace('<use href="#rbCells"/>', `<g class="rb-cells">${cells}</g>`) };
   window.QRecords = QRecords;
 })();

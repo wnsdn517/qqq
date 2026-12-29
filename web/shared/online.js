@@ -559,6 +559,8 @@
     seatsN = asHost ? (ses && ses.seats > 2 ? ses.seats : seatNow()) : 2;
     multi = asHost && seatsN > 2; started = multi && !!(ses && ses.started);
     if (watch && !asHost) { spec = true; ses = null; document.body.classList.add('ol-spec'); }
+    // a guest of a room for three or four that reloads: the seat is found again by its token (tok), and the host hands over the whole game as to somebody new
+    if (ses && !asHost && ses.seats > 2) ses = { ...ses, moves: [], gid: 0, paired: false, synced: false, res: '', turn: null, clk: null };
     document.body.classList.add('online-mode');
     if (ses) { firstSide = ses.first ? 1 : 0; gid = ses.gid | 0; pairTok = ses.pair || ''; wasPaired = !!ses.paired; isPublic = ses.pub !== false;
       if (/^[0-9a-f]{64}$/.test(ses.key)) { key = ses.key; keyed = !!ses.keyed; } if (!asHost && typeof ses.tok === 'string') tok = ses.tok; synced = !!ses.synced || (ses.moves?.length || 0) > (A.head || 0); handBack = !!ses.moves?.length;
@@ -666,6 +668,7 @@
   function onSeatData(idx, d) {
     if (d.t === 'p') { if (d.q) { try { mconns[idx].send({ t: 'p' }); } catch { } } return; }
     if (d.t === 'move') return onSeatMove(idx, d);
+    if (d.t === 'rl') { if (d.gid === gid && typeof d.k === 'string') A.onRelay?.(d.k, d.d); return; }
     if (d.t === 'chat') { onData(d); relaySeat(idx, d); return; }
     if (d.t === 'sync') { if (d.q) { try { mconns[idx].send({ t: 'sync', gid, moves: A.moves(), first: 0 }); } catch { } } return; }
     if (d.t === 'bye') return dropSeat(idx, '상대가 방을 나갔어요', false);
@@ -726,7 +729,7 @@
     for (let s = 1; s < seatsN; s++) if (!mconns[s]?.open) aiSeats.add(s);
     sit();
     for (let s = 1; s < seatsN; s++) if (mconns[s]?.open) { try { mconns[s].send({ t: 'seats', n: seatsN, seat: s, started: 1 }); } catch { } }
-    tx({ t: 'sync', gid, moves: [], first: 0 });
+    tx({ t: 'sync', gid, moves: A.moves(), first: 0 });
     saveSession(); render(); syncButtons(); aiTick();
   }
   // host: when the side to move is an AI seat, the AI plays it (adapter.aiPlay plays the move on the page), then the move is sent
