@@ -241,8 +241,10 @@
     const $ = id => document.getElementById(id), svg = $('board'), wrap = svg.parentElement, still = matchMedia('(prefers-reduced-motion: reduce)'), small = matchMedia('(max-width: 899px)');
     const part = cls => { const e = document.createElementNS('http://www.w3.org/2000/svg', 'g'); e.setAttribute('class', cls); svg.append(e); return e; }, layer = part('flat'), coord = part('coord'), says = part('says');
     const store = { get(k, d) { try { return localStorage.getItem(G.store + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(G.store + k, v); } catch { } } };
-    const PREF = { outlook: 1, live: 0, coord: 1, above: 0, hint: 1 }; try { Object.assign(PREF, JSON.parse(localStorage.getItem('qqq-q-prefs') || '{}')); } catch { }
-    const slanted = G.art, artNow = () => G.above && PREF.above ? G.above : slanted, leans = () => StageScene.leans; G.art = artNow();
+    const PREF = { outlook: 1, live: 0, coord: 1, above: 0, above2: 1, hint: 1 }; try { Object.assign(PREF, JSON.parse(localStorage.getItem('qqq-q-prefs') || '{}')); } catch { }
+    // two at one device: a board that leans towards one of them is unfair to the other, so it is seen from straight above unless they want it otherwise (above2)
+    const slanted = G.art, two = () => (live || view ? cur().g.mode : mode) === 'local', artNow = () => G.above && PREF[two() ? 'above2' : 'above'] ? G.above : slanted, leans = () => StageScene.leans;
+    function look() { const a = artNow(); if (film || a === G.art) return; G.art = a; StageScene.use(a); }
     const names = G.names || G.hues, ga = w => w + ((w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? '이' : '가'), KEYS = Object.keys(G.foes), emptyLine = first => ({ codes: [], at: [G.start(first)] });
     let level = store.get('level', 'normal'); level = G.was?.[level] || level; if (!G.foes[level]) level = 'normal';
     let mode = store.get('mode', 'ai') === 'local' ? 'local' : 'ai', aiFirst = String(store.get('color', G.colors[0])) === String(G.colors[1]), localBlue = 0;      // localBlue: the seat blue takes when two play
@@ -613,7 +615,7 @@
 
     // ---------- the board ----------
     const hand = G.hand({ play(code) { if (film) return film.play(code); if (!myTurn() || !play(code)) return false; if (mode === 'online') Online.sent(G.wire ? G.wire(code) : code); return true; }, get state() { return film ? film.state : tip(game); }, sound(k) { if (k === 'pick') took = true; sound(k); }, bad() { if (film) return console.error('film: refused'); sound('bad'); buzz([12, 40, 12]); StageScene.refuse(); } });
-    function rotate(jump) { const on = flipped() && !leans(); if (svg.classList.contains('rotated') === on) return; if (jump) svg.style.transition = 'none'; svg.classList.toggle('rotated', on); if (jump) { svg.getBoundingClientRect(); svg.style.transition = ''; } }
+    function rotate(jump) { look(); const on = flipped() && !leans(); if (svg.classList.contains('rotated') === on) return; if (jump) svg.style.transition = 'none'; svg.classList.toggle('rotated', on); if (jump) { svg.getBoundingClientRect(); svg.style.transition = ''; } }
     // the letters and numbers lie along the near edge and the left one; at a slant they go where these edges show
     let coordKey = null;
     function letters() {
@@ -765,7 +767,7 @@
     function prefs() {
       for (const q of G.keys || []) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn tb'; b.id = q.id; b.onclick = () => { if (myTurn()) { q.run(); board(); } }; $('undoBtn').after(b); }
       UI.phone({ verdict: G.solved, refit: () => StageScene.refit() });
-      const own = k => k === 'outlook' ? 'live' : k, set = (k, v) => { PREF[own(k)] = v ? 1 : 0; try { localStorage.setItem('qqq-q-prefs', JSON.stringify(PREF)); } catch { } document.body.classList.toggle('no-coord', !PREF.coord); if (k === 'above') { G.art = artNow(); StageScene.use(G.art); rotate(true); } refresh(); };
+      const own = k => k === 'outlook' ? 'live' : k === 'above' && two() ? 'above2' : k, set = (k, v) => { PREF[own(k)] = v ? 1 : 0; try { localStorage.setItem('qqq-q-prefs', JSON.stringify(PREF)); } catch { } document.body.classList.toggle('no-coord', !PREF.coord); if (k === 'above') rotate(true); refresh(); };
       UI.prefs({ scene: StageScene, draw() { rotate(true); refresh(); }, recolor: Tube.recolor, pref: k => !!PREF[own(k)], set, coords: !!G.coords, above: !!G.above })?.gear();
       if (G.film) UI.filmButton(showFilm);
       // the sounds come from the scene, when things land; the result waits for the last of them
@@ -781,7 +783,7 @@
 
     // ---------- start ----------
     document.body.classList.toggle('no-coord', !PREF.coord);
-    StageScene.mount({ board: wrap, tint: () => ({ p1: 'var(--sc-p1, var(--p1))', p2: 'var(--sc-p2, var(--p2))', bg: 'var(--bg)' }), lost: () => { rotate(true); refresh(); }, art: G.art });
+    G.art = artNow(); StageScene.mount({ board: wrap, tint: () => ({ p1: 'var(--sc-p1, var(--p1))', p2: 'var(--sc-p2, var(--p2))', bg: 'var(--bg)' }), lost: () => { rotate(true); refresh(); }, art: G.art });
     { const L = lineOf(G.demo, G.demoStart), ui = { color: c => c }; const D = L.at.map((s, i) => ({ ...G.scene(s, i ? L.at[i - 1] : null, i ? L.codes[i - 1] : null, ui), win: s.over === null ? null : s.over === 2 ? -1 : s.over, turn: s.turn, near: 0, flip: false })), from = G.demoFrom || 0; StageScene.demo(D, from); pose = D[from + Math.round((D.length - from)*.4)]; }
     wrap.addEventListener('click', e => { if (view && replayT) { stopReplay(); refresh(); return; } if (!StageScene.on || !live || view || !over() || e.target.closest('button') || performance.now() < endAt + 200) return; laid = !laid; sceneView(); });
     if (document.readyState === 'loading') addEventListener('DOMContentLoaded', prefs, { once: true }); else prefs();

@@ -105,7 +105,8 @@ vec3 shade(vec3 ro, vec3 rd, Hit h){
   }
 ${!o.bare ? '' : `  {                                                          // no stone at all: the ground, and the sign on it
     float t = -ro.z/rd.z; vec3 F = ro + rd*t; Hit u; u.t = 1e6; table(ro, rd, t, u); vec3 under = top(F, rd, u.m, u.n, px); if (!upper || face < .5) return under;
-    float span = R*2.*${SIZE.toFixed(3)}; vec2 s = cutout(q.xy*h.b.w/span + .5, h.b.z, max(0., log2(${CELL}.*px/span)));
+    float span = R*2.*${(SIZE/.92).toFixed(3)};      // room for the edge: a sign that touches the end of its picture would smear beyond it
+    vec2 s = cutout(q.xy*h.b.w/span + .5, h.b.z, max(0., log2(${CELL}.*px/span)));
     vec3 body = one ? vec3(.90, .89, .86) : vec3(.022, .024, .030), edge = one ? vec3(.018, .020, .026) : vec3(.56, .60, .68);
     vec3 up = mix(edge, body, s.x)*mix(1.05, .92, uDark)*(1. - .35*uHush*uDark)*mix(.45, 1., clamp(h.b.y, 0., 1.)) + uPal[e.z > .5 ? 1 : 0]*e.y*.35;
     return mix(under, up, s.y*e.x*(1. - smoothstep(.0, 1., -a.z/(2.*H))));
@@ -130,7 +131,7 @@ vec3 air(vec3 ro, vec3 rd, float T){
 `;
     function atlas() {
       const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = CELL*G; c.height = CELL*2; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
-      for (let y = 0; y < 2; y++) glyphs.forEach((d, x) => { if (!d) return; g.save(); g.beginPath(); g.rect(x*CELL + 3, y*CELL + 3, CELL - 6, CELL - 6); g.clip(); g.translate(x*CELL + 4, y*CELL + 4); g.scale((CELL - 8)/100, (CELL - 8)/100); g.fillStyle = g.strokeStyle = '#fff'; if (typeof d === 'function') d(g, y); else if (o.bare) { g.lineJoin = 'round'; g.lineWidth = 7; g.fillStyle = g.strokeStyle = '#0f0'; for (const q of d.match(/M[^M]*/g)) g.fill(new Path2D(q)); g.stroke(new Path2D(d)); g.fillStyle = '#ff0'; g.fill(new Path2D(d), 'evenodd'); } else g.fill(new Path2D(d), 'evenodd'); g.restore(); });
+      for (let y = 0; y < 2; y++) glyphs.forEach((d, x) => { if (!d) return; g.save(); g.beginPath(); g.rect(x*CELL + 3, y*CELL + 3, CELL - 6, CELL - 6); g.clip(); g.translate(x*CELL + 4, y*CELL + 4); g.scale((CELL - 8)/100, (CELL - 8)/100); g.fillStyle = g.strokeStyle = '#fff'; if (typeof d === 'function') d(g, y); else if (o.bare) { g.translate(4, 4); g.scale(.92, .92); g.lineJoin = 'round'; g.lineWidth = 7; g.fillStyle = g.strokeStyle = '#0f0'; for (const q of d.match(/M[^M]*/g)) g.fill(new Path2D(q)); g.stroke(new Path2D(d)); g.fillStyle = '#ff0'; g.fill(new Path2D(d), 'evenodd'); } else g.fill(new Path2D(d), 'evenodd'); g.restore(); });
       return c;
     }
 
