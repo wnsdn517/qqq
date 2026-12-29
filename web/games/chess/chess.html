@@ -560,7 +560,7 @@ function sidesOf(list) {
 const LEVELS = {
   easy: { time: 300, maxDepth: 2, noise: 120 },
   normal: { time: 900, maxDepth: 64 },
-  hard: { time: 3000, maxDepth: 64, lmr: true, ponder: true },
+  hard: { time: 3000, maxDepth: 64, lmr: true, ponder: true, deep: { ms: 3000 } },      // deep: the engine of wasm/chess-ai; the rest is for browsers without WebAssembly
   // online: Stockfish 19 in the page (web/stockfish/), else chess-api.com / stockfish.online, else the normal engine
   online: { time: 900, maxDepth: 64, online: true },
 };
@@ -666,6 +666,22 @@ const worth = (s, seat) => s.st.b.reduce((n, p) => n + (p && seatOf(colOf(p)) ==
 // the engine answers with an integer (0x88 squares, promotion piece type)
 const fromEngine = e => { const sq = k => FILES[k & 7] + (8 - (k >> 4)); return e == null ? null : sq(e & 127) + sq((e >> 7) & 127) + ['', '', 'n', 'b', 'r', 'q'][e >> 14]; };
 const ai = AIKit.host(chessEngine), eye = AIKit.host(chessEngine), look = [null, { time: 120, maxDepth: 8 }, { time: 420, maxDepth: 14 }], SCALE = 330; let down = false;
+/* BEGIN DEEP */
+// The strong level and the judge: the engine of wasm/chess-ai in workers of its own. deep(position, the keys before it, {ms, depth, spread}): spread: any move within so many hundredths of a pawn of the best, by chance
+const DEEP = () => {
+  let W = null; const enc = new TextEncoder(), put = f => { const b = enc.encode(f); new Uint8Array(W.memory.buffer, W.text(), 128).set(b); return b.length; };
+  const fen = (b, t, c, ep, hm) => { let f = ''; for (let r = 0; r < 8; r++) { let e = 0; for (let k = r*8; k < r*8 + 8; k++) { const p = b[k]; if (!p || p === '.') e++; else { f += (e || '') + p; e = 0; } } f += (e || '') + (r < 7 ? '/' : ''); } return f + ' ' + t + ' ' + (c || '-') + ' ' + (ep >= 0 ? 'abcdefgh'[ep & 7] + (8 - (ep >> 3)) : '-') + ' ' + hm + ' 1'; };
+  const old = k => { const m = /^([wb])([KQkq]+|-)(\d+|-)$/.exec(k.slice(64)); return fen(k.slice(0, 64), m[1], m[2], m[3] === '-' ? -1 : +m[3], 0); };
+  return {
+    useWasm(m) { try { W = new WebAssembly.Instance(m, { env: { clock: () => performance.now() } }).exports; W.init(20); } catch { W = null; } },
+    deep(p, past, o) {
+      if (!W) return null; W.fresh(); for (const k of past) W.seen(put(old(k))); const n = put(fen(p.b, p.t, p.c, p.ep, p.hm)); if (o.spread) W.loose(n, o.ms || 0, o.nodes || 0, o.depth || 80, o.spread, Math.floor(Math.random()*4e9) + 1); else W.think(n, o.ms || 0, o.nodes || 0, o.depth || 80, o.whole ? 0 : 1);
+      const m = W.res_move(), sq = k => 'abcdefgh'[k & 7] + ((k >> 3) + 1); return m ? { move: 1, code: sq(m & 63) + sq(m >> 6 & 63) + (m >> 15 ? 'nbrq'[m >> 12 & 3] : ''), score: W.res_score(), depth: W.res_depth(), nodes: W.res_nodes() } : null;
+    },
+  };
+};
+/* END DEEP */
+const wasm = AIKit.wasm('chess-ai', 'CHESS_AI_WASM'), far = Stage.worker(DEEP, wasm), judge = Stage.worker(DEEP, wasm), full = s => ({ ...pos(s), t: s.st.t }), past = s => s.keys.slice(Math.max(0, s.keys.length - 1 - s.st.hm), -1);
 
 // a pawn at the far side: the four pieces beside its square (at a slant over the men there, or under the near edge), nothing else covered. A tap anywhere else takes the move back
 const NAMES = { q: '퀸', r: '룩', b: '비숍', n: '나이트' }; let pick = null;
@@ -688,7 +704,7 @@ Stage.mount({
   foes: {
     easy: { power: 1, sign: '<circle cx="12" cy="12" r="6.500"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '두 수 앞까지만 보고 가끔 손해 보는 수를 둬요' },
     normal: { power: 3, sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '그냥 내준 기물은 거의 놓치지 않아요', bad: '1초쯤만 생각해요. 여러 수 이어지는 작전에 약해요' },
-    hard: { power: 4, sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '내 차례에도 생각해요. 이어지는 공격을 깊이 읽어요', bad: '기물 점수를 크게 봐요. 천천히 조여 오는 압박은 늦게 알아채요' },
+    hard: { power: 4, sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '내 차례에도 생각해요. 이어지는 공격을 깊이 읽어요', bad: '스톡피시보다는 약해요. 아주 멀리 봐야 하는 작전은 놓치기도 해요' },
     max: { power: 5, sign: '<path d="M4.500 17.500 6 8l4 4 2-6 2 6 4-4 1.500 9.500z" fill="currentColor"/>', good: '세계 정상급 엔진 스톡피시 19예요. 실수가 거의 없어요', bad: '빈틈이 거의 없어요. 처음 부를 때는 잠깐 기다려야 해요' },
   },
   gate: level => level === 'max' ? Promise.race([sfStart(), new Promise(ok => setTimeout(ok, 15000))]).then(() => true, () => true) : null,      // it can always start: where the engine does not load, the ones on the net or the page's own answer
@@ -701,13 +717,15 @@ Stage.mount({
 
   async ask(s, level) {
     const lv = LEVELS[level === 'max' ? 'online' : level];
-    if (lv.online) { const m = await onlineMove(s.st, Math.floor(s.n/2) + 1); if (m) { down = false; return uci(m); } if (!down) { down = true; Stage.say('스톡피시가 응답하지 않아 보통 엔진으로 둬요'); } }
-    return ai.ask('choose', pos(s), s.st.t, lv.online ? LEVELS.normal : lv).then(fromEngine);
+    if (lv.online) { const m = await onlineMove(s.st, Math.floor(s.n/2) + 1); if (m) { down = false; return uci(m); } if (!down) { down = true; Stage.say('스톡피시가 응답하지 않아 강함 엔진으로 둬요'); } }
+    if (level !== 'easy' && level !== 'normal' && await wasm) { const o = LEVELS.hard.deep, r = await far.ask(o.ms + 6000, 'deep', full(s), past(s), s.n < 10 ? { ...o, spread: 22 } : o); if (r) return r.code; }      // the first moves are not always the same
+    return ai.ask('choose', pos(s), s.st.t, LEVELS[level] || LEVELS.hard).then(fromEngine);
   },
-  ponder(s, level) { const lv = LEVELS[level]; if (lv?.ponder) ai.ponder('choose', pos(s), s.st.t, lv, 120000); },
-  stop() { ai.cancel(); ai.stopPonder(); },
+  ponder(s, level) { const lv = LEVELS[level]; if (lv?.ponder && far.wasm) far.ponder(120000, 40, 'deep', full(s), past(s), { ms: 250, whole: true }); else if (lv?.ponder) ai.ponder('choose', pos(s), s.st.t, lv, 120000); },
+  stop() { ai.cancel(); ai.stopPonder(); far.stop(); },
   async judge(s, k) {
     if (s.over !== null) return { x: s.over === 2 ? 0 : s.over ? -6 : 6, sure: true };
+    if (await wasm) { const r = await judge.ask(6000, 'deep', full(s), past(s), { ms: look[k].time, whole: true }); if (r) return { x: (s.turn ? -1 : 1)*(Math.abs(r.score) > 31000 ? Math.sign(r.score)*5 : Math.max(-3.8, Math.min(3.8, r.score/SCALE))), best: r.code }; }
     const r = await eye.ask('analyze', pos(s), s.st.t, look[k]); if (!r || r.move == null) return null;
     return { x: (s.turn ? -1 : 1)*(Math.abs(r.score) > 4e6 ? Math.sign(r.score)*5 : Math.max(-3.8, Math.min(3.8, r.score/SCALE))), best: fromEngine(r.move) };
   },
