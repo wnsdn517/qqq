@@ -1008,7 +1008,8 @@
   function saveResult(by, why) {
     if (multi || !A.moves) return;
     const ms = A.moves();
-    if (ms.length) { try { window.Records?.save({ game: A.id, mode: 'online', you: myColor(), result: by === 't' ? 'win' : 'loss', reason: why || 'online', moveCount: ms.length, moves: ms.slice(), durationSec: 0 }); } catch { } }
+    // A.record: how the page itself keeps a game, where the list here has more in it than moves (the room's rule first)
+    if (ms.length) { try { const own = A.record?.(); if (own && !own.moves.length) return; window.Records?.save({ game: A.id, mode: 'online', you: myColor(), result: by === 't' ? 'win' : 'loss', reason: why || 'online', moveCount: (own || { moves: ms }).moves.length, moves: ms.slice(), durationSec: 0, ...own }); } catch { } }
   }
   // take back my last move (and their reply, if any): the game goes back to before my last move
   function undoPoint() {
