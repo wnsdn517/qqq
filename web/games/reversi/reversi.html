@@ -338,27 +338,30 @@ const LOOK = [null, { wtime: 90, wdepth: 6, wexact: 10, wwld: 12, wexactTime: 30
 Stage.field('패스', [['free', '허용'], ['must', '강제'], ['count', '막히면 끝']], () => rule, v => { rule = v; try { localStorage.setItem('oth-rule', v); } catch { } },
   () => ({ free: '아마추어룰 · 둘 곳이 있어도 패스할 수 있고, 둘 다 패스하면 끝나요. 돌 수가 같으면 끝낸 쪽이 져요', must: '현대룰 · 둘 곳이 없을 때만 차례가 넘어가요', count: '한쪽이 둘 곳이 없으면 바로 끝나고, 돌이 많은 쪽이 이겨요' })[rule], 'pass');
 let pass = () => {};
-// the picture of the notice: two stones turn over, from the Elo of before to the new one
+// the picture of the notice, from the levels people knew: 쉬움 and 보통 turn over to a lower Elo, then the new 어려움 drops in between, and 강함 stays
 const NEWS = (() => {
-  const edge = Array.from({ length: 11 }, (_, i) => `<i style="transform:translateZ(${i - 5}px);background:${i < 5 ? '#2b9a62' : '#c3ccc6'}"></i>`).join('');
-  const one = (a, b, name) => `<div class="nw-one"><div class="nw-cell"><div class="nw-stone">${edge}<b class="nw-a">${a}</b><b class="nw-b">${b}</b></div></div><p><strong>${name}</strong><small>${a} → ${b}</small></p></div>`;
+  const edge = Array.from({ length: 9 }, (_, i) => `<i style="transform:translateZ(${i - 4}px);background:${i < 4 ? '#2b9a62' : '#c3ccc6'}"></i>`).join('');
+  const one = (name, was, now, how, cls, late) => `<div class="nw-one ${cls}" style="--late:${late}s"><div class="nw-cell"><div class="nw-stone">${edge}<b class="nw-a">${was}</b><b class="nw-b">${now}</b></div></div><p><strong>${name}</strong><small>${how}</small></p></div>`;
   return `<style>
-.nw { position: relative; display: flex; justify-content: center; gap: 26px; padding: 48px 0 18px; background: radial-gradient(120% 90% at 50% 0, #1f5a3f, #0f2a1f 62%, #0b1a14); }
+.nw { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 88px)); justify-content: center; gap: 6px; padding: 46px 10px 18px; background: radial-gradient(120% 90% at 50% 0, #1f5a3f, #0f2a1f 62%, #0b1a14); }
 .nw::before { content: ''; position: absolute; inset: 0; background: radial-gradient(40% 60% at 50% 30%, rgb(170 255 210 / .16), transparent); animation: nwLight 7s ease-in-out infinite alternate; } @keyframes nwLight { from { transform: translateX(-24%); } to { transform: translateX(24%); } }
-.nw-one { position: relative; width: 126px; text-align: center; perspective: 620px; } .nw-one:nth-child(2) { --late: .38s; }
-.nw-cell { width: 116px; height: 116px; margin: -6px auto -8px; border-radius: 12px; display: grid; place-items: center; background: linear-gradient(160deg, #2f7a55, #235f42); box-shadow: inset 0 2px 0 rgb(255 255 255 / .1), 0 9px 0 #123626, 0 20px 26px rgb(0 0 0 / .4); transform: rotateX(38deg); transform-style: preserve-3d; }
-.nw-stone { position: relative; top: 7px; width: 88px; height: 88px; transform-style: preserve-3d; transform: translateZ(7px) rotateY(180deg); animation: nwTurn .95s cubic-bezier(.45,.05,.3,1) calc(.75s + var(--late, 0s)) backwards; }
-.nw-stone > * { position: absolute; inset: 0; border-radius: 50%; } .nw-stone b { display: grid; place-items: center; backface-visibility: hidden; -webkit-backface-visibility: hidden; } .nw-stone b { font-size: 27px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-.nw-a { transform: translateZ(6px); background: radial-gradient(circle at 36% 28%, #fff, #e3e9e5 70%); color: #26332c; } .nw-b { transform: rotateY(180deg) translateZ(6px); background: radial-gradient(circle at 36% 28%, #7ff0b0, #43c481 72%); color: #07281a; }
-@keyframes nwTurn { from { transform: translateZ(7px); } 45% { transform: translateZ(50px) rotateY(80deg); } to { transform: translateZ(7px) rotateY(180deg); } }
-.nw p { position: relative; margin: 26px 0 0; display: grid; gap: 1px; } .nw small { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; color: rgb(222 240 230 / .72); } .nw strong { font-size: 20px; font-weight: 800; color: #fff; }
-@media (prefers-reduced-motion: reduce) { .nw::before, .nw-stone { animation: none; } }
-</style><div class="nw">${one(1600, 1330, '보통')}${one(2400, 2100, '어려움')}</div>`;
+.nw-one { position: relative; text-align: center; perspective: 520px; }
+.nw-cell { width: 76px; height: 76px; margin: -4px auto -6px; border-radius: 9px; display: grid; place-items: center; background: linear-gradient(160deg, #2f7a55, #235f42); box-shadow: inset 0 2px 0 rgb(255 255 255 / .1), 0 7px 0 #123626, 0 14px 20px rgb(0 0 0 / .4); transform: rotateX(36deg); transform-style: preserve-3d; }
+.nw-stone { position: relative; top: 5px; width: 62px; height: 62px; transform-style: preserve-3d; transform: translateZ(5px) rotateY(180deg); }
+.nw-stone > * { position: absolute; inset: 0; border-radius: 50%; } .nw-stone b { display: grid; place-items: center; backface-visibility: hidden; -webkit-backface-visibility: hidden; font-size: 20px; font-weight: 800; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.nw-a { transform: translateZ(5px); background: radial-gradient(circle at 36% 28%, #fff, #e3e9e5 70%); color: #26332c; } .nw-b { transform: rotateY(180deg) translateZ(5px); background: radial-gradient(circle at 36% 28%, #7ff0b0, #43c481 72%); color: #07281a; }
+.nw-turn .nw-stone { animation: nwTurn 1.05s cubic-bezier(.45,.05,.3,1) var(--late) backwards; } @keyframes nwTurn { from { transform: translateZ(5px); } 45% { transform: translateZ(36px) rotateY(80deg); } to { transform: translateZ(5px) rotateY(180deg); } }
+.nw-new .nw-stone { animation: nwDrop .75s cubic-bezier(.5,0,.75,.4) var(--late) backwards; } @keyframes nwDrop { from { visibility: hidden; transform: translateZ(150px) rotateY(180deg); } 1% { visibility: visible; } 62% { transform: translateZ(5px) rotateY(180deg); animation-timing-function: ease-out; } 80% { transform: translateZ(14px) rotateY(180deg); animation-timing-function: ease-in; } to { transform: translateZ(5px) rotateY(180deg); } }
+.nw-same .nw-stone { transform: translateZ(5px); }
+.nw p { position: relative; margin: 20px 0 0; display: grid; gap: 3px; } .nw strong { font-size: 16px; font-weight: 800; color: #fff; } .nw small { font-size: 12px; font-weight: 650; letter-spacing: -.02em; white-space: nowrap; font-variant-numeric: tabular-nums; color: rgb(222 240 230 / .74); }
+.nw-turn small, .nw-new p { animation: nwSay .4s ease-out calc(var(--late) + .55s) backwards; } .nw-new small { color: #7ff0b0; } @keyframes nwSay { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .nw::before, .nw-stone, .nw p, .nw small { animation: none !important; } }
+</style><div class="nw">${one('쉬움', 1600, 1000, '1600 → 1000', 'nw-turn', .9)}${one('보통', 2400, 1330, '2400 → 1330', 'nw-turn', 1.7)}${one('어려움', '', 2100, '새로 생김', 'nw-new', 2.7)}${one('강함', 2800, '', '그대로', 'nw-same', 0)}</div>`;
 })();
 Stage.mount({
   id: 'reversi', title: '리버시', hues: ['초록', '회색'], colors: [1, -1], store: 'oth-', turns: false, calm: 850, settle: 1400, big: [3, 17], pace: 950, knock: 'put', reason: 'no-moves',
   why: s => s.reason === 'stuck' ? '둘 곳이 없어져 끝났어요' : s.reason === 'closed' ? '동점에서 끝낸 쪽이 졌어요' : '', from: r => ({ rule: ruleOf(r), old: !r.v }), keep: s => ({ rule: s.rule, ...(s.old ? {} : { v: 2 }) }), room: { head: s => ({ rule: s.rule }), read: roomRule }, demoStart: { rule: 'must' },
-  levels: { auto: '자동', skilled: '어려움' }, elo: { of: ELO, was: WAS, near: nearElo }, news: { at: '2026-12-29T08:19:00.000Z', title: '리버시 난이도가 하향 조절되었습니다', text: '숫자는 세기를 나타내는 Elo예요. 내 실력에 맞는 상대를 원하면 “자동”을 골라 보세요', picture: NEWS },
+  levels: { auto: '자동', skilled: '어려움' }, elo: { of: ELO, was: WAS, near: nearElo }, news: { at: '2026-12-29T08:22:00.000Z', title: '리버시 난이도가 바뀌고 낮아졌습니다', text: '쉬움과 보통은 더 쉬워졌고, 어려움이 새로 생겼어요. 숫자는 세기를 나타내는 Elo예요', picture: NEWS },
   foes: {
     auto: { sign: '<circle cx="12" cy="12" r="6.500"/><circle cx="12" cy="12" r="2.600" fill="currentColor"/>', about: '나보다 조금 강한 상대가 나와요. 이기면 더 강해지고, 지면 약해져요' },
     easy: { power: 1, sign: '<circle cx="12" cy="12" r="6.500"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '두 수 앞까지만 봐요. 모서리를 노리면 이겨요' },
