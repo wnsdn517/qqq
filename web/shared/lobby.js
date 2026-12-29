@@ -123,23 +123,34 @@
   const listeners = new Set(), chatListeners = new Set();
   const rooms = new Map();    // code -> { c, g, n, t }
 
-  // a nickname someone online already uses (case and spaces ignored)
+  // a nickname someone else uses (case and spaces ignored): of those here and the owner of the site this page knows it, of all others the server (supabase/names.sql)
   const nickKey = s => String(s || '').replace(/\s+/g, '').toLowerCase();
   function nickTaken(v) {
     const k = nickKey(v);
     for (const p of people.values()) if (p && nickKey(p.n) === k && !(who && p.u === who)) return true;
-    return false;
+    return !!chatModel && chatModel.list().some(m => m.a && !m.mine && nickKey(m.n) === k);
   }
   // returns '' when saved, or the reason it was refused
-  function saveNick(v) {
+  const TAKEN = '다른 사람이 쓰는 이름이에요', HELD_KEY = 'qqq-lobby-held';
+  // later: called with the reason when the server refuses it, which takes a moment
+  function saveNick(v, later) {
     const next = clean(v, NAME_MAX);
     if (!next) return tr('닉네임을 입력하세요');
-    if (nickKey(next) === nickKey(nick)) { nick = next; }
-    else if (nickTaken(next)) return tr('이미 접속 중인 사람이 쓰는 닉네임이에요');
-    else nick = next;
-    keep(NICK_KEY, nick); renamed(sid);
-    publishPresence(); publishRoom();
-    return '';
+    if (nickKey(next) !== nickKey(nick)) {
+      if (nickTaken(next)) return tr(TAKEN);
+      if (window.Cloud && Cloud.name) { Cloud.name(next).then(ok => { if (ok === false) { if (later) later(tr(TAKEN)); return; } setNick(next); if (ok) hold(); }); return ''; }
+    }
+    setNick(next); return '';
+  }
+  function setNick(n) { nick = clean(n, NAME_MAX) || nick; keep(NICK_KEY, nick); renamed(sid); publishPresence(); publishRoom(); renderAll(); }
+  const heldAs = () => { try { return nickKey(nick) + '/' + (Sync.read().in || ''); } catch { return ''; } }, hold = () => keep(HELD_KEY, heldAs());
+  // the name I came with is made mine once; when somebody else had it first, mine gets a number
+  function holdNick() {
+    const was = nick; if (!window.Cloud || !Cloud.name || !who || kept(HELD_KEY) === heldAs()) return;
+    Cloud.name(was, true).then(ok => {
+      if (nick !== was || ok == null) return; if (ok) { hold(); return; }
+      setNick(was.slice(0, NAME_MAX - 2) + String(10 + Math.floor(Math.random()*90))); if (window.OlPop && OlPop.say) OlPop.say(nick, tr('다른 사람이 먼저 쓰던 이름이라 숫자를 붙였어요'));
+    });
   }
   function loadMqtt() {
     if (window.mqtt) return Promise.resolve();
@@ -237,17 +248,22 @@
     });
   }
   // The chat is kept on the server: whoever comes gets the last lines from there, and those before when scrolling up. The broker brings the new ones at once
-  const claimed = new Set();      // lines taken for mine because of who sent them, until the server has said so
-  function claim(m) { if (!m || m.mine || !mate(m.s)) return; claimed.add(m.id); chatModel.claim(m.id, true); m.mine = true; clearTimeout(asked); asked = setTimeout(() => { asked = 0; pull(); }, 2500); }
+  const claimed = new Set();      // lines that are or may be from my other device, until the server has said so
+  const many = () => { try { const s = Sync.read(); return !!s.k && s.devices > 1; } catch { return false; } };
+  function claim(m) {
+    if (!m || m.mine) return; const p = people.get(m.s), yes = mate(m.s); if (!yes && (p && p.u || !many())) return;      // of somebody who has not said who they are: it may be my other device, so the server is asked
+    claimed.add(m.id); if (yes) { chatModel.claim(m.id, true); m.mine = true; } clearTimeout(asked); asked = setTimeout(() => { asked = 0; pull(); }, yes ? 2500 : 900);
+  }
   let asked = 0, pulling = false, again = false, pulled = -1e9;
   async function pull() {
     initChat(); if (pulling) { again = true; return; } if (!chatModel || !window.Cloud || !Cloud.lines) return; pulling = true; pulled = Date.now();
     // joined with other devices or parted from them since: whose the lines are is read anew
     const group = (() => { try { const s = Sync.read(); return (s.in || '') + '/' + (s.devices || 1); } catch { return ''; } })(), same = group === kept(WHO_KEY + '-in'), known = same ? chatModel.at : 0, checks = [...claimed];
     try {
-      const d = await Cloud.lines(Math.max(0, known - 30)), now = Date.now(), got = chatModel.take(d.lines || [], now, d.full, d.last, d.mine);
-      for (const id of checks) { claimed.delete(id); if (!(d.mine || []).includes(id)) chatModel.claim(id, false); } if (!same) keep(WHO_KEY + '-in', group);
-      const u = /^[0-9a-f]{16}$/.test(d.who) ? d.who : ''; if (u !== who) { who = u; keep(WHO_KEY, who); publishPresence(); }
+      const d = await Cloud.lines(Math.max(0, known - 30)), now = Date.now(), got = chatModel.take(d.lines || [], now, d.full, d.last, d.mine, !same), there = new Set((d.lines || []).map(l => l.id));
+      // a line on its way to the server is waited for a minute
+      for (const id of checks) { const m = chatModel.list().find(l => l.id === id); if (!there.has(id) && m && now - m.t < 60000) { if (!asked) asked = setTimeout(() => { asked = 0; pull(); }, 5000); continue; } claimed.delete(id); if (!(d.mine || []).includes(id)) chatModel.claim(id, false); } if (!same) keep(WHO_KEY + '-in', group);
+      const u = /^[0-9a-f]{16}$/.test(d.who) ? d.who : ''; if (u !== who) { who = u; keep(WHO_KEY, who); publishPresence(); } holdNick();
       if (chatUi) chatUi.refresh(); for (const u of popUis) u.refresh(); scheduleRender();
       if (known) for (const m of got) if (!m.e && now - m.t < CHAT_TTL) calls(m);      // said to me while I was away
     } catch { } pulling = false; if (again) { again = false; pull(); }
@@ -509,11 +525,11 @@
     if (input) {
       const label = input.closest('.lobby-nick');
       input.addEventListener('change', () => {
-        const err = saveNick(input.value);
-        label.classList.toggle('bad', !!err);
+        const tell = err => { label.classList.toggle('bad', !!err);
         label.title = err || tr('닉네임 변경');
         if (err) { label.dataset.err = err; setTimeout(() => { label.classList.remove('bad'); delete label.dataset.err; label.title = tr('닉네임 변경'); }, 2600); }
-        input.value = nick;
+        input.value = nick; };
+        tell(saveNick(input.value, tell));
       });
       input.addEventListener('blur', () => { if (!input.value.trim()) input.value = nick; });
     }
@@ -660,7 +676,7 @@
     onChange(cb) { listeners.add(cb); return () => listeners.delete(cb); },
     onChat(cb) { chatListeners.add(cb); return () => chatListeners.delete(cb); },
     rename: saveNick,
-    adopt(n) { nick = clean(n, NAME_MAX) || nick; keep(NICK_KEY, nick); renamed(sid); publishPresence(); publishRoom(); renderAll(); },      // my name on my other device (Sync)
+    adopt: setNick,      // my name on my other device (Sync)
     // post a line to the lobby chat (room invites); returns '' when sent or the reason it was not
     sendText(text) {
       initChat();

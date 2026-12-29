@@ -271,7 +271,7 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
       const done = ok => {
         if (!editing) return;
         const v = inp.value.trim();
-        const err = ok && v && lobby && lobby.rename ? lobby.rename(v) : '';
+        const err = ok && v && lobby && lobby.rename ? lobby.rename(v, e => { el.nickMsg.textContent = e; }) : '';
         el.nickMsg.textContent = err || '';
         if (err) { inp.focus(); return; }
         editing = false; paint();
@@ -505,6 +505,7 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
 
   window.OlPop = {
     mount,
+    say(name, text) { build(); el.nickMsg.textContent = text; toast(name, text, 'people', { me: true }); },      // something about my name
     setRoom(info) {
       build();
       const had = !!S.room;
