@@ -8,7 +8,12 @@
 (function () {
   'use strict';
   const KEY = 'bg-records-v1', MAX = 50;
-  const LEVEL = { easy: '쉬움', normal: '보통', hard: '어려움' };
+  // 어려움 stands between 보통 and 강함 where a game has both; the pages still in the old look call their strongest level 어려움
+  const LEVEL = { easy: '쉬움', normal: '보통', skilled: '어려움', get hard() { return !window.Stage && /^[a-z0-9]+(\/|\.html)/.test(location.pathname.slice(BASE.pathname.length)) ? '어려움' : '강함'; } };
+  // Reversi's levels moved up one name on 29 December 2026: a game of before is shown under the level that plays like that now
+  const MOVED = Date.parse('2026-12-29T15:39:00+09:00'), UP = { easy: 'normal', normal: 'skilled' };
+  const levelOf = r => r.game === 'reversi' && r.mode === 'ai' && UP[r.level] && Date.parse(r.date) < MOVED ? UP[r.level] : r.level;
+  const levelName = r => r.game === 'chess' && r.level === 'hard' ? '어려움' : LEVEL[levelOf(r)];
   const MODE = { ai: 'AI 대전', local: '둘이서', online: '온라인' };
   const SKEY = 'bg-stats-v1';
   const readStats = () => { const v = JSON.parse(localStorage.getItem(SKEY) || '{}'); return v && typeof v === 'object' ? v : {}; };
@@ -16,7 +21,7 @@
     // games played on from a record, against another engine or watched AI-vs-AI are not the player's results
     if (!r || r.mode !== 'ai' || !LEVEL[r.level] || r.custom || r.engine || r.watch || r.shared) return acc;
     const k = r.result === 'win' ? 'w' : r.result === 'loss' ? 'l' : 'd';
-    const t = acc[r.level] || (acc[r.level] = { w: 0, l: 0, d: 0 });
+    const v = levelOf(r), t = acc[v] || (acc[v] = { w: 0, l: 0, d: 0 });
     t[k]++;
     return acc;
   };
@@ -127,7 +132,7 @@
   // the last line of the move list: [what happened, who did it]
   const quitLine = r => !r || !quit(r.reason) ? null : [endOf(r), r.reason === 'forfeit' ? '' : r.result === 'loss' ? '나' : r.result === 'win' ? r.mode === 'ai' ? 'AI' : '상대' : ''];
   const Records = {
-    KEY, MAX, LEVEL, MODE, modelOf, undosOf, quit, endOf, quitLine,
+    KEY, MAX, LEVEL, levelOf, MODE, modelOf, undosOf, quit, endOf, quitLine,
     // what the card of a saved game tells besides: a special ending, moves taken back
     tags(r, usual) {
       const l = [endOf(r, usual), undosOf(r).length ? `무르기 ${undosOf(r).length}번` : ''].filter(Boolean); if (!l.length) return '';
@@ -170,7 +175,7 @@
     prize(r) {
       if (!r || r.mode !== 'ai' || r.result !== 'win' || r.watch) return null;
       const all = this.list(r.game).filter(x => x.mode === 'ai' && !x.watch), k = all.findIndex(x => x.id === r.id); if (k < 0) return null;
-      const run = summary(all.slice(k)).cur, first = !all.slice(k + 1).some(x => x.result === 'win' && x.level === r.level && x.engine === r.engine) && (!!r.engine || (this.stats(r.game)?.[r.level]?.w ?? 1) <= 1);
+      const run = summary(all.slice(k)).cur, first = !all.slice(k + 1).some(x => x.result === 'win' && levelOf(x) === levelOf(r) && x.engine === r.engine) && (!!r.engine || (this.stats(r.game)?.[r.level]?.w ?? 1) <= 1);
       return run > 1 || first ? { run, first, best: run > 1 && run > summary(all.slice(k + 1)).best } : null;
     },
     remove(game, id) {
@@ -194,11 +199,21 @@
     },
   };
 
+  // the tally of this device moves with the names, once (see MOVED)
+  try {
+    if (!localStorage.getItem('qqq-rv-moved')) {
+      const late = Records.list('reversi').filter(r => !r.from && Date.parse(r.date) >= MOVED).reduce(tally, {}), n = (t, k) => t?.[k] || { w: 0, l: 0, d: 0 };
+      const go = t => { const o = { easy: n(late, 'easy') }; for (const k of ['easy', 'normal']) { o[UP[k]] = { ...n(late, UP[k]) }; for (const x of ['w', 'l', 'd']) o[UP[k]][x] += Math.max(0, n(t, k)[x] - n(late, k)[x]); } o.hard = n(t, 'hard'); for (const k of Object.keys(o)) if (!o[k].w && !o[k].l && !o[k].d) delete o[k]; return o; };
+      for (const [key, at] of [[SKEY, v => v], ['qqq-stats', v => v.games]]) { const v = JSON.parse(localStorage.getItem(key) || 'null'), g = v && at(v); if (g?.reversi) { g.reversi = go(g.reversi); localStorage.setItem(key, JSON.stringify(v)); } }
+      localStorage.setItem('qqq-rv-moved', '1');
+    }
+  } catch {}
+
   // ---- one player on several devices (supabase/records-sync.sql) ----
   // No accounts: each device makes a long key for itself that never leaves it. To join another one, a device asks the server for a code that
   // is good for ten minutes and once; the records of both come together, and from then on what is played, deleted or renamed on one shows on the other.
   // Kept here: { k: key, in: the player on the server, seq: how far the server has been read, q: [[game, id, deleted]] still to be sent, others: wins and losses of the other devices }
-  const YKEY = 'qqq-sync-v1', SIGNS = '23456789ABCDEFGHJKMNPQRSTVWXYZ', newKey = () => draw(24, 'abcdefghijklmnopqrstuvwxyz0123456789'), AI3 = ['easy', 'normal', 'hard'];
+  const YKEY = 'qqq-sync-v1', SIGNS = '23456789ABCDEFGHJKMNPQRSTVWXYZ', newKey = () => draw(24, 'abcdefghijklmnopqrstuvwxyz0123456789'), AI3 = ['easy', 'normal', 'skilled', 'hard'];
   const draw = (n, from) => { let s = ''; while (s.length < n) for (const b of crypto.getRandomValues(new Uint8Array(n*2))) if (b < 256 - 256 % from.length && s.length < n) s += from[b % from.length]; return s; };
   const count3 = t => AI3.reduce((a, k) => a + (t?.[k] ? (+t[k].w || 0) + (+t[k].l || 0) + (+t[k].d || 0) : 0), 0);
   const plus = (a, b) => { const o = {}; for (const k of AI3) if (a?.[k] || b?.[k]) o[k] = { w: (+a?.[k]?.w || 0) + (+b?.[k]?.w || 0), l: (+a?.[k]?.l || 0) + (+b?.[k]?.l || 0), d: (+a?.[k]?.d || 0) + (+b?.[k]?.d || 0) }; return o; };
@@ -405,7 +420,7 @@
     return (t.getFullYear() === a.getFullYear() ? '' : t.getFullYear() + '년 ') + (t.getMonth() + 1) + '월 ' + t.getDate() + '일';
   };
   const modeText = r => (r.watch ? 'AI끼리' : MODE[r.mode] || r.mode || '') + (r.engine ? ' · ' + (r.engineName || r.engine) : r.model && Records.models ? ' · ' + (Records.models.info(r.model) || [r.model])[0] : '')
-    + (r.mode === 'ai' && (Records.models ? Records.models.levels : LEVEL)[r.level] && !(r.engine && !Records.models) ? ' · ' + (Records.models ? Records.models.levels : LEVEL)[r.level] : '')
+    + (r.mode === 'ai' && (Records.models ? Records.models.levels[r.level] : levelName(r)) && !(r.engine && !Records.models) ? ' · ' + (Records.models ? Records.models.levels[r.level] : levelName(r)) : '')
     + (r.custom ? ' · 이어 둔 판' : '');
   const resText = r => ({ win: '승리', loss: '패배', draw: '무승부', p1: '선공 승', p2: '후공 승' })[r.result] || '';
   const modeKey = r => r.watch ? 'watch' : r.mode || '';
@@ -472,7 +487,7 @@
       note.textContent = '';
       if (!g) { note.textContent = '서버에 연결할 수 없어요 · 인터넷 연결을 확인해 주세요.'; return; }
       const t = add(Object.keys(LEVEL).map(k => g[k])), n = t.w + t.l + t.d;
-      if (n) box.prepend(scoreCard({ t, note: `모두 합쳐 ${n.toLocaleString()}판`, levels: Object.keys(LEVEL).map(k => [LEVEL[k], g[k] && add([g[k]])]) }));
+      if (n) box.prepend(scoreCard({ t, note: `모두 합쳐 ${n.toLocaleString()}판`, levels: Object.keys(LEVEL).filter(k => k !== 'skilled' || g[k]).map(k => [LEVEL[k], g[k] && add([g[k]])]) }));
       note.textContent = (n ? '' : '아직 모두의 기록이 없어요. ') + '모든 플레이어의 AI 대전 결과예요. 끝난 판의 결과는 IP 주소와 함께 서버에 저장돼요.';
     });
   }
@@ -518,7 +533,7 @@
           if (u.cur) facts.push([u.cur + (u.curKind === 'win' ? '연승' : '연패'), '지금']);
           if (u.best > 1) facts.push([u.best + '연승', '최고']);
           if (all.n) { facts.push([Math.round(all.moves / all.n) + '수', '평균 수']); if (all.durN) facts.push([fmtDur(Math.round(all.dur / all.durN)), '평균 시간']); }
-          container.append(scoreCard({ t, note: `${n.toLocaleString()}판`, facts, form: sided, levels: [...Object.keys(LEVEL).map(k => [LEVEL[k], st[k]]), ['온라인', online]] }));
+          container.append(scoreCard({ t, note: `${n.toLocaleString()}판`, facts, form: sided, levels: [...Object.keys(LEVEL).filter(k => k !== 'skilled' || st[k]).map(k => [LEVEL[k], st[k]]), ['온라인', online]] }));
         }
         // mode filter (only when this game has records in more than one mode)
         const modes = [...new Set(recs.map(modeKey))].filter(k => MODEF[k]);

@@ -185,7 +185,7 @@
     const KEYS = Object.keys(G.foes);
     const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null)); return e; };
     const KIND = { all: ['전체', '<path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z"/>'], local: ['둘이서', '<circle cx="8.500" cy="12" r="3.800"/><circle cx="16.500" cy="12" r="3.800"/>'], online: ['온라인', '<circle cx="12" cy="12" r="7.500"/><path d="M4.500 12h15M12 4.500c4.500 4.500 4.500 10.500 0 15M12 4.500c-4.500 4.500-4.500 10.500 0 15"/>'] };
-    const icon = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`, levelOf = r => G.was?.[r.level] || r.level, kindOf = r => r.mode === 'ai' ? levelOf(r) : r.mode;
+    const icon = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`, levelOf = r => { const l = Records.levelOf(r); return G.was?.[l] || l; }, kindOf = r => r.mode === 'ai' ? levelOf(r) : r.mode;
     const count = rs => ({ w: rs.filter(r => r.result === 'win').length, l: rs.filter(r => r.result === 'loss').length, d: rs.filter(r => r.result === 'draw').length }), wl = c => `${c.w}승 ${c.l}패` + (c.d ? ` ${c.d}무` : '');
     const day = d => { const t = new Date(d), z = x => new Date(x).setHours(0, 0, 0, 0), n = Math.round((z(Date.now()) - z(t))/864e5); return n === 0 ? '오늘' : n === 1 ? '어제' : `${t.getMonth() + 1}월 ${t.getDate()}일`; };
     const S = 116, glow = p => `<radialGradient id="rb-${p}"><stop class="${p}" offset="0" stop-opacity=".42"/><stop class="${p}" offset=".5" stop-opacity=".12"/><stop class="${p}" offset="1" stop-opacity="0"/></radialGradient>`;
@@ -388,7 +388,7 @@
     function openRec(r) {
       const codes = G.codes ? G.codes(r) : r.moves || []; let L = lineOf(codes, G.from?.(r)); if (!G.from && L.codes.length < codes.length && r.mode === 'local') { const M = lineOf(codes, 1); if (M.codes.length > L.codes.length) L = M; }
       if (Records.quit(r.reason) && codes.length && L.codes.length === codes.length && tip({ line: L }).over === null) { const me = Math.max(0, G.colors.indexOf(r.you)); giveUp(L, r.result === 'p1' ? 0 : r.result === 'p2' ? 1 : r.result === 'win' ? me : 1 - me, r.reason); }
-      return { mode: r.mode === 'ai' || r.mode === 'online' ? r.mode : 'local', level: G.was?.[r.level] || r.level, mySeat: r.you == null ? 0 : Math.max(0, G.colors.indexOf(r.you)), blue: r.blue ? 1 : 0, line: L, times: (r.times || []).map(x => x == null ? null : x*100), rec: r };
+      return { mode: r.mode === 'ai' || r.mode === 'online' ? r.mode : 'local', level: G.was?.[Records.levelOf(r)] || Records.levelOf(r), mySeat: r.you == null ? 0 : Math.max(0, G.colors.indexOf(r.you)), blue: r.blue ? 1 : 0, line: L, times: (r.times || []).map(x => x == null ? null : x*100), rec: r };
     }
     // positions following each other faster than a piece can travel (the slider, the curve, a key held down): the pieces run after them
     let stepAt = -1e9, fast = false;
