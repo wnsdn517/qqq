@@ -558,9 +558,8 @@ function sidesOf(list) {
 
 // AI levels (ai-kit.js, in a worker). hard keeps reading the position while the player thinks (ponder).
 const LEVELS = {
-  easy: { time: 300, maxDepth: 2, noise: 120, deep: { depth: 1, noise: 550 } },      // noise: every move's worth is off by up to so many hundredths of a pawn; about Elo 900 (tools/chess-arena.mjs, low:1:550)
-  normal: { time: 900, maxDepth: 64, deep: { depth: 1, noise: 130 } },      // about 1400
-  skilled: { time: 1500, maxDepth: 64, lmr: true, deep: { nodes: 1000 } },      // about 2000; counted in positions, not in time: as strong on every device
+  easy: { time: 600, maxDepth: 5, deep: { depth: 1, noise: 130 } },      // noise: every move's worth is off by up to so many hundredths of a pawn; about Elo 1400 (tools/chess-arena.mjs, low:1:130)
+  normal: { time: 900, maxDepth: 64, deep: { nodes: 1000 } },      // about 2000; counted in positions, not in time: as strong on every device
   hard: { time: 3000, maxDepth: 64, lmr: true, ponder: true, deep: { ms: 3000 } },      // deep: the engine of wasm/chess-ai; the rest is for browsers without WebAssembly
   // online: Stockfish 19 in the page (web/stockfish/), else chess-api.com / stockfish.online, else the normal engine
   online: { time: 900, maxDepth: 64, online: true },
@@ -702,10 +701,10 @@ const rules = {
 
 Stage.mount({
   id: 'chess', title: '체스', names: ['백', '흑'], colors: ['w', 'b'], store: 'chess-', turns: true, calm: 700, settle: 2300, big: [1, 9], pace: 800, knock: 'put', reason: 'mate', was: { online: 'max' },
+  levels: { hard: '어려움' }, was: { skilled: 'normal' },      // was: a level of 29 December, for its records
   foes: {
-    easy: { power: 1, elo: '900', sign: '<circle cx="12" cy="12" r="6.500"/>', good: '가볍게 한 판. 처음 상대로 좋아요', bad: '앞을 거의 안 보고, 가끔 기물을 그냥 내줘요' },
-    normal: { power: 2, elo: '1400', sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '그냥 내준 기물은 거의 놓치지 않아요', bad: '바로 앞만 봐요. 여러 수 이어지는 작전에 약해요' },
-    skilled: { power: 3, elo: '2000', sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 1 1-6.500 6.500H12z" fill="currentColor"/>', good: '적은 수를 읽어도 급소를 잘 짚어요. 바로바로 둬요', bad: '깊이 읽지는 않아요. 길게 이어지는 공격에는 약해요' },
+    easy: { power: 2, elo: '1400', sign: '<circle cx="12" cy="12" r="6.500"/>', good: '그냥 내준 기물은 거의 놓치지 않아요', bad: '바로 앞만 봐요. 여러 수 이어지는 작전에 약해요' },
+    normal: { power: 3, elo: '2000', sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '적은 수를 읽어도 급소를 잘 짚어요. 바로바로 둬요', bad: '깊이 읽지는 않아요. 길게 이어지는 공격에는 약해요' },
     hard: { power: 4, elo: '2900', sign: '<circle cx="12" cy="12" r="6.500" fill="currentColor"/>', good: '내 차례에도 생각해요. 이어지는 공격을 깊이 읽어요', bad: '스톡피시보다는 약해요. 아주 멀리 봐야 하는 작전은 놓치기도 해요' },
     max: { power: 5, elo: '3300+', sign: '<path d="M4.500 17.500 6 8l4 4 2-6 2 6 4-4 1.500 9.500z" fill="currentColor"/>', good: '세계 정상급 엔진 스톡피시 19예요. 실수가 거의 없어요', bad: '빈틈이 거의 없어요. 처음 부를 때는 잠깐 기다려야 해요' },
   },
@@ -719,7 +718,7 @@ Stage.mount({
 
   async ask(s, level) {
     const lv = LEVELS[level === 'max' ? 'online' : level];
-    if (lv.online) { const m = await onlineMove(s.st, Math.floor(s.n/2) + 1); if (m) { down = false; return uci(m); } if (!down) { down = true; Stage.say('스톡피시가 응답하지 않아 강함 엔진으로 둬요'); } }
+    if (lv.online) { const m = await onlineMove(s.st, Math.floor(s.n/2) + 1); if (m) { down = false; return uci(m); } if (!down) { down = true; Stage.say('스톡피시가 응답하지 않아 어려움 엔진으로 둬요'); } }
     if (await wasm) { const o = (LEVELS[level] || LEVELS.hard).deep || LEVELS.hard.deep, r = await far.ask((o.ms || 0) + 6000, 'deep', full(s), past(s), s.n < 10 && !o.noise ? { ...o, spread: 22 } : o); if (r) return r.code; }      // the first moves are not always the same
     return ai.ask('choose', pos(s), s.st.t, LEVELS[level] || LEVELS.hard).then(fromEngine);
   },
