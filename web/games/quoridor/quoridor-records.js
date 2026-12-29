@@ -101,8 +101,7 @@
       return box;
     }
     const mine = recs.filter(r => !r.watch), { w, l } = count(mine), e = o.rating || { n: 0 };
-    if (pick === 'all' && e.n) box.append(el('p', 'rb-big', el('b', null, String(e.r)), el('span', null, '레이팅')));
-    else box.append(el('p', 'rb-big', el('b', null, `${recs.length}판`), w + l ? el('span', null, `${w}승 ${l}패`) : null));
+    box.append(el('p', 'rb-big', el('b', null, `${recs.length}판`), w + l ? el('span', null, `${w}승 ${l}패`, pick === 'all' && e.n ? ` · Elo ${e.r}${e.n < Records.SETTLED ? '?' : ''}` : null) : null));
     // the last results as walls, the newest on the right: a win stands tall
     const last = mine.filter(r => r.result === 'win' || r.result === 'loss').slice(0, 16).reverse();
     if (last.length > 1) {
@@ -132,7 +131,7 @@
     const M = Records.models, id = foeOf(rec), k = kindOf(rec), res = (rec.watch ? { win: '파랑 승', loss: '주황 승' } : { win: '승리', loss: '패배', p1: '파랑 승', p2: '주황 승' })[rec.result] || '';
     const title = rec.mode === 'ai' ? (id ? nameOf(id) : 'AI') : KIND[k] ? KIND[k][0] : '', lv = rec.mode === 'ai' && M.levels[rec.level];
     const a = el('a', 'rb-game ' + (!rec.watch && { win: 'won', loss: 'lost' }[rec.result] || '')); a.href = o.href(rec); a.innerHTML = board(rec);
-    const name = el('b', null, el('span', null, title)); if (lv) name.append(' ', el('span', 'lv', lv));
+    const name = el('b', null, el('span', null, title)); if (lv) name.append(' ', el('span', 'lv', rec.foe ? (window.I18n && I18n.t ? I18n.t(lv) : lv) + ' ' + rec.foe : lv));
     a.append(name, el('small', null, el('span', 'res', res), ' ', el('span', null, `${rec.moveCount ?? (rec.moves || []).length}수`), ' ', el('span', null, clock(rec.date)), Records.tags(rec, 'goal')));
     const li = el('li', null, a), b = el('button', 'rb-more'); b.type = 'button'; b.setAttribute('aria-label', '더 보기'); b.innerHTML = icon('<path d="M6 12h.01M12 12h.01M18 12h.01"/>');
     b.onclick = () => UI.record(title, rec, () => o.onDelete(rec)); li.append(b);

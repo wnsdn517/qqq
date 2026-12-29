@@ -204,8 +204,7 @@
         if (!all) Cloud.stats().then(v => { all = v && v[G.id] || {}; if (box.isConnected) box.replaceWith(hero(recs)); });
         return box;
       }
-      box.append(el('p', 'rb-big', el('b', null, `${recs.length}판`), c.w + c.l ? el('span', null, wl(c)) : null));
-      if (G.elo && pick === 'all') box.append(el('p', 'st-all', '내 Elo ' + G.rated().r));
+      { const e = G.elo && pick === 'all' && G.rated(); box.append(el('p', 'rb-big', el('b', null, `${recs.length}판`), c.w + c.l ? el('span', null, wl(c), e ? ` · Elo ${e.r}${e.n < Records.SETTLED ? '?' : ''}` : null) : null)); }
       const last = recs.filter(r => r.result === 'win' || r.result === 'loss').slice(0, 16).reverse();
       if (last.length > 1) {
         const k = count(last), row = el('div', 'rb-form'); row.setAttribute('role', 'img'); row.setAttribute('aria-label', `${k.w}승 ${k.l}패`);

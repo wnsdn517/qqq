@@ -468,9 +468,9 @@
   function scoreCard(o) {
     const card = el('div', 'sc'), t = o.t, n = t ? t.w + t.l + t.d : 0;
     if (n) {
-      const top = el('div', 'sc-top'), ring = el('div', 'sc-ring'), C = 263.9, parts = ['w', 'd', 'l'].filter(k => t[k]), gap = parts.length > 1 ? 7 : 0; let at = 0, arcs = '';
-      for (const k of parts) { const len = t[k] / n * C; arcs += `<circle class="${k}" cx="50" cy="50" r="42" stroke-dasharray="${Math.max(.1, len - gap).toFixed(1)} ${C}" stroke-dashoffset="${(-at - gap / 2).toFixed(1)}"/>`; at += len; }
-      ring.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true"><circle class="bg" cx="50" cy="50" r="42"/>${arcs}</svg>`;
+      const top = el('div', 'sc-top'), ring = el('div', 'sc-ring'), C = 263.9, parts = ['w', 'd', 'l'].filter(k => t[k]), gap = parts.length > 1 ? 2.4 : 0; let at = 0, arcs = '';
+      for (const k of parts) { const len = t[k] / n * C; arcs += `<circle class="${k}" cx="50" cy="50" r="42" stroke-dasharray="${Math.max(1.2, len - gap).toFixed(1)} ${C}" stroke-dashoffset="${(-at - gap / 2).toFixed(1)}"/>`; at += len; }
+      ring.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true">${arcs}</svg>`;
       const mid = el('div', 'sc-mid'), rate = rateOf(t); const big = el('b', null, rate == null ? '–' : String(rate)); if (rate != null) big.append(el('i', null, '%')); mid.append(big, el('small', null, '승률')); ring.append(mid);
       const side = el('div', 'sc-side'), wdl = el('div', 'sc-wdl');
       for (const [k, name] of [['w', '승'], ['d', '무'], ['l', '패']]) { if (t[k] > 999) wdl.classList.add('many'); const c = el('div', k); c.append(el('b', null, t[k].toLocaleString()), el('span', null, name)); wdl.append(c); }
