@@ -111,7 +111,8 @@ function create(opts) {
     const all = n > 2 ? S.go.findIndex((g, i) => g && i !== s) : -1; if (all >= 0) { const sum = gains.reduce((a, b) => a + b, 0); gains.fill(0); gains[all] = sum; lacks[all].push('독박'); }      // three players: who said go and lost pays for both
     gains[s] = -gains.reduce((a, b) => a + b, 0); S.carry = 1; S.first = s; finish({ w: s, base, go, points, name, parts: name ? [[name, base]] : t.parts, times, lacks, gains });
   }
-  function gone(s) { if (phase === 'over') return []; finish({ w: -1, void: true, gains: Array(n).fill(0) }); return [{ k: 'void', p: s }]; }      // the keys to the cards are lost: this hand does not count
+  function gone(s) { if (phase === 'over') return []; if (n === 2 && s >= 0) { S.first = 1 - s; finish({ w: 1 - s, left: s, gains: Array(n).fill(0) }); return []; }      // the one who stays has won
+    finish({ w: -1, void: true, gains: Array(n).fill(0) }); return [{ k: 'void', p: s }]; }      // the keys to the cards are lost: this hand does not count
 
   // ---- what the computer plays: the hidden cards are dealt out at random, over and over, and every move played to the end in each of these deals ----
   const clone = () => { const g = create({ ...opts, rand: opts.rand }); g._in({ S: JSON.parse(JSON.stringify(S)), face: { ...face }, phase, turn, wait: wait.slice(), T: T && JSON.parse(JSON.stringify(T)) }); return g; };

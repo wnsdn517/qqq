@@ -9,7 +9,7 @@
 //   CardsScene.lamp(x, y, rgb, strength)   the light that goes to whoever is to play; ring(x, y, rgb)   a soft wave; view('lobby' | 'play' | 'end'); tone(rgb, x?, y?)   the colour of the world; with a place it runs out from there
 (() => {
 'use strict';
-const less = matchMedia('(prefers-reduced-motion: reduce)'), D = 1500, SEG = 10, MAX = 420, N = 16;
+const less = matchMedia('(prefers-reduced-motion: reduce)'), D = Math.round(window.CARDS_FAR || 1500), SEG = 10, MAX = 420, N = 16;
 const VS = `#version 300 es
 precision highp float; layout(location=0) in vec3 a; layout(location=1) in vec4 P; layout(location=2) in vec4 S; layout(location=3) in vec4 F; layout(location=4) in vec4 G;
 uniform vec4 uV; uniform vec3 uL; uniform vec2 uAsp; out vec2 u; flat out vec4 f; flat out vec4 g; flat out vec2 s; flat out float part; out float lit; out float side; flat out float zz; flat out vec3 hull;
