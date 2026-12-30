@@ -74,12 +74,12 @@ vec3 ink(vec2 t, float face){ vec2 cell = vec2(mod(face, uG.x), floor(face/uG.x)
 void main(){
   float gl = max(g.r, max(g.g, g.b)); bool rack = f.z > .5;
   if (uPart < .5) { float d = box(u, s*.5, min(s.x, s.y)*.16), k = 1. - smoothstep(-low, low, d), a = k*k*(3. - 2.*k)*mix(.34, .50, uDark); if (gl > .01) { float h = exp(-max(d, 0.)/3.4)*(.80 + .20*sin(uT*3.)); o = vec4(g.rgb*h*f.w, max(a, h*.9)*f.w); return; } o = vec4(0., 0., 0., a*f.w); return; }
-  R = rack ? min(b.x, b.y)*.5 : b.x*.30; R = min(R, 13.); E = min(b.z*.55, rack ? 3. : b.x*.13);
+  R = rack ? min(b.x, b.y)*.5 : b.x*.30; R = min(R, f.z > 1.5 && f.z < 2.5 ? 22. : 13.); E = min(b.z*.55, rack ? 3. : b.x*.13);
   vec3 rd = A*vec3(u, -${D}.); rd = normalize(rd); vec3 m = 1./rd, n = m*ro, k = abs(m)*(b + 1.); vec3 t1 = -n - k; float t = max(max(t1.x, t1.y), t1.z), far = min(min(k.x - n.x, k.y - n.y), k.z - n.z); if (t > far) discard;
   float near = 1e3, d = 0.; for (int i = 0; i < 26; i++) { d = sd(ro + rd*t); near = min(near, d); if (d < .012 || t > far) break; t += d; } float al = 1. - smoothstep(.0, 1.15/uPx, near); if (al <= 0.) discard;
   vec3 p = ro + rd*t, h = vec3(.05, 0., 0.), N = normalize(vec3(sd(p + h.xyy) - sd(p - h.xyy), sd(p + h.yxy) - sd(p - h.yxy), sd(p + h.yyx) - sd(p - h.yyx))), W = M*N, V = -(M*rd), L = normalize(vec3(-.42, .10, 1.05)), H = normalize(L + V);
   vec3 col; float gloss = .30;
-  if (rack) { col = mix(vec3(.020, .085, .165), vec3(.010, .044, .090), uDark); gloss = .10; }
+  if (rack) { col = f.z > 2.5 ? mix(vec3(.10, .30, .95), vec3(.055, .20, .80), uDark) : f.z > 1.5 ? vec3(.010, .016, .060) : vec3(.020, .036, .125); gloss = f.z > 2.5 ? .30 : f.z > 1.5 ? .0 : .05; }      // 1 the back of a row, 2 the body of a rack, 3 the ledge the tiles stand on
   else {
     float face = p.z > 0. ? f.x : 106.; vec2 q = vec2(p.z > 0. ? p.x : -p.x, -p.y)/(2.*b.xy) + .5; float on = smoothstep(.55, .92, abs(N.z)); vec3 body = vec3(.955, .905, .785), c = ink(q, face); col = mix(body, c, on); gloss = mix(.30, .05, on);
     vec2 a = vec2(-.011, -.010); float cut = dot(ink(q + a, face) - ink(q - a, face), vec3(.33)); col += on*clamp(cut, -1., 1.)*vec3(.16);      // the number is pressed into the tile: its rim takes the light
@@ -118,7 +118,7 @@ const KEYS = ['x', 'y', 'z', 'w', 'h', 'rot', 'up', 'dim', 'alpha', 'gr', 'gg', 
 function program(vs, fs) { const p = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); gl.attachShader(p, h); p.sh = (p.sh || []).concat(h); } gl.linkProgram(p); return p; }
 const linked = p => { if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(p.sh.map(h => gl.getShaderInfoLog(h)).join('') || 'link'); return new Proxy({}, { get: (t, k) => k in t ? t[k] : (t[k] = gl.getUniformLocation(p, k)) }); };
 function mount(x) {
-  o = x; cv = document.createElement('canvas'); cv.id = 'scene'; cv.setAttribute('aria-hidden', 'true');
+  o = x; cv = document.createElement('canvas'); cv.id = 'scene'; cv.style.visibility = 'hidden'; cv.setAttribute('aria-hidden', 'true');
   try {
     gl = cv.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'high-performance' }); if (!gl) throw Error('no webgl2');
     pc = o.solid ? program(SVS, SFS) : program(VS, FS); pg = program(GVS, GFS(o.world.glsl)); pc.u = linked(pc); pg.u = linked(pg);
@@ -159,7 +159,7 @@ function step(t) {
 // where the camera stands. In the lobby the table takes the part of the screen the card leaves free
 function view(to, ms = 1100) { name = to; const wide = W >= 900, V = o.views?.[to]?.(W, H) || (to === 'lobby' ? wide ? { tilt: .92, roll: .42, zoom: .92, x: 0, y: 0, dx: -230, dy: 10 } : { tilt: .86, roll: .38, zoom: .78, x: 0, y: 0, dx: 0, dy: H*.27 } : { tilt: 0, roll: 0, zoom: 1, x: 0, y: 0, dx: 0, dy: 0 }); const c = now(); camA = { ...cam }; camB = V; camT = c; camMs = less.matches ? 1 : ms; if (to !== 'lobby') { spin = ((spin + Math.PI) % (2*Math.PI) + 2*Math.PI) % (2*Math.PI) - Math.PI; } wake(); }
 function frame(t) {
-  raf = 0; if (!on || document.hidden) return; t = now(); const dt = Math.min(60, t - (lastAt || t)); lastAt = t; let busy = step(t);
+  raf = 0; if (!on || !tab.set || document.hidden) return; if (cv.style.visibility) cv.style.visibility = ''; t = now(); const dt = Math.min(60, t - (lastAt || t)); lastAt = t; let busy = step(t);
   if (camB) { const k = Math.min(1, (t - camT)/camMs), e = soft(k); for (const q of ['tilt', 'roll', 'zoom', 'x', 'y', 'dx', 'dy']) cam[q] = mix(camA[q] || 0, camB[q] || 0, e); if (k >= 1) camB = null; busy = true; }
   if (name === 'lobby') { if (!held) { spin += less.matches ? 0 : dt*.00006 + spinV; spinV *= .93; } } else if (spin) { spin *= Math.pow(.992, dt); if (Math.abs(spin) < .0005) spin = 0; busy = true; }
   const near = Math.min(1, dt*.0065); let moving = 0; for (const k of ['x', 'y', 's']) { const d = lampTo[k] - lamp[k]; lamp[k] += d*near; moving = Math.max(moving, Math.abs(d)*(k === 's' ? 300 : 1)); } for (let i = 0; i < 3; i++) { lamp.c[i] = mix(lamp.c[i], lampTo.c[i], near); if (!flow) tone[i] = mix(tone[i], toneTo[i], near*.35); } if (flow) { busy = true; if (t - flow.t > flow.ms) flow = null; } hush = mix(hush, hushTo, near); if (moving > 1.5 || Math.abs(hush - hushTo) > .01) busy = true;
@@ -201,7 +201,7 @@ const S = window.CardsScene = {
   project, onTable,
   mount, set, view, box, still(v) { still = v; }, get on() { return on; }, get at() { return name; }, has: id => items.has(id), get: id => items.get(id), wake,
   drop(id, x, m) { const it = items.get(id); if (!it) return Promise.resolve(); if (!x) { it.a?.ok(); items.delete(id); wake(); return Promise.resolve(); } it.gone = false; return set(id, x, m).then(() => { if (items.get(id) === it) { items.delete(id); wake(); } }); },
-  clear() { for (const i of items.values()) i.a?.ok(); items.clear(); wake(); }, table(t) { Object.assign(tab, t); wake(); },
+  clear() { for (const i of items.values()) i.a?.ok(); items.clear(); wake(); }, table(t) { Object.assign(tab, t, { set: true }); wake(); },
   lamp(x, y, c, s = .5) { Object.assign(lampTo, { x, y, c, s }); wake(); }, ring(x, y, c, s = .8, size = 320, ms = 1000) { if (less.matches || still) return; rings.length = 0; rings.push({ x, y, c, s, size, ms, t: now() }); wake(); }, tone(c, x, y) { if (x !== undefined && c.every((v, i) => v === toneTo[i])) return; toneTo = c; if (x === undefined || less.matches || still) { if (x !== undefined) { tone = [...c]; flow = null; } wake(); return; } tone0 = [...tone]; tone = [...c]; flow = { x, y, t: now(), ms: 720 }; wake(); }, hush(v) { hushTo = v; wake(); },
   pick(x, y, test) { let best = null; for (const i of items.values()) { if (i.kind || !test(i.id)) continue; const c = Math.cos(-i.rot), s = Math.sin(-i.rot), a = i.a ? { ...i, ...i.a.to } : i, dx = x - a.x, dy = y - a.y, u = c*dx - s*dy, v = s*dx + c*dy; if (Math.abs(u) <= a.w/2 + 2 && Math.abs(v) <= a.h/2 + 3 && (!best || a.z > best.z || a.z === best.z && i.n > best.n)) best = { id: i.id, z: a.z, n: i.n }; } return best?.id ?? null; },
 };
