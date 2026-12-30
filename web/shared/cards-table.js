@@ -61,7 +61,8 @@ function create(o) {
   }
   // the computer's move, a little at a time; never at once
   async function think(s, key) {
-    const t0 = performance.now(), least = (ui.pace?.(s) ?? 700); await wait(30); let a = await root.CardAI?.move(G, s, seen, o.level?.(s)); if (told !== key || T.stopped) return; if (a) { /* the engine has answered; without it the rules' own plain player does */ } else if (G.think) { const it = G.think(s, seen, o.level?.(s)); let x = it.next(), t = performance.now(); while (!x.done) { if (performance.now() - t > 11) { await wait(0); t = performance.now(); if (told !== key) return; } x = it.next(); } a = x.value; } else a = G.ai(s, seen);
+    const t0 = performance.now(), least = (ui.pace?.(s) ?? 700); await wait(30); if (G.can(s, { k: 'end' }) && G.state.players.every((p, i) => p.done || p.folded || i !== T.me && (o.plays ? o.plays(i) : has(i)))) { await wait(900); if (told === key && !T.stopped) T.push(s, { k: 'end' }); return; }      // everybody who is somebody has a place: the computers need not play it out
+    let a = await root.CardAI?.move(G, s, seen, o.level?.(s)); if (told !== key || T.stopped) return; if (a) { /* the engine has answered; without it the rules' own plain player does */ } else if (G.think) { const it = G.think(s, seen, o.level?.(s)); let x = it.next(), t = performance.now(); while (!x.done) { if (performance.now() - t > 11) { await wait(0); t = performance.now(); if (told !== key) return; } x = it.next(); } a = x.value; } else a = G.ai(s, seen);
     await wait(Math.max(0, least - performance.now() + t0)); if (told === key && !T.stopped) T.push(s, a);
   }
   T.push = (s, a) => { if (o.send) o.send(s, a); else { T.log?.acts.push([s, a]); o.kept?.(); acts.push({ p: s, a }); pump(); } };
@@ -173,7 +174,7 @@ function room(o) {
   }
   function onHost(i, m) {
     if (m.t === 'sum') { if (R.table && m.h === dealt && Number.isInteger(m.k) && Number.isInteger(m.x) && (inn.includes(i) || far.has(i))) agree(i, m.k, m.x); return; }
-    if (m.t === 'act') { if (R.table && (inn.includes(i) && !quits.has(i) || far.has(i)) && m.a && typeof m.a.k === 'string' && JSON.stringify(m.a).length < 1200) order({ k: 'act', p: i, a: m.a }); return; }
+    if (m.t === 'act') { if (R.table && (inn.includes(i) && !quits.has(i) || far.has(i)) && m.a && typeof m.a.k === 'string' && m.a.k !== 'end' && JSON.stringify(m.a).length < 1200) order({ k: 'act', p: i, a: m.a }); return; }
     if (m.t === 'mp') { if (typeof m.tag !== 'string' || m.tag.length > 40 || !m.m) return; if (Number.isInteger(m.to) && m.to >= 0 && decks.has(m.tag)) decks.get(m.tag).at = m.to; if (m.m.k === 'part' && R.table?.deck && decks.get(m.tag) === R.table.deck) parts.add(i); if (m.to === -1 || m.to === 0) hear(m.tag, i, m.m); for (let s = 1; s < pipes.length; s++) if (s !== i && pipes[s] && (m.to === -1 || m.to === s)) pipes[s].send({ t: 'mp', tag: m.tag, from: i, m: m.m }); return; }
     if (m.t === 'hey') return pipes[i]?.quiet({ t: 'ping' }); if (m.t === 'live') return shown(i, m.x, true); if (m.t === 'bye') {      // its place is kept for it; where the hand cannot do without its keys, it is waited for a little
       const t = R.table; if (R.room.phase === 'play' && t && !t.G.over && !t.mixing && !t.G.parts && inn.includes(i) && !quits.has(i) && pipes[i]) { const r = pipes[i].raw; pipes[i].raw = null; off[i] = Date.now() - GR + Math.min(STAY, GR); r?.close?.(); return; } return lost(i); }
