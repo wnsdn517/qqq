@@ -10,28 +10,40 @@
 const less = matchMedia('(prefers-reduced-motion: reduce)'), D = 1500, SEG = 10, MAX = 420, N = 16;
 const VS = `#version 300 es
 precision highp float; layout(location=0) in vec3 a; layout(location=1) in vec4 P; layout(location=2) in vec4 S; layout(location=3) in vec4 F; layout(location=4) in vec4 G;
-uniform vec4 uV; uniform vec3 uL; uniform vec2 uAsp; out vec2 u; flat out vec4 f; flat out vec4 g; flat out vec2 s; flat out float part; out float lit; out float side; flat out float zz;
+uniform vec4 uV; uniform vec3 uL; uniform vec2 uAsp; out vec2 u; flat out vec4 f; flat out vec4 g; flat out vec2 s; flat out float part; out float lit; out float side; flat out float zz; flat out vec3 hull;
 mat2 r2(float t){ float c = cos(t), d = sin(t); return mat2(c, d, -d, c); }
 void main(){
   part = a.z; vec2 q = a.xy; float turn = S.z*3.14159265, z = P.z; vec3 p; side = 1.; lit = 1.; u = q; s = S.xy; f = F; g = G; zz = P.z;
-  if (part < .5) { float b = 6. + P.z*.42 + 14.*step(.01, max(G.r, max(G.g, G.b))); vec2 e = S.xy + 2.*b; p = vec3(q*e, 0.); p.xy = r2(P.w)*p.xy + P.xy + vec2(.10, -.22)*P.z + vec2(0., -1.5); p.z = 0.; u = q*e; lit = b; }
-  else {
+  if (part < .5) { float up = P.z + max(0., F.z > .5 ? F.z - 1. : F.z)*200., b = (5. + up*.42 + 14.*step(.01, max(G.r, max(G.g, G.b))))*step(-.5, F.z)*step(F.z, 1.6); vec2 e = b > 0. ? S.xy + 2.*b : vec2(0.); p = vec3(q*e, 0.); p.xy = r2(P.w)*p.xy + P.xy + vec2(.16, -.30)*up + vec2(0., -1.); p.z = 0.; zz = up; u = q*e; lit = b; }
+  else if (F.z > .5) {      // a chip is a low cylinder: its side is what lies between the top and where the bottom is seen
+    float h = S.x*.19, ct = cos(uV.x), st = sin(uV.x); hull = vec3(-vec2(sin(uV.y), cos(uV.y))*(h*st/max(ct, .3) + h*.95*(1. - smoothstep(0., .35, uV.x))), P.w);
+    if (part < 1.5) { vec2 e = S.xy + 2.*length(hull.xy) + 3.; u = q*e; p = vec3(P.xy + u, P.z + h); } else { u = q*1.06; p = vec3(r2(P.w)*u*S.xy + P.xy, P.z + h); }
+  } else {
     vec3 c = vec3(q*S.xy, 0.); if (F.z < .5) { c.z = S.w*(q.x*q.x*4. - .4)*S.x*.22 ; float cs = cos(turn), sn = sin(turn); float nx = -S.w*q.x*1.7; c = vec3(c.x*cs + c.z*sn, c.y, -c.x*sn + c.z*cs); side = cs; vec3 nrm = normalize(vec3(nx*cs + sn, 0., cs - nx*sn)); if (nrm.z < 0.) nrm = -nrm; nrm.xy = r2(P.w)*nrm.xy; lit = dot(nrm, normalize(vec3(-.35, .5, 1.)))*1.19; }
-    p = vec3(r2(P.w)*c.xy + P.xy, P.z + c.z); if (part < 1.5) p += vec3(0., F.z > .5 ? -3.4 : -1.7, 0.);
+    p = vec3(r2(P.w)*c.xy + P.xy, P.z + c.z); if (part < 1.5) p += vec3(0., -1.7, 0.);
   }
   vec2 o = p.xy - uL.xy; o = r2(uV.y)*o; float ct = cos(uV.x), st = sin(uV.x); vec3 v = vec3(o.x, o.y*ct + p.z*st, p.z*ct - o.y*st)*uL.z; float w = 1. - v.z/${D}.; gl_Position = vec4((v.xy + vec2(0., uV.w)*w)*2./vec2(uV.z, uAsp.y), 0., w);
 }`;
 const FS = `#version 300 es
-precision highp float; precision highp int; in vec2 u; flat in vec4 f; flat in vec4 g; flat in vec2 s; flat in float part; in float lit; in float side; flat in float zz; uniform sampler2D uA; uniform vec4 uG; uniform float uDark, uPx, uT; out vec4 o;
+precision highp float; precision highp int; in vec2 u; flat in vec4 f; flat in vec4 g; flat in vec2 s; flat in float part; in float lit; in float side; flat in float zz; flat in vec3 hull; uniform sampler2D uA; uniform vec4 uG; uniform float uDark, uPx, uT; out vec4 o;
 float box(vec2 p, vec2 b, float r){ vec2 d = abs(p) - b + r; return length(max(d, 0.)) + min(max(d.x, d.y), 0.) - r; }
 vec3 chip(float k){ return k < .5 ? vec3(.93, .95, 1.) : k < 1.5 ? vec3(1., .36, .33) : k < 2.5 ? vec3(.20, .55, 1.) : k < 3.5 ? vec3(.10, .72, .52) : vec3(.16, .17, .24); }
 void main(){
   bool c = f.z > .5; float R = c ? s.x*.5 : min(s.x, s.y)*uG.w, gl = max(g.r, max(g.g, g.b));
-  if (part < .5) { float d = box(u, s*.5, R), b = lit; float a = (1. - smoothstep(-b*.55, b, d))*mix(.40, .62, uDark)/(1. + zz*.011); vec3 col = vec3(0.); if (gl > .01) { float h = exp(-max(d, 0.)/3.2)*(.85 + .15*sin(uT*3.)); col = g.rgb*h; a = max(a*(1. - h), h*.9); } o = vec4(col*f.w, a*f.w*step(.0, 1.)); if (gl > .01) o = vec4(g.rgb*exp(-max(d, 0.)/3.2)*f.w*.9, a*f.w); return; }
-  vec2 q = u*s; float d = box(q, s*.5, R), al = 1. - smoothstep(-.7/uPx, .7/uPx, d); if (al <= 0.) discard;
+  if (part < .5) { float d = box(u, s*.5, R), b = lit; float k = 1. - smoothstep(-b, b, d), a = k*k*(3. - 2.*k)*mix(.30, .46, uDark)/(1. + zz*.012); vec3 col = vec3(0.); if (gl > .01) { float h = exp(-max(d, 0.)/3.2)*(.85 + .15*sin(uT*3.)); col = g.rgb*h; a = max(a*(1. - h), h*.9); } o = vec4(col*f.w, a*f.w*step(.0, 1.)); if (gl > .01) o = vec4(g.rgb*exp(-max(d, 0.)/3.2)*f.w*.9, a*f.w); return; }
+  if (c && part < 1.5) {
+    float L = length(hull.xy), R1 = s.x*.5; vec2 e = hull.xy/L, n = vec2(-e.y, e.x); float d = length(u - e*clamp(dot(u, e), 0., L)) - R1, aa = max(.7/uPx, .75*fwidth(d)), al = 1. - smoothstep(-aa, aa, d); if (al <= 0.) discard;
+    float x = clamp(dot(u, n)/R1, -1., 1.), y = sqrt(1. - x*x), t = clamp((dot(u, e) - y*R1)/L, 0., 1.); vec2 w = n*x + e*y; float an = atan(w.y, w.x) - hull.z, sp = sin(an*6. + .6), wide = fwidth(sp) + .02; vec3 k = chip(f.x); k *= k;
+    vec3 col = mix(k, f.x < .5 ? vec3(.10, .17, .50) : vec3(.92, .94, 1.), smoothstep(-wide, wide, sp - .25)); float lit = .30 + .62*pow(max(dot(normalize(vec3(w, .35)), normalize(vec3(-.62, -.28, .6))), 0.), .8) + .10*y;
+    col *= lit*mix(.35, 1., smoothstep(1., .72, t))*mix(1.45, 1., smoothstep(0., .22, t)); col *= 1. - .60*g.a; o = vec4(sqrt(col)*al*f.w, al*f.w); return;
+  }
+  vec2 q = u*s; float d = box(q, s*.5, R), aa = max(.7/uPx, .75*fwidth(d)), al = 1. - smoothstep(-aa, aa, d); if (al <= 0.) discard;
   vec3 col;
   if (c) {
-    float r = length(q)/(s.x*.5), an = atan(q.y, q.x), st = step(.0, sin(an*6. + .6)); vec3 k = chip(f.x); col = r > .74 ? mix(k, f.x < .5 ? vec3(.36, .46, .75) : vec3(.96, .97, 1.), smoothstep(-.12, .12, sin(an*6. + .6))) : k*(r > .60 ? .80 : 1.); col *= .90 + .16*(q.y - q.x*.4)/s.x; if (part < 1.5) col *= .55;
+    // the top: spots at the edge, a sunk ring, a raised middle; light from the upper left
+    float r = length(q)/(s.x*.5), an = atan(q.y, q.x), sp = sin(an*6. + .6), wide = fwidth(sp) + .02; vec3 k = chip(f.x); k *= k; vec3 mark = f.x < .5 ? vec3(.10, .17, .50) : vec3(.92, .94, 1.); float ew = fwidth(r) + .015;
+    col = mix(k*.78, mix(k, mark, smoothstep(-wide, wide, sp - .25)), smoothstep(.70 - ew, .70 + ew, r)); col = mix(k*1.12 + .02, col, smoothstep(.54 - ew, .54 + ew, r)); col = mix(col, mark, .55*(1. - smoothstep(.02, .02 + ew, abs(r - .60))));
+    vec2 w = mat2(cos(hull.z), sin(hull.z), -sin(hull.z), cos(hull.z))*(q/(s.x*.5)); float up = dot(normalize(w + 1e-4), normalize(vec2(-.6, .8))); col *= .92 + .10*dot(w, vec2(-.6, .8)) - .22*up*(1. - smoothstep(0., .06, abs(r - .55))) + .30*up*smoothstep(.90, .97, r); col += .10*pow(max(0., 1. - length(w - vec2(-.35, .45))*1.1), 2.);
   } else {
     float face = side > 0. ? f.x : f.y; vec2 t = vec2(side > 0. ? u.x : -u.x, -u.y) + .5; vec2 cell = vec2(mod(face, uG.x), floor(face/uG.x)); t = (cell + clamp(t, .004, .996))/uG.xy; col = texture(uA, t).rgb; col *= col; float w = clamp(lit, .25, 1.25); col *= mix(.55, 1., w) + .5*pow(max(lit - .97, 0.)*4., 2.);
     col = mix(col, vec3(1.), smoothstep(1.6, .2, -d)*.16*step(0., side)); if (part < 1.5) col = side > 0. ? vec3(.60, .58, .56)*.55 : col*.45; }
@@ -49,9 +61,12 @@ void main(){
   // back from the screen to the table: the same camera as the cards'
   vec2 n = (v*uR*.5 - vec2(0., uV.w))/uL.z; float ct = cos(uV.x), st = sin(uV.x), K = ${D}./uL.z; vec2 oy; oy.y = n.y*K/(ct*K - n.y*st); float w = 1. + oy.y*st/K; oy.x = n.x*w; float cr = cos(uV.y), sr = sin(uV.y); vec2 p = vec2(cr*oy.x + sr*oy.y, -sr*oy.x + cr*oy.y) + uL.xy;
   float d = box(p - uTab.xy, uTab.zw*.5, uTr), px = 1.2; bool far = ct*K - n.y*st <= 0.; vec3 c, back = sky(v*uR/min(uR.x, uR.y));
-  if (far || d > 26.) c = back; else {
+  // the table is a thick thing over a floor: its side shows where it leans to us, and its shadow lies below
+  vec2 low = vec2(sr, cr)*st/max(ct, .3); float side = box(p + low*22. - uTab.xy, uTab.zw*.5, uTr), sh = box(p + low*95. - uTab.xy + vec2(-14., 10.), uTab.zw*.5, uTr), floor2 = 1. - mix(.34, .60, uDark)*(1. - smoothstep(-60., 90., sh));
+  if (far || d > 26.) c = far ? back : back*floor2; else {
     vec3 g = ground(p, -d); vec2 l = p - uLampAt.xy; g += g*uLampC*uLampAt.z*exp(-dot(l, l)/(2.*uLampAt.w*uLampAt.w))*2.2 + uLampC*uLampAt.z*exp(-dot(l, l)/(2.*uLampAt.w*uLampAt.w))*.035; float rr = length(p - uRing.xy), e = (rr - uRing.z)/34.; g += (g*2.4 + .02)*uRingC*uRing.w*exp(-e*e);
     float rim = smoothstep(0., 2., d); vec3 edge = mix(vec3(.62, .66, .74), vec3(.030, .034, .048), uDark)*(1.25 - .9*abs(d - 10.)/16.); c = mix(g*(1. - .55*exp(min(d, 0.)/10.)), edge, rim); c = mix(c, back*.7, smoothstep(24., 26., d)); }
+  if (!far && d > 24. && side < 26.) { vec3 k = mix(vec3(.40, .43, .50), vec3(.012, .014, .022), uDark)*(.65 + .35*smoothstep(26., 0., side)); c = mix(k, c, smoothstep(24.5, 26., d)*smoothstep(24.5, 26., side)); }
   c = over(v*uR/min(uR.x, uR.y), c)*(1. - .38*uHush); c += (hash(gl_FragCoord.xy + fract(uT)) - .5)/420.; o = vec4(sqrt(max(c, 0.)), 1.);
 }`;
 let cv, gl, pc, pg, vao, gvao, buf, tex, o = null, on = false, W = 1, H = 1, px = 1, raf = 0, timer = 0, order = 0, dirty = false, t00 = performance.now(), lastAt = 0;
@@ -116,7 +131,10 @@ function draw(t, ring, rc) {
   const dx = Math.round((cam.dx || 0)*px); gl.viewport(0, 0, cv.width, cv.height); gl.disable(gl.BLEND); gl.useProgram(pg); shared(pg.u); if (dx) gl.viewport(dx, 0, cv.width, cv.height); const u = pg.u; if (dx < 0) { gl.viewport(dx, 0, cv.width - dx*1, cv.height); } gl.uniform2f(u.uR, W - (dx < 0 ? dx/px : 0), H); gl.uniform4f(u.uV, V[0], V[1], W - (dx < 0 ? dx/px : 0), V[3]);
   gl.uniform4f(u.uTab, cx, cy, tab.w, tab.h); gl.uniform1f(u.uTr, tab.r); gl.uniform4f(u.uLampAt, lamp.x - W/2, H/2 - lamp.y, lamp.s, Math.min(W, H)*.26 + 40); gl.uniform3f(u.uLampC, ...lamp.c); gl.uniform4f(u.uRing, ...ring); gl.uniform3f(u.uRingC, ...rc); gl.uniform3f(u.uTone, ...tone); gl.uniform1f(u.uHush, hush); gl.bindVertexArray(gvao); gl.drawArrays(gl.TRIANGLES, 0, 3);
   // the cards, from the lowest up
-  const list = [...items.values()].filter(i => i.alpha > .004).sort((a, b) => a.z - b.z || a.n - b.n).slice(-MAX); let k = 0; for (const i of list) { data.set([i.x - W/2, H/2 - i.y, i.z, -i.rot, i.w, i.h, 1 - i.up, i.bend, i.face, i.back, i.kind, i.alpha, i.gr, i.gg, i.gb, i.dim], k); k += N; }
+  const list = [...items.values()].filter(i => i.alpha > .004).sort((a, b) => a.z - b.z || a.n - b.n).slice(-MAX); let k = 0;
+  // a pile throws one shadow, as high as the pile, and not one for each thing in it onto the others
+  const piles = new Map(); for (const i of list) { if (i.a) continue; const q = Math.round(i.w) + '|' + i.kind, l = piles.get(q) || piles.set(q, []).get(q), at = l.find(j => Math.abs(j.x - i.x) < 5 && Math.abs(j.y - i.y) < (i.kind ? 46 : 5) && Math.abs(j.ty - i.y) < 6); if (at) { at.top = i.z; at.ty = i.y; i.pile = -1; } else { const j = { it: i, x: i.x, y: i.y, ty: i.y, z: i.z, top: i.z }; l.push(j); i.pile = 0; } } for (const l of piles.values()) for (const j of l) j.it.pile = Math.min(.45, (j.top - j.z)/200);
+  for (const i of list) { const pile = i.a ? 0 : i.pile, kind = pile < 0 ? i.kind ? 2 : -1 : i.kind + pile; data.set([i.x - W/2, H/2 - i.y, i.z, -i.rot, i.w, i.h, 1 - i.up, i.bend, i.face, i.back, kind, i.alpha, i.gr, i.gg, i.gb, i.dim], k); k += N; }
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.useProgram(pc); shared(pc.u); gl.uniform4f(pc.u.uV, V[0], V[1], W - (dx < 0 ? dx/px : 0), V[3]); gl.uniform4f(pc.u.uG, o.cols, o.rows, 0, o.corner ?? .08); gl.uniform1f(pc.u.uPx, px*(cam.zoom || 1)); gl.uniform2f(pc.u.uAsp, W, H); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data.subarray(0, k)); gl.drawArraysInstanced(gl.TRIANGLES, 0, mount.n, k/N);
 }
 const S = window.CardsScene = {

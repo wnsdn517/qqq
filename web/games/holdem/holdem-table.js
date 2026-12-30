@@ -21,7 +21,7 @@ window.HoldemTable = P => {
   A.sync = (ms = 320) => { for (let j = 0; j < 52; j++) { if (!S.has('c' + j)) continue; const s = spot(j); if (s && !hide.has(j)) S.set('c' + j, s, { ms, lift: 0, order: false }); } if (S.has('deck0')) for (let k = 0; k < 4; k++) S.drop('deck' + k); };
   // chips: a pile for an amount, seen from above, each a little higher than the one under it
   function pile(key, amount, at, from, ms = 340) {
-    const list = []; let a = amount; for (const [v, c] of D2) { while (v ? a >= v : a > 0) { list.push(c); a -= v || a; if (list.length > 8) break; } } const w = P.wide ? 25 : 21; for (let k = 0; k < 12; k++) { const id = key + ':' + k; if (k >= list.length) { S.drop(id); continue; } const to = { x: at.x, y: at.y - k*3.4, w, h: w, z: k*2, rot: k*.7, face: list[k], kind: 1, alpha: 1, glow: null, up: 1, dim: 0 }; S.set(id, to, { ms, lift: 26, delay: S.has(id) ? 0 : k*28, from: S.has(id) || !from ? null : { ...to, x: from.x, y: from.y } }); }
+    const list = []; let a = amount; for (const [v, c] of D2) { while (v ? a >= v : a > 0) { list.push(c); a -= v || a; if (list.length > 8) break; } } const w = P.wide ? 32 : 26; for (let k = 0; k < 12; k++) { const id = key + ':' + k; if (k >= list.length) { S.drop(id); continue; } const to = { x: at.x, y: at.y - k*w*.185, w, h: w, z: k*2, rot: k*.7, face: list[k], kind: 1, alpha: 1, glow: null, up: 1, dim: 0 }; S.set(id, to, { ms, lift: 26, delay: S.has(id) ? 0 : k*28, from: S.has(id) || !from ? null : { ...to, x: from.x, y: from.y } }); }
     const l = P.label(key, 'bet'); l.textContent = num(amount); if (!amount) return P.unlabel(key); P.put(l, at.x, at.y + w*.5 + 11);
   }
   function money(now) { if (!P.G || !st().hand) return; st().players.forEach((p, i) => { const e = P.plate(i); e.querySelector('.v').textContent = p.out ? P.fill('{0}등', p.place) : num(p.chips); e.classList.toggle('off', p.folded && !p.out); e.classList.toggle('gone', p.out); if (now && !over) pile('b' + i, p.bet, betAt(i)); }); if (now) pile('pot', pot, potAt()); }
@@ -56,12 +56,16 @@ window.HoldemTable = P => {
   A.pace = () => (450 + Math.random()*650)*P.scale;
   A.turn = s => { S.lamp(seat[s].x, seat[s].y, colour(s), .55); if (s === P.me) moves(); };
   function moves() {
-    const L = G().legal(P.me); if (!L) return; const bb = st().bb, total = G().pot(), kids = [], fold = P.button('폴드', () => P.act({ k: 'fold' })), call = P.button(L.canCheck ? '체크' : L.call >= me().chips ? '올인' : '콜', () => P.act({ k: L.canCheck ? 'check' : 'call' }), 'primary'); if (!L.canCheck) call.append(P.el('small', '', num(L.call)));
+    const L = G().legal(P.me); if (!L) return; const bb = st().bb, total = G().pot(), fold = P.button('폴드', () => P.act({ k: 'fold' })), call = P.button(L.canCheck ? '체크' : L.call >= me().chips ? '올인' : '콜', () => P.act({ k: L.canCheck ? 'check' : 'call' }), 'primary'); if (!L.canCheck) call.append(P.el('small', '', num(L.call)));
+    const first = L.canCheck ? [call] : [fold, call];      // nobody folds where checking costs nothing
     if (L.raise) {
       const { min, max } = L.raise; raiseTo = min; const go = P.button('', () => P.act({ k: 'raise', to: raiseTo }), 'hot'), row = P.el('div', 'rs'), r = P.el('input'); r.type = 'range'; r.min = 0; r.max = 100; r.value = 0; r.setAttribute('aria-label', '레이즈 금액');
       const set = (v, move) => { raiseTo = Math.max(min, Math.min(max, v >= max - 4 ? max : Math.round(v/5)*5)); go.textContent = ''; go.append(P.el('span', '', raiseTo === max ? '올인' : st().curBet ? '레이즈' : '베팅'), P.el('small', '', num(raiseTo))); if (move) r.value = 100*Math.sqrt((raiseTo - min)/Math.max(1, max - min)); r.style.setProperty('--q', r.value + '%'); }; r.oninput = () => set(min + (max - min)*(r.value/100) ** 2); const q = (t, v) => { const b = P.button(t, () => set(v, true), 'q'); b.disabled = v < min && v < max; return b; };
-      if (max > min) { row.append(r, q('½', st().curBet + (total + L.toCall)/2), q('팟', st().curBet + total + L.toCall), q('올인', max)); kids.push(row); } set(min, true); kids.push(fold, call, go); ask = { fold, call, go };
-    } else { kids.push(fold, call); ask = { fold, call }; } P.bar(...kids);
+      set(min, true); row.append(r, q('½', st().curBet + (total + L.toCall)/2), q('팟', st().curBet + total + L.toCall), q('올인', max));
+      // how much comes only after the wish to raise: at first there are no more than three answers
+      const back = P.button('', () => plain(), 'x'); back.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M7 7l10 10M17 7 7 17"/></svg>'; back.setAttribute('aria-label', window.I18n?.t ? I18n.t('닫기') : '닫기');
+      const more = P.button(st().curBet ? '레이즈' : '베팅', () => { P.bar(row, back, go); ask = { fold: back, call: null, go }; }), plain = () => { P.bar(...first, max > min ? more : go); ask = { fold, call, go: max > min ? more : go }; }; plain();
+    } else { ask = { fold, call }; P.bar(...first); }
   }
   A.key = e => { const b = { f: ask?.fold, c: ask?.call, r: ask?.go }[e.key.toLowerCase()]; if (b?.isConnected) { e.preventDefault(); b.click(); } };
   A.over = done => {
@@ -73,6 +77,6 @@ window.HoldemTable = P => {
   return A;
 };
 window.HoldemLobby = P => { const S = CardsScene, W = P.W, H = P.H, cx = W/2, cy = H/2; S.table({ x: cx - 250, y: cy - 200, w: 500, h: 400, r: 190 }); S.lamp(cx, cy, [.45, .6, 1], .7); let s = 0; const put = () => { [12, 11, 10, 9, 8].forEach((r, i) => { const t = (i - 2)*.17; S.set('l' + i, { x: cx + Math.sin(t)*250, y: cy + 40 - Math.cos(t)*250 + 215, w: 92, h: 129, rot: t, z: i*1.5, face: r + s*13, back: 52, up: 1, alpha: 1 }, { ms: 0 }); }); }; put();
-  for (const [x, y, n, c] of [[-150, 60, 7, 1], [-112, 92, 5, 2], [-168, 104, 3, 3], [150, 74, 6, 2], [116, 104, 4, 0]]) for (let k = 0; k < n; k++) S.set(`k${x}${k}`, { x: cx + x + (k % 3) - 1, y: cy + y, w: 34, h: 34, z: k*7, rot: k*.8, face: c, kind: 1, alpha: 1 }, { ms: 0 }); for (let k = 0; k < 6; k++) S.set('d' + k, { x: cx - 4 + k*.6, y: cy - 128, w: 66, h: 92, z: k*2, rot: 1.45, face: 52, back: 52, up: 0, alpha: 1 }, { ms: 0 });
+  for (const [x, y, n, c] of [[-150, 60, 7, 1], [-112, 92, 5, 2], [-168, 104, 3, 3], [150, 74, 6, 2], [116, 104, 4, 0]]) for (let k = 0; k < n; k++) S.set(`k${x}${k}`, { x: cx + x + (k % 3) - 1, y: cy + y, w: 40, h: 40, z: k*7.6, rot: k*.8, face: c, kind: 1, alpha: 1 }, { ms: 0 }); for (let k = 0; k < 6; k++) S.set('d' + k, { x: cx - 4 + k*.6, y: cy - 128, w: 66, h: 92, z: k*2, rot: 1.45, face: 52, back: 52, up: 0, alpha: 1 }, { ms: 0 });
   return () => { s = (s + 1) % 4; [12, 11, 10, 9, 8].forEach((r, i) => { S.set('l' + i, { up: 0 }, { ms: 420, delay: i*90, lift: 60, order: false }).then(() => { if (!P.live && S.has('l' + i)) S.set('l' + i, { up: 1, face: r + s*13 }, { ms: 460, lift: 60, order: false }); }); }); }; };
 })();
