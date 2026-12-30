@@ -13,7 +13,7 @@ function markup(o) { Stage.page({ title: o.title, label: o.label, logo: o.logo, 
 function mount(X) {
   const P = { me: 0, seats: [], T: null, G: null, W: 0, H: 0, wide: false, live: false, cfg: { mode: 'ai', level: 'normal', open: true, ...X.cfg } }, key = X.id + '-cfg'; try { Object.assign(P.cfg, JSON.parse(localStorage.getItem(key) || '{}')); } catch { }
   const cfg = P.cfg, keep = () => { try { localStorage.setItem(key, JSON.stringify(cfg)); } catch { } }, felt = el('div'); felt.id = 'felt'; felt.hidden = true; document.body.append(felt); let room = null, game = null, online = cfg.mode === 'online', at0 = 0, saved = false, sayT = 0, prepared = false, tok = 0, left = 0; for (const f of X.fields) if (!f.options(cfg).some(o => o[0] === cfg[f.key])) cfg[f.key] = f.options(cfg)[0][0];
-  const S = SC(); S.mount({ atlas: X.art.sheet(), cols: X.art.cols, rows: X.art.rows, corner: X.corner, world: X.world, views: X.views, lost() { } }); P.art = X.art;
+  const S = SC(); S.mount({ atlas: X.art.sheet(), cols: X.art.cols, rows: X.art.rows, corner: X.corner, solid: X.solid, world: X.world, views: X.views, lost() { } }); P.art = X.art;
   const measure = () => { ({ w: P.W, h: P.H } = S.box()); felt.style.height = P.H + 'px'; P.wide = P.W >= 900; P.k = Math.max(.74, Math.min(1.25, (P.H - 60)/(P.wide ? 720 : 700))); };
 
   // ---------- on the table ----------

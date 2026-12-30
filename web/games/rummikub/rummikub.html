@@ -20,7 +20,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='rmS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3ClinearGradient id='rmW' x1='0' y1='0' x2='.3' y2='1'%3E%3Cstop stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23d3d9e3'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23rmS)'/%3E%3Cg fill='%23fff6df'%3E%3Crect x='8.500' y='15' width='22.500' height='34' rx='5.500'/%3E%3Crect x='33' y='15' width='22.500' height='34' rx='5.500'/%3E%3C/g%3E%3Cpath d='M15.500 24.500l4.500-3V35' fill='none' stroke='%23d81f2a' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='19.700' cy='42' r='2.700' fill='%23d81f2a'/%3E%3Cpath d='M39.500 23.500c1-3.500 9-3.500 9 1 0 3.500-6 5.500-9 10h9.500' fill='none' stroke='%231b57c8' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='44.200' cy='42' r='2.700' fill='%231b57c8'/%3E%3C/svg%3E">
 <style>
 :root[data-look=moon] { --h: 200; --h1: 200; --c: 1.4; --t: 1.2; --p1: light-dark(#00808a, #4fd6d6); --p2: light-dark(#d86a00, #ffb040); --go: light-dark(#007c86, #ffc63a); --on-go: light-dark(#fff, #14202e); }
-#cpBar .btn { background: #0c2f49; } #cpBar .btn.primary { background: #ffc63a; color: #1b2130; } .lb.npl { font-size: 14px; font-weight: 800; } .lb.info.mid { font-size: 21px; font-weight: 800; letter-spacing: -.02em; } .lb.info { font-size: 15px; text-shadow: 0 1px 5px rgb(0 0 0 / .5); } .lb.info.no { padding: 5px 13px; border-radius: 13px; background: #ffe0da; color: #a3172a; text-shadow: none; }
+#cpBar .btn { background: #0c2f49; } #cpBar .btn.primary { background: #ffc63a; color: #1b2130; } .lb.npl { font-size: 13px; font-weight: 800; color: #26303f; text-shadow: none; } .lb.info.mid { font-size: 21px; font-weight: 800; letter-spacing: -.02em; } .lb.info { font-size: 15px; text-shadow: 0 1px 5px rgb(0 0 0 / .5); } .lb.info.no { padding: 5px 13px; border-radius: 13px; background: #ffe0da; color: #a3172a; text-shadow: none; }
 </style>
 </head>
 <body class="setup">
@@ -38,7 +38,7 @@
 <script src="../rummikub-table.js"></script>
 <script>
 CardsPage.mount({
-  id: 'rummikub', title: '루미큐브', art: RummikubCards, corner: .16, audit: 'each', pause: 8000, limit: 90000, names: ['하늘', '노을', '바다'],
+  id: 'rummikub', title: '루미큐브', art: RummikubCards, solid: true, views: (() => { const play = (W, H) => ({ tilt: W >= 900 ? .60 : .52, roll: 0, zoom: 1, x: 0, y: 0, dx: 0, dy: 0 }); return { play, end: play }; })(), audit: 'each', pause: 8000, limit: 90000, names: ['하늘', '노을', '바다'],
   cfg: { n: 2, rounds: 1 }, count: c => c.n,
   fields: [
     { key: 'n', main: true, label: '인원', options: () => [[2, '2명'], [3, '3명'], [4, '4명']] },
@@ -54,11 +54,10 @@ CardsPage.mount({
   table: RummikubTable, lobby: RummikubLobby,
   save: P => ({ money: P.G.state.players[P.me].score, kind: 'set', reason: 'points', show: [] }),
   named: () => '루미큐브',
-  help: (P, el) => [el('p', '', '같은 숫자를 색깔별로 모으거나, 같은 색을 이어지는 숫자로 모아 세 개 이상 내려놓아요.'), el('p', '', '처음 내려놓을 때는 숫자의 합이 30 이상이어야 해요. 그다음부터는 바닥의 묶음도 마음대로 다시 짤 수 있어요.'), el('p', '', '낼 것이 없으면 하나 뽑아요. 먼저 다 내려놓으면 이겨요.')],
+  help: (P, el) => [el('p', '', '패를 끌어다 놓거나 여러 개를 눌러 고른 뒤 놓을 곳을 누르세요. 같은 패를 두 번 누르면 맞는 묶음에 바로 붙어요.'), el('p', '', '같은 숫자를 색깔별로 모으거나, 같은 색을 이어지는 숫자로 모아 세 개 이상 내려놓아요.'), el('p', '', '처음 내려놓을 때는 숫자의 합이 30 이상이어야 해요. 그다음부터는 바닥의 묶음도 마음대로 다시 짤 수 있어요.'), el('p', '', '낼 것이 없으면 하나 뽑아요. 먼저 다 내려놓으면 이겨요.')],
   world: { glsl: `
-// a turquoise table by a window: light comes through slow water and wanders over it
-float web(vec2 p){ vec2 q = p*.0075 + vec2(uT*.018, -uT*.012); q += .55*vec2(noise(q*1.7 + uT*.05), noise(q*1.7 + 9. - uT*.04)); float a = abs(noise(q*1.5) - .5), b = abs(noise(q*2.6 + 4.) - .5); return pow(1. - min(1., a*3.4), 5.)*.7 + pow(1. - min(1., b*3.8), 6.)*.4; }
-vec3 water(vec2 p){ vec3 c = mix(vec3(.012, .400, .400), vec3(.006, .245, .265), uDark); c = mix(c, c*vec3(.7, .78, 1.12), smoothstep(-300., 420., -p.y)); return c + mix(vec3(.04, .12, .10), vec3(.012, .060, .054), uDark)*web(p); }
+// a turquoise table under slow water: only broad, soft light goes over it, so that the tiles stay the clearest thing
+vec3 water(vec2 p){ vec3 c = mix(vec3(.012, .400, .400), vec3(.006, .225, .250), uDark); c = mix(c*1.12, c*vec3(.55, .66, .95), smoothstep(80., 760., length(p*vec2(.8, 1.)))); float f = noise(p*.0042 + vec2(uT*.045, -uT*.03))*.6 + noise(p*.0095 - vec2(uT*.03, uT*.04))*.4; return c*(.84 + .34*f); }
 vec3 ground(vec2 p, float d){ return water(p); }
 vec3 sky(vec2 q){ return water(q*320.)*.9; }
 vec3 over(vec2 p, vec3 c){ return c*(1.04 - .10*dot(p, p)*.6); }` },
