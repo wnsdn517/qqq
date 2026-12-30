@@ -47,16 +47,17 @@
 .op-sheet[hidden]{display:none}
 @keyframes opSheet{from{opacity:0;transform:translateY(40px) scale(.96)}}@keyframes opSheetUp{from{transform:translateY(100%)}}
 .op-head{display:flex;align-items:center;gap:10px;padding:14px 12px 8px 18px}
-.op-head b{font-size:17px;letter-spacing:-.02em}
-.op-live{display:inline-flex;align-items:center;gap:7px;margin-right:auto;padding:4px 10px;border-radius:999px;background:color-mix(in srgb,#22c55e 14%,transparent);color:#4ade80;font-size:12px;font-weight:800}
+.op-head b{flex:none;font-size:17px;letter-spacing:-.02em;white-space:nowrap}
+.op-live{min-width:0;white-space:nowrap;display:inline-flex;align-items:center;gap:7px;margin-right:auto;padding:4px 10px;border-radius:999px;background:color-mix(in srgb,#22c55e 14%,transparent);color:#4ade80;font-size:12px;font-weight:800}
+.op-live .op-dot{background:currentColor;box-shadow:none}.op-count{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .op-live.off{background:rgb(127 127 127 / .16);color:var(--dim)}
 .op-live.wait{background:color-mix(in srgb,#f5a524 16%,transparent);color:#f5a524}
-.op-x{width:38px;height:38px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:inherit;display:grid;place-items:center;cursor:pointer;padding:0}
+.op-x{flex:none;width:38px;height:38px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:inherit;display:grid;place-items:center;cursor:pointer;padding:0}
 .op-tabs{display:flex;gap:4px;margin:0 14px 10px;padding:4px;border-radius:14px;background:var(--surface)}
-.op-tabs button{flex:1;height:36px;border:0;border-radius:10px;background:none;color:var(--dim);font:inherit;font-size:13.5px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px}
+.op-tabs button{flex:1 1 auto;min-width:0;padding:0 6px;white-space:nowrap;height:36px;border:0;border-radius:10px;background:none;color:var(--dim);font:inherit;font-size:13.5px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px}
 .op-tabs button[aria-selected="true"]{background:var(--surface-2);color:inherit}
 .op-sheet[data-dual="1"][data-scope="chat"] .op-chat .qchat{--qc:#d97706}
-.op-tabs em{font-style:normal;font-size:11px;padding:1px 6px;border-radius:999px;background:rgb(127 127 127 / .2)}
+.op-tabs em{flex:none;font-style:normal;font-size:11px;padding:1px 6px;border-radius:999px;background:rgb(127 127 127 / .2)}
 .op-tabs em:empty{display:none}
 .op-tabs i{width:7px;height:7px;border-radius:50%;background:#ef4444}
 .op-body{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 14px}.op-pane:not(:has(.op-chat)){padding-bottom:14px}
@@ -478,7 +479,7 @@ body:has(>.op-sheet:not([hidden])){overflow:hidden}.op-pane,.op-chat .qchat-list
     // rooms
     const rooms = snap.rooms || [];
     const roomsHtml = rooms.length ? rooms.map(r => `<a class="op-room" href="${esc(roomHref(r))}" style="--gc:${esc(r.color || '')}"><i class="g" data-g="${esc(r.g)}"></i><div><b>${esc(T(r.name))}</b><small>${esc(r.n || T('익명'))}${r.w ? ' · ' + esc(T('관전 가능')) : ''}</small></div><span class="c">${esc(r.c)}</span></a>`).join('')
-      : `<div class="op-empty">${snap.connected ? esc(T('지금 열린 공개 방이 없어요')) + '<br>' + esc(T('게임에서 방을 만들면 여기에 보여요')) : esc(T('로비에 연결하는 중…'))}</div>`;
+      : `<div class="op-empty">${snap.connected ? esc(T('지금 열린 공개 방이 없어요')) + '<br>' + esc(T('게임에서 방을 만들면 여기에 보여요')) : esc(T(snap.away ? '다른 창에서 사용 중' : '로비에 연결하는 중…'))}</div>`;
     if (el.panes.rooms.dataset.k !== roomsHtml) { el.panes.rooms.dataset.k = roomsHtml; el.panes.rooms.innerHTML = roomsHtml; for (const i of el.panes.rooms.querySelectorAll('i.g')) i.replaceWith(lobby.icon(i.dataset.g)); }
     // people
     const all = [{ n: snap.me, me: true, g: '' }, ...(snap.people || [])].filter(p => p.n);

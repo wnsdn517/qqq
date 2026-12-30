@@ -1,11 +1,10 @@
-// Mental poker for two players without a trusted server (SRA commutative encryption over a safe prime).
+// Mental poker for two players without a trusted server (locks that can be taken off in any order, on curve25519).
 //
 // Goal: a card that sits in the other player's hand, or face-down in the pile, is NEVER present in clear in this
 // browser's memory, so no devtools trick can show it. Only keys cross the wire, and a key is handed over only for
 // a card the peer is entitled to see.
 //
-// Cards are numbers 0..n-1 (the page maps them to faces). Values are encoded as squares so every value lies in the
-// prime-order subgroup (order q), where x -> x^k is a permutation for every k in [2, q-1] with inverse k^-1 mod q.
+// Cards are numbers 0..n-1 (the page maps them to faces), each a point of the curve; m^a below stands for card m under lock a, w^(1/a) for the lock taken off.
 //
 // Setup (4 messages), A = host, B = guest:
 //   s1 A->B  x_i = m_i^a            (A's one key, shuffled by A)
@@ -19,18 +18,31 @@
 // A client that skips a protocol step is stuck, not winning; a wrong key makes the decoded value invalid -> cheat.
 (function (root) {
   'use strict';
-  // RFC 3526 group 5 (1536-bit MODP) - a safe prime p = 2q + 1
-  const P = BigInt('0x' + [
-    'FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22514A08798E3404DD',
-    'EF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED',
-    'EE386BFB5A899FA5AE9F24117C4B1FE649286651ECE45B3DC2007CB8A163BF0598DA48361C55D39A69163FA8FD24CF5F',
-    '83655D23DCA3AD961C62F356208552BB9ED529077096966D670C354E4ABC9804F1746C08CA237327FFFFFFFFFFFFFFFF'].join(''));
-  const Q = (P - 1n) / 2n;
+  // The lock: points of curve25519, of which only x is kept. Locking with k is x(P) -> x(k*P); locks can be put on and taken off in any order. Before, a card was a square modulo a prime:
+  // slower by far, and card 4 was the square of card 2, so whoever shuffled second could tell such pairs apart. Between the points used here nobody knows a relation.
+  const F = (1n << 255n) - 19n, Q = (1n << 252n) + 27742317777372353535851937790883648493n, P = F;      // Q: how many points there are (a prime)
+  // wasm/card-lock, 0.5 ms a lock; without WebAssembly the same in plain numbers
+  const LOCK = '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EEKAgIAQfCIRQhqHIAApA7gKfCISQoCAgAh8IhNCGYcgACkDwAp8IhRCgICAEHwiFUIahyAAKQPICnwiFkKAgIAIfCIXQhmHQhN+IAIgBEKAgIBgg318IgJCgICAEHwiBEIahyAHIAlCgICAcIN9fCIHQoCAgAh8IglCGYcgCiALQoCAgGCDfXwiCkKAgIAQfCILQhqHIAYgCEKAgIBwg318IgZCgICACHwiCEIZhyAMIA1CgICAYIN9fCIMQoCAgBB8Ig1CGocgASAOQoCAgHCDfXwiAUKAgIAIfCIOQhmHIBAgEUKAgIBgg318IhBCgICAEHwiEUIahyASIBNCgICAcIN9fCISQoCAgAh8IhNCGYcgFCAVQoCAgGCDfXwiFEKAgIAQfCIVQhqHIBYgF0KAgIBwg318IhYgFkKAgIAIfCIWQoCAgHCDfSAUIBVCgICAYIN9IBIgE0KAgIBwg30gECARQoCAgGCDfSABIA5CgICAcIN9IAwgDUKAgIBgg30gBiAIQoCAgHCDfSAKIAtCgICAYIN9IAcgCUKAgIBwg30gAiAEQoCAgGCDfSAWQhmHQhN+fELt//8ffCICQhqHfEL///8PfCIEQhmHfEL///8ffCIHQhqHfEL///8PfCIJQhmHfEL///8ffCIKQhqHfEL///8PfCILQhmHfEL///8ffCIGQhqHfEL///8PfCIIQhmHfEL///8ffCIMQhqHfEL///8PfCINQhmHQhN+IAJC////H4N8IgJCGocgBEL///8Pg3wiBEIZhyAHQv///x+DfCIHQhqHIAlC////D4N8IglCGYcgCkL///8fg3wiCkIahyALQv///w+DfCILQhmHIAZC////H4N8IgZCGocgCEL///8Pg3wiCEIZhyAMQv///x+DfCIMQhqHIA1C////D4N8Ig1CGYdCE34gAkL///8fg3wiAkIahyAEQv///w+DfCIBQhmHIAdC////H4N8Ig5CGocgCUL///8Pg3wiEEIZhyAKQv///x+DfCIJQhqHIAtC////D4N8IgpCGYcgBkL///8fg3wiB0IahyAIQv///w+DfCILQhmHIAxC////H4N8IgRCGoggDXxC////D4MiBiAEQv///x+DIgQgC0L///8PgyIIIAdC////H4MiByAKQv///w+DIgwgCUL///8fgyIJIBBC////D4MiDSAOQv///x+DIgogAUL///8PgyIBIAJC////H4MiC0KTgIBgfCICQhqHfEKBgIBwfCIOQhmHfEKBgIBgfCIQQhqHfEKBgIBwfCIRQhmHfEKBgIBgfCISQhqHfEKBgIBwfCITQhmHfEKBgIBgfCIUQhqHfEKBgIBwfCIVQhmHfEKBgIBgfCIWQhqHfEKBgIBwfEKAgIAQWg0AIAJC////H4MhCyAOQv///w+DIQEgEEL///8fgyEKIBFC////D4MhDSASQv///x+DIQkgE0L///8PgyEMIBRC////H4MhByAVQv///w+DIQggFkL///8fgyEEQgAhBgtCACECIABCADcD+AggAEIANwPwCCAAQgA3A+gIIABCADcD4AhBACEDA0AgAEHgCGogA0EDdkEfcWoiBSALIAJCAXyIp0EBcSADQQZxIkBBAXJ0IAsgAoinQQFxIEB0IAUtAABycjoAACADQQJqIQMgAkICfCICQhpSDQALQRohA0IAIQICQANAIABB4AhqIANBA3ZBH3FqIgUgASACiKdBAXEgA0EGcSJAdCAFLQAAcjoAACACQhhRDQEgBSABIAJCAXyIp0EBcSBAQQFydCAFLQAAcjoAACACQgJ8IQIgA0ECaiEDDAALC0IAIQJBNCEDA0AgAEHgCGogA0F/aiIFQQN2QR9xaiJAIAogAoinQQFxIAVBB3F0IEAtAAByOgAAIABB4AhqIANBA3ZBH3FqIgUgCiACQgF8iKdBAXEgA0EHcXQgBS0AAHI6AAAgA0ECaiEDIAJCAnwiAkIaUg0AC0IAIQJBzgAhAwNAIABB4AhqIANBf2oiBUEDdkEfcWoiQCANIAKIp0EBcSAFQQdxdCBALQAAcjoAAAJAIAJCGFINAEHmACEDQgAhAgNAIABB4AhqIANBA3ZBH3FqIgUgCSACQgF8iKdBAXEgA0EGcSJAQQFydCAJIAKIp0EBcSBAdCAFLQAAcnI6AAAgA0ECaiEDIAJCAnwiAkIaUg0AC0GAASEDQgAhAgNAIABB4AhqIANBA3ZBH3FqIgUgDCACiKdBAXEgA0EGcSJAdCAFLQAAcjoAAAJAIAJCGFINAEIAIQJBmgEhAwNAIABB4AhqIANBf2oiBUEDdkEfcWoiQCAHIAKIp0EBcSAFQQdxdCBALQAAcjoAACAAQeAIaiADQQN2QR9xaiIFIAcgAkIBfIinQQFxIANBB3F0IAUtAAByOgAAIANBAmohAyACQgJ8IgJCGlINAAtCACECQbQBIQMDQCAAQeAIaiADQX9qIgVBA3ZBH3FqIkAgCCACiKdBAXEgBUEHcXQgQC0AAHI6AAACQCACQhhSDQBBzAEhA0IAIQIDQCAAQeAIaiADQQN2QR9xaiIFIAQgAkIBfIinQQFxIANBBnEiQEEBcnQgBCACiKdBAXEgQHQgBS0AAHJyOgAAIANBAmohAyACQgJ8IgJCGlINAAtB5gEhA0IAIQICQANAIABB4AhqIANBA3ZBH3FqIgUgBiACiKdBAXEgA0EGcSJAdCAFLQAAcjoAACACQhhRDQEgBSAGIAJCAXyIp0EBcSBAQQFydCAFLQAAcjoAACACQgJ8IQIgA0ECaiEDDAALC0EAIAApA/gINwDYgIGAAEEAIAApA/AINwDQgIGAAEEAIAApA+gINwDIgIGAAEEAIAApA+AINwDAgIGAACAAQdAKaiSAgICAAA8LIABB4AhqIANBA3ZBH3FqIgUgCCACQgF8iKdBAXEgA0EHcXQgBS0AAHI6AAAgAkICfCECIANBAmohAwwACwsgBSAMIAJCAXyIp0EBcSBAQQFydCAFLQAAcjoAACACQgJ8IQIgA0ECaiEDDAALCyAAQeAIaiADQQN2QR9xaiIFIA0gAkIBfIinQQFxIANBB3F0IAUtAAByOgAAIAJCAnwhAiADQQJqIQMMAAsL';
   const cr = root.crypto || (typeof require === 'function' ? require('node:crypto').webcrypto : null);
 
   const mod = (a, m) => { const r = a % m; return r < 0n ? r + m : r; };
-  function pow(b, e, m) { let r = 1n; b = mod(b, m); while (e > 0n) { if (e & 1n) r = r * b % m; b = b * b % m; e >>= 1n; } return r; }
-  function inv(k) {                                          // inverse exponent mod q (q prime): extended Euclid, far cheaper than a modexp
+  function mpow(b, e, m) { let r = 1n; b = mod(b, m); while (e > 0n) { if (e & 1n) r = r * b % m; b = b * b % m; e >>= 1n; } return r; }
+  let W = null; try { const raw = atob(LOCK); W = new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(raw, c => c.charCodeAt(0)))).exports; } catch { W = null; }
+  const put = (m, at, v) => { for (let i = 0; i < 4; i++) m.setBigUint64(at + i*8, BigInt.asUintN(64, v >> BigInt(64*i)), true); };
+  function slow(x, k) {
+    let x2 = 1n, z2 = 0n, x3 = x, z3 = 1n, last = 0n;
+    for (let t = 254n; t >= 0n; t--) {
+      const bit = k >> t & 1n; if (bit !== last) { [x2, x3] = [x3, x2]; [z2, z3] = [z3, z2]; } last = bit;
+      const a = x2 + z2, aa = a*a % F, b = x2 - z2, bb = b*b % F, e = aa - bb, da = (x3 - z3)*a % F, cb = (x3 + z3)*b % F;
+      x3 = (da + cb) ** 2n % F; z3 = x*((da - cb) ** 2n % F) % F; x2 = aa*bb % F; z2 = e*(aa + 121665n*e) % F;
+    }
+    if (last) { [x2, x3] = [x3, x2]; [z2, z3] = [z3, z2]; } return mod(x2*mpow(z2, F - 2n, F), F);
+  }
+  function pow(x, k) {
+    if (!W) return slow(x, k); const m = new DataView(W.memory.buffer, W.io(), 96); put(m, 0, k); put(m, 32, x); W.lock();
+    let r = 0n; for (let i = 3; i >= 0; i--) r = r << 64n | m.getBigUint64(64 + i*8, true); return r;
+  }
+  function inv(k) {                                          // the key that takes lock k off again: 1/k mod Q (extended Euclid)
     let a = mod(k, Q), b = Q, x0 = 1n, x1 = 0n;
     if (a === 0n) return 0n;
     while (b) { const t = a / b; [a, b] = [b, a - t * b]; [x0, x1] = [x1, x0 - t * x1]; }
@@ -43,9 +55,13 @@
   }
   const key = () => 2n + rnd(Q - 3n);                       // [2, q-2]
   const hex = x => x.toString(16);
-  const unhex = h => { if (typeof h !== 'string' || !/^[0-9a-f]{1,400}$/.test(h)) throw new Error('bad number'); return BigInt('0x' + h); };
+  const unhex = h => { if (typeof h !== 'string' || !/^[0-9a-f]{1,64}$/.test(h)) throw new Error('bad number'); const v = BigInt('0x' + h); if (v >= F || !v) throw new Error('bad number'); return v; };
   function shuffle(arr) { for (let i = arr.length - 1; i > 0; i--) { const j = Number(rnd(BigInt(i + 1))); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; }
-  const enc = i => { const v = BigInt(i + 2); return v * v % P; };
+  // the point of card i: the first x from a plain number on that lies on the curve, times 8 (then it is one of the Q points)
+  const points = new Map();
+  function enc(i) {
+    if (points.has(i)) return points.get(i); for (let x = BigInt(i + 1) << 32n; ; x++) if (mpow((x*x % F*x + 486662n*x*x + x) % F, (F - 1n)/2n, F) === 1n) { const p = pow(x, 8n); points.set(i, p); return p; }
+  }
 
   // deck({role:'A'|'B', n, send(msg), cards: optional array of card ids to deal (default 0..n-1), allow(j, who)})
   // callbacks set on the returned object: onReady(), onCard(j, card) (a card dealt to me), onShow(j, card, by), onAudit(ok, why), onCheat(why)
@@ -162,7 +178,7 @@
     let deferred = [];
     const cheat = why => { if (cheated) return; cheated = true; D.cheat = why; D.onCheat && D.onCheat(why); };
     const decode = v => dec.has(hex(v)) ? dec.get(hex(v)) : null;
-    const list = a => { if (!Array.isArray(a) || a.length !== size) throw new Error('bad deck'); return a.map(unhex); };
+    const list = a => { if (!Array.isArray(a) || a.length !== size || new Set(a).size !== size) throw new Error('bad deck'); return a.map(unhex); };
     const posOk = j => Number.isInteger(j) && j >= 0 && j < size;
     const read = (j, extra) => {                                      // decode position j once every other party's key is known
       let v = u[j];
@@ -250,7 +266,7 @@
     }
     // a message about position j can only be judged once every earlier request has been applied (and, for a transfer, the chain before it)
     function ready(from, m) {
-      if (m.j >= D.top) return false;
+      if (D.owner[m.j] === 'pile') return false;
       return m.k === 'key' ? true : D.owner[m.j] === from;
     }
     function retry() {
@@ -330,6 +346,13 @@
       if (c === null || c === undefined) return cheat('a wrong key was sent');
       D.hand.set(j, c); D.onCard && D.onCard(j, c, g.from);
     }
+    // A game whose rules say which place of the deck goes to whom asks nobody: every party hands out its key for place j when its own copy of the game has come that far.
+    // who: a party, or 'open' for a card that everybody sees. What the others send earlier waits (ready)
+    D.deal = (j, who) => {
+      if (!D.ready || cheated || !posOk(j) || D.owner[j] !== 'pile') return false;
+      D.owner[j] = who; D.top = Math.max(D.top, j + 1); if (who === me) asked.add(j); else { heard[j].set(me, kj[j]); send({ k: 'key', j, v: hex(kj[j]) }); }
+      if (who === 'open' && heard[j].size === n) finishOpen(j); retry(); return true;
+    };
     // ask for card j (default: the next free one); it arrives through onCard
     D.draw = j => {
       if (!D.ready || cheated) return false;
@@ -373,6 +396,6 @@
     }
     return D;
   }
-  const api = { deck, table, P, Q, pow, inv, shuffle };
+  const api = { deck, table, P, Q, pow, inv, enc, shuffle };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.MPoker = api;
 })(typeof window !== 'undefined' ? window : globalThis);
