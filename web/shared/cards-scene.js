@@ -4,7 +4,7 @@
 //   CardsScene.mount({ atlas: canvas, cols, rows, world: { glsl, night, day }, lost })   glsl: `vec3 ground(vec2 p, float d)` the cloth at p (d: how far inside the table), `vec3 sky(vec2 q)`, and `vec3 over(vec2 p, vec3 c)`: what drifts above it all
 //   CardsScene.set(id, { x, y, z, w, h, rot, face, back, up, glow, dim, alpha, kind }, { ms, delay, lift, spin, face })   puts or moves (m.face with up: -1: once around, and it is that card); up: 1 the face, 0 the back; kind 1: a chip (face: its colour). -> promise
 //   CardsScene.drop(id, move), clear(), has(id), at(id), pick(x, y, test) -> id        CardsScene.table({ x, y, w, h, r })   the table's edge
-//   CardsScene.lamp(x, y, rgb, strength)   the light that goes to whoever is to play; ring(x, y, rgb)   a soft wave; view('lobby' | 'play' | 'end'); tone(rgb)
+//   CardsScene.lamp(x, y, rgb, strength)   the light that goes to whoever is to play; ring(x, y, rgb)   a soft wave; view('lobby' | 'play' | 'end'); tone(rgb, x?, y?)   the colour of the world; with a place it runs out from there
 (() => {
 'use strict';
 const less = matchMedia('(prefers-reduced-motion: reduce)'), D = 1500, SEG = 10, MAX = 420, N = 16;
@@ -52,10 +52,11 @@ void main(){
 const GVS = `#version 300 es
 in vec2 a; out vec2 v; void main(){ v = a; gl_Position = vec4(a, 0., 1.); }`;
 const GFS = w => `#version 300 es
-precision highp float; precision highp int; in vec2 v; uniform vec4 uV, uTab, uLampAt, uRing; uniform vec3 uL, uLampC, uRingC, uTone; uniform vec2 uR; uniform float uTr, uT, uDark, uHush; out vec4 o;
+precision highp float; precision highp int; in vec2 v; uniform vec4 uV, uTab, uLampAt, uRing; uniform vec3 uL, uLampC, uRingC, uTone, uTone0, uFlow; uniform vec2 uR; uniform float uTr, uT, uDark, uHush; out vec4 o;
 float hash(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x*p.y); }
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3. - 2.*f); return mix(mix(hash(i), hash(i + vec2(1,0)), f.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y); }
 float box(vec2 p, vec2 b, float r){ vec2 d = abs(p) - b + r; return length(max(d, 0.)) + min(max(d.x, d.y), 0.) - r; }
+vec3 toneAt(vec2 p){ return mix(uTone, uTone0, smoothstep(uFlow.z - 70., uFlow.z + 70., length(p - uFlow.xy))); }      // the new colour runs out from a place over the old one
 ${w}
 void main(){
   // back from the screen to the table: the same camera as the cards'
@@ -71,7 +72,7 @@ void main(){
 }`;
 let cv, gl, pc, pg, vao, gvao, buf, tex, o = null, on = false, W = 1, H = 1, px = 1, raf = 0, timer = 0, order = 0, dirty = false, t00 = performance.now(), lastAt = 0;
 const items = new Map(), data = new Float32Array(MAX*N), tab = { x: 0, y: 0, w: 300, h: 500, r: 60 }, cam = { tilt: 0, roll: 0, zoom: 1, x: 0, y: 0, up: 0 }; let still = false, camA = null, camB = null, camT = 0, camMs = 0, name = 'play', spin = 0, spinV = 0, held = null;
-const lamp = { x: 0, y: 0, s: 0, c: [1, 1, 1] }, lampTo = { x: 0, y: 0, s: 0, c: [1, 1, 1] }, rings = []; let tone = [1, 1, 1], toneTo = [1, 1, 1], hush = 0, hushTo = 0;
+const lamp = { x: 0, y: 0, s: 0, c: [1, 1, 1] }, lampTo = { x: 0, y: 0, s: 0, c: [1, 1, 1] }, rings = []; let tone = [1, 1, 1], toneTo = [1, 1, 1], tone0 = [1, 1, 1], flow = null, hush = 0, hushTo = 0;
 const now = () => performance.now(), ease = t => 1 - Math.pow(1 - t, 3), soft = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3)/2, mix = (a, b, k) => a + (b - a)*k;
 const KEYS = ['x', 'y', 'z', 'w', 'h', 'rot', 'up', 'dim', 'alpha', 'gr', 'gg', 'gb'];
 
@@ -122,7 +123,7 @@ function frame(t) {
   raf = 0; if (!on || document.hidden) return; t = now(); const dt = Math.min(60, t - (lastAt || t)); lastAt = t; let busy = step(t);
   if (camB) { const k = Math.min(1, (t - camT)/camMs), e = soft(k); for (const q of ['tilt', 'roll', 'zoom', 'x', 'y', 'dx', 'dy']) cam[q] = mix(camA[q] || 0, camB[q] || 0, e); if (k >= 1) camB = null; busy = true; }
   if (name === 'lobby') { if (!held) { spin += less.matches ? 0 : dt*.00006 + spinV; spinV *= .93; } } else if (spin) { spin *= Math.pow(.992, dt); if (Math.abs(spin) < .0005) spin = 0; busy = true; }
-  const near = Math.min(1, dt*.0065); let moving = 0; for (const k of ['x', 'y', 's']) { const d = lampTo[k] - lamp[k]; lamp[k] += d*near; moving = Math.max(moving, Math.abs(d)*(k === 's' ? 300 : 1)); } for (let i = 0; i < 3; i++) { lamp.c[i] = mix(lamp.c[i], lampTo.c[i], near); tone[i] = mix(tone[i], toneTo[i], near*.35); } hush = mix(hush, hushTo, near); if (moving > 1.5 || Math.abs(hush - hushTo) > .01) busy = true;
+  const near = Math.min(1, dt*.0065); let moving = 0; for (const k of ['x', 'y', 's']) { const d = lampTo[k] - lamp[k]; lamp[k] += d*near; moving = Math.max(moving, Math.abs(d)*(k === 's' ? 300 : 1)); } for (let i = 0; i < 3; i++) { lamp.c[i] = mix(lamp.c[i], lampTo.c[i], near); if (!flow) tone[i] = mix(tone[i], toneTo[i], near*.35); } if (flow) { busy = true; if (t - flow.t > flow.ms) flow = null; } hush = mix(hush, hushTo, near); if (moving > 1.5 || Math.abs(hush - hushTo) > .01) busy = true;
   const r = rings[0]; let ring = [0, 0, 0, 0], rc = [0, 0, 0]; if (r) { const k = (t - r.t)/r.ms; if (k >= 1) rings.shift(); else { ring = [r.x - W/2, H/2 - r.y, 20 + ease(k)*r.size, (1 - k)*(1 - k)*r.s]; rc = r.c; } busy = true; }
   draw(t, ring, rc); dirty = false; if (busy) raf = requestAnimationFrame(frame); else if (!less.matches) timer = setTimeout(() => { if (!raf && on && !document.hidden) raf = requestAnimationFrame(frame); }, name === 'lobby' ? 16 : 48);
 }
@@ -133,7 +134,7 @@ function draw(t, ring, rc) {
   gl.viewport(0, 0, cv.width, cv.height); const V = [cam.tilt, cam.roll + (name === 'lobby' || spin ? spin : 0), W, (cam.dy || 0)], cx = tab.x + tab.w/2 - W/2, cy = H/2 - tab.y - tab.h/2, L = [name === 'lobby' || camB ? mix(0, cx, Math.min(1, cam.tilt/.8)) : 0, name === 'lobby' || camB ? mix(0, cy, Math.min(1, cam.tilt/.8)) : 0, cam.zoom || 1];
   const shared = u => { gl.uniform4f(u.uV, V[0], V[1], V[2], V[3]); gl.uniform3f(u.uL, ...L); gl.uniform1f(u.uDark, night); gl.uniform1f(u.uT, time); };
   const dx = Math.round((cam.dx || 0)*px); gl.viewport(0, 0, cv.width, cv.height); gl.disable(gl.BLEND); gl.useProgram(pg); shared(pg.u); if (dx) gl.viewport(dx, 0, cv.width, cv.height); const u = pg.u; if (dx < 0) { gl.viewport(dx, 0, cv.width - dx*1, cv.height); } gl.uniform2f(u.uR, W - (dx < 0 ? dx/px : 0), H); gl.uniform4f(u.uV, V[0], V[1], W - (dx < 0 ? dx/px : 0), V[3]);
-  gl.uniform4f(u.uTab, cx, cy, tab.w, tab.h); gl.uniform1f(u.uTr, tab.r); gl.uniform4f(u.uLampAt, lamp.x - W/2, H/2 - lamp.y, lamp.s, Math.min(W, H)*.26 + 40); gl.uniform3f(u.uLampC, ...lamp.c); gl.uniform4f(u.uRing, ...ring); gl.uniform3f(u.uRingC, ...rc); gl.uniform3f(u.uTone, ...tone); gl.uniform1f(u.uHush, hush); gl.bindVertexArray(gvao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.uniform4f(u.uTab, cx, cy, tab.w, tab.h); gl.uniform1f(u.uTr, tab.r); gl.uniform4f(u.uLampAt, lamp.x - W/2, H/2 - lamp.y, lamp.s, Math.min(W, H)*.26 + 40); gl.uniform3f(u.uLampC, ...lamp.c); gl.uniform4f(u.uRing, ...ring); gl.uniform3f(u.uRingC, ...rc); gl.uniform3f(u.uTone, ...tone); gl.uniform3f(u.uTone0, ...tone0); { const k = flow ? (t - flow.t)/flow.ms : 1; gl.uniform3f(u.uFlow, flow ? flow.x - W/2 : 0, flow ? H/2 - flow.y : 0, k < 1 ? k*k*(3 - 2*k)*(Math.hypot(W, H) + 140) - 70 : 1e6); } gl.uniform1f(u.uHush, hush); gl.bindVertexArray(gvao); gl.drawArrays(gl.TRIANGLES, 0, 3);
   // the cards, from the lowest up
   const list = [...items.values()].filter(i => i.alpha > .004).sort((a, b) => rank(a) - rank(b) || a.n - b.n).slice(-MAX); let k = 0;
   // a pile throws one shadow, as high as the pile, and not one for each thing in it onto the others
@@ -147,7 +148,7 @@ const S = window.CardsScene = {
   mount, set, view, box, still(v) { still = v; }, get on() { return on; }, get at() { return name; }, has: id => items.has(id), get: id => items.get(id), wake,
   drop(id, x, m) { const it = items.get(id); if (!it) return Promise.resolve(); if (!x) { it.a?.ok(); items.delete(id); wake(); return Promise.resolve(); } it.gone = false; return set(id, x, m).then(() => { if (items.get(id) === it) { items.delete(id); wake(); } }); },
   clear() { for (const i of items.values()) i.a?.ok(); items.clear(); wake(); }, table(t) { Object.assign(tab, t); wake(); },
-  lamp(x, y, c, s = .5) { Object.assign(lampTo, { x, y, c, s }); wake(); }, ring(x, y, c, s = .8, size = 320, ms = 1000) { if (less.matches || still) return; rings.length = 0; rings.push({ x, y, c, s, size, ms, t: now() }); wake(); }, tone(c) { toneTo = c; }, hush(v) { hushTo = v; wake(); },
+  lamp(x, y, c, s = .5) { Object.assign(lampTo, { x, y, c, s }); wake(); }, ring(x, y, c, s = .8, size = 320, ms = 1000) { if (less.matches || still) return; rings.length = 0; rings.push({ x, y, c, s, size, ms, t: now() }); wake(); }, tone(c, x, y) { if (x !== undefined && c.every((v, i) => v === toneTo[i])) return; toneTo = c; if (x === undefined || less.matches || still) { if (x !== undefined) { tone = [...c]; flow = null; } wake(); return; } tone0 = [...tone]; tone = [...c]; flow = { x, y, t: now(), ms: 720 }; wake(); }, hush(v) { hushTo = v; wake(); },
   pick(x, y, test) { let best = null; for (const i of items.values()) { if (i.kind || !test(i.id)) continue; const c = Math.cos(-i.rot), s = Math.sin(-i.rot), a = i.a ? { ...i, ...i.a.to } : i, dx = x - a.x, dy = y - a.y, u = c*dx - s*dy, v = s*dx + c*dy; if (Math.abs(u) <= a.w/2 + 2 && Math.abs(v) <= a.h/2 + 3 && (!best || a.z > best.z || a.z === best.z && i.n > best.n)) best = { id: i.id, z: a.z, n: i.n }; } return best?.id ?? null; },
 };
 })();

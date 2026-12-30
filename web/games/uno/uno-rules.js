@@ -127,7 +127,7 @@ function create(opts) {
     let best = null, top = -1e9; for (const m of ms) { const v = sc(m) + (level === 'normal' ? opts.rand()*2 : 0); if (v > top) { top = v; best = m; } }
     return best;
   }
-  const G = { id: 'uno', n, size: SIZE, parts: true, state: S, opts, begin, need, step, can, act, gone, drawn, options, ai, done: false, learn(j, c) { face[j] = c; }, face: j => f(j), left, colour, value,
+  const G = { id: 'uno', sit: true, n, size: SIZE, parts: true, state: S, opts, begin, need, step, can, act, gone, drawn, options, ai, done: false, learn(j, c) { face[j] = c; }, face: j => f(j), left, colour, value,
     get turn() { return phase === 'play' ? turn : -1; }, get phase() { return phase; }, get over() { return phase === 'over'; },
     idle: (s, know) => ai(s, know, 'easy'),
     keep: () => ({ hand: S.hand, first: S.first, score: S.players.map(p => p.score), out: S.players.map(p => p.folded) }),
