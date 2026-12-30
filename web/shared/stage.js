@@ -361,9 +361,9 @@
   function gallery(G, names, open) {
     const KEYS = Object.keys(G.foes);
     const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null)); return e; };
-    const HOUSE = ['하우스룰', '<path d="M4.500 11.500 12 5l7.500 6.500M6.800 10v8.800h10.400V10"/>'], KIND = { house: HOUSE, all: ['전체', '<path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z"/>'], local: ['둘이서', '<circle cx="8.500" cy="12" r="3.800"/><circle cx="16.500" cy="12" r="3.800"/>'], online: ['온라인', '<circle cx="12" cy="12" r="7.500"/><path d="M4.500 12h15M12 4.500c4.500 4.500 4.500 10.500 0 15M12 4.500c-4.500 4.500-4.500 10.500 0 15"/>'], ...(G.watch ? { watch: ['AI끼리', '<rect x="4" y="7" width="16" height="11" rx="3"/><path d="M12 7V4M9 11.500v2M15 11.500v2"/>'] } : {}) };
+    const HOUSE = ['하우스룰', '<path d="M4.500 11.500 12 5l7.500 6.500M6.800 10v8.800h10.400V10"/>'], KIND = { house: HOUSE, many: ['3~4인', '<circle cx="12" cy="6" r="2.800"/><circle cx="6" cy="15.500" r="2.800"/><circle cx="18" cy="15.500" r="2.800"/>'], all: ['전체', '<path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z"/>'], local: ['둘이서', '<circle cx="8.500" cy="12" r="3.800"/><circle cx="16.500" cy="12" r="3.800"/>'], online: ['온라인', '<circle cx="12" cy="12" r="7.500"/><path d="M4.500 12h15M12 4.500c4.500 4.500 4.500 10.500 0 15M12 4.500c-4.500 4.500-4.500 10.500 0 15"/>'], ...(G.watch ? { watch: ['AI끼리', '<rect x="4" y="7" width="16" height="11" rx="3"/><path d="M12 7V4M9 11.500v2M15 11.500v2"/>'] } : {}) };
     const isFoe = k => KEYS.includes(k), nameOf = k => G.foes[k]?.name || LV[k], apart = r => G.watch && r.watch;
-    const icon = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`, levelOf = r => { const l = Records.levelOf(r); return G.was?.[l] || l; }, kindOf = r => apart(r) ? 'watch' : r.house ? 'house' : r.mode !== 'ai' ? r.mode : G.who ? G.who(r) : levelOf(r);
+    const icon = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`, levelOf = r => { const l = Records.levelOf(r); return G.was?.[l] || l; }, kindOf = r => apart(r) ? 'watch' : r.house ? Records.manyOnly(r) ? 'many' : 'house' : r.mode !== 'ai' ? r.mode : G.who ? G.who(r) : levelOf(r);
     const count = rs => ({ w: rs.filter(r => r.result === 'win').length, l: rs.filter(r => r.result === 'loss').length, d: rs.filter(r => r.result === 'draw').length }), wl = c => `${c.w}승 ${c.l}패` + (c.d ? ` ${c.d}무` : '');
     const day = d => { const t = new Date(d), z = x => new Date(x).setHours(0, 0, 0, 0), n = Math.round((z(Date.now()) - z(t))/864e5); return n === 0 ? '오늘' : n === 1 ? '어제' : `${t.getMonth() + 1}월 ${t.getDate()}일`; };
     const S = 116, glow = p => `<radialGradient id="rb-${p}"><stop class="${p}" offset="0" stop-opacity=".42"/><stop class="${p}" offset=".5" stop-opacity=".12"/><stop class="${p}" offset="1" stop-opacity="0"/></radialGradient>`;
@@ -374,7 +374,7 @@
       return `<svg class="rb-board st-pic" viewBox="0 0 ${S} ${S}" aria-hidden="true">${p.under}${lit ? `<circle class="rb-light" cx="${x}" cy="${y}" r="${S*.7}" fill="url(#rb-${(G.names ? w === 0 : w === home) ? 'p1' : 'p2'})"/>` : ''}${p.over}</svg>`;
     }
     function hero(recs) {
-      const box = el('div', 'rb-hero'), many = recs.length, played = own(recs).length; recs = own(recs).filter(r => pick === 'house' || !r.house); const c = count(recs);
+      const box = el('div', 'rb-hero'), many = recs.length, played = own(recs).length; recs = own(recs).filter(r => pick === 'house' || pick === 'many' || !r.house); const c = count(recs);
       if (G.grades && isFoe(pick)) {      // one line for each of its levels
         const mine = recs.filter(G.counts), c = count(mine), lv = el('div', 'rb-lvs'); box.append(el('p', 'rb-big', el('b', null, nameOf(pick)), el('span', null, c.w + c.l ? wl(c) : '둔 적 없음')), lv);
         for (const k in G.grades) { const c = count(mine.filter(r => r.level === k)), e = all && all.find?.(x => x.model === pick && x.level === k), n = e ? e.w + e.l : 0, it = el('div', 'rb-lv' + (c.w ? ' won' : ''), el('b', null, G.grades[k]), el('span', null, c.w + c.l ? wl(c) : '–'), n < 10 ? null : el('small', null, `모두 ${Math.round(e.w/n*100)}%`)); if (c.w) it.style.setProperty('--q', c.w/(c.w + c.l)*100 + '%'); lv.append(it); }
@@ -411,7 +411,7 @@
       if (!recs.length) { const e = el('div', 'rb-none'); e.innerHTML = picture({ mode: 'local', moves: [] }); e.append(el('b', null, '아직 둔 판이 없어요'), el('small', null, '한 판을 끝내면 그 모습이 여기에 남아요')); box.append(e); return; }
       if (!isFoe(pick) && pick !== 'all' && !recs.some(r => kindOf(r) === pick)) pick = 'all';
       const mine = pick === 'all' ? recs : recs.filter(r => kindOf(r) === pick), list = el('ul', 'rb-games'), row = el('div', 'foes rb-foes'); row.setAttribute('role', 'radiogroup'); row.setAttribute('aria-label', '상대');
-      for (const k of ['all', ...KEYS, ...['local', 'online', 'house', 'watch'].filter(k => recs.some(r => kindOf(r) === k))]) {
+      for (const k of ['all', ...KEYS, ...['local', 'online', 'many', 'house', 'watch'].filter(k => recs.some(r => kindOf(r) === k))]) {
         const b = el('button', 'foe'), i = el('i'); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(k === pick)); b.dataset.k = k;
         i.innerHTML = KIND[k] ? icon(KIND[k][1]) : G.foes[k].icon || icon(G.foes[k].sign); b.append(i, el('span', null, KIND[k] ? KIND[k][0] : nameOf(k))); if (G.foes[k]?.tint) b.style.setProperty('--ico', G.foes[k].tint);
         if (G.grades && !KIND[k]) { const p = el('em', 'rb-pips'); for (const l in G.grades) p.append(el('u', recs.some(r => r.result === 'win' && r.level === l && kindOf(r) === k && G.counts(r)) ? 'on' : '')); b.append(p); }      // which levels were beaten

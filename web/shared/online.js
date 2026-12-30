@@ -802,7 +802,8 @@
     dialTimer = setTimeout(() => {
       if (conn !== c || c.open) return;
       const ice = c.peerConnection?.iceConnectionState;      // connected: the path stands, only the channel on it is still opening
-      if (Date.now() - dialAt < (ice === 'new' || ice === 'checking' ? DIAL_MAX_MS : ice === 'connected' || ice === 'completed' ? OPEN_MAX_MS : 0)) return armDial(c);
+      const mute = c.peerConnection?.signalingState === 'have-local-offer';      // no answer at all: the call may have gone to the page the host has just reloaded, so it is made again soon
+      if (Date.now() - dialAt < (mute ? Math.min(DIAL_MAX_MS, 5000 + 3000*attempts) : ice === 'new' || ice === 'checking' ? DIAL_MAX_MS : ice === 'connected' || ice === 'completed' ? OPEN_MAX_MS : 0)) return armDial(c);
       conn = null; try { c.close(); } catch {} onLost();
     }, 1000);
   }

@@ -158,6 +158,7 @@
     server: { host: HOST, key: SBKEY },      // for ai-remote.js: the address stands here only
     KEY, MAX, LEVEL, levelOf, MODE, modelOf, undosOf, quit, endOf, quitLine,
     // what the card of a saved game tells besides: a special ending, moves taken back
+    manyOnly: r => manyOnly(r),
     tags(r, usual) {
       const l = [endOf(r, usual), undosOf(r).length ? `무르기 ${undosOf(r).length}번` : '', r.twin ? 'AI와 같은 판 · 통계 제외' : '', ...(r.hr || [])].filter(Boolean); if (!l.length) return '';
       const e = el('span', 'rb-tags'); for (const t of l) e.append(el('i', null, t)); return e;
@@ -169,15 +170,17 @@
     here() { const at = /^#replay=([A-Za-z0-9_-]+)$/.exec(location.hash), g = (location.pathname.match(/([a-z0-9]+)(?:\.html|\/)?$/) || [])[1]; if (at) return this.find(g, at[1]); if (this.last && MoveList.texts.length < this.last.moveCount) this.last = null; return this.last; },
     // a game against an AI of this site that is going on in this browser, kept for twin(): { you, first, moves, times (tenths of a second), t0 }
     going(game, g) {
-      if (g.moves.length < 10) return; try { localStorage.setItem('qqq-going', JSON.stringify({ game, at: Date.now(), rec: { mode: 'ai', you: g.you, ...(g.first == null ? null : { first: g.first }), moves: g.moves, times: g.times.map(tenth), date: new Date().toISOString(), durationSec: Math.round((Date.now() - g.t0)/1000) } })); } catch {}
+      if (g.moves.length < 10) return; try { localStorage.setItem('qqq-going', JSON.stringify({ game, at: Date.now(), rec: { mode: 'ai', ...(g.ais && { mode: g.mode || 'ai', ais: g.ais }), you: g.you, ...(g.first == null ? null : { first: g.first }), moves: g.moves, times: g.times.map(tenth), date: new Date().toISOString(), durationSec: Math.round((Date.now() - g.t0)/1000) } })); } catch {}
     },
     // did the other side of an online game take its moves from an AI here? The same moves in the same order at the same time as a game against an AI, asked of the server
     // (supabase/same-game.sql) after the end, and again later: that other game may end a little after this one. done(n): n moves are the same.
     // g: { lines: [moves, the same on a turned board], you, first: I began, foe: [this move is the other's], times (ms), t0 }
     twin(game, g, done) {
-      if (g.foe.length < 10 || Records.noTwin || !(window.__sameTest || KEPT())) return; let own = null;
+      if ((g.foe || g.by).length < 10 || Records.noTwin || !(window.__sameTest || KEPT())) return; let own = null;
       try { const o = JSON.parse(localStorage.getItem('qqq-going') || 'null'), m = o?.rec?.moves; if (o && o.game === game && o.at > g.t0 && Array.isArray(m) && g.lines.some(l => l.slice(0, 10).every((x, i) => JSON.stringify(x) === JSON.stringify(m[i])))) own = o.rec; } catch {}
       const ask = { p_game: game, p_lines: g.lines, p_you: g.you, p_first: g.first, p_foe: g.foe, p_times: g.times.map(tenth), p_start: g.t0/1000 };
+      // seats: more than two may play, or one board may have people and computers side by side: each of these seats is asked for by itself (supabase/same-game-many.sql)
+      if (g.seats) { for (const s of g.seats) { const foe = g.by.map(x => x === s), go = k => setTimeout(() => rpc('same_game_many', { p_game: game, p_moves: g.lines[0], p_seat: s, p_foe: foe, p_times: ask.p_times, p_start: ask.p_start, p_own: k ? null : own }).then(n => n > 0 ? (this.mark(game, g.lines, n), done(n, s)) : k < 2 && go(k + 1)).catch(e => { if (/cloud 404/.test(e.message)) Records.noTwin = true; }), [2500, 20000, 90000][k]); if (foe.some(Boolean)) go(0); } return; }
       const go = k => setTimeout(() => rpc('same_game', { ...ask, p_own: k ? null : own }).then(n => n > 0 ? (this.mark(game, g.lines, n), done(n)) : k < 2 && go(k + 1)).catch(e => { if (/cloud 404/.test(e.message)) Records.noTwin = true; }), [2500, 20000, 90000][k]); go(0);
     },
     // a game found to be copied from an AI counts in nobody's statistics here (summary): the mark stays with the record on this device
@@ -219,7 +222,7 @@
     step: n => Math.max(20, Math.min(200, Math.LN10/400/(1/350 ** 2 + 7.5e-6*(n + 1)))), SETTLED: 10,
     // what a win against the AI is worth telling: how many in a row by now, whether that is more than ever, and whether it is the first one at this level
     prize(r) {
-      if (!r || r.mode !== 'ai' || r.result !== 'win' || r.watch) return null;
+      if (!r || r.mode !== 'ai' || r.result !== 'win' || r.watch || r.house) return null;
       const all = this.list(r.game).filter(x => x.mode === 'ai' && !x.watch), k = all.findIndex(x => x.id === r.id); if (k < 0) return null;
       const run = summary(all.slice(k)).cur, first = r.level !== 'auto' && !all.slice(k + 1).some(x => x.result === 'win' && levelOf(x) === levelOf(r) && x.engine === r.engine) && (!!r.engine || (this.stats(r.game)?.[r.level]?.w ?? 1) <= 1);
       return run > 1 || first ? { run, first, best: run > 1 && run > summary(all.slice(k + 1)).best } : null;
@@ -464,9 +467,11 @@
     if (diff === 1) return '어제';
     return (t.getFullYear() === a.getFullYear() ? '' : t.getFullYear() + '년 ') + (t.getMonth() + 1) + '월 ' + t.getDate() + '일';
   };
+  // three or four players by the usual rules: no house rule, but apart from the games of two all the same
+  const manyOnly = r => r.house?.np > 2 && (r.hr || []).length < 2;
   const modeText = r => (r.watch ? 'AI끼리' : MODE[r.mode] || r.mode || '') + (r.engine ? ' · ' + (r.engineName || r.engine) : r.model && Records.models ? ' · ' + (Records.models.info(r.model) || [r.model])[0] : '')
     + (r.mode === 'ai' && (Records.models ? Records.models.levels[r.level] : levelName(r)) && !(r.engine && !Records.models) ? ' · ' + (Records.models ? Records.models.levels[r.level] : levelName(r)) : '')
-    + (r.house ? ' · 하우스룰' + (r.hr || []).map(x => ' · ' + x).join('') : '') + (r.custom ? ' · 이어 둔 판' : '');
+    + (r.house ? (manyOnly(r) ? '' : ' · 하우스룰') + (r.hr || []).map(x => ' · ' + x).join('') : '') + (r.custom ? ' · 이어 둔 판' : '');
   const resText = r => ({ win: '승리', loss: '패배', draw: '무승부', p1: '선공 승', p2: '후공 승' })[r.result] || '';
   const modeKey = r => r.watch ? 'watch' : r.mode || '';
   const MODEF = { ai: 'AI 대전', local: '둘이서', online: '온라인', watch: 'AI끼리' };
@@ -619,7 +624,7 @@
         if (took) meta.push(`무르기 ${took}번`);
         if (r.durationSec > 0) meta.push(fmtDur(r.durationSec));
         if (endOf(r, USUAL[r.game])) meta.push(endOf(r, USUAL[r.game]));
-        if ((r.you === 0 || r.you === 1) && (r.first === 0 || r.first === 1)) meta.push(r.you === r.first ? '선공' : '후공');
+        if (!(r.house?.np > 2) && (r.you === 0 || r.you === 1) && (r.first === 0 || r.first === 1)) meta.push(r.you === r.first ? '선공' : '후공');
         if (r.shared) meta.push('공유받음');
         if (r.helped) meta.push('집계 제외');
         main.append(el('b', null, (opts.names ? (opts.names[r.game] || r.game) + ' · ' : '') + modeText(r)), el('small', null, meta.join(' · ')));

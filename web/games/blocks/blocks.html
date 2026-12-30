@@ -678,10 +678,10 @@ function status() {
   if (RV) { text = `기록 보기 · ${RV.k} / ${RV.total}`; btns.push(['닫기', closeReplay]); }
   else if (end) {
     const w = winners(), sc = totals(G.st).map((n, p) => [p, n]).sort((a, b) => b[1] - a[1]);
-    text = [w.length > 1 ? '무승부' : G.mode === 'local' ? `${nameOf(w[0])} 승리` : w[0] === G.mySeat ? '이겼어요!' : G.mode === 'ai' ? 'AI 승리' : '패배', ...(G.quit != null ? ['기권'] : []), ...(seatsOf(G.st) === 2 ? [sc.map(([p, n]) => `${T(nameOf(p))} ${n}`).join(' : ')] : sc.map(([p, n]) => `${T(nameOf(p))} ${n}`))].join(' · ');
+    text = [w.length > 1 ? '무승부' : G.mode === 'local' ? `${nameOf(w[0])} 승리` : w[0] === G.mySeat ? '이겼어요!' : G.mode === 'ai' ? 'AI 승리' : '패배', ...(G.quit != null ? ['기권'] : []), ...(seatsOf(G.st) === 2 ? [sc.map(([p, n]) => `${T(nameOf(p))} ${n}`).join(' : ')] : sc.map(([p, n]) => `${T(nameOf(p))} ${n}`)), ...(G.twin != null ? [nameOf(G.twin), TWIN] : [])].join(' · ');
     btns.push(['기록 보기', () => lookLive(G.moves.length)], ...(G.mode !== 'online' ? [['새 게임', askNew, true]] : SP.roomBtns(Online.alone)));
   }
-  else if (gone) { text = roomNote || '게임이 끝났어요'; btns.push(...SP.roomBtns(Online.alone)); }
+  else if (gone) { askTwin(); text = (roomNote || '게임이 끝났어요') + (G.twin != null ? ` · ${nameOf(G.twin)} · ${TWIN}` : ''); btns.push(...SP.roomBtns(Online.alone)); }
   line({ text, btns, end: end || gone, res: !end || G.mode === 'local' || winners().length > 1 ? 'end' : winners()[0] === G.mySeat ? 'win' : 'loss', prize: end && [G.prize, 'AI ' + LV[G.level]] });
 }
 function moves() {
@@ -700,19 +700,19 @@ let onlineSeat = -1;      // my seat while a room is on
 // the game again from a list of moves, as far as they are allowed: taking back, a room that is synced, a game left in the middle
 function rebuildFrom(list) {
   const st = BK.newState(seatsOf(G.st), G.st.N), kept = []; BK.settle(st); for (const m of list) { if (!isLegal(st, m)) break; BK.play(st, m); kept.push(m); }
-  Object.assign(G, { st, moves: kept, gen: ++gen, busy: false, ai: false, over: false, quit: null }); aim = null; StageScene.hush(0); turnStart();
+  Object.assign(G, { st, times: kept.map((_, i) => G.times?.[i] ?? null), turnAt: Date.now(), moves: kept, gen: ++gen, busy: false, ai: false, over: false, quit: null }); aim = null; StageScene.hush(0); turnStart();
 }
 function beginGame(from, undos = [], practice = false) {      // practice: gone on from a game looked at, kept nowhere
   Records.undos = undos;
   document.body.classList.remove('setup'); halt(); const on = onlineSeat >= 0, mode = on ? 'online' : cfg.mode; laid = false; toastText = ''; RV = null; peek = -1; aim = null; seatNear = 0;
-  G = { gen: ++gen, mode, mySeat: Math.max(0, onlineSeat), practice, level: cfg.level, aiSeats: mode === 'local' ? cfg.aiSeats.slice(0, cfg.np) : [], st: BK.newState(cfg.np, on ? 14 : cfg.size), moves: [], t0: Date.now(), busy: false, ai: false, over: false, quit: null }; BK.settle(G.st); if (from) rebuildFrom(from); else { turnStart(); if (mode !== 'online') Tour.first(); }
+  G = { gen: ++gen, mode, mySeat: Math.max(0, onlineSeat), practice, level: cfg.level, aiSeats: mode === 'local' ? cfg.aiSeats.slice(0, cfg.np) : [], st: BK.newState(cfg.np, on ? 14 : cfg.size), moves: [], times: [], t0: Date.now(), turnAt: Date.now(), busy: false, ai: false, over: false, quit: null }; BK.settle(G.st); if (from) rebuildFrom(from); else { turnStart(); if (mode !== 'online') Tour.first(); }
 }
 function halt() { Tour.end(); gen++; pending = null; sel = ghost = hold = null; pinned = false; StageScene.hush(0); replay.stop(); }
 function toSetup() { halt(); G = RV = null; toastText = ''; Setup.enter(() => { controls(); refresh(); }); }
 const startNew = () => { StageScene.hush(.5, 90); Setup.leave(() => beginGame()); };
 function turnStart() { if (G.st.over) { sel = ghost = hold = null; pinned = false; return endGame(); } G.busy = G.ai = false; regrip(); if (!isHuman(G.st.cur) && G.mode !== 'online') askAI(G.st.cur); refresh(); }
 function doMove(m) {
-  const my = G.gen, had = G.st.out.slice(), mine = isHuman(m.p); G.busy = true; G.ai = false; G.moves.push(m); BK.play(G.st, m); if (G.mode === 'online' && m.p === G.mySeat && window.Online) Online.sent(encMove(m)); if (!StageScene.on) sound('resin');
+  const my = G.gen, had = G.st.out.slice(), mine = isHuman(m.p); G.busy = true; G.ai = false; G.moves.push(m); G.times?.push(Date.now() - G.turnAt); G.turnAt = Date.now(); BK.play(G.st, m); if (ais().length && !G.demo && !G.practice) Records.going('blocks', { mode: G.mode, ais: ais(), you: 0, moves: G.moves.map(plain), times: G.times, t0: G.t0 }); if (G.mode === 'online' && m.p === G.mySeat && window.Online) Online.sent(encMove(m)); if (!StageScene.on) sound('resin');
   if (G.st.over) fin.start(still.matches || document.hidden ? 0 : 1900); StageScene.weight(own(m.p) === own(home()) ? .3 : .1); paint(); if (!sel || sel.p === m.p || G.st.over) { sel = ghost = hold = null; pinned = false; aim = null; } else regrip(); refresh();
   const left = G.st.out.findIndex((v, p) => v && !had[p]); if (left >= 0 && !G.st.over) setTimeout(() => { if (G?.gen === my && !G.over) say(`${G.st.two ? HUES[left] : nameOf(left)} · ${BK.scoreOf(G.st, left).left ? '둘 곳이 없어요' : '다 놓았어요'}`); }, 800);
   setTimeout(() => { if (G?.gen === my) turnStart(); }, mine ? 330 : StageScene.on && !still.matches ? 700 : 260);
@@ -740,10 +740,13 @@ function askAI(p) {
   G.busy = G.ai = true; const my = G.gen, n = G.moves.length, t0 = performance.now(), least = !n ? 1500 : G.st.out[home()] ? 200 : 520; setTimeout(() => { if (G?.gen === my && G.ai && G.moves.length === n) StageScene.hush(.7); }, least + 250);
   pick(p, m => setTimeout(() => { if (G?.gen !== my) return; StageScene.hush(0); if (RV) closeReplay(); if (!m) { G.st.out[p] = 1; BK.settle(G.st); return turnStart(); } doMove(m); }, Math.max(0, least - performance.now() + t0)));
 }
+// which seats the computer has, and whether somebody in a room played just what one of them did in a game set up beside it (records.js)
+const plain = ({ p, id, o, r, c }) => ({ p, id, o, r, c }), ais = () => G.st.two || G.mode === 'online' ? [] : [0, 1, 2, 3].slice(0, G.st.np).filter(p => !isHuman(p)), TWIN = '이 판을 AI와 똑같이 뒀어요';
+function askTwin() { const g = G; if (g.mode !== 'online' || g.asked || !g.moves.length) return; g.asked = true; Records.twin('blocks', { lines: [g.moves.map(plain)], by: g.moves.map(m => m.p), seats: [0, 1, 2, 3].slice(0, g.st.np).filter(p => p !== g.mySeat), times: g.times, t0: g.t0 }, (n, p) => { g.twin = p; if (G === g) refresh(); book.draw(); }); }
 function endGame() {
   Object.assign(G, { over: true, busy: false, ai: false }); const w = winners(), draw = w.length > 1, result = draw ? 'draw' : G.mode === 'ai' ? w[0] === 0 ? 'win' : 'loss' : 'p' + (w[0] + 1), scores = totals(G.st);
-  const rec = G.practice ? null : Records.save({ game: 'blocks', mode: G.mode, level: G.mode === 'ai' ? G.level : null, you: G.mode === 'ai' ? 0 : null, result, reason: G.quit != null ? 'resign' : 'nomoves', moveCount: G.moves.length, moves: G.moves.map(({ p, id, o, r, c }) => ({ p, id, o, r, c })), setup: { np: seatsOf(G.st), size: G.st.N }, scores, durationSec: Math.round((Date.now() - G.t0)/1000) });
-  if (rec) G.prize = Records.prize(rec); if (G.mode === 'ai' && !G.practice) Stats.record('blocks', G.level, result); refresh(); book.draw(); if (!closing()) ring();
+  const rec = G.practice ? null : Records.save({ game: 'blocks', mode: G.mode, level: G.mode === 'ai' ? G.level : null, you: G.mode === 'ai' ? 0 : null, result, reason: G.quit != null ? 'resign' : 'nomoves', moveCount: G.moves.length, moves: G.moves.map(plain), times: (G.times || []).map(t => t == null ? null : Math.round(t/100)), ...(ais().length && { ais: ais() }), setup: { np: seatsOf(G.st), size: G.st.N }, scores, durationSec: Math.round((Date.now() - G.t0)/1000) });
+  askTwin(); if (rec) G.prize = Records.prize(rec); if (G.mode === 'ai' && !G.practice) Stats.record('blocks', G.level, result); refresh(); book.draw(); if (!closing()) ring();
 }
 function undo() { if (sel) return letGo(); if (RV?.live) closeReplay(); if (!running() || G.busy) return; let k = G.moves.length - 1; while (k >= 0 && !isHuman(G.moves[k].p)) k--; if (k < 0) return; sound('back'); Records.cut(k); rebuildFrom(G.moves.slice(0, k)); }
 function askNew() {
@@ -837,12 +840,12 @@ wrap.addEventListener('click', e => { if (!G || !G.over || RV || closing() || G.
 function park() {
   Tour.end();
   if (!G || G.mode === 'online' || G.practice) return; if (!running()) { try { localStorage.removeItem('blocks-open'); } catch { } UI.float('blocks', false); return; }
-  try { localStorage.setItem('blocks-open', JSON.stringify({ mode: G.mode, level: G.level, np: seatsOf(G.st), size: G.st.N, aiSeats: G.aiSeats, moves: G.moves.map(encMove), undos: Records.undos, sec: Math.round((Date.now() - G.t0)/1000) })); } catch { } UI.float('blocks');
+  try { localStorage.setItem('blocks-open', JSON.stringify({ mode: G.mode, level: G.level, np: seatsOf(G.st), size: G.st.N, aiSeats: G.aiSeats, moves: G.moves.map(encMove), times: G.times, undos: Records.undos, sec: Math.round((Date.now() - G.t0)/1000) })); } catch { } UI.float('blocks');
 }
 function resume() {
   let r = null; try { r = JSON.parse(localStorage.getItem('blocks-open') || 'null'); } catch { } if (!r || !Array.isArray(r.moves) || !r.moves.length || ![2, 3, 4].includes(r.np) || !['ai', 'local'].includes(r.mode) || !LV[r.level]) return false;
   const st = BK.newState(r.np, r.size), list = []; BK.settle(st); for (const n of r.moves) { const m = decMove(n, st.cur); if (!isLegal(st, m)) return false; BK.play(st, m); list.push(m); } if (st.over) return false;
-  Object.assign(cfg, { mode: r.mode, level: r.level, np: r.np, ...(r.np === 2 ? { size: r.size === 20 ? 20 : 14 } : {}) }); if (r.mode === 'local' && Array.isArray(r.aiSeats)) cfg.aiSeats = [0, 1, 2, 3].map(i => !!r.aiSeats[i]); controls(); Setup.leave(() => { beginGame(list, Records.undosOf(r)); G.t0 = Date.now() - (r.sec || 0)*1000; UI.back('blocks'); say('두던 판을 이어서 해요'); }); return true;
+  Object.assign(cfg, { mode: r.mode, level: r.level, np: r.np, ...(r.np === 2 ? { size: r.size === 20 ? 20 : 14 } : {}) }); if (r.mode === 'local' && Array.isArray(r.aiSeats)) cfg.aiSeats = [0, 1, 2, 3].map(i => !!r.aiSeats[i]); controls(); Setup.leave(() => { beginGame(list, Records.undosOf(r)); G.t0 = Date.now() - (r.sec || 0)*1000; G.times = G.moves.map((_, i) => r.times?.[i] ?? null); UI.back('blocks'); say('두던 판을 이어서 해요'); }); return true;
 }
 SP.parking(park); addEventListener('hashchange', () => { if (!fromHash() && RV && !RV.live) closeReplay(); });
 

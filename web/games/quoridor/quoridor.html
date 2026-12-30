@@ -168,6 +168,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
 <script src="../quoridor-scene.js"></script>
 <script src="../house.js"></script>
 <script src="../quoridor-house.js"></script>
+<script src="../quoridor-many.js"></script>
 <script src="../quoridor-sound.js"></script>
 <script src="../online.js"></script>
 <script src="../ai-remote.js"></script>
@@ -1791,7 +1792,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     const H = AI_LEVELS.hard, t = {easy: [500, 25, false], normal: [1500, 100, true], hard: [H.time, (H.opts.mcts || {}).min || 400, true]}[key] || [1500, 100, true];
     return {...H, time: t[0], opts: {...H.opts, cnn: net, mcts: {...(H.opts.mcts || {}), min: t[1]}, trap: t[2] ? H.opts.trap : false}};
   }
-  const aiMoves = seat => mode === 'ai' && (seat === 1 - mySeat || watch);
+  const aiMoves = seat => mode === 'ai' && (NP > 2 ? seat !== mySeat : seat === 1 - mySeat || watch);
   let aiThinking = false;
   let pondering = false, ponderTimer = 0;   // the AI reading ahead on the player's time (setPondering)
   let aiTok = 0;              // bumped whenever a pending AI reply is no longer wanted
@@ -1835,7 +1836,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   const inks = () => NP > 2 ? [0, 1, 5, 6] : homeSeat() === 0 ? [0, 1] : [1, 0];                                  // the same for the scene
   const seatsNow = () => Array.from({length: NP}, (_, i) => i), stock = () => state.wallsLeft[mySeat] > 0 || !!lifted, away1 = s => H ? Math.min(...seatsNow().filter(p => p !== s).map(p => shortestDist(state, p) ?? 99)) : shortestDist(state, 1 - s);
   let resigned = null;      // the seat that gave this game up
-  const resultWinner = () => resigned !== null && !view && NP === 2 ? 1 - resigned : winner(state);
+  const resultWinner = () => resigned !== null && !view ? NP === 2 ? 1 - resigned : 8 : winner(state);      // 8: given up against two or three, nobody has won
   function wallKey(r,c,o){ return r+','+c+','+o; }
   // the board takes no moves: a past position (unless it is being analysed), a finished game, the settings
   const shut = () => (!film && isSetup()) || (view ? !view.lab : gameOver), closed = shut;
@@ -1947,7 +1948,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     }
   } catch {}
   function applyRating(){
-    if(mode!=='ai' || ratedDone || moveList.length < 4) return;
+    if(mode!=='ai' || H || ratedDone || moveList.length < 4) return;
     ratedDone = true;
     if(!rated){ lastEloChange = {unrated: true}; return; }
     const e = loadElo(), now = P.eloAfter(e, aiElo() + ((window.__qFirst | 0) === mySeat ? -FIRST_EDGE : FIRST_EDGE), resultWinner() === mySeat ? 1 : 0);
@@ -2515,7 +2516,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   let marksKey = '';
   // what is played from now on: the options of quoridor-house.js, or null for the usual game of two
   function setRule(o){
-    H = o ? QuoridorHouse.clean(o) : null; NP = H ? H.np : 2; BOARD = H ? H.n : 9; WALL = BOARD - 1; STEP = 496/(BOARD - 1/7); CELL = STEP*6/7; GAP = STEP/7; lifted = null; TILES = tilesOf();
+    H = o ? QuoridorHouse.clean(o) : null; if(H && H.np > 2) QuoridorMany.warm(); NP = H ? H.np : 2; BOARD = H ? H.n : 9; WALL = BOARD - 1; STEP = 496/(BOARD - 1/7); CELL = STEP*6/7; GAP = STEP/7; lifted = null; TILES = tilesOf();
     if(mounted) StageScene.use(QuoridorScene.of(NP));
     $('ruleTag').hidden = !H; setLine($('ruleTag'), H ? tagsOf(H).join(' · ') : ''); $('copyCode').hidden = !!H; document.body.classList.toggle('many', NP > 2); seatBars();
   }
@@ -2726,13 +2727,14 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   function nameOf(c){
     if(view && view.lab) return view.lab.names[c];
     if(mode === 'local') return colorName(c);
+    if(NP > 2 && c !== mySeat) return colorName(c);
     if(mode === 'ai' && view && view.replay && c !== mySeat) return recFoe(view.replay);
     if(mode === 'ai' && watch) return c === mySeat ? engineName(myEngine) : engineName(oppEngine);
-    if(c === mySeat) return '나'; if(NP > 2) return colorName(c);
+    if(c === mySeat) return '나';
     return mode === 'ai' ? engineName(oppEngine) : '상대';
   }
   // the engine on a seat in an AI game (null = a person) and whether it is still starting up
-  function seatEngine(c){ return mode !== 'ai' ? null : c === mySeat ? (watch ? myEngine : null) : oppEngine; }
+  function seatEngine(c){ return mode !== 'ai' ? null : NP > 2 && c !== mySeat ? 'many' : c === mySeat ? (watch ? myEngine : null) : oppEngine; }
   function engineIniting(id){ return id === 'ours' ? !(aiWasm && performance.now() > 900) : !!(id && bridgeWarming[id.replace(/^br:/, '')]); }
   setTimeout(() => { try { refreshAll(); } catch {} }, 950);
   // three or four players: the others side by side above the board, from the left to the right as they sit there
@@ -2752,15 +2754,16 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
       const thinks = !gameOver && state.turn === c && (person || c !== mySeat && (mode === 'ai' ? aiThinking : mode === 'online' && onlineOn()));
       const off = remoteTheseus && !remoteUp && !gameOver && /^(br:)?theseus$/.test(seatEngine(c) || '');
       const cls = 'seat-bar ' + (you ? 'you' : 'opp') + (!gameOver && state.turn === c ? ' active' : '')
-        + (gameOver && w === c ? ' won' : '') + (gameOver && w !== null && w !== c ? ' lost' : '') + (!gameOver && mode === 'online' && c !== mySeat && !onlineOn() || off ? ' away' : '') + (thinks ? ' thinking' : '') + (!gameOver && engineIniting(seatEngine(c)) ? ' init' : '');
+        + (gameOver && w === c ? ' won' : '') + (gameOver && w !== null && (w === 8 ? c === resigned : w !== c) ? ' lost' : '') + (!gameOver && mode === 'online' && c !== mySeat && !onlineOn() || off ? ' away' : '') + (thinks ? ' thinking' : '') + (!gameOver && engineIniting(seatEngine(c)) ? ' init' : '');
       if(bar.className !== cls) bar.className = cls;
       if(NP > 2) bar.style.setProperty('--c', seatColor(c)); else bar.style.removeProperty('--c');
       setLine($('name' + key), nameOf(c));
       const ai = $('ai' + key); ai.hidden = !!H || mode !== 'local' || gameOver || !!view || isSetup(); ai.onclick = () => takeOver(c);
       const sub = $('sub' + key);
       // another engine has no level and an AI-vs-AI game no player rating: the label only shows our AI's level then
-      sub.hidden = mode !== 'ai';
-      if(mode === 'ai'){
+      sub.hidden = mode !== 'ai' || NP > 2 && you;
+      if(mode === 'ai' && NP > 2) setLine(sub, LEVEL_NAME[view && view.replay ? view.replay.level : aiLevelKey] || '');
+      else if(mode === 'ai'){
         const e = loadElo();
         // AI vs AI: each seat its own level (our side's above, the other side's from 상대 난이도)
         setLine(sub, you && !watch ? (e.n < Records.SETTLED ? `${e.r}?` : String(e.r)) : withElo(LEVEL_NAME[view && view.replay ? view.replay.level : watch && c === mySeat ? myLevelKey : aiLevelKey] || '', view && view.replay ? view.replay.foe : aiElo()));
@@ -2825,11 +2828,12 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     renderViewer();
     // did the other side copy an AI's game? (records.js); the board may be turned or mirrored there
     if((over || gone) && !H && mode === 'online' && twin.of !== gameStart){ const at = gameStart, l = moveList.slice(), f = l[0]?.[0]; twin = {of: at, n: 0}; if(l.length) Records.twin('quoridor', {lines: [[0, 0], [1, 1], [0, 1], [1, 0]].map(([a, b]) => l.map(([, m]) => turnedCode(encodeMove(m), a, b))), you: mySeat, first: f === mySeat, foe: l.map(([s]) => s !== mySeat), times: times.slice(0, l.length), t0: at}, n => { if(twin.of === at){ twin.n = n; updateStatus(); } renderRecords(); }); }
-    const copied = mode === 'online' && twin.of === gameStart && twin.n > 0 ? ' · 상대가 이 판을 AI와 똑같이 뒀어요' : '';
+    if((over || gone) && NP > 2 && QuoridorMany.knows(H) && mode === 'online' && twin.of !== gameStart){ const at = gameStart; twin = {of: at, n: 0}; if(moveList.length) Records.twin('quoridor', {lines: [codes()], by: moveList.map(([s]) => s), seats: seatsNow().filter(s => s !== mySeat), times: times.slice(0, moveList.length), t0: at}, (n, s) => { if(twin.of === at){ twin.n = n; twin.by = s; updateStatus(); } renderRecords(); }); }
+    const copied = mode === 'online' && twin.of === gameStart && twin.n > 0 ? twin.by !== undefined ? ` · ${colorName(twin.by)} · 이 판을 AI와 똑같이 뒀어요` : ' · 상대가 이 판을 AI와 똑같이 뒀어요' : '';
     if(view){      // shown by the player (renderViewer); the line itself stays for fx.js, which steps on by a tap on the board
       text = `기록 보기 · ${view.n} / ${view.codes.length}`; add('닫기', closeReplay);
     } else if(over){
-      text = (w === 9 ? '무승부' + ({repeat: ' · 같은 자리가 세 번 나왔어요', long: ' · 판이 너무 길어졌어요', stuck: ' · 아무도 움직일 수 없어요'}[state.h?.reason] || '') : NP > 2 && w !== mySeat || mode === 'local' ? `${colorName(w)} 승리` : mode === 'ai' && watch ? `${nameOf(w)} 승리` : w === mySeat ? '이겼어요!' : mode === 'ai' ? `${engineName(oppEngine)} 승리` : '패배') + (resigned !== null ? ' · 기권' : '') + ` · ${moveList.length}수`;
+      text = (w === 9 ? '무승부' + ({repeat: ' · 같은 자리가 세 번 나왔어요', long: ' · 판이 너무 길어졌어요', stuck: ' · 아무도 움직일 수 없어요'}[state.h?.reason] || '') : w === 8 ? '패배' : NP > 2 && w !== mySeat || mode === 'local' ? `${colorName(w)} 승리` : mode === 'ai' && watch ? `${nameOf(w)} 승리` : w === mySeat ? '이겼어요!' : mode === 'ai' ? `${engineName(oppEngine)} 승리` : '패배') + (resigned !== null ? ' · 기권' : '') + ` · ${moveList.length}수`;
       if(custom) text += ' · 이어 둔 판은 저장하지 않아요';
       else if(mode === 'ai' && lastEloChange) text += ' · ' + (lastEloChange.unrated ? 'Elo 미반영' : P.eloLine(lastEloChange.from, lastEloChange.to));
       if(mode === 'online' && notice) text += ' · ' + notice; text += copied;
@@ -3165,7 +3169,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     const seat = state.turn, from = {...state.pawns[seat]}, way = mv.type === 'wall' && !loading ? away1(seat) : 0;
     moveList.push([seat, mv]);
     if(!loading) times[moveList.length - 1] = mode === 'ai' && aiMoves(seat) && aiSpent !== null ? aiSpent : Math.max(0, Date.now() - turnAt); aiSpent = null;
-    turnAt = Date.now(); if(mode === 'ai' && !loading && !watch && !custom) Records.going('quoridor', {you: mySeat, first: window.__qFirst | 0, moves: codes(), times, t0: gameStart});
+    turnAt = Date.now(); if(mode === 'ai' && !loading && !watch && !custom) Records.going('quoridor', {you: mySeat, ...(NP > 2 && {ais: seatsNow().filter(s => s !== mySeat)}), first: window.__qFirst | 0, moves: codes(), times, t0: gameStart});
     if(!H) posHistory.push(AI.positionKey(state)); else if(lifted){ lifted = null; toast = ''; }
     applyMove(state, mv);
     lastMove = {seat, mv, from};
@@ -3203,10 +3207,10 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     const w = resultWinner(), local = mode === 'local';
     const result = w === 9 ? 'draw' : local ? 'p' + (w + 1) : (w === mySeat ? 'win' : 'loss');
     const rec = Records.save({
-      game: 'quoridor', mode, level: mode === 'ai' ? aiLevelKey : null, ...(mode === 'ai' && eloKnown() ? {foe: aiElo()} : {}), you: local ? null : mySeat,
-      result, reason: resigned !== null ? 'resign' : state.h && state.h.reason || 'goal', moveCount: moveList.length, moves: codes(), first: window.__qFirst | 0, ...(H && {house: H, hr: tagsOf(H)}),
+      game: 'quoridor', mode, level: mode === 'ai' ? aiLevelKey : null, ...(mode === 'ai' && !H && eloKnown() ? {foe: aiElo()} : {}), you: local ? null : mySeat,
+      result, reason: resigned !== null ? 'resign' : state.h && state.h.reason || 'goal', moveCount: moveList.length, moves: codes(), ...(mode === 'ai' && NP > 2 && {ais: seatsNow().filter(s => s !== mySeat)}), first: window.__qFirst | 0, ...(H && {house: H, hr: tagsOf(H)}),
       // engine / watch: another engine, AI-vs-AI (kept apart in stats)
-      ...(mode === 'ai' && !fair ? {helped: true} : {}), ...(mode === 'ai' && oppEngine !== 'ours' ? {engine: oppEngine, engineName: engineName(oppEngine)} : mode === 'ai' ? {model: ourModel === 'cnn' ? 'ariadne' : 'teichos'} : {}), ...(mode === 'ai' && watch ? {watch: true} : {}),
+      ...(mode === 'ai' && !fair ? {helped: true} : {}), ...(NP > 2 ? {} : mode === 'ai' && oppEngine !== 'ours' ? {engine: oppEngine, engineName: engineName(oppEngine)} : mode === 'ai' ? {model: ourModel === 'cnn' ? 'ariadne' : 'teichos'} : {}), ...(mode === 'ai' && watch ? {watch: true} : {}),
       durationSec: Math.round((Date.now() - gameStart) / 1000), times: Array.from({length: moveList.length}, (_, i) => times[i] == null ? null : Math.round(times[i] / 100)),   // tenths of a second
     });
     prize = tookBack ? null : Records.prize(rec); if(rec) renderRecords();
@@ -3240,9 +3244,9 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   }
   function resume(){
     let r = null; try { r = JSON.parse(localStorage.getItem('qq-open')); } catch {}
-    if(r?.house && r.mode === 'local') setRule(r.house);
+    if(r?.house) setRule(r.house);
     if(!r || !['ai', 'local'].includes(r.mode) || !Array.isArray(r.moves) || !r.moves.length || !playable(r.moves, r.first | 0)) return setRule(null);
-    mode = r.mode; mySeat = r.mySeat ? 1 : 0; if(mode === 'local') localFirst = r.first | 0;
+    mode = r.mode; mySeat = NP > 2 ? Math.min(NP - 1, r.mySeat | 0) : r.mySeat ? 1 : 0; if(NP > 2) players = NP; if(mode === 'local') localFirst = r.first | 0;
     Setup.leave(); syncControls(); applyRotation(true); rebuild(r.moves, r.first | 0);
     times = r.times || []; Records.undos = Records.undosOf(r); rated = !!r.rated; fair = !!r.fair; custom = !!r.custom; tookBack = !!r.tookBack; gameStart = Date.now() - (r.sec || 0)*1000; turnAt = Date.now();
     refreshAll(); UI.back('quoridor'); setToast('두던 판을 이어서 해요'); if(aiMoves(state.turn)) scheduleAiTurn();
@@ -3296,6 +3300,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     return true;
   }
   function startPonder(){
+    if(H) return;
     if(startSolvePonder() && !aiLevel.mponder) return;
     if(mode === 'ai' && !watch && oppEngine === 'ours' && aiLevel.mponder && !gameOver && !view && state.turn === mySeat && aiWorker){ startNetPonder(); return; }
     if(!(mode === 'ai' && !watch && oppEngine === 'ours' && aiLevel.ponder && !gameOver && !view && state.turn === mySeat && aiWorker)) return;
@@ -3330,9 +3335,18 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     }
     return t.slice(-n);
   }
+  // three or four players: every other seat is the computer's (quoridor-many.js); rules it does not know, or no worker: the plain walker
+  const manyMove = (seat, level) => (QuoridorMany.knows(state.h?.opt) ? QuoridorMany.ask(state.h, level, gameStart % 99991 + moveList.length*7919) : Promise.resolve(-1)).then(k => k >= 0 && QuoridorHouse.next(state.h, k) ? k : walk(seat));
+  function manyTurn(){
+    aiThinking = true; const tok = ++aiTok, at = state, t0 = Date.now(), least = StageScene.on && !still.matches ? 620 : 260; refreshAll();
+    manyMove(state.turn, aiLevelKey).then(k => { aiSpent = Date.now() - t0; setTimeout(() => {
+      if(tok !== aiTok || mode !== 'ai' || state !== at || gameOver) return; aiThinking = false; StageScene.hush(0); if(k >= 0) play(k); else refreshAll();
+    }, Math.max(0, least - aiSpent)); });
+    setTimeout(() => { if(tok === aiTok && aiThinking) StageScene.hush(0.85); }, least + 500);
+  }
   function scheduleAiTurn(){
     if(gameOver || view || !aiMoves(state.turn)) return;
-    remoteLost = null;
+    remoteLost = null; if(NP > 2) return manyTurn();
     aiThinking = true; clearTimeout(ponderTimer); pondering = false;   // the AI's own turn: pondering is over
     // net pondering stops on every worker (its playouts stay in the kept tree), so none takes CPU from the move search
     if(aiLevel.mponder) for(const w of [aiWorker, ...(pool || [])]) if(w && !w.dead) w.postMessage({mponder: null});
@@ -3494,7 +3508,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     Setup.enter(() => { syncControls(); applyRotation(true); refreshLegalWalls(); refreshAll(); });
   }
   function startNew(){
-    if(remoteIn() && !remoteUp){ checkRemote().then(ok => ok ? startNew() : isSetup() ? setSetupNote(REMOTE_OFF) : setToast(REMOTE_OFF)); return; }
+    if(!(mode === 'ai' && players > 2) && remoteIn() && !remoteUp){ checkRemote().then(ok => ok ? startNew() : isSetup() ? setSetupNote(REMOTE_OFF) : setToast(REMOTE_OFF)); return; }
     setSetupNote(''); StageScene.hush(0.5, 90); Setup.leave(mode === 'local' ? startLocalGame : startAiGame);
   }
   // opening animation (CSS-driven; the class is dropped when it ends)
@@ -3507,14 +3521,14 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   // the clock of the first move starts once the camera has landed
   const landed = () => { if(StageScene.on && !still.matches) turnAt = Date.now() + 1300; };
   function startAiGame(){
-    setRule(null); mode = 'ai'; if(/[?&](foe|level|first)=/.test(location.search)) dropLink(); else keepLast();
-    mySeat = aiFirst ? 1 : 0;
+    setRule(players > 2 ? {np: players} : null); if(NP > 2){ watch = false; if(aiLevelKey === 'custom'){ aiLevelKey = 'hard'; aiLevel = levelFor('hard'); } } mode = 'ai'; if(/[?&](foe|level|first|n)=/.test(location.search)) dropLink(); else keepLast();
+    mySeat = !aiFirst ? 0 : NP > 2 ? QuoridorHouse.order(NP).at(-1) : 1;
     userFlipped = false; applyRotation(true);
     resetBoard();
-    if(!eloKnown()) rated = false;
+    if(H || !eloKnown()) rated = false;
     syncControls(); landed();
     playIntro();
-    if(mySeat === 1){ const t = aiTok; setTimeout(() => { if(t === aiTok) scheduleAiTurn(); }, 1500); } else scheduleAiTurn();
+    if(mySeat !== 0){ const t = aiTok; setTimeout(() => { if(t === aiTok) scheduleAiTurn(); }, 1500); } else scheduleAiTurn();
   }
   function startLocalGame(){
     mode = 'local'; dropLink(); setRule(chosen(players));
@@ -3529,7 +3543,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     if(!isSetup() && moveList.length && !gameOver && mode !== 'online') UI.dropGame(go); else go();
   }
   // how many play, and by which rules (house.js). Three or four play by the rules of the box: five walls each, seats in the middle of their side
-  let players = 2; try { const n = +localStorage.getItem('qqq-q-np'); if([3, 4].includes(n)) players = n; } catch {}
+  let players = 2; try { const n = +localStorage.getItem('qqq-q-np'); if([3, 4].includes(n)) players = n; } catch {} { const u = new URLSearchParams(location.search), n = +u.get('n'); if(u.has('with') || u.has('foe')) players = [3, 4].includes(n) ? n : 2; }
   const optsOf = (v, np, rand = Math.random) => { const n = +v.size, full = {5: 4, 7: 8, 9: 10, 11: 12}[n], each = np === 2 ? full : Math.ceil(full/2); return QuoridorHouse.clean({n, np, race: v.race, wrap: v.wrap === 'on', acts: +v.acts, recycle: v.recycle === 'on', walls: Array.from({length: np}, (_, p) => Math.max(0, each - (p ? 0 : +v.walls))), col: v.start === 'random' && v.race !== 'corner' ? Math.floor(rand()*n) : -1}); };
   const HOUSE = House({id: 'quoridor', store: 'quo-', rules: [
     {key: 'size', name: '판 크기', about: '작은 판은 벽도 적어요 · 5칸 4개, 7칸 8개, 11칸 12개', sign: '<rect x="4.500" y="4.500" width="15" height="15" rx="2.500"/><path d="M12 4.500v15M4.500 12h15"/>', options: [['9', '9×9'], ['5', '5×5'], ['7', '7×7'], ['11', '11×11']]},
@@ -3564,10 +3578,10 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     $('tabLocal').setAttribute('aria-selected', mode === 'local');
     if(mode === 'online'){ $('tabAi').setAttribute('aria-selected', 'false'); $('tabLocal').setAttribute('aria-selected', 'false'); }
     levelRow.hidden = mode !== 'ai'; colorRow.hidden = mode === 'online' || mode === 'local' && (players > 2 || HOUSE.on);
-    { const idle = mode === 'online' && $('olIdle'), row = $('playerRow'); for(const e of [row, HOUSE.row]){ e.hidden = mode === 'ai'; if(idle ? e.parentNode !== idle : e.parentNode !== $('prepMain')) idle ? idle.insertBefore(e, $('olFirst')) : $('prepSum').before(e); } for(const b of $('playerSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === players); }
+    { const idle = mode === 'online' && $('olIdle'), row = $('playerRow'); for(const e of [row, HOUSE.row]){ e.hidden = mode === 'ai' && e !== row; if(idle ? e.parentNode !== idle : e.parentNode !== $('prepMain')) idle ? idle.insertBefore(e, $('olFirst')) : $('prepSum').before(e); } for(const b of $('playerSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === players); }
     const cb = $('colorSeg').children; cb[0].textContent = mode === 'local' ? '파랑이 먼저' : watch ? `${engineName(myEngine)} 먼저` : '내가 먼저'; cb[1].textContent = mode === 'local' ? '주황이 먼저' : watch ? `${engineName(oppEngine)} 먼저` : 'AI가 먼저';
     // the opponent first; the level is our AI's (hidden when another engine plays you); watching only against another engine
-    $('engineRow').hidden = mode !== 'ai';
+    const many = mode === 'ai' && players > 2; $('engineRow').hidden = mode !== 'ai' || many;
     renderPick();
     levelRow.hidden = mode !== 'ai';
     const ext = bridgeEngines.find(e => e.id === oppEngine), L = ext?.levels;
@@ -3579,12 +3593,13 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
       : !ext ? (ourModel === 'cnn' ? {easy: '가볍게 읽고 바로 둬요', normal: '몇 배 더 읽고 함정도 살펴요', hard: '3.5초 생각하고 함정도 살펴요'} : {easy: '2수 앞까지 읽어요', normal: '6수 앞까지 읽어요', hard: '3.5초 생각해요'})[aiLevelKey]
       : LS ? (oppEngine === 'sigma' ? `${LS}초까지 생각해요` : `${LS}초 생각해요`)
       : ONLINE.includes(oppEngine) ? '두는 수를 그 서버로 보내요' : '');
-    $('advBox').hidden = noCustom || !(KNOBS[custModel()] || []).length;
+    if(many) setLine($('levelHint'), {easy: '가볍게 보고 바로 둬요', normal: '벽까지 살펴보고 둬요', hard: '1.5초 생각해요'}[aiLevelKey] || '');
+    $('advBox').hidden = many || noCustom || !(KNOBS[custModel()] || []).length;
     if(!$('advBox').hidden) renderAdv();
     // AI vs AI: the AI in the player's seat, its model and level (세부 설정)
     $('watchSw').checked = watch; $('ai2Box').hidden = !watch;
     if(watch){ renderPick2(); for(const b of $('myLevelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === myLevelKey); }
-    $('prepMore').hidden = mode !== 'ai';
+    $('prepMore').hidden = mode !== 'ai' || many;
     $('startRow').hidden = mode === 'online';   // online: the lobby is the setup
     undoBtn.disabled = mode === 'online' || (mode === 'ai' && oppEngine === 'qrun');
     const LN = oppEngine === 'qrun' ? {easy: '짧게', normal: '보통', hard: '길게', custom: '직접'} : LEVEL_NAME;
@@ -3737,7 +3752,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     const keep = moveList.slice();
     if(mode === 'local') keep.pop();          // two people: take back just the last move
     else {
-      if(keep.length && keep[keep.length-1][0] !== mySeat) keep.pop();
+      while(keep.length && keep[keep.length-1][0] !== mySeat) keep.pop();
       if(keep.length && keep[keep.length-1][0] === mySeat) keep.pop();
     }
     const practice = custom;
@@ -3746,7 +3761,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     if(aiMoves(state.turn)) scheduleAiTurn();
   };
   // 기권: the player, or the side to move of two at one board, gives the game up
-  const running = () => !isSetup() && NP === 2 && (mode === 'local' || mode === 'ai' && !watch) && !(view && (view.replay || view.lab)) && moveList.length > 0 && !gameOver;
+  const running = () => !isSetup() && (NP === 2 || mode === 'ai') && (mode === 'local' || mode === 'ai' && !watch) && !(view && (view.replay || view.lab)) && moveList.length > 0 && !gameOver;
   function resign(){
     if(!running()) return; exitView(); aiTok++; aiThinking = false; stopPonder(); pendingWall = null; pendingMove = null; setToast('');
     resigned = mode === 'ai' ? mySeat : state.turn; gameOver = true; applyRating(); saveRecord(); refreshLegalWalls(); refreshAll();
@@ -3754,7 +3769,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   function askWhichNew(){
     const T = x => window.I18n && I18n.t ? I18n.t(x) : x;
     if(running()) return UI.giveUp(resign, mode === 'local' && colorName(1 - state.turn));
-    UI.newGame({foe: mode === 'ai' && !watch && `${T(engineName(oppEngine))} ${T(LEVEL_NAME[aiLevelKey])}`, lost: moveList.length && !gameOver, again(){ exitView(); startNew(); }, other(){ exitView(); toSetup(); }});
+    UI.newGame({foe: NP > 2 && mode === 'ai' ? `${T(NP + '인')} · ${T(LEVEL_NAME[aiLevelKey])}` : mode === 'ai' && !watch && `${T(engineName(oppEngine))} ${T(LEVEL_NAME[aiLevelKey])}`, lost: moveList.length && !gameOver, again(){ exitView(); startNew(); }, other(){ exitView(); toSetup(); }});
   }
   $('newBtn').onclick = () => mode === 'online' ? window.Online.requestRematch() : askWhichNew();
   $('tabAi').onclick = () => setMode('ai');
@@ -3867,8 +3882,8 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   };
   $('startBtn').onclick = startNew;
   // ?with=ai&foe=cnn&level=easy&first=2: the lobby as somebody else had it, for this visit
-  const ASKED = ['with', 'foe', 'level', 'first'];
-  $('linkBtn').onclick = () => { const q = new URLSearchParams({with: mode}); if(mode === 'ai'){ q.set('foe', pickId()); if(aiLevelKey !== 'custom') q.set('level', aiLevelKey); } q.set('first', (mode === 'local' ? localFirst : aiFirst) ? 2 : 1); P.sendLink(location.origin + location.pathname + '?' + q); };
+  const ASKED = ['with', 'foe', 'level', 'first', 'n'];
+  $('linkBtn').onclick = () => { const q = new URLSearchParams({with: mode}); if(mode !== 'online' && players > 2) q.set('n', players); if(mode === 'ai'){ if(players < 3) q.set('foe', pickId()); if(aiLevelKey !== 'custom') q.set('level', aiLevelKey); } q.set('first', (mode === 'local' ? localFirst : aiFirst) ? 2 : 1); P.sendLink(location.origin + location.pathname + '?' + q); };
   function dropLink(){ const q = new URLSearchParams(location.search); if(!ASKED.some(k => q.has(k))) return; for(const k of ASKED) q.delete(k); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash); }
   // the last choices come back on the next visit (Theseus once it answers)
   const keepLast = () => { try { localStorage.setItem('qqq-q-last', JSON.stringify({foe: pickId(), level: aiLevelKey, first: aiFirst ? 1 : 0})); } catch {} };
@@ -3972,7 +3987,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
         if(!moveList.length && JSON.stringify(d?.house ?? null) !== JSON.stringify(H)){ setRule(d?.house ?? null); applyRotation(); resetBoard(); }
         refreshLegalWalls(); refreshAll();
       },
-      aiPlay(seat, done){ const at = gameStart, n = moveList.length; setTimeout(() => { const k = gameStart === at && moveList.length === n && !gameOver ? walk(seat) : -1; if(k < 0) return done(-1); exitView(); done(play(k) ? k : -1); }, 750); },
+      aiPlay(seat, done){ const at = gameStart, n = moveList.length; manyMove(seat, 'normal').then(k => setTimeout(() => { if(k < 0 || gameStart !== at || moveList.length !== n || gameOver) return done(-1); exitView(); done(play(k) ? k : -1); }, 700)); },
       load(ms){ if(ms[0]?.house){ told = true; setRule(ms[0].house); applyRotation(); ms = ms.slice(1); } else if(ms.length && H) setRule(null); rebuild(ms); },
       play: m => { exitView(); return play(m); },
       moves: () => H ? [{house: H}, ...codes()] : codes(),
