@@ -839,7 +839,7 @@
       if (film) return film.draw();
       if (setup()) { letters(); says.textContent = ''; if (StageScene.on || !pose) layer.innerHTML = ''; else flat(pose); return; }
       const { g, n } = cur(), s = now(), L = g.line, m = tour && tour.list[tour.k], ui = { ...(myTurn() ? hand.ui() : {}), can: myTurn(), past: !!view, color: seat => side(g, seat), better: m ? rawAt(L.at[m.i])?.best : null, played: m ? L.codes[m.i] : null };
-      const p = { ...G.scene(s, n ? L.at[n - 1] : null, n ? L.codes[n - 1] : null, ui), flip: flipped(), win: s.over === null ? null : s.over === 2 ? -1 : side(g, s.over), turn: side(g, s.turn), near: side(g, homeOf(g)), mine: myTurn(), settle: settle(), fast, made: n };
+      const p = { ...G.scene(s, n ? L.at[n - 1] : null, n ? L.codes[n - 1] : null, ui), flip: flipped(), win: s.over === null ? null : s.over === 2 ? -1 : side(g, s.over), turn: side(g, s.turn), near: side(g, homeOf(g)), mine: myTurn(), settle: settle(), fast, made: n, across: g.mode === 'local' && !!G.facing };
       if (!PREF.hint && ui.better == null) plain(p);
       if (Records.quit(s.reason)) Object.assign(p, { win: null, quit: side(g, 1 - s.over), turn: side(g, s.over), sweep: false });      // given up: no feast on the board, the light goes to the other side and the men of this one go dark
       StageScene.sync(p); letters(); sayMoves(s, ui.played, ui.better); wrap.classList.toggle('over', s.over !== null && !closing()); if (StageScene.on) { if (layer.firstChild) layer.textContent = ''; } else flat(p);

@@ -680,6 +680,8 @@
       h.animate([{ opacity: 1, transformOrigin: '0 50%', transform: `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${a.s/b.s})` }, { opacity: 1, transformOrigin: '0 50%', transform: 'none' }], { id: 'flies', duration: 620, easing: 'cubic-bezier(.3,.9,.25,1)' });
     };
   }
+  // the lobby has just come up: a press meant for what was there before does not start the next game
+  let up = -1e9; document.addEventListener('click', e => { if (e.detail && performance.now() - up < 550 && e.target.closest?.('.rail')) { e.preventDefault(); e.stopPropagation(); } }, true);
   const Setup = {
     on() { return target ?? document.body.classList.contains('setup'); },
     // a game comes onto the lit table: what stands around the board appears once the camera has come down (body.arrive, quoridor.css)
@@ -688,7 +690,7 @@
       if (on === Setup.on()) { if (done) done(); return; }
       target = on;
       let ran = false; const body = document.body, calm = document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches || !!window.UI && !body.classList.contains('ready');
-      const apply = () => { if (ran) return; ran = true; if (target !== null) { const flies = window.UI && !calm && nameFlies(); body.classList.toggle('setup', target); if (flies) flies(); if (!target && !window.Boot?.back) Setup.arrive(); } target = null; if (done) done(); };
+      const apply = () => { if (ran) return; ran = true; if (target !== null) { const flies = window.UI && !calm && nameFlies(); body.classList.toggle('setup', target); if (target) up = performance.now(); if (flies) flies(); if (!target && !window.Boot?.back) Setup.arrive(); } target = null; if (done) done(); };
       // the pages of ui.js: the card leaves in front of the game (setup-out) or comes back up (setup-in, quoridor.css). Leaving, it is already on its way
       // when the page has the most to do: a new game (done) is laid out one frame later
       if (window.UI) {

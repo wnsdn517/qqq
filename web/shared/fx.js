@@ -64,6 +64,8 @@
       </div>`;
     d.querySelector('h2').textContent = title;
     document.body.appendChild(d);
+    // it comes up under the finger that called it: a second press on the way must not answer it
+    let opened = 0; d.addEventListener('click', e => { if (e.detail && performance.now() - opened < 480) { e.preventDefault(); e.stopPropagation(); } }, true);
     let back = null, leaving = 0;      // what had the focus before; the way out: hidden for the page at once, seen going for a moment (.off)
     const api = {
       el: d, body: d.querySelector('.dlg-body'), foot: d.querySelector('.dlg-foot'),
@@ -71,7 +73,7 @@
       open() {
         if (!d.hidden) return;
         clearTimeout(leaving); d.classList.remove('off'); back = document.activeElement;
-        d.hidden = false; openCount++;
+        d.hidden = false; openCount++; opened = performance.now();
         document.body.classList.add('dlg-open');
         requestAnimationFrame(() => d.classList.add('on'));
         setTimeout(() => (d.querySelector('.dlg-foot .btn.primary') || d.querySelector('.dlg-x')).focus({ preventScroll: true }), 40);
