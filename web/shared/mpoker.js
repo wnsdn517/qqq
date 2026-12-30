@@ -170,6 +170,9 @@
     if (n < 2 || !Number.isInteger(me) || me < 0 || me >= n) throw new Error('bad party');
     const ids = opt.cards || Array.from({ length: size }, (_, i) => i);
     if (ids.length !== size) throw new Error('size and cards disagree');
+    // groups: [40, 30, ...]: several decks in one, each shuffled in itself. A place of a block holds a card of the same block; that nobody mixed them is seen in the audit
+    const blocks = opt.groups || null, block = j => { let b = 0; while (j >= blocks[b]) j -= blocks[b++]; return b; }; if (blocks && blocks.reduce((a, b) => a + b, 0) !== size) throw new Error('groups and size disagree');
+    const stir = arr => { if (!blocks) return shuffle(arr); let at = 0; return blocks.flatMap(k => shuffle(arr.slice(at, at += k))); };
     const dec = new Map(ids.map((c, i) => [enc(c).toString(16), c]));
     const D = { me, n, size, ready: false, owner: new Array(size).fill('pile'), top: 0, hand: new Map(), shown: new Map() };
     let k1 = null, kj = null, u = null, cheated = false, myAudit = false, busy = false;
@@ -209,7 +212,7 @@
     D.start = () => {                                                 // party 0 only
       if (me !== 0 || k1) return;
       k1 = key();
-      work(done => pmap(ids, c => pow(enc(c), k1, P), x => { send({ k: 'r1', x: shuffle(x).map(hex) }, 1); done(); }));
+      work(done => pmap(ids, c => pow(enc(c), k1, P), x => { send({ k: 'r1', x: stir(x).map(hex) }, 1); done(); }));
     };
     D.on = (from, m) => {
       if (cheated || !m || typeof m !== 'object' || !Number.isInteger(from) || from < 0 || from >= n || from === me) return;
@@ -221,7 +224,7 @@
         if (from !== me - 1 || me === 0 || k1) return cheat('r1 from the wrong party');
         k1 = key(); const xs = list(m.x);
         return work(done => pmap(xs, v => pow(v, k1, P), arr => {
-          const x = shuffle(arr);
+          const x = stir(arr);
           if (me < n - 1) { send({ k: 'r1', x: x.map(hex) }, me + 1); return done(); }
           kj = Array.from({ length: size }, key);                     // the last party turns the ring around: strip k1, lock every position
           const ik = inv(k1);
@@ -414,6 +417,7 @@
         let v = u[j]; for (let q = 0; q < n; q++) v = pow(v, inv(audits.get(q)[j]), P);
         const c = decode(v); order.push(c);
         if (c === null) why = 'card ' + j + ' is not a real card'; else if (seen.has(c)) why = 'card ' + c + ' appears twice'; else seen.add(c);
+        if (!why && blocks && block(ids.indexOf(c)) !== block(j)) why = 'card ' + c + ' comes from another pile';
         const known = D.shown.get(j); if (!why && known !== undefined && known !== c) why = 'shown card differs from the deck';
       }
       D.audited = true; D.auditOk = !why; if (!why) D.order = order;
