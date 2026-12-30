@@ -256,7 +256,7 @@
   }
   const wrap = conn => {
     const l = { onmsg: null, onclose: null, send: m => { try { if (conn.open) conn.send(m); } catch { } }, close: () => { try { conn.close(); } catch { } } };
-    conn.on('data', d => l.onmsg && l.onmsg(d)); conn.on('close', () => l.onclose && l.onclose()); conn.on('error', () => l.onclose && l.onclose());
+    conn.on('data', d => l.onmsg && l.onmsg(d)); conn.on('close', () => l.onclose && l.onclose()); conn.on('error', () => { if (!conn.open) l.onclose && l.onclose(); });      // an error that leaves the line open is none
     return l;
   };
   const PREFIX = 'qqq-t1-';
@@ -267,24 +267,21 @@
       const net = { onLink: null, peer: null, shut: false, close() { net.shut = true; try { net.peer.destroy(); } catch { } } };      // shut: closing tells of a lost broker too, and must not call it again
       await new Promise((ok, bad) => {
         const peer = net.peer = new root.Peer(PREFIX + gameId + '-' + code, { config: { iceServers: ICE } });
-        peer.on('open', ok); peer.on('error', e => { if (e && e.type === 'unavailable-id') bad(new Error('taken')); else if (onState) onState(e); });
+        peer.on('open', () => { net.up = true; ok(); }); setTimeout(() => { if (!net.up) { net.close(); bad(new Error('timeout')); } }, 12000); peer.on('error', e => { if (e && e.type === 'unavailable-id') bad(new Error('taken')); else if (!peer.open && !peer.disconnected && !net.up) { net.close(); bad(e); } else if (onState) onState(e); });
         peer.on('connection', conn => { conn.on('open', () => net.onLink && net.onLink(wrap(conn))); });
         peer.on('disconnected', () => { if (!net.shut) try { peer.reconnect(); } catch { } });
       });
       return net;
     },
     // guest: net.onLink fires when the host answered; onFail(reason) otherwise
+    // code: one, or several of which the first that answers is taken (a room whose host has changed)
     async join(gameId, code, onFail) {
       await loadPeer();
-      const net = { onLink: null, peer: null, close() { try { net.peer.destroy(); } catch { } } };
+      const codes = [].concat(code), net = { onLink: null, peer: null, failed: '', close() { try { net.peer.destroy(); } catch { } } }; let won = null, none = 0; const fail = why => { if (won) return; net.failed = why; onFail && onFail(why); };
       const peer = net.peer = new root.Peer(undefined, { config: { iceServers: ICE } });
-      peer.on('open', () => {
-        const conn = peer.connect(PREFIX + gameId + '-' + code, { reliable: true });
-        const t = setTimeout(() => onFail && onFail('timeout'), 15000);
-        conn.on('open', () => { clearTimeout(t); net.onLink && net.onLink(wrap(conn)); });
-        conn.on('error', () => { clearTimeout(t); onFail && onFail('error'); });
-      });
-      peer.on('error', e => onFail && onFail(e && e.type === 'peer-unavailable' ? 'nohost' : 'error'));
+      const t = setTimeout(() => fail('timeout'), 15000);
+      peer.on('open', () => { for (const c of codes) { const conn = peer.connect(PREFIX + gameId + '-' + c, { reliable: true }); conn.on('open', () => { if (won) return conn.close(); won = conn; clearTimeout(t); net.onLink && net.onLink(wrap(conn)); }); } });
+      peer.on('error', e => { if (e && e.type === 'peer-unavailable') { if (++none >= codes.length) { clearTimeout(t); fail('nohost'); } } else fail('error'); });
       return net;
     },
   };
