@@ -1,11 +1,11 @@
-// Rummikub (루미큐브) on the card table: 106 tiles, 2-4 players, 14 tiles each. No page and no clock in here (as gostop-rules.js): a tile is known by its place j in the shuffled deck,
+// Rummikub (루미큐브) on the card table: 106 tiles for 2-4 players, 160 for 5 and 6 (a third of every tile and four jokers, as in the big box), 14 tiles each. No page and no clock in here (as gostop-rules.js): a tile is known by its place j in the shuffled deck,
 // G.learn(j, id) tells what lies there once everybody may see it, and G.face(j) is that face.
 //   const G = Rummikub.create({ n, rounds, level }); G.begin() -> plan [[place, seat]]; G.need(), G.step(), G.turn, G.can(seat, a), G.act(seat, a), G.drawn(), G.gone(seat), G.keep(), G.restore(k)
 // Moves: { k:'lay', sets: [[places], ...] } = the whole table afterwards; { k:'draw' }; { k:'pass' } only when the pile is empty; { k:'fold' }
-// Tile ids 0..105: id = copy*52 + colour*13 + number-1 for 0..103; 104 and 105 are jokers. check(ids) judges one ordered set. solve() is the plain search (the engine is in wasm/rummikub-ai).
+// Tile ids: copy*52 + colour*13 + number-1 for 0..103; 104 and 105 are jokers; 106..157 the third copy, 158 and 159 its jokers. check(ids) judges one ordered set. solve() is the plain search (the engine is in wasm/rummikub-ai).
 (function (root) {
 'use strict';
-const colour = id => id >= 104 ? -1 : Math.floor(id % 52 / 13), number = id => id >= 104 ? 0 : id % 13 + 1, joker = id => id >= 104, value = id => joker(id) ? 30 : number(id);
+const joker = id => id === 104 || id === 105 || id > 157, base = id => id > 157 ? id - 54 : id > 105 ? id - 106 : id, colour = id => joker(id) ? -1 : Math.floor(base(id) % 52 / 13), number = id => joker(id) ? 0 : base(id) % 13 + 1, tiles = n => n > 4 ? 160 : 106, value = id => joker(id) ? 30 : number(id);
 // an ordered set: a run (rising, one colour, 13 at most) or a group (3 or 4 of one number, all colours different); a joker stands for the tile of its place
 function check(faces) {
   const L = faces.length, bad = { ok: false, kind: null, points: 0 }; if (L < 3) return bad;
@@ -79,7 +79,7 @@ function solve(tableSets, rack, melded = true, budget = 300000) {
 // the same search for one seat: the places of its hand and of the table are turned into ids by know(j) / face(j)
 function create(opts) {
   opts = { n: 2, rounds: 1, level: 'normal', first: 0, ...opts };
-  const n = opts.n, HAND = 14, N = 106;
+  const n = opts.n, HAND = 14, N = tiles(n);
   const S = { n, hand: 0, first: opts.first, top: 0, table: [], players: [], money: Array(n).fill(0), passes: 0, result: null };
   let seen = [], face = {}, phase = 'over', turn = -1, pend = [], fresh = [], lay = null;
   const hole = s => S.players[s].hole, active = () => S.players.map((p, s) => s).filter(s => !S.players[s].folded);
@@ -182,18 +182,18 @@ root.CardAI?.add?.('rummikub', {
     const tab = S.table.map(x => x.map(j => { const id = G.face(j); ids.set(id, j); return id; }));
     const rack = p.hole.map(j => { const id = know(j); ids.set(id, j); return id; });
     const lv = { easy: 0, normal: 1, hard: 2, hint: 3 }[level] ?? 1, others = Math.min(...S.players.filter((q, i) => i !== seat && !q.folded).map(q => q.hole.length), 99);
-    const pos = [p.melded ? 1 : 0, lv, others, 106 - S.top, tab.length, ...tab.flatMap(x => [x.length, ...x]), rack.length, ...rack];
+    const pos = [p.melded ? 1 : 0, lv, others, G.size - S.top, tab.length, ...tab.flatMap(x => [x.length, ...x]), rack.length, ...rack];
     // for hard: what can be seen of each of the others, in the order of play: how many tiles, laid already or not, how many of them it held when it last drew, and the table it could lay nothing on
-    if (lv === 2) for (let k = 1; k < S.players.length; k++) { const s = (seat + k) % S.players.length, q = S.players[s]; if (q.folded) continue; const d = G.drew(s), t = d ? d.table.map(x => x.map(j => G.face(j))) : []; pos.push(q.hole.length, q.melded ? 1 : 0, d ? d.had.filter(j => q.hole.includes(j)).length : 0, t.length, ...t.flatMap(x => [x.length, ...x])); } pos.push(0);
+    if (lv === 2 && G.size === 106) for (let k = 1; k < S.players.length; k++) { const s = (seat + k) % S.players.length, q = S.players[s]; if (q.folded) continue; const d = G.drew(s), t = d ? d.table.map(x => x.map(j => G.face(j))) : []; pos.push(q.hole.length, q.melded ? 1 : 0, d ? d.had.filter(j => q.hole.includes(j)).length : 0, t.length, ...t.flatMap(x => [x.length, ...x])); } pos.push(0);
     const take = r => {
       const sets = []; if (r && r.length) { let at = 1; for (let k = 0; k < r[0]; k++) { const l = r[at++]; sets.push(r.slice(at, at + l)); at += l; } }
-      if (!sets.length) return S.top < 106 ? { k: 'draw' } : { k: 'pass' };
+      if (!sets.length) return S.top < G.size ? { k: 'draw' } : { k: 'pass' };
       const used = new Set(sets.flat()), all = (p.melded ? [] : tab.filter(x => !used.has(x[0]))).concat(sets);      // before the first lay the table stays as it is; the answer may hold its sets already
       return { k: 'lay', sets: all.map(x => x.map(id => ids.get(id))) };
     };
     return { pos, more: lv === 2 ? 160 : 1, ms: 700, take };
   },
 });
-const api = { create, check, colour, number, joker, value, solve };
+const api = { create, check, colour, number, joker, value, base, tiles, solve };
 if (typeof module === 'object' && module.exports) module.exports = api; else root.Rummikub = api;
 })(typeof window !== 'undefined' ? window : globalThis);

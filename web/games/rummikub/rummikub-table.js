@@ -11,6 +11,7 @@ window.RummikubTable = P => {
   let sortBy = 'col'; try { sortBy = localStorage.getItem('rummikub-sort') || 'col'; } catch { }
   const G = () => P.G, st = () => P.G.state, me = P.me, n = P.seats.length, hole = () => st().players[me].hole;
   const fc = j => P.T?.know(j) ?? G().face(j) ?? live?.f.get(j);            // a face this browser may see, or undefined
+  const pic = j => { const f = fc(j); return f === undefined ? BACK : R.base(f); };      // the third copy of the big game looks like the others
   const myTurn = () => !showing && !over && G().turn === me, faces = js => js.map(fc), valid = tiles => tiles.length >= 3 && R.check(faces(tiles)).ok;
   const num = j => R.number(fc(j)), col = j => R.colour(fc(j)), isJ = j => R.joker(fc(j)), mine = j => hole().includes(j);
   // ---- the working copy ----
@@ -98,7 +99,7 @@ window.RummikubTable = P => {
     if (!peeked || over || showing || mixing || !ready || !wk || peeked.p === me || G().turn !== peeked.p || peeked.x.n !== P.T?.k) return false; const { p, x } = peeked; peeked = null;
     const h = st().players[p]?.hole, table = st().table.flat(); if (!h || !Array.isArray(x.s) || !x.s.every(q => ids(q) && q.length) || !ids(x.l)) return false; const all = x.s.flat(), on = new Set(all);
     if (on.size !== all.length || !table.every(j => on.has(j)) || !all.every(j => table.includes(j) || h.includes(j)) || !x.l.every(j => on.has(j))) return false;      // every tile of the table and tiles of that hand, each once
-    const f0 = new Map((Array.isArray(x.f) ? x.f : []).filter(q => ids(q) && q.length === 2 && q[1] >= 0 && q[1] < 106 && h.includes(q[0]) && on.has(q[0])));
+    const f0 = new Map((Array.isArray(x.f) ? x.f : []).filter(q => ids(q) && q.length === 2 && q[1] >= 0 && q[1] < G().size && h.includes(q[0]) && on.has(q[0])));
     const moved = sig(wk.sets) !== JSON.stringify(x.s); live = { p, up: new Set(x.l), on, f: f0 }; from = new Set(); wk.sets = x.s.map(q => ({ tiles: q.slice() })); if (moved) P.sound('slide'); A.sync(300); return true;
   }
   function verdict() {
@@ -214,7 +215,8 @@ window.RummikubTable = P => {
   function rackPos(gap) { const m = gap ? aside(held, gap.s) : at, pos = {}; for (const j of wk.rack) pos[j] = rackAt(m.get(j)); return pos; }
   const places = live => { const g = live ? spot : null; return Object.assign(g?.kind === 'set' && !g.sure ? nudge(pack(wk.sets), g) : pack(wk.sets), rackPos(g?.kind === 'rack' && held.every(mine) ? g : null)); };
   // the others' racks have the shape of mine: as many rows and places. With one other person there is room to see them well
-  const foeH = () => n > 2 ? (wide() ? 62 : 46) : wide() ? 88 : H < 680 ? 66 : 92, foeY = () => geo.oppY + (wide() ? 40 : 36) + geo.foeH/2;
+  const crowd = () => n > 4 && !wide();
+  const foeH = () => crowd() ? 36 : n > 2 ? (wide() ? 62 : 46) : wide() ? 88 : H < 680 ? 66 : 92, foeY = () => geo.oppY + (wide() ? 40 : 36) + geo.foeH/2;
   const PITCH = 1.34;
   const pile = () => { const w = wide() ? 46 : 34, q = S.onTable(wide() ? W/2 + barW()/2 - 118 : W - 104, geo.top - (wide() ? 40 : 34)); return { x: q.x, y: q.y, w, h: w*AR, up: 0, lean: 0, z: 14, layer: 0, face: BACK, back: BACK, rot: 0 }; };
   // the frame of a tile on the screen, for the finger
@@ -222,28 +224,28 @@ window.RummikubTable = P => {
   // ---- drawing ----
   A.layout = () => { W = A.W = P.W; H = P.H; ready = true; S.table({ x: W/2 - 3000, y: H/2 - 3000, w: 6000, h: 6000, r: 30 }); if (wk && P.G?.state?.players?.length) { seats(wk.rack); A.sync(0); if (!over) moves(); } else A.sync(0); };
   const flying = k => { const w = Math.min(64, Math.max(40, geo.w*1.12)), z = 60 + k*2, q = S.onTable(drag.x + (k - (held.length - 1)/2)*Math.min(w*.8, 34), drag.y - (drag.touch ? LIFT : 0), z), s = S.project(q.x, q.y, z).k; return { x: q.x, y: q.y, w: w/s, h: w/s*AR, z, layer: 60 + k, lean: .42, rot: 0 }; };
-  function hold(ms) { held.forEach((j, k) => S.set('c' + j, { ...flying(k), thick: undefined, face: fc(j) ?? BACK, back: BACK, up: 1, glow: spot?.kind === 'set' ? spot.sure ? GOOD : OPEN : null, dim: 0, alpha: 1 }, { ms, lift: 0 })); }
+  function hold(ms) { held.forEach((j, k) => S.set('c' + j, { ...flying(k), thick: undefined, face: pic(j), back: BACK, up: 1, glow: spot?.kind === 'set' ? spot.sure ? GOOD : OPEN : null, dim: 0, alpha: 1 }, { ms, lift: 0 })); }
   A.sync = (ms = 260) => {
     if (!ready || mixing || !P.G?.state?.players?.length) return; if (!wk) fresh(); layoutGeo(); base = places(false); const p = spot ? places(true) : base, my = myTurn();
     for (const k in p) {
       if (late.has(+k)) continue; const j = +k, q = p[k], f = fc(j), on = sel.includes(j) || !!live?.up.has(j) && q.set !== undefined, s = q.set !== undefined ? wk.sets[q.set] : null; let glow = null;
       if (s && my) { if (s.tiles.length >= 3 ? !valid(s.tiles) : true) glow = s.tiles.length >= 3 ? WRONG : OPEN; if (spot?.kind === 'set' && spot.i === q.set) glow = spot.sure ? GOOD : OPEN; } if (s && !glow) glow = from.has(j) ? GOOD : gone.has(j) ? OPEN : null; if (on) glow = LIGHT; if (alarm && s) glow = alarm.on && alarm.sets.has(q.set) ? WRONG : null; if (news.has(j) && q.rack !== undefined) glow = GOOD;
-      const up = on ? 13 : 0, set = { x: q.x, y: q.y - up*Math.cos(q.lean), z: q.z + (q.lean ? up*Math.sin(q.lean) : up), w: q.w, h: q.h, rot: 0, lean: q.lean, layer: q.layer, face: f ?? BACK, back: BACK, up: f !== undefined ? 1 : 0, glow, dim: 0, alpha: 1 };
+      const up = on ? 13 : 0, set = { x: q.x, y: q.y - up*Math.cos(q.lean), z: q.z + (q.lean ? up*Math.sin(q.lean) : up), w: q.w, h: q.h, rot: 0, lean: q.lean, layer: q.layer, face: pic(j), back: BACK, up: f !== undefined ? 1 : 0, glow, dim: 0, alpha: 1 };
       S.set('c' + j, set, { ms, lift: S.has('c' + j) && Math.hypot(S.get('c' + j).x - q.x, S.get('c' + j).y - q.y) > 90 ? 40 : 0, from: S.has('c' + j) ? undefined : pile() });
     }
     if (held.length) hold(0);
     // the others: their tiles stand with the backs to us
     const others = [...Array(n).keys()].filter(i => i !== me);
     others.forEach((i, k) => {
-      const q = st().players[i], hs = live?.p === i ? q.hole.filter(j => !live.on.has(j)) : q.hole, f = stand(i, hs), room = Math.min(W/(n - 1), wide() ? 600 : 400), sx = n === 2 ? W/2 : W/2 + (k - (n - 2)/2)*room;
-      const R = f.h, C = f.c, wp = Math.min(36, (room - 22)/C - 1, geo.foeH/R/PITCH), mid = foeY();
+      const q = st().players[i], hs = live?.p === i ? q.hole.filter(j => !live.on.has(j)) : q.hole, f = stand(i, hs), room = Math.min((W - (crowd() ? 10 : 0))/(n - 1), wide() ? 600 : 400), sx = n === 2 ? W/2 : W/2 + (k - (n - 2)/2)*room;
+      const R = f.h, C = f.c, wp = Math.min(36, (room - (crowd() ? 9 : 22))/C - 1, geo.foeH/R/PITCH), mid = foeY();
       P.put(P.plate(i), sx, geo.oppY); P.plate(i).querySelector('.v').textContent = P.fill('{0}개', hs.length);
       const row = r => { const at = S.onTable(sx, mid + (r - (R - 1)/2)*wp*PITCH + (R > 1 ? 4 : 0)), s = S.project(at.x, at.y).k; return { x: at.x, y: at.y, w: wp/s, gap: (wp + 1)/s, s }; }, L = Array.from({ length: R }, (_, r) => row(r));
       for (let r = 0; r < 6; r++) { const l = L[r], a = 'fb' + i + '-' + r, b = 'fl' + i + '-' + r; if (!l) { S.drop(a); S.drop(b); continue; } const all = { x: l.x, w: C*l.gap + l.w*.5, rot: 0, z: 0, face: RACK, back: RACK, up: 1, alpha: 1, dim: 0, glow: null }; S.set(a, { ...all, y: l.y - l.w*AR*.42*Math.cos(LEAN) - l.w*.24, h: l.w*AR*.80, thick: 3, lean: LEAN, layer: 3 + r*2, kind: 1 }, { ms: 0 }); S.set(b, { ...all, y: l.y + l.w*.16, h: l.w*.34, thick: l.w*.16, lean: 0, layer: 4.5 + r*2, kind: 3 }, { ms: 0 }); }
       hs.forEach(j => { const s = f.at.get(j), r = Math.floor(s/100), c = s % 100, l = L[r], up = f.up.has(j), hit = f.hit.has(j); S.set('c' + j, { x: l.x + (c - (C - 1)/2)*l.gap, y: l.y - (up ? l.w*.36 : 0), w: l.w, h: l.w*AR, rot: 0, lean: LEAN, layer: hit ? 40 : 4 + r*2, face: BACK, back: BACK, up: 1, glow: up || hit ? LIGHT : null, dim: 0, alpha: 1, z: 0 }, { ms: hit ? 520 : ms, lift: hit ? 34 : 0, from: S.has('c' + j) ? undefined : pile() }); });
     });
     // what is left lies in a pile, as high as there are tiles
-    const left = 106 - st().top, pl = pile(), high = Math.min(7, Math.ceil(left/13));
+    const left = G().size - st().top, pl = pile(), high = Math.min(7, Math.ceil(left/13));
     for (let k = 0; k < 7; k++) if (k < high) S.set('pile' + k, { ...pl, x: pl.x + (k*37 % 5 - 2)*.5, z: k*pl.w*THICK, rot: (k*53 % 7 - 3)*.012, up: 1, alpha: 1, dim: 0 }, { ms: 0 }); else S.drop('pile' + k);
     { const q = S.project(pl.x, pl.y, high*pl.w*THICK); P.put(P.label('pileN', 'npl'), q.x, q.y).textContent = left || ''; }
     A.racks(); A.info(); tell();
@@ -263,7 +265,7 @@ window.RummikubTable = P => {
   // the start: all tiles lie with their backs up and are mixed by hand, then they go to the racks in a wave, turn over and stand up; what is left becomes the pile
   A.deal = async plan => {
     over = false; drag = null; P.bar(); sel = []; held = []; news = new Set(); from = new Set(); gone = new Set(); touched = false; dealt = true; wk = null; grid = null; lineUp(); fresh(); layoutGeo();
-    for (let j = 0; j < 106; j++) if (S.has('c' + j)) S.drop('c' + j);      // also what was drawn and laid in the last hand
+    for (let j = 0; j < 160; j++) if (S.has('c' + j)) S.drop('c' + j);      // also what was drawn and laid in the last hand
     for (let k = 0; k < 7; k++) S.drop('pile' + k); P.label('pileN', 'npl').textContent = '';
     mixing = true; foes = {}; A.racks(); const ids = plan.map(x => 'c' + x[0]), rest = 26, all = ids.concat(Array.from({ length: rest }, (_, k) => 'mix' + k)), N = all.length, tw = wide() ? 70 : 36, mid = S.onTable(W/2, (geo.y0 + geo.y1)/2), rx = Math.min(W*.40, wide() ? 330 : 150), ry = Math.min((geo.y1 - geo.y0)*.42, wide() ? 150 : 170);
     // places in rings, filled in an order that looks thrown; a stir turns the rings against each other
@@ -275,8 +277,8 @@ window.RummikubTable = P => {
     const p = places(false), seat = {}, mine0 = plan.filter(x => x[1] === me).map(x => x[0]).sort((a, b) => p[a].rack - p[b].rack), o = [...Array(n).keys()].filter(k => k !== me); let last = 0;
     plan.forEach(([j, who]) => {
       const c = seat[who] = (seat[who] || 0) + 1, i = who === me ? mine0.indexOf(j) : c - 1, wait = 60 + i*44 + (who === me ? 0 : 20); last = Math.max(last, wait);
-      if (who === me) { const q = p[j]; S.set('c' + j, { x: q.x, y: q.y, z: q.z, w: q.w, h: q.h, lean: q.lean, layer: q.layer, rot: 0, face: fc(j) ?? BACK, back: BACK, up: fc(j) !== undefined ? 1 : 0 }, { ms: 440, delay: wait, lift: 70 }); setTimeout(() => P.sound('slide', q.x), wait*P.scale); }
-      else { const k = o.indexOf(who), room = Math.min(W/(n - 1), wide() ? 600 : 400), at = S.onTable(n === 2 ? W/2 : W/2 + (k - (n - 2)/2)*room, foeY()), s = S.project(at.x, at.y).k, w = Math.min(wide() ? 34 : 16, (room - 26)/14)/s; S.set('c' + j, { x: at.x + (c - 7.5)*Math.min(w*1.06, (room - 26)/s/14), y: at.y, z: 0, w, h: w*AR, lean: LEAN, layer: 5, rot: 0, up: 1 }, { ms: 440, delay: wait, lift: 50 }); }
+      if (who === me) { const q = p[j]; S.set('c' + j, { x: q.x, y: q.y, z: q.z, w: q.w, h: q.h, lean: q.lean, layer: q.layer, rot: 0, face: pic(j), back: BACK, up: fc(j) !== undefined ? 1 : 0 }, { ms: 440, delay: wait, lift: 70 }); setTimeout(() => P.sound('slide', q.x), wait*P.scale); }
+      else { const k = o.indexOf(who), room = Math.min((W - (crowd() ? 10 : 0))/(n - 1), wide() ? 600 : 400), at = S.onTable(n === 2 ? W/2 : W/2 + (k - (n - 2)/2)*room, foeY()), s = S.project(at.x, at.y).k, w = Math.min(wide() ? 34 : 16, (room - 26)/14)/s; S.set('c' + j, { x: at.x + (c - 7.5)*Math.min(w*1.06, (room - 26)/s/14), y: at.y, z: 0, w, h: w*AR, lean: LEAN, layer: 5, rot: 0, up: 1 }, { ms: 440, delay: wait, lift: 50 }); }
     });
     await P.wait(last*.6); const pl = pile(); for (let k = 0; k < rest; k++) S.drop('mix' + k, { x: pl.x, y: pl.y, z: k % 7*pl.w*THICK, w: pl.w, h: pl.h, rot: 0 }, { ms: 380, delay: k*9, lift: 30 }); P.sound('fan');
     await P.wait(Math.max(last*.4 + 460, 640)); mixing = false; if (!touched) lineUp(); A.sync(300); await P.wait(200);
@@ -300,12 +302,12 @@ window.RummikubTable = P => {
   // small signs above the rack: two arrows bring the tiles in order, an arrow back takes a step back, the arrow at the right ends the turn (with nothing laid it takes a tile first, as a tap on the pile does)
   const SIGN = { sort: '<path d="M7.500 5v14m-3.500-3.500L7.500 19l3.500-3.500M16.500 19V5M13 8.500 16.500 5 20 8.500"/>', back: '<path d="M8.500 5 4 9.500 8.500 14M4.500 9.500H14a5.500 5.500 0 0 1 0 11h-3"/>', go: '<path d="M4.500 12h15m-6-6 6 6-6 6"/>' };
   const sign = (k, name, run, cls = '') => { const b = P.button('', run, cls); b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${SIGN[k]}</svg>`; b.title = I18n.t(name); b.setAttribute('aria-label', b.title); return b; };
-  const take = () => { if (myTurn()) P.act(st().top < 106 ? { k: 'draw' } : { k: 'pass' }); };
+  const take = () => { if (myTurn()) P.act(st().top < G().size ? { k: 'draw' } : { k: 'pass' }); };
   function moves() {
     if (over) return void P.bar(); const kids = [sign('sort', sortBy === 'col' ? '숫자 순' : '색 순', () => { sortBy = sortBy === 'col' ? 'num' : 'col'; try { localStorage.setItem('rummikub-sort', sortBy); } catch { } lineUp(wk.rack); touched = true; sel = []; P.sound('fan'); moves(); A.sync(340); })];
     if (myTurn()) {
       const v = verdict(); if (past.length) kids.push(all(sign('back', '되돌리기', () => { const was = wk.rack; wk = past.pop(); seats(wk.rack, was); sel = []; P.sound('slide'); moves(); A.sync(260); })));
-      const go = v.laid ? sign('go', '차례 끝내기', v.ok ? commit : wrong, 'go' + (v.ok ? ' primary' : '')) : sign('go', st().top < 106 ? '하나 뽑고 넘기기' : '넘기기', take, 'go'); kids.push(go);      // also while tiles are chosen: they stay chosen, and the turn goes on
+      const go = v.laid ? sign('go', '차례 끝내기', v.ok ? commit : wrong, 'go' + (v.ok ? ' primary' : '')) : sign('go', st().top < G().size ? '하나 뽑고 넘기기' : '넘기기', take, 'go'); kids.push(go);      // also while tiles are chosen: they stay chosen, and the turn goes on
     }
     const b = P.bar(...kids); b.style.top = geo.top - 6 + 'px'; b.style.width = wide() ? barW() + 'px' : ''; A.info();
   }

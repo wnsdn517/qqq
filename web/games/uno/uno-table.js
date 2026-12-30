@@ -17,7 +17,7 @@ window.UnoTable = P => {
     // on a computer the others sit round the table, left, above and right, with cards of a size that can be seen
     cw = P.wide ? 64*big : 21; const roof = top + (P.wide ? n() === 3 ? 0 : 40 + cw*RT : 84), floor = handTop - 88; fw = Math.max(44, Math.min(P.wide ? 158*big : 88, (floor - roof)*(P.wide ? .84 : .74)/RT)); fy = (roof + floor)/2; fx = W/2 + fw*.58; dx = W/2 - fw*.58;
     const others = Array.from({ length: n() - 1 }, (_, k) => (P.me + 1 + k) % n()), m = others.length;
-    others.forEach((s, k) => { plates[s] = { x: W/2 + (k - (m - 1)/2)*Math.min(W/m, 220), y: top + 16 }; if (P.wide && m > 1 && (k === 0 || k === m - 1)) plates[s] = { x: k ? W - Math.max(120, W*.13) : Math.max(120, W*.13), y: (top + handTop)/2 - cw*RT*.62 }; });
+    others.forEach((s, k) => { plates[s] = { x: W/2 + (k - (m - 1)/2)*Math.min((W - (P.wide || m < 5 ? 0 : 10))/m, 220), y: top + 16 }; if (P.wide && m > 1 && (k === 0 || k === m - 1)) plates[s] = { x: k ? W - Math.max(120, W*.13) : Math.max(120, W*.13), y: (top + handTop)/2 - cw*RT*.62 }; });
     plates[P.me] = { x: P.wide ? W/2 - 232 : 66, y: handTop - 48 };
     P.seats.forEach((_, i) => P.put(P.plate(i), plates[i].x, plates[i].y));
     ringEl();
@@ -27,7 +27,7 @@ window.UnoTable = P => {
   const fan = () => { step = Math.max(9, Math.min(hw*.62, (A.col - hw)/Math.max(1, mine().length - 1))); };
   // the discard pile: each card lies a little askew, older ones further back
   function discSpot(j) { const h = hash(j); return { x: fx + ((h % 9) - 4)*1.5, y: fy + (((h >> 4) % 7) - 3)*1.2, rot: ((h >> 8) % 13 - 6)*.028, w: fw, h: fw*RT, up: 1, face: G().face(j) ?? BACK, z: 20 + st().disc.indexOf(j) }; }
-  function oppSpot(s, j) { const k = st().players[s].hole.indexOf(j), len = st().players[s].hole.length, p = plates[s], vis = Math.min(7, len); const kk = Math.min(k, 6); const gap = P.wide ? cw*.30 : 7.2; return { x: p.x - (vis - 1)*gap/2 + kk*gap, y: p.y + (P.wide ? 32 + cw*RT/2 : 40), w: cw, h: cw*RT, rot: (kk - 3)*.02, up: 0, face: BACK, back: BACK, z: 2 + k*.1 }; }
+  function oppSpot(s, j) { const k = st().players[s].hole.indexOf(j), len = st().players[s].hole.length, p = plates[s], vis = Math.min(7, len); const kk = Math.min(k, 6); const gap = P.wide ? cw*.30 : n() > 5 ? 6.2 : 7.2; return { x: p.x - (vis - 1)*gap/2 + kk*gap, y: p.y + (P.wide ? 32 + cw*RT/2 : 40), w: cw, h: cw*RT, rot: (kk - 3)*.02, up: 0, face: BACK, back: BACK, z: 2 + k*.1 }; }
   function spot(j) {
     const s = st(), f = know(j);
     if (s.disc.includes(j)) return discSpot(j);
