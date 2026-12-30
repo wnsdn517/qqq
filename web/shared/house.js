@@ -1,5 +1,5 @@
 // House rules: what people play besides the usual rules. A game says which there are, and this keeps the choice, draws the window it is made in and names it.
-// A game under house rules is for two at one device or online (the AIs do not know them), counts in no Elo, and its records and numbers stand apart (stage.js, records.js).
+// A game under house rules counts in no Elo, and its records and numbers stand apart (stage.js, records.js).
 //   const house = House({ id, store, rules, fix(v, key), picture(v) -> svg, start(v) -> what the game's start() takes })
 //     rules: [{ key, name, about, sign: svg paths, options: [[value, word, tag]] }]   the first option is the usual rule; two options make a switch, more a row of choices. tag: how it is called on a record (else the word)
 //     fix(v, key): v where the choice just made (key) does not go with another one: gives v without the other
@@ -26,7 +26,7 @@
         cards.push(() => { const on = v[r.key] !== usual[r.key]; card.classList.toggle('on', on); if (two) head.setAttribute('aria-checked', on); for (const [b, x] of btns) b.setAttribute('aria-pressed', String(v[r.key] === x)); }); list.append(card);
       }
       let shown = ''; draw = () => { for (const f of cards) f(); const html = picture?.(v) || ''; if (html !== shown) { shown = html; const n = el('div'); n.innerHTML = html; pic.replaceChildren(n); } reset.disabled = !others(v).length; };
-      dlg.body.append(pic, list, el('p', 'hr-note', 'AI는 아직 이 규칙을 몰라서 둘이서나 온라인으로만 둘 수 있어요. Elo에는 반영되지 않고, 기록과 승률은 따로 모아요'));
+      dlg.body.append(pic, list, el('p', 'hr-note', '하우스룰은 Elo에 반영되지 않고, 기록과 승률은 따로 모아요'));
       dlg.actions([{ label: '기본 규칙으로', keep: true, run() { set({}); draw(); } }, { label: '이대로 두기', primary: true }]); const reset = dlg.foot.querySelector('.btn:not(.primary)');
     }
     function open() { if (!dlg) build(); draw(); dlg.open(); }

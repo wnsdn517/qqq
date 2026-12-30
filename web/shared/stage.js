@@ -30,7 +30,7 @@
   const LOG = '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="4.8" y="3.5" width="14.4" height="17" rx="3.2" fill="currentColor" fill-opacity=".18"/><path d="M8.7 8.3h6.6M8.7 12h6.6M8.7 15.7h3.6"/></g></svg>';
   const COPY = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>';
   const SEND = '<path d="M9.5 14.5l5-5M8 11l-2.300 2.300a3.530 3.530 0 0 0 5 5L13 16M16 13l2.300-2.300a3.530 3.530 0 0 0-5-5L11 8"/>';
-  // G.house (house.js): what else can be played by people among themselves. Its position is made by G.start(house.begin()), the record keeps `house` and the names `hr` (G.keep); G.blind(state): no judge knows this game, G.artOf(state): the table it needs
+  // G.house (house.js): what else can be played, with the computer too (house-ai.js). Its position is made by G.start(house.begin()), the record keeps `house` and the names `hr` (G.keep); G.blind(state): no judge knows this game, G.artOf(state): the table it needs
   const FIELDS = [];      // the choices with a key: {key, box, options, get, set}
   const LV = { easy: '쉬움', normal: '보통', hard: '강함', max: '최강' };
 
@@ -444,18 +444,18 @@
     // two at one device: a board that leans towards one of them is unfair to the other, so it is seen from straight above unless they want it otherwise (above2)
     const slanted = G.art, two = () => (live || view ? cur().g.mode : mode) === 'local', artNow = () => G.above && PREF[two() ? 'above2' : 'above'] ? G.above : slanted, leans = () => StageScene.leans;
     function look() { const a = !setup() && G.artOf?.(now()) || artNow(); if (film || a === G.art) return; G.art = a; StageScene.use(a); }
-    const names = G.names || G.hues, ga = w => w + ((w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? '이' : '가'), KEYS = Object.keys(G.foes), emptyLine = first => ({ codes: [], at: [G.start(first ?? (mode === 'ai' ? undefined : G.house?.begin()))] }), blind = () => !!G.blind?.(tip(cur().g));
+    const names = G.names || G.hues, ga = w => w + ((w.charCodeAt(w.length - 1) - 0xAC00) % 28 ? '이' : '가'), KEYS = Object.keys(G.foes), emptyLine = first => ({ codes: [], at: [G.start(first ?? G.house?.begin())] }), blind = () => !!G.blind?.(tip(cur().g)), odd = g => !!G.house && !!G.keep(tip(g)).house;      // odd: under house rules, which count in no Elo
     let level = store.get('level', 'normal'); level = G.was?.[level] || level; if (!G.foes[level]) level = 'normal';
     let mode = store.get('mode', 'ai') === 'local' ? 'local' : 'ai', aiFirst = String(store.get('color', G.colors[0])) === String(G.colors[1]), localBlue = 0;      // localBlue: the seat blue takes when two play
     // what a link asks for; it is only for this visit, so the player's own opponent and side stay as they were
     const linked = (() => {
       const q = new URLSearchParams(location.search), w = q.get('with'), l = q.get('level'), f = q.get('first'), keys = ['with', 'level', 'first', ...(G.house ? ['house'] : []), ...FIELDS.map(x => x.key)]; if (q.has('room') || !keys.some(k => q.has(k))) return null;
       if (w === 'ai' || w === 'local') mode = w; else if (l && w !== 'online') mode = 'ai'; if (Object.hasOwn(G.foes, l || '')) level = l; if (f === '1' || f === '2') { if (mode === 'local') localBlue = f - 1; else aiFirst = f === '2'; }
-      if (G.house && w !== 'ai' && q.has('house')) G.house.read(q.get('house')); for (const x of FIELDS) if (q.has(x.key)) x.set(q.get(x.key)); return { online: w === 'online', drop() { for (const k of keys) q.delete(k); const s = q.toString(); history.replaceState(null, '', location.pathname + (s ? '?' + s : '') + location.hash); } };
+      if (G.house && q.has('house')) G.house.read(q.get('house')); for (const x of FIELDS) if (q.has(x.key)) x.set(q.get(x.key)); return { online: w === 'online', drop() { for (const k of keys) q.delete(k); const s = q.toString(); history.replaceState(null, '', location.pathname + (s ? '?' + s : '') + location.hash); } };
     })();
     function linkOf() {
       const q = new URLSearchParams({ with: mode }); if (mode === 'ai') q.set('level', level); if (!$('colorRow').hidden) q.set('first', (mode === 'local' ? localBlue : aiFirst) ? 2 : 1);
-      if (mode !== 'ai' && G.house?.on) q.set('house', G.house.code); else for (const x of FIELDS) q.set(x.key, x.get()); return location.origin + location.pathname + '?' + q;
+      if (G.house?.on) q.set('house', G.house.code); else for (const x of FIELDS) q.set(x.key, x.get()); return location.origin + location.pathname + '?' + q;
     }
     // a game: who sits where, the line of moves and positions, the time of each move (ms)
     const make = o => ({ mode, level, mySeat: mode === 'ai' && aiFirst ? 1 : 0, blue: mode === 'local' ? localBlue : 0, line: emptyLine(), times: [], t0: Date.now(), practice: false, saved: false, rec: null, ...o });
@@ -508,10 +508,10 @@
     const passedAt = (L, n) => !G.steps && n > 0 && L.at[n].over === null && L.at[n].turn === L.at[n - 1].turn;      // the other side had to pass before this position
     function halt() { tok++; thinking = false; G.stop(); StageScene.hush(0); }
     function think() {
-      if (!aiTurn()) { if (live && !view && !over() && !setup() && game.mode === 'ai' && !document.hidden) G.ponder?.(tip(game), game.level, G.elo && foeOf(game)); return; }
+      if (!aiTurn()) { if (live && !view && !over() && !setup() && game.mode === 'ai' && !document.hidden) G.ponder?.(tip(game), game.level, eloFor(game)); return; }
       const my = ++tok, s = tip(game), t0 = Date.now(), L = game.line, least = passedAt(L, L.codes.length) ? Math.max(G.calm, 1150) : G.steps && L.codes.length && L.at[L.codes.length - 1].turn === s.turn ? 420 : L.codes.length ? G.calm : 1500; thinking = true; bars();
       setTimeout(() => { if (my === tok && thinking) StageScene.hush(.85); }, least + 200);      // it takes its time: the lamp goes down
-      G.ask(s, game.level, G.elo && foeOf(game)).then(code => {
+      G.ask(s, game.level, eloFor(game)).then(code => {
         const took = Date.now() - t0;
         setTimeout(() => {
           // a short hold before a move that ends the game or takes much: the lamp goes down, then it falls
@@ -530,17 +530,17 @@
     document.addEventListener('records:sync', () => { kept = null; });
     window.I18n?.ready?.then(() => bars());      // the names over the board are put together here: again when the language has arrived
     function count() {
-      let e = null; try { e = JSON.parse(localStorage.getItem(RKEY) || 'null'); } catch { } const rs = Records.list(G.id).filter(r => r.mode === 'ai' && !r.shared && !r.watch);
+      let e = null; try { e = JSON.parse(localStorage.getItem(RKEY) || 'null'); } catch { } const rs = Records.list(G.id).filter(r => r.mode === 'ai' && !r.shared && !r.watch && !r.house);
       const sum = { win: 1, draw: .5, loss: 0 };
       if (!Number.isFinite(e?.r) || e.v !== 2) { const old = rs.map(r => [r.foe || G.elo.was[Records.levelOf(r)], sum[r.result], r]).filter(([f, s, r]) => f && s !== undefined && !(G.elo.since > r.date) && !r.undos?.length && !r.helped && (r.moves || []).length >= 4); e = { r: Records.estimate(old), n: old.length, at: rs[0]?.date || '', v: 2 }; }
       const last = rs.find(r => r.elo?.v === 2); return last && String(last.date) > String(e.at || '') ? { r: last.elo.r, n: last.elo.n || 0, at: last.date, v: 2 } : e;
     }
-    if (G.elo) G.rated = rating; const foeOf = g => g.foe ||= g.rec ? g.rec.foe : foeAt(g.level, rating().r);
+    if (G.elo) G.rated = rating; const foeOf = g => odd(g) ? 0 : g.foe ||= g.rec ? g.rec.foe : foeAt(g.level, rating().r), eloFor = g => G.elo && (odd(g) ? foeAt(g.level, rating().r) : foeOf(g));
     function save() {
       const g = game, w = tip(g).over; if (g.practice || g.saved) return; g.saved = true;
       const result = w === 2 ? 'draw' : g.mode === 'local' ? (w === 0 ? 'p1' : 'p2') : w === g.mySeat ? 'win' : 'loss';
-      const E = G.elo && g.mode === 'ai' && !g.again, was = E && rating(), now = E && !Records.undos.length && g.line.codes.length >= 4 ? moved(was, foeOf(g), result) : null; g.elo = E ? [was.r, now?.r] : null;
-      const r = Records.save({ game: G.id, mode: g.mode, level: g.mode === 'ai' ? g.level : null, ...(G.elo && g.mode === 'ai' ? { foe: foeOf(g) } : null), ...(now ? { elo: now } : null), you: g.mode === 'local' ? null : G.colors[g.mySeat], ...(g.mode === 'local' && g.blue ? { blue: 1 } : {}), result, reason: tip(g).reason === 'resign' ? 'resign' : G.why ? tip(g).reason : w === 2 ? 'draw' : G.reason, ...G.keep?.(tip(g)),
+      const E = G.elo && g.mode === 'ai' && !g.again && !odd(g), was = E && rating(), now = E && !Records.undos.length && g.line.codes.length >= 4 ? moved(was, foeOf(g), result) : null; g.elo = E ? [was.r, now?.r] : null;
+      const r = Records.save({ game: G.id, mode: g.mode, level: g.mode === 'ai' ? g.level : null, ...(G.elo && g.mode === 'ai' && !odd(g) ? { foe: foeOf(g) } : null), ...(now ? { elo: now } : null), you: g.mode === 'local' ? null : G.colors[g.mySeat], ...(g.mode === 'local' && g.blue ? { blue: 1 } : {}), result, reason: tip(g).reason === 'resign' ? 'resign' : G.why ? tip(g).reason : w === 2 ? 'draw' : G.reason, ...G.keep?.(tip(g)),
         moveCount: g.line.codes.length, moves: g.line.codes.slice(), durationSec: Math.round((Date.now() - g.t0)/1000), times: g.times.map(x => x == null ? null : Math.round(x/100)) });      // times in tenths of a second
       kept = null; if (now) try { localStorage.setItem(RKEY, JSON.stringify({ ...now, at: r?.date || new Date().toISOString() })); } catch { }
       if (r) { g.prize = g.again ? null : Records.prize(r); if (g.mode === 'ai') window.Stats?.record(G.id, g.level, result); renderRecords(); }
@@ -710,8 +710,8 @@
       for (const [key, c] of [['Top', 1 - home], ['Bot', home]]) {
         const act = s.over === null && s.turn === c && !(playing && g.mode === 'online' && document.body.classList.contains('ol-over')), mine = g.mode === 'local' || c === g.mySeat, busy = playing && act && (mine ? g.mode !== 'online' || onlineOn() : g.mode === 'ai' ? thinking : onlineOn()), bar = $('bar' + key); bar.style.setProperty('--c', colorOf(g, c));
         const cls = `seat-bar ${c === home ? 'you' : 'opp'}${act ? ' active' : ''}${w === c ? ' won' : ''}${w === 1 - c ? ' lost' : ''}${playing && g.mode === 'online' && !mine && !onlineOn() ? ' away' : ''}${busy ? ' thinking' : ''}${w === null && c === rest ? ' rest' : ''}`; if (bar.className !== cls) bar.className = cls;
-        setLine($('name' + key), nameOf(g, c)); const sub = $('sub' + key); sub.hidden = g.mode !== 'ai' || mine && !G.elo;
-        if (G.elo && g.mode === 'ai') { const e = !mine ? null : g.rec ? g.rec.elo : rating(), f = mine ? 0 : foeOf(g); setLine(sub, mine ? e ? e.r + (e.n < Records.SETTLED ? '?' : '') : '' : T(LV[g.level] || '') + (f ? ' ' + f : '')); sub.title = mine ? 'Elo' : ''; } else if (!sub.hidden) setLine(sub, LV[g.level] || '');
+        setLine($('name' + key), nameOf(g, c)); const sub = $('sub' + key); sub.hidden = g.mode !== 'ai' || mine && (!G.elo || odd(g));
+        if (G.elo && g.mode === 'ai' && !odd(g)) { const e = !mine ? null : g.rec ? g.rec.elo : rating(), f = mine ? 0 : foeOf(g); setLine(sub, mine ? e ? e.r + (e.n < Records.SETTLED ? '?' : '') : '' : T(LV[g.level] || '') + (f ? ' ' + f : '')); sub.title = mine ? 'Elo' : ''; } else if (!sub.hidden) setLine(sub, LV[g.level] || '');
         const ai = $('ai' + key); ai.hidden = g.mode !== 'local' || !playing || setup() || blind(); ai.onclick = () => takeOver(c);
         if (G.took) { const t = $('took' + key), now = G.took(s, c), old = t.dataset.is || ''; let j = n - 1, just = ''; while (j >= 0 && !(just = G.takes(g.line.at[j], g.line.codes[j], g.line.at[j + 1])[0]?.k)) j--; if (j >= 0 && g.line.at[j].turn !== c) just = ''; t.style.setProperty('--m', hue(g, 1 - c)); for (const e of t.children) e.classList.toggle('just', e.dataset.k === just); if (now.is !== old) { t.dataset.is = now.is; t.innerHTML = now.html; t.setAttribute('aria-label', now.is); for (const e of t.children) { e.classList.toggle('coming', air.has(key + e.dataset.k)); e.classList.toggle('just', e.dataset.k === just); } } }      // what this side has taken
         const q = G.tally(s, c), st = $('state' + key), again = rest === 1 - c && playing && mine, tell = w === null && c !== rest && !again && q.tell || '';
@@ -905,10 +905,10 @@
       kept = null;
       $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local'); $('engineRow').hidden = mode !== 'ai'; $('startRow').hidden = mode === 'online'; $('colorRow').hidden = mode === 'online' || !!G.names && mode === 'local'; for (const e of document.querySelectorAll('.field.extra')) e.hidden = mode === 'online' || mode === 'local' && !!G.house?.on;
       // where the host's settings hold for the room, they stand with the other choice of a room, who begins
-      if (G.house) { const h = G.house.row, idle = mode === 'online' && $('olIdle'); h.hidden = mode === 'ai'; if (idle ? h.parentNode !== idle : h.parentNode !== $('prepMain')) idle ? idle.insertBefore(h, $('olFirst')) : $('prepSum').before(h); G.house.onchange ||= () => { controls(); if (!live) game = make(); }; }
-      if (G.room) for (const x of FIELDS) { x.box.hidden = mode !== 'ai' && !!G.house?.on; const at = mode === 'online' && $('olIdle'); if (at) { if (x.box.parentNode !== at) at.insertBefore(x.box, $('olFirst')); } else if (x.box.parentNode !== $('prepMain')) $('setupNote').before(x.box); }
+      if (G.house) { const h = G.house.row, idle = mode === 'online' && $('olIdle'); if (idle ? h.parentNode !== idle : h.parentNode !== $('prepMain')) idle ? idle.insertBefore(h, $('olFirst')) : $('prepSum').before(h); G.house.onchange ||= () => { controls(); if (!live) game = make(); }; }
+      if (G.room) for (const x of FIELDS) { x.box.hidden = !!G.house?.on; const at = mode === 'online' && $('olIdle'); if (at) { if (x.box.parentNode !== at) at.insertBefore(x.box, $('olFirst')); } else if (x.box.parentNode !== $('prepMain')) $('setupNote').before(x.box); }
       const seg = $('colorSeg').children; if (G.names) { setLine(document.querySelector('#colorRow .lbl'), '내 편'); setLine(seg[0], names[0] + ' (먼저)'); setLine(seg[1], names[1] + ' (나중)'); } else { setLine(seg[0], mode === 'local' ? ga(names[0]) + ' 먼저' : '내가 먼저'); setLine(seg[1], mode === 'local' ? ga(names[1]) + ' 먼저' : 'AI가 먼저'); } for (const b of seg) b.setAttribute('aria-pressed', (+b.dataset.v === 1) === (mode === 'local' ? localBlue === 1 : aiFirst));
-      drawFoe ||= foeRow({ foes: G.foes, elo: k => G.foes[k].about ? foeAt(k, rating().r) : G.foes[k].elo || G.elo?.of?.[k], pick: pickLevel });
+      drawFoe ||= foeRow({ foes: G.foes, elo: k => G.house?.on ? null : G.foes[k].about ? foeAt(k, rating().r) : G.foes[k].elo || G.elo?.of?.[k], pick: pickLevel });
       brief(mode !== 'online'); drawFoe(level);
     }
     function pickLevel(k) { level = k; store.set('level', k); if (!live) game.level = k; controls(); gate(); }

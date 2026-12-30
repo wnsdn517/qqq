@@ -27,6 +27,7 @@
 <script src="../reversi-scene.js"></script>
 <script src="../reversi-house.js"></script>
 <script src="../house.js"></script>
+<script src="../house-ai.js"></script>
 <script src="../quoridor-sound.js"></script>
 <script src="../online.js"></script>
 <script>
@@ -382,7 +383,7 @@ const NEWS = (() => {
 })();
 Stage.mount({
   id: 'reversi', title: '리버시', hues: ['초록', '회색'], colors: [1, -1], store: 'oth-', turns: false, calm: 850, settle: 1400, big: [3, 17], pace: 950, knock: 'put', reason: 'no-moves',
-  why: s => s.reason === 'stuck' ? '둘 곳이 없어져 끝났어요' : s.reason === 'closed' ? '동점에서 끝낸 쪽이 졌어요' : '', house: HOUSE, blind: s => !!s.h, artOf: s => s.h ? ReversiScene.of(s.h.n, s.h.opt.cut) : null,
+  why: s => s.reason === 'stuck' ? '둘 곳이 없어져 끝났어요' : s.reason === 'closed' ? '동점에서 끝낸 쪽이 졌어요' : '', house: HOUSE, artOf: s => s.h ? ReversiScene.of(s.h.n, s.h.opt.cut) : null,
   from: r => ({ rule: ruleOf(r), old: !r.v, house: r.house }), keep: s => s.h ? { house: s.h.opt, hr: tagsOf(s.h.opt), v: 2 } : { rule: s.rule, ...(s.old ? {} : { v: 2 }) }, room: { head: s => s.h ? { rule: 'house', house: s.h.opt } : { rule: s.rule }, read: roomRule }, demoStart: { rule: 'must' },
   levels: { skilled: '어려움' }, elo: { of: ELO, was: WAS, near: nearElo }, news: { at: '2026-12-29T08:22:00.000Z', title: '리버시 난이도가 바뀌고 낮아졌습니다', text: '쉬움과 보통은 더 쉬워졌고, 어려움이 새로 생겼어요. 숫자는 세기를 나타내는 Elo예요', picture: NEWS },
   foes: {
@@ -398,6 +399,7 @@ Stage.mount({
   score: (s, home) => stones(s, home) + ' : ' + stones(s, 1 - home),
 
   async ask(s, level, elo) {
+    if (s.h) { const at = level === 'auto' ? elo < 1200 ? 'easy' : elo < 1750 ? 'normal' : elo < 2500 ? 'skilled' : 'hard' : level, k = await HouseAI.reversi(s.h, at, Math.random()*1e9 | 0), l = legal(s); return l.includes(k + 100) ? k + 100 : l[Math.floor(Math.random()*l.length)]; }
     const L = kit(level, elo); if (L === LEVELS.hard) level = 'hard';
     // a line in which it was beaten: another move, anything within one stone (64) of the best
     const not = level === 'hard' ? failed(s) : new Set(); if (level === 'hard') { const q = await known(s, not); if (q) return q; }
@@ -407,10 +409,10 @@ Stage.mount({
     return ai.ask(Math.max(o.time, o.wtime) + Math.max(o.exactTime || 0, o.wexactTime || 0) + 4000, 'search', Array.from(s.b), p, o).then(r => (r || E.search(s.b, p, { ...o, time: 400, exact: 0 })).move);
   },
   // while the player thinks the hard AI goes on reading their position, so its own search starts warm
-  ponder(s, level, elo) { const L = kit(level, elo), o = { ...L, ...(s.rule === 'free' ? L.free : null) }; const { ai } = brain(s.rule); if (!o.ponder || !ai.wasm) return; while (s.rule !== 'free' && s.over === null && legal(s).length === 1) s = next(s, legal(s)[0]); if (s.over === null) ai.ponder(Infinity, 60, 'search', Array.from(s.b), P(s.turn), { wtime: 1000, wexactTime: 1000, wmpc: o.wmpc, wexact: o.pexact, wwld: o.pwld, ...how(s) }); },
+  ponder(s, level, elo) { if (s.h) return; const L = kit(level, elo), o = { ...L, ...(s.rule === 'free' ? L.free : null) }; const { ai } = brain(s.rule); if (!o.ponder || !ai.wasm) return; while (s.rule !== 'free' && s.over === null && legal(s).length === 1) s = next(s, legal(s)[0]); if (s.over === null) ai.ponder(Infinity, 60, 'search', Array.from(s.b), P(s.turn), { wtime: 1000, wexactTime: 1000, wmpc: o.wmpc, wexact: o.pexact, wwld: o.pwld, ...how(s) }); },
   stop: () => { for (const b of Object.values(brains)) b.ai.stop(); },
   async judge(s0, k) {
-    if (s0.h) return null;
+    if (s0.h) { const r = await HouseAI.judge('reversi', s0.h, k); return r && { ...r, best: r.best === null ? null : r.best + 100 }; }
     const { wasm, eye } = brain(s0.rule); if (!await wasm) return null;
     let s = s0, only = null; while (s.over === null && s.rule !== 'free' && legal(s).length === 1) { const q = legal(s)[0]; only ??= q; s = next(s, q); }      // the search gives a forced move no score (0 would read as an even game): judge what it leads to
     if (s.over !== null) return { x: s.over === 2 ? 0 : s.over ? -5 : 5, best: only, sure: true };
