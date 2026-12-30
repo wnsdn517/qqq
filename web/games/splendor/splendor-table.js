@@ -1,10 +1,10 @@
-// What a game of Splendor looks like on the table of cards-scene.js: the nobles, three rows of four cards with their piles, the stones in the bank, and below them what is mine: per colour the cards (a slab with
-// their number) and the stones; the others stand above (on a computer at the left) with the same numbers small. window.SplendorTable (the table) and window.SplendorLobby (the start screen).
+// What a game of Splendor looks like on the table of cards-scene.js: the nobles, three rows of four cards with their piles, the stones in the bank, and below them what is mine: per colour the stones, and
+// under them the cards I bought, laid over one another; the others stand above (on a computer at the left) in small numbers. window.SplendorTable (the table) and window.SplendorLobby (the start screen).
 (() => {
 'use strict';
 const RT = 316/232, CHIP = [0, 2, 3, 1, 4, 5], GOLD = 5, RGB = [[.80, .86, 1.], [.16, .42, 1.], [.08, .74, .45], [1., .22, .24], [.40, .36, .62], [1., .72, .12]], sum = a => a.reduce((x, y) => x + y, 0);
 window.SplendorTable = P => {
-  const S = CardsScene, A = { quiet: true }, on = new Set(); let W, H, cw, ch, gw, bw, mw, hw, cardAt, nobleAt, bankAt, mineAt, holeAt, plates = [], over = false, ready = false, sel = null, g = [], back = null, guest = null, hov = null;
+  const S = CardsScene, A = { quiet: true }, on = new Set(); let W, H, cw, ch, gw, bw, mw, hw, pw, low, cardAt, nobleAt, bankAt, mineAt, holeAt, plates = [], over = false, ready = false, sel = null, g = [], back = null, guest = null, hov = null;
   const G = () => P.G, st = () => P.G.state, n = () => P.seats.length, know = j => P.T?.know(j), me = () => st().players[P.me], myTurn = () => !over && ready && G().turn === P.me && G().phase === 'play';
   const loc = Array.from({ length: 6 }, () => []);      // where every single stone lies: -1 in the bank, else the seat
   A.layout = () => {
@@ -12,15 +12,15 @@ window.SplendorTable = P => {
     if (P.wide) {
       const u = Math.min(1.25, (H - 74)/726); gw = 74*u; ch = Math.min(142*u, 150); cw = ch/RT; const cy = top + gw + 12 + ch/2, px = cw + 10, mid = W/2;
       cardAt = (t, i) => ({ x: mid + (i - 1.5 + .06)*px + (i < 0 ? -8 : 0), y: cy + (2 - t)*(ch + 8) }); nobleAt = (i, k) => ({ x: mid + line(i, k, gw + 10), y: top + gw/2 }); bw = 54*u; bankAt = c => ({ x: mid + 2.5*px + 62*u, y: top + gw + 26 + bw/2 + c*(3*(ch + 8) - bw - 10)/5 });
-      const floor = cy + 2*(ch + 8) + ch/2; mw = 40*u; hw = Math.min(82*u, (H - floor - 24)/RT); mineAt = c => ({ x: mid + line(c, 6, 82*u), y: floor + 32*u, chip: floor + 78*u }); holeAt = i => ({ x: Math.min(W - hw*2.7, mid + 3.55*px + hw*.2) + i*(hw + 8), y: H - 14 - hw*RT/2 });
-      others.forEach((s, k) => { plates[s] = { x: Math.max(120, mid - 3.35*px - 50), y: top + 50 + k*128*u }; }); plates[P.me] = { x: Math.max(100, mid - 3.2*px), y: floor + 50*u }; A.bar = { bottom: 10, left: mid - 200, width: 400 };
+      const floor = cy + 2*(ch + 8) + ch/2; mw = 44*u; pw = Math.min(62*u, (H - floor - 62*u)/RT*.62); hw = Math.min(82*u, (H - floor - 24)/RT); mineAt = c => ({ x: mid + line(c, 6, 82*u), chip: floor + 32*u, top: floor + 58*u }); low = H - 10; holeAt = i => ({ x: Math.min(W - hw*2.7, mid + 3.55*px + hw*.2) + i*(hw + 8), y: H - 14 - hw*RT/2 });
+      others.forEach((s, k) => { plates[s] = { x: Math.max(120, mid - 3.35*px - 50), y: top + 50 + k*128*u }; }); plates[P.me] = { x: Math.max(100, mid - 3.2*px), y: floor + 50*u }; const bl = Math.max(14, plates[P.me].x - 110); A.bar = { bottom: 12, left: bl, width: Math.min(300, mineAt(0).x - pw/2 - 18 - bl) };
     } else {
       const free = H - top - 58 - 72 - 48 - 56 - 126 - 60, side = Math.min(W - 14, 440); ch = Math.max(66, Math.min(96, (free + 58)/3 - 4, (side - 16)/5*RT)); cw = ch/RT; gw = Math.max(38, Math.min(54, ch*.56)); const px = Math.min((side - cw)/4, cw + 8), y0 = top + 74 + gw + 6 + ch/2, mid = W/2;
       cardAt = (t, i) => ({ x: mid + (i - 1)*px, y: y0 + (2 - t)*(ch + 5) }); nobleAt = (i, k) => ({ x: mid + line(i, k, gw + 9), y: top + 74 + gw/2 }); const floor = y0 + 2*(ch + 5) + ch/2; bw = 42; bankAt = c => ({ x: mid + line(c, 6, side/6), y: floor + 32 });
-      hw = 42; mw = 29; const y1 = floor + 62; holeAt = i => ({ x: W/2 + side/2 - hw/2 - 4 - (2 - i)*(hw + 6), y: y1 + hw*RT/2 }); mineAt = c => ({ x: mid + line(c, 6, side/6), y: y1 + hw*RT + 21, chip: y1 + hw*RT + 53 });
-      others.forEach((s, k) => { plates[s] = { x: W/2 + line(k, m, Math.min(W/m, 200)), y: top + 16 }; }); plates[P.me] = { x: W/2 - side/2 + 58, y: y1 + hw*RT/2 }; A.bar = { bottom: 10, left: 10, width: W - 20 };
+      hw = 42; mw = 30; pw = Math.min(40, side/6 - 12); low = H - 66; const y1 = floor + 62; holeAt = i => ({ x: W/2 + side/2 - hw/2 - 4 - (2 - i)*(hw + 6), y: y1 + hw*RT/2 }); mineAt = c => ({ x: mid + line(c, 6, side/6), chip: y1 + hw*RT + 21, top: y1 + hw*RT + 39 });
+      others.forEach((s, k) => { plates[s] = { x: W/2 + line(k, m, Math.min(W/m, 200)), y: top + 16 }; }); plates[P.me] = { x: W/2 - side/2 + 58, y: y1 + hw*RT/2 }; A.bar = { bottom: 8, left: 10, width: W - 20 };
     }
-    P.seats.forEach((_, i) => { P.put(P.plate(i), plates[i].x, plates[i].y); }); info(); A.sync(0); if (myTurn()) moves();
+    document.getElementById('felt').style.setProperty('--say', (P.wide ? A.bar.left + A.bar.width/2 : W/2) + 'px'); P.seats.forEach((_, i) => { P.put(P.plate(i), plates[i].x, plates[i].y); }); info(); A.sync(0); if (myTurn()) moves();
   };
   // ----- the numbers -----
   const cell = (c, cards, stones) => { const e = P.el('span', 'spc s' + c); e.append(P.el('b', cards ? '' : 'no', cards ? String(cards) : ''), P.el('i', stones ? '' : 'no', stones ? String(stones) : '')); return e; }, put = (id, cls, x, y, text) => { const e = P.label(id, cls); if (e.textContent !== text) e.textContent = text; e.dataset.noI18n = ''; return P.put(e, x, y); };
@@ -28,20 +28,24 @@ window.SplendorTable = P => {
     if (!P.G || !st().bank.length) return; const s = st();
     s.players.forEach((p, i) => { P.plate(i).querySelector('.v').textContent = P.fill('{0}점', p.pts); if (i === P.me) return; const e = P.label('o' + i, 'sp-o'); e.textContent = ''; e.dataset.noI18n = ''; for (let c = 0; c < 6; c++) e.append(c < 5 ? cell(c, p.bonus[c], p.tok[c]) : cell(c, p.hole.length, p.tok[c])); P.put(e, plates[i].x, plates[i].y + (P.wide ? 52 : 38)); e.classList.toggle('off', p.folded); });
     for (let c = 0; c < 6; c++) { const b = bankAt(c), k = s.bank[c] - g.filter(x => x === c).length; put('b' + c, 'sp-n', b.x + bw*.5, b.y + bw*.36, String(k)).classList.toggle('no', !k); const a = mineAt(c), h = me().tok[c] - (back || []).filter(x => x === c).length + (back ? g.filter(x => x === c).length + (c === GOLD ? A.gold || 0 : 0) : 0);
-      if (c < 5) { const e = put('m' + c, 'sp-m s' + c, a.x, a.y, me().bonus[c] ? String(me().bonus[c]) : ''); e.style.width = P.wide ? '58px' : '46px'; e.classList.toggle('no', !me().bonus[c]); } put('t' + c, 'sp-n', a.x + mw*.55, a.chip + mw*.36, String(h)).classList.toggle('no', !h); }
-    { const k = sum(me().tok); put('ten', 'sp-ten', mineAt(5).x, mineAt(5).y, k + ' / 10').classList.toggle('no', k < 8); } for (let t = 0; t < 3; t++) { const p = cardAt(t, -1); put('d' + t, 'sp-d', p.x, p.y + ch*.36, String(G().left(t))); }
+      const l = c < 5 ? column(c).length : 0; put('m' + c, 'sp-n', a.x + pw*.5, a.top + (l - 1)*step(l) + (P.wide ? pw*RT*.86 : 13), String(l)).classList.toggle('no', l < 4); put('t' + c, 'sp-n', a.x + mw*.55, a.chip + mw*.36, String(h)).classList.toggle('no', !h); }
+    { const k = sum(me().tok); put('ten', 'sp-ten', plates[P.me].x + (P.wide ? 92 : 84), plates[P.me].y, k + ' / 10').classList.toggle('no', k < 8); } for (let t = 0; t < 3; t++) { const p = cardAt(t, -1); put('d' + t, 'sp-d', p.x, p.y + ch*.36, String(G().left(t))); }
   }
   // ----- where a thing lies -----
+  // the cards I bought lie under the stones of their colour, each a little lower than the one before, as far as there is room
+  const column = c => me().cards.filter(j => know(j) !== undefined && Splendor.CARDS[know(j)].c === c), step = l => l < 2 ? 0 : Math.max(3, Math.min(pw*.42, (low - mineAt(0).top - (P.wide ? pw*RT : 20))/(l - 1)));
   const mark = j => sel?.j === j ? [1, .82, .3] : guest?.includes(j) ? [.7, .5, 1] : null, able = j => myTurn() && window.Fx?.hints.on !== false && !back && know(j) !== undefined && !!G().price(P.me, know(j));
   function spot(j) {
     const s = st(), f = know(j), up = f === undefined ? 0 : 1, bk = 100 + Splendor.tierOf(j) % 3, base = { face: f ?? 0, back: bk, up, rot: 0, alpha: 1, dim: 0, glow: mark(j) || (able(j) ? [.42, .46, .62] : null) }, big = sel?.j === j ? 1.08 : hov === j ? 1.04 : 1;
     for (let t = 0; t < 3; t++) { const i = s.show[t].indexOf(j); if (i >= 0) return { ...base, ...cardAt(t, i), w: cw*big, h: ch*big, z: sel?.j === j ? 22 : 3 }; }
     let i = s.guests.indexOf(j); if (i >= 0) return { ...base, ...nobleAt(i, s.guests.length), w: gw, h: gw, z: 3 };
+    if (me().cards.includes(j) && f !== undefined) { const c = Splendor.CARDS[f].c, l = column(c), k = l.indexOf(j), a = mineAt(c); return { ...base, x: a.x, y: a.top + pw*RT/2 + k*step(l.length), w: pw, h: pw*RT, z: 2 + k*.9, glow: null }; }
+    i = me().guests.indexOf(j); if (i >= 0) { const a = mineAt(GOLD); return { ...base, x: a.x, y: a.top + pw/2 + i*pw*.55, w: pw, h: pw, z: 2 + i*.9, glow: null }; }
     i = me().hole.indexOf(j); if (i >= 0) return { ...base, ...holeAt(i), w: hw*big, h: hw*RT*big, z: sel?.j === j ? 22 : 4 };
     for (let q = 0; q < n(); q++) if (q !== P.me && s.players[q].hole.includes(j)) return { ...base, x: plates[q].x, y: plates[q].y + 20, w: 16, h: 22, alpha: 0, z: 8, glow: null };
     return null;
   }
-  const home = (q, j) => q === P.me ? (c => c === undefined || c < 0 ? { ...plates[q] } : { x: mineAt(c).x, y: mineAt(c).y })(know(j) === undefined ? undefined : Splendor.CARDS[know(j)].c) : { x: plates[q].x, y: plates[q].y + 24 };
+  const home = (q, j) => q === P.me ? (c => c === undefined || c < 0 ? { ...plates[q] } : { x: mineAt(c).x, y: mineAt(c).top + pw*RT/2 })(know(j) === undefined ? undefined : Splendor.CARDS[know(j)].c) : { x: plates[q].x, y: plates[q].y + 24 };
   function pile(ms) { for (let t = 0; t < 3; t++) { const l = Math.min(3, Math.ceil(G().left(t)/8)), p = cardAt(t, -1); for (let k = 0; k < 3; k++) { const id = 'd' + t + k; if (k < l) S.set(id, { x: p.x - k*1.3, y: p.y - k*1.6, w: cw, h: ch, z: k*1.5, up: 0, face: 0, back: 100 + t, rot: 0, glow: sel?.t === t && k === l - 1 ? [1, .82, .3] : null }, { ms }); else S.drop(id); } } }
   const chipAt = (c, w, k) => { if (w < 0) { const b = bankAt(c); return { x: b.x, y: b.y - k*(P.wide ? 3.4 : 2.6), w: bw, h: bw, z: 2 + k*5, alpha: 1 }; } if (w === P.me) { const a = mineAt(c); return { x: a.x, y: a.chip - k*2.2, w: mw, h: mw, z: 2 + k*4, alpha: 1 }; } return { x: plates[w].x, y: plates[w].y + 30, w: 15, h: 15, z: 8, alpha: 0 }; };
   function chips(ms, gap = 0) {
@@ -51,7 +55,7 @@ window.SplendorTable = P => {
     return moved;
   }
   A.sync = (ms = 320, gap = 0) => {
-    if (!P.G || !ready) return; const s = st(), now = [...s.show.flat().filter(j => j !== null), ...s.guests, ...s.players.flatMap(p => p.hole)], keep = new Set(now);
+    if (!P.G || !ready) return; const s = st(), now = [...s.show.flat().filter(j => j !== null), ...s.guests, ...s.players.flatMap(p => p.hole), ...me().cards, ...me().guests], keep = new Set(now);
     for (const j of on) if (!keep.has(j)) { on.delete(j); const q = s.players.findIndex(p => p.cards.includes(j) || p.guests.includes(j)); if (q < 0) { S.drop('c' + j); continue; } S.drop('c' + j, { ...home(q, j), w: 24, h: 24*RT, alpha: 0, glow: null, z: 12 }, { ms: Math.max(ms, 460), lift: 70 }); }
     for (const j of now) { const to = spot(j), t = Splendor.tierOf(j), id = 'c' + j; on.add(j); if (S.has(id)) S.set(id, to, { ms, order: false }); else { const p = t < 3 ? cardAt(t, -1) : { x: W/2, y: -60 }; S.set(id, to, { from: { ...to, x: p.x, y: p.y, w: t < 3 ? cw : gw, h: t < 3 ? ch : gw, up: 0, alpha: 1, z: 9 }, ms: Math.max(ms, 380), lift: 30 }); } }
     pile(ms); chips(ms, gap); info();
@@ -101,7 +105,7 @@ window.SplendorTable = P => {
     const stuck = !s.bank.slice(0, 5).some(x => x) && me().hole.length > 2 && ![...s.show.flat(), ...me().hole].some(j => j !== null && know(j) !== undefined && G().price(P.me, know(j))); if (stuck) return bar(P.button('넘기기', () => go({ k: 'pass' })));
     if (me().cards.length || sum(me().tok)) P.bar(); else bar(P.el('p', 'cp-note', '보석이나 카드를 누르세요'));      // said once, at the first turn
   }
-  const near = (x, y, p, w, h = w) => Math.abs(x - p.x) < w/2 && Math.abs(y - p.y) < h/2, hit = (x, y) => { const id = S.pick(x, y, i => i[0] === 'c' && on.has(+i.slice(1))); if (id) return { j: +id.slice(1) }; for (let t = 0; t < 3; t++) if (near(x, y, cardAt(t, -1), cw + 6, ch + 6)) return { t }; for (let c = 0; c < 6; c++) { if (near(x, y, bankAt(c), bw + 12, bw + 18)) return { bank: c }; const a = mineAt(c); if (near(x, y, { x: a.x, y: a.chip }, 50, 40)) return { own: c }; } return null; };
+  const near = (x, y, p, w, h = w) => Math.abs(x - p.x) < w/2 && Math.abs(y - p.y) < h/2, hit = (x, y) => { const id = S.pick(x, y, i => i[0] === 'c' && on.has(+i.slice(1)) && !me().cards.includes(+i.slice(1)) && !me().guests.includes(+i.slice(1))); if (id) return { j: +id.slice(1) }; for (let t = 0; t < 3; t++) if (near(x, y, cardAt(t, -1), cw + 6, ch + 6)) return { t }; for (let c = 0; c < 6; c++) { if (near(x, y, bankAt(c), bw + 12, bw + 18)) return { bank: c }; const a = mineAt(c); if (near(x, y, { x: a.x, y: a.chip }, 50, 40)) return { own: c }; } return null; };
   A.hover = (x, y, mouse) => { if (!mouse) return; const h = ready ? hit(x, y) : null, j = h?.j !== undefined && !st().guests.includes(h.j) ? h.j : null, act = myTurn() && (back ? h?.own !== undefined : guest ? guest.includes(h?.j) : j !== null || h?.t !== undefined || h?.bank !== undefined && h.bank < 5); document.body.style.cursor = act ? 'pointer' : ''; if (j !== hov) { hov = j; A.sync(110); } };
   A.tap = (x, y) => {
     if (!ready || !myTurn()) return; const h = hit(x, y), s = st(); if (!h) { if (sel || g.length) { sel = null; g = []; A.sync(120); moves(); } return; }
