@@ -41,7 +41,7 @@ window.UnoTable = P => {
   };
   // which way it goes round: two thin arrows about the piles, in the colour that is asked for
   function ringEl() { const r = P.label('ring', 'ring'); if (!r.innerHTML) r.innerHTML = '<svg viewBox="-100 -100 200 200" aria-hidden="true"><g class="rg"><path d="M-78 -46A90.500 90.500 0 0 1 78 -46"/><path d="M78 46A90.500 90.500 0 0 1 -78 46"/><path d="M82 -62 79 -45 62 -48M-82 62 -79 45 -62 48"/></g></svg>'; P.put(r, W/2, fy); r.style.width = r.style.height = Math.round(Math.min(fw*3.5, W - 24)) + 'px'; return r; }
-  function dirDraw() { const el = ringEl(); el.classList.toggle('rev', st().dir < 0); S.tone(rgbOf(st().col)); }
+  function dirDraw() { const el = ringEl(); el.classList.toggle('rev', st().dir < 0); S.tone(rgbOf(st().col), fx, fy); }
   function info() { if (!P.G || !st().players.length) return; P.seats.forEach((_, i) => { P.plate(i).querySelector('.v').textContent = P.fill('{0}장', st().players[i].hole.length); }); }
   A.deal = async plan => {
     over = false; ready = true; held = flash = null; armed = false; S.hush(0);
@@ -57,7 +57,7 @@ window.UnoTable = P => {
       const at = e.p === undefined ? null : plates[e.p], nm = e.p === undefined ? '' : P.name(e.p);
       if (e.k === 'laid') { P.sound('slide'); A.sync(420, 30); await P.wait(560); }
       if (e.k === 'play') { A.sync(140); }
-      if (e.k === 'put') { A.sync(240, 40); S.tone(rgbOf(e.col)); dirDraw(); P.sound('slap', fx); if (e.v >= 10) P.bubble(e.p, e.v === 10 ? '건너뛰기' : e.v === 11 ? '방향 바뀜' : e.v === 12 ? '+2' : '+4', 'hot'); await P.wait(260); }
+      if (e.k === 'put') { A.sync(240, 40); S.tone(rgbOf(e.col), fx, fy); dirDraw(); P.sound('slap', fx); if (e.v >= 10) P.bubble(e.p, e.v === 10 ? '건너뛰기' : e.v === 11 ? '방향 바뀜' : e.v === 12 ? '+2' : '+4', 'hot'); await P.wait(260); }
       if (e.k === 'skip') { P.say('건너뛰기', P.fill('{0} 님 차례를 넘겨요', nm), 'hot', 900); P.sound('thud'); await P.wait(700); }
       if (e.k === 'rev') { P.say('방향이 바뀌었어요', '', 'hot', 900); P.sound('rev'); dirDraw(); S.ring(fx, fy, rgbOf(st().col), 1.1, 500, 900); await P.wait(620); }
       if (e.k === 'pen') { P.say(P.fill('+{0}', e.n), P.fill('{0} 님이 쌓았어요', nm), 'bad', 1100); P.sound('pen'); await P.wait(800); }
@@ -73,11 +73,13 @@ window.UnoTable = P => {
   };
   A.pace = () => 460 + Math.random()*380;
   A.turn = s => { S.lamp(s === P.me ? W/2 : plates[s].x, s === P.me ? hy : plates[s].y + 30, rgbOf(st().col), .45); A.sync(220); if (s === P.me) moves(); };
-  function moves() {
-    const g = G(); if (g.phase !== 'play' || g.turn !== P.me) return; const opts = g.options(P.me, know), kids = [];
+  let pt = 0; function moves() {
+    const g = G(); if (g.phase !== 'play' || g.turn !== P.me) return; const opts = g.options(P.me, know), kids = [], drew = st().drew;
+    // the drawn card cannot go, or there is nothing left to draw: the turn passes by itself
+    if (!opts.some(m => m.k !== 'pass')) { P.bar(); const h = st().hand, p = st().passes; clearTimeout(pt); pt = setTimeout(() => { const g = G(); if (P.game === A && g.turn === P.me && g.phase === 'play' && st().hand === h && st().drew === drew && st().passes === p) P.act({ k: 'pass' }); }, drew >= 0 ? 650 : 300); return; }
     if (mine().length === 2 && opts.some(m => m.k === 'play')) kids.push(P.button(armed ? '우노! 불렀어요' : '우노!', () => { armed = !armed; moves(); }, 'hot uno' + (armed ? ' on' : '')));
     if (opts.some(m => m.k === 'draw')) kids.push(P.button(st().pen > 0 ? P.fill('{0}장 받기', st().pen) : '뽑기', () => P.act({ k: 'draw' })));
-    if (opts.some(m => m.k === 'pass')) kids.push(P.button('넘기기', () => P.act({ k: 'pass' })));
+    if (opts.some(m => m.k === 'pass')) kids.push(P.button('안 낼래요', () => P.act({ k: 'pass' })));
     high(P.bar(...kids));
   }
   // the turn's buttons stand above the hand
@@ -114,10 +116,10 @@ window.UnoTable = P => {
 };
 window.UnoLobby = P => {
   const S = CardsScene, W = P.W, H = P.H, cx = W/2, cy = H/2, w = 92, h = w*RT, SHOW = [22, 32, 104, 57, 82], LOOSE = [98, 20];
-  S.table({ x: cx - 2000, y: cy - 2000, w: 4000, h: 4000, r: 60 }); S.tone(RGB[0]); S.lamp(cx, cy, rgbOf(4), .5); S.tone(rgbOf(3));
+  S.table({ x: cx - 2000, y: cy - 2000, w: 4000, h: 4000, r: 60 }); S.lamp(cx, cy, rgbOf(4), .5); S.tone(rgbOf(3));
   SHOW.forEach((c, i) => { const t = (i - 2)*.23; S.set('l' + i, { x: cx + Math.sin(t)*250, y: cy + 262 - Math.cos(t)*250, w, h, rot: t, z: 4 + i*1.6, face: c, back: 108, up: 1, alpha: 1 }, { ms: 0 }); });
   [[-128, -124, .3], [112, -128, -.24]].forEach(([x, y, r], i) => S.set('s' + i, { x: cx + x, y: cy + y, w: w*.86, h: h*.86, rot: r, z: 0, face: LOOSE[i], back: 108, up: 1, alpha: 1 }, { ms: 0 }));
-  let k = 0; return () => { const i = k++ % 2, m = Math.floor(Math.random()*108); S.tone(rgbOf(m >= 100 ? 4 : m/25 | 0)); if (S.has('s' + i)) S.set('s' + i, { up: -1 }, { ms: 950, lift: 80, ease: 'even', face: m, order: false }); };
+  let k = 0; return () => { const i = k++ % 2, m = Math.floor(Math.random()*108); S.tone(rgbOf(m >= 100 ? 4 : m/25 | 0), cx, cy); if (S.has('s' + i)) S.set('s' + i, { up: -1 }, { ms: 950, lift: 80, ease: 'even', face: m, order: false }); };
   function rgbOf(c) { return RGB[c] || RGB[4]; }
 };
 })();

@@ -144,12 +144,12 @@ function create(opts) {
     turn = next(s); return ev;
   }
   const G = {
-    id: 'rummikub', n, size: N, opts, state: S, done: false, parts: true,
+    id: 'rummikub', sit: true, n, size: N, opts, state: S, done: false, parts: true,
     begin, need, step, can, act,
     get over() { return phase === 'over'; }, get turn() { return phase === 'play' ? turn : -1; }, get phase() { return phase; },
     learn(j, c) { face[j] = c; }, face: j => face[j],
     drawn() { const d = pend; pend = []; return d; },
-    gone(seat) { if (phase === 'over') return []; finish({ w: -1, void: true, points: Array(n).fill(0), sums: [] }); return [{ k: 'void', p: seat }]; },
+    gone(seat) { if (phase === 'over') return []; finish({ w: -1, void: true, points: Array(n).fill(0), sums: [] }); S.hand--; G.done = false; return [{ k: 'void', p: seat }]; },
     keep: () => ({ hand: S.hand, first: S.first, money: S.money.slice() }),
     restore(k) { Object.assign(S, { hand: k.hand, first: k.first, money: k.money.slice() }); phase = 'over'; turn = -1; },
     idle: (s, know) => S.top < N ? { k: 'draw' } : { k: 'pass' },

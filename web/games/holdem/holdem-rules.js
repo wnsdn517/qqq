@@ -153,8 +153,8 @@ function create(opts) {
   }
   // somebody left with the keys to the cards: everyone takes back what they put in, and what the one who left had put in goes to those still in the hand
   function gone(i) {
-    if (phase === 'over') return []; const lost = S.players[i].total, inn = S.players.map((p, k) => k).filter(k => k !== i && !S.players[k].out && !S.players[k].folded); S.players[i].total = 0;
-    const gains = {}; S.players.forEach((p, k) => { if (p.total) gains[k] = p.total; }); if (inn.length) inn.forEach((k, x) => { gains[k] = (gains[k] || 0) + Math.floor(lost/inn.length) + (x < lost % inn.length ? 1 : 0); }); else gains[i] = lost;
+    if (phase === 'over') return []; const lost = S.players[i]?.total || 0, inn = S.players.map((p, k) => k).filter(k => k !== i && !S.players[k].out && !S.players[k].folded); if (lost) S.players[i].total = 0;
+    const gains = {}; S.players.forEach((p, k) => { if (p.total) gains[k] = p.total; }); if (inn.length) inn.forEach((k, x) => { gains[k] = (gains[k] || 0) + Math.floor(lost/inn.length) + (x < lost % inn.length ? 1 : 0); }); else if (lost) gains[i] = lost;
     S.result = { void: true, shown: [], pots: [], gains }; return pay();
   }
   // what is carried on when seat i walks out in the middle of a hand and the cards are dealt anew: its stake stays with those still in

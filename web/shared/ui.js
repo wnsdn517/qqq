@@ -51,7 +51,7 @@
   const GLIDE = 420, SOFT = 'cubic-bezier(.22,1,.36,1)';
   function lobby() {
     const free = $('lobbyFree'), rail = document.querySelector('.rail'), info = $('foeInfo'), body = document.body, title = document.querySelector('.app > header > h1'); if (!free || !rail) return;
-    const side = matchMedia('(max-height: 520px) and (orientation: landscape)'), box = rail.querySelector('.controls'), seen = e => !!e?.offsetHeight;
+    const side = matchMedia('(min-width: 540px) and (max-height: 520px) and (orientation: landscape)'), box = rail.querySelector('.controls'), seen = e => !!e?.offsetHeight;
     let hero = null, card = null, open = false, touched = false, was = null;
     const rows = () => [...rail.querySelectorAll('.mode-pick, .prep-page > *, #olIdle > *, #olRoom > *, .ol-state')].filter(e => seen(e) && !e.closest('.ghost'));
     const place = e => { let x = 0, y = -(e.closest('.controls, .online-panel')?.scrollTop || 0); for (let p = e; p && p !== rail; p = p.offsetParent) { x += p.offsetLeft; y += p.offsetTop; } return { x, y, w: e.offsetWidth, h: e.offsetHeight, said: [...e.querySelectorAll('.seg button')].map(b => b.textContent) }; };
