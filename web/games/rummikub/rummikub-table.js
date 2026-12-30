@@ -7,7 +7,7 @@ const AR = 224/160, THICK = .23, LEAN = 1.06, WRONG = [1, .22, .16], OPEN = [1, 
 const sig = sets => JSON.stringify(sets.map(x => x.tiles ?? x));
 window.RummikubTable = P => {
   const S = CardsScene, R = Rummikub, BACK = P.art.BACK, RACK = P.art.RACK, A = { quiet: true };
-  let W = 360, H = 640, ready = false, over = false, wk = null, orig = [], sel = [], held = [], drag = null, spot = null, past = [], news = new Set(), from = new Set(), gone = new Set(), late = new Set(), mixing = false, showing = false, began = 0, geo = {}, base = {}, last = { j: -1, t: 0 };
+  let W = 360, H = 640, ready = false, over = false, wk = null, orig = [], sel = [], held = [], drag = null, spot = null, past = [], news = new Set(), from = new Set(), gone = new Set(), late = new Set(), live = null, peeked = null, told = '', tellT = 0, mixing = false, showing = false, began = 0, geo = {}, base = {}, last = { j: -1, t: 0 };
   let sortBy = 'col'; try { sortBy = localStorage.getItem('rummikub-sort') || 'col'; } catch { }
   const G = () => P.G, st = () => P.G.state, me = P.me, n = P.seats.length, hole = () => st().players[me].hole;
   const fc = j => P.T?.know(j) ?? G().face(j);            // a face this browser may see, or undefined
@@ -43,7 +43,7 @@ window.RummikubTable = P => {
   // somebody else's lay, one move after another. Nothing moves in advance: what is about to move turns gold where it lies, then it goes to its place while the room for it opens;
   // the tiles from the hand follow one by one (green) into the places kept for them, already in order
   async function show(table) {
-    const home = new Map(), fin = arrange(table), claim = new Map(), steps = []; wk.sets.forEach((q, i) => q.tiles.forEach(j => home.set(j, i))); from = new Set(); gone = new Set(); late = new Set();
+    const home = new Map(), fin = arrange(table), was = new Set(orig.flat()), claim = new Map(), steps = []; wk.sets.forEach((q, i) => q.tiles.forEach(j => home.set(j, i))); from = new Set([...home.keys()].filter(j => !was.has(j))); gone = new Set(); late = new Set(); live = null;      // what I have watched being laid lies there already and only turns its face up
     const by = fin.map(x => { const m = new Map(); for (const j of x) if (home.has(j)) m.set(home.get(j), (m.get(home.get(j)) || []).concat(j)); return m; });
     // what stays: of each old set its largest part, and one old set in each new one
     const parts = by.flatMap((m, k) => [...m].map(([h, js]) => ({ k, h, js }))).sort((a, b) => b.js.length - a.js.length), used = new Set(); for (const q of parts) if (!used.has(q.h) && !claim.has(q.k)) { used.add(q.h); claim.set(q.k, q.h); }
@@ -60,10 +60,24 @@ window.RummikubTable = P => {
   }
   // the working copy anew from what lies on the table; a tile of the rack that is just under the finger stays there
   function fresh() {
+    live = null;
     const h = hole(), keep = drag?.on && held.length && held.every(j => h.includes(j)) ? held : []; seats(h);
     orig = arrange(st().table); wk = { sets: orig.map(x => ({ tiles: x.slice() })), rack: h.slice() }; past = []; sel = sel.filter(j => h.includes(j)); if (keep.length) { drag.was = copy(); wk.rack = wk.rack.filter(j => !keep.includes(j)); } else { held = []; spot = null; if (drag) drag.j = null; }
   }
   const copy = () => ({ sets: wk.sets.map(x => ({ tiles: x.tiles.slice() })), rack: wk.rack.slice() }), step = was => { past.push(was || copy()); from = new Set(); gone = new Set(); };
+  // online the others see what I am trying: how the sets lie and which tiles are lifted. Tiles from my hand show them their backs until the turn is over, for only their numbers in the deal are told
+  function tell() {
+    if (!P.room?.live || tellT) return; tellT = setTimeout(() => {
+      tellT = 0; if (!wk || !myTurn() || !P.T) return; const w = drag?.on && held.length ? drag.was : wk, x = { n: P.T.k, s: w.sets.map(q => q.tiles), l: held.length ? held : sel }, key = JSON.stringify(x); if (key === told || told === '' && !x.l.length && !past.length) return; told = key; P.room.live(x);
+    }, 130);
+  }
+  A.peek = (p, x) => { peeked = { p, x }; look(); };
+  function look() {
+    if (!peeked || over || showing || mixing || !ready || !wk || peeked.p === me || G().turn !== peeked.p || peeked.x.n !== P.T?.k) return; const { p, x } = peeked; peeked = null;
+    const ids = q => Array.isArray(q) && q.every(Number.isInteger), h = st().players[p]?.hole, table = st().table.flat(); if (!h || !Array.isArray(x.s) || !x.s.every(q => ids(q) && q.length) || !ids(x.l)) return; const all = x.s.flat(), on = new Set(all);
+    if (on.size !== all.length || !table.every(j => on.has(j)) || !all.every(j => table.includes(j) || h.includes(j)) || !x.l.every(j => on.has(j) || h.includes(j))) return;      // every tile of the table and tiles of that hand, each once
+    const moved = sig(wk.sets) !== JSON.stringify(x.s) && sig(wk.sets) !== sig(x.s.map(tiles => ({ tiles }))); live = { p, up: new Set(x.l), on }; from = new Set(); wk.sets = x.s.map(q => ({ tiles: q.slice() })); if (moved) P.sound('slide'); A.sync(300);
+  }
   function verdict() {
     const laid = wk.rack.length + held.length !== hole().length || sig(wk.sets) !== sig(orig); if (!laid) return { laid, ok: true };
     if (wk.sets.some(s => s.tiles.length >= 3 && !valid(s.tiles))) return { laid, ok: false, why: '빨간 묶음이 틀려요' };
@@ -185,7 +199,7 @@ window.RummikubTable = P => {
   A.sync = (ms = 260) => {
     if (!ready || mixing || !P.G?.state?.players?.length) return; if (!wk) fresh(); layoutGeo(); base = places(false); const p = spot ? places(true) : base, my = myTurn();
     for (const k in p) {
-      if (late.has(+k)) continue; const j = +k, q = p[k], f = fc(j), on = sel.includes(j), s = q.set !== undefined ? wk.sets[q.set] : null; let glow = null;
+      if (late.has(+k)) continue; const j = +k, q = p[k], f = fc(j), on = sel.includes(j) || !!live?.up.has(j) && q.set !== undefined, s = q.set !== undefined ? wk.sets[q.set] : null; let glow = null;
       if (s && my) { if (s.tiles.length >= 3 ? !valid(s.tiles) : true) glow = s.tiles.length >= 3 ? WRONG : OPEN; if (spot?.kind === 'set' && spot.i === q.set) glow = spot.sure ? GOOD : OPEN; } if (s && !glow) glow = from.has(j) ? GOOD : gone.has(j) ? OPEN : null; if (on) glow = LIGHT; if (news.has(j) && q.rack !== undefined) glow = GOOD;
       const up = on ? 13 : 0, set = { x: q.x, y: q.y - up*Math.cos(q.lean), z: q.z + (q.lean ? up*Math.sin(q.lean) : up), w: q.w, h: q.h, rot: 0, lean: q.lean, layer: q.layer, face: f ?? BACK, back: BACK, up: f !== undefined ? 1 : 0, glow, dim: 0, alpha: 1 };
       S.set('c' + j, set, { ms, lift: S.has('c' + j) && Math.hypot(S.get('c' + j).x - q.x, S.get('c' + j).y - q.y) > 90 ? 40 : 0, from: S.has('c' + j) ? undefined : pile() });
@@ -194,15 +208,15 @@ window.RummikubTable = P => {
     // the others: their tiles stand with the backs to us
     const others = [...Array(n).keys()].filter(i => i !== me);
     others.forEach((i, k) => {
-      const q = st().players[i], cnt = q.hole.length, room = Math.min(W/(n - 1), 270), sx = n === 2 ? W/2 : W/2 + (k - (n - 2)/2)*room, at = S.onTable(sx, geo.oppY + 52), s = S.project(at.x, at.y).k, w = Math.min(19, (room - 26)/Math.max(8, cnt))/s, gap = Math.min(w*1.06, (room - 26)/s/Math.max(1, cnt));
+      const q = st().players[i], mineUp = live?.p === i ? live : null, hs = mineUp ? q.hole.filter(j => !mineUp.on.has(j)) : q.hole, cnt = hs.length, room = Math.min(W/(n - 1), 270), sx = n === 2 ? W/2 : W/2 + (k - (n - 2)/2)*room, at = S.onTable(sx, geo.oppY + 52), s = S.project(at.x, at.y).k, w = Math.min(19, (room - 26)/Math.max(8, cnt))/s, gap = Math.min(w*1.06, (room - 26)/s/Math.max(1, cnt));
       P.put(P.plate(i), sx, geo.oppY); P.plate(i).querySelector('.v').textContent = P.fill('{0}개', cnt);
-      q.hole.forEach((j, m) => S.set('c' + j, { x: at.x + (m - (cnt - 1)/2)*gap, y: at.y, w, h: w*AR, rot: 0, lean: LEAN, layer: 5, face: BACK, back: BACK, up: 1, glow: null, dim: 0, alpha: 1, z: 0 }, { ms, from: S.has('c' + j) ? undefined : pile() }));
+      hs.forEach((j, m) => S.set('c' + j, { x: at.x + (m - (cnt - 1)/2)*gap, y: at.y - (mineUp?.up.has(j) ? 5 : 0), w, h: w*AR, rot: 0, lean: LEAN, layer: 5, face: BACK, back: BACK, up: 1, glow: mineUp?.up.has(j) ? LIGHT : null, dim: 0, alpha: 1, z: 0 }, { ms, from: S.has('c' + j) ? undefined : pile() }));
     });
     // what is left lies in a pile, as high as there are tiles
     const left = 106 - st().top, pl = pile(), high = Math.min(7, Math.ceil(left/13));
     for (let k = 0; k < 7; k++) if (k < high) S.set('pile' + k, { ...pl, x: pl.x + (k*37 % 5 - 2)*.5, z: k*pl.w*THICK, rot: (k*53 % 7 - 3)*.012, up: 1, alpha: 1, dim: 0 }, { ms: 0 }); else S.drop('pile' + k);
     { const q = S.project(pl.x, pl.y, high*pl.w*THICK); P.put(P.label('pileN', 'npl'), q.x, q.y).textContent = left || ''; }
-    A.racks(); A.info();
+    A.racks(); A.info(); tell();
   };
   A.racks = () => {
     // the rack: for each row a leaning back and a ledge in front
@@ -249,7 +263,7 @@ window.RummikubTable = P => {
     A.sync(200);
   };
   A.pace = () => 500 + Math.random()*400;
-  A.turn = s => { if (hole().length !== 14 || touched) dealt = false; fresh(); if (s === me) { began = performance.now(); setTimeout(() => A.info(), 2600); } moves(); if (news.size) setTimeout(() => { if (news.size) { news = new Set(); A.sync(300); } }, 1500); const lit = from; if (lit.size) setTimeout(() => { if (from === lit) { from = new Set(); A.sync(500); } }, 3200); A.sync(220); };
+  A.turn = s => { if (hole().length !== 14 || touched) dealt = false; fresh(); told = ''; if (s === me) { began = performance.now(); setTimeout(() => A.info(), 2600); } moves(); if (news.size) setTimeout(() => { if (news.size) { news = new Set(); A.sync(300); } }, 1500); const lit = from; if (lit.size) setTimeout(() => { if (from === lit) { from = new Set(); A.sync(500); } }, 3200); A.sync(220); look(); };
   // small signs above the rack: two arrows bring the tiles in order, an arrow back takes a step back, the arrow at the right ends the turn (with nothing laid it takes a tile first, as a tap on the pile does)
   const SIGN = { sort: '<path d="M7.500 5v14m-3.500-3.500L7.500 19l3.500-3.500M16.500 19V5M13 8.500 16.500 5 20 8.500"/>', back: '<path d="M8.500 5 4 9.500 8.500 14M4.500 9.500H14a5.500 5.500 0 0 1 0 11h-3"/>', go: '<path d="M4.500 12h15m-6-6 6 6-6 6"/>' };
   const sign = (k, name, run, cls = '') => { const b = P.button('', run, cls); b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${SIGN[k]}</svg>`; b.title = I18n.t(name); b.setAttribute('aria-label', b.title); return b; };

@@ -160,9 +160,14 @@ function room(o) {
     if (m.t === 'sum') { if (R.table && m.h === dealt && Number.isInteger(m.k) && Number.isInteger(m.x) && (inn.includes(i) || far.has(i))) agree(i, m.k, m.x); return; }
     if (m.t === 'act') { if (R.table && (inn.includes(i) && !quits.has(i) || far.has(i)) && m.a && typeof m.a.k === 'string' && JSON.stringify(m.a).length < 1200) order({ k: 'act', p: i, a: m.a }); return; }
     if (m.t === 'mp') { if (typeof m.tag !== 'string' || m.tag.length > 40 || !m.m) return; if (Number.isInteger(m.to) && m.to >= 0 && decks.has(m.tag)) decks.get(m.tag).at = m.to; if (m.m.k === 'part' && R.table?.deck && decks.get(m.tag) === R.table.deck) parts.add(i); if (m.to === -1 || m.to === 0) hear(m.tag, i, m.m); for (let s = 1; s < pipes.length; s++) if (s !== i && pipes[s] && (m.to === -1 || m.to === s)) pipes[s].send({ t: 'mp', tag: m.tag, from: i, m: m.m }); return; }
-    if (m.t === 'bye') return lost(i);      // its place is kept for it
+    if (m.t === 'live') return shown(i, m.x, true); if (m.t === 'bye') return lost(i);      // its place is kept for it
   }
+  // what somebody is just trying out in their turn: only to look at, no part of the game. It may get lost, and nothing depends on it
+  let livened = [];
+  function shown(p, x, relay) { if (!R.table || R.table.G.over || !Number.isInteger(p) || p === R.me || !x || typeof x !== 'object' || JSON.stringify(x).length > 1500) return; if (relay) { const t = Date.now(); if (t - (livened[p] || 0) < 40 || !inn.includes(p) && !far.has(p)) return; livened[p] = t; for (let s = 1; s < pipes.length; s++) if (s !== p) pipes[s]?.quiet({ t: 'live', p, x }); } ui.peek?.(p, x); }
+  R.live = x => { if (host) { for (let s = 1; s < pipes.length; s++) pipes[s]?.quiet({ t: 'live', p: 0, x }); } else up?.quiet({ t: 'live', x }); };
   function guest(m) {
+    if (m.t === 'live') return shown(m.p, m.x);
     if (m.t === 'room') { R.room = m.room; if (Array.isArray(m.h)) heirs = m.h; return ui.room?.(R.room); } if (m.t === 'x') return apply(m.x); if (m.t === 'mp') return hear(m.tag, m.from, m.m); if (m.t === 'again') { R.table?.stop(); R.table = null; decks.forEach(d => { d.dead = true; }); decks.clear(); return ui.again?.(); } if (m.t === 'pass') { passed = true; const r = up.raw; up.raw = null; r?.close(); return redial(); } if (m.t === 'bye' || m.t === 'kick') return end(m.t);
   }
   function end(why) { if (R.closed) return; R.closed = true; timers.forEach(t => { clearInterval(t); clearTimeout(t); }); R.table?.stop(); setTimeout(() => { try { net?.close(); } catch { } }, 300); if (why) ui.gone?.(why); }
