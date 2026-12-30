@@ -146,7 +146,7 @@ function create(opts) {
   }
   const G = { id: 'gostop', n, size: 48, state: S, opts, begin, need, step, can, act, gone, moves, think, tally: s => count(S.got[s].map(f)), done: false, learn(j, c) { face[j] = c; }, face: j => face[j], left, idle: (s, know) => quick(s, know, .1),
     _in(x) { Object.assign(S, x.S); face = x.face; phase = x.phase; turn = x.turn; wait = x.wait; T = x.T; }, _off: finishOff,
-    get of() { return phase === 'pick' ? T.of : []; }, get flipped() { return phase === 'pick' && T.stage === 'turn' ? S.top - 1 : -1; }, get phase() { return phase; }, get turn() { return phase === 'step' || phase === 'lay' ? -1 : turn; }, get over() { return phase === 'over'; },
+    get of() { return phase === 'pick' ? T.of : []; }, get flipped() { return phase === 'pick' && T.stage === 'turn' ? S.top - 1 : -1; }, get phase() { return phase; }, get now() { return T; }, get turn() { return phase === 'step' || phase === 'lay' ? -1 : turn; }, get over() { return phase === 'over'; },
     keep: () => ({ hand: S.hand, first: S.first, carry: S.carry, money: S.money.slice() }), restore(k) { Object.assign(S, { hand: k.hand, first: k.first, carry: k.carry, money: k.money.slice() }); phase = 'over'; } };
   return G;
 }

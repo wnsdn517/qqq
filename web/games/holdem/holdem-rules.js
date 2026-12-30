@@ -87,14 +87,14 @@ function chen(a, b) {
 function create(opts) {
   opts = { n: 4, speed: 'normal', level: 'normal', rand: Math.random, ...opts };
   const rand = opts.rand, n = opts.n, blindsFor = lv => { if (lv < BLINDS.length) return BLINDS[lv]; const k = 2 ** (lv - BLINDS.length + 1), b = BLINDS[BLINDS.length - 1]; return [b[0]*k, b[1]*k]; };
-  const S = { n, players: Array.from({ length: n }, (_, i) => ({ chips: STACK, style: i % 5, hole: [], bet: 0, total: 0, folded: false, allIn: false, out: false, place: 0, acted: false, canRaise: true, last: '' })), board: [], button: opts.button || 0, street: '', hand: 0, sb: 0, bb: 0, curBet: 0, minRaise: 0, raises: 0, result: null };
+  const S = { n, players: Array.from({ length: n }, (_, i) => ({ chips: STACK, style: i % 5, moves: 0, ups: 0, hole: [], bet: 0, total: 0, folded: false, allIn: false, out: false, place: 0, acted: false, canRaise: true, last: '' })), board: [], log: [], button: opts.button || 0, street: '', hand: 0, sb: 0, bb: 0, curBet: 0, minRaise: 0, raises: 0, result: null };
   let face = {}, phase = 'over', turn = -1, wait = [];
   const alive = () => S.players.filter(p => !p.out), pot = () => S.players.reduce((a, p) => a + p.total, 0), canActP = p => !p.out && !p.folded && !p.allIn && p.chips > 0;
   const nextSeat = (i, pred) => { for (let k = 1; k <= n; k++) { const j = (i + k) % n; if (pred(S.players[j], j)) return j; } return -1; };
   const post = (i, amt) => { const p = S.players[i], a = Math.min(amt, p.chips); p.chips -= a; p.bet += a; p.total += a; if (!p.chips) p.allIn = true; return a; };
 
   function begin() {
-    S.hand++; face = {}; [S.sb, S.bb] = blindsFor(Math.floor((S.hand - 1)/SPEED[opts.speed])); S.board = []; S.result = null; S.raises = 0; wait = [];
+    S.hand++; face = {}; [S.sb, S.bb] = blindsFor(Math.floor((S.hand - 1)/SPEED[opts.speed])); S.board = []; S.log = []; S.result = null; S.raises = 0; wait = [];
     for (const p of S.players) Object.assign(p, { hole: [], bet: 0, total: 0, folded: p.out, allIn: false, acted: false, canRaise: true, shown: false, last: '' });
     if (S.hand > 1) S.button = nextSeat(S.button, p => !p.out); let j = 0; const plan = [];
     for (let r = 0; r < 2; r++) for (let k = 1; k <= n; k++) { const s = (S.button + k) % n, p = S.players[s]; if (!p.out) { p.hole.push(j); plan.push([j++, s]); } }
@@ -110,14 +110,14 @@ function create(opts) {
   // is it a move that seat may make now?
   function can(i, a) { const L = legal(i); return !!L && !!a && (a.k === 'fold' || a.k === 'check' && L.canCheck || a.k === 'call' && !L.canCheck || a.k === 'raise' && !!L.raise && Number.isInteger(a.to) && a.to >= L.raise.min && a.to <= L.raise.max); }
   function act(i, a) {
-    if (!can(i, a)) return null; const L = legal(i), p = S.players[i], had = p.bet;
+    if (!can(i, a)) return null; const L = legal(i), p = S.players[i], had = p.bet, was = [['pre', 'flop', 'turn', 'river'].indexOf(S.street), i, ['fold', 'check', 'call', 'raise'].indexOf(a.k), L.call, pot()];
     if (a.k === 'fold') { p.folded = true; p.last = 'fold'; } else if (a.k === 'check') p.last = 'check'; else if (a.k === 'call') { post(i, L.call); p.last = p.allIn ? 'allin' : 'call'; }
     else {
       const bet = !S.curBet; post(i, a.to - p.bet); const size = a.to - S.curBet;
       if (size >= S.minRaise) { S.minRaise = size; for (const q of S.players) if (q !== p) q.canRaise = true; } else for (const q of S.players) if (q !== p && q.acted) q.canRaise = false;      // a full raise opens the betting again, a short all-in does not
       for (const q of S.players) if (q !== p) q.acted = false; S.curBet = a.to; S.raises++; p.last = p.allIn ? 'allin' : bet ? 'bet' : 'raise';
     }
-    p.acted = true; const ev = [{ k: 'act', p: i, type: p.last, put: p.bet - had, to: p.bet }], live = S.players.filter(q => !q.out && !q.folded);
+    p.acted = true; p.moves++; if (a.k === 'raise') p.ups++; S.log.push([...was, p.bet - had]); const ev = [{ k: 'act', p: i, type: p.last, put: p.bet - had, to: p.bet }], live = S.players.filter(q => !q.out && !q.folded);
     if (live.length === 1) { S.result = { alone: true, shown: [], pots: [{ amount: pot(), winners: [S.players.indexOf(live[0])] }], gains: { [S.players.indexOf(live[0])]: pot() } }; phase = 'pay'; turn = -1; return ev; }
     turn = nextSeat(i, (q, j) => needs(j)); if (turn < 0) settle(); return ev;
   }
