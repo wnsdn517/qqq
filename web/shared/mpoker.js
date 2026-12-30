@@ -175,7 +175,7 @@
     let k1 = null, kj = null, u = null, cheated = false, myAudit = false, busy = false;
     const heard = Array.from({ length: size }, () => new Map());      // position -> party -> key
     const audits = new Map(), reqs = new Map(), asked = new Set(), xf = new Map(), gk = new Map(), ext = new Map();
-    let deferred = [];
+    let deferred = [], parted = false; const partsOf = new Set();
     const cheat = why => { if (cheated) return; cheated = true; D.cheat = why; D.onCheat && D.onCheat(why); };
     const decode = v => dec.has(hex(v)) ? dec.get(hex(v)) : null;
     const list = a => { if (!Array.isArray(a) || a.length !== size || new Set(a).size !== size) throw new Error('bad deck'); return a.map(unhex); };
@@ -254,6 +254,10 @@
           if (!posOk(m.j)) return cheat('bad position');
           if (!ready(from, m)) { if (deferred.length > 4096) return cheat('too many pending messages'); deferred.push([from, m]); return; }
           return apply(from, m);
+        }
+        case 'part': {                                                // `from` goes, or has nothing more to win: its keys for all that still lies in the pile
+          if (partsOf.has(from) || !m.keys || typeof m.keys !== 'object') return; partsOf.add(from);
+          for (const j of Object.keys(m.keys)) { const x = { k: 'key', j: +j, v: m.keys[j] }; if (!posOk(x.j)) return cheat('bad position'); if (ready(from, x)) apply(from, x); else deferred.push([from, x]); } return;
         }
         case 'give': {
           if (!posOk(m.j)) return cheat('bad give');
@@ -351,9 +355,11 @@
     // who: a party, or 'open' for a card that everybody sees. What the others send earlier waits (ready)
     D.deal = (j, who) => {
       if (!D.ready || cheated || !posOk(j) || D.owner[j] !== 'pile') return false;
-      D.owner[j] = who; D.top = Math.max(D.top, j + 1); if (who === me) asked.add(j); else { heard[j].set(me, kj[j]); send({ k: 'key', j, v: hex(kj[j]) }); }
+      D.owner[j] = who; D.top = Math.max(D.top, j + 1); if (who === me) asked.add(j); else { heard[j].set(me, kj[j]); if (!parted) send({ k: 'key', j, v: hex(kj[j]) }); }
       if (who === 'open' && heard[j].size === n) finishOpen(j); retry(); return true;
     };
+    // the others can play on without me: they get my keys for every card that nobody has yet, never those for cards already held
+    D.part = () => { if (!D.ready || cheated || parted) return; parted = true; const keys = {}; for (let j = 0; j < size; j++) if (D.owner[j] === 'pile') keys[j] = hex(kj[j]); send({ k: 'part', keys }); }; D.parted = q => partsOf.has(q);
     // the parties whose key for place j has not come yet
     D.lacks = j => Array.from({ length: n }, (_, q) => q).filter(q => q !== me && q !== D.owner[j] && !heard[j].has(q));
     // ask for card j (default: the next free one); it arrives through onCard

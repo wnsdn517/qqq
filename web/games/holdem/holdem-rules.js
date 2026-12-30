@@ -273,7 +273,7 @@ function create(opts) {
   }
   // {k: 'raise', to}: always a move that can be made
   const ai = (i, know) => { let a = decide(i, S.players[i].hole.map(know)); if (a.k === 'raise') { const r = legal(i).raise; a = { k: 'raise', to: Math.round(Math.max(r.min, Math.min(r.max, a.to))) }; } return can(i, a) ? a : legal(i).canCheck ? { k: 'check' } : { k: 'fold' }; };
-  const G = { id: 'holdem', n, size: 52, state: S, begin, legal, can, act, need, step, gone, without, best, pot, ai, done: false, cards, equity, learn(j, c) { face[j] = c; }, face: j => face[j], idle: i => legal(i)?.canCheck ? { k: 'check' } : { k: 'fold' },
+  const G = { id: 'holdem', parts: true, n, size: 52, state: S, begin, legal, can, act, need, step, gone, without, best, pot, ai, done: false, cards, equity, learn(j, c) { face[j] = c; }, face: j => face[j], idle: i => legal(i)?.canCheck ? { k: 'check' } : { k: 'fold' },
     get turn() { return phase === 'act' ? turn : -1; }, get over() { return phase === 'over'; }, keep: () => ({ hand: S.hand, button: S.button, ps: S.players.map(p => [p.chips, p.out ? 1 : 0, p.place]) }),
     restore(k) { S.hand = k.hand; S.button = k.button; k.ps.forEach(([c, o, pl], i) => Object.assign(S.players[i], { chips: c, out: !!o, place: pl })); phase = 'over'; }, name: s => handName(s), score: cs => handScore(cs) };
   return G;
