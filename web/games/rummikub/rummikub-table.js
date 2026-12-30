@@ -7,7 +7,7 @@ const AR = 224/160, THICK = .23, LEAN = 1.06, WRONG = [1, .22, .16], OPEN = [1, 
 const sig = sets => JSON.stringify(sets.map(x => x.tiles ?? x));
 window.RummikubTable = P => {
   const S = CardsScene, R = Rummikub, BACK = P.art.BACK, RACK = P.art.RACK, A = { quiet: true };
-  let W = 360, H = 640, ready = false, over = false, wk = null, orig = [], order = [], sel = [], held = [], drag = null, spot = null, past = [], news = new Set(), own = false, hinted = false, geo = {}, base = {}, last = { j: -1, t: 0 };
+  let W = 360, H = 640, ready = false, over = false, wk = null, orig = [], sel = [], held = [], drag = null, spot = null, past = [], news = new Set(), hinted = false, geo = {}, base = {}, last = { j: -1, t: 0 };
   let sortBy = 'col'; try { sortBy = localStorage.getItem('rummikub-sort') || 'col'; } catch { }
   const G = () => P.G, st = () => P.G.state, me = P.me, n = P.seats.length, hole = () => st().players[me].hole;
   const fc = j => P.T?.know(j) ?? G().face(j);            // a face this browser may see, or undefined
@@ -15,10 +15,28 @@ window.RummikubTable = P => {
   const num = j => R.number(fc(j)), col = j => R.colour(fc(j)), isJ = j => R.joker(fc(j)), mine = j => hole().includes(j);
   // ---- the working copy ----
   function sorted(js) { const k = j => { if (fc(j) === undefined) return 9e5; if (isJ(j)) return 1e6; return sortBy === 'col' ? col(j)*100 + num(j) : num(j)*100 + col(j); }; return js.slice().sort((a, b) => k(a) - k(b)); }
-  // the rack is kept in order by itself until somebody arranges it by hand; then new tiles come last
+  // the rack has places (row*100 + column). A tile stays where it was put, with gaps between, from turn to turn; a new one takes the first free place after the last
+  const ROWS = () => P.wide ? 2 : 3; let cols = 7, at = new Map();
+  const fits = js => { cols = Math.max(P.wide ? 14 : 7, Math.ceil((hole().length + 3)/ROWS()), ...js.map(j => (at.get(j) ?? 0) % 100 + 1)); };
+  function seats(js, was = js) {
+    const h = hole(); for (const j of at.keys()) if (!h.includes(j)) at.delete(j); const taken = new Map(); fits(js.filter(j => at.has(j)));
+    for (const j of js.slice().sort((a, b) => was.includes(b) - was.includes(a))) { const s = at.get(j); if (s === undefined || taken.has(s) || s >= ROWS()*100) at.delete(j); else taken.set(s, j); }
+    const all = []; for (let r = 0; r < ROWS(); r++) for (let c = 0; c < cols; c++) all.push(r*100 + c); const end = Math.max(-1, ...taken.keys());
+    for (const j of js) if (!at.has(j)) { const s = all.find(s => s > end && !taken.has(s)) ?? all.find(s => !taken.has(s)); at.set(j, s); taken.set(s, j); }
+  }
+  function lineUp(of = hole()) { at = new Map(); fits([]); const js = sorted(of), per = Math.min(cols, Math.max(P.wide ? 14 : 7, Math.ceil(js.length/ROWS()))); js.forEach((j, k) => at.set(j, Math.floor(k/per)*100 + k % per)); }
+  // where everything stands when js are put from place s on: what is in the way moves aside, to the nearest gap of the row
+  function aside(js, s) {
+    const r = Math.floor(s/100), row = Array(cols).fill(null), out = new Map(at), c0 = Math.max(0, Math.min(cols - js.length, s % 100)), off = []; for (const j of js) out.delete(j);
+    for (const j of wk.rack) if (!js.includes(j) && Math.floor(out.get(j)/100) === r) row[out.get(j) % 100] = j;
+    js.forEach((j, i) => { const c = c0 + i; if (c >= cols) return off.push(j); if (row[c] !== null) { let e = c; while (e < cols && row[e] !== null) e++; if (e < cols) { for (let k = e; k > c; k--) row[k] = row[k - 1]; } else { e = c; while (e >= 0 && (row[e] !== null)) e--; if (e >= 0 && !js.includes(row[e + 1])) { for (let k = e; k < c; k++) row[k] = row[k + 1]; } else off.push(row[c]); } } row[c] = j; });
+    row.forEach((j, c) => { if (j !== null) out.set(j, r*100 + c); }); const used = new Set(wk.rack.concat(js).filter(j => !off.includes(j)).map(j => out.get(j)));
+    for (const j of off) { let best = -1; for (let q = 0; q < ROWS(); q++) for (let c = 0; c < cols; c++) { const t = q*100 + c; if (!used.has(t) && (best < 0 || Math.abs(q - r)*3 + Math.abs(c - c0) < Math.abs(Math.floor(best/100) - r)*3 + Math.abs(best % 100 - c0))) best = t; } out.set(j, best); used.add(best); } return out;
+  }
+  // the working copy anew from what lies on the table; a tile of the rack that is just under the finger stays there
   function fresh() {
-    const h = hole(); order = order.filter(j => h.includes(j)); for (const j of h) if (!order.includes(j)) order.push(j); if (!own) order = sorted(order);
-    orig = st().table.map(x => x.slice()); wk = { sets: orig.map(x => ({ tiles: x.slice() })), rack: order.slice() }; sel = []; held = []; spot = null; past = []; if (drag) drag.j = null;
+    const h = hole(), keep = drag?.on && held.length && held.every(j => h.includes(j)) ? held : []; seats(h);
+    orig = st().table.map(x => x.slice()); wk = { sets: orig.map(x => ({ tiles: x.slice() })), rack: h.slice() }; past = []; sel = sel.filter(j => h.includes(j)); if (keep.length) { drag.was = copy(); wk.rack = wk.rack.filter(j => !keep.includes(j)); } else { held = []; spot = null; if (drag) drag.j = null; }
   }
   const copy = () => ({ sets: wk.sets.map(x => ({ tiles: x.tiles.slice() })), rack: wk.rack.slice() }), step = was => { past.push(was || copy()); hinted = false; };
   function verdict() {
@@ -48,8 +66,11 @@ window.RummikubTable = P => {
   }
   // any tiles may be brought together: where they make a set they take its order, otherwise they stay where they were put
   function tidy(tiles) { if (valid(tiles)) return tiles; const js = tiles.slice(); if (!js.some(isJ)) { const s = js.sort((a, b) => num(a) - num(b) || col(a) - col(b)), one = s.every(j => col(j) === col(s[0])); if (one || valid(s)) return s; } else if (tiles.length <= 6) { const pl = js.filter(j => !isJ(j)).sort((a, b) => num(a) - num(b)), jk = js.filter(isJ); for (let i = 0; i <= pl.length; i++) for (let k = i; k <= pl.length; k++) { const o = pl.slice(); if (jk[1] !== undefined) o.splice(k, 0, jk[1]); o.splice(i, 0, jk[0]); if (valid(o)) return o; } } return tiles; }
+  // the joker of a set whose tile j is: j takes the place and the joker comes free
+  function swap(tiles, j) { if (isJ(j) || !valid(tiles)) return null; for (let i = 0; i < tiles.length; i++) if (isJ(tiles[i])) { const o = tiles.slice(); o[i] = j; if (valid(o)) return [o, tiles[i]]; } return null; }
   function join(i, js, at) {
     let rest = js.slice(), k = i; const cur = () => wk.sets[k].tiles;
+    if (js.length === 1 && !fitOne(cur(), js[0])) { const w = swap(cur(), js[0]); if (w) { wk.sets[k] = { tiles: w[0] }; wk.sets.push({ tiles: [w[1]] }); P.say('조커가 나왔어요', '다른 묶음에 써 주세요', 'soft', 1500); return; } }
     for (const j of js) { const r = valid(cur()) ? fitOne(cur(), j) : null; if (!r) continue; wk.sets.splice(k, 1, ...r.map(tiles => ({ tiles }))); rest = rest.filter(q => q !== j); if (r.length > 1) k += r[1].includes(rest[0]) ? 1 : 0; }
     if (rest.length) { const t = cur().slice(); t.splice(Math.min(at ?? t.length, t.length), 0, ...rest); wk.sets[k] = { tiles: tidy(t) }; }
   }
@@ -61,11 +82,11 @@ window.RummikubTable = P => {
     wk.sets = out;
   }
   // ---- geometry: the rows of the rack stand at the lower edge of the screen, the table is what is left above ----
-  const wide = () => P.wide;
+  const wide = () => P.wide, barW = () => wide() ? Math.min(W - 40, geo.per*(geo.w + 3) + 30) : W, LIFT = 28;      // LIFT: how far above the finger a tile hangs, so that it is seen
   function layoutGeo() {
-    const cnt = Math.max(hole().length, wk ? wk.rack.length : 0), rows = wide() ? Math.min(3, Math.max(1, Math.ceil(cnt/15))) : cnt > 16 ? 3 : 2, per = Math.max(wide() ? 15 : 7, Math.ceil(cnt/rows)), tilt = Math.acos(eyeCt()), face = Math.cos(LEAN - tilt);
-    let w = Math.min(wide() ? 60 : 50, (W - 26)/per - 3); const rh = () => w*AR*face + w*THICK*Math.sin(LEAN - tilt) + 13; while (rows*rh() > H*(wide() ? .36 : .34) && w > 22) w -= 1;
-    const bar = wide() ? 92 : 88, bottom = H - bar - 4, top = bottom - rows*rh(), oppY = wide() ? 88 : 80, list = [];
+    const rows = ROWS(), per = cols, tilt = Math.acos(eyeCt()), face = Math.cos(LEAN - tilt);
+    let w = Math.min(wide() ? 60 : 50, (W - 26)/per - 3); const rh = () => w*AR*face + w*THICK*Math.sin(LEAN - tilt) + 13; while (rows*rh() > H*(wide() ? .32 : .33) && w > 22) w -= 1;
+    const bottom = H - (wide() ? 26 : 20), top = bottom - rows*rh(), oppY = wide() ? 88 : 80, list = [];
     for (let r = 0; r < rows; r++) { const sy = bottom - (rows - 1 - r)*rh() - 9, q = S.onTable(W/2, sy), k = S.project(W/2, q.y).k; list.push({ sy, y: q.y, k, w: w/k, step: (w + 3)/k, h: w/k*AR }); }
     geo = { rows, per, w, rh: rh(), top, list, oppY, y0: oppY + 78, y1: top - 60 };
   }
@@ -80,15 +101,15 @@ window.RummikubTable = P => {
       if (y + rowH <= Y1 && fits || tw === 14) { const d = Math.max(0, (Math.min(half(Y1), wide() ? 520 : 1e4) - far)/2); for (const j in pos) pos[j].x += d; geo.tw = tw; return pos; }
     }
   }
-  function rackAt(k, cnt) { const r = Math.min(geo.rows - 1, Math.floor(k/geo.per)), L = geo.list[r], c = k - r*geo.per, m = Math.min(geo.per, cnt - r*geo.per); return { x: W/2 + (c - (m - 1)/2)*L.step, y: L.y - L.h/2*Math.cos(LEAN), w: L.w, h: L.h, layer: 11 + r*4, lean: LEAN, z: 1.5, rack: k }; }
-  function rackPos(gap) { const js = wk.rack, cnt = js.length + (gap ? gap.n : 0), pos = {}; js.forEach((j, k) => { pos[j] = rackAt(gap && k >= gap.at ? k + gap.n : k, cnt); }); return pos; }
-  const places = live => { const g = live ? spot : null; return Object.assign(pack(wk.sets, g?.kind === 'set' && !g.sure ? g : null), rackPos(g?.kind === 'rack' ? g : null)); };
-  const pile = () => { const w = 34, q = S.onTable(W - (wide() ? 150 : 34), geo.top - 34); return { x: q.x, y: q.y, w, h: w*AR, up: 0, lean: 0, z: 14, layer: 0, face: BACK, back: BACK, rot: 0 }; };
+  function rackAt(s) { const r = Math.min(geo.rows - 1, Math.floor(s/100)), L = geo.list[r]; return { x: W/2 + (s % 100 - (geo.per - 1)/2)*L.step, y: L.y - L.h/2*Math.cos(LEAN), w: L.w, h: L.h, layer: 11 + r*4, lean: LEAN, z: 1.5, rack: s }; }
+  function rackPos(gap) { const m = gap ? aside(held, gap.s) : at, pos = {}; for (const j of wk.rack) pos[j] = rackAt(m.get(j)); return pos; }
+  const places = live => { const g = live ? spot : null; return Object.assign(pack(wk.sets, g?.kind === 'set' && !g.sure ? g : null), rackPos(g?.kind === 'rack' && held.every(mine) ? g : null)); };
+  const pile = () => { const w = 34, q = S.onTable(wide() ? W/2 + barW()/2 - 112 : W - 104, geo.top - 34); return { x: q.x, y: q.y, w, h: w*AR, up: 0, lean: 0, z: 14, layer: 0, face: BACK, back: BACK, rot: 0 }; };
   // the frame of a tile on the screen, for the finger
   const frame = q => { const s = Math.sin(q.lean), c = Math.cos(q.lean), t = q.w*THICK, lowZ = q.z + (q.lean ? 0 : t), a = S.project(q.x, q.y - q.h/2*c, lowZ + q.h*s), b = S.project(q.x, q.y + q.h/2*c, lowZ), w = q.w*(a.k + b.k)/2; return { x: (a.x + b.x)/2 - w/2, y: a.y, w, h: b.y - a.y }; };
   // ---- drawing ----
-  A.layout = () => { W = A.W = P.W; H = P.H; ready = true; S.table({ x: W/2 - 3000, y: H/2 - 3000, w: 6000, h: 6000, r: 30 }); A.sync(0); };
-  const flying = k => { const w = Math.min(64, Math.max(40, geo.w*1.12)), z = 60 + k*2, q = S.onTable(drag.x + (k - (held.length - 1)/2)*Math.min(w*.8, 34), drag.y - (drag.touch ? 34 : 0), z), s = S.project(q.x, q.y, z).k; return { x: q.x, y: q.y, w: w/s, h: w/s*AR, z, layer: 60 + k, lean: .42, rot: 0 }; };
+  A.layout = () => { W = A.W = P.W; H = P.H; ready = true; S.table({ x: W/2 - 3000, y: H/2 - 3000, w: 6000, h: 6000, r: 30 }); if (wk && P.G?.state?.players?.length) { seats(wk.rack); A.sync(0); if (!over) moves(); } else A.sync(0); };
+  const flying = k => { const w = Math.min(64, Math.max(40, geo.w*1.12)), z = 60 + k*2, q = S.onTable(drag.x + (k - (held.length - 1)/2)*Math.min(w*.8, 34), drag.y - (drag.touch ? LIFT : 0), z), s = S.project(q.x, q.y, z).k; return { x: q.x, y: q.y, w: w/s, h: w/s*AR, z, layer: 60 + k, lean: .42, rot: 0 }; };
   function hold(ms) { held.forEach((j, k) => S.set('c' + j, { ...flying(k), thick: undefined, face: fc(j) ?? BACK, back: BACK, up: 1, glow: spot?.kind === 'set' ? spot.sure ? GOOD : OPEN : null, dim: 0, alpha: 1 }, { ms, lift: 0 })); }
   A.sync = (ms = 260) => {
     if (!ready || !P.G?.state?.players?.length) return; if (!wk) fresh(); layoutGeo(); base = places(false); const p = spot ? places(true) : base, my = myTurn();
@@ -116,20 +137,21 @@ window.RummikubTable = P => {
     A.info();
   };
   A.info = () => {
-    const my = myTurn(), v = my ? verdict() : null, txt = !my ? '' : v.laid ? (v.ok ? '완료를 누르면 끝나요' : v.why) : sel.length ? '놓을 곳을 누르세요' : '패를 끌어다 놓으세요', e = P.label('info', 'info');
-    e.textContent = txt; e.hidden = !txt; e.classList.toggle('no', !!v?.laid && !v.ok && !v.soft); const mid = !wk.sets.length && !v?.laid; e.classList.toggle('mid', mid); if (mid) P.put(e, W/2, (geo.y0 + geo.y1)/2); else P.put(e, wide() ? W/2 : (W - 74)/2, geo.top - 26);
+    const my = myTurn(), v = my ? verdict() : null, mid = !wk.sets.length && !v?.laid, txt = !my ? '' : v.laid ? (v.ok ? '' : v.why) : mid ? sel.length ? '놓을 곳을 누르세요' : '패를 끌어다 놓으세요' : '', e = P.label('info', 'info');      // words only where something is missing
+    e.textContent = txt; e.hidden = !txt; e.classList.toggle('no', !!v?.laid && !v.ok && !v.soft); e.classList.toggle('mid', mid); if (mid) P.put(e, W/2, (geo.y0 + geo.y1)/2); else P.put(e, W/2, geo.top - 106);
   };
   // ---- deal, play, turn ----
   A.deal = async plan => {
-    over = false; drag = null; P.bar(); order = []; own = false; news = new Set(); fresh(); layoutGeo(); for (const [j] of plan) if (S.has('c' + j)) S.drop('c' + j); await P.wait(120);
+    over = false; drag = null; P.bar(); sel = []; held = []; news = new Set(); touched = false; dealt = true; lineUp(); fresh(); layoutGeo(); for (const [j] of plan) if (S.has('c' + j)) S.drop('c' + j); await P.wait(120);
     const p = places(false), from = pile(), seat = {}; plan.forEach(([j, who], i) => {
       const q = p[j]; if (q) S.set('c' + j, { x: q.x, y: q.y, z: q.z, w: q.w, h: q.h, lean: q.lean, layer: q.layer, rot: 0, face: fc(j) ?? BACK, back: BACK, up: fc(j) !== undefined ? 1 : 0, glow: null, dim: 0, alpha: 1 }, { from, ms: 340, delay: i*34*P.scale, lift: 46 });
       else { const others = [...Array(n).keys()].filter(k => k !== me), k = others.indexOf(who), room = Math.min(W/(n - 1), 270), c = seat[who] = (seat[who] || 0) + 1, at = S.onTable((n === 2 ? W/2 : W/2 + (k - (n - 2)/2)*room) + (c - 7.5)*Math.min(17, (room - 26)/14), geo.oppY + 52); S.set('c' + j, { x: at.x, y: at.y, z: 0, w: 18, h: 18*AR, lean: LEAN, layer: 5, rot: 0, face: BACK, back: BACK, up: 1, glow: null, dim: 0, alpha: 1 }, { from, ms: 340, delay: i*34*P.scale, lift: 46 }); }
       if (i % 3 === 0) setTimeout(() => P.sound('slide', q ? q.x : W/2), i*34*P.scale);
     });
-    await P.wait(plan.length*34 + 340); if (!own) { order = sorted(hole()); wk.rack = order.slice(); } A.sync(360);
+    await P.wait(plan.length*34 + 340); if (!touched) lineUp(); A.sync(360);
   };
-  let lt = 0; A.learn = () => { if (!ready) return; clearTimeout(lt); lt = setTimeout(() => { if (wk && !own && !held.length) { wk.rack = sorted(wk.rack); if (!past.length) order = wk.rack.slice(); } A.sync(200); }, 40); };
+  // the tiles are lined up once, when they are dealt; after that the order is mine
+  let lt = 0, touched = false, dealt = true; A.learn = () => { if (!ready) return; clearTimeout(lt); lt = setTimeout(() => { if (dealt && !touched && !held.length) lineUp(); A.sync(200); }, 40); };
   A.play = async ev => {
     for (const e of ev) {
       if (e.k === 'lay') { fresh(); P.sound('fan'); if (e.p !== me) { P.bubble(e.p, '놓았어요', ''); } A.sync(420); await P.wait(480); }
@@ -143,31 +165,37 @@ window.RummikubTable = P => {
     A.sync(200);
   };
   A.pace = () => 500 + Math.random()*400;
-  A.turn = s => { const keep = held.length ? null : sel.filter(j => mine(j)); if (!held.length) fresh(); if (s === me) { if (keep) sel = keep; moves(); setTimeout(() => { if (news.size) { news = new Set(); A.sync(300); } }, 1500); } else { P.bar(); if (news.size) setTimeout(() => { news = new Set(); A.sync(300); }, 1500); } A.sync(220); };
+  A.turn = s => { if (hole().length !== 14 || touched) dealt = false; fresh(); moves(); if (news.size) setTimeout(() => { if (news.size) { news = new Set(); A.sync(300); } }, 1500); A.sync(220); };
+  // small signs above the rack: two arrows bring the tiles in order, an arrow back takes a step back, the arrow at the right ends the turn (with nothing laid it takes a tile first, as a tap on the pile does)
+  const SIGN = { sort: '<path d="M7.500 5v14m-3.500-3.500L7.500 19l3.500-3.500M16.500 19V5M13 8.500 16.500 5 20 8.500"/>', back: '<path d="M8.500 5 4 9.500 8.500 14M4.500 9.500H14a5.500 5.500 0 0 1 0 11h-3"/>', hint: '<path d="M9.500 20.500h5M9 16.500a6.500 6.500 0 1 1 6 0v1H9Z"/>', go: '<path d="M4.500 12h15m-6-6 6 6-6 6"/>', down: '<path d="M12 4.500v15m-6-6 6 6 6-6"/>' };
+  const sign = (k, name, run, cls = '') => { const b = P.button('', run, cls); b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${SIGN[k]}</svg>`; b.title = I18n.t(name); b.setAttribute('aria-label', b.title); return b; };
+  const take = () => { if (myTurn() && !verdict().laid) P.act(st().top < 106 ? { k: 'draw' } : { k: 'pass' }); };
   function moves() {
-    if (!myTurn()) { P.bar(); return; } const v = verdict(), more = st().top < 106, ready = sel.length >= 3 && valid(tidy(sel));
-    const by = P.button(sortBy === 'col' ? '숫자 순' : '색 순', () => { sortBy = sortBy === 'col' ? 'num' : 'col'; try { localStorage.setItem('rummikub-sort', sortBy); } catch { } own = false; wk.rack = sorted(wk.rack); order = order.length === wk.rack.length ? wk.rack.slice() : sorted(order); moves(); A.sync(300); });
-    const undo = past.length ? P.button('되돌리기', () => { wk = past.pop(); sel = []; hinted = false; P.sound('slide'); moves(); A.sync(260); }) : P.button('추천', hint);
-    const main = ready ? P.button('내려놓기', () => { put({ kind: 'free' }); }, 'primary') : v.laid ? P.button('완료', commit, 'primary') : P.button(more ? '뽑기' : '넘기기', () => P.act(more ? { k: 'draw' } : { k: 'pass' }), 'primary'); main.disabled = !ready && v.laid && !v.ok; main.style.flex = '1.6';
-    P.bar(by, undo, main); A.info();
+    if (over) return void P.bar(); const kids = [sign('sort', sortBy === 'col' ? '숫자 순' : '색 순', () => { sortBy = sortBy === 'col' ? 'num' : 'col'; try { localStorage.setItem('rummikub-sort', sortBy); } catch { } lineUp(wk.rack); touched = true; sel = []; P.sound('fan'); moves(); A.sync(340); })];
+    if (myTurn()) {
+      const v = verdict(), ready = sel.length >= 3 && valid(tidy(sel)); kids.push(past.length ? sign('back', '되돌리기', () => { const was = wk.rack; wk = past.pop(); seats(wk.rack, was); sel = []; hinted = false; P.sound('slide'); moves(); A.sync(260); }) : sign('hint', '추천', hint));
+      const go = ready ? sign('down', '내려놓기', () => put({ kind: 'free' }), 'go primary') : v.laid ? sign('go', '차례 끝내기', commit, 'go' + (v.ok ? ' primary' : '')) : sign('go', st().top < 106 ? '하나 뽑고 넘기기' : '넘기기', take, 'go'); go.disabled = !ready && v.laid && !v.ok; kids.push(go);
+    }
+    const b = P.bar(...kids); b.style.top = geo.top - 6 + 'px'; b.style.width = wide() ? barW() + 'px' : ''; A.info();
   }
-  function commit() { const v = verdict(); if (!v.ok || !v.laid) return; order = wk.rack.slice(); sel = []; P.act({ k: 'lay', sets: wk.sets.map(x => x.tiles.slice()) }); }
+  function commit() { const v = verdict(); if (!v.ok || !v.laid) return; sel = []; P.act({ k: 'lay', sets: wk.sets.map(x => x.tiles.slice()) }); }
   async function hint() {
-    const turn = past, at = wk; let mv = null; try { mv = await window.CardAI?.move(G(), me, P.T.know, 'hard'); } catch { } if (!myTurn() || past !== turn || wk !== at) return; if (!mv) mv = G().hint?.(me, P.T.know) ?? null;
+    const turn = past, at = wk; let mv = null; try { mv = await window.CardAI?.move(G(), me, P.T.know, 'normal'); } catch { } if (!myTurn() || past !== turn || wk !== at) return; if (!mv) mv = G().hint?.(me, P.T.know) ?? null;
     if (!mv || mv.k !== 'lay') return void P.say('지금은 뽑는 게 좋아요', '', 'soft', 1400); step(); const on = new Set(mv.sets.flat()); wk = { sets: mv.sets.map(x => ({ tiles: x.slice() })), rack: wk.rack.filter(j => !on.has(j)) }; sel = []; hinted = true; P.sound('fan'); moves(); A.sync(420); setTimeout(() => { hinted = false; A.sync(200); }, 1700);
   }
   // ---- the hand ----
   function tileAt(x, y) { let best = null, far = 1e9; for (const k in base) { const f = frame(base[k]), pad = Math.max(3, (38 - f.w)/2); if (x < f.x - pad || y < f.y - 5 || x > f.x + f.w + pad || y > f.y + f.h + 9) continue; const d = Math.hypot(x - f.x - f.w/2, (y - f.y - f.h/2)*.6); if (d < far) { far = d; best = +k; } } return best; }
+  const onPile = (x, y) => { const p = pile(), q = S.project(p.x, p.y, 20); return Math.abs(x - q.x) < 28 && Math.abs(y - q.y) < 34; };
   // what lies under the finger: a set and the place in it, free table, or a place in the rack
   function under(x, y, js) {
-    if (y > geo.top - 8) { if (y > H - 20) y = H - 100; const r = Math.max(0, Math.min(geo.rows - 1, Math.floor((y - geo.top)/geo.rh))), cnt = wk.rack.length + js.length, m = Math.max(0, Math.min(geo.per, cnt - r*geo.per)), c = Math.round((x - W/2)/(geo.w + 3) + (m - 1)/2), at = Math.max(0, Math.min(wk.rack.length, r*geo.per + Math.max(0, Math.min(geo.per - 1, c)))); return { kind: 'rack', at, n: js.length }; }
+    if (y > geo.top - 6) { const r = Math.max(0, Math.min(geo.rows - 1, Math.floor((y - geo.top)/geo.rh))), c = Math.round((x - W/2)/(geo.w + 3) + (geo.per - 1)/2 - (js.length - 1)/2); return { kind: 'rack', s: r*100 + Math.max(0, Math.min(geo.per - 1, c)) }; }
     if (y < geo.y0 - 50) return null; const box = {}; for (const k in base) { const q = base[k]; if (q.set === undefined) continue; const f = frame(q); if (x > f.x - 16 && x < f.x + f.w + 16 && y > f.y - 9 && y < f.y + f.h + 11) { const d = Math.abs(x - f.x - f.w/2); if (!(box.d <= d)) Object.assign(box, { d, i: q.set, j: +k, right: x > f.x + f.w/2 }); } }
-    if (box.i === undefined) return { kind: 'free' }; const tiles = wk.sets[box.i].tiles, sure = valid(tidy([...tiles, ...js])) || js.length === 1 && valid(tiles) && !!fitOne(tiles, js[0]); return { kind: 'set', i: box.i, at: tiles.indexOf(box.j) + (box.right ? 1 : 0), n: js.length, sure };
+    if (box.i === undefined) return { kind: 'free' }; const tiles = wk.sets[box.i].tiles, sure = valid(tidy([...tiles, ...js])) || js.length === 1 && valid(tiles) && !!(fitOne(tiles, js[0]) || swap(tiles, js[0])); return { kind: 'set', i: box.i, at: tiles.indexOf(box.j) + (box.right ? 1 : 0), n: js.length, sure };
   }
   // the chosen or dragged tiles go there; was: how it lay before
   function put(to, js = sel, was = copy()) {
     const back = () => { wk = was; };
-    if (!to) back(); else if (to.kind === 'rack') { if (js.some(j => !mine(j))) { back(); P.say('바닥의 패는 가져올 수 없어요', '', 'soft', 1300); } else { const from = was.rack.length; pull(js); wk.rack.splice(Math.min(to.at, wk.rack.length), 0, ...js); if (wk.rack.length === from) { if (wk.rack.join() !== was.rack.join()) own = true; } else past.push(was); if (wk.rack.length === hole().length) order = wk.rack.slice(); P.sound('slide'); } }
+    if (!to) back(); else if (to.kind === 'rack') { if (js.some(j => !mine(j))) { back(); P.say('바닥의 패는 가져올 수 없어요', '', 'soft', 1300); } else { js = js.slice(); pull(js); at = aside(js, to.s); touched = true; wk.rack.push(...js); if (sig(wk.sets) !== sig(was.sets)) step(was); P.sound('slide'); } }
     else { let i = to.i; if (to.kind === 'set') { const anchor = was.sets === wk.sets ? null : wk.sets[i]?.tiles[0]; pull(js); if (anchor !== undefined && anchor !== null) { const k = wk.sets.findIndex(s => s.tiles.includes(anchor)); if (k >= 0) i = k; } } else pull(js); if (to.kind === 'free' || !wk.sets[i]) wk.sets.push({ tiles: tidy(js.slice()) }); else join(i, js, to.at); if (sig(wk.sets) !== sig(was.sets)) step(was); P.sound('slap'); }
     sel = []; held = []; spot = null; moves(); A.sync(200);
   }
@@ -175,18 +203,19 @@ window.RummikubTable = P => {
   A.hover = (x, y, mouse) => {
     if (!drag) { if (mouse && ready) document.body.style.cursor = !over && tileAt(x, y) !== null ? 'grab' : ''; return; } drag.x = x; drag.y = y; if (drag.j === null) return;
     if (!drag.on) { if (Math.hypot(x - drag.x0, y - drag.y0) < 7) return; const inRack = wk.rack.includes(drag.j); if (!myTurn() && !inRack) { drag.j = null; return; } const js = sel.includes(drag.j) ? sel.slice() : [drag.j]; drag.on = true; drag.was = copy(); sel = []; pull(js); held = myTurn() ? js : js.filter(j => mine(j)); P.sound('slide'); document.body.style.cursor = 'grabbing'; news = new Set(); A.sync(140); hold(90); }
-    let to = under(x, y - (drag.touch && y < geo.top - 8 ? 20 : 0), held); if (!myTurn() && to?.kind !== 'rack') to = null; const key = JSON.stringify(to); if (key !== drag.key) { drag.key = key; spot = to; A.sync(150); } else hold(0);
+    let to = under(x, y - (drag.touch ? LIFT : 0), held); if (!myTurn() && to?.kind !== 'rack') to = null; const key = JSON.stringify(to); if (key !== drag.key) { drag.key = key; spot = to; A.sync(150); } else hold(0);
   };
   A.tap = (x, y) => {
     const d = drag; drag = null; document.body.style.cursor = ''; if (!d || over) return; if (d.on) { if (!held.length) return; const js = held, to = spot; held = []; return drop(to, js, d.was); }
-    if (!myTurn()) return; const j = d.j, table = j !== null && !wk.rack.includes(j), t = performance.now();
-    if (j !== null && last.j === j && t - last.t < 400 && wk.rack.includes(j)) { last.j = -1; sel = [j]; const i = wk.sets.findIndex(s => valid(s.tiles) && fitOne(s.tiles, j)); if (i >= 0) return put({ kind: 'set', i }); sel = []; P.say('맞는 묶음이 없어요', '', 'soft', 1000); moves(); return A.sync(160); }      // twice: to where it fits
-    last = { j, t }; if (sel.length && !(j !== null && sel.includes(j)) && (j === null || table)) { const to = under(x, y, sel); if (to?.kind === 'rack' && !sel.some(q => !wk.rack.includes(q))) sel = []; else if (to && !(to.kind === 'set' && wk.sets[to.i].tiles.some(q => sel.includes(q)))) return put(to); }
+    const j = d.j, table = j !== null && !wk.rack.includes(j), t = performance.now(), my = myTurn(); if (!my && table) return;
+    if (my && j === null && !sel.length && onPile(x, y)) return take();
+    if (my && j !== null && last.j === j && t - last.t < 400 && wk.rack.includes(j)) { last.j = -1; sel = [j]; const i = wk.sets.findIndex(s => valid(s.tiles) && fitOne(s.tiles, j)); if (i >= 0) return put({ kind: 'set', i }); sel = []; P.say('맞는 묶음이 없어요', '', 'soft', 1000); moves(); return A.sync(160); }      // twice: to where it fits
+    last = { j, t }; if (sel.length && !(j !== null && sel.includes(j)) && (j === null || table)) { const to = under(x, y, sel); if (!my && to?.kind !== 'rack') sel = []; else if (to && !(to.kind === 'set' && wk.sets[to.i].tiles.some(q => sel.includes(q)))) return put(to); }
     if (j !== null) { sel = sel.includes(j) ? sel.filter(q => q !== j) : [...sel, j]; news = new Set(); P.sound('slide'); } moves(); A.sync(130);
   };
   // the dragged tiles are out of the working copy already
   function drop(to, js, was) {
-    if (to?.kind === 'rack' && js.every(mine)) { wk.rack.splice(Math.min(to.at, wk.rack.length), 0, ...js); if (sig(wk.sets) !== sig(was.sets)) step(was); if (wk.rack.join() !== was.rack.join()) own = true; if (wk.rack.length === hole().length) order = wk.rack.slice(); P.sound('slide'); }
+    if (to?.kind === 'rack' && js.every(mine)) { at = aside(js, to.s); touched = true; wk.rack.push(...js); if (sig(wk.sets) !== sig(was.sets)) step(was); P.sound('slide'); }
     else if (!to || to.kind === 'rack') { wk = was; if (to) P.say('바닥의 패는 가져올 수 없어요', '', 'soft', 1300); }
     else { if (to.kind === 'free' || !wk.sets[to.i]) wk.sets.push({ tiles: tidy(js) }); else join(to.i, js, to.at); if (sig(wk.sets) !== sig(was.sets)) step(was); P.sound('slap'); }
     spot = null; moves(); A.sync(180);
