@@ -23,14 +23,26 @@
     holdem: (G, s, know, level, seed, tune) => ({ d: { game: 'holdem', pos: read.holdem(G, s, know, level, tune), seed }, take: r => { const L = G.legal(s); return r < 0 ? L.canCheck ? { k: 'check' } : { k: 'fold' } : r > 0 && L.raise ? { k: 'raise', to: Math.max(L.raise.min, Math.min(L.raise.max, r)) } : L.canCheck ? { k: 'check' } : { k: 'call' }; } }),
     gostop: (G, s, know, level, seed) => { const ms = G.moves(s, know); return { only: ms.length < 2 ? ms[0] : null, d: { game: 'gostop', pos: read.gostop(G, s, know, ms), how: LEVELS.gostop[level] || LEVELS.gostop.normal, seed }, take: r => ms[r] ?? null }; },
   };
-  const api = { LEVELS, TUNE, read, solve, job }; if (typeof module === 'object' && module.exports) { module.exports = api; return; }
+  /* An engine of its own for a game (uno-ai, rummikub-ai): CardAI.add(id, { file, name, job(G, seat, know, level) -> { pos, more, ms, take } | { only } })
+     file: the script beside this one that sets self[name] to the wasm in base64. The wasm: view() where pos is written, start(seed), more(k) as often as there is time for (more: how often at most, ms: how long at most),
+     pick() -> how many numbers it has written to view(): the answer, given to take(numbers) -> a move */
+  const own = {}, add = (id, x) => { own[id] = { ...x, wasm: null, w: null }; };
+  function ponder(W, d, clock) { new Int32Array(W.memory.buffer, W.view(), d.pos.length).set(d.pos); W.start(d.seed); const t0 = clock(); for (let i = 0; i < d.more && clock() - t0 < d.ms; i++) W.more(1); const n = W.pick(); return n < 0 ? null : Array.from(new Int32Array(W.memory.buffer, W.view(), n)); }
+  const api = { add, own, ponder, LEVELS, TUNE, read, solve, job }; if (typeof module === 'object' && module.exports) { module.exports = api; return; }
   const SRC = document.currentScript.src, wait = new Map(), BRAIN = `const solve = ${solve}; let W = null; onmessage = e => { const d = e.data; if (d.wasm) { W = new WebAssembly.Instance(d.wasm, {}).exports; return; } let r = null; try { r = solve(W, d, () => performance.now()); } catch { } postMessage({ id: d.id, r }); };`;
   let code = null, w = null, seq = 0;
   const load = () => code ||= new Promise((ok, bad) => { const s = document.createElement('script'); s.src = new URL('card-ai.wasm.js', SRC).href; s.onerror = bad; s.onload = () => WebAssembly.compile(Uint8Array.from(atob(self.CARD_AI_WASM), c => c.charCodeAt(0))).then(ok, bad); document.head.appendChild(s); }).catch(() => { code = null; return null; });
+  async function begin(x) {
+    x.wasm ||= new Promise((ok, bad) => { const s = document.createElement('script'); s.src = new URL(x.file, SRC).href; s.onerror = bad; s.onload = () => WebAssembly.compile(Uint8Array.from(atob(self[x.name]), c => c.charCodeAt(0))).then(ok, bad); document.head.appendChild(s); }).catch(() => { x.wasm = null; return null; });
+    const wasm = await x.wasm; if (!wasm || x.w) return x.w; const w = x.w = new Worker(URL.createObjectURL(new Blob([`const ponder = ${ponder}; let W = null; onmessage = e => { const d = e.data; if (d.wasm) { W = new WebAssembly.Instance(d.wasm, {}).exports; return; } let r = null; try { r = ponder(W, d, () => performance.now()); } catch { } postMessage({ id: d.id, r }); };`], { type: 'text/javascript' })));
+    w.onmessage = e => { wait.get(e.data.id)?.(e.data.r); wait.delete(e.data.id); }; w.onerror = () => { x.w = null; for (const f of wait.values()) f(null); wait.clear(); }; w.postMessage({ wasm }); return w;
+  }
+  const ask = (w, d) => { const id = ++seq; return new Promise(ok => { wait.set(id, ok); setTimeout(() => { if (wait.delete(id)) ok(null); }, 6000); w.postMessage({ id, ...d }); }); };
   async function start() { const wasm = await load(); if (!wasm || w) return w; w = new Worker(URL.createObjectURL(new Blob([BRAIN], { type: 'text/javascript' }))); w.onmessage = e => { wait.get(e.data.id)?.(e.data.r); wait.delete(e.data.id); }; w.onerror = () => { w = null; for (const f of wait.values()) f(null); wait.clear(); }; w.postMessage({ wasm }); return w; }
-  api.warm = start;
+  api.warm = () => { const l = Object.values(own); return l.length ? Promise.all(l.map(begin)) : start(); };
   api.move = async (G, s, know, level) => {
-    try { const j = job[G.id]?.(G, s, know, level, Math.random()*2 ** 32 >>> 0); if (!j) return null; if (j.only) return j.only; if (!await start()) return null; const id = ++seq, r = await new Promise(ok => { wait.set(id, ok); setTimeout(() => { if (wait.delete(id)) ok(null); }, 6000); w.postMessage({ id, ...j.d }); }); const a = r === null ? null : j.take(r); return a && G.can(s, a) ? a : null; } catch { return null; }
+    if (own[G.id]) try { const x = own[G.id], j = x.job(G, s, know, level); if (!j) return null; if (j.only) return j.only; const w = await begin(x); if (!w) return null; const r = await ask(w, { pos: j.pos, more: j.more, ms: j.ms, seed: Math.random()*2 ** 32 >>> 0 }), a = r && j.take(r); return a && G.can(s, a) ? a : null; } catch { return null; }
+    try { const j = job[G.id]?.(G, s, know, level, Math.random()*2 ** 32 >>> 0); if (!j) return null; if (j.only) return j.only; if (!await start()) return null; const r = await ask(w, j.d); const a = r === null ? null : j.take(r); return a && G.can(s, a) ? a : null; } catch { return null; }
   };
   root.CardAI = api;
 })(typeof window !== 'undefined' ? window : globalThis);

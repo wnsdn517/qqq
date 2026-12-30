@@ -135,9 +135,10 @@
   let extra = null;
   const extras = () => extra ||= (warmUp(), loadPop().then(P => { if (P) { P.mount(); render(); } return loadChatLib(); }).then(setupChat));
   let peerLib = null;
+  // link.js: the line itself, browser to browser or, where that fails, through the site's server. It works without PeerJS too, so a failure of that one is none
   function loadPeer() {
-    if (window.Peer) return Promise.resolve();
-    return peerLib ||= new Promise((ok, bad) => { const s = document.createElement('script'); s.crossOrigin = 'anonymous'; s.integrity = PEERJS_SRI; s.src = PEERJS_URL; s.onload = ok; s.onerror = () => { peerLib = null; bad(new Error('peerjs')); }; document.head.appendChild(s); });
+    const put = (src, sri) => new Promise((ok, bad) => { const s = document.createElement('script'); if (sri) { s.crossOrigin = 'anonymous'; s.integrity = sri; } s.src = src; s.onload = ok; s.onerror = () => bad(new Error('peerjs')); document.head.appendChild(s); });
+    return peerLib ||= Promise.all([window.LinkPeer || put(new URL('link.js', SELF_SRC).href), window.Peer || put(PEERJS_URL, PEERJS_SRI).catch(() => 0)]).catch(e => { peerLib = null; throw e; });
   }
   const rnd = (n = 16) => fairHex(crypto.getRandomValues(new Uint8Array(n)));
   const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b & 31]).join('');
@@ -601,8 +602,8 @@
     clearInterval(specTimer); if (asHost) specTimer = setInterval(specTick, 700);
   }
   function build() {
-    if (typeof window.Peer !== 'function') return;   // a wake-up can arrive while PeerJS is still loading; start() builds once it is in
-    const p = new window.Peer(host ? hostId(code) : undefined, OPTS);
+    if (typeof window.LinkPeer !== 'function') return;   // a wake-up can arrive while PeerJS is still loading; start() builds once it is in
+    const p = new window.LinkPeer(host ? hostId(code) : undefined, OPTS);
     peer = p;
     p.on('open', () => { if (p !== peer) return; hint = ''; opened = true; if (!host) link(); refresh(); });
     p.on('connection', c => { if (p !== peer) { try { c.close(); } catch {} return; } accept(c); });
@@ -800,7 +801,7 @@
   function armDial(c) {
     clearTimeout(dialTimer);
     dialTimer = setTimeout(() => {
-      if (conn !== c || c.open) return;
+      if (conn !== c || c.open) return; if (c.relaying) return armDial(c);      // the way through the server is being tried
       const ice = c.peerConnection?.iceConnectionState;      // connected: the path stands, only the channel on it is still opening
       const mute = c.peerConnection?.signalingState === 'have-local-offer';      // no answer at all: the call may have gone to the page the host has just reloaded, so it is made again soon
       if (Date.now() - dialAt < (mute ? Math.min(DIAL_MAX_MS, 5000 + 3000*attempts) : ice === 'new' || ice === 'checking' ? DIAL_MAX_MS : ice === 'connected' || ice === 'completed' ? OPEN_MAX_MS : 0)) return armDial(c);
@@ -815,7 +816,7 @@
   let key = '', keyed = false;      // keyed (host): the guest has said that it holds the secret
   const cands = new Set(), VET_MS = 8000;      // cands (host): links that still have to prove themselves, beside the one that stands
   const needProof = () => !!key && !spec && (!host || keyed && !multi) && !!crypto.subtle;      // three or four seats: see acceptSeat
-  const prints = c => { const f = d => /a=fingerprint:(\S+ \S+)/i.exec(d?.sdp || '')?.[1].toLowerCase() || '', p = c.peerConnection; return [f(p?.localDescription), f(p?.remoteDescription)].sort().join('|'); };
+  const prints = c => { if (c.bind) return c.bind; const f = d => /a=fingerprint:(\S+ \S+)/i.exec(d?.sdp || '')?.[1].toLowerCase() || '', p = c.peerConnection; return [f(p?.localDescription), f(p?.remoteDescription)].sort().join('|'); };
   async function proof(c, role, n, key0 = key) {
     const k = await crypto.subtle.importKey('raw', fairBytes(key0), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
     return fairHex(new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(['qqq', A.id, code, role, n, prints(c)].join('/')))));

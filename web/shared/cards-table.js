@@ -24,6 +24,8 @@ function create(o) {
   root.CardAI?.warm(); T.know = j => open[j] ?? (owner[j] === T.me ? mine[j] : undefined); const seen = j => open[j] ?? mine[j];
   const tell = { mine(j, c) { mine[j] = c; if (owner[j] === T.me) ui.learn?.(j); if (!asked.has(j) || !has(owner[j])) pump(); else { deck.show(j); } pump(); }, open(j, c) { open[j] = c; o.opened?.(j, c); pump(); } }; T.opened = (j, c) => { tell.open(j, c); };
 
+  // cards drawn from the pile while the hand goes on (G.drawn() -> [[place, seat]], once each; a game without it deals only at the beginning)
+  const draw = () => { for (const [j, who] of G.drawn?.() || []) { owner[j] = who; deck.deal(j, o.party ? o.party(who) : who); } };
   // a hand begins: d a deck that is ready, k what is carried over from the last one
   T.deal = async (d, k) => { const my = ++hand; dealing = 1; if (k) G.restore(k); T.kept = G.keep();      // nobody plays before the cards lie there
     owner = {}; mine = {}; open = {}; asked = new Set(); acts = acts.filter(x => x.h === undefined || x.h >= my); told = ''; deck = T.deck = d || alone(G.size, tell); if (!o.send && deck.order) { T.log = { deck: deck.order, keep: T.kept, acts: acts.map(x => [x.p, x.a]) }; o.kept?.(); } d?.hook?.(tell); T.hand = my; const plan = G.begin(); since = performance.now(); for (const [j, who] of plan) if (who !== 'open') owner[j] = who; await deck.ready; if (my !== hand || T.stopped) return; ui.busy?.(false); for (const [j, who] of plan) { if (who === 'open') asked.add(j); deck.deal(j, who === 'open' ? 'open' : o.party ? o.party(who) : who); } dealing = 2; await ui.deal(plan); if (my !== hand) return; dealing = 0; pump(); };
@@ -41,6 +43,7 @@ function create(o) {
           if (!a) { const key = hand + ':' + G.turn + G.phase + (T.n = (T.n || 0)); if (told !== key) { told = key; since = performance.now(); T.until = o.limit ? Date.now() + o.limit : 0; ui.turn(s); if (o.absent?.(s)) { const h = hand; wait(500).then(() => { if (told === key && h === hand && !T.stopped) T.push(s, { k: 'fold' }); }); } else if (has(s) && s !== T.me) think(s, key); } if (!again) break; continue; }
           ev = G.act(s, a); if (!ev) { again = true; continue; } T.n = (T.n || 0) + 1; o.acted?.(s, a);
         } else ev = G.step();
+        draw();
         if (ev.length) await ui.play(ev); else ui.state?.(); if (my === hand) again = true; else break;
       } while (again);
     } finally { busy = false; } if (again && !dealing) pump();
@@ -58,7 +61,7 @@ function create(o) {
   T.got = (s, a, h) => { acts.push({ p: s, a, h }); pump(); };
   T.act = a => { if (G.turn !== T.me || !G.can(T.me, a)) return false; T.push(T.me, a); return true; };
   T.idle = () => { if (G.turn === T.me) T.push(T.me, G.idle(T.me, seen)); };
-  T.gone = async p => { if (G.over) return; while (busy || dealing === 2) await wait(30); if (G.over) return; const ev = G.gone(p); told = ''; if (dealing) { hand++; dealing = 0; ui.busy?.(false); } await ui.play(ev); pump(); };
+  T.gone = async p => { if (G.over) return; while (busy || dealing === 2) await wait(30); if (G.over) return; const ev = G.gone(p); draw(); told = ''; if (dealing) { hand++; dealing = 0; ui.busy?.(false); } await ui.play(ev); pump(); };
   // host: what the table is waiting for, how long, and for whom
   T.waits = () => { const ms = performance.now() - since; if (G.over || T.stopped) return null; if (dealing === 1) return { ms, who: [], mix: true }; const need = G.need(); if (need.length) return { ms, who: need.flatMap(j => open[j] !== undefined ? [] : owner[j] !== undefined && !has(owner[j]) ? [owner[j]] : deck.lacks(j).map(q => o.seatOf ? o.seatOf(q) : q)), need: true }; return G.turn >= 0 && !has(G.turn) ? { ms, who: [G.turn] } : null; };
   T.next = () => { if (G.over && !G.done) return T.deal(null); }; T.begin = () => T.deal(null); T.rest = () => { since = performance.now(); }; T.stop = () => { T.stopped = true; hand++; }; T.poke = pump;
@@ -133,7 +136,7 @@ function room(o) {
     if (R.room.phase === 'lobby') { toks[i] = ''; R.room.seats[i] = { k: 'open', name: '' }; return spread(); } R.room.seats[i] = { k: 'ai', name: R.room.seats[i].name }; if (on) order({ k: 'quit', p: i }); else if (was) { const tag = [...decks].find(([, d]) => d.ps?.includes(i) && d.ps.join() === inn.join() && !d.dead)?.[0]; order({ k: 'gone', p: i, tag, redo }); quits.add(i); } spread(); if (redo) R.next();
   }
   function onHost(i, m) {
-    if (m.t === 'act') { if (R.table && inn.includes(i) && !quits.has(i) && m.a && typeof m.a.k === 'string' && JSON.stringify(m.a).length < 300) order({ k: 'act', p: i, a: m.a }); return; }
+    if (m.t === 'act') { if (R.table && inn.includes(i) && !quits.has(i) && m.a && typeof m.a.k === 'string' && JSON.stringify(m.a).length < 1200) order({ k: 'act', p: i, a: m.a }); return; }
     if (m.t === 'mp') { if (typeof m.tag !== 'string' || m.tag.length > 40 || !m.m) return; if (Number.isInteger(m.to) && m.to >= 0 && decks.has(m.tag)) decks.get(m.tag).at = m.to; if (m.m.k === 'part' && R.table?.deck && decks.get(m.tag) === R.table.deck) parts.add(i); if (m.to === -1 || m.to === 0) hear(m.tag, i, m.m); for (let s = 1; s < pipes.length; s++) if (s !== i && pipes[s] && (m.to === -1 || m.to === s)) pipes[s].send({ t: 'mp', tag: m.tag, from: i, m: m.m }); return; }
     if (m.t === 'bye') return lost(i);      // its place is kept for it
   }
