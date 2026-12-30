@@ -169,6 +169,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
 <script src="../house.js"></script>
 <script src="../quoridor-house.js"></script>
 <script src="../quoridor-many.js"></script>
+<script src="../house-ai.js"></script>
 <script src="../quoridor-sound.js"></script>
 <script src="../online.js"></script>
 <script src="../ai-remote.js"></script>
@@ -1818,7 +1819,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   // what this device shows (환경 설정)
   // outlook: the numbers of a finished game; live: 형세 보기 while a game is played, off unless asked for
   const PREF = {outlook: 1, coord: 1, hint: 1, live: 0};
-  const outlook = () => !H && !!(PREF.live || view && (view.lab || PREF.outlook && (view.replay || gameOver))), hints = () => !!(PREF.hint || film);
+  const outlook = () => NP === 2 && !!(PREF.live || view && (view.lab || PREF.outlook && (view.replay || gameOver))), hints = () => !!(PREF.hint || film);
   try { Object.assign(PREF, JSON.parse(localStorage.getItem('qqq-q-prefs') || '{}')); } catch {}
   let notice = '';            // persistent message in the status line (online)
 
@@ -1931,7 +1932,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   const sameMove = (a, b) => a && b && a.type===b.type && (a.type==='step'
     ? a.pos.r===b.pos.r && a.pos.c===b.pos.c : a.r===b.r && a.c===b.c && a.o===b.o);
   function nagOf(i, mv){
-    if(H || !gameOver && !outlook()) return '';
+    if(H || !gameOver && !outlook()) return '';      // no marks under house rules
     const d = swingAt(i); if(!d || !d.firm || !mv) return '';
     if(d.best){
       // good: every other move is clearly worse, and a first glance (a few playouts) does not find it. On 620 moves of games
@@ -2521,7 +2522,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   let marksKey = '';
   // what is played from now on: the options of quoridor-house.js, or null for the usual game of two
   function setRule(o){
-    H = o ? QuoridorHouse.clean(o) : null; if(H && H.np > 2) QuoridorMany.warm(); NP = H ? H.np : 2; BOARD = H ? H.n : 9; WALL = BOARD - 1; STEP = 496/(BOARD - 1/7); CELL = STEP*6/7; GAP = STEP/7; lifted = null; TILES = tilesOf();
+    H = o ? QuoridorHouse.clean(o) : null; outLine = {list: [], first: 0, at: []}; if(H) QuoridorMany.knows(H) ? QuoridorMany.warm() : HouseAI.warm(); NP = H ? H.np : 2; BOARD = H ? H.n : 9; WALL = BOARD - 1; STEP = 496/(BOARD - 1/7); CELL = STEP*6/7; GAP = STEP/7; lifted = null; TILES = tilesOf();
     if(mounted) StageScene.use(QuoridorScene.of(NP));
     $('ruleTag').hidden = !H; setLine($('ruleTag'), H ? tagsOf(H).join(' · ') : ''); $('copyCode').hidden = !!H; document.body.classList.toggle('many', NP > 2); seatBars();
   }
@@ -2733,13 +2734,14 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     if(view && view.lab) return view.lab.names[c];
     if(mode === 'local') return colorName(c);
     if(NP > 2 && c !== mySeat) return colorName(c);
+    if(H && mode === 'ai' && c !== mySeat) return 'AI';
     if(mode === 'ai' && view && view.replay && c !== mySeat) return recFoe(view.replay);
     if(mode === 'ai' && watch) return c === mySeat ? engineName(myEngine) : engineName(oppEngine);
     if(c === mySeat) return '나';
     return mode === 'ai' ? engineName(oppEngine) : '상대';
   }
   // the engine on a seat in an AI game (null = a person) and whether it is still starting up
-  function seatEngine(c){ return mode !== 'ai' ? null : NP > 2 && c !== mySeat ? 'many' : c === mySeat ? (watch ? myEngine : null) : oppEngine; }
+  function seatEngine(c){ return mode !== 'ai' ? null : H && c !== mySeat ? 'many' : c === mySeat ? (watch ? myEngine : null) : oppEngine; }
   function engineIniting(id){ return id === 'ours' ? !(aiWasm && performance.now() > 900) : !!(id && bridgeWarming[id.replace(/^br:/, '')]); }
   setTimeout(() => { try { refreshAll(); } catch {} }, 950);
   // three or four players: the others side by side above the board, from the left to the right as they sit there
@@ -2766,8 +2768,8 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
       const ai = $('ai' + key); ai.hidden = !!H || mode !== 'local' || gameOver || !!view || isSetup(); ai.onclick = () => takeOver(c);
       const sub = $('sub' + key);
       // another engine has no level and an AI-vs-AI game no player rating: the label only shows our AI's level then
-      sub.hidden = mode !== 'ai' || NP > 2 && you;
-      if(mode === 'ai' && NP > 2) setLine(sub, LEVEL_NAME[view && view.replay ? view.replay.level : aiLevelKey] || '');
+      sub.hidden = mode !== 'ai' || !!H && you;
+      if(mode === 'ai' && H) setLine(sub, LEVEL_NAME[view && view.replay ? view.replay.level : aiLevelKey] || '');
       else if(mode === 'ai'){
         const e = loadElo();
         // AI vs AI: each seat its own level (our side's above, the other side's from 상대 난이도)
@@ -2997,7 +2999,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   const outRaw = new Map();                                     // position key -> {n: playouts, x: log-odds that 1P (seat 0) wins, sure: a settled race}
   let outWorker = null, outJob = null, outFails = 0, outSeq = 0, outLine = {list: [], first: 0, at: []};
   const chance = x => 1 / (1 + Math.exp(-x)), logOdds = p => Math.max(-OUT_MAX, Math.min(OUT_MAX, Math.log(p / (1 - p))));
-  const outPoint = s => ({s, w: winner(s), key: AI.positionKey(s)});
+  const outPoint = s => ({s, w: winner(s), key: s.h ? houseKey(s.h) : AI.positionKey(s)}), houseKey = h => 'h' + JSON.stringify([h.opt, h.pawns, h.left, h.far, h.turn, h.acts, h.walls]);
   // the positions of the line on the board (the game, or the record being viewed), move by move
   function lineNow(){
     const list = view ? view.codes : codes(), first = firstOnScreen(), old = outLine;
@@ -3010,11 +3012,11 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     }
     return outLine = {list: list.slice(0, at.length - 1), first, at};
   }
-  const rawAt = p => !p ? null : p.w !== null ? {n: Infinity, x: p.w === 0 ? OUT_MAX : -OUT_MAX, sure: true} : outRaw.get(p.key) || null;
+  const rawAt = p => !p ? null : p.w !== null ? {n: Infinity, x: p.w === 9 ? 0 : p.w === 0 ? OUT_MAX : -OUT_MAX, sure: true} : outRaw.get(p.key) || null;
   // 1P's win chance shown after i moves, or null while it is not known
   function shownAt(at, i){
     const b = rawAt(at[i]); if(!b) return null;
-    if(at[i].w !== null) return at[i].w === 0 ? 1 : 0;
+    if(at[i].w !== null) return at[i].w === 9 ? .5 : at[i].w === 0 ? 1 : 0;
     const a = i > 0 && !b.sure ? rawAt(at[i - 1]) : null;
     return chance(a && !a.sure ? (a.x + b.x) / 2 : b.x);
   }
@@ -3065,7 +3067,15 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     }
     return null;
   }
+  // under house rules the judge is the engine that knows them (house-ai.js): the position on the board first, then the rest
+  function housePump(){
+    if(outJob || document.hidden || outFails > 3 || isSetup() || NP > 2) return;
+    const {at} = lineNow(), cur = Math.min(view ? view.n : at.length - 1, at.length - 1), i = [cur, cur - 1, ...at.keys()].find(i => i >= 0 && !rawAt(at[i])); if(i === undefined) return;
+    const p = at[i], job = outJob = {id: 'h', p, n: OUT_FULL, since: Date.now()};
+    HouseAI.judge('quoridor', p.s.h, i === cur ? 2 : 1).then(r => { if(outJob !== job) return; outJob = null; if(!r){ outFails++; return queueEval(); } outFails = 0; if(outRaw.size > 4000) outRaw.clear(); outRaw.set(p.key, {n: OUT_FULL, x: Math.max(-OUT_MAX, Math.min(OUT_MAX, r.x)), sure: false, best: null}); queueEval(); housePump(); });
+  }
   function outPump(){
+    if(H) return housePump(); if(outJob?.id === 'h') outJob = null;
     if(outJob && !document.hidden && Date.now() - outJob.since > 20000) outDrop();
     if(outJob || document.hidden || outFails > 3 || !AI.wasmReady() || isSetup()) return;
     if(!outWorker) try {
@@ -3106,7 +3116,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   let tubeKey = '';
   function oddsTo(p){ const key = gameStart + '|' + (view ? view.replay ? view.replay.id : 'v' : ''); Tube.to(p, key !== tubeKey, seatColor(0) + document.documentElement.dataset.theme, gameOver || !!view); if(key !== tubeKey) graph.fresh(); tubeKey = key; }
   function renderEval(){
-    const panel = $('evalPanel'), can = !H && (CNN || NN) && AI.wasmReady() && aiUrl && outFails <= 3, on = outlook() && can;
+    const panel = $('evalPanel'), can = NP === 2 && outFails <= 3 && (!!H || (CNN || NN) && AI.wasmReady() && aiUrl), on = outlook() && can;
     if(closing()) return;
     if(on || can && (gameOver || view)) outPump();      // 돌아보기 needs the numbers even with 형세 보기 off
     const at = on ? lineNow().at : [], cur = Math.min(view ? view.n : at.length - 1, at.length - 1);
@@ -3215,7 +3225,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
       game: 'quoridor', mode, level: mode === 'ai' ? aiLevelKey : null, ...(mode === 'ai' && !H && eloKnown() ? {foe: aiElo()} : {}), you: local ? null : mySeat,
       result, reason: resigned !== null ? 'resign' : state.h && state.h.reason || 'goal', moveCount: moveList.length, moves: codes(), ...(mode === 'ai' && NP > 2 && {ais: seatsNow().filter(s => s !== mySeat)}), first: window.__qFirst | 0, ...(H && {house: H, hr: tagsOf(H)}),
       // engine / watch: another engine, AI-vs-AI (kept apart in stats)
-      ...(mode === 'ai' && !fair ? {helped: true} : {}), ...(NP > 2 ? {} : mode === 'ai' && oppEngine !== 'ours' ? {engine: oppEngine, engineName: engineName(oppEngine)} : mode === 'ai' ? {model: ourModel === 'cnn' ? 'ariadne' : 'teichos'} : {}), ...(mode === 'ai' && watch ? {watch: true} : {}),
+      ...(mode === 'ai' && !fair ? {helped: true} : {}), ...(H ? {} : mode === 'ai' && oppEngine !== 'ours' ? {engine: oppEngine, engineName: engineName(oppEngine)} : mode === 'ai' ? {model: ourModel === 'cnn' ? 'ariadne' : 'teichos'} : {}), ...(mode === 'ai' && watch ? {watch: true} : {}),
       durationSec: Math.round((Date.now() - gameStart) / 1000), times: Array.from({length: moveList.length}, (_, i) => times[i] == null ? null : Math.round(times[i] / 100)),   // tenths of a second
     });
     prize = tookBack ? null : Records.prize(rec); if(rec) renderRecords();
@@ -3341,7 +3351,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     return t.slice(-n);
   }
   // three or four players: every other seat is the computer's (quoridor-many.js); rules it does not know, or no worker: the plain walker
-  const manyMove = (seat, level) => (QuoridorMany.knows(state.h?.opt) ? QuoridorMany.ask(state.h, level, gameStart % 99991 + moveList.length*7919) : Promise.resolve(-1)).then(k => k >= 0 && QuoridorHouse.next(state.h, k) ? k : walk(seat));
+  const manyMove = (seat, level) => (QuoridorMany.knows(state.h?.opt) ? QuoridorMany.ask(state.h, level, gameStart % 99991 + moveList.length*7919) : state.h ? HouseAI.quoridor(state.h, level, gameStart % 99991 + moveList.length*7919) : Promise.resolve(-1)).then(k => k >= 0 && QuoridorHouse.next(state.h, k) ? k : walk(seat));
   function manyTurn(){
     aiThinking = true; const tok = ++aiTok, at = state, t0 = Date.now(), least = StageScene.on && !still.matches ? 620 : 260; refreshAll();
     manyMove(state.turn, aiLevelKey).then(k => { aiSpent = Date.now() - t0; setTimeout(() => {
@@ -3351,7 +3361,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   }
   function scheduleAiTurn(){
     if(gameOver || view || !aiMoves(state.turn)) return;
-    remoteLost = null; if(NP > 2) return manyTurn();
+    remoteLost = null; if(H) return manyTurn();
     aiThinking = true; clearTimeout(ponderTimer); pondering = false;   // the AI's own turn: pondering is over
     // net pondering stops on every worker (its playouts stay in the kept tree), so none takes CPU from the move search
     if(aiLevel.mponder) for(const w of [aiWorker, ...(pool || [])]) if(w && !w.dead) w.postMessage({mponder: null});
@@ -3513,8 +3523,8 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     Setup.enter(() => { syncControls(); applyRotation(true); refreshLegalWalls(); refreshAll(); });
   }
   function startNew(){
-    if(mode === 'ai' && players < 3) autoPick();
-    if(!(mode === 'ai' && players > 2) && remoteIn() && !remoteUp){ checkRemote().then(ok => ok ? startNew() : isSetup() ? setSetupNote(REMOTE_OFF) : setToast(REMOTE_OFF)); return; }
+    const usual = players < 3 && !HOUSE.on; if(mode === 'ai' && usual) autoPick();
+    if(!(mode === 'ai' && !usual) && remoteIn() && !remoteUp){ checkRemote().then(ok => ok ? startNew() : isSetup() ? setSetupNote(REMOTE_OFF) : setToast(REMOTE_OFF)); return; }
     setSetupNote(''); StageScene.hush(0.5, 90); Setup.leave(mode === 'local' ? startLocalGame : startAiGame);
   }
   // opening animation (CSS-driven; the class is dropped when it ends)
@@ -3527,7 +3537,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   // the clock of the first move starts once the camera has landed
   const landed = () => { if(StageScene.on && !still.matches) turnAt = Date.now() + 1300; };
   function startAiGame(){
-    setRule(players > 2 ? {np: players} : null); if(NP > 2){ watch = false; if(aiLevelKey === 'custom'){ aiLevelKey = 'hard'; aiLevel = levelFor('hard'); } } mode = 'ai'; if(/[?&](foe|level|first|n)=/.test(location.search)) dropLink(); else keepLast();
+    setRule(chosen(players)); if(H){ watch = false; if(aiLevelKey === 'custom'){ aiLevelKey = 'hard'; aiLevel = levelFor('hard'); } } mode = 'ai'; if(/[?&](foe|level|first|n)=/.test(location.search)) dropLink(); else keepLast();
     mySeat = !aiFirst ? 0 : NP > 2 ? QuoridorHouse.order(NP).at(-1) : 1;
     userFlipped = false; applyRotation(true);
     resetBoard();
@@ -3584,10 +3594,10 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     $('tabLocal').setAttribute('aria-selected', mode === 'local');
     if(mode === 'online'){ $('tabAi').setAttribute('aria-selected', 'false'); $('tabLocal').setAttribute('aria-selected', 'false'); }
     levelRow.hidden = mode !== 'ai'; colorRow.hidden = mode === 'online' || mode === 'local' && (players > 2 || HOUSE.on);
-    { const idle = mode === 'online' && $('olIdle'), row = $('playerRow'); for(const e of [row, HOUSE.row]){ e.hidden = mode === 'ai' && e !== row; if(idle ? e.parentNode !== idle : e.parentNode !== $('prepMain')) idle ? idle.insertBefore(e, $('olFirst')) : $('prepSum').before(e); } for(const b of $('playerSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === players); }
+    { const idle = mode === 'online' && $('olIdle'), row = $('playerRow'); for(const e of [row, HOUSE.row]){ e.hidden = false; if(idle ? e.parentNode !== idle : e.parentNode !== $('prepMain')) idle ? idle.insertBefore(e, $('olFirst')) : $('prepSum').before(e); } for(const b of $('playerSeg').children) b.setAttribute('aria-pressed', +b.dataset.v === players); }
     const cb = $('colorSeg').children; cb[0].textContent = mode === 'local' ? '파랑이 먼저' : watch ? `${engineName(myEngine)} 먼저` : '내가 먼저'; cb[1].textContent = mode === 'local' ? '주황이 먼저' : watch ? `${engineName(oppEngine)} 먼저` : 'AI가 먼저';
     // the opponent first; the level is our AI's (hidden when another engine plays you); watching only against another engine
-    const many = mode === 'ai' && players > 2; $('engineRow').hidden = mode !== 'ai' || many;
+    const many = mode === 'ai' && (players > 2 || HOUSE.on); $('engineRow').hidden = mode !== 'ai' || many;
     renderPick();
     levelRow.hidden = mode !== 'ai' || auto && !many;
     const ext = bridgeEngines.find(e => e.id === oppEngine), L = ext?.levels;
@@ -3775,7 +3785,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   function askWhichNew(){
     const T = x => window.I18n && I18n.t ? I18n.t(x) : x;
     if(running()) return UI.giveUp(resign, mode === 'local' && colorName(1 - state.turn));
-    UI.newGame({foe: NP > 2 && mode === 'ai' ? `${T(NP + '인')} · ${T(LEVEL_NAME[aiLevelKey])}` : mode === 'ai' && !watch && `${T(engineName(oppEngine))} ${T(LEVEL_NAME[aiLevelKey])}`, lost: moveList.length && !gameOver, again(){ exitView(); startNew(); }, other(){ exitView(); toSetup(); }});
+    UI.newGame({foe: H && mode === 'ai' ? `${T(NP > 2 ? NP + '인' : '하우스룰')} · ${T(LEVEL_NAME[aiLevelKey])}` : mode === 'ai' && !watch && `${T(engineName(oppEngine))} ${T(LEVEL_NAME[aiLevelKey])}`, lost: moveList.length && !gameOver, again(){ exitView(); startNew(); }, other(){ exitView(); toSetup(); }});
   }
   $('newBtn').onclick = () => mode === 'online' ? window.Online.requestRematch() : askWhichNew();
   $('tabAi').onclick = () => setMode('ai');
@@ -3890,11 +3900,12 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   $('startBtn').onclick = startNew;
   // ?with=ai&foe=cnn&level=easy&first=2: the lobby as somebody else had it, for this visit
   const ASKED = ['with', 'foe', 'level', 'first', 'n'];
-  $('linkBtn').onclick = () => { const q = new URLSearchParams({with: mode}); if(mode !== 'online' && players > 2) q.set('n', players); if(mode === 'ai'){ if(players < 3) q.set('foe', pickId()); if(aiLevelKey !== 'custom' && (!auto || players > 2)) q.set('level', aiLevelKey); } q.set('first', (mode === 'local' ? localFirst : aiFirst) ? 2 : 1); P.sendLink(location.origin + location.pathname + '?' + q); };
+  $('linkBtn').onclick = () => { const q = new URLSearchParams({with: mode}); if(mode !== 'online' && players > 2) q.set('n', players); if(mode !== 'online' && HOUSE.on) q.set('house', HOUSE.code); if(mode === 'ai'){ if(players < 3) q.set('foe', pickId()); if(aiLevelKey !== 'custom' && (!auto || players > 2 || HOUSE.on)) q.set('level', aiLevelKey); } q.set('first', (mode === 'local' ? localFirst : aiFirst) ? 2 : 1); P.sendLink(location.origin + location.pathname + '?' + q); };
   function dropLink(){ const q = new URLSearchParams(location.search); if(!ASKED.some(k => q.has(k))) return; for(const k of ASKED) q.delete(k); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash); }
   // the last choices come back on the next visit (Theseus once it answers)
   const keepLast = () => { try { localStorage.setItem('qqq-q-last', JSON.stringify({foe: pickId(), level: aiLevelKey, first: aiFirst ? 1 : 0})); } catch {} };
   function restoreLast(){
+    { const h = new URLSearchParams(location.search).get('house'); if(h) HOUSE.read(h); }
     let q = null; try { q = JSON.parse(localStorage.getItem('qqq-q-last') || 'null'); } catch {}
     const u = new URLSearchParams(location.search); if(u.has('foe') || u.has('level') || u.has('first')){ if(u.get('with') === 'local') localFirst = u.get('first') === '2' ? 1 : 0; q = {...q, foe: u.get('foe') || q?.foe, level: u.get('level') || q?.level, first: u.get('first') === '2' ? 1 : 0}; }
     if(!q) return;
