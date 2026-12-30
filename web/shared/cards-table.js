@@ -20,7 +20,7 @@ function create(o) {
   const ui = o.ui, T = { me: o.me || 0, seats: o.seats, G: null, limit: 0, stopped: false };
   let G = T.G = o.rules(o.opts), deck = null, owner = {}, mine = {}, open = {}, asked = new Set(), acts = [], busy = false, dealing = 0, again = false, hand = 0, told = '', since = 0;
   const has = s => o.has ? o.has(s) : true;      // the seats whose cards this browser holds: mine and, for the host, the computer's
-  T.know = j => open[j] ?? (owner[j] === T.me ? mine[j] : undefined); const seen = j => open[j] ?? mine[j];
+  root.CardAI?.warm(); T.know = j => open[j] ?? (owner[j] === T.me ? mine[j] : undefined); const seen = j => open[j] ?? mine[j];
   const tell = { mine(j, c) { mine[j] = c; if (owner[j] === T.me) ui.learn?.(j); if (!asked.has(j) || !has(owner[j])) pump(); else { deck.show(j); } pump(); }, open(j, c) { open[j] = c; pump(); } };
 
   // a hand begins: d a deck that is ready, k what is carried over from the last one
@@ -46,7 +46,7 @@ function create(o) {
   }
   // the computer's move, a little at a time; never at once
   async function think(s, key) {
-    const t0 = performance.now(), least = (ui.pace?.(s) ?? 700); await wait(30); let a; if (G.think) { const it = G.think(s, seen, o.level?.(s)); let x = it.next(), t = performance.now(); while (!x.done) { if (performance.now() - t > 11) { await wait(0); t = performance.now(); if (told !== key) return; } x = it.next(); } a = x.value; } else a = G.ai(s, seen);
+    const t0 = performance.now(), least = (ui.pace?.(s) ?? 700); await wait(30); let a = await root.CardAI?.move(G, s, seen, o.level?.(s)); if (told !== key || T.stopped) return; if (a) { /* the engine has answered; without it the rules' own plain player does */ } else if (G.think) { const it = G.think(s, seen, o.level?.(s)); let x = it.next(), t = performance.now(); while (!x.done) { if (performance.now() - t > 11) { await wait(0); t = performance.now(); if (told !== key) return; } x = it.next(); } a = x.value; } else a = G.ai(s, seen);
     await wait(Math.max(0, least - performance.now() + t0)); if (told === key && !T.stopped) T.push(s, a);
   }
   T.push = (s, a) => { if (o.send) o.send(s, a); else { acts.push({ p: s, a }); pump(); } };
