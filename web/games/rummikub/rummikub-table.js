@@ -42,18 +42,23 @@ window.RummikubTable = P => {
   async function show(table) {
     const before = new Set(wk.sets.flatMap(x => x.tiles)), same = new Set(wk.sets.map(x => sig([x]))), todo = arrange(table).filter(x => !same.has(sig([{ tiles: x }]))), phases = [];
     from = new Set(); gone = new Set();
-    for (const x of todo) { const old = x.filter(j => before.has(j)); if (old.length && old.length < x.length) phases.push([x, old]); phases.push([x, x]); }
-    let left = phases.length; const ms = Math.max(300, Math.min(720, 4200/left));
-    for (const [x, part] of phases) {
-      const on = new Set(part), i0 = wk.sets.findIndex(q => q.tiles.includes(part.find(j => before.has(j)) ?? -1)), src = wk.sets.filter(q => q.tiles.some(j => on.has(j))); left--;
-      if (src.length === 1 && src[0].tiles.length === part.length) { if (left) continue; }      // nothing to take apart here
-      else {      // the tiles that leave their set: the smaller part of one that is split, and all that come from other sets
-        const with1 = q => q.tiles.filter(j => on.has(j)), main = src.slice().sort((a, b) => with1(b).length - with1(a).length)[0]; gone = new Set(src.filter(q => q !== main).flatMap(with1));
+    // a set grows from its largest part on the table: first what comes from each other set, then the tiles from the hand one by one
+    const home = new Map(); wk.sets.forEach((q, i) => q.tiles.forEach(j => home.set(j, i)));
+    for (const x of todo) {
+      const by = new Map(); for (const j of x) if (before.has(j)) by.set(home.get(j), (by.get(home.get(j)) || []).concat(j)); const parts = [...by.values()].sort((a, b) => b.length - a.length).concat(x.filter(j => !before.has(j)).map(j => [j])), on = new Set();
+      parts.forEach((q, i) => { for (const j of q) on.add(j); phases.push([x.filter(j => on.has(j)), !i]); });
+    }
+    let first = true; const ms = Math.max(260, Math.min(520, 7000/phases.length)); await P.wait(200);
+    for (const [part, begins] of phases) {
+      const on = new Set(part), i0 = wk.sets.findIndex(q => q.tiles.includes(part.find(j => before.has(j)) ?? -1)), src = wk.sets.filter(q => q.tiles.some(j => on.has(j)));
+      if (src.length === 1 && src[0].tiles.length === part.length) continue;      // it lies there already
+      if (begins && !first) await P.wait(ms*.6); first = false; {      // the tiles that leave their set: the smaller part of one that is split, and all that come from other sets
+        const with1 = q => q.tiles.filter(j => on.has(j)), main = src.slice().sort((a, b) => with1(b).length - with1(a).length)[0]; if (begins) gone = new Set(); for (const j of src.filter(q => q !== main).flatMap(with1)) gone.add(j);
         if (main) { const off = main.tiles.filter(j => !on.has(j)), stay = with1(main); if (off.length) for (const j of off.length <= stay.length ? off : stay) gone.add(j); } for (const j of from) gone.delete(j);
       }
       for (const j of part) if (!before.has(j)) { from.add(j); before.add(j); }
       const rest = wk.sets.map(q => ({ tiles: q.tiles.filter(j => !on.has(j)) })), at = i0 < 0 ? rest.length : i0; rest.splice(at, 0, { tiles: part.slice() }); wk.sets = rest.filter(q => q.tiles.length);
-      P.sound(part.some(j => from.has(j)) ? 'slide' : 'fan'); A.sync(Math.min(420, ms*.7)); await P.wait(ms);
+      P.sound('slide'); A.sync(Math.min(380, ms*.8)); await P.wait(ms);
     }
     gone = new Set();
   }
