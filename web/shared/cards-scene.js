@@ -29,7 +29,7 @@ void main(){
 const FS = `#version 300 es
 precision highp float; precision highp int; in vec2 u; flat in vec4 f; flat in vec4 g; flat in vec2 s; flat in float part; in float lit; in float side; flat in float zz; flat in vec3 hull; uniform sampler2D uA; uniform vec4 uG; uniform float uDark, uPx, uT; out vec4 o;
 float box(vec2 p, vec2 b, float r){ vec2 d = abs(p) - b + r; return length(max(d, 0.)) + min(max(d.x, d.y), 0.) - r; }
-vec3 chip(float k){ return k < .5 ? vec3(.93, .95, 1.) : k < 1.5 ? vec3(1., .36, .33) : k < 2.5 ? vec3(.20, .55, 1.) : k < 3.5 ? vec3(.10, .72, .52) : vec3(.16, .17, .24); }
+vec3 chip(float k){ return k < .5 ? vec3(.93, .95, 1.) : k < 1.5 ? vec3(1., .36, .33) : k < 2.5 ? vec3(.20, .55, 1.) : k < 3.5 ? vec3(.10, .72, .52) : k < 4.5 ? vec3(.16, .17, .24) : vec3(1., .74, .12); }
 void main(){
   bool c = f.z > .5; float R = c ? s.x*.5 : min(s.x, s.y)*uG.w, gl = max(g.r, max(g.g, g.b));
   if (part < .5) { float d = box(u, s*.5, R), b = lit; float k = 1. - smoothstep(-b, b, d), a = k*k*(3. - 2.*k)*mix(.30, .46, uDark)/(1. + zz*.012); vec3 col = vec3(0.); if (gl > .01) { float h = exp(-max(d, 0.)/3.2)*(.85 + .15*sin(uT*3.)); col = g.rgb*h; a = max(a*(1. - h), h*.9); } o = vec4(col*f.w, a*f.w*step(.0, 1.)); if (gl > .01) o = vec4(g.rgb*exp(-max(d, 0.)/3.2)*f.w*.9, a*f.w); return; }
@@ -46,6 +46,7 @@ void main(){
     float r = length(q)/(s.x*.5), an = atan(q.y, q.x), sp = sin(an*6. + .6), wide = fwidth(sp) + .02; vec3 k = chip(f.x); k *= k; vec3 mark = f.x < .5 ? vec3(.10, .17, .50) : vec3(.92, .94, 1.); float ew = fwidth(r) + .015;
     col = mix(k*.78, mix(k, mark, smoothstep(-wide, wide, sp - .25)), smoothstep(.70 - ew, .70 + ew, r)); col = mix(k*1.12 + .02, col, smoothstep(.54 - ew, .54 + ew, r)); col = mix(col, mark, .55*(1. - smoothstep(.02, .02 + ew, abs(r - .60))));
     vec2 w = mat2(cos(hull.z), sin(hull.z), -sin(hull.z), cos(hull.z))*(q/(s.x*.5)); float up = dot(normalize(w + 1e-4), normalize(vec2(-.6, .8))); col *= .92 + .10*dot(w, vec2(-.6, .8)) - .22*up*(1. - smoothstep(0., .06, abs(r - .55))) + .30*up*smoothstep(.90, .97, r); col += .10*pow(max(0., 1. - length(w - vec2(-.35, .45))*1.1), 2.);
+    if (f.y > .5) { vec2 t = vec2(u.x, -u.y)*1.75 + .5; if (all(lessThan(abs(t - .5), vec2(.498)))) { vec4 m = texture(uA, (vec2(mod(f.y, uG.x), floor(f.y/uG.x)) + t)/uG.xy); col = mix(col, m.rgb*m.rgb, m.a); } }      // back: a picture that lies on it
   } else {
     float face = side > 0. ? f.x : f.y; vec2 t = vec2(side > 0. ? u.x : -u.x, -u.y) + .5; vec2 cell = vec2(mod(face, uG.x), floor(face/uG.x)); t = (cell + clamp(t, .004, .996))/uG.xy; col = texture(uA, t).rgb; col *= col; float w = clamp(lit, .25, 1.25); col *= mix(.55, 1., w) + .5*pow(max(lit - .97, 0.)*4., 2.);
     col = mix(col, vec3(1.), smoothstep(1.6, .2, -d)*.16*step(0., side)); if (part < 1.5) col = side > 0. ? vec3(.60, .58, .56)*.55 : col*.45; }
