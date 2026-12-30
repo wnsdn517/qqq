@@ -81,12 +81,12 @@ function create(opts) {
   opts = { n: 2, rounds: 1, level: 'normal', first: 0, ...opts };
   const n = opts.n, HAND = 14, N = 106;
   const S = { n, hand: 0, first: opts.first, top: 0, table: [], players: [], money: Array(n).fill(0), passes: 0, result: null };
-  let face = {}, phase = 'over', turn = -1, pend = [], fresh = [], lay = null;
+  let seen = [], face = {}, phase = 'over', turn = -1, pend = [], fresh = [], lay = null;
   const hole = s => S.players[s].hole, active = () => S.players.map((p, s) => s).filter(s => !S.players[s].folded);
   function next(s) { for (let k = 1; k < n; k++) { const t = (s + k) % n; if (!S.players[t].folded) return t; } return s; }
   const unknown = js => js.filter(j => face[j] === undefined);
   function begin() {
-    S.hand++; face = {}; S.table = []; S.passes = 0; S.result = null; lay = null; pend = []; fresh = [];
+    S.hand++; seen = []; face = {}; S.table = []; S.passes = 0; S.result = null; lay = null; pend = []; fresh = [];
     S.players = Array.from({ length: n }, (_, s) => ({ hole: [], folded: false, out: false, allIn: false, score: S.money[s], melded: false }));
     const plan = []; let j = 0; for (let r = 0; r < HAND; r++) for (let k = 0; k < n; k++) { const s = (S.first + k) % n; hole(s).push(j); plan.push([j++, s]); }
     S.top = j; phase = 'play'; turn = S.first; return plan;
@@ -122,7 +122,7 @@ function create(opts) {
       turn = next(s); return [{ k: 'fold', p: s }];
     }
     if (a.k === 'pass') { S.passes++; if (S.passes >= active().length) { phase = 'end'; turn = -1; return [{ k: 'pass', p: s }, { k: 'stop' }]; } turn = next(s); return [{ k: 'pass', p: s }]; }
-    if (a.k === 'draw') { const j = S.top++; hole(s).push(j); pend.push([j, s]); S.passes = 0; turn = next(s); return [{ k: 'draw', p: s, j }]; }
+    if (a.k === 'draw') { seen[s] = { had: hole(s).slice(), table: S.table.map(x => x.slice()) }; const j = S.top++; hole(s).push(j); pend.push([j, s]); S.passes = 0; turn = next(s); return [{ k: 'draw', p: s, j }]; }
     // lay: nothing is taken from the hand until the faces are known and the sets are checked in step()
     lay = { s, sets: a.sets.map(x => x.slice()) }; fresh = unknown_news(a.sets); phase = 'step'; turn = -1;
     return [{ k: 'try', p: s, sets: lay.sets }];
@@ -147,7 +147,7 @@ function create(opts) {
     id: 'rummikub', sit: true, n, size: N, opts, state: S, done: false, parts: true,
     begin, need, step, can, act,
     get over() { return phase === 'over'; }, get turn() { return phase === 'play' ? turn : -1; }, get phase() { return phase; },
-    learn(j, c) { face[j] = c; }, face: j => face[j],
+    learn(j, c) { face[j] = c; }, face: j => face[j], drew: s => seen[s],
     drawn() { const d = pend; pend = []; return d; },
     gone(seat) { if (phase === 'over') return []; finish({ w: -1, void: true, points: Array(n).fill(0), sums: [] }); S.hand--; G.done = false; return [{ k: 'void', p: seat }]; },
     keep: () => ({ hand: S.hand, first: S.first, money: S.money.slice() }),
@@ -181,13 +181,15 @@ root.CardAI?.add?.('rummikub', {
     const rack = p.hole.map(j => { const id = know(j); ids.set(id, j); return id; });
     const lv = { easy: 0, normal: 1, hard: 2, hint: 3 }[level] ?? 1, others = Math.min(...S.players.filter((q, i) => i !== seat && !q.folded).map(q => q.hole.length), 99);
     const pos = [p.melded ? 1 : 0, lv, others, 106 - S.top, tab.length, ...tab.flatMap(x => [x.length, ...x]), rack.length, ...rack];
+    // for hard: what can be seen of each of the others, in the order of play: how many tiles, laid already or not, how many of them it held when it last drew, and the table it could lay nothing on
+    if (lv === 2) for (let k = 1; k < S.players.length; k++) { const s = (seat + k) % S.players.length, q = S.players[s]; if (q.folded) continue; const d = G.drew(s), t = d ? d.table.map(x => x.map(j => G.face(j))) : []; pos.push(q.hole.length, q.melded ? 1 : 0, d ? d.had.filter(j => q.hole.includes(j)).length : 0, t.length, ...t.flatMap(x => [x.length, ...x])); } pos.push(0);
     const take = r => {
       const sets = []; if (r && r.length) { let at = 1; for (let k = 0; k < r[0]; k++) { const l = r[at++]; sets.push(r.slice(at, at + l)); at += l; } }
       if (!sets.length) return S.top < 106 ? { k: 'draw' } : { k: 'pass' };
       const used = new Set(sets.flat()), all = (p.melded ? [] : tab.filter(x => !used.has(x[0]))).concat(sets);      // before the first lay the table stays as it is; the answer may hold its sets already
       return { k: 'lay', sets: all.map(x => x.map(id => ids.get(id))) };
     };
-    return { pos, more: 1, ms: 400, take };
+    return { pos, more: lv === 2 ? 160 : 1, ms: 700, take };
   },
 });
 const api = { create, check, colour, number, joker, value, solve };
