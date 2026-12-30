@@ -68,7 +68,7 @@ window.UnoTable = P => {
       if (e.k === 'forgot') { P.say('우노를 안 불렀어요', P.fill('{0}장 받아요', e.n), 'bad', 1400); P.sound('thud'); A.sync(300); await P.wait(900); }
       if (e.k === 'bad') { P.say('낼 수 없는 카드예요', P.fill('{0}장 받아요', e.n), 'bad', 1300); P.sound('thud'); A.sync(300); await P.wait(800); }
       if (e.k === 'fold') { P.bubble(e.p, '나갔어요', ''); A.sync(300); await P.wait(300); }
-      if (e.k === 'void') { P.say('이 판은 무효예요', P.left ? P.fill('{0} 님이 나갔어요', P.left) : '누군가 자리를 떠났어요', 'soft', 2400); await P.wait(900); }
+      if (e.k === 'void') { P.say('카드를 다시 나눠요', P.left ? P.fill('{0} 님이 나갔어요', P.left) : '', 'soft', 2000); await P.wait(900); }
       if (e.k === 'over') { if (e.w === P.me) P.say('마지막 카드!', '', 'good', 1000); await P.wait(300); }
     } if (!ev.length) A.sync(160); info();
   };
@@ -105,12 +105,12 @@ window.UnoTable = P => {
   A.end = () => { document.body.style.cursor = ''; };
   A.key = e => { const k = '1234567890'.indexOf(e.key); if (k >= 0 && G().turn === P.me && G().phase === 'play') { const l = sorted(); if (l[k] !== undefined) choose(l[k]); } };
   A.over = done => {
-    over = true; const s = st(), r = s.result; A.sync(500); info(); const card = [];
+    over = true; const s = st(), r = s.result; A.sync(500); info(); const card = []; if (r.void) return { res: '', card: null };
     if (r.w >= 0) { S.lamp(plates[r.w].x, r.w === P.me ? hy : plates[r.w].y, rgbOf(4), .8); P.sound(r.w === P.me ? 'win' : 'lose'); }
-    card.push(P.el('h2', '', r.void ? '무효' : r.w < 0 ? '비겼어요' : r.w === P.me ? '이겼어요' : P.fill('{0} 승리', P.name(r.w))));
-    if (r.void) card.push(P.el('p', '', '이 판은 세지 않아요')); else if (r.out) card.push(P.el('p', '', '아무도 더 낼 수 없어서 카드가 적은 쪽이 이겨요'));
-    const res = r.w === P.me ? 'win' : r.w < 0 ? (r.void ? '' : 'draw') : 'loss';
-    if (!r.void) { const list = P.el('ul', 'cp-rank'), order = P.seats.map((_, i) => i).filter(i => r.hands[i] !== null).sort((a, b) => r.hands[a] - r.hands[b]); for (const i of order) { const li = P.el('li', i === P.me ? 'me' : ''), nm = P.el('span', '', P.name(i)); nm.dataset.noI18n = ''; li.append(nm, P.el('span', i === r.w ? 'plus' : '', i === r.w && !r.hands[i] ? '다 냈어요' : P.fill('{0}장 남음', r.hands[i]))); list.append(li); } card.push(list); }
+    card.push(P.el('h2', '', r.w < 0 ? '비겼어요' : r.w === P.me ? '이겼어요' : P.fill('{0} 승리', P.name(r.w))));
+    if (r.left !== undefined) card.push(P.el('p', '', P.fill('{0} 님이 나갔어요', P.name(r.left)))); else if (r.out) card.push(P.el('p', '', '아무도 더 낼 수 없어서 카드가 적은 쪽이 이겨요'));
+    const res = r.w === P.me ? 'win' : r.w < 0 ? 'draw' : 'loss';
+    { const list = P.el('ul', 'cp-rank'), order = P.seats.map((_, i) => i).filter(i => r.hands[i] !== null).sort((a, b) => r.hands[a] - r.hands[b]); for (const i of order) { const li = P.el('li', i === P.me ? 'me' : ''), nm = P.el('span', '', P.name(i)); nm.dataset.noI18n = ''; li.append(nm, P.el('span', i === r.w ? 'plus' : '', i === r.w && !r.hands[i] ? '다 냈어요' : P.fill('{0}장 남음', r.hands[i]))); list.append(li); } card.push(list); }
     return { res, card };
   };
   return A;

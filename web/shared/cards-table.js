@@ -13,7 +13,7 @@
 // The host may step out too (R.pause -> what the room needs to open again, room({ back })): the others wait for BACK
 (function (root) {
 'use strict';
-const MP = root.MPoker || (typeof require === 'function' ? require('./mpoker.js') : null), LIMIT = 30000, GRACE = 45000, QUIET = 13000, KEYS = 25000, MIX = 45000, HOLD = 40000, STAY = 20000, HEIR = 7000, BEAT = 3000;      // QUIET: no sign of life, the line counts as broken; GRACE: how long it may stay so; KEYS: how long a card may stay shut while the line of whoever has the key stands
+const MP = root.MPoker || (typeof require === 'function' ? require('./mpoker.js') : null), LIMIT = 30000, GRACE = 45000, QUIET = 8000, KEYS = 25000, MIX = 45000, HOLD = 40000, STAY = 20000, ENOUGH = 90000, HEIR = 7000, BEAT = 3000;      // QUIET: no sign of life, the line counts as broken; GRACE: how long it may stay so; KEYS: how long a card may stay shut while the line of whoever has the key stands
 const wait = ms => new Promise(ok => setTimeout(ok, ms)), copy = x => JSON.parse(JSON.stringify(x));
 
 // the cards when nobody else is there
@@ -51,7 +51,7 @@ function create(o) {
         const s = G.turn; let ev;
         if (s >= 0) {
           let a = null; while (acts.length && !a && acts[0].gone === undefined) { const x = acts.shift(); if (x.p === s) a = x.a; T.k++; } if (!a && acts.length) { again = true; continue; }
-          if (!a) { const key = hand + ':' + G.turn + G.phase + (T.n = (T.n || 0)) + '/' + turnNo; if (told !== key) { told = key; since = performance.now(); T.until = o.limit ? Date.now() + o.limit : 0; ui.turn(s); o.sum?.(T.k, sum()); if (o.absent?.(s)) { const h = hand; wait(o.absent(s)).then(() => { if (told === key && h === hand && !T.stopped) T.push(s, G.away?.(s) || { k: 'fold' }); }); } else if (s !== T.me && (o.plays ? o.plays(s) : has(s))) think(s, key); } if (!again) break; continue; }
+          if (!a) { const key = hand + ':' + G.turn + G.phase + (T.n = (T.n || 0)) + '/' + turnNo; if (told !== key) { told = key; since = performance.now(); T.until = o.limit ? Date.now() + o.limit : 0; ui.turn(s); o.sum?.(T.k, sum()); if (o.absent?.(s)) { const h = hand; wait(o.absent(s)).then(() => { if (told === key && h === hand && !T.stopped) T.push(s, !o.alone?.(s) && G.away?.(s) || { k: 'fold' }); }); } else if (s !== T.me && (o.plays ? o.plays(s) : has(s))) think(s, key); } if (!again) break; continue; }
           ev = G.act(s, a); if (!ev) { again = true; continue; } T.n = (T.n || 0) + 1; o.acted?.(s, a);
         } else ev = G.step();
         draw();
@@ -79,6 +79,7 @@ function create(o) {
   T.follow = (x, d) => { acts = x.acts.map(a => a.k === 'gone' ? { gone: a.p, at: performance.now() } : { p: a.p, a: a.a }); return T.deal(d || { ready: Promise.resolve(), deal() { }, show() { }, lacks: () => [], audit() { }, hook(t) { for (const j in x.mine) t.mine(+j, x.mine[j]); for (const j in x.open) t.open(+j, x.open[j]); } }, x.keep); }; T.see = (j, c) => tell.mine(j, c);
   // host: what the table is waiting for, how long, and for whom
   T.waits = () => { const ms = performance.now() - since; if (G.over || T.stopped) return null; if (dealing === 1) return { ms, who: [], mix: true }; const need = G.need(); if (need.length) return { ms, who: need.flatMap(j => open[j] !== undefined ? [] : owner[j] !== undefined && !has(owner[j]) ? [owner[j]] : deck.lacks(j).map(q => o.seatOf ? o.seatOf(q) : q)), need: true }; return G.turn >= 0 && G.turn !== T.me && !(o.plays ? o.plays(G.turn) : has(G.turn)) ? { ms, who: [G.turn] } : null; };
+  Object.defineProperty(T, 'behind', { get: () => acts.length > 0 });      // more has been played already than is shown here
   T.next = () => { if (G.over && !G.done) return T.deal(null); }; T.begin = () => T.deal(null); T.rest = () => { since = performance.now(); }; T.stop = () => { T.stopped = true; hand++; }; T.poke = pump;
   return T;
 }
@@ -146,11 +147,11 @@ function room(o) {
   const hand = () => R.table?.deck;
   const order = x => { all({ t: 'x', x: copy(x) }); apply(copy(x)); };
   function make() {
-    R.table = create({ rules: o.rules, opts: R.room.opts, seats: R.room.seats, me: R.me, limit: LIM, audit: o.audit, ui, level: o.level, has: s => s === R.me || host && kinds[s] === 'ai', party: s => Math.max(0, inn.indexOf(s)), seatOf: q => inn[q], absent: s => host && quits.has(s) && (R.table.G.sit ? Math.max(500, Math.min(STAY, GR) - Date.now() + (quitAt[s] || 0)) : 500), plays: s => host && kinds[s] === 'ai' && !far.has(s), mine: (j, c, s) => { if (host && far.has(s)) pipes[s]?.send({ t: 'x', x: { k: 'see', j, c } }); }, sum: (k, x) => host ? agree(0, k, x) : up.quiet({ t: 'sum', h: dealt, k, x }),
+    R.table = create({ rules: o.rules, opts: R.room.opts, seats: R.room.seats, me: R.me, limit: LIM, audit: o.audit, ui, level: o.level, has: s => s === R.me || host && kinds[s] === 'ai', party: s => Math.max(0, inn.indexOf(s)), seatOf: q => inn[q], absent: s => host && quits.has(s) && (R.table.G.sit ? Math.max(500, Math.min(STAY, GR) - Date.now() + (quitAt[s] || 0)) : 500), alone: s => R.table.G.state.players?.filter((p, i) => !p.folded && !quits.has(i)).length < 2 && Date.now() - (quitAt[s] || 0) > Math.min(ENOUGH, GR*2), plays: s => host && kinds[s] === 'ai' && !far.has(s), mine: (j, c, s) => { if (host && far.has(s)) pipes[s]?.send({ t: 'x', x: { k: 'see', j, c } }); }, sum: (k, x) => host ? agree(0, k, x) : up.quiet({ t: 'sum', h: dealt, k, x }),
       opened: (j, c) => { if (host && book) book.open[j] = c; if (host) for (const i of far) pipes[i]?.send({ t: 'x', x: { k: 'open', j, c } }); if (host && inn.length < humans().length) for (const i of humans()) if (i && !inn.includes(i) && lostChips(i)) pipes[i].send({ t: 'x', x: { k: 'open', j, c } }); },
       // folded: my keys to the pile are of no use to me, and the others need not wait for my line. Not where one browser alone would then hold them all
       acted: (s, a) => { if (host || s !== R.me || a.k !== 'fold' || !R.table.G.parts) return; const P = R.table.G.state.players, left = new Set(P.flatMap((p, i) => p.out || p.folded ? [] : [inn.includes(i) ? i : 0])); if (left.size > 1) hand()?.D?.part(); },
-      send: (p, a) => host ? order({ k: 'act', p, a }) : (sent = { n: count, a }, up.send({ t: 'act', a })), after: done => { if (host && !done) later(o.pause ?? 5200, R.next); if (done) { R.room.phase = 'done'; ui.room?.(R.room); } } });
+      send: (p, a) => host ? order({ k: 'act', p, a }) : (sent = { n: count, a }, up.send({ t: 'act', a })), after: done => { if (host && !done) later(R.table.G.state.result?.void ? Math.min(1500, o.pause ?? 5200) : o.pause ?? 5200, R.next); if (done) { R.room.phase = 'done'; ui.room?.(R.room); } } });
     R.table.limit = LIM; if (keepBack) { R.table.G.restore(keepBack); keepBack = null; }
   }
   // host: the next hand, with whoever is here now
@@ -174,7 +175,7 @@ function room(o) {
     if (m.t === 'sum') { if (R.table && m.h === dealt && Number.isInteger(m.k) && Number.isInteger(m.x) && (inn.includes(i) || far.has(i))) agree(i, m.k, m.x); return; }
     if (m.t === 'act') { if (R.table && (inn.includes(i) && !quits.has(i) || far.has(i)) && m.a && typeof m.a.k === 'string' && JSON.stringify(m.a).length < 1200) order({ k: 'act', p: i, a: m.a }); return; }
     if (m.t === 'mp') { if (typeof m.tag !== 'string' || m.tag.length > 40 || !m.m) return; if (Number.isInteger(m.to) && m.to >= 0 && decks.has(m.tag)) decks.get(m.tag).at = m.to; if (m.m.k === 'part' && R.table?.deck && decks.get(m.tag) === R.table.deck) parts.add(i); if (m.to === -1 || m.to === 0) hear(m.tag, i, m.m); for (let s = 1; s < pipes.length; s++) if (s !== i && pipes[s] && (m.to === -1 || m.to === s)) pipes[s].send({ t: 'mp', tag: m.tag, from: i, m: m.m }); return; }
-    if (m.t === 'live') return shown(i, m.x, true); if (m.t === 'bye') {      // its place is kept for it; where the hand cannot do without its keys, it is waited for a little
+    if (m.t === 'hey') return pipes[i]?.quiet({ t: 'ping' }); if (m.t === 'live') return shown(i, m.x, true); if (m.t === 'bye') {      // its place is kept for it; where the hand cannot do without its keys, it is waited for a little
       const t = R.table; if (R.room.phase === 'play' && t && !t.G.over && !t.mixing && !t.G.parts && inn.includes(i) && !quits.has(i) && pipes[i]) { const r = pipes[i].raw; pipes[i].raw = null; off[i] = Date.now() - GR + Math.min(STAY, GR); r?.close?.(); return; } return lost(i); }
   }
   // what somebody is just trying out in their turn: only to look at, no part of the game. It may get lost, and nothing depends on it
@@ -248,13 +249,18 @@ function room(o) {
         try { net?.close(); } catch { }
         // nobody there: whoever sits next to the host opens the room anew; if that one cannot either, the one after. The address can be had only once, so there is never more than one
         const line = R.room.phase === 'play' && R.table && !R.table.G.done ? R.room.seats.map((s, i) => i && s.k === 'human' && (i === R.me || !gone.includes(i)) ? i : 0).filter(Boolean) : [], rank = line.indexOf(R.me);
+        // two at the table, and the host does not come back: whoever stayed has won
+        if (held && Date.now() - t0 >= (o.heirHold ?? HOLD) && R.room.seats.length === 2 && R.table && !R.table.G.over && !R.table.mixing) { calls++; dialing = false; held = false; R.room.phase = 'done'; R.lone = true; ui.line?.(true); ui.left?.(0); const G = R.table.G; R.table.gone(0, () => { G.done = true; }); return; }
         if (o.claim && rank >= 0 && Date.now() - t0 >= (held ? o.heirHold ?? HOLD : passed ? 0 : none ? H : 3*H) + rank*H*.8) { let ok = false; try { ok = await o.claim(R.gen + 1, R.heir()); } catch { } if (ok) return end(''); if (R.closed || my !== calls) return; }
         let x = null; try { x = await o.dial(R.gen); if (R.closed || my !== calls) { x?.close(); return; } R.open(x); } catch { } const t1 = Date.now(); while (Date.now() - t1 < (o.retry || 9000) && !up.raw && !x?.failed && !R.closed && my === calls) await wait(Math.min(100, o.retry || 100));
         if (up.raw) return; none = x?.failed === 'nohost'; await wait(Math.min(900, o.retry || 900));
       } if (!up.raw && my === calls) end('lost'); };
+    // the network has changed, or the page is seen again: ask at once instead of waiting for the silence to grow long
+    R.wake = () => { if (R.closed || !R.ok || R.lone) return; if (!up.raw) return void redial(); const raw = up.raw, t = Date.now(); up.quiet({ t: 'hey' }); later(1800, () => { if (up.raw === raw && lastUp < t) { up.raw = null; raw.close(); redial(); } }); };
     let beat = Date.now(); every(BEAT, () => { const now = Date.now(); if (now - beat > BEAT*2.2) lastUp = Math.max(lastUp, now - QT + BEAT + 500); beat = now; up.heal(); if (up.raw && now - lastUp > QT) { const r = up.raw; up.raw = null; r.close(); redial(); } });
     every(1000, () => { const t = R.table; if (t && !R.closed && t.until && t.G.turn === R.me && Date.now() > t.until) { t.until = Date.now() + 5000; ui.late?.() || t.idle(); } });
   }
+  if (host) R.wake = () => net?.peer?.reconnect?.();
   if (host) every(1000, () => { const t = R.table; if (t && t.until && t.G.turn === 0 && Date.now() > t.until) { t.until = Date.now() + 5000; ui.late?.() || t.idle(); } });
   return R;
 }

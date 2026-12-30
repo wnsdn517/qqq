@@ -155,6 +155,7 @@ function create(opts) {
   function gone(i) {
     if (phase === 'over') return []; const lost = S.players[i]?.total || 0, inn = S.players.map((p, k) => k).filter(k => k !== i && !S.players[k].out && !S.players[k].folded); if (lost) S.players[i].total = 0;
     const gains = {}; S.players.forEach((p, k) => { if (p.total) gains[k] = p.total; }); if (inn.length) inn.forEach((k, x) => { gains[k] = (gains[k] || 0) + Math.floor(lost/inn.length) + (x < lost % inn.length ? 1 : 0); }); else if (lost) gains[i] = lost;
+    if (i >= 0 && inn.length === 1) { S.players[i].total = lost; S.players[i].folded = true; const sum = pot(); S.result = { alone: true, shown: [], pots: [{ amount: sum, winners: [inn[0]] }], gains: { [inn[0]]: sum } }; return pay(); }      // the one who stays has won
     S.result = { void: true, shown: [], pots: [], gains }; return pay();
   }
   // what is carried on when seat i walks out in the middle of a hand and the cards are dealt anew: its stake stays with those still in

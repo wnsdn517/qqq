@@ -107,7 +107,8 @@ function create(opts) {
     return [];
   }
   const away = () => S.pen > 0 || S.drew < 0 && left() > 0 ? { k: 'draw' } : { k: 'pass' };      // for somebody who has left and may come back
-  function gone(s) { if (phase === 'over') return []; if (phase === 'end' && s >= 0) { if (folded(s) || hole(s).every(j => f(j) !== undefined)) return []; S.players[s].folded = true; return [{ k: 'fold', p: s }]; } S.hand = Math.max(0, S.hand - 1); S.result = { w: -1, void: true, points: SEATS.map(() => 0), hands: [] }; phase = 'over'; turn = -1; T = null; G.done = S.hand >= opts.rounds; return [{ k: 'void', p: s }]; }
+  function gone(s) { if (phase === 'over') return []; if (phase === 'end' && s >= 0) { if (folded(s) || hole(s).every(j => f(j) !== undefined)) return []; S.players[s].folded = true; return [{ k: 'fold', p: s }]; } if (s >= 0 && !folded(s) && live().length === 2) return fold(s);      // the one who stays has won
+    S.hand = Math.max(0, S.hand - 1); S.result = { w: -1, void: true, points: SEATS.map(() => 0), hands: [] }; phase = 'over'; turn = -1; T = null; G.done = S.hand >= opts.rounds; return [{ k: 'void', p: s }]; }
   // what one seat may play: plays of the hand (a wild in each colour), a draw, a pass
   function options(s, know) {
     if (phase !== 'play' || s !== turn) return [];

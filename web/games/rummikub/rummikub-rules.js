@@ -150,7 +150,8 @@ function create(opts) {
     learn(j, c) { face[j] = c; }, face: j => face[j], drew: s => seen[s],
     drawn() { const d = pend; pend = []; return d; },
     away: s => S.top < N ? { k: 'draw' } : { k: 'pass' },      // for somebody who has left and may come back
-    gone(seat) { if (phase === 'over') return []; if (phase === 'end' && seat >= 0) { if (!unknown(hole(seat)).length || S.players[seat].folded) return []; S.players[seat].folded = true; return [{ k: 'fold', p: seat }]; } finish({ w: -1, void: true, points: Array(n).fill(0), sums: [] }); S.hand--; G.done = false; return [{ k: 'void', p: seat }]; },
+    gone(seat) { if (phase === 'over') return []; if (phase === 'end' && seat >= 0) { if (!unknown(hole(seat)).length || S.players[seat].folded) return []; S.players[seat].folded = true; return [{ k: 'fold', p: seat }]; } const l = active(); if (seat >= 0 && !S.players[seat].folded && l.length === 2) { S.players[seat].folded = true; const w = l.find(i => i !== seat); finish({ w, points: Array(n).fill(0), sums: Array(n).fill(0) }); return [{ k: 'fold', p: seat }, { k: 'end', w, points: Array(n).fill(0), sums: Array(n).fill(0) }]; }      // the one who stays has won
+      finish({ w: -1, void: true, points: Array(n).fill(0), sums: [] }); S.hand--; G.done = false; return [{ k: 'void', p: seat }]; },
     keep: () => ({ hand: S.hand, first: S.first, money: S.money.slice() }),
     restore(k) { Object.assign(S, { hand: k.hand, first: k.first, money: k.money.slice() }); phase = 'over'; turn = -1; },
     idle: (s, know) => S.top < N ? { k: 'draw' } : { k: 'pass' },
