@@ -36,7 +36,7 @@ function create(o) {
   function parting() {
     const x = acts[0]; if (x?.gone === undefined) return null; if (G.over) { acts.shift(); x.then?.(); return []; }
     const need = G.need(), stuck = need.some(j => open[j] === undefined && (owner[j] === x.gone || deck.lacks(j).some(q => (o.seatOf ? o.seatOf(q) : q) === x.gone))); if (G.turn < 0 && !(need.length && (stuck || x.gone < 0 || performance.now() - x.at > 6000))) return null;
-    acts.shift(); T.k++; const ev = G.gone(x.gone); x.then?.(); told = ''; return ev;
+    acts.shift(); T.k++; const ev = G.gone(x.gone); if (G.over) x.then?.(); told = ''; return ev;
   }
   // only what lies on the table: what a browser keeps for itself (how somebody plays, what was shown) is not the same for one who came later
   const OWN = new Set(['moves', 'ups', 'log', 'last', 'style', 'shown', 'lack', 'score', 'money', 'place', 'result']), sum = () => { const t = JSON.stringify([G.turn, G.phase, G.state], (k, v) => OWN.has(k) ? undefined : v); let h = 5381; for (let i = 0; i < t.length; i++) h = h*33 + t.charCodeAt(i) | 0; return h; };
@@ -51,11 +51,11 @@ function create(o) {
         const s = G.turn; let ev;
         if (s >= 0) {
           let a = null; while (acts.length && !a && acts[0].gone === undefined) { const x = acts.shift(); if (x.p === s) a = x.a; T.k++; } if (!a && acts.length) { again = true; continue; }
-          if (!a) { const key = hand + ':' + G.turn + G.phase + (T.n = (T.n || 0)) + '/' + turnNo; if (told !== key) { told = key; since = performance.now(); T.until = o.limit ? Date.now() + o.limit : 0; ui.turn(s); o.sum?.(T.k, sum()); if (o.absent?.(s)) { const h = hand; wait(o.absent(s)).then(() => { if (told === key && h === hand && !T.stopped) T.push(s, { k: 'fold' }); }); } else if (s !== T.me && (o.plays ? o.plays(s) : has(s))) think(s, key); } if (!again) break; continue; }
+          if (!a) { const key = hand + ':' + G.turn + G.phase + (T.n = (T.n || 0)) + '/' + turnNo; if (told !== key) { told = key; since = performance.now(); T.until = o.limit ? Date.now() + o.limit : 0; ui.turn(s); o.sum?.(T.k, sum()); if (o.absent?.(s)) { const h = hand; wait(o.absent(s)).then(() => { if (told === key && h === hand && !T.stopped) T.push(s, G.away?.(s) || { k: 'fold' }); }); } else if (s !== T.me && (o.plays ? o.plays(s) : has(s))) think(s, key); } if (!again) break; continue; }
           ev = G.act(s, a); if (!ev) { again = true; continue; } T.n = (T.n || 0) + 1; o.acted?.(s, a);
         } else ev = G.step();
         draw();
-        if (ev.length) await ui.play(ev); else ui.state?.(); if (my === hand) again = true; else break;
+        since = performance.now(); if (ev.length) await ui.play(ev); else ui.state?.(); since = performance.now(); if (my === hand) again = true; else break;
       } while (again);
     } finally { busy = false; } if (again && !dealing) pump();
   }
@@ -121,7 +121,7 @@ function room(o) {
       const d = deckFor(x.tag, inn); if (!d.done) ui.busy?.(true); d.ready.then(() => { d.done = true; }); for (const [t, y] of decks) if (y !== d && t !== x.next && !y.keep) { if (o.audit !== 'end') y.dead = true; } R.table.deal(d, x.keep); return;
     }
     if (x.k === 'mix') { if (x.ps.includes(R.me) && R.table) { const d = deckFor(x.tag, x.ps); d.ready.then(() => { d.done = true; }); } return; }
-    if (x.k === 'open') return (sees || far.has(R.me)) && R.table?.opened(x.j, x.c); if (x.k === 'quit') { quits.add(x.p); quitAt[x.p] = Date.now(); ui.left?.(x.p); return; } if (x.k === 'here') { quits.delete(x.p); ui.left?.(-1); return; } if (x.k === 'back') return resume(x);
+    if (x.k === 'open') return (sees || far.has(R.me)) && R.table?.opened(x.j, x.c); if (x.k === 'quit') { quits.add(x.p); quitAt[x.p] = Date.now(); ui.left?.(x.p); if (host && R.table?.G.turn === x.p) R.table.retake(); return; } if (x.k === 'here') { quits.delete(x.p); ui.left?.(-1); return; } if (x.k === 'back') return resume(x);
     if (x.k === 'sit') { dealt = x.deal.tag; far.clear(); far.add(R.me); sees = false; kinds = x.deal.kinds; inn = x.deal.ps; R.room.phase = 'play'; if (!R.table) make(); R.table.seats = R.room.seats; ui.sit?.(); R.table.follow({ ...x, keep: x.deal.keep }); return; }
     if (x.k === 'see') return far.has(R.me) && R.table?.see(x.j, x.c);
     const mine = sees || inn.includes(R.me) || far.has(R.me); if (host && book && (x.k === 'act' || x.k === 'gone')) book.acts.push(x);
@@ -167,7 +167,7 @@ function room(o) {
 
   // ----- lines -----
   function lost(i) {      // host: guest i stays away: the computer takes the seat from the next hand on
-    const was = inn.includes(i) && !quits.has(i) && !R.table?.G.over && R.room.phase === 'play', redo = was && R.table.mixing, on = was && !redo && R.table.G.parts && parts.has(i); pipes[i]?.raw?.close?.(); if (pipes[i]) pipes[i].raw = null; off[i] = 0; pipes[i] = null; mixed = null; const sat = far.delete(i);
+    const was = inn.includes(i) && !quits.has(i) && !R.table?.G.over && R.room.phase === 'play', redo = was && R.table.mixing, on = was && !redo && R.table.G.parts && parts.has(i) && !(R.table.G.sit && R.table.G.phase === 'end'); pipes[i]?.raw?.close?.(); if (pipes[i]) pipes[i].raw = null; off[i] = 0; pipes[i] = null; mixed = null; const sat = far.delete(i);
     if (R.room.phase === 'lobby') { toks[i] = ''; R.room.seats[i] = { k: 'open', name: '' }; return spread(); } R.room.seats[i] = { k: 'ai', name: R.room.seats[i].name }; if (on) order({ k: 'quit', p: i }); else if (was) { const tag = [...decks].find(([, d]) => d.ps?.includes(i) && d.ps.join() === inn.join() && !d.dead)?.[0]; order({ k: 'gone', p: i, tag, redo }); quits.add(i); } spread(); if (sat) R.table?.retake(); if (redo) R.next();
   }
   function onHost(i, m) {
@@ -234,7 +234,7 @@ function room(o) {
       for (let i = 1; i < pipes.length; i++) { const p = pipes[i]; if (!p) continue; if (p.raw && now - p.seen > QT) { const r = p.raw; p.raw = null; off[i] = now; r.close(); } p.quiet({ t: 'ping' }); p.heal(); if (!p.raw && off[i] && now - off[i] >= GR) lost(i); }
       const l = []; for (let i = 1; i < pipes.length; i++) if (pipes[i] && !pipes[i].raw) l.push(i); if (R.room.phase === 'play' && R.table && !pipes.some(p => p?.raw)) { if (slept) probes = 0; if (o.probe && toks.some((t, i) => i && t) && ++probes < 14 && (probes % 2 || o.back && R.gen > 0 && probes > 4)) o.probe(probes % 2 ? R.gen + 1 : R.gen - 1).then(yes => { if (yes && !R.closed) end('moved'); }, () => { }); } else probes = 0;      // everybody is away: perhaps it was I, and the room has gone on without me. Or I opened it anew though only my own line was broken: then the old one is still there, and I go back (later than the old host would come to me)
       if (l.join() !== away) for (let i = 1; i < pipes.length; i++) pipes[i]?.quiet({ t: 'away', l }); absent(l);
-      const w = R.table?.waits(); if (!w) return; if (w.mix) { const at = [...decks.values()].findLast(d => !d.dead && !d.done && d.ps?.join() === inn.join())?.at; if (w.ms > MIX && at > 0 && pipes[at]) lost(at); return; } if (w.need ? w.ms > Math.min(GR, KEYS) : w.ms > LIM + 8000) for (const i of new Set(w.who)) if (i > 0 && pipes[i]?.raw && !quits.has(i)) { lost(i); break; }      // where the line is broken, GRACE decides
+      const w = R.table?.waits(); if (!w) return; if (w.need && R.table.G.sit && R.table.G.phase === 'end' && w.ms > 1200) { const i = w.who.find(i => quits.has(i)); if (i !== undefined) return order({ k: 'gone', p: i, tag: dealt }); }      // the hand is over, and somebody who left did not show what they held: it goes on without them if (w.mix) { const at = [...decks.values()].findLast(d => !d.dead && !d.done && d.ps?.join() === inn.join())?.at; if (w.ms > MIX && at > 0 && pipes[at]) lost(at); return; } if (w.need ? w.ms > Math.min(GR, KEYS) : w.ms > LIM + 8000) for (const i of new Set(w.who)) if (i > 0 && pipes[i]?.raw && !quits.has(i)) { lost(i); break; }      // where the line is broken, GRACE decides
     });
   } else {
     up = Pipe(guest); R.open = x => { net = x; net.onLink = link => {
@@ -253,9 +253,9 @@ function room(o) {
         if (up.raw) return; none = x?.failed === 'nohost'; await wait(Math.min(900, o.retry || 900));
       } if (!up.raw && my === calls) end('lost'); };
     let beat = Date.now(); every(BEAT, () => { const now = Date.now(); if (now - beat > BEAT*2.2) lastUp = Math.max(lastUp, now - QT + BEAT + 500); beat = now; up.heal(); if (up.raw && now - lastUp > QT) { const r = up.raw; up.raw = null; r.close(); redial(); } });
-    every(1000, () => { const t = R.table; if (t && !R.closed && t.until && t.G.turn === R.me && Date.now() > t.until) { t.until = Date.now() + 5000; t.idle(); } });
+    every(1000, () => { const t = R.table; if (t && !R.closed && t.until && t.G.turn === R.me && Date.now() > t.until) { t.until = Date.now() + 5000; ui.late?.() || t.idle(); } });
   }
-  if (host) every(1000, () => { const t = R.table; if (t && t.until && t.G.turn === 0 && Date.now() > t.until) { t.until = Date.now() + 5000; t.idle(); } });
+  if (host) every(1000, () => { const t = R.table; if (t && t.until && t.G.turn === 0 && Date.now() > t.until) { t.until = Date.now() + 5000; ui.late?.() || t.idle(); } });
   return R;
 }
 const api = { create, room, rnd, LIMIT };

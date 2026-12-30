@@ -106,7 +106,8 @@ function create(opts) {
     }
     return [];
   }
-  function gone(s) { if (phase === 'over') return []; S.hand = Math.max(0, S.hand - 1); S.result = { w: -1, void: true, points: SEATS.map(() => 0), hands: [] }; phase = 'over'; turn = -1; T = null; G.done = S.hand >= opts.rounds; return [{ k: 'void', p: s }]; }
+  const away = () => S.pen > 0 || S.drew < 0 && left() > 0 ? { k: 'draw' } : { k: 'pass' };      // for somebody who has left and may come back
+  function gone(s) { if (phase === 'over') return []; if (phase === 'end' && s >= 0) { if (folded(s) || hole(s).every(j => f(j) !== undefined)) return []; S.players[s].folded = true; return [{ k: 'fold', p: s }]; } S.hand = Math.max(0, S.hand - 1); S.result = { w: -1, void: true, points: SEATS.map(() => 0), hands: [] }; phase = 'over'; turn = -1; T = null; G.done = S.hand >= opts.rounds; return [{ k: 'void', p: s }]; }
   // what one seat may play: plays of the hand (a wild in each colour), a draw, a pass
   function options(s, know) {
     if (phase !== 'play' || s !== turn) return [];
@@ -127,7 +128,7 @@ function create(opts) {
     let best = null, top = -1e9; for (const m of ms) { const v = sc(m) + (level === 'normal' ? opts.rand()*2 : 0); if (v > top) { top = v; best = m; } }
     return best;
   }
-  const G = { id: 'uno', sit: true, n, size: SIZE, parts: true, state: S, opts, begin, need, step, can, act, gone, drawn, options, ai, done: false, learn(j, c) { face[j] = c; }, face: j => f(j), left, colour, value,
+  const G = { id: 'uno', sit: true, n, size: SIZE, parts: true, state: S, opts, begin, need, step, can, act, gone, away, drawn, options, ai, done: false, learn(j, c) { face[j] = c; }, face: j => f(j), left, colour, value,
     get turn() { return phase === 'play' ? turn : -1; }, get phase() { return phase; }, get over() { return phase === 'over'; },
     idle: (s, know) => ai(s, know, 'easy'),
     keep: () => ({ hand: S.hand, first: S.first, score: S.players.map(p => p.score), out: S.players.map(p => p.folded) }),
