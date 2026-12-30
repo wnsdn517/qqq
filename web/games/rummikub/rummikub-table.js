@@ -7,7 +7,7 @@ const AR = 224/160, THICK = .23, LEAN = 1.06, WRONG = [1, .22, .16], OPEN = [1, 
 const sig = sets => JSON.stringify(sets.map(x => x.tiles ?? x));
 window.RummikubTable = P => {
   const S = CardsScene, R = Rummikub, BACK = P.art.BACK, RACK = P.art.RACK, A = { quiet: true };
-  let W = 360, H = 640, ready = false, over = false, wk = null, orig = [], sel = [], held = [], drag = null, spot = null, past = [], news = new Set(), from = new Set(), gone = new Set(), mixing = false, showing = false, geo = {}, base = {}, last = { j: -1, t: 0 };
+  let W = 360, H = 640, ready = false, over = false, wk = null, orig = [], sel = [], held = [], drag = null, spot = null, past = [], news = new Set(), from = new Set(), gone = new Set(), mixing = false, showing = false, began = 0, geo = {}, base = {}, last = { j: -1, t: 0 };
   let sortBy = 'col'; try { sortBy = localStorage.getItem('rummikub-sort') || 'col'; } catch { }
   const G = () => P.G, st = () => P.G.state, me = P.me, n = P.seats.length, hole = () => st().players[me].hole;
   const fc = j => P.T?.know(j) ?? G().face(j);            // a face this browser may see, or undefined
@@ -70,12 +70,12 @@ window.RummikubTable = P => {
   const copy = () => ({ sets: wk.sets.map(x => ({ tiles: x.tiles.slice() })), rack: wk.rack.slice() }), step = was => { past.push(was || copy()); from = new Set(); gone = new Set(); };
   function verdict() {
     const laid = wk.rack.length + held.length !== hole().length || sig(wk.sets) !== sig(orig); if (!laid) return { laid, ok: true };
-    if (wk.sets.some(s => s.tiles.length >= 3 && !valid(s.tiles))) return { laid, ok: false, why: '빨간 묶음이 맞지 않아요' };
-    if (wk.sets.some(s => s.tiles.length < 3)) return { laid, ok: false, soft: true, why: '묶음은 세 개부터예요' };
-    if (!wk.sets.some(s => s.tiles.some(mine))) return { laid, ok: false, why: '내 패를 하나는 내려놓아야 해요' };
+    if (wk.sets.some(s => s.tiles.length >= 3 && !valid(s.tiles))) return { laid, ok: false, why: '빨간 묶음은 숫자나 색이 맞지 않아요' };
+    if (wk.sets.some(s => s.tiles.length < 3)) return { laid, ok: false, soft: true, why: '3개가 안 되는 묶음이 있어요' };
+    if (!wk.sets.some(s => s.tiles.some(mine))) return { laid, ok: false, why: '내 패를 안 냈어요 · 화살표를 누르면 하나 뽑아요' };
     if (!st().players[me].melded) {
-      const kept = new Set(wk.sets.map(s => s.tiles.join(','))); if (orig.some(x => !kept.has(x.join(',')))) return { laid, ok: false, why: '처음엔 내 패로만 만들어요' };
-      const old = new Set(orig.map(x => x.join(','))), p = wk.sets.filter(s => !old.has(s.tiles.join(','))).reduce((t, s) => t + R.check(faces(s.tiles)).points, 0); if (p < 30) return { laid, ok: false, why: P.fill('처음엔 합이 30 이상 · 지금 {0}', p) };
+      const kept = new Set(wk.sets.map(s => s.tiles.join(','))); if (orig.some(x => !kept.has(x.join(',')))) return { laid, ok: false, why: '처음엔 바닥 패를 못 써요 · 내 패로만 내세요' };
+      const old = new Set(orig.map(x => x.join(','))), p = wk.sets.filter(s => !old.has(s.tiles.join(','))).reduce((t, s) => t + R.check(faces(s.tiles)).points, 0); if (p < 30) return { laid, ok: false, why: P.fill('처음엔 합이 30을 채워야 해요 · 지금 {0}', p) };
     }
     return { laid, ok: true };
   }
@@ -168,8 +168,8 @@ window.RummikubTable = P => {
       S.set('back' + r, { ...all, y: L.y - L.h*.46*Math.cos(LEAN) - t*1.02, z: 0, h: L.h*.90, thick: 7, lean: LEAN, layer: 10 + r*4 }, { ms: 0 }); S.set('ledge' + r, { ...all, y: L.y + t*.45 + 2, z: 0, h: 11, thick: L.w*.12, lean: 0, layer: 12 + r*4 }, { ms: 0 }); }
   };
   A.info = () => {
-    const my = myTurn(), v = my ? verdict() : null, mid = !wk.sets.length && !v?.laid, txt = !my ? '' : sel.length && !mid ? '놓을 곳을 누르세요' : v.laid ? (v.ok ? '' : v.why) : mid ? sel.length ? '놓을 곳을 누르세요' : '패를 끌어다 놓으세요' : '', e = P.label('info', 'info');      // words only where something is missing
-    e.textContent = txt; e.hidden = !txt; e.classList.toggle('no', !!v?.laid && !v.ok && !v.soft); e.classList.toggle('mid', mid); if (mid) P.put(e, W/2, (geo.y0 + geo.y1)/2); else P.put(e, W/2, geo.top - 106);
+    const my = myTurn(), v = my ? verdict() : null, mid = !wk.sets.length && !v?.laid, txt = !my ? '' : sel.length && !mid ? '놓을 곳을 누르세요' : v.laid ? (v.ok ? '좋아요! 화살표를 누르면 끝나요' : v.why) : mid ? sel.length ? '놓을 곳을 누르세요' : '패를 끌어다 놓으세요' : performance.now() - began > 4500 ? '' : st().top < 106 ? '내 차례 · 낼 패가 없으면 화살표로 뽑으세요' : '내 차례 · 낼 패가 없으면 화살표로 넘기세요', e = P.label('info', 'info');      // words only where something is missing
+    e.textContent = txt; e.hidden = !txt; e.classList.toggle('no', !!v?.laid && !v.ok && !v.soft); e.classList.toggle('mid', mid); e.classList.toggle('yes', !!v?.laid && v.ok); if (mid) P.put(e, W/2, (geo.y0 + geo.y1)/2); else P.put(e, W/2, geo.top - 90);
   };
   // ---- deal, play, turn ----
   // the start: all tiles lie with their backs up and are mixed by hand, then they go to the racks in a wave, turn over and stand up; what is left becomes the pile
@@ -180,7 +180,7 @@ window.RummikubTable = P => {
     // places in rings, filled in an order that looks thrown; a stir turns the rings against each other
     const spots = all.map((_, k) => { const q = (k*37 % N + .5)/N, a = k*2.39996; return { d: Math.sqrt(q), a, r: k*1.7 % 6.28 - 3.14 }; }), lie = (q, t, z) => { const a = q.a + t*(q.d < .55 ? -1.15 : .95), d = q.d*(1 - .10*(t % 2)); return { x: mid.x + Math.cos(a)*d*rx, y: mid.y + Math.sin(a)*d*ry, z, rot: q.r + t*(q.d < .55 ? -.9 : .7) }; };
     const flat = { w: tw, h: tw*AR, lean: 0, layer: 2, face: BACK, back: BACK, up: 0, glow: null, dim: 0, alpha: 1 };
-    all.forEach((id, k) => { const l = lie(spots[k], 0, k % 3*tw*.06); S.set(id, { ...flat, ...l }, { from: { ...flat, ...l, x: mid.x + (l.x - mid.x)*.15, y: mid.y - ry*.4, z: 260, alpha: 0 }, ms: 420, delay: spots[k].d*200, lift: 0 }); });
+    all.forEach((id, k) => { const l = lie(spots[k], 0, k % 3*tw*.06); S.set(id, { ...flat, ...l }, { from: { ...flat, ...l, x: mid.x + (l.x - mid.x)*.55, y: mid.y + (l.y - mid.y)*.55 - ry*.25, z: 130, alpha: 0 }, ms: 420, delay: spots[k].d*200, lift: 0 }); });
     P.sound('fan'); await P.wait(560);
     for (let t = 1; t <= 2; t++) { P.sound(t === 1 ? 'fan' : 'slide'); all.forEach((id, k) => S.set(id, lie(spots[k], t, k % 3*tw*.06), { ms: 430, delay: k % 5*12, lift: 0 })); await P.wait(400); }
     const p = places(false), seat = {}, mine0 = plan.filter(x => x[1] === me).map(x => x[0]).sort((a, b) => p[a].rack - p[b].rack), o = [...Array(n).keys()].filter(k => k !== me); let last = 0;
@@ -207,19 +207,21 @@ window.RummikubTable = P => {
     A.sync(200);
   };
   A.pace = () => 500 + Math.random()*400;
-  A.turn = s => { if (hole().length !== 14 || touched) dealt = false; fresh(); moves(); if (news.size) setTimeout(() => { if (news.size) { news = new Set(); A.sync(300); } }, 1500); const lit = from; if (lit.size) setTimeout(() => { if (from === lit) { from = new Set(); A.sync(500); } }, 3200); A.sync(220); };
+  A.turn = s => { if (hole().length !== 14 || touched) dealt = false; fresh(); if (s === me) { began = performance.now(); setTimeout(() => A.info(), 4600); } moves(); if (news.size) setTimeout(() => { if (news.size) { news = new Set(); A.sync(300); } }, 1500); const lit = from; if (lit.size) setTimeout(() => { if (from === lit) { from = new Set(); A.sync(500); } }, 3200); A.sync(220); };
   // small signs above the rack: two arrows bring the tiles in order, an arrow back takes a step back, the arrow at the right ends the turn (with nothing laid it takes a tile first, as a tap on the pile does)
   const SIGN = { sort: '<path d="M7.500 5v14m-3.500-3.500L7.500 19l3.500-3.500M16.500 19V5M13 8.500 16.500 5 20 8.500"/>', back: '<path d="M8.500 5 4 9.500 8.500 14M4.500 9.500H14a5.500 5.500 0 0 1 0 11h-3"/>', go: '<path d="M4.500 12h15m-6-6 6 6-6 6"/>' };
   const sign = (k, name, run, cls = '') => { const b = P.button('', run, cls); b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${SIGN[k]}</svg>`; b.title = I18n.t(name); b.setAttribute('aria-label', b.title); return b; };
-  const take = () => { if (myTurn() && !verdict().laid) P.act(st().top < 106 ? { k: 'draw' } : { k: 'pass' }); };
+  const take = () => { if (myTurn()) P.act(st().top < 106 ? { k: 'draw' } : { k: 'pass' }); };
   function moves() {
     if (over) return void P.bar(); const kids = [sign('sort', sortBy === 'col' ? '숫자 순' : '색 순', () => { sortBy = sortBy === 'col' ? 'num' : 'col'; try { localStorage.setItem('rummikub-sort', sortBy); } catch { } lineUp(wk.rack); touched = true; sel = []; P.sound('fan'); moves(); A.sync(340); })];
     if (myTurn()) {
       const v = verdict(); if (past.length) kids.push(sign('back', '되돌리기', () => { const was = wk.rack; wk = past.pop(); seats(wk.rack, was); sel = []; P.sound('slide'); moves(); A.sync(260); }));
-      const go = v.laid ? sign('go', '차례 끝내기', commit, 'go' + (v.ok ? ' primary' : '')) : sign('go', st().top < 106 ? '하나 뽑고 넘기기' : '넘기기', take, 'go'); go.disabled = sel.length > 0 || v.laid && !v.ok; kids.push(go);
+      const go = v.laid ? sign('go', v.ok ? '차례 끝내기' : '되돌리기', v.ok ? commit : undo, 'go' + (v.ok ? ' primary' : '')) : sign('go', st().top < 106 ? '하나 뽑고 넘기기' : '넘기기', take, 'go'); go.disabled = sel.length > 0; kids.push(go);
     }
     const b = P.bar(...kids); b.style.top = geo.top - 6 + 'px'; b.style.width = wide() ? barW() + 'px' : ''; A.info();
   }
+  // the lay cannot stand: with none of my own tiles in it the turn simply ends with a draw; else my tiles come back, and the next press draws
+  function undo() { const bare = !wk.sets.some(q => q.tiles.some(mine)); sel = []; fresh(); if (bare) { A.sync(240); return take(); } P.sound('slide'); P.say('패가 돌아왔어요', st().top < 106 ? '한 번 더 누르면 하나 뽑아요' : '한 번 더 누르면 넘어가요', 'soft', 1700); moves(); A.sync(300); }
   function commit() { const v = verdict(); if (!v.ok || !v.laid) return; sel = []; P.act({ k: 'lay', sets: wk.sets.map(x => x.tiles.slice()) }); }
   // ---- the hand ----
   function tileAt(x, y) { let best = null, far = 1e9; for (const k in base) { const f = frame(base[k]), pad = Math.max(3, (38 - f.w)/2); if (x < f.x - pad || y < f.y - 5 || x > f.x + f.w + pad || y > f.y + f.h + 9) continue; const d = Math.hypot(x - f.x - f.w/2, (y - f.y - f.h/2)*.6); if (d < far) { far = d; best = +k; } } return best; }

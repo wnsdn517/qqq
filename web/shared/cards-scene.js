@@ -59,8 +59,8 @@ mat3 rz(float t){ float c = cos(t), d = sin(t); return mat3(c, d, 0., -d, c, 0.,
 void main(){
   mat3 V = rx(-uV.x)*rz(uV.y); M = rz(P.w)*rx(S.w)*ry(S.z*3.14159265); b = vec3(S.xy, F.y)*.5; f = F; s = S.xy; g = vec4(G.rgb, mod(G.w, 4.)); low = P.z;
   vec3 e = abs(M[0])*b.x + abs(M[1])*b.y + abs(M[2])*b.z, c = vec3(P.xy, P.z + e.z) - vec3(uL.xy, 0.); high = P.z + e.z;
-  if (uPart < .5) {      // the shadow on the table, away from the light, wider the higher the thing is
-    float gl = step(.01, max(G.r, max(G.g, G.b))), up = P.z + F.y*.5, k = 5. + up*.42 + 12.*gl; low = k; vec2 q = a.xy*(2.*e.xy + 4.*k); u = q; s = 2.*e.xy; vec3 v = V*vec3(c.xy + q + vec2(.16, -.30)*up*(1. - gl) + vec2(0., -1.), 0.)*uL.z; float w = 1. - v.z/${D}.; gl_Position = vec4((v.xy + vec2(0., uV.w)*w)*2./vec2(uV.z, uAsp.y), 0., w); return;
+  if (uPart < .5) {      // the shadow on the table, turned as the tile is, away from the light, wider and paler the higher the thing is
+    float gl = step(.01, max(G.r, max(G.g, G.b))), up = P.z + F.y*.5, k = 5. + up*.42 + 12.*gl; low = k; f.w *= mix(1./(1. + max(up - 8., 0.)*.014), 1., gl); mat3 Q = rx(S.w)*ry(S.z*3.14159265); vec2 h = (abs(Q[0])*b.x + abs(Q[1])*b.y + abs(Q[2])*b.z).xy, q = a.xy*(2.*h + 4.*k); u = q; s = 2.*h; vec3 v = V*vec3(c.xy + (rz(P.w)*vec3(q, 0.)).xy + vec2(.16, -.30)*up*(1. - gl) + vec2(0., -1.), 0.)*uL.z; float w = 1. - v.z/${D}.; gl_Position = vec4((v.xy + vec2(0., uV.w)*w)*2./vec2(uV.z, uAsp.y), 0., w); return;
   }
   vec2 lo = vec2(1e6), hi = vec2(-1e6); for (int i = 0; i < 8; i++) { vec3 k = vec3(i & 1, (i >> 1) & 1, (i >> 2) & 1)*2. - 1., v = V*(c + M*(k*b))*uL.z; vec2 q = v.xy/(1. - v.z/${D}.); lo = min(lo, q); hi = max(hi, q); }
   u = mix(lo - 2., hi + 2., a.xy + .5); gl_Position = vec4((u + vec2(0., uV.w))*2./vec2(uV.z, uAsp.y), 0., 1.);
