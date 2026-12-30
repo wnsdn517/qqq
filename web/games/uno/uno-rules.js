@@ -16,12 +16,12 @@ function fits(id, top, col, pen, penK, stack) {
   return wild(v) || col === 4 || colour(id) === col || v === value(top);
 }
 function create(opts) {
-  opts = { n: 3, level: 'normal', rounds: 1, stack: 1, rand: Math.random, ...opts };
+  opts = { n: 3, level: 'normal', rounds: 1, stack: 1, places: 0, rand: Math.random, ...opts };
   const n = opts.n, stack = !!opts.stack, SEATS = Array.from({ length: n }, (_, i) => i);
-  const S = { n, hand: 0, first: 0, dir: 1, col: 4, pen: 0, penK: 0, drew: -1, passes: 0, lack: SEATS.map(() => 0), disc: [], top: 0, won: -2, stack,
+  const S = { n, order: [], hand: 0, first: 0, dir: 1, col: 4, pen: 0, penK: 0, drew: -1, passes: 0, lack: SEATS.map(() => 0), disc: [], top: 0, won: -2, stack,
     players: SEATS.map(() => ({ hole: [], folded: false, out: false, allIn: false, score: 0 })), result: null };
   let face = {}, phase = 'over', turn = -1, T = null, DR = [];
-  const f = j => face[j], folded = s => S.players[s].folded, live = () => SEATS.filter(s => !folded(s)), left = () => SIZE - S.top, hole = s => S.players[s].hole, topId = () => f(S.disc[S.disc.length - 1]);
+  const f = j => face[j], folded = s => S.players[s].folded || S.players[s].done, placing = !!opts.places && n > 2, live = () => SEATS.filter(s => !folded(s)), left = () => SIZE - S.top, hole = s => S.players[s].hole, topId = () => f(S.disc[S.disc.length - 1]);
   // the next seat that is still in (k steps on); with fewer than two seats in nobody moves on
   const nxt = (s, k = 1) => { if (live().length < 2) return s; for (let t = 0; t < k; t++) do s = (s + S.dir + n) % n; while (folded(s)); return s; };
   const sumOf = s => hole(s).reduce((a, j) => f(j) === undefined ? a : a + pts(f(j)), 0);
@@ -31,7 +31,7 @@ function create(opts) {
   const after = ev => { if (S.passes >= live().length && left() === 0) { S.won = -1; phase = 'end'; turn = -1; } return ev; };
 
   function begin() {
-    S.hand++; face = {}; S.col = 4; S.pen = 0; S.penK = 0; S.drew = -1; S.passes = 0; S.lack = SEATS.map(() => 0); S.disc = []; S.result = null; S.top = 0; S.won = -2; T = null; DR = []; S.dir = 1;
+    S.hand++; face = {}; S.col = 4; S.pen = 0; S.penK = 0; S.drew = -1; S.passes = 0; S.lack = SEATS.map(() => 0); S.disc = []; S.result = null; S.top = 0; S.won = -2; T = null; DR = []; S.dir = 1; S.order = []; S.players.forEach(p => { p.done = false; });      // order: with places, who is through already, the first first
     while (folded(S.first) && live().length > 1) S.first = (S.first + 1) % n;
     S.players.forEach(p => { p.hole = []; p.out = false; p.allIn = false; });
     const order = []; for (let k = 0; k < n; k++) { const s = (S.first + k) % n; if (!folded(s)) order.push(s); }
@@ -46,7 +46,7 @@ function create(opts) {
   };
   const drawn = () => DR.splice(0);
   function can(s, a) {
-    if (!a || s !== turn || phase !== 'play') return false;
+    if (!a || s !== turn || phase !== 'play') return false; if (a.k === 'end') return placing && S.order.length > 0;
     const h = hole(s);
     if (a.k === 'fold') return true;
     if (a.k === 'draw') return S.pen > 0 || S.drew < 0 && left() > 0;
@@ -62,7 +62,7 @@ function create(opts) {
   function act(s, a) {
     if (!can(s, a)) return null;
     if (a.k === 'play') { T = { s, j: a.j, c: a.c, uno: !!a.uno }; turn = -1; phase = 'step'; return [{ k: 'play', p: s, j: a.j, c: a.c, uno: !!a.uno }]; }
-    if (a.k === 'fold') return fold(s);
+    if (a.k === 'fold') return fold(s); if (a.k === 'end') { S.won = S.order[0]; phase = 'end'; turn = -1; return [{ k: 'enough' }]; }      // only computers are left: the places go by the cards they hold
     if (a.k === 'draw') {
       if (S.pen > 0) { const p = S.pen, m = take(s, p); S.pen = 0; S.penK = 0; S.passes = m ? 0 : S.passes + 1; turn = nxt(s); return after([{ k: 'draw', p: s, n: m, pen: p }]); }
       const m = take(s, 1); S.passes = 0; if (m) { S.drew = hole(s)[hole(s).length - 1]; S.lack[s] |= bit(S.col); }      // drew instead of playing: probably no card of this colour
@@ -73,7 +73,7 @@ function create(opts) {
   }
   function fold(s) {      // the cards are put away and never shown; with one seat left the round ends, that seat wins
     S.players[s].folded = true; S.players[s].hole = []; S.pen = 0; S.penK = 0; S.drew = -1;
-    if (live().length === 1) { const w = live()[0]; finish(w, 0, { left: s }); return [{ k: 'fold', p: s }, { k: 'over', w }]; }
+    if (live().length === 1) { const w = S.order[0] ?? live()[0]; finish(w, 0, { left: s }); return [{ k: 'fold', p: s }, { k: 'over', w }]; }
     turn = nxt(s); S.passes = 0; return [{ k: 'fold', p: s }];
   }
   // a card the seat played is public now: it fits, or the seat draws two and loses the turn (never throws, never stuck)
@@ -86,13 +86,15 @@ function create(opts) {
     else if (v === 11) { if (live().length === 2) { steps = 2; ev.push({ k: 'skip', p: s }); } else { S.dir = -S.dir; ev.push({ k: 'rev', p: s }); } }      // two players: reverse is a skip
     else if (v === 12) { S.pen += 2; S.penK = 12; ev.push({ k: 'pen', p: s, n: S.pen }); }
     else if (v === 14) { S.pen += 4; S.penK = 14; ev.push({ k: 'pen', p: s, n: S.pen }); }
-    if (h.length === 0) { S.won = s; phase = 'end'; turn = -1; return ev; }      // last card: the others' hands are shown
+    if (h.length === 0 && placing && live().length > 2) { turn = nxt(s, steps); S.players[s].done = true; S.order.push(s); ev.push({ k: 'place', p: s, place: S.order.length }); return ev; }      // the others play on
+    if (h.length === 0) { S.won = S.order[0] ?? s; phase = 'end'; turn = -1; return ev; }      // last card: the others' hands are shown
     if (h.length === 1) { if (uno) ev.push({ k: 'call', p: s }); else { const m = take(s, 2); ev.push({ k: 'forgot', p: s, n: m }); } }
     turn = nxt(s, steps); return ev;
   }
   // the round is over: whoever is rid of all cards has won; there are no points, only the cards the others are left with
   function finish(w, extra) {
-    const gains = SEATS.map(s => s === w ? 1 : 0), hands = SEATS.map(s => folded(s) ? null : S.players[s].hole.length); if (w >= 0) S.players[w].score++;
+    const gains = SEATS.map(s => s === w ? 1 : 0), hands = SEATS.map(s => S.players[s].folded ? null : S.players[s].hole.length); if (w >= 0) S.players[w].score++;
+    if (placing && w >= 0) { const l = [...S.order, ...live().sort((a, b) => hole(a).length - hole(b).length || a - b)]; extra = { ...extra, places: SEATS.map(s => l.indexOf(s) + 1) }; }
     S.result = { w, points: gains, hands, ...extra }; phase = 'over'; turn = -1; T = null; if (w >= 0) S.first = w; G.done = S.hand >= opts.rounds; return S.result;
   }
   function step() {
@@ -101,6 +103,7 @@ function create(opts) {
     if (phase === 'step') return resolve();
     if (phase === 'end') {
       if (S.won >= 0) { finish(S.won); return [{ k: 'over', w: S.won }]; }
+      if (S.order.length) { finish(S.order[0]); return [{ k: 'over', w: S.result.w }]; }
       const sums = live().map(s => S.players[s].hole.length), best = Math.min(...sums), ws = live().filter((s, i) => sums[i] === best);
       finish(ws.length === 1 ? ws[0] : -1, { out: true }); return [{ k: 'over', w: S.result.w }];
     }
@@ -108,6 +111,7 @@ function create(opts) {
   }
   const away = () => S.pen > 0 || S.drew < 0 && left() > 0 ? { k: 'draw' } : { k: 'pass' };      // for somebody who has left and may come back
   function gone(s) { if (phase === 'over') return []; if (phase === 'end' && s >= 0) { if (folded(s) || hole(s).every(j => f(j) !== undefined)) return []; S.players[s].folded = true; return [{ k: 'fold', p: s }]; } if (s >= 0 && !folded(s) && live().length === 2) return fold(s);      // the one who stays has won
+    if (S.order.length) { finish(S.order[0]); return [{ k: 'over', w: S.result.w }]; }      // somebody has won already: that stands
     S.hand = Math.max(0, S.hand - 1); S.result = { w: -1, void: true, points: SEATS.map(() => 0), hands: [] }; phase = 'over'; turn = -1; T = null; G.done = S.hand >= opts.rounds; return [{ k: 'void', p: s }]; }
   // what one seat may play: plays of the hand (a wild in each colour), a draw, a pass
   function options(s, know) {
@@ -143,7 +147,7 @@ if (root.CardAI) root.CardAI.add('uno', {
     if (level === 'easy') return { only: G.ai(s, know, 'easy') };
     const S = G.state, h = S.players[s].hole, top = G.face(S.disc[S.disc.length - 1]);
     const pos = [s, S.n, S.dir, S.col, S.pen, S.penK, S.stack ? 1 : 0, S.drew >= 0 ? know(S.drew) : -1, top, G.left(), h.length, ...h.map(know),
-      ...S.players.flatMap((p, o) => [p.hole.length, p.folded ? 1 : 0, S.lack[o]]), S.disc.length, ...S.disc.map(j => G.face(j))];
+      ...S.players.flatMap((p, o) => [p.hole.length, p.folded || p.done ? 1 : 0, S.lack[o]]), S.disc.length, ...S.disc.map(j => G.face(j))];
     const take = nums => {
       const code = nums[0];
       if (code === 200) return { k: 'draw' }; if (code === 201) return { k: 'pass' };

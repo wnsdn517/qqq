@@ -78,16 +78,16 @@ function solve(tableSets, rack, melded = true, budget = 300000) {
 
 // the same search for one seat: the places of its hand and of the table are turned into ids by know(j) / face(j)
 function create(opts) {
-  opts = { n: 2, rounds: 1, level: 'normal', first: 0, ...opts };
-  const n = opts.n, HAND = 14, N = tiles(n);
-  const S = { n, hand: 0, first: opts.first, top: 0, table: [], players: [], money: Array(n).fill(0), passes: 0, result: null };
+  opts = { n: 2, rounds: 1, places: 0, level: 'normal', first: 0, ...opts };
+  const n = opts.n, HAND = 14, N = tiles(n), placing = !!opts.places && n > 2;
+  const S = { n, hand: 0, first: opts.first, top: 0, table: [], players: [], money: Array(n).fill(0), passes: 0, result: null, order: [] };
   let seen = [], face = {}, phase = 'over', turn = -1, pend = [], fresh = [], lay = null;
-  const hole = s => S.players[s].hole, active = () => S.players.map((p, s) => s).filter(s => !S.players[s].folded);
-  function next(s) { for (let k = 1; k < n; k++) { const t = (s + k) % n; if (!S.players[t].folded) return t; } return s; }
+  const hole = s => S.players[s].hole, active = () => S.players.map((p, s) => s).filter(s => !S.players[s].folded && !S.players[s].done);
+  function next(s) { for (let k = 1; k < n; k++) { const t = (s + k) % n; if (!S.players[t].folded && !S.players[t].done) return t; } return s; }
   const unknown = js => js.filter(j => face[j] === undefined);
   function begin() {
-    S.hand++; seen = []; face = {}; S.table = []; S.passes = 0; S.result = null; lay = null; pend = []; fresh = [];
-    S.players = Array.from({ length: n }, (_, s) => ({ hole: [], folded: false, out: false, allIn: false, score: S.money[s], melded: false }));
+    S.hand++; S.order = []; seen = []; face = {}; S.table = []; S.passes = 0; S.result = null; lay = null; pend = []; fresh = [];
+    S.players = Array.from({ length: n }, (_, s) => ({ hole: [], folded: false, out: false, allIn: false, score: S.money[s], melded: false, done: false }));
     const plan = []; let j = 0; for (let r = 0; r < HAND; r++) for (let k = 0; k < n; k++) { const s = (S.first + k) % n; hole(s).push(j); plan.push([j++, s]); }
     S.top = j; phase = 'play'; turn = S.first; return plan;
   }
@@ -99,13 +99,16 @@ function create(opts) {
   function score() {
     const live = active(), sums = S.players.map((p, s) => p.folded ? 0 : hole(s).reduce((t, j) => t + value(face[j]), 0));
     let w = -1; for (let k = 0; k < n; k++) { const s = (S.first + k) % n; if (live.includes(s) && (w < 0 || sums[s] < sums[w])) w = s; }
+    if (placing) { const from = s => (s - S.first + n) % n, l = [...S.order, ...live.sort((a, b) => sums[a] - sums[b] || from(a) - from(b))], places = S.players.map((_, s) => l.indexOf(s) + 1), points = places.map(k => k ? n - k : 0); w = l[0]; finish({ w, points, sums, places }); return [{ k: 'end', w, points, sums }]; }      // a point for everybody who is behind
     const points = Array(n).fill(0); for (const s of live) if (s !== w) { points[s] = -sums[s]; points[w] += sums[s]; }
     finish({ w, points, sums });
     return [{ k: 'end', w, points, sums }];
   }
+  // the hand stops with places given and no tile shown any more: by how many are left
+  function early() { const l = [...S.order, ...active().sort((a, b) => hole(a).length - hole(b).length || a - b)], places = S.players.map((_, s) => l.indexOf(s) + 1), points = places.map(k => k ? n - k : 0), w = l[0], sums = Array(n).fill(0); finish({ w, points, sums, places }); return [{ k: 'end', w, points, sums }]; }
   function can(s, a) {
     if (!a || phase !== 'play' || s !== turn || S.players[s].folded) return false;
-    if (a.k === 'fold') return true; if (a.k === 'draw') return S.top < N; if (a.k === 'pass') return S.top >= N;
+    if (a.k === 'end') return placing && S.order.length > 0; if (a.k === 'fold') return true; if (a.k === 'draw') return S.top < N; if (a.k === 'pass') return S.top >= N;
     if (a.k !== 'lay' || !Array.isArray(a.sets) || !a.sets.length) return false;
     if (!a.sets.every(x => Array.isArray(x) && x.length >= 3 && x.every(Number.isInteger))) return false;
     const all = a.sets.flat(), old = S.table.flat(), h = hole(s);
@@ -117,8 +120,9 @@ function create(opts) {
   }
   function act(s, a) {
     if (!can(s, a)) return null;
+    if (a.k === 'end') { phase = 'end'; turn = -1; return [{ k: 'stop' }]; }      // only computers are left: the places go by what they hold
     if (a.k === 'fold') {
-      S.players[s].folded = true; if (active().length <= 1) { const w = active()[0] ?? -1; finish({ w, points: Array(n).fill(0), sums: Array(n).fill(0) }); return [{ k: 'fold', p: s }, { k: 'end', w, points: Array(n).fill(0), sums: Array(n).fill(0) }]; }
+      S.players[s].folded = true; if (active().length <= 1) { if (S.order.length) return [{ k: 'fold', p: s }, ...early()]; const w = active()[0] ?? -1; finish({ w, points: Array(n).fill(0), sums: Array(n).fill(0) }); return [{ k: 'fold', p: s }, { k: 'end', w, points: Array(n).fill(0), sums: Array(n).fill(0) }]; }
       turn = next(s); return [{ k: 'fold', p: s }];
     }
     if (a.k === 'pass') { S.passes++; if (S.passes >= active().length) { phase = 'end'; turn = -1; return [{ k: 'pass', p: s }, { k: 'stop' }]; } turn = next(s); return [{ k: 'pass', p: s }]; }
@@ -140,6 +144,7 @@ function create(opts) {
     }
     S.table = sets.map(x => x.slice()); pl.hole = pl.hole.filter(j => !news0.includes(j)); pl.melded = true; S.passes = 0; phase = 'play';
     const ev = [{ k: 'lay', p: s, sets: S.table }];
+    if (!pl.hole.length && placing && active().length > 2) { turn = next(s); pl.done = true; S.order.push(s); ev.push({ k: 'place', p: s, place: S.order.length }); return ev; }      // the others play on
     if (!pl.hole.length) { phase = 'end'; turn = -1; ev.push({ k: 'stop', out: s }); return ev; }
     turn = next(s); return ev;
   }
@@ -150,7 +155,8 @@ function create(opts) {
     learn(j, c) { face[j] = c; }, face: j => face[j], drew: s => seen[s],
     drawn() { const d = pend; pend = []; return d; },
     away: s => S.top < N ? { k: 'draw' } : { k: 'pass' },      // for somebody who has left and may come back
-    gone(seat) { if (phase === 'over') return []; if (phase === 'end' && seat >= 0) { if (!unknown(hole(seat)).length || S.players[seat].folded) return []; S.players[seat].folded = true; return [{ k: 'fold', p: seat }]; } const l = active(); if (seat >= 0 && !S.players[seat].folded && l.length === 2) { S.players[seat].folded = true; const w = l.find(i => i !== seat); finish({ w, points: Array(n).fill(0), sums: Array(n).fill(0) }); return [{ k: 'fold', p: seat }, { k: 'end', w, points: Array(n).fill(0), sums: Array(n).fill(0) }]; }      // the one who stays has won
+    gone(seat) { if (phase === 'over') return []; if (phase === 'end' && seat >= 0) { if (!unknown(hole(seat)).length || S.players[seat].folded) return []; S.players[seat].folded = true; return [{ k: 'fold', p: seat }]; } const l = active(); if (seat >= 0 && !S.players[seat].folded && l.length === 2 && l.includes(seat)) { S.players[seat].folded = true; if (S.order.length) return [{ k: 'fold', p: seat }, ...early()]; const w = l.find(i => i !== seat); finish({ w, points: Array(n).fill(0), sums: Array(n).fill(0) }); return [{ k: 'fold', p: seat }, { k: 'end', w, points: Array(n).fill(0), sums: Array(n).fill(0) }]; }      // the one who stays has won
+      if (S.order.length) return early();      // somebody has won already: that stands
       finish({ w: -1, void: true, points: Array(n).fill(0), sums: [] }); S.hand--; G.done = false; return [{ k: 'void', p: seat }]; },
     keep: () => ({ hand: S.hand, first: S.first, money: S.money.slice() }),
     restore(k) { Object.assign(S, { hand: k.hand, first: k.first, money: k.money.slice() }); phase = 'over'; turn = -1; },
@@ -181,10 +187,10 @@ root.CardAI?.add?.('rummikub', {
     const S = G.state, p = S.players[seat], ids = new Map(); if (p.hole.some(j => know(j) === undefined)) return null;
     const tab = S.table.map(x => x.map(j => { const id = G.face(j); ids.set(id, j); return id; }));
     const rack = p.hole.map(j => { const id = know(j); ids.set(id, j); return id; });
-    const lv = { easy: 0, normal: 1, hard: 2, hint: 3 }[level] ?? 1, others = Math.min(...S.players.filter((q, i) => i !== seat && !q.folded).map(q => q.hole.length), 99);
+    const lv = { easy: 0, normal: 1, hard: 2, hint: 3 }[level] ?? 1, others = Math.min(...S.players.filter((q, i) => i !== seat && !q.folded && !q.done).map(q => q.hole.length), 99);
     const pos = [p.melded ? 1 : 0, lv, others, G.size - S.top, tab.length, ...tab.flatMap(x => [x.length, ...x]), rack.length, ...rack];
     // for hard: what can be seen of each of the others, in the order of play: how many tiles, laid already or not, how many of them it held when it last drew, and the table it could lay nothing on
-    if (lv === 2 && G.size === 106) for (let k = 1; k < S.players.length; k++) { const s = (seat + k) % S.players.length, q = S.players[s]; if (q.folded) continue; const d = G.drew(s), t = d ? d.table.map(x => x.map(j => G.face(j))) : []; pos.push(q.hole.length, q.melded ? 1 : 0, d ? d.had.filter(j => q.hole.includes(j)).length : 0, t.length, ...t.flatMap(x => [x.length, ...x])); } pos.push(0);
+    if (lv === 2 && G.size === 106) for (let k = 1; k < S.players.length; k++) { const s = (seat + k) % S.players.length, q = S.players[s]; if (q.folded || q.done) continue; const d = G.drew(s), t = d ? d.table.map(x => x.map(j => G.face(j))) : []; pos.push(q.hole.length, q.melded ? 1 : 0, d ? d.had.filter(j => q.hole.includes(j)).length : 0, t.length, ...t.flatMap(x => [x.length, ...x])); } pos.push(0);
     const take = r => {
       const sets = []; if (r && r.length) { let at = 1; for (let k = 0; k < r[0]; k++) { const l = r[at++]; sets.push(r.slice(at, at + l)); at += l; } }
       if (!sets.length) return S.top < G.size ? { k: 'draw' } : { k: 'pass' };

@@ -171,7 +171,7 @@ window.RummikubTable = P => {
     const big = Math.max(.7, Math.min(1.5, H/800, W/1180)); let w = Math.min(wide() ? 76*big : 50, (W - (wide() ? 120 : 26))/per - GAP()); const rh = () => w*AR*face + w*THICK*Math.sin(LEAN - tilt) + 13; while (rows*rh() > H*(wide() ? full ? .24 : .35 : .33) && w > 22) w -= 1;
     const bottom = H - (wide() ? 26 : 20), top = bottom - rows*rh(), oppY = wide() ? 88 : 80, list = [];
     for (let r = 0; r < rows; r++) { const sy = bottom - (rows - 1 - r)*rh() - 9, q = S.onTable(W/2, sy), k = S.project(W/2, q.y).k; list.push({ sy, y: q.y, k, w: w/k, step: (w + GAP())/k, h: w/k*AR }); }
-    geo = { rows, per, w, rh: rh(), top, list, oppY, foeH: foeH(), y0: oppY + (wide() ? full ? 48 : 58 : full ? 30 : 42) + foeH(), y1: top - (wide() ? 74 : 60) };
+    geo = { rows, per, w, rh: rh(), top, list, oppY, foeH: foeH(), y0: oppY + (wide() ? full ? 48 : 62 : full ? 36 : 56) + foeH(), y1: top - (wide() ? 74 : 60) };
   }
   const eyeCt = () => { const a = S.project(W/2, H/2 - 1), b = S.project(W/2, H/2); return Math.min(1, b.y - a.y); };
   // the table remembers where each set lies (row and left edge) and leaves it there. A set that grows moves its neighbours in the row aside by just as much; the row stays the row.
@@ -240,7 +240,7 @@ window.RummikubTable = P => {
     others.forEach((i, k) => {
       const q = st().players[i], hs = live?.p === i ? q.hole.filter(j => !live.on.has(j)) : q.hole, f = stand(i, hs), room = Math.min((W - (crowd() ? 10 : 0))/(n - 1), wide() ? 600 : 400), sx = n === 2 ? W/2 : W/2 + (k - (n - 2)/2)*room;
       const R = f.h, C = f.c, wp = Math.min(36, (room - (crowd() ? 9 : 22))/C - 1, geo.foeH/R/PITCH), mid = foeY();
-      P.put(P.plate(i), sx, geo.oppY); P.plate(i).querySelector('.v').textContent = P.fill('{0}개', hs.length);
+      P.put(P.plate(i), sx, geo.oppY); P.plate(i).querySelector('.v').textContent = P.fill(...(q.done ? ['{0}등', st().order.indexOf(i) + 1] : ['{0}개', hs.length]));
       const row = r => { const at = S.onTable(sx, mid + (r - (R - 1)/2)*wp*PITCH + (R > 1 ? 4 : 0)), s = S.project(at.x, at.y).k; return { x: at.x, y: at.y, w: wp/s, gap: (wp + 1)/s, s }; }, L = Array.from({ length: R }, (_, r) => row(r));
       for (let r = 0; r < 6; r++) { const l = L[r], a = 'fb' + i + '-' + r, b = 'fl' + i + '-' + r; if (!l) { S.drop(a); S.drop(b); continue; } const all = { x: l.x, w: C*l.gap + l.w*.5, rot: 0, z: 0, face: RACK, back: RACK, up: 1, alpha: 1, dim: 0, glow: null }; S.set(a, { ...all, y: l.y - l.w*AR*.42*Math.cos(LEAN) - l.w*.24, h: l.w*AR*.80, thick: 3, lean: LEAN, layer: 3 + r*2, kind: 1 }, { ms: 0 }); S.set(b, { ...all, y: l.y + l.w*.16, h: l.w*.34, thick: l.w*.16, lean: 0, layer: 4.5 + r*2, kind: 3 }, { ms: 0 }); }
       hs.forEach(j => { const s = f.at.get(j), r = Math.floor(s/100), c = s % 100, l = L[r], up = f.up.has(j), hit = f.hit.has(j); S.set('c' + j, { x: l.x + (c - (C - 1)/2)*l.gap, y: l.y - (up ? l.w*.36 : 0), w: l.w, h: l.w*AR, rot: 0, lean: LEAN, layer: hit ? 40 : 4 + r*2, face: BACK, back: BACK, up: 1, glow: up || hit ? LIGHT : null, dim: 0, alpha: 1, z: 0 }, { ms: hit ? 520 : ms, lift: hit ? 34 : 0, from: S.has('c' + j) ? undefined : pile() }); });
@@ -294,6 +294,7 @@ window.RummikubTable = P => {
       if (e.k === 'pass') { P.bubble(e.p, '넘겼어요', ''); }
       if (e.k === 'fold') { P.say(P.fill('{0} 님이 나갔어요', P.name(e.p)), '', 'soft', 1500); }
       if (e.k === 'void') { P.say('카드를 다시 나눠요', P.left ? P.fill('{0} 님이 나갔어요', P.left) : '', 'soft', 2000); await P.wait(900); }
+      if (e.k === 'place') { A.sync(200); P.say(P.fill('{0}등', e.place), e.p === me ? '남은 사람끼리 이어서 해요' : P.fill('{0} 님이 다 냈어요', P.name(e.p)), e.p === me ? 'good' : '', 1600); P.sound(e.p === me ? 'win' : 'fan'); await P.wait(900); }
       if (e.k === 'stop' && e.out !== undefined) { P.say(P.fill('{0} 님이 다 냈어요', P.name(e.out)), '', e.out === me ? 'good' : '', 1200); await P.wait(700); }
     }
     A.sync(200);
@@ -338,10 +339,10 @@ window.RummikubTable = P => {
     else { let i = to.i; if (to.kind === 'set') { const anchor = was.sets === wk.sets ? null : wk.sets[i]?.tiles[0]; pull(js); if (anchor !== undefined && anchor !== null) { const k = wk.sets.findIndex(s => s.tiles.includes(anchor)); if (k >= 0) i = k; } } else pull(js); if (to.kind === 'free' || !wk.sets[i]) free(to, js); else join(i, js, to.at); wk.sets = wk.sets.map(q => ({ tiles: neat(q.tiles) })); if (sig(wk.sets) !== sig(was.sets)) step(was); P.sound('slap'); }
     sel = []; held = []; spot = null; moves(); A.sync(200);
   }
-  A.down = (x, y, e) => { if (over || !wk) return; drag = { j: tileAt(x, y), x, y, x0: x, y0: y, touch: e?.pointerType !== 'mouse', on: false }; const d = drag; if (d.j !== null && wk.rack.includes(d.j)) d.t = setTimeout(() => {
-      if (drag !== d || d.on || !wk?.rack.includes(d.j)) return; d.long = true; sel = [...new Set([...sel, ...along(d.j)])]; news = new Set(); try { navigator.vibrate?.(18); } catch { } P.sound('slap'); moves(); A.sync(130);
+  A.down = (x, y, e) => { if (over || !wk) return; drag = { j: tileAt(x, y), x, y, x0: x, y0: y, touch: e?.pointerType !== 'mouse', on: false }; const d = drag; if (d.j !== null && (wk.rack.includes(d.j) || myTurn())) d.t = setTimeout(() => {
+      if (drag !== d || d.on || !wk) return; const set = wk.rack.includes(d.j) ? along(d.j) : myTurn() && wk.sets.find(q => q.tiles.includes(d.j))?.tiles; if (!set) return; d.long = true; sel = [...new Set([...sel, ...set])]; news = new Set(); try { navigator.vibrate?.(18); } catch { } P.sound('slap'); moves(); A.sync(130);
     }, 360); };
-  // held down, a tile takes along what stands right beside it, as far as it makes a set
+  // held down, a tile of the table takes along its set, one of the rack what stands right beside it, as far as it makes a set
   function along(j) {
     const s = at.get(j), by = new Map(wk.rack.map(q => [at.get(q), q])); let a = s, b = s; while (a % 100 > 0 && by.has(a - 1)) a--; while (by.has(b + 1)) b++; const row = []; for (let k = a; k <= b; k++) row.push(by.get(k)); const i = row.indexOf(j);
     for (let len = row.length; len > 2; len--) for (let k = Math.max(0, i - len + 1); k <= i && k + len <= row.length; k++) { const l = row.slice(k, k + len); if (valid(tidy(l))) return l; } return [j];
@@ -374,8 +375,8 @@ window.RummikubTable = P => {
     const s = st(), r = s.result, card = []; if (r.void) return { res: '', card: null };
     const all = s.players.map(p => p.score), top = Math.max(...all), rank = P.seats.map((_, i) => i).sort((a, b) => done ? all[b] - all[a] : r.points?.[b] - r.points?.[a]);
     const res = done ? all[me] < top ? 'loss' : all.filter(x => x === top).length > 1 ? 'draw' : 'win' : r.w === me ? 'win' : r.w < 0 ? 'draw' : 'loss';
-    card.push(P.el('h2', '', res === 'win' ? '이겼어요' : res === 'draw' ? '비겼어요' : P.fill('{0} 승리', P.name(done ? rank[0] : r.w))));
-    const out = s.players.findIndex(p => p.folded); if (out >= 0 && s.players.filter(p => !p.folded).length < 2) card.push(P.el('p', '', P.fill('{0} 님이 나갔어요', P.name(out)))); else if (r.points) { const ul = P.el('ul', 'cp-rank'); for (const i of rank) { if (s.players[i].folded) continue; const li = P.el('li', i === me ? 'me' : ''), nm = P.el('span', '', P.name(i)), v = P.el('span', r.points[i] > 0 ? 'plus' : '', (r.points[i] > 0 ? '+' : '') + r.points[i]); nm.dataset.noI18n = ''; li.append(nm, P.el('small', '', P.fill('{0}개 남음', s.players[i].hole.length))); if (all[i] !== r.points[i]) v.append(P.el('em', '', P.fill('합계 {0}', all[i]))); li.append(v); ul.append(li); } card.push(ul); }
+    card.push(P.el('h2', '', res === 'win' ? '이겼어요' : res === 'draw' ? '비겼어요' : r.places?.[me] && st().hand === 1 ? P.fill('{0}등', r.places[me]) : P.fill('{0} 승리', P.name(done ? rank[0] : r.w))));
+    const out = s.players.findIndex(p => p.folded); if (out >= 0 && s.players.filter(p => !p.folded).length < 2) card.push(P.el('p', '', P.fill('{0} 님이 나갔어요', P.name(out)))); else if (r.points) { const ul = P.el('ul', 'cp-rank'); for (const i of rank) { if (s.players[i].folded) continue; const li = P.el('li', i === me ? 'me' : ''), nm = P.el('span', '', P.name(i)), v = P.el('span', r.points[i] > 0 ? 'plus' : '', (r.points[i] > 0 ? '+' : '') + r.points[i]); nm.dataset.noI18n = ''; li.append(nm, P.el('small', '', s.players[i].done || r.places && !s.players[i].hole.length ? P.fill('{0}등', r.places[i]) : P.fill('{0}개 남음', s.players[i].hole.length))); if (all[i] !== r.points[i]) v.append(P.el('em', '', P.fill('합계 {0}', all[i]))); li.append(v); ul.append(li); } card.push(ul); }
     if (r.w >= 0) { S.lamp(W/2, H/2, [1, .85, .5], .6); P.sound(r.w === me ? 'win' : 'lose'); }
     return { res, card, final: null };
   };
