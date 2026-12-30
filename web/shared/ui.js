@@ -163,7 +163,10 @@
     document.querySelector('.rail').addEventListener('click', e => { if (document.body.classList.contains('setup') && e.target.closest('.foe, .seg button, .tabs button, .prep-more, .prep-back')) tick(); });
     for (const [id, k] of [['undoBtn', 'Z'], ['rotateBtn', 'R'], ['newBtn', 'N']]) if ($(id)) $(id).dataset.key = k;      // their keys, shown on hover
     const open = () => { paint(); dlg.open(); };
-    return { button, gear() { button('환경 설정', '<path d="M4 7.5h9M18.5 7.5H20M4 16.5h1.5M11 16.5h9"/><circle cx="15.7" cy="7.5" r="2.6"/><circle cx="8.2" cy="16.5" r="2.6"/>', open).dataset.k = 'gear'; } };
+    return { button, gear() { button('환경 설정', '<path d="M4 7.5h9M18.5 7.5H20M4 16.5h1.5M11 16.5h9"/><circle cx="15.7" cy="7.5" r="2.6"/><circle cx="8.2" cy="16.5" r="2.6"/>', open).dataset.k = 'gear';
+      // on a phone one button stands for all of them; the list is made anew each time, since a page may add a button later
+      const menu = Fx.dialog('메뉴', { cls: 'dlg-menu' }), m = button('메뉴', '<path d="M5 7.500h14M5 12h14M5 16.500h14"/>', () => { const box = document.createElement('div'); box.className = 'menu-list'; for (const b of acts.children) { if (b === m || !b.classList.contains('hbtn') || b.hidden || b.hasAttribute('aria-pressed')) continue; const c = document.createElement('button'); c.type = 'button'; c.append(b.querySelector('svg').cloneNode(true), document.createTextNode(b.title || b.getAttribute('aria-label'))); c.onclick = () => { menu.close(); b.click(); }; box.append(c); } menu.body.replaceChildren(box); menu.open(); });
+      m.classList.add('hdr-menu'); acts.classList.add('one'); } };
   }
 
   // ---------- a question with a few big answers ----------

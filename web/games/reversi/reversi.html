@@ -312,13 +312,13 @@ let rule = 'must'; try { const k = localStorage.getItem('oth-rule'); rule = k ==
 const RH = window.ReversiHouse, inHouse = h => ({ h, b: h.b, turn: h.turn, over: h.over, rule: 'must', old: false, passed: false, gave: -1, ...(h.over === null ? null : { reason: h.over === 2 ? 'draw' : 'no-moves' }) });
 const wide = s => s.h ? s.h.n : 8, cellOf = (s, q) => s.h ? q - 100 : cell(q), codeOf = (s, k) => s.h ? k + 100 : square(k), stones = (s, seat) => s.h ? RH.count(s.h, seat) : E.count(s.b, P(seat));
 const HOUSE = House({ id: 'reversi', store: 'oth-', rules: [
-  { key: 'size', name: '판 크기', about: '88칸은 10×10에서 네 귀퉁이를 세 칸씩 잘라낸 판이에요', sign: '<rect x="4.500" y="4.500" width="15" height="15" rx="2.500"/><path d="M12 4.500v15M4.500 12h15"/>', options: [['8', '8×8'], ['6', '6×6'], ['10', '10×10'], ['88', '88칸']] },
-  { key: 'goal', name: '안티 리버시', about: '돌이 적은 쪽이 이겨요', sign: '<circle cx="8.500" cy="12" r="4" fill="currentColor"/><path d="M15.500 7v10M12.500 14l3 3 3-3"/>', options: [['most', '많은 쪽'], ['least', '안티']] },
-  { key: 'open', name: 'XOT', about: '비슷한 형세로 짜 둔 첫 8수를 아무거나 뽑아, 그 뒤부터 둬요. 8×8에서만', sign: '<rect x="4.500" y="4.500" width="15" height="15" rx="3.500"/><path d="M9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01" stroke-width="2.600"/>', options: [['none', '없음'], ['xot', 'XOT']] },
-  { key: 'hand', name: '핸디캡', about: '나중에 두는 쪽이 모서리에 돌을 놓고 시작해요', sign: '<path d="M4.500 9.500v-5h5M19.500 14.500v5h-5"/><circle cx="6.800" cy="17.200" r="1.800" fill="currentColor"/><circle cx="17.200" cy="6.800" r="1.800" fill="currentColor"/>', options: [['0', '없음'], ['1', '1개', '핸디캡 1개'], ['2', '2개', '핸디캡 2개'], ['3', '3개', '핸디캡 3개'], ['4', '4개', '핸디캡 4개']] },
+  { key: 'size', name: '판 크기', about: '88칸은 10×10에서 네 귀퉁이를 세 칸씩 잘라낸 판이에요', options: [['8', '8×8'], ['6', '6×6'], ['10', '10×10'], ['88', '88칸']] },
+  { key: 'goal', name: '안티 리버시', about: '돌이 적은 쪽이 이겨요', options: [['most', '많은 쪽'], ['least', '안티']] },
+  { key: 'open', name: 'XOT', about: '비슷한 형세로 짜 둔 첫 8수를 아무거나 뽑아, 그 뒤부터 둬요. 8×8에서만', options: [['none', '없음'], ['xot', 'XOT']] },
+  { key: 'hand', name: '핸디캡', about: '나중에 두는 쪽이 모서리에 돌을 놓고 시작해요', options: [['0', '없음'], ['1', '1개', '핸디캡 1개'], ['2', '2개', '핸디캡 2개'], ['3', '3개', '핸디캡 3개'], ['4', '4개', '핸디캡 4개']] },
 ], fix(v, key) {      // the drawn openings are for the bare board of 8; a cut corner holds no stone
   if (v.open === 'xot' && (v.size !== '8' || v.hand !== '0')) key === 'open' ? Object.assign(v, { size: '8', hand: '0' }) : v.open = 'none'; if (v.size === '88' && v.hand !== '0') key === 'hand' ? v.size = '10' : v.hand = '0'; return v;
-}, start: v => ({ house: houseOf(v, v.open === 'xot' ? RH.balanced(Math.random) : []) }), picture(v) { const p = drawn(start({ house: houseOf(v, v.open === 'xot' ? RH.balanced(() => .3) : []) }), 0, 150); return `<svg class="rb-board st-pic" viewBox="0 0 150 150" aria-hidden="true">${p.under}${p.over}</svg>`; } });
+}, start: v => ({ house: houseOf(v, v.open === 'xot' ? RH.balanced(Math.random) : []) }) });
 const houseOf = (v, open) => ({ size: v.size === '88' ? 10 : +v.size, cut: v.size === '88', least: v.goal === 'least', hand: +v.hand, open });
 const tagsOf = o => HOUSE.tags({ size: o.cut ? '88' : String(o.size), goal: o.least ? 'least' : 'most', open: o.open.length ? 'xot' : 'none', hand: String(o.hand) });
 const start = o => { const h = o && o.house && RH.start(o.house); return h ? inHouse(h) : usual(o); }, usual = o => ({ b: Int8Array.from(E.newBoard()), turn: 0, over: null, rule: o ? ruleOf(o) : rule, old: !!(o && o.old), passed: false, gave: -1 });

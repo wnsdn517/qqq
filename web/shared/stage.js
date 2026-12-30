@@ -339,7 +339,7 @@
     const main = $('prepMain'), b = $('prepSum'), first = $('colorRow'); let may = false;
     const draw = (on = may) => {
       may = on; const more = main.querySelector(':scope > .prep-more:not([hidden])'), rows = [first, ...main.querySelectorAll(':scope > .field.extra')].filter(x => !x.hidden), show = on && rows.length + !!more > 1; main.classList.toggle('brief', show); b.hidden = !show; if (!show) return;
-      const say = rows.map(x => [x === first ? '' : x.querySelector('.lbl').textContent, x.querySelector('[aria-pressed="true"]')?.textContent || '']), key = JSON.stringify(say); if (b.dataset.is === key) return; b.dataset.is = key;
+      const say = rows.map(x => [x === first ? '' : x.querySelector('.lbl').textContent, x.querySelector('[aria-pressed="true"]')?.textContent || '']), more1 = main.querySelector(':scope > .hr-link.on .hr-now'); if (more1) for (const x of more1.children) say.push(['', x.textContent]); const key = JSON.stringify(say); if (b.dataset.is === key) return; b.dataset.is = key;
       b.replaceChildren(...say.map(([l, v]) => { const s = document.createElement('span'); for (const [tag, t] of [['small', l], ['b', v]]) if (t) { const e = document.createElement(tag); e.textContent = t; s.append(e); } return s; }));
     };
     b.onclick = () => b.setAttribute('aria-expanded', main.classList.toggle('open')); main.addEventListener('click', () => draw()); return draw;
@@ -905,7 +905,7 @@
       kept = null;
       $('tabAi').setAttribute('aria-selected', mode === 'ai'); $('tabLocal').setAttribute('aria-selected', mode === 'local'); $('engineRow').hidden = mode !== 'ai'; $('startRow').hidden = mode === 'online'; $('colorRow').hidden = mode === 'online' || !!G.names && mode === 'local'; for (const e of document.querySelectorAll('.field.extra')) e.hidden = mode === 'online' || mode === 'local' && !!G.house?.on;
       // where the host's settings hold for the room, they stand with the other choice of a room, who begins
-      if (G.house) { const h = G.house.row, idle = mode === 'online' && $('olIdle'); if (idle ? h.parentNode !== idle : h.parentNode !== $('prepMain')) idle ? idle.insertBefore(h, $('olFirst')) : $('prepSum').before(h); G.house.onchange ||= () => { controls(); if (!live) game = make(); }; }
+      if (G.house) { const h = G.house.row, idle = mode === 'online' && $('olIdle'); if (idle ? h.parentNode !== idle : h.parentNode !== $('prepMain')) idle ? idle.append(h) : $('colorRow').after(h); G.house.onchange ||= () => { controls(); if (!live) game = make(); }; }
       if (G.room) for (const x of FIELDS) { x.box.hidden = !!G.house?.on; const at = mode === 'online' && $('olIdle'); if (at) { if (x.box.parentNode !== at) at.insertBefore(x.box, $('olFirst')); } else if (x.box.parentNode !== $('prepMain')) $('setupNote').before(x.box); }
       const seg = $('colorSeg').children; if (G.names) { setLine(document.querySelector('#colorRow .lbl'), '내 편'); setLine(seg[0], names[0] + ' (먼저)'); setLine(seg[1], names[1] + ' (나중)'); } else { setLine(seg[0], mode === 'local' ? ga(names[0]) + ' 먼저' : '내가 먼저'); setLine(seg[1], mode === 'local' ? ga(names[1]) + ' 먼저' : 'AI가 먼저'); } for (const b of seg) b.setAttribute('aria-pressed', (+b.dataset.v === 1) === (mode === 'local' ? localBlue === 1 : aiFirst));
       drawFoe ||= foeRow({ foes: G.foes, elo: k => G.house?.on ? null : G.foes[k].about ? foeAt(k, rating().r) : G.foes[k].elo || G.elo?.of?.[k], pick: pickLevel });

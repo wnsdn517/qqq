@@ -250,9 +250,10 @@
     { urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' },
     { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
   ];
+  const SRC = root.document?.currentScript?.src;
   function loadPeer() {
-    if (root.Peer) return Promise.resolve();
-    return new Promise((ok, bad) => { const s = document.createElement('script'); s.crossOrigin = 'anonymous'; s.integrity = PEERJS_SRI; s.src = PEERJS_URL; s.onload = ok; s.onerror = () => bad(new Error('peerjs')); document.head.appendChild(s); });
+    const put = (src, sri) => new Promise((ok, bad) => { const s = document.createElement('script'); if (sri) { s.crossOrigin = 'anonymous'; s.integrity = sri; } s.src = src; s.onload = ok; s.onerror = () => bad(new Error('peerjs')); document.head.appendChild(s); });
+    return Promise.all([root.LinkPeer || put(new URL('link.js', SRC).href), root.Peer || put(PEERJS_URL, PEERJS_SRI).catch(() => 0)]);      // link.js: browser to browser, or through the site's server
   }
   const wrap = conn => {
     const l = { onmsg: null, onclose: null, send: m => { try { if (conn.open) conn.send(m); } catch { } }, close: () => { try { conn.close(); } catch { } } };
@@ -266,7 +267,7 @@
       await loadPeer();
       const net = { onLink: null, peer: null, shut: false, close() { net.shut = true; try { net.peer.destroy(); } catch { } } };      // shut: closing tells of a lost broker too, and must not call it again
       await new Promise((ok, bad) => {
-        const peer = net.peer = new root.Peer(PREFIX + gameId + '-' + code, { config: { iceServers: ICE } });
+        const peer = net.peer = new root.LinkPeer(PREFIX + gameId + '-' + code, { config: { iceServers: ICE } });
         peer.on('open', () => { net.up = true; ok(); }); setTimeout(() => { if (!net.up) { net.close(); bad(new Error('timeout')); } }, 12000); peer.on('error', e => { if (e && e.type === 'unavailable-id') bad(new Error('taken')); else if (!peer.open && !peer.disconnected && !net.up) { net.close(); bad(e); } else if (onState) onState(e); });
         peer.on('connection', conn => { conn.on('open', () => net.onLink && net.onLink(wrap(conn))); });
         peer.on('disconnected', () => { if (!net.shut) try { peer.reconnect(); } catch { } });
@@ -277,10 +278,10 @@
     // code: one, or several of which the first that answers is taken (a room whose host has changed)
     async join(gameId, code, onFail) {
       await loadPeer();
-      const codes = [].concat(code), net = { onLink: null, peer: null, failed: '', close() { try { net.peer.destroy(); } catch { } } }; let won = null, none = 0; const fail = why => { if (won) return; net.failed = why; onFail && onFail(why); };
-      const peer = net.peer = new root.Peer(undefined, { config: { iceServers: ICE } });
+      const codes = [].concat(code), net = { onLink: null, peer: null, failed: '', close() { try { net.peer.destroy(); } catch { } } }; const all = []; let won = null, none = 0; const fail = why => { if (won) return; net.failed = why; onFail && onFail(why); };
+      const peer = net.peer = new root.LinkPeer(undefined, { config: { iceServers: ICE } });
       const t = setTimeout(() => fail('timeout'), 15000);
-      peer.on('open', () => { for (const c of codes) { const conn = peer.connect(PREFIX + gameId + '-' + c, { reliable: true }); conn.on('open', () => { if (won) return conn.close(); won = conn; clearTimeout(t); net.onLink && net.onLink(wrap(conn)); }); } });
+      peer.on('open', () => { for (const c of codes) { const conn = peer.connect(PREFIX + gameId + '-' + c, { reliable: true }); all.push(conn); conn.on('open', () => { if (won) return conn.close(); won = conn; clearTimeout(t); for (const x of all) if (x !== conn) x.close(); net.onLink && net.onLink(wrap(conn)); }); } });
       peer.on('error', e => { if (e && e.type === 'peer-unavailable') { if (++none >= codes.length) { clearTimeout(t); fail('nohost'); } } else fail('error'); });
       return net;
     },
