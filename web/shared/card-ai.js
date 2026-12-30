@@ -37,7 +37,7 @@
     const wasm = await x.wasm; if (!wasm || x.w) return x.w; const w = x.w = new Worker(URL.createObjectURL(new Blob([`const ponder = ${ponder}; let W = null; onmessage = e => { const d = e.data; if (d.wasm) { W = new WebAssembly.Instance(d.wasm, {}).exports; return; } let r = null; try { r = ponder(W, d, () => performance.now()); } catch { } postMessage({ id: d.id, r }); };`], { type: 'text/javascript' })));
     w.onmessage = e => { wait.get(e.data.id)?.(e.data.r); wait.delete(e.data.id); }; w.onerror = () => { x.w = null; for (const f of wait.values()) f(null); wait.clear(); }; w.postMessage({ wasm }); return w;
   }
-  const ask = (w, d) => { const id = ++seq; return new Promise(ok => { wait.set(id, ok); setTimeout(() => { if (wait.delete(id)) ok(null); }, 6000); w.postMessage({ id, ...d }); }); };
+  const ask = (w, d) => { const id = ++seq; return new Promise(ok => { wait.set(id, ok); setTimeout(() => { if (wait.delete(id)) { w.terminate(); w.onerror(); ok(null); } }, 6000); w.postMessage({ id, ...d }); }); };
   async function start() { const wasm = await load(); if (!wasm || w) return w; w = new Worker(URL.createObjectURL(new Blob([BRAIN], { type: 'text/javascript' }))); w.onmessage = e => { wait.get(e.data.id)?.(e.data.r); wait.delete(e.data.id); }; w.onerror = () => { w = null; for (const f of wait.values()) f(null); wait.clear(); }; w.postMessage({ wasm }); return w; }
   api.warm = () => { const l = Object.values(own); return l.length ? Promise.all(l.map(begin)) : start(); };
   api.move = async (G, s, know, level) => {

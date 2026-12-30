@@ -180,7 +180,7 @@ window.RummikubTable = P => {
   }
   function commit() { const v = verdict(); if (!v.ok || !v.laid) return; sel = []; P.act({ k: 'lay', sets: wk.sets.map(x => x.tiles.slice()) }); }
   async function hint() {
-    const turn = past, at = wk; let mv = null; try { mv = await window.CardAI?.move(G(), me, P.T.know, 'normal'); } catch { } if (!myTurn() || past !== turn || wk !== at) return; if (!mv) mv = G().hint?.(me, P.T.know) ?? null;
+    const turn = past, at = wk; let mv = null; try { mv = await window.CardAI?.move(G(), me, P.T.know, 'hint'); } catch { } if (!myTurn() || past !== turn || wk !== at) return; if (!mv) mv = G().hint?.(me, P.T.know) ?? null;
     if (!mv || mv.k !== 'lay') return void P.say('지금은 뽑는 게 좋아요', '', 'soft', 1400); step(); const on = new Set(mv.sets.flat()); wk = { sets: mv.sets.map(x => ({ tiles: x.slice() })), rack: wk.rack.filter(j => !on.has(j)) }; sel = []; hinted = true; P.sound('fan'); moves(); A.sync(420); setTimeout(() => { hinted = false; A.sync(200); }, 1700);
   }
   // ---- the hand ----

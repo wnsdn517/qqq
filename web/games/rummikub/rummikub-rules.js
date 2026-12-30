@@ -179,7 +179,7 @@ root.CardAI?.add?.('rummikub', {
     const S = G.state, p = S.players[seat], ids = new Map(); if (p.hole.some(j => know(j) === undefined)) return null;
     const tab = S.table.map(x => x.map(j => { const id = G.face(j); ids.set(id, j); return id; }));
     const rack = p.hole.map(j => { const id = know(j); ids.set(id, j); return id; });
-    const lv = { easy: 0, normal: 1, hard: 2 }[level] ?? 1, others = Math.min(...S.players.filter((q, i) => i !== seat && !q.folded).map(q => q.hole.length), 99);
+    const lv = { easy: 0, normal: 1, hard: 2, hint: 3 }[level] ?? 1, others = Math.min(...S.players.filter((q, i) => i !== seat && !q.folded).map(q => q.hole.length), 99);
     const pos = [p.melded ? 1 : 0, lv, others, 106 - S.top, tab.length, ...tab.flatMap(x => [x.length, ...x]), rack.length, ...rack];
     const take = r => {
       const sets = []; if (r && r.length) { let at = 1; for (let k = 0; k < r[0]; k++) { const l = r[at++]; sets.push(r.slice(at, at + l)); at += l; } }
@@ -187,7 +187,7 @@ root.CardAI?.add?.('rummikub', {
       const used = new Set(sets.flat()), all = (p.melded ? [] : tab.filter(x => !used.has(x[0]))).concat(sets);      // before the first lay the table stays as it is; the answer may hold its sets already
       return { k: 'lay', sets: all.map(x => x.map(id => ids.get(id))) };
     };
-    return { pos, more: 12, ms: { easy: 0, normal: 400, hard: 900 }[level] ?? 400, take };
+    return { pos, more: 1, ms: 400, take };
   },
 });
 const api = { create, check, colour, number, joker, value, solve };
