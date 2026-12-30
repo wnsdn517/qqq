@@ -79,7 +79,7 @@ function mount(X) {
 
   // ---------- a room ----------
   let said = '', code = '', opening = false; const nick = () => window.Lobby?.nickname || T('손님'), link = () => location.origin + location.pathname + '?room=' + code, note = t => { said = t; paintRoom(); };
-  const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join(''), base = () => ({ id: X.id, rules: X.rules, audit: X.audit, ui, pause: X.pause, names: ['', ...X.names.map(x => T(x))], level: () => cfg.level });
+  const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join(''), base = () => ({ id: X.id, rules: X.rules, audit: X.audit, limit: X.limit, ui, pause: X.pause, names: ['', ...X.names.map(x => T(x))], level: () => cfg.level });
   // where the room can be found: the first host sits at the code itself, whoever takes over at the next of three addresses
   const addr = g => g % 3 ? code + '-' + g % 3 : code, there = g => new Promise(ok => { let net = null, end = yes => { clearTimeout(t); ok(yes); setTimeout(() => net?.close(), 200); }; const t = setTimeout(() => end(false), 7000); CTable.PeerNet.join(X.id, addr(g), () => end(false)).then(x => { net = x; x.onLink = () => end(true); }, () => end(false)); });
   const inPlace = () => { if (P.live && P.room === room && P.me === room.me) return; const again = P.live; P.me = room.me; P.T = room.table; P.G = P.T.G; P.room = room; P.seats = room.room.seats; enter(again); };
