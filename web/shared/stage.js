@@ -345,10 +345,20 @@
     b.onclick = () => b.setAttribute('aria-expanded', main.classList.toggle('open')); main.addEventListener('click', () => draw()); return draw;
   }
 
+  // The opponent who goes along with the player, for every game that knows its levels' Elo (G.elo): EDGE over them, they win about one game in three.
+  // ladder([[elo, how it plays], ...], weakest first) -> { near(elo): the closest there is, kit(elo): how that one plays }. Two neighbours that differ in one number have everything between them too
+  const EDGE = 120, AUTO = { sign: '<circle cx="12" cy="12" r="6.500"/><circle cx="12" cy="12" r="2.600" fill="currentColor"/>', about: '나보다 조금 강한 상대가 나와요. 이기면 더 강해지고, 지면 약해져요' };
+  function ladder(steps) {
+    const one = (a, b) => { const k = Object.keys(a), d = k.filter(x => a[x] !== b[x]); return k.length === Object.keys(b).length && d.length === 1 && a[d[0]] > 0 && b[d[0]] > 0 ? d[0] : ''; };
+    const at = e => { const i = steps.findIndex(s => s[0] >= e); if (i < 0) return [steps.at(-1), steps.at(-1)]; return [steps[Math.max(0, i - 1)], steps[i]]; };
+    const near = e => { const [a, b] = at(e); return e <= a[0] ? a[0] : e >= b[0] ? b[0] : one(a[1], b[1]) ? Math.round(e) : e - a[0] < b[0] - e ? a[0] : b[0]; };
+    return { near, kit(e) { e = near(e); const [a, b] = at(e), k = one(a[1], b[1]); if (e <= a[0]) return a[1]; if (e >= b[0] || !k) return b[1]; return { ...a[1], [k]: Math.round(a[1][k]*(b[1][k]/a[1][k]) ** ((e - a[0])/(b[0] - a[0]))) }; } };
+  }
+
   // the records in their window: drawn when it opens, and the place in the list is kept while a game out of it is looked at
   function recordBook(id, gal) {
     let from = null; const scroll = () => [$('recList').querySelector('.rb-main'), $('recList').closest('.dlg-body')];
-    const draw = () => { if (window.Fx?.records && !Fx.records.el.hidden) gal($('recList'), Records.list(id), r => { Records.remove(id, r.id); draw(); }); };
+    const draw = () => { if (window.Fx?.records && !Fx.records.el.hidden) { gal($('recList'), Records.past(id), r => { Records.remove(id, r.id); draw(); }); const more = Records.more(id, () => { const at = scroll().map(x => x?.scrollTop || 0); draw(); scroll().forEach((x, i) => { if (x) x.scrollTop = at[i]; }); }), list = $('recList').querySelector('.rb-games'); if (more && list) list.after(more); } };
     document.addEventListener('records:open', draw); $('recList').addEventListener('click', e => { if (e.target.closest('a[href*="#replay="]')) from = scroll().map(x => x?.scrollTop || 0); });
     return { draw, forget() { from = null; }, back(rec) { const at = rec && from; from = null; return () => { if (at) { Fx.records.open(); scroll().forEach((x, i) => { if (x) x.scrollTop = at[i]; }); } }; } };      // back(is it a record): call what it gives once the record is closed
   }
@@ -419,12 +429,13 @@
       }
       box.append(el('div', 'rb-side', hero(mine), row));
       for (const r of mine) { const li = card(r, del); list.append(li); if (seen) seen.observe(li); else li.classList.add('in'); }
-      box.append(el('div', 'rb-main', mine.length ? list : el('p', 'rb-empty', '아직 이 상대와 둔 판이 없어요'), el('p', 'rb-note', G.note || '끝난 판의 결과는 IP 주소와 함께 서버에 저장돼요')));
+      box.append(el('div', 'rb-main', mine.length ? list : el('p', 'rb-empty', '아직 이 상대와 둔 판이 없어요'), el('p', 'rb-note', typeof G.note === 'string' ? G.note : '끝난 판의 결과는 IP 주소와 함께 서버에 저장돼요')));
     };
   }
 
   // ---------- the game ----------
   function mount(G) {
+    if (G.elo) { LV.auto = '자동'; G.foes = { auto: AUTO, ...G.foes }; }
     if (G.levels) Object.assign(LV, G.levels);      // a game may call a level by another name (chess)
     const svg = $('board'), wrap = svg.parentElement, small = matchMedia('(max-width: 899px)');
     const part = cls => { const e = document.createElementNS('http://www.w3.org/2000/svg', 'g'); e.setAttribute('class', cls); svg.append(e); return e; }, layer = part('flat'), coord = part('coord'), says = part('says');
@@ -511,9 +522,9 @@
       });
     }
     // Elo against the AI (G.elo), as in Quoridor: whole games without an undo count. G.elo { of: { level: Elo }, was: the same for games kept without the Elo of their
-    // opponent, near(elo) -> the Elo of the opponent there is closest to it }. The level auto stands EDGE over the player: they win about one game in three.
+    // opponent, since: older ones do not count, their levels were others, near(elo) -> the Elo of the opponent there is closest to it (ladder) }
     // It begins with what the games in the list say (Records.estimate), and goes along in the records, so another device of the same player has it too
-    const EDGE = 120, RKEY = 'qqq-elo-' + G.id, foeAt = (lv, r) => lv === 'auto' ? G.elo.near(r + EDGE) : G.elo.of[lv];
+    const RKEY = 'qqq-elo-' + G.id, foeAt = (lv, r) => lv === 'auto' ? G.elo.near(r + EDGE) : G.elo.of[lv];
     const moved = (e, foe, result) => ({ ...eloAfter(e, foe, result === 'win' ? 1 : result === 'draw' ? .5 : 0), v: 2 });
     let kept = null; const rating = () => kept ||= count();      // kept: until a game is saved or the lobby is shown again
     document.addEventListener('records:sync', () => { kept = null; });
@@ -521,7 +532,7 @@
     function count() {
       let e = null; try { e = JSON.parse(localStorage.getItem(RKEY) || 'null'); } catch { } const rs = Records.list(G.id).filter(r => r.mode === 'ai' && !r.shared && !r.watch);
       const sum = { win: 1, draw: .5, loss: 0 };
-      if (!Number.isFinite(e?.r) || e.v !== 2) { const old = rs.map(r => [r.foe || G.elo.was[Records.levelOf(r)], sum[r.result], r]).filter(([f, s, r]) => f && s !== undefined && !r.undos?.length && !r.helped && (r.moves || []).length >= 4); e = { r: Records.estimate(old), n: old.length, at: rs[0]?.date || '', v: 2 }; }
+      if (!Number.isFinite(e?.r) || e.v !== 2) { const old = rs.map(r => [r.foe || G.elo.was[Records.levelOf(r)], sum[r.result], r]).filter(([f, s, r]) => f && s !== undefined && !(G.elo.since > r.date) && !r.undos?.length && !r.helped && (r.moves || []).length >= 4); e = { r: Records.estimate(old), n: old.length, at: rs[0]?.date || '', v: 2 }; }
       const last = rs.find(r => r.elo?.v === 2); return last && String(last.date) > String(e.at || '') ? { r: last.elo.r, n: last.elo.n || 0, at: last.date, v: 2 } : e;
     }
     if (G.elo) G.rated = rating; const foeOf = g => g.foe ||= g.rec ? g.rec.foe : foeAt(g.level, rating().r);
@@ -969,5 +980,5 @@
     Stage.say = say; Stage.redo = () => { if (!live) { game = make(); refresh(); } };
     Stage.draw = refresh; Stage.now = { get game() { return game; }, get home() { return film ? 0 : homeOf(cur().g); }, get view() { return view; }, get done() { return done; }, any: chance => G.any(tip(game), chance), play, showAt, swingAt };      // for the checks
   }
-  window.Stage = { spoils, gallery, page, field, worker, mount, voices, parts: { still, setLine, eloAfter, sendLink, clock, spentOn, eloLine, leads, roomBtns, finish, statusLine, smooth, curve, player, closeWord, scene, tallyOf, sums, copyText, recordBook, foeRow, foldRows, parking } };
+  window.Stage = { ladder, spoils, gallery, page, field, worker, mount, voices, parts: { AUTO, EDGE, still, setLine, eloAfter, sendLink, clock, spentOn, eloLine, leads, roomBtns, finish, statusLine, smooth, curve, player, closeWord, scene, tallyOf, sums, copyText, recordBook, foeRow, foldRows, parking } };
 })();

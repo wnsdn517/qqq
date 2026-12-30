@@ -1729,7 +1729,12 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   let cust = (() => { try { return JSON.parse(localStorage.getItem('qqq-quoridor-custom') || '{}') || {}; } catch { return {}; } })();
   // the model whose knobs the custom level uses
   const custModel = () => oppEngine !== 'ours' && !watch ? oppEngine : ourModel === 'ab' || !CNN ? 'ab' : 'cnn';
-  const pickId = () => oppEngine === 'ours' ? ourModel : oppEngine;
+  let auto = false;      // the opponent goes along with the player's Elo (stage.js, AUTO): one of ours at one of its levels, chosen anew before each game
+  const pickId = () => auto ? 'auto' : oppEngine === 'ours' ? ourModel : oppEngine;
+  function autoPick(){
+    if(!auto) return; const want = loadElo().r + P.EDGE, all = [['ab'], ...(CNN ? [['cnn']] : []), ...(remoteTheseus && remoteUp ? [['theseus']] : [])].flatMap(([id]) => Object.entries(AI_ELO[id]).map(([lv, e]) => [Math.abs(e - want), id, lv])).sort((a, b) => a[0] - b[0]);
+    const [, id, lv] = all[0]; if(id === 'theseus') oppEngine = id; else { oppEngine = 'ours'; ourModel = id; } aiLevelKey = lv; aiLevel = levelFor(lv); watch = false;
+  }
   const knob = (m, k) => { const K = KNOBS[m]?.find(x => x.k === k); const v = cust[m]?.[k]; return K && (K.vals ? K.vals.includes(v) : K.sw ? v === 0 || v === 1 : K.opts.some(o => o[0] === v)) ? v : K?.def; };
   // our engine's settings for a level
   function levelFor(key){
@@ -3508,6 +3513,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     Setup.enter(() => { syncControls(); applyRotation(true); refreshLegalWalls(); refreshAll(); });
   }
   function startNew(){
+    if(mode === 'ai' && players < 3) autoPick();
     if(!(mode === 'ai' && players > 2) && remoteIn() && !remoteUp){ checkRemote().then(ok => ok ? startNew() : isSetup() ? setSetupNote(REMOTE_OFF) : setToast(REMOTE_OFF)); return; }
     setSetupNote(''); StageScene.hush(0.5, 90); Setup.leave(mode === 'local' ? startLocalGame : startAiGame);
   }
@@ -3583,7 +3589,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     // the opponent first; the level is our AI's (hidden when another engine plays you); watching only against another engine
     const many = mode === 'ai' && players > 2; $('engineRow').hidden = mode !== 'ai' || many;
     renderPick();
-    levelRow.hidden = mode !== 'ai';
+    levelRow.hidden = mode !== 'ai' || auto && !many;
     const ext = bridgeEngines.find(e => e.id === oppEngine), L = ext?.levels;
     const noCustom = oppEngine === 'qrun';
     if(noCustom && aiLevelKey === 'custom'){ aiLevelKey = 'hard'; aiLevel = levelFor('hard'); }
@@ -3594,12 +3600,12 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
       : LS ? (oppEngine === 'sigma' ? `${LS}초까지 생각해요` : `${LS}초 생각해요`)
       : ONLINE.includes(oppEngine) ? '두는 수를 그 서버로 보내요' : '');
     if(many) setLine($('levelHint'), {easy: '가볍게 보고 바로 둬요', normal: '벽까지 살펴보고 둬요', hard: '1.5초 생각해요'}[aiLevelKey] || '');
-    $('advBox').hidden = many || noCustom || !(KNOBS[custModel()] || []).length;
+    $('advBox').hidden = many || auto || noCustom || !(KNOBS[custModel()] || []).length;
     if(!$('advBox').hidden) renderAdv();
     // AI vs AI: the AI in the player's seat, its model and level (세부 설정)
     $('watchSw').checked = watch; $('ai2Box').hidden = !watch;
     if(watch){ renderPick2(); for(const b of $('myLevelSeg').children) b.setAttribute('aria-pressed', b.dataset.v === myLevelKey); }
-    $('prepMore').hidden = mode !== 'ai' || many;
+    $('prepMore').hidden = mode !== 'ai' || many || auto;
     $('startRow').hidden = mode === 'online';   // online: the lobby is the setup
     undoBtn.disabled = mode === 'online' || (mode === 'ai' && oppEngine === 'qrun');
     const LN = oppEngine === 'qrun' ? {easy: '짧게', normal: '보통', hard: '길게', custom: '직접'} : LEVEL_NAME;
@@ -3843,7 +3849,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   function renderPick(){
     const id = pickId();
     const has = v => bridgeEngines.some(e => e.id === v);
-    (drawFoe ||= Stage.parts.foeRow({pick: choosePick, elo: () => aiElo(), foes: () => foesOf([...(CNN ? ['cnn', 'ab'] : ['ab']), ...OURS_BRIDGE.filter(has), ...bridgeEngines.map(e => e.id).filter(v => !ONLINE.includes(v) && !OURS_BRIDGE.includes(v)), ...ONLINE.filter(has)])}))(id);
+    (drawFoe ||= Stage.parts.foeRow({pick: choosePick, elo: () => aiElo(), foes: () => ({auto: {...P.AUTO, name: '자동'}, ...foesOf([...(CNN ? ['cnn', 'ab'] : ['ab']), ...OURS_BRIDGE.filter(has), ...bridgeEngines.map(e => e.id).filter(v => !ONLINE.includes(v) && !OURS_BRIDGE.includes(v)), ...ONLINE.filter(has)])})}))(id);
     // local only: the self-play generations in web/nets-local (choosing one reloads the page with ?net=N)
     const g = $('genPick'); $('genBox').hidden = !window.QNETS;
     if(window.QNETS && !g.options.length){
@@ -3853,6 +3859,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     }
   }
   function choosePick(v){
+    auto = v === 'auto'; if(auto){ setSetupNote(''); autoPick(); if(moveList.length) rated = fair = false; syncControls(); refreshAll(); return; }
     if(v === 'theseus' && remoteTheseus && !remoteUp){ checkRemote().then(ok => ok ? choosePick(v) : isSetup() ? setSetupNote(REMOTE_OFF) : setToast(REMOTE_OFF)); return; }
     if(isSetup()) setSetupNote('');
     if(v.startsWith('net:')){ if(watch) sessionStorage.setItem('qq-ai2', JSON.stringify({me: myEngine, lv: myLevelKey})); const u = new URL(location.href); v.slice(4) ? u.searchParams.set('net', v.slice(4)) : u.searchParams.delete('net'); location.href = u; return; }
@@ -3883,7 +3890,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
   $('startBtn').onclick = startNew;
   // ?with=ai&foe=cnn&level=easy&first=2: the lobby as somebody else had it, for this visit
   const ASKED = ['with', 'foe', 'level', 'first', 'n'];
-  $('linkBtn').onclick = () => { const q = new URLSearchParams({with: mode}); if(mode !== 'online' && players > 2) q.set('n', players); if(mode === 'ai'){ if(players < 3) q.set('foe', pickId()); if(aiLevelKey !== 'custom') q.set('level', aiLevelKey); } q.set('first', (mode === 'local' ? localFirst : aiFirst) ? 2 : 1); P.sendLink(location.origin + location.pathname + '?' + q); };
+  $('linkBtn').onclick = () => { const q = new URLSearchParams({with: mode}); if(mode !== 'online' && players > 2) q.set('n', players); if(mode === 'ai'){ if(players < 3) q.set('foe', pickId()); if(aiLevelKey !== 'custom' && (!auto || players > 2)) q.set('level', aiLevelKey); } q.set('first', (mode === 'local' ? localFirst : aiFirst) ? 2 : 1); P.sendLink(location.origin + location.pathname + '?' + q); };
   function dropLink(){ const q = new URLSearchParams(location.search); if(!ASKED.some(k => q.has(k))) return; for(const k of ASKED) q.delete(k); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash); }
   // the last choices come back on the next visit (Theseus once it answers)
   const keepLast = () => { try { localStorage.setItem('qqq-q-last', JSON.stringify({foe: pickId(), level: aiLevelKey, first: aiFirst ? 1 : 0})); } catch {} };
@@ -3892,7 +3899,7 @@ document.getElementById('vwReview').insertAdjacentHTML('afterend', '<button type
     const u = new URLSearchParams(location.search); if(u.has('foe') || u.has('level') || u.has('first')){ if(u.get('with') === 'local') localFirst = u.get('first') === '2' ? 1 : 0; q = {...q, foe: u.get('foe') || q?.foe, level: u.get('level') || q?.level, first: u.get('first') === '2' ? 1 : 0}; }
     if(!q) return;
     if(['easy', 'normal', 'hard', 'custom'].includes(q.level)) aiLevelKey = q.level; aiFirst = q.first === 1;
-    if(q.foe === 'ab' || q.foe === 'cnn' && CNN) ourModel = q.foe; else if(isLocalEngine(q.foe)) oppEngine = q.foe;
+    if(q.foe === 'auto'){ auto = true; autoPick(); } else if(q.foe === 'ab' || q.foe === 'cnn' && CNN) ourModel = q.foe; else if(isLocalEngine(q.foe)) oppEngine = q.foe;
     else if(q.foe === 'theseus' && window.TheseusRemote) TheseusRemote.ready().then(ok => { if(ok && isSetup() && oppEngine === 'ours' && bridgeEngines.some(e => e.id === 'theseus')){ remoteUp = true; choosePick('theseus'); } }).catch(() => {});
     aiLevel = levelFor(aiLevelKey); QuoridorScene.foe({easy: 0.15, normal: 0.5, hard: 1}[aiLevelKey] ?? 0.7);
   }

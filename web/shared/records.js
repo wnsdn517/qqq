@@ -8,7 +8,7 @@
 (function () {
   'use strict';
   (window.I18N_NEED ||= []).push('records');      // its texts (i18n.js)
-  const KEY = 'bg-records-v1', MAX = 50;
+  const KEY = 'bg-records-v1', MAX = 50, older = {};
   // 어려움 stands between 보통 and 강함 where a game has both; the pages still in the old look call their strongest level 어려움
   const LEVEL = { auto: '자동', easy: '쉬움', normal: '보통', skilled: '어려움', get hard() { return !window.Stage && /^[a-z0-9]+(\/|\.html)/.test(location.pathname.slice(BASE.pathname.length)) ? '어려움' : '강함'; } };
   // Reversi's levels moved up one name on 29 December 2026: a game of before is shown under the level that plays like that now
@@ -196,7 +196,20 @@
       catch { return {}; }
     },
     list(game) { const a = this.all()[game]; return Array.isArray(a) ? a : []; },
-    find(game, id) { return this.list(game).find(r => r.id === id) || null; },
+    find(game, id) { return this.past(game).find(r => r.id === id) || null; },
+    // The device keeps the newest MAX games, the server all of them: older ones are fetched on a press and stay until the page is left (supabase/records-older.sql)
+    past(game) { const l = this.list(game), o = older[game]?.list || []; return o.length ? [...l, ...o.filter(r => !l.some(x => x.id === r.id))] : l; },
+    async fetchOlder(game) {
+      const o = older[game] ||= { list: [], end: false }, k = Sync.read().k, last = this.past(game).at(-1); if (!k || !last) return;
+      const a = await rpc('records_older', { p_key: k, p_game: game, p_before: last.date, p_id: last.id }), l = (Array.isArray(a?.items) ? a.items : []).map(plain).filter(r => r && r.id && (r.moves == null || Array.isArray(r.moves)));
+      for (const r of l) { parted(game, r); o.list.push(Object.assign({}, r, { game })); } o.end = !a?.more;
+    },
+    // the button under the list, or null when there is nothing older
+    more(game, then) {
+      const s = Sync.read(); if (!Sync.on() || !s.k || s.off || older[game]?.end || this.list(game).length < MAX - 10) return null;
+      const b = el('button', 'btn rb-older', '이전 기록 더 보기'); b.type = 'button';
+      b.onclick = () => { b.disabled = true; b.textContent = '불러오는 중…'; this.fetchOlder(game).then(then, () => { b.disabled = false; b.textContent = '불러오지 못했어요 · 다시'; }); }; return b;
+    },
     // rec: { game, mode, level, you, result, reason, moveCount, moves, durationSec }; id and date are added here
     save(rec) {
       try {
@@ -229,7 +242,7 @@
     },
     remove(game, id) {
       try {
-        const db = this.all();
+        const db = this.all(); if (older[game]) older[game].list = older[game].list.filter(r => r.id !== id);
         this.stats(game); db[game] = this.list(game).filter(r => r.id !== id);
         localStorage.setItem(KEY, JSON.stringify(db)); Sync.put(game, id, true);
         return true;
