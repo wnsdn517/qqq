@@ -4,6 +4,7 @@
 //   CardsScene.mount({ atlas: canvas, cols, rows, world: { glsl, night, day }, lost })   glsl: `vec3 ground(vec2 p, float d)` the cloth at p (d: how far inside the table), `vec3 sky(vec2 q)`, and `vec3 over(vec2 p, vec3 c)`: what drifts above it all
 //   CardsScene.set(id, { x, y, z, w, h, rot, face, back, up, glow, dim, alpha, kind }, { ms, delay, lift, spin, face })   puts or moves (m.face with up: -1: once around, and it is that card); up: 1 the face, 0 the back; kind 1: a chip (face: its colour). -> promise
 //   mount({ solid: true }): the things are thick tiles, true rounded boxes with an edge, and not cards: { lean } turns one up from the table (radians), thick, layer (what lies over what), kind 0 a tile, 1 smooth plastic (a rack)
+//   two: the tiles are black (faces 0..12, bare 26) and white (13..25, 27)
 //   CardsScene.project(x, y, z) -> { x, y, k } the place on the screen of a place on the table seen leaning, and how large it is there; onTable(x, y, z) the way back
 //   CardsScene.drop(id, move), clear(), has(id), at(id), pick(x, y, test) -> id        CardsScene.table({ x, y, w, h, r })   the table's edge
 //   CardsScene.lamp(x, y, rgb, strength)   the light that goes to whoever is to play; ring(x, y, rgb)   a soft wave; view('lobby' | 'play' | 'end'); tone(rgb, x?, y?)   the colour of the world; with a place it runs out from there
@@ -82,12 +83,12 @@ void main(){
   vec3 col; float gloss = .30;
   if (rack) { col = f.z > 2.5 ? mix(vec3(.10, .30, .95), vec3(.055, .20, .80), uDark) : f.z > 1.5 ? vec3(.010, .016, .060) : vec3(.020, .036, .125); gloss = f.z > 2.5 ? .30 : f.z > 1.5 ? .0 : .05; }      // 1 the back of a row, 2 the body of a rack, 3 the ledge the tiles stand on
   else {
-    float face = p.z > 0. ? f.x : 106.; vec2 q = vec2(p.z > 0. ? p.x : -p.x, -p.y)/(2.*b.xy) + .5; float on = smoothstep(.55, .92, abs(N.z)); vec3 body = vec3(.955, .905, .785), c = ink(q, face); col = mix(body, c, on); gloss = mix(.30, .05, on);
+    float blank = f.x > 26.5 || f.x > 12.5 && f.x < 25.5 ? 27. : 26., face = p.z > 0. ? f.x : uG.z > .5 ? blank : 106.; vec2 q = vec2(p.z > 0. ? p.x : -p.x, -p.y)/(2.*b.xy) + .5; float on = smoothstep(.55, .92, abs(N.z)); vec3 body = uG.z < .5 ? vec3(.955, .905, .785) : blank > 26.5 ? vec3(.91, .92, .95) : vec3(.022, .024, .034), c = ink(q, face); col = mix(body, c, on); gloss = mix(.30, .05, on);
     vec2 a = vec2(-.011, -.010); float cut = dot(ink(q + a, face) - ink(q - a, face), vec3(.33)); col += on*clamp(cut, -1., 1.)*vec3(.16);      // the number is pressed into the tile: its rim takes the light
   }
   float dif = max(dot(W, L), 0.), z = (M*p).z + high, foot = smoothstep(-1., 9., z); col *= (.26 + .10*W.z + .44*dif + .30*max(dot(W, V), 0.))*mix(.62, 1., foot);
   col += gloss*pow(max(dot(W, H), 0.), 70.)*vec3(1., .98, .92) + .10*pow(1. - max(dot(W, V), 0.), 3.)*vec3(.55, .85, .9);
-  if (gl > .01) col = mix(col, g.rgb*g.rgb, (.05 + .55*pow(1. - abs(N.z), 1.5))*.8); col *= 1. - .60*g.a; o = vec4(sqrt(max(col, 0.))*al*f.w, al*f.w);
+  if (gl > .01) col = mix(col, g.rgb*g.rgb, (.05 + .55*pow(1. - abs(N.z), 1.5))*(uG.z > .5 ? .35 : .8)); col *= 1. - .60*g.a; o = vec4(sqrt(max(col, 0.))*al*f.w, al*f.w);
 }`;
 const GVS = `#version 300 es
 in vec2 a; out vec2 v; void main(){ v = a; gl_Position = vec4(a, 0., 1.); }`;
@@ -190,7 +191,7 @@ function solids(V, dx, shared) {
   const u = pc.u, cr = Math.cos(V[1]), sr = Math.sin(V[1]), list = [...items.values()].filter(i => i.alpha > .004); for (const i of list) { i.far = (i.x - W/2)*sr + (H/2 - i.y)*cr; i.lay = i.a?.on ? 90 : i.layer; }
   list.sort((a, b) => a.lay - b.lay || b.far - a.far + (a.z - b.z)*6 || a.n - b.n); const l = list.slice(-MAX), cut = l.findIndex(i => i.lay >= 50), low = cut < 0 ? l.length : cut; let k = 0;
   for (const i of l) { data.set([i.x - W/2, H/2 - i.y, i.z, -i.rot, i.w, i.h, 1 - i.up, i.lean, i.face, i.thick || i.w*.22, i.kind, i.alpha, i.gr, i.gg, i.gb, i.dim], k); k += N; }
-  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.useProgram(pc); shared(u); gl.uniform4f(u.uV, V[0], V[1], W - (dx < 0 ? dx/px : 0), V[3]); gl.uniform4f(u.uG, o.cols, o.rows, 0, 0); gl.uniform1f(u.uPx, px*(cam.zoom || 1)); gl.uniform2f(u.uAsp, W, H); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data.subarray(0, k));
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.useProgram(pc); shared(u); gl.uniform4f(u.uV, V[0], V[1], W - (dx < 0 ? dx/px : 0), V[3]); gl.uniform4f(u.uG, o.cols, o.rows, o.two ? 1 : 0, 0); gl.uniform1f(u.uPx, px*(cam.zoom || 1)); gl.uniform2f(u.uAsp, W, H); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data.subarray(0, k));
   const run = (part, from, n) => { if (n <= 0) return; for (let q = 0; q < 4; q++) gl.vertexAttribPointer(1 + q, 4, gl.FLOAT, false, N*4, from*N*4 + q*16); gl.uniform1f(u.uPart, part); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, n); };
   const flat = l.findIndex(i => i.lay >= 10), lying = flat < 0 ? l.length : flat; run(0, 0, Math.min(lying, low)); run(1, 0, low); run(0, low, l.length - low); run(1, low, l.length - low);
 }

@@ -61,7 +61,7 @@ function create(o) {
   }
   // the computer's move, a little at a time; never at once
   async function think(s, key) {
-    const t0 = performance.now(), least = (ui.pace?.(s) ?? 700); await wait(30); if (G.can(s, { k: 'end' }) && G.state.players.every((p, i) => p.done || p.folded || i !== T.me && (o.plays ? o.plays(i) : has(i)))) { await wait(900); if (told === key && !T.stopped) T.push(s, { k: 'end' }); return; }      // everybody who is somebody has a place: the computers need not play it out
+    const t0 = performance.now(), least = (ui.pace?.(s) ?? 700); await wait(30); while (G.sees && !G.sees(s, seen)) { if (told !== key || T.stopped) return; await wait(30); } if (G.can(s, { k: 'end' }) && G.state.players.every((p, i) => p.done || p.folded || i !== T.me && (o.plays ? o.plays(i) : has(i)))) { await wait(900); if (told === key && !T.stopped) T.push(s, { k: 'end' }); return; }      // everybody who is somebody has a place: the computers need not play it out
     let a = await root.CardAI?.move(G, s, seen, o.level?.(s)); if (told !== key || T.stopped) return; if (a) { /* the engine has answered; without it the rules' own plain player does */ } else if (G.think) { const it = G.think(s, seen, o.level?.(s)); let x = it.next(), t = performance.now(); while (!x.done) { if (performance.now() - t > 11) { await wait(0); t = performance.now(); if (told !== key) return; } x = it.next(); } a = x.value; } else a = G.ai(s, seen);
     await wait(Math.max(0, least - performance.now() + t0)); if (told === key && !T.stopped) T.push(s, a);
   }
