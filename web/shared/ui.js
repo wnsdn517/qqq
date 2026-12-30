@@ -155,7 +155,7 @@
       const b = document.createElement('button'); b.type = 'button'; b.textContent = t; seg.append(b); marks.push(() => b.setAttribute('aria-pressed', (root.dataset.theme || 'auto') === v));
       b.onclick = () => { try { localStorage.setItem('qqq-q-theme', v); } catch { } if (v === 'auto') delete root.dataset.theme; else root.dataset.theme = v; sky(); scene.repaint(); draw(); setTimeout(recolor, 30); paint(); tick(); };
     }
-    row('화면', '', seg); sw('입체 효과', '빛과 그림자로 판을 그려요. 화면이 느리면 끄세요', () => scene.active, v => { scene.enable(v); draw(); });
+    row('화면', '', seg); if (!scene.flat) sw('입체 효과', '빛과 그림자로 판을 그려요. 화면이 느리면 끄세요', () => scene.active, v => { scene.enable(v); draw(); });
     if (above) sw('위에서 보기', '말이 서로 가리지 않게 똑바로 내려다봐요', () => pref('above'), v => set('above', v));
     if (pref) sw('형세 보기', '지금 누가 앞서는지와 실수를 보여줘요', () => pref('outlook'), v => set('outlook', v));
     sw('힌트 보기', '둘 수 있는 곳과 위험한 자리를 판에 표시해요', () => Fx.hints.on, v => { if (set) set('hint', v); else Fx.hints.set(v); Fx.hints.paint(); draw(); }); if (coords) sw('좌표 보기', '', () => pref('coord'), v => set('coord', v)); sw('소리', '', () => Fx.sound.on, v => Fx.sound.set(v));
