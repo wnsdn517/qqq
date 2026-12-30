@@ -176,6 +176,12 @@ const banned = s => s.bans ||= s.free || s.turn || s.over !== null ? [] : Array.
 const fours = s => s.fours ||= s.over !== null ? [] : StonesScene.threats(s.b, (k, p) => { if (!E.legal(s.b, k, p, !s.free)) return null; s.b[k] = p; const w = E.wins(s.b, k, p, !s.free) && E.winLine(s.b, k, p, !s.free); s.b[k] = 0; return w || null; }, s.last);
 const bare = s => ({ b: Array.from(s.b), p: sideOf(s.turn), rule: s.free ? 'free' : 'renju' }), all = s => Array.from(s.b.keys()).filter(k => may(s, k));
 
+// The Elo of the levels and of the opponents between them, for the level auto (stage.js): neighbours against each other, 100 games a pair (tools/test-five.mjs --elo); 쉬움 set to 1100, as visitors lose
+// to it a little more often than they win. Within about 100, the strongest within 150
+const ELO = { easy: 1100, normal: 1770, hard: 2150 }, STEPS = Stage.ladder([[370, { nodes: 1500, depth: 1, spread: 900 }], [430, { nodes: 1500, depth: 1, spread: 400 }], [600, { nodes: 1500, depth: 1, spread: 250 }], [960, { ...LEVELS.easy, spread: 150 }], [1100, LEVELS.easy], [1200, { ...LEVELS.easy, spread: 50 }],
+  [1480, { nodes: 3000, depth: 2, spread: 40, fours: 2 }], [1770, LEVELS.normal], [1910, { nodes: 20000, depth: 6, spread: 10, fours: 12 }], [2060, { ms: 150 }], [2150, LEVELS.hard]]);
+const playedBy = (level, elo) => level === 'auto' ? STEPS.kit(elo || 1000) : LEVELS[level];
+
 Stage.mount({
   id: 'gomoku', title: '오목', hues: ['주황', '회색'], colors: [1, -1], store: 'gmk-', turns: false, place: true, calm: 700, settle: 1700, pace: 620, knock: 'put', reason: 'five',
   foes: {
@@ -190,8 +196,9 @@ Stage.mount({
   // older records do not say which rule they were played by, nor who began: the reading that fits the whole game
   from(r) { const fit = o => { let s = this.start(o); for (const k of r.moves || []) { const q = next(s, k); if (!q) return -1; s = q; } return r.result === 'draw' ? +(s.over === 2) : r.mode !== 'local' ? 1 : +(s.over === (r.result === 'p1' ? 0 : 1)); }; const all = [{ first: 0, free: false }, { first: 0, free: true }, { first: 1, free: false }, { first: 1, free: true }]; return all.sort((a, b) => fit(b) - fit(a))[0]; },
 
-  ask: (s, level) => FiveAI.ask(ai, bare(s), level === 'hard' && E.count(s.b, 1) < 3 ? FIRST : LEVELS[level], all(s)),      // the strong level does not begin every game alike
-  stop() { ai.stop(); }, ponder(s, level) { if (level === 'hard' && ai.wasm) ai.ponder(40000, 40, 'deep', bare(s), { ms: 250 }); },
+  elo: { of: ELO, was: ELO, since: '2026-12-26T00:00:00Z', near: STEPS.near },
+  ask: (s, level, elo) => { const o = playedBy(level, elo); return FiveAI.ask(ai, bare(s), o.ms && E.count(s.b, 1) < 3 ? FIRST : o, all(s)); },      // the strong level does not begin every game alike
+  stop() { ai.stop(); }, ponder(s, level, elo) { if (playedBy(level, elo) === LEVELS.hard && ai.wasm) ai.ponder(40000, 40, 'deep', bare(s), { ms: 250 }); },
   judge: (s, k) => s.over !== null ? { x: s.over === 2 ? 0 : s.over ? -6 : 6, sure: true } : FiveAI.judge(eye, bare(s), k),
   rule: s => s.free ? '금수 없음' : '금수 있음',
   scene(s, prev, k, ui) {

@@ -699,9 +699,15 @@ const rules = {
   why: (s, k) => s.check && s.st.b[k] && colOf(s.st.b[k]) === s.st.t && !moves(s).some(m => m.f === k) ? '체크를 먼저 막아야 해요' : '',
 };
 
+// The Elo of the levels and of the opponents between them, for the level auto (stage.js): neighbours against each other (200 to 300 games a pair) and some of them against Stockfish held to an Elo
+// (tools/chess-arena.mjs); within about 100
+const ELO = { easy: 1400, normal: 2000, hard: 2900, max: 3300 }, STEPS = Stage.ladder([[600, { depth: 1, noise: 1500 }], [760, { depth: 1, noise: 900 }], [960, { depth: 1, noise: 600 }], [1080, { depth: 1, noise: 400 }], [1220, { depth: 1, noise: 250 }], [1400, { depth: 1, noise: 130 }], [1470, { depth: 1, noise: 60 }],
+  [1640, { nodes: 300 }], [1790, { nodes: 600 }], [1910, { nodes: 1000 }], [2000, { nodes: 1500 }], [2230, { nodes: 3000 }], [2430, { nodes: 10000 }], [2660, { nodes: 40000 }], [2900, { ms: 3000 }]]);
+const playedBy = (level, elo) => level !== 'auto' ? LEVELS[level] || LEVELS.hard : { ...(elo < 1700 ? LEVELS.easy : elo < 2750 ? LEVELS.normal : LEVELS.hard), deep: STEPS.kit(elo || 1000) };
+
 Stage.mount({
   id: 'chess', title: '체스', names: ['백', '흑'], colors: ['w', 'b'], store: 'chess-', turns: true, calm: 700, settle: 2300, big: [1, 9], pace: 800, knock: 'put', reason: 'mate', was: { online: 'max' },
-  levels: { hard: '어려움' }, was: { skilled: 'normal' },      // was: a level of 29 December, for its records
+  levels: { hard: '어려움' }, elo: { of: ELO, was: ELO, since: '2026-12-29T10:00:00Z', near: STEPS.near }, was: { skilled: 'normal' },      // was: a level of 29 December, for its records
   foes: {
     easy: { power: 2, elo: '1400', sign: '<circle cx="12" cy="12" r="6.500"/>', good: '그냥 내준 기물은 거의 놓치지 않아요', bad: '바로 앞만 봐요. 여러 수 이어지는 작전에 약해요' },
     normal: { power: 3, elo: '2000', sign: '<circle cx="12" cy="12" r="6.500"/><path d="M12 5.500a6.500 6.500 0 0 1 0 13z" fill="currentColor"/>', good: '적은 수를 읽어도 급소를 잘 짚어요. 바로바로 둬요', bad: '깊이 읽지는 않아요. 길게 이어지는 공격에는 약해요' },
@@ -716,13 +722,13 @@ Stage.mount({
   tally: (s, seat) => ({ n: worth(s, seat), title: `기물 점수 ${worth(s, seat)}점`, state: s.check && s.over === null && seat === s.turn ? '체크' : '' }),
   why: s => ({ mate: '체크메이트', stale: '스테일메이트', fifty: '50수 규칙', material: '기물 부족', repeat: '같은 배치 3회 반복' })[s.reason] || '', score: (s, home) => `기물 점수 ${worth(s, home)} : ${worth(s, 1 - home)}`,
 
-  async ask(s, level) {
-    const lv = LEVELS[level === 'max' ? 'online' : level];
+  async ask(s, level, elo) {
+    const lv = level === 'max' ? LEVELS.online : playedBy(level, elo);
     if (lv.online) { const m = await onlineMove(s.st, Math.floor(s.n/2) + 1); if (m) { down = false; return uci(m); } if (!down) { down = true; Stage.say('스톡피시가 응답하지 않아 어려움 엔진으로 둬요'); } }
-    if (await wasm) { const o = (LEVELS[level] || LEVELS.hard).deep || LEVELS.hard.deep, r = await far.ask((o.ms || 0) + 6000, 'deep', full(s), past(s), s.n < 10 && !o.noise ? { ...o, spread: 22 } : o); if (r) return r.code; }      // the first moves are not always the same
-    return ai.ask('choose', pos(s), s.st.t, LEVELS[level] || LEVELS.hard).then(fromEngine);
+    if (await wasm) { const o = lv.deep || LEVELS.hard.deep, r = await far.ask((o.ms || 0) + 6000, 'deep', full(s), past(s), s.n < 10 && !o.noise ? { ...o, spread: 22 } : o); if (r) return r.code; }      // the first moves are not always the same
+    return ai.ask('choose', pos(s), s.st.t, lv.online ? LEVELS.hard : lv).then(fromEngine);
   },
-  ponder(s, level) { const lv = LEVELS[level]; if (lv?.ponder && far.wasm) far.ponder(120000, 40, 'deep', full(s), past(s), { ms: 250, whole: true }); else if (lv?.ponder) ai.ponder('choose', pos(s), s.st.t, lv, 120000); },
+  ponder(s, level, elo) { const lv = level === 'auto' ? playedBy(level, elo) : LEVELS[level]; if (lv?.ponder && far.wasm) far.ponder(120000, 40, 'deep', full(s), past(s), { ms: 250, whole: true }); else if (lv?.ponder) ai.ponder('choose', pos(s), s.st.t, lv, 120000); },
   stop() { ai.cancel(); ai.stopPonder(); far.stop(); },
   async judge(s, k) {
     if (s.over !== null) return { x: s.over === 2 ? 0 : s.over ? -6 : 6, sure: true };
