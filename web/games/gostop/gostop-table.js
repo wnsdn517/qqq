@@ -58,7 +58,7 @@ window.GostopTable = P => {
       if (e.k === 'go') { P.say(P.fill('{0}고', e.n), '', 'hot', 1200); P.sound('go'); S.ring(at.x, at.y, colour(e.p), 1.1, 620, 1200); info(); await P.wait(850); }
       if (e.k === 'stop') { P.say('스톱', '', e.p === P.me ? 'good' : '', 1100); P.sound('go'); await P.wait(800); }
       if (e.k === 'four') { flash = e; A.sync(300); P.say('총통', '같은 달 네 장', 'hot', 1500); await P.wait(1400); flash = null; }
-      if (e.k === 'void') { P.say('이 판은 무효예요', '누군가 자리를 떠났어요', 'soft', 2000); await P.wait(900); }
+      if (e.k === 'void') { P.say('이 판은 무효예요', P.left ? P.fill('{0} 님이 나갔어요', P.left) : '누군가 자리를 떠났어요', 'soft', 2400); await P.wait(900); }
     } if (!ev.length) A.sync(160); info();
   };
   A.pace = () => 480 + Math.random()*420;
@@ -88,5 +88,5 @@ window.GostopTable = P => {
 };
 window.GostopLobby = P => { const S = CardsScene, W = P.W, H = P.H, cx = W/2, cy = H/2, w = 76, h = w*RT, LIGHT = [0, 8, 28, 40, 44], LOOSE = [4, 20, 36, 33, 9, 16, 24]; S.table({ x: cx - 250, y: cy - 210, w: 500, h: 420, r: 46 }); S.lamp(cx, cy, [1, .8, .7], .5); S.tone([1, .66, .76]);
   LIGHT.forEach((c, i) => { const t = (i - 2)*.19; S.set('l' + i, { x: cx + Math.sin(t)*290, y: cy + 250 - Math.cos(t)*290 + 50, w, h, rot: t, z: 3 + i*1.5, face: c, back: 48, up: 1, alpha: 1 }, { ms: 0 }); }); [[-170, -120, .4], [-78, -138, -.2], [20, -128, .15], [112, -140, -.35], [180, -70, .5], [186, 130, .3]].forEach(([x, y, r], i) => S.set('s' + i, { x: cx + x, y: cy + y, w: w*.8, h: h*.8, rot: r, z: 0, face: LOOSE[i], back: 48, up: 1, alpha: 1 }, { ms: 0 })); let k = 0;
-  return () => { const i = k++ % 6, m = Math.floor(Math.random()*48); S.tone(HUE[m >> 2]); S.set('s' + i, { up: 0 }, { ms: 420, lift: 60, order: false }).then(() => { if (!P.live && S.has('s' + i)) S.set('s' + i, { up: 1, face: m }, { ms: 460, lift: 60, order: false }); }); }; };
+  return () => { const i = k++ % 6, m = Math.floor(Math.random()*48); S.tone(HUE[m >> 2]); if (S.has('s' + i)) S.set('s' + i, { up: -1 }, { ms: 950, lift: 80, ease: 'even', face: m, order: false }); }; };
 })();

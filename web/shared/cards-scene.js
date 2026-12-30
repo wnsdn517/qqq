@@ -2,7 +2,7 @@
 // rise, turn and bend on their way and throw soft shadows. In the lobby the same table is seen leaning, and may be turned by hand.
 //
 //   CardsScene.mount({ atlas: canvas, cols, rows, world: { glsl, night, day }, lost })   glsl: `vec3 ground(vec2 p, float d)` the cloth at p (d: how far inside the table), `vec3 sky(vec2 q)`, and `vec3 over(vec2 p, vec3 c)`: what drifts above it all
-//   CardsScene.set(id, { x, y, z, w, h, rot, face, back, up, glow, dim, alpha, kind }, { ms, delay, lift, spin })   puts or moves; up: 1 the face, 0 the back; kind 1: a chip (face: its colour). -> promise
+//   CardsScene.set(id, { x, y, z, w, h, rot, face, back, up, glow, dim, alpha, kind }, { ms, delay, lift, spin, face })   puts or moves (m.face with up: -1: once around, and it is that card); up: 1 the face, 0 the back; kind 1: a chip (face: its colour). -> promise
 //   CardsScene.drop(id, move), clear(), has(id), at(id), pick(x, y, test) -> id        CardsScene.table({ x, y, w, h, r })   the table's edge
 //   CardsScene.lamp(x, y, rgb, strength)   the light that goes to whoever is to play; ring(x, y, rgb)   a soft wave; view('lobby' | 'play' | 'end'); tone(rgb)
 (() => {
@@ -13,8 +13,8 @@ precision highp float; layout(location=0) in vec3 a; layout(location=1) in vec4 
 uniform vec4 uV; uniform vec3 uL; uniform vec2 uAsp; out vec2 u; flat out vec4 f; flat out vec4 g; flat out vec2 s; flat out float part; out float lit; out float side; flat out float zz; flat out vec3 hull;
 mat2 r2(float t){ float c = cos(t), d = sin(t); return mat2(c, d, -d, c); }
 void main(){
-  part = a.z; vec2 q = a.xy; float turn = S.z*3.14159265, z = P.z; vec3 p; side = 1.; lit = 1.; u = q; s = S.xy; f = F; g = G; zz = P.z;
-  if (part < .5) { float up = P.z + max(0., F.z > .5 ? F.z - 1. : F.z)*200., b = (5. + up*.42 + 14.*step(.01, max(G.r, max(G.g, G.b))))*step(-.5, F.z)*step(F.z, 1.6); vec2 e = b > 0. ? S.xy + 2.*b : vec2(0.); p = vec3(q*e, 0.); p.xy = r2(P.w)*p.xy + P.xy + vec2(.16, -.30)*up + vec2(0., -1.); p.z = 0.; zz = up; u = q*e; lit = b; }
+  part = a.z; vec2 q = a.xy; float dim = mod(G.w, 4.); float turn = S.z*3.14159265, z = P.z; vec3 p; side = 1.; lit = 1.; u = q; s = S.xy; f = F; g = vec4(G.rgb, dim); zz = P.z;
+  if (part < .5) { float weak = floor(G.w/4.)/100.; g.a = 0.; f.w *= 1. - weak; float up = P.z + max(0., F.z > .5 ? F.z - 1. : F.z)*200., b = (5. + up*.42 + 14.*step(.01, max(G.r, max(G.g, G.b))))*step(-.5, F.z)*step(F.z, 1.6); vec2 e = b > 0. ? S.xy + 2.*b : vec2(0.); p = vec3(q*e, 0.); p.xy = r2(P.w)*p.xy + P.xy + (max(G.r, max(G.g, G.b)) > .01 ? vec2(0.) : vec2(.16, -.30)*up + vec2(0., -1.)); p.z = 0.; zz = up; u = q*e; lit = b; }
   else if (F.z > .5) {      // a chip is a low cylinder: its side is what lies between the top and where the bottom is seen
     float h = S.x*.19, ct = cos(uV.x), st = sin(uV.x); hull = vec3(-vec2(sin(uV.y), cos(uV.y))*(h*st/max(ct, .3) + h*.95*(1. - smoothstep(0., .35, uV.x))), P.w);
     if (part < 1.5) { vec2 e = S.xy + 2.*length(hull.xy) + 3.; u = q*e; p = vec3(P.xy + u, P.z + h); } else { u = q*1.06; p = vec3(r2(P.w)*u*S.xy + P.xy, P.z + h); }
@@ -70,7 +70,7 @@ void main(){
   c = over(v*uR/min(uR.x, uR.y), c)*(1. - .38*uHush); c += (hash(gl_FragCoord.xy + fract(uT)) - .5)/420.; o = vec4(sqrt(max(c, 0.)), 1.);
 }`;
 let cv, gl, pc, pg, vao, gvao, buf, tex, o = null, on = false, W = 1, H = 1, px = 1, raf = 0, timer = 0, order = 0, dirty = false, t00 = performance.now(), lastAt = 0;
-const items = new Map(), data = new Float32Array(MAX*N), tab = { x: 0, y: 0, w: 300, h: 500, r: 60 }, cam = { tilt: 0, roll: 0, zoom: 1, x: 0, y: 0, up: 0 }; let camA = null, camB = null, camT = 0, camMs = 0, name = 'play', spin = 0, spinV = 0, held = null;
+const items = new Map(), data = new Float32Array(MAX*N), tab = { x: 0, y: 0, w: 300, h: 500, r: 60 }, cam = { tilt: 0, roll: 0, zoom: 1, x: 0, y: 0, up: 0 }; let still = false, camA = null, camB = null, camT = 0, camMs = 0, name = 'play', spin = 0, spinV = 0, held = null;
 const lamp = { x: 0, y: 0, s: 0, c: [1, 1, 1] }, lampTo = { x: 0, y: 0, s: 0, c: [1, 1, 1] }, rings = []; let tone = [1, 1, 1], toneTo = [1, 1, 1], hush = 0, hushTo = 0;
 const now = () => performance.now(), ease = t => 1 - Math.pow(1 - t, 3), soft = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3)/2, mix = (a, b, k) => a + (b - a)*k;
 const KEYS = ['x', 'y', 'z', 'w', 'h', 'rot', 'up', 'dim', 'alpha', 'gr', 'gg', 'gb'];
@@ -97,21 +97,23 @@ function mount(x) {
   addEventListener('pointermove', e => { if (!held) return; const s = held.s + (e.clientX - held.x)*.006; spinV = s - spin; spin = s; wake(); }, { passive: true }); for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => { held = null; });
   wake(); return true;
 }
-function size() { W = innerWidth; H = innerHeight; px = Math.min(devicePixelRatio || 1, 2.25); const w = Math.round(W*px), h = Math.round(H*px); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } wake(); }
+// the room there is. A keyboard that comes up for a line of text makes some browsers' page half as high: the table stays as it is, behind it
+let room = { w: 0, h: 0 }; const box = () => { const w = innerWidth, h = innerHeight, types = document.activeElement?.matches?.('textarea, [contenteditable], input:not([type=range]):not([type=checkbox])'); if (!(types && w === room.w && h < room.h*.86)) room = { w, h }; return room; };
+function size() { ({ w: W, h: H } = box()); cv.style.height = H + 'px'; px = Math.min(devicePixelRatio || 1, 2.25); const w = Math.round(W*px), h = Math.round(H*px); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } wake(); }
 const wake = () => { dirty = true; if (!raf && on && !document.hidden) { clearTimeout(timer); raf = requestAnimationFrame(frame); } };
 
 function set(id, x, m = {}) {
   let it = items.get(id); const g = x.glow; x = { ...x, ...(g !== undefined ? { gr: g ? g[0] : 0, gg: g ? g[1] : 0, gb: g ? g[2] : 0 } : null) }; delete x.glow;
-  if (!it) { it = { id, x: 0, y: 0, z: 0, w: 60, h: 90, rot: 0, up: 0, dim: 0, alpha: 1, gr: 0, gg: 0, gb: 0, bend: 0, face: 0, back: 0, kind: 0, n: ++order, a: null, ...(m.from || null) }; items.set(id, it); if (!m.from) { Object.assign(it, x); wake(); return Promise.resolve(); } }
+  if (!it) { it = { id, x: 0, y: 0, z: 0, w: 60, h: 90, rot: 0, up: 0, dim: 0, alpha: 1, gr: 0, gg: 0, gb: 0, bend: 0, face: 0, back: 0, kind: 0, n: ++order, a: null, ...(m.from || null) }; it.base = it.z; items.set(id, it); if (!m.from) { Object.assign(it, x); it.base = it.z; wake(); return Promise.resolve(); } }
   for (const k of ['face', 'back', 'kind']) if (x[k] !== undefined) it[k] = x[k]; const to = {}, base = it.a ? it.a.to : it; let any = false; for (const k of KEYS) if (x[k] !== undefined) { to[k] = x[k]; if (Math.abs(base[k] - x[k]) > 1e-4) any = true; }
   if (!any) return it.a ? it.a.p : Promise.resolve(); if (it.a) for (const k in it.a.to) if (!(k in to)) to[k] = it.a.to[k]; it.a?.ok();
-  const ms = less.matches || document.hidden ? 0 : m.ms ?? 380; if (m.order !== false && (to.x !== undefined && Math.abs(to.x - it.x) > 1 || to.y !== undefined && Math.abs(to.y - it.y) > 1)) it.n = ++order; if (!ms) { it.a = null; Object.assign(it, to); wake(); return Promise.resolve(); }
-  const from = {}; for (const k in to) from[k] = it[k]; let ok; const p = new Promise(r => { ok = r; }), far = Math.hypot((to.x ?? it.x) - it.x, (to.y ?? it.y) - it.y); it.a = { from, to, t: now() + (m.delay || 0), ms, lift: m.lift ?? Math.min(90, far*.22), turn: (m.spin || 0)*Math.PI*2, bend: Math.min(1, far/420), p, ok, e: m.ease || 'soft', land: m.land }; wake(); return p;
+  const rest = to.z ?? (it.a ? it.a.b1 : it.base); delete to.z; const ms = still || less.matches || document.hidden ? 0 : m.ms ?? 380; if (m.order !== false && (to.x !== undefined && Math.abs(to.x - it.x) > 1 || to.y !== undefined && Math.abs(to.y - it.y) > 1)) it.n = ++order; if (!ms) { it.a = null; Object.assign(it, to); it.z = it.base = rest; if (m.face !== undefined) { it.face = m.face; it.up = 1; } wake(); return Promise.resolve(); }
+  const from = {}; for (const k in to) from[k] = it[k]; let ok; const p = new Promise(r => { ok = r; }), far = Math.hypot((to.x ?? it.x) - it.x, (to.y ?? it.y) - it.y); it.a = { from, to, t: now() + (m.delay || 0), ms, b0: it.base, b1: rest, over: it.z - it.base, face: m.face, lift: m.lift ?? Math.min(90, far*.22), turn: (m.spin || 0)*Math.PI*2, bend: Math.min(1, far/420), p, ok, e: m.ease || 'soft', land: m.land }; wake(); return p;
 }
 function step(t) {
   let busy = false;
-  for (const it of items.values()) { const a = it.a; if (!a) continue; const k = (t - a.t)/a.ms; if (k < 0) { busy = true; continue; } if (k >= 1) { Object.assign(it, a.to); it.bend = 0; it.a = null; a.land?.(); a.ok(); if (it.gone) items.delete(it.id); busy = true; continue; }
-    const e = a.e === 'out' ? ease(k) : soft(k); for (const q in a.to) it[q] = mix(a.from[q], a.to[q], e); it.z = mix(a.from.z ?? it.z0 ?? 0, a.to.z ?? it.z, e) + Math.sin(Math.PI*e)*a.lift; if (a.to.z === undefined) { it.z0 ??= a.from.z ?? 0; it.z = it.z0 + Math.sin(Math.PI*e)*a.lift; } if (a.turn) it.rot = mix(a.from.rot ?? it.rot, a.to.rot ?? it.rot, e) + a.turn*(1 - e); it.bend = Math.sin(Math.PI*k)*a.bend*(it.kind ? 0 : .55); busy = true; }
+  for (const it of items.values()) { const a = it.a; if (!a) continue; const k = (t - a.t)/a.ms; if (k < 0) { busy = true; continue; } if (k >= 1) { Object.assign(it, a.to); it.z = it.base = a.b1; if (a.face !== undefined) { it.face = a.face; it.up = 1; } it.bend = 0; it.a = null; a.land?.(); a.ok(); if (it.gone) items.delete(it.id); busy = true; continue; }
+    const e = a.e === 'out' ? ease(k) : a.e === 'even' ? .5 - .5*Math.cos(Math.PI*k) : soft(k); for (const q in a.to) it[q] = mix(a.from[q], a.to[q], e); it.base = mix(a.b0, a.b1, e); it.z = it.base + a.over*(1 - e) + Math.sin(Math.PI*e)*a.lift; if (a.face !== undefined && e >= .5) it.face = a.face; if (a.turn) it.rot = mix(a.from.rot ?? it.rot, a.to.rot ?? it.rot, e) + a.turn*(1 - e); it.bend = Math.sin(Math.PI*k)*a.bend*(it.kind ? 0 : .55); busy = true; }
   return busy;
 }
 // where the camera stands. In the lobby the table takes the part of the screen the card leaves free
@@ -133,15 +135,17 @@ function draw(t, ring, rc) {
   // the cards, from the lowest up
   const list = [...items.values()].filter(i => i.alpha > .004).sort((a, b) => a.z - b.z || a.n - b.n).slice(-MAX); let k = 0;
   // a pile throws one shadow, as high as the pile, and not one for each thing in it onto the others
-  const piles = new Map(); for (const i of list) { if (i.a) continue; const q = Math.round(i.w) + '|' + i.kind, l = piles.get(q) || piles.set(q, []).get(q), at = l.find(j => Math.abs(j.x - i.x) < 5 && Math.abs(j.y - i.y) < (i.kind ? 46 : 5) && Math.abs(j.ty - i.y) < 6); if (at) { at.top = i.z; at.ty = i.y; i.pile = -1; } else { const j = { it: i, x: i.x, y: i.y, ty: i.y, z: i.z, top: i.z }; l.push(j); i.pile = 0; } } for (const l of piles.values()) for (const j of l) j.it.pile = Math.min(.45, (j.top - j.z)/200);
-  for (const i of list) { const pile = i.a ? 0 : i.pile, kind = pile < 0 ? i.kind ? 2 : -1 : i.kind + pile; data.set([i.x - W/2, H/2 - i.y, i.z, -i.rot, i.w, i.h, 1 - i.up, i.bend, i.face, i.back, kind, i.alpha, i.gr, i.gg, i.gb, i.dim], k); k += N; }
+  const piles = new Map(); for (const i of list) { if (i.a && i.kind) continue; const q = Math.round(i.w) + '|' + i.kind, l = piles.get(q) || piles.set(q, []).get(q), at = l.find(j => Math.abs(j.x - i.x) < 5 && Math.abs(j.y - i.y) < (i.kind ? 46 : 5) && Math.abs(j.ty - i.y) < 6 && Math.abs(j.top - i.z) < 16); if (at) { at.top = i.z; at.ty = i.y; i.pile = -1; } else { const j = { it: i, x: i.x, y: i.y, ty: i.y, z: i.z, top: i.z }; l.push(j); i.pile = 0; } } for (const l of piles.values()) for (const j of l) j.it.pile = Math.min(.45, (j.top - j.z)/200);
+  // cards close over one another darken the cloth once: the nearer a card is to one below it, the less of a shadow it adds
+  const low = []; for (const i of list) { i.weak = 0; if (i.kind) continue; let near = 26; for (const j of low) if (Math.abs(j.z - i.z) < 16) near = Math.min(near, Math.hypot(j.x - i.x, j.y - i.y)); i.weak = 1 - near/26; low.push(i); }
+  for (const i of list) { const pile = i.a && i.kind ? 0 : i.kind ? i.pile : Math.max(0, i.pile), kind = pile < 0 ? i.kind ? 2 : -1 : i.kind + pile; data.set([i.x - W/2, H/2 - i.y, i.z, -i.rot, i.w, i.h, 1 - i.up, i.bend, i.face, i.back, kind, i.alpha, i.gr, i.gg, i.gb, i.dim + 4*Math.round(i.weak*100)], k); k += N; }
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.useProgram(pc); shared(pc.u); gl.uniform4f(pc.u.uV, V[0], V[1], W - (dx < 0 ? dx/px : 0), V[3]); gl.uniform4f(pc.u.uG, o.cols, o.rows, 0, o.corner ?? .08); gl.uniform1f(pc.u.uPx, px*(cam.zoom || 1)); gl.uniform2f(pc.u.uAsp, W, H); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data.subarray(0, k)); gl.drawArraysInstanced(gl.TRIANGLES, 0, mount.n, k/N);
 }
 const S = window.CardsScene = {
-  mount, set, view, get on() { return on; }, get at() { return name; }, has: id => items.has(id), get: id => items.get(id), wake,
+  mount, set, view, box, still(v) { still = v; }, get on() { return on; }, get at() { return name; }, has: id => items.has(id), get: id => items.get(id), wake,
   drop(id, x, m) { const it = items.get(id); if (!it) return Promise.resolve(); if (!x) { it.a?.ok(); items.delete(id); wake(); return Promise.resolve(); } it.gone = false; return set(id, x, m).then(() => { if (items.get(id) === it) { items.delete(id); wake(); } }); },
   clear() { for (const i of items.values()) i.a?.ok(); items.clear(); wake(); }, table(t) { Object.assign(tab, t); wake(); },
-  lamp(x, y, c, s = .5) { Object.assign(lampTo, { x, y, c, s }); wake(); }, ring(x, y, c, s = .8, size = 320, ms = 1000) { if (less.matches) return; rings.length = 0; rings.push({ x, y, c, s, size, ms, t: now() }); wake(); }, tone(c) { toneTo = c; }, hush(v) { hushTo = v; wake(); },
+  lamp(x, y, c, s = .5) { Object.assign(lampTo, { x, y, c, s }); wake(); }, ring(x, y, c, s = .8, size = 320, ms = 1000) { if (less.matches || still) return; rings.length = 0; rings.push({ x, y, c, s, size, ms, t: now() }); wake(); }, tone(c) { toneTo = c; }, hush(v) { hushTo = v; wake(); },
   pick(x, y, test) { let best = null; for (const i of items.values()) { if (i.kind || !test(i.id)) continue; const c = Math.cos(-i.rot), s = Math.sin(-i.rot), a = i.a ? { ...i, ...i.a.to } : i, dx = x - a.x, dy = y - a.y, u = c*dx - s*dy, v = s*dx + c*dy; if (Math.abs(u) <= a.w/2 + 2 && Math.abs(v) <= a.h/2 + 3 && (!best || a.z > best.z || a.z === best.z && i.n > best.n)) best = { id: i.id, z: a.z, n: i.n }; } return best?.id ?? null; },
 };
 })();

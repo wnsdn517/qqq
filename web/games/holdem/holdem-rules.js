@@ -157,6 +157,8 @@ function create(opts) {
     const gains = {}; S.players.forEach((p, k) => { if (p.total) gains[k] = p.total; }); if (inn.length) inn.forEach((k, x) => { gains[k] = (gains[k] || 0) + Math.floor(lost/inn.length) + (x < lost % inn.length ? 1 : 0); }); else gains[i] = lost;
     S.result = { void: true, shown: [], pots: [], gains }; return pay();
   }
+  // what is carried on when seat i walks out in the middle of a hand and the cards are dealt anew: its stake stays with those still in
+  function without(i) { const lost = S.players[i].total, inn = S.players.map((p, k) => k).filter(k => k !== i && !S.players[k].out && !S.players[k].folded), ps = S.players.map((p, k) => [p.chips + (k === i ? 0 : p.total), p.out ? 1 : 0, p.place]); if (!inn.length) ps[i][0] += lost; else inn.forEach((k, x) => { ps[k][0] += Math.floor(lost/inn.length) + (x < lost % inn.length ? 1 : 0); }); if (!ps[i][0] && !ps[i][1]) { if (alive().length < 3) return null; ps[i] = [0, 1, alive().length]; } return { hand: S.hand, button: S.button, ps }; }
   // the best five of what seat i has on the table, for the light under them
   function best(i) { const own = [...S.players[i].hole, ...S.board], want = handScore(cards(i)); for (let a = 0; a < own.length; a++) for (let b = a + 1; b < own.length; b++) { const five = own.filter((_, k) => k !== a && k !== b); if (five.length === 5 && handScore(five.map(j => face[j])) === want) return five; } return own; }
 
@@ -271,7 +273,7 @@ function create(opts) {
   }
   // {k: 'raise', to}: always a move that can be made
   const ai = (i, know) => { let a = decide(i, S.players[i].hole.map(know)); if (a.k === 'raise') { const r = legal(i).raise; a = { k: 'raise', to: Math.round(Math.max(r.min, Math.min(r.max, a.to))) }; } return can(i, a) ? a : legal(i).canCheck ? { k: 'check' } : { k: 'fold' }; };
-  const G = { id: 'holdem', n, size: 52, state: S, begin, legal, can, act, need, step, gone, best, pot, ai, done: false, cards, equity, learn(j, c) { face[j] = c; }, face: j => face[j], idle: i => legal(i)?.canCheck ? { k: 'check' } : { k: 'fold' },
+  const G = { id: 'holdem', n, size: 52, state: S, begin, legal, can, act, need, step, gone, without, best, pot, ai, done: false, cards, equity, learn(j, c) { face[j] = c; }, face: j => face[j], idle: i => legal(i)?.canCheck ? { k: 'check' } : { k: 'fold' },
     get turn() { return phase === 'act' ? turn : -1; }, get over() { return phase === 'over'; }, keep: () => ({ hand: S.hand, button: S.button, ps: S.players.map(p => [p.chips, p.out ? 1 : 0, p.place]) }),
     restore(k) { S.hand = k.hand; S.button = k.button; k.ps.forEach(([c, o, pl], i) => Object.assign(S.players[i], { chips: c, out: !!o, place: pl })); phase = 'over'; }, name: s => handName(s), score: cs => handScore(cs) };
   return G;
