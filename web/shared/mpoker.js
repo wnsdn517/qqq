@@ -176,6 +176,8 @@
     const heard = Array.from({ length: size }, () => new Map());      // position -> party -> key
     const audits = new Map(), reqs = new Map(), asked = new Set(), xf = new Map(), gk = new Map(), ext = new Map();
     let deferred = [], parted = false; const partsOf = new Set();
+    const shows = new Map();      // what I have turned up, for somebody who was away
+    const late = (from, x) => { if (!deferred.some(([f, y]) => f === from && y.k === x.k && y.j === x.j && y.v === x.v)) deferred.push([from, x]); };
     const cheat = why => { if (cheated) return; cheated = true; D.cheat = why; D.onCheat && D.onCheat(why); };
     const decode = v => dec.has(hex(v)) ? dec.get(hex(v)) : null;
     const list = a => { if (!Array.isArray(a) || a.length !== size || new Set(a).size !== size) throw new Error('bad deck'); return a.map(unhex); };
@@ -252,12 +254,18 @@
         }
         case 'key': case 'show': case 'xfer': {
           if (!posOk(m.j)) return cheat('bad position');
-          if (!ready(from, m)) { if (deferred.length > 4096) return cheat('too many pending messages'); deferred.push([from, m]); return; }
+          if (!ready(from, m)) { if (deferred.length > 4096) return cheat('too many pending messages'); late(from, m); return; }
           return apply(from, m);
         }
         case 'part': {                                                // `from` goes, or has nothing more to win: its keys for all that still lies in the pile
           if (partsOf.has(from) || !m.keys || typeof m.keys !== 'object') return; partsOf.add(from);
           for (const j of Object.keys(m.keys)) { const x = { k: 'key', j: +j, v: m.keys[j] }; if (!posOk(x.j)) return cheat('bad position'); if (ready(from, x)) apply(from, x); else deferred.push([from, x]); } return;
+        }
+        // somebody was away: whoever is asked says again what it has said about the cards already dealt ('again' -> 'keys')
+        case 'again': return D.tell(from);
+        case 'keys': {
+          if (!m.keys || typeof m.keys !== 'object' || !Array.isArray(m.shows)) return; if (m.part) partsOf.add(from);
+          for (const x of [...Object.keys(m.keys).map(j => ({ k: 'key', j: +j, v: m.keys[j] })), ...m.shows.slice(0, size).map(x => ({ k: 'show', j: x?.j, v: x?.v, ks: x?.ks }))]) { if (!posOk(x.j)) return cheat('bad position'); if (known(from, x)) continue; if (ready(from, x)) apply(from, x); else late(from, x); if (cheated) return; } return retry();
         }
         case 'give': {
           if (!posOk(m.j)) return cheat('bad give');
@@ -270,8 +278,10 @@
       }
     }
     // a message about position j can only be judged once every earlier request has been applied (and, for a transfer, the chain before it)
+    const known = (from, m) => m.k === 'key' ? heard[m.j].get(from) === unhex(m.v) : m.k === 'show' && D.shown.has(m.j) && read(m.j, withKeys(m, from)) === D.shown.get(m.j);      // said once more
     function ready(from, m) {
-      if (D.owner[m.j] === 'pile') return false;
+      if (D.owner[m.j] === 'pile') return false; if (known(from, m)) return true;
+      if (m.k === 'show' && D.owner[m.j] === from) for (let q = 0; q < n; q++) if (q !== me && q !== from && !heard[m.j].has(q) && !m.ks?.[q]) return false;      // a key is still on its way
       return m.k === 'key' ? true : D.owner[m.j] === from;
     }
     function retry() {
@@ -284,8 +294,9 @@
       }
     }
     function apply(from, m) {
-      const j = m.j;
+      const j = m.j; if (known(from, m)) return;
       if (m.k === 'key') {
+        if (D.owner[j] === from && partsOf.has(from)) return;      // it left all its keys behind, and the card was drawn for it later
         if (D.owner[j] === from || D.owner[j] === 'pile' || D.owner[j] === 'table') return cheat('unexpected key');
         if (heard[j].has(from)) return cheat('key sent twice');
         heard[j].set(from, unhex(m.v));
@@ -361,6 +372,11 @@
     // the others can play on without me: they get my keys for every card that nobody has yet, never those for cards already held
     D.part = () => { if (!D.ready || cheated || parted) return; parted = true; const keys = {}; for (let j = 0; j < size; j++) if (D.owner[j] === 'pile') keys[j] = hex(kj[j]); send({ k: 'part', keys }); }; D.parted = q => partsOf.has(q);
     // the parties whose key for place j has not come yet
+    D.tell = to => { if (!D.ready || cheated) return; const keys = {}; for (let j = 0; j < size; j++) if (D.owner[j] === 'pile' ? parted : heard[j].has(me)) keys[j] = hex(kj[j]); send({ k: 'keys', keys, shows: [...shows.values()], part: parted }, to); };
+    D.again = to => { if (D.ready && !cheated) send({ k: 'again' }, to); };
+    // everything this party knows of the hand, for its own browser alone: with it the same hand goes on after the page was closed
+    D.save = () => D.ready && !cheated ? { me, n, size, kj: kj.map(hex), u: u.map(hex), owner: D.owner.slice(), top: D.top, heard: heard.map(h => [...h].map(([q, k]) => [q, hex(k)])), hand: [...D.hand], shown: [...D.shown], shows: [...shows.values()], parted, parts: [...partsOf] } : null;
+    if (opt.saved) { const s = opt.saved; if (s.me !== me || s.n !== n || s.size !== size) throw new Error('another hand'); kj = s.kj.map(unhex); u = s.u.map(unhex); k1 = 1n; D.owner = s.owner.slice(); D.top = s.top; s.heard.forEach((h, j) => h.forEach(([q, k]) => heard[j].set(q, unhex(k)))); s.hand.forEach(([j, c]) => D.hand.set(j, c)); s.shown.forEach(([j, c]) => D.shown.set(j, c)); s.shows.forEach(x => shows.set(x.j, x)); parted = s.parted; s.parts.forEach(q => partsOf.add(q)); D.owner.forEach((w, j) => { if (w === me && !D.hand.has(j)) asked.add(j); }); D.ready = true; }
     D.lacks = j => Array.from({ length: n }, (_, q) => q).filter(q => q !== me && q !== D.owner[j] && !heard[j].has(q));
     // ask for card j (default: the next free one); it arrives through onCard
     D.draw = j => {
@@ -379,7 +395,7 @@
     D.show = j => {
       if (!D.hand.has(j) || D.owner[j] !== me) return false;
       D.owner[j] = 'table'; D.shown.set(j, D.hand.get(j)); D.hand.delete(j);
-      send({ k: 'show', j, v: hex(kj[j]), ks: keysOf(j) }); return true;
+      const m = { k: 'show', j, v: hex(kj[j]), ks: keysOf(j) }; shows.set(j, { j, v: m.v, ks: m.ks }); send(m); return true;
     };
     // hand my card j to party `to` (pass 3 cards in Hearts, a pick in Old Maid): only `to` gets the key
     D.give = (j, to) => {
@@ -391,6 +407,7 @@
     // the whole deck once the audit is over (position -> card), for replaying a finished game
     function finish() {
       if (!myAudit || audits.size < n) return;
+      deferred = deferred.filter(([f, m]) => !(m.k === 'key' && audits.get(f)?.[m.j] === unhex(m.v)));      // keys for cards that were never dealt, from somebody who had left them behind
       if (deferred.length) return cheat('messages that never made sense: ' + deferred.length);
       const seen = new Set(); let why = ''; const order = [];
       for (let j = 0; j < size && !why; j++) {

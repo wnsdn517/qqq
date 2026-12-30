@@ -308,8 +308,8 @@ window.RummikubTable = P => {
     }
     const b = P.bar(...kids); b.style.top = geo.top - 6 + 'px'; b.style.width = wide() ? barW() + 'px' : ''; A.info();
   }
-  // the lay cannot stand: with none of my own tiles in it the turn simply ends with a draw; else my tiles come back, and the next press draws
-  function undo() { const bare = !wk.sets.some(q => q.tiles.some(mine)); sel = sel.filter(mine); fresh(); if (bare) { A.sync(240); return take(); } P.sound('slide'); P.say('패가 돌아왔어요', st().top < 106 ? '한 번 더 누르면 하나 뽑아요' : '한 번 더 누르면 넘어가요', 'soft', 1700); moves(); A.sync(300); }
+  // the lay cannot stand: everything goes back to where it was, and the next press draws. The arrow back brings the work out again
+  function undo() { const was = [...past, copy()]; sel = []; fresh(); past = was; P.sound('slide'); P.say('패가 돌아왔어요', st().top < 106 ? '한 번 더 누르면 하나 뽑아요' : '한 번 더 누르면 넘어가요', 'soft', 1700); moves(); A.sync(300); }
   function commit() { const v = verdict(); if (!v.ok || !v.laid) return; sel = sel.filter(j => wk.rack.includes(j)); const key = x => x.slice().sort((a, b) => a - b).join(), was = new Map(st().table.map(x => [key(x), x])); P.act({ k: 'lay', sets: wk.sets.map(x => (was.get(key(x.tiles)) && sig([neat(was.get(key(x.tiles)))]) === sig([x]) ? was.get(key(x.tiles)) : x.tiles).slice()) }); }
   // ---- the hand ----
   function tileAt(x, y) { let best = null, far = 1e9; for (const k in base) { const f = frame(base[k]), pad = Math.max(3, (38 - f.w)/2); if (x < f.x - pad || y < f.y - 5 || x > f.x + f.w + pad || y > f.y + f.h + 9) continue; const d = Math.hypot(x - f.x - f.w/2, (y - f.y - f.h/2)*.6); if (d < far) { far = d; best = +k; } } return best; }
@@ -336,7 +336,7 @@ window.RummikubTable = P => {
   A.tap = (x, y) => {
     const d = drag; drag = null; document.body.style.cursor = ''; if (!d || over) return; if (d.on) { if (!held.length) return; const js = held, to = aim(spot, x, y - (d.touch ? LIFT : 0)); held = []; return drop(to, js, d.was); }
     const j = d.j, table = j !== null && !wk.rack.includes(j), t = performance.now(), my = myTurn(); if (!my && table) return;
-    if (my && j === null && !sel.length && onPile(x, y)) return take();
+    if (my && j === null && !sel.length && onPile(x, y)) return verdict().laid ? P.say('만들던 패가 있어요', '되돌린 뒤에 뽑을 수 있어요', 'soft', 1700) : take();      // a stray touch must not throw the work away
     if (my && j !== null && last.j === j && t - last.t < 400 && wk.rack.includes(j)) { last.j = -1; sel = [j]; const i = wk.sets.findIndex(s => valid(s.tiles) && fitOne(s.tiles, j)); if (i >= 0) return put({ kind: 'set', i }); sel = []; P.say('맞는 묶음이 없어요', '', 'soft', 1000); moves(); return A.sync(160); }      // twice: to where it fits
     last = { j, t }; if (sel.length && !(j !== null && sel.includes(j)) && (j === null || table)) { const to = under(x, y, sel); if (!my && to?.kind !== 'rack') sel = []; else if (to && !(to.kind === 'set' && wk.sets[to.i].tiles.some(q => sel.includes(q)))) return put(aim(to, x, y)); }
     if (j !== null) { sel = sel.includes(j) ? sel.filter(q => q !== j) : [...sel, j]; news = new Set(); P.sound('slide'); } moves(); A.sync(130);
