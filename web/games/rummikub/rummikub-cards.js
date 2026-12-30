@@ -22,5 +22,5 @@ function draw(i) {
 }
 window.RummikubCards = { W, H, cols: 11, rows: 10, BACK: 106, RACK: 107,
   sheet() { const v = document.createElement('canvas'); v.width = W*11; v.height = H*10; g = v.getContext('2d'); for (let i = 0; i < 108; i++) { g.save(); g.translate(i % 11*W, Math.floor(i/11)*H); g.beginPath(); g.rect(0, 0, W, H); g.clip(); draw(i); g.restore(); } return v; },
-  picture(id, w = 58) { const v = document.createElement('canvas'), d = Math.min(3, devicePixelRatio || 1); v.width = w*d; v.height = w*d*H/W; g = v.getContext('2d'); g.scale(w*d/W, w*d/W); g.beginPath(); g.roundRect(0, 0, W, H, 24); g.clip(); draw(id < 0 ? 106 : id); return v; } };
+  picture(id, w = 58) { const v = document.createElement('canvas'), d = Math.min(3, devicePixelRatio || 1); v.width = w*d; v.height = w*d*H/W; g = v.getContext('2d'); g.scale(w*d/W, w*d/W); g.beginPath(); g.roundRect(0, 0, W, H, 24); g.clip(); draw(id < 0 ? 106 : Rummikub.base(id)); return v; } };
 })();

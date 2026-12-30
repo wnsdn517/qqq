@@ -5,7 +5,7 @@
 // Card ids: colour k (0 red, 1 yellow, 2 green, 3 blue) = ids k*25 .. k*25+24: 0 once, 1-9 twice, skip, reverse, +2 twice each. Wilds 100-103, wild +4 104-107. colour 4 = wild / any colour.
 (function (root) {
 'use strict';
-const SIZE = 108, SEATS_MAX = 4;
+const SIZE = 108, SEATS_MAX = 6;
 const colour = id => id >= 100 ? 4 : id/25 | 0;
 const value = id => { if (id >= 100) return id < 104 ? 13 : 14; const o = id % 25; return o === 0 ? 0 : o <= 9 ? o : o <= 18 ? o - 9 : o <= 20 ? 10 : o <= 22 ? 11 : 12; };   // 10 skip, 11 reverse, 12 +2, 13 wild, 14 +4
 const wild = v => v >= 13, pts = id => { const v = value(id); return v <= 9 ? v : v <= 12 ? 20 : 50; }, bit = c => c < 4 ? 1 << c : 0;
