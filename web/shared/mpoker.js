@@ -353,6 +353,8 @@
       D.owner[j] = who; D.top = Math.max(D.top, j + 1); if (who === me) asked.add(j); else { heard[j].set(me, kj[j]); send({ k: 'key', j, v: hex(kj[j]) }); }
       if (who === 'open' && heard[j].size === n) finishOpen(j); retry(); return true;
     };
+    // the parties whose key for place j has not come yet
+    D.lacks = j => Array.from({ length: n }, (_, q) => q).filter(q => q !== me && q !== D.owner[j] && !heard[j].has(q));
     // ask for card j (default: the next free one); it arrives through onCard
     D.draw = j => {
       if (!D.ready || cheated) return false;
