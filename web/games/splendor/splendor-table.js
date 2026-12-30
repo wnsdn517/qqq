@@ -23,18 +23,18 @@ window.SplendorTable = P => {
     P.seats.forEach((_, i) => { P.put(P.plate(i), plates[i].x, plates[i].y); }); info(); A.sync(0); if (myTurn()) moves();
   };
   // ----- the numbers -----
-  const cell = (c, cards, stones) => { const e = P.el('span', 'spc s' + c); e.append(P.el('b', '', String(cards)), P.el('i', '', String(stones))); return e; }, put = (id, cls, x, y, text) => { const e = P.label(id, cls); if (e.textContent !== text) e.textContent = text; e.dataset.noI18n = ''; return P.put(e, x, y); };
+  const cell = (c, cards, stones) => { const e = P.el('span', 'spc s' + c); e.append(P.el('b', cards ? '' : 'no', cards ? String(cards) : ''), P.el('i', stones ? '' : 'no', stones ? String(stones) : '')); return e; }, put = (id, cls, x, y, text) => { const e = P.label(id, cls); if (e.textContent !== text) e.textContent = text; e.dataset.noI18n = ''; return P.put(e, x, y); };
   function info() {
     if (!P.G || !st().bank.length) return; const s = st();
     s.players.forEach((p, i) => { P.plate(i).querySelector('.v').textContent = P.fill('{0}점', p.pts); if (i === P.me) return; const e = P.label('o' + i, 'sp-o'); e.textContent = ''; e.dataset.noI18n = ''; for (let c = 0; c < 6; c++) e.append(c < 5 ? cell(c, p.bonus[c], p.tok[c]) : cell(c, p.hole.length, p.tok[c])); P.put(e, plates[i].x, plates[i].y + (P.wide ? 52 : 38)); e.classList.toggle('off', p.folded); });
     for (let c = 0; c < 6; c++) { const b = bankAt(c), k = s.bank[c] - g.filter(x => x === c).length; put('b' + c, 'sp-n', b.x + bw*.5, b.y + bw*.36, String(k)).classList.toggle('no', !k); const a = mineAt(c), h = me().tok[c] - (back || []).filter(x => x === c).length + (back ? g.filter(x => x === c).length + (c === GOLD ? A.gold || 0 : 0) : 0);
-      if (c < 5) { const e = put('m' + c, 'sp-m s' + c, a.x, a.y, String(me().bonus[c])); e.style.width = P.wide ? '58px' : '46px'; e.classList.toggle('no', !me().bonus[c]); } put('t' + c, 'sp-n', a.x + mw*.55, a.chip + mw*.36, String(h)).classList.toggle('no', !h); }
-    put('ten', 'sp-ten', mineAt(5).x, mineAt(5).y, sum(me().tok) + ' / 10'); for (let t = 0; t < 3; t++) { const p = cardAt(t, -1); put('d' + t, 'sp-d', p.x, p.y + ch*.36, String(G().left(t))); }
+      if (c < 5) { const e = put('m' + c, 'sp-m s' + c, a.x, a.y, me().bonus[c] ? String(me().bonus[c]) : ''); e.style.width = P.wide ? '58px' : '46px'; e.classList.toggle('no', !me().bonus[c]); } put('t' + c, 'sp-n', a.x + mw*.55, a.chip + mw*.36, String(h)).classList.toggle('no', !h); }
+    { const k = sum(me().tok); put('ten', 'sp-ten', mineAt(5).x, mineAt(5).y, k + ' / 10').classList.toggle('no', k < 8); } for (let t = 0; t < 3; t++) { const p = cardAt(t, -1); put('d' + t, 'sp-d', p.x, p.y + ch*.36, String(G().left(t))); }
   }
   // ----- where a thing lies -----
   const mark = j => sel?.j === j ? [1, .82, .3] : guest?.includes(j) ? [.7, .5, 1] : null, able = j => myTurn() && window.Fx?.hints.on !== false && !back && know(j) !== undefined && !!G().price(P.me, know(j));
   function spot(j) {
-    const s = st(), f = know(j), up = f === undefined ? 0 : 1, bk = 100 + Splendor.tierOf(j) % 3, base = { face: f ?? 0, back: bk, up, rot: 0, alpha: 1, dim: 0, glow: mark(j) || (able(j) ? [.30, .95, .75] : null) }, big = sel?.j === j ? 1.08 : hov === j ? 1.04 : 1;
+    const s = st(), f = know(j), up = f === undefined ? 0 : 1, bk = 100 + Splendor.tierOf(j) % 3, base = { face: f ?? 0, back: bk, up, rot: 0, alpha: 1, dim: 0, glow: mark(j) || (able(j) ? [.42, .46, .62] : null) }, big = sel?.j === j ? 1.08 : hov === j ? 1.04 : 1;
     for (let t = 0; t < 3; t++) { const i = s.show[t].indexOf(j); if (i >= 0) return { ...base, ...cardAt(t, i), w: cw*big, h: ch*big, z: sel?.j === j ? 22 : 3 }; }
     let i = s.guests.indexOf(j); if (i >= 0) return { ...base, ...nobleAt(i, s.guests.length), w: gw, h: gw, z: 3 };
     i = me().hole.indexOf(j); if (i >= 0) return { ...base, ...holeAt(i), w: hw*big, h: hw*RT*big, z: sel?.j === j ? 22 : 4 };
@@ -93,22 +93,22 @@ window.SplendorTable = P => {
     if (!myTurn()) return; const s = st();
     if (guest) return bar(P.el('p', 'cp-note', '어느 귀족을 부를까요?'), cancel());
     if (back) { const left = back.need - back.length, b = P.button('돌려주기', () => go({ ...next, back: back.slice() }), 'primary'); b.disabled = left > 0; return bar(P.el('p', 'cp-note', left ? P.fill('10개까지 가질 수 있어요. 돌려줄 보석을 {0}개 누르세요', left) : '이대로 돌려줄까요?'), cancel(), b); }
-    if (g.length) { const b = P.button('가져오기', () => send({ k: 'take', g: g.slice() }), 'primary'); b.disabled = !fits(); return bar(cancel(), b); }
+    if (g.length) { const b = P.button('가져오기', () => send({ k: 'take', g: g.slice() }), 'primary'); b.disabled = !fits(); return bar(b); }
     if (sel) {
-      const id = sel.j === undefined ? undefined : know(sel.j), kids = [cancel()], kept = me().hole.includes(sel.j); if (!kept) { const b = P.button('찜하기', () => send(sel.j === undefined ? { k: 'keep', t: sel.t } : { k: 'keep', j: sel.j })); b.append(P.el('small', '', me().hole.length > 2 ? '3장까지 돼요' : s.bank[GOLD] ? '황금 1개를 받아요' : '황금이 없어요')); b.disabled = me().hole.length > 2; kids.push(b); }
+      const id = sel.j === undefined ? undefined : know(sel.j), kids = [], kept = me().hole.includes(sel.j); if (!kept) { const b = P.button('찜하기', () => send(sel.j === undefined ? { k: 'keep', t: sel.t } : { k: 'keep', j: sel.j })); b.append(P.el('small', '', me().hole.length > 2 ? '3장까지 돼요' : s.bank[GOLD] ? '황금 1개를 받아요' : '황금이 없어요')); b.disabled = me().hole.length > 2; kids.push(b); }
       if (id !== undefined) { const pay = G().price(P.me, id), b = P.button('사기', () => buy(sel.j), 'primary'); b.append(P.el('small', '', !pay ? '보석이 모자라요' : pay[GOLD] ? P.fill('황금 {0}개 사용', pay[GOLD]) : sum(pay) ? P.fill('보석 {0}개', sum(pay)) : '공짜')); b.disabled = !pay; kids.push(b); } return bar(...kids);
     }
     const stuck = !s.bank.slice(0, 5).some(x => x) && me().hole.length > 2 && ![...s.show.flat(), ...me().hole].some(j => j !== null && know(j) !== undefined && G().price(P.me, know(j))); if (stuck) return bar(P.button('넘기기', () => go({ k: 'pass' })));
-    bar(P.el('p', 'cp-note', '보석이나 카드를 누르세요'));
+    if (me().cards.length || sum(me().tok)) P.bar(); else bar(P.el('p', 'cp-note', '보석이나 카드를 누르세요'));      // said once, at the first turn
   }
   const near = (x, y, p, w, h = w) => Math.abs(x - p.x) < w/2 && Math.abs(y - p.y) < h/2, hit = (x, y) => { const id = S.pick(x, y, i => i[0] === 'c' && on.has(+i.slice(1))); if (id) return { j: +id.slice(1) }; for (let t = 0; t < 3; t++) if (near(x, y, cardAt(t, -1), cw + 6, ch + 6)) return { t }; for (let c = 0; c < 6; c++) { if (near(x, y, bankAt(c), bw + 12, bw + 18)) return { bank: c }; const a = mineAt(c); if (near(x, y, { x: a.x, y: a.chip }, 50, 40)) return { own: c }; } return null; };
   A.hover = (x, y, mouse) => { if (!mouse) return; const h = ready ? hit(x, y) : null, j = h?.j !== undefined && !st().guests.includes(h.j) ? h.j : null, act = myTurn() && (back ? h?.own !== undefined : guest ? guest.includes(h?.j) : j !== null || h?.t !== undefined || h?.bank !== undefined && h.bank < 5); document.body.style.cursor = act ? 'pointer' : ''; if (j !== hov) { hov = j; A.sync(110); } };
   A.tap = (x, y) => {
-    if (!ready || !myTurn()) return; const h = hit(x, y), s = st(); if (!h) { if (sel) { sel = null; A.sync(120); moves(); } return; }
+    if (!ready || !myTurn()) return; const h = hit(x, y), s = st(); if (!h) { if (sel || g.length) { sel = null; g = []; A.sync(120); moves(); } return; }
     if (guest) { if (guest.includes(h.j)) go({ ...next, v: h.j }); return; }
     if (back) { const c = h.own; if (c === undefined) return; const have = me().tok[c] + (next.k === 'take' ? next.g.filter(x => x === c).length : c === GOLD ? A.gold : 0) - back.filter(x => x === c).length; if (have > 0 && back.length < back.need) { back.push(c); P.sound('stone', x); } else { const need = back.need, i = back.lastIndexOf(c); if (i >= 0) { back.splice(i, 1); back.need = need; } } A.sync(120); return moves(); }
     if (h.bank !== undefined) {
-      const c = h.bank; sel = null; if (c === GOLD) { g = []; A.sync(120); moves(); return P.say('황금은 카드를 찜하면 받아요', '', 'soft', 1300); } const k = g.filter(q => q === c).length;
+      const c = h.bank; sel = null; if (c === GOLD) { g = []; A.sync(120); return bar(P.el('p', 'cp-note', '황금은 카드를 찜하면 받아요')); } const k = g.filter(q => q === c).length;
       if (k === 1 && g.length === 1 && s.bank[c] >= 4) g.push(c); else if (k) g = g.filter(q => q !== c); else if (!s.bank[c]) return; else if (g.length === 3 || g.length === 2 && g[0] === g[1]) { P.sound('thud'); return; } else g.push(c); P.sound('stone', x); A.sync(130); return moves();
     }
     if (h.own !== undefined || h.j !== undefined && s.guests.includes(h.j)) return; g = []; const same = sel && sel.j === h.j && sel.t === h.t; sel = same ? null : h; P.sound('slide', x); A.sync(130); moves();

@@ -15,7 +15,7 @@ function text(t, x, y, size, col, edge, stroke = 0) { g.font = `850 ${size}px ${
 // a ground of large facets: finer from row to row
 function ground(seed, a, b, n) {
   let s = seed*7919 + 17; const r = () => (s = (s*16807) % 2147483647)/2147483647, P = [], cx = n, cy = Math.round(n*1.4); for (let y = 0; y <= cy; y++) for (let x = 0; x <= cx; x++) P.push([(x + (x && x < cx ? (r() - .5)*.8 : 0))*W/cx, (y + (y && y < cy ? (r() - .5)*.8 : 0))*H/cy]);
-  g.fillStyle = b; g.fillRect(0, 0, W, H); const at = (x, y) => P[y*(cx + 1) + x]; for (let y = 0; y < cy; y++) for (let x = 0; x < cx; x++) for (const t of r() < .5 ? [[at(x, y), at(x + 1, y), at(x, y + 1)], [at(x + 1, y), at(x + 1, y + 1), at(x, y + 1)]] : [[at(x, y), at(x + 1, y), at(x + 1, y + 1)], [at(x, y), at(x + 1, y + 1), at(x, y + 1)]]) { const my = (t[0][1] + t[1][1] + t[2][1])/3/H, f = mix(a, b, Math.max(0, Math.min(1, my*.95 + (r() - .5)*.42))); path(t); g.fillStyle = g.strokeStyle = f; g.lineWidth = 1; g.fill(); g.stroke(); }
+  g.fillStyle = b; g.fillRect(0, 0, W, H); const at = (x, y) => P[y*(cx + 1) + x]; for (let y = 0; y < cy; y++) for (let x = 0; x < cx; x++) for (const t of r() < .5 ? [[at(x, y), at(x + 1, y), at(x, y + 1)], [at(x + 1, y), at(x + 1, y + 1), at(x, y + 1)]] : [[at(x, y), at(x + 1, y), at(x + 1, y + 1)], [at(x, y), at(x + 1, y + 1), at(x, y + 1)]]) { const my = (t[0][1] + t[1][1] + t[2][1])/3/H, f = mix(a, b, Math.max(0, Math.min(1, my*.95 + (r() - .5)*.13))); path(t); g.fillStyle = g.strokeStyle = f; g.lineWidth = 1; g.fill(); g.stroke(); }
 }
 const pip = (c, n, x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = HUE[c][1]; if (!c) g.fillStyle = '#f1f5ff'; if (c === 4) g.fillStyle = '#23253a'; g.fill(); g.lineWidth = r*.13; g.strokeStyle = c ? 'rgba(255,255,255,.92)' : 'rgba(28,36,66,.85)'; g.stroke(); text(String(n), x, y, r*1.36, c ? '#fff' : INK); };
 function card(id) {
@@ -26,9 +26,9 @@ function card(id) {
 }
 function noble(id) { const k = Splendor.CARDS[id]; g.save(); g.scale(1, H/W); g.fillStyle = '#efe6ff'; g.fillRect(0, 0, W, W); const G2 = g.createLinearGradient(0, 0, W, W); G2.addColorStop(0, '#fbf7ff'); G2.addColorStop(1, '#c9b6f4'); g.fillStyle = G2; g.fillRect(0, 0, W, W);
   // a crown, and the points
-  g.fillStyle = '#6a3fd0'; path([[92, 96], [84, 34], [116, 62], [146, 20], [176, 62], [208, 34], [200, 96]]); g.fill(); g.fillRect(92, 102, 108, 14); text('3', 44, 66, 84, '#3a1f86');
+  g.fillStyle = '#6a3fd0'; path([[70, 118], [56, 22], [104, 58], [146, 10], [188, 58], [236, 22], [222, 118]].map(([x, y]) => [x - 30, y])); g.fill(); text('3', 116, 84, 58, '#fff');
   const l = k.cost.map((n, c) => [c, n]).filter(x => x[1]), s = 66, gap = (W - l.length*s)/(l.length + 1); l.forEach(([c, n], i) => { const x = gap + i*(s + gap); g.beginPath(); g.roundRect(x, 142, s, 74, 12); g.fillStyle = c === 0 ? '#ffffff' : c === 4 ? '#23253a' : HUE[c][1]; g.fill(); g.lineWidth = 5; g.strokeStyle = c ? '#fff' : '#66749c'; g.stroke(); text(String(n), x + s/2, 179, 54, c ? '#fff' : INK); }); g.restore(); }
-function back(t) { const [a, b] = [['#2dbfa6', '#06434a'], ['#ffb347', '#8a3a10'], ['#8b7bff', '#23146e']][t]; ground(900 + t, a, b, 4); g.fillStyle = 'rgba(8,8,24,.28)'; g.beginPath(); g.arc(W/2, H/2 - 14, 74, 0, TAU); g.fill(); g.fillStyle = '#fff'; path(SHAPE[0].o.map(([x, y]) => [W/2 + x*48, H/2 - 14 + y*48])); g.fill(); }
+function back(t) { const [a, b] = [['#3b3866', '#1d1b3a'], ['#453a78', '#231c48'], ['#543f92', '#2b1f5c']][t]; ground(900 + t, a, b, 4); g.fillStyle = '#fff'; path(SHAPE[0].o.map(([x, y]) => [W/2 + x*48, H/2 - 14 + y*48])); g.fill(); }
 // what lies on a stone's token: the cut stone alone, nothing round it
 const token = c => { const r = W*.42; g.save(); g.scale(1, H/W); g.lineJoin = 'round'; path(SHAPE[c].o.map(([x, y]) => [W/2 + x*r, W/2 + y*r])); g.lineWidth = 20; g.strokeStyle = '#fff'; g.stroke(); stone(c, W/2, W/2, r); g.restore(); };
 const draw = id => id >= 103 ? token(id - 103) : id >= 100 ? back(id - 100) : id >= 90 ? noble(id) : card(id);
