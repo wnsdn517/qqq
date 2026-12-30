@@ -232,7 +232,7 @@
     join(code) {
       const hostNet = hubs.get(code), net = { onLink: null, close() { } };
       later(() => {
-        const a = { onmsg: null, onclose: null }, b = { onmsg: null, onclose: null };      // a = guest side, b = host side
+        if (!hostNet) return; const a = { onmsg: null, onclose: null }, b = { onmsg: null, onclose: null };      // a = guest side, b = host side
         const mk = (self, other) => ({
           send: m => { m = JSON.parse(JSON.stringify(m)); later(() => other.onmsg && other.onmsg(m)); },
           close: () => later(() => { other.onclose && other.onclose(); }),
@@ -264,12 +264,12 @@
     // host: resolves with the net once the code is registered at the broker (rejects when the code is taken)
     async host(gameId, code, onState) {
       await loadPeer();
-      const net = { onLink: null, peer: null, close() { try { net.peer.destroy(); } catch { } } };
+      const net = { onLink: null, peer: null, shut: false, close() { net.shut = true; try { net.peer.destroy(); } catch { } } };      // shut: closing tells of a lost broker too, and must not call it again
       await new Promise((ok, bad) => {
         const peer = net.peer = new root.Peer(PREFIX + gameId + '-' + code, { config: { iceServers: ICE } });
         peer.on('open', ok); peer.on('error', e => { if (e && e.type === 'unavailable-id') bad(new Error('taken')); else if (onState) onState(e); });
         peer.on('connection', conn => { conn.on('open', () => net.onLink && net.onLink(wrap(conn))); });
-        peer.on('disconnected', () => { try { peer.reconnect(); } catch { } });
+        peer.on('disconnected', () => { if (!net.shut) try { peer.reconnect(); } catch { } });
       });
       return net;
     },

@@ -194,7 +194,8 @@
       if (!opt.yield) return cont(arr.map(f));
       const out = new Array(arr.length); let i = 0;
       const step = () => {
-        try { const end = Math.min(arr.length, i + 3); for (; i < end; i++) out[i] = f(arr[i], i); } catch (e) { return cheat('bad message: ' + e.message); }
+        try { const end = typeof document !== 'undefined' && document.hidden ? arr.length : Math.min(arr.length, i + 3);      // a hidden page gets its timers once a second
+          for (; i < end; i++) out[i] = f(arr[i], i); } catch (e) { return cheat('bad message: ' + e.message); }
         if (i < arr.length) { setTimeout(step, 0); if (D.onProgress) D.onProgress(i, arr.length); } else cont(out);
       };
       step();
