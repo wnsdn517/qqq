@@ -12,16 +12,17 @@ let used = '';      // which way worked last: a line that breaks is mended the s
 
 // ---------- one channel of the server: whoever knows the id of the host can speak there ----------
 function channel(id, { on, up, down }) {
-  const C = { ok: false, shut: false }, S = window.Records?.server; let ws = null, ref = 0, beat = 0, tries = 0, t = 0; const topic = 'realtime:qqq-l-' + id;
+  const C = { ok: false, shut: false }, S = window.Records?.server; let ws = null, ref = 0, heard = 0, beat = 0, tries = 0, t = 0; const topic = 'realtime:qqq-l-' + id;
   const put = o => { try { ws?.readyState === 1 && ws.send(JSON.stringify({ topic, ...o, ref: String(++ref) })); } catch { } };
   function open() {
     if (C.shut || !S) return; let me; try { me = ws = new WebSocket(`wss://${S.host}/realtime/v1/websocket?vsn=1.0.0&apikey=${S.key}`); } catch { return again(); }
     const late = setTimeout(() => { try { me.close(); } catch { } end(); }, 9000), end = () => { if (ws !== me) return; ws = null; clearTimeout(late); clearInterval(beat); const was = C.ok; C.ok = false; if (was) down?.(); again(); };
-    me.onopen = () => { put({ event: 'phx_join', payload: { config: { broadcast: { self: false }, private: false } } }); beat = setInterval(() => put({ topic: 'phoenix', event: 'heartbeat', payload: {} }), 25000); };
-    me.onmessage = e => { if (ws !== me) return; let m; try { m = JSON.parse(e.data); } catch { return; } if (m.topic !== topic) return; if (m.event === 'phx_reply' && !C.ok && m.payload?.status === 'ok') { clearTimeout(late); C.ok = true; tries = 0; up?.(); } else if (m.event === 'phx_error' || m.event === 'phx_close') { try { me.close(); } catch { } end(); } else if (m.event === 'broadcast' && m.payload?.event === 'l' && m.payload.payload) on(m.payload.payload); };
+    me.onopen = () => { put({ event: 'phx_join', payload: { config: { broadcast: { self: false }, private: false } } }); heard = Date.now(); let last = heard; beat = setInterval(() => { const now = Date.now(); if (now - last < 40000 && now - heard > 40000) { try { me.close(); } catch { } return end(); } last = now; put({ topic: 'phoenix', event: 'heartbeat', payload: {} }); }, 15000); };      // the server answers each: a line that died without a word is noticed
+    me.onmessage = e => { if (ws !== me) return; heard = Date.now(); let m; try { m = JSON.parse(e.data); } catch { return; } if (m.topic !== topic) return; if (m.event === 'phx_reply' && !C.ok && m.payload?.status === 'ok') { clearTimeout(late); C.ok = true; tries = 0; up?.(); } else if (m.event === 'phx_error' || m.event === 'phx_close') { try { me.close(); } catch { } end(); } else if (m.event === 'broadcast' && m.payload?.event === 'l' && m.payload.payload) on(m.payload.payload); };
     me.onclose = me.onerror = end;
   }
   const again = () => { if (C.shut) return; clearTimeout(t); t = setTimeout(open, Math.min(15000, 800*2 ** tries++)); };
+  C.renew = () => { if (C.shut) return; const w = ws, was = C.ok; ws = null; clearInterval(beat); C.ok = false; try { w?.close(); } catch { } if (was) down?.(); tries = 0; clearTimeout(t); open(); };
   C.say = p => put({ event: 'broadcast', payload: { type: 'broadcast', event: 'l', payload: p } }); C.close = () => { C.shut = true; clearTimeout(t); clearInterval(beat); const w = ws; ws = null; setTimeout(() => { try { w?.close(); } catch { } }, 250); }; open(); return C;
 }
 
@@ -86,6 +87,8 @@ function LinkPeer(id, opts) {
     const L = shell(null, to); L.metadata = o.metadata; let went = false; const go = () => { if (went || L.open || L.dead || !can || !here()) return; went = true; L.relaying = true; knock(L); }; L.other = go;
     if (direct()) try { const c = real.connect(to, o); if (c) L.direct(c); } catch { } if (can) setTimeout(go, !direct() ? 0 : used === 'relay' ? 900 : HEAD); return L;
   };
+  // the net was gone and is back: what stood before is dead, though nobody may have said so yet
+  P.renew = () => { if (!here()) return; try { if (real && !real.destroyed) { if (!real.disconnected) real.disconnect(); real.reconnect(); } } catch { } chan?.renew(); };
   P.reconnect = () => { if (real && !real.destroyed && real.disconnected) real.reconnect(); }; P.destroy = () => { if (P.destroyed) return; for (const L of [...conns]) L.close(); P.destroyed = true; clearTimeout(mend); try { real?.destroy(); } catch { } chan?.close(); };
   setTimeout(() => { if (!here()) return; dial(); if (id) setTimeout(listen, real ? 1200 : 0); else if (can) setTimeout(tell, real ? 3500 : 0); }, 0); return P;
 }

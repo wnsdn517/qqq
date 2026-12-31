@@ -40,7 +40,8 @@ function create(opts = {}) {
   function out(q, ev) { if (!P(q).done && !hidden(q).length) { P(q).done = true; S.order.push(q); ev.push({ k: 'out', p: q }); } }
   function fold(s) {      // the tiles of one who has gone stay where they are, dark
     const on = turn, was = phase, asked = S.ask; P(s).folded = true; if (S.drawn >= 0 && (on === s && was !== 'answer' || asked?.s === s)) S.drawn = -1; const ev = [{ k: 'fold', p: s }]; if (live().length < 2) { phase = 'show'; turn = -1; return ev; }
-    if (was === 'answer' && on === s) { phase = 'guess'; turn = asked.s; S.ask = null; S.said.pop(); } else if (was === 'start' || was === 'sort') { if (on === s) { const t = nxt(s), at = x => (x - S.first + n) % n; if (at(t) <= at(s)) turnTo(t); else { phase = 'start'; turn = t; } } } else if (on === s || asked?.s === s) turnTo(nxt(s)); return ev;
+    if (was === 'show') { phase = 'show'; turn = -1; } else if (was === 'hit' && asked.q === s) { phase = 'guess'; turn = asked.s; S.hits++; S.ask = null; }
+    else if (was === 'answer' && on === s) { phase = 'guess'; turn = asked.s; S.ask = null; S.said.pop(); } else if (was === 'start' || was === 'sort') { if (on === s) { const t = nxt(s), at = x => (x - S.first + n) % n; if (at(t) <= at(s)) turnTo(t); else { phase = 'start'; turn = t; } } } else if (on === s || asked?.s === s) turnTo(nxt(s)); return ev;
   }
   function step() {
     if (phase === 'over' || need().length) return []; const ev = [];
@@ -54,7 +55,7 @@ function create(opts = {}) {
     const rest = live().sort((a, b) => hidden(b).length - hidden(a).length || a - b); S.liars = SEATS.filter(s => !P(s).folded && (S.no.some(([j, v]) => P(s).hole.includes(j) && f(j) !== undefined && num(f(j)) === v) || !inOrder(P(s).hole.map(f).filter(x => x !== undefined))));
     const rank = [...rest.filter(s => !S.liars.includes(s)), ...S.order.slice().reverse().filter(s => !S.liars.includes(s)), ...S.liars], places = SEATS.map(s => { const i = rank.indexOf(s); return i < 0 ? 0 : i + 1; }); S.result = { w: rank[0] ?? -1, places, left: SEATS.map(s => P(s).folded ? 0 : hidden(s).length) }; S.players.forEach((p, i) => { p.score = S.result.w === i ? 1 : 0; }); phase = 'over'; turn = -1; S.first = (S.first + 1) % n; G.done = true;
   }
-  function gone(s) { if (phase === 'over') return []; if (s >= 0 && !P(s).folded && live().length === 2) return fold(s); S.hand = Math.max(0, S.hand - 1); S.result = { w: -1, void: true, places: SEATS.map(() => 0) }; phase = 'over'; turn = -1; G.done = false; return [{ k: 'void', p: s }]; }
+  function gone(s) { if (phase === 'over') return []; if (s >= 0 && !P(s).folded && (live().length === 2 || need().some(j => owner(j) === s || j === S.drawn && S.ask?.s === s))) return fold(s); S.hand = Math.max(0, S.hand - 1); S.result = { w: -1, void: true, places: SEATS.map(() => 0) }; phase = 'over'; turn = -1; G.done = false; return [{ k: 'void', p: s }]; }
   // ----- where a tile belongs in a row, and the row of a first hand -----
   const slot = (s, id, know) => { if (num(id) === JOKER) return -1; const l = P(s).hole; let at = l.length; for (let i = l.length - 1; i >= 0; i--) { const x = know(l[i]); if (num(x) === JOKER) continue; if (key(x) > key(id)) at = i; } return at; };      // before the first that is larger; a joker beside it stays where it is
   const row = (js, know, r = opts.rand) => { const l = js.filter(j => num(know(j)) !== JOKER).sort((a, b) => key(know(a)) - key(know(b))); for (const j of js) if (num(know(j)) === JOKER) l.splice(Math.floor(r()*(l.length + 1)), 0, j); return l; };

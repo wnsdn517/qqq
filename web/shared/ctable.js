@@ -270,7 +270,7 @@
         const peer = net.peer = new root.LinkPeer(PREFIX + gameId + '-' + code, { config: { iceServers: ICE } });
         peer.on('open', () => { net.up = true; ok(); }); setTimeout(() => { if (!net.up) { net.close(); bad(new Error('timeout')); } }, 12000); peer.on('error', e => { if (e && e.type === 'unavailable-id') bad(new Error('taken')); else if (!peer.open && !peer.disconnected && !net.up) { net.close(); bad(e); } else if (onState) onState(e); });
         peer.on('connection', conn => { conn.on('open', () => net.onLink && net.onLink(wrap(conn))); });
-        peer.on('disconnected', () => { if (!net.shut) try { peer.reconnect(); } catch { } });
+        peer.on('disconnected', () => { clearTimeout(net.t); net.t = setTimeout(() => { if (!net.shut) try { peer.reconnect(); } catch { } }, 1200); }); net.renew = () => peer.renew?.();
       });
       return net;
     },
