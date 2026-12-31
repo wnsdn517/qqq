@@ -76,14 +76,33 @@ function create(opts = {}) {
     }
     return { slots, count, total };
   }
+  // the same question answered exactly, for the strongest player: every way to stand what is hidden is counted. The numbers are gone through from small to large; each goes to the next free place of a row, or lies in the pile
+  function* exact(s, know, of) {      // of: only the row of this seat, as everybody sees it
+    const kn = j => f(j) ?? know(j), rows = SEATS.filter(q => (of === undefined ? q !== s : q === of) && !P(q).folded && !P(q).done && P(q).hole.length).map(q => P(q).hole), slots = [], at = new Map(); rows.forEach(l => l.forEach(j => { if (kn(j) === undefined) { at.set(j, slots.length); slots.push({ j, c: colour(j) }); } })); const N = slots.length; if (!N) return null;
+    const used = new Set(); for (let j = 0; j < SIZE; j++) { const x = kn(j); if (x !== undefined) used.add(x); }
+    // w: how well a number fits a place. A no rules it out; who asked for it while holding this tile hardly has it
+    const w = slots.map(() => new Float64Array(13).fill(1)); for (const [c, v, own] of S.said) for (const j of own) if (at.has(j) && slots[at.get(j)].c === c) w[at.get(j)][v] = .06; for (const [j, v] of S.no) if (at.has(j)) w[at.get(j)][v] = 0;
+    const count = slots.map(() => new Float64Array(13)); let total = 0; const jo = [0, 1].map(c => { const id = c*K + JOKER; return K < 13 || used.has(id) ? [-1] : [-1, ...slots.flatMap((x, i) => x.c === c && w[i][JOKER] ? [i] : [])]; }), M = 24;
+    for (const a of jo[0]) for (const b of jo[1]) {
+      const lead = (a < 0 ? 1 : w[a][JOKER])*(b < 0 ? 1 : w[b][JOKER]), R = rows.map(l => l.filter(j => at.has(j) ? at.get(j) !== a && at.get(j) !== b : num(kn(j)) !== JOKER).map(j => at.has(j) ? { i: at.get(j) } : { k: key(kn(j)) })), mul = []; let states = 1; for (const l of R) { mul.push(states); states *= l.length + 1; }
+      const F = [new Float64Array(states)], pos = (x, r) => Math.floor(x/mul[r]) % (R[r].length + 1), moves = []; F[0][0] = 1;
+      const place = new Map(); R.forEach((l, r) => l.forEach((t, p) => { if (t.k !== undefined) place.set(t.k, [r, p]); }));
+      for (let k = 0; k < M; k++) { const c = k & 1, v = k >> 1, id = c*K + v, from = F[k], to = new Float64Array(states), mv = []; const fix = place.get(k); for (let x = 0; x < states; x++) { const y = from[x]; if (!y) continue; if (fix) { if (pos(x, fix[0]) === fix[1]) { to[x + mul[fix[0]]] += y; mv.push(x, x + mul[fix[0]], -1, 1); } continue; } to[x] += y; mv.push(x, x, -1, 1); if (used.has(id)) continue; for (let r = 0; r < R.length; r++) { const t = R[r][pos(x, r)]; if (!t || t.i === undefined || slots[t.i].c !== c) continue; const g = w[t.i][v]; if (g) { to[x + mul[r]] += y*g; mv.push(x, x + mul[r], t.i, g); } } } F.push(to); moves.push(mv); }
+      const all = F[M][states - 1]*lead; if (!all) continue; total += all; if (a >= 0) count[a][JOKER] += all; if (b >= 0) count[b][JOKER] += all; let B = new Float64Array(states); B[states - 1] = lead;
+      for (let k = M - 1; k >= 0; k--) { const C = new Float64Array(states), mv = moves[k], from = F[k], v = k >> 1; for (let q = 0; q < mv.length; q += 4) { const g = B[mv[q + 1]]*mv[q + 3]; if (!g) continue; C[mv[q]] += g; if (mv[q + 2] >= 0) count[mv[q + 2]][v] += g*from[mv[q]]; } B = C; }
+      yield;
+    }
+    return total ? { slots, count, total } : null;
+  }
   function* think(s, told, level = opts.level) {
     const own = j => P(s).hole.includes(j) || j === S.drawn && turn === s, know = j => f(j) ?? (own(j) ? told(j) : undefined);      // one browser may hold the tiles of several seats: a player looks at its own only
     const r = opts.rand, p = P(s), pick = l => l[Math.floor(r()*l.length)];
     if (phase === 'start') { const l = S.pool.slice(), js = []; while (js.length < FIRST) js.push(l.splice(Math.floor(r()*l.length), 1)[0]); return { k: 'start', js }; } if (phase === 'sort') return { k: 'sort', js: row(p.hole, know) };
     if (phase === 'answer') return { k: num(know(S.ask.j)) === S.ask.v ? 'yes' : 'no' }; const at = () => { if (S.drawn < 0) return undefined; const i = slot(s, know(S.drawn), know); return i < 0 ? Math.floor(r()*(p.hole.length + 1)) : i; };
-    if (phase === 'draw') return { k: 'draw', j: pick(S.pool) }; if (phase === 'put') return { k: 'put', at: at() };
-    if (phase === 'lose') { const l = hidden(s), gap = j => { const i = p.hole.indexOf(j), a = p.hole.slice(0, i).reverse().find(up), b = p.hole.slice(i + 1).find(up); return (b === undefined || num(f(b)) === JOKER ? 24 : key(f(b))) - (a === undefined || num(f(a)) === JOKER ? 0 : key(f(a))); }; return { k: 'open', j: level === 'easy' ? pick(l) : l.sort((a, b) => gap(a) - gap(b))[0] }; }
-    const o = yield* odds(s, know, level), all = []; if (!o) return { k: 'skip' }; o.slots.forEach((x, i) => { for (let v = 0; v < K; v++) all.push({ j: x.j, v, p: o.total ? o.count[i][v]/o.total : 1/K }); }); for (const x of all) x.w = x.p + r()*(level === 'easy' ? .16 : level === 'normal' ? .04 : .004); all.sort((a, b) => b.w - a.w); const b = all[0];
+    const clever = level === 'hard', bare = function* () { const e = yield* exact(s, () => undefined, s), m = new Map(); e?.slots.forEach((x, i) => m.set(x.j, e.count[i][num(know(x.j))]/e.total)); return m; };
+    if (phase === 'draw') { if (clever) { /* of the colour the others hide more of: what I draw, they do not have */ const c = [0, 1].map(c => SEATS.filter(q => q !== s && !P(q).folded).flatMap(hidden).filter(j => colour(j) === c).length), l = S.pool.filter(j => colour(j) === (c[0] === c[1] ? 2 : c[0] > c[1] ? 0 : 1)); if (l.length) return { k: 'draw', j: pick(l) }; } return { k: 'draw', j: pick(S.pool) }; } if (phase === 'put') return { k: 'put', at: at() };
+    if (phase === 'lose' && clever) { /* the one the others could name most surely anyway */ const m = yield* bare(); return { k: 'open', j: hidden(s).sort((a, b) => (m.get(b) || 0) - (m.get(a) || 0))[0] }; } if (phase === 'lose') { const l = hidden(s), gap = j => { const i = p.hole.indexOf(j), a = p.hole.slice(0, i).reverse().find(up), b = p.hole.slice(i + 1).find(up); return (b === undefined || num(f(b)) === JOKER ? 24 : key(f(b))) - (a === undefined || num(f(a)) === JOKER ? 0 : key(f(a))); }; return { k: 'open', j: level === 'easy' ? pick(l) : l.sort((a, b) => gap(a) - gap(b))[0] }; }
+    const o = level === 'hard' && (yield* exact(s, know)) || (yield* odds(s, know, level)), all = []; if (!o) return { k: 'skip' }; o.slots.forEach((x, i) => { for (let v = 0; v < K; v++) all.push({ j: x.j, v, p: o.total ? o.count[i][v]/o.total : 1/K }); }); for (const x of all) x.w = x.p + r()*(level === 'easy' ? .16 : level === 'normal' ? .04 : .004); all.sort((a, b) => b.w - a.w); const b = all[0];
     if (S.hits && b.p < (opts.stop?.[s] ?? { easy: .75, normal: .55, hard: .5 }[level])) return { k: 'stop', at: at() }; return { k: 'guess', j: b.j, v: b.v };
   }
   const ai = (s, know, level) => { const it = think(s, know, level); let x; do x = it.next(); while (!x.done); return x.value; };
