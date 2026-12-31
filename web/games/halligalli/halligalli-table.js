@@ -2,7 +2,7 @@
 // host has put the rings in order. window.HalliTable (the table) and window.HalliLobby (the start screen).
 (() => {
 'use strict';
-const RT = 448/320, AUTO = 3000, KEEP = 3, SEEN = 110, BLIND = 150, calmer = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const RT = 448/320, AUTO = 3000, KEEP = 3, SEEN = 90, BLIND = 150, calmer = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // a glove from above, fingers up
 const HAND = '<svg viewBox="-50 -62 100 150"><path d="M-24 84V40h48v44z" fill="var(--c)"/><path d="M-27 36h54v13h-54z" fill="#fff" stroke="#1b2430" stroke-width="3.500" stroke-linejoin="round"/><path d="M-26 36C-34 22-46 8-45-3c1-7 10-8 14-1l7 11v-43c0-11 14-11 15 0l1 22v-31c0-11 15-11 15 0v31l2-26c1-10 15-9 14 1l-1 32 4-15c3-9 15-6 13 4-3 20-5 38-13 54z" fill="#fff" stroke="#1b2430" stroke-width="3.500" stroke-linejoin="round"/></svg>';
 window.HalliTable = P => {
@@ -51,7 +51,7 @@ window.HalliTable = P => {
         if (e.good) { lit = { f: e.f, c: [1, .74, .12] }; S.ring(bell.x, bell.y, [1, .82, .30], 1.1, Math.max(W, H)*.7, 900); for (const [i, l] of (ev.find(x => x.k === 'take')?.at || []).entries()) { const j = l.at(-1); if (j !== undefined && S.has('c' + j) && HalliGalli.CARDS[G().face(j)]?.f === e.f) S.set('c' + j, { glow: lit.c, w: at[i].w*1.05, h: at[i].w*RT*1.05 }, { ms: 140, order: false }); } await P.wait(240); P.say(me ? '내가 먼저!' : P.fill('{0} 님이 먼저!', nm), P.fill('카드 {0}장', ev.find(x => x.k === 'take')?.l.length || 0), me ? 'good under' : 'under', 1050); await P.wait(330); P.sound(me ? 'good' : 'other'); }
         else { S.ring(bell.x, bell.y, [1, .12, .12], 1.1, 420, 700); await P.wait(200); P.say(e.blind ? '카드가 보이기 전에 쳤어요' : '5개가 아니에요', me ? '모두에게 한 장씩 줘요' : P.fill('{0} 님이 한 장씩 줘요', nm), 'bad under', 1500); P.sound('miss'); if (me) navigator.vibrate?.(50); await P.wait(430); }
       }
-      if (e.k === 'take') { lit = null; const way = []; P.sound('slide', at[e.p].dx); e.at.forEach((l, i) => l.slice(-KEEP).forEach((j, k) => { const id = 'c' + j; if (S.has(id)) way.push(fly(id, { ...deck(e.p, top(e.p)), z: 30 + k, glow: null }, { ms: 340, delay: i*22, lift: 60 })); })); await Promise.race([Promise.all(way), P.wait(900)]); await P.wait(0); for (const l of e.at) for (const j of l) if (S.has('c' + j)) S.drop('c' + j); told = []; piles(100); info(); }
+      if (e.k === 'take') { lit = null; const way = []; P.sound('slide', at[e.p].dx); e.at.forEach((l, i) => l.slice(-KEEP).forEach((j, k) => { const id = 'c' + j; if (!S.has(id)) S.set(id, { ...spot(i, j), z: 30 + k }, { ms: 0, order: false }); way.push(fly(id, { ...deck(e.p, top(e.p)), z: 30 + k, glow: null }, { ms: 340, delay: i*22, lift: 60 })); })); await Promise.race([Promise.all(way), P.wait(900)]); await P.wait(0); for (const l of e.at) for (const j of l) if (S.has('c' + j)) S.drop('c' + j); told = []; piles(100); info(); }
       if (e.k === 'pay') { e.to.forEach((i, k) => { const id = 'g' + k; S.set(id, { ...deck(i, top(i)), z: 40 }, { from: { ...deck(e.p, top(e.p)), z: 40 }, ms: 400, delay: k*70, lift: 60 }); }); P.sound('slide', at[e.p].dx); await P.wait(430 + e.to.length*70); e.to.forEach((_, k) => S.drop('g' + k)); told = []; piles(100); info(); }
       if (e.k === 'out') { info(); P.say(e.p === P.me ? P.fill('{0}등', e.place) : P.fill('{0} 님 탈락', nm), '', e.p === P.me ? 'bad' : '', 1300); P.sound('dead'); await P.wait(700); }
       if (e.k === 'last') { P.say('마지막 종이에요', '다음 종을 치면 끝나요', 'soft', 1900); P.sound('last'); await P.wait(1300); }
