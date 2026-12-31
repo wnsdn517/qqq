@@ -3,7 +3,7 @@
 (() => {
 'use strict';
 window.DobbleTable = P => {
-  const S = CardsScene, C = DobbleCards, A = { quiet: true }, plates = [], at = {}; let W, H, over = false, ready = false, open = false, lock = 0, sent = -1, nums = [], shown = {}, mode;
+  const S = CardsScene, C = DobbleCards, A = { quiet: true }, plates = [], at = {}; let W, H, over = false, ready = false, open = false, lock = 0, openAt = 0, sent = -1, nums = [], shown = {}, mode;
   const G = () => P.G, st = () => P.G.state, n = () => P.seats.length, felt = document.getElementById('felt'), id = j => j === undefined || j < 0 ? undefined : G().face(j), gift = () => mode === 'gift', still = matchMedia('(prefers-reduced-motion: reduce)');
   const others = () => Array.from({ length: n() - 1 }, (_, k) => (P.me + 1 + k) % n()), roles = () => gift() ? ['mid', ...others().map(s => 'o' + s)] : ['mid', 'me'], place = r => r === 'mid' ? st().mid : r === 'me' ? G().up(P.me) : G().up(+r.slice(1));
   A.layout = () => {
@@ -51,14 +51,15 @@ window.DobbleTable = P => {
       if (e.k === 'over') { A.sync(); await P.wait(500); }
     }
   };
-  A.turn = () => { nums = st().players.map(p => p.num); open = true; if (sent !== st().mid) { sent = -1; lock = Math.min(lock, performance.now() + 200); } A.sync(); P.bar(); };
+  A.turn = () => { nums = st().players.map(p => p.num); open = true; openAt = performance.now(); if (sent !== st().mid) { sent = -1; lock = Math.min(lock, performance.now() + 200); } A.sync(); P.bar(); };
   // ----- the finger -----
   function under(x, y) { let best = null; for (const r of roles()) { const p = at[r], c = shown[r]; if (c === undefined || Math.hypot(x - p.x, y - p.y) > p.d/2 + 6) continue; for (const o of C.lay(c)) { const d = C.away(o, (x - p.x)*2/p.d, (y - p.y)*2/p.d)*p.d/2; if (d < 16 && (!best || d < best.d)) best = { d, y: o.y, r }; } } return best; }
   A.down = (x, y) => {
     if (!ready || over || !open || P.eye || !G().race || sent === st().mid || performance.now() < lock) return; const h = under(x, y); if (!h) return; const a = { k: 'hit', c: st().mid, y: h.y };
     if (gift()) { const l = h.r === 'mid' ? others().filter(s => Dobble.CARDS[id(G().up(s))].includes(h.y)).sort((p, q) => st().players[p].num - st().players[q].num) : [+h.r.slice(1)]; a.to = l[0]; }
     if (G().can(P.me, a)) { sent = st().mid; mark(h.r, h.y, 'hit'); P.sound('touch', x); return void P.act(a); }
-    // a wrong picture: a moment's rest
+    // a wrong picture: a moment's rest. A finger that was still meant for the card before costs nothing
+    if (performance.now() - openAt < 450) return;
     lock = performance.now() + 1100; const e = disc(h.r, at[h.r]), i = e.querySelector(`i[data-y="${h.y}"]`); i?.classList.add('miss'); felt.classList.add('wrong'); P.sound('miss', x); navigator.vibrate?.(40); setTimeout(() => { i?.classList.remove('miss'); felt.classList.remove('wrong'); }, 1050);
   };
   A.hover = (x, y, mouse) => { if (mouse) document.body.style.cursor = ready && !over && !P.eye && under(x, y) ? 'pointer' : ''; }; A.tap = () => { }; A.pace = () => 500; A.end = () => { document.body.style.cursor = ''; felt.classList.remove('wrong'); };
