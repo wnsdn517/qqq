@@ -179,6 +179,40 @@
     const heard = Array.from({ length: size }, () => new Map());      // position -> party -> key
     const audits = new Map(), reqs = new Map(), asked = new Set(), xf = new Map(), gk = new Map(), ext = new Map();
     let deferred = [], parted = false; const partsOf = new Set();
+    // Somebody may vanish without a word, and with them their keys. So each party of three or more cuts every one of its keys into pieces, one for each of the others: all of them together make the key, any fewer say nothing.
+    // The pieces travel locked (a common secret of the two, as everything passes the host). When the table says that somebody is gone (recover), the others lay their pieces for what still lies in the pile together. After that the
+    // ones left cut theirs anew among themselves. Two alone keep no pieces: one of them would hold the whole key.
+    let group = null, dh = null, cuts = new Map(); const pubs = new Map(), pieces = new Map(), laid = new Map(), epoch = () => group.join('.'), pad = (q, from, to, j) => mod(pow(enc(j + (from < to ? 0 : size)), pow(pubs.get(q), dh, P), P), Q);
+    const slowly = (count, f, done) => { let i = 0; const step = () => { const end = opt.yield ? Math.min(count, i + 4) : count; try { for (; i < end; i++) f(i); } catch { return; } if (i < count) setTimeout(step, 0); else done(); }; step(); };
+    D.guard = set => {
+      if (!D.ready || cheated || parted) return; cuts = new Map(); group = set.length > 2 && set.includes(me) ? set.slice().sort((a, b) => a - b) : null; if (!group) return;
+      dh ||= key(); if (!pubs.has(me)) pubs.set(me, pow(enc(0), dh, P)); send({ k: 'pub', v: hex(pubs.get(me)) }); cut();
+    };
+    function cut() {
+      if (!group || cuts.size || !group.every(q => pubs.has(q))) return; const e = epoch(), others = group.filter(q => q !== me), all = others.map(() => new Array(size)), secrets = others.map(q => pow(pubs.get(q), dh, P)); cuts.set(-1, 1);
+      slowly(size, j => { let rest = kj[j]; others.forEach((q, i) => { const v = i < others.length - 1 ? rnd(Q) : rest; rest = mod(rest - v, Q); all[i][j] = hex(mod(v + mod(pow(enc(j + (me < q ? 0 : size)), secrets[i], P), Q), Q)); }); }, () => { if (!group || epoch() !== e) return; cuts = new Map(others.map((q, i) => [q, all[i]])); for (const [q, c] of cuts) send({ k: 'sh', e, c }, q); });
+    }
+    const scalar = h => { if (typeof h !== 'string' || !/^[0-9a-f]{1,64}$/.test(h)) throw new Error('bad number'); return mod(BigInt('0x' + h), Q); };
+    D.guarded = p => !!group && group.includes(p) && p !== me && pieces.get(p)?.e === epoch();
+    D.recover = p => {
+      if (!group || !group.includes(p) || p === me || cheated) return; const e = epoch(), h = pieces.get(p), left = group.filter(q => q !== p);
+      if (h?.e === e && !partsOf.has(p)) { const js = [], keys = {}; for (let j = 0; j < size; j++) if (D.owner[j] !== p && D.owner[j] !== 'table') js.push(j); slowly(js.length, i => { const j = js[i]; keys[j] = hex(mod(scalar(h.c[j]) - pad(p, p, me, j), Q)); }, () => { const m = { k: 'res', p, e, keys }; (D.said ||= []).push(m); send(m); lay(me, m); }); }
+      D.guard(left);
+    };
+    // a card of somebody who is gone that by the rules lies open already (it was played, and the line broke before it was turned up): the same pieces, for this one card
+    D.reveal = (p, j) => {
+      const e = D.said?.find(m => m.k === 'res' && m.p === p)?.e, h = pieces.get(p); if (!e || h?.e !== e || D.owner[j] !== p || D.said.some(m => m.k === 'one' && m.j === j)) return;
+      const m = { k: 'one', p, e, j, v: hex(mod(scalar(h.c[j]) - pad(p, p, me, j), Q)) }; D.said.push(m); send(m); one(me, m);
+    };
+    function one(from, m) {
+      const at = 'j' + m.j + ':' + m.p + ':' + m.e, need = String(m.e).split('.').map(Number).filter(q => q !== m.p); if (!need.includes(from) || !posOk(m.j) || D.owner[m.j] !== m.p && D.owner[m.j] !== 'pile') return; let x = laid.get(at); if (!x) { if (laid.size > 64) return; laid.set(at, x = new Map()); } x.set(from, scalar(m.v));
+      if (!x.has(me) || !need.every(q => x.has(q))) return; laid.delete(at); let v = 0n; for (const k of x.values()) v += k; const y = { k: 'show', j: m.j, v: hex(mod(v, Q)) }; shows.set(m.j, { j: m.j, v: y.v }); if (ready(m.p, y)) { apply(m.p, y); retry(); } else late(m.p, y);
+    }
+    function lay(from, m) {
+      const at = m.p + ':' + m.e, set = String(m.e).split('.').map(Number); if (!set.includes(from) || from === m.p || partsOf.has(m.p) || !m.keys || typeof m.keys !== 'object') return; let x = laid.get(at); if (!x) { if (laid.size > 16) return; laid.set(at, x = new Map()); } x.set(from, m.keys);
+      const need = set.filter(q => q !== m.p); if (!x.has(me) || !need.every(q => x.has(q))) return; laid.delete(at); partsOf.add(m.p);
+      for (const j of Object.keys(m.keys)) { if (!posOk(+j) || heard[j].has(m.p) || !need.every(q => x.get(q)[j])) continue; let v = 0n; for (const q of need) v += scalar(x.get(q)[j]); const y = { k: 'key', j: +j, v: hex(mod(v, Q)) }; if (D.owner[j] === 'table') continue; if (ready(m.p, y)) apply(m.p, y); else late(m.p, y); if (cheated) return; } retry();
+    }
     const shows = new Map();      // what I have turned up, for somebody who was away
     const late = (from, x) => { if (!deferred.some(([f, y]) => f === from && y.k === x.k && y.j === x.j && y.v === x.v)) deferred.push([from, x]); };
     const cheat = why => { if (cheated) return; cheated = true; D.cheat = why; D.onCheat && D.onCheat(why); };
@@ -265,7 +299,11 @@
           for (const j of Object.keys(m.keys)) { const x = { k: 'key', j: +j, v: m.keys[j] }; if (!posOk(x.j)) return cheat('bad position'); if (ready(from, x)) apply(from, x); else deferred.push([from, x]); } return;
         }
         // somebody was away: whoever is asked says again what it has said about the cards already dealt ('again' -> 'keys')
-        case 'again': return D.tell(from);
+        case 'again': if (group) { send({ k: 'pub', v: hex(pubs.get(me)) }, from); if (cuts.has(from)) send({ k: 'sh', e: epoch(), c: cuts.get(from) }, from); for (const x of D.said || []) send(x, from); } return D.tell(from);
+        case 'pub': { if (pubs.has(from) && pubs.get(from) !== unhex(m.v)) return; pubs.set(from, unhex(m.v)); return cut(); }
+        case 'sh': if (Array.isArray(m.c) && m.c.length === size && typeof m.e === 'string' && m.e.length < 40) pieces.set(from, { e: m.e, c: m.c }); return;
+        case 'one': if (Number.isInteger(m.p) && m.p !== me && typeof m.e === 'string') one(from, m); return;
+        case 'res': if (Number.isInteger(m.p) && m.p >= 0 && m.p < n && m.p !== me && typeof m.e === 'string') lay(from, m); return;
         case 'keys': {
           if (!m.keys || typeof m.keys !== 'object' || !Array.isArray(m.shows)) return; if (m.part) partsOf.add(from);
           for (const x of [...Object.keys(m.keys).map(j => ({ k: 'key', j: +j, v: m.keys[j] })), ...m.shows.slice(0, size).map(x => ({ k: 'show', j: x?.j, v: x?.v, ks: x?.ks }))]) { if (!posOk(x.j)) return cheat('bad position'); if (known(from, x)) continue; if (ready(from, x)) apply(from, x); else late(from, x); if (cheated) return; } return retry();
@@ -376,11 +414,11 @@
     D.part = () => { if (!D.ready || cheated || parted) return; parted = true; const keys = {}; for (let j = 0; j < size; j++) if (D.owner[j] === 'pile') keys[j] = hex(kj[j]); send({ k: 'part', keys }); }; D.parted = q => partsOf.has(q);
     // the parties whose key for place j has not come yet
     D.tell = to => { if (!D.ready || cheated) return; const keys = {}; for (let j = 0; j < size; j++) if (D.owner[j] === 'pile' ? parted : heard[j].has(me)) keys[j] = hex(kj[j]); send({ k: 'keys', keys, shows: [...shows.values()], part: parted }, to); };
-    D.again = to => { if (D.ready && !cheated) send({ k: 'again' }, to); };
+    D.again = to => { if (D.ready && !cheated) { send({ k: 'again' }, to); if (group) { send({ k: 'pub', v: hex(pubs.get(me)) }, to); cut(); for (const [q, c] of cuts) if (q >= 0 && (to === undefined || to === q)) send({ k: 'sh', e: epoch(), c }, q); } } };
     // everything this party knows of the hand, for its own browser alone: with it the same hand goes on after the page was closed
-    D.save = () => D.ready && !cheated ? { me, n, size, kj: kj.map(hex), u: u.map(hex), owner: D.owner.slice(), top: D.top, heard: heard.map(h => [...h].map(([q, k]) => [q, hex(k)])), hand: [...D.hand], shown: [...D.shown], shows: [...shows.values()], parted, parts: [...partsOf] } : null;
-    if (opt.saved) { const s = opt.saved; if (s.me !== me || s.n !== n || s.size !== size) throw new Error('another hand'); kj = s.kj.map(unhex); u = s.u.map(unhex); k1 = 1n; D.owner = s.owner.slice(); D.top = s.top; s.heard.forEach((h, j) => h.forEach(([q, k]) => heard[j].set(q, unhex(k)))); s.hand.forEach(([j, c]) => D.hand.set(j, c)); s.shown.forEach(([j, c]) => D.shown.set(j, c)); s.shows.forEach(x => shows.set(x.j, x)); parted = s.parted; s.parts.forEach(q => partsOf.add(q)); D.owner.forEach((w, j) => { if (w === me && !D.hand.has(j)) asked.add(j); }); D.ready = true; }
-    D.lacks = j => Array.from({ length: n }, (_, q) => q).filter(q => q !== me && q !== D.owner[j] && !heard[j].has(q));
+    D.save = () => D.ready && !cheated ? { me, n, size, kj: kj.map(hex), u: u.map(hex), owner: D.owner.slice(), top: D.top, heard: heard.map(h => [...h].map(([q, k]) => [q, hex(k)])), hand: [...D.hand], shown: [...D.shown], shows: [...shows.values()], parted, parts: [...partsOf], esc: group ? { group, dh: hex(dh), pubs: [...pubs].map(([q, v]) => [q, hex(v)]), pieces: [...pieces], cuts: [...cuts].filter(x => x[0] >= 0), said: D.said } : undefined } : null;
+    if (opt.saved) { const s = opt.saved; if (s.me !== me || s.n !== n || s.size !== size) throw new Error('another hand'); kj = s.kj.map(unhex); u = s.u.map(unhex); k1 = 1n; D.owner = s.owner.slice(); D.top = s.top; s.heard.forEach((h, j) => h.forEach(([q, k]) => heard[j].set(q, unhex(k)))); s.hand.forEach(([j, c]) => D.hand.set(j, c)); s.shown.forEach(([j, c]) => D.shown.set(j, c)); s.shows.forEach(x => shows.set(x.j, x)); parted = s.parted; s.parts.forEach(q => partsOf.add(q)); D.owner.forEach((w, j) => { if (w === me && !D.hand.has(j)) asked.add(j); }); D.ready = true; if (s.esc) { group = s.esc.group; dh = unhex(s.esc.dh); s.esc.pubs.forEach(([q, v]) => pubs.set(q, unhex(v))); s.esc.pieces.forEach(([q, x]) => pieces.set(q, x)); cuts = new Map(s.esc.cuts); D.said = s.esc.said; } }
+    D.lacks = j => D.owner[j] === 'table' ? [] : Array.from({ length: n }, (_, q) => q).filter(q => q !== me && q !== D.owner[j] && !heard[j].has(q));
     // ask for card j (default: the next free one); it arrives through onCard
     D.draw = j => {
       if (!D.ready || cheated) return false;
@@ -410,6 +448,7 @@
     // the whole deck once the audit is over (position -> card), for replaying a finished game
     function finish() {
       if (!myAudit || audits.size < n) return;
+      retry(); deferred = deferred.filter(([, m]) => !(m.k === 'show' && D.shown.has(m.j)));      // a card that lies open already, said once more by whoever came back
       deferred = deferred.filter(([f, m]) => !(m.k === 'key' && audits.get(f)?.[m.j] === unhex(m.v)));      // keys for cards that were never dealt, from somebody who had left them behind
       if (deferred.length) return cheat('messages that never made sense: ' + deferred.length);
       const seen = new Set(); let why = ''; const order = [];

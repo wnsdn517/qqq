@@ -1651,7 +1651,7 @@
       // Count this tab as online even when it is playing the AI, without delaying the board.
       (window.Fx?.calm || (f => setTimeout(f, 700)))(() => loadLobby().then(L => { if (L) L.auto(A.id); }));
       document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
-      addEventListener('online', () => { attempts = 0; failed = false; wake(); });
+      addEventListener('online', () => { attempts = 0; failed = false; if (code && !closed) try { peer?.renew?.(); } catch { } wake(); });
       addEventListener('offline', () => dropLink());
       let ses = loadSession(); const r = new URLSearchParams(location.search).get('room');
       // a finished game is not gone back into, only a reload stays with it
