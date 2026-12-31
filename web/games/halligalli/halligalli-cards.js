@@ -2,7 +2,7 @@
 // HalliCards.sheet() -> a canvas of 7 x 3 cards for cards-scene.js; of(id) -> the cell of a card id (20 = the back); ready: the fruits have come
 (() => {
 'use strict';
-const W = 320, H = 448, img = new Image(), ready = new Promise(ok => { img.onload = img.onerror = () => ok(); setTimeout(ok, 9000); }); img.src = '../halligalli-fruits.webp'; let g;
+const W = 320, H = 448, img = new Image(), ready = new Promise(ok => { let tries = 0; img.onload = () => ok(); img.onerror = () => { if (++tries < 8) setTimeout(() => { img.src = '../halligalli-fruits.webp?r=' + tries; }, 700*tries); else ok(); }; setTimeout(() => { if (!img.complete || !img.naturalWidth) ok(); }, 40000); img.src = '../halligalli-fruits.webp'; }); let g;
 // how large, and where in hundredths of the card
 const SPOTS = [null, [[50, 50, 250]], [[33, 28, 178], [67, 72, 178]], [[28, 20, 152], [50, 50, 152], [72, 80, 152]], [[29, 27, 148], [71, 27, 148], [29, 73, 148], [71, 73, 148]], [[27, 20, 132], [73, 20, 132], [50, 50, 132], [27, 80, 132], [73, 80, 132]]];
 function fruit(f, x, y, s, t = 0) { g.save(); g.translate(x, y); g.rotate(t); try { g.drawImage(img, f*320, 0, 320, 320, -s/2, -s/2, s, s); } catch { } g.restore(); }
