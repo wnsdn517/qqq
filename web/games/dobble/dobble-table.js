@@ -53,7 +53,7 @@ window.DobbleTable = P => {
   };
   A.turn = () => { nums = st().players.map(p => p.num); open = true; if (sent !== st().mid) { sent = -1; lock = Math.min(lock, performance.now() + 200); } A.sync(); P.bar(); };
   // ----- the finger -----
-  function under(x, y) { let best = null; for (const r of roles()) { const p = at[r], c = shown[r]; if (c === undefined || Math.hypot(x - p.x, y - p.y) > p.d/2 + 6) continue; for (const o of C.lay(c)) { const d = Math.hypot(x - p.x - o.x*p.d/2, y - p.y - o.z*p.d/2) - o.r*p.d/2*.9; if (d < 14 && (!best || d < best.d)) best = { d, y: o.y, r }; } } return best; }
+  function under(x, y) { let best = null; for (const r of roles()) { const p = at[r], c = shown[r]; if (c === undefined || Math.hypot(x - p.x, y - p.y) > p.d/2 + 6) continue; for (const o of C.lay(c)) { const d = C.away(o, (x - p.x)*2/p.d, (y - p.y)*2/p.d)*p.d/2; if (d < 16 && (!best || d < best.d)) best = { d, y: o.y, r }; } } return best; }
   A.down = (x, y) => {
     if (!ready || over || !open || P.eye || !G().race || sent === st().mid || performance.now() < lock) return; const h = under(x, y); if (!h) return; const a = { k: 'hit', c: st().mid, y: h.y };
     if (gift()) { const l = h.r === 'mid' ? others().filter(s => Dobble.CARDS[id(G().up(s))].includes(h.y)).sort((p, q) => st().players[p].num - st().players[q].num) : [+h.r.slice(1)]; a.to = l[0]; }
