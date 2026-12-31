@@ -732,11 +732,12 @@
   let ackTimer = 0;
   // A side that sets up its board (or a slow phone) answers late although nothing is wrong. The browser itself keeps checking
   // the path (ICE), page busy or not: while that says connected the silence is given BUSY_WAIT_MS before the link counts as dead.
+  // The way through the server mends itself (link.js: what was lost is sent again), so it is given the same time.
   const BUSY_WAIT_MS = 15000;
   function dropSilent(c, since) {
     if (conn !== c || !c?.open || lastSeen >= since || document.hidden) return;
     const ice = c.peerConnection?.iceConnectionState;
-    if ((ice === 'connected' || ice === 'completed') && Date.now() - since < BUSY_WAIT_MS) { setTimeout(() => dropSilent(c, since), 1000); return; }
+    if ((ice === 'connected' || ice === 'completed' || c.way === 'relay') && Date.now() - since < BUSY_WAIT_MS) { setTimeout(() => dropSilent(c, since), 1000); return; }
     dropLink();
   }
   function watchAck() {
