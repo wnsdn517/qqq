@@ -217,7 +217,7 @@ window.RummikubTable = P => {
   const places = live => { const g = live ? spot : null; return Object.assign(g?.kind === 'set' && !g.sure ? nudge(pack(wk.sets), g) : pack(wk.sets), rackPos(g?.kind === 'rack' && held.every(mine) ? g : null)); };
   // the others' racks have the shape of mine: as many rows and places. With one other person there is room to see them well
   const crowd = () => full && !wide();
-  const foeH = () => crowd() ? 24 : n > 2 ? (wide() ? full ? 36 : 50 : 30) : wide() ? 72 : H < 680 ? 46 : 62, foeY = () => geo.oppY + (wide() ? full ? 32 : 40 : full ? 23 : 36) + geo.foeH/2;
+  const foeH = () => crowd() ? 24 : n > 2 ? (wide() ? full ? 36 : 50 : 30) : wide() ? 72 : H < 680 ? 46 : 62, foeY = () => geo.oppY + (wide() ? full ? 32 : 40 : full ? 12 : 16) + geo.foeH/2;
   const PITCH = 1.34;
   const pile = () => { const w = wide() ? 46 : 34, q = S.onTable(wide() ? W/2 + barW()/2 - 118 : W - 104, geo.top - (wide() ? 40 : 34)); return { x: q.x, y: q.y, w, h: w*AR, up: 0, lean: 0, z: 14, layer: 0, face: BACK, back: BACK, rot: 0 }; };
   // the frame of a tile on the screen, for the finger
