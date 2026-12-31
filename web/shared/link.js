@@ -30,15 +30,22 @@ function channel(id, { on, up, down }) {
 const pair = () => crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']), pubOf = async k => b64(await crypto.subtle.exportKey('raw', k.publicKey));
 async function secret(k, theirs, both) { const p = await crypto.subtle.importKey('raw', raw(theirs), { name: 'ECDH', namedCurve: 'P-256' }, false, []), bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: p }, k.privateKey, 256), h = await crypto.subtle.digest('SHA-256', enc.encode(b64(bits) + both)); return crypto.subtle.importKey('raw', h, 'AES-GCM', false, ['encrypt', 'decrypt']); }
 // side: 0 the guest, 1 the host. say(x) puts one message on the channel; on: { data, close }
+// The channel promises nothing: a message may get lost, or the whole channel be away for a moment. So each is kept until the other end has it, one that is missing is asked for again, and the line only ends when nothing
+// has been heard for QUIET
 function relay(l, side, key, say, on) {
-  const R = { open: true }; let out = [], n = 0, got = 0, last = 0, t = 0, chain = Promise.resolve(), inn = Promise.resolve(), heard = Date.now(), waits = 0;
+  const R = { open: true }, log = new Map(), box = new Map(); let out = [], n = 0, got = 0, want = 0, told = 0, last = 0, t = 0, ask = 0, tip = 0, again = 0, chain = Promise.resolve(), inn = Promise.resolve(), heard = Date.now();
   const iv = (s, i) => { const b = new Uint8Array(12); b[0] = s + 1; new DataView(b.buffer).setUint32(8, i); return b; };
-  const flush = () => { t = 0; if (!out.length || !R.open) return; const text = JSON.stringify(out.splice(0)), i = ++n; last = Date.now(); chain = chain.then(async () => { const x = b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv(side, i) }, key, enc.encode(text))); say({ l, s: side, i, x }); }).catch(() => R.close()); };
+  const flush = () => { t = 0; if (!out.length || !R.open) return; const real = out.some(([k, m]) => k !== 'ping' && !m?.q); if (got !== told) { told = got; out.push(['ack', got]); } const text = JSON.stringify(out.splice(0)), i = ++n; last = Date.now(); chain = chain.then(async () => { const x = b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv(side, i) }, key, enc.encode(text))); log.set(i, x); if (log.size > 500) log.delete(log.keys().next().value); say({ l, s: side, i, x }); }).catch(() => R.close()); if (real) { clearTimeout(tip); tip = setTimeout(R.tip, 500); } };
   R.send = (k, m) => { if (!R.open) return; out.push(m === undefined ? [k] : [k, m]); if (!t) t = setTimeout(flush, Math.max(0, last + FLUSH - Date.now())); };
-  R.take = p => { if (++waits > 400) return R.close(); inn = inn.then(async () => { waits--; if (!R.open || p.i <= got) return; if (p.i !== got + 1) return R.close();      // one is missing: the game puts the line up again and says what is missing
-    const a = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv(1 - side, p.i) }, key, raw(p.x)))); got = p.i; heard = Date.now(); for (const [k, m] of a) { if (k === 'bye') return R.close(true); if (k !== 'ping') on.data(k, m); } }).catch(() => { }); };      // what cannot be opened is not from the other end
+  // so far I have spoken: whoever has less asks for the rest
+  R.tip = () => { clearTimeout(tip); if (R.open && log.has(n)) say({ l, s: side, k: 'n', i: n }); };
+  const miss = () => { if (ask || !R.open || got >= want) return; ask = setTimeout(() => { ask = 0; if (R.open && got < want) { if (!box.has(got + 1)) say({ l, s: side, k: 'na', i: got + 1 }); setTimeout(miss, 500); } }, 120); };
+  R.ctl = p => { if (!R.open) return; if (p.k === 'n') { if (p.i > want && p.i < got + 5000) { want = p.i; miss(); } } else if (Date.now() - again > 150) { again = Date.now(); for (let i = p.i, k = 0; k < 40 && i <= n; i++, k++) if (log.has(i)) say({ l, s: side, i, x: log.get(i) }); } };
+  R.take = p => { if (!R.open || p.i <= got || box.has(p.i)) return; if (box.size > 500) return R.close(); box.set(p.i, p.x); want = Math.max(want, p.i);
+    inn = inn.then(async () => { while (R.open && box.has(got + 1)) { const i = got + 1; let a; try { a = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv(1 - side, i) }, key, raw(box.get(i))))); } catch { box.delete(i); break; }      // what cannot be opened is not from the other end
+      box.delete(i); got = i; heard = Date.now(); for (const [k, m] of a) { if (k === 'bye') return R.close(true); if (k === 'ack') { for (const j of log.keys()) { if (j > m) break; log.delete(j); } } else if (k !== 'ping') try { on.data(k, m); } catch (e) { console.error(e); } } } miss(); }); };
   const beat = setInterval(() => { if (Date.now() - heard > QUIET) return R.close(); R.send('ping'); }, PING);
-  R.close = quiet => { if (!R.open) return; if (!quiet) { out.push(['bye']); clearTimeout(t); flush(); } R.open = false; clearInterval(beat); clearTimeout(t); on.close(); }; return R;
+  R.close = quiet => { if (!R.open) return; if (!quiet) { out.push(['bye']); clearTimeout(t); flush(); } R.open = false; clearInterval(beat); clearTimeout(t); clearTimeout(tip); clearTimeout(ask); on.close(); }; return R;
 }
 
 function LinkPeer(id, opts) {
@@ -57,7 +64,7 @@ function LinkPeer(id, opts) {
   function shell(c, to) {
     const L = events({ open: false, dead: false, to, metadata: c?.metadata, none: null, relaying: false }); let way = c || null; conns.add(L);
     Object.defineProperty(L, 'peerConnection', { get: () => way?.peerConnection || null });
-    const opened = (w, name) => { if (L.dead || L.open) return false; way = w; L.open = true; L.relaying = false; used = name; L.way = name; L.emit('open'); return true; }, shut = () => { if (L.dead) return; const was = L.open; L.dead = true; L.open = false; conns.delete(L); if (was || !L.quiet) L.emit('close'); };
+    const opened = (w, name) => { if (L.dead || L.open) return false; way = w; L.open = true; L.relaying = false; used = name; L.way = name; L.emit('open'); return true; }, shut = () => { if (L.dead) return; const was = L.open; if (was && !L.quiet && L.way === 'direct') used = 'relay'; /* the direct way has just broken: the next line does not wait for it */ L.dead = true; L.open = false; conns.delete(L); if (was || !L.quiet) L.emit('close'); };
     const hook = c => { c.on('open', () => { if (!opened(c, 'direct')) try { c.close(); } catch { } else L.drop?.(); }); c.on('data', d => way === c && L.emit('data', d)); c.on('close', () => { if (way === c && (L.open || !L.relaying)) shut(); }); c.on('error', e => { if (way === c && L.open) L.emit('error', e); else if (to && can) L.other(); else L.emit('error', e); }); };
     if (c) hook(c); L.direct = c => { way = c; hook(c); };
     L.send = m => { if (!L.open) return; if (L.way === 'relay') way.send('m', m); else way.send(m); }; L.close = () => { if (L.dead) return; L.quiet = true; const w = way; try { L.way === 'relay' ? w?.close() : w?.close(); } catch { } L.drop?.(); shut(); };
@@ -70,18 +77,18 @@ function LinkPeer(id, opts) {
     if (!here() || typeof p.l !== 'string' || !/^[0-9a-f]{24}$/.test(p.l)) return; const h = hosts.get(p.l);
     if (p.k === 'hi') { if (h || typeof p.p !== 'string' || p.p.length > 120) return; for (const [l, x] of hosts) if (!x.R && Date.now() - x.at > 15000) hosts.delete(l); if (hosts.size >= LINKS) return; const x = { at: Date.now(), R: null, box: [] }; hosts.set(p.l, x); const chan0 = chan;
       try { const k = await pair(), mine = await pubOf(k), key = await secret(k, p.p, p.p + mine); let L = null; x.R = relay(p.l, 1, key, m => chan0.say(m), { data(k, m) { if (k === 'meta' && !L) { L = shell(null); L.metadata = m || undefined; L.bind = p.p + mine; P.emit('connection', L); L.relay(x.R); x.R.send('ok'); } else if (k === 'm' && L) L.emit('data', m); }, close() { hosts.delete(p.l); L?.close(); } }); chan0.say({ l: p.l, k: 'yo', s: 1, p: mine }); for (const m of x.box.splice(0)) x.R.take(m); } catch { hosts.delete(p.l); } return; }
-    if (h && p.s === 0 && Number.isInteger(p.i) && typeof p.x === 'string') h.R ? h.R.take(p) : h.box.length < 20 && h.box.push(p);
+    if (h?.R && p.s === 0 && Number.isInteger(p.i) && (p.k === 'n' || p.k === 'na')) return h.R.ctl(p); if (h && p.s === 0 && Number.isInteger(p.i) && typeof p.x === 'string') h.R ? h.R.take(p) : h.box.length < 20 && h.box.push(p);
   }
-  function listen() { if (!can || !id || chan) return; chan = channel(id, { on: heard, up() { tell(); }, down() { for (const h of [...hosts.values()]) h.R?.close(); if (here() && !direct()) P.emit('disconnected'); } }); }
+  function listen() { if (!can || !id || chan) return; chan = channel(id, { on: heard, up() { tell(); for (const h of hosts.values()) h.R?.tip(); }, down() { if (here() && !direct()) P.emit('disconnected'); } }); }
   // guest: knock at the host's channel
   function knock(L) {
     let ch = null, R = null, k = null, mine = '', t = 0, over = false; const l = rnd(), stop = () => { over = true; clearInterval(t); clearTimeout(late); setTimeout(() => ch?.close(), 300); }, late = setTimeout(() => { if (L.open) return; stop(); L.relaying = false; if (L.none) { L.dead = true; conns.delete(L); P.emit('error', L.none); } }, PATIENCE);
     if (L.none) setTimeout(() => { if (!L.open && !R && !over) { stop(); L.relaying = false; L.dead = true; conns.delete(L); P.emit('error', L.none); } }, 2600);      // the signalling server does not know the room, and here nobody answers either
     L.drop = stop; const ask = () => ch?.ok && mine && !R && ch.say({ l, k: 'hi', s: 0, p: mine });
     pair().then(async x => { k = x; mine = await pubOf(x); ask(); }); t = setInterval(ask, 1500);
-    ch = channel(L.to, { up: ask, down() { R?.close(); }, async on(p) {
+    ch = channel(L.to, { up() { ask(); R?.tip?.(); }, async on(p) {
       if (p.l !== l || over && !R) return; if (p.k === 'yo' && !R && typeof p.p === 'string') { const theirs = p.p; const box = []; R = { take: m => box.push(m), close() { } }; const key = await secret(k, theirs, mine + theirs), r = relay(l, 0, key, m => ch.say(m), { data(q, m) { if (q === 'ok') { clearInterval(t); clearTimeout(late); L.bind = mine + theirs; L.relay(r); } else if (q === 'm') L.emit('data', m); }, close() { L.close(); setTimeout(() => ch.close(), 300); } }); R = r; r.send('meta', L.metadata || null); for (const m of box) r.take(m); return; }
-      if (p.s === 1 && Number.isInteger(p.i) && typeof p.x === 'string') R?.take(p); } });
+      if (p.s === 1 && Number.isInteger(p.i)) typeof p.x === 'string' ? R?.take(p) : (p.k === 'n' || p.k === 'na') && R?.ctl?.(p); } });
   }
   P.connect = (to, o = {}) => {
     const L = shell(null, to); L.metadata = o.metadata; let went = false; const go = () => { if (went || L.open || L.dead || !can || !here()) return; went = true; L.relaying = true; knock(L); }; L.other = go;
