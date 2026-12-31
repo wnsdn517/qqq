@@ -25,9 +25,9 @@ window.DobbleTable = P => {
   // ----- a card -----
   function fill(e, c) { if (e.dataset.c === String(c)) return; e.dataset.c = c; const f = e.querySelector('.fr'); f.textContent = ''; if (c === undefined) return; for (const o of C.lay(c)) { const i = document.createElement('i'), s = o.r*100; i.dataset.y = o.y; i.style.cssText = `left:${50 + o.x*50}%;top:${50 + o.z*50}%;width:${s}%;height:${s}%;--t:${o.t}deg;background-position:${o.y % 8*100/7}% ${(o.y >> 3)*100/7}%`; f.append(i); } }
   function disc(key, p) { let e = felt.querySelector(`[data-id="d-${key}"]`); if (!e) { e = P.label('d-' + key, 'dsc ' + key.replace(/\d+/, '')); e.innerHTML = '<div class="in"><div class="bk"></div><div class="fr"></div></div>'; } P.put(e, p.x, p.y); e.style.width = e.style.height = p.d + 'px'; return e; }
-  // what lies on the table now; a card that has just come turns over
+  // what lies on the table now; only at the start do the cards turn over, after that every card lies open
   A.sync = () => {
-    if (!P.G || !ready) return; for (const r of roles()) { const j = place(r), c = id(j), e = disc(r, at[r]); e.classList.toggle('none', j === undefined || j < 0); if (c === undefined) { e.classList.remove('up'); continue; } fill(e, c); if (shown[r] !== c) { shown[r] = c; e.querySelectorAll('.hit').forEach(x => x.classList.remove('hit')); if (still.matches || P.still) e.classList.add('up'); else { e.classList.remove('up'); void e.offsetWidth; e.classList.add('up'); } } else e.classList.add('up'); } info();
+    if (!P.G || !ready) return; for (const r of roles()) { const j = place(r), c = id(j), e = disc(r, at[r]); e.classList.toggle('none', j === undefined || j < 0); if (c === undefined) continue; const seen = e.classList.contains('up'); fill(e, c); if (shown[r] !== c) { shown[r] = c; e.querySelectorAll('.hit').forEach(x => x.classList.remove('hit')); if (still.matches || P.still || seen) e.classList.add('up'); else { e.classList.remove('up'); void e.offsetWidth; e.classList.add('up'); } } else e.classList.add('up'); } info();
   };
   function info() { if (!P.G || !st().players.length) return; P.seats.forEach((_, i) => { P.plate(i).querySelector('.v').textContent = P.fill('{0}장', nums[i] ?? st().players[i].num); }); seat(); const k = G().left(), e = P.label('rest', 'rest'); e.dataset.noI18n = ''; e.textContent = k; e.hidden = !k; P.put(e, A.left.x, A.left.y); }
   A.deal = async () => { over = false; ready = true; open = false; sent = -1; shown = {}; nums = st().players.map(p => p.num); mode = G().mode; felt.querySelectorAll('.dsc').forEach(e => e.remove()); A.layout(); P.sound('slide'); await P.wait(320); };
@@ -43,12 +43,12 @@ window.DobbleTable = P => {
         mark('mid', e.y, 'hit'); if (mine) mark(src, e.y, 'hit'); P.plate(e.p).classList.add('got'); setTimeout(() => P.plate(e.p).classList.remove('got'), 700); P.sound(me ? 'good' : 'other', plates[e.p].x); S.ring(at.mid.x, at.mid.y, me ? [1, .82, .24] : [.6, .7, 1], .8, at.mid.d*1.5, 700);
         if (gift()) { P.bubble(e.to, e.to === P.me ? '받았어요' : '선물', e.to === P.me ? 'hot' : ''); if (e.to === P.me) P.sound('ouch'); } else if (!me) P.bubble(e.p, '찾았다!', 'cool');
         await P.wait(me ? 430 : 620); nums = st().players.map(p => p.num); const small = { ...plates[e.to], d: 34 }, home = mine ? at[src] : small;
-        if (mode === 'well') { shown.mid = cu; fly(home, at.mid, cu, 330); if (mine) disc('me', at.me).classList.remove('up'); await P.wait(300); fill(disc('mid', at.mid), cu); disc('mid', at.mid).querySelectorAll('.hit').forEach(x => x.classList.remove('hit')); }
-        else { disc('mid', at.mid).classList.remove('up'); disc('mid', at.mid).classList.add('now'); void disc('mid', at.mid).offsetWidth; disc('mid', at.mid).classList.remove('now'); fly(at.mid, home, cm, 330); await P.wait(300); if (mine) { shown[src] = cm; fill(disc(src, at[src]), cm); disc(src, at[src]).classList.add('up'); } }
+        if (mode === 'well') { shown.mid = cu; fly(home, at.mid, cu, 330); if (mine) { fill(disc('me', at.me)); shown.me = undefined; } await P.wait(300); fill(disc('mid', at.mid), cu); disc('mid', at.mid).querySelectorAll('.hit').forEach(x => x.classList.remove('hit')); }
+        else { fill(disc('mid', at.mid)); shown.mid = undefined; fly(at.mid, home, cm, 330); await P.wait(300); if (mine) { shown[src] = cm; fill(disc(src, at[src]), cm); disc(src, at[src]).classList.add('up'); } }
         info(); P.sound('slide', home.x);
       }
       if (e.k === 'void') { P.say('카드를 다시 나눠요', P.left ? P.fill('{0} 님이 나갔어요', P.left) : '', 'soft', 2000); await P.wait(900); }
-      if (e.k === 'over') await P.wait(500);
+      if (e.k === 'over') { A.sync(); await P.wait(500); }
     }
   };
   A.turn = () => { nums = st().players.map(p => p.num); open = true; if (sent !== st().mid) { sent = -1; lock = Math.min(lock, performance.now() + 200); } A.sync(); P.bar(); };
