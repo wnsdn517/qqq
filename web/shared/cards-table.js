@@ -35,7 +35,7 @@ function create(o) {
   // somebody has gone for good. It stands in line with the moves, so every table does it at the same place: at a turn, or where a card needs the key that is gone
   function parting() {
     const x = acts[0]; if (x?.gone === undefined) return null; if (G.over) { acts.shift(); x.then?.(); return []; }
-    const need = G.need(), stuck = need.some(j => open[j] === undefined && (owner[j] === x.gone || deck.lacks(j).some(q => (o.seatOf ? o.seatOf(q) : q) === x.gone))); if (G.turn < 0 && !(need.length && (stuck || x.gone < 0 || performance.now() - x.at > 6000))) return null;
+    const need = G.need(), stuck = need.some(j => open[j] === undefined && (owner[j] === x.gone || deck.lacks(j).some(q => (o.seatOf ? o.seatOf(q) : q) === x.gone))); if (G.turn < 0 && !G.race && !(need.length && (stuck || x.gone < 0 || performance.now() - x.at > 6000))) return null;
     acts.shift(); T.k++; const ev = G.gone(x.gone); if (G.over) x.then?.(); told = ''; return ev;
   }
   // only what lies on the table: what a browser keeps for itself (how somebody plays, what was shown) is not the same for one who came later
@@ -49,7 +49,10 @@ function create(o) {
         const bye = parting(); if (bye) { if (bye.length) await ui.play(bye); if (my === hand) { again = true; continue; } break; }
         const need = G.need(); if (need.length) { ask(need); for (const j of need) if (open[j] === undefined && o.cut?.(owner[j])) deck.D?.reveal?.(o.party ? o.party(owner[j]) : owner[j], j); if (G.need().length) { if (told !== 'need' + need) { told = 'need' + need; since = performance.now(); } if (!again) break; continue; } }
         const s = G.turn; let ev;
-        if (s >= 0) {
+        if (G.race) {      // everybody at once: the first answer that is right counts, in the order all tables have in common
+          while (acts.length && !ev && acts[0].gone === undefined) { const x = acts.shift(); T.k++; ev = G.act(x.p, x.a); if (ev) o.acted?.(x.p, x.a); }
+          if (!ev) { if (acts.length) { again = true; continue; } const key = hand + ':race' + G.state.beat + '/' + turnNo; if (told !== key) { told = key; since = performance.now(); T.until = 0; ui.turn(-1); o.sum?.(T.k, sum()); rush(key); } if (!again) break; continue; }
+        } else if (s >= 0) {
           let a = null; while (acts.length && !a && acts[0].gone === undefined) { const x = acts.shift(); if (x.p === s) a = x.a; T.k++; } if (!a && acts.length) { again = true; continue; }
           if (!a) { const key = hand + ':' + G.turn + G.phase + (T.n = (T.n || 0)) + '/' + turnNo; if (told !== key) { told = key; since = performance.now(); T.until = o.limit ? Date.now() + o.limit : 0; ui.turn(s); o.sum?.(T.k, sum()); if (o.absent?.(s)) { const h = hand; wait(o.absent(s)).then(() => { if (told === key && h === hand && !T.stopped) T.push(s, !o.alone?.(s) && G.away?.(s) || { k: 'fold' }); }); } else if (s !== T.me && (o.plays ? o.plays(s) : has(s))) think(s, key); } if (!again) break; continue; }
           ev = G.act(s, a); if (!ev) { again = true; continue; } T.n = (T.n || 0) + 1; o.acted?.(s, a);
@@ -59,6 +62,8 @@ function create(o) {
       } while (again);
     } finally { busy = false; } if (again && !dealing) pump();
   }
+  // where all play at once: every seat of the computer looks for as long as its level does, and so do the seats of those who have left
+  function rush(key) { const l = G.state.players.map((_, i) => i).filter(i => i !== T.me && (o.plays ? o.plays(i) : has(i)) || o.absent?.(i)); for (const i of l) wait(G.delay(o.level?.(i), l.length)).then(() => { if (told === key && !T.stopped) T.push(i, G.ai(i)); }); }
   // the computer's move, a little at a time; never at once
   async function think(s, key) {
     const t0 = performance.now(), least = (ui.pace?.(s) ?? 700); await wait(30); while (G.sees && !G.sees(s, seen)) { if (told !== key || T.stopped) return; await wait(30); } if (G.can(s, { k: 'end' }) && G.state.players.every((p, i) => p.done || p.folded || i !== T.me && (o.plays ? o.plays(i) : has(i)))) { await wait(900); if (told === key && !T.stopped) T.push(s, { k: 'end' }); return; }      // everybody who is somebody has a place: the computers need not play it out
@@ -71,7 +76,7 @@ function create(o) {
   // the shuffling came to nothing: back to before this hand
   T.redo = () => { hand++; dealing = 0; acts = []; told = ''; G.restore(T.kept); }; Object.defineProperty(T, 'mixing', { get: () => dealing === 1 });
   T.got = (s, a, h) => { acts.push({ p: s, a, h }); pump(); };
-  T.act = a => { if (G.turn !== T.me || !G.can(T.me, a)) return false; T.push(T.me, a); return true; };
+  T.act = a => { if (G.turn !== T.me && !G.race || !G.can(T.me, a)) return false; T.push(T.me, a); return true; };
   T.idle = () => { if (G.turn === T.me) T.push(T.me, G.idle(T.me, seen)); };
   T.gone = (p, then) => { if (G.over && !acts.length) return then?.(); const x = { gone: p, then, at: performance.now(), h: hand }, h = hand; acts.push(x); pump(); setTimeout(() => { if (h !== hand || T.stopped || !acts.includes(x)) return; if (dealing === 1) { hand++; dealing = 0; ui.busy?.(false); x.h = hand; } pump(); }, 6100); };
   // the seat changes hands between the computer and a person: whoever was thinking stops; the cards of a seat that lie open to this browser

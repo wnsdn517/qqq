@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ko" data-look="neon">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>도블</title>
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0b1238">
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="../quoridor.css">
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="../cards.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<link rel="preload" href="../dobble-pictures.webp" as="image">
+<script src="../boot.js"></script>
+<script src="../i18n.js" data-dict="dobble"></script>
+<script src="../records.js"></script>
+<script src="../stats.js"></script>
+<script src="../fx.js"></script>
+<script src="../ui.js"></script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='dbS' x1='0' y1='0' x2='.7' y2='1'%3E%3Cstop stop-color='%23363c48'/%3E%3Cstop offset='1' stop-color='%2314171c'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23dbS)'/%3E%3Ccircle cx='24' cy='25' r='16.500' fill='%23fff'/%3E%3Ccircle cx='41' cy='40' r='16.500' fill='%234f9dff'/%3E%3Cpath d='M32.500 38.500c-5-3.300-7-5.700-7-8.300a3.700 3.700 0 0 1 7-1.700 3.700 3.700 0 0 1 7 1.700c0 2.600-2 5-7 8.300z' fill='%23ff4f6d'/%3E%3C/svg%3E">
+<style>
+:root[data-look=neon] { --h: 232; --h1: 232; --c: .7; --t: .8; --p1: light-dark(#d9860a, #ffd23e); --p2: light-dark(#1766e0, #7fb0ff); --go: #ff4f7b; --on-go: #fff; }
+/* a round card of pressed board: white face, a rim that shows how thick it is, the pictures turned every way */
+.dsc { perspective: 1200px; } .dsc .in { position: absolute; inset: 0; border-radius: 50%; transform-style: preserve-3d; transform: rotateY(180deg); } .dsc.up .in { transform: none; transition: transform .26s cubic-bezier(.2,.8,.3,1.1); } .dsc.none { visibility: hidden; }
+.dsc .fr, .dsc .bk { position: absolute; inset: 0; border-radius: 50%; backface-visibility: hidden; -webkit-backface-visibility: hidden; } .dsc .fr { background: radial-gradient(circle at 42% 34%, #fff 55%, #eef1fb); box-shadow: 0 5px 0 #c3cae4, 0 24px 44px -8px rgb(3 8 40 / .55); } .dsc.mid .fr { box-shadow: 0 4px 0 #c3cae4, 0 6px 0 #fff, 0 10px 0 #c3cae4, 0 12px 0 #fff, 0 16px 0 #b4bcdb, 0 34px 50px -8px rgb(3 8 40 / .6); }
+.dsc .bk { transform: rotateY(180deg); background: radial-gradient(circle, #ffd23e 0 27%, transparent 27.6%), radial-gradient(circle, transparent 61%, #fff 61.6% 64.6%, transparent 65.2%), linear-gradient(140deg, #ff6a8f, #ff3566); background-size: 100% 100%; box-shadow: 0 5px 0 #b52d54, 0 24px 44px -8px rgb(3 8 40 / .55); }
+.dsc i { position: absolute; transform: translate(-50%, -50%) rotate(var(--t)); background: url(../dobble-pictures.webp) 0 0 / 800% 800%; } .dsc i.hit { z-index: 2; animation: dbHit .42s cubic-bezier(.3,1.7,.5,1) forwards; } @keyframes dbHit { to { transform: translate(-50%, -50%) rotate(var(--t)) scale(1.32); filter: drop-shadow(0 0 7px #ffb700) drop-shadow(0 0 2px #ff8a00); } } .dsc:has(i.hit) i:not(.hit) { opacity: .28; transition: opacity .15s; }
+.dsc i.miss { animation: dbMiss .4s; filter: grayscale(1) brightness(.7); } @keyframes dbMiss { 20%, 60% { translate: -7px 0; } 40%, 80% { translate: 7px 0; } } .wrong .dsc .fr { filter: brightness(.72); transition: filter .12s; } .dsc.fly { z-index: 4; } .dsc.now .in { transition: none; }
+.pl { z-index: 3; } .pl.got { background: #ffd23e; color: #14141b; transition: none; } .pl.got b, .pl.got .v, .pl.got .ch { color: #14141b; } .lb.rest { z-index: 3; min-width: 44px; height: 44px; line-height: 44px; border-radius: 50%; background: rgb(8 11 24 / .8); text-align: center; font-size: 17px; font-weight: 850; } .lb.rest[hidden] { display: none; }
+#felt .lb.say { top: var(--sy) !important; z-index: 6; padding: 10px 24px; border-radius: 26px; background: rgb(8 9 30 / .9); color: #fff; } #felt .say * { color: inherit; text-shadow: none; } #felt .say.soft { width: max-content; max-width: 78vw; } #felt .say.soft b { font-size: 21px; line-height: 1.35; letter-spacing: -.02em; white-space: normal; word-break: keep-all; } #felt .say.cnt { width: 104px; height: 104px; padding: 0; border-radius: 50%; place-content: center; } #cpBar { z-index: 5; }
+@media (prefers-reduced-motion: reduce) { .dsc.up .in { transition: none; } }
+</style>
+</head>
+<body class="setup">
+<script src="../stage.js"></script>
+<script src="../cards-page.js"></script>
+<script>CardsPage.markup({ title: '도블', label: '도블 판', logo: `<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="dbS" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#363c48"/><stop offset="1" stop-color="#14171c"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#dbS)"/><circle cx="24" cy="25" r="16.500" fill="#fff"/><circle cx="41" cy="40" r="16.500" fill="#4f9dff"/><path d="M32.500 38.500c-5-3.300-7-5.700-7-8.300a3.700 3.700 0 0 1 7-1.700 3.700 3.700 0 0 1 7 1.700c0 2.600-2 5-7 8.300z" fill="#ff4f6d"/></svg>`, help: '' });</script>
+<script src="../mpoker.js"></script>
+<script src="../ctable.js"></script>
+<script src="../card-ai.js"></script>
+<script src="../cards-table.js"></script>
+<script src="../cards-scene.js"></script>
+<script src="../quoridor-sound.js"></script>
+<script src="../dobble-rules.js"></script>
+<script src="../dobble-cards.js"></script>
+<script src="../dobble-table.js"></script>
+<script>
+DobbleCards.ready.then(() => CardsPage.mount({
+  id: 'dobble', title: '도블', art: DobbleCards, corner: .5, audit: 'each', pause: 4000, names: ['하늘', '노을', '바다', '숲', '달', '별', '바람'], cfg: { n: 3, play: 'tower' }, count: c => c.play === 'gift' ? Math.min(6, c.n) : c.n,
+  fields: [{ key: 'n', main: true, label: '인원', options: c => (c.play === 'gift' ? [2, 3, 4, 5, 6] : [2, 3, 4, 5, 6, 7, 8]).map(n => [n, String(n)]) }, { key: 'play', main: true, label: '게임', options: () => [['tower', '탑'], ['well', '우물'], ['gift', '독이 든 선물']] }],
+  foes: { easy: { sign: '<circle cx="12" cy="12" r="6.5"/>', about: '천천히 찾아요' }, normal: { sign: '<rect x="4.5" y="5" width="15" height="14" rx="3.5"/>', about: '보통 사람만큼 빨라요' }, hard: { sign: '<path d="M12 2.8l2.7 6.3 6.8.6-5.2 4.5 1.6 6.7L12 17.6l-5.9 3.3 1.6-6.7-5.2-4.5 6.8-.6z"/>', about: '눈이 아주 빨라요' } },
+  opts: c => ({ n: c.play === 'gift' ? Math.min(6, c.n) : c.n, play: c.play }), rules: o => Dobble.create({ n: o.n, mode: o.play }), table: DobbleTable, lobby: DobbleLobby,
+  save: (P, r) => ({ place: r.place, of: P.seats.length, kind: P.G.mode, reason: 'place', show: [] }), card: r => r.place ? `${r.of}명 중 ${r.place}등` : r.result === 'win' ? '우승' : '패배', named: () => '도블',
+  voices: ({ on, tone, rub, glass }) => ({
+    slide: on((a, b, t) => { rub(a, b, t, { f: 1900, to: 900, up: .012, len: .08, vol: .13, q: .7 }); }, { takes: 3 }), flip: on((a, b, t) => { rub(a, b, t, { type: 'highpass', f: 2000, vol: .15, len: .025, up: .003 }); tone(a, b, t + .02, 520, { to: 330, vol: .06, len: .04 }); }, { takes: 3 }), tick: on((a, b, t) => { tone(a, b, t, 523.3, { vol: .22, len: .09 }); }), go: on((a, b, t) => { tone(a, b, t, 1046.5, { vol: .26, len: .22 }); }),
+    touch: on((a, b, t) => { tone(a, b, t, 880, { vol: .12, len: .04 }); }), good: on((a, b, t) => { [784, 1174.7].forEach((f, i) => glass(a, b, t + i*.07, f, .13, .5)); }), other: on((a, b, t) => { tone(a, b, t, 440, { to: 392, vol: .16, len: .12 }); }), miss: on((a, b, t) => { tone(a, b, t, 170, { to: 110, vol: .3, len: .2 }); }), ouch: on((a, b, t) => { tone(a, b, t + .06, 330, { to: 196, vol: .22, len: .22 }); }),
+    mine: on((a, b, t) => { glass(a, b, t, 659.26, .06, .4); }), win: on((a, b, t) => { [523.25, 659.25, 784, 1046.5].forEach((f, i) => glass(a, b, t + i*.1, f, .12, .8)); }), lose: on((a, b, t) => { tone(a, b, t, 220, { to: 150, vol: .3, len: .4 }); }),
+  }),
+  help: (P, el) => { const by = (n, d) => { const p = el('p', '', ''); p.append(el('b', '', n), document.createTextNode(' · '), el('span', '', d)); return p; }, src = el('p', 'cp-note', 'Fluent Emoji © Microsoft, MIT'); src.dataset.noI18n = '';
+    return [el('p', '', '카드 두 장에는 똑같은 그림이 언제나 딱 하나 있어요. 크기와 방향은 달라요.'), el('p', '', '모두 동시에 찾아요. 가장 먼저 누른 사람이 가져가요. 틀린 그림을 누르면 잠깐 쉬어요.'), by('탑', '가운데 카드와 내 카드에서 같은 그림을 찾으면 그 카드를 가져와 내 카드 위에 얹어요. 가장 많이 모으면 이겨요.'), by('우물', '카드를 똑같이 나눠 갖고, 같은 그림을 찾으면 내 카드를 가운데에 버려요. 먼저 다 버리면 이겨요.'), by('독이 든 선물', '가운데 카드와 남의 카드에서 같은 그림을 찾으면 그 사람에게 카드를 떠넘겨요. 가장 적게 받으면 이겨요.'), src]; },
+  // a playroom at night: deep blue with large soft lights of many colours going slowly by
+  world: { glsl: `
+vec3 field(vec2 p){ float e = length(p/(uR*.5 + 60.)); vec3 c = mix(mix(vec3(.16, .36, 1.), vec3(.05, .09, .40), uDark), mix(vec3(.10, .22, .80), vec3(.014, .022, .13), uDark), smoothstep(0., 1.2, e)); for (int i = 0; i < 9; i++) { float k = float(i), h = hash(vec2(k, 2.3)), g = hash(vec2(k, 8.1)); vec2 a = vec2(sin(uT*.07*(.5 + h) + k*2.1), cos(uT*.06*(.5 + g) + k*1.3))*uR*(.18 + .34*g); float r = 60. + 130.*h, d = length(p - a); vec3 t = h < .3 ? vec3(1., .12, .32) : h < .55 ? vec3(1., .62, .05) : h < .8 ? vec3(.02, .72, .62) : vec3(.55, .20, 1.); c += t*smoothstep(r*1.5, r*.2, d)*mix(.20, .17, uDark); } return c; }
+vec3 ground(vec2 p, float d){ return field(p); }
+vec3 sky(vec2 q){ return mix(vec3(.10, .22, .80), vec3(.014, .022, .13), uDark); }
+vec3 over(vec2 p, vec3 c){ return c*(1.05 - .12*dot(p, p)*.6); }` },
+}));
+</script>
+<script src="../inapp.js"></script>
+</body>
+</html>
