@@ -57,13 +57,13 @@ function create(o) {
           if (!a) { const key = hand + ':' + G.turn + G.phase + (T.n = (T.n || 0)) + '/' + turnNo; if (told !== key) { told = key; since = performance.now(); T.until = o.limit ? Date.now() + o.limit : 0; ui.turn(s); o.sum?.(T.k, sum()); if (o.absent?.(s)) { const h = hand; wait(o.absent(s)).then(() => { if (told === key && h === hand && !T.stopped) T.push(s, !o.alone?.(s) && G.away?.(s) || { k: 'fold' }); }); } else if (s !== T.me && (o.plays ? o.plays(s) : has(s))) think(s, key); } if (!again) break; continue; }
           ev = G.act(s, a); if (!ev) { again = true; continue; } T.n = (T.n || 0) + 1; o.acted?.(s, a);
         } else ev = G.step();
-        draw();
-        since = performance.now(); if (ev.length) await ui.play(ev); else ui.state?.(); since = performance.now(); if (my === hand) again = true; else break;
+        draw(); const next = G.race !== undefined && G.need(), t0 = performance.now(); if (next?.length) ask(next);      // where all play at once the keys for the next card travel while the last one is still being shown
+        since = performance.now(); if (ev.length) await ui.play(ev); else ui.state?.(); if (next?.length) T.early = performance.now() - t0; since = performance.now(); if (my === hand) again = true; else break;
       } while (again);
     } finally { busy = false; } if (again && !dealing) pump();
   }
   // where all play at once: every seat of the computer looks for as long as its level does, and so do the seats of those who have left
-  function rush(key) { const l = G.state.players.map((_, i) => i).filter(i => i !== T.me && (o.plays ? o.plays(i) : has(i)) || o.absent?.(i)); for (const i of l) { const r = G.rush ? G.rush(i, o.level?.(i), !!o.absent?.(i)) : { ms: G.delay(o.level?.(i), l.length) }; if (r) wait(r.ms).then(() => { if (told === key && !T.stopped) T.push(i, r.a || G.ai(i)); }); } }
+  function rush(key) { const l = G.state.players.map((_, i) => i).filter(i => i !== T.me && (o.plays ? o.plays(i) : has(i)) || o.absent?.(i)); for (const i of l) { const r = G.rush ? G.rush(i, o.level?.(i), !!o.absent?.(i)) : { ms: G.delay(o.level?.(i), l.length) }; if (r) wait(r.ms).then(() => { const a = told === key && !T.stopped && G.race && (r.a || G.ai(i)); if (a) T.push(i, a); }); } }
   // the computer's move, a little at a time; never at once
   async function think(s, key) {
     const t0 = performance.now(), least = (ui.pace?.(s) ?? 700); await wait(30); while (G.sees && !G.sees(s, seen)) { if (told !== key || T.stopped) return; await wait(30); } if (G.can(s, { k: 'end' }) && G.state.players.every((p, i) => p.done || p.folded || i !== T.me && (o.plays ? o.plays(i) : has(i)))) { await wait(900); if (told === key && !T.stopped) T.push(s, { k: 'end' }); return; }      // everybody who is somebody has a place: the computers need not play it out
@@ -156,11 +156,11 @@ function room(o) {
   function agree(i, k, x) { if (!R.table || R.table.G.over) return; let m = sums.get(k); if (!m) { if (sums.size > 400) return; sums.set(k, m = {}); } m[i] = x; if (m[R.home] === undefined || R.table.k < k) return; for (const s in m) if (m[s] !== m[R.home] && !m.told) { m.told = 1; R.odd = ++odd; const tag = [...decks].find(([, d]) => d === R.table.deck)?.[0]; if (odd < 4) order({ k: 'gone', p: -1, tag }); return; } }
   const hand = () => R.table?.deck;
   // host: where all play at once the line must not decide who was first. The way to each guest and back is measured here (no clock of a guest is asked, there is nothing to set back). A card that nobody has seen yet
-  // opens for the host too only when the keys of all guests have come, so a guest is behind only by the slowest line of the others, never by more than the own; a card that is known already is seen by the host at once.
+  // opens for the host too only when the keys of all guests have come, so a guest is behind only by the slowest line of the others, never by more than the own (and by all of the own when the keys came while the last card was still being shown: t.early, how long that took); a card that is known already is seen by the host at once.
   // That much is taken off, no more than LAG, and the first claim is held for as long as an earlier one may still be on its way
   const LAG = 300, trip = i => { const l = pipes[i]?.trips; return l?.length ? Math.min(LAG, l.slice().sort((a, b) => a - b)[l.length >> 1]) : 0; }; let claims = [];
   function put(p, a) {
-    const t = R.table, G = t?.G; if (!G?.race || !G.claim || !claims.length && !G.claim(a)) return order({ k: 'act', p, a }); const on = inn.filter(i => i !== R.home && !quits.has(i) && pipes[i]?.raw), late = i => !on.includes(i) ? 0 : G.known ? trip(i) : Math.min(trip(i), Math.max(0, ...on.filter(k => k !== i).map(trip)));
+    const t = R.table, G = t?.G; if (!G?.race || !G.claim || !claims.length && !G.claim(a)) return order({ k: 'act', p, a }); const on = inn.filter(i => i !== R.home && !quits.has(i) && pipes[i]?.raw), late = i => !on.includes(i) ? 0 : G.known ? trip(i) : trip(i) + Math.max(t.early || 0, ...on.filter(k => k !== i).map(trip)) - Math.max(t.early || 0, ...on.map(trip));
     claims.push({ p, a, t: performance.now() - late(p) }); if (claims.length > 1) return; const w = Math.max(0, ...on.filter(i => i !== p).map(late)) - late(p), out = () => { const l = claims.sort((x, y) => x.t - y.t); claims = []; if (!R.closed && R.table === t) l.forEach((x, i) => order({ k: 'act', p: x.p, a: x.a, ...(i ? null : { v: l.map(y => [y.p, Math.round(y.t - t.at)]) }) })); }; w > 3 ? later(w + 12, out) : out();
   }
   const order = x => { all({ t: 'x', x: copy(x) }); apply(copy(x)); };
