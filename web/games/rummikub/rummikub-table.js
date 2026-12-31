@@ -300,7 +300,7 @@ window.RummikubTable = P => {
     A.sync(200);
   };
   A.pace = () => 500 + Math.random()*400;
-  A.turn = s => { if (hole().length !== 14 || touched) dealt = false; fresh(); told = ''; if (s === me) { began = performance.now(); setTimeout(() => A.info(), 2600); } moves(); if (news.size) setTimeout(() => { if (news.size) { news = new Set(); A.sync(300); } }, 1500); const lit = from; if (lit.size) setTimeout(() => { if (from === lit) { from = new Set(); A.sync(500); } }, 3200); A.sync(220); look(); };
+  A.turn = s => { if (s !== me) sel = []; if (hole().length !== 14 || touched) dealt = false; fresh(); told = ''; if (s === me) { began = performance.now(); setTimeout(() => A.info(), 2600); } moves(); if (news.size) setTimeout(() => { if (news.size) { news = new Set(); A.sync(300); } }, 1500); const lit = from; if (lit.size) setTimeout(() => { if (from === lit) { from = new Set(); A.sync(500); } }, 3200); A.sync(220); look(); };
   // small signs above the rack: two arrows bring the tiles in order, an arrow back takes a step back, the arrow at the right ends the turn (with nothing laid it takes a tile first, as a tap on the pile does)
   const SIGN = { sort: '<path d="M7.500 5v14m-3.500-3.500L7.500 19l3.500-3.500M16.500 19V5M13 8.500 16.500 5 20 8.500"/>', back: '<path d="M8.500 5 4 9.500 8.500 14M4.500 9.500H14a5.500 5.500 0 0 1 0 11h-3"/>', go: '<path d="M4.500 12h15m-6-6 6 6-6 6"/>' };
   const sign = (k, name, run, cls = '') => { const b = P.button('', run, cls); b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${SIGN[k]}</svg>`; b.title = I18n.t(name); b.setAttribute('aria-label', b.title); return b; };
@@ -337,6 +337,12 @@ window.RummikubTable = P => {
     if (y < geo.y0 - 50) return null; const box = {}; for (const k in base) { const q = base[k]; if (q.set === undefined) continue; const f = frame(q); if (x > f.x - 16 && x < f.x + f.w + 16 && y > f.y - 9 && y < f.y + f.h + 11) { const d = Math.abs(x - f.x - f.w/2); if (!(box.d <= d)) Object.assign(box, { d, i: q.set, j: +k, right: x > f.x + f.w/2 }); } }
     if (box.i === undefined) return { kind: 'free' }; const tiles = wk.sets[box.i].tiles, sure = valid(tidy([...tiles, ...js])) || js.length === 1 && valid(tiles) && !!(fitOne(tiles, js[0]) || swap(tiles, js[0])) || !!twos(box.i, js); return { kind: 'set', i: box.i, at: tiles.indexOf(box.j) + (box.right ? 1 : 0), n: js.length, sure };
   }
+  // only some of the chosen tiles make a set there: the largest such part goes, the rest stays chosen
+  function part(to, js) {
+    if (!to || js.length < 2 || js.length > 12) return null; const base = to.kind === 'set' ? wk.sets[to.i]?.tiles : to.kind === 'free' ? [] : null; if (!base || valid(tidy([...base, ...js]))) return null;
+    let best = null; for (let m = 1; m < 1 << js.length; m++) { const S = js.filter((_, k) => m >> k & 1); if (S.length <= (best?.length || 0) || base.length + S.length < 3 || !valid(tidy([...base, ...S]))) continue; best = S; }
+    return best;
+  }
   // the chosen or dragged tiles go there; was: how it lay before
   function put(to, js = sel, was = copy()) {
     const back = () => { wk = was; };
@@ -363,8 +369,8 @@ window.RummikubTable = P => {
   A.tap = (x, y) => {
     const d = drag; drag = null; clearTimeout(d?.t); document.body.style.cursor = ''; if (!d || over) return; if (d.on) { if (!held.length) return; const js = held, to = aim(spot, x, y - (d.touch ? LIFT : 0)); held = []; return drop(to, js, d.was); }
     if (d.long) return; const j = d.j, table = j !== null && !wk.rack.includes(j), my = myTurn(); if (!my && table) return;
-    if (my && j === null && !sel.length && onPile(x, y)) return verdict().laid ? P.say('만들던 패가 있어요', '되돌리기를 길게 누르면 모두 돌아와요', 'soft', 1700) : take();      // a stray touch must not throw the work away
-    if (sel.length && !(j !== null && sel.includes(j)) && (j === null || table)) { const to = under(x, y, sel); if (!my && to?.kind !== 'rack') sel = []; else if (to && !(to.kind === 'set' && wk.sets[to.i].tiles.some(q => sel.includes(q)))) return put(aim(to, x, y)); }
+    if (my && j === null && (!sel.length || sel.every(q => wk.rack.includes(q))) && onPile(x, y)) return verdict().laid ? P.say('만들던 패가 있어요', '되돌리기를 길게 누르면 모두 돌아와요', 'soft', 1700) : take();      // a stray touch must not throw the work away
+    if (sel.length && !(j !== null && sel.includes(j)) && (j === null || table)) { const to = under(x, y, sel); if (!my && to?.kind !== 'rack') sel = []; else if (to && !(to.kind === 'set' && wk.sets[to.i].tiles.some(q => sel.includes(q)))) { const t = aim(to, x, y), p = part(t, sel); if (p) { const rest = sel.filter(q => !p.includes(q)); put(t, p); sel = rest; moves(); A.sync(200); return; } return put(t); } }
     if (j !== null) { sel = sel.includes(j) ? sel.filter(q => q !== j) : [...sel, j]; news = new Set(); P.sound('slide'); } moves(); A.sync(130);
   };
   // the dragged tiles are out of the working copy already
