@@ -29,7 +29,7 @@ window.DobbleTable = P => {
   A.sync = () => {
     if (!P.G || !ready) return; for (const r of roles()) { const j = place(r), c = id(j), e = disc(r, at[r]); e.classList.toggle('none', j === undefined || j < 0); if (c === undefined) continue; const seen = e.classList.contains('up'); fill(e, c); if (shown[r] !== c) { shown[r] = c; e.querySelectorAll('.hit').forEach(x => x.classList.remove('hit')); if (still.matches || P.still || seen) e.classList.add('up'); else { e.classList.remove('up'); void e.offsetWidth; e.classList.add('up'); } } else e.classList.add('up'); } info();
   };
-  function info() { if (!P.G || !st().players.length) return; P.seats.forEach((_, i) => { P.plate(i).querySelector('.v').textContent = P.fill('{0}장', nums[i] ?? st().players[i].num); }); seat(); const k = G().left(), e = P.label('rest', 'rest'); e.dataset.noI18n = ''; e.textContent = k; e.hidden = !k; P.put(e, A.left.x, A.left.y); }
+  function info() { if (!P.G || !st().players.length) return; P.seats.forEach((_, i) => { P.plate(i).querySelector('.v').textContent = P.fill('{0}장', nums[i] ?? st().players[i].num); }); seat(); const k = G().left(), e = P.label('rest', 'rest'); if (at.mid) disc('mid', at.mid).style.setProperty('--pp', mode === 'well' ? 1 : (.12 + k/52*.95).toFixed(2)); e.dataset.noI18n = ''; e.textContent = k; e.hidden = !k; P.put(e, A.left.x, A.left.y); }
   A.deal = async () => { over = false; ready = true; open = false; sent = -1; shown = {}; nums = st().players.map(p => p.num); mode = G().mode; felt.querySelectorAll('.dsc').forEach(e => e.remove()); A.layout(); P.sound('slide'); await P.wait(320); };
   A.learn = () => { };
   const mark = (r, y, cls) => disc(r, at[r]).querySelector(`i[data-y="${y}"]`)?.classList.add(cls);
