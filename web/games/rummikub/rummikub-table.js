@@ -230,7 +230,7 @@ window.RummikubTable = P => {
     if (!ready || mixing || !P.G?.state?.players?.length) return; if (!wk) fresh(); layoutGeo(); base = places(false); const p = spot ? places(true) : base, my = myTurn();
     for (const k in p) {
       if (late.has(+k)) continue; const j = +k, q = p[k], f = fc(j), on = sel.includes(j) || !!live?.up.has(j) && q.set !== undefined, s = q.set !== undefined ? wk.sets[q.set] : null; let glow = null;
-      if (s && my) { if (s.tiles.length >= 3 ? !valid(s.tiles) : true) glow = s.tiles.length >= 3 ? WRONG : OPEN; if (spot?.kind === 'set' && spot.i === q.set) glow = spot.sure ? GOOD : OPEN; } if (s && !glow) glow = from.has(j) ? GOOD : gone.has(j) ? OPEN : null; if (on) glow = LIGHT; if (alarm && s) glow = alarm.on && alarm.sets.has(q.set) ? WRONG : null; if (news.has(j) && q.rack !== undefined) glow = GOOD;
+      if (s && my) { if (s.tiles.length >= 3 ? !valid(s.tiles) : true) glow = s.tiles.length >= 3 ? WRONG : OPEN; if (spot?.kind === 'set' && spot.i === q.set) glow = spot.sure ? GOOD : OPEN; } if (s && !glow) glow = from.has(j) ? GOOD : gone.has(j) ? OPEN : null; if (s && my && mine(j) && glow !== WRONG && glow !== OPEN) glow = GOOD; if (on) glow = LIGHT; if (alarm && s) glow = alarm.on && alarm.sets.has(q.set) ? WRONG : null; if (news.has(j) && q.rack !== undefined) glow = GOOD;
       const up = on ? 13 : 0, set = { x: q.x, y: q.y - up*Math.cos(q.lean), z: q.z + (q.lean ? up*Math.sin(q.lean) : up), w: q.w, h: q.h, rot: 0, lean: q.lean, layer: q.layer, face: pic(j), back: BACK, up: f !== undefined ? 1 : 0, glow, dim: 0, alpha: 1 };
       S.set('c' + j, set, { ms, lift: S.has('c' + j) && Math.hypot(S.get('c' + j).x - q.x, S.get('c' + j).y - q.y) > 90 ? 40 : 0, from: S.has('c' + j) ? undefined : pile() });
     }
@@ -321,7 +321,12 @@ window.RummikubTable = P => {
   A.late = () => { if (!myTurn() || held.length) return false; const v = verdict(); if (!v.ok || !v.laid) return false; commit(); return true; };      // the time is up: what can stand is played
   // held down, the arrow back takes everything back at once; pressed again, it brings the work out again
   function all(b) { let t = 0; b.addEventListener('pointerdown', () => { t = setTimeout(undo, 480); }); for (const k of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(k, () => clearTimeout(t)); b.addEventListener('contextmenu', e => e.preventDefault()); return b; }
-  function undo() { if (!myTurn() || held.length) return; const was = [...past, copy()]; sel = []; fresh(); past = was; P.sound('slide'); P.say('패가 돌아왔어요', '', 'soft', 1300); moves(); A.sync(300); }
+  // held down: back to the last state that could be laid (when this one cannot); held down on one that can, back to the start of the turn
+  function undo() {
+    if (!myTurn() || held.length) return; const cur = copy(), was = [...past, cur], ok = q => { const k = wk; wk = q; try { const v = verdict(); return v.laid && v.ok; } finally { wk = k; } }; sel = [];
+    if (!ok(cur)) for (let j = was.length - 2; j >= 0; j--) if (ok(was[j])) { const prev = wk.rack; past = was; wk = { sets: was[j].sets.map(x => ({ tiles: x.tiles.slice() })), rack: was[j].rack.slice() }; seats(wk.rack, prev); P.sound('slide'); P.say('낼 수 있던 때로 돌아왔어요', '', 'soft', 1300); moves(); A.sync(260); return; }
+    fresh(); past = was; P.sound('slide'); P.say('패가 돌아왔어요', '', 'soft', 1300); moves(); A.sync(300);
+  }
   function commit() { const v = verdict(); if (!v.ok || !v.laid) return; sel = sel.filter(j => wk.rack.includes(j)); const key = x => x.slice().sort((a, b) => a - b).join(), was = new Map(st().table.map(x => [key(x), x])); P.act({ k: 'lay', sets: wk.sets.map(x => (was.get(key(x.tiles)) && sig([neat(was.get(key(x.tiles)))]) === sig([x]) ? was.get(key(x.tiles)) : x.tiles).slice()) }); }
   // ---- the hand ----
   function tileAt(x, y) { let best = null, far = 1e9; for (const k in base) { const f = frame(base[k]), pad = Math.max(3, (38 - f.w)/2); if (x < f.x - pad || y < f.y - 5 || x > f.x + f.w + pad || y > f.y + f.h + 9) continue; const d = Math.hypot(x - f.x - f.w/2, (y - f.y - f.h/2)*.6); if (d < far) { far = d; best = +k; } } return best; }
