@@ -168,10 +168,10 @@ window.RummikubTable = P => {
   const wide = () => P.wide, barW = () => wide() ? Math.min(W - 40, geo.per*(geo.w + GAP()) + 30) : W, LIFT = 28;      // LIFT: how far above the finger a tile hangs, so that it is seen
   function layoutGeo() {
     const rows = ROWS(), per = cols, tilt = Math.acos(eyeCt()), face = Math.cos(LEAN - tilt);
-    const big = Math.max(.7, Math.min(1.5, H/800, W/1180)); let w = Math.min(wide() ? 76*big : 50, (W - (wide() ? 120 : 26))/per - GAP()); const rh = () => w*AR*face + w*THICK*Math.sin(LEAN - tilt) + 13; while (rows*rh() > H*(wide() ? full ? .21 : .30 : .24) && w > 22) w -= 1;
-    const bottom = H - (wide() ? 26 : 20), top = bottom - rows*rh(), oppY = wide() ? 88 : 80, list = [];
+    const big = Math.max(.7, Math.min(1.5, H/800, W/1180)); let w = Math.min(wide() ? 76*big : 50, (W - (wide() ? 120 : 26))/per - GAP()); const rh = () => w*AR*face + w*THICK*Math.sin(LEAN - tilt) + 13; while (rows*rh() > H*(wide() ? full ? .21 : .30 : .28) && w > 22) w -= 1;
+    const bottom = H - (wide() ? 26 : 20), top = bottom - rows*rh(), oppY = wide() ? 88 : 72, list = [];
     for (let r = 0; r < rows; r++) { const sy = bottom - (rows - 1 - r)*rh() - 9, q = S.onTable(W/2, sy), k = S.project(W/2, q.y).k; list.push({ sy, y: q.y, k, w: w/k, step: (w + GAP())/k, h: w/k*AR }); }
-    geo = { rows, per, w, rh: rh(), top, list, oppY, foeH: foeH(), y0: oppY + (wide() ? full ? 48 : 62 : full ? 30 : 46) + foeH(), y1: top - (wide() ? 74 : 52) };
+    geo = { rows, per, w, rh: rh(), top, list, oppY, foeH: foeH(), y0: oppY + (wide() ? full ? 48 : 62 : full ? 30 : 46) + foeH(), y1: top - (wide() ? 74 : 36) };
   }
   const eyeCt = () => { const a = S.project(W/2, H/2 - 1), b = S.project(W/2, H/2); return Math.min(1, b.y - a.y); };
   // the table remembers where each set lies (row and left edge) and leaves it there. A set that grows moves its neighbours in the row aside by just as much; the row stays the row.
