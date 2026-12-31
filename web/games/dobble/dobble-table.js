@@ -42,7 +42,7 @@ window.DobbleTable = P => {
         open = false; const me = e.p === P.me && !P.eye, src = gift() ? 'o' + e.to : 'me', mine = gift() ? e.to !== P.me : e.p === P.me, cm = id(e.mid), cu = id(e.up); if (P.still) continue;
         mark('mid', e.y, 'hit'); if (mine) mark(src, e.y, 'hit'); P.plate(e.p).classList.add('got'); setTimeout(() => P.plate(e.p).classList.remove('got'), 700); P.sound(me ? 'good' : 'other', plates[e.p].x); S.ring(at.mid.x, at.mid.y, me ? [1, .82, .24] : [.6, .7, 1], .8, at.mid.d*1.5, 700);
         if (gift()) { P.bubble(e.to, e.to === P.me ? '받았어요' : '선물', e.to === P.me ? 'hot' : ''); if (e.to === P.me) P.sound('ouch'); } else if (!me) P.bubble(e.p, '찾았다!', 'cool');
-        await P.wait(me ? 430 : 620); nums = st().players.map(p => p.num); const small = { ...plates[e.to], d: 34 }, home = mine ? at[src] : small;
+        await P.wait(me ? 360 : 460); nums = st().players.map(p => p.num); const small = { ...plates[e.to], d: 34 }, home = mine ? at[src] : small;
         if (mode === 'well') { shown.mid = cu; fly(home, at.mid, cu, 330); if (mine) { fill(disc('me', at.me)); shown.me = undefined; } await P.wait(300); fill(disc('mid', at.mid), cu); disc('mid', at.mid).querySelectorAll('.hit').forEach(x => x.classList.remove('hit')); }
         else { fill(disc('mid', at.mid)); shown.mid = undefined; fly(at.mid, home, cm, 330); await P.wait(300); if (mine) { shown[src] = cm; fill(disc(src, at[src]), cm); disc(src, at[src]).classList.add('up'); } }
         info(); P.sound('slide', home.x);

@@ -25,7 +25,7 @@ function create(opts) {
   function gone(s) { if (phase === 'over') return []; if (n === 2 && s >= 0) { phase = 'over'; G.done = true; S.result = { w: 1 - s, ws: [1 - s], nums: S.players.map(p => p.num), places: SEATS.map(i => i === s ? 2 : 1), left: s }; return [{ k: 'over', w: 1 - s }]; } S.hand = Math.max(0, S.hand - 1); S.result = { w: -1, void: true, ws: [], nums: [], places: [] }; phase = 'over'; return [{ k: 'void', p: s }]; }
   // the computer sees at once what fits; what makes it easy or hard is how long it looks
   function ai(s) { if (phase !== 'race') return null; if (mode !== 'gift') return { k: 'hit', c: S.mid, y: same(f(S.mid), f(up(s))) }; const l = SEATS.filter(i => i !== s), to = l[opts.rand()*l.length | 0]; return { k: 'hit', c: S.mid, y: same(f(S.mid), f(up(to))), to }; }
-  const LOOK = { easy: 7200, normal: 4600, hard: 2700 }, delay = (level, many = 1) => { const r = () => opts.rand() + opts.rand() + opts.rand() - 1.5; return Math.max(1000, (LOOK[level] || LOOK.normal)*Math.exp(r()*.75)*Math.pow(many, .4)); };
+  const LOOK = { easy: 4300, normal: 2500, hard: 1350 }, delay = (level, many = 1) => { const r = () => opts.rand() + opts.rand() + opts.rand() - 1.5; return Math.max(620, (LOOK[level] || LOOK.normal)*Math.exp(r()*.75)*Math.pow(many, .4)); };
   const G = { id: 'dobble', sit: true, quiet: true, n, mode, size: SIZE, parts: true, state: S, opts, begin, need, step, can, act, gone, ai, delay, claim: a => a.k === 'hit', left, done: false, learn(j, c) { face[j] = c; }, face: f, up, get race() { return phase === 'race'; }, turn: -1, get phase() { return phase; }, get over() { return phase === 'over'; }, idle: ai,
     keep: () => ({ hand: S.hand }), restore(k) { S.hand = k.hand; phase = 'over'; } };
   return G;
