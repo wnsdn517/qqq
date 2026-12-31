@@ -4,7 +4,7 @@
 'use strict';
 const RT = 448/320, AUTO = 3000, KEEP = 3, SEEN = 110, HUMAN = 210;
 window.HalliTable = P => {
-  const S = CardsScene, X = P.art, A = { quiet: true }, at = []; let W, H, bell, ready = false, over = false, rung = -1, flipped = -1, timer = 0, lit = null, since = 0, shown = -1, upAt = 0, coverAt = -1e9, calm = 0;
+  const S = CardsScene, X = P.art, A = { quiet: true }, at = []; let W, H, bell, ready = false, over = false, rung = -1, flipped = -1, timer = 0, lit = null, since = 0, shown = -1, upAt = 0, coverAt = -1e9, calm = 0, lifted = false, soon = 0;
   const G = () => P.G, st = () => P.G.state, n = () => P.seats.length, pl = i => st().players[i], cell = j => { const f = G().face(j); return f === undefined ? X.BACK : X.of(f); }, mineNow = () => ready && !over && !P.eye && G().race && st().cur === P.me && flipped !== st().beat && pl(P.me).deck.length > 0;
   A.layout = () => {
     W = A.W = P.W; H = P.H; S.table({ x: -400, y: -400, w: W + 800, h: H + 800, r: 30 }); const top = P.wide ? 74 : 60, others = Array.from({ length: n() - 1 }, (_, k) => (P.me + 1 + k) % n()), m = others.length, side = m > 2, up = side ? others.slice(1, -1) : others, room = H - top;
@@ -30,7 +30,7 @@ window.HalliTable = P => {
     for (let j = 0; j < 56; j++) { const id = 'c' + j; if (keep.has(j)) S.set(id, spot(keep.get(j), j), { ms, order: false }); else if (S.has(id) && !S.flying?.has(id)) S.drop(id); } piles(ms); info();
   };
   A.deal = async () => {
-    over = false; ready = true; rung = flipped = shown = -1; calm = 0; lit = null; told = []; S.hush?.(0); for (let j = 0; j < 56; j++) if (S.has('c' + j)) S.drop('c' + j); P.unlabel?.('say'); info(); for (let k = 0; k < 10; k++) P.seats.forEach((_, i) => { if (S.has('d' + i + k)) S.drop('d' + i + k); if (k < high(pl(i).deck.length)) S.set('d' + i + k, deck(i, k), { from: { ...deck(i, k), x: bell.x, y: bell.y, w: 60, h: 60*RT, alpha: 0 }, ms: 360, delay: (k*n() + i)*15*P.scale, lift: 40 }); }); P.sound('fan'); await P.wait(n()*high(pl(0).deck.length)*15 + 380);
+    over = false; ready = true; lay(); clearTimeout(soon); rung = flipped = shown = -1; calm = 0; lit = null; told = []; S.hush?.(0); for (let j = 0; j < 56; j++) if (S.has('c' + j)) S.drop('c' + j); P.unlabel?.('say'); info(); for (let k = 0; k < 10; k++) P.seats.forEach((_, i) => { if (S.has('d' + i + k)) S.drop('d' + i + k); if (k < high(pl(i).deck.length)) S.set('d' + i + k, deck(i, k), { from: { ...deck(i, k), x: bell.x, y: bell.y, w: 60, h: 60*RT, alpha: 0 }, ms: 360, delay: (k*n() + i)*15*P.scale, lift: 40 }); }); P.sound('fan'); await P.wait(n()*high(pl(0).deck.length)*15 + 380);
     if (!P.still) { P.say('같은 과일이 딱 5개 보이면 종을 치세요', '', 'soft', 1400); await P.wait(1150); }
   };
   A.learn = () => { };
@@ -39,9 +39,9 @@ window.HalliTable = P => {
   A.play = async ev => {
     for (const e of ev) {
       const me = e.p === P.me && !P.eye, nm = e.p === undefined || e.p < 0 ? '' : P.name(e.p);
-      if (e.k === 'up') { shown = st().beat; upAt = performance.now(); if (G().covered) coverAt = upAt; rung = -1; lit = null; const i = e.p, id = 'c' + e.j; told[i] = pl(i).deck.length; if (S.has(id)) S.drop(id); const to = spot(i, e.j); S.set(id, { ...to, z: 34 }, { from: { ...deck(i, top(i)), up: 0, face: to.face }, ms: P.still ? 0 : 170, lift: at[i].w*.55 }); piles(120); info(); P.sound('flip', at[i].x); await P.wait(150); }
+      if (e.k === 'up') { shown = st().beat; upAt = performance.now(); if (G().covered) coverAt = upAt; rung = -1; lit = null; const mine = lay() && e.p === P.me, i = e.p, id = 'c' + e.j; told[i] = pl(i).deck.length; if (S.has(id)) S.drop(id); const to = spot(i, e.j); S.set(id, { ...to, z: 34 }, { from: { ...(mine ? held() : deck(i, top(i))), up: 0, face: to.face }, ms: P.still ? 0 : 170, lift: at[i].w*.55 }); piles(120); info(); if (!mine) P.sound('flip', at[i].x); await P.wait(150); }
       if (e.k === 'bell') {
-        shown = -1; calm = 1; if (!(me && rung >= 0)) press(me); clearTimeout(timer); P.plate(e.p).classList.add(e.good ? 'got' : 'bad'); setTimeout(() => P.plate(e.p).classList.remove('got', 'bad'), 1300);
+        lay(); shown = -1; calm = 1; if (!(me && rung >= 0)) press(me); clearTimeout(timer); P.plate(e.p).classList.add(e.good ? 'got' : 'bad'); setTimeout(() => P.plate(e.p).classList.remove('got', 'bad'), 1300);
         if (e.good) { lit = { f: e.f, c: [1, .74, .12] }; S.ring(bell.x, bell.y, [1, .82, .30], 1.1, Math.max(W, H)*.7, 900); for (const [i, l] of (ev.find(x => x.k === 'take')?.at || []).entries()) { const j = l.at(-1); if (j !== undefined && S.has('c' + j) && HalliGalli.CARDS[G().face(j)]?.f === e.f) S.set('c' + j, { glow: lit.c, w: at[i].w*1.05, h: at[i].w*RT*1.05 }, { ms: 140, order: false }); } P.say(me ? '내가 먼저!' : P.fill('{0} 님이 먼저!', nm), '', me ? 'good' : '', 1150); await P.wait(470); P.sound(me ? 'good' : 'other'); }
         else { S.ring(bell.x, bell.y, [1, .12, .12], 1.1, 420, 700); P.say('5개가 아니에요', me ? '모두에게 한 장씩 줘요' : P.fill('{0} 님이 한 장씩 줘요', nm), 'bad', 1500); P.sound('miss'); if (me) navigator.vibrate?.(50); await P.wait(430); }
       }
@@ -54,13 +54,17 @@ window.HalliTable = P => {
     } if (!ev.length) told = [];
   };
   // everybody may ring; whoever has the turn turns a card up, and it turns itself when that takes long
-  A.turn = () => { told = []; rung = flipped = -1; shown = st().beat; since = performance.now(); if (calm === 1) calm = since + 450; clearTimeout(timer); const c = st().cur; S.lamp(c === P.me ? W/2 : at[c].x, at[c].y, [1, .84, .52], .5); A.sync(160); P.bar(); if (mineNow()) { const b = st().beat; timer = setTimeout(() => { if (st().beat === b && mineNow()) flip(); }, AUTO); } };
-  function flip() { if (!mineNow() || performance.now() - since < 120) return; const c = st().beat; if (P.act({ k: 'flip', c }) !== false) { flipped = c; clearTimeout(timer); piles(90); } }
+  A.turn = () => { lay(); told = []; rung = flipped = -1; shown = st().beat; since = performance.now(); if (calm === 1) calm = since + 450; clearTimeout(timer); const c = st().cur; S.lamp(c === P.me ? W/2 : at[c].x, at[c].y, [1, .84, .52], .5); A.sync(160); P.bar(); if (mineNow()) { const b = st().beat; timer = setTimeout(() => { if (st().beat === b && mineNow()) flip(); }, AUTO); } };
+  // a hand that is a little too quick is not lost, it only waits. The card leaves the pile at once and is carried to its place face down; its face shows when it is known (online after a moment)
+  function flip() { if (!mineNow()) return; const c = st().beat, early = 120 - performance.now() + since; if (early > 0) { clearTimeout(soon); soon = setTimeout(() => { if (st().beat === c) flip(); }, early); return; } if (P.act({ k: 'flip', c }) !== false) { flipped = c; clearTimeout(timer); piles(90); if (G().phase === 'show' || !P.still) carry(); } }
+  const held = () => { const d = deck(P.me, top(P.me)); return { ...d, x: d.x + (at[P.me].x - d.x)*.5, y: d.y + (at[P.me].y - d.y)*.5 - at[P.me].w*.12, z: 60 }; };
+  function carry() { if (S.has('held')) S.drop('held'); S.set('held', held(), { from: { ...deck(P.me, top(P.me)), z: 60 }, ms: P.still ? 0 : 110, order: false }); P.sound('flip', at[P.me].x); lifted = true; }
+  function lay() { const was = lifted; lifted = false; if (S.has('held')) S.drop('held'); return was; }
   // what counts is what lies there to be seen: while the cards of a ring are being taken, and for a moment after it, a hand that comes too late costs nothing. A hand that comes down before the face of
   // the next card can be seen was meant for the cards before it; a little later, over a five that is covered already, it neither wins nor costs. Nor does one
   // that comes down together with the card that makes the five: nobody can have seen it yet (HUMAN: the face shows after some 85 ms, and a hand needs its time)
   function ring() {
-    if (!ready || over || P.eye || pl(P.me).out || rung >= 0) return; const now = performance.now(); if (shown !== st().beat || calm === 1 || now < calm) return void press(false); if (!G().race) return; if (now - upAt < HUMAN && G().fresh) return void press(false); let a = { k: 'bell', c: shown }; if (now - upAt < SEEN && G().can(P.me, { k: 'bell', c: shown - 1 })) a.c--; else if (now - coverAt < 450 && G().five() < 0) return void press(false); if (!G().can(P.me, a)) return; rung = shown; press(true); P.act(a); }
+    if (!ready || over || P.eye || pl(P.me).out || rung >= 0) return; const now = performance.now(); if (shown !== st().beat || calm === 1 || now < calm) return void press(false); if (!G().race) return; if (now - upAt < HUMAN && G().fresh) return void press(false); let a = { k: 'bell', c: shown }; if (now - upAt < SEEN && G().can(P.me, { k: 'bell', c: shown - 1 })) a.c--; else if (now - coverAt < 450 && G().five() < 0) return void press(false); if (!G().can(P.me, a)) return; rung = shown; press(true); S.ring(bell.x, bell.y, [1, 1, 1], .5, bell.d*.9, 260); P.act(a); }
   const onBell = (x, y) => Math.hypot(x - bell.x, y - bell.y) < bell.d/2 + 14, onMine = (x, y) => { const a = at[P.me]; return y > a.y - a.w*RT/2 - 12 && Math.abs(x - W/2) < a.w*1.2; };
   A.down = (x, y) => { if (!ready || over) return; if (onBell(x, y)) ring(); else if (onMine(x, y)) flip(); };
   A.hover = (x, y, mouse) => { if (mouse) document.body.style.cursor = ready && !over && !P.eye && (onBell(x, y) || mineNow() && onMine(x, y)) ? 'pointer' : ''; }; A.tap = () => { };
