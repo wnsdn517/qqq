@@ -26,7 +26,7 @@ function create(opts) {
   // the computer sees at once what fits; what makes it easy or hard is how long it looks
   function ai(s) { if (phase !== 'race') return null; if (mode !== 'gift') return { k: 'hit', c: S.mid, y: same(f(S.mid), f(up(s))) }; const l = SEATS.filter(i => i !== s), to = l[opts.rand()*l.length | 0]; return { k: 'hit', c: S.mid, y: same(f(S.mid), f(up(to))), to }; }
   const LOOK = { easy: 7200, normal: 4600, hard: 2700 }, delay = (level, many = 1) => { const r = () => opts.rand() + opts.rand() + opts.rand() - 1.5; return Math.max(1000, (LOOK[level] || LOOK.normal)*Math.exp(r()*.75)*Math.pow(many, .4)); };
-  const G = { id: 'dobble', sit: true, quiet: true, n, mode, size: SIZE, parts: true, state: S, opts, begin, need, step, can, act, gone, ai, delay, left, done: false, learn(j, c) { face[j] = c; }, face: f, up, get race() { return phase === 'race'; }, turn: -1, get phase() { return phase; }, get over() { return phase === 'over'; }, idle: ai,
+  const G = { id: 'dobble', sit: true, quiet: true, n, mode, size: SIZE, parts: true, state: S, opts, begin, need, step, can, act, gone, ai, delay, claim: a => a.k === 'hit', left, done: false, learn(j, c) { face[j] = c; }, face: f, up, get race() { return phase === 'race'; }, turn: -1, get phase() { return phase; }, get over() { return phase === 'over'; }, idle: ai,
     keep: () => ({ hand: S.hand }), restore(k) { S.hand = k.hand; phase = 'over'; } };
   return G;
 }

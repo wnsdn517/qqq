@@ -7,7 +7,7 @@
 const SIZE = 56, KINDS = [[1, 5], [2, 3], [3, 3], [4, 2], [5, 1]], CARDS = []; for (let f = 0; f < 4; f++) for (const [c, k] of KINDS) for (let i = 0; i < k; i++) CARDS.push({ f, c });
 function create(opts) {
   opts = { n: 3, rand: Math.random, ...opts }; const n = opts.n, SEATS = Array.from({ length: n }, (_, i) => i);
-  const S = { n, hand: 0, beat: 0, cur: 0, last: false, players: SEATS.map(() => ({ deck: [], open: [], hole: [], out: false, folded: false, place: 0 })), result: null }; let face = {}, phase = 'over', before = false, turned = false;
+  const S = { n, hand: 0, beat: 0, cur: 0, last: false, players: SEATS.map(() => ({ deck: [], open: [], hole: [], out: false, folded: false, place: 0 })), result: null }; let face = {}, phase = 'over', before = false, turned = false, known = false;
   const f = j => face[j], live = () => SEATS.filter(i => !S.players[i].out), size = p => p.deck.length + p.open.length;
   function sums() { const v = [0, 0, 0, 0]; for (const p of S.players) if (p.open.length) { const c = CARDS[f(p.open[p.open.length - 1])]; if (c) v[c.f] += c.c; } return v; }
   const five = () => sums().indexOf(5);
@@ -20,7 +20,7 @@ function create(opts) {
   function take(s) { const l = []; for (let k = 0; k < n; k++) { const p = S.players[(s + k) % n]; l.push(...p.open); p.open = []; } S.players[s].deck.push(...l); return l; }
   function act(s, a) {
     if (!can(s, a)) return null; const me = S.players[s];
-    if (a.k === 'flip') { before = five() >= 0; me.open.push(me.deck.shift()); phase = 'show'; return [{ k: 'flip', p: s, j: me.open.at(-1) }]; }
+    if (a.k === 'flip') { before = five() >= 0; me.open.push(me.deck.shift()); known = f(me.open.at(-1)) !== undefined; phase = 'show'; return [{ k: 'flip', p: s, j: me.open.at(-1) }]; }
     const old = a.c === S.beat - 1, fr = five(), good = fr >= 0 || old && before; S.beat++; turned = false; const ev = [{ k: 'bell', p: s, good, f: fr }];
     if (good) { const at = S.players.map(p => p.open.slice()), l = take(s); ev.push({ k: 'take', p: s, l, at }); if (S.last) return end(ev); return next(s, ev); }
     if (S.last) { const o = live().find(i => i !== s), at = S.players.map(p => p.open.slice()), l = take(o); ev.push({ k: 'take', p: o, l, at }); return end(ev); }
@@ -32,7 +32,7 @@ function create(opts) {
   const LOOK = { easy: [2900, .80, .030], normal: [1850, .93, .012], hard: [1080, .99, .002] };
   function rush(s, level, absent) { if (phase !== 'race' || S.players[s].out) return null; const r = opts.rand, [ms, sees, slip] = LOOK[level] || LOOK.normal, mine = s === S.cur && { ms: 850 + r()*750, a: { k: 'flip', c: S.beat } }; if (absent) return mine ? { ...mine, ms: 700 } : null; const v = sums(), t = () => Math.max(520, ms*Math.exp((r() + r() + r() - 1.5)*.55)); if (v.includes(5) ? r() < sees : v.some(x => x === 4 || x === 6) && r() < slip) return { ms: t(), a: { k: 'bell', c: S.beat } }; return mine ? v.includes(5) ? { ...mine, ms: 2600 + r()*900 } : mine : null; }
   const ai = s => s === S.cur && phase === 'race' ? { k: 'flip', c: S.beat } : null;
-  const G = { id: 'halligalli', sit: true, quiet: true, n, size: SIZE, parts: true, state: S, opts, begin, need, step, can, act, gone, ai, idle: ai, rush, sums, five, total: i => size(S.players[i]), done: false, learn(j, c) { face[j] = c; }, face: f, get race() { return phase === 'race'; }, turn: -1, get phase() { return phase; }, get over() { return phase === 'over'; }, keep: () => ({ hand: S.hand }), restore(k) { S.hand = k.hand; phase = 'over'; } };
+  const G = { id: 'halligalli', sit: true, quiet: true, n, size: SIZE, parts: true, state: S, opts, begin, need, step, can, act, gone, ai, idle: ai, rush, claim: a => a.k === 'bell', sums, five, total: i => size(S.players[i]), done: false, learn(j, c) { face[j] = c; }, face: f, get known() { return known; }, get race() { return phase === 'race'; }, turn: -1, get phase() { return phase; }, get over() { return phase === 'over'; }, keep: () => ({ hand: S.hand }), restore(k) { S.hand = k.hand; phase = 'over'; } };
   return G;
 }
 root.HalliGalli = { create, CARDS, SIZE };
