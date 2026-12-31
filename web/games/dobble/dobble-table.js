@@ -37,14 +37,14 @@ window.DobbleTable = P => {
   function fly(from, to, c, ms) { const e = disc('fly' + Math.random().toString(36).slice(2, 7), from); fill(e, c); e.classList.add('up', 'fly'); const k = to.d/from.d; e.animate([{ transform: 'translate(-50%,-50%) scale(1)' }, { transform: `translate(calc(-50% + ${(to.x - from.x)*.5}px), calc(-50% + ${(to.y - from.y)*.5 - 26}px)) scale(${(1 + k)/2*1.06})`, offset: .5 }, { transform: `translate(calc(-50% + ${to.x - from.x}px), calc(-50% + ${to.y - from.y}px)) scale(${k})`, opacity: to.d < 60 ? 0 : 1 }], { duration: ms, easing: 'cubic-bezier(.5,0,.2,1)', fill: 'forwards' }); setTimeout(() => e.remove(), ms + 30); }
   A.play = async ev => {
     for (const e of ev) {
-      if (e.k === 'show') { if (e.first && !P.still) { P.say(gift() ? '가운데 카드와 같은 그림을 남의 카드에서 찾아 누르세요' : '두 카드에 똑같이 있는 그림을 누르세요', '', 'soft', 1700); await P.wait(1750); for (const x of ['3', '2', '1']) { P.say(x, '', 'cnt', 620); P.sound('tick'); await P.wait(640); } P.unlabel('say'); P.sound('go'); } else P.sound('flip'); A.sync(); await P.wait(e.first ? 260 : 170); }
+      if (e.k === 'show') { if (e.first && !P.still) { P.say(gift() ? '가운데 카드와 같은 그림을 남의 카드에서 찾아 누르세요' : '두 카드에 똑같이 있는 그림을 누르세요', '', 'soft', 1150); await P.wait(1150); for (const x of ['3', '2', '1']) { P.say(x, '', 'cnt', 400); P.sound('tick'); await P.wait(420); } P.unlabel('say'); P.sound('go'); } else P.sound('flip'); A.sync(); await P.wait(e.first ? 240 : 70); }
       if (e.k === 'hit') {
         open = false; const me = e.p === P.me && !P.eye, src = gift() ? 'o' + e.to : 'me', mine = gift() ? e.to !== P.me : e.p === P.me, cm = id(e.mid), cu = id(e.up); if (P.still) continue;
         mark('mid', e.y, 'hit'); if (mine) mark(src, e.y, 'hit'); P.plate(e.p).classList.add('got'); setTimeout(() => P.plate(e.p).classList.remove('got'), 700); P.sound(me ? 'good' : 'other', plates[e.p].x); S.ring(at.mid.x, at.mid.y, me ? [1, .82, .24] : [.6, .7, 1], .8, at.mid.d*1.5, 700);
         if (gift()) { P.bubble(e.to, e.to === P.me ? '받았어요' : '선물', e.to === P.me ? 'hot' : ''); if (e.to === P.me) P.sound('ouch'); } else if (!me) P.bubble(e.p, '찾았다!', 'cool');
-        await P.wait(me ? 360 : 460); nums = st().players.map(p => p.num); const small = { ...plates[e.to], d: 34 }, home = mine ? at[src] : small;
-        if (mode === 'well') { shown.mid = cu; fly(home, at.mid, cu, 330); if (mine) { fill(disc('me', at.me)); shown.me = undefined; } await P.wait(300); fill(disc('mid', at.mid), cu); disc('mid', at.mid).querySelectorAll('.hit').forEach(x => x.classList.remove('hit')); }
-        else { fill(disc('mid', at.mid)); shown.mid = undefined; fly(at.mid, home, cm, 330); await P.wait(300); if (mine) { shown[src] = cm; fill(disc(src, at[src]), cm); disc(src, at[src]).classList.add('up'); } }
+        await P.wait(me ? 260 : 320); nums = st().players.map(p => p.num); const small = { ...plates[e.to], d: 34 }, home = mine ? at[src] : small;
+        if (mode === 'well') { shown.mid = cu; fly(home, at.mid, cu, 230); if (mine) { fill(disc('me', at.me)); shown.me = undefined; } await P.wait(210); fill(disc('mid', at.mid), cu); disc('mid', at.mid).querySelectorAll('.hit').forEach(x => x.classList.remove('hit')); }
+        else { fill(disc('mid', at.mid)); shown.mid = undefined; fly(at.mid, home, cm, 230); await P.wait(210); if (mine) { shown[src] = cm; fill(disc(src, at[src]), cm); disc(src, at[src]).classList.add('up'); } }
         info(); P.sound('slide', home.x);
       }
       if (e.k === 'void') { P.say('카드를 다시 나눠요', P.left ? P.fill('{0} 님이 나갔어요', P.left) : '', 'soft', 2000); await P.wait(900); }
