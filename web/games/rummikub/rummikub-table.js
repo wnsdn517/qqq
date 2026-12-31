@@ -339,7 +339,7 @@ window.RummikubTable = P => {
     else { let i = to.i; if (to.kind === 'set') { const anchor = was.sets === wk.sets ? null : wk.sets[i]?.tiles[0]; pull(js); if (anchor !== undefined && anchor !== null) { const k = wk.sets.findIndex(s => s.tiles.includes(anchor)); if (k >= 0) i = k; } } else pull(js); if (to.kind === 'free' || !wk.sets[i]) free(to, js); else join(i, js, to.at); wk.sets = wk.sets.map(q => ({ tiles: neat(tidy(q.tiles)) })); if (sig(wk.sets) !== sig(was.sets)) step(was); P.sound('slap'); }
     sel = []; held = []; spot = null; moves(); A.sync(200);
   }
-  A.down = (x, y, e) => { if (over || !wk) return; drag = { j: tileAt(x, y), x, y, x0: x, y0: y, touch: e?.pointerType !== 'mouse', on: false }; const d = drag; if (d.j !== null && (wk.rack.includes(d.j) || myTurn())) d.t = setTimeout(() => {
+  A.down = (x, y, e) => { if (over || !wk) return; back0(); drag = { id: e?.pointerId, j: tileAt(x, y), x, y, x0: x, y0: y, touch: e?.pointerType !== 'mouse', on: false }; const d = drag; if (d.j !== null && (wk.rack.includes(d.j) || myTurn())) d.t = setTimeout(() => {
       if (drag !== d || d.on || !wk) return; const set = wk.rack.includes(d.j) ? along(d.j) : myTurn() && wk.sets.find(q => q.tiles.includes(d.j))?.tiles; if (!set) return; d.long = true; sel = [...new Set([...sel, ...set])]; news = new Set(); try { navigator.vibrate?.(18); } catch { } P.sound('slap'); moves(); A.sync(130);
     }, 360); };
   const almost = l => { const t = l.filter(j => !isJ(j)), v = t.map(num); if (t.some(j => fc(j) === undefined) || !t.length) return false; if (new Set(v).size === 1) return l.length < 4 && new Set(t.map(col)).size === t.length; return new Set(v).size === t.length && t.every(j => col(j) === col(t[0])) && Math.max(...v) - Math.min(...v) <= l.length; };
@@ -370,7 +370,7 @@ window.RummikubTable = P => {
     spot = null; moves(); A.sync(180);
   }
   // let go over a button, or taken away by the system: back to where it was
-  const lost = () => setTimeout(() => { if (drag?.on && held.length) { const w = drag.was; drag = null; held = []; spot = null; wk = w; moves(); A.sync(200); } else drag = null; }, 0); addEventListener('pointercancel', lost); addEventListener('pointerup', lost);
+  const back0 = () => { clearTimeout(drag?.t); if (drag?.on && held.length) { const w = drag.was; drag = null; held = []; spot = null; wk = w; moves(); A.sync(200); } else drag = null; }, lost = e => { const d = drag; if (d && (d.id === undefined || d.id === e.pointerId)) setTimeout(() => { if (drag === d) back0(); }, 0); }; addEventListener('pointercancel', lost); addEventListener('pointerup', lost);
   A.frame = j => base[j] && frame(base[j]); A.key = () => {};
   A.end = () => { document.body.style.cursor = ''; removeEventListener('pointercancel', lost); removeEventListener('pointerup', lost); };
   A.over = done => {
