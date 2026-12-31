@@ -75,7 +75,7 @@ function create(o) {
   T.resume = x => { acts = x.acts.map(([p, a]) => ({ p, a })); return T.deal(alone(G.size, tell, x.deck), x.keep); };
   // the shuffling came to nothing: back to before this hand
   T.redo = () => { hand++; dealing = 0; acts = []; told = ''; G.restore(T.kept); }; Object.defineProperty(T, 'mixing', { get: () => dealing === 1 });
-  T.got = (s, a, h) => { acts.push({ p: s, a, h }); pump(); };
+  T.got = (s, a, h) => { if (busy && s !== T.me && G.claim?.(a)) ui.slow?.(s); acts.push({ p: s, a, h }); pump(); };
   T.act = a => { if (G.turn !== T.me && !G.race || !G.can(T.me, a)) return false; T.push(T.me, a); return true; };
   T.idle = () => { if (G.turn === T.me) T.push(T.me, G.idle(T.me, seen)); };
   T.gone = (p, then) => { if (G.over && !acts.length) return then?.(); const x = { gone: p, then, at: performance.now(), h: hand }, h = hand; acts.push(x); pump(); setTimeout(() => { if (h !== hand || T.stopped || !acts.includes(x)) return; if (dealing === 1) { hand++; dealing = 0; ui.busy?.(false); x.h = hand; } pump(); }, 6100); };

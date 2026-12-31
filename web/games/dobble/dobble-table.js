@@ -17,10 +17,10 @@ window.DobbleTable = P => {
       if (P.wide) { const d = Math.min(H - roof - 60, W*.40, 560), y = roof + 14 + (H - roof - 14)/2 - 8; at.mid = { x: W/2 - d/2 - 26, y, d }; at.me = { x: W/2 + d/2 + 26, y, d }; plates[P.me] = { x: W/2 + d + 26, y: y + d/2 - 10 }; A.left = { x: W/2 - d - 26, y: y + d/2 - 10 }; }
       else { const d = Math.min(W - 20, (H - roof - 30)/2); at.mid = { x: W/2, y: roof + 8 + d/2, d }; at.me = { x: W/2, y: roof + 18 + d*1.5, d }; plates[P.me] = { x: 54, y: roof + 13 + d }; A.left = { x: W - 40, y: roof + 13 + d }; }
     }
-    seat(); felt.style.setProperty('--sy', (gift() ? at.mid.y : P.wide ? at.mid.y : roofline()) + 'px'); info(); A.sync(0);
+    seat(true); felt.style.setProperty('--sy', (gift() ? at.mid.y : P.wide ? at.mid.y : roofline()) + 'px'); info(); A.sync(0);
   };
   // a long name must not run off the edge
-  function seat() { P.seats.forEach((_, i) => { const e = P.plate(i), h = e.offsetWidth/2 + 8; P.put(e, Math.max(h, Math.min(W - h, plates[i].x)), plates[i].y); }); }
+  let seated = ''; function seat(anew) { const l = P.seats.map((_, i) => P.plate(i)), key = l.map(e => (e.querySelector('.v')?.textContent || '').length).join(); if (!anew && key === seated) return; seated = key; const w = l.map(e => e.offsetWidth/2 + 8); l.forEach((e, i) => P.put(e, Math.max(w[i], Math.min(W - w[i], plates[i].x)), plates[i].y)); }      // measured only when the length has changed, and all before any is moved
   const roofline = () => (at.mid.y + at.me.y)/2;
   // ----- a card -----
   function fill(e, c) { if (e.dataset.c === String(c)) return; e.dataset.c = c; const f = e.querySelector('.fr'); f.textContent = ''; if (c === undefined) return; for (const o of C.lay(c)) { const i = document.createElement('i'), s = o.r*100; i.dataset.y = o.y; i.style.cssText = `left:${50 + o.x*50}%;top:${50 + o.z*50}%;width:${s}%;height:${s}%;--t:${o.t}deg;background-position:${o.y % 8*100/7}% ${(o.y >> 3)*100/7}%`; f.append(i); } }
