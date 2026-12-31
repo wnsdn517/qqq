@@ -135,7 +135,7 @@ function room(o) {
     if (x.k === 'sit') { book = null; dealt = x.deal.tag; far.clear(); far.add(R.me); sees = false; kinds = x.deal.kinds; inn = x.deal.ps; R.room.phase = 'play'; if (!R.table) make(); R.table.seats = R.room.seats; ui.sit?.(); R.table.follow({ ...x, keep: x.deal.keep }); return; }
     if (x.k === 'see') return far.has(R.me) && R.table?.see(x.j, x.c);
     const mine = sees || inn.includes(R.me) || far.has(R.me); if (book && (x.k === 'act' || x.k === 'gone')) book.acts.push(x);
-    if (x.k === 'act') judge(x); if (x.k === 'act' || x.k === 'gone') count++;
+    if (x.k === 'act') { judge(x); if (Array.isArray(x.v)) ui.times?.(x.v.slice(0, 8)); } if (x.k === 'act' || x.k === 'gone') count++;
     if (x.k === 'act') return mine && R.table?.got(x.p, x.a); if (x.k === 'gone') { const d = decks.get(x.tag), dead = () => { if (d) d.dead = true; }; if (x.redo || !mine) dead(); if (mine) { ui.left?.(x.p); x.redo ? R.table?.redo() : R.table?.gone(x.p, dead); } }
   }
   // ----- back into the hand I was in: the same cards, and what was played meanwhile -----
@@ -158,10 +158,12 @@ function room(o) {
   // host: where all play at once the line must not decide who was first. The way to each guest and back is measured here (no clock of a guest is asked, there is nothing to set back). A card that nobody has seen yet
   // opens for the host too only when the keys of all guests have come, so a guest is behind only by the slowest line of the others, never by more than the own (and by all of the own when the keys came while the last card was still being shown: t.early, how long that took); a card that is known already is seen by the host at once.
   // That much is taken off, no more than LAG, and the first claim is held for as long as an earlier one may still be on its way
-  const LAG = 300, trip = i => { const l = pipes[i]?.trips; return l?.length ? Math.min(LAG, l.slice().sort((a, b) => a - b)[l.length >> 1]) : 0; }; let claims = [];
-  function put(p, a) {
+  // What is compared in the end is how long each has looked: a guest says how long that was from the moment the card stood on its own screen (a slow phone shows it later). That is believed as far as it agrees with what
+  // is measured here, LIE and no more in the guest's favour
+  const LAG = 300, LIE = 80, trip = i => { const l = pipes[i]?.trips; return l?.length ? Math.min(LAG, l.slice().sort((a, b) => a - b)[l.length >> 1]) : 0; }; let claims = [];
+  function put(p, a, ms) {
     const t = R.table, G = t?.G; if (!G?.race || !G.claim || !claims.length && !G.claim(a)) return order({ k: 'act', p, a }); const on = inn.filter(i => i !== R.home && !quits.has(i) && pipes[i]?.raw), late = i => !on.includes(i) ? 0 : G.known ? trip(i) : trip(i) + Math.max(t.early || 0, ...on.filter(k => k !== i).map(trip)) - Math.max(t.early || 0, ...on.map(trip));
-    claims.push({ p, a, t: performance.now() - late(p) }); if (claims.length > 1) return; const w = Math.max(0, ...on.filter(i => i !== p).map(late)) - late(p), out = () => { const l = claims.sort((x, y) => x.t - y.t); claims = []; if (!R.closed && R.table === t) l.forEach((x, i) => order({ k: 'act', p: x.p, a: x.a, ...(i ? null : { v: l.map(y => [y.p, Math.round(y.t - t.at)]) }) })); }; w > 3 ? later(w + 12, out) : out();
+    const seen = performance.now() - late(p); claims.push({ p, a, t: Number.isFinite(ms) && ms >= 0 && on.includes(p) && a.c === G.state[G.id === 'dobble' ? 'mid' : 'beat'] ? Math.max(t.at + ms, seen - LIE) : seen }); if (claims.length > 1) return; const w = Math.max(0, ...on.filter(i => i !== p).map(late)) - late(p), out = () => { const l = claims.sort((x, y) => x.t - y.t); claims = []; if (!R.closed && R.table === t) l.forEach((x, i) => order({ k: 'act', p: x.p, a: x.a, ...(i ? null : { v: [...l.map(y => [y.p, y.t - t.at]), ...[...G.due || []].filter(([k, d]) => d.c === l[0].a.c && d.ms > l[0].t - t.at && !l.some(y => y.p === k)).map(([k, d]) => [k, d.ms])].map(([k, ms]) => [k, Math.round(ms)]) }) })); }; on.some(i => i !== p) ? later(Math.max(0, w) + 40, out) : out();
   }
   const order = x => { all({ t: 'x', x: copy(x) }); apply(copy(x)); };
   // everybody watches over the order: with the first claim the host says who answered after how many ms, and each table compares it with what it knows. Told are plain facts: how often I was quicker and yet came
@@ -180,7 +182,7 @@ function room(o) {
       opened: (j, c) => { if (book) book.open[j] = c; if (host) { for (const i of far) pipes[i]?.send({ t: 'x', x: { k: 'open', j, c } }); for (let i = EYES; i < pipes.length; i++) pipes[i]?.send({ t: 'x', x: { k: 'open', j, c } }); } if (host && inn.length < humans().length) for (const i of humans()) if (i !== R.home && !inn.includes(i) && lostChips(i)) pipes[i].send({ t: 'x', x: { k: 'open', j, c } }); },
       // folded: my keys to the pile are of no use to me, and the others need not wait for my line. Not where one browser alone would then hold them all
       acted: (s, a) => { if (host || s !== R.me || a.k !== 'fold' || !R.table.G.parts) return; const P = R.table.G.state.players, left = new Set(P.flatMap((p, i) => p.out || p.folded ? [] : [inn.includes(i) ? i : 0])); if (left.size > 1) hand()?.D?.part(); },
-      send: (p, a) => host ? put(p, a) : sent?.n === count && sent.tag === dealt && !(R.table.G.claim?.(a) && !R.table.G.claim(sent.a)) ? 0 : (sent = { n: count, a, tag: dealt }, press = R.table.G.claim?.(a) ? { n: count, tag: dealt, ms: performance.now() - R.table.at } : press, up.send({ t: 'act', a })),      // once only: what I have done may have been heard though no answer came
+      send: (p, a) => host ? put(p, a) : sent?.n === count && sent.tag === dealt && !(R.table.G.claim?.(a) && !R.table.G.claim(sent.a)) ? 0 : (sent = { n: count, a, tag: dealt }, press = R.table.G.claim?.(a) ? { n: count, tag: dealt, ms: performance.now() - R.table.at } : press, up.send({ t: 'act', a, ...(R.table.G.claim?.(a) ? { ms: Math.round((performance.now() - R.table.at)*10)/10 } : null) })),      // once only: what I have done may have been heard though no answer came
       after: done => { if (host && !done) later(R.table.G.state.result?.void ? Math.min(1500, o.pause ?? 5200) : o.pause ?? 5200, R.next); if (done) { R.room.phase = 'done'; host ? spread() : ui.room?.(R.room); } } });
     R.table.limit = LIM; if (keepBack) { R.table.G.restore(keepBack); keepBack = null; }
   }
@@ -215,7 +217,7 @@ function room(o) {
   function onHost(i, m) {
     if (i >= EYES) { if (m.t === 'bye') lost(i); else if (m.t === 'hey') pipes[i]?.quiet({ t: 'ping' }); return; }
     if (m.t === 'sum') { if (R.table && m.h === dealt && Number.isInteger(m.k) && Number.isInteger(m.x) && (inn.includes(i) || far.has(i))) agree(i, m.k, m.x); return; }
-    if (m.t === 'act') { if (R.table && (inn.includes(i) && !quits.has(i) || far.has(i)) && m.a && typeof m.a.k === 'string' && m.a.k !== 'end' && m.a.k !== 'rest' && JSON.stringify(m.a).length < 1200) put(i, m.a); return; }
+    if (m.t === 'act') { if (R.table && (inn.includes(i) && !quits.has(i) || far.has(i)) && m.a && typeof m.a.k === 'string' && m.a.k !== 'end' && m.a.k !== 'rest' && JSON.stringify(m.a).length < 1200) put(i, m.a, m.ms); return; }
     if (m.t === 'mp') { if (typeof m.tag !== 'string' || m.tag.length > 40 || !m.m) return; if (Number.isInteger(m.to) && m.to >= 0 && decks.has(m.tag)) decks.get(m.tag).at = m.to; if (m.m.k === 'part' && R.table?.deck && decks.get(m.tag) === R.table.deck) parts.add(i); if (m.to === -1 || m.to === R.home) hear(m.tag, i, m.m); for (let s = 0; s < pipes.length; s++) if (s !== i && pipes[s] && (m.to === -1 || m.to === s)) pipes[s].send({ t: 'mp', tag: m.tag, from: i, m: m.m }); return; }
     if (m.t === 'pong') { const p = pipes[i]; if (p?.pt) { (p.trips ||= []).push(performance.now() - p.pt); if (p.trips.length > 7) p.trips.shift(); p.pt = 0; } return; }
     if (m.t === 'more') return R.room.phase === 'done' ? ui.more?.(i) : undefined; if (m.t === 'hey') return pipes[i]?.quiet({ t: 'ping' }); if (m.t === 'live') return shown(i, m.x, true); if (m.t === 'bye') {      // its place is kept for it; where the hand cannot do without its keys, it is waited for a little
