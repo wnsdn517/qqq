@@ -168,10 +168,10 @@ window.RummikubTable = P => {
   const wide = () => P.wide, barW = () => wide() ? Math.min(W - 40, geo.per*(geo.w + GAP()) + 30) : W, LIFT = 28;      // LIFT: how far above the finger a tile hangs, so that it is seen
   function layoutGeo() {
     const rows = ROWS(), per = cols, tilt = Math.acos(eyeCt()), face = Math.cos(LEAN - tilt);
-    const big = Math.max(.7, Math.min(1.5, H/800, W/1180)); let w = Math.min(wide() ? 76*big : 50, (W - (wide() ? 120 : 26))/per - GAP()); const rh = () => w*AR*face + w*THICK*Math.sin(LEAN - tilt) + 13; while (rows*rh() > H*(wide() ? full ? .21 : .30 : .28) && w > 22) w -= 1;
+    const big = Math.max(.7, Math.min(1.5, H/800, W/1180)); let w = Math.min(wide() ? 76*big : 50, (W - (wide() ? 120 : 26))/per - GAP()); const rh = () => w*AR*face + w*THICK*Math.sin(LEAN - tilt) + 13; while (rows*rh() > H*(wide() ? full ? .21 : .30 : .24) && w > 22) w -= 1;
     const bottom = H - (wide() ? 26 : 20), top = bottom - rows*rh(), oppY = wide() ? 88 : 80, list = [];
     for (let r = 0; r < rows; r++) { const sy = bottom - (rows - 1 - r)*rh() - 9, q = S.onTable(W/2, sy), k = S.project(W/2, q.y).k; list.push({ sy, y: q.y, k, w: w/k, step: (w + GAP())/k, h: w/k*AR }); }
-    geo = { rows, per, w, rh: rh(), top, list, oppY, foeH: foeH(), y0: oppY + (wide() ? full ? 48 : 62 : full ? 36 : 56) + foeH(), y1: top - (wide() ? 74 : 60) };
+    geo = { rows, per, w, rh: rh(), top, list, oppY, foeH: foeH(), y0: oppY + (wide() ? full ? 48 : 62 : full ? 30 : 46) + foeH(), y1: top - (wide() ? 74 : 52) };
   }
   const eyeCt = () => { const a = S.project(W/2, H/2 - 1), b = S.project(W/2, H/2); return Math.min(1, b.y - a.y); };
   // the table remembers where each set lies (row and left edge) and leaves it there. A set that grows moves its neighbours in the row aside by just as much; the row stays the row.
@@ -217,7 +217,7 @@ window.RummikubTable = P => {
   const places = live => { const g = live ? spot : null; return Object.assign(g?.kind === 'set' && !g.sure ? nudge(pack(wk.sets), g) : pack(wk.sets), rackPos(g?.kind === 'rack' && held.every(mine) ? g : null)); };
   // the others' racks have the shape of mine: as many rows and places. With one other person there is room to see them well
   const crowd = () => full && !wide();
-  const foeH = () => crowd() ? 24 : n > 2 ? (wide() ? full ? 36 : 50 : 38) : wide() ? 72 : H < 680 ? 56 : 76, foeY = () => geo.oppY + (wide() ? full ? 32 : 40 : full ? 23 : 36) + geo.foeH/2;
+  const foeH = () => crowd() ? 24 : n > 2 ? (wide() ? full ? 36 : 50 : 30) : wide() ? 72 : H < 680 ? 46 : 62, foeY = () => geo.oppY + (wide() ? full ? 32 : 40 : full ? 23 : 36) + geo.foeH/2;
   const PITCH = 1.34;
   const pile = () => { const w = wide() ? 46 : 34, q = S.onTable(wide() ? W/2 + barW()/2 - 118 : W - 104, geo.top - (wide() ? 40 : 34)); return { x: q.x, y: q.y, w, h: w*AR, up: 0, lean: 0, z: 14, layer: 0, face: BACK, back: BACK, rot: 0 }; };
   // the frame of a tile on the screen, for the finger
