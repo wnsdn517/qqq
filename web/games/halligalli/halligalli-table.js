@@ -67,14 +67,14 @@ window.HalliTable = P => {
   function carry() { if (S.has('held')) S.drop('held'); S.set('held', held(), { from: { ...deck(P.me, top(P.me)), z: 60 }, ms: P.still ? 0 : 110, order: false }); P.sound('flip', at[P.me].x); lifted = true; }
   function lay() { const was = lifted; lifted = false; if (S.has('held')) S.drop('held'); return was; }
   // every stroke has an answer: right, wrong or too late. What counts is what lay there to be seen. A stroke before the face of a card shows was meant for the cards before it (SEEN), and one that comes with the card that
-  // makes the five was blind (BLIND). While my own card is still being turned the stroke waits for it. After somebody else's ring, or over a five that has just been covered, a hand is only late and that costs nothing
+  // makes the five was blind (BLIND). While my own card is still being turned the stroke waits for it. After somebody else's ring, a hand over a five that has just been covered is a wrong ring and costs one card each, as in the real game
   function ring() {
     if (!ready || over || P.eye || pl(P.me).out) return; const now = performance.now();
     if (calm === 1 || now < calm) { press(false); if (first && !first.mine && !first.said) { first.said = 1; hand(P.me, true); second(now - since); } return; }
     if (rung >= 0 || want) return void press(false); if (!G().race || flipped === st().beat || shown !== st().beat) { want = true; hit(); return; } strike(now); }
   const hit = () => { hitAt = performance.now(); press(true); hand(P.me); S.ring(bell.x, bell.y, [1, 1, 1], .5, bell.d*.9, 260); };
   function strike(t, waited) {
-    const d = t - upAt, last = { k: 'bell', c: shown - 1 }; let a = { k: 'bell', c: shown }; if (G().covered && d < SEEN && G().can(P.me, last) || G().fresh && d < BLIND) a = last; else if (t - coverAt < 300 && G().five() < 0) { if (!waited) { press(false); hand(P.me); } P.bubble(P.me, '이미 덮였어요', 'cool'); return; }
+    const d = t - upAt, last = { k: 'bell', c: shown - 1 }; let a = { k: 'bell', c: shown }; if (G().covered && d < SEEN && G().can(P.me, last) || G().fresh && d < BLIND) a = last;
     if (!G().can(P.me, a)) return; rung = shown; if (!waited) hit(); P.act(a); }
   // who was only second: their hands come down on top of the first one, each when it struck, with how much later that was. times: what the host has put in order (each seat's own reaction, the way of the line taken off);
   // without a room the computers' own times
