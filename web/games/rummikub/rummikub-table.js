@@ -103,9 +103,11 @@ window.RummikubTable = P => {
     const f0 = new Map((Array.isArray(x.f) ? x.f : []).filter(q => ids(q) && q.length === 2 && q[1] >= 0 && q[1] < G().size && h.includes(q[0]) && on.has(q[0])));
     const moved = sig(wk.sets) !== JSON.stringify(x.s); live = { p, up: new Set(x.l), on, f: f0 }; from = new Set(); wk.sets = x.s.map(q => ({ tiles: q.slice() })); if (moved) P.sound('slide'); A.sync(300); return true;
   }
+  // the reason a red group is wrong, said in words: the group is named by what is off in it
+  function reasonOf(t) { const v = t.filter(j => !isJ(j)), ns = v.map(num); if (new Set(ns).size === 1 && ns.length) return t.length > 4 ? '같은 숫자는 4개까지예요' : '같은 숫자는 색이 서로 달라야 해요'; if (new Set(v.map(col)).size > 1) return '한 묶음은 한 색이어야 해요'; return '숫자가 이어져야 해요'; }
   function verdict() {
     const laid = wk.rack.length + held.length !== hole().length || sig(wk.sets) !== sig(orig); if (!laid) return { laid, ok: true };
-    if (wk.sets.some(s => s.tiles.length >= 3 && !valid(s.tiles))) return { laid, ok: false, why: '빨간 묶음이 틀려요' };
+    { const bad = wk.sets.find(s => s.tiles.length >= 3 && !valid(s.tiles)); if (bad) return { laid, ok: false, why: '빨간 묶음: ' + reasonOf(bad.tiles) }; }
     if (wk.sets.some(s => s.tiles.length < 3)) return { laid, ok: false, soft: true, why: '3개부터예요' };
     if (!wk.sets.some(s => s.tiles.some(mine))) return { laid, ok: false, why: '내 패도 내야 해요' };
     if (!st().players[me].melded) {
@@ -363,7 +365,7 @@ window.RummikubTable = P => {
   }
   A.hover = (x, y, mouse) => {
     if (!drag) { if (mouse && ready) document.body.style.cursor = !over && tileAt(x, y) !== null ? 'grab' : ''; return; } drag.x = x; drag.y = y; if (drag.j === null) return;
-    if (!drag.on) { if (Math.hypot(x - drag.x0, y - drag.y0) < 7) return; clearTimeout(drag.t); const inRack = wk.rack.includes(drag.j); if (!myTurn() && !inRack) { drag.j = null; return; } const js = sel.includes(drag.j) ? sel.slice() : [drag.j]; drag.on = true; drag.was = copy(); sel = []; pull(js); held = myTurn() ? js : js.filter(j => mine(j)); P.sound('slide'); document.body.style.cursor = 'grabbing'; news = new Set(); A.sync(140); hold(90); }
+    if (!drag.on) { if (Math.hypot(x - drag.x0, y - drag.y0) < (drag.touch ? 16 : 7)) return; clearTimeout(drag.t); const inRack = wk.rack.includes(drag.j); if (!myTurn() && !inRack) { drag.j = null; return; } const js = sel.includes(drag.j) ? sel.slice() : [drag.j]; drag.on = true; drag.was = copy(); sel = []; pull(js); held = myTurn() ? js : js.filter(j => mine(j)); P.sound('slide'); document.body.style.cursor = 'grabbing'; news = new Set(); A.sync(140); hold(90); }
     let to = under(x, y - (drag.touch ? LIFT : 0), held); if (!myTurn() && to?.kind !== 'rack') to = null; const key = JSON.stringify(to); if (key !== drag.key) { drag.key = key; spot = to; A.sync(150); } else hold(0);
   };
   A.tap = (x, y) => {
