@@ -100,7 +100,9 @@ window.SplendorTable = P => {
         const s = st(); P.sound('pay'); chips(360, 40); await P.wait(far ? 620 : 300); const k = Splendor.CARDS[know(e.j)]; A.sync(460); if (k) S.ring(home(e.p, e.j).x, home(e.p, e.j).y, RGB[k.c], .7, 260, 700); P.sound('gem', at.x); if (k?.pts) P.bubble(e.p, '+' + k.pts, 'hot'); void s; await P.wait(420);
       }
       if (e.k === 'guest') { P.say('귀족이 왔어요', P.fill('{0} · 3점', P.name(e.p)), e.p === P.me ? 'good' : '', 1300); P.sound('noble'); A.sync(620); await P.wait(850); }
-      if (e.k === 'final') { P.say('마지막 바퀴', P.fill('{0} 님이 15점에 닿았어요', P.name(e.p)), 'hot', 1700); P.sound('noble'); await P.wait(1100); }
+      if (e.k === 'final') {      // the round is played out and no further: who still has a turn in it is said, or that it ends here
+        const s = st(), at = q => (q - s.first + n()) % n(), rest = s.players.map((_, q) => q).filter(q => !s.players[q].folded && at(q) > at(e.p)), who = P.fill('{0} 님이 15점에 닿았어요', P.name(e.p));
+        P.say(rest.length ? '마지막 바퀴' : '여기서 끝나요', rest.includes(P.me) && !P.eye ? '내 차례가 한 번 남았어요' : rest.length ? who : '모두 같은 횟수를 뒀어요', 'hot', 2200); P.sound('noble'); await P.wait(1600); }
       if (e.k === 'bad') { P.say('살 수 없는 카드예요', '', 'bad', 1200); P.sound('thud'); await P.wait(600); }
       if (e.k === 'pass') { P.bubble(e.p, '넘김'); await P.wait(260); }
       if (e.k === 'fold') { P.bubble(e.p, '나갔어요'); A.sync(300); await P.wait(300); }
@@ -147,7 +149,7 @@ window.SplendorTable = P => {
   A.key = e => { if (e.key === 'Escape' && peek >= 0) { peek = -1; look(); return A.sync(240); } if (e.key === 'Escape' && myTurn() && (sel || g.length || back || guest)) { clean(); A.sync(120); moves(); } }; A.end = () => { document.body.style.cursor = ''; };
   A.over = () => {
     over = true; peek = -1; look(); clean(); A.sync(400); const r = st().result, card = []; if (r.void) return { res: '', card: null }; const same = r.w < 0; if (!same) { S.lamp(plates[r.w].x, plates[r.w].y, RGB[5], .8); P.sound(r.w === P.me ? 'win' : 'lose'); }
-    card.push(P.el('h2', '', same ? '비겼어요' : r.w === P.me ? '이겼어요' : P.fill('{0} 승리', P.name(r.w)))); const list = P.el('ul', 'cp-rank'); for (const i of r.order) { const li = P.el('li', i === P.me ? 'me' : ''), nm = P.el('span', '', P.name(i)); nm.dataset.noI18n = ''; li.append(nm, P.el('em', '', P.fill('카드 {0}장', st().players[i].cards.length)), P.el('span', i === r.w ? 'plus' : '', P.fill('{0}점', r.points[i]))); list.append(li); } card.push(list);
+    card.push(P.el('h2', '', same ? '비겼어요' : r.w === P.me ? '이겼어요' : P.fill('{0} 승리', P.name(r.w)))); const list = P.el('ul', 'cp-rank'); for (const i of r.order) { const li = P.el('li', i === P.me ? 'me' : ''), nm = P.el('span', '', P.name(i)); nm.dataset.noI18n = ''; li.append(nm, P.el('em', '', P.fill('카드 {0}장', st().players[i].cards.length)), P.el('span', i === r.w ? 'plus' : '', P.fill('{0}점', r.points[i]))); list.append(li); } card.push(list); if (st().final) card.push(P.el('p', 'cp-note', P.fill('먼저 시작: {0} · 모두 같은 횟수를 뒀어요', P.name((st().first + n() - 1) % n()))));      // (the next hand's first seat is already set)
     return { res: r.w === P.me ? 'win' : same ? 'draw' : 'loss', card };
   };
   return A;
